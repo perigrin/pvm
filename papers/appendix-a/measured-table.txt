@@ -1,0 +1,48 @@
+# Appendix A — the coercion judgment, MEASURED against perl v5.42.0
+#
+# Each row is one rule of `v ⇓^T u`. The result column is what perl
+# actually produced, not what the rule was expected to produce.
+
+SOURCE      | ⇓^Str                        | ⇓^Num        | ⇓^Int        | ⇓^Boolean
+------------------------------------------------------------------------------------
+Undef       | ''                           | 0            | 0            | false
+Boolean(T)  | 1                            | 1            | 1            | true
+Boolean(F)  | ''                           | 0            | 0            | false
+Int         | 42                           | 42           | 42           | true
+Num         | 3.5                          | 3.5          | 3            | true
+Str         | hello                        | 0            | 0            | true
+VString     | \x01\x02\x03                 | 0            | 0            | true
+DualVar     | hello                        | 42           | 42           | true
+ScalarRef   | SCALAR(0xADDR)               | <addr>       | <addr>       | true
+LValueRef   | LVALUE(0xADDR)               | <addr>       | <addr>       | true
+ArrayRef    | ARRAY(0xADDR)                | <addr>       | <addr>       | true
+HashRef     | HASH(0xADDR)                 | <addr>       | <addr>       | true
+CodeRef     | CODE(0xADDR)                 | <addr>       | <addr>       | true
+GlobRef     | GLOB(0xADDR)                 | <addr>       | <addr>       | true
+Object      | Some::Class=HASH(0xADDR)     | <addr>       | <addr>       | true
+Regex       | (?^u:a(b)c)                  | <addr>       | <addr>       | true
+Glob        | *main::STDOUT                | 0            | 0            | true
+IO          | IO::File=IO(0xADDR)          | <addr>       | <addr>       | true
+Format      | FORMAT(0xADDR)               | <addr>       | <addr>       | true
+
+# Arity coercions. These take an EXPRESSION, not a value, so they are
+# stated separately. Measured earlier in this work: List and Array
+# differ under ⇓^Scalar, which a single rule would have hidden.
+
+EXPRESSION                 | ⇓^List               | ⇓^Scalar
+------------------------------------------------------------------------
+return            (Void)   | ()                   | undef
+return (1,2,3)    (List)   | (1,2,3)              | 3
+@a               (Array)   | (10,20,30)           | 3
+return (7,8,9)    (List)   | (7,8,9)              | 9
+@a9              (Array)   | (7,8,9)              | 3
+%h                (Hash)   | (k,v)                | 1
+42              (Scalar)   | (42)                 | 42
+undef            (Scalar)  | (undef)              | undef
+
+# Code / Glob-slot probes. Recorded so the appendix can distinguish a
+# measured cell from an unreachable one.
+
+*some_sub{CODE} ref()              | CODE
+*some_sub{CODE} ⇓^Str              | CODE(0xADDR)
+*SOME_FORMAT{FORMAT} ref()         | FORMAT
