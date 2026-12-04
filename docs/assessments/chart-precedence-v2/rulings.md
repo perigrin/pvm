@@ -265,3 +265,10 @@ This is recorded in `internal/chart/README.md`'s precedence section, under "What
 - A decision that makes forest equality its stop, as V2's §7 does, still binds within its milestone.
 
 On the string-token classes, perigrin ruled: "Honestly we should do B because it's more accurate regardless of the RD CST". This is filed as `01a2200c-112e` in `chart-string-token-class`.
+
+## 2026-11-28, after close: the prune-at-recognition prototype's tests
+
+These are perigrin's answers about the tests that the prune-at-recognition prototype changes. The proposal is `docs/plans/2026-12-04-chart-prune-at-recognition.md`.
+
+- **The six V1-equality differentials** (corpus, judged recognizer, generated sentences, chain sentences, precedence reference): "Superset + perl present (Recommended)". They check that every V1 alternative is present and that perl's reading survives. Extra alternatives are counted and reported, not failed on.
+- **Dead-context dropping, lost with the walk** (`TestBuildDropsAlternativeOfDeadContext`): "Accept, rewrite test (Recommended)". The rewritten test shows that the alternative is now kept, and that it never removes the reading perl makes.
