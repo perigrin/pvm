@@ -1,10 +1,12 @@
 // ABOUTME: Tests the judged recognizer's reduce side: its two precedence sources, the verdict per completion and
-// ABOUTME: parent state, the vacuous case, refusal records beside the sets, and Leo crossing a refused completion.
+// ABOUTME: parent state, the vacuous case, refusal records beside the sets, Leo crossing a refusal, and the prune.
 
 package recognize
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -517,6 +519,167 @@ func TestLeoTakesNoParentDependentCompletion(t *testing.T) {
 				t.Errorf("lookahead off %v, node %d: items %v, Expected %v, records %v with Leo; %v, %v, %v without", noLA, pos,
 					a.Sets[pos].Items(), x, recordsAt(a, pos), b.Sets[pos].Items(), y, recordsAt(b, pos))
 			}
+		}
+	}
+}
+
+// noRefusedRuleToy is S ::= E, E ::= E PLUS NUM | E PLUS NUM TIMES NUM | E TIMES NUM | M PLUS NUM %prec HIGH | NUM,
+// PLUS below TIMES below HIGH, and its lattice {NUM M} PLUS NUM TIMES NUM: E over 0 to 3 completes as E PLUS NUM,
+// refused before TIMES, in the state it shares with E PLUS NUM . TIMES NUM (forest's TestBuildReadsNoRefusedRule).
+func noRefusedRuleToy(t *testing.T) (*grammar.Tables, *prectab.Precedence, *lex.Lattice[lex.None]) {
+	t.Helper()
+	tab, p := precToy(t, []grammar.Level{{N: 1, Assoc: "left", Tokens: []string{"PLUS"}}, {N: 2, Assoc: "left", Tokens: []string{"TIMES"}},
+		{N: 3, Assoc: "left", Tokens: []string{"HIGH"}}}, []string{"", "PLUS", "TIMES", "TIMES", "HIGH", ""}, nil,
+		"S ::= E", "E ::= E PLUS NUM | E PLUS NUM TIMES NUM | E TIMES NUM | M PLUS NUM | NUM")
+	l := tokens(tab, "NUM", "PLUS", "NUM", "TIMES", "NUM")
+	l.Edges[0].Token.TerminalSet = len(tab.TerminalSets)
+	tab.TerminalSets = append(tab.TerminalSets, slices.Sorted(slices.Values([]int{symbolID(tab, "NUM"), symbolID(tab, "M")})))
+	return tab, p, l
+}
+
+// TestPruneKeepsItemWithTransition: on noRefusedRuleToy the item E PLUS NUM . from node 0, refused before TIMES
+// at node 3, is not dead, because its state still shifts TIMES (E PLUS NUM . TIMES NUM): it stays in node 3's set,
+// and the TIMES scan advances it into node 4's.
+func TestPruneKeepsItemWithTransition(t *testing.T) {
+	tab, p, l := noRefusedRuleToy(t)
+	r := mustJudged(t, tab, p, Options{})
+	c := mustRecognize(t, r, l)
+	if !c.Accepted() {
+		t.Fatal("the judged chart refuses {NUM M} PLUS NUM TIMES NUM")
+	}
+	e, times := symbolID(tab, "E"), symbolID(tab, "TIMES")
+	// M PLUS NUM advances the same parents, so no per-parent record stands: the verdict itself says E PLUS NUM is
+	// refused before TIMES.
+	la := newBitset(r.g.eof + 1)
+	la.set(times)
+	i := slices.IndexFunc(c.Sets[3].Items(), func(it Item) bool {
+		return it.Dist == 3 && slices.Contains(tab.States[it.State].Reduces, 1)
+	})
+	if i < 0 {
+		t.Fatalf("node 3 %v: no item completing E PLUS NUM from node 0; the prune removed an item whose state shifts", c.Sets[3].Items())
+	}
+	st := c.Sets[3].Items()[i].State
+	refused, _ := r.judge.verdict(1, r.g.follow[e], la, -1)
+	k := slices.IndexFunc(tab.States[st].Transitions, func(tr grammar.Transition) bool { return tr.Symbol == times })
+	if !refused || k < 0 {
+		t.Fatalf("E PLUS NUM from node 0 at node 3: refused %v, its state %d shifts TIMES %v; want both", refused, st, k >= 0)
+	}
+	target := tab.States[st].Transitions[k].Target
+	if !slices.ContainsFunc(c.Sets[4].Items(), func(it Item) bool { return it.State == target && it.Dist == 4 }) {
+		t.Errorf("node 4 %v: TIMES did not advance node 3's E PLUS NUM . TIMES NUM into state %d from node 0", c.Sets[4].Items(), target)
+	}
+}
+
+// fixtureSentences is the terminals of each sentence of the committed toy fixture name.
+func fixtureSentences(t *testing.T, name string) (out [][]string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "testdata", "precedence", "toys", name+".txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if f := strings.Split(line, "\t"); len(f) == 3 && !strings.HasPrefix(line, "#") {
+			out = append(out, strings.Fields(f[2]))
+		}
+	}
+	return out
+}
+
+// accepting reports whether the last set of c holds the accepting item: the start symbol completed from node 0.
+func accepting(c *Chart) bool {
+	last := len(c.Sets) - 1
+	return c.Sets[last] != nil && slices.ContainsFunc(c.Sets[last].Items(), func(it Item) bool {
+		return it.Dist == last && slices.Contains(c.r.g.lhs[it.State], c.r.tab.Start)
+	})
+}
+
+// TestPruneKeepsAcceptingItem: the accepting item has no parent to be refused into, so it is never dead: on every
+// sentence of every toy fixture Feasible passes, and on every samplePaths file, the judged recognizer accepts some,
+// and each it accepts other than through the slipper's closure holds the accepting item in its last set.
+func TestPruneKeepsAcceptingItem(t *testing.T) {
+	entries, err := os.ReadDir(filepath.Join("..", "testdata", "precedence", "toys"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(what string, c *Chart) bool {
+		if !c.Accepted() {
+			return false
+		}
+		if !c.slipAccepted && !accepting(c) {
+			t.Errorf("%s: accepted, and its last set %v holds no accepting item", what, c.Sets[len(c.Sets)-1].Items())
+		}
+		return true
+	}
+	toys := 0
+	for _, e := range entries {
+		name := strings.TrimSuffix(e.Name(), ".txt")
+		tab, p := fixtureToy(t, name)
+		if _, err := prectab.Feasible(p); err != nil {
+			continue
+		}
+		toys++
+		r, accepted, words := mustJudged(t, tab, p, Options{}), 0, fixtureSentences(t, name)
+		for _, w := range words {
+			if check(name+" "+strings.Join(w, " "), mustRecognize(t, r, tokens(tab, w...))) {
+				accepted++
+			}
+		}
+		if accepted == 0 {
+			t.Errorf("%s: the judged recognizer accepts none of %d sentences", name, len(words))
+		}
+	}
+	tab := committedTables(t)
+	r, accepted, paths := New(tab, Options{}), 0, samplePaths(t)
+	for _, p := range paths {
+		s, _ := lex.Lex(readFile(t, p), tab.Tokens)
+		if check(p, mustRecognize(t, r, lex.Linear(s))) {
+			accepted++
+		}
+	}
+	t.Logf("%d toys; the judged recognizer accepts %d of %d sample files", toys, accepted, len(paths))
+	if toys == 0 || accepted == 0 {
+		t.Errorf("%d toys, %d sample files accepted; want some of each", toys, accepted)
+	}
+}
+
+// TestPruneDoesNotLeakAcrossInputs: one long-lived judged recognizer recognizes `_ - $h{1} - $fh;`, which prunes
+// (node 6 loses the item completing UNIOPSUB term from node 0), then every samplePaths file, and each later chart's
+// sets, Inserted and sampled Expected equal a fresh recognizer's on the same input. Expected, at each node of the
+// first chart, answers the same twice. Each builder's dead list is its own: Recognize makes one per node, and
+// Expected's, which allowed reuses per candidate, resets it with its items.
+func TestPruneDoesNotLeakAcrossInputs(t *testing.T) {
+	tab := committedTables(t)
+	const src = "_ - $h{1} - $fh;"
+	s, _ := lex.Lex([]byte(src), tab.Tokens)
+	r := New(tab, Options{})
+	first := mustRecognize(t, r, lex.Linear(s))
+	uniop := slices.IndexFunc(tab.Rules, func(r grammar.BNFRule) bool {
+		return len(r.RHS) == 2 && tab.Symbols[r.RHS[0]].Name == "UNIOPSUB" && tab.Symbols[r.LHS].Name == "term"
+	})
+	if !first.Accepted() || slices.ContainsFunc(first.Sets[6].Items(), func(it Item) bool {
+		return it.Dist == 6 && slices.Contains(tab.States[it.State].Reduces, uniop)
+	}) {
+		t.Fatalf("%q: accepted %v, node 6 %v; want accepted, the UNIOPSUB term item pruned", src, first.Accepted(), first.Sets[6].Items())
+	}
+	digest := func(c *Chart) string {
+		h := sha256.New()
+		factsOf(c).write(h)
+		return fmt.Sprintf("%x", h.Sum(nil))
+	}
+	paths := samplePaths(t)
+	for _, p := range paths {
+		s, _ := lex.Lex(readFile(t, p), tab.Tokens)
+		l := lex.Linear(s)
+		if got, want := digest(mustRecognize(t, r, l)), digest(mustRecognize(t, New(tab, Options{}), l)); got != want {
+			t.Errorf("%s: the long-lived recognizer's chart digests %s, a fresh one's %s", p, got, want)
+		}
+	}
+	t.Logf("%d sample files after %q, each against a fresh recognizer", len(paths), src)
+	for pos := range first.Sets {
+		a, errA := first.Expected(pos)
+		b, errB := first.Expected(pos)
+		if !slices.Equal(a, b) || (errA == nil) != (errB == nil) {
+			t.Errorf("%q node %d: Expected %v (%v), then %v (%v)", src, pos, a, errA, b, errB)
 		}
 	}
 }

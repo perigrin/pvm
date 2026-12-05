@@ -324,6 +324,7 @@ func Recognize[S lex.State[S]](r *Recognizer, l *lex.Lattice[S]) (*Chart, error)
 			recs = b.settled()
 			c.keepRefused(pos, recs)
 		}
+		b.prune()
 		r.itemsBuf, r.depsBuf = b.items, b.deps
 		if len(b.items) == 0 {
 			continue
@@ -396,6 +397,8 @@ type builder struct {
 	la      bitset
 	laKey   crossKey
 	refused []refusal
+	// dead is the indexes in items of the completed items the reduce side left with no parent advanced (prune).
+	dead []int
 }
 
 // smallSet is the size up to which a builder finds duplicates by scanning.
@@ -486,6 +489,7 @@ func (b *builder) complete(la bitset) {
 		if origin == b.pos && b.r.tab.States[state].Predicted {
 			continue
 		}
+		advanced, refusedAny := false, false
 		for li, lhs := range b.r.g.lhs[state] {
 			follow := b.r.g.follow[lhs]
 			if la != nil && !follow.intersects(la) {
@@ -502,7 +506,7 @@ func (b *builder) complete(la bitset) {
 					if follow.intersects(b.la) {
 						b.read(origin, src)
 						b.refuseAll(lhs, origin, src)
-						b.refuseRules(state, lhs, origin)
+						refusedAny = true
 					}
 					continue
 				}
@@ -511,6 +515,7 @@ func (b *builder) complete(la bitset) {
 			if !dep {
 				if top, ok := b.leo(origin, lhs, la); ok {
 					b.add(top[0], top[1], top[2])
+					advanced = true
 					continue
 				}
 			}
@@ -522,9 +527,11 @@ func (b *builder) complete(la bitset) {
 					}
 					if dep && !j.completes(state, li, follow, b.la, lhs, it.State) {
 						b.refuse(lhs, origin, it.State)
+						refusedAny = true
 						continue
 					}
 					b.add(int(en.target), origin-it.Dist, it.Ctx)
+					advanced = true
 				}
 				continue
 			}
@@ -533,13 +540,36 @@ func (b *builder) complete(la bitset) {
 				if k, ok := b.r.goTo(it.State, lhs); ok && b.r.predicts(it.State, it.Ctx) == ctx {
 					if dep && !j.completes(state, li, follow, b.la, lhs, it.State) {
 						b.refuse(lhs, origin, it.State)
+						refusedAny = true
 						continue
 					}
 					b.add(k, origin-it.Dist, it.Ctx)
+					advanced = true
 				}
 			}
 		}
+		// A refused item that awaits nothing and advanced no parent is dead: its origin set is closed, so no later
+		// step advances one (§7: removed, not marked; it stays in seen, so it is never added again).
+		if refusedAny && !advanced && len(b.r.tab.States[state].Transitions) == 0 {
+			b.dead = append(b.dead, i)
+		}
 	}
+}
+
+// prune removes the dead items once the set is closed, before it is made relative, interned or cached.
+func (b *builder) prune() {
+	if len(b.dead) == 0 {
+		return
+	}
+	kept, d := b.items[:0], 0
+	for i, it := range b.items {
+		if d < len(b.dead) && b.dead[d] == i {
+			d++
+			continue
+		}
+		kept = append(kept, it)
+	}
+	b.items, b.dead = kept, b.dead[:0]
 }
 
 // read records that the set at origin was read, by scan or completion.

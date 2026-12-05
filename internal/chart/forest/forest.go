@@ -237,10 +237,6 @@ type builder struct {
 	memo  []int32
 	links []link
 	work  []int // facts whose node waits for its Alts
-	// leoAt is each completion a Leo memo skipped, by node and link; walk is whether any item or link carries a
-	// context or any node has refusal records, without which every alternative Build made stands (bycontext.go).
-	leoAt []leoFact
-	walk  bool
 }
 
 // fact is a rule the chart completed for sym from from, small to keep the
@@ -250,16 +246,16 @@ type fact struct{ sym, from, rule int32 }
 // mk is the fact of rule completing sym from from.
 func mk(sym, from, rule int) fact { return fact{int32(sym), int32(from), int32(rule)} }
 
-// placed is an item at node at, by its state, and its context (recognize.Item).
-type placed struct{ at, state, ctx int32 }
+// placed is an item at node at, by its state.
+type placed struct{ at, state int32 }
 
-// link is a Leo memo's first link (recognize.Chart.LeoLink) and its
-// context, the next link's and the chain's last's (the top's) indexes in
-// links, next -1 where there is none, and the last node whose facts walked it.
+// link is a Leo memo's first link (recognize.Chart.LeoLink), the next
+// link's and the chain's last's (the top's) indexes in links, next -1 where
+// there is none, and the last node whose facts walked it.
 type link struct {
-	rule, origin, ctx int
-	next, top         int
-	walked            int
+	rule, origin int
+	next, top    int
+	walked       int
 }
 
 // cmpFact orders facts by symbol, origin and rule.
@@ -316,8 +312,10 @@ func buildForestGrammar(tab *grammar.Tables) *forestGrammar {
 const nodesPerToken, altsPerToken = 6, 5
 
 // Build is the forest of c, a chart of l; nil where c does not accept or l is not linear.
-// It walks by context, and keeps no completion the judged recognizer refused
-// into every parent (recognize.Chart.RuleRefused; bycontext.go).
+// A completion the judged recognizer refused and that advanced no parent is
+// pruned from the chart's sets where its state awaits nothing (recognize's
+// prune), so Build never reads it; one whose state still shifts stands, and
+// Build keeps its alternative beside V1's as an extra.
 // It only reads c, so builds of one recognizer's charts may run at once, from
 // any goroutines, while that recognizer is not recognizing (recognize.Chart).
 // shortcut: l must be linear, as up-front lexing makes it, so the token
@@ -342,8 +340,7 @@ func build(tab *grammar.Tables, c *recognize.Chart, l *lex.Lattice[lex.None], to
 	// The placeholders at 0, with room for the file's nodes and alternatives before either slice grows.
 	b := &builder{Forest: Forest{Nodes: make([]Node, 1, 1+nodesPerToken*tokens), Alts: make([]Alt, 1, 1+altsPerToken*tokens)},
 		tab: tab, g: grammar.Derived(tab, buildForestGrammar), c: c, l: l, inserted: make([]bool, n), at: make([]int, n+1), from: make([]int, n+1),
-		leafAt: make([]int, len(l.Edges)+1), semiLeaf: map[int]int32{}, prefixes: map[int]int32{},
-		leoAt: make([]leoFact, 0, n/4)} // a Leo memo skips a completion at about one node in five of the corpus sample
+		leafAt: make([]int, len(l.Edges)+1), semiLeaf: map[int]int32{}, prefixes: map[int]int32{}}
 	b.memo = make([]int32, n*b.g.nleo)
 	for _, p := range c.Inserted() {
 		b.inserted[p] = true
@@ -375,8 +372,7 @@ func build(tab *grammar.Tables, c *recognize.Chart, l *lex.Lattice[lex.None], to
 		for _, items := range [2][]recognize.Item{s.Items(), slipped[j]} {
 			for _, it := range items {
 				o := j - it.Dist
-				b.items[fill[o]] = placed{int32(j), int32(it.State), int32(it.Ctx)}
-				b.walk = b.walk || it.Ctx != 0
+				b.items[fill[o]] = placed{int32(j), int32(it.State)}
 				fill[o]++
 				for _, r := range tab.States[it.State].Reduces {
 					b.facts = append(b.facts, mk(tab.Rules[r].LHS, o, r))
@@ -384,7 +380,6 @@ func build(tab *grammar.Tables, c *recognize.Chart, l *lex.Lattice[lex.None], to
 			}
 		}
 		b.leoFacts(j)
-		b.walk = b.walk || c.RefusedAt(j)
 	}
 	b.at[n] = len(b.facts)
 	b.steps += len(b.facts)
@@ -403,7 +398,6 @@ func build(tab *grammar.Tables, c *recognize.Chart, l *lex.Lattice[lex.None], to
 			b.split(nd, r, len(tab.Rules[r].RHS))
 		}
 	}
-	b.byContext()
 	f := b.Forest // a copy, so the forest keeps none of the builder's tables alive
 	return &f
 }
@@ -432,8 +426,6 @@ func (b *builder) leoFacts(j int) {
 		for ; l >= 0 && b.links[l].walked != j; l = b.links[l].next {
 			b.links[l].walked = j
 			b.facts = append(b.facts, mk(b.tab.Rules[b.links[l].rule].LHS, b.links[l].origin, b.links[l].rule))
-			b.leoAt = append(b.leoAt, leoFact{j, l})
-			b.walk = b.walk || b.links[l].ctx != 0
 		}
 	}
 	if len(b.facts) > b.at[j]+len(seg) {
@@ -459,7 +451,7 @@ func (b *builder) link(at, sym int) int {
 		return -1
 	}
 	l := len(b.links)
-	b.links = append(b.links, link{rule: rule, origin: origin, ctx: b.c.LeoLinkContext(at, sym), next: -1, top: l, walked: -1})
+	b.links = append(b.links, link{rule: rule, origin: origin, next: -1, top: l, walked: -1})
 	b.memo[k] = int32(l + 1)
 	if more {
 		if next := b.link(origin, b.tab.Rules[rule].LHS); next >= 0 {

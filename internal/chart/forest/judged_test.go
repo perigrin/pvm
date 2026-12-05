@@ -1,4 +1,4 @@
-// ABOUTME: Tests the judged recognizer's forest with no Constrain: Build walking by context, and the differential
+// ABOUTME: Tests the judged recognizer's forest with no Constrain: Build over pruned sets, extras beside V1's, and the differential
 // ABOUTME: (judged recognizer then Build) against V1 over the toys Feasible passes and seeds 4 and 44.
 
 package forest
@@ -38,20 +38,23 @@ func deadContextLattice(tab *grammar.Tables, words string) *lex.Lattice[lex.None
 	return l
 }
 
-// TestBuildDropsAlternativeOfDeadContext: on deadContextToy's {P Q} {A C} T A END1, X over 1 to 4 completes under
+// TestBuildKeepsAlternativeOfDeadContext: on deadContextToy's {P Q} {A C} T A END1, X over 1 to 4 completes under
 // Q's context, none, as X T X and as C T A, and under P's real top as C T A only, the shift of T after X . T X
-// refused. Q's parent chain dies at END1, so the node is reached only under P's top, and V1 keeps C T A there alone.
-// Build walks by context: it attaches C T A and never X T X, the alternative completed under the context whose
-// parent chain died, and the forest equals V1's. On {P Q} {A C} U END1 the same holds of X over 1 to 3, X U and C U,
-// where X . U stands under P's top too and only the shift of U is refused.
-func TestBuildDropsAlternativeOfDeadContext(t *testing.T) {
+// refused. Q's parent chain dies at END1, so V1 keeps C T A there alone. Build has no walk by context (the
+// 2026-11-28 ruling "Accept, rewrite test"): it attaches both, the live rule and the one completed under the context
+// whose parent chain died, so V1's live rule, perl's reading, is never removed, and the forest holds V1's with the
+// extras counted: X T X's alternative on X and the one on its rule position X T . X, a node V1 never reaches. On
+// {P Q} {A C} U END1 the same holds of X over 1 to 3, X U and C U, with X U's alternative the one extra, where X . U
+// stands under P's top too and only the shift of U is refused.
+func TestBuildKeepsAlternativeOfDeadContext(t *testing.T) {
 	for _, tc := range []struct {
 		words      string
 		to         int
 		dead, live []string // the rules' right-hand sides
+		extra      int      // the alternatives the dead rule adds: on X, and on its rule position where it has one
 	}{
-		{"P A T A END1", 4, []string{"X", "T", "X"}, []string{"C", "T", "A"}},
-		{"P A U END1", 3, []string{"X", "U"}, []string{"C", "U"}},
+		{"P A T A END1", 4, []string{"X", "T", "X"}, []string{"C", "T", "A"}, 2},
+		{"P A U END1", 3, []string{"X", "U"}, []string{"C", "U"}, 1},
 	} {
 		t.Run(strings.Join(tc.dead, "-"), func(t *testing.T) {
 			tab, p := deadContextToy(t)
@@ -98,59 +101,19 @@ func TestBuildDropsAlternativeOfDeadContext(t *testing.T) {
 				for _, a := range alts[x] {
 					out = append(out, a.Rule)
 				}
+				slices.Sort(out)
 				return out
 			}
 			if got, want := rules(v1), []int32{int32(live)}; !slices.Equal(got, want) {
 				t.Fatalf("V1 keeps rules %v on X over 1 to %d; want %v's %v alone", got, tc.to, tc.live, want)
 			}
-			if got := rules(f); !slices.Equal(got, []int32{int32(live)}) {
-				t.Errorf("Build attaches rules %v to X over 1 to %d; want %v's %d alone, never %v's %d", got, tc.to, tc.live, live, tc.dead, dead)
+			if got, want := rules(f), slices.Sorted(slices.Values([]int32{int32(live), int32(dead)})); !slices.Equal(got, want) {
+				t.Errorf("Build attaches rules %v to X over 1 to %d; want %v's %d and %v's %d both", got, tc.to, tc.live, live, tc.dead, dead)
 			}
-			if d := ForestDiff(f, v1); d != "" {
-				t.Errorf("the judged forest differs from V1's: %s", d)
-			}
-		})
-	}
-}
-
-// TestBuildWalksNodeUnderSecondContext: on deadContextToy with S ::= X END1 | Q X END1, or its two alternatives
-// the other way round, {P Q} {A C} T A END1 has both parents live, so X over 1 to 4 is reached under P's real top
-// and under none, in an order the alternatives' order sets. It completes as C T A under both and as X T X under none
-// alone, so whichever context the walk reaches X under second, the walk must revisit X there for one of the two
-// orders to keep X T X, as V1 does; a walk that never revisits a node under a second context drops it.
-func TestBuildWalksNodeUnderSecondContext(t *testing.T) {
-	for _, s := range []string{"S ::= X END1 | Q X END1", "S ::= Q X END1 | X END1"} {
-		t.Run(s, func(t *testing.T) {
-			tab, p := pinnedToy(t, []grammar.Level{{N: 1, Assoc: "left", Tokens: []string{"T", "U"}}, {N: 2, Assoc: "right", Tokens: []string{"P"}}},
-				make([]string, 8), s, "X ::= X T X | C T A | X U | C U | P X | A")
-			l := deadContextLattice(tab, "P A T A END1")
-			r, err := recognize.NewJudged(tab, p, recognize.Options{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			c, err := recognize.Recognize(r, l)
-			if err != nil || !c.Accepted() {
-				t.Fatalf("the judged chart refuses the sentence (%v)", err)
-			}
-			v1, err := V1ToyForest(tab, l, p)
-			if err != nil || v1 == nil {
-				t.Fatalf("V1 refuses the sentence (%v)", err)
-			}
-			f := Build(tab, c, l)
-			x := NodeKey{Sym: int32(symbol(tab, "X")), Rule: -1, Dot: 0, From: 1, To: 4}
-			rules := func(f *Forest) (out []int32) {
-				alts, _ := reachableAlts(f)
-				for _, a := range alts[x] {
-					out = append(out, a.Rule)
-				}
-				slices.Sort(out)
-				return out
-			}
-			if got, want := rules(f), rules(v1); len(want) != 2 || !slices.Equal(got, want) {
-				t.Errorf("Build attaches rules %v to X over 1 to 4; V1 attaches %v, the two of X T X and C T A", got, want)
-			}
-			if d := ForestDiff(f, v1); d != "" {
-				t.Errorf("the judged forest differs from V1's: %s", d)
+			d, extra := ForestSuperset(f, v1)
+			t.Logf("extras: alternatives=%d", extra)
+			if d != "" || extra != tc.extra {
+				t.Errorf("the judged forest against V1's: %q, %d extras; want it to hold V1's, with %d extras", d, extra, tc.extra)
 			}
 		})
 	}
@@ -158,10 +121,11 @@ func TestBuildWalksNodeUnderSecondContext(t *testing.T) {
 
 // TestBuildReadsNoRefusedRule: in `_ - $h{1} - $fh;` the term over `_ - $h{1}` before the second - completes as
 // termbinop and as UNIOPSUB term, `_(- $h{1})`, whose reduction V1 forbids before ADDOP, the one terminal of that
-// token that can follow a term. The judged recognizer refuses that completion into every parent and records it, its
-// item still standing in the set beside termbinop's, which completes the same term from the same node; Build reads
-// no completion of the refused rule, so the term keeps termbinop alone, as V1 does; and so on a toy chart where no
-// item carries a context.
+// token that can follow a term. The judged recognizer refuses that completion into every parent, and its item, which
+// awaits nothing, is dead and pruned from node 6's set, so Build keeps termbinop alone on the term, as V1 does: this
+// half stays strict, the prune's own tripwire. On a toy chart where no item carries a context, the refused rule's
+// item stands in a state that still shifts, so Build keeps its alternative as a counted extra beside V1's (the
+// 2026-12-05 ruling "Same as the six").
 func TestBuildReadsNoRefusedRule(t *testing.T) {
 	tab := committedTables(t)
 	const src = "_ - $h{1} - $fh;"
@@ -175,29 +139,35 @@ func TestBuildReadsNoRefusedRule(t *testing.T) {
 	if err != nil || !c.Accepted() {
 		t.Fatalf("%q: the judged chart refuses it (%v)", src, err)
 	}
-	uniop := slices.IndexFunc(tab.Rules, func(r grammar.BNFRule) bool {
-		return len(r.RHS) == 2 && tab.Symbols[r.RHS[0]].Name == "UNIOPSUB" && tab.Symbols[r.LHS].Name == "term"
-	})
-	term := symbol(tab, "term")
-	if !slices.ContainsFunc(c.Sets[6].Items(), func(it recognize.Item) bool {
-		return it.Dist == 6 && slices.Contains(tab.States[it.State].Reduces, uniop)
-	}) || !c.RuleRefused(6, uniop, term, 0) {
-		t.Fatalf("node 6 %v: want an item completing UNIOPSUB term from node 0, its completion refused into every parent (%v)",
-			c.Sets[6].Items(), c.RuleRefused(6, uniop, term, 0))
+	rule := func(lhs string, rhs ...string) int {
+		return slices.IndexFunc(tab.Rules, func(r grammar.BNFRule) bool {
+			return tab.Symbols[r.LHS].Name == lhs && slices.EqualFunc(r.RHS, rhs, func(x int, n string) bool { return tab.Symbols[x].Name == n })
+		})
 	}
-	key := NodeKey{Sym: int32(term), Rule: -1, Dot: 0, From: 0, To: 6}
+	uniop, termbinop := rule("term", "UNIOPSUB", "term"), rule("term", "termbinop")
+	if uniop < 0 || termbinop < 0 {
+		t.Fatalf("perly has no term ::= UNIOPSUB term (%d) or term ::= termbinop (%d)", uniop, termbinop)
+	}
+	if slices.ContainsFunc(c.Sets[6].Items(), func(it recognize.Item) bool {
+		return it.Dist == 6 && slices.Contains(tab.States[it.State].Reduces, uniop)
+	}) {
+		t.Fatalf("node 6 %v: an item completing UNIOPSUB term from node 0 stands; want it pruned", c.Sets[6].Items())
+	}
+	key := NodeKey{Sym: int32(symbol(tab, "term")), Rule: -1, Dot: 0, From: 0, To: 6}
 	alts, _ := reachableAlts(Build(tab, c, l))
-	if len(alts[key]) == 0 || slices.ContainsFunc(alts[key], func(a altKey) bool { return int(a.Rule) == uniop }) {
-		t.Errorf("Build keeps %+v on the term over 0 to 6; want some, and never UNIOPSUB term's rule %d", alts[key], uniop)
+	if len(alts[key]) != 1 || int(alts[key][0].Rule) != termbinop {
+		t.Errorf("Build keeps %+v on the term over 0 to 6; want termbinop's rule %d alone, never UNIOPSUB term's %d", alts[key], termbinop, uniop)
 	}
 	v1, _ := V1Forest(tab, []byte(src), Scope{})
 	if d := ForestDiff(Build(tab, c, l), v1); d != "" {
 		t.Errorf("%q: the judged forest differs from V1's: %s", src, d)
 	}
 
-	// The same where no item carries a context: on S ::= E, E ::= E PLUS NUM | E PLUS NUM TIMES NUM | E TIMES NUM |
+	// Where no item carries a context: on S ::= E, E ::= E PLUS NUM | E PLUS NUM TIMES NUM | E TIMES NUM |
 	// M PLUS NUM %prec HIGH | NUM, PLUS below TIMES below HIGH, and {NUM M} PLUS NUM TIMES NUM, E over 0 to 3
-	// completes as E PLUS NUM, refused before TIMES, and as M PLUS NUM, kept, and V1 keeps the second alone.
+	// completes as E PLUS NUM, refused before TIMES, and as M PLUS NUM, kept, and V1 keeps the second alone. E PLUS NUM's
+	// item shares its state with E PLUS NUM . TIMES NUM, which shifts TIMES, so it is not dead and stays, and Build
+	// keeps its rule as two extras, on E and on its rule position E PLUS . NUM.
 	ttab, tp := pinnedToy(t, []grammar.Level{{N: 1, Assoc: "left", Tokens: []string{"PLUS"}}, {N: 2, Assoc: "left", Tokens: []string{"TIMES"}},
 		{N: 3, Assoc: "left", Tokens: []string{"HIGH"}}}, []string{"", "PLUS", "TIMES", "TIMES", "HIGH", ""},
 		"S ::= E", "E ::= E PLUS NUM | E PLUS NUM TIMES NUM | E TIMES NUM | M PLUS NUM | NUM")
@@ -217,21 +187,19 @@ func TestBuildReadsNoRefusedRule(t *testing.T) {
 			t.Fatalf("the toy's node %d %v carries a context", i, s.Items())
 		}
 	}
-	e := symbol(ttab, "E")
-	if !tc.RuleRefused(3, 1, e, 0) {
-		t.Fatalf("the toy's E PLUS NUM from node 0 is not refused into every parent at node 3")
-	}
 	tv1, err := V1ToyForest(ttab, tl, tp)
 	if err != nil || tv1 == nil {
 		t.Fatalf("V1 refuses the toy's {NUM M} PLUS NUM TIMES NUM (%v)", err)
 	}
-	ek := NodeKey{Sym: int32(e), Rule: -1, Dot: 0, From: 0, To: 3}
+	ek := NodeKey{Sym: int32(symbol(ttab, "E")), Rule: -1, Dot: 0, From: 0, To: 3}
 	talts, _ := reachableAlts(Build(ttab, tc, tl))
-	if len(talts[ek]) != 1 || talts[ek][0].Rule != 4 {
-		t.Errorf("Build keeps %+v on the toy's E over 0 to 3; want M PLUS NUM's rule 4 alone", talts[ek])
+	if !slices.ContainsFunc(talts[ek], func(a altKey) bool { return a.Rule == 4 }) || !slices.ContainsFunc(talts[ek], func(a altKey) bool { return a.Rule == 1 }) {
+		t.Errorf("Build keeps %+v on the toy's E over 0 to 3; want V1's M PLUS NUM, rule 4, and E PLUS NUM, rule 1, beside it", talts[ek])
 	}
-	if d := ForestDiff(Build(ttab, tc, tl), tv1); d != "" {
-		t.Errorf("the toy's judged forest differs from V1's: %s", d)
+	d, extra := ForestSuperset(Build(ttab, tc, tl), tv1)
+	t.Logf("the toy's extras: alternatives=%d", extra)
+	if d != "" || extra != 2 {
+		t.Errorf("the toy's judged forest against V1's: %q, %d extras; want it to hold V1's, with E PLUS NUM's rule 1 two extras", d, extra)
 	}
 }
 
@@ -382,13 +350,13 @@ func TestForestEqualityJudgedCandidateNeverConstrains(t *testing.T) {
 }
 
 // buildAllocsPerTokenBound is the most heap allocations Build may make per lexer token over the judged charts of
-// samplePaths: the count measured once the walk by context kept no hash map entry per node (14095 over 32829
-// tokens, 0.4293), rounded up as the other bounds are. Before that it was 0.5264.
-const buildAllocsPerTokenBound = 0.43
+// samplePaths. Five runs once the prune replaced the walk by context read 0.3451 each (11328 over 32829 tokens);
+// the bound is that plus 7.2% headroom, within the 5 to 10% the V2 postmortem's cost rule asks for. Before the prune
+// it was 0.43, over the walk's 0.4293.
+const buildAllocsPerTokenBound = 0.37
 
 // TestBuildAllocsPerTokenBoundedJudged: Build's allocations per token over the sample's judged charts, recognition
-// outside the count, are some, so the count is live, and stay within buildAllocsPerTokenBound. The walk by context
-// runs on nearly every judged chart, and a per-node hash map in it showed in no other bound.
+// outside the count, are some, so the count is live, and stay within buildAllocsPerTokenBound.
 func TestBuildAllocsPerTokenBoundedJudged(t *testing.T) {
 	tab := committedTables(t)
 	r := recognize.New(tab, recognize.Options{})
@@ -425,5 +393,80 @@ func TestBuildAllocsPerTokenBoundedJudged(t *testing.T) {
 	t.Logf("%d Build allocations over %d tokens of %d charts: %.4f per token", mallocs, tokens, len(charts), per)
 	if mallocs == 0 || per > buildAllocsPerTokenBound {
 		t.Errorf("%.4f Build allocations per token; want some, and at most the bound %v", per, buildAllocsPerTokenBound)
+	}
+}
+
+// TestPruneHoldsUnderEveryOption: under each of the eight combinations of NoCache, NoLookahead and NoLeo, the judged
+// recognizer then Build accepts what it accepts under the default options, and holds V1's forest (ForestSuperset),
+// over every sentence of every toy Feasible passes and over samplePaths. A Leo memo that pointed through a pruned
+// item would show as an alternative missing with Leo on and not with NoLeo.
+func TestPruneHoldsUnderEveryOption(t *testing.T) {
+	var all []recognize.Options
+	for i := range 8 {
+		all = append(all, recognize.Options{NoCache: i&1 != 0, NoLookahead: i&2 != 0, NoLeo: i&4 != 0})
+	}
+	check := func(what string, v1 *Forest, cand func(recognize.Options) *Forest) {
+		def := cand(all[0]) != nil
+		for _, o := range all {
+			f := cand(o)
+			if f != nil != def {
+				t.Errorf("%s under %+v: accepted %v; the default options %v", what, o, f != nil, def)
+			}
+			if d, _ := ForestSuperset(f, v1); d != "" {
+				t.Errorf("%s under %+v: the judged forest does not hold V1's: %s", what, o, d)
+			}
+		}
+	}
+	toys, _ := feasibleToys(t)
+	sentences := 0
+	for _, name := range slices.Sorted(maps.Keys(toys)) {
+		ty := toys[name]
+		rs := map[recognize.Options]*recognize.Recognizer{}
+		for _, o := range all {
+			r, err := recognize.NewJudged(ty.tab, ty.prec, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rs[o] = r
+		}
+		for _, s := range ty.sentences {
+			l := toyLattice(ty.tab, s.words)
+			v1, err := V1ToyForest(ty.tab, l, ty.prec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(name+" "+strings.Join(s.words, " "), v1, func(o recognize.Options) *Forest {
+				c, err := recognize.Recognize(rs[o], l)
+				if err != nil || !c.Accepted() {
+					return nil
+				}
+				return Build(ty.tab, c, l)
+			})
+			sentences++
+		}
+	}
+	tab := committedTables(t)
+	rs := map[recognize.Options]*recognize.Recognizer{}
+	for _, o := range all {
+		rs[o] = recognize.New(tab, o)
+	}
+	paths, accepted := samplePaths(t), 0
+	for _, p := range paths {
+		src, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v1, _ := V1Forest(tab, src, Scope{})
+		if v1 != nil {
+			accepted++
+		}
+		check(p, v1, func(o recognize.Options) *Forest {
+			f, _, _ := builtStream(tab, rs[o], src, Scope{})
+			return f
+		})
+	}
+	t.Logf("%d toys, %d sentences, %d sample files (V1 accepts %d), %d option sets", len(toys), sentences, len(paths), accepted, len(all))
+	if len(toys) == 0 || sentences == 0 || accepted == 0 {
+		t.Errorf("%d toys, %d sentences, %d sample files V1 accepts; want some of each", len(toys), sentences, accepted)
 	}
 }

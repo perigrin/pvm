@@ -2007,6 +2007,11 @@ tables and a `chart/lex` lattice. Error recovery is not built yet.
     their records share one `*Set` (`TestRefusalRecordsOutsideSetIdentity`),
     and a cache hit serves the records its storing node kept
     (`TestRefusalRecordsServedByCache`). The forest reads them ("The forest").
+  - **The prune.** A completed item refused into at least one parent, that
+    advanced none and whose state has no transitions, is dead: once the
+    node's set is closed it is removed from the set, before the set is
+    interned or cached, and stays marked seen, so it is never added again.
+    So `Build` never reads it.
   - **The shift side.** A scan is refused where V1's shift verdict for the
     item's context, its core item and the terminal forbids it, and the same
     scan under `none` is kept (`TestShiftSideRefusesForbiddenScan`). `do`,
@@ -2307,7 +2312,9 @@ accepts files, the cached count is 0 under `NoCache` and above 0 otherwise, and
 one changed item, `Inserted` entry or sampled `Expected` each moves the digest.
 A change that moves the golden has changed set identity: it is never
 regenerated to make a change pass, and in chart-recovery a regeneration after
-P2 is a stop reported to perigrin.
+P2 is a stop reported to perigrin. It was regenerated when the sets lost their
+dead items (the prune, above), by perigrin's 2026-12-05 ruling "Regenerate,
+with reason"; any other move is still a change of set identity.
 The no-precedence mode's sets are pinned apart, by
 `TestSetDigestNoPrecedenceGolden` against `recognize/testdata/set-digest-noprecedence.golden`,
 which no flag rewrites.
@@ -2382,29 +2389,20 @@ same rule, `forest.ChartRefusal`, and agrees with `Parse` on every row
   for refusals" admits the judged recognizer's refusal records beside the
   sets ("The judged recognizer", under `recognize`). `Build` reads both:
   - it never pairs a completion with a parent the recognizer refused it for
-    (`TestBuildNeverPairsRefusedParent`), and keeps no alternative of a rule
-    whose completion the recognizer refused into every parent, though its
-    item stands in the set beside another rule completing the same symbol
-    (`TestBuildReadsNoRefusedRule`);
-  - it walks the forest from the root by context (`forest/bycontext.go`, the
-    V2 decision's §4.3): the root under the start item's context, a kept
-    alternative's children under the contexts that predicted them. A node
-    keeps the alternatives the chart completed under some context it is
-    reached under, so an alternative completed only under a context whose
-    parent chain dies is never attached
-    (`TestBuildDropsAlternativeOfDeadContext`), and a node reached under a
-    second context is walked again there
-    (`TestBuildWalksNodeUnderSecondContext`). A chart with no context and no
-    refusal record keeps every alternative `Build` made, so the walk runs
-    only where some item or Leo link carries a context or some node has
-    refusal records, and `Build`'s allocations per token over the corpus
-    sample's judged charts stay within a bound
+    (`TestBuildNeverPairsRefusedParent`). A dead completion is pruned from
+    its set, so `Build` never reads it: on perly the refused `UNIOPSUB term`
+    item is gone and `Build` keeps V1's alternative alone; on a toy, a rule
+    refused in a state that still shifts keeps its item, and `Build` keeps
+    its alternative as a counted extra beside V1's
+    (`TestBuildReadsNoRefusedRule`). An alternative completed only under a
+    context whose parent chain dies is kept beside V1's as a counted extra
+    (`TestBuildKeepsAlternativeOfDeadContext`). `Build`'s allocations per
+    token over the corpus sample's judged charts stay within a bound
     (`TestBuildAllocsPerTokenBoundedJudged`).
 
   It reads the chart through read-only accessors: in `recognize/finished.go`,
-  `LeoLink` and `Slipped` (below), and `LeoLinkContext` and `Predicts`, the
-  contexts it walks by; in `recognize/judge.go`, `RefusedAt`, `Refused` and
-  `RuleRefused`, the refusal records. A rule the chart completed is a reduce
+  `LeoLink` and `Slipped` (below); in `recognize/judge.go`, `RefusedAt` and
+  `Refused`, the refusal records. A rule the chart completed is a reduce
   of a state in some set, or one a Leo memo skipped (`LeoLink`), or one the
   inserted `;` completed beside a set (`Slipped`). Each is a derivation the
   chart proved, so every node has one. Every node on a derivation of the file
@@ -3194,9 +3192,9 @@ V2's production forest as it does for `Constrain`, since the forest-equality
 differential requires the two equal on the input built to take that union
 (`TestForestEqualityUnionShortcut`). It leaves the verdict exact and can only
 add a derivation to what a later reader enumerates; on the 1,296 sentences it
-adds none (each keeps one grouping). `Build`'s walk by context keeps out only
-the alternatives of a context whose parent chain dies
-(`TestBuildDropsAlternativeOfDeadContext`), which V1 never reaches either.
+adds none (each keeps one grouping). `Build` keeps the alternatives of a
+context whose parent chain dies, which V1 never reaches, as counted extras
+beside V1's (`TestBuildKeepsAlternativeOfDeadContext`).
 
 The refused rules leave the tables' FIRST sets and nullability as they are
 (the `shortcut:` in `NewPrecedence`), exact because each of the four begins
