@@ -243,6 +243,85 @@ func TestForestEqualityDetectsPerturbation(t *testing.T) {
 	})
 }
 
+// rootAltsForest is a forest whose root, symbol 5 over 0..2, keeps alts in order. Node 2 is symbol 7 over 0..1, node 3
+// symbol 8 over 1..2, and node 4 symbol 9 over 1..2 with one alternative of its own, reachable only where an
+// alternative names it.
+func rootAltsForest(alts ...Alt) *Forest {
+	f := &Forest{
+		Root:  1,
+		Nodes: []Node{{}, {Sym: 5, To: 2}, {Sym: 7, To: 1}, {Sym: 8, From: 1, To: 2}, {Sym: 9, From: 1, To: 2, Alt: 1}},
+		Alts:  []Alt{{}, {Rule: 6, Right: 3}},
+	}
+	for _, a := range slices.Backward(alts) { // add puts each first
+		f.add(1, a)
+	}
+	return f
+}
+
+// handAlt is rule r's alternative over nodes 2 and 3; extraNodeAlt reaches node 4 instead of 3.
+func handAlt(r int32) Alt { return Alt{Rule: r, Left: 2, Right: 3} }
+
+var extraNodeAlt = Alt{Rule: 1, Left: 2, Right: 4}
+
+// TestForestSupersetReportsMissingAlternative: ForestSuperset reports a candidate missing a V1 alternative, a V1
+// node unreachable in it, V1's alternatives out of V1's order, or a differing verdict; and nothing for a forest
+// against its own copy.
+func TestForestSupersetReportsMissingAlternative(t *testing.T) {
+	base := perturbationForest(t)
+	reports := func(t *testing.T, cand, v1 *Forest, want string) {
+		t.Helper()
+		if d, _ := ForestSuperset(cand, v1); !strings.Contains(d, want) {
+			t.Errorf("ForestSuperset = %q, want a report containing %q", d, want)
+		}
+	}
+	t.Run("own-copy", func(t *testing.T) {
+		if d, x := ForestSuperset(base.Copy(), base); d != "" || x != 0 {
+			t.Errorf("ForestSuperset = %q, %d; want no difference and no extra", d, x)
+		}
+	})
+	t.Run("drop-alternative", func(t *testing.T) {
+		g := base.Copy()
+		n, a := findDrop(t, g, true)
+		dropAlt(g, n, a)
+		reports(t, g, base, "lacks")
+	})
+	t.Run("unreachable-node", func(t *testing.T) {
+		g := base.Copy()
+		n, a := findDrop(t, g, false)
+		dropAlt(g, n, a)
+		reports(t, g, base, "reachable in V1 only")
+	})
+	t.Run("out-of-order", func(t *testing.T) {
+		reports(t, rootAltsForest(handAlt(2), handAlt(1)), rootAltsForest(handAlt(1), handAlt(2)), "lacks")
+	})
+	t.Run("verdict", func(t *testing.T) {
+		reports(t, nil, base, "the candidate refuses")
+		reports(t, base, nil, "V1 refuses")
+	})
+}
+
+// TestForestSupersetCountsExtraAlternative: a candidate holding one alternative V1 lacks, or one extra reachable
+// node, is no difference, and its extras are counted, an extra node's own alternatives included.
+func TestForestSupersetCountsExtraAlternative(t *testing.T) {
+	quiet := func(t *testing.T, cand, v1 *Forest, want int) {
+		t.Helper()
+		if d, x := ForestSuperset(cand, v1); d != "" || x != want {
+			t.Errorf("ForestSuperset = %q, %d; want no difference and %d extras", d, x, want)
+		}
+	}
+	v1 := rootAltsForest(handAlt(1), handAlt(2))
+	t.Run("extra-alternative", func(t *testing.T) { quiet(t, rootAltsForest(handAlt(1), handAlt(2), handAlt(3)), v1, 1) })
+	t.Run("extra-node", func(t *testing.T) { quiet(t, rootAltsForest(handAlt(1), handAlt(2), extraNodeAlt), v1, 2) })
+	t.Run("extra-leaf", func(t *testing.T) {
+		base := perturbationForest(t)
+		g := base.Copy()
+		leaf := g.Nodes[g.Alts[g.Nodes[g.Root].Alt].Right]
+		leaf.From, leaf.To, leaf.Alt = 100, 101, 0 // a span no node of base has
+		g.add(g.Root, Alt{Rule: g.Alts[g.Nodes[g.Root].Alt].Rule, Right: g.newNode(leaf)})
+		quiet(t, g, base, 1)
+	})
+}
+
 // precedenceRefusals are three inputs V1 refuses only by precedence: recognition accepts each and Parse refuses it
 // as precedence (measured at e3432c0f).
 var precedenceRefusals = []struct{ name, src string }{
