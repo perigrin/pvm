@@ -2008,10 +2008,14 @@ tables and a `chart/lex` lattice. Error recovery is not built yet.
     and a cache hit serves the records its storing node kept
     (`TestRefusalRecordsServedByCache`). The forest reads them ("The forest").
   - **The prune.** A completed item refused into at least one parent, that
-    advanced none and whose state has no transitions, is dead: once the
-    node's set is closed it is removed from the set, before the set is
-    interned or cached, and stays marked seen, so it is never added again.
-    So `Build` never reads it.
+    advanced none and whose state has no transitions, is dead, judged per
+    LHS: an LHS the lookahead skips is neither refused nor advanced, and one
+    LHS advancing a parent keeps the item. Only a state a completion
+    produced is pruned, never a scanned seed, which `Expected` re-seeds
+    from. Once the node's set is closed a dead item is removed from the
+    set, before the set is interned or cached, and stays marked seen, so it
+    is never added again. So `Build` never reads it. `Options.NoPrune`
+    keeps dead items in their sets.
   - **The shift side.** A scan is refused where V1's shift verdict for the
     item's context, its core item and the terminal forbids it, and the same
     scan under `none` is kept (`TestShiftSideRefusesForbiddenScan`). `do`,
