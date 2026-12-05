@@ -84,15 +84,15 @@ Under §2, the prototype shows **no real regression**.
 
 ## 5. Tests this changes
 
-perigrin ruled on these on 2026-11-28.
+perigrin ruled on each of these: the first two on 2026-11-28, the last two on 2026-12-05.
 
 - **The six V1-equality differentials** require the judged forest to equal V1's: the corpus, judged-recognizer, generated-sentence, chain-sentence and precedence-reference comparisons. Ruling: **"Superset + perl present"**. Each one becomes a check of three things:
   - every V1 alternative is present;
   - perl's reading survives;
   - the extra alternatives are counted and reported, not failed on.
 - **`TestBuildDropsAlternativeOfDeadContext`.** Without the walk, Build keeps an alternative that is valid only under a dead context. This was seen only on a toy grammar. Ruling: **"Accept, rewrite test"**. The rewritten test shows the alternative is now kept, and that it never removes the reading perl makes.
-- **`TestBuildReadsNoRefusedRule`.** Its toy half is rewritten the same way. Its perly half already passes, because the refused item there is pruned.
-- **`set-digest.golden`** is regenerated, because the sets lose their dead items. It is committed together with the change, per the ruling "Test + golden together". The no-precedence golden does not move.
+- **`TestBuildReadsNoRefusedRule`.** Its toy half fails for the same reason as the six differentials: a refused rule sits in a state that can still shift (`E PLUS NUM .` beside `E PLUS NUM . TIMES NUM`). Ruling: **"Same as the six"**. It is rewritten to the same superset check. Its perly half already passes, because the refused item there is pruned.
+- **`set-digest.golden`** is regenerated, because the sets lose their dead items by design. The golden's own comment forbids regenerating it to make a change pass. Ruling: **"Regenerate, with reason"**. It is committed in the same commit as the prune and its tests (per "Test + golden together"), and the commit message gives the reason. The no-precedence golden does not move.
 
 ## 6. Required before production
 
