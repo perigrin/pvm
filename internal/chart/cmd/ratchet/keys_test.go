@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,10 +17,10 @@ import (
 	"tamarou.com/pvm/internal/parseoracle"
 )
 
-// waypoint2Keys are KEYS's ten keys, in the contract's order after the others.
+// waypoint2Keys are KEYS's ten keys, with readings-total after readings-collapsed, in the contract's order after the others.
 var waypoint2Keys = []string{
 	"oracle-wrong", "oracle-exact-chart", "oracle-exact-rd", "precedence-disagree", "precedence-covered",
-	"precedence-uncovered-unlisted", "readings-collapsed", "collapse-over-limit", "superset-population-perlgit", "chart-beats-rd",
+	"precedence-uncovered-unlisted", "readings-collapsed", "readings-total", "collapse-over-limit", "superset-population-perlgit", "chart-beats-rd",
 }
 
 var precedenceFixture = filepath.Join("..", "..", "testdata", "precedence")
@@ -105,6 +106,7 @@ func collapseCorpus() ([]File, verdictInputs) {
 			r := chartResult{Accepted: m[p].chart, Recognized: true}
 			if r.Accepted {
 				r.Statements, r.Collapsed = m[p].stmts, m[p].collap
+				r.Total = uint64(2*m[p].stmts + m[p].collap) // a fixture's readings: any function of the two that tells files apart
 			}
 			return r, nil
 		},
@@ -135,6 +137,65 @@ func TestWaypoint2VerdictKeys(t *testing.T) {
 		if measured[k] != want {
 			t.Errorf("%s = %q, want %s", k, measured[k], want)
 		}
+	}
+}
+
+// TestReadingsTotalKey: readings-total sums the accepted files' Readings.Total over every corpus, perl.git's
+// included, and nothing from a file the chart refuses.
+func TestReadingsTotalKey(t *testing.T) {
+	measured := map[string]string{}
+	files, in := collapseCorpus()
+	if _, err := measureVerdicts(files, in, measured); err != nil {
+		t.Fatal(err)
+	}
+	// 2*stmts + collapsed, over the accepted files: big 206 + few 24 + thin 2005 + five 205 + onepct 2010,
+	// perl.git's pop.t 7 and beats.t 4; refused.t (the chart refuses it) adds nothing
+	if got, want := measured["readings-total"], "4461"; got != want {
+		t.Errorf("readings-total = %q, want %s", got, want)
+	}
+}
+
+// saturatingFiles are two accepted files whose totals are each within 10 of the uint64 maximum.
+func saturatingFiles() ([]File, verdictInputs) {
+	totals := map[string]uint64{"a.pl": math.MaxUint64 - 5, "b.pl": math.MaxUint64 - 7}
+	return []File{{"a.pl", "x"}, {"b.pl", "x"}}, verdictInputs{
+		Chart: func(p string) (chartResult, error) {
+			return chartResult{Accepted: true, Recognized: true, Total: totals[p]}, nil
+		},
+		RD:       func(string) (bool, error) { return true, nil },
+		Perl:     func(string) *perlVerdict { return accept() },
+		Excluded: map[string]bool{},
+	}
+}
+
+// TestReadingsTotalSaturates: a sum past the uint64 maximum is the maximum, never a wrapped small value.
+func TestReadingsTotalSaturates(t *testing.T) {
+	measured := map[string]string{}
+	files, in := saturatingFiles()
+	if _, err := measureVerdicts(files, in, measured); err != nil {
+		t.Fatal(err)
+	}
+	if want := strconv.FormatUint(math.MaxUint64, 10); measured["readings-total"] != want {
+		t.Errorf("readings-total = %q, want the saturated %s", measured["readings-total"], want)
+	}
+}
+
+// TestReadingsTotalStable: the same files in another order give the same readings-total.
+func TestReadingsTotalStable(t *testing.T) {
+	var got []string
+	for _, rev := range []bool{false, true} {
+		files, in := collapseCorpus()
+		if rev {
+			slices.Reverse(files)
+		}
+		measured := map[string]string{}
+		if _, err := measureVerdicts(files, in, measured); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, measured["readings-total"])
+	}
+	if got[0] != got[1] || got[0] == "" {
+		t.Errorf("readings-total by file order: %q, want the same non-empty value", got)
 	}
 }
 
@@ -286,6 +347,8 @@ func TestWaypoint2KeysCompareRules(t *testing.T) {
 		{"oracle-exact-chart", "100", "90", false},
 		{"oracle-exact-rd", "100", "110", false},
 		{"readings-collapsed", "245", "300", false},
+		{"readings-total", "100", "900", false},
+		{"readings-total", "900", "100", false},
 		{"superset-population-perlgit", "515", "400", false},
 		{"chart-beats-rd", "3", "9", false},
 		{"lex-overhead-aggregate", "1.2", "0.9", false},

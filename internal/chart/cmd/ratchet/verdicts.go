@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
+	"math/bits"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -32,12 +34,13 @@ type perlVerdict struct {
 // its mapped tokens (those whose terminal set is not empty) and the
 // terminals those sets hold, and over the nodes after the first that have an
 // Earley set (Positions): their items and how many sets were already interned.
-// An accepted file's forest has Statements, Collapsed of them (forest.Readings).
+// An accepted file's forest has Statements, Collapsed of them, and Total readings (forest.Readings).
 type chartResult struct {
 	Accepted, Recognized   bool
 	Tokens, Terminals      int
 	Positions, Items, Hits int
 	Statements, Collapsed  int
+	Total                  uint64
 }
 
 // verdictInputs are the sides of a verdict, by corpus path. Perl returns nil
@@ -98,6 +101,7 @@ func measureVerdicts(files []File, in verdictInputs, measured map[string]string)
 	ratio("set-reuse", hits, positions)
 
 	var pop, popPerlGit, recognized, perlRefused, rdPerlRefused, beats, collapsed, over int
+	var total uint64
 	statements, collapses := map[string]int{}, map[string]int{} // by corpus
 	refused := map[string][]string{"rd-accepted-chart-refused": nil, "chart-accepted-both-refused": nil}
 	for i, f := range files {
@@ -105,6 +109,10 @@ func measureVerdicts(files []File, in verdictInputs, measured map[string]string)
 		statements[f.Corpus] += res[i].Statements
 		collapses[f.Corpus] += res[i].Collapsed
 		collapsed += res[i].Collapsed
+		var carry uint64
+		if total, carry = bits.Add64(total, res[i].Total, 0); carry != 0 { // saturate, as Readings.Total does
+			total = math.MaxUint64
+		}
 		if v.Refused && rd[i] {
 			rdPerlRefused++
 		}
@@ -143,6 +151,7 @@ func measureVerdicts(files []File, in verdictInputs, measured map[string]string)
 		}
 	}
 	measured["readings-collapsed"] = strconv.Itoa(collapsed)
+	measured["readings-total"] = strconv.FormatUint(total, 10)
 	measured["collapse-over-limit"] = strconv.Itoa(over)
 	ratio("superset-recognized", recognized, pop)
 	return refused, nil
@@ -297,7 +306,7 @@ func chartInputs(tab *grammar.Tables, srcs map[string][]byte, excluded map[strin
 				}
 				r.Accepted = ref.Reason == ""
 				if r.Accepted {
-					r.Statements, r.Collapsed = f.Readings.Statements, f.Readings.Collapsed
+					r.Statements, r.Collapsed, r.Total = f.Readings.Statements, f.Readings.Collapsed, f.Readings.Total
 				}
 			}
 			return r, nil

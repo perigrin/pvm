@@ -326,6 +326,9 @@ precedence stage key, by perigrin's ruling, with its baseline line, because
 `forest.ParseWith` no longer runs `Constrain` and there is no such stage to
 time; `speed-stage-resolve-aggregate-longlived` and
 `speed-stage-readings-aggregate-longlived` remain.
+The prune at recognition (`docs/plans/2026-12-04-chart-prune-at-recognition.md`)
+adds `readings-total`, under perigrin's ruling of 2026-12-05: "Add a reported
+key (Recommended)". It is printed, listed in the baseline and never gated.
 `TestCommittedBaselineMatchesKeys` holds the committed baseline to exactly the
 keys the ratchet prints, so a key retired from one and not the other fails in
 `make test`, not only in `make chart-ratchet`.
@@ -554,7 +557,9 @@ To take a baseline after an intended change, run
   malformed is an error (exit 2), never a 0.
 - **The readings keys** read `forest.Readings` from each file the pipeline
   accepts, over every corpus, perl.git `t/` included: `readings-collapsed`
-  sums the statements above 2^10 readings, and `collapse-over-limit` counts
+  sums the statements above 2^10 readings, `readings-total` sums
+  `Readings.Total` (each statement's readings, a collapsed one counted once,
+  saturating) over the same files and corpora, and `collapse-over-limit` counts
   the corpora (`guacamole`, `std5k`, `edit5k`, `T1`, `perlgit`) where more
   than 1%, and at least 5, of the statements collapse. That is a §10 stop:
   report it to perigrin, never tune toward it.
@@ -612,6 +617,7 @@ To take a baseline after an intended change, run
 | `precedence-covered` | bison (rule, token) resolutions covered by a kept sentence | may not fall |
 | `precedence-uncovered-unlisted` | resolutions covered by no kept sentence and on no reviewed list | may not rise; 0 at the exit |
 | `readings-collapsed` | statements collapsed (above 2^10 readings) over every corpus | reported |
+| `readings-total` | each statement's readings (a collapsed one counted once, saturating), summed over the same files and corpora | reported |
 | `collapse-over-limit` | corpora where more than 1%, and at least 5, of the statements collapse | may not rise; 0 at the exit (a §10 stop) |
 | `superset-population-perlgit` | perl.git `t/` files in the superset population | reported |
 | `chart-beats-rd` | files perl and the chart accept that recursive descent with import resolution refuses | reported |
