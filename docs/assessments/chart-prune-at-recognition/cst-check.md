@@ -1,5 +1,7 @@
 > **Note, 2026-12-04:** this check ran before perigrin's ruling of 2026-11-28 that a reading perl would not make is a cost, not a defect. Read "spurious" below in that light: the extra readings are a strict superset that keeps perl's reading. See `docs/plans/2026-12-04-chart-prune-at-recognition.md` §2.
 
+> **Note, 2026-12-05:** two statements below are not supported by the full run (assessment finding K8). First, exactly six differentials failed on the prototype, not the two §4 names: `TestForestEqualityCorpus`, `TestForestEqualityCorpusJudgedRecognizer` and `TestPrecedenceCorpusMatchesReference` in `cmd/ratchet`, and `TestForestEqualityGeneratedSentences`, `TestForestEqualityJudgedRecognizer` and `TestPrecedenceChainSentencesMatchReference` in `forest`; every other equality test passed. Second, the cause of the extra alternatives is the decision's §3 state granularity, not "refused into one parent, allowed into another" as §1's probable cause says: an item is a whole LR(0) state, so `listexpr ::= term` (rule 168), refused in state 50, which can still shift, leaves a live item that `Build` may attach. Every extra is rule 168 on a `listexpr` node. See `docs/assessments/chart-prune-at-recognition/assess/r2-codebase.md`.
+
 # Prune prototype: does the final parse differ?
 
 **Verdict: no, not on all six inputs.** Four of the six end up with the same final parse as base, because resolve removes the extra `listexpr ::= term` (rule 168) alternative. The other two keep it after resolve, and there it adds **extra, spurious readings**:
