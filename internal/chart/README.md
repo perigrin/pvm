@@ -8,8 +8,9 @@ recursive-descent parser in `internal/parse` and measured against it. Nothing
 outside the spike consumes this tree.
 
 The governing design is `docs/plans/2026-10-30-chart-parser-v2-design.md`, on
-the branch `origin/docs/chart-parser-v2-design`. Two later decisions supersede
-parts of it, and it binds everything they leave alone. The Chart Parser
+the branch `origin/docs/chart-parser-v2-design`. Three later decisions
+supersede parts of it, or of one another, and it binds everything they leave
+alone. The Chart Parser
 Recovery Plan, `docs/plans/2026-11-13-chart-parser-recovery-plan.md` (on the
 branch `docs/chart-recovery-plan`), governed the recovery after the waypoint-2
 speed stop: it supersedes the design's §2 question, its §10 speed line and its
@@ -26,6 +27,19 @@ still decides the other scope-decided words after the chart. The design's
 rule 2 still binds: context enters only before the chart and after it, never
 inside Earley items. That rule is about dynamic context, and the context an
 item now carries, the canonical spine top, is a fact of the grammar.
+
+The prune decision, `docs/plans/2026-12-04-chart-prune-at-recognition.md`
+(milestone `chart-prune-at-recognition`), supersedes part of V2. The
+recognizer removes a completion the reduce side has left dead, and `Build`'s
+second pass over its forest, which dropped the alternatives of refused rules,
+is gone; the per-parent refusal records V2 §4.4 added remain ("The judged
+recognizer" under `recognize`, and "The forest"). It also retires, of V2, the
+goal "the built forest equals the forest V1 produces" and the anti-goal "a
+differential finds a forest that differs from V1's": neither describes the
+chart now, which holds every V1 alternative and may hold more, under
+perigrin's ruling of 2026-11-28 that perl's own parse must be among the
+chart's readings and their number is a cost ("What a difference means",
+under the precedence constraint).
 
 ## Status: waypoint 2
 
@@ -70,6 +84,18 @@ runs interleaved before and after V2, with every run's raw output kept beside
 it. It ends `exit: met`: `speed-ratio-aggregate-longlived`'s after-median,
 3.0753, is below its before-minimum, 3.3255, and each of the 27 answer keys
 reads the same in all six runs.
+
+The prune decision's verdict reading is
+`docs/assessments/chart-prune-at-recognition/verdict/`, six ratchet runs
+interleaved B A B A B A in one quiet session, before at 2992548e (pu at
+refinement) and after at f8c5c431 (every code issue of the milestone merged),
+with every run's raw output kept beside it. It ends `exit: met`: on both exit
+keys the after-median is below the before-minimum,
+`speed-ratio-aggregate-longlived` 2.7416 against 3.2069 and
+`speed-stage-forest-aggregate-longlived` 0.6847 against 1.1088. Each of the
+27 answer keys reads the same in all six runs, `oracle-wrong` is 0 in every
+after run, and `readings-total` reads 633,019 after against 633,017 at the
+commit that added it.
 
 Whether the exit holds is what the ratchet and the milestone's criteria say,
 read from a run. Speed checkpoint 3's two readings, the whole pipeline timed
@@ -560,7 +586,9 @@ To take a baseline after an intended change, run
   accepts, over every corpus, perl.git `t/` included: `readings-collapsed`
   sums the statements above 2^10 readings, `readings-total` sums
   `Readings.Total` (each statement's readings, a collapsed one counted once,
-  saturating) over the same files and corpora, and `collapse-over-limit` counts
+  saturating) over the same files and corpora, the cost of the extra
+  readings a forest may hold beside perl's ("What a difference means"), and
+  `collapse-over-limit` counts
   the corpora (`guacamole`, `std5k`, `edit5k`, `T1`, `perlgit`) where more
   than 1%, and at least 5, of the statements collapse. That is a §10 stop:
   report it to perigrin, never tune toward it.
@@ -2003,33 +2031,93 @@ tables and a `chart/lex` lattice. Error recovery is not built yet.
     pairs are judged per parent state; only indirob's two can be followed by
     their terminal, so myterm's four are refused vacuously.
   - **Refusal records.** Each completion refused for a parent state is
-    recorded beside the node's set, never in it, so sets differing only in
-    their records share one `*Set` (`TestRefusalRecordsOutsideSetIdentity`),
-    and a cache hit serves the records its storing node kept
-    (`TestRefusalRecordsServedByCache`). The forest reads them ("The forest").
-  - **The prune.** A completed item refused into at least one parent, that
-    advanced none and whose state has no transitions, is dead, judged per
-    LHS: an LHS the lookahead skips is neither refused nor advanced, and one
-    LHS advancing a parent keeps the item. Only a state a completion
-    produced is pruned, never a scanned seed, which `Expected` re-seeds
-    from. Dead items are gathered during completion and removed only once
-    the node's set is closed, so a parent added later in the same set is
-    never short of an item; each is removed before the set is interned or
-    cached, and stays marked seen, so it is never added again. So `Build`
-    never reads it. A dead item whose origin is the node itself, and that
-    was not predicted there, cannot occur: only prediction gives an item
-    the node as its origin, and completion never judges a predicted item.
-    `Recognize` returns an error naming it rather than pruning it
-    (`TestPruneSameSetCase`). The slipper's closure completes kernel items
-    from its own node, but it stores no set and prunes nothing, so the
-    assertion does not reach it (`TestPruneSameSetSkipsSlipper`).
-    `Options.NoPrune` keeps dead items in their sets, and `Build` then
-    reads them: it does not restore the forest from before the prune. The
-    prune is what holds extra alternatives near zero, and
-    `TestPruneHoldsExtrasDown` holds it to that: over the seed-44
-    sentences, more forests carry extras under `NoPrune` than without it,
-    and both sides hold every V1 alternative. It sets no bound on either
-    count.
+    recorded beside the node's set, never in it, as (symbol, origin, parent
+    state), so sets differing only in their records share one `*Set`
+    (`TestRefusalRecordsOutsideSetIdentity`), and a cache hit serves the
+    records its storing node kept (`TestRefusalRecordsServedByCache`). These
+    per-parent records are the only ones: no record is kept per rule.
+    `Build` reads them as it pairs a completion with a parent ("The forest").
+  - **The prune** (`docs/plans/2026-12-04-chart-prune-at-recognition.md`
+    §3). A completed item is dead, and removed from its set, when four
+    things hold of it:
+    1. the reduce side refused it into at least one parent that predicted it
+       under its context;
+    2. it advanced no parent;
+    3. its state has no transitions, so it awaits nothing;
+    4. its state is one a completion produced (`judge.completed`), never a
+       scanned seed.
+
+    Each is judged per (item, LHS), over every LHS the state reduces: an LHS
+    the lookahead cannot follow is neither refused nor advanced, and one LHS
+    advancing a parent keeps the item however its others fare
+    (`TestPruneJudgesPerLHS`, `TestPruneKeepsItemWithNoRefusal`). The first
+    condition asks for at least one refusal, and the second for no advance:
+    the accepting item has no parent to be refused into, so it is never dead
+    (`TestPruneKeepsAcceptingItem`). An item whose state still shifts stays
+    (`TestPruneKeepsItemWithTransition`). On perly's tables the first three
+    imply the fourth; the guard makes that a rule rather than an
+    observation, since `Expected` re-seeds from the scanned kernels
+    (`TestPruneNeverRemovesScannedSeed`).
+
+    **When it runs.** Dead items are gathered during completion and removed
+    once the node's set is closed, before it is made relative, interned or
+    cached, so a parent added later in the same set is never short of an
+    item. A pruned item stays marked seen, whatever structure records that,
+    so it is never added or processed again. In a node's own builder a dead
+    item whose origin is the node, and that was not predicted there, is a
+    broken invariant: only prediction gives an item the node as its origin,
+    and completion never judges a predicted item. `Recognize` returns an
+    error naming it rather than pruning it (`TestPruneSameSetCase`,
+    `TestPruneSameSetIgnoresPredicted`). The slipper's closure completes
+    kernel items from its own node, but it stores no set and prunes nothing,
+    so the assertion does not reach it (`TestPruneSameSetSkipsSlipper`).
+    Each builder's dead list is its own, so nothing carries from one input to
+    the next (`TestPruneDoesNotLeakAcrossInputs`).
+
+    **Why it is sound.** A dead item's origin set is closed, so no later
+    step can advance a parent with it; it awaits nothing, so no scan can
+    advance it; and removing it records nothing on any item, so items stay
+    (state, distance, context). Acceptance is unchanged, and so is
+    `Expected`, through both of its closures: the candidate closure of the
+    pruned set rebuilds every item `NoPrune` keeps there, and `allowed`'s
+    re-seeding reads the scanned kernels, which the fourth condition spares
+    (`TestPruneLeavesExpectedUnchanged`). Under every combination of
+    `NoCache`, `NoLookahead` and `NoLeo` the judged chart then `Build`
+    accepts what the defaults accept and holds V1's forest
+    (`TestPruneHoldsUnderEveryOption`). `Build` never reads a pruned item.
+
+    **What it leaves.** An item is a whole LR(0) state, not one dotted rule,
+    so a rule refused in a state that can still shift leaves a live item,
+    and `Build` may attach that rule beside V1's as an extra alternative
+    (`listexpr ::= term`, rule 168 in state 50, is the known case). It
+    mostly does not: over the 1,881 corpus files, 19,245 items advanced no
+    parent and stayed live because their state still shifts, and 3 files
+    carry an extra alternative, because the per-parent records stop the
+    rest. Under the 2026-11-28 ruling an extra alternative is a cost,
+    counted, not a defect ("What a difference means", under the precedence
+    constraint). Two claims about it are narrower than they read: the forest
+    and resolved-forest digest goldens did not move, but they digest the
+    corpus sample, which holds no T1 file, and all three corpus files with
+    an extra are T1's; and "perl's parse is still among the readings" means
+    that no reading the forest held before the prune is lost.
+
+    **What it replaces.** V2 §4.4
+    (`docs/plans/2026-11-25-chart-precedence-v2-design.md`) put refusal
+    records beside the sets for `Build` to read. As built, every refused item
+    stayed in its set, a rule-level record sat beside the per-parent ones,
+    and `Build` dropped the refused rules' alternatives in a second pass over
+    its forest, walking it by context. By the prune decision, the prune and
+    the per-parent records replace the rule-level record and the walk. The
+    prune is what holds extra alternatives near zero:
+    `TestPruneHoldsExtrasDown` holds it to that relatively, since over the
+    seed-44 sentences more forests carry extras under `Options.NoPrune` than
+    without it, both sides holding every V1 alternative, so a prune that
+    stops firing fails it; it sets no bound on either count. Deleting the
+    second pass is what buys the speed, read in the prune's verdict reading
+    ("Status: waypoint 2"). `Options.NoPrune` keeps dead items in their
+    sets, and `Build` then reads them: it does not restore the forest from
+    before the prune. The judged set digest was regenerated for the prune
+    (below).
   - **The shift side.** A scan is refused where V1's shift verdict for the
     item's context, its core item and the terminal forbids it, and the same
     scan under `none` is kept (`TestShiftSideRefusesForbiddenScan`). `do`,
@@ -2042,17 +2130,20 @@ tables and a `chart/lex` lattice. Error recovery is not built yet.
     (`TestCompletionPairsUnderContext`). A set inside a branch, built by
     searching every item rather than through the postdot index, is judged and
     paired the same way (`TestJudgedBranchSetsAgree`).
-  - **Its forest** holds V1's. Through `Build` alone, with no `Constrain`,
-    it holds every V1 node and alternative, in V1's order, over the toys
-    `prectab.Feasible` passes and seeds 4 and 44, counting extras
-    (`TestForestEqualityJudgedRecognizer`, a superset check under the
-    2026-11-28 ruling), and holds V1's over the corpus narrowed as
-    production narrows it (`TestForestEqualityCorpusJudgedRecognizer`, a
-    superset check), and that candidate never
-    enters `Constrain` (`TestForestEqualityJudgedCandidateNeverConstrains`).
-    The reduce side's forest with `Constrain` run after it equals V1's, strict,
-    over the toys, seeds 4 and 44 and the in-tree corpus
-    (`TestForestEqualityReduceSide`, `TestForestEqualityCorpusReduceSide`).
+  - **Its forest holds V1's.** Through `Build` alone, with no `Constrain`,
+    the judged chart's forest holds every V1 node and alternative, in V1's
+    order, and may hold more, each extra counted: over the toys
+    `prectab.Feasible` passes and seeds 4 and 44
+    (`TestForestEqualityJudgedRecognizer`), and over the corpus narrowed as
+    production narrows it (`TestForestEqualityCorpusJudgedRecognizer`). Both
+    are superset checks under the 2026-11-28 ruling, two of the six ("The
+    forest-equality differential", under the precedence constraint), and
+    that candidate never enters `Constrain`
+    (`TestForestEqualityJudgedCandidateNeverConstrains`). The reduce side's
+    forest with `Constrain` run after it equals V1's, strict, over the toys,
+    seeds 4 and 44 and the in-tree corpus (`TestForestEqualityReduceSide`,
+    `TestForestEqualityCorpusReduceSide`): `Constrain` drops what the prune
+    leaves, so those stay equalities.
     The cost bounds hold for the derived judged recognizer at the default's
     constants (`TestCompletionProbesBoundedJudged`,
     `TestLeoMemoEntriesBoundedJudged`).
@@ -2405,22 +2496,32 @@ same rule, `forest.ChartRefusal`, and agrees with `Parse` on every row
   the canonical spine top, `none` in every item of the no-precedence
   recognizer, and recognition stays Boolean. perigrin's ruling "Lift rule 12
   for refusals" admits the judged recognizer's refusal records beside the
-  sets ("The judged recognizer", under `recognize`). `Build` reads both:
-  - it never pairs a completion with a parent the recognizer refused it for
-    (`TestBuildNeverPairsRefusedParent`). A dead completion is pruned from
-    its set, so `Build` never reads it: on perly the refused `UNIOPSUB term`
-    item is gone and `Build` keeps V1's alternative alone; on a toy, a rule
-    refused in a state that still shifts keeps its item, and `Build` keeps
-    its alternative as a counted extra beside V1's
-    (`TestBuildReadsNoRefusedRule`). An alternative completed only under a
-    context whose parent chain dies is kept beside V1's as a counted extra
-    (`TestBuildKeepsAlternativeOfDeadContext`). `Build`'s allocations per
-    token over the corpus sample's judged charts stay within a bound
-    (`TestBuildAllocsPerTokenBoundedJudged`).
+  sets ("The judged recognizer", under `recognize`). `Build` judges no
+  precedence itself, and no precedence pass runs over its forest after it.
+  Precedence reaches it in two ways, both settled during recognition:
+  - **Dead completions are gone.** The recognizer pruned them from their
+    sets ("The prune", under `recognize`), so `Build` never reads one. On
+    perly the refused `UNIOPSUB term` completion in `_ - $h{1} - $fh;` is
+    pruned, and `Build` keeps V1's `termbinop` alone, strict; on a toy
+    whose refused rule stands in a state that still shifts, the item stays
+    and `Build` keeps its alternative as a counted extra beside V1's
+    (`TestBuildReadsNoRefusedRule`).
+  - **The per-parent records.** As `alt` adds an alternative it checks the
+    records at the node's end, and never pairs a completion with a parent
+    state the recognizer refused it for
+    (`TestBuildNeverPairsRefusedParent`).
+
+  Nothing else is dropped for precedence. An alternative completed only under a context
+  whose parent chain dies, which V1 never reaches, is kept beside V1's live
+  rule as a counted extra, so perl's reading is never removed
+  (`TestBuildKeepsAlternativeOfDeadContext`, by the 2026-11-28 ruling
+  "Accept, rewrite test"). `Build`'s allocations per token over the corpus
+  sample's judged charts stay within a bound
+  (`TestBuildAllocsPerTokenBoundedJudged`).
 
   It reads the chart through read-only accessors: in `recognize/finished.go`,
   `LeoLink` and `Slipped` (below); in `recognize/judge.go`, `RefusedAt` and
-  `Refused`, the refusal records. A rule the chart completed is a reduce
+  `Refused`, the per-parent refusal records. A rule the chart completed is a reduce
   of a state in some set, or one a Leo memo skipped (`LeoLink`), or one the
   inserted `;` completed beside a set (`Slipped`). Each is a derivation the
   chart proved, so every node has one. Every node on a derivation of the file
@@ -3014,17 +3115,23 @@ zero-width `;` after recognition, and nothing needs to: no reduction before
     judged recognizer's over the narrowed lattice (`recognize.New`, or the
     explicit form over a toy's own precedence) then `Build`, with no
     `Constrain`, with `ConstrainReference`'s judgement of the no-precedence
-    forest: the same verdict, and the same kept alternatives on every node
-    reachable from the root. `TestPrecedenceChainSentencesMatchReference` is
-    a superset check under the 2026-11-28 ruling (`ForestSuperset`, below):
-    production holds every node and alternative the reference keeps, in its
-    order, and extras are counted, not failed on; the rest stay strict. In
-    `cmd/ratchet`, `compareProduction` takes the mode as an argument, and
-    `TestPrecedenceCorpusMatchesReference` and
-    `TestPrecedencePerlGitMatchesReference` pass superset: each logs, per
-    corpus, `extra-files` and `extras` beside its other fields, and fails on
-    a missing reference alternative or a differing verdict only
-    (`TestPrecedenceSupersetReportsMissing`).
+    forest. A strict one requires the same verdict and the same kept
+    alternatives on every node reachable from the root. A superset one,
+    under the 2026-11-28 ruling (`ForestSuperset`, under "The
+    forest-equality differential" below), requires the same verdict and
+    every node and alternative the reference keeps, in its order, and counts
+    production's extras without failing on them. Two of the six superset
+    differentials are here: `TestPrecedenceChainSentencesMatchReference`
+    (seed 44), and `TestPrecedenceCorpusMatchesReference` with its perl.git
+    twin `TestPrecedencePerlGitMatchesReference`, which pass superset to
+    `cmd/ratchet`'s `compareProduction`, log per corpus `extra-files` and
+    `extras` beside their other fields, and fail on a missing reference
+    alternative or a differing verdict only
+    (`TestPrecedenceSupersetReportsMissing`). The rest are strict:
+    `TestPrecedenceToyForestsMatchReference`,
+    `TestPrecedenceOperatorSentencesMatchReference` (seed 4),
+    `TestPrecedenceRefereeMatchesReference` and
+    `TestWaypoint2RefusalsMatchReference`.
     Where the judged chart refuses an input they
     compare verdicts alone, the reference refusing too, and log
     `<test name> verdict only: N`. Where production accepts an input that the
@@ -3103,9 +3210,15 @@ zero-width `;` after recognition, and nothing needs to: no reduction before
   it. Perl commits to one parse and the chart keeps a forest, so a reading
   perl would not make is not a defect: the rule is that perl's own parse is
   among the chart's readings. How many readings there are is a cost, not a
-  correctness rule, tracked by keys such as `readings-collapsed`.
-  Within a milestone whose decision makes forest equality its stop, as the
-  V2 decision's §7 does, the stop still binds there.
+  correctness rule, tracked by `readings-collapsed`, the statements above
+  2^10 readings, and `readings-total`, every statement's readings summed,
+  which is where the extra readings the prune leaves show (633,017 before
+  it, 633,019 after). A milestone whose decision makes forest equality its
+  stop is bound by it within that milestone, as V2's §7 bound
+  chart-perly-w4. The prune decision makes no such stop, and it retires
+  V2's forest-equality goal and anti-goal for the chart as it stands (the
+  opening of this README), which is why six differentials are superset
+  checks (below).
 - **The forest-equality differential** (`forest/equality.go`, the V2
   decision's §5). `ForestDiff` compares a candidate's forest with V1's:
   accept or refuse, the set of nodes reachable from the root, and each
@@ -3120,14 +3233,35 @@ zero-width `;` after recognition, and nothing needs to: no reduction before
   V1's relative order, each matched to its own candidate alternative. So
   every V1 reading is a reading of the candidate. It counts, and never
   fails on, the candidate's reachable alternatives V1 lacks, an extra
-  node's included. `TestForestEqualityGeneratedSentences`,
-  `TestForestEqualityJudgedRecognizer` and
-  `TestPrecedenceChainSentencesMatchReference` use it and log, per seed or
-  toy, how many inputs carry extras and how many in all. So do the ratchet's
-  `TestForestEqualityCorpus`, `TestForestEqualityCorpusJudgedRecognizer`,
-  `TestForestEqualityPerlGit` and the two precedence-reference corpus tests;
-  every other differential stays strict, on `ForestDiff`, the reduce side's
-  `TestForestEqualityCorpusReduceSide` among them.
+  node's included.
+  - **The six superset differentials**, converted under the 2026-11-28
+    ruling "Superset + perl present" because the prune leaves extra
+    alternatives (the prune decision §5): in `forest`,
+    `TestForestEqualityGeneratedSentences` (seeds 4 and 44),
+    `TestForestEqualityJudgedRecognizer` (the toys and both seeds) and
+    `TestPrecedenceChainSentencesMatchReference` (seed 44, against
+    `ConstrainReference`); in `cmd/ratchet`, `TestForestEqualityCorpus`,
+    `TestForestEqualityCorpusJudgedRecognizer` and
+    `TestPrecedenceCorpusMatchesReference` (against `ConstrainReference`).
+    Two have perl.git twins under `make chart-precedence-reference`, run the
+    same way: `TestForestEqualityPerlGit` of `TestForestEqualityCorpus`, and
+    `TestPrecedencePerlGitMatchesReference` of
+    `TestPrecedenceCorpusMatchesReference`. Each logs, per seed, toy or
+    corpus, how many inputs carry extras and how many in all.
+  - **The strict ones**, on `ForestDiff` or the same comparison: the reduce
+    side's `TestForestEqualityReduceSide` and
+    `TestForestEqualityCorpusReduceSide`, `TestForestEqualityToys`,
+    `TestForestEqualityWaypoint2`, `TestForestEqualityRefereeSentences`,
+    `TestForestEqualityUnionShortcut`, and the strict production
+    differentials ("The differential checks", above).
+  - **Perl's reading survives** is checked in two places. Per input, every
+    superset differential requires every V1 alternative: V1's forest is
+    bison's judgement of `perly.y`, the grammar perl parses by, so perl's
+    reading is among V1's, and a candidate that lost it would lack a V1
+    alternative. At the ratchet, the oracle answer keys
+    grade the chart against perl's committed facts and labels
+    (`oracle-wrong`, `oracle-exact-chart` and the accept or refuse keys),
+    and the prune's verdict reading found all 27 answer keys unmoved.
   - **The V1 side** (`V1Forest`, `V1ToyForest`) is the old pipeline: the
     recognizer `V1Recognizer` builds, through the explicit no-precedence
     constructor `recognize.NewNoPrecedence`, never `recognize.New`
@@ -3145,12 +3279,23 @@ zero-width `;` after recognition, and nothing needs to: no reduction before
     dropped alternative, reordered alternatives, an added and a removed
     reachable node, a flipped verdict and a changed rule position each
     reported, and a renumbered forest, a change to an unreachable node and
-    two refusals not reported. The `TestForestSuperset` tests do the same
-    for `ForestSuperset`: a dropped, unreachable or reordered V1 alternative
-    and a differing verdict, nil forests included, are reported, an extra
-    never masks a missing one, a duplicate never stands in for one, the
-    check is directional, extras are counted, and a differential converted
-    to it reports a real seed sentence with one alternative dropped.
+    two refusals not reported. `ForestSuperset`'s own tests do the same
+    for it: a dropped, unreachable or reordered V1 alternative and a
+    differing verdict, nil forests included, are reported
+    (`TestForestSupersetReportsMissingAlternative`,
+    `TestForestSupersetReportsReorderedAlternatives`,
+    `TestForestSupersetVerdicts`), an extra never masks a missing one
+    (`TestForestSupersetExtraDoesNotMaskMissing`), a duplicate never stands
+    in for one (`TestForestSupersetDuplicateDoesNotSubstitute`), the check
+    is directional (`TestForestSupersetIsDirectional`), extras are counted
+    (`TestForestSupersetCountsExtraAlternative`), and a differential
+    converted to it reports a real seed sentence with one alternative
+    dropped (`TestForestSupersetDifferentialCatchesDroppedAlternative`).
+    The ratchet's corpus loop is held the same way
+    (`TestForestSupersetCorpusReportsMissing`,
+    `TestForestSupersetCorpusExtraDoesNotMaskMissing`,
+    `TestForestSupersetCorpusReportsVerdictDifference`), and its reduce side
+    stays strict (`TestForestEqualityCorpusReduceSideStaysStrict`).
     `TestForestEqualityV1SideRecognizesPrecedenceRefusals` shows the V1
     side's chart accept `print $fh [];`, `$a <=> $b <=> $c;` and
     `1 .. 2 .. 3;` and its `Constrain` refuse each, and
@@ -3190,10 +3335,12 @@ zero-width `;` after recognition, and nothing needs to: no reduction before
     logging how many files carry extras and how many extras in all
     (`TestForestSupersetCorpusReportsMissing`).
     `TestForestEqualityPerlGit` runs it, in superset mode, over perl.git `t/`
-    under `make chart-precedence-reference`. In a strict differential a
-    difference from V1 on any input is a design §7 stop; in a superset one,
-    a missing or reordered V1 node or alternative, or a differing verdict,
-    is, and an extra alternative is a cost, counted.
+    under `make chart-precedence-reference`. In a strict differential any
+    difference from V1 fails the test; in a superset one, a missing or
+    reordered V1 node or alternative, or a differing verdict, does, and an
+    extra alternative is a cost, counted. Either failure is reported to
+    perigrin, never tuned away; V2's §7 stop on any forest difference no
+    longer binds ("What a difference means").
 
 Known limits, measured on `perly.y`: none in the parser states or their
 lookaheads, which are bison's (each reduction's LALR(1) lookahead is
