@@ -4,6 +4,7 @@
 package forest
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"runtime"
@@ -486,18 +487,22 @@ func TestPruneHoldsExtrasDown(t *testing.T) {
 	}
 	pruned, keep := rec(recognize.Options{}), rec(recognize.Options{NoPrune: true})
 	var withExtras [2]int
+	var diffs [2][]string
 	for _, src := range chainSentences() {
 		v1, _ := V1Forest(tab, []byte(src), Scope{})
 		for i, r := range []*recognize.Recognizer{pruned, keep} {
 			f, _, _ := builtStream(tab, r, []byte(src), Scope{})
 			d, extra := ForestSuperset(f, v1)
 			if d != "" {
-				t.Errorf("%q: %s forest does not hold V1's: %s", src, []string{"pruned", "NoPrune"}[i], d)
+				diffs[i] = append(diffs[i], fmt.Sprintf("%q: %s", src, d))
 			}
 			if extra > 0 {
 				withExtras[i]++
 			}
 		}
+	}
+	for i, side := range []string{"pruned", "NoPrune"} {
+		reportDiffs(t, side, len(chainSentences()), diffs[i])
 	}
 	t.Logf("extras: pruned %d noprune %d", withExtras[0], withExtras[1])
 	if withExtras[1] <= withExtras[0] {
