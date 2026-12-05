@@ -326,7 +326,9 @@ func Recognize[S lex.State[S]](r *Recognizer, l *lex.Lattice[S]) (*Chart, error)
 			recs = b.settled()
 			c.keepRefused(pos, recs)
 		}
-		b.prune()
+		if err := b.prune(); err != nil {
+			return nil, err
+		}
 		r.itemsBuf, r.depsBuf = b.items, b.deps
 		if len(b.items) == 0 {
 			continue
@@ -559,20 +561,27 @@ func (b *builder) complete(la bitset) {
 	}
 }
 
-// prune removes the dead items once the set is closed, before it is made relative, interned or cached.
-func (b *builder) prune() {
+// prune removes the dead items once the set is closed, before it is made relative, interned or cached, so a parent
+// added later in the set is never short of an item. A dead item from this node that was not predicted here is a
+// broken invariant (§6.3): only add's epsilon branch gives an item this node as its origin, and complete never judges
+// those, so it is reported, not pruned.
+func (b *builder) prune() error {
 	if len(b.dead) == 0 {
-		return
+		return nil
 	}
 	kept, d := b.items[:0], 0
 	for i, it := range b.items {
 		if d < len(b.dead) && b.dead[d] == i {
+			if it[1] == b.pos && !b.r.tab.States[it[0]].Predicted {
+				return fmt.Errorf("recognize: node %d: dead item of state %d from the node itself, which only prediction makes", b.pos, it[0])
+			}
 			d++
 			continue
 		}
 		kept = append(kept, it)
 	}
 	b.items, b.dead = kept, b.dead[:0]
+	return nil
 }
 
 // read records that the set at origin was read, by scan or completion.
