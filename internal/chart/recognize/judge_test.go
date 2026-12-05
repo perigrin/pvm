@@ -955,3 +955,72 @@ func TestExpectedStableAcrossCalls(t *testing.T) {
 		t.Error("no node was pruned; the check is vacuous")
 	}
 }
+
+// sameSetBuilder is a builder for the node pos of the committed tables' judged recognizer, holding one item of state
+// st from origin and judged dead, as complete would leave it at set close.
+func sameSetBuilder(t *testing.T, predicted bool, pos, origin int) (*builder, [3]int) {
+	t.Helper()
+	tab := committedTables(t)
+	r := New(tab, Options{})
+	st := slices.IndexFunc(tab.States, func(s grammar.State) bool { return s.Predicted == predicted })
+	if st < 0 {
+		t.Fatalf("no state with Predicted %v", predicted)
+	}
+	it := [3]int{st, origin, 0}
+	return &builder{r: r, pos: pos, items: [][3]int{it}, dead: []int{0}}, it
+}
+
+// TestPruneSameSetCase: a dead item whose origin is the node being built, and that was not predicted there, is a
+// broken invariant (decision §6.3): handed one, a node's own builder reports it at set close rather than pruning it.
+// Over samplePaths the judged recognizer reports none.
+func TestPruneSameSetCase(t *testing.T) {
+	b, it := sameSetBuilder(t, false, 5, 5)
+	if err := b.prune(); err == nil {
+		t.Errorf("a dead kernel item %v from node 5, at node 5: prune reported nothing", it)
+	}
+	tab := committedTables(t)
+	r := New(tab, Options{})
+	paths := samplePaths(t)
+	for _, p := range paths {
+		s, _ := lex.Lex(readFile(t, p), tab.Tokens)
+		if _, err := Recognize(r, lex.Linear(s)); err != nil {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	t.Logf("%d sample files, none reporting a same-set dead item", len(paths))
+}
+
+// TestPruneSameSetIgnoresPredicted: the assertion fires on the broken invariant only. A node's own builder handed a
+// predicted item from the node, judged dead, reports nothing; one handed a dead item from an earlier node prunes it
+// and reports nothing.
+func TestPruneSameSetIgnoresPredicted(t *testing.T) {
+	for _, c := range []struct {
+		what      string
+		predicted bool
+		origin    int
+	}{{"a predicted item from node 5", true, 5}, {"a kernel item from node 2", false, 2}} {
+		b, it := sameSetBuilder(t, c.predicted, 5, c.origin)
+		if err := b.prune(); err != nil {
+			t.Errorf("%s, %v, at node 5: %v; want no report", c.what, it, err)
+		}
+		if len(b.items) != 0 {
+			t.Errorf("%s, %v, at node 5: items %v after the prune; want it pruned", c.what, it, b.items)
+		}
+	}
+}
+
+// TestPruneSameSetSkipsSlipper: on `{ 1; }`, the slipper inserts a ; before the }, and its closure completes kernel
+// items whose origin is the node it closes at (the empty statement after `1;`). That closure stores no set and
+// prunes nothing, so the judged recognizer accepts with no report.
+func TestPruneSameSetSkipsSlipper(t *testing.T) {
+	tab := committedTables(t)
+	const src = "{ 1; }"
+	s, _ := lex.Lex([]byte(src), tab.Tokens)
+	c, err := Recognize(New(tab, Options{}), lex.Linear(s))
+	if err != nil {
+		t.Fatalf("%q: %v", src, err)
+	}
+	if !c.Accepted() || len(c.Inserted()) == 0 {
+		t.Errorf("%q: accepted %v, ; inserted at %v; want accepted through the slipper", src, c.Accepted(), c.Inserted())
+	}
+}
