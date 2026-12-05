@@ -41,6 +41,7 @@ chart-ratchet: precedence-disagree 0
 chart-ratchet: precedence-covered 1304
 chart-ratchet: precedence-uncovered-unlisted 0
 chart-ratchet: readings-collapsed 835
+chart-ratchet: readings-total 633017
 chart-ratchet: collapse-over-limit 0
 chart-ratchet: superset-population-perlgit 562
 chart-ratchet: chart-beats-rd 3
