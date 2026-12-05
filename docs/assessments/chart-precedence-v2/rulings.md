@@ -279,3 +279,13 @@ These rulings were asked during crochet:assess round 1 on `docs/plans/2026-12-04
 
 - **`TestBuildReadsNoRefusedRule`, toy half:** "Same as the six (Recommended)". Its failure has the same mechanism as the six V1-equality differentials: a refused rule in a state that can still shift. It becomes the same superset check: every V1 alternative present, perl's reading surviving, and the extras counted.
 - **`set-digest.golden`:** "Regenerate, with reason (Recommended)". The golden's comment forbids regenerating it to make a change pass. Here the judged sets lose dead items by design, so it is regenerated in the same commit as the prune and its tests, and the message gives that reason. The no-precedence golden stays byte-identical.
+
+## 2026-12-05: the prune milestone's exit, sequencing and readings key
+
+perigrin answered these before refinement of `docs/plans/2026-12-04-chart-prune-at-recognition.md`. They answer the assessment residuals D2, D3, A9, D5 and F2.
+
+- **Exit:** "Aggregate and forest stage (Recommended)".
+  - The reading is quiet and interleaved, B A B A B A. Before is pu at refinement, `2992548e`; after is pu with the milestone's code.
+  - On both `speed-ratio-aggregate-longlived` and `speed-stage-forest-aggregate-longlived`, the after-median must fall below the before-minimum.
+- **Sequencing:** "Prune first (Recommended)". The milestone `chart-prune-at-recognition` lands before issue `01a2200c-112e` (`chart-string-token-class`), whose criteria are reworked afterwards.
+- **Readings key:** "Add a reported key (Recommended)". A reported, not gated, `readings-total` ratchet key sums the readings per statement.
