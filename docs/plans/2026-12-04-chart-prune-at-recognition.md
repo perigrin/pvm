@@ -27,7 +27,7 @@ A profile over the 2211-file ratchet aggregate measured the walk:
 
 After issue `01a21db4-4792` removed the walk's hash map, the forest stage still read about 1.13 in RD units, against V1's 0.67. It is the largest stage in the chart pipeline.
 
-The walk does two jobs. It drops the alternatives of a rule the recognizer refused into every parent, which the recognizer already knows at completion. It also drops an alternative completed only under a context whose parent chain died, which no recognizer judgement records. This decision moves the first job into recognition and gives up the second; §5 records that loss as ruled.
+The walk does two jobs. It drops the alternatives of a rule the recognizer refused into every parent, which the recognizer already knows at completion. It also drops an alternative completed only under a context whose parent chain died, which no recognizer judgement records. This decision moves the first job into recognition only where the refused rule leaves a dead item, and gives up the rest: a rule refused in a state that can still shift stays as an extra alternative (§3), and a dead context's alternative stays too (§5). Both are a cost under §2, and §5 records each as ruled.
 
 ## 2. The rule this decision is judged by
 
