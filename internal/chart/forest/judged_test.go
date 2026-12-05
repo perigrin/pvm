@@ -470,3 +470,37 @@ func TestPruneHoldsUnderEveryOption(t *testing.T) {
 		t.Errorf("%d toys, %d sentences, %d sample files V1 accepts; want some of each", len(toys), sentences, accepted)
 	}
 }
+
+// TestPruneHoldsExtrasDown: over the seed-44 sentences, the judged recognizer's forest with the prune carries extras
+// beside V1's in fewer sentences than the one built under NoPrune, and neither side lacks a V1 alternative. Under
+// NoPrune Build reads the dead items the prune removes, so its forest is not the one from before the prune. It sets
+// no bound on either count: the check is relative, so a prune that stops firing fails it.
+func TestPruneHoldsExtrasDown(t *testing.T) {
+	tab := committedTables(t)
+	rec := func(o recognize.Options) *recognize.Recognizer {
+		r, err := recognize.NewJudged(tab, nil, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	pruned, keep := rec(recognize.Options{}), rec(recognize.Options{NoPrune: true})
+	var withExtras [2]int
+	for _, src := range chainSentences() {
+		v1, _ := V1Forest(tab, []byte(src), Scope{})
+		for i, r := range []*recognize.Recognizer{pruned, keep} {
+			f, _, _ := builtStream(tab, r, []byte(src), Scope{})
+			d, extra := ForestSuperset(f, v1)
+			if d != "" {
+				t.Errorf("%q: %s forest does not hold V1's: %s", src, []string{"pruned", "NoPrune"}[i], d)
+			}
+			if extra > 0 {
+				withExtras[i]++
+			}
+		}
+	}
+	t.Logf("extras: pruned %d noprune %d", withExtras[0], withExtras[1])
+	if withExtras[1] <= withExtras[0] {
+		t.Errorf("sentences with extras: %d pruned, %d under NoPrune; want more under NoPrune", withExtras[0], withExtras[1])
+	}
+}

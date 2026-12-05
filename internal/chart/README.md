@@ -2023,7 +2023,13 @@ tables and a `chart/lex` lattice. Error recovery is not built yet.
     (`TestPruneSameSetCase`). The slipper's closure completes kernel items
     from its own node, but it stores no set and prunes nothing, so the
     assertion does not reach it (`TestPruneSameSetSkipsSlipper`).
-    `Options.NoPrune` keeps dead items in their sets.
+    `Options.NoPrune` keeps dead items in their sets, and `Build` then
+    reads them: it does not restore the forest from before the prune. The
+    prune is what holds extra alternatives near zero, and
+    `TestPruneHoldsExtrasDown` holds it to that: over the seed-44
+    sentences, more forests carry extras under `NoPrune` than without it,
+    and both sides hold every V1 alternative. It sets no bound on either
+    count.
   - **The shift side.** A scan is refused where V1's shift verdict for the
     item's context, its core item and the terminal forbids it, and the same
     scan under `none` is kept (`TestShiftSideRefusesForbiddenScan`). `do`,
