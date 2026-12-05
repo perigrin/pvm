@@ -511,9 +511,10 @@ To take a baseline after an intended change, run
   judged chart's `Build`) with `ConstrainReference`'s judgement of the
   no-precedence forest, as `TestPrecedenceCorpusMatchesReference` compares
   the in-tree corpora, by verdict alone where the judged chart refuses the
-  file; `TestSet1626NeverReachedPerlGit` is the set-1626 observer ("The
-  feasibility counters", below); and `TestForestEqualityPerlGit` is the
-  forest-equality differential against V1 (below). Each sits behind the
+  file, as a superset check that counts extras; `TestSet1626NeverReachedPerlGit`
+  is the set-1626 observer ("The feasibility counters", below); and
+  `TestForestEqualityPerlGit` is the forest-equality differential against V1
+  (below), also a superset check. Each sits behind the
   build tag `precedencereference`, because `go test ./...` runs on machines
   without perl.git. A missing perl.git fails each, never skips it, and so
   does one that compares no file or, for the observer, sees no completion of
@@ -2016,12 +2017,12 @@ tables and a `chart/lex` lattice. Error recovery is not built yet.
     it holds every V1 node and alternative, in V1's order, over the toys
     `prectab.Feasible` passes and seeds 4 and 44, counting extras
     (`TestForestEqualityJudgedRecognizer`, a superset check under the
-    2026-11-28 ruling), and equals V1's over the corpus narrowed as
-    production narrows it (`TestForestEqualityCorpusJudgedRecognizer`,
-    strict), and that candidate never
+    2026-11-28 ruling), and holds V1's over the corpus narrowed as
+    production narrows it (`TestForestEqualityCorpusJudgedRecognizer`, a
+    superset check), and that candidate never
     enters `Constrain` (`TestForestEqualityJudgedCandidateNeverConstrains`).
-    So does the reduce side's forest with `Constrain` run after it, over the
-    toys, seeds 4 and 44 and the in-tree corpus
+    The reduce side's forest with `Constrain` run after it equals V1's, strict,
+    over the toys, seeds 4 and 44 and the in-tree corpus
     (`TestForestEqualityReduceSide`, `TestForestEqualityCorpusReduceSide`).
     The cost bounds hold for the derived judged recognizer at the default's
     constants (`TestCompletionProbesBoundedJudged`,
@@ -2995,7 +2996,13 @@ zero-width `;` after recognition, and nothing needs to: no reduction before
     reachable from the root. `TestPrecedenceChainSentencesMatchReference` is
     a superset check under the 2026-11-28 ruling (`ForestSuperset`, below):
     production holds every node and alternative the reference keeps, in its
-    order, and extras are counted, not failed on; the rest stay strict.
+    order, and extras are counted, not failed on; the rest stay strict. In
+    `cmd/ratchet`, `compareProduction` takes the mode as an argument, and
+    `TestPrecedenceCorpusMatchesReference` and
+    `TestPrecedencePerlGitMatchesReference` pass superset: each logs, per
+    corpus, `extra-files` and `extras` beside its other fields, and fails on
+    a missing reference alternative or a differing verdict only
+    (`TestPrecedenceSupersetReportsMissing`).
     Where the judged chart refuses an input they
     compare verdicts alone, the reference refusing too, and log
     `<test name> verdict only: N`. Where production accepts an input that the
@@ -3094,8 +3101,11 @@ zero-width `;` after recognition, and nothing needs to: no reduction before
   node's included. `TestForestEqualityGeneratedSentences`,
   `TestForestEqualityJudgedRecognizer` and
   `TestPrecedenceChainSentencesMatchReference` use it and log, per seed or
-  toy, how many inputs carry extras and how many in all; every other
-  differential stays strict, on `ForestDiff`.
+  toy, how many inputs carry extras and how many in all. So do the ratchet's
+  `TestForestEqualityCorpus`, `TestForestEqualityCorpusJudgedRecognizer`,
+  `TestForestEqualityPerlGit` and the two precedence-reference corpus tests;
+  every other differential stays strict, on `ForestDiff`, the reduce side's
+  `TestForestEqualityCorpusReduceSide` among them.
   - **The V1 side** (`V1Forest`, `V1ToyForest`) is the old pipeline: the
     recognizer `V1Recognizer` builds, through the explicit no-precedence
     constructor `recognize.NewNoPrecedence`, never `recognize.New`
@@ -3153,9 +3163,12 @@ zero-width `;` after recognition, and nothing needs to: no reduction before
     `TestForestEqualityFileScopeIsThePipelines` for its derivation), logging
     `compared N of N files` and failing below 1,800 files or on any file left
     uncompared; a candidate that differs is reported
-    (`TestForestEqualityCorpusReportsDifference`).
-    `TestForestEqualityPerlGit` runs it over perl.git `t/` under
-    `make chart-precedence-reference`. In a strict differential a
+    (`TestForestEqualityCorpusReportsDifference`). `TestForestEqualityCorpus`
+    runs `compareForests` in superset mode, a parameter each test chooses,
+    logging how many files carry extras and how many extras in all
+    (`TestForestSupersetCorpusReportsMissing`).
+    `TestForestEqualityPerlGit` runs it, in superset mode, over perl.git `t/`
+    under `make chart-precedence-reference`. In a strict differential a
     difference from V1 on any input is a design §7 stop; in a superset one,
     a missing or reordered V1 node or alternative, or a differing verdict,
     is, and an extra alternative is a cost, counted.
