@@ -280,12 +280,12 @@ func TestPrecedenceSupersetReportsMissing(t *testing.T) {
 	}
 	r := recognize.NewNoPrecedence(tab, recognize.Options{})
 	src := []byte(ambiguousSrc)
-	swapCandidate(t, tab, func(src []byte) *forest.Forest { return withoutAlt(t, tab, src) })
-	if o, err := compareProduction(tab, r, prec, []byte(droppedSrc), forest.Scope{}, true); err != nil || o.diff == "" || o.extra != 0 {
+	swapCandidate(t, func(s []byte) *forest.Forest { return withoutAlt(t, tab, s) })
+	if o, err := compareProduction(tab, r, prec, []byte(droppedSrc), forest.Scope{}, supersetMode); err != nil || o.diff == "" || o.extra != 0 {
 		t.Errorf("a dropped alternative: %+v, %v; want a difference and no extra", o, err)
 	}
-	swapCandidate(t, tab, func(src []byte) *forest.Forest { return unconstrainedForest(t, tab, src) })
-	if o, err := compareProduction(tab, r, prec, src, forest.Scope{}, true); err != nil || o.diff != "" || o.extra == 0 {
+	swapCandidate(t, func(src []byte) *forest.Forest { return unconstrainedForest(t, tab, src) })
+	if o, err := compareProduction(tab, r, prec, src, forest.Scope{}, supersetMode); err != nil || o.diff != "" || o.extra == 0 {
 		t.Errorf("an added alternative: %+v, %v; want no difference and extras counted", o, err)
 	}
 	if o, err := compareProduction(tab, r, prec, src, forest.Scope{}, false); err != nil || o.diff == "" {

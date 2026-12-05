@@ -256,7 +256,7 @@ func TestForestEqualityCorpusReportsDifference(t *testing.T) {
 }
 
 // swapCandidate makes forest.CandidateForest build each file's forest by build(src), restored when t ends.
-func swapCandidate(t *testing.T, tab *grammar.Tables, build func(src []byte) *forest.Forest) {
+func swapCandidate(t *testing.T, build func(src []byte) *forest.Forest) {
 	t.Helper()
 	cand0 := forest.CandidateForest
 	t.Cleanup(func() { forest.CandidateForest = cand0 })
@@ -270,7 +270,7 @@ func swapCandidate(t *testing.T, tab *grammar.Tables, build func(src []byte) *fo
 
 // withoutAlt is V1's forest of src with one alternative unlinked from a node that keeps another, chosen so every V1
 // node stays reachable: a candidate that drops a reading V1 keeps and nothing else, which only the alternatives check
-// of forest.ForestSuperset can see.
+// of forest.ForestSuperset can see. It is chosen with the strict comparator, not the code under test.
 func withoutAlt(t *testing.T, tab *grammar.Tables, src []byte) *forest.Forest {
 	t.Helper()
 	v1, _ := forest.V1Forest(tab, src, forest.Scope{})
@@ -288,7 +288,7 @@ func withoutAlt(t *testing.T, tab *grammar.Tables, src []byte) *forest.Forest {
 			} else {
 				g.Alts[prev].Next = g.Alts[a].Next
 			}
-			if d, _ := forest.ForestSuperset(g, v1); d != "" && !strings.Contains(d, "only") {
+			if d := forest.ForestDiff(g, v1); d != "" && !strings.Contains(d, "only") {
 				return g
 			}
 		}
@@ -334,18 +334,18 @@ func v1Candidate(tab *grammar.Tables, src []byte) *forest.Forest {
 func TestForestSupersetCorpusReportsMissing(t *testing.T) {
 	tab := committedTables(t)
 	srcs, files, none := supersetFixture()
-	swapCandidate(t, tab, func(src []byte) *forest.Forest {
+	swapCandidate(t, func(src []byte) *forest.Forest {
 		if string(src) == droppedSrc {
 			return withoutAlt(t, tab, src)
 		}
 		return v1Candidate(tab, src)
 	})
-	n, diffs, extras := compareForests(tab, files, srcs, none, true)
+	n, diffs, extras := compareForests(tab, files, srcs, none, supersetMode)
 	if n != 3 || len(diffs) != 1 || !strings.HasPrefix(diffs[0], "b.pl: ") || len(extras) != 0 {
 		t.Errorf("a dropped alternative: compared %d, diffs %v, extras %v; want 3, b.pl reported, no extras", n, diffs, extras)
 	}
-	swapCandidate(t, tab, func(src []byte) *forest.Forest { return unconstrainedForest(t, tab, src) })
-	n, diffs, extras = compareForests(tab, files, srcs, none, true)
+	swapCandidate(t, func(src []byte) *forest.Forest { return unconstrainedForest(t, tab, src) })
+	n, diffs, extras = compareForests(tab, files, srcs, none, supersetMode)
 	if n != 3 || len(diffs) != 0 || extras["c.pl"] == 0 {
 		t.Errorf("an added alternative: compared %d, diffs %v, extras %v; want 3, none, c.pl's counted", n, diffs, extras)
 	}
@@ -359,7 +359,7 @@ func TestForestSupersetCorpusReportsMissing(t *testing.T) {
 func TestForestSupersetCorpusExtraDoesNotMaskMissing(t *testing.T) {
 	tab := committedTables(t)
 	srcs, files, none := supersetFixture()
-	swapCandidate(t, tab, func(src []byte) *forest.Forest {
+	swapCandidate(t, func(src []byte) *forest.Forest {
 		switch string(src) {
 		case ambiguousSrc:
 			return unconstrainedForest(t, tab, src)
@@ -368,7 +368,7 @@ func TestForestSupersetCorpusExtraDoesNotMaskMissing(t *testing.T) {
 		}
 		return v1Candidate(tab, src)
 	})
-	_, diffs, extras := compareForests(tab, files, srcs, none, true)
+	_, diffs, extras := compareForests(tab, files, srcs, none, supersetMode)
 	if len(diffs) != 1 || !strings.HasPrefix(diffs[0], "b.pl: ") || extras["c.pl"] == 0 || len(extras) != 1 {
 		t.Errorf("diffs %v, extras %v; want b.pl reported alone, c.pl's extras counted", diffs, extras)
 	}
@@ -378,8 +378,8 @@ func TestForestSupersetCorpusExtraDoesNotMaskMissing(t *testing.T) {
 func TestForestSupersetCorpusReportsVerdictDifference(t *testing.T) {
 	tab := committedTables(t)
 	srcs, files, none := supersetFixture()
-	swapCandidate(t, tab, func([]byte) *forest.Forest { return nil })
-	if n, diffs, _ := compareForests(tab, files, srcs, none, true); n != 3 || len(diffs) != 3 {
+	swapCandidate(t, func([]byte) *forest.Forest { return nil })
+	if n, diffs, _ := compareForests(tab, files, srcs, none, supersetMode); n != 3 || len(diffs) != 3 {
 		t.Errorf("refusing candidate: compared %d, diffs %v; want 3 compared and 3 reported", n, diffs)
 	}
 }
@@ -389,7 +389,7 @@ func TestForestSupersetCorpusReportsVerdictDifference(t *testing.T) {
 func TestForestEqualityCorpusReduceSideStaysStrict(t *testing.T) {
 	tab := committedTables(t)
 	srcs, files, none := supersetFixture()
-	swapCandidate(t, tab, func(src []byte) *forest.Forest {
+	swapCandidate(t, func(src []byte) *forest.Forest {
 		if string(src) == ambiguousSrc {
 			return unconstrainedForest(t, tab, src)
 		}
