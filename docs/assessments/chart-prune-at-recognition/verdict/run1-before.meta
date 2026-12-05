@@ -1,0 +1,11 @@
+run: 1
+state: before
+commit: 2992548e0379c34658745a1da09df6989e6feeda
+loadavg-before: 0.81 2.48 2.77 1/120 6455
+load1: 0.81
+cores: 4
+kernel: 6.18.44-fc-v1252
+waited-for-quiet-s: 90
+start: 2026-12-05T14:02:59Z
+end: 2026-12-05T14:14:40Z
+exit: 0
