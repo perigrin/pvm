@@ -1,0 +1,51 @@
+quiet: load1 0.89
+chart-ratchet: aggregate excludes internal/chart/testdata/std5k.pl (3.2% of RD's population time)
+chart-ratchet: aggregate excludes internal/psc/testdata/latency/edit5k.pl (1.4% of RD's population time)
+chart-ratchet: aggregate excludes T1/code_too_large.t (13.6% of RD's population time)
+chart-ratchet: aggregate share T1 32.1%
+chart-ratchet: aggregate share guacamole 5.9%
+chart-ratchet: aggregate share perlgit 62.0%
+chart-ratchet: lex-overhead-std5k measurement 1: median 1.202 min 0.8796 max 1.294
+chart-ratchet: lex-overhead-std5k measurement 2: median 1.18 min 1.017 max 1.537
+chart-ratchet: lex-overhead-std5k measurement 3: median 1.201 min 1.125 max 1.487
+chart-ratchet: lex-overhead-edit5k measurement 1: median 1.136 min 0.9864 max 1.303
+chart-ratchet: lex-overhead-edit5k measurement 2: median 1.207 min 1.095 max 1.337
+chart-ratchet: lex-overhead-edit5k measurement 3: median 1.14 min 1.02 max 1.398
+chart-ratchet: lex-overhead-aggregate measurement 1: median 1.195 min 0.9797 max 1.399
+chart-ratchet: lex-overhead-aggregate measurement 2: median 1.197 min 1.114 max 1.384
+chart-ratchet: lex-overhead-aggregate measurement 3: median 1.214 min 1.067 max 1.385
+chart-ratchet: speed-ratio-std5k-longlived measurement 1: median 3.002 min 2.328 max 3.356
+chart-ratchet: speed-ratio-std5k-longlived measurement 2: median 3.033 min 2.082 max 4.163
+chart-ratchet: speed-ratio-std5k-longlived measurement 3: median 2.607 min 2.095 max 3.301
+chart-ratchet: speed-ratio-aggregate-longlived measurement 1: median 3.164 min 2.847 max 3.433
+chart-ratchet: speed-ratio-aggregate-longlived measurement 2: median 3.293 min 2.89 max 3.9
+chart-ratchet: speed-ratio-aggregate-longlived measurement 3: median 3.305 min 2.799 max 3.514
+chart-ratchet: speed-ratio-aggregate-perfile measurement 1: median 3.333 min 3.151 max 3.709
+chart-ratchet: speed-ratio-aggregate-perfile measurement 2: median 3.342 min 2.917 max 3.879
+chart-ratchet: speed-ratio-aggregate-perfile measurement 3: median 3.49 min 3.259 max 3.555
+chart-ratchet: speed-stage-lex-aggregate-longlived measurement 1: median 0.6886 min 0.5822 max 0.7502
+chart-ratchet: speed-stage-lex-aggregate-longlived measurement 2: median 0.6678 min 0.5573 max 0.7707
+chart-ratchet: speed-stage-lex-aggregate-longlived measurement 3: median 0.6581 min 0.5903 max 0.7998
+chart-ratchet: speed-stage-recognize-aggregate-longlived measurement 1: median 1.006 min 0.8825 max 1.067
+chart-ratchet: speed-stage-recognize-aggregate-longlived measurement 2: median 0.9829 min 0.8225 max 1.015
+chart-ratchet: speed-stage-recognize-aggregate-longlived measurement 3: median 0.981 min 0.9336 max 1.135
+chart-ratchet: speed-stage-forest-aggregate-longlived measurement 1: median 1.109 min 0.9156 max 1.311
+chart-ratchet: speed-stage-forest-aggregate-longlived measurement 2: median 1.057 min 0.9419 max 1.247
+chart-ratchet: speed-stage-forest-aggregate-longlived measurement 3: median 1.18 min 0.9693 max 1.557
+chart-ratchet: speed-stage sum lex+recognize+forest 2.7595
+chart-ratchet: speed-stage-resolve-aggregate-longlived: 0 of 2211 files refused before the stage
+chart-ratchet: speed-stage-resolve-aggregate-longlived measurement 1: median 0.1876 min 0.1571 max 0.2413
+chart-ratchet: speed-stage-resolve-aggregate-longlived measurement 2: median 0.2094 min 0.1767 max 0.2424
+chart-ratchet: speed-stage-resolve-aggregate-longlived measurement 3: median 0.1736 min 0.1406 max 0.2313
+chart-ratchet: speed-stage-readings-aggregate-longlived: 0 of 2211 files refused before the stage
+chart-ratchet: speed-stage-readings-aggregate-longlived measurement 1: median 0.1267 min 0.1221 max 0.1505
+chart-ratchet: speed-stage-readings-aggregate-longlived measurement 2: median 0.1343 min 0.12 max 0.1501
+chart-ratchet: speed-stage-readings-aggregate-longlived measurement 3: median 0.13 min 0.1141 max 0.1546
+oracle-grade: rd WRONG /opt/corpora/PerlOnJava/src/test/resources/unit/storable.t:334 rv2hv
+oracle-grade: rd WRONG /opt/corpora/PerlOnJava/src/test/resources/unit/storable.t:335 rv2hv
+oracle-grade: rd WRONG /opt/corpora/PerlOnJava/src/test/resources/unit/storable.t:335 rv2hv
+oracle-grade: rd WRONG /opt/corpora/perl5/t/op/hash-clear-placeholders.t:16 srefgen
+chart-ratchet: BenchLex 18119835 ns/op 18260 allocs/op
+chart-ratchet: BenchRecognize 7735446 ns/op 12136 allocs/op
+chart-ratchet: BenchExpected 68126560 ns/op 269852 allocs/op
+chart-ratchet: BenchForest 32090026 ns/op 104 allocs/op
