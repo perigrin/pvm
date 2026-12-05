@@ -25,6 +25,7 @@ import (
 type precedenceOutcome struct {
 	recognized, prelibRefused, accepted, pruned, verdictOnly bool
 	diff                                                     string
+	extra                                                    int // production's alternatives the reference lacks; counted in superset mode only
 }
 
 // comparePrecedence judges src's forest after LibraryOperators under scope twice, with production
@@ -67,9 +68,10 @@ func comparePrecedence(tab *grammar.Tables, r *recognize.Recognizer, prec *prect
 // compareProduction compares production's forest of src under scope before resolve (forest.CandidateForest: the
 // judged chart of the lattice narrowed under scope, then Build, with no Constrain) with ConstrainReference's judgement
 // of the no-precedence forest r recognizes, after LibraryOperators under scope: the same alternatives kept on every
-// node reachable from the root. Where the judged chart refuses src it compares verdicts alone (d247's rule): the
+// node reachable from the root; where superset is set production may keep more (forest.ForestSuperset) and the
+// outcome's extra counts them. Where the judged chart refuses src it compares verdicts alone (d247's rule): the
 // reference must refuse too, by its own verdict or because r's chart or LibraryOperators does.
-func compareProduction(tab *grammar.Tables, r *recognize.Recognizer, prec *prectab.Precedence, src []byte, scope forest.Scope) (precedenceOutcome, error) {
+func compareProduction(tab *grammar.Tables, r *recognize.Recognizer, prec *prectab.Precedence, src []byte, scope forest.Scope, superset bool) (precedenceOutcome, error) {
 	var o precedenceOutcome
 	s, _ := lex.Lex(src, tab.Tokens)
 	l := lex.Linear(s)
@@ -97,6 +99,8 @@ func compareProduction(tab *grammar.Tables, r *recognize.Recognizer, prec *prect
 		}
 	case !o.accepted:
 		o.diff = "production accepts it, the reference refuses it"
+	case superset:
+		o.diff, o.extra = forest.ForestSuperset(cand, ref)
 	default:
 		o.diff = forest.ForestDiff(cand, ref)
 	}
@@ -144,7 +148,8 @@ func keptAlts(f *forest.Forest) [][]int32 {
 // TestPrecedenceCorpusMatchesReference: on every file of the ratchet's in-tree corpora, perl-refused ones included,
 // production's forest (compareProduction: the judged chart then Build, with no Constrain) and ConstrainReference's
 // judgement of the no-precedence forest after LibraryOperators under the pipeline's own scope (chartInputs's, C39)
-// reach the same verdict and keep the same alternatives on every reachable node. A file the judged chart refuses is
+// reach the same verdict, and production keeps every alternative the reference keeps on every reachable node, in a
+// superset check (the 2026-11-28 ruling): extras are counted and logged, never failed on. A file the judged chart refuses is
 // compared by verdict alone and counted in a logged verdict-only line; one LibraryOperators refuses is counted.
 // Every corpus must contribute a compared file, so a missing or empty one fails rather than passing on nothing.
 func TestPrecedenceCorpusMatchesReference(t *testing.T) {
@@ -164,7 +169,7 @@ func TestPrecedenceCorpusMatchesReference(t *testing.T) {
 	}
 	scope := chartInputs(tab, srcs, nil, perl, realDirs).Scope
 	r := recognize.NewNoPrecedence(tab, recognize.Options{})
-	type counts struct{ compared, prelib, precedence, pruned, perlRefused int }
+	type counts struct{ compared, prelib, precedence, pruned, perlRefused, extraFiles, extras int }
 	stats := map[string]*counts{}
 	verdictOnly := 0
 	for _, file := range files {
@@ -173,12 +178,16 @@ func TestPrecedenceCorpusMatchesReference(t *testing.T) {
 			st = &counts{}
 			stats[file.Corpus] = st
 		}
-		o, err := compareProduction(tab, r, prec, srcs[file.Path], scope(file.Path))
+		o, err := compareProduction(tab, r, prec, srcs[file.Path], scope(file.Path), supersetMode)
 		if err != nil {
 			t.Fatalf("%s: %v", file.Path, err)
 		}
 		if o.diff != "" {
 			t.Errorf("%s: %s", file.Path, o.diff)
+		}
+		if o.extra > 0 {
+			st.extraFiles++
+			st.extras += o.extra
 		}
 		if o.verdictOnly {
 			verdictOnly++
@@ -203,8 +212,8 @@ func TestPrecedenceCorpusMatchesReference(t *testing.T) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(stats)) {
 		st := stats[name]
-		t.Logf("corpus=%s compared=%d prelib-refused=%d precedence-refused=%d pruned=%d perl-refused-compared=%d",
-			name, st.compared, st.prelib, st.precedence, st.pruned, st.perlRefused)
+		t.Logf("corpus=%s compared=%d prelib-refused=%d precedence-refused=%d pruned=%d perl-refused-compared=%d extra-files=%d extras=%d",
+			name, st.compared, st.prelib, st.precedence, st.pruned, st.perlRefused, st.extraFiles, st.extras)
 		if st.compared == 0 {
 			t.Errorf("corpus %s contributed no compared file", name)
 		}
@@ -257,5 +266,29 @@ func TestPrecedenceHarnessesDoNotAlias(t *testing.T) {
 	}
 	if o.diff == "" {
 		t.Error("comparePrecedence reports no difference for a judgement that over-prunes the root")
+	}
+}
+
+// TestPrecedenceSupersetReportsMissing: compareProduction in superset mode reports a file whose candidate drops an
+// alternative the reference keeps; where the candidate adds one instead it reports nothing and counts the extra, and
+// strict mode reports it.
+func TestPrecedenceSupersetReportsMissing(t *testing.T) {
+	tab := committedTables(t)
+	prec, err := prectab.ParsePrecedence(tab)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := recognize.NewNoPrecedence(tab, recognize.Options{})
+	src := []byte(ambiguousSrc)
+	swapCandidate(t, tab, func(src []byte) *forest.Forest { return withoutAlt(t, tab, src) })
+	if o, err := compareProduction(tab, r, prec, []byte(droppedSrc), forest.Scope{}, true); err != nil || o.diff == "" || o.extra != 0 {
+		t.Errorf("a dropped alternative: %+v, %v; want a difference and no extra", o, err)
+	}
+	swapCandidate(t, tab, func(src []byte) *forest.Forest { return unconstrainedForest(t, tab, src) })
+	if o, err := compareProduction(tab, r, prec, src, forest.Scope{}, true); err != nil || o.diff != "" || o.extra == 0 {
+		t.Errorf("an added alternative: %+v, %v; want no difference and extras counted", o, err)
+	}
+	if o, err := compareProduction(tab, r, prec, src, forest.Scope{}, false); err != nil || o.diff == "" {
+		t.Errorf("strict mode: %+v, %v; want the extra alternative reported", o, err)
 	}
 }
