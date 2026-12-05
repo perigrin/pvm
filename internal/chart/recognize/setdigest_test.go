@@ -119,6 +119,8 @@ func setDigestsOf(t *testing.T, mk func(*grammar.Tables, Options) *Recognizer) [
 // TestSetDigestGolden: the judged recognizer's set identity over corpusSample under the five option
 // sets equals testdata/set-digest.golden. Never regenerate it to make a change
 // pass: a change that moves it has changed which sets the recognizer builds.
+// Its regeneration with the prune was ruled (perigrin, 2026-12-05, "Regenerate, with reason"): the prune removes
+// dead items from the sets, so that move is the change itself, not a change made to pass.
 func TestSetDigestGolden(t *testing.T) {
 	var got strings.Builder
 	for _, d := range setDigests(t) {

@@ -95,7 +95,7 @@ func (b *builder) allowed(set *Set, ids []int) []int {
 	for _, t := range ids {
 		clear(la)
 		la.set(t)
-		b.items, b.seen, b.refused = b.items[:0], nil, nil
+		b.items, b.seen, b.refused, b.dead = b.items[:0], nil, nil, b.dead[:0]
 		b.la, b.laKey = la, lookaheadKey(-1, la)
 		for _, it := range seeds {
 			b.add(it.State, b.pos-it.Dist, it.Ctx)
