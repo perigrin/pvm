@@ -2012,11 +2012,13 @@ tables and a `chart/lex` lattice. Error recovery is not built yet.
     (`TestCompletionPairsUnderContext`). A set inside a branch, built by
     searching every item rather than through the postdot index, is judged and
     paired the same way (`TestJudgedBranchSetsAgree`).
-  - **Its forest** equals V1's. Through `Build` alone, with no `Constrain`,
-    it does so over the toys `prectab.Feasible` passes, seeds 4 and 44, and
-    the corpus narrowed as production narrows it
-    (`TestForestEqualityJudgedRecognizer`,
-    `TestForestEqualityCorpusJudgedRecognizer`), and that candidate never
+  - **Its forest** holds V1's. Through `Build` alone, with no `Constrain`,
+    it holds every V1 node and alternative, in V1's order, over the toys
+    `prectab.Feasible` passes and seeds 4 and 44, counting extras
+    (`TestForestEqualityJudgedRecognizer`, a superset check under the
+    2026-11-28 ruling), and equals V1's over the corpus narrowed as
+    production narrows it (`TestForestEqualityCorpusJudgedRecognizer`,
+    strict), and that candidate never
     enters `Constrain` (`TestForestEqualityJudgedCandidateNeverConstrains`).
     So does the reduce side's forest with `Constrain` run after it, over the
     toys, seeds 4 and 44 and the in-tree corpus
@@ -2990,7 +2992,11 @@ zero-width `;` after recognition, and nothing needs to: no reduction before
     explicit form over a toy's own precedence) then `Build`, with no
     `Constrain`, with `ConstrainReference`'s judgement of the no-precedence
     forest: the same verdict, and the same kept alternatives on every node
-    reachable from the root. Where the judged chart refuses an input they
+    reachable from the root. `TestPrecedenceChainSentencesMatchReference` is
+    a superset check under the 2026-11-28 ruling (`ForestSuperset`, below):
+    production holds every node and alternative the reference keeps, in its
+    order, and extras are counted, not failed on; the rest stay strict.
+    Where the judged chart refuses an input they
     compare verdicts alone, the reference refusing too, and log
     `<test name> verdict only: N`. Where production accepts an input that the
     no-precedence chart or `LibraryOperators` refuses, so the reference has
@@ -3008,7 +3014,9 @@ zero-width `;` after recognition, and nothing needs to: no reduction before
       15,000 Leo-chain and nullable-wrapped sentences). A generated sentence
       both sides refuse is not counted as compared. Each generator logs
       `sentences=N compared=C refused=R pruned=P` and requires a sentence
-      compared, one refused and one pruned;
+      compared, one refused and one pruned; seed 44 also logs
+      `extras: inputs=I alternatives=E`, the inputs whose forest holds
+      alternatives the reference lacks and how many in all;
       `TestPrecedenceDiffDetectsDifference` shows their shared comparison
       report a dropped alternative and a flipped verdict.
     - In `chart`, `TestPrecedenceRefereeMatchesReference` on every kept
@@ -3077,6 +3085,17 @@ zero-width `;` after recognition, and nothing needs to: no reduction before
   renumbered forest compares equal and a node unreachable from the root is
   not compared. Two distinct reachable nodes sharing a key are a difference
   (`TestForestDiffDuplicateKey`), never one overwriting the other.
+  `ForestSuperset`, beside it, is the superset check of the 2026-11-28
+  ruling: the same verdict, every node reachable in V1's forest reachable
+  in the candidate's, and each such node's V1 alternatives present there in
+  V1's relative order, each matched to its own candidate alternative. So
+  every V1 reading is a reading of the candidate. It counts, and never
+  fails on, the candidate's reachable alternatives V1 lacks, an extra
+  node's included. `TestForestEqualityGeneratedSentences`,
+  `TestForestEqualityJudgedRecognizer` and
+  `TestPrecedenceChainSentencesMatchReference` use it and log, per seed or
+  toy, how many inputs carry extras and how many in all; every other
+  differential stays strict, on `ForestDiff`.
   - **The V1 side** (`V1Forest`, `V1ToyForest`) is the old pipeline: the
     recognizer `V1Recognizer` builds, through the explicit no-precedence
     constructor `recognize.NewNoPrecedence`, never `recognize.New`
@@ -3094,7 +3113,12 @@ zero-width `;` after recognition, and nothing needs to: no reduction before
     dropped alternative, reordered alternatives, an added and a removed
     reachable node, a flipped verdict and a changed rule position each
     reported, and a renumbered forest, a change to an unreachable node and
-    two refusals not reported.
+    two refusals not reported. The `TestForestSuperset` tests do the same
+    for `ForestSuperset`: a dropped, unreachable or reordered V1 alternative
+    and a differing verdict, nil forests included, are reported, an extra
+    never masks a missing one, a duplicate never stands in for one, the
+    check is directional, extras are counted, and a differential converted
+    to it reports a real seed sentence with one alternative dropped.
     `TestForestEqualityV1SideRecognizesPrecedenceRefusals` shows the V1
     side's chart accept `print $fh [];`, `$a <=> $b <=> $c;` and
     `1 .. 2 .. 3;` and its `Constrain` refuse each, and
@@ -3131,8 +3155,10 @@ zero-width `;` after recognition, and nothing needs to: no reduction before
     uncompared; a candidate that differs is reported
     (`TestForestEqualityCorpusReportsDifference`).
     `TestForestEqualityPerlGit` runs it over perl.git `t/` under
-    `make chart-precedence-reference`. A difference from V1 on any input is
-    a design §7 stop.
+    `make chart-precedence-reference`. In a strict differential a
+    difference from V1 on any input is a design §7 stop; in a superset one,
+    a missing or reordered V1 node or alternative, or a differing verdict,
+    is, and an extra alternative is a cost, counted.
 
 Known limits, measured on `perly.y`: none in the parser states or their
 lookaheads, which are bison's (each reduction's LALR(1) lookahead is
