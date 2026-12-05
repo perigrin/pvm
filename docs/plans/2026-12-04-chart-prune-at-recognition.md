@@ -27,7 +27,7 @@ A profile over the 2211-file ratchet aggregate measured the walk:
 
 After issue `01a21db4-4792` removed the walk's hash map, the forest stage still read about 1.13 in RD units, against V1's 0.67. It is the largest stage in the chart pipeline.
 
-The walk exists only because Build reconstructs from items that the recognizer had already judged. The recognizer knows at completion what the walk rediscovers afterwards.
+The walk does two jobs. It drops the alternatives of a rule the recognizer refused into every parent, which the recognizer already knows at completion. It also drops an alternative completed only under a context whose parent chain died, which no recognizer judgement records. This decision moves the first job into recognition and gives up the second; §5 records that loss as ruled.
 
 ## 2. The rule this decision is judged by
 
@@ -48,7 +48,7 @@ V2's §7 made forest equality with V1 a stop. That stop bound V2's milestone. It
 
    Remove it from its set's item list before the set is interned or cached. Keep it in the dedup map, so that it is never added or processed again.
    - This adds no item fact. Removing an item records nothing on it, so V2 §7's canonical-spine-top rule holds.
-   - Pruning is final at completion. A probe that panicked on any `origin == pos` completion never fired, either over the corpus or over perl.git. The only same-set items are predicted ones, and those are never judged.
+   - Pruning is final at completion, for the sets the chart keeps (`Chart.Sets`). In a node's own builder, the only items whose origin is the node are predicted ones, and those are never judged: a probe that panicked in the prototype's same-set prune branch never fired, over the corpus or over perl.git. Other builders, such as the slipper's zero-width `;` closure, do complete kernel items with `origin == pos`; none of those was refused in the corpus run.
 2. **Delete the walk.** Remove `forest/bycontext.go`, `Chart.RuleRefused` and its record, and the accessors that only the walk used (`Predicts`, `LeoLinkContext`).
 3. **Keep the per-parent refusal records.** These cover an item refused into some parents but not others, and `alt` already reads them inline.
 
