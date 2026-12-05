@@ -67,8 +67,9 @@ func judgeBoth(f *Forest, p *prectab.Precedence) (diff string, ok, pruned bool) 
 // with ConstrainReference's judgement of a copy of built, the no-precedence forest as the reference is handed it (nil
 // where that pipeline refuses before the constraint). It is where they differ ("" none), the reference's verdict,
 // whether it accepted with a reachable alternative dropped, and whether the input was compared by verdict alone,
-// the judged chart refusing it (d247's rule): then the reference must refuse it too.
-func productionAgainstReference(cand, built *Forest, p *prectab.Precedence) (diff string, ok, pruned, verdictOnly bool) {
+// the judged chart refusing it (d247's rule): then the reference must refuse it too. cand is compared by
+// ForestSuperset where superset is set, extra counting its extras, and by ForestDiff where it is not.
+func productionAgainstReference(cand, built *Forest, p *prectab.Precedence, superset bool) (diff string, ok, pruned, verdictOnly bool, extra int) {
 	var ref *Forest
 	if built != nil {
 		ref = built.Copy()
@@ -80,11 +81,12 @@ func productionAgainstReference(cand, built *Forest, p *prectab.Precedence) (dif
 	}
 	if cand == nil {
 		if ok {
-			return "the judged chart refuses it, the reference accepts", ok, pruned, true
+			return "the judged chart refuses it, the reference accepts", ok, pruned, true, 0
 		}
-		return "", ok, pruned, true
+		return "", ok, pruned, true, 0
 	}
-	return ForestDiff(cand, ref), ok, pruned, false
+	diff, extra = compareForests(cand, ref, superset)
+	return diff, ok, pruned, false, extra
 }
 
 // productionConstrain is the judgement judgeBoth compares with the reference; TestPrecedenceHarnessesDoNotAlias
@@ -180,7 +182,7 @@ func TestPrecedenceToyForestsMatchReference(t *testing.T) {
 					t.Fatalf("%s: %v", name, err)
 				}
 				var only bool
-				if diff, _, _, only = productionAgainstReference(cand, f, ty.prec); only {
+				if diff, _, _, only, _ = productionAgainstReference(cand, f, ty.prec, false); only {
 					verdictOnly++
 				}
 			}
@@ -197,9 +199,10 @@ func TestPrecedenceToyForestsMatchReference(t *testing.T) {
 // sentencesMatchReference compares, on each source under the empty scope, production's forest before resolve
 // (CandidateForest: the judged chart of the narrowed lattice, then Build) with the reference's judgement of the
 // no-precedence forest after LibraryOperators; a source the judged chart refuses is compared by verdict alone, the
-// reference refusing too. It logs the counts and requires a sentence compared, one refused and one pruned, so a
-// generator cannot agree vacuously.
-func sentencesMatchReference(t *testing.T, srcs []string) {
+// reference refusing too. The forests are compared by ForestSuperset where superset is set, which logs the extras,
+// and by ForestDiff where it is not. It logs the counts and requires a sentence compared, one refused and one
+// pruned, so a generator cannot agree vacuously.
+func sentencesMatchReference(t *testing.T, srcs []string, superset bool) {
 	tab := committedTables(t)
 	prec, err := prectab.ParsePrecedence(tab)
 	if err != nil {
@@ -207,6 +210,7 @@ func sentencesMatchReference(t *testing.T, srcs []string) {
 	}
 	r := recognize.NewNoPrecedence(tab, recognize.Options{})
 	compared, refused, pruned, bad, verdictOnly := 0, 0, 0, 0, 0
+	var ex extras
 	for _, src := range srcs {
 		s, _ := lex.Lex([]byte(src), tab.Tokens)
 		l := lex.Linear(s)
@@ -221,7 +225,8 @@ func sentencesMatchReference(t *testing.T, srcs []string) {
 			}
 		}
 		cand, _ := CandidateForest(tab, []byte(src), Scope{})
-		diff, ok, p, only := productionAgainstReference(cand, f, prec)
+		diff, ok, p, only, x := productionAgainstReference(cand, f, prec, superset)
+		ex.add(x)
 		if only {
 			verdictOnly++
 		}
@@ -243,6 +248,9 @@ func sentencesMatchReference(t *testing.T, srcs []string) {
 	}
 	t.Logf("sentences=%d compared=%d refused=%d pruned=%d", len(srcs), compared, refused, pruned)
 	t.Logf("%s verdict only: %d", t.Name(), verdictOnly)
+	if superset {
+		t.Logf("extras: inputs=%d alternatives=%d", ex.inputs, ex.alts)
+	}
 	if bad > 0 {
 		t.Errorf("%d of %d compared sentences differ from the reference", bad, compared)
 	}
@@ -272,7 +280,7 @@ var operatorCrafted = []string{
 // TestPrecedenceOperatorSentencesMatchReference is decision §2's seed-4 generator, production against the reference
 // on each sentence.
 func TestPrecedenceOperatorSentencesMatchReference(t *testing.T) {
-	sentencesMatchReference(t, operatorSentences())
+	sentencesMatchReference(t, operatorSentences(), false)
 }
 
 // operatorSentences is decision §2's seed-4 generator: the 83 handcrafted sentences and 20,000 random operator
@@ -311,9 +319,10 @@ func operatorSentences() []string {
 }
 
 // TestPrecedenceChainSentencesMatchReference is decision §2's seed-44 generator, production against the reference on
-// each sentence.
+// each sentence, a superset check under the 2026-11-28 ruling (ForestSuperset): the same verdict, and every node and
+// alternative the reference keeps held in its order. It logs the extras, counted and never failed on.
 func TestPrecedenceChainSentencesMatchReference(t *testing.T) {
-	sentencesMatchReference(t, chainSentences())
+	sentencesMatchReference(t, chainSentences(), true)
 }
 
 // chainSentences is decision §2's seed-44 generator: 15,000 Leo chains of 1 to 25 links, some wrapped in a nullable

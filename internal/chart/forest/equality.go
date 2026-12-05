@@ -1,5 +1,5 @@
 // ABOUTME: The forest-equality differential: a candidate's forest against V1's pipeline, accept or refuse and reachable nodes.
-// ABOUTME: Nodes are matched by symbol, rule position and span; the V1 side, the candidate and ForestDiff are exported for reuse.
+// ABOUTME: Nodes are matched by symbol, rule position and span; the V1 side, the candidate, ForestDiff and ForestSuperset are exported.
 
 package forest
 
@@ -65,6 +65,52 @@ func ForestDiff(cand, v1 *Forest) string {
 		}
 	}
 	return ""
+}
+
+// ForestSuperset is where cand's forest fails to hold v1's, nil for a refusal (the 2026-11-28 ruling): the
+// verdict, a key two reachable nodes share, a node reachable in v1 only, then the first v1 node, by key, whose kept
+// alternatives are not each matched, in v1's order, to a distinct alternative of cand's; "" where every one is, so
+// every v1 reading is a reading of cand. extra counts cand's reachable alternatives v1 lacks, an extra node's
+// included; it is never a difference.
+func ForestSuperset(cand, v1 *Forest) (diff string, extra int) {
+	switch {
+	case cand == nil && v1 == nil:
+		return "", 0
+	case cand == nil:
+		return "the candidate refuses, V1 accepts", 0
+	case v1 == nil:
+		return "the candidate accepts, V1 refuses", 0
+	}
+	c, cdup := reachableAlts(cand)
+	v, vdup := reachableAlts(v1)
+	if cdup != nil {
+		return fmt.Sprintf("node %+v is reachable twice in the candidate", *cdup), 0
+	}
+	if vdup != nil {
+		return fmt.Sprintf("node %+v is reachable twice in V1", *vdup), 0
+	}
+	keys := slices.SortedFunc(maps.Keys(v), cmpNodeKey)
+	for _, k := range keys {
+		if _, ok := c[k]; !ok {
+			return fmt.Sprintf("node %+v is reachable in V1 only", k), 0
+		}
+	}
+	for _, k := range keys {
+		want := v[k]
+		i := 0 // greedy: v[k] is a subsequence of c[k] exactly when matching each in turn to its first fit succeeds
+		for _, a := range c[k] {
+			if i < len(want) && a == want[i] {
+				i++
+			}
+		}
+		if i < len(want) {
+			return fmt.Sprintf("node %+v: the candidate keeps %+v, which lacks V1's %+v in order", k, c[k], want), 0
+		}
+	}
+	for k, alts := range c {
+		extra += len(alts) - len(v[k])
+	}
+	return "", extra
 }
 
 // reachableAlts is each node reachable from f's root, by key, with its kept alternatives in order, and the first
