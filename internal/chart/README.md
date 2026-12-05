@@ -2015,7 +2015,12 @@ tables and a `chart/lex` lattice. Error recovery is not built yet.
     from. Once the node's set is closed a dead item is removed from the
     set, before the set is interned or cached, and stays marked seen, so it
     is never added again. So `Build` never reads it. `Options.NoPrune`
-    keeps dead items in their sets.
+    keeps dead items in their sets, and `Build` then reads them: it does not
+    restore the forest from before the prune. The prune is what holds extra
+    alternatives near zero, and `TestPruneHoldsExtrasDown` holds it to that:
+    over the seed-44 sentences, more forests carry extras under `NoPrune`
+    than without it, and both sides hold every V1 alternative. It sets no
+    bound on either count.
   - **The shift side.** A scan is refused where V1's shift verdict for the
     item's context, its core item and the terminal forbids it, and the same
     scan under `none` is kept (`TestShiftSideRefusesForbiddenScan`). `do`,
