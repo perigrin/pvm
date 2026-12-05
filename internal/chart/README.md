@@ -2012,10 +2012,18 @@ tables and a `chart/lex` lattice. Error recovery is not built yet.
     LHS: an LHS the lookahead skips is neither refused nor advanced, and one
     LHS advancing a parent keeps the item. Only a state a completion
     produced is pruned, never a scanned seed, which `Expected` re-seeds
-    from. Once the node's set is closed a dead item is removed from the
-    set, before the set is interned or cached, and stays marked seen, so it
-    is never added again. So `Build` never reads it. `Options.NoPrune`
-    keeps dead items in their sets.
+    from. Dead items are gathered during completion and removed only once
+    the node's set is closed, so a parent added later in the same set is
+    never short of an item; each is removed before the set is interned or
+    cached, and stays marked seen, so it is never added again. So `Build`
+    never reads it. A dead item whose origin is the node itself, and that
+    was not predicted there, cannot occur: only prediction gives an item
+    the node as its origin, and completion never judges a predicted item.
+    `Recognize` returns an error naming it rather than pruning it
+    (`TestPruneSameSetCase`). The slipper's closure completes kernel items
+    from its own node, but it stores no set and prunes nothing, so the
+    assertion does not reach it (`TestPruneSameSetSkipsSlipper`).
+    `Options.NoPrune` keeps dead items in their sets.
   - **The shift side.** A scan is refused where V1's shift verdict for the
     item's context, its core item and the terminal forbids it, and the same
     scan under `none` is kept (`TestShiftSideRefusesForbiddenScan`). `do`,
