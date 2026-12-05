@@ -1,6 +1,6 @@
 # Chart: prune dead completions at recognition, retire Build's context walk
 
-**Status:** proposed, 2026-12-04. Not yet assessed.
+**Status:** accepted, 2026-12-05. crochet:assess reached a fixed point at round 4: all six participants recommended accept, and no blocking finding was held or raised. The minute is `docs/assessments/chart-prune-at-recognition.md`.
 
 **Follows:** `2026-11-25-chart-precedence-v2-design.md` (V2), delivered as milestone chart-perly-w4.
 
@@ -27,7 +27,7 @@ A profile over the 2211-file ratchet aggregate measured the walk:
 
 After issue `01a21db4-4792` removed the walk's hash map, the forest stage still read about 1.13 in RD units, against V1's 0.67. It is the largest stage in the chart pipeline.
 
-The walk exists only because Build reconstructs from items that the recognizer had already judged. The recognizer knows at completion what the walk rediscovers afterwards.
+The walk does two jobs. It drops the alternatives of a rule the recognizer refused into every parent, which the recognizer already knows at completion. It also drops an alternative completed only under a context whose parent chain died, which no recognizer judgement records. This decision moves the first job into recognition only where the refused rule leaves a dead item, and gives up the rest: a rule refused in a state that can still shift stays as an extra alternative (§3), and a dead context's alternative stays too (§5). Both are a cost under §2, and §5 records each as ruled.
 
 ## 2. The rule this decision is judged by
 
@@ -48,7 +48,7 @@ V2's §7 made forest equality with V1 a stop. That stop bound V2's milestone. It
 
    Remove it from its set's item list before the set is interned or cached. Keep it in the dedup map, so that it is never added or processed again.
    - This adds no item fact. Removing an item records nothing on it, so V2 §7's canonical-spine-top rule holds.
-   - Pruning is final at completion. A probe that panicked on any `origin == pos` completion never fired, either over the corpus or over perl.git. The only same-set items are predicted ones, and those are never judged.
+   - Pruning is final at completion, for the sets the chart keeps (`Chart.Sets`). In a node's own builder, the only items whose origin is the node are predicted ones, and those are never judged: a probe that panicked in the prototype's same-set prune branch never fired, over the corpus or over perl.git. Other builders, such as the slipper's zero-width `;` closure, do complete kernel items with `origin == pos`; none of those was refused in the corpus run.
 2. **Delete the walk.** Remove `forest/bycontext.go`, `Chart.RuleRefused` and its record, and the accessors that only the walk used (`Predicts`, `LeoLinkContext`).
 3. **Keep the per-parent refusal records.** These cover an item refused into some parents but not others, and `alt` already reads them inline.
 
@@ -84,15 +84,15 @@ Under §2, the prototype shows **no real regression**.
 
 ## 5. Tests this changes
 
-perigrin ruled on these on 2026-11-28.
+perigrin ruled on each of these: the first two on 2026-11-28, the last two on 2026-12-05.
 
 - **The six V1-equality differentials** require the judged forest to equal V1's: the corpus, judged-recognizer, generated-sentence, chain-sentence and precedence-reference comparisons. Ruling: **"Superset + perl present"**. Each one becomes a check of three things:
   - every V1 alternative is present;
   - perl's reading survives;
   - the extra alternatives are counted and reported, not failed on.
 - **`TestBuildDropsAlternativeOfDeadContext`.** Without the walk, Build keeps an alternative that is valid only under a dead context. This was seen only on a toy grammar. Ruling: **"Accept, rewrite test"**. The rewritten test shows the alternative is now kept, and that it never removes the reading perl makes.
-- **`TestBuildReadsNoRefusedRule`.** Its toy half is rewritten the same way. Its perly half already passes, because the refused item there is pruned.
-- **`set-digest.golden`** is regenerated, because the sets lose their dead items. It is committed together with the change, per the ruling "Test + golden together". The no-precedence golden does not move.
+- **`TestBuildReadsNoRefusedRule`.** Its toy half fails for the same reason as the six differentials: a refused rule sits in a state that can still shift (`E PLUS NUM .` beside `E PLUS NUM . TIMES NUM`). Ruling: **"Same as the six"**. It is rewritten to the same superset check. Its perly half already passes, because the refused item there is pruned.
+- **`set-digest.golden`** is regenerated, because the sets lose their dead items by design. The golden's own comment forbids regenerating it to make a change pass. Ruling: **"Regenerate, with reason"**. It is committed in the same commit as the prune and its tests (per "Test + golden together"), and the commit message gives the reason. The no-precedence golden does not move.
 
 ## 6. Required before production
 

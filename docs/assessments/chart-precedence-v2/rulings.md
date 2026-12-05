@@ -272,3 +272,10 @@ These are perigrin's answers about the tests that the prune-at-recognition proto
 
 - **The six V1-equality differentials** (corpus, judged recognizer, generated sentences, chain sentences, precedence reference): "Superset + perl present (Recommended)". They check that every V1 alternative is present and that perl's reading survives. Extra alternatives are counted and reported, not failed on.
 - **Dead-context dropping, lost with the walk** (`TestBuildDropsAlternativeOfDeadContext`): "Accept, rewrite test (Recommended)". The rewritten test shows that the alternative is now kept, and that it never removes the reading perl makes.
+
+## 2026-12-05: the prune proposal's remaining test changes
+
+These rulings were asked during crochet:assess round 1 on `docs/plans/2026-12-04-chart-prune-at-recognition.md`. All three participants found that §5 claimed rulings for two test changes that no ruling covered (findings D1, A1 and K1). perigrin's answers:
+
+- **`TestBuildReadsNoRefusedRule`, toy half:** "Same as the six (Recommended)". Its failure has the same mechanism as the six V1-equality differentials: a refused rule in a state that can still shift. It becomes the same superset check: every V1 alternative present, perl's reading surviving, and the extras counted.
+- **`set-digest.golden`:** "Regenerate, with reason (Recommended)". The golden's comment forbids regenerating it to make a change pass. Here the judged sets lose dead items by design, so it is regenerated in the same commit as the prune and its tests, and the message gives that reason. The no-precedence golden stays byte-identical.
