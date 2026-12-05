@@ -289,3 +289,9 @@ perigrin answered these before refinement of `docs/plans/2026-12-04-chart-prune-
   - On both `speed-ratio-aggregate-longlived` and `speed-stage-forest-aggregate-longlived`, the after-median must fall below the before-minimum.
 - **Sequencing:** "Prune first (Recommended)". The milestone `chart-prune-at-recognition` lands before issue `01a2200c-112e` (`chart-string-token-class`), whose criteria are reworked afterwards.
 - **Readings key:** "Add a reported key (Recommended)". A reported, not gated, `readings-total` ratchet key sums the readings per statement.
+
+## 2026-12-05: anchoring the PASS-count criteria
+
+During execute of `chart-prune-at-recognition`, the worker on `01a243c1-5dbd` stopped: two criteria counted `grep -c -- "--- PASS: Test"` over `go test -v` output, which also matches indented subtest lines, so the counts could not hold even on pu. perigrin's answer:
+
+- **"Anchor the pattern (Recommended)".** The pattern becomes `^--- PASS: Test`, counting only top-level tests. It was applied to `01a243c1-5dbd` and to the then-unstarted `01a243c1-7788`, `01a243c1-7964`, `01a243c1-7c4a` and `01a243c1-7daa`, and recorded in the milestone's Records.
