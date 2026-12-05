@@ -36,7 +36,8 @@ var (
 // ten from oracle-wrong on (perigrin, 2026-11-10, "Yes, in one issue"), and the
 // resolve and readings stage keys (perigrin, 2026-11-23, "Rule them in"; the
 // precedence stage key it also ruled in is retired, as ParseWith no longer runs
-// Constrain); std5k's cold speed ratio is retired (perigrin, 2026-11-14).
+// Constrain), and readings-total (perigrin, 2026-12-05, "Add a reported key
+// (Recommended)"); std5k's cold speed ratio is retired (perigrin, 2026-11-14).
 var keys = []string{
 	"tables-drift", "leo-disagree", "ledger-gaps", "rd-accepted-chart-refused", "chart-accepted-both-refused",
 	"lex-unmapped", "tdt-aligned", "tdt-mismatch", "tdt-unseen", "terminals-per-token",
@@ -48,7 +49,7 @@ var keys = []string{
 	"gc-cpu-share-chart", "gc-cpu-share-rd", "items-per-token", "set-reuse", "ledger-excluded",
 	"superset-population", "superset-recognized", "rd-accepted-perl-refused", "chart-accepted-perl-refused",
 	"oracle-wrong", "oracle-exact-chart", "oracle-exact-rd", "precedence-disagree", "precedence-covered",
-	"precedence-uncovered-unlisted", "readings-collapsed", "collapse-over-limit", "superset-population-perlgit", "chart-beats-rd",
+	"precedence-uncovered-unlisted", "readings-collapsed", "readings-total", "collapse-over-limit", "superset-population-perlgit", "chart-beats-rd",
 }
 
 func main() {
