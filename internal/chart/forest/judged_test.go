@@ -245,8 +245,10 @@ func judgedCandidate(t *testing.T) {
 }
 
 // TestForestEqualityJudgedRecognizer: the judged recognizer's forest with no Constrain, the judged recognizer then
-// Build, equals V1's on every sentence of every toy Feasible accepts, under the toy's own precedence, and on every
-// seed-4 and seed-44 sentence, each logging how many it compared of how many it loaded. The toys Feasible refuses
+// Build, holds V1's on every sentence of every toy Feasible accepts, under the toy's own precedence, and on every
+// seed-4 and seed-44 sentence: a superset check under the 2026-11-28 ruling (ForestSuperset), the same verdict and
+// every V1 node and alternative in V1's order. Each logs how many it compared of how many it loaded, and each toy and
+// seed its extras, counted and never failed on. The toys Feasible refuses
 // are excepted: the judged constructor refuses each with Feasible's error, so they are judged by Constrain over the
 // no-precedence recognizer, V1's own path. Each candidate recognizes with the recognizer it takes from
 // reduceSideRecognizer, perly.y's precedence derived for a source and the toy's own for a toy.
@@ -299,7 +301,8 @@ func TestForestEqualityJudgedRecognizer(t *testing.T) {
 	}
 	loaded, compared := 0, 0
 	for _, name := range slices.Sorted(maps.Keys(toys)) {
-		n, accepted, diffs := toyDiffs(t, toys[name])
+		n, accepted, diffs, ex := toyDiffs(t, toys[name], true)
+		t.Logf("%s: extras: inputs=%d alternatives=%d", name, ex.inputs, ex.alts)
 		loaded += len(toys[name].sentences)
 		compared += n
 		if accepted == 0 || accepted == n {
@@ -316,8 +319,9 @@ func TestForestEqualityJudgedRecognizer(t *testing.T) {
 		name string
 		srcs []string
 	}{{"4", operatorSentences()}, {"44", chainSentences()}} {
-		compared, accepted, diffs := sentenceDiffs(tab, seed.srcs)
+		compared, accepted, diffs, ex := sentenceDiffs(tab, seed.srcs, true)
 		t.Logf("seed %s: compared %d of %d sentences, V1 accepts %d", seed.name, compared, len(seed.srcs), accepted)
+		t.Logf("seed %s: extras: inputs=%d alternatives=%d", seed.name, ex.inputs, ex.alts)
 		if compared == 0 || compared != len(seed.srcs) || accepted == 0 || accepted == compared {
 			t.Errorf("seed %s: compared %d of %d, V1 accepts %d; want every one, and some of each verdict", seed.name, compared, len(seed.srcs), accepted)
 		}
