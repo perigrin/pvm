@@ -1,4 +1,4 @@
-// ABOUTME: Tests the forest-equality differential: perturbed forests reported, renumbered and unreachable changes not.
+// ABOUTME: Tests the forest-equality differential and its superset check: perturbed or missing forests reported, extras counted.
 // ABOUTME: Runs the candidate against V1's pipeline over the toys, seeds 4 and 44, and a union-shortcut fixture.
 
 package forest
@@ -322,6 +322,100 @@ func TestForestSupersetCountsExtraAlternative(t *testing.T) {
 	})
 }
 
+// TestForestSupersetExtraDoesNotMaskMissing: a candidate that adds one alternative and drops a different V1
+// alternative, so each node holds as many as V1's, is a difference.
+func TestForestSupersetExtraDoesNotMaskMissing(t *testing.T) {
+	if d, _ := ForestSuperset(rootAltsForest(handAlt(1), handAlt(3)), rootAltsForest(handAlt(1), handAlt(2))); d == "" {
+		t.Error("an extra in place of a V1 alternative: no difference reported")
+	}
+}
+
+// TestForestSupersetReportsReorderedAlternatives: two of V1's alternatives swapped at one node is a difference; an
+// extra inserted between two V1 alternatives, V1's order kept, is not, and counts one.
+func TestForestSupersetReportsReorderedAlternatives(t *testing.T) {
+	v1 := rootAltsForest(handAlt(1), handAlt(2), handAlt(3))
+	if d, _ := ForestSuperset(rootAltsForest(handAlt(1), handAlt(3), handAlt(2)), v1); d == "" {
+		t.Error("two V1 alternatives swapped: no difference reported")
+	}
+	if d, x := ForestSuperset(rootAltsForest(handAlt(1), handAlt(4), handAlt(2), handAlt(3)), v1); d != "" || x != 1 {
+		t.Errorf("an extra between V1 alternatives: ForestSuperset = %q, %d; want no difference and 1 extra", d, x)
+	}
+}
+
+// TestForestSupersetDuplicateDoesNotSubstitute: a candidate that holds one V1 alternative twice, in place of another
+// V1 alternative, is a difference.
+func TestForestSupersetDuplicateDoesNotSubstitute(t *testing.T) {
+	if d, _ := ForestSuperset(rootAltsForest(handAlt(1), handAlt(1), handAlt(3)), rootAltsForest(handAlt(1), handAlt(2), handAlt(3))); d == "" {
+		t.Error("a V1 alternative held twice in place of another: no difference reported")
+	}
+}
+
+// TestForestSupersetIsDirectional: a candidate holding one extra is no difference from V1's forest, but V1's
+// forest against that candidate is, so an argument swap at a call site is caught.
+func TestForestSupersetIsDirectional(t *testing.T) {
+	v1, cand := rootAltsForest(handAlt(1), handAlt(2)), rootAltsForest(handAlt(1), handAlt(2), handAlt(3))
+	if d, _ := ForestSuperset(cand, v1); d != "" {
+		t.Errorf("ForestSuperset(cand, v1) = %q, want no difference", d)
+	}
+	if d, _ := ForestSuperset(v1, cand); d == "" {
+		t.Error("ForestSuperset(v1, cand): no difference reported")
+	}
+}
+
+// TestForestSupersetVerdicts: both refused is no difference and no extra; a candidate refusing where V1 accepts, or
+// accepting where V1 refuses, is a difference. Refusals are nil forests, and none panics.
+func TestForestSupersetVerdicts(t *testing.T) {
+	f := rootAltsForest(handAlt(1))
+	for _, c := range []struct {
+		name      string
+		cand, v1  *Forest
+		different bool
+	}{{"both-refuse", nil, nil, false}, {"candidate-refuses", nil, f, true}, {"v1-refuses", f, nil, true}, {"both-accept", f.Copy(), f, false}} {
+		d, x := ForestSuperset(c.cand, c.v1)
+		if (d != "") != c.different || x != 0 {
+			t.Errorf("%s: ForestSuperset = %q, %d; want a difference %v and no extra", c.name, d, x, c.different)
+		}
+	}
+}
+
+// TestForestSupersetDifferentialCatchesDroppedAlternative: a real seed-44 sentence whose judged forest has an
+// ambiguous reachable node, run through sentenceDiffs in superset mode with the candidate swapped for a copy of that
+// forest, is reported with one alternative dropped from the copy and not with the copy whole.
+func TestForestSupersetDifferentialCatchesDroppedAlternative(t *testing.T) {
+	tab := committedTables(t)
+	var src string
+	var judged *Forest
+	var n int32
+	for _, s := range chainSentences() {
+		f, _ := CandidateForest(tab, []byte(s), Scope{})
+		if f == nil {
+			continue
+		}
+		reach := reachableNodes(f)
+		if i := slices.IndexFunc(reach, func(n int32) bool { return len(keptAlts(f, int(n))) >= 2 }); i >= 0 {
+			src, judged, n = s, f, reach[i]
+			break
+		}
+	}
+	if judged == nil {
+		t.Fatal("no seed-44 sentence with an ambiguous reachable node")
+	}
+	cand0 := CandidateForest
+	t.Cleanup(func() { CandidateForest = cand0 })
+	var cand *Forest
+	CandidateForest = func(*grammar.Tables, []byte, Scope) (*Forest, Refusal) { return cand, Refusal{} }
+
+	cand = judged.Copy()
+	if _, _, diffs, _ := sentenceDiffs(tab, []string{src}, true); len(diffs) != 0 {
+		t.Fatalf("%q whole: %v; want no difference", src, diffs)
+	}
+	cand = judged.Copy()
+	dropAlt(cand, n, keptAlts(cand, int(n))[0])
+	if _, _, diffs, _ := sentenceDiffs(tab, []string{src}, true); len(diffs) != 1 {
+		t.Errorf("%q with an alternative of node %d dropped: %v; want it reported", src, n, diffs)
+	}
+}
+
 // precedenceRefusals are three inputs V1 refuses only by precedence: recognition accepts each and Parse refuses it
 // as precedence (measured at e3432c0f).
 var precedenceRefusals = []struct{ name, src string }{
@@ -401,9 +495,29 @@ func TestForestEqualityV1SideRunsOldPipeline(t *testing.T) {
 	}
 }
 
-// toyDiffs compares the candidate's forest of each of ty's sentences with V1's under ty's precedence: how many it
-// compared, how many V1 accepts, and each difference.
-func toyDiffs(t *testing.T, ty toy) (compared, accepted int, diffs []string) {
+// extras is how many compared inputs' candidate forests hold alternatives V1's lacks, and how many in all.
+type extras struct{ inputs, alts int }
+
+func (e *extras) add(n int) {
+	if n > 0 {
+		e.inputs++
+		e.alts += n
+	}
+}
+
+// compareForests is ForestSuperset's report on cand against v1 where superset is set, the 2026-11-28 ruling's
+// differentials, and ForestDiff's, with no extras, where it is not.
+func compareForests(cand, v1 *Forest, superset bool) (string, int) {
+	if superset {
+		return ForestSuperset(cand, v1)
+	}
+	return ForestDiff(cand, v1), 0
+}
+
+// toyDiffs compares the candidate's forest of each of ty's sentences with V1's under ty's precedence, by
+// ForestSuperset where superset is set and ForestDiff where it is not: how many it compared, how many V1 accepts,
+// each difference, and the extras.
+func toyDiffs(t *testing.T, ty toy, superset bool) (compared, accepted int, diffs []string, ex extras) {
 	t.Helper()
 	for _, s := range ty.sentences {
 		l := toyLattice(ty.tab, s.words)
@@ -419,16 +533,19 @@ func toyDiffs(t *testing.T, ty toy) (compared, accepted int, diffs []string) {
 		if v1 != nil {
 			accepted++
 		}
-		if d := ForestDiff(cand, v1); d != "" {
+		d, x := compareForests(cand, v1, superset)
+		if d != "" {
 			diffs = append(diffs, strings.Join(s.words, " ")+": "+d)
 		}
+		ex.add(x)
 	}
-	return compared, accepted, diffs
+	return compared, accepted, diffs, ex
 }
 
-// sentenceDiffs compares the candidate's forest of each source with V1's under the empty scope: how many it
-// compared, how many V1 accepts, and each difference.
-func sentenceDiffs(tab *grammar.Tables, srcs []string) (compared, accepted int, diffs []string) {
+// sentenceDiffs compares the candidate's forest of each source with V1's under the empty scope, by ForestSuperset
+// where superset is set and ForestDiff where it is not: how many it compared, how many V1 accepts, each difference,
+// and the extras.
+func sentenceDiffs(tab *grammar.Tables, srcs []string, superset bool) (compared, accepted int, diffs []string, ex extras) {
 	for _, src := range srcs {
 		cand, _ := CandidateForest(tab, []byte(src), Scope{})
 		v1, _ := V1Forest(tab, []byte(src), Scope{})
@@ -436,11 +553,13 @@ func sentenceDiffs(tab *grammar.Tables, srcs []string) (compared, accepted int, 
 		if v1 != nil {
 			accepted++
 		}
-		if d := ForestDiff(cand, v1); d != "" {
+		d, x := compareForests(cand, v1, superset)
+		if d != "" {
 			diffs = append(diffs, fmt.Sprintf("%q: %s", src, d))
 		}
+		ex.add(x)
 	}
-	return compared, accepted, diffs
+	return compared, accepted, diffs, ex
 }
 
 // reportDiffs fails t with the first ten of diffs and their count over compared.
@@ -461,7 +580,7 @@ func TestForestEqualityToys(t *testing.T) {
 	loaded, compared := 0, 0
 	for _, name := range toyNames {
 		ty := loadToy(t, name)
-		n, accepted, diffs := toyDiffs(t, ty)
+		n, accepted, diffs, _ := toyDiffs(t, ty, false)
 		loaded += len(ty.sentences)
 		compared += n
 		if accepted == 0 || accepted == n {
@@ -476,8 +595,9 @@ func TestForestEqualityToys(t *testing.T) {
 }
 
 // TestForestEqualityGeneratedSentences: decision §2's seed-4 and seed-44 generated sentences, the candidate's
-// forest against V1's on each. Each seed logs how many it compared of how many it generated, and requires
-// sentences V1 accepts and sentences it refuses.
+// forest against V1's on each, a superset check under the 2026-11-28 ruling (ForestSuperset): the same verdict, and
+// every V1 node and alternative held in V1's order. Each seed logs how many it compared of how many it generated
+// and its extras, counted and never failed on, and requires sentences V1 accepts and sentences it refuses.
 func TestForestEqualityGeneratedSentences(t *testing.T) {
 	tab := committedTables(t)
 	for _, seed := range []struct {
@@ -485,8 +605,9 @@ func TestForestEqualityGeneratedSentences(t *testing.T) {
 		srcs []string
 	}{{"4", operatorSentences()}, {"44", chainSentences()}} {
 		t.Logf("seed %s: %d sentences", seed.name, len(seed.srcs))
-		compared, accepted, diffs := sentenceDiffs(tab, seed.srcs)
+		compared, accepted, diffs, ex := sentenceDiffs(tab, seed.srcs, true)
 		t.Logf("seed %s: compared %d of %d sentences, V1 accepts %d", seed.name, compared, len(seed.srcs), accepted)
+		t.Logf("seed %s: extras: inputs=%d alternatives=%d", seed.name, ex.inputs, ex.alts)
 		if compared == 0 || compared != len(seed.srcs) {
 			t.Errorf("seed %s: compared %d of %d; want every one, and some", seed.name, compared, len(seed.srcs))
 		}
@@ -544,10 +665,10 @@ func TestForestEqualityHarnessesUseCandidate(t *testing.T) {
 		CandidateForest = func(*grammar.Tables, []byte, Scope) (*Forest, Refusal) { return nil, Refusal{Reason: "test"} }
 		CandidateToyForest = func(*grammar.Tables, *lex.Lattice[lex.None], *prectab.Precedence) (*Forest, error) { return nil, nil }
 
-		if _, accepted, diffs := sentenceDiffs(committedTables(t), []string{"1;", "$x = 1 + 2;", "1 +;"}); accepted != 2 || len(diffs) != accepted {
+		if _, accepted, diffs, _ := sentenceDiffs(committedTables(t), []string{"1;", "$x = 1 + 2;", "1 +;"}, false); accepted != 2 || len(diffs) != accepted {
 			t.Errorf("sentences: V1 accepts %d, %d reported; want 2 accepted and each reported", accepted, len(diffs))
 		}
-		if _, accepted, diffs := toyDiffs(t, loadToy(t, "ladder")); accepted == 0 || len(diffs) != accepted {
+		if _, accepted, diffs, _ := toyDiffs(t, loadToy(t, "ladder"), false); accepted == 0 || len(diffs) != accepted {
 			t.Errorf("toys: V1 accepts %d, %d reported; want each accepted sentence reported", accepted, len(diffs))
 		}
 	})

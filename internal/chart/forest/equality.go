@@ -89,12 +89,13 @@ func ForestSuperset(cand, v1 *Forest) (diff string, extra int) {
 	if vdup != nil {
 		return fmt.Sprintf("node %+v is reachable twice in V1", *vdup), 0
 	}
-	for _, k := range slices.SortedFunc(maps.Keys(v), cmpNodeKey) {
+	keys := slices.SortedFunc(maps.Keys(v), cmpNodeKey)
+	for _, k := range keys {
 		if _, ok := c[k]; !ok {
 			return fmt.Sprintf("node %+v is reachable in V1 only", k), 0
 		}
 	}
-	for _, k := range slices.SortedFunc(maps.Keys(v), cmpNodeKey) {
+	for _, k := range keys {
 		want := v[k]
 		i := 0 // greedy: v[k] is a subsequence of c[k] exactly when matching each in turn to its first fit succeeds
 		for _, a := range c[k] {

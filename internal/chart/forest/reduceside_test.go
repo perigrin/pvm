@@ -134,7 +134,7 @@ func TestForestEqualityReduceSide(t *testing.T) {
 	}
 	loaded, compared := 0, 0
 	for _, name := range slices.Sorted(maps.Keys(toys)) {
-		n, accepted, diffs := toyDiffs(t, toys[name])
+		n, accepted, diffs, _ := toyDiffs(t, toys[name], false)
 		loaded += len(toys[name].sentences)
 		compared += n
 		if accepted == 0 || accepted == n {
@@ -151,7 +151,7 @@ func TestForestEqualityReduceSide(t *testing.T) {
 		name string
 		srcs []string
 	}{{"4", operatorSentences()}, {"44", chainSentences()}} {
-		compared, accepted, diffs := sentenceDiffs(tab, seed.srcs)
+		compared, accepted, diffs, _ := sentenceDiffs(tab, seed.srcs, false)
 		t.Logf("seed %s: compared %d of %d sentences, V1 accepts %d", seed.name, compared, len(seed.srcs), accepted)
 		if compared == 0 || compared != len(seed.srcs) || accepted == 0 || accepted == compared {
 			t.Errorf("seed %s: compared %d of %d, V1 accepts %d; want every one, and some of each verdict", seed.name, compared, len(seed.srcs), accepted)
