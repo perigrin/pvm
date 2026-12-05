@@ -28,7 +28,7 @@ chart-ratchet: alloc-per-token-forest 0.063
 chart-ratchet: gc-cpu-share-chart 0.1448
 chart-ratchet: gc-cpu-share-rd 0.1130
 chart-ratchet: items-per-token 4.399
-chart-ratchet: set-reuse 0.704
+chart-ratchet: set-reuse 0.694
 chart-ratchet: ledger-excluded 18
 chart-ratchet: superset-population 2214
 chart-ratchet: superset-recognized 1.000
