@@ -683,3 +683,275 @@ func TestPruneDoesNotLeakAcrossInputs(t *testing.T) {
 		}
 	}
 }
+
+// seedToy is S ::= E | E T NUM, E ::= NUM POW NUM %prec POW | NUM, POW below T, with E ::= NUM POW NUM T NUM in
+// bison's states but not the tables (a refused rule): bison's state after NUM POW NUM shifts T, which wins, so
+// E ::= NUM POW NUM is refused before T into every parent, while the tables' state, entered by the terminal NUM,
+// reduces it and has no transitions. On NUM POW NUM T NUM its item at node 3 is a scanned seed meeting the prune's
+// other three conditions.
+func seedToy(tb testing.TB) (*grammar.Tables, *prectab.Precedence) {
+	name := func(s string) grammar.Symbol { return grammar.Symbol{Kind: grammar.Name, Text: s} }
+	return precToy(tb, []grammar.Level{{N: 1, Assoc: "left", Tokens: []string{"POW"}}, {N: 2, Assoc: "left", Tokens: []string{"T"}}},
+		[]string{"", "", "POW"}, []grammar.Rule{{LHS: "E", RHS: []grammar.Symbol{name("NUM"), name("POW"), name("NUM"), name("T"), name("NUM")}}},
+		"S ::= E | E T NUM", "E ::= NUM POW NUM | NUM")
+}
+
+// lhsToy is S ::= A T NUM | B U NUM | Y NUM, A ::= NUM P Y %prec P, B ::= NUM P Y %prec P, Y ::= NUM, P below T
+// and U, with A ::= NUM P Y T NUM a refused rule (in bison's states, not the tables'), and with bRefused
+// B ::= NUM P Y U NUM another: bison's state after NUM P Y shifts T, so A is refused before T, and with bRefused it
+// shifts U, so B is refused before U. The tables' state after NUM P Y, entered by Y, reduces both A and B and has
+// no transitions.
+func lhsToy(tb testing.TB, bRefused bool) (*grammar.Tables, *prectab.Precedence) {
+	name := func(s string) grammar.Symbol { return grammar.Symbol{Kind: grammar.Name, Text: s} }
+	refused := []grammar.Rule{{LHS: "A", RHS: []grammar.Symbol{name("NUM"), name("P"), name("Y"), name("T"), name("NUM")}}}
+	if bRefused {
+		refused = append(refused, grammar.Rule{LHS: "B", RHS: []grammar.Symbol{name("NUM"), name("P"), name("Y"), name("U"), name("NUM")}})
+	}
+	return precToy(tb, []grammar.Level{{N: 1, Assoc: "left", Tokens: []string{"P"}}, {N: 2, Assoc: "left", Tokens: []string{"T", "U"}}},
+		[]string{"", "", "", "P", "P"}, refused, "S ::= A T NUM | B U NUM | Y NUM", "A ::= NUM P Y", "B ::= NUM P Y", "Y ::= NUM")
+}
+
+// lhsLattice is NUM P NUM, a token that may be T or U, then NUM: node 3 holds lhsToy's item reducing A and B from
+// node 0, before a lookahead that can follow both.
+func lhsLattice(tab *grammar.Tables) *lex.Lattice[lex.None] {
+	l := tokens(tab, "NUM", "P", "NUM", "T", "NUM")
+	l.Edges[3].Token.TerminalSet = len(tab.TerminalSets)
+	tab.TerminalSets = append(tab.TerminalSets, slices.Sorted(slices.Values([]int{symbolID(tab, "T"), symbolID(tab, "U")})))
+	return l
+}
+
+// holdsReduce reports whether the set at pos holds an item from node 0 whose state reduces rule.
+func holdsReduce(c *Chart, pos, rule int) bool {
+	return c.Sets[pos] != nil && slices.ContainsFunc(c.Sets[pos].Items(), func(it Item) bool {
+		return it.Dist == pos && slices.Contains(c.r.tab.States[it.State].Reduces, rule)
+	})
+}
+
+// TestPruneNeverRemovesScannedSeed: on seedToy's NUM POW NUM T NUM, the item completing E ::= NUM POW NUM from
+// node 0 at node 3 is refused into every parent, advances none and its state has no transitions, but a scan made it
+// (judge.completed is false of its state), so the judged chart keeps it in node 3's set.
+func TestPruneNeverRemovesScannedSeed(t *testing.T) {
+	tab, p := seedToy(t)
+	r := mustJudged(t, tab, p, Options{})
+	c := mustRecognize(t, r, tokens(tab, "NUM", "POW", "NUM", "T", "NUM"))
+	keep := mustRecognize(t, mustJudged(t, tab, p, Options{NoPrune: true}), tokens(tab, "NUM", "POW", "NUM", "T", "NUM"))
+	const rule = 2 // E ::= NUM POW NUM
+	i := slices.IndexFunc(keep.Sets[3].Items(), func(it Item) bool {
+		return it.Dist == 3 && slices.Contains(tab.States[it.State].Reduces, rule)
+	})
+	if i < 0 {
+		t.Fatalf("NoPrune's node 3 %v: no item completing E ::= NUM POW NUM from node 0", keep.Sets[3].Items())
+	}
+	st := keep.Sets[3].Items()[i].State
+	if r.judge.completed[st] || len(tab.States[st].Transitions) != 0 || !keep.RefusedAt(3) {
+		t.Fatalf("state %d: completed %v, %d transitions, refused at node 3 %v; want a scanned seed, none, a refusal",
+			st, r.judge.completed[st], len(tab.States[st].Transitions), keep.RefusedAt(3))
+	}
+	if !holdsReduce(c, 3, rule) {
+		t.Errorf("node 3 %v: the judged chart pruned the scanned seed completing E ::= NUM POW NUM from node 0", c.Sets[3].Items())
+	}
+}
+
+// TestPruneJudgesPerLHS: on lhsToy's lhsLattice, node 3's item from node 0 reduces A and B and has no
+// transitions, and A is refused into every parent. Where B ::= NUM P Y advances S ::= B . U NUM, the item stays;
+// where B is refused too, it is pruned.
+func TestPruneJudgesPerLHS(t *testing.T) {
+	for _, bRefused := range []bool{false, true} {
+		tab, p := lhsToy(t, bRefused)
+		c := mustRecognize(t, mustJudged(t, tab, p, Options{}), lhsLattice(tab))
+		if c.Accepted() == bRefused || !c.RefusedAt(3) {
+			t.Fatalf("B refused %v: accepted %v, refused at node 3 %v; want accepted only where B advances, and a refusal", bRefused, c.Accepted(), c.RefusedAt(3))
+		}
+		if got := holdsReduce(c, 3, 3); got == bRefused {
+			t.Errorf("B refused %v: node 3 %v holds the item reducing A and B from node 0: %v, want %v", bRefused, c.Sets[3].Items(), got, !bRefused)
+		}
+	}
+}
+
+// TestPruneKeepsItemWithNoRefusal: on lhsToy's NUM P NUM NUM, the lookahead NUM follows neither A nor B, so node
+// 3's item reducing both from node 0 is neither refused nor advances any parent, and it stays.
+func TestPruneKeepsItemWithNoRefusal(t *testing.T) {
+	tab, p := lhsToy(t, true)
+	c := mustRecognize(t, mustJudged(t, tab, p, Options{}), tokens(tab, "NUM", "P", "NUM", "NUM"))
+	if c.RefusedAt(3) {
+		t.Fatalf("node 3 holds a refusal; want none")
+	}
+	if !holdsReduce(c, 3, 3) {
+		t.Errorf("node 3 %v: the item reducing A and B from node 0, refused nowhere, was pruned", c.Sets[3].Items())
+	}
+}
+
+// pruneCase is an input, the recognizers that judge it with the prune and with NoPrune, and its lattice.
+type pruneCase struct {
+	what      string
+	def, keep *Recognizer
+	l         *lex.Lattice[lex.None]
+}
+
+// pruneCases is the toys' inputs and `_ - $h{1} - $fh;` on perly, whose node 6 loses an item to the prune.
+func pruneCases(t *testing.T) []pruneCase {
+	var out []pruneCase
+	add := func(tab *grammar.Tables, p *prectab.Precedence, extra *lex.Lattice[lex.None], ins ...string) {
+		def, keep := mustJudged(t, tab, p, Options{}), mustJudged(t, tab, p, Options{NoPrune: true})
+		for _, in := range ins {
+			out = append(out, pruneCase{in, def, keep, tokens(tab, strings.Fields(in)...)})
+		}
+		if extra != nil {
+			out = append(out, pruneCase{"NUM P NUM {T U} NUM", def, keep, extra})
+		}
+	}
+	tab, p := seedToy(t)
+	add(tab, p, nil, "NUM POW NUM T NUM", "NUM POW NUM", "NUM T NUM")
+	for _, b := range []bool{false, true} {
+		tab, p := lhsToy(t, b)
+		add(tab, p, lhsLattice(tab), "NUM P NUM T NUM", "NUM P NUM U NUM", "NUM P NUM NUM", "NUM NUM")
+	}
+	tab = committedTables(t)
+	const src = "_ - $h{1} - $fh;"
+	s, _ := lex.Lex([]byte(src), tab.Tokens)
+	out = append(out, pruneCase{src, New(tab, Options{}), New(tab, Options{NoPrune: true}), lex.Linear(s)})
+	return out
+}
+
+// TestPruneLeavesExpectedUnchanged: on pruneCases, at every node whose set the prune shrank, Expected is the same
+// with the prune and with NoPrune, through both its closures: the candidate closure of the pruned set rebuilds
+// every item NoPrune keeps there, and allowed's seeds, the scanned kernels, are the same in both sets.
+func TestPruneLeavesExpectedUnchanged(t *testing.T) {
+	pruned := 0
+	for _, pc := range pruneCases(t) {
+		a, b := mustRecognize(t, pc.def, pc.l), mustRecognize(t, pc.keep, pc.l)
+		for pos := range a.Sets {
+			x, y := a.Sets[pos].Items(), b.Sets[pos].Items()
+			if slices.Equal(x, y) {
+				continue
+			}
+			pruned++
+			seeds := func(items []Item) []Item {
+				return slices.DeleteFunc(slices.Clone(items), func(it Item) bool {
+					return a.r.judge.completed[it.State] || a.r.tab.States[it.State].Predicted
+				})
+			}
+			if !slices.Equal(seeds(x), seeds(y)) {
+				t.Errorf("%s node %d: scanned kernels %v with the prune, %v with NoPrune", pc.what, pos, seeds(x), seeds(y))
+			}
+			cb := builder{r: a.r, c: a, pos: pos}
+			for _, it := range x {
+				cb.add(it.State, pos-it.Dist, it.Ctx)
+			}
+			cb.complete(nil)
+			closed := slices.Clone(cb.relative())
+			for _, it := range y {
+				if !slices.Contains(closed, it) {
+					t.Errorf("%s node %d: the candidate closure of the pruned set lacks %+v, which NoPrune keeps", pc.what, pos, it)
+				}
+			}
+			e, errE := a.Expected(pos)
+			f, errF := b.Expected(pos)
+			if !slices.Equal(e, f) || (errE == nil) != (errF == nil) {
+				t.Errorf("%s node %d: Expected %v (%v) with the prune, %v (%v) with NoPrune", pc.what, pos, e, errE, f, errF)
+			}
+		}
+	}
+	t.Logf("pruned nodes compared: %d", pruned)
+	if pruned == 0 {
+		t.Error("no node was pruned; the comparison is vacuous")
+	}
+}
+
+// TestNoPruneKeepsDeadItem: on `_ - $h{1} - $fh;`, NoPrune's chart holds, at node 6, the item completing
+// UNIOPSUB term from node 0, and the default chart does not, so a comparison against NoPrune is not a chart
+// against itself.
+func TestNoPruneKeepsDeadItem(t *testing.T) {
+	tab := committedTables(t)
+	const src = "_ - $h{1} - $fh;"
+	s, _ := lex.Lex([]byte(src), tab.Tokens)
+	l := lex.Linear(s)
+	uniop := slices.IndexFunc(tab.Rules, func(r grammar.BNFRule) bool {
+		return len(r.RHS) == 2 && tab.Symbols[r.RHS[0]].Name == "UNIOPSUB" && tab.Symbols[r.LHS].Name == "term"
+	})
+	def, keep := mustRecognize(t, New(tab, Options{}), l), mustRecognize(t, New(tab, Options{NoPrune: true}), l)
+	if holdsReduce(def, 6, uniop) || !holdsReduce(keep, 6, uniop) {
+		t.Errorf("node 6: the UNIOPSUB term item from node 0 is in the default chart %v, in NoPrune's %v; want only NoPrune's",
+			holdsReduce(def, 6, uniop), holdsReduce(keep, 6, uniop))
+	}
+}
+
+// TestNoPruneKeepsAcceptance: over every sentence of every toy fixture Feasible passes, pruneCases and
+// samplePaths, the judged recognizer accepts the same with the prune and with NoPrune.
+func TestNoPruneKeepsAcceptance(t *testing.T) {
+	same := func(what string, def, keep *Recognizer, l *lex.Lattice[lex.None]) bool {
+		a, b := mustRecognize(t, def, l).Accepted(), mustRecognize(t, keep, l).Accepted()
+		if a != b {
+			t.Errorf("%s: accepted %v with the prune, %v with NoPrune", what, a, b)
+		}
+		return a
+	}
+	entries, err := os.ReadDir(filepath.Join("..", "testdata", "precedence", "toys"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, accepted := 0, 0
+	for _, e := range entries {
+		name := strings.TrimSuffix(e.Name(), ".txt")
+		tab, p := fixtureToy(t, name)
+		if _, err := prectab.Feasible(p); err != nil {
+			continue
+		}
+		def, keep := mustJudged(t, tab, p, Options{}), mustJudged(t, tab, p, Options{NoPrune: true})
+		for _, w := range fixtureSentences(t, name) {
+			n++
+			if same(name+" "+strings.Join(w, " "), def, keep, tokens(tab, w...)) {
+				accepted++
+			}
+		}
+	}
+	for _, pc := range pruneCases(t) {
+		n++
+		if same(pc.what, pc.def, pc.keep, pc.l) {
+			accepted++
+		}
+	}
+	tab := committedTables(t)
+	def, keep := New(tab, Options{}), New(tab, Options{NoPrune: true})
+	for _, p := range samplePaths(t) {
+		s, _ := lex.Lex(readFile(t, p), tab.Tokens)
+		n++
+		if same(p, def, keep, lex.Linear(s)) {
+			accepted++
+		}
+	}
+	t.Logf("%d inputs, %d accepted", n, accepted)
+	if accepted == 0 || accepted == n {
+		t.Errorf("%d of %d inputs accepted; want some accepted and some not", accepted, n)
+	}
+}
+
+// TestExpectedStableAcrossCalls: on `_ - $h{1} - $fh;`, with NoCache so that no memo answers, Expected at a pruned
+// node i, then at each node j, then at i again gives the same answer at i: allowed's builder leaves no dead list
+// behind for a later candidate or call.
+func TestExpectedStableAcrossCalls(t *testing.T) {
+	tab := committedTables(t)
+	const src = "_ - $h{1} - $fh;"
+	s, _ := lex.Lex([]byte(src), tab.Tokens)
+	l := lex.Linear(s)
+	c := mustRecognize(t, New(tab, Options{NoCache: true}), l)
+	keep := mustRecognize(t, New(tab, Options{NoCache: true, NoPrune: true}), l)
+	pruned := 0
+	for i := range c.Sets {
+		if slices.Equal(c.Sets[i].Items(), keep.Sets[i].Items()) {
+			continue
+		}
+		pruned++
+		for j := range c.Sets {
+			a, errA := c.Expected(i)
+			c.Expected(j)
+			b, errB := c.Expected(i)
+			if !slices.Equal(a, b) || (errA == nil) != (errB == nil) {
+				t.Errorf("node %d: Expected %v (%v), then after node %d %v (%v)", i, a, errA, j, b, errB)
+			}
+		}
+	}
+	if pruned == 0 {
+		t.Error("no node was pruned; the check is vacuous")
+	}
+}
