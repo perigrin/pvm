@@ -1,6 +1,6 @@
 # Chart: prune dead completions at recognition, retire Build's context walk
 
-**Status:** proposed, 2026-12-04. Not yet assessed.
+**Status:** accepted, 2026-12-05. crochet:assess reached a fixed point at round 4: all six participants recommended accept, and no blocking finding was held or raised. The minute is `docs/assessments/chart-prune-at-recognition.md`.
 
 **Follows:** `2026-11-25-chart-precedence-v2-design.md` (V2), delivered as milestone chart-perly-w4.
 
