@@ -33,6 +33,8 @@ type Options struct {
 	NoLookahead bool
 	// NoLeo makes no Leo memo, so a right recursion completes link by link.
 	NoLeo bool
+	// NoPrune keeps dead items in their sets.
+	NoPrune bool
 }
 
 // Recognizer recognizes lattices over one grammar's tables. Its intern
@@ -549,8 +551,9 @@ func (b *builder) complete(la bitset) {
 			}
 		}
 		// A refused item that awaits nothing and advanced no parent is dead: its origin set is closed, so no later
-		// step advances one (§7: removed, not marked; it stays in seen, so it is never added again).
-		if refusedAny && !advanced && len(b.r.tab.States[state].Transitions) == 0 {
+		// step advances one (§7: removed, not marked; it stays in seen, so it is never added again). Only a state a
+		// completion produced is pruned, never a scanned seed, which Expected re-seeds from (§6.2).
+		if refusedAny && !advanced && j.completed[state] && len(b.r.tab.States[state].Transitions) == 0 && !b.r.opts.NoPrune {
 			b.dead = append(b.dead, i)
 		}
 	}

@@ -389,12 +389,12 @@ func TestFuzzSeedsAcceptAndRefuse(t *testing.T) {
 	}
 }
 
-// optionCombos is every combination of Options' three switches.
-// shortcut: the three switches are hard-coded; a new Options field needs a
+// optionCombos is every combination of Options' four switches.
+// shortcut: the four switches are hard-coded; a new Options field needs a
 // bit here, and the count raised to match.
 var optionCombos = func() (out []Options) {
-	for m := range 8 {
-		out = append(out, Options{NoCache: m&1 != 0, NoLookahead: m&2 != 0, NoLeo: m&4 != 0})
+	for m := range 16 {
+		out = append(out, Options{NoCache: m&1 != 0, NoLookahead: m&2 != 0, NoLeo: m&4 != 0, NoPrune: m&8 != 0})
 	}
 	return out
 }()
@@ -553,11 +553,11 @@ func TestOracleCatchesExpectedSkew(t *testing.T) {
 }
 
 // TestOracleCatchesSkewUnderOneOption: a recognizer wrong under one Options
-// combination and right under the other seven is reported, whichever the
+// combination and right under the other fifteen is reported, whichever the
 // combination and whether the skew is a transition or Expected, fewer or more.
 func TestOracleCatchesSkewUnderOneOption(t *testing.T) {
-	if n := reflect.TypeOf(Options{}).NumField(); n != 3 {
-		t.Fatalf("Options has %d switches and optionCombos covers 3: extend optionCombos", n)
+	if n := reflect.TypeOf(Options{}).NumField(); n != 4 {
+		t.Fatalf("Options has %d switches and optionCombos covers 4: extend optionCombos", n)
 	}
 	tab := toyStmt(t)
 	for name, bad := range map[string]*grammar.Tables{
