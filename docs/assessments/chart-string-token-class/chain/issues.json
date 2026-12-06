@@ -2,7 +2,7 @@
   {
     "id": "01a2200c-112e-78a9-bf2c-833ee92d38e9",
     "title": "Classify string, heredoc and readline tokens THING or FUNC by toke.c's rule",
-    "state": "pending",
+    "state": "done",
     "urgency": "normal",
     "milestone": "chart-string-token-class",
     "blocked_by": [
@@ -10,26 +10,93 @@
       "01a2481e-5097-7752-b610-5b65388a3556"
     ],
     "created": "2026-11-28T02:46:31.470502052Z",
-    "updated": "2026-12-06T01:01:17.952674153Z",
+    "updated": "2026-12-06T08:06:16.741610256Z",
+    "sessions": [
+      {
+        "start_sha": "07df8bb1e9a05250d8c7d9ff858aa640c376e964",
+        "end_sha": "d17e1f6dc480b330908339b74ea8369786282e11",
+        "commits": 3,
+        "started_at": "2026-12-06T06:28:46.423914305Z",
+        "ended_at": "2026-12-06T08:06:16.741610256Z"
+      }
+    ],
+    "transitions": [
+      {
+        "state": "in-progress",
+        "actor": "agent:b4c2-2",
+        "timestamp": "2026-12-06T06:28:46.423914305Z"
+      },
+      {
+        "state": "done",
+        "actor": "agent:b4c2-2",
+        "timestamp": "2026-12-06T08:06:16.741610256Z"
+      }
+    ],
+    "observed_paths": [
+      "internal/chart/README.md",
+      "internal/chart/forest/feasibility_test.go",
+      "internal/chart/forest/testdata/forest-digest.golden",
+      "internal/chart/forest/testdata/resolved-forest-digest.golden",
+      "internal/chart/grammar/perly.go",
+      "internal/chart/grammar/testdata/tables/tokens.txt",
+      "internal/chart/grammar/tokens.go",
+      "internal/chart/lex/intern_test.go",
+      "internal/chart/lex/lex.go",
+      "internal/chart/lex/map_test.go",
+      "internal/chart/narrow_test.go",
+      "internal/chart/port_quote_likes_test.go",
+      "internal/chart/precedence_test.go",
+      "internal/chart/recognize/setdigest_test.go",
+      "internal/chart/recognize/testdata/set-digest-noprecedence.golden",
+      "internal/chart/recognize/testdata/set-digest.golden",
+      "internal/chart/testdata/port/refused-where.txt",
+      "internal/chart/testdata/ratchet/baseline.txt"
+    ],
     "labels": [
       "model:opus"
     ],
+    "assigned": "agent:b4c2-2",
     "body": "## Context\n\nperigrin ruled on 2026-11-28: \"Honestly we should do B because it's more accurate regardless of the RD CST\". The lexer is to classify strings by toke.c's own rule, not by collapsing every string to one class.\n\n**The cause.** `lex.prefix` (`internal/chart/lex/lex.go`) gives every `\"…\"` Quote the same key prefix, `'\"'`. So the grammar admits it as both THING and FUNC. The comment in `internal/chart/grammar/perly.go` beside the Quote THING rows says so: \"the token key cannot tell them apart, so those tokens are both\".\n\ntoke.c decides it:\n- `S_sublex_start` returns THING for a constant: `'…'` and `q`, and a `\"…\"` holding no `$`, `@`, `\\` or non-ASCII byte (`yyl_dblquote`);\n- it also returns THING for `\u003c\u003c'EOF'` (OP_CONST) and for a readline (OP_NULL);\n- every other `\"…\"`, heredoc and `\u003c…\u003e` is FUNC.\n\n**What it cost, before the prune.** The ambiguity probe over the 2211-file aggregate, at pu 3671ebda, found:\n- the `term→THING | term→listop` choice on a string is **32,127 of 57,455** ambiguous forest nodes, and 56% of all ambiguity;\n- one-token ambiguities like it cause about 97% of `readings-collapsed`.\n\nThese figures predate `chart-prune-at-recognition`, which changed what the forest holds. They are the reason for the issue, not its base. Re-measure them at this issue's base (step 2).\n\n**Language check.** perl 5.42 `-c` accepts and rejects the constant and interpolating forms alike in every context tried, so the split changes the CST, not the accepted language.\n\n**The base is the prune milestone's.** `chart-prune-at-recognition` closed with pu at `a5085fb0`; its chart code and ratchet baseline are what this issue changes and is measured against. At `a5085fb0` the superset differentials report these extras: in-tree corpus 3 files / 4 extras, T1 `extra-files=3 extras=4`, guacamole, std5k and edit5k 0, and the perl.git twins (`make chart-precedence-reference`) 620 of 620 files with 0 extras. `readings-collapsed` is 835 and `readings-total` 633019.\n\n## Steps\n\n- [ ] **Read toke.c** (the `perl` source at `/opt/corpora/perl5`). Write down the exact THING-versus-FUNC rule for each of:\n  - `\"…\"`;\n  - `qq` (prefix `'Q'`);\n  - heredoc openers (`\u003c\u003c'E'`, `\u003c\u003c\"E\"`, `\u003c\u003cE`, `\u003c\u003c~`);\n  - readline and glob (`\u003cFH\u003e`, `\u003c$fh\u003e`, `\u003c*.c\u003e`).\n\n  Name the function and the condition for each, not a line number. Test toke.c's token type, not the optree: `-MO=Concise` shows folded constants, so it cannot tell them apart.\n- [ ] **Re-measure the cost at the base.** Rerun the ambiguity probe at the issue's base commit and record its figures in the PR, replacing 3671ebda's.\n- [ ] **Change the lexer.** `lex.prefix` emits a distinct prefix class, a new `grammar` constant, for each constant form the rule names, computed from the token's text, which the lexer already holds. Replace each existing class key one for one, one constant prefix per toke.c token type rather than one per spelling, so every new key is one the TDT fixtures already see. If a key would be unseen (`tdt-unseen` rising), stop and report it; do not list it in `unseen-reviewed.txt`.\n- [ ] **Mirror it in the reference.** `refPrefix` in `lex/intern_test.go` gets the same rule, written independently.\n- [ ] **Change the grammar.** In `perly.go`'s token classes, THING takes the constant prefixes and FUNC the interpolating ones. Each such token then has exactly one class. Correct the comment.\n- [ ] **Regenerate the tables** with `make chart-tables`. Commit them, with any digest goldens they move, together with the change and its tests, per perigrin's ruling \"Test + golden together\". The commit message names why each golden moved.\n- [ ] **Re-baseline.** Run the ratchet and commit its non-timing keys as the baseline. Only the keys the negative scenarios let move may differ from `a5085fb0`'s. Record each moved key's before and after value in the PR, with the reason.\n- [ ] **Record the extras.** Superset differentials count extra alternatives and do not fail on them, so passing them says nothing about whether this change adds extras. Run them with `-v` (`TestForestEqualityCorpus`, `TestForestEqualityCorpusJudgedRecognizer`, `TestPrecedenceCorpusMatchesReference`, and `make chart-precedence-reference`), and record each one's extras next to the base figures in Context. Extras are a cost, not a criterion (perigrin's rulings of 2026-11-28 and 2026-12-05), but a rise is reported, and so is any change in `readings-total` and `readings-collapsed`.\n- [ ] `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make test`, then `git checkout -- test/e2e/.perl-version`.\n\n## Acceptance Criteria\n\n### Positive Scenarios\n- [ ] Constant and interpolating strings get different classes (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/chart/lex -count=1 -run \"^TestQuotePrefixFollowsToke$\" -v 2\u003e\u00261 | grep -q -- \"^--- PASS: TestQuotePrefixFollowsToke (\"'`)\n- [ ] No string, heredoc or readline token is both THING and FUNC: the test lexes `\"…\"`, `'…'`, `qq`, `\u003c\u003c'E'`, `\u003c\u003c\"E\"`, `\u003c\u003cE`, `\u003c\u003c~E`, `\u003cFH\u003e`, `\u003c$fh\u003e` and `\u003c*.c\u003e`, and checks each token's class set against toke.c's rule from step 1 (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/chart/... -count=1 -run \"^TestStringTokenHasOneClass$\" -v 2\u003e\u00261 | grep -q -- \"^--- PASS: TestStringTokenHasOneClass (\"'`)\n- [ ] The tables match the generator (`sh -c 'make -s chart-tables \u0026\u0026 git diff --quiet -- internal/chart/grammar'`)\n- [ ] The committed baseline is what the ratchet measures, key for key, timing aside (`sh -c 'k() { awk \"\\$1 == \\\"chart-ratchet:\\\" \u0026\u0026 NF == 3 \u0026\u0026 \\$2 !~ /^(lex-overhead|speed-|alloc-|gc-cpu-share-)/\" | sort; }; m=$(T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go run ./internal/chart/cmd/ratchet 2\u003e/dev/null | k); [ -n \"$m\" ] || { echo \"the ratchet printed no keys\"; exit 1; }; [ \"$m\" = \"$(k \u003c internal/chart/testdata/ratchet/baseline.txt)\" ] || { echo \"baseline.txt is not what the ratchet measures\"; exit 1; }'`)\n- [ ] The perl.git twins pass, so every reference alternative is present and perl's reading survives on perl.git (`T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make chart-precedence-reference`)\n\n### Negative Scenarios\n- [ ] No answer key moves from the prune milestone's baseline except those this change is expected to move: verdicts, oracle-wrong and every gated count hold (`sh -c 'keys() { awk \"\\$1 == \\\"chart-ratchet:\\\" \u0026\u0026 NF == 3 \u0026\u0026 \\$2 !~ /^(lex-overhead|speed-|alloc-|gc-cpu-share-|items-per-token\\$|set-reuse\\$|readings-total\\$|readings-collapsed\\$|terminals-per-token\\$|tdt-unseen\\$|oracle-exact-chart\\$)/\" | sort; }; b=$(git show a5085fb0:internal/chart/testdata/ratchet/baseline.txt | keys); [ \"$(printf \"%s\\n\" \"$b\" | grep -c .)\" -eq 23 ] || { echo \"a5085fb0 baseline does not hold 23 frozen keys\"; exit 1; }; [ \"$(keys \u003c internal/chart/testdata/ratchet/baseline.txt)\" = \"$b\" ] || { echo \"a frozen key moved in baseline.txt\"; exit 1; }'`)\n- [ ] The keys allowed to move go only one way: `terminals-per-token` falls, which witnesses the split over the corpus, `tdt-unseen` does not rise, and `oracle-exact-chart` does not fall (`sh -c 'v() { awk -v k=$1 \"\\$1 == \\\"chart-ratchet:\\\" \u0026\u0026 \\$2 == k { print \\$3 }\"; }; for kd in terminals-per-token:lt tdt-unseen:le oracle-exact-chart:ge; do k=${kd%:*}; d=${kd#*:}; b=$(git show a5085fb0:internal/chart/testdata/ratchet/baseline.txt | v $k); a=$(v $k \u003c internal/chart/testdata/ratchet/baseline.txt); [ -n \"$b\" ] \u0026\u0026 [ -n \"$a\" ] || { echo \"$k is missing\"; exit 1; }; awk -v a=$a -v b=$b -v d=$d \"BEGIN { exit !(d == \\\"lt\\\" ? a \u003c b : d == \\\"le\\\" ? a \u003c= b : a \u003e= b) }\" || { echo \"$k did not move as required ($d): $b to $a\"; exit 1; }; done'`)\n- [ ] The superset differentials pass with no skip, which means every V1 alternative is present and perl's reading survives (`sh -c 'out=$(T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/chart/cmd/ratchet -count=1 -v -run \"^(TestForestEqualityCorpus|TestForestEqualityCorpusJudgedRecognizer|TestPrecedenceCorpusMatchesReference)$\" 2\u003e\u00261) || { printf \"%s\\n\" \"$out\" | tail -40; exit 1; }; for t in TestForestEqualityCorpus TestForestEqualityCorpusJudgedRecognizer TestPrecedenceCorpusMatchesReference; do printf \"%s\\n\" \"$out\" | grep -q -- \"^--- PASS: $t (\" || { echo \"$t did not pass\"; exit 1; }; done; if printf \"%s\\n\" \"$out\" | grep -q -- \"--- SKIP\"; then echo \"a differential skipped\"; exit 1; fi'`)\n- [ ] `make test` passes with the corpus (`T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make test`)\n\nThe PR body records the re-measured probe figures, each moved key's before and after value with its reason, and the extras before and after.\n\n## Rework, 2026-12-05\n\nThese criteria were reworked after `chart-prune-at-recognition` closed, as perigrin's sequencing ruling required (2026-12-05, \"Prune first (Recommended)\": that milestone \"lands before issue `01a2200c-112e` (`chart-string-token-class`), whose criteria are reworked afterwards\").\n- **The differentials criterion (assess finding F2).** \"Every forest-equality differential … pass\" meant forest equality when it was written. Six of those differentials are now superset checks, so passing them no longer rules out extras. The criterion now names the superset checks and what passing them does prove: every V1 alternative is present and perl's reading survives. The extras are recorded rather than gated, because perigrin ruled that extras are a cost and declined a bound on them.\n- **The ratchet criterion was prose and could not be run.** It is now three runnable checks against the prune milestone's baseline (`a5085fb0`): 23 frozen keys equal, three movers move only in their permitted direction, and the committed baseline equal to what the ratchet measures. \"Only readings-collapsed, the digests and the reported keys may move\" becomes an explicit list, and three keys join it because a token-class split moves them: `terminals-per-token` must fall (the corpus witness that the split happened; its ratchet gate forbids a rise), `tdt-unseen` may not rise (its ratchet gate), and `oracle-exact-chart` may not fall, a direction this issue imposes because no ratchet gate holds the key. `tdt-aligned` stays frozen: it is computed from `internal/lexer` and the fixtures, which this issue does not touch.\n- **The perl.git twins are a criterion** (postmortem change 1): this issue changes what the forest holds.\n- **Chain-review round 1 (2026-12-06)** widened the one-class criterion to the heredoc and readline forms the title names (A1), returned `tdt-aligned` to the frozen keys (A3, P3), made `terminals-per-token` a strict fall (P1), told the worker to replace class keys one for one (A5, P5), and relabelled the issue `model:opus` (P4): reading toke.c's rule for four token families is judgment, not fully specified work.\n- **The base moved.** The probe figures are marked as pre-prune and are re-measured. The extras and readings figures are taken from `a5085fb0`.\n- **Criteria are anchored and carry `T1_CORPUS`.** The PASS pattern is `^--- PASS:` (\"Anchor the pattern (Recommended)\"), and toke.c is cited by function rather than by line."
   },
   {
     "id": "01a2481e-5097-7752-b610-5b65388a3556",
     "title": "Pin the prune's Leo and branch-set advanced paths with toys that fail when each is lost",
-    "state": "pending",
+    "state": "done",
     "urgency": "normal",
     "milestone": "chart-string-token-class",
     "blocks": [
       "01a2200c-112e-78a9-bf2c-833ee92d38e9"
     ],
     "created": "2026-12-05T21:31:15.991013666Z",
-    "updated": "2026-12-06T01:02:46.889701582Z",
+    "updated": "2026-12-06T05:57:26.412155158Z",
+    "sessions": [
+      {
+        "start_sha": "67a74bece427050a2fe6b95e7634ef22d3168878",
+        "end_sha": "742d6e9f7a82262ba87450a947d13ea5734d22b8",
+        "commits": 2,
+        "started_at": "2026-12-06T04:46:15.201450223Z",
+        "ended_at": "2026-12-06T05:57:26.412155158Z"
+      }
+    ],
+    "transitions": [
+      {
+        "state": "in-progress",
+        "actor": "agent:b4c2-1",
+        "timestamp": "2026-12-06T04:46:15.201450223Z"
+      },
+      {
+        "state": "done",
+        "actor": "agent:b4c2-1",
+        "timestamp": "2026-12-06T05:57:26.412155158Z"
+      }
+    ],
+    "observed_paths": [
+      "internal/chart/recognize/judge_test.go"
+    ],
     "labels": [
       "model:opus"
     ],
+    "assigned": "agent:b4c2-1",
     "body": "## Context\n\nFiled by crochet:review of chart-prune-at-recognition (finding Q1, held RESIDUAL by all three participants at the round-2 fixed point; reports under `docs/assessments/chart-prune-at-recognition/review/`).\n\nThe prune in `internal/chart/recognize/recognize.go` (`builder.complete`) marks a completed item dead only if it advanced no parent. Three statements set `advanced = true`: the core path, the Leo branch (after `b.add(top[0], top[1], top[2])`), and the branch-set path (the `src.core == nil` loop). Only the core path's is pinned: deleting it fails `TestPruneJudgesPerLHS`. Deleting either of the other two passes `go test ./internal/chart/recognize`, `./internal/chart/forest`, and the ratchet's corpus differentials, because no input the project checks reaches a refused item that advanced a parent only through a Leo top or only through the branch-set path (a panic probe at both points never fired over the corpus, perl.git, the toys, or seeds 4 and 44). perly.y has 7 states that reduce more than one LHS, are `judge.completed` and have no transitions, so the shape is not ruled out by the tables.\n\nIf either line were lost, a later change could prune an item whose completion a parent needs, and `Build` would lose perl's reading — a milestone stop — with every gate green. This lands before `01a2200c-112e`, which moves the forests again.\n\n## Steps\n\n- [ ] Build one toy grammar per path (in `judge_test.go` beside `TestPruneJudgesPerLHS`, using the existing toy-grammar helpers): a state that reduces two LHSs, where one LHS advances its parent only through a Leo memo (resp. only through the branch-set path) and the other is refused before the lookahead. Assert the item survives the prune and the forest holds the advanced parent's alternative (compare with `Options.NoPrune`).\n- [ ] Mutate each `advanced = true` (Leo, branch-set) in turn and confirm its test goes red for the reason named; revert.\n- [ ] If a toy cannot reach a path on any grammar the recognizer accepts, do not force it: replace that path's `advanced = true` with a short comment stating why the case cannot arise, plus an assertion that fires if it does. The test keeps the name the criterion uses and pins that assertion with a hand-built builder (as `sameSetBuilder` does for the same-set case). Record the argument in the PR.\n- [ ] `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make test`, then `git checkout -- test/e2e/.perl-version`.\n\n## Acceptance Criteria\n\n### Positive Scenarios\n- [ ] The Leo-path toy passes (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/chart/recognize -count=1 -run \"^TestPruneKeepsLeoAdvancedItem$\" -v 2\u003e\u00261 | grep -q -- \"^--- PASS: TestPruneKeepsLeoAdvancedItem (\"'`)\n- [ ] The branch-set-path toy passes (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/chart/recognize -count=1 -run \"^TestPruneKeepsBranchSetAdvancedItem$\" -v 2\u003e\u00261 | grep -q -- \"^--- PASS: TestPruneKeepsBranchSetAdvancedItem (\"'`)\n- [ ] `make test` passes (`T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make test`)\n\n### Negative Scenarios\n- [ ] The committed baseline is what the ratchet measures, key for key, timing aside, so the forest this issue leaves is the forest the baseline records (`sh -c 'k() { awk \"\\$1 == \\\"chart-ratchet:\\\" \u0026\u0026 NF == 3 \u0026\u0026 \\$2 !~ /^(lex-overhead|speed-|alloc-|gc-cpu-share-)/\" | sort; }; m=$(T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go run ./internal/chart/cmd/ratchet 2\u003e/dev/null | k); [ -n \"$m\" ] || { echo \"the ratchet printed no keys\"; exit 1; }; [ \"$m\" = \"$(k \u003c internal/chart/testdata/ratchet/baseline.txt)\" ] || { echo \"baseline.txt is not what the ratchet measures\"; exit 1; }'`)\n\nThe PR body records each mutation and the test that went red.\n\nChain-review (2026-12-06): the key criterion runs the ratchet, because step 3 may edit `builder.complete` and nothing else in this issue would measure the keys (A2). It compares the measurement with the committed baseline, not with `a5085fb0`'s, because verify reruns every done issue's criteria at milestone close, after `01a2200c-112e` has re-baselined (P6). That this issue leaves `internal/chart/testdata/ratchet/baseline.txt` untouched is therefore a review check of its diff: the gate confirms `git diff --quiet \u003cbase\u003e -- internal/chart/testdata/ratchet/baseline.txt`. The PASS greps are anchored (A4). The criteria pin only that the named tests pass; that each one goes red when its `advanced = true` is lost is step 2's mutation, which the review gate repeats (P2; postmortem change 4)."
   }
 ]
