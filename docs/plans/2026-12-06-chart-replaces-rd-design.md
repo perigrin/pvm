@@ -41,9 +41,9 @@ perigrin: "I want a single goal for all the milestones though". Every milestone 
 |---|---|
 | **G1 Accuracy** | At the switch, chart `oracle-exact` ≥ RD's; `oracle-wrong` is 0 throughout; every file of `perigrin/chalk`'s `lib/` and `script/` is accepted. |
 | **G2 Broken buffers** | Every edit in the typing sequence yields a tree, with the damage marked. |
-| **G3 Keystroke latency** | The per-edit parse on `edit5k.pl`, broken buffers included: p50 ≤ 50 ms, p99 ≤ 100 ms. |
+| **G3 Keystroke latency** | The per-edit parse on `edit5k.pl`, broken buffers included, with real scope: p50 ≤ 50 ms, p99 ≤ 100 ms. `lower` and `infer` are timed and reported, not gated (my call). |
 | **G4 Batch speed** | No target. The ratchet reports it, and the alarm is at 5× RD. |
-| **G5 Behaviour** | `make test`, the conformance corpus and the `psc` latency suite pass on the chart, and analysis results are unchanged. |
+| **G5 Behaviour** | `make test`, the conformance corpus and the `psc` latency suite pass on the chart, and analysis results are unchanged except where perl's oracle settles a difference in the chart's favour, the golden changing in the same commit with the reason (my call). `psc check`'s diagnostics, keyed by RD's refusal codes today, get chart refusal codes in M1. The conformance corpus keeps RD's recorded skips through M1 and has them re-judged against perl in M5. |
 | **G6 Retirement** | No production code imports RD's parser. Module loading, imports and `.tpm` declarations live outside `internal/parse`. |
 
 perigrin on G3 and G4: "as good as what we have now" was "a little too strict". G3 is a usability budget, not parity with RD: ~100 ms is roughly where typing starts to lag. G4 catches an accidental blow-up, not a deliberate trade; 5× was the chart's own earlier speed ceiling.
@@ -60,13 +60,19 @@ perigrin on G3 and G4: "as good as what we have now" was "a little too strict". 
 
 B gives up A's tree-level differential. The differential moves one level down: `lower.File` and the analysis built from RD and from the chart are compared on the corpora (G5) while both parsers exist.
 
-### 4.2 Choosing perl's reading (proposed: option 1; **not yet confirmed by perigrin**)
+### 4.2 Choosing perl's reading (decided: option 1)
+
+Three rules. perigrin, on them: "That sounds right".
+
+- **Declarations decide what names mean**: the source, `.tpm` forward declarations included.
+- **The grammar and the lexer rules decide how syntax reads.**
+- **Anything still undecided is marked.**
 
 The forest keeps every reading the grammar allows, as long as perl's is among them (earlier rulings: extras are a cost, not a stop). Across the corpora that is 232,577 readings, and 100 statements still exceed 2^10. `lower` needs one reading.
 
 | Option | What it is | Trade-off |
 |---|---|---|
-| **1. The chart chooses, with a marked default** | Resolve picks perl's reading wherever the facts decide it; where they cannot, it takes the reading toke.c gives without the fact and marks the site "assumed" | **Proposed.** One tree for `lower`, honest about uncertainty |
+| **1. The chart chooses, with a marked default** | Resolve picks perl's reading wherever the facts decide it; where they cannot, it takes the reading toke.c gives without the fact and marks the site "assumed" | **Chosen.** One tree for `lower`, honest about uncertainty |
 | 2. `lower` reads the forest | `lower` and `infer` carry alternatives through | Most faithful; a much larger change to inference |
 | 3. First reading wins | A fixed order | Cheapest; gives up the accuracy the switch is for |
 
@@ -99,7 +105,7 @@ Precedence is a fact about names, in `CORE.tpm` (§6). toke.c's look-ahead heuri
 
 **The marked default** covers what no declaration can decide: XS subs with no `.tpm`, whose prototypes are set in C (a hand-written `.tpm`, measured against perl as `CORE.tpm` is, declares them); compile-time code that rewrites the symbol table, whose defining example is Kegler's (`BEGIN { *whatever = rand() > 0.5 ? sub () {} : sub ($) {} }`, then `whatever / 25 ; # / ; die …`: division or a regex depending on a branch taken at compile time, undecidable in general; others are `eval "sub foo (\$) {}"` in `BEGIN`, `Scalar::Util::set_prototype` at compile time, and a computed `import`); source filters and keyword plugins. The mark doubles as a diagnostic naming the sub to forward-declare in a `.tpm`, which decides the site by declaration; for Kegler's case that is the sub the `BEGIN` block installs. The forest keeps every reading at a marked site, so nothing is lost to the choice. Kegler's case is a test: it yields exactly one marked site, never a silent choice.
 
-**Grading** (proposed). An assumed site is graded in its own bucket, reported with how many disagree with perl, and expected to be near empty; `oracle-wrong` is 0 over every site the chart derives.
+**Grading** (my call). An assumed site is graded in its own bucket, reported with how many disagree with perl, and expected to be near empty; `oracle-wrong` is 0 over every site the chart derives.
 
 ### 4.3 Interleaved lexing (not chosen now)
 
