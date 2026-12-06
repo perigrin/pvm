@@ -1,0 +1,12 @@
+cost Actions.pm                   files=1 edges linear=19172 branched=19172 (+0.0%) forks=0 accepted linear=1 branched=1 | recognize median linear=7.987759ms branched=7.665968ms ratio=0.960
+cost Calls.pm                     files=1 edges linear=17951 branched=17951 (+0.0%) forks=0 accepted linear=1 branched=1 | recognize median linear=8.082908ms branched=7.596861ms ratio=0.940
+cost Analysis.pm                  files=1 edges linear=17598 branched=17598 (+0.0%) forks=0 accepted linear=1 branched=1 | recognize median linear=8.595791ms branched=7.725389ms ratio=0.899
+cost Values.pm                    files=1 edges linear=16965 branched=16965 (+0.0%) forks=0 accepted linear=1 branched=1 | recognize median linear=9.66208ms branched=9.791699ms ratio=1.013
+cost Control.pm                   files=1 edges linear=16539 branched=16539 (+0.0%) forks=0 accepted linear=1 branched=1 | recognize median linear=9.915785ms branched=9.873364ms ratio=0.996
+cost Containers.pm                files=1 edges linear=14725 branched=14725 (+0.0%) forks=0 accepted linear=1 branched=1 | recognize median linear=4.997254ms branched=4.913328ms ratio=0.983
+cost chalk-6-largest              files=6 edges linear=102950 branched=102950 (+0.0%) forks=0 accepted linear=6 branched=6 | recognize median linear=58.795145ms branched=53.587696ms ratio=0.911
+cost T1-aggregate                 files=1508 edges linear=501763 branched=501836 (+0.0%) forks=41 accepted linear=1506 branched=1506 | recognize median linear=225.565843ms branched=222.632063ms ratio=0.987
+cost perlgit-aggregate            files=620 edges linear=549445 branched=550891 (+0.3%) forks=206 accepted linear=617 branched=617 | recognize median linear=313.319853ms branched=342.020467ms ratio=1.092
+--- PASS: TestSpikeCost (28.34s)
+PASS
+ok  	tamarou.com/pvm/internal/chart	28.405s

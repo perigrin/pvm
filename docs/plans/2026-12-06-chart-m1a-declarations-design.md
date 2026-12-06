@@ -1,6 +1,6 @@
 # M1a: the chart reads its own declarations
 
-**Status:** proposed, 2026-12-06. Revision 3, answering assessment rounds 1 and 2's blocking findings (`docs/assessments/chart-m1a-declarations/assess/`).
+**Status:** proposed, 2026-12-06. Revision 4. Rounds 1 to 3 of assessment (`docs/assessments/chart-m1a-declarations/assess/`) reached a fixed point on revision 3; perigrin then replaced §4.2's approach after a spike (`docs/assessments/chart-m1a-declarations/spike/`), so revision 4 returns to assessment.
 
 **Rulings:** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` under "2026-12-06: the chart replaces recursive descent" and "2026-12-06: M1a, declarations". Each is quoted where it applies.
 
@@ -14,7 +14,7 @@ M1a makes the chart stand on declarations it reads itself:
 
 1. **A `.tpm` parser on the chart's engine** reads declarations.
 2. **The chart's builtin, operator and precedence tables are generated from `CORE.tpm`**, with a sync test against perly.y and perl.
-3. **The chart resolves a file's `use` statements to imports and loads modules itself**, and the imported names reach the lexer as perl's compile order would give them.
+3. **The chart resolves a file's `use` statements to imports and loads modules itself**, and the chart's lexer emits every segmentation a name's declaration could decide, so the declarations pick among them after loading, at the positions perl's compile order gives them.
 
 Every later milestone depends on these: M1b lowers a tree whose readings these facts decide, and M2 narrows by them.
 
@@ -55,17 +55,28 @@ The tables generated from `CORE.tpm` replace the hand-kept ones only if the ratc
 
 **`CORE.tpm` stays within the declarations subset** permanently, since it is read before any table exists. A later full grammar may use the generated tables because `CORE.tpm` is not read by it. RFC 0001's description of `.tpm` is narrower in practice until then; the RFC is amended to say so (§7).
 
-### 4.2 How imported names reach the lexer (decided: A)
+### 4.2 How declarations decide segmentation (decided: a branching token stream, decided after loading)
 
-The chart lexer that fixes segmentation is `internal/lexer`, which RD shares and which survives RD's retirement; `internal/chart/lex` classes its tokens. Whether a name is declared, and whether its prototype is empty, decides segmentation before the chart runs. On perl 5.42.0 (`perl -MO=Deparse,-p`), `foo / 25` reads `/` as division when `foo` is undeclared or declared `()`, and as a pattern when `foo` is declared with no prototype (`sub foo;`) or a non-empty one (`sub foo($);`). The lexer's state holds this as `subs` (a qualified name to whether its prototype is empty) and `constSubs`; today it is filled only from the file's own declarations. An import must add the same two facts: the name, and whether its prototype is empty.
+The lexer that fixes segmentation is `internal/lexer`, which RD shares and which survives RD's retirement; `internal/chart/lex` classes its tokens. Whether a name is declared, and whether its prototype is empty, decides segmentation in toke.c. On perl 5.42.0 (`perl -MO=Deparse,-p`), `foo / 25` reads `/` as division when `foo` is undeclared or declared `()`, and as a pattern when `foo` is declared with no prototype (`sub foo;`) or a non-empty one (`sub foo($);`). Today `internal/lexer` expects a term after any undeclared word (`expect.go`, the Word case), so it reads the pattern where perl reads division, and imported constants mis-lex the same way (T1 `fcntl_accmode.t`, `O_RDONLY & O_ACCMODE`).
 
 | Option | What it is | Trade-off |
 |---|---|---|
-| **A. Pause at each `use`** | Lex to the end of each statement or `BEGIN` block that brings facts in at compile time (§5.5), resolve it, add the imported names and prototypes to the lexer's state, resume (`lexer.Checkpoint`, `lexer.Resume`, `internal/lexer/checkpoint.go`) | **Chosen.** perigrin: "A". One pass, in perl's compile order |
-| B. Lex twice | Find every `use`, resolve them all, re-lex with the full list | Wrong for order: a name imported on line 200 would change line 10 |
-| C. Leave the lexer | Imports reach resolve only | Keeps the umbrella §4.2's lexer-fixed limit for every import |
+| A. Pause at each compile-time import | Lex to the end of each statement or `BEGIN` block that brings facts in, add its names to the lexer's state, resume | Ruled first ("A", then "Keep A (pause at each use)"), and superseded. It keeps the lexer choosing, so perl's parse can be missing wherever a declaration is unknowable |
+| B. Lex twice, or fix up metadata after one lex | Re-lex with every import known, or correct the CST afterwards | Lexing twice gets order wrong; metadata fixed afterwards cannot change tokens the lexer already fixed |
+| **C. Branch, then decide** | At each point where toke.c's choice depends on what a name is, the chart's lexer emits both segmentations and the token stream branches until they rejoin. The chart parses every branch. After every module is loaded, a fix-up pass applies each declaration from its position (§5.5) and keeps the branch perl's compile order gives | **Chosen.** perigrin, on A against a fix-up: "This decision feels like it was a false dichotomy … and that maybe we are allowing the current lexer implementation steer us into a local maximum"; then: "Adopt branching + fix-up (Recommended)" |
 
-Changing `internal/lexer` changes a package RD shares. The imported-names input is opt-in and used only by the chart: RD's tokens stay identical byte for byte, and so do its ratchet keys and its incremental `State.Equal` convergence (my call). RD's tests are part of M1a's check. An import resolved this way is resolved once, and the same facts feed the lexer and `forest.Scope`. A fix-up pass over the finished CST was considered and declined: the lexer fixes segmentation before the chart, so metadata fixed afterwards cannot change it. perigrin: "Keep A (pause at each use)".
+**What the spike measured** (`spike/report.md`, perl.git `t/`, T1 and chalk at the M1a revision's base; re-measure rather than quote):
+
+- Branch points are rare: 259 in 1,337,093 tokens, 0.19 per thousand; 36 of about 2,400 files branch; chalk has none. They are `&` (sigil or bitwise-and), `{` (block or hash), `<<` (heredoc or shift), `/`, `<` and `%`.
+- `recognize.Recognize` accepts a branching token stream already, and recognition cost is within noise on the aggregates; files that branch cost 9 to 14% more, and one heredoc branch 5×.
+- Both branches parse at 194 of 228 tested points, so the branch defers the declaration's question to the fix-up; it does not answer it.
+
+**What follows.**
+- Perl's parse is among the readings at every such point, which lifts the umbrella §4.2's stated limit for lexer-fixed sites, Kegler's case included: both readings are held and the site is marked.
+- With no declaration in force, the fix-up keeps the reading perl gives an undeclared word, which corrects today's lexer at those points. A site whose deciding declaration cannot be known (an XS sub with no `.tpm`, compile-time code that rewrites the symbol table) keeps both branches and is marked, as the umbrella's marked default says.
+- The branching is the chart's own: `internal/lexer` gains an opt-in mode that RD does not use, so RD's tokens, ratchet keys and incremental `State.Equal` convergence stay identical (my call). RD's tests are part of M1a's check.
+- `forest.build`, `forest.Narrow`, resolve, `ChartRefusal` and the readings count read one linear token stream today (`TestForestLinearLatticesOnly`; README, "Linear lattices only"). M1a teaches them a branching one; the README changes first.
+- Nothing is injected into the lexer's state mid-lex, and nothing is re-lexed.
 
 ### 4.3 Build-time work for start-up
 
@@ -93,13 +104,13 @@ The chart resolves a `use` to its imports from the module's `.tpm` where one exi
 
 The loader reaches RD's facts in full where §3's bar needs them, including Exporter's import lists (`:DEFAULT`, `%EXPORT_TAGS`), XS prototypes (`XSSubs`), `use if` and `require`d files; any fact it does not reach is listed (my call). It may call `internal/parse`'s non-parser helpers (the embedded `.tpm` files, `XSSubs`, the loader's directory roots) in M1a; each such call is listed for M6, which moves them out before RD is deleted.
 
-A library's infix words (`LibraryOperators` today, a `.tpm`'s `:infix` words) are imports for this purpose: they reach resolve through `forest.Scope`, from their `use` onward. The lexer needs no input for them today: it already reads a term after any word that is not a keyword (`1 plus /2/`, `1 plus -1`), and its bareword-operator list is for operators whose left operand is a word, such as `=>`, so it is not the route. Should a case arise where the lexer does need one, the anti-goal below is the test (my call).
+A library's infix words (`LibraryOperators` today, a `.tpm`'s `:infix` words) are imports for this purpose: they reach resolve through `forest.Scope`, from their position onward (§5.5). Where one decides a segmentation, it does so through the §4.2 branch and fix-up like any declaration (my call).
 
 RD keeps its own `.tpm` reader and loader until M6. The chart packages that import `internal/parse` today (`grammar`, `lex`, `forest`) stop doing so for imports, operators and declarations; rewiring RD onto the new parser would be an import cycle and is not done.
 
 ### 5.5 Where the facts go
 
-**Imports are positional.** perigrin: "Lift file-wide: positional (Recommended)". A fact applies from the end of the statement or `BEGIN` block that brings it in at compile time: a `use` or `no` statement, or a `BEGIN` block whose body requires a file or calls `import` (`BEGIN { require './test.pl' }`). Resolve honours that position, so a call before it reads as perl reads it there, the same as the lexer under §4.2. A run-time `require` gives nothing, as perl's compiler sees it. perigrin: "As perl compiles (Recommended)". This lifts the 2026-11-10 shortcut "File-wide for now" (`forest/resolve.go`; README, "Resolve") and the umbrella §7's non-goal that kept it; the README changes first.
+**Imports are positional.** perigrin: "Lift file-wide: positional (Recommended)". A fact applies from the end of the statement or `BEGIN` block that brings it in at compile time: a `use` or `no` statement, or a `BEGIN` block whose body requires a file or calls `import` (`BEGIN { require './test.pl' }`). Resolve and the §4.2 fix-up honour that position, so a call before it reads as perl reads it there. A run-time `require` gives nothing, as perl's compiler sees it. perigrin: "As perl compiles (Recommended)". This lifts the 2026-11-10 shortcut "File-wide for now" (`forest/resolve.go`; README, "Resolve") and the umbrella §7's non-goal that kept it; the README changes first.
 
 `forest.Scope` keeps its role: the caller supplies it and the forest never loads a module. Its fields change from RD's types (`parse.Import`, `parse.LibraryOperator`) to the chart's own. The ratchet's `chartInputs` and `oracle.go` build the chart's scope from the chart's loader, and report the RD-scope figure beside it until §3's bar is met.
 
@@ -117,7 +128,8 @@ RD keeps its own `.tpm` reader and loader until M6. The chart packages that impo
 **Anti-goals:**
 - `oracle-exact` below the RD-scope figure at M1a's close, or `oracle-wrong` above 0 at any point.
 - A hand-kept builtin, operator or precedence table surviving next to `CORE.tpm`.
-- An import that reaches resolve but not the lexer, or the lexer but not resolve, at any position in the file.
+- A branch point decided other than by the declaration in force at its position, or decided silently where no declaration can be known.
+- Perl's reading missing from the token stream at a point whose segmentation a declaration decides.
 - A module the chart refuses dropped silently.
 - `grammar.Generate` on `psc`'s start-up path.
 
@@ -133,6 +145,6 @@ RD keeps its own `.tpm` reader and loader until M6. The chart packages that impo
 
 - The `.tpm` grammar's rules and its token mapping, and where the `.tpm` parser lives.
 - The embedded table format, within G7.
-- How the lexer's state records an imported name and prototype.
-- The order of issues, provided the `.tpm` parser and its differential land before tables are generated from `CORE.tpm`, and tables before the scope swap.
+- How the chart's lexer emits a branch and finds where the branches rejoin, and how the forest stages index a branching stream.
+- The order of issues, provided the `.tpm` parser and its differential land before tables are generated from `CORE.tpm`, tables before the scope swap, and the forest stages accept a branching stream before the lexer emits one.
 - How the ratchet reports the two scope figures while both exist.

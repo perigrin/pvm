@@ -1,0 +1,242 @@
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/fcntl_accmode.t @169: " POSIX access-mode mask');\nis(O_RDONLY & O_ACCMODE, O_RDONLY, 'O_ACCMODE extract"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/fcntl_accmode.t @242: "extracts read-only mode');\nis(O_WRONLY & O_ACCMODE, O_WRONLY, 'O_ACCMODE extract"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/fcntl_accmode.t @316: "xtracts write-only mode');\nis(O_RDWR & O_ACCMODE, O_RDWR, 'O_ACCMODE extracts re"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/foreach_implicit_topic_callback.t @1199: "opic value');\n\nmy $imported = imported_all_values { $_ eq 'ger' } 'ger';\nok($imp"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/foreach_implicit_topic_callback.t @1340: "opic');\n\nmy $twice_imported = twice_imported_all_values { $_ eq 'ger' } 'ger';\no"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/foreach_implicit_topic_callback.t @1496: " topic');\n\nmy $all_u_result = all_u { $_ eq 'ger' } 'ger';\nok($all_u_result, 'ex"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/foreach_implicit_topic_callback.t @1648: " = qr/ger/;\nmy $all_u_regex = all_u { $_ =~ $pattern } 'ger';\nok($all_u_regex, '"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/foreach_implicit_topic_callback.t @1817: "tern };\nmy $all_u_predicate = all_u { $tester->($_) } 'ger';\nok($all_u_predicate"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/foreach_implicit_topic_callback.t @1958: "');\n\nmy @all_u_list_context = all_u { $_ =~ $pattern } 'ger';\nis_deeply(\\@all_u_"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @385: "Basic reduction\n    my $sum = reduce { $a + $b } 1..10;\n    is($sum, 55, 'reduce"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @468: "m 1..10');\n\n    my $product = reduce { $a * $b } 1..4;\n    is($product, 24, 'red"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @556: "uct 1..4');\n\n    my $concat = reduce { $a . $b } 'a'..'d';\n    is($concat, 'abcd"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @667: "');\n\n    # Edge cases\n    is((reduce { $a + $b } ()), undef, 'reduce empty list'"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @728: "'reduce empty list');\n    is((reduce { $a + $b } (42)), 42, 'reduce single eleme"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @819: "# With identity value\n    is((reduce { $a + $b } 0, ()), 0, 'reduce with identit"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @950: "s' => sub {\n    my @results = reductions { $a + $b } 1..4;\n    is_deeply(\\@resul"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @1067: "tive sum');\n\n    my @concat = reductions { \"$a-$b\" } 'a'..'d';\n    is_deeply(\\@c"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @1204: "ng concat');\n\n    my @empty = reductions { $a + $b } ();\n    is_deeply(\\@empty, "
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @2319: "e\n    {\n        my $result7 = none { $_ > 15 } @nums;\n        ok($result7, 'none"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @2433: "\n\n    {\n        my $result8 = none { $_ > 5 } @nums;\n        ok(!$result8, 'some"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @2546: "\n\n    {\n        my $result9 = none { $_ > 0 } ();\n        ok($result9, 'none emp"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @2671: "\n    {\n        my $result10 = notall { $_ > 5 } @nums;\n        ok($result10, 'no"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @2790: "\n    {\n        my $result11 = notall { $_ > 0 } @nums;\n        ok(!$result11, 'a"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @2906: "\n    {\n        my $result12 = notall { $_ > 0 } ();\n        ok(!$result12, 'nota"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @3043: "test 'first' => sub {\n    is((first { $_ > 5 } 1..10), 6, 'first element > 5');\n"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @3101: "'first element > 5');\n    is((first { defined $_ } (undef, undef, 'hello')), 'he"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @3183: "o', 'first defined');\n    is((first { $_ > 15 } 1..10), undef, 'first - no match"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @3245: " 'first - no match');\n    is((first { $_ > 0 } ()), undef, 'first - empty list')"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @9036: "   # pairmap\n    my @mapped = pairmap { defined($b) ? \"$a=$b\" : \"$a=\" } @kvlist;"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @9187: "# pairgrep\n    my @filtered = pairgrep { defined($b) && $b > 1 } @kvlist;\n    is"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @9321: "  # pairfirst\n    my @first = pairfirst { defined($b) && $b > 1 } @kvlist;\n    i"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @9443: "t context');\n\n    my $found = pairfirst { defined($b) && $b > 1 } @kvlist;\n    o"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @9561: "found');\n\n    my $not_found = pairfirst { defined($b) && $b > 10 } @kvlist;\n    "
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/list_util.t @10118: "  {\n        my $first_empty = first { $_ > 0 } ();\n        is($first_empty, unde"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/refcount/dbic_try_tiny_goto_schema_backref.t @1923: "lf, $cb) = @_;\n        return Try::Tiny::try {\n            $cb->();\n        }\n  "
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/refcount/list_util_block_capture_cleanup.t @726: "              my $last_line = List::Util::none {\n                    $tokens[$_]"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/refcount/list_util_block_capture_cleanup.t @889: "              my $any_after = List::Util::any {\n                    $tokens[$_]-"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/source_filter_subroutine_lexical_storage.t @179: "written-source compiler path.\nFILTER { };\n\nsub make_filtered_inside_out_object {"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/threads_basic_unadvertised.t @1252: "last value');\n\nmy $detached = async { 7 };\n$detached->detach;\ncheck($detached->i"
+  BOTH /opt/corpora/PerlOnJava/src/test/resources/unit/threads_compatibility_activation.t @1140: "are rejected');\n\nmy $thread = async { threads->self->tid };\ncheck($thread->join "
+  BOTH /opt/corpora/perl5/t/op/anonconst.t @259: "b = sub : const { $x };\n$x++;\nis &$sub, 3, ':const capturing lexical';\n\n$x = 3;\n"
+  BOTH /opt/corpora/perl5/t/op/anonconst.t @344: "= sub : const { $x+5 };\n$x++;\nis &$sub, 8, ':const capturing expression';\n\nis &{"
+  BOTH /opt/corpora/perl5/t/op/anonconst.t @389: "const capturing expression';\n\nis &{sub () : const { 42 }}, 42, ':const with trul"
+  BOTH /opt/corpora/perl5/t/op/attrproto.t @3020: ", but not for prototype(..)\";\nis &Q::B, 5, \"Function successfully redefined\";\nli"
+  BOTH /opt/corpora/perl5/t/op/attrs.t @12304: "ibutes.pm';\n    undef $_;\n    ::is &$sub, 32487,\n        'applying const attr vi"
+  BOTH /opt/corpora/perl5/t/op/const-optree.t @11298: "(exists $_{retval}) {\n        is &$sub, $_{retval}, \"retval of $nickname\";\n    }"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @11595: "\"MSWin32\" && is_miniperl();\n  is &CORE::bind('foo', 'bear'), undef, \"&bind\";\n  l"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @11877: "proto 'binmode';\n$tests += 3;\nis &CORE::binmode(qw[foo bar]), undef, \"&binmode\";"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @12000: ", \"&binmode in list context\";\nis &mybinmode(foo), undef, '&binmode with one arg'"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @12086: "t_proto 'bless';\n$tests += 3;\nlike &CORE::bless([],'parcel'), qr/^parcel=ARRAY/,"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @12244: ",\n  \"&bless in list context\";\nlike &mybless([]), qr/^main=ARRAY/, '&bless with o"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @13563: "mychdir($bad_dir) fails';\n    is &CORE::chdir($good_dir), $true, '&chdir(\".\") su"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @13626: ", '&chdir(\".\") succeeds';\n    is &CORE::chdir($bad_dir), $false, '&chdir($bad_di"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @13739: "NV{HOME} = $good_dir;\n        is &CORE::chdir(), $true, '&chdir() succeeds with "
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @13847: "ENV{HOME} = $bad_dir;\n        is &CORE::chdir(), $false, '&chdir() fails with $E"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @14296: "E LOGDIR SYS$LOGIN)};\n        is &CORE::chdir(), $false, '&chdir() fails with @E"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @14426: "t_proto 'chmod';\n$tests += 3;\nis &CORE::chmod(), 0, '&chmod with no args';\nis &C"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @14471: "(), 0, '&chmod with no args';\nis &CORE::chmod(0666), 0, '&chmod';\nlis [&CORE::ch"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @14598: "t_proto 'chown';\n$tests += 4;\nis &CORE::chown(), 0, '&chown with no args';\nis &C"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @14643: "(), 0, '&chown with no args';\nis &CORE::chown(1), 0, '&chown with 1 arg';\nis &CO"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @14687: "n(1), 0, '&chown with 1 arg';\nis &CORE::chown(1,2), 0, '&chown';\nlis [&CORE::cho"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @14978: "n the outskirts of Jersey';\n  ok &CORE::close($fh), '&CORE::close retval';\n  pri"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @15745: "roto 'closedir';\n$tests += 2;\nis &CORE::closedir(foo), undef, '&CORE::closedir';"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @16010: "\"MSWin32\" && is_miniperl();\n  is &CORE::connect('foo','bar'), undef, '&connect';"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @17144: "; $U_100_bytes\" . chr 256);\n  is &myevalbytes($upgraded), chr 256, '&evalbytes';"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @17800: "roto 'formline';\n$tests += 3;\nis &myformline(' @<<< @>>>', 1, 2), 1, '&myformlin"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @18008: "st_proto 'each';\n$tests += 4;\nis &myeach({ \"a\",\"b\" }), \"a\", '&myeach(\\%hash) in "
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @18137: "'&myeach(\\%hash) in list cx';\nis &myeach([ \"a\",\"b\" ]), 0, '&myeach(\\@array) in s"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @18359: "_s = uni_to_native(\"\\xdf\");\n  is &myfc($sharp_s), $sharp_s, '&fc, no unicode_str"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @18451: " feature 'unicode_strings';\n  is &myfc($sharp_s), \"ss\", '&fc, unicode_strings';\n"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @18559: "_proto 'fileno';\n$tests += 2;\nis &CORE::fileno(\\*STDIN), fileno STDIN, '&CORE::f"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @18890: "\"<\", \\(my $buf2 = 'bison');\n  is &mygetc($fh), 'f', '&mygetc';\n  is &mygetc(), '"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @18925: "ygetc($fh), 'f', '&mygetc';\n  is &mygetc(), 'b', '&mygetc with no args';\n  lis ["
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @20020: "t_proto 'index';\n$tests += 3;\nis &myindex(\"foffooo\",\"o\",2),4,'&index';\nlis [&myi"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @20123: "[4],'&index in list context';\nis &myindex(\"foffooo\",\"o\"),1,'&index with 2 args';"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @20254: "st_proto 'join';\n$tests += 2;\nis &myjoin('a','b','c'), 'bac', '&join';\nlis [&myj"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @20390: "st_proto 'keys';\n$tests += 6;\nis &mykeys({ 1..4 }), 2, '&mykeys(\\%hash) in scala"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @20512: "'&mykeys(\\%hash) in list cx';\nis &mykeys([ 1..4 ]), 4, '&mykeys(\\@array) in scal"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @21504: "oo], '&lock in list context';\nis &mylock(\\@foo), \\@foo, '&lock retval when passe"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @21571: "al when passed an array ref';\nis &mylock(\\%foo), \\%foo, '&lock retval when passe"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @21635: "etval when passed a ash ref';\nis &mylock(\\&foo), \\&foo, '&lock retval when passe"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @21956: "est_proto 'not';\n$tests += 2;\nis &mynot(1), !1, '&not';\nlis [&mynot(0)], [!0], '"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @22112: "ests += 5;\n$file = 'test.pl';\nok &myopen('file'), '&open with 1 arg' or warn \"1-"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @22244: " with 1 arg';\nclose file;\n{\n  ok &myopen(my $fh, \"test.pl\"), 'two-arg &open';\n  "
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @22417: " is_miniperl;\n  $tests +=2;\n  ok &myopen(my $fh2, \"<\", \\\"sharummbles\"), 'retval "
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @22794: "_)) } 0x50, 0x65, 0x72, 0x6c;\nis &mypack(\"H*\", $Perl_as_a_hex_string), 'Perl', '"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @23002: "ests += 6;\n@ARGV = qw<a b c>;\nis &mypop(), 'c', 'retval of &pop with no args (@A"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @23113: "ct of &pop on @ARGV';\nsub {\n  is &mypop(), 'k', 'retval of &pop with no args (@_"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @23245: "(q j k));\n{\n  my @a = 1..4;\n  is &mypop(\\@a), 4, 'retval of &pop';\n  lis [@a], ["
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @23377: " += 4;\n$_ = \"hello\";\npos = 3;\nis &mypos, 3, 'reading &pos without args';\n&mypos "
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @23512: "$x = \"gubai\";\n  pos $x = 3;\n  is &mypos(\\$x), 3, 'reading &pos without args';\n  "
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @23664: "_proto 'prototype';\n$tests++;\nis &myprototype(\\&myprototype), prototype(\"CORE::p"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @23798: "= 2;\n{\n  my @a = qw<a b c>;\n  is &mypush(\\@a, \"d\", \"e\"), 5, 'retval of &push';\n "
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @24342: "'morays have their mores');\n  ok &myread($fh, \\my $input, 6), '&read with 3 args"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @24449: "value read by 3-arg &read';\n  ok &myread($fh, \\$input, 6, 6), '&read with 4 args"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @25001: "that I cannot solve it.\nEND\n  is &myreadline($fh), \"The Recursive Problem\\n\",\n  "
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @25933: "=~ m?a? };\n&$oncer;\n&myreset;\nok &$oncer, '&reset with no args';\npackage resette"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @26128: "proto 'reverse';\n$tests += 2;\nis &myreverse('reward'), 'drawer', '&reverse';\nlis"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @26325: "_proto 'rindex';\n$tests += 3;\nis &myrindex(\"foffooo\",\"o\",2),1,'&rindex';\nlis [&m"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @26432: "1],'&rindex in list context';\nis &myrindex(\"foffooo\",\"o\"),6,'&rindex with 2 args"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @26541: "_proto 'scalar';\n$tests += 2;\nis &myscalar(3), 3, '&scalar';\nlis [&myscalar(3)],"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @26995: "f &select (or lack thereof)';\nis &myselect, select, '&select with no args';\n{\n  "
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @27066: "gs';\n{\n  my $prev = select;\n  is &myselect(my $fh), $prev, '&select($arg) retval"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @28213: "ests += 6;\n@ARGV = qw<a b c>;\nis &myshift(), 'a', 'retval of &shift with no args"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @28330: " of &shift on @ARGV';\nsub {\n  is &myshift(), 'q', 'retval of &shift with no args"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @28468: "(q j k));\n{\n  my @a = 1..4;\n  is &myshift(\\@a), 1, 'retval of &shift';\n  lis [@a"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @28759: "= 8;\n{\n  my @a = qw<a b c>;\n  is &mysplice(\\@a, 1), 'c', 'retval of 2-arg &splic"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @29413: "proto 'sprintf';\n$tests += 2;\nis &mysprintf(\"%x\", 65), '41', '&sprintf';\nlis [&m"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @29724: "tr';\n$tests += 5;\n$_ = \"abc\";\nis &mysubstr($_, 1, 1, \"d\"), 'b', '4-arg &substr';"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @29816: "', 'what 4-arg &substr does';\nis &mysubstr(\"abc\", 1, 1), 'b', '3-arg &substr';\ni"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @29865: " 1, 1), 'b', '3-arg &substr';\nis &mysubstr(\"abc\", 1), 'bc', '2-arg &substr';\n&my"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @30344: "not open test.pl\";\n  <$fh>;\n  is &mytell(), tell($fh), '&tell with no args';\n  i"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @30393: "$fh), '&tell with no args';\n  is &mytell($fh), tell($fh), '&tell with an arg';\n}"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @30665: "j = &mytie(\\$tied, 'tier');\n  is &mytied(\\$tied), $obj, '&tie and &tied retvals'"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @30883: "st_proto 'time';\n$tests += 2;\nlike &mytime, qr/^\\d+\\z/, '&time in scalar context"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @31032: "t_proto 'times';\n$tests += 2;\nlike &mytimes, qr/^[\\d.]+\\z/, '&times in scalar co"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @31275: "est_proto 'umask';\n$tests ++;\nis &myumask, umask, '&umask with no args';\n\ntest_p"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @31353: "_proto 'undef';\n$tests += 12;\nis &myundef(), undef, '&undef returns undef';\nlis "
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @31940: "foo';\n@_ = \\*_;\n&myundef;\nis *_{ARRAY}, undef, '@_=\\*_, &undef undefines *_';\n@_"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @32017: "\n@_ = \\*_;\n&myundef(\\*_);\nis *_{ARRAY}, undef, '&undef(\\*_) undefines *_';\n(&myu"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @32496: "x63, 0x64, 0x65;\n$_ = 'abcd';\nis &myunpack(\"H*\"), $abcd_as_a_hex_string, '&unpac"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @32563: "ring, '&unpack with one arg';\nis &myunpack(\"H*\", \"bcde\"), $bcde_as_a_hex_string,"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @32700: "= 2;\n{\n  my @a = qw<a b c>;\n  is &myunshift(\\@a, \"d\", \"e\"), 5, 'retval of &unshi"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @32903: "t_proto 'utime';\n$tests += 2;\nis &myutime(undef,undef), 0, '&utime';\nlis [&myuti"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @33037: "_proto 'values';\n$tests += 4;\nis &myvalues({ 1..4 }), 2, '&myvalues(\\%hash) in s"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @33167: "myvalues(\\%hash) in list cx';\nis &myvalues([ 1..4 ]), 4, '&myvalues(\\@array) in "
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @33329: "est_proto 'vec';\n$tests += 3;\nis &myvec(\"foo\", 0, 4), 6, '&vec';\nlis [&myvec(\"fo"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @34069: "RN__} = sub { $w = shift };\n  is &mywarn('a'), 1, '&warn retval';\n  is $w, \"a at"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @36010: "gs };\n\n  local $_ = 'Phoo';\n  ok &mymkdir(), '&mkdir';\n  like <*>, qr/^phoo(.DIR"
+  BOTH /opt/corpora/perl5/t/op/coreamp.t @36037: "\n  ok &mymkdir(), '&mkdir';\n  like <*>, qr/^phoo(.DIR)?\\z/i, 'mkdir works with i"
+  BOTH /opt/corpora/perl5/t/op/current_sub.t @656: "my $subsub = sub { __SUB__ };\nis &$subsub, $subsub, '__SUB__ inside anonymous no"
+  BOTH /opt/corpora/perl5/t/op/current_sub.t @1190: "  return \"begin 2\" if @_;\n    is &CORE::__SUB__->(0), \"begin 2\", 'in BEGIN block"
+  BOTH /opt/corpora/perl5/t/op/current_sub.t @1446: "r {\n    () = sort {\n          is &CORE::__SUB__, \\&bur, '& in sort block in sub "
+  BOTH /opt/corpora/perl5/t/op/current_sub.t @1702: "squag;\nsub squag {\n    grep { is &CORE::__SUB__, \\&squag,\n          '& in grep b"
+  BOTH /opt/corpora/perl5/t/op/current_sub.t @1906: ";\nmy $f = sub () { __SUB__ };\nis &$f, $f, 'anonymous sub(){__SUB__} returns self"
+  BOTH /opt/corpora/perl5/t/op/current_sub.t @2003: "ub () { $f++ if 0; __SUB__ };\nis &$f2, $f2, 'sub(){__SUB__} anonymous closure re"
+  BOTH /opt/corpora/perl5/t/op/current_sub.t @2104: " sub () { eval \"\"; __SUB__ };\nis &$f, $f, 'anonymous sub(){eval \"\"; __SUB__} ret"
+  BOTH /opt/corpora/perl5/t/op/goto-sub.t @6562: "RRAY} was untouched, too.\nis *_{ARRAY}, undef, 'goto &xsub when @_ does not exis"
+  BOTH /opt/corpora/perl5/t/op/goto-sub.t @6839: "undef *_;\n    goto sub {\n\tis *_{ARRAY}, undef, 'goto &perlsub when @_ does not e"
+  BOTH /opt/corpora/perl5/t/op/goto-sub.t @6949: "local *_;\n    goto sub {\n\tis *_{ARRAY}, undef, 'goto &sub when @_ does not exist"
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @277: "our sub from same package';\n  is &foo, 42, 'calling our sub from same package (a"
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @428: " sub from another package';\n  is &foo, 42, 'calling our sub from another package"
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @548: "ur sub falling out of scope';\nis &foo, 43, 'our sub falling out of scope (called"
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @755: "visible inside itself';\n      is &a, 43, 'our sub invisible inside itself (calle"
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @994: "ide itself after decl';\n      is &b, 42, 'our sub visible inside itself after de"
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @1207: "ex alias for existing sub';\n  is &c, 42, 'our sub foo; makes lex alias for exist"
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @3537: "ate sub from same package';\n  is &foo, 44, 'calling state sub from same package "
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @3670: " sub from another package';\n  is &foo, 44, 'calling state sub from another packa"
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @3794: "te sub falling out of scope';\nis &foo, 43, 'state sub falling out of scope (call"
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @3972: "visible inside itself';\n      is &sa, 43, 'state sub invisible inside itself (ca"
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @4724: "ide itself after decl';\n      is &sb2, 44, 'state sub visible inside itself afte"
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @6682: " 48;\n$sub2 = make_closure 49;\nis &$sub1, 48, 'state sub in closure (1)';\nis &$su"
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @6725: ", 'state sub in closure (1)';\nis &$sub2, 49, 'state sub in closure (2)';\n# But w"
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @13290: " my sub from same package';\n  is &foo, 44, 'calling my sub from same package (am"
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @13417: " sub from another package';\n  is &foo, 44, 'calling my sub from another package "
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @13535: "my sub falling out of scope';\nis &foo, 43, 'my sub falling out of scope (called "
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @13704: "visible inside itself';\n      is &ma, 43, 'my sub invisible inside itself (calle"
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @14432: "ide itself after decl';\n      is &mb2, 44, 'my sub visible inside itself after d"
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @16466: "48;\n$sub2 = mmake_closure 49;\nis &$sub1, 48, 'my sub in closure (1)';\nis &$sub2,"
+  BOTH /opt/corpora/perl5/t/op/lexsub.t @16506: " 48, 'my sub in closure (1)';\nis &$sub2, 49, 'my sub in closure (2)';\n# Test tha"
+  BOTH /opt/corpora/perl5/t/op/lvref.t @1943: " unwound';\n\\$foo = \\*bar;\nis *foo{SCALAR}, *bar{GLOB}, 'globref-to-scalarref ass"
+  BOTH /opt/corpora/perl5/t/op/lvref.t @10532: " => $_};\n  if ($_ == 2) {\n    is %x, 0, '\\my %x = ... clears %x on scope exit';\n"
+  BOTH /opt/corpora/perl5/t/op/method.t @15572: " DESTROY\");\n}\n\neval { () = 3; new {} };\nlike $@,\n     qr/^Can't call method \"new"
+  BOTH /opt/corpora/perl5/t/op/method.t @15738: "a number';\neval { () = \"foo\"; new {} };\nlike $@,\n     qr/^Can't call method \"new"
+  BOTH /opt/corpora/perl5/t/op/method.t @15902: "s a word';\neval { () = undef; new {} };\nlike $@,\n     qr/^Can't call method \"new"
+  BOTH /opt/corpora/perl5/t/op/method.t @16155: "(bless([]), 'arg');\n  my $r = SUPER::m{@a};\n  ::is $r, 'arg', 'method{@array}';\n"
+  BOTH /opt/corpora/perl5/t/op/method.t @16212: "rg', 'method{@array}';\n  $r = SUPER::m{}@a;\n  ::is $r, 'arg', 'method{}@array';\n"
+  BOTH /opt/corpora/perl5/t/op/method.t @16269: "rg', 'method{}@array';\n  $r = SUPER::m{@a}\"b\";\n  ::is $r, 'arg b', 'method{@arra"
+  BOTH /opt/corpora/perl5/t/op/reset.t @3056: "ray, 0, 'resetting an array';\nis %scratch::a_hash,   0, 'resetting a hash';\n\n@sc"
+  BOTH /opt/corpora/perl5/t/op/signatures.t @298: "otoype when not enabled\";\n    is &t000(456), 123, \"(\\$a) not signature when not "
+  BOTH /opt/corpora/perl5/t/op/sub.t @1377: "{ delete $foo{bar} }->());\n}\n\nfresh_perl_is\n  <<'end', \"main::foo\\n\", {}, 'sub r"
+  BOTH /opt/corpora/perl5/t/op/sub.t @4284: "RRAY} was untouched, too.\nis *_{ARRAY}, undef, 'goto &xsub when @_ does not exis"
+  BOTH /opt/corpora/perl5/t/op/threads-dirh.t @492: "make sure this does not crash\nfresh_perl_is <<'# this is no comment', 'ok', {}, "
+  BOTH /opt/corpora/perl5/t/re/reg_eval_scope.t @273: "o 're'\") }\n    }\n}\n\nplan 49;\n\nfresh_perl_is <<'CODE', '781745', {}, '(?{}) has i"
+  BOTH /opt/corpora/perl5/t/re/reg_eval_scope.t @967: "{})s in loop with lexicals';\n\nfresh_perl_is <<'CODE', '781745', {}, 'run-time re"
+  BOTH /opt/corpora/perl5/t/re/reg_eval_scope.t @3075: "ng (?{}) inherits pragmata';\n\nfresh_perl_is <<'CODE', '45', { stderr => 1 }, '(?"
+  BOTH /opt/corpora/perl5/t/re/reg_eval_scope.t @3357: "\"Y\"; })a/; print $a,$b;\nCODE\n\nfresh_perl_is <<'CODE',\n    my $a=4; my $b=5;\n    "
+  BOTH /opt/corpora/perl5/t/re/reg_eval_scope.t @3558: "1 }, 'sub f {(?{caller})}';\n\n\nfresh_perl_is <<'CODE',\n    my $a=4; my $b=5;\n    "
+  BOTH /opt/corpora/perl5/t/re/reg_eval_scope.t @3789: "sub f {caller} /(?{f()})/';\n\n\nfresh_perl_is <<'CODE',\n    my $a=4; my $b=5;\n    "
+  BOTH /opt/corpora/perl5/t/re/reg_eval_scope.t @5788: "; FOO:})}';\n}\n\n# [perl #3590]\nfresh_perl_is <<'CODE', '', { stderr => 1 }, '(?{e"
+death corpus=t1   by-kind FuncSigil both-accept-whole-file 3
+death corpus=t1   by-kind Operator both-accept-whole-file 37
+death corpus=t1   by-kind Quote op-branch-dies-in-region 1
+death corpus=t1   op-death-after-tokens 01           1
+death corpus=t1 both-accept-whole-file               40
+death corpus=t1 op-branch-dies-in-region             1
+death corpus=t1 skip:single-flip-no-change           1
+death corpus=perlgit   by-kind FuncSigil both-accept-whole-file 115
+death corpus=perlgit   by-kind FuncSigil both-survive-to-resync 4
+death corpus=perlgit   by-kind HeredocOpen both-accept-whole-file 9
+death corpus=perlgit   by-kind HeredocOpen both-survive-to-resync 9
+death corpus=perlgit   by-kind HeredocOpen op-branch-dies-in-region 12
+death corpus=perlgit   by-kind Operator both-accept-whole-file 13
+death corpus=perlgit   by-kind Operator op-branch-dies-in-region 1
+death corpus=perlgit   by-kind Quote both-survive-to-resync 1
+death corpus=perlgit   by-kind Quote op-branch-dies-in-region 13
+death corpus=perlgit   by-kind Readline both-accept-whole-file 1
+death corpus=perlgit   by-kind Readline op-branch-dies-in-region 7
+death corpus=perlgit   by-kind Variable both-accept-whole-file 2
+death corpus=perlgit   op-death-after-tokens 00           1
+death corpus=perlgit   op-death-after-tokens 01           7
+death corpus=perlgit   op-death-after-tokens 02           3
+death corpus=perlgit   op-death-after-tokens 03           7
+death corpus=perlgit   op-death-after-tokens 06           1
+death corpus=perlgit   op-death-after-tokens 07           2
+death corpus=perlgit   op-death-after-tokens 08           1
+death corpus=perlgit   op-death-after-tokens 11           2
+death corpus=perlgit   op-death-after-tokens 12           1
+death corpus=perlgit   op-death-after-tokens 20           8
+death corpus=perlgit both-accept-whole-file               140
+death corpus=perlgit both-survive-to-resync               14
+death corpus=perlgit op-branch-dies-in-region             33
+death corpus=perlgit skip:no-word-before                  30
+death corpus=ALL   by-kind FuncSigil both-accept-whole-file 118
+death corpus=ALL   by-kind FuncSigil both-survive-to-resync 4
+death corpus=ALL   by-kind HeredocOpen both-accept-whole-file 9
+death corpus=ALL   by-kind HeredocOpen both-survive-to-resync 9
+death corpus=ALL   by-kind HeredocOpen op-branch-dies-in-region 12
+death corpus=ALL   by-kind Operator both-accept-whole-file 50
+death corpus=ALL   by-kind Operator op-branch-dies-in-region 1
+death corpus=ALL   by-kind Quote both-survive-to-resync 1
+death corpus=ALL   by-kind Quote op-branch-dies-in-region 14
+death corpus=ALL   by-kind Readline both-accept-whole-file 1
+death corpus=ALL   by-kind Readline op-branch-dies-in-region 7
+death corpus=ALL   by-kind Variable both-accept-whole-file 2
+death corpus=ALL   op-death-after-tokens 00           1
+death corpus=ALL   op-death-after-tokens 01           8
+death corpus=ALL   op-death-after-tokens 02           3
+death corpus=ALL   op-death-after-tokens 03           7
+death corpus=ALL   op-death-after-tokens 06           1
+death corpus=ALL   op-death-after-tokens 07           2
+death corpus=ALL   op-death-after-tokens 08           1
+death corpus=ALL   op-death-after-tokens 11           2
+death corpus=ALL   op-death-after-tokens 12           1
+death corpus=ALL   op-death-after-tokens 20           8
+death corpus=ALL both-accept-whole-file               180
+death corpus=ALL both-survive-to-resync               14
+death corpus=ALL op-branch-dies-in-region             34
+death corpus=ALL skip:no-word-before                  30
+death corpus=ALL skip:single-flip-no-change           1
+PASS
+ok  	tamarou.com/pvm/internal/chart	11.248s

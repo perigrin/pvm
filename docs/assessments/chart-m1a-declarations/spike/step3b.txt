@@ -1,0 +1,13 @@
+cost chalk-6-largest              files=6 edges linear=102950 branched=102950 (+0.0%) forks=0 accepted linear=6 branched=6 | recognize median linear=54.382368ms branched=60.837386ms ratio=1.119
+cost T1-aggregate                 files=1508 edges linear=501763 branched=501836 (+0.0%) forks=41 accepted linear=1506 branched=1506 | recognize median linear=230.808032ms branched=238.335452ms ratio=1.033
+cost perlgit-aggregate            files=620 edges linear=549445 branched=550891 (+0.3%) forks=206 accepted linear=617 branched=617 | recognize median linear=299.392487ms branched=326.100412ms ratio=1.089
+cost t1-forked-files-only         files=9 edges linear=4343 branched=4416 (+1.7%) forks=41 accepted linear=9 branched=9 | recognize median linear=1.349069ms branched=1.474748ms ratio=1.093
+cost t1:list_util.t               files=1 edges linear=2145 branched=2170 (+1.2%) forks=25 accepted linear=1 branched=1 | recognize median linear=452.376µs branched=556.384µs ratio=1.230
+cost t1:foreach_implicit_topic_callback.t files=1 edges linear=329 branched=335 (+1.8%) forks=6 accepted linear=1 branched=1 | recognize median linear=47.443µs branched=56.052µs ratio=1.181
+cost t1:fcntl_accmode.t           files=1 edges linear=58 branched=64 (+10.3%) forks=3 accepted linear=1 branched=1 | recognize median linear=8.4µs branched=32.663µs ratio=3.888
+cost t1:list_util_block_capture_cleanup.t files=1 edges linear=328 branched=330 (+0.6%) forks=2 accepted linear=1 branched=1 | recognize median linear=42.973µs branched=50.272µs ratio=1.170
+cost perlgit-forked-files-only    files=27 edges linear=80882 branched=82328 (+1.8%) forks=206 accepted linear=27 branched=27 | recognize median linear=42.630688ms branched=48.763275ms ratio=1.144
+cost perlgit:coreamp.t            files=1 edges linear=5946 branched=6128 (+3.1%) forks=90 accepted linear=1 branched=1 | recognize median linear=2.553704ms branched=3.210599ms ratio=1.257
+cost perlgit:lexsub.t             files=1 edges linear=3744 branched=3791 (+1.3%) forks=28 accepted linear=1 branched=1 | recognize median linear=1.292187ms branched=1.74141ms ratio=1.348
+cost perlgit:reg_eval_scope.t     files=1 edges linear=982 branched=1558 (+58.7%) forks=25 accepted linear=1 branched=1 | recognize median linear=200.242µs branched=1.027937ms ratio=5.133
+cost perlgit:current_sub.t        files=1 edges linear=433 branched=443 (+2.3%) forks=7 accepted linear=1 branched=1 | recognize median linear=75.602µs branched=127.373µs ratio=1.685
