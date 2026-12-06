@@ -1,6 +1,6 @@
 # M1a: the chart reads its own declarations
 
-**Status:** proposed, 2026-12-06. Revision 4. Rounds 1 to 3 of assessment (`docs/assessments/chart-m1a-declarations/assess/`) reached a fixed point on revision 3; perigrin then replaced §4.2's approach after a spike (`docs/assessments/chart-m1a-declarations/spike/`), so revision 4 returns to assessment.
+**Status:** accepted, 2026-12-06, at revision 4 (`64420d21`), the fixed point of crochet:assess round 4 (`docs/assessments/chart-m1a-declarations.md`). Rounds 1 to 3 reached a fixed point on revision 3; perigrin then replaced §4.2's approach after a spike (`docs/assessments/chart-m1a-declarations/spike/`), and revision 4 was assessed afresh.
 
 **Rulings:** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` under "2026-12-06: the chart replaces recursive descent" and "2026-12-06: M1a, declarations". Each is quoted where it applies.
 
