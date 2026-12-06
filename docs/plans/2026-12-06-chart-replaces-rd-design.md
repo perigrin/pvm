@@ -85,10 +85,12 @@ The grouping is by terminal-set name and is approximate. Builtins contribute not
 **The three sources of facts.** perigrin: "The point of the tpm declarations is to give us as much compile time information as we can up front".
 
 1. **The file itself**: subs, packages, classes and features declared in it. Resolve reads these today.
-2. **`.tpm` declarations** for every module the file `use`s: exports, prototypes, operators. They reach resolve through `forest.Scope` today.
+2. **`.tpm` declarations** for every module the file `use`s: exports, prototypes, operators, **declared or derived**. They reach resolve through `forest.Scope` today. perigrin: "The argument of the type system is that the .tpm is derivable from unannotated Perl based on static analysis of how the code is actually used…". A module with no `.tpm` is analysed for one, not guessed at; RD already derives part of this (`moduleFacts`, `internal/parse/exports.go`, `@EXPORT`/`@EXPORT_OK`). How much more derivation exists today is unverified, and M1 measures it.
 3. **toke.c's rule** for the token, applied using what the parser expected at that position, read from the chart's own state.
 
-**The marked default** covers what no static reader can see: a `use`d module with no `.tpm`, and compile-time code a `.tpm` cannot describe (`BEGIN { *foo = sub {...} }`, source filters, keyword plugins). The mark doubles as a diagnostic naming the missing `.tpm`.
+**The marked default** covers only what static analysis of the source cannot recover: XS subs, whose prototypes are set in C (a hand-written `.tpm` is the only static source, as `CORE.tpm` is for builtins); compile-time code that rewrites the symbol table (`BEGIN { *foo = sub {...} }`, a computed `import`); source filters and keyword plugins. The mark doubles as a diagnostic naming the module that needs a hand-written `.tpm`.
+
+**Grading** (proposed). An assumed site is graded in its own bucket, reported with how many disagree with perl, and expected to be near empty; `oracle-wrong` is 0 over every site the chart derives.
 
 ### 4.3 Interleaved lexing (not chosen now)
 
