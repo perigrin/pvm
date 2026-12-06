@@ -349,10 +349,10 @@ func precedenceOrder(ops []operatorDecl) ([]precLevel, error) {
 }
 
 // shapeRelations places each shape's level, perly.y's own rows for the
-// named operators: a named unary (UNIOP) between `<<` and `isa`, a list
+// named operators: a named unary (UNIOP) between `<<` and the relational level, a list
 // operator (LSTOP) below `,` and above `not`, and a term tighter than `++`.
 var shapeRelations = map[Shape]operatorDecl{
-	ShapeUnary:   {fixity: "unary", tighter: []string{"isa"}, looser: []string{"<<"}, assoc: "nonassoc"},
+	ShapeUnary:   {fixity: "unary", tighter: []string{"<"}, looser: []string{"<<"}, assoc: "nonassoc"},
 	ShapeList:    {fixity: "listop", tighter: []string{"not"}, looser: []string{","}, assoc: "nonassoc"},
 	ShapeBlock:   {fixity: "listop", tighter: []string{"not"}, looser: []string{","}, assoc: "nonassoc"},
 	ShapeNiladic: {fixity: "term", tighter: []string{"++"}, assoc: "left"},

@@ -1026,7 +1026,7 @@ sub ^^ :infix(LOGICAL_OR) (Any $x, Any $y) Boolean;
 sub & :infix :tighter(|) :assoc(left) (Int $x, Int $y) Int;
 sub | :infix :tighter(&&) :assoc(left) (Int $x, Int $y) Int;
 sub ^ :infix :equiv(|) (Int $x, Int $y) Int;
-sub << :infix :tighter(isa) :assoc(left) (Int $x, Int $y) Int;
+sub << :infix :tighter(<) :assoc(left) (Int $x, Int $y) Int;
 sub >> :infix :equiv(<<) (Int $x, Int $y) Int;
 # String bitwise, under `use feature 'bitwise'`, in the numeric forms'
 # levels: the operands are strings and so is the result, measured on 5.42,
@@ -1035,8 +1035,13 @@ sub &. :infix :equiv(&) (Str $x, Str $y) Str;
 sub |. :infix :equiv(|) (Str $x, Str $y) Str;
 sub ^. :infix :equiv(|) (Str $x, Str $y) Str;
 
-# Type test
-sub isa :infix(ISA) :tighter(<) :assoc(nonassoc) (Scalar $x, Str $y) Boolean;
+# Type test. isa shares the relational level (perly.y's `%left CHRELOP
+# NCRELOP`; toke.c lexes it NCRELOP), not a level of its own above it as
+# perlop's table has it, and does not chain (cmpClasses). Measured on
+# 5.42.0 and 5.44.0: `$x isa F == 1` is `(($x isa F) == 1)`, `1 << 2 isa F`
+# is `((1 << 2) isa F)`, and `0 < $x isa F`, `$x isa F < 1` and
+# `$x isa F isa F` are syntax errors.
+sub isa :infix(ISA) :equiv(<) (Scalar $x, Str $y) Boolean;
 
 # Regex binding: in list context a match's captures, or s///'s count; in
 # scalar context a match's boolean, s/// or tr///'s count, or s///r or
