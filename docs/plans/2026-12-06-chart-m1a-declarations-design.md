@@ -1,0 +1,127 @@
+# M1a: the chart reads its own declarations
+
+**Status:** proposed, 2026-12-06. Revision 1. Not yet assessed.
+
+**Rulings:** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` under "2026-12-06: the chart replaces recursive descent" and "2026-12-06: M1a, declarations". Each is quoted where it applies.
+
+**Follows:** `2026-12-06-chart-replaces-rd-design.md` (the umbrella, accepted at `0664278b`, revision 5), whose §5 makes each milestone its own decision. M1 Bridge is split in two. perigrin: "Nope that looks right I think". This is **M1a, Declarations**. M1b, Lowering (`lower` reading the chart's tree, `psc`'s parser switch, chart refusal codes for `psc check`), is a later decision.
+
+## 1. Intent
+
+Today the chart's accuracy, 8,524 sites matching perl, rests on RD: the ratchet parses each file with RD first and hands the chart RD's imports and library operators (`forest.Scope{Imports: parse.Imports(rd), LibraryOperators: parse.LibraryOperators(rd)}`, `internal/chart/cmd/ratchet/oracle.go`). The chart's builtin and operator classes and its precedence are hand-kept in `grammar/perly.go`. And `.tpm` files are read only by RD's parser in typed mode.
+
+M1a makes the chart stand on declarations it reads itself:
+
+1. **A `.tpm` parser on the chart's engine** reads declarations.
+2. **The chart's builtin, operator and precedence tables are generated from `CORE.tpm`**, with a sync test against perly.y and perl.
+3. **The chart resolves a file's `use` statements to imports and loads modules itself**, and the imported names reach the lexer as perl's compile order would give them.
+
+Every later milestone depends on these: M1b lowers a tree whose readings these facts decide, and M2 narrows by them.
+
+## 2. Goal rows moved
+
+The umbrella's single goal governs: `psc` runs on the chart parser alone, and nothing that matters gets worse. M1a moves:
+
+| Row | M1a's part |
+|---|---|
+| **G1 Accuracy** | The chart's scope derived without RD, at no loss (§3). |
+| **G6 Retirement** | The chart's imports, module loading and `.tpm` reading no longer come from RD's parser. RD keeps its own `.tpm` reader until M6 (§5.4). |
+| **G7 Start-up** | A one-shot `psc check` on a typical module reaches its first parse result within 100 ms of process start. perigrin: "100ms". Today the chart's tables are built by `grammar.Generate` at start-up, about 5 s, against about 18 ms for RD's whole start. |
+
+The other rows must be no worse at M1a's end. G2 to G5 are untouched by M1a, since `psc` still parses with RD.
+
+## 3. The exit bar
+
+perigrin: "Strict bar".
+
+- With the scope the chart derives itself, the ratchet's `oracle-exact` is at least what the chart scores with RD's scope, measured on the same corpora at M1a's start (8,524 on pu `3ca8bc47`; re-measure at the start rather than quote this).
+- `oracle-wrong` is 0 throughout.
+- Every module the chart refuses while loading is listed with the reason.
+- If the bar cannot be met because a module the chart refuses is needed for its facts, M1a stops and reports it rather than closing on a regression. Error recovery is M3's, and the decision about what to do then is perigrin's.
+
+The tables generated from `CORE.tpm` replace the hand-kept ones only if the ratchet's verdicts are unchanged by the swap, apart from differences perl's oracle settles in the generated tables' favour, each with its reason.
+
+## 4. Approaches
+
+### 4.1 The `.tpm` grammar's extent (decided: declarations only)
+
+| Option | What it is | Trade-off |
+|---|---|---|
+| **Declarations only** | A grammar for the four statement forms the shipped `.tpm` files use: `sub` (2,920 lines), `multi sub` (381), `package` (55), `our` (27), across the 55 files under `internal/parse/declarations`, with typed signatures and returns, attributes (`:infix(ADD)`, `:tighter(<<)`, `:prototype($;)`, …) and subs named by operator spelling (`sub + …`) | **Chosen.** perigrin: "Can we start with declarations only and do all of Perl + Types later?" Small; needs no operator table, so it can read `CORE.tpm` before any table exists |
+| All of Perl plus types | RFC 0001's "Perl whose declarations carry types" as written | A second copy of perly.y's grammar, and a lexer needing the classes generated from `CORE.tpm`: a bootstrap loop. Deferred |
+
+**`CORE.tpm` stays within the declarations subset** permanently, since it is read before any table exists. A later full grammar may use the generated tables because `CORE.tpm` is not read by it. RFC 0001's description of `.tpm` is narrower in practice until then; the RFC is amended to say so (§7).
+
+### 4.2 How imported names reach the lexer (decided: A)
+
+The chart lexer that fixes segmentation is `internal/lexer`, which RD shares and which survives RD's retirement; `internal/chart/lex` classes its tokens. A name's prototype decides segmentation before the chart runs: `foo / 25;` is division after an unprototyped `foo` and a pattern after `foo ($)`. Today the lexer knows only the file's own `sub NAME` declarations.
+
+| Option | What it is | Trade-off |
+|---|---|---|
+| **A. Pause at each `use`** | Lex to the end of a `use` statement, resolve it, add the imported names and prototypes to the lexer's state, resume (`lexer.Checkpoint`, `lexer.Resume`, `internal/lexer/checkpoint.go`) | **Chosen.** perigrin: "A". One pass, in perl's compile order |
+| B. Lex twice | Find every `use`, resolve them all, re-lex with the full list | Wrong for order: a name imported on line 200 would change line 10 |
+| C. Leave the lexer | Imports reach resolve only | Keeps the umbrella §4.2's lexer-fixed limit for every import |
+
+Changing `internal/lexer` changes a package RD shares, so RD's tests are part of M1a's check. A `use` resolved this way is resolved once, and the same facts feed the lexer and `forest.Scope`.
+
+### 4.3 Tables at start-up (my call)
+
+The tables are generated from `CORE.tpm` and the grammar at build time, as `make chart-tables` already does, embedded in the binary, and held to the build by the existing `tables-drift` check. `psc` loads them at start-up rather than calling `grammar.Generate`. The format of what is embedded is the builder's, within G7's 100 ms.
+
+## 5. What is decided
+
+### 5.1 The `.tpm` parser
+
+perigrin: "Make a new parser based on the existing chart parser to parse the tpm files". A second grammar run on the chart's engine, not an extension of perly.y's. The engine takes its grammar as data (`recognize.New`, `forest.Build`, `grammar.BuildLR0`). It needs its own token mapping and its own fact reader: what RD collects in `p.signatures`, `p.operators`, `p.relations` and `p.variables` has no chart counterpart today (`forest/facts.go` names perly.y terminals).
+
+### 5.2 Its check against RD (my call)
+
+While RD exists it is the reference. Over all 55 shipped `.tpm` files, the new parser yields the same signatures, operators, relations and variables as `readDeclaration` (`internal/parse/declarations.go`), every difference listed and each either fixed or ruled on. This is a differential test, and it retires with RD in M6.
+
+### 5.3 Tables from `CORE.tpm`
+
+As the umbrella's §6 decides: builtin and operator classes and precedence come from `CORE.tpm`; `do`, `goto`, `dump`, `catch` and `method` are grammar keywords and `CORE.tpm` keeps their stubs; the 27 file tests become `:prefix` operators at named-unary precedence; `any` and `all` are derived as `BLKLSTOP`; non-operator precedence tokens stay in the grammar. The hand-kept lists and `perlyPrecedence` in `grammar/perly.go` are deleted. `CORE.tpm` names RFC 0001 classes, not perly.y terminals, so the generator maps one to the other, and the sync test reports every operator where perly.y's terminal or level differs from what `CORE.tpm` derives, and the expressions perl groups or refuses at each pair of adjacent levels, on a named perl version.
+
+### 5.4 Imports and module loading
+
+The chart resolves a `use` to its imports from the module's `.tpm` where one exists (§5.1), and otherwise by parsing the module with the chart and reading its declarations: prototypes, `use constant`, `@EXPORT` and `@EXPORT_OK`, packages, as RD's `moduleFacts` does today (`internal/parse/exports.go`). Modules load in `use` order, a `use` cycle answered as perl's compile order answers it. Nothing is cached; a cache is raised only if G7 or the ratchet's time says so.
+
+RD keeps its own `.tpm` reader and loader until M6. The chart packages that import `internal/parse` today (`grammar`, `lex`, `forest`) stop doing so for imports, operators and declarations; rewiring RD onto the new parser would be an import cycle and is not done.
+
+### 5.5 Where the facts go
+
+`forest.Scope` keeps its role: the caller supplies it and the forest never loads a module. Its fields change from RD's types (`parse.Import`, `parse.LibraryOperator`) to the chart's own. The ratchet's `chartInputs` and `oracle.go` build the chart's scope from the chart's loader, and report the RD-scope figure beside it until §3's bar is met.
+
+## 6. Goals, non-goals, anti-goals
+
+**Goals:** §2's rows, judged by §3's bar.
+
+**Non-goals:**
+- A `.tpm` grammar for all of Perl plus types (§4.1).
+- `lower` reading the chart's tree, `psc`'s parser switch, chart refusal codes: M1b.
+- Choosing one reading (M2), error recovery (M3).
+- Caching module facts.
+- Rewiring RD onto the new `.tpm` parser.
+
+**Anti-goals:**
+- `oracle-exact` below the RD-scope figure at M1a's close, or `oracle-wrong` above 0 at any point.
+- A hand-kept builtin, operator or precedence table surviving next to `CORE.tpm`.
+- An import that reaches resolve but not the lexer, or the lexer but not resolve.
+- A module the chart refuses dropped silently.
+- `grammar.Generate` on `psc`'s start-up path.
+
+## 7. Constraints
+
+- `CLAUDE.md`: `make test` passes 100% before every non-docs commit; `internal/chart/README.md` is test data and changes first in each PR; no workarounds.
+- Earlier rulings bind: perl's parse is the arbiter; test and golden change together.
+- Every claim about perl's behaviour names the perl version it was observed on.
+- RFC 0001 (`docs/rfcs/0001-type-libraries.md`) is amended to say the shipped `.tpm` grammar is the declarations subset, until the full grammar exists.
+- The governing chart design, `2026-10-30-chart-parser-v2-design.md`, is cited by the umbrella but is not in pu's tree; M1a's PRs cite only what is.
+
+## 8. Left to the builder
+
+- The `.tpm` grammar's rules and its token mapping, and where the `.tpm` parser lives.
+- The embedded table format, within G7.
+- How the lexer's state records an imported name and prototype.
+- The order of issues, provided the `.tpm` parser and its differential land before tables are generated from `CORE.tpm`, and tables before the scope swap.
+- How the ratchet reports the two scope figures while both exist.
