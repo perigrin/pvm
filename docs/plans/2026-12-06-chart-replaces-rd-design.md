@@ -1,0 +1,157 @@
+# The chart replaces recursive descent
+
+**Status:** proposed, 2026-12-06. Revision 1. Not yet assessed.
+
+**Rulings:** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` under "2026-12-06: the chart replaces recursive descent". Each is quoted where it applies.
+
+**Follows:** `2026-10-30-chart-parser-v2-design.md` (the governing chart design), `2026-11-25-chart-precedence-v2-design.md` and the closed milestones `chart-prune-at-recognition` and `chart-string-token-class`. The chart README, `internal/chart/README.md`, lists what this decision builds under **Not built**: "interleaved lexing beyond the `;` toke.c inserts where a scope ends, incremental reparse and convergence, and error recovery".
+
+## 1. Intent
+
+`psc` parses Perl with the hand-written recursive-descent parser in `internal/parse` (RD). The chart parser in `internal/chart` parses the same Perl from perly.y's own grammar, and is now more accurate than RD, but nothing outside its own ratchet consumes its output.
+
+This decision moves `psc` onto the chart and then retires RD. perigrin: "Don't kill it yet. Let's fix the partial parse issues first", then "Yep, let's do all the work you cited to shift to Chart from RD".
+
+The reason is accuracy and maintainability, bought with speed where it has to be. perigrin: "I'm willing to trade speed for accuracy and maintainability". The chart's correctness comes from perly.y and toke.c's rules, so a new perl release is followed by regenerating tables and correcting declarations. RD's correctness is kept by hand, case by case.
+
+## 2. Evidence at the start
+
+Measured 2026-12-06 on pu `3ca8bc47`, single quiet runs unless stated. Re-measure rather than quote these at a gate.
+
+| Area | Chart | RD |
+|---|---|---|
+| Sites matching perl exactly (ratchet `oracle-exact-*`) | 8,524 | 8,345 |
+| Sites wrong (`oracle-wrong`, chart; RD WRONG) | 0 | 4 |
+| `perigrin/chalk` at `b425f55`: 236 files, `lib/` and `script/` | all accepted | false syntax error on `lib/Chalk/Bootstrap/Perl/Target/Perl.pm`, which perl 5.42 accepts |
+| Chalk, files parsed one at a time | 629 ms | 347 ms (chart 1.81×) |
+| Chalk's largest modules, 2–4k lines | 17–42 ms | 8–27 ms (1.57× to 2.29×) |
+| `edit5k.pl`, a full parse | ~42 ms | ~22 ms |
+| `edit5k.pl`, a typing sequence (`BenchmarkRepairTyping`) | no incremental path; refuses at the first error | Repair p50 9.3 ms, p99 21.6 ms; 42% of edits fall back to a full parse |
+| Ratchet `speed-ratio-aggregate-longlived` | 2.75 | — |
+
+The chart timings used an empty `forest.Scope`; with real scope they run higher. Treat them as lower bounds.
+
+## 3. The goal
+
+perigrin: "I want a single goal for all the milestones though". Every milestone in §5 is judged by which rows it moves, and must leave the rest no worse.
+
+**`psc` runs on the chart parser alone, and nothing that matters gets worse.** The goal is met when all of these hold at once:
+
+| Row | Exit criterion |
+|---|---|
+| **G1 Accuracy** | At the switch, chart `oracle-exact` ≥ RD's; `oracle-wrong` is 0 throughout; every file of `perigrin/chalk`'s `lib/` and `script/` is accepted. |
+| **G2 Broken buffers** | Every edit in the typing sequence yields a tree, with the damage marked. |
+| **G3 Keystroke latency** | The per-edit parse on `edit5k.pl`, broken buffers included: p50 ≤ 50 ms, p99 ≤ 100 ms. |
+| **G4 Batch speed** | No target. The ratchet reports it, and the alarm is at 5× RD. |
+| **G5 Behaviour** | `make test`, the conformance corpus and the `psc` latency suite pass on the chart, and analysis results are unchanged. |
+| **G6 Retirement** | No production code imports RD's parser. Module loading, imports and `.tpm` declarations live outside `internal/parse`. |
+
+perigrin on G3 and G4: "as good as what we have now" was "a little too strict". G3 is a usability budget, not parity with RD: ~100 ms is roughly where typing starts to lag. G4 catches an accidental blow-up, not a deliberate trade; 5× was the chart's own earlier speed ceiling.
+
+## 4. Approaches
+
+### 4.1 How `lower` gets a tree (decided: B)
+
+| Approach | What it is | Why or why not |
+|---|---|---|
+| A. The chart emits RD's tree | Map perly.y's rules onto `parse.Node`'s 28 kinds | Keeps `lower`, `infer` and `psc` untouched and gives a tree differential, but keeps RD's coarse shape |
+| **B. `lower` reads the chart's tree** | Rewrite `lower`'s case arms against perly.y's rules | **Chosen.** perigrin: "B Lowe reads the chart's tree … I think the chart is a more accurate representation of the parse than RD's tree" |
+| C. A new shared tree | Both parsers produce a new tree | Most freedom, most work, no near-term gain |
+
+B gives up A's tree-level differential. The differential moves one level down: `lower.File` and the analysis built from RD and from the chart are compared on the corpora (G5) while both parsers exist.
+
+### 4.2 Choosing perl's reading (proposed: option 1; **not yet confirmed by perigrin**)
+
+The forest keeps every reading the grammar allows, as long as perl's is among them (earlier rulings: extras are a cost, not a stop). Across the corpora that is 232,577 readings, and 100 statements still exceed 2^10. `lower` needs one reading.
+
+| Option | What it is | Trade-off |
+|---|---|---|
+| **1. The chart chooses, with a marked default** | Resolve picks perl's reading wherever the facts decide it; where they cannot, it takes the reading toke.c gives without the fact and marks the site "assumed" | **Proposed.** One tree for `lower`, honest about uncertainty |
+| 2. `lower` reads the forest | `lower` and `infer` carry alternatives through | Most faithful; a much larger change to inference |
+| 3. First reading wins | A fixed order | Cheapest; gives up the accuracy the switch is for |
+
+**Why the reading is decidable.** perl never sees an ambiguity. perly.y with its precedence declarations has no conflicts (bison 3.8.2 reports none), and the chart already judges precedence during recognition. Every remaining reading therefore comes from a token the chart lexer left wider than toke.c would. The chart lexer never misses perl's class (`tdt-mismatch` 0) but admits 1.18 terminals per token where toke.c picks exactly one. Most of that width is killed by the grammar; what survives is where two classes both derive.
+
+**Where the width comes from.** Measured over T1 and chalk's `lib/`, on the narrowed lattice with an empty scope (636,371 tokens; 13.6% admit more than one terminal):
+
+| What decides it in toke.c | Share of the width | Examples |
+|---|---|---|
+| The parser's position (`PL_expect`) | 60% | `=` as `ASSIGNOP` or a signature default's `PERLY_EQUAL_SIGN`; `$` and quotes inside an attribute list; `:`; unary or binary `-` and `+`; `->new` against bare `new` |
+| Declared or imported subs | 35% | `done_testing`, `plan`: `BAREWORD`, `FUNC0SUB`, `UNIOPSUB` |
+| Features in force | 4.5% | `sub` with or without signatures; `class`, `method`, `field` |
+
+The grouping is by terminal-set name and is approximate. Builtins contribute nothing beyond `ATTRLIST`, which is positional.
+
+**The three sources of facts.** perigrin: "The point of the tpm declarations is to give us as much compile time information as we can up front".
+
+1. **The file itself**: subs, packages, classes and features declared in it. Resolve reads these today.
+2. **`.tpm` declarations** for every module the file `use`s: exports, prototypes, operators. They reach resolve through `forest.Scope` today.
+3. **toke.c's rule** for the token, applied using what the parser expected at that position, read from the chart's own state.
+
+**The marked default** covers what no static reader can see: a `use`d module with no `.tpm`, and compile-time code a `.tpm` cannot describe (`BEGIN { *foo = sub {...} }`, source filters, keyword plugins). The mark doubles as a diagnostic naming the missing `.tpm`.
+
+### 4.3 Interleaved lexing (not chosen now)
+
+Asking the parser what it expects while lexing, as toke.c does, would remove the 60% positional width at its source. It reopens the recognizer, which has just stabilised, and governing-design rule 2 keeps dynamic context out of Earley items. It is recorded as a possible later step, worth re-examining if error recovery (M3) turns out to need lexer state.
+
+## 5. The route
+
+Each milestone is its own crochet decision and chain. RD keeps running until M6.
+
+| Milestone | Moves | What it delivers |
+|---|---|---|
+| **M1 Bridge** | G5 (batch), G6 (part) | `lower` reads the chart's tree (§4.1); `psc`'s batch path can parse with either parser behind a switch; the `.tpm` reader and module loading leave `internal/parse`; builtin and operator classes are generated from `CORE.tpm` (§6). Starts with files that have one reading. |
+| **M2 One reading** | G1 | Option 1 (§4.2). Its first issue measures which kinds of ambiguity make up `readings-total` and how many need a marked default, and sizes the rest. Early cheap steps: narrow by features (`Stream.Features`) and by `.tpm` imports before recognition, as library operators already are. |
+| **M3 Error recovery** | G2 | A broken buffer yields a tree with the damage marked, as RD's `Error` and `Missing` nodes mark it today. |
+| **M4 Incremental reparse** *(optional)* | G3 | Reuse the chart before an edit and stop where the new parse rejoins the old. Built only if G3 fails without it: a full chart parse of `edit5k.pl` (~42 ms) already meets the p50. |
+| **M5 New reference** | G5, G6 | The ratchet keys and differentials that compare against RD (`speed-ratio-*`, `chart-beats-rd`, the RD differentials) compare against perl or retire. |
+| **M6 Retire RD** | G6 | `psc`'s editor path moves to the chart; RD's parser is deleted once nothing imports it. |
+
+## 6. Builtins, operators and keywords from `CORE.tpm`
+
+perigrin: "The generated tables should be generated from CORE.tpm anyway". Today the chart's builtin classes are hand-written in `grammar/perly.go`, cross-checked against `CORE.tpm` by `TestCoreShapeDifferences` with 37 reviewed differences in `grammar/testdata/core-shape-differences.txt`. Generating from `CORE.tpm` resolves all 37 as follows:
+
+| Difference | Count | Resolution |
+|---|---|---|
+| `do`, `goto`, `dump`, `catch`, `method` | 5 | **Grammar keywords.** perigrin: "Do, goto,dump,catch,method shouldn't be in CORE.tpm they should be in the grammar I think along with the other keywords". The generator classes a word from `CORE.tpm` only where the grammar does not claim it. `CORE.tpm` keeps its entries for them. perigrin: "Have CORE.tpm keep the stubs". |
+| File tests `-e`, `-f`, … | 28 | **`:prefix` operators in `CORE.tpm`**, at named-unary precedence. perigrin: "We moved infix operators out of the grammar into the builtins I think … + should have an entry in CORE.tpm". toke.c lexes them as `FTST` → `UNIOP`. |
+| `any`, `all` | 2 | **Derived.** A list builtin whose every candidate starts with a block is `BLKLSTOP`; one that also takes an expression is `LSTOP`. `CORE.tpm` already says this: `map` and `grep` are multis with a block and an expression candidate; `any` and `all` have only the block one. perl 5.42 agrees: `any $_, @l` is a syntax error. The rule matches perl's grammar, not toke.c's reasoning (toke.c names the keyword), so the generation test reports any future builtin that breaks it. |
+| `isa` | 1 | **Operator class from `CORE.tpm`**, its `:infix(ISA)` declaration. toke.c: `NCRop(OP_ISA)` → `NCRELOP`. |
+| `not` | 1 | **`CORE.tpm`'s `:prefix` declaration and its `:prototype($;)` form.** Confirm during M1 that the `(` form follows the general unary rule (`FUNC1` before `(`), not a special case. |
+
+**Operator classes and precedence from `CORE.tpm`, checked against perl** (proposed; **not yet confirmed by perigrin**). `CORE.tpm` supplies which spelling is which operator class, the same way a module `.tpm`'s `:infix` already makes library operators, and the precedence levels the recognizer's tables are generated from. That replaces `perlyPrecedence` in `grammar/perly.go`, today's source: a hand port of perly.y's declarations, cited by line, cross-checked by `LevelDifferences` against chapter 4 and, for presence only, `parse.LevelsAccountedFor()`. Nothing reads perly.y itself.
+
+What checks `CORE.tpm` is perl: tests measured on a named perl version, in the style of `TestCoreArithmeticReturnsWhatPerlReturns`, asserting for each adjacent pair of levels the expressions perl parses and refuses; and the oracle. `TestCoreDerivedPrecedenceIsPerlops` changes from "matches perlop" to "matches perl", because perlop is wrong about `isa` and generating from `CORE.tpm` as it stands would make the chart accept `0 < $o isa F`, which perl refuses.
+
+**Correction: `isa`'s precedence.** `CORE.tpm` declares `isa :infix(ISA) :tighter(<)`, from perlop, which lists `isa` on its own level above the relational operators. perl 5.42 disagrees, and perly.y and toke.c are unchanged for `isa` in 5.44.0. perly.y has `%left CHRELOP NCRELOP`, and perl refuses both `0 < $o isa F` and `$o isa F < 1` while accepting `$o isa F == 1`. `CORE.tpm` is corrected to perl's behaviour, measured on 5.42.0. RD binds by `CORE.tpm` (`TestParserPrecedenceFromCore`), so the correction also changes RD; it lands with its tests.
+
+## 7. Goals, non-goals, anti-goals
+
+**Goals:** §3's six rows.
+
+**Non-goals:**
+- Interleaved lexing (§4.3).
+- Rewriting `infer` beyond what reading the chart's tree requires.
+- Speed beyond G3 and G4. perigrin: "I'm willing to trade speed for accuracy and maintainability".
+- Changing the file-wide imports shortcut (`forest.Scope`, perigrin "File-wide for now") unless it costs `oracle-exact`.
+
+**Anti-goals** (failures even if every row is green):
+- A reading chosen silently. A guess is marked, never presented as fact.
+- `oracle-wrong` above 0 at any point, on any milestone.
+- RD deleted before G1 to G5 hold.
+- A hand-kept builtin or operator table surviving next to `CORE.tpm`.
+
+## 8. Constraints
+
+- `CLAUDE.md`: `make test` passes 100% before every commit; `internal/chart/README.md` is test data; no workarounds.
+- Earlier rulings bind: perl's parse is the arbiter and must be among the readings; extras are a cost; test and golden change together.
+- Every claim about perl's behaviour names the perl version it was observed on.
+- Each milestone goes through crochet: assess, refinement, chain-review, execute, review, postmortem.
+
+## 9. Left to the builder
+
+- The shape of the chart tree `lower` reads in M1: the forest's `Tree` (`Sym`, `Rule`, `From`, `To`, `Kids`) or a thin view over it.
+- How `psc` switches parsers during M1 to M5.
+- The marked default's representation in the tree and in `infer`.
+- Error recovery's mechanism in M3. Earley keeps every set before the error, and can model inserting or deleting tokens; RD's `Error`/`Missing` nodes are the behaviour to match.
+- Where the `.tpm` reader goes when it leaves `internal/parse`.
