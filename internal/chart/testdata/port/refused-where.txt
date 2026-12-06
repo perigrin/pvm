@@ -193,8 +193,8 @@ package-use-refused/use-version-paren.pl grammar 4
 package-use-refused/use-version-term.pl grammar 4
 package-use-refused/use-vstring-term.pl grammar 4
 quote-likes-refused/call-command.pl table 5
-quote-likes-refused/call-heredoc.pl grammar 10
-quote-likes-refused/call-interpolating-string.pl grammar 11
+quote-likes-refused/call-heredoc.pl table 5
+quote-likes-refused/call-interpolating-string.pl table 5
 quote-likes-refused/call-qq.pl table 5
 quote-likes-refused/call-qx.pl table 5
 quote-likes-refused/call-readline.pl grammar 12

@@ -15,6 +15,7 @@ import (
 
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/lexer"
+	"tamarou.com/pvm/internal/parse"
 )
 
 // Lex is Map over lexer.Tokenize's tokens of src.
@@ -735,9 +736,31 @@ func versionShape(tx string, next byte) byte {
 	return grammar.VersionLax
 }
 
+// constantDoubleQuote is whether toke.c's yyl_dblquote leaves a "…" OP_CONST: it holds no $, @, \ or non-ASCII
+// byte once scan_str has dropped the \ of an escaped ".
+func constantDoubleQuote(tx string) bool {
+	for i := 1; i < len(tx)-1; i++ {
+		switch c := tx[i]; {
+		case c == '\\' && tx[i+1] == '"':
+			i++
+		case c == '$', c == '@', c == '\\', c >= 0x80:
+			return false
+		}
+	}
+	return true
+}
+
+// constantHeredoc is whether S_scan_heredoc makes an opener OP_CONST: its tag quoted with ', or with \ (`<<\E`).
+func constantHeredoc(tx string) bool {
+	tx = strings.TrimPrefix(tx[2:], "~")
+	return strings.HasPrefix(tx, `\`) || strings.HasPrefix(strings.TrimLeft(tx, " \t"), "'")
+}
+
 // prefix is a variable's sigil (`#` for `$#`), a quote's class (its opening
-// quote, or its operator: `Q` for qq, `y` for tr), a number's versionShape or grammar.PackageName for a word
-// ending in ::; 0 for anything else.
+// quote, or its operator: `Q` for qq, `y` for tr), grammar.ConstantString for a "…", heredoc opener or readline
+// toke.c returns as THING, a number's versionShape or grammar.PackageName for a word ending in ::; 0 for anything else.
+// shortcut: a readline's name is read as parse.IsReadlineTerm reads it, non-ASCII letters included, where toke.c takes
+// them only under use utf8; upgrade if a file globs a non-ASCII name without it.
 func prefix(k lexer.Kind, tx string, next byte) byte {
 	switch {
 	case k == lexer.Number:
@@ -750,6 +773,9 @@ func prefix(k lexer.Kind, tx string, next byte) byte {
 		return grammar.PackageName
 	case k == lexer.Word && tx[0] == 'C' && len(tx) > 6 && tx[:6] == "CORE::" && keywords[tx[6:]]:
 		return grammar.CoreQualified
+	case k == lexer.HeredocOpen && constantHeredoc(tx), k == lexer.Readline && (tx == "<<>>" || parse.IsReadlineTerm(tx)),
+		k == lexer.Quote && tx != "" && tx[0] == '"' && constantDoubleQuote(tx):
+		return grammar.ConstantString
 	case k != lexer.Quote || tx == "":
 		return 0
 	}

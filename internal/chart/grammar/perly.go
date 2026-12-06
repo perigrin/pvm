@@ -1206,15 +1206,14 @@ var perlyClasses = []ClassDecl{
 	// After => toke.c expects a term, so a number there is one even two after a use or no that => quoted (yyl_fatcomma).
 	// Not marked Completes: x after a number already follows the classes above, and Completes on a Prev1 class names a word.
 	{"THING", TokenClass{Kind: ptr(lexer.Number), Prev1: &fatComma}},
-	// S_sublex_start (toke.c:2595) returns THING for a constant: '…' and q (yyl_sglquote, toke.c:7252; KEY_q, toke.c:8868),
-	// a "…" holding no $, @, \ or non-ASCII byte (yyl_dblquote, toke.c:7270), <<'EOF' (OP_CONST, toke.c:11712) and a readline
-	// (OP_NULL, toke.c:12200). Every other "…", heredoc and <…> is FUNC (below), and the token key cannot tell them
-	// apart, so those tokens are both: the accepted language is the same, as both are a whole term.
-	{"THING", TokenClass{Kind: ptr(lexer.Quote), Prefix: ptr(byte('\'')), Completes: true}},
-	{"THING", TokenClass{Kind: ptr(lexer.Quote), Prefix: ptr(byte('"')), Completes: true}},
+	// S_sublex_start returns THING for a constant: '…' and q (yyl_sglquote; KEY_q), a "…" holding no $, @, \ or non-ASCII
+	// byte (yyl_dblquote), a heredoc whose tag is quoted with ' or \ (S_scan_heredoc's OP_CONST) and a readline
+	// (S_scan_inputsymbol's OP_NULL). chart/lex gives a "…", heredoc opener or readline of these ConstantString, '…''s own
+	// prefix, and every other one is FUNC (below), so each such token has one class.
+	{"THING", TokenClass{Kind: ptr(lexer.Quote), Prefix: ptr(byte(ConstantString)), Completes: true}},
 	{"THING", TokenClass{Kind: ptr(lexer.Quote), Prefix: ptr(byte('q')), Completes: true}},
-	{"THING", TokenClass{Kind: ptr(lexer.HeredocOpen), Completes: true}},
-	{"THING", TokenClass{Kind: ptr(lexer.Readline), Completes: true}},
+	{"THING", TokenClass{Kind: ptr(lexer.HeredocOpen), Prefix: ptr(byte(ConstantString)), Completes: true}},
+	{"THING", TokenClass{Kind: ptr(lexer.Readline), Prefix: ptr(byte(ConstantString)), Completes: true}},
 	// A v-string is a constant term: toke.c scans `v1.2` (toke.c:9879-9887) and a number with a second dot (scan_num,
 	// toke.c:13135-13137) and returns THING. pvm emits it as a Quote opening with v or a digit; after use MODULE it is
 	// the version (versions.go), as a number is.
@@ -1497,16 +1496,17 @@ var perlyClasses = []ClassDecl{
 	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("waitpid"), Next: &parenOpen}},
 	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("all"), Next: &parenOpen}},
 	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("any"), Next: &parenOpen}},
-	// S_sublex_start returns FUNC for an interpolating string: a "…" holding $, @, \ or a non-ASCII byte (toke.c:7272) and
-	// every qq (OP_STRINGIFY, toke.c:8879); a command, `…` and qx (OP_BACKTICK, toke.c:7284, 8889); a heredoc but <<'EOF'
-	// (OP_SCALAR, toke.c:11620); and a glob <*.c> (OP_GLOB, toke.c:12123). That FUNC is always followed by SUBLEXSTART,
-	// never by a parenthesis, so none of these is the FUNC of a call (perly.y:1326).
+	// S_sublex_start returns FUNC for an interpolating string: a "…" holding $, @, \ or a non-ASCII byte (yyl_dblquote) and
+	// every qq (OP_STRINGIFY, KEY_qq); a command, `…` and qx (OP_BACKTICK, yyl_backtick, KEY_qx); a heredoc whose tag is
+	// bare or quoted with " or ` (S_scan_heredoc's OP_SCALAR or OP_BACKTICK); and a glob <*.c> (S_scan_inputsymbol's
+	// OP_GLOB). chart/lex gives a heredoc opener or <…> of these the Prefix 0. That FUNC is always followed by
+	// SUBLEXSTART, never by a parenthesis, so none of these is the FUNC of a call (perly.y:1326).
 	{"FUNC", TokenClass{Kind: ptr(lexer.Quote), Prefix: ptr(byte('"')), NotNext: nextNotParen, Completes: true}},
 	{"FUNC", TokenClass{Kind: ptr(lexer.Quote), Prefix: ptr(byte('Q')), NotNext: nextNotParen, Completes: true}},
 	{"FUNC", TokenClass{Kind: ptr(lexer.Quote), Prefix: ptr(byte('`')), NotNext: nextNotParen, Completes: true}},
 	{"FUNC", TokenClass{Kind: ptr(lexer.Quote), Prefix: ptr(byte('x')), NotNext: nextNotParen, Completes: true}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.HeredocOpen), NotNext: nextNotParen, Completes: true}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Readline), NotNext: nextNotParen, Completes: true}},
+	{"FUNC", TokenClass{Kind: ptr(lexer.HeredocOpen), Prefix: ptr(byte(0)), NotNext: nextNotParen, Completes: true}},
+	{"FUNC", TokenClass{Kind: ptr(lexer.Readline), Prefix: ptr(byte(0)), NotNext: nextNotParen, Completes: true}},
 
 	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("abs"), NotNext: nextNotParen}},
 	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("alarm"), NotNext: nextNotParen}},
