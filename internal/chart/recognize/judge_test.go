@@ -721,11 +721,7 @@ func lhsLattice(tab *grammar.Tables) *lex.Lattice[lex.None] {
 }
 
 // holdsReduce reports whether the set at pos holds an item from node 0 whose state reduces rule.
-func holdsReduce(c *Chart, pos, rule int) bool {
-	return c.Sets[pos] != nil && slices.ContainsFunc(c.Sets[pos].Items(), func(it Item) bool {
-		return it.Dist == pos && slices.Contains(c.r.tab.States[it.State].Reduces, rule)
-	})
-}
+func holdsReduce(c *Chart, pos, rule int) bool { return holdsFrom(c, pos, 0, rule) }
 
 // TestPruneNeverRemovesScannedSeed: on seedToy's NUM POW NUM T NUM, the item completing E ::= NUM POW NUM from
 // node 0 at node 3 is refused into every parent, advances none and its state has no transitions, but a scan made it
@@ -766,6 +762,103 @@ func TestPruneJudgesPerLHS(t *testing.T) {
 			t.Errorf("B refused %v: node 3 %v holds the item reducing A and B from node 0: %v, want %v", bRefused, c.Sets[3].Items(), got, !bRefused)
 		}
 	}
+}
+
+// pinnedLHS is the toys that pin the prune's other two advancing paths: lhsToy's shape, a state after NUM P Y
+// reducing A (refused before T by the refused rule A ::= NUM P Y T NUM) and B, reached from node 1, before a token
+// that may be T or U, the input l. Its rules pinA and pinB are A ::= NUM P Y and B ::= NUM P Y.
+type pinnedLHS struct {
+	tab *grammar.Tables
+	p   *prectab.Precedence
+	l   *lex.Lattice[lex.None]
+}
+
+const pinA, pinB = 3, 4
+
+// pinLattice is words as tokens, the token at node 4 one that may be T or U.
+func pinLattice(tab *grammar.Tables, words string) *lex.Lattice[lex.None] {
+	l := tokens(tab, strings.Fields(words)...)
+	l.Edges[4].Token.TerminalSet = len(tab.TerminalSets)
+	tab.TerminalSets = append(tab.TerminalSets, slices.Sorted(slices.Values([]int{symbolID(tab, "T"), symbolID(tab, "U")})))
+	return l
+}
+
+// pinToy is a pinnedLHS over statements, whose rules 3 and 4 are A ::= NUM P Y and B ::= NUM P Y, both %prec P.
+func pinToy(t *testing.T, words string, statements ...string) pinnedLHS {
+	t.Helper()
+	name := func(s string) grammar.Symbol { return grammar.Symbol{Kind: grammar.Name, Text: s} }
+	tab, p := precToy(t, []grammar.Level{{N: 1, Assoc: "left", Tokens: []string{"P"}}, {N: 2, Assoc: "left", Tokens: []string{"T", "U"}}},
+		[]string{"", "", "", "P", "P"}, []grammar.Rule{{LHS: "A", RHS: []grammar.Symbol{name("NUM"), name("P"), name("Y"), name("T"), name("NUM")}}},
+		statements...)
+	return pinnedLHS{tab: tab, p: p, l: pinLattice(tab, words)}
+}
+
+// holdsFrom reports whether the set at pos holds an item from origin whose state reduces rule.
+func holdsFrom(c *Chart, pos, origin, rule int) bool {
+	return c.Sets[pos] != nil && slices.ContainsFunc(c.Sets[pos].Items(), func(it Item) bool {
+		return pos-it.Dist == origin && slices.Contains(c.r.tab.States[it.State].Reduces, rule)
+	})
+}
+
+// checkPinned is the assertion both pinning toys share: at node 4 the item reducing A and B from node 1 has A
+// refused and B completed into the item at node 1 awaiting it, which advances (the parent, from node 0, past B);
+// the judged chart keeps the item, holds the parent advanced, accepts, and builds at every node the set NoPrune
+// builds, so Build has the item to pair with the parent's B.
+func checkPinned(t *testing.T, pt pinnedLHS, c, keep *Chart, parent int) {
+	t.Helper()
+	if !keep.RefusedAt(4) || !holdsFrom(keep, 4, 1, pinA) {
+		t.Fatalf("NoPrune's node 4 %v: refused %v; want A refused there and the item reducing A and B from node 1", keep.Sets[4].Items(), keep.RefusedAt(4))
+	}
+	if !slices.ContainsFunc(c.Sets[4].Items(), func(it Item) bool { return it.State == parent && it.Dist == 4 }) {
+		t.Fatalf("node 4 %v: B's completion from node 1 did not advance its parent into state %d from node 0", c.Sets[4].Items(), parent)
+	}
+	if !holdsFrom(c, 4, 1, pinB) {
+		t.Errorf("node 4 %v: the prune removed the item reducing A and B from node 1, though B advanced a parent", c.Sets[4].Items())
+	}
+	if !c.Accepted() || !keep.Accepted() {
+		t.Errorf("accepted %v with the prune, %v with NoPrune; want both", c.Accepted(), keep.Accepted())
+	}
+	for pos := range c.Sets {
+		if !slices.Equal(c.Sets[pos].Items(), keep.Sets[pos].Items()) {
+			t.Errorf("node %d: items %v with the prune, %v with NoPrune", pos, c.Sets[pos].Items(), keep.Sets[pos].Items())
+		}
+	}
+}
+
+// TestPruneKeepsLeoAdvancedItem: S ::= R U NUM, R ::= Q A T NUM | Q B, B ::= NUM P Y | Q R. After Q the set holds
+// one item awaiting B, R ::= Q . B, a Leo item (B derives R at its right edge), so on Q NUM P NUM {T U} NUM B's
+// completion from node 1 takes the Leo memo there and advances R ::= Q B . through it alone, while A is refused
+// before T: the item reducing both is not dead.
+func TestPruneKeepsLeoAdvancedItem(t *testing.T) {
+	pt := pinToy(t, "Q NUM P NUM T NUM", "S ::= R U NUM", "R ::= Q A T NUM | Q B", "A ::= NUM P Y", "B ::= NUM P Y | Q R", "Y ::= NUM")
+	r := mustJudged(t, pt.tab, pt.p, Options{})
+	c := mustRecognize(t, r, pt.l)
+	keep := mustRecognize(t, mustJudged(t, pt.tab, pt.p, Options{NoPrune: true}), pt.l)
+	m := c.memoAt(1, symbolID(pt.tab, "B"))
+	if m == nil || r.leoSteps == 0 {
+		t.Fatalf("node 1 memo for B %v, Leo steps %d; want B's completion taken through a memo", m, r.leoSteps)
+	}
+	checkPinned(t, pt, c, keep, m.top[0])
+}
+
+// TestPruneKeepsBranchSetAdvancedItem: lhsToy behind an X, S ::= X A T NUM | X B U NUM | X Y NUM, on
+// X NUM P NUM {T U} NUM with a NUM edge from node 0 to node 2 beside it. Node 1 is inside that edge, so its set is a
+// branch set, with no core, and B's completion from node 1 advances S ::= X . B U NUM through the branch-set loop
+// alone (B is not last there, so no Leo memo), while A is refused before T: the item reducing both is not dead.
+func TestPruneKeepsBranchSetAdvancedItem(t *testing.T) {
+	pt := pinToy(t, "X NUM P NUM T NUM", "S ::= X A T NUM | X B U NUM | X Y NUM", "A ::= NUM P Y", "B ::= NUM P Y", "Y ::= NUM")
+	pt.l.Edges = append(pt.l.Edges, toyEdge(pt.tab, 0, 2, "NUM"))
+	c := mustRecognize(t, mustJudged(t, pt.tab, pt.p, Options{}), pt.l)
+	keep := mustRecognize(t, mustJudged(t, pt.tab, pt.p, Options{NoPrune: true}), pt.l)
+	if c.Sets[1] == nil || c.Sets[1].core != nil || c.memoAt(1, symbolID(pt.tab, "B")) != nil {
+		t.Fatalf("node 1's set %v: want a branch set, with no core and no Leo memo for B", c.Sets[1])
+	}
+	x, ok := transition(pt.tab, 0, symbolID(pt.tab, "X"))
+	parent, ok2 := transition(pt.tab, x, symbolID(pt.tab, "B"))
+	if !ok || !ok2 {
+		t.Fatal("no state after X B")
+	}
+	checkPinned(t, pt, c, keep, parent)
 }
 
 // TestPruneKeepsItemWithNoRefusal: on lhsToy's NUM P NUM NUM, the lookahead NUM follows neither A nor B, so node
