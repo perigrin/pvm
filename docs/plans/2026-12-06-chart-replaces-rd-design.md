@@ -125,7 +125,7 @@ perigrin: "The generated tables should be generated from CORE.tpm anyway". Today
 
 What checks `CORE.tpm` is perl: tests measured on a named perl version, in the style of `TestCoreArithmeticReturnsWhatPerlReturns`, asserting for each adjacent pair of levels the expressions perl parses and refuses; and the oracle. `TestCoreDerivedPrecedenceIsPerlops` changes from "matches perlop" to "matches perl", because perlop is wrong about `isa` and generating from `CORE.tpm` as it stands would make the chart accept `0 < $o isa F`, which perl refuses.
 
-**Correction: `isa`'s precedence.** `CORE.tpm` declares `isa :infix(ISA) :tighter(<)`, from perlop, which lists `isa` on its own level above the relational operators. perl 5.42 disagrees, and perly.y and toke.c are unchanged for `isa` in 5.44.0. perly.y has `%left CHRELOP NCRELOP`, and perl refuses both `0 < $o isa F` and `$o isa F < 1` while accepting `$o isa F == 1`. `CORE.tpm` is corrected to perl's behaviour, measured on 5.42.0. RD binds by `CORE.tpm` (`TestParserPrecedenceFromCore`), so the correction also changes RD; it lands with its tests.
+**Correction: `isa`'s precedence.** `CORE.tpm` declares `isa :infix(ISA) :tighter(<)`, from perlop, which lists `isa` on its own level above the relational operators. perl 5.42 disagrees, and perly.y and toke.c are unchanged for `isa` in 5.44.0. perly.y has `%left CHRELOP NCRELOP`, and perl refuses both `0 < $o isa F` and `$o isa F < 1` while accepting `$o isa F == 1`. `CORE.tpm` was corrected to perl's behaviour in perigrin/pvm#720: `isa :infix(ISA) :equiv(<)`, a non-chaining member of the relational level, measured on 5.42.0 and 5.44.0. RD's verdicts did not change; its non-chaining rule already refused every mixed form.
 
 ## 7. Goals, non-goals, anti-goals
 
