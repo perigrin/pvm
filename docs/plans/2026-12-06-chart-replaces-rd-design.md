@@ -1,6 +1,6 @@
 # The chart replaces recursive descent
 
-**Status:** proposed, 2026-12-06. Revision 4, answering assessment rounds 1 to 3's blocking findings (`docs/assessments/chart-replaces-rd/assess/`).
+**Status:** accepted, 2026-12-06, at revision 4 (`0664278b`), the fixed point of crochet:assess round 4 (`docs/assessments/chart-replaces-rd.md`). Revision 5 applies perigrin's rulings at refinement on three residuals the assessment marked to settle before refinement: G3's budget, a start-up row (G7), and M5 and M6 in swapped order. Nothing else changed.
 
 **Rulings:** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` under "2026-12-06: the chart replaces recursive descent". Each is quoted where it applies.
 
@@ -41,9 +41,10 @@ perigrin: "I want a single goal for all the milestones though". Every milestone 
 |---|---|
 | **G1 Accuracy** | At the start of M6, chart `oracle-exact` ≥ RD's last recorded figure, and it does not fall afterwards; the chart's scope derived without RD; `oracle-wrong` is 0 throughout; every file of `perigrin/chalk`'s `lib/` and `script/` is accepted. |
 | **G2 Broken buffers** | Every edit in the typing sequence yields a tree, with the damage marked. |
-| **G3 Keystroke latency** | The per-edit parse on `edit5k.pl`, broken buffers included, with real scope: p50 ≤ 50 ms, p99 ≤ 100 ms. `lower` and `infer` are timed and reported, not gated (my call). |
-| **G4 Batch speed** | No target. The ratchet reports it, and the alarm is at 5× RD's time, as recorded when M5 retires `speed-ratio-*`. |
-| **G5 Behaviour** | `make test` and the conformance corpus pass on the chart, the `psc` latency benchmarks run on it (G3 gates the parse; the rest report), and analysis results are unchanged except where perl's oracle settles a difference in the chart's favour, the golden changing in the same commit with the reason (my call). `psc check`'s diagnostics, keyed by RD's refusal codes today, get chart refusal codes in M1. The conformance corpus keeps RD's recorded skips through M1 and has them re-judged against perl in M5. |
+| **G3 Keystroke latency** | The per-edit parse on `edit5k.pl`, broken buffers included, with real scope: p50 ≤ 50 ms, p99 ≤ 100 ms (my call, kept by perigrin at refinement: "Keep 50/100 ms (Recommended)"; it supersedes the governing spec §6.10.1's 10 ms p99). `lower` and `infer` are timed and reported, not gated (my call). |
+| **G4 Batch speed** | No target. The ratchet reports it, and the alarm is at 5× RD's time, as recorded when M6 retires `speed-ratio-*`. |
+| **G5 Behaviour** | `make test` and the conformance corpus pass on the chart, the `psc` latency benchmarks run on it (G3 gates the parse; the rest report), and analysis results are unchanged except where perl's oracle settles a difference in the chart's favour, the golden changing in the same commit with the reason (my call). `psc check`'s diagnostics, keyed by RD's refusal codes today, get chart refusal codes in M1. The conformance corpus keeps RD's recorded skips through M1 and has them re-judged against perl in M6. |
+| **G7 Start-up** | A one-shot `psc check` reaches its first parse result within a bound set in M1's decision. Today the chart's tables take 5.04 s to generate at process start and the first parse 1.81 s, against 18 ms for RD (assessment, fresh4). perigrin at refinement: "Add a start-up row (Recommended)". |
 | **G6 Retirement** | No production code imports RD's parser. Module loading and imports run on the chart, and `.tpm` files are read by the `.tpm` parser (§5). |
 
 perigrin on G3 and G4: "as good as what we have now" was "a little too strict". G3 is a usability budget, not parity with RD: ~100 ms is roughly where typing starts to lag. G4 catches an accidental blow-up, not a deliberate trade; 5× is my call: the earlier ceiling was 3× (governing design §10), lifted by perigrin's ruling of 2026-11-15 that no speed ceiling stops the chart (README, "Status: waypoint 2").
@@ -127,8 +128,8 @@ Each milestone is its own crochet decision and chain. RD keeps running until M6.
 | **M2 One reading** | G1 | Option 1 (§4.2). Its first issue measures which kinds of ambiguity make up `readings-total` and how many need a marked default, and sizes the rest. Early cheap steps: narrow by features (`Stream.Features`) and by `.tpm` imports before recognition, as library operators already are. |
 | **M3 Error recovery** | G2 | A broken buffer yields a tree with the damage marked, as RD's `Error` and `Missing` nodes mark it today. |
 | **M4 Incremental reparse** *(optional)* | G3 | Reuse the chart before an edit and stop where the new parse rejoins the old. Built only if G3 fails without it: a full chart parse of `edit5k.pl` (~42 ms) already meets the p50. |
-| **M5 New reference** | G5, G6 | The ratchet keys and differentials that compare against RD (`speed-ratio-*`, `chart-beats-rd`, the RD differentials) compare against perl or retire. |
-| **M6 Retire RD** | G6 | `psc`'s editor path moves to the chart, including the incremental analysis path (`analyzeEdit`, the tree diff, re-lowering by damaged sub) on the chart's tree; RD's parser is deleted once nothing imports it. |
+| **M5 Editor path** | G3, G5 | `psc`'s editor path moves to the chart, including the incremental analysis path (`analyzeEdit`, the tree diff, re-lowering by damaged sub) on the chart's tree, while RD can still be diffed against. |
+| **M6 New reference, retire RD** | G5, G6 | The ratchet keys and differentials that compare against RD (`speed-ratio-*`, `chart-beats-rd`, the RD differentials) compare against perl or retire; then RD's parser is deleted once nothing imports it. perigrin at refinement, on the order: "M6 before M5 (Recommended)", that is, move the editor path before retiring the RD comparisons. |
 
 ## 6. Builtins, operators and keywords from `CORE.tpm`
 
@@ -155,7 +156,7 @@ perigrin: "The generated tables should be generated from CORE.tpm anyway". Today
 
 ## 7. Goals, non-goals, anti-goals
 
-**Goals:** §3's six rows.
+**Goals:** §3's seven rows.
 
 **Non-goals:**
 - Interleaved lexing (§4.3).
@@ -166,7 +167,7 @@ perigrin: "The generated tables should be generated from CORE.tpm anyway". Today
 **Anti-goals** (failures even if every row is green):
 - A reading chosen silently. A guess is marked, never presented as fact.
 - `oracle-wrong` above 0 at any point, on any milestone.
-- RD deleted before G1 to G5 hold.
+- RD deleted before G1 to G5 and G7 hold.
 - A hand-kept builtin or operator table surviving next to `CORE.tpm`.
 
 ## 8. Constraints
