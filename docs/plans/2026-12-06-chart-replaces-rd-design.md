@@ -1,6 +1,6 @@
 # The chart replaces recursive descent
 
-**Status:** proposed, 2026-12-06. Revision 2, answering assessment round 1's blocking findings (`docs/assessments/chart-replaces-rd/assess/`).
+**Status:** proposed, 2026-12-06. Revision 3, answering assessment rounds 1 and 2's blocking findings (`docs/assessments/chart-replaces-rd/assess/`).
 
 **Rulings:** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` under "2026-12-06: the chart replaces recursive descent". Each is quoted where it applies.
 
@@ -12,7 +12,7 @@
 
 This decision moves `psc` onto the chart and then retires RD. perigrin: "Don't kill it yet. Let's fix the partial parse issues first", then "Yep, let's do all the work you cited to shift to Chart from RD".
 
-The reason is accuracy and maintainability, bought with speed where it has to be. perigrin: "I'm willing to trade speed for accuracy and maintainability". The chart's correctness comes from perly.y and toke.c's rules, so a new perl release is followed by regenerating tables and correcting declarations. RD's correctness is kept by hand, case by case.
+The reason is accuracy and maintainability, bought with speed where it has to be. perigrin: "I'm willing to trade speed for accuracy and maintainability". The chart's grammar and lexer rules are ported from perly.y and toke.c by hand, each rule citing its source, and the port is checked against perl's own sources (`ledger-gaps`, the bison referee, the `-DT` token alignment). A new perl release is followed by re-porting what changed, with those checks naming it, then regenerating the tables. RD has no such check: its correctness is kept case by case.
 
 ## 2. Evidence at the start
 
@@ -29,24 +29,24 @@ Measured 2026-12-06 on pu `3ca8bc47`, single quiet runs unless stated. Re-measur
 | `edit5k.pl`, a typing sequence (`BenchmarkRepairTyping`) | no incremental path; refuses at the first error | Repair p50 9.3 ms, p99 21.6 ms; 42% of edits fall back to a full parse |
 | Ratchet `speed-ratio-aggregate-longlived` | 2.75 | — |
 
-The chart timings used an empty `forest.Scope`. The accuracy rows did not: the ratchet parses each file with RD first and hands the chart RD's imports and library operators (`forest.Scope{Imports: parse.Imports(rd), …}`, `cmd/ratchet/oracle.go`). The chart does not yet find a file's own `use` statements or load a module, so the 8,524 is the chart with RD's scope, not the chart alone.
+The chart timings used an empty `forest.Scope`. The accuracy rows did not: the ratchet parses each file with RD first and hands the chart RD's imports and library operators (`forest.Scope{Imports: parse.Imports(rd), …}`, `cmd/ratchet/oracle.go`). The chart reads a file's `use` statements for features and package names (`lex.Map`, `Stream.Features`) but does not resolve one to the subs it imports or load a module, so the 8,524 is the chart with RD's scope, not the chart alone.
 
 ## 3. The goal
 
 perigrin: "I want a single goal for all the milestones though". Every milestone in §5 is judged by which rows it moves, and must leave the rest no worse.
 
-**`psc` runs on the chart parser alone, and nothing that matters gets worse.** The goal is met when all of these hold at once:
+**`psc` runs on the chart parser alone, and nothing that matters gets worse.** The goal is met when every row holds at the end of M6, each as judged at the point its row names. RD-relative figures are fixed at the milestone that retires the comparison, since nothing remains to compare with after M6.
 
 | Row | Exit criterion |
 |---|---|
-| **G1 Accuracy** | At the switch, chart `oracle-exact` ≥ RD's, with the chart's scope derived without RD; `oracle-wrong` is 0 throughout; every file of `perigrin/chalk`'s `lib/` and `script/` is accepted. |
+| **G1 Accuracy** | At the start of M6, chart `oracle-exact` ≥ RD's last recorded figure, and it does not fall afterwards; the chart's scope derived without RD; `oracle-wrong` is 0 throughout; every file of `perigrin/chalk`'s `lib/` and `script/` is accepted. |
 | **G2 Broken buffers** | Every edit in the typing sequence yields a tree, with the damage marked. |
 | **G3 Keystroke latency** | The per-edit parse on `edit5k.pl`, broken buffers included, with real scope: p50 ≤ 50 ms, p99 ≤ 100 ms. `lower` and `infer` are timed and reported, not gated (my call). |
-| **G4 Batch speed** | No target. The ratchet reports it, and the alarm is at 5× RD. |
-| **G5 Behaviour** | `make test`, the conformance corpus and the `psc` latency suite pass on the chart, and analysis results are unchanged except where perl's oracle settles a difference in the chart's favour, the golden changing in the same commit with the reason (my call). `psc check`'s diagnostics, keyed by RD's refusal codes today, get chart refusal codes in M1. The conformance corpus keeps RD's recorded skips through M1 and has them re-judged against perl in M5. |
+| **G4 Batch speed** | No target. The ratchet reports it, and the alarm is at 5× RD's time, as recorded when M5 retires `speed-ratio-*`. |
+| **G5 Behaviour** | `make test` and the conformance corpus pass on the chart, the `psc` latency benchmarks run on it (they report and do not gate; G3 is their gate), and analysis results are unchanged except where perl's oracle settles a difference in the chart's favour, the golden changing in the same commit with the reason (my call). `psc check`'s diagnostics, keyed by RD's refusal codes today, get chart refusal codes in M1. The conformance corpus keeps RD's recorded skips through M1 and has them re-judged against perl in M5. |
 | **G6 Retirement** | No production code imports RD's parser. Module loading and imports run on the chart, and `.tpm` files are read by the `.tpm` parser (§5). |
 
-perigrin on G3 and G4: "as good as what we have now" was "a little too strict". G3 is a usability budget, not parity with RD: ~100 ms is roughly where typing starts to lag. G4 catches an accidental blow-up, not a deliberate trade; 5× was the chart's own earlier speed ceiling.
+perigrin on G3 and G4: "as good as what we have now" was "a little too strict". G3 is a usability budget, not parity with RD: ~100 ms is roughly where typing starts to lag. G4 catches an accidental blow-up, not a deliberate trade; 5× is my call: the earlier ceiling was 3× (governing design §10), lifted by perigrin's ruling of 2026-11-15 that no speed ceiling stops the chart (README, "Status: waypoint 2").
 
 ## 4. Approaches
 
@@ -80,7 +80,7 @@ The forest keeps every reading the grammar allows, as long as perl's is among th
 
 - **The chart lexer, before the chart.** The lattice is linear (README, "Linear lattices only"): the lexer decides segmentation up front: divide or pattern, `<` or `<>`, block or hash. It already reads a file's own `sub NAME` prototypes to do so. A sub declared by a `.tpm`, an import or a `BEGIN`-time glob assignment does not reach it today (README, "Scope-decided words"). Declarations must reach the lexer as well as resolve.
 - **The chart, with precedence judged during recognition.** It leaves a few readings beyond token width: a rule refused in a state that still shifts stays (README, "What it leaves": `listexpr ::= term`, rule 168 in state 50, in 3 files).
-- **Resolve, after the chart.** Most remaining readings come from a token the lexer left wider than toke.c would. The lexer admits 1.18 terminals per token where toke.c picks exactly one, and on the aligned tokens it compares (`tdt-mismatch` 0, excluding the 122 lexer-rooted and 51 override tokens the README lists) never misses perl's class. Most of that width is killed by the grammar; what survives is where two classes both derive.
+- **Resolve, after the chart.** Most remaining readings come from a token the lexer left wider than toke.c would. The lexer admits 1.18 terminals per token where toke.c picks exactly one, and on the aligned tokens it compares (`tdt-mismatch` 0, excluding the tokens that `tdt/lexer-rooted.txt` (122 entries) and `tdt/overrides.txt` (48 entries) skip) never misses perl's class. Most of that width is killed by the grammar; what survives is where two classes both derive.
 
 **Where the width comes from.** Measured over T1 and chalk's `lib/`, on the narrowed lattice with an empty scope (636,371 tokens; 13.6% admit more than one terminal):
 
@@ -123,7 +123,7 @@ Each milestone is its own crochet decision and chain. RD keeps running until M6.
 
 | Milestone | Moves | What it delivers |
 |---|---|---|
-| **M1 Bridge** | G5 (batch), G6 (part) | `lower` reads the chart's tree (§4.1); `psc`'s batch path can parse with either parser behind a switch; the `.tpm` parser (below) replaces RD's typed mode; the chart finds a file's own `use` statements and imports, and loads a module with no `.tpm` by parsing it with the chart, so its scope no longer comes from RD; builtin and operator classes are generated from `CORE.tpm` (§6). Starts with files that have one reading. |
+| **M1 Bridge** | G5 (batch), G6 (part) | `lower` reads the chart's tree (§4.1); `psc`'s batch path can parse with either parser behind a switch; the `.tpm` parser (below) replaces RD's typed mode; the chart resolves a file's own `use` statements to imports, and loads a module with no `.tpm` by parsing it with the chart, so its scope no longer comes from RD; builtin and operator classes are generated from `CORE.tpm` (§6). Starts with files that have one reading. |
 | **M2 One reading** | G1 | Option 1 (§4.2). Its first issue measures which kinds of ambiguity make up `readings-total` and how many need a marked default, and sizes the rest. Early cheap steps: narrow by features (`Stream.Features`) and by `.tpm` imports before recognition, as library operators already are. |
 | **M3 Error recovery** | G2 | A broken buffer yields a tree with the damage marked, as RD's `Error` and `Missing` nodes mark it today. |
 | **M4 Incremental reparse** *(optional)* | G3 | Reuse the chart before an edit and stop where the new parse rejoins the old. Built only if G3 fails without it: a full chart parse of `edit5k.pl` (~42 ms) already meets the p50. |
