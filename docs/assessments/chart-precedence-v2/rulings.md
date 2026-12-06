@@ -316,3 +316,4 @@ perigrin, in conversation after `chart-string-token-class` closed, on moving `ps
 - **Operators:** "We moved infix operators out of the grammar into the builtins I think … + should have an entry in CORE.tpm".
 - **The stubs:** "Have CORE.tpm keep the stubs". The prototype-only entries for `catch`, `method`, `isa` and `dump` stay; the grammar wins wherever it claims a word.
 - **Modules with no `.tpm`:** "The argument of the type system is that the .tpm is derivable from unannotated Perl based on static analysis of how the code is actually used…". A missing `.tpm` is derived from the module's source; the marked default is left for what that analysis cannot recover.
+- **What a `.tpm` is:** ".tpm are effectively cached inferences". Inference is the source; a `.tpm` caches it, and a hand-written one (`CORE.tpm`) holds what inference cannot reach.
