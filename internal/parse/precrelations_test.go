@@ -116,8 +116,10 @@ var perlopTable = []precLevel{
 	{assoc: "left", ops: []string{"+", "-", "."}},
 	{assoc: "left", ops: []string{"<<", ">>"}},
 	{assoc: "nonassoc"}, // named unary operators
-	{assoc: "nonassoc", ops: []string{"isa"}},
-	{assoc: "chained", ops: []string{"<", ">", "<=", ">=", "lt", "gt", "le", "ge"}},
+	// perlop gives isa a nonassoc row of its own above this one; perl does not. It shares the relational level
+	// (perly.y's `%left CHRELOP NCRELOP`) and does not chain, measured on 5.42.0 and 5.44.0
+	// (TestIsaPrecedenceMatchesPerl), so it is here, as <=> and ~~ are in the equality row.
+	{assoc: "chained", ops: []string{"<", ">", "<=", ">=", "lt", "gt", "le", "ge", "isa"}},
 	{assoc: "chain_na", ops: []string{"==", "!=", "eq", "ne", "<=>", "cmp", "~~"}},
 	{assoc: "left", ops: []string{"&", "&."}},
 	{assoc: "left", ops: []string{"|", "|.", "^", "^."}},
@@ -136,7 +138,7 @@ var perlopTable = []precLevel{
 // perlopShapeRows is the row of perlopTable each shape's named operators
 // are in: a term (and a list operator with its parentheses) in the first,
 // a named unary in its own, and a list operator without them below `,`.
-var perlopShapeRows = map[string]int{"term": 0, "unary": 9, "listop": 21}
+var perlopShapeRows = map[string]int{"term": 0, "unary": 9, "listop": 20}
 
 // TestCoreDerivedPrecedenceIsPerlops: the order and associativity CORE.tpm
 // derives, from its operators' relations and its builtins' shapes, are
@@ -328,7 +330,7 @@ func TestParserPrecedenceFromCore(t *testing.T) {
 			if p.infix && p.assoc != parserAssoc[l.assoc] {
 				t.Errorf("%s: the parser's associativity is %v, CORE.tpm's level :assoc(%s)", op, p.assoc, l.assoc)
 			}
-			if cls := cmpClasses[op]; l.assoc == "chained" && cls != chRelop || l.assoc == "chain_na" && cls != chEqop && cls != ncEqop {
+			if cls := cmpClasses[op]; l.assoc == "chained" && cls != chRelop && cls != ncRelop || l.assoc == "chain_na" && cls != chEqop && cls != ncEqop {
 				t.Errorf("%s: comparison class %d in a level of :assoc(%s)", op, cls, l.assoc)
 			}
 			if alias, ok := infix["CORE::"+op]; ok && alias != infix[op] {

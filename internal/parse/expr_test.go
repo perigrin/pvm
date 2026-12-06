@@ -30,11 +30,11 @@ func TestPrecedenceTableComplete(t *testing.T) {
 	//   grep -cE '^%nonassoc' perly.y  ->  11
 	// Of those 11, five carry no lexable operator (1, 3, 18, 28, 30) and
 	// three are prefix or statement forms handled elsewhere (2, 7, 20), so
-	// the infix table holds the remaining three: .. ... ++ --. And isa,
-	// which perly.y declares %left as an NCRELOP and perlop's table, which
-	// the parser's powers are derived from, nonassoc: measured on 5.42.0,
-	// `$x isa Foo isa Bar` is a syntax error (TestIsaPrecedenceMatchesPerl).
-	want := "++ -- .. ... CORE::isa isa"
+	// the infix table holds the remaining three: .. ... ++ --. isa is not
+	// among them: perly.y declares it %left as an NCRELOP on the relational
+	// level, and `$x isa Foo isa Bar` is refused by the non-chaining rule
+	// (TestIsaPrecedenceMatchesPerl), not by an associativity.
+	want := "++ -- .. ..."
 	if got := strings.Join(parse.NonassocOperators(), " "); got != want {
 		t.Errorf("nonassoc infix operators = %s, want %s", got, want)
 	}
@@ -148,9 +148,9 @@ func TestComparisonAcrossLevels(t *testing.T) {
 }
 
 // TestIsaPrecedenceMatchesPerl: perlop gives `isa` its own nonassoc row,
-// tighter than the relational operators and looser than the named unaries,
-// and CORE.tpm's relations say so. What perl's grammar does with that,
-// measured on 5.42.0 with `use v5.36; -MO=Deparse,-p`:
+// tighter than the relational operators, but perl puts it on their level,
+// and CORE.tpm says so (`:equiv(<)`). What perl's grammar does, measured on
+// 5.42.0 with `use v5.36; -MO=Deparse,-p` (and the same verdicts on 5.44.0):
 //
 //	$x isa Foo == 1          ((${'x'} isa 'Foo') == 1)
 //	1 == $x isa Foo          (1 == (${'x'} isa 'Foo'))
@@ -168,8 +168,8 @@ func TestComparisonAcrossLevels(t *testing.T) {
 //
 // toke.c lexes `isa` as an NCRELOP, a relational operator that does not
 // chain, so an unparenthesised `isa` and a relational operator never stand
-// together, whichever is written first: binding tighter than `<` is never
-// seen as a grouping, only as the refusal.
+// together, whichever is written first: a tighter `isa` would group
+// `$a < $b isa Foo` as `$a < ($b isa Foo)`, and perl refuses it.
 //
 // Each source is parsed under `use v5.36`, as it was measured: without the
 // feature `isa` is no operator (TestFeatureScopeIsLexical).
