@@ -329,3 +329,9 @@ perigrin, in conversation after `chart-string-token-class` closed, on moving `ps
   - G3's budget: "Keep 50/100 ms (Recommended)", superseding the governing spec §6.10.1's 10 ms p99.
   - Process start-up: "Add a start-up row (Recommended)". A G7 row bounds a one-shot `psc check`'s start-up, with the figure set in M1's decision.
   - M5 and M6: "M6 before M5 (Recommended)". The editor path moves while RD can still be diffed against; the RD comparisons retire afterwards, then RD is deleted. In the design the milestones are renumbered so the order reads M5 Editor path, M6 New reference and retire RD.
+
+## 2026-12-06: M1a, declarations
+
+- **Splitting M1:** asked whether M1 Bridge should be split into M1a Declarations (the `.tpm` parser, tables from `CORE.tpm`, the chart's own imports and loader) and M1b Lowering, perigrin: "Nope that looks right I think".
+- **The `.tpm` grammar's extent:** "Can we start with declarations only and do all of Perl + Types later?" The first `.tpm` grammar covers `sub`, `multi sub`, `package` and `our` with types and attributes; a full Perl-plus-types grammar comes later. `CORE.tpm` stays within the declarations subset, since it is read before any table exists.
+- **How imports reach the lexer:** "A", to: lex up to the end of each `use` statement, resolve it, add the imported names to the lexer's state, and resume (`lexer.Checkpoint`, `lexer.Resume`).
