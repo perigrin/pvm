@@ -301,3 +301,17 @@ During execute of `chart-prune-at-recognition`, the worker on `01a243c1-5dbd` st
 Step 2 of `01a2200c-112e` (`chart-string-token-class`) asked for the ambiguity probe behind the issue's 3671ebda figures (32,127 of 57,455 ambiguous forest nodes) to be re-run at the issue's base. The probe was a session tool and was never committed, so it could not be reproduced from the repository. The issue recorded `readings-collapsed`, `readings-total` and the extras, before and after, in its place. perigrin's answer:
 
 - **"Don't worry about an ambiguity probe right now".** No probe is committed, and the substitute record stands for that step.
+
+## 2026-12-06: the chart replaces recursive descent
+
+perigrin, in conversation after `chart-string-token-class` closed, on moving `psc` from the recursive-descent parser to the chart. The decision is `docs/plans/2026-12-06-chart-replaces-rd-design.md`.
+
+- **Retiring RD:** "Don't kill it yet. Let's fix the partial parse issues first". Then, on the work to shift: "Yep, let's do all the work you cited to shift to Chart from RD".
+- **One goal:** "I want a single goal for all the milestones though".
+- **Speed against RD:** "Yes, thought "as good as what we have now" I think is a little too strict … I'm willing to trade speed for accuracy and maintainability".
+- **The tree `lower` reads:** "That works, and B Lowe reads the chart's tree … I think the chart is a more accurate representation of the parse than RD's tree". B is `lower` reading the chart's tree, not the chart emitting RD's.
+- **Declarations:** "The point of the tpm declarations is to give us as much compile time information as we can up front …".
+- **Tables from CORE.tpm:** "The generated tables should be generated from CORE.tpm anyway".
+- **Keywords:** "Do, goto,dump,catch,method shouldn't be in CORE.tpm they should be in the grammar I think along with the other keywords".
+- **Operators:** "We moved infix operators out of the grammar into the builtins I think … + should have an entry in CORE.tpm".
+- **The stubs:** "Have CORE.tpm keep the stubs". The prototype-only entries for `catch`, `method`, `isa` and `dump` stay; the grammar wins wherever it claims a word.
