@@ -1,6 +1,6 @@
 # M1a: the chart reads its own declarations
 
-**Status:** proposed, 2026-12-06. Revision 2, answering assessment round 1's blocking findings (`docs/assessments/chart-m1a-declarations/assess/`).
+**Status:** proposed, 2026-12-06. Revision 3, answering assessment rounds 1 and 2's blocking findings (`docs/assessments/chart-m1a-declarations/assess/`).
 
 **Rulings:** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` under "2026-12-06: the chart replaces recursive descent" and "2026-12-06: M1a, declarations". Each is quoted where it applies.
 
@@ -39,6 +39,7 @@ perigrin: "Strict bar".
 - With the scope the chart derives itself, the ratchet's `oracle-exact` is at least what the chart scores with RD's scope, measured on the same corpora at M1a's start (8,524 on pu `3ca8bc47`; re-measure at the start rather than quote this).
 - `oracle-wrong` is 0 throughout.
 - Every module the chart refuses while loading is listed with the reason.
+- If the bar falls only because a run-time `require` no longer supplies facts that RD's file-wide scope gave, it is re-based on those sites, each listed (perigrin: "As perl compiles (Recommended)").
 - If the bar cannot be met because a module the chart refuses is needed for its facts, M1a stops and reports it rather than closing on a regression. Error recovery is M3's, and the decision about what to do then is perigrin's.
 
 The tables generated from `CORE.tpm` replace the hand-kept ones only if the ratchet's verdicts are unchanged by the swap, apart from differences perl's oracle settles in the generated tables' favour, each with its reason.
@@ -60,15 +61,15 @@ The chart lexer that fixes segmentation is `internal/lexer`, which RD shares and
 
 | Option | What it is | Trade-off |
 |---|---|---|
-| **A. Pause at each `use`** | Lex to the end of a `use` statement, resolve it, add the imported names and prototypes to the lexer's state, resume (`lexer.Checkpoint`, `lexer.Resume`, `internal/lexer/checkpoint.go`) | **Chosen.** perigrin: "A". One pass, in perl's compile order |
+| **A. Pause at each `use`** | Lex to the end of each statement or `BEGIN` block that brings facts in at compile time (§5.5), resolve it, add the imported names and prototypes to the lexer's state, resume (`lexer.Checkpoint`, `lexer.Resume`, `internal/lexer/checkpoint.go`) | **Chosen.** perigrin: "A". One pass, in perl's compile order |
 | B. Lex twice | Find every `use`, resolve them all, re-lex with the full list | Wrong for order: a name imported on line 200 would change line 10 |
 | C. Leave the lexer | Imports reach resolve only | Keeps the umbrella §4.2's lexer-fixed limit for every import |
 
-Changing `internal/lexer` changes a package RD shares. The imported-names input is opt-in and used only by the chart: RD's tokens stay identical byte for byte, and so do its ratchet keys and its incremental `State.Equal` convergence (my call). RD's tests are part of M1a's check. A `use` resolved this way is resolved once, and the same facts feed the lexer and `forest.Scope`.
+Changing `internal/lexer` changes a package RD shares. The imported-names input is opt-in and used only by the chart: RD's tokens stay identical byte for byte, and so do its ratchet keys and its incremental `State.Equal` convergence (my call). RD's tests are part of M1a's check. An import resolved this way is resolved once, and the same facts feed the lexer and `forest.Scope`. A fix-up pass over the finished CST was considered and declined: the lexer fixes segmentation before the chart, so metadata fixed afterwards cannot change it. perigrin: "Keep A (pause at each use)".
 
-### 4.3 Tables at start-up (my call)
+### 4.3 Build-time work for start-up
 
-The tables are generated from `CORE.tpm` and the grammar at build time, as `make chart-tables` already does, embedded in the binary, and held to the build by the existing `tables-drift` check. `psc` loads them at start-up rather than calling `grammar.Generate`. The format of what is embedded is the builder's, within G7's 100 ms.
+perigrin: "We can do an offline pass to embed the G7 tables rather than doing it at startup … ultimately it would be done during compilation". Everything that depends only on the grammar and `CORE.tpm` is computed at build time and embedded in the binary: the tables `grammar.Generate` builds (4.87 s today), as `make chart-tables` already writes them, and what `recognize.New` derives from them on its first call (1.79 s today). Both are held to the build by a drift check. Start-up loads data and computes nothing from the grammar; reading the committed tables takes about 9 ms. The format of what is embedded is the builder's, within G7's 100 ms.
 
 ## 5. What is decided
 
@@ -98,7 +99,7 @@ RD keeps its own `.tpm` reader and loader until M6. The chart packages that impo
 
 ### 5.5 Where the facts go
 
-**Imports are positional.** perigrin: "Lift file-wide: positional (Recommended)". The chart's import records the position of its `use`, and resolve honours it, so a call before its `use` reads as perl reads it there, the same as the lexer under §4.2. This lifts the 2026-11-10 shortcut "File-wide for now" (`forest/resolve.go`; README, "Resolve") and the umbrella §7's non-goal that kept it; the README changes first.
+**Imports are positional.** perigrin: "Lift file-wide: positional (Recommended)". A fact applies from the end of the statement or `BEGIN` block that brings it in at compile time: a `use` or `no` statement, or a `BEGIN` block whose body requires a file or calls `import` (`BEGIN { require './test.pl' }`). Resolve honours that position, so a call before it reads as perl reads it there, the same as the lexer under §4.2. A run-time `require` gives nothing, as perl's compiler sees it. perigrin: "As perl compiles (Recommended)". This lifts the 2026-11-10 shortcut "File-wide for now" (`forest/resolve.go`; README, "Resolve") and the umbrella §7's non-goal that kept it; the README changes first.
 
 `forest.Scope` keeps its role: the caller supplies it and the forest never loads a module. Its fields change from RD's types (`parse.Import`, `parse.LibraryOperator`) to the chart's own. The ratchet's `chartInputs` and `oracle.go` build the chart's scope from the chart's loader, and report the RD-scope figure beside it until §3's bar is met.
 
