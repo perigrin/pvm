@@ -295,3 +295,9 @@ perigrin answered these before refinement of `docs/plans/2026-12-04-chart-prune-
 During execute of `chart-prune-at-recognition`, the worker on `01a243c1-5dbd` stopped: two criteria counted `grep -c -- "--- PASS: Test"` over `go test -v` output, which also matches indented subtest lines, so the counts could not hold even on pu. perigrin's answer:
 
 - **"Anchor the pattern (Recommended)".** The pattern becomes `^--- PASS: Test`, counting only top-level tests. It was applied to `01a243c1-5dbd` and to the then-unstarted `01a243c1-7788`, `01a243c1-7964`, `01a243c1-7c4a` and `01a243c1-7daa`, and recorded in the milestone's Records.
+
+## 2026-12-06: the ambiguity probe
+
+Step 2 of `01a2200c-112e` (`chart-string-token-class`) asked for the ambiguity probe behind the issue's 3671ebda figures (32,127 of 57,455 ambiguous forest nodes) to be re-run at the issue's base. The probe was a session tool and was never committed, so it could not be reproduced from the repository. The issue recorded `readings-collapsed`, `readings-total` and the extras, before and after, in its place. perigrin's answer:
+
+- **"Don't worry about an ambiguity probe right now".** No probe is committed, and the substitute record stands for that step.
