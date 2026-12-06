@@ -4,7 +4,13 @@
 - `git zhi milestone show chart-string-token-class --format json`
 - `git zhi issue list --milestone chart-string-token-class --all --format json`
 
-This export was taken on 2026-12-06, after crochet:chain-review reached a fixed point in round 3. Its briefs, reports and dry run are in `../chain-review/`.
+This export was taken on 2026-12-06, at close:
+- both issues are `done`;
+- the milestone is `completed`, and its verify gate passed 13 of 13 criteria;
+- crochet:review passed at round 2 (`../review/`);
+- the postmortem is in `docs/postmortems/chart-string-token-class.md` and is attached to the milestone.
+
+The export taken after crochet:chain-review (`../chain-review/`) is in git history.
 
 The milestone has two issues:
 - `01a2481e` pins the prune's Leo and branch-set `advanced = true` paths. It was filed by crochet:review of `chart-prune-at-recognition` as finding Q1.

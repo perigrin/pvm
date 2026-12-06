@@ -2670,10 +2670,11 @@ same rule, `forest.ChartRefusal`, and agrees with `Parse` on every row
   and `PERL5_CORPUS` as the ratchet reads them) and whether it is over spec
   §10's limit, more than 1% and at least 5 of a corpus's statements
   collapsing, which is a stop reported to perigrin, never tuned toward; the
-  ratchet's `collapse-over-limit` is the gate. Most of the ambiguity that
-  multiplies into a collapse is two token-table widths resolve does not
-  decide: a string literal reads as `THING` or `FUNC`, and a named sub's name
-  as `BAREWORD` or `PRIVATEREF`. Neither changes what the chart accepts.
+  ratchet's `collapse-over-limit` is the gate. Each string, heredoc and
+  readline token is `THING` or `FUNC` by toke.c's rule, never both, so a
+  string literal adds nothing to the ambiguity that multiplies into a
+  collapse. A named sub's name reads as `BAREWORD` or `PRIVATEREF`, a width
+  resolve does not decide, which does not change what the chart accepts.
 - **Forest identity.** `TestForestDigestGolden`
   (`forest/forestdigest_test.go`) holds the forests `Build` makes of the
   corpus sample's judged charts (`recognize.New`), before resolve, to
