@@ -19,7 +19,8 @@ import (
 	"tamarou.com/pvm/internal/lexer"
 )
 
-// mapHashes are Map's streams over T1 at dfd7f9a34, by table: "committed", or an absence claim's terminal, kind and text.
+// mapHashes are Map's streams over T1 at dfd7f9a34, by table: "committed", or an absence claim's terminal, kind and text;
+// "committed" and "THING Quote" are as splitting string, heredoc and readline tokens THING or FUNC moved them.
 var mapHashes = map[string]string{
 	"ASSIGNOP Word \"x=\"":            "b443d786dd8e6caf",
 	"BAREWORD Number":                 "1d1d2b3ffd8b4516",
@@ -87,7 +88,7 @@ var mapHashes = map[string]string{
 	"PERLY_BRACE_OPEN Operator \"{\"": "d9b0829192f28c43",
 	"PRIVATEREF Word \"finally\"":     "1d1d2b3ffd8b4516",
 	"PRIVATEREF Word \"q\"":           "1d1d2b3ffd8b4516",
-	"THING Quote":                     "81f06dbae34019b4",
+	"THING Quote":                     "e2569f30bf492955",
 	"UNIOP Operator \"-b\"":           "1d1d2b3ffd8b4516",
 	"UNIOP Word \"chroot\"":           "1d1d2b3ffd8b4516",
 	"UNIOP Word \"getc\"":             "1d1d2b3ffd8b4516",
@@ -97,7 +98,7 @@ var mapHashes = map[string]string{
 	"UNIOP Word \"rewinddir\"":        "1d1d2b3ffd8b4516",
 	"UNIOP Word \"study\"":            "1d1d2b3ffd8b4516",
 	"UNIOPSUB Word \"CHECK\"":         "1d1d2b3ffd8b4516",
-	"committed":                       "3101c22e150eabfb",
+	"committed":                       "fbc63e2499be958d",
 }
 
 // mapHash hashes everything Map returns for each file in order: the int, and each token's index, set, kind and offsets,

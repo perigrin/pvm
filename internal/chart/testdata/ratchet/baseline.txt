@@ -7,7 +7,7 @@ chart-ratchet: lex-unmapped 9
 chart-ratchet: tdt-aligned 0.9943
 chart-ratchet: tdt-mismatch 0
 chart-ratchet: tdt-unseen 2967
-chart-ratchet: terminals-per-token 1.243
+chart-ratchet: terminals-per-token 1.189
 chart-ratchet: tdt-unseen-unlisted 0
 chart-ratchet: tdt-unaligned-unlisted 0
 chart-ratchet: lex-overhead 1.202
@@ -27,8 +27,8 @@ chart-ratchet: alloc-per-token-recognize 0.881
 chart-ratchet: alloc-per-token-forest 0.063
 chart-ratchet: gc-cpu-share-chart 0.1448
 chart-ratchet: gc-cpu-share-rd 0.1130
-chart-ratchet: items-per-token 4.399
-chart-ratchet: set-reuse 0.694
+chart-ratchet: items-per-token 4.299
+chart-ratchet: set-reuse 0.695
 chart-ratchet: ledger-excluded 18
 chart-ratchet: superset-population 2214
 chart-ratchet: superset-recognized 1.000
@@ -40,8 +40,8 @@ chart-ratchet: oracle-exact-rd 8345
 chart-ratchet: precedence-disagree 0
 chart-ratchet: precedence-covered 1304
 chart-ratchet: precedence-uncovered-unlisted 0
-chart-ratchet: readings-collapsed 835
-chart-ratchet: readings-total 633019
+chart-ratchet: readings-collapsed 100
+chart-ratchet: readings-total 232577
 chart-ratchet: collapse-over-limit 0
 chart-ratchet: superset-population-perlgit 562
 chart-ratchet: chart-beats-rd 3

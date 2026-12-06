@@ -22,8 +22,9 @@ var updateSetDigest = flag.Bool("recognize.update-set-digest", false,
 
 var setDigestPath = filepath.Join("testdata", "set-digest.golden")
 
-// setDigestNoPrecedencePath is e3432c0f's set-digest.golden, byte for byte: the no-precedence mode's sets, which the
-// referees and the refusal reruns rely on (F3-4). No flag rewrites it.
+// setDigestNoPrecedencePath holds the no-precedence mode's sets, which the referees and the refusal reruns rely on
+// (F3-4). It began as e3432c0f's set-digest.golden and was rewritten by hand when string tokens were split THING or
+// FUNC by toke.c's rule (01a2200c-112e). No flag rewrites it.
 var setDigestNoPrecedencePath = filepath.Join("testdata", "set-digest-noprecedence.golden")
 
 // digestOptions is the five option sets the golden holds, by the name its lines carry.
@@ -141,7 +142,8 @@ func TestSetDigestGolden(t *testing.T) {
 }
 
 // TestSetDigestNoPrecedenceGolden: the no-precedence mode's sets over corpusSample under the five option sets equal
-// testdata/set-digest-noprecedence.golden, e3432c0f's set-digest.golden byte for byte. Nothing regenerates it: the
+// testdata/set-digest-noprecedence.golden, e3432c0f's set-digest.golden byte for byte until splitting string, heredoc
+// and readline tokens THING or FUNC moved the token table under it, and rewritten by hand then. Nothing regenerates it: the
 // referees and the refusal reruns rely on these sets, and once referee and production share code nothing else pins
 // them (F3-4).
 func TestSetDigestNoPrecedenceGolden(t *testing.T) {

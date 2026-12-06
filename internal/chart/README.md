@@ -1289,8 +1289,9 @@ follows toke.c's `S_sublex_start`: THING for `'…'`, `q` and `<<'EOF'`; FUNC
 for `qq`, `` `…` ``, `qx`, the other heredocs and a glob `<*.c>`; PMFUNC for
 `m//`, `//`, `qr`, `s///`, `tr` and `y`; QWLIST for `qw`. A `"…"` is THING
 when it holds no `$`, `@`, `\` or non-ASCII byte and FUNC otherwise, and a
-readline `<FH>` THING where a glob is FUNC; the key cannot tell them apart, so
-those tokens admit both. A quote-like's FUNC is always followed by toke.c's
+readline `<FH>` THING where a glob is FUNC; chart/lex reads which from the
+token's text and gives the constant ones `grammar.ConstantString`, so each
+such token admits one. A quote-like's FUNC is always followed by toke.c's
 SUBLEXSTART, never by `(`, so the FUNC classes exclude a `(` next (`NotNext`):
 otherwise `"abc"(1)` would be read as a call (1326). Heredoc bodies are trivia
 (see chart/lex below). Known limits:
@@ -1899,7 +1900,8 @@ whatever the file's length.
   refuses there, and the ratchet's `lex-unmapped` counts the file.
 - **The key** a token is looked up by is its lexer kind, text, flags and
   prefix (a variable's sigil, `#` for `$#`; a quote's opening quote or
-  operator, `Q` for `qq`), and the classes of the two significant tokens
+  operator, `Q` for `qq`; `grammar.ConstantString` for a constant `"…"`,
+  heredoc opener or readline), and the classes of the two significant tokens
   before it and the one after. Each token is interned once and its class id
   reused where it is a neighbour. A neighbour's class carries what its own
   predecessor decided: a `{` its brace (subscript, hash or block), a `*`
@@ -3433,8 +3435,9 @@ them as a refusal.
 - **The narrowed mixed-set lister.** `TestFeasibilityNarrowedMixedSets`
   lists the terminal sets, `;` added beside `}`, holding two terminals of
   some rule's FOLLOW(LHS) with different reduce verdicts. There are 63 of
-  the 1,880 un-narrowed sets, and narrowed to at most one `PLUGIN_*`
-  reading, as production narrows, exactly one: set 1626,
+  the 1,878 un-narrowed sets, and narrowed to at most one `PLUGIN_*`
+  reading, as production narrows, exactly one: set 1624 (1626 when the
+  set-1626 observers were named),
   `{HASHBRACK, PERLY_BRACE_OPEN}`, for `indirob ::= scalar`. On such a set
   the reduce side would keep a completion one of its terminals forbids.
 - **The set-1626 observers.** A table cannot say whether an input reaches a

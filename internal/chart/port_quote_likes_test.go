@@ -92,3 +92,30 @@ func TestPortQuoteLikesHeredocBodyIsTrivia(t *testing.T) {
 		t.Errorf("the bodies are %v, want B's under token 4 (the ; before it) and A's under token 3 (<<A)", s.Bodies)
 	}
 }
+
+// A string, heredoc opener or readline is THING or FUNC, never both: S_sublex_start returns THING for a constant ('…',
+// q, a "…" with no $, @, \ or non-ASCII byte, a heredoc whose tag is quoted with ' or \) and for a readline, and FUNC
+// for every other "…", qq, heredoc and <…>, a glob among them (lex.prefix, which reads the token's text).
+func TestStringTokenHasOneClass(t *testing.T) {
+	for _, tc := range []struct{ form, want string }{
+		{`"a b"`, "THING"}, {`"a\"b"`, "THING"}, {`"a $b"`, "FUNC"}, {`"a\n"`, "FUNC"}, {`"é"`, "FUNC"},
+		{`'a $b'`, "THING"}, {`q(a $b)`, "THING"}, {`qq(a)`, "FUNC"}, {`qq(a $b)`, "FUNC"},
+		{"<<'E';\na\nE\n", "THING"}, {"<<\\E;\na\nE\n", "THING"}, {"<<~'E';\n a\n E\n", "THING"},
+		{"<<\"E\";\na\nE\n", "FUNC"}, {"<<E;\na\nE\n", "FUNC"}, {"<<~E;\n a\n E\n", "FUNC"},
+		{`<FH>`, "THING"}, {`<$fh>`, "THING"}, {`<>`, "THING"}, {`<<>>`, "THING"}, {`<*.c>`, "FUNC"}, {`<$x[0]>`, "FUNC"},
+	} {
+		src := "$y = " + tc.form
+		if !strings.Contains(tc.form, "\n") {
+			src += ";"
+		}
+		var got []string
+		for _, n := range terminalsAt(t, src, 5) {
+			if n == "THING" || n == "FUNC" {
+				got = append(got, n)
+			}
+		}
+		if len(got) != 1 || got[0] != tc.want {
+			t.Errorf("%q: classes %v, want only %s", tc.form, got, tc.want)
+		}
+	}
+}

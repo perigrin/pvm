@@ -53,6 +53,10 @@ var (
 	refStrictVersion = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+)?$`)
 	refLaxVersion    = regexp.MustCompile(`^[0-9][0-9_.]*$`)
 	refPackageName   = regexp.MustCompile(`^.+::$`)
+	// A constant "…": no $, @, \ or non-ASCII byte but an escaped " (an invalid byte reads as U+FFFD, non-ASCII too).
+	refConstDblQuote = regexp.MustCompile(`^"(?:[^$@\\\x{80}-\x{10FFFF}]|\\")*"$`)
+	refConstHeredoc  = regexp.MustCompile(`^<<~?(?:\\|[ \t]*')`)
+	refReadline      = regexp.MustCompile(`^(?:<<>>|<\$[\pL\p{Nd}_:]+>|<[\pL\p{Nd}_:]*>)$`)
 	refCoreQualified = regexp.MustCompile(`^CORE::(.+)$`)
 	refFeature       = regexp.MustCompile(`^(use|no)\s+(feature|experimental)\b([^;]*)`)
 	refFeatureName   = regexp.MustCompile(`(?:^|[\s'"(,{/<\[])(isa|:all|:5\.(\d+))(?:[\s'")},/>\]]|$)`)
@@ -102,7 +106,8 @@ func refCore(k lexer.Kind, tx string) (string, bool) {
 }
 
 // refPrefix is prefix as a regular expression reads a number: strict or lax version text, and only when
-// whitespace, ;, {, } or the end of the file follows it; and a word ending in ::. Anything else is prefix's.
+// whitespace, ;, {, } or the end of the file follows it; a word ending in ::; and a "…", heredoc opener or readline
+// toke.c returns as THING. Anything else is prefix's.
 // refGlobDigits is a glob's name of digits: decimal, no leading 0 but a lone one.
 var refGlobDigits = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
 
@@ -112,6 +117,16 @@ func refPrefix(k lexer.Kind, tx string, src []byte, end int) byte {
 			return grammar.PackageName
 		}
 		return 0
+	}
+	if k == lexer.Quote && refConstDblQuote.MatchString(tx) || k == lexer.HeredocOpen && refConstHeredoc.MatchString(tx) ||
+		k == lexer.Readline && refReadline.MatchString(tx) {
+		return grammar.ConstantString
+	}
+	if k == lexer.HeredocOpen || k == lexer.Readline {
+		return 0
+	}
+	if k == lexer.Quote && strings.HasPrefix(tx, `"`) {
+		return '"'
 	}
 	if k != lexer.Number {
 		return prefix(k, tx, 0)
@@ -664,6 +679,42 @@ func TestLookupCacheAgreesOnRealKeys(t *testing.T) {
 				t.Fatalf("%q at byte %d: the cache gives set %d, the walk %d", src[r.Start:r.End], r.Start, got, want)
 			}
 			p2, p1 = p1, toks[j].Class
+		}
+	}
+}
+
+// toke.c returns THING for a constant string, heredoc opener or readline and FUNC for the rest (S_sublex_start): a "…"
+// is constant when it holds no $, @, \ or non-ASCII byte once scan_str drops the \ before an escaped " (yyl_dblquote); a
+// heredoc when its tag is quoted with ' or \ (S_scan_heredoc's OP_CONST); a <…> when it reads a line rather than globs
+// (S_scan_inputsymbol's OP_NULL). '…' and q are constant and qq is not, whatever they hold, so they keep their own classes.
+var quotePrefixes = []struct {
+	k    lexer.Kind
+	tx   string
+	want byte
+}{
+	{lexer.Quote, `"a b"`, grammar.ConstantString}, {lexer.Quote, `""`, grammar.ConstantString},
+	{lexer.Quote, `"a\"b"`, grammar.ConstantString}, {lexer.Quote, "\"a\nb\"", grammar.ConstantString},
+	{lexer.Quote, `"a$b"`, '"'}, {lexer.Quote, `"a@b"`, '"'}, {lexer.Quote, `"a\nb"`, '"'}, {lexer.Quote, `"\\"`, '"'},
+	{lexer.Quote, `"é"`, '"'}, {lexer.Quote, `"$"`, '"'},
+	{lexer.Quote, `'a$b'`, '\''}, {lexer.Quote, `q{a$b}`, 'q'}, {lexer.Quote, `qq{a}`, 'Q'}, {lexer.Quote, "`ls`", '`'},
+	{lexer.HeredocOpen, `<<'E'`, grammar.ConstantString}, {lexer.HeredocOpen, `<<\E`, grammar.ConstantString},
+	{lexer.HeredocOpen, `<<~'E'`, grammar.ConstantString}, {lexer.HeredocOpen, `<< 'E'`, grammar.ConstantString},
+	{lexer.HeredocOpen, `<<"E"`, 0}, {lexer.HeredocOpen, `<<E`, 0}, {lexer.HeredocOpen, `<<~E`, 0},
+	{lexer.HeredocOpen, `<<~"E"`, 0}, {lexer.HeredocOpen, "<<`E`", 0},
+	{lexer.Readline, `<FH>`, grammar.ConstantString}, {lexer.Readline, `<$fh>`, grammar.ConstantString},
+	{lexer.Readline, `<>`, grammar.ConstantString}, {lexer.Readline, `<<>>`, grammar.ConstantString},
+	{lexer.Readline, `<Foo::Bar>`, grammar.ConstantString}, {lexer.Readline, `<STDIN>`, grammar.ConstantString},
+	{lexer.Readline, `<*.c>`, 0}, {lexer.Readline, `<$x[0]>`, 0}, {lexer.Readline, `<$>`, 0}, {lexer.Readline, `<$fh >`, 0},
+	{lexer.Readline, `<a b>`, 0},
+}
+
+func TestQuotePrefixFollowsToke(t *testing.T) {
+	for _, c := range quotePrefixes {
+		if got := prefix(c.k, c.tx, 0); got != c.want {
+			t.Errorf("prefix(%v, %q) = %q, want %q", c.k, c.tx, got, c.want)
+		}
+		if got := refPrefix(c.k, c.tx, nil, 0); got != c.want {
+			t.Errorf("refPrefix(%v, %q) = %q, want %q", c.k, c.tx, got, c.want)
 		}
 	}
 }
