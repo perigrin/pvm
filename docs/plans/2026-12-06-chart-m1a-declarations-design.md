@@ -1,6 +1,6 @@
 # M1a: the chart reads its own declarations
 
-**Status:** proposed, 2026-12-06. Revision 1. Not yet assessed.
+**Status:** proposed, 2026-12-06. Revision 2, answering assessment round 1's blocking findings (`docs/assessments/chart-m1a-declarations/assess/`).
 
 **Rulings:** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` under "2026-12-06: the chart replaces recursive descent" and "2026-12-06: M1a, declarations". Each is quoted where it applies.
 
@@ -56,7 +56,7 @@ The tables generated from `CORE.tpm` replace the hand-kept ones only if the ratc
 
 ### 4.2 How imported names reach the lexer (decided: A)
 
-The chart lexer that fixes segmentation is `internal/lexer`, which RD shares and which survives RD's retirement; `internal/chart/lex` classes its tokens. A name's prototype decides segmentation before the chart runs: `foo / 25;` is division after an unprototyped `foo` and a pattern after `foo ($)`. Today the lexer knows only the file's own `sub NAME` declarations.
+The chart lexer that fixes segmentation is `internal/lexer`, which RD shares and which survives RD's retirement; `internal/chart/lex` classes its tokens. Whether a name is declared, and whether its prototype is empty, decides segmentation before the chart runs. On perl 5.42.0 (`perl -MO=Deparse,-p`), `foo / 25` reads `/` as division when `foo` is undeclared or declared `()`, and as a pattern when `foo` is declared with no prototype (`sub foo;`) or a non-empty one (`sub foo($);`). The lexer's state holds this as `subs` (a qualified name to whether its prototype is empty) and `constSubs`; today it is filled only from the file's own declarations. An import must add the same two facts: the name, and whether its prototype is empty.
 
 | Option | What it is | Trade-off |
 |---|---|---|
@@ -84,7 +84,7 @@ While RD exists it is the reference. Over all 55 shipped `.tpm` files, the new p
 
 As the umbrella's §6 decides: builtin and operator classes and precedence come from `CORE.tpm`; `do`, `goto`, `dump`, `catch` and `method` are grammar keywords and `CORE.tpm` keeps their stubs; the 27 file tests become `:prefix` operators at named-unary precedence; `any` and `all` are derived as `BLKLSTOP`; non-operator precedence tokens stay in the grammar. The hand-kept lists and `perlyPrecedence` in `grammar/perly.go` are deleted. `CORE.tpm` names RFC 0001 classes, not perly.y terminals, so the generator derives each terminal from the class, associativity and chaining `CORE.tpm` declares. Where `CORE.tpm` does not say enough today (`~~` and `<=>` are non-chaining in perl, `NCEQOP`, while `CORE.tpm` gives `EQUALITY` and `:equiv(==)` with `chain_na`; `&`, `|`, `^`, `<<`, `>>`, `..` and `...` carry no class), `CORE.tpm` gains the facts in its own terms. perigrin: "Add the facts to CORE.tpm (Recommended)". RD reads the same file, so each such edit leaves RD's verdicts unchanged or changes them only where perl agrees, golden and test together, and the §5.2 differential is re-run against the edited file. No spelling-keyed map survives in the generator.
 
-The precedence tokens that stay in the grammar (`?:`, the list-operator and `,` levels, named unary, `->`, `++`/`--`, `PREC_LOW`) are each anchored in the grammar relative to a `CORE.tpm` operator by name (for example, `?:` looser than `..` and tighter than `=`), not by a level number, so the derived order has one source per token (my call). The sync test reports every operator where perly.y's terminal or level differs from what `CORE.tpm` derives, and the expressions perl groups or refuses at each pair of adjacent levels, on a named perl version.
+The precedence tokens `CORE.tpm` does not declare stay in the grammar, as the umbrella's §6 says: `?:`, `->`, the list-operator and named-unary levels, `PREC_LOW`, and perly.y's level-mates `CORE.tpm` lacks, such as `POSTJOIN` beside `++`. `,` and `++`/`--` are declared in `CORE.tpm` and derive from it like any operator. The undeclared ones are each anchored in the grammar relative to a `CORE.tpm` operator by name (for example, `?:` looser than `..` and tighter than `=`), not by a level number, so the derived order has one source per token (my call). The sync test reports every operator where perly.y's terminal or level differs from what `CORE.tpm` derives, and the expressions perl groups or refuses at each pair of adjacent levels, on a named perl version.
 
 ### 5.4 Imports and module loading
 
@@ -92,11 +92,13 @@ The chart resolves a `use` to its imports from the module's `.tpm` where one exi
 
 The loader reaches RD's facts in full where §3's bar needs them, including Exporter's import lists (`:DEFAULT`, `%EXPORT_TAGS`), XS prototypes (`XSSubs`), `use if` and `require`d files; any fact it does not reach is listed (my call). It may call `internal/parse`'s non-parser helpers (the embedded `.tpm` files, `XSSubs`, the loader's directory roots) in M1a; each such call is listed for M6, which moves them out before RD is deleted.
 
-A library's infix words (`LibraryOperators` today, a `.tpm`'s `:infix` words) are imports for this purpose: they reach the lexer through its bareword-operator list and resolve through `forest.Scope`, by the same pause at each `use` (my call).
+A library's infix words (`LibraryOperators` today, a `.tpm`'s `:infix` words) are imports for this purpose: they reach resolve through `forest.Scope`, from their `use` onward. The lexer needs no input for them today: it already reads a term after any word that is not a keyword (`1 plus /2/`, `1 plus -1`), and its bareword-operator list is for operators whose left operand is a word, such as `=>`, so it is not the route. Should a case arise where the lexer does need one, the anti-goal below is the test (my call).
 
 RD keeps its own `.tpm` reader and loader until M6. The chart packages that import `internal/parse` today (`grammar`, `lex`, `forest`) stop doing so for imports, operators and declarations; rewiring RD onto the new parser would be an import cycle and is not done.
 
 ### 5.5 Where the facts go
+
+**Imports are positional.** perigrin: "Lift file-wide: positional (Recommended)". The chart's import records the position of its `use`, and resolve honours it, so a call before its `use` reads as perl reads it there, the same as the lexer under §4.2. This lifts the 2026-11-10 shortcut "File-wide for now" (`forest/resolve.go`; README, "Resolve") and the umbrella §7's non-goal that kept it; the README changes first.
 
 `forest.Scope` keeps its role: the caller supplies it and the forest never loads a module. Its fields change from RD's types (`parse.Import`, `parse.LibraryOperator`) to the chart's own. The ratchet's `chartInputs` and `oracle.go` build the chart's scope from the chart's loader, and report the RD-scope figure beside it until §3's bar is met.
 
@@ -114,7 +116,7 @@ RD keeps its own `.tpm` reader and loader until M6. The chart packages that impo
 **Anti-goals:**
 - `oracle-exact` below the RD-scope figure at M1a's close, or `oracle-wrong` above 0 at any point.
 - A hand-kept builtin, operator or precedence table surviving next to `CORE.tpm`.
-- An import that reaches resolve but not the lexer, or the lexer but not resolve.
+- An import that reaches resolve but not the lexer, or the lexer but not resolve, at any position in the file.
 - A module the chart refuses dropped silently.
 - `grammar.Generate` on `psc`'s start-up path.
 
