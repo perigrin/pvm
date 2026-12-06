@@ -721,11 +721,7 @@ func lhsLattice(tab *grammar.Tables) *lex.Lattice[lex.None] {
 }
 
 // holdsReduce reports whether the set at pos holds an item from node 0 whose state reduces rule.
-func holdsReduce(c *Chart, pos, rule int) bool {
-	return c.Sets[pos] != nil && slices.ContainsFunc(c.Sets[pos].Items(), func(it Item) bool {
-		return it.Dist == pos && slices.Contains(c.r.tab.States[it.State].Reduces, rule)
-	})
-}
+func holdsReduce(c *Chart, pos, rule int) bool { return holdsFrom(c, pos, 0, rule) }
 
 // TestPruneNeverRemovesScannedSeed: on seedToy's NUM POW NUM T NUM, the item completing E ::= NUM POW NUM from
 // node 0 at node 3 is refused into every parent, advances none and its state has no transitions, but a scan made it
@@ -770,13 +766,14 @@ func TestPruneJudgesPerLHS(t *testing.T) {
 
 // pinnedLHS is the toys that pin the prune's other two advancing paths: lhsToy's shape, a state after NUM P Y
 // reducing A (refused before T by the refused rule A ::= NUM P Y T NUM) and B, reached from node 1, before a token
-// that may be T or U, the input l.
+// that may be T or U, the input l. Its rules pinA and pinB are A ::= NUM P Y and B ::= NUM P Y.
 type pinnedLHS struct {
-	tab  *grammar.Tables
-	p    *prectab.Precedence
-	l    *lex.Lattice[lex.None]
-	a, b int // the rules A ::= NUM P Y and B ::= NUM P Y
+	tab *grammar.Tables
+	p   *prectab.Precedence
+	l   *lex.Lattice[lex.None]
 }
+
+const pinA, pinB = 3, 4
 
 // pinLattice is words as tokens, the token at node 4 one that may be T or U.
 func pinLattice(tab *grammar.Tables, words string) *lex.Lattice[lex.None] {
@@ -793,7 +790,7 @@ func pinToy(t *testing.T, words string, statements ...string) pinnedLHS {
 	tab, p := precToy(t, []grammar.Level{{N: 1, Assoc: "left", Tokens: []string{"P"}}, {N: 2, Assoc: "left", Tokens: []string{"T", "U"}}},
 		[]string{"", "", "", "P", "P"}, []grammar.Rule{{LHS: "A", RHS: []grammar.Symbol{name("NUM"), name("P"), name("Y"), name("T"), name("NUM")}}},
 		statements...)
-	return pinnedLHS{tab: tab, p: p, l: pinLattice(tab, words), a: 3, b: 4}
+	return pinnedLHS{tab: tab, p: p, l: pinLattice(tab, words)}
 }
 
 // holdsFrom reports whether the set at pos holds an item from origin whose state reduces rule.
@@ -809,13 +806,13 @@ func holdsFrom(c *Chart, pos, origin, rule int) bool {
 // builds, so Build has the item to pair with the parent's B.
 func checkPinned(t *testing.T, pt pinnedLHS, c, keep *Chart, parent int) {
 	t.Helper()
-	if !keep.RefusedAt(4) || !holdsFrom(keep, 4, 1, pt.a) {
+	if !keep.RefusedAt(4) || !holdsFrom(keep, 4, 1, pinA) {
 		t.Fatalf("NoPrune's node 4 %v: refused %v; want A refused there and the item reducing A and B from node 1", keep.Sets[4].Items(), keep.RefusedAt(4))
 	}
 	if !slices.ContainsFunc(c.Sets[4].Items(), func(it Item) bool { return it.State == parent && it.Dist == 4 }) {
 		t.Fatalf("node 4 %v: B's completion from node 1 did not advance its parent into state %d from node 0", c.Sets[4].Items(), parent)
 	}
-	if !holdsFrom(c, 4, 1, pt.b) {
+	if !holdsFrom(c, 4, 1, pinB) {
 		t.Errorf("node 4 %v: the prune removed the item reducing A and B from node 1, though B advanced a parent", c.Sets[4].Items())
 	}
 	if !c.Accepted() || !keep.Accepted() {
