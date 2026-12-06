@@ -317,3 +317,4 @@ perigrin, in conversation after `chart-string-token-class` closed, on moving `ps
 - **The stubs:** "Have CORE.tpm keep the stubs". The prototype-only entries for `catch`, `method`, `isa` and `dump` stay; the grammar wins wherever it claims a word.
 - **Modules with no `.tpm`:** "The argument of the type system is that the .tpm is derivable from unannotated Perl based on static analysis of how the code is actually used…". A missing `.tpm` is derived from the module's source; the marked default is left for what that analysis cannot recover.
 - **What a `.tpm` is:** ".tpm are effectively cached inferences". Inference is the source; a `.tpm` caches it, and a hand-written one (`CORE.tpm`) holds what inference cannot reach.
+- **Edges:** "There are some other edges like Kegler's BEGIN block with a prototype in an if". A prototype decided by a branch taken at compile time is undecidable statically, and is the defining case of the marked default.
