@@ -87,9 +87,9 @@ The grouping is by terminal-set name and is approximate. Builtins contribute not
 | Kind of fact | Example question | Its single source |
 |---|---|---|
 | What a name means | Is `plan` a sub, with what prototype? How tightly does `isa` bind? | **Declarations**: the source text's own (prototypes, `use constant`, `@EXPORT`, packages, feature pragmas; for the file being parsed, only what is declared before each point, as toke.c sees it), and every `.tpm` that exists. perigrin: "Once a .tpm holds something it becomes a declared entry … if someone writes a .tpm or if we are parsing a .tpm file we should be able to have all of its facts as declared (including types!)" |
-| How Perl's syntax reads | Does `{` start a block or a hash? Is `-` unary or binary here? | **The language port**: the grammar, from perly.y, and the chart lexer's rules ported from toke.c, each citing its function, applied using what the parser expected at that position, read from the chart's own state |
+| How Perl's syntax reads | Does `{` start a block or a hash? Is `-` unary or binary here? | **The grammar and the lexer rules**: the grammar, ported from perly.y, and the chart lexer's rules, ported from toke.c, each citing its function, applied using what the parser expected at that position, read from the chart's own state |
 
-Precedence is a fact about names, in `CORE.tpm` (§6). toke.c's look-ahead heuristics are syntax, in the language port.
+Precedence is a fact about names, in `CORE.tpm` (§6). toke.c's look-ahead heuristics are syntax, in the lexer rules.
 
 **A `.tpm` is part of the source: forward declarations.** perigrin: ".tpm's are considered part of the source … they're effectively forward declarations of things that may have implementations define later or via XS or FFI". A `.tpm`'s facts apply from where they are declared, as `sub foo ($);` does: from the `use` that brings a module's `.tpm` in, or from the start for a `.tpm` describing the file itself. Where a declaration and a later Perl definition disagree, the declaration governs the parse up to the definition and the disagreement is a diagnostic, as perl warns "Prototype mismatch" (my call).
 
