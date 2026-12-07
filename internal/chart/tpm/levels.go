@@ -1,0 +1,211 @@
+// ABOUTME: The chart's precedence order from .tpm relations: :equiv joins levels, :tighter and :looser order them.
+// ABOUTME: RD's precedenceOrder's equivalent (K7); refuses a cycle, an unordered pair and a relation naming no operator.
+
+package tpm
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// classAnchors are the classes `:infix(CLASS)` may name, each to the operator whose level it stands for, so
+// `:infix(MUL)` reads as `:equiv(*)`: XS::Parse::Infix's classification without its XPI_CLS_ prefix and _MISC suffix.
+// LOW and HIGH are its plugin levels either side of the core operators, where perl has none, so they anchor nothing.
+var classAnchors = map[string]string{
+	"LOW":             "",
+	"HIGH":            "",
+	"LOGICAL_OR_LOW":  "or",
+	"LOGICAL_AND_LOW": "and",
+	"ASSIGN":          "=",
+	"LOGICAL_OR":      "||",
+	"LOGICAL_AND":     "&&",
+	"EQUALITY":        "==",
+	"ORDERING":        "<=>",
+	"RELATION":        "<",
+	"ISA":             "isa",
+	"ADD":             "+",
+	"MUL":             "*",
+	"MATCHRE":         "=~",
+	"POW":             "**",
+}
+
+// ShapeLevels are perly.y's rows for the named operators, which CORE.tpm does not state: a named unary (UNIOP)
+// between `<<` and the relational level, a list operator (LSTOP) below `,` and above `not`, and a term tighter than
+// `++`. CORE.tpm's relations alone leave `,` and `not` unordered; these complete the order, as RD's shapeRelations do.
+var ShapeLevels = []Operator{
+	{Fixity: "unary", Tighter: []string{"<"}, Looser: []string{"<<"}, Assoc: "nonassoc"},
+	{Fixity: "listop", Tighter: []string{"not"}, Looser: []string{","}, Assoc: "nonassoc"},
+	{Fixity: "term", Tighter: []string{"++"}, Assoc: "left"},
+}
+
+// Level is one level of a precedence order: its operators, an infix or named one by its spelling and any other by
+// its fixity and spelling (`prefix -`), a shape level by its fixity alone, and the associativity its operators state.
+type Level struct {
+	Ops   []string
+	Assoc string
+}
+
+// Levels derives the total order of ops's levels, tightest first, from their relations (RFC 0001, "Precedence is a
+// relation between operators"): :equiv, and a class's anchor, join two operators' levels, and :tighter and :looser
+// order two levels, which are sorted topologically. A relation names the infix operator of its spelling where there is
+// one, and otherwise the prefix, postfix, named or shape one. A relation naming no operator in ops, relations forming a
+// cycle, a level related to nothing, two levels left unordered, and two associativities in one level are errors naming
+// the operators: no order is guessed.
+func Levels(ops []Operator) ([]Level, error) {
+	type key = [2]string
+	var keys []key
+	index := map[key]int{}
+	for _, op := range ops {
+		k := key{op.Name, op.Fixity}
+		if _, seen := index[k]; !seen {
+			index[k] = len(keys)
+			keys = append(keys, k)
+		}
+	}
+	label := func(i int) string {
+		switch {
+		case keys[i][0] == "":
+			return keys[i][1]
+		case keys[i][1] == "infix" || keys[i][1] == "named":
+			return keys[i][0]
+		}
+		return keys[i][1] + " " + keys[i][0]
+	}
+	target := func(op Operator, attr, name string) (int, error) {
+		for _, fixity := range []string{"infix", "prefix", "postfix", "named", "unary", "listop", "term"} {
+			if j, ok := index[key{name, fixity}]; ok {
+				return j, nil
+			}
+		}
+		return 0, fmt.Errorf("sub %s: :%s(%s) names no declared operator", op.Name, attr, name)
+	}
+
+	// Each operator's level is the root of its :equiv joins.
+	parent := make([]int, len(keys))
+	for i := range parent {
+		parent[i] = i
+	}
+	find := func(i int) int {
+		for parent[i] != i {
+			i = parent[i]
+		}
+		return i
+	}
+	type edge struct{ tight, loose int }
+	var edges []edge
+	for _, op := range ops {
+		i := index[key{op.Name, op.Fixity}]
+		equivs := op.Equiv
+		if anchor := classAnchors[op.Class]; anchor != "" {
+			equivs = append(slices.Clone(equivs), anchor)
+		}
+		for _, name := range equivs {
+			j, err := target(op, "equiv", name)
+			if err != nil {
+				return nil, err
+			}
+			parent[find(j)] = find(i)
+		}
+		for _, name := range op.Tighter {
+			j, err := target(op, "tighter", name)
+			if err != nil {
+				return nil, err
+			}
+			edges = append(edges, edge{i, j})
+		}
+		for _, name := range op.Looser {
+			j, err := target(op, "looser", name)
+			if err != nil {
+				return nil, err
+			}
+			edges = append(edges, edge{j, i})
+		}
+	}
+
+	// The levels, in the order their first operator is declared, each with the associativity its operators state.
+	var roots []int
+	levels := map[int]*Level{}
+	stated := map[int]string{}
+	for i := range keys {
+		r := find(i)
+		if levels[r] == nil {
+			levels[r] = &Level{}
+			roots = append(roots, r)
+		}
+		levels[r].Ops = append(levels[r].Ops, label(i))
+	}
+	for _, op := range ops {
+		if op.Assoc == "" {
+			continue
+		}
+		i := index[key{op.Name, op.Fixity}]
+		l := levels[find(i)]
+		if l.Assoc != "" && l.Assoc != op.Assoc {
+			return nil, fmt.Errorf("%s states :assoc(%s) and %s :assoc(%s), in one level", stated[find(i)], l.Assoc, label(i), op.Assoc)
+		}
+		l.Assoc, stated[find(i)] = op.Assoc, label(i)
+	}
+
+	// Sort the levels: each step takes the one level no remaining level is tighter than.
+	looser := map[int][]int{}
+	tighterCount := map[int]int{}
+	touched := map[int]bool{}
+	for _, e := range edges {
+		t, l := find(e.tight), find(e.loose)
+		looser[t] = append(looser[t], l)
+		tighterCount[l]++
+		touched[t], touched[l] = true, true
+	}
+	if len(roots) > 1 {
+		for _, r := range roots {
+			if !touched[r] {
+				return nil, fmt.Errorf("operator %s is related to no other operator", strings.Join(levels[r].Ops, ", "))
+			}
+		}
+	}
+	names := func(rs []int) string {
+		var out []string
+		for _, r := range rs {
+			out = append(out, levels[r].Ops...)
+		}
+		return strings.Join(out, ", ")
+	}
+	var order []Level
+	remaining := slices.Clone(roots)
+	for len(remaining) > 0 {
+		var ready []int
+		for _, r := range remaining {
+			if tighterCount[r] == 0 {
+				ready = append(ready, r)
+			}
+		}
+		switch {
+		case len(ready) == 0:
+			return nil, fmt.Errorf("precedence relations form a cycle among %s", names(inCycle(remaining, looser)))
+		case len(ready) > 1:
+			return nil, fmt.Errorf("precedence relations leave %s unordered", names(ready))
+		}
+		r := ready[0]
+		order = append(order, *levels[r])
+		remaining = slices.DeleteFunc(remaining, func(x int) bool { return x == r })
+		for _, l := range looser[r] {
+			tighterCount[l]--
+		}
+	}
+	return order, nil
+}
+
+// inCycle is remaining less the levels looser than the cycle and on none: each step drops the levels no remaining
+// level is looser than, so the error names the cycle's operators and not every level below it.
+func inCycle(remaining []int, looser map[int][]int) []int {
+	for {
+		kept := slices.DeleteFunc(slices.Clone(remaining), func(r int) bool {
+			return !slices.ContainsFunc(looser[r], func(l int) bool { return slices.Contains(remaining, l) })
+		})
+		if len(kept) == len(remaining) {
+			return kept
+		}
+		remaining = kept
+	}
+}

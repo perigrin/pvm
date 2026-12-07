@@ -4,10 +4,13 @@
 package tpm
 
 import (
+	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -141,5 +144,130 @@ sub after () Str;
 	}
 	if x := f.Packages["X"]; x == nil || !reflect.DeepEqual(x.Exports, []string{"$level"}) {
 		t.Errorf("X's exports %v, want [$level]", x.Exports)
+	}
+}
+
+// rdUndeclared are the operators RD's order places that CORE.tpm declares no line for (parse's undeclaredOperators):
+// `?:`, `->`, and the postfix call and subscripts. The grammar anchors them (decision §5.3), so the order CORE.tpm
+// derives has no level for them, and RD's levels holding them are passed over.
+var rdUndeclared = []string{"?", "->", "(", "[", "{"}
+
+// coreOrder is the level order the shipped CORE.tpm's operators and named operators' relations derive, with the shape
+// levels the grammar anchors.
+func coreOrder(t *testing.T) []Level {
+	t.Helper()
+	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	core := readFacts(t, string(src)).Packages["CORE"]
+	levels, err := Levels(slices.Concat(core.Operators, core.Relations, ShapeLevels))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return levels
+}
+
+// TestTPMLevelOrderMatchesRD: the order CORE.tpm's relations derive groups and orders its operators as RD's
+// precedenceOrder does, read through the binding powers RD derives from it (parse.InfixInfo: each level ten above the
+// next looser one). Operators in one level share a power, a tighter level has a higher one, the associativity of each
+// level holding one is RD's, and between two levels holding an infix or postfix operator, and below the loosest, there
+// are as many levels as RD has that hold none of RD's infix or postfix operators: the prefix, named-unary,
+// list-operator and term levels, which no power names.
+func TestTPMLevelOrderMatchesRD(t *testing.T) {
+	levels := coreOrder(t)
+	if len(levels) < 20 {
+		t.Fatalf("%d levels from CORE.tpm, want perly.y's levels less the grammar's own: %v", len(levels), levels)
+	}
+	assoc := map[string]parse.Assoc{"": parse.AssocLeft, "left": parse.AssocLeft, "chained": parse.AssocLeft,
+		"chain_na": parse.AssocLeft, "right": parse.AssocRight, "nonassoc": parse.AssocNone}
+	// slot is each level's RD power over ten, 0 for a level no infix or postfix operator of RD's is in.
+	slot := make([]int, len(levels))
+	occupied := map[int]bool{}
+	for i, l := range levels {
+		for _, op := range l.Ops {
+			name, postfix := strings.CutPrefix(op, "postfix ")
+			if !postfix && strings.Contains(op, " ") {
+				continue // a prefix operator, which RD's infix powers do not hold
+			}
+			info, ok := parse.InfixInfo(name)
+			if !ok {
+				continue // a named operator or a shape level
+			}
+			if slot[i] != 0 && slot[i] != info.BP/10 {
+				t.Errorf("level %v holds RD's powers %d and %d", l.Ops, slot[i]*10, info.BP)
+			}
+			slot[i], occupied[info.BP/10] = info.BP/10, true
+			if info.Assoc != assoc[l.Assoc] {
+				t.Errorf("%s: associativity %q, RD's %d", op, l.Assoc, info.Assoc)
+			}
+		}
+	}
+	for _, op := range rdUndeclared {
+		info, ok := parse.InfixInfo(op)
+		if !ok {
+			t.Fatalf("RD places no %s; rdUndeclared names an operator RD's order no longer has", op)
+		}
+		occupied[info.BP/10] = true
+	}
+	// empty counts RD's levels from lo to hi, exclusive, that hold no infix or postfix operator.
+	empty := func(lo, hi int) int {
+		n := 0
+		for s := lo + 1; s < hi; s++ {
+			if !occupied[s] {
+				n++
+			}
+		}
+		return n
+	}
+	prev := -1
+	for i := range levels {
+		if slot[i] == 0 {
+			continue
+		}
+		if prev >= 0 {
+			switch {
+			case slot[i] >= slot[prev]:
+				t.Errorf("%v is looser than %v here, and at RD's power %d against %d", levels[i].Ops, levels[prev].Ops, slot[i]*10, slot[prev]*10)
+			case empty(slot[i], slot[prev]) != i-prev-1:
+				t.Errorf("%d levels between %v and %v, RD has %d: %v", i-prev-1, levels[prev].Ops, levels[i].Ops, empty(slot[i], slot[prev]), levels[prev+1:i])
+			}
+		}
+		prev = i
+	}
+	if below := len(levels) - 1 - prev; below != empty(0, slot[prev]) {
+		t.Errorf("%d levels below %v, RD has %d", below, levels[prev].Ops, empty(0, slot[prev]))
+	}
+}
+
+// TestTPMLevelOrderRejectsCycle: relations that order three levels in a circle are refused with those three
+// operators named, and not a level looser than the cycle; no order is picked.
+func TestTPMLevelOrderRejectsCycle(t *testing.T) {
+	f := readFacts(t, `sub + :infix :tighter(*) (Num $x, Num $y) Num;
+sub * :infix :tighter(-) (Num $x, Num $y) Num;
+sub - :infix :tighter(+) (Num $x, Num $y) Num;
+sub or :infix :looser(+) (Any $x, Any $y) Any;
+`)
+	levels, err := Levels(f.Packages["main"].Operators)
+	if err == nil {
+		t.Fatalf("a cycle ordered as %v", levels)
+	}
+	if want := "precedence relations form a cycle among +, *, -"; err.Error() != want {
+		t.Errorf("error %q, want %q: the cycle's operators, and not or, which is looser than it", err, want)
+	}
+}
+
+// TestTPMFactsEquivUnknownOperatorRefused: an :equiv, or a class's anchor, naming an operator no file declares is an
+// error naming it, not a level of its own.
+func TestTPMFactsEquivUnknownOperatorRefused(t *testing.T) {
+	for line, unknown := range map[string]string{
+		`sub ~~ :infix :equiv(cmp) (Any $x, Any $y) Boolean;`: "cmp",
+		`sub ~~ :infix(ORDERING) (Any $x, Any $y) Boolean;`:   "<=>", // ORDERING is :equiv(<=>)
+	} {
+		f := readFacts(t, "sub + :infix :assoc(left) (Num $x, Num $y) Num;\n"+line+"\n")
+		levels, err := Levels(f.Packages["main"].Operators)
+		if want := "sub ~~: :equiv(" + unknown + ") names no declared operator"; err == nil || err.Error() != want {
+			t.Errorf("%s: levels %v, error %v; want %q", line, levels, err, want)
+		}
 	}
 }

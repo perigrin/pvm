@@ -799,24 +799,3 @@ func (r *reader) prototype(p *Package, name string) error {
 }
 
 func trimParens(proto string) string { return strings.TrimSuffix(strings.TrimPrefix(proto, "("), ")") }
-
-// classAnchors are the classes `:infix(CLASS)` may name, each to the operator whose level it stands for, so
-// `:infix(MUL)` reads as `:equiv(*)`: XS::Parse::Infix's classification without its XPI_CLS_ prefix and _MISC suffix.
-// LOW and HIGH are its plugin levels either side of the core operators, where perl has none, so they anchor nothing.
-var classAnchors = map[string]string{
-	"LOW":             "",
-	"HIGH":            "",
-	"LOGICAL_OR_LOW":  "or",
-	"LOGICAL_AND_LOW": "and",
-	"ASSIGN":          "=",
-	"LOGICAL_OR":      "||",
-	"LOGICAL_AND":     "&&",
-	"EQUALITY":        "==",
-	"ORDERING":        "<=>",
-	"RELATION":        "<",
-	"ISA":             "isa",
-	"ADD":             "+",
-	"MUL":             "*",
-	"MATCHRE":         "=~",
-	"POW":             "**",
-}

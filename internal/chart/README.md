@@ -1899,8 +1899,8 @@ named-unary, list-operator and term levels are perly.y's rows, which the
 grammar anchors by relation to `CORE.tpm`'s operators (`tpm.ShapeLevels`), as
 RD's `shapeRelations` does. `TestTPMLevelOrderMatchesRD` holds the order
 `CORE.tpm` derives to RD's binding powers (`parse.InfixInfo`): operators in
-one level share a power, a tighter level has a higher one, each level's
-associativity is RD's, and between two levels holding an infix or postfix
+one level share a power, a tighter level has a higher one, the associativity
+of each level holding one is RD's, and between two levels holding an infix or postfix
 operator there are as many levels as RD has.
 
 **The differential (decision §5.2).** While RD exists it is the reference.
