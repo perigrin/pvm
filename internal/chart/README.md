@@ -1869,8 +1869,55 @@ RD's typed mode is no longer the only reader of `.tpm` files. `tpm` is a
 second grammar on the chart's engine (M1a, decision §4.1 and §5.1), stated as
 Go data in `tpm/grammar.go`, with its own token mapping in `tpm/tokens.go`.
 `tpm.Read(src)` lexes with `lexer.TokenizeTyped`, maps each token, recognizes
-with `recognize.New` and builds the forest with `forest.Build`. It reads no
-facts yet; that is the next issue.
+with `recognize.New` and builds the forest with `forest.Build`.
+
+**Facts.** `tpm.ReadFacts(src)` reads a recognized file's facts from its
+forest (`tpm/facts.go`), by package: a statement before any `package` is
+`main`'s, and one after `package X;` is `X`'s. Each package holds its subs'
+typed signatures (a `multi sub` keeps every candidate in the order declared; a
+plain `sub` redeclared replaces the one before it, unless the name is also a
+`multi sub`, which is then a warning), each sub's prototype (stated with
+`:prototype`, or derived from its types by RFC 0001's table, and a typed
+signature derived from a prototype where only that is stated), the shapes
+`:unary` and `:listop` state, declared syntax (`:sublike`, `:keyword`,
+`:statement`), typed `our` variables, exports, defaults and tags from
+`:export` and `:export_ok`, the operators `:infix`, `:prefix` and `:postfix`
+declare, and the relations a named operator states (goto's `:equiv(=)`). The
+file holds the errors and warnings. A statement with more than one derivation
+is an error, never a reading picked silently, and so is a signature whose `(`
+touches an attribute's name, which perl reads as that attribute's arguments
+(`sub f :x(Int $y) Int;`).
+
+**Levels.** `tpm.Levels(ops)` (`tpm/levels.go`) derives the precedence order,
+tightest first, from operators' relations, as RD's `precedenceOrder` does:
+`:equiv` and a class's anchor join two levels, `:tighter` and `:looser` order
+them, and a relation names the infix operator of its spelling before the
+prefix or postfix one. A cycle, two levels left unordered, a level related to
+nothing, and a relation naming no declared operator are errors naming the
+operators. `CORE.tpm`'s relations alone leave `,` and `not` unordered: the
+named-unary, list-operator and term levels are perly.y's rows, which the
+grammar anchors by relation to `CORE.tpm`'s operators (`tpm.ShapeLevels`), as
+RD's `shapeRelations` does. `TestTPMLevelOrderMatchesRD` holds the order
+`CORE.tpm` derives to RD's binding powers (`parse.InfixInfo`): operators in
+one level share a power, a tighter level has a higher one, each level's
+associativity is RD's, and between two levels holding an infix or postfix
+operator there are as many levels as RD has.
+
+**The differential (decision §5.2).** While RD exists it is the reference.
+`TestTPMDifferentialAgainstReadDeclaration` (`internal/parse`, package
+`parse_test`, reading RD through `export_test.go`) reads all 55 shipped files
+with both readers and compares every field of `moduleFacts` a declaration
+fills: signatures, operators, relations, variables, exports, defaults, tags,
+prototypes, declared syntax, `declared`, errors and warnings, and holds the
+fields a `.tpm` never fills (packages, globs, opaque, dynamic, builder,
+loadsXS) empty on RD's side. Every difference is a line of
+`internal/parse/testdata/tpm-differences.txt` with its file, field, both values
+and perigrin's ruling quoted; a fixed one leaves the file, and a listed one
+the run no longer produces fails the test, so the list cannot go stale.
+`TestTPMDifferentialBothSidesNonEmpty` keeps it from passing on two empty
+sides: each fact field is non-empty somewhere on both, over at least 55
+files. Errors and warnings are compared but are empty on both sides, since
+every shipped file reads cleanly. The differential retires with RD in M6.
 
 **The subset.** The grammar covers the four statement forms the shipped files
 use: `sub`, `multi sub`, `package` and `our`. A `sub` takes attributes
