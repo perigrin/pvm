@@ -5,6 +5,7 @@ package tpm
 
 import (
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -46,6 +47,43 @@ func TestTPMRecognisesShippedFiles(t *testing.T) {
 			t.Errorf("%s: refused: %v", name, err)
 		case f.Forest == nil || f.Forest.Root == 0:
 			t.Errorf("%s: no forest", name)
+		}
+	}
+}
+
+// TestTPMStatementCounts: decision §4.1 counts the four forms over the 55 files, and the files hold them at this
+// commit: sub 2,920, multi sub 381, package 55, our 27. The file-test issue adds 27 subs to CORE.tpm and moves sub
+// to 2,947 in the same commit.
+func TestTPMStatementCounts(t *testing.T) {
+	got := map[string]int{}
+	for name, src := range shipped(t) {
+		f, err := Read(src)
+		if err != nil {
+			t.Fatalf("%s: refused: %v", name, err)
+		}
+		for _, s := range f.Statements {
+			got[s.Form]++
+		}
+	}
+	want := map[string]int{"sub": 2920, "multi sub": 381, "package": 55, "our": 27}
+	if !maps.Equal(got, want) {
+		t.Errorf("statement counts %v, want %v", got, want)
+	}
+}
+
+// TestTPMOperatorSpelledSubNames: a sub named by an operator spelling the Perl lexer would read as syntax in code is
+// read as the sub's name, never as a heredoc, pattern, hash or glob: each file is one sub statement whose name is
+// the spelling.
+func TestTPMOperatorSpelledSubNames(t *testing.T) {
+	for _, name := range []string{"<<", "/", "%", "&", "<", "x", "...", "*", "**", "<=>", "=", ",", "=>", "sub"} {
+		src := "sub " + name + " :infix (Any $x, Any $y) Any;\n"
+		f, err := Read([]byte(src))
+		if err != nil {
+			t.Errorf("%q: refused: %v", src, err)
+			continue
+		}
+		if len(f.Statements) != 1 || f.Statements[0].Form != "sub" || f.Statements[0].Name != name {
+			t.Errorf("%q: statements %+v, want one sub named %q", src, f.Statements, name)
 		}
 	}
 }

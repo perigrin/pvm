@@ -9,11 +9,14 @@ package tpm
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"sync"
 
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/recognize"
+	"tamarou.com/pvm/internal/lexer"
 )
 
 // rules is the grammar, its first rule's left-hand side the start symbol. Upper-case names are terminals (tokens.go).
@@ -149,10 +152,28 @@ func build() (*tpmGrammar, error) {
 	return tg, tab.FillTerminalSets(sets)
 }
 
-// Statement is one statement of a file: its form (sub, multi sub, package or our) and its bytes.
+// Statement is one statement of a file: its form (sub, multi sub, package or our), the name it declares, and its
+// bytes.
 type Statement struct {
-	Form       string
+	Form, Name string
 	Start, End int
+}
+
+// statement is the statement of form over tokens from to to of s. Its name is the word after its keywords, or an
+// our's variable, the first variable after the keyword, since a type holds none.
+func statement(src []byte, s *lex.Stream, form string, from, to int) Statement {
+	tok := func(k int) lexer.Token { return s.Raw[s.Tokens[k].Index] }
+	name := from + 1
+	switch form {
+	case "multi sub":
+		name++
+	case "our":
+		for tok(name).Kind != lexer.Variable {
+			name++
+		}
+	}
+	n := tok(name)
+	return Statement{Form: form, Name: string(src[n.Start:n.End]), Start: tok(from).Start, End: tok(to - 1).End}
 }
 
 // File is a recognized file: its statements in order, and its forest.
@@ -201,7 +222,29 @@ func Read(src []byte) (*File, error) {
 	if f == nil {
 		return nil, refusal(src, 0, "no forest was built")
 	}
-	return &File{Forest: f}, nil
+	file := &File{Forest: f}
+	// Each statement's node, once: its span is fixed by its keyword and its ;, so it has one node however its
+	// insides divide.
+	seen := map[int32]bool{}
+	var walk func(n int32)
+	walk = func(n int32) {
+		if n == 0 || seen[n] {
+			return
+		}
+		seen[n] = true
+		nd := f.Nodes[n]
+		if form, ok := g.form[int(nd.Sym)]; ok {
+			file.Statements = append(file.Statements, statement(src, s, form, int(nd.From), int(nd.To)))
+			return
+		}
+		for a := nd.Alt; a != 0; a = f.Alts[a].Next {
+			walk(f.Alts[a].Left)
+			walk(f.Alts[a].Right)
+		}
+	}
+	walk(f.Root)
+	slices.SortFunc(file.Statements, func(a, b Statement) int { return a.Start - b.Start })
+	return file, nil
 }
 
 func refusal(src []byte, at int, reason string) *Refusal {
