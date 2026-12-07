@@ -1,5 +1,5 @@
 <!-- ABOUTME: Orientation for internal/chart, the chart-parser research spike beside internal/parse, under the V2 precedence decision. -->
-<!-- ABOUTME: Covers its status, the perly.y grammar, the corpora, the ratchet contract, chart/lex, the recognizer, the forest, the oracle facts, the precedence constraint, prectab and the tables. -->
+<!-- ABOUTME: Covers its status, the perly.y grammar, the `.tpm` parser, the corpora, the ratchet contract, chart/lex, the recognizer, the forest, the oracle facts, the precedence constraint, prectab and the tables. -->
 
 # internal/chart
 
@@ -1862,6 +1862,42 @@ rule (1512) is excluded interpolation-only and the refusal would refuse it.
 every difference equal to `grammar/testdata/level-differences.txt`, each entry with both sides and a reason.
 Associativity agrees with chapter 4 on all 32 levels; the differences are tokens chapter 4 leaves out or spells by character.
 `internal/parse` and chapter 4 are read, never changed.
+
+## The `.tpm` parser: `tpm`
+
+RD's typed mode is no longer the only reader of `.tpm` files. `tpm` is a
+second grammar on the chart's engine (M1a, decision §4.1 and §5.1), stated as
+Go data in `tpm/grammar.go`, with its own token mapping in `tpm/tokens.go`.
+`tpm.Read(src)` lexes with `lexer.TokenizeTyped`, maps each token, recognizes
+with `recognize.New` and builds the forest with `forest.Build`. It reads no
+facts yet; that is the next issue.
+
+**The subset.** The grammar covers the four statement forms the shipped files
+use: `sub`, `multi sub`, `package` and `our`. A `sub` takes attributes
+(`:export`, `:infix(ADD)`, `:tighter(<<)`, `:prototype($;)`, …), a typed
+signature, an optional invocant (`Str $class:`), defaults, and a return type;
+its name may be an operator spelling (`sub <<`, `sub /`, `sub x`, `sub ...`),
+which the typed lexer gives as a word. A default value is a balanced run of
+tokens, with `? :` the only structure it reads. It needs no operator table, so
+it reads `CORE.tpm` before any table exists, and it never calls
+`grammar.Generate` nor reads `perly.go`'s classes or precedence.
+
+**The K9 step-rounds.** `grammar.Generate` refuses rules without a
+`perly.y:<line>` citation (`refuseCitations`), so `tpm` builds its tables with
+`grammar.BuildTables` and fills the terminal sets itself
+(`Tables.FillTerminalSets`); they build in well under a millisecond, so
+nothing is embedded. `lex.Map` drops a word after `our` that names a stash
+already made (`typedClass`), so `our IO::Handle $x;` after
+`package IO::Handle;` would lose its type; the `.tpm` mapping is its own and
+keeps every word (`TestTPMOurAfterPackageKeepsType`). Its `;` terminal is not
+named `PERLY_SEMICOLON`, so the recognizer's zero-width `;` stays off.
+
+**Refusal.** A file holding anything outside the subset, or a statement cut
+off at end of file, is refused whole with its reason (the byte, line and
+token where recognition died) and yields no statement: a `.tpm` is never read
+in part. `tpm/testdata/refused.txt` lists every shipped file refused, with
+its reason, and `TestTPMRefusesOutsideSubset` holds the run to it; it lists
+none. An empty or comment-only file is recognized with no statements.
 
 ## The thin chart/lex: `lex`
 
