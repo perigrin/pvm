@@ -4,10 +4,13 @@
 package tpm
 
 import (
+	"errors"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -110,5 +113,70 @@ func TestTPMOurAfterPackageKeepsType(t *testing.T) {
 	}
 	if !typed {
 		t.Errorf("no type node over IO::Handle in %s", src)
+	}
+}
+
+// TestTPMRefusesOutsideSubset (D13): a file holding a statement outside the four forms is refused whole, with its
+// reason, and refused.txt lists every refused shipped file, with its reason, as the run refuses them.
+func TestTPMRefusesOutsideSubset(t *testing.T) {
+	f, err := Read([]byte("package Foo;\nmy $x = 1;\n"))
+	var r *Refusal
+	if f != nil || !errors.As(err, &r) || r.Line != 2 || !strings.Contains(r.Reason, "`my`") {
+		t.Errorf("read %+v, %v; want refused at line 2's `my`", f, err)
+	}
+	var got []string
+	for name, src := range shipped(t) {
+		if _, err := Read(src); err != nil {
+			got = append(got, name+": "+err.Error())
+		}
+	}
+	slices.Sort(got)
+	listed, err := os.ReadFile(filepath.Join("testdata", "refused.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, l := range strings.Split(string(listed), "\n") {
+		if l != "" && !strings.HasPrefix(l, "#") {
+			want = append(want, l)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("refused shipped files %q, refused.txt lists %q", got, want)
+	}
+}
+
+// TestTPMEmptyFileHasNoStatements: an empty or comment-only file is recognized with no statements, neither
+// refused nor a panic.
+func TestTPMEmptyFileHasNoStatements(t *testing.T) {
+	for _, src := range []string{"", "\n", "# only a comment\n", "# one\n\n# two"} {
+		f, err := Read([]byte(src))
+		if err != nil || len(f.Statements) != 0 {
+			t.Errorf("%q: read %+v, %v; want no statements and no refusal", src, f, err)
+		}
+	}
+}
+
+// TestTPMTruncatedStatementRefused: a statement cut off at end of file is refused with a reason, and does not panic.
+func TestTPMTruncatedStatementRefused(t *testing.T) {
+	for _, src := range []string{"sub f :infix(ADD", "sub f :export (Int $x", "package Foo", "our Int", "multi sub"} {
+		f, err := Read([]byte(src))
+		var r *Refusal
+		if f != nil || !errors.As(err, &r) || !strings.Contains(r.Reason, "cut off at end of file") {
+			t.Errorf("%q: read %+v, %v; want refused as cut off", src, f, err)
+		}
+	}
+}
+
+// TestTPMRefusalMidFileReadsNothing (D13): a refused statement between valid ones refuses the file whole, so the
+// subs before and after it are not returned.
+func TestTPMRefusalMidFileReadsNothing(t *testing.T) {
+	f, err := Read([]byte("sub before :export (Int $x) Int;\nmy $x = 1;\nsub after :export (Int $y) Int;\n"))
+	var r *Refusal
+	if !errors.As(err, &r) || r.Line != 2 {
+		t.Errorf("err %v, want a refusal at line 2", err)
+	}
+	if f != nil {
+		t.Errorf("read %d statements from a refused file, want none", len(f.Statements))
 	}
 }
