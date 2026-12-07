@@ -132,3 +132,64 @@ func ModuleCacheHolds(c *ModuleCache, name string) bool {
 	}
 	return false
 }
+
+// DeclaredOperator is an operatorDecl as plain data, for DeclarationFacts.
+type DeclaredOperator struct {
+	Name, Fixity, Class    string
+	Sig                    types.Signature
+	Multi                  bool
+	Tighter, Looser, Equiv []string
+	Assoc                  string
+}
+
+// DeclaredSyntax is a declaredSyntax as plain data, for DeclarationFacts.
+type DeclaredSyntax struct {
+	Prefix, Statement bool
+	Pieces            []string
+}
+
+// DeclarationFacts is every field of moduleFacts, as readDeclaration fills it, for the chart's differential
+// against it (TestTPMDifferentialAgainstReadDeclaration, decision M1a §5.2). Errors and warnings are their text.
+type DeclarationFacts struct {
+	Signatures           map[string][]types.Signature
+	Operators, Relations []DeclaredOperator
+	Variables            map[string]types.Param
+	Exports, Defaults    []string
+	Tags                 map[string][]string
+	Protos               map[string]string
+	Syntax               map[string]DeclaredSyntax
+	Declared             bool
+	Errors, Warnings     []string
+	Packages, Globs      []string
+	Opaque, Dynamic      bool
+	Builder, LoadsXS     bool
+}
+
+// ReadDeclarationFacts is readDeclaration of src, as the resolver reads a .tpm, as DeclarationFacts.
+func ReadDeclarationFacts(src []byte) DeclarationFacts {
+	f := readDeclaration(src, nil)
+	ops := func(in []operatorDecl) []DeclaredOperator {
+		var out []DeclaredOperator
+		for _, op := range in {
+			out = append(out, DeclaredOperator{op.name, op.fixity, op.class, op.sig, op.multi, op.tighter, op.looser, op.equiv, op.assoc})
+		}
+		return out
+	}
+	text := func(errs []error) []string {
+		var out []string
+		for _, err := range errs {
+			out = append(out, err.Error())
+		}
+		return out
+	}
+	syntax := map[string]DeclaredSyntax{}
+	for name, s := range f.syntax {
+		syntax[name] = DeclaredSyntax{s.prefix, s.statement, s.pieces}
+	}
+	return DeclarationFacts{
+		Signatures: f.signatures, Operators: ops(f.operators), Relations: ops(f.relations), Variables: f.variables,
+		Exports: f.exports, Defaults: f.defaults, Tags: f.tags, Protos: f.protos, Syntax: syntax,
+		Declared: f.declared, Errors: text(f.errs), Warnings: text(f.warns),
+		Packages: f.packages, Globs: f.globs, Opaque: f.opaque, Dynamic: f.dynamic, Builder: f.builder, LoadsXS: f.loadsXS,
+	}
+}

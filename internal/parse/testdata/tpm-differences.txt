@@ -1,0 +1,10 @@
+# Differences between the chart's .tpm fact reader (internal/chart/tpm, ReadFacts) and readDeclaration over the 55
+# shipped .tpm files: decision M1a §5.2, held by TestTPMDifferentialAgainstReadDeclaration.
+#
+# One difference per line, tab-separated: the file under internal/parse/declarations, the fact (`signature NAME`,
+# `proto NAME`, `operator SPELLING FIXITY #N`, `tag TAG NAME`, ...), `rd: ` and readDeclaration's value, `chart: ` and
+# the chart's, and the disposition, `ruled: "perigrin's words"`. "(none)" is a fact one side does not hold. A fixed
+# difference leaves this file, and a listed one the run no longer produces fails
+# TestTPMDifferencesListHasNoStaleEntries.
+#
+# The run finds none.

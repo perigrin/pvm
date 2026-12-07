@@ -1908,9 +1908,12 @@ operator there are as many levels as RD has.
 `parse_test`, reading RD through `export_test.go`) reads all 55 shipped files
 with both readers and compares every field of `moduleFacts` a declaration
 fills: signatures, operators, relations, variables, exports, defaults, tags,
-prototypes, declared syntax, `declared`, errors and warnings, and holds the
-fields a `.tpm` never fills (packages, globs, opaque, dynamic, builder,
-loadsXS) empty on RD's side. Every difference is a line of
+prototypes, declared syntax, `declared`, errors and warnings. It holds the
+fields outside that list empty on RD's side (packages, globs, opaque, dynamic,
+builder), but for loadsXS, which RD sets on `DynaLoader.tpm` and
+`XSLoader.tpm` alone: its `readDynamic` reads their declared `bootstrap` and
+`bootstrap_inherit` as calls that load C. No import reads it there, since every
+name they export is a sub with a prototype, and the chart states no such fact. Every difference is a line of
 `internal/parse/testdata/tpm-differences.txt` with its file, field, both values
 and perigrin's ruling quoted; a fixed one leaves the file, and a listed one
 the run no longer produces fails the test, so the list cannot go stale.
