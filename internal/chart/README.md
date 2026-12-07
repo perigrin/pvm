@@ -922,6 +922,14 @@ naming no directory fails the test. perl.git entries are checked only where
 the perl5 tree is present: without it the test leaves them unchecked rather
 than failing.
 
+M1a (`docs/plans/2026-12-06-chart-m1a-declarations-design.md`) keeps its
+committed records and lists under `testdata/m1a/`: `bar-rdscope.txt`, the
+`oracle-grade:` lines for `chart` and `rd` measured at its base `100d59c8`,
+whose `chart` exact sum is the §3 bar and whose `rd` lines are the RD floor;
+and `g7-module.txt`, the G7 module, its selection rule (`g7-closure.pl`), chalk
+commit, perl library, machine and command. `TestM1aRecords` checks both are
+complete.
+
 ## The grammar: `grammar/perly.go`
 
 `grammar/perly.go` holds `perly.y`'s rules as data, one rule per line in

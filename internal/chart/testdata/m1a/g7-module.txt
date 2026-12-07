@@ -1,0 +1,7 @@
+# G7's module (design §2), fixed at M1a's first issue (01a24d84-bc40), 2026-12-07.
+rule: the median lib/ module of perigrin/chalk by import-closure size in bytes (lower median of 224; ties by path), where the closure follows use, require and use parent/base names through chalk's lib/ then perl 5.42.0's @INC, transitively; computed by g7-closure.pl in this directory
+module: lib/Chalk/IR/Node/Negate.pm (closure 14 files, 180,980 bytes; round 1's IR/Node/SubDefined.pm is 13 files, 180,875 bytes under this rule)
+chalk-commit: b425f55
+perl-lib: chalk's lib/, then perl 5.42.0's default @INC: /opt/perl-5.42.0/lib/site_perl/5.42.0/x86_64-linux-thread-multi /opt/perl-5.42.0/lib/site_perl/5.42.0 /opt/perl-5.42.0/lib/5.42.0/x86_64-linux-thread-multi /opt/perl-5.42.0/lib/5.42.0 (no PERL5LIB)
+machine: nproc 4, Intel(R) Xeon(R) Processor @ 2.10GHz
+command: a binary built with go build, run on the module with the roots above and timed from exec to exit as wall clock by the parent shell (bash: time <binary> <roots> lib/Chalk/IR/Node/Negate.pm), median of repeated runs; not a Go benchmark, which cannot time from process start
