@@ -87,3 +87,28 @@ func TestTPMOperatorSpelledSubNames(t *testing.T) {
 		}
 	}
 }
+
+// TestTPMOurAfterPackageKeepsType (K9): lex.Map drops a word after our that names a stash already made, so
+// `our IO::Handle $x` after `package IO::Handle` would lose its type. The .tpm mapping keeps it: the our statement
+// declares $x, and its type is a node over the IO::Handle token.
+func TestTPMOurAfterPackageKeepsType(t *testing.T) {
+	src := []byte("package IO::Handle;\nour IO::Handle $x;\n")
+	f, err := Read(src)
+	if err != nil {
+		t.Fatalf("refused: %v", err)
+	}
+	if len(f.Statements) != 2 || f.Statements[1].Form != "our" || f.Statements[1].Name != "$x" {
+		t.Fatalf("statements %+v, want package then our $x", f.Statements)
+	}
+	g, _ := built()
+	// Tokens: package IO::Handle ; our IO::Handle $x ; — the type is token 4 alone.
+	typed := false
+	for _, n := range f.Forest.Nodes {
+		if n.Sym >= 0 && g.tab.Symbols[n.Sym].Name == "type" && n.From == 4 && n.To == 5 {
+			typed = true
+		}
+	}
+	if !typed {
+		t.Errorf("no type node over IO::Handle in %s", src)
+	}
+}
