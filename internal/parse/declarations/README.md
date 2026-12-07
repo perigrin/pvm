@@ -61,7 +61,11 @@ itself never does):
   (`Test*ReturnTypes`).
 - **Parameter types:** each case's arguments must fit the declared
   parameters (`TestOracleCasesFitDeclaredParameters`).
-- **Every file reads cleanly:** `TestTpmDeclarationErrorsSurface`.
+- **Every file reads cleanly:** `TestTpmDeclarationErrorsSurface`. Each file
+  also stays within the declarations subset that the chart's `.tpm` grammar
+  reads (`TestTPMRecognisesShippedFiles`, `go test ./internal/chart/tpm`).
+  The chart reads each one to the facts RD reads
+  (`TestTPMDifferentialAgainstReadDeclaration`).
 
 To change a declaration, measure the behaviour with `perl -w` first, then
 record the measurement in a comment beside the line.
