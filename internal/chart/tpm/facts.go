@@ -1,0 +1,822 @@
+// ABOUTME: The chart's .tpm fact reader: each statement's one derivation in the tpm forest, read into a package's facts.
+// ABOUTME: Signatures, prototypes, syntax, variables, exports and operators, held to RD's readDeclaration by the differential.
+
+package tpm
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"tamarou.com/pvm/internal/chart/forest"
+	"tamarou.com/pvm/internal/types"
+)
+
+// Operator is one operator a .tpm declares, `sub + :infix(ADD) (Num $x, Num $y) Num;`: its spelling, fixity
+// ("infix", "prefix" or "postfix"), class and signature, multi for a `multi sub` candidate, and the operators its
+// :tighter, :looser and :equiv name with its :assoc (RFC 0001, "Precedence is a relation between operators"). A named
+// operator's stated relations, goto's `:equiv(=)`, are an Operator of fixity "named".
+type Operator struct {
+	Name, Fixity, Class    string
+	Sig                    types.Signature
+	Multi                  bool
+	Tighter, Looser, Equiv []string
+	Assoc                  string
+}
+
+// Syntax is a keyword or sub prefix a .tpm declares: `:sublike(PREFIX)`, `:keyword(PIECES)`, `:statement(PIECES)`.
+type Syntax struct {
+	Prefix, Statement bool
+	Pieces            []string
+}
+
+// Package is what a .tpm declares in one package. Signatures are by sub name, one per candidate in the order declared;
+// Protos are every sub's prototype in parentheses, "" for none; Variables are the typed `our`s by name with sigil.
+type Package struct {
+	Signatures           map[string][]types.Signature
+	Protos               map[string]string
+	Variables            map[string]types.Param
+	Exports, Defaults    []string
+	Tags                 map[string][]string
+	Syntax               map[string]Syntax
+	Operators, Relations []Operator
+}
+
+// Facts are a .tpm's facts by package, "main" holding what precedes any `package`, with the file's errors and
+// warnings. An error drops the fact it is about; a warning drops nothing.
+type Facts struct {
+	Packages         map[string]*Package
+	Errors, Warnings []error
+}
+
+// ReadFacts reads src's facts from its forest. A file Read refuses yields that refusal and no facts.
+func ReadFacts(src []byte) (*Facts, error) {
+	f, err := Read(src)
+	if err != nil {
+		return nil, err
+	}
+	g, _ := built()
+	r := &reader{src: src, f: f, g: g, facts: &Facts{Packages: map[string]*Package{}}, pkg: "main"}
+	for _, st := range f.Statements {
+		trees, _ := f.Forest.Derivations(st.node, 2)
+		if len(trees) != 1 {
+			r.errorf("line %d: %s %s: the statement reads %d ways; a .tpm statement reads one", r.line(st.Start), st.Form, st.Name, len(trees))
+			continue
+		}
+		r.statement(st, trees[0])
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.facts.Packages)) {
+		r.finish(r.facts.Packages[name], r.state[name])
+	}
+	return r.facts, nil
+}
+
+// reader reads one file's statements, in order, into facts.
+type reader struct {
+	src   []byte
+	f     *File
+	g     *tpmGrammar
+	facts *Facts
+	pkg   string
+	state map[string]*pkgState
+}
+
+// pkgState is what readDeclaration keeps while reading, per package: which names are plain subs and which multis,
+// which are in error, and each exported name's first mark.
+type pkgState struct {
+	plain, multi, inError map[string]bool
+	firstMark             map[string]*mark
+}
+
+type mark struct {
+	ok, bare, differs bool
+	tags              []string
+	typeText          string
+}
+
+func (r *reader) errorf(format string, a ...any) {
+	r.facts.Errors = append(r.facts.Errors, fmt.Errorf(format, a...))
+}
+
+func (r *reader) line(at int) int { return 1 + bytes.Count(r.src[:at], []byte("\n")) }
+
+// current is the package statements now declare into, made on first use.
+func (r *reader) current() (*Package, *pkgState) {
+	p := r.facts.Packages[r.pkg]
+	if p == nil {
+		p = &Package{Protos: map[string]string{}}
+		r.facts.Packages[r.pkg] = p
+		if r.state == nil {
+			r.state = map[string]*pkgState{}
+		}
+		r.state[r.pkg] = &pkgState{plain: map[string]bool{}, multi: map[string]bool{}, inError: map[string]bool{}, firstMark: map[string]*mark{}}
+	}
+	return p, r.state[r.pkg]
+}
+
+// sym is t's symbol's name.
+func (r *reader) sym(t *forest.Tree) string { return r.g.tab.Symbols[t.Sym].Name }
+
+// tokStart and tokEnd are the bytes token k of the stream starts and ends at.
+func (r *reader) tokStart(k int) int { return r.f.stream.Raw[r.f.stream.Tokens[k].Index].Start }
+func (r *reader) tokEnd(k int) int   { return r.f.stream.Raw[r.f.stream.Tokens[k].Index].End }
+
+// text is t's source, from its first token to its last; "" for an empty one.
+func (r *reader) text(t *forest.Tree) string {
+	if t.From == t.To {
+		return ""
+	}
+	return string(r.src[r.tokStart(t.From):r.tokEnd(t.To-1)])
+}
+
+// kid is t's last child of symbol name, nil for none.
+func (r *reader) kid(t *forest.Tree, name string) *forest.Tree {
+	for _, k := range slices.Backward(t.Kids) {
+		if r.sym(k) == name {
+			return k
+		}
+	}
+	return nil
+}
+
+// list flattens a left-recursive list, `attrs ::= attrs attr`, into its items of symbol item.
+func (r *reader) list(t *forest.Tree, item string) []*forest.Tree {
+	var out []*forest.Tree
+	if t == nil {
+		return nil
+	}
+	for _, k := range t.Kids {
+		switch r.sym(k) {
+		case r.sym(t):
+			out = append(out, r.list(k, item)...)
+		case item:
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// attr is one attribute as written: its name and its arguments, the raw text to the closing paren, as perl takes it.
+type attr struct {
+	name, args string
+	hasArgs    bool
+}
+
+func (a attr) String() string {
+	if a.hasArgs {
+		return ":" + a.name + "(" + a.args + ")"
+	}
+	return ":" + a.name
+}
+
+func (r *reader) attrs(t *forest.Tree) []attr {
+	var out []attr
+	for _, a := range r.list(t, "attr") {
+		at := attr{name: r.text(a.Kids[1])}
+		switch len(a.Kids) {
+		case 3: // :prototype($;)
+			at.args, at.hasArgs = strings.TrimSuffix(strings.TrimPrefix(r.text(a.Kids[2]), "("), ")"), true
+		case 5: // :infix(ADD)
+			at.args, at.hasArgs = string(r.src[r.tokEnd(a.Kids[2].From):r.tokStart(a.Kids[4].From)]), true
+		}
+		out = append(out, at)
+	}
+	return out
+}
+
+func attrNamed(attrs []attr, name string) (attr, bool) {
+	i := slices.IndexFunc(attrs, func(a attr) bool { return a.name == name })
+	if i < 0 {
+		return attr{}, false
+	}
+	return attrs[i], true
+}
+
+// subAttrs are the attributes a .tpm's sub may carry: perl's own (measured on 5.42.0, the CODE attributes a named sub
+// takes) and the declaration language's, as RD's declarationSubAttrs.
+var subAttrs = map[string]bool{
+	"lvalue": true, "method": true, "prototype": true,
+	"export": true, "export_ok": true, "unary": true, "listop": true, "context": true,
+	"infix": true, "prefix": true, "postfix": true,
+	"tighter": true, "looser": true, "equiv": true, "assoc": true,
+	"keyword": true, "statement": true, "sublike": true,
+}
+
+// arity is how many operands each fixity takes.
+var arity = map[string]int{"infix": 2, "prefix": 1, "postfix": 1}
+
+// assocs are the associativities `:assoc(...)` may state, perlop's.
+var assocs = map[string]bool{"left": true, "right": true, "nonassoc": true, "chained": true, "chain_na": true}
+
+// syntaxPieces are the XS::Parse::Keyword pieces a declared keyword may take.
+var syntaxPieces = map[string]bool{"TERMEXPR": true, "BLOCK": true, "ANONSUB": true}
+
+func (r *reader) statement(st Statement, t *forest.Tree) {
+	switch st.Form {
+	case "package":
+		r.pkg = st.Name
+		r.current()
+	case "sub", "multi sub":
+		r.sub(st, t)
+	case "our":
+		r.our(st, t)
+	}
+}
+
+func (r *reader) sub(st Statement, t *forest.Tree) {
+	p, ps := r.current()
+	name, multi := st.Name, st.Form == "multi sub"
+	attrs := r.attrs(r.kid(t, "attrs"))
+	for _, a := range attrs {
+		if !subAttrs[a.name] {
+			r.errorf("sub %s: unknown attribute %s", name, a)
+		}
+	}
+	var fixities []attr
+	for _, a := range attrs {
+		if _, ok := arity[a.name]; ok {
+			fixities = append(fixities, a)
+		}
+	}
+	var sig *types.Signature
+	typed := r.kid(t, "typed")
+	if as := r.list(r.kid(t, "attrs"), "attr"); typed != nil && len(typed.Kids) > 0 && len(as) > 0 {
+		// A ( touching an attribute's name is that attribute's arguments to perl (toke.c reads `:x(...)` so), never a
+		// signature: reading it as one would state types perl never sees (`sub f :x(Int $y) Int;`).
+		if last := as[len(as)-1]; len(last.Kids) == 2 && r.tokEnd(last.To-1) == r.tokStart(typed.From) {
+			r.errorf("sub %s: the signature's ( touches :%s, so perl reads it as that attribute's arguments", name, r.text(last.Kids[1]))
+			typed = nil
+		}
+	}
+	if typed != nil && len(typed.Kids) > 0 {
+		s, err := r.signature(name, attrs, len(fixities) > 0, typed)
+		if err != nil {
+			r.errorf("sub %s: %w", name, err)
+		} else {
+			sig = &s
+		}
+	}
+	r.exportMark(p, ps, "sub", name, attrs, "", multi)
+	syntax, isSyntax := Syntax{}, false
+	for _, a := range attrs {
+		if s, ok := readSyntax(a); ok {
+			syntax, isSyntax = s, true
+		}
+	}
+	if len(fixities) > 0 {
+		var s types.Signature
+		if sig != nil {
+			s = *sig
+		}
+		op, err := operatorOf(name, fixities, s)
+		if err == nil {
+			op.Multi = multi
+			err = relations(attrs, &op)
+		}
+		if err != nil {
+			r.errorf("sub %s: %w", name, err)
+			return
+		}
+		p.Operators = append(p.Operators, op)
+		return
+	}
+	rel := Operator{Name: name, Fixity: "named"}
+	if err := relations(attrs, &rel); err != nil {
+		r.errorf("sub %s: %w", name, err)
+	} else if rel.Tighter != nil || rel.Looser != nil || rel.Equiv != nil || rel.Assoc != "" {
+		p.Relations = append(p.Relations, rel)
+	}
+	if isSyntax {
+		if p.Syntax == nil {
+			p.Syntax = map[string]Syntax{}
+		}
+		p.Syntax[name] = syntax
+	} else {
+		proto := ""
+		if a, ok := attrNamed(attrs, "prototype"); ok {
+			proto = "(" + a.args + ")"
+		}
+		p.Protos[name] = proto
+	}
+	if sig == nil {
+		return
+	}
+	if multi {
+		ps.multi[name] = true
+	} else {
+		ps.plain[name] = true
+	}
+	if p.Signatures == nil {
+		p.Signatures = map[string][]types.Signature{}
+	}
+	p.Signatures[name] = append(p.Signatures[name], *sig)
+}
+
+// readSyntax reads `:sublike(PREFIX)`, `:keyword(PIECES)` or `:statement(PIECES)`; ok is false for any other
+// attribute, or a prefix or piece no reader takes, which leaves the word a word rather than guess its grammar.
+func readSyntax(a attr) (Syntax, bool) {
+	if !a.hasArgs {
+		return Syntax{}, false
+	}
+	words := strings.Fields(a.args)
+	switch a.name {
+	case "sublike":
+		return Syntax{Prefix: true}, len(words) == 1 && words[0] == "PREFIX"
+	case "keyword", "statement":
+		for _, w := range words {
+			if !syntaxPieces[w] {
+				return Syntax{}, false
+			}
+		}
+		return Syntax{Statement: a.name == "statement", Pieces: words}, len(words) > 0
+	}
+	return Syntax{}, false
+}
+
+// operatorOf reads one fixity attribute and holds the signature to its arity.
+func operatorOf(name string, fixities []attr, sig types.Signature) (Operator, error) {
+	if len(fixities) > 1 {
+		return Operator{}, fmt.Errorf("two fixities, %s and %s", fixities[0], fixities[1])
+	}
+	f := fixities[0]
+	if f.name != "infix" && f.hasArgs {
+		return Operator{}, fmt.Errorf(":%s takes no class", f.name)
+	}
+	if _, ok := classAnchors[f.args]; f.hasArgs && !ok {
+		return Operator{}, fmt.Errorf("unknown operator class %q", f.args)
+	}
+	if want := arity[f.name]; len(sig.Params) != want {
+		return Operator{}, fmt.Errorf(":%s takes %s, the signature has %d", f.name, []string{"", "one operand", "two operands"}[want], len(sig.Params))
+	}
+	return Operator{Name: name, Fixity: f.name, Class: f.args, Sig: sig}, nil
+}
+
+// relations reads :tighter, :looser, :equiv and :assoc into op.
+func relations(attrs []attr, op *Operator) error {
+	for _, a := range attrs {
+		var into *[]string
+		switch a.name {
+		case "tighter":
+			into = &op.Tighter
+		case "looser":
+			into = &op.Looser
+		case "equiv":
+			into = &op.Equiv
+		case "assoc":
+			if !assocs[a.args] {
+				return fmt.Errorf("unknown associativity %q", a.args)
+			}
+			op.Assoc = a.args
+			continue
+		default:
+			continue
+		}
+		if a.args == "" {
+			return fmt.Errorf(":%s names no operator", a.name)
+		}
+		*into = append(*into, a.args)
+	}
+	return nil
+}
+
+// flattening are the operators whose comma flattens, so a List parameter need not be last in them.
+var flattening = map[string]bool{",": true, "=>": true, "x": true}
+
+// signature reads typed, `signature type`, into a typed signature, as RD's parseTypedSignature does.
+func (r *reader) signature(name string, attrs []attr, operator bool, typed *forest.Tree) (types.Signature, error) {
+	var s types.Signature
+	if _, ok := attrNamed(attrs, "context"); ok {
+		return s, errors.New(":context is no attribute; a candidate's return type says which context selects it")
+	}
+	_, s.Unary = attrNamed(attrs, "unary")
+	_, s.ListOp = attrNamed(attrs, "listop")
+	if s.Unary && s.ListOp {
+		return s, errors.New(":unary and :listop are two parses; a builtin parses as one")
+	}
+	sig := r.kid(typed, "signature")
+	params := r.kid(sig, "params")
+	var list []*forest.Tree
+	invocant := false
+	if params != nil {
+		for _, k := range params.Kids {
+			switch r.sym(k) {
+			case "param":
+				list = append(list, k)
+			case "COLON":
+				invocant = true
+			case "paramlist":
+				list = append(list, r.list(k, "param")...)
+			}
+		}
+	}
+	for i, pt := range list {
+		param, err := r.param(pt)
+		if err != nil {
+			return s, err
+		}
+		if i == 0 && invocant {
+			if param.Sigil == '@' || param.Sigil == '%' || param.Type|types.Void == types.List {
+				return s, fmt.Errorf("invocant %s is a List; an invocant slot holds one item", param.Variable())
+			}
+			s.Invocant = &param
+			continue
+		}
+		if n := len(s.Params); n > 0 && s.Params[n-1].Slurpy() && !(operator && flattening[name]) {
+			last := s.Params[n-1]
+			container := "Array"
+			if last.Sigil == '%' {
+				container = "Hash"
+			}
+			return s, fmt.Errorf(`List parameter %s is not last; a single array followed by more parameters is %s \%c%s`, last.Variable(), container, last.Sigil, last.Name)
+		}
+		if param.Required && !operator {
+			for _, before := range s.Params {
+				if !before.Required {
+					return s, fmt.Errorf("mandatory parameter %s follows optional parameter %s", param.Variable(), before.Variable())
+				}
+			}
+		}
+		s.Params = append(s.Params, param)
+	}
+	operands := len(s.Params)
+	if s.Invocant != nil {
+		operands++
+	}
+	if s.Unary && operands > 1 {
+		return s, fmt.Errorf(":unary takes at most one operand, the signature has %d", operands)
+	}
+	var err error
+	s.Returns, s.ReturnElement, _, err = r.typeOf(r.kid(typed, "type"))
+	return s, err
+}
+
+// param reads one parameter, `Str $class = __PACKAGE__`, as RD's typedParam does.
+func (r *reader) param(t *forest.Tree) (types.Param, error) {
+	typ, elem, text := types.Unknown, types.Unknown, ""
+	if pt := r.kid(t, "ptype"); pt != nil && len(pt.Kids) > 0 {
+		var err error
+		if typ, elem, text, err = r.typeOf(pt.Kids[0]); err != nil {
+			return types.Param{}, err
+		}
+	}
+	pv := r.kid(t, "pvar")
+	var v string
+	p := types.Param{Type: typ, Element: elem}
+	def := r.kid(t, "default")
+	for i, k := range pv.Kids {
+		switch r.sym(k) {
+		case "VAR":
+			v = r.text(k)
+		case "AMP", "STAR":
+			// A code or glob slot lexes as its sigil and a word; they are one variable only where they touch.
+			if r.tokEnd(k.From) != r.tokStart(pv.Kids[i+1].From) {
+				return types.Param{}, fmt.Errorf("type %s names no variable", text)
+			}
+			v = r.text(k) + r.text(pv.Kids[i+1])
+		case "BACKSLASH":
+			p.Alias = true
+		case "LPAREN":
+			p.Alias, p.AliasEach = false, true
+		case "default":
+			def = k
+		}
+	}
+	p.Sigil, p.Name = v[0], v[1:]
+	if p.AliasEach && p.Sigil != '@' {
+		return types.Param{}, fmt.Errorf(`list form \( holds %q; it holds an array, as in \(@args)`, v)
+	}
+	slurpy := p.Slurpy()
+	// A type including Void may be absent with no default; Any is the permissive top, so it is required.
+	absent := typ&types.Void != 0 && typ != types.Any
+	p.Required = !slurpy && !absent
+	switch {
+	case p.Alias && p.Sigil == '*':
+		return types.Param{}, fmt.Errorf(`aliased glob \%s has no spelling (RFC 0001, open question 11)`, v)
+	case p.Alias && p.Sigil == '@' && typ != types.Array:
+		return types.Param{}, fmt.Errorf(`aliased \%s has type %s; the caller's array is Array \%s`, v, text, v)
+	case p.Alias && p.Sigil == '%' && typ != types.Hash:
+		return types.Param{}, fmt.Errorf(`aliased \%s has type %s; the caller's hash is Hash \%s`, v, text, v)
+	}
+	slot := string(p.Sigil)
+	if p.Alias {
+		slot = `\` + slot
+	}
+	if holds := slotHolds(p.Sigil, p.Alias, typ); holds != "" {
+		return types.Param{}, fmt.Errorf("%s has type %s; a %s slot holds %s", p.Variable(), text, slot, holds)
+	}
+	list := typ|types.Void == types.List || typ == types.Void
+	if slurpy && typ != types.Unknown && !list && typ&^(types.Array|types.Hash) == 0 {
+		return types.Param{}, fmt.Errorf(`container type %s with flattening sigil %s; a parameter that takes the caller's container is %s \%s`, text, p.Variable(), text, v)
+	}
+	if slurpy && typ != types.Unknown && !list {
+		return types.Param{}, fmt.Errorf("slurpy %s has a bare element type %s; write a container type, List[%s] %s", p.Variable(), text, text, p.Variable())
+	}
+	if def != nil {
+		// A `die` default runs only when the argument is omitted, so it makes the parameter required.
+		// shortcut: a default whose first word is die is read as a call to die, as RD's tree reads every shipped one;
+		// read the default's expression if a .tpm ever writes `die || ...`.
+		first := r.text(&forest.Tree{From: def.From, To: def.From + 1})
+		p.Required = strings.TrimPrefix(first, "CORE::") == "die"
+		if p.Required && absent && !slurpy {
+			return types.Param{}, fmt.Errorf("%s has type %s, which may be absent, and defaults to die, which requires it", p.Variable(), text)
+		}
+		if !p.Required {
+			p.Default = r.text(def)
+		}
+	}
+	for _, a := range r.attrs(r.kid(t, "attrs")) {
+		if a.name != "bareword" || a.hasArgs {
+			return types.Param{}, fmt.Errorf("parameter %s is not followed by `,` or `)`", p.Variable())
+		}
+		p.Bareword = true
+	}
+	return p, nil
+}
+
+// slotHolds says what a slot holds when typ does not fit it, and "" when it does or the parameter is untyped.
+func slotHolds(sigil byte, alias bool, typ types.Type) string {
+	switch {
+	case typ == types.Unknown:
+	case sigil == '&' && typ != types.Code:
+		return "Code"
+	case sigil == '*' && types.IsSubtype(typ, types.Array|types.Hash|types.Code):
+		return "a glob or a scalar"
+	case sigil == '$' && alias && !types.IsSubtype(typ, types.Scalar):
+		return "a Scalar type"
+	case sigil == '$' && !alias && types.IsSubtype(typ, types.Array|types.Hash|types.Code):
+		return "a scalar"
+	}
+	return ""
+}
+
+// typeOf reads a type, `Str|Undef`, `List[Str]`, `Maybe[Int]`, into its lattice type, its element type, and its text,
+// as RD's typeExpr does: a union joins its members, a container's element is its one type, and a wrapper is the union
+// it names.
+func (r *reader) typeOf(t *forest.Tree) (typ, elem types.Type, text string, err error) {
+	typ, text = types.None, r.text(t)
+	for _, atom := range r.list(t, "typeatom") {
+		name := r.text(atom.Kids[0])
+		var inner []*forest.Tree
+		if len(atom.Kids) > 1 {
+			inner = r.list(atom.Kids[2], "type")
+		}
+		if wrapped, ok := types.Wrapper(name); ok {
+			if len(inner) != 1 {
+				return types.Unknown, types.Unknown, text, fmt.Errorf("%s takes one type, as in %s[Int]", name, name)
+			}
+			in, inElem, _, err := r.typeOf(inner[0])
+			if err != nil {
+				return types.Unknown, types.Unknown, text, err
+			}
+			typ, elem = types.Join(typ, types.Join(wrapped, in)), types.Join(elem, inElem)
+			continue
+		}
+		member, err := types.FromName(name)
+		if err != nil {
+			return types.Unknown, types.Unknown, text, fmt.Errorf("unknown type name %q", name)
+		}
+		typ = types.Join(typ, member)
+		if inner == nil {
+			continue
+		}
+		if len(inner) != 1 {
+			return types.Unknown, types.Unknown, text, fmt.Errorf("container type %s is not closed by `]`", r.text(atom))
+		}
+		in, _, _, err := r.typeOf(inner[0])
+		if err != nil {
+			return types.Unknown, types.Unknown, text, err
+		}
+		elem = types.Join(elem, in)
+	}
+	return typ, elem, text, nil
+}
+
+// our reads a typed `our`, `our Hash[Str|Undef] %Config :export;`, into the package's variables, as RD's
+// declareVariable does: a hash or array is typed by its container, a scalar by what one holds, and its attributes are
+// its export marks.
+func (r *reader) our(st Statement, t *forest.Tree) {
+	p, ps := r.current()
+	name := st.Name
+	typ, elem, text, err := r.typeOf(r.kid(t, "type"))
+	attrs := r.attrs(r.kid(t, "attrs"))
+	if err == nil {
+		err = func() error {
+			holds := slotHolds('$', false, typ)
+			switch {
+			case name[0] == '%' && typ != types.Hash:
+				return fmt.Errorf("%s has type %s; a hash is typed by its container, Hash[%s] %s", name, text, text, name)
+			case name[0] == '@' && typ != types.Array:
+				return fmt.Errorf("%s has type %s; an array is typed by its container, Array[%s] %s", name, text, text, name)
+			case name[0] == '$' && holds != "":
+				return fmt.Errorf("%s has type %s; a scalar holds %s", name, text, holds)
+			}
+			for _, a := range attrs {
+				if a.name != "export" && a.name != "export_ok" {
+					return fmt.Errorf("%s: unknown attribute %s; a typed our takes :export or :export_ok", name, a)
+				}
+			}
+			return nil
+		}()
+	}
+	if err != nil {
+		r.errorf("our %w", err)
+	} else {
+		if p.Variables == nil {
+			p.Variables = map[string]types.Param{}
+		}
+		p.Variables[name] = types.Param{Name: name[1:], Sigil: name[0], Type: typ, Element: elem}
+	}
+	if _, recorded := p.Variables[name]; recorded {
+		r.exportMark(p, ps, "our", name, attrs, text, false)
+	}
+}
+
+// exportMark records an `:export` or `:export_ok` on the sub or our name, as RD's readExportMarks does: `:export` is
+// what a bare `use` imports, either's argument the tags that hold the name, and a redeclaration repeats the first
+// mark, and an our its first type, or is in error.
+func (r *reader) exportMark(p *Package, ps *pkgState, kind, name string, attrs []attr, typeText string, multi bool) {
+	m := &mark{typeText: typeText}
+	for _, a := range attrs {
+		if a.name != "export" && a.name != "export_ok" {
+			continue
+		}
+		m.ok, m.bare = true, a.name == "export"
+		for _, tag := range strings.Split(a.args, ",") {
+			if tag = strings.TrimSpace(tag); tag != "" {
+				m.tags = append(m.tags, tag)
+			}
+		}
+		break
+	}
+	tags := m.tags
+	m.tags = slices.Sorted(slices.Values(m.tags))
+	key := kind + " " + name
+	if first := ps.firstMark[key]; first == nil {
+		ps.firstMark[key] = m
+	} else if !first.differs && (first.ok != m.ok || first.bare != m.bare || !slices.Equal(first.tags, m.tags) || first.typeText != m.typeText) {
+		first.differs = true
+		switch {
+		case kind == "our":
+			r.errorf("our %s: redeclared with a different type or export mark", name)
+		case multi:
+			r.errorf("multi sub %s: candidates mark %s differently", name, name)
+		default:
+			r.errorf("sub %s: candidates mark %s differently", name, name)
+		}
+	}
+	if !m.ok || slices.Contains(p.Exports, name) {
+		return
+	}
+	p.Exports = append(p.Exports, name)
+	if m.bare {
+		p.Defaults = append(p.Defaults, name)
+	}
+	for _, tag := range tags {
+		if p.Tags == nil {
+			p.Tags = map[string][]string{}
+		}
+		p.Tags[tag] = append(p.Tags[tag], name)
+	}
+}
+
+// finish settles a package's signatures and prototypes once every statement is read, as RD's readDeclarationWith
+// does: a plain sub replaces the one before it unless the name is also a multi; ambiguous candidates record none; a
+// prototype alone derives a typed signature; and types derive the prototype, which a stated one must agree with.
+func (r *reader) finish(p *Package, ps *pkgState) {
+	for _, name := range slices.Sorted(maps.Keys(ps.plain)) {
+		if ps.multi[name] {
+			r.facts.Warnings = append(r.facts.Warnings, fmt.Errorf("sub %s: declared both as sub and as multi sub; read as a multi", name))
+		} else if sigs := p.Signatures[name]; len(sigs) > 1 {
+			p.Signatures[name] = sigs[len(sigs)-1:]
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(p.Signatures)) {
+		if err := types.Ambiguity(p.Signatures[name]); err != nil {
+			r.errorf("sub %s: %w", name, err)
+			delete(p.Signatures, name)
+			ps.inError[name] = true
+		}
+	}
+	// An operator's multi candidates are held to the same rule; a prefix and an infix of one symbol are two operators.
+	cands := map[[2]string][]types.Signature{}
+	for _, op := range p.Operators {
+		if op.Multi {
+			key := [2]string{op.Name, op.Fixity}
+			cands[key] = append(cands[key], op.Sig)
+		}
+	}
+	ambiguous := map[[2]string]bool{}
+	for _, op := range p.Operators {
+		key := [2]string{op.Name, op.Fixity}
+		sigs, unchecked := cands[key]
+		if !unchecked {
+			continue
+		}
+		delete(cands, key)
+		if err := types.Ambiguity(sigs); err != nil {
+			r.errorf("sub %s: %w", op.Name, err)
+			ambiguous[key] = true
+		}
+	}
+	p.Operators = slices.DeleteFunc(p.Operators, func(op Operator) bool { return op.Multi && ambiguous[[2]string{op.Name, op.Fixity}] })
+	// A prototype alone gives the typed signature its characters do; none takes the rest of the call, `()` nothing.
+	for _, name := range slices.Sorted(maps.Keys(p.Protos)) {
+		proto := p.Protos[name]
+		if _, typed := p.Signatures[name]; typed || ps.inError[name] {
+			continue
+		}
+		sig, derived := types.Signature{Params: []types.Param{{Sigil: '@', Type: types.List}}}, true
+		if proto != "" {
+			var err error
+			if sig, derived, err = typesFromPrototype(trimParens(proto)); err != nil {
+				r.errorf("sub %s: %w", name, err)
+				continue
+			}
+		}
+		if derived {
+			if p.Signatures == nil {
+				p.Signatures = map[string][]types.Signature{}
+			}
+			p.Signatures[name] = []types.Signature{sig}
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(p.Signatures)) {
+		if err := r.prototype(p, name); err != nil {
+			r.errorf("sub %s: %w", name, err)
+			delete(p.Signatures, name)
+		}
+	}
+}
+
+// prototype gives name the prototype its types derive, or holds a stated one to them.
+func (r *reader) prototype(p *Package, name string) error {
+	sigs, declared := p.Signatures[name], p.Protos[name]
+	has := func(f func(types.Signature) bool) bool { return slices.ContainsFunc(sigs, f) }
+	unary := has(func(s types.Signature) bool { return s.Unary })
+	listop := has(func(s types.Signature) bool { return s.ListOp })
+	switch {
+	case unary && listop:
+		return errors.New(":unary and :listop are two parses; a builtin parses as one")
+	// :listop and :unary state a builtin perl gives no prototype, so their types derive none.
+	case listop && declared != "":
+		return fmt.Errorf(":prototype%s disagrees with :listop, which derives no prototype", declared)
+	case listop:
+		return nil
+	case len(sigs) > 1:
+		proto, err := prototypeFromCandidates(sigs)
+		switch {
+		case declared != "" && err != nil && candidatesDifferInArity(sigs) && prototypeAdmitsArity(declared, sigs):
+			return nil
+		case declared != "" && err != nil:
+			return fmt.Errorf(":prototype%s disagrees with its types: %w", declared, err)
+		case declared != "":
+			return agreement(declared, proto)
+		case err == nil && proto != "@":
+			p.Protos[name] = "(" + proto + ")"
+		}
+		return nil
+	case sigs[0].Invocant != nil && declared != "":
+		return fmt.Errorf(":prototype%s disagrees with its types: an invocant colon derives no prototype", declared)
+	case sigs[0].Invocant != nil:
+		return nil
+	case sigs[0].Unary && declared != "":
+		return fmt.Errorf(":prototype%s disagrees with :unary, which derives no prototype", declared)
+	case sigs[0].Unary:
+		return nil
+	}
+	proto := prototypeFromTypes(sigs[0])
+	if declared != "" {
+		return agreement(declared, proto)
+	}
+	// A derived `@` is no prototype: perl reports none for a sub without one, and the two parse alike.
+	if proto != "@" {
+		p.Protos[name] = "(" + proto + ")"
+	}
+	return nil
+}
+
+func trimParens(proto string) string { return strings.TrimSuffix(strings.TrimPrefix(proto, "("), ")") }
+
+// classAnchors are the classes `:infix(CLASS)` may name, each to the operator whose level it stands for, so
+// `:infix(MUL)` reads as `:equiv(*)`: XS::Parse::Infix's classification without its XPI_CLS_ prefix and _MISC suffix.
+// LOW and HIGH are its plugin levels either side of the core operators, where perl has none, so they anchor nothing.
+var classAnchors = map[string]string{
+	"LOW":             "",
+	"HIGH":            "",
+	"LOGICAL_OR_LOW":  "or",
+	"LOGICAL_AND_LOW": "and",
+	"ASSIGN":          "=",
+	"LOGICAL_OR":      "||",
+	"LOGICAL_AND":     "&&",
+	"EQUALITY":        "==",
+	"ORDERING":        "<=>",
+	"RELATION":        "<",
+	"ISA":             "isa",
+	"ADD":             "+",
+	"MUL":             "*",
+	"MATCHRE":         "=~",
+	"POW":             "**",
+}

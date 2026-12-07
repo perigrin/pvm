@@ -152,16 +152,17 @@ func build() (*tpmGrammar, error) {
 	return tg, tab.FillTerminalSets(sets)
 }
 
-// Statement is one statement of a file: its form (sub, multi sub, package or our), the name it declares, and its
-// bytes.
+// Statement is one statement of a file: its form (sub, multi sub, package or our), the name it declares, its
+// bytes, and its node in the forest.
 type Statement struct {
 	Form, Name string
 	Start, End int
+	node       int32
 }
 
 // statement is the statement of form over tokens from to to of s. Its name is the word after its keywords, or an
 // our's variable, the first variable after the keyword, since a type holds none.
-func statement(src []byte, s *lex.Stream, form string, from, to int) Statement {
+func statement(src []byte, s *lex.Stream, form string, from, to int, node int32) Statement {
 	tok := func(k int) lexer.Token { return s.Raw[s.Tokens[k].Index] }
 	name := from + 1
 	switch form {
@@ -173,13 +174,14 @@ func statement(src []byte, s *lex.Stream, form string, from, to int) Statement {
 		}
 	}
 	n := tok(name)
-	return Statement{Form: form, Name: string(src[n.Start:n.End]), Start: tok(from).Start, End: tok(to - 1).End}
+	return Statement{Form: form, Name: string(src[n.Start:n.End]), Start: tok(from).Start, End: tok(to - 1).End, node: node}
 }
 
-// File is a recognized file: its statements in order, and its forest.
+// File is a recognized file: its statements in order, its forest, and the token stream the forest is over.
 type File struct {
 	Statements []Statement
 	Forest     *forest.Forest
+	stream     *lex.Stream
 }
 
 // Refusal is why a file is refused whole: the byte and line where recognition died, and why.
@@ -222,7 +224,7 @@ func Read(src []byte) (*File, error) {
 	if f == nil {
 		return nil, refusal(src, 0, "no forest was built")
 	}
-	file := &File{Forest: f}
+	file := &File{Forest: f, stream: s}
 	// Each statement's node, once: its span is fixed by its keyword and its ;, so it has one node however its
 	// insides divide.
 	seen := map[int32]bool{}
@@ -234,7 +236,7 @@ func Read(src []byte) (*File, error) {
 		seen[n] = true
 		nd := f.Nodes[n]
 		if form, ok := g.form[int(nd.Sym)]; ok {
-			file.Statements = append(file.Statements, statement(src, s, form, int(nd.From), int(nd.To)))
+			file.Statements = append(file.Statements, statement(src, s, form, int(nd.From), int(nd.To), n))
 			return
 		}
 		for a := nd.Alt; a != 0; a = f.Alts[a].Next {
