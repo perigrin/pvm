@@ -1,0 +1,17 @@
+== chart-m1a-declarations
+SUSPECT: milestone body | docs/rfcs/0001-type-libraries.md
+UNVERIFIABLE: milestone body | Measured on the same corpora in one run, the ratchet's `oracle-exact` with t
+UNVERIFIABLE: milestone body | If the bar falls only because a run-time `require` no longer supplies facts
+UNVERIFIABLE: milestone body | The tables generated from `CORE.tpm` replace the hand-kept ones only if the
+UNVERIFIABLE: milestone body | Over all 55 shipped `.tpm` files, the chart's `.tpm` parser yields the same
+UNVERIFIABLE: milestone body | Each remaining call from the chart into `internal/parse`'s non-parser helper
+UNVERIFIABLE: milestone body | No hand-kept builtin or operator class list survives next to `CORE.tpm`, and
+UNVERIFIABLE: milestone body | The sync test reports every operator where perly.y's terminal or level diffe
+UNVERIFIABLE: milestone body | RD's verdicts are unchanged by each `CORE.tpm` edit, or change only where pe
+UNVERIFIABLE: milestone body | One process is timed: from process start, through loading the embedded table
+UNVERIFIABLE: milestone body | Start-up loads data and computes nothing from the grammar: `grammar.Generate
+UNVERIFIABLE: milestone body | A fact applies from the end of the statement or `BEGIN` block that brings it
+193 rows; 22 issues; 22 with commands; 1 suspect
+== chart-m1a-branching
+UNVERIFIABLE: milestone body | The forest stages (`forest.Build`, `forest.Narrow`, resolve, `ChartRefusal`,
+124 rows; 14 issues; 14 with commands; 0 suspect

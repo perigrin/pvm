@@ -1,0 +1,126 @@
+--- milestone.json:body before
++++ milestone.json:body after
+@@ -127,7 +127,7 @@
+ These are the decision's own criteria that belong to the declarations track, at the milestone boundary, from §3's bar and its stops, §6's goals and anti-goals, and §2's G7 row; the branching criteria are chart-m1a-branching's. Where the decision states a runnable form, the line carries it. Where it leaves the command to the builder (§8), the line states the property and says "command named by its issue". That issue replaces the line's text with its command using `git zhi milestone edit`, in the same pull request. No figure below is a new number: the RD-scope figure is re-measured at M1a's start (§3), and 8,524 is pu `3ca8bc47`'s, quoted only to identify it.
+
+ **The exit bar (§3, "Strict bar").**
+-- [ ] Measured on the same corpora in one run, the ratchet's `oracle-exact` with the scope the chart derives itself is at least the chart's `oracle-exact` with RD's scope, as re-measured at M1a's start. Command named by its issue.
++- [ ] Measured on the same corpora in one run, the ratchet's `oracle-exact` with the scope the chart derives itself is at least the chart's `oracle-exact` with RD's scope, as re-measured at M1a's start: the `chart-ownscope` exact sum over the three corpora is at least the `chart` exact sum in `bar-rdscope.txt` (`sh -c 'f=$(mktemp); T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go run ./internal/chart/cmd/ratchet oracle > "$f" 2>/dev/null; s=$?; git checkout -q -- test/e2e/.perl-version; [ $s -eq 0 ] || exit 1; awk "FNR == NR { if (\$1 == \"oracle-grade:\" && \$2 == \"chart\" && \$4 == \"exact\" && NF == 11) { m++; b += \$5 }; next } \$1 == \"oracle-grade:\" && \$2 == \"chart-ownscope\" && \$4 == \"exact\" && NF == 11 { n++; o += \$5 } END { exit !(m == 3 && n == 3 && o >= b) }" internal/chart/testdata/m1a/bar-rdscope.txt "$f"'`)
+ - [ ] `oracle-wrong` is 0 in the committed baseline (`grep -qx "chart-ratchet: oracle-wrong 0" internal/chart/testdata/ratchet/baseline.txt`). The decision requires 0 throughout, so every ratchet run an issue records holds it as well. The per-run form is named by the bar's issue.
+ - [ ] Every module the chart refuses while loading is listed with its reason, in a committed file. Command named by its issue.
+ - [ ] If the bar falls only because a run-time `require` no longer supplies facts that RD's file-wide scope gave, it is re-based on those sites, and each site is listed. Command named by its issue.
+--- 01a24d84-bdbd Report own scope against RD's per site in one ratc :body before
++++ after
+@@ -45,6 +45,7 @@
+ - [ ] The bar holds per site and no refused module is unlisted (`sh -c 'f=$(mktemp); T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go run ./internal/chart/cmd/ratchet oracle > "$f" 2>/dev/null; s=$?; git checkout -q -- test/e2e/.perl-version; [ $s -eq 0 ] || exit 1; grep -qx "oracle-grade: bar-lost 0" "$f" && grep -qx "oracle-grade: refused-unlisted 0" "$f"'`)
+ - [ ] `oracle-wrong` is 0 for the chart under both scopes (`sh -c 'f=$(mktemp); T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go run ./internal/chart/cmd/ratchet oracle > "$f" 2>/dev/null; s=$?; git checkout -q -- test/e2e/.perl-version; [ $s -eq 0 ] || exit 1; awk "\$1 == \"oracle-grade:\" && \$2 ~ /^chart/ && NF == 11 { n++; if (\$9 != 0) bad = 1 } END { exit bad || n < 3 }" "$f"'`)
+ - [ ] The milestone resolution carries the bar check (`sh -c 'git zhi milestone show chart-m1a-declarations --format json | jq -r .resolution | grep -q "bar-lost 0"'`)
++- [ ] The anchor (§3, measured at M1a's start): in one oracle run, captured as the `bar-lost` criterion captures it, the `chart-ownscope` exact sum over the three corpora is at least the `chart` exact sum recorded in `bar-rdscope.txt` (`sh -c 'f=$(mktemp); T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go run ./internal/chart/cmd/ratchet oracle > "$f" 2>/dev/null; s=$?; git checkout -q -- test/e2e/.perl-version; [ $s -eq 0 ] || exit 1; awk "FNR == NR { if (\$1 == \"oracle-grade:\" && \$2 == \"chart\" && \$4 == \"exact\" && NF == 11) { m++; b += \$5 }; next } \$1 == \"oracle-grade:\" && \$2 == \"chart-ownscope\" && \$4 == \"exact\" && NF == 11 { n++; o += \$5 } END { exit !(m == 3 && n == 3 && o >= b) }" internal/chart/testdata/m1a/bar-rdscope.txt "$f"'`)
+
+ ### Negative Scenarios
+ - [ ] `bar-lost` is per site, never netted: on a fixture where one site is gained and another lost, it is 1, not 0 (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/chart/cmd/ratchet -count=1 -run "^TestOracleBarLostNotNetted$" -v 2>&1 | grep -q -- "--- PASS: TestOracleBarLostNotNetted ("'`)
+--- 01a24d84-be15 Time G7 on the chosen chalk module from process st :body before
++++ after
+@@ -12,7 +12,7 @@
+
+ §2, G7 (perigrin: "100ms"): one process, timed from process start through loading the embedded tables, resolving and loading the imports, uncached and transitively, to the first parse result, the first parse's own cost included, on the module the opening issue recorded. **D5:** a built binary timed from exec, not a Go benchmark. **K11:** the perl-library choice is the record's. **A8:** M1a bounds the chart's share of G7; G7 itself is judged at M1b through `psc check`. If the bound fails, **a cache or another remedy goes to perigrin** rather than being added (§2).
+
+-`cmd/g7` is a minimal binary: load embedded data, load the module's imports with the loader, parse, exit. `offline/g7.sh` builds it, checks chalk's commit equals the record's (via `CHALK_DIR`, default `/home/user/perigrin/chalk`), runs it seven times interleaved with nothing else, prints the seven wall times, the machine and a `median <ms> branching=off|on` line, and exits non-zero if the median exceeds 100 ms. The `branching=` field is printed by `cmd/g7`, never typed into the script. Here it prints `branching=off`: the chart has no branching option yet and production is linear. chart-m1a-branching's lattice-option issue makes `cmd/g7` report the option from the options it passes to the entry point. It appends those lines to `g7-timings.txt` only under `G7_RECORD=1`, which the Steps use and no criterion does, so a verification run never changes the tree. The bound is perigrin's; the seven values are recorded so the headroom is visible. Branching adds recognition cost (F13), so this is re-timed after track (b).
++`cmd/g7` is a minimal binary: load embedded data, load the module's imports with the loader, parse, exit. `offline/g7.sh` builds it, checks chalk's commit equals the record's (via `CHALK_DIR`, default `/home/user/perigrin/chalk`), runs it seven times interleaved with nothing else, prints the seven wall times, the machine and a `median <ms> branching=off|on` line, and exits non-zero if the median exceeds 100 ms. The `branching=` field is printed by `cmd/g7`, never typed into the script. Here it prints `branching=off`: the chart has no branching option yet and production is linear. chart-m1a-branching's fix-up issue makes `cmd/g7` report the option from the options it passes to the entry point. It appends those lines to `g7-timings.txt` only under `G7_RECORD=1`, which the Steps use and no criterion does, so a verification run never changes the tree. The bound is perigrin's; the seven values are recorded so the headroom is visible. Branching adds recognition cost (F13), so this is re-timed after track (b).
+
+ ## Steps
+
+--- 01a24dbb-0068 Take chart-m1a-declarations' final bar run on the  :body before
++++ after
+@@ -31,6 +31,7 @@
+ - [ ] `oracle-wrong` is 0 for the chart under both scopes (`sh -c 'f=$(mktemp); T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go run ./internal/chart/cmd/ratchet oracle > "$f" 2>/dev/null; s=$?; git checkout -q -- test/e2e/.perl-version; [ $s -eq 0 ] || exit 1; awk "\$1 == \"oracle-grade:\" && \$2 ~ /^chart/ && NF == 11 { n++; if (\$9 != 0) bad = 1 } END { exit bad || n < 3 }" "$f"'`)
+ - [ ] The committed baseline carries the own-scope figure at or above the RD-scope one, with the bar held (`sh -c 'awk "\$2 == \"oracle-exact-chart\" { a = \$3 } \$2 == \"oracle-exact-chart-rdscope\" { b = \$3 } \$2 == \"oracle-bar-lost\" { l = \$3; f = 1 } END { exit !(f && l == 0 && b + 0 > 0 && a + 0 >= b + 0) }" internal/chart/testdata/ratchet/baseline.txt'`)
+ - [ ] The floor record is complete (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/chart -count=1 -run "^TestM1aRecords$" -v 2>&1 | grep -q -- "--- PASS: TestM1aRecords ("'`)
++- [ ] The anchor (§3, measured at M1a's start): in one oracle run on the linear stream, captured as the bar criterion captures it, the `chart-ownscope` exact sum over the three corpora is at least the `chart` exact sum recorded in `bar-rdscope.txt` (`sh -c 'f=$(mktemp); T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go run ./internal/chart/cmd/ratchet oracle > "$f" 2>/dev/null; s=$?; git checkout -q -- test/e2e/.perl-version; [ $s -eq 0 ] || exit 1; awk "FNR == NR { if (\$1 == \"oracle-grade:\" && \$2 == \"chart\" && \$4 == \"exact\" && NF == 11) { m++; b += \$5 }; next } \$1 == \"oracle-grade:\" && \$2 == \"chart-ownscope\" && \$4 == \"exact\" && NF == 11 { n++; o += \$5 } END { exit !(m == 3 && n == 3 && o >= b) }" internal/chart/testdata/m1a/bar-rdscope.txt "$f"'`)
+
+ ### Negative Scenarios
+ - [ ] The floor record cannot be empty on either side: it carries a positive `chart-ownscope` exact sum over three corpora (`sh -c 'awk "\$1 == \"oracle-grade:\" && \$2 == \"chart-ownscope\" && \$4 == \"exact\" && NF == 11 { n++; s += \$5 } END { exit !(n == 3 && s > 0) }" internal/chart/testdata/m1a/bar-linear.txt'`)
+--- 01a24d84-bebf Build the chart's branching lattice from the lexer :body before
++++ after
+@@ -5,7 +5,7 @@
+
+ ## Context
+
+-- paths: `internal/chart/README.md`, `internal/chart/lex/lex.go` (`Map`), `internal/chart/lex/lattice.go` (`Rejoin`, its bound), `internal/chart/lex/stream.go`, `internal/chart/lex/lattice_test.go`, the chart's parse entry point (`internal/chart/forest/` `ParseWith` and its options), `internal/chart/cmd/g7/main.go`, `internal/chart/cmd/g7/main_test.go`
++- paths: `internal/chart/README.md`, `internal/chart/lex/lex.go` (`Map`), `internal/chart/lex/lattice.go` (`Rejoin`, its bound), `internal/chart/lex/stream.go`, `internal/chart/lex/lattice_test.go`, the chart's parse entry point (`internal/chart/forest/` `ParseWith` and its options)
+ - commands: `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/chart/... -count=1`, `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make chart-ratchet`, `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make test`
+ - entrypoints: `internal/chart/lex/lattice.go`, `internal/chart/lex/lex.go`, `internal/chart/testdata/branching/points/`
+
+@@ -20,7 +20,6 @@
+ - [ ] **README first.** "The thin chart/lex" says the chart can build a branching lattice behind an option. Run `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make test`, commit.
+ - [ ] Write `TestChartLatticeHoldsPerlSegmentation`: with the option on, at every census point perl 5.42.0's segmentation (from `points/`) is one of the lattice's paths. Red, implement, green, commit.
+ - [ ] Write `TestChartBranchingAcceptsAsLinear`: with the option on, every corpus file the linear run accepts is accepted. Red, implement, green, commit.
+-- [ ] Write `TestG7ReportsBranchingOption` (`cmd/g7`): `cmd/g7` prints `branching=on` or `branching=off` from the options it passes to the entry point, never a fixed value, so the G7 record reads the option the fix-up turns on. Red, implement, green, commit.
+ - [ ] Run `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make chart-ratchet` with the option off; every key holds. Restore `test/e2e/.perl-version`.
+ - [ ] Close: run `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make test` (100% pass), then `git checkout -- test/e2e/.perl-version`.
+
+@@ -29,7 +28,6 @@
+ ### Positive Scenarios
+ - [ ] Perl's segmentation is a path of the chart's lattice at every census point (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/chart/lex -count=1 -run "^TestChartLatticeHoldsPerlSegmentation$" -v 2>&1 | grep -q -- "--- PASS: TestChartLatticeHoldsPerlSegmentation ("'`)
+ - [ ] The branching lattice accepts every file the linear one does (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/chart -count=1 -run "^TestChartBranchingAcceptsAsLinear$" -v 2>&1 | grep -q -- "--- PASS: TestChartBranchingAcceptsAsLinear ("'`)
+-- [ ] `cmd/g7` reports the branching option from the options it passes to the entry point (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/chart/cmd/g7 -count=1 -run "^TestG7ReportsBranchingOption$" -v 2>&1 | grep -q -- "--- PASS: TestG7ReportsBranchingOption ("'`)
+ - [ ] guard: with the option off, the ratchet holds its baseline (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make chart-ratchet >/dev/null 2>&1; s=$?; git checkout -q -- test/e2e/.perl-version; exit $s'`)
+
+ ### Negative Scenarios
+--- 01a24d84-bed5 Decide each branch point by the declaration and fe :body before
++++ after
+@@ -8,7 +8,7 @@
+
+ ## Context
+
+-- paths: `internal/chart/README.md`, `internal/chart/forest/fixup.go` (new), `internal/chart/forest/fixup_test.go` (new), `internal/chart/forest/resolve.go`, the chart's parse entry point (turns the branching option on), `internal/chart/port_*_test.go` (where the undeclared default moves them), `internal/chart/testdata/ratchet/baseline.txt`
++- paths: `internal/chart/README.md`, `internal/chart/forest/fixup.go` (new), `internal/chart/forest/fixup_test.go` (new), `internal/chart/forest/resolve.go`, the chart's parse entry point (turns the branching option on), `internal/chart/port_*_test.go` (where the undeclared default moves them), `internal/chart/testdata/ratchet/baseline.txt`, `internal/chart/cmd/g7/main.go`, `internal/chart/cmd/g7/main_test.go`
+ - commands: `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/chart/... -count=1`, `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go run ./internal/chart/cmd/ratchet oracle`, `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make chart-ratchet`, `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make test`
+ - entrypoints: `internal/chart/forest/resolve.go` (the port of `yyl_just_a_word` and `intuit_method`), `internal/chart/load/`, `internal/chart/testdata/branching/constructs.txt`, `docs/assessments/chart-m1a-declarations/assess/r4-architecture.md` (A14), `r4-fresh4.md` (H5), `r4-fresh2.md` (F11), `r4-fresh3.md` (G14), `r4-direction.md` (D24)
+
+@@ -38,6 +38,7 @@
+ - [ ] **README first.** Add "The fix-up" to the forest section: the rule per construct, compile order, features, own declarations, one port. Correct the lines saying the lexer reads a term after any undeclared word. Run `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make test`, commit.
+ - [ ] Write, red: `TestFixupPerConstructRule` (table-driven from `constructs.txt`), `TestFixupIndirectFeature` (undeclared `foo { 1 }` with and without `indirect`), `TestFixupBracePrototype` (`(&@)` block, `($)` hash), `TestFixupImportedConstantBitAnd` (`fcntl_accmode.t`), `TestFixupCompileOrderDiscardedBranch` (perl 5.42.0: `foo / 25; use M; 1 / 2;`), `TestFixupNestedPoints`, `TestFixupUsesResolveLookup` (the fix-up's decision equals resolve's lookup at the same byte for every census point).
+ - [ ] **Behaviour-change protocol.** (1) Apply the change alone, with no test edits except what compilation forces. (2) Run `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make test`. (3) Compare the red tests with "Tests this change moves" above. (4) Report any red test not on that list, in the pull request and to the orchestrator, rather than fixing it silently.
++- [ ] Write `TestG7ReportsBranchingOption` (`cmd/g7`): `cmd/g7` prints `branching=on` or `branching=off` from the options it passes to the entry point, never a fixed value, so the G7 record reads the option this issue turns on. Red, implement, green, commit.
+ - [ ] Implement; turn the branching option on; rewrite the moved tests with perl 5.42.0's reading quoted. Green. Commit test changes with their reasons.
+ - [ ] Run the oracle mode and `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make chart-ratchet`, restoring `test/e2e/.perl-version`. `oracle-wrong` stays 0. A `bar-lost` above 0 is the final bar issue's to list; report it to the orchestrator now with sites and causes.
+ - [ ] **Mutation proof:** decide `{` by empty-or-not; show `TestFixupBracePrototype` red; apply a discarded branch's `use`; show `TestFixupCompileOrderDiscardedBranch` red; revert.
+@@ -54,6 +55,7 @@
+ - [ ] A declaration on a discarded branch does not apply (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/chart/forest -count=1 -run "^TestFixupCompileOrderDiscardedBranch$" -v 2>&1 | grep -q -- "--- PASS: TestFixupCompileOrderDiscardedBranch ("'`)
+ - [ ] Nested points are decided within their kept branch (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/chart/forest -count=1 -run "^TestFixupNestedPoints$" -v 2>&1 | grep -q -- "--- PASS: TestFixupNestedPoints ("'`)
+ - [ ] The fix-up is resolve's lookup, not a second port (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/chart/forest -count=1 -run "^TestFixupUsesResolveLookup$" -v 2>&1 | grep -q -- "--- PASS: TestFixupUsesResolveLookup ("'`)
++- [ ] `cmd/g7` reports the branching option from the options it passes to the entry point (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/chart/cmd/g7 -count=1 -run "^TestG7ReportsBranchingOption$" -v 2>&1 | grep -q -- "--- PASS: TestG7ReportsBranchingOption ("'`)
+ - [ ] `oracle-wrong` is 0 for the chart under both scopes (`sh -c 'f=$(mktemp); T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go run ./internal/chart/cmd/ratchet oracle > "$f" 2>/dev/null; s=$?; git checkout -q -- test/e2e/.perl-version; [ $s -eq 0 ] || exit 1; awk "\$1 == \"oracle-grade:\" && \$2 ~ /^chart/ && NF == 11 { n++; if (\$9 != 0) bad = 1 } END { exit bad || n < 3 }" "$f"'`)
+
+ ### Negative Scenarios
+--- 01a24d84-bef8 Keep both branches and mark a site no declaration  :body before
++++ after
+@@ -12,7 +12,7 @@
+
+ **The mark in M1a (A14 / G13 / D25, first half).** M1a delivers the mark for branch points only: a listed site with its cause (`marked-sites.txt`) and a count. The forest keeps both readings there. M2 still owns choosing a reading and the marked default's form; M1b's `lower` meets both readings and the mark at such a site.
+
+-**Grading (orchestrator's call, refinement; G12 / H3 / F9).** A doubly-kept (marked) site counts as **not** `oracle-exact`. §3's existing stop-and-report applies: any drop below the bar is listed per site with its cause and goes to perigrin; there is no re-basing beyond §3's run-time-`require` rule.
++**Grading (orchestrator's call, refinement; G12 / H3 / F9).** A doubly-kept (marked) site counts as **not** `oracle-exact`. §3's existing stop-and-report applies: any drop below the bar is listed per site with its cause and goes to perigrin, and the final bar run's anchor criterion going red (the `chart-ownscope` exact sum below the `chart` exact sum in `bar-rdscope.txt`) is that stop; there is no re-basing beyond §3's run-time-`require` rule.
+
+ **Tests this change moves.** Oracle tests whose fixtures hold an undeclared word after an unread import; listed from a dry run before applying.
+
+--- 01a24d84-bf39 Take the final bar run on the branching stream wit :body before
++++ after
+@@ -12,7 +12,7 @@
+
+ The Design Rationale: the undeclared default flips and doubly-kept sites are not `oracle-exact`, so the bar is re-measured after the fix-up lands, and this run is chart-m1a-branching's last code gate. §3, with the orchestrator's G12 / H3 settlement: `bar-lost 0` per site in one run; `oracle-wrong` 0; every refused module, re-based site and marked site listed. **If the bar is not met,** list each lost site with its cause (marked, a missed fact, positional, refused) and stop: it goes to perigrin (§3, D9). No re-basing beyond §3's run-time-`require` rule. G1: §6's first anti-goal reads against §3's bar, re-base included; say so in the pull request rather than editing the decision.
+
+-**The floor** (perigrin: "Two milestones, one decision"). chart-m1a-declarations met §3's bar on the linear stream and recorded it in `bar-linear.txt` at its close; this milestone inherits that bar as a floor it must not lower. This run waits for that close. The floor is the bar itself, re-measured in this run against RD's scope per site: it does not become stricter or looser because branching is on. Report this run's `chart-ownscope` exact sums beside `bar-linear.txt`'s, in the pull request, and leave each movement's cause to the verdict reading.
++**The floor** (perigrin: "Two milestones, one decision"). chart-m1a-declarations met §3's bar on the linear stream and recorded it in `bar-linear.txt` at its close; this milestone inherits that bar as a floor it must not lower. This run waits for that close. The floor is the bar itself, re-measured in this run against RD's scope per site: it does not become stricter or looser because branching is on. Report this run's `chart-ownscope` exact sums beside `bar-linear.txt`'s, in the pull request, and leave each movement's cause to the verdict reading. The anchor criterion below (§3's start figure in `bar-rdscope.txt`) going red is the stop the marked-sites issue names, "any drop below the bar … goes to perigrin": list the sites by cause and report; it is not a movement for the verdict reading.
+
+ ## Steps
+
+@@ -27,6 +27,7 @@
+ - [ ] The bar holds per site on the branching stream (`sh -c 'f=$(mktemp); T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go run ./internal/chart/cmd/ratchet oracle > "$f" 2>/dev/null; s=$?; git checkout -q -- test/e2e/.perl-version; [ $s -eq 0 ] || exit 1; grep -qx "oracle-grade: bar-lost 0" "$f" && grep -qx "oracle-grade: refused-unlisted 0" "$f"'`)
+ - [ ] `oracle-wrong` is 0 for the chart under both scopes (`sh -c 'f=$(mktemp); T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go run ./internal/chart/cmd/ratchet oracle > "$f" 2>/dev/null; s=$?; git checkout -q -- test/e2e/.perl-version; [ $s -eq 0 ] || exit 1; awk "\$1 == \"oracle-grade:\" && \$2 ~ /^chart/ && NF == 11 { n++; if (\$9 != 0) bad = 1 } END { exit bad || n < 3 }" "$f"'`)
+ - [ ] The committed baseline carries the own-scope figure at or above the RD-scope one (`sh -c 'awk "\$2 == \"oracle-exact-chart\" { a = \$3 } \$2 == \"oracle-exact-chart-rdscope\" { b = \$3 } \$2 == \"oracle-bar-lost\" { l = \$3; f = 1 } END { exit !(f && l == 0 && a != \"\" && b != \"\") }" internal/chart/testdata/ratchet/baseline.txt'`)
++- [ ] The anchor (§3, measured at M1a's start): in one oracle run on the branching stream, captured as the bar criterion captures it, the `chart-ownscope` exact sum over the three corpora is at least the `chart` exact sum recorded in `bar-rdscope.txt` (`sh -c 'f=$(mktemp); T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go run ./internal/chart/cmd/ratchet oracle > "$f" 2>/dev/null; s=$?; git checkout -q -- test/e2e/.perl-version; [ $s -eq 0 ] || exit 1; awk "FNR == NR { if (\$1 == \"oracle-grade:\" && \$2 == \"chart\" && \$4 == \"exact\" && NF == 11) { m++; b += \$5 }; next } \$1 == \"oracle-grade:\" && \$2 == \"chart-ownscope\" && \$4 == \"exact\" && NF == 11 { n++; o += \$5 } END { exit !(m == 3 && n == 3 && o >= b) }" internal/chart/testdata/m1a/bar-rdscope.txt "$f"'`)
+
+ ### Negative Scenarios
+ - [ ] The own-scope figure is numerically at or above the RD-scope one, and the RD-scope one is positive (`sh -c 'awk "\$2 == \"oracle-exact-chart\" { a = \$3 } \$2 == \"oracle-exact-chart-rdscope\" { b = \$3 } END { exit !(b + 0 > 0 && a + 0 >= b + 0) }" internal/chart/testdata/ratchet/baseline.txt'`)
