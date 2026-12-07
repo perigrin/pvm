@@ -1,0 +1,209 @@
+// ABOUTME: The .tpm declarations grammar on the chart's engine: sub, multi sub, package and our, built without grammar.Generate.
+// ABOUTME: Read recognizes a whole file and builds its forest, or refuses it whole with the byte, line and token where it died.
+
+// Package tpm reads .tpm declaration files on the chart's engine (M1a, decision §4.1 and §5.1): a grammar of its
+// own, stated here as Go data, with its own token mapping (tokens.go). It needs no operator table, so it reads
+// CORE.tpm before any table exists.
+package tpm
+
+import (
+	"bytes"
+	"fmt"
+	"sync"
+
+	"tamarou.com/pvm/internal/chart/forest"
+	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/recognize"
+)
+
+// rules is the grammar, its first rule's left-hand side the start symbol. Upper-case names are terminals (tokens.go).
+var rules = []grammar.Rule{
+	seq("file", "statement", grammar.Star),
+	rule("statement", "package"),
+	rule("statement", "sub"),
+	rule("statement", "multi"),
+	rule("statement", "our"),
+	rule("package", "PACKAGE", "WORD", "SEMI"),
+	rule("sub", "SUB", "WORD", "attrs", "typed", "SEMI"),
+	rule("multi", "MULTI", "SUB", "WORD", "attrs", "typed", "SEMI"),
+	rule("typed"), // `sub extends :export;`
+	rule("typed", "signature", "type"),
+	rule("our", "OUR", "type", "VAR", "attrs", "SEMI"),
+
+	// Attributes: `:export`, `:prototype($;)`, `:infix(ADD)`. Arguments open with a ( touching the name (ATTRARGS).
+	seq("attrs", "attr", grammar.Star),
+	rule("attr", "COLON", "WORD"),
+	rule("attr", "COLON", "WORD", "PROTO"),
+	rule("attr", "COLON", "WORD", "ATTRARGS", "inner", "RPAREN"),
+
+	// The signature: parameters, after an invocant where one is marked by its colon (`Str $class:`).
+	rule("signature", "LPAREN", "params", "RPAREN"),
+	rule("params"),
+	rule("params", "paramlist"),
+	rule("params", "param", "COLON"),
+	rule("params", "param", "COLON", "paramlist"),
+	rule("paramlist", "param"),
+	rule("paramlist", "paramlist", "COMMA", "param"),
+	rule("param", "ptype", "pvar", "attrs"), // List @lhs :bareword
+	rule("param", "ptype", "pvar", "attrs", "ASSIGN", "default"),
+	rule("ptype"), // multi sub select ($r, $w, $e, ...)
+	rule("ptype", "type"),
+	rule("pvar", "VAR"),                      // $x, @list, %h
+	rule("pvar", "AMP", "WORD"),              // Code &block
+	rule("pvar", "STAR", "WORD"),             // Glob *fh
+	rule("pvar", "BACKSLASH", "VAR"),         // Hash \%h
+	rule("pvar", "BACKSLASH", "AMP", "WORD"), // Code \&block
+	rule("pvar", "BACKSLASH", "LPAREN", "VAR", "RPAREN"),
+	rule("pvar", "BACKSLASH", "LPAREN", "VAR", "ASSIGN", "default", "RPAREN"), // List[Str] \(@args = ($_))
+
+	// A default is a balanced run of tokens, read no further than its one ?: (`exists($ENV{HOME}) ? ... : ...`).
+	rule("default", "items"),
+	rule("default", "items", "QUESTION", "items", "COLON", "default"),
+	seq("items", "item", grammar.Plus),
+	rule("item", "atom"),
+	rule("item", "group"),
+	rule("atom", "WORD"),
+	rule("atom", "VAR"),
+	rule("atom", "OP"),
+	rule("atom", "AMP"),
+	rule("atom", "STAR"),
+	rule("atom", "BACKSLASH"),
+	rule("atom", "PIPE"),
+	rule("atom", "ASSIGN"),
+	rule("atom", "PROTO"),
+	rule("group", "LPAREN", "inner", "RPAREN"),
+	rule("group", "LBRACKET", "inner", "RBRACKET"),
+	rule("group", "LBRACE", "inner", "RBRACE"),
+	seq("inner", "piece", grammar.Star),
+	rule("piece", "item"),
+	rule("piece", "COMMA"),
+	rule("piece", "COLON"),
+	rule("piece", "QUESTION"),
+
+	// Types: `Str|Undef`, `List[Str]`, `Hash[Str|CodeRef]`.
+	rule("type", "typeatom"),
+	rule("type", "type", "PIPE", "typeatom"),
+	rule("typeatom", "WORD"),
+	rule("typeatom", "WORD", "LBRACKET", "typelist", "RBRACKET"),
+	rule("typelist", "type"),
+	rule("typelist", "typelist", "COMMA", "type"),
+}
+
+func rule(lhs string, rhs ...string) grammar.Rule {
+	r := grammar.Rule{LHS: lhs}
+	for _, s := range rhs {
+		r.RHS = append(r.RHS, grammar.Symbol{Kind: grammar.Name, Text: s})
+	}
+	return r
+}
+
+func seq(lhs, sym string, s grammar.Seq) grammar.Rule {
+	r := rule(lhs, sym)
+	r.Seq = s
+	return r
+}
+
+// forms are the statement nonterminals, by the form each reads.
+var forms = map[string]string{"package": "package", "sub": "sub", "multi": "multi sub", "our": "our"}
+
+// tpmGrammar is the built grammar: its tables, terminal ids by name, and statement nonterminal ids by form.
+type tpmGrammar struct {
+	tab      *grammar.Tables
+	terminal map[string]int
+	form     map[int]string
+}
+
+var built = sync.OnceValues(build)
+
+// build builds the tables with BuildTables and fills the terminal sets itself: Generate would refuse rules that
+// cite no perly.y line (K9). The sets are one per terminal, a keyword with WORD, and an attached ( with ATTRARGS.
+func build() (*tpmGrammar, error) {
+	g := &grammar.Grammar{G1: rules}
+	for _, t := range terminals {
+		g.G0 = append(g.G0, grammar.Rule{LHS: t})
+	}
+	tab, err := grammar.BuildTables(g)
+	if err != nil {
+		return nil, err
+	}
+	tg := &tpmGrammar{tab: tab, terminal: map[string]int{}, form: map[int]string{}}
+	for i, s := range tab.Symbols {
+		if s.Terminal {
+			tg.terminal[s.Name] = i
+		} else if f, ok := forms[s.Name]; ok {
+			tg.form[i] = f
+		}
+	}
+	sets := [][]int{{}}
+	for _, t := range terminals {
+		id, ok := tg.terminal[t]
+		if !ok {
+			return nil, fmt.Errorf("tpm: terminal %s is in no rule", t)
+		}
+		sets = append(sets, []int{id})
+	}
+	for _, pair := range [][2]string{{"PACKAGE", "WORD"}, {"SUB", "WORD"}, {"MULTI", "WORD"}, {"OUR", "WORD"}, {"LPAREN", "ATTRARGS"}} {
+		a, b := tg.terminal[pair[0]], tg.terminal[pair[1]]
+		sets = append(sets, []int{min(a, b), max(a, b)})
+	}
+	return tg, tab.FillTerminalSets(sets)
+}
+
+// Statement is one statement of a file: its form (sub, multi sub, package or our) and its bytes.
+type Statement struct {
+	Form       string
+	Start, End int
+}
+
+// File is a recognized file: its statements in order, and its forest.
+type File struct {
+	Statements []Statement
+	Forest     *forest.Forest
+}
+
+// Refusal is why a file is refused whole: the byte and line where recognition died, and why.
+type Refusal struct {
+	Byte, Line int
+	Reason     string
+}
+
+func (r *Refusal) Error() string {
+	return fmt.Sprintf("line %d (byte %d): %s", r.Line, r.Byte, r.Reason)
+}
+
+// Read recognizes src and builds its forest. A file outside the declarations subset, or cut off mid-statement, is
+// refused whole with a *Refusal, and no statement of it is returned.
+func Read(src []byte) (*File, error) {
+	g, err := built()
+	if err != nil {
+		return nil, err
+	}
+	s, l := g.mapTokens(src)
+	c, err := recognize.Recognize(recognize.New(g.tab, recognize.Options{}), l)
+	if err != nil {
+		return nil, err
+	}
+	if !c.Accepted() {
+		// The last node with a set is where recognition died: the token leaving it is the one no rule admits there.
+		at := 0
+		for k, set := range c.Sets {
+			if set != nil {
+				at = k
+			}
+		}
+		if at == len(s.Tokens) {
+			return nil, refusal(src, len(src), "a statement is cut off at end of file")
+		}
+		t := s.Raw[s.Tokens[at].Index]
+		return nil, refusal(src, t.Start, fmt.Sprintf("`%s` is outside the declarations subset", src[t.Start:t.End]))
+	}
+	f := forest.Build(g.tab, c, l)
+	if f == nil {
+		return nil, refusal(src, 0, "no forest was built")
+	}
+	return &File{Forest: f}, nil
+}
+
+func refusal(src []byte, at int, reason string) *Refusal {
+	return &Refusal{Byte: at, Line: 1 + bytes.Count(src[:at], []byte("\n")), Reason: reason}
+}
