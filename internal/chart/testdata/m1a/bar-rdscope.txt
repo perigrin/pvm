@@ -1,0 +1,9 @@
+# M1a's RD-scope bar (design §3), measured at the base 100d59c8 on 2026-12-07; machine: nproc 4, Intel(R) Xeon(R) Processor @ 2.10GHz.
+# Command: T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go run ./internal/chart/cmd/ratchet oracle, in a scratch worktree at 100d59c8.
+# Bar: the sum of the chart exact counts, 815 + 2153 + 5556 = 8524. The rd lines are the RD floor.
+oracle-grade: chart in-tree exact 815 wider 1 wrong 0 no-answer 0
+oracle-grade: chart T1 exact 2153 wider 11 wrong 0 no-answer 13
+oracle-grade: chart perl.git exact 5556 wider 37 wrong 0 no-answer 18
+oracle-grade: rd in-tree exact 809 wider 3 wrong 0 no-answer 4
+oracle-grade: rd T1 exact 2139 wider 26 wrong 3 no-answer 9
+oracle-grade: rd perl.git exact 5397 wider 205 wrong 1 no-answer 8

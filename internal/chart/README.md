@@ -454,7 +454,19 @@ parse issues changed, and on 2026-11-19 `internal/parse/use.go` for REVIEWFIX3
 `exports.go` for REVIEWFIX4 ("Rule parse.go in")). chart-perly-w3 admits the `Makefile` target
 `chart-precedence-reference` (build tag `precedencereference`, run outside
 `make test`) and the `ci.yml` Ratchets step that runs it, for
-PERLGITREF, ruled in on 2026-11-23 ("Rule them in (Recommended)"). A lexer defect found here without such a ruling is filed
+PERLGITREF, ruled in on 2026-11-23 ("Rule them in (Recommended)"). M1a
+(chart-m1a-declarations and chart-m1a-branching) admits, for M1a only and
+ruled in on 2026-12-07 ("Rule all in (Recommended)"): in `internal/parse`,
+`export_test.go`, a differential test, an exported accessor for the embedded
+`.tpm` files, `internal/parse/declarations/CORE.tpm` and `README.md`,
+`operators.go`, the RD goldens that move with them and
+`testdata/tpm-differences.txt`; the typed lexer where a `CORE.tpm` edit needs
+it, and `internal/lexer/expect.go`, `checkpoint.go` and `lexer.go` with their
+tests for the opt-in branching mode; `docs/rfcs/0001-type-libraries.md`,
+`docs/contributing/core-module-declarations.md`,
+`docs/contributing/development-workflow.md`, the two verdict readings under
+`docs/assessments/chart-m1a-declarations/`; and the `Makefile` only if
+embedding needs a target. A lexer defect found here without such a ruling is filed
 against the v0.1 milestone and listed — on `lex-unmapped`'s known list, or on
 the lexer-defect list — never worked around.
 
@@ -909,6 +921,14 @@ against the in-tree copy, so the test does not skip. `T1_CORPUS` set but
 naming no directory fails the test. perl.git entries are checked only where
 the perl5 tree is present: without it the test leaves them unchecked rather
 than failing.
+
+M1a (`docs/plans/2026-12-06-chart-m1a-declarations-design.md`) keeps its
+committed records and lists under `testdata/m1a/`: `bar-rdscope.txt`, the
+`oracle-grade:` lines for `chart` and `rd` measured at its base `100d59c8`,
+whose `chart` exact sum is the §3 bar and whose `rd` lines are the RD floor;
+and `g7-module.txt`, the G7 module, its selection rule (`g7-closure.pl`), chalk
+commit, perl library, machine and command. `TestM1aRecords` checks both are
+complete.
 
 ## The grammar: `grammar/perly.go`
 
