@@ -1,4 +1,4 @@
-// ABOUTME: The .tpm declarations grammar on the chart's engine: sub, multi sub, package and our, built without grammar.Generate.
+// ABOUTME: The .tpm declarations grammar on the chart's engine: sub, multi sub, package and our, built with BuildTables, not Generate.
 // ABOUTME: Read recognizes a whole file and builds its forest, or refuses it whole with the byte, line and token where it died.
 
 // Package tpm reads .tpm declaration files on the chart's engine (M1a, decision §4.1 and §5.1): a grammar of its
