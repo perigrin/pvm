@@ -5,21 +5,47 @@ package perl
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
+// missingBinaryRepo serves 404 for every request, so an install against it fails without the network, and
+// moves the XDG cache and data dirs to temp dirs so a cached 5.38.0 binary cannot satisfy the install instead.
+// It fails the test at cleanup if the install never asked it for the binary.
+func missingBinaryRepo(t *testing.T) string {
+	t.Helper()
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(func() {
+		server.Close()
+		if hits.Load() == 0 {
+			t.Error("install never requested the binary from the local repo; it went elsewhere")
+		}
+	})
+	return server.URL
+}
+
 func TestInstallFromBinary_MetricsIntegration(t *testing.T) {
+	repo := missingBinaryRepo(t)
 	tempDir := t.TempDir()
 	collector := NewMetricsCollector(tempDir, true)
 
-	// Test metrics collection during installation (will fail since we don't have real binaries)
+	// Test metrics collection during installation (fails: the local repo has no binary)
 	options := &BinaryInstallOptions{
 		Version:          "5.38.0",
 		Platform:         "linux-amd64",
 		InstallDir:       t.TempDir(),
 		Context:          context.Background(),
+		RepoURL:          repo,
 		MetricsCollector: collector,
 	}
 
@@ -49,6 +75,7 @@ func TestInstallFromBinary_MetricsIntegration(t *testing.T) {
 }
 
 func TestInstallFromBinary_MetricsDisabled(t *testing.T) {
+	repo := missingBinaryRepo(t)
 	tempDir := t.TempDir()
 	collector := NewMetricsCollector(tempDir, false) // disabled
 
@@ -57,6 +84,7 @@ func TestInstallFromBinary_MetricsDisabled(t *testing.T) {
 		Platform:         "linux-amd64",
 		InstallDir:       t.TempDir(),
 		Context:          context.Background(),
+		RepoURL:          repo,
 		MetricsCollector: collector,
 	}
 
@@ -78,12 +106,14 @@ func TestInstallFromBinary_MetricsDisabled(t *testing.T) {
 }
 
 func TestInstallFromBinary_NoMetricsCollector(t *testing.T) {
+	repo := missingBinaryRepo(t)
 	// Test that installation works without metrics collector
 	options := &BinaryInstallOptions{
 		Version:          "5.38.0",
 		Platform:         "linux-amd64",
 		InstallDir:       t.TempDir(),
 		Context:          context.Background(),
+		RepoURL:          repo,
 		MetricsCollector: nil, // no collector
 	}
 
