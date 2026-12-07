@@ -301,3 +301,39 @@ During execute of `chart-prune-at-recognition`, the worker on `01a243c1-5dbd` st
 Step 2 of `01a2200c-112e` (`chart-string-token-class`) asked for the ambiguity probe behind the issue's 3671ebda figures (32,127 of 57,455 ambiguous forest nodes) to be re-run at the issue's base. The probe was a session tool and was never committed, so it could not be reproduced from the repository. The issue recorded `readings-collapsed`, `readings-total` and the extras, before and after, in its place. perigrin's answer:
 
 - **"Don't worry about an ambiguity probe right now".** No probe is committed, and the substitute record stands for that step.
+
+## 2026-12-06: the chart replaces recursive descent
+
+perigrin, in conversation after `chart-string-token-class` closed, on moving `psc` from the recursive-descent parser to the chart. The decision is `docs/plans/2026-12-06-chart-replaces-rd-design.md`.
+
+- **Retiring RD:** "Don't kill it yet. Let's fix the partial parse issues first". Then, on the work to shift: "Yep, let's do all the work you cited to shift to Chart from RD".
+- **One goal:** "I want a single goal for all the milestones though".
+- **Speed against RD:** "Yes, thought "as good as what we have now" I think is a little too strict … I'm willing to trade speed for accuracy and maintainability".
+- **The tree `lower` reads:** "That works, and B Lowe reads the chart's tree … I think the chart is a more accurate representation of the parse than RD's tree". B is `lower` reading the chart's tree, not the chart emitting RD's.
+- **Declarations:** "The point of the tpm declarations is to give us as much compile time information as we can up front …".
+- **Tables from CORE.tpm:** "The generated tables should be generated from CORE.tpm anyway".
+- **Keywords:** "Do, goto,dump,catch,method shouldn't be in CORE.tpm they should be in the grammar I think along with the other keywords".
+- **Operators:** "We moved infix operators out of the grammar into the builtins I think … + should have an entry in CORE.tpm".
+- **The stubs:** "Have CORE.tpm keep the stubs". The prototype-only entries for `catch`, `method`, `isa` and `dump` stay; the grammar wins wherever it claims a word.
+- **Modules with no `.tpm`:** "The argument of the type system is that the .tpm is derivable from unannotated Perl based on static analysis of how the code is actually used…". A missing `.tpm` is derived from the module's source; the marked default is left for what that analysis cannot recover.
+- **What a `.tpm` is:** ".tpm are effectively cached inferences". Inference is the source; a `.tpm` caches it, and a hand-written one (`CORE.tpm`) holds what inference cannot reach.
+- **Edges:** "There are some other edges like Kegler's BEGIN block with a prototype in an if". A prototype decided by a branch taken at compile time is undecidable statically, and is the defining case of the marked default.
+- **Source of truth for operators:** "Ok I want CORE.tpm to be the source of truth, but let's make a test that checks CORE.tpm against perly.y/perl so we can see if it slips out of sync". The generator reads operator classes and precedence from `CORE.tpm`; a sync test compares it with perly.y and with perl's behaviour.
+- **Declared, then inferred:** "Once a .tpm holds something it becomes a declared entry … I think otherwise that squares the circle. So if someone writes a .tpm or if we are parsing a .tpm file we should be able to have all of its facts as declared (including types!) … inference happens after the naive parse". Then: "It runs after any parse and fills in the missing data, and it doesn't write a .tpm but it fills in the CST with the missing data … which we could use to generate a .tpm if we wanted". Parsing reads declared facts only; inference annotates the tree afterwards.
+- **What a `.tpm` is, in the source:** ".tpm's are considered part of the source … they're effectively forward declarations of things that may have implementations define later or via XS or FFI".
+- **Choosing perl's reading (option 1):** "That sounds right", to three rules: declarations decide what names mean (the source, `.tpm` forward declarations included); the grammar and the lexer rules decide how syntax reads; anything still undecided is marked. Before it, on a fourth clause ("and a forward declaration resolves it"): "This is circular with the first bullet … anything that has a forward declaration would have been decided … so anything still undecided is marked".
+- **The design, before assessment:** "Yeah that seems right", to `docs/plans/2026-12-06-chart-replaces-rd-design.md` at 4de0423c with its marked calls. Acceptance is assessment's, so the decision stays `proposed`.
+- **What parses `.tpm` once RD is retired** (assessment round 1, K3 = D1): asked to choose between extending the chart grammar, keeping a `.tpm`-only reader cut from RD, and changing `.tpm`'s syntax, perigrin answered: "Make a new parser based on the existing chart parser to parse the tpm files". A separate parser on the chart's engine, with its own grammar for the `.tpm` dialect; perly.y's grammar is not extended.
+- **Refinement of the umbrella** (answers to four questions at refinement, 2026-12-06, each quoted as chosen):
+  - What refinement produces, given that each of M1 to M6 is its own decision: "M1's decision next (Recommended)". The umbrella is recorded as accepted and gets no chain; M1 Bridge gets its own decision, assessment and chain.
+  - G3's budget: "Keep 50/100 ms (Recommended)", superseding the governing spec §6.10.1's 10 ms p99.
+  - Process start-up: "Add a start-up row (Recommended)". A G7 row bounds a one-shot `psc check`'s start-up, with the figure set in M1's decision.
+  - M5 and M6: "M6 before M5 (Recommended)". The editor path moves while RD can still be diffed against; the RD comparisons retire afterwards, then RD is deleted. In the design the milestones are renumbered so the order reads M5 Editor path, M6 New reference and retire RD.
+
+## 2026-12-06: M1a, declarations
+
+- **Splitting M1:** asked whether M1 Bridge should be split into M1a Declarations (the `.tpm` parser, tables from `CORE.tpm`, the chart's own imports and loader) and M1b Lowering, perigrin: "Nope that looks right I think".
+- **The `.tpm` grammar's extent:** "Can we start with declarations only and do all of Perl + Types later?" The first `.tpm` grammar covers `sub`, `multi sub`, `package` and `our` with types and attributes; a full Perl-plus-types grammar comes later. `CORE.tpm` stays within the declarations subset, since it is read before any table exists.
+- **How imports reach the lexer:** "A", to: lex up to the end of each `use` statement, resolve it, add the imported names to the lexer's state, and resume (`lexer.Checkpoint`, `lexer.Resume`).
+- **M1a's exit bar:** "Strict bar", to: with its own scope the chart's `oracle-exact` is at least what it scores with RD's scope (8,524 on the corpora at the time), `oracle-wrong` 0, every module the chart refuses listed; if a refused module blocks the bar, M1a stops and reports rather than closing on a regression.
+- **G7's bound:** "100ms", to: a one-shot `psc check` on a typical module reaches its first parse result within 100 ms of process start (RD: about 18 ms).
