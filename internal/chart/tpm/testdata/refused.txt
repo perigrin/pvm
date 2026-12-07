@@ -1,0 +1,3 @@
+# The shipped .tpm files under internal/parse/declarations that the tpm grammar refuses,
+# one per line as `<path>: <refusal>`, sorted. A refused file is refused whole (D13) and
+# yields no statement. TestTPMRefusesOutsideSubset holds the run to this list. None today.
