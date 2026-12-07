@@ -24,8 +24,13 @@ perigrin ruled after refinement: "Two milestones, one decision" (`docs/assessmen
 
 Cross-milestone edges are kept (B5 on O1, B7 on A12, A15 and C2, F1 on A16 and C4, F2 on A17). Each milestone's critical chain is 12 issues; across both it is 17.
 
+## Chain-review
+
+crochet:chain-review passed on 2026-12-07, at the fixed point of round 7, for both milestones. The minute is `docs/assessments/chart-m1a-declarations/chain-review.md`; reports, briefs, repair diffs and dry-runs are in `../chain-review/`. The result is recorded in each milestone's Records. These exports were taken after it; the exports after refinement and after the split are in git history.
+
 ## Open at export
 
-- The "settle before refinement" residuals G11, G12 and A15 are settled in their issues as the orchestrator's calls, not rulings. Five more calls are the decomposer's and are marked for chain-review.
+- The residuals chain-review recorded are listed in its minute and carried to execute; none was answered in the chain.
+- The "settle before refinement" residuals G11, G12 and A15 are settled in their issues as the orchestrator's calls, not rulings; chain-review confirmed them as calls. The decomposer's calls are marked in their issues.
 
 The chain itself, `refs/zhi/*`, cannot be pushed from these sessions. These files are the durable copy.
