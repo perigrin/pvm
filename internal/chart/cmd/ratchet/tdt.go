@@ -429,6 +429,14 @@ func fixturesDir(set, def string) string {
 	return set
 }
 
+// tdtKeyNames are the keys measureTDT writes: the ones skip-tdt leaves unmeasured and uncompared.
+var tdtKeyNames = []string{"tdt-aligned", "tdt-mismatch", "tdt-unseen", "tdt-unseen-unlisted", "tdt-unaligned-unlisted"}
+
+// withoutTDT is ms less the tdt keys, for comparing a skip-tdt run with the baseline.
+func withoutTDT(ms []Measure) []Measure {
+	return slices.DeleteFunc(slices.Clone(ms), func(m Measure) bool { return slices.Contains(tdtKeyNames, m.Key) })
+}
+
 // measureTDT adds the tdt keys to measured, reading the fixtures in dir; a dir that is no directory is an error.
 // perl.git t/ is left out: it joins the result keys, never the tdt keys (perigrin, 2026-11-15, results first).
 func measureTDT(dir string, g *grammar.Grammar, tab *grammar.Tables, files []File, srcs map[string][]byte, measured map[string]string) error {

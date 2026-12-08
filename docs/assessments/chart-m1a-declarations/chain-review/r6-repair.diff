@@ -1,0 +1,51 @@
+--- 01a24d84-bcf5 Generate the chart's terminals and levels from CORE.tpm, wit (before)
++++ (after)
+@@ -44,3 +44,3 @@
+ - [ ] An undeclared precedence token anchored to a name `CORE.tpm` does not declare is refused, not placed at a guessed level (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/chart/grammar -count=1 -run "^TestUndeclaredTokenAnchorMissingRefused$" -v 2>&1 | grep -q -- "--- PASS: TestUndeclaredTokenAnchorMissingRefused ("'`)
+-- [ ] The generator carries no spelling-keyed map: no operator spelling appears as a string literal in it (`sh -c '! git grep -nE "\"(<=>|~~|\*\*|<<|>>|\.\.\.|&&|\|\||//|cmp|isa)\"" -- internal/chart/grammar/generate_core.go'`)
++- [ ] The generator carries no spelling-keyed map: no operator spelling appears as a string literal in it (`sh -c 'test -f internal/chart/grammar/generate_core.go && ! git grep -nE "\"(<=>|~~|\*\*|<<|>>|\.\.\.|&&|\|\||//|cmp|isa)\"" -- internal/chart/grammar/generate_core.go'`)
+ - [ ] The perl sync cannot pass on an empty capture: `perl-levels.txt` is non-empty and names perl 5.42.0 (`sh -c 'test -s internal/chart/grammar/testdata/perl-levels.txt && grep -q "5\.42\.0" internal/chart/grammar/testdata/perl-levels.txt'`)
+
+--- 01a24d84-be15 Time G7 on the chosen chalk module from process start, once  (before)
++++ (after)
+@@ -14,3 +14,3 @@
+
+-`cmd/g7` is a minimal binary: load embedded data, load the module's imports with the loader, parse, exit. `offline/g7.sh` builds it, checks chalk's commit equals the record's (via `CHALK_DIR`, default `/home/user/perigrin/chalk`), runs it seven times interleaved with nothing else, prints the seven wall times, the machine and a `median <ms> branching=off|on` line, and exits non-zero if the median exceeds 100 ms. The `branching=` field is printed by `cmd/g7`, never typed into the script. Here it prints `branching=off`: the chart has no branching option yet and production is linear. chart-m1a-branching's fix-up issue makes `cmd/g7` report the option from the options it passes to the entry point. It appends those lines to `g7-timings.txt` only under `G7_RECORD=1`, which the Steps use and no criterion does, so a verification run never changes the tree. The bound is perigrin's; the seven values are recorded so the headroom is visible. Branching adds recognition cost (F13), so this is re-timed after track (b).
++`cmd/g7` is a minimal binary: load embedded data, load the module's imports with the loader, parse, exit. `offline/g7.sh` builds it, checks chalk's commit equals the record's (via `CHALK_DIR`, default `/home/user/perigrin/chalk`), runs it seven times interleaved with nothing else, prints the seven wall times, the machine and a `median <ms> branching=off|on` line, and, if the median exceeds the bound (100 ms, or `G7_BOUND_MS` when set), prints a line containing `G7 bound exceeded` and exits 1; any other failure (build, chalk commit mismatch, missing record) exits with a status other than 1. The `branching=` field is printed by `cmd/g7`, never typed into the script. Here it prints `branching=off`: the chart has no branching option yet and production is linear. chart-m1a-branching's fix-up issue makes `cmd/g7` report the option from the options it passes to the entry point. It appends those lines to `g7-timings.txt` only under `G7_RECORD=1`, which the Steps use and no criterion does, so a verification run never changes the tree. The bound is perigrin's; the seven values are recorded so the headroom is visible. Branching adds recognition cost (F13), so this is re-timed after track (b).
+
+@@ -30,4 +30,4 @@
+ ### Negative Scenarios
+-- [ ] The timing can go red: with the bound set to 1 ms the script exits non-zero (`sh -c '! G7_BOUND_MS=1 sh internal/chart/offline/g7.sh'`)
+-- [ ] The script times a built binary from exec, never `go run` or a Go benchmark, which would add compile time or miss process start (`sh -c '! grep -nE "go (run|test)" internal/chart/offline/g7.sh'`)
++- [ ] The timing can go red: with the bound set to 1 ms the script exits non-zero (`sh -c 'test -f internal/chart/offline/g7.sh || exit 1; o=$(G7_BOUND_MS=1 sh internal/chart/offline/g7.sh 2>&1); s=$?; [ $s -eq 1 ] && printf %s "$o" | grep -q "G7 bound exceeded"'`)
++- [ ] The script times a built binary from exec, never `go run` or a Go benchmark, which would add compile time or miss process start (`sh -c 'test -f internal/chart/offline/g7.sh && ! grep -nE "go (run|test)" internal/chart/offline/g7.sh'`)
+ - [ ] The script takes its module and commit from the record rather than a hard-coded path (`grep -q "g7-module.txt" internal/chart/offline/g7.sh`)
+
+--- 01a24d84-be2e Census the name-dependent branch points against perl 5.42.0, (before)
++++ (after)
+@@ -45,2 +45,2 @@
+ - [ ] The `{` row is not decided by the empty-prototype toggle: it carries `indirect` on and off columns and the `(&…)` column (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/chart -count=1 -run "^TestBranchConstructTableBraceUsesIndirect$" -v 2>&1 | grep -q -- "--- PASS: TestBranchConstructTableBraceUsesIndirect ("'`)
+-- [ ] The census does not pass without its corpus: with `T1_CORPUS` unset the record test does not report PASS (`sh -c '! env -u T1_CORPUS go test ./internal/chart -count=1 -run "^TestBranchCensusRecord$" -v 2>&1 | grep -q -- "--- PASS: TestBranchCensusRecord ("'`)
++- [ ] The census does not pass without its corpus: with `T1_CORPUS` unset the record test does not report PASS (`sh -c 'grep -q "func TestBranchCensusRecord(" internal/chart/*_test.go && ! env -u T1_CORPUS go test ./internal/chart -count=1 -run "^TestBranchCensusRecord$" -v 2>&1 | grep -q -- "--- PASS: TestBranchCensusRecord ("'`)
+
+--- 01a24d84-bea2 Add the lexer's opt-in branching mode, off for RD, with a bo (before)
++++ (after)
+@@ -46,3 +46,3 @@
+ - [ ] The token golden is not empty (`test -s internal/lexer/testdata/mode-off-tokens.golden`)
+-- [ ] The mode-off comparison cannot pass without the corpus: with `T1_CORPUS` unset it does not report PASS (`sh -c '! env -u T1_CORPUS go test ./internal/lexer -count=1 -run "^TestLexerModeOffTokensUnchanged$" -v 2>&1 | grep -q -- "--- PASS: TestLexerModeOffTokensUnchanged ("'`)
++- [ ] The mode-off comparison cannot pass without the corpus: with `T1_CORPUS` unset it does not report PASS (`sh -c 'grep -q "func TestLexerModeOffTokensUnchanged(" internal/lexer/*_test.go && ! env -u T1_CORPUS go test ./internal/lexer -count=1 -run "^TestLexerModeOffTokensUnchanged$" -v 2>&1 | grep -q -- "--- PASS: TestLexerModeOffTokensUnchanged ("'`)
+ - [ ] The zero-value lexer has the mode off (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/lexer -count=1 -run "^TestLexerBranchModeOffByDefault$" -v 2>&1 | grep -q -- "--- PASS: TestLexerBranchModeOffByDefault ("'`)
+
+--- 01a24d84-bebf Build the chart's branching lattice from the lexer's mode, b (before)
++++ (after)
+@@ -35,2 +35,2 @@
+ - [ ] Perl's segmentation check cannot pass on no points: the `points/` directory is non-empty (`sh -c 'test -n "$(ls -A internal/chart/testdata/branching/points 2>/dev/null)"'`)
+-- [ ] The acceptance comparison cannot pass without the corpus: with `T1_CORPUS` unset it does not report PASS (`sh -c '! env -u T1_CORPUS go test ./internal/chart -count=1 -run "^TestChartBranchingAcceptsAsLinear$" -v 2>&1 | grep -q -- "--- PASS: TestChartBranchingAcceptsAsLinear ("'`)
++- [ ] The acceptance comparison cannot pass without the corpus: with `T1_CORPUS` unset it does not report PASS (`sh -c 'grep -q "func TestChartBranchingAcceptsAsLinear(" internal/chart/*_test.go && ! env -u T1_CORPUS go test ./internal/chart -count=1 -run "^TestChartBranchingAcceptsAsLinear$" -v 2>&1 | grep -q -- "--- PASS: TestChartBranchingAcceptsAsLinear ("'`)
+
+--- 01a24d84-bf59 Re-time G7 after branching (before)
++++ (after)
+@@ -26,2 +26,2 @@
+ - [ ] The record keeps chart-m1a-declarations' run beside it, and its last median is the branching one (`sh -c 'f=internal/chart/testdata/m1a/g7-timings.txt; grep -q "^median .* branching=off" "$f" && grep "^median " "$f" | tail -n 1 | grep -q "branching=on"'`)
+-- [ ] The timing can still go red (`sh -c '! G7_BOUND_MS=1 sh internal/chart/offline/g7.sh'`)
++- [ ] The timing can still go red (`sh -c 'test -f internal/chart/offline/g7.sh || exit 1; o=$(G7_BOUND_MS=1 sh internal/chart/offline/g7.sh 2>&1); s=$?; [ $s -eq 1 ] && printf %s "$o" | grep -q "G7 bound exceeded"'`)

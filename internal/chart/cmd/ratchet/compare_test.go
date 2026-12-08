@@ -184,3 +184,26 @@ func TestFormatAndParseRoundTrip(t *testing.T) {
 		t.Fatal("Parse accepted a line without the chart-ratchet: prefix")
 	}
 }
+
+// TestSkipTDTDropsOnlyTheTDTKeys pins skip-tdt: with the tdt keys unmeasured (na), dropping them leaves no
+// regression, while a regression in any other key still reports; and tdtKeyNames is exactly the tdt-* keys printed.
+func TestSkipTDTDropsOnlyTheTDTKeys(t *testing.T) {
+	var want []string
+	for _, k := range keys {
+		if strings.HasPrefix(k, "tdt-") {
+			want = append(want, k)
+		}
+	}
+	if !slices.Equal(tdtKeyNames, want) {
+		t.Fatalf("tdtKeyNames = %q, want the printed tdt-* keys %q", tdtKeyNames, want)
+	}
+	base := []Measure{{"tdt-aligned", "0.99"}, {"tdt-mismatch", "0"}, {"oracle-wrong", "0"}}
+	run := []Measure{{"tdt-aligned", na}, {"tdt-mismatch", na}, {"oracle-wrong", "0"}}
+	if got := Compare(base, withoutTDT(run), nil, ""); len(got) != 0 {
+		t.Errorf("skip-tdt run = %q, want no regression", got)
+	}
+	run[2].Value = "1"
+	if got := Compare(base, withoutTDT(run), nil, ""); len(got) != 1 || !strings.Contains(got[0], "oracle-wrong") {
+		t.Errorf("skip-tdt run with oracle-wrong 1 = %q, want its regression", got)
+	}
+}

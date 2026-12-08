@@ -25,6 +25,11 @@ sub carp  :export (List[Str|Boolean|DualVar|Ref] @message) Boolean;
   return type. `None` means the sub never returns.
 - `;` stands where a definition would have its body.
 
+The shipped files stay within the declarations subset: `sub`, `multi sub`,
+`package` and `our` statements, with typed signatures, returns and
+attributes. The chart's `tpm` grammar (`internal/chart/tpm`) reads that
+subset and refuses a file outside it whole.
+
 [RFC 0001](../../../docs/rfcs/0001-type-libraries.md) is the reference for
 the syntax. Its Design sections cover:
 

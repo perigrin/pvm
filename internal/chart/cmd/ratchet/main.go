@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
 	"tamarou.com/pvm/internal/chart"
 	"tamarou.com/pvm/internal/chart/grammar"
@@ -61,6 +62,8 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "oracle" { // the grading measure alone, per corpus
 		os.Exit(printOracle(g, ref))
 	}
+	// skip-tdt is for CI, which has no tdt fixtures (perigrin, 2026-12-08); README "Mainline".
+	skipTDT := len(os.Args) == 2 && os.Args[1] == "skip-tdt"
 	measured, tab, err := measure(g, ref, os.Stderr)
 	var files []File
 	var srcs map[string][]byte
@@ -83,7 +86,7 @@ func main() {
 	if err == nil {
 		unmapped, err = measureLex(tab, files, in, srcs, measured)
 	}
-	if err == nil {
+	if err == nil && !skipTDT {
 		err = measureTDT(fixturesDir(os.Getenv("TDT_FIXTURES"), defaultTDT), g, tab, files, srcs, measured)
 	}
 	var rises map[string][]string
@@ -118,6 +121,10 @@ func main() {
 		os.Exit(2)
 	}
 	listRises(os.Stderr, string(baseline), ms, rises)
+	if skipTDT {
+		fmt.Fprintf(os.Stderr, "chart-ratchet: skip-tdt: %s not measured and not compared\n", strings.Join(tdtKeyNames, ", "))
+		ms = withoutTDT(ms)
+	}
 	os.Exit(check(ms, unmapped, string(baseline), string(known), os.Stderr))
 }
 
