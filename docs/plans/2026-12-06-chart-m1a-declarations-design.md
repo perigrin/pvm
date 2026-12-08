@@ -6,6 +6,8 @@
 
 **Follows:** `2026-12-06-chart-replaces-rd-design.md` (the umbrella, accepted at `0664278b`, revision 5), whose §5 makes each milestone its own decision. M1 Bridge is split in two. perigrin: "Nope that looks right I think". This is **M1a, Declarations**. M1b, Lowering (`lower` reading the chart's tree, `psc`'s parser switch, chart refusal codes for `psc check`), is a later decision.
 
+**Amended by:** `2026-12-08-chart-m1a-tpm-grammar-amendment.md` (§4.1's reason, §5.1, §7's RFC 0001 line: the `.tpm` grammar extends perly's).
+
 ## 1. Intent
 
 Today the chart's accuracy, 8,524 sites matching perl, rests on RD: the ratchet parses each file with RD first and hands the chart RD's imports and library operators (`forest.Scope{Imports: parse.Imports(rd), LibraryOperators: parse.LibraryOperators(rd)}`, `internal/chart/cmd/ratchet/oracle.go`). The chart's builtin and operator classes and its precedence are hand-kept in `grammar/perly.go`. And `.tpm` files are read only by RD's parser in typed mode.
