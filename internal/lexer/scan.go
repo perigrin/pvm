@@ -1184,6 +1184,14 @@ func scanOperatorName(l *lexer) bool {
 		l.emit(Word, start)
 		return true
 	}
+	// A file test is one name, `sub -e :prefix ...`, as scanFileTest reads it
+	// in code: one letter of the 27 and no word byte after it.
+	if end := l.pos + 2; end <= len(l.src) && IsFileTest(string(l.src[l.pos:end])) && (end == len(l.src) || !isWordByte(l.src[end])) {
+		start := l.pos
+		l.pos = end
+		l.emit(Word, start)
+		return true
+	}
 	for _, ops := range [][]string{positionalOps, bitwiseStringOps, operators} {
 		for _, op := range ops {
 			if !strings.HasPrefix(string(l.src[l.pos:min(l.pos+len(op), len(l.src))]), op) {

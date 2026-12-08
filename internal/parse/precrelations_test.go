@@ -115,7 +115,8 @@ var perlopTable = []precLevel{
 	{assoc: "left", ops: []string{"*", "/", "%", "x"}},
 	{assoc: "left", ops: []string{"+", "-", "."}},
 	{assoc: "left", ops: []string{"<<", ">>"}},
-	{assoc: "nonassoc"}, // named unary operators
+	// named unary operators, which the file tests are "treated like" regarding precedence (perlop, 5.42.0)
+	{assoc: "nonassoc", ops: []string{"prefix -r", "prefix -w", "prefix -x", "prefix -o", "prefix -R", "prefix -W", "prefix -X", "prefix -O", "prefix -e", "prefix -z", "prefix -s", "prefix -f", "prefix -d", "prefix -l", "prefix -p", "prefix -S", "prefix -b", "prefix -c", "prefix -t", "prefix -u", "prefix -g", "prefix -k", "prefix -T", "prefix -B", "prefix -M", "prefix -A", "prefix -C"}},
 	// perlop gives isa a nonassoc row of its own above this one; perl does not. It shares the relational level
 	// (perly.y's `%left CHRELOP NCRELOP`) and does not chain, measured on 5.42.0 and 5.44.0
 	// (TestIsaPrecedenceMatchesPerl), so it is here, as <=> and ~~ are in the equality row.
