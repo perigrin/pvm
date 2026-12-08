@@ -1992,7 +1992,20 @@ for the levels it classes no operator at, each anchored at the first
 operator named (perigrin, "Add the facts to CORE.tpm (Recommended)"). `CORE.tpm`'s relations alone leave `,` and `not` unordered: the
 named-unary, list-operator and term levels are perly.y's rows, which the
 grammar anchors by relation to `CORE.tpm`'s operators (`tpm.ShapeLevels`), as
-RD's `shapeRelations` does. `TestTPMLevelOrderMatchesRD` holds the order
+RD's `shapeRelations` does. `tpm.ShapeLevels` names the named-unary level by
+`defined`, a named unary `CORE.tpm` declares `:unary`, so a relation may name
+that level as one may in RD, where every named unary names its level.
+`CORE.tpm`'s 27 file tests, perl 5.42.0's `-r -w -x -o -R -W -X -O -e -z -s
+-f -d -l -p -S -b -c -t -u -g -k -T -B -M -A -C`, are `:prefix` operators
+stating `:equiv(defined)` (decision §5.3): toke.c lexes each as `FTST` and
+returns it as `UNIOP`, so it binds as a named unary does, `-e $x << 1` being
+`-e ($x << 1)` and `-e $x < 1` `(-e $x) < 1` (Deparse, perl 5.42.0). The typed
+lexer reads `sub -e` as one name, as it reads a file test in code: one of the
+27 letters with no word byte after it, so `sub -foo` names nothing and the file
+is refused. A file test's spelling is not `-`'s, so `-` keeps its own infix and
+prefix lines (`TestCOREDeclaresFileTestsPrefix`, `TestCOREFileTestLettersExact`,
+`TestCOREFileTestsDoNotShadowMinus`, `TestCORENonFileTestDashWordUnclassed`).
+`TestTPMLevelOrderMatchesRD` holds the order
 `CORE.tpm` derives to RD's binding powers (`parse.InfixInfo`): operators in
 one level share a power, a tighter level has a higher one, the associativity
 of each level holding one is RD's, and between two levels holding an infix or postfix
