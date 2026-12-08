@@ -1,17 +1,20 @@
 # Assessment: M1a amendment, the `.tpm` grammar extends perly's
 
-**Subject:** `docs/plans/2026-12-08-chart-m1a-tpm-grammar-amendment.md`. Round 1 read revision 1 (`00aa91bf`); round 2 read revision 2 (`2a62246f`); round 3 read revision 3 (`13d1ed35`); round 4 read revision 4 (`51491d50`); round 5 read revision 5 (`5b632d4f`); round 6 read revision 6 (`597a270b`); round 7 reads revision 7 (`6c3a694d`).
+**Subject:** `docs/plans/2026-12-08-chart-m1a-tpm-grammar-amendment.md`. Round 1 read revision 1 (`00aa91bf`); round 2 read revision 2 (`2a62246f`); round 3 read revision 3 (`13d1ed35`); round 4 read revision 4 (`51491d50`); round 5 read revision 5 (`5b632d4f`); round 6 read revision 6 (`597a270b`); round 7 read revision 7 (`6c3a694d`).
 
-**Outcome:** in progress. Round 1: P1 and P2 **modify**. Round 2: P1 and P2 **accept**, P3 (fresh) **modify** on one blocking finding (B7). Round 3: P1 and P2 **accept**; P3 **modify**, holding B7 (the row's "What it is" cell); P4 (fresh) **modify** on B8, the same cell. Round 4: P3 **accept**, releasing B7; P4 released B8; P1, P2 and P4 **modify**, promoting R31 (P4 also R22/R32); P5 (fresh) **modify** on B9. Round 5: P1, P2, P3 and P6 (fresh) **accept**; P4 and P5 **modify**, promoting R35; R31, R22/R32 and B9 released. Round 6 (P4, P5, P6 resumed; P7 fresh; P1 to P3, holding nothing, not resumed to save usage): P5, P6 and P7 **accept**; P4 **modify**, promoting R39; R35 released.
+**Outcome: accept, at revision 7 (`6c3a694d`), the fixed point of round 7.** No blocking finding is held; round 7's fresh reader (P8) raised none; the resumed participants (P4, P7) promoted none. Every participant's last recommendation is accept.
 
-**Session.** A short pass, at perigrin's direction to lower expensive-model usage ("let's lower our fable usage"). Participants run on `opus`, not `fable` as `crochet:assess` names. The author of the subject (the orchestrating session) drafts this ledger. It holds no finding and releases none; participants confirm it. `paad:pushback` (Step 0.5) was not run, for the same reason.
+**History.** Round 1: P1 and P2 **modify**. Round 2: P1 and P2 **accept**, P3 (fresh) **modify** on one blocking finding (B7). Round 3: P1 and P2 **accept**; P3 **modify**, holding B7 (the row's "What it is" cell); P4 (fresh) **modify** on B8, the same cell. Round 4: P3 **accept**, releasing B7; P4 released B8; P1, P2 and P4 **modify**, promoting R31 (P4 also R22/R32); P5 (fresh) **modify** on B9. Round 5: P1, P2, P3 and P6 (fresh) **accept**; P4 and P5 **modify**, promoting R35; R31, R22/R32 and B9 released. Round 6 (P4, P5, P6 resumed; P7 fresh; P1 to P3, holding nothing, not resumed to save usage): P5, P6 and P7 **accept**; P4 **modify**, promoting R39; R35 released. Round 7 (P4 and P7 resumed; P8 fresh; the others, holding nothing, not resumed): P4, P7 and P8 **accept**; R39 released.
+
+**Session.** Asked for as a short pass, it ran seven rounds, past the point (round three) where `crochet:discernment` says a minute should say a session is still raising blockers. It was run at perigrin's direction to lower expensive-model usage ("let's lower our fable usage"). Participants run on `opus`, not `fable` as `crochet:assess` names. The author of the subject (the orchestrating session) drafts this ledger. It holds no finding and releases none; participants confirm it. `paad:pushback` (Step 0.5) was not run, for the same reason.
 
 | Participant | Lens | Round 1 |
 |---|---|---|
 | P1 | codebase and architecture feasibility of the bootstrap | modify (`chart-m1a-tpm-grammar-amendment/r1-P1.md`); round 2 accept (`r2-P1.md`) |
 | P2 | consistency with decisions in force and with the chain | modify (`chart-m1a-tpm-grammar-amendment/r1-P2.md`); round 2 accept (`r2-P2.md`) |
 | P3 | fresh reader, round 2 | modify (`chart-m1a-tpm-grammar-amendment/r2-P3.md`); round 3 modify (`r3-P3.md`) |
-| P7 | fresh reader, round 6 | accept (`chart-m1a-tpm-grammar-amendment/r6-P7.md`) |
+| P8 | fresh reader, round 7 | accept (`chart-m1a-tpm-grammar-amendment/r7-P8.md`) |
+| P7 | fresh reader, round 6 | accept (`chart-m1a-tpm-grammar-amendment/r6-P7.md`); round 7 accept (`r7-P7.md`) |
 | P6 | fresh reader, round 5 | accept (`chart-m1a-tpm-grammar-amendment/r5-P6.md`) |
 | P5 | fresh reader, round 4 | modify (`chart-m1a-tpm-grammar-amendment/r4-P5.md`) |
 | P4 | fresh reader, round 3 | modify (`chart-m1a-tpm-grammar-amendment/r3-P4.md`); read the worktree copy before being pinned to `13d1ed35`, and confirmed by `git diff` that it matched |
@@ -70,7 +73,7 @@
 | R37 | P5 (r4 5) | 4 | residual | §1 | `infixBP` is on A3's branch (perigrin/pvm#729), not in this revision's tree | `internal/chart/tpm/defaults.go` on `chart/m1a-tpm-facts` | recorded | — |
 
 | R38 | P1 (r5 N8) | 5 | residual | §2.2 | "the cycle §4.1 avoided" now refers to the pre-amendment §4.1 | — | wording | — |
-| R39 | P6 (r5 2) | 5 | residual, promoted to blocking at round 6 by P4 | §2.1 | "judges precedence only for tables whose rules equal perly's" is true of the derived form only; the explicit form judges any tables, and §2.1's next sentence relies on it | `recognize/judge.go` `JudgesAsNew`; `forest/judged_test.go` | answered in rev 7; held until P4 releases | 6c3a694d |
+| R39 | P6 (r5 2) | 5 | residual, promoted to blocking at round 6 by P4 | §2.1 | "judges precedence only for tables whose rules equal perly's" is true of the derived form only; the explicit form judges any tables, and §2.1's next sentence relies on it | `recognize/judge.go` `JudgesAsNew`; `forest/judged_test.go` | answered in rev 7; released round 7 by P4 | 6c3a694d |
 | R40 | P6 (r5 3) | 5 | residual | §2.1 | K9 named only the typed `our` word; operator-spelled sub names are not K9's | README K9 paragraph | wording | — |
 | R41 | P6 (r5 6) | 5 | residual | §2.3 | the 4.87 s breakdown and "about 2 s" are cited to round 1's probe, not to the tree | `r1-P1.md` | recorded | — |
 
@@ -81,8 +84,21 @@
 | R46 | P7 (r6 5) | 6 | residual | §2.1 | `lex.Map` classes tokens the lexer has segmented; operator-spelled sub names need the typed tokenizer beneath it | `tpm/tokens.go` `mapTokens` | to A3, with R11 and R20 | — |
 | R47 | P7 (r6 6, 7) | 6 | residual | M1a §8, umbrella §9; §1 | duplicates R19/R34 and R37 | — | recorded | — |
 
+| R48 | P8 (r7) | 7 | residual | §2.2 row 1 | before the swap the refused rules come from the committed ledger (`ledger.txt`), not `perly.go`'s lists | `grammar/refuse.go` | wording; to A8 | — |
+| R49 | P8 (r7) | 7 | residual | §2.5 | "a shipped `.tpm` file" where §2.1 refuses any `.tpm` file holding other statements | — | wording; to the RFC 0001 issue | — |
+| R50 | P8 (r7) | 7 | residual | §2.1 | the zero-width `;` and feature handling change under `lex.Map`'s mapping | `tpm/tokens.go` | to A3, with R46 | — |
+
 **Pattern.** Every blocking finding from round 2 to round 4 (B7, B8, B9, R31, R22) was a sentence that a partial replacement left behind, or a sentence a replacement made false. Revision 5 replaces M1a §4.1 whole rather than in parts. Round 5's one blocker (R35) was the replacement's own sentence, stating one bootstrap phase where §2.2 has two. Round 6's (R39) was a claim about the engine, unchanged since revision 2 and read past by five readers before P6 raised it as residual.
 
 ## Chain
 
 What refinement edits, from R6 and R21. A3 is redone on the extended grammar. Its hand-written default reader, `infixBP` and `TestTPMReadsNoPerlyClasses` go. In their place: a test that the `.tpm` grammar's rules include perly's; a test that reading `CORE.tpm` never calls the class-and-precedence generator; and a test that the `.tpm` recognizer judges precedence. The generated default-shape differential stays. The RFC 0001 issue writes §2.5's wording, and its `declarations subset` grep changes to match. A7 is unchanged. A8 adds the committed derivation, its loader and its fixed-point check (with a mutation proof, R4), and switches the `.tpm` reader to it. A9 embeds the `.tpm` grammar's tables, judgement and committed derivation beside perly's, within G7. The first committed derivation is written before `perly.go`'s lists are deleted, and A2's separate token mapper (`tpm/tokens.go`) goes (R30). Further edits: the milestone's RFC criterion, File Structure and Non-goals lines; the F4 issue (the lexer's own tables fall outside §2.2's bootstrap); the README close-out issue; G7's per-file recognition cost; A2's done criterion, which goes red; and A3's package doc and `internal/chart/README.md`, which quote the withdrawn phrase.
+
+## Weaknesses of this session, recorded
+
+- Participants ran on `opus`, not `fable`, at perigrin's direction to lower expensive-model usage.
+- `paad:pushback` was not run.
+- The author drafted this ledger. Participants confirmed their own rows round by round through their reports; nobody confirmed the minute as a whole.
+- From round 6, participants holding nothing were not resumed. Round 7's convergence rests on P4 and P7 (resumed) and P8 (fresh); P1, P2, P3, P5 and P6 last read revision 5 or 6, and each recommended accept then.
+- Revision 4 was committed while P4 was reading revision 3 from the worktree; P4 was then pinned to `13d1ed35` and confirmed by `git diff` that what it had read matched.
+- R45, a residual, was answered in the subject by an equal-length correction of a false phrase.
