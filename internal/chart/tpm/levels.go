@@ -60,7 +60,8 @@ type Level struct {
 // order two levels, which are sorted topologically. A relation names the infix operator of its spelling where there is
 // one, and otherwise the prefix, postfix, named or shape one. A relation naming no operator in ops, relations forming a
 // cycle, a level related to nothing, two levels left unordered, and two associativities in one level, save nonassoc in
-// a chain_na level (perlop's "chain/na": `<=>` in `==`'s), are errors naming the operators: no order is guessed.
+// a level that chains, declared before or after its stater (`isa` in `<`'s chained level, `<=>` in `==`'s chain_na),
+// are errors naming the operators: no order is guessed.
 func Levels(ops []Operator) ([]Level, error) {
 	type key = [2]string
 	var keys []key
@@ -150,8 +151,8 @@ func Levels(ops []Operator) ([]Level, error) {
 		}
 		i := index[key{op.Name, op.Fixity}]
 		l := levels[find(i)]
-		if l.Assoc == "chain_na" && op.Assoc == "nonassoc" || l.Assoc == "nonassoc" && op.Assoc == "chain_na" {
-			if op.Assoc == "chain_na" {
+		if chaining[l.Assoc] && op.Assoc == "nonassoc" || l.Assoc == "nonassoc" && chaining[op.Assoc] {
+			if chaining[op.Assoc] {
 				l.Assoc, stated[find(i)] = op.Assoc, label(i)
 			}
 			continue
@@ -223,4 +224,33 @@ func inCycle(remaining []int, looser map[int][]int) []int {
 		}
 		remaining = kept
 	}
+}
+
+// chaining are the associativities of a level that chains, which may hold operators stating nonassoc: perly.y's CHRELOP
+// beside NCRELOP (`<` and `isa`) and CHEQOP beside NCEQOP (`==` and `<=>`) (M1a isa amendment §2.2).
+var chaining = map[string]bool{"chained": true, "chain_na": true}
+
+// LibraryLevels is Levels over CORE.tpm's operators, core, and a library's, library, refusing a library operator that
+// states nonassoc in a level that chains, with a reason naming it: that exception is CORE.tpm's (perigrin, "CORE.tpm
+// only (Recommended)"), as in RD's library reader.
+func LibraryLevels(core, library []Operator) ([]Level, error) {
+	levels, err := Levels(slices.Concat(core, library))
+	if err != nil {
+		return nil, err
+	}
+	for _, op := range library {
+		if op.Assoc != "nonassoc" {
+			continue
+		}
+		label := op.Name
+		if op.Fixity != "infix" && op.Fixity != "named" {
+			label = op.Fixity + " " + op.Name
+		}
+		for _, l := range levels {
+			if chaining[l.Assoc] && slices.Contains(l.Ops, label) {
+				return nil, fmt.Errorf("sub %s: :assoc(nonassoc) in a %s level; only CORE.tpm states nonassoc in a level that chains", op.Name, l.Assoc)
+			}
+		}
+	}
+	return levels, nil
 }

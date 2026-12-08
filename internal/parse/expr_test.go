@@ -32,8 +32,10 @@ func TestPrecedenceTableComplete(t *testing.T) {
 	// three are prefix or statement forms handled elsewhere (2, 7, 20), so
 	// the infix table holds the remaining three: .. ... ++ --. isa is not
 	// among them: perly.y declares it %left as an NCRELOP on the relational
-	// level, and `$x isa Foo isa Bar` is refused by the non-chaining rule
-	// (TestIsaPrecedenceMatchesPerl), not by an associativity.
+	// level. CORE.tpm states it :assoc(nonassoc) inside that chained level,
+	// which keeps its associativity, so RD reads isa as left there and
+	// refuses `$x isa Foo isa Bar` by the non-chaining rule, cmpClasses
+	// (TestIsaPrecedenceMatchesPerl).
 	want := "++ -- .. ..."
 	if got := strings.Join(parse.NonassocOperators(), " "); got != want {
 		t.Errorf("nonassoc infix operators = %s, want %s", got, want)

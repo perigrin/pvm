@@ -73,8 +73,9 @@ var classAnchors = map[string]string{
 }
 
 // assocs are the associativities `:assoc(...)` may state, perlop's:
-// `chained` for `<` and its row, `chain_na` for `==` and its, whose
-// non-chaining operators, `<=>`, `cmp` and `~~`, state `nonassoc`.
+// `chained` for `<` and its row, whose non-chaining `isa` states
+// `nonassoc`, and `chain_na` for `==` and its, whose non-chaining `<=>`,
+// `cmp` and `~~` do.
 var assocs = map[string]bool{"left": true, "right": true, "nonassoc": true, "chained": true, "chain_na": true}
 
 // operatorArity is how many operands each fixity takes.
@@ -182,11 +183,17 @@ func operatorOf(name string, attrs []string, sig types.Signature) (operatorDecl,
 	return operatorDecl{name: name, fixity: fixity, class: class, sig: sig}, nil
 }
 
+// chaining are the associativities of a level that chains, which may hold
+// operators stating nonassoc (M1a isa amendment §2.2).
+var chaining = map[string]bool{"chained": true, "chain_na": true}
+
 // chainNA reports whether a level stating level and an operator in it stating
-// op are perlop's "chain/na": `==` chain_na and `<=>` nonassoc, either way
-// round. The level is chain_na, its chaining operators chaining.
+// op are a chaining level and a non-chaining operator in it, either way
+// round: `<` chained and `isa` nonassoc, perly.y's CHRELOP and NCRELOP, or
+// `==` chain_na and `<=>` nonassoc, CHEQOP and NCEQOP. The level keeps its
+// chaining associativity; which of its operators chain is cmpClasses'.
 func chainNA(level, op string) bool {
-	return level == "chain_na" && op == "nonassoc" || level == "nonassoc" && op == "chain_na"
+	return chaining[level] && op == "nonassoc" || level == "nonassoc" && chaining[op]
 }
 
 // inCycle is remaining, the levels a topological sort is left with, less
@@ -222,8 +229,8 @@ type precLevel struct {
 // is binary `+`, and otherwise the prefix or postfix one. Relations that
 // form a cycle, leave a level related to nothing, or leave two levels
 // unordered derive no order and are an error naming the operators, as are
-// two associativities stated in one level, save `nonassoc` in a `chain_na`
-// level, perlop's "chain/na", which holds both.
+// two associativities stated in one level, save `nonassoc` in a level that
+// chains, `chained` or `chain_na`, declared before or after its stater.
 func precedenceOrder(ops []operatorDecl) ([]precLevel, error) {
 	type key = [2]string
 	var keys []key
@@ -308,7 +315,7 @@ func precedenceOrder(ops []operatorDecl) ([]precLevel, error) {
 		i := index[key{op.name, op.fixity}]
 		l := levels[find(i)]
 		if chainNA(l.assoc, op.assoc) {
-			if op.assoc == "chain_na" {
+			if chaining[op.assoc] {
 				l.assoc, stated[find(i)] = op.assoc, label(i)
 			}
 			continue
@@ -506,6 +513,16 @@ func libraryInfix(ops []operatorDecl) (map[string]OpInfo, error) {
 	order, err := precedenceOrder(slices.Concat(coreOrderDecls, ops))
 	if err != nil {
 		return nil, err
+	}
+	// Only CORE.tpm states nonassoc in a level that chains (perigrin,
+	// "CORE.tpm only (Recommended)"): cmpClasses keys non-chaining by
+	// spelling, so a library's would read as left-associative.
+	for _, op := range ops {
+		for _, l := range order {
+			if op.assoc == "nonassoc" && chaining[l.assoc] && slices.Contains(l.ops, op.name) {
+				return nil, fmt.Errorf("sub %s: :assoc(nonassoc) in a %s level; only CORE.tpm states nonassoc in a level that chains", op.name, l.assoc)
+			}
+		}
 	}
 	powerOf := func(l precLevel) (int, bool) {
 		for _, op := range l.ops {

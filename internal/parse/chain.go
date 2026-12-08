@@ -102,9 +102,10 @@ func (p *parser) parseComparison(left *Node, op OpInfo, cls cmpClass, minBP int)
 	p.advanceTo(tok)
 	right := p.operand(op.BP, tok)
 
-	// Reject, the other way round: `isa` binds tighter than `<` (perlop,
-	// CORE.tpm), so `$a < $b isa Foo` reads `$b isa Foo` as the right
-	// operand. perly.y has them at one level, and refuses it as it refuses
+	// Reject, the other way round: `$a < $b isa Foo` can read `$b isa Foo`
+	// as the right operand, which perlop's table, with `isa` in a row of its
+	// own, allows. perly.y and CORE.tpm have them at one level, where `isa`
+	// does not chain (NCRELOP), and perl refuses it as it refuses
 	// `$x isa Foo < 1`.
 	if isComparison(right) && sameLevel(comparisonClass(right), cls) {
 		return p.refuseComparison(left)
