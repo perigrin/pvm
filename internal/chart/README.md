@@ -1906,7 +1906,19 @@ declare, and the relations a named operator states (goto's `:equiv(=)`). The
 file holds the errors and warnings. A statement with more than one derivation
 is an error, never a reading picked silently, and so is a signature whose `(`
 touches an attribute's name, which perl reads as that attribute's arguments
-(`sub f :x(Int $y) Int;`).
+(`sub f :x(Int $y) Int;`). An error drops the fact it is about, as RD's
+`readDeclaration` does: a sub whose signature is in error, the touching `(`
+among them, states nothing, neither signature, prototype nor export; a bad
+relation, or `:unary`, `:listop` or `:context` with no signature after it,
+drops the signature the sub would derive while its prototype and export mark
+stand. The reader makes every error-only check `readDeclaration` makes on
+input inside the subset: the scalar-lvalue check on a `\$` parameter's
+default, the order of perl 5.44's named parameters (`:$x`), a lone `:` in a
+signature, the three `:unary`, `:listop` and `:context` checks above, and an
+`our` naming an export list (`@EXPORT`, `@EXPORT_OK`, `%EXPORT_TAGS`).
+`tpm/derive.go` is a copy of RD's `internal/parse/derive.go`, ruled "Accept
+copy until RD goes (Recommended)" (2026-12-07); the differential catches the
+two drifting.
 
 **Levels.** `tpm.Levels(ops)` (`tpm/levels.go`) derives the precedence order,
 tightest first, from operators' relations, as RD's `precedenceOrder` does:
@@ -1928,34 +1940,45 @@ operator there are as many levels as RD has.
 `parse_test`, reading RD through `export_test.go`) reads all 55 shipped files
 with both readers and compares every field of `moduleFacts` a declaration
 fills: signatures, operators, relations, variables, exports, defaults, tags,
-prototypes, declared syntax, `declared`, errors and warnings. It holds the
-fields outside that list empty on RD's side (packages, globs, opaque, dynamic,
-builder), but for loadsXS, which RD sets on `DynaLoader.tpm` and
-`XSLoader.tpm` alone: its `readDynamic` reads their declared `bootstrap` and
-`bootstrap_inherit` as calls that load C. No import reads it there, since every
-name they export is a sub with a prototype, and the chart states no such fact. Every difference is a line of
+prototypes, declared syntax, `declared`, loadsXS, errors and warnings. It holds
+the fields outside that list empty on RD's side (packages, globs, opaque,
+dynamic, builder). loadsXS is a listed, ruled difference: RD sets it on
+`DynaLoader.tpm` and `XSLoader.tpm`, its `readDynamic` reading their declared
+`bootstrap` and `bootstrap_inherit` as calls that load C, and the chart states
+no such fact; perigrin ruled the two lines "Accept as difference
+(Recommended)" (2026-12-07). It also reads the error corpus,
+`internal/parse/testdata/tpm-errors/`, deliberately bad files covering
+`readDeclaration`'s error checks (perigrin, "Add an error corpus",
+2026-12-07), and compares every field there too; a corpus file named
+`refused-*.tpm` holds a check outside the subset, which the chart must refuse
+whole and RD must report as an error. Every difference is a line of
 `internal/parse/testdata/tpm-differences.txt` with its file, field, both values
 and perigrin's ruling quoted; a fixed one leaves the file, and a listed one
 the run no longer produces fails the test, so the list cannot go stale.
 `TestTPMDifferentialBothSidesNonEmpty` keeps it from passing on two empty
 sides: each fact field is non-empty somewhere on both, over at least 55
-files. Errors and warnings are compared but are empty on both sides, since
-every shipped file reads cleanly. The differential retires with RD in M6.
+files, and since every shipped file reads cleanly, errors and warnings are
+held non-empty on both sides over the error corpus instead. The differential
+retires with RD in M6.
 
 **The subset.** The grammar covers the four statement forms the shipped files
 use: `sub`, `multi sub`, `package` and `our`. A `sub` takes attributes
 (`:export`, `:infix(ADD)`, `:tighter(<<)`, `:prototype($;)`, …), a typed
-signature, an optional invocant (`Str $class:`), defaults, and a return type;
+signature, an optional invocant (`Str $class:`), named parameters (`:$x`),
+defaults, and a return type;
 its name may be an operator spelling (`sub <<`, `sub /`, `sub x`, `sub ...`),
 which the typed lexer gives as a word. A default value is a balanced run of
-tokens, with `? :` the only structure it reads. It needs no operator table, so
+tokens, with `? :` the only structure it reads. An operator spelled inside an
+attribute's arguments, `:equiv(<=>)`, is outside the subset and refuses the
+file whole until the full grammar exists: perigrin ruled the loud refusal
+"Accept loud refusal (Recommended)" (2026-12-07). It needs no operator table, so
 it reads `CORE.tpm` before any table exists, and it never calls
 `grammar.Generate` nor reads `perly.go`'s classes or precedence.
 
 **The K9 step-rounds.** `grammar.Generate` refuses rules without a
 `perly.y:<line>` citation (`refuseCitations`), so `tpm` builds its tables with
 `grammar.BuildTables` and fills the terminal sets itself
-(`Tables.FillTerminalSets`); they build in well under a millisecond, so
+(`Tables.FillTerminalSets`); they build in under a millisecond, so
 nothing is embedded. `lex.Map` drops a word after `our` that names a stash
 already made (`typedClass`), so `our IO::Handle $x;` after
 `package IO::Handle;` would lose its type; the `.tpm` mapping is its own and
