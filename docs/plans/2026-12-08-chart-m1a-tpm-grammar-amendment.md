@@ -1,6 +1,6 @@
 # M1a amendment: the `.tpm` grammar extends perly's
 
-**Status:** proposed, 2026-12-08, revision 6.
+**Status:** proposed, 2026-12-08, revision 7.
 
 **Amends:** `2026-12-06-chart-m1a-declarations-design.md` (accepted at `64420d21`, revision 4): §4.1 whole, §5.1, §6's first non-goal and §7's RFC 0001 line. And `2026-12-06-chart-replaces-rd-design.md` (accepted at `0664278b`): §5's paragraph "What parses `.tpm`", its sentences on a second grammar and on not depending on the tables generated from `CORE.tpm`. Each replacement is in §2. Nothing else in either changes.
 
@@ -16,9 +16,9 @@ The chart already reads every one of those forms in code. If the `.tpm` grammar 
 
 ### 2.1 The `.tpm` grammar (replaces M1a §5.1)
 
-The `.tpm` grammar is perly's rules plus what declarations add: typed signature parameters, return types, `multi sub`, typed `our`, subs named by operator spelling (`sub + …`) and the RFC 0001 attributes (`:infix(ADD)`, `:tighter(<<)`, `:prototype($;)`, …). These come in as added rules and added alternatives. No rule of perly's is edited for the `.tpm` grammar alone. It runs on the chart's engine. Today the engine judges precedence only for tables whose rules equal perly's (`recognize/judge.go`, `deriveJudgement`). The `.tpm` grammar is judged with perly's levels and rule precedences given to it explicitly, so a default groups as it does in code. Its token mapping is `lex.Map`'s, adjusted for what declarations add (K9: the typed `our` word naming a stash, subs named by operator spelling), not a separate mapper. Its fact reader remains its own.
+The `.tpm` grammar is perly's rules plus what declarations add: typed signature parameters, return types, `multi sub`, typed `our`, subs named by operator spelling (`sub + …`) and the RFC 0001 attributes (`:infix(ADD)`, `:tighter(<<)`, `:prototype($;)`, …). These come in as added rules and added alternatives. No rule of perly's is edited for the `.tpm` grammar alone. It runs on the chart's engine. Today the engine's derived judgement covers only tables whose rules equal perly's (`recognize/judge.go`, `deriveJudgement`); its explicit form takes the precedence it is given. The `.tpm` grammar is judged with perly's levels and rule precedences given to it explicitly, so a default groups as it does in code. Its token mapping is `lex.Map`'s, adjusted for what declarations add (K9: the typed `our` word naming a stash, subs named by operator spelling), not a separate mapper. Its fact reader remains its own.
 
-**What a `.tpm` file may say is unchanged.** The fact reader accepts the four statement forms §4.1 names (`sub`, `multi sub`, `package`, `our`) and refuses a file holding any other statement, as it does today (my call). The grammar's extent widens; the extent of a `.tpm` file does not.
+**What a `.tpm` file may say is unchanged.** The fact reader accepts the four statement forms §4.1 names (`sub`, `multi sub`, `package`, `our`) and refuses a file holding any other statement, as the `.tpm` reader does today (my call). The grammar's extent widens; the extent of a `.tpm` file does not.
 
 ### 2.2 Where perly's classes and precedence come from: the bootstrap
 
