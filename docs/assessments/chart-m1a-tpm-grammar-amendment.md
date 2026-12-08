@@ -1,28 +1,29 @@
 # Assessment: M1a amendment, the `.tpm` grammar extends perly's
 
-**Subject:** `docs/plans/2026-12-08-chart-m1a-tpm-grammar-amendment.md`. Round 1 read revision 1 (`00aa91bf`); round 2 reads revision 2 (`2a62246f`).
+**Subject:** `docs/plans/2026-12-08-chart-m1a-tpm-grammar-amendment.md`. Round 1 read revision 1 (`00aa91bf`); round 2 read revision 2 (`2a62246f`); round 3 reads revision 3.
 
-**Outcome:** in progress. Round 1: both participants recommend **modify**.
+**Outcome:** in progress. Round 1: P1 and P2 **modify**. Round 2: P1 and P2 **accept**, P3 (fresh) **modify** on one blocking finding (B7).
 
 **Session.** A short pass, at perigrin's direction to lower expensive-model usage ("let's lower our fable usage"). Participants run on `opus`, not `fable` as `crochet:assess` names. The author of the subject (the orchestrating session) drafts this ledger. It holds no finding and releases none; participants confirm it. `paad:pushback` (Step 0.5) was not run, for the same reason.
 
 | Participant | Lens | Round 1 |
 |---|---|---|
-| P1 | codebase and architecture feasibility of the bootstrap | modify (`chart-m1a-tpm-grammar-amendment/r1-P1.md`) |
-| P2 | consistency with decisions in force and with the chain | modify (`chart-m1a-tpm-grammar-amendment/r1-P2.md`) |
+| P1 | codebase and architecture feasibility of the bootstrap | modify (`chart-m1a-tpm-grammar-amendment/r1-P1.md`); round 2 accept (`r2-P1.md`) |
+| P2 | consistency with decisions in force and with the chain | modify (`chart-m1a-tpm-grammar-amendment/r1-P2.md`); round 2 accept (`r2-P2.md`) |
+| P3 | fresh reader, round 2 | modify (`chart-m1a-tpm-grammar-amendment/r2-P3.md`) |
 
 ## Ledger
 
 | id | raiser | round | class | section | consequence if it ships | evidence | status | revision |
 |---|---|---|---|---|---|---|---|---|
-| B1 | P2 (2-1) | 1 | blocking | header, §2.1, §2.2 | umbrella §5 says "not an extension of perly.y's" and "must not depend on the tables it generates from CORE.tpm"; two accepted documents contradict | umbrella §5; rulings K3 = D1 | answered in rev 2 (§2.6, header, umbrella back-link); held until P2 releases | 2a62246f |
-| B2 | P1 (1-1), P2 (2-2) | 1 | blocking | §2.2 rows 2–3 | the LR(0) tables `make chart-tables` writes hold no precedence and only id-keyed classes; after the swap the reader has nothing to read | `grammar/tables.go` `Files`; `refuse.go` `Committed`; `prectab.buildParsed` | answered in rev 2 (§2.2: a committed derivation of classes, levels, rule precedence and refused rules); held until P1 and P2 release | 2a62246f |
-| B3 | P2 (2-3) | 1 | blocking | §2.1, §1 | the engine judges precedence only for tables equal to perly's, so the extended grammar keeps both groupings | `recognize/judge.go` `deriveJudgement`; P1's probe: `NewJudged` with explicit precedence judges (err nil) | answered in rev 2 (§2.1); held until P2 releases | 2a62246f |
-| B4 | P1 (1-2), P2 (2-4) | 1 | blocking | header; M1a §4.1, §6 | §4.1's reason and §6's non-goal contradict the amendment | M1a §4.1, §6 | answered in rev 2 (§2.4); held until P1 and P2 release | 2a62246f |
-| B5 | P1 (1-3) | 1 | blocking | §1 | the quoted rule is not in §5.1 (it is A2's issue body); not every gate found default forms | M1a §5.1 text; rulings, gates 1–5 | answered in rev 2 (§1); held until P1 releases | 2a62246f |
-| B6 | P1 (1-4) | 1 | blocking | §2.3 | wrong cost named; `Generate` refuses the extended grammar | P1's probe | answered in rev 2 (§2.3); held until P1 releases | 2a62246f |
+| B1 | P2 (2-1) | 1 | blocking | header, §2.1, §2.2 | umbrella §5 says "not an extension of perly.y's" and "must not depend on the tables it generates from CORE.tpm"; two accepted documents contradict | umbrella §5; rulings K3 = D1 | answered in rev 2 (§2.6, header, umbrella back-link); released round 2 by P2 | 2a62246f |
+| B2 | P1 (1-1), P2 (2-2) | 1 | blocking | §2.2 rows 2–3 | the LR(0) tables `make chart-tables` writes hold no precedence and only id-keyed classes; after the swap the reader has nothing to read | `grammar/tables.go` `Files`; `refuse.go` `Committed`; `prectab.buildParsed` | answered in rev 2 (§2.2: a committed derivation of classes, levels, rule precedence and refused rules); released round 2 by P1 and P2 | 2a62246f |
+| B3 | P2 (2-3) | 1 | blocking | §2.1, §1 | the engine judges precedence only for tables equal to perly's, so the extended grammar keeps both groupings | `recognize/judge.go` `deriveJudgement`; P1's probe: `NewJudged` with explicit precedence judges (err nil) | answered in rev 2 (§2.1); released round 2 by P2 | 2a62246f |
+| B4 | P1 (1-2), P2 (2-4) | 1 | blocking | header; M1a §4.1, §6 | §4.1's reason and §6's non-goal contradict the amendment | M1a §4.1, §6 | answered in rev 2 (§2.4); released round 2 by P1 and P2 | 2a62246f |
+| B5 | P1 (1-3) | 1 | blocking | §1 | the quoted rule is not in §5.1 (it is A2's issue body); not every gate found default forms | M1a §5.1 text; rulings, gates 1–5 | answered in rev 2 (§1); released round 2 by P1 | 2a62246f |
+| B6 | P1 (1-4) | 1 | blocking | §2.3 | wrong cost named; `Generate` refuses the extended grammar | P1's probe | answered in rev 2 (§2.3); released round 2 by P1 | 2a62246f |
 | R1 | P1 (1-5) | 1 | residual (promoted in substance by B3) | §2.1 | — | — | absorbed by B3 | 2a62246f |
-| R2 | P1 (1-6) | 1 | residual, blocking if a separate mapper is meant | §2.1 | a separate token mapper moves the second reader down a layer | `lex/lex.go`; A3 `tokens.go` | rev 2 §2.1 says the mapping is `lex.Map`'s, adjusted | 2a62246f |
+| R2 | P1 (1-6) | 1 | residual, blocking if a separate mapper is meant | §2.1 | a separate token mapper moves the second reader down a layer | `lex/lex.go`; A3 `tokens.go` | rev 2 §2.1 says the mapping is `lex.Map`'s, adjusted; released round 2 by P1 | 2a62246f |
 | R3 | P1 (1-7) | 1 | residual | §2.1 | "widened" could mean editing perly's rules; after the swap `Committed()` bundles rules with generated classes; the `.tpm` grammar skips `Generate`'s refusal checks | `perly.go`, `refuse.go` | rev 2 §2.1: added rules and alternatives only. The rest goes to A3 and A8 | — |
 | R4 | P1 (1-8) | 1 | residual | §2.2 | the fixed point passes trivially today (no `CORE.tpm` default uses a derived infix level); needs a mutation proof | grep of `CORE.tpm` defaults | to the issue that adds the fixed-point check | — |
 | R5 | P1 (1-9) | 1 | residual | §2.2, §2.3 | nothing covers corrupt committed files before embedding; the 40 ms budget was set for one table set | K13 | rev 2 §2.2 recovery covers the committed form; the budget goes to the embedding issue (rev 2 drops "40 ms") | — |
@@ -34,3 +35,21 @@
 | R11 | P2 (2-10) | 1 | residual | §2.1 | `internal/lexer` paths beyond the Isolation ruling may be needed | rulings, Isolation | to A3: flag early as a stop to perigrin | — |
 | R12 | P2 (2-11) | 1 | residual | §2.3 | `Generate` refuses the added rules; after the swap `Generate` is the `CORE.tpm` derivation; about 6.7 s per test binary until embedding | `refuse.go` | to A3 and A9 | — |
 | R13 | P2 (2-12) | 1 | residual | old §3 | after the subset ruling is withdrawn, a default the chart reads but RD and perl both refuse is a defect, not a listed difference | "perl's parse is the arbiter" | to A3 | — |
+| B7 | P3 | 2 | blocking | header, §2.4; M1a §4.1 heading and chosen row | §4.1's heading ("declarations only" for the grammar) and the chosen row's "needs no operator table, so it can read CORE.tpm before any table exists" still state the withdrawn rule; `tpm/grammar.go` already quotes it | M1a lines 51, 55; `internal/chart/tpm/grammar.go` | answered in rev 3 (§2.4, header); held until P3 releases | rev 3 |
+| R14 | P1 (r2 N1), P2 (r2 N1) | 2 | residual | header | "perly.y's grammar is not extended" is the minute's gloss on K3 = D1, not perigrin's words; the rulings record should mark the gloss superseded too | rulings, K3 = D1 | to the rulings record at refinement | — |
+| R15 | P1 (r2 N2) | 2 | residual | §2.1 | §2.1 names levels and rule precedences but not the refused rules §2.2 lists; without them refused groupings return in defaults | `prectab.NewPrecedence` | to A3's redo | — |
+| R16 | P1 (r2 N3) | 2 | residual | §2.2, §2.3 | "derivation" names both the committed classes and levels and `recognize.New`'s judgement; committed classes must not be keyed to symbol ids, which shift when rules are added | `symbols.txt` order | to A8 and A9 | — |
+| R17 | P1 (r2 N6) | 2 | residual | §2.2 | no table drift check runs in `make test` before embedding; between deletion and embedding the fixed point has no home | `tables-drift` runs only in the ratchet | to A8: the check arrives with the committed derivation's loader | — |
+| R18 | P2 (r2 N2) | 2 | residual | §2.6 | before the swap the source is `perly.go`'s lists, not a derivation from `CORE.tpm`; cite the umbrella's revision 5 | umbrella header | wording; to the record | — |
+| R19 | P2 (r2 N3), P3 (r2 R3) | 2 | residual | header | M1a §8 and umbrella §9 leave the grammar's form and token mapping to the builder, which §2.1 now decides in part; harmless overlap | M1a §8, umbrella §9 | recorded | — |
+| R20 | P2 (r2 N4) | 2 | residual | §2.1 | the adjusted `lex.Map` must be opt-in, or `.pl` tokens and the ratchet's verdicts move | `lex/lex.go` | to A3 | — |
+| R21 | P2 (r2 N5) | 2 | residual | §3 | the chain list lacks A3's redo, A8's switch step, A9's embedding of the `.tpm` grammar and the RFC issue's grep | rev 1 §3 | carried below under "Chain" | — |
+| R22 | P3 (r2 R1) | 2 | residual | §2.2 | `tokens.txt` holds classes compiled to terminal-id sets, so "hold none of these" invites misreading | `grammar/tables.go` `Files` | wording | — |
+| R23 | P3 (r2 R2) | 2 | residual | §2.2 | a `CORE.tpm` edit the previous derivation cannot read fails with nothing written; the route is a staged two-commit edit | — | to A8 | — |
+| R24 | P3 (r2 R4) | 2 | residual | §1 | the ratchet does not run on `.tpm` defaults; default differences still go through §5.2's differential | M1a §5.2 | recorded | — |
+| R25 | P3 (r2 R5) | 2 | residual | §2.1 | perl's check-time refusals ("must be scalar …") are not grammar and stay with the fact reader | A3 rulings | to A3 | — |
+| R26 | P3 (r2 R6) | 2 | residual | §2.1 | added rules without `%prec` take precedence from their last terminal under explicit judging (`\|` in `Int\|Undef`) | bison default | to A3: a test | — |
+
+## Chain
+
+What refinement edits, from R6 and R21. A3 is redone on the extended grammar. Its hand-written default reader, `infixBP` and `TestTPMReadsNoPerlyClasses` go. In their place: a test that the `.tpm` grammar's rules include perly's; a test that reading `CORE.tpm` never calls the class-and-precedence generator; and a test that the `.tpm` recognizer judges precedence. The generated default-shape differential stays. The RFC 0001 issue writes §2.5's wording, and its `declarations subset` grep changes to match. A7 is unchanged. A8 adds the committed derivation, its loader and its fixed-point check (with a mutation proof, R4), and switches the `.tpm` reader to it. A9 embeds the `.tpm` grammar's tables and judgement beside perly's, within G7. Further edits: the milestone's RFC criterion, File Structure and Non-goals lines; the F4 issue (the lexer's own tables fall outside §2.2's bootstrap); the README close-out issue; G7's per-file recognition cost; A2's done criterion, which goes red; and A3's package doc and `internal/chart/README.md`, which quote the withdrawn phrase.
