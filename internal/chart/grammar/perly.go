@@ -6,6 +6,7 @@ package grammar
 import (
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 
 	"tamarou.com/pvm/internal/lexer"
@@ -1985,6 +1986,26 @@ var wordKeywords = append(slices.Clone(featureKeywords), quoteOpWords...)
 
 // IsFeatureKeyword is whether toke.c reads word as a keyword only with its feature on (featureKeywords).
 func IsFeatureKeyword(word string) bool { return slices.Contains(featureKeywords, word) }
+
+// BuiltinShape is how perlyClasses read word as a builtin with no `(` after it: "niladic" (FUNC0, FUNC0OP), "unary"
+// (UNIOP), "list" (LSTOP, BLKLSTOP), or "" for a word no class names a builtin.
+func BuiltinShape(word string) string { return builtinShapes()[word] }
+
+var builtinShapes = sync.OnceValue(func() map[string]string {
+	shapes := map[string]string{}
+	rank := map[string]int{"list": 1, "unary": 2, "niladic": 3}
+	for _, d := range perlyClasses {
+		k := d.Key
+		if k.Kind == nil || *k.Kind != lexer.Word || k.Text == nil {
+			continue
+		}
+		shape := map[string]string{"FUNC0": "niladic", "FUNC0OP": "niladic", "UNIOP": "unary", "LSTOP": "list", "BLKLSTOP": "list"}[d.Terminal]
+		if shape != "" && rank[shape] > rank[shapes[*k.Text]] {
+			shapes[*k.Text] = shape
+		}
+	}
+	return shapes
+})
 
 // featureReadings are the terminals the feature keywords' own classes give them, which addStatementWords finds.
 var featureReadings = map[string]bool{}

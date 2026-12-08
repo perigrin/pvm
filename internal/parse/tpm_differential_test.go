@@ -57,7 +57,7 @@ func runDifferential(t *testing.T) differentialRun {
 			if !corpus {
 				file = filepath.ToSlash(strings.TrimPrefix(p, root+string(filepath.Separator)))
 			}
-			compare(t, &run, file, src, corpus)
+			compare(&run, file, src, corpus)
 			return nil
 		})
 	}
@@ -71,14 +71,13 @@ func runDifferential(t *testing.T) differentialRun {
 }
 
 // compare runs both readers over one file and adds what they disagree on to run.
-func compare(t *testing.T, run *differentialRun, file string, src []byte, corpus bool) {
-	t.Helper()
+func compare(run *differentialRun, file string, src []byte, corpus bool) {
 	rd := parse.ReadDeclarationFacts(src)
-	// The fields outside K7's list, which a .tpm does not state: checked here rather than assumed. loadsXS is
-	// compared as a fact.
+	// The fields outside K7's list, which a .tpm does not state: checked here rather than assumed, as a difference no
+	// ruling lists. loadsXS is compared as a fact.
 	if len(rd.Packages)+len(rd.Globs) > 0 || rd.Opaque || rd.Dynamic || rd.Builder {
-		t.Errorf("%s: readDeclaration fills a field outside K7's: packages %v, globs %v, opaque %v, dynamic %v, builder %v",
-			file, rd.Packages, rd.Globs, rd.Opaque, rd.Dynamic, rd.Builder)
+		run.differences = append(run.differences, fmt.Sprintf("%s\toutside K7\trd: packages %v, globs %v, opaque %v, dynamic %v, builder %v\tchart: (none)",
+			file, rd.Packages, rd.Globs, rd.Opaque, rd.Dynamic, rd.Builder))
 	}
 	chart, err := tpm.ReadFacts(src)
 	refusedByName := corpus && strings.HasPrefix(filepath.Base(file), "refused-")
@@ -299,12 +298,13 @@ func TestTPMDifferentialAgainstReadDeclaration(t *testing.T) {
 	}
 }
 
-// TestTPMDifferencesListHasNoStaleEntries: a difference the list holds that the run no longer produces fails, so the
-// list cannot go stale.
+// TestTPMDifferencesListHasNoStaleEntries: a difference the list holds that neither the run nor the generated shapes'
+// run (TestTPMDefaultShapesAgainstReadDeclaration) produces fails, so the list cannot go stale.
 func TestTPMDifferencesListHasNoStaleEntries(t *testing.T) {
 	run := runDifferential(t)
+	shapes, _ := shapeRun()
 	for d := range listed(t) {
-		if !slices.Contains(run.differences, d) {
+		if !slices.Contains(run.differences, d) && !slices.Contains(shapes, d) {
 			t.Errorf("stale: %s is listed, and the run no longer produces it", d)
 		}
 	}

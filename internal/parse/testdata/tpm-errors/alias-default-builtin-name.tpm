@@ -1,0 +1,4 @@
+# A `\$` default calling a sub the file declares under a builtin's name. perl 5.42.0 refuses it, "Type of arg 1 to
+# main::f must be scalar (not abs)", as the chart does; readDeclaration exempts a builtin's name and reads it cleanly.
+sub abs;
+sub f (Scalar \$x = abs) Int;

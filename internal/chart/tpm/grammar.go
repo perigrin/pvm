@@ -61,7 +61,8 @@ var rules = []grammar.Rule{
 	rule("pvar", "BACKSLASH", "LPAREN", "VAR", "RPAREN"),
 	rule("pvar", "BACKSLASH", "LPAREN", "VAR", "ASSIGN", "default", "RPAREN"), // List[Str] \(@args = ($_))
 
-	// A default is a balanced run of tokens, read no further than its one ?: (`exists($ENV{HOME}) ? ... : ...`).
+	// A default is a balanced run of tokens, read no further than its one ?: (`exists($ENV{HOME}) ? ... : ...`);
+	// defaults.go reads the run as the expression RD reads.
 	rule("default", "items"),
 	rule("default", "items", "QUESTION", "items", "COLON", "default"),
 	seq("items", "item", grammar.Plus),

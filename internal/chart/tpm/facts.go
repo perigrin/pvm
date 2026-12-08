@@ -446,11 +446,22 @@ func (r *reader) signature(name string, attrs []attr, operator bool, typed *fore
 			}
 		}
 	}
+	// A default is read on to the signature's `)`, as RD's is, and may end only where a parameter does.
+	ends := map[int]bool{}
+	for _, pt := range list {
+		ends[pt.To] = true
+	}
+	read := 0
 	for i, pt := range list {
-		param, err := r.param(pt, i == 0, ps)
+		if pt.From < read {
+			// A default before it read this parameter as part of its expression, as RD's does: `$x = g 1, $y`.
+			continue
+		}
+		param, end, err := r.param(pt, i == 0, ps, sig.To, ends)
 		if err != nil {
 			return s, err
 		}
+		read = end
 		if i == 0 && touching {
 			return s, fmt.Errorf("parameter %s is not followed by `,` or `)`", param.Variable())
 		}
@@ -495,16 +506,27 @@ func (r *reader) signature(name string, attrs []attr, operator bool, typed *fore
 }
 
 // param reads one parameter, `Str $class = __PACKAGE__`, as RD's typedParam does; first for the signature's first.
-func (r *reader) param(t *forest.Tree, first bool, ps *pkgState) (types.Param, error) {
+// Its default is read to no further than limit, the signature's end, and must end at one of ends, where a parameter
+// does; end is where this parameter's reading ended.
+func (r *reader) param(t *forest.Tree, first bool, ps *pkgState, limit int, ends map[int]bool) (p types.Param, end int, err error) {
+	p, end, err = r.paramRead(t, first, ps, limit, ends)
+	if end == 0 {
+		end = t.To
+	}
+	return p, end, err
+}
+
+func (r *reader) paramRead(t *forest.Tree, first bool, ps *pkgState, limit int, ends map[int]bool) (types.Param, int, error) {
 	typ, elem, text := types.Unknown, types.Unknown, ""
 	if pt := r.kid(t, "ptype"); pt != nil && len(pt.Kids) > 0 {
 		var err error
 		if typ, elem, text, err = r.typeOf(pt.Kids[0]); err != nil {
-			return types.Param{}, err
+			return types.Param{}, 0, err
 		}
 	}
 	pv := r.kid(t, "pvar")
 	var v string
+	end := t.To
 	p := types.Param{Type: typ, Element: elem}
 	def := r.kid(t, "default")
 	for i, k := range pv.Kids {
@@ -516,17 +538,17 @@ func (r *reader) param(t *forest.Tree, first bool, ps *pkgState) (types.Param, e
 			if r.tokEnd(k.From) != r.tokStart(pv.Kids[i+1].From) {
 				switch {
 				case text != "":
-					return types.Param{}, fmt.Errorf("type %s names no variable", text)
+					return types.Param{}, 0, fmt.Errorf("type %s names no variable", text)
 				case first:
-					return types.Param{}, errors.New("invocant colon with no parameter before it")
+					return types.Param{}, 0, errors.New("invocant colon with no parameter before it")
 				}
-				return types.Param{}, errors.New(`want a type name, got ":"`)
+				return types.Param{}, 0, errors.New(`want a type name, got ":"`)
 			}
 			p.Named = true
 		case "AMP", "STAR":
 			// A code or glob slot lexes as its sigil and a word; they are one variable only where they touch.
 			if r.tokEnd(k.From) != r.tokStart(pv.Kids[i+1].From) {
-				return types.Param{}, fmt.Errorf("type %s names no variable", text)
+				return types.Param{}, 0, fmt.Errorf("type %s names no variable", text)
 			}
 			v = r.text(k) + r.text(pv.Kids[i+1])
 		case "BACKSLASH":
@@ -539,7 +561,7 @@ func (r *reader) param(t *forest.Tree, first bool, ps *pkgState) (types.Param, e
 	}
 	p.Sigil, p.Name = v[0], v[1:]
 	if p.AliasEach && p.Sigil != '@' {
-		return types.Param{}, fmt.Errorf(`list form \( holds %q; it holds an array, as in \(@args)`, v)
+		return types.Param{}, 0, fmt.Errorf(`list form \( holds %q; it holds an array, as in \(@args)`, v)
 	}
 	slurpy := p.Slurpy()
 	// A type including Void may be absent with no default; Any is the permissive top, so it is required.
@@ -547,57 +569,59 @@ func (r *reader) param(t *forest.Tree, first bool, ps *pkgState) (types.Param, e
 	p.Required = !slurpy && !absent
 	switch {
 	case p.Alias && p.Sigil == '*':
-		return types.Param{}, fmt.Errorf(`aliased glob \%s has no spelling (RFC 0001, open question 11)`, v)
+		return types.Param{}, 0, fmt.Errorf(`aliased glob \%s has no spelling (RFC 0001, open question 11)`, v)
 	case p.Alias && p.Sigil == '@' && typ != types.Array:
-		return types.Param{}, fmt.Errorf(`aliased \%s has type %s; the caller's array is Array \%s`, v, text, v)
+		return types.Param{}, 0, fmt.Errorf(`aliased \%s has type %s; the caller's array is Array \%s`, v, text, v)
 	case p.Alias && p.Sigil == '%' && typ != types.Hash:
-		return types.Param{}, fmt.Errorf(`aliased \%s has type %s; the caller's hash is Hash \%s`, v, text, v)
+		return types.Param{}, 0, fmt.Errorf(`aliased \%s has type %s; the caller's hash is Hash \%s`, v, text, v)
 	}
 	slot := string(p.Sigil)
 	if p.Alias {
 		slot = `\` + slot
 	}
 	if holds := slotHolds(p.Sigil, p.Alias, typ); holds != "" {
-		return types.Param{}, fmt.Errorf("%s has type %s; a %s slot holds %s", p.Variable(), text, slot, holds)
+		return types.Param{}, 0, fmt.Errorf("%s has type %s; a %s slot holds %s", p.Variable(), text, slot, holds)
 	}
 	list := typ|types.Void == types.List || typ == types.Void
 	if slurpy && typ != types.Unknown && !list && typ&^(types.Array|types.Hash) == 0 {
-		return types.Param{}, fmt.Errorf(`container type %s with flattening sigil %s; a parameter that takes the caller's container is %s \%s`, text, p.Variable(), text, v)
+		return types.Param{}, 0, fmt.Errorf(`container type %s with flattening sigil %s; a parameter that takes the caller's container is %s \%s`, text, p.Variable(), text, v)
 	}
 	if slurpy && typ != types.Unknown && !list {
-		return types.Param{}, fmt.Errorf("slurpy %s has a bare element type %s; write a container type, List[%s] %s", p.Variable(), text, text, p.Variable())
+		return types.Param{}, 0, fmt.Errorf("slurpy %s has a bare element type %s; write a container type, List[%s] %s", p.Variable(), text, text, p.Variable())
 	}
 	if def != nil {
-		// A `die` default runs only when the argument is omitted, so it makes the parameter required.
-		// shortcut: a default whose first word is die is read as a call to die, as RD's tree reads every shipped one;
-		// read the default's expression if a .tpm ever writes `die || ...`.
-		first := r.text(&forest.Tree{From: def.From, To: def.From + 1})
-		p.Required = strings.TrimPrefix(first, "CORE::") == "die"
+		// RD's typedParam: the default is one expression (readDefault, defaults.go); a `die` call makes the parameter
+		// required, since it runs only when the argument is omitted; a `\$` slot holds the default to what perl
+		// accepts there, as an argument; and only then must a `,` or `)` follow where the expression ends.
+		node, stop := r.readDefault(def.From, limit)
+		if node == nil {
+			return types.Param{}, 0, fmt.Errorf("default for %s has no expression", p.Variable())
+		}
+		p.Required = node.kind == dCall && strings.TrimPrefix(node.text, "CORE::") == "die"
 		if p.Required && absent && !slurpy {
-			return types.Param{}, fmt.Errorf("%s has type %s, which may be absent, and defaults to die, which requires it", p.Variable(), text)
+			return types.Param{}, 0, fmt.Errorf("%s has type %s, which may be absent, and defaults to die, which requires it", p.Variable(), text)
 		}
-		// RD's expression for the default ends where perl's would: a `(` after a call's own, `g(1)(2)`, is perl's
-		// syntax error, and RD stops at `g(1)` and finds no `,` or `)` after the parameter.
-		items := r.items(def)
-		end := r.callChainEnd(items)
-		// The default fills a `\$` slot as an argument would, so it is held to what perl accepts there.
-		if p.Alias && p.Sigil == '$' && r.notScalarLvalue(items[:end]) {
-			return types.Param{}, fmt.Errorf(`aliased \%s defaults to %s, which a \$ slot refuses; it takes a scalar lvalue`, v, r.textOf(items[:end], def))
+		if p.Alias && p.Sigil == '$' && r.notScalarLvalue(node) {
+			return types.Param{}, 0, fmt.Errorf(`aliased \%s defaults to %s, which a \$ slot refuses; it takes a scalar lvalue`, v, r.text0(node))
 		}
-		if end < len(items) {
-			return types.Param{}, fmt.Errorf("parameter %s is not followed by `,` or `)`", p.Variable())
+		if stop != def.To && !(stop > def.To && ends[stop]) {
+			return types.Param{}, 0, fmt.Errorf("parameter %s is not followed by `,` or `)`", p.Variable())
+		}
+		end = max(stop, t.To)
+		if p.Alias && p.Sigil == '$' && r.operatorOnDeclaredCall(node) {
+			return types.Param{}, 0, fmt.Errorf(`aliased \%s defaults to %s, which a \$ slot refuses; it takes a scalar lvalue`, v, r.text0(node))
 		}
 		if !p.Required {
-			p.Default = r.text(def)
+			p.Default = r.text0(node)
 		}
 	}
 	for _, a := range r.attrs(r.kid(t, "attrs")) {
 		if a.name != "bareword" || a.hasArgs {
-			return types.Param{}, fmt.Errorf("parameter %s is not followed by `,` or `)`", p.Variable())
+			return types.Param{}, 0, fmt.Errorf("parameter %s is not followed by `,` or `)`", p.Variable())
 		}
 		p.Bareword = true
 	}
-	return p, nil
+	return p, end, nil
 }
 
 // slotHolds says what a slot holds when typ does not fit it, and "" when it does or the parameter is untyped.
@@ -870,103 +894,12 @@ func (r *reader) prototype(p *Package, name string) error {
 
 func trimParens(proto string) string { return strings.TrimSuffix(strings.TrimPrefix(proto, "("), ")") }
 
-// items is a default's run of items, nil for a ?:, which no check here reads.
-func (r *reader) items(def *forest.Tree) []*forest.Tree {
-	if len(def.Kids) != 1 {
-		return nil
-	}
-	return r.list(def.Kids[0], "item")
-}
-
-// textOf is the source of items, or def's whole source when items is empty.
-func (r *reader) textOf(items []*forest.Tree, def *forest.Tree) string {
-	if len(items) == 0 {
-		return r.text(def)
-	}
-	return r.text(&forest.Tree{From: items[0].From, To: items[len(items)-1].To})
-}
-
-// paren reports whether item is a `( ... )` group.
-func (r *reader) paren(item *forest.Tree) bool {
-	return r.sym(item.Kids[0]) == "group" && r.sym(item.Kids[0].Kids[0]) == "LPAREN"
-}
-
-// callChainEnd is how many of items RD's expression reads: all of them, or up to a call `g(1)` that a further `(`
-// follows.
-//
-// shortcut: only a word's call is cut there, at the default's top level; read the default's expression if a .tpm
-// ever writes another run perl refuses.
-func (r *reader) callChainEnd(items []*forest.Tree) int {
-	for i := 0; i+2 < len(items); i++ {
-		if r.atom(items[i]) == "WORD" && r.paren(items[i+1]) && r.paren(items[i+2]) {
-			return i + 2
-		}
-	}
-	return len(items)
-}
-
-// atom is item's terminal when it is an atom, "" when it is a group.
-func (r *reader) atom(item *forest.Tree) string {
-	if r.sym(item.Kids[0]) != "atom" {
-		return ""
-	}
-	return r.sym(item.Kids[0].Kids[0])
-}
-
-// notScalarLvalue reports whether a default's items are something a `\$` slot refuses, as RD's notScalarLvalue reads
-// its expression: a literal, a whole array or hash, `!` or an aggregate dereference, a declared aggregate, or a call
-// to a sub this file declared before here without :lvalue, by its plain or its package-qualified name. Parentheses
-// around one of these, `(1)`, are no list, and RD reads through them. A sub the file declares is a call whatever its
-// name; see declaredNonLvalue.
-//
-// shortcut: it reads items rather than an expression, so a declared word first is a call to it whatever follows,
-// unless its parenthesised arguments are followed by more: `g || 1` is refused, as perl 5.42.0 does and RD does not
-// (a listed, ruled difference), and `g(1) + 1` is not, as RD does though perl refuses it. Read the default's
-// expression once the full grammar can.
-func (r *reader) notScalarLvalue(items []*forest.Tree) bool {
-	n := len(items)
-	if n == 0 {
-		return false
-	}
-	text := func(i int) string { return r.text(items[i]) }
-	atom := func(i int) string { return r.atom(items[i]) }
-	switch {
-	case n == 1 && r.paren(items[0]):
-		inner := r.kid(items[0].Kids[0], "inner")
-		pieces := r.list(inner, "piece")
-		var in []*forest.Tree
-		for _, pc := range pieces {
-			if r.sym(pc.Kids[0]) != "item" {
-				return false // a list, `(1, 2)`
-			}
-			in = append(in, pc.Kids[0])
-		}
-		return r.notScalarLvalue(in)
-	case n == 1 && atom(0) == "OP":
-		t := text(0)
-		return t[0] >= '0' && t[0] <= '9' || t[0] == '.' && len(t) > 1 && t[1] >= '0' && t[1] <= '9' ||
-			t[0] == '\'' || t[0] == '"' || quoteOp(t, "q") || quoteOp(t, "qq") || quoteOp(t, "qw")
-	case n == 1 && atom(0) == "VAR":
-		return len(text(0)) > 1 && (text(0)[0] == '@' || text(0)[0] == '%')
-	case n == 2 && atom(0) == "OP" && (text(0) == "!" || text(0) == "@" || text(0) == "%"):
-		return true
-	case n == 2 && atom(0) == "WORD" && (text(0) == "my" || text(0) == "our" || text(0) == "state" || text(0) == "local") && atom(1) == "VAR":
-		return text(1)[0] == '@' || text(1)[0] == '%'
-	case atom(0) == "AMP" && n > 1 && atom(1) == "WORD":
-		return (n == 2 || n == 3 && r.paren(items[2])) && r.declaredNonLvalue(text(1))
-	case atom(0) == "WORD":
-		return (n == 1 || !r.paren(items[1]) || n == 2) && r.declaredNonLvalue(text(0))
-	}
-	return false
-}
-
 // declaredNonLvalue reports whether word names a sub this file declared before here without :lvalue: in the current
 // package, or in the one its qualified name names.
 //
-// shortcut: RD's declaredNonLvalue exempts a builtin's name, by CORE.tpm's keyword shapes, and this reader has no
-// CORE.tpm, so after `sub abs;` a `\$` default of `abs` is refused here, as perl 5.42.0 does ("must be scalar (not
-// abs)"), and read cleanly by RD; no shipped file and no corpus input declares a builtin's name and defaults to it.
-// Read CORE.tpm's builtins here if one does.
+// RD's declaredNonLvalue exempts a builtin's name, by CORE.tpm's keyword shapes, and this reader has no CORE.tpm, so
+// after `sub abs;` a `\$` default of `abs` is refused here, as perl 5.42.0 does ("must be scalar (not abs)"), and read
+// cleanly by RD: a listed difference, perigrin's "List: chart matches perl (Recommended)" (2026-12-08).
 func (r *reader) declaredNonLvalue(word string) bool {
 	_, ps := r.current()
 	if i := strings.LastIndex(word, "::"); i >= 0 {
@@ -981,6 +914,23 @@ func (r *reader) declaredNonLvalue(word string) bool {
 	}
 	lvalue, declared := ps.lvalue[word]
 	return declared && !lvalue
+}
+
+// declaredProto is the prototype of the sub word names, declared in this file before here, and whether one is.
+func (r *reader) declaredProto(word string) (string, bool) {
+	pkg := r.pkg
+	if i := strings.LastIndex(word, "::"); i >= 0 {
+		if pkg = word[:i]; pkg == "" {
+			pkg = "main"
+		}
+		word = word[i+2:]
+	}
+	ps, p := r.state[pkg], r.facts.Packages[pkg]
+	if ps == nil {
+		return "", false
+	}
+	_, declared := ps.lvalue[word]
+	return p.Protos[word], declared
 }
 
 // quoteOp reports whether t is the quote operator op with its delimiter, `q(a)` for q.

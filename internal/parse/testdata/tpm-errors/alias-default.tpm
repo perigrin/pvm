@@ -38,5 +38,7 @@ sub ornot (Scalar \$x = !$y || 1) Int;
 sub sum (Scalar \$x = g(1) + 1) Int;
 sub lvcall (Scalar \$x = lv()) Int;
 sub undeclared (Scalar \$x = h()) Int;
-sub builtin (Scalar \$x = abs) Int;
 sub dies (Scalar \$x = die) Int;
+# abs is no sub this file declares, so neither reader holds it to the rule above: no error. After `sub abs;` the two
+# differ, alias-default-builtin-name.tpm.
+sub builtin (Scalar \$x = abs) Int;

@@ -1,0 +1,16 @@
+# readDeclaration's typedParam reads a default as one expression, parseExpr above the comma, and then requires a `,` or
+# `)` after it. perl 5.42.0's verdict is beside each.
+sub g;
+# More than one term: "Number found where operator expected", "syntax error", "Scalar found where operator expected".
+sub juxtaposed (Int $x = 1 2) Int;
+sub varcall (Int $x = $y(1)) Int;
+sub groupcall (Int $x = (1)(2)) Int;
+sub listop (Int $x = g 1 2) Int;
+sub scalars (Int $x = $y $z) Int;
+# The `\$` rule is checked on the expression read before the follow-set is: "a" refuses first (perl: syntax error).
+sub literalcall (Scalar \$x = "a"(1)) Int;
+# A trailing comma in a group is no list: "must be scalar (not constant item)".
+sub trailing (Scalar \$x = (1,)) Int;
+# A dereference of a declared sub's result is an element, which a `\$` slot takes: perl compiles both.
+sub element (Scalar \$x = g->[0]) Int;
+sub key (Scalar \$x = g->{a}) Int;

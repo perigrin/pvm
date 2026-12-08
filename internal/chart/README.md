@@ -1923,11 +1923,11 @@ attribute and no invocant colon; a parameter attribute other than
 type that does not fit its slot or sigil (`Int \@a`, `Int &c`, `Array @a`,
 `Str @a`); a type that may be absent defaulting to `die`; a wrapper with no
 argument (`Maybe`); an unknown type in a signature, a return type or an
-`our`; the scalar-lvalue check on a `\$` parameter's default (a literal,
-parenthesised or not, a whole array or hash, `!` or an aggregate
-dereference, a declared aggregate, or a call by plain or package-qualified
-name to a sub the file declared without `:lvalue`); a default whose call is
-followed by another `(`, `g(1)(2)`, where RD's expression ends; a prototype
+`our`; a default that is not one expression followed by a `,` or `)`
+(`1 2`, `$y(1)`, `g(1)(2)`), and the scalar-lvalue check on a `\$`
+parameter's default (a literal, parenthesised or not, a whole array or hash,
+`!` or an aggregate dereference, a declared aggregate, or a call by plain or
+package-qualified name to a sub the file declared without `:lvalue`); a prototype
 that disagrees with its types; `:unary` with more than one operand; an
 operator's operand count that does not fit its fixity, a class on `:prefix`,
 an unknown class, two fixities, an unknown `:assoc` and a relation naming no
@@ -1936,16 +1936,26 @@ candidates marked for export differently, and an `our` redeclared with a
 different type or mark; an `our` whose sigil its type does not fit
 (`our Str %h`); an `our` naming
 an export list (`@EXPORT`, `@EXPORT_OK`, `%EXPORT_TAGS`); and a name
-declared both `sub` and `multi sub`, a warning. Each other check of RD's is
-on input outside the subset, which the reader refuses whole (see the
-differential below). The scalar-lvalue check reads the default's tokens
-rather than an expression, so it departs from RD in two places, each a
-`shortcut:` in `tpm/facts.go`: `g || 1` is refused, as perl 5.42.0 does
-("must be scalar (not null operation)") and RD does not, a listed
-difference perigrin ruled "List: chart matches perl (Recommended)"
-(2026-12-08); and a sub the file declares under a builtin's name is a call
-to it, which RD exempts by `CORE.tpm`'s shapes, a case no shipped file or
-corpus input writes.
+declared both `sub` and `multi sub`, a warning. This list names the checks
+the corpus exercises; it is no proof that no other check of RD's applies
+inside the subset, and what holds the reader to RD is the differential below,
+not the list. A default is read as RD's `typedParam` reads one
+(`tpm/defaults.go`): one expression, in the language that file's comment
+derives from RD's `parseExpr`, `parseWordTerm`, `parseParenList`,
+`parseSubscript` and `callsHere`, then the `\$` check, RD's
+`notScalarLvalue`, then the requirement that a `,` or `)` follow. It departs
+from RD in two places, each a listed difference perigrin ruled "List: chart
+matches perl (Recommended)" (2026-12-08): in a `\$` slot an infix operator on
+a bare call to a declared sub, `g || 1`, is refused, as perl 5.42.0 does
+("must be scalar (not null operation)") and RD does not; and after `sub abs;`
+a call to `abs` is refused, as perl 5.42.0 does ("must be scalar (not abs)"),
+where RD exempts a builtin's name from the check. A builtin's word reads by
+its shape, niladic, named unary or list, whatever the file declares; the
+shape is the chart's own token class for the word (`grammar.BuiltinShape`)
+where RD reads `CORE.tpm`'s, and `TestCoreShapeDifferences` lists where the
+two differ. A sub declared with a prototype other than `()` takes a list,
+where RD reads a `($)` prototype as a named unary; a `shortcut:` in
+`tpm/defaults.go` names that and the readings of RD's it does not port.
 `tpm/derive.go` is a copy of RD's `internal/parse/derive.go`, ruled "Accept
 copy until RD goes (Recommended)" (2026-12-07); the differential catches the
 two drifting.
@@ -1995,8 +2005,20 @@ the run no longer produces fails the test, so the list cannot go stale.
 `TestTPMDifferentialBothSidesNonEmpty` keeps it from passing on two empty
 sides: each fact field is non-empty somewhere on both, over at least 55
 files, and since every shipped file reads cleanly, errors and warnings are
-held non-empty on both sides over the error corpus instead. The differential
-retires with RD in M6.
+held non-empty on both sides over the error corpus instead.
+`TestTPMDefaultShapesAgainstReadDeclaration` holds the default reader to RD by
+generation rather than by example. It builds every default of depth two or
+less from an alphabet of atoms (a number, a string, `(1)`, `(1,)`, `()`, `$v`,
+`@v`, `%v`, a declared `g` and `Foo::g`, the declared builtin names `any` and
+`abs`, and an undeclared `h`) and constructors (a call, `->[0]`, `->{a}`,
+`->()`, a group, a trailing comma, `||`, `.`, `+` and juxtaposition), puts each
+in a plain, an aliased `\$` and a named `:$x` parameter and in a plain one
+followed by `@z`, which a list operator's arguments may take, and requires both
+readers' facts and errors on each file to agree, or the file's line, its two
+verdicts, to be listed with a ruling. The set is fixed and its size printed:
+10,477 shapes, 41,908 files. The 1,126 files it lists are the two ruled classes
+above, and the stale-entry test reads them too. The differential retires with
+RD in M6.
 
 **The subset.** The grammar covers the four statement forms the shipped files
 use: `sub`, `multi sub`, `package` and `our`. A `sub` takes attributes
@@ -2005,7 +2027,7 @@ signature, an optional invocant (`Str $class:`), named parameters (`:$x`),
 defaults, and a return type;
 its name may be an operator spelling (`sub <<`, `sub /`, `sub x`, `sub ...`),
 which the typed lexer gives as a word. A default value is a balanced run of
-tokens, with `? :` the only structure it reads. An operator spelled inside an
+tokens to the grammar, which `tpm/defaults.go` then reads as an expression. An operator spelled inside an
 attribute's arguments, `:equiv(<=>)`, is outside the subset and refuses the
 file whole until the full grammar exists: perigrin ruled the loud refusal
 "Accept loud refusal (Recommended)" (2026-12-07). It needs no operator table, so
