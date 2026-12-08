@@ -23,10 +23,6 @@ import (
 // value, the chart's, and perigrin's ruling, tab-separated. A fixed difference leaves the file.
 const differencesFile = "testdata/tpm-differences.txt"
 
-// xsLoaderFiles are the shipped files readDeclaration marks loadsXS, for a sub they declare named as a call that
-// loads C.
-var xsLoaderFiles = map[string]bool{"DynaLoader.tpm": true, "XSLoader.tpm": true}
-
 // factFields are the fields compared, each a key prefix of factsOf's keys.
 var factFields = []string{"signature", "proto", "variable", "export", "default", "tag", "operator", "relation", "syntax", "declared", "error", "warning"}
 
@@ -51,13 +47,11 @@ func runDifferential(t *testing.T) differentialRun {
 		}
 		file := filepath.ToSlash(strings.TrimPrefix(p, "declarations"+string(filepath.Separator)))
 		rd := parse.ReadDeclarationFacts(src)
-		// The fields outside K7's list, which a .tpm does not state: checked here rather than assumed. loadsXS is set
-		// on the two files that declare a sub named bootstrap or bootstrap_inherit, which readModule's readDynamic
-		// reads as a call that loads C. No import reads it there: importsFrom consults it only for an exported name
-		// with no prototype, and every name those files export is a sub with one. The chart states no such fact.
-		if len(rd.Packages)+len(rd.Globs) > 0 || rd.Opaque || rd.Dynamic || rd.Builder || rd.LoadsXS != xsLoaderFiles[file] {
-			t.Errorf("%s: readDeclaration fills a field outside K7's: packages %v, globs %v, opaque %v, dynamic %v, builder %v, loadsXS %v",
-				file, rd.Packages, rd.Globs, rd.Opaque, rd.Dynamic, rd.Builder, rd.LoadsXS)
+		// The fields outside K7's list, which a .tpm does not state: checked here rather than assumed. loadsXS is
+		// compared as a fact.
+		if len(rd.Packages)+len(rd.Globs) > 0 || rd.Opaque || rd.Dynamic || rd.Builder {
+			t.Errorf("%s: readDeclaration fills a field outside K7's: packages %v, globs %v, opaque %v, dynamic %v, builder %v",
+				file, rd.Packages, rd.Globs, rd.Opaque, rd.Dynamic, rd.Builder)
 		}
 		chart, err := tpm.ReadFacts(src)
 		if err != nil {
@@ -182,6 +176,9 @@ func rdFacts(rd parse.DeclarationFacts) facts {
 		f["syntax "+name] = fmt.Sprintf("%+v", tpm.Syntax{Prefix: s.Prefix, Statement: s.Statement, Pieces: s.Pieces})
 	}
 	f["declared"] = fmt.Sprint(rd.Declared)
+	if rd.LoadsXS {
+		f["loadsXS"] = "true"
+	}
 	return f
 }
 

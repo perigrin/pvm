@@ -7,4 +7,7 @@
 # difference leaves this file, and a listed one the run no longer produces fails
 # TestTPMDifferencesListHasNoStaleEntries.
 #
-# The run finds none.
+# loadsXS: readDeclaration's readDynamic reads the declared sub bootstrap (and bootstrap_inherit) as a call that loads C;
+# the chart states no such fact, and no import reads it from these files.
+DynaLoader.tpm	loadsXS	rd: true	chart: (none)	ruled: "Accept as difference (Recommended)" (perigrin, 2026-12-07): RD misreads a declared sub as a call that loads C
+XSLoader.tpm	loadsXS	rd: true	chart: (none)	ruled: "Accept as difference (Recommended)" (perigrin, 2026-12-07): RD misreads a declared sub as a call that loads C
