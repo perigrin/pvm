@@ -1,0 +1,5 @@
+# :unary, :listop and :context with no typed signature after them.
+sub unary :unary;
+sub listop :listop;
+sub context :context(list);
+sub marked :export :unary;

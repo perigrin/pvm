@@ -1,0 +1,42 @@
+# readDeclaration's typedParam: a default fills a `\$` slot as an argument would, so it is held to a scalar lvalue.
+sub number (Scalar \$x = 1) Int;
+sub float (Scalar \$x = .5) Int;
+sub hex (Scalar \$x = 0x1F) Int;
+sub single (Scalar \$x = 'a') Int;
+sub double (Scalar \$x = "$y") Int;
+sub quoted (Scalar \$x = q(a)) Int;
+sub words (Scalar \$x = qw(a b)) Int;
+sub array (Scalar \$x = @a) Int;
+sub hash (Scalar \$x = %h) Int;
+sub deref (Scalar \$x = @$r) Int;
+sub derefblock (Scalar \$x = %{$r}) Int;
+sub not (Scalar \$x = !$y) Int;
+sub mine (Scalar \$x = my @q) Int;
+sub ours (Scalar \$x = our @q) Int;
+sub locals (Scalar \$x = local @q) Int;
+sub g;
+sub lv :lvalue;
+sub call (Scalar \$x = g()) Int;
+sub callargs (Scalar \$x = g(1)) Int;
+sub listop (Scalar \$x = g 1) Int;
+sub bare (Scalar \$x = g) Int;
+sub amp (Scalar \$x = &g) Int;
+sub ampcall (Scalar \$x = &g()) Int;
+sub parenlit (Scalar \$x = (1)) Int;
+sub any;
+sub feature (Scalar \$x = any) Int;
+# perl 5.42.0 refuses this one too, "must be scalar (not null operation)"; readDeclaration reads it cleanly.
+sub orcall (Scalar \$x = g || 1) Int;
+# These are scalar lvalues, or no call to a sub this file declares without :lvalue: no error.
+sub scalar (Scalar \$x = $y) Int;
+sub element (Scalar \$x = $h{a}) Int;
+sub slice (Scalar \$x = @a[0]) Int;
+sub negative (Scalar \$x = -1) Int;
+sub ornot (Scalar \$x = !$y || 1) Int;
+sub sum (Scalar \$x = g(1) + 1) Int;
+sub lvcall (Scalar \$x = lv()) Int;
+sub undeclared (Scalar \$x = h()) Int;
+sub dies (Scalar \$x = die) Int;
+# abs is no sub this file declares, so neither reader holds it to the rule above: no error. After `sub abs;` the two
+# differ, alias-default-builtin-name.tpm.
+sub builtin (Scalar \$x = abs) Int;

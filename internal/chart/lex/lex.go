@@ -28,7 +28,15 @@ func Lex(src []byte, tt *grammar.TokenTable) (*Stream, int) {
 // admits, or -1. Trivia attaches to the next significant token, and each
 // heredoc body to the waiting opener whose tag its terminator line spells.
 func Map(src []byte, raw []lexer.Token, tt *grammar.TokenTable) (*Stream, int) {
-	return mapTokens(src, raw, tt, nil)
+	return mapTokens(src, raw, tt, nil, false)
+}
+
+// MapTyped is Map for typed Perl, a .tpm declaration file's tokens (lexer.TokenizeTyped), adjusted for what a
+// declaration adds: the signatures feature is on from the first token, as TokenizeTyped lexes it, and a word after
+// my, our or state is kept, since there it is a type (`our IO::Handle $x`), never a typed my's class name that toke.c
+// consumes. Map's callers never take it, so a .pl file's tokens are unchanged.
+func MapTyped(src []byte, raw []lexer.Token, tt *grammar.TokenTable) (*Stream, int) {
+	return mapTokens(src, raw, tt, nil, true)
 }
 
 // Trace is what Map read and decided of each significant token of a file under one table: the view it interned, the
@@ -46,7 +54,7 @@ type Trace struct {
 // NewTrace is Map over raw, src's tokens, under tt, and its trace, whose tokens are the stream's.
 func NewTrace(src []byte, raw []lexer.Token, tt *grammar.TokenTable) (*Stream, *Trace) {
 	tr := &Trace{opened: map[int]bool{}}
-	s, _ := mapTokens(src, raw, tt, tr)
+	s, _ := mapTokens(src, raw, tt, tr, false)
 	return s, tr
 }
 
@@ -95,8 +103,8 @@ func (tr *Trace) Set(tt *grammar.TokenTable, k int) int {
 	return tt.Lookup(&its[2], p2, p1, next)
 }
 
-// mapTokens is Map, recording into tr when it is not nil.
-func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace) (*Stream, int) {
+// mapTokens is Map, recording into tr when it is not nil; typed is MapTyped's.
+func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace, typed bool) (*Stream, int) {
 	// text views src without copying it; nothing Map returns holds a string, so
 	// the view lives only as long as this call, during which src is not written.
 	text := unsafe.String(unsafe.SliceData(src), len(src))
@@ -130,6 +138,10 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace)
 	// no statement sets them (featuresAfter), and a BEGIN block may (mayBeOn), for the rest of its block, and the
 	// block's } restores them from scopes; each change is recorded for resolve (Stream.Features).
 	var on Features
+	if typed {
+		on.On = FeatureSignatures
+		s.Features = append(s.Features, FeatureChange{0, on}) // in force from the first token
+	}
 	scopes := make([]Features, 0, 16)
 	var st stashes
 	for i, t := range raw {
@@ -153,7 +165,7 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace)
 			continue
 		}
 		word := t.Kind == lexer.Word
-		if word && st.prev != "" && st.typedClass(t, text, on) {
+		if word && !typed && st.prev != "" && st.typedClass(t, text, on) {
 			continue // toke.c consumes a typed my's class name (KEY_my's PL_in_my_stash) and emits no token for it
 		}
 		if word || t.Kind == lexer.Variable {

@@ -1,0 +1,4 @@
+# A name declared both as sub and as multi sub is read as a multi, with a warning.
+multi sub f (Int $x) Int;
+multi sub f (Int $x, Int $y) Int;
+sub f (Str $s, Str $t, Str $u) Int;

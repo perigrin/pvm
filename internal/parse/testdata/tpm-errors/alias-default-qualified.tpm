@@ -1,0 +1,5 @@
+# readDeclaration's typedParam: a package-qualified call to a sub the file declares without :lvalue fills no `\$` slot.
+package Foo;
+sub g;
+package main;
+sub f (Scalar \$x = Foo::g) Int;

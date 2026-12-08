@@ -1,0 +1,11 @@
+# A statement in error states nothing its error is about: no signature, and no prototype derived from it.
+sub badreturn (Int $x) Inta;
+sub badreturnproto :prototype($) (Int $x) Inta;
+sub badreturnexport :export (Int $x) Inta;
+sub badunary :unary (Int $x, Int $y) Int;
+sub badassoc :assoc(up);
+sub badtighter :tighter();
+sub badproto :prototype($$) (Int $x) Int;
+our Inta $x;
+sub badtype (Inta $x) Int;
+our Str %h;

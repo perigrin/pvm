@@ -1,0 +1,9 @@
+# readDeclaration's typedParam reads a default as one expression, parseExpr above the comma, and then requires a `,` or
+# `)` after it. perl 5.42.0's verdict is beside each. The defaults perl's grammar does not derive are in
+# default-expression-syntax.tpm, which the chart refuses whole.
+sub g;
+# A trailing comma in a group is no list: "must be scalar (not constant item)".
+sub trailing (Scalar \$x = (1,)) Int;
+# A dereference of a declared sub's result is an element, which a `\$` slot takes: perl compiles both.
+sub element (Scalar \$x = g->[0]) Int;
+sub key (Scalar \$x = g->{a}) Int;

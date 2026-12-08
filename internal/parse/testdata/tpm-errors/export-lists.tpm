@@ -1,0 +1,5 @@
+# An export list is refused: a .tpm marks each export :export or :export_ok.
+our Array[Str] @EXPORT;
+our Array[Str] @Foo::EXPORT_OK;
+our Hash[Str] %EXPORT_TAGS :export;
+our Array[Str] @EXPORTS;

@@ -27,8 +27,9 @@ sub carp  :export (List[Str|Boolean|DualVar|Ref] @message) Boolean;
 
 The shipped files stay within the declarations subset: `sub`, `multi sub`,
 `package` and `our` statements, with typed signatures, returns and
-attributes. The chart's `tpm` grammar (`internal/chart/tpm`) reads that
-subset and refuses a file outside it whole.
+attributes. The chart (`internal/chart/tpm`) reads them with perly's grammar
+extended with the declaration forms, and its fact reader refuses a file
+holding any other statement whole.
 
 [RFC 0001](../../../docs/rfcs/0001-type-libraries.md) is the reference for
 the syntax. Its Design sections cover:
@@ -61,7 +62,13 @@ itself never does):
   (`Test*ReturnTypes`).
 - **Parameter types:** each case's arguments must fit the declared
   parameters (`TestOracleCasesFitDeclaredParameters`).
-- **Every file reads cleanly:** `TestTpmDeclarationErrorsSurface`.
+- **Every file reads cleanly:** `TestTpmDeclarationErrorsSurface`. Each file
+  also holds only declarations (`sub`, `multi sub`, `package` and `our`),
+  which the chart reads with perly's grammar extended with the declaration
+  forms and refuses any other statement in (`TestTPMRecognisesShippedFiles`,
+  `TestTPMFactReaderRefusesNonDeclaration`, `go test ./internal/chart/tpm`).
+  The chart reads each one to the facts RD reads
+  (`TestTPMDifferentialAgainstReadDeclaration`).
 
 To change a declaration, measure the behaviour with `perl -w` first, then
 record the measurement in a comment beside the line.

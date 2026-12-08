@@ -1,0 +1,4 @@
+# alias-default.tpm's `state` default. A .tpm turns no feature on but signatures, so `state` is no keyword here: perl
+# 5.42.0 reads `state %q) Int;` as state, then q with ) for its delimiter, "Can't find string terminator", and the
+# chart refuses the file whole (D13). readDeclaration takes `state` for the keyword and refuses the `\$` slot.
+sub states (Scalar \$x = state %q) Int;
