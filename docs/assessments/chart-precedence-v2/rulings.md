@@ -352,3 +352,6 @@ perigrin, in conversation after `chart-string-token-class` closed, on moving `ps
   - **Errors and warnings in the differential:** every shipped `.tpm` reads cleanly, so the comparison checked nothing and RD's error-only checks the chart omits were never exercised. perigrin: "Add an error corpus".
   - **`internal/chart/tpm/derive.go`, a copy of RD's derivation:** perigrin: "Accept copy until RD goes (Recommended)". The differential catches drift in prototypes and types until then.
   - **`:equiv(<=>)` refused whole (residual N3):** perigrin: "Accept loud refusal (Recommended)", until the full grammar exists.
+- **A3's `.tpm` differential, at its second gate** (M1a execute, issue 01a24d84-bc88, PR perigrin/pvm#729, 2026-12-08):
+  - **A bad file the chart refuses whole, where RD keeps the good statements' facts beside its errors:** perigrin: "Equivalent (Recommended)" — under D13 a chart refusal of the file matches RD reporting an error; it is not listed as a difference.
+  - **`sub g; sub f (Scalar \$x = g || 1) Int;`, which the chart refuses as perl 5.42.0 does ("must be scalar (not null operation)") and RD reads cleanly:** perigrin: "List: chart matches perl (Recommended)" — listed in `tpm-differences.txt` as a ruled difference where RD is wrong.
