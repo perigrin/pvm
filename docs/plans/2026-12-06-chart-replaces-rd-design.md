@@ -6,6 +6,8 @@
 
 **Follows:** `2026-10-30-chart-parser-v2-design.md` (the governing chart design), `2026-11-25-chart-precedence-v2-design.md` and the closed milestones `chart-prune-at-recognition` and `chart-string-token-class`. The chart README, `internal/chart/README.md`, lists what this decision builds under **Not built**: "interleaved lexing beyond the `;` toke.c inserts where a scope ends, incremental reparse and convergence, and error recovery".
 
+**Amended by:** `2026-12-08-chart-m1a-tpm-grammar-amendment.md` (accepted 2026-12-08; §5's "What parses `.tpm`": the `.tpm` grammar extends perly's).
+
 ## 1. Intent
 
 `psc` parses Perl with the hand-written recursive-descent parser in `internal/parse` (RD). The chart parser in `internal/chart` parses the same Perl from perly.y's own grammar, and is now more accurate than RD when RD supplies its imports (§2), but nothing outside its own ratchet consumes its output.
