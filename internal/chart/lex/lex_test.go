@@ -319,3 +319,32 @@ func TestTraceSet(t *testing.T) {
 		t.Error("Holds is true for a table under which foo completes a term")
 	}
 }
+
+// TestMapTypedOptIn (M1a amendment §2.1): MapTyped keeps the word after our, a .tpm's type, where Map drops it as a
+// typed my's class name, as toke.c does; and turns the signatures feature on from the first token, where Map leaves
+// it off. Map's output is otherwise pinned over the corpus by TestMapCorpusUnchanged.
+func TestMapTypedOptIn(t *testing.T) {
+	tt, err := grammar.CompileTokens([]grammar.TokenClass{
+		{Terminals: []int{1}, Kind: ptr(lexer.Variable), Prefix: ptr(byte('$'))},
+		{Terminals: []int{2}, Kind: ptr(lexer.Semicolon)},
+		{Terminals: []int{5}, Kind: ptr(lexer.Word)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := "our main $x;"
+	plain, at := Map([]byte(src), lexer.Tokenize([]byte(src)), tt)
+	typed, tat := MapTyped([]byte(src), lexer.TokenizeTyped([]byte(src)), tt)
+	if at >= 0 || tat >= 0 {
+		t.Fatalf("unmapped at %d and %d", at, tat)
+	}
+	if got, want := strings.Join(texts(src, plain), " "), "|our  main |$x |;"; got != want {
+		t.Errorf("Map: %q, want %q", got, want)
+	}
+	if got, want := strings.Join(texts(src, typed), " "), "|our  |main  |$x |;"; got != want {
+		t.Errorf("MapTyped: %q, want %q", got, want)
+	}
+	if plain.FeaturesAt(0).On&FeatureSignatures != 0 || typed.FeaturesAt(0).On&FeatureSignatures == 0 {
+		t.Errorf("signatures at the first token: Map %v, MapTyped %v; want off, on", plain.FeaturesAt(0), typed.FeaturesAt(0))
+	}
+}

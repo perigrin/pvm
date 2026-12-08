@@ -100,8 +100,13 @@ func GenerateTables(dir string, g *Grammar, ref []Entry) error {
 
 // Refuse reports every inconsistency of g, built to t, against the reference list ref.
 func Refuse(g *Grammar, t *Tables, ref []Entry) error {
+	return errors.Join(errors.Join(refuseCitations(g, ref)...), RefuseUncited(g, t))
+}
+
+// RefuseUncited is Refuse but for citations, for a grammar whose rules are not all perly.y's: perly's extended with
+// the .tpm declaration forms (M1a amendment §2.3).
+func RefuseUncited(g *Grammar, t *Tables) error {
 	var errs []error
-	errs = append(errs, refuseCitations(g, ref)...)
 	classes, err := g.ResolveClasses(t)
 	if err != nil {
 		errs = append(errs, err)

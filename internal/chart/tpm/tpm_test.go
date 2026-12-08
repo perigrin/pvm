@@ -116,12 +116,13 @@ func TestTPMOurAfterPackageKeepsType(t *testing.T) {
 	}
 }
 
-// TestTPMRefusesOutsideSubset (D13): a file holding a statement outside the four forms is refused whole, with its
-// reason, and refused.txt lists every refused shipped file, with its reason, as the run refuses them.
+// TestTPMRefusesOutsideSubset (D13, M1a amendment §2.1): a file holding a statement outside the four forms is refused
+// whole by the fact reader, with its reason, and refused.txt lists every shipped file the grammar refuses, with its
+// reason, as the run refuses them.
 func TestTPMRefusesOutsideSubset(t *testing.T) {
-	f, err := Read([]byte("package Foo;\nmy $x = 1;\n"))
+	f, err := ReadFacts([]byte("package Foo;\nmy $x = 1;\n"))
 	var r *Refusal
-	if f != nil || !errors.As(err, &r) || r.Line != 2 || !strings.Contains(r.Reason, "`my`") {
+	if f != nil || !errors.As(err, &r) || r.Line != 2 || !strings.Contains(r.Reason, "`my $x = 1;` is no declaration") {
 		t.Errorf("read %+v, %v; want refused at line 2's `my`", f, err)
 	}
 	var got []string
@@ -159,7 +160,8 @@ func TestTPMEmptyFileHasNoStatements(t *testing.T) {
 
 // TestTPMTruncatedStatementRefused: a statement cut off at end of file is refused with a reason, and does not panic.
 func TestTPMTruncatedStatementRefused(t *testing.T) {
-	for _, src := range []string{"sub f :infix(ADD", "sub f :export (Int $x", "package Foo", "our Int", "multi sub"} {
+	// `package Foo` with no semicolon is not cut off: perl takes the end of file for the last statement's semicolon.
+	for _, src := range []string{"sub f :infix(ADD", "sub f :export (Int $x", "package", "our Int", "multi sub"} {
 		f, err := Read([]byte(src))
 		var r *Refusal
 		if f != nil || !errors.As(err, &r) || !strings.Contains(r.Reason, "cut off at end of file") {
@@ -171,12 +173,12 @@ func TestTPMTruncatedStatementRefused(t *testing.T) {
 // TestTPMRefusalMidFileReadsNothing (D13): a refused statement between valid ones refuses the file whole, so the
 // subs before and after it are not returned.
 func TestTPMRefusalMidFileReadsNothing(t *testing.T) {
-	f, err := Read([]byte("sub before :export (Int $x) Int;\nmy $x = 1;\nsub after :export (Int $y) Int;\n"))
+	f, err := ReadFacts([]byte("sub before :export (Int $x) Int;\nmy $x = 1;\nsub after :export (Int $y) Int;\n"))
 	var r *Refusal
 	if !errors.As(err, &r) || r.Line != 2 {
 		t.Errorf("err %v, want a refusal at line 2", err)
 	}
 	if f != nil {
-		t.Errorf("read %d statements from a refused file, want none", len(f.Statements))
+		t.Errorf("read %d packages from a refused file, want none", len(f.Packages))
 	}
 }
