@@ -2046,10 +2046,14 @@ signature, an optional invocant (`Str $class:`), named parameters (`:$x`),
 defaults, and a return type; its name may be an operator spelling (`sub <<`,
 `sub /`, `sub x`, `sub ...`), which the typed lexer gives as a word. A sub
 without a signature, `sub extends :export;`, is perly's own forward
-declaration. A statement is read when its readings differ at most in the
-terminal its sub's name reads as, `BAREWORD` or `PRIVATEREF`, which code leaves
-to scope as well and which names the sub either way. A statement whose readings
-differ in anything more is an error, never a reading picked silently.
+declaration. A `(` is an attribute's arguments only where it touches the
+attribute's word, as toke.c reads `:export(…)`, so `sub f :export () Str;` has
+`()` for its signature. A statement is read when its readings differ at most in
+the terminals its sub's name and its attributes read as: the name `BAREWORD` or
+`PRIVATEREF`, which code leaves to scope as well, and an attribute's argument
+`*` `PERLY_STAR` or `MULOP`, `or` `ATTRLIST` or `OROP`; the fact reader reads
+each by its text, the same either way. A statement whose readings differ in
+anything more is an error, never a reading picked silently.
 
 **Building the grammar.** Perly's rules, classes, levels and refused rules come
 from `grammar.Committed()`, `perly.go`'s lists and the committed ledger, until

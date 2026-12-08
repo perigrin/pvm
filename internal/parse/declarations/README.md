@@ -27,8 +27,9 @@ sub carp  :export (List[Str|Boolean|DualVar|Ref] @message) Boolean;
 
 The shipped files stay within the declarations subset: `sub`, `multi sub`,
 `package` and `our` statements, with typed signatures, returns and
-attributes. The chart's `tpm` grammar (`internal/chart/tpm`) reads that
-subset and refuses a file outside it whole.
+attributes. The chart (`internal/chart/tpm`) reads them with perly's grammar
+extended with the declaration forms, and its fact reader refuses a file
+holding any other statement whole.
 
 [RFC 0001](../../../docs/rfcs/0001-type-libraries.md) is the reference for
 the syntax. Its Design sections cover:
