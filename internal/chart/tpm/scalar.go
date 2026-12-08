@@ -57,7 +57,11 @@ var casts = map[string]string{"CAST_SNAIL": "@", "CAST_PERCENT_SIGN": "%", "CAST
 func (r *reader) dnode(t *forest.Tree) *dnode {
 	sym := r.sym(t)
 	if len(t.Kids) == 0 {
+		text := r.text(t)
 		switch {
+		case text != "" && (text[0] == '"' || text[0] == '\'' || quoteOp(text, "q") || quoteOp(text, "qq") || quoteOp(text, "qw")):
+			// A string, though an interpolating one maps to FUNC: RD's Node is the literal term.
+			return &dnode{kind: dTerm, text: text}
 		case calls[sym]:
 			return &dnode{kind: dCall, text: r.text(t)}
 		case sym == "PERLY_AMPERSAND":

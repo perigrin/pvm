@@ -160,7 +160,11 @@ func TestTPMEmptyFileHasNoStatements(t *testing.T) {
 
 // TestTPMTruncatedStatementRefused: a statement cut off at end of file is refused with a reason, and does not panic.
 func TestTPMTruncatedStatementRefused(t *testing.T) {
-	// `package Foo` with no semicolon is not cut off: perl takes the end of file for the last statement's semicolon.
+	// `package Foo` with no semicolon is not cut off: perl takes the end of file for the last statement's semicolon
+	// (perl 5.42.0 -c: "syntax OK"), so it reads as package Foo.
+	if f, err := Read([]byte("package Foo")); err != nil || len(f.Statements) != 1 || f.Statements[0].Form != "package" || f.Statements[0].Name != "Foo" {
+		t.Errorf("package Foo at end of file: read %+v, %v; want package Foo", f, err)
+	}
 	for _, src := range []string{"sub f :infix(ADD", "sub f :export (Int $x", "package", "our Int", "multi sub"} {
 		f, err := Read([]byte(src))
 		var r *Refusal

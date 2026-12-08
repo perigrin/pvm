@@ -17,6 +17,9 @@ XSLoader.tpm	loadsXS	rd: true	chart: (none)	ruled: "Accept as difference (Recomm
 #
 # A `\$` default calling a sub the file declares, then an operator: perl 5.42.0 refuses `f(g || 1)` under `sub f(\$)`,
 # "Type of arg 1 to main::f must be scalar (not null operation)", as the chart does; readDeclaration reads it cleanly.
+testdata/tpm-errors/alias-default.tpm	error sub orcall: aliased \$x defaults to g || 1, which a \$ slot refuses; it takes a scalar lvalue	rd: (none)	chart: error	ruled: "List: chart matches perl (Recommended)" (perigrin, 2026-12-08): RD is wrong; perl 5.42.0 refuses it, "must be scalar (not null operation)"
+testdata/tpm-errors/alias-default.tpm	proto orcall	rd: (;\$)	chart: (none)	ruled: "List: chart matches perl (Recommended)" (perigrin, 2026-12-08): RD is wrong; perl 5.42.0 refuses it, "must be scalar (not null operation)"
+testdata/tpm-errors/alias-default.tpm	signature orcall	rd: ({Name:x Sigil:36 Type:Scalar Element:Unknown Default:g || 1 Required:false Alias:true AliasEach:false Bareword:false Named:false}) Int[Unknown] unary=false listop=false	chart: (none)	ruled: "List: chart matches perl (Recommended)" (perigrin, 2026-12-08): RD is wrong; perl 5.42.0 refuses it, "must be scalar (not null operation)"
 #
 # After `sub abs;`, a `\$` default calling it: perl 5.42.0 refuses `f(abs)` under `sub f(\$)`, "Type of arg 1 to
 # main::f must be scalar (not abs)", as the chart does; readDeclaration exempts a builtin's name and reads it cleanly.
@@ -996,9 +999,9 @@ shape: Scalar \$x = (abs h,)	rd: clean	chart: aliased \$x defaults to (abs h,), 
 #
 # Error-corpus files holding a default perl's grammar does not derive, `g(1)(2)` and `1 2`: the chart refuses the
 # file whole (D13), and readDeclaration reads it with an error on that statement; perl 5.42.0 refuses each.
-testdata/tpm-errors/alias-default.tpm	file	rd: read	chart: refused: line 27 (byte 978): no rule of the .tpm grammar takes `(` here	ruled: "List: chart matches perl (Recommended)" (perigrin, 2026-12-08): the statement is outside perl's grammar, so the chart refuses the file whole (D13); perl 5.42.0 refuses it, a syntax error
+testdata/tpm-errors/alias-default-state.tpm	file	rd: read	chart: refused: line 4 (byte 369): no reading is left once scope decides its words	ruled: "List: chart matches perl (Recommended)" (perigrin, 2026-12-08): a .tpm turns on no feature but signatures, so state is no keyword and perl reads `%q)` as q with ) for its delimiter; the chart refuses the file whole (D13); perl 5.42.0 refuses it, "Can't find string terminator"
 testdata/tpm-errors/default-call-chain.tpm	file	rd: read	chart: refused: line 4 (byte 261): no rule of the .tpm grammar takes `(` here	ruled: "List: chart matches perl (Recommended)" (perigrin, 2026-12-08): the statement is outside perl's grammar, so the chart refuses the file whole (D13); perl 5.42.0 refuses it, a syntax error
-testdata/tpm-errors/default-expression.tpm	file	rd: read	chart: refused: line 5 (byte 326): no rule of the .tpm grammar takes `2` here	ruled: "List: chart matches perl (Recommended)" (perigrin, 2026-12-08): the statement is outside perl's grammar, so the chart refuses the file whole (D13); perl 5.42.0 refuses it, a syntax error
+testdata/tpm-errors/default-expression-syntax.tpm	file	rd: read	chart: refused: line 5 (byte 381): no rule of the .tpm grammar takes `2` here	ruled: "List: chart matches perl (Recommended)" (perigrin, 2026-12-08): the statement is outside perl's grammar, so the chart refuses the file whole (D13); perl 5.42.0 refuses it, a syntax error
 #
 # The classes below are those the generated shapes show once the .tpm grammar is perly's (M1a amendment, 2026-12-08).
 #

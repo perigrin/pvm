@@ -1,0 +1,11 @@
+# default-expression.tpm's defaults that perl's grammar does not derive: readDeclaration reports each parameter
+# followed by neither `,` nor `)`, and the chart refuses the file whole (D13). perl 5.42.0's verdict is beside each.
+sub g;
+# More than one term: "Number found where operator expected", "syntax error", "Scalar found where operator expected".
+sub juxtaposed (Int $x = 1 2) Int;
+sub varcall (Int $x = $y(1)) Int;
+sub groupcall (Int $x = (1)(2)) Int;
+sub listop (Int $x = g 1 2) Int;
+sub scalars (Int $x = $y $z) Int;
+# The `\$` rule is checked on the expression read before the follow-set is: "a" refuses first (perl: syntax error).
+sub literalcall (Scalar \$x = "a"(1)) Int;

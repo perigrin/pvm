@@ -2049,8 +2049,9 @@ without a signature, `sub extends :export;`, is perly's own forward
 declaration. A `(` is an attribute's arguments only where it touches the
 attribute's word, as toke.c reads `:export(…)`, so `sub f :export () Str;` has
 `()` for its signature. A statement is read when its readings differ at most in
-the terminals its sub's name and its attributes read as: the name `BAREWORD` or
-`PRIVATEREF`, which code leaves to scope as well, and an attribute's argument
+the terminals a sub's name and its attributes read as: the name, declared or
+called with `&` (`&g` in a default), `BAREWORD` or `PRIVATEREF`, which code
+leaves to scope as well, and an attribute's argument
 `*` `PERLY_STAR` or `MULOP`, `or` `ATTRLIST` or `OROP`; the fact reader reads
 each by its text, the same either way. A statement whose readings differ in
 anything more is an error, never a reading picked silently.

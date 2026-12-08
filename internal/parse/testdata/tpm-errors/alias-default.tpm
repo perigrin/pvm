@@ -12,7 +12,6 @@ sub deref (Scalar \$x = @$r) Int;
 sub derefblock (Scalar \$x = %{$r}) Int;
 sub not (Scalar \$x = !$y) Int;
 sub mine (Scalar \$x = my @q) Int;
-sub states (Scalar \$x = state %q) Int;
 sub ours (Scalar \$x = our @q) Int;
 sub locals (Scalar \$x = local @q) Int;
 sub g;
@@ -24,7 +23,6 @@ sub bare (Scalar \$x = g) Int;
 sub amp (Scalar \$x = &g) Int;
 sub ampcall (Scalar \$x = &g()) Int;
 sub parenlit (Scalar \$x = (1)) Int;
-sub chained (Scalar \$x = g(1)(2)) Int;
 sub any;
 sub feature (Scalar \$x = any) Int;
 # perl 5.42.0 refuses this one too, "must be scalar (not null operation)"; readDeclaration reads it cleanly.

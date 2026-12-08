@@ -348,17 +348,17 @@ func (g *tpmGrammar) argsTouch(t *forest.Tree, tok func(int) lexer.Token) bool {
 	return true
 }
 
-// key is t's derivation as text, every symbol and span, but a sub's name and an attribute only as their spans: perly
-// reads a sub's name BAREWORD or PRIVATEREF, which code leaves to scope too, and an attribute's argument by the
-// terminals its spelling may read as (`*` PERLY_STAR or MULOP, `or` ATTRLIST or OROP); the fact reader reads each by
-// its text, which is the same either way.
+// key is t's derivation as text, every symbol and span, but a sub's name, declared or after `&`, and an attribute only
+// as their spans: perly reads a sub's name BAREWORD or PRIVATEREF, which code leaves to scope too, and an attribute's
+// argument by the terminals its spelling may read as (`*` PERLY_STAR or MULOP, `or` ATTRLIST or OROP); the fact reader
+// reads each by its text, which is the same either way.
 func (g *tpmGrammar) key(t *forest.Tree) string {
 	var b strings.Builder
 	var write func(t *forest.Tree)
 	write = func(t *forest.Tree) {
 		name := g.sym(t.Sym)
 		fmt.Fprintf(&b, "%s[%d,%d", name, t.From, t.To)
-		if name != "subname" && name != "attr" {
+		if name != "subname" && name != "attr" && !(name == "indirob" && len(t.Kids) == 1 && slices.Contains([]string{"BAREWORD", "PRIVATEREF"}, g.sym(t.Kids[0].Sym))) {
 			for _, k := range t.Kids {
 				b.WriteByte(' ')
 				write(k)
