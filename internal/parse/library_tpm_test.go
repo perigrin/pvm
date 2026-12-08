@@ -520,3 +520,31 @@ func TestLibraryTpmAliasedDefaultCallsBuiltin(t *testing.T) {
 		t.Errorf("%s: %v", src, facts.errs)
 	}
 }
+
+// TestLibraryNonassocInChainingLevelRefused: only CORE.tpm states `nonassoc`
+// in a level that chains (perigrin, "CORE.tpm only (Recommended)"). A
+// library's operator stating it in `<`'s chained level or `==`'s chain_na
+// level is refused with a reason naming it, and is not recorded; RD keys
+// non-chaining by spelling (cmpClasses), so it would read it as left. Stated
+// elsewhere, or not stated, the library's operator is read.
+func TestLibraryNonassocInChainingLevelRefused(t *testing.T) {
+	for anchor, assoc := range map[string]string{"<": "chained", "==": "chain_na"} {
+		src := "package Lib;\nsub ⊕ :infix :equiv(" + anchor + ") :assoc(nonassoc) (Num $x, Num $y) Boolean;\n"
+		facts := readLibraryDeclaration([]byte(src), nil)
+		want := "sub ⊕: :assoc(nonassoc) in a " + assoc + " level; only CORE.tpm states nonassoc in a level that chains"
+		if len(facts.errs) != 1 || facts.errs[0].Error() != want {
+			t.Errorf(":equiv(%s): errors %v, want %q", anchor, facts.errs, want)
+		}
+		if len(facts.operators) != 0 {
+			t.Errorf(":equiv(%s): operators %+v recorded", anchor, facts.operators)
+		}
+	}
+	for _, line := range []string{
+		"sub ⊕ :infix :equiv(<) (Num $x, Num $y) Boolean;",
+		"sub ⊕ :infix :equiv(..) :assoc(nonassoc) (Num $x, Num $y) List;",
+	} {
+		if facts := readLibraryDeclaration([]byte("package Lib;\n"+line+"\n"), nil); len(facts.errs) > 0 || len(facts.operators) != 1 {
+			t.Errorf("%s: errors %v, operators %+v; want it read", line, facts.errs, facts.operators)
+		}
+	}
+}

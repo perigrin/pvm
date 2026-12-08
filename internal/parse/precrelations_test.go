@@ -96,6 +96,46 @@ func TestPrecedenceAssocConflict(t *testing.T) {
 	})
 }
 
+// TestPrecedenceOrderNonassocInChainingLevelEitherOrder: a level that chains,
+// `chained` or `chain_na`, holds an operator stating `nonassoc`, declared
+// before or after the level's stater, and keeps its own associativity (M1a
+// isa amendment §2.2, residual R5): perly.y's CHRELOP beside NCRELOP, and
+// CHEQOP beside NCEQOP.
+func TestPrecedenceOrderNonassocInChainingLevelEitherOrder(t *testing.T) {
+	for stater, partner := range map[string]string{
+		"sub < :infix :assoc(chained) (Num $x, Num $y) Boolean;\n":   "sub isa :infix :equiv(<) :assoc(nonassoc) (Scalar $x, Str $y) Boolean;\n",
+		"sub == :infix :assoc(chain_na) (Num $x, Num $y) Boolean;\n": "sub <=> :infix :equiv(==) :assoc(nonassoc) (Num $x, Num $y) Int;\n",
+	} {
+		decls := corePrecedenceDecls([]byte(stater+partner), nil)
+		assoc := decls[0].assoc
+		for _, src := range []string{stater + partner, partner + stater} {
+			order, err := precedenceOrder(corePrecedenceDecls([]byte(src), nil))
+			if err != nil {
+				t.Errorf("%q: %v", src, err)
+				continue
+			}
+			if len(order) != 1 || len(order[0].ops) != 2 || order[0].assoc != assoc {
+				t.Errorf("%q: order %+v, want one level of both operators, %s", src, order, assoc)
+			}
+		}
+	}
+}
+
+// TestPrecedenceOrderOtherAssocPairsRefused: the exception is not
+// over-widened. `left` with `nonassoc`, either way round, and `chained` with
+// `right` in one level are errors naming both operators (M1a isa amendment
+// §2.2, §4).
+func TestPrecedenceOrderOtherAssocPairsRefused(t *testing.T) {
+	plus := "sub + :infix :assoc(left) (Num $x, Num $y) Num;\n"
+	nonassoc := "sub - :infix :equiv(+) :assoc(nonassoc) (Num $x, Num $y) Num;\n"
+	precedenceRefuses(t, map[string]string{
+		plus + nonassoc: "+ states :assoc(left) and - :assoc(nonassoc), in one level",
+		nonassoc + plus: "- states :assoc(nonassoc) and + :assoc(left), in one level",
+		"sub < :infix :assoc(chained) (Num $x, Num $y) Boolean;\n" +
+			"sub lt :infix :equiv(<) :assoc(right) (Str $x, Str $y) Boolean;\n": "< states :assoc(chained) and lt :assoc(right), in one level",
+	})
+}
+
 // perlopTable is perlop's "Operator Precedence and Associativity" at the
 // corpus pin (perl5 94e5086608, pod/perlop.pod), highest precedence first,
 // each row's associativity in `:assoc`'s spelling (perlop's `chain/na` is

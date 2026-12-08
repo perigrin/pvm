@@ -349,6 +349,88 @@ func TestCOREDeclaresNonChaining(t *testing.T) {
 	}
 }
 
+// TestCOREIsaDoesNotChain: `isa` is perly.y's NCRELOP (`%left CHRELOP NCRELOP`) and does not chain, measured on perl
+// 5.42.0: `$::x isa A isa B`, `$::a isa A < $::b`, `$::a < $::b isa C` and the `lt` pair are syntax errors, and
+// `$::a < $::b < $::c` compiles. The chart's reader reads it as :assoc(nonassoc) in `<`'s level, which stays chained
+// (M1a isa amendment §2.1).
+func TestCOREIsaDoesNotChain(t *testing.T) {
+	ops := coreInfix(t)["isa"]
+	if len(ops) != 1 || ops[0].Assoc != "nonassoc" {
+		t.Errorf("isa reads as %+v, want one line stating :assoc(nonassoc)", ops)
+	}
+	if l := levelOf(t, coreOrder(t), "isa"); l.Assoc != "chained" || !slices.Contains(l.Ops, "<") || !slices.Contains(l.Ops, "lt") {
+		t.Errorf("isa's level %v is %q, want <'s level, chained", l.Ops, l.Assoc)
+	}
+}
+
+// TestTPMLevelsNonassocInChainingLevelEitherOrder: a level that chains, chained or chain_na, holds an operator stating
+// nonassoc, declared before or after the level's stater, and keeps its own associativity (M1a isa amendment §2.2,
+// residual R5).
+func TestTPMLevelsNonassocInChainingLevelEitherOrder(t *testing.T) {
+	for _, assoc := range []string{"chained", "chain_na"} {
+		stater := Operator{Name: "<", Fixity: "infix", Assoc: assoc}
+		partner := Operator{Name: "isa", Fixity: "infix", Equiv: []string{"<"}, Assoc: "nonassoc"}
+		for _, ops := range [][]Operator{{stater, partner}, {partner, stater}} {
+			levels, err := Levels(ops)
+			if err != nil {
+				t.Errorf("%s, %s first: %v", assoc, ops[0].Name, err)
+				continue
+			}
+			if len(levels) != 1 || len(levels[0].Ops) != 2 || levels[0].Assoc != assoc {
+				t.Errorf("%s, %s first: levels %+v, want one level of both, %s", assoc, ops[0].Name, levels, assoc)
+			}
+		}
+	}
+}
+
+// TestTPMLevelsOtherAssocPairsRefused: the exception is not over-widened. left with nonassoc, either way round, and
+// chained with right in one level are errors naming both operators (M1a isa amendment §2.2, §4).
+func TestTPMLevelsOtherAssocPairsRefused(t *testing.T) {
+	plus := Operator{Name: "+", Fixity: "infix", Assoc: "left"}
+	minus := Operator{Name: "-", Fixity: "infix", Equiv: []string{"+"}, Assoc: "nonassoc"}
+	lt := Operator{Name: "<", Fixity: "infix", Assoc: "chained"}
+	rt := Operator{Name: "lt", Fixity: "infix", Equiv: []string{"<"}, Assoc: "right"}
+	for want, ops := range map[string][]Operator{
+		"+ states :assoc(left) and - :assoc(nonassoc), in one level":  {plus, minus},
+		"- states :assoc(nonassoc) and + :assoc(left), in one level":  {minus, plus},
+		"< states :assoc(chained) and lt :assoc(right), in one level": {lt, rt},
+	} {
+		if levels, err := Levels(ops); err == nil || err.Error() != want {
+			t.Errorf("levels %+v, error %v; want %q", levels, err, want)
+		}
+	}
+}
+
+// TestTPMLibraryNonassocInChainingLevelRefused: only CORE.tpm states nonassoc in a level that chains (perigrin,
+// "CORE.tpm only (Recommended)"). LibraryLevels refuses a library's operator stating it in `<`'s chained level or `==`'s
+// chain_na level with a reason naming it; stated elsewhere, or not stated, the library's operator takes its level.
+func TestTPMLibraryNonassocInChainingLevelRefused(t *testing.T) {
+	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := readFacts(t, string(src)).Packages["CORE"]
+	core := slices.Concat(c.Operators, c.Relations, ShapeLevels)
+	library := func(line string) []Operator {
+		return readFacts(t, "package Lib;\n"+line+"\n").Packages["Lib"].Operators
+	}
+	for anchor, assoc := range map[string]string{"<": "chained", "==": "chain_na"} {
+		lib := library("sub ⊕ :infix :equiv(" + anchor + ") :assoc(nonassoc) (Num $x, Num $y) Boolean;")
+		want := "sub ⊕: :assoc(nonassoc) in a " + assoc + " level; only CORE.tpm states nonassoc in a level that chains"
+		if levels, err := LibraryLevels(core, lib); err == nil || err.Error() != want {
+			t.Errorf(":equiv(%s): %d levels, error %v; want %q", anchor, len(levels), err, want)
+		}
+	}
+	for _, line := range []string{
+		"sub ⊕ :infix :equiv(<) (Num $x, Num $y) Boolean;",
+		"sub ⊕ :infix :equiv(..) :assoc(nonassoc) (Num $x, Num $y) List;",
+	} {
+		if _, err := LibraryLevels(core, library(line)); err != nil {
+			t.Errorf("%s: %v, want its level", line, err)
+		}
+	}
+}
+
 // TestCOREEqualityStillChains: the non-chaining facts are not over-applied. `==`, `eq`, `<` and `lt` state no
 // nonassoc and their levels chain, measured on perl 5.42.0: `$a == $b == $c` and `$a < $b < $c` parse.
 func TestCOREEqualityStillChains(t *testing.T) {

@@ -1041,11 +1041,13 @@ sub ^. :infix(BITOR) (Str $x, Str $y) Str;
 
 # Type test. isa shares the relational level (perly.y's `%left CHRELOP
 # NCRELOP`; toke.c lexes it NCRELOP), not a level of its own above it as
-# perlop's table has it, and does not chain (cmpClasses). Measured on
-# 5.42.0 and 5.44.0: `$x isa F == 1` is `(($x isa F) == 1)`, `1 << 2 isa F`
-# is `((1 << 2) isa F)`, and `0 < $x isa F`, `$x isa F < 1` and
-# `$x isa F isa F` are syntax errors.
-sub isa :infix(ISA) :equiv(<) (Scalar $x, Str $y) Boolean;
+# perlop's table has it, and does not chain, so it states nonassoc in `<`'s
+# chained level, as `<=>` does in `==`'s (perigrin, "Amend: per-operator
+# nonassoc (Recommended)"; docs/plans/2026-12-08-chart-m1a-isa-nonchaining-amendment.md).
+# Measured on 5.42.0 and 5.44.0: `$x isa F == 1` is `(($x isa F) == 1)`,
+# `1 << 2 isa F` is `((1 << 2) isa F)`, and `0 < $x isa F`, `$x isa F < 1`
+# and `$x isa F isa F` are syntax errors.
+sub isa :infix(ISA) :equiv(<) :assoc(nonassoc) (Scalar $x, Str $y) Boolean;
 
 # Regex binding: in list context a match's captures, or s///'s count; in
 # scalar context a match's boolean, s/// or tr///'s count, or s///r or
