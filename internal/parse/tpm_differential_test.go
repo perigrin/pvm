@@ -25,7 +25,8 @@ const differencesFile = "testdata/tpm-differences.txt"
 
 // errorCorpus holds deliberately bad .tpm inputs, one or a few of readDeclaration's error checks each, so errors and
 // warnings are compared on data where they are non-empty. A file named refused-*.tpm is outside the declarations
-// subset: the chart refuses it whole, and readDeclaration must report an error for it.
+// subset: the chart refuses it whole, and readDeclaration must report an error for it. Under D13 that refusal matches
+// RD's error, though RD keeps the other statements' facts beside it: perigrin, "Equivalent (Recommended)" (2026-12-08).
 const errorCorpus = "testdata/tpm-errors"
 
 // factFields are the fields compared, each a key prefix of factsOf's keys.
@@ -217,8 +218,8 @@ func rdFacts(rd parse.DeclarationFacts) facts {
 	return f
 }
 
-// chartFacts are the chart's facts for a file, its packages' together: readDeclaration keys nothing by package, and
-// every shipped file declares one. A file declaring more is a difference, at the package key.
+// chartFacts are the chart's facts for a file, its packages' together: readDeclaration keys nothing by package. Two
+// packages stating one key differently is a difference, at that key under "package", since the union loses one.
 func chartFacts(c *tpm.Facts) facts {
 	f := facts{}
 	text := func(errs []error) []string {
@@ -229,20 +230,24 @@ func chartFacts(c *tpm.Facts) facts {
 		return out
 	}
 	f.rest(nil, nil, nil, nil, nil, text(c.Errors), text(c.Warnings))
-	if len(c.Packages) > 1 {
-		f["package"] = strings.Join(slices.Sorted(maps.Keys(c.Packages)), ", ")
-	}
-	for _, p := range c.Packages {
-		f.signatures(p.Signatures)
-		f.rest(p.Protos, p.Variables, p.Exports, p.Defaults, p.Tags, nil, nil)
+	for _, name := range slices.Sorted(maps.Keys(c.Packages)) {
+		p, pf := c.Packages[name], facts{}
+		pf.signatures(p.Signatures)
+		pf.rest(p.Protos, p.Variables, p.Exports, p.Defaults, p.Tags, nil, nil)
 		for _, op := range p.Operators {
-			f.op("operator", op.Name, op.Fixity, operator(op.Class, op.Multi, op.Tighter, op.Looser, op.Equiv, op.Assoc, op.Sig))
+			pf.op("operator", op.Name, op.Fixity, operator(op.Class, op.Multi, op.Tighter, op.Looser, op.Equiv, op.Assoc, op.Sig))
 		}
 		for _, op := range p.Relations {
-			f.op("relation", op.Name, op.Fixity, operator(op.Class, op.Multi, op.Tighter, op.Looser, op.Equiv, op.Assoc, op.Sig))
+			pf.op("relation", op.Name, op.Fixity, operator(op.Class, op.Multi, op.Tighter, op.Looser, op.Equiv, op.Assoc, op.Sig))
 		}
 		for name, s := range p.Syntax {
-			f["syntax "+name] = fmt.Sprintf("%+v", s)
+			pf["syntax "+name] = fmt.Sprintf("%+v", s)
+		}
+		for key, v := range pf {
+			if was, ok := f[key]; ok && was != v {
+				f["package "+key] = key + " differs between packages"
+			}
+			f[key] = v
 		}
 	}
 	// A tpm.Facts is a declaration file's by construction: readDeclaration's declared.

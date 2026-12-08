@@ -13,3 +13,9 @@
 # the chart states no such fact, and no import reads it from these files.
 DynaLoader.tpm	loadsXS	rd: true	chart: (none)	ruled: "Accept as difference (Recommended)" (perigrin, 2026-12-07): RD misreads a declared sub as a call that loads C
 XSLoader.tpm	loadsXS	rd: true	chart: (none)	ruled: "Accept as difference (Recommended)" (perigrin, 2026-12-07): RD misreads a declared sub as a call that loads C
+#
+# A `\$` default calling a sub the file declares, then an operator: perl 5.42.0 refuses `f(g || 1)` under `sub f(\$)`,
+# "Type of arg 1 to main::f must be scalar (not null operation)", as the chart does; readDeclaration reads it cleanly.
+testdata/tpm-errors/alias-default.tpm	error sub orcall: aliased \$x defaults to g || 1, which a \$ slot refuses; it takes a scalar lvalue	rd: (none)	chart: error	ruled: "List: chart matches perl (Recommended)" (perigrin, 2026-12-08): RD is wrong; perl 5.42.0 refuses it, "must be scalar (not null operation)"
+testdata/tpm-errors/alias-default.tpm	proto orcall	rd: (;\$)	chart: (none)	ruled: "List: chart matches perl (Recommended)" (perigrin, 2026-12-08): RD is wrong; perl 5.42.0 refuses it, "must be scalar (not null operation)"
+testdata/tpm-errors/alias-default.tpm	signature orcall	rd: ({Name:x Sigil:36 Type:Scalar Element:Unknown Default:g || 1 Required:false Alias:true AliasEach:false Bareword:false Named:false}) Int[Unknown] unary=false listop=false	chart: (none)	ruled: "List: chart matches perl (Recommended)" (perigrin, 2026-12-08): RD is wrong; perl 5.42.0 refuses it, "must be scalar (not null operation)"

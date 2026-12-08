@@ -104,6 +104,15 @@ func (r *reader) errorf(format string, a ...any) {
 	r.facts.Errors = append(r.facts.Errors, fmt.Errorf(format, a...))
 }
 
+// touchesWord reports whether a word begins right where token k ends, with no space between.
+func (r *reader) touchesWord(k int) bool {
+	if k+1 >= len(r.f.stream.Tokens) {
+		return false
+	}
+	next := r.f.stream.Raw[r.f.stream.Tokens[k+1].Index]
+	return next.Kind == lexer.Word && next.Start == r.tokEnd(k)
+}
+
 func (r *reader) line(at int) int { return 1 + bytes.Count(r.src[:at], []byte("\n")) }
 
 // current is the package statements now declare into, made on first use.
@@ -421,7 +430,7 @@ func (r *reader) signature(name string, attrs []attr, operator bool, typed *fore
 	sig := r.kid(typed, "signature")
 	params := r.kid(sig, "params")
 	var list []*forest.Tree
-	invocant := false
+	invocant, touching := false, false
 	if params != nil {
 		for _, k := range params.Kids {
 			switch r.sym(k) {
@@ -429,6 +438,9 @@ func (r *reader) signature(name string, attrs []attr, operator bool, typed *fore
 				list = append(list, k)
 			case "COLON":
 				invocant = true
+				// A colon touching a word is a parameter attribute (`$x:Int`), which perl refuses, not the invocant
+				// colon (`$by: List @list`), as RD's parseTypedSignature reads it.
+				touching = r.touchesWord(k.From)
 			case "paramlist":
 				list = append(list, r.list(k, "param")...)
 			}
@@ -438,6 +450,9 @@ func (r *reader) signature(name string, attrs []attr, operator bool, typed *fore
 		param, err := r.param(pt, i == 0, ps)
 		if err != nil {
 			return s, err
+		}
+		if i == 0 && touching {
+			return s, fmt.Errorf("parameter %s is not followed by `,` or `)`", param.Variable())
 		}
 		if i == 0 && invocant {
 			if param.Sigil == '@' || param.Sigil == '%' || param.Type|types.Void == types.List {
@@ -561,9 +576,16 @@ func (r *reader) param(t *forest.Tree, first bool, ps *pkgState) (types.Param, e
 		if p.Required && absent && !slurpy {
 			return types.Param{}, fmt.Errorf("%s has type %s, which may be absent, and defaults to die, which requires it", p.Variable(), text)
 		}
+		// RD's expression for the default ends where perl's would: a `(` after a call's own, `g(1)(2)`, is perl's
+		// syntax error, and RD stops at `g(1)` and finds no `,` or `)` after the parameter.
+		items := r.items(def)
+		end := r.callChainEnd(items)
 		// The default fills a `\$` slot as an argument would, so it is held to what perl accepts there.
-		if p.Alias && p.Sigil == '$' && r.notScalarLvalue(def, ps) {
-			return types.Param{}, fmt.Errorf(`aliased \%s defaults to %s, which a \$ slot refuses; it takes a scalar lvalue`, v, r.text(def))
+		if p.Alias && p.Sigil == '$' && r.notScalarLvalue(items[:end]) {
+			return types.Param{}, fmt.Errorf(`aliased \%s defaults to %s, which a \$ slot refuses; it takes a scalar lvalue`, v, r.textOf(items[:end], def))
+		}
+		if end < len(items) {
+			return types.Param{}, fmt.Errorf("parameter %s is not followed by `,` or `)`", p.Variable())
 		}
 		if !p.Required {
 			p.Default = r.text(def)
@@ -848,34 +870,78 @@ func (r *reader) prototype(p *Package, name string) error {
 
 func trimParens(proto string) string { return strings.TrimSuffix(strings.TrimPrefix(proto, "("), ")") }
 
-// notScalarLvalue reports whether the default def is something a `\$` slot refuses, as RD's notScalarLvalue reads its
-// expression: a literal, a whole array or hash, `!` or an aggregate dereference, a declared aggregate, or a call to a
-// sub this file declared before here without :lvalue.
-//
-// shortcut: it reads def's items rather than an expression, so a call is a declared word first with nothing after it
-// but its arguments; read the default's expression if a .tpm ever writes `f || ...` there.
-func (r *reader) notScalarLvalue(def *forest.Tree, ps *pkgState) bool {
+// items is a default's run of items, nil for a ?:, which no check here reads.
+func (r *reader) items(def *forest.Tree) []*forest.Tree {
 	if len(def.Kids) != 1 {
-		return false // a ?:
+		return nil
 	}
-	items := r.list(def.Kids[0], "item")
-	text := func(i int) string { return r.text(items[i]) }
-	terminal := func(i int) string { return r.sym(items[i].Kids[0].Kids[0]) }
-	paren := func(i int) bool { return r.sym(items[i].Kids[0]) == "group" && terminal(i) == "LPAREN" }
-	atom := func(i int) string {
-		if r.sym(items[i].Kids[0]) != "atom" {
-			return ""
+	return r.list(def.Kids[0], "item")
+}
+
+// textOf is the source of items, or def's whole source when items is empty.
+func (r *reader) textOf(items []*forest.Tree, def *forest.Tree) string {
+	if len(items) == 0 {
+		return r.text(def)
+	}
+	return r.text(&forest.Tree{From: items[0].From, To: items[len(items)-1].To})
+}
+
+// paren reports whether item is a `( ... )` group.
+func (r *reader) paren(item *forest.Tree) bool {
+	return r.sym(item.Kids[0]) == "group" && r.sym(item.Kids[0].Kids[0]) == "LPAREN"
+}
+
+// callChainEnd is how many of items RD's expression reads: all of them, or up to a call `g(1)` that a further `(`
+// follows.
+//
+// shortcut: only a word's call is cut there, at the default's top level; read the default's expression if a .tpm
+// ever writes another run perl refuses.
+func (r *reader) callChainEnd(items []*forest.Tree) int {
+	for i := 0; i+2 < len(items); i++ {
+		if r.atom(items[i]) == "WORD" && r.paren(items[i+1]) && r.paren(items[i+2]) {
+			return i + 2
 		}
-		return terminal(i)
 	}
-	called := func(word string) bool {
-		lvalue, declared := ps.lvalue[word]
-		// shortcut: perl's keyword list stands for RD's builtins by CORE.tpm's shapes; they differ on a feature's
-		// word (any, all), which no .tpm declares as a sub of its own.
-		return declared && !lvalue && !lexer.IsKeyword(strings.TrimPrefix(word, "CORE::"))
+	return len(items)
+}
+
+// atom is item's terminal when it is an atom, "" when it is a group.
+func (r *reader) atom(item *forest.Tree) string {
+	if r.sym(item.Kids[0]) != "atom" {
+		return ""
 	}
+	return r.sym(item.Kids[0].Kids[0])
+}
+
+// notScalarLvalue reports whether a default's items are something a `\$` slot refuses, as RD's notScalarLvalue reads
+// its expression: a literal, a whole array or hash, `!` or an aggregate dereference, a declared aggregate, or a call
+// to a sub this file declared before here without :lvalue, by its plain or its package-qualified name. Parentheses
+// around one of these, `(1)`, are no list, and RD reads through them. A sub the file declares is a call whatever its
+// name; see declaredNonLvalue.
+//
+// shortcut: it reads items rather than an expression, so a declared word first is a call to it whatever follows,
+// unless its parenthesised arguments are followed by more: `g || 1` is refused, as perl 5.42.0 does and RD does not
+// (a listed, ruled difference), and `g(1) + 1` is not, as RD does though perl refuses it. Read the default's
+// expression once the full grammar can.
+func (r *reader) notScalarLvalue(items []*forest.Tree) bool {
 	n := len(items)
+	if n == 0 {
+		return false
+	}
+	text := func(i int) string { return r.text(items[i]) }
+	atom := func(i int) string { return r.atom(items[i]) }
 	switch {
+	case n == 1 && r.paren(items[0]):
+		inner := r.kid(items[0].Kids[0], "inner")
+		pieces := r.list(inner, "piece")
+		var in []*forest.Tree
+		for _, pc := range pieces {
+			if r.sym(pc.Kids[0]) != "item" {
+				return false // a list, `(1, 2)`
+			}
+			in = append(in, pc.Kids[0])
+		}
+		return r.notScalarLvalue(in)
 	case n == 1 && atom(0) == "OP":
 		t := text(0)
 		return t[0] >= '0' && t[0] <= '9' || t[0] == '.' && len(t) > 1 && t[1] >= '0' && t[1] <= '9' ||
@@ -887,11 +953,34 @@ func (r *reader) notScalarLvalue(def *forest.Tree, ps *pkgState) bool {
 	case n == 2 && atom(0) == "WORD" && (text(0) == "my" || text(0) == "our" || text(0) == "state" || text(0) == "local") && atom(1) == "VAR":
 		return text(1)[0] == '@' || text(1)[0] == '%'
 	case atom(0) == "AMP" && n > 1 && atom(1) == "WORD":
-		return (n == 2 || n == 3 && paren(2)) && called(text(1))
+		return (n == 2 || n == 3 && r.paren(items[2])) && r.declaredNonLvalue(text(1))
 	case atom(0) == "WORD":
-		return (n == 1 || !paren(1) || n == 2) && called(text(0))
+		return (n == 1 || !r.paren(items[1]) || n == 2) && r.declaredNonLvalue(text(0))
 	}
 	return false
+}
+
+// declaredNonLvalue reports whether word names a sub this file declared before here without :lvalue: in the current
+// package, or in the one its qualified name names.
+//
+// shortcut: RD's declaredNonLvalue exempts a builtin's name, by CORE.tpm's keyword shapes, and this reader has no
+// CORE.tpm, so after `sub abs;` a `\$` default of `abs` is refused here, as perl 5.42.0 does ("must be scalar (not
+// abs)"), and read cleanly by RD; no shipped file and no corpus input declares a builtin's name and defaults to it.
+// Read CORE.tpm's builtins here if one does.
+func (r *reader) declaredNonLvalue(word string) bool {
+	_, ps := r.current()
+	if i := strings.LastIndex(word, "::"); i >= 0 {
+		pkg := word[:i]
+		if pkg == "" {
+			pkg = "main"
+		}
+		if ps = r.state[pkg]; ps == nil {
+			return false
+		}
+		word = word[i+2:]
+	}
+	lvalue, declared := ps.lvalue[word]
+	return declared && !lvalue
 }
 
 // quoteOp reports whether t is the quote operator op with its delimiter, `q(a)` for q.

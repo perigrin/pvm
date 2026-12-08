@@ -1911,11 +1911,41 @@ touches an attribute's name, which perl reads as that attribute's arguments
 among them, states nothing, neither signature, prototype nor export; a bad
 relation, or `:unary`, `:listop` or `:context` with no signature after it,
 drops the signature the sub would derive while its prototype and export mark
-stand. The reader makes every error-only check `readDeclaration` makes on
-input inside the subset: the scalar-lvalue check on a `\$` parameter's
-default, the order of perl 5.44's named parameters (`:$x`), a lone `:` in a
-signature, the three `:unary`, `:listop` and `:context` checks above, and an
-`our` naming an export list (`@EXPORT`, `@EXPORT_OK`, `%EXPORT_TAGS`).
+stand. On input inside the subset the reader makes these of
+`readDeclaration`'s error checks, and the error corpus holds an input for
+each: a `:context` attribute, `:unary` with `:listop`, and either or
+`:context` with no signature; an invocant that is a List; a List parameter
+not last; a mandatory parameter after an optional one; the order of perl
+5.44's named parameters (`:$x`) and a `:` not touching their sigil; a colon
+touching the word after a parameter (`$x:Int`), which is a parameter
+attribute and no invocant colon; a parameter attribute other than
+`:bareword`; a `\(` list form not holding an array, an aliased glob, and a
+type that does not fit its slot or sigil (`Int \@a`, `Int &c`, `Array @a`,
+`Str @a`); a type that may be absent defaulting to `die`; a wrapper with no
+argument (`Maybe`); an unknown type in a signature, a return type or an
+`our`; the scalar-lvalue check on a `\$` parameter's default (a literal,
+parenthesised or not, a whole array or hash, `!` or an aggregate
+dereference, a declared aggregate, or a call by plain or package-qualified
+name to a sub the file declared without `:lvalue`); a default whose call is
+followed by another `(`, `g(1)(2)`, where RD's expression ends; a prototype
+that disagrees with its types; `:unary` with more than one operand; an
+operator's operand count that does not fit its fixity, a class on `:prefix`,
+an unknown class, two fixities, an unknown `:assoc` and a relation naming no
+operator; an unknown attribute; ambiguous `multi sub` candidates; a multi's
+candidates marked for export differently, and an `our` redeclared with a
+different type or mark; an `our` whose sigil its type does not fit
+(`our Str %h`); an `our` naming
+an export list (`@EXPORT`, `@EXPORT_OK`, `%EXPORT_TAGS`); and a name
+declared both `sub` and `multi sub`, a warning. Each other check of RD's is
+on input outside the subset, which the reader refuses whole (see the
+differential below). The scalar-lvalue check reads the default's tokens
+rather than an expression, so it departs from RD in two places, each a
+`shortcut:` in `tpm/facts.go`: `g || 1` is refused, as perl 5.42.0 does
+("must be scalar (not null operation)") and RD does not, a listed
+difference perigrin ruled "List: chart matches perl (Recommended)"
+(2026-12-08); and a sub the file declares under a builtin's name is a call
+to it, which RD exempts by `CORE.tpm`'s shapes, a case no shipped file or
+corpus input writes.
 `tpm/derive.go` is a copy of RD's `internal/parse/derive.go`, ruled "Accept
 copy until RD goes (Recommended)" (2026-12-07); the differential catches the
 two drifting.
@@ -1940,7 +1970,9 @@ operator there are as many levels as RD has.
 `parse_test`, reading RD through `export_test.go`) reads all 55 shipped files
 with both readers and compares every field of `moduleFacts` a declaration
 fills: signatures, operators, relations, variables, exports, defaults, tags,
-prototypes, declared syntax, `declared`, loadsXS, errors and warnings. It holds
+prototypes, declared syntax, `declared`, loadsXS, errors and warnings, the
+chart's packages taken together as RD keys nothing by package (two packages
+stating one fact differently is a difference). It holds
 the fields outside that list empty on RD's side (packages, globs, opaque,
 dynamic, builder). loadsXS is a listed, ruled difference: RD sets it on
 `DynaLoader.tpm` and `XSLoader.tpm`, its `readDynamic` reading their declared
@@ -1951,7 +1983,12 @@ no such fact; perigrin ruled the two lines "Accept as difference
 `readDeclaration`'s error checks (perigrin, "Add an error corpus",
 2026-12-07), and compares every field there too; a corpus file named
 `refused-*.tpm` holds a check outside the subset, which the chart must refuse
-whole and RD must report as an error. Every difference is a line of
+whole and RD must report as an error. A whole-file refusal where RD reports
+an error is no difference: under D13 the chart's refusal of a file matches
+RD's error, though RD keeps the other statements' facts beside it; perigrin
+ruled it "Equivalent (Recommended)" (2026-12-08). The `refused-*` branch
+passes only when the chart refuses the file and RD reports an error, and
+either alone is a difference. Every difference is a line of
 `internal/parse/testdata/tpm-differences.txt` with its file, field, both values
 and perigrin's ruling quoted; a fixed one leaves the file, and a listed one
 the run no longer produces fails the test, so the list cannot go stale.

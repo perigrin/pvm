@@ -1,0 +1,5 @@
+# readDeclaration's parseTypedSignature: a default's expression ends where perl's would, so a `(` after a call's own,
+# `g(1)(2)` (perl 5.42.0: "syntax error ... near ")("") leaves the parameter followed by neither `,` nor `)`.
+sub g;
+sub chained (Int $x = g(1)(2)) Int;
+sub undeclared (Scalar \$x = h(1)(2)) Int;

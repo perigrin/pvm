@@ -23,6 +23,12 @@ sub listop (Scalar \$x = g 1) Int;
 sub bare (Scalar \$x = g) Int;
 sub amp (Scalar \$x = &g) Int;
 sub ampcall (Scalar \$x = &g()) Int;
+sub parenlit (Scalar \$x = (1)) Int;
+sub chained (Scalar \$x = g(1)(2)) Int;
+sub any;
+sub feature (Scalar \$x = any) Int;
+# perl 5.42.0 refuses this one too, "must be scalar (not null operation)"; readDeclaration reads it cleanly.
+sub orcall (Scalar \$x = g || 1) Int;
 # These are scalar lvalues, or no call to a sub this file declares without :lvalue: no error.
 sub scalar (Scalar \$x = $y) Int;
 sub element (Scalar \$x = $h{a}) Int;

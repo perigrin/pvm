@@ -7,4 +7,5 @@ sub badassoc :assoc(up);
 sub badtighter :tighter();
 sub badproto :prototype($$) (Int $x) Int;
 our Inta $x;
+sub badtype (Inta $x) Int;
 our Str %h;

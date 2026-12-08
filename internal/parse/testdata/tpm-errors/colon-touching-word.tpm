@@ -1,0 +1,3 @@
+# readDeclaration's parseTypedSignature: a colon touching the next word is a parameter attribute (`$x :lvalue`), which
+# perl refuses, not the invocant colon (`$by: List @list`).
+sub f (Int $x:Int $y) Int;
