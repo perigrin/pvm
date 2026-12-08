@@ -1020,12 +1020,17 @@ func getPathForVersion(version string) (string, error) {
 		if filepath.Base(versionInfo.InstallPath) == "perl" || filepath.Base(versionInfo.InstallPath) == "perl.exe" {
 			return versionInfo.InstallPath, nil
 		} else {
-			// InstallPath is likely the bin directory, append perl
-			perlPath := filepath.Join(versionInfo.InstallPath, "perl")
+			// InstallPath is the install root (AutoImportSystemPerl) or the bin
+			// directory (ImportSystemPerl): check bin/perl first, then perl
+			perlName := "perl"
 			if runtime.GOOS == "windows" {
-				perlPath = filepath.Join(versionInfo.InstallPath, "perl.exe")
+				perlName = "perl.exe"
 			}
-			return perlPath, nil
+			binPerlPath := filepath.Join(versionInfo.InstallPath, "bin", perlName)
+			if _, statErr := os.Stat(binPerlPath); statErr == nil {
+				return binPerlPath, nil
+			}
+			return filepath.Join(versionInfo.InstallPath, perlName), nil
 		}
 	}
 
