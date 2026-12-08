@@ -1,8 +1,8 @@
 # M1a amendment: the `.tpm` grammar extends perly's
 
-**Status:** proposed, 2026-12-08, revision 3.
+**Status:** proposed, 2026-12-08, revision 4.
 
-**Amends:** `2026-12-06-chart-m1a-declarations-design.md` (accepted at `64420d21`, revision 4): §4.1's heading, its chosen row's trade-off and its reason for keeping `CORE.tpm` apart, §5.1, §6's first non-goal and §7's RFC 0001 line. And `2026-12-06-chart-replaces-rd-design.md` (accepted at `0664278b`): §5's paragraph "What parses `.tpm`", its sentences on a second grammar and on not depending on the tables generated from `CORE.tpm`. Each replacement is in §2. Nothing else in either changes.
+**Amends:** `2026-12-06-chart-m1a-declarations-design.md` (accepted at `64420d21`, revision 4): §4.1's heading, its chosen row and its reason for keeping `CORE.tpm` apart, §5.1, §6's first non-goal and §7's RFC 0001 line. And `2026-12-06-chart-replaces-rd-design.md` (accepted at `0664278b`): §5's paragraph "What parses `.tpm`", its sentences on a second grammar and on not depending on the tables generated from `CORE.tpm`. Each replacement is in §2. Nothing else in either changes.
 
 **Rulings:** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` under "2026-12-06: M1a, declarations", in the entry after A3's fifth gate (on perigrin/pvm#729 until it merges). perigrin: "the tpm reader can grab the existing perl grammar and extend it ... that would pick up the differences I think". Then, asked whether to switch A3 to that grammar, with perly's tables read from a committed copy and a fixed-point drift check, which amends §5.1 and replaces the subset ruling: "Switch: extend perly (Recommended)". This supersedes the umbrella ruling K3 = D1's "perly.y's grammar is not extended", whose words the switch contradicts.
 
@@ -40,9 +40,11 @@ At no point does reading a `.tpm` file call the generator that derives classes a
 
 `Generate` refuses rules that carry no `perly.y:` citation, so the `.tpm` grammar's tables are built by the steps beneath it, as K9 already does. The cost per process is roughly perly's: token compilation (most of `Generate`'s 4.87 s) and the explicit precedence derivation (about 2 s, measured in this amendment's assessment). It is paid once per test process until the tables are embedded. The loader reads `.tpm` files on `psc`'s path, so the `.tpm` grammar's tables and derivation are embedded beside perly's, under the same drift check and within G7.
 
-### 2.4 Why `CORE.tpm` holds only declarations (replaces M1a §4.1's heading, its chosen row's trade-off and its reason)
+### 2.4 Why `CORE.tpm` holds only declarations (replaces M1a §4.1's heading, its chosen row and its reason)
 
-§4.1's heading reads: **The extent of a `.tpm` file (decided: declarations only)**. The chosen row's trade-off "Small; needs no operator table, so it can read `CORE.tpm` before any table exists" reads: **Chosen.** perigrin: "Can we start with declarations only and do all of Perl + Types later?" The grammar is §5.1's, as amended; it reads `CORE.tpm` as §2.2 says.
+§4.1's heading reads: **The extent of a `.tpm` file (decided: declarations only)**. Its chosen row reads, whole:
+
+| **Declarations only** | A `.tpm` file holds the four statement forms the shipped files use: `sub` (2,920 lines), `multi sub` (381), `package` (55), `our` (27), across the 55 files under `internal/parse/declarations`, with typed signatures and returns, attributes (`:infix(ADD)`, `:tighter(<<)`, `:prototype($;)`, …) and subs named by operator spelling (`sub + …`). The grammar that reads them is §5.1's, as amended | **Chosen.** perigrin: "Can we start with declarations only and do all of Perl + Types later?" `CORE.tpm` is read as the amendment's §2.2 says |
 
 `CORE.tpm` stays within the declarations subset because §2.1 restricts what any `.tpm` file says, not because it is read before any table exists. It is read with the committed derivation one build behind (§2.2). M1a §4.1's rejected option, "All of Perl plus types", is still not adopted as a file format. Its grammar half is what §2.1 builds, and the "bootstrap loop" its row names is broken by §2.2 rather than avoided.
 
