@@ -1,60 +1,67 @@
 # M1a amendment: the `.tpm` grammar extends perly's
 
-**Status:** proposed, 2026-12-08.
+**Status:** proposed, 2026-12-08, revision 2.
 
-**Amends:** `2026-12-06-chart-m1a-declarations-design.md` (accepted at `64420d21`, revision 4), §4.1's reason for keeping `CORE.tpm` in a separate grammar, §5.1 and §7's RFC 0001 line. Nothing else in it changes.
+**Amends:** `2026-12-06-chart-m1a-declarations-design.md` (accepted at `64420d21`, revision 4): §4.1's reason for keeping `CORE.tpm` apart, §5.1, §6's first non-goal and §7's RFC 0001 line. And `2026-12-06-chart-replaces-rd-design.md` (accepted at `0664278b`): §5's paragraph "What parses `.tpm`", its sentences on a second grammar and on not depending on the tables generated from `CORE.tpm`. Each replacement is in §2. Nothing else in either changes.
 
-**Rulings:** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` under "2026-12-06: M1a, declarations", in the entry after A3's fifth gate (on perigrin/pvm#729 until it merges). After five gates on A3's default expressions, perigrin: "the tpm reader can grab the existing perl grammar and extend it ... that would pick up the differences I think". Then, asked whether to switch A3 to that grammar, with perly's tables read from a committed copy and a fixed-point drift check, which amends §5.1 and replaces the subset ruling: "Switch: extend perly (Recommended)".
+**Rulings:** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` under "2026-12-06: M1a, declarations", in the entry after A3's fifth gate (on perigrin/pvm#729 until it merges). perigrin: "the tpm reader can grab the existing perl grammar and extend it ... that would pick up the differences I think". Then, asked whether to switch A3 to that grammar, with perly's tables read from a committed copy and a fixed-point drift check, which amends §5.1 and replaces the subset ruling: "Switch: extend perly (Recommended)". This supersedes the umbrella ruling K3 = D1's "perly.y's grammar is not extended", whose words the switch contradicts.
 
 ## 1. Why
 
-§5.1 made the `.tpm` grammar a second grammar that "must not call `grammar.Generate` or read `perly.go`'s classes", so that `CORE.tpm` could be read before any table exists (§4.1). The constraint held, and it cost a second Perl expression reader. A signature default is a Perl expression. A3 has run five gates, and each one found default forms where the `.tpm` reader and RD disagreed: `= 1 2`, `= (1,)`, `= g->[0]`, then nine more classes (file tests, nested ternary, `&$c(1)`, `$v->$m`, `isa`, `sort {…}`, `print STDERR`, `sprintf "%d", 1`, `<FH>`). A third precedence table, `infixBP` in `internal/chart/tpm`, grew alongside perly's and RD's. The subset ruling would have ended the gates by refusing those forms, not by reading them.
+M1a's chain read §4.1's "needs no operator table" as a rule that the `.tpm` grammar "must not call `grammar.Generate` or read `perly.go`'s classes" (issue "Recognise the 55 shipped .tpm files…"), so that `CORE.tpm` could be read before any table existed. That rule held, and it cost a second Perl expression reader. A signature default is a Perl expression. From A3's second gate on, each gate found default forms where the `.tpm` reader and RD disagreed: `\$x = g || 1`; then `= 1 2`, `= (1,)` and `= g->[0]`; then nine more classes (file tests, nested ternary, `&$c(1)`, `$v->$m`, `isa`, `sort {…}`, `print STDERR`, `sprintf "%d", 1`, `<FH>`). A third precedence table, `infixBP` in `internal/chart/tpm`, grew beside perly's and RD's. The subset ruling would have ended the gates by refusing those forms rather than reading them.
 
-The chart already reads every one of those forms in code. If the `.tpm` grammar is perly's grammar plus the declaration forms, a default is parsed exactly as the same expression is parsed in a `.pl` file. What still differs from RD is then the chart's ordinary disagreement with RD, which the oracle already measures, not a defect of a second reader.
+The chart already reads every one of those forms in code. If the `.tpm` grammar is perly's grammar plus the declaration forms, judged with perly's precedence and mapped by the same token mapping, a default is parsed as the same expression is in a `.pl` file. What still differs from RD is then the chart's ordinary disagreement with RD, which the oracle already measures.
 
 ## 2. What is decided
 
-### 2.1 The `.tpm` grammar (replaces §5.1)
+### 2.1 The `.tpm` grammar (replaces M1a §5.1)
 
-The `.tpm` grammar is the chart's Perl grammar extended with what declarations add: typed signature parameters, return types, `multi sub`, typed `our`, subs named by operator spelling (`sub + …`) and the RFC 0001 attributes (`:infix(ADD)`, `:tighter(<<)`, `:prototype($;)`, …). It is built from the same rules as perly's grammar, with rules added or widened, never a copy. It runs on the chart's engine, and the engine takes its grammar as data (`recognize.New`, `forest.Build`, `grammar.BuildLR0`). Its token mapping and fact reader remain its own, as §5.1 said; K9's reasons for a separate token mapping still bind (`lex.Map` drops the word after `our` that names a stash).
+The `.tpm` grammar is perly's rules plus what declarations add: typed signature parameters, return types, `multi sub`, typed `our`, subs named by operator spelling (`sub + …`) and the RFC 0001 attributes (`:infix(ADD)`, `:tighter(<<)`, `:prototype($;)`, …). These come in as added rules and added alternatives. No rule of perly's is edited for the `.tpm` grammar alone. It runs on the chart's engine. Today the engine judges precedence only for tables whose rules equal perly's (`recognize/judge.go`, `deriveJudgement`). The `.tpm` grammar is judged with perly's levels and rule precedences given to it explicitly, so a default groups as it does in code. Its token mapping is `lex.Map`'s, adjusted for what declarations add (K9: the typed `our` word naming a stash, subs named by operator spelling), not a separate mapper. Its fact reader remains its own.
 
-**What a `.tpm` file may say is unchanged:** the fact reader accepts the four statement forms §4.1 names (`sub`, `multi sub`, `package`, `our`), and refuses a file holding any other statement, as it does today (my call). The grammar's extent widens; the extent of a `.tpm` file does not. §4.1's "declarations only" still decides what files say, and a full Perl-plus-types reading of other statements is still a later decision.
+**What a `.tpm` file may say is unchanged.** The fact reader accepts the four statement forms §4.1 names (`sub`, `multi sub`, `package`, `our`) and refuses a file holding any other statement, as it does today (my call). The grammar's extent widens; the extent of a `.tpm` file does not.
 
 ### 2.2 Where perly's classes and precedence come from: the bootstrap
 
-The extended grammar needs perly's builtin and operator classes and its precedence, and A7 to A9 generate those *from* `CORE.tpm`. That is the cycle §4.1 avoided. It is broken by reading each table from its committed form, one build behind, never from the generator:
+The `.tpm` grammar needs perly's builtin and operator classes and its precedence, and M1a §5.3 generates those *from* `CORE.tpm`. That is the cycle §4.1 avoided. It is broken by reading them from a committed derivation, one build behind, never from the generator:
 
-| Until | The `.tpm` reader takes perly's classes and precedence from |
+| When | The `.tpm` reader takes perly's classes and precedence from |
 |---|---|
-| A8 (the swap) | `grammar/perly.go`'s hand-kept lists, which are the committed truth until then |
-| A9 (embedding) | the committed tables `make chart-tables` writes |
-| after A9 | the embedded copy |
+| Before the hand-kept lists are deleted | `grammar/perly.go`'s lists, the source of the committed tables until then (my call) |
+| After they are deleted | a committed derivation of the classes, the levels, each rule's precedence and the refused rules, written by `make chart-tables` beside the LR(0) tables, which hold none of these |
+| Once the tables are embedded | the embedded copy of that derivation |
 
 At no point does reading a `.tpm` file call the generator that derives classes and precedence from `CORE.tpm`.
 
-**Fixed point.** `make chart-tables` reads `CORE.tpm` with the committed tables, generates, and writes. The drift check in `make test` (A9's) also requires that reading `CORE.tpm` with the tables just written yields the same facts, and therefore the same tables. A `CORE.tpm` edit whose effect on its own reading has not settled fails loudly, never by guessing a level. This is how perl's `regen` and a self-hosted parser generator bootstrap: the source is `CORE.tpm`, and the committed tables are its last derivation, held to it by a check.
+**Fixed point.** `make chart-tables` reads `CORE.tpm` with the committed derivation, generates, and writes. The drift check in `make test` also requires that reading `CORE.tpm` with what was just written yields the same facts, and so the same derivation. A `CORE.tpm` edit whose effect on its own reading has not settled fails loudly, and never guesses a level. This is how perl's `regen` and a self-hosted parser generator bootstrap: the source is `CORE.tpm`, and the committed derivation is its last result, held to it by a check.
 
-**Recovery.** If the committed tables are lost or corrupt, they come back from git history. A9's corrupt-data criterion already fails loudly rather than falling back to the generator.
+**Recovery.** A lost or corrupt committed derivation comes back from git history. Reading one that is missing or corrupt fails loudly and never falls back to the generator.
 
 ### 2.3 Cost (my call)
 
-Until A9 embeds them, the extended grammar's tables are built at run time, at roughly the cost of perly's (`BuildTables`; `Generate` takes 4.87 s and `recognize.New` 1.79 s on the M1a base). That cost is paid once per test process. The loader reads `.tpm` files on `psc`'s path, so A9 embeds the `.tpm` grammar's tables and derivation beside perly's, under the same drift check and within the same 40 ms load criterion.
+`Generate` refuses rules that carry no `perly.y:` citation, so the `.tpm` grammar's tables are built by the steps beneath it, as K9 already does. The cost per process is roughly perly's: token compilation (most of `Generate`'s 4.87 s) and the explicit precedence derivation (about 2 s, measured in this amendment's assessment). It is paid once per test process until the tables are embedded. The loader reads `.tpm` files on `psc`'s path, so the `.tpm` grammar's tables and derivation are embedded beside perly's, under the same drift check and within G7.
 
-### 2.4 §7's RFC 0001 line (replaces it)
+### 2.4 Why `CORE.tpm` holds only declarations (replaces M1a §4.1's reason)
 
-RFC 0001 is amended to say that a shipped `.tpm` file holds declarations only, read by the chart's Perl grammar extended with types, until the full grammar exists.
+`CORE.tpm` stays within the declarations subset because §2.1 restricts what any `.tpm` file says, not because it is read before any table exists. It is read with the committed derivation one build behind (§2.2). M1a §4.1's rejected option, "All of Perl plus types", is still not adopted as a file format. Its grammar half is what §2.1 builds, and the "bootstrap loop" its row names is broken by §2.2 rather than avoided.
 
-## 3. What this changes in the chain
+M1a §6's first non-goal reads: **reading statements other than declarations from a `.tpm` file.**
 
-- **A2** (done) built a declarations-only grammar. A3's redo replaces that grammar; A2's criteria are re-run, and any that pinned the separate grammar are edited in A3's pull request, each with its reason.
-- **A3** is redone on the extended grammar. Two things go: the hand-written default reader, with `infixBP`, and `TestTPMReadsNoPerlyClasses`. In their place: a test that the `.tpm` grammar's rules include perly's, and a test that reading `CORE.tpm` never calls the class-and-precedence generator. The generated default-shape differential against `readDeclaration` stays. Differences that remain are listed under the existing rulings ("List: chart matches perl (Recommended)" where the chart matches perl 5.42.0). The subset ruling's class-refusal is withdrawn.
-- **The RFC 0001 issue** writes §2.4's wording. Its criterion `grep -q "declarations subset"` changes to match.
-- **A7** is unchanged. Before the swap, its generator reads `CORE.tpm` through a reader whose classes are `perly.go`'s, which is the committed truth.
-- **A8** gains a step: when the hand-kept lists go, the `.tpm` reader switches to the committed tables. It also gains a criterion: reading `CORE.tpm` with tables generated from it yields the same facts (`TestCOREReadIsFixedPoint`).
-- **A9's** embedded data and drift check also cover the `.tpm` grammar's tables and derivation, and its fixed point.
+### 2.5 §7's RFC 0001 line (replaces it)
+
+RFC 0001 is amended to say that a shipped `.tpm` file holds declarations only, read by the chart's Perl grammar extended with types, until `.tpm` files may hold other statements.
+
+### 2.6 The umbrella's "What parses `.tpm`" (replaces its two sentences)
+
+"It is a second grammar run on the chart's engine, not an extension of perly.y's: perl arbitrates the Perl grammar, and RFC 0001 and pvm arbitrate the `.tpm` dialect. It must not depend on the tables it generates from `CORE.tpm` (§6), since it reads `CORE.tpm` first." now reads:
+
+It is perly's grammar extended with the `.tpm` dialect's declaration forms, run on the chart's engine. perl arbitrates the Perl the two share; RFC 0001 and pvm arbitrate the declaration forms. It reads `CORE.tpm` with the derivation generated from `CORE.tpm` one build behind, held by a fixed-point check, and never with the generator itself (M1a amendment §2.2).
+
+## 3. The chain
+
+What this changes in the chain is refinement's to edit. The assessment minute (`docs/assessments/chart-m1a-tpm-grammar-amendment.md`) lists the issues and criteria it touches.
 
 ## 4. Anti-goals
 
-- A third Perl expression reader, or a precedence table that is neither perly's nor generated from `CORE.tpm`.
+- A third Perl expression reader, a second token mapper for expressions, or a precedence table that is neither perly's nor generated from `CORE.tpm`.
 - Reading a `.tpm` file through the generator, at build time or at run time.
 - A `.tpm` file that holds statements other than declarations because the grammar can now parse them.
