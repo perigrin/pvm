@@ -1,4 +1,4 @@
-# ABOUTME: Runs the chart spike's ratchet, make chart-ratchet, on changes to the chart or the lexer.
+# ABOUTME: Runs the chart spike's ratchet, less its tdt keys, on changes to the chart, the lexer or this workflow.
 # ABOUTME: Advisory: continue-on-error, and mainline does not gate on it (chart-parser design §10).
 
 name: Chart Ratchet
@@ -9,11 +9,13 @@ on:
     paths:
       - 'internal/chart/**'
       - 'internal/lexer/**'
+      - '.github/workflows/chart-ratchet.yml'
   pull_request:
     branches: [ pu ]
     paths:
       - 'internal/chart/**'
       - 'internal/lexer/**'
+      - '.github/workflows/chart-ratchet.yml'
 
 concurrency:
   group: chart-ratchet-${{ github.ref }}
@@ -48,5 +50,49 @@ jobs:
         perl-version: ${{ steps.perlpin.outputs.perl_version }}
         multi-thread: ${{ steps.perlpin.outputs.threads == 'define' }}
 
-    - name: Run the chart ratchet
-      run: make chart-ratchet
+    # The ratchet's perl.git corpus refuses a missing tree rather than skipping
+    # it, so fetch perl5 at the revision 5.42's pin names, the same steps as
+    # ci.yml's ratchets job. The tree at a fixed revision never changes, so the
+    # revision alone is a complete cache key.
+    - name: Restore the pinned perl5 corpus
+      id: perl5-cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/perl5
+        key: perl5-corpus-${{ steps.perlpin.outputs.revision }}
+
+    # A partial clone rather than a shallow one: --depth cannot reach a
+    # revision that is not near a branch tip, and a pin is a specific commit.
+    - name: Fetch perl5 at the pinned revision
+      if: steps.perl5-cache.outputs.cache-hit != 'true'
+      env:
+        REVISION: ${{ steps.perlpin.outputs.revision }}
+      run: |
+        set -eu
+        if [ -z "$REVISION" ]; then
+          echo "::error::the perl5 corpus pin records no revision"
+          exit 1
+        fi
+        git clone --filter=blob:none --no-checkout \
+          https://github.com/Perl/perl5 "$RUNNER_TEMP/perl5"
+        git -C "$RUNNER_TEMP/perl5" checkout --detach "$REVISION"
+
+    - name: Confirm the perl5 corpus is at its pinned revision
+      env:
+        PERL5_REVISION: ${{ steps.perlpin.outputs.revision }}
+      run: |
+        set -eu
+        actual=$(git -C "$RUNNER_TEMP/perl5" rev-parse HEAD)
+        if [ "$actual" != "$PERL5_REVISION" ]; then
+          echo "::error::perl5 is at $actual but the pin records $PERL5_REVISION."
+          exit 1
+        fi
+
+    # CI has no tdt fixtures: capturing them needs a -DDEBUGGING perl, and they
+    # are not committed. skip-tdt measures every other key and leaves the five
+    # tdt keys out of the comparison (perigrin, 2026-12-08: "CI runs all but
+    # TDT keys (Recommended)"); make chart-ratchet still refuses without them.
+    - name: Run the chart ratchet without the tdt keys
+      env:
+        PERL5_CORPUS: ${{ runner.temp }}/perl5
+      run: go run ./internal/chart/cmd/ratchet skip-tdt
