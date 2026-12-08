@@ -30,9 +30,10 @@ func isolateResolution(t *testing.T) string {
 	return tmp
 }
 
-// installFakeVersion registers version as installed, with bin/perl (bin/perl.exe
-// on Windows, as pvm names it there) a link to a real perl.
-func installFakeVersion(t *testing.T, tmp, version string) string {
+// installFakeVersion registers version as installed from source, with its
+// install root holding bin/perl (bin/perl.exe on Windows, as pvm names it
+// there) as a link to a real perl.
+func installFakeVersion(t *testing.T, tmp, version, source string) string {
 	t.Helper()
 	realPerl, err := exec.LookPath("perl")
 	if err != nil {
@@ -50,7 +51,7 @@ func installFakeVersion(t *testing.T, tmp, version string) string {
 	if err := os.Symlink(realPerl, perlPath); err != nil {
 		t.Fatal(err)
 	}
-	if err := RegisterVersion(VersionInfo{Version: version, InstallPath: installDir, Source: "binary"}); err != nil {
+	if err := RegisterVersion(VersionInfo{Version: version, InstallPath: installDir, Source: source}); err != nil {
 		t.Fatal(err)
 	}
 	return perlPath
@@ -58,7 +59,7 @@ func installFakeVersion(t *testing.T, tmp, version string) string {
 
 func TestGetCurrentPerlPathFollowsPerlVersionFile(t *testing.T) {
 	tmp := isolateResolution(t)
-	want := installFakeVersion(t, tmp, "5.99.0")
+	want := installFakeVersion(t, tmp, "5.99.0", "binary")
 
 	project := filepath.Join(tmp, "project")
 	if err := os.MkdirAll(project, 0o755); err != nil {
@@ -80,7 +81,7 @@ func TestGetCurrentPerlPathFollowsPerlVersionFile(t *testing.T) {
 
 func TestGetCurrentPerlPathFollowsPvmPerlVersion(t *testing.T) {
 	tmp := isolateResolution(t)
-	want := installFakeVersion(t, tmp, "5.99.0")
+	want := installFakeVersion(t, tmp, "5.99.0", "binary")
 	t.Chdir(tmp)
 	t.Setenv("PVM_PERL_VERSION", "5.99.0")
 
@@ -107,5 +108,22 @@ func TestGetCurrentPerlPathFallsBackToSystemPerl(t *testing.T) {
 	}
 	if got != system.Path {
 		t.Errorf("GetCurrentPerlPath() = %q, want system perl %q when nothing is selected", got, system.Path)
+	}
+}
+
+// AutoImportSystemPerl registers a system Perl at /usr/bin/perl with the
+// install root /usr, so the resolver must look under bin/ for it.
+func TestGetCurrentPerlPathFindsSystemPerlUnderInstallRoot(t *testing.T) {
+	tmp := isolateResolution(t)
+	want := installFakeVersion(t, tmp, "5.99.0", "system")
+	t.Chdir(tmp)
+	t.Setenv("PVM_PERL_VERSION", "5.99.0")
+
+	got, err := GetCurrentPerlPath()
+	if err != nil {
+		t.Fatalf("GetCurrentPerlPath: %v", err)
+	}
+	if got != want {
+		t.Errorf("GetCurrentPerlPath() = %q, want %q (bin/perl under the system install root)", got, want)
 	}
 }
