@@ -1,8 +1,8 @@
 # M1a amendment: the `.tpm` grammar extends perly's
 
-**Status:** proposed, 2026-12-08, revision 4.
+**Status:** proposed, 2026-12-08, revision 5.
 
-**Amends:** `2026-12-06-chart-m1a-declarations-design.md` (accepted at `64420d21`, revision 4): §4.1's heading, its chosen row and its reason for keeping `CORE.tpm` apart, §5.1, §6's first non-goal and §7's RFC 0001 line. And `2026-12-06-chart-replaces-rd-design.md` (accepted at `0664278b`): §5's paragraph "What parses `.tpm`", its sentences on a second grammar and on not depending on the tables generated from `CORE.tpm`. Each replacement is in §2. Nothing else in either changes.
+**Amends:** `2026-12-06-chart-m1a-declarations-design.md` (accepted at `64420d21`, revision 4): §4.1 whole, §5.1, §6's first non-goal and §7's RFC 0001 line. And `2026-12-06-chart-replaces-rd-design.md` (accepted at `0664278b`): §5's paragraph "What parses `.tpm`", its sentences on a second grammar and on not depending on the tables generated from `CORE.tpm`. Each replacement is in §2. Nothing else in either changes.
 
 **Rulings:** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` under "2026-12-06: M1a, declarations", in the entry after A3's fifth gate (on perigrin/pvm#729 until it merges). perigrin: "the tpm reader can grab the existing perl grammar and extend it ... that would pick up the differences I think". Then, asked whether to switch A3 to that grammar, with perly's tables read from a committed copy and a fixed-point drift check, which amends §5.1 and replaces the subset ruling: "Switch: extend perly (Recommended)". This supersedes the umbrella ruling K3 = D1's "perly.y's grammar is not extended", whose words the switch contradicts.
 
@@ -27,7 +27,7 @@ The `.tpm` grammar needs perly's builtin and operator classes and its precedence
 | When | The `.tpm` reader takes perly's classes and precedence from |
 |---|---|
 | Before the hand-kept lists are deleted | `grammar/perly.go`'s lists, the source of the committed tables until then (my call) |
-| After they are deleted | a committed derivation of the classes, the levels, each rule's precedence and the refused rules, written by `make chart-tables` beside the LR(0) tables, which hold none of these |
+| After they are deleted | a committed derivation of the classes, the levels, each rule's precedence and the refused rules, written by `make chart-tables` beside the LR(0) tables, which hold the classes only compiled into terminal-id sets and none of the rest |
 | Once the tables are embedded | the embedded copy of that derivation |
 
 At no point does reading a `.tpm` file call the generator that derives classes and precedence from `CORE.tpm`.
@@ -40,13 +40,18 @@ At no point does reading a `.tpm` file call the generator that derives classes a
 
 `Generate` refuses rules that carry no `perly.y:` citation, so the `.tpm` grammar's tables are built by the steps beneath it, as K9 already does. The cost per process is roughly perly's: token compilation (most of `Generate`'s 4.87 s) and the explicit precedence derivation (about 2 s, measured in this amendment's assessment). It is paid once per test process until the tables are embedded. The loader reads `.tpm` files on `psc`'s path, so the `.tpm` grammar's tables and derivation are embedded beside perly's, under the same drift check and within G7.
 
-### 2.4 Why `CORE.tpm` holds only declarations (replaces M1a §4.1's heading, its chosen row and its reason)
+### 2.4 M1a §4.1 (replaces it whole: heading, table and the paragraph beneath)
 
-§4.1's heading reads: **The extent of a `.tpm` file (decided: declarations only)**. Its chosen row reads, whole:
+M1a §4.1 reads:
 
-| **Declarations only** | A `.tpm` file holds the four statement forms the shipped files use: `sub` (2,920 lines), `multi sub` (381), `package` (55), `our` (27), across the 55 files under `internal/parse/declarations`, with typed signatures and returns, attributes (`:infix(ADD)`, `:tighter(<<)`, `:prototype($;)`, …) and subs named by operator spelling (`sub + …`). The grammar that reads them is §5.1's, as amended | **Chosen.** perigrin: "Can we start with declarations only and do all of Perl + Types later?" `CORE.tpm` is read as the amendment's §2.2 says |
-
-`CORE.tpm` stays within the declarations subset because §2.1 restricts what any `.tpm` file says, not because it is read before any table exists. It is read with the committed derivation one build behind (§2.2). M1a §4.1's rejected option, "All of Perl plus types", is still not adopted as a file format. Its grammar half is what §2.1 builds, and the "bootstrap loop" its row names is broken by §2.2 rather than avoided.
+> ### 4.1 The extent of a `.tpm` file (decided: declarations only)
+>
+> | Option | What it is | Trade-off |
+> |---|---|---|
+> | **Declarations only** | A `.tpm` file holds the four statement forms the shipped files use: `sub` (2,920 lines), `multi sub` (381), `package` (55), `our` (27), across the 55 files under `internal/parse/declarations`, with typed signatures and returns, attributes (`:infix(ADD)`, `:tighter(<<)`, `:prototype($;)`, …) and subs named by operator spelling (`sub + …`) | **Chosen.** perigrin: "Can we start with declarations only and do all of Perl + Types later?" |
+> | All of Perl plus types | A `.tpm` file holds any Perl statement, with types where RFC 0001 allows them | Not adopted. Deferred to a later decision |
+>
+> The grammar that reads a `.tpm` file is §5.1's: perly's grammar extended with the declaration forms. `CORE.tpm` stays within the declarations subset because no `.tpm` file says more, and it is read with the derivation committed one build behind, which breaks the cycle with the tables generated from it. RFC 0001 is amended to say so (§7).
 
 M1a §6's first non-goal reads: **reading statements other than declarations from a `.tpm` file.**
 
