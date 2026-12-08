@@ -1,6 +1,6 @@
 # M1a amendment: `isa` does not chain
 
-**Status:** proposed, 2026-12-08.
+**Status:** accepted, 2026-12-08, at revision 1 (`98fffed4`), the fixed point of crochet:assess round 1 (`docs/assessments/chart-m1a-isa-amendment.md`).
 
 **Amends:** `2026-12-06-chart-m1a-declarations-design.md`, accepted at `64420d21` and amended by `2026-12-08-chart-m1a-tpm-grammar-amendment.md`. It changes §5.3 only, in the sentence that lists what `CORE.tpm` does not say enough about. The replacement is in §2. Nothing else changes.
 
