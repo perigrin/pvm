@@ -1980,11 +1980,20 @@ tightest first, from operators' relations, as RD's `precedenceOrder` does:
 them, and a relation names the infix operator of its spelling before the
 prefix or postfix one. A cycle, two levels left unordered, a level related to
 nothing, a relation naming no declared operator, and two associativities
-stated in one level are errors naming the operators, save that a `chain_na`
-level holds `nonassoc` operators: perlop's "chain/na" is `==`'s row, where
-`==`, `!=`, `eq` and `ne` chain and `<=>`, `cmp` and `~~`, perly.y's `NCEQOP`,
-do not, so `CORE.tpm` states `:assoc(nonassoc)` on those three and the level
-stays `chain_na` (`TestCOREDeclaresNonChaining`). Every infix spelling in
+stated in one level are errors naming the operators, save that a level that
+chains, `chained` or `chain_na`, holds `nonassoc` operators, declared before
+or after the level's stater: each chains with nothing at that level and keeps
+its precedence (M1a amendment
+`docs/plans/2026-12-08-chart-m1a-isa-nonchaining-amendment.md` §2.2). That is
+perly.y's pairing of a chaining and a non-chaining terminal at one level. In
+`==`'s `chain_na` level `==`, `!=`, `eq` and `ne` chain and `<=>`, `cmp` and
+`~~`, perly.y's `NCEQOP`, do not (`TestCOREDeclaresNonChaining`); in `<`'s
+`chained` level `<`, `lt` and their row chain and `isa`, perly.y's `NCRELOP`,
+does not (`TestCOREIsaDoesNotChain`). `CORE.tpm` states `:assoc(nonassoc)` on
+those four, and each level keeps its own associativity. The exception is
+`CORE.tpm`'s (perigrin, "CORE.tpm only (Recommended)"): `tpm.LibraryLevels`,
+like RD's library reader, refuses a library's operator stating `nonassoc` in a
+chaining level, with a reason naming it. Every infix spelling in
 `CORE.tpm` carries one class (`TestCOREEachOperatorOneClass`): those
 XS::Parse::Infix classes, and `BITAND` (`&`, `&.`), `BITOR` (`|`, `^`, `|.`,
 `^.`), `SHIFT` (`<<`, `>>`), `RANGE` (`..`, `...`) and `COMMA` (`,`, `=>`)
