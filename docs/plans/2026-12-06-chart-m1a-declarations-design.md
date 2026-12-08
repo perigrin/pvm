@@ -6,7 +6,7 @@
 
 **Follows:** `2026-12-06-chart-replaces-rd-design.md` (the umbrella, accepted at `0664278b`, revision 5), whose §5 makes each milestone its own decision. M1 Bridge is split in two. perigrin: "Nope that looks right I think". This is **M1a, Declarations**. M1b, Lowering (`lower` reading the chart's tree, `psc`'s parser switch, chart refusal codes for `psc check`), is a later decision.
 
-**Amended by:** `2026-12-08-chart-m1a-tpm-grammar-amendment.md` (accepted 2026-12-08; §4.1 whole, §5.1, §6's first non-goal, §7's RFC 0001 line: the `.tpm` grammar extends perly's).
+**Amended by:** `2026-12-08-chart-m1a-tpm-grammar-amendment.md` (accepted 2026-12-08; §4.1 whole, §5.1, §6's first non-goal, §7's RFC 0001 line: the `.tpm` grammar extends perly's). `2026-12-08-chart-m1a-isa-nonchaining-amendment.md` (accepted 2026-12-08; §5.3: `isa` does not chain, and a chaining level may hold `nonassoc` operators).
 
 ## 1. Intent
 
