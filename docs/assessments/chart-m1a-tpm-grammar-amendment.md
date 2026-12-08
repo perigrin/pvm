@@ -1,8 +1,8 @@
 # Assessment: M1a amendment, the `.tpm` grammar extends perly's
 
-**Subject:** `docs/plans/2026-12-08-chart-m1a-tpm-grammar-amendment.md`. Round 1 read revision 1 (`00aa91bf`); round 2 read revision 2 (`2a62246f`); round 3 read revision 3 (`13d1ed35`); round 4 read revision 4 (`51491d50`); round 5 read revision 5 (`5b632d4f`); round 6 reads revision 6 (`597a270b`).
+**Subject:** `docs/plans/2026-12-08-chart-m1a-tpm-grammar-amendment.md`. Round 1 read revision 1 (`00aa91bf`); round 2 read revision 2 (`2a62246f`); round 3 read revision 3 (`13d1ed35`); round 4 read revision 4 (`51491d50`); round 5 read revision 5 (`5b632d4f`); round 6 read revision 6 (`597a270b`); round 7 reads revision 7 (`6c3a694d`).
 
-**Outcome:** in progress. Round 1: P1 and P2 **modify**. Round 2: P1 and P2 **accept**, P3 (fresh) **modify** on one blocking finding (B7). Round 3: P1 and P2 **accept**; P3 **modify**, holding B7 (the row's "What it is" cell); P4 (fresh) **modify** on B8, the same cell. Round 4: P3 **accept**, releasing B7; P4 released B8; P1, P2 and P4 **modify**, promoting R31 (P4 also R22/R32); P5 (fresh) **modify** on B9. Round 5: P1, P2, P3 and P6 (fresh) **accept**; P4 and P5 **modify**, promoting R35; R31, R22/R32 and B9 released.
+**Outcome:** in progress. Round 1: P1 and P2 **modify**. Round 2: P1 and P2 **accept**, P3 (fresh) **modify** on one blocking finding (B7). Round 3: P1 and P2 **accept**; P3 **modify**, holding B7 (the row's "What it is" cell); P4 (fresh) **modify** on B8, the same cell. Round 4: P3 **accept**, releasing B7; P4 released B8; P1, P2 and P4 **modify**, promoting R31 (P4 also R22/R32); P5 (fresh) **modify** on B9. Round 5: P1, P2, P3 and P6 (fresh) **accept**; P4 and P5 **modify**, promoting R35; R31, R22/R32 and B9 released. Round 6 (P4, P5, P6 resumed; P7 fresh; P1 to P3, holding nothing, not resumed to save usage): P5, P6 and P7 **accept**; P4 **modify**, promoting R39; R35 released.
 
 **Session.** A short pass, at perigrin's direction to lower expensive-model usage ("let's lower our fable usage"). Participants run on `opus`, not `fable` as `crochet:assess` names. The author of the subject (the orchestrating session) drafts this ledger. It holds no finding and releases none; participants confirm it. `paad:pushback` (Step 0.5) was not run, for the same reason.
 
@@ -11,6 +11,7 @@
 | P1 | codebase and architecture feasibility of the bootstrap | modify (`chart-m1a-tpm-grammar-amendment/r1-P1.md`); round 2 accept (`r2-P1.md`) |
 | P2 | consistency with decisions in force and with the chain | modify (`chart-m1a-tpm-grammar-amendment/r1-P2.md`); round 2 accept (`r2-P2.md`) |
 | P3 | fresh reader, round 2 | modify (`chart-m1a-tpm-grammar-amendment/r2-P3.md`); round 3 modify (`r3-P3.md`) |
+| P7 | fresh reader, round 6 | accept (`chart-m1a-tpm-grammar-amendment/r6-P7.md`) |
 | P6 | fresh reader, round 5 | accept (`chart-m1a-tpm-grammar-amendment/r5-P6.md`) |
 | P5 | fresh reader, round 4 | modify (`chart-m1a-tpm-grammar-amendment/r4-P5.md`) |
 | P4 | fresh reader, round 3 | modify (`chart-m1a-tpm-grammar-amendment/r3-P4.md`); read the worktree copy before being pinned to `13d1ed35`, and confirmed by `git diff` that it matched |
@@ -64,16 +65,23 @@
 | R34 | P4 (r3 6) | 3 | residual | M1a §8, umbrella §9, §4.1 rejected row | each reads stale; `isolation_test.go` must be inverted | — | as R19; the test to A3 | — |
 
 | B9 | P5 | 4 | blocking | §2.4; M1a §4.1 | the replaced reason has no stated bounds, and the rejected row's trade-off ("a second copy of perly.y's grammar … a bootstrap loop") contradicts amended §5.1 and §2.2 | M1a §4.1 | answered in rev 5 (§4.1 replaced whole); released round 5 by P5 | 5b632d4f |
-| R35 | P5 (r4 2) | 4 | residual, promoted to blocking at round 5 by P4 and P5 | §2.4 (new §4.1), §2.6 | both say without condition that `CORE.tpm` is read with the committed derivation; before the swap §2.2 reads `perly.go`'s lists, so the amended decisions contradict §2.2 (as R18) | §2.2 row 1 | answered in rev 6 (both sentences name both phases); held until P4 and P5 release | 597a270b |
+| R35 | P5 (r4 2) | 4 | residual, promoted to blocking at round 5 by P4 and P5 | §2.4 (new §4.1), §2.6 | both say without condition that `CORE.tpm` is read with the committed derivation; before the swap §2.2 reads `perly.go`'s lists, so the amended decisions contradict §2.2 (as R18) | §2.2 row 1 | answered in rev 6 (both sentences name both phases); released round 6 by P4 and P5 | 597a270b |
 | R36 | P5 (r4 3) | 4 | residual | M1a §8, umbrella §9 | as R19 | — | recorded | — |
 | R37 | P5 (r4 5) | 4 | residual | §1 | `infixBP` is on A3's branch (perigrin/pvm#729), not in this revision's tree | `internal/chart/tpm/defaults.go` on `chart/m1a-tpm-facts` | recorded | — |
 
 | R38 | P1 (r5 N8) | 5 | residual | §2.2 | "the cycle §4.1 avoided" now refers to the pre-amendment §4.1 | — | wording | — |
-| R39 | P6 (r5 2) | 5 | residual | §2.1 | "judges precedence only for tables whose rules equal perly's" is true of the derived form; `NewJudged`'s explicit form judges any tables | `recognize/judge.go` | wording | — |
+| R39 | P6 (r5 2) | 5 | residual, promoted to blocking at round 6 by P4 | §2.1 | "judges precedence only for tables whose rules equal perly's" is true of the derived form only; the explicit form judges any tables, and §2.1's next sentence relies on it | `recognize/judge.go` `JudgesAsNew`; `forest/judged_test.go` | answered in rev 7; held until P4 releases | 6c3a694d |
 | R40 | P6 (r5 3) | 5 | residual | §2.1 | K9 named only the typed `our` word; operator-spelled sub names are not K9's | README K9 paragraph | wording | — |
 | R41 | P6 (r5 6) | 5 | residual | §2.3 | the 4.87 s breakdown and "about 2 s" are cited to round 1's probe, not to the tree | `r1-P1.md` | recorded | — |
 
-**Pattern.** Every blocking finding from round 2 to round 4 (B7, B8, B9, R31, R22) was a sentence that a partial replacement left behind, or a sentence a replacement made false. Revision 5 replaces M1a §4.1 whole rather than in parts. Round 5's one blocker (R35) was the replacement's own sentence, stating one bootstrap phase where §2.2 has two.
+| R42 | P7 (r6 1) | 6 | residual | §2.2 | the "Fixed point" paragraph names no phase | — | wording | — |
+| R43 | P7 (r6 2) | 6 | residual | §2.2, §2.6 | the committed derivation holds grammar facts (refused rules, anchors) `CORE.tpm` does not | — | wording | — |
+| R44 | P7 (r6 3) | 6 | residual | §2.4 | the new §4.1's closing sentence points at the wrong claim | — | wording | — |
+| R45 | P7 (r6 4) | 6 | residual | §2.1 | "as it does today": today recognition, not the fact reader, refuses a fifth statement form; under the amendment the refusal moves to the fact reader and needs its own test | `tpm/grammar.go` | answered in rev 7 by an equal-length correction ("as the `.tpm` reader does today"): an exception to "a residual never adds to the subject", taken because it replaces a false phrase rather than growing the text; the test goes to A3 | 6c3a694d |
+| R46 | P7 (r6 5) | 6 | residual | §2.1 | `lex.Map` classes tokens the lexer has segmented; operator-spelled sub names need the typed tokenizer beneath it | `tpm/tokens.go` `mapTokens` | to A3, with R11 and R20 | — |
+| R47 | P7 (r6 6, 7) | 6 | residual | M1a §8, umbrella §9; §1 | duplicates R19/R34 and R37 | — | recorded | — |
+
+**Pattern.** Every blocking finding from round 2 to round 4 (B7, B8, B9, R31, R22) was a sentence that a partial replacement left behind, or a sentence a replacement made false. Revision 5 replaces M1a §4.1 whole rather than in parts. Round 5's one blocker (R35) was the replacement's own sentence, stating one bootstrap phase where §2.2 has two. Round 6's (R39) was a claim about the engine, unchanged since revision 2 and read past by five readers before P6 raised it as residual.
 
 ## Chain
 
