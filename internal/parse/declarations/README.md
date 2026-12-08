@@ -62,8 +62,10 @@ itself never does):
 - **Parameter types:** each case's arguments must fit the declared
   parameters (`TestOracleCasesFitDeclaredParameters`).
 - **Every file reads cleanly:** `TestTpmDeclarationErrorsSurface`. Each file
-  also stays within the declarations subset that the chart's `.tpm` grammar
-  reads (`TestTPMRecognisesShippedFiles`, `go test ./internal/chart/tpm`).
+  also holds only declarations (`sub`, `multi sub`, `package` and `our`),
+  which the chart reads with perly's grammar extended with the declaration
+  forms and refuses any other statement in (`TestTPMRecognisesShippedFiles`,
+  `TestTPMFactReaderRefusesNonDeclaration`, `go test ./internal/chart/tpm`).
   The chart reads each one to the facts RD reads
   (`TestTPMDifferentialAgainstReadDeclaration`).
 

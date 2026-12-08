@@ -1891,11 +1891,19 @@ Associativity agrees with chapter 4 on all 32 levels; the differences are tokens
 
 ## The `.tpm` parser: `tpm`
 
-RD's typed mode is no longer the only reader of `.tpm` files. `tpm` is a
-second grammar on the chart's engine (M1a, decision §4.1 and §5.1), stated as
-Go data in `tpm/grammar.go`, with its own token mapping in `tpm/tokens.go`.
-`tpm.Read(src)` lexes with `lexer.TokenizeTyped`, maps each token, recognizes
-with `recognize.New` and builds the forest with `forest.Build`.
+RD's typed mode is no longer the only reader of `.tpm` files. `tpm` reads
+them with perly's grammar extended with the declaration forms, on the chart's
+engine (M1a amendment, `docs/plans/2026-12-08-chart-m1a-tpm-grammar-amendment.md`
+§2.1, perigrin's "Switch: extend perly (Recommended)", 2026-12-08). Its grammar
+is every rule of `grammar.Committed()` plus the rules and alternatives
+`tpm/grammar.go` adds for what a declaration says: typed signature parameters,
+return types, `multi sub`, typed `our`, and attribute arguments that name an
+operator or list words (`:tighter(<<)`, `:export_ok(all, default)`). No
+perly rule is edited. `tpm.Read(src)` lexes with `lexer.TokenizeTyped`, maps
+with `lex.MapTyped`, narrows with `forest.Narrow`, recognizes with a judged
+recognizer, builds the forest with `forest.Build` and resolves it with
+`forest.Resolve`, the steps `forest.ParseWith` takes for a `.pl` file, so a
+signature default is read as the same expression is in code.
 
 **Facts.** `tpm.ReadFacts(src)` reads a recognized file's facts from its
 forest (`tpm/facts.go`), by package: a statement before any `package` is
@@ -1917,7 +1925,7 @@ touches an attribute's name, which perl reads as that attribute's arguments
 among them, states nothing, neither signature, prototype nor export; a bad
 relation, or `:unary`, `:listop` or `:context` with no signature after it,
 drops the signature the sub would derive while its prototype and export mark
-stand. On input inside the subset the reader makes these of
+stand. On a file holding only declarations the reader makes these of
 `readDeclaration`'s error checks, and the error corpus holds an input for
 each: a `:context` attribute, `:unary` with `:listop`, and either or
 `:context` with no signature; an invocant that is a List; a List parameter
@@ -1929,8 +1937,7 @@ attribute and no invocant colon; a parameter attribute other than
 type that does not fit its slot or sigil (`Int \@a`, `Int &c`, `Array @a`,
 `Str @a`); a type that may be absent defaulting to `die`; a wrapper with no
 argument (`Maybe`); an unknown type in a signature, a return type or an
-`our`; a default that is not one expression followed by a `,` or `)`
-(`1 2`, `$y(1)`, `g(1)(2)`), and the scalar-lvalue check on a `\$`
+`our`; and the scalar-lvalue check on a `\$`
 parameter's default (a literal, parenthesised or not, a whole array or hash,
 `!` or an aggregate dereference, a declared aggregate, or a call by plain or
 package-qualified name to a sub the file declared without `:lvalue`); a prototype
@@ -1944,26 +1951,25 @@ different type or mark; an `our` whose sigil its type does not fit
 an export list (`@EXPORT`, `@EXPORT_OK`, `%EXPORT_TAGS`); and a name
 declared both `sub` and `multi sub`, a warning. This list names the checks
 the corpus exercises; it is no proof that no other check of RD's applies
-inside the subset, and what holds the reader to RD is the differential below,
-not the list. A default is read as RD's `typedParam` reads one
-(`tpm/defaults.go`): one expression, in the language that file's comment
-derives from RD's `parseExpr`, `parseWordTerm`, `parseParenList`,
-`parseSubscript` and `callsHere`, then the `\$` check, RD's
-`notScalarLvalue`, then the requirement that a `,` or `)` follow. It departs
-from RD in two places, each a listed difference perigrin ruled "List: chart
-matches perl (Recommended)" (2026-12-08): in a `\$` slot an infix operator on
-a bare call to a declared sub, `g || 1`, is refused, as perl 5.42.0 does
-("must be scalar (not null operation)") and RD does not; and after `sub abs;`
-a call to `abs` is refused, as perl 5.42.0 does ("must be scalar (not abs)"),
-where RD exempts a builtin's name from the check. A builtin's word reads by
-its shape, niladic, named unary or list, whatever the file declares; the
-shape is `CORE.tpm`'s, read by this reader from the embedded file
-(`parse.DeclarationFile`) and derived as RD's `deriveShapes` derives it, never
-perly's token classes, which later issues generate from `CORE.tpm`
-(`TestTPMReadsNoPerlyClasses` holds the package to its own tables). A sub the
-file declares reads by its prototype's shape, as RD's `namedUnaryCall` reads
-it; a `shortcut:` in `tpm/defaults.go` names the readings of RD's it does not
-port.
+on such a file, and what holds the reader to RD is the differential below,
+not the list. A default is perly's `term`, judged with perly's precedence,
+so `1 + 2 * 3` has one grouping as in code (`TestTPMRecognizerJudgesPrecedence`).
+A default that is not one term before a `,` or `)` (`1 2`, `$y(1)`,
+`g(1)(2)`) leaves the file without a derivation, and the file is refused whole,
+which matches RD's error under D13. What is not grammar stays with the fact
+reader, as perl's check-time refusals do in perl (R25): a `die` default makes
+its parameter required, and a `\$` parameter's default is held to RD's
+`notScalarLvalue`, read over the default's forest node, with two departures,
+each a listed difference perigrin ruled "List: chart matches perl
+(Recommended)" (2026-12-08): in a `\$` slot an infix operator on a bare call
+to a declared sub, `g || 1`, is refused, as perl 5.42.0 does ("must be scalar
+(not null operation)") and RD does not; and after `sub abs;` a call to `abs`
+is refused, as perl 5.42.0 does ("must be scalar (not abs)"), where RD exempts
+a builtin's name from the check. `TestTPMDefaultsReadAsPerl` holds the nine
+default classes A3's fifth gate found (file tests, a nested ternary,
+`&$c(1)`, `$v->$m`, `isa`, `sort {…}`, `print STDERR`, `sprintf "%d", 1`,
+`<FH>`) to what perl 5.42.0 does with each in a signature default in code:
+each reads, or the file is refused where perl refuses it.
 `tpm/derive.go` is a copy of RD's `internal/parse/derive.go`, ruled "Accept
 copy until RD goes (Recommended)" (2026-12-07); the differential catches the
 two drifting.
@@ -2000,7 +2006,8 @@ no such fact; perigrin ruled the two lines "Accept as difference
 `internal/parse/testdata/tpm-errors/`, deliberately bad files covering
 `readDeclaration`'s error checks (perigrin, "Add an error corpus",
 2026-12-07), and compares every field there too; a corpus file named
-`refused-*.tpm` holds a check outside the subset, which the chart must refuse
+`refused-*.tpm` holds a statement the chart refuses whole (one no rule
+derives, or one that is no declaration), which the chart must refuse
 whole and RD must report as an error. A whole-file refusal where RD reports
 an error is no difference: under D13 the chart's refusal of a file matches
 RD's error, though RD keeps the other statements' facts beside it; perigrin
@@ -2014,7 +2021,7 @@ the run no longer produces fails the test, so the list cannot go stale.
 sides: each fact field is non-empty somewhere on both, over at least 55
 files, and since every shipped file reads cleanly, errors and warnings are
 held non-empty on both sides over the error corpus instead.
-`TestTPMDefaultShapesAgainstReadDeclaration` holds the default reader to RD by
+`TestTPMDefaultShapesAgainstReadDeclaration` holds the chart's reading of a default to RD by
 generation rather than by example. It builds every default of depth two or
 less from an alphabet of atoms (a number, a string, `(1)`, `(1,)`, `()`, `$v`,
 `@v`, `%v`, a declared `g` and `Foo::g`, the declared builtin names `any` and
@@ -2028,36 +2035,64 @@ verdicts, to be listed with a ruling. The set is fixed and its size printed:
 above, and the stale-entry test reads them too. The differential retires with
 RD in M6.
 
-**The subset.** The grammar covers the four statement forms the shipped files
-use: `sub`, `multi sub`, `package` and `our`. A `sub` takes attributes
+**What a file may say.** A `.tpm` file holds the four statement forms the
+shipped files use: `sub`, `multi sub`, `package` and `our` (amendment §2.1,
+"What a `.tpm` file may say is unchanged"). The grammar's extent is perl's,
+so recognition accepts any Perl statement; `tpm.ReadFacts` refuses a file
+holding any other statement whole, with its reason
+(`TestTPMFactReaderRefusesNonDeclaration`). A `sub` takes attributes
 (`:export`, `:infix(ADD)`, `:tighter(<<)`, `:prototype($;)`, …), a typed
 signature, an optional invocant (`Str $class:`), named parameters (`:$x`),
-defaults, and a return type;
-its name may be an operator spelling (`sub <<`, `sub /`, `sub x`, `sub ...`),
-which the typed lexer gives as a word. A default value is a balanced run of
-tokens to the grammar, which `tpm/defaults.go` then reads as an expression. An operator spelled inside an
-attribute's arguments, `:equiv(<=>)`, is outside the subset and refuses the
-file whole until the full grammar exists: perigrin ruled the loud refusal
-"Accept loud refusal (Recommended)" (2026-12-07). It needs no operator table, so
-it reads `CORE.tpm` before any table exists, and it never calls
-`grammar.Generate` nor reads `perly.go`'s classes or precedence.
+defaults, and a return type; its name may be an operator spelling (`sub <<`,
+`sub /`, `sub x`, `sub ...`), which the typed lexer gives as a word. A sub
+without a signature, `sub extends :export;`, is perly's own forward
+declaration. A statement is read when its readings differ at most in the
+terminal its sub's name reads as, `BAREWORD` or `PRIVATEREF`, which code leaves
+to scope as well and which names the sub either way. A statement whose readings
+differ in anything more is an error, never a reading picked silently.
 
-**The K9 step-rounds.** `grammar.Generate` refuses rules without a
-`perly.y:<line>` citation (`refuseCitations`), so `tpm` builds its tables with
-`grammar.BuildTables` and fills the terminal sets itself
-(`Tables.FillTerminalSets`); they build in under a millisecond, so
-nothing is embedded. `lex.Map` drops a word after `our` that names a stash
-already made (`typedClass`), so `our IO::Handle $x;` after
-`package IO::Handle;` would lose its type; the `.tpm` mapping is its own and
-keeps every word (`TestTPMOurAfterPackageKeepsType`). Its `;` terminal is not
-named `PERLY_SEMICOLON`, so the recognizer's zero-width `;` stays off.
+**Building the grammar.** Perly's rules, classes, levels and refused rules come
+from `grammar.Committed()`, `perly.go`'s lists and the committed ledger, until
+those lists are deleted (amendment §2.2, row 1); the reader never calls
+`grammar.Generate`, which derives them and refuses rules that cite no
+`perly.y:<line>`. `tpm` builds its tables with the steps beneath it:
+`grammar.BuildTables`, `grammar.RefuseUncited` (each of `Generate`'s refusals
+but the citation check: class literals, classless terminals, unreachable
+nonterminals, unused precedence tokens), `ResolveClasses`, `CompileTokens` and
+`Tables.FillTerminalSets`. The declarations add two classes beside perly's:
+`KW_MULTI`, the word `multi` before `sub`, and `WORD`, every word, which the
+added rules take for a type, a glob's or code parameter's name and an
+attribute's argument, so a word reads there as one terminal whatever perly's
+classes make of it elsewhere. Compiling the token table costs what perly's
+does, about five seconds, once per process (amendment §2.3).
 
-**Refusal.** A file holding anything outside the subset, or a statement cut
-off at end of file, is refused whole with its reason (the byte, line and
-token where recognition died) and yields no statement: a `.tpm` is never read
-in part. `tpm/testdata/refused.txt` lists every shipped file refused, with
-its reason, and `TestTPMRefusesOutsideSubset` holds the run to it; it lists
-none. An empty or comment-only file is recognized with no statements.
+**Precedence.** The engine's derived judgement covers only tables whose rules
+are perly's, so `tpm` gives perly's precedence explicitly:
+`prectab.NewPrecedence` with `Committed()`'s levels, each perly rule's `%prec`
+and the refused rules, then `recognize.NewJudged`, which refuses a grammar
+`prectab.Feasible` refuses. An added rule carries no `%prec` and takes bison's
+default, its last terminal's level: `type: type BITOROP typeatom` (`Int|Undef`)
+takes `BITOROP`'s. `TestTPMPrecedenceFeasible` holds both: Feasible passes on
+the extended automaton, and the union rule has `BITOROP`'s level.
+
+**Tokens.** The mapping is `lex.Map`'s, through the extended grammar's token
+table. `lex.MapTyped` adjusts it for what a declaration adds, opt-in, so a `.pl`
+file's tokens and every ratchet key are unchanged: the signatures feature is on
+from the first token, as `lexer.TokenizeTyped` lexes it, so resolve keeps a
+`sub`'s signature reading as it does under `use feature 'signatures'`; and a
+word after `my`, `our` or `state` is kept, since in a `.tpm` it is a type,
+where `lex.Map` drops a word naming a stash already made (K9):
+`TestTPMOurAfterPackageKeepsType` holds `our IO::Handle $x;` after
+`package IO::Handle;` to its type. `lexer.TokenizeTyped` stays beneath it for
+the operator-spelled names. The `;` is perly's `PERLY_SEMICOLON`, so the
+recognizer's zero-width `;` before a `}` and every feature behave as in code.
+
+**Refusal.** A file the extended grammar does not derive, or a statement cut
+off at end of file, is refused whole with its reason (the byte, line and token
+where recognition died) and yields no statement: a `.tpm` is never read in
+part. `tpm/testdata/refused.txt` lists every shipped file refused, with its
+reason, and `TestTPMRefusesOutsideSubset` holds the run to it; it lists none.
+An empty or comment-only file is recognized with no statements.
 
 ## The thin chart/lex: `lex`
 
