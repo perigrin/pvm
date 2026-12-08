@@ -123,13 +123,16 @@ jobs:
           # internal/perl/relocatable.go alongside the Linux patchelf path.
           PLATFORMS=$(printf '%s' "$PLATFORMS_INPUT" | jq -R 'split(",") | map(select(length > 0))')
 
+          # linux-amd64 is pinned to ubuntu-24.04: perl built with GCC 15 on
+          # ubuntu-26.04 is marked as needing x86-64-v3 (AVX2) and will not run
+          # on older CPUs. 24.04 (GCC 13) builds baseline x86-64 binaries.
           MATRIX=$(jq -n --argjson versions "$VERSIONS_JSON" --argjson platforms "$PLATFORMS" '{
             include: [
               $versions[] as $version | $platforms[] as $platform | {
                 version: $version,
                 platform: $platform,
                 runner: (
-                  if $platform == "linux-amd64" then "ubuntu-latest"
+                  if $platform == "linux-amd64" then "ubuntu-24.04"
                   elif $platform == "darwin-amd64" then "macos-13"
                   elif $platform == "darwin-arm64" then "macos-latest"
                   else error("unknown platform: \($platform) (valid: linux-amd64, darwin-amd64, darwin-arm64)") end
