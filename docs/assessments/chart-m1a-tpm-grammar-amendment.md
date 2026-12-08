@@ -1,8 +1,8 @@
 # Assessment: M1a amendment, the `.tpm` grammar extends perly's
 
-**Subject:** `docs/plans/2026-12-08-chart-m1a-tpm-grammar-amendment.md`. Round 1 read revision 1 (`00aa91bf`); round 2 read revision 2 (`2a62246f`); round 3 read revision 3 (`13d1ed35`); round 4 reads revision 4 (`51491d50`).
+**Subject:** `docs/plans/2026-12-08-chart-m1a-tpm-grammar-amendment.md`. Round 1 read revision 1 (`00aa91bf`); round 2 read revision 2 (`2a62246f`); round 3 read revision 3 (`13d1ed35`); round 4 read revision 4 (`51491d50`); round 5 reads revision 5 (`5b632d4f`).
 
-**Outcome:** in progress. Round 1: P1 and P2 **modify**. Round 2: P1 and P2 **accept**, P3 (fresh) **modify** on one blocking finding (B7). Round 3: P1 and P2 **accept**; P3 **modify**, holding B7 (the row's "What it is" cell); P4 (fresh) **modify** on B8, the same cell.
+**Outcome:** in progress. Round 1: P1 and P2 **modify**. Round 2: P1 and P2 **accept**, P3 (fresh) **modify** on one blocking finding (B7). Round 3: P1 and P2 **accept**; P3 **modify**, holding B7 (the row's "What it is" cell); P4 (fresh) **modify** on B8, the same cell. Round 4: P3 **accept**, releasing B7; P4 released B8; P1, P2 and P4 **modify**, promoting R31 (P4 also R22/R32); P5 (fresh) **modify** on B9.
 
 **Session.** A short pass, at perigrin's direction to lower expensive-model usage ("let's lower our fable usage"). Participants run on `opus`, not `fable` as `crochet:assess` names. The author of the subject (the orchestrating session) drafts this ledger. It holds no finding and releases none; participants confirm it. `paad:pushback` (Step 0.5) was not run, for the same reason.
 
@@ -11,6 +11,7 @@
 | P1 | codebase and architecture feasibility of the bootstrap | modify (`chart-m1a-tpm-grammar-amendment/r1-P1.md`); round 2 accept (`r2-P1.md`) |
 | P2 | consistency with decisions in force and with the chain | modify (`chart-m1a-tpm-grammar-amendment/r1-P2.md`); round 2 accept (`r2-P2.md`) |
 | P3 | fresh reader, round 2 | modify (`chart-m1a-tpm-grammar-amendment/r2-P3.md`); round 3 modify (`r3-P3.md`) |
+| P5 | fresh reader, round 4 | modify (`chart-m1a-tpm-grammar-amendment/r4-P5.md`) |
 | P4 | fresh reader, round 3 | modify (`chart-m1a-tpm-grammar-amendment/r3-P4.md`); read the worktree copy before being pinned to `13d1ed35`, and confirmed by `git diff` that it matched |
 
 ## Ledger
@@ -36,7 +37,7 @@
 | R11 | P2 (2-10) | 1 | residual | §2.1 | `internal/lexer` paths beyond the Isolation ruling may be needed | rulings, Isolation | to A3: flag early as a stop to perigrin | — |
 | R12 | P2 (2-11) | 1 | residual | §2.3 | `Generate` refuses the added rules; after the swap `Generate` is the `CORE.tpm` derivation; about 6.7 s per test binary until embedding | `refuse.go` | to A3 and A9 | — |
 | R13 | P2 (2-12) | 1 | residual | old §3 | after the subset ruling is withdrawn, a default the chart reads but RD and perl both refuse is a defect, not a listed difference | "perl's parse is the arbiter" | to A3 | — |
-| B7 | P3 | 2 | blocking | header, §2.4; M1a §4.1 heading and chosen row | §4.1's heading ("declarations only" for the grammar) and the chosen row's "needs no operator table, so it can read CORE.tpm before any table exists" still state the withdrawn rule; `tpm/grammar.go` already quotes it | M1a lines 51, 55; `internal/chart/tpm/grammar.go` | answered in rev 3 (§2.4, header); held by P3 at round 3: the row's "What it is" cell was left; answered in rev 4 (the row replaced whole) | 51491d50 |
+| B7 | P3 | 2 | blocking | header, §2.4; M1a §4.1 heading and chosen row | §4.1's heading ("declarations only" for the grammar) and the chosen row's "needs no operator table, so it can read CORE.tpm before any table exists" still state the withdrawn rule; `tpm/grammar.go` already quotes it | M1a lines 51, 55; `internal/chart/tpm/grammar.go` | answered in rev 3 (§2.4, header); held by P3 at round 3: the row's "What it is" cell was left; answered in rev 4 (the row replaced whole); released round 4 by P3 | 51491d50 |
 | R14 | P1 (r2 N1), P2 (r2 N1) | 2 | residual | header | "perly.y's grammar is not extended" is the minute's gloss on K3 = D1, not perigrin's words; the rulings record should mark the gloss superseded too | rulings, K3 = D1 | to the rulings record at refinement | — |
 | R15 | P1 (r2 N2) | 2 | residual | §2.1 | §2.1 names levels and rule precedences but not the refused rules §2.2 lists; without them refused groupings return in defaults | `prectab.NewPrecedence` | to A3's redo | — |
 | R16 | P1 (r2 N3) | 2 | residual | §2.2, §2.3 | "derivation" names both the committed classes and levels and `recognize.New`'s judgement; committed classes must not be keyed to symbol ids, which shift when rules are added | `symbols.txt` order | to A8 and A9 | — |
@@ -51,15 +52,22 @@
 | R25 | P3 (r2 R5) | 2 | residual | §2.1 | perl's check-time refusals ("must be scalar …") are not grammar and stay with the fact reader | A3 rulings | to A3 | — |
 | R26 | P3 (r2 R6) | 2 | residual | §2.1 | added rules without `%prec` take precedence from their last terminal under explicit judging (`\|` in `Int\|Undef`) | bison default | to A3: a test | — |
 
-| B8 | P4 | 3 | blocking | §2.4; M1a §4.1 chosen row | duplicate of B7, raised independently: the row still describes the grammar as declarations-only | M1a line 55 | answered in rev 4; held until P4 releases | 51491d50 |
+| B8 | P4 | 3 | blocking | §2.4; M1a §4.1 chosen row | duplicate of B7, raised independently: the row still describes the grammar as declarations-only | M1a line 55 | answered in rev 4; released round 4 by P4 | 51491d50 |
 | R27 | P1 (r3 N7) | 3 | residual | §2.4 | the chosen row still called the option "a grammar" | — | answered by rev 4's whole-row replacement | 51491d50 |
 | R28 | P2 (r3 N1), P3 (r3 N2) | 3 | residual | §2.4 | the trade-off replacement doubled "Chosen" | — | answered by rev 4 | 51491d50 |
 | R29 | P2 (r3 N2), P3 (r3 N1), P4 (r3 3) | 3 | residual | M1a back-link | the back-link names fewer sections than the header amends | — | answered by rev 4 | 51491d50 |
 | R30 | P2 (r3 N3) | 3 | residual | Chain | the first committed derivation must exist before `perly.go`'s lists go; `tpm/tokens.go` goes; A9 embeds the derivation too | — | carried under "Chain" | — |
-| R31 | P4 (r3 2) | 3 | residual, raiser says "bordering on blocking" | header, §2.4 | §2.4 does not quote the reason it replaces: §4.1's sentence 2 ("A later full grammar may use the generated tables because `CORE.tpm` is not read by it") and sentence 3's "until then" are left undecided | M1a §4.1 paragraph | open; P4 to classify at round 4 | — |
-| R32 | P4 (r3 4) | 3 | residual | §2.2 | "hold none of these" is loose (as R22) | — | wording | — |
+| R31 | P4 (r3 2) | 3 | residual, raiser says "bordering on blocking" | header, §2.4 | §2.4 does not quote the reason it replaces: §4.1's sentence 2 ("A later full grammar may use the generated tables because `CORE.tpm` is not read by it") and sentence 3's "until then" are left undecided | M1a §4.1 paragraph | promoted to blocking at round 4 by P1, P2 and P4 (P3 keeps it residual): sentence 2 is false and in force; answered in rev 5 (§2.4 replaces §4.1 whole); held until P1, P2 and P4 release | 5b632d4f |
+| R32 | P4 (r3 4) | 3 | residual | §2.2 | "hold none of these" is loose (as R22) | — | promoted with R22 to blocking at round 4 by P4: false, `tokens.txt` holds compiled classes; answered in rev 5 (§2.2 row 2); held until P4 releases | 5b632d4f |
 | R33 | P4 (r3 5) | 3 | residual | §2.1 | `prectab.Feasible` on the extended automaton, and `rulePrec` for added rules, are unproven | P1's probe built `NewPrecedence` (err nil) over one added rule | to A3's first test | — |
 | R34 | P4 (r3 6) | 3 | residual | M1a §8, umbrella §9, §4.1 rejected row | each reads stale; `isolation_test.go` must be inverted | — | as R19; the test to A3 | — |
+
+| B9 | P5 | 4 | blocking | §2.4; M1a §4.1 | the replaced reason has no stated bounds, and the rejected row's trade-off ("a second copy of perly.y's grammar … a bootstrap loop") contradicts amended §5.1 and §2.2 | M1a §4.1 | answered in rev 5 (§4.1 replaced whole); held until P5 releases | 5b632d4f |
+| R35 | P5 (r4 2) | 4 | residual | §2.6 | the umbrella's new sentence says without condition that `CORE.tpm` is read with the derivation from `CORE.tpm`; before the swap it is `perly.go`'s lists (as R18) | — | wording | — |
+| R36 | P5 (r4 3) | 4 | residual | M1a §8, umbrella §9 | as R19 | — | recorded | — |
+| R37 | P5 (r4 5) | 4 | residual | §1 | `infixBP` is on A3's branch (perigrin/pvm#729), not in this revision's tree | `internal/chart/tpm/defaults.go` on `chart/m1a-tpm-facts` | recorded | — |
+
+**Pattern.** Every blocking finding from round 2 to round 4 (B7, B8, B9, R31, R22) was a sentence that a partial replacement left behind, or a sentence a replacement made false. Revision 5 replaces M1a §4.1 whole rather than in parts.
 
 ## Chain
 
