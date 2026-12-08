@@ -4,6 +4,7 @@
 package tpm
 
 import (
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -291,5 +292,111 @@ func TestTPMFactsErrorDropsItsFact(t *testing.T) {
 	}
 	if _, ok := p.Signatures["g"]; !ok {
 		t.Errorf("g, after the error, has no signature: %v", p.Signatures)
+	}
+}
+
+// coreInfix is each infix operator the shipped CORE.tpm declares, by spelling, one entry per candidate line.
+func coreInfix(t *testing.T) map[string][]Operator {
+	t.Helper()
+	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]Operator{}
+	for _, op := range readFacts(t, string(src)).Packages["CORE"].Operators {
+		if op.Fixity == "infix" {
+			out[op.Name] = append(out[op.Name], op)
+		}
+	}
+	return out
+}
+
+// levelOf is the level of coreOrder holding the infix operator op.
+func levelOf(t *testing.T, levels []Level, op string) Level {
+	t.Helper()
+	for _, l := range levels {
+		if slices.Contains(l.Ops, op) {
+			return l
+		}
+	}
+	t.Fatalf("no level holds %s", op)
+	return Level{}
+}
+
+// TestCOREDeclaresNonChaining: `~~`, `<=>` and `cmp` are perly.y's NCEQOP and do not chain, measured on perl 5.42.0:
+// `$a <=> $b <=> $c`, `$a == $b <=> $c` and `$a cmp $b == $c` are syntax errors. The chart's reader reads each as
+// :assoc(nonassoc) in `==`'s level, which stays chain_na (perlop's "chain/na").
+func TestCOREDeclaresNonChaining(t *testing.T) {
+	ops, levels := coreInfix(t), coreOrder(t)
+	for _, name := range []string{"~~", "<=>", "cmp"} {
+		if len(ops[name]) == 0 {
+			t.Fatalf("CORE.tpm declares no infix %s", name)
+		}
+		for _, op := range ops[name] {
+			if op.Assoc != "nonassoc" {
+				t.Errorf("%s: :assoc(%s), want nonassoc", name, op.Assoc)
+			}
+		}
+		if l := levelOf(t, levels, name); l.Assoc != "chain_na" || !slices.Contains(l.Ops, "==") {
+			t.Errorf("%s's level %v is %q, want ==' level, chain_na", name, l.Ops, l.Assoc)
+		}
+	}
+}
+
+// TestCOREEqualityStillChains: the non-chaining facts are not over-applied. `==`, `eq`, `<` and `lt` state no
+// nonassoc and their levels chain, measured on perl 5.42.0: `$a == $b == $c` and `$a < $b < $c` parse.
+func TestCOREEqualityStillChains(t *testing.T) {
+	ops, levels := coreInfix(t), coreOrder(t)
+	for name, want := range map[string]string{"==": "chain_na", "eq": "chain_na", "<": "chained", "lt": "chained"} {
+		for _, op := range ops[name] {
+			if op.Assoc == "nonassoc" {
+				t.Errorf("%s states :assoc(nonassoc)", name)
+			}
+		}
+		if l := levelOf(t, levels, name); l.Assoc != want {
+			t.Errorf("%s's level %v is %q, want %s", name, l.Ops, l.Assoc, want)
+		}
+	}
+}
+
+// TestCORESpaceshipClassOrdering: `<=>` keeps class ORDERING with :equiv(==), not EQUALITY (G5).
+func TestCORESpaceshipClassOrdering(t *testing.T) {
+	ops := coreInfix(t)["<=>"]
+	if len(ops) != 1 || ops[0].Class != "ORDERING" || !slices.Contains(ops[0].Equiv, "==") {
+		t.Errorf("<=> reads as %+v, want one line of class ORDERING with :equiv(==)", ops)
+	}
+}
+
+// TestCOREDeclaresBareInfixClasses: the infix operators XS::Parse::Infix classes none of carry a class on every
+// candidate line, as perigrin ruled ("Add the facts to CORE.tpm (Recommended)").
+func TestCOREDeclaresBareInfixClasses(t *testing.T) {
+	ops := coreInfix(t)
+	for _, name := range []string{"&", "|", "^", "<<", ">>", "..", "..."} {
+		if len(ops[name]) == 0 {
+			t.Errorf("CORE.tpm declares no infix %s", name)
+		}
+		for _, op := range ops[name] {
+			if op.Class == "" {
+				t.Errorf("a line of %s carries no class", name)
+			}
+		}
+	}
+}
+
+// TestCOREEachOperatorOneClass: every infix spelling in CORE.tpm has exactly one class across its candidate lines, so a
+// generator deriving a terminal from it finds one.
+func TestCOREEachOperatorOneClass(t *testing.T) {
+	ops := coreInfix(t)
+	if len(ops) < 40 {
+		t.Fatalf("%d infix spellings in CORE.tpm, want perl's", len(ops))
+	}
+	for name, cands := range ops {
+		classes := map[string]bool{}
+		for _, op := range cands {
+			classes[op.Class] = true
+		}
+		if len(classes) != 1 || classes[""] {
+			t.Errorf("%s has classes %q, want exactly one", name, slices.Sorted(maps.Keys(classes)))
+		}
 	}
 }

@@ -12,6 +12,8 @@ import (
 // classAnchors are the classes `:infix(CLASS)` may name, each to the operator whose level it stands for, so
 // `:infix(MUL)` reads as `:equiv(*)`: XS::Parse::Infix's classification without its XPI_CLS_ prefix and _MISC suffix.
 // LOW and HIGH are its plugin levels either side of the core operators, where perl has none, so they anchor nothing.
+// BITAND, BITOR, SHIFT, RANGE and COMMA are CORE.tpm's names for the levels it classes no operator at (perigrin, "Add
+// the facts to CORE.tpm (Recommended)").
 var classAnchors = map[string]string{
 	"LOW":             "",
 	"HIGH":            "",
@@ -28,6 +30,11 @@ var classAnchors = map[string]string{
 	"MUL":             "*",
 	"MATCHRE":         "=~",
 	"POW":             "**",
+	"BITAND":          "&",
+	"BITOR":           "|",
+	"SHIFT":           "<<",
+	"RANGE":           "..",
+	"COMMA":           ",",
 }
 
 // ShapeLevels are perly.y's rows for the named operators, which CORE.tpm does not state: a named unary (UNIOP)
@@ -50,8 +57,8 @@ type Level struct {
 // relation between operators"): :equiv, and a class's anchor, join two operators' levels, and :tighter and :looser
 // order two levels, which are sorted topologically. A relation names the infix operator of its spelling where there is
 // one, and otherwise the prefix, postfix, named or shape one. A relation naming no operator in ops, relations forming a
-// cycle, a level related to nothing, two levels left unordered, and two associativities in one level are errors naming
-// the operators: no order is guessed.
+// cycle, a level related to nothing, two levels left unordered, and two associativities in one level, save nonassoc in
+// a chain_na level (perlop's "chain/na": `<=>` in `==`'s), are errors naming the operators: no order is guessed.
 func Levels(ops []Operator) ([]Level, error) {
 	type key = [2]string
 	var keys []key
@@ -141,6 +148,12 @@ func Levels(ops []Operator) ([]Level, error) {
 		}
 		i := index[key{op.Name, op.Fixity}]
 		l := levels[find(i)]
+		if l.Assoc == "chain_na" && op.Assoc == "nonassoc" || l.Assoc == "nonassoc" && op.Assoc == "chain_na" {
+			if op.Assoc == "chain_na" {
+				l.Assoc, stated[find(i)] = op.Assoc, label(i)
+			}
+			continue
+		}
 		if l.Assoc != "" && l.Assoc != op.Assoc {
 			return nil, fmt.Errorf("%s states :assoc(%s) and %s :assoc(%s), in one level", stated[find(i)], l.Assoc, label(i), op.Assoc)
 		}
