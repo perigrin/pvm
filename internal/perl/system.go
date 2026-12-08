@@ -305,13 +305,19 @@ func findAdditionalPerls() ([]*SystemPerl, error) {
 	return perls, nil
 }
 
-// GetCurrentPerlPath returns the path to the current Perl executable
+// GetCurrentPerlPath returns the path to the Perl the resolver selects, the
+// same one `pvm current` reports. The resolver falls back to system Perl only
+// when nothing selects a version; a selected version it cannot resolve is an
+// error, not a reason to use a different Perl.
 func GetCurrentPerlPath() (string, error) {
-	perl, err := DetectSystemPerl()
+	resolved, err := ResolveVersion(&ResolutionOptions{
+		SkipVersionResolved: true,
+		SkipNetworkFetch:    true,
+	})
 	if err != nil {
 		return "", err
 	}
-	return perl.Path, nil
+	return resolved.Path, nil
 }
 
 // GetSystemPerlVersion executes a Perl command and returns its version
