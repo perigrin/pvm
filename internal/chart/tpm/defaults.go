@@ -5,9 +5,10 @@ package tpm
 
 import (
 	"strings"
+	"sync"
 
-	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/lexer"
+	"tamarou.com/pvm/internal/parse"
 )
 
 // The language of a default, ported from RD's typedParam (internal/parse) by construction rather than by example.
@@ -32,11 +33,12 @@ import (
 //	word-term:                                             parseWordTerm
 //	           word `(` [expr] [`)`]                       any word: a call with its own parens (ArgParen)
 //	           word                                        when what follows ends an argument list (endsArgumentList)
-//	           word expr                                   a builtin by its shape, read from the chart's own token
-//	                                                       classes (grammar.BuiltinShape: niladic takes nothing,
-//	                                                       unary one operand, list the rest, keywordHas), before
-//	                                                       any sub of its name; else a sub this file declared, its
-//	                                                       list (parseByShape's default), or nothing for `()`
+//	           word expr                                   a builtin by its shape (keywordShape), CORE.tpm's as
+//	                                                       deriveShapes reads it: niladic takes nothing, unary one
+//	                                                       operand, list the rest; before any sub of its name. Else
+//	                                                       a sub this file declared by its prototype (ShapeOf,
+//	                                                       namedUnaryCall, parseByShape): unary one operand, `()`
+//	                                                       nothing, any other a list
 //	           word                                        any other word, a bareword, which takes nothing; a `%`
 //	                                                       hash, heredoc or readline after it is refused
 //	                                                       (ambiguousSigil) and skipped (skipToStatementEnd)
@@ -58,10 +60,7 @@ import (
 //   - An infix operator whose left operand is a bare call to such a sub, `g || 1`, is refused, as perl 5.42.0 does
 //     ("must be scalar (not null operation)") and RD does not.
 //
-// shortcut: a sub declared with a prototype other than `()` takes a list, where RD reads a `($)` prototype's
-// named-unary shape; a builtin's shape is perly's class where RD reads CORE.tpm's, and the two may differ on a word
-// (grammar's CoreShapeDifferences lists where); and RD's indirect-object, filehandle-slot, block-argument and
-// comparison-chain readings are not ported. No shipped file, corpus input or generated shape (TestTPMDefaultShapesAgainstReadDeclaration) reaches
+// shortcut: RD's indirect-object, filehandle-slot, block-argument and comparison-chain readings are not ported. No shipped file, corpus input or generated shape (TestTPMDefaultShapesAgainstReadDeclaration) reaches
 // one; add the shape to the generator's alphabet and port the reading when a .tpm writes it.
 
 // dkind is a default node's kind, RD's Node kinds that notScalarLvalue tells apart.
@@ -422,15 +421,13 @@ func (d *dreader) word() *dnode {
 		}
 	}
 	n := &dnode{kind: dCall, text: text, from: k, to: d.pos}
-	name := strings.TrimPrefix(text, "CORE::")
 	proto, declared := d.r.declaredProto(text)
-	// A builtin's shape is perly's class for its name, whatever the file declares, as perl keeps the builtin; a feature
-	// keyword is a keyword only under its feature, which a .tpm never turns on, so a sub declared with its name is a sub.
-	shape := grammar.BuiltinShape(name)
-	if declared && grammar.IsFeatureKeyword(name) {
-		shape = ""
+	// A builtin's shape comes first, as RD's namedUnaryCall asks; failing one, a declared sub's prototype's.
+	shape, builtin := d.r.keywordShape(text)
+	if !builtin && declared && proto != "" {
+		shape = parse.ShapeOf(proto)
 	}
-	if shape == "niladic" {
+	if builtin && shape == parse.ShapeNiladic {
 		return n
 	}
 	if d.peek() == "(" {
@@ -441,10 +438,10 @@ func (d *dreader) word() *dnode {
 	}
 	minBP := bpListOp
 	switch {
-	case shape == "unary":
+	case shape == parse.ShapeUnary && (builtin || declared):
 		minBP = bpNamedUnary
-	case shape == "list":
-	case declared && proto == "()":
+	case builtin:
+	case declared && shape == parse.ShapeNiladic:
 		return n
 	case !declared:
 		// A bareword takes nothing. What the lexer read as a term after it, a `%` hash, a heredoc or a readline, is
@@ -461,6 +458,63 @@ func (d *dreader) word() *dnode {
 		n.to = arg.to
 	}
 	return n
+}
+
+// keywordShape is RD's keywordShape: the shape a word parses in as a builtin, and false when it is not one. A .tpm turns
+// no feature on, so a word a feature gates is a builtin only spelled with `CORE::`; RD's ownParse words take none; and
+// the read of CORE.tpm the shapes come from has none, as RD's coreShapes gives none while buildingCore.
+func (r *reader) keywordShape(spelled string) (parse.Shape, bool) {
+	name := strings.TrimPrefix(spelled, "CORE::")
+	if r.building || ownParse[name] || gatedWords[name] && name == spelled {
+		return 0, false
+	}
+	shape, ok := coreShapes()[name]
+	return shape, ok
+}
+
+// gatedWords are the builtins a feature gates, and ownParse those whose CORE.tpm prototype does not say how they
+// parse: RD's gatedWords and ownParse, by name.
+var (
+	gatedWords = map[string]bool{"fc": true, "evalbytes": true, "any": true, "all": true, "isa": true,
+		"__CLASS__": true, "catch": true, "break": true, "__SUB__": true}
+	ownParse = map[string]bool{"dump": true, "method": true}
+)
+
+// coreShapes is RD's deriveShapes over CORE.tpm read by this reader: a builtin with a prototype parses as a sub with
+// it would (parse.ShapeOf), one with none as a named unary when `:unary` says so, and otherwise as a list operator.
+func coreShapes() map[string]parse.Shape {
+	coreOnce.Do(func() { coreShp = deriveCoreShapes() })
+	return coreShp
+}
+
+var (
+	coreOnce sync.Once
+	coreShp  map[string]parse.Shape
+)
+
+func deriveCoreShapes() map[string]parse.Shape {
+	src, ok := parse.DeclarationFile("CORE")
+	if !ok {
+		panic("tpm: CORE.tpm is not embedded")
+	}
+	f, err := readFactsAs(src, true)
+	if err != nil {
+		panic("tpm: CORE.tpm: " + err.Error())
+	}
+	core := f.Packages["CORE"]
+	shapes := map[string]parse.Shape{}
+	for name, sigs := range core.Signatures {
+		shapes[name] = parse.ShapeList
+		if sigs[0].Unary {
+			shapes[name] = parse.ShapeUnary
+		}
+	}
+	for name, proto := range core.Protos {
+		if proto != "" {
+			shapes[name] = parse.ShapeOf(proto)
+		}
+	}
+	return shapes
 }
 
 // call reads a word's own parenthesised arguments.

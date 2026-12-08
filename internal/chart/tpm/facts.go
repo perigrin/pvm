@@ -54,13 +54,17 @@ type Facts struct {
 }
 
 // ReadFacts reads src's facts from its forest. A file Read refuses yields that refusal and no facts.
-func ReadFacts(src []byte) (*Facts, error) {
+func ReadFacts(src []byte) (*Facts, error) { return readFactsAs(src, false) }
+
+// readFactsAs is ReadFacts; building is the read of CORE.tpm that builtin shapes come from, which reads every word as a
+// sub's, as RD's buildingCore does.
+func readFactsAs(src []byte, building bool) (*Facts, error) {
 	f, err := Read(src)
 	if err != nil {
 		return nil, err
 	}
 	g, _ := built()
-	r := &reader{src: src, f: f, g: g, facts: &Facts{Packages: map[string]*Package{}}, pkg: "main"}
+	r := &reader{src: src, f: f, g: g, facts: &Facts{Packages: map[string]*Package{}}, pkg: "main", building: building}
 	for _, st := range f.Statements {
 		trees, _ := f.Forest.Derivations(st.node, 2)
 		if len(trees) != 1 {
@@ -83,6 +87,8 @@ type reader struct {
 	facts *Facts
 	pkg   string
 	state map[string]*pkgState
+	// building is the read of CORE.tpm that coreShapes is built from.
+	building bool
 }
 
 // pkgState is what readDeclaration keeps while reading, per package: which names are plain subs and which multis,
@@ -897,8 +903,7 @@ func trimParens(proto string) string { return strings.TrimSuffix(strings.TrimPre
 // declaredNonLvalue reports whether word names a sub this file declared before here without :lvalue: in the current
 // package, or in the one its qualified name names.
 //
-// RD's declaredNonLvalue exempts a builtin's name, by CORE.tpm's keyword shapes, and this reader has no CORE.tpm, so
-// after `sub abs;` a `\$` default of `abs` is refused here, as perl 5.42.0 does ("must be scalar (not abs)"), and read
+// RD's declaredNonLvalue exempts a builtin's name, by CORE.tpm's keyword shapes, and this reader does not, so after `sub abs;` a `\$` default of `abs` is refused here, as perl 5.42.0 does ("must be scalar (not abs)"), and read
 // cleanly by RD: a listed difference, perigrin's "List: chart matches perl (Recommended)" (2026-12-08).
 func (r *reader) declaredNonLvalue(word string) bool {
 	_, ps := r.current()

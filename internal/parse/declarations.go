@@ -60,6 +60,10 @@ func (l layeredFS) Open(name string) (fs.File, error) {
 	return l.base.Open(name)
 }
 
+// DeclarationFile is declaration, for the chart's .tpm reader, which reads CORE.tpm's builtin shapes from the embedded
+// file rather than from perly's classes (M1a's ruled-in accessor for the embedded .tpm files).
+func DeclarationFile(module string) ([]byte, bool) { return declaration(module) }
+
 // declaration returns the declaration file for module, if there is one.
 func declaration(module string) ([]byte, bool) {
 	src, err := fs.ReadFile(declarations, path.Join("declarations", strings.ReplaceAll(module, "::", "/")+".tpm"))

@@ -1951,11 +1951,13 @@ a bare call to a declared sub, `g || 1`, is refused, as perl 5.42.0 does
 a call to `abs` is refused, as perl 5.42.0 does ("must be scalar (not abs)"),
 where RD exempts a builtin's name from the check. A builtin's word reads by
 its shape, niladic, named unary or list, whatever the file declares; the
-shape is the chart's own token class for the word (`grammar.BuiltinShape`)
-where RD reads `CORE.tpm`'s, and `TestCoreShapeDifferences` lists where the
-two differ. A sub declared with a prototype other than `()` takes a list,
-where RD reads a `($)` prototype as a named unary; a `shortcut:` in
-`tpm/defaults.go` names that and the readings of RD's it does not port.
+shape is `CORE.tpm`'s, read by this reader from the embedded file
+(`parse.DeclarationFile`) and derived as RD's `deriveShapes` derives it, never
+perly's token classes, which later issues generate from `CORE.tpm`
+(`TestTPMReadsNoPerlyClasses` holds the package to its own tables). A sub the
+file declares reads by its prototype's shape, as RD's `namedUnaryCall` reads
+it; a `shortcut:` in `tpm/defaults.go` names the readings of RD's it does not
+port.
 `tpm/derive.go` is a copy of RD's `internal/parse/derive.go`, ruled "Accept
 copy until RD goes (Recommended)" (2026-12-07); the differential catches the
 two drifting.
