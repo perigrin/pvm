@@ -7,14 +7,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
-// isolateResolution points the registry and XDG directories at a temp dir and
-// clears every environment variable that selects a Perl.
+// isolateResolution points the registry, home and XDG directories at a temp
+// dir and clears every environment variable that selects a Perl. Home matters
+// because the resolver also reads ~/.config/pvm/pvm.toml and ~/.pvm/pvm.toml.
 func isolateResolution(t *testing.T) string {
 	t.Helper()
 	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
 	t.Setenv("PVM_PERL_REGISTRY", filepath.Join(tmp, "registry.json"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(tmp, "data"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
@@ -26,8 +30,8 @@ func isolateResolution(t *testing.T) string {
 	return tmp
 }
 
-// installFakeVersion registers version as installed, with bin/perl a link to a
-// real perl.
+// installFakeVersion registers version as installed, with bin/perl (bin/perl.exe
+// on Windows, as pvm names it there) a link to a real perl.
 func installFakeVersion(t *testing.T, tmp, version string) string {
 	t.Helper()
 	realPerl, err := exec.LookPath("perl")
@@ -38,7 +42,11 @@ func installFakeVersion(t *testing.T, tmp, version string) string {
 	if err := os.MkdirAll(filepath.Join(installDir, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	perlPath := filepath.Join(installDir, "bin", "perl")
+	perlName := "perl"
+	if runtime.GOOS == "windows" {
+		perlName = "perl.exe"
+	}
+	perlPath := filepath.Join(installDir, "bin", perlName)
 	if err := os.Symlink(realPerl, perlPath); err != nil {
 		t.Fatal(err)
 	}
