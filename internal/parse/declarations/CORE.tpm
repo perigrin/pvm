@@ -946,7 +946,8 @@ multi sub sort (Code|Str $by: List @list = die) Undef;
 
 # Operators (RFC 0001, "Operator declarations"): each under its symbol, with
 # its fixity and, for an infix one, the class naming its precedence level in
-# XS::Parse::Infix's vocabulary. The types are upper bounds: `Int + Int` is an Int within
+# XS::Parse::Infix's vocabulary, or, at a level it classes no operator at,
+# BITAND, BITOR, SHIFT, RANGE or COMMA. The types are upper bounds: `Int + Int` is an Int within
 # `Num`, and narrowing it is inference's. An operator that forks on context or
 # on a parenthesis is a multi, one candidate for each branch.
 #
@@ -993,8 +994,11 @@ sub < :infix(RELATION) :tighter(==) :assoc(chained) (Num $x, Num $y) Boolean;
 sub > :infix(RELATION) (Num $x, Num $y) Boolean;
 sub <= :infix(RELATION) (Num $x, Num $y) Boolean;
 sub >= :infix(RELATION) (Num $x, Num $y) Boolean;
-# undef when an operand is NaN: `("nan"+0) <=> 1`.
-sub <=> :infix(ORDERING) :equiv(==) (Num $x, Num $y) Int|Undef;
+# undef when an operand is NaN: `("nan"+0) <=> 1`. `<=>`, `cmp` and `~~` are
+# perly.y's NCEQOP and do not chain, in `==`'s chain_na level: measured on
+# 5.42.0, `$a <=> $b <=> $c`, `$a == $b <=> $c` and `$a cmp $b == $c` are
+# syntax errors where `$a == $b == $c` parses.
+sub <=> :infix(ORDERING) :equiv(==) :assoc(nonassoc) (Num $x, Num $y) Int|Undef;
 
 # String comparison
 sub eq :infix(EQUALITY) (Str $x, Str $y) Boolean;
@@ -1003,12 +1007,12 @@ sub lt :infix(RELATION) (Str $x, Str $y) Boolean;
 sub gt :infix(RELATION) (Str $x, Str $y) Boolean;
 sub le :infix(RELATION) (Str $x, Str $y) Boolean;
 sub ge :infix(RELATION) (Str $x, Str $y) Boolean;
-sub cmp :infix(ORDERING) (Str $x, Str $y) Int;
+sub cmp :infix(ORDERING) :assoc(nonassoc) (Str $x, Str $y) Int;
 
 # Smartmatch, a non-chaining equality operator (cmpClasses), gives perl's
 # boolean, measured on 5.42: `1 ~~ 1` is true and warns nothing. `use v5.42`
 # turns the smartmatch feature off, and `1 ~~ 1` is then a syntax error.
-sub ~~ :infix(EQUALITY) (Any $x, Any $y) Boolean;
+sub ~~ :infix(EQUALITY) :assoc(nonassoc) (Any $x, Any $y) Boolean;
 
 # Logical
 sub && :infix(LOGICAL_AND) :tighter(||) :assoc(left) (Any $x, Any $y) Any;
@@ -1023,17 +1027,17 @@ sub xor :infix(LOGICAL_OR_LOW) (Any $x, Any $y) Boolean;
 sub ^^ :infix(LOGICAL_OR) (Any $x, Any $y) Boolean;
 
 # Bitwise
-sub & :infix :tighter(|) :assoc(left) (Int $x, Int $y) Int;
-sub | :infix :tighter(&&) :assoc(left) (Int $x, Int $y) Int;
-sub ^ :infix :equiv(|) (Int $x, Int $y) Int;
-sub << :infix :tighter(<) :assoc(left) (Int $x, Int $y) Int;
-sub >> :infix :equiv(<<) (Int $x, Int $y) Int;
+sub & :infix(BITAND) :tighter(|) :assoc(left) (Int $x, Int $y) Int;
+sub | :infix(BITOR) :tighter(&&) :assoc(left) (Int $x, Int $y) Int;
+sub ^ :infix(BITOR) (Int $x, Int $y) Int;
+sub << :infix(SHIFT) :tighter(<) :assoc(left) (Int $x, Int $y) Int;
+sub >> :infix(SHIFT) (Int $x, Int $y) Int;
 # String bitwise, under `use feature 'bitwise'`, in the numeric forms'
 # levels: the operands are strings and so is the result, measured on 5.42,
 # `3 &. 5` being "1". Without the feature `&.` is a syntax error.
-sub &. :infix :equiv(&) (Str $x, Str $y) Str;
-sub |. :infix :equiv(|) (Str $x, Str $y) Str;
-sub ^. :infix :equiv(|) (Str $x, Str $y) Str;
+sub &. :infix(BITAND) (Str $x, Str $y) Str;
+sub |. :infix(BITOR) (Str $x, Str $y) Str;
+sub ^. :infix(BITOR) (Str $x, Str $y) Str;
 
 # Type test. isa shares the relational level (perly.y's `%left CHRELOP
 # NCRELOP`; toke.c lexes it NCRELOP), not a level of its own above it as
@@ -1053,10 +1057,10 @@ sub !~ :infix(MATCHRE) (Str $x, Regex $y) Boolean;
 # Range: a range in list context, a flip-flop in scalar context, whose
 # result is a sequence number as a string ("", "1", "2", "3E0"). It does not
 # associate, measured: `my $x = 1 .. 2 .. 3;` is a syntax error near "2 ..".
-multi sub .. :infix :tighter(=) :assoc(nonassoc) (Str $x, Str $y) List;
-multi sub .. :infix (Any $x, Any $y) Str;
-multi sub ... :infix :equiv(..) (Str $x, Str $y) List;
-multi sub ... :infix (Any $x, Any $y) Str;
+multi sub .. :infix(RANGE) :tighter(=) :assoc(nonassoc) (Str $x, Str $y) List;
+multi sub .. :infix(RANGE) (Any $x, Any $y) Str;
+multi sub ... :infix(RANGE) (Str $x, Str $y) List;
+multi sub ... :infix(RANGE) (Any $x, Any $y) Str;
 
 # Assignment
 sub = :infix(ASSIGN) :tighter(not) :assoc(right) (Any $x, Any $y) Any;
@@ -1095,8 +1099,8 @@ sub ^^= :infix(ASSIGN) (Scalar \$x, Scalar $y) Boolean;
 # `@a = (1, 2)` being 3 elements and `(1, (2, 3))` 3; in scalar context it
 # evaluates its left and gives its right, `my $x = (4, 5)` being 5 with a
 # "Useless use of a constant" warning, measured on 5.42.
-multi sub , :infix :looser(=) :assoc(left) (List @l, List @r) List;
-multi sub , :infix (Scalar $l, Scalar $r) Scalar;
+multi sub , :infix(COMMA) :looser(=) :assoc(left) (List @l, List @r) List;
+multi sub , :infix(COMMA) (Scalar $l, Scalar $r) Scalar;
 # `=>` is the comma that reads the bareword to its left as a word: its
 # `:bareword` operand is a parser hint, the operand read as a word and not
 # an expression, and its type says what it becomes: a word becomes a Str,
@@ -1107,8 +1111,8 @@ multi sub , :infix (Scalar $l, Scalar $r) Scalar;
 # gives "CALLED", `(time => 1)` gives "time" where `(time, 1)` gives the
 # time, and `(nosuch => 1)` gives "nosuch" where `(nosuch, 1)` is "Bareword
 # not allowed while strict subs".
-multi sub => :infix :equiv(,) (List @lhs :bareword, List @rhs) List;
-multi sub => :infix :equiv(,) (Scalar $lhs :bareword, Scalar $rhs) Scalar;
+multi sub => :infix(COMMA) (List @lhs :bareword, List @rhs) List;
+multi sub => :infix(COMMA) (Scalar $lhs :bareword, Scalar $rhs) Scalar;
 
 # Unary. Minus and plus are perly.y's UMINUS.
 sub - :prefix :equiv(!) (Num $x) Num;

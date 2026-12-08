@@ -14,8 +14,8 @@ import (
 
 // operatorDecl is one operator a `.tpm` declares: `sub + :infix(ADD) (Num $x,
 // Num $y) Num;` is "+", "infix", "ADD" and its signature. A prefix or postfix
-// operator has no class, nor an infix one at a level XS::Parse::Infix does
-// not class, `sub & :infix`. multi is set for a `multi sub`, one of several
+// operator has no class, nor a library's infix one stating its level by
+// relations alone, `sub ⊕ :infix :equiv(&)`. multi is set for a `multi sub`, one of several
 // candidates for its symbol (RFC 0001, "Operators that fork").
 //
 // tighter, looser and equiv are the operators its `:tighter(OP)`,
@@ -46,8 +46,9 @@ func (op operatorDecl) equivs() []string {
 // the core operators, where perl has no operator.
 //
 // XS::Parse::Infix classes no operator at the levels of `&`, of `|` and
-// `^`, of `<<` and `>>`, or of `..` and `...`, so no class names them:
-// those levels are named by their operators.
+// `^`, of `<<` and `>>`, of `..` and `...`, or of `,` and `=>`, so CORE.tpm
+// names them BITAND, BITOR, SHIFT, RANGE and COMMA (perigrin, "Add the
+// facts to CORE.tpm (Recommended)").
 var classAnchors = map[string]string{
 	"LOW":             "",
 	"HIGH":            "",
@@ -64,10 +65,16 @@ var classAnchors = map[string]string{
 	"MUL":             "*",
 	"MATCHRE":         "=~",
 	"POW":             "**",
+	"BITAND":          "&",
+	"BITOR":           "|",
+	"SHIFT":           "<<",
+	"RANGE":           "..",
+	"COMMA":           ",",
 }
 
 // assocs are the associativities `:assoc(...)` may state, perlop's:
-// `chained` for `<` and its row, `chain_na` for `==` and its.
+// `chained` for `<` and its row, `chain_na` for `==` and its, whose
+// non-chaining operators, `<=>`, `cmp` and `~~`, state `nonassoc`.
 var assocs = map[string]bool{"left": true, "right": true, "nonassoc": true, "chained": true, "chain_na": true}
 
 // operatorArity is how many operands each fixity takes.
@@ -175,6 +182,13 @@ func operatorOf(name string, attrs []string, sig types.Signature) (operatorDecl,
 	return operatorDecl{name: name, fixity: fixity, class: class, sig: sig}, nil
 }
 
+// chainNA reports whether a level stating level and an operator in it stating
+// op are perlop's "chain/na": `==` chain_na and `<=>` nonassoc, either way
+// round. The level is chain_na, its chaining operators chaining.
+func chainNA(level, op string) bool {
+	return level == "chain_na" && op == "nonassoc" || level == "nonassoc" && op == "chain_na"
+}
+
 // inCycle is remaining, the levels a topological sort is left with, less
 // those looser than the cycle and on none: each step drops the levels no
 // remaining level is looser than, so the error names a cycle's operators
@@ -208,7 +222,8 @@ type precLevel struct {
 // is binary `+`, and otherwise the prefix or postfix one. Relations that
 // form a cycle, leave a level related to nothing, or leave two levels
 // unordered derive no order and are an error naming the operators, as are
-// two associativities stated in one level.
+// two associativities stated in one level, save `nonassoc` in a `chain_na`
+// level, perlop's "chain/na", which holds both.
 func precedenceOrder(ops []operatorDecl) ([]precLevel, error) {
 	type key = [2]string
 	var keys []key
@@ -292,6 +307,12 @@ func precedenceOrder(ops []operatorDecl) ([]precLevel, error) {
 		}
 		i := index[key{op.name, op.fixity}]
 		l := levels[find(i)]
+		if chainNA(l.assoc, op.assoc) {
+			if op.assoc == "chain_na" {
+				l.assoc, stated[find(i)] = op.assoc, label(i)
+			}
+			continue
+		}
 		if l.assoc != "" && l.assoc != op.assoc {
 			return nil, fmt.Errorf("%s states :assoc(%s) and %s :assoc(%s), in one level", stated[find(i)], l.assoc, label(i), op.assoc)
 		}
