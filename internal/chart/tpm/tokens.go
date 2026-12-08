@@ -60,7 +60,7 @@ func classes(src []byte, raw []lexer.Token, i, prev int) []string {
 		}
 		return []string{"OP"}
 	}
-	return nil // an error, an unterminated construct, a heredoc, a readline, a format or a data section
+	return nil // an error, an unterminated construct, a heredoc, a readline or a format; a data section is trivia, skipped as perl skips it
 }
 
 // mapTokens is src's significant tokens as a lattice over g's terminal sets, and the stream it was built from.

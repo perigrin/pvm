@@ -1,0 +1,27 @@
+# Checks both readers already make, kept here so a regression in either shows.
+sub context :context(list) (Int $x) Int;
+sub both :unary :listop (Int $x) Int;
+sub invocant (List @x: Int $y) Int;
+sub notlast (List @x, Int $y) Int;
+sub mandatory (Int $x = 1, Int $y) Int;
+sub each (List[Str] \($x)) Int;
+sub glob (Glob \*fh) Int;
+sub aliasarray (Int \@a) Int;
+sub code (Int &c) Int;
+sub container (Array @a) Int;
+sub bare (Str @a) Int;
+sub absent (Optional[Int] $x = die) Int;
+sub wrapper (Maybe $x) Int;
+sub attr ($x :lvalue) Int;
+sub unknown :whatever;
+sub + :infix(ADD) (Num $x) Num;
+sub - :prefix(ADD) (Num $x) Num;
+sub * :infix(FOO) (Num $x, Num $y) Num;
+sub / :infix :prefix (Num $x, Num $y) Num;
+sub % :infix(ADD) :equiv() (Num $x, Num $y) Num;
+multi sub m (Int $x) Int;
+multi sub m (Int $y) Str;
+multi sub mark :export (Int $x) Int;
+multi sub mark :export_ok (Str $x) Int;
+our Int $v :export;
+our Str $v :export_ok;

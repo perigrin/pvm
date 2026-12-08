@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/forest"
+	"tamarou.com/pvm/internal/lexer"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -89,6 +90,8 @@ type reader struct {
 type pkgState struct {
 	plain, multi, inError map[string]bool
 	firstMark             map[string]*mark
+	// lvalue is every sub declared so far, to whether it is :lvalue.
+	lvalue map[string]bool
 }
 
 type mark struct {
@@ -112,7 +115,7 @@ func (r *reader) current() (*Package, *pkgState) {
 		if r.state == nil {
 			r.state = map[string]*pkgState{}
 		}
-		r.state[r.pkg] = &pkgState{plain: map[string]bool{}, multi: map[string]bool{}, inError: map[string]bool{}, firstMark: map[string]*mark{}}
+		r.state[r.pkg] = &pkgState{plain: map[string]bool{}, multi: map[string]bool{}, inError: map[string]bool{}, firstMark: map[string]*mark{}, lvalue: map[string]bool{}}
 	}
 	return p, r.state[r.pkg]
 }
@@ -235,6 +238,8 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 			r.errorf("sub %s: unknown attribute %s", name, a)
 		}
 	}
+	// Declared from here on, as perl enters a sub into scope after its head: a default below may call it.
+	defer func() { _, ps.lvalue[name] = attrNamed(attrs, "lvalue") }()
 	var fixities []attr
 	for _, a := range attrs {
 		if _, ok := arity[a.name]; ok {
@@ -248,16 +253,18 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 		// signature: reading it as one would state types perl never sees (`sub f :x(Int $y) Int;`).
 		if last := as[len(as)-1]; len(last.Kids) == 2 && r.tokEnd(last.To-1) == r.tokStart(typed.From) {
 			r.errorf("sub %s: the signature's ( touches :%s, so perl reads it as that attribute's arguments", name, r.text(last.Kids[1]))
-			typed = nil
+			return
 		}
 	}
-	if typed != nil && len(typed.Kids) > 0 {
-		s, err := r.signature(name, attrs, len(fixities) > 0, typed)
+	hasSig := typed != nil && len(typed.Kids) > 0
+	if hasSig {
+		s, err := r.signature(name, attrs, len(fixities) > 0, typed, ps)
 		if err != nil {
+			// A statement whose signature is in error states nothing, as RD's readDeclaration records nothing of it.
 			r.errorf("sub %s: %w", name, err)
-		} else {
-			sig = &s
+			return
 		}
+		sig = &s
 	}
 	r.exportMark(p, ps, "sub", name, attrs, "", multi)
 	syntax, isSyntax := Syntax{}, false
@@ -284,10 +291,25 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 		return
 	}
 	rel := Operator{Name: name, Fixity: "named"}
-	if err := relations(attrs, &rel); err != nil {
-		r.errorf("sub %s: %w", name, err)
-	} else if rel.Tighter != nil || rel.Looser != nil || rel.Equiv != nil || rel.Assoc != "" {
+	err := relations(attrs, &rel)
+	if err == nil && (rel.Tighter != nil || rel.Looser != nil || rel.Equiv != nil || rel.Assoc != "") {
 		p.Relations = append(p.Relations, rel)
+	}
+	// :unary and :listop state how a no-prototype builtin's operands parse and :context is no attribute, so with no
+	// signature after them they say nothing, as RD's parseSubDecl refuses; the first error in a statement is its only.
+	if err == nil && !hasSig {
+		if _, ok := attrNamed(attrs, "unary"); ok {
+			err = errors.New(":unary needs a typed signature stating its operand")
+		} else if _, ok := attrNamed(attrs, "listop"); ok {
+			err = errors.New(":listop needs a typed signature stating its parameters")
+		} else if _, ok := attrNamed(attrs, "context"); ok {
+			err = errors.New(":context is no attribute; a candidate's return type says which context selects it")
+		}
+	}
+	if err != nil {
+		// An error drops the signature the statement would derive; its prototype and export mark stand, as RD's.
+		r.errorf("sub %s: %w", name, err)
+		ps.inError[name] = true
 	}
 	if isSyntax {
 		if p.Syntax == nil {
@@ -386,7 +408,7 @@ func relations(attrs []attr, op *Operator) error {
 var flattening = map[string]bool{",": true, "=>": true, "x": true}
 
 // signature reads typed, `signature type`, into a typed signature, as RD's parseTypedSignature does.
-func (r *reader) signature(name string, attrs []attr, operator bool, typed *forest.Tree) (types.Signature, error) {
+func (r *reader) signature(name string, attrs []attr, operator bool, typed *forest.Tree, ps *pkgState) (types.Signature, error) {
 	var s types.Signature
 	if _, ok := attrNamed(attrs, "context"); ok {
 		return s, errors.New(":context is no attribute; a candidate's return type says which context selects it")
@@ -413,7 +435,7 @@ func (r *reader) signature(name string, attrs []attr, operator bool, typed *fore
 		}
 	}
 	for i, pt := range list {
-		param, err := r.param(pt)
+		param, err := r.param(pt, i == 0, ps)
 		if err != nil {
 			return s, err
 		}
@@ -431,6 +453,10 @@ func (r *reader) signature(name string, attrs []attr, operator bool, typed *fore
 				container = "Hash"
 			}
 			return s, fmt.Errorf(`List parameter %s is not last; a single array followed by more parameters is %s \%c%s`, last.Variable(), container, last.Sigil, last.Name)
+		}
+		// Named parameters come after every positional one and before a slurpy (perlsub "named parameters").
+		if n := len(s.Params); n > 0 && s.Params[n-1].Named && !param.Named && !param.Slurpy() {
+			return s, fmt.Errorf("positional parameter %s follows named parameter %s", param.Variable(), s.Params[n-1].Variable())
 		}
 		if param.Required && !operator {
 			for _, before := range s.Params {
@@ -453,8 +479,8 @@ func (r *reader) signature(name string, attrs []attr, operator bool, typed *fore
 	return s, err
 }
 
-// param reads one parameter, `Str $class = __PACKAGE__`, as RD's typedParam does.
-func (r *reader) param(t *forest.Tree) (types.Param, error) {
+// param reads one parameter, `Str $class = __PACKAGE__`, as RD's typedParam does; first for the signature's first.
+func (r *reader) param(t *forest.Tree, first bool, ps *pkgState) (types.Param, error) {
 	typ, elem, text := types.Unknown, types.Unknown, ""
 	if pt := r.kid(t, "ptype"); pt != nil && len(pt.Kids) > 0 {
 		var err error
@@ -470,6 +496,18 @@ func (r *reader) param(t *forest.Tree) (types.Param, error) {
 		switch r.sym(k) {
 		case "VAR":
 			v = r.text(k)
+		case "COLON":
+			// Perl 5.44's named parameter, `:$x`: a colon touching the sigil. One that does not touch is no parameter.
+			if r.tokEnd(k.From) != r.tokStart(pv.Kids[i+1].From) {
+				switch {
+				case text != "":
+					return types.Param{}, fmt.Errorf("type %s names no variable", text)
+				case first:
+					return types.Param{}, errors.New("invocant colon with no parameter before it")
+				}
+				return types.Param{}, errors.New(`want a type name, got ":"`)
+			}
+			p.Named = true
 		case "AMP", "STAR":
 			// A code or glob slot lexes as its sigil and a word; they are one variable only where they touch.
 			if r.tokEnd(k.From) != r.tokStart(pv.Kids[i+1].From) {
@@ -522,6 +560,10 @@ func (r *reader) param(t *forest.Tree) (types.Param, error) {
 		p.Required = strings.TrimPrefix(first, "CORE::") == "die"
 		if p.Required && absent && !slurpy {
 			return types.Param{}, fmt.Errorf("%s has type %s, which may be absent, and defaults to die, which requires it", p.Variable(), text)
+		}
+		// The default fills a `\$` slot as an argument would, so it is held to what perl accepts there.
+		if p.Alias && p.Sigil == '$' && r.notScalarLvalue(def, ps) {
+			return types.Param{}, fmt.Errorf(`aliased \%s defaults to %s, which a \$ slot refuses; it takes a scalar lvalue`, v, r.text(def))
 		}
 		if !p.Required {
 			p.Default = r.text(def)
@@ -602,7 +644,12 @@ func (r *reader) our(st Statement, t *forest.Tree) {
 	name := st.Name
 	typ, elem, text, err := r.typeOf(r.kid(t, "type"))
 	attrs := r.attrs(r.kid(t, "attrs"))
-	if err == nil {
+	if exportListVar(name) {
+		r.errorf("line %d: our %s: a .tpm marks each export :export or :export_ok, not in a list", r.line(r.tokStart(r.kid(t, "VAR").From)), name)
+	}
+	if err != nil {
+		r.errorf("our: %w", err)
+	} else {
 		err = func() error {
 			holds := slotHolds('$', false, typ)
 			switch {
@@ -620,10 +667,11 @@ func (r *reader) our(st Statement, t *forest.Tree) {
 			}
 			return nil
 		}()
+		if err != nil {
+			r.errorf("our %w", err)
+		}
 	}
-	if err != nil {
-		r.errorf("our %w", err)
-	} else {
+	if err == nil {
 		if p.Variables == nil {
 			p.Variables = map[string]types.Param{}
 		}
@@ -799,3 +847,76 @@ func (r *reader) prototype(p *Package, name string) error {
 }
 
 func trimParens(proto string) string { return strings.TrimSuffix(strings.TrimPrefix(proto, "("), ")") }
+
+// notScalarLvalue reports whether the default def is something a `\$` slot refuses, as RD's notScalarLvalue reads its
+// expression: a literal, a whole array or hash, `!` or an aggregate dereference, a declared aggregate, or a call to a
+// sub this file declared before here without :lvalue.
+//
+// shortcut: it reads def's items rather than an expression, so a call is a declared word first with nothing after it
+// but its arguments; read the default's expression if a .tpm ever writes `f || ...` there.
+func (r *reader) notScalarLvalue(def *forest.Tree, ps *pkgState) bool {
+	if len(def.Kids) != 1 {
+		return false // a ?:
+	}
+	items := r.list(def.Kids[0], "item")
+	text := func(i int) string { return r.text(items[i]) }
+	terminal := func(i int) string { return r.sym(items[i].Kids[0].Kids[0]) }
+	paren := func(i int) bool { return r.sym(items[i].Kids[0]) == "group" && terminal(i) == "LPAREN" }
+	atom := func(i int) string {
+		if r.sym(items[i].Kids[0]) != "atom" {
+			return ""
+		}
+		return terminal(i)
+	}
+	called := func(word string) bool {
+		lvalue, declared := ps.lvalue[word]
+		// shortcut: perl's keyword list stands for RD's builtins by CORE.tpm's shapes; they differ on a feature's
+		// word (any, all), which no .tpm declares as a sub of its own.
+		return declared && !lvalue && !lexer.IsKeyword(strings.TrimPrefix(word, "CORE::"))
+	}
+	n := len(items)
+	switch {
+	case n == 1 && atom(0) == "OP":
+		t := text(0)
+		return t[0] >= '0' && t[0] <= '9' || t[0] == '.' && len(t) > 1 && t[1] >= '0' && t[1] <= '9' ||
+			t[0] == '\'' || t[0] == '"' || quoteOp(t, "q") || quoteOp(t, "qq") || quoteOp(t, "qw")
+	case n == 1 && atom(0) == "VAR":
+		return len(text(0)) > 1 && (text(0)[0] == '@' || text(0)[0] == '%')
+	case n == 2 && atom(0) == "OP" && (text(0) == "!" || text(0) == "@" || text(0) == "%"):
+		return true
+	case n == 2 && atom(0) == "WORD" && (text(0) == "my" || text(0) == "our" || text(0) == "state" || text(0) == "local") && atom(1) == "VAR":
+		return text(1)[0] == '@' || text(1)[0] == '%'
+	case atom(0) == "AMP" && n > 1 && atom(1) == "WORD":
+		return (n == 2 || n == 3 && paren(2)) && called(text(1))
+	case atom(0) == "WORD":
+		return (n == 1 || !paren(1) || n == 2) && called(text(0))
+	}
+	return false
+}
+
+// quoteOp reports whether t is the quote operator op with its delimiter, `q(a)` for q.
+func quoteOp(t, op string) bool {
+	if !strings.HasPrefix(t, op) || len(t) <= len(op) {
+		return false
+	}
+	c := t[len(op)]
+	return !(c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9')
+}
+
+// exportListVar reports whether v names an export list, @EXPORT, @EXPORT_OK or %EXPORT_TAGS, in any package, or by
+// glob any of the three, as RD's exportListVar.
+func exportListVar(v string) bool {
+	base := v[1:]
+	if i := strings.LastIndex(base, "::"); i >= 0 {
+		base = base[i+2:]
+	}
+	switch v[0] {
+	case '@':
+		return base == "EXPORT" || base == "EXPORT_OK"
+	case '%':
+		return base == "EXPORT_TAGS"
+	case '*':
+		return base == "EXPORT" || base == "EXPORT_OK" || base == "EXPORT_TAGS"
+	}
+	return false
+}

@@ -1,6 +1,8 @@
 // ABOUTME: The chart's derivation between a .tpm sub's prototype and its types, RFC 0001's table read both ways.
 // ABOUTME: Ported from RD's derive.go, which retires with RD in M6; the differential holds the two to one answer meanwhile.
 
+// A copy of internal/parse/derive.go, ruled "Accept copy until RD goes (Recommended)" (2026-12-07): the differential catches drift.
+
 package tpm
 
 import (
@@ -72,7 +74,9 @@ func typesFromPrototype(proto string) (sig types.Signature, derived bool, err er
 
 // prototypeFromTypes gives the prototype, without its parentheses, that a typed signature's parameters state: the
 // table read the other way, `+` for a `$` typed exactly Array|Hash|Scalar (or that and Void), `_` for one defaulting
-// to `$_`, and a `;` before the first optional parameter other than `_`.
+// to `$_`, and a `;` before the first optional parameter other than `_`. A wider type stays `$`: measured on 5.42,
+// `f(@a)` passes an ARRAY reference under `+` but the count under `$`; and Void does not change the character: measured
+// on 5.42, `f(())` under `+` passes one undef.
 func prototypeFromTypes(sig types.Signature) string {
 	var b strings.Builder
 	semicolon := false
@@ -99,7 +103,8 @@ func prototypeFromTypes(sig types.Signature) string {
 }
 
 // agreement reports a declared prototype, in its parentheses, that disagrees with the one its types give, reading the
-// declared one through the table first; a `\[...]` is compared as written, less a trailing `;`.
+// declared one through the table first; a `\[...]` is compared as written, less a trailing `;`, since perl keeps it as
+// written (measured on 5.42, `sub f (\[@%])` reports `\[@%]`).
 func agreement(declared, fromTypes string) error {
 	proto := strings.TrimSuffix(strings.TrimPrefix(declared, "("), ")")
 	canon := strings.TrimRight(proto, ";")

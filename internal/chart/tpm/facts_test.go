@@ -271,3 +271,25 @@ func TestTPMFactsEquivUnknownOperatorRefused(t *testing.T) {
 		}
 	}
 }
+
+// TestTPMFactsErrorDropsItsFact: a statement in error states nothing its error is about. A signature whose ( touches an
+// attribute's name, `sub f :x(Int $y) Int;`, records no signature, prototype or export for f, as readDeclaration
+// records none; a sub after it is read.
+func TestTPMFactsErrorDropsItsFact(t *testing.T) {
+	f, err := ReadFacts([]byte("sub f :export :x(Int $y) Int;\nsub g (Int $y) Int;\n"))
+	if err != nil {
+		t.Fatalf("refused: %v", err)
+	}
+	if len(f.Errors) == 0 {
+		t.Fatal("no error for the touching (")
+	}
+	p := f.Packages["main"]
+	_, sig := p.Signatures["f"]
+	_, proto := p.Protos["f"]
+	if sig || proto || slices.Contains(p.Exports, "f") {
+		t.Errorf("f in error still states facts: signature %v, prototype %v, exports %v", sig, proto, p.Exports)
+	}
+	if _, ok := p.Signatures["g"]; !ok {
+		t.Errorf("g, after the error, has no signature: %v", p.Signatures)
+	}
+}

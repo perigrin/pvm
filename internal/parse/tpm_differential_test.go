@@ -23,63 +23,98 @@ import (
 // value, the chart's, and perigrin's ruling, tab-separated. A fixed difference leaves the file.
 const differencesFile = "testdata/tpm-differences.txt"
 
+// errorCorpus holds deliberately bad .tpm inputs, one or a few of readDeclaration's error checks each, so errors and
+// warnings are compared on data where they are non-empty. A file named refused-*.tpm is outside the declarations
+// subset: the chart refuses it whole, and readDeclaration must report an error for it.
+const errorCorpus = "testdata/tpm-errors"
+
 // factFields are the fields compared, each a key prefix of factsOf's keys.
 var factFields = []string{"signature", "proto", "variable", "export", "default", "tag", "operator", "relation", "syntax", "declared", "error", "warning"}
 
-// differentialRun is one run of the differential: its differences, without dispositions, how many files it compared,
-// and how many facts of each field each side holds across them.
+// differentialRun is one run of the differential: its differences, without dispositions, how many shipped files it
+// compared, and how many facts of each field each side holds across the shipped files and across the error corpus.
 type differentialRun struct {
-	differences []string
-	files       int
-	rd, chart   map[string]int
+	differences           []string
+	files                 int
+	rd, chart             map[string]int
+	corpusRD, corpusChart map[string]int
 }
 
 func runDifferential(t *testing.T) differentialRun {
 	t.Helper()
-	run := differentialRun{rd: map[string]int{}, chart: map[string]int{}}
-	err := filepath.WalkDir("declarations", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || filepath.Ext(p) != ".tpm" {
-			return err
-		}
-		src, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		file := filepath.ToSlash(strings.TrimPrefix(p, "declarations"+string(filepath.Separator)))
-		rd := parse.ReadDeclarationFacts(src)
-		// The fields outside K7's list, which a .tpm does not state: checked here rather than assumed. loadsXS is
-		// compared as a fact.
-		if len(rd.Packages)+len(rd.Globs) > 0 || rd.Opaque || rd.Dynamic || rd.Builder {
-			t.Errorf("%s: readDeclaration fills a field outside K7's: packages %v, globs %v, opaque %v, dynamic %v, builder %v",
-				file, rd.Packages, rd.Globs, rd.Opaque, rd.Dynamic, rd.Builder)
-		}
-		chart, err := tpm.ReadFacts(src)
-		if err != nil {
-			run.differences = append(run.differences, fmt.Sprintf("%s\tfile\trd: read\tchart: refused: %v", file, err))
-			return nil
-		}
-		run.files++
-		want := rdFacts(rd)
-		got := chartFacts(chart)
-		for _, key := range slices.Sorted(maps.Keys(want)) {
-			run.rd[field(key)]++
-		}
-		for _, key := range slices.Sorted(maps.Keys(got)) {
-			run.chart[field(key)]++
-		}
-		for _, key := range slices.Sorted(maps.Keys(union(want, got))) {
-			w, inRD := want[key]
-			g, inChart := got[key]
-			if inRD != inChart || w != g {
-				run.differences = append(run.differences, fmt.Sprintf("%s\t%s\trd: %s\tchart: %s", file, key, present(w, inRD), present(g, inChart)))
+	run := differentialRun{rd: map[string]int{}, chart: map[string]int{}, corpusRD: map[string]int{}, corpusChart: map[string]int{}}
+	walk := func(root string, corpus bool) error {
+		return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || filepath.Ext(p) != ".tpm" {
+				return err
 			}
-		}
-		return nil
-	})
-	if err != nil {
+			src, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			file := filepath.ToSlash(p)
+			if !corpus {
+				file = filepath.ToSlash(strings.TrimPrefix(p, root+string(filepath.Separator)))
+			}
+			compare(t, &run, file, src, corpus)
+			return nil
+		})
+	}
+	if err := walk("declarations", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := walk(errorCorpus, true); err != nil {
 		t.Fatal(err)
 	}
 	return run
+}
+
+// compare runs both readers over one file and adds what they disagree on to run.
+func compare(t *testing.T, run *differentialRun, file string, src []byte, corpus bool) {
+	t.Helper()
+	rd := parse.ReadDeclarationFacts(src)
+	// The fields outside K7's list, which a .tpm does not state: checked here rather than assumed. loadsXS is
+	// compared as a fact.
+	if len(rd.Packages)+len(rd.Globs) > 0 || rd.Opaque || rd.Dynamic || rd.Builder {
+		t.Errorf("%s: readDeclaration fills a field outside K7's: packages %v, globs %v, opaque %v, dynamic %v, builder %v",
+			file, rd.Packages, rd.Globs, rd.Opaque, rd.Dynamic, rd.Builder)
+	}
+	chart, err := tpm.ReadFacts(src)
+	refusedByName := corpus && strings.HasPrefix(filepath.Base(file), "refused-")
+	switch {
+	case refusedByName && err != nil && len(rd.Errors) > 0:
+		return
+	case refusedByName && err != nil:
+		run.differences = append(run.differences, fmt.Sprintf("%s\tfile\trd: read without error\tchart: refused: %v", file, err))
+		return
+	case refusedByName:
+		run.differences = append(run.differences, fmt.Sprintf("%s\tfile\trd: %d errors\tchart: read", file, len(rd.Errors)))
+		return
+	case err != nil:
+		run.differences = append(run.differences, fmt.Sprintf("%s\tfile\trd: read\tchart: refused: %v", file, err))
+		return
+	}
+	counts, chartCounts := run.rd, run.chart
+	if corpus {
+		counts, chartCounts = run.corpusRD, run.corpusChart
+	} else {
+		run.files++
+	}
+	want := rdFacts(rd)
+	got := chartFacts(chart)
+	for _, key := range slices.Sorted(maps.Keys(want)) {
+		counts[field(key)]++
+	}
+	for _, key := range slices.Sorted(maps.Keys(got)) {
+		chartCounts[field(key)]++
+	}
+	for _, key := range slices.Sorted(maps.Keys(union(want, got))) {
+		w, inRD := want[key]
+		g, inChart := got[key]
+		if inRD != inChart || w != g {
+			run.differences = append(run.differences, fmt.Sprintf("%s\t%s\trd: %s\tchart: %s", file, key, present(w, inRD), present(g, inChart)))
+		}
+	}
 }
 
 func field(key string) string { f, _, _ := strings.Cut(key, " "); return f }
@@ -271,19 +306,21 @@ func TestTPMDifferencesListHasNoStaleEntries(t *testing.T) {
 }
 
 // TestTPMDifferentialBothSidesNonEmpty: the differential cannot pass on two empty sides. Over the shipped files each
-// fact field holds facts on readDeclaration's side and on the chart's, and at least 55 files were compared. Errors and
-// warnings are compared, but every shipped file reads cleanly, so they are empty on both sides by RD's own contract.
+// fact field but errors and warnings holds facts on readDeclaration's side and on the chart's, and at least 55 files
+// were compared. Every shipped file reads cleanly, so errors and warnings are held to the same over the error corpus,
+// counting only the files both readers read.
 func TestTPMDifferentialBothSidesNonEmpty(t *testing.T) {
 	run := runDifferential(t)
 	if run.files < 55 {
 		t.Errorf("%d files compared, want all 55 shipped", run.files)
 	}
 	for _, f := range factFields {
+		rd, chart, over := run.rd[f], run.chart[f], "the shipped files"
 		if f == "error" || f == "warning" {
-			continue
+			rd, chart, over = run.corpusRD[f], run.corpusChart[f], errorCorpus
 		}
-		if run.rd[f] == 0 || run.chart[f] == 0 {
-			t.Errorf("field %s: %d facts on readDeclaration's side, %d on the chart's; want both non-empty", f, run.rd[f], run.chart[f])
+		if rd == 0 || chart == 0 {
+			t.Errorf("field %s over %s: %d facts on readDeclaration's side, %d on the chart's; want both non-empty", f, over, rd, chart)
 		}
 	}
 }

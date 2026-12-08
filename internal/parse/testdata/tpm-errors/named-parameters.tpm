@@ -1,0 +1,12 @@
+# Perl 5.44's named parameters, `:$x`: read, and a positional one after a named one is refused.
+sub named (:$x) Int;
+sub typed (Int :$x, Str :$y) Int;
+sub after (Int $a, :$x) Int;
+sub slurpy (:$x, @rest) Int;
+sub positional (:$x, Int $y) Int;
+sub optional (:$x, Int $y = 1) Int;
+sub mandatory (Int $x = 1, :$y) Int;
+# A colon not touching the variable's sigil is no named parameter.
+sub first (: $x) Int;
+sub later (Int $a, : $x) Int;
+sub typedspace (Int : $x) Int;

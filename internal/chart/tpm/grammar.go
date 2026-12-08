@@ -51,11 +51,13 @@ var rules = []grammar.Rule{
 	rule("param", "ptype", "pvar", "attrs", "ASSIGN", "default"),
 	rule("ptype"), // multi sub select ($r, $w, $e, ...)
 	rule("ptype", "type"),
-	rule("pvar", "VAR"),                      // $x, @list, %h
-	rule("pvar", "AMP", "WORD"),              // Code &block
-	rule("pvar", "STAR", "WORD"),             // Glob *fh
-	rule("pvar", "BACKSLASH", "VAR"),         // Hash \%h
-	rule("pvar", "BACKSLASH", "AMP", "WORD"), // Code \&block
+	rule("pvar", "VAR"),                       // $x, @list, %h
+	rule("pvar", "COLON", "VAR"),              // :$x, perl 5.44's named parameter
+	rule("pvar", "AMP", "WORD"),               // Code &block
+	rule("pvar", "STAR", "WORD"),              // Glob *fh
+	rule("pvar", "BACKSLASH", "VAR"),          // Hash \%h
+	rule("pvar", "BACKSLASH", "AMP", "WORD"),  // Code \&block
+	rule("pvar", "BACKSLASH", "STAR", "WORD"), // Glob \*fh, which param refuses
 	rule("pvar", "BACKSLASH", "LPAREN", "VAR", "RPAREN"),
 	rule("pvar", "BACKSLASH", "LPAREN", "VAR", "ASSIGN", "default", "RPAREN"), // List[Str] \(@args = ($_))
 
