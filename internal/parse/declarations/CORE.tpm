@@ -1131,6 +1131,44 @@ sub ~. :prefix :equiv(!) (Str $x) Str;
 multi sub \ :prefix :equiv(!) (List @l) List;
 multi sub \ :prefix (Any $x) Ref;
 
+# The file tests, perl 5.42.0's 27 letters: a letter is one iff
+# `my $v = -L $f;` compiles to an ft* op (the lexer's fileTests). Each is a
+# prefix operator at the named-unary level, which `defined` names: toke.c
+# lexes `-e` as FTST and returns it as UNIOP, so Deparse,-p groups
+# `-e $x << 1` as `-e ($x << 1)` and `-e $x < 1` as `(-e $x) < 1`. The
+# operand is a file's name or a handle, `$_` with none, save `-t`, which
+# tests STDIN (Deparse: `-t` is `-t(STDIN)`). Measured on 5.42.0, each gives
+# undef for a file that does not exist; `-s` the size in bytes, an IV, 0 for
+# an empty file; `-M`, `-A` and `-C` the age in days, an NV; and the rest
+# true or false, which builtin::is_bool reports as booleans.
+sub -r :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -w :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -x :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -o :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -R :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -W :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -X :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -O :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -e :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -z :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -s :prefix :equiv(defined) (Str|Glob *file = $_) Int|Undef;
+sub -f :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -d :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -l :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -p :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -S :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -b :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -c :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -t :prefix :equiv(defined) (Str|Glob *fh = *STDIN) Boolean|Undef;
+sub -u :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -g :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -k :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -T :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -B :prefix :equiv(defined) (Str|Glob *file = $_) Boolean|Undef;
+sub -M :prefix :equiv(defined) (Str|Glob *file = $_) Num|Undef;
+sub -A :prefix :equiv(defined) (Str|Glob *file = $_) Num|Undef;
+sub -C :prefix :equiv(defined) (Str|Glob *file = $_) Num|Undef;
+
 # Increment and decrement, each prefix and postfix in one level, which `**`
 # is looser than, on an aliased scalar: perl refuses `++1`, "Can't modify
 # constant item in preincrement (++)". The operand is any scalar -- undef, a

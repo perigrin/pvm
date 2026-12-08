@@ -235,6 +235,17 @@ func TestCoreOperatorTypesMatchMeasured(t *testing.T) {
 		"prefix not": un(A, B), "prefix ~": un(I, I), `prefix \`: un(A, types.Ref),
 		`prefix \ (list)`: un(types.List, types.List),
 
+		// The file tests, measured on 5.42.0 over /etc/passwd, /etc, an empty file and a missing one: undef for a
+		// missing file; -s the size, an IV, 0 when empty; -M, -A and -C the age in days, an NV; the rest booleans.
+		// The operand is a name or a handle.
+		"prefix -r": un(S|types.Glob, B|types.Undef), "prefix -w": un(S|types.Glob, B|types.Undef), "prefix -x": un(S|types.Glob, B|types.Undef), "prefix -o": un(S|types.Glob, B|types.Undef),
+		"prefix -R": un(S|types.Glob, B|types.Undef), "prefix -W": un(S|types.Glob, B|types.Undef), "prefix -X": un(S|types.Glob, B|types.Undef), "prefix -O": un(S|types.Glob, B|types.Undef),
+		"prefix -e": un(S|types.Glob, B|types.Undef), "prefix -z": un(S|types.Glob, B|types.Undef), "prefix -s": un(S|types.Glob, I|types.Undef), "prefix -f": un(S|types.Glob, B|types.Undef),
+		"prefix -d": un(S|types.Glob, B|types.Undef), "prefix -l": un(S|types.Glob, B|types.Undef), "prefix -p": un(S|types.Glob, B|types.Undef), "prefix -S": un(S|types.Glob, B|types.Undef),
+		"prefix -b": un(S|types.Glob, B|types.Undef), "prefix -c": un(S|types.Glob, B|types.Undef), "prefix -t": un(S|types.Glob, B|types.Undef), "prefix -u": un(S|types.Glob, B|types.Undef),
+		"prefix -g": un(S|types.Glob, B|types.Undef), "prefix -k": un(S|types.Glob, B|types.Undef), "prefix -T": un(S|types.Glob, B|types.Undef), "prefix -B": un(S|types.Glob, B|types.Undef),
+		"prefix -M": un(S|types.Glob, N|types.Undef), "prefix -A": un(S|types.Glob, N|types.Undef), "prefix -C": un(S|types.Glob, N|types.Undef),
+
 		"prefix ++": un(types.Scalar, S), "prefix --": un(types.Scalar, N|types.NaN|types.Inf),
 		"postfix ++": un(types.Scalar, B|S|types.DualVar|types.Ref), "postfix --": un(types.Scalar, types.Scalar),
 

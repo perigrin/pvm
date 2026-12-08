@@ -1,5 +1,5 @@
 // ABOUTME: Holds the chart's .tpm fact reader to the facts a handful of CORE.tpm lines state, and its level order to RD's.
-// ABOUTME: Also multi candidates kept, facts scoped by package, and a cycle or an unknown :equiv refused with its operators.
+// ABOUTME: Also multi candidates, package scoping, refusals, and CORE.tpm's 27 file tests as :prefix at named-unary level.
 
 package tpm
 
@@ -295,15 +295,21 @@ func TestTPMFactsErrorDropsItsFact(t *testing.T) {
 	}
 }
 
-// coreInfix is each infix operator the shipped CORE.tpm declares, by spelling, one entry per candidate line.
-func coreInfix(t *testing.T) map[string][]Operator {
+// coreOps is every operator the shipped CORE.tpm declares, one entry per candidate line.
+func coreOps(t *testing.T) []Operator {
 	t.Helper()
 	src, err := os.ReadFile(declarations + "/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
+	return readFacts(t, string(src)).Packages["CORE"].Operators
+}
+
+// coreInfix is each infix operator the shipped CORE.tpm declares, by spelling, one entry per candidate line.
+func coreInfix(t *testing.T) map[string][]Operator {
+	t.Helper()
 	out := map[string][]Operator{}
-	for _, op := range readFacts(t, string(src)).Packages["CORE"].Operators {
+	for _, op := range coreOps(t) {
 		if op.Fixity == "infix" {
 			out[op.Name] = append(out[op.Name], op)
 		}
@@ -398,5 +404,132 @@ func TestCOREEachOperatorOneClass(t *testing.T) {
 		if len(classes) != 1 || classes[""] {
 			t.Errorf("%s has classes %q, want exactly one", name, slices.Sorted(maps.Keys(classes)))
 		}
+	}
+}
+
+// perlFileTests are perl 5.42.0's 27 file-test letters: a letter is one iff `my $v = -L $f;` compiles to an ft* op.
+const perlFileTests = "rwxoRWXOezsfdlpSbctugkTBMAC"
+
+// coreFileTests is each operator of any fixity CORE.tpm declares spelled `-` and one ASCII letter, by spelling.
+func coreFileTests(t *testing.T) map[string][]Operator {
+	t.Helper()
+	out := map[string][]Operator{}
+	for _, op := range coreOps(t) {
+		if len(op.Name) == 2 && op.Name[0] == '-' && strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", rune(op.Name[1])) {
+			out[op.Name] = append(out[op.Name], op)
+		}
+	}
+	return out
+}
+
+// levelIndex is the index in levels of the level holding the operator labelled op.
+func levelIndex(t *testing.T, levels []Level, op string) int {
+	t.Helper()
+	i := slices.IndexFunc(levels, func(l Level) bool { return slices.Contains(l.Ops, op) })
+	if i < 0 {
+		t.Fatalf("no level holds %s", op)
+	}
+	return i
+}
+
+// TestCOREDeclaresFileTestsPrefix: each of the 27 file tests is one :prefix line of one operand, in the named-unary
+// level, between `<<` and `<`: toke.c lexes `-e` as FTST and returns it as UNIOP, and on perl 5.42.0 Deparse groups
+// `-e $x << 1` as `-e ($x << 1)` and `-e $x < 1` as `(-e $x) < 1`.
+func TestCOREDeclaresFileTestsPrefix(t *testing.T) {
+	ops, levels := coreFileTests(t), coreOrder(t)
+	shift, rel := levelIndex(t, levels, "<<"), levelIndex(t, levels, "<")
+	n := 0
+	for name, cands := range ops {
+		if len(cands) != 1 || cands[0].Fixity != "prefix" || len(cands[0].Sig.Params) != 1 {
+			t.Errorf("%s reads as %+v, want one :prefix line of one operand", name, cands)
+			continue
+		}
+		i := levelIndex(t, levels, "prefix "+name)
+		if !slices.ContainsFunc(levels[i].Ops, func(op string) bool { return strings.HasPrefix(op, "unary") }) || i != shift+1 || i != rel-1 {
+			t.Errorf("%s is in level %d, %v; want the named-unary level, %d, between << (%d) and < (%d)", name, i, levels[i].Ops, shift+1, shift, rel)
+		}
+		n++
+	}
+	if n != 27 {
+		t.Errorf("%d file tests are :prefix at named-unary precedence, want 27", n)
+	}
+}
+
+// TestCOREFileTestLettersExact: the letters CORE.tpm declares `-X` for are exactly perl 5.42.0's 27, no 28th and none
+// missing.
+func TestCOREFileTestLettersExact(t *testing.T) {
+	var got []string
+	for name := range coreFileTests(t) {
+		got = append(got, name[1:])
+	}
+	want := strings.Split(perlFileTests, "")
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("CORE.tpm's file-test letters %q, want perl 5.42.0's %q", got, want)
+	}
+}
+
+// TestCOREFileTestsDoNotShadowMinus: `-` keeps its own lines beside the file tests: binary minus in `+`'s level, of
+// class ADD, and unary minus in `!`'s, and neither level holds a file test.
+func TestCOREFileTestsDoNotShadowMinus(t *testing.T) {
+	levels := coreOrder(t)
+	var infix, prefix []Operator
+	for _, op := range coreOps(t) {
+		if op.Name != "-" {
+			continue
+		}
+		switch op.Fixity {
+		case "infix":
+			infix = append(infix, op)
+		case "prefix":
+			prefix = append(prefix, op)
+		}
+	}
+	if len(infix) != 1 || infix[0].Class != "ADD" || len(infix[0].Sig.Params) != 2 {
+		t.Errorf("infix - reads as %+v, want one line of class ADD and two operands", infix)
+	}
+	if len(prefix) != 1 || !slices.Equal(prefix[0].Equiv, []string{"!"}) || len(prefix[0].Sig.Params) != 1 {
+		t.Errorf("prefix - reads as %+v, want one line :equiv(!) of one operand", prefix)
+	}
+	for op, mate := range map[string]string{"-": "+", "prefix -": "prefix !"} {
+		l := levels[levelIndex(t, levels, op)]
+		if !slices.Contains(l.Ops, mate) {
+			t.Errorf("%s's level %v does not hold %s", op, l.Ops, mate)
+		}
+		for name := range coreFileTests(t) {
+			if slices.Contains(l.Ops, "prefix "+name) {
+				t.Errorf("%s's level %v holds the file test %s", op, l.Ops, name)
+			}
+		}
+	}
+}
+
+// TestCORENonFileTestDashWordUnclassed: a `-word` no file test spells, `-foo`, `-bar`, a file-test letter with a word
+// byte after it (`-ee`) or a letter outside the 27 (`-a`, `-n`), has no operator in CORE.tpm, and `sub -foo :prefix
+// ...` declares none: the typed lexer reads a file test's name alone as one.
+func TestCORENonFileTestDashWordUnclassed(t *testing.T) {
+	declared := map[string]bool{}
+	for _, op := range coreOps(t) {
+		declared[op.Name] = true
+	}
+	for _, name := range []string{"-foo", "-bar", "-ee", "-e1", "-a", "-n", "-h", "-L"} {
+		if declared[name] {
+			t.Errorf("CORE.tpm declares an operator %s", name)
+		}
+		f, err := ReadFacts([]byte("package CORE;\nsub " + name + " :prefix :equiv(defined) (Any $x) Any;\n"))
+		if err != nil {
+			continue // refused whole: no fact
+		}
+		for _, p := range f.Packages {
+			for _, op := range p.Operators {
+				t.Errorf("sub %s declares the operator %+v", name, op)
+			}
+		}
+	}
+	// The paired green: a file test's name alone declares its operator.
+	f := readFacts(t, "package CORE;\nsub -e :prefix :equiv(defined) (Any $x) Any;\n")
+	if ops := f.Packages["CORE"].Operators; len(ops) != 1 || ops[0].Name != "-e" || ops[0].Fixity != "prefix" {
+		t.Errorf("sub -e declares %+v, want the prefix operator -e", ops)
 	}
 }

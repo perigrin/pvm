@@ -40,8 +40,10 @@ var classAnchors = map[string]string{
 // ShapeLevels are perly.y's rows for the named operators, which CORE.tpm does not state: a named unary (UNIOP)
 // between `<<` and the relational level, a list operator (LSTOP) below `,` and above `not`, and a term tighter than
 // `++`. CORE.tpm's relations alone leave `,` and `not` unordered; these complete the order, as RD's shapeRelations do.
+// The named-unary level is named by `defined`, a named unary CORE.tpm declares :unary, so a relation may name it, as
+// the file tests' `:equiv(defined)` does; in RD every named unary names its level.
 var ShapeLevels = []Operator{
-	{Fixity: "unary", Tighter: []string{"<"}, Looser: []string{"<<"}, Assoc: "nonassoc"},
+	{Name: "defined", Fixity: "unary", Tighter: []string{"<"}, Looser: []string{"<<"}, Assoc: "nonassoc"},
 	{Fixity: "listop", Tighter: []string{"not"}, Looser: []string{","}, Assoc: "nonassoc"},
 	{Fixity: "term", Tighter: []string{"++"}, Assoc: "left"},
 }
