@@ -1,6 +1,6 @@
 # M1a amendment: the `.tpm` grammar extends perly's
 
-**Status:** proposed, 2026-12-08, revision 5.
+**Status:** proposed, 2026-12-08, revision 6.
 
 **Amends:** `2026-12-06-chart-m1a-declarations-design.md` (accepted at `64420d21`, revision 4): §4.1 whole, §5.1, §6's first non-goal and §7's RFC 0001 line. And `2026-12-06-chart-replaces-rd-design.md` (accepted at `0664278b`): §5's paragraph "What parses `.tpm`", its sentences on a second grammar and on not depending on the tables generated from `CORE.tpm`. Each replacement is in §2. Nothing else in either changes.
 
@@ -51,7 +51,7 @@ M1a §4.1 reads:
 > | **Declarations only** | A `.tpm` file holds the four statement forms the shipped files use: `sub` (2,920 lines), `multi sub` (381), `package` (55), `our` (27), across the 55 files under `internal/parse/declarations`, with typed signatures and returns, attributes (`:infix(ADD)`, `:tighter(<<)`, `:prototype($;)`, …) and subs named by operator spelling (`sub + …`) | **Chosen.** perigrin: "Can we start with declarations only and do all of Perl + Types later?" |
 > | All of Perl plus types | A `.tpm` file holds any Perl statement, with types where RFC 0001 allows them | Not adopted. Deferred to a later decision |
 >
-> The grammar that reads a `.tpm` file is §5.1's: perly's grammar extended with the declaration forms. `CORE.tpm` stays within the declarations subset because no `.tpm` file says more, and it is read with the derivation committed one build behind, which breaks the cycle with the tables generated from it. RFC 0001 is amended to say so (§7).
+> The grammar that reads a `.tpm` file is §5.1's: perly's grammar extended with the declaration forms. `CORE.tpm` stays within the declarations subset because no `.tpm` file says more, and it is read with perly's classes and precedence in their committed form (`perly.go`'s lists until they are deleted, then the derivation committed one build behind), never with the generator, which breaks the cycle with the tables generated from it. RFC 0001 is amended to say so (§7).
 
 M1a §6's first non-goal reads: **reading statements other than declarations from a `.tpm` file.**
 
@@ -63,7 +63,7 @@ RFC 0001 is amended to say that a shipped `.tpm` file holds declarations only, r
 
 "It is a second grammar run on the chart's engine, not an extension of perly.y's: perl arbitrates the Perl grammar, and RFC 0001 and pvm arbitrate the `.tpm` dialect. It must not depend on the tables it generates from `CORE.tpm` (§6), since it reads `CORE.tpm` first." now reads:
 
-It is perly's grammar extended with the `.tpm` dialect's declaration forms, run on the chart's engine. perl arbitrates the Perl the two share; RFC 0001 and pvm arbitrate the declaration forms. It reads `CORE.tpm` with the derivation generated from `CORE.tpm` one build behind, held by a fixed-point check, and never with the generator itself (M1a amendment §2.2).
+It is perly's grammar extended with the `.tpm` dialect's declaration forms, run on the chart's engine. perl arbitrates the Perl the two share; RFC 0001 and pvm arbitrate the declaration forms. It reads `CORE.tpm` with perly's classes and precedence in their committed form (`perly.go`'s lists until they are deleted, then the derivation generated from `CORE.tpm` one build behind, held by a fixed-point check), and never with the generator itself (M1a amendment §2.2).
 
 ## 3. The chain
 
