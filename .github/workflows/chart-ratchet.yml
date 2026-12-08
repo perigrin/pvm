@@ -1,4 +1,4 @@
-# ABOUTME: Runs the chart spike's ratchet, make chart-ratchet, on changes to the chart or the lexer.
+# ABOUTME: Runs the chart spike's ratchet, less its tdt keys, on changes to the chart, the lexer or this workflow.
 # ABOUTME: Advisory: continue-on-error, and mainline does not gate on it (chart-parser design §10).
 
 name: Chart Ratchet
@@ -88,7 +88,11 @@ jobs:
           exit 1
         fi
 
-    - name: Run the chart ratchet
+    # CI has no tdt fixtures: capturing them needs a -DDEBUGGING perl, and they
+    # are not committed. skip-tdt measures every other key and leaves the five
+    # tdt keys out of the comparison (perigrin, 2026-12-08: "CI runs all but
+    # TDT keys (Recommended)"); make chart-ratchet still refuses without them.
+    - name: Run the chart ratchet without the tdt keys
       env:
         PERL5_CORPUS: ${{ runner.temp }}/perl5
-      run: make chart-ratchet
+      run: go run ./internal/chart/cmd/ratchet skip-tdt

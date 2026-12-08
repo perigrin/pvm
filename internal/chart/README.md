@@ -437,9 +437,15 @@ keys the ratchet prints, so a key retired from one and not the other fails in
   grammar reaches.
 - **Mainline.** `make test` never runs the ratchet. Its CI job,
   `.github/workflows/chart-ratchet.yml`, runs on changes under
-  `internal/chart/**` and `internal/lexer/**` and is advisory
-  (`continue-on-error: true`). It errors (exit 2) on every run, since CI has
-  no tdt fixtures, so it observes nothing; T1 is in the tree.
+  `internal/chart/**`, `internal/lexer/**` and the workflow itself, and is
+  advisory (`continue-on-error: true`). It fetches perl.git `t/` at the revision
+  `internal/perltest/testdata/perl542.pin` names and runs
+  `go run ./internal/chart/cmd/ratchet skip-tdt`: CI has no tdt fixtures, since
+  capturing them needs a `-DDEBUGGING` perl, so `skip-tdt` measures every key
+  but the five `tdt-*` keys, prints those as `na`, leaves them out of the
+  comparison with the baseline and says so on stderr (perigrin, 2026-12-08:
+  "CI runs all but TDT keys (Recommended)"). Without `skip-tdt` the ratchet
+  still errors (exit 2) on missing fixtures; T1 is in the tree.
 
 **Isolation (§11).** The chart reads `internal/lexer` and `internal/parse`,
 and a chart issue changes only `internal/chart/` unless perigrin rules another
