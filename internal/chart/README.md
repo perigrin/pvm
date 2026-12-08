@@ -1979,8 +1979,17 @@ tightest first, from operators' relations, as RD's `precedenceOrder` does:
 `:equiv` and a class's anchor join two levels, `:tighter` and `:looser` order
 them, and a relation names the infix operator of its spelling before the
 prefix or postfix one. A cycle, two levels left unordered, a level related to
-nothing, and a relation naming no declared operator are errors naming the
-operators. `CORE.tpm`'s relations alone leave `,` and `not` unordered: the
+nothing, a relation naming no declared operator, and two associativities
+stated in one level are errors naming the operators, save that a `chain_na`
+level holds `nonassoc` operators: perlop's "chain/na" is `==`'s row, where
+`==`, `!=`, `eq` and `ne` chain and `<=>`, `cmp` and `~~`, perly.y's `NCEQOP`,
+do not, so `CORE.tpm` states `:assoc(nonassoc)` on those three and the level
+stays `chain_na` (`TestCOREDeclaresNonChaining`). Every infix spelling in
+`CORE.tpm` carries one class (`TestCOREEachOperatorOneClass`): those
+XS::Parse::Infix classes, and `BITAND` (`&`, `&.`), `BITOR` (`|`, `^`, `|.`,
+`^.`), `SHIFT` (`<<`, `>>`), `RANGE` (`..`, `...`) and `COMMA` (`,`, `=>`)
+for the levels it classes no operator at, each anchored at the first
+operator named (perigrin, "Add the facts to CORE.tpm (Recommended)"). `CORE.tpm`'s relations alone leave `,` and `not` unordered: the
 named-unary, list-operator and term levels are perly.y's rows, which the
 grammar anchors by relation to `CORE.tpm`'s operators (`tpm.ShapeLevels`), as
 RD's `shapeRelations` does. `TestTPMLevelOrderMatchesRD` holds the order
