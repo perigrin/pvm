@@ -45,9 +45,10 @@ var classAnchors = map[string]string{
 // ShapeLevels are perly.y's rows for the named operators, which CORE.tpm does not state: a named unary (UNIOP)
 // between `<<` and the relational level, a list operator (LSTOP) below `,` and above `not`, and a term tighter than
 // `++`. CORE.tpm's relations alone leave `,` and `not` unordered; these complete the order, as RD's shapeRelations do.
-// The named-unary level's members are core's named unaries, each a builtin `:unary` states or its prototype makes a
-// named unary (parse.ShapeOf, as RD's deriveShapes), less one stating a relation of its own (goto's `:equiv(=)`), so
-// a relation may name any of them, `:equiv(ref)` as `:equiv(defined)`, as in RD.
+// The named-unary level's members are core's named unaries, each a sub it declares (GrammarBuiltins, typed or by
+// prototype alone) that `:unary` states or its prototype makes a named unary (parse.ShapeOf, as RD's deriveShapes),
+// less one stating a relation of its own (goto's `:equiv(=)`), so a relation may name any of them, `:equiv(ref)` as
+// `:equiv(lock)`, as in RD.
 func ShapeLevels(core *Package) []Operator {
 	unary := Operator{Fixity: "unary", Tighter: []string{"<"}, Looser: []string{"<<"}, Assoc: "nonassoc"}
 	ops := []Operator{unary}
@@ -55,7 +56,8 @@ func ShapeLevels(core *Package) []Operator {
 	for _, r := range core.Relations {
 		related[r.Name] = true
 	}
-	for _, name := range slices.Sorted(maps.Keys(core.Signatures)) {
+	for _, b := range GrammarBuiltins(core) {
+		name := b.Name
 		if subShape(core, name) == parse.ShapeUnary && !related[name] {
 			ops = append(ops, Operator{Name: name, Fixity: "unary", Equiv: []string{""}})
 		}

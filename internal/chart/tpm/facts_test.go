@@ -677,23 +677,24 @@ func levelHolding(t *testing.T, levels []Level, names ...string) Level {
 }
 
 // TestTPMEquivAnyNamedUnaryResolves: `:equiv(N)` resolves to the named-unary level, the file tests' and `-e`'s, for every
-// name CORE.tpm declares `:unary` (but goto, which states its own `:equiv(=)`), and for a named unary its prototype
-// makes one (ref, lc), as RD resolves any named unary (A5's residual N1).
+// sub CORE.tpm declares, typed or by prototype alone (lock), that is a named unary by RD's shapes (subShape), but goto,
+// which states its own `:equiv(=)`, as RD resolves any named unary (A5's residual N1).
 func TestTPMEquivAnyNamedUnaryResolves(t *testing.T) {
 	src, err := os.ReadFile(declarations + "/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
 	core := readFacts(t, string(src)).Packages["CORE"]
-	names := []string{"ref", "lc"}
-	for name, cands := range core.Signatures {
-		if cands[0].Unary && name != "goto" {
-			names = append(names, name)
+	var names []string
+	for _, b := range GrammarBuiltins(core) {
+		if subShape(core, b.Name) == parse.ShapeUnary && b.Name != "goto" {
+			names = append(names, b.Name)
 		}
 	}
-	slices.Sort(names)
-	if len(names) < 8 {
-		t.Fatalf("CORE.tpm declares only %v :unary", names)
+	for _, want := range []string{"defined", "ref", "lc", "lock", "pos", "tied", "undef", "untie"} {
+		if !slices.Contains(names, want) {
+			t.Fatalf("CORE.tpm's named unaries %v lack %s", names, want)
+		}
 	}
 	for _, n := range names {
 		probe := Operator{Name: "-Q", Fixity: "prefix", Equiv: []string{n}}
