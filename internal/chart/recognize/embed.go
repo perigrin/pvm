@@ -1,5 +1,5 @@
 // ABOUTME: What recognize.New derives from the tables, embedded at build (M1a §4.3): the grammar-only tables and the judgement.
-// ABOUTME: EncodeJudged writes it for make chart-tables; DecodeJudged loads it beside the tables it was derived over.
+// ABOUTME: Embedded is the chart's entry point: it loads perly's tables and their derivation and computes nothing from the grammar.
 
 package recognize
 
@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"sync/atomic"
 
 	"tamarou.com/pvm/internal/chart/grammar"
@@ -136,14 +137,38 @@ func decodeJudged(tab *grammar.Tables, name string, data []byte) (*judgement, er
 	return j, nil
 }
 
-// loadPerly is perly's tables from the embedded files' data, with what NewJudged derives loaded beside them.
+// loadPerly is perly's tables from the embedded files' data, with New's derived form loaded beside them: the
+// judgement, and the precedence prectab.ParsePrecedence would derive.
 func loadPerly(tables, judged []byte) (*grammar.Tables, error) {
 	tab, err := grammar.DecodeTables(grammar.EmbeddedTablesFile, tables)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := decodeJudged(tab, grammar.EmbeddedJudgedFile, judged); err != nil {
+	j, err := decodeJudged(tab, grammar.EmbeddedJudgedFile, judged)
+	if err != nil {
 		return nil, err
 	}
+	grammar.Derived(tab, func(*grammar.Tables) derived { return derived{j: j} })
+	grammar.Derived(tab, func(*grammar.Tables) prectab.Parsed { return prectab.Parsed{P: j.p} })
 	return tab, nil
+}
+
+// Embedded is perly's tables as embedded at build, loaded once per process, with what New derives from them loaded
+// beside them: New over them derives nothing, and neither grammar.Generate nor buildGrammar runs (M1a §4.3). It is the
+// chart's entry point. A missing, truncated or corrupt embedded file is an error, and nothing is generated in its place.
+func Embedded() (*grammar.Tables, error) { return embedded() }
+
+var embedded = sync.OnceValues(loadEmbedded)
+
+// loadEmbedded is Embedded's tables, loaded from the embedded files each call.
+func loadEmbedded() (*grammar.Tables, error) {
+	tables, err := grammar.Embedded(grammar.EmbeddedTablesFile)
+	if err != nil {
+		return nil, err
+	}
+	judged, err := grammar.Embedded(grammar.EmbeddedJudgedFile)
+	if err != nil {
+		return nil, err
+	}
+	return loadPerly(tables, judged)
 }

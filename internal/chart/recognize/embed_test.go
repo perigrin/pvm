@@ -5,10 +5,12 @@ package recognize
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
+	"tamarou.com/pvm/internal/chart/prectab"
 )
 
 // embeddedFile is the embedded file name, or the test fails.
@@ -56,5 +58,72 @@ func TestEmbeddedDerivationMatchBuild(t *testing.T) {
 		if a, b := outcome(t, r, lex.Linear(sf)), outcome(t, loaded, lex.Linear(sl)); a != b {
 			t.Errorf("%q: the loaded recognizer's chart differs from the fresh one's:\n%s\n%s", src, b, a)
 		}
+	}
+}
+
+// TestStartupComputesNothingFromGrammar: the chart's entry point, what Embedded runs once per process, gives tables a
+// judged recognizer recognizes over, judging as New does, and runs neither grammar.Generate nor buildGrammar, nor the
+// derivation New would make of the precedence and judgement (prectab.NewPrecedence, newJudgement), counted through
+// their test hooks (M1a §4.3, "Start-up loads data and computes nothing from the grammar").
+func TestStartupComputesNothingFromGrammar(t *testing.T) {
+	counts := func() [4]int64 {
+		return [4]int64{grammar.GenerateCalls(), buildGrammarCalls.Load(), prectab.NewPrecedenceCalls(), judgementCalls.Load()}
+	}
+	before := counts()
+	tab, err := loadEmbedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := New(tab, Options{})
+	if r.Err() != nil || !r.Judges() || !r.JudgesAsNew(tab) {
+		t.Fatalf("the recognizer over the embedded tables does not judge as New: %v", r.Err())
+	}
+	if p, err := prectab.ParsePrecedence(tab); err != nil || p != r.prec {
+		t.Errorf("forest's precedence over the embedded tables is not the recognizer's: %v", err)
+	}
+	if c := perlyChart(t, r, "print 1 + 2 * 3;"); !c.Accepted() {
+		t.Error("the recognizer over the embedded tables refuses `print 1 + 2 * 3;`")
+	}
+	if after := counts(); after != before {
+		t.Errorf("start-up computed from the grammar: Generate, buildGrammar, NewPrecedence and newJudgement called %v times",
+			[4]int64{after[0] - before[0], after[1] - before[1], after[2] - before[2], after[3] - before[3]})
+	}
+}
+
+// TestEmbeddedLoadRejectsCorruptData: perly's embedded tables or derivation empty, truncated or with one byte changed
+// fails the load with an error naming the file as truncated or corrupt, and nothing is computed in its place: no
+// Generate, buildGrammar, NewPrecedence or newJudgement call (M1a §4.3; amendment §2.2, "Recovery").
+func TestEmbeddedLoadRejectsCorruptData(t *testing.T) {
+	tables, judged := embeddedFile(t, grammar.EmbeddedTablesFile), embeddedFile(t, grammar.EmbeddedJudgedFile)
+	flip := func(b []byte) []byte { c := bytes.Clone(b); c[len(c)/2] ^= 1; return c }
+	counts := func() [4]int64 {
+		return [4]int64{grammar.GenerateCalls(), buildGrammarCalls.Load(), prectab.NewPrecedenceCalls(), judgementCalls.Load()}
+	}
+	before := counts()
+	for _, c := range []struct {
+		name           string
+		tables, judged []byte
+	}{
+		{grammar.EmbeddedTablesFile, nil, judged},
+		{grammar.EmbeddedTablesFile, tables[:len(tables)/2], judged},
+		{grammar.EmbeddedTablesFile, flip(tables), judged},
+		{grammar.EmbeddedJudgedFile, tables, nil},
+		{grammar.EmbeddedJudgedFile, tables, judged[:len(judged)-1]},
+		{grammar.EmbeddedJudgedFile, tables, flip(judged)},
+	} {
+		tab, err := loadPerly(c.tables, c.judged)
+		if err == nil || tab != nil {
+			t.Errorf("a bad %s loaded", c.name)
+			continue
+		}
+		if !strings.Contains(err.Error(), c.name) || !strings.Contains(err.Error(), "truncated or corrupt") {
+			t.Errorf("a bad %s fails without naming it as truncated or corrupt: %v", c.name, err)
+		}
+	}
+	if after := counts(); after != before {
+		t.Errorf("a failed load computed from the grammar: %v calls before, %v after", before, after)
+	}
+	if tab, err := loadPerly(tables, judged); err != nil || tab == nil {
+		t.Errorf("the embedded files themselves do not load: %v", err)
 	}
 }
