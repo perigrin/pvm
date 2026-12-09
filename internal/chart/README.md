@@ -3838,8 +3838,8 @@ derivation reads, regenerated and committed, then the edit that needs it.
 
 **Embedded at build** (M1a §4.3; amendment §2.3). Start-up loads data and
 computes nothing from the grammar. Beside the tables `make chart-tables`
-writes what start-up loads in their place, each file `encoding/gob` under the
-SHA-256 of its content: `tables.gob`, the tables `grammar.Generate` builds, its
+writes what start-up loads in their place, each file `encoding/gob`, deflated,
+under the SHA-256 of what follows it: `tables.gob`, the tables `grammar.Generate` builds, its
 token table among them (`grammar.EncodeTables`); `judged.gob`, what
 `recognize.New` derives from them on its first call, the grammar-only tables,
 perly.y's precedence over them (`prectab.NewPrecedence`) and the judgement read
