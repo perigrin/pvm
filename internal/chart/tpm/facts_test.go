@@ -459,6 +459,33 @@ func TestTPMLibraryCoreClassNameRefused(t *testing.T) {
 	}
 }
 
+// TestTPMCoreClassesAreClassAnchorsLessXPIs: coreClasses, the classes LibraryLevels refuses in a library, are exactly
+// classAnchors less XS::Parse::Infix's (XSParseInfix.h, XPI_CLS_*), and every class CORE.tpm names is one or the other.
+// A class added for CORE.tpm beside XS::Parse::Infix's is refused in a library or fails here.
+func TestTPMCoreClassesAreClassAnchorsLessXPIs(t *testing.T) {
+	xpi := []string{"LOW", "LOGICAL_OR_LOW", "LOGICAL_AND_LOW", "ASSIGN", "LOGICAL_OR", "LOGICAL_AND",
+		"EQUALITY", "ORDERING", "RELATION", "ISA", "ADD", "MUL", "MATCHRE", "POW", "HIGH"}
+	var want []string
+	for class := range classAnchors {
+		if !slices.Contains(xpi, class) {
+			want = append(want, class)
+		}
+	}
+	slices.Sort(want)
+	if got := slices.Sorted(maps.Keys(coreClasses)); !reflect.DeepEqual(got, want) {
+		t.Errorf("coreClasses are %v, want classAnchors less XS::Parse::Infix's, %v", got, want)
+	}
+	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range readFacts(t, string(src)).Packages["CORE"].Operators {
+		if op.Class != "" && !slices.Contains(xpi, op.Class) && !coreClasses[op.Class] {
+			t.Errorf("sub %s: class %s is neither XS::Parse::Infix's nor in coreClasses", op.Name, op.Class)
+		}
+	}
+}
+
 // TestCOREEqualityStillChains: the non-chaining facts are not over-applied. `==`, `eq`, `<` and `lt` state no
 // nonassoc and their levels chain, measured on perl 5.42.0: `$a == $b == $c` and `$a < $b < $c` parse.
 func TestCOREEqualityStillChains(t *testing.T) {
