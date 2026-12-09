@@ -1,0 +1,32 @@
+%nonassoc PREC_LOW # perly.y:150
+%nonassoc LOOPEX # perly.y:151
+%nonassoc PLUGIN_LOW_OP # perly.y:153
+%left OROP PLUGIN_LOGICAL_OR_LOW_OP # perly.y:154
+%left ANDOP PLUGIN_LOGICAL_AND_LOW_OP # perly.y:155
+%right NOTOP # perly.y:156
+%nonassoc LSTOP LSTOPSUB BLKLSTOP # perly.y:157
+%left PERLY_COMMA # perly.y:158
+%right ASSIGNOP PLUGIN_ASSIGN_OP # perly.y:159
+%right PERLY_QUESTION_MARK PERLY_COLON # perly.y:160
+%nonassoc DOTDOT # perly.y:161
+%left OROR DORDOR PLUGIN_LOGICAL_OR_OP # perly.y:162
+%left ANDAND PLUGIN_LOGICAL_AND_OP # perly.y:163
+%left BITOROP # perly.y:164
+%left BITANDOP # perly.y:165
+%left CHEQOP NCEQOP # perly.y:166
+%left CHRELOP NCRELOP # perly.y:167
+%nonassoc PLUGIN_REL_OP # perly.y:168
+%nonassoc UNIOP UNIOPSUB # perly.y:169
+%nonassoc KW_REQUIRE # perly.y:170
+%left SHIFTOP # perly.y:171
+%left ADDOP PLUGIN_ADD_OP # perly.y:172
+%left MULOP PLUGIN_MUL_OP # perly.y:173
+%left MATCHOP # perly.y:174
+%right PERLY_EXCLAMATION_MARK PERLY_TILDE UMINUS REFGEN # perly.y:175
+%right POWOP PLUGIN_POW_OP # perly.y:176
+%nonassoc PREINC PREDEC POSTINC POSTDEC # perly.y:177, fitted: POSTJOIN is left out: its one rule, perly.y:1512, is excluded interpolation-only, and the generator refuses a precedence token no rule uses
+%nonassoc PLUGIN_HIGH_OP # perly.y:178
+%left ARROW # perly.y:179
+%nonassoc PERLY_PAREN_CLOSE # perly.y:180
+%left PERLY_PAREN_OPEN # perly.y:181
+%left PERLY_BRACKET_OPEN PERLY_BRACE_OPEN # perly.y:182
