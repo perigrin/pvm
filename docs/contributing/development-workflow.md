@@ -12,6 +12,20 @@ to verify the build.
 
 Create feature branches from `pu`. Merge back to `pu` via pull request.
 
+## The chart's generated tables
+
+A change to `internal/parse/declarations/CORE.tpm` or to the chart's grammar
+(`internal/chart/grammar/perly.go`, or the `.tpm` grammar's rules in
+`internal/chart/tpm/grammar.go`) needs `make chart-tables`, with what it writes
+committed beside the change. It regenerates the text tables and the committed
+derivation under `internal/chart/grammar/testdata/tables/`, and the files
+start-up loads in their place: perly's tables and what `recognize.New` derives
+from them, and the same two for the `.tpm` grammar. Without it
+`TestEmbeddedTablesMatchBuild`, `TestEmbeddedDerivationMatchBuild` and
+`TestEmbeddedTPMGrammarMatchBuild` fail in `make test`, `-short` included.
+`internal/chart/README.md` ("The generated tables: `make chart-tables`")
+describes the files.
+
 ## Fuzzing
 
 `-fuzz` takes one target and runs until its budget is spent, so the fuzzers
