@@ -19,6 +19,7 @@ import (
 
 	"tamarou.com/pvm/internal/chart"
 	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/recognize"
 )
 
 var (
@@ -64,7 +65,12 @@ func main() {
 	}
 	// skip-tdt is for CI, which has no tdt fixtures (perigrin, 2026-12-08); README "Mainline".
 	skipTDT := len(os.Args) == 2 && os.Args[1] == "skip-tdt"
-	measured, tab, err := measure(g, ref, os.Stderr)
+	measured, _, err := measure(g, ref, os.Stderr)
+	var tab *grammar.Tables
+	if err == nil {
+		// The chart's entry point: the embedded tables, which make test holds to what measure generated (M1a §4.3).
+		tab, err = recognize.Embedded()
+	}
 	var files []File
 	var srcs map[string][]byte
 	if err == nil {

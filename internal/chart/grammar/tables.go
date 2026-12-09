@@ -120,6 +120,7 @@ func (t *Tables) Dump() string {
 // BuildTables builds the tables of g, from its first G1 rule's LHS. The
 // terminals are the left-hand sides of g.G0.
 func BuildTables(g *Grammar) (*Tables, error) {
+	buildTablesCalls.Add(1)
 	if g == nil || len(g.G1) == 0 {
 		return nil, fmt.Errorf("lr0: the grammar has no G1 rules, so no start rule")
 	}

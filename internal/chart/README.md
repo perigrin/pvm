@@ -2118,7 +2118,9 @@ nonterminals, unused precedence tokens), `ResolveClasses`, `CompileTokens` and
 added rules take for a type, a glob's or code parameter's name and an
 attribute's argument, so a word reads there as one terminal whatever perly's
 classes make of it elsewhere. Compiling the token table costs what perly's
-does, about five seconds, once per process (amendment §2.3).
+does, about five seconds; `make chart-tables` pays it, and the reader loads the
+embedded tables and derivation ("The generated tables: `make chart-tables`",
+"Embedded at build"; amendment §2.3).
 
 **Precedence.** The engine's derived judgement covers only tables whose rules
 are perly's, so `tpm` gives perly's precedence explicitly:
@@ -2127,7 +2129,8 @@ and the refused rules, then `recognize.NewJudged`, which refuses a grammar
 `prectab.Feasible` refuses. An added rule carries no `%prec` and takes bison's
 default, its last terminal's level: `type: type BITOROP typeatom` (`Int|Undef`)
 takes `BITOROP`'s. `TestTPMPrecedenceFeasible` holds both: Feasible passes on
-the extended automaton, and the union rule has `BITOROP`'s level.
+the extended automaton, and the union rule has `BITOROP`'s level. Both are
+built by `make chart-tables` and embedded; the reader loads them.
 
 **Tokens.** The mapping is `lex.Map`'s, through the extended grammar's token
 table. `lex.MapTyped` adjusts it for what a declaration adds, opt-in, so a `.pl`
@@ -3832,6 +3835,33 @@ committed derivation to that fixed point in `make test`. A `CORE.tpm` the
 committed derivation cannot read makes `make chart-tables` write nothing and
 exit 1, so such an edit is staged in two commits: first what the committed
 derivation reads, regenerated and committed, then the edit that needs it.
+
+**Embedded at build** (M1a §4.3; amendment §2.3). Start-up loads data and
+computes nothing from the grammar. Beside the tables `make chart-tables`
+writes what start-up loads in their place, each file `encoding/gob`, deflated,
+under the SHA-256 of what follows it: `tables.gob`, the tables `grammar.Generate` builds, its
+token table among them (`grammar.EncodeTables`); `judged.gob`, what
+`recognize.New` derives from them on its first call, the grammar-only tables,
+perly.y's precedence over them (`prectab.NewPrecedence`) and the judgement read
+from it (`recognize.EncodeJudged`); and `tpm-tables.gob` and `tpm-judged.gob`,
+the same two for the `.tpm` grammar (`tpm.EmbeddedFiles`). `grammar` embeds
+them with `go:embed`. `recognize.Embedded` is the chart's entry point, which the
+ratchet reads its tables from: it loads perly's two, once per process, and
+`recognize.New` over what it returns derives nothing, so neither
+`grammar.Generate` nor the derivation runs (`TestStartupComputesNothingFromGrammar`).
+The `.tpm` reader loads its two and the committed derivation, and builds nothing
+from either grammar: no `BuildTables`, no `prectab.NewPrecedence`, no generator
+(`TestTPMStartupComputesNothingFromGrammar`). A missing, truncated or corrupt
+file fails its load, naming the file, and nothing is generated or built in its
+place (`TestEmbeddedLoadRejectsCorruptData`, `TestEmbeddedTPMLoadRejectsCorruptData`).
+The ratchet's `tables-drift` reads only the text tables, so the drift check is
+in `make test`, and `-short` does not skip it: `TestEmbeddedTablesMatchBuild`,
+`TestEmbeddedDerivationMatchBuild` and `TestEmbeddedTPMGrammarMatchBuild` load
+each file and hold it to a fresh build, written again by the test's own process,
+since gob numbers a type in the order a process first writes it. A change to
+`CORE.tpm` or to the chart's grammar therefore needs `make chart-tables`, or
+`make test` fails. Loading perly's two is bounded at 40 ms
+(`TestEmbeddedLoadWithinBudget`).
 
 The generator refuses an inconsistent grammar (`grammar/refuse.go`, spec §5.2):
 it prints every offence to stderr, writes no table, leaves those already there

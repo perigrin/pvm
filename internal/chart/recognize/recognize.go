@@ -134,6 +134,7 @@ const eofClass = -2
 
 // buildGrammar derives tab's grammar-only tables.
 func buildGrammar(tab *grammar.Tables) *grammarTables {
+	buildGrammarCalls.Add(1)
 	terminal := func(name string) int {
 		return slices.IndexFunc(tab.Symbols, func(s grammar.TableSymbol) bool { return s.Terminal && s.Name == name })
 	}
