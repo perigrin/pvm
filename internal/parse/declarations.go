@@ -624,8 +624,9 @@ func exportAttr(c *Node) (bare bool, tags []string, ok bool) {
 // language (RFC 0001, "One language for every `.tpm`"). Its infix
 // operators must take a level among the parser's (libraryInfix): a bare
 // `:infix` places its operator at none, and relations that derive no order
-// place none of them. Either is an error, and the operators it is about
-// are not recorded.
+// place none of them. Naming a class only CORE.tpm names (coreClasses) is
+// refused too. Each is an error, and the operators it is about are not
+// recorded.
 func readLibraryDeclaration(src []byte, res *resolver) moduleFacts {
 	facts := readDeclaration(src, res)
 	var infixOps []operatorDecl
@@ -635,6 +636,10 @@ func readLibraryDeclaration(src []byte, res *resolver) moduleFacts {
 		}
 		if op.class == "" && op.tighter == nil && op.looser == nil && op.equiv == nil {
 			facts.errs = append(facts.errs, fmt.Errorf("sub %s: :infix places it at no level; state :tighter, :looser or :equiv", op.name))
+			return true
+		}
+		if coreClasses[op.class] {
+			facts.errs = append(facts.errs, fmt.Errorf("sub %s: :infix(%s) names CORE.tpm's class; a library names only XS::Parse::Infix's", op.name, op.class))
 			return true
 		}
 		infixOps = append(infixOps, op)

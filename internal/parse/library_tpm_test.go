@@ -548,3 +548,32 @@ func TestLibraryNonassocInChainingLevelRefused(t *testing.T) {
 		}
 	}
 }
+
+// TestLibraryCoreClassNameRefused: BITAND, BITOR, SHIFT, RANGE and COMMA are
+// CORE.tpm's names for perly's classes (perigrin, "CORE.tpm only
+// (Recommended)"). A library naming one in `:infix(CLASS)` is refused with a
+// reason naming the class, and the operator is not recorded; CORE.tpm, which
+// names all five, still reads clean.
+func TestLibraryCoreClassNameRefused(t *testing.T) {
+	for _, class := range []string{"BITAND", "BITOR", "SHIFT", "RANGE", "COMMA"} {
+		src := "package Lib;\nsub ⊕ :infix(" + class + ") (Num $x, Num $y) Num;\n"
+		facts := readLibraryDeclaration([]byte(src), nil)
+		want := "sub ⊕: :infix(" + class + ") names CORE.tpm's class; a library names only XS::Parse::Infix's"
+		if len(facts.errs) != 1 || facts.errs[0].Error() != want {
+			t.Errorf("%s: errors %v, want %q", class, facts.errs, want)
+		}
+		if len(facts.operators) != 0 {
+			t.Errorf("%s: operators %+v recorded", class, facts.operators)
+		}
+	}
+	if facts := readLibraryDeclaration([]byte("package Lib;\nsub ⊕ :infix(ADD) (Num $x, Num $y) Num;\n"), nil); len(facts.errs) > 0 || len(facts.operators) != 1 {
+		t.Errorf(":infix(ADD): errors %v, operators %+v; want it read", facts.errs, facts.operators)
+	}
+	src, err := os.ReadFile("declarations/CORE.tpm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := coreDeclarations(src); err != nil {
+		t.Errorf("CORE.tpm: %v", err)
+	}
+}
