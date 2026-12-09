@@ -40,7 +40,15 @@ reads only `package`, `sub`, `multi sub` and typed `our` statements, each
 with its attributes, typed signature and return type. Anything else, such as a
 `use`, a block, a sub body or an untyped `our`, is outside the subset, and the
 chart refuses the whole file with the line it stopped at. `CORE.tpm` stays
-within the subset for good, since it is read before any operator table exists.
+within the subset like every `.tpm`. It is also the source of the chart's
+builtin and operator classes and its precedence, and it is read with those in
+their committed form: `make chart-tables` reads `CORE.tpm` with the derivation
+committed beside the tables, derives, and writes the tables and a new
+derivation, and a check in `make test` requires that reading `CORE.tpm` with
+what was written yields the same facts (a fixed point). An edit the committed
+derivation cannot read makes `make chart-tables` write nothing, so it is
+staged in two commits; a lost derivation comes back from git history
+(`internal/chart/README.md`, "The generated tables").
 
 **No export lists.** The parser refuses `@EXPORT`, `@EXPORT_OK`, and
 `%EXPORT_TAGS` in a `.tpm` — not because they're redundant, but because the

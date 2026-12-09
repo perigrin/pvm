@@ -982,7 +982,9 @@ tables hold 349 rules over 112 nonterminals and 124 terminals.
   per lexed token `perly.y` declares (`%token`, `%left`, `%right`,
   `%nonassoc`), in the order it first declares it; the `GRAM*` selectors,
   `PLUGEXPR`, `PLUGSTMT`, `PREC_LOW` and `UMINUS` have none, and the
-  `PLUGIN_*` terminals' classes are derived ("Library operators"). They are compiled into the token table
+  `PLUGIN_*` terminals' classes are derived ("Library operators"). A builtin's or an operator `CORE.tpm` declares keeps
+  only its slot here, its classes being generated from `CORE.tpm` ("The generated tables: `make chart-tables`"). They are
+  compiled into the token table
   (`grammar/tokens.go`, spec §7). toke.c is the authority for which terminal
   a token is, cited by line where a class is not plain. Where pvm's key cannot see what toke.c reads,
   perigrin has ruled extensions of §7, each named in the section that uses
@@ -990,7 +992,8 @@ tables hold 349 rules over 112 nonterminals and 124 terminals.
   the token's own `Global`, `LineColon` and `Blanks`; the prefixes for a
   version, a package name and `CORE::`; and the fitted terminals `CAST_*`
   and `amper: PRIVATEREF`.
-- **Precedence** is declared and ignored by recognition (below).
+- **Precedence** is generated from `CORE.tpm`, but for the tokens it does not declare, which `perly.go` anchors by
+  name, and ignored by recognition (below).
 
 Each family's section below gives its fits and its known limits. A limit
 carries a `shortcut:` comment in the code and, where a test can reach it, a
@@ -1845,7 +1848,9 @@ an infix plugin.
 
 ### Builtin classes against `parse.CoreShapes()`
 
-`TestCoreShapeDifferences` (`grammar/coreshapes.go`) compares the words the port classes as `FUNC0`,
+The builtin classes are generated from `CORE.tpm`'s subs ("The generated tables: `make chart-tables`"), so this
+comparison is a differential against RD, kept in a test until RD retires in M6.
+`TestCoreShapeDifferences` (`grammar/coreshapes_test.go`) compares the words the committed grammar classes as `FUNC0`,
 `FUNC0OP`, `UNIOP`, `FUNC1`, `LSTOP` and `BLKLSTOP` with the shapes `parse.CoreShapes()` gives them (spec §5.3,
 §3 rule 9), under a stated correspondence: niladic is `FUNC0` or `FUNC0OP`, unary is `UNIOP` or `FUNC1` (toke.c
 decides by the next token, so either or both), list is `LSTOP`. Every word with a shape and no such class, a class
@@ -1860,10 +1865,11 @@ The correspondence is a hypothesis, amended once: `FUNC0OP` is niladic (`FUN0OP`
 
 ### Precedence levels against chapter 4 and `parse.LevelsAccountedFor()`
 
-`grammar/perly.go` states perly.y's 32 precedence declarations (`perlyPrecedence`, `%left|%right|%nonassoc
-TOKEN... # perly.y:N`, loosest first, each citing one line of `perly.y:150-182`), and every rule whose alternative
-carries a `%prec` carries it too, as `lhs: rhs %prec TOKEN # perly.y:N` (`TestPrecedenceCitations` holds them to
-perly.y's 39 uses).
+The grammar's 32 precedence levels, loosest first, are generated from `CORE.tpm`'s operators
+(`grammar.DeriveCORE`), with the tokens `CORE.tpm` does not declare anchored by name in `grammar/perly.go`
+("The generated tables: `make chart-tables`"), and held in the committed derivation. Every rule whose alternative
+carries a `%prec` carries it in `perly.go` too, as `lhs: rhs %prec TOKEN # perly.y:N` (`TestPrecedenceCitations` holds
+them to perly.y's 39 uses, and each `%prec` token to a level).
 
 **Recognition judges both** (the V2 decision, superseding spec §8):
 `recognize.New` refuses `$a <=> $b <=> $c;`, `1 .. 2 .. 3;` and
@@ -1874,16 +1880,20 @@ does (`TestWaypoint2Refusals`); and the forest's constraint refuses each on the
 no-precedence forest, as V1 did
 (`TestForestEqualityV1SideRecognizesPrecedenceRefusals`).
 The generated tables (`make chart-tables`) carry no precedence.
-`grammar.Committed` carries it on the grammar, as `Grammar.Levels` (the
-declarations), each `Rule.Prec` (rule *r* of the grammar is rule *r* of its
+`grammar.Committed` carries it on the grammar, read from the committed
+derivation, as `Grammar.Levels` (the levels), each `Rule.Prec` (rule *r* of the grammar is rule *r* of its
 tables, since perly.y's port has no sequence rule) and `Grammar.Refused` (the
 four comparison chains the ledger marks refused-by-precedence, which the tables
 leave out). `prectab.NewPrecedence` reads them with the tables ("The precedence
-tables: `prectab`"), and so does the generator's unused-precedence refusal. The
-declaration of perly.y:177 is fitted: `POSTJOIN` is left out, since its one
+tables: `prectab`"), and so does the generator's unused-precedence refusal.
+`POSTJOIN`, perly.y:177's level-mate of `++`, has no level, since its one
 rule (1512) is excluded interpolation-only and the refusal would refuse it.
+The generated level of `!` also holds `PERLY_MINUS` and `PERLY_PLUS`, which perly.y leaves without a level and places
+by `%prec UMINUS` in that level (`grammar/testdata/sync-differences.txt`). With them levelled, the judgement refuses
+reducing a list's trailing comma, a bare `LOOPEX`, `UNIOP`, `UNIOPSUB` or `KW_REQUIRE` before a prefix `-` or `+`,
+which perly.y's levels leave unresolved; no answer key of the ratchet moves.
 
-`TestLevelDifferences` (`grammar/levels.go`) compares each level, by number, with chapter 4's level table
+`TestLevelDifferences` (`grammar/levels.go`) compares each generated level, by number, with chapter 4's level table
 (associativity and tokens) and with `parse.LevelsAccountedFor()` (presence only: its account is prose), and holds
 every difference equal to `grammar/testdata/level-differences.txt`, each entry with both sides and a reason.
 Associativity agrees with chapter 4 on all 32 levels; the differences are tokens chapter 4 leaves out or spells by character.
@@ -2092,11 +2102,14 @@ leaves to scope as well, and an attribute's argument
 each by its text, the same either way. A statement whose readings differ in
 anything more is an error, never a reading picked silently.
 
-**Building the grammar.** Perly's rules, classes, levels and refused rules come
-from `grammar.Committed()`, `perly.go`'s lists and the committed ledger, until
-those lists are deleted (amendment §2.2, row 1); the reader never calls
-`grammar.Generate`, which derives them and refuses rules that cite no
-`perly.y:<line>`. `tpm` builds its tables with the steps beneath it:
+**Building the grammar.** Perly's rules come from `perly.go`, and its classes,
+levels, rule precedences and refused rules from the committed derivation,
+through its loader (`grammar.CommittedDerivation`, `Derivation.Grammar`;
+amendment §2.2, row 2, "The generated tables: `make chart-tables`"); the reader
+never calls the generator that derives them from `CORE.tpm`
+(`TestTPMReadNeverCallsCOREGenerator`), nor `grammar.Generate`, which refuses
+rules that cite no `perly.y:<line>`. `tpm.ReadFactsWith` reads with a given
+derivation in place of the committed one, as the fixed-point check does. `tpm` builds its tables with the steps beneath it:
 `grammar.BuildTables`, `grammar.RefuseUncited` (each of `Generate`'s refusals
 but the citation check: class literals, classless terminals, unreachable
 nonterminals, unused precedence tokens), `ResolveClasses`, `CompileTokens` and
@@ -2109,7 +2122,7 @@ does, about five seconds, once per process (amendment §2.3).
 
 **Precedence.** The engine's derived judgement covers only tables whose rules
 are perly's, so `tpm` gives perly's precedence explicitly:
-`prectab.NewPrecedence` with `Committed()`'s levels, each perly rule's `%prec`
+`prectab.NewPrecedence` with the derivation's levels, each perly rule's `%prec`
 and the refused rules, then `recognize.NewJudged`, which refuses a grammar
 `prectab.Feasible` refuses. An added rule carries no `%prec` and takes bison's
 default, its last terminal's level: `type: type BITOROP typeatom` (`Int|Undef`)
@@ -3788,11 +3801,37 @@ V2 decision, so that `recognize` can import them; `prectab` imports only
 ## The generated tables: `make chart-tables`
 
 `make chart-tables` runs `grammar/cmd/gen`, which builds the tables
-(`grammar.BuildTables`) of the committed grammar and writes them to
+(`grammar.BuildTables`) of the grammar generated from `CORE.tpm` and writes them to
 `grammar/testdata/tables/`, with the token table compiled from the
 grammar's token classes (`tokens.txt`). The ratchet's `tables-drift` holds
 every one of them to what the generator writes. A grammar with no rule is
 refused, as any other inconsistency is.
+
+**The committed derivation** (M1a amendment
+`docs/plans/2026-12-08-chart-m1a-tpm-grammar-amendment.md` §2.2). Beside the
+tables `make chart-tables` writes `grammar/testdata/tables/derivation.json`:
+perly's token classes before `finishClasses` derives the rest from them, its
+levels, each rule's `%prec` and the rules refused by precedence, every one
+keyed by terminal or rule name, never by symbol id, since ids shift when a rule
+is added and the `.tpm` grammar adds rules. The LR(0) tables hold the classes
+only compiled into terminal-id sets and none of the rest. `grammar.Committed`
+is perly.go's rules with the committed derivation, embedded at build
+(`grammar.CommittedDerivation`), and so is the `.tpm` reader's grammar: reading
+a `.tpm` file never calls the generator that derives the classes and precedence
+from `CORE.tpm`, at build time or at run time. A missing, empty, truncated or
+corrupt derivation fails its load naming the file and is never regenerated in
+its place; a lost one comes back from git history.
+
+This is a bootstrap, one build behind. `make chart-tables` reads `CORE.tpm`
+with the committed derivation, derives, and writes; `tpm.FixedPoint` also
+requires that reading `CORE.tpm` with what it derived yields the same facts,
+and so the same derivation. A `CORE.tpm` edit whose effect on its own reading
+has not settled fails it, naming the levels it moved, and no level is guessed.
+`TestCommittedDerivationFixedPoint`, which `-short` does not skip, holds the
+committed derivation to that fixed point in `make test`. A `CORE.tpm` the
+committed derivation cannot read makes `make chart-tables` write nothing and
+exit 1, so such an edit is staged in two commits: first what the committed
+derivation reads, regenerated and committed, then the edit that needs it.
 
 The generator refuses an inconsistent grammar (`grammar/refuse.go`, spec §5.2):
 it prints every offence to stderr, writes no table, leaves those already there
@@ -3803,19 +3842,22 @@ a statement's start through `lexer.Checkpoints` and `lexer.Resume`; a class
 naming a terminal no rule uses, or a nonterminal; a terminal no class admits, but the seven `GRAM*` start selectors, `PLUGEXPR`
 and `PLUGSTMT`; an unreachable or unproductive nonterminal; and a precedence
 token no rule and no `%prec` uses. `TestCommittedGrammarConsistent` holds the
-committed grammar to them. Token classes are declared in `grammar/perly.go` by
-terminal name, one slot per lexed token as "The grammar" above states, and resolved to ids
+committed grammar to them. Token classes are declared by
+terminal name, the grammar's own in `grammar/perly.go`, one slot per lexed token as "The grammar" above states, and
+the builtins' and operators' derived from `CORE.tpm`, and resolved to ids
 at generation (`Grammar.ResolveClasses`), so a rule added elsewhere does not
 move a class off its terminal. The output depends only on the grammar's rule order, never on map iteration or the clock,
 so regenerating it is byte-identical (§10).
 
-**A second derivation from `CORE.tpm` stands beside the hand-kept one until
-the swap** (M1a §5.3). `grammar.GenerateCORE` builds the same grammar with its
-operator classes, builtin classes and precedence levels derived from `CORE.tpm`
+**The tables come from `CORE.tpm`** (M1a §5.3). The operator classes, builtin
+classes and precedence levels are derived from `CORE.tpm`
 (`tpm.GrammarLevels` reads its order, each operator with the class and
 associativity it states, and `tpm.GrammarBuiltins` each sub's shape and whether
-its every signature takes a block first; `grammar.DeriveCORE` derives) in place
-of `perlyOperatorClasses`, `perlyClasses`' builtin lists and `perlyPrecedence`.
+its every signature takes a block first; `grammar.DeriveFromCORE` derives).
+`perly.go` keeps no hand-kept operator class, builtin class or precedence table:
+what is left there is the grammar's keywords (`do`, `goto`, `dump`, `catch` and
+`method` among them, whose `CORE.tpm` stubs derive nothing) and the precedence
+tokens `CORE.tpm` does not declare (`TestNoHandKeptClassBesideCORE`).
 No spelling is read but the 13 names of one binding table, `boundTerminals` in
 `perly.go`, below. An infix
 operator's terminal is its class's (`ADDOP` for `ADD`), or the non-chaining one
