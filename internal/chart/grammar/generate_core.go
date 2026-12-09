@@ -366,24 +366,13 @@ func deriveBuiltins(builtins []COREBuiltin, ops []DerivedOp, others []ClassDecl,
 	return out, errors.Join(errs...)
 }
 
-// GenerateCORE is the grammar Committed returns with its operator classes, its builtin classes and its precedence
-// derived from CORE.tpm's levels and subs (DeriveCORE, deriveBuiltins) in place of perlyOperatorClasses, perlyClasses'
-// builtin lists and perlyPrecedence, and the same reference list.
+// GenerateCORE is the grammar DeriveFromCORE's derivation gives, and the reference list.
 func GenerateCORE(levels []CORELevel, builtins []COREBuiltin) (*Grammar, []Entry, error) {
-	ops, prec, err := DeriveCORE(levels)
+	d, err := DeriveFromCORE(levels, builtins)
 	if err != nil {
 		return nil, nil, err
 	}
-	derived, err := DeriveOperators(levels)
-	if err != nil {
-		return nil, nil, err
-	}
-	others := slices.Concat(slices.DeleteFunc(slices.Clone(perlyBaseClasses), builtinListed), ops)
-	classes, err := deriveBuiltins(builtins, derived, others, boundTerminals)
-	if err != nil {
-		return nil, nil, err
-	}
-	return grammarWith(finishClasses(slices.Concat(others, classes)), prec)
+	return d.Grammar()
 }
 
 // BoundTerminals are perly.go's terminals bound by name to a CORE.tpm operator.

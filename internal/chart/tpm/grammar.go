@@ -132,17 +132,30 @@ type tpmGrammar struct {
 	perly int
 }
 
-var built = sync.OnceValues(build)
-
-// build builds the extended grammar beneath Generate, which refuses rules citing no perly.y line: BuildTables, the
-// refusals but that one, the classes, the token table and the terminal sets, then perly's precedence over the
-// extended tables, given explicitly with each perly rule's %prec (an added rule has none and takes its last
-// terminal's level, bison's default), and a judged recognizer, which refuses a grammar prectab.Feasible refuses.
-func build() (*tpmGrammar, error) {
+var built = sync.OnceValues(func() (*tpmGrammar, error) {
 	perly, _, err := grammar.Committed()
 	if err != nil {
 		return nil, err
 	}
+	return build(perly)
+})
+
+// buildWith builds the extended grammar over perly's rules with the derivation d's classes, levels, rule
+// precedences and refused rules, in place of the committed ones.
+func buildWith(d *grammar.Derivation) (*tpmGrammar, error) {
+	perly, _, err := d.Grammar()
+	if err != nil {
+		return nil, err
+	}
+	return build(perly)
+}
+
+// build builds the extended grammar over perly beneath Generate, which refuses rules citing no perly.y line:
+// BuildTables, the refusals but that one, the classes, the token table and the terminal sets, then perly's
+// precedence over the extended tables, given explicitly with each perly rule's %prec (an added rule has none and
+// takes its last terminal's level, bison's default), and a judged recognizer, which refuses a grammar
+// prectab.Feasible refuses.
+func build(perly *grammar.Grammar) (*tpmGrammar, error) {
 	g := *perly
 	g.G1 = append(slices.Clone(perly.G1), addedRules()...)
 	g.G0 = append(slices.Clone(perly.G0), grammar.Rule{LHS: "KW_MULTI"}, grammar.Rule{LHS: "WORD"})
@@ -219,6 +232,11 @@ func Read(src []byte) (*File, error) {
 	if err != nil {
 		return nil, err
 	}
+	return g.read(src)
+}
+
+// read is Read over g.
+func (g *tpmGrammar) read(src []byte) (*File, error) {
 	s, _ := lex.MapTyped(src, lexer.TokenizeTyped(src), g.tab.Tokens)
 	l := forest.Narrow(g.tab, s, src, forest.Scope{})
 	g.mu.Lock()

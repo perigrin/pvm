@@ -35,8 +35,36 @@ func Committed() (*Grammar, []Entry, error) {
 	return grammarWith(perlyClasses, levels)
 }
 
-// grammarWith is perly.go's rules, refused rules and reference list with classes and levels.
+// grammarWith is perly.go's rules, the ledger's refused rules and the reference list with classes and levels.
 func grammarWith(classes []ClassDecl, levels []Level) (*Grammar, []Entry, error) {
+	refused, err := ledgerRefused()
+	if err != nil {
+		return nil, nil, err
+	}
+	return perlyGrammar(classes, levels, refused)
+}
+
+// ledgerRefused are the rules the ledger marks refused-by-precedence.
+func ledgerRefused() ([]Rule, error) {
+	ledger, err := ParseEntries(ledgerText, true)
+	if err != nil {
+		return nil, err
+	}
+	var refused []Rule
+	for _, e := range ledger {
+		if e.Mark == "refused-by-precedence" {
+			r, err := ParseRules(e.Text + " # " + citePrefix + strconv.Itoa(e.Line))
+			if err != nil {
+				return nil, err
+			}
+			refused = append(refused, r...)
+		}
+	}
+	return refused, nil
+}
+
+// perlyGrammar is perly.go's rules and reference list with classes, levels and refused rules.
+func perlyGrammar(classes []ClassDecl, levels []Level, refused []Rule) (*Grammar, []Entry, error) {
 	rules, err := ParseRules(perlyRules)
 	if err != nil {
 		return nil, nil, err
@@ -45,22 +73,9 @@ func grammarWith(classes []ClassDecl, levels []Level) (*Grammar, []Entry, error)
 	if err != nil {
 		return nil, nil, err
 	}
-	ledger, err := ParseEntries(ledgerText, true)
-	if err != nil {
-		return nil, nil, err
-	}
-	g := &Grammar{G1: rules, Classes: classes, Levels: levels}
+	g := &Grammar{G1: rules, Classes: classes, Levels: levels, Refused: refused}
 	for _, l := range levels {
 		g.Prec = append(g.Prec, l.Tokens...)
-	}
-	for _, e := range ledger {
-		if e.Mark == "refused-by-precedence" {
-			r, err := ParseRules(e.Text + " # " + citePrefix + strconv.Itoa(e.Line))
-			if err != nil {
-				return nil, nil, err
-			}
-			g.Refused = append(g.Refused, r...)
-		}
 	}
 	defined := map[string]bool{}
 	for _, r := range rules {
