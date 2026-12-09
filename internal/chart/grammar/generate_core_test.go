@@ -14,6 +14,7 @@ import (
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/tpm"
+	"tamarou.com/pvm/internal/lexer"
 )
 
 const corePath = "../../parse/declarations/CORE.tpm"
@@ -111,6 +112,7 @@ func sameList(got, want []string) string {
 // from the lines generated-differences.txt lists (D7), each `file<TAB>-|+<TAB>line`.
 func TestGeneratedTablesMatchCommitted(t *testing.T) {
 	_, _, tab := generatedCORE(t)
+	list := listed(t, "testdata/generated-differences.txt")
 	var diffs []string
 	for _, f := range tab.Files() {
 		committed, err := os.ReadFile("testdata/tables/" + f.Name)
@@ -118,18 +120,29 @@ func TestGeneratedTablesMatchCommitted(t *testing.T) {
 			t.Fatal(err)
 		}
 		was, now := strings.Split(string(committed), "\n"), strings.Split(string(f.Data), "\n")
+		rest := slices.Clone(now)
 		for _, l := range was {
-			if i := slices.Index(now, l); i >= 0 {
-				now = slices.Delete(now, i, i+1)
+			if i := slices.Index(rest, l); i >= 0 {
+				rest = slices.Delete(rest, i, i+1)
 			} else {
 				diffs = append(diffs, f.Name+"\t-\t"+l)
 			}
 		}
-		for _, l := range now {
+		for _, l := range rest {
 			diffs = append(diffs, f.Name+"\t+\t"+l)
 		}
+		// Less the listed lines, the two are the same lines in the same order: a reordering is a difference too.
+		was = slices.DeleteFunc(was, func(l string) bool { return slices.Contains(list, f.Name+"\t-\t"+l) })
+		now = slices.DeleteFunc(now, func(l string) bool { return slices.Contains(list, f.Name+"\t+\t"+l) })
+		if !slices.Equal(was, now) {
+			j := 0
+			for j < min(len(was), len(now)) && was[j] == now[j] {
+				j++
+			}
+			t.Errorf("%s: the listed lines aside, committed and generated part at line %d", f.Name, j+1)
+		}
 	}
-	if d := sameList(diffs, listed(t, "testdata/generated-differences.txt")); d != "" {
+	if d := sameList(diffs, list); d != "" {
 		t.Errorf("the generated tables differ from the committed ones:%s", d)
 	}
 }
@@ -372,5 +385,38 @@ func TestGeneratorDerivesNonassocFromCORE(t *testing.T) {
 		if got := accepts(c.src); got != c.want {
 			t.Errorf("%s: accepted %v, want %v (perl 5.42.0)", c.src, got, c.want)
 		}
+	}
+}
+
+// xTerminals are the terminals of the generated classes for the word x, CORE.tpm's repetition operator.
+func xTerminals(t *testing.T, src string) []string {
+	t.Helper()
+	g, _, err := grammar.GenerateCORE(levelsOf(t, src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ts []string
+	for _, d := range g.Classes {
+		if k := d.Key; k.Kind != nil && *k.Kind == lexer.Word && k.Text != nil && *k.Text == "x" && (k.Prev1 != nil || k.Prev2 != nil) && !slices.Contains(ts, d.Terminal) {
+			ts = append(ts, d.Terminal)
+		}
+	}
+	slices.Sort(ts)
+	return ts
+}
+
+// TestGeneratorXTerminalFromCOREClass: x's terminal, on each neighbour where toke.c reads x as the operator, is the
+// one CORE.tpm's `x :infix(MUL)` derives, so declaring x in another class moves it.
+func TestGeneratorXTerminalFromCOREClass(t *testing.T) {
+	src := coreSource(t)
+	if got := xTerminals(t, src); !slices.Contains(got, "MULOP") || slices.Contains(got, "ADDOP") {
+		t.Fatalf("x as CORE.tpm declares it derives %v, want MULOP among them", got)
+	}
+	moved := strings.ReplaceAll(src, "multi sub x :infix(MUL)", "multi sub x :infix(ADD)")
+	if moved == src {
+		t.Fatal("moving x to ADD changed nothing")
+	}
+	if got := xTerminals(t, moved); !slices.Contains(got, "ADDOP") || slices.Contains(got, "MULOP") {
+		t.Errorf("x declared :infix(ADD) derives %v, want ADDOP and no MULOP", got)
 	}
 }

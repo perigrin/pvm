@@ -19,7 +19,8 @@ import (
 	"tamarou.com/pvm/internal/lexer"
 )
 
-// mapHashes are Map's streams over T1 at dfd7f9a34, by table: "committed", or an absence claim's terminal, kind and text;
+// mapHashes are Map's streams over T1, by table: "committed", pinned at dfd7f9a34, or an absence claim's terminal, kind
+// and text, every 16th of unseen-reviewed.txt's, redrawn with the current Map when that list changes;
 // "committed" and "THING Quote" are as splitting string, heredoc and readline tokens THING or FUNC moved them.
 var mapHashes = map[string]string{
 	"ASSIGNOP Word \"x=\"":            "b443d786dd8e6caf",

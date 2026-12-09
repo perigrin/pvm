@@ -994,6 +994,7 @@ var perlyOperatorClasses = []ClassDecl{
 	{"MULOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("*")}},
 	{"MULOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("/")}},
 	{"MULOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("%")}},
+	{"MULOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("x")}}, // finishClasses places it on x's neighbours
 	{"ADDOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("+")}},
 	{"ADDOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-")}},
 	{"ADDOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(".")}},
@@ -1958,11 +1959,19 @@ var perlyBaseClasses []ClassDecl
 // limitBlockBrace's and cutBeforeFatComma's cuts and the version classes. It is applied to the hand-kept classes and to
 // GenerateCORE's alike, so the two differ only where their operator classes do.
 func finishClasses(classes []ClassDecl) []ClassDecl {
-	// toke.c's KEY_x reads x as the repetition operator only where an operator is expected (toke.c:9209-9219), which
-	// the x classes below say neighbour by neighbour, so the bare class CORE.tpm's `x :infix(MUL)` derives gives way to
-	// them.
+	// toke.c's KEY_x reads the word x as the repetition operator only where an operator is expected (toke.c:9209-9219),
+	// which the x classes below say neighbour by neighbour. So the bare class of the word x, the one its operator
+	// declaration gives (CORE.tpm's `x :infix(MUL)`), gives way to them, and they take its terminal.
+	bareX := TokenClass{Kind: ptr(lexer.Word), Text: ptr("x")}
+	var xTerminals []string
 	classes = slices.DeleteFunc(slices.Clone(classes), func(d ClassDecl) bool {
-		return reflect.DeepEqual(d.Key, TokenClass{Kind: ptr(lexer.Word), Text: ptr("x")})
+		if !reflect.DeepEqual(d.Key, bareX) {
+			return false
+		}
+		if !slices.Contains(xTerminals, d.Terminal) {
+			xTerminals = append(xTerminals, d.Terminal)
+		}
+		return true
 	})
 	classes = addStatementWords(classes) // before x: the words complete a term as any word does
 	// An x class has its neighbour either right before it (prev2 false) or two back.
@@ -2009,7 +2018,9 @@ func finishClasses(classes []ClassDecl) []ClassDecl {
 			}
 			seen[key] = true
 		}
-		classes = append(classes, ClassDecl{"MULOP", x})
+		for _, t := range xTerminals {
+			classes = append(classes, ClassDecl{t, x})
+		}
 		// Where x is the operator any word no class names may be a library's infix operator, which toke.c reads as
 		// the PLUGIN_* terminal of its level (yyl_keylookup, toke.c:9364-9386); resolve keeps the one in scope.
 		// shortcut: a library operator spelled as a keyword reads as the keyword, where toke.c asks the plugin first:
