@@ -245,12 +245,14 @@ unknown name is an error. perigrin, 2026-10-02:
 ### One language for every `.tpm` (*Implemented*, 79191842, d1338cd2, b6bea9c6)
 
 perigrin, 2026-10-02: everything `CORE.tpm` can say, any library's
-`.tpm` can say too, save two things below -- typed signatures, `multi`
-and its context forks,
+`.tpm` can say too -- typed signatures, `multi` and its context forks,
 the invocant colon, declared syntax. `CORE.tpm` is the declaration file for
 the interpreter, not a dialect of its own. A construct no Perl-level sub
 can have (the invocant colon) is still declarable for a library,
 because a keyword plugin can build what a sub cannot.
+
+Since 2026-12-08, two things are excepted from that: the next paragraph
+names them, and "Amendments" records the second.
 
 A library's `.tpm` is held to `CORE.tpm`'s rules, and its errors name
 the module. Two things are `CORE.tpm`'s alone, each refused in a library
@@ -610,11 +612,12 @@ operators"). A library declaring an XS::Parse::Infix operator uses the
 same spelling.
 
 XS::Parse::Infix classes no operator at the levels of `&`, of `|` and
-`^`, or of `<<` and `>>` (perigrin, 2026-10-06), nor at those of `..`
-and `...` or of `,` and `=>`. `CORE.tpm` names those levels with class
-names of its own, its spelling of perly's classes: `BITAND`, `BITOR`,
-`SHIFT`, `RANGE` and `COMMA` (perigrin, 2026-12-06, "Add the facts to
-CORE.tpm (Recommended)"), as in `sub & :infix(BITAND) :tighter(|)
+`^`, or of `<<` and `>>` (perigrin, 2026-10-06), nor at that of `..`
+and `...`. Nor does it class one at the level of `,` and `=>`.
+`CORE.tpm` names those levels with class names of its own, its
+spelling of perly's classes: `BITAND`, `BITOR`, `SHIFT`, `RANGE` and
+`COMMA` (perigrin, 2026-12-06, "Add the facts to CORE.tpm
+(Recommended)"), as in `sub & :infix(BITAND) :tighter(|)
 :assoc(left)` and `sub ^ :infix(BITOR)`. Those five are `CORE.tpm`'s
 only (perigrin, 2026-12-08, "CORE.tpm only (Recommended)"): a library
 `.tpm` names only XS::Parse::Infix's own class names in
