@@ -20,7 +20,7 @@ func TestCommittedDerivationFixedPoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := tpm.FixedPoint([]byte(coreSource(t)), d, tpm.TablesGenerator)
+	got, err := tpm.FixedPoint([]byte(coreSource(t)), d, tpm.COREGenerator)
 	if err != nil {
 		t.Fatal(err)
 	}

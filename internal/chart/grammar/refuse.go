@@ -25,23 +25,15 @@ func needsClass(terminal string) bool {
 	return !slices.Contains(classExceptions, terminal)
 }
 
-// Committed is the grammar perly.go holds, its terminals the symbols no rule
-// defines, and the reference list its citations are held to.
+// Committed is the grammar of perly.go's rules with the committed derivation's classes, levels, rule precedences and
+// refused rules, generated from CORE.tpm by make chart-tables; its terminals the symbols no rule defines, and the
+// reference list its citations are held to.
 func Committed() (*Grammar, []Entry, error) {
-	levels, err := ParseLevels(perlyPrecedence)
+	d, err := CommittedDerivation()
 	if err != nil {
 		return nil, nil, err
 	}
-	return grammarWith(perlyClasses, levels)
-}
-
-// grammarWith is perly.go's rules, the ledger's refused rules and the reference list with classes and levels.
-func grammarWith(classes []ClassDecl, levels []Level) (*Grammar, []Entry, error) {
-	refused, err := ledgerRefused()
-	if err != nil {
-		return nil, nil, err
-	}
-	return perlyGrammar(classes, levels, refused)
+	return d.Grammar()
 }
 
 // ledgerRefused are the rules the ledger marks refused-by-precedence.

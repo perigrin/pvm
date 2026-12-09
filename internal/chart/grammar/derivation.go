@@ -274,18 +274,8 @@ var generatorCalls atomic.Int64
 // GeneratorCalls is how many times DeriveFromCORE has been called in this process.
 func GeneratorCalls() int64 { return generatorCalls.Load() }
 
-// HandKeptDerivation is the derivation of perly.go's hand-kept lists, the source of the committed tables until the
-// tables are generated from CORE.tpm (M1a amendment §2.2, row 1).
-func HandKeptDerivation() (*Derivation, error) {
-	levels, err := ParseLevels(perlyPrecedence)
-	if err != nil {
-		return nil, err
-	}
-	return perlyDerivation(slices.Concat(perlyBaseClasses, perlyOperatorClasses), levels)
-}
-
 // DeriveFromCORE is the derivation whose classes and levels are derived from CORE.tpm's levels and subs (DeriveCORE,
-// deriveBuiltins), in place of the hand-kept operator classes, builtin lists and precedence.
+// deriveBuiltins), beside perly.go's own classes, which name no builtin or operator CORE.tpm declares.
 func DeriveFromCORE(levels []CORELevel, builtins []COREBuiltin) (*Derivation, error) {
 	generatorCalls.Add(1)
 	ops, prec, err := DeriveCORE(levels)
@@ -296,7 +286,7 @@ func DeriveFromCORE(levels []CORELevel, builtins []COREBuiltin) (*Derivation, er
 	if err != nil {
 		return nil, err
 	}
-	others := slices.Concat(slices.DeleteFunc(slices.Clone(perlyBaseClasses), builtinListed), ops)
+	others := slices.Concat(perlyClasses, ops)
 	classes, err := deriveBuiltins(builtins, derived, others, boundTerminals)
 	if err != nil {
 		return nil, err

@@ -700,7 +700,7 @@
 {"Assoc":"left","Tokens":["ADDOP","PLUGIN_ADD_OP"]},
 {"Assoc":"left","Tokens":["MULOP","PLUGIN_MUL_OP"]},
 {"Assoc":"left","Tokens":["MATCHOP"]},
-{"Assoc":"right","Tokens":["PERLY_EXCLAMATION_MARK","PERLY_TILDE","UMINUS","REFGEN"]},
+{"Assoc":"right","Tokens":["PERLY_MINUS","PERLY_PLUS","PERLY_EXCLAMATION_MARK","PERLY_TILDE","REFGEN","UMINUS"]},
 {"Assoc":"right","Tokens":["POWOP","PLUGIN_POW_OP"]},
 {"Assoc":"nonassoc","Tokens":["PREINC","PREDEC","POSTINC","POSTDEC"]},
 {"Assoc":"nonassoc","Tokens":["PLUGIN_HIGH_OP"]},

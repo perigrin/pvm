@@ -22,9 +22,11 @@ import (
 // mapHashes are Map's streams over T1, by table: "committed", pinned at dfd7f9a34, or an absence claim's terminal, kind
 // and text, every 16th of unseen-reviewed.txt's, redrawn with the current Map when that list changes;
 // "committed" and "THING Quote" are as splitting string, heredoc and readline tokens THING or FUNC moved them.
+// ATTRLIST Word, MULOP Word "x" and PERLY_BRACE_OPEN Operator "{" moved when the classes came from the committed
+// derivation, which sorts them: a claim's first class is another of the same classes; "committed" did not move.
 var mapHashes = map[string]string{
 	"ASSIGNOP Word \"x=\"":            "b443d786dd8e6caf",
-	"ATTRLIST Word":                   "09c964b9d6cd2e63",
+	"ATTRLIST Word":                   "b575e158a2f8adcb",
 	"BAREWORD Quote":                  "1d1d2b3ffd8b4516",
 	"BAREWORD Word \"ADJUST\"":        "1d1d2b3ffd8b4516",
 	"BAREWORD Word \"BEGIN\"":         "50e8ad6e3319b538",
@@ -86,9 +88,9 @@ var mapHashes = map[string]string{
 	"METHCALL0 Word \"qq\"":           "1d1d2b3ffd8b4516",
 	"METHCALL0 Word \"try\"":          "1d1d2b3ffd8b4516",
 	"METHCALL0 Word \"x\"":            "1d1d2b3ffd8b4516",
-	"MULOP Word \"x\"":                "edb921415f2d9f83",
+	"MULOP Word \"x\"":                "68a219b2a07aa79f",
 	"NOAMP Word \"q\"":                "1d1d2b3ffd8b4516",
-	"PERLY_BRACE_OPEN Operator \"{\"": "d9b0829192f28c43",
+	"PERLY_BRACE_OPEN Operator \"{\"": "f31f0516e552f3c3",
 	"PHASER Word \"ADJUST\"":          "1d1d2b3ffd8b4516",
 	"PRIVATEREF Word \"INIT\"":        "1d1d2b3ffd8b4516",
 	"PRIVATEREF Word \"default\"":     "1d1d2b3ffd8b4516",

@@ -42,7 +42,7 @@ func derive(core []byte) (*grammar.Grammar, []grammar.Entry, *grammar.Derivation
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	d, err := tpm.FixedPoint(core, committed, tpm.TablesGenerator)
+	d, err := tpm.FixedPoint(core, committed, tpm.COREGenerator)
 	if err != nil {
 		return nil, nil, nil, err
 	}

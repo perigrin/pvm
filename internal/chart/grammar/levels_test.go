@@ -1,5 +1,5 @@
 // ABOUTME: Holds the grammar's precedence levels' differences from chapter 4 and parse equal to the committed list.
-// ABOUTME: Also shows the comparison can fail, and holds every declaration and %prec to the perly.y line it cites.
+// ABOUTME: Also shows the comparison can fail, and holds every %prec to the perly.y line it cites and to a generated level.
 
 package grammar
 
@@ -51,7 +51,7 @@ func chapter4Levels(t *testing.T) []Level {
 }
 
 func TestLevelDifferences(t *testing.T) {
-	levels, err := ParseLevels(perlyPrecedence)
+	levels, err := committedLevels()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,29 +122,17 @@ func TestPrecedenceCitations(t *testing.T) {
 	if len(perlyPrecUses) != 39 {
 		t.Fatalf("the reference holds %d %%prec uses, perly.y has 39", len(perlyPrecUses))
 	}
-	levels, err := ParseLevels(perlyPrecedence)
+	levels, err := committedLevels()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(levels) != 32 {
-		t.Errorf("the grammar declares %d levels, perly.y:150-182 has 32", len(levels))
+		t.Errorf("the grammar has %d levels, perly.y:150-182 has 32", len(levels))
 	}
-	cited := map[int]bool{}
+	// The levels are generated from CORE.tpm and cite no perly.y line; the sync test holds them to perly.y's
+	// (testdata/perly/precedence.txt). Here each %prec token must be one a level holds.
 	declared := map[string]bool{}
-	prev := 0
 	for _, l := range levels {
-		line, _, _ := parseCite(l.Cite)
-		if line < 150 || line > 182 {
-			t.Errorf("level %d cites %s, outside perly.y:150-182", l.N, l.Cite)
-		}
-		if cited[line] {
-			t.Errorf("level %d cites perly.y:%d, which another level cites", l.N, line)
-		}
-		// Levels are in perly.y's order and 152 is blank, so 32 increasing citations name each its own line.
-		if line <= prev || line == 152 {
-			t.Errorf("level %d cites perly.y:%d after perly.y:%d: citations must increase and skip the blank 152", l.N, line, prev)
-		}
-		cited[line], prev = true, line
 		for _, tok := range l.Tokens {
 			declared[tok] = true
 		}
@@ -193,4 +181,13 @@ func TestParseLevels(t *testing.T) {
 			t.Errorf("ParseLevels accepts %q", bad)
 		}
 	}
+}
+
+// committedLevels are the committed grammar's levels, generated from CORE.tpm.
+func committedLevels() ([]Level, error) {
+	g, _, err := Committed()
+	if err != nil {
+		return nil, err
+	}
+	return g.Levels, nil
 }

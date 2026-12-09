@@ -285,13 +285,6 @@ func operatorClass(op COREOp) (TokenClass, error) {
 	return c, nil
 }
 
-// builtinListed is whether d is one of perlyClasses' builtin lists, a builtin terminal's class for one word, which
-// GenerateCORE derives in place of the list.
-func builtinListed(d ClassDecl) bool {
-	k := d.Key
-	return k.Kind != nil && *k.Kind == lexer.Word && k.Text != nil && (d.Terminal == "FUNC" || slices.Contains(builtinTerminals, d.Terminal))
-}
-
 // deriveBuiltins is the builtin classes of CORE.tpm's subs. A sub's shape gives its terminal: FUNC0 for a niladic one,
 // UNIOP for a unary one, LSTOP for a list one, or BLKLSTOP for one taking a block first (toke.c's BLKLOP), and FUNC1 or
 // FUNC where the ( the token model gives after its name follows (sort's ( included). A sub bound by name takes its
@@ -380,3 +373,7 @@ func BoundTerminals() []Binding { return slices.Clone(boundTerminals) }
 
 // UndeclaredPrecedence are perly.go's precedence tokens CORE.tpm does not declare, each with its anchor.
 func UndeclaredPrecedence() []Anchor { return slices.Clone(undeclaredPrecedence) }
+
+// PerlyClasses are the classes perly.go declares, as declared: before finishClasses, and with nothing derived from
+// CORE.tpm.
+func PerlyClasses() []ClassDecl { return slices.Clone(perlyClasses) }

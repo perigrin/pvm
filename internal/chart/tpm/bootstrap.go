@@ -28,10 +28,6 @@ func COREGenerator(core *Package) (*grammar.Derivation, error) {
 	return grammar.DeriveFromCORE(levels, GrammarBuiltins(core))
 }
 
-// TablesGenerator is the generator make chart-tables derives with: perly.go's hand-kept lists, the source of the
-// committed tables until they are generated from CORE.tpm (M1a amendment §2.2, row 1), which it reads nothing of.
-func TablesGenerator(*Package) (*grammar.Derivation, error) { return grammar.HandKeptDerivation() }
-
 // ReadFactsWith is ReadFacts over the .tpm grammar built with the derivation d in place of the committed one.
 func ReadFactsWith(src []byte, d *grammar.Derivation) (*Facts, error) {
 	g, err := buildWith(d)
