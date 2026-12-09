@@ -920,15 +920,20 @@ var CastTerminals = map[string]string{
 	"CAST_STAR": "PERLY_STAR",
 }
 
-// boundTerminals are perly.y's terminals that differ from their level-mates only in the op perl builds, each bound by
-// name to the CORE.tpm operator it stands for: perigrin, "Bind by name in perly.go (Recommended)". The class, fixity,
-// associativity and chaining DeriveCORE reads reach every other operator's terminal. ~. is ~'s string form, which
-// toke.c reads as PERLY_TILDE too.
+// boundTerminals are the generator's only facts keyed by spelling, 13 names. perly.y's terminals that differ from their
+// level-mates only in the op perl builds are each bound by name to the CORE.tpm operator it stands for: perigrin, "Bind
+// by name in perly.go (Recommended)". The class, fixity, associativity and chaining DeriveCORE reads reach every other
+// operator's terminal. ~. is ~'s string form, which toke.c reads as PERLY_TILDE too. Two builtin facts CORE.tpm cannot
+// state are bound to their sub, which then takes that terminal alone: perigrin, "Bind 5 names in perly.go
+// (Recommended)". A sub's shape (deriveBuiltins) reaches every other builtin's terminal.
 var boundTerminals = []Binding{
 	{"DORDOR", "infix", "//"},                                // perly.y:1454, beside OROR's || and ^^
 	{"PREDEC", "prefix", "--"}, {"POSTDEC", "postfix", "--"}, // perly.y:1526 and :1509, beside ++'s
 	{"PERLY_MINUS", "prefix", "-"}, {"PERLY_PLUS", "prefix", "+"}, {"PERLY_EXCLAMATION_MARK", "prefix", "!"},
 	{"PERLY_TILDE", "prefix", "~"}, {"PERLY_TILDE", "prefix", "~."}, {"REFGEN", "prefix", "\\"}, // perly.y:1497-1504, :1570
+	// toke.c's FUN0OP (toke.c:263), perly.y:1687-1689: niladic as __CLASS__'s FUN0, yielding an op
+	{"FUNC0OP", "sub", "__FILE__"}, {"FUNC0OP", "sub", "__LINE__"}, {"FUNC0OP", "sub", "__PACKAGE__"}, {"FUNC0OP", "sub", "__SUB__"},
+	{"LSTOP", "sub", "return"}, // toke.c's OLDLOP: LSTOP before ( too, so `return (1) + 2` returns 3
 }
 
 // undeclaredPrecedence are perly.y's precedence tokens CORE.tpm does not declare, each placed by a CORE.tpm operator

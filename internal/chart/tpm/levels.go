@@ -11,6 +11,7 @@ import (
 
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/types"
 )
 
 // classAnchors are the classes `:infix(CLASS)` may name, each to the operator whose level it stands for, so
@@ -55,18 +56,47 @@ func ShapeLevels(core *Package) []Operator {
 		related[r.Name] = true
 	}
 	for _, name := range slices.Sorted(maps.Keys(core.Signatures)) {
-		cands := core.Signatures[name]
-		isUnary := len(cands) > 0 && cands[0].Unary
-		if proto, ok := core.Protos[name]; ok && proto != "" {
-			isUnary = parse.ShapeOf(proto) == parse.ShapeUnary
-		}
-		if isUnary && !related[name] {
+		if subShape(core, name) == parse.ShapeUnary && !related[name] {
 			ops = append(ops, Operator{Name: name, Fixity: "unary", Equiv: []string{""}})
 		}
 	}
 	return append(ops,
 		Operator{Fixity: "listop", Tighter: []string{"not"}, Looser: []string{","}, Assoc: "nonassoc"},
 		Operator{Fixity: "term", Tighter: []string{"++"}, Assoc: "left"})
+}
+
+// subShape is the shape of a call to the sub core declares as name, as RD's deriveShapes reads it: its prototype's
+// (parse.ShapeOf), else unary where its first signature is `:unary`, else a list operator.
+func subShape(core *Package, name string) parse.Shape {
+	if proto := core.Protos[name]; proto != "" {
+		return parse.ShapeOf(proto)
+	}
+	if cands := core.Signatures[name]; len(cands) > 0 && cands[0].Unary {
+		return parse.ShapeUnary
+	}
+	return parse.ShapeList
+}
+
+// GrammarBuiltins is each sub core declares, typed or by prototype alone (`sub tie :prototype(...)`), as the chart
+// grammar's generator takes it: its shape, and whether every signature of it takes the aliased block `Code \&block`
+// first.
+func GrammarBuiltins(core *Package) []grammar.COREBuiltin {
+	var out []grammar.COREBuiltin
+	names := slices.Collect(maps.Keys(core.Signatures))
+	for n := range core.Protos {
+		if _, typed := core.Signatures[n]; !typed {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		cands := core.Signatures[name]
+		block := len(cands) > 0 && !slices.ContainsFunc(cands, func(s types.Signature) bool {
+			return len(s.Params) == 0 || s.Params[0].Sigil != '&' || !s.Params[0].Alias
+		})
+		out = append(out, grammar.COREBuiltin{Name: name, Shape: subShape(core, name).String(), BlockFirst: block})
+	}
+	return out
 }
 
 // GrammarLevels is CORE.tpm's precedence order, tightest first, as the chart grammar's generator takes it

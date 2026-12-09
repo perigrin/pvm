@@ -729,3 +729,28 @@ func TestTPMNamedUnaryLevelNotKeyedOnOneName(t *testing.T) {
 		t.Errorf("the named-unary level %v is not between << and <", l.Ops)
 	}
 }
+
+// TestGrammarBuiltinsShapesAreRDs: each sub's shape as GrammarBuiltins hands it to the chart grammar's generator is
+// the one RD reads from the same CORE.tpm (parse.CoreShapes), for every sub either reads.
+func TestGrammarBuiltinsShapesAreRDs(t *testing.T) {
+	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := readFacts(t, string(src)).Packages["CORE"]
+	rd := parse.CoreShapes()
+	got := map[string]string{}
+	for _, b := range GrammarBuiltins(c) {
+		got[b.Name] = b.Shape
+	}
+	for _, n := range slices.Sorted(maps.Keys(rd)) {
+		if got[n] != rd[n].String() {
+			t.Errorf("%s: GrammarBuiltins says %q, RD %s", n, got[n], rd[n])
+		}
+	}
+	for _, n := range slices.Sorted(maps.Keys(got)) {
+		if _, ok := rd[n]; !ok {
+			t.Errorf("%s: GrammarBuiltins has it (%s), RD has no shape", n, got[n])
+		}
+	}
+}

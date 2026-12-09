@@ -46,6 +46,42 @@ func levelsOf(t *testing.T, src string) []grammar.CORELevel {
 	return levels
 }
 
+// builtinsOf are a CORE.tpm source's subs as GenerateCORE takes them.
+func builtinsOf(t *testing.T, src string) []grammar.COREBuiltin {
+	t.Helper()
+	facts, err := tpm.ReadFacts([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tpm.GrammarBuiltins(facts.Packages["CORE"])
+}
+
+// generateFrom is the grammar GenerateCORE builds from a CORE.tpm source.
+func generateFrom(t *testing.T, src string) *grammar.Grammar {
+	t.Helper()
+	g, _, err := grammar.GenerateCORE(levelsOf(t, src), builtinsOf(t, src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+// builtinClassTerminals are the terminals a builtin's word is classed under, and NOTOP, not's.
+var builtinClassTerminals = []string{"FUNC0", "FUNC0OP", "UNIOP", "FUNC1", "LSTOP", "FUNC", "BLKLSTOP", "NOTOP"}
+
+// wordTerminals are the builtin terminals of g's classes for the plain word name that no neighbour before it limits.
+func wordTerminals(g *grammar.Grammar, name string) []string {
+	var ts []string
+	for _, d := range g.Classes {
+		if k := d.Key; k.Kind != nil && *k.Kind == lexer.Word && k.Text != nil && *k.Text == name && k.Prefix == nil && k.Prev1 == nil &&
+			k.Prev2 == nil && slices.Contains(builtinClassTerminals, d.Terminal) && !slices.Contains(ts, d.Terminal) {
+			ts = append(ts, d.Terminal)
+		}
+	}
+	slices.Sort(ts)
+	return ts
+}
+
 var generated struct {
 	once   sync.Once
 	levels []grammar.CORELevel
@@ -60,7 +96,7 @@ func generatedCORE(t *testing.T) ([]grammar.CORELevel, *grammar.Grammar, *gramma
 	generated.once.Do(func() {
 		generated.levels = levelsOf(t, coreSource(t))
 		var ref []grammar.Entry
-		if generated.g, ref, generated.err = grammar.GenerateCORE(generated.levels); generated.err == nil {
+		if generated.g, ref, generated.err = grammar.GenerateCORE(generated.levels, builtinsOf(t, coreSource(t))); generated.err == nil {
 			generated.tab, generated.err = grammar.Generate(generated.g, ref)
 		}
 	})
@@ -230,13 +266,19 @@ func TestBoundTerminalsNameCOREOperators(t *testing.T) {
 	if _, _, err := grammar.DeriveCORE(levels); err != nil {
 		t.Fatal(err)
 	}
+	var bound []grammar.Binding // the operators' bindings; a sub's is TestBoundSubsNameCORESubs'
 	for _, b := range grammar.BoundTerminals() {
+		if b.Fixity != "sub" {
+			bound = append(bound, b)
+		}
+	}
+	for _, b := range bound {
 		if got, _ := classOf(t, levels, b.Fixity, b.Name); got != b.Terminal {
 			t.Errorf("%s %s derives %s, bound to %s", b.Fixity, b.Name, got, b.Terminal)
 		}
 	}
 	// Without its operator a binding refuses the derivation by name.
-	for _, b := range grammar.BoundTerminals() {
+	for _, b := range bound {
 		ls := slices.Clone(levels)
 		for i := range ls {
 			ls[i].Ops = slices.DeleteFunc(slices.Clone(ls[i].Ops), func(op grammar.COREOp) bool { return op.Fixity == b.Fixity && op.Name == b.Name })
@@ -391,10 +433,7 @@ func TestGeneratorDerivesNonassocFromCORE(t *testing.T) {
 // xTerminals are the terminals of the generated classes for the word x, CORE.tpm's repetition operator.
 func xTerminals(t *testing.T, src string) []string {
 	t.Helper()
-	g, _, err := grammar.GenerateCORE(levelsOf(t, src))
-	if err != nil {
-		t.Fatal(err)
-	}
+	g := generateFrom(t, src)
 	var ts []string
 	for _, d := range g.Classes {
 		if k := d.Key; k.Kind != nil && *k.Kind == lexer.Word && k.Text != nil && *k.Text == "x" && (k.Prev1 != nil || k.Prev2 != nil) && !slices.Contains(ts, d.Terminal) {
@@ -418,5 +457,63 @@ func TestGeneratorXTerminalFromCOREClass(t *testing.T) {
 	}
 	if got := xTerminals(t, moved); !slices.Contains(got, "ADDOP") || slices.Contains(got, "MULOP") {
 		t.Errorf("x declared :infix(ADD) derives %v, want ADDOP and no MULOP", got)
+	}
+}
+
+// TestGeneratorBuiltinsFromCORE: a builtin's classes come from the sub CORE.tpm declares, its shape and whether it takes
+// a block first, never from a list of spellings: a sub added to a copy of CORE.tpm is classed by its shape, and `any`
+// without its `Code \&block` is a list operator like any other.
+func TestGeneratorBuiltinsFromCORE(t *testing.T) {
+	src := coreSource(t)
+	added := src + "\nsub frobnicate (Scalar $x) Str;\nsub frobnicated () Str;\nsub frobnicating (Scalar $x, List @rest) Str;\n"
+	unblocked := strings.Replace(src, "sub any (Code \\&block, List @list)", "sub any (List @list)", 1)
+	if unblocked == src {
+		t.Fatal("dropping any's block changed nothing")
+	}
+	for _, c := range []struct {
+		src, name string
+		want      []string
+	}{
+		{src, "any", []string{"BLKLSTOP", "FUNC"}},
+		{src, "lc", []string{"FUNC1", "UNIOP"}},
+		{src, "join", []string{"FUNC", "LSTOP"}},
+		{src, "sort", []string{"FUNC", "LSTOP"}},
+		{src, "not", []string{"FUNC1", "NOTOP"}},
+		{src, "return", []string{"LSTOP"}},
+		{src, "__FILE__", []string{"FUNC0OP"}},
+		{src, "__CLASS__", []string{"FUNC0"}},
+		{added, "frobnicate", []string{"FUNC1", "UNIOP"}},
+		{added, "frobnicated", []string{"FUNC0"}},
+		{added, "frobnicating", []string{"FUNC", "LSTOP"}},
+		{unblocked, "any", []string{"FUNC", "LSTOP"}},
+	} {
+		if got := wordTerminals(generateFrom(t, c.src), c.name); !slices.Equal(got, c.want) {
+			t.Errorf("%s derives %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// TestBoundSubsNameCORESubs: each builtin binding derives its terminal, and one naming a sub CORE.tpm does not declare
+// refuses the derivation by name.
+func TestBoundSubsNameCORESubs(t *testing.T) {
+	src := coreSource(t)
+	levels, builtins := levelsOf(t, src), builtinsOf(t, src)
+	n := 0
+	for _, b := range grammar.BoundTerminals() {
+		if b.Fixity != "sub" {
+			continue
+		}
+		n++
+		if got := wordTerminals(generateFrom(t, src), b.Name); !slices.Equal(got, []string{b.Terminal}) {
+			t.Errorf("sub %s derives %v, bound to %s alone", b.Name, got, b.Terminal)
+		}
+		without := slices.DeleteFunc(slices.Clone(builtins), func(s grammar.COREBuiltin) bool { return s.Name == b.Name })
+		want := fmt.Sprintf("%s is bound to sub %s, which CORE.tpm does not declare", b.Terminal, b.Name)
+		if _, _, err := grammar.GenerateCORE(levels, without); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("without sub %s: error %v, want %q", b.Name, err, want)
+		}
+	}
+	if n != 5 {
+		t.Errorf("%d subs are bound, want the 5 perigrin ruled", n)
 	}
 }

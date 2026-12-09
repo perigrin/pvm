@@ -27,6 +27,13 @@ type CORELevel struct {
 	Assoc string
 }
 
+// COREBuiltin is one sub CORE.tpm declares, as plain data: its call's shape ("niladic", "unary", "list" or "block", as
+// parse.Shape names it) and whether every signature of it takes the aliased block `Code \&block` first.
+type COREBuiltin struct {
+	Name, Shape string
+	BlockFirst  bool
+}
+
 // Binding names the CORE.tpm operator a perly.y terminal stands for where that terminal differs from its level-mates
 // only in the op perl builds, which no class, associativity or chaining tells apart.
 type Binding struct {
@@ -94,7 +101,7 @@ func DeriveOperators(levels []CORELevel) ([]DerivedOp, error) {
 func deriveOperators(levels []CORELevel, bindings []Binding) ([]DerivedOp, error) {
 	var errs []error
 	for _, b := range bindings {
-		if !declared(levels, b.Fixity, b.Name) {
+		if b.Fixity != "sub" && !declared(levels, b.Fixity, b.Name) { // a sub's binding is deriveBuiltins'
 			errs = append(errs, fmt.Errorf("%s is bound to %s %s, which CORE.tpm does not declare", b.Terminal, b.Fixity, b.Name))
 		}
 	}
@@ -278,14 +285,105 @@ func operatorClass(op COREOp) (TokenClass, error) {
 	return c, nil
 }
 
-// GenerateCORE is the grammar Committed returns with its operator classes and its precedence derived from CORE.tpm's
-// levels (DeriveCORE) in place of perlyOperatorClasses and perlyPrecedence, and the same reference list.
-func GenerateCORE(levels []CORELevel) (*Grammar, []Entry, error) {
+// builtinListed is whether d is one of perlyClasses' builtin lists, a builtin terminal's class for one word, which
+// GenerateCORE derives in place of the list.
+func builtinListed(d ClassDecl) bool {
+	k := d.Key
+	return k.Kind != nil && *k.Kind == lexer.Word && k.Text != nil && (d.Terminal == "FUNC" || slices.Contains(builtinTerminals, d.Terminal))
+}
+
+// deriveBuiltins is the builtin classes of CORE.tpm's subs. A sub's shape gives its terminal: FUNC0 for a niladic one,
+// UNIOP for a unary one, LSTOP for a list one, or BLKLSTOP for one taking a block first (toke.c's BLKLOP), and FUNC1 or
+// FUNC where the ( the token model gives after its name follows (sort's ( included). A sub bound by name takes its
+// bound terminal alone. A word another class reads (a keyword, an operator) is no builtin, unless every such class is
+// limited to a next token, which the builtin's classes then leave out (continue's {). A prefix word operator before (
+// is a named operator's call, toke.c's FUN1 (not). A binding naming a sub CORE.tpm does not declare is refused.
+func deriveBuiltins(builtins []COREBuiltin, ops []DerivedOp, others []ClassDecl, bindings []Binding) ([]ClassDecl, error) {
+	var errs []error
+	bound := map[string]string{}
+	for _, b := range bindings {
+		if b.Fixity != "sub" {
+			continue
+		}
+		if !slices.ContainsFunc(builtins, func(s COREBuiltin) bool { return s.Name == b.Name }) {
+			errs = append(errs, fmt.Errorf("%s is bound to sub %s, which CORE.tpm does not declare", b.Terminal, b.Name))
+		}
+		bound[b.Name] = b.Terminal
+	}
+	var out []ClassDecl
+	word := func(terminal, name string, c TokenClass) {
+		c.Kind, c.Text = ptr(lexer.Word), ptr(name)
+		out = append(out, ClassDecl{terminal, c})
+	}
+	parenAfter := func(name string) Neighbour {
+		return ClassOf(TokenView{Kind: lexer.Operator, Text: "("}, Neighbour{Kind: lexer.Word, Text: name})
+	}
+	for _, d := range ops {
+		if d.Op.Fixity == "prefix" && *d.Class.Kind == lexer.Word {
+			p := parenAfter(d.Op.Name)
+			word("FUNC1", d.Op.Name, TokenClass{Next: &p})
+		}
+	}
+	for _, b := range builtins {
+		var notNext []Neighbour
+		read := false
+		for _, d := range others {
+			if d.Key.Text == nil || *d.Key.Text != b.Name {
+				continue
+			}
+			if d.Key.Next == nil {
+				read = true
+				break
+			}
+			notNext = append(notNext, *d.Key.Next)
+		}
+		if read {
+			continue
+		}
+		niladic := b.Shape == "niladic"
+		if t, ok := bound[b.Name]; ok {
+			word(t, b.Name, TokenClass{NotNext: notNext, Completes: niladic})
+			continue
+		}
+		p := parenAfter(b.Name)
+		alone := slices.Concat([]Neighbour{p}, notNext)
+		switch {
+		case niladic:
+			word("FUNC0", b.Name, TokenClass{NotNext: notNext, Completes: true})
+		case b.Shape == "unary":
+			word("UNIOP", b.Name, TokenClass{NotNext: alone})
+			word("FUNC1", b.Name, TokenClass{Next: &p, NotNext: notNext})
+		case b.Shape == "list" && b.BlockFirst:
+			word("BLKLSTOP", b.Name, TokenClass{NotNext: alone})
+			word("FUNC", b.Name, TokenClass{Next: &p, NotNext: notNext})
+		case b.Shape == "list":
+			word("LSTOP", b.Name, TokenClass{NotNext: alone})
+			word("FUNC", b.Name, TokenClass{Next: &p, NotNext: notNext})
+		default:
+			errs = append(errs, fmt.Errorf("sub %s: a %s shape derives no builtin class", b.Name, b.Shape))
+		}
+	}
+	return out, errors.Join(errs...)
+}
+
+// GenerateCORE is the grammar Committed returns with its operator classes, its builtin classes and its precedence
+// derived from CORE.tpm's levels and subs (DeriveCORE, deriveBuiltins) in place of perlyOperatorClasses, perlyClasses'
+// builtin lists and perlyPrecedence, and the same reference list.
+func GenerateCORE(levels []CORELevel, builtins []COREBuiltin) (*Grammar, []Entry, error) {
 	ops, prec, err := DeriveCORE(levels)
 	if err != nil {
 		return nil, nil, err
 	}
-	return grammarWith(finishClasses(slices.Concat(perlyBaseClasses, ops)), prec)
+	derived, err := DeriveOperators(levels)
+	if err != nil {
+		return nil, nil, err
+	}
+	others := slices.Concat(slices.DeleteFunc(slices.Clone(perlyBaseClasses), builtinListed), ops)
+	classes, err := deriveBuiltins(builtins, derived, others, boundTerminals)
+	if err != nil {
+		return nil, nil, err
+	}
+	return grammarWith(finishClasses(slices.Concat(others, classes)), prec)
 }
 
 // BoundTerminals are perly.go's terminals bound by name to a CORE.tpm operator.
