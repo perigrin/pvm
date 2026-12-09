@@ -19,6 +19,12 @@ import (
 // start-up loads what New derives rather than deriving it.
 var buildGrammarCalls, judgementCalls atomic.Int64
 
+// BuildGrammarCalls is how many times buildGrammar has been called in this process.
+func BuildGrammarCalls() int64 { return buildGrammarCalls.Load() }
+
+// JudgementCalls is how many times newJudgement, the judgement NewJudged derives, has been called in this process.
+func JudgementCalls() int64 { return judgementCalls.Load() }
+
 // judgedData is a judged recognizer's derivation as embedded: its grammar-only tables (grammarTables, with the
 // classes of the tables' terminal sets), its judgement, and the precedence that judges, less the tables it is over.
 type judgedData struct {

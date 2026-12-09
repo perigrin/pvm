@@ -5,6 +5,7 @@ package tpm
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
@@ -77,15 +78,43 @@ func TestEmbeddedTPMGrammarMatchBuild(t *testing.T) {
 	}
 }
 
-// counts is the build hooks' counts: BuildTables, NewPrecedence, the generator deriving from CORE.tpm, and Generate.
-func counts() [4]int64 {
-	return [4]int64{grammar.BuildTablesCalls(), prectab.NewPrecedenceCalls(), grammar.GeneratorCalls(), grammar.GenerateCalls()}
+// hooks are the build hooks a start-up must not move, by what they count.
+var hooks = []struct {
+	name  string
+	calls func() int64
+}{
+	{"BuildTables", grammar.BuildTablesCalls},
+	{"prectab.NewPrecedence", prectab.NewPrecedenceCalls},
+	{"the generator deriving from CORE.tpm", grammar.GeneratorCalls},
+	{"Generate", grammar.GenerateCalls},
+	{"the recognizer's grammar-only tables (buildGrammar)", recognize.BuildGrammarCalls},
+	{"the recognizer's judgement (newJudgement)", recognize.JudgementCalls},
+}
+
+// counts is each hook's count.
+func counts() []int64 {
+	var n []int64
+	for _, h := range hooks {
+		n = append(n, h.calls())
+	}
+	return n
+}
+
+// hooksMoved names each hook whose count differs between before and after, with how many calls it made.
+func hooksMoved(before, after []int64) string {
+	var out []string
+	for i, h := range hooks {
+		if d := after[i] - before[i]; d != 0 {
+			out = append(out, fmt.Sprintf("%s %d", h.name, d))
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // TestTPMStartupComputesNothingFromGrammar: the .tpm reader's start-up, what built runs once per process, loads the
 // embedded tables and derivation and the committed derivation, and reads a file, with no call to BuildTables,
-// prectab.NewPrecedence, the generator deriving from CORE.tpm or Generate, counted through their test hooks (§2.2
-// row 3; amendment §2.3).
+// prectab.NewPrecedence, the generator deriving from CORE.tpm, Generate, or the recognizer's buildGrammar and
+// newJudgement, counted through their test hooks (§2.2 row 3; amendment §2.3).
 func TestTPMStartupComputesNothingFromGrammar(t *testing.T) {
 	before := counts()
 	g, err := startup()
@@ -96,14 +125,13 @@ func TestTPMStartupComputesNothingFromGrammar(t *testing.T) {
 	if err != nil || len(f.Errors) > 0 || f.Packages["Foo"] == nil {
 		t.Fatalf("the loaded grammar does not read a declaration: %v %v", err, f)
 	}
-	if after := counts(); after != before {
-		t.Errorf("start-up built from a grammar: BuildTables, NewPrecedence, the generator and Generate called %v times", [4]int64{after[0] - before[0], after[1] - before[1], after[2] - before[2], after[3] - before[3]})
+	if m := hooksMoved(before, counts()); m != "" {
+		t.Errorf("start-up built from a grammar, calls: %s", m)
 	}
 }
 
 // TestEmbeddedTPMLoadRejectsCorruptData: an embedded .tpm file that is empty, truncated or has one byte changed fails
-// its load with an error naming it, and nothing is built in its place: no BuildTables, NewPrecedence, generator or
-// Generate call (§2.2, "Recovery").
+// its load with an error naming it, and nothing is built in its place: no hook's count moves (§2.2, "Recovery").
 func TestEmbeddedTPMLoadRejectsCorruptData(t *testing.T) {
 	tables, judged := embeddedTPM(t)
 	flip := func(b []byte) []byte { c := bytes.Clone(b); c[len(c)/2] ^= 1; return c }
@@ -128,8 +156,8 @@ func TestEmbeddedTPMLoadRejectsCorruptData(t *testing.T) {
 			t.Errorf("a bad %s fails without naming it as truncated or corrupt: %v", c.name, err)
 		}
 	}
-	if after := counts(); after != before {
-		t.Errorf("a failed load built from a grammar: %v calls before, %v after", before, after)
+	if m := hooksMoved(before, counts()); m != "" {
+		t.Errorf("a failed load built from a grammar, calls: %s", m)
 	}
 	if g, err := load(tables, judged); err != nil || g == nil {
 		t.Errorf("the embedded files themselves do not load: %v", err)

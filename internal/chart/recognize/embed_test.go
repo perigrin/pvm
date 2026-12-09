@@ -64,12 +64,12 @@ func TestEmbeddedDerivationMatchBuild(t *testing.T) {
 }
 
 // TestStartupComputesNothingFromGrammar: the chart's entry point, what Embedded runs once per process, gives tables a
-// judged recognizer recognizes over, judging as New does, and runs neither grammar.Generate nor buildGrammar, nor the
-// derivation New would make of the precedence and judgement (prectab.NewPrecedence, newJudgement), counted through
-// their test hooks (M1a §4.3, "Start-up loads data and computes nothing from the grammar").
+// judged recognizer recognizes over, judging as New does, and runs neither grammar.Generate, BuildTables nor
+// buildGrammar, nor the derivation New would make of the precedence and judgement (prectab.NewPrecedence,
+// newJudgement), counted through their test hooks (M1a §4.3, "Start-up loads data and computes nothing from the grammar").
 func TestStartupComputesNothingFromGrammar(t *testing.T) {
-	counts := func() [4]int64 {
-		return [4]int64{grammar.GenerateCalls(), buildGrammarCalls.Load(), prectab.NewPrecedenceCalls(), judgementCalls.Load()}
+	counts := func() [5]int64 {
+		return [5]int64{grammar.GenerateCalls(), grammar.BuildTablesCalls(), BuildGrammarCalls(), prectab.NewPrecedenceCalls(), JudgementCalls()}
 	}
 	before := counts()
 	tab, err := loadEmbedded()
@@ -87,8 +87,8 @@ func TestStartupComputesNothingFromGrammar(t *testing.T) {
 		t.Error("the recognizer over the embedded tables refuses `print 1 + 2 * 3;`")
 	}
 	if after := counts(); after != before {
-		t.Errorf("start-up computed from the grammar: Generate, buildGrammar, NewPrecedence and newJudgement called %v times",
-			[4]int64{after[0] - before[0], after[1] - before[1], after[2] - before[2], after[3] - before[3]})
+		t.Errorf("start-up computed from the grammar: Generate, BuildTables, buildGrammar, NewPrecedence and newJudgement called %v times",
+			[5]int64{after[0] - before[0], after[1] - before[1], after[2] - before[2], after[3] - before[3], after[4] - before[4]})
 	}
 }
 
