@@ -3896,7 +3896,14 @@ expression at a pair of adjacent levels that perl 5.42.0 groups or refuses
 otherwise than `CORE.tpm`'s order predicts (`TestCORESyncWithPerl`, over
 `grammar/testdata/perl-levels.txt`, captured by `offline/perl-levels.sh`). An
 unlisted difference fails it, and so does a listed one it no longer reports
-(`TestCORESyncDifferencesNoStaleEntries`).
+(`TestCORESyncDifferencesNoStaleEntries`). Its perly.y side is an oracle kept as
+test data, not the committed grammar, which is generated from `CORE.tpm` and would
+compare `CORE.tpm` with itself (perigrin, "Keep perly.y oracle as test data
+(Recommended)"): perly.y's 32 precedence declarations and each spelling's terminals
+as `perly.go`'s lists held them before the swap, in
+`grammar/testdata/perly/precedence.txt` and `operator-terminals.txt`, recorded by
+`offline/perly-oracle.sh`. `TestPerlyOracleMatchesHandKeptLists` held them equal
+to those lists while the lists existed.
 
 The tables are the split LR(0) automaton with nullable closure, Aycock and
 Horspool's ε-DFA:

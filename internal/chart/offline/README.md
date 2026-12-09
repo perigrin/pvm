@@ -68,6 +68,23 @@ perl. Its output is committed as
 `internal/chart/grammar/testdata/perly/declared-tokens.txt`, which
 `TestClassSlotsAreThePerlyYTokens` reads, and matches it byte for byte (`cmp`).
 
+## perly-oracle.sh
+
+`sh internal/chart/offline/perly-oracle.sh precedence` and
+`sh internal/chart/offline/perly-oracle.sh terminals` print the sync test's
+perly.y oracle from `internal/chart/grammar/perly.go` as it stood at a40fc1a4, on
+pu, read with `git show`: perly.y's 32 precedence declarations as
+`perlyPrecedence` transcribed them (perly.y:150-182, POSTJOIN left out as there),
+and each spelling an operator's or a word's class is keyed on with the terminals
+`perlyClasses` and `perlyOperatorClasses` declared for it (toke.c's facts, each
+cited there), `spelling<TAB>T1 T2...`, sorted. Both lists were deleted when the
+tables came to be generated from `CORE.tpm` (M1a §5.3), so the pinned revision is
+their only source (perigrin, "Keep perly.y oracle as test data (Recommended)").
+It needs perl and git, and runs inside the pvm repository. Its outputs are
+committed as `internal/chart/grammar/testdata/perly/precedence.txt` and
+`operator-terminals.txt`, which `TestCORESyncWithPerly` reads; on 2026-12-09
+both matched them byte for byte (`cmp`).
+
 ## referee/
 
 Bison builds of the pinned `perly.y` (spec §8), the evidence for the
