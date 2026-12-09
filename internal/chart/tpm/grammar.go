@@ -3,9 +3,9 @@
 
 // Package tpm reads .tpm declaration files on the chart's engine with perly's grammar extended with the declaration
 // forms (M1a amendment, docs/plans/2026-12-08-chart-m1a-tpm-grammar-amendment.md, §2.1): every rule of
-// grammar.Committed() and the rules and alternatives below, none of perly's edited. Perly's classes, levels and
-// refused rules are its committed ones, read before the tables generated from CORE.tpm exist (§2.2, row 1); the
-// reader never calls the generator. Precedence is given explicitly, perly's, so a signature default groups as the
+// grammar.Committed() and the rules and alternatives below, none of perly's edited. Perly's classes, levels, rule
+// precedences and refused rules are the committed derivation's, through its loader (§2.2, row 2); the reader never
+// calls the generator that derives them from CORE.tpm. Precedence is given explicitly, perly's, so a signature default groups as the
 // same expression does in code, and the token mapping is lex.MapTyped's.
 package tpm
 
@@ -132,12 +132,14 @@ type tpmGrammar struct {
 	perly int
 }
 
+// built is the extended grammar over perly's rules with the committed derivation, through its loader (M1a amendment
+// §2.2, row 2): never with the generator that derives the derivation from CORE.tpm.
 var built = sync.OnceValues(func() (*tpmGrammar, error) {
-	perly, _, err := grammar.Committed()
+	d, err := grammar.CommittedDerivation()
 	if err != nil {
 		return nil, err
 	}
-	return build(perly)
+	return buildWith(d)
 })
 
 // buildWith builds the extended grammar over perly's rules with the derivation d's classes, levels, rule
