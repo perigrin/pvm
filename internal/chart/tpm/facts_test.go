@@ -162,7 +162,7 @@ func coreOrder(t *testing.T) []Level {
 		t.Fatal(err)
 	}
 	core := readFacts(t, string(src)).Packages["CORE"]
-	levels, err := Levels(slices.Concat(core.Operators, core.Relations, ShapeLevels))
+	levels, err := Levels(slices.Concat(core.Operators, core.Relations, ShapeLevels(core)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -410,7 +410,7 @@ func TestTPMLibraryNonassocInChainingLevelRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := readFacts(t, string(src)).Packages["CORE"]
-	core := slices.Concat(c.Operators, c.Relations, ShapeLevels)
+	core := slices.Concat(c.Operators, c.Relations, ShapeLevels(c))
 	library := func(line string) []Operator {
 		return readFacts(t, "package Lib;\n"+line+"\n").Packages["Lib"].Operators
 	}
@@ -613,5 +613,145 @@ func TestCORENonFileTestDashWordUnclassed(t *testing.T) {
 	f := readFacts(t, "package CORE;\nsub -e :prefix :equiv(defined) (Any $x) Any;\n")
 	if ops := f.Packages["CORE"].Operators; len(ops) != 1 || ops[0].Name != "-e" || ops[0].Fixity != "prefix" {
 		t.Errorf("sub -e declares %+v, want the prefix operator -e", ops)
+	}
+}
+
+// nonassocSets are, for each level of src's CORE order that chains, its first operator and the operators in it that
+// state nonassoc, sorted: `< {isa}`.
+func nonassocSets(t *testing.T, src string) []string {
+	t.Helper()
+	core := readFacts(t, src).Packages["CORE"]
+	levels, err := GrammarLevels(core)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, l := range levels {
+		if !chaining[l.Assoc] {
+			continue
+		}
+		var na []string
+		for _, op := range l.Ops {
+			if op.Assoc == "nonassoc" {
+				na = append(na, op.Name)
+			}
+		}
+		slices.Sort(na)
+		out = append(out, l.Ops[0].Name+" {"+strings.Join(na, ", ")+"}")
+	}
+	return out
+}
+
+// TestCOREChainingLevelNonassocSets: each level that chains states nonassoc on exactly perl 5.42.0's non-chaining
+// operators, `<`'s on isa (NCRELOP) and `=='s on <=>, cmp and ~~ (NCEQOP) (R8; A4's residual N1). A copy of CORE.tpm
+// with ne stating nonassoc, false on 5.42.0 (`$::a ne $::b ne $::c` compiles), fails it naming ne.
+func TestCOREChainingLevelNonassocSets(t *testing.T) {
+	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"< {isa}", "== {<=>, cmp, ~~}"}
+	if got := nonassocSets(t, string(src)); !slices.Equal(got, want) {
+		t.Errorf("chaining levels' nonassoc sets %q, want %q", got, want)
+	}
+	const ne = "sub ne :infix(EQUALITY) ("
+	if !strings.Contains(string(src), ne) {
+		t.Fatalf("CORE.tpm has no line starting %q", ne)
+	}
+	mutated := strings.Replace(string(src), ne, "sub ne :infix(EQUALITY) :assoc(nonassoc) (", 1)
+	if got := nonassocSets(t, mutated); slices.Equal(got, want) || !strings.Contains(strings.Join(got, " "), "ne") {
+		t.Errorf("with ne stating nonassoc the sets are %q: the pin does not name ne", got)
+	}
+}
+
+// levelHolding is the level of levels that holds every label in names, or fails.
+func levelHolding(t *testing.T, levels []Level, names ...string) Level {
+	t.Helper()
+	for _, l := range levels {
+		if !slices.ContainsFunc(names, func(n string) bool { return !slices.Contains(l.Ops, n) }) {
+			return l
+		}
+	}
+	t.Fatalf("no level holds all of %q", names)
+	return Level{}
+}
+
+// TestTPMEquivAnyNamedUnaryResolves: `:equiv(N)` resolves to the named-unary level, the file tests' and `-e`'s, for every
+// sub CORE.tpm declares, typed or by prototype alone (lock), that is a named unary by RD's shapes (subShape), but goto,
+// which states its own `:equiv(=)`, as RD resolves any named unary (A5's residual N1).
+func TestTPMEquivAnyNamedUnaryResolves(t *testing.T) {
+	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	core := readFacts(t, string(src)).Packages["CORE"]
+	var names []string
+	for _, b := range GrammarBuiltins(core) {
+		if subShape(core, b.Name) == parse.ShapeUnary && b.Name != "goto" {
+			names = append(names, b.Name)
+		}
+	}
+	for _, want := range []string{"defined", "ref", "lc", "lock", "pos", "tied", "undef", "untie"} {
+		if !slices.Contains(names, want) {
+			t.Fatalf("CORE.tpm's named unaries %v lack %s", names, want)
+		}
+	}
+	for _, n := range names {
+		probe := Operator{Name: "-Q", Fixity: "prefix", Equiv: []string{n}}
+		levels, err := Levels(slices.Concat(core.Operators, core.Relations, ShapeLevels(core), []Operator{probe}))
+		if err != nil {
+			t.Errorf(":equiv(%s): %v", n, err)
+			continue
+		}
+		levelHolding(t, levels, "prefix -Q", "prefix -e", "unary "+n)
+	}
+}
+
+// TestTPMNamedUnaryLevelNotKeyedOnOneName: in a copy of CORE.tpm with defined's line removed and the file tests stating
+// `:equiv(ref)`, the named-unary level still exists between `<` and `<<`, holding the file tests: no one spelling names it.
+func TestTPMNamedUnaryLevelNotKeyedOnOneName(t *testing.T) {
+	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const line = "sub defined :unary (Scalar $thing = $_) Boolean;\n"
+	if !strings.Contains(string(src), line) {
+		t.Fatalf("CORE.tpm has no line %q", line)
+	}
+	edited := strings.ReplaceAll(strings.Replace(string(src), line, "", 1), ":equiv(defined)", ":equiv(ref)")
+	core := readFacts(t, edited).Packages["CORE"]
+	levels, err := Levels(slices.Concat(core.Operators, core.Relations, ShapeLevels(core)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := levelHolding(t, levels, "prefix -e", "unary ref")
+	i := slices.IndexFunc(levels, func(x Level) bool { return slices.Equal(x.Ops, l.Ops) })
+	if i == 0 || i == len(levels)-1 || !slices.Contains(levels[i-1].Ops, "<<") || !slices.Contains(levels[i+1].Ops, "<") {
+		t.Errorf("the named-unary level %v is not between << and <", l.Ops)
+	}
+}
+
+// TestGrammarBuiltinsShapesAreRDs: each sub's shape as GrammarBuiltins hands it to the chart grammar's generator is
+// the one RD reads from the same CORE.tpm (parse.CoreShapes), for every sub either reads.
+func TestGrammarBuiltinsShapesAreRDs(t *testing.T) {
+	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := readFacts(t, string(src)).Packages["CORE"]
+	rd := parse.CoreShapes()
+	got := map[string]string{}
+	for _, b := range GrammarBuiltins(c) {
+		got[b.Name] = b.Shape
+	}
+	for _, n := range slices.Sorted(maps.Keys(rd)) {
+		if got[n] != rd[n].String() {
+			t.Errorf("%s: GrammarBuiltins says %q, RD %s", n, got[n], rd[n])
+		}
+	}
+	for _, n := range slices.Sorted(maps.Keys(got)) {
+		if _, ok := rd[n]; !ok {
+			t.Errorf("%s: GrammarBuiltins has it (%s), RD has no shape", n, got[n])
+		}
 	}
 }

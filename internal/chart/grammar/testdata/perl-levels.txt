@@ -1,0 +1,42 @@
+# perl 5.42.0: perl -MO=Deparse,-p under `use v5.36`, captured by internal/chart/offline/perl-levels.sh.
+# first<TAB>second<TAB>expression<TAB>grouping: left when perl reads it as its first operator bound first, right as its
+# second, refused on a syntax error, other otherwise. Operators are named as the sync test names them.
+prefix ++	**	++$::a ** $::b	left
+prefix !	**	!$::a ** $::b	right
+prefix -	**	-$::a ** $::b	right
+prefix !	=~	!$::a =~ $::b	left
+prefix \	=~	\$::a =~ $::b	left
+=~	*	$::a =~ $::b * $::c	left
+*	=~	$::a * $::b =~ $::c	right
+*	+	$::a * $::b + $::c	left
++	*	$::a + $::b * $::c	right
++	<<	$::a + $::b << $::c	left
+<<	+	$::a << $::b + $::c	right
+prefix -e	<<	-e $::a << $::b	right
+prefix -e	<	-e $::a < $::b	left
+prefix -e	isa	-e $::a isa A	left
+isa	<	$::a isa A < $::b	refused
+<	isa	$::a < $::b isa A	refused
+isa	isa	$::a isa A isa B	refused
+isa	lt	$::a isa A lt $::b	refused
+lt	isa	$::a lt $::b isa A	refused
+<	==	$::a < $::b == $::c	left
+==	<	$::a == $::b < $::c	right
+<=>	isa	$::a <=> $::b isa A	right
+<=>	<=>	$::a <=> $::b <=> $::c	refused
+==	&	$::a == $::b & $::c	left
+&	==	$::a & $::b == $::c	right
+&	|	$::a & $::b | $::c	left
+|	&	$::a | $::b & $::c	right
+|	&&	$::a | $::b && $::c	left
+&&	|	$::a && $::b | $::c	right
+&&	||	$::a && $::b || $::c	left
+||	&&	$::a || $::b && $::c	right
+||	..	$::a || $::b .. $::c	left
+..	||	$::a .. $::b || $::c	right
+=	..	$::a = $::b .. $::c	right
+=	,	$::a = $::b, $::c	left
+prefix not	,	not $::a, $::b	right
+prefix not	and	not $::a and $::b	left
+and	or	$::a and $::b or $::c	left
+or	and	$::a or $::b and $::c	right

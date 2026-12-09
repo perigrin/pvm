@@ -5,8 +5,13 @@ package tpm
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+
+	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/types"
 )
 
 // classAnchors are the classes `:infix(CLASS)` may name, each to the operator whose level it stands for, so
@@ -40,12 +45,104 @@ var classAnchors = map[string]string{
 // ShapeLevels are perly.y's rows for the named operators, which CORE.tpm does not state: a named unary (UNIOP)
 // between `<<` and the relational level, a list operator (LSTOP) below `,` and above `not`, and a term tighter than
 // `++`. CORE.tpm's relations alone leave `,` and `not` unordered; these complete the order, as RD's shapeRelations do.
-// The named-unary level is named by `defined`, a named unary CORE.tpm declares :unary, so a relation may name it, as
-// the file tests' `:equiv(defined)` does; in RD every named unary names its level.
-var ShapeLevels = []Operator{
-	{Name: "defined", Fixity: "unary", Tighter: []string{"<"}, Looser: []string{"<<"}, Assoc: "nonassoc"},
-	{Fixity: "listop", Tighter: []string{"not"}, Looser: []string{","}, Assoc: "nonassoc"},
-	{Fixity: "term", Tighter: []string{"++"}, Assoc: "left"},
+// The named-unary level's members are core's named unaries, each a sub it declares (GrammarBuiltins, typed or by
+// prototype alone) that `:unary` states or its prototype makes a named unary (parse.ShapeOf, as RD's deriveShapes),
+// less one stating a relation of its own (goto's `:equiv(=)`), so a relation may name any of them, `:equiv(ref)` as
+// `:equiv(lock)`, as in RD.
+func ShapeLevels(core *Package) []Operator {
+	unary := Operator{Fixity: "unary", Tighter: []string{"<"}, Looser: []string{"<<"}, Assoc: "nonassoc"}
+	ops := []Operator{unary}
+	related := map[string]bool{}
+	for _, r := range core.Relations {
+		related[r.Name] = true
+	}
+	for _, b := range GrammarBuiltins(core) {
+		name := b.Name
+		if subShape(core, name) == parse.ShapeUnary && !related[name] {
+			ops = append(ops, Operator{Name: name, Fixity: "unary", Equiv: []string{""}})
+		}
+	}
+	return append(ops,
+		Operator{Fixity: "listop", Tighter: []string{"not"}, Looser: []string{","}, Assoc: "nonassoc"},
+		Operator{Fixity: "term", Tighter: []string{"++"}, Assoc: "left"})
+}
+
+// subShape is the shape of a call to the sub core declares as name, as RD's deriveShapes reads it: its prototype's
+// (parse.ShapeOf), else unary where its first signature is `:unary`, else a list operator.
+func subShape(core *Package, name string) parse.Shape {
+	if proto := core.Protos[name]; proto != "" {
+		return parse.ShapeOf(proto)
+	}
+	if cands := core.Signatures[name]; len(cands) > 0 && cands[0].Unary {
+		return parse.ShapeUnary
+	}
+	return parse.ShapeList
+}
+
+// GrammarBuiltins is each sub core declares, typed or by prototype alone (`sub tie :prototype(...)`), as the chart
+// grammar's generator takes it: its shape, and whether every signature of it takes the aliased block `Code \&block`
+// first.
+func GrammarBuiltins(core *Package) []grammar.COREBuiltin {
+	var out []grammar.COREBuiltin
+	names := slices.Collect(maps.Keys(core.Signatures))
+	for n := range core.Protos {
+		if _, typed := core.Signatures[n]; !typed {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		cands := core.Signatures[name]
+		block := len(cands) > 0 && !slices.ContainsFunc(cands, func(s types.Signature) bool {
+			return len(s.Params) == 0 || s.Params[0].Sigil != '&' || !s.Params[0].Alias
+		})
+		out = append(out, grammar.COREBuiltin{Name: name, Shape: subShape(core, name).String(), BlockFirst: block})
+	}
+	return out
+}
+
+// GrammarLevels is CORE.tpm's precedence order, tightest first, as the chart grammar's generator takes it
+// (grammar.DeriveCORE): each level's operators with the class and the associativity each states, not only its level's
+// (R7), so an operator stating nonassoc in a level that chains is seen.
+func GrammarLevels(core *Package) ([]grammar.CORELevel, error) {
+	ops := slices.Concat(core.Operators, core.Relations, ShapeLevels(core))
+	levels, err := Levels(ops)
+	if err != nil {
+		return nil, err
+	}
+	stated := map[string]grammar.COREOp{}
+	for _, op := range ops {
+		l := label(op.Name, op.Fixity)
+		g := stated[l]
+		g.Name, g.Fixity = op.Name, op.Fixity
+		if op.Class != "" {
+			g.Class = op.Class
+		}
+		if op.Assoc != "" {
+			g.Assoc = op.Assoc
+		}
+		stated[l] = g
+	}
+	out := make([]grammar.CORELevel, len(levels))
+	for i, l := range levels {
+		out[i].Assoc = l.Assoc
+		for _, name := range l.Ops {
+			out[i].Ops = append(out[i].Ops, stated[name])
+		}
+	}
+	return out, nil
+}
+
+// label is how a Level names an operator: an infix or named one by its spelling, a shape level by its fixity, and any
+// other by its fixity and spelling.
+func label(name, fixity string) string {
+	switch {
+	case name == "":
+		return fixity
+	case fixity == "infix" || fixity == "named":
+		return name
+	}
+	return fixity + " " + name
 }
 
 // Level is one level of a precedence order: its operators, an infix or named one by its spelling and any other by
@@ -73,15 +170,7 @@ func Levels(ops []Operator) ([]Level, error) {
 			keys = append(keys, k)
 		}
 	}
-	label := func(i int) string {
-		switch {
-		case keys[i][0] == "":
-			return keys[i][1]
-		case keys[i][1] == "infix" || keys[i][1] == "named":
-			return keys[i][0]
-		}
-		return keys[i][1] + " " + keys[i][0]
-	}
+	label := func(i int) string { return label(keys[i][0], keys[i][1]) }
 	target := func(op Operator, attr, name string) (int, error) {
 		for _, fixity := range []string{"infix", "prefix", "postfix", "named", "unary", "listop", "term"} {
 			if j, ok := index[key{name, fixity}]; ok {
