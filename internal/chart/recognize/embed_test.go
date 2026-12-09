@@ -5,8 +5,10 @@ package recognize
 
 import (
 	"bytes"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
@@ -125,5 +127,25 @@ func TestEmbeddedLoadRejectsCorruptData(t *testing.T) {
 	}
 	if tab, err := loadPerly(tables, judged); err != nil || tab == nil {
 		t.Errorf("the embedded files themselves do not load: %v", err)
+	}
+}
+
+// loadBudget bounds perly's embedded load (M1a §4.3's cost criterion; perigrin, 2026-12-09, "40 ms for perly, .tpm
+// reported (Recommended)"): G7's 100 ms less the median chalk module's 26 ms closure parse, halved.
+const loadBudget = 40 * time.Millisecond
+
+// TestEmbeddedLoadWithinBudget: loading perly's embedded tables and derivation, what Embedded runs once per process,
+// takes at most loadBudget. One load is timed, after a collection so an earlier test's garbage is not charged to it.
+// The .tpm set's load is measured and reported, not bounded here.
+func TestEmbeddedLoadWithinBudget(t *testing.T) {
+	runtime.GC()
+	start := time.Now()
+	if _, err := loadEmbedded(); err != nil {
+		t.Fatal(err)
+	}
+	took := time.Since(start)
+	t.Logf("perly's embedded load took %.2f ms", float64(took.Microseconds())/1000)
+	if took > loadBudget {
+		t.Errorf("perly's embedded load took %v, over its %v budget", took, loadBudget)
 	}
 }
