@@ -70,20 +70,21 @@ perl. Its output is committed as
 
 ## perly-oracle.sh
 
-`sh internal/chart/offline/perly-oracle.sh precedence` and
-`sh internal/chart/offline/perly-oracle.sh terminals` print the sync test's
-perly.y oracle from `internal/chart/grammar/perly.go` as it stood at a40fc1a4, on
-pu, read with `git show`: perly.y's 32 precedence declarations as
-`perlyPrecedence` transcribed them (perly.y:150-182, POSTJOIN left out as there),
-and each spelling an operator's or a word's class is keyed on with the terminals
-`perlyClasses` and `perlyOperatorClasses` declared for it (toke.c's facts, each
-cited there), `spelling<TAB>T1 T2...`, sorted. Both lists were deleted when the
-tables came to be generated from `CORE.tpm` (M1a §5.3), so the pinned revision is
-their only source (perigrin, "Keep perly.y oracle as test data (Recommended)").
-It needs perl and git, and runs inside the pvm repository. Its outputs are
-committed as `internal/chart/grammar/testdata/perly/precedence.txt` and
-`operator-terminals.txt`, which `TestCORESyncWithPerly` reads; on 2026-12-09
-both matched them byte for byte (`cmp`).
+`sh internal/chart/offline/perly-oracle.sh precedence /opt/corpora/perl5` prints
+perly.y's precedence declarations, perly.y:150-182, one per line with its `<type>`
+tags stripped and its citation appended, `%<assoc> TOKEN... # perly.y:N`. Like
+`perly-tokens.sh`, it refuses any perl5 HEAD but 94e50866 and a tree with
+uncommitted changes. `sh internal/chart/offline/perly-oracle.sh terminals` prints
+each spelling an operator's or a word's class is keyed on, with the terminals
+`perlyClasses` and `perlyOperatorClasses` declared for it in
+`internal/chart/grammar/perly.go` as it stood at a40fc1a4, on pu, read with
+`git show`: toke.c's facts, each cited there, `spelling<TAB>T1 T2...`, sorted. The
+lists were deleted when the tables came to be generated from `CORE.tpm` (M1a §5.3),
+so the pinned revision is their only record (perigrin, "Keep perly.y oracle as test
+data (Recommended)"). It needs perl and git, and runs inside the pvm repository.
+Its outputs are committed as `internal/chart/grammar/testdata/perly/precedence.txt`
+and `operator-terminals.txt`, the sync test's perly.y oracle; both match them byte
+for byte (`cmp`).
 
 ## referee/
 
