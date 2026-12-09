@@ -1,0 +1,376 @@
+// ABOUTME: Tests the derivation of the operator classes and levels from CORE.tpm against the committed tables and perl.
+// ABOUTME: The tables generated from CORE.tpm equal the committed ones; terminals come from class, never spelling.
+
+package grammar_test
+
+import (
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"tamarou.com/pvm/internal/chart/forest"
+	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/tpm"
+)
+
+const corePath = "../../parse/declarations/CORE.tpm"
+
+// coreSource is CORE.tpm as shipped.
+func coreSource(t *testing.T) string {
+	t.Helper()
+	src, err := os.ReadFile(corePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(src)
+}
+
+// levelsOf is the CORE.tpm text src's levels as the generator takes them.
+func levelsOf(t *testing.T, src string) []grammar.CORELevel {
+	t.Helper()
+	facts, err := tpm.ReadFacts([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(facts.Errors) > 0 {
+		t.Fatalf("CORE.tpm reads with errors: %v", facts.Errors)
+	}
+	levels, err := tpm.GrammarLevels(facts.Packages["CORE"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return levels
+}
+
+var generated struct {
+	once   sync.Once
+	levels []grammar.CORELevel
+	g      *grammar.Grammar
+	tab    *grammar.Tables
+	err    error
+}
+
+// generatedCORE is the shipped CORE.tpm's levels, the grammar GenerateCORE derives from them and its tables.
+func generatedCORE(t *testing.T) ([]grammar.CORELevel, *grammar.Grammar, *grammar.Tables) {
+	t.Helper()
+	generated.once.Do(func() {
+		generated.levels = levelsOf(t, coreSource(t))
+		var ref []grammar.Entry
+		if generated.g, ref, generated.err = grammar.GenerateCORE(generated.levels); generated.err == nil {
+			generated.tab, generated.err = grammar.Generate(generated.g, ref)
+		}
+	})
+	if generated.err != nil {
+		t.Fatal(generated.err)
+	}
+	return generated.levels, generated.g, generated.tab
+}
+
+// listed is a reviewed list's entries, each line less its `\t# reason`, blank lines and # comments skipped. Every entry
+// must carry a reason.
+func listed(t *testing.T, path string) []string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, l := range strings.Split(string(data), "\n") {
+		if l == "" || strings.HasPrefix(l, "#") {
+			continue
+		}
+		entry, reason, ok := strings.Cut(l, "\t# ")
+		if !ok || strings.TrimSpace(reason) == "" {
+			t.Errorf("%s: %q carries no `\\t# reason`", path, l)
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+// sameList reports the entries in only one of got and want.
+func sameList(got, want []string) string {
+	var b strings.Builder
+	for _, g := range got {
+		if !slices.Contains(want, g) {
+			fmt.Fprintf(&b, "\nunlisted: %s", g)
+		}
+	}
+	for _, w := range want {
+		if !slices.Contains(got, w) {
+			fmt.Fprintf(&b, "\nlisted, not reported: %s", w)
+		}
+	}
+	return b.String()
+}
+
+// TestGeneratedTablesMatchCommitted: the tables generated from CORE.tpm equal the committed ones byte for byte, apart
+// from the lines generated-differences.txt lists (D7), each `file<TAB>-|+<TAB>line`.
+func TestGeneratedTablesMatchCommitted(t *testing.T) {
+	_, _, tab := generatedCORE(t)
+	var diffs []string
+	for _, f := range tab.Files() {
+		committed, err := os.ReadFile("testdata/tables/" + f.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		was, now := strings.Split(string(committed), "\n"), strings.Split(string(f.Data), "\n")
+		for _, l := range was {
+			if i := slices.Index(now, l); i >= 0 {
+				now = slices.Delete(now, i, i+1)
+			} else {
+				diffs = append(diffs, f.Name+"\t-\t"+l)
+			}
+		}
+		for _, l := range now {
+			diffs = append(diffs, f.Name+"\t+\t"+l)
+		}
+	}
+	if d := sameList(diffs, listed(t, "testdata/generated-differences.txt")); d != "" {
+		t.Errorf("the generated tables differ from the committed ones:%s", d)
+	}
+}
+
+// classOf is the terminal and the level, counted from the loosest, the derivation gives the operator of fixity and
+// spelling name.
+func classOf(t *testing.T, levels []grammar.CORELevel, fixity, name string) (string, int) {
+	t.Helper()
+	ops, err := grammar.DeriveOperators(levels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, prec, err := grammar.DeriveCORE(levels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range ops {
+		if d.Op.Fixity != fixity || d.Op.Name != name {
+			continue
+		}
+		for _, l := range prec {
+			if slices.Contains(l.Tokens, d.Terminal) {
+				return d.Terminal, l.N
+			}
+		}
+		t.Fatalf("%s %s derives %s, which no level holds", fixity, name, d.Terminal)
+	}
+	t.Fatalf("%s %s derives no class", fixity, name)
+	return "", 0
+}
+
+// TestGeneratorIgnoresSpelling: respelling an operator in a copy of CORE.tpm, its class, associativity and chaining
+// kept, derives the same terminal and level, so nothing in the derivation is keyed on a spelling. The operators a class
+// stands for in tpm's reader (`:infix(POW)` reads as `:equiv(**)`) are not respelled: that anchor is the reader's.
+func TestGeneratorIgnoresSpelling(t *testing.T) {
+	src := coreSource(t)
+	for _, c := range []struct{ fixity, from, to string }{
+		{"infix", "cmp", "compare"},
+		{"infix", "ge", "atleast"},
+		{"infix", "xor", "eitheror"},
+		{"infix", "!~", "nomatch"},
+		{"infix", "/", "div"},
+	} {
+		respelled := strings.ReplaceAll(src, "sub "+c.from+" ", "sub "+c.to+" ")
+		respelled = strings.ReplaceAll(respelled, "("+c.from+")", "("+c.to+")")
+		if respelled == src {
+			t.Fatalf("respelling %s changed nothing", c.from)
+		}
+		wantT, wantN := classOf(t, levelsOf(t, src), c.fixity, c.from)
+		gotT, gotN := classOf(t, levelsOf(t, respelled), c.fixity, c.to)
+		if gotT != wantT || gotN != wantN {
+			t.Errorf("%s respelled %s derives %s at level %d, want %s at %d", c.from, c.to, gotT, gotN, wantT, wantN)
+		}
+	}
+}
+
+// TestGeneratorRefusesUnclassedOperator: an infix operator stating no class, and a prefix one whose fixity and level
+// derive no terminal, are refused by name; neither is given a default.
+func TestGeneratorRefusesUnclassedOperator(t *testing.T) {
+	levels, _, _ := generatedCORE(t)
+	for _, c := range []struct {
+		op   grammar.COREOp
+		want string
+	}{
+		{grammar.COREOp{Name: "%%", Fixity: "infix"}, "%% states no class"},
+		{grammar.COREOp{Name: "^", Fixity: "prefix"}, "prefix ^ states no class"},
+	} {
+		ls := slices.Clone(levels)
+		for i, l := range ls {
+			if slices.ContainsFunc(l.Ops, func(op grammar.COREOp) bool { return op.Name == "+" && op.Fixity == "infix" }) {
+				ls[i].Ops = append(slices.Clone(l.Ops), c.op)
+			}
+		}
+		_, _, err := grammar.DeriveCORE(ls)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s %s beside +: error %v, want one naming it (%q)", c.op.Fixity, c.op.Name, err, c.want)
+		}
+	}
+}
+
+// TestBoundTerminalsNameCOREOperators: every terminal perly.go binds by name names an operator, of that fixity, that
+// CORE.tpm declares, and the derivation gives it that terminal.
+func TestBoundTerminalsNameCOREOperators(t *testing.T) {
+	levels, _, _ := generatedCORE(t)
+	if _, _, err := grammar.DeriveCORE(levels); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range grammar.BoundTerminals() {
+		if got, _ := classOf(t, levels, b.Fixity, b.Name); got != b.Terminal {
+			t.Errorf("%s %s derives %s, bound to %s", b.Fixity, b.Name, got, b.Terminal)
+		}
+	}
+	// Without its operator a binding refuses the derivation by name.
+	for _, b := range grammar.BoundTerminals() {
+		ls := slices.Clone(levels)
+		for i := range ls {
+			ls[i].Ops = slices.DeleteFunc(slices.Clone(ls[i].Ops), func(op grammar.COREOp) bool { return op.Fixity == b.Fixity && op.Name == b.Name })
+		}
+		want := fmt.Sprintf("%s is bound to %s %s, which CORE.tpm does not declare", b.Terminal, b.Fixity, b.Name)
+		if _, _, err := grammar.DeriveCORE(ls); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("without %s %s: error %v, want %q", b.Fixity, b.Name, err, want)
+		}
+	}
+}
+
+// anchorLevels are, for each anchor, the level numbers of its operator and of each of its tokens.
+func anchorLevels(t *testing.T, levels []grammar.CORELevel) map[string][2]int {
+	t.Helper()
+	_, prec, err := grammar.DeriveCORE(levels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops, _ := grammar.DeriveOperators(levels)
+	levelOf := func(token string) int {
+		for _, l := range prec {
+			if slices.Contains(l.Tokens, token) {
+				return l.N
+			}
+		}
+		return 0
+	}
+	// opLevel is the level of the operator an anchor names: its terminal's, or for a shape level the level of its tokens'
+	// first CORE.tpm-derived mate, else the anchored tokens' own.
+	opLevel := func(a grammar.Anchor) int {
+		for _, d := range ops {
+			if d.Op.Fixity == a.Fixity && d.Op.Name == a.Name {
+				return levelOf(d.Terminal)
+			}
+		}
+		return levelOf(a.Levels[0].Tokens[0])
+	}
+	out := map[string][2]int{}
+	for _, a := range grammar.UndeclaredPrecedence() {
+		at := opLevel(a)
+		for _, l := range a.Levels {
+			for _, tok := range l.Tokens {
+				out[tok] = [2]int{at, levelOf(tok)}
+			}
+		}
+	}
+	return out
+}
+
+// TestUndeclaredTokensAnchoredByName: every precedence token the derivation gives that no CORE.tpm operator derives is
+// placed by an anchor naming a CORE.tpm operator, beside that operator's level, and a level added elsewhere moves none
+// relative to its anchor.
+func TestUndeclaredTokensAnchoredByName(t *testing.T) {
+	levels, g, _ := generatedCORE(t)
+	classes, _, _ := grammar.DeriveCORE(levels)
+	derived := map[string]bool{}
+	for _, d := range classes {
+		derived[d.Terminal] = true
+	}
+	anchored := map[string]bool{}
+	for _, a := range grammar.UndeclaredPrecedence() {
+		for _, l := range a.Levels {
+			for _, tok := range l.Tokens {
+				anchored[tok] = true
+			}
+		}
+	}
+	for _, l := range g.Levels {
+		for _, tok := range l.Tokens {
+			if !derived[tok] && !anchored[tok] && !strings.HasPrefix(tok, "PLUGIN_") {
+				t.Errorf("%s has a level but neither CORE.tpm derives it nor an anchor places it", tok)
+			}
+		}
+	}
+	before := anchorLevels(t, levels)
+	for tok, at := range before {
+		if at[1] == 0 {
+			t.Errorf("%s is anchored and has no level", tok)
+		}
+	}
+	// A level tighter than any anchored operator but ++'s: every level number below it is unchanged and above it one more.
+	more := slices.Clone(levels)
+	extra := grammar.CORELevel{Assoc: "left", Ops: []grammar.COREOp{{Name: "plusish", Fixity: "infix", Class: "ADD", Assoc: "left"}}}
+	for i, l := range more {
+		if slices.ContainsFunc(l.Ops, func(op grammar.COREOp) bool { return op.Name == "**" }) {
+			more = slices.Insert(more, i+1, extra) // looser than **, tighter than !
+			break
+		}
+	}
+	after := anchorLevels(t, more)
+	for tok, b := range before {
+		a := after[tok]
+		if a[1]-a[0] != b[1]-b[0] {
+			t.Errorf("%s sits %d levels from its anchor, and %d with a level added elsewhere", tok, b[1]-b[0], a[1]-a[0])
+		}
+	}
+}
+
+// TestUndeclaredTokenAnchorMissingRefused: a token anchored to an operator CORE.tpm does not declare is refused by
+// name, not placed at a guessed level.
+func TestUndeclaredTokenAnchorMissingRefused(t *testing.T) {
+	levels, _, _ := generatedCORE(t)
+	ls := slices.Clone(levels)
+	for i := range ls {
+		ls[i].Ops = slices.DeleteFunc(slices.Clone(ls[i].Ops), func(op grammar.COREOp) bool { return op.Name == "<<" })
+	}
+	_, _, err := grammar.DeriveCORE(ls)
+	if want := "KW_REQUIRE is anchored looser infix <<, which CORE.tpm does not declare"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("without <<: error %v, want %q", err, want)
+	}
+}
+
+// TestGeneratorDerivesNonassocFromCORE: <=>, cmp, ~~ and isa state nonassoc in a level that chains, and derive its
+// non-chaining terminal from that (R7), so the generated grammar refuses and accepts each source as perl 5.42.0 does
+// with `use v5.36` (M1a isa amendment §1, R8).
+func TestGeneratorDerivesNonassocFromCORE(t *testing.T) {
+	levels, _, tab := generatedCORE(t)
+	for _, c := range []struct{ name, want string }{
+		{"<=>", "NCEQOP"}, {"cmp", "NCEQOP"}, {"~~", "NCEQOP"}, {"==", "CHEQOP"}, {"isa", "NCRELOP"}, {"<", "CHRELOP"},
+	} {
+		if got, _ := classOf(t, levels, "infix", c.name); got != c.want {
+			t.Errorf("%s derives %s, want %s", c.name, got, c.want)
+		}
+	}
+	// accepts is whether src survives the whole pipeline over the generated tables under `use v5.36`: recognition, the
+	// forest's precedence constraint and resolve, which reads the isa feature. The tables carry the derived terminals;
+	// forest.Parse judges with perly.y's levels, which the generated ones equal at these operators until the swap.
+	accepts := func(src string) bool {
+		f, _ := forest.Parse(tab, []byte("use v5.36; "+src), forest.Scope{})
+		return f != nil
+	}
+	for _, c := range []struct {
+		src  string
+		want bool
+	}{
+		{"$a <=> $b <=> $c;", false},
+		{"$x isa A isa B;", false},
+		{"$a < $b isa C;", false},
+		{"$a isa A < $b;", false},
+		{"$x isa A lt $y;", false},
+		{"$x lt $y isa A;", false},
+		{"$a < $b < $c;", true},
+		{"$x isa A == 1;", true},
+		{"$a <=> $b isa A;", true},
+	} {
+		if got := accepts(c.src); got != c.want {
+			t.Errorf("%s: accepted %v, want %v (perl 5.42.0)", c.src, got, c.want)
+		}
+	}
+}

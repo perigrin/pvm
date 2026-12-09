@@ -1,0 +1,2 @@
+# Lines of the tables generated from CORE.tpm that differ from grammar/testdata/tables/, each reviewed.
+# Entry: file<TAB>-|+<TAB>line<TAB># reason, naming perl 5.42.0's reading. TestGeneratedTablesMatchCommitted holds the list.

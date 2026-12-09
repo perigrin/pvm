@@ -216,9 +216,10 @@ func (p *parser) atOperatorBelowComma() bool {
 // propagated. The number is cheap to check.
 //
 // perly.y has no row of its own for `isa`: toke.c:8697 lexes it as an
-// NCRELOP, at level 17 with the relational operators. perlop's table, and
-// CORE.tpm's relations, give it its own row, tighter than theirs; perl
-// refuses the two unparenthesised together either way (chain.go).
+// NCRELOP, at level 17 with the relational operators. CORE.tpm agrees:
+// `isa :infix(ISA) :equiv(<) :assoc(nonassoc)` puts it in `<`'s level, where
+// it does not chain, so perl refuses the two unparenthesised together
+// (chain.go).
 //
 // Five levels carry no lexable operator: 1 PREC_LOW is a pseudo-token used
 // only via %prec, 3/18/28 are XS infix-plugin hooks, and 30 is

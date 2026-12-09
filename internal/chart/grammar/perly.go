@@ -4,6 +4,7 @@
 package grammar
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"unicode"
@@ -816,7 +817,7 @@ var (
 	hashOpen = Neighbour{Kind: lexer.Operator, Text: "{", Brace: BraceHash}
 
 	// The NotNext lists that name one of them.
-	nextNotParen, nextNotBlock, nextNotFat = []Neighbour{parenOpen}, []Neighbour{blockOpen}, []Neighbour{fatComma}
+	nextNotParen, nextNotBlock = []Neighbour{parenOpen}, []Neighbour{blockOpen}
 
 	// declarators are the words after which a variable is declared and a : may start its attributes.
 	declarators = []Neighbour{{Kind: lexer.Word, Text: "my"}, {Kind: lexer.Word, Text: "our"}, {Kind: lexer.Word, Text: "state"}}
@@ -919,6 +920,148 @@ var CastTerminals = map[string]string{
 	"CAST_STAR": "PERLY_STAR",
 }
 
+// boundTerminals are perly.y's terminals that differ from their level-mates only in the op perl builds, each bound by
+// name to the CORE.tpm operator it stands for: perigrin, "Bind by name in perly.go (Recommended)". The class, fixity,
+// associativity and chaining DeriveCORE reads reach every other operator's terminal. ~. is ~'s string form, which
+// toke.c reads as PERLY_TILDE too.
+var boundTerminals = []Binding{
+	{"DORDOR", "infix", "//"},                                // perly.y:1454, beside OROR's || and ^^
+	{"PREDEC", "prefix", "--"}, {"POSTDEC", "postfix", "--"}, // perly.y:1526 and :1509, beside ++'s
+	{"PERLY_MINUS", "prefix", "-"}, {"PERLY_PLUS", "prefix", "+"}, {"PERLY_EXCLAMATION_MARK", "prefix", "!"},
+	{"PERLY_TILDE", "prefix", "~"}, {"PERLY_TILDE", "prefix", "~."}, {"REFGEN", "prefix", "\\"}, // perly.y:1497-1504, :1570
+}
+
+// undeclaredPrecedence are perly.y's precedence tokens CORE.tpm does not declare, each placed by a CORE.tpm operator
+// named here (M1a §5.3), never by a level number, so renumbering the levels moves none. A shape level is named by its
+// fixity alone. A library operator's PLUGIN_* terminal joins the level of its class without an anchor (plugopLevels);
+// LOW, REL and HIGH, which perl.h places between levels, are anchored. POSTJOIN, beside ++ in perly.y:177, is left out:
+// its one rule, perly.y:1512, is excluded interpolation-only.
+var undeclaredPrecedence = []Anchor{
+	{"infix", "or", "looser", []Level{{Assoc: "nonassoc", Tokens: []string{"PREC_LOW"}, Cite: "perly.y:150"},
+		{Assoc: "nonassoc", Tokens: []string{"LOOPEX"}, Cite: "perly.y:151"},
+		{Assoc: "nonassoc", Tokens: []string{"PLUGIN_LOW_OP"}, Cite: "perly.y:153"}}},
+	{"listop", "", "with", []Level{{Tokens: []string{"LSTOP", "LSTOPSUB", "BLKLSTOP"}, Cite: "perly.y:157"}}},
+	{"infix", "=", "tighter", []Level{{Assoc: "right", Tokens: []string{"PERLY_QUESTION_MARK", "PERLY_COLON"}, Cite: "perly.y:160"}}},
+	{"infix", "<", "tighter", []Level{{Assoc: "nonassoc", Tokens: []string{"PLUGIN_REL_OP"}, Cite: "perly.y:168"}}},
+	{"unary", "", "with", []Level{{Tokens: []string{"UNIOP", "UNIOPSUB"}, Cite: "perly.y:169"}}},
+	{"infix", "<<", "looser", []Level{{Assoc: "nonassoc", Tokens: []string{"KW_REQUIRE"}, Cite: "perly.y:170"}}},
+	{"prefix", "!", "with", []Level{{Tokens: []string{"UMINUS"}, Cite: "perly.y:175"}}},
+	{"prefix", "++", "tighter", []Level{{Assoc: "nonassoc", Tokens: []string{"PLUGIN_HIGH_OP"}, Cite: "perly.y:178"},
+		{Assoc: "left", Tokens: []string{"ARROW"}, Cite: "perly.y:179"},
+		{Assoc: "nonassoc", Tokens: []string{"PERLY_PAREN_CLOSE"}, Cite: "perly.y:180"},
+		{Assoc: "left", Tokens: []string{"PERLY_PAREN_OPEN"}, Cite: "perly.y:181"},
+		{Assoc: "left", Tokens: []string{"PERLY_BRACKET_OPEN", "PERLY_BRACE_OPEN"}, Cite: "perly.y:182"}}},
+}
+
+// perlyOperatorClasses are the hand-kept classes of the operators CORE.tpm declares, each by the terminal perly.y gives
+// it. The tables are generated from them until the swap; GenerateCORE derives the same classes from CORE.tpm beside
+// them (M1a §5.3), and TestGeneratedTablesMatchCommitted holds the two to one table.
+var perlyOperatorClasses = []ClassDecl{
+	{"PERLY_COMMA", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(",")}},
+	{"PERLY_COMMA", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("=>")}},
+	{"PERLY_MINUS", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-")}},
+	{"PERLY_PLUS", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("+")}},
+	{"DOTDOT", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("..")}},
+	{"DOTDOT", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("...")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-r")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-w")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-x")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-o")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-R")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-W")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-X")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-O")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-e")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-z")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-s")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-f")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-d")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-l")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-p")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-S")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-u")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-g")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-k")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-b")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-c")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-t")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-T")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-B")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-M")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-A")}},
+	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-C")}},
+	{"POWOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("**")}},
+	{"MULOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("*")}},
+	{"MULOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("/")}},
+	{"MULOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("%")}},
+	{"ADDOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("+")}},
+	{"ADDOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-")}},
+	{"ADDOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(".")}},
+	{"OROP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("or")}},
+	{"OROP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("xor")}},
+	{"ANDOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("and")}},
+	{"NOTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("not"), NotNext: nextNotParen}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("=")}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("**=")}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("+=")}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-=")}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(".=")}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("*=")}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("/=")}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("%=")}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("&=")}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("|=")}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("^=")}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("<<=")}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(">>=")}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("&&=")}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("||=")}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("//=")}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("&.=")}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("|.=")}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("^.=")}},
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("^^=")}}, // toke.c yyl_caret: OP_XOR, toke.c:6436-6439
+	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("x=")}},
+	{"OROR", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("||")}},
+	{"OROR", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("^^")}}, // toke.c yyl_caret: OP_XOR
+	{"DORDOR", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("//")}},
+	{"ANDAND", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("&&")}},
+	{"BITOROP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("|")}},
+	{"BITOROP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("^")}},
+	{"BITOROP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("|.")}},
+	{"BITOROP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("^.")}},
+	{"BITANDOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("&")}},
+	{"BITANDOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("&.")}},
+	{"CHEQOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("==")}},
+	{"CHEQOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("!=")}},
+	{"CHEQOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("eq")}},
+	{"CHEQOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("ne")}},
+	{"NCEQOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("<=>")}},
+	{"NCEQOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("~~")}},
+	{"NCEQOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("cmp")}},
+	{"CHRELOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("<")}},
+	{"CHRELOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(">")}},
+	{"CHRELOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("<=")}},
+	{"CHRELOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(">=")}},
+	{"CHRELOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("lt")}},
+	{"CHRELOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("gt")}},
+	{"CHRELOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("le")}},
+	{"CHRELOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("ge")}},
+	{"NCRELOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("isa")}},
+	{"SHIFTOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("<<")}},
+	{"SHIFTOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(">>")}},
+	{"MATCHOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("=~")}},
+	{"MATCHOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("!~")}},
+	{"PERLY_EXCLAMATION_MARK", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("!")}},
+	{"PERLY_TILDE", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("~")}},
+	{"PERLY_TILDE", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("~.")}},
+	{"REFGEN", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("\\")}},
+	{"PREINC", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("++")}},
+	{"PREDEC", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("--")}},
+	{"POSTINC", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("++"), Completes: true}},
+	{"POSTDEC", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("--"), Completes: true}},
+}
+
 // perlyClasses are the token classes, each declared by the terminal it admits and so
 // unmoved by a rule added or removed. One placeholder comment per token perly.y
 // declares (%token, %left, %right, %nonassoc) that is lexed, in the order it first
@@ -926,7 +1069,8 @@ var CastTerminals = map[string]string{
 // the PLUGIN_* terminals, whose classes init derives, and the precedence-only PREC_LOW and UMINUS need none). A
 // blank line separates neighbours, so two families' edits merge cleanly. A family
 // replaces its terminals' comments with `{"TERMINAL", TokenClass{...}},`: the same
-// terminal may be declared more than once, and the classes matching a token union.
+// terminal may be declared more than once, and the classes matching a token union. The operators CORE.tpm declares keep
+// a placeholder here, their classes being perlyOperatorClasses'.
 var perlyClasses = []ClassDecl{
 	{"PERLY_AMPERSAND", TokenClass{Kind: ptr(lexer.FuncSigil)}},
 	{"PERLY_AMPERSAND", TokenClass{Kind: ptr(lexer.Variable), Text: ptr("&*"), Prev1: &arrow}},
@@ -973,8 +1117,7 @@ var perlyClasses = []ClassDecl{
 
 	{"PERLY_BRACKET_CLOSE", TokenClass{Kind: ptr(lexer.CloseBracket), Text: ptr("]"), Completes: true}},
 
-	{"PERLY_COMMA", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(",")}},
-	{"PERLY_COMMA", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("=>")}},
+	// PERLY_COMMA
 
 	// A variable that is no plain name (`$::e`, `$1`, `$^W`, `$'`, `$_`) is not a catch variable: the action of
 	// perly.y:815 declares it with my and refuses it, so two tokens after catch it is no scalar.
@@ -998,7 +1141,7 @@ var perlyClasses = []ClassDecl{
 
 	{"PERLY_EQUAL_SIGN", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("=")}},
 
-	{"PERLY_MINUS", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-")}},
+	// PERLY_MINUS
 
 	{"PERLY_PERCENT_SIGN", TokenClass{Kind: ptr(lexer.Variable), Prefix: ptr(byte('%')), NotPrev1: afterArrow, Completes: true}},
 	{"PERLY_PERCENT_SIGN", TokenClass{Kind: ptr(lexer.Variable), Text: ptr("%"), Prev1: &arrow}},
@@ -1006,7 +1149,7 @@ var perlyClasses = []ClassDecl{
 	{"CAST_PERCENT_SIGN", TokenClass{Kind: ptr(lexer.DerefSigil), Text: ptr("%")}},
 	{"CAST_PERCENT_SIGN", TokenClass{Kind: ptr(lexer.Variable), Text: ptr("%*"), Prev1: &arrow}},
 
-	{"PERLY_PLUS", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("+")}},
+	// PERLY_PLUS
 
 	{"PERLY_SEMICOLON", TokenClass{Kind: ptr(lexer.Semicolon)}},
 
@@ -1289,8 +1432,7 @@ var perlyClasses = []ClassDecl{
 	{"LOOPEX", TokenClass{Kind: ptr(lexer.Word), Text: ptr("next")}},
 	{"LOOPEX", TokenClass{Kind: ptr(lexer.Word), Text: ptr("redo")}},
 
-	{"DOTDOT", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("..")}},
-	{"DOTDOT", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("...")}},
+	// DOTDOT
 
 	// yyl_dot at XSTATE; elsewhere the same three dots are DOTDOT, and where a statement may start is the grammar's to say.
 	{"YADAYADA", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("...")}},
@@ -1590,33 +1732,6 @@ var perlyClasses = []ClassDecl{
 	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("umask"), NotNext: nextNotParen}},
 	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("eval"), NotNext: nextNotParen}},
 	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("evalbytes"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-r")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-w")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-x")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-o")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-R")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-W")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-X")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-O")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-e")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-z")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-s")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-f")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-d")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-l")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-p")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-S")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-u")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-g")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-k")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-b")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-c")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-t")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-T")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-B")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-M")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-A")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-C")}},
 
 	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("return")}},
 	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("accept"), NotNext: nextNotParen}},
@@ -1710,15 +1825,11 @@ var perlyClasses = []ClassDecl{
 	{"BLKLSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("all"), NotNext: nextNotParen}},
 	{"BLKLSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("any"), NotNext: nextNotParen}},
 
-	{"POWOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("**")}},
+	// POWOP
 
-	{"MULOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("*")}},
-	{"MULOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("/")}},
-	{"MULOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("%")}},
+	// MULOP
 
-	{"ADDOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("+")}},
-	{"ADDOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-")}},
-	{"ADDOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(".")}},
+	// ADDOP
 
 	{"DOLSHARP", TokenClass{Kind: ptr(lexer.Variable), Prefix: ptr(byte('#')), NotPrev1: afterArrow, Completes: true}},
 	{"DOLSHARP", TokenClass{Kind: ptr(lexer.Variable), Text: ptr("$#*"), Prev1: &arrow}},
@@ -1750,34 +1861,13 @@ var perlyClasses = []ClassDecl{
 
 	{"PHASER", TokenClass{Kind: ptr(lexer.Word), Text: ptr("ADJUST")}}, // PHASERBLOCK(KEY_ADJUST), toke.c:8331
 
-	{"OROP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("or"), NotNext: nextNotFat}},
-	{"OROP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("xor"), NotNext: nextNotFat}},
+	// OROP
 
-	{"ANDOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("and"), NotNext: nextNotFat}},
+	// ANDOP
 
-	{"NOTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("not"), NotNext: nextNotParen}},
+	// NOTOP
 
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("**=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("+=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(".=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("*=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("/=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("%=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("&=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("|=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("^=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("<<=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(">>=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("&&=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("||=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("//=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("&.=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("|.=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("^.=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("^^=")}}, // toke.c yyl_caret: OP_XOR, toke.c:6436-6439
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("x=")}},
+	// ASSIGNOP
 
 	{"PERLY_QUESTION_MARK", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("?")}},
 
@@ -1796,61 +1886,41 @@ var perlyClasses = []ClassDecl{
 	{"PERLY_COLON", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(":"), Prev1: &Neighbour{Kind: lexer.Variable, Array: true}, NotPrev2: declarators}},
 	{"PERLY_COLON", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(":"), Prev1: &Neighbour{Kind: lexer.Variable, Array: true}, NotNextIdent: true}},
 
-	{"OROR", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("||")}},
-	{"OROR", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("^^")}}, // toke.c yyl_caret: OP_XOR
+	// OROR
 
-	{"DORDOR", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("//")}},
+	// DORDOR
 
-	{"ANDAND", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("&&")}},
+	// ANDAND
 
-	{"BITOROP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("|")}},
-	{"BITOROP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("^")}},
-	{"BITOROP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("|.")}},
-	{"BITOROP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("^.")}},
+	// BITOROP
 
-	{"BITANDOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("&")}},
-	{"BITANDOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("&.")}},
+	// BITANDOP
 
-	{"CHEQOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("==")}},
-	{"CHEQOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("!=")}},
-	{"CHEQOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("eq")}},
-	{"CHEQOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("ne")}},
+	// CHEQOP
 
-	{"NCEQOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("<=>")}},
-	{"NCEQOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("~~")}},
-	{"NCEQOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("cmp")}},
+	// NCEQOP
 
-	{"CHRELOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("<")}},
-	{"CHRELOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(">")}},
-	{"CHRELOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("<=")}},
-	{"CHRELOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(">=")}},
-	{"CHRELOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("lt")}},
-	{"CHRELOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("gt")}},
-	{"CHRELOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("le")}},
-	{"CHRELOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("ge")}},
+	// CHRELOP
 
-	{"NCRELOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("isa")}},
+	// NCRELOP
 
-	{"SHIFTOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("<<")}},
-	{"SHIFTOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(">>")}},
+	// SHIFTOP
 
-	{"MATCHOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("=~")}},
-	{"MATCHOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("!~")}},
+	// MATCHOP
 
-	{"PERLY_EXCLAMATION_MARK", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("!")}},
+	// PERLY_EXCLAMATION_MARK
 
-	{"PERLY_TILDE", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("~")}},
-	{"PERLY_TILDE", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("~.")}},
+	// PERLY_TILDE
 
-	{"REFGEN", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("\\")}},
+	// REFGEN
 
-	{"PREINC", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("++")}},
+	// PREINC
 
-	{"PREDEC", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("--")}},
+	// PREDEC
 
-	{"POSTINC", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("++"), Completes: true}},
+	// POSTINC
 
-	{"POSTDEC", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("--"), Completes: true}},
+	// POSTDEC
 
 	// POSTJOIN
 
@@ -1877,7 +1947,24 @@ var xrefListOperators = []string{"print", "printf", "say", "sort", "map", "grep"
 // with & or after * (the same, and yyl_star's scan_ident), whatever they spell. The named, list and filetest operators wait for a term, so
 // x after them is a word, as after a comma or an operator.
 func init() {
-	perlyClasses = addStatementWords(perlyClasses) // before x: the words complete a term as any word does
+	perlyBaseClasses = perlyClasses
+	perlyClasses = finishClasses(slices.Concat(perlyClasses, perlyOperatorClasses))
+}
+
+// perlyBaseClasses are perlyClasses as declared, before finishClasses: the classes GenerateCORE keeps.
+var perlyBaseClasses []ClassDecl
+
+// finishClasses is classes with what init derives from them: the statement words, x's classes and a library operator's,
+// limitBlockBrace's and cutBeforeFatComma's cuts and the version classes. It is applied to the hand-kept classes and to
+// GenerateCORE's alike, so the two differ only where their operator classes do.
+func finishClasses(classes []ClassDecl) []ClassDecl {
+	// toke.c's KEY_x reads x as the repetition operator only where an operator is expected (toke.c:9209-9219), which
+	// the x classes below say neighbour by neighbour, so the bare class CORE.tpm's `x :infix(MUL)` derives gives way to
+	// them.
+	classes = slices.DeleteFunc(slices.Clone(classes), func(d ClassDecl) bool {
+		return reflect.DeepEqual(d.Key, TokenClass{Kind: ptr(lexer.Word), Text: ptr("x")})
+	})
+	classes = addStatementWords(classes) // before x: the words complete a term as any word does
 	// An x class has its neighbour either right before it (prev2 false) or two back.
 	type repeat struct {
 		n     Neighbour
@@ -1888,14 +1975,14 @@ func init() {
 	// identifier, so cannot be a word plugin (x=, an operator internal/lexer lexes as a word). An identifier a class
 	// names (CORE) keeps the reading: yyl_keylookup asks the plugin about it.
 	named := lexer.Keywords()
-	for _, d := range perlyClasses {
+	for _, d := range classes {
 		if k := d.Key; k.Kind != nil && *k.Kind == lexer.Word && k.Text != nil && strings.ContainsFunc(*k.Text, notIdent) {
 			named = append(named, *k.Text)
 		}
 	}
 	slices.Sort(named)
 	named = slices.Compact(named)
-	for _, d := range perlyClasses {
+	for _, d := range classes {
 		c := d.Key
 		if !c.Completes {
 			continue
@@ -1922,7 +2009,7 @@ func init() {
 			}
 			seen[key] = true
 		}
-		perlyClasses = append(perlyClasses, ClassDecl{"MULOP", x})
+		classes = append(classes, ClassDecl{"MULOP", x})
 		// Where x is the operator any word no class names may be a library's infix operator, which toke.c reads as
 		// the PLUGIN_* terminal of its level (yyl_keylookup, toke.c:9364-9386); resolve keeps the one in scope.
 		// shortcut: a library operator spelled as a keyword reads as the keyword, where toke.c asks the plugin first:
@@ -1934,7 +2021,7 @@ func init() {
 		w := x
 		w.Text, w.NotText, w.NotNext = nil, named, []Neighbour{fatComma}
 		for _, l := range plugopLevels {
-			perlyClasses = append(perlyClasses, ClassDecl{l.terminal, w})
+			classes = append(classes, ClassDecl{l.terminal, w})
 		}
 		// After a term toke.c's yyl_ampersand reads & as the bitwise and (PL_expect == XOPERATOR, BAop(OP_BIT_AND)),
 		// where internal/lexer emits the & after a word as a sub's sigil: after a word no class names, which scope
@@ -1944,12 +2031,12 @@ func init() {
 		if n := x.Prev1; n != nil && n.Kind == lexer.Word && n.Text == OtherWord {
 			amp := x
 			amp.Kind, amp.Text = ptr(lexer.FuncSigil), nil
-			perlyClasses = append(perlyClasses, ClassDecl{"BITANDOP", amp})
+			classes = append(classes, ClassDecl{"BITANDOP", amp})
 		}
 	}
 	// An operator no class names may be a library's symbolic infix operator (yyl_try, toke.c:9467-9492), anywhere.
 	var core []string
-	for _, d := range perlyClasses {
+	for _, d := range classes {
 		if k := d.Key; k.Kind != nil && *k.Kind == lexer.Operator && k.Text != nil {
 			core = append(core, *k.Text)
 		}
@@ -1957,12 +2044,12 @@ func init() {
 	slices.Sort(core)
 	core = slices.Compact(core)
 	for _, l := range plugopLevels {
-		perlyClasses = append(perlyClasses, ClassDecl{l.terminal, TokenClass{Kind: ptr(lexer.Operator), NotText: core}})
+		classes = append(classes, ClassDecl{l.terminal, TokenClass{Kind: ptr(lexer.Operator), NotText: core}})
 	}
-	perlyClasses = addStatementX(perlyClasses) // after x's MULOP: these complete a term the word x's BAREWORD already completes
-	limitBlockBrace(perlyClasses)
-	perlyClasses = cutBeforeFatComma(perlyClasses)
-	addVersions() // after x and the cut: neither applies to the version classes
+	classes = addStatementX(classes) // after x's MULOP: these complete a term the word x's BAREWORD already completes
+	limitBlockBrace(classes)
+	classes = cutBeforeFatComma(classes)
+	return addVersions(classes) // after x and the cut: neither applies to the version classes
 }
 
 // statementWords are the keywords toke.c reads as a sub's name only where a statement starts, and as any other word

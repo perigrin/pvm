@@ -28,6 +28,15 @@ func needsClass(terminal string) bool {
 // Committed is the grammar perly.go holds, its terminals the symbols no rule
 // defines, and the reference list its citations are held to.
 func Committed() (*Grammar, []Entry, error) {
+	levels, err := ParseLevels(perlyPrecedence)
+	if err != nil {
+		return nil, nil, err
+	}
+	return grammarWith(perlyClasses, levels)
+}
+
+// grammarWith is perly.go's rules, refused rules and reference list with classes and levels.
+func grammarWith(classes []ClassDecl, levels []Level) (*Grammar, []Entry, error) {
 	rules, err := ParseRules(perlyRules)
 	if err != nil {
 		return nil, nil, err
@@ -36,15 +45,11 @@ func Committed() (*Grammar, []Entry, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	levels, err := ParseLevels(perlyPrecedence)
-	if err != nil {
-		return nil, nil, err
-	}
 	ledger, err := ParseEntries(ledgerText, true)
 	if err != nil {
 		return nil, nil, err
 	}
-	g := &Grammar{G1: rules, Classes: perlyClasses, Levels: levels}
+	g := &Grammar{G1: rules, Classes: classes, Levels: levels}
 	for _, l := range levels {
 		g.Prec = append(g.Prec, l.Tokens...)
 	}

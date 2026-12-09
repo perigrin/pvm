@@ -6,7 +6,7 @@ chart-ratchet: chart-accepted-both-refused 0
 chart-ratchet: lex-unmapped 9
 chart-ratchet: tdt-aligned 0.9943
 chart-ratchet: tdt-mismatch 0
-chart-ratchet: tdt-unseen 2967
+chart-ratchet: tdt-unseen 2970
 chart-ratchet: terminals-per-token 1.189
 chart-ratchet: tdt-unseen-unlisted 0
 chart-ratchet: tdt-unaligned-unlisted 0
