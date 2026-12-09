@@ -24,7 +24,7 @@
 %left MATCHOP # perly.y:174
 %right PERLY_EXCLAMATION_MARK PERLY_TILDE UMINUS REFGEN # perly.y:175
 %right POWOP PLUGIN_POW_OP # perly.y:176
-%nonassoc PREINC PREDEC POSTINC POSTDEC # perly.y:177, fitted: POSTJOIN is left out: its one rule, perly.y:1512, is excluded interpolation-only, and the generator refuses a precedence token no rule uses
+%nonassoc PREINC PREDEC POSTINC POSTDEC POSTJOIN # perly.y:177
 %nonassoc PLUGIN_HIGH_OP # perly.y:178
 %left ARROW # perly.y:179
 %nonassoc PERLY_PAREN_CLOSE # perly.y:180

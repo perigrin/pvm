@@ -1537,6 +1537,8 @@ func IsFeatureKeyword(word string) bool { return slices.Contains(featureKeywords
 
 // featureReadings are the terminals the feature keywords' own classes in the committed derivation give them. Computed
 // once, not by finishClasses, which every derivation's Grammar runs, concurrently in the tests.
+// A grammar built from another derivation (tpm.ReadFactsWith) gets the committed answer: the fixed point moves only
+// levels, never a feature keyword's classes.
 var featureReadings = sync.OnceValue(func() map[string]bool {
 	d, err := CommittedDerivation()
 	if err != nil {

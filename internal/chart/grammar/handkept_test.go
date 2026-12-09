@@ -120,6 +120,9 @@ func TestAnyAllDerivedBLKLSTOP(t *testing.T) {
 
 // TestFeatureReadingsFromCommittedDerivation: the terminals a feature keyword's own class gives it are those the
 // hand-kept lists gave before the swap (observed at babaa1d2), now read from the committed derivation, and no other.
+// The list is a pin, not derived: the only derivation of it is FeatureReading's own, which the test would restate. When a
+// CORE.tpm edit changes a feature keyword's builtin class, this test reports the new set; review it and edit the list in
+// the commit that regenerates the derivation.
 func TestFeatureReadingsFromCommittedDerivation(t *testing.T) {
 	want := []string{"BLKLSTOP", "FUNC", "FUNC0", "FUNC0OP", "FUNC1", "KW_CATCH", "KW_CLASS", "KW_DEFAULT", "KW_DEFER",
 		"KW_FIELD", "KW_FINALLY", "KW_GIVEN", "KW_METHOD_anon", "KW_METHOD_named", "KW_MY", "KW_TRY", "KW_WHEN", "PHASER", "UNIOP"}

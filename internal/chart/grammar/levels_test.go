@@ -129,8 +129,10 @@ func TestPrecedenceCitations(t *testing.T) {
 	if len(levels) != 32 {
 		t.Errorf("the grammar has %d levels, perly.y:150-182 has 32", len(levels))
 	}
-	// The levels are generated from CORE.tpm and cite no perly.y line; the sync test holds them to perly.y's
-	// (testdata/perly/precedence.txt). Here each %prec token must be one a level holds.
+	// The levels are generated from CORE.tpm and cite no perly.y line; the sync test holds them to perly.y's, the
+	// oracle testdata/perly/precedence.txt, whose lines are held here to perly.y:150-182. Each %prec token must be one
+	// a generated level holds.
+	checkPerlyPrecedenceCites(t, "testdata/perly/precedence.txt")
 	declared := map[string]bool{}
 	for _, l := range levels {
 		for _, tok := range l.Tokens {
@@ -190,4 +192,32 @@ func committedLevels() ([]Level, error) {
 		return nil, err
 	}
 	return g.Levels, nil
+}
+
+// checkPerlyPrecedenceCites holds the perly.y oracle's precedence lines to perly.y: 32 levels, each citing its own line
+// of perly.y:150-182, in order, so 32 increasing citations skip the blank 152.
+func checkPerlyPrecedenceCites(t *testing.T, path string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	levels, err := ParseLevels(string(data))
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	if len(levels) != 32 {
+		t.Errorf("%s declares %d levels, perly.y:150-182 has 32", path, len(levels))
+	}
+	prev := 0
+	for _, l := range levels {
+		line, _, _ := parseCite(l.Cite)
+		if line < 150 || line > 182 {
+			t.Errorf("%s: level %d cites %s, outside perly.y:150-182", path, l.N, l.Cite)
+		}
+		if line <= prev || line == 152 {
+			t.Errorf("%s: level %d cites perly.y:%d after perly.y:%d: citations must increase and skip the blank 152", path, l.N, line, prev)
+		}
+		prev = line
+	}
 }
