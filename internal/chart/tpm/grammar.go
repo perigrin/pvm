@@ -6,7 +6,8 @@
 // grammar.Committed() and the rules and alternatives below, none of perly's edited. Perly's classes, levels, rule
 // precedences and refused rules are the committed derivation's, through its loader (§2.2, row 2); the reader never
 // calls the generator that derives them from CORE.tpm. Precedence is given explicitly, perly's, so a signature default groups as the
-// same expression does in code, and the token mapping is lex.MapTyped's.
+// same expression does in code, and the token mapping is lex.MapTyped's. The extended grammar's tables and judged
+// recognizer are built by make chart-tables (EmbeddedFiles) and loaded at start-up (§2.3).
 package tpm
 
 import (
@@ -132,15 +133,76 @@ type tpmGrammar struct {
 	perly int
 }
 
-// built is the extended grammar over perly's rules with the committed derivation, through its loader (M1a amendment
-// §2.2, row 2): never with the generator that derives the derivation from CORE.tpm.
-var built = sync.OnceValues(func() (*tpmGrammar, error) {
+// built is the extended grammar at start-up (startup), once per process.
+var built = sync.OnceValues(startup)
+
+// startup is the extended grammar loaded from what make chart-tables embedded (amendment §2.3), over perly's rules
+// with the embedded copy of the committed derivation (§2.2, row 3): it builds nothing from either grammar.
+func startup() (*tpmGrammar, error) {
+	tables, err := grammar.Embedded(grammar.EmbeddedTPMTablesFile)
+	if err != nil {
+		return nil, err
+	}
+	judged, err := grammar.Embedded(grammar.EmbeddedTPMJudgedFile)
+	if err != nil {
+		return nil, err
+	}
+	return load(tables, judged)
+}
+
+// load is the extended grammar over perly's rules with the committed derivation, its tables and its judged
+// recognizer's derivation loaded from tables and judged, the embedded files' data: nothing is built from either
+// grammar. A truncated or corrupt file is an error, and the grammar is never built in its place (§2.2, "Recovery").
+func load(tables, judged []byte) (*tpmGrammar, error) {
 	d, err := grammar.CommittedDerivation()
 	if err != nil {
 		return nil, err
 	}
-	return buildWith(d)
-})
+	perly, _, err := d.Grammar()
+	if err != nil {
+		return nil, err
+	}
+	tab, err := grammar.DecodeTables(grammar.EmbeddedTPMTablesFile, tables)
+	if err != nil {
+		return nil, err
+	}
+	p, err := recognize.DecodeJudged(tab, grammar.EmbeddedTPMJudgedFile, judged)
+	if err != nil {
+		return nil, err
+	}
+	rec, err := recognize.NewJudged(tab, p, recognize.Options{})
+	if err != nil {
+		return nil, err
+	}
+	return &tpmGrammar{g: extend(perly), tab: tab, prec: p, rec: rec, perly: len(perly.G1)}, nil
+}
+
+// EmbeddedFiles is the extended grammar built with the derivation d as start-up loads it (amendment §2.3): its tables
+// and its judged recognizer's derivation, which make chart-tables writes beside perly's.
+func EmbeddedFiles(d *grammar.Derivation) ([]grammar.TableFile, error) {
+	g, err := buildWith(d)
+	if err != nil {
+		return nil, err
+	}
+	tables, err := grammar.EncodeTables(g.tab)
+	if err != nil {
+		return nil, err
+	}
+	judged, err := recognize.EncodeJudged(g.rec)
+	if err != nil {
+		return nil, err
+	}
+	return []grammar.TableFile{{Name: grammar.EmbeddedTPMTablesFile, Data: tables}, {Name: grammar.EmbeddedTPMJudgedFile, Data: judged}}, nil
+}
+
+// extend is perly's grammar with the declarations' rules, terminals and classes added.
+func extend(perly *grammar.Grammar) *grammar.Grammar {
+	g := *perly
+	g.G1 = append(slices.Clone(perly.G1), addedRules()...)
+	g.G0 = append(slices.Clone(perly.G0), grammar.Rule{LHS: "KW_MULTI"}, grammar.Rule{LHS: "WORD"})
+	g.Classes = append(slices.Clone(perly.Classes), declarationClasses...)
+	return &g
+}
 
 // buildWith builds the extended grammar over perly's rules with the derivation d's classes, levels, rule
 // precedences and refused rules, in place of the committed ones.
@@ -158,15 +220,12 @@ func buildWith(d *grammar.Derivation) (*tpmGrammar, error) {
 // takes its last terminal's level, bison's default), and a judged recognizer, which refuses a grammar
 // prectab.Feasible refuses.
 func build(perly *grammar.Grammar) (*tpmGrammar, error) {
-	g := *perly
-	g.G1 = append(slices.Clone(perly.G1), addedRules()...)
-	g.G0 = append(slices.Clone(perly.G0), grammar.Rule{LHS: "KW_MULTI"}, grammar.Rule{LHS: "WORD"})
-	g.Classes = append(slices.Clone(perly.Classes), declarationClasses...)
-	tab, err := grammar.BuildTables(&g)
+	g := extend(perly)
+	tab, err := grammar.BuildTables(g)
 	if err != nil {
 		return nil, err
 	}
-	if err := grammar.RefuseUncited(&g, tab); err != nil {
+	if err := grammar.RefuseUncited(g, tab); err != nil {
 		return nil, err
 	}
 	classes, err := g.ResolveClasses(tab)
@@ -191,7 +250,7 @@ func build(perly *grammar.Grammar) (*tpmGrammar, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &tpmGrammar{g: &g, tab: tab, prec: p, rec: rec, perly: len(perly.G1)}, nil
+	return &tpmGrammar{g: g, tab: tab, prec: p, rec: rec, perly: len(perly.G1)}, nil
 }
 
 // sym is the name of tab's symbol id.

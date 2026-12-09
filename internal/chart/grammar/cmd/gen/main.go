@@ -38,7 +38,12 @@ func generate(core []byte, dir string, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "chart-tables: %v\n", err)
 		return 1
 	}
-	return run(g, ref, dir, stderr, grammar.TableFile{Name: grammar.DerivationFile, Data: d.Text()})
+	embedded, err := tpm.EmbeddedFiles(d)
+	if err != nil {
+		fmt.Fprintf(stderr, "chart-tables: %v\n", err)
+		return 1
+	}
+	return run(g, ref, dir, stderr, append(embedded, grammar.TableFile{Name: grammar.DerivationFile, Data: d.Text()})...)
 }
 
 func derive(core []byte) (*grammar.Grammar, []grammar.Entry, *grammar.Derivation, error) {

@@ -1,11 +1,12 @@
 // ABOUTME: The tables embedded at build (M1a §4.3): what Generate builds, written by make chart-tables and loaded at start-up.
-// ABOUTME: Each file is gob under a SHA-256 seal, so a truncated or corrupt one fails its load and nothing is built in its place.
+// ABOUTME: Each file is deflated gob under a SHA-256 seal, so a truncated or corrupt one fails its load and nothing is built in its place.
 
 package grammar
 
 import (
 	"bytes"
 	"cmp"
+	"compress/flate"
 	"crypto/sha256"
 	"embed"
 	"encoding/gob"
@@ -37,19 +38,28 @@ func Embedded(name string) ([]byte, error) {
 	return data, nil
 }
 
-// Seal is v as an embedded file holds it: the SHA-256 of v's gob encoding, then the encoding. The encoding of one
-// value is the same bytes every time, so a file written from a fresh build can be compared with the embedded one.
+// Seal is v as an embedded file holds it: v's gob encoding, deflated, after the SHA-256 of what follows it.
 func Seal(v any) ([]byte, error) {
 	var b bytes.Buffer
-	if err := gob.NewEncoder(&b).Encode(v); err != nil {
+	b.Write(make([]byte, sha256.Size))
+	z, err := flate.NewWriter(&b, flate.BestCompression)
+	if err != nil {
 		return nil, err
 	}
-	sum := sha256.Sum256(b.Bytes())
-	return append(sum[:], b.Bytes()...), nil
+	if err := gob.NewEncoder(z).Encode(v); err != nil {
+		return nil, err
+	}
+	if err := z.Close(); err != nil {
+		return nil, err
+	}
+	data := b.Bytes()
+	sum := sha256.Sum256(data[sha256.Size:])
+	copy(data, sum[:])
+	return data, nil
 }
 
 // Unseal decodes the embedded file name's data, Seal's, into v. Data shorter than its seal, or whose seal does not
-// match it, is truncated or corrupt, and so is data gob cannot decode: each is an error naming the file.
+// match it, is truncated or corrupt, and so is data that does not inflate and decode: each is an error naming the file.
 func Unseal(name string, data []byte, v any) error {
 	corrupt := func(why string) error {
 		return fmt.Errorf("the embedded %s is truncated or corrupt (run make chart-tables): %s", name, why)
@@ -60,7 +70,7 @@ func Unseal(name string, data []byte, v any) error {
 	if sum := sha256.Sum256(data[sha256.Size:]); !bytes.Equal(sum[:], data[:sha256.Size]) {
 		return corrupt("its seal does not match its content")
 	}
-	if err := gob.NewDecoder(bytes.NewReader(data[sha256.Size:])).Decode(v); err != nil {
+	if err := gob.NewDecoder(flate.NewReader(bytes.NewReader(data[sha256.Size:]))).Decode(v); err != nil {
 		return corrupt(err.Error())
 	}
 	return nil
