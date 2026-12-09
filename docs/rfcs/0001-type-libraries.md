@@ -152,7 +152,8 @@ is therefore `sub + :infix (Num $x, Num $y) Num;`.
 ### Typed Perl, in `.tpm` only (*Implemented*, a3c0200c, 3247bd4a, 26f0f472, b695e2b4, 0cfefff4, acc10ef3, 5a22ba3b, d2094988)
 
 The syntax of `.tpm` files is **typed Perl** (perigrin): Perl whose
-declarations carry types. The full form of a declaration is
+declarations carry types. A `.tpm` file holds declarations only (amended
+2026-12-08, "Amendments"). The full form of a declaration is
 
 ```perl
 sub NAME :attributes (Type $var, ...) Type;
@@ -250,9 +251,16 @@ the interpreter, not a dialect of its own. A construct no Perl-level sub
 can have (the invocant colon) is still declarable for a library,
 because a keyword plugin can build what a sub cannot.
 
+Since 2026-12-08, two things are excepted from that: the next paragraph
+names them, and "Amendments" records the second.
+
 A library's `.tpm` is held to `CORE.tpm`'s rules, and its errors name
-the module. The one difference is the operator classes coined for
-`CORE.tpm` (see "Operator declarations"), which a library may not name.
+the module. Two things are `CORE.tpm`'s alone, each refused in a library
+with a reason (perigrin, 2026-12-08, "CORE.tpm only (Recommended)"): the
+class names `CORE.tpm` coined for perly's classes, `BITAND`, `BITOR`,
+`SHIFT`, `RANGE` and `COMMA` (see "Operator declarations"), and
+`nonassoc` stated in a level that chains (see "Precedence is a relation
+between operators").
 A sub a library exports is imported with its typed signatures.
 
 Typed Perl is meant to outlive pvm's parser: Chalk is to read the same
@@ -504,8 +512,8 @@ operand flattening too; `(1, (2, 3))` is 3 elements; and `my $x = (4,
 5)` is 5, with a "Useless use of a constant" warning. So `,` is
 
 ```perl
-multi sub , :infix :looser(=) :assoc(left) (List @l, List @r) List;   # list context: append
-multi sub , :infix (Scalar $l, Scalar $r) Scalar;                     # scalar context: the right
+multi sub , :infix(COMMA) :looser(=) :assoc(left) (List @l, List @r) List;   # list context: append
+multi sub , :infix(COMMA) (Scalar $l, Scalar $r) Scalar;                     # scalar context: the right
 ```
 
 `x` is one for the same reason: its list candidate's left operand is a
@@ -605,12 +613,16 @@ same spelling.
 
 XS::Parse::Infix classes no operator at the levels of `&`, of `|` and
 `^`, or of `<<` and `>>` (perigrin, 2026-10-06), nor at that of `..`
-and `...`. Those levels have no class: they are named by their
-operators, and their lines state their relations (see "Precedence is a
-relation between operators") -- `sub & :infix :tighter(|)
-:assoc(left)`, `sub ^ :infix :equiv(|)` -- so only XS::Parse::Infix's
-own class names are spellable in `:infix(CLASS)`, and a library naming
-another is in error. XS::Parse::Infix is an influence, not a limitation
+and `...`. Nor does it class one at the level of `,` and `=>`.
+`CORE.tpm` names those levels with class names of its own, its
+spelling of perly's classes: `BITAND`, `BITOR`, `SHIFT`, `RANGE` and
+`COMMA` (perigrin, 2026-12-06, "Add the facts to CORE.tpm
+(Recommended)"), as in `sub & :infix(BITAND) :tighter(|)
+:assoc(left)` and `sub ^ :infix(BITOR)`. Those five are `CORE.tpm`'s
+only (perigrin, 2026-12-08, "CORE.tpm only (Recommended)"): a library
+`.tpm` names only XS::Parse::Infix's own class names in
+`:infix(CLASS)`, and one naming any of the five is refused with a
+reason naming the class. XS::Parse::Infix is an influence, not a limitation
 (perigrin, 2026-10-08): a library's infix operator may take any level
 its relations give, `:equiv` of any operator, those levels included
 (`sub ⊕ :infix :equiv(&)` binds as `&`), or a level of its own between
@@ -662,8 +674,8 @@ parameter's type says what the operand becomes. `=>` is the comma whose
 left operand is one:
 
 ```perl
-multi sub => :infix :equiv(,) (List @lhs :bareword, List @rhs) List;
-multi sub => :infix :equiv(,) (Scalar $lhs :bareword, Scalar $rhs) Scalar;
+multi sub => :infix(COMMA) (List @lhs :bareword, List @rhs) List;
+multi sub => :infix(COMMA) (Scalar $lhs :bareword, Scalar $rhs) Scalar;
 ```
 
 The hint applies only when a word is there. Any other left operand is
@@ -683,7 +695,7 @@ is lexed with them, so `s => 1` is the word `s` and not a substitution
 and `-e => 1` the word `-e` and not a file test, and `CORE.tpm` itself
 is lexed with the lexer's own list, which a test holds to `CORE.tpm`'s
 (TestFatCommaAutoquotes, TestLexerBarewordOperatorsAreCores). Elsewhere
-the parser treats `=>` as the comma it is `:equiv` to.
+the parser treats `=>` as the comma whose class, `COMMA`, it shares.
 
 ### Precedence is a relation between operators (*Implemented*, 04a6ca62, b2750dd0, 5f2311c7, 2119cf83, 02fcb424, b8aef969)
 
@@ -724,14 +736,25 @@ sub ⊕ :infix :tighter(+) :looser(*) :assoc(left) (Num $x, Num $y) Num;
 
 - `:tighter(OP)` and `:looser(OP)` order the operator's level against
   another operator's; `:equiv(OP)` puts it in that operator's level,
-  whose associativity it takes.
+  whose associativity it takes, save that in a chaining level it may
+  state `nonassoc` (below).
 - `:assoc(...)` is perlop's: `left`, `right`, `nonassoc`, `chained`
-  (`<` `<=` ...) or `chain_na` (`==` `!=` ...). A level states it once.
+  (`<` `<=` ...) or `chain_na` (`==` `!=` ...). A level states it once,
+  with one exception (amended 2026-12-08, "Amendments"): an operator in
+  a chaining level, `chained` or `chain_na`, may state `nonassoc`, and it
+  then chains with nothing at that level, itself included, and keeps
+  the level's precedence. `==`'s `chain_na` level holds `<=>`, `cmp`
+  and `~~` so, and `<`'s `chained` level holds `isa`: perly.y's `NCEQOP`
+  beside `CHEQOP` and `NCRELOP` beside `CHRELOP`. The exception is
+  `CORE.tpm`'s: a library `.tpm` stating `nonassoc` in a chaining level
+  is refused with a reason naming the operator.
 - XS::Parse::Infix's classes remain a spelling of a level:
   `:infix(ADD)` is `:infix :equiv(+)`, so a library writes the class it
-  registers with. Levels XS::Parse::Infix does not class (`&`, `|`
-  and `^`, `<<` and `>>`, `..` and `...`) need no name of their own:
-  they are named by their operators.
+  registers with. `CORE.tpm`'s own `BITAND`, `BITOR`, `SHIFT`, `RANGE`
+  and `COMMA` spell the levels XS::Parse::Infix does not class (`&`,
+  `|` and `^`, `<<` and `>>`, `..` and `...`, `,` and `=>`) the same
+  way, and only `CORE.tpm` names them; a library reaches those levels
+  by relation, `:equiv(&)`.
 - A `:prefix` operator relates the same way: `not` states that it is
   tighter than `and`, and `!` that it is tighter than `=~`.
 - **A named operator's level is derived, not stated** (perigrin,
@@ -1203,6 +1226,51 @@ Resolving imports by reading module source made the T1 ratchet re-read
 Test::More's imports for every file, and it outgrew `go test`'s
 ten-minute timeout. A `parse.Session` reads each module once per set of
 search directories. The T1 ratchet went from 241 seconds to 4.
+
+## Amendments
+
+### 2026-12-08: a `.tpm` file holds declarations only (*Implemented*, 0d5daab5)
+
+A `.tpm` file holds declarations only, read by the chart's Perl grammar
+extended with types, until `.tpm` files may hold other statements. The
+declarations are the four statement forms the shipped files use, `sub`,
+`multi sub`, `package` and `our`, with typed signatures and returns,
+attributes and subs named by operator spelling; a file holding any other
+statement is refused. This is true of every `.tpm` file the chart
+reads, `CORE.tpm` and a library's alike. The grammar is not a subset:
+it is perly's, with the declaration forms added as rules, so a
+signature default is parsed as the same expression is in a `.pl` file.
+Only a file's extent is narrower than "typed Perl" says. `CORE.tpm` is
+read with perly's classes and precedence in their committed form, never
+with the generator that derives them from it.
+
+This amends the M1a decision,
+`docs/plans/2026-12-06-chart-m1a-declarations-design.md` (§4.1, §7), as
+its own amendment replaces those sections:
+`docs/plans/2026-12-08-chart-m1a-tpm-grammar-amendment.md` (§2.4, §2.5;
+perigrin, "Switch: extend perly (Recommended)").
+
+### 2026-12-08: what `CORE.tpm`'s file tests and `isa` added (*Implemented*, b9889be4, 6078329a)
+
+Two `CORE.tpm` edits under M1a §5.3 (perigrin, "Add the facts to
+CORE.tpm (Recommended)") changed what a `.tpm` says and how its levels
+are read:
+
+- **The 27 file tests are `:prefix` operators** at the named-unary
+  level, each `sub -e :prefix :equiv(defined)`: a sub may be named by a
+  file test's spelling, a `-` and one letter, and a `:prefix` line may
+  relate itself to a named unary, whose level is derived from its
+  shape. toke.c lexes a file test as `FTST` and returns it as `UNIOP`,
+  so it binds as a named unary does (perl 5.42.0).
+- **A chaining level may hold `nonassoc` operators**, which changes "A
+  level states it once" (see "Precedence is a relation between
+  operators"). `isa` states `:assoc(nonassoc)` in `<`'s `chained`
+  level, as `<=>`, `cmp` and `~~` do in `==`'s `chain_na` level: on
+  perl 5.42.0, `$x isa A isa B` and `$a < $b isa C` are syntax errors.
+  The exception is `CORE.tpm`'s (perigrin, "CORE.tpm only
+  (Recommended)"). This is the M1a amendment
+  `docs/plans/2026-12-08-chart-m1a-isa-nonchaining-amendment.md` (§2.2,
+  §2.3; perigrin, "Amend: per-operator nonassoc (Recommended)").
 
 ## Open questions
 

@@ -72,6 +72,11 @@ var classAnchors = map[string]string{
 	"COMMA":           ",",
 }
 
+// coreClasses are the classAnchors CORE.tpm coined for perly's classes, which
+// only CORE.tpm names: a library names XS::Parse::Infix's (perigrin,
+// "CORE.tpm only (Recommended)").
+var coreClasses = map[string]bool{"BITAND": true, "BITOR": true, "SHIFT": true, "RANGE": true, "COMMA": true}
+
 // assocs are the associativities `:assoc(...)` may state, perlop's:
 // `chained` for `<` and its row, whose non-chaining `isa` states
 // `nonassoc`, and `chain_na` for `==` and its, whose non-chaining `<=>`,

@@ -431,6 +431,61 @@ func TestTPMLibraryNonassocInChainingLevelRefused(t *testing.T) {
 	}
 }
 
+// TestTPMLibraryCoreClassNameRefused: BITAND, BITOR, SHIFT, RANGE and COMMA are CORE.tpm's names for perly's classes
+// (perigrin, "CORE.tpm only (Recommended)"). LibraryLevels refuses a library operator naming one with a reason naming the
+// class, as RD's library reader does; a library naming XS::Parse::Infix's ADD takes its level, and CORE.tpm, which names
+// all five, reads clean.
+func TestTPMLibraryCoreClassNameRefused(t *testing.T) {
+	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := readFacts(t, string(src)).Packages["CORE"]
+	core := slices.Concat(c.Operators, c.Relations, ShapeLevels(c))
+	library := func(class string) []Operator {
+		return readFacts(t, "package Lib;\nsub ⊕ :infix("+class+") (Num $x, Num $y) Num;\n").Packages["Lib"].Operators
+	}
+	for _, class := range []string{"BITAND", "BITOR", "SHIFT", "RANGE", "COMMA"} {
+		want := "sub ⊕: :infix(" + class + ") names CORE.tpm's class; a library names only XS::Parse::Infix's"
+		if levels, err := LibraryLevels(core, library(class)); err == nil || err.Error() != want {
+			t.Errorf("%s: %d levels, error %v; want %q", class, len(levels), err, want)
+		}
+	}
+	if _, err := LibraryLevels(core, library("ADD")); err != nil {
+		t.Errorf(":infix(ADD): %v, want its level", err)
+	}
+	if _, err := LibraryLevels(core, nil); err != nil {
+		t.Errorf("CORE.tpm: %v", err)
+	}
+}
+
+// TestTPMCoreClassesAreClassAnchorsLessXPIs: coreClasses, the classes LibraryLevels refuses in a library, are exactly
+// classAnchors less XS::Parse::Infix's (XSParseInfix.h, XPI_CLS_*), and every class CORE.tpm names is one or the other.
+// A class added for CORE.tpm beside XS::Parse::Infix's is refused in a library or fails here.
+func TestTPMCoreClassesAreClassAnchorsLessXPIs(t *testing.T) {
+	xpi := []string{"LOW", "LOGICAL_OR_LOW", "LOGICAL_AND_LOW", "ASSIGN", "LOGICAL_OR", "LOGICAL_AND",
+		"EQUALITY", "ORDERING", "RELATION", "ISA", "ADD", "MUL", "MATCHRE", "POW", "HIGH"}
+	var want []string
+	for class := range classAnchors {
+		if !slices.Contains(xpi, class) {
+			want = append(want, class)
+		}
+	}
+	slices.Sort(want)
+	if got := slices.Sorted(maps.Keys(coreClasses)); !reflect.DeepEqual(got, want) {
+		t.Errorf("coreClasses are %v, want classAnchors less XS::Parse::Infix's, %v", got, want)
+	}
+	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range readFacts(t, string(src)).Packages["CORE"].Operators {
+		if op.Class != "" && !slices.Contains(xpi, op.Class) && !coreClasses[op.Class] {
+			t.Errorf("sub %s: class %s is neither XS::Parse::Infix's nor in coreClasses", op.Name, op.Class)
+		}
+	}
+}
+
 // TestCOREEqualityStillChains: the non-chaining facts are not over-applied. `==`, `eq`, `<` and `lt` state no
 // nonassoc and their levels chain, measured on perl 5.42.0: `$a == $b == $c` and `$a < $b < $c` parse.
 func TestCOREEqualityStillChains(t *testing.T) {

@@ -139,22 +139,19 @@ func TestCoreOperatorClassCheckCatchesMismatch(t *testing.T) {
 var xpiClasses = []string{"LOW", "LOGICAL_OR_LOW", "LOGICAL_AND_LOW", "ASSIGN", "LOGICAL_OR", "LOGICAL_AND",
 	"EQUALITY", "ORDERING", "RELATION", "ISA", "ADD", "MUL", "MATCHRE", "POW", "HIGH"}
 
-// levelClasses are CORE.tpm's names for the levels XS::Parse::Infix classes
-// no operator at: `&`'s, `|`'s, `<<`'s, `..`'s and `,`'s (perigrin, "Add the
-// facts to CORE.tpm (Recommended)").
-var levelClasses = []string{"BITAND", "BITOR", "SHIFT", "RANGE", "COMMA"}
-
 // TestCoreClassesAreXPIs: `:infix(CLASS)` names XS::Parse::Infix's classes
 // (RFC 0001, "Fixity and precedence") and, for the levels it classes no
-// operator at, levelClasses, so every class CORE.tpm names is one of them.
+// operator at, coreClasses, the ones a library may not name, so every class
+// CORE.tpm names is one of them and a class added beside XS::Parse::Infix's
+// is refused in a library or fails here.
 func TestCoreClassesAreXPIs(t *testing.T) {
-	want := slices.Sorted(slices.Values(slices.Concat(xpiClasses, levelClasses)))
+	want := slices.Sorted(slices.Values(slices.Concat(xpiClasses, slices.Collect(maps.Keys(coreClasses)))))
 	if got := slices.Sorted(maps.Keys(classAnchors)); !reflect.DeepEqual(got, want) {
-		t.Errorf("classAnchors are %v, want XS::Parse::Infix's and the level classes %v", got, want)
+		t.Errorf("classAnchors are %v, want XS::Parse::Infix's and coreClasses, %v", got, want)
 	}
 	for _, op := range coreOperators(t) {
 		if op.class != "" && !slices.Contains(want, op.class) {
-			t.Errorf("sub %s: class %s is neither XS::Parse::Infix's nor a level class", op.name, op.class)
+			t.Errorf("sub %s: class %s is neither XS::Parse::Infix's nor in coreClasses", op.name, op.class)
 		}
 	}
 }

@@ -42,6 +42,10 @@ var classAnchors = map[string]string{
 	"COMMA":           ",",
 }
 
+// coreClasses are the classAnchors CORE.tpm coined for perly's classes, which only CORE.tpm names: a library names
+// XS::Parse::Infix's (perigrin, "CORE.tpm only (Recommended)").
+var coreClasses = map[string]bool{"BITAND": true, "BITOR": true, "SHIFT": true, "RANGE": true, "COMMA": true}
+
 // ShapeLevels are perly.y's rows for the named operators, which CORE.tpm does not state: a named unary (UNIOP)
 // between `<<` and the relational level, a list operator (LSTOP) below `,` and above `not`, and a term tighter than
 // `++`. CORE.tpm's relations alone leave `,` and `not` unordered; these complete the order, as RD's shapeRelations do.
@@ -320,14 +324,17 @@ func inCycle(remaining []int, looser map[int][]int) []int {
 var chaining = map[string]bool{"chained": true, "chain_na": true}
 
 // LibraryLevels is Levels over CORE.tpm's operators, core, and a library's, library, refusing a library operator that
-// states nonassoc in a level that chains, with a reason naming it: that exception is CORE.tpm's (perigrin, "CORE.tpm
-// only (Recommended)"), as in RD's library reader.
+// names one of CORE.tpm's coreClasses or states nonassoc in a level that chains, with a reason naming it: both are
+// CORE.tpm's (perigrin, "CORE.tpm only (Recommended)"), as in RD's library reader.
 func LibraryLevels(core, library []Operator) ([]Level, error) {
 	levels, err := Levels(slices.Concat(core, library))
 	if err != nil {
 		return nil, err
 	}
 	for _, op := range library {
+		if coreClasses[op.Class] {
+			return nil, fmt.Errorf("sub %s: :infix(%s) names CORE.tpm's class; a library names only XS::Parse::Infix's", op.Name, op.Class)
+		}
 		if op.Assoc != "nonassoc" {
 			continue
 		}
