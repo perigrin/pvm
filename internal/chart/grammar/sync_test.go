@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/grammar"
-	"tamarou.com/pvm/internal/lexer"
 )
 
 const syncList = "testdata/sync-differences.txt"
@@ -34,10 +33,7 @@ func levelText(l grammar.Level) string {
 // `level N<TAB>CORE.tpm: …<TAB>perly.y: …`.
 func perlyDifferences(t *testing.T, levels []grammar.CORELevel) []string {
 	t.Helper()
-	committed, _, err := grammar.Committed()
-	if err != nil {
-		t.Fatal(err)
-	}
+	perlyLevels, perlyTerminals := perlyOracle(t)
 	ops, err := grammar.DeriveOperators(levels)
 	if err != nil {
 		t.Fatal(err)
@@ -46,18 +42,9 @@ func perlyDifferences(t *testing.T, levels []grammar.CORELevel) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// perly is perly.go's terminals for a word's or an operator's text, keyed on nothing else.
-	perly := func(text string) []string {
-		var ts []string
-		for _, d := range committed.Classes {
-			k := d.Key
-			if k.Text != nil && *k.Text == text && k.Kind != nil && (*k.Kind == lexer.Operator || *k.Kind == lexer.Word) && !slices.Contains(ts, d.Terminal) {
-				ts = append(ts, d.Terminal)
-			}
-		}
-		slices.Sort(ts)
-		return ts
-	}
+	// perly is the oracle's terminals for a word's or an operator's text, keyed on nothing else: the classes perly.go
+	// declared, not a plain word's readings finishClasses adds, which no level holds.
+	perly := func(text string) []string { return perlyTerminals[text] }
 	levelOf := func(ls []grammar.Level, terminals ...string) (grammar.Level, bool) {
 		for _, l := range ls {
 			if slices.ContainsFunc(terminals, func(t string) bool { return slices.Contains(l.Tokens, t) }) {
@@ -85,7 +72,7 @@ func perlyDifferences(t *testing.T, levels []grammar.CORELevel) []string {
 			continue
 		}
 		mine, ok := levelOf(prec, d.Terminal)
-		them, tok := levelOf(committed.Levels, d.Terminal)
+		them, tok := levelOf(perlyLevels, d.Terminal)
 		if !ok || !tok || mine.N != them.N {
 			diffs = append(diffs, fmt.Sprintf("level %s\tCORE.tpm: %s\tperly.y: %s", name, at(mine, ok), at(them, tok)))
 		}
@@ -97,25 +84,55 @@ func perlyDifferences(t *testing.T, levels []grammar.CORELevel) []string {
 				continue
 			}
 			mine, ok := levelOf(prec, derivedAt[i])
-			them, tok := levelOf(committed.Levels, perly(op.Name)...)
+			them, tok := levelOf(perlyLevels, perly(op.Name)...)
 			if !ok || !tok || mine.N != them.N {
 				diffs = append(diffs, fmt.Sprintf("level %s\tCORE.tpm: %s\tperly.y: %s", label(op), at(mine, ok), at(them, tok)))
 			}
 		}
 	}
-	for n := 1; n <= max(len(prec), len(committed.Levels)); n++ {
+	for n := 1; n <= max(len(prec), len(perlyLevels)); n++ {
 		mine, them := "none", "none"
 		if n <= len(prec) {
 			mine = levelText(prec[n-1])
 		}
-		if n <= len(committed.Levels) {
-			them = levelText(committed.Levels[n-1])
+		if n <= len(perlyLevels) {
+			them = levelText(perlyLevels[n-1])
 		}
 		if mine != them {
 			diffs = append(diffs, fmt.Sprintf("level %d\tCORE.tpm: %s\tperly.y: %s", n, mine, them))
 		}
 	}
 	return diffs
+}
+
+// perlyOracle is perly.y's levels and each spelling's terminals as perly.go held them before the tables were generated
+// from CORE.tpm, recorded by offline/perly-oracle.sh in testdata/perly/precedence.txt and operator-terminals.txt.
+func perlyOracle(t *testing.T) ([]grammar.Level, map[string][]string) {
+	t.Helper()
+	prec, err := os.ReadFile("testdata/perly/precedence.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	levels, err := grammar.ParseLevels(string(prec))
+	if err != nil {
+		t.Fatalf("testdata/perly/precedence.txt: %v", err)
+	}
+	if len(levels) != 32 {
+		t.Fatalf("testdata/perly/precedence.txt holds %d levels, perly.y:150-182 has 32", len(levels))
+	}
+	data, err := os.ReadFile("testdata/perly/operator-terminals.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	terminals := map[string][]string{}
+	for _, l := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+		text, ts, ok := strings.Cut(l, "\t")
+		if !ok || ts == "" || terminals[text] != nil {
+			t.Fatalf("testdata/perly/operator-terminals.txt: %q is not one `spelling<TAB>TERMINAL...` per spelling", l)
+		}
+		terminals[text] = strings.Fields(ts)
+	}
+	return levels, terminals
 }
 
 // perlLevels are perl-levels.txt's captures: the first and second operator of each expression, the expression, and

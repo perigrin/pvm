@@ -17,8 +17,8 @@ import (
 	"tamarou.com/pvm/internal/chart/recognize"
 )
 
-// perlyPrecedence is the committed grammar's precedence over its tables.
-var perlyPrecedence = sync.OnceValues(func() (*prectab.Precedence, error) {
+// committedPrecedence is the committed grammar's precedence over its tables.
+var committedPrecedence = sync.OnceValues(func() (*prectab.Precedence, error) {
 	g, _, err := grammar.Committed()
 	if err != nil {
 		return nil, err
@@ -66,7 +66,7 @@ func constrainSource(t *testing.T, src []byte) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := perlyPrecedence()
+	p, err := committedPrecedence()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestPrecedenceKeepsCorpusAccepted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := perlyPrecedence()
+	p, err := committedPrecedence()
 	if err != nil {
 		t.Fatal(err)
 	}

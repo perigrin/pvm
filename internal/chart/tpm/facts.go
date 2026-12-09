@@ -57,7 +57,16 @@ type Facts struct {
 // file holding a statement that is no declaration: a .tpm holds sub, multi sub, package and our (M1a amendment §2.1),
 // and the grammar, perly's extended, recognizes any statement.
 func ReadFacts(src []byte) (*Facts, error) {
-	f, err := Read(src)
+	g, err := built()
+	if err != nil {
+		return nil, err
+	}
+	return g.readFacts(src)
+}
+
+// readFacts is ReadFacts over g.
+func (g *tpmGrammar) readFacts(src []byte) (*Facts, error) {
+	f, err := g.read(src)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +76,6 @@ func ReadFacts(src []byte) (*Facts, error) {
 			return nil, refusal(src, st.Start, fmt.Sprintf("`%s` is no declaration; a .tpm holds sub, multi sub, package and our", text))
 		}
 	}
-	g, _ := built()
 	r := &reader{src: src, f: f, g: g, facts: &Facts{Packages: map[string]*Package{}}, pkg: "main"}
 	for _, st := range f.Statements {
 		if st.Readings != 1 {

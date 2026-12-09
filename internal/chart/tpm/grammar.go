@@ -3,9 +3,9 @@
 
 // Package tpm reads .tpm declaration files on the chart's engine with perly's grammar extended with the declaration
 // forms (M1a amendment, docs/plans/2026-12-08-chart-m1a-tpm-grammar-amendment.md, §2.1): every rule of
-// grammar.Committed() and the rules and alternatives below, none of perly's edited. Perly's classes, levels and
-// refused rules are its committed ones, read before the tables generated from CORE.tpm exist (§2.2, row 1); the
-// reader never calls the generator. Precedence is given explicitly, perly's, so a signature default groups as the
+// grammar.Committed() and the rules and alternatives below, none of perly's edited. Perly's classes, levels, rule
+// precedences and refused rules are the committed derivation's, through its loader (§2.2, row 2); the reader never
+// calls the generator that derives them from CORE.tpm. Precedence is given explicitly, perly's, so a signature default groups as the
 // same expression does in code, and the token mapping is lex.MapTyped's.
 package tpm
 
@@ -132,17 +132,32 @@ type tpmGrammar struct {
 	perly int
 }
 
-var built = sync.OnceValues(build)
-
-// build builds the extended grammar beneath Generate, which refuses rules citing no perly.y line: BuildTables, the
-// refusals but that one, the classes, the token table and the terminal sets, then perly's precedence over the
-// extended tables, given explicitly with each perly rule's %prec (an added rule has none and takes its last
-// terminal's level, bison's default), and a judged recognizer, which refuses a grammar prectab.Feasible refuses.
-func build() (*tpmGrammar, error) {
-	perly, _, err := grammar.Committed()
+// built is the extended grammar over perly's rules with the committed derivation, through its loader (M1a amendment
+// §2.2, row 2): never with the generator that derives the derivation from CORE.tpm.
+var built = sync.OnceValues(func() (*tpmGrammar, error) {
+	d, err := grammar.CommittedDerivation()
 	if err != nil {
 		return nil, err
 	}
+	return buildWith(d)
+})
+
+// buildWith builds the extended grammar over perly's rules with the derivation d's classes, levels, rule
+// precedences and refused rules, in place of the committed ones.
+func buildWith(d *grammar.Derivation) (*tpmGrammar, error) {
+	perly, _, err := d.Grammar()
+	if err != nil {
+		return nil, err
+	}
+	return build(perly)
+}
+
+// build builds the extended grammar over perly beneath Generate, which refuses rules citing no perly.y line:
+// BuildTables, the refusals but that one, the classes, the token table and the terminal sets, then perly's
+// precedence over the extended tables, given explicitly with each perly rule's %prec (an added rule has none and
+// takes its last terminal's level, bison's default), and a judged recognizer, which refuses a grammar
+// prectab.Feasible refuses.
+func build(perly *grammar.Grammar) (*tpmGrammar, error) {
 	g := *perly
 	g.G1 = append(slices.Clone(perly.G1), addedRules()...)
 	g.G0 = append(slices.Clone(perly.G0), grammar.Rule{LHS: "KW_MULTI"}, grammar.Rule{LHS: "WORD"})
@@ -219,6 +234,11 @@ func Read(src []byte) (*File, error) {
 	if err != nil {
 		return nil, err
 	}
+	return g.read(src)
+}
+
+// read is Read over g.
+func (g *tpmGrammar) read(src []byte) (*File, error) {
 	s, _ := lex.MapTyped(src, lexer.TokenizeTyped(src), g.tab.Tokens)
 	l := forest.Narrow(g.tab, s, src, forest.Scope{})
 	g.mu.Lock()

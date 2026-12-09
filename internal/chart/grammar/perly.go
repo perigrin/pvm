@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 
 	"tamarou.com/pvm/internal/lexer"
@@ -739,74 +740,6 @@ indirob: block # perly.y:1892
 indirob: PRIVATEREF # perly.y:1895
 `
 
-// perlyPrecedence is perly.y's precedence declarations, loosest first, one per line: `%<assoc> TOKEN... # perly.y:N`.
-// Recognition ignores them and every rule's %prec (spec §8): the forest's precedence constraint reads them.
-const perlyPrecedence = `
-%nonassoc PREC_LOW # perly.y:150
-
-%nonassoc LOOPEX # perly.y:151
-
-%nonassoc PLUGIN_LOW_OP # perly.y:153
-
-%left OROP PLUGIN_LOGICAL_OR_LOW_OP # perly.y:154
-
-%left ANDOP PLUGIN_LOGICAL_AND_LOW_OP # perly.y:155
-
-%right NOTOP # perly.y:156
-
-%nonassoc LSTOP LSTOPSUB BLKLSTOP # perly.y:157
-
-%left PERLY_COMMA # perly.y:158
-
-%right ASSIGNOP PLUGIN_ASSIGN_OP # perly.y:159
-
-%right PERLY_QUESTION_MARK PERLY_COLON # perly.y:160
-
-%nonassoc DOTDOT # perly.y:161
-
-%left OROR DORDOR PLUGIN_LOGICAL_OR_OP # perly.y:162
-
-%left ANDAND PLUGIN_LOGICAL_AND_OP # perly.y:163
-
-%left BITOROP # perly.y:164
-
-%left BITANDOP # perly.y:165
-
-%left CHEQOP NCEQOP # perly.y:166
-
-%left CHRELOP NCRELOP # perly.y:167
-
-%nonassoc PLUGIN_REL_OP # perly.y:168
-
-%nonassoc UNIOP UNIOPSUB # perly.y:169
-
-%nonassoc KW_REQUIRE # perly.y:170
-
-%left SHIFTOP # perly.y:171
-
-%left ADDOP PLUGIN_ADD_OP # perly.y:172
-
-%left MULOP PLUGIN_MUL_OP # perly.y:173
-
-%left MATCHOP # perly.y:174
-
-%right PERLY_EXCLAMATION_MARK PERLY_TILDE UMINUS REFGEN # perly.y:175
-
-%right POWOP PLUGIN_POW_OP # perly.y:176
-
-%nonassoc PREINC PREDEC POSTINC POSTDEC # perly.y:177, fitted: POSTJOIN is left out: its one rule, perly.y:1512, is excluded interpolation-only, and the generator refuses a precedence token no rule uses
-
-%nonassoc PLUGIN_HIGH_OP # perly.y:178
-
-%left ARROW # perly.y:179
-
-%nonassoc PERLY_PAREN_CLOSE # perly.y:180
-
-%left PERLY_PAREN_OPEN # perly.y:181
-
-%left PERLY_BRACKET_OPEN PERLY_BRACE_OPEN # perly.y:182
-`
-
 // parenOpen and blockOpen are the next tokens that tell toke.c's FUNC1 from UNIOP and KW_CONTINUE from FUNC0;
 // fatComma turns a word before it into a bareword (yyl_keylookup checks for => before any keyword).
 var (
@@ -958,125 +891,15 @@ var undeclaredPrecedence = []Anchor{
 		{Assoc: "left", Tokens: []string{"PERLY_BRACKET_OPEN", "PERLY_BRACE_OPEN"}, Cite: "perly.y:182"}}},
 }
 
-// perlyOperatorClasses are the hand-kept classes of the operators CORE.tpm declares, each by the terminal perly.y gives
-// it. The tables are generated from them until the swap; GenerateCORE derives the same classes from CORE.tpm beside
-// them (M1a §5.3), and TestGeneratedTablesMatchCommitted holds the two to one table.
-var perlyOperatorClasses = []ClassDecl{
-	{"PERLY_COMMA", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(",")}},
-	{"PERLY_COMMA", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("=>")}},
-	{"PERLY_MINUS", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-")}},
-	{"PERLY_PLUS", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("+")}},
-	{"DOTDOT", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("..")}},
-	{"DOTDOT", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("...")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-r")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-w")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-x")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-o")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-R")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-W")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-X")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-O")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-e")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-z")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-s")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-f")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-d")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-l")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-p")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-S")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-u")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-g")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-k")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-b")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-c")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-t")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-T")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-B")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-M")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-A")}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-C")}},
-	{"POWOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("**")}},
-	{"MULOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("*")}},
-	{"MULOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("/")}},
-	{"MULOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("%")}},
-	{"MULOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("x")}}, // finishClasses places it on x's neighbours
-	{"ADDOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("+")}},
-	{"ADDOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-")}},
-	{"ADDOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(".")}},
-	{"OROP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("or")}},
-	{"OROP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("xor")}},
-	{"ANDOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("and")}},
-	{"NOTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("not"), NotNext: nextNotParen}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("**=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("+=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("-=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(".=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("*=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("/=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("%=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("&=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("|=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("^=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("<<=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(">>=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("&&=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("||=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("//=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("&.=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("|.=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("^.=")}},
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("^^=")}}, // toke.c yyl_caret: OP_XOR, toke.c:6436-6439
-	{"ASSIGNOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("x=")}},
-	{"OROR", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("||")}},
-	{"OROR", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("^^")}}, // toke.c yyl_caret: OP_XOR
-	{"DORDOR", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("//")}},
-	{"ANDAND", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("&&")}},
-	{"BITOROP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("|")}},
-	{"BITOROP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("^")}},
-	{"BITOROP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("|.")}},
-	{"BITOROP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("^.")}},
-	{"BITANDOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("&")}},
-	{"BITANDOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("&.")}},
-	{"CHEQOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("==")}},
-	{"CHEQOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("!=")}},
-	{"CHEQOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("eq")}},
-	{"CHEQOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("ne")}},
-	{"NCEQOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("<=>")}},
-	{"NCEQOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("~~")}},
-	{"NCEQOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("cmp")}},
-	{"CHRELOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("<")}},
-	{"CHRELOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(">")}},
-	{"CHRELOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("<=")}},
-	{"CHRELOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(">=")}},
-	{"CHRELOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("lt")}},
-	{"CHRELOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("gt")}},
-	{"CHRELOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("le")}},
-	{"CHRELOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("ge")}},
-	{"NCRELOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("isa")}},
-	{"SHIFTOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("<<")}},
-	{"SHIFTOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr(">>")}},
-	{"MATCHOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("=~")}},
-	{"MATCHOP", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("!~")}},
-	{"PERLY_EXCLAMATION_MARK", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("!")}},
-	{"PERLY_TILDE", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("~")}},
-	{"PERLY_TILDE", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("~.")}},
-	{"REFGEN", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("\\")}},
-	{"PREINC", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("++")}},
-	{"PREDEC", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("--")}},
-	{"POSTINC", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("++"), Completes: true}},
-	{"POSTDEC", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("--"), Completes: true}},
-}
-
 // perlyClasses are the token classes, each declared by the terminal it admits and so
 // unmoved by a rule added or removed. One placeholder comment per token perly.y
 // declares (%token, %left, %right, %nonassoc) that is lexed, in the order it first
 // declares it (the GRAM* selectors, PLUGEXPR, PLUGSTMT,
-// the PLUGIN_* terminals, whose classes init derives, and the precedence-only PREC_LOW and UMINUS need none). A
+// the PLUGIN_* terminals, whose classes finishClasses derives, and the precedence-only PREC_LOW and UMINUS need none). A
 // blank line separates neighbours, so two families' edits merge cleanly. A family
 // replaces its terminals' comments with `{"TERMINAL", TokenClass{...}},`: the same
-// terminal may be declared more than once, and the classes matching a token union. The operators CORE.tpm declares keep
-// a placeholder here, their classes being perlyOperatorClasses'.
+// terminal may be declared more than once, and the classes matching a token union. The builtins and operators CORE.tpm
+// declares keep a placeholder here: their classes are derived from it (DeriveFromCORE), never kept here (M1a §5.3).
 var perlyClasses = []ClassDecl{
 	{"PERLY_AMPERSAND", TokenClass{Kind: ptr(lexer.FuncSigil)}},
 	{"PERLY_AMPERSAND", TokenClass{Kind: ptr(lexer.Variable), Text: ptr("&*"), Prev1: &arrow}},
@@ -1405,10 +1228,7 @@ var perlyClasses = []ClassDecl{
 
 	{"QWLIST", TokenClass{Kind: ptr(lexer.Quote), Prefix: ptr(byte('w')), Completes: true}},
 
-	{"FUNC0OP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("__FILE__"), Completes: true}},
-	{"FUNC0OP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("__LINE__"), Completes: true}},
-	{"FUNC0OP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("__PACKAGE__"), Completes: true}},
-	{"FUNC0OP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("__SUB__"), Completes: true}},
+	// FUNC0OP
 
 	// A word no neighbour decides may be a declared sub, which resolve decides, so it is each reading
 	// yyl_subproto gives one (toke.c:6590-6636) beside BAREWORD and NOAMP: FUNC0SUB for an empty prototype, which
@@ -1443,207 +1263,11 @@ var perlyClasses = []ClassDecl{
 	// yyl_dot at XSTATE; elsewhere the same three dots are DOTDOT, and where a statement may start is the grammar's to say.
 	{"YADAYADA", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("...")}},
 
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("__CLASS__"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("break"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("endhostent"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("endnetent"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("endservent"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("endprotoent"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("endpwent"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("endgrent"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("fork"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getppid"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getprotoent"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getpwent"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("gethostent"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getnetent"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getservent"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getgrent"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getlogin"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("setpwent"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("setgrent"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("time"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("times"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("wait"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("wantarray"), Completes: true}},
-	{"FUNC0", TokenClass{Kind: ptr(lexer.Word), Text: ptr("continue"), NotNext: nextNotBlock, Completes: true}},
+	// FUNC0
 
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("abs"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("alarm"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("chop"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("chdir"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("close"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("closedir"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("caller"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("chr"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("cos"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("chroot"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("defined"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("delete"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("dbmclose"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("exists"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("exit"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("eof"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("exp"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("each"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("fc"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("fileno"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("gmtime"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getpgrp"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getprotobyname"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getpwnam"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getpwuid"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getpeername"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("gethostbyname"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getnetbyname"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getsockname"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getgrnam"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getgrgid"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("hex"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("int"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("keys"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("lc"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("lcfirst"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("length"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("localtime"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("log"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("lock"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("lstat"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("ord"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("oct"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("prototype"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("quotemeta"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("reset"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("rand"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("rmdir"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("readdir"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("rewinddir"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("ref"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("chomp"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("scalar"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sethostent"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("setnetent"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("setservent"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("setprotoent"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sin"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sleep"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sqrt"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("srand"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("stat"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("study"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("tell"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("telldir"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("tied"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("uc"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("ucfirst"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("untie"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("values"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("write"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getc"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("pop"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("pos"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("readline"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("readpipe"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("readlink"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("shift"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("undef"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("umask"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("eval"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("evalbytes"), Next: &parenOpen}},
-	{"FUNC1", TokenClass{Kind: ptr(lexer.Word), Text: ptr("not"), Next: &parenOpen}},
+	// FUNC1
 
-	// toke.c's lop() returns FUNC for a list operator whose next significant token is a parenthesis, LSTOP
-	// otherwise (BLKLSTOP for all and any); return is OLDLOP, LSTOP either way. all and any are read as
-	// keywords whether or not their feature is on. The next token, not adjacency, decides: `push (@a)` is FUNC.
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("accept"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("atan2"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("bind"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("binmode"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("bless"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("crypt"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("chmod"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("chown"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("connect"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("die"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("dbmopen"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("exec"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("formline"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("fcntl"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("flock"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("grep"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getpriority"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getprotobynumber"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("gethostbyaddr"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getnetbyaddr"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getservbyname"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getservbyport"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getsockopt"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("glob"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("index"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("ioctl"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("join"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("kill"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("link"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("listen"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("map"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("mkdir"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("msgctl"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("msgget"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("msgrcv"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("msgsnd"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("open"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("opendir"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("print"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("printf"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("push"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("pack"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("pipe"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("rename"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("rindex"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("read"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("recv"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("reverse"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("say"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("select"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("seek"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("semctl"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("semget"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("semop"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("send"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("setpgrp"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("setpriority"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("seekdir"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("setsockopt"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("shmctl"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("shmget"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("shmread"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("shmwrite"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("shutdown"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("socket"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("socketpair"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sort"), Next: &sortParen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("split"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sprintf"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("splice"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("substr"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("system"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("symlink"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("syscall"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sysopen"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sysseek"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sysread"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("syswrite"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("tie"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("truncate"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("unlink"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("unpack"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("utime"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("unshift"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("vec"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("warn"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("waitpid"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("all"), Next: &parenOpen}},
-	{"FUNC", TokenClass{Kind: ptr(lexer.Word), Text: ptr("any"), Next: &parenOpen}},
+	// FUNC
 	// S_sublex_start returns FUNC for an interpolating string: a "…" holding $, @, \ or a non-ASCII byte (yyl_dblquote) and
 	// every qq (OP_STRINGIFY, KEY_qq); a command, `…` and qx (OP_BACKTICK, yyl_backtick, KEY_qx); a heredoc whose tag is
 	// bare or quoted with " or ` (S_scan_heredoc's OP_SCALAR or OP_BACKTICK); and a glob <*.c> (S_scan_inputsymbol's
@@ -1656,180 +1280,11 @@ var perlyClasses = []ClassDecl{
 	{"FUNC", TokenClass{Kind: ptr(lexer.HeredocOpen), Prefix: ptr(byte(0)), NotNext: nextNotParen, Completes: true}},
 	{"FUNC", TokenClass{Kind: ptr(lexer.Readline), Prefix: ptr(byte(0)), NotNext: nextNotParen, Completes: true}},
 
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("abs"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("alarm"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("chop"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("chdir"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("close"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("closedir"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("caller"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("chr"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("cos"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("chroot"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("defined"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("delete"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("dbmclose"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("exists"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("exit"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("eof"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("exp"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("each"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("fc"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("fileno"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("gmtime"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getpgrp"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getprotobyname"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getpwnam"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getpwuid"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getpeername"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("gethostbyname"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getnetbyname"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getsockname"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getgrnam"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getgrgid"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("hex"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("int"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("keys"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("lc"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("lcfirst"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("length"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("localtime"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("log"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("lock"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("lstat"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("ord"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("oct"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("prototype"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("quotemeta"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("reset"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("rand"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("rmdir"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("readdir"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("rewinddir"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("ref"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("chomp"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("scalar"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sethostent"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("setnetent"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("setservent"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("setprotoent"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sin"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sleep"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sqrt"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("srand"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("stat"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("study"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("tell"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("telldir"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("tied"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("uc"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("ucfirst"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("untie"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("values"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("write"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getc"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("pop"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("pos"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("readline"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("readpipe"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("readlink"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("shift"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("undef"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("umask"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("eval"), NotNext: nextNotParen}},
-	{"UNIOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("evalbytes"), NotNext: nextNotParen}},
+	// UNIOP
 
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("return")}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("accept"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("atan2"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("bind"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("binmode"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("bless"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("crypt"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("chmod"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("chown"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("connect"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("die"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("dbmopen"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("exec"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("formline"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("fcntl"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("flock"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("grep"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getpriority"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getprotobynumber"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("gethostbyaddr"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getnetbyaddr"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getservbyname"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getservbyport"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("getsockopt"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("glob"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("index"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("ioctl"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("join"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("kill"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("link"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("listen"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("map"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("mkdir"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("msgctl"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("msgget"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("msgrcv"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("msgsnd"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("open"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("opendir"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("print"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("printf"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("push"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("pack"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("pipe"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("rename"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("rindex"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("read"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("recv"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("reverse"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("say"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("select"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("seek"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("semctl"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("semget"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("semop"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("send"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("setpgrp"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("setpriority"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("seekdir"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("setsockopt"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("shmctl"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("shmget"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("shmread"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("shmwrite"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("shutdown"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("socket"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("socketpair"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sort"), NotNext: []Neighbour{sortParen}}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("split"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sprintf"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("splice"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("substr"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("system"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("symlink"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("syscall"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sysopen"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sysseek"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sysread"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("syswrite"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("tie"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("truncate"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("unlink"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("unpack"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("utime"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("unshift"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("vec"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("warn"), NotNext: nextNotParen}},
-	{"LSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("waitpid"), NotNext: nextNotParen}},
+	// LSTOP
 
-	{"BLKLSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("all"), NotNext: nextNotParen}},
-	{"BLKLSTOP", TokenClass{Kind: ptr(lexer.Word), Text: ptr("any"), NotNext: nextNotParen}},
+	// BLKLSTOP
 
 	// POWOP
 
@@ -1943,26 +1398,17 @@ func notIdent(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode
 // xrefListOperators are the list operators toke.c's lop() calls with XREF, the ones a block can follow.
 var xrefListOperators = []string{"print", "printf", "say", "sort", "map", "grep", "exec", "system"}
 
-// init derives the x operator's classes. toke.c's KEY_x (toke.c:9209-9219 at 94e50866) makes x the
-// repetition operator exactly when PL_expect is XOPERATOR, and a word otherwise (BAREWORD, which no
-// neighbour limits). PL_expect is XOPERATOR right after a token that completes a term, so MULOP x
-// follows each class marked Completes, as the neighbour of that class: a variable (toke.c's scan_ident
-// callers), a number or string (scan_num, scan_str), a closing bracket (yyl_rightparen,
-// yyl_rightcurly), a postfix ++ or -- (the `case '+'` and `case '-'` arms), a FUNC0 or FUNC0OP word
-// (FUN0, FUN0OP), a bareword (yyl_just_a_word), a method name (force_word after ->) and a name called
-// with & or after * (the same, and yyl_star's scan_ident), whatever they spell. The named, list and filetest operators wait for a term, so
-// x after them is a word, as after a comma or an operator.
-func init() {
-	perlyBaseClasses = perlyClasses
-	perlyClasses = finishClasses(slices.Concat(perlyClasses, perlyOperatorClasses))
-}
-
-// perlyBaseClasses are perlyClasses as declared, before finishClasses: the classes GenerateCORE keeps.
-var perlyBaseClasses []ClassDecl
-
-// finishClasses is classes with what init derives from them: the statement words, x's classes and a library operator's,
-// limitBlockBrace's and cutBeforeFatComma's cuts and the version classes. It is applied to the hand-kept classes and to
-// GenerateCORE's alike, so the two differ only where their operator classes do.
+// finishClasses is classes with what is derived from them: the statement words, x's classes and a library operator's,
+// limitBlockBrace's and cutBeforeFatComma's cuts and the version classes. A derivation's Grammar applies it.
+//
+// x's classes: toke.c's KEY_x (toke.c:9209-9219 at 94e50866) makes x the repetition operator exactly when PL_expect is
+// XOPERATOR, and a word otherwise (BAREWORD, which no neighbour limits). PL_expect is XOPERATOR right after a token that
+// completes a term, so MULOP x follows each class marked Completes, as the neighbour of that class: a variable (toke.c's
+// scan_ident callers), a number or string (scan_num, scan_str), a closing bracket (yyl_rightparen, yyl_rightcurly), a
+// postfix ++ or -- (the `case '+'` and `case '-'` arms), a FUNC0 or FUNC0OP word (FUN0, FUN0OP), a bareword
+// (yyl_just_a_word), a method name (force_word after ->) and a name called with & or after * (the same, and yyl_star's
+// scan_ident), whatever they spell. The named, list and filetest operators wait for a term, so x after them is a word,
+// as after a comma or an operator.
 func finishClasses(classes []ClassDecl) []ClassDecl {
 	// toke.c's KEY_x reads the word x as the repetition operator only where an operator is expected (toke.c:9209-9219),
 	// which the x classes below say neighbour by neighbour. So the bare class of the word x, the one its operator
@@ -2089,12 +1535,27 @@ var wordKeywords = append(slices.Clone(featureKeywords), quoteOpWords...)
 // IsFeatureKeyword is whether toke.c reads word as a keyword only with its feature on (featureKeywords).
 func IsFeatureKeyword(word string) bool { return slices.Contains(featureKeywords, word) }
 
-// featureReadings are the terminals the feature keywords' own classes give them, which addStatementWords finds.
-var featureReadings = map[string]bool{}
+// featureReadings are the terminals the feature keywords' own classes in the committed derivation give them. Computed
+// once, not by finishClasses, which every derivation's Grammar runs, concurrently in the tests.
+// A grammar built from another derivation (tpm.ReadFactsWith) gets the committed answer: the fixed point moves only
+// levels, never a feature keyword's classes.
+var featureReadings = sync.OnceValue(func() map[string]bool {
+	d, err := CommittedDerivation()
+	if err != nil {
+		panic("grammar: " + err.Error()) // FeatureReading has no error to return; the embedded file is the build's
+	}
+	m := map[string]bool{}
+	for _, c := range d.Classes {
+		if c.Key.Text != nil && IsFeatureKeyword(*c.Key.Text) {
+			m[c.Terminal] = true
+		}
+	}
+	return m
+})
 
 // FeatureReading is whether terminal is a reading a feature keyword's own class gives it, which toke.c gives it only
 // with its feature on; its other readings are a plain word's.
-func FeatureReading(terminal string) bool { return featureReadings[terminal] }
+func FeatureReading(terminal string) bool { return featureReadings()[terminal] }
 
 // addStatementWords gives each statement word every class of a word that no class names (one whose NotText is every
 // keyword), after anything but a statement start, and each of wordKeywords every such class and those of a word after
@@ -2102,9 +1563,6 @@ func FeatureReading(terminal string) bool { return featureReadings[terminal] }
 func addStatementWords(classes []ClassDecl) []ClassDecl {
 	keywords := lexer.Keywords()
 	for _, d := range classes {
-		if d.Key.Text != nil && IsFeatureKeyword(*d.Key.Text) {
-			featureReadings[d.Terminal] = true
-		}
 		plain := slices.Equal(d.Key.NotText, keywords)
 		if !plain && !slices.Equal(d.Key.NotText, keywordsButX) && !slices.Equal(d.Key.NotText, keywordsAndCORE) {
 			continue
@@ -2165,7 +1623,7 @@ func addStatementX(classes []ClassDecl) []ClassDecl {
 	return classes
 }
 
-// cutBeforeFatComma takes every class keyed on a word's text that init has made so far away before =>, x's above
+// cutBeforeFatComma takes every class keyed on a word's text that finishClasses has made so far away before =>, x's above
 // included (addVersions runs after it): toke.c makes any word there a string before it looks the word
 // up (yyl_keylookup, toke.c:9332-9336; a keyword with a comment or line break between, toke.c:9440-9453; any other
 // word, yyl_just_a_word, toke.c:8177), so the BAREWORD class for it stands alone. A word forced to a name (namedWord) skips that check, but no class keyed on a word's text names one.

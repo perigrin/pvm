@@ -2,7 +2,9 @@
 
 Each `.tpm` file here declares one Perl module's subs and their types. psc
 reads it in place of the module's own source. The path follows the package
-name: `Moose::Role` is `Moose/Role.tpm`. `CORE.tpm` is the builtin table.
+name: `Moose::Role` is `Moose/Role.tpm`. `CORE.tpm` is the builtin table, and
+the source of the chart parser's generated tables: its builtin and operator
+classes and its precedence (`make chart-tables`).
 
 The files are embedded in the binary (`../declarations.go`), so adding one
 here ships it.

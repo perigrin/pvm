@@ -68,6 +68,24 @@ perl. Its output is committed as
 `internal/chart/grammar/testdata/perly/declared-tokens.txt`, which
 `TestClassSlotsAreThePerlyYTokens` reads, and matches it byte for byte (`cmp`).
 
+## perly-oracle.sh
+
+`sh internal/chart/offline/perly-oracle.sh precedence /opt/corpora/perl5` prints
+perly.y's precedence declarations, perly.y:150-182, one per line with its `<type>`
+tags stripped and its citation appended, `%<assoc> TOKEN... # perly.y:N`. Like
+`perly-tokens.sh`, it refuses any perl5 HEAD but 94e50866 and a tree with
+uncommitted changes. `sh internal/chart/offline/perly-oracle.sh terminals` prints
+each spelling an operator's or a word's class is keyed on, with the terminals
+`perlyClasses` and `perlyOperatorClasses` declared for it in
+`internal/chart/grammar/perly.go` as it stood at a40fc1a4, on pu, read with
+`git show`: toke.c's facts, each cited there, `spelling<TAB>T1 T2...`, sorted. The
+lists were deleted when the tables came to be generated from `CORE.tpm` (M1a §5.3),
+so the pinned revision is their only record (perigrin, "Keep perly.y oracle as test
+data (Recommended)"). It needs perl and git, and runs inside the pvm repository.
+Its outputs are committed as `internal/chart/grammar/testdata/perly/precedence.txt`
+and `operator-terminals.txt`, the sync test's perly.y oracle; both match them byte
+for byte (`cmp`).
+
 ## referee/
 
 Bison builds of the pinned `perly.y` (spec §8), the evidence for the

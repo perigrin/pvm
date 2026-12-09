@@ -25,18 +25,38 @@ func needsClass(terminal string) bool {
 	return !slices.Contains(classExceptions, terminal)
 }
 
-// Committed is the grammar perly.go holds, its terminals the symbols no rule
-// defines, and the reference list its citations are held to.
+// Committed is the grammar of perly.go's rules with the committed derivation's classes, levels, rule precedences and
+// refused rules, generated from CORE.tpm by make chart-tables; its terminals the symbols no rule defines, and the
+// reference list its citations are held to.
 func Committed() (*Grammar, []Entry, error) {
-	levels, err := ParseLevels(perlyPrecedence)
+	d, err := CommittedDerivation()
 	if err != nil {
 		return nil, nil, err
 	}
-	return grammarWith(perlyClasses, levels)
+	return d.Grammar()
 }
 
-// grammarWith is perly.go's rules, refused rules and reference list with classes and levels.
-func grammarWith(classes []ClassDecl, levels []Level) (*Grammar, []Entry, error) {
+// ledgerRefused are the rules the ledger marks refused-by-precedence.
+func ledgerRefused() ([]Rule, error) {
+	ledger, err := ParseEntries(ledgerText, true)
+	if err != nil {
+		return nil, err
+	}
+	var refused []Rule
+	for _, e := range ledger {
+		if e.Mark == "refused-by-precedence" {
+			r, err := ParseRules(e.Text + " # " + citePrefix + strconv.Itoa(e.Line))
+			if err != nil {
+				return nil, err
+			}
+			refused = append(refused, r...)
+		}
+	}
+	return refused, nil
+}
+
+// perlyGrammar is perly.go's rules and reference list with classes, levels and refused rules.
+func perlyGrammar(classes []ClassDecl, levels []Level, refused []Rule) (*Grammar, []Entry, error) {
 	rules, err := ParseRules(perlyRules)
 	if err != nil {
 		return nil, nil, err
@@ -45,22 +65,9 @@ func grammarWith(classes []ClassDecl, levels []Level) (*Grammar, []Entry, error)
 	if err != nil {
 		return nil, nil, err
 	}
-	ledger, err := ParseEntries(ledgerText, true)
-	if err != nil {
-		return nil, nil, err
-	}
-	g := &Grammar{G1: rules, Classes: classes, Levels: levels}
+	g := &Grammar{G1: rules, Classes: classes, Levels: levels, Refused: refused}
 	for _, l := range levels {
 		g.Prec = append(g.Prec, l.Tokens...)
-	}
-	for _, e := range ledger {
-		if e.Mark == "refused-by-precedence" {
-			r, err := ParseRules(e.Text + " # " + citePrefix + strconv.Itoa(e.Line))
-			if err != nil {
-				return nil, nil, err
-			}
-			g.Refused = append(g.Refused, r...)
-		}
 	}
 	defined := map[string]bool{}
 	for _, r := range rules {

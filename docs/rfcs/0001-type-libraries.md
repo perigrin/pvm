@@ -1272,6 +1272,19 @@ are read:
   `docs/plans/2026-12-08-chart-m1a-isa-nonchaining-amendment.md` (§2.2,
   §2.3; perigrin, "Amend: per-operator nonassoc (Recommended)").
 
+### 2026-12-09: the chart's tables are generated from `CORE.tpm`
+
+"CORE.tpm: the builtin table" and "Precedence is a relation between
+operators" name pvm's recursive-descent order as what `CORE.tpm`'s
+relations derive. The chart parser's tables are now derived from it too:
+its builtin and operator classes and its precedence are generated from
+`CORE.tpm`, and `perlyPrecedence` and the hand-kept class lists in
+`internal/chart/grammar/perly.go` are deleted. What the chart's grammar
+keeps is its own keywords and the precedence tokens `CORE.tpm` does not
+declare, each anchored to a `CORE.tpm` operator by name. This is M1a §5.3,
+`docs/plans/2026-12-06-chart-m1a-declarations-design.md` (perigrin, "The
+generated tables should be generated from CORE.tpm anyway").
+
 ## Open questions
 
 These wait on the types paper (`~/dev/types-paper`), so that pvm and

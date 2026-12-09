@@ -11,7 +11,7 @@ import (
 )
 
 func repeatClasses() (out []TokenClass) {
-	for _, d := range perlyClasses {
+	for _, d := range committedClasses() {
 		if d.Terminal == "MULOP" && d.Key.Text != nil && *d.Key.Text == "x" {
 			out = append(out, d.Key)
 		}
@@ -73,7 +73,7 @@ func TestRepeatClassesFollowCompletes(t *testing.T) {
 			t.Errorf("a MULOP x class follows %s, which waits for a term", w)
 		}
 	}
-	for _, d := range perlyClasses {
+	for _, d := range committedClasses() {
 		if d.Key.Completes && slices.Contains([]string{"UNIOP", "FUNC1", "LSTOP", "BLKLSTOP", "LOOPEX", "NOTOP", "KW_REQUIRE", "PERLY_COMMA"}, d.Terminal) {
 			t.Errorf("%s is marked as completing a term", d.Terminal)
 		}
@@ -129,4 +129,13 @@ func TestLimitBlockBraceSparesNegatedConditions(t *testing.T) {
 	if got := classes[3].Key.NotPrev1; !slices.Equal(got, want) {
 		t.Errorf("a { class that excluded do now excludes %v, want %v", got, want)
 	}
+}
+
+// committedClasses are the committed grammar's classes, finished: perly.go's and those derived from CORE.tpm.
+func committedClasses() []ClassDecl {
+	g, _, err := Committed()
+	if err != nil {
+		panic(err)
+	}
+	return g.Classes
 }
