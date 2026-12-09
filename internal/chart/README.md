@@ -2001,9 +2001,14 @@ for the levels it classes no operator at, each anchored at the first
 operator named (perigrin, "Add the facts to CORE.tpm (Recommended)"). `CORE.tpm`'s relations alone leave `,` and `not` unordered: the
 named-unary, list-operator and term levels are perly.y's rows, which the
 grammar anchors by relation to `CORE.tpm`'s operators (`tpm.ShapeLevels`), as
-RD's `shapeRelations` does. `tpm.ShapeLevels` names the named-unary level by
-`defined`, a named unary `CORE.tpm` declares `:unary`, so a relation may name
-that level as one may in RD, where every named unary names its level.
+RD's `shapeRelations` does. The named-unary level's members are `CORE.tpm`'s
+named unaries, each a builtin it declares `:unary` or whose prototype makes it
+one (`parse.ShapeOf`, as RD's shapes), less one stating a relation of its own
+(goto's `:equiv(=)`), so a relation may name that level by any of them, as in
+RD (`TestTPMEquivAnyNamedUnaryResolves`), and no one spelling keys it
+(`TestTPMNamedUnaryLevelNotKeyedOnOneName`, A5's residual N1). Each level that
+chains states `nonassoc` on exactly perl 5.42.0's non-chaining operators, `<`'s
+on `isa` and `==`'s on `<=>`, `cmp` and `~~` (`TestCOREChainingLevelNonassocSets`).
 `CORE.tpm`'s 27 file tests, perl 5.42.0's `-r -w -x -o -R -W -X -O -e -z -s
 -f -d -l -p -S -b -c -t -u -g -k -T -B -M -A -C`, are `:prefix` operators
 stating `:equiv(defined)` (decision §5.3): toke.c lexes each as `FTST` and
@@ -3803,6 +3808,39 @@ terminal name, one slot per lexed token as "The grammar" above states, and resol
 at generation (`Grammar.ResolveClasses`), so a rule added elsewhere does not
 move a class off its terminal. The output depends only on the grammar's rule order, never on map iteration or the clock,
 so regenerating it is byte-identical (§10).
+
+**A second derivation from `CORE.tpm` stands beside the hand-kept one until
+the swap** (M1a §5.3). `grammar.GenerateCORE` builds the same grammar with its
+operator classes and precedence levels derived from `CORE.tpm`
+(`tpm.GrammarLevels` reads its order, each operator with the class and
+associativity it states; `grammar.DeriveCORE` derives) in place of
+`perlyOperatorClasses` and `perlyPrecedence`. No spelling is read. An infix
+operator's terminal is its class's (`ADDOP` for `ADD`), or the non-chaining one
+of its level's class (`NCEQOP`, `NCRELOP`) where it states `nonassoc` in a level
+that chains; a prefix or postfix operator's comes from its fixity and its level:
+`UNIOP` at the named-unary level, `PREINC` and `POSTINC` at a nonassoc level,
+`NOTOP` at a right one. perly.y's terminals that differ from their level-mates
+only in the op perl builds, `DORDOR`, `PREDEC`, `POSTDEC` and the prefix
+`PERLY_MINUS`, `PERLY_PLUS`, `PERLY_EXCLAMATION_MARK`, `PERLY_TILDE` and
+`REFGEN`, are bound by name to their `CORE.tpm` operator in `perly.go`
+(`boundTerminals`; perigrin, "Bind by name in perly.go (Recommended)"), and a
+binding naming an operator or fixity `CORE.tpm` does not declare is refused
+(`TestBoundTerminalsNameCOREOperators`). The precedence tokens `CORE.tpm` does
+not declare (`?:`, `->`, the list-operator and named-unary levels, `PREC_LOW`,
+`UMINUS`, `KW_REQUIRE`, `PLUGIN_LOW_OP`, `PLUGIN_REL_OP`, `PLUGIN_HIGH_OP`) are
+anchored in `perly.go` by a named `CORE.tpm` operator (`undeclaredPrecedence`),
+never by a level number, and a library operator's other `PLUGIN_*` terminals
+join the level of their class. `TestGeneratedTablesMatchCommitted` holds the
+tables generated from `CORE.tpm` to `grammar/testdata/tables/` byte for byte,
+apart from the lines `grammar/testdata/generated-differences.txt` lists, each
+with perl 5.42.0's reason. The sync test reports, against the reviewed
+`grammar/testdata/sync-differences.txt`, every operator whose perly.y terminal
+or level differs from the derivation (`TestCORESyncWithPerly`) and every
+expression at a pair of adjacent levels that perl 5.42.0 groups or refuses
+otherwise than `CORE.tpm`'s order predicts (`TestCORESyncWithPerl`, over
+`grammar/testdata/perl-levels.txt`, captured by `offline/perl-levels.sh`). An
+unlisted difference fails it, and so does a listed one it no longer reports
+(`TestCORESyncDifferencesNoStaleEntries`).
 
 The tables are the split LR(0) automaton with nullable closure, Aycock and
 Horspool's ε-DFA:
