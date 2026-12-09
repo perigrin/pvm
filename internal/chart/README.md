@@ -3811,20 +3811,34 @@ so regenerating it is byte-identical (§10).
 
 **A second derivation from `CORE.tpm` stands beside the hand-kept one until
 the swap** (M1a §5.3). `grammar.GenerateCORE` builds the same grammar with its
-operator classes and precedence levels derived from `CORE.tpm`
+operator classes, builtin classes and precedence levels derived from `CORE.tpm`
 (`tpm.GrammarLevels` reads its order, each operator with the class and
-associativity it states; `grammar.DeriveCORE` derives) in place of
-`perlyOperatorClasses` and `perlyPrecedence`. No spelling is read. An infix
+associativity it states, and `tpm.GrammarBuiltins` each sub's shape and whether
+its every signature takes a block first; `grammar.DeriveCORE` derives) in place
+of `perlyOperatorClasses`, `perlyClasses`' builtin lists and `perlyPrecedence`.
+No spelling is read but the 13 names of one binding table, `boundTerminals` in
+`perly.go`, below. An infix
 operator's terminal is its class's (`ADDOP` for `ADD`), or the non-chaining one
 of its level's class (`NCEQOP`, `NCRELOP`) where it states `nonassoc` in a level
 that chains; a prefix or postfix operator's comes from its fixity and its level:
 `UNIOP` at the named-unary level, `PREINC` and `POSTINC` at a nonassoc level,
-`NOTOP` at a right one. perly.y's terminals that differ from their level-mates
+`NOTOP` at a right one. A builtin's terminal comes from its shape: `FUNC0` for a
+niladic sub, `UNIOP` for a unary one and `LSTOP` for a list one, with `FUNC1`
+and `FUNC` where a `(` follows (the `(` the token model gives after its name,
+sort's included), and `BLKLSTOP` alone for one whose every signature takes a
+`\&block` first (`any`, `all`); a word a keyword class reads takes none, unless
+that class is limited to a next token, which the builtin class then excludes
+(`continue`'s `{`); and a prefix word operator before `(` is `FUNC1` (`not`).
+perly.y's terminals that differ from their level-mates
 only in the op perl builds, `DORDOR`, `PREDEC`, `POSTDEC` and the prefix
 `PERLY_MINUS`, `PERLY_PLUS`, `PERLY_EXCLAMATION_MARK`, `PERLY_TILDE` and
 `REFGEN`, are bound by name to their `CORE.tpm` operator in `perly.go`
-(`boundTerminals`; perigrin, "Bind by name in perly.go (Recommended)"), and a
-binding naming an operator or fixity `CORE.tpm` does not declare is refused
+(`boundTerminals`; perigrin, "Bind by name in perly.go (Recommended)"). Two
+builtin facts `CORE.tpm` cannot state are bound there too, to their `sub`:
+`__FILE__`, `__LINE__`, `__PACKAGE__` and `__SUB__` are `FUNC0OP` (toke.c's
+`FUN0OP`), and `return` is `LSTOP` alone, before `(` as anywhere (toke.c's
+`OLDLOP`) (perigrin, "Bind 5 names in perly.go (Recommended)"). A binding naming
+an operator, fixity or sub `CORE.tpm` does not declare is refused
 (`TestBoundTerminalsNameCOREOperators`). The precedence tokens `CORE.tpm` does
 not declare (`?:`, `->`, the list-operator and named-unary levels, `PREC_LOW`,
 `UMINUS`, `KW_REQUIRE`, `PLUGIN_LOW_OP`, `PLUGIN_REL_OP`, `PLUGIN_HIGH_OP`) are
