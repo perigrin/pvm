@@ -87,6 +87,7 @@ func perlyGrammar(classes []ClassDecl, levels []Level, refused []Rule) (*Grammar
 // inconsistent grammar, one with no rule included: it returns the error and
 // no tables.
 func Generate(g *Grammar, ref []Entry) (*Tables, error) {
+	generateCalls.Add(1)
 	t, err := BuildTables(g)
 	if err != nil {
 		return nil, err

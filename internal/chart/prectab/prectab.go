@@ -9,6 +9,7 @@ import (
 	"math/bits"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"tamarou.com/pvm/internal/chart/grammar"
 )
@@ -59,6 +60,7 @@ type State struct {
 // it. A refused rule naming a symbol tab lacks is an error, and so is a key whose decision bison's states still
 // disagree on with its whole key (decision §3.2).
 func NewPrecedence(tab *grammar.Tables, levels []grammar.Level, rulePrec []string, refused []grammar.Rule) (*Precedence, error) {
+	newPrecedenceCalls.Add(1)
 	p := &Precedence{Tab: tab, TermLevel: make([]int, len(tab.Symbols)), Assoc: []string{""}}
 	sym := map[string]int{}
 	for id, s := range tab.Symbols {
@@ -181,6 +183,12 @@ func NewPrecedence(tab *grammar.Tables, levels []grammar.Level, rulePrec []strin
 	}
 	return p, nil
 }
+
+// newPrecedenceCalls counts NewPrecedence's calls: the test hook that shows start-up loads the embedded precedence.
+var newPrecedenceCalls atomic.Int64
+
+// NewPrecedenceCalls is how many times NewPrecedence has been called in this process.
+func NewPrecedenceCalls() int64 { return newPrecedenceCalls.Load() }
 
 // Item is the automaton item of the tables' core item core: the item of its rule with its dot. The tables' rules
 // keep their ids in the automaton, whose items add only the refused rules'; TestPrectabItemMapping holds the rest.

@@ -36,6 +36,7 @@ type judgement struct {
 
 // newJudgement is the reduce side of p over tab, or Feasible's refusal of p, unwrapped.
 func newJudgement(tab *grammar.Tables, p *prectab.Precedence) (*judgement, error) {
+	judgementCalls.Add(1)
 	if _, err := prectab.Feasible(p); err != nil {
 		return nil, err
 	}
@@ -180,6 +181,8 @@ func NewJudged(tab *grammar.Tables, p *prectab.Precedence, opts Options) (*Recog
 	if p == nil {
 		d := grammar.Derived(tab, deriveJudgement)
 		r.judge, r.err, r.prec = d.j, d.err, d.precedence()
+	} else if e := grammar.Derived(tab, noExplicit); e.j != nil && e.j.p == p {
+		r.judge = e.j // loaded beside tab (DecodeJudged)
 	} else {
 		r.judge, r.err = newJudgement(tab, p)
 	}

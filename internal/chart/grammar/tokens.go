@@ -319,9 +319,9 @@ type TokenTable struct {
 	Sets [][]int
 	// Edge is the class id of Boundary, for the neighbours a file's edge lacks.
 	Edge int
-	root *node
-	// top, nodes and kids are root laid out for Lookup, whose walk was a cache miss per pointer: a ref below
-	// leaf is an index into nodes, and one with leaf set is a leaf's set id. A node's kids are kids[off:off+n].
+	// top, nodes and kids are the compiled node tree laid out for Lookup, whose walk was a cache miss per pointer:
+	// a ref below leaf is an index into nodes, and one with leaf set is a leaf's set id. A node's kids are
+	// kids[off:off+n]. Each shared node is one ref, so Text and Nodes read the tree from them.
 	top   uint16
 	nodes []flatNode
 	kids  []uint16
@@ -471,7 +471,7 @@ func CompileTokens(classes []TokenClass) (*TokenTable, error) {
 			return nil, fmt.Errorf("token class %d admits no terminals; an unmatched key already yields the empty set", i)
 		}
 	}
-	tt := &TokenTable{Sets: [][]int{{}}, text: map[string]int{}}
+	tt := &TokenTable{Sets: [][]int{{}}}
 	// The dictionaries: every text and every neighbour class a class names.
 	texts, nbs := map[string]bool{}, map[Neighbour]bool{}
 	for _, c := range classes {
@@ -491,31 +491,12 @@ func CompileTokens(classes []TokenClass) (*TokenTable, error) {
 		}
 	}
 	tt.texts = slices.Sorted(maps.Keys(texts))
-	tt.short = newIDs(len(tt.texts))
-	for i, s := range tt.texts {
-		tt.text[s] = i + 1
-		if k, ok := shortKey(s); ok {
-			tt.short.put(k, i+1)
-		}
-		if s != "" {
-			tt.firsts[s[0]] |= 1 << min(len(s), 63)
-		}
-	}
-	tt.emptyText = tt.text[""]
 	nbKey := make(map[Neighbour]string, len(nbs)) // rendered once: the sort compares each neighbour many times
 	for nb := range nbs {
 		nbKey[nb] = fmt.Sprintf("%+v", nb)
 	}
 	tt.nbs = slices.SortedFunc(maps.Keys(nbs), func(a, b Neighbour) int { return cmp.Compare(nbKey[a], nbKey[b]) })
-	tt.classes = newIDs(len(tt.nbs))
-	for i, nb := range tt.nbs {
-		tt.classes.put(classKey(&nb, tt.text[nb.Text]), i+1)
-		if k := uint(nb.Kind + 1); k < 64 {
-			tt.kinds |= 1 << k
-		}
-	}
-	tt.Edge = tt.ClassID(Boundary)
-	tt.anyWord, tt.identQuote, tt.nonIdentWord = len(tt.nbs)+1, len(tt.nbs)+2, len(tt.nbs)+3
+	tt.index()
 	var ident []int // every class id of a token starting with an identifier character
 	for i, nb := range tt.nbs {
 		if nb.Kind == lexer.Word || nb.Kind == lexer.Quote && nb.Text == IdentQuote {
@@ -704,7 +685,7 @@ func CompileTokens(classes []TokenClass) (*TokenTable, error) {
 	for i := range all {
 		all[i] = i
 	}
-	tt.root = build(all, 0)
+	root := build(all, 0)
 	for _, l := range leaves {
 		if len(l.set) > 0 {
 			tt.Sets = append(tt.Sets, l.set)
@@ -722,9 +703,35 @@ func CompileTokens(classes []TokenClass) (*TokenTable, error) {
 	if len(tt.Sets) > leaf || len(shared) > leaf || most >= 1<<16 {
 		return nil, fmt.Errorf("token table: %d sets, %d nodes and a node of %d kids, more than its 15-bit refs and 16-bit counts hold", len(tt.Sets), len(shared), most)
 	}
-	tt.top = tt.flatten(tt.root, map[*node]uint16{})
-	tt.packs = len(tt.texts) < 1<<9 && len(tt.nbs)+4 <= 1<<9
+	tt.top = tt.flatten(root, map[*node]uint16{})
 	return tt, nil
+}
+
+// index builds tt's dictionaries from its texts and neighbour classes, which are all they depend on: the text and
+// class ids, the filters before them, the ids of Boundary and of the classes no neighbour names, and packs.
+func (tt *TokenTable) index() {
+	tt.text = map[string]int{}
+	tt.short = newIDs(len(tt.texts))
+	for i, s := range tt.texts {
+		tt.text[s] = i + 1
+		if k, ok := shortKey(s); ok {
+			tt.short.put(k, i+1)
+		}
+		if s != "" {
+			tt.firsts[s[0]] |= 1 << min(len(s), 63)
+		}
+	}
+	tt.emptyText = tt.text[""]
+	tt.classes = newIDs(len(tt.nbs))
+	for i, nb := range tt.nbs {
+		tt.classes.put(classKey(&nb, tt.text[nb.Text]), i+1)
+		if k := uint(nb.Kind + 1); k < 64 {
+			tt.kinds |= 1 << k
+		}
+	}
+	tt.Edge = tt.ClassID(Boundary)
+	tt.anyWord, tt.identQuote, tt.nonIdentWord = len(tt.nbs)+1, len(tt.nbs)+2, len(tt.nbs)+3
+	tt.packs = len(tt.texts) < 1<<9 && len(tt.nbs)+4 <= 1<<9
 }
 
 // leaf marks a ref to a leaf, whose low bits are its set id.
@@ -834,34 +841,36 @@ func (tt *TokenTable) Text() []byte {
 		}
 		return fmt.Sprint(v)
 	}
-	num := map[*node]int{}
-	var dump func(n *node) int
-	dump = func(n *node) int {
-		if i, ok := num[n]; ok {
+	num := map[uint16]int{}
+	var dump func(r uint16) int
+	dump = func(r uint16) int {
+		if i, ok := num[r]; ok {
 			return i
 		}
-		if n.kids == nil {
-			num[n] = len(num)
-			fmt.Fprintf(&b, "node %d leaf set %d\n", num[n], n.id)
-			return num[n]
+		if r&leaf != 0 {
+			num[r] = len(num)
+			fmt.Fprintf(&b, "node %d leaf set %d\n", num[r], r&^leaf)
+			return num[r]
 		}
-		kids := make([]int, len(n.kids))
-		for v, k := range n.kids {
+		n := tt.nodes[r]
+		refs := tt.kids[n.off : n.off+uint32(n.n)]
+		kids := make([]int, len(refs))
+		for v, k := range refs {
 			if k != n.def {
 				kids[v] = dump(k)
 			}
 		}
 		def := dump(n.def)
-		num[n] = len(num)
-		fmt.Fprintf(&b, "node %d part %d otherwise %d\n", num[n], n.part, def)
-		for v, k := range n.kids {
+		num[r] = len(num)
+		fmt.Fprintf(&b, "node %d part %d otherwise %d\n", num[r], n.part, def)
+		for v, k := range refs {
 			if k != n.def {
-				fmt.Fprintf(&b, "  %s -> %d\n", value(n.part, v), kids[v])
+				fmt.Fprintf(&b, "  %s -> %d\n", value(int(n.part), v), kids[v])
 			}
 		}
-		return num[n]
+		return num[r]
 	}
-	fmt.Fprintf(&b, "root %d\n", dump(tt.root))
+	fmt.Fprintf(&b, "root %d\n", dump(tt.top))
 	return []byte(b.String())
 }
 
@@ -878,20 +887,21 @@ func (t *Tables) FillTerminalSets(sets [][]int) error {
 
 // Nodes is the number of distinct nodes in the table.
 func (tt *TokenTable) Nodes() int {
-	seen := map[*node]bool{}
-	var walk func(*node)
-	walk = func(n *node) {
-		if seen[n] {
+	seen := map[uint16]bool{}
+	var walk func(uint16)
+	walk = func(r uint16) {
+		if seen[r] {
 			return
 		}
-		seen[n] = true
-		if n.kids != nil {
+		seen[r] = true
+		if r&leaf == 0 {
+			n := tt.nodes[r]
 			walk(n.def)
-			for _, k := range n.kids {
+			for _, k := range tt.kids[n.off : n.off+uint32(n.n)] {
 				walk(k)
 			}
 		}
 	}
-	walk(tt.root)
+	walk(tt.top)
 	return len(seen)
 }
