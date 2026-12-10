@@ -1,0 +1,178 @@
+# The lexer's hand-kept builtin tables against CORE.tpm (F4, chain issue 01a24d84-bd4c).
+#
+# internal/lexer keeps five tables by hand that state facts CORE.tpm states too:
+# niladic, unidor, xterm and blockTaking in keyword.go, handleTakers in lexer.go.
+# Each `<table> mirrors ...` line names the CORE.tpm fact the table mirrors, as
+# tpm's reader reads CORE.tpm (a shape is RD's deriveShapes reading: a
+# prototype's, else `:unary`'s, else a list operator). Each `<table> + <word>`
+# line is a word the table holds that CORE.tpm does not state the fact of, and
+# each `<table> - <word>` line a word CORE.tpm states it of that the table
+# lacks. TestLexerHandKeptTablesAgainstCORE holds these lines to its run.
+#
+# The tables fall outside the bootstrap of
+# docs/plans/2026-12-08-chart-m1a-tpm-grammar-amendment.md §2.2 (amended
+# 2026-12-08), which covers only perly's builtin and operator classes and its
+# precedence, as the .tpm grammar reads them.
+#
+# Deriving them has no bootstrap cycle. Measured on 2026-12-10: with all five
+# tables emptied, TokenizeTyped over all 55 .tpm files under
+# internal/parse/declarations, nested ones and CORE.tpm included, gives the
+# same tokens as with them; as controls, untyped `pop // 2` and `time / 2`, and
+# typed `print $fh <<EOT`, change. What deriving waits on is data
+# CORE.tpm does not state: feature gating, which it records only in a comment,
+# and unidor's fact.
+#
+# Derive or list: perigrin ruled on 2026-12-10, "List until M6 (Recommended)",
+# and, told there is no bootstrap cycle, "Keep list until M6 (Recommended)".
+# The five tables stay hand-kept and are revisited at M6, the step that retires
+# RD; until then this test fails if a table or CORE.tpm moves a difference.
+#
+# A direction for M6, not a ruling on how M6 will do it. perigrin asked:
+# "Feature gating can happen via optional loading in a feature.tpm no?", and
+# of adding it here: "yes, add it to the header". When M6 derives the tables,
+# feature gating moves out of CORE.tpm's comment into a feature.tpm the loader
+# loads on `use feature` or `use vN`. CORE.tpm keeps declaring every builtin,
+# since `CORE::fc` always works; feature.tpm maps each feature and each version
+# bundle to the bare names it brings in; and the lexer looks words up against
+# the features in scope, which the chart's lex already tracks (FeaturesAt).
+# unidor's words still have no fact in either file. say belongs in feature.tpm
+# like the other gated words: on perl 5.42.0, without the feature `my @x = say
+# / 2;` deparses as `('say' / 2)` and `say { a => 1 }` reads a block, while
+# with `use feature "say"` the first is "Search pattern not terminated" and
+# the second an anonymous hash.
+#
+# Two differences below are lexer defects against perl 5.42.0: glob missing
+# from xterm and continue missing from niladic. perigrin ruled on 2026-12-10,
+# "File as lexer issues (Recommended)": each is a chain issue in milestone
+# chart-perly-w4-followups, outside this one, fixed in internal/lexer with RD
+# tests: glob in xterm is 01a25e59-de05, continue in niladic 01a25e59-df28.
+# A third, outside this comparison, is filed beside them as 01a25e81-b865:
+# niladic is not looked up for a CORE:: spelling, so `CORE::time / 2` mis-lexes
+# where perl 5.42.0 reads division.
+
+niladic mirrors an empty prototype, `()`: shape niladic
+# CORE.tpm's `()` stubs for grammar keywords (catch, dump, method) and the
+# infix isa; break is feature-gated (unfeatured it is a bareword; `CORE::break
+# / 2` is division on perl 5.42.0); continue is niladic on perl 5.42.0
+# (`sub f { my @z = (continue / 2) }` deparses as `(continue) / 2`), which the
+# table's top-level measurement missed because perl refuses `continue` outside
+# a when block after lexing it.
+niladic - break
+niladic - catch
+niladic - continue
+niladic - dump
+niladic - isa
+niladic - method
+
+unidor mirrors a named unary: shape unary
+# CORE.tpm states no fact that tells toke.c's UNIDOR from UNI: all nine unidor
+# words are named unaries there, and so are the 75 below, where `//` after the
+# word is a pattern: `my $y = lc // 2;` is a syntax error on perl 5.42.0, where
+# `my $y = pop // 2;` is defined-or. For fc and evalbytes that holds only with
+# their feature on; unfeatured each is a bareword and `//` is defined-or.
+unidor - abs
+unidor - alarm
+unidor - caller
+unidor - chdir
+unidor - chomp
+unidor - chop
+unidor - chr
+unidor - chroot
+unidor - close
+unidor - closedir
+unidor - cos
+unidor - dbmclose
+unidor - defined
+unidor - delete
+unidor - do
+unidor - each
+unidor - eof
+unidor - eval
+unidor - evalbytes
+unidor - exists
+unidor - exit
+unidor - exp
+unidor - fc
+unidor - fileno
+unidor - getgrgid
+unidor - getgrnam
+unidor - gethostbyname
+unidor - getnetbyname
+unidor - getpeername
+unidor - getpgrp
+unidor - getprotobyname
+unidor - getpwnam
+unidor - getpwuid
+unidor - getsockname
+unidor - gmtime
+unidor - goto
+unidor - hex
+unidor - int
+unidor - keys
+unidor - lc
+unidor - lcfirst
+unidor - length
+unidor - localtime
+unidor - lock
+unidor - log
+unidor - lstat
+unidor - oct
+unidor - ord
+unidor - prototype
+unidor - quotemeta
+unidor - rand
+unidor - readdir
+unidor - ref
+unidor - reset
+unidor - rewinddir
+unidor - rmdir
+unidor - scalar
+unidor - sethostent
+unidor - setnetent
+unidor - setprotoent
+unidor - setservent
+unidor - sin
+unidor - sleep
+unidor - sqrt
+unidor - srand
+unidor - stat
+unidor - study
+unidor - tell
+unidor - telldir
+unidor - tied
+unidor - uc
+unidor - ucfirst
+unidor - untie
+unidor - values
+unidor - write
+
+xterm mirrors a builtin taking arguments, shape unary or list, with no leading code slot and no invocant slot
+# The nine unidor words (getc pop pos readline readlink readpipe shift umask
+# undef) leave XTERMORDORDOR, not XTERM, so are kept out on purpose; do, eval,
+# goto and not keep their own lexing in toke.c (yyl_do, UNIBRACK, LOOPX, FUN1);
+# evalbytes is UNIBRACK at XTERM and feature-gated; glob is
+# `LOP(orig_keyword==KEY_glob ? -OP_GLOB : OP_GLOB, XTERM)` at perl.git
+# 94e50866, which the table's grep pattern does not match, and on perl 5.42.0
+# `my @x = glob { $x };` deparses as `glob({$x})`, an anonymous hash, where the
+# lexer reads that brace as a block.
+xterm - do
+xterm - eval
+xterm - evalbytes
+xterm - getc
+xterm - glob
+xterm - goto
+xterm - not
+xterm - pop
+xterm - pos
+xterm - readline
+xterm - readlink
+xterm - readpipe
+xterm - shift
+xterm - umask
+xterm - undef
+
+blockTaking mirrors a leading block slot: a code parameter first (`Code &block`, `Code \&block`, a `(&` prototype) or an invocant slot
+# No difference.
+
+handleTakers mirrors an invocant slot, a leading slot taken with no comma (`... $fh = select(): ...`)
+# No difference.

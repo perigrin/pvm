@@ -1,10 +1,14 @@
-// ABOUTME: Holds the lexer lists, lex-unmapped-known.txt, lexer-defects.txt and tdt/lexer-rooted.txt, to their entry form.
-// ABOUTME: Each entry is `<path> <byte> <issue ref>`, the path a corpus file (in-tree, T1, or perl.git t/ under PERL5_CORPUS), the byte inside it.
+// ABOUTME: Holds the lexer lists (lex-unmapped-known.txt, lexer-defects.txt, tdt/lexer-rooted.txt) to their entry form, `<path> <byte> <issue ref>`.
+// ABOUTME: And holds m1a/lexer-hand-kept-tables.txt, the lexer's builtin tables compared with CORE.tpm, to a run of that comparison.
 
 package chart
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,6 +16,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"tamarou.com/pvm/internal/chart/tpm"
+	"tamarou.com/pvm/internal/types"
 )
 
 // repoRoot is the repository root seen from this package's directory.
@@ -212,5 +219,172 @@ func TestLexerListsPerlGit(t *testing.T) {
 				t.Errorf("%q: errors %v, want ok=%v", tc.line, errs, tc.ok)
 			}
 		})
+	}
+}
+
+// handKeptTables are the lexer's tables that state a fact CORE.tpm states too, each with the file declaring it.
+var handKeptTables = []struct{ name, file string }{
+	{"niladic", "keyword.go"},
+	{"unidor", "keyword.go"},
+	{"xterm", "keyword.go"},
+	{"blockTaking", "keyword.go"},
+	{"handleTakers", "lexer.go"},
+}
+
+// lexerTable reads the string keys of the `var name = map[string]bool{...}` literal in internal/lexer's file. The
+// tables are unexported, and reading their source keeps internal/lexer free of an export only this test would use.
+func lexerTable(t *testing.T, file, name string) []string {
+	t.Helper()
+	f, err := parser.ParseFile(token.NewFileSet(), filepath.Join(repoRoot, "internal", "lexer", file), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range f.Decls {
+		g, ok := d.(*ast.GenDecl)
+		if !ok || g.Tok != token.VAR {
+			continue
+		}
+		for _, s := range g.Specs {
+			v := s.(*ast.ValueSpec)
+			if len(v.Names) != 1 || v.Names[0].Name != name || len(v.Values) != 1 {
+				continue
+			}
+			lit, ok := v.Values[0].(*ast.CompositeLit)
+			if !ok {
+				t.Fatalf("%s: %s is not a map literal", file, name)
+			}
+			var keys []string
+			for _, e := range lit.Elts {
+				k, err := strconv.Unquote(e.(*ast.KeyValueExpr).Key.(*ast.BasicLit).Value)
+				if err != nil {
+					t.Fatal(err)
+				}
+				keys = append(keys, k)
+			}
+			return keys
+		}
+	}
+	t.Fatalf("%s declares no var %s", file, name)
+	return nil
+}
+
+// coreMirrors is, for each table, the CORE.tpm fact it mirrors and the builtins CORE.tpm states it of. A shape is
+// tpm's reading of CORE.tpm, the one RD's deriveShapes makes: a prototype's, else `:unary`'s, else a list operator.
+func coreMirrors(core *tpm.Package) map[string][]string {
+	invocant := func(n string) bool {
+		return slices.ContainsFunc(core.Signatures[n], func(s types.Signature) bool { return s.Invocant != nil })
+	}
+	blockFirst := func(n string) bool {
+		return strings.HasPrefix(core.Protos[n], "(&") || slices.ContainsFunc(core.Signatures[n], func(s types.Signature) bool {
+			return len(s.Params) > 0 && s.Params[0].Sigil == '&'
+		})
+	}
+	out := map[string][]string{}
+	for _, b := range tpm.GrammarBuiltins(core) {
+		n := b.Name
+		if b.Shape == "niladic" {
+			out["niladic"] = append(out["niladic"], n)
+		}
+		if b.Shape == "unary" {
+			out["unidor"] = append(out["unidor"], n)
+		}
+		if (b.Shape == "unary" || b.Shape == "list") && !invocant(n) && !blockFirst(n) {
+			out["xterm"] = append(out["xterm"], n)
+		}
+		if invocant(n) || blockFirst(n) {
+			out["blockTaking"] = append(out["blockTaking"], n)
+		}
+		if invocant(n) {
+			out["handleTakers"] = append(out["handleTakers"], n)
+		}
+	}
+	return out
+}
+
+// handKeptDifferences is one line per entry that differs, `<table> + <word>` for a word the table holds and CORE.tpm
+// does not state the fact of, `<table> - <word>` for one CORE.tpm states it of and the table lacks, sorted.
+func handKeptDifferences(tables, core map[string][]string) []string {
+	var out []string
+	for name, words := range tables {
+		for _, w := range words {
+			if !slices.Contains(core[name], w) {
+				out = append(out, fmt.Sprintf("%s + %s", name, w))
+			}
+		}
+		for _, w := range core[name] {
+			if !slices.Contains(words, w) {
+				out = append(out, fmt.Sprintf("%s - %s", name, w))
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// TestLexerHandKeptTablesAgainstCORE: lexer-hand-kept-tables.txt names, for each of the five tables, the CORE.tpm fact
+// it mirrors, and its difference lines are those the run finds, no more and no fewer.
+func TestLexerHandKeptTablesAgainstCORE(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join(repoRoot, "internal", "parse", "declarations", "CORE.tpm"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts, err := tpm.ReadFacts(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	core := coreMirrors(facts.Packages["CORE"])
+	tables := map[string][]string{}
+	for _, tb := range handKeptTables {
+		tables[tb.name] = lexerTable(t, tb.file, tb.name)
+	}
+	// Green beside the red: both sides read something, and time is niladic on each.
+	if !slices.Contains(tables["niladic"], "time") || !slices.Contains(core["niladic"], "time") || !slices.Contains(core["handleTakers"], "print") {
+		t.Fatalf("a side read nothing: the lexer's niladic %v, CORE.tpm's %v", tables["niladic"], core["niladic"])
+	}
+	got := handKeptDifferences(tables, core)
+	// The comparison is not tautological: a word added to a table is a difference.
+	mutated := maps.Clone(tables)
+	mutated["niladic"] = append(slices.Clone(tables["niladic"]), "zzz")
+	if !slices.Contains(handKeptDifferences(mutated, core), "niladic + zzz") {
+		t.Fatal("a word added to niladic is no difference; the comparison shows nothing")
+	}
+
+	path := filepath.Join("testdata", "m1a", "lexer-hand-kept-tables.txt")
+	list, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v; the run finds:\n%s", err, strings.Join(got, "\n"))
+	}
+	var want []string
+	mirrors := map[string]bool{}
+	for i, line := range strings.Split(string(list), "\n") {
+		f := strings.Fields(line)
+		if len(f) == 0 || strings.HasPrefix(f[0], "#") {
+			continue
+		}
+		if len(f) >= 3 && f[1] == "mirrors" {
+			mirrors[f[0]] = true
+			continue
+		}
+		if len(f) != 3 || (f[1] != "+" && f[1] != "-") {
+			t.Errorf("%s:%d: want `<table> mirrors <fact>` or `<table> +|- <word>`: %q", path, i+1, line)
+			continue
+		}
+		want = append(want, strings.Join(f, " "))
+	}
+	for _, tb := range handKeptTables {
+		if !mirrors[tb.name] {
+			t.Errorf("%s: no `%s mirrors ...` line naming the CORE.tpm fact it mirrors", path, tb.name)
+		}
+	}
+	slices.Sort(want)
+	for _, l := range got {
+		if !slices.Contains(want, l) {
+			t.Errorf("%s: the run finds %q, which the list does not hold", path, l)
+		}
+	}
+	for _, l := range want {
+		if !slices.Contains(got, l) {
+			t.Errorf("%s: the list holds %q, which the run does not find", path, l)
+		}
 	}
 }
