@@ -215,21 +215,33 @@ func TestLoaderUseIf(t *testing.T) {
 	}
 	for _, src := range []string{"use if 1, Mod => ();\n", "use if 1, Mod => qw();\n", "use if 1, Mod => (());\n"} {
 		res = Load([]byte(src), dir)
-		if d := only(t, res, "one"); d.Prototype != "($)" || len(res.Unread) != 0 {
-			t.Errorf("%q: one %+v, unread %+v; want one ($) and nothing unread", src, d, res.Unread)
+		if ds := decls(res, "one"); len(ds) != 1 || ds[0].Prototype != "($)" || len(res.Unread) != 0 {
+			t.Errorf("%q: one %+v, unread %+v; want one ($) and nothing unread", src, ds, res.Unread)
 		}
 	}
 }
 
-// TestLoaderEmptyUseListForms: a plain use whose list is literally empty, `()`, `qw()` or `(())`, loads the module and
-// imports nothing, the same isEmptyList judgement use if's rest takes. perl 5.42.0, Mo.pm exporting `one ($)` by
-// @EXPORT: `perl -I. -MO=Deparse,-p -e 'use Mo qw(); $y = one 1, 2;'` refuses `one 1` (Number found where operator
-// expected) and deparses the use as `use Mo ()`; `use Mo ();` and `use Mo (());` read the same.
+// TestLoaderEmptyUseListForms: a plain use whose list is one literally empty element, `()`, `qw()` or `(())`, loads
+// the module and imports nothing, the same isEmptyList judgement use if's rest takes. perl 5.42.0, Mo.pm exporting
+// `one ($)` by @EXPORT: `perl -I. -MO=Deparse,-p -e 'use Mo qw(); $y = one 1, 2;'` refuses `one 1` (Number found
+// where operator expected) and deparses the use as `use Mo ()`; `()`, `(())`, `qw( )`, `qw//` and `( () )` read the
+// same. Only a single empty element skips import: a list of several empty elements imports the defaults, so the
+// loader must give them or leave the list unread, never nothing. perl 5.42.0: `perl -I. -MO=Deparse,-p -e 'use Mo
+// ((),()); $y = one 1, 2;'`, `use Mo (), (); $y = one 1, 2;` and `BEGIN { require Mo; Mo->import((),()) } $y = one
+// 1, 2;` each read `(($y = &one(1)), '???')`.
 func TestLoaderEmptyUseListForms(t *testing.T) {
 	dir := modules(t, map[string]string{"Mod.pm": fromSource})
-	for _, src := range []string{"use Mod ();\n", "use Mod qw();\n", "use Mod (());\n"} {
+	for _, src := range []string{
+		"use Mod ();\n", "use Mod qw();\n", "use Mod (());\n", "use Mod qw( );\n", "use Mod qw//;\n", "use Mod ( () );\n",
+	} {
 		if res := Load([]byte(src), dir); !slices.Contains(res.Loaded, "Mod") || len(res.Decls) != 0 || len(res.Unread) != 0 {
 			t.Errorf("%q: loaded %v, decls %+v, unread %+v; want Mod loaded and nothing imported", src, res.Loaded, res.Decls, res.Unread)
+		}
+	}
+	for _, src := range []string{"use Mod ((),());\n", "use Mod (), ();\n", "BEGIN { require Mod; Mod->import((),()) }\n"} {
+		res := Load([]byte(src), dir)
+		if len(decls(res, "one")) == 0 && len(unread(res, "Mod")) == 0 {
+			t.Errorf("%q: decls %+v, unread %+v; want Mod's defaults or Mod unread, not nothing", src, res.Decls, res.Unread)
 		}
 	}
 }
