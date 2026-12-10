@@ -2180,8 +2180,8 @@ builds the chart's scope from RD's `parse.Imports`, and a module the loader pars
 refinement, not a ruling of perigrin's). `load.Build` lexes the file, recognizes it un-narrowed (no library operator
 is in scope yet, and an un-narrowed lattice accepts whatever a narrowed one does) and builds its forest; `Load` on
 the result reads the file's `use` statements and `BEGIN` blocks from that forest and only then loads anything.
-`load.Load` is the two together. A file the chart refuses has no forest, so nothing is read or loaded, and the
-refusal is the result's. The forest still never loads a module, and parsing the file under the scope, narrowed to
+`load.Load` is the two together. A file the chart refuses has no forest, so nothing is read or loaded: its
+refusal is `File.Refusal`, and `load.Load` gives it an empty result. The forest still never loads a module, and parsing the file under the scope, narrowed to
 the library operators it brings in (`forest.Parse` with it), is the caller's: the ratchet's, from the scope swap. A
 module the loader parses builds narrowed to an empty scope, which is all a module's scope ever holds, and is
 resolved under its own imports (`forest.Resolve`), one recognition as before.
@@ -2203,7 +2203,11 @@ loaded at compile time has run in full by the end of the statement that loads it
 module's or a required file's own top-level literal `require` of a `.pl` file and its `CLASS->import` calls on a
 literal class give it what they define: with `M.pm` requiring `./t.pl` and calling `List::Util->import("first")`
 at its top level, `use M` gives main t.pl's `bar ($)` and `first (&@)` on 5.42.0, and a `require` in one of M's
-sub bodies gives nothing. Where such a `require` or `import` is not read, the module is dynamic.
+sub bodies gives nothing. Where such a `require` or `import` is not read, the module is dynamic, and so it is where
+a file one of its `BEGIN` blocks requires is not read in full or may define subs no list shows, or one of its
+`BEGIN` blocks is skipped. What a `BEGIN` block's `require` defines is the module's until the module declares a sub
+of the same name after the block: on 5.42.0, with `t.pl` declaring `sub bar ($)`, a module holding `BEGIN { require
+"./t.pl" }` and then `sub bar ($$)` ends with `$$`, and one holding them the other way round ends with `$`.
 
 **What a `BEGIN` block says** (residual F7: RD's `noteBeginEffects`, read from the tree, not a pattern, F6). A
 `BEGIN` block is one the forest holds as one, `sub BEGIN {...}` and a block nested in a sub or another block
@@ -2222,7 +2226,9 @@ cannot be known, and is skipped with its reason. `TestLoaderSkippedBeginListed` 
 `testdata/m1a/skipped-begin.txt` equal to every block skipped over the three oracle corpora.
 
 **`use if`** (`useIfTarget`). `use if COND, MODULE => LIST` is `use MODULE LIST` where COND is a literal number or
-quoted string perl holds true, and imports nothing where it holds one false (`0`, `''`, `'0'`; `'0.0'` is true, as
+quoted string perl holds true, an empty LIST, `()` included, being the bare `use MODULE`: if.pm calls
+`MODULE->import` with the list, and on 5.42.0 `use if 1, Mo => ()` imports Mo's defaults where `use Mo ()` imports
+nothing. It imports nothing where COND is one perl holds false (`0`, `''`, `'0'`; `'0.0'` is true, as
 on 5.42.0). Any other condition, `$] > 5` among them, is not known statically, and the import is unread.
 
 **What a module says.** A module with an embedded `.tpm` (`parse.DeclarationFile`) is read from it, before any
