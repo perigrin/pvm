@@ -1,5 +1,5 @@
 <!-- ABOUTME: Orientation for internal/chart, the chart-parser research spike beside internal/parse, under the V2 precedence decision. -->
-<!-- ABOUTME: Covers its status, the perly.y grammar, the `.tpm` parser, the corpora, the ratchet contract, chart/lex, the recognizer, the forest, the oracle facts, the precedence constraint, prectab and the tables. -->
+<!-- ABOUTME: Covers its status, the perly.y grammar, the `.tpm` parser, the loader, the corpora, the ratchet contract, chart/lex, the recognizer, the forest, the oracle facts, the precedence constraint, prectab and the tables. -->
 
 # internal/chart
 
@@ -2150,6 +2150,63 @@ where recognition died) and yields no statement: a `.tpm` is never read in
 part. `tpm/testdata/refused.txt` lists every shipped file refused, with its
 reason, and `TestTPMRefusesOutsideSubset` holds the run to it; it lists none.
 An empty or comment-only file is recognized with no statements.
+
+## The loader: `load`
+
+`load` resolves a file's `use` statements to the declarations they import (M1a §5.4), for the caller to put in the
+chart's scope. The forest never loads a module (§5.5): no file under `forest` imports `load`, and `forest.Scope`
+stays what the caller hands it. Until the scope swap gives `forest.Scope` the chart's own types, the ratchet still
+builds the chart's scope from RD's `parse.Imports`, and a module the loader parses is given its own imports in RD's
+`parse.Import` type, filled from the loader's declarations; no RD parser function runs.
+
+**What it returns.** `load.Load` finds each `use` in the token stream, as `lex.Map` finds one: the word `use`
+followed by a module name, a version or a v-string. Each import is a declaration carrying its prototype, the byte
+where its statement ends (the `;`, where perl's BEGIN runs it) and the package in force there (`package NAME;` to the
+end of its block, `package NAME {` for its block), not a file-wide map. The result also holds the infix operators a
+`.tpm` brings in, at the same position, the modules read, every import left unread and every module refused, each
+with its reason.
+
+**What a module says.** A module with an embedded `.tpm` (`parse.DeclarationFile`) is read from it, before any
+directory, by `tpm.ReadFacts`, its packages' facts taken together as RD takes them. Its infix operators are placed
+among `CORE.tpm`'s and those already in scope by `tpm.LibraryLevels`, so a library naming `CORE.tpm`'s class names,
+or stating `:assoc(nonassoc)` in a level that chains, is refused through the loader (perigrin: "CORE.tpm only
+(Recommended)"): the module is listed refused with that reason, its operators stay out of scope, and its other facts
+are kept, as RD keeps them. Any other module is found as `parse.DirLoader` finds it, each directory in order,
+`My/Mod.pm` and then `My-Mod/Mod.pm`, at most `parse.MaxSourceBytes` (16 MB), and parsed by the chart
+(`forest.Parse`) under its own imports, which load first. From its forest the loader reads what RD's `moduleFacts`
+reads: each named sub's prototype, a `my` or `state` sub excepted; the `@EXPORT`, `@EXPORT_OK` and `%EXPORT_TAGS`
+assignments among its top-level statements; `@ISA`, `use base` and `use parent`; glob assignments; and the words that
+load C. Its XS source, `My/Mod.xs` beside it, adds `parse.XSSubs`'s prototypes for the subs it does not declare. A
+fact read from a node that is not in every reading of the module's forest leaves the module opaque rather than
+taking one reading's word for it. `use constant` declares each name it names with the empty prototype. `use builtin`,
+its version bundles and `use VERSION` from 5.39 import `builtin::` functions lexically, from the loader's copy of
+RD's `interpreterSubs` (perigrin: "Chart copy until RD goes (Recommended)"), which `TestLoaderBuiltinsMatchRD` in
+`internal/parse` holds equal to RD's and which M6 deletes with RD.
+
+**Unread, never guessed.** An import whose exports were not read is recorded unread, with its position, package and
+reason: its module not found, refused by the chart, over the size cap, opaque or dynamic; a computed import list; a
+tag the module's `%EXPORT_TAGS` does not hold literally; a Test::Builder::Module list or a `.tpm` `import` key it
+cannot read. A word after it is one that cannot be known, never one with no prototype. A name a module exports and
+never declares has no prototype only where the module loads no C, RD's rule (perigrin, 2026-09-30); a module that does
+leaves it unknown. A module read and exporting nothing is read, and its `use` imports nothing.
+
+**Order and lifetime.** Modules load in `use` order, a module's own `use` statements before its declarations are
+read. A module is read at most once per `Load`, and nothing outlives the call: there is no cache. A `use` that
+re-enters a module still compiling is answered as perl 5.42.0's compile order answers it. The module's run-time
+`@EXPORT` is not yet assigned, so nothing is imported: with `A.pm` `package A; use Exporter 'import'; our @EXPORT =
+qw(fa); use B; sub fa($) { 1 }` and `B.pm` `package B; use A;`, `perl -I. -e 'use A'` defines `fa` in main and not in
+B. Where the module has declared its own `import`, or holds a BEGIN block, before the `use` that re-enters it, the
+import is unread. RD answers a cycle as not found; `TestLoaderMatchesRDModuleFacts` compares facts, not that answer.
+
+**Against RD.** `TestLoaderMatchesRDModuleFacts`, in `internal/parse` because RD's `moduleFacts` is reachable only
+through its `export_test.go` (perigrin: "Move it into internal/parse (Recommended)"), compares the loader's facts with
+RD's over every module RD loads for the three oracle corpora, each searched as the ratchet's oracle searches it; every
+difference is listed with its cause in `load/testdata/rd-differences.txt`, and `TestLoaderMatchesRDModuleFactsNonEmpty`
+holds both sides non-empty.
+
+**Not yet.** BEGIN effects, `use if` and the files a `require` reads are the next issue's: here `use if` imports
+nothing, as RD assumes, and a `require` gives nothing. A library operator does not reach a module the loader parses,
+so a module that uses one is refused rather than read wrongly.
 
 ## The thin chart/lex: `lex`
 
