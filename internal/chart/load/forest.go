@@ -214,6 +214,8 @@ func (r *forestReader) sub(n int32) {
 			proto = "(" + proto + ")"
 		}
 	}
+	// shortcut: the later reading of a sub statement overwrites the earlier one's prototype unchecked; check agreement
+	// once some Perl that perl accepts gives two readings different prototypes.
 	r.facts.Protos[name] = proto
 }
 
