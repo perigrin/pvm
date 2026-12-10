@@ -55,7 +55,7 @@ func writeFacts(t *testing.T, text string) string {
 
 // fakeSubject answers every file with the facts its row gives, by sample name.
 func fakeSubject(name string, by map[string]parseoracle.SubjectFacts) oracleSubject {
-	return oracleSubject{name, func(path string, _ []byte, _ *parse.Node) parseoracle.SubjectFacts {
+	return oracleSubject{name: name, facts: func(path string, _ []byte, _ *parse.Node, _ []string) parseoracle.SubjectFacts {
 		return by[filepath.Base(path)]
 	}}
 }
@@ -260,5 +260,71 @@ func TestRDScopeLibraryOperatorStart(t *testing.T) {
 		if f, ref := forest.Parse(tab, b, rdScope(tab, b, root)); (f != nil) != accepted {
 			t.Errorf("%q: accepted %v (%+v), want %v", src, f != nil, ref, accepted)
 		}
+	}
+}
+
+// TestOracleGradesBothScopesPerSite: in one run the chart is graded under RD's scope and under the loader's. A site
+// EXACT under RD's scope and not under its own is one bar-lost site, printed with its cause, the loader's reading of
+// the file (import.pl's R not found); re-based, it is not counted. The real chart-ownscope subject grades import.pl's
+// r(@a) EXACT only with lib/R.pm found, so its scope is the loader's.
+func TestOracleGradesBothScopesPerSite(t *testing.T) {
+	for _, c := range []struct {
+		roots []string
+		exact int
+	}{{[]string{filepath.Join(oracleSamples, "lib")}, 1}, {nil, 0}} {
+		got, err := gradeOracle([]oracleCorpus{sampleCorpus(t, c.roots, "import.pl")}, defaultSubjects(committedTables(t)), &bytes.Buffer{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g := got.Sites["chart-ownscope"]["sample"]; g[parseoracle.BucketExact] != c.exact {
+			t.Errorf("roots %v: chart-ownscope %v, want %d exact", c.roots, g, c.exact)
+		}
+	}
+
+	ref := func(line int) parseoracle.SubjectCallSite {
+		return parseoracle.SubjectCallSite{Kind: parseoracle.SiteKindReference, Line: line, EndLine: line, TookReference: true}
+	}
+	corpora := []oracleCorpus{sampleCorpus(t, nil, "import.pl")}
+	subjects := []oracleSubject{
+		fakeSubject("chart", map[string]parseoracle.SubjectFacts{"import.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{ref(3)}}}),
+		fakeSubject("chart-ownscope", map[string]parseoracle.SubjectFacts{"import.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{{Name: "r", Line: 3, EndLine: 3}}}}),
+	}
+	got, err := gradeOracle(corpora, subjects, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	if lost, _ := reportBar(got, corpora, barLists{}, &stderr); lost != 1 {
+		t.Errorf("bar-lost %d, want 1:\n%s", lost, stderr.String())
+	}
+	if want := "oracle-grade: bar-lost import.pl:3:srefgen rd exact ownscope wrong cause unread R"; !strings.Contains(stderr.String(), want) {
+		t.Errorf("stderr does not name the lost site and its cause %q:\n%s", want, stderr.String())
+	}
+	if lost, _ := reportBar(got, corpora, barLists{Rebased: []string{"import.pl:3:srefgen"}}, &bytes.Buffer{}); lost != 0 {
+		t.Errorf("bar-lost %d with the site re-based, want 0", lost)
+	}
+}
+
+// TestOracleBarLostNotNetted: bar-lost is per site, never a difference of totals: where RD's scope grades collapsed.pl's
+// line 5 EXACT and its own scope line 7, both total one EXACT site, and one site is lost.
+func TestOracleBarLostNotNetted(t *testing.T) {
+	ref := func(line int) parseoracle.SubjectCallSite {
+		return parseoracle.SubjectCallSite{Kind: parseoracle.SiteKindReference, Line: line, EndLine: line, TookReference: true}
+	}
+	corpora := []oracleCorpus{sampleCorpus(t, nil, "collapsed.pl")}
+	subjects := []oracleSubject{
+		fakeSubject("chart", map[string]parseoracle.SubjectFacts{"collapsed.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{ref(5)}}}),
+		fakeSubject("chart-ownscope", map[string]parseoracle.SubjectFacts{"collapsed.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{ref(7)}}}),
+	}
+	got, err := gradeOracle(corpora, subjects, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, b := got.Sites["chart"]["sample"][parseoracle.BucketExact], got.Sites["chart-ownscope"]["sample"][parseoracle.BucketExact]; a != b {
+		t.Fatalf("the fixture grades %d and %d EXACT; want equal totals, or netting is not tested", a, b)
+	}
+	var stderr bytes.Buffer
+	if lost, _ := reportBar(got, corpora, barLists{}, &stderr); lost != 1 || !strings.Contains(stderr.String(), "bar-lost collapsed.pl:5:srefgen ") {
+		t.Errorf("bar-lost %d, want 1, line 5 named:\n%s", lost, stderr.String())
 	}
 }
