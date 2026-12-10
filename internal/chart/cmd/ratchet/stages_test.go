@@ -92,7 +92,7 @@ func TestPipelineStageKeys(t *testing.T) {
 	t.Cleanup(parse.OverlayDeclarations(os.DirFS(filepath.Join("..", "..", "testdata", "libops"))))
 	srcs := map[string][]byte{"ops.pl": []byte("use My::Ops; 1 plus 2 + 3;\n"), "ok.pl": stageSrcs["ok.pl"]}
 	root := parse.ParseWithLoader(srcs["ops.pl"], func(string) ([]byte, bool) { return nil, false })
-	own := forest.Scope{Imports: parse.Imports(root), LibraryOperators: parse.LibraryOperators(root)}
+	own := rdScope(tab, srcs["ops.pl"], root)
 	scope := func(p string) forest.Scope {
 		if p == "ops.pl" {
 			return own
@@ -339,7 +339,7 @@ func TestStageRecognizeTimesNarrowedLattice(t *testing.T) {
 	t.Cleanup(parse.OverlayDeclarations(os.DirFS(filepath.Join("..", "..", "testdata", "libops"))))
 	src := []byte("use My::Ops; 1 plus 2 + 3;\n")
 	root := parse.ParseWithLoader(src, func(string) ([]byte, bool) { return nil, false })
-	own := forest.Scope{Imports: parse.Imports(root), LibraryOperators: parse.LibraryOperators(root)}
+	own := rdScope(tab, src, root)
 	s, _ := lex.Lex(src, tab.Tokens)
 	want, empty := forest.Narrow(tab, s, src, own), forest.Narrow(tab, s, src, forest.Scope{})
 	if reflect.DeepEqual(want, empty) {

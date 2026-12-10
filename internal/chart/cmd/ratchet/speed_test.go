@@ -483,7 +483,7 @@ func TestSpeedChartSideIsPipeline(t *testing.T) {
 func TestSpeedChartSideExcludesScopeFacts(t *testing.T) {
 	var now time.Duration
 	fakePipeline(t, &now, func(_ *recognize.Recognizer, src []byte, scope forest.Scope) {
-		if _, ok := scope.Imports[string(src)]; !ok {
+		if len(scope.Imports) != 1 || scope.Imports[0].Name != string(src) {
 			t.Errorf("the pipeline ran %q under %v, not its own scope facts", src, scope)
 		}
 	})
@@ -493,7 +493,7 @@ func TestSpeedChartSideExcludesScopeFacts(t *testing.T) {
 	in := verdictInputs{Scope: func(path string) forest.Scope {
 		now += 1000
 		asked[path]++
-		return forest.Scope{Imports: map[string]parse.Import{path: {}}}
+		return forest.Scope{Imports: []forest.Import{{Name: path}}}
 	}}
 	p := Protocol{Chart: pipelineSide(committedTables(t), files, in, srcs), Ref: rdRunner(srcs),
 		Now: func() time.Duration { return now }, GC: func() {}, Stderr: io.Discard}

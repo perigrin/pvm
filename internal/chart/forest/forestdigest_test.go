@@ -123,7 +123,7 @@ func TestResolvedForestDigestGolden(t *testing.T) {
 	stubs := filepath.Join("..", "testdata", "guacamole", "stubs")
 	got, _ := sampleDigest(t, func(p string, src []byte) *Forest {
 		root := parse.ParseWithLoader(src, parse.DirLoader(filepath.Dir(p), stubs))
-		f, _ := Parse(tab, src, Scope{Imports: parse.Imports(root)})
+		f, _ := Parse(tab, src, Scope{Imports: rdImports(parse.Imports(root))})
 		return f
 	})
 	if *updateResolvedDigest {

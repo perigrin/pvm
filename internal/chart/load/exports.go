@@ -10,9 +10,9 @@ import (
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/forest"
+	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/lexer"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -161,19 +161,27 @@ type fileScope struct {
 	ops    []Operator
 }
 
-// scope is a parsed module's forest.Scope: its imports by the key resolve reads, the name in main and qualified in any
-// other package, in RD's parse.Import until the scope swap gives forest.Scope the chart's own types. A later import of
-// a name replaces an earlier, as RD's table does.
-// shortcut: file-wide, as RD's scope and forest.Scope are, and without the library operators, which no shipped .tpm
-// declares; a module needing one is refused rather than read wrongly. Upgrade with the scope swap.
+// scope is a parsed module's forest.Scope: its imports file-wide, at position 0 and keyed as RD keys them, the name in
+// main and qualified in any other package (forest.Import's package ""). A later import of a name replaces an earlier,
+// as RD's table does.
+// shortcut: file-wide, as the ratchet's conversion of RD's scope is, and without the library operators, which no
+// shipped .tpm declares; a module needing one is refused rather than read wrongly. Upgrade with the ratchet's scope
+// swap, giving each declaration its Pos and Package.
 func (sc *fileScope) scope() forest.Scope {
-	imports := map[string]parse.Import{}
+	index := map[string]int{}
+	var imports []forest.Import
 	for _, d := range sc.decls {
 		key := d.Name
 		if !d.Lexical && d.Package != "main" && !strings.Contains(d.Name, "::") {
 			key = d.Package + "::" + d.Name
 		}
-		imports[key] = parse.Import{Name: d.Name, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown, Signatures: d.Signatures}
+		im := forest.Import{Name: key, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown}
+		if i, ok := index[key]; ok {
+			imports[i] = im
+			continue
+		}
+		index[key] = len(imports)
+		imports = append(imports, im)
 	}
 	return forest.Scope{Imports: imports}
 }
@@ -262,14 +270,16 @@ func (s *session) use(sc *fileScope, u use) {
 			inScope = append(inScope, op.Operator)
 		}
 		core, err := s.coreOperators()
+		var levels []tpm.Level
 		if err == nil {
-			_, err = tpm.LibraryLevels(core, append(inScope, ops...))
+			levels, err = tpm.LibraryLevels(core, append(inScope, ops...))
 		}
 		if err != nil {
 			s.res.Refused = append(s.res.Refused, Refusal{u.module, fmt.Sprintf("%s's operators: %v", u.module, err)})
 		} else {
 			for _, op := range ops {
-				sc.ops = append(sc.ops, Operator{Operator: op, Module: u.module, Pos: u.end, Package: u.pkg})
+				sc.ops = append(sc.ops, Operator{Operator: op, Module: u.module, Pos: u.end, Package: u.pkg,
+					Level: libraryLevel(levels, op)})
 			}
 		}
 	}
@@ -469,4 +479,17 @@ func (f *file) ranBefore(k int) string {
 		}
 	}
 	return ""
+}
+
+// libraryLevel is op's level in levels, tpm.LibraryLevels's order (tightest first), as grammar.LibraryTerminal reads
+// it: its own level and each anchor's, numbered so that a tighter level is greater.
+func libraryLevel(levels []tpm.Level, op tpm.Operator) grammar.LibraryLevel {
+	at := func(label string) int {
+		return len(levels) - slices.IndexFunc(levels, func(l tpm.Level) bool { return slices.Contains(l.Ops, label) })
+	}
+	l := grammar.LibraryLevel{Class: op.Class, Level: at(op.Name), Anchors: map[string]int{}}
+	for _, a := range grammar.PlugopAnchors() {
+		l.Anchors[a] = at(a)
+	}
+	return l
 }

@@ -187,7 +187,7 @@ func TestForestEqualityCorpusUsesFileScope(t *testing.T) {
 	const path = "scope/plus.pl"
 	src := []byte("use My::Ops; 1 plus 2 + 3;\n")
 	root := parse.ParseWithLoader(src, func(string) ([]byte, bool) { return nil, false })
-	own := forest.Scope{Imports: parse.Imports(root), LibraryOperators: parse.LibraryOperators(root)}
+	own := rdScope(tab, src, root)
 	scope := func(p string) forest.Scope {
 		if p != path {
 			t.Errorf("scope asked for %q, want %q", p, path)
@@ -230,7 +230,7 @@ func TestForestEqualityFileScopeIsThePipelines(t *testing.T) {
 	if _, ok := want["croak"]; !ok {
 		t.Fatalf("parse.Imports reads no croak for %q: %v", src, want)
 	}
-	if !reflect.DeepEqual(got.Imports, want) {
+	if !reflect.DeepEqual(got.Imports, rdImports(want)) {
 		t.Errorf("fileScope's imports %v, want parse.Imports' %v", got.Imports, want)
 	}
 }

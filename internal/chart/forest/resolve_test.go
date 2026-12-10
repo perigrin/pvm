@@ -4,6 +4,7 @@
 package forest
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,13 +29,24 @@ var testModules = map[string]string{
 	"./hg.pl": "*STDOUT = sub {1};\n1;\n",
 }
 
-// scopeOf is src's Scope as a caller builds it: parse.Imports over a tree from parse.ParseWithLoader.
+// rdImports are RD's imports in the chart's types as the ratchet converts them (cmd/ratchet's rdImports): file-wide,
+// each at position 0 and keyed by name as parse.Imports keys it.
+func rdImports(imports map[string]parse.Import) []Import {
+	var out []Import
+	for _, name := range slices.Sorted(maps.Keys(imports)) {
+		im := imports[name]
+		out = append(out, Import{Name: name, Prototype: im.Prototype, PrototypeKnown: im.PrototypeKnown, Local: im.Local})
+	}
+	return out
+}
+
+// scopeOf is src's Scope as the ratchet builds it: parse.Imports over a tree from parse.ParseWithLoader, file-wide.
 func scopeOf(src string) Scope {
 	load := func(name string) ([]byte, bool) {
 		m, ok := testModules[name]
 		return []byte(m), ok
 	}
-	return Scope{Imports: parse.Imports(parse.ParseWithLoader([]byte(src), load))}
+	return Scope{Imports: rdImports(parse.Imports(parse.ParseWithLoader([]byte(src), load)))}
 }
 
 // checkVerdicts runs each row through forest.Parse with its own scope and holds it to perl's verdict.
@@ -183,17 +195,20 @@ func TestResolveKnownLimits(t *testing.T) {
 		{"new Foo * 2;", false},
 		{"sub foo {} foo * 2;", false},
 		{"print STDOUT * 2;", false},
-		// shortcut (lookup): parse.Imports reports nothing for use subs, so the names it declares are undeclared to
+		// shortcut (lookup): no scope the chart is given reports use subs, so the names it declares are undeclared to
 		// resolve; perl accepts it.
 		{"use subs qw(foo); foo 1;", false},
-		// shortcut (lookup): parse.Imports reports only a file-scope use builtin, so a name one imports inside a block
-		// is undeclared there too; perl accepts it.
+		// shortcut (lookup): RD's scope reports only a file-scope use builtin, so under it a name one imports inside a
+		// block is undeclared there too (resolve applies one from its position where the scope gives it,
+		// TestResolveImportsArePositional); perl accepts it.
 		{"{ use builtin 'indexed'; my @a; for my ($i, $v) (indexed @a) {} }", false},
 		// and where a module imports the name at file scope, the chart reads it there with the module's prototype,
 		// where perl reads builtin's; perl refuses it ("Number found where operator expected").
 		{"use M qw(true); { use builtin qw(true); my @x = (true 1, 2); }", true},
-		// shortcut (lookup): a sub the file declares is read before an import, so an import of its name, by use builtin
-		// or by a module, does not shadow it; perl refuses each ("Number found where operator expected").
+		// shortcut: under RD's scope, whose imports are at position 0, a sub the file declares is always the later, so
+		// an import of its name, by use builtin or by a module, does not shadow it (resolve takes whichever came last
+		// where the scope gives positions, TestResolveImportsArePositional); perl refuses each ("Number found where
+		// operator expected").
 		{"sub true {1} use builtin qw(true); my @x = (true 1, 2);", true},
 		{"sub true {1} { use builtin qw(true); my @x = (true 1, 2); }", true},
 		{"sub nil {} use M qw(nil); my @x = (nil 1);", true},
@@ -265,18 +280,121 @@ func countSym(t *testing.T, tab *grammar.Tables, f *Forest, sym string) int {
 	return n
 }
 
-// TestResolveImportsAreFileWide pins the recorded limit: parse.Imports does not say which use brought a name in, so
-// a call written before its use reads as imported (perigrin, 2026-11-10, "File-wide for now"). perl -c refuses
-// the first row ("Number found where operator expected") and accepts the second.
-func TestResolveImportsAreFileWide(t *testing.T) {
+// at is a positional scope over src, as the loader gives one (load.Decl): each import from the end of the statement
+// written as after, the first such in src, into pkg; lexical marks a use builtin import.
+type at struct {
+	name, proto, after, pkg string
+	lexical                 bool
+}
+
+func positional(t *testing.T, src string, imports ...at) Scope {
+	t.Helper()
+	var scope Scope
+	for _, a := range imports {
+		i := strings.Index(src, a.after)
+		if i < 0 {
+			t.Fatalf("%q holds no %q", src, a.after)
+		}
+		scope.Imports = append(scope.Imports, Import{Name: a.name, Prototype: a.proto, PrototypeKnown: true,
+			Lexical: a.lexical, Pos: i + len(a.after), Package: a.pkg})
+	}
+	return scope
+}
+
+// positionalVerdicts holds each row, parsed under its positional scope, to perl 5.42.0's perl -c verdict.
+func positionalVerdicts(t *testing.T, rows map[string]bool, imports ...at) {
+	t.Helper()
 	tab := committedTables(t)
-	for _, src := range []string{"foo 1;\nuse M qw(foo);\n", "use M qw(foo);\nfoo 1;\n"} {
-		if f, ref := Parse(tab, []byte(src), scopeOf(src)); f == nil {
-			t.Errorf("%q is refused (%+v): imports are file-wide, so the call before the use reads as imported", src, ref)
+	for src, accepted := range rows {
+		if f, ref := Parse(tab, []byte(src), positional(t, src, imports...)); (f != nil) != accepted {
+			t.Errorf("%q: accepted %v (%+v), perl 5.42.0 -c accepts %v", src, f != nil, ref, accepted)
 		}
 	}
-	if f, _ := Parse(tab, []byte("foo 1;\n"), Scope{}); f != nil {
-		t.Error("foo 1; is accepted with nothing imported; the row above would pin nothing")
+}
+
+// TestResolveImportsArePositional: an import applies from its position (M1a §5.5, perigrin: "Lift file-wide:
+// positional (Recommended)"), so a call before its use reads as undeclared and one after it as imported; and where the
+// file declares a sub of the imported name, whichever came last applies. Each verdict is perl 5.42.0's perl -c, with
+// M's foo having no prototype and its nil ().
+func TestResolveImportsArePositional(t *testing.T) {
+	positionalVerdicts(t, map[string]bool{
+		"foo 1;\nuse M qw(foo);\n":         false, // Number found where operator expected
+		"use M qw(foo);\nfoo 1;\n":         true,
+		"foo 1;\nuse M qw(foo);\nfoo 1;\n": false,
+	}, at{"foo", "", "use M qw(foo);", "main", false})
+	positionalVerdicts(t, map[string]bool{
+		"sub nil {} use M qw(nil); my @x = (nil 1);": false, // the import's () is the later
+		"use M qw(nil); sub nil {} my @x = (nil 1);": true,  // the sub's none is the later
+	}, at{"nil", "()", "use M qw(nil);", "main", false})
+	// A use builtin inside a block applies from its position too; perl 5.42.0's trim is ($).
+	positionalVerdicts(t, map[string]bool{
+		"{ my @x = (trim 1, 2); use builtin qw(trim); }": false,
+		"{ use builtin qw(trim); my @x = (trim 1, 2); }": true,
+	}, at{"trim", "($)", "use builtin qw(trim);", "main", true})
+}
+
+// TestResolveImportStartsAfterStatementEnd: a word inside the use statement's own argument list is not yet imported,
+// since BEGIN runs the import at the statement's end. perl 5.42.0 -c refuses both ("Number found where operator
+// expected"), and accepts the import's call after the ;.
+func TestResolveImportStartsAfterStatementEnd(t *testing.T) {
+	positionalVerdicts(t, map[string]bool{
+		"use M qw(foo), foo 1;":        false,
+		"use M (foo 1);":               false,
+		"use M qw(foo), foo 1; foo 1;": false,
+		"use M qw(foo); foo 1;":        true,
+	}, at{"foo", "", ";", "main", false})
+}
+
+// TestResolveImportSurvivesClosingBrace: a sub a use inside a block imports is a glob's, which perl 5.42.0 keeps past
+// the block's }: `{ use M qw(foo); } foo 1;` is accepted.
+func TestResolveImportSurvivesClosingBrace(t *testing.T) {
+	positionalVerdicts(t, map[string]bool{
+		"{ use M qw(foo); } foo 1;":       true,
+		"sub f { use M qw(foo); } foo 1;": true,
+		"{ foo 1; use M qw(foo); }":       false,
+	}, at{"foo", "", "use M qw(foo);", "main", false})
+}
+
+// TestResolveImportPackageInForce: an import applies in the package it is imported into (G4). perl 5.42.0 reads
+// `package P; use M::A; package Q; $x = foo / 25 ; # /` as division, Q having no foo; the chart's lexer reads any
+// undeclared word's / as a pattern (chart-m1a-branching's), so the rows observe it on `foo 1`, which perl -c refuses
+// where foo is undeclared.
+func TestResolveImportPackageInForce(t *testing.T) {
+	positionalVerdicts(t, map[string]bool{
+		"package P; use M qw(foo); package Q; foo 1;":    false,
+		"package P; use M qw(foo); foo 1;":               true,
+		"package P; use M qw(foo); package Q; P::foo 1;": true,
+		"package P { use M qw(foo); } foo 1;":            false,
+		"package P { use M qw(foo); } P::foo 1;":         true,
+	}, at{"foo", "", "use M qw(foo);", "P", false})
+}
+
+// TestResolveImportPackageReentered: re-entering a package restores what was imported into it, and a package between
+// never sees it. Each verdict is perl 5.42.0's perl -c.
+func TestResolveImportPackageReentered(t *testing.T) {
+	positionalVerdicts(t, map[string]bool{
+		"package P; use M qw(foo); package Q; package P; foo 1;":    true,
+		"package P; use M qw(foo); package Q; foo 1; package P;":    false,
+		"package P; use M qw(foo); package main; package P; foo 1;": true,
+	}, at{"foo", "", "use M qw(foo);", "P", false})
+}
+
+// TestResolveQualifiedCallBeforeUse: a fully qualified call before the use is not decided by the import: it keeps
+// every reading, as a qualified name nothing declares does (TestResolveKnownLimits), where after the use the import
+// decides it. perl 5.42.0 -c refuses `P::one 1, 2; package P; use M qw(one);` and accepts the call after the use.
+func TestResolveQualifiedCallBeforeUse(t *testing.T) {
+	tab := committedTables(t)
+	const before = "P::one 1, 2; package P; use M qw(one);"
+	f, _ := Parse(tab, []byte(before), positional(t, before, at{"one", "($)", "use M qw(one);", "P", false}))
+	none, _ := Parse(tab, []byte(before), Scope{})
+	if f == nil || none == nil || dump(f) != dump(none) {
+		t.Errorf("%q: the import after it decided the qualified call", before)
+	}
+	const after = "package P; use M qw(one); package main; P::one 1, 2;"
+	g, _ := Parse(tab, []byte(after), positional(t, after, at{"one", "($)", "use M qw(one);", "P", false}))
+	unscoped, _ := Parse(tab, []byte(after), Scope{})
+	if g == nil || unscoped == nil || dump(g) == dump(unscoped) {
+		t.Errorf("%q: the import before it did not decide the qualified call; the row above would pin nothing", after)
 	}
 }
 
@@ -339,7 +457,7 @@ func TestResolvePackageScopedSubs(t *testing.T) {
 // still act.
 func TestResolveEmptyScope(t *testing.T) {
 	tab := committedTables(t)
-	for _, scope := range []Scope{{}, {Imports: map[string]parse.Import{}}} {
+	for _, scope := range []Scope{{}, {Imports: []Import{}}} {
 		for _, c := range []verdict{{"", true}, {"print 1;", true}, {"sub foo {} foo 1;", true}, {"foo 1;", false}} {
 			if f, _ := Parse(tab, []byte(c.src), scope); (f != nil) != c.accepted {
 				t.Errorf("%q with %+v: accepted %v, want %v", c.src, scope, f != nil, c.accepted)
@@ -380,7 +498,7 @@ func TestResolveKeepsCorpusAccepted(t *testing.T) {
 				continue // recursive descent refuses it
 			}
 			checked++
-			if f, ref := Parse(tab, src, Scope{Imports: parse.Imports(root)}); f == nil {
+			if f, ref := Parse(tab, src, Scope{Imports: rdImports(parse.Imports(root))}); f == nil {
 				t.Errorf("%s is refused at byte %d (%s); perl and recursive descent accept it", p, ref.Byte, ref.Reason)
 			}
 		}
@@ -530,7 +648,7 @@ func TestResolveFeaturesOpaqueImportLimit(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	if f, _ := Parse(committedTables(t), src, Scope{Imports: parse.Imports(parse.ParseWithLoader(src, parse.DirLoader()))}); f != nil {
+	if f, _ := Parse(committedTables(t), src, Scope{Imports: rdImports(parse.Imports(parse.ParseWithLoader(src, parse.DirLoader())))}); f != nil {
 		t.Error("10-set_and_dne.t is accepted; the limit is gone, so move it to TestResolveFeaturesMayBeOn and drop the README line")
 	}
 }
@@ -596,7 +714,7 @@ func TestResolveFeaturesKeepCorpusAccepted(t *testing.T) {
 			continue // recognition refuses it: not resolve's
 		}
 		checked++
-		scope := Scope{Imports: parse.Imports(parse.ParseWithLoader(src, parse.DirLoader(filepath.Dir(p), stubs)))}
+		scope := Scope{Imports: rdImports(parse.Imports(parse.ParseWithLoader(src, parse.DirLoader(filepath.Dir(p), stubs))))}
 		if f, ref := Parse(tab, src, scope); f == nil {
 			t.Errorf("%s is refused at byte %d (%s); perl accepts it", p, ref.Byte, ref.Reason)
 		}
