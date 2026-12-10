@@ -221,3 +221,36 @@ func TestLoaderUseIfFalseAndUnknownCondition(t *testing.T) {
 		}
 	}
 }
+
+// TestLoaderLoadedModuleTopLevelRequireApplies: a loaded module's own top-level require of a `.pl` file and its import
+// calls have run by the end of the use that loads it (residual A12 = D19), so what they define is the module's.
+// perl 5.42.0, M.pm requiring ./t.pl and calling `List::Util->import("first")` at its top level and exporting foo,
+// bar and first: `perl -I. -MO=Deparse,-p -e 'use M; $x = foo / 25 ; # /;' -e '$y = bar 1, 2; $w = first { 1 } 1;'`
+// reads `foo(/ 25 ; # /)`, `&bar(1)` and `&first(sub { 1; }, 1)`.
+func TestLoaderLoadedModuleTopLevelRequireApplies(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"t.pl": helper,
+		"M.pm": "package M;\nuse Exporter 'import';\nour @EXPORT = qw(foo bar first);\nrequire './t.pl';\nrequire List::Util;\nList::Util->import('first');\n1;\n",
+	})
+	res := Load([]byte("use M;\n"), dir)
+	wantProto(t, res, "foo", "")
+	wantProto(t, res, "bar", "($)")
+	wantProto(t, res, "first", "(&@)")
+	if len(res.Unread) != 0 {
+		t.Errorf("unread %+v, want none", res.Unread)
+	}
+}
+
+// TestLoaderLoadedModuleSubBodyRequireGivesNothing: a loaded module's require in one of its sub bodies has not run by
+// the end of the use, so it gives nothing. perl 5.42.0, M.pm holding `sub inner { require "./u.pl" }` with u.pl
+// declaring baz: `perl -I. -MO=Deparse,-p -e 'use M; $z = baz / 25 ; # /; 1'` reads `($z = ('baz' / 25))`.
+func TestLoaderLoadedModuleSubBodyRequireGivesNothing(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"u.pl": "sub baz ($) { 1 }\n1;\n",
+		"M.pm": "package M;\nuse Exporter 'import';\nour @EXPORT = qw(baz);\nsub inner { require './u.pl' }\n1;\n",
+	})
+	res := Load([]byte("use M;\n"), dir)
+	if d := only(t, res, "baz"); d.Prototype == "($)" || slices.Contains(res.Loaded, "./u.pl") {
+		t.Errorf("baz: %+v, loaded %v; want u.pl unread and baz without its prototype", d, res.Loaded)
+	}
+}

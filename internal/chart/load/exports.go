@@ -127,6 +127,7 @@ func (s *session) readSource(module string, f *file) (*Facts, string) {
 	if facts.uncertain != "" {
 		facts.Opaque = true
 	}
+	s.topLevel(facts, st, s.read[module].defined, module)
 	return facts, ""
 }
 

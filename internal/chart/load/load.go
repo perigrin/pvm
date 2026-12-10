@@ -101,6 +101,8 @@ type entry struct {
 	at        int
 	// scope is what the module's own use statements and BEGIN blocks brought in, under which the chart parsed it.
 	scope *fileScope
+	// defined is what the files its BEGIN blocks require defined, which are the module's own.
+	defined []Decl
 }
 
 func newSession(dirs []string, decl func(string) ([]byte, bool)) *session {

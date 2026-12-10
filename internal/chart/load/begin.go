@@ -137,6 +137,7 @@ type beginBlock struct {
 type statements struct {
 	begins []beginBlock
 	subs   []fileSub
+	top    []effect
 }
 
 // fileSub is a named sub the file declares: its qualified name, prototype and the byte its statement starts at.
@@ -233,6 +234,7 @@ func (b *File) statements(f *file) *statements {
 		}
 		st.begins = append(st.begins, blk)
 	}
+	st.top, _ = sr.read(fo.Root, false)
 	return st
 }
 
@@ -496,7 +498,12 @@ func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module st
 	for _, e := range blk.effects {
 		switch e.kind {
 		case requireEffect:
+			n := len(sc.decls)
 			s.require(sc, e.path, blk.end, blk.pkg)
+			if module != "" {
+				// what a required file defines is the module's own
+				s.read[module].defined = append(s.read[module].defined, sc.decls[n:]...)
+			}
 		case importEffect:
 			s.use(sc, use{module: e.class, list: e.list, listGiven: e.listGiven, end: blk.end, pkg: blk.pkg, at: blk.at})
 		case globEffect:
@@ -658,6 +665,30 @@ func truth(it item) string {
 		return "true"
 	}
 	return ""
+}
+
+// topLevel adds to a loaded file's facts what its own top-level requires and imports define (residual A12 = D19):
+// they have run by the end of the statement that loads it. What they leave unread makes it dynamic.
+func (s *session) topLevel(facts *Facts, st *statements, defined []Decl, pkg string) {
+	sc := &fileScope{decls: defined}
+	for _, e := range st.top {
+		switch e.kind {
+		case requireEffect:
+			s.require(sc, e.path, e.end, pkg)
+		case importEffect:
+			s.use(sc, use{module: e.class, list: e.list, listGiven: e.listGiven, end: e.end, pkg: pkg})
+		}
+	}
+	for _, d := range sc.decls {
+		if !d.PrototypeKnown {
+			facts.Dynamic = true
+			continue
+		}
+		facts.Protos[d.Name] = d.Prototype
+	}
+	if len(sc.unread) > 0 {
+		facts.Dynamic = true
+	}
 }
 
 // hasEffectHead is whether the statement at token k begins as one with an effect does: `require`, `CLASS->import` or
