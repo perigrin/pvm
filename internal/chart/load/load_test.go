@@ -479,3 +479,26 @@ func TestLoaderLibraryTPMRefusals(t *testing.T) {
 		t.Errorf("Lib::Add: operators %+v, refused %+v; want ⊕ at the use's end", res.Operators, res.Refused)
 	}
 }
+
+// TestLoaderUncertainReadingLeavesModuleOpaque: a fact read from a node in only some readings of a module's forest
+// leaves the module opaque, its import unread, rather than taking one reading's word. `Helper::install *alias = sub
+// {...}` reads as install called on a glob assignment and as a product assigned to: the chart cannot see whether
+// Helper::install is a sub, so both stand. Measured on perl 5.42.0, with Helper.pm declaring install, `perl -I. -c`
+// accepts each module below.
+func TestLoaderUncertainReadingLeavesModuleOpaque(t *testing.T) {
+	exports := "use Exporter 'import';\nour @EXPORT = qw(a);\nsub a ($) { 1 }\n"
+	dir := modules(t, map[string]string{
+		"Helper.pm":  "package Helper;\nsub install { }\n1;\n",
+		"AmbGlob.pm": "package AmbGlob;\nuse Helper;\n" + exports + "Helper::install *alias = sub { 1 };\n1;\n",
+		"AmbISA.pm":  "package AmbISA;\nuse Helper;\n" + exports + "Helper::install @ISA = (q(Exporter));\n1;\n",
+	})
+	for module, what := range map[string]string{"AmbGlob": "a glob assignment at line 6", "AmbISA": "@ISA at line 6"} {
+		res := Load([]byte("use "+module+";\n"), dir)
+		if u := unread(res, module); len(u) != 1 || u[0].Name != "" || !strings.Contains(u[0].Reason, "reads "+what+" more than one way") {
+			t.Errorf("%s: unread %+v, want the whole import, saying it reads %s more than one way", module, u, what)
+		}
+		if len(res.Decls) != 0 {
+			t.Errorf("%s: declares %+v, want nothing from an opaque module", module, res.Decls)
+		}
+	}
+}

@@ -90,7 +90,8 @@ func readForest(tab *grammar.Tables, fo *forest.Forest, s *lex.Stream, f *file) 
 	for _, u := range f.uses {
 		if u.module == "constant" {
 			// constant.pm defines each name with the empty prototype: measured on 5.42.0, `prototype "main::X"` is ""
-			// for `use constant X => 2`. RD's readModule does not read a module's own (rd-differences.txt).
+			// for `use constant X => 2`. RD's readModule does not read a module's own; no module the oracle corpora
+			// load declares one, so the differential (rd-differences.txt) holds no such line.
 			for _, name := range constantNames(u.list) {
 				r.facts.Protos[name] = "()"
 			}
