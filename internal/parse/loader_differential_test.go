@@ -218,10 +218,8 @@ func TestLoaderMatchesRDModuleFacts(t *testing.T) {
 }
 
 // TestLoaderMatchesRDModuleFactsNonEmpty: the comparison cannot pass on empty sides. Every module RD loads is
-// compared, at least the 69 assessment round 1 counted, each is read on both sides, and each side's facts are
-// non-empty: at least whether it is declared, which a side that did not read the module does not hold. Three of the
-// in-tree stubs (Module, My::Module, My::Module::Foo) declare nothing else, so a fact beyond that is required of the
-// corpus as a whole rather than of each module.
+// compared, at least the 69 assessment round 1 counted, each is read on both sides, and each side holds a fact of it
+// beyond whether it is declared, which every module read has.
 func TestLoaderMatchesRDModuleFactsNonEmpty(t *testing.T) {
 	run := runLoaderDifferential()
 	if run.skip != "" {
@@ -236,20 +234,11 @@ func TestLoaderMatchesRDModuleFactsNonEmpty(t *testing.T) {
 			t.Errorf("%s: read by RD %v, by the loader %v; want both", m.name, read[0], read[1])
 		}
 		for side, f := range map[string]facts{"rd": run.rd[m.name], "chart": run.chart[m.name]} {
-			if _, ok := f["declared"]; !ok || len(f) == 0 {
-				t.Errorf("%s: no facts on %s's side", m.name, side)
-			}
-		}
-	}
-	for side, all := range map[string]map[string]facts{"rd": run.rd, "chart": run.chart} {
-		beyond := 0
-		for _, f := range all {
 			rest := maps.Clone(f)
 			delete(rest, "declared")
-			beyond += len(rest)
-		}
-		if beyond == 0 {
-			t.Errorf("%s's side holds no fact beyond whether each module is declared", side)
+			if len(rest) == 0 {
+				t.Errorf("%s: no fact on %s's side beyond whether it is declared", m.name, side)
+			}
 		}
 	}
 }
