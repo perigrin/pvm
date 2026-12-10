@@ -29,11 +29,12 @@ type Scope struct {
 // Import is one sub a use brings in: its name, its prototype in parentheses ("" for none) where PrototypeKnown, the
 // byte Pos from which it applies (the end of the statement or BEGIN block bringing it in, load.Decl's) and the
 // Package it is imported into. Lexical marks a use builtin import, in scope whatever package follows.
-// shortcut: a Lexical import does not end at its block's }, where perl's does; upgrade when the scope carries where it
-// stops applying (K12).
-// Package "" is RD's file-wide scope as the ratchet converts parse.Imports, at Pos 0 and keyed by Name as RD keys it:
-// the name in main, qualified in any other package. Local is RD's mark on a sub the file or a file it requires
-// declares; the file's own are read from the forest, where they are declared.
+// shortcut: a Lexical import does not end at its block's }, where perl's does (TestResolveLexicalImportEndLimit),
+// upgrade when the scope carries where it stops applying (K12).
+// shortcut: Package "" is RD's file-wide scope as the ratchet converts parse.Imports, at Pos 0 and keyed by Name as RD
+// keys it (the name in main, qualified in any other package), and Local is RD's mark on a sub the file or a file it
+// requires declares (the file's own are read from the forest, where they are declared); upgrade, removing both, with
+// the ratchet's swap to the loader's scope (01a24d84-bddd).
 type Import struct {
 	Name, Prototype                string
 	PrototypeKnown, Lexical, Local bool

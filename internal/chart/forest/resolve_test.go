@@ -355,6 +355,26 @@ func TestResolveImportSurvivesClosingBrace(t *testing.T) {
 	}, at{"foo", "", "use M qw(foo);", "main", false})
 }
 
+// TestResolveLexicalImportEndLimit pins a known limit, not perl: a lexical import does not end at its block's `}`
+// (shortcut on Import; where an import ends is not decided, K12), so the chart accepts both rows where perl 5.42.0
+// refuses both:
+//
+//	perl -c -e '{ use builtin qw(trim); } trim 1;'  # Number found where operator expected ... syntax error
+//
+// Inside the block (`{ use builtin qw(trim); trim 1; }`) perl accepts. When the scope carries where an import stops
+// applying, these rows flip to refused and move to a verdict test.
+func TestResolveLexicalImportEndLimit(t *testing.T) {
+	tab := committedTables(t)
+	for _, src := range []string{
+		"{ use builtin qw(trim); } trim 1;",
+		"{ use builtin qw(trim); } my @x = (trim 1, 2);",
+	} {
+		if f, ref := Parse(tab, []byte(src), positional(t, src, at{"trim", "($)", "use builtin qw(trim);", "main", true})); f == nil {
+			t.Errorf("%q: refused (%+v); the known limit accepts it (perl 5.42.0 -c refuses it)", src, ref)
+		}
+	}
+}
+
 // TestResolveImportPackageInForce: an import applies in the package it is imported into (G4). perl 5.42.0 reads
 // `package P; use M::A; package Q; $x = foo / 25 ; # /` as division, Q having no foo; the chart's lexer reads any
 // undeclared word's / as a pattern (chart-m1a-branching's), so the rows observe it on `foo 1`, which perl -c refuses

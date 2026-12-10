@@ -1186,7 +1186,8 @@ type hashDecl struct{ from, to, kind int }
 // In a file that names export_lexically, a package hash is unsure: the call may have made it lexical (Concise: `BEGIN {
 // builtin::export_lexically("%h" => {}) } keys %h` is padhv).
 // shortcut: a lexical %h a module's import installs with export_lexically is not seen, so its uses read as the
-// package hash; upgrade if parse.Imports reports lexical exports.
+// package hash; upgrade when the scope reports lexical exports, after the ratchet's swap to the loader's scope
+// (01a24d84-bddd).
 func (h *hashScopes) at(text string, k int) int {
 	if kind, ok := h.declared[k]; ok {
 		return kind
