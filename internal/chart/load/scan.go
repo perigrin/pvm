@@ -392,7 +392,16 @@ func constantName(it item) (string, bool) {
 	return "", false
 }
 
-// isEmptyList is whether a use list is the explicit empty list, `()`.
+// isEmptyList is whether a use list is given and literally empty: `()`, `qw()`, `(())`. perl 5.42.0 deparses `use M
+// qw()` and `use M (())` as `use M ()`.
 func isEmptyList(list []item, given bool) bool {
-	return given && len(list) == 1 && list[0].kind == paren && len(list[0].kids) == 0
+	if !given {
+		return false
+	}
+	for _, it := range list {
+		if !(it.kind == qw && len(it.names) == 0 || it.kind == paren && isEmptyList(it.kids, true)) {
+			return false
+		}
+	}
+	return true
 }

@@ -633,9 +633,9 @@ func (s *session) useIf(sc *fileScope, u use) {
 	case "false":
 		return
 	case "true":
-		// if.pm calls MODULE->import with the rest: an empty rest, `()` included, is the bare use
+		// if.pm calls MODULE->import with the rest: a literally empty rest, `()` or `qw()` included, is the bare use
 		rest := its[2:]
-		if len(rest) == 1 && rest[0].kind == paren && len(rest[0].kids) == 0 {
+		if isEmptyList(rest, true) {
 			rest = nil
 		}
 		s.use(sc, use{module: target, list: rest, listGiven: len(rest) > 0, end: u.end, pkg: u.pkg, at: u.at})

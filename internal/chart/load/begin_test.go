@@ -198,7 +198,8 @@ func TestLoaderSplitsBuildAndLoad(t *testing.T) {
 // 5.42.0, M.pm exporting bar: `perl -I. -MO=Deparse,-p -e 'use if 1, M => qw(bar); $y = bar 1, 2;'` reads `(($y =
 // &bar(1)), '???')`, and so does `use if "0.0", ...`'s true string. An empty LIST is the bare `use MODULE`, since if.pm
 // calls `MODULE->import` with it: perl 5.42.0, Mo.pm exporting `one ($)` by @EXPORT: `perl -I. -MO=Deparse,-p -e 'use
-// if 1, Mo => (); $y = one 1, 2;'` reads `(($y = &one(1)), '???')`, where `use Mo (); $y = one 1, 2;` refuses `one 1`.
+// if 1, Mo => (); $y = one 1, 2;'` reads `(($y = &one(1)), '???')`, where `use Mo (); $y = one 1, 2;` refuses `one 1`;
+// `use if 1, Mo => qw(); $y = one 1, 2;` and `use if 1, Mo => (()); $y = one 1, 2;` each read `(($y = &one(1)), '???')`.
 func TestLoaderUseIf(t *testing.T) {
 	dir := modules(t, map[string]string{"Mod.pm": fromSource})
 	res := Load([]byte("use if 1, Mod => qw(two PI);\nuse if '0.0', 'Mod';\n"), dir)
@@ -212,10 +213,11 @@ func TestLoaderUseIf(t *testing.T) {
 	if len(res.Unread) != 0 {
 		t.Errorf("unread %+v, want none", res.Unread)
 	}
-	res = Load([]byte("use if 1, Mod => ();\n"), dir)
-	wantProto(t, res, "one", "($)")
-	if len(res.Unread) != 0 {
-		t.Errorf("use if 1, Mod => (): unread %+v, want none", res.Unread)
+	for _, src := range []string{"use if 1, Mod => ();\n", "use if 1, Mod => qw();\n", "use if 1, Mod => (());\n"} {
+		res = Load([]byte(src), dir)
+		if d := only(t, res, "one"); d.Prototype != "($)" || len(res.Unread) != 0 {
+			t.Errorf("%q: one %+v, unread %+v; want one ($) and nothing unread", src, d, res.Unread)
+		}
 	}
 }
 
@@ -389,14 +391,22 @@ func TestLoaderModuleBeginUnreadMakesItDynamic(t *testing.T) {
 // TestLoaderModuleOwnSubAfterBeginRequireKeepsItsPrototype: a sub the module declares after a BEGIN block whose require
 // declared the same name is the module's, with its own prototype; one declared before it is the required file's.
 // perl 5.42.0, Q.pm `BEGIN { require "./t.pl" }` then `sub bar ($$)`: `perl -I. -MO=Deparse,-p -e 'use Q; $y = bar 1,
-// 2;'` reads `($y = &bar(1, 2))`; Q2.pm with the two the other way round reads `(($y = &bar(1)), '???')`.
+// 2;'` reads `($y = &bar(1, 2))`; Q2.pm with the two the other way round reads `(($y = &bar(1)), '???')`. A later
+// same-named sub in another package is not the module's, and a run-time require runs after the module's subs are
+// declared, so its file's prototype wins: Q5.pm declaring `sub bar ($$)` under `package Other` after the block, and
+// Q7.pm with a run-time `require "./t.pl"` before `sub bar ($$)`, each read `(($y = &bar(1)), '???')` for `use Q5;
+// $y = bar 1, 2;` and `use Q7; $y = bar 1, 2;`.
 func TestLoaderModuleOwnSubAfterBeginRequireKeepsItsPrototype(t *testing.T) {
 	tail := "our @EXPORT = qw(bar);\nuse Exporter 'import';\n1;\n"
 	dir := modules(t, map[string]string{
 		"t.pl":  helper,
 		"Q.pm":  "package Q;\nBEGIN { require './t.pl' }\nsub bar ($$) { 1 }\n" + tail,
 		"Q2.pm": "package Q2;\nsub bar ($$) { 1 }\nBEGIN { require './t.pl' }\n" + tail,
+		"Q5.pm": "package Q5;\nBEGIN { require './t.pl' }\npackage Other;\nsub bar ($$) { 1 }\npackage Q5;\n" + tail,
+		"Q7.pm": "package Q7;\nrequire './t.pl';\nsub bar ($$) { 1 }\n" + tail,
 	})
 	wantProto(t, Load([]byte("use Q;\n"), dir), "bar", "($$)")
 	wantProto(t, Load([]byte("use Q2;\n"), dir), "bar", "($)")
+	wantProto(t, Load([]byte("use Q5;\n"), dir), "bar", "($)")
+	wantProto(t, Load([]byte("use Q7;\n"), dir), "bar", "($)")
 }
