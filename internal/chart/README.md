@@ -939,10 +939,11 @@ colon) in `lexer.go`. `testdata/m1a/lexer-hand-kept-tables.txt` names the
 fact each mirrors and lists every entry that differs, and
 `TestLexerHandKeptTablesAgainstCORE` holds the list to a run that reads the
 tables from the lexer's source and the facts from `CORE.tpm` with `tpm`'s
-reader. The lexer lexes `CORE.tpm` itself, so these tables fall outside the
-bootstrap of `docs/plans/2026-12-08-chart-m1a-tpm-grammar-amendment.md`
-§2.2, which covers only perly's classes and precedence; the list's header
-records that, and whether they are derived or listed is perigrin's ruling.
+reader. These tables fall outside the bootstrap of
+`docs/plans/2026-12-08-chart-m1a-tpm-grammar-amendment.md` §2.2, which covers
+only perly's classes and precedence. The list's header records that, that
+deriving them has no bootstrap cycle (measured), and perigrin's ruling: they
+are listed until M6.
 
 M1a (`docs/plans/2026-12-06-chart-m1a-declarations-design.md`) keeps its
 committed records and lists under `testdata/m1a/`: `bar-rdscope.txt`, the
