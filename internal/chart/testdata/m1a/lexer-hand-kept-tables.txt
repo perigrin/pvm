@@ -15,9 +15,10 @@
 # precedence, as the .tpm grammar reads them.
 #
 # Deriving them has no bootstrap cycle. Measured on 2026-12-10: with all five
-# tables emptied, TokenizeTyped over the 17 internal/parse/declarations/*.tpm
-# files, CORE.tpm included, gives the same tokens as with them; as a control,
-# untyped `pop // 2` and `time / 2` change. What deriving waits on is data
+# tables emptied, TokenizeTyped over all 55 .tpm files under
+# internal/parse/declarations, nested ones and CORE.tpm included, gives the
+# same tokens as with them; as controls, untyped `pop // 2` and `time / 2`, and
+# typed `print $fh <<EOT`, change. What deriving waits on is data
 # CORE.tpm does not state: feature gating, which it records only in a comment,
 # and unidor's fact.
 #
@@ -34,14 +35,20 @@
 # since `CORE::fc` always works; feature.tpm maps each feature and each version
 # bundle to the bare names it brings in; and the lexer looks words up against
 # the features in scope, which the chart's lex already tracks (FeaturesAt).
-# unidor's words still have no fact in either file, and say lexes as a list
-# operator either way.
+# unidor's words still have no fact in either file. say belongs in feature.tpm
+# like the other gated words: on perl 5.42.0, without the feature `my @x = say
+# / 2;` deparses as `('say' / 2)` and `say { a => 1 }` reads a block, while
+# with `use feature "say"` the first is "Search pattern not terminated" and
+# the second an anonymous hash.
 #
 # Two differences below are lexer defects against perl 5.42.0: glob missing
 # from xterm and continue missing from niladic. perigrin ruled on 2026-12-10,
 # "File as lexer issues (Recommended)": each is a chain issue in milestone
 # chart-perly-w4-followups, outside this one, fixed in internal/lexer with RD
 # tests: glob in xterm is 01a25e59-de05, continue in niladic 01a25e59-df28.
+# A third, outside this comparison, is filed beside them as 01a25e81-b865:
+# niladic is not looked up for a CORE:: spelling, so `CORE::time / 2` mis-lexes
+# where perl 5.42.0 reads division.
 
 niladic mirrors an empty prototype, `()`: shape niladic
 # CORE.tpm's `()` stubs for grammar keywords (catch, dump, method) and the
@@ -60,8 +67,9 @@ niladic - method
 unidor mirrors a named unary: shape unary
 # CORE.tpm states no fact that tells toke.c's UNIDOR from UNI: all nine unidor
 # words are named unaries there, and so are the 75 below, where `//` after the
-# word is a pattern (`my $y = lc // 2;` is a syntax error on perl 5.42.0, where
-# `my $y = pop // 2;` is defined-or).
+# word is a pattern: `my $y = lc // 2;` is a syntax error on perl 5.42.0, where
+# `my $y = pop // 2;` is defined-or. For fc and evalbytes that holds only with
+# their feature on; unfeatured each is a bareword and `//` is defined-or.
 unidor - abs
 unidor - alarm
 unidor - caller
@@ -145,7 +153,8 @@ xterm mirrors a builtin taking arguments, shape unary or list, with no leading c
 # evalbytes is UNIBRACK at XTERM and feature-gated; glob is
 # `LOP(orig_keyword==KEY_glob ? -OP_GLOB : OP_GLOB, XTERM)` at perl.git
 # 94e50866, which the table's grep pattern does not match, and on perl 5.42.0
-# `my @x = glob { a => 1 };` deparses as `glob({'a', 1})`, an anonymous hash.
+# `my @x = glob { $x };` deparses as `glob({$x})`, an anonymous hash, where the
+# lexer reads that brace as a block.
 xterm - do
 xterm - eval
 xterm - evalbytes
