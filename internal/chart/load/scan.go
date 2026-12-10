@@ -1,0 +1,395 @@
+// ABOUTME: A file's use statements and the package in force at each, found in its token stream as lex.Map finds a use.
+// ABOUTME: An import list is read as RD reads it: literal names, quoted strings, qw, lists of them; anything else is computed.
+
+package load
+
+import (
+	"strings"
+
+	"tamarou.com/pvm/internal/lexer"
+)
+
+// tok is one significant token: its kind, text and bytes.
+type tok struct {
+	kind       lexer.Kind
+	text       string
+	start, end int
+}
+
+// file is a source's significant tokens and its `use` statements, in order.
+type file struct {
+	src  []byte
+	toks []tok
+	uses []use
+}
+
+// use is one `use` statement: the module ("" for `use VERSION`), the version written after the module or in its
+// place, the import list's items, whether a list is written at all, the byte its statement ends at, the package in
+// force there, and its first token's index.
+type use struct {
+	module, version string
+	list            []item
+	listGiven       bool
+	end             int
+	pkg             string
+	at              int
+}
+
+// scan lexes src and finds its `use` statements: the word `use` followed by a module name, a version or a v-string,
+// as RD's parseUse and lex.Map read one. `no` imports nothing and is not one.
+func scan(src []byte) *file {
+	f := &file{src: src}
+	for _, t := range lexer.Tokenize(src) {
+		if lexer.IsTrivia(t.Kind) || t.Kind == lexer.HeredocBody {
+			continue
+		}
+		f.toks = append(f.toks, tok{t.Kind, string(src[t.Start:t.End]), t.Start, t.End})
+	}
+	pkgs := f.packages()
+	for k, t := range f.toks {
+		if t.kind != lexer.Word || t.text != "use" || k+1 >= len(f.toks) {
+			continue
+		}
+		if k > 0 && (f.toks[k-1].text == "->" || f.toks[k-1].text == "sub") {
+			continue
+		}
+		next := f.toks[k+1]
+		if !(next.kind == lexer.Word || next.kind == lexer.Number || next.kind == lexer.Quote && isVString(next.text)) {
+			continue
+		}
+		f.uses = append(f.uses, f.use(k, pkgs))
+	}
+	return f
+}
+
+// use reads the `use` statement whose word is token k.
+func (f *file) use(k int, pkgs []string) use {
+	u := use{at: k}
+	j := k + 1
+	if t := f.toks[j]; t.kind == lexer.Word {
+		u.module = t.text
+		j++
+		// `use MODULE VERSION LIST`: a bare number or v-string not followed by a comma (RD's parseUse).
+		if u.module != "if" && j < len(f.toks) {
+			if v := f.toks[j]; (v.kind == lexer.Number || v.kind == lexer.Quote && isVString(v.text)) &&
+				(j+1 >= len(f.toks) || f.toks[j+1].text != ",") {
+				u.version = v.text
+				j++
+			}
+		}
+	}
+	end := j
+	for depth := 0; end < len(f.toks); end++ {
+		t := f.toks[end]
+		if depth == 0 && (t.kind == lexer.Semicolon || t.text == "}") {
+			break
+		}
+		switch {
+		case t.kind == lexer.Operator && (t.text == "(" || t.text == "[" || t.text == "{"):
+			depth++
+		case t.kind == lexer.CloseBracket:
+			depth--
+		}
+	}
+	if u.module == "" && j < len(f.toks) {
+		// `use VERSION`: the version is the module's place, and the list RD reads is the version itself.
+		u.version = f.toks[j].text
+		j++
+	}
+	if end > j {
+		u.list, u.listGiven = items(f.toks[j:end]), true
+	}
+	switch {
+	case end < len(f.toks) && f.toks[end].kind == lexer.Semicolon:
+		u.end = f.toks[end].end
+	default:
+		u.end = f.toks[end-1].end
+	}
+	u.pkg = pkgs[k]
+	return u
+}
+
+// packages is the package in force at each token: `package NAME;` to the end of its block, `package NAME {` for its
+// block, and `class` the same once a `use feature` or `use experimental` has named it.
+func (f *file) packages() []string {
+	out := make([]string, len(f.toks))
+	cur, stack, pending, class := "main", []string{}, "", false
+	for k, t := range f.toks {
+		out[k] = cur
+		switch {
+		case t.kind == lexer.Operator && t.text == "{":
+			stack = append(stack, cur)
+			if pending != "" {
+				cur, pending = pending, ""
+			}
+		case t.kind == lexer.CloseBracket && t.text == "}":
+			if n := len(stack); n > 0 {
+				cur, stack = stack[n-1], stack[:n-1]
+			}
+		case t.kind == lexer.Word && (t.text == "package" || t.text == "class" && class) && f.statementStart(k) &&
+			k+1 < len(f.toks) && f.toks[k+1].kind == lexer.Word:
+			name, j := f.toks[k+1].text, k+2
+			for j < len(f.toks) && (f.toks[j].kind == lexer.Number || f.toks[j].kind == lexer.Quote && isVString(f.toks[j].text) ||
+				f.toks[j].text == ":" || f.toks[j].kind == lexer.Word && f.toks[j-1].text == ":") {
+				j++
+			}
+			switch {
+			case j < len(f.toks) && f.toks[j].kind == lexer.Semicolon:
+				cur = name
+			case j < len(f.toks) && f.toks[j].text == "{":
+				pending = name
+			}
+		case t.kind == lexer.Word && (t.text == "feature" || t.text == "experimental") && k > 0 && f.toks[k-1].text == "use":
+			for j := k + 1; j < len(f.toks) && f.toks[j].kind != lexer.Semicolon; j++ {
+				if f.toks[j].kind == lexer.Quote && strings.Contains(" "+quoteBody(f.toks[j].text)+" ", " class ") {
+					class = true
+				}
+			}
+		}
+	}
+	return out
+}
+
+// statementStart is whether token k begins a statement: the file's first, or after a `;`, a `{` or a `}`.
+func (f *file) statementStart(k int) bool {
+	if k == 0 {
+		return true
+	}
+	p := f.toks[k-1]
+	return p.kind == lexer.Semicolon || p.text == "{" || p.text == "}"
+}
+
+// isVString is RD's: a version a `use` takes, `v5.36` or `1.2.3`.
+func isVString(text string) bool {
+	if strings.HasPrefix(text, "v") && len(text) > 1 && text[1] >= '0' && text[1] <= '9' {
+		return true
+	}
+	return strings.Count(text, ".") >= 2 && text[0] >= '0' && text[0] <= '9'
+}
+
+// item is one element of an import list as RD's listItems reads it: a word, a quoted string (str), a qw list
+// (names), a parenthesised list, an anonymous array or hash (kids), `@{ $EXPORT_TAGS{KEY} }` (tagRef, key in str),
+// or anything else.
+type item struct {
+	kind  itemKind
+	str   string
+	names []string
+	kids  []item
+}
+
+type itemKind int
+
+const (
+	other itemKind = iota
+	word
+	str
+	qw
+	paren
+	array
+	hash
+	tagRef
+	computedStr // a qq body that interpolates
+)
+
+// items reads a token run as a comma (or fat comma) separated list of items.
+func items(ts []tok) []item {
+	var out []item
+	start, depth := 0, 0
+	for k := 0; k <= len(ts); k++ {
+		if k < len(ts) {
+			t := ts[k]
+			switch {
+			case t.kind == lexer.Operator && (t.text == "(" || t.text == "[" || t.text == "{"):
+				depth++
+				continue
+			case t.kind == lexer.CloseBracket:
+				depth--
+				continue
+			case !(depth == 0 && t.kind == lexer.Operator && (t.text == "," || t.text == "=>")):
+				continue
+			}
+		}
+		if k > start {
+			out = append(out, oneItem(ts[start:k]))
+		}
+		start = k + 1
+	}
+	return out
+}
+
+// oneItem reads one element's tokens.
+func oneItem(ts []tok) item {
+	if len(ts) == 1 {
+		t := ts[0]
+		switch t.kind {
+		case lexer.Word:
+			return item{kind: word, str: t.text}
+		case lexer.Quote:
+			return quoteItem(t.text)
+		}
+		return item{}
+	}
+	open, last := ts[0], ts[len(ts)-1]
+	if last.kind == lexer.CloseBracket && open.kind == lexer.Operator && closes(open.text, last.text) && matched(ts) {
+		inner := items(ts[1 : len(ts)-1])
+		switch open.text {
+		case "(":
+			return item{kind: paren, kids: inner}
+		case "[":
+			return item{kind: array, kids: inner}
+		default:
+			return item{kind: hash, kids: inner}
+		}
+	}
+	// @{ $EXPORT_TAGS{KEY} }
+	if len(ts) == 7 && ts[0].text == "@" && ts[1].text == "{" && ts[2].text == "$EXPORT_TAGS" && ts[3].text == "{" &&
+		ts[5].text == "}" && ts[6].text == "}" {
+		k := oneItem(ts[4:5])
+		if k.kind == word || k.kind == str {
+			return item{kind: tagRef, str: k.str}
+		}
+	}
+	return item{}
+}
+
+// matched is whether ts's first bracket closes at its last token.
+func matched(ts []tok) bool {
+	depth := 0
+	for k, t := range ts {
+		switch {
+		case t.kind == lexer.Operator && (t.text == "(" || t.text == "[" || t.text == "{"):
+			depth++
+		case t.kind == lexer.CloseBracket:
+			depth--
+			if depth == 0 && k != len(ts)-1 {
+				return false
+			}
+		}
+	}
+	return depth == 0
+}
+
+func closes(open, shut string) bool {
+	return open == "(" && shut == ")" || open == "[" && shut == "]" || open == "{" && shut == "}"
+}
+
+// quoteItem reads a quote-like token as RD's literalNameList does: qw's words, a single- or double-quoted string's
+// body as written, a q or qq body, a qq body with `$` or `@` computed.
+func quoteItem(text string) item {
+	if body, ok := strings.CutPrefix(text, "qw"); ok {
+		if body = strings.TrimLeft(body, " \t\n"); len(body) >= 2 && !isWordByte(body[0]) {
+			return item{kind: qw, names: strings.Fields(body[1 : len(body)-1])}
+		}
+	}
+	if len(text) >= 2 && (text[0] == '\'' || text[0] == '"') && text[len(text)-1] == text[0] {
+		return item{kind: str, str: text[1 : len(text)-1]}
+	}
+	if body, interp, ok := genericQuoteBody(text); ok {
+		if interp && strings.ContainsAny(body, "$@") {
+			return item{kind: computedStr}
+		}
+		return item{kind: str, str: body}
+	}
+	return item{}
+}
+
+// quoteBody is a quote-like's body, for a feature list: its text inside the delimiters.
+func quoteBody(text string) string {
+	it := quoteItem(text)
+	if it.kind == qw {
+		return strings.Join(it.names, " ")
+	}
+	return it.str
+}
+
+// genericQuoteBody is RD's: a q or qq quote's body and whether it is qq.
+func genericQuoteBody(text string) (body string, interp, ok bool) {
+	rest, found := strings.CutPrefix(text, "qq")
+	interp = found
+	if !found {
+		if rest, found = strings.CutPrefix(text, "q"); !found {
+			return "", false, false
+		}
+	}
+	rest = strings.TrimLeft(rest, " \t\n")
+	if len(rest) < 2 {
+		return "", false, false
+	}
+	open := rest[0]
+	shut := open
+	switch open {
+	case '(':
+		shut = ')'
+	case '[':
+		shut = ']'
+	case '{':
+		shut = '}'
+	case '<':
+		shut = '>'
+	}
+	if isWordByte(open) || rest[len(rest)-1] != shut {
+		return "", false, false
+	}
+	return rest[1 : len(rest)-1], interp, true
+}
+
+func isWordByte(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+// literalNames is RD's literalNameList over a list of items: every item a quoted string, a qw, or a parenthesised
+// list of them; ok is false otherwise. An empty `()` is not a literal list, as RD's List with no children is not.
+func literalNames(its []item) (names []string, ok bool) {
+	if len(its) == 0 {
+		return nil, false
+	}
+	for _, it := range its {
+		got, ok := literalItem(it)
+		if !ok {
+			return nil, false
+		}
+		names = append(names, got...)
+	}
+	return names, true
+}
+
+func literalItem(it item) ([]string, bool) {
+	switch it.kind {
+	case str:
+		return []string{it.str}, true
+	case qw:
+		return it.names, true
+	case paren:
+		return literalNames(it.kids)
+	}
+	return nil, false
+}
+
+// flatten is RD's listItems: a list's items with parenthesised lists opened.
+func flatten(its []item) []item {
+	var out []item
+	for _, it := range its {
+		if it.kind == paren {
+			out = append(out, flatten(it.kids)...)
+			continue
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+// constantName is RD's: an item naming one constant, a quoted string or a bare word.
+func constantName(it item) (string, bool) {
+	if got, ok := literalItem(it); ok && len(got) == 1 {
+		return got[0], true
+	}
+	if it.kind == word {
+		return it.str, true
+	}
+	return "", false
+}
+
+// isEmptyList is whether a use list is the explicit empty list, `()`.
+func isEmptyList(list []item, given bool) bool {
+	return given && len(list) == 1 && list[0].kind == paren && len(list[0].kids) == 0
+}
