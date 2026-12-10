@@ -10,6 +10,7 @@ import (
 
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/prectab"
+	"tamarou.com/pvm/internal/chart/recognize"
 )
 
 // ruleText is a rule as its left-hand side and right-hand side's names, with its %prec.
@@ -83,6 +84,39 @@ func TestTPMRecognizerJudgesPrecedence(t *testing.T) {
 	n := r.dnode(params[0].Kids[4])
 	if n.kind != dBinary || n.text != "+" || n.kids[1].kind != dBinary || n.kids[1].text != "*" {
 		t.Errorf("the default reads %+v, want 1 + (2 * 3)", n)
+	}
+}
+
+// TestTPMOperatorArgumentsReadOneWay: an attribute's operator argument reads as each terminal its spelling may
+// (`+` ADDOP or PERLY_PLUS, `*` MULOP or PERLY_STAR), which key reads as one, so two such attributes are one reading
+// however many derivations they multiply to; the libops fixture's `⊕` line was read 8 ways. The control: with no
+// precedence judged, the same statement's default `1 + 2 * 3` still reads its two groupings.
+func TestTPMOperatorArgumentsReadOneWay(t *testing.T) {
+	for _, src := range []string{
+		"sub foo :tighter(+) :looser(*);",
+		"sub foo :tighter(+) :tighter(-) :looser(*) :looser(*);",
+		"sub ⊕ :infix :tighter(+) :looser(*) (Num $x, Num $y) Num;",
+	} {
+		f, err := Read([]byte(src))
+		if err != nil {
+			t.Fatalf("%s: %v", src, err)
+		}
+		if len(f.Statements) != 1 || f.Statements[0].Readings != 1 {
+			t.Errorf("%s: statements %+v, want one with one reading", src, f.Statements)
+		}
+	}
+	g, err := built()
+	if err != nil {
+		t.Fatal(err)
+	}
+	unjudged := &tpmGrammar{g: g.g, tab: g.tab, prec: g.prec, rec: recognize.NewNoPrecedence(g.tab, recognize.Options{}), perly: g.perly}
+	src := "sub foo :tighter(+) :looser(*) (Int $x = 1 + 2 * 3) Int;"
+	f, err := unjudged.read([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Statements) != 1 || f.Statements[0].Readings != 2 {
+		t.Errorf("%s with no precedence: statements %+v, want one with two readings", src, f.Statements)
 	}
 }
 

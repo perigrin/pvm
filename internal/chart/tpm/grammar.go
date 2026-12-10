@@ -328,8 +328,16 @@ func (g *tpmGrammar) read(src []byte) (*File, error) {
 		return nil, refusal(src, at, "no reading is left once scope decides its words")
 	}
 	file := &File{Forest: f, stream: s}
-	for _, n := range g.statements(f) {
-		file.Statements = append(file.Statements, g.statement(src, s, f, n))
+	// key reads an attribute only as its span, so its arguments' readings are one: the statements are enumerated on a
+	// copy where they are a leaf, or the terminals an operator argument reads as multiply past readingsLimit.
+	p := f.Copy()
+	for i, nd := range p.Nodes {
+		if nd.Sym >= 0 && g.sym(int(nd.Sym)) == "attrargs" {
+			p.Nodes[i].Alt = 0
+		}
+	}
+	for _, n := range g.statements(p) {
+		file.Statements = append(file.Statements, g.statement(src, s, p, n))
 	}
 	slices.SortFunc(file.Statements, func(a, b Statement) int { return a.Start - b.Start })
 	return file, nil
