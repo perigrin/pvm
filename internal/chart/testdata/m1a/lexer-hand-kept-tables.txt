@@ -12,11 +12,36 @@
 # The tables fall outside the bootstrap of
 # docs/plans/2026-12-08-chart-m1a-tpm-grammar-amendment.md §2.2 (amended
 # 2026-12-08), which covers only perly's builtin and operator classes and its
-# precedence, as the .tpm grammar reads them. The lexer lexes CORE.tpm itself,
-# beneath both RD's reader and the chart's .tpm reader, so a table derived from
-# CORE.tpm would need a bootstrap of its own.
+# precedence, as the .tpm grammar reads them.
 #
-# Derive or list: not yet ruled.
+# Deriving them has no bootstrap cycle. Measured on 2026-12-10: with all five
+# tables emptied, TokenizeTyped over the 17 internal/parse/declarations/*.tpm
+# files, CORE.tpm included, gives the same tokens as with them; as a control,
+# untyped `pop // 2` and `time / 2` change. What deriving waits on is data
+# CORE.tpm does not state: feature gating, which it records only in a comment,
+# and unidor's fact.
+#
+# Derive or list: perigrin ruled on 2026-12-10, "List until M6 (Recommended)",
+# and, told there is no bootstrap cycle, "Keep list until M6 (Recommended)".
+# The five tables stay hand-kept and are revisited at M6, the step that retires
+# RD; until then this test fails if a table or CORE.tpm moves a difference.
+#
+# A direction for M6, not a ruling on how M6 will do it. perigrin asked:
+# "Feature gating can happen via optional loading in a feature.tpm no?", and
+# of adding it here: "yes, add it to the header". When M6 derives the tables,
+# feature gating moves out of CORE.tpm's comment into a feature.tpm the loader
+# loads on `use feature` or `use vN`. CORE.tpm keeps declaring every builtin,
+# since `CORE::fc` always works; feature.tpm maps each feature and each version
+# bundle to the bare names it brings in; and the lexer looks words up against
+# the features in scope, which the chart's lex already tracks (FeaturesAt).
+# unidor's words still have no fact in either file, and say lexes as a list
+# operator either way.
+#
+# Two differences below are lexer defects against perl 5.42.0: glob missing
+# from xterm and continue missing from niladic. perigrin ruled on 2026-12-10,
+# "File as lexer issues (Recommended)": each is a chain issue in milestone
+# chart-perly-w4-followups, outside this one, fixed in internal/lexer with RD
+# tests: glob in xterm is 01a25e59-de05, continue in niladic 01a25e59-df28.
 
 niladic mirrors an empty prototype, `()`: shape niladic
 # CORE.tpm's `()` stubs for grammar keywords (catch, dump, method) and the
