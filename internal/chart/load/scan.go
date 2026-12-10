@@ -175,6 +175,7 @@ type item struct {
 	str   string
 	names []string
 	kids  []item
+	toks  []tok // the tokens it was read from
 }
 
 type itemKind int
@@ -191,7 +192,7 @@ const (
 	computedStr // a qq body that interpolates
 )
 
-// items reads a token run as a comma (or fat comma) separated list of items.
+// items reads a token run as a comma (or fat comma) separated list of items, each keeping its tokens.
 func items(ts []tok) []item {
 	var out []item
 	start, depth := 0, 0
@@ -210,7 +211,9 @@ func items(ts []tok) []item {
 			}
 		}
 		if k > start {
-			out = append(out, oneItem(ts[start:k]))
+			it := oneItem(ts[start:k])
+			it.toks = ts[start:k]
+			out = append(out, it)
 		}
 		start = k + 1
 	}
@@ -389,7 +392,12 @@ func constantName(it item) (string, bool) {
 	return "", false
 }
 
-// isEmptyList is whether a use list is the explicit empty list, `()`.
+// isEmptyList is whether a use list is given and one literally empty element: `()`, `qw()`, `(())`. perl 5.42.0
+// deparses `use M qw()` and `use M (())` as `use M ()`, but imports M's defaults for `use M ((),())` and `use M (), ()`.
 func isEmptyList(list []item, given bool) bool {
-	return given && len(list) == 1 && list[0].kind == paren && len(list[0].kids) == 0
+	if !given || len(list) != 1 {
+		return false
+	}
+	it := list[0]
+	return it.kind == qw && len(it.names) == 0 || it.kind == paren && (len(it.kids) == 0 || isEmptyList(it.kids, true))
 }

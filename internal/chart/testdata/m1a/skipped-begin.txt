@@ -1,0 +1,41 @@
+# Every BEGIN block the loader skips over the three oracle corpora (in-tree, T1, perl.git t/), read from each
+# file's own forest: the file as the oracle keys it, the block's line, and why, tab-separated (residual F7).
+# A file the chart refuses has no BEGIN block read; where its text holds `BEGIN` it is listed at line 0.
+# TestLoaderSkippedBeginListed holds this list equal to the run.
+T1/class_incomplete_no_leak.t	8	line 9: a string eval
+T1/defined_cached_code_ref.t	28	line 28: an unimport
+T1/encoding_pragma.t	18	line 24: a require not its statement's own under if
+T1/feature_import_in_begin_eval.t	5	line 6: a string eval
+T1/imported_core_builtin_override.t	8	line 27: an import on a computed class
+T1/interpreter_begin_eval_utf8_scope.t	7	line 8: a string eval
+T1/jvm_eval_nested_compound_assignment.t	6	line 10: a computed glob
+T1/special_open_glob.t	5	line 6: a computed glob
+T1/subs_pragma.t	15	line 17: a computed glob
+perlgit/class/gh22169.t	25	line 27: a string eval
+perlgit/class/inherit.t	0	the chart refuses the file, so no BEGIN block is read
+perlgit/comp/final_line_num.t	0	the chart refuses the file, so no BEGIN block is read
+perlgit/comp/redef.t	75	line 77: a string eval
+perlgit/io/binmode.t	3	line 7: a string eval
+perlgit/io/print.t	3	line 7: a string eval
+perlgit/io/read.t	3	line 7: a string eval
+perlgit/io/say.t	3	line 7: a string eval
+perlgit/op/attrhand.t	0	the chart refuses the file, so no BEGIN block is read
+perlgit/op/closure.t	485	line 485: a string eval
+perlgit/op/dbm.t	3	line 8: a require not its statement's own
+perlgit/op/eval.t	665	line 665: a string eval
+perlgit/op/goto_xs.t	92	line 94: a string eval under if
+perlgit/op/lexsub.t	778	line 778: a string eval
+perlgit/op/sselect.t	6	line 10: a string eval
+perlgit/op/svleak.t	7	line 12: a require not its statement's own
+perlgit/op/taint.t	35	line 43: a require not its statement's own under if
+perlgit/op/taint.t	1679	line 1680: a require not its statement's own
+perlgit/op/taint.t	2474	line 2474: a computed glob
+perlgit/op/tr.t	4	line 8: a string eval under if
+perlgit/op/waitpid.t	5	line 10: a string eval; line 12: a string eval
+perlgit/re/reg_eval_scope.t	5	line 9: a string eval under if
+perlgit/re/reg_mesg.t	5	line 9: a string eval
+perlgit/re/regexp.t	59	line 70: a string eval under if; line 77: a require not its statement's own
+perlgit/run/locale.t	17	line 18: a require not its statement's own
+perlgit/win32/crypt.t	3	line 7: a string eval
+perlgit/win32/fs.t	3	line 7: a string eval
+perlgit/win32/popen.t	3	line 10: a string eval
