@@ -221,6 +221,19 @@ func TestLoaderUseIf(t *testing.T) {
 	}
 }
 
+// TestLoaderEmptyUseListForms: a plain use whose list is literally empty, `()`, `qw()` or `(())`, loads the module and
+// imports nothing, the same isEmptyList judgement use if's rest takes. perl 5.42.0, Mo.pm exporting `one ($)` by
+// @EXPORT: `perl -I. -MO=Deparse,-p -e 'use Mo qw(); $y = one 1, 2;'` refuses `one 1` (Number found where operator
+// expected) and deparses the use as `use Mo ()`; `use Mo ();` and `use Mo (());` read the same.
+func TestLoaderEmptyUseListForms(t *testing.T) {
+	dir := modules(t, map[string]string{"Mod.pm": fromSource})
+	for _, src := range []string{"use Mod ();\n", "use Mod qw();\n", "use Mod (());\n"} {
+		if res := Load([]byte(src), dir); !slices.Contains(res.Loaded, "Mod") || len(res.Decls) != 0 || len(res.Unread) != 0 {
+			t.Errorf("%q: loaded %v, decls %+v, unread %+v; want Mod loaded and nothing imported", src, res.Loaded, res.Decls, res.Unread)
+		}
+	}
+}
+
 // TestLoaderUseIfFalseAndUnknownCondition: a condition perl holds false imports nothing and loads nothing; one not
 // known statically is unread. perl 5.42.0: `perl -I. -MO=Deparse,-p -e 'use if 0, M => qw(bar); $y = bar 1, 2;'`
 // refuses `bar 1` (Number found where operator expected), and `use if $] > 5, "M", qw(bar)` reads `&bar(1)`.
