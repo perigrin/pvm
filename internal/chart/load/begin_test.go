@@ -158,6 +158,7 @@ func TestLoaderGlobAliasInBegin(t *testing.T) {
 }
 
 // TestLoaderInertBeginGivesNothing: a BEGIN block that neither requires nor imports gives nothing and is not skipped.
+// perl 5.42.0: `perl -MO=Deparse,-p -e 'BEGIN { $x = 1 } $y = foo / 25 ; # /; 1'` reads `($y = ('foo' / 25))`.
 func TestLoaderInertBeginGivesNothing(t *testing.T) {
 	res := Load([]byte("BEGIN { $x = 1 }\nBEGIN { chdir 't' if -d 't'; @INC = ('../lib'); }\nBEGIN { require strict; }\n"))
 	if len(res.Decls) != 0 || len(res.Unread) != 0 || len(res.Skipped) != 0 {
@@ -195,7 +196,9 @@ func TestLoaderSplitsBuildAndLoad(t *testing.T) {
 
 // TestLoaderUseIf: `use if COND, MODULE => LIST` is `use MODULE LIST` where COND is a literal perl holds true. perl
 // 5.42.0, M.pm exporting bar: `perl -I. -MO=Deparse,-p -e 'use if 1, M => qw(bar); $y = bar 1, 2;'` reads `(($y =
-// &bar(1)), '???')`, and so does `use if "0.0", ...`'s true string.
+// &bar(1)), '???')`, and so does `use if "0.0", ...`'s true string. An empty LIST is the bare `use MODULE`, since if.pm
+// calls `MODULE->import` with it: perl 5.42.0, Mo.pm exporting `one ($)` by @EXPORT: `perl -I. -MO=Deparse,-p -e 'use
+// if 1, Mo => (); $y = one 1, 2;'` reads `(($y = &one(1)), '???')`, where `use Mo (); $y = one 1, 2;` refuses `one 1`.
 func TestLoaderUseIf(t *testing.T) {
 	dir := modules(t, map[string]string{"Mod.pm": fromSource})
 	res := Load([]byte("use if 1, Mod => qw(two PI);\nuse if '0.0', 'Mod';\n"), dir)
@@ -208,6 +211,11 @@ func TestLoaderUseIf(t *testing.T) {
 	}
 	if len(res.Unread) != 0 {
 		t.Errorf("unread %+v, want none", res.Unread)
+	}
+	res = Load([]byte("use if 1, Mod => ();\n"), dir)
+	wantProto(t, res, "one", "($)")
+	if len(res.Unread) != 0 {
+		t.Errorf("use if 1, Mod => (): unread %+v, want none", res.Unread)
 	}
 }
 
@@ -232,8 +240,8 @@ func TestLoaderUseIfFalseAndUnknownCondition(t *testing.T) {
 // TestLoaderLoadedModuleTopLevelRequireApplies: a loaded module's own top-level require of a `.pl` file and its import
 // calls have run by the end of the use that loads it (residual A12 = D19), so what they define is the module's.
 // perl 5.42.0, M.pm requiring ./t.pl and calling `List::Util->import("first")` at its top level and exporting foo,
-// bar and first: `perl -I. -MO=Deparse,-p -e 'use M; $x = foo / 25 ; # /;' -e '$y = bar 1, 2; $w = first { 1 } 1;'`
-// reads `foo(/ 25 ; # /)`, `&bar(1)` and `&first(sub { 1; }, 1)`.
+// bar and first: `perl -I. -MO=Deparse,-p -e 'use M; $y = bar 1, 2; $w = first { 1 } 1;'` reads `&bar(1)` and
+// `&first(sub { 1; }, 1)`: bar has t.pl's `($)` and first List::Util's `(&@)`, which an Exporter stub alone would not give.
 func TestLoaderLoadedModuleTopLevelRequireApplies(t *testing.T) {
 	dir := modules(t, map[string]string{
 		"t.pl": helper,
@@ -249,8 +257,9 @@ func TestLoaderLoadedModuleTopLevelRequireApplies(t *testing.T) {
 }
 
 // TestLoaderLoadedModuleSubBodyRequireGivesNothing: a loaded module's require in one of its sub bodies has not run by
-// the end of the use, so it gives nothing. perl 5.42.0, M.pm holding `sub inner { require "./u.pl" }` with u.pl
-// declaring baz: `perl -I. -MO=Deparse,-p -e 'use M; $z = baz / 25 ; # /; 1'` reads `($z = ('baz' / 25))`.
+// the end of the use, so it gives nothing. perl 5.42.0, M.pm exporting baz and holding `sub inner { require "./u.pl"
+// }` with u.pl declaring `sub baz ($)`: `perl -I. -MO=Deparse,-p -e 'use M; $z = baz 1, 2;'` reads `($z = baz(1, 2))`,
+// baz known through Exporter's stub and without u.pl's `($)`.
 func TestLoaderLoadedModuleSubBodyRequireGivesNothing(t *testing.T) {
 	dir := modules(t, map[string]string{
 		"u.pl": "sub baz ($) { 1 }\n1;\n",
@@ -263,7 +272,8 @@ func TestLoaderLoadedModuleSubBodyRequireGivesNothing(t *testing.T) {
 }
 
 // skippedBeginFile lists every BEGIN block skipped over the three oracle corpora: the file as the oracle keys it, the
-// block's line, and why, tab-separated. A file the chart refuses has no block read and is listed with line 0.
+// block's line, and why, tab-separated. A file the chart refuses has no block read; where its text holds BEGIN it is
+// listed with line 0.
 const skippedBeginFile = "../testdata/m1a/skipped-begin.txt"
 
 // TestLoaderSkippedBeginListed: every BEGIN block the loader skips over the three oracle corpora, read from each
@@ -316,7 +326,7 @@ func TestLoaderSkippedBeginListed(t *testing.T) {
 					got[i] = []string{fmt.Sprintf("%s\t0\tthe chart refuses the file, so no BEGIN block is read", files[i].key)}
 					continue
 				}
-				for _, blk := range b.statements(scan(src)).begins {
+				for _, blk := range b.statements(scan(src), false).begins {
 					if len(blk.skip) > 0 {
 						got[i] = append(got[i], fmt.Sprintf("%s\t%d\t%s", files[i].key, blk.line, strings.Join(blk.skip, "; ")))
 					}
@@ -353,4 +363,40 @@ func TestLoaderSkippedBeginListed(t *testing.T) {
 			t.Errorf("listed and not skipped: %s", line)
 		}
 	}
+}
+
+// TestLoaderModuleBeginUnreadMakesItDynamic: what a loaded module's BEGIN block leaves unread may define subs no list
+// shows, so the module is dynamic: a required file that is itself dynamic, one not found, and a block skipped. perl
+// 5.42.0, R.pm exporting foo and holding `BEGIN { require "./d.pl" }`, d.pl assigning `*{"main::" . "x"} = sub { 1 }`:
+// `perl -I. -MO=Deparse,-p -e 'use R; $y = x 1, 2;'` reads `($y = x(1, 2))`, x a sub no list names.
+func TestLoaderModuleBeginUnreadMakesItDynamic(t *testing.T) {
+	head := "package R;\nuse Exporter 'import';\nour @EXPORT = qw(foo);\n"
+	for name, body := range map[string]string{
+		"dynamic file": "BEGIN { require './d.pl' }\n",
+		"missing file": "BEGIN { require './nope.pl' }\n",
+		"skipped":      "BEGIN { eval 'require \"./d.pl\"' }\n",
+	} {
+		dir := modules(t, map[string]string{
+			"d.pl": "sub foo ($) { 1 }\n*{\"main::\" . \"x\"} = sub { 1 };\n1;\n",
+			"R.pm": head + body + "1;\n",
+		})
+		if f, reason, ok := ModuleFacts("R", dir); !ok || !f.Dynamic {
+			t.Errorf("%s: facts %+v (%q, %v); want R dynamic", name, f, reason, ok)
+		}
+	}
+}
+
+// TestLoaderModuleOwnSubAfterBeginRequireKeepsItsPrototype: a sub the module declares after a BEGIN block whose require
+// declared the same name is the module's, with its own prototype; one declared before it is the required file's.
+// perl 5.42.0, Q.pm `BEGIN { require "./t.pl" }` then `sub bar ($$)`: `perl -I. -MO=Deparse,-p -e 'use Q; $y = bar 1,
+// 2;'` reads `($y = &bar(1, 2))`; Q2.pm with the two the other way round reads `(($y = &bar(1)), '???')`.
+func TestLoaderModuleOwnSubAfterBeginRequireKeepsItsPrototype(t *testing.T) {
+	tail := "our @EXPORT = qw(bar);\nuse Exporter 'import';\n1;\n"
+	dir := modules(t, map[string]string{
+		"t.pl":  helper,
+		"Q.pm":  "package Q;\nBEGIN { require './t.pl' }\nsub bar ($$) { 1 }\n" + tail,
+		"Q2.pm": "package Q2;\nsub bar ($$) { 1 }\nBEGIN { require './t.pl' }\n" + tail,
+	})
+	wantProto(t, Load([]byte("use Q;\n"), dir), "bar", "($$)")
+	wantProto(t, Load([]byte("use Q2;\n"), dir), "bar", "($)")
 }

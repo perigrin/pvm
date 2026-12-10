@@ -1,7 +1,7 @@
 # Every BEGIN block the loader skips over the three oracle corpora (in-tree, T1, perl.git t/), read from each
 # file's own forest: the file as the oracle keys it, the block's line, and why, tab-separated (residual F7).
-# A file the chart refuses has no BEGIN block read and is listed at line 0. TestLoaderSkippedBeginListed
-# holds this list equal to the run.
+# A file the chart refuses has no BEGIN block read; where its text holds `BEGIN` it is listed at line 0.
+# TestLoaderSkippedBeginListed holds this list equal to the run.
 T1/class_incomplete_no_leak.t	8	line 9: a string eval
 T1/defined_cached_code_ref.t	28	line 28: an unimport
 T1/encoding_pragma.t	18	line 24: a require not its statement's own under if

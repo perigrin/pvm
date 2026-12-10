@@ -82,7 +82,7 @@ func (s *session) loadFile(b *File) *Result {
 		return s.res
 	}
 	f := scan(b.src)
-	st := b.statements(f)
+	st := b.statements(f, false)
 	sc := s.imports(f, st, "")
 	s.res.Decls, s.res.Operators, s.res.Unread = sc.decls, sc.ops, sc.unread
 	for _, blk := range st.begins {
@@ -148,7 +148,7 @@ type fileSub struct {
 
 // statements reads f's use statements and BEGIN blocks from the forest: it keeps the scanner's uses that the forest
 // holds as use statements, and reads each BEGIN block's statements as statements.
-func (b *File) statements(f *file) *statements {
+func (b *File) statements(f *file, loaded bool) *statements {
 	tab, fo := b.tab, b.Forest
 	id := func(name string) int32 { return int32(sym(tab, name)) }
 	barestmt, utilize, subStmt, sigStmt := id("barestmt"), id("bare_statement_utilize"), id("bare_statement_sub_traditional"), id("bare_statement_sub_signature")
@@ -234,7 +234,9 @@ func (b *File) statements(f *file) *statements {
 		}
 		st.begins = append(st.begins, blk)
 	}
-	st.top, _ = sr.read(fo.Root, false)
+	if loaded {
+		st.top, _ = sr.read(fo.Root, false)
+	}
 	return st
 }
 
@@ -498,11 +500,13 @@ func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module st
 	for _, e := range blk.effects {
 		switch e.kind {
 		case requireEffect:
-			n := len(sc.decls)
+			n, u := len(sc.decls), len(sc.unread)
 			s.require(sc, e.path, blk.end, blk.pkg)
 			if module != "" {
-				// what a required file defines is the module's own
-				s.read[module].defined = append(s.read[module].defined, sc.decls[n:]...)
+				// what a required file defines is the module's own, and what it leaves unread leaves the module dynamic
+				e := s.read[module]
+				e.defined = append(e.defined, sc.decls[n:]...)
+				e.beginUnread = e.beginUnread || len(sc.unread) > u
 			}
 		case importEffect:
 			s.use(sc, use{module: e.class, list: e.list, listGiven: e.listGiven, end: blk.end, pkg: blk.pkg, at: blk.at})
@@ -511,6 +515,9 @@ func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module st
 		}
 	}
 	if len(blk.skip) > 0 {
+		if module != "" {
+			s.read[module].beginUnread = true
+		}
 		sc.unread = append(sc.unread, Unread{Module: "BEGIN", Pos: blk.end, Package: blk.pkg,
 			Reason: fmt.Sprintf("the BEGIN block at line %d is not read: %s", blk.line, strings.Join(blk.skip, "; "))})
 	}
@@ -626,7 +633,11 @@ func (s *session) useIf(sc *fileScope, u use) {
 	case "false":
 		return
 	case "true":
+		// if.pm calls MODULE->import with the rest: an empty rest, `()` included, is the bare use
 		rest := its[2:]
+		if len(rest) == 1 && rest[0].kind == paren && len(rest[0].kids) == 0 {
+			rest = nil
+		}
 		s.use(sc, use{module: target, list: rest, listGiven: len(rest) > 0, end: u.end, pkg: u.pkg, at: u.at})
 	default:
 		sc.unread = append(sc.unread, Unread{Module: target, Pos: u.end, Package: u.pkg, Reason: "use if's condition is not known statically"})
@@ -667,28 +678,48 @@ func truth(it item) string {
 	return ""
 }
 
-// topLevel adds to a loaded file's facts what its own top-level requires and imports define (residual A12 = D19):
-// they have run by the end of the statement that loads it. What they leave unread makes it dynamic.
-func (s *session) topLevel(facts *Facts, st *statements, defined []Decl, pkg string) {
-	sc := &fileScope{decls: defined}
-	for _, e := range st.top {
-		switch e.kind {
+// topLevel adds to a loaded file's facts what its BEGIN blocks' requires and its own top-level requires and imports
+// define (residual A12 = D19): they have run by the end of the statement that loads it. A sub the file declares after
+// a BEGIN block keeps its own prototype over one the block's require gave, as perl 5.42.0's later definition wins.
+// What any of them leaves unread, and a BEGIN block skipped, makes it dynamic.
+func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) {
+	set := func(decls []Decl, begin bool) {
+		for _, d := range decls {
+			switch {
+			case !d.PrototypeKnown:
+				facts.Dynamic = true
+			case begin && st.declaredAfter(d):
+			default:
+				facts.Protos[d.Name] = d.Prototype
+			}
+		}
+	}
+	set(e.defined, true)
+	if e.beginUnread {
+		facts.Dynamic = true
+	}
+	sc := &fileScope{}
+	for _, eff := range st.top {
+		switch eff.kind {
 		case requireEffect:
-			s.require(sc, e.path, e.end, pkg)
+			s.require(sc, eff.path, eff.end, pkg)
 		case importEffect:
-			s.use(sc, use{module: e.class, list: e.list, listGiven: e.listGiven, end: e.end, pkg: pkg})
+			s.use(sc, use{module: eff.class, list: eff.list, listGiven: eff.listGiven, end: eff.end, pkg: pkg})
 		}
 	}
-	for _, d := range sc.decls {
-		if !d.PrototypeKnown {
-			facts.Dynamic = true
-			continue
-		}
-		facts.Protos[d.Name] = d.Prototype
-	}
+	set(sc.decls, false)
 	if len(sc.unread) > 0 {
 		facts.Dynamic = true
 	}
+}
+
+// declaredAfter is whether the file declares a sub of d's name, in d's package, after d's position.
+func (st *statements) declaredAfter(d Decl) bool {
+	name := d.Name
+	if !strings.Contains(name, "::") {
+		name = d.Package + "::" + name
+	}
+	return slices.ContainsFunc(st.subs, func(sub fileSub) bool { return sub.name == name && sub.at > d.Pos })
 }
 
 // hasEffectHead is whether the statement at token k begins as one with an effect does: `require`, `CLASS->import` or

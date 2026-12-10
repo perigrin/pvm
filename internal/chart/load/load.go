@@ -103,6 +103,8 @@ type entry struct {
 	scope *fileScope
 	// defined is what the files its BEGIN blocks require defined, which are the module's own.
 	defined []Decl
+	// beginUnread is whether one of its BEGIN blocks was skipped or left what it required unread.
+	beginUnread bool
 }
 
 func newSession(dirs []string, decl func(string) ([]byte, bool)) *session {

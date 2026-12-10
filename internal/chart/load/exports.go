@@ -117,7 +117,7 @@ func (s *session) readSource(module string, f *file) (*Facts, string) {
 	if b.Forest == nil {
 		return refused(b.Refusal)
 	}
-	st := b.statements(f)
+	st := b.statements(f, true)
 	sc := s.imports(f, st, module)
 	s.read[module].scope = sc
 	if at := forest.Resolve(tab, b.Forest, b.Stream, f.src, sc.scope()); at >= 0 {
@@ -127,7 +127,7 @@ func (s *session) readSource(module string, f *file) (*Facts, string) {
 	if facts.uncertain != "" {
 		facts.Opaque = true
 	}
-	s.topLevel(facts, st, s.read[module].defined, module)
+	s.topLevel(facts, st, s.read[module], module)
 	return facts, ""
 }
 
