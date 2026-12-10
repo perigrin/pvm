@@ -2176,12 +2176,54 @@ stays what the caller hands it. Until the scope swap gives `forest.Scope` the ch
 builds the chart's scope from RD's `parse.Imports`, and a module the loader parses is given its own imports in RD's
 `parse.Import` type, filled from the loader's declarations; no RD parser function runs.
 
-**What it returns.** `load.Load` finds each `use` in the token stream, as `lex.Map` finds one: the word `use`
-followed by a module name, a version or a v-string. Each import is a declaration carrying its prototype, the byte
-where its statement ends (the `;`, where perl's BEGIN runs it) and the package in force there (`package NAME;` to the
-end of its block, `package NAME {` for its block), not a file-wide map. The result also holds the infix operators a
-`.tpm` brings in, at the same position, the modules read, every import left unread and every module refused, each
+**Build, then load** (M1a residual A4; the split below is the orchestrator's call, recorded at this issue's
+refinement, not a ruling of perigrin's). `load.Build` lexes the file, recognizes it un-narrowed (no library operator
+is in scope yet, and an un-narrowed lattice accepts whatever a narrowed one does) and builds its forest; `Load` on
+the result reads the file's `use` statements and `BEGIN` blocks from that forest and only then loads anything.
+`load.Load` is the two together. A file the chart refuses has no forest, so nothing is read or loaded, and the
+refusal is the result's. The forest still never loads a module, and parsing the file under the scope, narrowed to
+the library operators it brings in (`forest.Parse` with it), is the caller's: the ratchet's, from the scope swap. A
+module the loader parses builds narrowed to an empty scope, which is all a module's scope ever holds, and is
+resolved under its own imports (`forest.Resolve`), one recognition as before.
+
+**What it returns.** A `use` is one the forest holds as a `use` statement, read as `lex.Map` reads one: the word
+`use` followed by a module name, a version or a v-string. Each import is a declaration carrying its prototype, the
+byte where it takes effect and the package in force there (`package NAME;` to the end of its block, `package NAME {`
+for its block), not a file-wide map. The result also holds the infix operators a `.tpm` brings in, at the same
+position, the modules read, every import left unread, every module refused and every `BEGIN` block skipped, each
 with its reason.
+
+**As perl compiles** (§5.5; perigrin: "As perl compiles (Recommended)"). A fact applies from the end of the
+statement or `BEGIN` block that brings it in at compile time: a `use`'s `;`, or a `BEGIN` block's `}`. In the file
+being parsed a run-time `require`, one outside every `BEGIN` block, gives nothing, as perl's compiler sees it; so
+does one in a sub body or a string `eval`. On perl 5.42.0, with `t.pl` declaring `sub foo`, `perl -MO=Deparse,-p
+-e '$y = foo / 25 ; # /; 1' -e 'BEGIN { require "./t.pl" } $x = foo / 25 ; # /; 1'` reads `('foo' / 25)` before
+the block and `foo(/ 25 ; # /)` after it, and `require "./t.pl"; $x = foo / 25 ; # /` reads `('foo' / 25)`. A file
+loaded at compile time has run in full by the end of the statement that loads it (residual A12 = D19), so a
+module's or a required file's own top-level literal `require` of a `.pl` file and its `CLASS->import` calls on a
+literal class give it what they define: with `M.pm` requiring `./t.pl` and calling `List::Util->import("first")`
+at its top level, `use M` gives main t.pl's `bar ($)` and `first (&@)` on 5.42.0, and a `require` in one of M's
+sub bodies gives nothing. Where such a `require` or `import` is not read, the module is dynamic.
+
+**What a `BEGIN` block says** (residual F7: RD's `noteBeginEffects`, read from the tree, not a pattern, F6). A
+`BEGIN` block is one the forest holds as one, `sub BEGIN {...}` and a block nested in a sub or another block
+included. Its statements are read as statements, a bare block's opened: `require 'FILE.pl'` declares each sub
+the file declares, with its prototype, and each glob it assigns, prototype unknown, into the package in force;
+`CLASS->import(LIST)` on a literal class is `use CLASS LIST` (`->import` alone the bare `use`, `->import()` the
+empty list); `*name = \&target` declares `name` with the target's prototype where the target is `CORE::`'s, an
+import already in scope or a sub the file declares before it, and unknown otherwise; `*name = \$var` declares
+nothing. A required file not found, refused or unread is unread with its reason, never a name with no prototype.
+`require MODULE` and a statement doing neither (`BEGIN { $x = 1 }`) give nothing. Anything else that may define
+names is not read: a `require` or `import` guarded by `if`, `unless`, a loop, a logical operator or `eval`
+(residual G3: on 5.42.0 `BEGIN { require "./t.pl" if $ENV{NOPE} } $x = foo / 25 ; # /; 1` reads `('foo' / 25)`),
+a string `eval` or `do FILE` (K14, folded into K8), `unimport`, a computed `require`, glob or class, or a
+statement a reading of the forest holds differently. Each such block is unread from its end, so a word after it
+cannot be known, and is skipped with its reason. `TestLoaderSkippedBeginListed` holds
+`testdata/m1a/skipped-begin.txt` equal to every block skipped over the three oracle corpora.
+
+**`use if`** (`useIfTarget`). `use if COND, MODULE => LIST` is `use MODULE LIST` where COND is a literal number or
+quoted string perl holds true, and imports nothing where it holds one false (`0`, `''`, `'0'`; `'0.0'` is true, as
+on 5.42.0). Any other condition, `$] > 5` among them, is not known statically, and the import is unread.
 
 **What a module says.** A module with an embedded `.tpm` (`parse.DeclarationFile`) is read from it, before any
 directory, by `tpm.ReadFacts`, its packages' facts taken together as RD takes them. Its infix operators are placed
@@ -2227,9 +2269,10 @@ RD's over every module RD loads for the three oracle corpora, each searched as t
 difference is listed with its cause in `load/testdata/rd-differences.txt`, and `TestLoaderMatchesRDModuleFactsNonEmpty`
 holds that both sides read every module and hold a fact of each beyond whether it is declared.
 
-**Not yet.** BEGIN effects, `use if` and the files a `require` reads are the next issue's: here `use if` imports
-nothing, as RD assumes, and a `require` gives nothing. A library operator does not reach a module the loader parses,
-so a module that uses one is refused rather than read wrongly.
+**Not yet.** A library operator does not reach a module the loader parses, so a module that uses one is refused
+rather than read wrongly. A loaded file's own `use` imports reach its facts only as RD's do, and its top-level
+string `eval`, `do FILE` and guarded `require` are not read, as before. A required `.pl` file's subs go to the
+requiring package whatever `package` it names, as RD's do.
 
 ## The thin chart/lex: `lex`
 
