@@ -246,7 +246,7 @@ func TestScopeDecidedParity(t *testing.T) {
 		"package Foo { use builtin qw(indexed); } my @a; for my ($i, $v) (indexed @a) {}": false,
 		"use M qw(true); { use builtin qw(true); } my @x = (true 1, 2);":                  true,
 	} {
-		scope := forest.Scope{Imports: parse.Imports(parse.ParseWithLoader([]byte(src), load))}
+		scope := rdScope(t, []byte(src), parse.ParseWithLoader([]byte(src), load))
 		if f, _ := forest.Parse(tab, []byte(src), scope); (f != nil) != accepted {
 			t.Errorf("%q: forest.Parse accepts=%v, perl -c accepts=%v", src, f != nil, accepted)
 		}

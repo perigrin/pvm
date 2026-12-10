@@ -269,7 +269,7 @@ func chartInputs(tab *grammar.Tables, srcs map[string][]byte, excluded map[strin
 		r.ok, r.err = rdAccepts(path, func() *parse.Node {
 			// ParseFileFrom's search: the file's own directory, then its roots, then the declarations.
 			n := parse.ParseWithLoader(srcs[path], parse.DirLoader(dirs(path)...))
-			r.scope.Imports = parse.Imports(n)
+			r.scope.Imports = rdImports(parse.Imports(n))
 			return n
 		})
 		rds[path] = r

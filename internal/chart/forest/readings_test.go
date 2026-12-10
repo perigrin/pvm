@@ -87,7 +87,7 @@ func TestReadingsCollapse(t *testing.T) {
 		t.Errorf("cyclic toy: fullstmt %d, then T %d; want 1, then 0 (the shortcut's undercount)", count(cf.Root), count(tn))
 	}
 
-	imported := Scope{Imports: map[string]parse.Import{"foo": {Name: "foo", Prototype: "($)", PrototypeKnown: true}}}
+	imported := Scope{Imports: []Import{{Name: "foo", Prototype: "($)", PrototypeKnown: true}}}
 	for _, c := range []struct {
 		what, src string
 		scope     Scope
@@ -237,7 +237,7 @@ func TestReadingsCorpusRate(t *testing.T) {
 				t.Fatal(err)
 			}
 			root := parse.ParseWithLoader(src, parse.DirLoader(filepath.Dir(p), stubs))
-			if f, _ := Parse(tab, src, Scope{Imports: parse.Imports(root)}); f != nil {
+			if f, _ := Parse(tab, src, Scope{Imports: rdImports(parse.Imports(root))}); f != nil {
 				accepted++
 				statements += f.Readings.Statements
 				collapsed += f.Readings.Collapsed

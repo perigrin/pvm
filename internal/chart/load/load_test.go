@@ -11,6 +11,8 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/parse"
 )
 
@@ -500,5 +502,23 @@ func TestLoaderUncertainReadingLeavesModuleOpaque(t *testing.T) {
 		if len(res.Decls) != 0 {
 			t.Errorf("%s: declares %+v, want nothing from an opaque module", module, res.Decls)
 		}
+	}
+}
+
+// TestLibraryLevelRefusesUnknownLabel: an operator or anchor absent from tpm.LibraryLevels's order has no level, so
+// libraryLevel refuses it rather than numbering it len(levels)+1, tighter than every level.
+func TestLibraryLevelRefusesUnknownLabel(t *testing.T) {
+	var levels []tpm.Level
+	for _, a := range grammar.PlugopAnchors() {
+		levels = append(levels, tpm.Level{Ops: []string{a}})
+	}
+	if _, err := libraryLevel(append(levels, tpm.Level{Ops: []string{"plus"}}), tpm.Operator{Name: "plus"}); err != nil {
+		t.Fatalf("a placed operator: %v", err)
+	}
+	if l, err := libraryLevel(levels, tpm.Operator{Name: "plus"}); err == nil {
+		t.Errorf("an unplaced operator: got level %d, want a refusal", l.Level)
+	}
+	if l, err := libraryLevel([]tpm.Level{{Ops: []string{"plus"}}}, tpm.Operator{Name: "plus"}); err == nil {
+		t.Errorf("unplaced anchors: got %v, want a refusal", l.Anchors)
 	}
 }

@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -66,10 +68,51 @@ func oracleCorpora() []oracleCorpus {
 func defaultSubjects(tab *grammar.Tables) []oracleSubject {
 	return []oracleSubject{
 		{"chart", func(path string, src []byte, rd *parse.Node) parseoracle.SubjectFacts {
-			return forest.SubjectFacts(tab, src, path, forest.Scope{Imports: parse.Imports(rd), LibraryOperators: parse.LibraryOperators(rd)})
+			return forest.SubjectFacts(tab, src, path, rdScope(tab, src, rd))
 		}},
 		{"rd", rdFacts},
 	}
+}
+
+// rdScope is recursive descent's scope facts over root, src's tree, in forest.Scope's types, as RD's scope is: its
+// imports file-wide (rdImports) and its library operators from the end of the statement bringing each in
+// (rdOperators).
+func rdScope(tab *grammar.Tables, src []byte, root *parse.Node) forest.Scope {
+	return forest.Scope{Imports: rdImports(parse.Imports(root)), LibraryOperators: rdOperators(tab, src, root)}
+}
+
+// rdImports are parse.Imports' entries in forest.Import, file-wide: each at position 0, keyed by name as RD keys it
+// (package ""), in name order.
+func rdImports(imports map[string]parse.Import) []forest.Import {
+	var out []forest.Import
+	for _, name := range slices.Sorted(maps.Keys(imports)) {
+		im := imports[name]
+		out = append(out, forest.Import{Name: name, Prototype: im.Prototype, PrototypeKnown: im.PrototypeKnown, Local: im.Local})
+	}
+	return out
+}
+
+// rdOperators are parse.LibraryOperators' entries in forest.LibraryOperator: each from the end of the statement that
+// starts at its From (forest.StatementEnd: BEGIN imports it at the use's ;, or a BEGIN block's }), placed by RD's
+// binding powers against those of grammar.PlugopAnchors. RD's tree is not read for the end: where RD recovers from an
+// error its statement node ends early (`use My::Ops (1 plus 2);`).
+func rdOperators(tab *grammar.Tables, src []byte, root *parse.Node) []forest.LibraryOperator {
+	ops := parse.LibraryOperators(root)
+	if len(ops) == 0 {
+		return nil
+	}
+	anchors := map[string]int{}
+	for _, a := range grammar.PlugopAnchors() {
+		if info, ok := parse.InfixInfo(a); ok {
+			anchors[a] = info.BP
+		}
+	}
+	var out []forest.LibraryOperator
+	for _, op := range ops {
+		out = append(out, forest.LibraryOperator{Name: op.Name, Pos: forest.StatementEnd(tab, src, op.From),
+			Level: grammar.LibraryLevel{Class: op.Class, Level: op.Info.BP, Anchors: anchors}})
+	}
+	return out
 }
 
 // rdFacts is internal/parse/cmd/subject's answer, in-process: OK, every import's known prototype, and parse.Sites

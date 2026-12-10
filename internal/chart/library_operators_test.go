@@ -4,21 +4,57 @@
 package chart
 
 import (
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/forest"
+	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/parse"
 )
 
-// libopsScope is src's Scope with the libops fixture modules declared and nothing else loadable.
+// libopsScope is src's Scope with the libops fixture modules declared and nothing else loadable, RD's as the ratchet
+// converts it (rdScope).
 func libopsScope(t *testing.T, src string) forest.Scope {
 	t.Helper()
 	t.Cleanup(parse.OverlayDeclarations(os.DirFS("testdata/libops")))
-	root := parse.ParseWithLoader([]byte(src), func(string) ([]byte, bool) { return nil, false })
-	return forest.Scope{Imports: parse.Imports(root), LibraryOperators: parse.LibraryOperators(root)}
+	return rdScope(t, []byte(src), parse.ParseWithLoader([]byte(src), func(string) ([]byte, bool) { return nil, false }))
+}
+
+// rdScope is RD's scope over root, src's tree, in the chart's types, as cmd/ratchet's rdScope converts it: the imports
+// file-wide, each at position 0 keyed by name as parse.Imports keys it, and each library operator from the end of the
+// statement starting at its From (forest.StatementEnd), placed by RD's binding powers against grammar.PlugopAnchors'.
+func rdScope(t *testing.T, src []byte, root *parse.Node) forest.Scope {
+	t.Helper()
+	var scope forest.Scope
+	imports := parse.Imports(root)
+	for _, name := range slices.Sorted(maps.Keys(imports)) {
+		im := imports[name]
+		scope.Imports = append(scope.Imports, forest.Import{Name: name, Prototype: im.Prototype,
+			PrototypeKnown: im.PrototypeKnown, Local: im.Local})
+	}
+	ops := parse.LibraryOperators(root)
+	if len(ops) == 0 {
+		return scope
+	}
+	tab, err := committed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	anchors := map[string]int{}
+	for _, a := range grammar.PlugopAnchors() {
+		if info, ok := parse.InfixInfo(a); ok {
+			anchors[a] = info.BP
+		}
+	}
+	for _, op := range ops {
+		scope.LibraryOperators = append(scope.LibraryOperators, forest.LibraryOperator{Name: op.Name,
+			Pos: forest.StatementEnd(tab, src, op.From), Level: grammar.LibraryLevel{Class: op.Class, Level: op.Info.BP, Anchors: anchors}})
+	}
+	return scope
 }
 
 // grouping is src's one derivation under its scope with every binary operator's operands parenthesized, "refused"
@@ -123,7 +159,7 @@ func TestLibraryOperatorsAsPerl(t *testing.T) {
 // operators, each a stated shortcut: its verdict changes only with the shortcut.
 func TestLibraryOperatorsLimits(t *testing.T) {
 	for src, want := range map[string]string{
-		// shortcut at forest.Scope.LibraryOperators: file-wide, so a block's end or a no does not end the scope.
+		// shortcut at forest.Scope.LibraryOperators: an operator does not end, so a block's end or a no does not end it.
 		"{ use My::Ops; } 1 plus 2;":             "(1 plus 2)",
 		"sub f { use My::Ops; } 1 plus 2;":       "", // accepted, with two derivations as `sub f { } 1 + 2;` has
 		"if (1) { use My::Ops; } 1 plus 2;":      "(1 plus 2)",

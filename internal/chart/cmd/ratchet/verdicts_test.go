@@ -157,7 +157,7 @@ func TestRatchetVerdictIsPipeline(t *testing.T) {
 			t.Errorf("%s: %+v, %v; want recognized=%v, and accepted=%v by the pipeline", p, r, err, want[0], want[1])
 		}
 	}
-	if _, ok := in.Scope("imports.pl").Imports["mine"]; !ok {
+	if !slices.ContainsFunc(in.Scope("imports.pl").Imports, func(im forest.Import) bool { return im.Name == "mine" }) {
 		t.Errorf("the scope facts of imports.pl are %v, without the module's mine", in.Scope("imports.pl"))
 	}
 	if r, _ := chartInputs(tab, srcs, nil, nil, ownDir).Chart("imports.pl"); r.Accepted {

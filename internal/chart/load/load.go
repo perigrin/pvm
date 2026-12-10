@@ -44,12 +44,14 @@ type Unread struct {
 	Reason       string
 }
 
-// Operator is an infix operator a `.tpm` brings into scope at Pos.
+// Operator is an infix operator a `.tpm` brings into scope at Pos, with its level in the chart's order, placed among
+// CORE.tpm's and those already in scope by tpm.LibraryLevels.
 type Operator struct {
 	tpm.Operator
 	Module  string
 	Pos     int
 	Package string
+	Level   grammar.LibraryLevel
 }
 
 // Refusal is a module the loader refused while loading, and why (M1a §3).

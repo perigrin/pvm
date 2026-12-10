@@ -1,5 +1,5 @@
 // ABOUTME: Resolve, after the forest: a scope-decided word keeps only the readings toke.c gives it under the subs and features in scope at its byte.
-// ABOUTME: Declared subs, packages, classes and features come from the file itself; imported subs from the caller's Scope, parse.Imports' file-wide answer.
+// ABOUTME: Declared subs, packages, classes and features come from the file itself; imported subs from the caller's Scope, each from its position.
 
 package forest
 
@@ -12,26 +12,51 @@ import (
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/lexer"
-	"tamarou.com/pvm/internal/parse"
 )
 
-// Scope is what resolve reads from outside the file: the subs its use
-// statements import, as parse.Imports gives them over a tree from
-// parse.ParseFileFrom or parse.ParseWithLoader. The caller decides how they
-// were obtained; the forest never loads a module. A nil map imports nothing.
-// An entry parse marks Local is the file's own sub, which resolve reads from
-// the forest instead, where it is declared.
-// shortcut: imports are file-wide, so a call before its use reads as
-// imported (perigrin, 2026-11-10, "File-wide for now"): parse.Imports does
-// not say which use brought a name in; upgrade when it carries each import's position.
+// Scope is what resolve reads from outside the file: the subs its use statements import and the infix operators
+// they bring in, each from its position (M1a §5.5). The caller decides how they were obtained; the forest never loads
+// a module. An empty Scope imports nothing.
 type Scope struct {
-	Imports map[string]parse.Import
-	// LibraryOperators are the infix operators the file's use statements bring into scope, as
-	// parse.LibraryOperators gives them over the same tree: each from the end of its use, where BEGIN imports it.
-	// shortcut: file-wide past that end, as parse's scope is, so a block's } or a no does not end it, where perl's
-	// %^H is lexical (`{ use My::Ops; } 1 plus 2;` is accepted, `TestLibraryOperatorsLimits`); upgrade when
-	// parse.LibraryOperators carries where each stops applying.
-	LibraryOperators []parse.LibraryOperator
+	Imports []Import
+	// LibraryOperators are the infix operators the file's use statements bring into scope.
+	// shortcut: each applies from its Pos and does not end, so a block's } or a no does not end it, where perl's %^H is
+	// lexical (`{ use My::Ops; } 1 plus 2;` is accepted, `TestLibraryOperatorsLimits`): where a fact ends is not
+	// decided (K12); upgrade when the scope carries where each stops applying.
+	LibraryOperators []LibraryOperator
+}
+
+// Import is one sub a use brings in: its name, its prototype in parentheses ("" for none) where PrototypeKnown, the
+// byte Pos from which it applies (the end of the statement or BEGIN block bringing it in, load.Decl's) and the
+// Package it is imported into. Lexical marks a use builtin import, in scope whatever package follows.
+// shortcut: a Lexical import does not end at its block's }, where perl's does (TestResolveLexicalImportEndLimit),
+// upgrade when the scope carries where it stops applying (K12).
+// shortcut: Package "" is RD's file-wide scope as the ratchet converts parse.Imports, at Pos 0 and keyed by Name as RD
+// keys it (the name in main, qualified in any other package), and Local is RD's mark on a sub the file or a file it
+// requires declares (the file's own are read from the forest, where they are declared); upgrade, removing both, with
+// the ratchet's swap to the loader's scope (01a24d84-bddd).
+type Import struct {
+	Name, Prototype                string
+	PrototypeKnown, Lexical, Local bool
+	Pos                            int
+	Package                        string
+}
+
+// key is the name SubjectFacts reports im's prototype under, as RD keys it: the name in main, qualified elsewhere.
+func (im Import) key() string {
+	if im.Package == "" || im.Lexical || im.Package == "main" || strings.Contains(im.Name, "::") {
+		return im.Name
+	}
+	return im.Package + "::" + im.Name
+}
+
+// LibraryOperator is an infix operator a use brings into scope from byte Pos, with its level as
+// grammar.LibraryTerminal reads it. Its package is not read: perl's %^H, where an infix plugin's operators live, is
+// lexical and not a package's.
+type LibraryOperator struct {
+	Name  string
+	Level grammar.LibraryLevel
+	Pos   int
 }
 
 // scopeGrammar is the perly.y symbols resolve reads, by id, built once per
@@ -328,20 +353,13 @@ func (r *resolver) lookup(word string, k int) (sub, int) {
 	if d, ok := latest(r.lexical[word], k); ok && !strings.Contains(word, "::") {
 		return d, declared
 	}
-	// shortcut: a sub the file declares is read before an import, so an import of its name, by use builtin, by a
-	// module or by a BEGIN glob alias, does not shadow it, where perl takes whichever came last; upgrade when
-	// parse.Imports says where each import was made.
-	if d, ok := latest(r.subs[qualify(r.pkg[k], word)], k); ok {
+	im, ok := r.imported(word, k)
+	// A sub the file declares and an import of its name: whichever came last, as perl takes it.
+	if d, own := latest(r.subs[qualify(r.pkg[k], word)], k); own && (!ok || r.byte(d.from) >= im.Pos) {
 		return d, declared
 	}
-	// parse keys an import into another package by its qualified name, and marks Local the subs the file and the
-	// files it requires declare; the file's own are read above, where they are declared.
-	im, ok := r.scope.Imports[word]
-	if !ok {
-		im, ok = r.scope.Imports[qualify(r.pkg[k], word)]
-	}
 	switch {
-	case ok && im.Local && r.own[word]:
+	case ok && im.Local && r.own[word]: // RD's: the file's own sub, read above where it is declared
 	case ok && !im.PrototypeKnown:
 		return sub{}, unknown
 	case ok:
@@ -351,10 +369,41 @@ func (r *resolver) lookup(word string, k int) (sub, int) {
 		// nor its imports declare keeps every reading; upgrade when parse exports the subs each loaded package defines.
 		return sub{}, unknown
 	}
-	// shortcut: a sub use subs predeclares, or one a use builtin inside a block imports, is undeclared here (the
-	// latter read with a file-scope module import's prototype if there is one, above), since parse.Imports, which is
-	// file-wide, reports neither; upgrade when it does.
+	// shortcut: a sub use subs predeclares is undeclared here, since no scope the chart is given reports one, where perl
+	// applies it from its statement's end in its package; upgrade when the loader reads use subs.
 	return sub{}, undeclared
+}
+
+// imported is the import of word in force at token k: the last to apply at or before k's byte, into the package in
+// force there (a bare word) or the one its qualified name names, or lexical. RD's file-wide entries (Package "") match
+// by RD's key, the bare word before its qualified name, as RD's table is read.
+func (r *resolver) imported(word string, k int) (Import, bool) {
+	at, q := r.byte(k), qualify(r.pkg[k], word)
+	var best Import
+	rank := 0
+	for _, im := range r.scope.Imports {
+		m := 0
+		switch {
+		case im.Pos > at:
+		case im.Package == "" && im.Name == word, im.Package != "" && im.Lexical && im.Name == word,
+			im.Package != "" && !im.Lexical && qualify(im.Package, im.Name) == q:
+			m = 2
+		case im.Package == "" && im.Name == q:
+			m = 1
+		}
+		if m > rank || m > 0 && m == rank && im.Pos >= best.Pos {
+			best, rank = im, m
+		}
+	}
+	return best, rank > 0
+}
+
+// byte is where token k starts, or the file's end past its last token.
+func (r *resolver) byte(k int) int {
+	if k >= r.n {
+		return len(r.src)
+	}
+	return r.s.Raw[r.s.Tokens[k].Index].Start
 }
 
 // latest is the last-declared of ds in scope at token k.
@@ -641,20 +690,14 @@ func libraryOperators(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte,
 func deadPlugins(tab *grammar.Tables, s *lex.Stream, src []byte, scope Scope) *resolver {
 	g := grammar.Derived(tab, buildPluginGrammar)
 	r := &resolver{tab: tab, s: s, src: src, n: len(s.Tokens), dead: map[[2]int]bool{}}
-	var from []int
 	for k, t := range s.Tokens {
 		if !g.sets[t.TerminalSet] {
 			continue
 		}
-		if from == nil {
-			for _, op := range scope.LibraryOperators {
-				from = append(from, r.statementEnd(op.From))
-			}
-		}
 		keep := -1
-		for i, op := range scope.LibraryOperators {
-			if from[i] <= s.Raw[t.Index].Start && op.Name == r.text(k) {
-				keep = g.id[grammar.LibraryTerminal(op)]
+		for _, op := range scope.LibraryOperators {
+			if op.Pos <= s.Raw[t.Index].Start && op.Name == r.text(k) {
+				keep = g.id[grammar.LibraryTerminal(op.Level)]
 			}
 		}
 		for _, x := range tab.TerminalSets[t.TerminalSet] {
@@ -709,6 +752,15 @@ func (r *resolver) statementEnd(at int) int {
 		}
 	}
 	return len(r.src)
+}
+
+// StatementEnd is the byte after the statement of src starting at byte at, as statementEnd reads it from the chart's
+// tokens: for a caller converting a fact that gives where its statement starts (RD's library operator's From) into one
+// that applies from where it ends.
+func StatementEnd(tab *grammar.Tables, src []byte, at int) int {
+	s, _ := lex.Lex(src, tab.Tokens)
+	r := &resolver{tab: tab, s: s, src: src, n: len(s.Tokens)}
+	return r.statementEnd(at)
 }
 
 // prune unlinks every alternative a dropped reading leaves without a

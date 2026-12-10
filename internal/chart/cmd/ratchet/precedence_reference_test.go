@@ -237,7 +237,7 @@ func TestComparePrecedenceUsesScope(t *testing.T) {
 	for _, c := range []struct {
 		scope  forest.Scope
 		prelib bool
-	}{{forest.Scope{Imports: parse.Imports(root), LibraryOperators: parse.LibraryOperators(root)}, false}, {forest.Scope{}, true}} {
+	}{{rdScope(tab, src, root), false}, {forest.Scope{}, true}} {
 		o, err := comparePrecedence(tab, r, prec, src, c.scope)
 		if err != nil || !o.recognized || o.prelibRefused != c.prelib || o.diff != "" {
 			t.Errorf("scope %+v: %+v, %v; want recognized, refused before the constraint %t, no diff", c.scope, o, err, c.prelib)

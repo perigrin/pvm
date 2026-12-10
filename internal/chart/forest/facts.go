@@ -229,8 +229,8 @@ func SubjectFacts(tab *grammar.Tables, src []byte, path string, scope Scope) par
 	if r == nil {
 		return facts
 	}
-	for name, im := range scope.Imports {
-		if im.PrototypeKnown && im.Prototype != "" && !r.own[name] {
+	for _, im := range scope.Imports {
+		if name := im.key(); im.PrototypeKnown && im.Prototype != "" && !r.own[name] {
 			facts.Prototypes[name] = bareProto(im.Prototype)
 		}
 	}
@@ -289,10 +289,10 @@ func SubjectFacts(tab *grammar.Tables, src []byte, path string, scope Scope) par
 				// declared sub's prototype is fitted slot by slot (protoRefs)
 				cs.Unresolved = true
 			}
-			// shortcut: lookup reads the file's own sub before an import of its name, so a later use importing one
-			// with a \ prototype is decided on the file's declaration, where perl applies the import's and grades it
-			// WRONG; parse.Imports keeps one entry per name with no position (resolve.go's lookup); upgrade when it
-			// says where each import was made.
+			// shortcut: under RD's scope, whose imports the ratchet converts at position 0, the file's own sub is
+			// always the later, so a later use importing one with a \ prototype is decided on the file's declaration,
+			// where perl applies the import's and grades it WRONG; lookup takes whichever came last where the scope
+			// gives positions; upgrade with the ratchet's swap to the loader's scope.
 		}
 		cs.TookReference = kind == kindReference && !cs.Unresolved
 		facts.CallSites = append(facts.CallSites, cs)
@@ -1186,7 +1186,8 @@ type hashDecl struct{ from, to, kind int }
 // In a file that names export_lexically, a package hash is unsure: the call may have made it lexical (Concise: `BEGIN {
 // builtin::export_lexically("%h" => {}) } keys %h` is padhv).
 // shortcut: a lexical %h a module's import installs with export_lexically is not seen, so its uses read as the
-// package hash; upgrade if parse.Imports reports lexical exports.
+// package hash; upgrade when the scope reports lexical exports, after the ratchet's swap to the loader's scope
+// (01a24d84-bddd).
 func (h *hashScopes) at(text string, k int) int {
 	if kind, ok := h.declared[k]; ok {
 		return kind

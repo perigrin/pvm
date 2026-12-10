@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"tamarou.com/pvm/internal/chart"
+	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/parseoracle"
 )
@@ -238,6 +239,26 @@ func TestOracleWrongZero(t *testing.T) {
 			if strings.HasPrefix(l, "oracle-grade: chart WRONG ") {
 				t.Log(l)
 			}
+		}
+	}
+}
+
+// TestRDScopeLibraryOperatorStart: rdScope, the conversion the chart subject parses under, starts a library operator
+// where BEGIN imports it, after the use's ;, so the operator is not in scope inside its own use or before it. Each
+// verdict is TestLibraryOperatorsAsPerl's for testdata/libops' My::Ops. RD's tree ends `use My::Ops (1 plus 2);`'s
+// statement early on error recovery, so a Pos read from it starts the operator inside the use.
+func TestRDScopeLibraryOperatorStart(t *testing.T) {
+	tab := committedTables(t)
+	t.Cleanup(parse.OverlayDeclarations(os.DirFS(filepath.Join("..", "..", "testdata", "libops"))))
+	for src, accepted := range map[string]bool{
+		"use My::Ops (1 plus 2);": false,
+		"1 plus 2; use My::Ops;":  false,
+		"use My::Ops; 1 plus 2;":  true,
+	} {
+		b := []byte(src)
+		root := parse.ParseWithLoader(b, func(string) ([]byte, bool) { return nil, false })
+		if f, ref := forest.Parse(tab, b, rdScope(tab, b, root)); (f != nil) != accepted {
+			t.Errorf("%q: accepted %v (%+v), want %v", src, f != nil, ref, accepted)
 		}
 	}
 }
