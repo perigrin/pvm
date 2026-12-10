@@ -2213,8 +2213,10 @@ of the same name after the block: on 5.42.0, with `t.pl` declaring `sub bar ($)`
 `BEGIN` block is one the forest holds as one, `sub BEGIN {...}` and a block nested in a sub or another block
 included. Its statements are read as statements, a bare block's opened: `require 'FILE.pl'` declares each sub
 the file declares, with its prototype, and each glob it assigns, prototype unknown, into the package in force;
-`CLASS->import(LIST)` on a literal class is `use CLASS LIST` (`->import` alone the bare `use`, `->import()` the
-empty list); `*name = \&target` declares `name` with the target's prototype where the target is `CORE::`'s, an
+`CLASS->import(LIST)` on a literal class is read as `use CLASS LIST` (`->import` alone the bare `use`), RD's
+`beginImport` reading. `->import()`, `->import(())` and `->import(qw())` are read as the empty list and import
+nothing, which is RD's reading and not perl's: on 5.42.0 `BEGIN { require Mo; Mo->import() } $y = one 1, 2;` reads
+`(($y = &one(1)), '???')`, Mo's defaults imported. `*name = \&target` declares `name` with the target's prototype where the target is `CORE::`'s, an
 import already in scope or a sub the file declares before it, and unknown otherwise; `*name = \$var` declares
 nothing. A required file not found, refused or unread is unread with its reason, never a name with no prototype.
 `require MODULE` and a statement doing neither (`BEGIN { $x = 1 }`) give nothing. Anything else that may define
