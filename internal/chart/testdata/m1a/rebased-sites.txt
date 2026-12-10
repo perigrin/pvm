@@ -1,0 +1,7 @@
+# M1a §3's re-base (D18): "if the bar falls only because a run-time `require` no longer supplies facts that RD's
+# file-wide scope gave", each such site, one per line as <site> <rd-bucket> <cause>: the site <key>:<line>:<marker>
+# as `ratchet oracle` names it on stderr, field 2 its bucket under RD's scope (exact, wider, wrong or no-answer), and
+# the cause "run-time require at line <n>", a require the file's forest holds there, outside every BEGIN block (F6).
+# Handed to M2. Never widened beyond a run-time require (G12/H3): any other cause leaving bar-lost above 0 is a stop
+# to perigrin (D9). TestRebasedSitesListed holds this list equal to the run's lost sites.
+# Measured on 2026-12-10 at the bar's issue: bar-lost 0, so no site is re-based.

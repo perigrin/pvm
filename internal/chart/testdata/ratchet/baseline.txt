@@ -34,6 +34,9 @@ chart-ratchet: superset-population 2214
 chart-ratchet: superset-recognized 1.000
 chart-ratchet: rd-accepted-perl-refused 230
 chart-ratchet: chart-accepted-perl-refused 225
+chart-ratchet: oracle-exact-chart-ownscope 8524
+chart-ratchet: oracle-bar-lost 0
+chart-ratchet: loader-refused-unlisted 0
 chart-ratchet: oracle-wrong 0
 chart-ratchet: oracle-exact-chart 8524
 chart-ratchet: oracle-exact-rd 8345
