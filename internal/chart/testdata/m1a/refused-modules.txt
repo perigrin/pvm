@@ -1,0 +1,6 @@
+# Every module the chart's loader refuses while loading the files of the three oracle corpora (in-tree.txt, t1.txt,
+# perlgit.txt), each searched as the ratchet's oracle searches it: one per line as <module><TAB><reason>, the reason
+# the loader's (load.Refusal). M1a §3: a refused module needed for the bar is a stop to perigrin, never a listing.
+# TestRefusedModulesListed holds this list equal to the run's; `ratchet oracle` prints refused-unlisted.
+# Measured on 2026-12-10 at the bar's issue: the loader refuses no module over the three corpora, so the list is
+# empty. (It refuses testdata/libops' My/Ops.tpm, which no oracle corpus loads.)

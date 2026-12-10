@@ -66,11 +66,74 @@ type oracleSite struct {
 // String is the site as the bar's lists name it, <key>:<line>:<marker>.
 func (s oracleSite) String() string { return fmt.Sprintf("%s:%d:%s", s.Key, s.Line, s.Marker) }
 
-// barLists are the bar's committed lists (testdata/m1a): the re-based sites, by name, and the refused modules, each
-// as "module\treason".
+// barLists are the bar's committed lists (testdata/m1a): the re-based sites and the refused modules, each as
+// "module\treason".
 type barLists struct {
-	Rebased []string
+	Rebased []rebasedEntry
 	Refused map[string]bool
+}
+
+// rebasedEntry is one line of rebased-sites.txt: the site, its bucket under RD's scope and its cause (D18).
+type rebasedEntry struct{ Site, Bucket, Cause string }
+
+// readBarLists reads dir's refused-modules.txt (`<module>\t<reason>`) and rebased-sites.txt (`<site> <rd-bucket>
+// <cause>`), `#` lines comments in each. A list missing, or a line malformed, is an error, never an empty list.
+func readBarLists(dir string) (barLists, error) {
+	lists := barLists{Refused: map[string]bool{}}
+	lines := func(name string) ([]string, error) {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return nil, err
+		}
+		var out []string
+		for _, l := range strings.Split(string(b), "\n") {
+			if l != "" && !strings.HasPrefix(l, "#") {
+				out = append(out, l)
+			}
+		}
+		return out, nil
+	}
+	refused, err := lines("refused-modules.txt")
+	if err != nil {
+		return barLists{}, err
+	}
+	for _, l := range refused {
+		if m, r, ok := strings.Cut(l, "\t"); !ok || m == "" || r == "" {
+			return barLists{}, fmt.Errorf("refused-modules.txt: %q is not <module>\\t<reason>", l)
+		}
+		lists.Refused[l] = true
+	}
+	rebased, err := lines("rebased-sites.txt")
+	if err != nil {
+		return barLists{}, err
+	}
+	for _, l := range rebased {
+		f := strings.Fields(l)
+		if len(f) < 3 || !slices.Contains([]string{"exact", "wider", "wrong", "no-answer"}, f[1]) {
+			return barLists{}, fmt.Errorf("rebased-sites.txt: %q is not <site> <rd-bucket> <cause>", l)
+		}
+		lists.Rebased = append(lists.Rebased, rebasedEntry{f[0], f[1], strings.Join(f[2:], " ")})
+	}
+	return lists, nil
+}
+
+// checkRebased holds a re-based site to §3's one cause, from the tree: "run-time require at line N", where src's
+// forest holds a run-time require at line N (runtimeRequireLines) at or before the site's line.
+func checkRebased(e rebasedEntry, src []byte) error {
+	i := strings.LastIndexByte(e.Site, ':')
+	j := strings.LastIndexByte(e.Site[:max(i, 0)], ':')
+	site, err := strconv.Atoi(e.Site[j+1 : max(i, j+1)])
+	if i < 0 || j < 0 || err != nil {
+		return fmt.Errorf("%s: not <key>:<line>:<marker>", e.Site)
+	}
+	var n int
+	if _, err := fmt.Sscanf(e.Cause, "run-time require at line %d", &n); err != nil || e.Cause != fmt.Sprintf("run-time require at line %d", n) {
+		return fmt.Errorf("%s: cause %q is not a run-time require (§3)", e.Site, e.Cause)
+	}
+	if n > site || !slices.Contains(runtimeRequireLines(src), n) {
+		return fmt.Errorf("%s: the file holds no run-time require at line %d, at or before the site", e.Site, n)
+	}
+	return nil
 }
 
 // oracleCorpora are the committed facts (testdata/oracle) over the files they were taken from, each searched as
@@ -276,11 +339,11 @@ func gradeOracle(corpora []oracleCorpus, subjects []oracleSubject, stderr io.Wri
 
 // barLost are the sites the chart grades EXACT under RD's scope and not under its own, each once per site it lost,
 // less one for each listed re-based site: per site, so a site gained elsewhere never offsets one lost (M1a D4).
-func barLost(g oracleGrading, rebased []string) []oracleSite {
+func barLost(g oracleGrading, rebased []rebasedEntry) []oracleSite {
 	rd, own := g.Short["chart"], g.Short["chart-ownscope"]
 	left := map[string]int{}
-	for _, s := range rebased {
-		left[s]++
+	for _, e := range rebased {
+		left[e.Site]++
 	}
 	var lost []oracleSite
 	for _, s := range slices.SortedFunc(maps.Keys(own), compareSites) {
@@ -360,7 +423,7 @@ func lostCause(site oracleSite, roots []string) string {
 	if len(causes) == 0 {
 		return "no loader gap"
 	}
-	return strings.Join(causes, "; ")
+	return strings.Join(slices.Compact(causes), "; ")
 }
 
 // runtimeRequireLines are the lines where a run-time `require` starts in src, read from the chart's forest of it
@@ -433,12 +496,42 @@ func measureOracle(corpora []oracleCorpus, subjects []oracleSubject, measured ma
 	return nil
 }
 
+// barRDScope is the §3 bar bar-rdscope.txt records: the sum of its chart lines' exact counts.
+func barRDScope(path string) (int, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	sum, n := 0, 0
+	for _, l := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(l); len(f) == 11 && f[0] == "oracle-grade:" && f[1] == "chart" && f[3] == "exact" {
+			v, err := strconv.Atoi(f[4])
+			if err != nil {
+				return 0, fmt.Errorf("%s: %q: %w", path, l, err)
+			}
+			sum, n = sum+v, n+1
+		}
+	}
+	if n == 0 {
+		return 0, fmt.Errorf("%s holds no chart line", path)
+	}
+	return sum, nil
+}
+
 // printOracle runs gradeOracle over oracleCorpora and prints, per subject and corpus, "oracle-grade: <subject>
 // <corpus> exact <n> wider <n> wrong <n> no-answer <n>", the same per marker as "oracle-grade: <subject> <corpus>
 // <marker> exact ...", then the unreadable records and the run time; 2 on an error.
 func printOracle(g *grammar.Grammar, ref []grammar.Entry) int {
 	start, corpora := time.Now(), oracleCorpora()
-	tab, err := grammar.Generate(g, ref)
+	lists, err := readBarLists(filepath.Join(testdata, "m1a"))
+	var bar int
+	if err == nil {
+		bar, err = barRDScope(filepath.Join(testdata, "m1a", "bar-rdscope.txt"))
+	}
+	var tab *grammar.Tables
+	if err == nil {
+		tab, err = grammar.Generate(g, ref)
+	}
 	var got oracleGrading
 	if err == nil {
 		got, err = gradeOracle(corpora, defaultSubjects(tab), os.Stderr)
@@ -459,8 +552,8 @@ func printOracle(g *grammar.Grammar, ref []grammar.Entry) int {
 			}
 		}
 	}
-	lost, unlisted := reportBar(got, corpora, barLists{}, os.Stderr)
-	fmt.Printf("oracle-grade: bar-lost %d\noracle-grade: refused-unlisted %d\n", lost, unlisted)
+	lost, unlisted := reportBar(got, corpora, lists, os.Stderr)
+	fmt.Printf("oracle-grade: bar-lost %d\noracle-grade: bar-rdscope %d\noracle-grade: refused-unlisted %d\n", lost, bar, unlisted)
 	fmt.Printf("oracle-grade: unreadable %d\noracle-grade: seconds %.1f\n", got.Unreadable, time.Since(start).Seconds())
 	return 0
 }
