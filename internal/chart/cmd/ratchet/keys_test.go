@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/parseoracle"
 )
 
@@ -35,7 +36,7 @@ func waypoint2Measured(t *testing.T) map[string]string {
 		t.Fatal(err)
 	}
 	c := sampleCorpus(t, nil, "exact.pl", "collapsed.pl")
-	if err := measureOracle([]oracleCorpus{c}, oracleKeySubjects(), measured, &bytes.Buffer{}); err != nil {
+	if err := measureOracle([]oracleCorpus{c}, oracleKeySubjects(), barLists{}, measured, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
 	g, _, err := grammar.Committed()
@@ -234,7 +235,7 @@ func TestWaypoint2OracleKeys(t *testing.T) {
 		t.Fatalf("the fixture grades chart WRONG %d, exact %d, RD exact %d; want a WRONG site and RD ahead, or it proves nothing", wrong, chartExact, rdExact)
 	}
 	measured := map[string]string{}
-	if err := measureOracle([]oracleCorpus{c1, c2}, subjects, measured, &bytes.Buffer{}); err != nil {
+	if err := measureOracle([]oracleCorpus{c1, c2}, subjects, barLists{}, measured, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
 	for k, want := range map[string]int{"oracle-wrong": wrong, "oracle-exact-chart": chartExact, "oracle-exact-rd": rdExact} {
@@ -403,8 +404,48 @@ func TestWaypoint2KeysMissingInputIsError(t *testing.T) {
 		c := sampleCorpus(t, nil, "exact.pl")
 		c.facts = facts
 		measured := map[string]string{}
-		if err := measureOracle([]oracleCorpus{c}, subjects, measured, &bytes.Buffer{}); err == nil || len(measured) != 0 {
+		if err := measureOracle([]oracleCorpus{c}, subjects, barLists{}, measured, &bytes.Buffer{}); err == nil || len(measured) != 0 {
 			t.Errorf("a %s oracle facts file: err %v, measured %v; want an error and no key", name, err, measured)
 		}
+	}
+}
+
+// TestOwnScopeOracleKeys: the scope figures' keys (M1a D4, D6) sit before oracle-wrong and are the grading's:
+// oracle-exact-chart-ownscope the chart-ownscope subject's EXACT sites, oracle-bar-lost its lost sites per site, and
+// loader-refused-unlisted the refusals the lists do not hold.
+func TestOwnScopeOracleKeys(t *testing.T) {
+	own := []string{"oracle-exact-chart-ownscope", "oracle-bar-lost", "loader-refused-unlisted"}
+	i := slices.Index(keys, "oracle-wrong")
+	if i < len(own) || !slices.Equal(keys[i-len(own):i], own) {
+		t.Fatalf("keys before oracle-wrong are %q, want %q", keys[:max(i, 0)], own)
+	}
+	ref := func(line int) parseoracle.SubjectCallSite {
+		return parseoracle.SubjectCallSite{Kind: parseoracle.SiteKindReference, Line: line, EndLine: line, TookReference: true}
+	}
+	c := sampleCorpus(t, nil, "collapsed.pl")
+	// a loading subject's refusals, filled as a load fills them, after gradeOracle clears the map
+	refused := map[string]bool{}
+	ownscope := oracleSubject{name: "chart-ownscope", refused: refused, facts: func(string, []byte, *parse.Node, []string) parseoracle.SubjectFacts {
+		refused["My::Ops\tno"] = true
+		return parseoracle.SubjectFacts{OK: true, CallSites: []parseoracle.SubjectCallSite{ref(7)}}
+	}}
+	both := map[string]parseoracle.SubjectFacts{"collapsed.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{ref(5), ref(7)}}}
+	subjects := []oracleSubject{fakeSubject("chart", both), ownscope, fakeSubject("rd", both)}
+	measured := map[string]string{}
+	if err := measureOracle([]oracleCorpus{c}, subjects, barLists{}, measured, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	for k, want := range map[string]string{"oracle-exact-chart-ownscope": "1", "oracle-bar-lost": "1", "loader-refused-unlisted": "1", "oracle-exact-chart": "2"} {
+		if measured[k] != want {
+			t.Errorf("%s = %q, want %s", k, measured[k], want)
+		}
+	}
+	measured = map[string]string{}
+	if err := measureOracle([]oracleCorpus{c}, subjects, barLists{Refused: map[string]bool{"My::Ops\tno": true},
+		Rebased: []rebasedEntry{{"collapsed.pl:5:srefgen", "exact", "run-time require at line 1"}}}, measured, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if measured["oracle-bar-lost"] != "0" || measured["loader-refused-unlisted"] != "0" {
+		t.Errorf("with both listed: bar-lost %q, refused-unlisted %q, want 0 and 0", measured["oracle-bar-lost"], measured["loader-refused-unlisted"])
 	}
 }

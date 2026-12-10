@@ -479,20 +479,26 @@ func runtimeRequireLines(src []byte) []int {
 }
 
 // measureOracle adds the oracle keys: the chart's WRONG and EXACT sites and recursive descent's EXACT ones, summed
-// over every corpus. A facts file it cannot read is an error, never a 0.
-func measureOracle(corpora []oracleCorpus, subjects []oracleSubject, measured map[string]string, stderr io.Writer) error {
+// over every corpus, and the scope figures (M1a D4, D6): the chart-ownscope subject's EXACT sites, the bar's lost
+// sites less lists' re-based ones, and the refusals lists does not hold, each named on stderr. A facts file it cannot
+// read is an error, never a 0.
+func measureOracle(corpora []oracleCorpus, subjects []oracleSubject, lists barLists, measured map[string]string, stderr io.Writer) error {
 	g, err := gradeOracle(corpora, subjects, stderr)
 	if err != nil {
 		return err
 	}
-	var wrong, chartExact, rdExact int
+	var wrong, chartExact, rdExact, ownExact int
 	for _, c := range corpora {
 		wrong += g.Sites["chart"][c.name][parseoracle.BucketWrong]
 		chartExact += g.Sites["chart"][c.name][parseoracle.BucketExact]
 		rdExact += g.Sites["rd"][c.name][parseoracle.BucketExact]
+		ownExact += g.Sites["chart-ownscope"][c.name][parseoracle.BucketExact]
 	}
+	lost, unlisted := reportBar(g, corpora, lists, stderr)
 	measured["oracle-wrong"], measured["oracle-exact-chart"], measured["oracle-exact-rd"] =
 		strconv.Itoa(wrong), strconv.Itoa(chartExact), strconv.Itoa(rdExact)
+	measured["oracle-exact-chart-ownscope"], measured["oracle-bar-lost"], measured["loader-refused-unlisted"] =
+		strconv.Itoa(ownExact), strconv.Itoa(lost), strconv.Itoa(unlisted)
 	return nil
 }
 
