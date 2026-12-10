@@ -22,9 +22,8 @@ type forestReader struct {
 	src    []byte
 	file   *file
 	facts  *Facts
-	must   []bool              // the nodes in every reading
-	subs   map[[2]int32]string // each sub statement's span: the name and prototype one of its readings gave
-	depth  []int               // brace depth before each token of s
+	must   []bool // the nodes in every reading
+	depth  []int  // brace depth before each token of s
 	starts []bool
 }
 
@@ -37,7 +36,7 @@ func sym(tab *grammar.Tables, name string) int {
 // export assignments, every named sub not lexical, `use base` and `use parent`, @ISA and glob assignments at any depth,
 // and the words that load C.
 func readForest(tab *grammar.Tables, fo *forest.Forest, s *lex.Stream, f *file) *Facts {
-	r := &forestReader{tab: tab, f: fo, s: s, src: f.src, file: f, facts: &Facts{Protos: map[string]string{}}, subs: map[[2]int32]string{}}
+	r := &forestReader{tab: tab, f: fo, s: s, src: f.src, file: f, facts: &Facts{Protos: map[string]string{}}}
 	subStmt, sigStmt, assign := sym(tab, "bare_statement_sub_traditional"), sym(tab, "bare_statement_sub_signature"), sym(tab, "termbinop")
 	r.must = mandatory(fo, func(sym int32) bool { return int(sym) == subStmt || int(sym) == sigStmt })
 	r.layout()
@@ -215,12 +214,6 @@ func (r *forestReader) sub(n int32) {
 			proto = "(" + proto + ")"
 		}
 	}
-	// `sub two { 2 }` reads as a traditional sub and as a signature sub with none: one fact where both agree.
-	span := [2]int32{node.From, node.To}
-	if got, ok := r.subs[span]; ok && got != name+proto && r.facts.uncertain == "" {
-		r.facts.uncertain = fmt.Sprintf("reads sub %s at line %d more than one way", name, r.line(k))
-	}
-	r.subs[span] = name + proto
 	r.facts.Protos[name] = proto
 }
 
