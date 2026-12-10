@@ -116,7 +116,8 @@ reading below, taken on the same host, not with CI's advisory job.
   types, and resolve applies each fact from its position in the package in
   force there. Where it ends is not decided (K12): a lexical import (`use
   builtin`) and a library operator apply past the block whose `use` brought
-  them in, and past a `no` ("Resolve", "Library operators"). RD's scope,
+  them in, and past a `no` ("Resolve", "Library operators";
+  `TestResolveLexicalImportEndLimit`). RD's scope,
   which the ratchet converts, has no positions, so under it a call written
   before its `use` still reads as imported.
 - **Other known limits** run both ways: some accept what perl refuses and some
@@ -1683,7 +1684,8 @@ with reason `scope`, at the first dropped reading reached from the root.
   import's (`TestResolveQualifiedCallBeforeUse`). A glob import outlasts the block around its `use`, as perl keeps
   it (`{ use M qw(foo); } foo 1;` is accepted; `TestResolveImportSurvivesClosingBrace`). A `use builtin` import is
   lexical, in scope whatever package follows; shortcut: it does not end at its block's `}`, since where an import
-  ends is not decided (K12); upgrade when the scope carries where a lexical import stops applying. Where the
+  ends is not decided (K12), so `{ use builtin qw(trim); } trim 1;` is accepted where perl 5.42.0 refuses it
+  (`TestResolveLexicalImportEndLimit`); upgrade when the scope carries where a lexical import stops applying. Where the
   file declares a sub of an imported name, whichever came last applies, as perl takes it: `sub nil {} use M qw(nil);
   my @x = (nil 1);` is refused and `use M qw(nil); sub nil {} my @x = (nil 1);` accepted. The ratchet converts
   RD's `parse.Imports` into these types file-wide, at position 0 and keyed by name as RD keys it (package `""`), so
