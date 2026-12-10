@@ -2170,7 +2170,7 @@ with its reason.
 directory, by `tpm.ReadFacts`, its packages' facts taken together as RD takes them. Its infix operators are placed
 among `CORE.tpm`'s and those already in scope by `tpm.LibraryLevels`, so a library naming `CORE.tpm`'s class names,
 or stating `:assoc(nonassoc)` in a level that chains, is refused through the loader (perigrin: "CORE.tpm only
-(Recommended)"): the module is listed refused with that reason, its operators stay out of scope, and its other facts
+(Recommended)"), as is one whose `:equiv` names a list operator (`print`), which RD accepts: the module is listed refused with that reason, its operators stay out of scope, and its other facts
 are kept, as RD keeps them. Any other module is found as `parse.DirLoader` finds it, each directory in order,
 `My/Mod.pm` and then `My-Mod/Mod.pm`, at most `parse.MaxSourceBytes` (16 MB), and parsed by the chart
 (`forest.Parse`) under its own imports, which load first. From its forest the loader reads what RD's `moduleFacts`
@@ -2178,7 +2178,8 @@ reads: each named sub's prototype, a `my` or `state` sub excepted; the `@EXPORT`
 assignments among its top-level statements; `@ISA`, `use base` and `use parent`; glob assignments; and the words that
 load C. Its XS source, `My/Mod.xs` beside it, adds `parse.XSSubs`'s prototypes for the subs it does not declare. A
 fact read from a node that is not in every reading of the module's forest leaves the module opaque rather than
-taking one reading's word for it. `use constant` declares each name it names with the empty prototype. `use builtin`,
+taking one reading's word for it; the two readings of `sub f { ... }`, a traditional sub and a signature sub with no
+signature, are one fact where they agree. `use constant` declares each name it names with the empty prototype. `use builtin`,
 its version bundles and `use VERSION` from 5.39 import `builtin::` functions lexically, from the loader's copy of
 RD's `interpreterSubs` (perigrin: "Chart copy until RD goes (Recommended)"), which `TestLoaderBuiltinsMatchRD` in
 `internal/parse` holds equal to RD's and which M6 deletes with RD.
@@ -2188,7 +2189,9 @@ reason: its module not found, refused by the chart, over the size cap, opaque or
 tag the module's `%EXPORT_TAGS` does not hold literally; a Test::Builder::Module list or a `.tpm` `import` key it
 cannot read. A word after it is one that cannot be known, never one with no prototype. A name a module exports and
 never declares has no prototype only where the module loads no C, RD's rule (perigrin, 2026-09-30); a module that does
-leaves it unknown. A module read and exporting nothing is read, and its `use` imports nothing.
+leaves it unknown. A name the list asks for that the module does not export is not imported, as Exporter refuses it,
+and is recorded unread with that reason; RD imports it. A module read and exporting nothing is read, and its `use`
+imports nothing.
 
 **Order and lifetime.** Modules load in `use` order, a module's own `use` statements before its declarations are
 read. A module is read at most once per `Load`, and nothing outlives the call: there is no cache. A `use` that
@@ -2202,7 +2205,7 @@ import is unread. RD answers a cycle as not found; `TestLoaderMatchesRDModuleFac
 through its `export_test.go` (perigrin: "Move it into internal/parse (Recommended)"), compares the loader's facts with
 RD's over every module RD loads for the three oracle corpora, each searched as the ratchet's oracle searches it; every
 difference is listed with its cause in `load/testdata/rd-differences.txt`, and `TestLoaderMatchesRDModuleFactsNonEmpty`
-holds both sides non-empty.
+holds that both sides read every module and hold its facts.
 
 **Not yet.** BEGIN effects, `use if` and the files a `require` reads are the next issue's: here `use if` imports
 nothing, as RD assumes, and a `require` gives nothing. A library operator does not reach a module the loader parses,
