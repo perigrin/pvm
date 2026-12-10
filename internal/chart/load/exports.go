@@ -278,8 +278,12 @@ func (s *session) use(sc *fileScope, u use) {
 			s.res.Refused = append(s.res.Refused, Refusal{u.module, fmt.Sprintf("%s's operators: %v", u.module, err)})
 		} else {
 			for _, op := range ops {
-				sc.ops = append(sc.ops, Operator{Operator: op, Module: u.module, Pos: u.end, Package: u.pkg,
-					Level: libraryLevel(levels, op)})
+				level, err := libraryLevel(levels, op)
+				if err != nil {
+					s.res.Refused = append(s.res.Refused, Refusal{u.module, fmt.Sprintf("%s's operators: %v", u.module, err)})
+					break
+				}
+				sc.ops = append(sc.ops, Operator{Operator: op, Module: u.module, Pos: u.end, Package: u.pkg, Level: level})
 			}
 		}
 	}
@@ -482,14 +486,25 @@ func (f *file) ranBefore(k int) string {
 }
 
 // libraryLevel is op's level in levels, tpm.LibraryLevels's order (tightest first), as grammar.LibraryTerminal reads
-// it: its own level and each anchor's, numbered so that a tighter level is greater.
-func libraryLevel(levels []tpm.Level, op tpm.Operator) grammar.LibraryLevel {
-	at := func(label string) int {
-		return len(levels) - slices.IndexFunc(levels, func(l tpm.Level) bool { return slices.Contains(l.Ops, label) })
+// it: its own level and each anchor's, numbered so that a tighter level is greater. A label levels does not place
+// has no level, so it is refused.
+func libraryLevel(levels []tpm.Level, op tpm.Operator) (grammar.LibraryLevel, error) {
+	at := func(label string) (int, error) {
+		i := slices.IndexFunc(levels, func(l tpm.Level) bool { return slices.Contains(l.Ops, label) })
+		if i < 0 {
+			return 0, fmt.Errorf("%s has no level in the order", label)
+		}
+		return len(levels) - i, nil
 	}
-	l := grammar.LibraryLevel{Class: op.Class, Level: at(op.Name), Anchors: map[string]int{}}
+	n, err := at(op.Name)
+	if err != nil {
+		return grammar.LibraryLevel{}, err
+	}
+	l := grammar.LibraryLevel{Class: op.Class, Level: n, Anchors: map[string]int{}}
 	for _, a := range grammar.PlugopAnchors() {
-		l.Anchors[a] = at(a)
+		if l.Anchors[a], err = at(a); err != nil {
+			return grammar.LibraryLevel{}, err
+		}
 	}
-	return l
+	return l, nil
 }
