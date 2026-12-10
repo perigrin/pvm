@@ -930,6 +930,20 @@ naming no directory fails the test. perl.git entries are checked only where
 the perl5 tree is present: without it the test leaves them unchecked rather
 than failing.
 
+Five of `internal/lexer`'s own tables state facts `CORE.tpm` states too, and
+are kept by hand beside it: `niladic` (an empty prototype), `unidor` (a named
+unary), `xterm` (a builtin taking arguments with no leading block or handle
+slot), `blockTaking` (a leading code slot or a slot taken with no comma) in
+`keyword.go`, and `handleTakers` (a slot taken with no comma, the invocant
+colon) in `lexer.go`. `testdata/m1a/lexer-hand-kept-tables.txt` names the
+fact each mirrors and lists every entry that differs, and
+`TestLexerHandKeptTablesAgainstCORE` holds the list to a run that reads the
+tables from the lexer's source and the facts from `CORE.tpm` with `tpm`'s
+reader. The lexer lexes `CORE.tpm` itself, so these tables fall outside the
+bootstrap of `docs/plans/2026-12-08-chart-m1a-tpm-grammar-amendment.md`
+§2.2, which covers only perly's classes and precedence; the list's header
+records that, and whether they are derived or listed is perigrin's ruling.
+
 M1a (`docs/plans/2026-12-06-chart-m1a-declarations-design.md`) keeps its
 committed records and lists under `testdata/m1a/`: `bar-rdscope.txt`, the
 `oracle-grade:` lines for `chart` and `rd` measured at its base `100d59c8`,
