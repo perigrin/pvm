@@ -1,0 +1,8 @@
+# Differences between the chart's loader (internal/chart/load, ModuleFacts) and RD's moduleFacts over every module RD
+# loads for the three oracle corpora: decision M1a §5.4, held by TestLoaderMatchesRDModuleFacts in internal/parse
+# (perigrin: "Move it into internal/parse (Recommended)").
+#
+# One difference per line, tab-separated: the module, the fact (`proto NAME`, `export NAME`, `tag TAG NAME`, `opaque`,
+# `dynamic`, `loadsXS`, `glob NAME`, `package NAME`, ...), `rd: ` and RD's value, `chart: ` and the loader's, and
+# `cause: ` with why they differ. "(none)" is a fact one side does not hold; `unread` is a module the loader did not
+# read, with its reason. A fixed difference leaves this file; a listed one the run does not produce fails the test.

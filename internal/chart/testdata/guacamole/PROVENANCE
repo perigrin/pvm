@@ -15,7 +15,9 @@ stand-in: three tests import Test::Fatal and none call it.
   missing final newline are Guacamole's, and the whitespace pre-commit hooks
   exclude these directories.
 - stubs/: one module for each module a parses case uses that perl cannot
-  find, each with $VERSION '9999', above every version a case requests.
+  find, each with $VERSION '9999', above every version a case requests,
+  and exporting what the cases import from it: Exporter's import, an
+  @EXPORT_OK of foo and bar, and those subs.
 
 Which cases perl accepts is not recorded here: the pinned perl's labels are
 internal/chart/testdata/labels/in-tree.txt, written by

@@ -1,0 +1,504 @@
+// ABOUTME: The loader's tests: a use resolved from a .tpm or from source the chart parses, positions, cycles, unread imports.
+// ABOUTME: Each module is a file the test writes, so nothing depends on what is installed.
+
+package load
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"tamarou.com/pvm/internal/parse"
+)
+
+// modules writes each file, by its path under a new directory, and returns the directory.
+func modules(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for rel, src := range files {
+		path := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// decls are res's declarations of name.
+func decls(res *Result, name string) []Decl {
+	var out []Decl
+	for _, d := range res.Decls {
+		if d.Name == name {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// only is res's one declaration of name, failing unless there is exactly one.
+func only(t *testing.T, res *Result, name string) Decl {
+	t.Helper()
+	ds := decls(res, name)
+	if len(ds) != 1 {
+		t.Fatalf("%s: %d declarations %+v, want 1; all: %+v", name, len(ds), ds, res.Decls)
+	}
+	return ds[0]
+}
+
+// unread are res's unread records for module.
+func unread(res *Result, module string) []Unread {
+	var out []Unread
+	for _, u := range res.Unread {
+		if u.Module == module {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+func wantProto(t *testing.T, res *Result, name, proto string) {
+	t.Helper()
+	if d := only(t, res, name); !d.PrototypeKnown || d.Prototype != proto {
+		t.Errorf("%s: prototype %q known %v, want %q known", name, d.Prototype, d.PrototypeKnown, proto)
+	}
+}
+
+// TestLoaderResolvesUseFromTPM: `use List::Util qw(first)` declares first with the prototype List/Util.tpm writes,
+// &@, from the embedded .tpm.
+func TestLoaderResolvesUseFromTPM(t *testing.T) {
+	src := "use List::Util qw(first);\nmy $x = first { $_ } @a;\n"
+	res := Load([]byte(src))
+	wantProto(t, res, "first", "(&@)")
+	if d := only(t, res, "first"); d.Module != "List::Util" || len(d.Signatures) == 0 {
+		t.Errorf("first: module %q, %d signatures; want List::Util with the .tpm's", d.Module, len(d.Signatures))
+	}
+	if !slices.Contains(res.Loaded, "List::Util") || len(res.Unread) != 0 {
+		t.Errorf("loaded %v, unread %+v; want List::Util read, nothing unread", res.Loaded, res.Unread)
+	}
+}
+
+// fromSource is a module with no .tpm: @EXPORT, @EXPORT_OK, a use constant and a prototyped sub.
+const fromSource = `package Mod;
+use Exporter 'import';
+our @EXPORT = qw(one);
+our @EXPORT_OK = qw(two PI);
+use constant PI => 3;
+sub one ($) { 1 }
+sub two { 2 }
+sub hidden ($$) { 3 }
+1;
+`
+
+// TestLoaderResolvesUseFromSource: a module with no .tpm, parsed by the chart, gives its @EXPORT on a bare use and
+// what a list names from @EXPORT_OK: the prototyped sub's ($), the plain sub's none, and the constant's (), as perl
+// 5.42.0 gives `prototype "Mod::PI"` "".
+func TestLoaderResolvesUseFromSource(t *testing.T) {
+	dir := modules(t, map[string]string{"Mod.pm": fromSource})
+	res := Load([]byte("use Mod;\n"), dir)
+	wantProto(t, res, "one", "($)")
+	if len(res.Decls) != 1 {
+		t.Errorf("a bare use declares %+v, want @EXPORT's one alone", res.Decls)
+	}
+	res = Load([]byte("use Mod qw(one two PI);\n"), dir)
+	wantProto(t, res, "one", "($)")
+	wantProto(t, res, "two", "")
+	wantProto(t, res, "PI", "()")
+	if !slices.Contains(res.Loaded, "Mod") || len(res.Unread) != 0 || len(res.Refused) != 0 {
+		t.Errorf("loaded %v, unread %+v, refused %+v; want Mod read and nothing unread or refused", res.Loaded, res.Unread, res.Refused)
+	}
+}
+
+// TestLoaderExporterTagsAndDefault: :DEFAULT names @EXPORT, a :tag its %EXPORT_TAGS list, an @EXPORT_OK built from a
+// tag reads as the tag's names, and a tag the module does not hold leaves the import unread.
+func TestLoaderExporterTagsAndDefault(t *testing.T) {
+	dir := modules(t, map[string]string{"Tags.pm": `package Tags;
+use Exporter 'import';
+our %EXPORT_TAGS = (all => [qw(a b)], one => ['c']);
+our @EXPORT = qw(a);
+our @EXPORT_OK = (@{ $EXPORT_TAGS{all} }, 'c');
+sub a ($) { 1 } sub b { 2 } sub c () { 3 }
+1;
+`})
+	res := Load([]byte("use Tags qw(:DEFAULT :one);\n"), dir)
+	wantProto(t, res, "a", "($)")
+	wantProto(t, res, "c", "()")
+	if len(res.Decls) != 2 || len(res.Unread) != 0 {
+		t.Errorf(":DEFAULT :one declares %+v, unread %+v; want a and c", res.Decls, res.Unread)
+	}
+	res = Load([]byte("use Tags qw(:all);\n"), dir)
+	wantProto(t, res, "a", "($)")
+	wantProto(t, res, "b", "")
+	res = Load([]byte("use Tags qw(:nope);\n"), dir)
+	if u := unread(res, "Tags"); len(u) != 1 || !strings.Contains(u[0].Reason, ":nope") {
+		t.Errorf(":nope: unread %+v, want one naming the tag", u)
+	}
+}
+
+// TestLoaderXSPrototypes: an XS module's prototypes come from its .xs (parse.XSSubs), and a name it exports that
+// neither Perl nor XS declares has no known prototype and is recorded unread.
+func TestLoaderXSPrototypes(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"Mod/XS.pm": "package Mod::XS;\nuse Exporter 'import';\nour @EXPORT_OK = qw(xf yf);\nrequire XSLoader;\nXSLoader::load();\n1;\n",
+		"Mod/XS.xs": "#include \"EXTERN.h\"\nMODULE = Mod::XS  PACKAGE = Mod::XS\nPROTOTYPES: ENABLE\n\nint\nxf(a, b)\n    int a\n    int b\n",
+	})
+	res := Load([]byte("use Mod::XS qw(xf yf);\n"), dir)
+	wantProto(t, res, "xf", "($$)")
+	if d := only(t, res, "yf"); d.PrototypeKnown {
+		t.Errorf("yf: prototype %q known, want unknown: the module loads C", d.Prototype)
+	}
+	if u := unread(res, "Mod::XS"); len(u) != 1 || u[0].Name != "yf" {
+		t.Errorf("unread %+v, want yf's alone", u)
+	}
+}
+
+// TestLoaderCustomAndInheritedImport: a base of Exporter keeps the lists' word; another base, or the module's own
+// import, leaves the import unread beside what the lists say; a Test::Builder::Module subclass imports its
+// `import => [...]` names; a .tpm's import signature takes the list as arguments, and its key leaves it unread.
+func TestLoaderCustomAndInheritedImport(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"ViaParent.pm": "package ViaParent;\nuse parent 'Exporter';\nour @EXPORT = qw(p);\nsub p ($) { 1 }\n1;\n",
+		"ViaISA.pm":    "package ViaISA;\nrequire Exporter;\nour @ISA = ('Exporter');\nour @EXPORT = qw(i);\nsub i () { 1 }\n1;\n",
+		"OtherBase.pm": "package OtherBase;\nuse base 'Some::Class';\nour @EXPORT = qw(o);\nsub o ($) { 1 }\n1;\n",
+		"OwnImport.pm": "package OwnImport;\nsub import { }\n1;\n",
+		"TB.pm":        "package TB;\nuse parent 'Test::Builder::Module';\nour @EXPORT = qw(t1 t2);\nsub t1 ($) { 1 } sub t2 { 2 }\n1;\n",
+	})
+	res := Load([]byte("use ViaParent;\nuse ViaISA;\n"), dir)
+	wantProto(t, res, "p", "($)")
+	wantProto(t, res, "i", "()")
+	if len(res.Unread) != 0 {
+		t.Errorf("an Exporter base: unread %+v, want none", res.Unread)
+	}
+	res = Load([]byte("use OtherBase;\nuse OwnImport;\n"), dir)
+	wantProto(t, res, "o", "($)")
+	for _, m := range []string{"OtherBase", "OwnImport"} {
+		if u := unread(res, m); len(u) != 1 || u[0].Name != "" {
+			t.Errorf("%s: unread %+v, want the whole import", m, u)
+		}
+	}
+	res = Load([]byte("use TB tests => 1, import => ['t1'];\n"), dir)
+	wantProto(t, res, "t1", "($)")
+	if len(decls(res, "t2")) != 0 || len(res.Unread) != 0 {
+		t.Errorf("import => ['t1']: %+v, unread %+v; want t1 alone", res.Decls, res.Unread)
+	}
+	res = Load([]byte("use TB import => [$x];\n"), dir)
+	if u := unread(res, "TB"); len(u) != 1 || len(res.Decls) != 0 {
+		t.Errorf("a computed import => list: %+v, unread %+v; want it unread", res.Decls, u)
+	}
+	res = Load([]byte("use Test::More tests => 3;\n"))
+	if len(decls(res, "ok")) != 1 || len(res.Unread) != 0 {
+		t.Errorf("Test::More tests => 3: ok %+v, unread %+v; want its defaults", decls(res, "ok"), res.Unread)
+	}
+	res = Load([]byte("use Test::More import => ['ok'];\n"))
+	if u := unread(res, "Test::More"); len(u) != 1 || !strings.Contains(u[0].Reason, "import") || len(res.Decls) != 0 {
+		t.Errorf("Test::More import => [...]: %+v, unread %+v; want it unread by its import key", res.Decls, u)
+	}
+}
+
+// TestLoaderUseBuiltin: `use builtin LIST` imports each name builtin.c defines, lexically, a :5.N bundle from 5.39
+// and `use VERSION` from 5.39 the 13 bundled ones; `use v5.36` imports none.
+func TestLoaderUseBuiltin(t *testing.T) {
+	res := Load([]byte("use builtin qw(true trim nope);\n"))
+	wantProto(t, res, "true", "()")
+	wantProto(t, res, "trim", "($)")
+	if len(res.Decls) != 2 || !only(t, res, "trim").Lexical {
+		t.Errorf("use builtin: %+v, want true and trim, lexical", res.Decls)
+	}
+	for _, src := range []string{"use builtin ':5.40';\n", "use v5.40;\n", "use 5.040;\n"} {
+		res = Load([]byte(src))
+		if len(res.Decls) != len(builtinBundle) {
+			t.Errorf("%q declares %d, want the bundle's %d", src, len(res.Decls), len(builtinBundle))
+		}
+		wantProto(t, res, "blessed", "($)")
+	}
+	if res = Load([]byte("use v5.36;\nuse builtin ':5.38';\n")); len(res.Decls) != 0 {
+		t.Errorf("use v5.36 and :5.38: %+v, want none", res.Decls)
+	}
+}
+
+// TestLoaderSearchOrder: the embedded .tpm before any directory, the directories in order, `My-Mod/Mod.pm` after
+// `My/Mod.pm`, and a candidate over the 16 MB cap passed over for a later one, as parse.DirLoader searches.
+func TestLoaderSearchOrder(t *testing.T) {
+	shadow := modules(t, map[string]string{"List/Util.pm": "package List::Util;\nour @EXPORT_OK = qw(first);\nsub first ($) { 1 }\n1;\n"})
+	if res := Load([]byte("use List::Util qw(first);\n"), shadow); only(t, res, "first").Prototype != "(&@)" {
+		t.Errorf("first: %+v, want the .tpm's (&@) before the directory's ($)", only(t, res, "first"))
+	}
+	one := modules(t, map[string]string{"Mod.pm": "package Mod;\nour @EXPORT = qw(f);\nsub f ($) { 1 }\n1;\n"})
+	two := modules(t, map[string]string{
+		"Mod.pm":        "package Mod;\nour @EXPORT = qw(f);\nsub f ($$) { 1 }\n1;\n",
+		"My-Mod/Mod.pm": "package My::Mod;\nour @EXPORT = qw(g);\nsub g (&) { 1 }\n1;\n",
+	})
+	wantProto(t, Load([]byte("use Mod;\n"), one, two), "f", "($)")
+	wantProto(t, Load([]byte("use Mod;\n"), two, one), "f", "($$)")
+	wantProto(t, Load([]byte("use My::Mod;\n"), two), "g", "(&)")
+	big := t.TempDir()
+	oversize(t, filepath.Join(big, "Mod.pm"))
+	if res := Load([]byte("use Mod;\n"), big, one); len(res.Unread) != 0 {
+		t.Errorf("an oversize Mod.pm before a readable one: unread %+v, want the second read", res.Unread)
+	} else {
+		wantProto(t, res, "f", "($)")
+	}
+}
+
+// oversize writes a file one byte over parse.MaxSourceBytes, sparse.
+func oversize(t *testing.T, path string) {
+	t.Helper()
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := f.Truncate(parse.MaxSourceBytes + 1); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// cycle is CycA using CycB using CycA. Measured on perl 5.42.0, with the same files as A.pm and B.pm (package A and
+// package B): `perl -I. -e 'use A; BEGIN { print defined(&main::fa) ? "main: fa imported\n" : "main: fa not
+// imported\n" }'`, B.pm holding `BEGIN { print defined(&B::fa) ? "B: fa imported\n" : "B: fa not imported\n" }`,
+// prints "B: fa not imported" then "main: fa imported": A's @EXPORT is assigned at its run time, after B compiles.
+var cycle = map[string]string{
+	"CycA.pm": "package CycA;\nuse Exporter 'import';\nour @EXPORT = qw(fa);\nuse CycB;\nsub fa ($) { 1 }\n1;\n",
+	"CycB.pm": "package CycB;\nuse CycA;\nsub g { fa(1, 2) }\n1;\n",
+}
+
+// TestLoaderCycleInCompileOrder: A uses B uses A, answered as perl 5.42.0's compile order answers it: B imports
+// nothing from A, which is still compiling, and nothing is unread; the file using A imports fa. Where A declares its
+// own import before the use of B, B's import of A is unread.
+func TestLoaderCycleInCompileOrder(t *testing.T) {
+	dir := modules(t, cycle)
+	s := newSession([]string{dir}, parse.DeclarationFile)
+	res := s.load([]byte("use CycA;\n"))
+	wantProto(t, res, "fa", "($)")
+	b := s.read["CycB"]
+	if b == nil || b.facts == nil || b.scope == nil {
+		t.Fatalf("CycB was not read: %+v", b)
+	}
+	if len(b.scope.decls) != 0 || len(b.scope.unread) != 0 {
+		t.Errorf("CycB's use of CycA: %+v, unread %+v; want nothing imported and nothing unread", b.scope.decls, b.scope.unread)
+	}
+	own := modules(t, map[string]string{
+		"CycA.pm": "package CycA;\nsub import { }\nuse CycB;\n1;\n",
+		"CycB.pm": cycle["CycB.pm"],
+	})
+	s = newSession([]string{own}, parse.DeclarationFile)
+	s.load([]byte("use CycA;\n"))
+	if u := s.read["CycB"].scope.unread; len(u) != 1 || !strings.Contains(u[0].Reason, "still compiling") {
+		t.Errorf("CycB's use of a CycA with its own import: unread %+v, want one saying it is still compiling", u)
+	}
+}
+
+// TestLoaderSelfUseTerminates: a module using itself terminates, imports nothing into itself (measured on 5.42.0, S.pm
+// `package S; use Exporter 'import'; our @EXPORT = qw(fs); use S; BEGIN { print defined(&S::fs) ? ... }` prints "S: fs
+// not defined", and main's `use S` defines fs), and the file using it imports its exports.
+func TestLoaderSelfUseTerminates(t *testing.T) {
+	dir := modules(t, map[string]string{"Self.pm": "package Self;\nuse Exporter 'import';\nour @EXPORT = qw(fs);\nuse Self;\nsub fs ($) { 1 }\n1;\n"})
+	s := newSession([]string{dir}, parse.DeclarationFile)
+	res := s.load([]byte("use Self;\n"))
+	wantProto(t, res, "fs", "($)")
+	sc := s.read["Self"].scope
+	if slices.ContainsFunc(sc.decls, func(d Decl) bool { return d.Module == "Self" }) || len(sc.unread) != 0 {
+		t.Errorf("Self's use of itself: %+v, unread %+v; want nothing from Self", sc.decls, sc.unread)
+	}
+}
+
+// TestLoaderRecordsPositionAndPackage: each declaration carries the byte its statement ends at, its `;` (or its last
+// token before a `}`), and the package in force there.
+func TestLoaderRecordsPositionAndPackage(t *testing.T) {
+	src := "package P;\nuse List::Util qw(first);\n{ package Q; use List::Util qw(sum); }\nfirst();\npackage R { use List::Util qw(max) }\nuse List::Util qw(min);\n"
+	res := Load([]byte(src))
+	for name, want := range map[string]struct {
+		end string
+		pkg string
+	}{
+		"first": {"use List::Util qw(first);", "P"},
+		"sum":   {"use List::Util qw(sum);", "Q"},
+		"max":   {"use List::Util qw(max)", "R"},
+		"min":   {"use List::Util qw(min);", "P"},
+	} {
+		d := only(t, res, name)
+		end := strings.Index(src, want.end) + len(want.end)
+		if d.Pos != end || d.Package != want.pkg {
+			t.Errorf("%s: at %d in %s, want %d in %s", name, d.Pos, d.Package, end, want.pkg)
+		}
+	}
+}
+
+// TestLoaderUnreadImportIsUnknown: an import whose exports were not read (its module not found, refused by the
+// chart, opaque, dynamic, or C with no prototype for the name) is recorded unread with a reason, and never declares a
+// name with no prototype.
+func TestLoaderUnreadImportIsUnknown(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"Refused.pm": "package Refused;\nour @EXPORT = qw(r);\nsub r { 1 \n1;\n",
+		"Opaque.pm":  "package Opaque;\nuse Exporter 'import';\nour @EXPORT = compute();\nsub o { 1 }\n1;\n",
+		"Dynamic.pm": "package Dynamic;\nsub import { no strict 'refs'; *{caller() . '::d'} = sub { 1 } }\n1;\n",
+		"XS.pm":      "package XS;\nuse Exporter 'import';\nour @EXPORT = qw(x);\nrequire XSLoader;\nXSLoader::load();\n1;\n",
+	})
+	res := Load([]byte("use Nope::Nope qw(n);\nuse Refused;\nuse Opaque qw(o);\nuse Dynamic;\nuse XS;\n"), dir)
+	for _, c := range []struct{ module, name, reason string }{
+		{"Nope::Nope", "", "not found"},
+		{"Refused", "", "refuses"},
+		{"Opaque", "", "computed"},
+		{"Dynamic", "", "may define"},
+		{"XS", "x", "loads C"},
+	} {
+		u := unread(res, c.module)
+		if len(u) != 1 || u[0].Name != c.name || !strings.Contains(u[0].Reason, c.reason) {
+			t.Errorf("%s: unread %+v, want one for %q saying %q", c.module, u, c.name, c.reason)
+		}
+	}
+	for _, d := range res.Decls {
+		if d.PrototypeKnown && d.Prototype == "" {
+			t.Errorf("%s from %s: declared with no prototype, want unknown", d.Name, d.Module)
+		}
+	}
+	if !slices.ContainsFunc(res.Refused, func(r Refusal) bool { return r.Module == "Refused" }) {
+		t.Errorf("refused %+v, want Refused listed with its reason", res.Refused)
+	}
+}
+
+// TestLoaderReadsModuleOncePerParse: a module used twice, and one two modules use, is read once.
+func TestLoaderReadsModuleOncePerParse(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"Mod.pm":   fromSource,
+		"Other.pm": "package Other;\nuse Mod;\n1;\n",
+	})
+	res := Load([]byte("use Mod;\nuse Other;\nuse Mod qw(two);\n"), dir)
+	if n := strings.Count(strings.Join(res.Loaded, " ")+" ", "Mod "); n != 1 {
+		t.Errorf("loaded %v: Mod read %d times, want once", res.Loaded, n)
+	}
+	wantProto(t, res, "two", "")
+}
+
+// TestLoaderEmptyExportsIsReadNotUnread: a module read that exports nothing is read, imports nothing and leaves
+// nothing unread; a module not found is unread. Neither is taken for the other.
+func TestLoaderEmptyExportsIsReadNotUnread(t *testing.T) {
+	dir := modules(t, map[string]string{"Empty.pm": "package Empty;\nsub helper { 1 }\n1;\n"})
+	res := Load([]byte("use Empty;\n"), dir)
+	if !slices.Contains(res.Loaded, "Empty") || len(res.Unread) != 0 || len(res.Decls) != 0 {
+		t.Errorf("Empty: loaded %v, unread %+v, decls %+v; want read, nothing unread or declared", res.Loaded, res.Unread, res.Decls)
+	}
+	res = Load([]byte("use Missing;\n"), dir)
+	if slices.Contains(res.Loaded, "Missing") || len(unread(res, "Missing")) != 1 {
+		t.Errorf("Missing: loaded %v, unread %+v; want it unread and not read", res.Loaded, res.Unread)
+	}
+}
+
+// TestLoaderEmptyImportListImportsNothing: `use Foo ()` loads the module and imports nothing, from source or a .tpm.
+func TestLoaderEmptyImportListImportsNothing(t *testing.T) {
+	dir := modules(t, map[string]string{"Mod.pm": fromSource})
+	for _, src := range []string{"use Mod ();\n", "use List::Util ();\n", "use POSIX ();\n"} {
+		res := Load([]byte(src), dir)
+		if len(res.Loaded) == 0 || len(res.Decls) != 0 || len(res.Unread) != 0 {
+			t.Errorf("%q: loaded %v, decls %+v, unread %+v; want loaded and nothing imported", src, res.Loaded, res.Decls, res.Unread)
+		}
+	}
+}
+
+// TestLoaderUnexportedNameNotImported: a name a module does not export is not imported, and why is recorded, never a
+// declaration made up for it: from source, where the sub exists unexported, and from a .tpm.
+func TestLoaderUnexportedNameNotImported(t *testing.T) {
+	dir := modules(t, map[string]string{"Mod.pm": fromSource})
+	for _, c := range []struct{ src, module, name string }{
+		{"use Mod qw(hidden);\n", "Mod", "hidden"},
+		{"use Mod qw(nosuch);\n", "Mod", "nosuch"},
+		{"use List::Util qw(nosuch);\n", "List::Util", "nosuch"},
+	} {
+		res := Load([]byte(c.src), dir)
+		if len(res.Decls) != 0 {
+			t.Errorf("%q: declares %+v, want nothing", c.src, res.Decls)
+		}
+		if u := unread(res, c.module); len(u) != 1 || u[0].Name != c.name || !strings.Contains(u[0].Reason, "does not export") {
+			t.Errorf("%q: unread %+v, want %s's saying it is not exported", c.src, u, c.name)
+		}
+	}
+}
+
+// TestLoaderOversizeModuleUnread: a module over parse.MaxSourceBytes (16 MB) is not read, in part or whole: its import
+// is unread and it is listed refused, each with the reason.
+func TestLoaderOversizeModuleUnread(t *testing.T) {
+	dir := t.TempDir()
+	oversize(t, filepath.Join(dir, "Big.pm"))
+	res := Load([]byte("use Big;\n"), dir)
+	if u := unread(res, "Big"); len(u) != 1 || !strings.Contains(u[0].Reason, "larger than") {
+		t.Errorf("unread %+v, want Big's saying it is larger than the cap", u)
+	}
+	if slices.Contains(res.Loaded, "Big") || !slices.ContainsFunc(res.Refused, func(r Refusal) bool {
+		return r.Module == "Big" && strings.Contains(r.Reason, "larger than")
+	}) {
+		t.Errorf("loaded %v, refused %+v; want Big refused, not read", res.Loaded, res.Refused)
+	}
+}
+
+// TestLoaderNoStateAcrossParses: nothing outlives a Load, so a module changed between two gives the second its new
+// facts.
+func TestLoaderNoStateAcrossParses(t *testing.T) {
+	dir := modules(t, map[string]string{"Mod.pm": "package Mod;\nour @EXPORT = qw(f);\nsub f ($) { 1 }\n1;\n"})
+	wantProto(t, Load([]byte("use Mod;\n"), dir), "f", "($)")
+	if err := os.WriteFile(filepath.Join(dir, "Mod.pm"), []byte("package Mod;\nour @EXPORT = qw(f);\nsub f (&@) { 1 }\n1;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wantProto(t, Load([]byte("use Mod;\n"), dir), "f", "(&@)")
+}
+
+// TestLoaderLibraryTPMRefusals: a library .tpm's infix operators reach scope through tpm.LibraryLevels, so a library
+// naming CORE.tpm's class name or stating nonassoc in a chaining level is refused through the loader with that
+// reason (perigrin: "CORE.tpm only (Recommended)"), its operators kept out of scope and its subs still imported; a
+// library whose :equiv names a list operator (print), which RD accepts, is refused loudly rather than placed; a library
+// naming XS::Parse::Infix's ADD brings its operator in at its use.
+func TestLoaderLibraryTPMRefusals(t *testing.T) {
+	restore := parse.OverlayDeclarations(fstest.MapFS{
+		"declarations/Lib/Class.tpm":    {Data: []byte("package Lib::Class;\nsub ⊕ :infix(BITAND) (Num $x, Num $y) Num;\nsub f :export ($x) Num;\n")},
+		"declarations/Lib/Nonassoc.tpm": {Data: []byte("package Lib::Nonassoc;\nsub ⊕ :infix :equiv(<) :assoc(nonassoc) (Num $x, Num $y) Boolean;\n")},
+		"declarations/Lib/Equiv.tpm":    {Data: []byte("package Lib::Equiv;\nsub ⊕ :infix :equiv(print) (Num $x, Num $y) Num;\n")},
+		"declarations/Lib/Add.tpm":      {Data: []byte("package Lib::Add;\nsub ⊕ :infix(ADD) (Num $x, Num $y) Num;\n")},
+	})
+	defer restore()
+	for module, want := range map[string]string{
+		"Lib::Class":    ":infix(BITAND) names CORE.tpm's class",
+		"Lib::Nonassoc": ":assoc(nonassoc) in a chained level",
+		"Lib::Equiv":    ":equiv(print) names no declared operator",
+	} {
+		res := Load([]byte("use " + module + ";\n"))
+		if len(res.Operators) != 0 || !slices.ContainsFunc(res.Refused, func(r Refusal) bool {
+			return r.Module == module && strings.Contains(r.Reason, want)
+		}) {
+			t.Errorf("%s: operators %+v, refused %+v; want it refused saying %q", module, res.Operators, res.Refused, want)
+		}
+		if module == "Lib::Class" {
+			wantProto(t, res, "f", "($)")
+		}
+	}
+	res := Load([]byte("use Lib::Add;\n"))
+	if len(res.Operators) != 1 || res.Operators[0].Name != "⊕" || res.Operators[0].Pos != len("use Lib::Add;") || len(res.Refused) != 0 {
+		t.Errorf("Lib::Add: operators %+v, refused %+v; want ⊕ at the use's end", res.Operators, res.Refused)
+	}
+}
+
+// TestLoaderUncertainReadingLeavesModuleOpaque: a fact read from a node in only some readings of a module's forest
+// leaves the module opaque, its import unread, rather than taking one reading's word. `Helper::install *alias = sub
+// {...}` reads as install called on a glob assignment and as a product assigned to: the chart cannot see whether
+// Helper::install is a sub, so both stand. Measured on perl 5.42.0, with Helper.pm declaring install, `perl -I. -c`
+// accepts each module below.
+func TestLoaderUncertainReadingLeavesModuleOpaque(t *testing.T) {
+	exports := "use Exporter 'import';\nour @EXPORT = qw(a);\nsub a ($) { 1 }\n"
+	dir := modules(t, map[string]string{
+		"Helper.pm":  "package Helper;\nsub install { }\n1;\n",
+		"AmbGlob.pm": "package AmbGlob;\nuse Helper;\n" + exports + "Helper::install *alias = sub { 1 };\n1;\n",
+		"AmbISA.pm":  "package AmbISA;\nuse Helper;\n" + exports + "Helper::install @ISA = (q(Exporter));\n1;\n",
+	})
+	for module, what := range map[string]string{"AmbGlob": "a glob assignment at line 6", "AmbISA": "@ISA at line 6"} {
+		res := Load([]byte("use "+module+";\n"), dir)
+		if u := unread(res, module); len(u) != 1 || u[0].Name != "" || !strings.Contains(u[0].Reason, "reads "+what+" more than one way") {
+			t.Errorf("%s: unread %+v, want the whole import, saying it reads %s more than one way", module, u, what)
+		}
+		if len(res.Decls) != 0 {
+			t.Errorf("%s: declares %+v, want nothing from an opaque module", module, res.Decls)
+		}
+	}
+}

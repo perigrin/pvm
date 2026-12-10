@@ -167,7 +167,34 @@ type DeclarationFacts struct {
 
 // ReadDeclarationFacts is readDeclaration of src, as the resolver reads a .tpm, as DeclarationFacts.
 func ReadDeclarationFacts(src []byte) DeclarationFacts {
-	f := readDeclaration(src, nil)
+	return declarationFactsOf(readDeclaration(src, nil))
+}
+
+// ModuleFactsOf is what a fresh resolver searching dirs reads of module, a `.pl` name as a required file, as
+// DeclarationFacts, for the loader's differential against RD (TestLoaderMatchesRDModuleFacts, perigrin: "Move it into
+// internal/parse (Recommended)"). ok is false where the resolver reaches nothing.
+func ModuleFactsOf(module string, dirs []string) (DeclarationFacts, bool) {
+	r := newResolver(dirs, false)
+	resolve := r.resolve
+	if isRequiredPath(module) {
+		resolve = r.resolveFile
+	}
+	f, ok := resolve(module)
+	if !ok {
+		return DeclarationFacts{}, false
+	}
+	return declarationFactsOf(f), true
+}
+
+// InterpreterSubs is interpreterSubs, and BuiltinBundle builtinBundle, for TestLoaderBuiltinsMatchRD: the loader keeps
+// a copy of their builtin:: entries until RD goes (perigrin: "Chart copy until RD goes (Recommended)").
+var (
+	InterpreterSubs = interpreterSubs
+	BuiltinBundle   = builtinBundle
+)
+
+// declarationFactsOf is f as DeclarationFacts.
+func declarationFactsOf(f moduleFacts) DeclarationFacts {
 	ops := func(in []operatorDecl) []DeclaredOperator {
 		var out []DeclaredOperator
 		for _, op := range in {

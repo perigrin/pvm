@@ -22,6 +22,11 @@ my $stubs = "$here/stubs";
 # shortcut: one fixed version for every stub; raise it if a case ever asks for more.
 my $STUB_VERSION = '9999';
 
+# Each stub exports what the cases import from it (perigrin: "Stubs export what's imported (Recommended)"), so a
+# `use Module ('foo')` imports a sub the module declares.
+# shortcut: one fixed list for every stub; add a name if a case ever imports another.
+my @STUB_EXPORTS = qw(foo bar);
+
 my $preamble = slurp("$here/preamble.pl");
 $preamble =~ /\A[^\n]*\n\z/ or die "preamble.pl must be exactly one line\n";
 
@@ -75,7 +80,11 @@ while (1) {
             ( my $mod = $1 ) =~ s{/}{::}g;
             next if $stubbed{$mod}++;
             make_path( dirname($path) );
-            spew( $path, "package $mod;\n# ABOUTME: Stub for a module a Guacamole parses case uses; written by extract.pl.\nour \$VERSION = '$STUB_VERSION';\n1;\n" );
+            spew( $path,
+                  "package $mod;\n# ABOUTME: Stub for a module a Guacamole parses case uses; written by extract.pl.\n"
+                . "use Exporter 'import';\nour \$VERSION = '$STUB_VERSION';\nour \@EXPORT_OK = qw(@STUB_EXPORTS);\n"
+                . join( '', map {"sub $_ {}\n"} @STUB_EXPORTS )
+                . "1;\n" );
             $added++;
         }
     }
