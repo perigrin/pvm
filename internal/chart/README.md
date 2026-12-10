@@ -110,13 +110,18 @@ reading below, taken on the same host, not with CI's advisory job.
   places between two of perl's levels, or at a level no `PLUGIN_*` bucket
   names, groups at the bucket above it ("Library operators", "The parity
   limit").
-- **Imports are read file-wide** (perigrin, 2026-11-10, "File-wide for now"):
-  a call written before its `use` reads as imported, and a library operator
-  applies past the block whose `use` brought it in ("Resolve", "Library
-  operators").
+- **An import has a start and no end.** The 2026-11-10 shortcut "File-wide
+  for now" is lifted where an import starts (M1a §5.5, perigrin: "Lift
+  file-wide: positional (Recommended)"): `forest.Scope` holds the chart's own
+  types, and resolve applies each fact from its position in the package in
+  force there. Where it ends is not decided (K12): a lexical import (`use
+  builtin`) and a library operator apply past the block whose `use` brought
+  them in, and past a `no` ("Resolve", "Library operators"). RD's scope,
+  which the ratchet converts, has no positions, so under it a call written
+  before its `use` still reads as imported.
 - **Other known limits** run both ways: some accept what perl refuses and some
   refuse what perl accepts. Each section's Limits paragraph names its own pinned
-  tests. Among them are `TestResolveKnownLimits`, `TestResolveImportsAreFileWide`,
+  tests. Among them are `TestResolveKnownLimits`,
   `TestResolveFeaturesOpaqueImportLimit` (perl.git's Test-Simple
   `t/regression/10-set_and_dne.t`, refused where perl accepts it),
   `TestLibraryOperatorsLimits` (a library operator is read only where an
@@ -1664,11 +1669,27 @@ with reason `scope`, at the first dropped reading reached from the root.
   package, an always-main name included (perl's `&Foo::ENV`), and its alias lasts to its block's `}`, across a
   `package` statement, as a `my` sub does (`{ package Foo; our sub ENV {1} } ENV 1;` is refused,
   `package Foo; our sub X ($) {1} package Bar; X 1, 2;` accepted; `TestResolveOurSubAlwaysMain`).
-- **Imported subs** are the caller's `forest.Scope`, `parse.Imports` over a tree from `parse.ParseFileFrom` or
-  `parse.ParseWithLoader`, names and prototypes; the forest loads no module, and an empty `Scope` imports nothing
-  (`TestResolveEmptyScope`). shortcut: imports are file-wide, so a call written before its `use` reads as imported
-  (perigrin, 2026-11-10, "File-wide for now"): the export does not carry each import's position
-  (`TestResolveImportsAreFileWide`). An import whose prototype parse does not know (an XS sub) keeps every reading.
+- **Imported subs** are the caller's `forest.Scope`, in the chart's own types (`forest.Import`): each a name, its
+  prototype, the byte it applies from and the package it is imported into, as the loader's `load.Decl` carries them;
+  the forest loads no module, and an empty `Scope` imports nothing (`TestResolveEmptyScope`). Resolve applies each
+  import from its position (M1a §5.5, perigrin: "Lift file-wide: positional (Recommended)", which lifts the
+  2026-11-10 "File-wide for now" and the umbrella's §7 non-goal that kept it), the end of the statement or `BEGIN`
+  block bringing it in: on perl 5.42.0 `foo 1; use M qw(foo);` and `use M qw(foo), foo 1;` are refused and
+  `use M qw(foo); foo 1;` accepted (`TestResolveImportsArePositional`, `TestResolveImportStartsAfterStatementEnd`).
+  It applies only in the package it is imported into, which a bare word reads where that package is in force and a
+  qualified one from anywhere: `package P; use M qw(foo); package Q; foo 1;` is refused and
+  `package P; use M qw(foo); package Q; package P; foo 1;` and `... package Q; P::foo 1;` accepted
+  (`TestResolveImportPackageInForce`, `TestResolveImportPackageReentered`); a qualified call before the `use` is no
+  import's (`TestResolveQualifiedCallBeforeUse`). A glob import outlasts the block around its `use`, as perl keeps
+  it (`{ use M qw(foo); } foo 1;` is accepted; `TestResolveImportSurvivesClosingBrace`). A `use builtin` import is
+  lexical, in scope whatever package follows; shortcut: it does not end at its block's `}`, since where an import
+  ends is not decided (K12); upgrade when the scope carries where a lexical import stops applying. Where the
+  file declares a sub of an imported name, whichever came last applies, as perl takes it: `sub nil {} use M qw(nil);
+  my @x = (nil 1);` is refused and `use M qw(nil); sub nil {} my @x = (nil 1);` accepted. The ratchet converts
+  RD's `parse.Imports` into these types file-wide, at position 0 and keyed by name as RD keys it (package `""`), so
+  under RD's scope a call before its `use` still reads as imported and the file's own sub, always the later, is read
+  before an import of its name, and the chart's verdicts under RD's scope are as before. An import whose prototype
+  is not known (an XS sub) keeps every reading.
 - **By what the word names.** Undeclared: before a word that is no keyword and no declared sub it is a method and
   that word its class (METHCALL0 or METHCALL), XTERM after the class; before a `{` a method whose block is its
   indirect object, XTERM after the block; after a list operator taking a filehandle a filehandle, XTERM after it;
@@ -1731,7 +1752,7 @@ with reason `scope`, at the first dropped reading reached from the root.
   before. The word after a `*` that XTERM makes a glob's sigil is the glob's name, no word of scope's
   (`sub is {} is *_{ARRAY}, undef;`).
 
-Limits, each pinned in `TestResolveKnownLimits` or `TestResolveImportsAreFileWide`, each beside perl's verdict:
+Limits, each pinned in `TestResolveKnownLimits`, each beside perl's verdict:
 shortcut: a qualified name neither the file nor its imports declare keeps every reading (`Foo::bar 1;` and
 `package A; sub foo {} package main; A::bar 1;` are accepted), since a module's subs are seen only through what it
 imports, and an `our sub` of an always-main name keyed in its package leaves `main::ENV` such a name
@@ -1740,15 +1761,20 @@ the file declares no such package, since a package or filehandle created elsewhe
 `Foo::bar`) cannot be seen (`sub new {} Foo::bar(); new Foo x 3;` is accepted); shortcut: after a filehandle a declared
 `x` keeps its operator reading, since the token table gives `x` after a word no call reading (`addStatementX`), so
 `sub x {} print FH x 3;` is accepted with perl's verdict and not its grouping; shortcut: a sub `use subs` predeclares
-or a `use builtin` inside a block imports is undeclared, or for the latter read with a file-scope module import's
-prototype if there is one, since parse.Imports, which is file-wide, reports neither (`use subs qw(foo); foo 1;` and
-`{ use builtin 'indexed'; my @a; for my ($i, $v) (indexed @a) {} }` are refused, and
+is undeclared, since neither RD's `parse.Imports` nor the loader reports one, where perl 5.42.0 applies it from its
+statement's end in its package as it does an import (`use subs qw(foo); foo 1;` is refused); upgrade when the
+loader reads `use subs`. Resolve applies a `use builtin` inside a block from its position where the scope reports
+it; shortcut: RD's scope reports only a file-scope one, so under it a name a block's `use builtin` imports is
+undeclared, or read with a file-scope module import's prototype if there is one
+(`{ use builtin 'indexed'; my @a; for my ($i, $v) (indexed @a) {} }` is refused, and
 `use M qw(true); { use builtin qw(true); my @x = (true 1, 2); }` is accepted, M's `true` having no prototype);
-shortcut: a sub the file declares is read before an import, so an import of its name, by `use builtin` or by a module,
-does not shadow it, where perl takes whichever came last, since parse.Imports keeps one entry per name and not where it
-was made (`sub true {1} use builtin qw(true); my @x = (true 1, 2);`, its form with the `use` in a block and
+upgrade with the ratchet's swap to the loader's scope. shortcut: under RD's scope, whose imports are all at position
+0, a sub the file declares is always the later, so an import of its name, by `use builtin` or by a module, does not
+shadow it, where perl takes whichever came last
+(`sub true {1} use builtin qw(true); my @x = (true 1, 2);`, its form with the `use` in a block and
 `sub nil {} use M qw(nil); my @x = (nil 1);` are accepted), and neither does a `BEGIN` glob alias of its name after it
-(`sub ENV () {1} BEGIN { *ENV = \&CORE::length } ENV 1, 2;` is refused, where perl and recursive descent accept it);
+(`sub ENV () {1} BEGIN { *ENV = \&CORE::length } ENV 1, 2;` is refused, where perl and recursive descent accept it),
+which resolve decides by position wherever the scope gives one; upgrade with the ratchet's swap to the loader's scope;
 `print x x 3;` is accepted (above, "Indirect objects"); after a call toke.c's XTERM reads `<` as a `<>`, `**` as two
 glob sigils and `?` and `/` as a pattern, which the token table gives no reading after a word, so `sub foo {} foo < 3;`,
 `sub foo {} my $x = foo ** 2;`, `sub foo ($) {} foo ? 1 : 2;`, `sub foo {} foo/a/b/e;` and
@@ -1792,16 +1818,20 @@ a class names it and it is no identifier (`x=`, which internal/lexer lexes as
 a word; `CORE`, which a class names, stays: `yyl_keylookup` asks the plugin
 about it), and an operator no class names anywhere, also admit the eleven `PLUGIN_*` terminals
 (perly.go's `init`; toke.c checks a plugin in `yyl_keylookup` and `yyl_try`).
-`forest.Scope.LibraryOperators` is `parse.LibraryOperators` over the tree the
-imports come from, and before recognition `forest.Parse` narrows the lattice
+`forest.Scope.LibraryOperators` are the chart's own type (`forest.LibraryOperator`): a library's infix words are
+imports for this purpose (M1a §5.4), each the byte it applies from and its level (`grammar.LibraryLevel`), its
+`:infix(CLASS)` and where the order that placed it puts it against the anchors. The loader takes the level from
+`tpm.LibraryLevels`, the chart's level order (`load.Operator.Level`); the ratchet converts RD's
+`parse.LibraryOperators`, each from the end of the statement that brings it in and placed by RD's binding powers,
+so under RD's scope the chart's verdicts are as before. Before recognition `forest.Parse` narrows the lattice
 (`forest.Narrow`), so a token keeps its `PLUGIN_*` reading only where a library operator of its spelling is in
-scope, its `use` statement ending before the token (BEGIN imports it at the
+scope, from the end of the statement bringing it in (BEGIN imports it at the
 `;`, so `use My::Ops 1 plus 2;` is refused), and only the terminal
 `grammar.LibraryTerminal` gives it: its `:infix(CLASS)` where that is one of
 perl's eleven, otherwise the first level whose anchor (`or`, `and`, `=`, `||`,
-`&&`, `==`, `+`, `*`, `**`) recursive descent places at or above it, by
+`&&`, `==`, `+`, `*`, `**`) the order places at or above it, by
 `tokentype_for_plugop`'s `<=`, and `HIGH` above them all
-(`TestPlugopLevelBoundaries`); a reading it drops never reaches the
+(`TestPlugopLevelBoundaries`, on the chart's level order); a reading it drops never reaches the
 recognizer (`TestNarrowBeforeRecognition`). A kept operator's narrowed set
 is one the committed tables lack, so it takes an id from
 `recognize.NarrowedBase` (`recognize.SetID`), kept beside the tables value,
@@ -1831,17 +1861,18 @@ in perl and `($a lowop ($b or $c))` in recursive descent; and `==`'s level
 refused here and by perl (`%nonassoc`). All pinned in
 `TestLibraryOperatorsAsPerl`. shortcut: a class XS::Parse::Infix
 names and perl.h does not (`EQUALITY`, `RELATION`, `ISA`, `MATCHRE`, ...) is
-placed by its anchor's level the same way, which puts `RELATION`, `ISA` and
+placed by its level the same way, which puts `RELATION`, `ISA` and
 `MATCHRE` above `REL` (pinned in `TestPlugopLevelBoundaries`).
 
 `TestLibraryOperatorsLimits` pins three shortcuts, each accepting what perl -c
 refuses under an XS module registering My::Ops's operators.
-shortcut: scope is file-wide past the `use`, as `parse.LibraryOperators` is,
-where perl's `%^H` is lexical: `{ use My::Ops; } 1 plus 2;`,
+shortcut: an operator starts where its statement ends and does not end, where
+perl's `%^H` is lexical: `{ use My::Ops; } 1 plus 2;`,
 `sub f { use My::Ops; } 1 plus 2;`, `if (1) { use My::Ops; } 1 plus 2;` and
-`use My::Ops; { no My::Ops; 1 plus 2; }` are accepted, as "File-wide for now"
-(perigrin, 2026-11-10) has imports; upgrade when the export carries where each
-operator stops applying. shortcut: a word reads as a library operator only
+`use My::Ops; { no My::Ops; 1 plus 2; }` are accepted, since where a library
+operator or an import ends is not decided (K12; M1a §5.5 decides only where it
+starts); upgrade when the scope carries where each operator stops applying.
+shortcut: a word reads as a library operator only
 where an operator is expected, where toke.c's `yyl_keylookup` asks the plugin
 about every word: `use My::Ops; my $x = plus;`, `foo(plus);` and `print plus;`
 are accepted (whether XS::Parse::Infix checks `PL_expect` is not known).
@@ -2172,9 +2203,12 @@ An empty or comment-only file is recognized with no statements.
 
 `load` resolves a file's `use` statements to the declarations they import (M1a §5.4), for the caller to put in the
 chart's scope. The forest never loads a module (§5.5): no file under `forest` imports `load`, and `forest.Scope`
-stays what the caller hands it. Until the scope swap gives `forest.Scope` the chart's own types, the ratchet still
-builds the chart's scope from RD's `parse.Imports`, and a module the loader parses is given its own imports in RD's
-`parse.Import` type, filled from the loader's declarations; no RD parser function runs.
+stays what the caller hands it. `forest.Scope` holds the chart's own types (`forest.Import`,
+`forest.LibraryOperator`), each fact with its position and package (M1a §5.5). Until the ratchet's scope swap, the
+ratchet still builds the chart's scope from RD's `parse.Imports`, converted file-wide, and a module the loader
+parses is given its own imports file-wide too, filled from the loader's declarations at position 0 and keyed by name
+as RD keys them; no RD parser function runs. Each infix operator the loader places carries its level in the chart's
+order (`load.Operator.Level`, from `tpm.LibraryLevels`), as `grammar.LibraryTerminal` reads it.
 
 **Build, then load** (M1a residual A4; the split below is the orchestrator's call, recorded at this issue's
 refinement, not a ruling of perigrin's). `load.Build` lexes the file, recognizes it un-narrowed (no library operator
@@ -3234,11 +3268,12 @@ wrapper (perigrin, 2026-11-15: ORACLEGRADE grades in-process).
 - **Known limits**, each pinned in `TestOracleSubject`: a call whose prototype
   resolve cannot see (a word nothing declares included, since a module resolve
   cannot see may give it one) is `Unresolved` (`is_shared(@array)` under
-  `use threads::shared`); a file's own sub is read before a
+  `use threads::shared`); under RD's scope, whose imports the ratchet
+  converts at position 0, a file's own sub is read before a
   later `use` that imports one of the same name, so a call to it is decided on
   the file's declaration where perl applies the import's prototype
-  (`sub r {1} use R qw(r); r(@a);` under R's `\@` grades WRONG), since
-  `parse.Imports` keeps one entry per name with no position; code
+  (`sub r {1} use R qw(r); r(@a);` under R's `\@` grades WRONG), though
+  resolve takes whichever came last where the scope gives positions; code
   interpolated in a literal or heredoc body (`"@{[ \@a ]}"`, `/b${\ \@a}/`)
   is one token the forest does not read, so its statement hedges every marker,
   over the body's lines too, as recursive descent does; `parse.InterpolatesCode`
@@ -3264,7 +3299,8 @@ recursive descent, `parse.Session.ParseSourceFrom` searching the corpus's
 directories as perl was run (in-tree: Guacamole's stubs; T1: the file's own;
 perl.git: `t/`, the tree and `lib/`, as `internal/parse/cmd/subject` does).
 That tree gives recursive descent's answer, `parse.Sites` renumbered by
-`parse.PerlLines`, and the chart's scope, `parse.Imports`, for
+`parse.PerlLines`, and the chart's scope, `parse.Imports` and
+`parse.LibraryOperators` converted into `forest.Scope`'s types file-wide, for
 `forest.SubjectFacts`. `parseoracle.CompareFacts` grades each, and each of
 perl's sites is counted in the bucket `parseoracle.Result.SiteBuckets` gives it:
 
