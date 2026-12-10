@@ -56,19 +56,20 @@ type Operator struct {
 type Refusal struct{ Module, Reason string }
 
 // Result is what one Load found: the file's declarations, operators and unread imports in statement order, every
-// module read (in the order first read) and every module refused.
+// module read (in the order first read), every module refused and every BEGIN block of the file skipped.
 type Result struct {
 	Decls     []Decl
 	Operators []Operator
 	Unread    []Unread
 	Loaded    []string
 	Refused   []Refusal
+	Skipped   []Skipped
 }
 
-// Load resolves src's `use` statements, searching dirs in order for a module's source after the embedded `.tpm`
-// files.
+// Load builds src's forest and resolves its `use` statements and BEGIN blocks, read from it, searching dirs in order
+// for a module's source after the embedded `.tpm` files: Build(src).Load(dirs...).
 func Load(src []byte, dirs ...string) *Result {
-	return newSession(dirs, parse.DeclarationFile).load(src)
+	return Build(src).Load(dirs...)
 }
 
 // ModuleFacts are what the loader reads of one module, by name, searching dirs: from its `.tpm` or its source. ok is
@@ -91,14 +92,14 @@ type session struct {
 	res    *Result
 }
 
-// entry is one module: its facts once read (nil if not), why not, and, while it compiles, the file and the `use`
-// statement in it now being resolved.
+// entry is one module: its facts once read (nil if not), why not, and, while it compiles, the file and the first
+// token of the `use` statement or BEGIN block in it now being resolved.
 type entry struct {
 	facts     *Facts
 	reason    string
 	compiling *file
 	at        int
-	// scope is what the module's own use statements brought in, under which the chart parsed it.
+	// scope is what the module's own use statements and BEGIN blocks brought in, under which the chart parsed it.
 	scope *fileScope
 }
 
@@ -106,12 +107,13 @@ func newSession(dirs []string, decl func(string) ([]byte, bool)) *session {
 	return &session{dirs: dirs, decl: decl, read: map[string]*entry{}, res: &Result{}}
 }
 
-// load is Load's work: src's imports, as the top-level file's.
+// load is Load's work in this session: src built and loaded as the top-level file.
 func (s *session) load(src []byte) *Result {
-	f := scan(src)
-	sc := s.imports(f, "")
-	s.res.Decls, s.res.Operators, s.res.Unread = sc.decls, sc.ops, sc.unread
-	return s.res
+	tab, err := s.tables()
+	if err != nil {
+		return s.res
+	}
+	return s.loadFile(build(tab, src, false))
 }
 
 // tables are perly's tables as embedded at build, loaded once per process by recognize.Embedded.

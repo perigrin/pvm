@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/forest"
-	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/lexer"
 	"tamarou.com/pvm/internal/parse"
@@ -101,23 +100,30 @@ func (f *Facts) addXS(module string, subs map[string]string) {
 	}
 }
 
-// readSource is a module's facts from its source: its own imports loaded first, its forest built under them by
-// forest.Parse, and RD's moduleFacts read from the forest. A module the chart refuses is not read, and the reason
-// says where and why.
+// readSource is a module's facts from its source: its forest built first, narrowed to an empty scope, its use
+// statements and BEGIN blocks read from it and loaded, the forest resolved under them (forest.Resolve), RD's
+// moduleFacts read from it, and what its own top-level requires and imports define added. A module the chart refuses
+// is not read, and the reason says where and why.
 func (s *session) readSource(module string, f *file) (*Facts, string) {
 	tab, err := s.tables()
 	if err != nil {
 		return nil, err.Error()
 	}
-	sc := s.imports(f, module)
-	s.read[module].scope = sc
-	fo, ref := forest.Parse(tab, f.src, sc.scope())
-	if fo == nil {
+	b := build(tab, f.src, true)
+	refused := func(ref forest.Refusal) (*Facts, string) {
 		line := 1 + strings.Count(string(f.src[:min(ref.Byte, len(f.src))]), "\n")
 		return nil, fmt.Sprintf("the chart refuses %s: %s at line %d (byte %d)", module, ref.Reason, line, ref.Byte)
 	}
-	stream, _ := lex.Lex(f.src, tab.Tokens)
-	facts := readForest(tab, fo, stream, f)
+	if b.Forest == nil {
+		return refused(b.Refusal)
+	}
+	st := b.statements(f)
+	sc := s.imports(f, st, module)
+	s.read[module].scope = sc
+	if at := forest.Resolve(tab, b.Forest, b.Stream, f.src, sc.scope()); at >= 0 {
+		return refused(forest.Refusal{Byte: at, Reason: "scope"})
+	}
+	facts := readForest(tab, b.Forest, b.Stream, f)
 	if facts.uncertain != "" {
 		facts.Opaque = true
 	}
@@ -171,19 +177,6 @@ func (sc *fileScope) scope() forest.Scope {
 	return forest.Scope{Imports: imports}
 }
 
-// imports resolves each of f's `use` statements in order, as RD's resolveImports does, f being module's source (""
-// for the file Load reads).
-func (s *session) imports(f *file, module string) *fileScope {
-	sc := &fileScope{}
-	for i, u := range f.uses {
-		if module != "" {
-			s.read[module].at = i
-		}
-		s.use(sc, u)
-	}
-	return sc
-}
-
 // use applies one `use` statement.
 func (s *session) use(sc *fileScope, u use) {
 	at := func(name, proto string, known bool) Decl {
@@ -218,7 +211,7 @@ func (s *session) use(sc *fileScope, u use) {
 		}
 		return
 	case u.module == "if":
-		// shortcut: `use if` imports nothing, as RD assumes off its useIfPasses path; reading it is the next issue's.
+		s.useIf(sc, u)
 		return
 	}
 
@@ -227,7 +220,7 @@ func (s *session) use(sc *fileScope, u use) {
 	if e.compiling != nil {
 		// A cycle: the module is still compiling, its run-time @EXPORT not yet assigned, so nothing is imported, as
 		// perl 5.42.0's compile order answers it; its own import or a BEGIN block before this use may have run code.
-		if why := e.compiling.ranBefore(e.compiling.uses[e.at].at); why != "" && !quiet {
+		if why := e.compiling.ranBefore(e.at); why != "" && !quiet {
 			unread("", fmt.Sprintf("%s is still compiling, and %s before the use that re-enters it", u.module, why))
 		}
 		return

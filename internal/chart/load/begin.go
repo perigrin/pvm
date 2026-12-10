@@ -1,0 +1,718 @@
+// ABOUTME: Build, then load: a file's forest built before scope, its use statements and BEGIN blocks read from it.
+// ABOUTME: A BEGIN block's requires, imports and glob aliases apply at its end; a loaded file's own top-level ones apply to it.
+
+package load
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+
+	"tamarou.com/pvm/internal/chart/forest"
+	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/lex"
+	"tamarou.com/pvm/internal/chart/recognize"
+	"tamarou.com/pvm/internal/chart/tpm"
+	"tamarou.com/pvm/internal/lexer"
+	"tamarou.com/pvm/internal/parse"
+)
+
+// File is a file's forest built before any scope (M1a residual A4): lexed, recognized un-narrowed, since no library
+// operator is in scope until its use statements load, and built. Forest is nil where the chart refuses the file, and
+// Refusal says where and why. Parsing the file under the scope Load gives, narrowed to its library operators, is the
+// caller's (forest.Parse).
+type File struct {
+	Forest  *forest.Forest
+	Stream  *lex.Stream
+	Refusal forest.Refusal
+	src     []byte
+	tab     *grammar.Tables
+}
+
+// Build builds src's forest with perly's embedded tables, before loading anything.
+func Build(src []byte) *File {
+	tab, err := recognize.Embedded()
+	if err != nil {
+		return &File{src: src, Refusal: forest.Refusal{Reason: err.Error()}}
+	}
+	return build(tab, src, false)
+}
+
+// build is src's forest over tab: un-narrowed, or, where narrowed, narrowed to an empty scope, which is all the scope
+// of a module the loader parses holds.
+func build(tab *grammar.Tables, src []byte, narrowed bool) *File {
+	out := &File{src: src, tab: tab}
+	r := recognize.New(tab, recognize.Options{})
+	if err := r.Err(); err != nil {
+		out.Refusal = forest.Refusal{Reason: err.Error()}
+		return out
+	}
+	s, unmapped := lex.Lex(src, tab.Tokens)
+	out.Stream = s
+	l := lex.Linear(s)
+	if narrowed {
+		l = forest.Narrow(tab, s, src, forest.Scope{})
+		narrowed = slices.ContainsFunc(l.Edges, func(e lex.Edge) bool {
+			return e.Token.TerminalSet != s.Tokens[e.From].TerminalSet
+		})
+	}
+	c, err := recognize.Recognize(r, l)
+	switch {
+	case err != nil:
+		out.Refusal = forest.Refusal{Reason: err.Error()}
+	case !c.Accepted():
+		out.Refusal = forest.ChartRefusal(tab, r, c, s, l, len(src), unmapped, narrowed)
+	default:
+		out.Forest = forest.Build(tab, c, l)
+	}
+	return out
+}
+
+// Load resolves the file's use statements and BEGIN blocks, read from its forest, searching dirs in order for a
+// module's source after the embedded `.tpm` files. A file the chart refuses loads nothing.
+func (f *File) Load(dirs ...string) *Result {
+	return newSession(dirs, parse.DeclarationFile).loadFile(f)
+}
+
+// loadFile is Load's work: the file's statements, as the top-level file's.
+func (s *session) loadFile(b *File) *Result {
+	if b.Forest == nil {
+		return s.res
+	}
+	f := scan(b.src)
+	st := b.statements(f)
+	sc := s.imports(f, st, "")
+	s.res.Decls, s.res.Operators, s.res.Unread = sc.decls, sc.ops, sc.unread
+	for _, blk := range st.begins {
+		if len(blk.skip) > 0 {
+			s.res.Skipped = append(s.res.Skipped, Skipped{Line: blk.line, Pos: blk.end, Package: blk.pkg, Reason: strings.Join(blk.skip, "; ")})
+		}
+	}
+	return s.res
+}
+
+// Skipped is a BEGIN block whose effects were not read (residual F7): its line, the byte it ends at, the package in
+// force there, and why.
+type Skipped struct {
+	Line    int
+	Pos     int
+	Package string
+	Reason  string
+}
+
+// effectKind is what one statement of a BEGIN block, or of a loaded file's top level, does.
+type effectKind int
+
+const (
+	requireEffect effectKind = iota + 1 // require 'FILE.pl'
+	importEffect                        // CLASS->import(LIST)
+	globEffect                          // *name = TARGET
+)
+
+// effect is one statement's effect: the file a require reads, the class and list an import gives, or the name a glob
+// assignment declares and the sub it aliases ("" for none read), "-" for a variable's reference.
+type effect struct {
+	kind         effectKind
+	path         string
+	class        string
+	list         []item
+	listGiven    bool
+	name, target string
+	end          int // the byte its statement ends at, for a loaded file's top level
+}
+
+// beginBlock is one BEGIN block: its first token's index among the scanner's tokens, the byte after its }, its line,
+// the package in force, the effects read in order and why any were not.
+type beginBlock struct {
+	at, end, line int
+	pkg           string
+	effects       []effect
+	skip          []string
+}
+
+// statements are a file's use statements (the scanner's, as the forest holds them), its BEGIN blocks, its named subs
+// with their positions, for a glob alias's target, and its top-level effects.
+type statements struct {
+	begins []beginBlock
+	subs   []fileSub
+}
+
+// fileSub is a named sub the file declares: its qualified name, prototype and the byte its statement starts at.
+type fileSub struct {
+	name, proto string
+	at          int
+}
+
+// statements reads f's use statements and BEGIN blocks from the forest: it keeps the scanner's uses that the forest
+// holds as use statements, and reads each BEGIN block's statements as statements.
+func (b *File) statements(f *file) *statements {
+	tab, fo := b.tab, b.Forest
+	id := func(name string) int32 { return int32(sym(tab, name)) }
+	barestmt, utilize, subStmt, sigStmt := id("barestmt"), id("bare_statement_utilize"), id("bare_statement_sub_traditional"), id("bare_statement_sub_signature")
+	r := &forestReader{tab: tab, f: fo, s: b.Stream, src: b.src, file: f, facts: &Facts{Protos: map[string]string{}}}
+	r.must = mandatory(fo, func(sym int32) bool { return sym == subStmt || sym == sigStmt })
+	r.layout()
+
+	// scan's token index by byte, and the package in force at each.
+	index := map[int]int{}
+	for k, t := range f.toks {
+		index[t.start] = k
+	}
+	pkgs := f.packages()
+	pkgAt := func(k int) string {
+		if j, ok := index[r.tok(k).Start]; ok {
+			return pkgs[j]
+		}
+		return "main"
+	}
+
+	st := &statements{}
+	uses := map[int]bool{}
+	var begins []int32
+	seen := make([]bool, len(fo.Nodes))
+	seen[fo.Root] = true
+	for work := []int32{fo.Root}; len(work) > 0; {
+		n := work[len(work)-1]
+		work = work[:len(work)-1]
+		switch nd := fo.Nodes[n]; nd.Sym {
+		case utilize:
+			uses[r.tok(int(nd.From)).Start] = true
+		case subStmt, sigStmt:
+			if r.isPhaser(int(nd.From), "BEGIN") {
+				begins = append(begins, n)
+			} else if name, proto, ok := r.namedSub(n); ok {
+				if !strings.Contains(name, "::") {
+					name = pkgAt(int(nd.From)) + "::" + name
+				}
+				st.subs = append(st.subs, fileSub{name, proto, r.tok(int(nd.From)).Start})
+			}
+		}
+		for x := fo.Nodes[n].Alt; x != 0; x = fo.Alts[x].Next {
+			for _, k := range [2]int32{fo.Alts[x].Left, fo.Alts[x].Right} {
+				if k != 0 && !seen[k] {
+					seen[k] = true
+					work = append(work, k)
+				}
+			}
+		}
+	}
+	f.uses = slices.DeleteFunc(f.uses, func(u use) bool { return !uses[f.toks[u.at].start] })
+	slices.SortFunc(begins, func(a, c int32) int { return int(fo.Nodes[a].From - fo.Nodes[c].From) })
+	// `sub BEGIN {...}` is a traditional and a signature sub statement over one span: one block
+	begins = slices.CompactFunc(begins, func(a, c int32) bool {
+		return fo.Nodes[a].From == fo.Nodes[c].From && fo.Nodes[a].To == fo.Nodes[c].To
+	})
+	slices.SortFunc(st.subs, func(a, c fileSub) int { return a.at - c.at })
+
+	sr := &stmtReader{r: r, barestmt: barestmt, kinds: map[int32]string{}}
+	for _, name := range []string{"bare_statement_block", "bare_statement_expression", "bare_statement_package_definition",
+		"bare_statement_sub_traditional", "bare_statement_sub_signature", "bare_statement_utilize", "bare_statement_null",
+		"bare_statement_package_declaration", "bare_statement_phaser", "bare_statement_format", "bare_statement_class_declaration",
+		"bare_statement_class_definition", "bare_statement_field_declaration", "bare_statement_yadayada"} {
+		sr.kinds[id(name)] = name
+	}
+	spans := map[int64]bool{}
+	for _, n := range begins {
+		spans[span(fo, n)] = true
+	}
+	sure := certain(fo, fo.Root, func(n int32) bool {
+		return (fo.Nodes[n].Sym == subStmt || fo.Nodes[n].Sym == sigStmt) && spans[span(fo, n)]
+	})
+	for _, n := range begins {
+		nd := fo.Nodes[n]
+		blk := beginBlock{end: r.tok(int(nd.To) - 1).End, line: r.line(int(nd.From)), pkg: pkgAt(int(nd.From))}
+		if j, ok := index[r.tok(int(nd.From)).Start]; ok {
+			blk.at = j
+		}
+		if !sure[span(fo, n)] {
+			blk.skip = []string{"the block reads more than one way"}
+		} else {
+			blk.effects, blk.skip = sr.read(n, true)
+		}
+		st.begins = append(st.begins, blk)
+	}
+	return st
+}
+
+// isPhaser is whether a sub statement starting at token k is the phaser word's block, `word {` or `sub word {`.
+func (r *forestReader) isPhaser(k int, word string) bool {
+	if r.text(k) == "sub" {
+		k++
+	}
+	return r.text(k) == word && r.text(k+1) == "{"
+}
+
+// namedSub is a sub statement's name and prototype, as readForest reads one; ok is false for a lexical sub or none.
+func (r *forestReader) namedSub(n int32) (name, proto string, ok bool) {
+	if t := r.text(int(r.f.Nodes[n].From)); t == "my" || t == "state" {
+		return "", "", false
+	}
+	r.facts = &Facts{Protos: map[string]string{}, uncertain: "-"}
+	r.sub(n)
+	for name, proto := range r.facts.Protos {
+		return name, proto, true
+	}
+	return "", "", false
+}
+
+// stmtReader reads the statements of a BEGIN block, or of a file's top level, as statements.
+type stmtReader struct {
+	r        *forestReader
+	barestmt int32
+	kinds    map[int32]string
+}
+
+// read is the effects of the statements under node n, in source order, and why any were not read. In a BEGIN block
+// (begin) a statement that may define names unread is a reason; at a loaded file's top level it is passed over, and
+// glob assignments are readForest's.
+func (sr *stmtReader) read(n int32, begin bool) (effects []effect, skip []string) {
+	fo := sr.r.f
+	sure := certain(fo, n, func(m int32) bool { return fo.Nodes[m].Sym == sr.barestmt && sr.r.hasEffectHead(int(fo.Nodes[m].From)) })
+	var stmts []int32
+	seen := map[int32]bool{n: true}
+	for work := []int32{n}; len(work) > 0; {
+		m := work[len(work)-1]
+		work = work[:len(work)-1]
+		if fo.Nodes[m].Sym == sr.barestmt {
+			stmts = append(stmts, m)
+			continue
+		}
+		for x := fo.Nodes[m].Alt; x != 0; x = fo.Alts[x].Next {
+			for _, k := range [2]int32{fo.Alts[x].Left, fo.Alts[x].Right} {
+				if k != 0 && !seen[k] {
+					seen[k] = true
+					work = append(work, k)
+				}
+			}
+		}
+	}
+	slices.SortFunc(stmts, func(a, b int32) int { return int(fo.Nodes[a].From - fo.Nodes[b].From) })
+	for _, m := range stmts {
+		e, why, inner := sr.statement(m, begin)
+		if inner >= 0 {
+			// shortcut: a bare block's statements are judged certain within the block, not within the whole; upgrade
+			// if a bare block in a BEGIN block is found read two ways.
+			es, ws := sr.read(inner, begin)
+			effects, skip = append(effects, es...), append(skip, ws...)
+			continue
+		}
+		if why == "" && e != nil && !sure[span(fo, m)] {
+			why = "line " + strconv.Itoa(sr.r.line(int(fo.Nodes[m].From))) + " reads more than one way"
+			e = nil
+		}
+		if why != "" && begin {
+			skip = append(skip, why)
+		}
+		if e != nil && (begin || e.kind != globEffect) {
+			effects = append(effects, *e)
+		}
+	}
+	return effects, skip
+}
+
+// statement reads one statement node: its effect, why it was not read, or the node whose statements are opened in
+// its place (a bare block, or at the top level a package block; -1 for none).
+func (sr *stmtReader) statement(m int32, begin bool) (e *effect, why string, inner int32) {
+	r, fo := sr.r, sr.r.f
+	var kind string
+	var child int32
+	for x := fo.Nodes[m].Alt; x != 0; x = fo.Alts[x].Next {
+		if k := fo.Alts[x].Right; k != 0 {
+			if name, ok := sr.kinds[fo.Nodes[k].Sym]; ok || kind == "" {
+				kind, child = name, k
+			}
+		}
+	}
+	from, to := int(fo.Nodes[m].From), int(fo.Nodes[m].To)
+	line := strconv.Itoa(r.line(from))
+	switch kind {
+	case "bare_statement_block":
+		return nil, "", child
+	case "bare_statement_package_definition":
+		if !begin {
+			return nil, "", child
+		}
+	case "bare_statement_expression":
+		return sr.expression(from, to, begin, line)
+	case "bare_statement_sub_traditional", "bare_statement_sub_signature", "bare_statement_utilize", "bare_statement_null",
+		"bare_statement_package_declaration", "bare_statement_phaser", "bare_statement_format", "bare_statement_yadayada",
+		"bare_statement_class_declaration", "bare_statement_field_declaration":
+		// a sub's body does not run, a BEGIN block is read as its own, a use is the scanner's
+		return nil, "", -1
+	}
+	if what := r.mayDefine(from, to); what != "" {
+		return nil, "line " + line + ": " + what + " under " + r.text(from), -1
+	}
+	return nil, "", -1
+}
+
+// expression reads an expression statement over tokens from to to.
+func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect, string, int32) {
+	r := sr.r
+	end := r.tok(to - 1).End
+	if r.text(to-1) == ";" {
+		to--
+	}
+	guarded := ""
+	for k, depth := from, 0; k < to; k++ {
+		switch t := r.text(k); {
+		case r.tok(k).Kind == lexer.Operator && (t == "(" || t == "[" || t == "{"):
+			depth++
+		case r.tok(k).Kind == lexer.CloseBracket:
+			depth--
+		case depth == 0 && k > from && r.tok(k).Kind == lexer.Word && statementModifiers[t]:
+			guarded = t
+		}
+	}
+	at := func(why string) string { return "line " + line + ": " + why }
+	head := r.text(from)
+	switch {
+	case head == "require" && from+1 < to:
+		if guarded != "" {
+			return nil, at("a require guarded by " + guarded), -1
+		}
+		arg := r.tok(from + 1)
+		if from+2 < to && r.text(from+2) != "or" && r.text(from+2) != "||" {
+			return nil, at("a require of a computed name"), -1
+		}
+		switch arg.Kind {
+		case lexer.Word:
+			return nil, "", -1 // require MODULE imports nothing
+		case lexer.Quote:
+			it := quoteItem(r.text(from + 1))
+			if it.kind != str || r.text(from + 1)[0] == '"' && strings.ContainsAny(it.str, "$@") {
+				return nil, at("a require of a computed name"), -1
+			}
+			if !isRequiredPath(it.str) {
+				return nil, "", -1
+			}
+			return &effect{kind: requireEffect, path: it.str, end: end}, "", -1
+		}
+		return nil, at("a require of a computed name"), -1
+	case from+2 < to && r.tok(from).Kind == lexer.Word && r.text(from+1) == "->" && (r.text(from+2) == "import" || r.text(from+2) == "unimport"):
+		switch {
+		case guarded != "":
+			return nil, at("an import guarded by " + guarded), -1
+		case r.text(from+2) == "unimport":
+			return nil, at("an unimport"), -1
+		case strings.HasPrefix(head, "__"):
+			return nil, at("an import on a computed class"), -1
+		}
+		e := &effect{kind: importEffect, class: strings.TrimSuffix(head, "::"), end: end}
+		switch rest := r.toks(from+3, to); {
+		case len(rest) == 0:
+		case rest[0].text == "(" && matched(rest) && rest[len(rest)-1].text == ")":
+			e.listGiven = true
+			if e.list = items(rest[1 : len(rest)-1]); len(e.list) == 0 {
+				e.list = []item{{kind: paren}}
+			}
+		default:
+			return nil, at("an import with a computed list"), -1
+		}
+		return e, "", -1
+	case head == "*" && from+2 < to && r.tok(from+1).Kind == lexer.Word && r.text(from+2) == "=":
+		if guarded != "" {
+			return nil, at("a glob assignment guarded by " + guarded), -1
+		}
+		e := &effect{kind: globEffect, name: r.text(from + 1), end: end}
+		rhs := r.toks(from+3, to)
+		switch {
+		case isVariableRef(rhs):
+			e.target = "-"
+		case len(rhs) == 3 && rhs[0].text == "\\" && rhs[1].text == "&" && rhs[2].kind == lexer.Word,
+			len(rhs) == 2 && rhs[0].text == "*" && rhs[1].kind == lexer.Word:
+			e.target = rhs[len(rhs)-1].text
+		}
+		return e, "", -1
+	case head == "local":
+		// perl restores a local glob when the BEGIN block ends (RD's noteBeginEffects)
+		return nil, "", -1
+	}
+	if what := r.mayDefine(from, to); what != "" {
+		return nil, at(what), -1
+	}
+	return nil, "", -1
+}
+
+// statementModifiers are the words that guard an expression statement's run.
+var statementModifiers = map[string]bool{"if": true, "unless": true, "while": true, "until": true, "for": true, "foreach": true, "when": true}
+
+// mayDefine says what among tokens from to to may define names the loader does not read: a require or an import not
+// its statement's own (guarded by a logical operator, a block or an eval), a string eval, a do FILE or a computed
+// glob. "" for none.
+func (r *forestReader) mayDefine(from, to int) string {
+	for k := from; k < to; k++ {
+		t, next := r.text(k), r.text(k+1)
+		word := r.tok(k).Kind == lexer.Word && r.text(k-1) != "->" && next != "=>"
+		switch {
+		case word && t == "eval" && next != "{":
+			return "a string eval"
+		case word && t == "do" && next != "{":
+			return "a do FILE"
+		case t == "*" && next == "{":
+			return "a computed glob"
+		}
+	}
+	for k := from; k < to; k++ {
+		t := r.text(k)
+		switch {
+		case r.tok(k).Kind == lexer.Word && t == "require" && r.text(k-1) != "->" && r.text(k+1) != "=>":
+			return "a require not its statement's own"
+		case t == "->" && (r.text(k+1) == "import" || r.text(k+1) == "unimport"):
+			return "an " + r.text(k+1) + " not its statement's own"
+		}
+	}
+	return ""
+}
+
+// imports resolves f's use statements and BEGIN blocks in order, f being module's source ("" for the file Load
+// reads).
+func (s *session) imports(f *file, st *statements, module string) *fileScope {
+	sc := &fileScope{}
+	u, b := 0, 0
+	for u < len(f.uses) || b < len(st.begins) {
+		if b >= len(st.begins) || u < len(f.uses) && f.uses[u].at < st.begins[b].at {
+			if module != "" {
+				s.read[module].at = f.uses[u].at
+			}
+			s.use(sc, f.uses[u])
+			u++
+			continue
+		}
+		if module != "" {
+			s.read[module].at = st.begins[b].at
+		}
+		s.begin(sc, st, st.begins[b], module)
+		b++
+	}
+	return sc
+}
+
+// begin applies one BEGIN block's effects at its end, in the package in force there; a block not read in full is
+// unread from its end.
+func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module string) {
+	for _, e := range blk.effects {
+		switch e.kind {
+		case requireEffect:
+			s.require(sc, e.path, blk.end, blk.pkg)
+		case importEffect:
+			s.use(sc, use{module: e.class, list: e.list, listGiven: e.listGiven, end: blk.end, pkg: blk.pkg, at: blk.at})
+		case globEffect:
+			s.glob(sc, st, e, blk)
+		}
+	}
+	if len(blk.skip) > 0 {
+		sc.unread = append(sc.unread, Unread{Module: "BEGIN", Pos: blk.end, Package: blk.pkg,
+			Reason: fmt.Sprintf("the BEGIN block at line %d is not read: %s", blk.line, strings.Join(blk.skip, "; "))})
+	}
+}
+
+// require declares what a required `.pl` file defines, into the package in force at pos: each sub with its prototype
+// and each glob it assigns, prototype unknown. A file not read is unread with the reason; one still compiling, as
+// perl's %INC answers it, gives nothing.
+func (s *session) require(sc *fileScope, path string, pos int, pkg string) {
+	unread := func(name, reason string) {
+		sc.unread = append(sc.unread, Unread{Module: path, Name: name, Pos: pos, Package: pkg, Reason: reason})
+	}
+	e := s.module(path)
+	switch {
+	case e.compiling != nil:
+		return
+	case e.facts == nil:
+		unread("", e.reason)
+		return
+	case e.facts.Opaque:
+		unread("", path+" "+e.facts.uncertain)
+		return
+	}
+	for _, name := range slices.Sorted(maps.Keys(e.facts.Protos)) {
+		sc.decls = append(sc.decls, Decl{Name: name, Prototype: e.facts.Protos[name], PrototypeKnown: true, Module: path, Pos: pos, Package: pkg})
+	}
+	for _, name := range e.facts.Globs {
+		if _, ok := e.facts.Protos[name]; !ok {
+			sc.decls = append(sc.decls, Decl{Name: name, Module: path, Pos: pos, Package: pkg})
+			unread(name, path+" assigns "+name+" as a glob, whose prototype is not read")
+		}
+	}
+	if e.facts.Dynamic {
+		unread("", path+" may define subs that no list shows (its own import, a base's, or a computed glob)")
+	}
+}
+
+// glob declares a BEGIN block's `*name = \&target` with the target's prototype where it is CORE's, an import in
+// scope or a sub the file declares before the block, and unknown otherwise; `*name = \$var` declares nothing.
+func (s *session) glob(sc *fileScope, st *statements, e effect, blk beginBlock) {
+	if e.target == "-" {
+		return
+	}
+	d := Decl{Name: e.name, Module: "BEGIN", Pos: blk.end, Package: blk.pkg}
+	if e.target != "" {
+		d.Prototype, d.PrototypeKnown = s.prototypeOf(sc, st, e.target, blk)
+	}
+	sc.decls = append(sc.decls, d)
+	if !d.PrototypeKnown {
+		sc.unread = append(sc.unread, Unread{Module: "BEGIN", Name: e.name, Pos: blk.end, Package: blk.pkg,
+			Reason: fmt.Sprintf("the BEGIN block at line %d assigns %s a sub whose prototype is not read", blk.line, e.name)})
+	}
+}
+
+// prototypeOf is a glob alias target's prototype, as RD's aliasTarget finds it: CORE's, an import in scope at the
+// block, or a sub the file declares before it.
+func (s *session) prototypeOf(sc *fileScope, st *statements, target string, blk beginBlock) (string, bool) {
+	if name, ok := strings.CutPrefix(target, "CORE::"); ok {
+		if core := s.coreProtos(); core != nil {
+			proto, known := core[name]
+			return proto, known
+		}
+		return "", false
+	}
+	qualified := target
+	if !strings.Contains(target, "::") {
+		qualified = blk.pkg + "::" + target
+	}
+	for i := len(sc.decls) - 1; i >= 0; i-- {
+		d := sc.decls[i]
+		key := d.Name
+		if !strings.Contains(key, "::") {
+			key = d.Package + "::" + key
+		}
+		if d.Lexical && d.Name == target || key == qualified {
+			return d.Prototype, d.PrototypeKnown
+		}
+	}
+	for i := len(st.subs) - 1; i >= 0; i-- {
+		if sub := st.subs[i]; sub.at < blk.end && sub.name == qualified {
+			return sub.proto, true
+		}
+	}
+	return "", false
+}
+
+// coreProtos are CORE.tpm's prototypes, nil where it is not read.
+func (s *session) coreProtos() map[string]string {
+	src, ok := s.decl("CORE")
+	if !ok {
+		return nil
+	}
+	f, err := tpm.ReadFacts(src)
+	if err != nil || f.Packages["CORE"] == nil {
+		return nil
+	}
+	return f.Packages["CORE"].Protos
+}
+
+// useIf applies `use if COND, MODULE => LIST`: `use MODULE LIST` where COND is a literal perl holds true, nothing
+// where it holds one false, and unread where COND is not known statically.
+func (s *session) useIf(sc *fileScope, u use) {
+	its := u.list
+	if len(its) < 2 {
+		return
+	}
+	target, ok := constantName(its[1])
+	if !ok {
+		sc.unread = append(sc.unread, Unread{Module: "if", Pos: u.end, Package: u.pkg, Reason: "use if's module is computed"})
+		return
+	}
+	switch truth(its[0]) {
+	case "false":
+		return
+	case "true":
+		rest := its[2:]
+		s.use(sc, use{module: target, list: rest, listGiven: len(rest) > 0, end: u.end, pkg: u.pkg, at: u.at})
+	default:
+		sc.unread = append(sc.unread, Unread{Module: target, Pos: u.end, Package: u.pkg, Reason: "use if's condition is not known statically"})
+	}
+}
+
+// truth is a use if condition's truth where it is a literal number or a quoted string with nothing to interpolate:
+// "true", "false", or "" where it is not known statically. perl holds 0, "" and "0" false, and "0.0" true.
+func truth(it item) string {
+	if len(it.toks) != 1 {
+		return ""
+	}
+	t := it.toks[0]
+	switch t.kind {
+	case lexer.Number:
+		v, err := strconv.ParseFloat(strings.ReplaceAll(t.text, "_", ""), 64)
+		if err != nil {
+			if n, err := strconv.ParseInt(strings.ReplaceAll(t.text, "_", ""), 0, 64); err == nil {
+				v = float64(n)
+			} else {
+				return ""
+			}
+		}
+		if v == 0 {
+			return "false"
+		}
+		return "true"
+	case lexer.Quote:
+		q := quoteItem(t.text)
+		if q.kind != str || t.text[0] == '"' && strings.ContainsAny(q.str, "$@\\") {
+			return ""
+		}
+		if q.str == "" || q.str == "0" {
+			return "false"
+		}
+		return "true"
+	}
+	return ""
+}
+
+// hasEffectHead is whether the statement at token k begins as one with an effect does: `require`, `CLASS->import` or
+// `*name =`.
+func (r *forestReader) hasEffectHead(k int) bool {
+	return r.text(k) == "require" || r.text(k) == "*" ||
+		r.tok(k).Kind == lexer.Word && r.text(k+1) == "->" && (r.text(k+2) == "import" || r.text(k+2) == "unimport")
+}
+
+// span is a node's span as one key, so the two readings of `sub BEGIN {...}`, a traditional and a signature sub
+// statement, are one.
+func span(fo *forest.Forest, n int32) int64 {
+	return int64(fo.Nodes[n].From)<<32 | int64(fo.Nodes[n].To)
+}
+
+// certain is the spans of the nodes keep marks that are in every reading of the forest under root: a node's set is
+// its own span where kept, with the intersection over its alternatives of the union of its children's sets. Unlike
+// mandatory, it holds a statement every reading has though readings divide the statements before it differently.
+func certain(fo *forest.Forest, root int32, keep func(int32) bool) map[int64]bool {
+	memo := map[int32][]int64{}
+	done := map[int32]bool{}
+	var sets func(n int32) []int64
+	sets = func(n int32) []int64 {
+		if done[n] {
+			return memo[n]
+		}
+		done[n] = true
+		var out []int64
+		first := true
+		for x := fo.Nodes[n].Alt; x != 0; x = fo.Alts[x].Next {
+			var u []int64
+			for _, k := range [2]int32{fo.Alts[x].Left, fo.Alts[x].Right} {
+				if k != 0 {
+					u = append(u, sets(k)...)
+				}
+			}
+			slices.Sort(u)
+			u = slices.Compact(u)
+			if first {
+				out, first = u, false
+				continue
+			}
+			out = slices.DeleteFunc(out, func(v int64) bool { _, ok := slices.BinarySearch(u, v); return !ok })
+		}
+		if keep(n) {
+			if i, ok := slices.BinarySearch(out, span(fo, n)); !ok {
+				out = slices.Insert(slices.Clone(out), i, span(fo, n))
+			}
+		}
+		memo[n] = out
+		return out
+	}
+	got := map[int64]bool{}
+	for _, v := range sets(root) {
+		got[v] = true
+	}
+	return got
+}

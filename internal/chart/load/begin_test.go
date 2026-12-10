@@ -1,0 +1,223 @@
+// ABOUTME: The loader's compile-time effects: BEGIN blocks, use if, and a loaded file's own top-level requires.
+// ABOUTME: Each perl reading is observed on perl 5.42.0 with perl -MO=Deparse,-p, the one-liner kept in the test's comment.
+
+package load
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+// helper is a required file as perl's suite writes one: no package, a plain sub and a prototyped one.
+const helper = "sub foo { 1 }\nsub bar ($) { 1 }\n1;\n"
+
+// endOf is the byte after the first occurrence of s in src.
+func endOf(t *testing.T, src, s string) int {
+	t.Helper()
+	i := strings.Index(src, s)
+	if i < 0 {
+		t.Fatalf("%q not in %q", s, src)
+	}
+	return i + len(s)
+}
+
+// TestLoaderBeginRequireAppliesAtBlockEnd: `BEGIN { require './t.pl' }` declares t.pl's subs, with their prototypes,
+// from the block's }, in the package in force. perl 5.42.0, t.pl declaring `sub foo`: `perl -MO=Deparse,-p -e '$y =
+// foo / 25 ; # /; 1' -e 'BEGIN { require "./t.pl" } $x = foo / 25 ; # /; 1'` reads `('foo' / 25)` before the block
+// and `foo(/ 25 ; # /)` after it.
+func TestLoaderBeginRequireAppliesAtBlockEnd(t *testing.T) {
+	dir := modules(t, map[string]string{"t.pl": helper})
+	src := "package P;\nfoo(1);\nBEGIN { require './t.pl' }\nfoo(2);\n"
+	res := Load([]byte(src), dir)
+	wantProto(t, res, "foo", "")
+	wantProto(t, res, "bar", "($)")
+	end := endOf(t, src, "BEGIN { require './t.pl' }")
+	for _, name := range []string{"foo", "bar"} {
+		if d := only(t, res, name); d.Pos != end || d.Package != "P" || d.Module != "./t.pl" {
+			t.Errorf("%s: at %d in %s from %q, want %d in P from ./t.pl", name, d.Pos, d.Package, d.Module, end)
+		}
+	}
+	if len(res.Unread) != 0 || len(res.Skipped) != 0 {
+		t.Errorf("unread %+v, skipped %+v; want none", res.Unread, res.Skipped)
+	}
+}
+
+// TestLoaderBeginRequireNotBeforeBlockEnd: the fact does not reach a call before the block or inside it: its position
+// is the block's }, past both. perl 5.42.0: `perl -MO=Deparse,-p -e 'BEGIN { $x = foo / 25 ; # /; 1' -e ' require
+// "./t.pl" }'` reads `($x = ('foo' / 25))` inside the block, before and after the require alike.
+func TestLoaderBeginRequireNotBeforeBlockEnd(t *testing.T) {
+	dir := modules(t, map[string]string{"t.pl": helper})
+	src := "foo(1);\nBEGIN { foo(2); require './t.pl'; foo(3) }\nfoo(4);\n"
+	res := Load([]byte(src), dir)
+	d := only(t, res, "foo")
+	for _, call := range []string{"foo(1)", "foo(2)", "foo(3)"} {
+		if at := strings.Index(src, call); d.Pos <= at {
+			t.Errorf("foo applies from %d, at or before %s at %d", d.Pos, call, at)
+		}
+	}
+	if at := strings.Index(src, "foo(4)"); d.Pos > at || d.Pos != endOf(t, src, "foo(3) }") {
+		t.Errorf("foo applies from %d, want the block's end, before foo(4) at %d", d.Pos, at)
+	}
+}
+
+// TestLoaderRuntimeRequireGivesNothing: a top-level `require './t.pl';` in the parsed file gives nothing, and the file
+// is not read. perl 5.42.0: `perl -MO=Deparse,-p -e 'require "./t.pl"; $x = foo / 25 ; # /; 1'` reads `($x = ('foo' /
+// 25))`.
+func TestLoaderRuntimeRequireGivesNothing(t *testing.T) {
+	dir := modules(t, map[string]string{"t.pl": helper})
+	res := Load([]byte("require './t.pl';\nfoo(1);\n{ require './t.pl'; }\n"), dir)
+	if len(res.Decls) != 0 || len(res.Unread) != 0 || slices.Contains(res.Loaded, "./t.pl") {
+		t.Errorf("a run-time require: decls %+v, unread %+v, loaded %v; want nothing", res.Decls, res.Unread, res.Loaded)
+	}
+}
+
+// TestLoaderRequireInSubOrEvalGivesNothing: a require in a sub body or a string eval in the parsed file gives nothing,
+// and a sub declared in a BEGIN block does not run there. perl 5.42.0: `perl -MO=Deparse,-p -e 'sub g { require
+// "./t.pl" } eval q{require "./t.pl"}; $x = foo / 25 ; # /; 1'` reads `($x = ('foo' / 25))`.
+func TestLoaderRequireInSubOrEvalGivesNothing(t *testing.T) {
+	dir := modules(t, map[string]string{"t.pl": helper})
+	res := Load([]byte("sub g { require './t.pl' }\neval q{require './t.pl'};\nBEGIN { sub h { require './t.pl' } }\nfoo(1);\n"), dir)
+	if len(res.Decls) != 0 || len(res.Unread) != 0 || len(res.Skipped) != 0 || slices.Contains(res.Loaded, "./t.pl") {
+		t.Errorf("decls %+v, unread %+v, skipped %+v, loaded %v; want nothing", res.Decls, res.Unread, res.Skipped, res.Loaded)
+	}
+}
+
+// TestLoaderGuardedBeginRequireIsUnknown: a require guarded in a BEGIN block, by a modifier, a block or an eval, is
+// not read: the block is skipped with the reason and unread from its end, so a word after it cannot be known (residual
+// G3). perl 5.42.0: `perl -MO=Deparse,-p -e 'BEGIN { require "./t.pl" if $ENV{NOPE} } $x = foo / 25 ; # /; 1'` reads
+// `($x = ('foo' / 25))`, the BEGIN block deparsing as `($ENV{'NOPE'} and (require './t.pl'))`.
+func TestLoaderGuardedBeginRequireIsUnknown(t *testing.T) {
+	dir := modules(t, map[string]string{"t.pl": helper})
+	for src, why := range map[string]string{
+		"BEGIN { require './t.pl' if $ENV{NOPE} }\n":            "guarded by if",
+		"BEGIN { unless ($x) { require './t.pl' } }\n":          "under unless",
+		"BEGIN { eval { require './t.pl'; 1 } or die; }\n":      "not its statement's own",
+		"BEGIN { $ENV{NOPE} and require './t.pl'; }\n":          "not its statement's own",
+		"BEGIN { Foo->import(1) if $x }\n":                      "guarded by if",
+		"BEGIN { eval 'sub foo {1}'; }\n":                       "a string eval",
+		"BEGIN { do './t.pl'; }\n":                              "a do FILE",
+		"BEGIN { no strict 'refs'; *{'main::foo'} = sub {} }\n": "a computed glob",
+	} {
+		res := Load([]byte(src+"foo(1);\n"), dir)
+		end := endOf(t, src, "}\n") - 1
+		u := unread(res, "BEGIN")
+		if len(res.Decls) != 0 || len(u) != 1 || u[0].Pos != end || !strings.Contains(u[0].Reason, why) {
+			t.Errorf("%q: decls %+v, unread %+v; want it unread from %d saying %q", src, res.Decls, res.Unread, end, why)
+		}
+		if len(res.Skipped) != 1 || res.Skipped[0].Line != 1 || !strings.Contains(res.Skipped[0].Reason, why) {
+			t.Errorf("%q: skipped %+v, want the block at line 1 saying %q", src, res.Skipped, why)
+		}
+	}
+}
+
+// TestLoaderBeginRequireMissingFileUnread: a BEGIN block's require of a file not found is unread with the reason,
+// never a name with no prototype. (perl 5.42.0 dies at `Can't locate`; the loader's search is not perl's @INC.)
+func TestLoaderBeginRequireMissingFileUnread(t *testing.T) {
+	res := Load([]byte("BEGIN { require './nope.pl' }\nfoo(1);\n"), t.TempDir())
+	u := unread(res, "./nope.pl")
+	if len(res.Decls) != 0 || len(u) != 1 || u[0].Name != "" || u[0].Reason != notFound {
+		t.Errorf("decls %+v, unread %+v; want ./nope.pl unread, not found", res.Decls, res.Unread)
+	}
+	if len(res.Skipped) != 0 {
+		t.Errorf("skipped %+v; the block was read, its file not found", res.Skipped)
+	}
+}
+
+// TestLoaderGlobAliasInBegin: `BEGIN { *foo = \&bar }` declares foo with bar's prototype, where bar is a sub the file
+// declares before the block, CORE's, or an import in scope; `*v = \$x` declares nothing; an alias whose target is not
+// known is declared with its prototype unknown and unread. perl 5.42.0: `perl -MO=Deparse,-p -e 'sub bar ($) {1}
+// BEGIN { *foo = \&bar } $y = foo 1, 2;'` reads `(($y = &foo(1)), '???')`, and with sub bar after the block, `perl
+// -MO=Deparse,-p -e 'BEGIN { *foo = \&bar } $y = foo / 25 ; # /;' -e 'sub bar ($) {1}'` reads `&foo(/ 25 ; # /)`.
+func TestLoaderGlobAliasInBegin(t *testing.T) {
+	src := "use List::Util qw(first);\nsub bar ($) { 1 }\nBEGIN { *foo = \\&bar; *qux = \\&CORE::lc; *fst = \\&first; *v = \\$x; *w = \\&later; *g = *bar }\nsub later ($$) { 1 }\n"
+	res := Load([]byte(src))
+	wantProto(t, res, "foo", "($)")
+	wantProto(t, res, "qux", "(_)")
+	wantProto(t, res, "fst", "(&@)")
+	wantProto(t, res, "g", "($)")
+	if len(decls(res, "v")) != 0 {
+		t.Errorf("v: %+v, want nothing for a variable's reference", decls(res, "v"))
+	}
+	if d := only(t, res, "w"); d.PrototypeKnown {
+		t.Errorf("w: prototype %q known, want unknown", d.Prototype)
+	}
+	if u := unread(res, "BEGIN"); len(u) != 1 || u[0].Name != "w" {
+		t.Errorf("unread %+v, want w's alone", u)
+	}
+	if end := endOf(t, src, "*g = *bar }"); only(t, res, "foo").Pos != end {
+		t.Errorf("foo at %d, want the block's end %d", only(t, res, "foo").Pos, end)
+	}
+}
+
+// TestLoaderInertBeginGivesNothing: a BEGIN block that neither requires nor imports gives nothing and is not skipped.
+func TestLoaderInertBeginGivesNothing(t *testing.T) {
+	res := Load([]byte("BEGIN { $x = 1 }\nBEGIN { chdir 't' if -d 't'; @INC = ('../lib'); }\nBEGIN { require strict; }\n"))
+	if len(res.Decls) != 0 || len(res.Unread) != 0 || len(res.Skipped) != 0 {
+		t.Errorf("decls %+v, unread %+v, skipped %+v; want nothing", res.Decls, res.Unread, res.Skipped)
+	}
+}
+
+// TestLoaderSplitsBuildAndLoad: the file's use statements and BEGIN blocks are read from its own forest, built before
+// anything loads (residual A4): a file the chart refuses loads nothing; a require after an inner block, which a
+// brace-counting pattern takes for run-time (residual F6), and a `sub BEGIN` block are each read as the tree holds
+// them. perl 5.42.0: `perl -MO=Deparse,-p -e 'sub BEGIN { require "./t.pl" } $x = foo / 25 ; # /; 1'` reads
+// `foo(/ 25 ; # /)`.
+func TestLoaderSplitsBuildAndLoad(t *testing.T) {
+	dir := modules(t, map[string]string{"t.pl": helper, "Mod.pm": fromSource})
+	refused := Build([]byte("use Mod;\nBEGIN { require './t.pl' }\n) foo (;\n"))
+	if refused.Forest != nil || refused.Refusal.Reason == "" {
+		t.Fatalf("the refused file: forest %v, refusal %+v; want no forest and a refusal", refused.Forest != nil, refused.Refusal)
+	}
+	if res := refused.Load(dir); len(res.Loaded) != 0 || len(res.Decls) != 0 || len(res.Unread) != 0 {
+		t.Errorf("a refused file: loaded %v, decls %+v, unread %+v; want nothing loaded", res.Loaded, res.Decls, res.Unread)
+	}
+	b := Build([]byte("use Mod;\nBEGIN { if ($x) { $y = 1 } require './t.pl' }\nsub BEGIN { require './t.pl' }\n"))
+	if b.Forest == nil {
+		t.Fatalf("refused: %+v", b.Refusal)
+	}
+	res := b.Load(dir)
+	wantProto(t, res, "one", "($)")
+	if ds := decls(res, "bar"); len(ds) != 2 {
+		t.Errorf("bar: %+v, want one from each BEGIN block", ds)
+	}
+	if m, f := slices.Index(res.Loaded, "Mod"), slices.Index(res.Loaded, "./t.pl"); m < 0 || f < m {
+		t.Errorf("loaded %v, want Mod and then ./t.pl, in statement order", res.Loaded)
+	}
+}
+
+// TestLoaderUseIf: `use if COND, MODULE => LIST` is `use MODULE LIST` where COND is a literal perl holds true. perl
+// 5.42.0, M.pm exporting bar: `perl -I. -MO=Deparse,-p -e 'use if 1, M => qw(bar); $y = bar 1, 2;'` reads `(($y =
+// &bar(1)), '???')`, and so does `use if "0.0", ...`'s true string.
+func TestLoaderUseIf(t *testing.T) {
+	dir := modules(t, map[string]string{"Mod.pm": fromSource})
+	res := Load([]byte("use if 1, Mod => qw(two PI);\nuse if '0.0', 'Mod';\n"), dir)
+	wantProto(t, res, "two", "")
+	wantProto(t, res, "PI", "()")
+	wantProto(t, res, "one", "($)")
+	src := "use if 1, Mod => qw(two PI);"
+	if d := only(t, res, "two"); d.Module != "Mod" || d.Pos != len(src) {
+		t.Errorf("two: from %q at %d, want Mod at %d", d.Module, d.Pos, len(src))
+	}
+	if len(res.Unread) != 0 {
+		t.Errorf("unread %+v, want none", res.Unread)
+	}
+}
+
+// TestLoaderUseIfFalseAndUnknownCondition: a condition perl holds false imports nothing and loads nothing; one not
+// known statically is unread. perl 5.42.0: `perl -I. -MO=Deparse,-p -e 'use if 0, M => qw(bar); $y = bar 1, 2;'`
+// refuses `bar 1` (Number found where operator expected), and `use if $] > 5, "M", qw(bar)` reads `&bar(1)`.
+func TestLoaderUseIfFalseAndUnknownCondition(t *testing.T) {
+	dir := modules(t, map[string]string{"Mod.pm": fromSource})
+	for _, src := range []string{"use if 0, Mod => qw(one);\n", "use if '0', Mod => qw(one);\n", "use if '', 'Mod';\n", "use if 0.0, Mod => 'one';\n"} {
+		if res := Load([]byte(src), dir); len(res.Decls) != 0 || len(res.Unread) != 0 || len(res.Loaded) != 0 {
+			t.Errorf("%q: decls %+v, unread %+v, loaded %v; want nothing", src, res.Decls, res.Unread, res.Loaded)
+		}
+	}
+	for _, src := range []string{"use if $] > 5, Mod => qw(one);\n", "use if \"$x\", 'Mod';\n", "use if !1, 'Mod';\n"} {
+		res := Load([]byte(src), dir)
+		if u := unread(res, "Mod"); len(res.Decls) != 0 || len(u) != 1 || !strings.Contains(u[0].Reason, "not known statically") {
+			t.Errorf("%q: decls %+v, unread %+v; want Mod unread, its condition not known statically", src, res.Decls, res.Unread)
+		}
+	}
+}

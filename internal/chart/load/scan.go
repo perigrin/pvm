@@ -175,6 +175,7 @@ type item struct {
 	str   string
 	names []string
 	kids  []item
+	toks  []tok // the tokens it was read from
 }
 
 type itemKind int
@@ -191,7 +192,7 @@ const (
 	computedStr // a qq body that interpolates
 )
 
-// items reads a token run as a comma (or fat comma) separated list of items.
+// items reads a token run as a comma (or fat comma) separated list of items, each keeping its tokens.
 func items(ts []tok) []item {
 	var out []item
 	start, depth := 0, 0
@@ -210,7 +211,9 @@ func items(ts []tok) []item {
 			}
 		}
 		if k > start {
-			out = append(out, oneItem(ts[start:k]))
+			it := oneItem(ts[start:k])
+			it.toks = ts[start:k]
+			out = append(out, it)
 		}
 		start = k + 1
 	}
