@@ -288,7 +288,9 @@ Two limits hold off the corpus, where the gates cannot see them:
 stand-in `testdata/guacamole/Guacamole/Test.pm`, one case file per unique
 text. Each case is `preamble.pl` (one line) followed by Guacamole's bytes
 unchanged, so the whitespace pre-commit hooks skip the case directories.
-`stubs/` supplies the modules cases `use` that perl cannot find.
+`stubs/` supplies the modules cases `use` that perl cannot find, each
+exporting what the cases import from it, `foo` and `bar` by Exporter
+(perigrin: "Stubs export what's imported (Recommended)").
 
 Which cases perl accepts is said by the committed perl labels,
 `testdata/labels/in-tree.txt`, not by running perl: the pinned `-DDEBUGGING`
@@ -2178,7 +2180,8 @@ reads: each named sub's prototype, a `my` or `state` sub excepted; the `@EXPORT`
 assignments among its top-level statements; `@ISA`, `use base` and `use parent`; glob assignments; and the words that
 load C. Its XS source, `My/Mod.xs` beside it, adds `parse.XSSubs`'s prototypes for the subs it does not declare. A
 fact read from a node that is not in every reading of the module's forest leaves the module opaque rather than
-taking one reading's word for it; the two readings of `sub f { ... }`, a traditional sub and a signature sub with no
+taking one reading's word for it (`Helper::install *alias = sub {...}`, where the chart cannot see whether
+`Helper::install` is a sub, reads a glob assignment one way and a product the other); the two readings of `sub f { ... }`, a traditional sub and a signature sub with no
 signature, are one fact where they agree. `use constant` declares each name it names with the empty prototype. `use builtin`,
 its version bundles and `use VERSION` from 5.39 import `builtin::` functions lexically, from the loader's copy of
 RD's `interpreterSubs` (perigrin: "Chart copy until RD goes (Recommended)"), which `TestLoaderBuiltinsMatchRD` in
@@ -2205,7 +2208,7 @@ import is unread. RD answers a cycle as not found; `TestLoaderMatchesRDModuleFac
 through its `export_test.go` (perigrin: "Move it into internal/parse (Recommended)"), compares the loader's facts with
 RD's over every module RD loads for the three oracle corpora, each searched as the ratchet's oracle searches it; every
 difference is listed with its cause in `load/testdata/rd-differences.txt`, and `TestLoaderMatchesRDModuleFactsNonEmpty`
-holds that both sides read every module and hold its facts.
+holds that both sides read every module and hold a fact of each beyond whether it is declared.
 
 **Not yet.** BEGIN effects, `use if` and the files a `require` reads are the next issue's: here `use if` imports
 nothing, as RD assumes, and a `require` gives nothing. A library operator does not reach a module the loader parses,
