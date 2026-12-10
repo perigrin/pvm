@@ -4,8 +4,15 @@
 package load
 
 import (
+	"bufio"
+	"cmp"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -252,5 +259,98 @@ func TestLoaderLoadedModuleSubBodyRequireGivesNothing(t *testing.T) {
 	res := Load([]byte("use M;\n"), dir)
 	if d := only(t, res, "baz"); d.Prototype == "($)" || slices.Contains(res.Loaded, "./u.pl") {
 		t.Errorf("baz: %+v, loaded %v; want u.pl unread and baz without its prototype", d, res.Loaded)
+	}
+}
+
+// skippedBeginFile lists every BEGIN block skipped over the three oracle corpora: the file as the oracle keys it, the
+// block's line, and why, tab-separated. A file the chart refuses has no block read and is listed with line 0.
+const skippedBeginFile = "../testdata/m1a/skipped-begin.txt"
+
+// TestLoaderSkippedBeginListed: every BEGIN block the loader skips over the three oracle corpora, read from each
+// file's own forest, is listed in skipped-begin.txt with its reason, and the list is exactly the run's.
+func TestLoaderSkippedBeginListed(t *testing.T) {
+	t1 := os.Getenv("T1_CORPUS")
+	perl5 := cmp.Or(os.Getenv("PERL5_CORPUS"), "/opt/corpora/perl5")
+	if t1 == "" {
+		t.Skip("T1_CORPUS is unset")
+	}
+	if _, err := os.Stat(filepath.Join(perl5, "t", "test.pl")); err != nil {
+		t.Skip("no perl.git corpus at " + perl5)
+	}
+	root := filepath.Join("..", "..", "..")
+	type file struct{ key, path string }
+	var files []file
+	for _, c := range []struct{ list, prefix, base string }{
+		{"in-tree.txt", "", root},
+		{"t1.txt", "T1/", t1},
+		{"perlgit.txt", "perlgit/", filepath.Join(perl5, "t")},
+	} {
+		f, err := os.Open(filepath.Join(root, "internal", "chart", "testdata", "oracle", c.list))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sc := bufio.NewScanner(f)
+		sc.Buffer(nil, 1<<24)
+		for sc.Scan() {
+			if line := sc.Text(); line != "" && !strings.HasPrefix(line, "#") {
+				key, _, _ := strings.Cut(line, "\t")
+				files = append(files, file{key, filepath.Join(c.base, strings.TrimPrefix(key, c.prefix))})
+			}
+		}
+		f.Close()
+	}
+	got := make([][]string, len(files))
+	var wg sync.WaitGroup
+	next := make(chan int)
+	for range runtime.GOMAXPROCS(0) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				src, err := os.ReadFile(files[i].path)
+				if err != nil || !strings.Contains(string(src), "BEGIN") {
+					continue
+				}
+				b := Build(src)
+				if b.Forest == nil {
+					got[i] = []string{fmt.Sprintf("%s\t0\tthe chart refuses the file, so no BEGIN block is read", files[i].key)}
+					continue
+				}
+				for _, blk := range b.statements(scan(src)).begins {
+					if len(blk.skip) > 0 {
+						got[i] = append(got[i], fmt.Sprintf("%s\t%d\t%s", files[i].key, blk.line, strings.Join(blk.skip, "; ")))
+					}
+				}
+			}
+		}()
+	}
+	for i := range files {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	run := slices.Concat(got...)
+	if len(run) == 0 {
+		t.Fatal("no BEGIN block skipped over the three corpora: the run read nothing")
+	}
+	data, err := os.ReadFile(skippedBeginFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if line != "" && !strings.HasPrefix(line, "#") {
+			listed = append(listed, line)
+		}
+	}
+	for _, line := range run {
+		if !slices.Contains(listed, line) {
+			t.Errorf("skipped and not listed: %s", line)
+		}
+	}
+	for _, line := range listed {
+		if !slices.Contains(run, line) {
+			t.Errorf("listed and not skipped: %s", line)
+		}
 	}
 }
