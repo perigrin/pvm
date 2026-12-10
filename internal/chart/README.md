@@ -2182,7 +2182,9 @@ load C. Its XS source, `My/Mod.xs` beside it, adds `parse.XSSubs`'s prototypes f
 fact read from a node that is not in every reading of the module's forest leaves the module opaque rather than
 taking one reading's word for it (`Helper::install *alias = sub {...}`, where the chart cannot see whether
 `Helper::install` is a sub, reads a glob assignment one way and a product the other); the two readings of `sub f { ... }`, a traditional sub and a
-signature sub with no signature, are one statement, read once (perigrin: "Remove it; log chart defect (Recommended)"). `use constant` declares each name it names with the empty prototype. `use builtin`,
+signature sub with no signature, count as one fact for that certainty, but both are read, and the later one's
+prototype overwrites the earlier one's without a check. That overwrite is a residual (perigrin: "Remove it; log chart
+defect (Recommended)"): perl 5.42.0 accepts no input found where the two differ. `use constant` declares each name it names with the empty prototype. `use builtin`,
 its version bundles and `use VERSION` from 5.39 import `builtin::` functions lexically, from the loader's copy of
 RD's `interpreterSubs` (perigrin: "Chart copy until RD goes (Recommended)"), which `TestLoaderBuiltinsMatchRD` in
 `internal/parse` holds equal to RD's and which M6 deletes with RD.
