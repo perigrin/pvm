@@ -1,0 +1,144 @@
+# The lexer's hand-kept builtin tables against CORE.tpm (F4, chain issue 01a24d84-bd4c).
+#
+# internal/lexer keeps five tables by hand that state facts CORE.tpm states too:
+# niladic, unidor, xterm and blockTaking in keyword.go, handleTakers in lexer.go.
+# Each `<table> mirrors ...` line names the CORE.tpm fact the table mirrors, as
+# tpm's reader reads CORE.tpm (a shape is RD's deriveShapes reading: a
+# prototype's, else `:unary`'s, else a list operator). Each `<table> + <word>`
+# line is a word the table holds that CORE.tpm does not state the fact of, and
+# each `<table> - <word>` line a word CORE.tpm states it of that the table
+# lacks. TestLexerHandKeptTablesAgainstCORE holds these lines to its run.
+#
+# The tables fall outside the bootstrap of
+# docs/plans/2026-12-08-chart-m1a-tpm-grammar-amendment.md §2.2 (amended
+# 2026-12-08), which covers only perly's builtin and operator classes and its
+# precedence, as the .tpm grammar reads them. The lexer lexes CORE.tpm itself,
+# beneath both RD's reader and the chart's .tpm reader, so a table derived from
+# CORE.tpm would need a bootstrap of its own.
+#
+# Derive or list: not yet ruled.
+
+niladic mirrors an empty prototype, `()`: shape niladic
+# CORE.tpm's `()` stubs for grammar keywords (catch, dump, method) and the
+# infix isa; break is feature-gated (unfeatured it is a bareword; `CORE::break
+# / 2` is division on perl 5.42.0); continue is niladic on perl 5.42.0
+# (`sub f { my @z = (continue / 2) }` deparses as `(continue) / 2`), which the
+# table's top-level measurement missed because perl refuses `continue` outside
+# a when block after lexing it.
+niladic - break
+niladic - catch
+niladic - continue
+niladic - dump
+niladic - isa
+niladic - method
+
+unidor mirrors a named unary: shape unary
+# CORE.tpm states no fact that tells toke.c's UNIDOR from UNI: all nine unidor
+# words are named unaries there, and so are the 75 below, where `//` after the
+# word is a pattern (`my $y = lc // 2;` is a syntax error on perl 5.42.0, where
+# `my $y = pop // 2;` is defined-or).
+unidor - abs
+unidor - alarm
+unidor - caller
+unidor - chdir
+unidor - chomp
+unidor - chop
+unidor - chr
+unidor - chroot
+unidor - close
+unidor - closedir
+unidor - cos
+unidor - dbmclose
+unidor - defined
+unidor - delete
+unidor - do
+unidor - each
+unidor - eof
+unidor - eval
+unidor - evalbytes
+unidor - exists
+unidor - exit
+unidor - exp
+unidor - fc
+unidor - fileno
+unidor - getgrgid
+unidor - getgrnam
+unidor - gethostbyname
+unidor - getnetbyname
+unidor - getpeername
+unidor - getpgrp
+unidor - getprotobyname
+unidor - getpwnam
+unidor - getpwuid
+unidor - getsockname
+unidor - gmtime
+unidor - goto
+unidor - hex
+unidor - int
+unidor - keys
+unidor - lc
+unidor - lcfirst
+unidor - length
+unidor - localtime
+unidor - lock
+unidor - log
+unidor - lstat
+unidor - oct
+unidor - ord
+unidor - prototype
+unidor - quotemeta
+unidor - rand
+unidor - readdir
+unidor - ref
+unidor - reset
+unidor - rewinddir
+unidor - rmdir
+unidor - scalar
+unidor - sethostent
+unidor - setnetent
+unidor - setprotoent
+unidor - setservent
+unidor - sin
+unidor - sleep
+unidor - sqrt
+unidor - srand
+unidor - stat
+unidor - study
+unidor - tell
+unidor - telldir
+unidor - tied
+unidor - uc
+unidor - ucfirst
+unidor - untie
+unidor - values
+unidor - write
+
+xterm mirrors a builtin taking arguments, shape unary or list, with no leading code slot and no invocant slot
+# The nine unidor words (getc pop pos readline readlink readpipe shift umask
+# undef) leave XTERMORDORDOR, not XTERM, so are kept out on purpose; do, eval,
+# goto and not keep their own lexing in toke.c (yyl_do, UNIBRACK, LOOPX, FUN1);
+# evalbytes is UNIBRACK at XTERM and feature-gated; glob is
+# `LOP(orig_keyword==KEY_glob ? -OP_GLOB : OP_GLOB, XTERM)` at perl.git
+# 94e50866, which the table's grep pattern does not match, and on perl 5.42.0
+# `my @x = glob { a => 1 };` deparses as `glob({'a', 1})`, an anonymous hash.
+xterm - do
+xterm - eval
+xterm - evalbytes
+xterm - getc
+xterm - glob
+xterm - goto
+xterm - not
+xterm - pop
+xterm - pos
+xterm - readline
+xterm - readlink
+xterm - readpipe
+xterm - shift
+xterm - umask
+xterm - undef
+
+blockTaking mirrors a leading block slot: a code parameter first (`Code &block`, `Code \&block`, a `(&` prototype) or an invocant slot
+# No difference.
+
+handleTakers mirrors an invocant slot, a leading slot taken with no comma (`... $fh = select(): ...`)
+# No difference.
