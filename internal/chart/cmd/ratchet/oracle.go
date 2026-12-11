@@ -141,15 +141,14 @@ func checkRebased(e rebasedEntry, src []byte) error {
 // internal/parse/cmd/subject resolves it, from t/, its parent and lib/.
 func oracleCorpora() []oracleCorpus {
 	dir := filepath.Join(testdata, "oracle")
-	perl5 := cmp.Or(os.Getenv("PERL5_CORPUS"), "/opt/corpora/perl5")
 	under := func(root, prefix string) func(string) string {
 		return func(k string) string { return filepath.Join(root, strings.TrimPrefix(k, prefix)) }
 	}
 	return []oracleCorpus{
-		{"in-tree", filepath.Join(dir, "in-tree.txt"), under("", ""), []string{filepath.Join(testdata, "guacamole", "stubs")}},
-		{"T1", filepath.Join(dir, "t1.txt"), under(t1Dir(), "T1/"), nil},
-		{"perl.git", filepath.Join(dir, "perlgit.txt"), under(filepath.Join(perl5, "t"), "perlgit/"),
-			[]string{filepath.Join(perl5, "t"), perl5, filepath.Join(perl5, "lib")}},
+		{"in-tree", filepath.Join(dir, "in-tree.txt"), under("", ""), corpusRoots("in-tree")},
+		{"T1", filepath.Join(dir, "t1.txt"), under(t1Dir(), "T1/"), corpusRoots("T1")},
+		{"perl.git", filepath.Join(dir, "perlgit.txt"), under(filepath.Join(perl5Root(), "t"), "perlgit/"),
+			corpusRoots("perl.git")},
 	}
 }
 

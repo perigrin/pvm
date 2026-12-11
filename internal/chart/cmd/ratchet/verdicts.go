@@ -228,20 +228,35 @@ func realInputs(tab *grammar.Tables, srcs map[string][]byte) (verdictInputs, err
 	return chartInputs(tab, srcs, excluded, perl, realDirs), nil
 }
 
-// realDirs are the directories recursive descent searches for a corpus
-// path's imports, the file's real directory first: T1 files are named
-// T1/<name> and live in the T1 directory; perl.git's are named
-// perlgit/<path under t/> and search as the oracle's RD subject does from
-// t/ (".", "..", "../lib"); every other path is real.
+// realDirs are the directories recursive descent and the chart's loader search
+// for a corpus key's imports, the file's real directory first, then the
+// corpus's roots (corpusRoots): T1 files are named T1/<name> and live in the T1
+// directory; perl.git's are named perlgit/<path under t/> and search as the
+// oracle's RD subject does from t/ (".", "..", "../lib"); every other path is
+// in-tree and real, its roots Guacamole's stubs. The oracle's corpora take their
+// roots from corpusRoots too, and TestVerdictsSearchOraclesDirs holds the two
+// to the same directories.
 func realDirs(path string) []string {
 	if strings.HasPrefix(path, "T1/") {
 		return []string{t1Dir()}
 	}
 	if rel, ok := strings.CutPrefix(path, "perlgit/"); ok {
-		t := filepath.Join(perl5Root(), "t")
-		return []string{filepath.Join(t, filepath.Dir(rel)), t, perl5Root(), filepath.Join(perl5Root(), "lib")}
+		return append([]string{filepath.Join(perl5Root(), "t", filepath.Dir(rel))}, corpusRoots("perl.git")...)
 	}
-	return []string{filepath.Dir(path)}
+	return append([]string{filepath.Dir(path)}, corpusRoots("in-tree")...)
+}
+
+// corpusRoots are the directories searched after a file's own, by oracle corpus name: the one place they are named,
+// for realDirs and oracleCorpora alike. In-tree files search Guacamole's stubs, as perl's labels were taken with them
+// on PERL5LIB; T1 searches its own directory alone.
+func corpusRoots(corpus string) []string {
+	switch corpus {
+	case "in-tree":
+		return []string{filepath.Join(testdata, "guacamole", "stubs")}
+	case "perl.git":
+		return []string{filepath.Join(perl5Root(), "t"), perl5Root(), filepath.Join(perl5Root(), "lib")}
+	}
+	return nil
 }
 
 // ownDir is realDirs for a path that is real: its own directory alone.
