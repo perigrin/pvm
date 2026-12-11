@@ -258,7 +258,7 @@ A library's `.tpm` is held to `CORE.tpm`'s rules, and its errors name
 the module. Two things are `CORE.tpm`'s alone, each refused in a library
 with a reason (perigrin, 2026-12-08, "CORE.tpm only (Recommended)"): the
 class names `CORE.tpm` coined for perly's classes, `BITAND`, `BITOR`,
-`SHIFT`, `RANGE` and `COMMA` (see "Operator declarations"), and
+`SHIFT`, `RANGE`, `COMMA` and `ARROW` (see "Operator declarations"), and
 `nonassoc` stated in a level that chains (see "Precedence is a relation
 between operators").
 A sub a library exports is imported with its typed signatures.
@@ -613,15 +613,17 @@ same spelling.
 
 XS::Parse::Infix classes no operator at the levels of `&`, of `|` and
 `^`, or of `<<` and `>>` (perigrin, 2026-10-06), nor at that of `..`
-and `...`. Nor does it class one at the level of `,` and `=>`.
+and `...`. Nor does it class one at the level of `,` and `=>`, or at
+that of `->`.
 `CORE.tpm` names those levels with class names of its own, its
 spelling of perly's classes: `BITAND`, `BITOR`, `SHIFT`, `RANGE` and
 `COMMA` (perigrin, 2026-12-06, "Add the facts to CORE.tpm
 (Recommended)"), as in `sub & :infix(BITAND) :tighter(|)
-:assoc(left)` and `sub ^ :infix(BITOR)`. Those five are `CORE.tpm`'s
+:assoc(left)` and `sub ^ :infix(BITOR)`, and `ARROW` (see the
+2026-12-11 amendment). Those six are `CORE.tpm`'s
 only (perigrin, 2026-12-08, "CORE.tpm only (Recommended)"): a library
 `.tpm` names only XS::Parse::Infix's own class names in
-`:infix(CLASS)`, and one naming any of the five is refused with a
+`:infix(CLASS)`, and one naming any of the six is refused with a
 reason naming the class. XS::Parse::Infix is an influence, not a limitation
 (perigrin, 2026-10-08): a library's infix operator may take any level
 its relations give, `:equiv` of any operator, those levels included
@@ -750,9 +752,9 @@ sub ⊕ :infix :tighter(+) :looser(*) :assoc(left) (Num $x, Num $y) Num;
   is refused with a reason naming the operator.
 - XS::Parse::Infix's classes remain a spelling of a level:
   `:infix(ADD)` is `:infix :equiv(+)`, so a library writes the class it
-  registers with. `CORE.tpm`'s own `BITAND`, `BITOR`, `SHIFT`, `RANGE`
-  and `COMMA` spell the levels XS::Parse::Infix does not class (`&`,
-  `|` and `^`, `<<` and `>>`, `..` and `...`, `,` and `=>`) the same
+  registers with. `CORE.tpm`'s own `BITAND`, `BITOR`, `SHIFT`, `RANGE`,
+  `COMMA` and `ARROW` spell the levels XS::Parse::Infix does not class (`&`,
+  `|` and `^`, `<<` and `>>`, `..` and `...`, `,` and `=>`, `->`) the same
   way, and only `CORE.tpm` names them; a library reaches those levels
   by relation, `:equiv(&)`.
 - A `:prefix` operator relates the same way: `not` states that it is
@@ -1284,6 +1286,43 @@ keeps is its own keywords and the precedence tokens `CORE.tpm` does not
 declare, each anchored to a `CORE.tpm` operator by name. This is M1a §5.3,
 `docs/plans/2026-12-06-chart-m1a-declarations-design.md` (perigrin, "The
 generated tables should be generated from CORE.tpm anyway").
+
+### 2026-12-11: `->` has a `CORE.tpm` line
+
+`->` was placed only by the stopgap beside the parser
+(`undeclaredOperators`), so a library relation naming it, `:looser(->)`,
+had no `CORE.tpm` level to order against. It now has a line (perigrin,
+"Declare -> in CORE.tpm (Recommended)", then "A: typed infix", then
+"(Ref $x, CodeRef|Str $y) Unknown (Recommended)", then, `Unknown` not
+being a name a `.tpm` may write, "Returns List"):
+
+```perl
+sub -> :infix(ARROW) :tighter(++) :assoc(left) (Ref $x, CodeRef|Str $y) List;
+```
+
+- **Its level is measured.** On perl 5.42.0, `->` is left associative,
+  looser than the terms and tighter than `++`: `-$x->[0]` is
+  `-($x->[0])`, `++$x->[0]` increments the element, and `$x->[0]**2`
+  squares it. The term level, which was tighter than `++`, is now
+  tighter than `->`, in both parsers' shape levels.
+- **`ARROW` is a sixth class `CORE.tpm` coins** for a level
+  XS::Parse::Infix classes no operator at, perly.y's `ARROW`. Like
+  `BITAND`, it is `CORE.tpm`'s only, and a library naming it is
+  refused.
+- **What its types claim.** The left operand is a reference. The right
+  is a code reference or a string: what `->` applies to the left, a
+  code reference to call or a method's name. The result is `List`:
+  what `->` yields depends on its right side, which the line does not
+  state. These are perigrin's ruling, not a measurement: the
+  right side is a subscript, a call or a method name, which perl does
+  not coerce to a type. Inference does not read the line, since `->`
+  lowers to a call or a dereference, never to an operator.
+  `TestCoreOperatorTypesMatchMeasured` has a row for `->` that restates
+  the ruling (perigrin, "Add a row restating it (Recommended)").
+- **The postfix `(`, `[` and `{` keep no line.** Neither reader can
+  read a `sub (`, `sub [` or `sub {` operator line, so they stay in
+  `undeclaredOperators`, placed tighter than `->`, which now resolves to
+  this line.
 
 ## Open questions
 

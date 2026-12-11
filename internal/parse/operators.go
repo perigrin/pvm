@@ -46,9 +46,10 @@ func (op operatorDecl) equivs() []string {
 // the core operators, where perl has no operator.
 //
 // XS::Parse::Infix classes no operator at the levels of `&`, of `|` and
-// `^`, of `<<` and `>>`, of `..` and `...`, or of `,` and `=>`, so CORE.tpm
-// names them BITAND, BITOR, SHIFT, RANGE and COMMA (perigrin, "Add the
-// facts to CORE.tpm (Recommended)").
+// `^`, of `<<` and `>>`, of `..` and `...`, of `,` and `=>`, or of `->`, so
+// CORE.tpm names them BITAND, BITOR, SHIFT, RANGE and COMMA (perigrin, "Add
+// the facts to CORE.tpm (Recommended)") and ARROW (RFC 0001, the 2026-12-11
+// amendment).
 var classAnchors = map[string]string{
 	"LOW":             "",
 	"HIGH":            "",
@@ -70,12 +71,13 @@ var classAnchors = map[string]string{
 	"SHIFT":           "<<",
 	"RANGE":           "..",
 	"COMMA":           ",",
+	"ARROW":           "->",
 }
 
 // coreClasses are the classAnchors CORE.tpm coined for perly's classes, which
 // only CORE.tpm names: a library names XS::Parse::Infix's (perigrin,
 // "CORE.tpm only (Recommended)").
-var coreClasses = map[string]bool{"BITAND": true, "BITOR": true, "SHIFT": true, "RANGE": true, "COMMA": true}
+var coreClasses = map[string]bool{"BITAND": true, "BITOR": true, "SHIFT": true, "RANGE": true, "COMMA": true, "ARROW": true}
 
 // assocs are the associativities `:assoc(...)` may state, perlop's:
 // `chained` for `<` and its row, whose non-chaining `isa` states
@@ -383,12 +385,12 @@ func precedenceOrder(ops []operatorDecl) ([]precLevel, error) {
 
 // shapeRelations places each shape's level, perly.y's own rows for the
 // named operators: a named unary (UNIOP) between `<<` and the relational level, a list
-// operator (LSTOP) below `,` and above `not`, and a term tighter than `++`.
+// operator (LSTOP) below `,` and above `not`, and a term tighter than `->`.
 var shapeRelations = map[Shape]operatorDecl{
 	ShapeUnary:   {fixity: "unary", tighter: []string{"<"}, looser: []string{"<<"}, assoc: "nonassoc"},
 	ShapeList:    {fixity: "listop", tighter: []string{"not"}, looser: []string{","}, assoc: "nonassoc"},
 	ShapeBlock:   {fixity: "listop", tighter: []string{"not"}, looser: []string{","}, assoc: "nonassoc"},
-	ShapeNiladic: {fixity: "term", tighter: []string{"++"}, assoc: "left"},
+	ShapeNiladic: {fixity: "term", tighter: []string{"->"}, assoc: "left"},
 }
 
 // corePrecedenceDecls is what a CORE.tpm's precedence order is derived
@@ -431,17 +433,16 @@ func precedenceDeclsOf(facts moduleFacts, shapes map[string]Shape) []operatorDec
 // the operators the parser reads that CORE.tpm has no line for yet. Each
 // group names the issue that declares it, and leaves this list when it does.
 var undeclaredOperators = []operatorDecl{
-	// 01a11923-baeb, `?:` and `->`. The ternary is right associative,
-	// measured:
+	// 01a11923-baeb, `?:`. The ternary is right associative, measured:
 	//   perl -MO=Deparse -e 'my $x = $a ? $b : $c ? $d : $e;'
 	//   my $x = $a ? $b : ($c ? $d : $e);
 	{name: "?", fixity: "infix", tighter: []string{"="}, looser: []string{".."}, assoc: "right"},
-	{name: "->", fixity: "infix", tighter: []string{"++"}, assoc: "left"},
 
 	// The postfix call and subscripts, perly.y's PERLY_PAREN_OPEN and its
-	// brackets, the tightest operators: the terms, which `time` names the
-	// level of, are tighter still. perlop's table has no row for them, and
-	// no issue gives them a CORE.tpm line.
+	// brackets, the tightest operators, tighter than CORE.tpm's `->`: the
+	// terms, which `time` names the level of, are tighter still. perlop's
+	// table has no row for them, and neither reader reads a CORE.tpm line
+	// for them (RFC 0001, the 2026-12-11 amendment).
 	{name: "(", fixity: "postfix", tighter: []string{"->"}, assoc: "left"},
 	{name: "[", fixity: "postfix", tighter: []string{"("}, looser: []string{"time"}, assoc: "left"},
 	{name: "{", fixity: "postfix", equiv: []string{"["}},

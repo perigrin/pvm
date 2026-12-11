@@ -55,7 +55,7 @@ var classTerminals = map[string][2]string{
 	"LOGICAL_OR_LOW": {"OROP"}, "LOGICAL_AND_LOW": {"ANDOP"}, "COMMA": {"PERLY_COMMA"}, "ASSIGN": {"ASSIGNOP"},
 	"RANGE": {"DOTDOT"}, "LOGICAL_OR": {"OROR"}, "LOGICAL_AND": {"ANDAND"}, "BITOR": {"BITOROP"}, "BITAND": {"BITANDOP"},
 	"EQUALITY": {"CHEQOP", "NCEQOP"}, "RELATION": {"CHRELOP", "NCRELOP"}, "SHIFT": {"SHIFTOP"}, "ADD": {"ADDOP"},
-	"MUL": {"MULOP"}, "MATCHRE": {"MATCHOP"}, "POW": {"POWOP"},
+	"MUL": {"MULOP"}, "MATCHRE": {"MATCHOP"}, "POW": {"POWOP"}, "ARROW": {"ARROW"},
 }
 
 // unclassedTerminals are the terminals of a prefix or postfix operator, which states no class, by its fixity and its
