@@ -409,8 +409,8 @@ keys the ratchet prints, so a key retired from one and not the other fails in
   resolves a perl.git file's imports from its own directory, then `t/`, the
   tree and its `lib/`, as the oracle's subject does from `t/`; an in-tree
   file's, from its own directory, then Guacamole's `testdata/guacamole/stubs`,
-  as the oracle's does (`TestVerdictsSearchOraclesDirs`: one derivation,
-  `realDirs`, serves both). T1 is in the tree:
+  as the oracle's does (`TestVerdictsSearchOraclesDirs`: both take a corpus's
+  roots from `corpusRoots`). T1 is in the tree:
   `testdata/perlonjava/unit` (see `testdata/perlonjava/README.md`), and
   `T1_CORPUS` overrides it. It reads no commit, no
   `refs/zhi` and no network. Of Guacamole it reads only the corpus snippets
@@ -429,7 +429,8 @@ keys the ratchet prints, so a key retired from one and not the other fails in
   `internal/parse/declarations/*.tpm` and follows `use` (a module it cannot
   find stays lenient). Bare `parse.Parse` resolves nothing, so it refused
   paren-less calls to imported functions (`plan skip_all => ...`) that psc
-  accepts, searching the file's own directory and its corpus's roots as `parse.ParseFileFrom` does.
+  accepts, searching the file's own directory and its corpus's roots as
+  `parse.ParseFileFrom` does.
   The speed ratios and stages (`speed-ratio-*`, `speed-stage-*`) and
   `lex-overhead-aggregate`'s file exclusion time bare `parse.Parse`: "Leave it
   out" (perigrin, 2026-11-10) computes scope facts outside the timed span on
