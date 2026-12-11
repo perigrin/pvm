@@ -498,6 +498,16 @@ embedding needs a target. A lexer defect found here without such a ruling is fil
 against the v0.1 milestone and listed — on `lex-unmapped`'s known list, or on
 the lexer-defect list — never worked around.
 
+**What M1a leaves for M6** (§5.4: "each such call is listed for M6, which moves them out before RD is deleted", and
+"any fact it does not reach is listed"). Two lists under `testdata/m1a/` hold it. `parse-calls-m6.txt` has a line for
+each place the chart's non-test Go code reaches into `internal/parse` (a call, a function value, a type or a
+constant, found by parsing the Go source and resolving the import's local name, so an aliased import is found too):
+file, function, symbol and why, tab-separated. `loader-unreached.txt` has a line for each fact RD's loader reaches
+that the chart's does not: every row of `load/testdata/rd-differences.txt` where the chart holds nothing, every
+module it lists as `unread` there, and every block in `skipped-begin.txt`, each with its reason as that file gives it.
+`TestParseCallsListedForM6` holds the first equal to the source, and `TestLoaderUnreachedListed` the second equal to
+its two sources. Each is run by `make test` and runs without the corpora.
+
 To take a baseline after an intended change, run
 `go run ./internal/chart/cmd/ratchet > /tmp/baseline.txt`, move it over
 `internal/chart/testdata/ratchet/baseline.txt` and review the diff.

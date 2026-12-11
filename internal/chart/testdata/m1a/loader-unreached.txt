@@ -1,0 +1,45 @@
+# Each fact RD's loader reaches that the chart's does not (decision M1a §5.4: "any fact it does not reach is listed"),
+# listed for M6: source, subject, detail and reason, tab-separated, the reason as the source gives it.
+# `skipped-begin`: a BEGIN block the loader skips and so cannot read the names after it (subject: the file as the
+# oracle keys it; detail: the block's line), from skipped-begin.txt.
+# `rd-differences`: a fact RD holds that the chart holds nothing of or leaves unread (subject: the module; detail: the
+# fact), from load/testdata/rd-differences.txt; none today, since every row there is a fact the chart holds and RD does
+# not.
+# TestLoaderUnreachedListed holds this list equal to those two sources.
+skipped-begin	T1/class_incomplete_no_leak.t	8	line 9: a string eval
+skipped-begin	T1/defined_cached_code_ref.t	28	line 28: an unimport
+skipped-begin	T1/encoding_pragma.t	18	line 24: a require not its statement's own under if
+skipped-begin	T1/feature_import_in_begin_eval.t	5	line 6: a string eval
+skipped-begin	T1/imported_core_builtin_override.t	8	line 27: an import on a computed class
+skipped-begin	T1/interpreter_begin_eval_utf8_scope.t	7	line 8: a string eval
+skipped-begin	T1/jvm_eval_nested_compound_assignment.t	6	line 10: a computed glob
+skipped-begin	T1/special_open_glob.t	5	line 6: a computed glob
+skipped-begin	T1/subs_pragma.t	15	line 17: a computed glob
+skipped-begin	perlgit/class/gh22169.t	25	line 27: a string eval
+skipped-begin	perlgit/class/inherit.t	0	the chart refuses the file, so no BEGIN block is read
+skipped-begin	perlgit/comp/final_line_num.t	0	the chart refuses the file, so no BEGIN block is read
+skipped-begin	perlgit/comp/redef.t	75	line 77: a string eval
+skipped-begin	perlgit/io/binmode.t	3	line 7: a string eval
+skipped-begin	perlgit/io/print.t	3	line 7: a string eval
+skipped-begin	perlgit/io/read.t	3	line 7: a string eval
+skipped-begin	perlgit/io/say.t	3	line 7: a string eval
+skipped-begin	perlgit/op/attrhand.t	0	the chart refuses the file, so no BEGIN block is read
+skipped-begin	perlgit/op/closure.t	485	line 485: a string eval
+skipped-begin	perlgit/op/dbm.t	3	line 8: a require not its statement's own
+skipped-begin	perlgit/op/eval.t	665	line 665: a string eval
+skipped-begin	perlgit/op/goto_xs.t	92	line 94: a string eval under if
+skipped-begin	perlgit/op/lexsub.t	778	line 778: a string eval
+skipped-begin	perlgit/op/sselect.t	6	line 10: a string eval
+skipped-begin	perlgit/op/svleak.t	7	line 12: a require not its statement's own
+skipped-begin	perlgit/op/taint.t	35	line 43: a require not its statement's own under if
+skipped-begin	perlgit/op/taint.t	1679	line 1680: a require not its statement's own
+skipped-begin	perlgit/op/taint.t	2474	line 2474: a computed glob
+skipped-begin	perlgit/op/tr.t	4	line 8: a string eval under if
+skipped-begin	perlgit/op/waitpid.t	5	line 10: a string eval; line 12: a string eval
+skipped-begin	perlgit/re/reg_eval_scope.t	5	line 9: a string eval under if
+skipped-begin	perlgit/re/reg_mesg.t	5	line 9: a string eval
+skipped-begin	perlgit/re/regexp.t	59	line 70: a string eval under if; line 77: a require not its statement's own
+skipped-begin	perlgit/run/locale.t	17	line 18: a require not its statement's own
+skipped-begin	perlgit/win32/crypt.t	3	line 7: a string eval
+skipped-begin	perlgit/win32/fs.t	3	line 7: a string eval
+skipped-begin	perlgit/win32/popen.t	3	line 10: a string eval
