@@ -317,7 +317,7 @@ func reportBar(g oracleGrading, corpora []oracleCorpus, lists barLists, stderr i
 	sites := barLost(g, lists.Rebased)
 	for _, s := range sites {
 		short := g.Short["chart"][s]
-		fmt.Fprintf(stderr, "oracle-grade: bar-lost %s rd exact ownscope %s cause %s\n", s, bucketName(short[len(short)-1]),
+		fmt.Fprintf(stderr, "oracle-grade: bar-lost %s chart-rdscope exact chart %s cause %s\n", s, bucketName(short[len(short)-1]),
 			lostCause(s, roots[s.Corpus]))
 	}
 	for _, r := range slices.Sorted(maps.Keys(g.Refused)) {

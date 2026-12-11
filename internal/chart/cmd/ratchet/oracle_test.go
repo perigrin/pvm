@@ -297,7 +297,7 @@ func TestOracleGradesBothScopesPerSite(t *testing.T) {
 	if lost, _ := reportBar(got, corpora, barLists{}, &stderr); lost != 1 {
 		t.Errorf("bar-lost %d, want 1:\n%s", lost, stderr.String())
 	}
-	if want := "oracle-grade: bar-lost import.pl:3:srefgen rd exact ownscope wrong cause unread R"; !strings.Contains(stderr.String(), want) {
+	if want := "oracle-grade: bar-lost import.pl:3:srefgen chart-rdscope exact chart wrong cause unread R"; !strings.Contains(stderr.String(), want) {
 		t.Errorf("stderr does not name the lost site and its cause %q:\n%s", want, stderr.String())
 	}
 	if lost, _ := reportBar(got, corpora, barLists{Rebased: []rebasedEntry{{Site: "import.pl:3:srefgen", Bucket: "exact", Cause: "run-time require at line 1"}}}, &bytes.Buffer{}); lost != 0 {
@@ -565,5 +565,24 @@ func TestRatchetOneScopeBuilderRefusedModule(t *testing.T) {
 	}
 	if !slices.ContainsFunc(oracle.scope.Imports, func(im forest.Import) bool { return im.Name == "croak" }) {
 		t.Errorf("the scope %+v holds no croak, so an empty scope on one side would not be seen", oracle.scope)
+	}
+}
+
+// TestRatchetOneScopeBuilderLibraryOperator: the scope the oracle's chart subject and chartInputs both receive carries
+// the loader's library operators (K10: chartInputs' scope once held imports only), each from the end of the use
+// statement bringing it in. My::Ops (testdata/libops) brings in plus.
+func TestRatchetOneScopeBuilderLibraryOperator(t *testing.T) {
+	t.Cleanup(parse.OverlayDeclarations(os.DirFS(filepath.Join("..", "..", "testdata", "libops"))))
+	const use = "use My::Ops;"
+	oracle, verdicts := scopeReads(t, "ops.pl", []byte(use+" 1 plus 2;\n"), nil)
+	if !reflect.DeepEqual(oracle, verdicts) {
+		t.Errorf("the oracle's scope %+v, chartInputs' %+v; want one", oracle, verdicts)
+	}
+	i := slices.IndexFunc(oracle.scope.LibraryOperators, func(op forest.LibraryOperator) bool { return op.Name == "plus" })
+	if i < 0 {
+		t.Fatalf("the shared scope %+v holds no library operator plus", oracle.scope)
+	}
+	if pos := oracle.scope.LibraryOperators[i].Pos; pos != len(use) {
+		t.Errorf("plus applies from byte %d, want %d, the end of %q", pos, len(use), use)
 	}
 }
