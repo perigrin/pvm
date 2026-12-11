@@ -503,8 +503,8 @@ the lexer-defect list — never worked around.
 each place the chart's non-test Go code reaches into `internal/parse` (a call, a function value, a type or a
 constant, found by parsing the Go source and resolving the import's local name, so an aliased import is found too):
 file, function, symbol and why, tab-separated. `loader-unreached.txt` has a line for each fact RD's loader reaches
-that the chart's does not: every row of `load/testdata/rd-differences.txt` where the chart holds nothing or leaves the
-fact unread, and every block in `skipped-begin.txt`, each with its reason as that file gives it.
+that the chart's does not: every row of `load/testdata/rd-differences.txt` where the chart holds nothing, every
+module it lists as `unread` there, and every block in `skipped-begin.txt`, each with its reason as that file gives it.
 `TestParseCallsListedForM6` holds the first equal to the source, and `TestLoaderUnreachedListed` the second equal to
 its two sources. Each is run by `make test` and runs without the corpora.
 
