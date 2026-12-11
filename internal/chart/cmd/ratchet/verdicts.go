@@ -238,7 +238,7 @@ func realInputs(tab *grammar.Tables, srcs map[string][]byte) (verdictInputs, err
 // to the same directories.
 func realDirs(path string) []string {
 	if strings.HasPrefix(path, "T1/") {
-		return append([]string{t1Dir()}, corpusRoots("T1")...)
+		return append([]string{filepath.Clean(t1Dir())}, corpusRoots("T1")...)
 	}
 	if rel, ok := strings.CutPrefix(path, "perlgit/"); ok {
 		return append([]string{filepath.Join(perl5Root(), "t", filepath.Dir(rel))}, corpusRoots("perl.git")...)
@@ -254,7 +254,7 @@ func corpusRoots(corpus string) []string {
 	case "in-tree":
 		return []string{filepath.Join(testdata, "guacamole", "stubs")}
 	case "perl.git":
-		return []string{filepath.Join(perl5Root(), "t"), perl5Root(), filepath.Join(perl5Root(), "lib")}
+		return []string{filepath.Join(perl5Root(), "t"), filepath.Clean(perl5Root()), filepath.Join(perl5Root(), "lib")}
 	}
 	return nil
 }

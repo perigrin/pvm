@@ -222,3 +222,21 @@ func TestPerlGitOutOfWidthKeys(t *testing.T) {
 		}
 	}
 }
+
+// TestRealDirsAreCleaned: realDirs spells every directory as filepath does, as the oracle's (filepath.Dir and Join of
+// the same corpus path) come out, so the two compare equal on any OS: on Windows an uncleaned T1_CORPUS or default
+// ("testdata/perlonjava/unit") is not the oracle's backslashed one.
+func TestRealDirsAreCleaned(t *testing.T) {
+	t.Setenv("T1_CORPUS", "a/./b//")
+	t.Setenv("PERL5_CORPUS", "/p5/./")
+	for _, key := range []string{"T1/x.t", "perlgit/op/x.t", "in/tree.pl"} {
+		for _, d := range realDirs(key) {
+			if d != filepath.Clean(d) {
+				t.Errorf("realDirs(%s) has %q, want its filepath.Clean %q", key, d, filepath.Clean(d))
+			}
+		}
+	}
+	if got, want := realDirs("T1/x.t"), []string{filepath.Join("a", "b")}; !slices.Equal(got, want) {
+		t.Errorf("realDirs(T1/x.t) = %v, want %v, as the oracle's filepath.Dir gives", got, want)
+	}
+}
