@@ -4,6 +4,7 @@
 package chart
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -21,12 +22,11 @@ const parseImportPath = "tamarou.com/pvm/internal/parse"
 
 // parseRefs lists each reference to internal/parse's exported API: the file, the top-level declaration holding it and the
 // symbol, joined by tabs, once each.
-func parseRefs(t *testing.T, name string, src any) []string {
-	t.Helper()
+func parseRefs(name string, src any) ([]string, error) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, name, src, 0)
 	if err != nil {
-		t.Fatalf("%s: %v", name, err)
+		return nil, fmt.Errorf("%s: %v", name, err)
 	}
 	local := ""
 	for _, imp := range f.Imports {
@@ -37,8 +37,11 @@ func parseRefs(t *testing.T, name string, src any) []string {
 			}
 		}
 	}
-	if local == "" || local == "_" {
-		return nil
+	if local == "." || local == "_" {
+		return nil, fmt.Errorf("%s: an import of internal/parse named %q hides its references from the finder; name it", name, local)
+	}
+	if local == "" {
+		return nil, nil
 	}
 	var refs []string
 	for _, d := range f.Decls {
@@ -70,7 +73,7 @@ func parseRefs(t *testing.T, name string, src any) []string {
 			return true
 		})
 	}
-	return refs
+	return refs, nil
 }
 
 func recvName(e ast.Expr) string {
@@ -127,7 +130,11 @@ func chartParseRefs(t *testing.T) []string {
 		if d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
 			return nil
 		}
-		refs = append(refs, parseRefs(t, filepath.ToSlash(p), nil)...)
+		r, err := parseRefs(filepath.ToSlash(p), nil)
+		if err != nil {
+			return err
+		}
+		refs = append(refs, r...)
 		return nil
 	})
 	if err != nil {
@@ -174,7 +181,10 @@ func TestParseCallsListedForM6(t *testing.T) {
 // listed; a file that does not import it, with a local called parse, yields nothing.
 func TestParseCallsListedForM6AliasedImport(t *testing.T) {
 	aliased := "package x\nimport p \"" + parseImportPath + "\"\nfunc f() { p.Imports(nil) }\n"
-	got := parseRefs(t, "x/x.go", aliased)
+	got, err := parseRefs("x/x.go", aliased)
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := "x/x.go\tf\tImports"
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("aliased import: found %q, want [%q]", got, want)
@@ -183,7 +193,7 @@ func TestParseCallsListedForM6AliasedImport(t *testing.T) {
 		t.Errorf("an aliased call must be unlisted until listed, got %q", unlisted)
 	}
 	local := "package x\ntype T struct{}\nfunc (T) Imports() {}\nfunc f() { parse := T{}; parse.Imports() }\n"
-	if got := parseRefs(t, "x/y.go", local); len(got) != 0 {
+	if got, err := parseRefs("x/y.go", local); err != nil || len(got) != 0 {
 		t.Errorf("a local named parse is not the package: found %q", got)
 	}
 }
@@ -220,8 +230,7 @@ func unreachedFacts(t *testing.T) []string {
 		if len(r) != 5 {
 			t.Fatalf("rd-differences.txt: want module, fact, rd, chart and cause: %q", r)
 		}
-		chart := strings.TrimPrefix(r[3], "chart: ")
-		if chart == "(none)" || strings.HasPrefix(chart, "unread") {
+		if rdRowUnreached(r) {
 			want = append(want, "rd-differences\t"+r[0]+"\t"+r[1]+"\t"+strings.TrimPrefix(r[4], "cause: "))
 		}
 	}
@@ -254,5 +263,40 @@ func TestLoaderUnreachedListed(t *testing.T) {
 	}
 	if len(want) == 0 {
 		t.Error("no unreached fact found in skipped-begin.txt: the reader is broken")
+	}
+}
+
+// rdRowUnreached: an rd-differences.txt row (module, fact, rd, chart, cause) is an unreached fact where the chart holds
+// nothing of it, or where the module was not read (the fact column is `unread` and the chart column its reason).
+func rdRowUnreached(r []string) bool {
+	return r[1] == "unread" || strings.TrimPrefix(r[3], "chart: ") == "(none)"
+}
+
+// TestParseCallsDotAndBlankImportFail: an import of internal/parse named . or _ hides its references from the finder,
+// so it is an error naming the file.
+func TestParseCallsDotAndBlankImportFail(t *testing.T) {
+	for _, name := range []string{".", "_"} {
+		src := "package x\nimport " + name + " \"" + parseImportPath + "\"\n"
+		if _, err := parseRefs("x/dot.go", src); err == nil || !strings.Contains(err.Error(), "x/dot.go") {
+			t.Errorf("import %s of internal/parse: want an error naming the file, got %v", name, err)
+		}
+	}
+}
+
+// TestRDRowUnreached: a row where the chart holds nothing, or where the module is unread, is unreached; a row where
+// the chart holds a value RD lacks is not.
+func TestRDRowUnreached(t *testing.T) {
+	for _, c := range []struct {
+		row  []string
+		want bool
+	}{
+		{[]string{"./M.pm", "proto f", "rd: ($)", "chart: (none)", "cause: x"}, true},
+		{[]string{"./M.pm", "unread", "rd: (none)", "chart: not found", "cause: x"}, true},
+		{[]string{"./M.pm", "proto f", "rd: (none)", "chart: ($)", "cause: x"}, false},
+		{[]string{"./M.pm", "dynamic", "rd: (none)", "chart: true", "cause: x"}, false},
+	} {
+		if got := rdRowUnreached(c.row); got != c.want {
+			t.Errorf("%q: unreached %v, want %v", c.row, got, c.want)
+		}
 	}
 }
