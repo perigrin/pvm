@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 
 	"tamarou.com/pvm/internal/chart"
 	"tamarou.com/pvm/internal/chart/forest"
@@ -451,26 +452,27 @@ func TestRebasedSitesRejectsNonRequireCause(t *testing.T) {
 	}
 }
 
-// TestRefusedUnlistedCounts: the loader refuses testdata/libops' My::Ops; the chart-ownscope subject records it, and
-// refused-unlisted is 1 with it unlisted and 0 with it listed.
+// TestRefusedUnlistedCounts: the loader refuses Lib::Class, a library naming CORE.tpm's class BITAND; the
+// chart-ownscope subject records it, and refused-unlisted is 1 with it unlisted and 0 with it listed.
 func TestRefusedUnlistedCounts(t *testing.T) {
-	t.Cleanup(parse.OverlayDeclarations(os.DirFS(filepath.Join("..", "..", "testdata", "libops"))))
+	t.Cleanup(parse.OverlayDeclarations(fstest.MapFS{
+		"declarations/Lib/Class.tpm": {Data: []byte("package Lib::Class;\nsub ⊕ :infix(BITAND) (Num $x, Num $y) Num;\n")}}))
 	var own oracleSubject
 	for _, s := range defaultSubjects(committedTables(t)) {
 		if s.name == "chart-ownscope" {
 			own = s
 		}
 	}
-	own.facts("ops.pl", []byte("use My::Ops; 1 plus 2;\n"), nil, nil)
+	own.facts("class.pl", []byte("use Lib::Class;\n"), nil, nil)
 	g := oracleGrading{Refused: own.refused}
 	if len(g.Refused) != 1 {
-		t.Fatalf("refused %v, want My::Ops alone", g.Refused)
+		t.Fatalf("refused %v, want Lib::Class alone", g.Refused)
 	}
 	var stderr bytes.Buffer
-	if _, n := reportBar(g, nil, barLists{}, &stderr); n != 1 || !strings.Contains(stderr.String(), "oracle-grade: refused-unlisted My::Ops ") {
+	if _, n := reportBar(g, nil, barLists{}, &stderr); n != 1 || !strings.Contains(stderr.String(), "oracle-grade: refused-unlisted Lib::Class ") {
 		t.Errorf("refused-unlisted %d, want 1, named:\n%s", n, stderr.String())
 	}
 	if _, n := reportBar(g, nil, barLists{Refused: g.Refused}, &bytes.Buffer{}); n != 0 {
-		t.Errorf("refused-unlisted %d with My::Ops listed, want 0", n)
+		t.Errorf("refused-unlisted %d with Lib::Class listed, want 0", n)
 	}
 }

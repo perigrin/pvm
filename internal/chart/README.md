@@ -3391,8 +3391,7 @@ none. The bar is `bar-lost 0`. Two committed lists (D8) serve it:
 
 Measured at this section's change, the two scopes grade every corpus and
 marker alike: `bar-lost 0`, no module refused, so both lists hold comments
-only. The loader refuses the libops fixture `My/Ops.tpm`
-(`testdata/libops`), which no oracle corpus loads.
+only.
 `TestOracleWrongZero` holds spec §9.4's result over the same grading: no
 chart WRONG site and the chart's exact sites at or above recursive descent's
 on every corpus, listing each WRONG site when it fails. Both subjects report

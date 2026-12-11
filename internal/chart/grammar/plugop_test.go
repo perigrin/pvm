@@ -29,8 +29,8 @@ var buckets = []struct{ class, anchor, terminal string }{
 
 // plugOps declares an operator at each of perl's buckets, by class or by relation, as testdata/libops's My::Ops does,
 // and two at classes XS::Parse::Infix names and perl.h does not, which the chart's order places between two anchors:
-// RELATION at <'s level, between =='s and +'s, and MATCHRE at =~'s, between *'s and **'s. Not My::Ops itself, whose
-// :looser(->) the chart's .tpm grammar refuses, nor its ⊕, whose bare :infix before a signature it reads 8 ways.
+// RELATION at <'s level, between =='s and +'s, and MATCHRE at =~'s, between *'s and **'s. Not My::Ops itself, which
+// declares neither of those two (the loader's reading of My::Ops is TestLoaderReadsLibopsFixture's).
 const plugOps = `package Plug::Ops;
 
 sub lowop :infix(LOW) :looser(or) (Num $x, Num $y) Num;
