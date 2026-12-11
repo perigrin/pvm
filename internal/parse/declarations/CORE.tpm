@@ -1192,9 +1192,9 @@ sub -- :postfix :equiv(++) (Scalar \$x) Scalar;
 # element, `$x->[0]**2` squares it. XS::Parse::Infix classes no operator at
 # its level, perly.y's ARROW, so its class is CORE.tpm's own. The types are
 # perigrin's ruling, not a measurement (RFC 0001, the 2026-12-11 amendment):
-# the left is a reference, the right what the arrow applies to it, a code
-# reference or a method's name, and the result, List, depends on the right
-# side.
+# the left is a reference or a string (a class-method call's invocant), the
+# right what the arrow applies to it, a code reference or a method's name, and
+# the result, List, depends on the right side.
 # The postfix call and subscripts, tighter still, have no line: neither
 # reader reads one.
-sub -> :infix(ARROW) :tighter(++) :assoc(left) (Ref $x, CodeRef|Str $y) List;
+sub -> :infix(ARROW) :tighter(++) :assoc(left) (Ref|Str $x, CodeRef|Str $y) List;

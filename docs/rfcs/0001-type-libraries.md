@@ -1292,12 +1292,13 @@ generated tables should be generated from CORE.tpm anyway").
 `->` was placed only by the stopgap beside the parser
 (`undeclaredOperators`), so a library relation naming it, `:looser(->)`,
 had no `CORE.tpm` level to order against. It now has a line (perigrin,
-"Declare -> in CORE.tpm (Recommended)", then "A: typed infix", then
+"Declare -> in CORE.tpm (Recommended)", then "A: typed infix, Any", then
 "(Ref $x, CodeRef|Str $y) Unknown (Recommended)", then, `Unknown` not
-being a name a `.tpm` may write, "Returns List"):
+being a name a `.tpm` may write, "Returns List", then, a class-method call
+(`Foo->new`) having a string invocant, "Widen -> to Ref|Str"):
 
 ```perl
-sub -> :infix(ARROW) :tighter(++) :assoc(left) (Ref $x, CodeRef|Str $y) List;
+sub -> :infix(ARROW) :tighter(++) :assoc(left) (Ref|Str $x, CodeRef|Str $y) List;
 ```
 
 - **Its level is measured.** On perl 5.42.0, `->` is left associative,
@@ -1309,7 +1310,7 @@ sub -> :infix(ARROW) :tighter(++) :assoc(left) (Ref $x, CodeRef|Str $y) List;
   XS::Parse::Infix classes no operator at, perly.y's `ARROW`. Like
   `BITAND`, it is `CORE.tpm`'s only, and a library naming it is
   refused.
-- **What its types claim.** The left operand is a reference. The right
+- **What its types claim.** The left operand is a reference or a string (a class-method call's invocant). The right
   is a code reference or a string: what `->` applies to the left, a
   code reference to call or a method's name. The result is `List`:
   what `->` yields depends on its right side, which the line does not
