@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -222,8 +224,8 @@ func TestOracleWrongZero(t *testing.T) {
 	got, stderr := corpusGrading(t)
 	for _, c := range oracleCorpora() {
 		chartSites, rd := got.Sites["chart"][c.name], got.Sites["rd"][c.name]
-		t.Logf("%s: chart %v, chart-ownscope %v, rd %v (exact, wider, wrong, no-answer)", c.name, chartSites, got.Sites["chart-ownscope"][c.name], rd)
-		for _, s := range []string{"chart", "chart-ownscope"} {
+		t.Logf("%s: chart %v, chart-rdscope %v, rd %v (exact, wider, wrong, no-answer)", c.name, chartSites, got.Sites["chart-rdscope"][c.name], rd)
+		for _, s := range []string{"chart", "chart-rdscope"} {
 			if n := got.Sites[s][c.name][parseoracle.BucketWrong]; n != 0 {
 				t.Errorf("%s: %s grades %d sites WRONG", c.name, s, n)
 			}
@@ -234,14 +236,14 @@ func TestOracleWrongZero(t *testing.T) {
 	}
 	if t.Failed() {
 		for _, l := range strings.Split(stderr, "\n") {
-			if strings.HasPrefix(l, "oracle-grade: chart WRONG ") || strings.HasPrefix(l, "oracle-grade: chart-ownscope WRONG ") {
+			if strings.HasPrefix(l, "oracle-grade: chart WRONG ") || strings.HasPrefix(l, "oracle-grade: chart-rdscope WRONG ") {
 				t.Log(l)
 			}
 		}
 	}
 }
 
-// TestRDScopeLibraryOperatorStart: rdScope, the conversion the chart subject parses under, starts a library operator
+// TestRDScopeLibraryOperatorStart: rdScope, the conversion the chart-rdscope subject parses under, starts a library operator
 // where BEGIN imports it, after the use's ;, so the operator is not in scope inside its own use or before it. Each
 // verdict is TestLibraryOperatorsAsPerl's for testdata/libops' My::Ops. RD's tree ends `use My::Ops (1 plus 2);`'s
 // statement early on error recovery, so a Pos read from it starts the operator inside the use.
@@ -263,7 +265,7 @@ func TestRDScopeLibraryOperatorStart(t *testing.T) {
 
 // TestOracleGradesBothScopesPerSite: in one run the chart is graded under RD's scope and under the loader's. A site
 // EXACT under RD's scope and not under its own is one bar-lost site, printed with its cause, the loader's reading of
-// the file (import.pl's R not found); re-based, it is not counted. The real chart-ownscope subject grades import.pl's
+// the file (import.pl's R not found); re-based, it is not counted. The real chart subject grades import.pl's
 // r(@a) EXACT only with lib/R.pm found, so its scope is the loader's.
 func TestOracleGradesBothScopesPerSite(t *testing.T) {
 	for _, c := range []struct {
@@ -274,8 +276,8 @@ func TestOracleGradesBothScopesPerSite(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if g := got.Sites["chart-ownscope"]["sample"]; g[parseoracle.BucketExact] != c.exact {
-			t.Errorf("roots %v: chart-ownscope %v, want %d exact", c.roots, g, c.exact)
+		if g := got.Sites["chart"]["sample"]; g[parseoracle.BucketExact] != c.exact {
+			t.Errorf("roots %v: chart %v, want %d exact", c.roots, g, c.exact)
 		}
 	}
 
@@ -284,8 +286,8 @@ func TestOracleGradesBothScopesPerSite(t *testing.T) {
 	}
 	corpora := []oracleCorpus{sampleCorpus(t, nil, "import.pl")}
 	subjects := []oracleSubject{
-		fakeSubject("chart", map[string]parseoracle.SubjectFacts{"import.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{ref(3)}}}),
-		fakeSubject("chart-ownscope", map[string]parseoracle.SubjectFacts{"import.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{{Name: "r", Line: 3, EndLine: 3}}}}),
+		fakeSubject("chart-rdscope", map[string]parseoracle.SubjectFacts{"import.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{ref(3)}}}),
+		fakeSubject("chart", map[string]parseoracle.SubjectFacts{"import.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{{Name: "r", Line: 3, EndLine: 3}}}}),
 	}
 	got, err := gradeOracle(corpora, subjects, &bytes.Buffer{})
 	if err != nil {
@@ -295,7 +297,7 @@ func TestOracleGradesBothScopesPerSite(t *testing.T) {
 	if lost, _ := reportBar(got, corpora, barLists{}, &stderr); lost != 1 {
 		t.Errorf("bar-lost %d, want 1:\n%s", lost, stderr.String())
 	}
-	if want := "oracle-grade: bar-lost import.pl:3:srefgen rd exact ownscope wrong cause unread R"; !strings.Contains(stderr.String(), want) {
+	if want := "oracle-grade: bar-lost import.pl:3:srefgen chart-rdscope exact chart wrong cause unread R"; !strings.Contains(stderr.String(), want) {
 		t.Errorf("stderr does not name the lost site and its cause %q:\n%s", want, stderr.String())
 	}
 	if lost, _ := reportBar(got, corpora, barLists{Rebased: []rebasedEntry{{Site: "import.pl:3:srefgen", Bucket: "exact", Cause: "run-time require at line 1"}}}, &bytes.Buffer{}); lost != 0 {
@@ -311,14 +313,14 @@ func TestOracleBarLostNotNetted(t *testing.T) {
 	}
 	corpora := []oracleCorpus{sampleCorpus(t, nil, "collapsed.pl")}
 	subjects := []oracleSubject{
-		fakeSubject("chart", map[string]parseoracle.SubjectFacts{"collapsed.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{ref(5)}}}),
-		fakeSubject("chart-ownscope", map[string]parseoracle.SubjectFacts{"collapsed.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{ref(7)}}}),
+		fakeSubject("chart-rdscope", map[string]parseoracle.SubjectFacts{"collapsed.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{ref(5)}}}),
+		fakeSubject("chart", map[string]parseoracle.SubjectFacts{"collapsed.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{ref(7)}}}),
 	}
 	got, err := gradeOracle(corpora, subjects, &bytes.Buffer{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a, b := got.Sites["chart"]["sample"][parseoracle.BucketExact], got.Sites["chart-ownscope"]["sample"][parseoracle.BucketExact]; a != b {
+	if a, b := got.Sites["chart-rdscope"]["sample"][parseoracle.BucketExact], got.Sites["chart"]["sample"][parseoracle.BucketExact]; a != b {
 		t.Fatalf("the fixture grades %d and %d EXACT; want equal totals, or netting is not tested", a, b)
 	}
 	var stderr bytes.Buffer
@@ -349,7 +351,7 @@ func corpusGrading(t *testing.T) (oracleGrading, string) {
 		t.Fatal(corpusGraded.err)
 	}
 	g := corpusGraded.g
-	for _, s := range []string{"chart", "chart-ownscope"} {
+	for _, s := range []string{"chart", "chart-rdscope"} {
 		n := 0
 		for _, c := range oracleCorpora() {
 			n += g.Sites[s][c.name][parseoracle.BucketExact]
@@ -453,13 +455,13 @@ func TestRebasedSitesRejectsNonRequireCause(t *testing.T) {
 }
 
 // TestRefusedUnlistedCounts: the loader refuses Lib::Class, a library naming CORE.tpm's class BITAND; the
-// chart-ownscope subject records it, and refused-unlisted is 1 with it unlisted and 0 with it listed.
+// chart subject records it, and refused-unlisted is 1 with it unlisted and 0 with it listed.
 func TestRefusedUnlistedCounts(t *testing.T) {
 	t.Cleanup(parse.OverlayDeclarations(fstest.MapFS{
 		"declarations/Lib/Class.tpm": {Data: []byte("package Lib::Class;\nsub ⊕ :infix(BITAND) (Num $x, Num $y) Num;\n")}}))
 	var own oracleSubject
 	for _, s := range defaultSubjects(committedTables(t)) {
-		if s.name == "chart-ownscope" {
+		if s.name == "chart" {
 			own = s
 		}
 	}
@@ -474,5 +476,113 @@ func TestRefusedUnlistedCounts(t *testing.T) {
 	}
 	if _, n := reportBar(g, nil, barLists{Refused: g.Refused}, &bytes.Buffer{}); n != 0 {
 		t.Errorf("refused-unlisted %d with Lib::Class listed, want 0", n)
+	}
+}
+
+// scopeRead is what one chartScope call gave its caller: the scope and each refused module as "module\treason".
+type scopeRead struct {
+	scope   forest.Scope
+	refused []string
+}
+
+// scopeReads are the chartScope calls the oracle's chart subject and chartInputs each make for path, searching dirs,
+// with chartScope wrapped to record them; it fails unless each consumer used the scope its call returned: the
+// subject's facts are forest.SubjectFacts' under it, and chartInputs' Scope is it.
+func scopeReads(t *testing.T, path string, src []byte, dirs []string) (oracle, verdicts scopeRead) {
+	t.Helper()
+	tab := committedTables(t)
+	orig := chartScope
+	t.Cleanup(func() { chartScope = orig })
+	var calls []scopeRead
+	chartScope = func(src []byte, dirs []string) (forest.Scope, []string) {
+		sc, ref := orig(src, dirs)
+		calls = append(calls, scopeRead{sc, ref})
+		return sc, ref
+	}
+	var subject oracleSubject
+	for _, s := range defaultSubjects(tab) {
+		if s.name == "chart" {
+			subject = s
+		}
+	}
+	facts := subject.facts(path, src, nil, dirs)
+	if len(calls) != 1 {
+		t.Fatalf("the oracle's chart subject called chartScope %d times, want once", len(calls))
+	}
+	oracle = calls[0]
+	if want := forest.SubjectFacts(tab, src, path, oracle.scope); !reflect.DeepEqual(facts, want) {
+		t.Errorf("the oracle's chart subject answers %+v, not its scope's %+v", facts, want)
+	}
+	for _, r := range oracle.refused {
+		if !subject.refused[r] {
+			t.Errorf("the oracle's chart subject did not record its refusal %q", r)
+		}
+	}
+	calls = nil
+	got := chartInputs(tab, map[string][]byte{path: src}, nil, nil, func(string) []string { return dirs }).Scope(path)
+	if len(calls) != 1 {
+		t.Fatalf("chartInputs called chartScope %d times, want once", len(calls))
+	}
+	verdicts = calls[0]
+	if !reflect.DeepEqual(got, verdicts.scope) {
+		t.Errorf("chartInputs' scope %+v, not its chartScope call's %+v", got, verdicts.scope)
+	}
+	return oracle, verdicts
+}
+
+// TestRatchetOneScopeBuilder: for a fixture file, the oracle's chart subject and chartInputs receive the same Scope,
+// chartScope's from the loader (K10), positional: mine applies from the end of its use, where RD's file-wide
+// conversion puts every import at 0.
+func TestRatchetOneScopeBuilder(t *testing.T) {
+	dir := t.TempDir()
+	src := []byte("use Mine;\nmine 1, 2;\n")
+	if err := os.WriteFile(filepath.Join(dir, "Mine.pm"), []byte("package Mine;\nuse Exporter 'import';\nour @EXPORT = qw(mine);\nsub mine :prototype($$) { 1 }\n1;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "imports.pl")
+	oracle, verdicts := scopeReads(t, path, src, []string{dir})
+	if !reflect.DeepEqual(oracle, verdicts) {
+		t.Errorf("the oracle's scope %+v, chartInputs' %+v; want one", oracle, verdicts)
+	}
+	want := forest.Import{Name: "mine", Prototype: "($$)", PrototypeKnown: true, Pos: len("use Mine;"), Package: "main"}
+	if !slices.Contains(oracle.scope.Imports, want) || len(oracle.refused) != 0 {
+		t.Errorf("the scope %+v, refused %v; want the loader's %+v and no refusal", oracle.scope, oracle.refused, want)
+	}
+}
+
+// TestRatchetOneScopeBuilderRefusedModule: a module the loader refuses (Lib::Class names CORE.tpm's class BITAND)
+// gives the oracle and chartInputs the same scope with the same refusal, not one empty and one full: the file also
+// uses Carp, so the scope beside the refusal holds Carp's imports.
+func TestRatchetOneScopeBuilderRefusedModule(t *testing.T) {
+	t.Cleanup(parse.OverlayDeclarations(fstest.MapFS{
+		"declarations/Lib/Class.tpm": {Data: []byte("package Lib::Class;\nsub ⊕ :infix(BITAND) (Num $x, Num $y) Num;\n")}}))
+	oracle, verdicts := scopeReads(t, "class.pl", []byte("use Carp;\nuse Lib::Class;\n"), nil)
+	if !reflect.DeepEqual(oracle, verdicts) {
+		t.Errorf("the oracle's scope %+v, chartInputs' %+v; want one", oracle, verdicts)
+	}
+	if len(oracle.refused) != 1 || !strings.HasPrefix(oracle.refused[0], "Lib::Class\t") {
+		t.Errorf("refused %v, want Lib::Class alone", oracle.refused)
+	}
+	if !slices.ContainsFunc(oracle.scope.Imports, func(im forest.Import) bool { return im.Name == "croak" }) {
+		t.Errorf("the scope %+v holds no croak, so an empty scope on one side would not be seen", oracle.scope)
+	}
+}
+
+// TestRatchetOneScopeBuilderLibraryOperator: the scope the oracle's chart subject and chartInputs both receive carries
+// the loader's library operators (K10: chartInputs' scope once held imports only), each from the end of the use
+// statement bringing it in. My::Ops (testdata/libops) brings in plus.
+func TestRatchetOneScopeBuilderLibraryOperator(t *testing.T) {
+	t.Cleanup(parse.OverlayDeclarations(os.DirFS(filepath.Join("..", "..", "testdata", "libops"))))
+	const use = "use My::Ops;"
+	oracle, verdicts := scopeReads(t, "ops.pl", []byte(use+" 1 plus 2;\n"), nil)
+	if !reflect.DeepEqual(oracle, verdicts) {
+		t.Errorf("the oracle's scope %+v, chartInputs' %+v; want one", oracle, verdicts)
+	}
+	i := slices.IndexFunc(oracle.scope.LibraryOperators, func(op forest.LibraryOperator) bool { return op.Name == "plus" })
+	if i < 0 {
+		t.Fatalf("the shared scope %+v holds no library operator plus", oracle.scope)
+	}
+	if pos := oracle.scope.LibraryOperators[i].Pos; pos != len(use) {
+		t.Errorf("plus applies from byte %d, want %d, the end of %q", pos, len(use), use)
 	}
 }

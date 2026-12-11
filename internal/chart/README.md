@@ -118,8 +118,9 @@ reading below, taken on the same host, not with CI's advisory job.
   builtin`) and a library operator apply past the block whose `use` brought
   them in, and past a `no` ("Resolve", "Library operators";
   `TestResolveLexicalImportEndLimit`). RD's scope,
-  which the ratchet converts, has no positions, so under it a call written
-  before its `use` still reads as imported.
+  which the ratchet converts only for its RD-scope figure (`chart-rdscope`),
+  has no positions, so under it a call written before its `use` still reads
+  as imported.
 - **Other known limits** run both ways: some accept what perl refuses and some
   refuse what perl accepts. Each section's Limits paragraph names its own pinned
   tests. Among them are `TestResolveKnownLimits`,
@@ -365,10 +366,13 @@ adds `readings-total`, under perigrin's ruling of 2026-12-05: "Add a reported
 key (Recommended)". It is printed, listed in the baseline and never gated.
 M1a (`docs/plans/2026-12-06-chart-m1a-declarations-design.md` §8, which leaves
 "how the ratchet reports the two scope figures" to the builder) adds
-`oracle-exact-chart-ownscope`, `oracle-bar-lost` and `loader-refused-unlisted`,
-before `oracle-wrong`, which report the chart under its own scope beside RD's
+`oracle-exact-chart-rdscope`, `oracle-bar-lost` and `loader-refused-unlisted`,
+before `oracle-wrong`, which report the chart under RD's scope beside its own
 while both exist (D4, D6). They are printed, listed in the baseline and never
 gated here: the bar is gated by the milestone's resolution (`bar-lost 0`).
+Since the scope swap (01a24d84-bddd) `oracle-exact-chart` is the chart's own
+scope's figure and `oracle-exact-chart-rdscope` RD's, which took over the
+retired `oracle-exact-chart-ownscope`: two keys state both figures.
 `TestCommittedBaselineMatchesKeys` holds the committed baseline to exactly the
 keys the ratchet prints, so a key retired from one and not the other fails in
 `make test`, not only in `make chart-ratchet`.
@@ -426,9 +430,9 @@ keys the ratchet prints, so a key retired from one and not the other fails in
   The speed ratios and stages (`speed-ratio-*`, `speed-stage-*`) and
   `lex-overhead-aggregate`'s file exclusion time bare `parse.Parse`: "Leave it
   out" (perigrin, 2026-11-10) computes scope facts outside the timed span on
-  both sides. The chart's resolve reads them as `forest.Scope`, from
-  `parse.Imports` over the verdict side's tree, obtained once per file before
-  any timed span; so neither side is charged for loading modules
+  both sides. The chart's resolve reads them as `forest.Scope`, the chart's
+  own from its loader (`chartScope`, `cmd/ratchet/scope.go`), obtained once
+  per file before any timed span; so neither side is charged for loading modules
   (`TestSpeedChartSideExcludesScopeFacts`). (`lex-overhead`'s reference side
   is `lexer.Tokenize`.) The speed keys' aggregate is drawn from the superset
   population, which now uses resolving recursive descent: that adds 163
@@ -583,7 +587,8 @@ To take a baseline after an intended change, run
   `PERL5_CORPUS` set. No in-tree precedence test sits behind
   `precedencecorpus`, so `make test` wires no second tag for it.
 - **The chart's verdict is the whole pipeline** (VERDICT, 01a1c324-1f72): a
-  file is accepted when `forest.Parse` accepts it, under its scope facts, so a
+  file is accepted when `forest.Parse` accepts it, under its own scope, the
+  loader's (`chartScope`, the oracle's builder too), so a
   precedence or scope refusal is the chart's refusal
   (`TestRatchetVerdictIsPipeline`, `TestRatchetCountsPipelineOverRefusal`).
   The recognition keys stay recognition's, not the pipeline's, and
@@ -598,14 +603,16 @@ To take a baseline after an intended change, run
   the narrowed lattice's (`TestTerminalsPerTokenCountsUnnarrowedTokens`).
 - **The oracle keys** sum `gradeOracle`'s sites (below, "Per-site
   grading") over `in-tree.txt`, `t1.txt` and `perlgit.txt`: `oracle-wrong`
-  is the chart's WRONG sites, `oracle-exact-chart` its EXACT ones and
-  `oracle-exact-rd` recursive descent's, graded with its imports resolved.
+  is the chart's WRONG sites under its own scope, `oracle-exact-chart` its
+  EXACT ones and `oracle-exact-rd` recursive descent's, graded with its
+  imports resolved.
   Each WRONG site is named on stderr. A facts file that is missing,
   unreadable or holds no record is an error (exit 2), never a 0
   (`TestWaypoint2KeysMissingInputIsError`).
 - **The two scope figures** (M1a D4, D6) come from the same grading run:
-  `oracle-exact-chart-ownscope` is the chart's EXACT sites under the scope its
-  own loader gives (`chart-ownscope`), `oracle-bar-lost` the sites the chart
+  `oracle-exact-chart-rdscope` is the chart's EXACT sites under RD's scope
+  (`chart-rdscope`), reported beside its own until §3's bar is met,
+  `oracle-bar-lost` the sites the chart
   grades EXACT under RD's scope and not under its own, per site, less the
   listed re-based sites, and `loader-refused-unlisted` the modules the loader
   refuses over the same files that `testdata/m1a/refused-modules.txt` does
@@ -678,11 +685,11 @@ To take a baseline after an intended change, run
 | `superset-recognized` | share of that population the chart (`forest.Parse`) accepts | reported |
 | `rd-accepted-perl-refused` | files recursive descent accepts and perl refuses | reported |
 | `chart-accepted-perl-refused` | files the chart accepts and perl refuses | reported |
-| `oracle-exact-chart-ownscope` | the chart's EXACT sites over every oracle-graded file under its own scope, the loader's, positional | reported |
+| `oracle-exact-chart-rdscope` | the chart's EXACT sites over every oracle-graded file under RD's scope, file-wide, beside its own | reported |
 | `oracle-bar-lost` | sites EXACT under RD's scope and not under the chart's own, per site, less `rebased-sites.txt` | reported; the bar is 0 |
 | `loader-refused-unlisted` | modules the loader refuses over the same files that `refused-modules.txt` does not list | reported; 0 at the bar |
-| `oracle-wrong` | the chart's WRONG sites over every oracle-graded file, perl.git `t/` included | may not rise; 0 at the exit |
-| `oracle-exact-chart` | the chart's EXACT sites over the same | reported; the exit needs it at or above `oracle-exact-rd` |
+| `oracle-wrong` | the chart's WRONG sites over every oracle-graded file, perl.git `t/` included, under its own scope, the loader's | may not rise; 0 at the exit |
+| `oracle-exact-chart` | the chart's EXACT sites over the same, under its own scope | reported; the exit needs it at or above `oracle-exact-rd` |
 | `oracle-exact-rd` | recursive descent's EXACT sites, with import resolution, over the same | reported |
 | `precedence-disagree` | kept generated sentences whose chart verdict or grouping differs from the referee's fixture | may not rise; 0 at the exit |
 | `precedence-covered` | bison (rule, token) resolutions covered by a kept sentence | may not fall |
@@ -812,9 +819,8 @@ clock and a collector, so it is tested on fake timings
   with it (`TestPipelineStagesHaveNoPrecedenceStage`). Each stage's input is
   prepared once, outside every span: for resolve, the forest `forest.Build`
   makes of the judged chart of the lattice `forest.Narrow` narrows under the
-  file's own scope (`rd(path).scope`, the scope the speed ratios' pipeline
-  runs under; it carries imports only, so here narrowing drops every
-  `PLUGIN_*` reading, as under an empty `Scope`, and `TestPipelineStageKeys`
+  file's own scope (`chartScope`'s, the scope the speed ratios' pipeline
+  runs under, imports and library operators alike; `TestPipelineStageKeys`
   holds that a scope with library operators is honoured); for the readings
   count, that forest after resolve. Library operators narrow the lattice,
   not the forest, so their work is timed in the lex stage. Resolve changes
@@ -1704,10 +1710,10 @@ with reason `scope`, at the first dropped reading reached from the root.
   ends is not decided (K12), so `{ use builtin qw(trim); } trim 1;` is accepted where perl 5.42.0 refuses it
   (`TestResolveLexicalImportEndLimit`); upgrade when the scope carries where a lexical import stops applying. Where the
   file declares a sub of an imported name, whichever came last applies, as perl takes it: `sub nil {} use M qw(nil);
-  my @x = (nil 1);` is refused and `use M qw(nil); sub nil {} my @x = (nil 1);` accepted. The ratchet converts
-  RD's `parse.Imports` into these types file-wide, at position 0 and keyed by name as RD keys it (package `""`), so
-  under RD's scope a call before its `use` still reads as imported and the file's own sub, always the later, is read
-  before an import of its name, and the chart's verdicts under RD's scope are as before. An import whose prototype
+  my @x = (nil 1);` is refused and `use M qw(nil); sub nil {} my @x = (nil 1);` accepted. For its RD-scope figure
+  alone (`chart-rdscope`) the ratchet converts RD's `parse.Imports` into these types file-wide, at position 0 and
+  keyed by name as RD keys it (package `""`), so under RD's scope a call before its `use` still reads as imported and
+  the file's own sub, always the later, is read before an import of its name. An import whose prototype
   is not known (an XS sub) keeps every reading.
 - **By what the word names.** Undeclared: before a word that is no keyword and no declared sub it is a method and
   that word its class (METHCALL0 or METHCALL), XTERM after the class; before a `{` a method whose block is its
@@ -1787,7 +1793,7 @@ it; shortcut: RD's scope reports only a file-scope one, so under it a name a blo
 undeclared, or read with a file-scope module import's prototype if there is one
 (`{ use builtin 'indexed'; my @a; for my ($i, $v) (indexed @a) {} }` is refused, and
 `use M qw(true); { use builtin qw(true); my @x = (true 1, 2); }` is accepted, M's `true` having no prototype);
-upgrade with the ratchet's swap to the loader's scope. shortcut: under RD's scope, whose imports are all at position
+upgrade when the ratchet retires its RD-scope figure. shortcut: under RD's scope, whose imports are all at position
 0, a sub the file declares is always the later, so an import of its name, by `use builtin` or by a module, does not
 shadow it, where perl takes whichever came last
 (`sub true {1} use builtin qw(true); my @x = (true 1, 2);`, its form with the `use` in a block and
@@ -1840,9 +1846,9 @@ about it), and an operator no class names anywhere, also admit the eleven `PLUGI
 `forest.Scope.LibraryOperators` are the chart's own type (`forest.LibraryOperator`): a library's infix words are
 imports for this purpose (M1a §5.4), each the byte it applies from and its level (`grammar.LibraryLevel`), its
 `:infix(CLASS)` and where the order that placed it puts it against the anchors. The loader takes the level from
-`tpm.LibraryLevels`, the chart's level order (`load.Operator.Level`); the ratchet converts RD's
-`parse.LibraryOperators`, each from the end of the statement that brings it in and placed by RD's binding powers,
-so under RD's scope the chart's verdicts are as before. Before recognition `forest.Parse` narrows the lattice
+`tpm.LibraryLevels`, the chart's level order (`load.Operator.Level`); for its RD-scope figure the ratchet converts
+RD's `parse.LibraryOperators`, each from the end of the statement that brings it in and placed by RD's binding
+powers. Before recognition `forest.Parse` narrows the lattice
 (`forest.Narrow`), so a token keeps its `PLUGIN_*` reading only where a library operator of its spelling is in
 scope, from the end of the statement bringing it in (BEGIN imports it at the
 `;`, so `use My::Ops 1 plus 2;` is refused), and only the terminal
@@ -2223,9 +2229,10 @@ An empty or comment-only file is recognized with no statements.
 `load` resolves a file's `use` statements to the declarations they import (M1a §5.4), for the caller to put in the
 chart's scope. The forest never loads a module (§5.5): no file under `forest` imports `load`, and `forest.Scope`
 stays what the caller hands it. `forest.Scope` holds the chart's own types (`forest.Import`,
-`forest.LibraryOperator`), each fact with its position and package (M1a §5.5). Until the ratchet's scope swap, the
-ratchet still builds the chart's scope from RD's `parse.Imports`, converted file-wide, and grades the chart under the
-loader's scope beside it (`chart-ownscope`, "Per-site grading"); a module the loader
+`forest.LibraryOperator`), each fact with its position and package (M1a §5.5). The ratchet builds the chart's
+scope from the loader's result in one place, `chartScope` (`cmd/ratchet/scope.go`), for its verdicts and its
+oracle alike, and converts RD's `parse.Imports` file-wide only to grade the chart under RD's scope beside its own
+(`chart-rdscope`, "Per-site grading"); a module the loader
 parses is given its own imports file-wide too, filled from the loader's declarations at position 0 and keyed by name
 as RD keys them; no RD parser function runs. Each infix operator the loader places carries its level in the chart's
 order (`load.Operator.Level`, from `tpm.LibraryLevels`), as `grammar.LibraryTerminal` reads it.
@@ -2236,8 +2243,8 @@ is in scope yet, and an un-narrowed lattice accepts whatever a narrowed one does
 the result reads the file's `use` statements and `BEGIN` blocks from that forest and only then loads anything.
 `load.Load` is the two together. A file the chart refuses has no forest, so nothing is read or loaded: its
 refusal is `File.Refusal`, and `load.Load` gives it an empty result. The forest still never loads a module, and parsing the file under the scope, narrowed to
-the library operators it brings in (`forest.Parse` with it), is the caller's: the ratchet's, in its oracle's
-`chart-ownscope` grading now and everywhere from the scope swap. A
+the library operators it brings in (`forest.Parse` with it), is the caller's: the ratchet's, through
+`chartScope`. A
 module the loader parses builds narrowed to an empty scope, which is all a module's scope ever holds, and is
 resolved under its own imports (`forest.Resolve`), one recognition as before.
 
@@ -3320,14 +3327,22 @@ recursive descent, `parse.Session.ParseSourceFrom` searching the corpus's
 directories as perl was run (in-tree: Guacamole's stubs; T1: the file's own;
 perl.git: `t/`, the tree and `lib/`, as `internal/parse/cmd/subject` does).
 That tree gives recursive descent's answer, `parse.Sites` renumbered by
-`parse.PerlLines`, and the chart's scope, `parse.Imports` and
-`parse.LibraryOperators` converted into `forest.Scope`'s types file-wide, for
-`forest.SubjectFacts`. In the same run the chart is graded a second time, as
-`chart-ownscope`, under its own scope (M1a D4, D6): `load.Load` over the file,
-searching its directory and then the corpus's as recursive descent does, each
-declaration and library operator converted from its position and package
-(`ownScope`), and the file recognized again under that scope by
-`forest.SubjectFacts`. `parseoracle.CompareFacts` grades each, and each of
+`parse.PerlLines`. The chart, `chart`, is graded under its own scope (M1a D4,
+D6), the one `chartInputs` judges its verdicts under, from the one builder
+`chartScope` (`scope.go`): `load.Load` over the file, searching its directory
+and then the corpus's as recursive descent does, each declaration and library
+operator converted from its position and package, and the file recognized
+again under that scope by `forest.SubjectFacts` (`TestRatchetOneScopeBuilder`;
+the scope both receive carries the loader's library operators, each from the
+end of the `use` statement bringing it in,
+`TestRatchetOneScopeBuilderLibraryOperator`;
+a module the loader refuses is the same refusal for both,
+`TestRatchetOneScopeBuilderRefusedModule`). In the same run the chart is
+graded a second time, as `chart-rdscope`, under RD's scope, reported beside
+its own until §3's bar is met: the tree's `parse.Imports` and
+`parse.LibraryOperators` converted into `forest.Scope`'s types file-wide
+(`rdScope`, in `scope.go` too, which feeds nothing else).
+`parseoracle.CompareFacts` grades each, and each of
 perl's sites is counted in the bucket `parseoracle.Result.SiteBuckets` gives it:
 
 - **EXACT**: the subject decided the marker in the site's statement.
@@ -3346,25 +3361,27 @@ prototype grades EXACT only with its module found
 `go run ./internal/chart/cmd/ratchet oracle` (from the repository root, under
 `env -u T1_CORPUS -u TDT_FIXTURES`; perl.git from `$PERL5_CORPUS`, default
 `/opt/corpora/perl5`) prints one line per subject and corpus,
-`oracle-grade: <chart|chart-ownscope|rd> <in-tree|T1|perl.git> exact <n> wider <n> wrong <n> no-answer <n>`,
+`oracle-grade: <chart|chart-rdscope|rd> <in-tree|T1|perl.git> exact <n> wider <n> wrong <n> no-answer <n>`,
 each followed by the same per marker,
 `oracle-grade: <subject> <corpus> <srefgen|rv2hv|match|readline|anonhash> exact ...`,
-then `oracle-grade: bar-lost <n>`, `oracle-grade: bar-rdscope <n>` (the `chart`
-exact sum `testdata/m1a/bar-rdscope.txt` records, the §3 bar, beside it),
+then `oracle-grade: bar-lost <n>`, `oracle-grade: bar-rdscope <n>` (the exact
+sum of the `chart` lines `testdata/m1a/bar-rdscope.txt` records, the §3 bar,
+beside it; that record predates the swap, so its `chart` graded RD's scope),
 `oracle-grade: refused-unlisted <n>`, `oracle-grade: unreadable <n>` and
 `oracle-grade: seconds <s>`, and lists each WRONG site on stderr as
 `oracle-grade: <subject> WRONG <file>:<line> <marker>`.
 It takes about 50 s. The ratchet sums the same grading over the three corpora
-into `oracle-wrong`, `oracle-exact-chart`, `oracle-exact-rd`,
-`oracle-exact-chart-ownscope`, `oracle-bar-lost` and `loader-refused-unlisted`.
+into `oracle-wrong` and `oracle-exact-chart` (the `chart` subject's),
+`oracle-exact-rd`, `oracle-exact-chart-rdscope` (`chart-rdscope`'s),
+`oracle-bar-lost` and `loader-refused-unlisted`.
 
 **The bar, per site** (§3, "Strict bar"; D4). A site is perl's, named
 `<key>:<line>:<marker>` by its record's key; sites sharing all three are
 counted together, since nothing tells them apart. `bar-lost` counts each site
-the `chart` subject grades EXACT and `chart-ownscope` does not, once per such
+the `chart-rdscope` subject grades EXACT and `chart` does not, once per such
 site, so a site gained elsewhere never offsets one lost
 (`TestOracleBarLostNotNetted`). Each lost site goes to stderr as
-`oracle-grade: bar-lost <site> rd exact ownscope <bucket> cause <cause>`, the
+`oracle-grade: bar-lost <site> chart-rdscope exact chart <bucket> cause <cause>`, the
 cause read from the loader's result for the file: the modules it refused, the
 imports it left unread and the `BEGIN` blocks it skipped before the site, and
 each run-time `require` before it by the tree; "no loader gap" where there is
@@ -3695,8 +3712,8 @@ zero-width `;` after recognition, and nothing needs to: no reduction before
       (the judged chart of the lattice narrowed under the pipeline's own
       scope, then `Build`) against `ConstrainReference` on the no-precedence
       chart's forest after `LibraryOperators` under that scope
-      (`chartInputs`'s, which carries imports only, so `LibraryOperators`
-      prunes there as under an empty `Scope`). A file the judged chart
+      (`chartInputs`'s, the loader's, which carries library operators as
+      well as imports). A file the judged chart
       refuses is compared by verdict alone and counted in the logged
       verdict-only line. A file the no-precedence chart does not recognize
       is not counted as compared, and one `LibraryOperators` refuses is

@@ -411,10 +411,11 @@ func TestWaypoint2KeysMissingInputIsError(t *testing.T) {
 }
 
 // TestOwnScopeOracleKeys: the scope figures' keys (M1a D4, D6) sit before oracle-wrong and are the grading's:
-// oracle-exact-chart-ownscope the chart-ownscope subject's EXACT sites, oracle-bar-lost its lost sites per site, and
-// loader-refused-unlisted the refusals the lists do not hold.
+// oracle-exact-chart the chart subject's EXACT sites under its own scope, oracle-exact-chart-rdscope the chart-rdscope
+// subject's, oracle-bar-lost the own scope's lost sites per site, and loader-refused-unlisted the refusals the lists
+// do not hold.
 func TestOwnScopeOracleKeys(t *testing.T) {
-	own := []string{"oracle-exact-chart-ownscope", "oracle-bar-lost", "loader-refused-unlisted"}
+	own := []string{"oracle-exact-chart-rdscope", "oracle-bar-lost", "loader-refused-unlisted"}
 	i := slices.Index(keys, "oracle-wrong")
 	if i < len(own) || !slices.Equal(keys[i-len(own):i], own) {
 		t.Fatalf("keys before oracle-wrong are %q, want %q", keys[:max(i, 0)], own)
@@ -425,17 +426,17 @@ func TestOwnScopeOracleKeys(t *testing.T) {
 	c := sampleCorpus(t, nil, "collapsed.pl")
 	// a loading subject's refusals, filled as a load fills them, after gradeOracle clears the map
 	refused := map[string]bool{}
-	ownscope := oracleSubject{name: "chart-ownscope", refused: refused, facts: func(string, []byte, *parse.Node, []string) parseoracle.SubjectFacts {
+	ownscope := oracleSubject{name: "chart", refused: refused, facts: func(string, []byte, *parse.Node, []string) parseoracle.SubjectFacts {
 		refused["My::Ops\tno"] = true
 		return parseoracle.SubjectFacts{OK: true, CallSites: []parseoracle.SubjectCallSite{ref(7)}}
 	}}
 	both := map[string]parseoracle.SubjectFacts{"collapsed.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{ref(5), ref(7)}}}
-	subjects := []oracleSubject{fakeSubject("chart", both), ownscope, fakeSubject("rd", both)}
+	subjects := []oracleSubject{ownscope, fakeSubject("chart-rdscope", both), fakeSubject("rd", both)}
 	measured := map[string]string{}
 	if err := measureOracle([]oracleCorpus{c}, subjects, barLists{}, measured, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
-	for k, want := range map[string]string{"oracle-exact-chart-ownscope": "1", "oracle-bar-lost": "1", "loader-refused-unlisted": "1", "oracle-exact-chart": "2"} {
+	for k, want := range map[string]string{"oracle-exact-chart-rdscope": "2", "oracle-bar-lost": "1", "loader-refused-unlisted": "1", "oracle-exact-chart": "1"} {
 		if measured[k] != want {
 			t.Errorf("%s = %q, want %s", k, measured[k], want)
 		}

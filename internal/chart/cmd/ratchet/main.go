@@ -39,7 +39,8 @@ var (
 // resolve and readings stage keys (perigrin, 2026-11-23, "Rule them in"; the
 // precedence stage key it also ruled in is retired, as ParseWith no longer runs
 // Constrain), and readings-total (perigrin, 2026-12-05, "Add a reported key
-// (Recommended)"), and M1a's scope figures before oracle-wrong, oracle-exact-chart-ownscope, oracle-bar-lost and
+// (Recommended)"), and M1a's scope figures before oracle-wrong, oracle-exact-chart-rdscope (oracle-exact-chart-ownscope's
+// slot until the scope swap made oracle-exact-chart the own scope's figure), oracle-bar-lost and
 // loader-refused-unlisted (M1a design §8: "How the ratchet reports the two scope figures" is the builder's; D4, D6);
 // std5k's cold speed ratio is retired (perigrin, 2026-11-14).
 var keys = []string{
@@ -52,7 +53,7 @@ var keys = []string{
 	"alloc-per-token-chart", "alloc-per-token-rd", "alloc-per-token-recognize", "alloc-per-token-forest",
 	"gc-cpu-share-chart", "gc-cpu-share-rd", "items-per-token", "set-reuse", "ledger-excluded",
 	"superset-population", "superset-recognized", "rd-accepted-perl-refused", "chart-accepted-perl-refused",
-	"oracle-exact-chart-ownscope", "oracle-bar-lost", "loader-refused-unlisted", "oracle-wrong", "oracle-exact-chart", "oracle-exact-rd", "precedence-disagree", "precedence-covered",
+	"oracle-exact-chart-rdscope", "oracle-bar-lost", "loader-refused-unlisted", "oracle-wrong", "oracle-exact-chart", "oracle-exact-rd", "precedence-disagree", "precedence-covered",
 	"precedence-uncovered-unlisted", "readings-collapsed", "readings-total", "collapse-over-limit", "superset-population-perlgit", "chart-beats-rd",
 }
 

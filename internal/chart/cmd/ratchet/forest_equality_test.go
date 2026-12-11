@@ -215,23 +215,20 @@ func TestForestEqualityCorpusUsesFileScope(t *testing.T) {
 }
 
 // TestForestEqualityFileScopeIsThePipelines: fileScope is the scope the pipeline judges each file under
-// (chartInputs's), shared with TestPrecedencePerlGitMatchesReference: a file's imports, as parse.Imports reads them
-// with the ratchet's own search directories. An empty scope for a file that imports is not that scope.
-// shortcut: chartInputs's scope carries Imports only, which resolve reads after the stage the differential compares,
-// so no file's forest differs with it removed; upgrade when the differential's forests are taken after resolve, or
-// chartInputs's scope carries LibraryOperators.
+// (chartInputs's), shared with TestPrecedencePerlGitMatchesReference: the chart's own, chartScope's with the
+// ratchet's own search directories. An empty scope for a file that imports is not that scope.
 func TestForestEqualityFileScopeIsThePipelines(t *testing.T) {
 	t.Chdir("../../../..")
 	tab := committedTables(t)
 	const path = "scope/carp.pl"
 	src := []byte("use Carp; croak 1, 2;\n")
 	got := fileScope(t, tab, map[string][]byte{path: src})(path)
-	want := parse.Imports(parse.ParseWithLoader(src, parse.DirLoader(realDirs(path)...)))
-	if _, ok := want["croak"]; !ok {
-		t.Fatalf("parse.Imports reads no croak for %q: %v", src, want)
+	want, _ := chartScope(src, realDirs(path))
+	if !slices.ContainsFunc(want.Imports, func(im forest.Import) bool { return im.Name == "croak" }) {
+		t.Fatalf("chartScope reads no croak for %q: %v", src, want)
 	}
-	if !reflect.DeepEqual(got.Imports, rdImports(want)) {
-		t.Errorf("fileScope's imports %v, want parse.Imports' %v", got.Imports, want)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("fileScope's scope %v, want chartScope's %v", got, want)
 	}
 }
 
