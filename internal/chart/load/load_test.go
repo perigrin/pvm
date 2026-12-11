@@ -4,6 +4,7 @@
 package load
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -520,5 +521,61 @@ func TestLibraryLevelRefusesUnknownLabel(t *testing.T) {
 	}
 	if l, err := libraryLevel([]tpm.Level{{Ops: []string{"plus"}}}, tpm.Operator{Name: "plus"}); err == nil {
 		t.Errorf("unplaced anchors: got %v, want a refusal", l.Anchors)
+	}
+}
+
+// TestLoaderReadsLibopsFixture: the chart's loader reads the libops fixture RD reads, testdata/libops's My::Ops, with
+// nothing refused or unread, and brings in every operator it declares, each with its class and relations as written
+// and the PLUGIN_* terminal its class or level gives: `high`'s :looser(->) orders against CORE.tpm's `->`, and `⊕`,
+// between + and *, takes MUL's bucket (the parity limit).
+func TestLoaderReadsLibopsFixture(t *testing.T) {
+	t.Cleanup(parse.OverlayDeclarations(os.DirFS("../testdata/libops")))
+	res := Load([]byte("use My::Ops;\n"))
+	if len(res.Refused) > 0 || len(res.Unread) > 0 {
+		t.Fatalf("refused %v, unread %v", res.Refused, res.Unread)
+	}
+	type want struct {
+		class, tighter, looser, terminal string
+	}
+	wants := map[string]want{
+		"lowop":  {"LOW", "", "or", "PLUGIN_LOW_OP"},
+		"orlow":  {"LOGICAL_OR_LOW", "", "", "PLUGIN_LOGICAL_OR_LOW_OP"},
+		"andlow": {"LOGICAL_AND_LOW", "", "", "PLUGIN_LOGICAL_AND_LOW_OP"},
+		"assign": {"ASSIGN", "", "", "PLUGIN_ASSIGN_OP"},
+		"oror":   {"LOGICAL_OR", "", "", "PLUGIN_LOGICAL_OR_OP"},
+		"andand": {"LOGICAL_AND", "", "", "PLUGIN_LOGICAL_AND_OP"},
+		"same":   {"EQUALITY", "", "", "PLUGIN_REL_OP"},
+		"plus":   {"ADD", "", "", "PLUGIN_ADD_OP"},
+		"mul":    {"MUL", "", "", "PLUGIN_MUL_OP"},
+		"pow":    {"POW", "", "", "PLUGIN_POW_OP"},
+		"high":   {"HIGH", "++", "->", "PLUGIN_HIGH_OP"},
+		"⊕":      {"", "+", "*", "PLUGIN_MUL_OP"},
+		"print":  {"ADD", "", "", "PLUGIN_ADD_OP"},
+		"CORE":   {"ADD", "", "", "PLUGIN_ADD_OP"},
+	}
+	got := map[string]Operator{}
+	for _, op := range res.Operators {
+		if _, dup := got[op.Name]; dup {
+			t.Errorf("%s brought in twice", op.Name)
+		}
+		got[op.Name] = op
+	}
+	for name, w := range wants {
+		op, ok := got[name]
+		if !ok {
+			t.Errorf("the loader brings in no %s; operators %v", name, slices.Collect(maps.Keys(got)))
+			continue
+		}
+		if op.Module != "My::Ops" || op.Fixity != "infix" || op.Class != w.class ||
+			strings.Join(op.Tighter, " ") != w.tighter || strings.Join(op.Looser, " ") != w.looser || len(op.Equiv) > 0 {
+			t.Errorf("%s: module %s, %s class %q tighter %v looser %v equiv %v; want infix class %q tighter %q looser %q",
+				name, op.Module, op.Fixity, op.Class, op.Tighter, op.Looser, op.Equiv, w.class, w.tighter, w.looser)
+		}
+		if term := grammar.LibraryTerminal(op.Level); term != w.terminal {
+			t.Errorf("%s at level %d: %s, want %s", name, op.Level.Level, term, w.terminal)
+		}
+	}
+	if len(got) != len(wants) {
+		t.Errorf("%d operators brought in, want the fixture's %d", len(got), len(wants))
 	}
 }
