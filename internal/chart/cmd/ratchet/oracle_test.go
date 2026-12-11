@@ -16,6 +16,8 @@ import (
 
 	"tamarou.com/pvm/internal/chart"
 	"tamarou.com/pvm/internal/chart/forest"
+	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/parseoracle"
 )
@@ -584,5 +586,66 @@ func TestRatchetOneScopeBuilderLibraryOperator(t *testing.T) {
 	}
 	if pos := oracle.scope.LibraryOperators[i].Pos; pos != len(use) {
 		t.Errorf("plus applies from byte %d, want %d, the end of %q", pos, len(use), use)
+	}
+	// the whole entry, level included, is the loader's own: dropping Level in chartScope leaves name and position right
+	// and the operator at the zero level, which parses plus at no binding power (the scope swap's gate 2, G1).
+	res := load.Load([]byte(use + " 1 plus 2;\n"))
+	j := slices.IndexFunc(res.Operators, func(op load.Operator) bool { return op.Name == "plus" })
+	if j < 0 {
+		t.Fatalf("the loader brings in no operator plus: %+v", res.Operators)
+	}
+	want := forest.LibraryOperator{Name: res.Operators[j].Name, Level: res.Operators[j].Level, Pos: res.Operators[j].Pos}
+	if reflect.DeepEqual(want.Level, grammar.LibraryLevel{}) {
+		t.Fatalf("the loader's plus has the zero level, so a dropped Level would not be seen: %+v", want)
+	}
+	if got := oracle.scope.LibraryOperators[i]; !reflect.DeepEqual(got, want) {
+		t.Errorf("the scope's plus is %+v, the loader's %+v", got, want)
+	}
+}
+
+// TestVerdictsSearchOraclesDirs: for every record of every oracle corpus, the directories chartInputs searches for a
+// key (realDirs) are the ones the oracle's subjects are handed. In-tree files search Guacamole's stubs after their
+// own directory in both; the two once derived them apart, so eight Guacamole files got a different scope in the
+// verdicts than in the oracle (the scope swap's gate 1, F2).
+func TestVerdictsSearchOraclesDirs(t *testing.T) {
+	t.Chdir("../../../..")
+	seen := map[string][]string{}
+	subject := oracleSubject{name: "dirs", facts: func(path string, _ []byte, _ *parse.Node, dirs []string) parseoracle.SubjectFacts {
+		seen[path] = dirs
+		return parseoracle.SubjectFacts{OK: true}
+	}}
+	corpora := oracleCorpora()
+	if _, err := gradeOracle(corpora, []oracleSubject{subject}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	checked := map[string]int{}
+	for _, c := range corpora {
+		of, err := chart.ReadOracleFacts(c.facts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, rec := range of.Records {
+			got, ok := seen[c.path(rec.Key)]
+			if !ok {
+				continue // an unreadable file is never handed to a subject
+			}
+			checked[c.name]++
+			if want := realDirs(rec.Key); !slices.Equal(got, want) {
+				t.Errorf("%s: the oracle searches %v, chartInputs %v", rec.Key, got, want)
+			}
+		}
+	}
+	for _, c := range corpora {
+		t.Logf("%s: %d records checked", c.name, checked[c.name])
+		if fi, err := os.Stat(perl5Root()); c.name == "perl.git" && (err != nil || !fi.IsDir()) {
+			t.Logf("perl.git: no perl5 tree at %s, so none of its files was handed to a subject; set PERL5_CORPUS to check it", perl5Root())
+			continue
+		}
+		if checked[c.name] == 0 {
+			t.Errorf("%s: no record checked, so a disagreement there would not be seen", c.name)
+		}
+	}
+	if stubs := filepath.Join(testdata, "guacamole", "stubs"); !slices.Contains(realDirs(filepath.Join(testdata, "guacamole", "x.pl")), stubs) {
+		t.Errorf("an in-tree file's verdicts do not search %s", stubs)
 	}
 }
