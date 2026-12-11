@@ -3333,6 +3333,9 @@ D6), the one `chartInputs` judges its verdicts under, from the one builder
 and then the corpus's as recursive descent does, each declaration and library
 operator converted from its position and package, and the file recognized
 again under that scope by `forest.SubjectFacts` (`TestRatchetOneScopeBuilder`;
+the scope both receive carries the loader's library operators, each from the
+end of the `use` statement bringing it in,
+`TestRatchetOneScopeBuilderLibraryOperator`;
 a module the loader refuses is the same refusal for both,
 `TestRatchetOneScopeBuilderRefusedModule`). In the same run the chart is
 graded a second time, as `chart-rdscope`, under RD's scope, reported beside
@@ -3378,7 +3381,7 @@ counted together, since nothing tells them apart. `bar-lost` counts each site
 the `chart-rdscope` subject grades EXACT and `chart` does not, once per such
 site, so a site gained elsewhere never offsets one lost
 (`TestOracleBarLostNotNetted`). Each lost site goes to stderr as
-`oracle-grade: bar-lost <site> rd exact ownscope <bucket> cause <cause>`, the
+`oracle-grade: bar-lost <site> chart-rdscope exact chart <bucket> cause <cause>`, the
 cause read from the loader's result for the file: the modules it refused, the
 imports it left unread and the `BEGIN` blocks it skipped before the site, and
 each run-time `require` before it by the tree; "no loader gap" where there is
