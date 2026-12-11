@@ -1310,7 +1310,7 @@ sub -> :infix(ARROW) :tighter(++) :assoc(left) (Ref|Str $x, CodeRef|Str $y) List
   XS::Parse::Infix classes no operator at, perly.y's `ARROW`. Like
   `BITAND`, it is `CORE.tpm`'s only, and a library naming it is
   refused.
-- **What its types claim.** The left operand is a reference. The right
+- **What its types claim.** The left operand is a reference or a string (a class-method call's invocant). The right
   is a code reference or a string: what `->` applies to the left, a
   code reference to call or a method's name. The result is `List`:
   what `->` yields depends on its right side, which the line does not
