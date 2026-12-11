@@ -1,0 +1,37 @@
+# Each reference from the chart's non-test Go code into internal/parse, listed for M6 (decision M1a §5.4, D14):
+# file (under internal/chart), top-level function or declaration, symbol and why, tab-separated. The ratchet's RD
+# subject and RD-scope builder are RD comparisons and go with RD; the rest are the non-parser helpers M6 moves out
+# before RD is deleted. TestParseCallsListedForM6 holds this list equal to the source.
+cmd/ratchet/lex.go	speedParse	Parse	the speed protocol times RD's parser as the comparison subject; RD goes at M6
+cmd/ratchet/oracle.go	defaultSubjects	Node	the chart-rdscope and rd subjects take RD's tree; RD comparison, goes with RD at M6
+cmd/ratchet/oracle.go	gradeOracle	NewSession	RD subject: RD's parse session; RD comparison
+cmd/ratchet/oracle.go	gradeOracle	Node	RD subject: RD's tree held per file; RD comparison
+cmd/ratchet/oracle.go	oracleSubject	Node	RD's tree is the RD subject's input; RD goes at M6
+cmd/ratchet/oracle.go	rdFacts	Imports	RD subject: RD's file-wide imports; RD comparison
+cmd/ratchet/oracle.go	rdFacts	Node	RD subject: facts read from RD's tree; RD comparison
+cmd/ratchet/oracle.go	rdFacts	PerlLines	RD subject: line numbering shared with the chart (also forest/facts.go); moves out at M6
+cmd/ratchet/oracle.go	rdFacts	Sites	RD subject: RD's per-site facts; RD comparison
+cmd/ratchet/population.go	rdAccepts	Node	RD's accept verdict over its tree; RD comparison
+cmd/ratchet/population.go	refusedAnywhere	Node	reads RD's tree for the population gate; RD comparison
+cmd/ratchet/scope.go	rdImports	Import	RD-scope builder: converts RD's import type
+cmd/ratchet/scope.go	rdOperators	InfixInfo	RD-scope builder: RD's infix operator facts
+cmd/ratchet/scope.go	rdOperators	LibraryOperators	RD-scope builder: RD's library operators
+cmd/ratchet/scope.go	rdOperators	Node	RD-scope builder: library operators read from RD's tree
+cmd/ratchet/scope.go	rdScope	Imports	RD-scope builder: RD's file-wide imports converted to forest.Scope
+cmd/ratchet/scope.go	rdScope	Node	builds the chart's scope from RD's tree for chart-rdscope; RD-scope builder
+cmd/ratchet/verdicts.go	chartInputs	DirLoader	RD's directory loader as the RD verdict's search; RD comparison
+cmd/ratchet/verdicts.go	chartInputs	Node	RD's tree for the RD verdict column; RD comparison
+cmd/ratchet/verdicts.go	chartInputs	ParseWithLoader	RD's parser with its loader, the RD verdict; RD comparison
+forest/facts.go	SubjectFacts	InterpolatesCode	decides whether a quote or heredoc body interpolates code; a non-parser helper (D14) to move at M6
+forest/facts.go	SubjectFacts	PerlLines	the oracle's line numbering (own-file lines); a non-parser helper to move out of internal/parse at M6
+forest/facts.go	subjectFacts.leafSite	IsReadlineTerm	decides whether a Readline token is a readline term; a non-parser helper (D14) to move at M6
+lex/lex.go	prefix	IsReadlineTerm	the same readline-term decision in the thin lex; a non-parser helper (D14) to move at M6
+load/begin.go	File.Load	DeclarationFile	the embedded .tpm file for a module; M1a-permitted loader call, the accessor moves at M6
+load/load.go	ModuleFacts	DeclarationFile	the embedded .tpm file for a module; M1a-permitted loader call, the accessor moves at M6
+load/load.go	session.find	ReadSource	reads a module file under the size cap, as the directory roots find it; M1a-permitted loader call, moves at M6
+load/load.go	session.module	XSSubs	prototypes of a module's XS subs from its .xs source; M1a-permitted loader call (5.4), moves at M6
+tpm/levels.go	ShapeLevels	ShapeUnary	places a sub by CORE's operator shape; the shape constants are a non-parser helper to move at M6
+tpm/levels.go	subShape	Shape	the shape type for a core sub; non-parser helper to move at M6
+tpm/levels.go	subShape	ShapeList	shape constant; non-parser helper to move at M6
+tpm/levels.go	subShape	ShapeOf	derives a shape from a prototype; non-parser helper to move at M6
+tpm/levels.go	subShape	ShapeUnary	shape constant; non-parser helper to move at M6
