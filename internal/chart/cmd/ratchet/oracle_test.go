@@ -636,6 +636,11 @@ func TestVerdictsSearchOraclesDirs(t *testing.T) {
 		}
 	}
 	for _, c := range corpora {
+		t.Logf("%s: %d records checked", c.name, checked[c.name])
+		if fi, err := os.Stat(perl5Root()); c.name == "perl.git" && (err != nil || !fi.IsDir()) {
+			t.Logf("perl.git: no perl5 tree at %s, so none of its files was handed to a subject; set PERL5_CORPUS to check it", perl5Root())
+			continue
+		}
 		if checked[c.name] == 0 {
 			t.Errorf("%s: no record checked, so a disagreement there would not be seen", c.name)
 		}
