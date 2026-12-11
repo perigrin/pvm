@@ -153,81 +153,26 @@ func oracleCorpora() []oracleCorpus {
 	}
 }
 
-// defaultSubjects are the chart under the scope recursive descent's tree resolves, the chart under its own scope
-// (the loader's over the file, searching dirs; M1a D4, D6), and recursive descent itself, answering as
-// internal/parse/cmd/subject does.
+// defaultSubjects are the chart under its own scope, chartScope's (the loader's over the file, searching dirs; M1a
+// D4, D6), the chart under the scope recursive descent's tree resolves (rdScope), reported beside it until §3's bar is
+// met, and recursive descent itself, answering as internal/parse/cmd/subject does.
 func defaultSubjects(tab *grammar.Tables) []oracleSubject {
 	refused := map[string]bool{}
 	return []oracleSubject{
-		{name: "chart", facts: func(path string, src []byte, rd *parse.Node, _ []string) parseoracle.SubjectFacts {
-			return forest.SubjectFacts(tab, src, path, rdScope(tab, src, rd))
-		}},
-		{name: "chart-ownscope", refused: refused, facts: func(path string, src []byte, _ *parse.Node, dirs []string) parseoracle.SubjectFacts {
-			res := load.Load(src, dirs...)
-			for _, r := range res.Refused {
-				refused[r.Module+"\t"+r.Reason] = true
+		{name: "chart", refused: refused, facts: func(path string, src []byte, _ *parse.Node, dirs []string) parseoracle.SubjectFacts {
+			sc, ref := chartScope(src, dirs)
+			for _, r := range ref {
+				refused[r] = true
 			}
-			return forest.SubjectFacts(tab, src, path, ownScope(res))
+			return forest.SubjectFacts(tab, src, path, sc)
+		}},
+		{name: "chart-rdscope", facts: func(path string, src []byte, rd *parse.Node, _ []string) parseoracle.SubjectFacts {
+			return forest.SubjectFacts(tab, src, path, rdScope(tab, src, rd))
 		}},
 		{name: "rd", facts: func(path string, src []byte, rd *parse.Node, _ []string) parseoracle.SubjectFacts {
 			return rdFacts(path, src, rd)
 		}},
 	}
-}
-
-// ownScope is the chart's own scope from the loader's result: each declaration and library operator from its
-// position, in its package, as load gives them.
-func ownScope(res *load.Result) forest.Scope {
-	var sc forest.Scope
-	for _, d := range res.Decls {
-		sc.Imports = append(sc.Imports, forest.Import{Name: d.Name, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown,
-			Lexical: d.Lexical, Pos: d.Pos, Package: d.Package})
-	}
-	for _, op := range res.Operators {
-		sc.LibraryOperators = append(sc.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level, Pos: op.Pos})
-	}
-	return sc
-}
-
-// rdScope is recursive descent's scope facts over root, src's tree, in forest.Scope's types, as RD's scope is: its
-// imports file-wide (rdImports) and its library operators from the end of the statement bringing each in
-// (rdOperators).
-func rdScope(tab *grammar.Tables, src []byte, root *parse.Node) forest.Scope {
-	return forest.Scope{Imports: rdImports(parse.Imports(root)), LibraryOperators: rdOperators(tab, src, root)}
-}
-
-// rdImports are parse.Imports' entries in forest.Import, file-wide: each at position 0, keyed by name as RD keys it
-// (package ""), in name order.
-func rdImports(imports map[string]parse.Import) []forest.Import {
-	var out []forest.Import
-	for _, name := range slices.Sorted(maps.Keys(imports)) {
-		im := imports[name]
-		out = append(out, forest.Import{Name: name, Prototype: im.Prototype, PrototypeKnown: im.PrototypeKnown, Local: im.Local})
-	}
-	return out
-}
-
-// rdOperators are parse.LibraryOperators' entries in forest.LibraryOperator: each from the end of the statement that
-// starts at its From (forest.StatementEnd: BEGIN imports it at the use's ;, or a BEGIN block's }), placed by RD's
-// binding powers against those of grammar.PlugopAnchors. RD's tree is not read for the end: where RD recovers from an
-// error its statement node ends early (`use My::Ops (1 plus 2);`).
-func rdOperators(tab *grammar.Tables, src []byte, root *parse.Node) []forest.LibraryOperator {
-	ops := parse.LibraryOperators(root)
-	if len(ops) == 0 {
-		return nil
-	}
-	anchors := map[string]int{}
-	for _, a := range grammar.PlugopAnchors() {
-		if info, ok := parse.InfixInfo(a); ok {
-			anchors[a] = info.BP
-		}
-	}
-	var out []forest.LibraryOperator
-	for _, op := range ops {
-		out = append(out, forest.LibraryOperator{Name: op.Name, Pos: forest.StatementEnd(tab, src, op.From),
-			Level: grammar.LibraryLevel{Class: op.Class, Level: op.Info.BP, Anchors: anchors}})
-	}
-	return out
 }
 
 // rdFacts is internal/parse/cmd/subject's answer, in-process: OK, every import's known prototype, and parse.Sites
@@ -340,7 +285,7 @@ func gradeOracle(corpora []oracleCorpus, subjects []oracleSubject, stderr io.Wri
 // barLost are the sites the chart grades EXACT under RD's scope and not under its own, each once per site it lost,
 // less one for each listed re-based site: per site, so a site gained elsewhere never offsets one lost (M1a D4).
 func barLost(g oracleGrading, rebased []rebasedEntry) []oracleSite {
-	rd, own := g.Short["chart"], g.Short["chart-ownscope"]
+	rd, own := g.Short["chart-rdscope"], g.Short["chart"]
 	left := map[string]int{}
 	for _, e := range rebased {
 		left[e.Site]++
@@ -371,7 +316,7 @@ func reportBar(g oracleGrading, corpora []oracleCorpus, lists barLists, stderr i
 	}
 	sites := barLost(g, lists.Rebased)
 	for _, s := range sites {
-		short := g.Short["chart-ownscope"][s]
+		short := g.Short["chart"][s]
 		fmt.Fprintf(stderr, "oracle-grade: bar-lost %s rd exact ownscope %s cause %s\n", s, bucketName(short[len(short)-1]),
 			lostCause(s, roots[s.Corpus]))
 	}
@@ -478,8 +423,8 @@ func runtimeRequireLines(src []byte) []int {
 	return slices.Compact(lines)
 }
 
-// measureOracle adds the oracle keys: the chart's WRONG and EXACT sites and recursive descent's EXACT ones, summed
-// over every corpus, and the scope figures (M1a D4, D6): the chart-ownscope subject's EXACT sites, the bar's lost
+// measureOracle adds the oracle keys: the chart's WRONG and EXACT sites under its own scope and recursive descent's
+// EXACT ones, summed over every corpus, and the scope figures (M1a D4, D6): the chart-rdscope subject's EXACT sites, the bar's lost
 // sites less lists' re-based ones, and the refusals lists does not hold, each named on stderr. A facts file it cannot
 // read is an error, never a 0.
 func measureOracle(corpora []oracleCorpus, subjects []oracleSubject, lists barLists, measured map[string]string, stderr io.Writer) error {
@@ -487,18 +432,18 @@ func measureOracle(corpora []oracleCorpus, subjects []oracleSubject, lists barLi
 	if err != nil {
 		return err
 	}
-	var wrong, chartExact, rdExact, ownExact int
+	var wrong, chartExact, rdExact, rdScopeExact int
 	for _, c := range corpora {
 		wrong += g.Sites["chart"][c.name][parseoracle.BucketWrong]
 		chartExact += g.Sites["chart"][c.name][parseoracle.BucketExact]
 		rdExact += g.Sites["rd"][c.name][parseoracle.BucketExact]
-		ownExact += g.Sites["chart-ownscope"][c.name][parseoracle.BucketExact]
+		rdScopeExact += g.Sites["chart-rdscope"][c.name][parseoracle.BucketExact]
 	}
 	lost, unlisted := reportBar(g, corpora, lists, stderr)
 	measured["oracle-wrong"], measured["oracle-exact-chart"], measured["oracle-exact-rd"] =
 		strconv.Itoa(wrong), strconv.Itoa(chartExact), strconv.Itoa(rdExact)
-	measured["oracle-exact-chart-ownscope"], measured["oracle-bar-lost"], measured["loader-refused-unlisted"] =
-		strconv.Itoa(ownExact), strconv.Itoa(lost), strconv.Itoa(unlisted)
+	measured["oracle-exact-chart-rdscope"], measured["oracle-bar-lost"], measured["loader-refused-unlisted"] =
+		strconv.Itoa(rdScopeExact), strconv.Itoa(lost), strconv.Itoa(unlisted)
 	return nil
 }
 
@@ -546,7 +491,7 @@ func printOracle(g *grammar.Grammar, ref []grammar.Entry) int {
 		fmt.Fprintf(os.Stderr, "oracle-grade: %v\n", err)
 		return 2
 	}
-	for _, s := range []string{"chart", "chart-ownscope", "rd"} {
+	for _, s := range []string{"chart", "chart-rdscope", "rd"} {
 		for _, c := range corpora {
 			t := got.Sites[s][c.name]
 			fmt.Printf("oracle-grade: %s %s exact %d wider %d wrong %d no-answer %d\n", s, c.name, t[parseoracle.BucketExact],

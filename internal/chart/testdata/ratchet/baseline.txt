@@ -33,8 +33,8 @@ chart-ratchet: ledger-excluded 18
 chart-ratchet: superset-population 2214
 chart-ratchet: superset-recognized 1.000
 chart-ratchet: rd-accepted-perl-refused 230
-chart-ratchet: chart-accepted-perl-refused 225
-chart-ratchet: oracle-exact-chart-ownscope 8524
+chart-ratchet: chart-accepted-perl-refused 223
+chart-ratchet: oracle-exact-chart-rdscope 8524
 chart-ratchet: oracle-bar-lost 0
 chart-ratchet: loader-refused-unlisted 0
 chart-ratchet: oracle-wrong 0
@@ -43,8 +43,8 @@ chart-ratchet: oracle-exact-rd 8345
 chart-ratchet: precedence-disagree 0
 chart-ratchet: precedence-covered 1304
 chart-ratchet: precedence-uncovered-unlisted 0
-chart-ratchet: readings-collapsed 100
-chart-ratchet: readings-total 232577
+chart-ratchet: readings-collapsed 92
+chart-ratchet: readings-total 226878
 chart-ratchet: collapse-over-limit 0
 chart-ratchet: superset-population-perlgit 562
 chart-ratchet: chart-beats-rd 3

@@ -248,17 +248,15 @@ func realDirs(path string) []string {
 func ownDir(path string) []string { return []string{filepath.Dir(path)} }
 
 // chartInputs are the real sides over srcs. The chart's verdict is the whole
-// pipeline, forest.Parse under the file's scope facts; its counts are
-// recognition's, chart/lex, forest.Narrow under the file's scope, then a fresh
-// recognizer. Recursive descent follows
-// `use` as psc does, and its tree gives the scope facts (parse.Imports), each
-// file parsed once; perl is the committed labels. The speed side's recursive
-// descent stays bare (speedParse).
+// pipeline, forest.Parse under the file's own scope (chartScope, searching
+// dirs(path)), built once per file; its counts are recognition's, chart/lex,
+// forest.Narrow under that scope, then a fresh recognizer. Recursive descent
+// follows `use` as psc does, each file parsed once; perl is the committed
+// labels. The speed side's recursive descent stays bare (speedParse).
 func chartInputs(tab *grammar.Tables, srcs map[string][]byte, excluded map[string]bool, perl func(string) *perlVerdict, dirs func(string) []string) verdictInputs {
 	type rdResult struct {
-		ok    bool
-		scope forest.Scope
-		err   error
+		ok  bool
+		err error
 	}
 	rds := map[string]rdResult{}
 	rd := func(path string) rdResult {
@@ -268,14 +266,20 @@ func chartInputs(tab *grammar.Tables, srcs map[string][]byte, excluded map[strin
 		var r rdResult
 		r.ok, r.err = rdAccepts(path, func() *parse.Node {
 			// ParseFileFrom's search: the file's own directory, then its roots, then the declarations.
-			n := parse.ParseWithLoader(srcs[path], parse.DirLoader(dirs(path)...))
-			r.scope.Imports = rdImports(parse.Imports(n))
-			return n
+			return parse.ParseWithLoader(srcs[path], parse.DirLoader(dirs(path)...))
 		})
 		rds[path] = r
 		return r
 	}
-	scope := func(path string) forest.Scope { return rd(path).scope }
+	scopes := make(map[string]forest.Scope)
+	scope := func(path string) forest.Scope {
+		sc, ok := scopes[path]
+		if !ok {
+			sc, _ = chartScope(srcs[path], dirs(path))
+			scopes[path] = sc
+		}
+		return sc
+	}
 	return verdictInputs{
 		Chart: func(path string) (chartResult, error) {
 			s, _ := lex.Lex(srcs[path], tab.Tokens) // an unmapped token has the empty set, which refuses
