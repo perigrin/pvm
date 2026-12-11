@@ -265,7 +265,7 @@ func TestCoreOperatorTypesMatchMeasured(t *testing.T) {
 		// Not a measurement: this restates perigrin's ruling on ->'s line (RFC 0001, the 2026-12-11 amendment;
 		// "Add a row restating it (Recommended)"). Its right side is a subscript, a call or a method's name,
 		// which perl coerces to no type, so there is nothing to measure.
-		"infix ->": bin(types.Ref, types.CodeRef|S, types.List),
+		"infix ->": bin(types.Ref|S, types.CodeRef|S, types.List),
 	}
 	got := map[string]row{}
 	for _, op := range coreOperators(t) {
@@ -541,12 +541,13 @@ func TestCoreDeclaresIncDec(t *testing.T) {
 // amendment), so the stopgap no longer places it. Measured on 5.42.0, `->`
 // is left associative, tighter than `++` (`++$x->[0]` increments the
 // element) and looser than the terms. Its class is CORE.tpm's ARROW, and
-// its types are perigrin's ruling, not a measurement: a reference on the
-// left, a code reference or a method's name on the right, and a List.
+// its types are perigrin's ruling, not a measurement: a reference or a
+// string (a class-method call's invocant) on the left, a code reference or a
+// method's name on the right, and a List.
 func TestCoreDeclaresArrow(t *testing.T) {
 	want := []operatorDecl{{name: "->", fixity: "infix", class: "ARROW", tighter: []string{"++"}, assoc: "left",
 		sig: types.Signature{Params: []types.Param{
-			{Name: "x", Sigil: '$', Type: types.Ref, Required: true},
+			{Name: "x", Sigil: '$', Type: types.Ref | types.Str, Required: true},
 			{Name: "y", Sigil: '$', Type: types.CodeRef | types.Str, Required: true}},
 			Returns: types.List}}}
 	if got := coreCandidates(t, "infix", "->"); !reflect.DeepEqual(got, want) {

@@ -1197,4 +1197,4 @@ sub -- :postfix :equiv(++) (Scalar \$x) Scalar;
 # side.
 # The postfix call and subscripts, tighter still, have no line: neither
 # reader reads one.
-sub -> :infix(ARROW) :tighter(++) :assoc(left) (Ref $x, CodeRef|Str $y) List;
+sub -> :infix(ARROW) :tighter(++) :assoc(left) (Ref|Str $x, CodeRef|Str $y) List;
