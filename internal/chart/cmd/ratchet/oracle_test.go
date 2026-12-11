@@ -551,15 +551,19 @@ func TestRatchetOneScopeBuilder(t *testing.T) {
 }
 
 // TestRatchetOneScopeBuilderRefusedModule: a module the loader refuses (Lib::Class names CORE.tpm's class BITAND)
-// gives the oracle and chartInputs the same scope with the same refusal, not one empty and one full.
+// gives the oracle and chartInputs the same scope with the same refusal, not one empty and one full: the file also
+// uses Carp, so the scope beside the refusal holds Carp's imports.
 func TestRatchetOneScopeBuilderRefusedModule(t *testing.T) {
 	t.Cleanup(parse.OverlayDeclarations(fstest.MapFS{
 		"declarations/Lib/Class.tpm": {Data: []byte("package Lib::Class;\nsub ⊕ :infix(BITAND) (Num $x, Num $y) Num;\n")}}))
-	oracle, verdicts := scopeReads(t, "class.pl", []byte("use Lib::Class;\n"), nil)
+	oracle, verdicts := scopeReads(t, "class.pl", []byte("use Carp;\nuse Lib::Class;\n"), nil)
 	if !reflect.DeepEqual(oracle, verdicts) {
 		t.Errorf("the oracle's scope %+v, chartInputs' %+v; want one", oracle, verdicts)
 	}
 	if len(oracle.refused) != 1 || !strings.HasPrefix(oracle.refused[0], "Lib::Class\t") {
 		t.Errorf("refused %v, want Lib::Class alone", oracle.refused)
+	}
+	if !slices.ContainsFunc(oracle.scope.Imports, func(im forest.Import) bool { return im.Name == "croak" }) {
+		t.Errorf("the scope %+v holds no croak, so an empty scope on one side would not be seen", oracle.scope)
 	}
 }
