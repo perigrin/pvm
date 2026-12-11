@@ -187,3 +187,72 @@ func TestParseCallsListedForM6AliasedImport(t *testing.T) {
 		t.Errorf("a local named parse is not the package: found %q", got)
 	}
 }
+
+// dataLines is a file's lines that are neither blank nor comments, split on tabs.
+func dataLines(t *testing.T, path string) [][]string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows [][]string
+	for _, line := range strings.Split(string(b), "\n") {
+		if line != "" && !strings.HasPrefix(line, "#") {
+			rows = append(rows, strings.Split(line, "\t"))
+		}
+	}
+	return rows
+}
+
+// unreachedFacts is every fact the loader does not reach, as a list line (source, subject, detail, reason): each
+// block in skipped-begin.txt, and each row of rd-differences.txt where RD holds a fact the chart holds nothing of or
+// leaves unread. The reason is the source's own.
+func unreachedFacts(t *testing.T) []string {
+	t.Helper()
+	var want []string
+	for _, r := range dataLines(t, filepath.Join("testdata", "m1a", "skipped-begin.txt")) {
+		if len(r) != 3 {
+			t.Fatalf("skipped-begin.txt: want file, line and reason: %q", r)
+		}
+		want = append(want, "skipped-begin\t"+strings.Join(r, "\t"))
+	}
+	for _, r := range dataLines(t, filepath.Join("load", "testdata", "rd-differences.txt")) {
+		if len(r) != 5 {
+			t.Fatalf("rd-differences.txt: want module, fact, rd, chart and cause: %q", r)
+		}
+		chart := strings.TrimPrefix(r[3], "chart: ")
+		if chart == "(none)" || strings.HasPrefix(chart, "unread") {
+			want = append(want, "rd-differences\t"+r[0]+"\t"+r[1]+"\t"+strings.TrimPrefix(r[4], "cause: "))
+		}
+	}
+	return want
+}
+
+// TestLoaderUnreachedListed: every fact the loader does not reach, from its differences from RD and its skipped
+// BEGIN blocks, is on testdata/m1a/loader-unreached.txt with its reason, and every listed fact is still one (M1a §5.4).
+func TestLoaderUnreachedListed(t *testing.T) {
+	want := unreachedFacts(t)
+	listed := map[string]bool{}
+	for _, r := range dataLines(t, filepath.Join("testdata", "m1a", "loader-unreached.txt")) {
+		if len(r) != 4 || strings.TrimSpace(r[3]) == "" {
+			t.Errorf("loader-unreached.txt: want source, subject, detail and reason: %q", r)
+			continue
+		}
+		listed[strings.Join(r, "\t")] = true
+	}
+	seen := map[string]bool{}
+	for _, w := range want {
+		seen[w] = true
+		if !listed[w] {
+			t.Errorf("unreached fact not listed with its reason: %q", w)
+		}
+	}
+	for l := range listed {
+		if !seen[l] {
+			t.Errorf("listed but not an unreached fact in its source: %q", l)
+		}
+	}
+	if len(want) == 0 {
+		t.Error("no unreached fact found in skipped-begin.txt: the reader is broken")
+	}
+}
