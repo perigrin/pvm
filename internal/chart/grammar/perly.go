@@ -884,9 +884,8 @@ var undeclaredPrecedence = []Anchor{
 	{"unary", "", "with", []Level{{Tokens: []string{"UNIOP", "UNIOPSUB"}, Cite: "perly.y:169"}}},
 	{"infix", "<<", "looser", []Level{{Assoc: "nonassoc", Tokens: []string{"KW_REQUIRE"}, Cite: "perly.y:170"}}},
 	{"prefix", "!", "with", []Level{{Tokens: []string{"UMINUS"}, Cite: "perly.y:175"}}},
-	{"prefix", "++", "tighter", []Level{{Assoc: "nonassoc", Tokens: []string{"PLUGIN_HIGH_OP"}, Cite: "perly.y:178"},
-		{Assoc: "left", Tokens: []string{"ARROW"}, Cite: "perly.y:179"},
-		{Assoc: "nonassoc", Tokens: []string{"PERLY_PAREN_CLOSE"}, Cite: "perly.y:180"},
+	{"prefix", "++", "tighter", []Level{{Assoc: "nonassoc", Tokens: []string{"PLUGIN_HIGH_OP"}, Cite: "perly.y:178"}}},
+	{"infix", "->", "tighter", []Level{{Assoc: "nonassoc", Tokens: []string{"PERLY_PAREN_CLOSE"}, Cite: "perly.y:180"},
 		{Assoc: "left", Tokens: []string{"PERLY_PAREN_OPEN"}, Cite: "perly.y:181"},
 		{Assoc: "left", Tokens: []string{"PERLY_BRACKET_OPEN", "PERLY_BRACE_OPEN"}, Cite: "perly.y:182"}}},
 }
@@ -1385,7 +1384,7 @@ var perlyClasses = []ClassDecl{
 
 	// POSTJOIN
 
-	{"ARROW", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("->")}},
+	// ARROW
 
 	{"PERLY_PAREN_CLOSE", TokenClass{Kind: ptr(lexer.CloseBracket), Text: ptr(")"), Completes: true}},
 

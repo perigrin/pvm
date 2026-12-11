@@ -18,7 +18,7 @@ import (
 // `:infix(MUL)` reads as `:equiv(*)`: XS::Parse::Infix's classification without its XPI_CLS_ prefix and _MISC suffix.
 // LOW and HIGH are its plugin levels either side of the core operators, where perl has none, so they anchor nothing.
 // BITAND, BITOR, SHIFT, RANGE and COMMA are CORE.tpm's names for the levels it classes no operator at (perigrin, "Add
-// the facts to CORE.tpm (Recommended)").
+// the facts to CORE.tpm (Recommended)"), and ARROW (RFC 0001, the 2026-12-11 amendment).
 var classAnchors = map[string]string{
 	"LOW":             "",
 	"HIGH":            "",
@@ -40,15 +40,16 @@ var classAnchors = map[string]string{
 	"SHIFT":           "<<",
 	"RANGE":           "..",
 	"COMMA":           ",",
+	"ARROW":           "->",
 }
 
 // coreClasses are the classAnchors CORE.tpm coined for perly's classes, which only CORE.tpm names: a library names
 // XS::Parse::Infix's (perigrin, "CORE.tpm only (Recommended)").
-var coreClasses = map[string]bool{"BITAND": true, "BITOR": true, "SHIFT": true, "RANGE": true, "COMMA": true}
+var coreClasses = map[string]bool{"BITAND": true, "BITOR": true, "SHIFT": true, "RANGE": true, "COMMA": true, "ARROW": true}
 
 // ShapeLevels are perly.y's rows for the named operators, which CORE.tpm does not state: a named unary (UNIOP)
 // between `<<` and the relational level, a list operator (LSTOP) below `,` and above `not`, and a term tighter than
-// `++`. CORE.tpm's relations alone leave `,` and `not` unordered; these complete the order, as RD's shapeRelations do.
+// `->`. CORE.tpm's relations alone leave `,` and `not` unordered; these complete the order, as RD's shapeRelations do.
 // The named-unary level's members are core's named unaries, each a sub it declares (GrammarBuiltins, typed or by
 // prototype alone) that `:unary` states or its prototype makes a named unary (parse.ShapeOf, as RD's deriveShapes),
 // less one stating a relation of its own (goto's `:equiv(=)`), so a relation may name any of them, `:equiv(ref)` as
@@ -68,7 +69,7 @@ func ShapeLevels(core *Package) []Operator {
 	}
 	return append(ops,
 		Operator{Fixity: "listop", Tighter: []string{"not"}, Looser: []string{","}, Assoc: "nonassoc"},
-		Operator{Fixity: "term", Tighter: []string{"++"}, Assoc: "left"})
+		Operator{Fixity: "term", Tighter: []string{"->"}, Assoc: "left"})
 }
 
 // subShape is the shape of a call to the sub core declares as name, as RD's deriveShapes reads it: its prototype's
