@@ -1293,10 +1293,11 @@ generated tables should be generated from CORE.tpm anyway").
 (`undeclaredOperators`), so a library relation naming it, `:looser(->)`,
 had no `CORE.tpm` level to order against. It now has a line (perigrin,
 "Declare -> in CORE.tpm (Recommended)", then "A: typed infix", then
-"(Ref $x, CodeRef|Str $y) Unknown (Recommended)"):
+"(Ref $x, CodeRef|Str $y) Unknown (Recommended)", then, `Unknown` not
+being a name a `.tpm` may write, "Returns List"):
 
 ```perl
-sub -> :infix(ARROW) :tighter(++) :assoc(left) (Ref $x, CodeRef|Str $y) Unknown;
+sub -> :infix(ARROW) :tighter(++) :assoc(left) (Ref $x, CodeRef|Str $y) List;
 ```
 
 - **Its level is measured.** On perl 5.42.0, `->` is left associative,
@@ -1310,12 +1311,14 @@ sub -> :infix(ARROW) :tighter(++) :assoc(left) (Ref $x, CodeRef|Str $y) Unknown;
   refused.
 - **What its types claim.** The left operand is a reference. The right
   is a code reference or a string: what `->` applies to the left, a
-  code reference to call or a method's name. The result is `Unknown`,
-  because what `->` yields depends on its right side, which the line
-  does not state. These are perigrin's ruling, not a measurement: the
+  code reference to call or a method's name. The result is `List`:
+  what `->` yields depends on its right side, which the line does not
+  state. These are perigrin's ruling, not a measurement: the
   right side is a subscript, a call or a method name, which perl does
   not coerce to a type. Inference does not read the line, since `->`
   lowers to a call or a dereference, never to an operator.
+  `TestCoreOperatorTypesMatchMeasured` has a row for `->` that restates
+  the ruling (perigrin, "Add a row restating it (Recommended)").
 - **The postfix `(`, `[` and `{` keep no line.** Neither reader can
   read a `sub (`, `sub [` or `sub {` operator line, so they stay in
   `undeclaredOperators`, placed tighter than `->`, which now resolves to
