@@ -2073,8 +2073,8 @@ like RD's library reader, refuses a library's operator stating `nonassoc` in a
 chaining level, with a reason naming it. Every infix spelling in
 `CORE.tpm` carries one class (`TestCOREEachOperatorOneClass`): those
 XS::Parse::Infix classes, and `BITAND` (`&`, `&.`), `BITOR` (`|`, `^`, `|.`,
-`^.`), `SHIFT` (`<<`, `>>`), `RANGE` (`..`, `...`) and `COMMA` (`,`, `=>`)
-for the levels it classes no operator at, each anchored at the first
+`^.`), `SHIFT` (`<<`, `>>`), `RANGE` (`..`, `...`), `COMMA` (`,`, `=>`) and
+`ARROW` (`->`, RFC 0001's 2026-12-11 amendment) for the levels it classes no operator at, each anchored at the first
 operator named (perigrin, "Add the facts to CORE.tpm (Recommended)"). `CORE.tpm`'s relations alone leave `,` and `not` unordered: the
 named-unary, list-operator and term levels are perly.y's rows, which the
 grammar anchors by relation to `CORE.tpm`'s operators (`tpm.ShapeLevels`), as
@@ -4145,7 +4145,7 @@ builtin facts `CORE.tpm` cannot state are bound there too, to their `sub`:
 `OLDLOP`) (perigrin, "Bind 5 names in perly.go (Recommended)"). A binding naming
 an operator, fixity or sub `CORE.tpm` does not declare is refused
 (`TestBoundTerminalsNameCOREOperators`). The precedence tokens `CORE.tpm` does
-not declare (`?:`, `->`, the list-operator and named-unary levels, `PREC_LOW`,
+not declare (`?:`, the list-operator and named-unary levels, `PREC_LOW`,
 `UMINUS`, `KW_REQUIRE`, `PLUGIN_LOW_OP`, `PLUGIN_REL_OP`, `PLUGIN_HIGH_OP`) are
 anchored in `perly.go` by a named `CORE.tpm` operator (`undeclaredPrecedence`),
 never by a level number, and a library operator's other `PLUGIN_*` terminals

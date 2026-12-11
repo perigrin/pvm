@@ -261,6 +261,11 @@ func TestCoreOperatorTypesMatchMeasured(t *testing.T) {
 
 		"infix , (list)": bin(types.List, types.List, types.List), "infix ,": bin(types.Scalar, types.Scalar, types.Scalar),
 		"infix => (list)": bin(types.List, types.List, types.List), "infix =>": bin(types.Scalar, types.Scalar, types.Scalar),
+
+		// Not a measurement: this restates perigrin's ruling on ->'s line (RFC 0001, the 2026-12-11 amendment;
+		// "Add a row restating it (Recommended)"). Its right side is a subscript, a call or a method's name,
+		// which perl coerces to no type, so there is nothing to measure.
+		"infix ->": bin(types.Ref, types.CodeRef|S, types.List),
 	}
 	got := map[string]row{}
 	for _, op := range coreOperators(t) {
@@ -527,6 +532,31 @@ func TestCoreDeclaresIncDec(t *testing.T) {
 	}
 	for _, op := range undeclaredOperators {
 		if op.name == "++" || op.name == "--" {
+			t.Errorf("undeclaredOperators still places %s %s", op.fixity, op.name)
+		}
+	}
+}
+
+// TestCoreDeclaresArrow: CORE.tpm declares `->` (RFC 0001, the 2026-12-11
+// amendment), so the stopgap no longer places it. Measured on 5.42.0, `->`
+// is left associative, tighter than `++` (`++$x->[0]` increments the
+// element) and looser than the terms. Its class is CORE.tpm's ARROW, and
+// its types are perigrin's ruling, not a measurement: a reference on the
+// left, a code reference or a method's name on the right, and a List.
+func TestCoreDeclaresArrow(t *testing.T) {
+	want := []operatorDecl{{name: "->", fixity: "infix", class: "ARROW", tighter: []string{"++"}, assoc: "left",
+		sig: types.Signature{Params: []types.Param{
+			{Name: "x", Sigil: '$', Type: types.Ref, Required: true},
+			{Name: "y", Sigil: '$', Type: types.CodeRef | types.Str, Required: true}},
+			Returns: types.List}}}
+	if got := coreCandidates(t, "infix", "->"); !reflect.DeepEqual(got, want) {
+		t.Errorf("->:\n got %+v\nwant %+v", got, want)
+	}
+	if !coreClasses["ARROW"] || classAnchors["ARROW"] != "->" {
+		t.Errorf("ARROW: coreClasses %v, anchor %q; want a CORE-only class anchored at ->", coreClasses["ARROW"], classAnchors["ARROW"])
+	}
+	for _, op := range undeclaredOperators {
+		if op.name == "->" {
 			t.Errorf("undeclaredOperators still places %s %s", op.fixity, op.name)
 		}
 	}

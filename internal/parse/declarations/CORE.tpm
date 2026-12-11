@@ -947,7 +947,7 @@ multi sub sort (Code|Str $by: List @list = die) Undef;
 # Operators (RFC 0001, "Operator declarations"): each under its symbol, with
 # its fixity and, for an infix one, the class naming its precedence level in
 # XS::Parse::Infix's vocabulary, or, at a level it classes no operator at,
-# BITAND, BITOR, SHIFT, RANGE or COMMA. The types are upper bounds: `Int + Int` is an Int within
+# BITAND, BITOR, SHIFT, RANGE, COMMA or ARROW. The types are upper bounds: `Int + Int` is an Int within
 # `Num`, and narrowing it is inference's. An operator that forks on context or
 # on a parenthesis is a multi, one candidate for each branch.
 #
@@ -1186,3 +1186,15 @@ sub ++ :prefix :tighter(**) :assoc(nonassoc) (Scalar \$x) Str;
 sub -- :prefix :equiv(++) (Scalar \$x) Num|NaN|Inf;
 sub ++ :postfix :equiv(++) (Scalar \$x) Boolean|Str|DualVar|Ref;
 sub -- :postfix :equiv(++) (Scalar \$x) Scalar;
+
+# The arrow, left associative, looser than the terms and tighter than `++`,
+# measured on 5.42.0: `-$x->[0]` is `-($x->[0])`, `++$x->[0]` increments the
+# element, `$x->[0]**2` squares it. XS::Parse::Infix classes no operator at
+# its level, perly.y's ARROW, so its class is CORE.tpm's own. The types are
+# perigrin's ruling, not a measurement (RFC 0001, the 2026-12-11 amendment):
+# the left is a reference, the right what the arrow applies to it, a code
+# reference or a method's name, and the result, List, depends on the right
+# side.
+# The postfix call and subscripts, tighter still, have no line: neither
+# reader reads one.
+sub -> :infix(ARROW) :tighter(++) :assoc(left) (Ref $x, CodeRef|Str $y) List;

@@ -405,9 +405,9 @@ func parserOrder(t *testing.T) []precLevel {
 }
 
 // TestUndeclaredOperatorsAreOnlyTernaryArrowAndSubscripts: every operator
-// perlop's table names but `?:` and `->` has a CORE.tpm line, so the
-// parser places by relations kept in Go only those two, which
-// 01a11923-baeb declares, and the postfix call and subscripts, which
+// perlop's table names but `?:` has a CORE.tpm line, `->` since
+// 01a26254-7404, so the parser places by relations kept in Go only `?:`,
+// which 01a11923-baeb declares, and the postfix call and subscripts, which
 // perlop's table has no row for. The compound assignments are CORE.tpm
 // lines, and no Go function lists them.
 func TestUndeclaredOperatorsAreOnlyTernaryArrowAndSubscripts(t *testing.T) {
@@ -415,7 +415,7 @@ func TestUndeclaredOperatorsAreOnlyTernaryArrowAndSubscripts(t *testing.T) {
 	for _, op := range undeclaredOperators {
 		got = append(got, op.name)
 	}
-	if want := []string{"?", "->", "(", "[", "{"}; !slices.Equal(got, want) {
+	if want := []string{"?", "(", "[", "{"}; !slices.Equal(got, want) {
 		t.Errorf("undeclaredOperators places %v, want %v", got, want)
 	}
 	src, err := os.ReadFile("operators.go")
@@ -433,9 +433,8 @@ func TestUndeclaredOperatorsAreOnlyTernaryArrowAndSubscripts(t *testing.T) {
 var perlopNamed = map[string]bool{"goto": true, "last": true, "next": true, "redo": true, "dump": true}
 
 // TestCoreDeclaresEveryPerlopInfixOperator: each infix operator perlop's
-// table lists, and prefix `~.`, has a CORE.tpm line, but `?:` and `->`,
-// which 01a11923-baeb declares (undeclaredOperators places them until
-// then).
+// table lists, and prefix `~.`, has a CORE.tpm line, but `?:`, which
+// 01a11923-baeb declares (undeclaredOperators places it until then).
 func TestCoreDeclaresEveryPerlopInfixOperator(t *testing.T) {
 	declared := map[string]bool{}
 	for _, op := range coreOperators(t) {
@@ -443,7 +442,7 @@ func TestCoreDeclaresEveryPerlopInfixOperator(t *testing.T) {
 	}
 	for _, row := range perlopTable {
 		for _, op := range row.ops {
-			if strings.Contains(op, " ") || perlopNamed[op] || op == "?" || op == "->" {
+			if strings.Contains(op, " ") || perlopNamed[op] || op == "?" {
 				continue
 			}
 			if !declared["infix "+op] {
