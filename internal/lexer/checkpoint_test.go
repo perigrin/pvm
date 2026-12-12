@@ -4,9 +4,11 @@
 package lexer
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -414,4 +416,138 @@ func FuzzLexResume(f *testing.F) {
 			checkResumes(t, b, s.start, s.tokenize(b), stride)
 		}
 	})
+}
+
+// stepAll steps c to the end of its input and returns its tokens.
+func stepAll(c *Cursor) []Token {
+	for c.Step() {
+	}
+	return c.Tokens()
+}
+
+// TestBranchingOffLexesAsTokenize: the opt-in branching mode is off unless a
+// Cursor is forked with a reading. An unforked Cursor lexes every fixture and
+// corpus file as Tokenize does, and a fork with ReadDefault at any word lexes
+// on as Tokenize does.
+func TestBranchingOffLexesAsTokenize(t *testing.T) {
+	for name, src := range resumeFixtures {
+		b := []byte(src)
+		want := Tokenize(b)
+		if got := stepAll(NewCursor(b, StartState())); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: an unforked Cursor lexes otherwise than Tokenize", name)
+		}
+		// A step lexes one token, or a newline's whitespace and the heredoc
+		// bodies it releases.
+		c := NewCursor(b, StartState())
+		for n := 0; n < len(want); n = len(c.Tokens()) {
+			if tok := want[n]; tok.Kind == Word {
+				if !c.Fork(tok.Start, ReadDefault).Rejoins(c, 4) {
+					t.Errorf("%s: a ReadDefault fork at byte %d carries a state its parent does not", name, tok.Start)
+				}
+				if got := stepAll(c.Fork(tok.Start, ReadDefault)); !reflect.DeepEqual(got, want) {
+					t.Errorf("%s: a ReadDefault fork at byte %d lexes otherwise than Tokenize", name, tok.Start)
+				}
+			}
+			if !c.Step() || !reflect.DeepEqual(c.Tokens(), want[:len(c.Tokens())]) {
+				t.Fatalf("%s: the Cursor parted from Tokenize after token %d", name, n)
+			}
+		}
+	}
+	tDir, files := corpusFiles(t)
+	for _, rel := range files {
+		src, err := os.ReadFile(filepath.Join(tDir, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := stepAll(NewCursor(src, StartState())); !reflect.DeepEqual(got, Tokenize(src)) {
+			t.Errorf("%s: an unforked Cursor lexes otherwise than Tokenize", rel)
+		}
+	}
+}
+
+// TestCursorReadings: each reading lexes what follows the word as the
+// declaration it stands for has perl 5.42.0 read it (constructs.txt in
+// internal/chart/testdata/branching/ holds the Deparse one-liners).
+func TestCursorReadings(t *testing.T) {
+	for _, c := range []struct {
+		src  string
+		r    Reading
+		want string // the significant tokens after the word, kind and text, ending at the first `;`
+	}{
+		// `sub foo(); foo / $x` is ('foo' / $x); `sub foo; foo / $x; #/` matches a pattern.
+		{"foo / $x; #/\n", ReadOperator, `Operator"/" Variable"$x" Semicolon";"`},
+		{"foo / $x; #/\n", ReadList, `Quote"/ $x; #/"`},
+		// `foo {a => 1}`: an anonymous hash after a declared sub, a block after an (&@) one.
+		{"foo {a => 1};", ReadList, `Operator"{" Word"a" Operator"=>" Number"1" CloseBracket"}" Semicolon";"`},
+		{"foo {a => 1};", ReadBlock, `Operator"{"+ Word"a" Operator"=>" Number"1" CloseBracket"}"+ Semicolon";"`},
+		// `sub foo; foo $x -1` reads -1 as a term, filling foo's first slot as print's handle.
+		{"foo $x -1;", ReadList, `Variable"$x"> Operator"-" Number"1" Semicolon";"`},
+		{"foo $x -1;", ReadDefault, `Variable"$x" Operator"-" Number"1" Semicolon";"`},
+	} {
+		src := []byte(c.src)
+		f := NewCursor(src, StartState()).Fork(0, c.r)
+		var got []string
+		for _, tok := range stepAll(f)[1:] {
+			if IsTrivia(tok.Kind) {
+				continue
+			}
+			s := tok.Kind.String() + strconv.Quote(c.src[tok.Start:tok.End])
+			if tok.OpensBlock {
+				s += "+"
+			}
+			if tok.TermFollows {
+				s += ">"
+			}
+			got = append(got, s)
+			if tok.Kind == Semicolon {
+				break
+			}
+		}
+		if g := strings.Join(got, " "); g != c.want {
+			t.Errorf("%q read %d:\n got %s\nwant %s", c.src, c.r, g, c.want)
+		}
+	}
+}
+
+// TestCursorRejoinReadsBehind: two readings whose states are Equal again at
+// a `;` have not rejoined while the tokens a scanner reads behind the cursor
+// differ, and have once they are the same.
+func TestCursorRejoinReadsBehind(t *testing.T) {
+	src := []byte("foo / 2 / 1; a; b; c; d;")
+	base := NewCursor(src, StartState())
+	op, list := base.Fork(0, ReadOperator), base.Fork(0, ReadList)
+	semi := bytes.IndexByte(src, ';') + 1
+	for op.Pos() < semi {
+		op.Step()
+	}
+	for list.Pos() < semi {
+		list.Step()
+	}
+	if !(State{op.l}).Equal(State{list.l}) {
+		t.Fatal("the two readings' states differ after the `;`; the fixture no longer shows the look-behind")
+	}
+	if !op.Rejoins(list, 1) {
+		t.Error("the readings do not rejoin at the `;` comparing one token behind")
+	}
+	if op.Rejoins(list, 4) {
+		t.Error("the readings rejoin at the `;` though the tokens before it differ")
+	}
+	for !op.Rejoins(list, 4) {
+		var ok bool
+		switch {
+		case op.Pos() < list.Pos():
+			ok = op.Step()
+		case list.Pos() < op.Pos():
+			ok = list.Step()
+		default:
+			ok = op.Step() && list.Step()
+		}
+		if !ok {
+			t.Fatal("the readings never rejoin")
+		}
+	}
+	// The four significant tokens behind are `1 ; a ;` on both readings.
+	if got := bytes.TrimSpace(src[:op.Pos()]); string(got) != "foo / 2 / 1; a;" {
+		t.Errorf("the readings rejoin after %q, want after the second statement's `;`", got)
+	}
 }

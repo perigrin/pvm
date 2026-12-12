@@ -8,6 +8,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 )
 
 // State is everything the lexer carries from one token to the next: the
@@ -137,3 +138,149 @@ func cloneOrNil[T any](s []T) []T {
 	}
 	return slices.Clone(s)
 }
+
+// Reading is how the opt-in branching mode reads one user word: as one of
+// the declarations toke.c tells apart would have it read. Tokenize reads
+// every word as ReadDefault.
+type Reading int
+
+const (
+	// ReadDefault is Tokenize's own reading.
+	ReadDefault Reading = iota
+	// ReadOperator reads the word as a value, so an operator follows it: a
+	// word no sub is declared for, or a sub with the empty prototype.
+	ReadOperator
+	// ReadList reads it as a sub called with arguments, so a term follows:
+	// its `{` opens an anonymous hash, and a scalar after it fills the
+	// operator's first slot as a print's handle does. A declared sub, or an
+	// undeclared word before a scalar where an indirect object is read.
+	ReadList
+	// ReadBlock reads the `{` after it as a block: a sub whose prototype
+	// starts with `&`, or an undeclared word where an indirect object's
+	// block is read.
+	ReadBlock
+)
+
+// branch is the reading a Cursor's fork gives the word at byte at. A zero
+// branch reads nothing, and the word spends it, so a fork that has passed its
+// word carries the state an unforked lexer does.
+type branch struct {
+	at int
+	as Reading
+}
+
+// Cursor is the opt-in branching mode: a lexer stepped one token at a time,
+// which a caller forks before a word to lex on with that word read as a
+// declaration would have it. Tokenize never makes one, and a Cursor never
+// forked lexes exactly as Tokenize does.
+type Cursor struct{ l lexer }
+
+// NewCursor starts a Cursor on src from start.
+func NewCursor(src []byte, start State) *Cursor {
+	l := start.Clone().l
+	l.src = src
+	return &Cursor{l}
+}
+
+// Step lexes one token, and reports false at the end of input.
+func (c *Cursor) Step() bool {
+	if c.l.pos >= len(c.l.src) {
+		return false
+	}
+	c.l.step(scanOne)
+	return true
+}
+
+// Pos is the byte the next token starts at.
+func (c *Cursor) Pos() int { return c.l.pos }
+
+// Tokens are the tokens lexed so far. The caller must not change them.
+func (c *Cursor) Tokens() []Token { return c.l.toks }
+
+// Fork returns a copy of c that reads the word starting at byte at as r.
+// c must not have lexed that word yet.
+func (c *Cursor) Fork(at int, r Reading) *Cursor {
+	f := &Cursor{State{c.l}.Clone().l}
+	f.l.src, f.l.pos, f.l.peekEnd = c.l.src, c.l.pos, c.l.peekEnd
+	f.l.toks = slices.Clone(c.l.toks)
+	if r != ReadDefault {
+		f.l.branch = branch{at: at, as: r}
+	}
+	return f
+}
+
+// Candidate reports whether word, the next token c lexes, is a word toke.c
+// reads by what it is declared as: a user word where a term may stand, not
+// one the file declared before it, and not a name a keyword or sigil before
+// it takes (a sub's, a package's, a loop label's, a method's, an
+// attribute's).
+func (c *Cursor) Candidate(word Token) bool {
+	l := &c.l
+	w := string(l.src[word.Start:word.End])
+	if word.Kind != Word || perlKeywords[w] || w == "x" || strings.HasPrefix(w, "CORE::") ||
+		l.expect == XOperator || l.expect == XPostDeref || l.globStar || l.sawAttrColon || l.attrArgDepth > 0 {
+		return false
+	}
+	if _, ok := l.subs[l.qualify(w)]; ok || l.constSubs[w] || l.lexSubInScope(w) {
+		return false
+	}
+	j := l.significantBefore(len(l.toks))
+	if j < 0 {
+		return true
+	}
+	if l.toks[j].Kind == FuncSigil {
+		return false
+	}
+	switch string(l.src[l.toks[j].Start:l.toks[j].End]) {
+	case "->", "use", "no", "require", "package", "sub", "format", "class", "method", "goto", "last", "next", "redo", "dump":
+		return false
+	}
+	return true
+}
+
+// HandleSlot reports whether the next token c lexes stands in a print's
+// handle slot, or another handle-taking builtin's.
+func (c *Cursor) HandleSlot() bool { return c.l.inHandleSlot(len(c.l.toks)) }
+
+// StatementStart reports whether c's position is the start of a statement
+// as the source spells one: the start of input, or after a `;` or a block's
+// `{`, inside no bracket but a block's, with no heredoc body or format to
+// come.
+func (c *Cursor) StatementStart() bool {
+	l := &c.l
+	if len(l.pending) > 0 || l.pendingFormat || l.inFormat {
+		return false
+	}
+	if n := len(l.brackets); n > 0 && l.brackets[n-1] != braceBlock && l.brackets[n-1] != braceTermBlock {
+		return false
+	}
+	j := l.significantBefore(len(l.toks))
+	return j < 0 || l.toks[j].Kind == Semicolon || l.toks[j].OpensBlock && l.src[l.toks[j].Start] == '{'
+}
+
+// Rejoins reports whether c and o, forked from one Cursor, have met again:
+// at one byte, with Equal states and the same last behind significant
+// tokens and the trivia among them. A State does not carry the tokens a
+// scanner reads behind the cursor, so equal states alone are not a rejoin.
+func (c *Cursor) Rejoins(o *Cursor, behind int) bool {
+	if c.l.pos != o.l.pos {
+		return false
+	}
+	a, b := c.l.toks[tail(c.l.toks, behind):], o.l.toks[tail(o.l.toks, behind):]
+	return slices.Equal(a, b) && State{c.l}.Equal(State{o.l})
+}
+
+// tail is the index of the n-th significant token from the end of toks, or 0.
+func tail(toks []Token, n int) int {
+	for i := len(toks) - 1; i >= 0; i-- {
+		if !IsTrivia(toks[i].Kind) {
+			if n--; n == 0 {
+				return i
+			}
+		}
+	}
+	return 0
+}
+
+// Expect is the expect state the next token is lexed in.
+func (c *Cursor) Expect() Expect { return c.l.expect }

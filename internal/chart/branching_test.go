@@ -6,13 +6,16 @@ package chart
 import (
 	"bufio"
 	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
 
 // branchConstructs are the constructs constructs.txt has a row for, each named by what follows the word.
 var branchConstructs = []string{"&", "/", "<", "%", "<<", "{", "*", ".5", "x", "//", "-e", "-bar", "[", "<$fh>",
-	"handle slot", "foo (", "foo ?", "foo $x", ":infix"}
+	"handle slot", "foo (", "foo ?", "foo $x", "foo Bar", ":infix"}
 
 // constructRow is one record of constructs.txt.
 type constructRow struct {
@@ -111,5 +114,126 @@ func TestBranchConstructTableBraceUsesIndirect(t *testing.T) {
 	}
 	if r.cols["(&…)"] != "block" {
 		t.Errorf("the `{` row's (&…) column reads %q, want block", r.cols["(&…)"])
+	}
+}
+
+func censusLines(t *testing.T) []string {
+	t.Helper()
+	b, err := os.ReadFile("testdata/branching/census.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+}
+
+// TestBranchCensusRecord: census.txt's lexer lines and each points file's lexer columns are what the census
+// gives over the corpora today, and the tool's perl and cost lines are there for each corpus.
+func TestBranchCensusRecord(t *testing.T) {
+	if os.Getenv("T1_CORPUS") == "" {
+		t.Skip("T1_CORPUS is not set; the census reads T1, perl.git t/ and chalk")
+	}
+	corpora, err := BranchCorpora()
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]bool{}
+	for _, l := range censusLines(t) {
+		have[l] = true
+	}
+	var all []BranchFile
+	for _, c := range corpora {
+		var files []BranchFile
+		for _, name := range c.Files {
+			src, err := os.ReadFile(filepath.Join(c.Root, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			files = append(files, CensusFile(name, src))
+		}
+		all = append(all, files...)
+		for _, l := range CensusLines(c.Name, files) {
+			if !have[l] {
+				t.Errorf("census.txt lacks %q; re-run go run ./internal/chart/offline/census", l)
+			}
+		}
+		pts, err := os.ReadFile(filepath.Join("testdata/branching/points", c.Name+".txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lines []string
+		for _, l := range strings.Split(strings.TrimSuffix(string(pts), "\n"), "\n") {
+			if !strings.HasPrefix(l, "#") {
+				lines = append(lines, l)
+			}
+		}
+		n := 0
+		for _, f := range files {
+			for _, p := range f.Points {
+				if !slices.Contains(branchConstructs, p.Construct) && !strings.HasPrefix(p.Construct, "other ") {
+					t.Errorf("%s byte %d: construct %q is neither a constructs.txt row nor other", f.Name, p.Byte, p.Construct)
+				}
+				want := strings.Join(PointColumns(f, p), "\t") + "\t"
+				if n >= len(lines) || !strings.HasPrefix(lines[n], want) {
+					t.Errorf("points/%s.txt line %d is not %q...", c.Name, n+1, want)
+				} else if cols := strings.Split(lines[n], "\t"); len(cols) != len(PointHeader)+3 || cols[len(cols)-2] == "" {
+					t.Errorf("points/%s.txt line %d lacks perl's reading: %q", c.Name, n+1, lines[n])
+				}
+				n++
+			}
+		}
+		if n != len(lines) {
+			t.Errorf("points/%s.txt has %d points, the census %d", c.Name, len(lines), n)
+		}
+		for _, pre := range []string{"perl " + c.Name + " ", "linear " + c.Name + " ", "cost " + c.Name + " aggregate "} {
+			if !hasPrefixLine(have, pre) {
+				t.Errorf("census.txt has no %q line", pre)
+			}
+		}
+	}
+	if l := AggregateRate(all); !have[l] {
+		t.Errorf("census.txt lacks %q", l)
+	}
+}
+
+func hasPrefixLine(have map[string]bool, pre string) bool {
+	for l := range have {
+		if strings.HasPrefix(l, pre) {
+			return true
+		}
+	}
+	return false
+}
+
+// TestBranchCensusWithinStop: the census is inside the range the spike set (D21): at most 0.42 points per
+// thousand tokens over the three corpora, and no corpus aggregate's recognition cost above 1.25.
+func TestBranchCensusWithinStop(t *testing.T) {
+	rates, costs := 0, map[string]float64{}
+	for _, l := range censusLines(t) {
+		fs := strings.Fields(l)
+		switch {
+		case len(fs) == 2 && fs[0] == "aggregate-rate":
+			rates++
+			if v, err := strconv.ParseFloat(fs[1], 64); err != nil || v > 0.42 {
+				t.Errorf("%q: above 0.42 points per thousand tokens, the stop (%v)", l, err)
+			}
+		case len(fs) > 3 && fs[0] == "cost" && fs[2] == "aggregate":
+			v, err := strconv.ParseFloat(fs[len(fs)-1], 64)
+			if err != nil || fs[len(fs)-2] != "ratio" || v <= 0 {
+				t.Errorf("%q does not end in a positive ratio", l)
+			}
+			costs[fs[1]] = v
+		}
+	}
+	if rates != 1 {
+		t.Errorf("census.txt has %d aggregate-rate lines, want 1", rates)
+	}
+	for _, c := range []string{"t1", "perlgit", "chalk"} {
+		v, ok := costs[c]
+		switch {
+		case !ok:
+			t.Errorf("census.txt has no cost %s aggregate line", c)
+		case v > 1.25:
+			t.Errorf("cost %s aggregate ratio %.3f is above 1.25, the stop", c, v)
+		}
 	}
 }

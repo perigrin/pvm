@@ -471,6 +471,12 @@ type lexer struct {
 	// constLexical is set while the declaration read is a `my` or `state`
 	// sub's, which subs does not hold.
 	constLexical bool
+	// branch is the opt-in branching mode's reading of one word, which only
+	// a Cursor's fork sets: see Cursor.Fork.
+	branch branch
+	// listSlot is set on a word the branching mode reads with ReadList, so
+	// the scalar after it fills a slot as a print's handle does.
+	listSlot bool
 }
 
 // step runs one scan and enforces spec §7.6.2 invariant 4: every step
@@ -601,6 +607,14 @@ func scanOne(l *lexer) {
 // of lexer bug to find.
 func (l *lexer) emit(k Kind, start int) {
 	l.toks = append(l.toks, Token{Kind: k, Start: start, End: l.pos})
+	// A fork's reading is spent on its word; Tokenize never sets one.
+	reading := ReadDefault
+	if l.branch.as != ReadDefault && start >= l.branch.at {
+		if k == Word && start == l.branch.at {
+			reading = l.branch.as
+		}
+		l.branch = branch{}
+	}
 	l.trackBrackets(k, start)
 	if k != Whitespace && k != Comment && start < l.pos {
 		switch l.src[start] {
@@ -722,6 +736,7 @@ func (l *lexer) emit(k Kind, start int) {
 		openedBlock:      l.openedBlock,
 		blockWantsTerm:   blockWantsTerm,
 		useArg:           useArg,
+		reading:          reading,
 	})
 	// A postfix `++` or `--`, after a term, ends the term: perl 5.44.0 reads
 	// `A++*&;` as `A++ * &;`, where the glob `*&` re-read differently.
@@ -732,6 +747,9 @@ func (l *lexer) emit(k Kind, start int) {
 	if k == Variable && l.handleSlotTakesTerm(start) {
 		l.expect = XTerm
 		l.toks[len(l.toks)-1].TermFollows = true
+	}
+	if k != Whitespace && k != Comment {
+		l.listSlot = reading == ReadList
 	}
 	l.noteFormat(k, start)
 	l.noteConstSub(k, start)
@@ -783,7 +801,7 @@ func (l *lexer) handleSlotTakesTerm(start int) bool {
 	if l.src[start] != '$' || l.pos >= len(l.src) || !isSpace(l.src[l.pos]) {
 		return false
 	}
-	if !l.inHandleSlot(len(l.toks) - 1) {
+	if !l.inHandleSlot(len(l.toks)-1) && !l.listSlot {
 		return false
 	}
 	s := l.pos

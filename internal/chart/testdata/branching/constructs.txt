@@ -154,6 +154,17 @@ indirect on: term | $x->foo((-1)); | perl -MO=Deparse,-p -e 'use feature "indire
 indirect off: operator | Scalar found where operator expected (Do you need to predeclare "foo"?) at - line 1, near "foo $x" syntax error at - line 1, near "foo $x " refused | perl -MO=Deparse,-p -e 'no feature "indirect"; foo $x -1;'
 
 
+row foo Bar
+disposition: branched
+note: a word after the word, a quote-like operator's included; term: the second word is an argument, or the class of an indirect object
+undeclared: term | 'Bar'->foo | perl -MO=Deparse,-p -e 'foo Bar;'
+sub foo();: operator | Bareword found where operator expected (Do you need to predeclare "foo"?) at -e line 1, near "foo Bar" syntax error at -e line 1, near "foo Bar" refused | perl -MO=Deparse,-p -e 'sub foo(); foo Bar;'
+sub foo;: term | foo('Bar') | perl -MO=Deparse,-p -e 'sub foo; foo Bar;'
+($): term | &foo('Bar') | perl -MO=Deparse,-p -e 'sub foo($); foo Bar;'
+(&…): term | Type of arg 1 to main::foo must be block or sub {} (not constant item) at -e line 1, near "Bar;" refused; &foo('Bar') | perl -MO=Deparse,-p -e 'sub foo(&@); foo Bar;'
+indirect on: term | 'Bar'->foo | perl -MO=Deparse,-p -e 'use feature "indirect"; foo Bar;'
+indirect off: operator | Bareword found where operator expected (Do you need to predeclare "foo"?) at -e line 1, near "foo Bar" syntax error at -e line 1, near "foo Bar" refused | perl -MO=Deparse,-p -e 'no feature "indirect"; foo Bar;'
+
 row :infix
 disposition: same segmentation: no library infix word decides a segmentation on perl 5.42.0, which has no infix plugin installed (XS::Parse::Infix is absent); a word where an operator is expected is refused whatever sub it names, so the declared reading, a term after the operator, is the only one
 undeclared: syntax-error | Bareword found where operator expected (Missing operator before "equ"?) at -e line 1, near "$x equ" syntax error at -e line 1, near "$x equ " refused | perl -MO=Deparse,-p -e '$y = $x equ /2/;'
