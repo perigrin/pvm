@@ -996,17 +996,16 @@ commit, perl library, machine and command. `TestM1aRecords` checks both are
 complete. `refused-modules.txt` and `rebased-sites.txt` are the bar's lists
 ("Per-site grading").
 
-**G7, start-up** (M1a design §2; perigrin: "100ms"). `cmd/g7` is a minimal binary: it loads the embedded tables, the
-`.tpm` grammar, and the G7 module's imports with the loader, uncached and transitively, then parses the module to its
-first result and exits, printing its per-stage split (embedded tables, `.tpm` grammar load, the `.tpm` files the
-closure reads with each one's and their total recognition time, import load, parse) and its `branching=off` field
-(the chart has no branching option yet). `offline/g7.sh` builds it with `go build`, takes the module, chalk commit
-and perl library from `testdata/m1a/g7-module.txt`, refuses a chalk at `${CHALK_DIR:-/home/user/perigrin/chalk}`
-that is not at the recorded commit, times seven runs from exec as wall clock, prints them with the machine, the
-stage split and `median <ms> branching=off`, and exits 1 with `G7 bound exceeded` where the median passes
-`${G7_BOUND_MS:-100}` ms; any other failure exits with another status. It appends to `testdata/m1a/g7-timings.txt`
-only under `G7_RECORD=1`. The bound is perigrin's, a failure goes to him rather than to a cache, and the
-`.tpm` stage's per-file times are re-timed after the import load, so they are inside its figure, not beside it.
+**G7, start-up.** `cmd/g7` is a minimal binary: it loads the embedded tables, the `.tpm` grammar, and the G7
+module's imports with the loader, uncached and transitively, then parses the module to its first result and exits,
+printing its per-stage split (embedded tables, `.tpm` grammar load, the `.tpm` files the closure reads with each
+one's and their total recognition time, import load, parse) and a `branching=` field. `offline/g7.sh` builds it with
+`go build`, takes the module, chalk commit and perl library from `testdata/m1a/g7-module.txt`, refuses a chalk at
+`${CHALK_DIR:-/home/user/perigrin/chalk}` that is not at the recorded commit, times seven runs from exec as wall
+clock, prints them with the machine, the stage split and `median <ms> branching=off|on`, and exits 1 with
+`G7 bound exceeded` where the median passes `${G7_BOUND_MS:-100}` ms; any other failure exits with another status.
+It appends to `testdata/m1a/g7-timings.txt` only under `G7_RECORD=1`. The `.tpm` per-file times are taken after the
+import load, so they are inside its figure, not beside it.
 
 ## The grammar: `grammar/perly.go`
 
