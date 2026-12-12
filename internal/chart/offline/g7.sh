@@ -26,6 +26,7 @@ perl_lib=$(sed -n 's/^perl-lib: //p' "$rec" | grep -o '/opt/[^ ]*' | tr '\n' ' '
 head=$(git -C "$chalk" rev-parse HEAD 2>/dev/null) || die "$chalk is not a git checkout"
 case $head in "$commit"*) ;; *) die "chalk is at $head, the record says $commit" ;; esac
 [ -f "$chalk/$module" ] || die "$chalk/$module does not exist"
+for d in $perl_lib; do [ -d "$d" ] || die "perl library root $d does not exist"; done
 
 tmp=$(mktemp -d) || exit 2
 trap 'rm -rf "$tmp"' EXIT

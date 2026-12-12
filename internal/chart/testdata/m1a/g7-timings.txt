@@ -10,3 +10,15 @@ stage parse under imports 0.34 ms
 stage tpm files 1 total 0.72 ms
 tpm file Carp 0.72 ms
 median 87.3 branching=off
+# 2026-12-12T01:05Z load 0.14
+G7 lib/Chalk/IR/Node/Negate.pm chalk b425f55
+machine: nproc 4, Intel(R) Xeon(R) Processor @ 2.30GHz
+seven wall times (ms, from exec): 77.4 85.6 78.0 86.2 81.7 80.1 81.1
+stage embedded tables 17.30 ms
+stage tpm grammar load 23.67 ms
+stage first recognition 0.34 ms
+stage import load 32.95 ms (modules read 10, includes the tpm recognition below)
+stage parse under imports 0.56 ms
+stage tpm files 1 total 0.65 ms (re-read, cache warm: a lower bound)
+tpm file Carp 0.65 ms (re-read, cache warm: a lower bound)
+median 81.1 branching=off

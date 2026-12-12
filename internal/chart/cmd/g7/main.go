@@ -67,7 +67,8 @@ func main() {
 	}
 	t5 := time.Now()
 
-	// Per-file `.tpm` recognition, re-timed with the grammar warm: it is inside the import load above.
+	// Per-file `.tpm` recognition, re-read after the import load, which already recognized each file and left the shared
+	// recognizer's cache warm with its transitions: a lower bound on what the load paid, and inside the import load above.
 	var tpmTotal time.Duration
 	var lines []string
 	for _, m := range res.Loaded {
@@ -79,14 +80,14 @@ func main() {
 		_, _ = tpm.ReadFacts(s)
 		d := time.Since(s0)
 		tpmTotal += d
-		lines = append(lines, fmt.Sprintf("tpm file %s %s ms", m, ms(d)))
+		lines = append(lines, fmt.Sprintf("tpm file %s %s ms (re-read, cache warm: a lower bound)", m, ms(d)))
 	}
 	fmt.Printf("stage embedded tables %s ms\n", ms(t1.Sub(t0)))
 	fmt.Printf("stage tpm grammar load %s ms\n", ms(t2.Sub(t1)))
 	fmt.Printf("stage first recognition %s ms\n", ms(t3.Sub(t2)))
 	fmt.Printf("stage import load %s ms (modules read %d, includes the tpm recognition below)\n", ms(t4.Sub(t3)), len(res.Loaded))
 	fmt.Printf("stage parse under imports %s ms\n", ms(t5.Sub(t4)))
-	fmt.Printf("stage tpm files %d total %s ms\n", len(lines), ms(tpmTotal))
+	fmt.Printf("stage tpm files %d total %s ms (re-read, cache warm: a lower bound)\n", len(lines), ms(tpmTotal))
 	for _, l := range lines {
 		fmt.Println(l)
 	}
