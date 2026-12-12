@@ -71,7 +71,7 @@ func TestPortScopeDecidedRefusals(t *testing.T) {
 func TestPortScopeDecidedKnownLimits(t *testing.T) {
 	for _, src := range []string{"my sub Foo::bar {1}", "our sub Foo::bar {1}", "state sub Foo::bar {1}", "CORE::foo(1);", "$y = CORE::;"} {
 		if !recognizeSource(t, []byte(src)).accepted {
-			t.Errorf("%q is refused; the known limit is gone, so drop the README line", src)
+			t.Errorf("%q is refused; the known limit is gone, so update this row", src)
 		}
 	}
 	// A quote-like's name before a subscript's } has no word's reading (the shortcut in grammar/perly.go's
@@ -87,7 +87,7 @@ func TestPortScopeDecidedKnownLimits(t *testing.T) {
 	// shortcut on the scope-decided classes in grammar/perly.go).
 	for _, src := range []string{"$y = x { 1 };", "sub x {1} $y = x 1, 2;"} {
 		if recognizeSource(t, []byte(src)).accepted {
-			t.Errorf("%q is accepted; the known limit is gone, so drop the shortcut and the README line", src)
+			t.Errorf("%q is accepted; the known limit is gone, so drop the shortcut and update this row", src)
 		}
 	}
 	// perl refuses these with their feature on, where the word is the keyword only. Recognition cannot see a feature,
@@ -105,7 +105,7 @@ func TestPortScopeDecidedKnownLimits(t *testing.T) {
 	// perl accepts it with the try feature off (a call to catch); the PERLY_DOLLAR class that guards a `catch (`
 	// variable refuses it (the shortcut in grammar/perly.go).
 	if recognizeSource(t, []byte("catch($_);")).accepted {
-		t.Errorf("catch($_); is accepted; the known limit is gone, so drop the shortcut and the README line")
+		t.Errorf("catch($_); is accepted; the known limit is gone, so drop the shortcut and update this row")
 	}
 	// perl accepts each: catch is a hash key and a method name there. Only `catch (` guards its variable (grammar/perly.go).
 	for _, src := range []string{"catch => $_;", "(catch => $_);", "foo(catch => $_);", "x(catch => $Foo::x);", "$p->catch($Foo::x);"} {
@@ -117,7 +117,7 @@ func TestPortScopeDecidedKnownLimits(t *testing.T) {
 	// (v0.1 01a1ae56), so the stripped word is qw or q with no delimiters.
 	for _, src := range []string{"@y = CORE::qw(a b);", "$y = CORE::q{x};"} {
 		if recognizeSource(t, []byte(src)).accepted {
-			t.Errorf("%q is accepted; the known limit is gone, so drop the README line", src)
+			t.Errorf("%q is accepted; the known limit is gone, so update this row", src)
 		}
 	}
 }
@@ -326,6 +326,6 @@ func TestXAfterBlockBraceKnownLimit(t *testing.T) {
 		t.Errorf("%q is refused at %d; perl accepts it", src, v.at)
 	}
 	if got, want := terminalsAt(t, src, 14), []string{"BAREWORD", "FUNC0SUB", "MULOP", "NOAMP", "UNIOPSUB"}; !slices.Equal(got, want) {
-		t.Errorf("x in %q admits %v, not %v; the known limit changed, so update the README line", src, got, want)
+		t.Errorf("x in %q admits %v, not %v; the known limit changed, so update this row", src, got, want)
 	}
 }

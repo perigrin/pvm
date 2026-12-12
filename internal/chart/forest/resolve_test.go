@@ -669,7 +669,7 @@ func TestResolveFeaturesOpaqueImportLimit(t *testing.T) {
 		t.Skip(err)
 	}
 	if f, _ := Parse(committedTables(t), src, Scope{Imports: rdImports(parse.Imports(parse.ParseWithLoader(src, parse.DirLoader())))}); f != nil {
-		t.Error("10-set_and_dne.t is accepted; the limit is gone, so move it to TestResolveFeaturesMayBeOn and drop the README line")
+		t.Error("10-set_and_dne.t is accepted; the limit is gone, so move it to TestResolveFeaturesMayBeOn")
 	}
 }
 
@@ -906,11 +906,11 @@ func TestResolveAlwaysMainExporterImport(t *testing.T) {
 // TestResolveSayWithoutFeatureLimit pins a limit: `say` stays a keyword whatever the features (tdt/overrides.txt), so
 // the chart accepts `say 1;` and `say "x";` without the say feature, where perl -c refuses each ("syntax error").
 // Recursive descent accepts them too. The shortcut lives in internal/lexer and tdt/overrides.txt, outside the
-// chart's own code, so this row and the README line stand in for a shortcut: comment.
+// chart's own code, so this row stands in for a shortcut: comment.
 func TestResolveSayWithoutFeatureLimit(t *testing.T) {
 	for _, src := range []string{`say 1;`, `say "x";`} {
 		if f, ref := Parse(committedTables(t), []byte(src), scopeOf(src)); f == nil {
-			t.Errorf("%q is refused (%+v); the limit is gone, so move it to TestResolveFeatures and drop the README line", src, ref)
+			t.Errorf("%q is refused (%+v); the limit is gone, so move it to TestResolveFeatures", src, ref)
 		}
 	}
 }

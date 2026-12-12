@@ -54,8 +54,8 @@ func TestPortFormatsRefusals(t *testing.T) {
 	}
 	// Known limit (01a1a5b7-1bcb-7c4c-bbdc-1abedccd7e6b): the lexer emits the argument lines inside one
 	// FormatBody token, so perl's refusal of a dangling operator there is not seen. This fails when the
-	// limit goes; move it to the refused snippets then and drop the README line and the shortcut comment.
+	// limit goes; move it to the refused snippets then and drop the shortcut comment.
 	if src := "format STDOUT =\n@<<<\n$x +\n.\n"; !recognizeSource(t, []byte(src)).accepted {
-		t.Errorf("%q is refused; the known limit is gone, so move it to formats-refused and drop the README line", src)
+		t.Errorf("%q is refused; the known limit is gone, so move it to formats-refused", src)
 	}
 }

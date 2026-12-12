@@ -463,7 +463,7 @@ func loadFile(t *testing.T, text string) string {
 }
 
 // TestLoadAvg reads the 1-minute figure; a missing or empty file is an
-// error, which is how the ratchet behaves off Linux (a shortcut, README).
+// error, which is how the ratchet behaves off Linux (a shortcut).
 func TestLoadAvg(t *testing.T) {
 	if got, err := loadAvg(loadFile(t, "0.31 0.07 0.02 1/200 4242\n")); err != nil || got != 0.31 {
 		t.Errorf("loadAvg = %v, %v; want 0.31", got, err)

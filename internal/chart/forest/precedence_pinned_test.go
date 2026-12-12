@@ -42,7 +42,7 @@ func TestPrecedenceReferenceKnownDivergence(t *testing.T) {
 		t.Errorf("Constrain: %v, bison %v", got, bison)
 	}
 	if got := f.Copy().ConstrainReference(p); got {
-		t.Error("ConstrainReference accepts NUM PLUS NUM; its known defect refuses it. Fixed or bypassed? Update the README and this test")
+		t.Error("ConstrainReference accepts NUM PLUS NUM; its known defect refuses it. Fixed or bypassed? Update this test")
 	}
 }
 
@@ -281,7 +281,7 @@ func TestPrecedenceNullableShiftLimitAbsent(t *testing.T) {
 // E: %empty . [F]) resolves the conflict between E and F as reduce (F < HIGH), then shifts F from state 11
 // (Y: E . F). Constrain and ConstrainReference both refuse it, because the shift key (V: TC . P, P: X . Y, F) is
 // forbidden. perly.y holds no key of the shape (TestPrecedenceNullableShiftLimitAbsent). A fix that accepts it
-// turns this red: update the README and this test.
+// turns this red: update this test.
 func TestPrecedenceNullableShiftKnownLimit(t *testing.T) {
 	const bison = true // bison 3.8.2 on the toy: ACCEPT
 	tab, p := nullableShiftToy(t)
@@ -291,7 +291,7 @@ func TestPrecedenceNullableShiftKnownLimit(t *testing.T) {
 	}
 	for name, judge := range map[string]func(*Forest, *prectab.Precedence) bool{"Constrain": (*Forest).Constrain, "ConstrainReference": (*Forest).ConstrainReference} {
 		if got := judge(f.Copy(), p); got == bison {
-			t.Errorf("%s accepts TA TC TX F, as bison does; the known limit is fixed or bypassed: update the README and this test", name)
+			t.Errorf("%s accepts TA TC TX F, as bison does; the known limit is fixed or bypassed: update this test", name)
 		}
 	}
 }

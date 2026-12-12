@@ -57,7 +57,7 @@ func TestPortQuoteLikesRefusals(t *testing.T) {
 	// Spec §2's parity limit: interpolated code is inside its one token, so perl's refusal of it is not seen. It shows
 	// in chart-accepted-perl-refused, never as a refusal; this fails when the limit goes.
 	if src := `$y = "@{[ 1 + ]}";`; !recognizeSource(t, []byte(src)).accepted {
-		t.Errorf("%q is refused; the parity limit is gone, so move it to quote-likes-refused and drop the README line", src)
+		t.Errorf("%q is refused; the parity limit is gone, so move it to quote-likes-refused", src)
 	}
 }
 
@@ -81,7 +81,7 @@ func TestPortQuoteLikesHeredocBodyIsTrivia(t *testing.T) {
 		t.Errorf("the statement after the terminator, `$x = ;`, is not refused at its ; (accepted %v, at %d)", v.accepted, v.at)
 	}
 	// Known limit (the shortcut in chart/lex's Map): a body whose opener is inside a quote-like goes to the token before
-	// it, here the ;, not to the string. This fails when the limit goes; drop the README line and the shortcut comment then.
+	// it, here the ;, not to the string. This fails when the limit goes; drop the shortcut comment then.
 	s, _ = lex.Lex([]byte("$y = \"@{[ <<EOF ]}\";\nhi\nEOF\n"), tab.Tokens)
 	if len(s.Bodies) != 1 || s.Bodies[0].Opener != 3 {
 		t.Errorf("the bodies are %v, want one under token 3, the ; before it", s.Bodies)

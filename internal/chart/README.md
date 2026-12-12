@@ -59,7 +59,7 @@ grammar's port tests:
   against bison's on the committed sentences, and the sentences' coverage of
   bison's (rule, token) resolutions (`CountPrecedence`).
 - `port_*_test.go`: one file per grammar family, holding the family's accepted
-  and refused snippets (`testdata/port/`) and its known differences from perl.
+  and refused snippets (`testdata/port/`).
 - The other tests hold the corpora, the lists and the records under
   `testdata/` to their rules.
 
@@ -92,7 +92,8 @@ The chart's grammar and its LR(0) tables.
   and no tables.
 - `ledger.go`: the port ledger, which marks each `perly.y` alternative ported,
   fitted, excluded (for a reason from a closed list) or refused by precedence.
-- `levels.go`: compares the grammar's precedence levels with chapter 4 and
+- `levels.go`: compares the grammar's precedence levels with the level table of
+  `docs/specs/perl-parser/04-expressions.md` and
   `parse.LevelsAccountedFor()`.
 - `derivation.go`, `embed.go`, `tables.go`: the committed derivation, the
   embedded tables and the text tables, with drift checks against a fresh
@@ -108,7 +109,7 @@ point, writes nothing and exits 1.
 
 ### `lex/`
 
-The thin chart/lex.
+The chart's token layer over `internal/lexer`.
 
 - `lex.go`: `Lex`, `Map` (over tokens the caller already has) and `MapTyped`
   (over `.tpm` tokens). Every token gets a set; one no class admits gets set
@@ -226,14 +227,14 @@ words).
   into its package's facts: signatures, prototypes, shapes, declared syntax,
   typed `our` variables, exports, operators and their relations. A statement
   with more than one derivation is an error, never a reading picked silently.
-- `derive.go`: between a sub's prototype and its types, RFC 0001's table read
-  both ways.
+- `derive.go`: between a sub's prototype and its types, the table of
+  `docs/rfcs/0001-type-libraries.md` read both ways.
 - `levels.go`: the precedence order from `:equiv`, `:tighter` and `:looser`,
   for `CORE.tpm` and for a library's operators (`LibraryLevels`).
 - `bootstrap.go`: `FixedPoint`, which requires reading `CORE.tpm` with what
   it derives to yield the same facts.
 
-While RD exists it is the reference: the differential holds `tpm`'s facts to
+The reference is RD: the differential holds `tpm`'s facts to
 RD's `readDeclaration`, with the reviewed differences in
 `internal/parse/testdata/tpm-differences.txt`, and `tpm/testdata/refused.txt`
 lists the inputs the reader refuses.
@@ -255,14 +256,14 @@ module's imports, parses the module and prints its per-stage start-up split.
 
 ### `offline/`, `offline/oracle/`, `offline/shim/`, `offline/tdt/align/`
 
-Scripts and programs run by hand, never by `make chart-ratchet` and, but for
-`criteria-lint.sh`, never by `make test`. They build the pinned
-`-DDEBUGGING` perl, the bison referees of `perly.y` and its toy grammars,
-perl's labels and oracle facts, the `-DT` captures and their alignment with
-`internal/lexer`'s tokens, perl's grouping at each pair of adjacent levels,
-the criteria lint and G7's timing. Their output that tests read is committed
-under `testdata/`. `offline/README.md` gives each script's inputs, usage and
-output.
+Scripts and programs run by hand, never by `make chart-ratchet`. They build the
+pinned `-DDEBUGGING` perl, the bison referees of `perly.y` and its toy
+grammars, perl's labels and oracle facts, the `-DT` captures and their
+alignment with `internal/lexer`'s tokens, perl's grouping at each pair of
+adjacent levels, the criteria lint and the timing of `cmd/g7/`. Their output
+that tests read is committed under `testdata/`. `make test` runs
+`criteria-lint.sh` and the tests of `offline/tdt/align/`, and nothing else
+here. `offline/README.md` gives each script's inputs, usage and output.
 
 ## The grammar
 
@@ -341,8 +342,9 @@ refused, `<snippet> <table|grammar> <byte>`.
   `FUNC0`, `FUNC0OP`, `UNIOP`, `FUNC1`, `LSTOP` and `BLKLSTOP` with the shapes
   `parse.CoreShapes()` gives them, and holds each difference to
   `grammar/testdata/core-shape-differences.txt`.
-- `TestLevelDifferences` compares each precedence level with chapter 4's
-  table and with `parse.LevelsAccountedFor()`, and holds each difference to
+- `TestLevelDifferences` compares each precedence level with the level
+  table of `docs/specs/perl-parser/04-expressions.md` and with
+  `parse.LevelsAccountedFor()`, and holds each difference to
   `grammar/testdata/level-differences.txt`.
 - `TestCORESyncWithPerly` and `TestCORESyncWithPerl` report each operator
   whose `perly.y` terminal or level differs from `CORE.tpm`'s derivation, and
@@ -353,46 +355,8 @@ refused, `<snippet> <table|grammar> <byte>`.
 - `TestLoaderMatchesRDModuleFacts`, in `internal/parse`, compares the loader's
   module facts with RD's, against `load/testdata/rd-differences.txt`.
 
-`internal/parse` and chapter 4 are read, never changed. Neither side of a
-difference list is edited to shorten it.
-
-### Where the chart and perl differ
-
-Each difference is pinned by a test row that fails when it goes; the row's
-message says what to change then. Most have their root in a token
-`internal/lexer` emits otherwise than toke.c, and so are the lexer's to
-change.
-
-- **Accepted where perl refuses:** interpolated code, `s///e` bodies and `qw`
-  lists are inside one token, so `$y = "@{[ 1 + ]}";` is accepted; a format's
-  argument lines are not parsed; a signature's conditional refusals (a slurpy
-  not last, two slurpies, a mandatory parameter after an optional one, an
-  empty default) are not ported; `${ {} }` and the other casts of a block that
-  opens with `{}`, and `$r->* {CODE}`; the string-bitwise operators without
-  their feature; a package-qualified attribute name.
-- **Refused where perl accepts:** an attribute argument that is not one token
-  (`:Foo(a, b)`); a colonless attribute after `method` or `:prototype(...)`;
-  `BEGIN ($$) { 1 }` and `END ($x) { 1 }` under signatures, since the lexer
-  scans neither a prototype nor a signature after a phaser; `package Foo
-  v1.2.3;`, since the lexer does not scan a v-string after a package name;
-  `catch($_);` with the try feature off; `$h{-e}`, which reads as a filetest
-  where toke.c forces the string.
-- **Scope.** An import and a library operator apply from their `use` to the
-  end of the file, past the block that brought them in and past a `no`. A
-  feature an import or a `BEGIN` block turns on is "maybe on": resolve keeps
-  both readings of that feature's words, but `isa` stays a plain word. A
-  library operator is read only where an operator is expected, one spelled as
-  a keyword reads as the keyword, and one RD places between two of perl's
-  levels groups at the `PLUGIN_*` bucket above it. `TestResolveKnownLimits`,
-  `TestLibraryOperatorsLimits` and `TestPortScopeDecidedKnownLimits` pin
-  these.
-- **The precedence referees.** On toy grammars, `ConstrainReference` refuses
-  `NUM PLUS NUM` where bison and `Constrain` accept it, and both refuse
-  `TA TC TX F`, a nullable-shift key `perly.y` does not hold
-  (`forest/precedence_pinned_test.go`).
-
-Error recovery and interleaved lexing are not part of the chart: it lexes up
-front and refuses at the first token no reading survives.
+`internal/parse` and `docs/specs/perl-parser/04-expressions.md` are read,
+never changed. Neither side of a difference list is edited to shorten it.
 
 ## The precedence constraint
 
@@ -419,12 +383,6 @@ forest to them.
   superset: a missing or reordered reference node, or a differing verdict,
   fails; an extra alternative is a cost, counted in `readings-total`.
 
-An alternative kept in one context is kept in all. A node of the shared forest
-is one node whatever context reaches it, so it holds the union of the
-alternatives its contexts keep. The verdict stays exact; the union can only add
-a derivation for a later reader to enumerate. `TestPrecedenceShortcutStated`
-holds this sentence here.
-
 The refused rules leave the tables' FIRST sets and nullability as they are,
 which is exact because each of the four begins with its own left-hand side.
 
@@ -446,8 +404,8 @@ grammar generated from `CORE.tpm` and writes them to
   symbol id. `grammar.Committed` is `perly.go`'s rules with it, and so is the
   `.tpm` reader's grammar, so reading a `.tpm` file never runs the generator.
   `TestCommittedDerivationFixedPoint` holds it to `tpm.FixedPoint`. A
-  `CORE.tpm` edit the committed derivation cannot read is made in two commits:
-  first what it reads, regenerated and committed, then the edit that needs it.
+  `CORE.tpm` edit the committed derivation cannot read needs what it reads
+  regenerated first.
 - **The embedded tables**: `tables.gob`, `judged.gob`, `tpm-tables.gob` and
   `tpm-judged.gob`, each `encoding/gob`, deflated, under the SHA-256 of what
   follows it. A missing, truncated or corrupt file fails its load naming the
@@ -553,7 +511,7 @@ perl.
 | `make chart-absence-reference` | the tdt absence claims, each judged with a table of its own over every corpus file |
 | `make chart-precedence-reference` | the precedence and forest-equality checks over perl.git `t/` |
 | `make fuzz-chart-recognize` | the recognizer's fuzz target; `FUZZTIME=10000x` for a short run |
-| `sh internal/chart/offline/g7.sh` | G7: start-up and one module's parse, timed from exec |
+| `sh internal/chart/offline/g7.sh` | start-up and one module's parse, timed from exec by `cmd/g7/` |
 
 Tests that rewrite a committed file take a flag:
 `-chart.update-convergence-edits` (writes a convergence-edit list for the
@@ -593,7 +551,7 @@ perl.git `t/` (`PERL5_CORPUS`). It reads no commit, no chain and no network.
   runs `skip-tdt`, since CI has no `-DT` fixtures: the `tdt-*` keys print
   `na` and are left out of the comparison. Without `skip-tdt`, missing
   fixtures are an error.
-- **Cost.** A run takes about ten minutes; corpus-wide sweeps and benchmarks
+- **Cost.** A run is long; corpus-wide sweeps and benchmarks
   belong here, never in `make test`. After every key it runs the benchmark
   bodies (`BenchLex`, `BenchRecognize`, `BenchExpected`, `BenchForest`),
   printing one stderr line each; they are not keys.
@@ -662,7 +620,7 @@ lists (below).
 | `rd-accepted-perl-refused` | files RD accepts and perl refuses | reported |
 | `chart-accepted-perl-refused` | files the chart accepts and perl refuses | reported |
 | `oracle-exact-chart-rdscope` | the chart's EXACT sites under RD's scope, file-wide | reported |
-| `oracle-bar-lost` | sites EXACT under RD's scope and not under the chart's own, less `rebased-sites.txt` | reported; the bar is 0 |
+| `oracle-bar-lost` | sites EXACT under RD's scope and not under the chart's own, less `rebased-sites.txt` | reported; expected 0 |
 | `loader-refused-unlisted` | modules the loader refuses that `refused-modules.txt` does not list | reported |
 | `oracle-wrong` | the chart's WRONG sites over every oracle-graded file, under its own scope | may not rise |
 | `oracle-exact-chart` | the chart's EXACT sites over the same | reported |
@@ -748,8 +706,8 @@ population. Each non-blank line is `<path> <byte> <issue ref>`:
   whole segments, long enough to name one issue.
 
 `TestLexerLists` checks each entry's form, that its path is a corpus file and
-that its byte lies inside it. It never calls `git zhi`. A lexer defect is filed
-against the lexer and listed here, never worked around in the chart.
+that its byte lies inside it. It never calls `git zhi`. A lexer defect is listed here,
+never worked around in the chart.
 
 `testdata/m1a/lexer-hand-kept-tables.txt` lists where five of
 `internal/lexer`'s hand-kept tables (`niladic`, `unidor`, `xterm`,
@@ -788,13 +746,16 @@ Under `testdata/`:
 - `lex-unmapped-known.txt`, `lexer-defects.txt`: the lexer lists.
 - `ratchet/`: `baseline.txt`, the committed baseline, and `checkpoint3.txt`,
   recorded ratchet runs, each under its commit, load and core count.
-- `m1a/`: the loader's and the bar's records: `bar-rdscope.txt` (the grading
-  under RD's scope the bar is held to), `refused-modules.txt`,
-  `rebased-sites.txt`, `loader-unreached.txt` (each fact RD's loader reaches
-  that the chart's does not), `skipped-begin.txt`, `parse-calls-m6.txt` (each
-  place the chart's non-test code reaches into `internal/parse`),
-  `lexer-hand-kept-tables.txt`, and G7's module, closure rule and timings
-  (`g7-module.txt`, `g7-closure.pl`, `g7-timings.txt`).
+- `m1a/`: the loader's and the bar's records: `testdata/m1a/bar-rdscope.txt`
+  (the grading under RD's scope that `oracle-bar-lost` is held to),
+  `testdata/m1a/refused-modules.txt`, `testdata/m1a/rebased-sites.txt`,
+  `testdata/m1a/loader-unreached.txt` (each fact RD's loader reaches that the
+  chart's does not), `testdata/m1a/skipped-begin.txt`,
+  `testdata/m1a/parse-calls-m6.txt` (each place the chart's non-test code
+  reaches into `internal/parse`), `testdata/m1a/lexer-hand-kept-tables.txt`,
+  and the timing of `cmd/g7/`: its module, closure rule and timings
+  (`testdata/m1a/g7-module.txt`, `testdata/m1a/g7-closure.pl`,
+  `testdata/m1a/g7-timings.txt`).
 - `criteria-lint/`: the criteria lint's fixtures.
 - `defect-yield/`, `defect-yield.txt`: Perl sources recorded by filed parser
   defects, one file each, and the list indexing them.

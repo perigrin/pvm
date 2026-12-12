@@ -6,7 +6,6 @@ package forest
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -432,7 +431,7 @@ func TestPrecedenceJudgementHoldsNoMap(t *testing.T) {
 }
 
 // TestPrecedenceShortcutStated requires the shortcut the state-free evaluator keeps, that an alternative kept in
-// one context is kept in all (decision §6), still stated on Constrain and in the README's precedence section.
+// one context is kept in all (decision §6), still stated on Constrain. TestForestEqualityUnionShortcut pins the behaviour.
 func TestPrecedenceShortcutStated(t *testing.T) {
 	src, err := os.ReadFile("precedence.go")
 	if err != nil {
@@ -442,14 +441,5 @@ func TestPrecedenceShortcutStated(t *testing.T) {
 	doc, _, _ = strings.Cut(doc, "func (f *Forest) Constrain(")
 	if !strings.Contains(doc, "// shortcut: an alternative kept in one context is kept in all") {
 		t.Error("Constrain's doc comment no longer states its shortcut")
-	}
-	readme, err := os.ReadFile(filepath.Join("..", "README.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, sec, _ := strings.Cut(string(readme), "\n## The precedence constraint")
-	sec, _, _ = strings.Cut(sec, "\n## ")
-	if !strings.Contains(strings.Join(strings.Fields(sec), " "), "alternative kept in one context is kept in all") {
-		t.Error("the README's precedence-constraint section no longer states the shortcut")
 	}
 }

@@ -67,13 +67,13 @@ func TestPortSignaturesRefusals(t *testing.T) {
 // 01a1a44e-8f26-706b-96d4-b3e6d7f55c3f). Fails when the limit goes; move the row to the accepted snippets then.
 func TestPortSignaturesPhaserLimit(t *testing.T) {
 	if v := recognizeSource(t, []byte(feature+"END ($x) { 1 }")); v.accepted {
-		t.Error("END ($x) { 1 } is accepted; the known limit is gone, so move it to the accepted snippets and drop the README line")
+		t.Error("END ($x) { 1 } is accepted; the known limit is gone, so move it to the accepted snippets")
 	}
 }
 
 // TestPortSignaturesKnownLimits pins what the chart accepts and perl refuses, each in its action or in
 // toke.c's sigvar state (yyl_sigvar, toke.c:5524), which the chart does not model. Each fails when the
-// limit goes; move the row to the refused forms then, and drop the README line.
+// limit goes; move the row to the refused forms then.
 func TestPortSignaturesKnownLimits(t *testing.T) {
 	for _, src := range []string{
 		"sub f ($x = ) { 1 }",      // "Optional parameter lacks default expression": `$x` and `$` are one terminal
