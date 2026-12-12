@@ -2,6 +2,7 @@
 # file (under internal/chart), top-level function or declaration, symbol and why, tab-separated. The ratchet's RD
 # subject and RD-scope builder are RD comparisons and go with RD; the rest are the non-parser helpers M6 moves out
 # before RD is deleted. TestParseCallsListedForM6 holds this list equal to the source.
+cmd/g7/main.go	main	DeclarationFile	the embedded .tpm files the closure reads, to re-time each one; the same loader accessor, moves at M6
 cmd/ratchet/lex.go	speedParse	Parse	the speed protocol times RD's parser as the comparison subject; RD goes at M6
 cmd/ratchet/oracle.go	defaultSubjects	Node	the chart-rdscope and rd subjects take RD's tree; RD comparison, goes with RD at M6
 cmd/ratchet/oracle.go	gradeOracle	NewSession	RD subject: RD's parse session; RD comparison
