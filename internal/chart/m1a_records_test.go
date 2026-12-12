@@ -1,11 +1,12 @@
 // ABOUTME: Checks M1a's opening records under testdata/m1a/ are complete: the RD-scope bar measured at the base
-// ABOUTME: 100d59c8 (oracle-grade lines for chart and rd on all three corpora) and the G7 module record.
+// ABOUTME: 100d59c8 (oracle-grade lines for chart and rd on all three corpora), the linear-stream floor and the G7 module record.
 
 package chart
 
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -36,6 +37,40 @@ func TestM1aRecords(t *testing.T) {
 		for _, c := range []string{"in-tree", "T1", "perl.git"} {
 			if !seen[s+" "+c] {
 				t.Errorf("bar-rdscope.txt: no oracle-grade line for %s %s", s, c)
+			}
+		}
+	}
+
+	// The floor chart-m1a-branching inherits: the linear-stream run with branching off, both scopes, the bar held.
+	lin, err := os.ReadFile(filepath.Join(dir, "bar-linear.txt"))
+	if err != nil {
+		t.Fatalf("floor record: %v", err)
+	}
+	header, held := false, false
+	seen = map[string]bool{}
+	for _, line := range strings.Split(string(lin), "\n") {
+		if strings.HasPrefix(line, "#") && strings.Contains(line, "linear stream") && strings.Contains(line, "branching off") &&
+			regexp.MustCompile(`\b[0-9a-f]{8,40}\b`).MatchString(line) {
+			header = true
+		}
+		if line == "oracle-grade: bar-lost 0" {
+			held = true
+		}
+		f := strings.Fields(line)
+		if len(f) == 11 && f[0] == "oracle-grade:" && f[3] == "exact" && f[5] == "wider" && f[7] == "wrong" && f[9] == "no-answer" {
+			seen[f[1]+" "+f[2]] = true
+		}
+	}
+	if !header {
+		t.Errorf("bar-linear.txt: no # header naming a commit and saying linear stream, branching off")
+	}
+	if !held {
+		t.Errorf("bar-linear.txt: no oracle-grade: bar-lost 0 line")
+	}
+	for _, s := range []string{"chart", "chart-rdscope"} {
+		for _, c := range []string{"in-tree", "T1", "perl.git"} {
+			if !seen[s+" "+c] {
+				t.Errorf("bar-linear.txt: no oracle-grade line for %s %s", s, c)
 			}
 		}
 	}

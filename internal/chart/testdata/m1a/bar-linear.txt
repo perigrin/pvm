@@ -1,0 +1,19 @@
+# chart-m1a-declarations' final bar run at head 0557a712 (origin/pu; the branching fix-up has not landed): linear stream, branching off. The floor chart-m1a-branching must not lower.
+# Measured 2026-12-12 on nproc 4, Intel(R) Xeon(R) Processor @ 2.30GHz.
+# Command: T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go run ./internal/chart/cmd/ratchet oracle (the third of three runs; all three agree on every line below except seconds).
+# chart is the chart under its own scope (the loader's), chart-rdscope under RD's scope, rd recursive descent. The last three lines are the committed baseline's.
+oracle-grade: chart in-tree exact 815 wider 1 wrong 0 no-answer 0
+oracle-grade: chart T1 exact 2153 wider 11 wrong 0 no-answer 13
+oracle-grade: chart perl.git exact 5556 wider 37 wrong 0 no-answer 18
+oracle-grade: chart-rdscope in-tree exact 815 wider 1 wrong 0 no-answer 0
+oracle-grade: chart-rdscope T1 exact 2153 wider 11 wrong 0 no-answer 13
+oracle-grade: chart-rdscope perl.git exact 5556 wider 37 wrong 0 no-answer 18
+oracle-grade: rd in-tree exact 809 wider 3 wrong 0 no-answer 4
+oracle-grade: rd T1 exact 2139 wider 26 wrong 3 no-answer 9
+oracle-grade: rd perl.git exact 5397 wider 205 wrong 1 no-answer 8
+oracle-grade: bar-lost 0
+oracle-grade: bar-rdscope 8524
+oracle-grade: refused-unlisted 0
+chart-ratchet: oracle-exact-chart-rdscope 8524
+chart-ratchet: oracle-bar-lost 0
+chart-ratchet: oracle-exact-chart 8524
