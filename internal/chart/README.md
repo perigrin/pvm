@@ -996,6 +996,18 @@ commit, perl library, machine and command. `TestM1aRecords` checks both are
 complete. `refused-modules.txt` and `rebased-sites.txt` are the bar's lists
 ("Per-site grading").
 
+**G7, start-up.** `cmd/g7` is a minimal binary: it loads the embedded tables, the `.tpm` grammar, and the G7
+module's imports with the loader, uncached and transitively, then parses the module to its first result and exits,
+printing its per-stage split (embedded tables, `.tpm` grammar load, the `.tpm` files the closure reads with each
+one's and their total recognition time, import load, parse) and a `branching=` field. `offline/g7.sh` builds it with
+`go build`, takes the module, chalk commit and perl library from `testdata/m1a/g7-module.txt`, refuses a chalk at
+`${CHALK_DIR:-/home/user/perigrin/chalk}` that is not at the recorded commit, times seven runs from exec as wall
+clock, prints them with the machine, the stage split and `median <ms> branching=off|on`, and exits 1 with
+`G7 bound exceeded` where the median passes `${G7_BOUND_MS:-100}` ms; any other failure exits with another status.
+It appends to `testdata/m1a/g7-timings.txt` only under `G7_RECORD=1`, and refuses a perl library root that does not
+exist. The `.tpm` per-file times re-read each file after the import load, whose recognition of the same file left the
+recognizer's cache warm, so they are a lower bound on what the load paid for it, and inside its figure, not beside it.
+
 ## The grammar: `grammar/perly.go`
 
 `grammar/perly.go` holds `perly.y`'s rules as data, one rule per line in

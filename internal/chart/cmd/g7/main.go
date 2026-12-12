@@ -1,0 +1,95 @@
+// ABOUTME: G7's binary: loads the chart's embedded data, loads one module's imports, parses it, prints its stage split.
+// ABOUTME: Run by offline/g7.sh, which times it from exec; usage: g7 ROOT... MODULE.pm (the roots are searched in order).
+
+// Command g7 is the chart's share of G7 (M1a design §2): from process start, the embedded tables, the `.tpm`
+// grammar, the module's imports loaded uncached and transitively, and the module's first parse result. It prints one
+// `stage` line per stage, one `tpm` line per `.tpm` file the closure reads, and `branching=off`.
+package main
+
+import (
+	"fmt"
+	"os"
+	"time"
+
+	"tamarou.com/pvm/internal/chart/forest"
+	"tamarou.com/pvm/internal/chart/load"
+	"tamarou.com/pvm/internal/chart/recognize"
+	"tamarou.com/pvm/internal/chart/tpm"
+	"tamarou.com/pvm/internal/parse"
+)
+
+func ms(d time.Duration) string { return fmt.Sprintf("%.2f", float64(d.Microseconds())/1000) }
+
+func fail(err error) {
+	fmt.Fprintf(os.Stderr, "g7: %v\n", err)
+	os.Exit(2)
+}
+
+func main() {
+	if len(os.Args) < 3 {
+		fail(fmt.Errorf("usage: g7 ROOT... MODULE.pm"))
+	}
+	roots, module := os.Args[1:len(os.Args)-1], os.Args[len(os.Args)-1]
+	src, err := os.ReadFile(module)
+	if err != nil {
+		fail(err)
+	}
+	t0 := time.Now()
+	tab, err := recognize.Embedded()
+	if err != nil {
+		fail(err)
+	}
+	t1 := time.Now()
+	// The `.tpm` grammar loads on first use; an empty file forces it so the stage is its own.
+	if _, err := tpm.ReadFacts(nil); err != nil {
+		if _, ok := err.(*tpm.Refusal); !ok {
+			fail(err)
+		}
+	}
+	t2 := time.Now()
+	b := load.Build(src)
+	if b.Forest == nil {
+		fail(fmt.Errorf("the chart refuses %s: %s", module, b.Refusal.Reason))
+	}
+	t3 := time.Now()
+	res := b.Load(roots...)
+	t4 := time.Now()
+	var scope forest.Scope // chartScope's conversion of the loader's result (cmd/ratchet/scope.go)
+	for _, d := range res.Decls {
+		scope.Imports = append(scope.Imports, forest.Import{Name: d.Name, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown,
+			Lexical: d.Lexical, Pos: d.Pos, Package: d.Package})
+	}
+	for _, op := range res.Operators {
+		scope.LibraryOperators = append(scope.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level, Pos: op.Pos})
+	}
+	if f, ref := forest.Parse(tab, src, scope); f == nil {
+		fail(fmt.Errorf("the chart refuses %s under its imports: %s", module, ref.Reason))
+	}
+	t5 := time.Now()
+
+	// Per-file `.tpm` recognition, re-read after the import load, which already recognized each file and left the shared
+	// recognizer's cache warm with its transitions: a lower bound on what the load paid, and inside the import load above.
+	var tpmTotal time.Duration
+	var lines []string
+	for _, m := range res.Loaded {
+		s, ok := parse.DeclarationFile(m)
+		if !ok {
+			continue
+		}
+		s0 := time.Now()
+		_, _ = tpm.ReadFacts(s)
+		d := time.Since(s0)
+		tpmTotal += d
+		lines = append(lines, fmt.Sprintf("tpm file %s %s ms (re-read, cache warm: a lower bound)", m, ms(d)))
+	}
+	fmt.Printf("stage embedded tables %s ms\n", ms(t1.Sub(t0)))
+	fmt.Printf("stage tpm grammar load %s ms\n", ms(t2.Sub(t1)))
+	fmt.Printf("stage first recognition %s ms\n", ms(t3.Sub(t2)))
+	fmt.Printf("stage import load %s ms (modules read %d, includes the tpm recognition below)\n", ms(t4.Sub(t3)), len(res.Loaded))
+	fmt.Printf("stage parse under imports %s ms\n", ms(t5.Sub(t4)))
+	fmt.Printf("stage tpm files %d total %s ms (re-read, cache warm: a lower bound)\n", len(lines), ms(tpmTotal))
+	for _, l := range lines {
+		fmt.Println(l)
+	}
+	fmt.Println("branching=off")
+}
