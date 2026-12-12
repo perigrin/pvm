@@ -202,7 +202,7 @@ func TestOracleFactsLabelAcceptedWithoutOKFacts(t *testing.T) {
 		}
 		for k := range want {
 			if !got[k] {
-				t.Errorf("%s: %s: the pinned limit is gone; update this test and the README", name, k)
+				t.Errorf("%s: %s: the pinned limit is gone; update this test", name, k)
 			}
 		}
 	}

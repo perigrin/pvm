@@ -245,7 +245,7 @@ func TestTypedMyKnownLimit(t *testing.T) {
 	for _, src := range []string{`BEGIN { eval "package Foo; 1" } my Foo $f;`, `my $s = "$Foo::x"; my Foo $f;`,
 		`my $s = "@Foo::x"; my Foo $f;`, `$_ =~ s/a/Foo::bar()/e; my Foo $f;`, `print Foo::x "a"; my Foo $f;`} {
 		if pipelineSource(t, src) {
-			t.Errorf("%q is accepted; the known limit is gone, so drop the shortcut and the README line", src)
+			t.Errorf("%q is accepted; the known limit is gone, so drop the shortcut and update this row", src)
 		}
 	}
 }

@@ -51,7 +51,7 @@ func TestForestNodesPointerFree(t *testing.T) {
 		}
 		for i := range ty.NumField() { // pins the shortcut: indexes wrap past 2^31-1
 			if f := ty.Field(i); f.Type.Kind() != reflect.Int32 {
-				t.Errorf("%v.%s is %v, not int32: widen the overflow note in forest.go and the README with it", ty, f.Name, f.Type)
+				t.Errorf("%v.%s is %v, not int32: widen the overflow note in forest.go with it", ty, f.Name, f.Type)
 			}
 		}
 	}

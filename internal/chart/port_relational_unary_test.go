@@ -91,7 +91,7 @@ func TestPortRelationalAndUnaryIsaLimits(t *testing.T) {
 		`use feature "isa"; use v5; $y = $x isa Foo;`: true,
 	} {
 		if v := parseSource(t, []byte(src)); v.accepted != accepted {
-			t.Errorf("%q: the recorded limit moved (accepted=%v); drop its shortcut or lexer note and the README line", src, v.accepted)
+			t.Errorf("%q: the recorded limit moved (accepted=%v); drop its shortcut or lexer note", src, v.accepted)
 		}
 	}
 }
