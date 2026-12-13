@@ -2,7 +2,7 @@
 
 **Status:** proposed, 2026-12-13. Not yet through crochet:assess.
 
-**Rulings:** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` under the 2026-12-13 entries from "The chart's consumer API" onward. Each is quoted where it applies.
+**Rulings:** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` under the 2026-12-13 entries from "The chart's consumer API" onward.  The entries from "How readings reach inference" onward are in perigrin/pvm#769 and #770. Each is quoted where it applies.
 
 **Supersedes in part:** `2026-12-06-chart-replaces-rd-design.md` (accepted). This decision replaces its route (§5), its choice of how a reading is chosen (§4.2, option 1), its approach to how `lower` gets a tree (§4.1, B), the RD comparisons in its goal rows (§3, G1 and G5), and the anti-goal "RD deleted before G1 to G5 and G7 hold" (§7). Everything else in it stands: the intent (§1), the facts-and-syntax split and `.tpm` as forward declarations (§4.2's "Two kinds of fact" onward, except option 1), `CORE.tpm` as the source of the generated tables (§6), and G2, G3, G4 and G7.
 
@@ -57,7 +57,7 @@ What reads RD's parser today (`internal/parse`), production code only:
 | **G5 Behaviour** | `make test` and the conformance corpus pass on the chart. Analysis results change only where perl's oracle settles a difference in the chart's favour, or where a node `infer` cannot settle becomes a diagnostic; each changed golden changes in the same commit as the reason. |
 | **G6 Retirement** | `internal/parse` holds no parser; nothing imports one. `lower` is deleted. |
 | **G7 Start-up** | Unchanged: a one-shot `psc check` reaches its first parse result within 100 ms. |
-| **G8 Uninferred sites** | Every node where more than one reading stays consistent with what `infer` knows is a diagnostic naming the site and, where one decides it, the declaration to add to a `.tpm`. None is resolved silently. |
+| **G8 Uninferred sites** | Every node where the surviving readings disagree on the analysis (the types or diagnostics they produce) is a diagnostic naming the site and, where one decides it, the declaration to add to a `.tpm`. Survivors that agree are not a diagnostic: nothing depends on the choice. perigrin: "No diagnostic (Recommended)". |
 
 ## 4. Approaches
 
@@ -67,7 +67,7 @@ What reads RD's parser today (`internal/parse`), production code only:
 |---|---|
 | The accepted M1 to M6, with RD until M6 | Built around RD as a safety net. Dropped with RD. |
 | API, narrowing, cut over, recovery, the rest of M2, incremental | The orchestrator's first proposal. Narrowing was ruled out, and recovery after the cut-over regresses the editor. |
-| **API, M3, cut over** | **Chosen.** perigrin: "Consumer API -> M3 -> cut over". With error recovery before the cut-over, the editor never loses RD's repair. |
+| **API, M3, cut over** | **Chosen.** perigrin: "Consumer API -> M3 -> cut over". Then, asked what `psc` runs on during the API milestone given no RD adapter, perigrin: "Move psc at A". So `psc` moves at A, the editor runs without recovery until B, and the cut-over that remains at C is RD's deletion. |
 
 ### 4.2 How a reading is chosen (decided: inference)
 
@@ -89,7 +89,7 @@ What reads RD's parser today (`internal/parse`), production code only:
 
 ### 4.4 RD (decided: dropped)
 
-RD gets no adapter onto the API, no comparison at `lower.File`, and no switch in `psc`. perigrin: "No, let's drop RD entirely now". RD keeps serving `psc` only until the cut-over deletes it; nothing new is built against it.
+RD gets no adapter onto the API, no comparison at `lower.File`, and no switch in `psc`. perigrin: "No, let's drop RD entirely now". RD serves `psc` until milestone A moves it to the chart, and its parser is deleted at C; nothing new is built against it.
 
 ## 5. The design
 
@@ -118,7 +118,11 @@ Whether children are reached only by index, or also through accessors named per 
 `infer` reads `Node` directly; `lower` is deleted.
 
 - **Rules match on the grammar's symbols and rules**, not on `lower`'s kinds. What `lower` did besides translating moves with it: dropping trivia, carrying parentheses as a fact on a node, and treating a damaged region as opaque, typed `Any`, as `Hole` is today.
-- **At a node with several readings**, `infer` types each reading and keeps those consistent with what it knows. One left: that is perl's reading, and the analysis continues on it. None left: a diagnostic, since the forest is required to hold perl's reading. More than one left: a G8 diagnostic, and the node is typed as the join of the survivors.
+- **At a node with several readings**, `infer` types each reading and keeps those consistent with what it knows. Two things rule a reading out: a declared fact it contradicts (a name's declaration, prototype or import, a feature in force, across the project index), and a type error it produces where another reading produces none. perigrin: "Type errors too".
+  - One left: that is the reading, and the analysis continues on it.
+  - None left (every reading contradicts a declaration, or every one has a type error): the analysis continues on the readings that tie, and the type errors are reported as they would be with one reading.
+  - More than one left: if they agree on the analysis, it continues with no diagnostic; if they disagree, a G8 diagnostic, and the node is typed as the join of the survivors.
+- **The cost of "type errors too".** A genuine bug in the user's code can make `infer` prefer a reading perl would not take, and then the bug goes unreported. This is accepted by ruling. Where the reading dropped for a type error is the one toke.c would give without declarations (the reading the chart's linear stream produces), the choice is a note on the site (my call), so the case is visible rather than silent.
 - **Branching is bounded.** Readings multiply at nested sites, and the forest already collapses a statement past 2^10 readings (`readings-collapsed`). `infer` needs a bound of its own; its value is left to the builder, measured on chalk and T1, and a node cut by the bound is a G8 diagnostic, never a silent pick.
 - **Inference never feeds a parse.** Unchanged from the accepted design: the parse produces every reading, `infer` only chooses among them afterwards, and nothing `infer` learns re-runs the chart.
 - **What `infer` keeps:** its types, its type lattice, its symbol table, its project index and its per-construct judgements. `ProjectIndex` loads modules through the chart's loader (`load.Load`) instead of `parse.ParseFileFrom`. `CoreBuiltin` and `CoreOperator` come from `CORE.tpm`'s generated tables.
@@ -129,9 +133,11 @@ Each is its own crochet decision and chain.
 
 | Milestone | Delivers | Rows |
 |---|---|---|
-| **A. Consumer API** | §5.1's interface and both types; `infer` rewritten on it, with `lower` deleted; G8's diagnostics. `infer` is exercised against the chart on the conformance corpus and chalk, while `psc` itself still runs on RD. | G5 (on the chart, measured), G8 |
-| **B. Error recovery** (the accepted M3) | A broken buffer yields a CST with the damage marked, in the API's marks. Matches RD's `Error` and `Missing` behaviour. | G2 |
-| **C. Cut over** | `psc` batch and editor paths on the chart; the editor's incremental analysis (`Reanalyze` by damaged sub, the tree diff) on the CST; refusal codes and the conformance corpus re-keyed to the chart; the ratchet's RD subject and comparisons retired; RD's helpers moved out of `internal/parse` and its parser deleted. | G1, G3, G4, G5, G6, G7 |
+| **A. Consumer API, and `psc` moves** | §5.1's interface and both types; `infer` rewritten on it, with `lower` and the old `infer` deleted; G8's diagnostics. `psc`'s batch and editor paths run on the chart and the new `infer`. perigrin: "Move psc at A". Refusal codes and the conformance corpus are re-keyed to the chart's. The editor's incremental analysis (`Reanalyze` by damaged sub, the tree diff) runs on the CST. | G5, G7, G8 |
+| **B. Error recovery** (the accepted M3) | A broken buffer yields a tree with the damage marked, in the API's marks. RD's `Error` and `Missing` behaviour is the specification to reproduce, read from its tests, not a live comparison (my call). | G2, G3 |
+| **C. Retire RD** | The ratchet's RD subject and comparisons retired; RD's helpers moved out of `internal/parse` and its parser deleted. | G1, G4, G6 |
+
+**Between A and B, on a broken buffer** (my call): the editor reports the chart's refusal as a syntax error and keeps the analysis from the last version that parsed. `psc check` reports the refusal and no other diagnostic for that file. The repair tests that need recovery are skipped with the reason "error recovery, milestone B" and return in B. This is the regression the route ruling was ordered to avoid; "Move psc at A" accepts it.
 
 Incremental reparse stays optional, built after C only if G3 fails without it.
 
@@ -150,7 +156,7 @@ Incremental reparse stays optional, built after C only if G3 fails without it.
 - Speed beyond G3 and G4.
 
 **Anti-goals** (failures even if every row is green):
-- A reading chosen silently: by order, by the chart, or by `infer` without a diagnostic.
+- A reading chosen silently where the choice changes the analysis: by order, by the chart, or by `infer` without a G8 diagnostic or §5.2's note. Survivors that agree are not a choice that changes anything.
 - `oracle-wrong` above 0 at any point.
 - A consumer reading a lattice node, an `Alt` or a rule-position node.
 - RD extended, adapted or compared against after this decision.
@@ -170,6 +176,9 @@ Incremental reparse stays optional, built after C only if G3 fails without it.
 - G8's "the declaration to add to a `.tpm`" is named only where one would decide the site.
 - A node whose readings all fail is a diagnostic, not a crash.
 - The CST's ability to outlive its forest is the reason for two types, read from the ruling for option 3, which was offered on exactly that ground.
+- **Where a CST comes from.** The parser emits the SPPF, broken buffers included (B's damage marks are marks on SPPF nodes). `infer` walks the SPPF and its choices produce the CST: each node with the one reading `infer` kept. Where survivors agree, the CST keeps any one of them, since nothing depends on which. At a G8 node, the CST node holds no chosen reading: it is marked unsettled, typed as the join, and opaque to later passes, as a `Hole` is today. The editor's incremental `Reanalyze` walks the CST.
+- **The chart's `resolve` stays.** It removes readings a declaration, import or feature excludes, which perl cannot produce. That applies "declarations decide what names mean" (the accepted §4.2), not a choice among readings perl could take. Where `resolve` cannot tell (`fs.Maybe`: a feature an import may have turned on), it keeps both, and `infer` chooses.
+- **Goldens recorded from RD.** G5's goldens were produced through RD. They are the expected behaviour, compared against as files, not by running RD, so they do not breach "RD compared against".
 
 ## 9. Left to the builder
 
