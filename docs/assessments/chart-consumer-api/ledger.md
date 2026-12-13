@@ -48,3 +48,39 @@ Each row is recorded here and carried to refinement. None changes the subject.
 | P8 | P | Chalk's largest kind (812, `Class->new`) is decided by whether a sub exists, not by an import, so §5.2's "small residue" is unsupported. | open to promotion: it concerns a claim in the subject |
 | P9 | P | When every reading is ruled out and the survivors disagree, G8 does not fire and the text does not say what the tree keeps. A site decided by declaration order is fixed by a forward declaration in the file, not a `.tpm`. | open to promotion |
 | P10 | P | Under `strict`, perl's bareword reading is a compile error, not another reading, so `infer` should not use it to prefer the other reading. | **perigrin**: it bears on "Type errors too" |
+
+## Round 2 (read 4e6aca8f; answered at 43449354)
+
+Participants: A, C, P resumed; F fresh. All four reported. Every participant recommended modify.
+
+**Released in round 2:** A1, A3, A4, A6, A7, A8 (overtaken by A15); C1, C2, C3, C4; P1, P2, P3, P4.
+
+| id | raiser(s) | section | finding | answer at 43449354 | status |
+|---|---|---|---|---|---|
+| A2 (narrowed) | A | §5.2a | Applying a module's hint tags in the lexer at the `use` needs the loader mid-lex or a re-lex, which M1a §4.2 excludes. | The lexer marks an unreadable hint "maybe" as today; after loading, the tags settle each "maybe" in `resolve`. Nothing is injected mid-lex or re-lexed. | answered |
+| A14 / A10 / C | A, C (promoted) | §6 | The anti-goal "RD … compared against after this decision" fails from acceptance until C. | The anti-goal now forbids only new comparisons; the existing ones retire at C. | answered |
+| P9 | A (promoted) | §5.2 | In "none left", tied readings that disagree get no G8 diagnostic and no stated choice. | Tied readings are treated as survivors, so G8 applies when they disagree. | answered |
+| A15 / P12 | A, P | §3, §6 vs §5.2 | Gating `oracle-wrong` at 0 over `infer`'s pick forbids the cost "Type errors too" accepts. | perigrin, at the measured size: "Keep, report the misses". New row G1a reports `infer`'s wrong picks as their own figure, not gated; G1 and the anti-goal apply to the forest. | answered (ruling) |
+| F1 | F | §3, §5.3 | G1's grading of `infer`'s pick is assigned to C, and no milestone delivers it, so it passes before its work exists. | G1a's grading is delivered in A; G1 and G1a are listed under A. | answered |
+| P8 / F2 | P (promoted), F, C | §5.2 | "Which §5.2a makes a small residue" is false by §2's own figures. | Replaced by the measured size, with perigrin's ruling at that size. | answered |
+| P11 | P | §5.2a | Lexical exports (`use builtin`, the version bundle's builtins, `export_lexically`) end at `}` and belong to no package. | §5.2a distinguishes package exports from lexical ones; a lexical export's declaration ends with its block. | answered |
+| P13 | P | §5.2a | The closed "maybe" list leaves out a module the loader cannot read, dropping perl's reading. | The list now opens with any module the loader cannot find or read, and any `import` it cannot tag. | answered |
+| N1 | C | §2 | "812, most of them a class name before `->new`" is false. | Now "mostly class names, before `->new` or after `isa`". | answered |
+
+**perigrin's rulings during round 2** (perigrin/pvm#773): "Keep, report the misses"; strict barewords "No, report it (Recommended)", now in §5.2; and the CST built from `infer`'s choices, "Yes, it's our best reading", now in §8. The last answers residuals A9 and N3.
+
+| id | raiser | residual | goes to |
+|---|---|---|---|
+| R1 | A | Stale caching clause and "§5" scope in the header. | refinement (N2 duplicates the caching part) |
+| R2 | A | Whether `infer`'s graded pick counts toward the 8,524 floor, given `bef8`'s marked sites. | answered by the G1/G1a split |
+| R3 | A | Name `bed5` as standing. | A's refinement |
+| R4 | A | §5.1's "incremental reparse reuses a CST" is stale since the editor now diffs forests. | A's refinement |
+| N2 | C | The header still supersedes "Nothing is cached by default". | refinement |
+| N3 | C | Diffing forests weakens §8's reason for two types. | answered by perigrin's CST ruling |
+| R-P14 | P | G1 was listed only under C. | answered with F1 |
+| R-P15 | P | "Before the site" should count files compiled earlier into the same package. | A's refinement |
+| F3 | F | G3 is gated at B, but incremental reparse comes after C. | A's refinement |
+| F4 | F | §8's "all fail is a diagnostic" against §5.2's "none left". | answered with P9 |
+| F5 | F | §5.1 gives an SPPF node one rule and one list of children. | A's refinement |
+| F6 | F | The header points at merged PRs. | refinement |
+| P10 | P | strict barewords | answered by perigrin's ruling |
