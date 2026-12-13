@@ -180,3 +180,26 @@ Participants: A, C, P, F, G, H, I resumed; J fresh. All eight reported. A, P, F,
 | J-R7 | J | "Maybe strict" is given no effect; whether strict-subs is reported under it is unsaid. Adjacent to F10/P17. | A's refinement |
 | J-R8 | J | Warnings live in `${^WARNING_BITS}`, not `$^H`/`%^H`. | refinement (wording) |
 | C13 | J | Answered: all 20 chalk `script/` files are accepted today. | closed |
+
+## Round 7 (read 52a18bb4; answered at ca1d59e8 and the next commit)
+
+Participants: A, C, P, F, G, H, I, J resumed; K fresh. All nine reported. A, C, P, F, G, H and I recommended accept; J and K recommended modify.
+
+**Released in round 7:** N12 (C).
+
+| id | raiser | section | finding | answer | status |
+|---|---|---|---|---|---|
+| J9 | J | §3 G5 | `TestCheckCommandOnLoweredTree`, `TestLSPDiagnosticsMatchGolden` and the `calls/imported_block.pl` pin (`internal/psc/check_command_test.go`) read every lowered golden with no `matching.txt` filter, so a miss that changes a diagnostic leaves `make test` red with every way out forbidden. | At ca1d59e8: the known-miss list governs every test that reads those goldens; each skips a listed miss and fails if it starts matching. | answered |
+| K1 | K | §5.2, G8, §5.1 marks | The design does not say whether `infer` chooses per node or per unknown fact. Per node gives combinations perl cannot produce: `use Unread; sub f :prototype($) ($x) {$x} sub g ($;$) {shift}` is accepted by the chart, refused by perl 5.42.0 with signatures on and off, and would be reported clean. | Put to perigrin as per node or per fact. perigrin: "Neither seems correct", then, of "The guess is the wrong frame": "We just discussed how we aren't guessing we need to parse the use line and detect the facts it brings". §5.2 now says `infer` never chooses a fact: facts a `use` brings are detected and settled in `resolve` once per fact; one the loader cannot detect is a diagnostic at the `use`, and the sites resting on it are unsettled together. | answered (ruling) |
+
+| id | raiser | residual | goes to |
+|---|---|---|---|
+| R8 | A | A lowered fixture that gains a G8 diagnostic: known miss, golden edited with a trailer, or settled? | A's refinement |
+| R12a / H-R8 / I-R5 / J-R9 / G7-R1 | C, H, I, J, G | The known-miss list is new: give it a home and a format, check it both ways, and keep never-matched fixtures apart from misses. | A's refinement |
+| R12b / H-R9 / I-R6 / G7-R2 | C, H, I, G | The golden directory and test are tied to `lower`; repoint them when A deletes it, and keep G5's path current. Counts differ (227 vs 229); A's refinement settles the count. | A's refinement |
+| P19 / F15 / J-R10 | P, F, J | No lowered fixture is an oracle site, so "a G1a miss" there is judged against the perl-written golden; each entry records the reading kept and perl's. | A's refinement |
+| F16 | F | Each known-miss entry names the node and the rule that picked the reading. | A's refinement |
+| J-R11 | J | The ratchet's comment says `matching.txt` only grows. | A's refinement |
+| K-R1 | K | Strict vars and strict refs are not covered by the strict-subs carve-out. | A's refinement |
+| K-R2 | K | The two-way "maybe" raises chart-accepted-perl-refused; measure at A's start. | A's refinement |
+| K-R3 | K | §5.2 says "barely reduce" before §5.2a measures it. | refinement (wording) |
