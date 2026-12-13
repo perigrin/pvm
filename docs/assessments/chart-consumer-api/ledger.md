@@ -113,3 +113,24 @@ Participants: A, C, P, F resumed; G fresh. All five reported. Every participant 
 | N9 | C | Keeping the loader differential test current is not a new RD comparison; say so in A's refinement. | A's refinement |
 | G3 | G | builtin bundle version | answered with A17 |
 | G5 | G | G5's allowed golden changes omit G1a misses; the oracle corpora do not cover psc testdata or mdtest. | A's refinement |
+
+## Round 4 (read 42329567; answered at 0b36e0d1 and the next commit)
+
+Participants: A, C, P, F, G resumed; H fresh. All six reported. C, P, F and G recommended accept; A and H recommended modify.
+
+**Released in round 4:** A2, A17, F5 (A); N4, N5 (C); P11, P16 (P); F7 (F); G1, G2 (G).
+
+| id | raiser(s) | section | finding | answer | status |
+|---|---|---|---|---|---|
+| R6 / F8 / N6 / G4 / P18 (promoted) | A (promoted); raised by all five in round 3 | §5.2a | "As `featuresAfter` does today" leaves the lexer unchanged, but today's "maybe" is one-way (`mayBeOn` only adds "maybe on") and `isa` and `class` are decided from `On` alone, so perl's reading can be missing from the forest. | At 0b36e0d1: "maybe" runs both ways, and while a feature is "maybe" the lexer emits both readings of every token it decides by it, `isa` and `class` included; lifting the `On`-only shortcut is A's work. | answered |
+| H1 | H | §5.3 A vs G5 | `call_arity` and `ref_scalar_slot` are perl compile errors on input the chart accepts (probed: `push();`, `each()`, `f(1)` under `($$)`, `++1`, `sref(1)` under `(\$)`). Re-keying to the chart's codes drops them; `TestPSCCheckDiagnostics` and `TestRefusalIsReported` break. | Any refusal code whose input perl refuses but the chart accepts moves to `infer` as a diagnostic with its code; A's refinement probes every code. A reading a declared prototype contradicts is ruled out per §5.2; where every reading is, the error is reported, as strict subs is. That last clause is the orchestrator's call, following perigrin's "No, report it (Recommended)". | answered |
+
+| id | raiser | residual | goes to |
+|---|---|---|---|
+| R2 / H-R2 | A, H | `oracle-exact` may fall below the 8,524 floor at marked sites and, after 0b36e0d1, at sites a two-way "maybe" widens. Measure at A's start; if it falls, re-base the floor on listed sites. | A's refinement |
+| N2 | C | Stale caching clause in the header, third round. | refinement |
+| F13 | F | Say whether the cursor inside an unsettled G8 node reports the node's join type. | A's refinement |
+| H-R1 | H | The damage step uses `infer.AssignedNames` and call names; over a forest take the union over readings. | A's refinement |
+| H-R3 | H | "Survivors agree" should cover symbol-table effects (`subname ::= BAREWORD | PRIVATEREF`). | A's refinement |
+| H-R4 | H | The loader reads hint calls from a forest; a call in only some readings is tagged "maybe". | A's refinement |
+| H-R5 | H | `TestCheckCommandOnBrokenFile` and `TestTypeDiagnosticsGatedOnParseErrors` belong on the skipped-until-B list. | A's refinement |
