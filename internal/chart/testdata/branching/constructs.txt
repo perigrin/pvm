@@ -1,0 +1,172 @@
+row &
+disposition: branched
+undeclared: operator | ('foo' & $x); | perl -MO=Deparse,-p -e 'foo &$x;'
+sub foo();: operator | (&foo() & $x); | perl -MO=Deparse,-p -e 'sub foo(); foo &$x;'
+sub foo;: term | foo(&$x); | perl -MO=Deparse,-p -e 'sub foo; foo &$x;'
+($): term | &foo(scalar(&$x)); | perl -MO=Deparse,-p -e 'sub foo($); foo &$x;'
+(&…): term | Type of arg 1 to main::foo must be block or sub {} (not subroutine entry) at - line 1, near "$x;" refused; &foo(&$x); | perl -MO=Deparse,-p -e 'sub foo(&@); foo &$x;'
+
+row /
+disposition: branched
+undeclared: operator | ('foo' / $x); | perl -MO=Deparse,-p -e 'foo / $x; #/'
+sub foo();: operator | (&foo() / $x); | perl -MO=Deparse,-p -e 'sub foo(); foo / $x; #/'
+sub foo;: term | foo(/ $x; #/); | perl -MO=Deparse,-p -e 'sub foo; foo / $x; #/'
+($): term | &foo(scalar(/ $x; #/)); | perl -MO=Deparse,-p -e 'sub foo($); foo / $x; #/'
+(&…): term | Type of arg 1 to main::foo must be block or sub {} (not pattern match (m//)) at - line 1, at EOF refused; &foo(/ $x; #/); | perl -MO=Deparse,-p -e 'sub foo(&@); foo / $x; #/'
+
+row <
+disposition: branched
+undeclared: operator | ('foo' < $x); | perl -MO=Deparse,-p -e 'foo < $x; #>'
+sub foo();: operator | (&foo() < $x); | perl -MO=Deparse,-p -e 'sub foo(); foo < $x; #>'
+sub foo;: term | use File::Glob (); foo(glob((' ' . $x . '; #'))); | perl -MO=Deparse,-p -e 'sub foo; foo < $x; #>'
+($): term | use File::Glob (); &foo(scalar(glob((' ' . $x . '; #')))); | perl -MO=Deparse,-p -e 'sub foo($); foo < $x; #>'
+(&…): term | Type of arg 1 to main::foo must be block or sub {} (not glob) at - line 1, at EOF refused; use File::Glob (); &foo(glob((' ' . $x . '; #'))); | perl -MO=Deparse,-p -e 'sub foo(&@); foo < $x; #>'
+
+row %
+disposition: branched
+undeclared: operator | ('foo' % $h); | perl -MO=Deparse,-p -e 'foo %$h;'
+sub foo();: operator | (&foo() % $h); | perl -MO=Deparse,-p -e 'sub foo(); foo %$h;'
+sub foo;: term | foo(%$h); | perl -MO=Deparse,-p -e 'sub foo; foo %$h;'
+($): term | &foo(scalar(%$h)); | perl -MO=Deparse,-p -e 'sub foo($); foo %$h;'
+(&…): term | Type of arg 1 to main::foo must be block or sub {} (not hash dereference) at - line 1, near "$h;" refused; &foo(%$h); | perl -MO=Deparse,-p -e 'sub foo(&@); foo %$h;'
+
+row <<
+disposition: branched
+undeclared: operator | ('foo' << 'EOT'); 'EOT'->x; | perl -MO=Deparse,-p -e 'foo <<EOT;' -e 'x' -e 'EOT'
+sub foo();: operator | (&foo() << 'EOT'); 'EOT'->x; | perl -MO=Deparse,-p -e 'sub foo(); foo <<EOT;' -e 'x' -e 'EOT'
+sub foo;: term | foo("x\n"); | perl -MO=Deparse,-p -e 'sub foo; foo <<EOT;' -e 'x' -e 'EOT'
+($): term | &foo("x\n"); | perl -MO=Deparse,-p -e 'sub foo($); foo <<EOT;' -e 'x' -e 'EOT'
+(&…): term | Type of arg 1 to main::foo must be block or sub {} (not scalar) at - line 1, near "<<EOT;" refused; &foo("x\n"); | perl -MO=Deparse,-p -e 'sub foo(&@); foo <<EOT;' -e 'x' -e 'EOT'
+
+row {
+disposition: branched
+note: term: an anonymous hash; block: an anonymous sub (&…) or an indirect object block
+undeclared: block | foo { ('a', 1) } ; | perl -MO=Deparse,-p -e 'foo {a => 1};'
+sub foo();: syntax-error | syntax error at - line 1, near "foo {" refused | perl -MO=Deparse,-p -e 'sub foo(); foo {a => 1};'
+sub foo;: term | foo({'a', 1}); | perl -MO=Deparse,-p -e 'sub foo; foo {a => 1};'
+($): term | &foo({'a', 1}); | perl -MO=Deparse,-p -e 'sub foo($); foo {a => 1};'
+(&…): block | &foo(sub { ('a', 1); } ); | perl -MO=Deparse,-p -e 'sub foo(&@); foo {a => 1};'
+indirect on: block | foo { ('a', 1) } ; | perl -MO=Deparse,-p -e 'use feature "indirect"; foo {a => 1};'
+indirect off: syntax-error | syntax error at - line 1, near "foo {" refused | perl -MO=Deparse,-p -e 'no feature "indirect"; foo {a => 1};'
+
+row *
+disposition: branched
+undeclared: operator | Operator or semicolon missing before *bar at - line 1. Ambiguous use of * resolved as operator * at - line 1. ('foo' * 'bar'); | perl -MO=Deparse,-p -e 'foo *bar;'
+sub foo();: operator | Operator or semicolon missing before *bar at - line 1. Ambiguous use of * resolved as operator * at - line 1. (&foo() * 'bar'); | perl -MO=Deparse,-p -e 'sub foo(); foo *bar;'
+sub foo;: term | foo(*bar); | perl -MO=Deparse,-p -e 'sub foo; foo *bar;'
+($): term | &foo(*bar); | perl -MO=Deparse,-p -e 'sub foo($); foo *bar;'
+(&…): term | Type of arg 1 to main::foo must be block or sub {} (not ref-to-glob cast) at - line 1, near "*bar;" refused; &foo(*bar); | perl -MO=Deparse,-p -e 'sub foo(&@); foo *bar;'
+
+row .5
+disposition: branched
+undeclared: operator | ('foo5' . $x); | perl -MO=Deparse,-p -e 'foo .5 . $x;'
+sub foo();: operator | (&foo() . '5' . $x); | perl -MO=Deparse,-p -e 'sub foo(); foo .5 . $x;'
+sub foo;: term | foo((0.5 . $x)); | perl -MO=Deparse,-p -e 'sub foo; foo .5 . $x;'
+($): term | &foo((0.5 . $x)); | perl -MO=Deparse,-p -e 'sub foo($); foo .5 . $x;'
+(&…): term | Type of arg 1 to main::foo must be block or sub {} (not concatenation (.) or string) at - line 1, near "$x;" refused; &foo((0.5 . $x)); | perl -MO=Deparse,-p -e 'sub foo(&@); foo .5 . $x;'
+
+row x
+disposition: branched
+undeclared: operator | ('foo' x $n); | perl -MO=Deparse,-p -e 'foo x $n;'
+sub foo();: operator | (&foo() x $n); | perl -MO=Deparse,-p -e 'sub foo(); foo x $n;'
+sub foo;: term | foo($n->x); | perl -MO=Deparse,-p -e 'sub foo; foo x $n;'
+($): term | &foo(scalar($n->x)); | perl -MO=Deparse,-p -e 'sub foo($); foo x $n;'
+(&…): term | Type of arg 1 to main::foo must be block or sub {} (not subroutine entry) at - line 1, near "$n;" refused; &foo($n->x); | perl -MO=Deparse,-p -e 'sub foo(&@); foo x $n;'
+
+row //
+disposition: branched
+note: undeclared: Concise shows ex-const v/BARE,SHORT, a defined-or folded at compile time
+undeclared: operator | - <0> ex-const v/BARE,SHORT ->3 | perl -MO=Concise -e 'foo // $x;'
+sub foo();: operator | (&foo() // $x); | perl -MO=Deparse,-p -e 'sub foo(); foo // $x;'
+sub foo;: term | Scalar found where operator expected (Missing operator before "$x"?) at - line 1, near "// $x" syntax error at - line 1, near "// $x" refused | perl -MO=Deparse,-p -e 'sub foo; foo // $x;'
+($): term | Scalar found where operator expected (Missing operator before "$x"?) at - line 1, near "// $x" syntax error at - line 1, near "// $x" refused | perl -MO=Deparse,-p -e 'sub foo($); foo // $x;'
+(&…): term | Scalar found where operator expected (Missing operator before "$x"?) at - line 1, near "// $x" Type of arg 1 to main::foo must be block or sub {} (not pattern match (m//)) at - line 1, near "// $x" syntax error at - line 1, near "// $x" refused | perl -MO=Deparse,-p -e 'sub foo(&@); foo // $x;'
+
+row -e
+disposition: branched
+note: undeclared and sub foo();: toke.c reads - after the word as minus, and the parser refuses
+undeclared: operator | syntax error at - line 1, near "foo -e " refused | perl -MO=Deparse,-p -e 'foo -e $f;'
+sub foo();: operator | syntax error at - line 1, near "foo -e " refused | perl -MO=Deparse,-p -e 'sub foo(); foo -e $f;'
+sub foo;: term | foo((-e $f)); | perl -MO=Deparse,-p -e 'sub foo; foo -e $f;'
+($): term | &foo((-e $f)); | perl -MO=Deparse,-p -e 'sub foo($); foo -e $f;'
+(&…): term | Type of arg 1 to main::foo must be block or sub {} (not -e) at - line 1, near "$f;" refused; &foo((-e $f)); | perl -MO=Deparse,-p -e 'sub foo(&@); foo -e $f;'
+
+row -bar
+disposition: branched
+undeclared: operator | ('foo' - 'bar'); | perl -MO=Deparse,-p -e 'foo -bar;'
+sub foo();: operator | (&foo() - 'bar'); | perl -MO=Deparse,-p -e 'sub foo(); foo -bar;'
+sub foo;: term | foo('-bar'); | perl -MO=Deparse,-p -e 'sub foo; foo -bar;'
+($): term | &foo('-bar'); | perl -MO=Deparse,-p -e 'sub foo($); foo -bar;'
+(&…): term | Type of arg 1 to main::foo must be block or sub {} (not constant item) at - line 1, near "bar;" refused; &foo('-bar'); | perl -MO=Deparse,-p -e 'sub foo(&@); foo -bar;'
+
+row [
+disposition: branched
+note: undeclared and sub foo();: [ is read as a subscript after a value, and the parser refuses
+undeclared: operator | syntax error at - line 1, near "foo [" refused | perl -MO=Deparse,-p -e 'foo [1];'
+sub foo();: operator | syntax error at - line 1, near "foo [" refused | perl -MO=Deparse,-p -e 'sub foo(); foo [1];'
+sub foo;: term | foo([1]); | perl -MO=Deparse,-p -e 'sub foo; foo [1];'
+($): term | &foo([1]); | perl -MO=Deparse,-p -e 'sub foo($); foo [1];'
+(&…): term | Type of arg 1 to main::foo must be block or sub {} (not anonymous array ([])) at - line 1, near "];" refused; &foo([1]); | perl -MO=Deparse,-p -e 'sub foo(&@); foo [1];'
+
+row <$fh>
+disposition: branched
+note: undeclared and sub foo();: < is read as less-than, and the parser refuses at >
+undeclared: operator | syntax error at - line 1, near ">;" refused | perl -MO=Deparse,-p -e 'foo <$fh>;'
+sub foo();: operator | syntax error at - line 1, near ">;" refused | perl -MO=Deparse,-p -e 'sub foo(); foo <$fh>;'
+sub foo;: term | foo(readline($fh)); | perl -MO=Deparse,-p -e 'sub foo; foo <$fh>;'
+($): term | &foo(scalar(readline($fh))); | perl -MO=Deparse,-p -e 'sub foo($); foo <$fh>;'
+(&…): term | Type of arg 1 to main::foo must be block or sub {} (not <HANDLE>) at - line 1, near "<$fh>;" refused; &foo(readline($fh)); | perl -MO=Deparse,-p -e 'sub foo(&@); foo <$fh>;'
+
+row handle slot
+disposition: branched
+undeclared: term | print(foo "x\n"); | perl -MO=Deparse,-p -e 'print foo <<EOT;' -e 'x' -e 'EOT'
+sub foo();: operator | print((&foo() << 'EOT')); 'EOT'->x; | perl -MO=Deparse,-p -e 'sub foo(); print foo <<EOT;' -e 'x' -e 'EOT'
+sub foo;: term | print(foo("x\n")); | perl -MO=Deparse,-p -e 'sub foo; print foo <<EOT;' -e 'x' -e 'EOT'
+($): term | print(&foo("x\n")); | perl -MO=Deparse,-p -e 'sub foo($); print foo <<EOT;' -e 'x' -e 'EOT'
+(&…): term | Type of arg 1 to main::foo must be block or sub {} (not scalar) at - line 1, near "<<EOT;" refused; print(&foo("x\n")); | perl -MO=Deparse,-p -e 'sub foo(&@); print foo <<EOT;' -e 'x' -e 'EOT'
+
+row foo (
+disposition: same segmentation: a call in every declaration state
+undeclared: call | (foo(1) * $x); | perl -MO=Deparse,-p -e 'foo (1) * $x;'
+sub foo();: call | Too many arguments for main::foo at - line 1, near "1) " refused; (&foo(1) * $x); | perl -MO=Deparse,-p -e 'sub foo(); foo (1) * $x;'
+sub foo;: call | (foo(1) * $x); | perl -MO=Deparse,-p -e 'sub foo; foo (1) * $x;'
+($): call | (&foo(1) * $x); | perl -MO=Deparse,-p -e 'sub foo($); foo (1) * $x;'
+(&…): call | Type of arg 1 to main::foo must be block or sub {} (not constant item) at - line 1, near "1) " refused; (&foo(1) * $x); | perl -MO=Deparse,-p -e 'sub foo(&@); foo (1) * $x;'
+
+row foo ?
+disposition: same segmentation: a conditional in every declaration state, since perl 5.42.0 has no ?PATTERN? without m
+note: undeclared: the condition folds, leaving $x
+undeclared: operator | $x; | perl -MO=Deparse,-p -e 'foo ? $x : $y;'
+sub foo();: operator | (&foo() ? $x : $y); | perl -MO=Deparse,-p -e 'sub foo(); foo ? $x : $y;'
+sub foo;: operator | (foo() ? $x : $y); | perl -MO=Deparse,-p -e 'sub foo; foo ? $x : $y;'
+($): operator | Not enough arguments for main::foo at - line 1, near "foo ?" refused; (&foo() ? $x : $y); | perl -MO=Deparse,-p -e 'sub foo($); foo ? $x : $y;'
+(&…): operator | Not enough arguments for main::foo at - line 1, near "foo ?" refused; (&foo() ? $x : $y); | perl -MO=Deparse,-p -e 'sub foo(&@); foo ? $x : $y;'
+
+row foo $x
+disposition: branched
+note: term: a scalar after the word fills a list operator slot, so -1 is a term (sub foo; foo $x - 1 deparses as foo(($x - 1)))
+undeclared: term | $x->foo((-1)); | perl -MO=Deparse,-p -e 'foo $x -1;'
+sub foo();: operator | Scalar found where operator expected (Do you need to predeclare "foo"?) at - line 1, near "foo $x" syntax error at - line 1, near "foo $x " refused | perl -MO=Deparse,-p -e 'sub foo(); foo $x -1;'
+sub foo;: term | syntax error at - line 1, near "$x -" refused | perl -MO=Deparse,-p -e 'sub foo; foo $x -1;'
+($): term | syntax error at - line 1, near "$x -" refused | perl -MO=Deparse,-p -e 'sub foo($); foo $x -1;'
+(&…): term | Type of arg 1 to main::foo must be block or sub {} (not scalar dereference) at - line 1, near "$x -" syntax error at - line 1, near "$x -" refused | perl -MO=Deparse,-p -e 'sub foo(&@); foo $x -1;'
+indirect on: term | $x->foo((-1)); | perl -MO=Deparse,-p -e 'use feature "indirect"; foo $x -1;'
+indirect off: operator | Scalar found where operator expected (Do you need to predeclare "foo"?) at - line 1, near "foo $x" syntax error at - line 1, near "foo $x " refused | perl -MO=Deparse,-p -e 'no feature "indirect"; foo $x -1;'
+
+
+row foo Bar
+disposition: branched
+note: a word after the word, a quote-like operator's included; term: the second word is an argument, or the class of an indirect object
+undeclared: term | 'Bar'->foo | perl -MO=Deparse,-p -e 'foo Bar;'
+sub foo();: operator | Bareword found where operator expected (Do you need to predeclare "foo"?) at -e line 1, near "foo Bar" syntax error at -e line 1, near "foo Bar" refused | perl -MO=Deparse,-p -e 'sub foo(); foo Bar;'
+sub foo;: term | foo('Bar') | perl -MO=Deparse,-p -e 'sub foo; foo Bar;'
+($): term | &foo('Bar') | perl -MO=Deparse,-p -e 'sub foo($); foo Bar;'
+(&…): term | Type of arg 1 to main::foo must be block or sub {} (not constant item) at -e line 1, near "Bar;" refused; &foo('Bar') | perl -MO=Deparse,-p -e 'sub foo(&@); foo Bar;'
+indirect on: term | 'Bar'->foo | perl -MO=Deparse,-p -e 'use feature "indirect"; foo Bar;'
+indirect off: operator | Bareword found where operator expected (Do you need to predeclare "foo"?) at -e line 1, near "foo Bar" syntax error at -e line 1, near "foo Bar" refused | perl -MO=Deparse,-p -e 'no feature "indirect"; foo Bar;'
+
+row :infix
+disposition: same segmentation: no library infix word decides a segmentation on perl 5.42.0, which has no infix plugin installed (XS::Parse::Infix is absent); a word where an operator is expected is refused whatever sub it names, so the declared reading, a term after the operator, is the only one
+undeclared: syntax-error | Bareword found where operator expected (Missing operator before "equ"?) at -e line 1, near "$x equ" syntax error at -e line 1, near "$x equ " refused | perl -MO=Deparse,-p -e '$y = $x equ /2/;'
+sub foo();: syntax-error | Bareword found where operator expected (Missing operator before "equ"?) at -e line 1, near "$x equ" syntax error at -e line 1, near "$x equ " refused | perl -MO=Deparse,-p -e 'sub equ(); $y = $x equ /2/;'
+sub foo;: syntax-error | Bareword found where operator expected (Missing operator before "equ"?) at -e line 1, near "$x equ" syntax error at -e line 1, near "$x equ " refused | perl -MO=Deparse,-p -e 'sub equ; $y = $x equ /2/;'

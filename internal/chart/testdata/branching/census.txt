@@ -1,0 +1,100 @@
+# The branch-point census over T1, perl.git t/ and chalk; go run ./internal/chart/offline/census writes it.
+# Lines from corpus to rejoin-verified are the lexer's and TestBranchCensusRecord recomputes them; perl, linear,
+# cost and load lines are the tool's: perl 5.42.0's declaration at each point, and recognition timed linear against branched.
+corpus t1 files 1508 tokens 501858 candidates 24971 points 46 forked-files 12 operator-words 302
+rate t1 0.092
+construct t1 3 &
+construct t1 1 /
+construct t1 1 foo $x
+construct t1 1 foo Bar
+construct t1 40 {
+span t1 median 10 p90 15 p99 35 max 35
+nesting t1 nested 1
+unrejoined t1 0
+rejoin-verified t1 132 of 132
+perl t1 operator 3 term 3 block 38 not-reached 2
+linear t1 as-perl 38 otherwise 6 unknown 2
+corpus perlgit files 620 tokens 550041 candidates 29816 points 229 forked-files 37 operator-words 905
+rate perlgit 0.416
+construct perlgit 2 %
+construct perlgit 119 &
+construct perlgit 18 /
+construct perlgit 3 <
+construct perlgit 5 <$fh>
+construct perlgit 34 <<
+construct perlgit 9 foo $x
+construct perlgit 25 foo Bar
+construct perlgit 6 handle slot
+construct perlgit 2 x
+construct perlgit 6 {
+span perlgit median 6 p90 38 p99 7054 max 11196
+nesting perlgit nested 34
+unrejoined perlgit 16
+rejoin-verified perlgit 448 of 448
+perl perlgit operator 0 term 214 block 6 not-reached 9
+linear perlgit as-perl 211 otherwise 9 unknown 9
+corpus chalk files 244 tokens 285194 candidates 12926 points 0 forked-files 0 operator-words 26
+rate chalk 0.000
+span chalk median 0 p90 0 p99 0 max 0
+nesting chalk nested 0
+unrejoined chalk 0
+rejoin-verified chalk 0 of 0
+perl chalk operator 0 term 0 block 0 not-reached 0
+linear chalk as-perl 0 otherwise 0 unknown 0
+aggregate-rate 0.206
+load before-cost 00:04:53 up  5:42,  0 user,  load average: 1.02, 1.54, 2.43
+cost t1 aggregate files 1508 points 46 linear 181.763546ms branched 180.716859ms ratio 0.994
+cost t1 forked-files files 12 points 46 linear 1.262641ms branched 1.440458ms ratio 1.141
+cost-file t1 fcntl_accmode.t files 1 points 3 linear 8.435µs branched 28.844µs ratio 3.420
+cost-file t1 foreach_implicit_topic_callback.t files 1 points 6 linear 36.15µs branched 47.675µs ratio 1.319
+cost-file t1 indirect_object_block_list.t files 1 points 2 linear 9.181µs branched 10.804µs ratio 1.177
+cost-file t1 list_util.t files 1 points 25 linear 229.617µs branched 311.799µs ratio 1.358
+cost-file t1 overload/constant.t files 1 points 1 linear 34.612µs branched 35.815µs ratio 1.035
+cost-file t1 pr694_core_regressions.t files 1 points 1 linear 18.683µs branched 18.993µs ratio 1.017
+cost-file t1 refcount/dbic_try_tiny_goto_schema_backref.t files 1 points 2 linear 101.193µs branched 107.865µs ratio 1.066
+cost-file t1 refcount/list_util_block_capture_cleanup.t files 1 points 2 linear 34.081µs branched 38.202µs ratio 1.121
+cost-file t1 regex/joni_recursive_callout_capture_visibility.t files 1 points 1 linear 9.856µs branched 14.479µs ratio 1.469
+cost-file t1 source_filter_subroutine_lexical_storage.t files 1 points 1 linear 13.253µs branched 14.811µs ratio 1.118
+cost-file t1 threads_basic_unadvertised.t files 1 points 1 linear 33.317µs branched 36.753µs ratio 1.103
+cost-file t1 threads_compatibility_activation.t files 1 points 1 linear 19.751µs branched 22.053µs ratio 1.117
+cost perlgit aggregate files 620 points 229 linear 213.586685ms branched 234.014253ms ratio 1.096
+cost perlgit forked-files files 37 points 229 linear 39.409821ms branched 50.774423ms ratio 1.288
+cost-file perlgit io/fflush.t files 1 points 1 linear 57.621µs branched 90.854µs ratio 1.577
+cost-file perlgit io/perlio.t files 1 points 2 linear 120.033µs branched 119.715µs ratio 0.997
+cost-file perlgit japh/abigail.t files 1 points 3 linear 131.492µs branched 196.671µs ratio 1.496
+cost-file perlgit op/anonconst.t files 1 points 3 linear 22.66µs branched 30.838µs ratio 1.361
+cost-file perlgit op/attrproto.t files 1 points 1 linear 75.585µs branched 76.301µs ratio 1.009
+cost-file perlgit op/attrs.t files 1 points 1 linear 308.326µs branched 303.271µs ratio 0.984
+cost-file perlgit op/caller.t files 1 points 3 linear 186.814µs branched 268.179µs ratio 1.436
+cost-file perlgit op/closure.t files 1 points 1 linear 689.307µs branched 673.232µs ratio 0.977
+cost-file perlgit op/concat2.t files 1 points 1 linear 23.574µs branched 36.803µs ratio 1.561
+cost-file perlgit op/const-optree.t files 1 points 1 linear 357.42µs branched 288.873µs ratio 0.808
+cost-file perlgit op/coreamp.t files 1 points 88 linear 1.766279ms branched 2.396924ms ratio 1.357
+cost-file perlgit op/current_sub.t files 1 points 7 linear 51.507µs branched 72.644µs ratio 1.410
+cost-file perlgit op/exec.t files 1 points 1 linear 118.633µs branched 137.75µs ratio 1.161
+cost-file perlgit op/filehandle.t files 1 points 2 linear 12.867µs branched 17.255µs ratio 1.341
+cost-file perlgit op/glob.t files 1 points 1 linear 60.067µs branched 65.458µs ratio 1.090
+cost-file perlgit op/hash-rt85026.t files 1 points 1 linear 32.168µs branched 37.706µs ratio 1.172
+cost-file perlgit op/hash.t files 1 points 1 linear 184.041µs branched 172.651µs ratio 0.938
+cost-file perlgit op/lexsub.t files 1 points 48 linear 855.044µs branched 1.148026ms ratio 1.343
+cost-file perlgit op/lvref.t files 1 points 2 linear 1.015802ms branched 1.173938ms ratio 1.156
+cost-file perlgit op/magic.t files 1 points 1 linear 1.006844ms branched 1.090152ms ratio 1.083
+cost-file perlgit op/method.t files 1 points 6 linear 717.84µs branched 755.53µs ratio 1.053
+cost-file perlgit op/ref.t files 1 points 1 linear 1.266332ms branched 1.243086ms ratio 0.982
+cost-file perlgit op/reset.t files 1 points 1 linear 117.775µs branched 130.53µs ratio 1.108
+cost-file perlgit op/signatures.t files 1 points 1 linear 3.099955ms branched 3.167274ms ratio 1.022
+cost-file perlgit op/split.t files 1 points 1 linear 963.423µs branched 945.264µs ratio 0.981
+cost-file perlgit op/stat.t files 1 points 1 linear 726.914µs branched 779.414µs ratio 1.072
+cost-file perlgit op/sub.t files 1 points 2 linear 499.668µs branched 661.832µs ratio 1.325
+cost-file perlgit op/threads-dirh.t files 1 points 1 linear 8.891µs branched 34.5µs ratio 3.880
+cost-file perlgit op/while.t files 1 points 1 linear 98.544µs branched 110.023µs ratio 1.116
+cost-file perlgit porting/header_parser.t files 1 points 1 linear 204.029µs branched 248.528µs ratio 1.218
+cost-file perlgit re/pat.t files 1 points 9 linear 2.834836ms branched 3.979528ms ratio 1.404
+cost-file perlgit re/pat_advanced.t files 1 points 4 linear 4.149196ms branched 6.86457ms ratio 1.654
+cost-file perlgit re/pat_re_eval.t files 1 points 5 linear 1.371685ms branched 1.315658ms ratio 0.959
+cost-file perlgit re/reg_eval_scope.t files 1 points 23 linear 148.451µs branched 819.411µs ratio 5.520
+cost-file perlgit re/reg_posixcc.t files 1 points 1 linear 85.607µs branched 86.333µs ratio 1.008
+cost-file perlgit run/cloexec.t files 1 points 1 linear 58.874µs branched 58.251µs ratio 0.989
+cost-file perlgit win32/system.t files 1 points 1 linear 51.579µs branched 51.281µs ratio 0.994
+cost chalk aggregate files 244 points 0 linear 116.58208ms branched 115.140164ms ratio 0.988
+load after-cost 00:05:03 up  5:42,  0 user,  load average: 1.02, 1.51, 2.40

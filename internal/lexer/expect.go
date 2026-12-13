@@ -142,6 +142,9 @@ type transition struct {
 	// useArg is set on a `use` or `no` statement's module name:
 	// see lexer.useArg.
 	useArg bool
+	// reading is the opt-in branching mode's reading of a Word, ReadDefault
+	// outside a Cursor's fork: see Reading.
+	reading Reading
 }
 
 // after returns the state following a token of kind k.
@@ -234,6 +237,16 @@ func (e Expect) after(k Kind, t transition) Expect {
 		// `${*$glob}{Keys} = 5;` parsed as a bare block.
 		return XTerm
 	case Word:
+		// The opt-in branching mode reads the word as a declaration would
+		// have it, whatever the tables below say.
+		switch t.reading {
+		case ReadOperator:
+			return XOperator
+		case ReadList:
+			return XTerm
+		case ReadBlock:
+			return XBlock
+		}
 		// A METHOD NAME after `->` has produced a value, so an operator comes
 		// next: `$o->iters / $o->cpu_p` divides. Measured on 5.42.0, Deparse
 		// keeps it as a division, and `$o->n <2` as a comparison. Read as a

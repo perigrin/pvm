@@ -51,6 +51,8 @@ grammar's port tests:
 
 - `bench.go`: the bodies of `BenchmarkLex`, `BenchmarkRecognize` and
   `BenchmarkExpected`, outside a test file, so the ratchet times the same code.
+- `branching.go`: the branch-point count (below), shared by `offline/census/`
+  and its tests.
 - `labels.go`: reads the committed perl labels (`testdata/labels/`) and checks
   them against a corpus file list.
 - `oraclefacts.go`: reads and writes the committed oracle facts
@@ -689,6 +691,25 @@ listed in `testdata/m1a/rebased-sites.txt`. `go run
 `oracle-grade: <subject> <corpus> exact <n> wider <n> wrong <n> no-answer <n>`
 lines, the same per marker, and each WRONG and lost site on stderr.
 
+## Branch points
+
+A branch point is a user word where the readings toke.c can give it, by what
+the word is declared as, lex the bytes after it differently.
+`go run ./internal/chart/offline/census` counts them over T1, perl.git `t/` and
+chalk (`$CHALK_DIR`, default `/home/user/perigrin/chalk`, at the commit
+`testdata/m1a/g7-module.txt` records). It lexes each file with
+`internal/lexer`'s opt-in branching mode, which reads one word at a time as a
+value, as a list or unary operator, as a block-taking sub or as an indirect
+object's method, and follows each reading until it rejoins the plain lex with
+the lexer's state and the tokens its scanners read behind the cursor equal.
+For each point it asks perl 5.42.0, at the start of the statement holding
+the point, which declaration is in force, and it times recognition of the linear lattice against the branched
+one. Its data lives under `testdata/branching/`: `constructs.txt`, perl's
+reading of each construct after a word under each declaration; `census.txt`,
+the counts, branch lengths, nesting, unrejoined branches and cost; and
+`points/`, one file per corpus listing each point with perl's segmentation
+beside it.
+
 ## The lexer lists
 
 Two lists name the files a lexer defect takes out of the refusal counts:
@@ -756,6 +777,7 @@ Under `testdata/`:
   and the timing of `cmd/g7/`: its module, closure rule and timings
   (`testdata/m1a/g7-module.txt`, `testdata/m1a/g7-closure.pl`,
   `testdata/m1a/g7-timings.txt`).
+- `branching/`: the branch-point census (above).
 - `criteria-lint/`: the criteria lint's fixtures.
 - `defect-yield/`, `defect-yield.txt`: Perl sources recorded by filed parser
   defects, one file each, and the list indexing them.
