@@ -203,3 +203,28 @@ Participants: A, C, P, F, G, H, I, J resumed; K fresh. All nine reported. A, C, 
 | K-R1 | K | Strict vars and strict refs are not covered by the strict-subs carve-out. | A's refinement |
 | K-R2 | K | The two-way "maybe" raises chart-accepted-perl-refused; measure at A's start. | A's refinement |
 | K-R3 | K | §5.2 says "barely reduce" before §5.2a measures it. | refinement (wording) |
+
+## Round 8, the bound (read 779af97f; L read c0089005; answered at 08042ed3, c0089005, d92f7d76, 8eaac0ee and ac3e083b)
+
+Participants: A, C, P, F, G, H, I, J, K resumed; L fresh. All ten reported. K recommended accept; the other nine recommended modify. The bound of 8 rounds is reached without a fixed point.
+
+**Released in round 8:** K1 (K); J9 (J).
+
+| id | raiser(s) | section | finding | answer | status |
+|---|---|---|---|---|---|
+| A18 / G8-1 / I2 / H2 / J10 / F17 / N13 / P20 | A, G, I, H, J, F, C, P | §8, §5.2, §5.2a, G8 | K1's answer was not carried through: §8 still said "`infer` chooses" at `fs.Maybe`; §5.2a said such sites "reach `infer`"; the type-error bullet was unscoped; unsettled sites were unclassified against G8. | Fixed at 08042ed3, c0089005 and d92f7d76, then superseded by perigrin's round-8 ruling at 8eaac0ee: what the loader cannot detect is taken as absent, with a diagnostic at its source, so no reading rests on an undetected fact and no site is unsettled by one. | answered (ruling); not re-read |
+| L1 | L | §5.2 vs §5.2a | The loader tags exported subs only, so `resolve` cannot settle whether a qualified name is a sub (chalk's 812 sites), leaving it to per-node choice by type error. | At ac3e083b: the loader tags every sub a module defines, in any package (on 5.42.0, `Foo::Bar->new` is `'Foo::Bar'->new` before `sub Foo::Bar` and `Foo::Bar()->new` after), and A lifts `resolve`'s qualified-name shortcut. | answered; not re-read |
+
+**perigrin's rulings during round 8** (perigrin/pvm#774): "We aren't guessing we are building the SPPF based on our best understanding of the code"; asked, for an unreadable `use Unread`, whether to build as if it brings nothing or keep both readings: "Build it as if Unread brings nothing", and: "We can't "keep both" since one reading is nonexistent". The orchestrator applied the same rule to the loader's other undetectable cases.
+
+| id | raiser | residual | goes to |
+|---|---|---|---|
+| K-R4..K-R7, G8-R1, G8-R2, I-R8, H-R12, J-R12, F19, N15, R-P22, L-R1 | many | How sites resting on an undetected fact relate to G8. | moot after 8eaac0ee |
+| R9, H-R11, F20 | A, H, F | §1 and §3 wording on what `infer` decides. | refinement (wording) |
+| I-R7, H-R10, N14, F20 | I, H, C, F | §5.2's 2,275-site cost of "type errors too" is overstated; re-measure. | A's start |
+| H-R13, R-P21, L-R3 | H, P, L | Facts from `BEGIN { require; import }`, `no Module`, `require`, `do FILE`, globs assigned in `BEGIN`, and subs defined into other packages: where their diagnostic sits and whether the ruling covers them. | A's refinement, or perigrin |
+| N16, J-R13 | C, J | Settling sub-ness in `resolve` is new work row A should name. | A's refinement |
+| J-R14 | J | F14's cost under the new frame. | A's start |
+| F18 | F | `TestInferencePrecision` has a perl floor with no known-miss route. | A's refinement |
+| L-R2 | L | A `use` the loader cannot read gets a diagnostic even when nothing depends on it; G5 does not name that golden change. | A's refinement |
+| L-R4 | L | Participants judged different revisions during round 8. | noted |
