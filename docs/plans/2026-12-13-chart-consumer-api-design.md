@@ -31,7 +31,7 @@ Measured 2026-12-13 on origin/pu `31a74534`, one run per input, by the orchestra
 | `test/e2e/testdata/check` | 11 of 11 | 3 | 5 |
 | chalk `lib/` (224 `.pm`) | 224 of 224 | 163 | 2,275 |
 
-The largest kinds differ by population. In the static test inputs: a `sub` name read as `BAREWORD` or `PRIVATEREF` (597 nodes), then a list operator read with or without an indirect object (45). In chalk: a bare word read as `BAREWORD`, `FUNC0SUB`, `NOAMP` or `UNIOPSUB` (812, most of them a class name before `->new`), the `sub` name kind (689), and a bare word read as `BAREWORD` or `FUNC0SUB` (613). A `sub` body read as signatured or traditional is a minor kind in the test inputs and absent from chalk.
+The largest kinds differ by population. In the static test inputs: a `sub` name read as `BAREWORD` or `PRIVATEREF` (597 nodes), then a list operator read with or without an indirect object (45). In chalk: a bare word read as `BAREWORD`, `FUNC0SUB`, `NOAMP` or `UNIOPSUB` (812, mostly class names, before `->new` or after `isa`), the `sub` name kind (689), and a bare word read as `BAREWORD` or `FUNC0SUB` (613). A `sub` body read as signatured or traditional is a minor kind in the test inputs and absent from chalk.
 
 What reads RD's parser today (`internal/parse`), production code only:
 
@@ -54,7 +54,8 @@ What reads RD's parser today (`internal/parse`), production code only:
 
 | Row | Exit criterion |
 |---|---|
-| **G1 Accuracy** | `oracle-wrong` is 0 throughout, and it covers the reading `infer` keeps: at every oracle site where the forest holds more than one reading, the reading `infer` keeps is graded against perl's. Chart `oracle-exact` does not fall below its figure when this decision is accepted (8,524 on the baseline today). Every file of chalk's `lib/` and `script/` is accepted. |
+| **G1 Accuracy** | `oracle-wrong` is 0 throughout over the forest: perl's reading is always among the forest's readings. Chart `oracle-exact` does not fall below its figure when this decision is accepted (8,524 on the baseline today). Every file of chalk's `lib/` and `script/` is accepted. |
+| **G1a Inferred readings** | From milestone A, at every oracle site where the forest holds more than one reading, the reading `infer` keeps is graded against perl's, and the wrong picks are reported as their own figure, not gated. perigrin, on "Type errors too" at its measured size: "Keep, report the misses". |
 | **G2 Broken buffers** | Unchanged from the accepted design: every edit in the typing sequence yields a tree, with the damage marked. Met before the cut-over. |
 | **G3 Keystroke latency** | Unchanged: p50 ≤ 50 ms, p99 ≤ 100 ms on `edit5k.pl`, with `infer` timed and reported, not gated. |
 | **G4 Batch speed** | No target; the alarm moves from 5× RD's time to 5× the chart's time at the cut-over, fixed then (my call). |
@@ -122,20 +123,20 @@ Whether children are reached only by index, or also through accessors named per 
 `infer` reads `Node` directly; `lower` is deleted.
 
 - **Rules match on the grammar's symbols and rules**, not on `lower`'s kinds. What `lower` did besides translating moves with it: dropping trivia, carrying parentheses as a fact on a node, and treating a damaged region as opaque, typed `Any`, as `Hole` is today.
-- **At a node with several readings**, `infer` types each reading and keeps those consistent with what it knows. Two things rule a reading out: a declared fact it contradicts, as perl has it at that point in compile order (a name's declaration, prototype or import made before the site, a feature in force there; a declaration later in the file does not count), and a type error it produces where another reading produces none. perigrin: "Type errors too".
+- **At a node with several readings**, `infer` types each reading and keeps those consistent with what it knows. Two things rule a reading out: a declared fact it contradicts, as perl has it at that point in compile order (a name's declaration, prototype or import made before the site, a feature in force there; a declaration later in the file does not count), and a type error it produces where another reading produces none. perigrin: "Type errors too". A strict-subs error ("Bareword not allowed") is not such a type error: it is perl's own compile error, so `infer` reports it and does not use it to prefer another reading. perigrin: "No, report it (Recommended)".
   - One left: that is the reading, and the analysis continues on it.
-  - None left (every reading contradicts a declaration, or every one has a type error): the analysis continues on the readings that tie, and the type errors are reported as they would be with one reading.
+  - None left (every reading contradicts a declaration, or every one has a type error): the readings that tie are treated as survivors, as below, and their type errors are reported.
   - More than one left: if they agree on the analysis, it continues with no diagnostic; if they disagree, a G8 diagnostic, and the node is typed as the join of the survivors.
-- **The cost of "type errors too".** A genuine bug in the user's code can make `infer` prefer a reading perl would not take, and then the bug goes unreported. It arises only where declarations leave more than one reading, which §5.2a makes a small residue. This is accepted by ruling, with no extra note (my call: the residue is the case the ruling covers).
+- **The cost of "type errors too".** A genuine bug in the user's code can make `infer` prefer a reading perl would not take, and then the bug goes unreported. It arises wherever declarations leave more than one reading: on §2's figures, 2,275 sites in 163 of 224 chalk files, which §5.2a's tags barely reduce. perigrin, asked at that size: "Keep, report the misses". G1a reports the misses.
 
 ### 5.2a What an import declares
 
 perl runs `use M LIST` as `BEGIN { require M; M->import(LIST) }` the moment the statement is parsed, and lexes the rest of the file with whatever hints `import` set in the compiling scope. perigrin: "`perl` handles this by parsing the import immediately no?", then "We don't need to run the code to tag whether feature->import('signatures') was called in the compiling scope".
 
 - **The loader tags a module's `import`.** It reads the module (its `.tpm` if one exists, else its chart parse) and records, on the module, each hint call its `import` makes on the caller's compiling scope: `feature->import(...)` and `->unimport(...)`, `strict` and `warnings` the same way, and those calls through `->import::into($target, ...)`; and the subs it exports. A flag argument (`use Mojo::Base -signatures`) is tagged by which flag selects which call. Nothing is run.
-- **Hints and exports are scoped differently, as in perl.** A hint (`$^H`, `%^H`: features, `strict`, `warnings`) is lexical: the lexer applies a hint tag from the end of the `use` statement to the end of its enclosing block, exactly as `featuresAfter` applies `use feature 'signatures'` today. This replaces `featuresAfter`'s "every feature maybe on" after a `use` it cannot read. An exported sub is a glob in the importing package, in force from the `use` onward in that package and not ended by a block (on 5.42.0, `{ use List::Util qw(max); } max 1,2` deparses to `&max`). Exported subs reach the chart as they do today, by position and package through the loader's declarations, resolved by M1a's branching and fix-up; the lexer does not consult the loader for them.
+- **Hints and exports are scoped differently, as in perl.** A hint (`$^H`, `%^H`: features, `strict`, `warnings`) is lexical, from the end of the `use` statement to the end of its enclosing block. The lexer marks a hint it cannot read as "maybe", as `featuresAfter` does today; after loading, the module's hint tags settle each "maybe" in `resolve`, over the same span. Nothing is injected into the lexer mid-lex and nothing is re-lexed (M1a §4.2). A package export is a glob in the importing package, in force from the `use` onward in that package and not ended by a block (on 5.42.0, `{ use List::Util qw(max); } max 1,2` deparses to `&max`). A lexical export (`use builtin`, the builtin bundle `use v5.36` and later import, `builtin::export_lexically`) ends with its block and is bound to no package. Both reach the chart through the loader's declarations by position, resolved by M1a's branching and fix-up; a lexical export's declaration ends with its block.
 - **A `.tpm` can declare the same tags**, and a `.tpm` governs where present, as with prototypes.
-- **"Maybe" is left only where the text does not say**: an argument computed at run time (`feature->import(@list)`), a string `eval`, a call through a variable, a source filter. Those keep both readings and reach `infer`.
+- **"Maybe" is left wherever the loader cannot say**: a module it cannot find or read, an `import` it cannot tag, an argument computed at run time (`feature->import(@list)`), a string `eval`, a call through a variable, a source filter. Those keep both readings and reach `infer`.
 - A `use` cycle is answered as perl's compile order answers it (accepted design §4.2).
 - Measured at A's start: how much of the multi-reading width in §2 the tags remove.
 - **Branching is bounded.** Readings multiply at nested sites. The forest keeps every reading; only its count of a statement's readings stops past 2^10 (`readings-collapsed`). `infer` needs a bound of its own; its value is left to the builder, measured on chalk and T1, and a node cut by the bound is a G8 diagnostic, never a silent pick.
@@ -148,7 +149,7 @@ Each is its own crochet decision and chain.
 
 | Milestone | Delivers | Rows |
 |---|---|---|
-| **A. Consumer API, and `psc` moves** | §5.2a's import tags, applied by the lexer in source order; §5.1's interface and both types; `infer` rewritten on it, with `lower` and the old `infer` deleted; G8's diagnostics. `psc`'s batch and editor paths run on the chart and the new `infer`. perigrin: "Move psc at A". Refusal codes and the conformance corpus are re-keyed to the chart's. The editor's incremental analysis keeps its shape: the damaged subs are found by diffing the previous parse against the new one, before inference, as they are today; `Reanalyze` walks the damaged subs on the new forest and reuses the previous analysis for the rest. | G5, G7, G8 |
+| **A. Consumer API, and `psc` moves** | §5.2a's import tags, settling hints in `resolve`; G1a's grading of `infer`'s picks; §5.1's interface and both types; `infer` rewritten on it, with `lower` and the old `infer` deleted; G8's diagnostics. `psc`'s batch and editor paths run on the chart and the new `infer`. perigrin: "Move psc at A". Refusal codes and the conformance corpus are re-keyed to the chart's. The editor's incremental analysis keeps its shape: the damaged subs are found by diffing the previous parse against the new one, before inference, as they are today; `Reanalyze` walks the damaged subs on the new forest and reuses the previous analysis for the rest. | G1, G1a, G5, G7, G8 |
 | **B. Error recovery** (the accepted M3) | A broken buffer yields a tree with the damage marked, in the API's marks. RD's `Error` and `Missing` behaviour is the specification to reproduce, read from its tests, not a live comparison (my call). | G2, G3 |
 | **C. Retire RD** | The ratchet's RD subject and comparisons retired; RD's helpers moved out of `internal/parse` and its parser deleted. | G1, G4, G6 |
 
@@ -171,9 +172,9 @@ A's refinement disposes of every open issue in chart-m1a-branching and chart-per
 
 **Anti-goals** (failures even if every row is green):
 - A reading chosen silently where the choice changes the analysis: by order, by the chart, or by `infer` other than by §5.2's rules (a declared fact, or a type error one reading has and another lacks, as ruled). Survivors that agree are not a choice that changes anything.
-- `oracle-wrong` above 0 at any point.
+- `oracle-wrong` above 0 over the forest at any point.
 - A consumer reading a lattice node, an `Alt` or a rule-position node.
-- RD extended, adapted or compared against after this decision.
+- RD extended or adapted after this decision, or a new comparison against it added. The existing RD comparisons (the ratchet's RD subject, the RD differentials in `make test`) retire at C.
 - A hand-kept builtin or operator table surviving next to `CORE.tpm`.
 
 ## 7. Constraints
@@ -189,7 +190,7 @@ A's refinement disposes of every open issue in chart-m1a-branching and chart-per
 - G4's alarm re-bases onto the chart at the cut-over.
 - G8's "the declaration to add to a `.tpm`" is named only where one would decide the site.
 - A node whose readings all fail is a diagnostic, not a crash.
-- The CST's ability to outlive its forest is the reason for two types, read from the ruling for option 3, which was offered on exactly that ground.
+- The CST is the analysis's record of what `infer` chose; that it is `infer`'s best reading, which may differ from perl's where G1a counts a miss, satisfies the 2026-11-28 ruling "Even the CST differing isn't bad as long as our CST is more accurate to the actual source". perigrin: "Yes, it's our best reading".
 - **Where a CST comes from.** The parser emits the SPPF, broken buffers included (B's damage marks are marks on SPPF nodes). `infer` walks the SPPF and its choices produce the CST: each node with the one reading `infer` kept. Where survivors agree, the CST keeps any one of them, since nothing depends on which. At a G8 node, the CST node holds no chosen reading: it is marked unsettled, typed as the join, and opaque to later passes, as a `Hole` is today. The CST is the analysis's record of what was chosen; it is not what the editor's diff compares.
 - **The chart's `resolve` stays.** It removes readings a declaration, import or feature excludes, which perl cannot produce. That applies "declarations decide what names mean" (the accepted §4.2), not a choice among readings perl could take. Where `resolve` cannot tell (`fs.Maybe`: a feature an import may have turned on), it keeps both, and `infer` chooses.
 - **Goldens recorded from RD.** G5's goldens were produced through RD. They are the expected behaviour, compared against as files, not by running RD, so they do not breach "RD compared against".
