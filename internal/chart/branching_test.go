@@ -5,6 +5,7 @@ package chart
 
 import (
 	"bufio"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -133,6 +134,9 @@ func TestBranchCensusRecord(t *testing.T) {
 		t.Skip("T1_CORPUS is not set; the census reads T1, perl.git t/ and chalk")
 	}
 	corpora, err := BranchCorpora()
+	if errors.Is(err, ErrNoCorpus) {
+		t.Skip(err)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

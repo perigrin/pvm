@@ -243,9 +243,11 @@ func (c *Cursor) Candidate(word Token) bool {
 func (c *Cursor) HandleSlot() bool { return c.l.inHandleSlot(len(c.l.toks)) }
 
 // StatementStart reports whether c's position is the start of a statement
-// as the source spells one: the start of input, or after a `;` or a block's
-// `{`, inside no bracket but a block's, with no heredoc body or format to
-// come.
+// as the source spells one: the start of input, or after a `;`, a block's
+// `{` or a statement block's `}`, inside no bracket but a block's, with no
+// heredoc body or format to come. After a `}` the word at c's position must
+// not continue the block's statement: `else`, `elsif` and `continue` do, and
+// a `do {}`'s `}` leaves an operator expected, so its `while` is no start.
 func (c *Cursor) StatementStart() bool {
 	l := &c.l
 	if len(l.pending) > 0 || l.pendingFormat || l.inFormat {
@@ -255,6 +257,14 @@ func (c *Cursor) StatementStart() bool {
 		return false
 	}
 	j := l.significantBefore(len(l.toks))
+	if j >= 0 && l.toks[j].Kind == CloseBracket && l.src[l.toks[j].Start] == '}' && l.expect == XState {
+		e := l.pos
+		for e < len(l.src) && isWordByte(l.src[e]) {
+			e++
+		}
+		w := string(l.src[l.pos:e])
+		return w != "else" && w != "elsif" && w != "continue"
+	}
 	return j < 0 || l.toks[j].Kind == Semicolon || l.toks[j].OpensBlock && l.src[l.toks[j].Start] == '{'
 }
 

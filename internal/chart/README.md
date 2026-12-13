@@ -702,8 +702,8 @@ chalk (`$CHALK_DIR`, default `/home/user/perigrin/chalk`, at the commit
 value, as a list or unary operator, as a block-taking sub or as an indirect
 object's method, and follows each reading until it rejoins the plain lex with
 the lexer's state and the tokens its scanners read behind the cursor equal.
-At each point it asks perl 5.42.0 which declaration is in force
-there, and it times recognition of the linear lattice against the branched
+For each point it asks perl 5.42.0, at the start of the statement holding
+the point, which declaration is in force, and it times recognition of the linear lattice against the branched
 one. Its data lives under `testdata/branching/`: `constructs.txt`, perl's
 reading of each construct after a word under each declaration; `census.txt`,
 the counts, branch lengths, nesting, unrejoined branches and cost; and

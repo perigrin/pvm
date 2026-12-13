@@ -5,6 +5,7 @@ package chart
 
 import (
 	"container/heap"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -29,6 +30,10 @@ type BranchCorpus struct {
 	Root  string   // where perl runs the corpus from
 	Files []string // paths under Root
 }
+
+// ErrNoCorpus is BranchCorpora's error when a corpus root is not on this
+// machine, as opposed to one that is there and cannot be read.
+var ErrNoCorpus = errors.New("corpus root is missing")
 
 // BranchCorpora are T1 (every .t under T1_CORPUS), perl.git t/ (every .t under
 // $PERL5_CORPUS/t) and chalk (every file under $CHALK_DIR's lib/ and script/),
@@ -59,6 +64,9 @@ func BranchCorpora() ([]BranchCorpus, error) {
 		{"chalk", chalk, []string{"lib", "script"}, all},
 	} {
 		bc := BranchCorpus{Name: c.name, Root: c.root}
+		if _, err := os.Stat(c.root); errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("corpus %s: %s: %w", c.name, c.root, ErrNoCorpus)
+		}
 		for _, d := range c.dirs {
 			err := filepath.WalkDir(filepath.Join(c.root, d), func(p string, e fs.DirEntry, err error) error {
 				if err != nil {

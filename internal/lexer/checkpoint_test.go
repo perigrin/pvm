@@ -551,3 +551,46 @@ func TestCursorRejoinReadsBehind(t *testing.T) {
 		t.Errorf("the readings rejoin after %q, want after the second statement's `;`", got)
 	}
 }
+
+// statementStarts lists the bytes at which a Cursor stepping through src
+// stands at the start of a statement, before a significant token.
+func statementStarts(src string) map[int]bool {
+	c := NewCursor([]byte(src), StartState())
+	got := map[int]bool{}
+	for {
+		if p := c.Pos(); p < len(src) && !strings.ContainsRune(" \t\n", rune(src[p])) && c.StatementStart() {
+			got[p] = true
+		}
+		if !c.Step() {
+			return got
+		}
+	}
+}
+
+// TestStatementStartAfterBlock pins a statement block's `}` as a statement
+// boundary, so a word after `package X { }` starts its own statement in
+// main, and pins the words that continue the block's statement instead.
+func TestStatementStartAfterBlock(t *testing.T) {
+	for _, tc := range []struct {
+		src  string
+		word string
+		want bool
+	}{
+		{"package X { 1 } foo $x;", "foo", true},
+		{"sub f { 1 } foo $x;", "foo", true},
+		{"{ 1 } foo $x;", "foo", true},
+		{"if (1) { a; } else { b; }", "else", false},
+		{"if (1) { a; } elsif (2) { b; }", "elsif", false},
+		{"while (1) { a; } continue { b; }", "continue", false},
+		{"do { a; } while (1);", "while", false},
+		{"do { a; } until (1);", "until", false},
+		{"eval { a; } or die;", "or", false},
+		{"my $h = { a => 1 } ;", ";", false},
+	} {
+		at := strings.LastIndex(tc.src, tc.word)
+		got := statementStarts(tc.src)[at]
+		if got != tc.want {
+			t.Errorf("%q: StatementStart at %q (byte %d) = %v, want %v", tc.src, tc.word, at, got, tc.want)
+		}
+	}
+}

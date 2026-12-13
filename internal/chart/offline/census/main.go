@@ -242,21 +242,8 @@ func askPerl(perl string, c chart.BranchCorpus, files []chart.BranchFile) (map[k
 		if err != nil {
 			return nil, err
 		}
-		byStmt := map[int][]chart.BranchPoint{}
-		var stmts []int
-		for _, p := range f.Points {
-			if byStmt[p.Stmt] == nil {
-				stmts = append(stmts, p.Stmt)
-			}
-			byStmt[p.Stmt] = append(byStmt[p.Stmt], p)
-		}
-		sort.Sort(sort.Reverse(sort.IntSlice(stmts)))
-		probed := slices.Clone(src)
-		for _, s := range stmts {
-			probed = slices.Insert(probed, s, []byte(probe(byStmt[s]))...)
-		}
 		file := at(f.Name)
-		if err := os.WriteFile(file, probed, 0o644); err != nil {
+		if err := os.WriteFile(file, probed(src, f.Points), 0o644); err != nil {
 			return nil, err
 		}
 		log := filepath.Join(tmp, "probe")
@@ -290,6 +277,24 @@ func askPerl(perl string, c chart.BranchCorpus, files []chart.BranchFile) (map[k
 // probe is the one-line BEGIN block asking perl about each point's word: its byte, whether a sub of that name
 // exists in the package compiling there, its prototype ("P" and the prototype, "-" for none) and the indirect
 // feature. It reads every name as a string, so it declares nothing perl did not.
+// probed is src with a probe at the start of each statement holding a point.
+func probed(src []byte, points []chart.BranchPoint) []byte {
+	byStmt := map[int][]chart.BranchPoint{}
+	var stmts []int
+	for _, p := range points {
+		if byStmt[p.Stmt] == nil {
+			stmts = append(stmts, p.Stmt)
+		}
+		byStmt[p.Stmt] = append(byStmt[p.Stmt], p)
+	}
+	sort.Sort(sort.Reverse(sort.IntSlice(stmts)))
+	out := slices.Clone(src)
+	for _, s := range stmts {
+		out = slices.Insert(out, s, []byte(probe(byStmt[s]))...)
+	}
+	return out
+}
+
 func probe(ps []chart.BranchPoint) string {
 	var ws []string
 	for _, p := range ps {
