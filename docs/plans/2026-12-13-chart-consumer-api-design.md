@@ -20,7 +20,7 @@ And RD stops being a safety net. perigrin: "No, let's drop RD entirely now".
 
 ## 2. Evidence at the start
 
-Measured 2026-12-13 on origin/pu `31a74534`, one run per input, by the orchestrator's measurement (`scratchpad/m1b-measure/report.md`, not committed). The chart's scope came from `load.Load`, not RD.
+Measured 2026-12-13 on origin/pu `31a74534`, one run per input, by the orchestrator's measurement (`docs/assessments/chart-consumer-api/evidence-multi-reading-sites.md`). The chart's scope came from `load.Load`, not RD.
 
 | Inputs | Accepted | With a node holding more than one reading | Such nodes |
 |---|---|---|---|
