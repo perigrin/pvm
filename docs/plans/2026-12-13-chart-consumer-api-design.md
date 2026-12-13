@@ -2,7 +2,7 @@
 
 **Status:** proposed, 2026-12-13. Not yet through crochet:assess.
 
-**Rulings:** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` under the 2026-12-13 entries from "The chart's consumer API" onward.  The entries from "How readings reach inference" onward are in perigrin/pvm#769 and #770. Each is quoted where it applies.
+**Rulings:** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` under the 2026-12-13 entries from "The chart's consumer API" onward.  The entries from "How readings reach inference" onward are in perigrin/pvm#769, #770 and #771. Each is quoted where it applies.
 
 **Supersedes in part:** `2026-12-06-chart-replaces-rd-design.md` (accepted). This decision replaces its route (§5), its choice of how a reading is chosen (§4.2, option 1), its approach to how `lower` gets a tree (§4.1, B), the RD comparisons in its goal rows (§3, G1 and G5), and the anti-goal "RD deleted before G1 to G5 and G7 hold" (§7). Everything else in it stands: the intent (§1), the facts-and-syntax split and `.tpm` as forward declarations (§4.2's "Two kinds of fact" onward, except option 1), `CORE.tpm` as the source of the generated tables (§6), and G2, G3, G4 and G7.
 
@@ -122,7 +122,18 @@ Whether children are reached only by index, or also through accessors named per 
   - One left: that is the reading, and the analysis continues on it.
   - None left (every reading contradicts a declaration, or every one has a type error): the analysis continues on the readings that tie, and the type errors are reported as they would be with one reading.
   - More than one left: if they agree on the analysis, it continues with no diagnostic; if they disagree, a G8 diagnostic, and the node is typed as the join of the survivors.
-- **The cost of "type errors too".** A genuine bug in the user's code can make `infer` prefer a reading perl would not take, and then the bug goes unreported. This is accepted by ruling. Where the reading dropped for a type error is the one toke.c would give without declarations (the reading the chart's linear stream produces), the choice is a note on the site (my call), so the case is visible rather than silent.
+- **The cost of "type errors too".** A genuine bug in the user's code can make `infer` prefer a reading perl would not take, and then the bug goes unreported. It arises only where declarations leave more than one reading, which §5.2a makes a small residue. This is accepted by ruling, with no extra note (my call: the residue is the case the ruling covers).
+
+### 5.2a What an import declares
+
+perl runs `use M LIST` as `BEGIN { require M; M->import(LIST) }` the moment the statement is parsed, and lexes the rest of the file with whatever hints `import` set in the compiling scope. perigrin: "`perl` handles this by parsing the import immediately no?", then "We don't need to run the code to tag whether feature->import('signatures') was called in the compiling scope".
+
+- **The loader tags a module's `import`.** It reads the module (its `.tpm` if one exists, else its chart parse) and records, on the module, each hint call its `import` makes on the caller's compiling scope: `feature->import(...)` and `->unimport(...)`, `strict` and `warnings` the same way, and those calls through `->import::into($target, ...)`; and the subs it exports. A flag argument (`use Mojo::Base -signatures`) is tagged by which flag selects which call. Nothing is run.
+- **The lexer applies the tags at the `use`, in source order**, as toke.c sees them: from the end of that statement to the end of its scope, exactly as `use feature 'signatures'` is applied today. This replaces `featuresAfter`'s "every feature maybe on" after an unknown `use`, and replaces the file-wide imports shortcut (perigrin, earlier: "File-wide for now") for subs as well as features (my call: the same tag answers both).
+- **A `.tpm` can declare the same tags**, and a `.tpm` governs where present, as with prototypes.
+- **"Maybe" is left only where the text does not say**: an argument computed at run time (`feature->import(@list)`), a string `eval`, a call through a variable, a source filter. Those keep both readings and reach `infer`.
+- A module is tagged once per run and cached. A `use` cycle is answered as perl's compile order answers it (accepted design §4.2).
+- Measured at A's start: how much of the multi-reading width in §2 the tags remove.
 - **Branching is bounded.** Readings multiply at nested sites, and the forest already collapses a statement past 2^10 readings (`readings-collapsed`). `infer` needs a bound of its own; its value is left to the builder, measured on chalk and T1, and a node cut by the bound is a G8 diagnostic, never a silent pick.
 - **Inference never feeds a parse.** Unchanged from the accepted design: the parse produces every reading, `infer` only chooses among them afterwards, and nothing `infer` learns re-runs the chart.
 - **What `infer` keeps:** its types, its type lattice, its symbol table, its project index and its per-construct judgements. `ProjectIndex` loads modules through the chart's loader (`load.Load`) instead of `parse.ParseFileFrom`. `CoreBuiltin` and `CoreOperator` come from `CORE.tpm`'s generated tables.
@@ -133,7 +144,7 @@ Each is its own crochet decision and chain.
 
 | Milestone | Delivers | Rows |
 |---|---|---|
-| **A. Consumer API, and `psc` moves** | §5.1's interface and both types; `infer` rewritten on it, with `lower` and the old `infer` deleted; G8's diagnostics. `psc`'s batch and editor paths run on the chart and the new `infer`. perigrin: "Move psc at A". Refusal codes and the conformance corpus are re-keyed to the chart's. The editor's incremental analysis (`Reanalyze` by damaged sub, the tree diff) runs on the CST. | G5, G7, G8 |
+| **A. Consumer API, and `psc` moves** | §5.2a's import tags, applied by the lexer in source order; §5.1's interface and both types; `infer` rewritten on it, with `lower` and the old `infer` deleted; G8's diagnostics. `psc`'s batch and editor paths run on the chart and the new `infer`. perigrin: "Move psc at A". Refusal codes and the conformance corpus are re-keyed to the chart's. The editor's incremental analysis (`Reanalyze` by damaged sub, the tree diff) runs on the CST. | G5, G7, G8 |
 | **B. Error recovery** (the accepted M3) | A broken buffer yields a tree with the damage marked, in the API's marks. RD's `Error` and `Missing` behaviour is the specification to reproduce, read from its tests, not a live comparison (my call). | G2, G3 |
 | **C. Retire RD** | The ratchet's RD subject and comparisons retired; RD's helpers moved out of `internal/parse` and its parser deleted. | G1, G4, G6 |
 
@@ -188,3 +199,5 @@ Incremental reparse stays optional, built after C only if G3 fails without it.
 - `infer`'s bound on branching, measured.
 - How `infer`'s rules are organised against perly.y's roughly 350 rule alternatives.
 - The order of A's issues, including when `be50`, `be66` and `be81` land.
+- How the lexer reaches the loader at each `use` (whether `load.Load` is called per statement or restructured).
+- The exact set of hint calls tagged, beyond those §5.2a names, judged against the corpora.
