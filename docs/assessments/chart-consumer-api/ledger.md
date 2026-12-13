@@ -157,3 +157,26 @@ Participants: A, C, P, F, G, H resumed; I fresh. All seven reported. A, C, P, F,
 | I-R3 | I | The indirect-object extras (138 chalk sites) will show as G8 noise. | A's refinement |
 | I-R4 | I | §5.1's no-allocation and flat-children claims for the SPPF need care in the build. | A's refinement |
 | G5-oracle | G, I | Where the oracle does not cover a golden (psc testdata, mdtest), a G1a miss cannot be told from a correct change; A's refinement says how such a golden is justified. | A's refinement |
+
+## Round 6 (read 3b5ec2f2; answered at 52a18bb4)
+
+Participants: A, C, P, F, G, H, I resumed; J fresh. All eight reported. A, P, F, G, H, I and J recommended accept; C recommended modify.
+
+**Released in round 6:** I1 (I).
+
+| id | raiser | section | finding | answer at 52a18bb4 | status |
+|---|---|---|---|---|---|
+| N12 (folds in G5-oracle) | C | §3 G5 vs `TestLoweredGoldenRatchet` | The 227 infer goldens record perl's answer and are "never edited to make a fixture match"; `matching.txt` only grows. G5's G1a-miss clause would have a builder rewrite perl's answer to `infer`'s wrong pick, and the first miss has no legal place to go. | A G1a miss never edits a golden that records perl's answer: the fixture leaves `matching.txt` and is listed as a known miss with its reason, the one way that list may shrink. Goldens that record what `psc` reports change with the reason. | answered |
+
+| id | raiser | residual | goes to |
+|---|---|---|---|
+| H-R7 | H | A criterion that every input RD refused where perl refuses too still gets a diagnostic after A. | A's refinement |
+| J-R1 | J | Every `()`-prototype call (builtin `true`/`false` included) keeps BAREWORD and FUNC0SUB after `resolve`; read literally, §5.2 reports false strict-subs errors there. Extends I-R1. | A's refinement |
+| J-R2 | J | `subname ::= BAREWORD | PRIVATEREF` survives in files with no `use` and no lexical sub, where perl cannot produce PRIVATEREF. Strengthens C10, H-R3. | A's refinement |
+| J-R3 | J | By I1's own precedent, refinement cannot relax G1's `oracle-exact` floor either, yet R2/H-R2 sends "re-base on listed sites" to refinement. Unmeasured. | **perigrin**, if A's start measurement shows a fall |
+| J-R4 | J | `load.Load` returns declarations, not a tree; `ProjectIndex`'s replacement is larger than §5.2a says. | A's refinement |
+| J-R5 | J | `infer`'s typed signatures come from the `.tpm` reader, not `CORE.tpm`'s generated tables. | A's refinement |
+| J-R6 | J | Only Error-severity diagnostics should rule a reading out; a Warning gated by an option must not change the CST. | A's refinement |
+| J-R7 | J | "Maybe strict" is given no effect; whether strict-subs is reported under it is unsaid. Adjacent to F10/P17. | A's refinement |
+| J-R8 | J | Warnings live in `${^WARNING_BITS}`, not `$^H`/`%^H`. | refinement (wording) |
+| C13 | J | Answered: all 20 chalk `script/` files are accepted today. | closed |
