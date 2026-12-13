@@ -103,15 +103,14 @@ RD gets no adapter onto the API, no comparison at `lower.File`, and no switch in
 A package outside the chart's internals (name left to the builder) defines one interface, `Node`, implemented by two types:
 
 - **The SPPF.** A view over `forest.Forest`'s arrays. It allocates no node per read and keeps the forest's no-pointer layout.
-- **The CST.** A tree in which every node has exactly one reading. It can outlive the forest it came from: the editor keeps one between keystrokes, and incremental reparse (if built) reuses one.
+- **The CST.** A tree in which every node has at most one reading: none only at a G8 node, which is marked unsettled (§8). It can outlive the forest it came from: the editor keeps one between keystrokes, and incremental reparse (if built) reuses one.
 
 What every node gives a consumer:
 
-- its **symbol** and **rule**, named from the committed grammar (perly.y's, or the `.tpm` grammar's);
-- its **children** as a flat list in source order. The forest's binarised rule-position nodes never appear;
+- its **symbol**, named from the committed grammar (perly.y's, or the `.tpm` grammar's);
 - its **byte span** in the source, never a lattice node;
 - a **stable identity**, so `psc` maps a cursor to a type with no separate position map;
-- its **readings**: one for a CST node; one or more for an SPPF node. A reading is a rule and its children;
+- its **readings**: at most one for a CST node; one or more for an SPPF node. A reading is a **rule**, named from the committed grammar, and its **children** as a flat list in source order; the forest's binarised rule-position nodes never appear;
 - its **marks**: a damaged region (M3) and anything else the parse knows it does not know.
 
 No consumer sees a lattice node, an Earley item, an `Alt`, or a rule-position node. The branching work (`be50`, `be66`, `be81`) changes what sits behind the interface, never the interface.
@@ -134,7 +133,7 @@ Whether children are reached only by index, or also through accessors named per 
 perl runs `use M LIST` as `BEGIN { require M; M->import(LIST) }` the moment the statement is parsed, and lexes the rest of the file with whatever hints `import` set in the compiling scope. perigrin: "`perl` handles this by parsing the import immediately no?", then "We don't need to run the code to tag whether feature->import('signatures') was called in the compiling scope".
 
 - **The loader tags a module's `import`.** It reads the module (its `.tpm` if one exists, else its chart parse) and records, on the module, each hint call its `import` makes on the caller's compiling scope: `feature->import(...)` and `->unimport(...)`, `strict` and `warnings` the same way, and those calls through `->import::into($target, ...)`; and the subs it exports. A flag argument (`use Mojo::Base -signatures`) is tagged by which flag selects which call. Nothing is run.
-- **Hints and exports are scoped differently, as in perl.** A hint (`$^H`, `%^H`: features, `strict`, `warnings`) is lexical, from the end of the `use` statement to the end of its enclosing block. The lexer marks a hint it cannot read as "maybe", as `featuresAfter` does today; after loading, the module's hint tags settle each "maybe" in `resolve`, over the same span. Nothing is injected into the lexer mid-lex and nothing is re-lexed (M1a §4.2). A package export is a glob in the importing package, in force from the `use` onward in that package and not ended by a block (on 5.42.0, `{ use List::Util qw(max); } max 1,2` deparses to `&max`). A lexical export (`use builtin`, the builtin bundle `use v5.36` and later import, `builtin::export_lexically`) ends with its block and is bound to no package. Both reach the chart through the loader's declarations by position, resolved by M1a's branching and fix-up; a lexical export's declaration ends with its block.
+- **Hints and exports are scoped differently, as in perl.** A hint (`$^H`, `%^H`: features, `strict`, `warnings`) is lexical, from the end of the `use` statement to the end of its enclosing block. The lexer marks a hint it cannot read as "maybe", as `featuresAfter` does today; after loading, the module's hint tags settle each "maybe" in `resolve`, over the same span. Nothing is injected into the lexer mid-lex and nothing is re-lexed (M1a §4.2). A package export is a glob in the importing package, in force from the `use` onward in that package and not ended by a block (on 5.42.0, `{ use List::Util qw(max); } max 1,2` deparses to `&max`). A lexical export (`use builtin`, the builtin bundle `use v5.39` and later import (observed on 5.42.0), `builtin::export_lexically`) ends with its block and is bound to no package. Both reach the chart through the loader's declarations by position, resolved by M1a's branching and fix-up; a lexical export's declaration ends with its block.
 - **A `.tpm` can declare the same tags**, and a `.tpm` governs where present, as with prototypes.
 - **"Maybe" is left wherever the loader cannot say**: a module it cannot find or read, an `import` it cannot tag, an argument computed at run time (`feature->import(@list)`), a string `eval`, a call through a variable, a source filter. Those keep both readings and reach `infer`.
 - A `use` cycle is answered as perl's compile order answers it (accepted design §4.2).
@@ -203,5 +202,5 @@ A's refinement disposes of every open issue in chart-m1a-branching and chart-per
 - `infer`'s bound on branching, measured.
 - How `infer`'s rules are organised against perly.y's roughly 350 rule alternatives.
 - The order of A's issues, including when `be50`, `be66` and `be81` land.
-- How the lexer gets a module's hint tags from the loader at a `use`.
+- How `resolve` receives a module's hint tags from the loader after loading (§5.2a).
 - The exact set of hint calls tagged, beyond those §5.2a names, judged against the corpora.

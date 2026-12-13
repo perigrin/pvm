@@ -84,3 +84,32 @@ Participants: A, C, P resumed; F fresh. All four reported. Every participant rec
 | F5 | F | §5.1 gives an SPPF node one rule and one list of children. | A's refinement |
 | F6 | F | The header points at merged PRs. | refinement |
 | P10 | P | strict barewords | answered by perigrin's ruling |
+
+## Round 3 (read 43449354; answered at the next commit)
+
+Participants: A, C, P, F resumed; G fresh. All five reported. Every participant recommended modify. Every blocking finding was one of three defects, each fixed with one sentence.
+
+**Released in round 3:** A14, A15, P9 (A); N1, A10, P8 (C); P8, P12, P13 and P11 except its version (P); F1, F2 (F).
+
+| id | raiser(s) | section | finding | answer | status |
+|---|---|---|---|---|---|
+| A2 (at §9) / N5 / P16 / G2 | A, C, P, G | §9 | §9 still leaves "how the lexer gets a module's hint tags from the loader at a `use`", which §5.2a and M1a §4.2 exclude. | Now "How `resolve` receives a module's hint tags from the loader after loading (§5.2a)". | answered |
+| A17 / F7 / N4 / P11 (narrowed) | A, F, C, P | §5.2a | The builtin bundle comes with `use v5.39`, not `v5.36`: on 5.42.0, `use v5.36; true` and `use v5.38; true` fail with "Bareword not allowed". `load/builtins.go` already says 39. | Now "`use v5.39` and later import (observed on 5.42.0)". | answered |
+| F5 (promoted) | A | §5.1 | A node's rule and children are given per node, but an SPPF node has several readings, each with its own. | Rule and children now belong to a reading; a node gives symbol, span, identity, readings and marks. | answered |
+| G1 | G | §5.1 vs §8 | §5.1's CST node has "exactly one reading"; §8's G8 CST node holds none. | A CST node has at most one reading, none only at a G8 node, marked unsettled (§8). | answered |
+
+| id | raiser | residual | goes to |
+|---|---|---|---|
+| R2 (reopened) | A | The fix-up may push the forest's `oracle-exact` below the absolute 8,524 floor at marked sites; consider re-basing listed sites. | A's refinement |
+| R5 | A | §8 quotes RD-era wording. | refinement |
+| R6 / F8 / N6 / G4 / P18 | A, F, C, G, P | Settling in `resolve` covers "maybe on" only. It misses `isa` and `class`, which the lexer decides from `On` alone (lex.go), an import turning a feature off, and `no Module`'s unimport. Raised independently by all five. | A's refinement; strongest candidate for promotion |
+| R7 | A | §8 gives no reason for two types now that the editor diffs forests. | refinement |
+| F9 | F | §9 lexer bullet | answered with A2 |
+| F10 / P17 | F, P | The strict-subs report at a node with several readings after an unreadable import can be a false error. Scopes perigrin's ruling, does not overturn it. | A's refinement |
+| F11 / G6 | F, G | G1a's grading is undefined where survivors agree and at G8 nodes. | A's refinement |
+| F12 | F | The header does not name perigrin/pvm#773. | refinement |
+| N7 | C | Ending a lexical export at its block is unassigned work; `TestResolveLexicalImportEndLimit` pins the opposite. | A's refinement |
+| N8 | C | G1's gloss "always among the forest's readings" claims more than `oracle-wrong` measures. | refinement |
+| N9 | C | Keeping the loader differential test current is not a new RD comparison; say so in A's refinement. | A's refinement |
+| G3 | G | builtin bundle version | answered with A17 |
+| G5 | G | G5's allowed golden changes omit G1a misses; the oracle corpora do not cover psc testdata or mdtest. | A's refinement |
