@@ -134,3 +134,26 @@ Participants: A, C, P, F, G resumed; H fresh. All six reported. C, P, F and G re
 | H-R3 | H | "Survivors agree" should cover symbol-table effects (`subname ::= BAREWORD | PRIVATEREF`). | A's refinement |
 | H-R4 | H | The loader reads hint calls from a forest; a call in only some readings is tagged "maybe". | A's refinement |
 | H-R5 | H | `TestCheckCommandOnBrokenFile` and `TestTypeDiagnosticsGatedOnParseErrors` belong on the skipped-until-B list. | A's refinement |
+
+## Round 5 (read e6e5db29; answered at the next commit)
+
+Participants: A, C, P, F, G, H resumed; I fresh. All seven reported. A, C, P, F, G and H recommended accept; I recommended modify.
+
+**Released in round 5:** R6/F8/N6/G4/P18 (A); H1 (H). H: the orchestrator's call in H1 applies existing rulings and does not need perigrin, though he may want to see it.
+
+| id | raiser(s) | section | finding | answer | status |
+|---|---|---|---|---|---|
+| I1 (promotes G5) | I | §3 G5 vs G1a, §5.3 A | G5 lets a golden change for two reasons only, so it forbids a golden changing for a G1a miss (accepted by "Keep, report the misses") and for A's own refusal-code changes. Refinement cannot relax an exit row. | G5 now also allows a change where `infer`'s pick is a G1a miss and where A re-keys a refusal code or moves one into `infer`; each golden changes in the same commit as its reason. | answered |
+
+| id | raiser | residual | goes to |
+|---|---|---|---|
+| H-R6 | H | Also probe the codes `perlRefuses` leaves out (`missing_operand`, `ambiguous_sigil`). | A's refinement |
+| P-H-R4 | P | A hint call tagged "maybe" from only some readings may be an unimport, so it carries "maybe off" too. | A's refinement |
+| F14 | F | After a `use` the loader cannot read, features that were on become "maybe off", and every later signatured sub can become a G8 diagnostic. Correct about perl, costly for a `psc` user whose dependencies are not on the loader's path. Measure with R2 at A's start. | **perigrin**, after measurement |
+| N10 | C | `hashScopes` (facts.go) tests `On` before `Maybe`; A names the representation of "maybe off" and audits every `FeaturesAt` reader. | A's refinement |
+| N11 | C | For `class`, "both readings" is a stash note, not a terminal set; A chooses a maybe-stash or an unconditional add. `++1` is an lvalue check, not a prototype error. | A's refinement |
+| I-R1 | I | A constant's BAREWORD reading (613 chalk sites) is its value, not a strict-subs bareword. | A's refinement |
+| I-R2 | I | In the mixed rule-out case, apply declared facts before type errors. | A's refinement |
+| I-R3 | I | The indirect-object extras (138 chalk sites) will show as G8 noise. | A's refinement |
+| I-R4 | I | §5.1's no-allocation and flat-children claims for the SPPF need care in the build. | A's refinement |
+| G5-oracle | G, I | Where the oracle does not cover a golden (psc testdata, mdtest), a G1a miss cannot be told from a correct change; A's refinement says how such a golden is justified. | A's refinement |
