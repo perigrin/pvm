@@ -171,7 +171,7 @@ A's refinement disposes of every open issue in chart-m1a-branching and chart-per
 - Speed beyond G3 and G4.
 
 **Anti-goals** (failures even if every row is green):
-- A reading chosen silently where the choice changes the analysis: by order, by the chart, or by `infer` other than by §5.2's rules (a declared fact, or a type error one reading has and another lacks, as ruled). Survivors that agree are not a choice that changes anything.
+- A reading chosen silently where the choice changes the analysis: by order, by the chart, or by `infer` other than by §5.2's rules (a declared fact, or a type error one reading has and another lacks, as ruled), and never for a fact a `use` brings, which is detected or left unsettled (§5.2). Survivors that agree are not a choice that changes anything.
 - `oracle-wrong` above 0 over the forest at any point.
 - A consumer reading a lattice node, an `Alt` or a rule-position node.
 - RD extended or adapted after this decision, or a new comparison against it added. The existing RD comparisons (the ratchet's RD subject, the RD differentials in `make test`) retire at C.
