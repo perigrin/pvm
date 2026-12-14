@@ -36,8 +36,9 @@ type Decl struct {
 	Package        string
 }
 
-// Unread is an import whose exports were not read, so a word after Pos cannot be known: the module, the name where
-// one name's prototype alone is unknown ("" for the whole import), the position and package, and why.
+// Unread is an import whose exports or hints were not read, so a word after Pos cannot be known: the module, the name
+// where one name's prototype alone is unknown ("" for the whole import, or a hint call it may make), the position and
+// package, and why. What is unread is taken as absent.
 type Unread struct {
 	Module, Name string
 	Pos          int
@@ -58,11 +59,12 @@ type Operator struct {
 // Refusal is a module the loader refused while loading, and why (M1a §3).
 type Refusal struct{ Module, Reason string }
 
-// Result is what one Load found: the file's declarations, operators and unread imports in statement order, every
+// Result is what one Load found: the file's declarations, hints, operators and unread imports in statement order, every
 // module read (in the order first read), every module refused and every BEGIN block of the file skipped. Error is
 // perl's compile error refusing the file, nil for none; where it is set, it is the Result's only diagnostic.
 type Result struct {
 	Decls     []Decl
+	Hints     []Hint
 	Operators []Operator
 	Unread    []Unread
 	Loaded    []string
@@ -140,6 +142,8 @@ type entry struct {
 	defined []Decl
 	// beginUnread is whether one of its BEGIN blocks was skipped or left what it required unread.
 	beginUnread bool
+	// loaded is whether a use has located it, so that its top level's hint calls have reached a scope.
+	loaded bool
 }
 
 func newSession(inc INC, decl func(string) ([]byte, bool)) *session {

@@ -65,6 +65,13 @@ func unread(res *Result, module string) []Unread {
 	return out
 }
 
+// otherUnread are us but the hint gap a .tpm declaring an import with no :hint gives (perigrin's ruling "Hints a
+// shipped .tpm cannot yet carry", 2026-12-14), which Exporter.tpm and Test/More.tpm carry until RD retires and
+// TestLoaderTpmWithoutHintIsGap tests, so a test of something else reads past it.
+func otherUnread(us []Unread) []Unread {
+	return slices.DeleteFunc(slices.Clone(us), func(u Unread) bool { return strings.Contains(u.Reason, "declares an import with no :hint") })
+}
+
 func wantProto(t *testing.T, res *Result, name, proto string) {
 	t.Helper()
 	if d := only(t, res, name); !d.PrototypeKnown || d.Prototype != proto {
@@ -194,11 +201,11 @@ func TestLoaderCustomAndInheritedImport(t *testing.T) {
 		t.Errorf("a computed import => list: %+v, unread %+v; want it unread", res.Decls, u)
 	}
 	res = Load([]byte("use Test::More tests => 3;\n"))
-	if len(decls(res, "ok")) != 1 || len(res.Unread) != 0 {
+	if len(decls(res, "ok")) != 1 || len(otherUnread(res.Unread)) != 0 {
 		t.Errorf("Test::More tests => 3: ok %+v, unread %+v; want its defaults", decls(res, "ok"), res.Unread)
 	}
 	res = Load([]byte("use Test::More import => ['ok'];\n"))
-	if u := unread(res, "Test::More"); len(u) != 1 || !strings.Contains(u[0].Reason, "import") || len(res.Decls) != 0 {
+	if u := otherUnread(unread(res, "Test::More")); len(u) != 1 || !strings.Contains(u[0].Reason, "import") || len(res.Decls) != 0 {
 		t.Errorf("Test::More import => [...]: %+v, unread %+v; want it unread by its import key", res.Decls, u)
 	}
 }
@@ -305,7 +312,7 @@ func TestLoaderSelfUseTerminates(t *testing.T) {
 	res := s.load([]byte("use Self;\n"))
 	wantProto(t, res, "fs", "($)")
 	sc := s.read["Self"].scope
-	if slices.ContainsFunc(sc.decls, func(d Decl) bool { return d.Module == "Self" }) || len(sc.unread) != 0 {
+	if slices.ContainsFunc(sc.decls, func(d Decl) bool { return d.Module == "Self" }) || len(otherUnread(sc.unread)) != 0 {
 		t.Errorf("Self's use of itself: %+v, unread %+v; want nothing from Self", sc.decls, sc.unread)
 	}
 }

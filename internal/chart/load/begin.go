@@ -95,7 +95,7 @@ func (s *session) loadFile(b *File) *Result {
 		s.res = &Result{Loaded: s.res.Loaded, Error: err}
 		return s.res
 	}
-	s.res.Decls, s.res.Operators, s.res.Unread = sc.decls, sc.ops, sc.unread
+	s.res.Decls, s.res.Hints, s.res.Operators, s.res.Unread = sc.decls, sc.hints, sc.ops, sc.unread
 	for _, blk := range st.begins {
 		if len(blk.skip) > 0 {
 			s.res.Skipped = append(s.res.Skipped, Skipped{Line: blk.line, Pos: blk.end, Package: blk.pkg, Reason: strings.Join(blk.skip, "; ")})
@@ -118,10 +118,11 @@ type effectKind int
 
 const (
 	requireEffect effectKind = iota + 1 // require 'FILE.pl'
-	importEffect                        // CLASS->import(LIST)
+	importEffect                        // CLASS->import(LIST), CLASS->unimport(LIST) of a pragma
 	globEffect                          // *name = TARGET
 	incEffect                           // $INC{'M.pm'} = ...
 	libEffect                           // unshift @INC, LIST
+	loadEffect                          // require MODULE, in a BEGIN block
 )
 
 // effect is one statement's effect: the file a require reads or a %INC write names, the class and list an import gives
@@ -134,6 +135,7 @@ type effect struct {
 	class        string
 	list         []item
 	listGiven    bool
+	method       string // an import's: "import" or "unimport"
 	name, target string
 	end          int // the byte its statement ends at, for a loaded file's top level
 }
@@ -151,15 +153,19 @@ type beginBlock struct {
 // with their positions, for a glob alias's target, and its top-level effects.
 type statements struct {
 	f      *file
+	b      *File
+	sr     *stmtReader
 	begins []beginBlock
 	subs   []fileSub
 	top    []effect
 }
 
-// fileSub is a named sub the file declares: its qualified name, prototype and the byte its statement starts at.
+// fileSub is a named sub the file declares: its qualified name, prototype, the byte its statement starts at and its
+// statement's node in the forest.
 type fileSub struct {
 	name, proto string
 	at          int
+	node        int32
 }
 
 // statements reads f's use statements and BEGIN blocks from the forest: it keeps the scanner's uses that the forest
@@ -185,7 +191,7 @@ func (b *File) statements(f *file, loaded bool) *statements {
 		return "main"
 	}
 
-	st := &statements{f: f}
+	st := &statements{f: f, b: b}
 	uses := map[int]bool{}
 	var begins []int32
 	seen := make([]bool, len(fo.Nodes))
@@ -203,7 +209,7 @@ func (b *File) statements(f *file, loaded bool) *statements {
 				if !strings.Contains(name, "::") {
 					name = pkgAt(int(nd.From)) + "::" + name
 				}
-				st.subs = append(st.subs, fileSub{name, proto, r.tok(int(nd.From)).Start})
+				st.subs = append(st.subs, fileSub{name, proto, r.tok(int(nd.From)).Start, n})
 			}
 		}
 		for x := fo.Nodes[n].Alt; x != 0; x = fo.Alts[x].Next {
@@ -224,10 +230,12 @@ func (b *File) statements(f *file, loaded bool) *statements {
 	slices.SortFunc(st.subs, func(a, c fileSub) int { return a.at - c.at })
 
 	sr := &stmtReader{r: r, barestmt: barestmt, kinds: map[int32]string{}}
+	st.sr = sr
 	for _, name := range []string{"bare_statement_block", "bare_statement_expression", "bare_statement_package_definition",
 		"bare_statement_sub_traditional", "bare_statement_sub_signature", "bare_statement_utilize", "bare_statement_null",
 		"bare_statement_package_declaration", "bare_statement_phaser", "bare_statement_format", "bare_statement_class_declaration",
-		"bare_statement_class_definition", "bare_statement_field_declaration", "bare_statement_yadayada"} {
+		"bare_statement_class_definition", "bare_statement_field_declaration", "bare_statement_yadayada",
+		"bare_statement_if", "bare_statement_unless", "bare_statement_for", "bare_statement_while", "bare_statement_until"} {
 		sr.kinds[id(name)] = name
 	}
 	spans := map[int64]bool{}
@@ -290,26 +298,7 @@ type stmtReader struct {
 func (sr *stmtReader) read(n int32, begin bool) (effects []effect, skip []string) {
 	fo := sr.r.f
 	sure := certain(fo, n, func(m int32) bool { return fo.Nodes[m].Sym == sr.barestmt && sr.r.hasEffectHead(int(fo.Nodes[m].From)) })
-	var stmts []int32
-	seen := map[int32]bool{n: true}
-	for work := []int32{n}; len(work) > 0; {
-		m := work[len(work)-1]
-		work = work[:len(work)-1]
-		if fo.Nodes[m].Sym == sr.barestmt {
-			stmts = append(stmts, m)
-			continue
-		}
-		for x := fo.Nodes[m].Alt; x != 0; x = fo.Alts[x].Next {
-			for _, k := range [2]int32{fo.Alts[x].Left, fo.Alts[x].Right} {
-				if k != 0 && !seen[k] {
-					seen[k] = true
-					work = append(work, k)
-				}
-			}
-		}
-	}
-	slices.SortFunc(stmts, func(a, b int32) int { return int(fo.Nodes[a].From - fo.Nodes[b].From) })
-	for _, m := range stmts {
+	for _, m := range sr.stmts(n) {
 		e, why, inner := sr.statement(m, begin)
 		if inner >= 0 {
 			// shortcut: a bare block's statements are judged certain within the block, not within the whole; upgrade
@@ -332,12 +321,34 @@ func (sr *stmtReader) read(n int32, begin bool) (effects []effect, skip []string
 	return effects, skip
 }
 
-// statement reads one statement node: its effect, why it was not read, or the node whose statements are opened in
-// its place (a bare block, or at the top level a package block; -1 for none).
-func (sr *stmtReader) statement(m int32, begin bool) (e *effect, why string, inner int32) {
-	r, fo := sr.r, sr.r.f
-	var kind string
-	var child int32
+// stmts are the statement nodes under node n, not inside another, in source order; n itself is not one.
+func (sr *stmtReader) stmts(n int32) []int32 {
+	fo := sr.r.f
+	var stmts []int32
+	seen := map[int32]bool{n: true}
+	for work := []int32{n}; len(work) > 0; {
+		m := work[len(work)-1]
+		work = work[:len(work)-1]
+		if m != n && fo.Nodes[m].Sym == sr.barestmt {
+			stmts = append(stmts, m)
+			continue
+		}
+		for x := fo.Nodes[m].Alt; x != 0; x = fo.Alts[x].Next {
+			for _, k := range [2]int32{fo.Alts[x].Left, fo.Alts[x].Right} {
+				if k != 0 && !seen[k] {
+					seen[k] = true
+					work = append(work, k)
+				}
+			}
+		}
+	}
+	slices.SortFunc(stmts, func(a, b int32) int { return int(fo.Nodes[a].From - fo.Nodes[b].From) })
+	return stmts
+}
+
+// kind is a statement node's kind, one of kinds' names ("" for another), and the node holding it.
+func (sr *stmtReader) kind(m int32) (kind string, child int32) {
+	fo := sr.r.f
 	for x := fo.Nodes[m].Alt; x != 0; x = fo.Alts[x].Next {
 		if k := fo.Alts[x].Right; k != 0 {
 			if name, ok := sr.kinds[fo.Nodes[k].Sym]; ok || kind == "" {
@@ -345,6 +356,14 @@ func (sr *stmtReader) statement(m int32, begin bool) (e *effect, why string, inn
 			}
 		}
 	}
+	return kind, child
+}
+
+// statement reads one statement node: its effect, why it was not read, or the node whose statements are opened in
+// its place (a bare block, or at the top level a package block; -1 for none).
+func (sr *stmtReader) statement(m int32, begin bool) (e *effect, why string, inner int32) {
+	r, fo := sr.r, sr.r.f
+	kind, child := sr.kind(m)
 	from, to := int(fo.Nodes[m].From), int(fo.Nodes[m].To)
 	line := strconv.Itoa(r.line(from))
 	switch kind {
@@ -399,7 +418,11 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 		}
 		switch arg.Kind {
 		case lexer.Word:
-			return nil, "", -1 // require MODULE imports nothing
+			if begin && !tpm.Pragmas[r.text(from+1)] {
+				// require MODULE imports nothing, but loading it runs its top level's hint calls
+				return &effect{kind: loadEffect, class: r.text(from + 1), end: end}, "", -1
+			}
+			return nil, "", -1
 		case lexer.Quote:
 			it := quoteItem(r.text(from + 1))
 			if it.kind != str || r.text(from + 1)[0] == '"' && strings.ContainsAny(it.str, "$@") {
@@ -411,16 +434,22 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 			return &effect{kind: requireEffect, path: it.str, end: end}, "", -1
 		}
 		return nil, at("a require of a computed name"), -1
-	case from+2 < to && r.tok(from).Kind == lexer.Word && r.text(from+1) == "->" && (r.text(from+2) == "import" || r.text(from+2) == "unimport"):
+	case from+2 < to && r.tok(from).Kind == lexer.Word && r.text(from+1) == "->" && importMethods[r.text(from+2)] != "":
+		class := strings.TrimSuffix(head, "::")
+		method, into := importMethods[r.text(from+2)], strings.Contains(r.text(from+2), "::")
 		switch {
 		case guarded != "":
 			return nil, at("an import guarded by " + guarded), -1
-		case r.text(from+2) == "unimport":
+		case method == "unimport" && !tpm.Pragmas[class]:
 			return nil, at("an unimport"), -1
+		case into && !tpm.Pragmas[class]:
+			// shortcut: Import::Into's target package is not read, so another module's import into it is not; upgrade
+			// once a corpus file's import::into of a module costs an oracle site.
+			return nil, at("an " + r.text(from+2) + " of a module"), -1
 		case strings.HasPrefix(head, "__"):
 			return nil, at("an import on a computed class"), -1
 		}
-		e := &effect{kind: importEffect, class: strings.TrimSuffix(head, "::"), end: end}
+		e := &effect{kind: importEffect, class: class, method: method, end: end}
 		switch rest := r.toks(from+3, to); {
 		case len(rest) == 0:
 		case rest[0].text == "(" && matched(rest) && rest[len(rest)-1].text == ")":
@@ -430,6 +459,14 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 			}
 		default:
 			return nil, at("an import with a computed list"), -1
+		}
+		if into {
+			// Import::Into's first argument is the target, a level or a package: a pragma's hints go to the scope
+			// compiling either way
+			if len(e.list) > 0 && e.list[0].kind != paren {
+				e.list = e.list[1:]
+			}
+			e.listGiven = len(e.list) > 0
 		}
 		return e, "", -1
 	case head == "*" && from+2 < to && r.tok(from+1).Kind == lexer.Word && r.text(from+2) == "=":
@@ -486,6 +523,10 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 	return nil, "", -1
 }
 
+// importMethods are the methods that import into the compiling scope, by the name a call spells, to "import" or
+// "unimport": Import::Into's import::into and unimport::out_of call those with the target's scope compiling.
+var importMethods = map[string]string{"import": "import", "unimport": "unimport", "import::into": "import", "unimport::out_of": "unimport"}
+
 // statementModifiers are the words that guard an expression statement's run.
 var statementModifiers = map[string]bool{"if": true, "unless": true, "while": true, "until": true, "for": true, "foreach": true, "when": true}
 
@@ -510,7 +551,7 @@ func (r *forestReader) mayDefine(from, to int) string {
 		switch {
 		case r.tok(k).Kind == lexer.Word && t == "require" && r.text(k-1) != "->" && r.text(k+1) != "=>":
 			return "a require not its statement's own"
-		case t == "->" && (r.text(k+1) == "import" || r.text(k+1) == "unimport"):
+		case t == "->" && importMethods[r.text(k+1)] != "":
 			return "an " + r.text(k+1) + " not its statement's own"
 		}
 	}
@@ -560,7 +601,11 @@ func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module st
 				e.beginUnread = e.beginUnread || len(sc.unread) > u
 			}
 		case importEffect:
-			s.use(sc, use{module: e.class, list: e.list, listGiven: e.listGiven, end: blk.end, pkg: blk.pkg, at: blk.at, importer: st})
+			s.use(sc, use{module: e.class, list: e.list, listGiven: e.listGiven, method: e.method, end: blk.end, pkg: blk.pkg, at: blk.at, importer: st})
+		case loadEffect:
+			if m := s.module(e.class); m.facts != nil && m.compiling == nil {
+				s.loaded(sc, m, use{module: e.class, end: blk.end, pkg: blk.pkg})
+			}
 		case incEffect:
 			switch {
 			case e.why != "":
@@ -769,7 +814,7 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) {
 		case requireEffect:
 			s.require(sc, eff.path, eff.end, pkg)
 		case importEffect:
-			s.use(sc, use{module: eff.class, list: eff.list, listGiven: eff.listGiven, end: eff.end, pkg: pkg})
+			s.use(sc, use{module: eff.class, list: eff.list, listGiven: eff.listGiven, method: eff.method, end: eff.end, pkg: pkg, top: true})
 		}
 	}
 	set(sc.decls, false)
@@ -791,7 +836,7 @@ func (st *statements) declaredAfter(d Decl) bool {
 // `*name =`, `$INC{...}` or `unshift`.
 func (r *forestReader) hasEffectHead(k int) bool {
 	return r.text(k) == "require" || r.text(k) == "*" || r.text(k) == "unshift" || r.text(k) == "$INC" && r.text(k+1) == "{" ||
-		r.tok(k).Kind == lexer.Word && r.text(k+1) == "->" && (r.text(k+2) == "import" || r.text(k+2) == "unimport")
+		r.tok(k).Kind == lexer.Word && r.text(k+1) == "->" && importMethods[r.text(k+2)] != ""
 }
 
 // span is a node's span as one key, so the two readings of `sub BEGIN {...}`, a traditional and a signature sub

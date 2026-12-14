@@ -55,7 +55,8 @@ func TestTPMRecognisesShippedFiles(t *testing.T) {
 }
 
 // TestTPMStatementCounts: decision §4.1 counts the four forms over the 55 files: sub 2,920, multi sub 381, package
-// 55, our 27. CORE.tpm's 27 file tests, `sub -e :prefix ...`, take sub to 2,947, and its `->` line to 2,948.
+// 55, our 27. CORE.tpm's 27 file tests, `sub -e :prefix ...`, take sub to 2,947, its `->` line to 2,948, and
+// Moose/Role.tpm's `sub import;` (Moose::Exporter's import, a hint gap until RD retires) to 2,949.
 func TestTPMStatementCounts(t *testing.T) {
 	got := map[string]int{}
 	for name, src := range shipped(t) {
@@ -67,7 +68,7 @@ func TestTPMStatementCounts(t *testing.T) {
 			got[s.Form]++
 		}
 	}
-	want := map[string]int{"sub": 2948, "multi sub": 381, "package": 55, "our": 27}
+	want := map[string]int{"sub": 2949, "multi sub": 381, "package": 55, "our": 27}
 	if !maps.Equal(got, want) {
 		t.Errorf("statement counts %v, want %v", got, want)
 	}

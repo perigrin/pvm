@@ -1,0 +1,388 @@
+// ABOUTME: The hint tags' tests: each hint call a module's import makes on the compiling scope, as perl 5.42.0 has it.
+// ABOUTME: Direct, unimport, import::into, flags, transitive, BEGIN, lexical exports, readings, gaps, cycles and .tpm tags.
+
+package load
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// hintText is one hint as `Module: [no ]pragma args [flag] [maybe] @pos`.
+func hintText(h Hint) string {
+	s := h.Module + ": "
+	if !h.On {
+		s += "no "
+	}
+	s += strings.TrimSpace(h.Pragma + " " + strings.Join(h.Args, " "))
+	if h.Maybe {
+		s += " maybe"
+	}
+	return s + " @" + fmt.Sprint(h.Pos)
+}
+
+// wantHints fails unless res's hints are want, in order.
+func wantHints(t *testing.T, res *Result, want ...string) {
+	t.Helper()
+	var got []string
+	for _, h := range res.Hints {
+		got = append(got, hintText(h))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("hints %q, want %q; unread %+v, refused %+v", got, want, res.Unread, res.Refused)
+	}
+}
+
+// wantGap fails unless res has an unread record for module whose reason holds want.
+func wantGap(t *testing.T, res *Result, module, want string) {
+	t.Helper()
+	if !slices.ContainsFunc(unread(res, module), func(u Unread) bool { return strings.Contains(u.Reason, want) }) {
+		t.Errorf("unread %+v, want a gap at %s saying %q", res.Unread, module, want)
+	}
+}
+
+// noGaps fails if res has an unread record other than a module with its own import being dynamic, which says its
+// import may define subs no list shows.
+func noGaps(t *testing.T, res *Result) {
+	t.Helper()
+	for _, u := range res.Unread {
+		if !strings.Contains(u.Reason, "may define subs in its caller") {
+			t.Errorf("unread %+v, want no gap", u)
+		}
+	}
+}
+
+// TestLoaderTagsFeatureImport: `feature->import('signatures')` in a module's import is tagged as turning signatures on
+// in the caller's scope, from the end of the use. On 5.42.0, with Sig.pm below, `use Sig; sub f ($x) { $x }` compiles.
+func TestLoaderTagsFeatureImport(t *testing.T) {
+	dir := modules(t, map[string]string{"Sig.pm": "package Sig;\nrequire feature;\nsub import { feature->import('signatures') }\n1;\n"})
+	src := "use Sig;\nsub f ($x) { $x }\n"
+	res := Load([]byte(src), dir)
+	wantHints(t, res, "Sig: feature signatures @8")
+	if len(res.Hints) > 0 && (res.Hints[0].Package != "main" || res.Hints[0].Flag != "") {
+		t.Errorf("hint %+v, want in main with no flag", res.Hints[0])
+	}
+	noGaps(t, res)
+}
+
+// TestLoaderTagsUnimport: `->unimport` of a feature, strict or warnings is tagged as turning it off. On 5.42.0, `use
+// strict; use Off; BEGIN { print $^H & 0x2 ? "refs" : "norefs" }` prints norefs with Off.pm below.
+func TestLoaderTagsUnimport(t *testing.T) {
+	dir := modules(t, map[string]string{"Off.pm": "package Off;\nuse strict;\nuse warnings;\nrequire feature;\n" +
+		"sub import { feature->unimport('indirect'); strict->unimport('refs'); warnings->unimport }\n1;\n"})
+	res := Load([]byte("use Off;\n"), dir)
+	wantHints(t, res, "Off: no feature indirect @8", "Off: no strict refs @8", "Off: no warnings @8")
+}
+
+// TestLoaderTagsImportInto: hint calls through Import::Into's `->import::into($target, ...)` are tagged, the target
+// dropped: for a pragma the hints go to the scope compiling. Import::Into is not installed here; on 5.42.0, Into.pm
+// below, with its own `sub import::into` and `sub unimport::out_of` calling `$class->import(@args)` and
+// `->unimport(@args)` as Import::Into does, turns say on and strict vars off after `use strict; use Into;`.
+func TestLoaderTagsImportInto(t *testing.T) {
+	dir := modules(t, map[string]string{"Into.pm": "package Into;\nrequire feature;\nrequire strict;\n" +
+		"sub import { my $target = caller; feature->import::into($target, 'say'); strict->unimport::out_of(1, 'vars') }\n" +
+		"sub import::into { my ($c, $t, @a) = @_; $c->import(@a) }\nsub unimport::out_of { my ($c, $t, @a) = @_; $c->unimport(@a) }\n1;\n"})
+	res := Load([]byte("use Into;\n"), dir)
+	wantHints(t, res, "Into: feature say @9", "Into: no strict vars @9")
+}
+
+// mojoBase is Mojo::Base's shape: each flag in the use list selects the hint calls under its test. On 5.42.0,
+// `use Mojo::Base -signatures; sub f ($x) {}` compiles with this file, and `use Mojo::Base -strict; sub f ($x) {}`
+// warns "Illegal character in prototype for main::f : $x", signatures being off.
+const mojoBase = `package Mojo::Base;
+use strict;
+use warnings;
+require feature;
+sub import {
+  my ($class, @flags) = @_;
+  for my $flag (@flags) {
+    if ($flag eq '-strict') { strict->import; warnings->import }
+    elsif ($flag eq '-signatures') { feature->import('signatures') }
+    elsif ('-async' eq $flag) { feature->import('try') }
+  }
+}
+1;
+`
+
+// TestLoaderTagsFlagArgument: `use Mojo::Base -signatures` is tagged by which flag selects which call: the calls under
+// `$flag eq '-signatures'` apply, those under another flag do not.
+func TestLoaderTagsFlagArgument(t *testing.T) {
+	dir := modules(t, map[string]string{"Mojo/Base.pm": mojoBase})
+	res := Load([]byte("use Mojo::Base -signatures;\n"), dir)
+	wantHints(t, res, "Mojo::Base: feature signatures @27")
+	if len(res.Hints) > 0 && res.Hints[0].Flag != "-signatures" {
+		t.Errorf("flag %q, want -signatures", res.Hints[0].Flag)
+	}
+	res = Load([]byte("use Mojo::Base qw(-strict -async);\n"), dir)
+	wantHints(t, res, "Mojo::Base: strict @34", "Mojo::Base: warnings @34", "Mojo::Base: feature try @34")
+	res = Load([]byte("use Mojo::Base;\n"), dir)
+	wantHints(t, res)
+}
+
+// TestLoaderTagsTransitiveImport: a hint set by another module's import called from this one's is tagged, the list it
+// passes selecting that module's flags. On 5.42.0, `use Outer; sub f ($x) {} say 1` compiles with the files below.
+// `Mojo::Base->import` is a qualified name, which the chart reads two ways until resolve settles it, so its hints are
+// maybe (TestLoaderTagsMaybeInSomeReadings).
+func TestLoaderTagsTransitiveImport(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"Mojo/Base.pm": mojoBase,
+		"Inner.pm":     "package Inner;\nrequire feature;\nsub import { feature->import('say') }\n1;\n",
+		"Outer.pm":     "package Outer;\nuse Inner ();\nuse Mojo::Base ();\nsub import { Inner->import; Mojo::Base->import('-signatures') }\n1;\n",
+	})
+	res := Load([]byte("use Outer;\n"), dir)
+	wantHints(t, res, "Outer: feature say @10", "Outer: feature signatures maybe @10")
+}
+
+// TestLoaderTagsBeginImport: `BEGIN { X->import }` applies X's tags at the block's end, and a BEGIN block's own
+// `feature->import` is a hint there too. Hints set inside a BEGIN block of a module stay in the module's own scope,
+// while its top level's run-time hint calls reach the scope that first loads it. On 5.42.0: `BEGIN { require Sig }
+// BEGIN { Sig->import } sub f ($x) {}` compiles; `use Bb; say 1` with Bb.pm's `BEGIN { feature->import("say") }` is
+// "String found where operator expected"; `use Bt; say 1` with Bt.pm's top-level `feature->import("say")` prints 1.
+func TestLoaderTagsBeginImport(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"Sig.pm": "package Sig;\nrequire feature;\nsub import { feature->import('signatures') }\n1;\n",
+		"Bb.pm":  "package Bb;\nBEGIN { require feature; feature->import('say') }\nsub import {}\nsay 'in Bb';\n1;\n",
+		"Bt.pm":  "package Bt;\nrequire feature;\nfeature->import('say');\nsub import {}\n1;\n",
+	})
+	src := "BEGIN { require Sig }\nBEGIN { Sig->import }\nBEGIN { require feature; feature->import('state') }\n"
+	res := Load([]byte(src), dir)
+	wantHints(t, res, "Sig: feature signatures @43", "feature: feature state @95")
+	res = Load([]byte("use Bb;\n"), dir)
+	wantHints(t, res)
+	res = Load([]byte("use Bt;\nuse Bt;\n"), dir)
+	wantHints(t, res, "Bt: feature say @7")
+}
+
+// TestLoaderTagsExportLexically: `builtin::export_lexically` is tagged as a lexical export, with the prototype of the
+// sub it names. On 5.42.0, with Lex.pm below, `use Lex; print foo 1, 2` prints 72 (foo's ($) takes one argument), and
+// `{ use Lex; } foo(1)` dies "Undefined subroutine &main::foo".
+func TestLoaderTagsExportLexically(t *testing.T) {
+	dir := modules(t, map[string]string{"Lex.pm": "package Lex;\nuse builtin;\n" +
+		"sub import { builtin::export_lexically(foo => \\&foo, '$x' => \\my $v, bar => sub { 1 }) }\nsub foo ($) { 7 }\n1;\n"})
+	res := Load([]byte("use Lex;\n"), dir)
+	foo := only(t, res, "foo")
+	if !foo.Lexical || !foo.PrototypeKnown || foo.Prototype != "($)" || foo.Module != "Lex" || foo.Pos != 8 {
+		t.Errorf("foo %+v, want a lexical export with prototype ($) at the use's end", foo)
+	}
+	if bar := only(t, res, "bar"); !bar.Lexical || bar.PrototypeKnown {
+		t.Errorf("bar %+v, want a lexical export whose prototype is unknown", bar)
+	}
+	if len(decls(res, "$x")) != 0 {
+		t.Errorf("a lexical variable declared %+v, want nothing", res.Decls)
+	}
+	wantGap(t, res, "Lex", "exports bar lexically")
+}
+
+// TestLoaderTagsMaybeInSomeReadings: a hint call in only some readings of the module's forest is tagged maybe.
+// `Inner::Mod->import` reads as Inner::Mod's import called and as the import of whatever a sub Inner::Mod returns,
+// since the chart keeps both readings of a qualified name (resolve's shortcut, until a sub of that name is known), so
+// Inner::Mod's say is made in only one reading; feature's call reads one way and is not maybe. On 5.42.0, with no sub
+// Inner::Mod, `use Amb; say 1` compiles.
+func TestLoaderTagsMaybeInSomeReadings(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"Inner/Mod.pm": "package Inner::Mod;\nrequire feature;\nsub import { feature->import('say') }\n1;\n",
+		"Amb.pm": "package Amb;\nuse Inner::Mod ();\nrequire feature;\n" +
+			"sub import {\n  feature->unimport('indirect');\n  Inner::Mod->import;\n}\n1;\n",
+	})
+	res := Load([]byte("use Amb;\n"), dir)
+	wantHints(t, res, "Amb: no feature indirect @8", "Amb: feature say maybe @8")
+}
+
+// TestLoaderTagsWarningBits: warnings tags carry the categories as the call names them, FATAL included, which are what
+// perl keeps in ${^WARNING_BITS}. On 5.42.0, with W.pm below, `use warnings; use W; my $x; $x;` dies at "Useless use
+// of private variable in void context", and `use warnings; use W; $y = 1;` warns nothing.
+func TestLoaderTagsWarningBits(t *testing.T) {
+	dir := modules(t, map[string]string{"W.pm": "package W;\nuse warnings;\n" +
+		"sub import { warnings->import(FATAL => 'void'); warnings->unimport(qw(once)) }\n1;\n"})
+	res := Load([]byte("use W;\n"), dir)
+	wantHints(t, res, "W: warnings FATAL void @6", "W: no warnings once @6")
+}
+
+// TestLoaderEmptyImportListNoHints: `use M ()` calls no import, so M's hint calls are not applied. On 5.42.0, with
+// Say.pm below, `use Say (); say 1` and `use Say qw(); say 1` are "Number found where operator expected", and `use
+// Say; say 1` prints 1.
+func TestLoaderEmptyImportListNoHints(t *testing.T) {
+	dir := modules(t, map[string]string{"Say.pm": "package Say;\nrequire feature;\nsub import { feature->import('say') }\n1;\n"})
+	for _, src := range []string{"use Say ();\n", "use Say qw();\n"} {
+		res := Load([]byte(src), dir)
+		wantHints(t, res)
+	}
+	wantHints(t, Load([]byte("use Say;\n"), dir), "Say: feature say @8")
+}
+
+// TestLoaderRuntimeRequireNoHints: a run-time `require M` brings no hints into the requiring scope, nor a run-time
+// `M->import`. On 5.42.0, with Say.pm below, `require Say; Say->import; say 1` is "Number found where operator
+// expected", and `BEGIN { require Say } BEGIN { Say->import } say 1` prints 1.
+func TestLoaderRuntimeRequireNoHints(t *testing.T) {
+	dir := modules(t, map[string]string{"Say.pm": "package Say;\nrequire feature;\nsub import { feature->import('say') }\n1;\n"})
+	res := Load([]byte("require Say;\nSay->import;\n"), dir)
+	wantHints(t, res)
+	wantHints(t, Load([]byte("BEGIN { require Say }\nBEGIN { Say->import }\n"), dir), "Say: feature say @43")
+}
+
+// TestLoaderHintOutsideImportNotTagged: a hint call in a sub that import never calls is not tagged, and one in a sub
+// it calls is. On 5.42.0, with G.pm below, `use G; say 1` compiles and `use G; state $x` does not.
+func TestLoaderHintOutsideImportNotTagged(t *testing.T) {
+	dir := modules(t, map[string]string{"G.pm": "package G;\nrequire feature;\nsub import { helper() }\n" +
+		"sub helper { feature->import('say') }\nsub other { feature->import('state') }\n1;\n"})
+	res := Load([]byte("use G;\n"), dir)
+	wantHints(t, res, "G: feature say @6")
+	noGaps(t, res)
+}
+
+// TestLoaderConditionalHintIsGap: a hint call guarded by a condition the loader cannot decide statically is a loader
+// gap at the use and taken as absent, not tagged on, whichever way perl would run it. On 5.42.0 with NOPE unset, `use
+// H; say 1` is "Number found where operator expected", and `use Hb; say 1` and `use Hr; say 1` print 1: only running
+// the condition says which. A base's import reached through SUPER:: is a call through the class the import was
+// given, a gap the same way.
+func TestLoaderConditionalHintIsGap(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"H.pm":  "package H;\nrequire feature;\nsub import { feature->import('say') if $ENV{NOPE} }\n1;\n",
+		"Hb.pm": "package Hb;\nrequire feature;\nsub import { if ($] >= 5.036) { feature->import('say') } }\n1;\n",
+		"Hr.pm": "package Hr;\nrequire feature;\nsub import { return if $ENV{NOPE}; feature->import('say') }\n1;\n",
+		"Hs.pm": "package Hs;\nuse parent -norequire, 'Say';\nsub import { my $class = shift; $class->SUPER::import(@_) }\n1;\n",
+	})
+	for _, m := range []string{"H", "Hb", "Hr", "Hs"} {
+		res := Load([]byte("use "+m+";\n"), dir)
+		wantHints(t, res)
+		wantGap(t, res, m, m+": ")
+	}
+}
+
+// TestLoaderComputedFlagArgumentIsGap: a flag argument computed at BEGIN time is a loader gap, not read as any flag;
+// the calls no flag selects still apply. On 5.42.0, `my $f; BEGIN { $f = '-signatures' } use Mojo::Base $f; sub g ($x)
+// {}` compiles: only running the BEGIN block says which flag it passes.
+func TestLoaderComputedFlagArgumentIsGap(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"Mojo/Base.pm": mojoBase,
+		"Both.pm":      "package Both;\nrequire feature;\nsub import { feature->import('say'); for (@_) { if ($_ eq '-s') { feature->import('state') } } }\n1;\n",
+	})
+	res := Load([]byte("my $f;\nBEGIN { $f = '-signatures' }\nuse Mojo::Base $f;\n"), dir)
+	wantHints(t, res)
+	wantGap(t, res, "Mojo::Base", "the use list is computed")
+	res = Load([]byte("use Both @ARGV;\n"), dir)
+	wantHints(t, res, "Both: feature say @15")
+	wantGap(t, res, "Both", "tests its list for -s")
+}
+
+// TestLoaderTransitiveImportCycleTerminates: modules whose imports call each other are tagged once each and the loader
+// terminates, as perl's compile order answers the cycle: Pb's `use Pa` runs while Pa compiles, before Pa's import
+// exists, and Pa's import is defined by the time Pb's is called from the file. On 5.42.0, `use Pb; say 1; state $x`
+// compiles and `use Pa; state $x` does not. Imports that call each other with nothing to stop them never return in
+// perl, a gap.
+func TestLoaderTransitiveImportCycleTerminates(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"Pa.pm": "package Pa;\nrequire feature;\nuse Pb;\nsub import { feature->import('say') }\n1;\n",
+		"Pb.pm": "package Pb;\nrequire feature;\nuse Pa;\nsub import { Pa->import; feature->import('state') }\n1;\n",
+		"Ca.pm": "package Ca;\nrequire feature;\nuse Cb ();\nsub import { Cb->import; feature->import('say') }\n1;\n",
+		"Cb.pm": "package Cb;\nrequire feature;\nuse Ca ();\nsub import { Ca->import; feature->import('state') }\n1;\n",
+	})
+	wantHints(t, Load([]byte("use Pb;\n"), dir), "Pb: feature say @7", "Pb: feature state @7")
+	wantHints(t, Load([]byte("use Pa;\n"), dir), "Pa: feature say @7")
+	res := Load([]byte("use Ca;\n"), dir)
+	wantHints(t, res, "Ca: feature state @7", "Ca: feature say @7")
+	wantGap(t, res, "Ca", "calls it back")
+}
+
+// TestLoaderTpmHintTagsWithoutPm: a .tpm's hint tags apply when the module's .pm is not found, since the .tpm locates
+// it, and govern where a .pm is found too: the .pm is not read.
+func TestLoaderTpmHintTagsWithoutPm(t *testing.T) {
+	decl := func(name string) ([]byte, bool) {
+		if name == "Hinty" {
+			return []byte("package Hinty;\nsub import :hint('feature say') :hint('-sig => feature signatures') :hint(utf8) (Str $class: List @args) Void;\n"), true
+		}
+		return nil, false
+	}
+	load := func(src string, dirs ...string) *Result {
+		s := newSession(INC{Include: dirs, Known: true}, decl)
+		return s.load([]byte(src))
+	}
+	res := load("use Hinty -sig;\n")
+	if res.Error != nil {
+		t.Fatalf("refused: %+v", res.Error)
+	}
+	wantHints(t, res, "Hinty: feature say @15", "Hinty: feature signatures @15")
+	noGap(t, res, "no :hint")
+	wantGap(t, res, "Hinty", "sets utf8's hints, which the loader does not tag")
+	dir := modules(t, map[string]string{"Hinty.pm": "package Hinty;\nrequire feature;\nsub import { feature->import('state') }\n1;\n"})
+	wantHints(t, load("use Hinty;\n", dir), "Hinty: feature say @10")
+}
+
+// TestLoaderFlagTestOnlyOverArguments: a test `$var eq 'LIT'` selects by the use list only where $var ranges over the
+// import's arguments, a loop over @_ or an array taken from it; any other test is a gap. On 5.42.0, with NOPE unset
+// and on Linux, `use Os; say 1` and `use Cl; say 1` print 1 (their tests are of $^O and the caller), and `use Pos qw(x
+// -s); say 1` is "Number found where operator expected" while `use Pos qw(-s); say 1` prints 1 (Pos tests its first
+// argument alone).
+func TestLoaderFlagTestOnlyOverArguments(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"Os.pm":  "package Os;\nrequire feature;\nsub import { if ($^O eq 'linux') { feature->import('say') } }\n1;\n",
+		"Cl.pm":  "package Cl;\nrequire feature;\nsub import { my $pkg = caller; if ($pkg eq 'main') { feature->import('say') } }\n1;\n",
+		"Pos.pm": "package Pos;\nrequire feature;\nsub import { my ($c, $flag) = @_; if ($flag eq '-s') { feature->import('say') } }\n1;\n",
+		"Wh.pm":  "package Wh;\nrequire feature;\nsub import { my ($c, @f) = @_; while (my $f = shift @f) { if ($f eq '-s') { feature->import('say') } } }\n1;\n",
+	})
+	for module, src := range map[string]string{"Os": "use Os;\n", "Cl": "use Cl;\n", "Pos": "use Pos qw(x -s);\n"} {
+		res := Load([]byte(src), dir)
+		wantHints(t, res)
+		wantGap(t, res, module, "not over the import's arguments")
+	}
+	wantHints(t, Load([]byte("use Wh qw(-s);\n"), dir), "Wh: feature say @14")
+}
+
+// TestLoaderHelperReturnLeavesHelperOnly: a return in a sub import calls ends that sub, not import. On 5.42.0, with
+// Hr.pm below, `use Hr; say 1` prints 1.
+func TestLoaderHelperReturnLeavesHelperOnly(t *testing.T) {
+	dir := modules(t, map[string]string{"Hr.pm": "package Hr;\nrequire feature;\nsub import { helper(); feature->import('say') }\nsub helper { return 1 }\n1;\n"})
+	res := Load([]byte("use Hr;\n"), dir)
+	wantHints(t, res, "Hr: feature say @7")
+	noGaps(t, res)
+}
+
+// TestLoaderTopLevelHintCalls: a module's top level is read as its import is, its hint calls reaching the scope that
+// first loads it, a BEGIN block's require included: a call in a bare block or a sub the top level calls is tagged, a
+// guarded one is a gap, and a second load applies nothing. On 5.42.0, with the files below, `use Tb; say 1`, `use Bt2;
+// say 1`, `use Tg; say 1` and `BEGIN { require Bt } say 1` each print 1, and `BEGIN { require Bt } no feature "say";
+// use Bt; say 1` is "Number found where operator expected".
+func TestLoaderTopLevelHintCalls(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"Bt.pm":  "package Bt;\nrequire feature;\nfeature->import('say');\nsub import {}\n1;\n",
+		"Bt2.pm": "package Bt2;\nrequire feature;\nsub init { feature->import('say') }\ninit();\nsub import {}\n1;\n",
+		"Tb.pm":  "package Tb;\nrequire feature;\n{ feature->import('say'); }\nsub import {}\n1;\n",
+		"Tg.pm":  "package Tg;\nrequire feature;\nfeature->import('say') if 1;\nsub import {}\n1;\n",
+	})
+	wantHints(t, Load([]byte("use Tb;\n"), dir), "Tb: feature say @7")
+	wantHints(t, Load([]byte("use Bt2;\n"), dir), "Bt2: feature say @8")
+	res := Load([]byte("use Tg;\n"), dir)
+	wantHints(t, res)
+	wantGap(t, res, "Tg", "guarded by if")
+	wantHints(t, Load([]byte("BEGIN { require Bt }\nuse Bt;\n"), dir), "Bt: feature say @20")
+}
+
+// TestLoaderTpmWithoutHintIsGap: a .tpm that declares an import with no :hint says nothing of the hints that import
+// sets, so a use that calls it records a loader gap, taken as absent (perigrin's ruling "Hints a shipped .tpm cannot
+// yet carry", 2026-12-14: "read a .tpm import with no :hint as a loader gap at the use rather than as setting none").
+// Moose and Moose::Role turn on strict and warnings through Moose::Exporter's import, and their .tpm files cannot say
+// so while RD reads them. `use M ()` calls no import, so it has no gap, and a .tpm declaring no import keeps
+// Exporter's, which sets none (on 5.42.0, `use List::Util` leaves $^H, %^H and ${^WARNING_BITS} unchanged).
+func TestLoaderTpmWithoutHintIsGap(t *testing.T) {
+	for _, m := range []string{"Moose", "Moose::Role"} {
+		res := Load([]byte("use " + m + ";\n"))
+		wantHints(t, res)
+		wantGap(t, res, m, "declares an import with no :hint")
+		noGap(t, Load([]byte("use "+m+" ();\n")), "no :hint")
+	}
+	res := Load([]byte("use List::Util qw(first);\n"))
+	wantHints(t, res)
+	noGap(t, res, "no :hint")
+}
+
+// noGap fails if res has an unread record saying want.
+func noGap(t *testing.T, res *Result, want string) {
+	t.Helper()
+	for _, u := range res.Unread {
+		if strings.Contains(u.Reason, want) {
+			t.Errorf("unread %+v, want no gap saying %q", u, want)
+		}
+	}
+}

@@ -155,6 +155,38 @@ only `ok`; a use-list carrying that key installs nothing else, one without
 it installs the module's full default set. The parameter is named for the
 key, not given a generic name, so the signature states the rule.
 
+**Hints a declared `import` sets.** When a module's `import` turns a
+`feature`, `strict` or `warnings` hint on or off in its caller's compiling
+scope, mark the declared `import` with one `:hint(...)` per call, written as
+a `use` line's module and list in a quoted string:
+
+```perl
+sub import :hint('feature say') :hint('no strict refs') :hint('-signatures => feature signatures') (Str $class: List @args) Void;
+```
+
+`'no PRAGMA ...'` is an `unimport`, and `'FLAG => ...'` a call the `import`
+makes only when its use list carries FLAG; a quoted flag loses its quotes. A
+`.tpm` governs where present: the loader reads no hint from the module's
+source, so a declared `import` with `:hint` lines states exactly those.
+Another core pragma whose `import` sets
+hints (`utf8`, `integer`, `re` and the like) may be named too: the loader tags
+none of its hints, so the `use` records it as a loader gap rather than an
+absence. Measure each with perl first, for example
+`perl -e 'use Some::Module; BEGIN { print $^H & 0x2 ? "refs\n" : "norefs\n" }'`.
+
+RD (`internal/parse`'s declaration reader) does not read `:hint` and refuses a
+file that carries it, and the design forbids adapting RD, so no shipped `.tpm`
+carries `:hint` until RD retires. Until then a declared `import` with no
+`:hint` states nothing about hints: a `use` that calls it records a loader
+gap, taken as absent, rather than reading it as setting none. A `.tpm` that
+declares no `import` keeps Exporter's, which sets none, so it gives no gap;
+declare `sub import;` where the module's own import sets hints, as
+Moose/Role.tpm does for Moose::Exporter's. The `:hint` lines (Moose's and
+Moose::Role's strict and warnings, Mojolicious::Lite's strict, warnings, utf8
+and feature bundle among them) are added at the cut-over, when RD is gone. This is perigrin's ruling "Hints a shipped `.tpm` cannot yet
+carry" (2026-12-14), recorded in `docs/assessments/chart-precedence-v2/rulings.md`:
+"Gap until RD retires (Recommended)".
+
 ## Holding it to perl
 
 A batch of modules measured together adds three tests, each named for the
