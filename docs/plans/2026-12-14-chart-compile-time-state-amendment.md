@@ -1,6 +1,6 @@
 # Consumer-API amendment: compile-time code the loader does not evaluate
 
-**Status:** proposed, 2026-12-14, revision 7. Revision 2 (`c47575d4`) was assessed in round 1, revision 3 (`104d1300`) in round 2 and revision 4 (`f2e62769`) in round 3, revision 5 (`9e747318`) in round 4 and revision 6 (`d4a3d190`) in round 5 (minute: `docs/assessments/chart-compile-time-state.md`). After round 1, perigrin ruled the direction: "Rule now, model later (Recommended)". Revisions 3 to 7 answer the blocking findings of rounds 1 to 5 under that ruling; the ledger maps each finding to its answer.
+**Status:** proposed, 2026-12-14, revision 8. Revision 2 (`c47575d4`) was assessed in round 1, revision 3 (`104d1300`) in round 2 and revision 4 (`f2e62769`) in round 3, revision 5 (`9e747318`) in round 4 and revision 6 (`d4a3d190`) in round 5 and revision 7 (`08e69cf4`) in round 6 (minute: `docs/assessments/chart-compile-time-state.md`). After round 1, perigrin ruled the direction: "Rule now, model later (Recommended)". Revisions 3 to 8 answer the blocking findings of rounds 1 to 6 under that ruling; the ledger maps each finding to its answer.
 
 **Amends:** `2026-12-13-chart-consumer-api-design.md`, accepted at `d261df6d`. Only §5.2a changes. It gains the rule in §3.1 and the open or closed status of a package in §3.2. The section, `Facts` and every goal row are otherwise unchanged. Detection does change, and §3.4 says how.
 
@@ -106,12 +106,13 @@ The loader bounds an unknown write where it can see the bound. Where it cannot, 
   - `UNIVERSAL::import` and `UNIVERSAL::unimport`;
   - an `import` or `unimport` reached through `@ISA`;
   - `MODIFY_*_ATTRIBUTES`;
-  - `DESTROY`;
+  - `VERSION`, including `UNIVERSAL::VERSION`, which perl calls for `use M VERSION` and for `:isa(BASE VERSION)`. On 5.42.0, `use VM 1; v 1, 2;` compiles when `VM`'s `VERSION` defines `v`, and so does `BEGIN { *UNIVERSAL::VERSION = sub { *main::w = sub {1}; 9 } } use strict 1; w 1, 2;`;
+  - `DESTROY`, and an `AUTOLOAD` that stands in for it;
   - a `%SIG` handler.
 
   A write to one of these names, with a sub the loader does not read, installs an unread helper. Each later call perl makes to it is an unbounded unknown write at that call. On perl 5.42.0, `BEGIN { *CORE::GLOBAL::require = sub {1} } use Nonexistent;` compiles.
 
-  `DESTROY` and `%SIG` handlers are the exception: perl calls them at points the loader cannot locate, such as any compile-time warning reaching `$SIG{__WARN__}`. A write of any sub to one of them is therefore an unbounded unknown write at the write itself, whether or not the loader reads the sub. On 5.42.0, `use warnings; BEGIN { $SIG{__WARN__} = sub { *main::h = sub {1} } } my $x; my $x; h 1, 2;` compiles.
+  `DESTROY` (and an `AUTOLOAD` standing in for it) and `%SIG` handlers are the exception: perl calls them at points the loader cannot locate, such as any compile-time warning reaching `$SIG{__WARN__}`. A write of any sub to one of them is therefore an unbounded unknown write at the write itself, whether or not the loader reads the sub. On 5.42.0, `use warnings; BEGIN { $SIG{__WARN__} = sub { *main::h = sub {1} } } my $x; my $x; h 1, 2;` compiles.
 - **To one package.** A write the loader can confine to one package's stash marks that package **open**. A computed glob name is confined to package `M` only when its computed part is known to hold no package separator, because `*{"M::$x"}` with `$x = "X::y"` defines `M::X::y`. Otherwise it is unbounded.
 - **Unbounded.** A string `eval`, a call through a variable, an unread helper or an unrecognised statement may write anything perl's compile-time state holds. From that point:
   - every package is open, including packages no statement has named yet;
@@ -121,11 +122,13 @@ The loader bounds an unknown write where it can see the bound. Where it cannot, 
 
 A package is **closed** when every statement that could write it has been evaluated or allow-listed.
 
+A package perl fills before the file's first statement is open from the start, because the loader records none of its subs. On perl 5.42.0 these include `UNIVERSAL::`, `utf8::`, `re::`, `version::`, `Internals::`, `PerlIO::`, `mro::`, `Regexp::` and `DynaLoader::`. A `.tpm` that declares one of them, as `CORE.tpm` does for `CORE::`, makes it backed by a `.tpm` rather than closed.
+
 A package backed by a `.tpm` is open. A `.tpm` declares what a module exports and what callers see, not every sub the module defines. For example, after `use Carp ()`, perl 5.42.0's `Carp::` holds 31 subs, and the loader records 6.
 
-A module loaded from its `.tpm` can also create packages the `.tpm` does not name. On perl 5.42.0, `use Scalar::Util (); List::Util::max 1, 2;` compiles, while `List::Util::max 1, 2;` alone is a syntax error. A module can also add names to a package that evaluated code has already written: on 5.42.0, `BEGIN { *bytes::mine = sub {1} } use Data::Dumper (); bytes::import 1, 2;` compiles, while the same file without the `use` is a syntax error. So after the first `use` of a `.tpm`-backed module, every package is open, whether or not evaluated code has written it or a `.tpm` file exists for it. Names already recorded keep their facts; it is an unrecorded name read from such a package that gives a gap (§3.3).
+A module loaded from its `.tpm` can also create packages the `.tpm` does not name. On perl 5.42.0, `use Scalar::Util (); List::Util::max 1, 2;` compiles, while `List::Util::max 1, 2;` alone is a syntax error. A module can also add names to a package that evaluated code has already written: on 5.42.0, `BEGIN { *bytes::mine = sub {1} } use Data::Dumper (); bytes::import 1, 2;` compiles, while the same file without the `use` is a syntax error. So after the first load of a module from its `.tpm`, every package is open, whether or not evaluated code has written it or a `.tpm` file exists for it. A load is any of `use`, `no`, a compile-time `require` or `:isa`, in the analysed file or in a module it loads, directly or through other modules. On 5.42.0, `BEGIN { require Scalar::Util } List::Util::max 1, 2;` compiles. Names already recorded keep their facts; it is an unrecorded name read from such a package that gives a gap (§3.3).
 
-Both open-package rules are the orchestrator's proposal. They extend "Gap until RD retires (Recommended)" from hints to definitions; that ruling covered hints only.
+All three open-package rules (start-up packages, `.tpm` packages, and every package after a `.tpm` load) are the orchestrator's proposal. They extend "Gap until RD retires (Recommended)" from hints to definitions; that ruling covered hints only.
 
 ### 3.3 What an unknown write gives
 
@@ -143,7 +146,7 @@ A read never turns an unknown into a new fact. A wrong fact the unknown write mi
 
 **One exception to "Can't locate".** After an unknown write to `@INC` or `%INC`, or a write to `CORE::GLOBAL::require` that the loader does not read, a module the loader cannot locate is a loader gap at its `use`, not a "Can't locate" refusal, because the write may have made it locatable.
 
-**Open packages with no unknown write.** A qualified name read from an open package with no unknown write has no write to carry a gap. That is the case for a `.tpm` package, and for a package opened by a `.tpm` load. If the loader has not recorded that name, the read gives the gap. It goes at the analysed file's `use` of the `.tpm`-backed module that opened the package; for a package a `.tpm` load opened, that is the first such `use` before the read. This read happens where qualified names are settled, in `resolve`, not in the statement reader.
+**Open packages with no unknown write.** A qualified name read from an open package with no unknown write has no write to carry a gap. That is the case for a package perl fills at start-up, for a `.tpm` package, and for a package opened by a `.tpm` load. If the loader has not recorded that name, the read gives the gap. For a package opened by a load, it goes at the analysed file's statement that led to the load (the `use`, `no`, `BEGIN` or `class` statement, directly or through other modules); for a package a `.tpm` load opened, that is the first such statement before the read. For a package perl fills at start-up, it goes at the read. This read happens where qualified names are settled, in `resolve`, not in the statement reader.
 
 ### 3.4 What changes, and what does not
 
@@ -190,7 +193,12 @@ The read-side gap for open packages (§3.3's last paragraph) lands where qualifi
   - `use warnings; BEGIN { $SIG{__WARN__} = sub { *main::h = sub {1} } } my $x; my $x; h 1, 2;`;
   - under `use feature "class"`, `class Kid :isa(IsaBase) {} IsaBase::ib 1, 2;`, with `IsaBase.pm` declaring `class IsaBase` and defining `ib`; the same with a sub that `IsaBase`'s `import` defines, which perl does not import; and `class K2 :isa(NoSuchBase) {}`;
   - `UNITCHECK { *main::uu = sub {1} } uu 1, 2;` in the analysed file, which perl refuses;
-  - `BEGIN { *bytes::mine = sub {1} } use Data::Dumper (); bytes::import 1, 2;`.
+  - `BEGIN { *bytes::mine = sub {1} } use Data::Dumper (); bytes::import 1, 2;`;
+  - `BEGIN { require Scalar::Util } List::Util::max 1, 2;`;
+  - `use TS; List::Util::max 1, 2;`, with `TS.pm` holding `use Scalar::Util ();`;
+  - `use VM 1; v 1, 2;`, with `VM`'s `VERSION` defining `v`;
+  - `BEGIN { *UNIVERSAL::VERSION = sub { *main::w = sub {1}; 9 } } use strict 1; w 1, 2;`;
+  - `utf8::encode 1, 2;`, which perl 5.42.0 compiles.
 - **Unrecorded names in an open package give a gap.** That holds for a qualified name the loader has not recorded, read from an open package, `.tpm` packages included.
 
 **Non-goals**
