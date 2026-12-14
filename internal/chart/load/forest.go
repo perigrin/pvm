@@ -106,6 +106,9 @@ func readForest(tab *grammar.Tables, fo *forest.Forest, s *lex.Stream, f *file) 
 // useFacts adds to a module's facts what one of its own use statements gives it: `use constant`'s names and `use
 // parent` and `use base`'s bases.
 func useFacts(facts *Facts, u use) {
+	if u.no {
+		return
+	}
 	if u.module == "constant" {
 		// constant.pm defines each name with the empty prototype: measured on 5.42.0, `prototype "main::X"` is ""
 		// for `use constant X => 2`. RD's readModule does not read a module's own; no module the oracle corpora

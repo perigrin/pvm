@@ -103,7 +103,7 @@ func TestLoaderGuardedBeginRequireIsUnknown(t *testing.T) {
 		"BEGIN { $ENV{NOPE} and require './t.pl'; }\n":          "not its statement's own",
 		"BEGIN { Foo->import(1) if $x }\n":                      "guarded by if",
 		"BEGIN { eval 'sub foo {1}'; }\n":                       "a string eval",
-		"BEGIN { do './t.pl'; }\n":                              "a do FILE",
+		"BEGIN { do './t.pl' if $x; }\n":                        "guarded by if",
 		"BEGIN { no strict 'refs'; *{'main::foo'} = sub {} }\n": "a computed glob",
 	} {
 		res := Load([]byte(src+"foo(1);\n"), dir)
@@ -158,9 +158,11 @@ func TestLoaderGlobAliasInBegin(t *testing.T) {
 }
 
 // TestLoaderInertBeginGivesNothing: a BEGIN block that neither requires nor imports gives nothing and is not skipped.
-// perl 5.42.0: `perl -MO=Deparse,-p -e 'BEGIN { $x = 1 } $y = foo / 25 ; # /; 1'` reads `($y = ('foo' / 25))`.
+// perl 5.42.0: `perl -MO=Deparse,-p -e 'BEGIN { $x = 1 } $y = foo / 25 ; # /; 1'` reads `($y = ('foo' / 25))`. `@INC =
+// LIST` is evaluated; a chdir, which moves what a relative @INC entry names, is not on the allow-list and is an unknown
+// write (amendment §3.1), so it left this test when the loader came to follow perl's compile-time state.
 func TestLoaderInertBeginGivesNothing(t *testing.T) {
-	res := Load([]byte("BEGIN { $x = 1 }\nBEGIN { chdir 't' if -d 't'; @INC = ('../lib'); }\nBEGIN { require strict; }\n"))
+	res := Load([]byte("BEGIN { $x = 1 }\nBEGIN { @INC = ('../lib'); }\nBEGIN { require strict; }\n"))
 	if len(res.Decls) != 0 || len(res.Unread) != 0 || len(res.Skipped) != 0 {
 		t.Errorf("decls %+v, unread %+v, skipped %+v; want nothing", res.Decls, res.Unread, res.Skipped)
 	}
@@ -434,4 +436,192 @@ func TestLoaderModuleOwnSubAfterBeginRequireKeepsItsPrototype(t *testing.T) {
 	wantProto(t, Load([]byte("use Q2;\n"), dir), "bar", "($)")
 	wantProto(t, Load([]byte("use Q5;\n"), dir), "bar", "($)")
 	wantProto(t, Load([]byte("use Q7;\n"), dir), "bar", "($)")
+}
+
+// TestLoaderUseIfStatic: use if's condition `$] OP NUMBER` is evaluated against the resolved perl's `$]`, a numeric
+// comparison. perl 5.42.0, M.pm exporting `bar ($)` by @EXPORT_OK: `perl -I. -MO=Deparse,-p -e 'use if $] >= 5.036, M
+// => qw(bar); $y = bar 1, 2;'` reads `(($y = &bar(1)), '???')`, and so does `use if $] > 5.008_001, ...`; `use if $] <
+// 5.036, "Missing::Module"` and `use if $] != 5.042, "Missing::Module"` compile, loading nothing; `use if $] == 5.042,
+// "Missing::Module"` dies Can't locate, since `$]` is 5.042000.
+func TestLoaderUseIfStatic(t *testing.T) {
+	dir := modules(t, map[string]string{"Mod.pm": fromSource})
+	inc := INC{Default: []string{dir}, Known: true, Version: "5.042000"}
+	for _, src := range []string{"use if $] >= 5.036, Mod => qw(two);\n", "use if $] > 5.008_001, Mod => qw(two);\n", "use if $] == 5.042, Mod => qw(two);\n"} {
+		res := LoadINC([]byte(src), inc)
+		if d := decls(res, "two"); len(d) != 1 || len(res.Unread) != 0 {
+			t.Errorf("%q: two %+v, unread %+v; want two imported and nothing unread", src, d, res.Unread)
+		}
+	}
+	for _, src := range []string{"use if $] < 5.036, 'Missing::Module';\n", "use if $] != 5.042, 'Missing::Module';\n"} {
+		if res := LoadINC([]byte(src), inc); len(res.Decls) != 0 || len(res.Unread) != 0 || len(res.Loaded) != 0 {
+			t.Errorf("%q: decls %+v, unread %+v, loaded %v; want nothing", src, res.Decls, res.Unread, res.Loaded)
+		}
+	}
+	// with no perl resolved, `$]` is not known
+	if res := LoadINC([]byte("use if $] >= 5.036, Mod => qw(two);\n"), INC{Default: []string{dir}, Known: true}); len(unread(res, "Mod")) != 1 {
+		t.Errorf("no version: unread %+v, want Mod unread", res.Unread)
+	}
+}
+
+// TestLoaderUnknownWriteIsGap: a statement of compile-time code the loader neither evaluates nor allow-lists is an
+// unknown write (amendment §3.1), and gives exactly one gap: in the analysed file at the write, its BEGIN block's end;
+// in a module, its top level or a BEGIN block, one per module at the analysed file's use, through other modules too,
+// naming the writes, with the module's Dynamic line beside it and not counted. perl 5.42.0, TB.pm holding `eval
+// q{*main::h = sub {1}}` and TA.pm `use TB;`: `perl -I. -e 'use TA; h 1, 2;'` compiles.
+func TestLoaderUnknownWriteIsGap(t *testing.T) {
+	src := "BEGIN { $x = 1; frob(1); }\nfoo 1;\n"
+	res := Load([]byte(src))
+	if u := res.Unread; len(u) != 1 || u[0].Pos != endOf(t, src, "}") || !strings.Contains(u[0].Reason, "line 1: a call to frob") {
+		t.Errorf("analysed file: unread %+v, want one gap at %d naming the call to frob", u, endOf(t, src, "}"))
+	}
+	dir := modules(t, map[string]string{
+		"M.pm":  "package M;\nuse Exporter 'import';\nour @EXPORT = qw(m);\nsub m { 1 }\nBEGIN { frob(1) }\nfrob(2);\n1;\n",
+		"TB.pm": "package TB;\neval q{*main::h = sub {1}};\n1;\n",
+		"TA.pm": "package TA;\nuse TB;\n1;\n",
+	})
+	for _, c := range []struct{ src, module, why string }{
+		{"use M;\n", "M", "a call to frob"},
+		{"use TA;\n", "TA", "a string eval"},
+	} {
+		res := Load([]byte(c.src), dir)
+		var gaps []Unread
+		for _, u := range res.Unread {
+			if strings.Contains(u.Reason, "may define a sub that is not read") {
+				gaps = append(gaps, u)
+			}
+		}
+		if len(gaps) != 1 || gaps[0].Module != c.module || gaps[0].Pos != len(c.src)-1 || !strings.Contains(gaps[0].Reason, c.why) {
+			t.Errorf("%q: gaps %+v (all unread %+v), want one for %s at the use naming %q", c.src, gaps, res.Unread, c.module, c.why)
+		}
+	}
+}
+
+// TestLoaderBeginRequireImport: `BEGIN { require M; M->import(LIST) }` is `use M LIST`, its imports declared at the
+// block's end. perl 5.42.0, Mod.pm exporting `two` by @EXPORT_OK: `perl -I. -MO=Deparse,-p -e 'BEGIN { require Mod;
+// Mod->import("two") } $y = two 1, 2;'` reads `two(1, 2)` as a call, two's prototype the module's.
+func TestLoaderBeginRequireImport(t *testing.T) {
+	dir := modules(t, map[string]string{"Mod.pm": fromSource})
+	src := "BEGIN { require Mod; Mod->import('two', 'PI') }\n"
+	res := Load([]byte(src), dir)
+	wantProto(t, res, "two", "")
+	wantProto(t, res, "PI", "()")
+	if d := only(t, res, "PI"); d.Pos != endOf(t, src, "}") || d.Module != "Mod" {
+		t.Errorf("PI from %s at %d, want Mod at the block's end %d", d.Module, d.Pos, endOf(t, src, "}"))
+	}
+	if !slices.Contains(res.Loaded, "Mod") || len(res.Unread) != 0 {
+		t.Errorf("loaded %v, unread %+v; want Mod loaded and nothing unread", res.Loaded, res.Unread)
+	}
+}
+
+// TestLoaderNoModuleUnimports: `no M LIST` loads M as `use M` does, imports nothing, and calls M's unimport, whose hint
+// calls apply. perl 5.42.0, NM.pm `sub unimport { warnings->unimport("once") }` and `sub nm ($) { 1 }`: `perl -I.
+// -MO=Deparse,-p -e 'use warnings; no NM; $y = NM::nm 1, 2;'` reads `&NM::nm(1)`, and the warning bits after `no NM`
+// leave `once` off.
+func TestLoaderNoModuleUnimports(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"NM.pm":  "package NM;\nuse Exporter 'import';\nour @EXPORT = qw(nm);\nsub unimport { warnings->unimport('once') }\nsub nm ($) { 1 }\n1;\n",
+		"Mod.pm": fromSource,
+	})
+	src := "no NM;\n"
+	res := Load([]byte(src), dir)
+	wantHints(t, res, fmt.Sprintf("NM: no warnings once @%d", len(src)-1))
+	if !slices.Contains(res.Loaded, "NM") || len(decls(res, "nm")) != 0 || len(res.Unread) != 0 {
+		t.Errorf("loaded %v, decls %+v, unread %+v; want NM loaded, nothing imported, nothing unread", res.Loaded, res.Decls, res.Unread)
+	}
+	if d := definedAs(res, "NM::nm"); len(d) != 1 || d[0].Prototype != "($)" {
+		t.Errorf("NM::nm defined %+v, want ($)", d)
+	}
+	// a module with no unimport: perl's `no Mod` is a no-op call, Mod still loaded
+	if res := Load([]byte("no Mod qw(one);\n"), dir); !slices.Contains(res.Loaded, "Mod") || len(res.Decls) != 0 || len(res.Unread) != 0 {
+		t.Errorf("no Mod: loaded %v, decls %+v, unread %+v; want Mod loaded alone", res.Loaded, res.Decls, res.Unread)
+	}
+}
+
+// TestLoaderCompileTimeRequireAndDo: a BEGIN block's `require "Foo/Bar.pm"` loads Foo::Bar as `require Foo::Bar`
+// does, and its `do FILE` reads the file as a require does. perl 5.42.0: `perl -MO=Deparse,-p -e 'BEGIN { do "./t.pl";
+// } $y = foo 1, 2;'`, t.pl declaring `sub foo ($)`, reads `(($y = &foo(1)), '???')`.
+func TestLoaderCompileTimeRequireAndDo(t *testing.T) {
+	dir := modules(t, map[string]string{"t.pl": helper, "Foo/Bar.pm": "package Foo::Bar;\nsub fb ($) { 1 }\n1;\n"})
+	res := Load([]byte("BEGIN { require 'Foo/Bar.pm'; do './t.pl'; }\n"), dir)
+	if !slices.Contains(res.Loaded, "Foo::Bar") || len(definedAs(res, "Foo::Bar::fb")) != 1 {
+		t.Errorf("loaded %v, defined %+v; want Foo::Bar loaded and Foo::Bar::fb defined", res.Loaded, definedAs(res, "Foo::Bar::fb"))
+	}
+	wantProto(t, res, "bar", "($)")
+	if len(res.Unread) != 0 || len(res.Skipped) != 0 {
+		t.Errorf("unread %+v, skipped %+v; want none", res.Unread, res.Skipped)
+	}
+}
+
+// TestLoaderBeginGlobAssignment: a glob assignment in a BEGIN block declares its name, as the analysed file's own:
+// `sub (PROTO) {...}` with its prototype, `\&g` with g's, an old-separator name `M'f` as M::f, and `$x` with the
+// prototype unknown, the name declared and its value a gap (amendment §3.2, to one name). perl 5.42.0: `perl
+// -MO=Deparse,-p -e 'BEGIN { *f = sub ($) { 1 } } $y = f 1, 2;'` reads `(($y = &f(1)), '???')`.
+func TestLoaderBeginGlobAssignment(t *testing.T) {
+	src := "sub g ($$) { 1 }\nBEGIN { *f = sub ($) { 1 }; *h = \\&g; *M'q = sub { 1 }; *u = $x; }\n"
+	res := Load([]byte(src))
+	wantProto(t, res, "f", "($)")
+	wantProto(t, res, "h", "($$)")
+	if d := only(t, res, "u"); d.PrototypeKnown {
+		t.Errorf("u: %+v, want its prototype unknown", d)
+	}
+	if d := decls(res, "M::q"); len(d) != 1 {
+		t.Errorf("M::q: %+v, want M'q declared as M::q", d)
+	}
+}
+
+// TestLoaderBeginGlobAppliesAfterBlock: a BEGIN block's glob assignment applies from the block's end, not before it:
+// a word before the block is not the sub. perl 5.42.0: `perl -MO=Deparse,-p -e '$z = f / 25 ; # /;' -e 'BEGIN { *f =
+// sub ($) { 1 } }'` reads `($z = ('f' / 25))`.
+func TestLoaderBeginGlobAppliesAfterBlock(t *testing.T) {
+	src := "$z = 1;\nBEGIN { *f = sub ($) { 1 } }\n"
+	res := Load([]byte(src))
+	if d := only(t, res, "f"); d.Pos != endOf(t, src, "} }") {
+		t.Errorf("f at %d, want the block's end %d", d.Pos, endOf(t, src, "} }"))
+	}
+}
+
+// TestLoaderRequireInSubNotCompileTime: a require in a sub's body in the analysed file does not run at compile time,
+// so it loads nothing and is no gap. perl 5.42.0: `perl -MO=Deparse,-p -e 'sub l { require "./t.pl" } $y = foo / 25
+// ; # /;'` reads `($y = ('foo' / 25))`.
+func TestLoaderRequireInSubNotCompileTime(t *testing.T) {
+	dir := modules(t, map[string]string{"t.pl": helper})
+	res := Load([]byte("sub l { require './t.pl'; frob() }\nBEGIN { my $f = sub { require './t.pl' }; }\n"), dir)
+	if len(res.Decls) != 0 || len(res.Unread) != 0 || len(res.Loaded) != 0 {
+		t.Errorf("decls %+v, unread %+v, loaded %v; want nothing", res.Decls, res.Unread, res.Loaded)
+	}
+}
+
+// TestLoaderRuntimeStringEvalNotGap: a string eval in the analysed file's run-time code is no compile-time code, so it
+// is no gap. perl 5.42.0: `perl -MO=Deparse,-p -e 'eval q{*main::h = sub ($) {1}}; $y = h / 25 ; # /;'` reads `($y
+// = ('h' / 25))`.
+func TestLoaderRuntimeStringEvalNotGap(t *testing.T) {
+	res := Load([]byte("eval q{*main::h = sub ($) {1}};\nfrob();\n"))
+	if len(res.Decls) != 0 || len(res.Unread) != 0 || len(res.Skipped) != 0 {
+		t.Errorf("decls %+v, unread %+v, skipped %+v; want nothing", res.Decls, res.Unread, res.Skipped)
+	}
+}
+
+// TestLoaderUseIfFalseLoadsNothing: a use if condition perl holds false loads nothing, so a module not found is no
+// Can't locate. perl 5.42.0: `perl -e 'use if 0, "Missing::Module"; print "ok\n"'` prints ok, and so does `no if 0,
+// "Missing::Module"`.
+func TestLoaderUseIfFalseLoadsNothing(t *testing.T) {
+	inc := INC{Default: []string{t.TempDir()}, Known: true, Version: "5.042000"}
+	for _, src := range []string{"use if 0, 'Missing::Module';\n", "no if 0, 'Missing::Module';\n", "use if $] < 5.010, 'Missing::Module';\n"} {
+		if res := LoadINC([]byte(src), inc); res.Error != nil || len(res.Unread) != 0 || len(res.Loaded) != 0 {
+			t.Errorf("%q: error %+v, unread %+v, loaded %v; want nothing", src, res.Error, res.Unread, res.Loaded)
+		}
+	}
+}
+
+// TestLoaderUseIfDynamicIsGap: a use if condition the loader cannot decide is a gap at the use, and never Can't
+// locate: perl may load the module or not. perl 5.42.0: `perl -e 'use if $ENV{NOPE}, "Missing::Module"; print
+// "ok\n"'` prints ok, and with NOPE=1 dies Can't locate.
+func TestLoaderUseIfDynamicIsGap(t *testing.T) {
+	inc := INC{Default: []string{t.TempDir()}, Known: true}
+	for _, src := range []string{"use if $ENV{NOPE}, 'Missing::Module';\n", "use if $] >= 5.010, 'Missing::Module';\n", "no if $x, 'Missing::Module';\n"} {
+		res := LoadINC([]byte(src), inc)
+		if u := unread(res, "Missing::Module"); res.Error != nil || len(u) != 1 || u[0].Pos != len(src)-1 || !strings.Contains(u[0].Reason, "not known statically") {
+			t.Errorf("%q: error %+v, unread %+v; want one gap at the use", src, res.Error, res.Unread)
+		}
+	}
 }

@@ -97,7 +97,7 @@ func (s *session) loadFile(b *File) *Result {
 	}
 	s.res.Decls, s.res.Defined, s.res.Hints, s.res.Operators, s.res.Unread = sc.decls, sc.defined, sc.hints, sc.ops, sc.unread
 	for _, blk := range st.begins {
-		if len(blk.skip) > 0 {
+		if len(blk.skip) > 0 && blk.what == "" {
 			s.res.Skipped = append(s.res.Skipped, Skipped{Line: blk.line, Pos: blk.end, Package: blk.pkg, Reason: strings.Join(blk.skip, "; ")})
 		}
 	}
@@ -123,6 +123,11 @@ const (
 	incEffect                           // $INC{'M.pm'} = ...
 	libEffect                           // unshift @INC, LIST
 	loadEffect                          // require MODULE, in a BEGIN block
+	pushEffect                          // push @INC, LIST
+	shiftEffect                         // shift @INC
+	popEffect                           // pop @INC
+	setIncEffect                        // @INC = LIST
+	noLibEffect                         // no lib LIST
 )
 
 // effect is one statement's effect: the file a require reads or a %INC write names, the class and list an import gives
@@ -138,7 +143,8 @@ type effect struct {
 	listGiven    bool
 	method       string // an import's: "import" or "unimport"
 	name, target string
-	whole        bool // a glob assignment's target is a glob, `*name = *target`
+	proto        string // an anonSub target's prototype, "" for none
+	whole        bool   // a glob assignment's target is a glob, `*name = *target`
 	pkg          string
 	end          int // the byte its statement ends at, for a loaded file's top level
 }
@@ -147,12 +153,23 @@ type effect struct {
 const anonSub = "{}"
 
 // beginBlock is one BEGIN block: its first token's index among the scanner's tokens, the byte after its }, its line,
-// the package in force, the effects read in order and why any were not.
+// the package in force, the effects read in order and why any were not. what is the compile-time code it stands for
+// where it is not a BEGIN block ("" for one): "class" for a class declaration's :isa, "attribute" for a declaration
+// whose attribute's handler perl calls at compile time.
 type beginBlock struct {
 	at, end, line int
 	pkg           string
 	effects       []effect
 	skip          []string
+	what          string
+}
+
+// name is how a gap names the block: "BEGIN", "class" or "attribute".
+func (blk beginBlock) name() string {
+	if blk.what == "" {
+		return "BEGIN"
+	}
+	return blk.what
 }
 
 // statements are a file's use statements (the scanner's, as the forest holds them), its BEGIN blocks, its named subs
@@ -309,9 +326,9 @@ type stmtReader struct {
 	pkgAt    func(k int) string
 }
 
-// read is the effects of the statements under node n, in source order, and why any were not read. In a BEGIN block
-// (begin) a statement that may define names unread is a reason; at a loaded file's top level only a glob assignment
-// not read is, and the rest are passed over.
+// read is the effects of the statements under node n, in source order, and why any were not read: in a BEGIN block
+// (begin) or at a loaded file's top level, each statement that is neither evaluated nor known to leave the state
+// unchanged is an unknown write, and its reason is one.
 func (sr *stmtReader) read(n int32, begin bool) (effects []effect, skip []string) {
 	fo := sr.r.f
 	sure := certain(fo, n, func(m int32) bool { return fo.Nodes[m].Sym == sr.barestmt && sr.r.hasEffectHead(int(fo.Nodes[m].From)) })
@@ -324,12 +341,11 @@ func (sr *stmtReader) read(n int32, begin bool) (effects []effect, skip []string
 			effects, skip = append(effects, es...), append(skip, ws...)
 			continue
 		}
-		glob := e != nil && e.kind == globEffect || strings.Contains(why, globAssignment)
 		if why == "" && e != nil && !sure[span(fo, m)] {
 			why = "line " + strconv.Itoa(sr.r.line(int(fo.Nodes[m].From))) + " reads more than one way"
 			e = nil
 		}
-		if why != "" && (begin || glob) {
+		if why != "" {
 			skip = append(skip, why)
 		}
 		if e != nil {
@@ -378,28 +394,35 @@ func (sr *stmtReader) kind(m int32) (kind string, child int32) {
 }
 
 // statement reads one statement node: its effect, why it was not read, or the node whose statements are opened in
-// its place (a bare block, or at the top level a package block; -1 for none).
+// its place (a bare block, a package block, a class block or a module's UNITCHECK block; -1 for none).
 func (sr *stmtReader) statement(m int32, begin bool) (e *effect, why string, inner int32) {
 	r, fo := sr.r, sr.r.f
 	kind, child := sr.kind(m)
 	from, to := int(fo.Nodes[m].From), int(fo.Nodes[m].To)
 	line := strconv.Itoa(r.line(from))
 	switch kind {
-	case "bare_statement_block":
+	case "bare_statement_block", "bare_statement_package_definition":
 		return nil, "", child
-	case "bare_statement_package_definition":
-		if !begin {
-			return nil, "", child
-		}
+	case "bare_statement_class_definition":
+		// a class block's statements are its package's, run as the file's are; its :isa is read as a load
+		return nil, "", child
 	case "bare_statement_expression":
 		return sr.expression(from, to, begin, line)
-	case "bare_statement_sub_traditional", "bare_statement_sub_signature", "bare_statement_utilize", "bare_statement_null",
-		"bare_statement_package_declaration", "bare_statement_phaser", "bare_statement_format", "bare_statement_yadayada",
-		"bare_statement_class_declaration", "bare_statement_field_declaration":
-		// a sub's body does not run, a BEGIN block is read as its own, a use is the scanner's
+	case "bare_statement_sub_traditional", "bare_statement_sub_signature":
+		if !begin && r.isPhaser(from, "UNITCHECK") {
+			// a module's UNITCHECK block runs when its compilation ends, before the use loading it returns
+			return nil, "", m
+		}
+		return nil, "", -1
+	case "bare_statement_utilize", "bare_statement_null", "bare_statement_package_declaration", "bare_statement_phaser",
+		"bare_statement_format", "bare_statement_yadayada", "bare_statement_class_declaration", "bare_statement_field_declaration":
+		// a sub's body does not run, a BEGIN block is read as its own, a use is the scanner's, a class's :isa a load
 		return nil, "", -1
 	}
 	if why := r.unreadDefinition(from, to, begin); why != "" {
+		return nil, "line " + line + ": " + why + " under " + r.text(from), -1
+	}
+	if why := r.quiet(from, to); why != "" {
 		return nil, "line " + line + ": " + why + " under " + r.text(from), -1
 	}
 	return nil, "", -1
@@ -420,10 +443,12 @@ func (r *forestReader) unreadDefinition(from, to int, begin bool) string {
 const globAssignment = "a glob assignment"
 
 // assignedGlobs are the globs among tokens from to to that are assigned, by their * token: `*x = ...`, `*{...} = ...`,
-// `*$x = ...`, or one of a list assigned, `(*x, *y) = ...`. A glob made local is restored, so it is none.
+// `*$x = ...`, or one of a list assigned, `(*x, *y) = ...`. A glob made local is restored, and one in a sub's body is
+// not assigned where it is written, so neither is one.
 func (r *forestReader) assignedGlobs(from, to int) []int {
 	var out []int
 	for k := from; k < to; k++ {
+		k = r.skipSub(k, to)
 		end, ok := r.globs[k]
 		if !ok || r.text(k-1) == "local" {
 			continue
@@ -489,32 +514,39 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 	at := func(why string) string { return "line " + line + ": " + why }
 	head := r.text(from)
 	switch {
-	case head == "require" && from+1 < to:
+	case (head == "require" || head == "do" && r.text(from+1) != "{") && from+1 < to:
 		if guarded != "" {
-			return nil, at("a require guarded by " + guarded), -1
+			return nil, at("a " + head + " guarded by " + guarded), -1
 		}
 		arg := r.tok(from + 1)
 		if from+2 < to && r.text(from+2) != "or" && r.text(from+2) != "||" {
-			return nil, at("a require of a computed name"), -1
+			return nil, at("a " + head + " of a computed name"), -1
 		}
-		switch arg.Kind {
-		case lexer.Word:
+		switch {
+		case head == "require" && (arg.Kind == lexer.Number || arg.Kind == lexer.Quote && isVString(r.text(from+1))):
+			// require VERSION is a version check, which writes nothing
+			return nil, "", -1
+		case head == "require" && arg.Kind == lexer.Word:
 			if !tpm.Pragmas[r.text(from+1)] {
 				// require MODULE imports nothing, but loading it runs its top level, its hint calls and definitions
 				return &effect{kind: loadEffect, class: r.text(from + 1), end: end}, "", -1
 			}
 			return nil, "", -1
-		case lexer.Quote:
+		case arg.Kind == lexer.Quote:
 			it := quoteItem(r.text(from + 1))
 			if it.kind != str || r.text(from + 1)[0] == '"' && strings.ContainsAny(it.str, "$@") {
-				return nil, at("a require of a computed name"), -1
+				return nil, at("a " + head + " of a computed name"), -1
 			}
-			if !isRequiredPath(it.str) {
-				return nil, "", -1
+			switch {
+			case isRequiredPath(it.str):
+				return &effect{kind: requireEffect, path: it.str, end: end}, "", -1
+			case strings.HasSuffix(it.str, ".pm") && !strings.HasPrefix(it.str, "/") && !strings.HasPrefix(it.str, "."):
+				// require "Foo/Bar.pm" loads the Foo::Bar module, as require Foo::Bar does
+				return &effect{kind: loadEffect, class: strings.ReplaceAll(strings.TrimSuffix(it.str, ".pm"), "/", "::"), end: end}, "", -1
 			}
-			return &effect{kind: requireEffect, path: it.str, end: end}, "", -1
+			return nil, at("a " + head + " of " + it.str + ", a file the loader does not read"), -1
 		}
-		return nil, at("a require of a computed name"), -1
+		return nil, at("a " + head + " of a computed name"), -1
 	case from+2 < to && r.tok(from).Kind == lexer.Word && r.text(from+1) == "->" && importMethods[r.text(from+2)] != "":
 		class := strings.TrimSuffix(head, "::")
 		method, into := importMethods[r.text(from+2)], strings.Contains(r.text(from+2), "::")
@@ -554,13 +586,19 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 		if guarded != "" {
 			return nil, at(globAssignment + " guarded by " + guarded), -1
 		}
-		e := &effect{kind: globEffect, name: r.text(from + 1), pkg: sr.pkgAt(from), end: end}
+		name := strings.ReplaceAll(r.text(from+1), "'", "::")
+		if why := callsLater(qualified(sr.pkgAt(from), name)); why != "" {
+			return nil, at(globAssignment + " to " + why), -1
+		}
+		e := &effect{kind: globEffect, name: name, pkg: sr.pkgAt(from), end: end}
 		rhs := r.toks(from+3, to)
 		switch {
 		case isVariableRef(rhs):
 			e.target = "-"
-		case len(rhs) > 2 && rhs[0].text == "sub" && rhs[1].text == "{" && matched(rhs[1:]):
-			e.target = anonSub
+		case len(rhs) > 2 && rhs[0].text == "sub":
+			if proto, ok := anonProto(rhs); ok {
+				e.target, e.proto = anonSub, proto
+			}
 		case len(rhs) == 3 && rhs[0].text == "\\" && rhs[1].text == "&" && rhs[2].kind == lexer.Word:
 			e.target = rhs[2].text
 		case len(rhs) == 2 && rhs[0].text == "*" && rhs[1].kind == lexer.Word:
@@ -584,27 +622,108 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 			e.why = "a %INC write whose key is computed"
 		}
 		return e, "", -1
-	case head == "unshift":
-		rest := r.toks(from+1, to)
-		if len(rest) > 0 && rest[0].text == "(" && matched(rest) && rest[len(rest)-1].text == ")" {
-			rest = rest[1 : len(rest)-1]
+	case incEdits[head] != 0 || head == "@INC" && r.text(from+1) == "=":
+		// unshift, push, shift or pop @INC, or @INC = LIST
+		kind, rest := incEdits[head], r.toks(from+1, to)
+		if head == "@INC" {
+			kind, rest = setIncEffect, r.toks(from+2, to)
+		} else {
+			if len(rest) > 0 && rest[0].text == "(" && matched(rest) && rest[len(rest)-1].text == ")" {
+				rest = rest[1 : len(rest)-1]
+			}
+			if len(rest) == 0 || rest[0].text != "@INC" || (kind == shiftEffect || kind == popEffect) && len(rest) != 1 {
+				break
+			}
+			rest = rest[1:]
 		}
-		if len(rest) == 0 || rest[0].text != "@INC" {
-			break
-		}
-		e := &effect{kind: libEffect, list: items(rest[1:]), end: end}
+		e := &effect{kind: kind, list: items(rest), end: end}
 		if guarded != "" {
-			e.why = "an unshift onto @INC guarded by " + guarded
+			e.why = "an @INC edit guarded by " + guarded
 		}
 		return e, "", -1
 	case head == "local":
 		// perl restores a local glob when the BEGIN block ends (RD's noteBeginEffects)
 		return nil, "", -1
+	case !begin && sr.exportList(from, to):
+		// a module's export lists and @ISA at its top level, which readForest reads
+		return nil, "", -1
+	case xsLoaders[head]:
+		// loading a module's C defines the subs its .xs implements, which the loader reads from the .xs where found
+		if why := r.quiet(from+1, to); why == "" {
+			return nil, "", -1
+		}
 	}
 	if why := r.unreadDefinition(from, to, begin); why != "" {
 		return nil, at(why), -1
 	}
+	if why := r.quiet(from, to); why != "" {
+		return nil, at(why), -1
+	}
 	return nil, "", -1
+}
+
+// incEdits are the words that edit @INC as a statement's head, by the effect each is.
+var incEdits = map[string]effectKind{"unshift": libEffect, "push": pushEffect, "shift": shiftEffect, "pop": popEffect}
+
+// exportList is whether tokens from to to are a statement readForest reads as a module's export list or @ISA: `[our]
+// @EXPORT = LIST` (or @EXPORT_OK, %EXPORT_TAGS, @ISA) at the file's top level, its list quiet.
+func (sr *stmtReader) exportList(from, to int) bool {
+	r := sr.r
+	k := from
+	if r.text(k) == "our" {
+		k++
+	}
+	switch r.text(k) {
+	case "@EXPORT", "@EXPORT_OK", "%EXPORT_TAGS", "@ISA":
+	default:
+		return false
+	}
+	return r.text(k+1) == "=" && r.depth[from] == 0 && r.starts[from] && r.quiet(k+2, to) == ""
+}
+
+// anonProto is the prototype of an anonymous sub, `sub {...}` or `sub (PROTO) {...}`, "" for none; ok is false where
+// anything else stands between sub and its body (an attribute, a signature the loader does not read as one).
+func anonProto(ts []tok) (proto string, ok bool) {
+	i := slices.IndexFunc(ts, func(t tok) bool { return t.text == "{" })
+	if i < 1 || !matched(ts[i:]) {
+		return "", false
+	}
+	head := ts[1:i]
+	switch {
+	case len(head) == 0:
+		return "", true
+	case len(head) == 1 && strings.HasPrefix(head[0].text, "(") && strings.HasSuffix(head[0].text, ")"):
+		return head[0].text, true
+	case len(head) >= 2 && head[0].text == "(" && head[len(head)-1].text == ")":
+		var b strings.Builder
+		for _, t := range head {
+			b.WriteString(t.text)
+		}
+		if p := b.String(); !strings.ContainsAny(p[1:len(p)-1], "()") && !strings.ContainsFunc(p, func(c rune) bool {
+			return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+		}) {
+			return p, true
+		}
+	}
+	return "", false
+}
+
+// callsLater says which name perl calls later in the compile a qualified glob name is (amendment §3.2), "" for none:
+// CORE::GLOBAL::*, an import, unimport or VERSION (UNIVERSAL's included), DESTROY, AUTOLOAD, a MODIFY_*_ATTRIBUTES.
+// A sub written there, read or not, is an unbounded unknown write at the write.
+func callsLater(name string) string {
+	last := name[strings.LastIndex(name, "::")+2:]
+	switch {
+	case strings.HasPrefix(name, "CORE::GLOBAL::"):
+		return name + ", an override perl calls in place of the builtin"
+	case last == "import" || last == "unimport" || last == "VERSION":
+		return name + ", which perl calls at a use or no"
+	case last == "DESTROY" || last == "AUTOLOAD":
+		return name + ", which perl calls when an object is freed"
+	case strings.HasPrefix(last, "MODIFY_") && strings.HasSuffix(last, "_ATTRIBUTES"):
+		return name + ", which perl calls for an attribute"
+	}
+	return ""
 }
 
 // importMethods are the methods that import into the compiling scope, by the name a call spells, to "import" or
@@ -619,6 +738,7 @@ var statementModifiers = map[string]bool{"if": true, "unless": true, "while": tr
 // glob. "" for none.
 func (r *forestReader) mayDefine(from, to int) string {
 	for k := from; k < to; k++ {
+		k = r.skipSub(k, to)
 		t, next := r.text(k), r.text(k+1)
 		word := r.tok(k).Kind == lexer.Word && r.text(k-1) != "->" && next != "=>"
 		switch {
@@ -631,6 +751,7 @@ func (r *forestReader) mayDefine(from, to int) string {
 		}
 	}
 	for k := from; k < to; k++ {
+		k = r.skipSub(k, to)
 		t := r.text(k)
 		switch {
 		case r.tok(k).Kind == lexer.Word && t == "require" && r.text(k-1) != "->" && r.text(k+1) != "=>":
@@ -640,6 +761,130 @@ func (r *forestReader) mayDefine(from, to int) string {
 		}
 	}
 	return ""
+}
+
+// quiet says why tokens from to to may change the compile-time state a parse reads, "" where they are known to leave
+// it unchanged (amendment §3.1's allow-list): they call no sub and write no such state. A call is a word other than
+// quietWords' (a method call, `&name`, a call through a variable, a string eval, a do FILE, bless and tie among them),
+// or code a quote runs. The state is a glob assigned, a stash, @ISA and the export lists, %INC and @INC, %SIG and the
+// hint variables, and an attribute, whose handler perl calls. Reading a variable is not a call: a value is tied or
+// overloaded only by code the loader did not evaluate, which has already written unknown (residual I-R6).
+func (r *forestReader) quiet(from, to int) string {
+	if len(r.assignedGlobs(from, to)) > 0 {
+		return globAssignment + " not read"
+	}
+	for k := from; k < to; k++ {
+		t, prev, next := r.text(k), r.text(k-1), r.text(k+1)
+		switch kind := r.tok(k).Kind; {
+		case kind == lexer.Word:
+			switch {
+			case next == "=>" || prev == "{" && next == "}" || next == "->" || next == "::":
+				// a string, a hash key, or a class whose method call is judged at its ->
+			case prev == "&" && r.text(k-2) == `\`, prev == "package", prev == "sub", prev == "method":
+			case t == "sub" || t == "method" || t == "BEGIN" || t == "format":
+				k = r.skipSub(k, to)
+			case t == "use" || t == "no":
+				// read as its own statement by the scanner
+				for k < to && r.tok(k).Kind != lexer.Semicolon {
+					k++
+				}
+			case (t == "do" || t == "eval") && next == "{":
+			case t == "eval":
+				return "a string eval"
+			case t == "do":
+				return "a do FILE"
+			case !quietWords[t]:
+				return "a call to " + t
+			}
+		case kind == lexer.Variable:
+			if stateVar(t) {
+				return "a write to " + t
+			}
+		case kind == lexer.Quote || kind == lexer.HeredocBody:
+			if quoteRuns(t) {
+				return "code a quote runs"
+			}
+		case t == "->":
+			if next != "[" && next != "{" && next != "@*" && next != "$*" && next != "%*" && next != "$#*" {
+				if r.tok(k+1).Kind == lexer.Word || r.tok(k+1).Kind == lexer.Variable {
+					return "a method call"
+				}
+				return "a call through a variable"
+			}
+		case t == "&" && prev != `\` && (r.tok(k+1).Kind == lexer.Word || r.tok(k+1).Kind == lexer.Variable || next == "{" || next == "$"):
+			return "a call through &"
+		case t == ":" && r.tok(k+1).Kind == lexer.Word && !quietWords[next]:
+			return "an attribute or a label, " + next
+		}
+	}
+	return ""
+}
+
+// skipSub is the token ending the sub, method, BEGIN or format at token k, whose body does not run where it is written
+// (a BEGIN block is read as its own), or k where none starts there.
+func (r *forestReader) skipSub(k, to int) int {
+	switch r.text(k) {
+	case "sub", "method", "BEGIN", "format":
+	default:
+		return k
+	}
+	if r.tok(k).Kind != lexer.Word || r.text(k-1) == "->" || r.text(k+1) == "=>" {
+		return k
+	}
+	j := k + 1
+	for j < to && r.text(j) != "{" && r.text(j) != ";" {
+		j++
+	}
+	if r.text(j) == "{" {
+		j = closer(r, j)
+	}
+	return j
+}
+
+// quietWords are the words quiet admits: perl's declarations and control words, its builtins that call no code of the
+// file's and write none of the state a parse reads (given operands that write none either), and the standard
+// filehandles.
+var quietWords = map[string]bool{}
+
+func init() {
+	for _, w := range strings.Fields(`my our local state if elsif else unless while until for foreach last next redo
+		return and or not xor x lt gt le ge eq ne cmp isa qw q qq __PACKAGE__ __FILE__ __LINE__ __SUB__ __DATA__ __END__
+		undef defined ref scalar exists delete keys values each wantarray caller join split sprintf lc uc lcfirst ucfirst
+		length substr index rindex reverse sort map grep push pop shift unshift splice abs int hex oct ord chr sqrt
+		quotemeta pack unpack chomp chop die warn print printf say time localtime gmtime open close binmode eof readline
+		fileno exists lock sprintf wantarray STDIN STDOUT STDERR ARGV`) {
+		quietWords[w] = true
+	}
+}
+
+// stateVar is whether a variable token names compile-time state a parse reads: a stash (`%M::`, `$M::{x}`), @ISA, an
+// export list, %INC or @INC, %SIG, or a hint variable ($^H, %^H, ${^WARNING_BITS}), in any package and sigil.
+func stateVar(text string) bool {
+	if strings.Contains(text, "^H") || strings.Contains(text, "^WARNING_BITS") {
+		return true
+	}
+	name := strings.ReplaceAll(strings.TrimLeft(text, "$@%&*#{"), "'", "::")
+	if name == "" || strings.HasSuffix(name, "::") {
+		return name != ""
+	}
+	switch name[strings.LastIndex(name, "::")+2:] {
+	case "INC", "ISA", "EXPORT", "EXPORT_OK", "EXPORT_TAGS", "EXPORT_FAIL", "SIG":
+		return true
+	}
+	return false
+}
+
+// quoteRuns is whether a quote-like token runs code: an interpolated `@{[ ]}` or `${\ }`, a `(?{ })` or `(??{ })`,
+// or a substitution with the e flag.
+func quoteRuns(text string) bool {
+	if strings.Contains(text, "@{[") || strings.Contains(text, "${\\") || strings.Contains(text, "(?{") || strings.Contains(text, "(??{") {
+		return true
+	}
+	if len(text) > 1 && text[0] == 's' && !isWordByte(text[1]) {
+		flags := text[strings.LastIndexFunc(text, func(c rune) bool { return !(c >= 'a' && c <= 'z') })+1:]
+		return strings.Contains(flags, "e")
+	}
+	return false
 }
 
 // imports resolves f's use statements and BEGIN blocks in compile order, each as it ends, f being module's source (""
@@ -687,7 +932,12 @@ func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module st
 		case importEffect:
 			s.use(sc, use{module: e.class, list: e.list, listGiven: e.listGiven, method: e.method, end: blk.end, pkg: blk.pkg, at: blk.at, importer: st})
 		case loadEffect:
-			switch m := s.module(e.class); {
+			// located as a use locates it: perl's Can't locate at the block, or the class declaration, where the
+			// whole of @INC is known
+			m := s.locate(use{module: e.class, end: blk.end, pkg: blk.pkg})
+			switch {
+			case m == nil:
+				return
 			case m.compiling != nil:
 			case m.facts == nil:
 				// what it defines is not read: a gap in what a module requiring it defines, as a use's is, and in the
@@ -707,24 +957,36 @@ func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module st
 			case strings.HasSuffix(e.path, ".pm"):
 				s.written[strings.ReplaceAll(strings.TrimSuffix(e.path, ".pm"), "/", "::")] = st
 			}
-		case libEffect:
-			if e.why != "" {
-				// a guarded unshift may not run, so its entries are not searched
+		case libEffect, pushEffect, shiftEffect, popEffect, setIncEffect:
+			where := fmt.Sprintf("line %d: an @INC edit", blk.line)
+			switch {
+			case e.why != "":
+				// a guarded edit may not run, so @INC is not known
 				s.unknown(fmt.Sprintf("line %d: %s", blk.line, e.why))
-				continue
+			case e.kind == libEffect:
+				s.unshift(e.list, where)
+			default:
+				s.edit(e.kind, e.list, where)
 			}
-			s.unshift(e.list, fmt.Sprintf("line %d: unshift @INC", blk.line))
 		case globEffect:
 			s.glob(sc, st, e, blk)
 		}
 	}
 	if len(blk.skip) > 0 {
+		// each unknown write is a gap at the block's end, where its effect would begin, and it may have reached @INC
+		// and %INC, so a module not located after it is a gap (amendment §3.3)
+		what := fmt.Sprintf("the %s at line %d", blk.name(), blk.line)
+		if blk.what == "" {
+			what = fmt.Sprintf("the BEGIN block at line %d", blk.line)
+		}
+		s.unknown(what + " writes what the loader does not read: " + blk.skip[0])
 		if module != "" {
 			s.read[module].beginUnread = true
 		}
-		sc.defGaps = append(sc.defGaps, fmt.Sprintf("the BEGIN block at line %d is not read: %s", blk.line, strings.Join(blk.skip, "; ")))
-		sc.unread = append(sc.unread, Unread{Module: "BEGIN", Pos: blk.end, Package: blk.pkg,
-			Reason: fmt.Sprintf("the BEGIN block at line %d is not read: %s", blk.line, strings.Join(blk.skip, "; "))})
+		sc.defGaps = append(sc.defGaps, fmt.Sprintf("%s is not read: %s", what, strings.Join(blk.skip, "; ")))
+		for _, why := range blk.skip {
+			sc.unread = append(sc.unread, Unread{Module: blk.name(), Pos: blk.end, Package: blk.pkg, Reason: fmt.Sprintf("%s is not read: %s", what, why)})
+		}
 	}
 }
 
@@ -768,7 +1030,7 @@ func (s *session) glob(sc *fileScope, st *statements, e effect, blk beginBlock) 
 	}
 	d := Decl{Name: e.name, Module: "BEGIN", Pos: blk.end, Package: blk.pkg}
 	if e.target == anonSub {
-		d.PrototypeKnown = true
+		d.Prototype, d.PrototypeKnown = e.proto, true
 	} else if e.target != "" {
 		d.Prototype, d.PrototypeKnown = s.prototypeOf(sc, st, e.target, blk)
 	}
@@ -836,7 +1098,11 @@ func (s *session) useIf(sc *fileScope, u use) {
 		sc.unread = append(sc.unread, Unread{Module: "if", Pos: u.end, Package: u.pkg, Reason: "use if's module is computed"})
 		return
 	}
-	switch truth(its[0]) {
+	cond := truth(its[0])
+	if cond == "" {
+		cond = versionTruth(its[0], s.inc.Version)
+	}
+	switch cond {
 	case "false":
 		return
 	case "true":
@@ -845,7 +1111,7 @@ func (s *session) useIf(sc *fileScope, u use) {
 		if isEmptyList(rest, true) {
 			rest = nil
 		}
-		s.use(sc, use{module: target, list: rest, listGiven: len(rest) > 0, end: u.end, pkg: u.pkg, at: u.at})
+		s.use(sc, use{module: target, list: rest, listGiven: len(rest) > 0, end: u.end, pkg: u.pkg, at: u.at, no: u.no})
 	default:
 		sc.unread = append(sc.unread, Unread{Module: target, Pos: u.end, Package: u.pkg, Reason: "use if's condition is not known statically"})
 	}
@@ -883,6 +1149,40 @@ func truth(it item) string {
 		return "true"
 	}
 	return ""
+}
+
+// versionTruth is the truth of a use if condition `$] OP NUMBER` against perl's `$]`, a numeric comparison: "" where
+// the condition has another shape or no perl is resolved.
+func versionTruth(it item, version string) string {
+	if len(it.toks) != 3 || it.toks[0].text != "$]" || it.toks[2].kind != lexer.Number || version == "" {
+		return ""
+	}
+	v, err1 := strconv.ParseFloat(version, 64)
+	n, err2 := strconv.ParseFloat(strings.ReplaceAll(it.toks[2].text, "_", ""), 64)
+	if err1 != nil || err2 != nil {
+		return ""
+	}
+	var r bool
+	switch it.toks[1].text {
+	case "<":
+		r = v < n
+	case "<=":
+		r = v <= n
+	case ">":
+		r = v > n
+	case ">=":
+		r = v >= n
+	case "==":
+		r = v == n
+	case "!=":
+		r = v != n
+	default:
+		return ""
+	}
+	if r {
+		return "true"
+	}
+	return "false"
 }
 
 // topLevel adds to a loaded file's facts what its BEGIN blocks' requires and its own top-level requires and imports
@@ -924,6 +1224,16 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 				s.define(ds, m, use{module: eff.class, end: eff.end, pkg: pkg}, false)
 				sc.defined, sc.defGaps = append(sc.defined, ds.defined...), append(sc.defGaps, ds.defGaps...)
 			}
+		case libEffect, pushEffect, shiftEffect, popEffect, setIncEffect:
+			where := pkg + "'s top level: an @INC edit"
+			switch {
+			case eff.why != "":
+				s.unknown(pkg + "'s top level: " + eff.why)
+			case eff.kind == libEffect:
+				s.unshift(eff.list, where)
+			default:
+				s.edit(eff.kind, eff.list, where)
+			}
 		}
 	}
 	set(sc.decls, false)
@@ -945,7 +1255,8 @@ func (st *statements) declaredAfter(d Decl) bool {
 // hasEffectHead is whether the statement at token k begins as one with an effect does: `require`, `CLASS->import`,
 // `*name =`, `$INC{...}` or `unshift`.
 func (r *forestReader) hasEffectHead(k int) bool {
-	return r.text(k) == "require" || r.text(k) == "*" || r.text(k) == "unshift" || r.text(k) == "$INC" && r.text(k+1) == "{" ||
+	return r.text(k) == "require" || r.text(k) == "do" || r.text(k) == "*" || incEdits[r.text(k)] != 0 || r.text(k) == "@INC" ||
+		r.text(k) == "$INC" && r.text(k+1) == "{" ||
 		r.tok(k).Kind == lexer.Word && r.text(k+1) == "->" && importMethods[r.text(k+2)] != ""
 }
 

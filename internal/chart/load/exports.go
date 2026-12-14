@@ -46,6 +46,8 @@ type Facts struct {
 	// loads it, as perl 5.42.0 runs a module's top level with that scope compiling (`package Bt; require feature;
 	// feature->import("say");` turns say on after `use Bt`).
 	tags, loadTags tags
+	// untags are what its unimport does to the compiling scope, at a `no`
+	untags tags
 }
 
 // subDef is a sub a module defines: its prototype in parentheses ("" for none), where known.
@@ -180,6 +182,11 @@ func (s *session) readSource(module string, f *file) (*Facts, string) {
 	if facts.uncertain != "" {
 		facts.Opaque = true
 	}
+	if len(st.topSkip) > 0 {
+		// an unknown write in its own top level may reach its own packages, and may reach @INC and %INC
+		facts.Dynamic = true
+		s.unknown(module + "'s top level writes what the loader does not read: " + st.topSkip[0])
+	}
 	tagImport(st, module, facts)
 	tagTop(st, module, facts)
 	top := s.topLevel(facts, st, s.read[module], module)
@@ -230,7 +237,7 @@ func (s *session) definitions(facts *Facts, st *statements, sc, top *fileScope) 
 		d := subDef{}
 		switch {
 		case e.target == anonSub:
-			d = subDef{"", true}
+			d = subDef{e.proto, true}
 		case strings.HasPrefix(e.target, "CORE::"):
 			proto, ok := s.coreProtos()[strings.TrimPrefix(e.target, "CORE::")]
 			d = subDef{proto, ok}
@@ -273,8 +280,10 @@ func (s *session) define(sc *fileScope, e *entry, u use, used bool) {
 				Reason: fmt.Sprintf("%s defines %s, whose prototype is not read", u.module, name)})
 		}
 	}
-	for _, why := range e.facts.subGaps {
-		why = fmt.Sprintf("%s may define a sub that is not read: %s", u.module, why)
+	if len(e.facts.subGaps) > 0 {
+		// one gap for the module, joining each unknown write in its compile-time code and each gap in what the
+		// modules it loads define (amendment §3.3)
+		why := fmt.Sprintf("%s may define a sub that is not read: %s", u.module, strings.Join(e.facts.subGaps, "; "))
 		sc.defGaps = append(sc.defGaps, why)
 		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why})
 	}
@@ -375,9 +384,15 @@ func (s *session) use(sc *fileScope, u use) {
 	case u.module == "if":
 		s.useIf(sc, u)
 		return
+	case u.module == "experimental" && s.inc.Version == "5.042000":
+		s.experimental(sc, u)
+		return
 	}
 
-	if u.module == "lib" {
+	switch {
+	case u.module == "lib" && u.no:
+		s.edit(noLibEffect, u.list, fmt.Sprintf("no lib ending at byte %d", u.end))
+	case u.module == "lib":
 		s.unshift(u.list, fmt.Sprintf("use lib ending at byte %d", u.end))
 	}
 	if tpm.Pragmas[u.module] && u.method != "" && !u.top {
@@ -409,6 +424,22 @@ func (s *session) use(sc *fileScope, u use) {
 		return
 	}
 	facts := e.facts
+	if u.no {
+		// `no M LIST` is `BEGIN { require M; M->unimport(LIST) }`: it loads M and imports nothing
+		if tpm.Pragmas[u.module] {
+			return
+		}
+		s.loaded(sc, e, u)
+		s.define(sc, e, u, true)
+		// a .tpm declares what an import does to the scope, never what an unimport does
+		if _, declared := facts.Protos["unimport"]; declared && facts.Declared && !quiet {
+			unread("", u.module+"'s .tpm declares an unimport, whose hints the loader does not read")
+			return
+		}
+		names, literal := flagNames(u.list, u.listGiven)
+		s.applyTags(sc, u, facts.untags, names, literal)
+		return
+	}
 	if !tpm.Pragmas[u.module] && !u.top {
 		s.loaded(sc, e, u)
 		s.useHints(sc, u, facts)

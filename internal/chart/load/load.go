@@ -84,11 +84,13 @@ type CompileError struct {
 }
 
 // INC is the @INC an invocation gives perl before the file adds to it: -I as passed (Include), PERL5LIB's entries and
-// the resolved perl's default, in that order. Known is whether a perl was resolved, so that these are the whole of it.
-// A relative entry resolves against Cwd, the invocation's working directory ("" for this process's).
+// the resolved perl's default, in that order. Known is whether a perl was resolved, so that these are the whole of it,
+// and Version is that perl's `$]` ("5.042000"), "" where none is. A relative entry resolves against Cwd, the
+// invocation's working directory ("" for this process's).
 type INC struct {
 	Include, PERL5LIB, Default []string
 	Known                      bool
+	Version                    string
 	Cwd                        string
 }
 
@@ -114,8 +116,11 @@ func ModuleFacts(module string, dirs ...string) (f *Facts, reason string, ok boo
 // session is one Load: the modules read so far and those still being read.
 type session struct {
 	inc INC
-	// lib is what the files compiled so far put on @INC, in @INC's order: the most recent first.
-	lib []string
+	// front and back are @INC as the files compiled so far have left it, in perl's order: front from its first entry,
+	// back the entries pushed after the resolved perl's default, which lies between them unread where no perl is
+	// resolved. whole is whether nothing of @INC lies between them unread.
+	front, back []string
+	whole       bool
 	// partial is why the whole @INC is not known, "" where it is.
 	partial string
 	// written are the modules a BEGIN block put in %INC, by name, with the statements of the file that did.
@@ -151,16 +156,18 @@ type entry struct {
 }
 
 func newSession(inc INC, decl func(string) ([]byte, bool)) *session {
-	s := &session{inc: inc, decl: decl, read: map[string]*entry{}, written: map[string]*statements{}, res: &Result{}}
+	s := &session{inc: inc, decl: decl, read: map[string]*entry{}, written: map[string]*statements{}, res: &Result{},
+		front: slices.Concat(inc.Include, inc.PERL5LIB, inc.Default), whole: inc.Known}
 	if !inc.Known {
 		s.partial = "no perl is resolved"
 	}
 	return s
 }
 
-// path is @INC as perl searches it now: what the files put there, then -I, PERL5LIB and the default.
+// path is @INC as perl searches it now, its entries the loader knows in perl's order: what the files put at the front,
+// then -I, PERL5LIB and the default, then what they pushed.
 func (s *session) path() []string {
-	return slices.Concat(s.lib, s.inc.Include, s.inc.PERL5LIB, s.inc.Default)
+	return slices.Concat(s.front, s.back)
 }
 
 // load is Load's work in this session: src built and loaded as the top-level file.
@@ -309,7 +316,7 @@ var natives = map[string]bool{"strict": true, "warnings": true, "feature": true,
 // known, is perl's Can't locate: recorded as the file's error, and nil returned. Otherwise it is a loader gap.
 func (s *session) locate(u use) *entry {
 	if st, ok := s.written[u.module]; ok {
-		return &entry{facts: st.packageFacts(u.module, u.end)}
+		return &entry{facts: st.importFacts(u.module, u.end)}
 	}
 	e := s.module(u.module)
 	switch {
@@ -317,7 +324,7 @@ func (s *session) locate(u use) *entry {
 		return e
 	case u.importer != nil:
 		if u.importer.hasPackage(u.module, u.end) {
-			return &entry{facts: u.importer.packageFacts(u.module, u.end)}
+			return &entry{facts: u.importer.importFacts(u.module, u.end)}
 		}
 	case s.nested == 0 && s.partial == "":
 		path := strings.ReplaceAll(u.module, "::", "/")
@@ -336,6 +343,16 @@ func (s *session) locate(u use) *entry {
 	return e
 }
 
+// importFacts are packageFacts with the hint calls of the package's import, where it is declared before pos: perl
+// 5.42.0 calls the import compiled by then.
+func (st *statements) importFacts(pkg string, pos int) *Facts {
+	facts := st.packageFacts(pkg, pos)
+	if slices.ContainsFunc(st.subs, func(sub fileSub) bool { return sub.name == pkg+"::import" && sub.at < pos }) {
+		tagImport(st, pkg, facts)
+	}
+	return facts
+}
+
 // unknown records why the whole @INC is no longer known, the first reason kept.
 func (s *session) unknown(why string) {
 	if s.partial == "" {
@@ -343,11 +360,9 @@ func (s *session) unknown(why string) {
 	}
 }
 
-// unshift puts a `use lib` or `unshift @INC` list's entries at the front of @INC, in the list's order. An entry not
-// computed, or a code reference (an @INC hook, whose answer the loader does not read), leaves the whole @INC unknown.
-// shortcut: lib.pm's arch and version subdirectories and its removal of duplicates are not added; upgrade once a
-// corpus file's module is found only through one.
-func (s *session) unshift(list []item, where string) {
+// dirs are the entries of a `use lib` or an @INC edit's list, in the list's order. An entry not computed, or a code
+// reference (an @INC hook, whose answer the loader does not read), leaves the whole @INC unknown.
+func (s *session) dirs(list []item, where string) []string {
 	var dirs []string
 	for _, it := range flatten(list) {
 		switch {
@@ -361,7 +376,60 @@ func (s *session) unshift(list []item, where string) {
 			s.unknown(where + ": an entry is computed")
 		}
 	}
-	s.lib = append(dirs, s.lib...)
+	return dirs
+}
+
+// unshift puts a `use lib` or `unshift @INC` list's entries at the front of @INC, in the list's order.
+// shortcut: lib.pm's arch and version subdirectories and its removal of duplicates are not added; upgrade once a
+// corpus file's module is found only through one.
+func (s *session) unshift(list []item, where string) {
+	s.front = append(s.dirs(list, where), s.front...)
+}
+
+// edit applies one compile-time @INC edit as perl applies it (effect kinds pushEffect, shiftEffect, popEffect,
+// setIncEffect, noLibEffect): push at the end, shift and pop removing the first or last entry, a list assigned
+// replacing it whole, `no lib` removing every entry equal to one listed. An edit reaching an entry of a default the
+// loader does not read leaves @INC unknown.
+func (s *session) edit(kind effectKind, list []item, where string) {
+	if !s.inc.Known {
+		// with no perl resolved the search is the loader's stand-in for @INC, not perl's: an edit adds to it and
+		// removes nothing
+		switch kind {
+		case pushEffect:
+			s.back = append(s.back, s.dirs(list, where)...)
+		case setIncEffect:
+			s.front = append(s.dirs(list, where), s.front...)
+		}
+		return
+	}
+	switch kind {
+	case pushEffect:
+		s.back = append(s.back, s.dirs(list, where)...)
+	case setIncEffect:
+		s.front, s.back, s.whole = s.dirs(list, where), nil, true
+	case noLibEffect:
+		gone := s.dirs(list, where)
+		keep := func(d string) bool { return slices.Contains(gone, d) }
+		s.front, s.back = slices.DeleteFunc(s.front, keep), slices.DeleteFunc(s.back, keep)
+	case shiftEffect:
+		switch {
+		case len(s.front) > 0:
+			s.front = s.front[1:]
+		case s.whole && len(s.back) > 0:
+			s.back = s.back[1:]
+		case !s.whole:
+			s.unknown(where + ": it removes an entry of a default the loader does not read")
+		}
+	case popEffect:
+		switch {
+		case len(s.back) > 0:
+			s.back = s.back[:len(s.back)-1]
+		case s.whole && len(s.front) > 0:
+			s.front = s.front[:len(s.front)-1]
+		case !s.whole:
+			s.unknown(where + ": it removes an entry of a default the loader does not read")
+		}
+	}
 }
 
 // hasPackage is whether the file puts anything in package pkg before byte pos: a token in force there or a sub named
@@ -403,7 +471,7 @@ func (st *statements) packageFacts(pkg string, pos int) *Facts {
 		}
 		if t.kind == lexer.Variable && exportVar(t.text, p) == pkg ||
 			t.text == "*" && (p == pkg && (toks[k+1].text == "{" || k+2 < len(toks) && toks[k+2].text == "=") ||
-				toks[k+1].kind == lexer.Word && strings.HasPrefix(toks[k+1].text, pkg+"::")) {
+				toks[k+1].kind == lexer.Word && strings.HasPrefix(strings.ReplaceAll(toks[k+1].text, "'", "::"), pkg+"::")) {
 			facts.Dynamic = true
 		}
 	}
@@ -416,7 +484,8 @@ func (st *statements) packageFacts(pkg string, pos int) *Facts {
 // exportVar is the package whose export list or @ISA a variable token names, in any sigil (`@EXPORT`, `$EXPORT_TAGS`,
 // `@M::ISA`), unqualified in the package in force (pkg); "" for any other variable.
 func exportVar(text, pkg string) string {
-	name := strings.TrimLeft(text, "$@%")
+	// perl 5.42.0's default apostrophe_as_package_separator reads `M'EXPORT` as M::EXPORT
+	name := strings.ReplaceAll(strings.TrimLeft(text, "$@%"), "'", "::")
 	if i := strings.LastIndex(name, "::"); i >= 0 {
 		pkg, name = name[:i], name[i+2:]
 		if pkg == "" {

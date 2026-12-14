@@ -288,10 +288,11 @@ func TestLoadINCWriteExportListMentionIsGap(t *testing.T) {
 			t.Errorf("%q: error %+v, unread %+v, decls %+v; want M a gap", src, res.Error, res.Unread, res.Decls)
 		}
 	}
-	// another package's export list is not M's
+	// another package's export list is not M's: the push is an unknown write to N, the block's own gap (amendment
+	// §3.3), and M stays static
 	src := "package M;\nsub f ($) { 1 }\npackage N;\nBEGIN { push @EXPORT, 'g'; push @N::EXPORT, 'g'; $INC{'M.pm'} = 1 }\npackage main;\nuse M;\n"
-	if res := LoadINC([]byte(src), inc); res.Error != nil || len(res.Unread) != 0 {
-		t.Errorf("N's export list: error %+v, unread %+v; want M static", res.Error, res.Unread)
+	if res := LoadINC([]byte(src), inc); res.Error != nil || len(unread(res, "M")) != 0 || len(unread(res, "BEGIN")) == 0 {
+		t.Errorf("N's export list: error %+v, unread %+v; want M static and the push a gap", res.Error, res.Unread)
 	}
 }
 
@@ -335,5 +336,83 @@ func TestLoadCantLocateOldPackageSeparator(t *testing.T) {
 	want := "Can't locate Q/R.pm in @INC (you may need to install the Q::R module) (@INC entries checked: /d)"
 	if res.Error == nil || res.Error.Message != want {
 		t.Errorf("error %+v, want %q", res.Error, want)
+	}
+}
+
+// TestLoaderOldSeparatorGlobIsDynamic: a BEGIN block naming a same-file %INC package's import or export list with the
+// old separator, `*M'import` or `*M'EXPORT`, before `use M` makes M dynamic, as `*M::import` does: perl 5.42.0's
+// default apostrophe_as_package_separator reads `M'x` as M::x. On 5.42.0, `perl -MO=Deparse,-p -e 'package M; sub f
+// ($) { 1 } package main; BEGIN { *M'EXPORT = ["f"]; @M::ISA = ("Exporter"); require Exporter; $INC{"M.pm"} = 1 } use
+// M; $y = f 1, 2;'` reads `(($y = f(1)), '???')`, f imported with its prototype.
+func TestLoaderOldSeparatorGlobIsDynamic(t *testing.T) {
+	inc := known(t.TempDir())
+	for _, w := range []string{"*M'EXPORT = ['f']", "*M'import = sub { 1 }", "push @M'EXPORT, 'f'"} {
+		src := "package M;\nsub f ($) { 1 }\npackage main;\nBEGIN { " + w + "; $INC{'M.pm'} = 1 }\nuse M;\n"
+		res := LoadINC([]byte(src), inc)
+		if u := unread(res, "M"); res.Error != nil || len(u) != 1 || !strings.Contains(u[0].Reason, "may define") {
+			t.Errorf("%q: error %+v, unread %+v; want M dynamic, a gap at the use", w, res.Error, res.Unread)
+		}
+	}
+}
+
+// TestLoaderINCEditsFollowPerl: push, shift, pop, `@INC = LIST` and `no lib` edit @INC as perl does, each where its
+// statement compiles. perl 5.42.0: `perl -I/a -I/b -e 'BEGIN { shift @INC; push @INC, "/z" } no lib "/b"; print
+// "@INC"'` prints perl's default followed by /z. Each directory holds an M.pm exporting a sub named after it.
+func TestLoaderINCEditsFollowPerl(t *testing.T) {
+	dirs := map[string]string{}
+	for _, n := range []string{"a", "b", "z", "d", "s"} {
+		dirs[n] = modules(t, map[string]string{"M.pm": exporter(n)})
+	}
+	inc := INC{Include: []string{dirs["a"], dirs["b"]}, Default: []string{dirs["d"]}, Known: true}
+	for src, want := range map[string]string{
+		"BEGIN { shift @INC; push @INC, '" + dirs["z"] + "' }\nno lib '" + dirs["b"] + "';\nuse M;\n": "d",
+		"BEGIN { shift @INC; shift @INC; shift @INC; push @INC, '" + dirs["z"] + "' }\nuse M;\n":      "z",
+		"BEGIN { @INC = ('" + dirs["s"] + "', '" + dirs["a"] + "') }\nuse M;\n":                       "s",
+		"BEGIN { pop @INC; pop @INC; pop @INC; }\nuse M;\n":                                           "",
+		"BEGIN { push(@INC, '" + dirs["z"] + "'); unshift @INC, '" + dirs["s"] + "' }\nuse M;\n":      "s",
+	} {
+		res := LoadINC([]byte(src), inc)
+		switch got := from(res); {
+		case want == "" && (res.Error == nil || res.Error.Module != "M"):
+			t.Errorf("%q: error %+v, decls %+v; want Can't locate M, @INC emptied", src, res.Error, res.Decls)
+		case want != "" && got != want:
+			t.Errorf("%q: M from %q, want %q; unread %+v, error %+v", src, got, want, res.Unread, res.Error)
+		}
+	}
+	// use M before the edit sees @INC as it was
+	if res := LoadINC([]byte("use M;\nBEGIN { shift @INC }\n"), inc); from(res) != "a" {
+		t.Errorf("use before the edit: M from %q, want a", from(res))
+	}
+}
+
+// TestLoaderNoMissingModuleCantLocate: `no M` loads M as `use M` does, so with the whole @INC known a module not
+// found is perl's Can't locate at the `no`. perl 5.42.0: `perl -e 'no Missing::Module;'` dies `Can't locate
+// Missing/Module.pm in @INC (you may need to install the Missing::Module module) (@INC entries checked: ...)`.
+func TestLoaderNoMissingModuleCantLocate(t *testing.T) {
+	src := "use strict;\nno Missing::Module;\n"
+	res := LoadINC([]byte(src), known(t.TempDir()))
+	if res.Error == nil || res.Error.Module != "Missing::Module" || res.Error.Line != 2 || !strings.HasPrefix(res.Error.Message, "Can't locate Missing/Module.pm") {
+		t.Errorf("error %+v, want Can't locate Missing::Module at line 2", res.Error)
+	}
+}
+
+// TestLoaderUnknownINCWriteSuspendsCantLocate: after an unknown write that may reach @INC or %INC, or a write to
+// CORE::GLOBAL::require the loader does not read, a module not found is a loader gap at its use, never Can't locate
+// (amendment §3.3), since the write may have made it locatable. perl 5.42.0: `perl -e 'BEGIN { *CORE::GLOBAL::require
+// = sub {1} } use Nonexistent; print "ok\n"'` prints ok.
+func TestLoaderUnknownINCWriteSuspendsCantLocate(t *testing.T) {
+	for _, src := range []string{
+		"BEGIN { eval q{unshift @INC, 'lib'} }\nuse Foo;\n",
+		"BEGIN { *CORE::GLOBAL::require = sub {1} }\nuse Nonexistent;\n",
+		"BEGIN { frob() }\nuse Foo;\n",
+	} {
+		res := LoadINC([]byte(src), known(t.TempDir()))
+		var gap bool
+		for _, u := range res.Unread {
+			gap = gap || u.Pos == len(src)-1 && strings.Contains(u.Reason, "not found")
+		}
+		if res.Error != nil || !gap {
+			t.Errorf("%q: error %+v, unread %+v; want a gap at the use and no Can't locate", src, res.Error, res.Unread)
+		}
 	}
 }

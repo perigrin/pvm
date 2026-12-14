@@ -341,7 +341,8 @@ func TestLoaderRecordsPositionAndPackage(t *testing.T) {
 
 // TestLoaderUnreadImportIsUnknown: an import whose exports were not read (its module not found, refused by the
 // chart, opaque, dynamic, or C with no prototype for the name) is recorded unread with a reason, and never declares a
-// name with no prototype.
+// name with no prototype. Opaque's call at its top level is also an unknown write, whose definition gap stands beside
+// the computed export list (amendment §3.3).
 func TestLoaderUnreadImportIsUnknown(t *testing.T) {
 	dir := modules(t, map[string]string{
 		"Refused.pm": "package Refused;\nour @EXPORT = qw(r);\nsub r { 1 \n1;\n",
@@ -357,7 +358,9 @@ func TestLoaderUnreadImportIsUnknown(t *testing.T) {
 		{"Dynamic", "", "may define"},
 		{"XS", "x", "loads C"},
 	} {
-		u := unread(res, c.module)
+		u := slices.DeleteFunc(unread(res, c.module), func(u Unread) bool {
+			return strings.Contains(u.Reason, "may define a sub that is not read: line 3: a call to compute")
+		})
 		if len(u) != 1 || u[0].Name != c.name || !strings.Contains(u[0].Reason, c.reason) {
 			t.Errorf("%s: unread %+v, want one for %q saying %q", c.module, u, c.name, c.reason)
 		}
@@ -584,5 +587,34 @@ func TestLoaderReadsLibopsFixture(t *testing.T) {
 	}
 	if len(got) != len(wants) {
 		t.Errorf("%d operators brought in, want the fixture's %d", len(got), len(wants))
+	}
+}
+
+// TestLoaderGapDiagnosticAtUse: a name a module may export through a write the loader does not read is undetectable,
+// so it is never declared: the use is a loader gap naming the write, at the use (amendment §3.3), and the module's
+// "does not export" diagnostic gives way to it (§3.4). perl 5.42.0, M.pm with `our @EXPORT_OK = qw(a)` and `eval
+// q{push @EXPORT_OK, "b"}` at its top level, `sub b ($) {1}`: `perl -I. -MO=Deparse,-p -e 'use M qw(b); $y = b 1,
+// 2;'` reads `&b(1)`, b exported.
+func TestLoaderGapDiagnosticAtUse(t *testing.T) {
+	for name, body := range map[string]string{
+		"top level": "eval q{push @EXPORT_OK, 'b'};\n",
+		"BEGIN":     "BEGIN { eval q{push @EXPORT_OK, 'b'} }\n",
+	} {
+		dir := modules(t, map[string]string{"M.pm": "package M;\nuse Exporter 'import';\nour @EXPORT_OK = qw(a);\nsub a { 1 }\nsub b ($) { 1 }\n" + body + "1;\n"})
+		src := "use M qw(b);\n"
+		res := Load([]byte(src), dir)
+		if len(decls(res, "b")) != 0 {
+			t.Errorf("%s: b declared %+v, want it undetectable and absent", name, decls(res, "b"))
+		}
+		var gap bool
+		for _, u := range res.Unread {
+			if strings.Contains(u.Reason, "does not export") {
+				t.Errorf("%s: %+v, want no 'does not export' diagnostic", name, u)
+			}
+			gap = gap || u.Module == "M" && u.Pos == len(src)-1 && strings.Contains(u.Reason, "a string eval")
+		}
+		if !gap {
+			t.Errorf("%s: unread %+v, want a gap at the use naming the string eval", name, res.Unread)
+		}
 	}
 }

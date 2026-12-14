@@ -39,10 +39,12 @@ type use struct {
 	importer        *statements
 	// top is a loaded module's top-level call, whose hints tagTop reads, so it applies none
 	top bool
+	// no is a `no` statement: it loads the module as `use` does and calls its unimport, importing nothing
+	no bool
 }
 
-// scan lexes src and finds its `use` statements: the word `use` followed by a module name, a version or a v-string,
-// as RD's parseUse and lex.Map read one. `no` imports nothing and is not one.
+// scan lexes src and finds its `use` and `no` statements: the word `use` or `no` followed by a module name, a version
+// or a v-string, as RD's parseUse and lex.Map read one.
 func scan(src []byte) *file {
 	f := &file{src: src}
 	for _, t := range lexer.Tokenize(src) {
@@ -53,7 +55,7 @@ func scan(src []byte) *file {
 	}
 	pkgs := f.packages()
 	for k, t := range f.toks {
-		if t.kind != lexer.Word || t.text != "use" || k+1 >= len(f.toks) {
+		if t.kind != lexer.Word || t.text != "use" && t.text != "no" || k+1 >= len(f.toks) {
 			continue
 		}
 		if k > 0 && (f.toks[k-1].text == "->" || f.toks[k-1].text == "sub") {
@@ -70,7 +72,7 @@ func scan(src []byte) *file {
 
 // use reads the `use` statement whose word is token k.
 func (f *file) use(k int, pkgs []string) use {
-	u := use{at: k}
+	u := use{at: k, no: f.toks[k].text == "no"}
 	j := k + 1
 	if t := f.toks[j]; t.kind == lexer.Word {
 		// `'` is the old package separator: perl 5.42.0 locates `use Q'R` as Q/R.pm, the Q::R module
