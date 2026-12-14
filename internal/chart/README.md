@@ -173,6 +173,10 @@ The shared packed forest and everything after recognition.
 - `forest.go`: `Parse`, `ParseWith`, `Build` and `ChartRefusal`. A node is a
   symbol or rule position over a span of lattice nodes; nothing is added to an
   Earley item. `(*Forest).Derivations` enumerates trees up to a limit.
+  `Parse`'s forest carries each token's byte span in the source,
+  `Forest.Spans`, one per lattice edge: a leaf from node k spans
+  `Spans[k]`, its first byte to the byte past its last, trivia and heredoc
+  bodies outside it.
 - `resolve.go`: `Narrow`, `Resolve` and `LibraryOperators`. A word whose token
   admits a call reading is scope's: resolve keeps the readings toke.c's
   `yyl_just_a_word` and `intuit_method` give it under the declarations in
