@@ -165,9 +165,10 @@ sub import :hint('feature say') :hint('no strict refs') :hint('-signatures => fe
 ```
 
 `'no PRAGMA ...'` is an `unimport`, and `'FLAG => ...'` a call the `import`
-makes only when its use list carries FLAG. A `.tpm` governs where present: the
-loader reads no hint from the module's source, so a declared `import` with no
-`:hint` states that it sets none. Another core pragma whose `import` sets
+makes only when its use list carries FLAG; a quoted flag loses its quotes. A
+`.tpm` governs where present: the loader reads no hint from the module's
+source, so a declared `import` with `:hint` lines states exactly those.
+Another core pragma whose `import` sets
 hints (`utf8`, `integer`, `re` and the like) may be named too: the loader tags
 none of its hints, so the `use` records it as a loader gap rather than an
 absence. Measure each with perl first, for example
@@ -175,7 +176,15 @@ absence. Measure each with perl first, for example
 
 RD (`internal/parse`'s declaration reader) does not read `:hint` and refuses a
 file that carries it, and the design forbids adapting RD, so no shipped `.tpm`
-carries `:hint` until RD retires.
+carries `:hint` until RD retires. Until then a `.tpm` with no `:hint` — a
+declared `import` without one, or no declared `import` at all — states
+nothing about hints: a `use` that calls its `import` records a loader gap,
+taken as absent, rather than reading it as setting none. The `:hint` lines
+(Moose's and Moose::Role's strict and warnings, Mojolicious::Lite's strict,
+warnings, utf8 and feature bundle among them) are added at the cut-over, when
+RD is gone. This is perigrin's ruling "Hints a shipped `.tpm` cannot yet
+carry" (2026-12-14), recorded in `docs/assessments/chart-precedence-v2/rulings.md`:
+"Gap until RD retires (Recommended)".
 
 ## Holding it to perl
 

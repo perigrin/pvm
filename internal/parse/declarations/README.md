@@ -28,7 +28,10 @@ sub carp  :export (List[Str|Boolean|DualVar|Ref] @message) Boolean;
   `:hint('-signatures => feature signatures')` is made only when the use
   list carries `-signatures`. The pragmas tagged are `feature`, `strict`
   and `warnings`; another core hint pragma is a loader gap. RD refuses
-  `:hint`, so no file here carries it until RD retires.
+  `:hint`, so no file here carries it until RD retires, and until then a
+  `use` of any module here records a loader gap for its hints rather than
+  reading them as none (perigrin's ruling "Hints a shipped `.tpm` cannot yet
+  carry", 2026-12-14).
 - `:prototype(...)` gives the prototype perl reports.
 - The signature gives each parameter's type, and the type after it is the
   return type. `None` means the sub never returns.
