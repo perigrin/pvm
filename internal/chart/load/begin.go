@@ -95,7 +95,7 @@ func (s *session) loadFile(b *File) *Result {
 		s.res = &Result{Loaded: s.res.Loaded, Error: err}
 		return s.res
 	}
-	s.res.Decls, s.res.Hints, s.res.Operators, s.res.Unread = sc.decls, sc.hints, sc.ops, sc.unread
+	s.res.Decls, s.res.Defined, s.res.Hints, s.res.Operators, s.res.Unread = sc.decls, sc.defined, sc.hints, sc.ops, sc.unread
 	for _, blk := range st.begins {
 		if len(blk.skip) > 0 {
 			s.res.Skipped = append(s.res.Skipped, Skipped{Line: blk.line, Pos: blk.end, Package: blk.pkg, Reason: strings.Join(blk.skip, "; ")})
@@ -126,8 +126,9 @@ const (
 )
 
 // effect is one statement's effect: the file a require reads or a %INC write names, the class and list an import gives
-// or the list an unshift puts on @INC, or the name a glob assignment declares and the sub it aliases ("" for none
-// read), "-" for a variable's reference. why is what makes a %INC write or an unshift not computed.
+// or the list an unshift puts on @INC, or the name a glob assignment declares, in package pkg, and the sub it aliases
+// ("" for none read), "-" for a variable's reference, anonSub for `sub {...}`. why is what makes a %INC write or an
+// unshift not computed.
 type effect struct {
 	why          string
 	kind         effectKind
@@ -137,8 +138,12 @@ type effect struct {
 	listGiven    bool
 	method       string // an import's: "import" or "unimport"
 	name, target string
+	pkg          string
 	end          int // the byte its statement ends at, for a loaded file's top level
 }
+
+// anonSub is a glob assignment's target where it is `sub {...}`, a sub with no prototype.
+const anonSub = "{}"
 
 // beginBlock is one BEGIN block: its first token's index among the scanner's tokens, the byte after its }, its line,
 // the package in force, the effects read in order and why any were not.
@@ -150,14 +155,16 @@ type beginBlock struct {
 }
 
 // statements are a file's use statements (the scanner's, as the forest holds them), its BEGIN blocks, its named subs
-// with their positions, for a glob alias's target, and its top-level effects.
+// with their positions, for a glob alias's target, and its top-level effects, with why a glob assignment among them
+// was not read (topSkip).
 type statements struct {
-	f      *file
-	b      *File
-	sr     *stmtReader
-	begins []beginBlock
-	subs   []fileSub
-	top    []effect
+	f       *file
+	b       *File
+	sr      *stmtReader
+	begins  []beginBlock
+	subs    []fileSub
+	top     []effect
+	topSkip []string
 }
 
 // fileSub is a named sub the file declares: its qualified name, prototype, the byte its statement starts at and its
@@ -229,7 +236,7 @@ func (b *File) statements(f *file, loaded bool) *statements {
 	})
 	slices.SortFunc(st.subs, func(a, c fileSub) int { return a.at - c.at })
 
-	sr := &stmtReader{r: r, barestmt: barestmt, kinds: map[int32]string{}}
+	sr := &stmtReader{r: r, barestmt: barestmt, kinds: map[int32]string{}, pkgAt: pkgAt}
 	st.sr = sr
 	for _, name := range []string{"bare_statement_block", "bare_statement_expression", "bare_statement_package_definition",
 		"bare_statement_sub_traditional", "bare_statement_sub_signature", "bare_statement_utilize", "bare_statement_null",
@@ -259,7 +266,7 @@ func (b *File) statements(f *file, loaded bool) *statements {
 		st.begins = append(st.begins, blk)
 	}
 	if loaded {
-		st.top, _ = sr.read(fo.Root, false)
+		st.top, st.topSkip = sr.read(fo.Root, false)
 	}
 	return st
 }
@@ -290,11 +297,12 @@ type stmtReader struct {
 	r        *forestReader
 	barestmt int32
 	kinds    map[int32]string
+	pkgAt    func(k int) string
 }
 
 // read is the effects of the statements under node n, in source order, and why any were not read. In a BEGIN block
-// (begin) a statement that may define names unread is a reason; at a loaded file's top level it is passed over, and
-// glob assignments are readForest's.
+// (begin) a statement that may define names unread is a reason; at a loaded file's top level only a glob assignment
+// not read is, and the rest are passed over.
 func (sr *stmtReader) read(n int32, begin bool) (effects []effect, skip []string) {
 	fo := sr.r.f
 	sure := certain(fo, n, func(m int32) bool { return fo.Nodes[m].Sym == sr.barestmt && sr.r.hasEffectHead(int(fo.Nodes[m].From)) })
@@ -307,14 +315,15 @@ func (sr *stmtReader) read(n int32, begin bool) (effects []effect, skip []string
 			effects, skip = append(effects, es...), append(skip, ws...)
 			continue
 		}
+		glob := e != nil && e.kind == globEffect || strings.Contains(why, globAssignment)
 		if why == "" && e != nil && !sure[span(fo, m)] {
 			why = "line " + strconv.Itoa(sr.r.line(int(fo.Nodes[m].From))) + " reads more than one way"
 			e = nil
 		}
-		if why != "" && begin {
+		if why != "" && (begin || glob) {
 			skip = append(skip, why)
 		}
-		if e != nil && (begin || e.kind != globEffect) {
+		if e != nil {
 			effects = append(effects, *e)
 		}
 	}
@@ -384,7 +393,23 @@ func (sr *stmtReader) statement(m int32, begin bool) (e *effect, why string, inn
 	if what := r.mayDefine(from, to); what != "" {
 		return nil, "line " + line + ": " + what + " under " + r.text(from), -1
 	}
+	if !begin && r.assignsGlob(from, to) {
+		return nil, "line " + line + ": " + globAssignment + " under " + r.text(from), -1
+	}
 	return nil, "", -1
+}
+
+// globAssignment names a literal glob assignment in a reason a statement was not read.
+const globAssignment = "a glob assignment"
+
+// assignsGlob is whether tokens from to to hold a literal glob assignment, `*name = ...`.
+func (r *forestReader) assignsGlob(from, to int) bool {
+	for k := from; k+2 < to; k++ {
+		if r.text(k) == "*" && r.tok(k+1).Kind == lexer.Word && r.text(k+2) == "=" {
+			return true
+		}
+	}
+	return false
 }
 
 // expression reads an expression statement over tokens from to to.
@@ -418,8 +443,8 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 		}
 		switch arg.Kind {
 		case lexer.Word:
-			if begin && !tpm.Pragmas[r.text(from+1)] {
-				// require MODULE imports nothing, but loading it runs its top level's hint calls
+			if !tpm.Pragmas[r.text(from+1)] {
+				// require MODULE imports nothing, but loading it runs its top level, its hint calls and definitions
 				return &effect{kind: loadEffect, class: r.text(from + 1), end: end}, "", -1
 			}
 			return nil, "", -1
@@ -471,13 +496,15 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 		return e, "", -1
 	case head == "*" && from+2 < to && r.tok(from+1).Kind == lexer.Word && r.text(from+2) == "=":
 		if guarded != "" {
-			return nil, at("a glob assignment guarded by " + guarded), -1
+			return nil, at(globAssignment + " guarded by " + guarded), -1
 		}
-		e := &effect{kind: globEffect, name: r.text(from + 1), end: end}
+		e := &effect{kind: globEffect, name: r.text(from + 1), pkg: sr.pkgAt(from), end: end}
 		rhs := r.toks(from+3, to)
 		switch {
 		case isVariableRef(rhs):
 			e.target = "-"
+		case len(rhs) > 2 && rhs[0].text == "sub" && rhs[1].text == "{" && matched(rhs[1:]):
+			e.target = anonSub
 		case len(rhs) == 3 && rhs[0].text == "\\" && rhs[1].text == "&" && rhs[2].kind == lexer.Word,
 			len(rhs) == 2 && rhs[0].text == "*" && rhs[1].kind == lexer.Word:
 			e.target = rhs[len(rhs)-1].text
@@ -519,6 +546,9 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 	}
 	if what := r.mayDefine(from, to); what != "" {
 		return nil, at(what), -1
+	}
+	if !begin && r.assignsGlob(from, to) {
+		return nil, at(globAssignment + " not its statement's own"), -1
 	}
 	return nil, "", -1
 }
@@ -605,6 +635,7 @@ func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module st
 		case loadEffect:
 			if m := s.module(e.class); m.facts != nil && m.compiling == nil {
 				s.loaded(sc, m, use{module: e.class, end: blk.end, pkg: blk.pkg})
+				s.define(sc, m, use{module: e.class, end: blk.end, pkg: blk.pkg})
 			}
 		case incEffect:
 			switch {
@@ -672,7 +703,9 @@ func (s *session) glob(sc *fileScope, st *statements, e effect, blk beginBlock) 
 		return
 	}
 	d := Decl{Name: e.name, Module: "BEGIN", Pos: blk.end, Package: blk.pkg}
-	if e.target != "" {
+	if e.target == anonSub {
+		d.PrototypeKnown = true
+	} else if e.target != "" {
 		d.Prototype, d.PrototypeKnown = s.prototypeOf(sc, st, e.target, blk)
 	}
 	sc.decls = append(sc.decls, d)
@@ -791,8 +824,9 @@ func truth(it item) string {
 // topLevel adds to a loaded file's facts what its BEGIN blocks' requires and its own top-level requires and imports
 // define (residual A12 = D19): they have run by the end of the statement that loads it. A sub the file declares after
 // a BEGIN block keeps its own prototype over one the block's require gave, as perl 5.42.0's later definition wins.
-// What any of them leaves unread, and a BEGIN block skipped, makes it dynamic.
-func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) {
+// What any of them leaves unread, and a BEGIN block skipped, makes it dynamic. A module its top level requires is loaded,
+// and what it defines is the scope's this returns.
+func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *fileScope {
 	set := func(decls []Decl, begin bool) {
 		for _, d := range decls {
 			switch {
@@ -815,12 +849,20 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) {
 			s.require(sc, eff.path, eff.end, pkg)
 		case importEffect:
 			s.use(sc, use{module: eff.class, list: eff.list, listGiven: eff.listGiven, method: eff.method, end: eff.end, pkg: pkg, top: true})
+		case loadEffect:
+			if m := s.module(eff.class); m.facts != nil && m.compiling == nil {
+				// its definitions' gaps are the module's, not unread imports making it dynamic
+				ds := &fileScope{}
+				s.define(ds, m, use{module: eff.class, end: eff.end, pkg: pkg})
+				sc.defined, sc.defGaps = append(sc.defined, ds.defined...), append(sc.defGaps, ds.defGaps...)
+			}
 		}
 	}
 	set(sc.decls, false)
 	if len(sc.unread) > 0 {
 		facts.Dynamic = true
 	}
+	return sc
 }
 
 // declaredAfter is whether the file declares a sub of d's name, in d's package, after d's position.

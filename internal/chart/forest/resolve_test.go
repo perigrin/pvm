@@ -418,6 +418,26 @@ func TestResolveQualifiedCallBeforeUse(t *testing.T) {
 	}
 }
 
+// TestResolveDefinitionNotBeforeUse: a sub a module defines (load.Result.Defined) applies from the end of the use that
+// loads it, never before, so `Foo::Bar->new; use M;` keeps the class reading as a qualified name nothing declares
+// does. perl 5.42.0, M defining `sub Foo::Bar`: `perl -I. -MO=Deparse -e 'Foo::Bar->new; use M; Foo::Bar->new;'`
+// prints `'Foo::Bar'->new;` before the use and `Foo::Bar()->new;` after it.
+func TestResolveDefinitionNotBeforeUse(t *testing.T) {
+	tab := committedTables(t)
+	const before = "Foo::Bar->new; use M;"
+	f, _ := Parse(tab, []byte(before), positional(t, before, at{"Foo::Bar", "", "use M;", "main", false}))
+	none, _ := Parse(tab, []byte(before), Scope{})
+	if f == nil || none == nil || dump(f) != dump(none) {
+		t.Errorf("%q: the definition after it decided the qualified name", before)
+	}
+	const after = "use M; Foo::Bar->new;"
+	g, _ := Parse(tab, []byte(after), positional(t, after, at{"Foo::Bar", "", "use M;", "main", false}))
+	unscoped, _ := Parse(tab, []byte(after), Scope{})
+	if g == nil || unscoped == nil || dump(g) == dump(unscoped) {
+		t.Errorf("%q: the definition before it did not decide the qualified name; the row above would pin nothing", after)
+	}
+}
+
 // TestResolveKeepsKeyDecidedWords: a word whose readings its key already decided (after ->, in a hash subscript,
 // before =>) is not collapsed, a declaration of that name or not: Parse's forest is Build's. The name is declared by
 // an import, since resolve decides a sub statement's own readings by the signatures feature.
