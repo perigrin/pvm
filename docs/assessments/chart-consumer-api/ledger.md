@@ -259,3 +259,27 @@ perigrin authorised a second confirmation round ("Yes"). All ten resumed. A, C, 
 | I-R10 | I | Detecting hints set inside a `BEGIN` block is new loader work. | A's refinement (size it) |
 | J-R18 | J | "A string `eval` or `BEGIN` block" vs the run-time `eval` sentence. | answered at 7034dc0d |
 | L-R3 | L | Subs from `require`, `do FILE` or a `BEGIN` glob. | A's refinement |
+
+## Round 11, third confirmation (read `git diff e3dd4f0a 7034dc0d`; C read to d261df6d; answered at d261df6d)
+
+All ten resumed. A, C, F, G, H, I, J and K recommended accept; L and P recommended modify.
+
+**Released in round 11:** F24 (F), H4 (H), I3 (I), J12 (J), P25 (P), R10 (A), N20 (C).
+
+| id | raiser(s) | section | finding | answer | status |
+|---|---|---|---|---|---|
+| P27 / L3 | P, L (also K's K-R12) | §5.2a | The `@INC` order put `psc`'s roots before `use lib` and `BEGIN { unshift @INC }`; perl prepends them, so with a module in two places the loader would read a copy perl never loads. | At d261df6d: in-file additions first, most recent first, then `psc`'s roots, then the default (on 5.42.0 the cited probe prints `/s /u /i /p5`). The orchestrator's fix, applying "Invocation's @INC" as perl orders it. | released round 12 |
+
+## Round 12, confirmation of d261df6d (P and L)
+
+P and L released P27 and L3 and accept. With C's round-11 accept on d261df6d, all ten participants accept and none holds a blocking finding: **fixed point at round 12**, past the bound of 8 with perigrin's authorisation for each extra round.
+
+| id | raiser | residual | goes to |
+|---|---|---|---|
+| R-P28, F27, G11-R1, K-R11, L-R8 | P, F, G, K, L | `foo $x` compiles undeclared only while `indirect` is on. | answered at d261df6d |
+| R-P29, G11-R2, L-R9, R11-b, J-R20 | P, G, L, C, J | The file's directory and the project's `lib` are `psc`'s roots, not perl's; `psc` can find a module perl cannot. Within the "Invocation's @INC" ruling as offered; define "project"; an `@INC` code hook is a loader gap. | A's refinement; perigrin if he meant otherwise |
+| L-R10 | L | ".tpm locates" is a ruled exception to "what does perl do?"; record it so it is not graded as a miss. | A's refinement |
+| R11-a, R11-c | C | `psc` has no `-I` flag or project-lib root today; the project's `lib` should precede `PERL5LIB` as `-Ilib` would. | A's refinement |
+| H-R15, J-R19 | H, J | Count `use lib` arguments the loader cannot compute in chalk and T1; relative `use lib` resolves against the invocation's cwd, so measure chalk from its root. | A's start |
+| I-R11 | I | With no perl resolved, `strict` and `warnings` have no `.tpm`; say natively detected pragmas count as located, or ship stubs. | A's refinement |
+| L-R11 | L | `no lib`, `shift @INC`, `push @INC` follow perl, or are a loader gap. | A's refinement |
