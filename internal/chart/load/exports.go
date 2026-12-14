@@ -590,7 +590,7 @@ func (s *session) use(sc *fileScope, u use) {
 
 // useSubs is `use subs LIST` as perl 5.42.0's subs.pm 1.04 runs it, natively: each name is assigned
 // `*{"${callpack}::$sym"} = \&{"${callpack}::$sym"}`, an imported sub in the package in force from the end of the use,
-// a qualified name prefixed all the same, with the prototype a sub of that name already has, or none. subs.pm has no
+// a qualified name (by :: or ') prefixed all the same, with the prototype a sub of that name already has, or none. subs.pm has no
 // unimport, so `no subs` declares nothing; a list the loader cannot compute is a gap at the use.
 func useSubs(sc *fileScope, u use) {
 	if u.no || !u.listGiven || isEmptyList(u.list, true) {
@@ -602,6 +602,8 @@ func useSubs(sc *fileScope, u use) {
 		return
 	}
 	for _, sym := range names {
+		// ' separates packages in the symbolic reference, in subs.pm's own scope whatever feature the caller has off
+		sym = strings.ReplaceAll(sym, "'", "::")
 		name := sym
 		if strings.Contains(sym, "::") {
 			name = u.pkg + "::" + sym

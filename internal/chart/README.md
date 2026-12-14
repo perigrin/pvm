@@ -308,7 +308,10 @@ qw(foo); foo 1, 2;` deparses as `foo(1, 2)`; `foo 1, 2; use subs qw(foo);` is
 1, 2;` deparses as `&foo(1), '???'`. It is the package's glob, so it outlasts
 the block it is in and is not seen from another package. A qualified name is
 prefixed by the package in force all the same: `use subs 'Foo::bar'` in
-package `P` declares `P::Foo::bar`. A list the loader cannot compute is a
+package `P` declares `P::Foo::bar`. A `'` separates packages there as `::`
+does, inside `subs.pm`'s own scope whatever the caller's features: on 5.42.0,
+`use subs "Foo'bar"; package Foo; bar 1, 2;` compiles, under `no feature
+"apostrophe_as_package_separator"` too. A list the loader cannot compute is a
 loader gap at the `use`, declaring nothing, and `no subs` declares nothing,
 since `subs` has no `unimport`.
 

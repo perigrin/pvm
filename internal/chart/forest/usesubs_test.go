@@ -66,6 +66,8 @@ func TestResolveUseSubsPackageScopedNotBlockScoped(t *testing.T) {
 		"use subs qw(foo); package Q; main::foo 1, 2;":                true,
 		"package P; use subs qw(Foo::bar); package P::Foo; bar 1, 2;": true,
 		"package P; use subs qw(Foo::bar); package Foo; bar 1, 2;":    false,
+		`use subs "Foo'bar"; package Foo; bar 1, 2;`:                  true,
+		`use subs "Foo'bar"; bar 1, 2;`:                               false,
 		"package P; { use subs qw(foo); } foo 1, 2;":                  true,
 	})
 }

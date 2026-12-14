@@ -720,4 +720,12 @@ func TestLoaderUseSubsQualifiedName(t *testing.T) {
 	if len(decls(res, "Foo::bar")) != 0 {
 		t.Errorf("declarations %+v, want no Foo::bar", res.Decls)
 	}
+	// ' is a package separator to the symbolic reference subs.pm makes, in its own scope, so even under `no feature
+	// "apostrophe_as_package_separator"` on 5.42.0, `use subs "Foo'bar"; package Foo; bar 1, 2;` compiles.
+	for _, src := range []string{"use subs \"Foo'bar\";\n", "no feature 'apostrophe_as_package_separator';\nuse subs \"Foo'bar\";\n"} {
+		res := Load([]byte(src))
+		if d := only(t, res, "main::Foo::bar"); d.Package != "main" || !d.PrototypeKnown || d.Prototype != "" {
+			t.Errorf("%q: main::Foo::bar %+v, want declared with no prototype from package main", src, d)
+		}
+	}
 }
