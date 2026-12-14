@@ -1,6 +1,6 @@
 # Consumer-API amendment: compile-time code the loader does not evaluate
 
-**Status:** proposed, 2026-12-14, revision 6. Revision 2 (`c47575d4`) was assessed in round 1, revision 3 (`104d1300`) in round 2 and revision 4 (`f2e62769`) in round 3 and revision 5 (`9e747318`) in round 4 (minute: `docs/assessments/chart-compile-time-state.md`). After round 1, perigrin ruled the direction: "Rule now, model later (Recommended)". Revisions 3 to 6 answer the blocking findings of rounds 1 to 4 under that ruling; the ledger maps each finding to its answer.
+**Status:** proposed, 2026-12-14, revision 7. Revision 2 (`c47575d4`) was assessed in round 1, revision 3 (`104d1300`) in round 2 and revision 4 (`f2e62769`) in round 3, revision 5 (`9e747318`) in round 4 and revision 6 (`d4a3d190`) in round 5 (minute: `docs/assessments/chart-compile-time-state.md`). After round 1, perigrin ruled the direction: "Rule now, model later (Recommended)". Revisions 3 to 7 answer the blocking findings of rounds 1 to 5 under that ruling; the ledger maps each finding to its answer.
 
 **Amends:** `2026-12-13-chart-consumer-api-design.md`, accepted at `d261df6d`. Only §5.2a changes. It gains the rule in §3.1 and the open or closed status of a package in §3.2. The section, `Facts` and every goal row are otherwise unchanged. Detection does change, and §3.4 says how.
 
@@ -69,11 +69,17 @@ A test-only check comparing the loader with perl over T1 and chalk was offered a
 ### 3.1 The rule
 
 **Compile-time code** is any code perl runs while compiling the file. The lists below name the cases known so far; they are not exhaustive, and a case they miss is still compile-time code. It includes:
-- a `BEGIN` or `UNITCHECK` block's body;
+- a `BEGIN` block's body;
+- a `UNITCHECK` block's body in a module, which runs when that module's compilation ends, before the `use` that loaded it returns. A `UNITCHECK` in the analysed file runs only after the whole file is compiled, so it is not compile-time code for the file's own parse: on 5.42.0, `UNITCHECK { *main::uu = sub {1} } uu 1, 2;` is a syntax error;
 - a `use` or `no` statement's argument list;
 - a module's top level as it loads;
 - an `import` or `unimport` that a `use` or `no` runs;
-- a `class` declaration's `:isa(BASE)`, which loads `BASE` as `use BASE` would. On perl 5.42.0, `class K2 :isa(NoSuchBase) {}` fails with "Can't locate NoSuchBase.pm", and a sub `BASE.pm` defines is callable after `class Kid :isa(BASE) {}`. It is a module load like a `use`, under the same rule;
+- a `class` declaration's `:isa(BASE)`. It loads `BASE` as `require BASE` would, so `BASE`'s top level runs. It loads nothing when a class `BASE` is already defined. It never calls `BASE`'s `import`, and a version after `BASE` is a `VERSION` check. On perl 5.42.0:
+  - `class K2 :isa(NoSuchBase) {}` fails with "Can't locate NoSuchBase.pm";
+  - a sub that a class `IsaBase` in `IsaBase.pm` defines is callable after `class Kid :isa(IsaBase) {}`;
+  - a sub that `IsaBase`'s `import` would define is not callable.
+
+  The base must be a class: a plain package is a compile error;
 - any sub the loader reads that such code calls.
 
 It also covers code perl calls implicitly while compiling. On perl 5.42.0, each of these defines a sub that changes a later parse:
@@ -117,7 +123,7 @@ A package is **closed** when every statement that could write it has been evalua
 
 A package backed by a `.tpm` is open. A `.tpm` declares what a module exports and what callers see, not every sub the module defines. For example, after `use Carp ()`, perl 5.42.0's `Carp::` holds 31 subs, and the loader records 6.
 
-A module loaded from its `.tpm` can also create packages the `.tpm` does not name. On perl 5.42.0, `use Scalar::Util (); List::Util::max 1, 2;` compiles, while `List::Util::max 1, 2;` alone is a syntax error. So after the first `use` of a `.tpm`-backed module, every package that evaluated code has not written, and no `.tpm` declares, is open as well.
+A module loaded from its `.tpm` can also create packages the `.tpm` does not name. On perl 5.42.0, `use Scalar::Util (); List::Util::max 1, 2;` compiles, while `List::Util::max 1, 2;` alone is a syntax error. A module can also add names to a package that evaluated code has already written: on 5.42.0, `BEGIN { *bytes::mine = sub {1} } use Data::Dumper (); bytes::import 1, 2;` compiles, while the same file without the `use` is a syntax error. So after the first `use` of a `.tpm`-backed module, every package is open, whether or not evaluated code has written it or a `.tpm` file exists for it. Names already recorded keep their facts; it is an unrecorded name read from such a package that gives a gap (§3.3).
 
 Both open-package rules are the orchestrator's proposal. They extend "Gap until RD retires (Recommended)" from hints to definitions; that ruling covered hints only.
 
@@ -182,7 +188,9 @@ The read-side gap for open packages (§3.3's last paragraph) lands where qualifi
   - `use Scalar::Util (); List::Util::max 1, 2;`;
   - `our $x :Foo;`, with a `MODIFY_SCALAR_ATTRIBUTES` in scope;
   - `use warnings; BEGIN { $SIG{__WARN__} = sub { *main::h = sub {1} } } my $x; my $x; h 1, 2;`;
-  - `class Kid :isa(IsaBase) {} IsaBase::ib 1, 2;`, with `IsaBase.pm` defining `ib`, and `class K2 :isa(NoSuchBase) {}`.
+  - under `use feature "class"`, `class Kid :isa(IsaBase) {} IsaBase::ib 1, 2;`, with `IsaBase.pm` declaring `class IsaBase` and defining `ib`; the same with a sub that `IsaBase`'s `import` defines, which perl does not import; and `class K2 :isa(NoSuchBase) {}`;
+  - `UNITCHECK { *main::uu = sub {1} } uu 1, 2;` in the analysed file, which perl refuses;
+  - `BEGIN { *bytes::mine = sub {1} } use Data::Dumper (); bytes::import 1, 2;`.
 - **Unrecorded names in an open package give a gap.** That holds for a qualified name the loader has not recorded, read from an open package, `.tpm` packages included.
 
 **Non-goals**
