@@ -385,6 +385,10 @@ each statement is one of three things.
     Kid :isa(IsaBase) {}`, one its `import` would define is not, and `class
     K2 :isa(NoSuchBase) {}` fails with "Can't locate NoSuchBase.pm". A
     version after `BASE` calls `BASE->VERSION`, and is a gap.
+  - A class's named `method` and its fields' `:reader` and `:writer`
+    accessors, each a sub of the class from where it compiles: on 5.42.0,
+    after `class C { field $x :reader; field $y :writer; method m {1} }`,
+    `C::x`, `C::set_y` and `C::m` are defined.
 - **Known to leave the state unchanged** (the allow-list, `quiet` in
   `begin.go`): a `package` statement, a sub declaration (its body does not
   run), a `use` or `no` (each read as its own), a format, a `local`

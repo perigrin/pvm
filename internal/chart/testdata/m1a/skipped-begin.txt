@@ -10,6 +10,7 @@ T1/begincheck.t	36	line 37: a call to is
 T1/begincheck.t	64	line 65: a call to is
 T1/caller_special_block_definedness.t	30	line 30: a call to inspect_special_block_caller
 T1/class_incomplete_no_leak.t	8	line 9: a string eval; line 16: a call to ok
+T1/compile_warning_handler.t	6	line 7: a write to $SIG
 T1/constant_mro_generation.t	9	line 9: a call to mro::get_pkg_gen
 T1/core_global_additional_overrides.t	6	line 7: a glob assignment to CORE::GLOBAL::getgrgid, an override perl calls in place of the builtin; line 11: a glob assignment to CORE::GLOBAL::unlink, an override perl calls in place of the builtin
 T1/core_global_caller_concat.t	3	line 5: a glob assignment to CORE::GLOBAL::caller, an override perl calls in place of the builtin
@@ -27,6 +28,8 @@ T1/getopt_long_regression.t	17	line 18: a call to use_ok
 T1/imported_core_builtin_override.t	8	line 27: an import on a computed class
 T1/interpreter_begin_eval_utf8_scope.t	7	line 8: a string eval
 T1/join_upgraded_latin1_provenance.t	5	line 6: a require of ./src/main/perl/lib/Text/CSV_PP.pm, a file the loader does not read
+T1/mro_mixed.t	39	line 42: a write to @ISA; line 47: a write to @ISA; line 53: a write to @ISA; line 58: a write to @ISA; line 64: a write to @ISA; line 69: a write to @ISA; line 72: a write to @ISA; line 77: a write to @ISA; line 81: a write to @ISA; line 86: a write to @ISA; line 91: a write to @ISA
+T1/mro_mixed.t	103	line 106: a write to @ISA; line 111: a write to @ISA; line 115: a write to @ISA; line 120: a write to @ISA; line 125: a write to @ISA; line 130: a write to @ISA; line 134: a write to @ISA; line 138: a write to @ISA; line 142: a write to @ISA; line 146: a write to @ISA; line 150: a write to @ISA; line 154: a write to @ISA; line 158: a write to @ISA; line 162: a write to @ISA; line 166: a write to @ISA; line 174: a write to @ISA; line 182: a write to @ISA
 T1/mro_pkg_gen_sub_definition.t	10	line 10: a call to mro::get_pkg_gen
 T1/mro_pkg_gen_sub_definition.t	12	line 12: a call to mro::get_pkg_gen
 T1/mro_pkg_gen_sub_definition.t	15	line 15: a call to mro::get_pkg_gen
@@ -46,6 +49,7 @@ T1/source_filter_begin_install.t	8	line 9: a call to Filter::Util::Call::filter_
 T1/special_open_glob.t	5	line 6: a computed glob
 T1/stash_recursive_alias.t	9	line 11: a write to $Meta::; line 12: a write to $Acme::Meta::
 T1/stash_var_keyword_op.t	79	line 80: a call to ok
+T1/subs_pragma.t	6	line 6: a write to $SIG
 T1/subs_pragma.t	15	line 17: a computed glob
 T1/typeglob.t	65	line 65: a call to foo
 T1/warnings.t	85	line 85: a call to unimport
@@ -79,30 +83,21 @@ perlgit/comp/filter_exception.t	3	line 4: a call to chdir
 perlgit/comp/final_line_num.t	0	the chart refuses the file, so no BEGIN block is read
 perlgit/comp/fold.t	176	line 176: a write to $::
 perlgit/comp/hints.t	5	line 7: a call to chdir
-perlgit/comp/hints.t	11	line 12: a write to $^H; line 14: a write to $^H under if
 perlgit/comp/hints.t	24	line 24: a write to $^H; line 24: a write to $^H
-perlgit/comp/hints.t	25	line 26: a write to $^H; line 28: a write to $^H
 perlgit/comp/hints.t	32	line 32: a write to $^H; line 32: a write to $^H
-perlgit/comp/hints.t	33	line 34: a write to $^H
-perlgit/comp/hints.t	38	line 39: a write to $^H
-perlgit/comp/hints.t	74	line 75: a write to $^H; line 77: a write to $^H under if
 perlgit/comp/hints.t	87	line 87: a write to $^H
 perlgit/comp/hints.t	103	line 103: a write to $^H; line 103: a write to $^H
-perlgit/comp/hints.t	105	line 105: a write to $^H; line 105: a write to $^H
 perlgit/comp/hints.t	110	line 110: a require of comp/hints.aux, a file the loader does not read
-perlgit/comp/hints.t	114	line 114: a write to $^H; line 114: a write to $^H
 perlgit/comp/hints.t	123	line 123: a write to $^H
-perlgit/comp/hints.t	124	line 124: a write to $^H
-perlgit/comp/hints.t	131	line 131: a write to $^H
-perlgit/comp/hints.t	211	line 213: a write to ${^WARNING_BITS}; line 214: a write to ${^WARNING_BITS}
+perlgit/comp/hints.t	211	line 214: a write to ${^WARNING_BITS}
 perlgit/comp/hints.t	232	line 233: a write to $^H
 perlgit/comp/hints.t	251	line 253: a write to %^H; line 254: a write to $^H
 perlgit/comp/hints.t	259	line 260: a write to $^H
 perlgit/comp/hints.t	264	line 267: a write to $^H
-perlgit/comp/hints.t	270	line 270: a write to %^H
 perlgit/comp/parser.t	6	line 8: a call to chdir
 perlgit/comp/parser_run.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
 perlgit/comp/proto.t	12	line 13: a call to chdir
+perlgit/comp/redef.t	5	line 7: a write to $SIG
 perlgit/comp/redef.t	75	line 77: a string eval
 perlgit/comp/require.t	7	line 8: a call to chdir
 perlgit/comp/use.t	3	line 4: a call to chdir
@@ -232,7 +227,7 @@ perlgit/op/debug.t	6	line 7: a call to chdir; line 9: a call to set_up_inc
 perlgit/op/decl-refs.t	1	line 2: a call to chdir; line 4: a call to set_up_inc
 perlgit/op/defer.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/defined.t	2	line 3: a call to chdir
-perlgit/op/defins.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
+perlgit/op/defins.t	7	line 8: a call to chdir; line 10: a call to set_up_inc; line 11: a write to $SIG
 perlgit/op/delete.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/die.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/die_exit.t	8	line 9: a call to chdir; line 11: a call to set_up_inc
@@ -240,6 +235,7 @@ perlgit/op/die_keeperr.t	3	line 4: a call to chdir
 perlgit/op/do.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/dor.t	5	line 6: a call to chdir; line 8: a call to set_up_inc
 perlgit/op/dump.t	5	line 6: a call to chdir; line 8: a call to set_up_inc; line 9: a call to skip_all_if_miniperl
+perlgit/op/dump.t	91	line 91: a write to $SIG
 perlgit/op/each.t	6	line 7: a call to chdir; line 10: a call to set_up_inc
 perlgit/op/each_array.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/eval.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
@@ -264,7 +260,7 @@ perlgit/op/glob.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/gmagic.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/goto-sub.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/goto.t	5	line 6: a call to chdir; line 8: a call to set_up_inc
-perlgit/op/goto_xs.t	10	line 11: a call to chdir; line 15: a call to set_up_inc; line 16: a call to skip_all_if_miniperl; line 17: a call to skip_all_without_dynamic_extension
+perlgit/op/goto_xs.t	10	line 11: a call to chdir; line 14: a write to $SIG; line 15: a call to set_up_inc; line 16: a call to skip_all_if_miniperl; line 17: a call to skip_all_without_dynamic_extension
 perlgit/op/goto_xs.t	92	line 94: a string eval under if
 perlgit/op/grent.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/grep.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
@@ -276,6 +272,7 @@ perlgit/op/hash-rt85026.t	3	line 4: a call to chdir; line 6: a call to set_up_in
 perlgit/op/hash.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/hashassign.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/hashwarn.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
+perlgit/op/hashwarn.t	16	line 17: a write to $SIG
 perlgit/op/heredoc.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/hexfp.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/hook/require.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
@@ -307,10 +304,12 @@ perlgit/op/lock.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/loopctl.t	33	line 34: a call to chdir; line 36: a call to set_up_inc
 perlgit/op/lop.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
 perlgit/op/lvref.t	2	line 3: a call to chdir; line 5: a call to set_up_inc
-perlgit/op/magic-27839.t	3	line 5: a call to chdir; line 7: a call to skip_all_if_miniperl
+perlgit/op/magic-27839.t	3	line 4: a write to $SIG; line 5: a call to chdir; line 7: a call to skip_all_if_miniperl
 perlgit/op/magic.t	3	line 5: a call to chdir; line 7: a call to set_up_inc; line 8: a call to plan
 perlgit/op/magic.t	16	line 19: a call to utf8::native_to_unicode under for
+perlgit/op/magic.t	43	line 45: a write to $SIG
 perlgit/op/method.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
+perlgit/op/method.t	294	line 294: a write to @ISA
 perlgit/op/mkdir.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/multideref.t	12	line 13: a call to chdir; line 15: a call to set_up_inc
 perlgit/op/my.t	2	line 3: a call to chdir; line 5: a call to set_up_inc
@@ -336,6 +335,7 @@ perlgit/op/postfixderef.t	11	line 12: a call to chdir; line 14: a call to set_up
 perlgit/op/pow.t	4	line 5: a call to chdir; line 7: a call to set_up_inc
 perlgit/op/print.t	3	line 4: a call to chdir
 perlgit/op/protowarn.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
+perlgit/op/protowarn.t	31	line 32: a write to $SIG
 perlgit/op/protowarn.t	40	line 41: a call to one_warning_ok
 perlgit/op/protowarn.t	49	line 50: a call to no_warnings_ok
 perlgit/op/protowarn.t	58	line 59: a call to no_warnings_ok
@@ -412,6 +412,8 @@ perlgit/op/time.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/tr.t	4	line 5: a call to chdir; line 7: a call to set_up_inc; line 8: a string eval under if
 perlgit/op/tr_latin1.t	3	line 4: a call to chdir; line 6: a call to skip_all; line 7: a call to set_up_inc
 perlgit/op/try.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
+perlgit/op/try.t	269	line 269: a write to $SIG
+perlgit/op/try.t	284	line 284: a write to $SIG
 perlgit/op/undef.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/undef.t	125	line 125: a write to $::
 perlgit/op/universal.t	6	line 7: a call to chdir; line 9: a call to set_up_inc
@@ -424,7 +426,7 @@ perlgit/op/utf8magic.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/utfhash.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/utftaint.t	4	line 5: a call to chdir; line 7: a call to set_up_inc
 perlgit/op/vec.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/ver.t	3	line 4: a call to chdir; line 7: a call to set_up_inc
+perlgit/op/ver.t	3	line 4: a call to chdir; line 5: a write to $SIG; line 7: a call to set_up_inc
 perlgit/op/waitpid.t	5	line 6: a call to chdir; line 8: a call to set_up_inc; line 10: a string eval; line 12: a string eval
 perlgit/op/wantarray.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
 perlgit/op/warn.t	4	line 5: a call to chdir; line 7: a call to set_up_inc
@@ -446,7 +448,10 @@ perlgit/porting/bincompat.t	2	line 3: a call to chdir
 perlgit/porting/checkcfgvar.t	24	line 26: a call to skip_all
 perlgit/porting/cpphdrcheck.t	2	line 3: a call to chdir
 perlgit/porting/customized.t	5	line 12: a call to chdir; line 15: a call to skip_all; line 16: a call to skip_all
+perlgit/porting/deprecation.t	3	line 4: a write to @INC under if
+perlgit/porting/diag.t	3	line 4: a write to @INC under if
 perlgit/porting/filenames.t	24	line 25: a call to chdir
+perlgit/porting/header_parser.t	5	line 6: a write to @INC under if
 perlgit/porting/libperl.t	38	line 39: a call to chdir
 perlgit/porting/maintainers.t	5	line 12: a call to chdir
 perlgit/porting/merge-deltas.t	2	line 3: a call to chdir

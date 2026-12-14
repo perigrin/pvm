@@ -146,7 +146,8 @@ type effect struct {
 	proto        string // an anonSub target's prototype, "" for none
 	whole        bool   // a glob assignment's target is a glob, `*name = *target`
 	pkg          string
-	end          int // the byte its statement ends at, for a loaded file's top level
+	end          int    // the byte its statement ends at, for a loaded file's top level
+	version      string // a load's version, which perl checks by calling the class's VERSION
 }
 
 // anonSub is a glob assignment's target where it is `sub {...}`, a sub with no prototype.
@@ -231,7 +232,10 @@ func (b *File) statements(f *file, loaded bool) *statements {
 		case star:
 			r.globs[int(nd.From)] = int(nd.To)
 		case subStmt, sigStmt:
-			if r.isPhaser(int(nd.From), "BEGIN") {
+			if r.text(int(nd.From)) == "method" && r.tok(int(nd.From)+1).Kind == lexer.Word {
+				// a named method is its class's sub from where it compiles: on 5.42.0, `defined &C::m` after `use C`
+				st.subs = append(st.subs, fileSub{pkgAt(int(nd.From)) + "::" + r.text(int(nd.From)+1), "", r.tok(int(nd.From)).Start, n})
+			} else if r.isPhaser(int(nd.From), "BEGIN") {
 				begins = append(begins, n)
 			} else if slices.ContainsFunc(laterPhasers, func(w string) bool { return r.isPhaser(int(nd.From), w) }) {
 				// a phaser's block is no sub of its name: on 5.42.0, `sub END {}` leaves `'M::END'->new` a class
@@ -252,6 +256,7 @@ func (b *File) statements(f *file, loaded bool) *statements {
 		}
 	}
 	f.uses = slices.DeleteFunc(f.uses, func(u use) bool { return !uses[f.toks[u.at].start] })
+	st.subs = append(st.subs, f.accessors(pkgs)...)
 	slices.SortFunc(begins, func(a, c int32) int { return int(fo.Nodes[a].From - fo.Nodes[c].From) })
 	// `sub BEGIN {...}` is a traditional and a signature sub statement over one span: one block
 	begins = slices.CompactFunc(begins, func(a, c int32) bool {
@@ -291,7 +296,160 @@ func (b *File) statements(f *file, loaded bool) *statements {
 	if loaded {
 		st.top, st.topSkip = sr.read(fo.Root, false)
 	}
+	st.begins = append(st.begins, f.declarations(pkgs)...)
 	return st
+}
+
+// versionGap says why a load with a version is a gap: perl checks the version by calling the class's VERSION, which a
+// module defining its own may use to write anything (amendment §3.2). "" where there is no version or no VERSION of
+// its own.
+func versionGap(class, version string, facts *Facts) string {
+	if _, ok := facts.Protos["VERSION"]; version == "" || !ok {
+		return ""
+	}
+	return class + " defines VERSION, which perl calls to check the version " + version + ", and what it does is not read"
+}
+
+// accessors are the subs a field's :reader and :writer define in its class as it compiles: `field $x :reader` defines
+// x, `:writer` set_x, and `:reader(NAME)` or `:writer(NAME)` NAME. On 5.42.0, after `class C { field $x :reader; field
+// $y :writer; field $z :reader(get_z) }`, C::x, C::set_y and C::get_z are defined.
+func (f *file) accessors(pkgs []string) []fileSub {
+	var out []fileSub
+	toks := f.toks
+	for k := 0; k+1 < len(toks); k++ {
+		if toks[k].text != "field" || toks[k].kind != lexer.Word || toks[k+1].kind != lexer.Variable {
+			continue
+		}
+		base := strings.TrimLeft(toks[k+1].text, "$@%")
+		for j := k + 2; j+1 < len(toks) && toks[j].text == ":" && toks[j+1].kind == lexer.Word; j += 2 {
+			attr, name := toks[j+1].text, ""
+			switch attr {
+			case "reader":
+				name = base
+			case "writer":
+				name = "set_" + base
+			}
+			if j+4 < len(toks) && toks[j+2].text == "(" && toks[j+3].kind == lexer.Word && toks[j+4].text == ")" {
+				if name != "" {
+					name = toks[j+3].text
+				}
+				j += 3
+			}
+			if name != "" {
+				out = append(out, fileSub{pkgs[k] + "::" + name, "", toks[k].start, 0})
+			}
+		}
+	}
+	return out
+}
+
+// perlAttributes are the attributes perl 5.42.0 handles itself, calling no MODIFY_*_ATTRIBUTES.
+var perlAttributes = map[string]bool{"lvalue": true, "method": true, "const": true, "prototype": true, "shared": true}
+
+// declarations are the file's compile-time code outside BEGIN blocks that the scanner finds, as blocks: a class
+// declaration's `:isa(BASE)`, which loads BASE as `require` does where the file has not declared the class before it,
+// and a sub (named or anonymous), method or `our` declaration with an attribute perl does not handle itself, whose
+// MODIFY_*_ATTRIBUTES perl calls as the declaration compiles: an unknown write (amendment §3.1). `my` and `state`
+// declarations call theirs at run time.
+func (f *file) declarations(pkgs []string) []beginBlock {
+	var out []beginBlock
+	toks := f.toks
+	text := func(k int) string {
+		if k < len(toks) {
+			return toks[k].text
+		}
+		return ""
+	}
+	line := func(k int) int { return 1 + strings.Count(string(f.src[:toks[k].start]), "\n") }
+	for k, t := range toks {
+		if t.kind != lexer.Word || k > 0 && (text(k-1) == "->" || text(k-1) == "sub") || text(k+1) == "=>" {
+			continue
+		}
+		switch t.text {
+		case "class":
+			if k+3 >= len(toks) || toks[k+1].kind != lexer.Word || text(k+2) != ":" || text(k+3) != "isa" || text(k+4) != "(" {
+				continue
+			}
+			j := k + 5
+			for j < len(toks) && text(j) != ")" {
+				j++
+			}
+			if j >= len(toks) || j == k+5 || toks[k+5].kind != lexer.Word {
+				continue
+			}
+			base := toks[k+5].text
+			blk := beginBlock{at: k, end: toks[j].end, line: line(k), pkg: pkgs[k], what: "class"}
+			declared := false
+			for i := 0; i+1 < k; i++ {
+				declared = declared || toks[i].text == "class" && toks[i+1].text == base
+			}
+			if declared {
+				continue
+			}
+			e := effect{kind: loadEffect, class: base, end: blk.end}
+			if j > k+6 {
+				e.version = toks[k+6].text
+			}
+			blk.effects = []effect{e}
+			out = append(out, blk)
+		case "sub", "method", "our":
+			j := k + 1
+			switch {
+			case t.text == "our" && text(j) == "(":
+				for j < len(toks) && text(j) != ")" {
+					j++
+				}
+				j++
+			case t.text == "our" && toks[min(j, len(toks)-1)].kind == lexer.Variable:
+				j++
+			case t.text == "our":
+				continue
+			default:
+				if j < len(toks) && toks[j].kind == lexer.Word && text(j) != ":" {
+					j++
+				}
+				if j < len(toks) && toks[j].kind == lexer.Prototype {
+					j++
+				}
+			}
+			var attrs []string
+			for j+1 < len(toks) && text(j) == ":" && toks[j+1].kind == lexer.Word {
+				if !perlAttributes[text(j+1)] {
+					attrs = append(attrs, text(j+1))
+				}
+				j += 2
+				if text(j) == "(" {
+					for j < len(toks) && text(j) != ")" {
+						j++
+					}
+					j++
+				}
+			}
+			if len(attrs) == 0 {
+				continue
+			}
+			end := toks[j-1].end
+			if t.text != "our" && text(j) == "{" {
+				// a sub's handler runs when its body has compiled
+				depth := 0
+				for ; j < len(toks); j++ {
+					if text(j) == "{" && toks[j].kind == lexer.Operator {
+						depth++
+					} else if toks[j].kind == lexer.CloseBracket && text(j) == "}" {
+						if depth--; depth == 0 {
+							break
+						}
+					}
+				}
+				if j < len(toks) {
+					end = toks[j].end
+				}
+			}
+			out = append(out, beginBlock{at: k, end: end, line: line(k), pkg: pkgs[k], what: "attribute",
+				skip: []string{fmt.Sprintf("line %d: a %s declaration with the attribute %s, whose handler perl calls as it compiles", line(k), t.text, strings.Join(attrs, ", "))}})
+		}
+	}
+	return out
 }
 
 // laterPhasers are the phaser words other than BEGIN, whose blocks define no sub.
@@ -644,6 +802,11 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 	case head == "local":
 		// perl restores a local glob when the BEGIN block ends (RD's noteBeginEffects)
 		return nil, "", -1
+	case (head == "class" || head == "field" || head == "method") && (r.tok(from+1).Kind == lexer.Word || r.tok(from+1).Kind == lexer.Variable):
+		// shortcut: a forest not narrowed to the class feature also reads a class, field or method declaration as a
+		// call to a sub of that name; the declaration's own reading is read, and the call's is taken as not perl's.
+		// Upgrade if a corpus module calls a sub named class, field or method at compile time.
+		return nil, "", -1
 	case !begin && sr.exportList(from, to):
 		// a module's export lists and @ISA at its top level, which readForest reads
 		return nil, "", -1
@@ -712,7 +875,10 @@ func anonProto(ts []tok) (proto string, ok bool) {
 // CORE::GLOBAL::*, an import, unimport or VERSION (UNIVERSAL's included), DESTROY, AUTOLOAD, a MODIFY_*_ATTRIBUTES.
 // A sub written there, read or not, is an unbounded unknown write at the write.
 func callsLater(name string) string {
-	last := name[strings.LastIndex(name, "::")+2:]
+	_, last, _ := strings.Cut(name[max(strings.LastIndex(name, "::"), 0):], "::")
+	if !strings.Contains(name, "::") {
+		last = name
+	}
 	switch {
 	case strings.HasPrefix(name, "CORE::GLOBAL::"):
 		return name + ", an override perl calls in place of the builtin"
@@ -797,7 +963,7 @@ func (r *forestReader) quiet(from, to int) string {
 				return "a call to " + t
 			}
 		case kind == lexer.Variable:
-			if stateVar(t) {
+			if stateVar(t) && r.written(k) {
 				return "a write to " + t
 			}
 		case kind == lexer.Quote || kind == lexer.HeredocBody:
@@ -867,11 +1033,35 @@ func stateVar(text string) bool {
 	if name == "" || strings.HasSuffix(name, "::") {
 		return name != ""
 	}
-	switch name[strings.LastIndex(name, "::")+2:] {
+	if i := strings.LastIndex(name, "::"); i >= 0 {
+		name = name[i+2:]
+	}
+	switch name {
 	case "INC", "ISA", "EXPORT", "EXPORT_OK", "EXPORT_TAGS", "EXPORT_FAIL", "SIG":
 		return true
 	}
 	return false
+}
+
+// written is whether the variable at token k is written: assigned, its element assigned (`$X{k} = ...`), in a list
+// assigned, or the operand of a word that changes it. A read is not a write (residual I-R6).
+func (r *forestReader) written(k int) bool {
+	switch r.text(k - 1) {
+	case "push", "unshift", "pop", "shift", "splice", "delete", "undef", "\\":
+		return true
+	case "(":
+		if w := r.text(k - 2); w == "push" || w == "unshift" || w == "pop" || w == "shift" || w == "splice" || w == "delete" || w == "undef" {
+			return true
+		}
+	}
+	j := k + 1
+	for r.text(j) == "{" || r.text(j) == "[" {
+		j = closer(r, j) + 1
+	}
+	if t := r.text(j); t == "=" || strings.HasSuffix(t, "=") && len(t) > 1 && t != "==" && t != "!=" && t != "<=" && t != ">=" {
+		return true
+	}
+	return r.listAssigned(k)
 }
 
 // quoteRuns is whether a quote-like token runs code: an interpolated `@{[ ]}` or `${\ }`, a `(?{ })` or `(??{ })`,
@@ -949,6 +1139,9 @@ func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module st
 			default:
 				s.loaded(sc, m, use{module: e.class, end: blk.end, pkg: blk.pkg})
 				s.define(sc, m, use{module: e.class, end: blk.end, pkg: blk.pkg}, false)
+				if why := versionGap(e.class, e.version, m.facts); why != "" {
+					sc.unread = append(sc.unread, Unread{Module: e.class, Pos: blk.end, Package: blk.pkg, Reason: why})
+				}
 			}
 		case incEffect:
 			switch {

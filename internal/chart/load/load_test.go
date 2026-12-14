@@ -177,6 +177,8 @@ func TestLoaderCustomAndInheritedImport(t *testing.T) {
 		"OtherBase.pm": "package OtherBase;\nuse base 'Some::Class';\nour @EXPORT = qw(o);\nsub o ($) { 1 }\n1;\n",
 		"OwnImport.pm": "package OwnImport;\nsub import { }\n1;\n",
 		"TB.pm":        "package TB;\nuse parent 'Test::Builder::Module';\nour @EXPORT = qw(t1 t2);\nsub t1 ($) { 1 } sub t2 { 2 }\n1;\n",
+		// use parent loads its base, as perl 5.42.0's parent.pm 0.244 requires it
+		"Test/Builder/Module.pm": "package Test::Builder::Module;\n1;\n",
 	})
 	res := Load([]byte("use ViaParent;\nuse ViaISA;\n"), dir)
 	wantProto(t, res, "p", "($)")
@@ -341,8 +343,8 @@ func TestLoaderRecordsPositionAndPackage(t *testing.T) {
 
 // TestLoaderUnreadImportIsUnknown: an import whose exports were not read (its module not found, refused by the
 // chart, opaque, dynamic, or C with no prototype for the name) is recorded unread with a reason, and never declares a
-// name with no prototype. Opaque's call at its top level is also an unknown write, whose definition gap stands beside
-// the computed export list (amendment §3.3).
+// name with no prototype. Opaque's computed @EXPORT, a call at its top level, is also an unknown write, whose definition
+// gap stands beside the computed export list (amendment §3.3).
 func TestLoaderUnreadImportIsUnknown(t *testing.T) {
 	dir := modules(t, map[string]string{
 		"Refused.pm": "package Refused;\nour @EXPORT = qw(r);\nsub r { 1 \n1;\n",
@@ -359,7 +361,7 @@ func TestLoaderUnreadImportIsUnknown(t *testing.T) {
 		{"XS", "x", "loads C"},
 	} {
 		u := slices.DeleteFunc(unread(res, c.module), func(u Unread) bool {
-			return strings.Contains(u.Reason, "may define a sub that is not read: line 3: a call to compute")
+			return strings.Contains(u.Reason, "may define a sub that is not read: line 3: ")
 		})
 		if len(u) != 1 || u[0].Name != c.name || !strings.Contains(u[0].Reason, c.reason) {
 			t.Errorf("%s: unread %+v, want one for %q saying %q", c.module, u, c.name, c.reason)
@@ -616,5 +618,36 @@ func TestLoaderGapDiagnosticAtUse(t *testing.T) {
 		if !gap {
 			t.Errorf("%s: unread %+v, want a gap at the use naming the string eval", name, res.Unread)
 		}
+	}
+}
+
+// TestLoaderUseParentLoadsBase: `use parent LIST` and `use base LIST` load each base as `require` does, importing
+// nothing; `-norequire` loads none. perl 5.42.0, PB.pm defining `pb ($)`: `perl -I. -MO=Deparse,-p -e 'use parent
+// "PB"; $y = PB::pb 1, 2;'` reads `(($y = &PB::pb(1)), '???')`, and after `use parent -norequire, "PB"` PB::pb is
+// undefined.
+func TestLoaderUseParentLoadsBase(t *testing.T) {
+	dir := modules(t, map[string]string{"PB.pm": "package PB;\nsub pb ($) { 1 }\n1;\n"})
+	for src, want := range map[string]bool{"use parent 'PB';\n": true, "use base 'PB';\n": true, "use parent -norequire, 'PB';\n": false} {
+		res := Load([]byte(src), dir)
+		if got := len(definedAs(res, "PB::pb")) == 1; got != want || len(res.Decls) != 0 {
+			t.Errorf("%q: PB::pb defined %v, decls %+v; want %v and nothing imported", src, got, res.Decls, want)
+		}
+	}
+}
+
+// TestLoaderClassDefinesMethodsAndAccessors: a class's named methods and its fields' :reader and :writer accessors are
+// subs of the class from where they compile. perl 5.42.0, C.pm `class C { field $x :reader; field $y :writer; field
+// $z :reader(get_z); method m { 1 } }`: after `use C`, `defined &C::m`, `&C::x`, `&C::set_y` and `&C::get_z` hold, and
+// `&C::y` and `&C::z` do not.
+func TestLoaderClassDefinesMethodsAndAccessors(t *testing.T) {
+	dir := modules(t, map[string]string{"C.pm": "use v5.38;\nuse experimental 'class';\nclass C {\n  field $x :reader;\n  field $y :writer;\n  field $z :reader(get_z);\n  method m { 1 }\n}\n1;\n"})
+	res := LoadINC([]byte("use C;\n"), INC{Default: []string{dir}, Known: true, Version: "5.042000"})
+	for name, want := range map[string]bool{"C::m": true, "C::x": true, "C::set_y": true, "C::get_z": true, "C::y": false, "C::z": false} {
+		if got := len(definedAs(res, name)) == 1; got != want {
+			t.Errorf("%s defined %v, want %v; defined %+v, unread %+v", name, got, want, res.Defined, res.Unread)
+		}
+	}
+	if len(res.Unread) != 0 {
+		t.Errorf("unread %+v, want none: a class declaration writes nothing the loader does not read", res.Unread)
 	}
 }

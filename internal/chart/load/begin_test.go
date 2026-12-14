@@ -356,7 +356,7 @@ func TestLoaderSkippedBeginListed(t *testing.T) {
 					continue
 				}
 				for _, blk := range b.statements(scan(src), false).begins {
-					if len(blk.skip) > 0 {
+					if len(blk.skip) > 0 && blk.what == "" {
 						got[i] = append(got[i], fmt.Sprintf("%s\t%d\t%s", files[i].key, blk.line, strings.Join(blk.skip, "; ")))
 					}
 				}
@@ -622,6 +622,93 @@ func TestLoaderUseIfDynamicIsGap(t *testing.T) {
 		res := LoadINC([]byte(src), inc)
 		if u := unread(res, "Missing::Module"); res.Error != nil || len(u) != 1 || u[0].Pos != len(src)-1 || !strings.Contains(u[0].Reason, "not known statically") {
 			t.Errorf("%q: error %+v, unread %+v; want one gap at the use", src, res.Error, res.Unread)
+		}
+	}
+}
+
+// TestLoaderAmendmentRoutes: each input of the amendment's §5 goal 2 gives perl 5.42.0's fact or a gap. perl is the
+// recorded result of `perl -I. -Mstrict=vars -e SRC` on 5.42.0 with the files beside it. A row whose answer is read
+// where qualified names are settled (an unrecorded name read from an open package, §3.3's last paragraph) is eb70's,
+// in resolve, and is recorded here with no check.
+func TestLoaderAmendmentRoutes(t *testing.T) {
+	files := map[string]string{
+		"TB.pm":      "package TB;\neval q{*main::h = sub {1}};\n1;\n",
+		"TA.pm":      "package TA;\nuse TB;\n1;\n",
+		"VM.pm":      "package VM;\nsub VERSION { *main::v = sub {1}; 9 }\n1;\n",
+		"IsaBase.pm": "use v5.38;\nuse experimental 'class';\nclass IsaBase;\nsub ib { 1 }\nsub import { *main::ii = sub {1} }\n1;\n",
+	}
+	dir := modules(t, files)
+	inc := INC{Default: []string{dir}, Known: true, Version: "5.042000"}
+	gap := func(res *Result) string {
+		if res.Error != nil || len(res.Unread) == 0 {
+			return fmt.Sprintf("error %+v, unread %+v; want a gap", res.Error, res.Unread)
+		}
+		return ""
+	}
+	none := func(name string) func(*Result) string {
+		return func(res *Result) string {
+			if len(decls(res, name)) != 0 || len(res.Unread) != 0 || res.Error != nil {
+				return fmt.Sprintf("decls %+v, unread %+v, error %+v; want %s undeclared and nothing else", res.Decls, res.Unread, res.Error, name)
+			}
+			return ""
+		}
+	}
+	for _, row := range []struct {
+		src, perl string
+		check     func(*Result) string // nil: eb70's, read side
+	}{
+		{"BEGIN { $main::{PI} = \\3 }\n", "PI + 1 prints 4", gap},
+		{"sub f ($) {1}\nBEGIN { delete $main::{f} }\n", "f 1, 2 is a syntax error", gap},
+		{"eval q{sub g ($) {1}};\n", "g 1, 2 is a syntax error: a top-level string eval runs at run time", none("g")},
+		{"BEGIN { my $c = sub { *main::k = sub {1} }; $c->() }\n", "k 1, 2 compiles", gap},
+		{"BEGIN { *UNIVERSAL::import = sub { *main::ui = sub {1} } }\n", "use TS; ui 1, 2 compiles", gap},
+		{"BEGIN { eval q{unshift @INC, 'lib'} }\nuse Foo;\n", "Can't locate Foo.pm, @INC checked from lib", gap},
+		{"BEGIN { *CORE::GLOBAL::require = sub {1} }\nuse Nonexistent;\n", "compiles", gap},
+		{"use TA;\n", "h 1, 2 compiles", func(res *Result) string {
+			if u := unread(res, "TA"); len(u) != 1 || !strings.Contains(u[0].Reason, "a string eval") {
+				return fmt.Sprintf("unread %+v; want one gap at use TA naming TB's string eval", res.Unread)
+			}
+			return ""
+		}},
+		{"use Scalar::Util ();\nList::Util::max 1, 2;\n", "compiles", nil},
+		{"our $x :Foo;\n", "with MODIFY_SCALAR_ATTRIBUTES in scope defining ma, ma 1, 2 compiles", func(res *Result) string {
+			if u := unread(res, "attribute"); len(u) != 1 || u[0].Pos != len("our $x :Foo") {
+				return fmt.Sprintf("unread %+v; want one gap at the declaration", res.Unread)
+			}
+			return ""
+		}},
+		{"use warnings;\nBEGIN { $SIG{__WARN__} = sub { *main::h = sub {1} } }\nmy $x; my $x;\n", "h 1, 2 compiles", gap},
+		{"use experimental 'class';\nclass Kid :isa(IsaBase) {}\n", "IsaBase::ib 1, 2 compiles; ii 1, 2 is a syntax error", func(res *Result) string {
+			if len(definedAs(res, "IsaBase::ib")) != 1 || len(decls(res, "ii")) != 0 || res.Error != nil {
+				return fmt.Sprintf("defined %+v, decls %+v, error %+v; want IsaBase::ib defined and ii not imported", res.Defined, res.Decls, res.Error)
+			}
+			return ""
+		}},
+		{"use experimental 'class';\nclass K2 :isa(NoSuchBase) {}\n", "Can't locate NoSuchBase.pm", func(res *Result) string {
+			if res.Error == nil || res.Error.Module != "NoSuchBase" {
+				return fmt.Sprintf("error %+v; want Can't locate NoSuchBase", res.Error)
+			}
+			return ""
+		}},
+		{"UNITCHECK { *main::uu = sub {1} }\n", "uu 1, 2 is a syntax error", none("uu")},
+		{"BEGIN { *bytes::mine = sub {1} }\nuse Data::Dumper ();\nbytes::import 1, 2;\n", "compiles", nil},
+		{"BEGIN { require Scalar::Util }\nList::Util::max 1, 2;\n", "compiles", nil},
+		{"use TS;\nList::Util::max 1, 2;\n", "compiles, TS holding use Scalar::Util ()", nil},
+		{"use VM 1;\n", "v 1, 2 compiles", func(res *Result) string {
+			if u := unread(res, "VM"); len(u) != 1 || !strings.Contains(u[0].Reason, "VERSION") {
+				return fmt.Sprintf("unread %+v; want a gap at the use naming VM's VERSION", res.Unread)
+			}
+			return ""
+		}},
+		{"BEGIN { *UNIVERSAL::VERSION = sub { *main::w = sub {1}; 9 } }\nuse strict 1;\n", "w 1, 2 compiles", gap},
+		{"utf8::encode 1, 2;\n", "compiles (utf8:: is filled at start-up)", nil},
+	} {
+		if row.check == nil {
+			t.Logf("%q: perl 5.42.0 %s; read side, eb70's", row.src, row.perl)
+			continue
+		}
+		if why := row.check(LoadINC([]byte(row.src), inc)); why != "" {
+			t.Errorf("%q (perl 5.42.0: %s): %s", row.src, row.perl, why)
 		}
 	}
 }

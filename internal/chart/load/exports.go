@@ -389,6 +389,9 @@ func (s *session) use(sc *fileScope, u use) {
 		return
 	}
 
+	if (u.module == "parent" || u.module == "base") && !u.no && u.listGiven {
+		s.bases(sc, u)
+	}
 	switch {
 	case u.module == "lib" && u.no:
 		s.edit(noLibEffect, u.list, fmt.Sprintf("no lib ending at byte %d", u.end))
@@ -424,6 +427,9 @@ func (s *session) use(sc *fileScope, u use) {
 		return
 	}
 	facts := e.facts
+	if why := versionGap(u.module, u.version, facts); why != "" && u.module != "" {
+		unread("", why)
+	}
 	if u.no {
 		// `no M LIST` is `BEGIN { require M; M->unimport(LIST) }`: it loads M and imports nothing
 		if tpm.Pragmas[u.module] {
@@ -567,6 +573,25 @@ func (s *session) use(sc *fileScope, u use) {
 		}
 	}
 	add(names, u.listGiven)
+}
+
+// bases loads each literal base of `use parent LIST` or `use base LIST` as `require` does, importing nothing, as
+// parent.pm 0.244 and base.pm 2.27 on perl 5.42.0 do; `-norequire` loads none. base.pm swallows a base it cannot
+// locate where the package already holds something, so for base one not found is a gap rather than Can't locate.
+func (s *session) bases(sc *fileScope, u use) {
+	names, ok := literalNames(u.list)
+	if !ok || slices.Contains(names, "-norequire") {
+		return
+	}
+	for _, name := range names {
+		if u.module == "base" && s.module(name).reason == notFound {
+			if _, written := s.written[name]; !written {
+				sc.unread = append(sc.unread, Unread{Module: name, Pos: u.end, Package: u.pkg, Reason: "use base's " + name + " is not found, which base.pm accepts where the package already holds something"})
+				continue
+			}
+		}
+		s.use(sc, use{module: name, list: []item{{kind: paren}}, listGiven: true, end: u.end, pkg: u.pkg, at: u.at})
+	}
 }
 
 // constantNames are the names a `use constant` list declares, RD's importConstants: its first element names one, or
