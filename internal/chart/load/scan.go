@@ -69,7 +69,8 @@ func (f *file) use(k int, pkgs []string) use {
 	u := use{at: k}
 	j := k + 1
 	if t := f.toks[j]; t.kind == lexer.Word {
-		u.module = t.text
+		// `'` is the old package separator: perl 5.42.0 locates `use Q'R` as Q/R.pm, the Q::R module
+		u.module = strings.ReplaceAll(t.text, "'", "::")
 		j++
 		// `use MODULE VERSION LIST`: a bare number or v-string not followed by a comma (RD's parseUse).
 		if u.module != "if" && j < len(f.toks) {

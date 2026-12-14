@@ -279,6 +279,9 @@ func TestLoadINCWriteExportListMentionIsGap(t *testing.T) {
 		"package M;\nuse Exporter 'import';\nsub f ($) { 1 }\nBEGIN { push @EXPORT, 'f'; $INC{'M.pm'} = 1 }\npackage main;\nuse M;\n",
 		"package M;\nsub f ($) { 1 }\npackage main;\nBEGIN { @M::ISA = ('Exporter'); $INC{'M.pm'} = 1 }\nuse M;\n",
 		"package M;\nuse Exporter 'import';\nsub f ($) { 1 }\npackage main;\nBEGIN { $M::EXPORT_TAGS{all} = ['f']; $INC{'M.pm'} = 1 }\nuse M;\n",
+		// globs naming M from another package: perl 5.42.0 imports main::f for both
+		"package M;\nuse Exporter 'import';\nsub f ($) { 1 }\npackage main;\nBEGIN { *M::EXPORT = ['f']; $INC{'M.pm'} = 1 }\nuse M;\n",
+		"package M;\nsub f ($) { 1 }\npackage main;\nBEGIN { *M::import = sub { *{caller() . '::f'} = \\&M::f }; $INC{'M.pm'} = 1 }\nuse M;\n",
 	} {
 		res := LoadINC([]byte(src), inc)
 		if res.Error != nil || len(unread(res, "M")) != 1 {
@@ -322,5 +325,15 @@ func TestLoadCantLocateHintFollowsPerl(t *testing.T) {
 		if res.Error == nil || res.Error.Message != want {
 			t.Errorf("use %s: error %+v, want %q", module, res.Error, want)
 		}
+	}
+}
+
+// TestLoadCantLocateOldPackageSeparator: `use Q'R` names Q::R, and perl 5.42.0 says `Can't locate Q/R.pm in @INC (you
+// may need to install the Q::R module)`.
+func TestLoadCantLocateOldPackageSeparator(t *testing.T) {
+	res := LoadINC([]byte("use Q'R;\n"), known("/d"))
+	want := "Can't locate Q/R.pm in @INC (you may need to install the Q::R module) (@INC entries checked: /d)"
+	if res.Error == nil || res.Error.Message != want {
+		t.Errorf("error %+v, want %q", res.Error, want)
 	}
 }

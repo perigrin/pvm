@@ -370,7 +370,7 @@ func (st *statements) hasPackage(pkg string, pos int) bool {
 // packageFacts are package pkg's facts in this file as perl 5.42.0 has compiled it by byte pos: the subs it declares
 // before pos, its own import making it dynamic, and what its use statements before pos give it. Package pkg's export
 // lists or @ISA mentioned in a BEGIN block before pos, by any means (`push @EXPORT` in pkg, `@pkg::EXPORT` from any
-// package), or a glob assigned there in pkg, have run and are not read, so they leave the facts dynamic; one outside a
+// package), a glob assigned there in pkg, or any glob named `*pkg::...` there (`*M::EXPORT`, `*M::import`), have run and are not read, so they leave the facts dynamic; one outside a
 // BEGIN block has not run (on 5.42.0, `package M; use Exporter "import"; our @EXPORT = ("f"); sub f($)
 // {1} package main; BEGIN{$INC{"M.pm"}=1} use M;` leaves main::f undefined).
 // shortcut: an assignment in a sub's body inside a BEGIN block is taken as run, which makes a gap and never a wrong
@@ -394,7 +394,8 @@ func (st *statements) packageFacts(pkg string, pos int) *Facts {
 			continue
 		}
 		if t.kind == lexer.Variable && exportVar(t.text, p) == pkg ||
-			p == pkg && t.text == "*" && (toks[k+1].text == "{" || k+2 < len(toks) && toks[k+2].text == "=") {
+			t.text == "*" && (p == pkg && (toks[k+1].text == "{" || k+2 < len(toks) && toks[k+2].text == "=") ||
+				toks[k+1].kind == lexer.Word && strings.HasPrefix(toks[k+1].text, pkg+"::")) {
 			facts.Dynamic = true
 		}
 	}
