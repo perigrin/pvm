@@ -13,7 +13,7 @@ import (
 	"tamarou.com/pvm/internal/chart/grammar"
 )
 
-// TestForestNodesPointerFree: Node and Alt hold no pointer, slice, map,
+// TestForestNodesPointerFree: Node, Alt and Span hold no pointer, slice, map,
 // string, interface, func or channel, at any depth, and the Forest holds
 // them in slices of exactly those types. Every field is an int32, the width
 // the forest's overflow shortcut names.
@@ -42,7 +42,7 @@ func TestForestNodesPointerFree(t *testing.T) {
 			held[f.Type.Elem()] = true
 		}
 	}
-	for _, ty := range []reflect.Type{reflect.TypeFor[Node](), reflect.TypeFor[Alt]()} {
+	for _, ty := range []reflect.Type{reflect.TypeFor[Node](), reflect.TypeFor[Alt](), reflect.TypeFor[Span]()} {
 		if traced(ty) {
 			t.Errorf("%v holds a field the collector traces", ty)
 		}
