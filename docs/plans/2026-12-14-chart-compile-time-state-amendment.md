@@ -1,6 +1,6 @@
 # Consumer-API amendment: the loader keeps perl's compile-time state
 
-**Status:** proposed, 2026-12-14, revision 1. Not yet assessed.
+**Status:** proposed, 2026-12-14, revision 2 (eb32's review evidence added to §1.3, one question added to §6). Not yet assessed.
 
 **Amends:** `2026-12-13-chart-consumer-api-design.md`, accepted at `d261df6d` and amended the same day in §5.2a. It changes how §5.2a's loader holds what it detects, and adds one row to §9. It does not change what the loader detects, what any ruling says, §5.1's consumer API, or any goal row.
 
@@ -44,7 +44,7 @@ Each piece is a record of what the loader's scanner recognised, not a model of t
 
 ### 1.3 The evidence: A's review gates
 
-Every blocking finding in A's first two code issues has this one shape. perl changed the state by a route the loader did not model, and the loader stated a fact where it should have recorded a gap:
+Every blocking finding in A's first three code issues has this one shape. perl changed the state by a route the loader did not model, and the loader stated a fact where it should have recorded a gap:
 
 | issue | route the loader missed | perl 5.42.0 | the loader |
 |---|---|---|---|
@@ -54,6 +54,10 @@ Every blocking finding in A's first two code issues has this one shape. perl cha
 | eb21, round 1 | `my ($c,$flag)=@_; if ($flag eq '-s')` | say off | say **on** |
 | eb21, round 1 | a helper's `return` inside `import` | say on | stopped reading; no hint, no gap |
 | eb21, round 1 | Moose.tpm's `import` with no hint stated | strict, warnings on | "sets no hints" |
+| eb32, round 1 | `my $n="M::f1"; *$n = sub {1}` (a glob through a variable, no braces) | defines `M::f1` | nothing, no gap |
+| eb32, round 1 | `*{"N::f2"} = sub {1}` in a module loaded through another (`use M`, where `M` uses `N`) | defines `N::f2` | nothing, no gap: the module-wide `Dynamic` line is emitted only for a direct `use` |
+| eb32, round 1 | `BEGIN { if (1) { *b3 = sub {1} } }` | defines `M::b3` | nothing, no gap |
+| eb32, round 1 | `*a1 = *nosuch;` | defines no sub | `M::a1` defined |
 
 Each was fixed by teaching the scanner one more route. Of the review gaps still open, all three are routes too: `no M` running `unimport`, a same-file `%INC` package's hints, and `*M'import`. eb47 alone carries `push`, `shift` and `splice @INC`, `no lib`, `use if`, compile-time `require` and `do FILE`, and globs assigned in `BEGIN`. With the record shape kept, each is a new special case and a new chance to state a fact the scanner did not earn.
 
@@ -156,3 +160,4 @@ At the end of compilation the state is sealed. A write the file would make at ru
 - Whether "unknown with a reason, per entry" is the right granularity, or whether some routes (a computed glob name) honestly bound to "the whole stash" often enough that the gain over `Dynamic` is small. A count over chalk and T1 would answer it.
 - Whether the hint scope belongs in this state or stays where eb21 put it, with only stashes, `%INC` and `@INC` moving.
 - Whether eb47's scope shrinks once routes become writers. If so, A's refinement should say by how much rather than carry its steps unchanged.
+- Whether a `.tpm`-backed module's stash is complete. A `.tpm` declares what the module exports and what callers see, not every sub it defines. `use Carp ()` records 6 subs, while perl 5.42.0 defines `Carp::caller_info`, `Carp::longmess_heavy` and about 25 more, so a qualified call to one of them reads as perl would not read it. Under §3.1 those names are absent, not unknown: the `.tpm` did not declare them. They could instead be unknown, which means a gap on any qualified name in a `.tpm` module's package, and a `.tpm` could then state that its stash is complete. Raised by eb32's review gate (finding 6).
