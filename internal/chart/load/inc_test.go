@@ -187,7 +187,7 @@ func TestLoadINCUncomputableUseLibMakesMissAGap(t *testing.T) {
 func TestLoadTpmLocates(t *testing.T) {
 	res := LoadINC([]byte("use List::Util qw(first);\n"), INC{})
 	wantProto(t, res, "first", "(&@)")
-	if res.Error != nil || len(otherUnread(res.Unread)) != 0 {
+	if res.Error != nil || len(res.Unread) != 0 {
 		t.Errorf("error %+v, unread %+v; want List::Util located by its .tpm", res.Error, res.Unread)
 	}
 }
@@ -246,7 +246,7 @@ func TestLoadINCWriteLocates(t *testing.T) {
 	// M; use Exporter "import"; our @EXPORT = ("f"); sub f($){1} package main; BEGIN{$INC{"M.pm"}=1} use M;` leaves
 	// main::f undefined).
 	src = "package M;\nuse Exporter 'import';\nour @EXPORT = qw(f);\nsub f ($) { 1 }\npackage main;\nBEGIN { $INC{'M.pm'} = 1 }\nuse M;\n"
-	if res := LoadINC([]byte(src), inc); res.Error != nil || len(otherUnread(res.Unread)) != 0 || len(decls(res, "f")) != 0 {
+	if res := LoadINC([]byte(src), inc); res.Error != nil || len(res.Unread) != 0 || len(decls(res, "f")) != 0 {
 		t.Errorf("top-level @EXPORT: error %+v, unread %+v, decls %+v; want M located, nothing imported", res.Error, res.Unread, res.Decls)
 	}
 	// Another package's import is not M's.

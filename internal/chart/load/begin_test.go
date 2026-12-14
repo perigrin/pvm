@@ -278,7 +278,7 @@ func TestLoaderLoadedModuleTopLevelRequireApplies(t *testing.T) {
 	wantProto(t, res, "foo", "")
 	wantProto(t, res, "bar", "($)")
 	wantProto(t, res, "first", "(&@)")
-	if len(otherUnread(res.Unread)) != 0 {
+	if len(res.Unread) != 0 {
 		t.Errorf("unread %+v, want none", res.Unread)
 	}
 }

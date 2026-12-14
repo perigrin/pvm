@@ -242,8 +242,8 @@ first loads it, by a `use` or a `BEGIN { require M }`, and no later one (both
 measured on 5.42.0). What the loader cannot decide (a call under a condition
 other than a flag test over the arguments, a computed list where a flag
 selects, a hint pragma other than these three named in a `.tpm`, a `.tpm`
-with no `:hint` at all, which every shipped one is until RD retires (perigrin's
-ruling "Hints a shipped `.tpm` cannot yet carry", 2026-12-14), a
+`import` declared with no `:hint`, as every shipped one is until RD retires
+(perigrin's ruling "Hints a shipped `.tpm` cannot yet carry", 2026-12-14), a
 call through a variable, a write to `$^H`, `%^H` or `${^WARNING_BITS}`, an
 import cycle perl never returns from) is a loader gap at the `use`, recorded
 unread and taken as absent, never tagged on.

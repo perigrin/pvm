@@ -176,13 +176,14 @@ absence. Measure each with perl first, for example
 
 RD (`internal/parse`'s declaration reader) does not read `:hint` and refuses a
 file that carries it, and the design forbids adapting RD, so no shipped `.tpm`
-carries `:hint` until RD retires. Until then a `.tpm` with no `:hint` — a
-declared `import` without one, or no declared `import` at all — states
-nothing about hints: a `use` that calls its `import` records a loader gap,
-taken as absent, rather than reading it as setting none. The `:hint` lines
-(Moose's and Moose::Role's strict and warnings, Mojolicious::Lite's strict,
-warnings, utf8 and feature bundle among them) are added at the cut-over, when
-RD is gone. This is perigrin's ruling "Hints a shipped `.tpm` cannot yet
+carries `:hint` until RD retires. Until then a declared `import` with no
+`:hint` states nothing about hints: a `use` that calls it records a loader
+gap, taken as absent, rather than reading it as setting none. A `.tpm` that
+declares no `import` keeps Exporter's, which sets none, so it gives no gap;
+declare `sub import;` where the module's own import sets hints, as
+Moose/Role.tpm does for Moose::Exporter's. The `:hint` lines (Moose's and
+Moose::Role's strict and warnings, Mojolicious::Lite's strict, warnings, utf8
+and feature bundle among them) are added at the cut-over, when RD is gone. This is perigrin's ruling "Hints a shipped `.tpm` cannot yet
 carry" (2026-12-14), recorded in `docs/assessments/chart-precedence-v2/rulings.md`:
 "Gap until RD retires (Recommended)".
 

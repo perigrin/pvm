@@ -57,19 +57,12 @@ func only(t *testing.T, res *Result, name string) Decl {
 // unread are res's unread records for module.
 func unread(res *Result, module string) []Unread {
 	var out []Unread
-	for _, u := range otherUnread(res.Unread) {
+	for _, u := range res.Unread {
 		if u.Module == module {
 			out = append(out, u)
 		}
 	}
 	return out
-}
-
-// otherUnread are the records of us but a .tpm's gap for the hints its import sets: every .tpm carries it until RD
-// retires (perigrin's ruling "Hints a shipped .tpm cannot yet carry", 2026-12-14), and TestLoaderTpmWithoutHintIsGap
-// tests it, so a test of something else reads past it.
-func otherUnread(us []Unread) []Unread {
-	return slices.DeleteFunc(slices.Clone(us), func(u Unread) bool { return strings.Contains(u.Reason, "declares no :hint") })
 }
 
 func wantProto(t *testing.T, res *Result, name, proto string) {
@@ -88,7 +81,7 @@ func TestLoaderResolvesUseFromTPM(t *testing.T) {
 	if d := only(t, res, "first"); d.Module != "List::Util" || len(d.Signatures) == 0 {
 		t.Errorf("first: module %q, %d signatures; want List::Util with the .tpm's", d.Module, len(d.Signatures))
 	}
-	if !slices.Contains(res.Loaded, "List::Util") || len(otherUnread(res.Unread)) != 0 {
+	if !slices.Contains(res.Loaded, "List::Util") || len(res.Unread) != 0 {
 		t.Errorf("loaded %v, unread %+v; want List::Util read, nothing unread", res.Loaded, res.Unread)
 	}
 }
@@ -201,7 +194,7 @@ func TestLoaderCustomAndInheritedImport(t *testing.T) {
 		t.Errorf("a computed import => list: %+v, unread %+v; want it unread", res.Decls, u)
 	}
 	res = Load([]byte("use Test::More tests => 3;\n"))
-	if len(decls(res, "ok")) != 1 || len(otherUnread(res.Unread)) != 0 {
+	if len(decls(res, "ok")) != 1 || len(res.Unread) != 0 {
 		t.Errorf("Test::More tests => 3: ok %+v, unread %+v; want its defaults", decls(res, "ok"), res.Unread)
 	}
 	res = Load([]byte("use Test::More import => ['ok'];\n"))
@@ -312,7 +305,7 @@ func TestLoaderSelfUseTerminates(t *testing.T) {
 	res := s.load([]byte("use Self;\n"))
 	wantProto(t, res, "fs", "($)")
 	sc := s.read["Self"].scope
-	if slices.ContainsFunc(sc.decls, func(d Decl) bool { return d.Module == "Self" }) || len(otherUnread(sc.unread)) != 0 {
+	if slices.ContainsFunc(sc.decls, func(d Decl) bool { return d.Module == "Self" }) || len(sc.unread) != 0 {
 		t.Errorf("Self's use of itself: %+v, unread %+v; want nothing from Self", sc.decls, sc.unread)
 	}
 }
@@ -538,7 +531,7 @@ func TestLibraryLevelRefusesUnknownLabel(t *testing.T) {
 func TestLoaderReadsLibopsFixture(t *testing.T) {
 	t.Cleanup(parse.OverlayDeclarations(os.DirFS("../testdata/libops")))
 	res := Load([]byte("use My::Ops;\n"))
-	if len(res.Refused) > 0 || len(otherUnread(res.Unread)) > 0 {
+	if len(res.Refused) > 0 || len(res.Unread) > 0 {
 		t.Fatalf("refused %v, unread %v", res.Refused, res.Unread)
 	}
 	type want struct {
