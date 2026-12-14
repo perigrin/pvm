@@ -58,7 +58,8 @@ type Operator struct {
 type Refusal struct{ Module, Reason string }
 
 // Result is what one Load found: the file's declarations, operators and unread imports in statement order, every
-// module read (in the order first read), every module refused and every BEGIN block of the file skipped.
+// module read (in the order first read), every module refused and every BEGIN block of the file skipped. Error is
+// perl's compile error refusing the file, nil for none; where it is set, it is the Result's only diagnostic.
 type Result struct {
 	Decls     []Decl
 	Operators []Operator
@@ -66,25 +67,56 @@ type Result struct {
 	Loaded    []string
 	Refused   []Refusal
 	Skipped   []Skipped
+	Error     *CompileError
 }
 
-// Load builds src's forest and resolves its `use` statements and BEGIN blocks, read from it, searching dirs in order
-// for a module's source after the embedded `.tpm` files: Build(src).Load(dirs...).
+// CompileError is perl's compile error at a `use` whose module it cannot locate: the module, the line and byte the
+// statement ends at, and perl 5.42.0's message before its " at FILE line N." (and the "BEGIN failed" line after it).
+type CompileError struct {
+	Module    string
+	Line, Pos int
+	Message   string
+}
+
+// INC is the @INC an invocation gives perl before the file adds to it: -I as passed (Include), PERL5LIB's entries and
+// the resolved perl's default, in that order. Known is whether a perl was resolved, so that these are the whole of it.
+// A relative entry resolves against Cwd, the invocation's working directory ("" for this process's).
+type INC struct {
+	Include, PERL5LIB, Default []string
+	Known                      bool
+	Cwd                        string
+}
+
+// Load builds src's forest and resolves its `use` statements and BEGIN blocks, read from it, with dirs as -I and no
+// perl resolved: Build(src).Load(dirs...).
 func Load(src []byte, dirs ...string) *Result {
 	return Build(src).Load(dirs...)
 }
 
-// ModuleFacts are what the loader reads of one module, by name, searching dirs: from its `.tpm` or its source. ok is
+// LoadINC is Load on the invocation's @INC: Build(src).LoadINC(inc).
+func LoadINC(src []byte, inc INC) *Result {
+	return Build(src).LoadINC(inc)
+}
+
+// ModuleFacts are what the loader reads of one module, by name, with dirs as -I: from its `.tpm` or its source. ok is
 // false when the module was not read, and reason says why. A `.pl` name is a file found as a `require` finds it.
 func ModuleFacts(module string, dirs ...string) (f *Facts, reason string, ok bool) {
-	s := newSession(dirs, parse.DeclarationFile)
+	s := newSession(INC{Include: dirs}, parse.DeclarationFile)
 	e := s.module(module)
 	return e.facts, e.reason, e.facts != nil
 }
 
 // session is one Load: the modules read so far and those still being read.
 type session struct {
-	dirs   []string
+	inc INC
+	// lib is what the files compiled so far put on @INC, in @INC's order: the most recent first.
+	lib []string
+	// partial is why the whole @INC is not known, "" where it is.
+	partial string
+	// written are the modules a BEGIN block put in %INC, by name, with the statements of the file that did.
+	written map[string]*statements
+	// nested counts the modules now compiling, so that a use is the top-level file's where it is 0.
+	nested int
 	decl   func(module string) ([]byte, bool)
 	tab    *grammar.Tables
 	tabErr error
@@ -109,8 +141,17 @@ type entry struct {
 	beginUnread bool
 }
 
-func newSession(dirs []string, decl func(string) ([]byte, bool)) *session {
-	return &session{dirs: dirs, decl: decl, read: map[string]*entry{}, res: &Result{}}
+func newSession(inc INC, decl func(string) ([]byte, bool)) *session {
+	s := &session{inc: inc, decl: decl, read: map[string]*entry{}, written: map[string]*statements{}, res: &Result{}}
+	if !inc.Known {
+		s.partial = "no perl is resolved"
+	}
+	return s
+}
+
+// path is @INC as perl searches it now: what the files put there, then -I, PERL5LIB and the default.
+func (s *session) path() []string {
+	return slices.Concat(s.lib, s.inc.Include, s.inc.PERL5LIB, s.inc.Default)
 }
 
 // load is Load's work in this session: src built and loaded as the top-level file.
@@ -172,13 +213,18 @@ func (s *session) module(name string) *entry {
 			e.reason = reason
 			if reason != notFound {
 				s.res.Refused = append(s.res.Refused, Refusal{name, reason})
+			} else {
+				// perl records no failed require in %INC, so a later @INC is searched afresh
+				delete(s.read, name)
 			}
 			return e
 		}
 		s.res.Loaded = append(s.res.Loaded, name)
 		f := scan(src)
 		e.compiling = f
+		s.nested++
 		facts, reason := s.readSource(name, f)
+		s.nested--
 		e.compiling = nil
 		if facts == nil {
 			e.reason = reason
@@ -198,7 +244,8 @@ func (s *session) module(name string) *entry {
 // notFound is the reason a module none of the directories holds is not read.
 const notFound = "not found"
 
-// find is name's source as parse.DirLoader finds it, each directory in order: a module `My::Mod` as `My/Mod.pm` and
+// find is name's source as parse.DirLoader finds it, each @INC entry in order (a relative one against the
+// invocation's working directory): a module `My::Mod` as `My/Mod.pm` and
 // then `My-Mod/Mod.pm` (`My::Mod.xs` as `.xs`), a required `.pl` file joined as written and never outside the
 // directory. A candidate parse.ReadSource refuses, over its 16 MB cap or not a regular file, is passed over as RD
 // passes it over, and its error is the reason when no later candidate is found.
@@ -217,7 +264,10 @@ func (s *session) find(name string) ([]byte, string) {
 		rels = []string{filepath.Join(parts...) + ext, filepath.Join(strings.Join(parts, "-"), parts[len(parts)-1]+ext)}
 	}
 	reason := notFound
-	for _, dir := range s.dirs {
+	for _, dir := range s.path() {
+		if s.inc.Cwd != "" && !filepath.IsAbs(dir) {
+			dir = filepath.Join(s.inc.Cwd, dir)
+		}
 		for _, rel := range rels {
 			path := filepath.Join(dir, rel)
 			if _, err := os.Stat(path); err != nil {
@@ -238,3 +288,117 @@ func (s *session) find(name string) ([]byte, string) {
 
 // isRequiredPath is whether a name is a required `.pl` file rather than a module, parse's rule.
 func isRequiredPath(name string) bool { return strings.HasSuffix(name, ".pl") }
+
+// natives are the pragmas located without a perl: strict, warnings and feature, which the loader detects natively
+// (I-R11), and lib, whose effect on @INC it reads itself.
+var natives = map[string]bool{"strict": true, "warnings": true, "feature": true, "lib": true}
+
+// locate is the entry a use finds for its module as perl 5.42.0 locates it: one a BEGIN block put in %INC, from the
+// same file's package of that name, since perl then requires nothing; otherwise one read from its `.tpm` or found on
+// @INC. A BEGIN block's `CLASS->import` requires nothing either, so a class not found is the package of that name in
+// the file that imports it, where it has one. A module not located at the top-level file's use, with the whole @INC
+// known, is perl's Can't locate: recorded as the file's error, and nil returned. Otherwise it is a loader gap.
+func (s *session) locate(u use) *entry {
+	if st, ok := s.written[u.module]; ok {
+		return &entry{facts: st.packageFacts(u.module, u.end)}
+	}
+	e := s.module(u.module)
+	switch {
+	case e.facts != nil || e.compiling != nil || e.reason != notFound || natives[u.module]:
+		return e
+	case u.importer != nil:
+		if u.importer.hasPackage(u.module, u.end) {
+			return &entry{facts: u.importer.packageFacts(u.module, u.end)}
+		}
+	case s.nested == 0 && s.partial == "":
+		s.res.Error = &CompileError{Module: u.module, Pos: u.end, Message: fmt.Sprintf(
+			"Can't locate %s.pm in @INC (you may need to install the %s module) (@INC entries checked: %s)",
+			strings.ReplaceAll(u.module, "::", "/"), u.module, strings.Join(s.path(), " "))}
+		return nil
+	}
+	if s.inc.Known && s.partial != "" {
+		return &entry{reason: notFound + "; @INC is not known in full: " + s.partial}
+	}
+	return e
+}
+
+// unknown records why the whole @INC is no longer known, the first reason kept.
+func (s *session) unknown(why string) {
+	if s.partial == "" {
+		s.partial = why
+	}
+}
+
+// unshift puts a `use lib` or `unshift @INC` list's entries at the front of @INC, in the list's order. An entry not
+// computed, or a code reference (an @INC hook, whose answer the loader does not read), leaves the whole @INC unknown.
+// shortcut: lib.pm's arch and version subdirectories and its removal of duplicates are not added; upgrade once a
+// corpus file's module is found only through one.
+func (s *session) unshift(list []item, where string) {
+	var dirs []string
+	for _, it := range flatten(list) {
+		switch {
+		case it.kind == qw:
+			dirs = append(dirs, it.names...)
+		case it.kind == str && !(it.toks[0].text[0] == '"' && strings.ContainsAny(it.str, "$@")):
+			dirs = append(dirs, it.str)
+		case len(it.toks) > 0 && (it.toks[0].text == "sub" || it.toks[0].text == `\` && len(it.toks) > 1 && strings.HasPrefix(it.toks[1].text, "&")):
+			s.unknown(where + ": a code reference, an @INC hook")
+		default:
+			s.unknown(where + ": an entry is computed")
+		}
+	}
+	s.lib = append(dirs, s.lib...)
+}
+
+// hasPackage is whether the file puts anything in package pkg before byte pos: a token in force there or a sub named
+// in it.
+func (st *statements) hasPackage(pkg string, pos int) bool {
+	for k, p := range st.f.packages() {
+		if p == pkg && st.f.toks[k].start < pos {
+			return true
+		}
+	}
+	return slices.ContainsFunc(st.subs, func(sub fileSub) bool { return sub.at < pos && strings.HasPrefix(sub.name, pkg+"::") })
+}
+
+// packageFacts are package pkg's facts in this file as perl 5.42.0 has compiled it by byte pos: the subs it declares
+// before pos, its own import making it dynamic, and what its use statements before pos give it. An export list, @ISA
+// or glob assigned in package pkg in a BEGIN block before pos has run and is not read, so it leaves the facts dynamic;
+// one outside a BEGIN block has not run (on 5.42.0, `package M; use Exporter "import"; our @EXPORT = ("f"); sub f($)
+// {1} package main; BEGIN{$INC{"M.pm"}=1} use M;` leaves main::f undefined).
+// shortcut: an assignment in a sub's body inside a BEGIN block is taken as run, which makes a gap and never a wrong
+// fact; upgrade if such a gap costs an oracle site.
+func (st *statements) packageFacts(pkg string, pos int) *Facts {
+	facts := &Facts{Protos: map[string]string{}}
+	for _, sub := range st.subs {
+		if name, ok := strings.CutPrefix(sub.name, pkg+"::"); ok && sub.at < pos && !strings.Contains(name, "::") {
+			facts.Protos[name] = sub.proto
+		}
+	}
+	for _, u := range st.f.uses {
+		if u.pkg == pkg && u.end <= pos {
+			useFacts(facts, u)
+		}
+	}
+	toks := st.f.toks
+	for k, p := range st.f.packages() {
+		t := toks[k]
+		if p != pkg || t.start >= pos || k+1 >= len(toks) || !st.inBegin(t.start) {
+			continue
+		}
+		switch {
+		case (t.text == "@EXPORT" || t.text == "@EXPORT_OK" || t.text == "%EXPORT_TAGS" || t.text == "@ISA") && toks[k+1].text == "=",
+			t.text == "*" && (toks[k+1].text == "{" || k+2 < len(toks) && toks[k+2].text == "="):
+			facts.Dynamic = true
+		}
+	}
+	if _, ok := facts.Protos["import"]; ok {
+		facts.Dynamic = true
+	}
+	return facts
+}
+
+// inBegin is whether byte b is inside one of the file's BEGIN blocks.
+func (st *statements) inBegin(b int) bool {
+	return slices.ContainsFunc(st.begins, func(blk beginBlock) bool { return st.f.toks[blk.at].start <= b && b < blk.end })
+}

@@ -224,7 +224,13 @@ func (s *session) use(sc *fileScope, u use) {
 		return
 	}
 
-	e := s.module(u.module)
+	if u.module == "lib" {
+		s.unshift(u.list, fmt.Sprintf("use lib ending at byte %d", u.end))
+	}
+	e := s.locate(u)
+	if e == nil {
+		return
+	}
 	quiet := quietPragmas[u.module]
 	if e.compiling != nil {
 		// A cycle: the module is still compiling, its run-time @EXPORT not yet assigned, so nothing is imported, as

@@ -70,10 +70,16 @@ func build(tab *grammar.Tables, src []byte, narrowed bool) *File {
 	return out
 }
 
-// Load resolves the file's use statements and BEGIN blocks, read from its forest, searching dirs in order for a
-// module's source after the embedded `.tpm` files. A file the chart refuses loads nothing.
+// Load resolves the file's use statements and BEGIN blocks, read from its forest, with dirs as -I and no perl
+// resolved: LoadINC(INC{Include: dirs}).
 func (f *File) Load(dirs ...string) *Result {
-	return newSession(dirs, parse.DeclarationFile).loadFile(f)
+	return f.LoadINC(INC{Include: dirs})
+}
+
+// LoadINC resolves the file's use statements and BEGIN blocks, read from its forest, locating each module as perl
+// does on the invocation's @INC (inc) after the embedded `.tpm` files. A file the chart refuses loads nothing.
+func (f *File) LoadINC(inc INC) *Result {
+	return newSession(inc, parse.DeclarationFile).loadFile(f)
 }
 
 // loadFile is Load's work: the file's statements, as the top-level file's.
@@ -84,6 +90,11 @@ func (s *session) loadFile(b *File) *Result {
 	f := scan(b.src)
 	st := b.statements(f, false)
 	sc := s.imports(f, st, "")
+	if err := s.res.Error; err != nil {
+		err.Line = 1 + strings.Count(string(b.src[:min(err.Pos, len(b.src))]), "\n")
+		s.res = &Result{Loaded: s.res.Loaded, Error: err}
+		return s.res
+	}
 	s.res.Decls, s.res.Operators, s.res.Unread = sc.decls, sc.ops, sc.unread
 	for _, blk := range st.begins {
 		if len(blk.skip) > 0 {
@@ -109,11 +120,15 @@ const (
 	requireEffect effectKind = iota + 1 // require 'FILE.pl'
 	importEffect                        // CLASS->import(LIST)
 	globEffect                          // *name = TARGET
+	incEffect                           // $INC{'M.pm'} = ...
+	libEffect                           // unshift @INC, LIST
 )
 
-// effect is one statement's effect: the file a require reads, the class and list an import gives, or the name a glob
-// assignment declares and the sub it aliases ("" for none read), "-" for a variable's reference.
+// effect is one statement's effect: the file a require reads or a %INC write names, the class and list an import gives
+// or the list an unshift puts on @INC, or the name a glob assignment declares and the sub it aliases ("" for none
+// read), "-" for a variable's reference. why is what makes a %INC write or an unshift not computed.
 type effect struct {
+	why          string
 	kind         effectKind
 	path         string
 	class        string
@@ -135,6 +150,7 @@ type beginBlock struct {
 // statements are a file's use statements (the scanner's, as the forest holds them), its BEGIN blocks, its named subs
 // with their positions, for a glob alias's target, and its top-level effects.
 type statements struct {
+	f      *file
 	begins []beginBlock
 	subs   []fileSub
 	top    []effect
@@ -169,7 +185,7 @@ func (b *File) statements(f *file, loaded bool) *statements {
 		return "main"
 	}
 
-	st := &statements{}
+	st := &statements{f: f}
 	uses := map[int]bool{}
 	var begins []int32
 	seen := make([]bool, len(fo.Nodes))
@@ -430,6 +446,36 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 			e.target = rhs[len(rhs)-1].text
 		}
 		return e, "", -1
+	case head == "$INC" && r.text(from+1) == "{":
+		// $INC{KEY} = ...: the key a literal word or string, its closing brace followed by the assignment
+		e := &effect{kind: incEffect, end: end}
+		key := r.toks(from+2, from+3)
+		switch it := oneItem(key); {
+		case guarded != "":
+			e.why = "a %INC write guarded by " + guarded
+		case r.text(from+3) != "}":
+			e.why = "a %INC write whose key is computed"
+		case r.text(from+4) != "=":
+			e.why = "a %INC write not a plain assignment"
+		case it.kind == word || it.kind == str && !(key[0].text[0] == '"' && strings.ContainsAny(it.str, "$@")):
+			e.path = it.str
+		default:
+			e.why = "a %INC write whose key is computed"
+		}
+		return e, "", -1
+	case head == "unshift":
+		rest := r.toks(from+1, to)
+		if len(rest) > 0 && rest[0].text == "(" && matched(rest) && rest[len(rest)-1].text == ")" {
+			rest = rest[1 : len(rest)-1]
+		}
+		if len(rest) == 0 || rest[0].text != "@INC" {
+			break
+		}
+		e := &effect{kind: libEffect, list: items(rest[1:]), end: end}
+		if guarded != "" {
+			e.why = "an unshift onto @INC guarded by " + guarded
+		}
+		return e, "", -1
 	case head == "local":
 		// perl restores a local glob when the BEGIN block ends (RD's noteBeginEffects)
 		return nil, "", -1
@@ -477,6 +523,9 @@ func (s *session) imports(f *file, st *statements, module string) *fileScope {
 	sc := &fileScope{}
 	u, b := 0, 0
 	for u < len(f.uses) || b < len(st.begins) {
+		if s.res.Error != nil {
+			break
+		}
 		if b >= len(st.begins) || u < len(f.uses) && f.uses[u].at < st.begins[b].at {
 			if module != "" {
 				s.read[module].at = f.uses[u].at
@@ -509,7 +558,21 @@ func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module st
 				e.beginUnread = e.beginUnread || len(sc.unread) > u
 			}
 		case importEffect:
-			s.use(sc, use{module: e.class, list: e.list, listGiven: e.listGiven, end: blk.end, pkg: blk.pkg, at: blk.at})
+			s.use(sc, use{module: e.class, list: e.list, listGiven: e.listGiven, end: blk.end, pkg: blk.pkg, at: blk.at, importer: st})
+		case incEffect:
+			switch {
+			case e.why != "":
+				s.unknown(fmt.Sprintf("line %d: %s", blk.line, e.why))
+			case strings.HasSuffix(e.path, ".pm"):
+				s.written[strings.ReplaceAll(strings.TrimSuffix(e.path, ".pm"), "/", "::")] = st
+			}
+		case libEffect:
+			if e.why != "" {
+				// a guarded unshift may not run, so its entries are not searched
+				s.unknown(fmt.Sprintf("line %d: %s", blk.line, e.why))
+				continue
+			}
+			s.unshift(e.list, fmt.Sprintf("line %d: unshift @INC", blk.line))
 		case globEffect:
 			s.glob(sc, st, e, blk)
 		}
@@ -722,10 +785,10 @@ func (st *statements) declaredAfter(d Decl) bool {
 	return slices.ContainsFunc(st.subs, func(sub fileSub) bool { return sub.name == name && sub.at > d.Pos })
 }
 
-// hasEffectHead is whether the statement at token k begins as one with an effect does: `require`, `CLASS->import` or
-// `*name =`.
+// hasEffectHead is whether the statement at token k begins as one with an effect does: `require`, `CLASS->import`,
+// `*name =`, `$INC{...}` or `unshift`.
 func (r *forestReader) hasEffectHead(k int) bool {
-	return r.text(k) == "require" || r.text(k) == "*" ||
+	return r.text(k) == "require" || r.text(k) == "*" || r.text(k) == "unshift" || r.text(k) == "$INC" && r.text(k+1) == "{" ||
 		r.tok(k).Kind == lexer.Word && r.text(k+1) == "->" && (r.text(k+2) == "import" || r.text(k+2) == "unimport")
 }
 
