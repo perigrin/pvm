@@ -56,15 +56,7 @@ func scan(src []byte) *file {
 		}
 		f.toks = append(f.toks, tok{t.Kind, string(src[t.Start:t.End]), t.Start, t.End})
 	}
-	f.class = make([]bool, len(f.toks))
-	for k, on := 0, false; k < len(f.toks); k++ {
-		f.class[k] = on
-		if t := f.toks[k]; t.kind == lexer.Word && (t.text == "feature" || t.text == "experimental") && k > 0 && f.toks[k-1].text == "use" {
-			for j := k + 1; j < len(f.toks) && f.toks[j].kind != lexer.Semicolon; j++ {
-				on = on || f.toks[j].kind == lexer.Quote && strings.Contains(" "+quoteBody(f.toks[j].text)+" ", " class ")
-			}
-		}
-	}
+	f.class = f.classFeature()
 	pkgs := f.packages()
 	for k, t := range f.toks {
 		if t.kind != lexer.Word || t.text != "use" && t.text != "no" || k+1 >= len(f.toks) {
@@ -128,6 +120,44 @@ func (f *file) use(k int, pkgs []string) use {
 	}
 	u.pkg = pkgs[k]
 	return u
+}
+
+// classFeature is whether the class feature is in force at each token, lexically as perl scopes it: `use feature` or
+// `use experimental` naming class (or `:all`) turns it on to the end of the enclosing block, and `no feature` or `no
+// experimental` naming it, a bare `no feature`, or a `use VERSION`, whose bundle holds no class, turns it off.
+func (f *file) classFeature() []bool {
+	out := make([]bool, len(f.toks))
+	on, scopes := false, []bool{}
+	for k, t := range f.toks {
+		out[k] = on
+		switch {
+		case t.kind == lexer.Operator && t.text == "{":
+			scopes = append(scopes, on)
+		case t.kind == lexer.CloseBracket && t.text == "}":
+			if n := len(scopes); n > 0 {
+				on, scopes = scopes[n-1], scopes[:n-1]
+			}
+		case k > 0 && f.toks[k-1].text == "use" && (t.kind == lexer.Number || t.kind == lexer.Quote && isVString(t.text)):
+			on = false
+		case k == 0 || t.kind != lexer.Word || f.toks[k-1].text != "use" && f.toks[k-1].text != "no":
+		case t.text == "feature" || t.text == "experimental":
+			names := false
+			end := k + 1
+			for ; end < len(f.toks) && f.toks[end].kind != lexer.Semicolon; end++ {
+				if f.toks[end].kind == lexer.Quote {
+					body := " " + quoteBody(f.toks[end].text) + " "
+					names = names || strings.Contains(body, " class ") || strings.Contains(body, " :all ")
+				}
+			}
+			switch use := f.toks[k-1].text == "use"; {
+			case use && names:
+				on = true
+			case !use && (names || t.text == "feature" && end == k+1):
+				on = false
+			}
+		}
+	}
+	return out
 }
 
 // packages is the package in force at each token: `package NAME;` to the end of its block, `package NAME {` for its

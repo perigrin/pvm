@@ -784,6 +784,18 @@ func TestLoaderClassWordsWithoutFeatureAreCalls(t *testing.T) {
 			t.Errorf("%q: error %+v, unread %+v; want a gap", src, res.Error, res.Unread)
 		}
 	}
+	// the feature is lexical: perl 5.42.0 compiles each of these followed by `g 1, 2;`, field a sub call
+	for _, src := range []string{
+		"use feature 'class';\nno feature 'class';\nsub field { *main::g = sub ($) {1} }\nBEGIN { field $x }\n",
+		"{ use feature 'class'; }\nsub field { *main::g = sub ($) {1} }\nBEGIN { field $x }\n",
+		"use feature 'class';\nno feature;\nsub field { *main::g = sub ($) {1} }\nBEGIN { field $x }\n",
+		// use VERSION resets the features to its bundle, which holds no class
+		"use feature 'class';\nuse v5.38;\nsub field { *main::g = sub ($) {1} }\nBEGIN { field our $x }\n",
+	} {
+		if res := Load([]byte(src)); res.Error != nil || len(res.Unread) == 0 {
+			t.Errorf("%q: error %+v, unread %+v; want a gap", src, res.Error, res.Unread)
+		}
+	}
 	dir := modules(t, map[string]string{"FM.pm": "package FM;\nsub field { *main::g = sub ($) {1} }\nfield $x;\n1;\n"})
 	if res := Load([]byte("use FM;\n"), dir); !slices.ContainsFunc(unread(res, "FM"), func(u Unread) bool { return strings.Contains(u.Reason, "field") }) {
 		t.Errorf("use FM: unread %+v; want a gap at the use naming the call to field", res.Unread)
@@ -795,8 +807,8 @@ func TestLoaderClassWordsWithoutFeatureAreCalls(t *testing.T) {
 	}
 }
 
-// TestLoaderQuietSeesQuotesAndSymbolicNames: code an interpolated quote runs, in any form, and a write through a
-// symbolic name are unknown writes. perl 5.42.0 compiles each of the first three followed by `g 1, 2;`, g defined by
+// TestLoaderQuietSeesQuotesAndSymbolicNames: code an interpolated quote or heredoc runs, in any form, and a write
+// through a dereference, whose name may be symbolic, are unknown writes. perl 5.42.0 compiles each of the first three followed by `g 1, 2;`, g defined by
 // the eval; `sub f ($) {1} BEGIN { no strict "refs"; delete ${"main::"}{f} } f 1, 2;` is a syntax error; and the push
 // writes main's @ISA through a computed name.
 func TestLoaderQuietSeesQuotesAndSymbolicNames(t *testing.T) {
@@ -806,6 +818,12 @@ func TestLoaderQuietSeesQuotesAndSymbolicNames(t *testing.T) {
 		"BEGIN { my @a; my $s = \"$a[eval q{*main::g = sub {1}; 0}]\" }\n",
 		"sub f ($) {1}\nBEGIN { no strict \"refs\"; delete ${\"main::\"}{f} }\n",
 		"BEGIN { no strict 'refs'; push @{__PACKAGE__ . '::ISA'}, 'Exporter' }\n",
+		// a symbolic name held in a variable: perl 5.42.0 refuses `f 1, 2` after each
+		"sub f ($) {1}\nBEGIN { my $n = \"main::\"; no strict \"refs\"; delete ${$n}{f} }\n",
+		"sub f ($) {1}\nBEGIN { my $n = \"main::\"; delete $$n{f} }\n",
+		"BEGIN { my $r; push @{$r}, 1 }\n",
+		// an interpolating heredoc's body runs as a quote's does: perl 5.42.0 compiles `g 1, 2` after it
+		"BEGIN { my $s = <<\"E\";\n@{ [ eval q{*main::g = sub {1}} ] }\nE\n}\n",
 	} {
 		if res := Load([]byte(src)); res.Error != nil || len(res.Unread) == 0 {
 			t.Errorf("%q: error %+v, unread %+v; want a gap", src, res.Error, res.Unread)
@@ -813,7 +831,8 @@ func TestLoaderQuietSeesQuotesAndSymbolicNames(t *testing.T) {
 	}
 	for _, src := range []string{
 		"BEGIN { my %h; my @a; my $i; my $s = \"$h{key} $a[0] $a[$i] ${name} @{$r} $h{'k'} $a[-1]\" }\n",
-		"BEGIN { my $r; push @{$r}, 1 }\n",
+		// a non-interpolating heredoc runs nothing: perl 5.42.0 refuses `g 1, 2` after it
+		"BEGIN { my $s = <<'E';\n@{ [ eval q{*main::g = sub {1}} ] }\nE\n}\n",
 	} {
 		if res := Load([]byte(src)); len(res.Unread) != 0 {
 			t.Errorf("%q: unread %+v; want none", src, res.Unread)
@@ -828,9 +847,14 @@ func TestLoaderInheritedUnimportIsGap(t *testing.T) {
 	dir := modules(t, map[string]string{
 		"NB.pm": "package NB;\nsub unimport { require feature; feature->import('say') }\n1;\n",
 		"NU.pm": "package NU;\nour @ISA = ('NB');\nrequire NB;\n1;\n",
+		// a base in the same file, whose unimport is not NU2's own: perl 5.42.0 reads `no NU2; say 1;` as say
+		"NU2.pm": "package NU2;\nrequire feature;\nour @ISA=(\"NB3\");\npackage NB3;\nsub unimport { feature->import(\"say\") }\n1;\n",
+		"NP.pm":  "package NP;\nrequire feature;\nuse parent -norequire, 'NB2';\npackage NB2;\nsub unimport { feature->import('say') }\n1;\n",
 	})
-	res := Load([]byte("no NU;\n"), dir)
-	if len(res.Hints) == 0 && !slices.ContainsFunc(res.Unread, func(u Unread) bool { return strings.Contains(u.Reason, "unimport") }) {
-		t.Errorf("hints %+v, unread %+v; want say on or a gap at the no naming the inherited unimport", res.Hints, res.Unread)
+	for _, m := range []string{"NU", "NU2", "NP"} {
+		res := Load([]byte("no "+m+";\n"), dir)
+		if len(res.Hints) == 0 && !slices.ContainsFunc(unread(res, m), func(u Unread) bool { return strings.Contains(u.Reason, "unimport") }) {
+			t.Errorf("no %s: hints %+v, unread %+v; want say on or a gap at the no naming the inherited unimport", m, res.Hints, res.Unread)
+		}
 	}
 }

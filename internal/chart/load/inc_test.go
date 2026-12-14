@@ -505,3 +505,19 @@ func TestLoaderChdirFollowed(t *testing.T) {
 		t.Errorf("computed chdir: decls %+v, unread %+v, error %+v; want a gap and no tp", res.Decls, res.Unread, res.Error)
 	}
 }
+
+// TestLoaderMissingRequiredFileCantLocate: with the whole @INC known, a required file not found on it is perl's Can't
+// locate, as a module not located is; a do of one is no error, and with @INC not known in full it is a gap. perl
+// 5.42.0: `perl -e 'BEGIN { @INC = ("/x") } BEGIN { require "nosuch.pl" }'` dies `Can't locate nosuch.pl in @INC
+// (@INC entries checked: /x)`.
+func TestLoaderMissingRequiredFileCantLocate(t *testing.T) {
+	res := LoadINC([]byte("BEGIN { require 'nosuch.pl' }\n"), known("/x"))
+	if res.Error == nil || res.Error.Module != "nosuch.pl" || res.Error.Message != "Can't locate nosuch.pl in @INC (@INC entries checked: /x)" {
+		t.Errorf("error %+v; want Can't locate nosuch.pl in @INC (@INC entries checked: /x)", res.Error)
+	}
+	for _, src := range []string{"BEGIN { do 'nosuch.pl' }\n", "BEGIN { frob() }\nBEGIN { require 'nosuch.pl' }\n"} {
+		if res := LoadINC([]byte(src), known("/x")); res.Error != nil {
+			t.Errorf("%q: error %+v; want none", src, res.Error)
+		}
+	}
+}

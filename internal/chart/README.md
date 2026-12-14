@@ -323,9 +323,10 @@ entries checked: ...)` in 5.42.0's wording, only when the loader knows the
 whole `@INC`: a perl was resolved, or a list assigned to `@INC` has replaced
 the default the loader does not know, and no `use lib` or `unshift @INC`
 argument is computed, no code reference is on `@INC` and no `%INC` write has a
-computed key. A `require` of a `./` or `../` file the working directory does
-not hold is perl's `Can't locate ./FILE` there too; a `do` of one is no
-error. The file is then refused (`Result.Error`), loading stops there,
+computed key. A `require` of a file not found is perl's compile error in the
+same state, `Can't locate FILE in @INC (@INC entries checked: ...)`, and a
+`./` or `../` file the working directory does not hold is `Can't locate
+./FILE` whatever `@INC` holds; a `do` of either is no error. The file is then refused (`Result.Error`), loading stops there,
 and that is the file's only diagnostic. Otherwise a module not located is a
 loader gap, recorded unread with its reason.
 
@@ -411,7 +412,10 @@ each statement is one of three things.
     accessors, each a sub of the class from where it compiles: on 5.42.0,
     after `class C { field $x :reader; field $y :writer; method m {1} }`,
     `C::x`, `C::set_y` and `C::m` are defined. These are declarations only
-    once a `use feature` or `use experimental` names `class`; without it,
+    where the class feature is in force, scoped as perl scopes it: from a `use
+    feature` or `use experimental` naming `class` to the end of its block, or
+    to a `no feature` or `no experimental` naming it, a bare `no feature` or a
+    `use VERSION`, whose bundle holds no `class`. Without it,
     `class`, `field` and `method` are calls to subs of those names (on 5.42.0,
     `sub field { *main::g = sub ($) {1} } BEGIN { field $x } g 1, 2;`
     compiles).
@@ -425,9 +429,10 @@ each statement is one of three things.
   })`, or an interpolation the loader cannot see into: `@{ EXPR }` or `${ EXPR
   }` whose `EXPR` is not a name or a plain variable, or a subscript (`$a[...]`,
   `$h{...}`, after `->` too) that is not a number, a word, a plain string or a
-  plain variable. That state is a glob, a stash (`%M::`, `$M::{x}`), anything
-  written through a name computed from a string (`delete ${"main::"}{f}`,
-  `push @{__PACKAGE__ . '::ISA'}, ...`), `@ISA`, `@EXPORT`, `@EXPORT_OK`, `%EXPORT_TAGS`, `%INC`, `@INC`,
+  plain variable, in a quote or an interpolating heredoc's body. That state is
+  a glob, a stash (`%M::`, `$M::{x}`), anything written through a dereference,
+  whose name may be symbolic (`delete ${"main::"}{f}`, `delete ${$n}{f}`, `push
+  @{__PACKAGE__ . '::ISA'}, ...`), `@ISA`, `@EXPORT`, `@EXPORT_OK`, `%EXPORT_TAGS`, `%INC`, `@INC`,
   `%SIG`, `$^H`, `%^H`, `${^WARNING_BITS}`, `chdir` (which moves every relative
   `@INC` entry), and an attribute. Reading a variable is not a call: a value is
   tied or overloaded only by code the loader did not evaluate, which has

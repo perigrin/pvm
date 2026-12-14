@@ -438,9 +438,11 @@ func (s *session) use(sc *fileScope, u use) {
 		s.loaded(sc, e, u)
 		s.define(sc, e, u, true)
 		// a .tpm declares what an import does to the scope, never what an unimport does
-		_, own := facts.Protos["unimport"]
+		_, declared := facts.Protos["unimport"]
+		// its own is M::unimport: Protos holds a same-file base's unimport under the bare name too
+		_, own := facts.Subs[u.module+"::unimport"]
 		switch {
-		case own && facts.Declared && !quiet:
+		case declared && facts.Declared && !quiet:
 			unread("", u.module+"'s .tpm declares an unimport, whose hints the loader does not read")
 			return
 		case !own && facts.Dynamic && !facts.Declared && !quiet:

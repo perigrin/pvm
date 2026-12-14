@@ -79,7 +79,7 @@ perlgit/comp/hints.t	232	line 233: a write to $^H
 perlgit/comp/hints.t	251	line 253: a write to %^H; line 254: a write to $^H
 perlgit/comp/hints.t	259	line 260: a write to $^H
 perlgit/comp/hints.t	264	line 267: a write to $^H
-perlgit/comp/parser.t	532	line 532: a write through a symbolic name
+perlgit/comp/parser.t	532	line 532: a write through a dereference, whose name may be symbolic
 perlgit/comp/parser_run.t	7	line 10: a call to set_up_inc
 perlgit/comp/redef.t	5	line 7: a write to $SIG
 perlgit/comp/redef.t	75	line 77: a string eval

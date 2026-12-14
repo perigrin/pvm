@@ -1124,10 +1124,15 @@ func (r *forestReader) quiet(from, to int) string {
 			if stateVar(t) && r.written(k) {
 				return "a write to " + t
 			}
-		case kind == lexer.DerefSigil && next == "{":
-			// `${"main::"}{f}`, `@{__PACKAGE__ . '::ISA'}`: a name computed from a string may be any of that state
-			if j := closer(r, k+1); slices.ContainsFunc(r.toks(k+2, j), func(t tok) bool { return t.kind == lexer.Quote || t.kind == lexer.Word }) && r.written(k) {
-				return "a write through a symbolic name"
+		case kind == lexer.DerefSigil:
+			// `${"main::"}{f}`, `@{$n}`, `$$n{f}`: what is dereferenced may be a name, symbolic, of any of that state
+			if r.written(k) || r.tok(k+1).Kind == lexer.Variable && r.written(k+1) {
+				return "a write through a dereference, whose name may be symbolic"
+			}
+		case kind == lexer.HeredocOpen:
+			if b := r.s.Body(k); len(b) > 0 && !strings.HasPrefix(strings.TrimLeft(t, "<~"), "'") &&
+				!strings.HasPrefix(strings.TrimLeft(t, "<~"), `\`) && interpolationRuns(string(r.src[b[0].Start:b[0].End])) {
+				return "code a heredoc runs"
 			}
 		case kind == lexer.Quote || kind == lexer.HeredocBody:
 			if quoteRuns(t) {
@@ -1455,6 +1460,9 @@ func (s *session) require(sc *fileScope, path, method string, pos int, pkg strin
 	case e.facts == nil && e.reason == notFound && dotPath(path) && method == "require" && s.nested == 0:
 		// perl searches no @INC for it, so a file not found is its compile error, as a module not located is
 		s.res.Error = &CompileError{Module: path, Pos: pos, Message: "Can't locate " + path}
+		return
+	case e.facts == nil && e.reason == notFound && method == "require" && s.nested == 0 && s.partial == "" && s.whole:
+		s.res.Error = &CompileError{Module: path, Pos: pos, Message: fmt.Sprintf("Can't locate %s in @INC (@INC entries checked: %s)", path, strings.Join(s.path(), " "))}
 		return
 	case e.facts == nil:
 		unread("", e.reason)
