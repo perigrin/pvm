@@ -1334,7 +1334,7 @@ func interpolationRuns(text string) bool {
 // for the file Load reads): a use inside a BEGIN block compiles before the block runs, as an inner block runs before
 // its outer.
 func (s *session) imports(f *file, st *statements, module string) *fileScope {
-	sc := &fileScope{}
+	sc := &fileScope{st: st}
 	begins := slices.SortedStableFunc(slices.Values(st.begins), func(a, c beginBlock) int { return a.end - c.end })
 	u, b := 0, 0
 	for u < len(f.uses) || b < len(begins) {
