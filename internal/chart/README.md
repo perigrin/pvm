@@ -206,8 +206,9 @@ force there.
   reads an import list as RD does (literal names, quoted strings, `qw`, lists
   of them; anything else is computed).
 - `exports.go`, `forest.go`: a module's facts (prototypes, exports, `@ISA`,
-  glob assignments), read from its embedded `.tpm` or from its own chart
-  forest, and one `use` applied to them.
+  glob assignments, every sub it defines in any package), read from its
+  embedded `.tpm` or from its own chart forest, and one `use` applied to
+  them.
 - `builtins.go`: `use builtin`, its version bundles and `use VERSION` from
   5.39 importing `builtin::` functions lexically.
 - `load.go`: `Load`, `LoadINC` and `ModuleFacts`. Modules load in `use`
@@ -247,6 +248,46 @@ selects, a hint pragma other than these three named in a `.tpm`, a `.tpm`
 call through a variable, a write to `$^H`, `%^H` or `${^WARNING_BITS}`, an
 import cycle perl never returns from) is a loader gap at the `use`, recorded
 unread and taken as absent, never tagged on.
+
+The loader records every sub a module defines, in any package, as
+`Result.Defined` (§5.2a), since perl reads a qualified name as a call once
+such a sub exists: on 5.42.0, with `M` defining `sub Foo::Bar`,
+`Foo::Bar->new` deparses to `'Foo::Bar'->new` before `use M` and to
+`Foo::Bar()->new` after. A definition is a named sub, a forward declaration
+(`sub Foo::Bar;`) included; a literal glob assignment of a sub at the module's
+top level (`*name = sub {...}`, `*name = \&other`); and whatever the module's
+own `use` statements, `BEGIN` blocks and top-level `require`s define or import
+into its packages, so a module it loads gives its definitions too (on 5.42.0,
+`M::nf()->new` after `use M` where `M` imports `nf` from `N`). A `.tpm` gives each sub its packages declare, and
+an `.xs` each sub it implements. Each is
+recorded by its qualified name with its prototype, from the end of the `use`
+that first loads the module. perl runs a module's body on its first load only,
+and under `use M ()` as well, so its definitions are given once: `use M ()`
+gives them and no export, and a later `use M qw(b)` gives `b` alone, since
+`import` runs on every `use`. A glob assigned inside a sub is not defined
+until the sub runs, so it is not recorded (on 5.42.0, `'Glob::three'->new`
+where only an uncalled sub assigns `*Glob::three`). A glob is one the
+forest reads as a glob, so `$a * $b` is none. One assigned under a computed
+name (`*{"..."}`, `*$name`), under a condition or a loop, in a block inside a
+`BEGIN` block, two in one statement or as a list (`(*a, *b) = ...`), or read
+more than one way, is a loader gap at the `use`, never a recorded sub. A
+glob aliased to a glob holding no sub the loader read (`*a1 = *nosuch`)
+defines nothing, as on 5.42.0. A phaser's block (`sub END {...}`, `INIT`,
+`CHECK`, `UNITCHECK`, `ADJUST`) is no sub of its name. A gap in what any
+module loaded on the way defines (one not read at all, a `BEGIN` block not
+read, a module read more than one way) reaches the `use` that loaded it. A
+definition whose prototype the loader cannot read is recorded with it unknown
+and unread. `resolve` does not read
+`Result.Defined` yet: lifting its qualified-name shortcut from these facts is
+its own issue.
+
+An export is the sub of that name in the module's package, with the
+prototype the module gives it, which may come from a glob assignment or from
+what the module itself imports; or the default, a list operator, where it
+gives none (on 5.42.0, an imported `frob` with no prototype makes `frob
+"bad", 2` read as `frob('bad', 2)`, and an imported `FOO` with `()` makes
+`FOO + 1` read as `FOO() + 1`). A prototype the loader cannot read leaves the
+export unread.
 
 A module's source is searched for on the invocation's `@INC` in perl's order
 and nowhere else (perigrin, 2026-12-14: "It should follow Perl"): `use lib`

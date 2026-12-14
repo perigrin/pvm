@@ -60,10 +60,12 @@ type Operator struct {
 type Refusal struct{ Module, Reason string }
 
 // Result is what one Load found: the file's declarations, hints, operators and unread imports in statement order, every
-// module read (in the order first read), every module refused and every BEGIN block of the file skipped. Error is
+// module read (in the order first read), every module refused and every BEGIN block of the file skipped. Defined are
+// the subs each module defines, in any package, by qualified name, from the use that first loads it (§5.2a). Error is
 // perl's compile error refusing the file, nil for none; where it is set, it is the Result's only diagnostic.
 type Result struct {
 	Decls     []Decl
+	Defined   []Decl
 	Hints     []Hint
 	Operators []Operator
 	Unread    []Unread
@@ -144,6 +146,8 @@ type entry struct {
 	beginUnread bool
 	// loaded is whether a use has located it, so that its top level's hint calls have reached a scope.
 	loaded bool
+	// ran is whether its body has run, so that what it defines has reached a scope (Facts.Subs).
+	ran bool
 }
 
 func newSession(inc INC, decl func(string) ([]byte, bool)) *session {

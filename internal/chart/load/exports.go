@@ -20,8 +20,9 @@ import (
 // (Exports), @EXPORT's alone (Defaults), each declared sub's prototype in parentheses ("" for none), %EXPORT_TAGS
 // where literal; Opaque where an export list is computed, Dynamic where something may define subs unseen (its own
 // import, a base other than Exporter, a glob assigned under a computed name), Builder for a Test::Builder::Module
-// subclass, LoadsXS where it loads C; the packages its XS declares and the names literal glob assignments define. A
-// `.tpm`'s facts are Declared and also carry its signatures, variables, syntax, operators, errors and warnings.
+// subclass, LoadsXS where it loads C; the packages its XS declares and the names literal glob assignments define; and
+// Subs, every sub the module defines when it loads, in any package, by qualified name (§5.2a). A `.tpm`'s facts are
+// Declared and also carry its signatures, variables, syntax, operators, errors and warnings.
 type Facts struct {
 	Exports, Defaults    []string
 	Protos               map[string]string
@@ -35,7 +36,10 @@ type Facts struct {
 	Syntax               map[string]tpm.Syntax
 	Operators, Relations []tpm.Operator
 	Errors, Warnings     []string
+	Subs                 map[string]subDef
 
+	// subGaps are why the module may define a sub the loader does not read, each a loader gap at the use loading it.
+	subGaps []string
 	// uncertain is where a fact was read from a node not in every reading of the module's forest.
 	uncertain string
 	// tags are what its import does to the compiling scope; loadTags what its top level does to the scope that first
@@ -44,10 +48,31 @@ type Facts struct {
 	tags, loadTags tags
 }
 
+// subDef is a sub a module defines: its prototype in parentheses ("" for none), where known.
+type subDef struct {
+	proto string
+	known bool
+}
+
+// qualified is name in package pkg as perl's gv_fetchpvn reads a sub's name: as written where qualified, `::x` and
+// `main::x` being main's x.
+func qualified(pkg, name string) string {
+	switch {
+	case strings.HasPrefix(name, "::"):
+		name = "main" + name
+	case !strings.Contains(name, "::"):
+		name = pkg + "::" + name
+	}
+	for strings.HasPrefix(name, "main::") && strings.Count(name, "::") > 1 {
+		name = name[len("main::"):]
+	}
+	return name
+}
+
 // declarationFacts are a `.tpm`'s facts, its packages' taken together as RD's readDeclaration keys nothing by
 // package.
 func declarationFacts(f *tpm.Facts) *Facts {
-	out := &Facts{Protos: map[string]string{}, Declared: true}
+	out := &Facts{Protos: map[string]string{}, Declared: true, Subs: map[string]subDef{}}
 	var hints []tpm.Hint
 	declaresImport := false
 	for _, err := range f.Errors {
@@ -59,6 +84,13 @@ func declarationFacts(f *tpm.Facts) *Facts {
 	for _, name := range slices.Sorted(maps.Keys(f.Packages)) {
 		p := f.Packages[name]
 		maps.Copy(out.Protos, p.Protos)
+		// a .tpm declares the subs its packages define: a sub with signatures and no prototype has none, as an export does
+		for sub := range p.Signatures {
+			out.Subs[qualified(name, sub)] = subDef{known: true}
+		}
+		for sub, proto := range p.Protos {
+			out.Subs[qualified(name, sub)] = subDef{proto, true}
+		}
 		if len(p.Signatures) > 0 {
 			if out.Signatures == nil {
 				out.Signatures = map[string][]types.Signature{}
@@ -108,6 +140,12 @@ func (f *Facts) addXS(module string, subs map[string]string) {
 		if i := strings.LastIndex(name, "::"); i > 0 && name[:i] != module && !slices.Contains(f.Packages, name[:i]) {
 			f.Packages = append(f.Packages, name[:i])
 		}
+		if _, defined := f.Subs[name]; !defined {
+			if f.Subs == nil {
+				f.Subs = map[string]subDef{}
+			}
+			f.Subs[name] = subDef{proto, true}
+		}
 		name = strings.TrimPrefix(name, module+"::")
 		if _, declared := f.Protos[name]; !declared {
 			f.Protos[name] = proto
@@ -144,8 +182,102 @@ func (s *session) readSource(module string, f *file) (*Facts, string) {
 	}
 	tagImport(st, module, facts)
 	tagTop(st, module, facts)
-	s.topLevel(facts, st, s.read[module], module)
+	top := s.topLevel(facts, st, s.read[module], module)
+	if facts.uncertain == "" {
+		s.definitions(facts, st, sc, top)
+	}
 	return facts, ""
+}
+
+// definitions sets what a module defines when it loads (§5.2a, R-P24), by qualified name, a later definition replacing
+// an earlier as perl's does: at compile time its named subs, forward declarations included, and what its use
+// statements and BEGIN blocks import or define (sc); then, as its top level runs, what its requires import or define
+// (top) and its literal glob assignments of a sub. A glob assigned under a computed name, under a condition or read
+// more than one way is a gap.
+func (s *session) definitions(facts *Facts, st *statements, sc, top *fileScope) {
+	subs := map[string]subDef{}
+	type def struct {
+		at   int
+		name string
+		d    subDef
+	}
+	var compiled []def
+	for _, sub := range st.subs {
+		compiled = append(compiled, def{sub.at, qualified("main", sub.name), subDef{sub.proto, true}})
+	}
+	for _, ds := range [][]Decl{sc.decls, sc.defined} {
+		for _, d := range ds {
+			if !d.Lexical {
+				compiled = append(compiled, def{d.Pos, qualified(d.Package, d.Name), subDef{d.Prototype, d.PrototypeKnown}})
+			}
+		}
+	}
+	slices.SortStableFunc(compiled, func(a, b def) int { return a.at - b.at })
+	for _, d := range compiled {
+		subs[d.name] = d.d
+	}
+	for _, ds := range [][]Decl{top.decls, top.defined} {
+		for _, d := range ds {
+			if !d.Lexical {
+				subs[qualified(d.Package, d.Name)] = subDef{d.Prototype, d.PrototypeKnown}
+			}
+		}
+	}
+	for _, e := range st.top {
+		if e.kind != globEffect || e.target == "-" {
+			continue
+		}
+		d := subDef{}
+		switch {
+		case e.target == anonSub:
+			d = subDef{"", true}
+		case strings.HasPrefix(e.target, "CORE::"):
+			proto, ok := s.coreProtos()[strings.TrimPrefix(e.target, "CORE::")]
+			d = subDef{proto, ok}
+		case e.target != "":
+			var ok bool
+			if d, ok = subs[qualified(e.pkg, e.target)]; !ok && e.whole {
+				// a glob holding no sub the loader read aliases none: on 5.42.0, `*a1 = *nosuch` leaves `'M::a1'->new`
+				continue
+			}
+		}
+		subs[qualified(e.pkg, e.name)] = d
+	}
+	facts.Subs = subs
+	facts.subGaps = append(slices.Clone(st.topSkip), slices.Concat(sc.defGaps, top.defGaps)...)
+}
+
+// define gives the scope at u what a module defines and the gaps in it, once: perl runs a module's body on its first
+// load only, and under `use M ()` as well (P5). A definition whose prototype is not read is unread. used is whether a
+// use statement loads it, which reports a module read more than one way itself.
+func (s *session) define(sc *fileScope, e *entry, u use, used bool) {
+	if e.ran || e.facts == nil {
+		return
+	}
+	e.ran = true
+	if e.facts.uncertain != "" {
+		// a module read more than one way defines nothing the loader trusts; a use of it says so, and one on the way
+		// to it carries the gap
+		why := u.module + " " + e.facts.uncertain
+		sc.defGaps = append(sc.defGaps, why)
+		if !used {
+			sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why})
+		}
+		return
+	}
+	for _, name := range slices.Sorted(maps.Keys(e.facts.Subs)) {
+		d := e.facts.Subs[name]
+		sc.defined = append(sc.defined, Decl{Name: name, Prototype: d.proto, PrototypeKnown: d.known, Module: u.module, Pos: u.end, Package: u.pkg})
+		if !d.known {
+			sc.unread = append(sc.unread, Unread{Module: u.module, Name: name, Pos: u.end, Package: u.pkg,
+				Reason: fmt.Sprintf("%s defines %s, whose prototype is not read", u.module, name)})
+		}
+	}
+	for _, why := range e.facts.subGaps {
+		why = fmt.Sprintf("%s may define a sub that is not read: %s", u.module, why)
+		sc.defGaps = append(sc.defGaps, why)
+		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why})
+	}
 }
 
 // xsLoaders are the words that load a module's C code, RD's.
@@ -171,12 +303,15 @@ var quietPragmas = map[string]bool{
 	"parent": true, "base": true, "mro": true, "locale": true,
 }
 
-// fileScope is what one file's `use` statements bring in, in order.
+// fileScope is what one file's `use` statements bring in, in order: declarations, and what the modules they first
+// load define (defined) with the gaps in that (defGaps).
 type fileScope struct {
-	decls  []Decl
-	unread []Unread
-	ops    []Operator
-	hints  []Hint
+	decls   []Decl
+	defined []Decl
+	defGaps []string
+	unread  []Unread
+	ops     []Operator
+	hints   []Hint
 }
 
 // scope is a parsed module's forest.Scope: its imports file-wide, at position 0 and keyed as RD keys them, the name in
@@ -268,6 +403,8 @@ func (s *session) use(sc *fileScope, u use) {
 	if e.facts == nil {
 		if !quiet && !(u.module == "Config" && !u.listGiven) {
 			unread("", e.reason)
+			// what it would define is not read either, a gap in what the file loading it defines
+			sc.defGaps = append(sc.defGaps, u.module+" is not read: "+e.reason)
 		}
 		return
 	}
@@ -275,6 +412,10 @@ func (s *session) use(sc *fileScope, u use) {
 	if !tpm.Pragmas[u.module] && !u.top {
 		s.loaded(sc, e, u)
 		s.useHints(sc, u, facts)
+		if u.importer == nil {
+			// a BEGIN block's CLASS->import requires nothing
+			s.define(sc, e, u, true)
+		}
 	}
 	if !quiet && !(u.module == "Config" && !u.listGiven) {
 		switch {
@@ -324,12 +465,16 @@ func (s *session) use(sc *fileScope, u use) {
 	}
 
 	add := func(names []string, given bool) {
-		imps, refused := importsFrom(facts, names, given)
+		imps, refused := importsFrom(facts, u.module, names, given)
 		for _, imp := range imps {
 			d := at(imp.name, imp.proto, imp.known)
 			d.Signatures = facts.Signatures[imp.name]
 			sc.decls = append(sc.decls, d)
-			if !imp.known {
+			switch _, defined := facts.Subs[qualified(u.module, imp.name)]; {
+			case imp.known:
+			case defined:
+				unread(imp.name, fmt.Sprintf("%s defines %s, whose prototype is not read", u.module, imp.name))
+			default:
 				unread(imp.name, fmt.Sprintf("%s loads C and declares no prototype for %s", u.module, imp.name))
 			}
 		}
@@ -420,11 +565,12 @@ type imported struct {
 }
 
 // importsFrom is RD's: one use applied to a module's facts. A bare use imports @EXPORT; a list names :DEFAULT (that),
-// a tag (its names), a name, or a negation or pattern (nothing). A name exported and never declared has no prototype
-// where the module loads no C, and an unknown one where it does. A name the module does not export is not imported,
+// a tag (its names), a name, or a negation or pattern (nothing). A name exported is the sub of that name in module's
+// package, with the prototype the module gives it (Facts.Subs, a glob assignment's or an import's included); one
+// never declared has no prototype where the module loads no C, and an unknown one where it does. A name the module does not export is not imported,
 // as Exporter refuses it (measured on 5.42.0, `"h" is not exported by the M module`), and is returned in refused,
 // never as a declaration; RD imports one from a source module with its sub's prototype or an unknown one.
-func importsFrom(facts *Facts, list []string, listGiven bool) (out []imported, refused []string) {
+func importsFrom(facts *Facts, module string, list []string, listGiven bool) (out []imported, refused []string) {
 	if facts.Opaque {
 		return nil, nil
 	}
@@ -449,7 +595,9 @@ func importsFrom(facts *Facts, list []string, listGiven bool) (out []imported, r
 			continue
 		}
 		proto, known := facts.Protos[name]
-		if !known && !facts.LoadsXS {
+		if d, ok := facts.Subs[qualified(module, name)]; ok {
+			proto, known = d.proto, d.known
+		} else if !known && !facts.LoadsXS {
 			proto, known = "", true
 		}
 		out = append(out, imported{name: name, proto: proto, known: known})
