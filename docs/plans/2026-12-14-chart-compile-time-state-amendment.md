@@ -1,6 +1,6 @@
 # Consumer-API amendment: compile-time code the loader does not evaluate
 
-**Status:** proposed, 2026-12-14, revision 5. Revision 2 (`c47575d4`) was assessed in round 1, revision 3 (`104d1300`) in round 2 and revision 4 (`f2e62769`) in round 3 (minute: `docs/assessments/chart-compile-time-state.md`). After round 1, perigrin ruled the direction: "Rule now, model later (Recommended)". Revisions 3 to 5 answer the blocking findings of rounds 1 to 3 under that ruling; the ledger maps each finding to its answer.
+**Status:** proposed, 2026-12-14, revision 6. Revision 2 (`c47575d4`) was assessed in round 1, revision 3 (`104d1300`) in round 2 and revision 4 (`f2e62769`) in round 3 and revision 5 (`9e747318`) in round 4 (minute: `docs/assessments/chart-compile-time-state.md`). After round 1, perigrin ruled the direction: "Rule now, model later (Recommended)". Revisions 3 to 6 answer the blocking findings of rounds 1 to 4 under that ruling; the ledger maps each finding to its answer.
 
 **Amends:** `2026-12-13-chart-consumer-api-design.md`, accepted at `d261df6d`. Only §5.2a changes. It gains the rule in §3.1 and the open or closed status of a package in §3.2. The section, `Facts` and every goal row are otherwise unchanged. Detection does change, and §3.4 says how.
 
@@ -68,15 +68,16 @@ A test-only check comparing the loader with perl over T1 and chalk was offered a
 
 ### 3.1 The rule
 
-**Compile-time code** is any code perl runs while compiling the file. That covers:
+**Compile-time code** is any code perl runs while compiling the file. The lists below name the cases known so far; they are not exhaustive, and a case they miss is still compile-time code. It includes:
 - a `BEGIN` or `UNITCHECK` block's body;
 - a `use` or `no` statement's argument list;
 - a module's top level as it loads;
 - an `import` or `unimport` that a `use` or `no` runs;
+- a `class` declaration's `:isa(BASE)`, which loads `BASE` as `use BASE` would. On perl 5.42.0, `class K2 :isa(NoSuchBase) {}` fails with "Can't locate NoSuchBase.pm", and a sub `BASE.pm` defines is callable after `class Kid :isa(BASE) {}`. It is a module load like a `use`, under the same rule;
 - any sub the loader reads that such code calls.
 
 It also covers code perl calls implicitly while compiling. On perl 5.42.0, each of these defines a sub that changes a later parse:
-- an attribute handler (`MODIFY_CODE_ATTRIBUTES`, `MODIFY_SCALAR_ATTRIBUTES` and the rest of `MODIFY_*_ATTRIBUTES`), called wherever a sub or variable declaration carries an attribute perl does not define itself. It is called in the analysed file as well as in a module, so that declaration is compile-time code wherever it appears;
+- an attribute handler (`MODIFY_CODE_ATTRIBUTES`, `MODIFY_SCALAR_ATTRIBUTES` and the rest of `MODIFY_*_ATTRIBUTES`). It is called at compile time for a sub declaration (named, anonymous or lexical) or an `our` declaration that carries an attribute perl does not define itself, in the analysed file as well as in a module, so that declaration is compile-time code wherever it appears. For a `my` or `state` declaration the handler runs at run time, so that declaration is not compile-time code: on 5.42.0, `my $x :Foo` with a handler that defines `ma` leaves `ma 1, 2` a syntax error;
 - a `DESTROY` run when a `BEGIN` block's scope ends;
 - a hook on the end of a `%^H` scope;
 - an `overload::constant` handler;
@@ -103,6 +104,8 @@ The loader bounds an unknown write where it can see the bound. Where it cannot, 
   - a `%SIG` handler.
 
   A write to one of these names, with a sub the loader does not read, installs an unread helper. Each later call perl makes to it is an unbounded unknown write at that call. On perl 5.42.0, `BEGIN { *CORE::GLOBAL::require = sub {1} } use Nonexistent;` compiles.
+
+  `DESTROY` and `%SIG` handlers are the exception: perl calls them at points the loader cannot locate, such as any compile-time warning reaching `$SIG{__WARN__}`. A write of any sub to one of them is therefore an unbounded unknown write at the write itself, whether or not the loader reads the sub. On 5.42.0, `use warnings; BEGIN { $SIG{__WARN__} = sub { *main::h = sub {1} } } my $x; my $x; h 1, 2;` compiles.
 - **To one package.** A write the loader can confine to one package's stash marks that package **open**. A computed glob name is confined to package `M` only when its computed part is known to hold no package separator, because `*{"M::$x"}` with `$x = "X::y"` defines `M::X::y`. Otherwise it is unbounded.
 - **Unbounded.** A string `eval`, a call through a variable, an unread helper or an unrecognised statement may write anything perl's compile-time state holds. From that point:
   - every package is open, including packages no statement has named yet;
@@ -122,7 +125,7 @@ Both open-package rules are the orchestrator's proposal. They extend "Gap until 
 
 **One gap per unknown write in the analysed file, at the write.** The loader gives the gap at the statement that wrote unknown. Reads add no further diagnostic for that write.
 
-**One gap per module, at the analysed file's `use`.** Unknown writes in a module's compile-time code, its top level included, give one gap together. It goes at the `use` or `no` in the analysed file through which the module was loaded, directly or through other modules. That gap is the module-wide `Dynamic` gap §3.4 keeps, and it names the writes. On perl 5.42.0, with `TA.pm` holding `use TB;` and `TB.pm` holding `eval q{*main::h = sub {1}}`, the file `use TA; h 1, 2;` compiles, so the gap for `TB`'s write goes at the file's `use TA`.
+**One gap per module, at the analysed file's `use`.** Unknown writes in a module's compile-time code, its top level included, give one gap together. It goes at the `use` or `no` in the analysed file through which the module was loaded, directly or through other modules. That gap is the definition gap eb32 added ("M may define a sub that is not read: …"), which already reaches the analysed file's `use` for writes in modules loaded through others, and it names the writes. Where the module is also `Dynamic`, the module-wide `Dynamic` line §3.4 keeps stays beside it at a direct `use`. That line is an existing diagnostic, not the write's gap, and is not counted as one. On perl 5.42.0, with `TA.pm` holding `use TB;` and `TB.pm` holding `eval q{*main::h = sub {1}}`, the file `use TA; h 1, 2;` compiles, so the gap for `TB`'s write goes at the file's `use TA`.
 
 **The parse goes on as if the write brought nothing.** This is "Build it as if Unread brings nothing", unchanged. It applies to what an unknown write may have changed; a name the write targets by name is recorded as §3.2's "to one name" says.
 - names already recorded keep their facts;
@@ -157,14 +160,15 @@ The rule goes into eb47, per the ruling, and covers both the statement reader's 
 - `no lib`;
 - `use if`;
 - compile-time `require` and `do FILE`;
-- globs in `BEGIN`.
+- globs in `BEGIN`;
+- a `class` declaration's `:isa(BASE)`.
 
 The read-side gap for open packages (§3.3's last paragraph) lands where qualified names are settled.
 
 ## 5. Goals, non-goals, anti-goals
 
 **Goals**
-- **Every unknown write gives a gap.** A statement in compile-time code that the reader neither evaluates nor allow-lists gives a gap, at the place §3.3 says, and no more gaps than §3.3 says: one per write in the analysed file, one per module. A test checks this with a statement kind the reader does not know.
+- **Every unknown write gives a gap.** A statement in compile-time code that the reader neither evaluates nor allow-lists gives a gap, at the place §3.3 says, and no more gaps than §3.3 says: one per write in the analysed file, one per module, not counting the module-wide `Dynamic` line. A test checks this with a statement kind the reader does not know.
 - **Each route gives perl's fact or a gap.** Each of these gives perl 5.42.0's fact or a gap:
   - each statement-kind input in §1.3;
   - `$main::{PI} = \3`;
@@ -176,7 +180,9 @@ The read-side gap for open packages (§3.3's last paragraph) lands where qualifi
   - `BEGIN { *CORE::GLOBAL::require = sub {1} } use Nonexistent;`;
   - `use TA; h 1, 2;`, with `TA.pm` holding `use TB;` and `TB.pm` holding `eval q{*main::h = sub {1}}`;
   - `use Scalar::Util (); List::Util::max 1, 2;`;
-  - `our $x :Foo;`, with a `MODIFY_SCALAR_ATTRIBUTES` in scope.
+  - `our $x :Foo;`, with a `MODIFY_SCALAR_ATTRIBUTES` in scope;
+  - `use warnings; BEGIN { $SIG{__WARN__} = sub { *main::h = sub {1} } } my $x; my $x; h 1, 2;`;
+  - `class Kid :isa(IsaBase) {} IsaBase::ib 1, 2;`, with `IsaBase.pm` defining `ib`, and `class K2 :isa(NoSuchBase) {}`.
 - **Unrecorded names in an open package give a gap.** That holds for a qualified name the loader has not recorded, read from an open package, `.tpm` packages included.
 
 **Non-goals**
