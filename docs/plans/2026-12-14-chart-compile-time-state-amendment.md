@@ -1,6 +1,6 @@
 # Consumer-API amendment: compile-time code the loader does not evaluate
 
-**Status:** proposed, 2026-12-14, revision 3. Revision 2 (`c47575d4`) was assessed in round 1 (minute: `docs/assessments/chart-compile-time-state.md`). After round 1, perigrin ruled the direction: "Rule now, model later (Recommended)". Revision 3 narrows the amendment to that ruling and answers round 1's blocking findings; the ledger maps each finding to its answer.
+**Status:** proposed, 2026-12-14, revision 4. Revision 2 (`c47575d4`) was assessed in round 1 and revision 3 (`104d1300`) in round 2 (minute: `docs/assessments/chart-compile-time-state.md`). After round 1, perigrin ruled the direction: "Rule now, model later (Recommended)". Revisions 3 and 4 answer the blocking findings of rounds 1 and 2 under that ruling; the ledger maps each finding to its answer.
 
 **Amends:** `2026-12-13-chart-consumer-api-design.md`, accepted at `d261df6d`. Only §5.2a changes. It gains the rule in §3.1 and the open or closed status of a package in §3.2. The section, `Facts` and every goal row are otherwise unchanged. Detection does change, and §3.4 says how.
 
@@ -68,73 +68,106 @@ A test-only check comparing the loader with perl over T1 and chalk was offered a
 
 ### 3.1 The rule
 
-**Compile-time code** is:
+**Compile-time code** is any code perl runs while compiling the file. That covers:
 - a `BEGIN` or `UNITCHECK` block's body;
+- a `use` or `no` statement's argument list;
 - a module's top level as it loads;
-- an `import` or `unimport` a `use` or `no` runs;
-- any sub that code calls which the loader reads.
+- an `import` or `unimport` that a `use` or `no` runs;
+- any sub the loader reads that such code calls.
+
+It also covers code perl calls implicitly while compiling. On perl 5.42.0, each of these defines a sub that changes a later parse:
+- an attribute handler (`MODIFY_CODE_ATTRIBUTES`);
+- a `DESTROY` run when a `BEGIN` block's scope ends;
+- a hook on the end of a `%^H` scope;
+- an `overload::constant` handler;
+- an overloaded or tied value used in an expression.
 
 In compile-time code, each statement is one of three things:
 - **Evaluated.** The loader applies its effect, as it does today for the statements it recognises.
-- **Known to leave the state unchanged.** Such forms are named on a list in the loader, an allow-list, with each form's reason.
-- **Neither.** Anything else is an unknown write, with the statement's position and kind as the reason.
+- **Known to leave the state unchanged.** A list in the loader names these forms, an allow-list, with each form's reason. A form that may call user code implicitly, such as one of the five cases above, is not on it.
+- **Neither.** Anything else is an unknown write. Its reason is the statement's position and kind.
 
-The rule applies to every kind of state the parse reads: definitions and exports, `%INC`, `@INC`, hints and lexically scoped names. A statement can be recognised and still not be fully evaluated, such as a guard the loader cannot decide, a computed name or a call through a variable. That statement writes unknown for the part it could not evaluate.
+The rule covers every kind of state the parse reads: definitions and exports, `%INC`, `@INC`, hints and lexically scoped names. A statement the loader recognises but cannot fully evaluate writes unknown for the part it could not evaluate. Examples are a guard it cannot decide, a computed name, or a call through a variable.
 
 ### 3.2 How far an unknown write reaches
 
-The loader bounds an unknown write where it can see the bound, and otherwise does not.
+The loader bounds an unknown write where it can see the bound. Where it cannot, it leaves the write unbounded.
 
-- **To one name.** A write whose target name is known, but whose value is not, makes that name unknown.
-- **To one package.** A write the loader can confine to a package's stash (`*{"M::$x"}`) marks that package **open**.
-- **Unbounded.** A string `eval`, a call through a variable, an unread helper or an unrecognised statement may write anything:
-  - every package from that point is open, including packages no statement has named yet;
-  - the hints in force from that point are unknown;
-  - any module it could load counts as an unknown `%INC` write.
+- **To one name.** A write whose target is known, but whose value is not, reaches that name.
+- **To one package.** A write the loader can confine to one package's stash marks that package **open**. A computed glob name is confined to package `M` only when its computed part is known to hold no package separator, because `*{"M::$x"}` with `$x = "X::y"` defines `M::X::y`. Otherwise it is unbounded.
+- **Unbounded.** A string `eval`, a call through a variable, an unread helper or an unrecognised statement may write anything perl's compile-time state holds. From that point:
+  - every package is open, including packages no statement has named yet;
+  - names already recorded may have been redefined or deleted;
+  - the hints in force may have changed;
+  - `@INC`, `%INC` and the lexically scoped names may have changed.
 
-A package is **closed** when every statement that could write it has been evaluated or allow-listed. A name read from a closed package that the loader has not recorded is absent, as today. The same name read from an open package is unknown.
+A package is **closed** when every statement that could write it has been evaluated or allow-listed.
 
-A package backed by a `.tpm` is open. A `.tpm` declares what a module exports and what callers see, not every sub the module defines. For example, after `use Carp ()`, perl 5.42.0's `Carp::` holds 31 subs, and the loader records 6. This is the orchestrator's proposal, extending "Gap until RD retires (Recommended)" from hints to definitions; that ruling covered hints only.
+A package backed by a `.tpm` is open. A `.tpm` declares what a module exports and what callers see, not every sub the module defines. For example, after `use Carp ()`, perl 5.42.0's `Carp::` holds 31 subs, and the loader records 6. This is the orchestrator's proposal, extending "Gap until RD retires (Recommended)" from hints to definitions. That ruling covered hints only.
 
-### 3.3 Reads
+### 3.3 What an unknown write gives
 
-When a read reaches an unknown, the result is a loader gap. It is reported at the `use`, `no` or `BEGIN` that wrote the unknown, or at the `use` of the open `.tpm` package. The name is then taken as absent: "Build it as if Unread brings nothing", unchanged. A read never turns an unknown into a fact.
+**One gap per unknown write, at the write.** The loader gives the gap at the statement that wrote unknown. If that statement is in a module, the gap is given at the `use` or `no` that loaded or ran it. Reads add no further diagnostic for that write.
 
-Gaps are reported when a read reaches them. The module-wide gap that `Dynamic` and `Opaque` give at the `use` today stays as it is (§3.4).
+**The parse goes on as if the write brought nothing.** This is "Build it as if Unread brings nothing", unchanged:
+- names already recorded keep their facts;
+- hints in force stay in force;
+- `@INC` and `%INC` keep their entries;
+- lexically scoped names stay as they were.
+
+A read never turns an unknown into a new fact. A wrong fact the unknown write might have caused is covered by that write's gap.
+
+**One exception to "Can't locate".** After an unknown write to `@INC` or `%INC`, a module the loader cannot locate is a loader gap at its `use`, not a "Can't locate" refusal, because the write may have made it locatable.
+
+**Open packages with no unknown write.** A qualified name read from an open package with no unknown write, which is a `.tpm` package's case, has no write to carry a gap. If the loader has not recorded that name, the read gives the gap, at the `use` of the module the `.tpm` declares. This read happens where qualified names are settled, in `resolve`, not in the statement reader.
 
 ### 3.4 What changes, and what does not
 
-**What changes is detection.** Statements that wrote nothing before now give gaps. These are diagnostics `psc` gains, under G5's "gains". No existing diagnostic is removed.
+**What changes is detection.** Statements that wrote nothing before now give gaps, which are diagnostics `psc` gains under G5. Two existing diagnostics can be lost:
+- **"does not export X, so it is not imported."** A module the rule newly marks `Dynamic` stops giving this per-name diagnostic. Today `exports.go` gives it only for a module that is not `Dynamic`, and the module-wide gap takes its place.
+- **"Can't locate."** After an unknown `@INC` or `%INC` write, a "Can't locate" refusal becomes a gap (§3.3).
+
+No other diagnostic is removed.
 
 **What does not change:**
-- `Facts`, `ModuleFacts`, and the meaning of `Opaque` and `Dynamic`. A module is `Dynamic` when an unknown write reaches its own packages, which is what "may define subs" says today. Wherever the rule causes this, a line appears or changes in `TestLoaderMatchesRDModuleFacts`'s `rd-differences.txt`. Each such line follows the existing protocol: the test and the golden change together, with the reason. A line that changes for any other reason is a stop to perigrin.
+- **`Facts`, `ModuleFacts`, `Opaque` and `Dynamic`.** These are per module, built from that module's own code. A module is `Dynamic` when an unknown write in its own compile-time code reaches its own packages or is unbounded. That matches today's meaning, "may define subs". A package opened by another module's write does not change this module's `Facts`, so `Facts` do not depend on load order.
+- **`rd-differences.txt`.** Wherever the rule makes a module `Dynamic`, a line in `TestLoaderMatchesRDModuleFacts`'s `rd-differences.txt` may appear or change. Each such line follows the existing protocol: the test and the golden change together, with the reason. A line that changes for any other reason is a stop to perigrin.
 - §5.1's consumer API, every goal row, and every ruling.
 - RD (§6 of the accepted design).
 
 ## 4. Where it lands
 
-The rule goes into eb47, per the ruling. eb47's own statements (`@INC` edits, `no lib`, `use if`, compile-time `require` and `do FILE`, and globs in `BEGIN`) are written under the rule rather than added to the deny-list.
+The rule goes into eb47, per the ruling, and covers both the statement reader's classification and the gaps it writes. eb47's own statements are written under the rule rather than added to the deny-list:
+- `@INC` edits;
+- `no lib`;
+- `use if`;
+- compile-time `require` and `do FILE`;
+- globs in `BEGIN`.
+
+The read-side gap for open packages (§3.3's last paragraph) lands where qualified names are settled.
 
 ## 5. Goals, non-goals, anti-goals
 
 **Goals**
-- A statement in compile-time code that the reader neither evaluates nor allow-lists gives a gap. A test can check this with a statement kind the reader does not know.
-- Each statement-kind input in §1.3, and these round-1 routes, gives perl 5.42.0's fact or a gap:
+- **Every unknown write gives a gap.** A statement in compile-time code that the reader neither evaluates nor allow-lists gives exactly one gap, at the place §3.3 says. A test checks this with a statement kind the reader does not know.
+- **Each route gives perl's fact or a gap.** Each of these gives perl 5.42.0's fact or a gap:
+  - each statement-kind input in §1.3;
   - `$main::{PI} = \3`;
   - `delete $main::{f}`;
   - a top-level string `eval`;
   - a call through a variable;
-  - `*UNIVERSAL::import`.
-- A qualified name read from an open package that the loader has not recorded gives a gap. This includes a `.tpm` package.
+  - `*UNIVERSAL::import`;
+  - `BEGIN { eval q{unshift @INC, "lib"} } use Foo;`.
+- **Unrecorded names in an open package give a gap.** That holds for a qualified name the loader has not recorded, read from an open package, `.tpm` packages included.
 
 **Non-goals**
-- The compile-time state model (approach 3), which is deferred by ruling.
+- The compile-time state model (approach 3), deferred by ruling.
 - Running perl or any code (ruled).
 - Run-time state.
 
 **Anti-goals** (failures even if every goal is met)
 - Compile-time code that is neither evaluated nor allow-listed, and gives no gap.
-- An unknown that reaches a read as a fact.
+- A fact that an unknown write may have changed, read with no gap given for that write.
 - RD extended or adapted.
 
 ## 6. Open for assessment
