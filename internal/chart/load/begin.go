@@ -690,8 +690,12 @@ func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module st
 			switch m := s.module(e.class); {
 			case m.compiling != nil:
 			case m.facts == nil:
-				// what it defines is not read, a gap in what the file requiring it defines, as a use's is
+				// what it defines is not read: a gap in what a module requiring it defines, as a use's is, and in the
+				// file Load reads one from the block's end, where its definitions would begin
 				sc.defGaps = append(sc.defGaps, e.class+" is not read: "+m.reason)
+				if module == "" {
+					sc.unread = append(sc.unread, Unread{Module: e.class, Pos: blk.end, Package: blk.pkg, Reason: m.reason})
+				}
 			default:
 				s.loaded(sc, m, use{module: e.class, end: blk.end, pkg: blk.pkg})
 				s.define(sc, m, use{module: e.class, end: blk.end, pkg: blk.pkg}, false)

@@ -327,4 +327,13 @@ func TestLoaderRequiredUnreadModuleIsGap(t *testing.T) {
 			t.Errorf("%s: unread %+v, want the gap of the module it loads at the use's end %d", module, u, end)
 		}
 	}
+	// In the file itself, a BEGIN block's require of it is a gap from the block's end, as `use N ();` is from its own;
+	// a run-time require defines nothing at compile time, so it is none.
+	src := "BEGIN { require N }\nN::h->new;\n"
+	if u, end := unread(Load([]byte(src), dir), "N"), endOf(t, src, "}"); len(u) != 1 || u[0].Pos != end {
+		t.Errorf("BEGIN { require N }: unread %+v, want one gap at the block's end %d", u, end)
+	}
+	if res := Load([]byte("require N;\nN::h->new;\n"), dir); len(unread(res, "N")) != 0 || len(res.Defined) != 0 {
+		t.Errorf("require N: unread %+v, defined %+v, want nothing from a run-time require", unread(res, "N"), res.Defined)
+	}
 }
