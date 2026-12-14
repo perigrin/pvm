@@ -184,6 +184,8 @@ type statements struct {
 	subs    []fileSub
 	top     []effect
 	topSkip []string
+	// analysed is whether f is the file Load reads, whose forest is not narrowed
+	analysed bool
 }
 
 // fileSub is a named sub the file declares: its qualified name, prototype, the byte its statement starts at and its
@@ -218,7 +220,7 @@ func (b *File) statements(f *file, loaded bool) *statements {
 		return "main"
 	}
 
-	st := &statements{f: f, b: b}
+	st := &statements{f: f, b: b, analysed: !loaded}
 	uses := map[int]bool{}
 	var begins []int32
 	seen := make([]bool, len(fo.Nodes))
@@ -232,7 +234,7 @@ func (b *File) statements(f *file, loaded bool) *statements {
 		case star:
 			r.globs[int(nd.From)] = int(nd.To)
 		case subStmt, sigStmt:
-			if r.text(int(nd.From)) == "method" && r.tok(int(nd.From)+1).Kind == lexer.Word {
+			if r.text(int(nd.From)) == "method" && r.classOn(int(nd.From)) && r.tok(int(nd.From)+1).Kind == lexer.Word {
 				// a named method is its class's sub from where it compiles: on 5.42.0, `defined &C::m` after `use C`
 				st.subs = append(st.subs, fileSub{pkgAt(int(nd.From)) + "::" + r.text(int(nd.From)+1), "", r.tok(int(nd.From)).Start, n})
 			} else if r.isPhaser(int(nd.From), "BEGIN") {
@@ -317,7 +319,7 @@ func (f *file) accessors(pkgs []string) []fileSub {
 	var out []fileSub
 	toks := f.toks
 	for k := 0; k+1 < len(toks); k++ {
-		if toks[k].text != "field" || toks[k].kind != lexer.Word || toks[k+1].kind != lexer.Variable {
+		if toks[k].text != "field" || toks[k].kind != lexer.Word || toks[k+1].kind != lexer.Variable || !f.class[k] {
 			continue
 		}
 		base := strings.TrimLeft(toks[k+1].text, "$@%")
@@ -393,6 +395,9 @@ func (f *file) declarations(pkgs []string) []beginBlock {
 			blk.effects = []effect{e}
 			out = append(out, blk)
 		case "sub", "method", "our":
+			if t.text == "method" && !f.class[k] {
+				continue
+			}
 			j := k + 1
 			switch {
 			case t.text == "our" && text(j) == "(":
@@ -561,9 +566,16 @@ func (sr *stmtReader) statement(m int32, begin bool) (e *effect, why string, inn
 	switch kind {
 	case "bare_statement_block", "bare_statement_package_definition":
 		return nil, "", child
-	case "bare_statement_class_definition":
-		// a class block's statements are its package's, run as the file's are; its :isa is read as a load
-		return nil, "", child
+	case "bare_statement_class_definition", "bare_statement_class_declaration", "bare_statement_field_declaration":
+		if !r.classOn(from) {
+			// without the class feature, perl reads a call to a sub of that name
+			return sr.expression(from, to, begin, line)
+		}
+		if kind == "bare_statement_class_definition" {
+			// a class block's statements are its package's, run as the file's are; its :isa is read as a load
+			return nil, "", child
+		}
+		return nil, "", -1
 	case "bare_statement_expression":
 		return sr.expression(from, to, begin, line)
 	case "bare_statement_sub_traditional", "bare_statement_sub_signature":
@@ -573,7 +585,7 @@ func (sr *stmtReader) statement(m int32, begin bool) (e *effect, why string, inn
 		}
 		return nil, "", -1
 	case "bare_statement_utilize", "bare_statement_null", "bare_statement_package_declaration", "bare_statement_phaser",
-		"bare_statement_format", "bare_statement_yadayada", "bare_statement_class_declaration", "bare_statement_field_declaration":
+		"bare_statement_format", "bare_statement_yadayada":
 		// a sub's body does not run, a BEGIN block is read as its own, a use is the scanner's, a class's :isa a load
 		return nil, "", -1
 	}
@@ -698,8 +710,9 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 			switch {
 			case isRequiredPath(it.str):
 				return &effect{kind: requireEffect, path: it.str, end: end}, "", -1
-			case strings.HasSuffix(it.str, ".pm") && !strings.HasPrefix(it.str, "/") && !strings.HasPrefix(it.str, "."):
-				// require "Foo/Bar.pm" loads the Foo::Bar module, as require Foo::Bar does
+			case head == "require" && strings.HasSuffix(it.str, ".pm") && !strings.HasPrefix(it.str, "/") && !strings.HasPrefix(it.str, "."):
+				// require "Foo/Bar.pm" loads the Foo::Bar module, as require Foo::Bar does; a do FILE of one runs it
+				// anew and returns undef where it finds none, so it is not read
 				return &effect{kind: loadEffect, class: strings.ReplaceAll(strings.TrimSuffix(it.str, ".pm"), "/", "::"), end: end}, "", -1
 			}
 			return nil, at("a " + head + " of " + it.str + ", a file the loader does not read"), -1
@@ -799,13 +812,10 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 			e.why = "an @INC edit guarded by " + guarded
 		}
 		return e, "", -1
-	case head == "local":
-		// perl restores a local glob when the BEGIN block ends (RD's noteBeginEffects)
-		return nil, "", -1
-	case (head == "class" || head == "field" || head == "method") && (r.tok(from+1).Kind == lexer.Word || r.tok(from+1).Kind == lexer.Variable):
-		// shortcut: a forest not narrowed to the class feature also reads a class, field or method declaration as a
-		// call to a sub of that name; the declaration's own reading is read, and the call's is taken as not perl's.
-		// Upgrade if a corpus module calls a sub named class, field or method at compile time.
+	case (head == "class" || head == "field" || head == "method") && r.classOn(from) &&
+		(r.tok(from+1).Kind == lexer.Word || r.tok(from+1).Kind == lexer.Variable):
+		// with the class feature in force, a declaration: a forest not narrowed to it also reads a call to a sub of
+		// that name, which perl does not
 		return nil, "", -1
 	case !begin && sr.exportList(from, to):
 		// a module's export lists and @ISA at its top level, which readForest reads
@@ -946,8 +956,8 @@ func (r *forestReader) quiet(from, to int) string {
 			switch {
 			case next == "=>" || prev == "{" && next == "}" || next == "->" || next == "::":
 				// a string, a hash key, or a class whose method call is judged at its ->
-			case prev == "&" && r.text(k-2) == `\`, prev == "package", prev == "sub", prev == "method":
-			case t == "sub" || t == "method" || t == "BEGIN" || t == "format":
+			case prev == "&" && r.text(k-2) == `\`, prev == "package", prev == "sub", prev == "method" && r.classOn(k-1):
+			case t == "sub" || t == "method" && r.classOn(k) || t == "BEGIN" || t == "format":
 				k = r.skipSub(k, to)
 			case t == "use" || t == "no":
 				// read as its own statement by the scanner
@@ -965,6 +975,11 @@ func (r *forestReader) quiet(from, to int) string {
 		case kind == lexer.Variable:
 			if stateVar(t) && r.written(k) {
 				return "a write to " + t
+			}
+		case kind == lexer.DerefSigil && next == "{":
+			// `${"main::"}{f}`, `@{__PACKAGE__ . '::ISA'}`: a name computed from a string may be any of that state
+			if j := closer(r, k+1); slices.ContainsFunc(r.toks(k+2, j), func(t tok) bool { return t.kind == lexer.Quote || t.kind == lexer.Word }) && r.written(k) {
+				return "a write through a symbolic name"
 			}
 		case kind == lexer.Quote || kind == lexer.HeredocBody:
 			if quoteRuns(t) {
@@ -994,7 +1009,7 @@ func (r *forestReader) skipSub(k, to int) int {
 	default:
 		return k
 	}
-	if r.tok(k).Kind != lexer.Word || r.text(k-1) == "->" || r.text(k+1) == "=>" {
+	if r.tok(k).Kind != lexer.Word || r.text(k-1) == "->" || r.text(k+1) == "=>" || r.text(k) == "method" && !r.classOn(k) {
 		return k
 	}
 	j := k + 1
@@ -1064,15 +1079,100 @@ func (r *forestReader) written(k int) bool {
 	return r.listAssigned(k)
 }
 
-// quoteRuns is whether a quote-like token runs code: an interpolated `@{[ ]}` or `${\ }`, a `(?{ })` or `(??{ })`,
-// or a substitution with the e flag.
+// quoteRuns is whether a quote-like token runs code: a `(?{ })` or `(??{ })`, a substitution with the e flag, or, in
+// an interpolating quote, an expression interpolation runs (interpolationRuns).
 func quoteRuns(text string) bool {
-	if strings.Contains(text, "@{[") || strings.Contains(text, "${\\") || strings.Contains(text, "(?{") || strings.Contains(text, "(??{") {
+	if text == "" {
+		return false
+	}
+	if strings.Contains(text, "(?{") || strings.Contains(text, "(??{") {
 		return true
 	}
 	if len(text) > 1 && text[0] == 's' && !isWordByte(text[1]) {
 		flags := text[strings.LastIndexFunc(text, func(c rune) bool { return !(c >= 'a' && c <= 'z') })+1:]
-		return strings.Contains(flags, "e")
+		if strings.Contains(flags, "e") {
+			return true
+		}
+	}
+	if text[0] == '\'' || len(text) > 1 && (text[0] == 'q' && !isWordByte(text[1]) || strings.HasPrefix(text, "qw") || text[0] == 'y' && !isWordByte(text[1])) ||
+		strings.HasPrefix(text, "tr") && len(text) > 2 && !isWordByte(text[2]) {
+		return false
+	}
+	return interpolationRuns(text)
+}
+
+// interpolationRuns is whether interpolating text holds an interpolation that may run code: `${ EXPR }` or `@{ EXPR }`
+// whose EXPR is not a name or a plain variable, or a subscript, `$x[...]`, `$x{...}` or after `->`, that is not a
+// number, a word, a plain quoted string or a plain variable. Anything else is what the loader cannot see into.
+func interpolationRuns(text string) bool {
+	match := func(i int) int {
+		open, depth := text[i], 0
+		shut := map[byte]byte{'{': '}', '[': ']'}[open]
+		for j := i; j < len(text); j++ {
+			switch {
+			case text[j] == '\\':
+				j++
+			case text[j] == open:
+				depth++
+			case text[j] == shut:
+				if depth--; depth == 0 {
+					return j
+				}
+			}
+		}
+		return -1
+	}
+	plain := func(s string) bool {
+		s = strings.TrimSpace(s)
+		s = strings.TrimPrefix(strings.TrimPrefix(s, "-"), "$")
+		if len(s) > 1 && (s[0] == '\'' || s[0] == '"') && s[len(s)-1] == s[0] {
+			s = s[1 : len(s)-1]
+		}
+		return !strings.ContainsFunc(s, func(c rune) bool { return c > 127 || !isWordByte(byte(c)) && c != ':' && c != '^' })
+	}
+	for i := 0; i+1 < len(text); i++ {
+		switch {
+		case text[i] == '\\':
+			i++
+			continue
+		case text[i] != '$' && text[i] != '@':
+			continue
+		}
+		j := i + 1
+		for j < len(text) && text[j] == '$' {
+			j++
+		}
+		switch {
+		case j < len(text) && text[j] == '{':
+			end := match(j)
+			if end < 0 || !plain(text[j+1:end]) {
+				return true
+			}
+			j = end + 1
+		case j < len(text) && (isWordByte(text[j]) || text[j] == ':'):
+			for j < len(text) && (isWordByte(text[j]) || text[j] == ':' && j+1 < len(text) && text[j+1] == ':') {
+				if text[j] == ':' {
+					j++
+				}
+				j++
+			}
+		default:
+			continue
+		}
+		for {
+			if strings.HasPrefix(text[j:], "->") && j+2 < len(text) && (text[j+2] == '[' || text[j+2] == '{') {
+				j += 2
+			}
+			if j >= len(text) || text[j] != '[' && text[j] != '{' {
+				break
+			}
+			end := match(j)
+			if end < 0 || !plain(text[j+1:end]) {
+				return true
+			}
+			j = end + 1
+		}
+		i = j - 1
 	}
 	return false
 }

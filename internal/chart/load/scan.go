@@ -21,6 +21,9 @@ type file struct {
 	src  []byte
 	toks []tok
 	uses []use
+	// class is whether the class feature is in force at each token, once a `use feature` or `use experimental` has
+	// named it: without it, class, field and method are sub calls
+	class []bool
 }
 
 // use is one `use` statement: the module ("" for `use VERSION`), the version written after the module or in its
@@ -52,6 +55,15 @@ func scan(src []byte) *file {
 			continue
 		}
 		f.toks = append(f.toks, tok{t.Kind, string(src[t.Start:t.End]), t.Start, t.End})
+	}
+	f.class = make([]bool, len(f.toks))
+	for k, on := 0, false; k < len(f.toks); k++ {
+		f.class[k] = on
+		if t := f.toks[k]; t.kind == lexer.Word && (t.text == "feature" || t.text == "experimental") && k > 0 && f.toks[k-1].text == "use" {
+			for j := k + 1; j < len(f.toks) && f.toks[j].kind != lexer.Semicolon; j++ {
+				on = on || f.toks[j].kind == lexer.Quote && strings.Contains(" "+quoteBody(f.toks[j].text)+" ", " class ")
+			}
+		}
 	}
 	pkgs := f.packages()
 	for k, t := range f.toks {
@@ -122,7 +134,7 @@ func (f *file) use(k int, pkgs []string) use {
 // block, and `class` the same once a `use feature` or `use experimental` has named it.
 func (f *file) packages() []string {
 	out := make([]string, len(f.toks))
-	cur, stack, pending, class := "main", []string{}, "", false
+	cur, stack, pending := "main", []string{}, ""
 	for k, t := range f.toks {
 		out[k] = cur
 		switch {
@@ -135,7 +147,7 @@ func (f *file) packages() []string {
 			if n := len(stack); n > 0 {
 				cur, stack = stack[n-1], stack[:n-1]
 			}
-		case t.kind == lexer.Word && (t.text == "package" || t.text == "class" && class) && f.statementStart(k) &&
+		case t.kind == lexer.Word && (t.text == "package" || t.text == "class" && f.class[k]) && f.statementStart(k) &&
 			k+1 < len(f.toks) && f.toks[k+1].kind == lexer.Word:
 			name, j := f.toks[k+1].text, k+2
 			for j < len(f.toks) && (f.toks[j].kind == lexer.Number || f.toks[j].kind == lexer.Quote && isVString(f.toks[j].text) ||
@@ -147,12 +159,6 @@ func (f *file) packages() []string {
 				cur = name
 			case j < len(f.toks) && f.toks[j].text == "{":
 				pending = name
-			}
-		case t.kind == lexer.Word && (t.text == "feature" || t.text == "experimental") && k > 0 && f.toks[k-1].text == "use":
-			for j := k + 1; j < len(f.toks) && f.toks[j].kind != lexer.Semicolon; j++ {
-				if f.toks[j].kind == lexer.Quote && strings.Contains(" "+quoteBody(f.toks[j].text)+" ", " class ") {
-					class = true
-				}
 			}
 		}
 	}

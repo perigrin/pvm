@@ -30,6 +30,13 @@ type forestReader struct {
 	starts []bool
 }
 
+// classOn is whether the class feature is in force at token k, as the scanner finds it.
+func (r *forestReader) classOn(k int) bool {
+	start := r.tok(k).Start
+	i, ok := slices.BinarySearchFunc(r.file.toks, start, func(t tok, s int) int { return t.start - s })
+	return ok && r.file.class[i]
+}
+
 // sym is the id of tab's symbol name, -1 for none.
 func sym(tab *grammar.Tables, name string) int {
 	return slices.IndexFunc(tab.Symbols, func(s grammar.TableSymbol) bool { return s.Name == name })

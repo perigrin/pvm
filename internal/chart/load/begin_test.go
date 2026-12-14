@@ -636,6 +636,11 @@ func TestLoaderAmendmentRoutes(t *testing.T) {
 		"TA.pm":      "package TA;\nuse TB;\n1;\n",
 		"VM.pm":      "package VM;\nsub VERSION { *main::v = sub {1}; 9 }\n1;\n",
 		"IsaBase.pm": "use v5.38;\nuse experimental 'class';\nclass IsaBase;\nsub ib { 1 }\nsub import { *main::ii = sub {1} }\n1;\n",
+		"M.pm":       "package M;\nuse Exporter 'import';\nour @EXPORT;\nsub f ($) { 1 }\n1;\n",
+		"MI.pm":      "package MI;\nsub f ($) { 1 }\n1;\n",
+		"MH.pm":      "package MH;\nsub helper { return 1 }\nsub import { helper(); require feature; feature->import('say') }\n1;\n",
+		"MN.pm":      "package MN;\nmy $n = \"MN::f1\";\n*$n = sub {1};\n1;\n",
+		"MB.pm":      "package MB;\nBEGIN { if (1) { *b3 = sub {1} } }\n1;\n",
 	}
 	dir := modules(t, files)
 	inc := INC{Default: []string{dir}, Known: true, Version: "5.042000"}
@@ -702,6 +707,27 @@ func TestLoaderAmendmentRoutes(t *testing.T) {
 		}},
 		{"BEGIN { *UNIVERSAL::VERSION = sub { *main::w = sub {1}; 9 } }\nuse strict 1;\n", "w 1, 2 compiles", gap},
 		{"utf8::encode 1, 2;\n", "compiles (utf8:: is filled at start-up)", nil},
+		// §1.3's statement kinds, each observed on perl 5.42.0 with the module beside it
+		{"BEGIN { push @M::EXPORT, 'f' }\nuse M;\n", "imports f", gap},
+		{"BEGIN { *MI::import = sub { *main::f = \\&MI::f } }\nuse MI;\n", "imports f", gap},
+		{"use MH;\n", "say is on: the helper's return ends the helper, not the import", func(res *Result) string {
+			if len(res.Hints) != 1 || hintText(res.Hints[0]) != fmt.Sprintf("MH: feature say @%d", len("use MH;")) || res.Error != nil {
+				return fmt.Sprintf("hints %+v, unread %+v, error %+v; want say on from MH", res.Hints, res.Unread, res.Error)
+			}
+			return ""
+		}},
+		{"use MN;\n", "defines MN::f1", func(res *Result) string {
+			if len(definedAs(res, "MN::f1")) == 0 && len(unread(res, "MN")) == 0 {
+				return fmt.Sprintf("defined %+v, unread %+v; want MN::f1 defined or a gap at use MN", res.Defined, res.Unread)
+			}
+			return ""
+		}},
+		{"use MB;\n", "defines MB::b3", func(res *Result) string {
+			if len(definedAs(res, "MB::b3")) == 0 && len(unread(res, "MB")) == 0 {
+				return fmt.Sprintf("defined %+v, unread %+v; want MB::b3 defined or a gap at use MB", res.Defined, res.Unread)
+			}
+			return ""
+		}},
 	} {
 		if row.check == nil {
 			t.Logf("%q: perl 5.42.0 %s; read side, eb70's", row.src, row.perl)
@@ -710,5 +736,100 @@ func TestLoaderAmendmentRoutes(t *testing.T) {
 		if why := row.check(LoadINC([]byte(row.src), inc)); why != "" {
 			t.Errorf("%q (perl 5.42.0: %s): %s", row.src, row.perl, why)
 		}
+	}
+}
+
+// TestLoaderLocalStatementIsChecked: a `local` statement is compile-time code like any other, so what it calls or runs
+// is an unknown write. perl 5.42.0 compiles each of these, the sub g or h defined by the time the call is parsed;
+// `BEGIN { local $x = 1 }` and `BEGIN { local *STDOUT }` write nothing perl reads later.
+func TestLoaderLocalStatementIsChecked(t *testing.T) {
+	for _, src := range []string{
+		"BEGIN { local $y = eval q{*main::g = sub {1}; 1} }\n",
+		"BEGIN { local $SIG{__WARN__} = sub { *main::h = sub {1} }; warn 1 }\n",
+		"sub frob { *main::g = sub {1} }\nBEGIN { local $y = frob() }\n",
+		"BEGIN { local *STDOUT; frob() }\n",
+	} {
+		if res := Load([]byte(src)); res.Error != nil || len(res.Unread) == 0 {
+			t.Errorf("%q: error %+v, unread %+v; want a gap", src, res.Error, res.Unread)
+		}
+	}
+	for _, src := range []string{"BEGIN { local $x = 1 }\n", "BEGIN { local *STDOUT }\n"} {
+		if res := Load([]byte(src)); len(res.Unread) != 0 {
+			t.Errorf("%q: unread %+v; want none", src, res.Unread)
+		}
+	}
+}
+
+// TestLoaderDoMissingFileIsNotRefused: perl's do FILE returns undef for a file it cannot find, where require dies.
+// perl 5.42.0 compiles `BEGIN { do "No/Such.pm" } print 1;`, and refuses `BEGIN { require "No/Such.pm" }` with Can't
+// locate No/Such.pm.
+func TestLoaderDoMissingFileIsNotRefused(t *testing.T) {
+	inc := known(t.TempDir())
+	if res := LoadINC([]byte("BEGIN { do \"No/Such.pm\" }\nprint 1;\n"), inc); res.Error != nil || len(res.Unread) == 0 {
+		t.Errorf("do: error %+v, unread %+v; want no refusal and a gap", res.Error, res.Unread)
+	}
+	if res := LoadINC([]byte("BEGIN { require \"No/Such.pm\" }\nprint 1;\n"), inc); res.Error == nil || res.Error.Module != "No::Such" {
+		t.Errorf("require: error %+v; want Can't locate No/Such.pm", res.Error)
+	}
+}
+
+// TestLoaderClassWordsWithoutFeatureAreCalls: without the class feature, class, field and method are sub calls, so
+// at compile time each is an unknown write. perl 5.42.0 compiles `sub field { *main::g = sub ($) {1} } BEGIN { field
+// $x } g 1, 2;`, the same with method, and `use FM; g 1, 2;` with FM.pm's top level calling `field $x;`.
+func TestLoaderClassWordsWithoutFeatureAreCalls(t *testing.T) {
+	for _, word := range []string{"field", "method", "class"} {
+		src := "sub " + word + " { *main::g = sub ($) {1} }\nBEGIN { " + word + " $x }\n"
+		if res := Load([]byte(src)); res.Error != nil || len(res.Unread) == 0 {
+			t.Errorf("%q: error %+v, unread %+v; want a gap", src, res.Error, res.Unread)
+		}
+	}
+	dir := modules(t, map[string]string{"FM.pm": "package FM;\nsub field { *main::g = sub ($) {1} }\nfield $x;\n1;\n"})
+	if res := Load([]byte("use FM;\n"), dir); !slices.ContainsFunc(unread(res, "FM"), func(u Unread) bool { return strings.Contains(u.Reason, "field") }) {
+		t.Errorf("use FM: unread %+v; want a gap at the use naming the call to field", res.Unread)
+	}
+	// with the feature they are declarations, which write nothing perl reads later
+	src := "use v5.38;\nuse experimental 'class';\nBEGIN { 1 }\nclass C { field $x; method m { 1 } }\n"
+	if res := LoadINC([]byte(src), INC{Default: []string{t.TempDir()}, Known: true, Version: "5.042000"}); len(res.Unread) != 0 {
+		t.Errorf("%q: unread %+v; want none", src, res.Unread)
+	}
+}
+
+// TestLoaderQuietSeesQuotesAndSymbolicNames: code an interpolated quote runs, in any form, and a write through a
+// symbolic name are unknown writes. perl 5.42.0 compiles each of the first three followed by `g 1, 2;`, g defined by
+// the eval; `sub f ($) {1} BEGIN { no strict "refs"; delete ${"main::"}{f} } f 1, 2;` is a syntax error; and the push
+// writes main's @ISA through a computed name.
+func TestLoaderQuietSeesQuotesAndSymbolicNames(t *testing.T) {
+	for _, src := range []string{
+		"BEGIN { my $s = \"@{ [ eval q{*main::g = sub {1}} ] }\" }\n",
+		"BEGIN { my $s = \"${ \\ eval q{*main::g = sub {1}} }\" }\n",
+		"BEGIN { my @a; my $s = \"$a[eval q{*main::g = sub {1}; 0}]\" }\n",
+		"sub f ($) {1}\nBEGIN { no strict \"refs\"; delete ${\"main::\"}{f} }\n",
+		"BEGIN { no strict 'refs'; push @{__PACKAGE__ . '::ISA'}, 'Exporter' }\n",
+	} {
+		if res := Load([]byte(src)); res.Error != nil || len(res.Unread) == 0 {
+			t.Errorf("%q: error %+v, unread %+v; want a gap", src, res.Error, res.Unread)
+		}
+	}
+	for _, src := range []string{
+		"BEGIN { my %h; my @a; my $i; my $s = \"$h{key} $a[0] $a[$i] ${name} @{$r} $h{'k'} $a[-1]\" }\n",
+		"BEGIN { my $r; push @{$r}, 1 }\n",
+	} {
+		if res := Load([]byte(src)); len(res.Unread) != 0 {
+			t.Errorf("%q: unread %+v; want none", src, res.Unread)
+		}
+	}
+}
+
+// TestLoaderInheritedUnimportIsGap: `no M` calls the unimport M inherits through @ISA (amendment §3.2), which the
+// loader does not read. perl 5.42.0, NU.pm `our @ISA = ("NB"); require NB;` and NB.pm `sub unimport { require
+// feature; feature->import("say") }`: `perl -I. -e 'no NU; say 1;'` prints 1.
+func TestLoaderInheritedUnimportIsGap(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"NB.pm": "package NB;\nsub unimport { require feature; feature->import('say') }\n1;\n",
+		"NU.pm": "package NU;\nour @ISA = ('NB');\nrequire NB;\n1;\n",
+	})
+	res := Load([]byte("no NU;\n"), dir)
+	if len(res.Hints) == 0 && !slices.ContainsFunc(res.Unread, func(u Unread) bool { return strings.Contains(u.Reason, "unimport") }) {
+		t.Errorf("hints %+v, unread %+v; want say on or a gap at the no naming the inherited unimport", res.Hints, res.Unread)
 	}
 }

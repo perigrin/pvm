@@ -307,7 +307,9 @@ A module is located when the file has already put it in `%INC` at compile
 time (a literal `$INC{'M.pm'} = ...` in a `BEGIN` block before the `use`), its
 facts then read from the package of that name in the same file as perl has
 compiled it by then; when its `.pm` is found on `@INC`; or when a `.tpm`
-declares it. `strict`, `warnings` and `feature` are always located. A `BEGIN {
+declares it. The file's own forest is not narrowed as a module's is, so a hint
+call that package's `import` makes in only some of its readings is a hint gap
+at the `use`, never a `Maybe` hint. `strict`, `warnings` and `feature` are always located. A `BEGIN {
 X->import }` requires nothing, so where `X` is not found it takes the
 same-file package's facts too.
 
@@ -339,15 +341,20 @@ each statement is one of three things.
 
 - **Evaluated**, its effect applied where perl applies it:
   - `require MODULE`, which loads the module and imports nothing; `require
-    'FILE'` and `do 'FILE'`, which declare what the file defines. A `require`
-    in a sub's body loads nothing until the sub runs, so it is none.
+    'FILE'` and `do 'FILE.pl'`, which declare what the file defines. A `do`
+    of any other file is a gap: perl runs it anew, and a missing one is no
+    error (on 5.42.0, `BEGIN { do "No/Such.pm" } print 1;` compiles, where
+    `require` fails with "Can't locate"). A `require` in a sub's body loads
+    nothing until the sub runs, so it is none.
   - `CLASS->import(LIST)` and `CLASS->unimport(LIST)`, applied as `use` and
     `no` apply them, so `BEGIN { require M; M->import(LIST) }` brings what
     `use M LIST` brings.
   - `no M LIST`, which loads `M` as `use` does (a module not located is
     perl's "Can't locate" at the `no`) and applies the hint calls `M`'s
     `unimport` makes, tagged as its `import`'s are. A `.tpm` module that
-    declares an `unimport` is a hint gap, as one declaring an `import` is.
+    declares an `unimport` is a hint gap, as one declaring an `import` is, and
+    so is a `Dynamic` module with no `unimport` of its own, which may inherit
+    one through `@ISA` or define one by a computed glob.
   - `use if COND, M => LIST` and `no if ...`, where `COND` is a literal or
     `$]` compared with a number (`<`, `<=`, `>`, `>=`, `==`, `!=`), against
     the resolved perl's `$]` (`INC.Version`). Any other condition, or `$]`
@@ -388,17 +395,24 @@ each statement is one of three things.
   - A class's named `method` and its fields' `:reader` and `:writer`
     accessors, each a sub of the class from where it compiles: on 5.42.0,
     after `class C { field $x :reader; field $y :writer; method m {1} }`,
-    `C::x`, `C::set_y` and `C::m` are defined.
+    `C::x`, `C::set_y` and `C::m` are defined. These are declarations only
+    once a `use feature` or `use experimental` names `class`; without it,
+    `class`, `field` and `method` are calls to subs of those names (on 5.42.0,
+    `sub field { *main::g = sub ($) {1} } BEGIN { field $x } g 1, 2;`
+    compiles).
 - **Known to leave the state unchanged** (the allow-list, `quiet` in
   `begin.go`): a `package` statement, a sub declaration (its body does not
-  run), a `use` or `no` (each read as its own), a format, a `local`
-  statement in a `BEGIN` block (perl restores it when the block ends), and a
-  statement whose tokens call no sub and write none of the state a parse
-  reads. A call is a word other than the perl builtins `quiet` lists (which
-  call no code of the file's and write no such state), a method call, `&name`,
-  a string `eval`, a `do FILE`, `bless` or `tie`, an `s///e`, a `(?{ })` or an
-  interpolated `@{[ ]}` or `${\ }`. That state is a glob, a stash (`%M::`,
-  `$M::{x}`), `@ISA`, `@EXPORT`, `@EXPORT_OK`, `%EXPORT_TAGS`, `%INC`, `@INC`,
+  run), a `use` or `no` (each read as its own), a format, and a statement,
+  `local` ones included, whose tokens call no sub and write none of the state a
+  parse reads. A call is a word other than the perl builtins `quiet` lists
+  (which call no code of the file's and write no such state), a method call,
+  `&name`, a string `eval`, a `do FILE`, `bless` or `tie`, an `s///e`, a `(?{
+  })`, or an interpolation the loader cannot see into: `@{ EXPR }` or `${ EXPR
+  }` whose `EXPR` is not a name or a plain variable, or a subscript (`$a[...]`,
+  `$h{...}`, after `->` too) that is not a number, a word, a plain string or a
+  plain variable. That state is a glob, a stash (`%M::`, `$M::{x}`), anything
+  written through a name computed from a string (`delete ${"main::"}{f}`,
+  `push @{__PACKAGE__ . '::ISA'}, ...`), `@ISA`, `@EXPORT`, `@EXPORT_OK`, `%EXPORT_TAGS`, `%INC`, `@INC`,
   `%SIG`, `$^H`, `%^H`, `${^WARNING_BITS}`, `chdir` (which moves every relative
   `@INC` entry), and an attribute. Reading a variable is not a call: a value is
   tied or overloaded only by code the loader did not evaluate, which has

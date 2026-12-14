@@ -438,8 +438,14 @@ func (s *session) use(sc *fileScope, u use) {
 		s.loaded(sc, e, u)
 		s.define(sc, e, u, true)
 		// a .tpm declares what an import does to the scope, never what an unimport does
-		if _, declared := facts.Protos["unimport"]; declared && facts.Declared && !quiet {
+		_, own := facts.Protos["unimport"]
+		switch {
+		case own && facts.Declared && !quiet:
 			unread("", u.module+"'s .tpm declares an unimport, whose hints the loader does not read")
+			return
+		case !own && facts.Dynamic && !facts.Declared && !quiet:
+			// perl calls an unimport reached through @ISA, or one a computed glob defines (amendment §3.2)
+			unread("", u.module+" may inherit an unimport through @ISA or define one by a computed glob, whose hints the loader does not read")
 			return
 		}
 		names, literal := flagNames(u.list, u.listGiven)

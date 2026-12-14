@@ -350,6 +350,24 @@ func (st *statements) importFacts(pkg string, pos int) *Facts {
 	if slices.ContainsFunc(st.subs, func(sub fileSub) bool { return sub.name == pkg+"::import" && sub.at < pos }) {
 		tagImport(st, pkg, facts)
 	}
+	if st.analysed {
+		// the analysed file's forest is not narrowed as a module's is, so a hint call only some readings make is a
+		// gap at the use, not a hint holding both readings
+		for sub, t := range map[string]*tags{"import": &facts.tags, "unimport": &facts.untags} {
+			for _, c := range t.calls {
+				if c.maybe {
+					t.gaps = append(t.gaps, gap{why: pkg + "'s " + sub + " calls " + c.class + "->" + c.method + " at a statement that reads more than one way", flag: c.flag})
+				}
+			}
+			t.calls = slices.DeleteFunc(t.calls, func(c call) bool { return c.maybe })
+			for _, x := range t.lexical {
+				if x.maybe {
+					t.gaps = append(t.gaps, gap{why: pkg + "'s " + sub + " exports " + x.name + " lexically at a statement that reads more than one way", flag: x.flag})
+				}
+			}
+			t.lexical = slices.DeleteFunc(t.lexical, func(x lexExport) bool { return x.maybe })
+		}
+	}
 	return facts
 }
 

@@ -444,8 +444,10 @@ func TestLoaderSourceFilterIsGap(t *testing.T) {
 func TestLoaderSameFileINCPackageHints(t *testing.T) {
 	src := "BEGIN{$INC{'Foo.pm'}=1}\npackage Foo;\nBEGIN{require feature}\nsub import{feature->import('say')}\npackage main;\nuse Foo;\nsay 1;\n"
 	res := LoadINC([]byte(src), known(t.TempDir()))
-	// maybe: the analysed file's forest is read un-narrowed, where `feature->import` reads more than one way
-	wantHints(t, res, fmt.Sprintf("Foo: feature say maybe @%d", endOf(t, src, "use Foo;")))
+	// the analysed file's forest is read un-narrowed, where `feature->import` reads more than one way: a hint gap at
+	// the use rather than a hint holding both readings
+	wantHints(t, res)
+	wantGap(t, res, "Foo", "more than one way")
 	if res.Error != nil {
 		t.Errorf("error %+v, want none", res.Error)
 	}

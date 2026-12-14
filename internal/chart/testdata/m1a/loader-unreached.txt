@@ -98,6 +98,7 @@ skipped-begin	perlgit/comp/hints.t	251	line 253: a write to %^H; line 254: a wri
 skipped-begin	perlgit/comp/hints.t	259	line 260: a write to $^H
 skipped-begin	perlgit/comp/hints.t	264	line 267: a write to $^H
 skipped-begin	perlgit/comp/parser.t	6	line 8: a call to chdir
+skipped-begin	perlgit/comp/parser.t	532	line 532: a write through a symbolic name
 skipped-begin	perlgit/comp/parser_run.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
 skipped-begin	perlgit/comp/proto.t	12	line 13: a call to chdir
 skipped-begin	perlgit/comp/redef.t	5	line 7: a write to $SIG
