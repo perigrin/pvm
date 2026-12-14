@@ -228,3 +228,34 @@ Participants: A, C, P, F, G, H, I, J, K resumed; L fresh. All ten reported. K re
 | F18 | F | `TestInferencePrecision` has a perl floor with no known-miss route. | A's refinement |
 | L-R2 | L | A `use` the loader cannot read gets a diagnostic even when nothing depends on it; G5 does not name that golden change. | A's refinement |
 | L-R4 | L | Participants judged different revisions during round 8. | noted |
+
+## Round 9, first confirmation past the bound (read `git diff 779af97f ac3e083b`; answered at f739ed3f and e3dd4f0a)
+
+perigrin authorised a confirmation round past the bound ("Yes"). All ten resumed. C, F, G, I and K recommended accept; A, H, J, L and P recommended modify.
+
+**Released in round 9:** A18 (A), N13 (C), F17 (F), G8-1 (G), H2 (H), I2 (I), L1 (L), P20 (P).
+
+| id | raiser(s) | section | finding | answer | status |
+|---|---|---|---|---|---|
+| A19 / H3 / P23 | A, H, P | header, G1, §7 | Taking an undetected fact as absent drops perl's reading where the source is real, against G1's `oracle-wrong` 0; the header still said M1a's keep-both-and-mark stands. | perigrin: "Detect more". At f739ed3f: the header supersedes M1a §4.2's keep-both-and-mark; G1 holds unchanged; A closes loader gaps until none costs an oracle site; a gap it cannot close is a stop to perigrin. | released round 10 |
+| L2 | L | §5.2a | An absent export makes the chart refuse a file at its first call (`use Carp; croak "bad";`). | perigrin: "What does Perl do? My guess it assumes it's got the default prototype", then "That's the answer to all of these questions … "what does Perl do?"". At e3dd4f0a: each case is answered by what perl does (unlocatable module refuses; readable export takes its prototype or the list-operator default). | released round 10 |
+| J11 | J | G5 | G5 did not admit the new `use` diagnostic (`TestPSCCheckLibBaseline`; 119 of 300 privlib `.pm` leave something unreadable). | At e3dd4f0a: G5 admits a golden change where a `use` gains §5.2a's diagnostic. | released round 10 |
+
+## Round 10, second confirmation (read `git diff ac3e083b e3dd4f0a`; answered at 7034dc0d)
+
+perigrin authorised a second confirmation round ("Yes"). All ten resumed. A, C, G, K and L recommended accept; F, H, I, J and P recommended modify.
+
+**Released in round 10:** A19 (A), H3 (H), L2 (L), J11 (J), P23 (P).
+
+| id | raiser(s) | section | finding | answer | status |
+|---|---|---|---|---|---|
+| F24 / H4 / I3 / J12 | F, H, I, J | §5.2a | "Searching perl's own `@INC`" refuses files perl compiles or `psc` must keep: `psc` often has no perl (the e2e harness runs with none); it searches the file's directory (`calls/imported_block.pl`); `.tpm`-only modules (`My::Lib`, Moose stubs) would be "Can't locate"; chalk `script/` uses `use lib` and FindBin. | perigrin: "Yes, .tpm locates (Recommended)" and "Invocation's @INC (Recommended)". At 7034dc0d: the loader searches `psc`'s roots, then `use lib` and `BEGIN { unshift @INC }`, then perl's default; a `.tpm` locates; "Can't locate" only when the loader knows the whole `@INC`, otherwise a loader gap. | round 11 |
+| P25 | P (also A's R10, C's N20, F's F25) | §5.2a | "A name nothing declares is perl's error" is false in general (`foo(1)`, `Foo->new`, `foo $x` compile). | At 7034dc0d: read as perl reads an undeclared word, an error only where perl's grammar has no reading or under strict subs. | round 11 |
+
+| id | raiser | residual | goes to |
+|---|---|---|---|
+| R11, G10-R1, K-R9, N19, R-P26 | A, G, K, C, P | Name the perl and modules environment the tests and ratchet measure in; wire each corpus's `@INC` into the ratchet's scope (`verdicts.go` `corpusRoots`). | A's refinement |
+| K-R10, G10-R2, J-R17, F26, L-R7 | K, G, J, F, L | A missing module or an export gap refuses the whole file until B; count the affected `psc` testdata, mdtest, chalk and T1 inputs. | A's start, then perigrin if large |
+| I-R10 | I | Detecting hints set inside a `BEGIN` block is new loader work. | A's refinement (size it) |
+| J-R18 | J | "A string `eval` or `BEGIN` block" vs the run-time `eval` sentence. | answered at 7034dc0d |
+| L-R3 | L | Subs from `require`, `do FILE` or a `BEGIN` glob. | A's refinement |
