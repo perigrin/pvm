@@ -38,12 +38,17 @@ type Facts struct {
 
 	// uncertain is where a fact was read from a node not in every reading of the module's forest.
 	uncertain string
+	// tags are what its import does to the compiling scope; loadHints the hint calls its top level makes on the scope
+	// that first loads it.
+	tags      tags
+	loadHints []Hint
 }
 
 // declarationFacts are a `.tpm`'s facts, its packages' taken together as RD's readDeclaration keys nothing by
 // package.
 func declarationFacts(f *tpm.Facts) *Facts {
 	out := &Facts{Protos: map[string]string{}, Declared: true}
+	var hints []tpm.Hint
 	for _, err := range f.Errors {
 		out.Errors = append(out.Errors, err.Error())
 	}
@@ -77,11 +82,13 @@ func declarationFacts(f *tpm.Facts) *Facts {
 			}
 			maps.Copy(out.Syntax, p.Syntax)
 		}
+		hints = append(hints, p.Hints...)
 		out.Exports = append(out.Exports, p.Exports...)
 		out.Defaults = append(out.Defaults, p.Defaults...)
 		out.Operators = append(out.Operators, p.Operators...)
 		out.Relations = append(out.Relations, p.Relations...)
 	}
+	out.tags = declaredTags(hints)
 	return out
 }
 
@@ -127,6 +134,7 @@ func (s *session) readSource(module string, f *file) (*Facts, string) {
 	if facts.uncertain != "" {
 		facts.Opaque = true
 	}
+	tagImport(st, module, facts)
 	s.topLevel(facts, st, s.read[module], module)
 	return facts, ""
 }
@@ -159,6 +167,7 @@ type fileScope struct {
 	decls  []Decl
 	unread []Unread
 	ops    []Operator
+	hints  []Hint
 }
 
 // scope is a parsed module's forest.Scope: its imports file-wide, at position 0 and keyed as RD keys them, the name in
@@ -227,6 +236,13 @@ func (s *session) use(sc *fileScope, u use) {
 	if u.module == "lib" {
 		s.unshift(u.list, fmt.Sprintf("use lib ending at byte %d", u.end))
 	}
+	if tpm.Pragmas[u.module] && u.method != "" {
+		if h, why := pragmaHint(u); why != "" {
+			unread("", why)
+		} else {
+			sc.hints = append(sc.hints, h)
+		}
+	}
 	e := s.locate(u)
 	if e == nil {
 		return
@@ -247,6 +263,16 @@ func (s *session) use(sc *fileScope, u use) {
 		return
 	}
 	facts := e.facts
+	if !tpm.Pragmas[u.module] {
+		if !e.loaded {
+			e.loaded = true
+			for _, h := range facts.loadHints {
+				h.Module, h.Pos, h.Package = u.module, u.end, u.pkg
+				sc.hints = append(sc.hints, h)
+			}
+		}
+		s.useHints(sc, u, facts)
+	}
 	if !quiet && !(u.module == "Config" && !u.listGiven) {
 		switch {
 		case u.module == "Config":

@@ -44,6 +44,54 @@ type Package struct {
 	Tags                 map[string][]string
 	Syntax               map[string]Syntax
 	Operators, Relations []Operator
+	// Hints are the hint calls the package's import makes on its caller's compiling scope, from `:hint(...)`.
+	Hints []Hint
+}
+
+// Hint is one hint call an import makes on its caller's compiling scope (design §5.2a): Pragma (feature, strict or
+// warnings) imported (On) or unimported with Args as the call names them (nil for none), selected by the use list's
+// Flag ("" for any use that calls import). `:hint(feature signatures)`, `:hint(no strict refs)`, `:hint(-async =>
+// feature try)`.
+type Hint struct {
+	Flag, Pragma string
+	On           bool
+	Args         []string
+}
+
+// Pragmas are the modules whose import sets hints the loader tags: perl 5.42.0 keeps feature's and strict's in $^H
+// and %^H, and warnings' in ${^WARNING_BITS}.
+var Pragmas = map[string]bool{"feature": true, "strict": true, "warnings": true}
+
+// readHint reads one `:hint(...)` attribute's arguments: a quoted string written as a use line's module and list,
+// `'no strict refs'`, `'-async => feature try'`, or words separated by commas, `feature, say`.
+func readHint(args string) (Hint, error) {
+	var h Hint
+	if n := len(args); n >= 2 && (args[0] == '\'' || args[0] == '"') && args[n-1] == args[0] {
+		args = args[1 : n-1]
+	}
+	args = strings.ReplaceAll(args, ",", " ")
+	if flag, rest, ok := strings.Cut(args, "=>"); ok {
+		h.Flag, args = strings.TrimSpace(flag), rest
+		if h.Flag == "" {
+			return h, errors.New(":hint's => follows no flag")
+		}
+	}
+	words := strings.Fields(args)
+	h.On = true
+	if len(words) > 0 && words[0] == "no" {
+		h.On, words = false, words[1:]
+	}
+	if len(words) == 0 {
+		return h, errors.New(":hint names no pragma")
+	}
+	if !Pragmas[words[0]] {
+		return h, fmt.Errorf(":hint names %s, not feature, strict or warnings", words[0])
+	}
+	h.Pragma = words[0]
+	if len(words) > 1 {
+		h.Args = words[1:]
+	}
+	return h, nil
 }
 
 // Facts are a .tpm's facts by package, "main" holding what precedes any `package`, with the file's errors and
@@ -246,7 +294,7 @@ var subAttrs = map[string]bool{
 	"export": true, "export_ok": true, "unary": true, "listop": true, "context": true,
 	"infix": true, "prefix": true, "postfix": true,
 	"tighter": true, "looser": true, "equiv": true, "assoc": true,
-	"keyword": true, "statement": true, "sublike": true,
+	"keyword": true, "statement": true, "sublike": true, "hint": true,
 }
 
 // arity is how many operands each fixity takes.
@@ -309,6 +357,20 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 		sig = &s
 	}
 	r.exportMark(p, ps, "sub", name, attrs, "", multi)
+	for _, a := range attrs {
+		if a.name != "hint" {
+			continue
+		}
+		h, err := readHint(a.args)
+		if err == nil && name != "import" {
+			err = errors.New(":hint marks only import")
+		}
+		if err != nil {
+			r.errorf("sub %s: %w", name, err)
+			continue
+		}
+		p.Hints = append(p.Hints, h)
+	}
 	syntax, isSyntax := Syntax{}, false
 	for _, a := range attrs {
 		if s, ok := readSyntax(a); ok {

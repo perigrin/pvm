@@ -810,3 +810,38 @@ func TestGrammarBuiltinsShapesAreRDs(t *testing.T) {
 		}
 	}
 }
+
+// TestTpmHintTags: a declared import's `:hint(...)` attributes are the hint tags its import sets on the caller's
+// compiling scope, the same tags the loader reads from a module's source (§5.2a), each written as a use line's module
+// and list: `:hint('PRAGMA WORDS')` an import (on), `:hint('no PRAGMA WORDS')` an unimport (off), `:hint('FLAG =>
+// ...')` a call the use list's FLAG selects; words alone may be separated by commas, `:hint(warnings)`. A .tpm
+// governs where present, so these are the module's whole hint set; a :hint on any sub but import, a pragma other than
+// feature, strict or warnings, or no pragma at all is an error that drops that tag.
+func TestTpmHintTags(t *testing.T) {
+	f := readFacts(t, `package Hinty;
+sub import :hint('feature signatures say') :hint("no strict refs") :hint(warnings) :hint('-async => feature try') (Str $class: List @args) Void;
+sub other;
+`)
+	want := []Hint{
+		{Pragma: "feature", On: true, Args: []string{"signatures", "say"}},
+		{Pragma: "strict", Args: []string{"refs"}},
+		{Pragma: "warnings", On: true},
+		{Flag: "-async", Pragma: "feature", On: true, Args: []string{"try"}},
+	}
+	if got := f.Packages["Hinty"].Hints; !reflect.DeepEqual(got, want) {
+		t.Errorf("hints %+v, want %+v", got, want)
+	}
+	if len(f.Packages["Hinty"].Signatures["import"]) != 1 {
+		t.Errorf("import's signature not read beside its hints: %+v", f.Packages["Hinty"].Signatures)
+	}
+	bad, err := ReadFacts([]byte(`package Bad;
+sub import :hint(utf8) :hint('') :hint('-x =>') (Str $class: List @args) Void;
+sub f :hint(feature, say);
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bad.Packages["Bad"].Hints) != 0 || len(bad.Errors) != 4 {
+		t.Errorf("hints %+v, errors %v; want none read and four errors", bad.Packages["Bad"].Hints, bad.Errors)
+	}
+}
