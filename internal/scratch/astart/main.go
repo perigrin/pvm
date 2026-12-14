@@ -75,11 +75,14 @@ func scan(list string) error {
 	defer f.Close()
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
-		path, dirList, _ := strings.Cut(sc.Text(), "\t")
-		dirs := strings.Split(dirList, ":")
+		fields := strings.Split(sc.Text(), "\t")
+		path, dirs := fields[0], strings.Split(fields[1], ":")
 		src, err := os.ReadFile(path)
 		if err != nil {
 			return err
+		}
+		if len(fields) > 2 { // the invocation's cwd: the file's computable use lib arguments go first, as perl searches them
+			dirs = append(useLib(path, src, fields[2]), dirs...)
 		}
 		res := load.Load(src, dirs...)
 		scope := forest.Scope{}
@@ -127,6 +130,49 @@ func scan(list string) error {
 		incEdits(path, src)
 	}
 	return sc.Err()
+}
+
+// useLib is src's use lib arguments the loader can compute, most recent first, relative ones against cwd: literal
+// strings, and "$FindBin::Bin" as the script's own directory.
+func useLib(path string, src []byte, cwd string) []string {
+	text := string(src)
+	var toks []lexer.Token
+	for _, t := range lexer.Tokenize(src) {
+		if !lexer.IsTrivia(t.Kind) && t.Kind != lexer.HeredocBody {
+			toks = append(toks, t)
+		}
+	}
+	var out []string
+	for i := 0; i+1 < len(toks); i++ {
+		if text[toks[i].Start:toks[i].End] != "use" || text[toks[i+1].Start:toks[i+1].End] != "lib" {
+			continue
+		}
+		var these []string
+		for j := i + 2; j < len(toks) && toks[j].Kind != lexer.Semicolon; j++ {
+			if toks[j].Kind != lexer.Quote {
+				continue
+			}
+			q := text[toks[j].Start:toks[j].End]
+			var names []string
+			switch {
+			case strings.HasPrefix(q, "qw"):
+				names = lex.QuotedNames(q)
+			case len(q) > 2:
+				names = []string{strings.ReplaceAll(q[1:len(q)-1], "$FindBin::Bin", filepath.Dir(path))}
+			}
+			for _, n := range names {
+				if strings.ContainsAny(n, "$@") {
+					continue
+				}
+				if !filepath.IsAbs(n) {
+					n = filepath.Join(cwd, n)
+				}
+				these = append(these, n)
+			}
+		}
+		out = append(these, out...)
+	}
+	return out
 }
 
 // incEdits prints each use lib and each @INC edit in src, with its argument text.
