@@ -167,8 +167,15 @@ sub import :hint('feature say') :hint('no strict refs') :hint('-signatures => fe
 `'no PRAGMA ...'` is an `unimport`, and `'FLAG => ...'` a call the `import`
 makes only when its use list carries FLAG. A `.tpm` governs where present: the
 loader reads no hint from the module's source, so a declared `import` with no
-`:hint` states that it sets none. Measure each with perl first, for example
+`:hint` states that it sets none. Another core pragma whose `import` sets
+hints (`utf8`, `integer`, `re` and the like) may be named too: the loader tags
+none of its hints, so the `use` records it as a loader gap rather than an
+absence. Measure each with perl first, for example
 `perl -e 'use Some::Module; BEGIN { print $^H & 0x2 ? "refs\n" : "norefs\n" }'`.
+
+RD (`internal/parse`'s declaration reader) does not read `:hint` and refuses a
+file that carries it, and the design forbids adapting RD, so no shipped `.tpm`
+carries `:hint` until RD retires.
 
 ## Holding it to perl
 

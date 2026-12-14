@@ -26,8 +26,9 @@ sub carp  :export (List[Str|Boolean|DualVar|Ref] @message) Boolean;
   `import` makes on its caller's compiling scope, written as a `use` line's
   module and list: `:hint('no strict refs')` turns one off, and
   `:hint('-signatures => feature signatures')` is made only when the use
-  list carries `-signatures`. The pragmas are `feature`, `strict` and
-  `warnings`.
+  list carries `-signatures`. The pragmas tagged are `feature`, `strict`
+  and `warnings`; another core hint pragma is a loader gap. RD refuses
+  `:hint`, so no file here carries it until RD retires.
 - `:prototype(...)` gives the prototype perl reports.
 - The signature gives each parameter's type, and the type after it is the
   return type. `None` means the sub never returns.

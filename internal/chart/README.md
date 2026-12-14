@@ -224,9 +224,12 @@ and running nothing (§5.2a). perl 5.42.0 runs `use M LIST` as `BEGIN {
 require M; M->import(LIST) }`, so a hint call there is in force from the end
 of the `use`. Tagged: `feature`, `strict` and `warnings`, each through
 `->import(...)`, `->unimport(...)` (off) and `->import::into($target, ...)`;
-a call inside `if ($flag eq '-x')`, tagged with the flag that selects it and
-applied only where the `use` list names it; another module's `import` called
-from this one's, with that module's tags; a helper sub `import` calls; and
+a call inside `if ($flag eq '-x')` where `$flag` ranges over `import`'s
+arguments (a `for` over `@_` or an array taken whole from it, or `while (my
+$flag = shift @args)`), tagged with the flag that selects it and applied only
+where the `use` list names it; another module's `import` called from this
+one's, with that module's tags; a helper sub `import` calls, a `return` in it
+ending the helper alone; and
 `builtin::export_lexically`, a lexical export (a declaration with `Lexical`
 set). A `warnings` tag carries the categories as the call names them, which
 are what perl keeps in `${^WARNING_BITS}`. A call in only some readings of the
@@ -234,9 +237,11 @@ module's forest is tagged `Maybe`. `use M ()` calls no `import` and a run-time
 `require` brings no hints. A `BEGIN { X->import }` in a file applies X's tags
 to that file's own scope from the block's end, as a `BEGIN` block's
 `feature->import` does; a module's `BEGIN` blocks set hints in its own scope
-only, while its top-level run-time hint calls reach the scope that first
-loads it (both measured on 5.42.0). What the loader cannot decide (a call
-under a condition other than a flag, a computed list where a flag selects, a
+only, while its top level, read as its `import` is, reaches the scope that
+first loads it, by a `use` or a `BEGIN { require M }`, and no later one (both
+measured on 5.42.0). What the loader cannot decide (a call under a condition
+other than a flag test over the arguments, a computed list where a flag
+selects, a hint pragma other than these three named in a `.tpm`, a
 call through a variable, a write to `$^H`, `%^H` or `${^WARNING_BITS}`, an
 import cycle perl never returns from) is a loader gap at the `use`, recorded
 unread and taken as absent, never tagged on.
