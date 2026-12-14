@@ -298,6 +298,20 @@ gives none (on 5.42.0, an imported `frob` with no prototype makes `frob
 `FOO + 1` read as `FOO() + 1`). A prototype the loader cannot read leaves the
 export unread.
 
+`use subs LIST` is read natively, with no `subs.pm` found and no perl
+resolved, as perl 5.42.0's `subs.pm` 1.04 does it: each name is assigned
+`*{"${callpack}::$sym"} = \&{"${callpack}::$sym"}`, so it is an imported sub
+in the package in force, from the end of the `use`, with no prototype or the
+one a sub of that name declared before it already has. On 5.42.0, `use subs
+qw(foo); foo 1, 2;` deparses as `foo(1, 2)`; `foo 1, 2; use subs qw(foo);` is
+"Number found where operator expected"; and `sub foo($); use subs qw(foo); foo
+1, 2;` deparses as `&foo(1), '???'`. It is the package's glob, so it outlasts
+the block it is in and is not seen from another package. A qualified name is
+prefixed by the package in force all the same: `use subs 'Foo::bar'` in
+package `P` declares `P::Foo::bar`. A list the loader cannot compute is a
+loader gap at the `use`, declaring nothing, and `no subs` declares nothing,
+since `subs` has no `unimport`.
+
 A module's source is searched for on the invocation's `@INC` in perl's order
 and nowhere else (perigrin, 2026-12-14: "It should follow Perl"): `use lib`
 and `BEGIN { unshift @INC, ... }` earlier in compile order, the most recent
@@ -320,7 +334,7 @@ facts then read from the package of that name in the same file as perl has
 compiled it by then; when its `.pm` is found on `@INC`; or when a `.tpm`
 declares it. The file's own forest is not narrowed as a module's is, so a hint
 call that package's `import` makes in only some of its readings is a hint gap
-at the `use`, never a `Maybe` hint. `strict`, `warnings` and `feature` are always located. A `BEGIN {
+at the `use`, never a `Maybe` hint. `strict`, `warnings`, `feature` and `subs` are always located. A `BEGIN {
 X->import }` requires nothing, so where `X` is not found it takes the
 same-file package's facts too.
 
