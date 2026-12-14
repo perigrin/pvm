@@ -25,11 +25,15 @@ import (
 // is none in both: Nodes[0] and Alts[0] are placeholders. No node has an
 // Alt whose child is the node itself.
 // shortcut: an index wraps past 2^31-1 nodes or alternatives, which would
-// take over 48 GiB of nodes alone; widen the indexes if a forest nears it.
+// take over 48 GiB of nodes alone, and a span past a 2 GiB source; widen
+// them if a forest nears either.
 type Forest struct {
 	Root  int32
 	Nodes []Node
 	Alts  []Alt
+	// Spans is each token's bytes in the source, by lattice edge: a leaf from lattice node k spans Spans[k]. Parse
+	// sets it; Build, which reads only the lattice, leaves it nil.
+	Spans []Span
 	// Readings is the statements' readings count, which Parse sets after precedence and resolve (readings.go).
 	Readings Readings
 	steps    int // facts recorded and splits tried, for the scaling test
@@ -53,6 +57,10 @@ type Node struct {
 type Alt struct {
 	Rule, Left, Right, Next int32
 }
+
+// Span is a token's bytes in the source: Start its first, End the one past its last. Trivia and heredoc bodies lie
+// outside every span.
+type Span struct{ Start, End int32 }
 
 // newNode appends n and is its index. Both slices double when full: append
 // alone grows a large slice by about 1.25×, copying several times its final size.
@@ -144,7 +152,13 @@ func builtStream(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope
 	if !c.Accepted() {
 		return nil, s, ChartRefusal(tab, r, c, s, l, len(src), unmapped, narrowed)
 	}
-	return Build(tab, c, l), s, Refusal{}
+	f := Build(tab, c, l)
+	f.Spans = make([]Span, len(l.Edges))
+	for k, e := range l.Edges {
+		t := s.Raw[e.Token.Index]
+		f.Spans[k] = Span{int32(t.Start), int32(t.End)}
+	}
+	return f, s, Refusal{}
 }
 
 // ChartRefusal is why c, r's refused chart of l, s's lattice (narrowed where narrowed), refuses a file of size bytes
