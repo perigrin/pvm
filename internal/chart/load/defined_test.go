@@ -301,3 +301,30 @@ func TestLoaderEmptyPrototypeExportIsTerm(t *testing.T) {
 	wantProto(t, res, "FOO", "()")
 	wantDefined(t, res, len("use M;"), map[string]string{"M::FOO": "()"})
 }
+
+// TestLoaderRequiredUnreadModuleIsGap: a module the chart refuses, or reads more than one way, defines what the loader
+// does not read, so where a module requires it, by a top-level require or a BEGIN block's, the gap reaches the use
+// that loads that module, as it does through a use. perl 5.42.0 accepts N (`sub g {1} my $s = g * 2;`), which the chart
+// refuses, and with M requiring N, `perl -I. -MO=Deparse -e 'use M; N::h->new;'` prints `N::h()->new;`.
+func TestLoaderRequiredUnreadModuleIsGap(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"N.pm":      "package N; sub g {1} my $s = g * 2; sub N::h { 1 } 1;\n",
+		"Helper.pm": "package Helper;\nsub install { }\n1;\n",
+		"Amb.pm":    "package Amb;\nuse Helper;\nsub a { 1 }\nHelper::install *alias = sub { 1 };\n1;\n",
+		"MR.pm":     "package MR;\nrequire N;\n1;\n",
+		"MB.pm":     "package MB;\nBEGIN { require N }\n1;\n",
+		"AU.pm":     "package AU;\nuse Amb;\n1;\n",
+		"AR.pm":     "package AR;\nrequire Amb;\n1;\n",
+		"AB.pm":     "package AB;\nBEGIN { require Amb }\n1;\n",
+	})
+	if res := Load([]byte("use N;\n"), dir); len(res.Refused) == 0 {
+		t.Fatalf("N: refused %+v, want the chart to refuse it, which this test rests on", res.Refused)
+	}
+	for _, module := range []string{"MR", "MB", "AU", "AR", "AB"} {
+		src := "use " + module + ";\n"
+		res := Load([]byte(src), dir)
+		if u, end := unread(res, module), endOf(t, src, ";"); len(u) == 0 || u[0].Pos != end {
+			t.Errorf("%s: unread %+v, want the gap of the module it loads at the use's end %d", module, u, end)
+		}
+	}
+}

@@ -687,7 +687,12 @@ func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module st
 		case importEffect:
 			s.use(sc, use{module: e.class, list: e.list, listGiven: e.listGiven, method: e.method, end: blk.end, pkg: blk.pkg, at: blk.at, importer: st})
 		case loadEffect:
-			if m := s.module(e.class); m.facts != nil && m.compiling == nil {
+			switch m := s.module(e.class); {
+			case m.compiling != nil:
+			case m.facts == nil:
+				// what it defines is not read, a gap in what the file requiring it defines, as a use's is
+				sc.defGaps = append(sc.defGaps, e.class+" is not read: "+m.reason)
+			default:
 				s.loaded(sc, m, use{module: e.class, end: blk.end, pkg: blk.pkg})
 				s.define(sc, m, use{module: e.class, end: blk.end, pkg: blk.pkg}, false)
 			}
@@ -905,7 +910,11 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 		case importEffect:
 			s.use(sc, use{module: eff.class, list: eff.list, listGiven: eff.listGiven, method: eff.method, end: eff.end, pkg: pkg, top: true})
 		case loadEffect:
-			if m := s.module(eff.class); m.facts != nil && m.compiling == nil {
+			switch m := s.module(eff.class); {
+			case m.compiling != nil:
+			case m.facts == nil:
+				sc.defGaps = append(sc.defGaps, eff.class+" is not read: "+m.reason)
+			default:
 				// its definitions' gaps are the module's, not unread imports making it dynamic
 				ds := &fileScope{}
 				s.define(ds, m, use{module: eff.class, end: eff.end, pkg: pkg}, false)
