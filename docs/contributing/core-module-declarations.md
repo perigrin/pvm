@@ -155,6 +155,21 @@ only `ok`; a use-list carrying that key installs nothing else, one without
 it installs the module's full default set. The parameter is named for the
 key, not given a generic name, so the signature states the rule.
 
+**Hints a declared `import` sets.** When a module's `import` turns a
+`feature`, `strict` or `warnings` hint on or off in its caller's compiling
+scope, mark the declared `import` with one `:hint(...)` per call, written as
+a `use` line's module and list in a quoted string:
+
+```perl
+sub import :hint('feature say') :hint('no strict refs') :hint('-signatures => feature signatures') (Str $class: List @args) Void;
+```
+
+`'no PRAGMA ...'` is an `unimport`, and `'FLAG => ...'` a call the `import`
+makes only when its use list carries FLAG. A `.tpm` governs where present: the
+loader reads no hint from the module's source, so a declared `import` with no
+`:hint` states that it sets none. Measure each with perl first, for example
+`perl -e 'use Some::Module; BEGIN { print $^H & 0x2 ? "refs\n" : "norefs\n" }'`.
+
 ## Holding it to perl
 
 A batch of modules measured together adds three tests, each named for the

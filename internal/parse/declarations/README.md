@@ -22,6 +22,12 @@ sub carp  :export (List[Str|Boolean|DualVar|Ref] @message) Boolean;
 ```
 
 - `:export` or `:export_ok` marks what a `use` imports.
+- `:hint('feature say')` on a declared `import` marks a hint call that
+  `import` makes on its caller's compiling scope, written as a `use` line's
+  module and list: `:hint('no strict refs')` turns one off, and
+  `:hint('-signatures => feature signatures')` is made only when the use
+  list carries `-signatures`. The pragmas are `feature`, `strict` and
+  `warnings`.
 - `:prototype(...)` gives the prototype perl reports.
 - The signature gives each parameter's type, and the type after it is the
   return type. `None` means the sub never returns.
