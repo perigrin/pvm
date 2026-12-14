@@ -16,14 +16,17 @@ import (
 
 // forestReader reads one module's forest.
 type forestReader struct {
-	tab    *grammar.Tables
-	f      *forest.Forest
-	s      *lex.Stream
-	src    []byte
-	file   *file
-	facts  *Facts
-	must   []bool // the nodes in every reading
-	depth  []int  // brace depth before each token of s
+	tab   *grammar.Tables
+	f     *forest.Forest
+	s     *lex.Stream
+	src   []byte
+	file  *file
+	facts *Facts
+	must  []bool // the nodes in every reading
+	// globs are the globs a statements reader has found, `*NAME`, `*{...}` and `*$name`, by the token their * is,
+	// to the token after them
+	globs  map[int]int
+	depth  []int // brace depth before each token of s
 	starts []bool
 }
 

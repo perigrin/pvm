@@ -138,6 +138,7 @@ type effect struct {
 	listGiven    bool
 	method       string // an import's: "import" or "unimport"
 	name, target string
+	whole        bool // a glob assignment's target is a glob, `*name = *target`
 	pkg          string
 	end          int // the byte its statement ends at, for a loaded file's top level
 }
@@ -181,7 +182,8 @@ func (b *File) statements(f *file, loaded bool) *statements {
 	tab, fo := b.tab, b.Forest
 	id := func(name string) int32 { return int32(sym(tab, name)) }
 	barestmt, utilize, subStmt, sigStmt := id("barestmt"), id("bare_statement_utilize"), id("bare_statement_sub_traditional"), id("bare_statement_sub_signature")
-	r := &forestReader{tab: tab, f: fo, s: b.Stream, src: b.src, file: f, facts: &Facts{Protos: map[string]string{}}}
+	star := id("star")
+	r := &forestReader{tab: tab, f: fo, s: b.Stream, src: b.src, file: f, facts: &Facts{Protos: map[string]string{}}, globs: map[int]int{}}
 	r.must = mandatory(fo, func(sym int32) bool { return sym == subStmt || sym == sigStmt })
 	r.layout()
 
@@ -209,9 +211,13 @@ func (b *File) statements(f *file, loaded bool) *statements {
 		switch nd := fo.Nodes[n]; nd.Sym {
 		case utilize:
 			uses[r.tok(int(nd.From)).Start] = true
+		case star:
+			r.globs[int(nd.From)] = int(nd.To)
 		case subStmt, sigStmt:
 			if r.isPhaser(int(nd.From), "BEGIN") {
 				begins = append(begins, n)
+			} else if slices.ContainsFunc(laterPhasers, func(w string) bool { return r.isPhaser(int(nd.From), w) }) {
+				// a phaser's block is no sub of its name: on 5.42.0, `sub END {}` leaves `'M::END'->new` a class
 			} else if name, proto, ok := r.namedSub(n); ok {
 				if !strings.Contains(name, "::") {
 					name = pkgAt(int(nd.From)) + "::" + name
@@ -270,6 +276,9 @@ func (b *File) statements(f *file, loaded bool) *statements {
 	}
 	return st
 }
+
+// laterPhasers are the phaser words other than BEGIN, whose blocks define no sub.
+var laterPhasers = []string{"END", "INIT", "CHECK", "UNITCHECK", "ADJUST"}
 
 // isPhaser is whether a sub statement starting at token k is the phaser word's block, `word {` or `sub word {`.
 func (r *forestReader) isPhaser(k int, word string) bool {
@@ -390,23 +399,70 @@ func (sr *stmtReader) statement(m int32, begin bool) (e *effect, why string, inn
 		// a sub's body does not run, a BEGIN block is read as its own, a use is the scanner's
 		return nil, "", -1
 	}
-	if what := r.mayDefine(from, to); what != "" {
-		return nil, "line " + line + ": " + what + " under " + r.text(from), -1
-	}
-	if !begin && r.assignsGlob(from, to) {
-		return nil, "line " + line + ": " + globAssignment + " under " + r.text(from), -1
+	if why := r.unreadDefinition(from, to, begin); why != "" {
+		return nil, "line " + line + ": " + why + " under " + r.text(from), -1
 	}
 	return nil, "", -1
+}
+
+// unreadDefinition says what among tokens from to to may define names the loader does not read (mayDefine), or a glob
+// assigned there not read as a statement's own; at a loaded file's top level, where only the latter is a reason, it is
+// said first. "" for neither.
+func (r *forestReader) unreadDefinition(from, to int, begin bool) string {
+	what := r.mayDefine(from, to)
+	if len(r.assignedGlobs(from, to)) > 0 && (!begin || what == "") {
+		what = globAssignment + " not read"
+	}
+	return what
 }
 
 // globAssignment names a literal glob assignment in a reason a statement was not read.
 const globAssignment = "a glob assignment"
 
-// assignsGlob is whether tokens from to to hold a literal glob assignment, `*name = ...`.
-func (r *forestReader) assignsGlob(from, to int) bool {
-	for k := from; k+2 < to; k++ {
-		if r.text(k) == "*" && r.tok(k+1).Kind == lexer.Word && r.text(k+2) == "=" {
-			return true
+// assignedGlobs are the globs among tokens from to to that are assigned, by their * token: `*x = ...`, `*{...} = ...`,
+// `*$x = ...`, or one of a list assigned, `(*x, *y) = ...`. A glob made local is restored, so it is none.
+func (r *forestReader) assignedGlobs(from, to int) []int {
+	var out []int
+	for k := from; k < to; k++ {
+		end, ok := r.globs[k]
+		if !ok || r.text(k-1) == "local" {
+			continue
+		}
+		if t := r.text(end); t == "=" || (t == "," || t == ")") && r.listAssigned(k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// listAssigned is whether token k is in a parenthesized list that is assigned, `(... k ...) = ...`.
+func (r *forestReader) listAssigned(k int) bool {
+	open := -1
+	for j, depth := k-1, 0; j >= 0; j-- {
+		switch t := r.text(j); {
+		case r.tok(j).Kind == lexer.CloseBracket:
+			depth++
+		case t == "(" || t == "[" || t == "{":
+			if depth == 0 {
+				open = j
+			}
+			depth--
+		}
+		if open >= 0 {
+			break
+		}
+	}
+	if open < 0 || r.text(open) != "(" {
+		return false
+	}
+	for j, depth := open, 0; j < len(r.s.Tokens); j++ {
+		switch t := r.text(j); {
+		case r.tok(j).Kind == lexer.Operator && (t == "(" || t == "[" || t == "{"):
+			depth++
+		case r.tok(j).Kind == lexer.CloseBracket:
+			if depth--; depth == 0 {
+				return r.text(j+1) == "="
+			}
 		}
 	}
 	return false
@@ -494,7 +550,7 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 			e.listGiven = len(e.list) > 0
 		}
 		return e, "", -1
-	case head == "*" && from+2 < to && r.tok(from+1).Kind == lexer.Word && r.text(from+2) == "=":
+	case head == "*" && from+2 < to && r.tok(from+1).Kind == lexer.Word && r.text(from+2) == "=" && len(r.assignedGlobs(from, to)) == 1:
 		if guarded != "" {
 			return nil, at(globAssignment + " guarded by " + guarded), -1
 		}
@@ -505,9 +561,10 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 			e.target = "-"
 		case len(rhs) > 2 && rhs[0].text == "sub" && rhs[1].text == "{" && matched(rhs[1:]):
 			e.target = anonSub
-		case len(rhs) == 3 && rhs[0].text == "\\" && rhs[1].text == "&" && rhs[2].kind == lexer.Word,
-			len(rhs) == 2 && rhs[0].text == "*" && rhs[1].kind == lexer.Word:
-			e.target = rhs[len(rhs)-1].text
+		case len(rhs) == 3 && rhs[0].text == "\\" && rhs[1].text == "&" && rhs[2].kind == lexer.Word:
+			e.target = rhs[2].text
+		case len(rhs) == 2 && rhs[0].text == "*" && rhs[1].kind == lexer.Word:
+			e.target, e.whole = rhs[1].text, true
 		}
 		return e, "", -1
 	case head == "$INC" && r.text(from+1) == "{":
@@ -544,11 +601,8 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 		// perl restores a local glob when the BEGIN block ends (RD's noteBeginEffects)
 		return nil, "", -1
 	}
-	if what := r.mayDefine(from, to); what != "" {
-		return nil, at(what), -1
-	}
-	if !begin && r.assignsGlob(from, to) {
-		return nil, at(globAssignment + " not its statement's own"), -1
+	if why := r.unreadDefinition(from, to, begin); why != "" {
+		return nil, at(why), -1
 	}
 	return nil, "", -1
 }
@@ -635,7 +689,7 @@ func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module st
 		case loadEffect:
 			if m := s.module(e.class); m.facts != nil && m.compiling == nil {
 				s.loaded(sc, m, use{module: e.class, end: blk.end, pkg: blk.pkg})
-				s.define(sc, m, use{module: e.class, end: blk.end, pkg: blk.pkg})
+				s.define(sc, m, use{module: e.class, end: blk.end, pkg: blk.pkg}, false)
 			}
 		case incEffect:
 			switch {
@@ -659,6 +713,7 @@ func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module st
 		if module != "" {
 			s.read[module].beginUnread = true
 		}
+		sc.defGaps = append(sc.defGaps, fmt.Sprintf("the BEGIN block at line %d is not read: %s", blk.line, strings.Join(blk.skip, "; ")))
 		sc.unread = append(sc.unread, Unread{Module: "BEGIN", Pos: blk.end, Package: blk.pkg,
 			Reason: fmt.Sprintf("the BEGIN block at line %d is not read: %s", blk.line, strings.Join(blk.skip, "; "))})
 	}
@@ -853,7 +908,7 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 			if m := s.module(eff.class); m.facts != nil && m.compiling == nil {
 				// its definitions' gaps are the module's, not unread imports making it dynamic
 				ds := &fileScope{}
-				s.define(ds, m, use{module: eff.class, end: eff.end, pkg: pkg})
+				s.define(ds, m, use{module: eff.class, end: eff.end, pkg: pkg}, false)
 				sc.defined, sc.defGaps = append(sc.defined, ds.defined...), append(sc.defGaps, ds.defGaps...)
 			}
 		}

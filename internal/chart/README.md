@@ -266,10 +266,18 @@ and under `use M ()` as well, so its definitions are given once: `use M ()`
 gives them and no export, and a later `use M qw(b)` gives `b` alone, since
 `import` runs on every `use`. A glob assigned inside a sub is not defined
 until the sub runs, so it is not recorded (on 5.42.0, `'Glob::three'->new`
-where only an uncalled sub assigns `*Glob::three`); one assigned under a
-computed name, under a condition, or read more than one way is a loader gap
-at the `use`, never a recorded sub. A definition whose prototype the loader
-cannot read is recorded with it unknown and unread. `resolve` does not read
+where only an uncalled sub assigns `*Glob::three`). A glob is one the
+forest reads as a glob, so `$a * $b` is none. One assigned under a computed
+name (`*{"..."}`, `*$name`), under a condition or a loop, in a block inside a
+`BEGIN` block, two in one statement or as a list (`(*a, *b) = ...`), or read
+more than one way, is a loader gap at the `use`, never a recorded sub. A
+glob aliased to a glob holding no sub the loader read (`*a1 = *nosuch`)
+defines nothing, as on 5.42.0. A phaser's block (`sub END {...}`, `INIT`,
+`CHECK`, `UNITCHECK`, `ADJUST`) is no sub of its name. A gap in what any
+module loaded on the way defines (one not read at all, a `BEGIN` block not
+read, a module read more than one way) reaches the `use` that loaded it. A
+definition whose prototype the loader cannot read is recorded with it unknown
+and unread. `resolve` does not read
 `Result.Defined` yet: lifting its qualified-name shortcut from these facts is
 its own issue.
 

@@ -156,22 +156,111 @@ func TestLoaderUncalledGlobAssignmentNotDefined(t *testing.T) {
 	wantDefined(t, res, len("use M;"), map[string]string{"M::never": ""})
 }
 
-// TestLoaderComputedGlobNameIsGap: a glob assignment to a computed name, or one under a condition, may define a sub
-// the loader cannot name, so it is a loader gap at the use and never a recorded sub. perl 5.42.0, G assigning `*G::cond`
-// under `if ($c)` with $c false: `perl -I. -MO=Deparse -e 'use G; G::cond->new;'` prints `'G::cond'->new;`.
+// TestLoaderComputedGlobNameIsGap: a glob assignment to a computed name, `*{"..."}` or `*$name` in any statement form,
+// at the top level or in a BEGIN block, or one under a condition, may define a sub the loader cannot name, so it is a
+// loader gap at the use and never a recorded sub. perl 5.42.0: with M's `my $n = "M::f1"; *$n = sub {1};`, `perl -I.
+// -MO=Deparse -e 'use M; M::f1->new;'` prints `M::f1()->new;`; with G assigning `*G::cond` under `if ($c)` and $c
+// false, `use G; G::cond->new;` prints `'G::cond'->new;`.
 func TestLoaderComputedGlobNameIsGap(t *testing.T) {
-	dir := modules(t, map[string]string{
-		"M.pm": "package M;\nmy $n = 'x';\n*{\"M::$n\"} = sub { 1 };\n1;\n",
-		"G.pm": "package G;\nour $c;\nif ($c) { *G::cond = sub { 1 } }\n1;\n",
-	})
-	for _, module := range []string{"M", "G"} {
+	bodies := map[string]string{
+		"Braced":   "my $n = 'x';\n*{\"Braced::$n\"} = sub { 1 };\n",
+		"Scalar":   "my $n = 'Scalar::f1';\n*$n = sub { 1 };\n",
+		"Core":     "my $n = 'Core::f1';\n*$n = \\&CORE::time;\n",
+		"Modifier": "*$_ = sub { 1 } for qw(f1);\n",
+		"InBegin":  "BEGIN { my $n = 'InBegin::f1'; *$n = sub { 1 } }\n",
+		"Cond":     "our $c;\nif ($c) { *Cond::cond = sub { 1 } }\n",
+	}
+	files := map[string]string{}
+	for module, body := range bodies {
+		files[module+".pm"] = "package " + module + ";\n" + body + "1;\n"
+	}
+	dir := modules(t, files)
+	for module := range bodies {
 		src := "use " + module + ";\n"
 		res := Load([]byte(src), dir)
 		if len(res.Defined) != 0 {
 			t.Errorf("%s: defined %+v, want no glob's sub recorded", module, res.Defined)
 		}
-		if u, end := unread(res, module), endOf(t, src, ";"); len(u) != 1 || u[0].Pos != end {
-			t.Errorf("%s: unread %+v, want one gap at the use's end %d", module, u, end)
+		if u, end := unread(res, module), endOf(t, src, ";"); len(u) == 0 || u[0].Pos != end {
+			t.Errorf("%s: unread %+v, want a gap at the use's end %d", module, u, end)
+		}
+	}
+}
+
+// TestLoaderTransitiveDefinitionGap: a gap in what a module loaded on the way defines reaches the use that loaded it,
+// whether the module is loaded by a use, a top-level require or a BEGIN block's: perl 5.42.0, N assigning `*{"N::f2"}`,
+// M using N, `perl -I. -MO=Deparse -e 'use M; N::f2->new;'` prints `N::f2()->new;`. So does a BEGIN block's glob
+// assignment under a modifier, and a module on the way that is not read at all.
+func TestLoaderTransitiveDefinitionGap(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"N.pm":  "package N;\n*{\"N::f2\"} = sub { 1 };\n1;\n",
+		"B.pm":  "package B;\nBEGIN { *b = sub { 1 } if 1 }\n1;\n",
+		"MU.pm": "package MU;\nuse N;\n1;\n",
+		"MR.pm": "package MR;\nrequire N;\n1;\n",
+		"MB.pm": "package MB;\nBEGIN { require N }\n1;\n",
+		"MM.pm": "package MM;\nuse B;\n1;\n",
+		"MX.pm": "package MX;\nuse Nowhere;\n1;\n",
+	})
+	for _, module := range []string{"MU", "MR", "MB", "MM", "MX"} {
+		src := "use " + module + ";\n"
+		res := Load([]byte(src), dir)
+		if u, end := unread(res, module), endOf(t, src, ";"); len(u) == 0 || u[0].Pos != end {
+			t.Errorf("%s: unread %+v, want the gap of the module it loads at the use's end %d", module, u, end)
+		}
+	}
+}
+
+// TestLoaderBeginBlockGlobIsGap: a glob assigned inside a block in a module's BEGIN block may define a sub, so it is a
+// gap at the use. perl 5.42.0, M's `BEGIN { if (1) { *b3 = sub {1} } }` and `BEGIN { for (1) { *b7 = sub {1} } }`:
+// `perl -I. -MO=Deparse -e 'use M; M::b3->new; M::b7->new;'` prints `M::b3()->new; M::b7()->new;`.
+func TestLoaderBeginBlockGlobIsGap(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"I.pm": "package I;\nBEGIN { if (1) { *b3 = sub { 1 } } }\n1;\n",
+		"F.pm": "package F;\nBEGIN { for (1) { *b7 = sub { 1 } } }\n1;\n",
+	})
+	for _, module := range []string{"I", "F"} {
+		src := "use " + module + ";\n"
+		res := Load([]byte(src), dir)
+		if u := unread(res, module); len(u) == 0 {
+			t.Errorf("%s: no gap, want one: its BEGIN block assigns a glob under a block", module)
+		}
+	}
+}
+
+// TestLoaderPhaserNotDefined: a phaser block is no sub of its name, written `sub END {...}` or `END {...}`. perl 5.42.0,
+// M's `sub END { 1 }`: `perl -I. -MO=Deparse -e 'use M; M::END->new;'` prints `'M::END'->new;`.
+func TestLoaderPhaserNotDefined(t *testing.T) {
+	dir := modules(t, map[string]string{"M.pm": "package M;\nsub END { 1 }\nsub INIT { 1 }\nsub CHECK { 1 }\nsub UNITCHECK { 1 }\nEND { 1 }\nsub f { 1 }\n1;\n"})
+	src := "use M;\n"
+	res := Load([]byte(src), dir)
+	wantDefined(t, res, endOf(t, src, ";"), map[string]string{"M::f": ""})
+	if len(res.Defined) != 1 {
+		t.Errorf("defined %+v, want M::f alone", res.Defined)
+	}
+}
+
+// TestLoaderGlobAssignmentForms: a glob aliased to a glob with no sub defines nothing; two glob assignments in one
+// statement, or a list of globs assigned, are a gap rather than one read and one missed. perl 5.42.0, M's `*a1 =
+// *nosuch; *k1 = sub{1}, *k2 = sub{1}; (*l1,*l2) = (sub{1},sub{1});`: `perl -I. -MO=Deparse -e 'use M; M::a1->new;
+// M::k2->new; M::l1->new;'` prints `'M::a1'->new; M::k2()->new; M::l1()->new;`.
+func TestLoaderGlobAssignmentForms(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"A.pm": "package A;\n*a1 = *nosuch;\n1;\n",
+		"K.pm": "package K;\n*k1 = sub { 1 }, *k2 = sub { 1 };\n1;\n",
+		"L.pm": "package L;\n(*l1, *l2) = (sub { 1 }, sub { 1 });\n1;\n",
+	})
+	if res := Load([]byte("use A;\n"), dir); len(res.Defined) != 0 || len(unread(res, "A")) != 0 {
+		t.Errorf("A: defined %+v, unread %+v; want nothing: *nosuch holds no sub", res.Defined, unread(res, "A"))
+	}
+	for _, module := range []string{"K", "L"} {
+		res := Load([]byte("use "+module+";\n"), dir)
+		for _, d := range res.Defined {
+			if !d.PrototypeKnown || d.Prototype != "" {
+				t.Errorf("%s: defined %+v, want a sub with no prototype or nothing", module, d)
+			}
+		}
+		if len(res.Defined) < 2 && len(unread(res, module)) == 0 {
+			t.Errorf("%s: defined %+v and no gap, want both subs or a gap", module, res.Defined)
 		}
 	}
 }

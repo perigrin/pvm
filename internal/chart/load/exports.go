@@ -184,7 +184,6 @@ func (s *session) readSource(module string, f *file) (*Facts, string) {
 	tagTop(st, module, facts)
 	top := s.topLevel(facts, st, s.read[module], module)
 	if facts.uncertain == "" {
-		// a module read more than one way is unread at its use, and defines nothing the loader trusts
 		s.definitions(facts, st, sc, top)
 	}
 	return facts, ""
@@ -236,7 +235,11 @@ func (s *session) definitions(facts *Facts, st *statements, sc, top *fileScope) 
 			proto, ok := s.coreProtos()[strings.TrimPrefix(e.target, "CORE::")]
 			d = subDef{proto, ok}
 		case e.target != "":
-			d = subs[qualified(e.pkg, e.target)]
+			var ok bool
+			if d, ok = subs[qualified(e.pkg, e.target)]; !ok && e.whole {
+				// a glob holding no sub the loader read aliases none: on 5.42.0, `*a1 = *nosuch` leaves `'M::a1'->new`
+				continue
+			}
 		}
 		subs[qualified(e.pkg, e.name)] = d
 	}
@@ -245,12 +248,23 @@ func (s *session) definitions(facts *Facts, st *statements, sc, top *fileScope) 
 }
 
 // define gives the scope at u what a module defines and the gaps in it, once: perl runs a module's body on its first
-// load only, and under `use M ()` as well (P5). A definition whose prototype is not read is unread.
-func (s *session) define(sc *fileScope, e *entry, u use) {
+// load only, and under `use M ()` as well (P5). A definition whose prototype is not read is unread. used is whether a
+// use statement loads it, which reports a module read more than one way itself.
+func (s *session) define(sc *fileScope, e *entry, u use, used bool) {
 	if e.ran || e.facts == nil {
 		return
 	}
 	e.ran = true
+	if e.facts.uncertain != "" {
+		// a module read more than one way defines nothing the loader trusts; a use of it says so, and one on the way
+		// to it carries the gap
+		why := u.module + " " + e.facts.uncertain
+		sc.defGaps = append(sc.defGaps, why)
+		if !used {
+			sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why})
+		}
+		return
+	}
 	for _, name := range slices.Sorted(maps.Keys(e.facts.Subs)) {
 		d := e.facts.Subs[name]
 		sc.defined = append(sc.defined, Decl{Name: name, Prototype: d.proto, PrototypeKnown: d.known, Module: u.module, Pos: u.end, Package: u.pkg})
@@ -389,6 +403,8 @@ func (s *session) use(sc *fileScope, u use) {
 	if e.facts == nil {
 		if !quiet && !(u.module == "Config" && !u.listGiven) {
 			unread("", e.reason)
+			// what it would define is not read either, a gap in what the file loading it defines
+			sc.defGaps = append(sc.defGaps, u.module+" is not read: "+e.reason)
 		}
 		return
 	}
@@ -398,7 +414,7 @@ func (s *session) use(sc *fileScope, u use) {
 		s.useHints(sc, u, facts)
 		if u.importer == nil {
 			// a BEGIN block's CLASS->import requires nothing
-			s.define(sc, e, u)
+			s.define(sc, e, u, true)
 		}
 	}
 	if !quiet && !(u.module == "Config" && !u.listGiven) {
