@@ -267,3 +267,60 @@ func TestLoadINCWriteUncomputableIsGap(t *testing.T) {
 		t.Errorf("error %+v, unread %+v; want Nope a gap naming the %%INC write", res.Error, res.Unread)
 	}
 }
+
+// TestLoadINCWriteExportListMentionIsGap: an export list or @ISA of the %INC-written package mentioned in a BEGIN
+// block before the use, by push in the package or qualified from another, has run and is not read, so the use is a
+// gap and never a wrong import. On 5.42.0, `package M; use Exporter "import"; sub f ($) { 1 } package main; BEGIN {
+// push @M::EXPORT, "f"; $INC{"M.pm"} = 1 } use M;` gives main::f prototype `$`, as does `push @EXPORT, "f"` in M.
+func TestLoadINCWriteExportListMentionIsGap(t *testing.T) {
+	inc := known(t.TempDir())
+	for _, src := range []string{
+		"package M;\nuse Exporter 'import';\nsub f ($) { 1 }\npackage main;\nBEGIN { push @M::EXPORT, 'f'; $INC{'M.pm'} = 1 }\nuse M;\n",
+		"package M;\nuse Exporter 'import';\nsub f ($) { 1 }\nBEGIN { push @EXPORT, 'f'; $INC{'M.pm'} = 1 }\npackage main;\nuse M;\n",
+		"package M;\nsub f ($) { 1 }\npackage main;\nBEGIN { @M::ISA = ('Exporter'); $INC{'M.pm'} = 1 }\nuse M;\n",
+		"package M;\nuse Exporter 'import';\nsub f ($) { 1 }\npackage main;\nBEGIN { $M::EXPORT_TAGS{all} = ['f']; $INC{'M.pm'} = 1 }\nuse M;\n",
+	} {
+		res := LoadINC([]byte(src), inc)
+		if res.Error != nil || len(unread(res, "M")) != 1 {
+			t.Errorf("%q: error %+v, unread %+v, decls %+v; want M a gap", src, res.Error, res.Unread, res.Decls)
+		}
+	}
+	// another package's export list is not M's
+	src := "package M;\nsub f ($) { 1 }\npackage N;\nBEGIN { push @EXPORT, 'g'; push @N::EXPORT, 'g'; $INC{'M.pm'} = 1 }\npackage main;\nuse M;\n"
+	if res := LoadINC([]byte(src), inc); res.Error != nil || len(res.Unread) != 0 {
+		t.Errorf("N's export list: error %+v, unread %+v; want M static", res.Error, res.Unread)
+	}
+}
+
+// TestLoadUseInsideBeginSeesINCBeforeIt: a use inside a BEGIN block compiles before the block runs, so it does not
+// see the block's unshift. perl 5.42.0: `BEGIN { unshift @INC, "x/lib"; use Q; }` is Can't locate Q.pm, where
+// `BEGIN { unshift @INC, "x/lib" } use Q;` finds x/lib/Q.pm.
+func TestLoadUseInsideBeginSeesINCBeforeIt(t *testing.T) {
+	dir := modules(t, map[string]string{"Q.pm": "package Q;\n1;\n"})
+	res := LoadINC([]byte(fmt.Sprintf("BEGIN { unshift @INC, %q; use Q; }\n", dir)), known())
+	if res.Error == nil || res.Error.Module != "Q" {
+		t.Errorf("error %+v, loaded %v; want Can't locate Q", res.Error, res.Loaded)
+	}
+	res = LoadINC([]byte(fmt.Sprintf("BEGIN { unshift @INC, %q }\nuse Q;\n", dir)), known())
+	if res.Error != nil {
+		t.Errorf("use after the block: error %+v, want Q found", res.Error)
+	}
+}
+
+// TestLoadCantLocateHintFollowsPerl: perl 5.42.0 gives "(you may need to install the X module)" except where the
+// module's path before .pm is one character: `use Q;` and `use _;` have no hint; `use Ab;`, `use Q1;`, `use A::Q;`
+// and `use Q::R;` have it.
+func TestLoadCantLocateHintFollowsPerl(t *testing.T) {
+	for module, want := range map[string]string{
+		"Q":    "Can't locate Q.pm in @INC (@INC entries checked: /d)",
+		"_":    "Can't locate _.pm in @INC (@INC entries checked: /d)",
+		"Ab":   "Can't locate Ab.pm in @INC (you may need to install the Ab module) (@INC entries checked: /d)",
+		"A::Q": "Can't locate A/Q.pm in @INC (you may need to install the A::Q module) (@INC entries checked: /d)",
+		"Q::R": "Can't locate Q/R.pm in @INC (you may need to install the Q::R module) (@INC entries checked: /d)",
+	} {
+		res := LoadINC([]byte("use "+module+";\n"), known("/d"))
+		if res.Error == nil || res.Error.Message != want {
+			t.Errorf("use %s: error %+v, want %q", module, res.Error, want)
+		}
+	}
+}

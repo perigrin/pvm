@@ -517,16 +517,18 @@ func (r *forestReader) mayDefine(from, to int) string {
 	return ""
 }
 
-// imports resolves f's use statements and BEGIN blocks in order, f being module's source ("" for the file Load
-// reads).
+// imports resolves f's use statements and BEGIN blocks in compile order, each as it ends, f being module's source (""
+// for the file Load reads): a use inside a BEGIN block compiles before the block runs, as an inner block runs before
+// its outer.
 func (s *session) imports(f *file, st *statements, module string) *fileScope {
 	sc := &fileScope{}
+	begins := slices.SortedStableFunc(slices.Values(st.begins), func(a, c beginBlock) int { return a.end - c.end })
 	u, b := 0, 0
-	for u < len(f.uses) || b < len(st.begins) {
+	for u < len(f.uses) || b < len(begins) {
 		if s.res.Error != nil {
 			break
 		}
-		if b >= len(st.begins) || u < len(f.uses) && f.uses[u].at < st.begins[b].at {
+		if b >= len(begins) || u < len(f.uses) && f.uses[u].end < begins[b].end {
 			if module != "" {
 				s.read[module].at = f.uses[u].at
 			}
@@ -535,9 +537,9 @@ func (s *session) imports(f *file, st *statements, module string) *fileScope {
 			continue
 		}
 		if module != "" {
-			s.read[module].at = st.begins[b].at
+			s.read[module].at = begins[b].at
 		}
-		s.begin(sc, st, st.begins[b], module)
+		s.begin(sc, st, begins[b], module)
 		b++
 	}
 	return sc

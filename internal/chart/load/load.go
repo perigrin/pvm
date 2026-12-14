@@ -17,6 +17,7 @@ import (
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/chart/tpm"
+	"tamarou.com/pvm/internal/lexer"
 	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
@@ -311,9 +312,14 @@ func (s *session) locate(u use) *entry {
 			return &entry{facts: u.importer.packageFacts(u.module, u.end)}
 		}
 	case s.nested == 0 && s.partial == "":
+		path := strings.ReplaceAll(u.module, "::", "/")
+		hint := ""
+		if len(path) > 1 {
+			// perl 5.42.0 gives no hint for a one-character name: `use Q;` against `use Ab;` and `use A::Q;`
+			hint = " (you may need to install the " + u.module + " module)"
+		}
 		s.res.Error = &CompileError{Module: u.module, Pos: u.end, Message: fmt.Sprintf(
-			"Can't locate %s.pm in @INC (you may need to install the %s module) (@INC entries checked: %s)",
-			strings.ReplaceAll(u.module, "::", "/"), u.module, strings.Join(s.path(), " "))}
+			"Can't locate %s.pm in @INC%s (@INC entries checked: %s)", path, hint, strings.Join(s.path(), " "))}
 		return nil
 	}
 	if s.inc.Known && s.partial != "" {
@@ -362,9 +368,10 @@ func (st *statements) hasPackage(pkg string, pos int) bool {
 }
 
 // packageFacts are package pkg's facts in this file as perl 5.42.0 has compiled it by byte pos: the subs it declares
-// before pos, its own import making it dynamic, and what its use statements before pos give it. An export list, @ISA
-// or glob assigned in package pkg in a BEGIN block before pos has run and is not read, so it leaves the facts dynamic;
-// one outside a BEGIN block has not run (on 5.42.0, `package M; use Exporter "import"; our @EXPORT = ("f"); sub f($)
+// before pos, its own import making it dynamic, and what its use statements before pos give it. Package pkg's export
+// lists or @ISA mentioned in a BEGIN block before pos, by any means (`push @EXPORT` in pkg, `@pkg::EXPORT` from any
+// package), or a glob assigned there in pkg, have run and are not read, so they leave the facts dynamic; one outside a
+// BEGIN block has not run (on 5.42.0, `package M; use Exporter "import"; our @EXPORT = ("f"); sub f($)
 // {1} package main; BEGIN{$INC{"M.pm"}=1} use M;` leaves main::f undefined).
 // shortcut: an assignment in a sub's body inside a BEGIN block is taken as run, which makes a gap and never a wrong
 // fact; upgrade if such a gap costs an oracle site.
@@ -383,12 +390,11 @@ func (st *statements) packageFacts(pkg string, pos int) *Facts {
 	toks := st.f.toks
 	for k, p := range st.f.packages() {
 		t := toks[k]
-		if p != pkg || t.start >= pos || k+1 >= len(toks) || !st.inBegin(t.start) {
+		if t.start >= pos || k+1 >= len(toks) || !st.inBegin(t.start) {
 			continue
 		}
-		switch {
-		case (t.text == "@EXPORT" || t.text == "@EXPORT_OK" || t.text == "%EXPORT_TAGS" || t.text == "@ISA") && toks[k+1].text == "=",
-			t.text == "*" && (toks[k+1].text == "{" || k+2 < len(toks) && toks[k+2].text == "="):
+		if t.kind == lexer.Variable && exportVar(t.text, p) == pkg ||
+			p == pkg && t.text == "*" && (toks[k+1].text == "{" || k+2 < len(toks) && toks[k+2].text == "=") {
 			facts.Dynamic = true
 		}
 	}
@@ -396,6 +402,23 @@ func (st *statements) packageFacts(pkg string, pos int) *Facts {
 		facts.Dynamic = true
 	}
 	return facts
+}
+
+// exportVar is the package whose export list or @ISA a variable token names, in any sigil (`@EXPORT`, `$EXPORT_TAGS`,
+// `@M::ISA`), unqualified in the package in force (pkg); "" for any other variable.
+func exportVar(text, pkg string) string {
+	name := strings.TrimLeft(text, "$@%")
+	if i := strings.LastIndex(name, "::"); i >= 0 {
+		pkg, name = name[:i], name[i+2:]
+		if pkg == "" {
+			pkg = "main"
+		}
+	}
+	switch name {
+	case "EXPORT", "EXPORT_OK", "EXPORT_TAGS", "ISA":
+		return pkg
+	}
+	return ""
 }
 
 // inBegin is whether byte b is inside one of the file's BEGIN blocks.
