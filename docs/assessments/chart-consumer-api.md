@@ -10,22 +10,24 @@
 - **Brief, evidence and every participant's report, by round:** `chart-consumer-api/` (`brief.md`, `evidence-multi-reading-sites.md`, `r<round>-<participant>.md`)
 - **Rulings:** `docs/assessments/chart-precedence-v2/rulings.md`, 2026-12-13 entries from "The chart's consumer API" onward (on branch `docs/rulings-assess-r7`)
 
-How the fixed point was reached on `d261df6d`: in round 11, A, F, G, H, I, J and K accepted, each having read `git diff e3dd4f0a 7034dc0d`; C accepted having read to `d261df6d`. `d261df6d` changed only the `@INC` order and the indirect example that P27 / L3 raised; P and L read it in round 12, released P27 and L3 and accepted.
+How the fixed point was reached on `d261df6d`: in round 11, A, F, G, H, I, J and K accepted, each having read `git diff e3dd4f0a 7034dc0d`; C accepted having read to `d261df6d`. `d261df6d` answered P27 / L3 (the `@INC` order; P27 was only the order) and the residual R-P28 / F27 / G11-R1 / K-R11 / L-R8 (the indirect qualifier). P and L read it in round 12, released P27 and L3 and accepted. At minute confirmation, A, C, F, G, H, I, J and K each read `d261df6d` and confirmed that their accept stands there.
 
 ## Participants
 
 | Participant | Role | Rounds | Final recommendation |
 |---|---|---|---|
-| A | architecture | 1–12 | accept (round 11) |
-| C | codebase | 1–12 | accept (round 11, on `d261df6d`) |
+| A | architecture | 1–11 | accept (round 11; stands on `d261df6d`) |
+| C | codebase | 1–11 | accept (round 11, read to `d261df6d`) |
 | P | perl semantics | 1–12 | accept (round 12) |
-| F | fresh | 2–12 | accept (round 11) |
-| G | fresh | 3–12 | accept (round 11) |
-| H | fresh | 4–12 | accept (round 11) |
-| I | fresh | 5–12 | accept (round 11) |
-| J | fresh | 6–12 | accept (round 11) |
-| K | fresh | 7–12 | accept (round 11) |
+| F | fresh | 2–11 | accept (round 11; stands on `d261df6d`) |
+| G | fresh | 3–11 | accept (round 11; stands on `d261df6d`) |
+| H | fresh | 4–11 | accept (round 11; stands on `d261df6d`) |
+| I | fresh | 5–11 | accept (round 11; stands on `d261df6d`) |
+| J | fresh | 6–11 | accept (round 11; stands on `d261df6d`) |
+| K | fresh | 7–11 | accept (round 11; stands on `d261df6d`) |
 | L | fresh | 8–12 | accept (round 12) |
+
+Only P and L sat round 12. The other eight end at round 11; each read `d261df6d` when confirming this minute and confirmed that their accept stands there.
 
 **Model.** Every participant ran on `opus`, not `fable`, which the skill names for assessment participants. perigrin said "let's lower our fable usage" (as reported by the orchestrator; the ledger records it as asking to "lower our fable usage"). This is not in `rulings.md`.
 
@@ -40,7 +42,7 @@ The bound of 8 rounds was reached at round 8 without a fixed point (K accepted; 
 | Round | Read | Recommendations | Blocking raised or promoted | Answered by | Commit(s) |
 |---|---|---|---|---|---|
 | 1 | `c1bdd2d9` | 3 × modify | A1/C2/P1 export scoping; A2 M1a option A returns; A3 supersedes list; A4 "the rest stand"; A6/C3 G1 floor below chart; A7/P2 anti-goal vs §5.2; A8/P3 nothing grades `infer`'s pick; C1 editor path; C4 false claims; P4 compile order | Repairs | `4e6aca8f` |
-| 2 | `4e6aca8f` | 4 × modify | A2 narrowed (lexer mid-lex); A14/A10 anti-goal; P9 promoted (ties); A15/P12 gate vs "Type errors too"; F1 G1a undelivered; P8/F2 "small residue"; P11 lexical exports; P13 unreadable module; N1 | Repairs; perigrin: "Keep, report the misses", strict barewords, CST | `43449354` |
+| 2 | `4e6aca8f` | 4 × modify | A2 narrowed (lexer mid-lex); A14/A10 anti-goal; P9 promoted (ties); A15/P12 gate vs "Type errors too"; F1 grading `infer`'s pick sat under C, with no milestone delivering it (G1a was created as the answer); P8/F2 "small residue"; P11 lexical exports; P13 unreadable module; N1 | Repairs; perigrin: "Keep, report the misses", strict barewords, CST | `43449354` |
 | 3 | `43449354` | 5 × modify | A2/N5/P16/G2 §9 lexer bullet; A17/F7/N4/P11 `use v5.39`; F5 promoted (rule per reading); G1 CST reading count | One sentence each | `42329567` |
 | 4 | `42329567` | 4 accept, 2 modify | R6/F8/N6/G4/P18 promoted (two-way "maybe", `isa`/`class`); H1 refusal codes perl refuses | Repairs; H1's last clause is the orchestrator's call | `0b36e0d1`, `e6e5db29` |
 | 5 | `e6e5db29` | 6 accept, 1 modify | I1 (promotes G5): G5 forbids accepted golden changes | G5 widened | `3b5ec2f2` |
@@ -88,10 +90,9 @@ None is blocking. The decision is not edited for them. Full text is in the ledge
 | Ids | Residual | Goes to |
 |---|---|---|
 | R2 / H-R2 / J-R3 | `oracle-exact` may fall below the 8,524 floor at marked sites and where two-way "maybe" widens; refinement cannot re-base an exit row. | Measure at A's start; perigrin if it falls |
-| F14 / J-R14 | After an unreadable `use`, features become "maybe off" and later signatured subs can become G8 diagnostics; cost under the absent frame. | Measure at A's start; perigrin |
 | K-R10 / G10-R2 / J-R17 / F26 / L-R7 | A missing module or export gap refuses the whole file until B; count the affected psc testdata, mdtest, chalk and T1 inputs. | A's start; perigrin if large |
-| H-R13 / R-P21 / L-R3 | Facts from `BEGIN { require; import }`, `no Module`, `require`, `do FILE`, `BEGIN` globs, subs defined into other packages. | A's refinement, or perigrin |
-| R-P29 / G11-R2 / L-R9 / R11-b / J-R20 | The file's directory and project `lib` are `psc`'s roots, not perl's; define "project"; an `@INC` hook is a loader gap. | A's refinement; perigrin if he meant otherwise |
+| R-P21 / L-R3 | Facts from `BEGIN { require; import }`, `no Module`, `require` and `do FILE`; L-R3 adds globs assigned in `BEGIN`. | A's refinement, or perigrin |
+| R-P29 / G11-R2 / L-R9 / R11-b / J-R20 / K-R12 (second half) | The file's directory and project `lib` are `psc`'s roots, not perl's (K-R12: the file's directory is `psc`'s addition); define "project"; an `@INC` hook is a loader gap. | A's refinement; perigrin if he meant otherwise |
 
 **To A's start** (measurements):
 
@@ -99,6 +100,8 @@ None is blocking. The decision is not edited for them. Full text is in the ledge
 |---|---|
 | I-R7 / H-R10 / N14 / F20 | §5.2's 2,275-site cost of "type errors too" is overstated; re-measure. |
 | H-R15 / J-R19 | Count `use lib` arguments the loader cannot compute in chalk and T1; measure chalk from its root. |
+| J-R14 / H-R14 | F14's cost under the absent frame; count chalk and T1 sites that change reading because untaggable imports are taken as absent. |
+| F23 | Tagging every sub of every loaded module adds to G7's 100 ms start-up budget. |
 | C7 | A is a rewrite of about 9.5k lines; `infer` has 137 type-switch cases on `lower`'s types (A's sizing). |
 
 **To A's refinement:**
@@ -147,8 +150,9 @@ None is blocking. The decision is not edited for them. Full text is in the ledge
 | J-R11 | The ratchet comment says `matching.txt` only grows. |
 | N16 / J-R13 | Settling sub-ness in `resolve` is new work row A should name. |
 | F18 | `TestInferencePrecision`'s perl floor has no known-miss route. |
-| L-R2 | A `use` diagnostic where nothing depends on it; G5 names no such golden change. |
-| R11 / G10-R1 / K-R9 / N19 / R-P26 | Name the perl and modules environment; wire each corpus's `@INC` into the ratchet (`corpusRoots`). |
+| R11 / N19 | Name the perl and modules environment; wire each corpus's `@INC` into the ratchet (`corpusRoots`). |
+| J-R16 | Severity and noise of the loader-gap diagnostic (about 119 of 300 privlib files in J's sample). |
+| R-P24 | Record every sub a module defines transitively, literal glob assignments included, applied from the `use` onward. |
 | I-R10 | Hints set inside a `BEGIN` block are new loader work; size it. |
 | L-R10 | ".tpm locates" is a ruled exception to "what does perl do?"; not a miss. |
 | R11-a / R11-c | `psc` has no `-I` flag or project-lib root today; project `lib` before `PERL5LIB`. |
@@ -157,7 +161,20 @@ None is blocking. The decision is not edited for them. Full text is in the ledge
 
 **To C's decision:** A12, M6's obligations (the lexer's hand-kept tables, `parse-calls-m6.txt`).
 
-**Closed, answered or moot:** A9, N3, P10 (perigrin's rulings); A10, A11, R2 (first), R-P14, F4, F9, G3, G5, G5-oracle, C13, J-R18 (answered by repairs or measurement); R-P28 / F27 / G11-R1 / K-R11 / L-R8 (answered at `d261df6d`); K-R4..K-R7, G8-R1, G8-R2, I-R8, H-R12, J-R12, F19, N15, R-P22, L-R1 (moot after `8eaac0ee`); L-R4 (noted).
+**Closed, answered or moot:**
+
+- A9, N3, P10: perigrin's round-2 rulings.
+- A10, A11, R2 (first), R-P14, F4, F9, G3, G5, G5-oracle, C13, J-R18: answered by repairs or measurement.
+- R10 (A, released round 11): the undeclared-name wording.
+- F21: "Detect more" (G1 holds). G9-R1, J-R15, K-R8, L-R5, N17: answered with A19 / H3 / P23 by "Detect more" and the stop to perigrin.
+- I-R9, L-R6: answered by, or overtaken by, "What does Perl do?". N18: the list-operator default in L2's answer.
+- F22 (`BEGIN` maybes) and L-R2 (G5 clause): answered at `e3dd4f0a`.
+- F25 (undeclared word): answered at `7034dc0d`.
+- G10-R1, K-R9, R-P26: which `@INC`, answered at `7034dc0d`; the order at `d261df6d`. K-R12's order half: `d261df6d`. R-P28 / F27 / G11-R1 / K-R11 / L-R8: the indirect qualifier at `d261df6d`.
+- F14: moot after `ac3e083b`; the reframed cost is J-R14's alone.
+- K-R4..K-R7, G8-R1, G8-R2, I-R8, H-R12, H-R13, J-R12, F19, N15, R-P22, L-R1: moot after `8eaac0ee` ("Build it as if Unread brings nothing").
+- R-P21's "subs defined into other packages": released in round 9 via L1.
+- L-R4: noted.
 
 ## Outcome
 

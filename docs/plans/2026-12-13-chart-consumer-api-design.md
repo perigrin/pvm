@@ -1,6 +1,6 @@
 # The chart's consumer API, and the route to retiring RD
 
-**Status:** proposed, 2026-12-13. Approved by perigrin for assessment ("Do it?", after the orchestrator asked for approval); not yet through crochet:assess.
+**Status:** accepted, 2026-12-14, by crochet:assess fixed point at round 12 on revision d261df6d (minute `docs/assessments/chart-consumer-api.md`). Approved by perigrin for assessment ("Do it?", after the orchestrator asked for approval).
 
 **Rulings:** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` under the 2026-12-13 entries from "The chart's consumer API" onward.  The entries from "How readings reach inference" onward are in perigrin/pvm#769, #770 and #771. Each is quoted where it applies.
 
