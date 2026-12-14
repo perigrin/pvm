@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/lexer"
 )
 
@@ -162,7 +163,7 @@ type stats struct {
 // fixture lines, in pvm order.
 func align(src []byte, toks []tok) ([]string, stats) {
 	var ps []pvmTok
-	for _, t := range lexer.Tokenize(src) {
+	for _, t := range lex.Tokenize(src) {
 		switch t.Kind {
 		case lexer.Whitespace, lexer.Comment, lexer.Pod, lexer.DataSection:
 			continue // toke.c delivers no token for these

@@ -119,7 +119,10 @@ The chart's token layer over `internal/lexer`.
   or -1. `Map` tracks one bit of scope itself, the `isa` feature, since toke.c
   reads `isa` as a keyword only where the feature is on. `Lex` drops a
   UTF-8 byte order mark at byte 0 before lexing, as perl 5.42.0's toke.c
-  does, and nothing else follows from it: `use utf8` stays off. Every
+  does, and nothing else follows from it: `use utf8` stays off. `Tokenize`
+  is that drop over the production lexer's tokens, and every chart reader
+  that lexes a whole file goes through it, the loader's scan of a file or
+  module included. Every
   token's offset is still into the source as given, so each sits three
   bytes on. A byte order mark anywhere else is lexed like any other byte,
   as it is in perl, and a UTF-16 one is refused, `lex-unmapped` at byte 0,

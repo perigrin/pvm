@@ -8,10 +8,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"tamarou.com/pvm/internal/lexer"
 )
 
 // branchConstructs are the constructs constructs.txt has a row for, each named by what follows the word.
@@ -239,5 +242,38 @@ func TestBranchCensusWithinStop(t *testing.T) {
 		case v > 1.25:
 			t.Errorf("cost %s aggregate ratio %.3f is above 1.25, the stop", c, v)
 		}
+	}
+}
+
+// TestCensusFileBOM: a leading UTF-8 byte order mark, which perl 5.42.0 drops, is dropped before the census, so a
+// file with it has the census it has without it, every offset three bytes on and the source its own.
+func TestCensusFileBOM(t *testing.T) {
+	src := "BEGIN { *foo = sub {} }\npackage X { 1 }\nfoo <<'end', 1;\nx\nend\n"
+	plain, marked := CensusFile("t.pl", []byte(src)), CensusFile("t.pl", []byte("\xef\xbb\xbf"+src))
+	if len(plain.Points) == 0 {
+		t.Fatal("no branch point without the mark, so nothing is compared")
+	}
+	if string(marked.Source) != "\xef\xbb\xbf"+src {
+		t.Errorf("the census's source is %q, not the file", marked.Source)
+	}
+	shift := func(ts []lexer.Token) []lexer.Token {
+		out := slices.Clone(ts)
+		for i := range out {
+			out[i].Start, out[i].End = out[i].Start+3, out[i].End+3
+		}
+		return out
+	}
+	want := plain
+	want.Source, want.Plain, want.Points = marked.Source, shift(plain.Plain), slices.Clone(plain.Points)
+	for i := range want.Points {
+		p := &want.Points[i]
+		p.Byte, p.Stmt, p.End = p.Byte+3, p.Stmt+3, p.End+3
+		p.Paths = slices.Clone(p.Paths)
+		for j := range p.Paths {
+			p.Paths[j].Toks = shift(p.Paths[j].Toks)
+		}
+	}
+	if !reflect.DeepEqual(marked, want) {
+		t.Errorf("the census with the mark\n%+v\nis not the census without it, three bytes on\n%+v", marked, want)
 	}
 }

@@ -185,8 +185,27 @@ type BranchFile struct {
 	Points                            []BranchPoint
 }
 
-// CensusFile counts src's branch points.
+// CensusFile counts src's branch points. A leading UTF-8 byte order mark is dropped, as lex.Tokenize drops it: the
+// census runs on the bytes after it, and every offset it reports is into src.
 func CensusFile(name string, src []byte) BranchFile {
+	if n := lex.BOM(src); n > 0 {
+		f := CensusFile(name, src[n:])
+		f.Source = src
+		shift := func(ts []lexer.Token) {
+			for i := range ts {
+				ts[i].Start, ts[i].End = ts[i].Start+n, ts[i].End+n
+			}
+		}
+		shift(f.Plain)
+		for i := range f.Points {
+			p := &f.Points[i]
+			p.Byte, p.Stmt, p.End = p.Byte+n, p.Stmt+n, p.End+n
+			for j := range p.Paths {
+				shift(p.Paths[j].Toks)
+			}
+		}
+		return f
+	}
 	plain := lexer.Tokenize(src)
 	f := BranchFile{Name: name, Plain: plain, Source: src}
 	c := lexer.NewCursor(src, lexer.StartState())

@@ -89,7 +89,7 @@ func rdRunner(srcs map[string][]byte) func() Runner {
 // lexMap is chart/lex as lex-overhead's chart side runs it; tests record its calls.
 var lexMap = lex.Map
 
-// lexSides are chart/lex and lexer.Tokenize as protocol sides over srcs.
+// lexSides are chart/lex and lex.Tokenize (lexer.Tokenize after a leading byte order mark) as protocol sides over srcs.
 // The chart side calls tokenize inside its span, so lex-overhead's numerator
 // is the whole of chart/lex, the lexer included.
 func lexSides(srcs map[string][]byte, tt *grammar.TokenTable, tokenize func([]byte) []lexer.Token) (chart, ref Side) {
@@ -192,7 +192,7 @@ func measureLex(tab *grammar.Tables, files []File, in verdictInputs, srcs map[st
 	unmapped := lexUnmapped(tt, files, srcs)
 	measured["lex-unmapped"] = strconv.Itoa(len(unmapped))
 
-	p := measureProtocol(lexSides(srcs, tt, lexer.Tokenize))
+	p := measureProtocol(lexSides(srcs, tt, lex.Tokenize))
 	rd := rdRunner(srcs)
 	agg, err := aggregateFiles(p, rd, files, in)
 	if err != nil {
@@ -204,7 +204,7 @@ func measureLex(tab *grammar.Tables, files []File, in verdictInputs, srcs map[st
 	p.Chart, p.Ref = pipelineSide(tab, files, in, srcs), rd
 	tokens := 0 // the allocation keys' denominator
 	for _, f := range agg {
-		tokens += len(lexer.Tokenize(srcs[f]))
+		tokens += len(lex.Tokenize(srcs[f]))
 	}
 	measureSpeed(p, agg, tokens, measured)
 	return unmapped, chartStages(p, tab, agg, tokens, srcs, in.Scope, measured)

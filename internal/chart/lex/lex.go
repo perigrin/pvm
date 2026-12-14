@@ -19,22 +19,30 @@ import (
 	"tamarou.com/pvm/internal/parse"
 )
 
-// Lex is Map over lexer.Tokenize's tokens of src. A UTF-8 byte order mark at byte 0 is dropped before lexing, as
-// perl's toke.c swallow_bom drops it, with no other effect (use utf8 stays off); each token keeps its offset into src.
+// Lex is Map over Tokenize's tokens of src.
 func Lex(src []byte, tt *grammar.TokenTable) (*Stream, int) {
-	if !bytes.HasPrefix(src, utf8BOM) {
-		return Map(src, lexer.Tokenize(src), tt)
-	}
-	raw := lexer.Tokenize(src[len(utf8BOM):])
-	for i := range raw {
-		raw[i].Start += len(utf8BOM)
-		raw[i].End += len(utf8BOM)
-	}
-	return Map(src, raw, tt)
+	return Map(src, Tokenize(src), tt)
 }
 
-// utf8BOM is the UTF-8 byte order mark.
-var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+// Tokenize is lexer.Tokenize's tokens of src, a whole file, after a UTF-8 byte order mark at byte 0, which is dropped
+// as perl's toke.c swallow_bom drops it, with no other effect (use utf8 stays off). Every token's offset is into src.
+func Tokenize(src []byte) []lexer.Token {
+	n := BOM(src)
+	raw := lexer.Tokenize(src[n:])
+	for i := range raw {
+		raw[i].Start += n
+		raw[i].End += n
+	}
+	return raw
+}
+
+// BOM is the width of the UTF-8 byte order mark src opens with, 0 where it opens with none.
+func BOM(src []byte) int {
+	if bytes.HasPrefix(src, []byte{0xEF, 0xBB, 0xBF}) {
+		return 3
+	}
+	return 0
+}
 
 // Map maps raw, src's tokens, through tt. It returns the stream, which
 // shares raw rather than copying it, and the byte of the first token no class
