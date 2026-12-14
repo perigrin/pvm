@@ -297,7 +297,7 @@ func chartInputs(tab *grammar.Tables, srcs map[string][]byte, excluded map[strin
 	}
 	return verdictInputs{
 		Chart: func(path string) (chartResult, error) {
-			s, _ := lex.Lex(srcs[path], tab.Tokens) // an unmapped token has the empty set, which refuses
+			s, _ := lex.LexHints(srcs[path], tab.Tokens, scope(path).Hints) // an unmapped token has the empty set, which refuses
 			var r chartResult
 			for _, t := range s.Tokens {
 				if t.TerminalSet != 0 { // the empty set is a token the table cannot map

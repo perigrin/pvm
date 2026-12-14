@@ -4,6 +4,7 @@
 package forest
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -24,6 +25,11 @@ type Scope struct {
 	// lexical (`{ use My::Ops; } 1 plus 2;` is accepted, `TestLibraryOperatorsLimits`): where a fact ends is not
 	// decided (K12); upgrade when the scope carries where each stops applying.
 	LibraryOperators []LibraryOperator
+	// Hints is the SCRATCH PROTOTYPE's hint tags (lex/proto.go), by the byte of each use or BEGIN token.
+	Hints map[int]lex.Tag
+	// Untaggable is the SCRATCH PROTOTYPE's imports the loader could not tag (J-R14): under CHART_OPEN=1 an undeclared
+	// word after one, in its package, keeps a sub's readings rather than taking the import as absent.
+	Untaggable []Import
 }
 
 // Import is one sub a use brings in: its name, its prototype in parentheses ("" for none) where PrototypeKnown, the
@@ -371,8 +377,21 @@ func (r *resolver) lookup(word string, k int) (sub, int) {
 	}
 	// shortcut: a sub use subs predeclares is undeclared here, since no scope the chart is given reports one, where perl
 	// applies it from its statement's end in its package; upgrade when the loader reads use subs.
+	if openUntaggable && !strings.Contains(word, "::") {
+		for _, u := range r.scope.Untaggable {
+			if u.Pos <= r.byte(k) && u.Package == r.pkg[k] {
+				return sub{}, unknown // SCRATCH PROTOTYPE (J-R14): the untaggable import may have brought it
+			}
+		}
+	}
 	return sub{}, undeclared
 }
+
+// openUntaggable is CHART_OPEN=1, the SCRATCH PROTOTYPE's J-R14 comparison; ProtoOpen sets it.
+var openUntaggable = os.Getenv("CHART_OPEN") == "1"
+
+// ProtoOpen sets the SCRATCH PROTOTYPE's J-R14 comparison on or off.
+func ProtoOpen(on bool) { openUntaggable = on }
 
 // imported is the import of word in force at token k: the last to apply at or before k's byte, into the package in
 // force there (a bare word) or the one its qualified name names, or lexical. RD's file-wide entries (Package "") match

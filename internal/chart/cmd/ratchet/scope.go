@@ -5,10 +5,13 @@ package main
 
 import (
 	"maps"
+	"os"
 	"slices"
+	"strings"
 
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/parse"
 )
@@ -17,8 +20,17 @@ import (
 // declaration and library operator from its position, in its package, as load gives them, and each module the load
 // refused as "module\treason". chartInputs and the oracle's chart subject both read it; a var so a test can see that.
 var chartScope = func(src []byte, dirs []string) (forest.Scope, []string) {
+	if extra := os.Getenv("CHART_EXTRA_INC"); extra != "" { // SCRATCH PROTOTYPE: perl's default @INC after the corpus's
+		dirs = append(slices.Clip(dirs), strings.Split(extra, ":")...)
+	}
 	res := load.Load(src, dirs...)
 	var sc forest.Scope
+	if lex.ProtoMode == "tags" {
+		sc.Hints = load.HintTags(src, dirs)
+	}
+	for _, u := range res.Unread {
+		sc.Untaggable = append(sc.Untaggable, forest.Import{Name: u.Name, Pos: u.Pos, Package: u.Package})
+	}
 	for _, d := range res.Decls {
 		sc.Imports = append(sc.Imports, forest.Import{Name: d.Name, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown,
 			Lexical: d.Lexical, Pos: d.Pos, Package: d.Package})

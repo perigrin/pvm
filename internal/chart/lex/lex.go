@@ -105,6 +105,11 @@ func (tr *Trace) Set(tt *grammar.TokenTable, k int) int {
 
 // mapTokens is Map, recording into tr when it is not nil; typed is MapTyped's.
 func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace, typed bool) (*Stream, int) {
+	return mapTokensH(src, raw, tt, tr, typed, nil)
+}
+
+// mapTokensH is mapTokens with the prototype's hint tags (proto.go), by the byte of each use or BEGIN.
+func mapTokensH(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace, typed bool, hints map[int]Tag) (*Stream, int) {
 	// text views src without copying it; nothing Map returns holds a string, so
 	// the view lives only as long as this call, during which src is not written.
 	text := unsafe.String(unsafe.SliceData(src), len(src))
@@ -186,9 +191,9 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 		case lexer.Word:
 			switch w := text[t.Start:t.End]; {
 			case n == 3 && w == "use" || n == 2 && w == "no":
-				on = featuresAfter(raw, i, text, on)
+				on = protoAfter(raw, i, text, on, hints)
 			case n == 5 && w == "BEGIN" && beginBlock(raw, i, text, s):
-				on = on.mayBeOn() // `BEGIN { require feature; feature->import('try') }`
+				on = protoBegin(t.Start, on, hints) // `BEGIN { require feature; feature->import('try') }`
 			default:
 				// shortcut: isa reads only On, so an isa a BEGIN block or a module may turn on (Maybe) is refused where
 				// perl accepts it; upgrade by giving isa both readings while Maybe holds it, as resolve does the others.

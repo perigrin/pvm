@@ -135,7 +135,7 @@ func builtStream(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope
 	if err := r.Err(); err != nil {
 		return nil, nil, Refusal{Reason: err.Error()}
 	}
-	s, unmapped := lex.Lex(src, tab.Tokens)
+	s, unmapped := lex.LexHints(src, tab.Tokens, scope.Hints)
 	l, narrowed := narrow(tab, s, src, scope)
 	c, err := recognize.Recognize(r, l)
 	if err != nil {
