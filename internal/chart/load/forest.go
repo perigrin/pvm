@@ -30,6 +30,13 @@ type forestReader struct {
 	starts []bool
 }
 
+// classOn is whether the class feature is in force at token k, as the scanner finds it.
+func (r *forestReader) classOn(k int) bool {
+	start := r.tok(k).Start
+	i, ok := slices.BinarySearchFunc(r.file.toks, start, func(t tok, s int) int { return t.start - s })
+	return ok && r.file.class[i]
+}
+
 // sym is the id of tab's symbol name, -1 for none.
 func sym(tab *grammar.Tables, name string) int {
 	return slices.IndexFunc(tab.Symbols, func(s grammar.TableSymbol) bool { return s.Name == name })
@@ -106,6 +113,9 @@ func readForest(tab *grammar.Tables, fo *forest.Forest, s *lex.Stream, f *file) 
 // useFacts adds to a module's facts what one of its own use statements gives it: `use constant`'s names and `use
 // parent` and `use base`'s bases.
 func useFacts(facts *Facts, u use) {
+	if u.no {
+		return
+	}
 	if u.module == "constant" {
 		// constant.pm defines each name with the empty prototype: measured on 5.42.0, `prototype "main::X"` is ""
 		// for `use constant X => 2`. RD's readModule does not read a module's own; no module the oracle corpora

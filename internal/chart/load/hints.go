@@ -255,15 +255,38 @@ func newTagger(st *statements, module string, args ...string) *tagger {
 	return tg
 }
 
+// callsFilterAdd is whether toks call filter_add, a word not a sub's name.
+func callsFilterAdd(toks []tok) bool {
+	for k, t := range toks {
+		if t.kind == lexer.Word && (t.text == "filter_add" || strings.HasSuffix(t.text, "::filter_add")) && (k == 0 || toks[k-1].text != "sub") {
+			return true
+		}
+	}
+	return false
+}
+
 // tagImport reads module's `sub import` from its forest into facts' tags: each hint call it makes, directly or through
 // a sub of the module it calls, with the flag a test selects it by. Nothing is run.
 func tagImport(st *statements, module string, facts *Facts) {
-	if !slices.ContainsFunc(st.subs, func(s fileSub) bool { return s.name == module+"::import" }) {
-		return
+	defer func() {
+		// a source filter rewrites the source after the use, which the loader does not read: Filter::Simple's
+		// generated import installs one, and filter_add does
+		if slices.ContainsFunc(st.f.uses, func(u use) bool { return u.module == "Filter::Simple" && !u.no }) ||
+			callsFilterAdd(st.f.toks) {
+			facts.tags.gaps = append(facts.tags.gaps, gap{why: module + "'s import installs a source filter, which rewrites the source after the use"})
+		}
+	}()
+	for _, m := range [2]struct {
+		name string
+		t    *tags
+	}{{"import", &facts.tags}, {"unimport", &facts.untags}} {
+		if !slices.ContainsFunc(st.subs, func(s fileSub) bool { return s.name == module+"::"+m.name }) {
+			continue
+		}
+		tg := newTagger(st, module, "@_")
+		tg.sub(module+"::"+m.name, context{})
+		*m.t = tg.t
 	}
-	tg := newTagger(st, module, "@_")
-	tg.sub(module+"::import", context{})
-	facts.tags = tg.t
 }
 
 // tagTop reads module's top level into facts' load tags, as tagImport reads its import: what it does to the scope
@@ -684,4 +707,87 @@ func hintToken(r *forestReader, from, to int) bool {
 		}
 	}
 	return false
+}
+
+// experimental542 is what experimental.pm 0.035's import reads of perl 5.42.0: the experimental:: warning categories
+// in %warnings::Offsets (warnings) and %warnings::NoOp (noop), the features in %feature::feature, the names it knows
+// (%min_version), those removed by 5.42.0 (%removed_in_version) and %additional's pairs.
+var experimental542 = struct {
+	warnings, noop, features, known, removed map[string]bool
+	additional                               map[string][]string
+}{
+	warnings: wordSet(`args_array_with_signatures builtin class declared_refs defer extra_paired_delimiters keyword_all
+		keyword_any private_use re_strict refaliasing regex_sets try uniprop_wildcards vlb`),
+	noop: wordSet(`alpha_assertions bitwise const_attr for_list isa lexical_subs postderef script_run signatures smartmatch`),
+	features: wordSet(`apostrophe_as_package_separator bareword_filehandles bitwise class current_sub declared_refs defer
+		evalbytes extra_paired_delimiters fc indirect isa keyword_all keyword_any module_true multidimensional postderef_qq
+		refaliasing say signatures smartmatch state switch try unicode_eval unicode_strings`),
+	known: wordSet(`args_array_with_signatures array_base autoderef bitwise builtin const_attr current_sub declared_refs
+		defer evalbytes extra_paired_delimiters fc for_list isa lexical_topic lexical_subs postderef postderef_qq refaliasing
+		regex_sets say smartmatch signatures state switch try unicode_eval unicode_strings win32_perlio`),
+	removed:    wordSet(`array_base autoderef lexical_topic win32_perlio`),
+	additional: map[string][]string{"postderef": {"postderef_qq"}, "switch": {"smartmatch"}, "declared_refs": {"refaliasing"}},
+}
+
+func wordSet(words string) map[string]bool {
+	set := map[string]bool{}
+	for _, w := range strings.Fields(words) {
+		set[w] = true
+	}
+	return set
+}
+
+// experimental evaluates `use experimental LIST` or `no experimental LIST` on perl 5.42.0 as experimental.pm 0.035's
+// _enable and _disable do: a name it croaks on is a gap, and the hints before it stand.
+func (s *session) experimental(sc *fileScope, u use) {
+	x := experimental542
+	hint := func(pragma string, on bool, arg string) {
+		sc.hints = append(sc.hints, Hint{Hint: tpm.Hint{Pragma: pragma, On: on, Args: []string{arg}}, Module: u.module, Pos: u.end, Package: u.pkg})
+	}
+	gap := func(why string) {
+		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why})
+	}
+	if len(u.list) == 0 || isEmptyList(u.list, u.listGiven) {
+		return
+	}
+	names, ok := literalNames(u.list)
+	if !ok {
+		gap("experimental's list is computed")
+		return
+	}
+	var apply func(name string) bool
+	apply = func(name string) bool {
+		switch {
+		case x.warnings[name]:
+			hint("warnings", u.no, "experimental::"+name)
+			if x.features[name] {
+				hint("feature", !u.no, name)
+			}
+		case x.features[name]:
+			hint("feature", !u.no, name)
+		case x.noop[name] && !u.no:
+		case u.no:
+			// _disable carps at a name it does not know and goes on
+			return true
+		case !x.known[name]:
+			gap("experimental croaks: Can't enable unknown feature " + name)
+			return false
+		case x.removed[name]:
+			gap("experimental croaks: experimental feature " + name + " has been removed from perl")
+			return false
+		default:
+			return true
+		}
+		for _, more := range x.additional[name] {
+			if !apply(more) {
+				return false
+			}
+		}
+		return true
+	}
+	for _, name := range names {
+		if !apply(name) {
+			return
+		}
+	}
 }

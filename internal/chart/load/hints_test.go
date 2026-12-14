@@ -386,3 +386,74 @@ func noGap(t *testing.T, res *Result, want string) {
 		}
 	}
 }
+
+// TestLoaderExperimentalEvaluated: on perl 5.42.0, `use experimental LIST` is evaluated as experimental.pm 0.035's
+// import does it: for each name, warnings off for its experimental:: category where 5.42.0 has one, its feature on
+// where 5.42.0 has one, then the names %additional pairs with it; `no experimental` the reverse. A name experimental
+// croaks on is a gap. On 5.42.0, `use experimental "class"; class Foo {}` compiles, `use experimental "nope"` dies
+// "Can't enable unknown feature nope", and `use experimental "array_base"` dies "has been removed". With no perl
+// resolved, experimental.pm's import is not evaluated.
+func TestLoaderExperimentalEvaluated(t *testing.T) {
+	inc := INC{Known: true, Version: "5.042000"}
+	src := "use experimental 'class';\n"
+	res := LoadINC([]byte(src), inc)
+	e := len(src) - 1
+	wantHints(t, res, fmt.Sprintf("experimental: no warnings experimental::class @%d", e), fmt.Sprintf("experimental: feature class @%d", e))
+	if len(res.Unread) != 0 || res.Error != nil {
+		t.Errorf("unread %+v, error %v; want none", res.Unread, res.Error)
+	}
+	src = "use experimental qw(declared_refs switch);\n"
+	e = len(src) - 1
+	wantHints(t, LoadINC([]byte(src), inc),
+		fmt.Sprintf("experimental: no warnings experimental::declared_refs @%d", e), fmt.Sprintf("experimental: feature declared_refs @%d", e),
+		fmt.Sprintf("experimental: no warnings experimental::refaliasing @%d", e), fmt.Sprintf("experimental: feature refaliasing @%d", e),
+		fmt.Sprintf("experimental: feature switch @%d", e), fmt.Sprintf("experimental: feature smartmatch @%d", e))
+	src = "no experimental 'try';\n"
+	e = len(src) - 1
+	wantHints(t, LoadINC([]byte(src), inc), fmt.Sprintf("experimental: warnings experimental::try @%d", e), fmt.Sprintf("experimental: no feature try @%d", e))
+	for src, why := range map[string]string{"use experimental 'nope';\n": "unknown feature nope", "use experimental 'array_base';\n": "removed", "use experimental @x;\n": "computed"} {
+		wantGap(t, LoadINC([]byte(src), inc), "experimental", why)
+	}
+	if res := LoadINC([]byte("use experimental 'class';\n"), INC{Known: true}); len(res.Hints) != 0 {
+		t.Errorf("no perl resolved: hints %+v, want none", res.Hints)
+	}
+}
+
+// TestLoaderSourceFilterIsGap: a source filter rewrites the source after the use that installs it, which the loader
+// does not read, so the use is a gap: a module whose import calls filter_add, or one that uses Filter::Simple. perl
+// 5.42.0, F.pm `use Filter::Util::Call; sub import { filter_add(sub { my $s = filter_read(); s/zork/1/g if $s > 0; $s
+// }) }`: `perl -I. -e 'use F;' -e 'print zork, "\n"'` prints 1.
+func TestLoaderSourceFilterIsGap(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"F.pm":  "package F;\nuse Filter::Util::Call;\nsub import { filter_add(sub { my $s = filter_read(); s/zork/1/g if $s > 0; $s }) }\n1;\n",
+		"FS.pm": "package FS;\nuse Filter::Simple sub { s/zork/1/g };\n1;\n",
+	})
+	for _, m := range []string{"F", "FS"} {
+		src := "use " + m + ";\n"
+		res := Load([]byte(src), dir)
+		if !slices.ContainsFunc(unread(res, m), func(u Unread) bool { return u.Pos == len(src)-1 && strings.Contains(u.Reason, "source filter") }) {
+			t.Errorf("%s: unread %+v, want a gap at the use naming a source filter", m, res.Unread)
+		}
+	}
+}
+
+// TestLoaderSameFileINCPackageHints: a same-file package whose %INC entry a BEGIN block wrote is the module a later
+// use loads, and its import's hint calls are tagged as a file module's are, where the import is declared before the
+// use. perl 5.42.0: `perl -e 'BEGIN{$INC{"Foo.pm"}=1} package Foo; BEGIN{require feature} sub
+// import{feature->import("say")} package main; use Foo; say 1'` prints 1.
+func TestLoaderSameFileINCPackageHints(t *testing.T) {
+	src := "BEGIN{$INC{'Foo.pm'}=1}\npackage Foo;\nBEGIN{require feature}\nsub import{feature->import('say')}\npackage main;\nuse Foo;\nsay 1;\n"
+	res := LoadINC([]byte(src), known(t.TempDir()))
+	// the analysed file's forest is read un-narrowed, where `feature->import` reads more than one way: a hint gap at
+	// the use rather than a hint holding both readings
+	wantHints(t, res)
+	wantGap(t, res, "Foo", "more than one way")
+	if res.Error != nil {
+		t.Errorf("error %+v, want none", res.Error)
+	}
+	// an import declared after the use has not been compiled when perl calls it
+	src = "BEGIN{$INC{'Foo.pm'}=1}\npackage main;\nuse Foo;\npackage Foo;\nsub import{feature->import('say')}\n"
+	if res := LoadINC([]byte(src), known(t.TempDir())); len(res.Hints) != 0 {
+		t.Errorf("import after the use: hints %+v, want none", res.Hints)
+	}
+}

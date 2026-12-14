@@ -496,8 +496,8 @@ func scopeReads(t *testing.T, path string, src []byte, dirs []string) (oracle, v
 	orig := chartScope
 	t.Cleanup(func() { chartScope = orig })
 	var calls []scopeRead
-	chartScope = func(src []byte, dirs []string) (forest.Scope, []string) {
-		sc, ref := orig(src, dirs)
+	chartScope = func(src []byte, dirs []string, cwd string) (forest.Scope, []string) {
+		sc, ref := orig(src, dirs, cwd)
 		calls = append(calls, scopeRead{sc, ref})
 		return sc, ref
 	}

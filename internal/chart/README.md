@@ -199,12 +199,14 @@ they import, each at the byte where it takes effect and in the package in
 force there.
 
 - `begin.go`: `Build`, then load. A file's forest is built un-narrowed, and
-  its `use` statements and `BEGIN` blocks are read from it before anything is
-  loaded. A fact applies from the end of the statement or `BEGIN` block that
-  brings it in, as perl compiles; a run-time `require` gives nothing.
-- `scan.go`: finds the `use` statements and the package in force at each, and
-  reads an import list as RD does (literal names, quoted strings, `qw`, lists
-  of them; anything else is computed).
+  its `use` and `no` statements, `BEGIN` blocks and `class` declarations are
+  read from it before anything is loaded. A fact applies from the end of the
+  statement or `BEGIN` block that brings it in, as perl compiles; a run-time
+  `require` gives nothing. Each statement of compile-time code is evaluated,
+  allow-listed (`quiet`) or an unknown write (below).
+- `scan.go`: finds the `use` and `no` statements and the package in force at
+  each, and reads an import list as RD does (literal names, quoted strings,
+  `qw`, lists of them; anything else is computed).
 - `exports.go`, `forest.go`: a module's facts (prototypes, exports, `@ISA`,
   glob assignments, every sub it defines in any package), read from its
   embedded `.tpm` or from its own chart forest, and one `use` applied to
@@ -298,25 +300,189 @@ perl's default. On 5.42.0, `PERL5LIB=/p5 perl -I/i -e 'use lib "/u"; BEGIN {
 unshift @INC, "/s" } print "@INC"'` prints `/s /u /i /p5` before the
 defaults. Neither the file's own directory nor `.` is searched (perl has not
 since 5.26), nor a project `lib` the invocation does not name. `LoadINC` takes
-the invocation's parts; `Load(dirs...)` passes `dirs` as `-I` with no perl
-resolved.
+the invocation's parts and its working directory (`INC.Cwd`, this process's
+where empty); `Load(dirs...)` passes `dirs` as `-I` with no perl resolved. A
+file named `./...` or `../...` is never searched for on `@INC`: perl reads it
+against its working directory, as it does a relative `@INC` entry. On 5.42.0,
+from `w` with `w/t/test.pl`, `perl -It -e 'BEGIN { require "./test.pl" }'`
+dies `Can't locate ./test.pl`.
 
 A module is located when the file has already put it in `%INC` at compile
 time (a literal `$INC{'M.pm'} = ...` in a `BEGIN` block before the `use`), its
 facts then read from the package of that name in the same file as perl has
 compiled it by then; when its `.pm` is found on `@INC`; or when a `.tpm`
-declares it. `strict`, `warnings` and `feature` are always located. A `BEGIN {
+declares it. The file's own forest is not narrowed as a module's is, so a hint
+call that package's `import` makes in only some of its readings is a hint gap
+at the `use`, never a `Maybe` hint. `strict`, `warnings` and `feature` are always located. A `BEGIN {
 X->import }` requires nothing, so where `X` is not found it takes the
 same-file package's facts too.
 
 A module not located is perl's compile error at the `use`, `Can't locate
 Foo/Bar.pm in @INC (you may need to install the Foo::Bar module) (@INC
 entries checked: ...)` in 5.42.0's wording, only when the loader knows the
-whole `@INC`: a perl was resolved, and no `use lib` or `unshift @INC`
+whole `@INC`: a perl was resolved, or a list assigned to `@INC` has replaced
+the default the loader does not know, and no `use lib` or `unshift @INC`
 argument is computed, no code reference is on `@INC` and no `%INC` write has a
-computed key. The file is then refused (`Result.Error`), loading stops there,
+computed key. A `require` of a file not found is perl's compile error in the
+same state, `Can't locate FILE in @INC (@INC entries checked: ...)`, and a
+`./` or `../` file the working directory does not hold is `Can't locate
+./FILE` whatever `@INC` holds; a `do` of either is no error. The file is then refused (`Result.Error`), loading stops there,
 and that is the file's only diagnostic. Otherwise a module not located is a
 loader gap, recorded unread with its reason.
+
+**Compile-time code.** perl runs code while it compiles a file, and parses the
+rest of the file against the state that code leaves: stashes, `%INC`, `@INC`,
+the hints and the lexical names. The loader reads that code and runs none of
+it, under the compile-time state amendment
+(`docs/plans/2026-12-14-chart-compile-time-state-amendment.md`, perigrin:
+"Rule now, model later (Recommended)"). Compile-time code is a `BEGIN` block's
+body; a `use` or `no` statement's list; a module's top level as it loads, and
+a module's `UNITCHECK` block, which runs before the `use` returns; the
+`import` or `unimport` a `use` or `no` runs; a `class` declaration's
+`:isa(BASE)`; and an attribute perl does not define on a sub or `our`
+declaration, whose `MODIFY_*_ATTRIBUTES` handler perl calls at compile time.
+A `UNITCHECK` block in the file itself runs after the file is compiled, so it
+changes nothing the file's parse reads (on 5.42.0, `UNITCHECK { *main::uu =
+sub {1} } uu 1, 2;` is a syntax error), and neither does a `my` or `state`
+declaration's attribute, whose handler runs at run time. In compile-time code
+each statement is one of three things.
+
+- **Evaluated**, its effect applied where perl applies it:
+  - `require MODULE`, which loads the module and imports nothing; `require
+    'FILE'` and `do 'FILE.pl'`, which declare what the file defines. A `do`
+    of any other file is a gap: perl runs it anew, and a missing one is no
+    error (on 5.42.0, `BEGIN { do "No/Such.pm" } print 1;` compiles, where
+    `require` fails with "Can't locate"). A `require` in a sub's body loads
+    nothing until the sub runs, so it is none.
+  - `CLASS->import(LIST)` and `CLASS->unimport(LIST)`, applied as `use` and
+    `no` apply them, so `BEGIN { require M; M->import(LIST) }` brings what
+    `use M LIST` brings.
+  - `no M LIST`, which loads `M` as `use` does (a module not located is
+    perl's "Can't locate" at the `no`) and applies the hint calls `M`'s
+    `unimport` makes, tagged as its `import`'s are. A `.tpm` module that
+    declares an `unimport` is a hint gap, as one declaring an `import` is, and
+    so is a `Dynamic` module with no `unimport` of its own, which may inherit
+    one through `@ISA` or define one by a computed glob.
+  - `use if COND, M => LIST` and `no if ...`, where `COND` is a literal or
+    `$]` compared with a number (`<`, `<=`, `>`, `>=`, `==`, `!=`), against
+    the resolved perl's `$]` (`INC.Version`). Any other condition, or `$]`
+    with no perl resolved, is a gap at the `use`, its module's facts taken as
+    absent. A false condition loads nothing: on 5.42.0, `use if 0,
+    'Missing::Module';` compiles.
+  - `use experimental LIST` and `no experimental LIST`, where the resolved
+    perl is 5.42.0, as its `experimental.pm` 0.035 does for each name: a name
+    among `${^WARNING_BITS}`'s `experimental::` categories has that category
+    turned off and, where it is a feature, the feature turned on; another
+    feature is turned on; `postderef`, `switch` and `declared_refs` bring
+    `postderef_qq`, `smartmatch` and `refaliasing` with them. On 5.42.0, `use
+    experimental 'class'` turns on the `class` feature and turns off
+    `experimental::class`. A name the table does not hold, or any other perl,
+    is read as any other module is.
+  - A glob assignment, `*name = sub {...}` with or without a prototype,
+    `*name = \&other` or `*name = *other`, which defines the sub from the end
+    of the `BEGIN` block, in the package in force or the one its name
+    qualifies; `*name = \$var` defines none.
+  - `$INC{'M.pm'} = ...`, which locates `M` in the file.
+  - Each `@INC` edit, changing the loader's `@INC` as it changes perl's:
+    `use lib` and `unshift @INC, ...` at the front, `push @INC, ...` at the
+    end, `no lib LIST` removing every entry equal to one listed, `shift
+    @INC` and `pop @INC` removing the first or last entry, and `@INC =
+    (LIST)` replacing it. On 5.42.0, `perl -I/a -I/b -e 'BEGIN { shift @INC;
+    push @INC, "/z" } no lib "/b"; print "@INC"'` prints the defaults and
+    then `/z`. With no perl resolved the default's entries are unknown but
+    still edited as perl edits them: on 5.42.0, `perl -Ia -e 'BEGIN { shift
+    @INC } use IM;'` dies Can't locate with `a` gone, and here `IM` is a gap,
+    never read from `a`. An entry not computed leaves `@INC` unknown.
+  - `chdir 'DIR'`, `chdir('DIR')` or `chdir 'DIR' or die ...`, under no
+    modifier or `if`/`unless` a `-d`, `-e` or `-f` test on a literal, which
+    moves the working directory against the filesystem as perl's does: perl's
+    own `t/` preamble, `chdir 't' if -d 't'`. Any other `chdir` is an unknown
+    write that leaves the working directory unknown, so a `./` or `../`
+    `require` or `do` after it is a gap.
+  - A module's export lists and `@ISA` assigned at its top level.
+  - `use parent LIST` and `use base LIST`, which load each literal base as
+    `require` does, `-norequire` loading none.
+  - `class NAME :isa(BASE)`, which loads `BASE` as `require BASE` does,
+    unless a class `BASE` is declared earlier in the file, and calls no
+    `import`: on 5.42.0, a sub `IsaBase.pm` defines is callable after `class
+    Kid :isa(IsaBase) {}`, one its `import` would define is not, and `class
+    K2 :isa(NoSuchBase) {}` fails with "Can't locate NoSuchBase.pm". A
+    version after `BASE` calls `BASE->VERSION`, and is a gap.
+  - A class's named `method` and its fields' `:reader` and `:writer`
+    accessors, each a sub of the class from where it compiles: on 5.42.0,
+    after `class C { field $x :reader; field $y :writer; method m {1} }`,
+    `C::x`, `C::set_y` and `C::m` are defined. These are declarations only
+    where the class feature is in force, scoped as perl scopes it: from a `use
+    feature` or `use experimental` naming `class` to the end of its block, or
+    to a `no feature` or `no experimental` naming it, a bare `no feature` or a
+    `use VERSION`, whose bundle holds no `class`. Without it,
+    `class`, `field` and `method` are calls to subs of those names (on 5.42.0,
+    `sub field { *main::g = sub ($) {1} } BEGIN { field $x } g 1, 2;`
+    compiles).
+- **Known to leave the state unchanged** (the allow-list, `quiet` in
+  `begin.go`): a `package` statement, a sub declaration (its body does not
+  run), a `use` or `no` (each read as its own), a format, and a statement,
+  `local` ones included, whose tokens call no sub and write none of the state a
+  parse reads. A call is a word other than the perl builtins `quiet` lists
+  (which call no code of the file's and write no such state), a method call,
+  `&name`, a string `eval`, a `do FILE`, `bless` or `tie`, an `s///e`, a `(?{
+  })`, or an interpolation the loader cannot see into: `@{ EXPR }` or `${ EXPR
+  }` whose `EXPR` is not a name or a plain variable, or a subscript (`$a[...]`,
+  `$h{...}`, after `->` too) that is not a number, a word, a plain string or a
+  plain variable, in a quote or an interpolating heredoc's body. That state is
+  a glob, a stash (`%M::`, `$M::{x}`), anything written through a dereference,
+  whose name may be symbolic (`delete ${"main::"}{f}`, `delete ${$n}{f}`, `push
+  @{__PACKAGE__ . '::ISA'}, ...`), `@ISA`, `@EXPORT`, `@EXPORT_OK`, `%EXPORT_TAGS`, `%INC`, `@INC`,
+  `%SIG`, `$^H`, `%^H`, `${^WARNING_BITS}`, `chdir` (which moves every relative
+  `@INC` entry), and an attribute. Reading a variable is not a call: a value is
+  tied or overloaded only by code the loader did not evaluate, which has
+  already written unknown.
+- **Neither: an unknown write**, whose reason is its line and kind. Where its
+  target is one name and its value is not read, it declares that name with an
+  unknown prototype (`BEGIN { *f = $x }`). A write to a name perl calls later
+  (`CORE::GLOBAL::*`, any `import`, `unimport`, `VERSION`, `DESTROY`,
+  `AUTOLOAD` or `MODIFY_*_ATTRIBUTES`, `%SIG`) is unbounded at the write,
+  whether or not its sub is read: on 5.42.0, `BEGIN { *CORE::GLOBAL::require =
+  sub {1} } use Nonexistent;` compiles. So is a `use M VERSION` or `no M
+  VERSION` where `M` defines its own `VERSION`, and a module whose `import`
+  installs a source filter (`filter_add`, or `use Filter::Simple`), at the
+  `use`, the rest of the file read as written. Any other unknown write is
+  unbounded.
+
+**The loader gap.** What the loader fails to detect that perl would is taken
+as absent (perigrin: "Build it as if Unread brings nothing"): names already
+recorded keep their facts, the hints in force stay, `@INC` and `%INC` keep
+their entries, and the `use` gets a diagnostic naming the gap. Never "cannot be
+known", and never both readings kept. Where the diagnostic sits:
+
+- **One per unknown write in the file**, an `Unread` with module `BEGIN` at
+  the end of the `BEGIN` block holding it (where its effect would begin),
+  naming the write's line and kind. The block is listed in `Skipped` as well.
+  An attribute's gap sits at its declaration's end.
+- **One per module**, an `Unread` at the file's `use` or `no` through which
+  the module was loaded, directly or through other modules (at the `BEGIN`
+  block's end for `BEGIN { require M }`, at the declaration for `:isa`),
+  joining every unknown write in its compile-time code, its top level
+  included, and every gap in what the modules it loads define: the
+  definition gap, "M may define a sub that is not read: ...". An unknown
+  write in a module's own code makes it `Dynamic` (§3.4), and at a direct
+  `use` the module-wide `Dynamic` line stays beside the definition gap; it is
+  an existing diagnostic, not the write's gap.
+- **"Can't locate" becomes a gap** after an unbounded unknown write, an unknown
+  write to `@INC` or `%INC`, or a write to `CORE::GLOBAL::require`, since each
+  may have made the module locatable: on 5.42.0, `BEGIN { eval q{unshift
+  @INC, "lib"} } use Foo;` finds `lib/Foo.pm`.
+
+A string `eval` at run time brings nothing, as in perl, and gives no gap.
+
+A qualified name read from a package the loader has not closed is not the
+loader's to give a gap for: that read is settled in `resolve`. The packages
+open from the start are those perl 5.42.0 fills before the file's first
+statement, the lexer's `startStashes` (`lex.go`). `builtin::` is among them
+and is seeded rather than open: `builtins.go` records every `builtin::`
+function a qualified call reads, all but `import`. A package a `.tpm`
+declares is open, and so is every package once a module is loaded from its
+`.tpm`.
 
 ### `tpm/`
 

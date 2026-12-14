@@ -55,8 +55,9 @@ func TestLoaderRecordsEverySubAnyPackage(t *testing.T) {
 
 // TestLoaderRecordsGlobAssignedSubs: a literal glob assignment of a sub at the module's top level runs when it loads,
 // so it defines the sub, with the prototype of the sub assigned: `sub {...}` none, `\&g` and `*g` g's. On perl
-// 5.42.0, `Glob::one->new` deparses to `Glob::one()->new` after `use M`. A `sub ($) {...}` assigned is recorded with
-// its prototype unknown and unread, and `*v = \$x` defines no sub.
+// 5.42.0, `Glob::one->new` deparses to `Glob::one()->new` after `use M`. A `sub ($) {...}` assigned carries its
+// prototype, as perl 5.42.0's `use G; $y = Glob::pr 1, 2;` reads `(($y = &Glob::pr(1)), '???')`, and `*v = \$x`
+// defines no sub.
 func TestLoaderRecordsGlobAssignedSubs(t *testing.T) {
 	dir := modules(t, map[string]string{"M.pm": `package M;
 sub g ($) { 1 }
@@ -69,12 +70,12 @@ sub g ($) { 1 }
 `})
 	src := "use M;\n"
 	res := Load([]byte(src), dir)
-	wantDefined(t, res, endOf(t, src, ";"), map[string]string{"Glob::one": "", "Glob::two": "($)", "M::alias": "($)", "Glob::pr": "?"})
+	wantDefined(t, res, endOf(t, src, ";"), map[string]string{"Glob::one": "", "Glob::two": "($)", "M::alias": "($)", "Glob::pr": "($)"})
 	if len(definedAs(res, "M::v")) != 0 {
 		t.Errorf("M::v: %+v, want nothing for a variable's reference", definedAs(res, "M::v"))
 	}
-	if u := unread(res, "M"); len(u) != 1 || u[0].Name != "Glob::pr" {
-		t.Errorf("unread %+v, want Glob::pr's alone", u)
+	if u := unread(res, "M"); len(u) != 0 {
+		t.Errorf("unread %+v, want none", u)
 	}
 }
 

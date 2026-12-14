@@ -159,7 +159,7 @@ func defaultSubjects(tab *grammar.Tables) []oracleSubject {
 	refused := map[string]bool{}
 	return []oracleSubject{
 		{name: "chart", refused: refused, facts: func(path string, src []byte, _ *parse.Node, dirs []string) parseoracle.SubjectFacts {
-			sc, ref := chartScope(src, dirs)
+			sc, ref := chartScope(src, dirs, workingDir(path))
 			for _, r := range ref {
 				refused[r] = true
 			}
@@ -344,7 +344,7 @@ func lostCause(site oracleSite, roots []string) string {
 		return err.Error()
 	}
 	line := func(pos int) int { return 1 + strings.Count(string(src[:min(pos, len(src))]), "\n") }
-	res := load.Load(src, append([]string{filepath.Dir(site.Path)}, roots...)...)
+	res := load.LoadINC(src, load.INC{Include: append([]string{filepath.Dir(site.Path)}, roots...), Cwd: workingDir(site.Path)})
 	var causes []string
 	for _, r := range res.Refused {
 		causes = append(causes, fmt.Sprintf("refused %s: %s", r.Module, r.Reason))
