@@ -53,36 +53,21 @@ T1/subs_pragma.t	6	line 6: a write to $SIG
 T1/subs_pragma.t	15	line 17: a computed glob
 T1/typeglob.t	65	line 65: a call to foo
 T1/warnings.t	85	line 85: a call to unimport
-perlgit/base/term.t	3	line 4: a call to chdir
-perlgit/bigmem/hash.t	2	line 3: a call to chdir
-perlgit/bigmem/index.t	2	line 3: a call to chdir
-perlgit/bigmem/pos.t	2	line 3: a call to chdir
-perlgit/bigmem/read.t	2	line 3: a call to chdir
-perlgit/bigmem/regexp.t	2	line 3: a call to chdir
-perlgit/bigmem/stack.t	2	line 3: a call to chdir
-perlgit/bigmem/stack_over.t	2	line 3: a call to chdir
-perlgit/bigmem/str.t	2	line 3: a call to chdir
-perlgit/bigmem/subst.t	2	line 3: a call to chdir
-perlgit/bigmem/subst2.t	2	line 3: a call to chdir
-perlgit/bigmem/sv_gets.t	2	line 3: a call to chdir
-perlgit/bigmem/vec.t	2	line 3: a call to chdir
-perlgit/class/accessor.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/class/class.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/class/construct.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/class/destruct.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/class/field.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/class/gh22169.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
+perlgit/class/accessor.t	3	line 6: a call to set_up_inc
+perlgit/class/class.t	3	line 6: a call to set_up_inc
+perlgit/class/construct.t	3	line 6: a call to set_up_inc
+perlgit/class/destruct.t	3	line 6: a call to set_up_inc
+perlgit/class/field.t	3	line 6: a call to set_up_inc
+perlgit/class/gh22169.t	3	line 6: a call to set_up_inc
 perlgit/class/gh22169.t	25	line 27: a string eval; line 41: a call to ok
-perlgit/class/gh23511.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
+perlgit/class/gh23511.t	3	line 6: a call to set_up_inc
 perlgit/class/inherit.t	0	the chart refuses the file, so no BEGIN block is read
-perlgit/class/method.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/class/phasers.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/class/threads.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 9: a call to skip_all_without_config; line 10: a call to skip_all_if_miniperl
-perlgit/class/utf8.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/comp/filter_exception.t	3	line 4: a call to chdir
+perlgit/class/method.t	3	line 6: a call to set_up_inc
+perlgit/class/phasers.t	3	line 6: a call to set_up_inc
+perlgit/class/threads.t	3	line 6: a call to set_up_inc; line 9: a call to skip_all_without_config; line 10: a call to skip_all_if_miniperl
+perlgit/class/utf8.t	3	line 6: a call to set_up_inc
 perlgit/comp/final_line_num.t	0	the chart refuses the file, so no BEGIN block is read
 perlgit/comp/fold.t	176	line 176: a write to $::
-perlgit/comp/hints.t	5	line 7: a call to chdir
 perlgit/comp/hints.t	24	line 24: a write to $^H; line 24: a write to $^H
 perlgit/comp/hints.t	32	line 32: a write to $^H; line 32: a write to $^H
 perlgit/comp/hints.t	87	line 87: a write to $^H
@@ -94,248 +79,232 @@ perlgit/comp/hints.t	232	line 233: a write to $^H
 perlgit/comp/hints.t	251	line 253: a write to %^H; line 254: a write to $^H
 perlgit/comp/hints.t	259	line 260: a write to $^H
 perlgit/comp/hints.t	264	line 267: a write to $^H
-perlgit/comp/parser.t	6	line 8: a call to chdir
 perlgit/comp/parser.t	532	line 532: a write through a symbolic name
-perlgit/comp/parser_run.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
-perlgit/comp/proto.t	12	line 13: a call to chdir
+perlgit/comp/parser_run.t	7	line 10: a call to set_up_inc
 perlgit/comp/redef.t	5	line 7: a write to $SIG
 perlgit/comp/redef.t	75	line 77: a string eval
-perlgit/comp/require.t	7	line 8: a call to chdir
-perlgit/comp/use.t	3	line 4: a call to chdir
-perlgit/io/argv.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/io/binmode.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 7: a string eval; line 8: a call to is_miniperl
-perlgit/io/bom.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/io/closepid.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/io/crlf.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 8: a call to skip_all_without_perlio
-perlgit/io/crlf_through.t	3	line 4: a call to chdir
-perlgit/io/data.t	5	line 6: a call to chdir; line 8: a call to set_up_inc
-perlgit/io/defout.t	9	line 10: a call to chdir; line 12: a call to set_up_inc
-perlgit/io/dup.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/io/eintr.t	9	line 10: a call to chdir; line 12: a call to set_up_inc; line 13: a call to skip_all_without_dynamic_extension
-perlgit/io/eintr_print.t	7	line 8: a call to chdir; line 10: a call to set_up_inc; line 11: a call to skip_all_if_miniperl
-perlgit/io/errnosig.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/io/fflush.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/io/fs.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/io/getcwd.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/io/iofile.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 7: a call to skip_all_if_miniperl
-perlgit/io/layers.t	5	line 6: a call to chdir; line 8: a call to set_up_inc; line 9: a call to skip_all_without_perlio; line 11: a call to skip_all_without_dynamic_extension; line 15: a call to skip_all
-perlgit/io/msg.t	3	line 4: a call to chdir; line 7: a call to set_up_inc; line 10: a call to skip_all under if; line 13: a call to skip_all_if_miniperl; line 14: a call to skip_all under if
-perlgit/io/nargv.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/io/open.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/io/openpid.t	10	line 11: a call to chdir; line 13: a call to set_up_inc
-perlgit/io/paragraph_mode.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/io/perlio.t	1	line 2: a call to chdir; line 4: a call to set_up_inc; line 6: a call to skip_all_without_perlio
-perlgit/io/perlio_fail.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 7: a call to skip_all_without_perlio
-perlgit/io/perlio_leaks.t	4	line 5: a call to chdir; line 7: a call to set_up_inc
-perlgit/io/perlio_open.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 7: a call to skip_all_without_perlio; line 8: a call to skip_all_without_dynamic_extension
-perlgit/io/pipe.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/io/print.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 7: a string eval; line 8: a call to is_miniperl
-perlgit/io/pvbm.t	6	line 7: a call to chdir; line 9: a call to set_up_inc
-perlgit/io/read.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 7: a string eval; line 8: a call to is_miniperl
-perlgit/io/say.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 7: a string eval; line 8: a call to is_miniperl
-perlgit/io/scalar.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 7: a call to skip_all
-perlgit/io/scalar_ungetc.t	6	line 7: a call to chdir; line 9: a call to set_up_inc; line 10: a call to skip_all
-perlgit/io/sem.t	3	line 4: a call to chdir; line 7: a call to set_up_inc; line 10: a call to skip_all under if; line 13: a call to skip_all_if_miniperl; line 14: a call to skip_all under if
-perlgit/io/semctl.t	1	line 2: a call to chdir
-perlgit/io/shm.t	18	line 19: a call to chdir; line 21: a call to set_up_inc; line 25: a call to skip_all under if; line 28: a call to skip_all_if_miniperl; line 29: a call to skip_all under if
-perlgit/io/socket.t	5	line 6: a call to chdir; line 9: a call to set_up_inc; line 12: a call to skip_all_if_miniperl; line 13: a call to skip_all under for; line 18: a call to skip_all under unless
-perlgit/io/socketpair.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 8: a call to skip_all_if_miniperl; line 9: a call to skip_all under for; line 14: a call to skip_all under unless
-perlgit/io/tell.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/io/through.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 7: a call to skip_all
-perlgit/io/utf8.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/japh/abigail.t	26	line 27: a call to chdir; line 30: a call to skip_all; line 31: a call through &
-perlgit/lib/commonsense.t	3	line 4: a call to chdir
-perlgit/lib/cygwin.t	3	line 4: a call to chdir; line 7: a call to skip_all
-perlgit/lib/deprecate.t	4	line 5: a call to chdir
-perlgit/lib/mypragma.t	3	line 4: a call to chdir; line 7: a call to plan
+perlgit/io/argv.t	3	line 6: a call to set_up_inc
+perlgit/io/binmode.t	3	line 6: a call to set_up_inc; line 7: a string eval; line 8: a call to is_miniperl
+perlgit/io/bom.t	3	line 6: a call to set_up_inc
+perlgit/io/closepid.t	3	line 6: a call to set_up_inc
+perlgit/io/crlf.t	3	line 6: a call to set_up_inc; line 8: a call to skip_all_without_perlio
+perlgit/io/data.t	5	line 8: a call to set_up_inc
+perlgit/io/defout.t	9	line 12: a call to set_up_inc
+perlgit/io/dup.t	3	line 6: a call to set_up_inc
+perlgit/io/eintr.t	9	line 12: a call to set_up_inc; line 13: a call to skip_all_without_dynamic_extension
+perlgit/io/eintr_print.t	7	line 10: a call to set_up_inc; line 11: a call to skip_all_if_miniperl
+perlgit/io/errnosig.t	3	line 6: a call to set_up_inc
+perlgit/io/fflush.t	3	line 6: a call to set_up_inc
+perlgit/io/fs.t	3	line 6: a call to set_up_inc
+perlgit/io/getcwd.t	3	line 6: a call to set_up_inc
+perlgit/io/iofile.t	3	line 6: a call to set_up_inc; line 7: a call to skip_all_if_miniperl
+perlgit/io/layers.t	5	line 8: a call to set_up_inc; line 9: a call to skip_all_without_perlio; line 11: a call to skip_all_without_dynamic_extension; line 15: a call to skip_all
+perlgit/io/msg.t	3	line 7: a call to set_up_inc; line 10: a call to skip_all under if; line 13: a call to skip_all_if_miniperl; line 14: a call to skip_all under if
+perlgit/io/nargv.t	3	line 6: a call to set_up_inc
+perlgit/io/open.t	3	line 6: a call to set_up_inc
+perlgit/io/openpid.t	10	line 13: a call to set_up_inc
+perlgit/io/paragraph_mode.t	3	line 6: a call to set_up_inc
+perlgit/io/perlio.t	1	line 4: a call to set_up_inc; line 6: a call to skip_all_without_perlio
+perlgit/io/perlio_fail.t	3	line 6: a call to set_up_inc; line 7: a call to skip_all_without_perlio
+perlgit/io/perlio_leaks.t	4	line 7: a call to set_up_inc
+perlgit/io/perlio_open.t	3	line 6: a call to set_up_inc; line 7: a call to skip_all_without_perlio; line 8: a call to skip_all_without_dynamic_extension
+perlgit/io/pipe.t	3	line 6: a call to set_up_inc
+perlgit/io/print.t	3	line 6: a call to set_up_inc; line 7: a string eval; line 8: a call to is_miniperl
+perlgit/io/pvbm.t	6	line 9: a call to set_up_inc
+perlgit/io/read.t	3	line 6: a call to set_up_inc; line 7: a string eval; line 8: a call to is_miniperl
+perlgit/io/say.t	3	line 6: a call to set_up_inc; line 7: a string eval; line 8: a call to is_miniperl
+perlgit/io/scalar.t	3	line 6: a call to set_up_inc; line 7: a call to skip_all
+perlgit/io/scalar_ungetc.t	6	line 9: a call to set_up_inc; line 10: a call to skip_all
+perlgit/io/sem.t	3	line 7: a call to set_up_inc; line 10: a call to skip_all under if; line 13: a call to skip_all_if_miniperl; line 14: a call to skip_all under if
+perlgit/io/shm.t	18	line 21: a call to set_up_inc; line 25: a call to skip_all under if; line 28: a call to skip_all_if_miniperl; line 29: a call to skip_all under if
+perlgit/io/socket.t	5	line 9: a call to set_up_inc; line 12: a call to skip_all_if_miniperl; line 13: a call to skip_all under for; line 18: a call to skip_all under unless
+perlgit/io/socketpair.t	3	line 6: a call to set_up_inc; line 8: a call to skip_all_if_miniperl; line 9: a call to skip_all under for; line 14: a call to skip_all under unless
+perlgit/io/tell.t	3	line 6: a call to set_up_inc
+perlgit/io/through.t	3	line 6: a call to set_up_inc; line 7: a call to skip_all
+perlgit/io/utf8.t	3	line 6: a call to set_up_inc
+perlgit/japh/abigail.t	26	line 30: a call to skip_all; line 31: a call through &
+perlgit/lib/cygwin.t	3	line 7: a call to skip_all
+perlgit/lib/mypragma.t	3	line 7: a call to plan
 perlgit/lib/mypragma.t	15	line 16: a call to is
 perlgit/lib/mypragma.t	48	line 49: a call to is
-perlgit/lib/no_load.t	6	line 7: a call to chdir
-perlgit/lib/overload_fallback.t	4	line 5: a call to chdir; line 8: a call to plan
+perlgit/lib/overload_fallback.t	4	line 8: a call to plan
 perlgit/lib/overload_fallback.t	13	line 14: a call to bless; line 15: a call to ok
-perlgit/lib/overload_nomethod.t	3	line 4: a call to chdir
-perlgit/lib/proxy_constant_subs.t	2	line 3: a call to chdir; line 5: a call to skip_all_without_dynamic_extension
-perlgit/lib/universal.t	5	line 6: a call to chdir; line 9: a call to plan
-perlgit/mro/basic.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/mro/inconsistent_c3.t	3	line 4: a call to chdir under unless; line 8: a call to set_up_inc
-perlgit/mro/inconsistent_c3_utf8.t	3	line 4: a call to chdir under unless; line 8: a call to set_up_inc
-perlgit/mro/isa_aliases.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/mro/isa_aliases_utf8.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/mro/isa_c3.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/mro/isa_c3_utf8.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/mro/isa_dfs.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/mro/isa_dfs_utf8.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/mro/isarev.t	3	line 4: a call to chdir under unless; line 8: a call to set_up_inc
-perlgit/mro/isarev_utf8.t	3	line 4: a call to chdir under unless; line 8: a call to set_up_inc
-perlgit/mro/method_caching.t	3	line 4: a call to chdir under unless; line 8: a call to set_up_inc
-perlgit/mro/method_caching_utf8.t	3	line 4: a call to chdir under unless; line 8: a call to set_up_inc
-perlgit/mro/next_edgecases.t	6	line 6: a call to chdir; line 7: a call to set_up_inc
-perlgit/mro/next_edgecases_utf8.t	6	line 7: a call to chdir; line 9: a call to set_up_inc
-perlgit/mro/overload_c3.t	5	line 6: a call to chdir under unless; line 10: a call to set_up_inc
-perlgit/mro/overload_c3_utf8.t	5	line 6: a call to chdir under unless; line 10: a call to set_up_inc
-perlgit/mro/overload_dfs.t	5	line 6: a call to chdir under unless; line 10: a call to set_up_inc
-perlgit/mro/package_aliases.t	3	line 4: a call to chdir under unless; line 8: a call to set_up_inc
-perlgit/mro/package_aliases_utf8.t	3	line 5: a call to chdir under unless; line 9: a call to set_up_inc
-perlgit/mro/recursion_c3.t	3	line 5: a call to chdir under unless; line 8: a call to set_up_inc
-perlgit/mro/recursion_c3_utf8.t	5	line 6: a call to chdir under unless; line 10: a call to set_up_inc
-perlgit/mro/recursion_dfs.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/mro/recursion_dfs_utf8.t	5	line 6: a call to chdir under unless; line 10: a call to set_up_inc
-perlgit/op/64bitint.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 8: a call to skip_all
-perlgit/op/aassign.t	16	line 17: a call to chdir; line 19: a call to set_up_inc
-perlgit/op/alarm.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/anonconst.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/any_all.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/append.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/args.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/arith2.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
-perlgit/op/array.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/assignwarn.t	10	line 11: a call to chdir; line 13: a call to set_up_inc
+perlgit/lib/proxy_constant_subs.t	2	line 5: a call to skip_all_without_dynamic_extension
+perlgit/lib/universal.t	5	line 9: a call to plan
+perlgit/mro/basic.t	3	line 6: a call to set_up_inc
+perlgit/mro/inconsistent_c3.t	3	line 8: a call to set_up_inc
+perlgit/mro/inconsistent_c3_utf8.t	3	line 8: a call to set_up_inc
+perlgit/mro/isa_aliases.t	3	line 6: a call to set_up_inc
+perlgit/mro/isa_aliases_utf8.t	3	line 6: a call to set_up_inc
+perlgit/mro/isa_c3.t	3	line 6: a call to set_up_inc
+perlgit/mro/isa_c3_utf8.t	3	line 6: a call to set_up_inc
+perlgit/mro/isa_dfs.t	3	line 6: a call to set_up_inc
+perlgit/mro/isa_dfs_utf8.t	3	line 6: a call to set_up_inc
+perlgit/mro/isarev.t	3	line 8: a call to set_up_inc
+perlgit/mro/isarev_utf8.t	3	line 8: a call to set_up_inc
+perlgit/mro/method_caching.t	3	line 8: a call to set_up_inc
+perlgit/mro/method_caching_utf8.t	3	line 8: a call to set_up_inc
+perlgit/mro/next_edgecases.t	6	line 7: a call to set_up_inc
+perlgit/mro/next_edgecases_utf8.t	6	line 9: a call to set_up_inc
+perlgit/mro/overload_c3.t	5	line 10: a call to set_up_inc
+perlgit/mro/overload_c3_utf8.t	5	line 10: a call to set_up_inc
+perlgit/mro/overload_dfs.t	5	line 10: a call to set_up_inc
+perlgit/mro/package_aliases.t	3	line 8: a call to set_up_inc
+perlgit/mro/package_aliases_utf8.t	3	line 9: a call to set_up_inc
+perlgit/mro/recursion_c3.t	3	line 8: a call to set_up_inc
+perlgit/mro/recursion_c3_utf8.t	5	line 10: a call to set_up_inc
+perlgit/mro/recursion_dfs.t	3	line 6: a call to set_up_inc
+perlgit/mro/recursion_dfs_utf8.t	5	line 10: a call to set_up_inc
+perlgit/op/64bitint.t	3	line 6: a call to set_up_inc; line 8: a call to skip_all
+perlgit/op/aassign.t	16	line 19: a call to set_up_inc
+perlgit/op/alarm.t	3	line 6: a call to set_up_inc
+perlgit/op/anonconst.t	3	line 6: a call to set_up_inc
+perlgit/op/any_all.t	3	line 6: a call to set_up_inc
+perlgit/op/append.t	3	line 6: a call to set_up_inc
+perlgit/op/args.t	3	line 6: a call to set_up_inc
+perlgit/op/arith2.t	7	line 10: a call to set_up_inc
+perlgit/op/array.t	3	line 6: a call to set_up_inc
+perlgit/op/assignwarn.t	10	line 13: a call to set_up_inc
 perlgit/op/attrhand.t	0	the chart refuses the file, so no BEGIN block is read
-perlgit/op/attrproto.t	6	line 7: a call to chdir; line 9: a call to set_up_inc; line 10: a call to skip_all_if_miniperl
-perlgit/op/attrs.t	5	line 6: a call to chdir; line 8: a call to set_up_inc; line 9: a call to skip_all_if_miniperl
-perlgit/op/auto.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/avhv.t	6	line 7: a call to chdir; line 9: a call to set_up_inc
-perlgit/op/bless.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/blocks.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/bool.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/bop.t	8	line 9: a call to chdir; line 11: a call to set_up_inc
-perlgit/op/caller.t	4	line 5: a call to chdir; line 7: a call to set_up_inc; line 8: a call to plan
+perlgit/op/attrproto.t	6	line 9: a call to set_up_inc; line 10: a call to skip_all_if_miniperl
+perlgit/op/attrs.t	5	line 8: a call to set_up_inc; line 9: a call to skip_all_if_miniperl
+perlgit/op/auto.t	3	line 6: a call to set_up_inc
+perlgit/op/avhv.t	6	line 9: a call to set_up_inc
+perlgit/op/bless.t	3	line 6: a call to set_up_inc
+perlgit/op/blocks.t	3	line 6: a call to set_up_inc
+perlgit/op/bool.t	3	line 6: a call to set_up_inc
+perlgit/op/bop.t	8	line 11: a call to set_up_inc
+perlgit/op/caller.t	4	line 7: a call to set_up_inc; line 8: a call to plan
 perlgit/op/caller.t	37	line 39: a call to is
 perlgit/op/caller.t	102	line 102: a call to check_bits
 perlgit/op/caller.t	106	line 106: a call to check_bits
 perlgit/op/caller.t	370	line 372: a call to ::is; line 373: a call to ::is; line 374: a call to ::is
-perlgit/op/catch.t	9	line 10: a call to chdir; line 12: a call to set_up_inc
-perlgit/op/chars.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
+perlgit/op/catch.t	9	line 12: a call to set_up_inc
+perlgit/op/chars.t	3	line 6: a call to set_up_inc
 perlgit/op/chdir.t	3	line 12: a call to set_up_inc
-perlgit/op/chop.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/chr.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/closure.t	9	line 10: a call to chdir; line 12: a call to set_up_inc
-perlgit/op/cmpchain.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/concat2.t	9	line 10: a call to chdir; line 12: a call to set_up_inc
-perlgit/op/cond.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/const-optree.t	6	line 7: a call to chdir; line 9: a call to set_up_inc
-perlgit/op/context.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/coreamp.t	10	line 11: a call to chdir; line 13: a call to set_up_inc
+perlgit/op/chop.t	3	line 6: a call to set_up_inc
+perlgit/op/chr.t	3	line 6: a call to set_up_inc
+perlgit/op/closure.t	9	line 12: a call to set_up_inc
+perlgit/op/cmpchain.t	3	line 6: a call to set_up_inc
+perlgit/op/concat2.t	9	line 12: a call to set_up_inc
+perlgit/op/cond.t	3	line 6: a call to set_up_inc
+perlgit/op/const-optree.t	6	line 9: a call to set_up_inc
+perlgit/op/context.t	3	line 6: a call to set_up_inc
+perlgit/op/coreamp.t	10	line 13: a call to set_up_inc
 perlgit/op/coreamp.t	547	line 547: a write to $^H
-perlgit/op/coresubs.t	9	line 10: a call to chdir; line 12: a call to set_up_inc; line 13: a call to skip_all_without_dynamic_extension
-perlgit/op/cproto.t	4	line 5: a call to chdir; line 7: a call to set_up_inc
-perlgit/op/crypt.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/current_sub.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 7: a call to plan
+perlgit/op/coresubs.t	9	line 12: a call to set_up_inc; line 13: a call to skip_all_without_dynamic_extension
+perlgit/op/cproto.t	4	line 7: a call to set_up_inc
+perlgit/op/crypt.t	3	line 6: a call to set_up_inc
+perlgit/op/current_sub.t	3	line 6: a call to set_up_inc; line 7: a call to plan
 perlgit/op/current_sub.t	40	line 42: a call to is
 perlgit/op/current_sub.t	44	line 46: a call to is
-perlgit/op/dbm.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 8: a require not its statement's own; line 9: a call to skip_all
-perlgit/op/debug.t	6	line 7: a call to chdir; line 9: a call to set_up_inc
-perlgit/op/decl-refs.t	1	line 2: a call to chdir; line 4: a call to set_up_inc
-perlgit/op/defer.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/defined.t	2	line 3: a call to chdir
-perlgit/op/defins.t	7	line 8: a call to chdir; line 10: a call to set_up_inc; line 11: a write to $SIG
-perlgit/op/delete.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/die.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/die_exit.t	8	line 9: a call to chdir; line 11: a call to set_up_inc
-perlgit/op/die_keeperr.t	3	line 4: a call to chdir
-perlgit/op/do.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/dor.t	5	line 6: a call to chdir; line 8: a call to set_up_inc
-perlgit/op/dump.t	5	line 6: a call to chdir; line 8: a call to set_up_inc; line 9: a call to skip_all_if_miniperl
+perlgit/op/dbm.t	3	line 6: a call to set_up_inc; line 8: a require not its statement's own; line 9: a call to skip_all
+perlgit/op/debug.t	6	line 9: a call to set_up_inc
+perlgit/op/decl-refs.t	1	line 4: a call to set_up_inc
+perlgit/op/defer.t	3	line 6: a call to set_up_inc
+perlgit/op/defins.t	7	line 10: a call to set_up_inc; line 11: a write to $SIG
+perlgit/op/delete.t	3	line 6: a call to set_up_inc
+perlgit/op/die.t	3	line 6: a call to set_up_inc
+perlgit/op/die_exit.t	8	line 11: a call to set_up_inc
+perlgit/op/do.t	3	line 6: a call to set_up_inc
+perlgit/op/dor.t	5	line 8: a call to set_up_inc
+perlgit/op/dump.t	5	line 8: a call to set_up_inc; line 9: a call to skip_all_if_miniperl
 perlgit/op/dump.t	91	line 91: a write to $SIG
-perlgit/op/each.t	6	line 7: a call to chdir; line 10: a call to set_up_inc
-perlgit/op/each_array.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/eval.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
+perlgit/op/each.t	6	line 10: a call to set_up_inc
+perlgit/op/each_array.t	3	line 6: a call to set_up_inc
+perlgit/op/eval.t	3	line 6: a call to set_up_inc
 perlgit/op/eval.t	665	line 665: a string eval
-perlgit/op/evalbytes.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/exec.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/exists_sub.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/exp.t	5	line 6: a call to chdir; line 8: a call to set_up_inc
-perlgit/op/fh.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/filehandle.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 7: a call to skip_all_if_miniperl
-perlgit/op/filetest.t	6	line 7: a call to chdir; line 9: a call to set_up_inc
-perlgit/op/filetest_stack_ok.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
-perlgit/op/filetest_t.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/flip.t	3	line 4: a call to chdir
-perlgit/op/for-many.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/for.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/fork.t	5	line 6: a call to chdir; line 8: a call to set_up_inc; line 10: a call to skip_all; line 12: a call to skip_all
-perlgit/op/fresh_perl_utf8.t	5	line 6: a call to chdir; line 8: a call to set_up_inc
-perlgit/op/getpid.t	5	line 6: a call to chdir; line 8: a call to set_up_inc; line 9: a call to skip_all_if_miniperl
-perlgit/op/getppid.t	13	line 14: a call to chdir; line 16: a call to set_up_inc
-perlgit/op/glob.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/gmagic.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/goto-sub.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/goto.t	5	line 6: a call to chdir; line 8: a call to set_up_inc
-perlgit/op/goto_xs.t	10	line 11: a call to chdir; line 14: a write to $SIG; line 15: a call to set_up_inc; line 16: a call to skip_all_if_miniperl; line 17: a call to skip_all_without_dynamic_extension
+perlgit/op/evalbytes.t	3	line 6: a call to set_up_inc
+perlgit/op/exec.t	3	line 6: a call to set_up_inc
+perlgit/op/exists_sub.t	3	line 6: a call to set_up_inc
+perlgit/op/exp.t	5	line 8: a call to set_up_inc
+perlgit/op/fh.t	3	line 6: a call to set_up_inc
+perlgit/op/filehandle.t	3	line 6: a call to set_up_inc; line 7: a call to skip_all_if_miniperl
+perlgit/op/filetest.t	6	line 9: a call to set_up_inc
+perlgit/op/filetest_stack_ok.t	7	line 10: a call to set_up_inc
+perlgit/op/filetest_t.t	3	line 6: a call to set_up_inc
+perlgit/op/for-many.t	3	line 6: a call to set_up_inc
+perlgit/op/for.t	3	line 6: a call to set_up_inc
+perlgit/op/fork.t	5	line 8: a call to set_up_inc; line 10: a call to skip_all; line 12: a call to skip_all
+perlgit/op/fresh_perl_utf8.t	5	line 8: a call to set_up_inc
+perlgit/op/getpid.t	5	line 8: a call to set_up_inc; line 9: a call to skip_all_if_miniperl
+perlgit/op/getppid.t	13	line 16: a call to set_up_inc
+perlgit/op/glob.t	3	line 6: a call to set_up_inc
+perlgit/op/gmagic.t	3	line 6: a call to set_up_inc
+perlgit/op/goto-sub.t	3	line 6: a call to set_up_inc
+perlgit/op/goto.t	5	line 8: a call to set_up_inc
+perlgit/op/goto_xs.t	10	line 14: a write to $SIG; line 15: a call to set_up_inc; line 16: a call to skip_all_if_miniperl; line 17: a call to skip_all_without_dynamic_extension
 perlgit/op/goto_xs.t	92	line 94: a string eval under if
-perlgit/op/grent.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/grep.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
-perlgit/op/groups.t	2	line 13: a call to chdir; line 15: a call to set_up_inc; line 16: a call to skip_all_if_miniperl
-perlgit/op/gv.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
+perlgit/op/grent.t	3	line 6: a call to set_up_inc
+perlgit/op/grep.t	7	line 10: a call to set_up_inc
+perlgit/op/groups.t	2	line 15: a call to set_up_inc; line 16: a call to skip_all_if_miniperl
+perlgit/op/gv.t	7	line 10: a call to set_up_inc
 perlgit/op/gv.t	1078	line 1078: a call to foo
-perlgit/op/hash-clear-placeholders.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 7: a call to skip_all_without_dynamic_extension; line 8: a call to skip_all_without_dynamic_extension
-perlgit/op/hash-rt85026.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 7: a call to skip_all_without_dynamic_extension
-perlgit/op/hash.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/hashassign.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/hashwarn.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
+perlgit/op/hash-clear-placeholders.t	3	line 6: a call to set_up_inc; line 7: a call to skip_all_without_dynamic_extension; line 8: a call to skip_all_without_dynamic_extension
+perlgit/op/hash-rt85026.t	3	line 6: a call to set_up_inc; line 7: a call to skip_all_without_dynamic_extension
+perlgit/op/hash.t	3	line 6: a call to set_up_inc
+perlgit/op/hashassign.t	3	line 6: a call to set_up_inc
+perlgit/op/hashwarn.t	3	line 6: a call to set_up_inc
 perlgit/op/hashwarn.t	16	line 17: a write to $SIG
-perlgit/op/heredoc.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/hexfp.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/hook/require.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/inc.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/inccode.t	5	line 6: a call to chdir; line 8: a call to set_up_inc
-perlgit/op/incfilter.t	5	line 6: a call to chdir; line 8: a call to set_up_inc; line 9: a call to skip_all_if_miniperl
-perlgit/op/index.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/infnan.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
+perlgit/op/heredoc.t	3	line 6: a call to set_up_inc
+perlgit/op/hexfp.t	3	line 6: a call to set_up_inc
+perlgit/op/hook/require.t	3	line 6: a call to set_up_inc
+perlgit/op/inc.t	3	line 6: a call to set_up_inc
+perlgit/op/inccode.t	5	line 8: a call to set_up_inc
+perlgit/op/incfilter.t	5	line 8: a call to set_up_inc; line 9: a call to skip_all_if_miniperl
+perlgit/op/index.t	3	line 6: a call to set_up_inc
+perlgit/op/infnan.t	3	line 6: a call to set_up_inc
 perlgit/op/infnan.t	13	line 14: a call to skip_all under if; line 19: a call to skip_all under unless
-perlgit/op/int.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/isa.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/join.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/kill0.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
+perlgit/op/int.t	3	line 6: a call to set_up_inc
+perlgit/op/isa.t	3	line 6: a call to set_up_inc
+perlgit/op/join.t	3	line 6: a call to set_up_inc
+perlgit/op/kill0.t	3	line 6: a call to set_up_inc
 perlgit/op/kill0.t	9	line 10: a call to skip_all under if
-perlgit/op/kvaslice.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/kvhslice.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/lc.t	8	line 9: a call to chdir; line 11: a call to set_up_inc; line 12: a call to skip_all_without_unicode_tables
-perlgit/op/leaky-magic.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
-perlgit/op/length.t	5	line 6: a call to chdir; line 9: a call to set_up_inc
-perlgit/op/lex.t	8	line 9: a call to chdir
-perlgit/op/lex_assign.t	6	line 7: a call to chdir; line 9: a call to set_up_inc
-perlgit/op/lexsub.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
+perlgit/op/kvaslice.t	3	line 6: a call to set_up_inc
+perlgit/op/kvhslice.t	3	line 6: a call to set_up_inc
+perlgit/op/lc.t	8	line 11: a call to set_up_inc; line 12: a call to skip_all_without_unicode_tables
+perlgit/op/leaky-magic.t	7	line 10: a call to set_up_inc
+perlgit/op/length.t	5	line 9: a call to set_up_inc
+perlgit/op/lex_assign.t	6	line 9: a call to set_up_inc
+perlgit/op/lexsub.t	3	line 6: a call to set_up_inc
 perlgit/op/lexsub.t	81	line 81: a write to $::
 perlgit/op/lexsub.t	778	line 778: a string eval
-perlgit/op/lfs.t	5	line 6: a call to chdir; line 8: a call to set_up_inc; line 11: a call to skip_all
-perlgit/op/list.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/local.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/lock.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/loopctl.t	33	line 34: a call to chdir; line 36: a call to set_up_inc
-perlgit/op/lop.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
-perlgit/op/lvref.t	2	line 3: a call to chdir; line 5: a call to set_up_inc
-perlgit/op/magic-27839.t	3	line 4: a write to $SIG; line 5: a call to chdir; line 7: a call to skip_all_if_miniperl
-perlgit/op/magic.t	3	line 5: a call to chdir; line 7: a call to set_up_inc; line 8: a call to plan
+perlgit/op/lfs.t	5	line 8: a call to set_up_inc; line 11: a call to skip_all
+perlgit/op/list.t	3	line 6: a call to set_up_inc
+perlgit/op/local.t	3	line 6: a call to set_up_inc
+perlgit/op/lock.t	3	line 6: a call to set_up_inc
+perlgit/op/loopctl.t	33	line 36: a call to set_up_inc
+perlgit/op/lop.t	7	line 10: a call to set_up_inc
+perlgit/op/lvref.t	2	line 5: a call to set_up_inc
+perlgit/op/magic-27839.t	3	line 4: a write to $SIG; line 7: a call to skip_all_if_miniperl
+perlgit/op/magic.t	3	line 7: a call to set_up_inc; line 8: a call to plan
 perlgit/op/magic.t	16	line 19: a call to utf8::native_to_unicode under for
 perlgit/op/magic.t	43	line 45: a write to $SIG
-perlgit/op/method.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
+perlgit/op/method.t	7	line 10: a call to set_up_inc
 perlgit/op/method.t	294	line 294: a write to @ISA
-perlgit/op/mkdir.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/multideref.t	12	line 13: a call to chdir; line 15: a call to set_up_inc
-perlgit/op/my.t	2	line 3: a call to chdir; line 5: a call to set_up_inc
-perlgit/op/my_stash.t	5	line 6: a call to chdir; line 8: a call to set_up_inc
-perlgit/op/mydef.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/negate.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/not.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/numconvert.t	38	line 39: a call to chdir; line 41: a call to skip_all under if; line 44: a call to set_up_inc
-perlgit/op/numify.t	5	line 6: a call to chdir; line 8: a call to set_up_inc
-perlgit/op/numify_chkflags.t	5	line 6: a call to chdir; line 8: a call to set_up_inc; line 9: a call to skip_all_without_dynamic_extension
-perlgit/op/or.t	5	line 6: a call to chdir; line 8: a call to set_up_inc
-perlgit/op/ord.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/overload_integer.t	3	line 4: a call to chdir
-perlgit/op/override.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
+perlgit/op/mkdir.t	3	line 6: a call to set_up_inc
+perlgit/op/multideref.t	12	line 15: a call to set_up_inc
+perlgit/op/my.t	2	line 5: a call to set_up_inc
+perlgit/op/my_stash.t	5	line 8: a call to set_up_inc
+perlgit/op/mydef.t	3	line 6: a call to set_up_inc
+perlgit/op/negate.t	3	line 6: a call to set_up_inc
+perlgit/op/not.t	3	line 6: a call to set_up_inc
+perlgit/op/numconvert.t	38	line 41: a call to skip_all under if; line 44: a call to set_up_inc
+perlgit/op/numify.t	5	line 8: a call to set_up_inc
+perlgit/op/numify_chkflags.t	5	line 8: a call to set_up_inc; line 9: a call to skip_all_without_dynamic_extension
+perlgit/op/or.t	5	line 8: a call to set_up_inc
+perlgit/op/ord.t	3	line 6: a call to set_up_inc
+perlgit/op/override.t	3	line 6: a call to set_up_inc
 perlgit/op/override.t	23	line 23: a glob assignment to CORE::GLOBAL::time, an override perl calls in place of the builtin
 perlgit/op/override.t	31	line 31: a glob assignment to CORE::GLOBAL::require, an override perl calls in place of the builtin
 perlgit/op/override.t	80	line 80: a glob assignment to CORE::GLOBAL::readline, an override perl calls in place of the builtin
 perlgit/op/override.t	102	line 102: a glob assignment to CORE::GLOBAL::readpipe, an override perl calls in place of the builtin
-perlgit/op/pack.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/packagev.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/pos.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/postfixderef.t	11	line 12: a call to chdir; line 14: a call to set_up_inc
-perlgit/op/pow.t	4	line 5: a call to chdir; line 7: a call to set_up_inc
-perlgit/op/print.t	3	line 4: a call to chdir
-perlgit/op/protowarn.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
+perlgit/op/pack.t	3	line 6: a call to set_up_inc
+perlgit/op/packagev.t	3	line 6: a call to set_up_inc
+perlgit/op/pos.t	3	line 6: a call to set_up_inc
+perlgit/op/postfixderef.t	11	line 14: a call to set_up_inc
+perlgit/op/pow.t	4	line 7: a call to set_up_inc
+perlgit/op/protowarn.t	3	line 6: a call to set_up_inc
 perlgit/op/protowarn.t	31	line 32: a write to $SIG
 perlgit/op/protowarn.t	40	line 41: a call to one_warning_ok
 perlgit/op/protowarn.t	49	line 50: a call to no_warnings_ok
@@ -345,247 +314,193 @@ perlgit/op/protowarn.t	78	line 79: a call to one_warning_ok
 perlgit/op/protowarn.t	87	line 88: a call to no_warnings_ok
 perlgit/op/protowarn.t	96	line 97: a call to no_warnings_ok
 perlgit/op/protowarn.t	106	line 107: a call to one_warning_ok
-perlgit/op/push.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/pwent.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/qr.t	5	line 6: a call to chdir
-perlgit/op/quotemeta.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/rand.t	18	line 19: a call to chdir; line 21: a call to set_up_inc
-perlgit/op/range.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/read.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/readdir.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/readline.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/readline_nb.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 9: a call to skip_all_if_miniperl
-perlgit/op/recurse.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
-perlgit/op/ref.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/refstack.t	22	line 23: a call to chdir; line 25: a call to skip_all; line 28: a call to set_up_inc
-perlgit/op/repeat.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/require_errors.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/require_override.t	5	line 6: a call to chdir
-perlgit/op/reset.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/reverse.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/rt119311.t	25	line 25: a call to chdir
-perlgit/op/select.t	6	line 7: a call to chdir
-perlgit/op/setpgrpstack.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 7: a call to skip_all_without_config
-perlgit/op/sigdispatch.t	5	line 6: a call to chdir
-perlgit/op/signame_canonical.t	5	line 6: a call to chdir; line 8: a call to skip_all_if_miniperl
-perlgit/op/signatures.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/sigsystem.t	3	line 4: a call to chdir; line 6: a call to skip_all_if_miniperl; line 7: a call to skip_all_without_config
-perlgit/op/sleep.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/smartkve.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/smartmatch.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/sort.t	4	line 5: a call to chdir; line 7: a call to set_up_inc
-perlgit/op/splice.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/split.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/split_unicode.t	3	line 4: a call to chdir
-perlgit/op/sprintf.t	11	line 12: a call to chdir; line 14: a call to set_up_inc
-perlgit/op/sprintf2.t	5	line 6: a call to chdir; line 8: a call to set_up_inc
-perlgit/op/srand.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/sselect.t	6	line 7: a call to chdir; line 9: a call to set_up_inc; line 10: a string eval
-perlgit/op/stash.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/stash_parse_gv.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/stat.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/stat_errors.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 7: a call to skip_all_if_miniperl
-perlgit/op/state.t	4	line 5: a call to chdir; line 7: a call to set_up_inc
-perlgit/op/study.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/studytied.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/sub.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/sub_lval.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/substr.t	5	line 6: a call to chdir; line 8: a call to set_up_inc
-perlgit/op/substr_left.t	1	line 2: a call to chdir
-perlgit/op/svflags.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 7: a call to skip_all
-perlgit/op/svleak.t	7	line 8: a call to chdir; line 12: a require not its statement's own
-perlgit/op/switch.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/symbolcache.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
+perlgit/op/push.t	3	line 6: a call to set_up_inc
+perlgit/op/pwent.t	3	line 6: a call to set_up_inc
+perlgit/op/quotemeta.t	3	line 6: a call to set_up_inc
+perlgit/op/rand.t	18	line 21: a call to set_up_inc
+perlgit/op/range.t	3	line 6: a call to set_up_inc
+perlgit/op/read.t	3	line 6: a call to set_up_inc
+perlgit/op/readdir.t	3	line 6: a call to set_up_inc
+perlgit/op/readline.t	3	line 6: a call to set_up_inc
+perlgit/op/readline_nb.t	3	line 6: a call to set_up_inc; line 9: a call to skip_all_if_miniperl
+perlgit/op/recurse.t	7	line 10: a call to set_up_inc
+perlgit/op/ref.t	3	line 6: a call to set_up_inc
+perlgit/op/refstack.t	22	line 25: a call to skip_all; line 28: a call to set_up_inc
+perlgit/op/repeat.t	3	line 6: a call to set_up_inc
+perlgit/op/require_errors.t	3	line 6: a call to set_up_inc
+perlgit/op/reset.t	3	line 6: a call to set_up_inc
+perlgit/op/reverse.t	3	line 6: a call to set_up_inc
+perlgit/op/setpgrpstack.t	3	line 6: a call to set_up_inc; line 7: a call to skip_all_without_config
+perlgit/op/signame_canonical.t	5	line 8: a call to skip_all_if_miniperl
+perlgit/op/signatures.t	3	line 6: a call to set_up_inc
+perlgit/op/sigsystem.t	3	line 6: a call to skip_all_if_miniperl; line 7: a call to skip_all_without_config
+perlgit/op/sleep.t	3	line 6: a call to set_up_inc
+perlgit/op/smartkve.t	3	line 6: a call to set_up_inc
+perlgit/op/smartmatch.t	3	line 6: a call to set_up_inc
+perlgit/op/sort.t	4	line 7: a call to set_up_inc
+perlgit/op/splice.t	3	line 6: a call to set_up_inc
+perlgit/op/split.t	3	line 6: a call to set_up_inc
+perlgit/op/sprintf.t	11	line 14: a call to set_up_inc
+perlgit/op/sprintf2.t	5	line 8: a call to set_up_inc
+perlgit/op/srand.t	3	line 6: a call to set_up_inc
+perlgit/op/sselect.t	6	line 9: a call to set_up_inc; line 10: a string eval
+perlgit/op/stash.t	3	line 6: a call to set_up_inc
+perlgit/op/stash_parse_gv.t	3	line 6: a call to set_up_inc
+perlgit/op/stat.t	3	line 6: a call to set_up_inc
+perlgit/op/stat_errors.t	3	line 6: a call to set_up_inc; line 7: a call to skip_all_if_miniperl
+perlgit/op/state.t	4	line 7: a call to set_up_inc
+perlgit/op/study.t	3	line 6: a call to set_up_inc
+perlgit/op/studytied.t	3	line 6: a call to set_up_inc
+perlgit/op/sub.t	3	line 6: a call to set_up_inc
+perlgit/op/sub_lval.t	3	line 6: a call to set_up_inc
+perlgit/op/substr.t	5	line 8: a call to set_up_inc
+perlgit/op/svflags.t	3	line 6: a call to set_up_inc; line 7: a call to skip_all
+perlgit/op/svleak.t	7	line 12: a require not its statement's own
+perlgit/op/switch.t	3	line 6: a call to set_up_inc
+perlgit/op/symbolcache.t	3	line 6: a call to set_up_inc
 perlgit/op/symbolcache.t	25	line 25: a write to $main::
 perlgit/op/symbolcache.t	42	line 42: a write to $main::
-perlgit/op/sysio.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/taint.t	10	line 11: a call to chdir; line 13: a call to set_up_inc
+perlgit/op/sysio.t	3	line 6: a call to set_up_inc
+perlgit/op/taint.t	10	line 13: a call to set_up_inc
 perlgit/op/taint.t	35	line 43: a require not its statement's own under if
 perlgit/op/taint.t	1679	line 1680: a require not its statement's own
 perlgit/op/taint.t	2474	line 2474: a computed glob
-perlgit/op/threads-dirh.t	5	line 6: a call to chdir; line 12: a call to skip_all_without_config; line 13: a call to skip_all_if_miniperl; line 14: a call to skip_all; line 16: a call to plan
-perlgit/op/threads.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 9: a call to skip_all_without_config; line 10: a call to skip_all_if_miniperl; line 12: a call to plan
-perlgit/op/tie_fetch_count.t	6	line 7: a call to chdir; line 9: a call to set_up_inc
-perlgit/op/tiearray.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/tiehandle.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/tiehash.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/time.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/tr.t	4	line 5: a call to chdir; line 7: a call to set_up_inc; line 8: a string eval under if
-perlgit/op/tr_latin1.t	3	line 4: a call to chdir; line 6: a call to skip_all; line 7: a call to set_up_inc
-perlgit/op/try.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
+perlgit/op/threads-dirh.t	5	line 12: a call to skip_all_without_config; line 13: a call to skip_all_if_miniperl; line 14: a call to skip_all; line 16: a call to plan
+perlgit/op/threads.t	3	line 6: a call to set_up_inc; line 9: a call to skip_all_without_config; line 10: a call to skip_all_if_miniperl; line 12: a call to plan
+perlgit/op/tie_fetch_count.t	6	line 9: a call to set_up_inc
+perlgit/op/tiearray.t	3	line 6: a call to set_up_inc
+perlgit/op/tiehandle.t	3	line 6: a call to set_up_inc
+perlgit/op/tiehash.t	3	line 6: a call to set_up_inc
+perlgit/op/time.t	3	line 6: a call to set_up_inc
+perlgit/op/tr.t	4	line 7: a call to set_up_inc; line 8: a string eval under if
+perlgit/op/tr_latin1.t	3	line 6: a call to skip_all; line 7: a call to set_up_inc
+perlgit/op/try.t	3	line 6: a call to set_up_inc
 perlgit/op/try.t	269	line 269: a write to $SIG
 perlgit/op/try.t	284	line 284: a write to $SIG
-perlgit/op/undef.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
+perlgit/op/undef.t	3	line 6: a call to set_up_inc
 perlgit/op/undef.t	125	line 125: a write to $::
-perlgit/op/universal.t	6	line 7: a call to chdir; line 9: a call to set_up_inc
-perlgit/op/unlink.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/unshift.t	3	line 4: a call to chdir
-perlgit/op/upgrade.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
-perlgit/op/utf8cache.t	4	line 5: a call to chdir; line 7: a call to set_up_inc
-perlgit/op/utf8decode.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/utf8magic.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/utfhash.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/utftaint.t	4	line 5: a call to chdir; line 7: a call to set_up_inc
-perlgit/op/vec.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/ver.t	3	line 4: a call to chdir; line 5: a write to $SIG; line 7: a call to set_up_inc
-perlgit/op/waitpid.t	5	line 6: a call to chdir; line 8: a call to set_up_inc; line 10: a string eval; line 12: a string eval
-perlgit/op/wantarray.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/warn.t	4	line 5: a call to chdir; line 7: a call to set_up_inc
-perlgit/op/while.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/write.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/op/yadayada.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/opbasic/concat.t	3	line 4: a call to chdir
+perlgit/op/universal.t	6	line 9: a call to set_up_inc
+perlgit/op/unlink.t	3	line 6: a call to set_up_inc
+perlgit/op/upgrade.t	7	line 10: a call to set_up_inc
+perlgit/op/utf8cache.t	4	line 7: a call to set_up_inc
+perlgit/op/utf8decode.t	3	line 6: a call to set_up_inc
+perlgit/op/utf8magic.t	3	line 6: a call to set_up_inc
+perlgit/op/utfhash.t	3	line 6: a call to set_up_inc
+perlgit/op/utftaint.t	4	line 7: a call to set_up_inc
+perlgit/op/vec.t	3	line 6: a call to set_up_inc
+perlgit/op/ver.t	3	line 5: a write to $SIG; line 7: a call to set_up_inc
+perlgit/op/waitpid.t	5	line 8: a call to set_up_inc; line 10: a string eval; line 12: a string eval
+perlgit/op/wantarray.t	3	line 6: a call to set_up_inc
+perlgit/op/warn.t	4	line 7: a call to set_up_inc
+perlgit/op/while.t	3	line 6: a call to set_up_inc
+perlgit/op/write.t	3	line 6: a call to set_up_inc
+perlgit/op/yadayada.t	3	line 6: a call to set_up_inc
 perlgit/opbasic/magic_phase.t	21	line 22: a call to ok
-perlgit/opbasic/qq.t	3	line 4: a call to chdir
-perlgit/perf/benchmarks.t	6	line 7: a call to chdir
-perlgit/perf/opcount.t	13	line 14: a call to chdir; line 16: a call to skip_all_if_miniperl
-perlgit/perf/optree.t	9	line 10: a call to chdir; line 12: a call to skip_all_if_miniperl
-perlgit/perf/speed.t	14	line 15: a call to chdir
-perlgit/perf/taint.t	17	line 18: a call to chdir; line 22: a call to skip_all_if_miniperl; line 23: a call to skip_all under if
+perlgit/perf/opcount.t	13	line 16: a call to skip_all_if_miniperl
+perlgit/perf/optree.t	9	line 12: a call to skip_all_if_miniperl
+perlgit/perf/taint.t	17	line 22: a call to skip_all_if_miniperl; line 23: a call to skip_all under if
 perlgit/porting/FindExt.t	3	line 6: a call to skip_all
-perlgit/porting/authors.t	4	line 5: a call to chdir; line 7: a call to set_up_inc
-perlgit/porting/bench.t	9	line 10: a call to chdir
-perlgit/porting/bincompat.t	2	line 3: a call to chdir
+perlgit/porting/authors.t	4	line 7: a call to set_up_inc
 perlgit/porting/checkcfgvar.t	24	line 26: a call to skip_all
-perlgit/porting/cpphdrcheck.t	2	line 3: a call to chdir
-perlgit/porting/customized.t	5	line 12: a call to chdir; line 15: a call to skip_all; line 16: a call to skip_all
+perlgit/porting/customized.t	5	line 15: a call to skip_all; line 16: a call to skip_all
 perlgit/porting/deprecation.t	3	line 4: a write to @INC under if
 perlgit/porting/diag.t	3	line 4: a write to @INC under if
-perlgit/porting/filenames.t	24	line 25: a call to chdir
 perlgit/porting/header_parser.t	5	line 6: a write to @INC under if
-perlgit/porting/libperl.t	38	line 39: a call to chdir
-perlgit/porting/maintainers.t	5	line 12: a call to chdir
-perlgit/porting/merge-deltas.t	2	line 3: a call to chdir
 perlgit/porting/pod_rules.t	22	line 24: a call to chdir under if
-perlgit/porting/podcheck.t	5	line 6: a call to chdir
 perlgit/porting/podcheck.t	26	line 27: a call to exit under if; line 31: a call to exit under if; line 35: a call to exit under if
-perlgit/porting/ss_dup.t	6	line 6: a call to chdir
-perlgit/porting/test_bootstrap.t	9	line 10: a call to chdir
-perlgit/porting/test_testlist.t	1	line 2: a call to chdir
-perlgit/porting/update_authors.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/re/anyof.t	15	line 16: a call to chdir; line 18: a call to set_up_inc; line 19: a call to skip_all
-perlgit/re/begin-once.t	12	line 13: a call to chdir; line 16: a call to freeze_at_begin
-perlgit/re/bigfuzzy_not_utf8.t	14	line 15: a call to chdir; line 17: a call to set_up_inc; line 18: a call to import
-perlgit/re/charset.t	4	line 5: a call to chdir; line 7: a call to set_up_inc
-perlgit/re/fold_grind_8.t	9	line 10: a call to chdir; line 12: a call to set_up_inc
-perlgit/re/fold_grind_T.t	9	line 10: a call to chdir; line 12: a call to set_up_inc
-perlgit/re/fold_grind_a.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
-perlgit/re/fold_grind_aa.t	9	line 10: a call to chdir; line 12: a call to set_up_inc
-perlgit/re/fold_grind_d.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
-perlgit/re/fold_grind_l.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
-perlgit/re/fold_grind_u.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
-perlgit/re/keep_tabs.t	4	line 5: a call to chdir
-perlgit/re/no_utf8_pm.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/re/opt.t	37	line 38: a call to chdir; line 40: a call to set_up_inc; line 41: a call to skip_all_if_miniperl
-perlgit/re/overload.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
+perlgit/porting/update_authors.t	3	line 6: a call to set_up_inc
+perlgit/re/anyof.t	15	line 18: a call to set_up_inc; line 19: a call to skip_all
+perlgit/re/begin-once.t	12	line 16: a call to freeze_at_begin
+perlgit/re/bigfuzzy_not_utf8.t	14	line 17: a call to set_up_inc; line 18: a call to import
+perlgit/re/charset.t	4	line 7: a call to set_up_inc
+perlgit/re/fold_grind_8.t	9	line 12: a call to set_up_inc
+perlgit/re/fold_grind_T.t	9	line 12: a call to set_up_inc
+perlgit/re/fold_grind_a.t	7	line 10: a call to set_up_inc
+perlgit/re/fold_grind_aa.t	9	line 12: a call to set_up_inc
+perlgit/re/fold_grind_d.t	7	line 10: a call to set_up_inc
+perlgit/re/fold_grind_l.t	7	line 10: a call to set_up_inc
+perlgit/re/fold_grind_u.t	7	line 10: a call to set_up_inc
+perlgit/re/no_utf8_pm.t	3	line 6: a call to set_up_inc
+perlgit/re/opt.t	37	line 40: a call to set_up_inc; line 41: a call to skip_all_if_miniperl
+perlgit/re/overload.t	3	line 6: a call to set_up_inc
 perlgit/re/overload.t	64	line 65: a call to overload::constant
 perlgit/re/overload.t	246	line 247: a call to overload::constant
-perlgit/re/pat.t	17	line 18: a call to chdir; line 20: a call to set_up_inc
-perlgit/re/pat_advanced.t	7	line 8: a call to chdir; line 10: a call to set_up_inc; line 12: a call to skip_all_if_miniperl
+perlgit/re/pat.t	17	line 20: a call to set_up_inc
+perlgit/re/pat_advanced.t	7	line 10: a call to set_up_inc; line 12: a call to skip_all_if_miniperl
 perlgit/re/pat_advanced.t	1031	line 1031: a write to $^H
-perlgit/re/pat_psycho.t	20	line 21: a call to chdir; line 23: a call to set_up_inc; line 24: a call to skip_all under if; line 28: a call to watchdog
-perlgit/re/pat_re_eval.t	18	line 19: a call to chdir; line 21: a call to set_up_inc
-perlgit/re/pat_rt_report.t	11	line 12: a call to chdir; line 14: a call to set_up_inc; line 15: a call to skip_all_if_miniperl
-perlgit/re/pat_special_cc.t	8	line 9: a call to chdir; line 11: a call to set_up_inc
-perlgit/re/pos.t	5	line 6: a call to chdir; line 8: a call to set_up_inc
-perlgit/re/qr-72922.t	4	line 5: a call to chdir
-perlgit/re/qr.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/re/qr_gc.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 7: a call through &
-perlgit/re/qrstack.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/re/recompile.t	13	line 14: a call to chdir; line 16: a call to set_up_inc; line 17: a call to skip_all_if_miniperl
-perlgit/re/reg_60508.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
-perlgit/re/reg_email.t	6	line 7: a call to chdir; line 9: a call to set_up_inc
-perlgit/re/reg_eval.t	7	line 8: a call to chdir
-perlgit/re/reg_eval_scope.t	5	line 6: a call to chdir; line 8: a call to set_up_inc; line 9: a string eval under if
-perlgit/re/reg_fold.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 7: a call to skip_all_if_miniperl
-perlgit/re/reg_mesg.t	5	line 6: a call to chdir; line 8: a call to set_up_inc; line 9: a string eval
+perlgit/re/pat_psycho.t	20	line 23: a call to set_up_inc; line 24: a call to skip_all under if; line 28: a call to watchdog
+perlgit/re/pat_re_eval.t	18	line 21: a call to set_up_inc
+perlgit/re/pat_rt_report.t	11	line 14: a call to set_up_inc; line 15: a call to skip_all_if_miniperl
+perlgit/re/pat_special_cc.t	8	line 11: a call to set_up_inc
+perlgit/re/pos.t	5	line 8: a call to set_up_inc
+perlgit/re/qr.t	3	line 6: a call to set_up_inc
+perlgit/re/qr_gc.t	3	line 6: a call to set_up_inc; line 7: a call through &
+perlgit/re/qrstack.t	3	line 6: a call to set_up_inc
+perlgit/re/recompile.t	13	line 16: a call to set_up_inc; line 17: a call to skip_all_if_miniperl
+perlgit/re/reg_60508.t	7	line 10: a call to set_up_inc
+perlgit/re/reg_email.t	6	line 9: a call to set_up_inc
+perlgit/re/reg_eval_scope.t	5	line 8: a call to set_up_inc; line 9: a string eval under if
+perlgit/re/reg_fold.t	3	line 6: a call to set_up_inc; line 7: a call to skip_all_if_miniperl
+perlgit/re/reg_mesg.t	5	line 8: a call to set_up_inc; line 9: a string eval
 perlgit/re/reg_mesg.t	21	line 21: a write to ${^WARNING_BITS}
-perlgit/re/reg_namedcapture.t	3	line 4: a call to chdir; line 6: a call through & under unless
-perlgit/re/reg_nc_tie.t	3	line 4: a call to chdir; line 6: a call to set_up_inc; line 7: a call to skip_all_if_miniperl
-perlgit/re/reg_nocapture.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/re/reg_pmod.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/re/reg_posixcc.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/re/regex_sets.t	8	line 9: a call to chdir; line 11: a call to set_up_inc
-perlgit/re/regexp.t	59	line 64: a call to TESTS under if; line 68: a call to chdir; line 70: a string eval under if; line 77: a require not its statement's own
-perlgit/re/regexp_unicode_prop.t	19	line 20: a call to chdir; line 22: a call to skip_all_if_miniperl
-perlgit/re/rt122747.t	8	line 9: a call to chdir; line 11: a call to set_up_inc
-perlgit/re/rxcode.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/re/script_run.t	1	line 2: a call to chdir; line 4: a call to set_up_inc
-perlgit/re/speed.t	17	line 18: a call to chdir; line 20: a call to set_up_inc
-perlgit/re/stclass_threads.t	14	line 15: a call to chdir; line 17: a call to set_up_inc
-perlgit/re/subst.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/re/subst_amp.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/run/cloexec.t	35	line 36: a call to chdir; line 39: a call to skip_all_without_config
-perlgit/run/dtrace.t	6	line 7: a call to chdir; line 11: a call to skip_all_without_config; line 15: a call to which_perl; line 17: a call to skip_all; line 20: a call to skip_all
-perlgit/run/exit.t	6	line 7: a call to chdir
-perlgit/run/fresh_perl.t	11	line 12: a call to chdir
-perlgit/run/locale.t	2	line 3: a call to chdir
+perlgit/re/reg_namedcapture.t	3	line 6: a call through & under unless
+perlgit/re/reg_nc_tie.t	3	line 6: a call to set_up_inc; line 7: a call to skip_all_if_miniperl
+perlgit/re/reg_nocapture.t	3	line 6: a call to set_up_inc
+perlgit/re/reg_pmod.t	3	line 6: a call to set_up_inc
+perlgit/re/reg_posixcc.t	3	line 6: a call to set_up_inc
+perlgit/re/regex_sets.t	8	line 11: a call to set_up_inc
+perlgit/re/regexp.t	59	line 64: a call to TESTS under if; line 70: a string eval under if; line 77: a require not its statement's own
+perlgit/re/regexp_unicode_prop.t	19	line 22: a call to skip_all_if_miniperl
+perlgit/re/rt122747.t	8	line 11: a call to set_up_inc
+perlgit/re/rxcode.t	3	line 6: a call to set_up_inc
+perlgit/re/script_run.t	1	line 4: a call to set_up_inc
+perlgit/re/speed.t	17	line 20: a call to set_up_inc
+perlgit/re/stclass_threads.t	14	line 17: a call to set_up_inc
+perlgit/re/subst.t	3	line 6: a call to set_up_inc
+perlgit/re/subst_amp.t	3	line 6: a call to set_up_inc
+perlgit/run/cloexec.t	35	line 39: a call to skip_all_without_config
+perlgit/run/dtrace.t	6	line 11: a call to skip_all_without_config; line 15: a call to which_perl; line 17: a call to skip_all; line 20: a call to skip_all
 perlgit/run/locale.t	17	line 18: a require not its statement's own; line 19: a call to skip_all under if
-perlgit/run/noswitch.t	3	line 4: a call to chdir; line 8: a call to plan
-perlgit/run/runenv.t	7	line 8: a call to chdir; line 12: a call to skip_all_without_config
-perlgit/run/runenv_hashseed.t	44	line 45: a call to chdir
-perlgit/run/runenv_randseed.t	3	line 4: a call to chdir
-perlgit/run/script.t	3	line 4: a call to chdir; line 7: a call to plan
-perlgit/run/switch-I-and-M.t	3	line 4: a call to chdir
-perlgit/run/switch0.t	3	line 4: a call to chdir
-perlgit/run/switchC.t	5	line 6: a call to chdir; line 10: a call to skip_all_without_perlio; line 11: a call to skip_all_if_miniperl
-perlgit/run/switchDx.t	2	line 3: a call to chdir; line 6: a call to skip_all_if_miniperl
-perlgit/run/switchF.t	3	line 4: a call to chdir; line 8: a call to plan
-perlgit/run/switchF2.t	3	line 4: a call to chdir
-perlgit/run/switchI.t	3	line 4: a call to chdir; line 7: a call to plan
-perlgit/run/switchM.t	3	line 4: a call to chdir
-perlgit/run/switcha.t	3	line 4: a call to chdir; line 8: a call to plan
-perlgit/run/switchd-78586.t	3	line 5: a call to chdir
-perlgit/run/switchd.t	3	line 4: a call to chdir
-perlgit/run/switches.t	7	line 8: a call to chdir
-perlgit/run/switchn.t	3	line 4: a call to chdir; line 8: a call to plan
-perlgit/run/switcht.t	3	line 4: a call to chdir
-perlgit/run/switchx.t	3	line 4: a call to chdir
-perlgit/run/todo.t	92	line 93: a call to chdir; line 95: a call to set_up_inc
-perlgit/test_pl/_num_to_alpha.t	3	line 4: a call to chdir
-perlgit/test_pl/can_isa_ok.t	8	line 9: a call to chdir
-perlgit/test_pl/display.t	1	line 2: a call to chdir
-perlgit/test_pl/examples.t	5	line 6: a call to chdir; line 8: a call to set_up_inc
-perlgit/test_pl/plan_skip_all.t	5	line 6: a call to chdir
-perlgit/test_pl/tempfile.t	3	line 4: a call to chdir
-perlgit/uni/attrs.t	5	line 6: a call to chdir; line 8: a call to set_up_inc; line 9: a call to skip_all_if_miniperl
-perlgit/uni/bless.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/uni/caller.t	4	line 5: a call to chdir; line 7: a call to set_up_inc
-perlgit/uni/chomp.t	3	line 4: a call to chdir; line 6: a call to skip_all_without_perlio
-perlgit/uni/class.t	1	line 2: a call to chdir; line 4: a call to set_up_inc; line 5: a call to skip_all_without_unicode_tables
-perlgit/uni/eval.t	5	line 6: a call to chdir
-perlgit/uni/fold.t	7	line 8: a call to chdir; line 10: a call to set_up_inc; line 11: a call to skip_all_without_unicode_tables; line 12: a call to skip_all_if_miniperl
-perlgit/uni/goto.t	3	line 4: a call to chdir
-perlgit/uni/greek.t	3	line 4: a call to chdir; line 6: a call to skip_all
-perlgit/uni/gv.t	7	line 8: a call to chdir; line 10: a call to set_up_inc; line 11: a call to skip_all_without_unicode_tables
-perlgit/uni/labels.t	5	line 6: a call to chdir; line 8: a call to set_up_inc; line 9: a call to skip_all_without_unicode_tables
-perlgit/uni/latin2.t	3	line 4: a call to chdir; line 6: a call to skip_all
-perlgit/uni/lex_utf8.t	5	line 8: a call to chdir; line 10: a call to set_up_inc; line 12: a call to skip_all; line 13: a call to skip_all_without_unicode_tables
-perlgit/uni/lower.t	1	line 2: a call to chdir; line 3: a call through & under unless
-perlgit/uni/method.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
-perlgit/uni/opcroak.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
-perlgit/uni/overload.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/uni/package.t	5	line 6: a call to chdir
-perlgit/uni/parser.t	6	line 7: a call to chdir; line 10: a call to skip_all_without_unicode_tables
-perlgit/uni/readline.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/uni/select.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
-perlgit/uni/sprintf.t	3	line 4: a call to chdir; line 6: a call to set_up_inc
-perlgit/uni/stash.t	7	line 8: a call to chdir; line 10: a call to set_up_inc
-perlgit/uni/tie.t	3	line 4: a call to chdir
-perlgit/uni/title.t	1	line 2: a call to chdir; line 3: a call through & under unless
-perlgit/uni/tr_utf8.t	6	line 7: a call to chdir; line 9: a call to skip_all_without_perlio
-perlgit/uni/universal.t	6	line 7: a call to chdir; line 10: a call to set_up_inc
-perlgit/uni/upper.t	1	line 2: a call to chdir; line 3: a call through & under unless
-perlgit/uni/variables.t	6	line 7: a call to chdir; line 9: a call to skip_all_without_unicode_tables
-perlgit/uni/write.t	4	line 5: a call to chdir; line 7: a call to skip_all_without_perlio
-perlgit/win32/crypt.t	3	line 4: a call to chdir; line 7: a string eval; line 8: a call to is_miniperl
-perlgit/win32/fs.t	3	line 4: a call to chdir; line 7: a string eval; line 8: a call to is_miniperl
-perlgit/win32/popen.t	3	line 4: a call to chdir; line 8: a call to skip_all; line 10: a string eval; line 11: a call to is_miniperl
-perlgit/win32/runenv.t	8	line 9: a call to chdir; line 13: a call to Win32::GetOSVersion
-perlgit/win32/seekdir.t	3	line 4: a call to chdir
-perlgit/win32/signal.t	4	line 5: a call to chdir
+perlgit/run/noswitch.t	3	line 8: a call to plan
+perlgit/run/runenv.t	7	line 12: a call to skip_all_without_config
+perlgit/run/script.t	3	line 7: a call to plan
+perlgit/run/switchC.t	5	line 10: a call to skip_all_without_perlio; line 11: a call to skip_all_if_miniperl
+perlgit/run/switchDx.t	2	line 6: a call to skip_all_if_miniperl
+perlgit/run/switchF.t	3	line 8: a call to plan
+perlgit/run/switchI.t	3	line 7: a call to plan
+perlgit/run/switcha.t	3	line 8: a call to plan
+perlgit/run/switchn.t	3	line 8: a call to plan
+perlgit/run/todo.t	92	line 95: a call to set_up_inc
+perlgit/test_pl/examples.t	5	line 8: a call to set_up_inc
+perlgit/uni/attrs.t	5	line 8: a call to set_up_inc; line 9: a call to skip_all_if_miniperl
+perlgit/uni/bless.t	3	line 6: a call to set_up_inc
+perlgit/uni/caller.t	4	line 7: a call to set_up_inc
+perlgit/uni/chomp.t	3	line 6: a call to skip_all_without_perlio
+perlgit/uni/class.t	1	line 4: a call to set_up_inc; line 5: a call to skip_all_without_unicode_tables
+perlgit/uni/fold.t	7	line 10: a call to set_up_inc; line 11: a call to skip_all_without_unicode_tables; line 12: a call to skip_all_if_miniperl
+perlgit/uni/greek.t	3	line 6: a call to skip_all
+perlgit/uni/gv.t	7	line 10: a call to set_up_inc; line 11: a call to skip_all_without_unicode_tables
+perlgit/uni/labels.t	5	line 8: a call to set_up_inc; line 9: a call to skip_all_without_unicode_tables
+perlgit/uni/latin2.t	3	line 6: a call to skip_all
+perlgit/uni/lex_utf8.t	5	line 10: a call to set_up_inc; line 12: a call to skip_all; line 13: a call to skip_all_without_unicode_tables
+perlgit/uni/lower.t	1	line 3: a call through & under unless
+perlgit/uni/method.t	7	line 10: a call to set_up_inc
+perlgit/uni/opcroak.t	7	line 10: a call to set_up_inc
+perlgit/uni/overload.t	3	line 6: a call to set_up_inc
+perlgit/uni/parser.t	6	line 10: a call to skip_all_without_unicode_tables
+perlgit/uni/readline.t	3	line 6: a call to set_up_inc
+perlgit/uni/select.t	7	line 10: a call to set_up_inc
+perlgit/uni/sprintf.t	3	line 6: a call to set_up_inc
+perlgit/uni/stash.t	7	line 10: a call to set_up_inc
+perlgit/uni/title.t	1	line 3: a call through & under unless
+perlgit/uni/tr_utf8.t	6	line 9: a call to skip_all_without_perlio
+perlgit/uni/universal.t	6	line 10: a call to set_up_inc
+perlgit/uni/upper.t	1	line 3: a call through & under unless
+perlgit/uni/variables.t	6	line 9: a call to skip_all_without_unicode_tables
+perlgit/uni/write.t	4	line 7: a call to skip_all_without_perlio
+perlgit/win32/crypt.t	3	line 7: a string eval; line 8: a call to is_miniperl
+perlgit/win32/fs.t	3	line 7: a string eval; line 8: a call to is_miniperl
+perlgit/win32/popen.t	3	line 8: a call to skip_all; line 10: a string eval; line 11: a call to is_miniperl
+perlgit/win32/runenv.t	8	line 13: a call to Win32::GetOSVersion
 perlgit/win32/signal.t	12	line 13: a call to skip_all under unless
-perlgit/win32/stat.t	3	line 4: a call to chdir
-perlgit/win32/symlink.t	3	line 4: a call to chdir
-perlgit/win32/system.t	3	line 4: a call to chdir
 perlgit/win32/system.t	13	line 14: a call to skip_all under unless

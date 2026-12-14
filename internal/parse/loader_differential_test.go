@@ -114,7 +114,19 @@ func runLoaderDifferential() loaderRun {
 				want = moduleFacts(rd)
 			}
 			got := facts{}
-			c, reason, ok := load.ModuleFacts(m.name, m.dirs...)
+			cwd := ""
+			if strings.HasPrefix(m.name, "./") || strings.HasPrefix(m.name, "../") {
+				// the differential compares what each reads of one file: a ./ file is read from the directory RD found
+				// it in, since RD resolves it through dirs where perl, and the loader, resolve it against the working
+				// directory (TestLoaderDotPathsFromWorkingDirectory)
+				for _, d := range m.dirs {
+					if _, err := os.Stat(filepath.Join(d, m.name)); err == nil {
+						cwd = d
+						break
+					}
+				}
+			}
+			c, reason, ok := load.ModuleFacts(m.name, load.INC{Include: m.dirs, Cwd: cwd})
 			if ok {
 				got = loaderFacts(c)
 			} else {

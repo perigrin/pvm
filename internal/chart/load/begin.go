@@ -6,6 +6,8 @@ package load
 import (
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -128,6 +130,8 @@ const (
 	popEffect                           // pop @INC
 	setIncEffect                        // @INC = LIST
 	noLibEffect                         // no lib LIST
+	chdirEffect                         // chdir 'DIR' [if -d 'PATH'], or one not computed (why)
+	guardEffect                         // if (-d 'PATH') { ... }: inner, where the file test holds
 )
 
 // effect is one statement's effect: the file a require reads or a %INC write names, the class and list an import gives
@@ -148,6 +152,10 @@ type effect struct {
 	pkg          string
 	end          int    // the byte its statement ends at, for a loaded file's top level
 	version      string // a load's version, which perl checks by calling the class's VERSION
+	// a chdir's guard: a file test ("-d", "-e" or "-f") on testPath, unless negating it; "" for none
+	test, testPath string
+	unless         bool
+	inner          []effect // a guard's block's effects
 }
 
 // anonSub is a glob assignment's target where it is `sub {...}`, a sub with no prototype.
@@ -510,6 +518,10 @@ func (sr *stmtReader) read(n int32, begin bool) (effects []effect, skip []string
 		}
 		if why != "" {
 			skip = append(skip, why)
+			if sr.r.callsChdir(int(fo.Nodes[m].From), int(fo.Nodes[m].To)) {
+				// a chdir not computed leaves the working directory unknown
+				effects = append(effects, effect{kind: chdirEffect, why: why})
+			}
 		}
 		if e != nil {
 			effects = append(effects, *e)
@@ -588,6 +600,11 @@ func (sr *stmtReader) statement(m int32, begin bool) (e *effect, why string, inn
 		"bare_statement_format", "bare_statement_yadayada":
 		// a sub's body does not run, a BEGIN block is read as its own, a use is the scanner's, a class's :isa a load
 		return nil, "", -1
+	}
+	if kind == "bare_statement_if" || kind == "bare_statement_unless" {
+		if e, why, ok := sr.guarded(from, to, child, begin); ok {
+			return e, why, -1
+		}
 	}
 	if why := r.unreadDefinition(from, to, begin); why != "" {
 		return nil, "line " + line + ": " + why + " under " + r.text(from), -1
@@ -709,7 +726,7 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 			}
 			switch {
 			case isRequiredPath(it.str):
-				return &effect{kind: requireEffect, path: it.str, end: end}, "", -1
+				return &effect{kind: requireEffect, path: it.str, method: head, end: end}, "", -1
 			case head == "require" && strings.HasSuffix(it.str, ".pm") && !strings.HasPrefix(it.str, "/") && !strings.HasPrefix(it.str, "."):
 				// require "Foo/Bar.pm" loads the Foo::Bar module, as require Foo::Bar does; a do FILE of one runs it
 				// anew and returns undef where it finds none, so it is not read
@@ -817,6 +834,11 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 		// with the class feature in force, a declaration: a forest not narrowed to it also reads a call to a sub of
 		// that name, which perl does not
 		return nil, "", -1
+	case head == "chdir":
+		if e := sr.chdir(from, to, end); e != nil {
+			return e, "", -1
+		}
+		return nil, at("a chdir the loader does not compute"), -1
 	case !begin && sr.exportList(from, to):
 		// a module's export lists and @ISA at its top level, which readForest reads
 		return nil, "", -1
@@ -833,6 +855,132 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 		return nil, at(why), -1
 	}
 	return nil, "", -1
+}
+
+// chdir reads `chdir DIR`, `chdir(DIR)` or `chdir DIR or die ...` over tokens from to to, DIR a literal string, under
+// no modifier or `if` or `unless` a file test on a literal: perl 5.42.0's t/ preamble, `chdir 't' if -d 't'`. nil for
+// any other.
+func (sr *stmtReader) chdir(from, to, end int) *effect {
+	r := sr.r
+	literal := func(ts []tok) (string, bool) {
+		if len(ts) == 3 && ts[0].text == "(" && ts[2].text == ")" {
+			ts = ts[1:2]
+		}
+		if len(ts) != 1 || ts[0].kind != lexer.Quote {
+			return "", false
+		}
+		it := quoteItem(ts[0].text)
+		return it.str, it.kind == str && !(ts[0].text[0] == '"' && strings.ContainsAny(it.str, "$@"))
+	}
+	rest := r.toks(from+1, to)
+	e := &effect{kind: chdirEffect, end: end}
+	if i := slices.IndexFunc(rest, func(t tok) bool { return t.text == "if" || t.text == "unless" }); i >= 0 {
+		guard := rest[i+1:]
+		if len(guard) < 2 || guard[0].text != "-d" && guard[0].text != "-e" && guard[0].text != "-f" {
+			return nil
+		}
+		p, ok := literal(guard[1:])
+		if !ok {
+			return nil
+		}
+		e.test, e.testPath, e.unless, rest = guard[0].text, p, rest[i].text == "unless", rest[:i]
+	} else if i := slices.IndexFunc(rest, func(t tok) bool { return t.text == "or" || t.text == "||" }); i >= 0 {
+		// `or die ...` runs only where the chdir fails
+		if r.quiet(from+2+i, to) != "" {
+			return nil
+		}
+		rest = rest[:i]
+	}
+	p, ok := literal(rest)
+	if !ok {
+		return nil
+	}
+	e.path = p
+	return e
+}
+
+// guarded reads `if (-X 'PATH') { ... }` or `unless`, with no elsif or else, over tokens from to to, X d, e or f:
+// its block's effects, applied where the file test holds as perl evaluates it then, and why any were not read. ok is
+// false for any other if or unless. perl 5.42.0's t/mro preamble is `unless (-d 'blib') { chdir 't' if -d 't'; }`.
+func (sr *stmtReader) guarded(from, to int, n int32, begin bool) (e *effect, why string, ok bool) {
+	r := sr.r
+	if r.text(from+1) != "(" || r.text(from+2) != "-d" && r.text(from+2) != "-e" && r.text(from+2) != "-f" {
+		return nil, "", false
+	}
+	shut := closer(r, from+1)
+	if shut != from+4 || r.tok(from+3).Kind != lexer.Quote || r.text(shut+1) != "{" || closer(r, shut+1) != to-1 {
+		return nil, "", false
+	}
+	it := quoteItem(r.text(from + 3))
+	if it.kind != str || r.text(from + 3)[0] == '"' && strings.ContainsAny(it.str, "$@") {
+		return nil, "", false
+	}
+	effects, skip := sr.read(n, begin)
+	return &effect{kind: guardEffect, test: r.text(from + 2), testPath: it.str, unless: r.text(from) == "unless", inner: effects}, strings.Join(skip, "; "), true
+}
+
+// callsChdir is whether tokens from to to call chdir.
+func (r *forestReader) callsChdir(from, to int) bool {
+	for k := from; k < to; k++ {
+		if r.text(k) == "chdir" && r.tok(k).Kind == lexer.Word && r.text(k-1) != "->" && r.text(k+1) != "=>" {
+			return true
+		}
+	}
+	return false
+}
+
+// chdir applies a compile-time chdir as perl's does: where its guard holds, the working directory moves to the
+// directory named, relative to it, if that is a directory; one not computed leaves it unknown.
+func (s *session) chdir(e effect) {
+	switch {
+	case e.why != "":
+		if s.cwdUnknown == "" {
+			s.cwdUnknown = e.why
+		}
+		return
+	case s.cwdUnknown != "" || !s.holds(e):
+		return
+	}
+	if fi, err := os.Stat(s.at(e.path)); err == nil && fi.IsDir() {
+		s.cwd = s.at(e.path)
+	}
+}
+
+// at is path against the working directory.
+func (s *session) at(path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(s.cwd, path)
+}
+
+// holds is whether an effect's guard holds, its file test answered against the filesystem as perl answers it from the
+// working directory now; true for no guard, false where that directory is not known.
+func (s *session) holds(e effect) bool {
+	if e.test == "" {
+		return true
+	}
+	if s.cwdUnknown != "" {
+		return false
+	}
+	fi, err := os.Stat(s.at(e.testPath))
+	holds := err == nil && (e.test == "-e" || e.test == "-d" && fi.IsDir() || e.test == "-f" && fi.Mode().IsRegular())
+	return holds != e.unless
+}
+
+// next takes the first of work, a guard's block's effects put in its place where it holds, answered once the effects
+// before it have applied; ok is false once none is left.
+func (s *session) next(work *[]effect) (e effect, ok bool) {
+	for len(*work) > 0 {
+		e, *work = (*work)[0], (*work)[1:]
+		if e.kind != guardEffect {
+			return e, true
+		}
+		if s.holds(e) {
+			*work = append(slices.Clone(e.inner), *work...)
+		}
+	}
+	return effect{}, false
 }
 
 // incEdits are the words that edit @INC as a statement's head, by the effect each is.
@@ -1208,11 +1356,15 @@ func (s *session) imports(f *file, st *statements, module string) *fileScope {
 // begin applies one BEGIN block's effects at its end, in the package in force there; a block not read in full is
 // unread from its end.
 func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module string) {
-	for _, e := range blk.effects {
+	work := blk.effects
+	for e, ok := s.next(&work); ok; e, ok = s.next(&work) {
 		switch e.kind {
 		case requireEffect:
 			n, u := len(sc.decls), len(sc.unread)
-			s.require(sc, e.path, blk.end, blk.pkg)
+			s.require(sc, e.path, e.method, blk.end, blk.pkg)
+			if s.res.Error != nil {
+				return
+			}
 			if module != "" {
 				// what a required file defines is the module's own, and what it leaves unread leaves the module dynamic
 				e := s.read[module]
@@ -1263,6 +1415,8 @@ func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module st
 			}
 		case globEffect:
 			s.glob(sc, st, e, blk)
+		case chdirEffect:
+			s.chdir(e)
 		}
 	}
 	if len(blk.skip) > 0 {
@@ -1286,13 +1440,21 @@ func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module st
 // require declares what a required `.pl` file defines, into the package in force at pos: each sub with its prototype
 // and each glob it assigns, prototype unknown. A file not read is unread with the reason; one still compiling, as
 // perl's %INC answers it, gives nothing.
-func (s *session) require(sc *fileScope, path string, pos int, pkg string) {
+func (s *session) require(sc *fileScope, path, method string, pos int, pkg string) {
 	unread := func(name, reason string) {
 		sc.unread = append(sc.unread, Unread{Module: path, Name: name, Pos: pos, Package: pkg, Reason: reason})
+	}
+	if dotPath(path) && s.cwdUnknown != "" {
+		unread("", "the working directory is not known: "+s.cwdUnknown)
+		return
 	}
 	e := s.module(path)
 	switch {
 	case e.compiling != nil:
+		return
+	case e.facts == nil && e.reason == notFound && dotPath(path) && method == "require" && s.nested == 0:
+		// perl searches no @INC for it, so a file not found is its compile error, as a module not located is
+		s.res.Error = &CompileError{Module: path, Pos: pos, Message: "Can't locate " + path}
 		return
 	case e.facts == nil:
 		unread("", e.reason)
@@ -1500,10 +1662,11 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 		facts.Dynamic = true
 	}
 	sc := &fileScope{}
-	for _, eff := range st.top {
+	work := st.top
+	for eff, ok := s.next(&work); ok; eff, ok = s.next(&work) {
 		switch eff.kind {
 		case requireEffect:
-			s.require(sc, eff.path, eff.end, pkg)
+			s.require(sc, eff.path, eff.method, eff.end, pkg)
 		case importEffect:
 			s.use(sc, use{module: eff.class, list: eff.list, listGiven: eff.listGiven, method: eff.method, end: eff.end, pkg: pkg, top: true})
 		case loadEffect:
@@ -1517,6 +1680,8 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 				s.define(ds, m, use{module: eff.class, end: eff.end, pkg: pkg}, false)
 				sc.defined, sc.defGaps = append(sc.defined, ds.defined...), append(sc.defGaps, ds.defGaps...)
 			}
+		case chdirEffect:
+			s.chdir(eff)
 		case libEffect, pushEffect, shiftEffect, popEffect, setIncEffect:
 			where := pkg + "'s top level: an @INC edit"
 			switch {
@@ -1545,10 +1710,11 @@ func (st *statements) declaredAfter(d Decl) bool {
 	return slices.ContainsFunc(st.subs, func(sub fileSub) bool { return sub.name == name && sub.at > d.Pos })
 }
 
-// hasEffectHead is whether the statement at token k begins as one with an effect does: `require`, `CLASS->import`,
-// `*name =`, `$INC{...}` or `unshift`.
+// hasEffectHead is whether the statement at token k begins as one with an effect does: `require`, `do`, `chdir`,
+// `CLASS->import`, `*name =`, `$INC{...}`, an @INC edit, or an `if` or `unless` whose block a file test guards.
 func (r *forestReader) hasEffectHead(k int) bool {
-	return r.text(k) == "require" || r.text(k) == "do" || r.text(k) == "*" || incEdits[r.text(k)] != 0 || r.text(k) == "@INC" ||
+	return r.text(k) == "require" || r.text(k) == "do" || r.text(k) == "chdir" || r.text(k) == "*" ||
+		(r.text(k) == "if" || r.text(k) == "unless") && r.text(k+1) == "(" || incEdits[r.text(k)] != 0 || r.text(k) == "@INC" ||
 		r.text(k) == "$INC" && r.text(k+1) == "{" ||
 		r.tok(k).Kind == lexer.Word && r.text(k+1) == "->" && importMethods[r.text(k+2)] != ""
 }

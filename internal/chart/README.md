@@ -300,8 +300,12 @@ perl's default. On 5.42.0, `PERL5LIB=/p5 perl -I/i -e 'use lib "/u"; BEGIN {
 unshift @INC, "/s" } print "@INC"'` prints `/s /u /i /p5` before the
 defaults. Neither the file's own directory nor `.` is searched (perl has not
 since 5.26), nor a project `lib` the invocation does not name. `LoadINC` takes
-the invocation's parts; `Load(dirs...)` passes `dirs` as `-I` with no perl
-resolved.
+the invocation's parts and its working directory (`INC.Cwd`, this process's
+where empty); `Load(dirs...)` passes `dirs` as `-I` with no perl resolved. A
+file named `./...` or `../...` is never searched for on `@INC`: perl reads it
+against its working directory, as it does a relative `@INC` entry. On 5.42.0,
+from `w` with `w/t/test.pl`, `perl -It -e 'BEGIN { require "./test.pl" }'`
+dies `Can't locate ./test.pl`.
 
 A module is located when the file has already put it in `%INC` at compile
 time (a literal `$INC{'M.pm'} = ...` in a `BEGIN` block before the `use`), its
@@ -316,9 +320,12 @@ same-file package's facts too.
 A module not located is perl's compile error at the `use`, `Can't locate
 Foo/Bar.pm in @INC (you may need to install the Foo::Bar module) (@INC
 entries checked: ...)` in 5.42.0's wording, only when the loader knows the
-whole `@INC`: a perl was resolved, and no `use lib` or `unshift @INC`
+whole `@INC`: a perl was resolved, or a list assigned to `@INC` has replaced
+the default the loader does not know, and no `use lib` or `unshift @INC`
 argument is computed, no code reference is on `@INC` and no `%INC` write has a
-computed key. The file is then refused (`Result.Error`), loading stops there,
+computed key. A `require` of a `./` or `../` file the working directory does
+not hold is perl's `Can't locate ./FILE` there too; a `do` of one is no
+error. The file is then refused (`Result.Error`), loading stops there,
 and that is the file's only diagnostic. Otherwise a module not located is a
 loader gap, recorded unread with its reason.
 
@@ -381,8 +388,16 @@ each statement is one of three things.
     @INC` and `pop @INC` removing the first or last entry, and `@INC =
     (LIST)` replacing it. On 5.42.0, `perl -I/a -I/b -e 'BEGIN { shift @INC;
     push @INC, "/z" } no lib "/b"; print "@INC"'` prints the defaults and
-    then `/z`. An entry not computed, or an edit reaching an entry of a
-    default the loader does not know, leaves `@INC` unknown.
+    then `/z`. With no perl resolved the default's entries are unknown but
+    still edited as perl edits them: on 5.42.0, `perl -Ia -e 'BEGIN { shift
+    @INC } use IM;'` dies Can't locate with `a` gone, and here `IM` is a gap,
+    never read from `a`. An entry not computed leaves `@INC` unknown.
+  - `chdir 'DIR'`, `chdir('DIR')` or `chdir 'DIR' or die ...`, under no
+    modifier or `if`/`unless` a `-d`, `-e` or `-f` test on a literal, which
+    moves the working directory against the filesystem as perl's does: perl's
+    own `t/` preamble, `chdir 't' if -d 't'`. Any other `chdir` is an unknown
+    write that leaves the working directory unknown, so a `./` or `../`
+    `require` or `do` after it is a gap.
   - A module's export lists and `@ISA` assigned at its top level.
   - `use parent LIST` and `use base LIST`, which load each literal base as
     `require` does, `-norequire` loading none.

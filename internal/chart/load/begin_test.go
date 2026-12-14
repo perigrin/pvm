@@ -36,7 +36,7 @@ func endOf(t *testing.T, src, s string) int {
 func TestLoaderBeginRequireAppliesAtBlockEnd(t *testing.T) {
 	dir := modules(t, map[string]string{"t.pl": helper})
 	src := "package P;\nfoo(1);\nBEGIN { require './t.pl' }\nfoo(2);\n"
-	res := Load([]byte(src), dir)
+	res := LoadINC([]byte(src), inDir(dir))
 	wantProto(t, res, "foo", "")
 	wantProto(t, res, "bar", "($)")
 	end := endOf(t, src, "BEGIN { require './t.pl' }")
@@ -56,7 +56,7 @@ func TestLoaderBeginRequireAppliesAtBlockEnd(t *testing.T) {
 func TestLoaderBeginRequireNotBeforeBlockEnd(t *testing.T) {
 	dir := modules(t, map[string]string{"t.pl": helper})
 	src := "foo(1);\nBEGIN { foo(2); require './t.pl'; foo(3) }\nfoo(4);\n"
-	res := Load([]byte(src), dir)
+	res := LoadINC([]byte(src), inDir(dir))
 	d := only(t, res, "foo")
 	for _, call := range []string{"foo(1)", "foo(2)", "foo(3)"} {
 		if at := strings.Index(src, call); d.Pos <= at {
@@ -118,13 +118,14 @@ func TestLoaderGuardedBeginRequireIsUnknown(t *testing.T) {
 	}
 }
 
-// TestLoaderBeginRequireMissingFileUnread: a BEGIN block's require of a file not found is unread with the reason,
-// never a name with no prototype. (perl 5.42.0 dies at `Can't locate`; the loader's search is not perl's @INC.)
+// TestLoaderBeginRequireMissingFileUnread: a BEGIN block's require of a file not found on @INC is unread with the
+// reason, never a name with no prototype. (A ./ file not found in the working directory is perl's Can't locate,
+// TestLoaderDotPathsFromWorkingDirectory's.)
 func TestLoaderBeginRequireMissingFileUnread(t *testing.T) {
-	res := Load([]byte("BEGIN { require './nope.pl' }\nfoo(1);\n"), t.TempDir())
-	u := unread(res, "./nope.pl")
+	res := Load([]byte("BEGIN { require 'nope.pl' }\nfoo(1);\n"), t.TempDir())
+	u := unread(res, "nope.pl")
 	if len(res.Decls) != 0 || len(u) != 1 || u[0].Name != "" || u[0].Reason != notFound {
-		t.Errorf("decls %+v, unread %+v; want ./nope.pl unread, not found", res.Decls, res.Unread)
+		t.Errorf("decls %+v, unread %+v; want nope.pl unread, not found", res.Decls, res.Unread)
 	}
 	if len(res.Skipped) != 0 {
 		t.Errorf("skipped %+v; the block was read, its file not found", res.Skipped)
@@ -179,14 +180,14 @@ func TestLoaderSplitsBuildAndLoad(t *testing.T) {
 	if refused.Forest != nil || refused.Refusal.Reason == "" {
 		t.Fatalf("the refused file: forest %v, refusal %+v; want no forest and a refusal", refused.Forest != nil, refused.Refusal)
 	}
-	if res := refused.Load(dir); len(res.Loaded) != 0 || len(res.Decls) != 0 || len(res.Unread) != 0 {
+	if res := refused.LoadINC(inDir(dir)); len(res.Loaded) != 0 || len(res.Decls) != 0 || len(res.Unread) != 0 {
 		t.Errorf("a refused file: loaded %v, decls %+v, unread %+v; want nothing loaded", res.Loaded, res.Decls, res.Unread)
 	}
 	b := Build([]byte("use Mod;\nBEGIN { if ($x) { $y = 1 } require './t.pl' }\nsub BEGIN { require './t.pl' }\n"))
 	if b.Forest == nil {
 		t.Fatalf("refused: %+v", b.Refusal)
 	}
-	res := b.Load(dir)
+	res := b.LoadINC(inDir(dir))
 	wantProto(t, res, "one", "($)")
 	if ds := decls(res, "bar"); len(ds) != 2 {
 		t.Errorf("bar: %+v, want one from each BEGIN block", ds)
@@ -276,7 +277,7 @@ func TestLoaderLoadedModuleTopLevelRequireApplies(t *testing.T) {
 		"t.pl": helper,
 		"M.pm": "package M;\nuse Exporter 'import';\nour @EXPORT = qw(foo bar first);\nrequire './t.pl';\nrequire List::Util;\nList::Util->import('first');\n1;\n",
 	})
-	res := Load([]byte("use M;\n"), dir)
+	res := LoadINC([]byte("use M;\n"), inDir(dir))
 	wantProto(t, res, "foo", "")
 	wantProto(t, res, "bar", "($)")
 	wantProto(t, res, "first", "(&@)")
@@ -409,7 +410,7 @@ func TestLoaderModuleBeginUnreadMakesItDynamic(t *testing.T) {
 			"d.pl": "sub foo ($) { 1 }\n*{\"main::\" . \"x\"} = sub { 1 };\n1;\n",
 			"R.pm": head + body + "1;\n",
 		})
-		if f, reason, ok := ModuleFacts("R", dir); !ok || !f.Dynamic {
+		if f, reason, ok := ModuleFacts("R", inDir(dir)); !ok || !f.Dynamic {
 			t.Errorf("%s: facts %+v (%q, %v); want R dynamic", name, f, reason, ok)
 		}
 	}
@@ -432,10 +433,10 @@ func TestLoaderModuleOwnSubAfterBeginRequireKeepsItsPrototype(t *testing.T) {
 		"Q5.pm": "package Q5;\nBEGIN { require './t.pl' }\npackage Other;\nsub bar ($$) { 1 }\npackage Q5;\n" + tail,
 		"Q7.pm": "package Q7;\nrequire './t.pl';\nsub bar ($$) { 1 }\n" + tail,
 	})
-	wantProto(t, Load([]byte("use Q;\n"), dir), "bar", "($$)")
-	wantProto(t, Load([]byte("use Q2;\n"), dir), "bar", "($)")
-	wantProto(t, Load([]byte("use Q5;\n"), dir), "bar", "($)")
-	wantProto(t, Load([]byte("use Q7;\n"), dir), "bar", "($)")
+	wantProto(t, LoadINC([]byte("use Q;\n"), inDir(dir)), "bar", "($$)")
+	wantProto(t, LoadINC([]byte("use Q2;\n"), inDir(dir)), "bar", "($)")
+	wantProto(t, LoadINC([]byte("use Q5;\n"), inDir(dir)), "bar", "($)")
+	wantProto(t, LoadINC([]byte("use Q7;\n"), inDir(dir)), "bar", "($)")
 }
 
 // TestLoaderUseIfStatic: use if's condition `$] OP NUMBER` is evaluated against the resolved perl's `$]`, a numeric
@@ -542,7 +543,7 @@ func TestLoaderNoModuleUnimports(t *testing.T) {
 // } $y = foo 1, 2;'`, t.pl declaring `sub foo ($)`, reads `(($y = &foo(1)), '???')`.
 func TestLoaderCompileTimeRequireAndDo(t *testing.T) {
 	dir := modules(t, map[string]string{"t.pl": helper, "Foo/Bar.pm": "package Foo::Bar;\nsub fb ($) { 1 }\n1;\n"})
-	res := Load([]byte("BEGIN { require 'Foo/Bar.pm'; do './t.pl'; }\n"), dir)
+	res := LoadINC([]byte("BEGIN { require 'Foo/Bar.pm'; do './t.pl'; }\n"), inDir(dir))
 	if !slices.Contains(res.Loaded, "Foo::Bar") || len(definedAs(res, "Foo::Bar::fb")) != 1 {
 		t.Errorf("loaded %v, defined %+v; want Foo::Bar loaded and Foo::Bar::fb defined", res.Loaded, definedAs(res, "Foo::Bar::fb"))
 	}

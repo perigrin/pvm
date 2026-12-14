@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -15,6 +16,9 @@ import (
 func exporter(name string) string {
 	return fmt.Sprintf("package M;\nuse Exporter 'import';\nour @EXPORT = qw(%s);\nsub %s { 1 }\n1;\n", name, name)
 }
+
+// inDir is dirs as -I from the working directory dir, no perl resolved: perl run as `perl -I. ...` from dir.
+func inDir(dir string) INC { return INC{Include: []string{dir}, Cwd: dir} }
 
 // known is an @INC known whole: dirs as the resolved perl's default and nothing else.
 func known(dirs ...string) INC { return INC{Default: dirs, Known: true} }
@@ -414,5 +418,90 @@ func TestLoaderUnknownINCWriteSuspendsCantLocate(t *testing.T) {
 		if res.Error != nil || !gap {
 			t.Errorf("%q: error %+v, unread %+v; want a gap at the use and no Can't locate", src, res.Error, res.Unread)
 		}
+	}
+}
+
+// TestLoaderINCEditsWithoutPerl: with no perl resolved, @INC is still edited as perl edits it; only the default's
+// entries are unknown. perl 5.42.0, IM.pm in a: `perl -Ia -e 'BEGIN { @INC = ("/nonexistent") } use IM;'` dies Can't
+// locate IM.pm (@INC entries checked: /nonexistent), and so do `BEGIN { shift @INC } use IM;` and `no lib "a"; use
+// IM;`, whose @INC is then the default alone. That default is not known here, so the last two are gaps, never IM read
+// from a.
+func TestLoaderINCEditsWithoutPerl(t *testing.T) {
+	a, b := modules(t, map[string]string{"IM.pm": exporter("ima")}), modules(t, map[string]string{"IM.pm": exporter("imb")})
+	inc := INC{Include: []string{a}}
+	res := LoadINC([]byte("BEGIN { @INC = ('/nonexistent') }\nuse IM;\n"), inc)
+	if res.Error == nil || res.Error.Module != "IM" || !strings.Contains(res.Error.Message, "(@INC entries checked: /nonexistent)") {
+		t.Errorf("@INC = LIST: error %+v; want Can't locate IM.pm checking /nonexistent", res.Error)
+	}
+	if res := LoadINC([]byte("BEGIN { @INC = ('"+b+"') }\nuse IM;\n"), inc); len(decls(res, "imb")) != 1 || len(decls(res, "ima")) != 0 {
+		t.Errorf("@INC = (b): decls %+v, error %+v; want IM read from b", res.Decls, res.Error)
+	}
+	for _, src := range []string{"BEGIN { shift @INC }\nuse IM;\n", "no lib '" + a + "';\nuse IM;\n"} {
+		res := LoadINC([]byte(src), inc)
+		if res.Error != nil || len(res.Decls) != 0 || !slices.ContainsFunc(unread(res, "IM"), func(u Unread) bool { return strings.Contains(u.Reason, notFound) }) {
+			t.Errorf("%q: decls %+v, unread %+v, error %+v; want IM not found, a gap", src, res.Decls, res.Unread, res.Error)
+		}
+	}
+}
+
+// TestLoaderDotPathsFromWorkingDirectory: perl resolves a require, do or @INC entry beginning ./ or ../ against its
+// working directory, never through @INC. perl 5.42.0, from w/t with w/t/test.pl defining `sub tp ($)`: `perl -e
+// 'BEGIN { @INC = "../lib"; require "./test.pl" } print tp 1, 2'` prints 12; from w with -It, `perl -It -e 'BEGIN {
+// require "./test.pl" }'` dies `Can't locate ./test.pl`.
+func TestLoaderDotPathsFromWorkingDirectory(t *testing.T) {
+	w := t.TempDir()
+	os.MkdirAll(filepath.Join(w, "t"), 0o755)
+	os.WriteFile(filepath.Join(w, "t", "test.pl"), []byte("sub tp ($) { 1 }\n1;\n"), 0o644)
+	src := "BEGIN { @INC = '../lib'; require './test.pl' }\n"
+	if res := LoadINC([]byte(src), INC{Include: []string{t.TempDir()}, Cwd: filepath.Join(w, "t")}); len(decls(res, "tp")) != 1 || res.Error != nil {
+		t.Errorf("from w/t: decls %+v, unread %+v, error %+v; want tp from ./test.pl", res.Decls, res.Unread, res.Error)
+	}
+	res := LoadINC([]byte("BEGIN { require './test.pl' }\n"), INC{Include: []string{filepath.Join(w, "t")}, Cwd: w})
+	if res.Error == nil || res.Error.Message != "Can't locate ./test.pl" || len(res.Decls) != 0 {
+		t.Errorf("from w with -It: decls %+v, error %+v; want Can't locate ./test.pl", res.Decls, res.Error)
+	}
+	if res := LoadINC([]byte("BEGIN { do './test.pl' }\n"), INC{Include: []string{filepath.Join(w, "t")}, Cwd: w}); res.Error != nil || len(res.Decls) != 0 {
+		t.Errorf("do from w: decls %+v, error %+v; want nothing and no error", res.Decls, res.Error)
+	}
+}
+
+// TestLoaderChdirFollowed: a compile-time chdir with a literal argument, guarded or not by a file test on a literal,
+// moves the working directory as perl's does; any other is an unknown write to it, after which a ./ require is a gap.
+// perl 5.42.0, w/t/test.pl defining tp and w/t/lib/M.pm: from w and from w/t alike, `BEGIN { chdir "t" if -d "t";
+// require "./test.pl" } print tp 1, 2` prints 12; from w, `BEGIN { chdir "t" } use lib "lib"; use M;` reads w/t/lib/M.pm.
+func TestLoaderChdirFollowed(t *testing.T) {
+	w := t.TempDir()
+	os.MkdirAll(filepath.Join(w, "t", "lib"), 0o755)
+	os.WriteFile(filepath.Join(w, "t", "test.pl"), []byte("sub tp ($) { 1 }\n1;\n"), 0o644)
+	os.WriteFile(filepath.Join(w, "t", "lib", "M.pm"), []byte(exporter("tl")), 0o644)
+	for _, c := range []struct{ src, cwd string }{
+		{"BEGIN { chdir 't' if -d 't'; require './test.pl' }\n", w},
+		{"BEGIN { chdir 't' if -d 't'; require './test.pl' }\n", filepath.Join(w, "t")},
+		{"BEGIN { chdir('t'); require './test.pl' }\n", w},
+		{"BEGIN { chdir '..' unless -d 't'; chdir 't'; require './test.pl' }\n", filepath.Join(w, "t")},
+	} {
+		if res := LoadINC([]byte(c.src), INC{Cwd: c.cwd}); len(decls(res, "tp")) != 1 || res.Error != nil {
+			t.Errorf("%q from %s: decls %+v, unread %+v, error %+v; want tp", c.src, c.cwd, res.Decls, res.Unread, res.Error)
+		}
+	}
+	// perl.git's t/mro preamble: from w, `BEGIN { unless (-d "blib") { chdir "t" if -d "t"; } require "./test.pl" }`
+	// reads w/t/test.pl, and with w/blib present dies `Can't locate ./test.pl`
+	guarded := "BEGIN { unless (-d 'blib') { chdir 't' if -d 't'; } require './test.pl' }\n"
+	if res := LoadINC([]byte(guarded), INC{Cwd: w}); len(decls(res, "tp")) != 1 || res.Error != nil || len(res.Unread) != 0 {
+		t.Errorf("guarded chdir: decls %+v, unread %+v, error %+v; want tp and nothing unread", res.Decls, res.Unread, res.Error)
+	}
+	blib := t.TempDir()
+	os.MkdirAll(filepath.Join(blib, "blib"), 0o755)
+	os.MkdirAll(filepath.Join(blib, "t"), 0o755)
+	os.WriteFile(filepath.Join(blib, "t", "test.pl"), []byte("sub tp ($) { 1 }\n1;\n"), 0o644)
+	if res := LoadINC([]byte(guarded), INC{Cwd: blib}); res.Error == nil || res.Error.Module != "./test.pl" {
+		t.Errorf("guarded chdir with blib: decls %+v, error %+v; want Can't locate ./test.pl", res.Decls, res.Error)
+	}
+	if res := LoadINC([]byte("BEGIN { chdir 't' }\nuse lib 'lib';\nuse M;\n"), INC{Cwd: w}); len(decls(res, "tl")) != 1 {
+		t.Errorf("use lib after chdir: decls %+v, unread %+v, error %+v; want M from w/t/lib", res.Decls, res.Unread, res.Error)
+	}
+	res := LoadINC([]byte("BEGIN { chdir $d; require './test.pl' }\n"), INC{Cwd: filepath.Join(w, "t")})
+	if res.Error != nil || len(res.Decls) != 0 || len(res.Unread) == 0 {
+		t.Errorf("computed chdir: decls %+v, unread %+v, error %+v; want a gap and no tp", res.Decls, res.Unread, res.Error)
 	}
 }

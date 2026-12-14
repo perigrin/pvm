@@ -246,6 +246,31 @@ func realDirs(path string) []string {
 	return append([]string{filepath.Dir(path)}, corpusRoots("in-tree")...)
 }
 
+// workingDir is the directory perl compiled a corpus file from when its facts were taken (oracle-facts.sh), which a
+// ./ or ../ path and a relative @INC entry resolve against: perl.git's t/, the T1 checkout's top, and the repository
+// root, this process's, for in-tree files. path is a corpus key or a real path.
+func workingDir(path string) string {
+	within := func(dir string) bool {
+		rel, err := filepath.Rel(dir, path)
+		return err == nil && filepath.IsAbs(path) == filepath.IsAbs(dir) && filepath.IsLocal(rel)
+	}
+	switch t := filepath.Join(perl5Root(), "t"); {
+	case strings.HasPrefix(path, "perlgit/") || within(t):
+		return t
+	case strings.HasPrefix(path, "T1/") || within(t1Dir()):
+		// the checkout's top, where .git is
+		for d := filepath.Clean(t1Dir()); ; d = filepath.Dir(d) {
+			if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+				return d
+			}
+			if filepath.Dir(d) == d {
+				return t1Dir()
+			}
+		}
+	}
+	return ""
+}
+
 // corpusRoots are the directories searched after a file's own, by oracle corpus name: the one place they are named,
 // for realDirs and oracleCorpora alike. In-tree files search Guacamole's stubs, as perl's labels were taken with them
 // on PERL5LIB; T1 searches its own directory alone.
@@ -290,7 +315,7 @@ func chartInputs(tab *grammar.Tables, srcs map[string][]byte, excluded map[strin
 	scope := func(path string) forest.Scope {
 		sc, ok := scopes[path]
 		if !ok {
-			sc, _ = chartScope(srcs[path], dirs(path))
+			sc, _ = chartScope(srcs[path], dirs(path), workingDir(path))
 			scopes[path] = sc
 		}
 		return sc
