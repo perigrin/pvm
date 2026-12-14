@@ -4,6 +4,8 @@
 package forest
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -95,5 +97,38 @@ func TestParseByteOffsetsAfterPODAndEnd(t *testing.T) {
 func TestParseByteOffsetsEmptySource(t *testing.T) {
 	if got := spanTexts(t, ""); len(got) != 0 {
 		t.Errorf("the empty source spans %q", got)
+	}
+}
+
+// TestParseByteOffsetsInsertedSemicolon: a ; the slipper inserts, before a } or at the end of the file (each source
+// ends with one), is a zero-width leaf with no entry in Spans: the one-token rule never covers it, and the one at the
+// end stands past the last span. Every one-token leaf beside it keeps its own span. perl 5.42.0 accepts both
+// sources (perl -c).
+func TestParseByteOffsetsInsertedSemicolon(t *testing.T) {
+	for _, c := range []struct {
+		src  string
+		at   []int32 // the lattice nodes holding an inserted ;
+		want []string
+	}{
+		{"sub f { 1 } { my $x = 2 }\n", []int32{4, 10, 11}, []string{"sub", "f", "{", "1", "}", "{", "my", "$x", "=", "2", "}"}},
+		{"my $a = 1", []int32{4}, []string{"my", "$a", "=", "1"}},
+	} {
+		if got := spanTexts(t, c.src); strings.Join(got, "\x00") != strings.Join(c.want, "\x00") {
+			t.Fatalf("%q: spans cover %q, want %q", c.src, got, c.want)
+		}
+		f, _ := Parse(committedTables(t), []byte(c.src), Scope{})
+		var at []int32
+		for _, n := range f.Nodes[1:] {
+			if n.Sym >= 0 && n.Rule == -1 && n.Alt == 0 && n.From == n.To {
+				at = append(at, n.From)
+			}
+		}
+		slices.Sort(at)
+		if fmt.Sprint(at) != fmt.Sprint(c.at) {
+			t.Errorf("%q: zero-width leaves at %v, want %v", c.src, at, c.at)
+		}
+		if last := c.at[len(c.at)-1]; int(last) != len(f.Spans) {
+			t.Errorf("%q: the inserted ; at node %d is not past the last of %d spans", c.src, last, len(f.Spans))
+		}
 	}
 }

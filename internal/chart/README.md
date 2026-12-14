@@ -174,9 +174,12 @@ The shared packed forest and everything after recognition.
   symbol or rule position over a span of lattice nodes; nothing is added to an
   Earley item. `(*Forest).Derivations` enumerates trees up to a limit.
   `Parse`'s forest carries each token's byte span in the source,
-  `Forest.Spans`, one per lattice edge: a leaf from node k spans
-  `Spans[k]`, its first byte to the byte past its last, trivia and heredoc
-  bodies outside it.
+  `Forest.Spans`, one per lattice edge: a one-token leaf, from node k to
+  k+1, spans `Spans[k]`, its first byte to the byte past its last, trivia
+  and heredoc bodies outside it. Edge k runs from node k because the
+  lattice is linear. A zero-width leaf, the slipper's inserted `;`, and an
+  empty node have no entry in `Spans`; their byte position is the consumer
+  API's to give.
 - `resolve.go`: `Narrow`, `Resolve` and `LibraryOperators`. A word whose token
   admits a call reading is scope's: resolve keeps the readings toke.c's
   `yyl_just_a_word` and `intuit_method` give it under the declarations in
