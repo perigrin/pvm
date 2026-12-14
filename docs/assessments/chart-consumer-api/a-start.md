@@ -156,7 +156,7 @@ default `@INC`), run six times on this machine (nproc 4), and `go run ./internal
 cost.
 
 - G7 today (the prototype off, the base's behaviour): medians of seven **99.5, 104.0, 102.9, 94.6, 97.7, 108.7 ms**.
-  Four of six are over 100 ms before anything is added. `g7-timings.txt`'s last committed medians are 87.3 and
+  Three of six are over 100 ms before anything is added. `g7-timings.txt`'s last committed medians are 87.3 and
   81.1 ms.
 - Tagging every sub: the module's load reads 10 module sources (Carp from its `.tpm`) holding 60 sub and glob
   definitions. Re-lexing all 10 and recording each definition takes **4.5 ms** (median of seven, in-process). It is an
