@@ -122,6 +122,7 @@ const (
 	globEffect                          // *name = TARGET
 	incEffect                           // $INC{'M.pm'} = ...
 	libEffect                           // unshift @INC, LIST
+	loadEffect                          // require MODULE, in a BEGIN block
 )
 
 // effect is one statement's effect: the file a require reads or a %INC write names, the class and list an import gives
@@ -417,7 +418,11 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 		}
 		switch arg.Kind {
 		case lexer.Word:
-			return nil, "", -1 // require MODULE imports nothing
+			if begin && !tpm.Pragmas[r.text(from+1)] {
+				// require MODULE imports nothing, but loading it runs its top level's hint calls
+				return &effect{kind: loadEffect, class: r.text(from + 1), end: end}, "", -1
+			}
+			return nil, "", -1
 		case lexer.Quote:
 			it := quoteItem(r.text(from + 1))
 			if it.kind != str || r.text(from + 1)[0] == '"' && strings.ContainsAny(it.str, "$@") {
@@ -597,6 +602,10 @@ func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module st
 			}
 		case importEffect:
 			s.use(sc, use{module: e.class, list: e.list, listGiven: e.listGiven, method: e.method, end: blk.end, pkg: blk.pkg, at: blk.at, importer: st})
+		case loadEffect:
+			if m := s.module(e.class); m.facts != nil && m.compiling == nil {
+				s.loaded(sc, m, use{module: e.class, end: blk.end, pkg: blk.pkg})
+			}
 		case incEffect:
 			switch {
 			case e.why != "":
@@ -809,9 +818,6 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) {
 		}
 	}
 	set(sc.decls, false)
-	// perl 5.42.0 runs a module's top level with the scope that requires it compiling, so its hint calls reach that
-	// scope the once it is loaded (`package Bt; require feature; feature->import("say");` turns say on after `use Bt`)
-	facts.loadHints = sc.hints
 	if len(sc.unread) > 0 {
 		facts.Dynamic = true
 	}

@@ -62,6 +62,11 @@ type Hint struct {
 // and %^H, and warnings' in ${^WARNING_BITS}.
 var Pragmas = map[string]bool{"feature": true, "strict": true, "warnings": true}
 
+// UntaggedPragmas are perl 5.42.0's other core pragmas whose import sets hints ($^H or %^H): a :hint may name one, and
+// the loader makes it a gap, since it tags none of their hints.
+var UntaggedPragmas = map[string]bool{"utf8": true, "integer": true, "bytes": true, "locale": true, "re": true,
+	"overloading": true, "open": true, "sort": true, "less": true, "filetest": true, "vmsish": true}
+
 // readHint reads one `:hint(...)` attribute's arguments: a quoted string written as a use line's module and list,
 // `'no strict refs'`, `'-async => feature try'`, or words separated by commas, `feature, say`.
 func readHint(args string) (Hint, error) {
@@ -84,12 +89,18 @@ func readHint(args string) (Hint, error) {
 	if len(words) == 0 {
 		return h, errors.New(":hint names no pragma")
 	}
-	if !Pragmas[words[0]] {
-		return h, fmt.Errorf(":hint names %s, not feature, strict or warnings", words[0])
+	if !Pragmas[words[0]] && !UntaggedPragmas[words[0]] {
+		return h, fmt.Errorf(":hint names %s, which is no hint pragma", words[0])
 	}
 	h.Pragma = words[0]
-	if len(words) > 1 {
-		h.Args = words[1:]
+	for _, w := range words[1:] {
+		if n := len(w); n >= 2 && (w[0] == '\'' || w[0] == '"') && w[n-1] == w[0] {
+			w = w[1 : n-1]
+		}
+		if strings.ContainsAny(w, "'\"()[]{}") {
+			return h, fmt.Errorf(":hint's %s is no word; write the list's words bare", w)
+		}
+		h.Args = append(h.Args, w)
 	}
 	return h, nil
 }

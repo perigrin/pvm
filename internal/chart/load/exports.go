@@ -38,10 +38,10 @@ type Facts struct {
 
 	// uncertain is where a fact was read from a node not in every reading of the module's forest.
 	uncertain string
-	// tags are what its import does to the compiling scope; loadHints the hint calls its top level makes on the scope
-	// that first loads it.
-	tags      tags
-	loadHints []Hint
+	// tags are what its import does to the compiling scope; loadTags what its top level does to the scope that first
+	// loads it, as perl 5.42.0 runs a module's top level with that scope compiling (`package Bt; require feature;
+	// feature->import("say");` turns say on after `use Bt`).
+	tags, loadTags tags
 }
 
 // declarationFacts are a `.tpm`'s facts, its packages' taken together as RD's readDeclaration keys nothing by
@@ -135,6 +135,7 @@ func (s *session) readSource(module string, f *file) (*Facts, string) {
 		facts.Opaque = true
 	}
 	tagImport(st, module, facts)
+	tagTop(st, module, facts)
 	s.topLevel(facts, st, s.read[module], module)
 	return facts, ""
 }
@@ -264,13 +265,7 @@ func (s *session) use(sc *fileScope, u use) {
 	}
 	facts := e.facts
 	if !tpm.Pragmas[u.module] {
-		if !e.loaded {
-			e.loaded = true
-			for _, h := range facts.loadHints {
-				h.Module, h.Pos, h.Package = u.module, u.end, u.pkg
-				sc.hints = append(sc.hints, h)
-			}
-		}
+		s.loaded(sc, e, u)
 		s.useHints(sc, u, facts)
 	}
 	if !quiet && !(u.module == "Config" && !u.listGiven) {

@@ -291,7 +291,7 @@ func TestLoaderTransitiveImportCycleTerminates(t *testing.T) {
 func TestLoaderTpmHintTagsWithoutPm(t *testing.T) {
 	decl := func(name string) ([]byte, bool) {
 		if name == "Hinty" {
-			return []byte("package Hinty;\nsub import :hint('feature say') :hint('-sig => feature signatures') (Str $class: List @args) Void;\n"), true
+			return []byte("package Hinty;\nsub import :hint('feature say') :hint('-sig => feature signatures') :hint(utf8) (Str $class: List @args) Void;\n"), true
 		}
 		return nil, false
 	}
@@ -304,6 +304,56 @@ func TestLoaderTpmHintTagsWithoutPm(t *testing.T) {
 		t.Fatalf("refused: %+v", res.Error)
 	}
 	wantHints(t, res, "Hinty: feature say @15", "Hinty: feature signatures @15")
+	wantGap(t, res, "Hinty", "sets utf8's hints, which the loader does not tag")
 	dir := modules(t, map[string]string{"Hinty.pm": "package Hinty;\nrequire feature;\nsub import { feature->import('state') }\n1;\n"})
 	wantHints(t, load("use Hinty;\n", dir), "Hinty: feature say @10")
+}
+
+// TestLoaderFlagTestOnlyOverArguments: a test `$var eq 'LIT'` selects by the use list only where $var ranges over the
+// import's arguments, a loop over @_ or an array taken from it; any other test is a gap. On 5.42.0, with NOPE unset
+// and on Linux, `use Os; say 1` and `use Cl; say 1` print 1 (their tests are of $^O and the caller), and `use Pos qw(x
+// -s); say 1` is "Number found where operator expected" while `use Pos qw(-s); say 1` prints 1 (Pos tests its first
+// argument alone).
+func TestLoaderFlagTestOnlyOverArguments(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"Os.pm":  "package Os;\nrequire feature;\nsub import { if ($^O eq 'linux') { feature->import('say') } }\n1;\n",
+		"Cl.pm":  "package Cl;\nrequire feature;\nsub import { my $pkg = caller; if ($pkg eq 'main') { feature->import('say') } }\n1;\n",
+		"Pos.pm": "package Pos;\nrequire feature;\nsub import { my ($c, $flag) = @_; if ($flag eq '-s') { feature->import('say') } }\n1;\n",
+		"Wh.pm":  "package Wh;\nrequire feature;\nsub import { my ($c, @f) = @_; while (my $f = shift @f) { if ($f eq '-s') { feature->import('say') } } }\n1;\n",
+	})
+	for module, src := range map[string]string{"Os": "use Os;\n", "Cl": "use Cl;\n", "Pos": "use Pos qw(x -s);\n"} {
+		res := Load([]byte(src), dir)
+		wantHints(t, res)
+		wantGap(t, res, module, "not over the import's arguments")
+	}
+	wantHints(t, Load([]byte("use Wh qw(-s);\n"), dir), "Wh: feature say @14")
+}
+
+// TestLoaderHelperReturnLeavesHelperOnly: a return in a sub import calls ends that sub, not import. On 5.42.0, with
+// Hr.pm below, `use Hr; say 1` prints 1.
+func TestLoaderHelperReturnLeavesHelperOnly(t *testing.T) {
+	dir := modules(t, map[string]string{"Hr.pm": "package Hr;\nrequire feature;\nsub import { helper(); feature->import('say') }\nsub helper { return 1 }\n1;\n"})
+	res := Load([]byte("use Hr;\n"), dir)
+	wantHints(t, res, "Hr: feature say @7")
+	noGaps(t, res)
+}
+
+// TestLoaderTopLevelHintCalls: a module's top level is read as its import is, its hint calls reaching the scope that
+// first loads it, a BEGIN block's require included: a call in a bare block or a sub the top level calls is tagged, a
+// guarded one is a gap, and a second load applies nothing. On 5.42.0, with the files below, `use Tb; say 1`, `use Bt2;
+// say 1`, `use Tg; say 1` and `BEGIN { require Bt } say 1` each print 1, and `BEGIN { require Bt } no feature "say";
+// use Bt; say 1` is "Number found where operator expected".
+func TestLoaderTopLevelHintCalls(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"Bt.pm":  "package Bt;\nrequire feature;\nfeature->import('say');\nsub import {}\n1;\n",
+		"Bt2.pm": "package Bt2;\nrequire feature;\nsub init { feature->import('say') }\ninit();\nsub import {}\n1;\n",
+		"Tb.pm":  "package Tb;\nrequire feature;\n{ feature->import('say'); }\nsub import {}\n1;\n",
+		"Tg.pm":  "package Tg;\nrequire feature;\nfeature->import('say') if 1;\nsub import {}\n1;\n",
+	})
+	wantHints(t, Load([]byte("use Tb;\n"), dir), "Tb: feature say @7")
+	wantHints(t, Load([]byte("use Bt2;\n"), dir), "Bt2: feature say @8")
+	res := Load([]byte("use Tg;\n"), dir)
+	wantHints(t, res)
+	wantGap(t, res, "Tg", "guarded by if")
+	wantHints(t, Load([]byte("BEGIN { require Bt }\nuse Bt;\n"), dir), "Bt: feature say @20")
 }

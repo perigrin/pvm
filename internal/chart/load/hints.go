@@ -60,6 +60,10 @@ type tags struct {
 func declaredTags(hs []tpm.Hint) tags {
 	var t tags
 	for _, h := range hs {
+		if tpm.UntaggedPragmas[h.Pragma] {
+			t.gaps = append(t.gaps, gap{why: "its .tpm declares that its import sets " + h.Pragma + "'s hints, which the loader does not tag", flag: h.Flag})
+			continue
+		}
 		c := call{class: h.Pragma, method: "import", flag: h.Flag}
 		if !h.On {
 			c.method = "unimport"
@@ -81,7 +85,21 @@ func (s *session) useHints(sc *fileScope, u use, facts *Facts) {
 		return
 	}
 	names, literal := flagNames(u.list, u.listGiven)
-	hs, gaps, lex := s.hintsOf(u.module, facts.tags, names, literal, nil)
+	s.applyTags(sc, u, facts.tags, names, literal)
+}
+
+// loaded applies the load tags of the module e holds at u, the first time it is loaded: perl 5.42.0 runs a module's
+// top level once, with the scope that first requires it compiling.
+func (s *session) loaded(sc *fileScope, e *entry, u use) {
+	if !e.loaded {
+		e.loaded = true
+		s.applyTags(sc, u, e.facts.loadTags, nil, true)
+	}
+}
+
+// applyTags applies t to the scope at u, as hintsOf resolves them against the use list's names.
+func (s *session) applyTags(sc *fileScope, u use, t tags, names []string, literal bool) {
+	hs, gaps, lex := s.hintsOf(u.module, t, names, literal, nil)
 	for _, h := range hs {
 		h.Module, h.Pos, h.Package = u.module, u.end, u.pkg
 		sc.hints = append(sc.hints, h)
@@ -211,12 +229,30 @@ type tagger struct {
 	// run takes, after which nothing runs.
 	exited  string
 	stopped bool
+	// depth is how many subs are being read, the body read first counting one; returned is a return every run of the
+	// helper being read takes, and retExited that exited was set by one not every run takes, both ending at the helper.
+	depth               int
+	returned, retExited bool
+	// args are the arrays holding the import's arguments: @_ and any taken whole from it.
+	args map[string]bool
 }
 
-// context is what encloses a statement of the import: the flag a test selects it by, a loop, or why it may not run.
+// context is what encloses a statement of the import: the flag a test selects it by, a loop, the loop variable that
+// ranges over the import's arguments ("" for none), or why it may not run.
 type context struct {
-	flag, why string
-	loop      bool
+	flag, why, argVar string
+	loop              bool
+}
+
+// newTagger is a tagger for module's forest, args the arrays holding its arguments.
+func newTagger(st *statements, module string, args ...string) *tagger {
+	fo := st.sr.r.f
+	tg := &tagger{st: st, module: module, visited: map[string]bool{}, args: map[string]bool{},
+		sure: certain(fo, fo.Root, func(n int32) bool { return fo.Nodes[n].Sym == st.sr.barestmt })}
+	for _, a := range args {
+		tg.args[a] = true
+	}
+	return tg
 }
 
 // tagImport reads module's `sub import` from its forest into facts' tags: each hint call it makes, directly or through
@@ -225,12 +261,18 @@ func tagImport(st *statements, module string, facts *Facts) {
 	if !slices.ContainsFunc(st.subs, func(s fileSub) bool { return s.name == module+"::import" }) {
 		return
 	}
-	sr := st.sr
-	fo := sr.r.f
-	tg := &tagger{st: st, module: module, visited: map[string]bool{},
-		sure: certain(fo, fo.Root, func(n int32) bool { return fo.Nodes[n].Sym == sr.barestmt })}
+	tg := newTagger(st, module, "@_")
 	tg.sub(module+"::import", context{})
 	facts.tags = tg.t
+}
+
+// tagTop reads module's top level into facts' load tags, as tagImport reads its import: what it does to the scope
+// that first loads it. A sub's body, a use and a BEGIN block are not its run.
+func tagTop(st *statements, module string, facts *Facts) {
+	tg := newTagger(st, module)
+	tg.depth = 1
+	tg.block(st.sr.stmts(st.sr.r.f.Root), context{})
+	facts.loadTags = tg.t
 }
 
 // sub reads the body of the module's sub of qualified name, once.
@@ -240,13 +282,27 @@ func (tg *tagger) sub(name string, ctx context) {
 		return
 	}
 	tg.visited[name] = true
+	if tg.depth == 0 {
+		tg.depth = 1
+		tg.block(tg.st.sr.stmts(tg.st.subs[i].node), ctx)
+		return
+	}
+	// a helper: its @_ is not the import's, and a return in it ends it alone
+	args, exited := tg.args, tg.exited
+	tg.args, ctx.argVar = map[string]bool{}, ""
+	tg.depth++
 	tg.block(tg.st.sr.stmts(tg.st.subs[i].node), ctx)
+	tg.depth--
+	tg.args, tg.returned = args, false
+	if tg.retExited {
+		tg.exited, tg.retExited = exited, false
+	}
 }
 
 // block reads statements in order.
 func (tg *tagger) block(stmts []int32, ctx context) {
 	for _, m := range stmts {
-		if tg.stopped {
+		if tg.stopped || tg.returned {
 			return
 		}
 		tg.statement(m, ctx)
@@ -279,18 +335,22 @@ func (tg *tagger) statement(m int32, ctx context) {
 	maybe := !tg.sure[span(fo, m)] || ambiguous(fo, m)
 	kind, child := sr.kind(m)
 	switch kind {
-	case "bare_statement_block":
+	case "bare_statement_block", "bare_statement_package_definition":
 		tg.block(sr.stmts(child), ctx)
 		return
 	case "bare_statement_for", "bare_statement_while", "bare_statement_until":
 		in := ctx
-		in.loop = true
+		in.loop, in.argVar = true, tg.loopVar(from, kind)
 		tg.block(sr.stmts(child), in)
 		return
 	case "bare_statement_if", "bare_statement_unless":
 		tg.cond(sr.stmts(child), from, ctx, line)
 		return
 	case "bare_statement_expression":
+	case "bare_statement_sub_traditional", "bare_statement_sub_signature", "bare_statement_utilize", "bare_statement_null",
+		"bare_statement_package_declaration", "bare_statement_phaser", "bare_statement_format", "bare_statement_yadayada",
+		"bare_statement_class_declaration", "bare_statement_field_declaration":
+		return // a sub's body does not run, and a use or BEGIN block compiles with the module, not its caller
 	default:
 		if hintToken(r, from, to) {
 			tg.gap(ctx, "line "+line+" makes a hint call inside a construct the loader does not read")
@@ -309,6 +369,9 @@ func (tg *tagger) statement(m int32, ctx context) {
 			guarded = t
 		}
 	}
+	if head == "my" {
+		tg.argsFrom(from, to)
+	}
 	switch {
 	case exits[head]:
 		if head == "goto" && r.text(from+1) == "&" && strings.HasSuffix(r.text(from+2), "::import") {
@@ -319,7 +382,12 @@ func (tg *tagger) statement(m int32, ctx context) {
 		if guarded != "" || ctx.flag != "" || ctx.loop || ctx.why != "" {
 			if tg.exited == "" {
 				tg.exited = "a hint call after line " + line + ", whose " + head + " not every use takes"
+				tg.retExited = head == "return" && tg.depth > 1
 			}
+			return
+		}
+		if head == "return" && tg.depth > 1 {
+			tg.returned = true
 			return
 		}
 		tg.stopped = true
@@ -389,7 +457,7 @@ func (tg *tagger) cond(stmts []int32, from int, ctx context, line string) {
 	r := tg.st.sr.r
 	type branch struct {
 		open, close int
-		flag        string
+		flag, v     string
 	}
 	var branches []branch
 	for k := from; ; {
@@ -400,7 +468,7 @@ func (tg *tagger) cond(stmts []int32, from int, ctx context, line string) {
 		} else {
 			c := closer(r, k+1)
 			if word != "unless" && c == k+5 {
-				b.flag = flagTest(r, k+2)
+				b.v, b.flag = flagTest(r, k+2)
 			}
 			b.open = c + 1
 		}
@@ -413,8 +481,10 @@ func (tg *tagger) cond(stmts []int32, from int, ctx context, line string) {
 	for _, b := range branches {
 		in := ctx
 		switch {
-		case b.flag != "" && ctx.flag == "":
+		case b.flag != "" && ctx.flag == "" && ctx.argVar != "" && b.v == ctx.argVar:
 			in.flag = b.flag
+		case b.flag != "" && b.v != ctx.argVar:
+			in.why = "a hint call under the test at line " + line + ", not over the import's arguments"
 		default:
 			in.why = "a hint call under the condition at line " + line + ", which the loader does not decide"
 		}
@@ -457,20 +527,72 @@ func closer(r *forestReader, open int) int {
 	return len(r.s.Tokens)
 }
 
-// flagTest is the string of a condition `$var eq 'FLAG'` or `'FLAG' eq $var` at tokens k to k+2, "" for any other.
-func flagTest(r *forestReader, k int) string {
+// flagTest is the variable and string of a condition `$var eq 'FLAG'` or `'FLAG' eq $var` at tokens k to k+2, ""
+// for any other.
+func flagTest(r *forestReader, k int) (v, flag string) {
 	if r.text(k+1) != "eq" {
-		return ""
+		return "", ""
 	}
 	for _, j := range [2]int{k, k + 2} {
 		other := k + 2 - (j - k)
 		if r.tok(j).Kind == lexer.Quote && r.tok(other).Kind == lexer.Variable {
 			if it := quoteItem(r.text(j)); it.kind == str && !(r.text(j)[0] == '"' && strings.ContainsAny(it.str, "$@")) {
-				return it.str
+				return r.text(other), it.str
 			}
 		}
 	}
+	return "", ""
+}
+
+// loopVar is the variable a loop statement at token from ranges over the import's arguments by, "" where it does
+// not: `for [my] [$v] (@args)` ($_ where none is named) or `while (my $v = shift [@args])`, @args an array of tg.args.
+func (tg *tagger) loopVar(from int, kind string) string {
+	r := tg.st.sr.r
+	k := from + 1
+	if kind == "bare_statement_for" {
+		if t := r.text(k); t == "my" || t == "our" || t == "state" {
+			k++
+		}
+		v := "$_"
+		if r.tok(k).Kind == lexer.Variable && strings.HasPrefix(r.text(k), "$") {
+			v, k = r.text(k), k+1
+		}
+		if r.text(k) == "(" && closer(r, k) == k+2 && tg.args[r.text(k+1)] {
+			return v
+		}
+		return ""
+	}
+	if kind != "bare_statement_while" || r.text(k) != "(" {
+		return ""
+	}
+	if r.text(k+1) == "my" {
+		k++
+	}
+	v, c := r.text(k+1), closer(r, from+1)
+	if r.tok(k+1).Kind != lexer.Variable || r.text(k+2) != "=" || r.text(k+3) != "shift" {
+		return ""
+	}
+	if c == k+4 && tg.args["@_"] || c == k+5 && tg.args[r.text(k+4)] {
+		return v
+	}
 	return ""
+}
+
+// argsFrom adds to tg.args the array a `my (..., @a) = ARGS` or `my @a = ARGS` statement over tokens from to to takes
+// whole from an array of the import's arguments.
+func (tg *tagger) argsFrom(from, to int) {
+	r := tg.st.sr.r
+	if r.text(to-1) == ";" {
+		to--
+	}
+	if to-from < 4 || r.text(to-2) != "=" || !tg.args[r.text(to-1)] {
+		return
+	}
+	if last := r.text(to - 3); r.tok(to-3).Kind == lexer.Variable && strings.HasPrefix(last, "@") {
+		tg.args[last] = true
+	} else if last == ")" && r.tok(to-4).Kind == lexer.Variable && strings.HasPrefix(r.text(to-4), "@") {
+		tg.args[r.text(to-4)] = true
+	}
 }
 
 // helper is the qualified name of the module's own sub a statement calls, `name(...)`, `&name(...)` or
