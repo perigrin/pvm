@@ -1,0 +1,339 @@
+// ABOUTME: The loader's @INC: perl's search order, what is never searched, and when a miss is Can't locate or a gap.
+// ABOUTME: Each answer is perl 5.42.0's, quoted where it is measured; the directories are ones the test writes.
+
+package load
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// exporter is M.pm exporting one sub named name.
+func exporter(name string) string {
+	return fmt.Sprintf("package M;\nuse Exporter 'import';\nour @EXPORT = qw(%s);\nsub %s { 1 }\n1;\n", name, name)
+}
+
+// known is an @INC known whole: dirs as the resolved perl's default and nothing else.
+func known(dirs ...string) INC { return INC{Default: dirs, Known: true} }
+
+// from is the name of the sub res declares from M, "" for none.
+func from(res *Result) string {
+	for _, d := range res.Decls {
+		if d.Module == "M" {
+			return d.Name
+		}
+	}
+	return ""
+}
+
+// TestLoadINCInPerlOrder: @INC is the file's `use lib` and `BEGIN { unshift @INC }`, the most recent first, then -I
+// as passed, then PERL5LIB, then perl's default. On 5.42.0, `PERL5LIB=/p5 perl -I/i -e 'use lib "/u"; BEGIN {
+// unshift @INC, "/s" } print "@INC"'` prints `/s /u /i /p5` before the defaults. Each directory holds an M.pm
+// exporting a sub named after it, and a directory leaves M out once an earlier one is shown to win.
+func TestLoadINCInPerlOrder(t *testing.T) {
+	names := []string{"s", "u", "l", "i1", "i2", "p1", "p2", "d"}
+	for k, want := range names {
+		dir := map[string]string{}
+		for j, name := range names {
+			files := map[string]string{"keep": ""}
+			if j >= k {
+				files["M.pm"] = exporter(name)
+			}
+			dir[name] = modules(t, files)
+		}
+		src := fmt.Sprintf("use lib %q;\nuse lib %q;\nBEGIN { unshift @INC, %q }\nuse M;\n", dir["l"], dir["u"], dir["s"])
+		res := LoadINC([]byte(src), INC{Include: []string{dir["i1"], dir["i2"]}, PERL5LIB: []string{dir["p1"], dir["p2"]},
+			Default: []string{dir["d"]}, Known: true})
+		if got := from(res); got != want {
+			t.Errorf("M found first in %s, want %s (unread %+v, error %+v)", got, want, res.Unread, res.Error)
+		}
+	}
+}
+
+// TestLoadFirstINCMatchWins: a module in two @INC entries is read from the earlier.
+func TestLoadFirstINCMatchWins(t *testing.T) {
+	a, b := modules(t, map[string]string{"M.pm": exporter("first")}), modules(t, map[string]string{"M.pm": exporter("second")})
+	if got := from(LoadINC([]byte("use M;\n"), INC{Include: []string{a, b}, Known: true})); got != "first" {
+		t.Errorf("read from %q, want the earlier entry's", got)
+	}
+	if got := from(LoadINC([]byte("use M;\n"), INC{Include: []string{b}, Default: []string{a}, Known: true})); got != "second" {
+		t.Errorf("read from %q, want -I's over the default's", got)
+	}
+}
+
+// TestLoadINCUseLibAfterUseDoesNotApply: a `use lib` after a `use` does not apply to it, in compile order as perl
+// 5.42.0 has it; the miss is then Can't locate.
+func TestLoadINCUseLibAfterUseDoesNotApply(t *testing.T) {
+	dir := modules(t, map[string]string{"M.pm": exporter("one")})
+	res := LoadINC([]byte(fmt.Sprintf("use M;\nuse lib %q;\n", dir)), known())
+	if res.Error == nil || res.Error.Module != "M" {
+		t.Errorf("error %+v, decls %+v; want Can't locate M", res.Error, res.Decls)
+	}
+	if got := from(LoadINC([]byte(fmt.Sprintf("use lib %q;\nuse M;\n", dir)), known())); got != "one" {
+		t.Errorf("use lib before the use: read %q, want M's one", got)
+	}
+}
+
+// TestLoadSearchesNoFileDirectory: a module beside the file is not found unless its directory is on @INC.
+func TestLoadSearchesNoFileDirectory(t *testing.T) {
+	dir := modules(t, map[string]string{"main.pl": "use M;\n", "M.pm": exporter("one")})
+	src, err := os.ReadFile(filepath.Join(dir, "main.pl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := LoadINC(src, known()); res.Error == nil || from(res) != "" {
+		t.Errorf("error %+v, decls %+v; want M not found beside the file", res.Error, res.Decls)
+	}
+	if got := from(LoadINC(src, INC{Include: []string{dir}, Known: true})); got != "one" {
+		t.Errorf("with its directory on @INC, read %q, want one", got)
+	}
+}
+
+// TestLoadSearchesNoCurrentDirectory: neither the working directory nor `.` is searched, even holding the module, as
+// perl has not since 5.26.
+func TestLoadSearchesNoCurrentDirectory(t *testing.T) {
+	dir := modules(t, map[string]string{"M.pm": exporter("one")})
+	t.Chdir(dir)
+	res := LoadINC([]byte("use M;\n"), INC{Known: true, Cwd: dir})
+	if res.Error == nil || from(res) != "" {
+		t.Errorf("error %+v, decls %+v; want Can't locate M", res.Error, res.Decls)
+	}
+}
+
+// TestLoadRelativeIncludeAgainstCwd: a relative -I resolves against the invocation's working directory.
+func TestLoadRelativeIncludeAgainstCwd(t *testing.T) {
+	cwd := modules(t, map[string]string{"rel/M.pm": exporter("one")})
+	if got := from(LoadINC([]byte("use M;\n"), INC{Include: []string{"rel"}, Known: true, Cwd: cwd})); got != "one" {
+		t.Errorf("read %q, want rel/M.pm under the working directory", got)
+	}
+	other := t.TempDir()
+	if res := LoadINC([]byte("use M;\n"), INC{Include: []string{"rel"}, Known: true, Cwd: other}); res.Error == nil {
+		t.Errorf("from another working directory: decls %+v, want Can't locate", res.Decls)
+	}
+}
+
+// TestLoadCantLocateWhenINCKnown: with the whole @INC known, a module neither found nor declared by a .tpm is perl's
+// Can't locate at the use, and loading stops there.
+func TestLoadCantLocateWhenINCKnown(t *testing.T) {
+	res := LoadINC([]byte("use List::Util qw(first);\nuse Nope::Nope;\nuse Scalar::Util qw(blessed);\n"), known(t.TempDir()))
+	if res.Error == nil || res.Error.Module != "Nope::Nope" || res.Error.Line != 2 {
+		t.Fatalf("error %+v, want Can't locate Nope::Nope at line 2", res.Error)
+	}
+	if len(res.Decls) != 0 || len(decls(res, "blessed")) != 0 {
+		t.Errorf("decls %+v; the file is refused", res.Decls)
+	}
+}
+
+// TestLoadCantLocateMatchesPerlWording: the message is perl 5.42.0's, the module as a path and @INC as perl lists
+// it, at the line the use ends, and the file's only diagnostic. `perl -I/i -c f.pl`, f.pl's line 2 ending `use\n
+// Foo::Bar\n  qw(a);` on line 4, says `Can't locate Foo/Bar.pm in @INC (you may need to install the Foo::Bar module)
+// (@INC entries checked: /i ...) at f.pl line 4.`
+func TestLoadCantLocateMatchesPerlWording(t *testing.T) {
+	src := "use lib 'rel';\nuse if $x, 'Q';\nuse\n  Foo::Bar\n  qw(a);\nuse Other;\n"
+	res := LoadINC([]byte(src), INC{Include: []string{"/i"}, PERL5LIB: []string{"/p5"}, Default: []string{"/d1", "/d2"}, Known: true})
+	want := "Can't locate Foo/Bar.pm in @INC (you may need to install the Foo::Bar module) (@INC entries checked: rel /i /p5 /d1 /d2)"
+	if res.Error == nil || res.Error.Message != want || res.Error.Line != 5 {
+		t.Fatalf("error %+v, want %q at line 5", res.Error, want)
+	}
+	if len(res.Unread) != 0 || len(res.Skipped) != 0 || len(res.Refused) != 0 || len(res.Decls) != 0 {
+		t.Errorf("unread %+v, skipped %+v, refused %+v, decls %+v; Can't locate is the only diagnostic",
+			res.Unread, res.Skipped, res.Refused, res.Decls)
+	}
+}
+
+// TestLoadGapWhenINCUnknown: with no perl resolved, or a `use lib` argument the loader cannot compute, a module not
+// found is a loader gap: unread, not Can't locate.
+func TestLoadGapWhenINCUnknown(t *testing.T) {
+	for name, c := range map[string]struct {
+		src string
+		inc INC
+	}{
+		"no perl":          {"use Nope;\n", INC{Include: []string{t.TempDir()}}},
+		"computed use lib": {"use lib \"$FindBin::Bin/lib\";\nuse Nope;\n", known(t.TempDir())},
+	} {
+		res := LoadINC([]byte(c.src), c.inc)
+		if res.Error != nil || len(unread(res, "Nope")) != 1 {
+			t.Errorf("%s: error %+v, unread %+v; want Nope a loader gap", name, res.Error, res.Unread)
+		}
+	}
+	// a guarded unshift may not run: its directory is not searched, and a miss is a gap
+	dir := modules(t, map[string]string{"M.pm": exporter("one")})
+	res := LoadINC([]byte(fmt.Sprintf("BEGIN { unshift @INC, %q, %q if $ENV{X} }\nuse M;\n", dir, dir)), known(t.TempDir()))
+	if res.Error != nil || from(res) != "" || len(unread(res, "M")) != 1 {
+		t.Errorf("guarded unshift: error %+v, decls %+v, unread %+v; want M a gap", res.Error, res.Decls, res.Unread)
+	}
+	if res := Load([]byte("use Nope;\n")); res.Error != nil || len(unread(res, "Nope")) != 1 {
+		t.Errorf("Load: error %+v, unread %+v; Load resolves no perl", res.Error, res.Unread)
+	}
+}
+
+// TestLoadINCUncomputableUseLibMakesMissAGap: with -I, PERL5LIB and the default all known, one `use lib` argument the
+// loader cannot compute makes a later miss a gap, and an earlier miss is still Can't locate.
+func TestLoadINCUncomputableUseLibMakesMissAGap(t *testing.T) {
+	inc := INC{Include: []string{t.TempDir()}, PERL5LIB: []string{t.TempDir()}, Default: []string{t.TempDir()}, Known: true}
+	res := LoadINC([]byte("use lib 'a', dirname(__FILE__);\nuse Nope;\n"), inc)
+	if res.Error != nil || len(unread(res, "Nope")) != 1 || !strings.Contains(unread(res, "Nope")[0].Reason, "use lib") {
+		t.Errorf("error %+v, unread %+v; want Nope a gap naming the use lib", res.Error, res.Unread)
+	}
+	if res := LoadINC([]byte("use Nope;\nuse lib dirname(__FILE__);\n"), inc); res.Error == nil {
+		t.Errorf("a miss before the computed use lib: unread %+v, want Can't locate", res.Unread)
+	}
+}
+
+// TestLoadTpmLocates: a module an embedded .tpm declares is located though no .pm for it is found, with no perl.
+func TestLoadTpmLocates(t *testing.T) {
+	res := LoadINC([]byte("use List::Util qw(first);\n"), INC{})
+	wantProto(t, res, "first", "(&@)")
+	if res.Error != nil || len(res.Unread) != 0 {
+		t.Errorf("error %+v, unread %+v; want List::Util located by its .tpm", res.Error, res.Unread)
+	}
+}
+
+// TestLoadTpmLocatesWithINCKnown: the same with the whole @INC known and holding no List/Util.pm: no Can't locate.
+func TestLoadTpmLocatesWithINCKnown(t *testing.T) {
+	res := LoadINC([]byte("use List::Util qw(first);\n"), known(t.TempDir()))
+	wantProto(t, res, "first", "(&@)")
+	if res.Error != nil {
+		t.Errorf("error %+v; a .tpm locates", res.Error)
+	}
+}
+
+// TestLoadPragmasLocatedWithoutPerl: strict, warnings and feature are detected natively, so located with no perl
+// resolved and with an @INC known that holds none of them.
+func TestLoadPragmasLocatedWithoutPerl(t *testing.T) {
+	src := []byte("use strict;\nuse warnings;\nuse feature 'say';\n")
+	for _, inc := range []INC{{}, known(t.TempDir())} {
+		if res := LoadINC(src, inc); res.Error != nil || len(res.Unread) != 0 {
+			t.Errorf("known %v: error %+v, unread %+v; want the pragmas located", inc.Known, res.Error, res.Unread)
+		}
+	}
+}
+
+// TestLoadINCHookIsGap: a code reference on @INC, by `BEGIN { unshift @INC, sub {...} }` or `use lib \&f`, makes a
+// module not otherwise found a gap: perl 5.42.0 asks the hook, whose answer the loader does not read.
+func TestLoadINCHookIsGap(t *testing.T) {
+	for _, src := range []string{
+		"BEGIN { unshift @INC, sub { return } }\nuse Nope;\n",
+		"BEGIN { unshift(@INC, \\&hook) }\nuse Nope;\n",
+	} {
+		res := LoadINC([]byte(src), known(t.TempDir()))
+		if res.Error != nil || len(unread(res, "Nope")) != 1 || !strings.Contains(unread(res, "Nope")[0].Reason, "hook") {
+			t.Errorf("%q: error %+v, unread %+v; want Nope a gap naming the hook", src, res.Error, res.Unread)
+		}
+	}
+}
+
+// TestLoadINCWriteLocates: a literal `$INC{'M.pm'}` write in a BEGIN block before `use M` locates M from the package M
+// of the same file, as perl 5.42.0 has compiled it by then: the subs declared before the use, its own import making
+// it dynamic. `perl -c` compiles each of these. A `BEGIN { X->import }` requires nothing, so X is the same file's
+// package too.
+func TestLoadINCWriteLocates(t *testing.T) {
+	inc := known(t.TempDir())
+	src := "BEGIN {\n  package Src;\n  $INC{'Src.pm'} = __FILE__;\n  sub import { 1 }\n}\n{ use Src; }\n"
+	res := LoadINC([]byte(src), inc)
+	if res.Error != nil || len(unread(res, "Src")) != 1 || !strings.Contains(unread(res, "Src")[0].Reason, "own import") {
+		t.Errorf("own import: error %+v, unread %+v; want Src located and dynamic", res.Error, res.Unread)
+	}
+	// Exporter's import with @EXPORT set in the BEGIN block: the assignment ran, and is not read, so a gap.
+	src = "BEGIN { package E; use Exporter 'import'; our @EXPORT = qw(e); sub e ($) { 1 } }\nBEGIN { $INC{\"E.pm\"} = 1 }\nuse E;\n"
+	if res := LoadINC([]byte(src), inc); res.Error != nil || len(unread(res, "E")) != 1 {
+		t.Errorf("exporter: error %+v, unread %+v; want E located, its export list unread", res.Error, res.Unread)
+	}
+	// @EXPORT assigned at the top level has not run when the use imports, so nothing is imported (5.42.0: `package
+	// M; use Exporter "import"; our @EXPORT = ("f"); sub f($){1} package main; BEGIN{$INC{"M.pm"}=1} use M;` leaves
+	// main::f undefined).
+	src = "package M;\nuse Exporter 'import';\nour @EXPORT = qw(f);\nsub f ($) { 1 }\npackage main;\nBEGIN { $INC{'M.pm'} = 1 }\nuse M;\n"
+	if res := LoadINC([]byte(src), inc); res.Error != nil || len(res.Unread) != 0 || len(decls(res, "f")) != 0 {
+		t.Errorf("top-level @EXPORT: error %+v, unread %+v, decls %+v; want M located, nothing imported", res.Error, res.Unread, res.Decls)
+	}
+	// Another package's import is not M's.
+	src = "sub import { 1 }\npackage Other;\nsub import { 1 }\npackage main;\nBEGIN { $INC{'M.pm'} = 1 }\nuse M;\n"
+	if res := LoadINC([]byte(src), inc); res.Error != nil || len(res.Unread) != 0 {
+		t.Errorf("other packages: error %+v, unread %+v; want M's facts alone", res.Error, res.Unread)
+	}
+	src = "BEGIN {\n  package X;\n  sub import { 1 }\n}\n{\n  package Y;\n  BEGIN { X->import; }\n}\n"
+	if res := LoadINC([]byte(src), inc); res.Error != nil || len(unread(res, "X")) != 1 || !strings.Contains(unread(res, "X")[0].Reason, "own import") {
+		t.Errorf("X->import: error %+v, unread %+v; want X the same file's package", res.Error, res.Unread)
+	}
+}
+
+// TestLoadINCWriteUncomputableIsGap: a %INC write whose key the loader cannot compute makes a later miss a gap.
+func TestLoadINCWriteUncomputableIsGap(t *testing.T) {
+	res := LoadINC([]byte("BEGIN { $INC{$name} = 1 }\nuse Nope;\n"), known(t.TempDir()))
+	if res.Error != nil || len(unread(res, "Nope")) != 1 || !strings.Contains(unread(res, "Nope")[0].Reason, "%INC") {
+		t.Errorf("error %+v, unread %+v; want Nope a gap naming the %%INC write", res.Error, res.Unread)
+	}
+}
+
+// TestLoadINCWriteExportListMentionIsGap: an export list or @ISA of the %INC-written package mentioned in a BEGIN
+// block before the use, by push in the package or qualified from another, has run and is not read, so the use is a
+// gap and never a wrong import. On 5.42.0, `package M; use Exporter "import"; sub f ($) { 1 } package main; BEGIN {
+// push @M::EXPORT, "f"; $INC{"M.pm"} = 1 } use M;` gives main::f prototype `$`, as does `push @EXPORT, "f"` in M.
+func TestLoadINCWriteExportListMentionIsGap(t *testing.T) {
+	inc := known(t.TempDir())
+	for _, src := range []string{
+		"package M;\nuse Exporter 'import';\nsub f ($) { 1 }\npackage main;\nBEGIN { push @M::EXPORT, 'f'; $INC{'M.pm'} = 1 }\nuse M;\n",
+		"package M;\nuse Exporter 'import';\nsub f ($) { 1 }\nBEGIN { push @EXPORT, 'f'; $INC{'M.pm'} = 1 }\npackage main;\nuse M;\n",
+		"package M;\nsub f ($) { 1 }\npackage main;\nBEGIN { @M::ISA = ('Exporter'); $INC{'M.pm'} = 1 }\nuse M;\n",
+		"package M;\nuse Exporter 'import';\nsub f ($) { 1 }\npackage main;\nBEGIN { $M::EXPORT_TAGS{all} = ['f']; $INC{'M.pm'} = 1 }\nuse M;\n",
+		// globs naming M from another package: perl 5.42.0 imports main::f for both
+		"package M;\nuse Exporter 'import';\nsub f ($) { 1 }\npackage main;\nBEGIN { *M::EXPORT = ['f']; $INC{'M.pm'} = 1 }\nuse M;\n",
+		"package M;\nsub f ($) { 1 }\npackage main;\nBEGIN { *M::import = sub { *{caller() . '::f'} = \\&M::f }; $INC{'M.pm'} = 1 }\nuse M;\n",
+	} {
+		res := LoadINC([]byte(src), inc)
+		if res.Error != nil || len(unread(res, "M")) != 1 {
+			t.Errorf("%q: error %+v, unread %+v, decls %+v; want M a gap", src, res.Error, res.Unread, res.Decls)
+		}
+	}
+	// another package's export list is not M's
+	src := "package M;\nsub f ($) { 1 }\npackage N;\nBEGIN { push @EXPORT, 'g'; push @N::EXPORT, 'g'; $INC{'M.pm'} = 1 }\npackage main;\nuse M;\n"
+	if res := LoadINC([]byte(src), inc); res.Error != nil || len(res.Unread) != 0 {
+		t.Errorf("N's export list: error %+v, unread %+v; want M static", res.Error, res.Unread)
+	}
+}
+
+// TestLoadUseInsideBeginSeesINCBeforeIt: a use inside a BEGIN block compiles before the block runs, so it does not
+// see the block's unshift. perl 5.42.0: `BEGIN { unshift @INC, "x/lib"; use Q; }` is Can't locate Q.pm, where
+// `BEGIN { unshift @INC, "x/lib" } use Q;` finds x/lib/Q.pm.
+func TestLoadUseInsideBeginSeesINCBeforeIt(t *testing.T) {
+	dir := modules(t, map[string]string{"Q.pm": "package Q;\n1;\n"})
+	res := LoadINC([]byte(fmt.Sprintf("BEGIN { unshift @INC, %q; use Q; }\n", dir)), known())
+	if res.Error == nil || res.Error.Module != "Q" {
+		t.Errorf("error %+v, loaded %v; want Can't locate Q", res.Error, res.Loaded)
+	}
+	res = LoadINC([]byte(fmt.Sprintf("BEGIN { unshift @INC, %q }\nuse Q;\n", dir)), known())
+	if res.Error != nil {
+		t.Errorf("use after the block: error %+v, want Q found", res.Error)
+	}
+}
+
+// TestLoadCantLocateHintFollowsPerl: perl 5.42.0 gives "(you may need to install the X module)" except where the
+// module's path before .pm is one character: `use Q;` and `use _;` have no hint; `use Ab;`, `use Q1;`, `use A::Q;`
+// and `use Q::R;` have it.
+func TestLoadCantLocateHintFollowsPerl(t *testing.T) {
+	for module, want := range map[string]string{
+		"Q":    "Can't locate Q.pm in @INC (@INC entries checked: /d)",
+		"_":    "Can't locate _.pm in @INC (@INC entries checked: /d)",
+		"Ab":   "Can't locate Ab.pm in @INC (you may need to install the Ab module) (@INC entries checked: /d)",
+		"A::Q": "Can't locate A/Q.pm in @INC (you may need to install the A::Q module) (@INC entries checked: /d)",
+		"Q::R": "Can't locate Q/R.pm in @INC (you may need to install the Q::R module) (@INC entries checked: /d)",
+	} {
+		res := LoadINC([]byte("use "+module+";\n"), known("/d"))
+		if res.Error == nil || res.Error.Message != want {
+			t.Errorf("use %s: error %+v, want %q", module, res.Error, want)
+		}
+	}
+}
+
+// TestLoadCantLocateOldPackageSeparator: `use Q'R` names Q::R, and perl 5.42.0 says `Can't locate Q/R.pm in @INC (you
+// may need to install the Q::R module)`.
+func TestLoadCantLocateOldPackageSeparator(t *testing.T) {
+	res := LoadINC([]byte("use Q'R;\n"), known("/d"))
+	want := "Can't locate Q/R.pm in @INC (you may need to install the Q::R module) (@INC entries checked: /d)"
+	if res.Error == nil || res.Error.Message != want {
+		t.Errorf("error %+v, want %q", res.Error, want)
+	}
+}

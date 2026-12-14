@@ -25,7 +25,8 @@ type file struct {
 
 // use is one `use` statement: the module ("" for `use VERSION`), the version written after the module or in its
 // place, the import list's items, whether a list is written at all, the byte its statement ends at, the package in
-// force there, and its first token's index.
+// force there, and its first token's index. importer is, for a BEGIN block's `CLASS->import`, which requires nothing,
+// the statements of the file that runs it; nil for a use.
 type use struct {
 	module, version string
 	list            []item
@@ -33,6 +34,7 @@ type use struct {
 	end             int
 	pkg             string
 	at              int
+	importer        *statements
 }
 
 // scan lexes src and finds its `use` statements: the word `use` followed by a module name, a version or a v-string,
@@ -67,7 +69,8 @@ func (f *file) use(k int, pkgs []string) use {
 	u := use{at: k}
 	j := k + 1
 	if t := f.toks[j]; t.kind == lexer.Word {
-		u.module = t.text
+		// `'` is the old package separator: perl 5.42.0 locates `use Q'R` as Q/R.pm, the Q::R module
+		u.module = strings.ReplaceAll(t.text, "'", "::")
 		j++
 		// `use MODULE VERSION LIST`: a bare number or v-string not followed by a comma (RD's parseUse).
 		if u.module != "if" && j < len(f.toks) {

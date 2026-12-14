@@ -87,29 +87,7 @@ func readForest(tab *grammar.Tables, fo *forest.Forest, s *lex.Stream, f *file) 
 		}
 	}
 	for _, u := range f.uses {
-		if u.module == "constant" {
-			// constant.pm defines each name with the empty prototype: measured on 5.42.0, `prototype "main::X"` is ""
-			// for `use constant X => 2`. RD's readModule does not read a module's own; no module the oracle corpora
-			// load declares one, so the differential (rd-differences.txt) holds no such line.
-			for _, name := range constantNames(u.list) {
-				r.facts.Protos[name] = "()"
-			}
-		}
-		if u.module == "parent" || u.module == "base" {
-			if u.version != "" {
-				r.facts.Dynamic = true
-			}
-			if !u.listGiven {
-				continue
-			}
-			names, ok := literalNames(u.list)
-			if !ok {
-				r.facts.Dynamic = true
-			}
-			for _, name := range names {
-				noteBase(name, r.facts)
-			}
-		}
+		useFacts(r.facts, u)
 	}
 	for _, t := range f.toks {
 		if t.kind == lexer.Word && xsLoaders[t.text] {
@@ -120,6 +98,34 @@ func readForest(tab *grammar.Tables, fo *forest.Forest, s *lex.Stream, f *file) 
 		r.facts.Dynamic = true
 	}
 	return r.facts
+}
+
+// useFacts adds to a module's facts what one of its own use statements gives it: `use constant`'s names and `use
+// parent` and `use base`'s bases.
+func useFacts(facts *Facts, u use) {
+	if u.module == "constant" {
+		// constant.pm defines each name with the empty prototype: measured on 5.42.0, `prototype "main::X"` is ""
+		// for `use constant X => 2`. RD's readModule does not read a module's own; no module the oracle corpora
+		// load declares one, so the differential (rd-differences.txt) holds no such line.
+		for _, name := range constantNames(u.list) {
+			facts.Protos[name] = "()"
+		}
+	}
+	if u.module == "parent" || u.module == "base" {
+		if u.version != "" {
+			facts.Dynamic = true
+		}
+		if !u.listGiven {
+			return
+		}
+		names, ok := literalNames(u.list)
+		if !ok {
+			facts.Dynamic = true
+		}
+		for _, name := range names {
+			noteBase(name, facts)
+		}
+	}
 }
 
 // layout is the brace depth before each token and whether each begins a statement.

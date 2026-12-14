@@ -275,7 +275,7 @@ var cycle = map[string]string{
 // own import before the use of B, B's import of A is unread.
 func TestLoaderCycleInCompileOrder(t *testing.T) {
 	dir := modules(t, cycle)
-	s := newSession([]string{dir}, parse.DeclarationFile)
+	s := newSession(INC{Include: []string{dir}}, parse.DeclarationFile)
 	res := s.load([]byte("use CycA;\n"))
 	wantProto(t, res, "fa", "($)")
 	b := s.read["CycB"]
@@ -289,7 +289,7 @@ func TestLoaderCycleInCompileOrder(t *testing.T) {
 		"CycA.pm": "package CycA;\nsub import { }\nuse CycB;\n1;\n",
 		"CycB.pm": cycle["CycB.pm"],
 	})
-	s = newSession([]string{own}, parse.DeclarationFile)
+	s = newSession(INC{Include: []string{own}}, parse.DeclarationFile)
 	s.load([]byte("use CycA;\n"))
 	if u := s.read["CycB"].scope.unread; len(u) != 1 || !strings.Contains(u[0].Reason, "still compiling") {
 		t.Errorf("CycB's use of a CycA with its own import: unread %+v, want one saying it is still compiling", u)
@@ -301,7 +301,7 @@ func TestLoaderCycleInCompileOrder(t *testing.T) {
 // not defined", and main's `use S` defines fs), and the file using it imports its exports.
 func TestLoaderSelfUseTerminates(t *testing.T) {
 	dir := modules(t, map[string]string{"Self.pm": "package Self;\nuse Exporter 'import';\nour @EXPORT = qw(fs);\nuse Self;\nsub fs ($) { 1 }\n1;\n"})
-	s := newSession([]string{dir}, parse.DeclarationFile)
+	s := newSession(INC{Include: []string{dir}}, parse.DeclarationFile)
 	res := s.load([]byte("use Self;\n"))
 	wantProto(t, res, "fs", "($)")
 	sc := s.read["Self"].scope
