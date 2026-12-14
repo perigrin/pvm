@@ -210,10 +210,39 @@ force there.
   forest, and one `use` applied to them.
 - `builtins.go`: `use builtin`, its version bundles and `use VERSION` from
   5.39 importing `builtin::` functions lexically.
-- `load.go`: `Load` and `ModuleFacts`. Modules load in `use` order, each at
-  most once per call, with no cache. What is not read is recorded unread with
-  its reason, never guessed; refused modules and skipped `BEGIN` blocks are
-  recorded too.
+- `load.go`: `Load`, `LoadINC` and `ModuleFacts`. Modules load in `use`
+  order, each at most once per call, with no cache. What is not read is
+  recorded unread with its reason, never guessed; refused modules and skipped
+  `BEGIN` blocks are recorded too.
+
+A module's source is searched for on the invocation's `@INC` in perl's order
+and nowhere else (perigrin, 2026-12-14: "It should follow Perl"): `use lib`
+and `BEGIN { unshift @INC, ... }` earlier in compile order, the most recent
+first since they prepend; then `-I` as the invocation passes it, a relative
+entry against its working directory; then `PERL5LIB`; then the resolved
+perl's default. On 5.42.0, `PERL5LIB=/p5 perl -I/i -e 'use lib "/u"; BEGIN {
+unshift @INC, "/s" } print "@INC"'` prints `/s /u /i /p5` before the
+defaults. Neither the file's own directory nor `.` is searched (perl has not
+since 5.26), nor a project `lib` the invocation does not name. `LoadINC` takes
+the invocation's parts; `Load(dirs...)` passes `dirs` as `-I` with no perl
+resolved.
+
+A module is located when the file has already put it in `%INC` at compile
+time (a literal `$INC{'M.pm'} = ...` in a `BEGIN` block before the `use`), its
+facts then read from the package of that name in the same file as perl has
+compiled it by then; when its `.pm` is found on `@INC`; or when a `.tpm`
+declares it. `strict`, `warnings` and `feature` are always located. A `BEGIN {
+X->import }` requires nothing, so where `X` is not found it takes the
+same-file package's facts too.
+
+A module not located is perl's compile error at the `use`, `Can't locate
+Foo/Bar.pm in @INC (you may need to install the Foo::Bar module) (@INC
+entries checked: ...)` in 5.42.0's wording, only when the loader knows the
+whole `@INC`: a perl was resolved, and no `use lib` or `unshift @INC`
+argument is computed, no code reference is on `@INC` and no `%INC` write has a
+computed key. The file is then refused (`Result.Error`), loading stops there,
+and that is the file's only diagnostic. Otherwise a module not located is a
+loader gap, recorded unread with its reason.
 
 ### `tpm/`
 
