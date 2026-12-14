@@ -38,7 +38,7 @@ func wantHints(t *testing.T, res *Result, want ...string) {
 // wantGap fails unless res has an unread record for module whose reason holds want.
 func wantGap(t *testing.T, res *Result, module, want string) {
 	t.Helper()
-	if !slices.ContainsFunc(unread(res, module), func(u Unread) bool { return strings.Contains(u.Reason, want) }) {
+	if !slices.ContainsFunc(res.Unread, func(u Unread) bool { return u.Module == module && strings.Contains(u.Reason, want) }) {
 		t.Errorf("unread %+v, want a gap at %s saying %q", res.Unread, module, want)
 	}
 }
@@ -304,6 +304,7 @@ func TestLoaderTpmHintTagsWithoutPm(t *testing.T) {
 		t.Fatalf("refused: %+v", res.Error)
 	}
 	wantHints(t, res, "Hinty: feature say @15", "Hinty: feature signatures @15")
+	noGap(t, res, "declares no :hint")
 	wantGap(t, res, "Hinty", "sets utf8's hints, which the loader does not tag")
 	dir := modules(t, map[string]string{"Hinty.pm": "package Hinty;\nrequire feature;\nsub import { feature->import('state') }\n1;\n"})
 	wantHints(t, load("use Hinty;\n", dir), "Hinty: feature say @10")
@@ -356,4 +357,27 @@ func TestLoaderTopLevelHintCalls(t *testing.T) {
 	wantHints(t, res)
 	wantGap(t, res, "Tg", "guarded by if")
 	wantHints(t, Load([]byte("BEGIN { require Bt }\nuse Bt;\n"), dir), "Bt: feature say @20")
+}
+
+// TestLoaderTpmWithoutHintIsGap: a .tpm whose import carries no :hint, or that declares no import, says nothing of the
+// hints its import sets, so a use that calls it records a loader gap, taken as absent (perigrin's ruling "Hints a
+// shipped .tpm cannot yet carry", 2026-12-14: "Gap until RD retires"). Moose and Moose::Role turn on strict and
+// warnings, and their .tpm files cannot say so while RD reads them. `use M ()` calls no import, so it has no gap.
+func TestLoaderTpmWithoutHintIsGap(t *testing.T) {
+	for _, m := range []string{"Moose", "Moose::Role"} {
+		res := Load([]byte("use " + m + ";\n"))
+		wantHints(t, res)
+		wantGap(t, res, m, "declares no :hint")
+		noGap(t, Load([]byte("use "+m+" ();\n")), "declares no :hint")
+	}
+}
+
+// noGap fails if res has an unread record saying want.
+func noGap(t *testing.T, res *Result, want string) {
+	t.Helper()
+	for _, u := range res.Unread {
+		if strings.Contains(u.Reason, want) {
+			t.Errorf("unread %+v, want no gap saying %q", u, want)
+		}
+	}
 }

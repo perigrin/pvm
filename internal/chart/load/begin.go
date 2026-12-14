@@ -814,7 +814,7 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) {
 		case requireEffect:
 			s.require(sc, eff.path, eff.end, pkg)
 		case importEffect:
-			s.use(sc, use{module: eff.class, list: eff.list, listGiven: eff.listGiven, method: eff.method, end: eff.end, pkg: pkg})
+			s.use(sc, use{module: eff.class, list: eff.list, listGiven: eff.listGiven, method: eff.method, end: eff.end, pkg: pkg, top: true})
 		}
 	}
 	set(sc.decls, false)

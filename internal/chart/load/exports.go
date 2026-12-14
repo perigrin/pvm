@@ -89,6 +89,10 @@ func declarationFacts(f *tpm.Facts) *Facts {
 		out.Relations = append(out.Relations, p.Relations...)
 	}
 	out.tags = declaredTags(hints)
+	if len(hints) == 0 {
+		// perigrin's ruling "Hints a shipped .tpm cannot yet carry" (2026-12-14): "Gap until RD retires"
+		out.tags.gaps = []gap{{why: "its .tpm declares no :hint, so what its import sets on the compiling scope is not read"}}
+	}
 	return out
 }
 
@@ -237,7 +241,7 @@ func (s *session) use(sc *fileScope, u use) {
 	if u.module == "lib" {
 		s.unshift(u.list, fmt.Sprintf("use lib ending at byte %d", u.end))
 	}
-	if tpm.Pragmas[u.module] && u.method != "" {
+	if tpm.Pragmas[u.module] && u.method != "" && !u.top {
 		if h, why := pragmaHint(u); why != "" {
 			unread("", why)
 		} else {
@@ -264,7 +268,7 @@ func (s *session) use(sc *fileScope, u use) {
 		return
 	}
 	facts := e.facts
-	if !tpm.Pragmas[u.module] {
+	if !tpm.Pragmas[u.module] && !u.top {
 		s.loaded(sc, e, u)
 		s.useHints(sc, u, facts)
 	}

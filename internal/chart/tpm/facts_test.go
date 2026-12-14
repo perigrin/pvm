@@ -820,7 +820,7 @@ func TestGrammarBuiltinsShapesAreRDs(t *testing.T) {
 // no hint pragma, no pragma at all, or a qw list is an error that drops that tag.
 func TestTpmHintTags(t *testing.T) {
 	f := readFacts(t, `package Hinty;
-sub import :hint('feature signatures say') :hint("no strict 'refs'") :hint(warnings) :hint('-async => feature try') :hint(utf8) (Str $class: List @args) Void;
+sub import :hint('feature signatures say') :hint("no strict 'refs'") :hint(warnings) :hint('-async => feature try') :hint(utf8) :hint("'-a' => feature say") (Str $class: List @args) Void;
 sub other;
 `)
 	want := []Hint{
@@ -829,6 +829,7 @@ sub other;
 		{Pragma: "warnings", On: true},
 		{Flag: "-async", Pragma: "feature", On: true, Args: []string{"try"}},
 		{Pragma: "utf8", On: true},
+		{Flag: "-a", Pragma: "feature", On: true, Args: []string{"say"}},
 	}
 	if got := f.Packages["Hinty"].Hints; !reflect.DeepEqual(got, want) {
 		t.Errorf("hints %+v, want %+v", got, want)

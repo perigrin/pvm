@@ -77,6 +77,9 @@ func readHint(args string) (Hint, error) {
 	args = strings.ReplaceAll(args, ",", " ")
 	if flag, rest, ok := strings.Cut(args, "=>"); ok {
 		h.Flag, args = strings.TrimSpace(flag), rest
+		if n := len(h.Flag); n >= 2 && (h.Flag[0] == '\'' || h.Flag[0] == '"') && h.Flag[n-1] == h.Flag[0] {
+			h.Flag = h.Flag[1 : n-1]
+		}
 		if h.Flag == "" {
 			return h, errors.New(":hint's => follows no flag")
 		}

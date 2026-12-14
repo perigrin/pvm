@@ -37,6 +37,8 @@ type use struct {
 	pkg             string
 	at              int
 	importer        *statements
+	// top is a loaded module's top-level call, whose hints tagTop reads, so it applies none
+	top bool
 }
 
 // scan lexes src and finds its `use` statements: the word `use` followed by a module name, a version or a v-string,
