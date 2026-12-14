@@ -1,6 +1,6 @@
 # Consumer-API amendment: compile-time code the loader does not evaluate
 
-**Status:** proposed, 2026-12-14, revision 4. Revision 2 (`c47575d4`) was assessed in round 1 and revision 3 (`104d1300`) in round 2 (minute: `docs/assessments/chart-compile-time-state.md`). After round 1, perigrin ruled the direction: "Rule now, model later (Recommended)". Revisions 3 and 4 answer the blocking findings of rounds 1 and 2 under that ruling; the ledger maps each finding to its answer.
+**Status:** proposed, 2026-12-14, revision 5. Revision 2 (`c47575d4`) was assessed in round 1, revision 3 (`104d1300`) in round 2 and revision 4 (`f2e62769`) in round 3 (minute: `docs/assessments/chart-compile-time-state.md`). After round 1, perigrin ruled the direction: "Rule now, model later (Recommended)". Revisions 3 to 5 answer the blocking findings of rounds 1 to 3 under that ruling; the ledger maps each finding to its answer.
 
 **Amends:** `2026-12-13-chart-consumer-api-design.md`, accepted at `d261df6d`. Only §5.2a changes. It gains the rule in §3.1 and the open or closed status of a package in §3.2. The section, `Facts` and every goal row are otherwise unchanged. Detection does change, and §3.4 says how.
 
@@ -76,7 +76,7 @@ A test-only check comparing the loader with perl over T1 and chalk was offered a
 - any sub the loader reads that such code calls.
 
 It also covers code perl calls implicitly while compiling. On perl 5.42.0, each of these defines a sub that changes a later parse:
-- an attribute handler (`MODIFY_CODE_ATTRIBUTES`);
+- an attribute handler (`MODIFY_CODE_ATTRIBUTES`, `MODIFY_SCALAR_ATTRIBUTES` and the rest of `MODIFY_*_ATTRIBUTES`), called wherever a sub or variable declaration carries an attribute perl does not define itself. It is called in the analysed file as well as in a module, so that declaration is compile-time code wherever it appears;
 - a `DESTROY` run when a `BEGIN` block's scope ends;
 - a hook on the end of a `%^H` scope;
 - an `overload::constant` handler;
@@ -93,7 +93,16 @@ The rule covers every kind of state the parse reads: definitions and exports, `%
 
 The loader bounds an unknown write where it can see the bound. Where it cannot, it leaves the write unbounded.
 
-- **To one name.** A write whose target is known, but whose value is not, reaches that name.
+- **To one name.** A write whose target is known, but whose value is not, reaches that name. The name is recorded as today, as declared with what the loader cannot read unknown. For example, `BEGIN { *f = $x }` declares `f` with an unknown prototype.
+- **Names perl calls later.** perl calls some names itself later in the compile:
+  - `CORE::GLOBAL::*`;
+  - `UNIVERSAL::import` and `UNIVERSAL::unimport`;
+  - an `import` or `unimport` reached through `@ISA`;
+  - `MODIFY_*_ATTRIBUTES`;
+  - `DESTROY`;
+  - a `%SIG` handler.
+
+  A write to one of these names, with a sub the loader does not read, installs an unread helper. Each later call perl makes to it is an unbounded unknown write at that call. On perl 5.42.0, `BEGIN { *CORE::GLOBAL::require = sub {1} } use Nonexistent;` compiles.
 - **To one package.** A write the loader can confine to one package's stash marks that package **open**. A computed glob name is confined to package `M` only when its computed part is known to hold no package separator, because `*{"M::$x"}` with `$x = "X::y"` defines `M::X::y`. Otherwise it is unbounded.
 - **Unbounded.** A string `eval`, a call through a variable, an unread helper or an unrecognised statement may write anything perl's compile-time state holds. From that point:
   - every package is open, including packages no statement has named yet;
@@ -103,13 +112,19 @@ The loader bounds an unknown write where it can see the bound. Where it cannot, 
 
 A package is **closed** when every statement that could write it has been evaluated or allow-listed.
 
-A package backed by a `.tpm` is open. A `.tpm` declares what a module exports and what callers see, not every sub the module defines. For example, after `use Carp ()`, perl 5.42.0's `Carp::` holds 31 subs, and the loader records 6. This is the orchestrator's proposal, extending "Gap until RD retires (Recommended)" from hints to definitions. That ruling covered hints only.
+A package backed by a `.tpm` is open. A `.tpm` declares what a module exports and what callers see, not every sub the module defines. For example, after `use Carp ()`, perl 5.42.0's `Carp::` holds 31 subs, and the loader records 6.
+
+A module loaded from its `.tpm` can also create packages the `.tpm` does not name. On perl 5.42.0, `use Scalar::Util (); List::Util::max 1, 2;` compiles, while `List::Util::max 1, 2;` alone is a syntax error. So after the first `use` of a `.tpm`-backed module, every package that evaluated code has not written, and no `.tpm` declares, is open as well.
+
+Both open-package rules are the orchestrator's proposal. They extend "Gap until RD retires (Recommended)" from hints to definitions; that ruling covered hints only.
 
 ### 3.3 What an unknown write gives
 
-**One gap per unknown write, at the write.** The loader gives the gap at the statement that wrote unknown. If that statement is in a module, the gap is given at the `use` or `no` that loaded or ran it. Reads add no further diagnostic for that write.
+**One gap per unknown write in the analysed file, at the write.** The loader gives the gap at the statement that wrote unknown. Reads add no further diagnostic for that write.
 
-**The parse goes on as if the write brought nothing.** This is "Build it as if Unread brings nothing", unchanged:
+**One gap per module, at the analysed file's `use`.** Unknown writes in a module's compile-time code, its top level included, give one gap together. It goes at the `use` or `no` in the analysed file through which the module was loaded, directly or through other modules. That gap is the module-wide `Dynamic` gap §3.4 keeps, and it names the writes. On perl 5.42.0, with `TA.pm` holding `use TB;` and `TB.pm` holding `eval q{*main::h = sub {1}}`, the file `use TA; h 1, 2;` compiles, so the gap for `TB`'s write goes at the file's `use TA`.
+
+**The parse goes on as if the write brought nothing.** This is "Build it as if Unread brings nothing", unchanged. It applies to what an unknown write may have changed; a name the write targets by name is recorded as §3.2's "to one name" says.
 - names already recorded keep their facts;
 - hints in force stay in force;
 - `@INC` and `%INC` keep their entries;
@@ -117,9 +132,9 @@ A package backed by a `.tpm` is open. A `.tpm` declares what a module exports an
 
 A read never turns an unknown into a new fact. A wrong fact the unknown write might have caused is covered by that write's gap.
 
-**One exception to "Can't locate".** After an unknown write to `@INC` or `%INC`, a module the loader cannot locate is a loader gap at its `use`, not a "Can't locate" refusal, because the write may have made it locatable.
+**One exception to "Can't locate".** After an unknown write to `@INC` or `%INC`, or a write to `CORE::GLOBAL::require` that the loader does not read, a module the loader cannot locate is a loader gap at its `use`, not a "Can't locate" refusal, because the write may have made it locatable.
 
-**Open packages with no unknown write.** A qualified name read from an open package with no unknown write, which is a `.tpm` package's case, has no write to carry a gap. If the loader has not recorded that name, the read gives the gap, at the `use` of the module the `.tpm` declares. This read happens where qualified names are settled, in `resolve`, not in the statement reader.
+**Open packages with no unknown write.** A qualified name read from an open package with no unknown write has no write to carry a gap. That is the case for a `.tpm` package, and for a package opened by a `.tpm` load. If the loader has not recorded that name, the read gives the gap. It goes at the analysed file's `use` of the `.tpm`-backed module that opened the package; for a package a `.tpm` load opened, that is the first such `use` before the read. This read happens where qualified names are settled, in `resolve`, not in the statement reader.
 
 ### 3.4 What changes, and what does not
 
@@ -130,7 +145,7 @@ A read never turns an unknown into a new fact. A wrong fact the unknown write mi
 No other diagnostic is removed.
 
 **What does not change:**
-- **`Facts`, `ModuleFacts`, `Opaque` and `Dynamic`.** These are per module, built from that module's own code. A module is `Dynamic` when an unknown write in its own compile-time code reaches its own packages or is unbounded. That matches today's meaning, "may define subs". A package opened by another module's write does not change this module's `Facts`, so `Facts` do not depend on load order.
+- **`Facts`, `ModuleFacts`, `Opaque` and `Dynamic`.** These keep their shape and are built and cached as today. Every source that makes a module `Dynamic` today stays: an unread `BEGIN` or write in its own code, a file it requires, and a `BEGIN` glob naming a same-file `%INC` package. The rule adds one more source: an unknown write in the module's own compile-time code, its top level included, that reaches its own packages or is unbounded. The rule adds no load-order dependence of its own, because a package opened by another module's write does not change this module's `Facts`.
 - **`rd-differences.txt`.** Wherever the rule makes a module `Dynamic`, a line in `TestLoaderMatchesRDModuleFacts`'s `rd-differences.txt` may appear or change. Each such line follows the existing protocol: the test and the golden change together, with the reason. A line that changes for any other reason is a stop to perigrin.
 - §5.1's consumer API, every goal row, and every ruling.
 - RD (§6 of the accepted design).
@@ -149,7 +164,7 @@ The read-side gap for open packages (§3.3's last paragraph) lands where qualifi
 ## 5. Goals, non-goals, anti-goals
 
 **Goals**
-- **Every unknown write gives a gap.** A statement in compile-time code that the reader neither evaluates nor allow-lists gives exactly one gap, at the place §3.3 says. A test checks this with a statement kind the reader does not know.
+- **Every unknown write gives a gap.** A statement in compile-time code that the reader neither evaluates nor allow-lists gives a gap, at the place §3.3 says, and no more gaps than §3.3 says: one per write in the analysed file, one per module. A test checks this with a statement kind the reader does not know.
 - **Each route gives perl's fact or a gap.** Each of these gives perl 5.42.0's fact or a gap:
   - each statement-kind input in §1.3;
   - `$main::{PI} = \3`;
@@ -157,7 +172,11 @@ The read-side gap for open packages (§3.3's last paragraph) lands where qualifi
   - a top-level string `eval`;
   - a call through a variable;
   - `*UNIVERSAL::import`;
-  - `BEGIN { eval q{unshift @INC, "lib"} } use Foo;`.
+  - `BEGIN { eval q{unshift @INC, "lib"} } use Foo;`;
+  - `BEGIN { *CORE::GLOBAL::require = sub {1} } use Nonexistent;`;
+  - `use TA; h 1, 2;`, with `TA.pm` holding `use TB;` and `TB.pm` holding `eval q{*main::h = sub {1}}`;
+  - `use Scalar::Util (); List::Util::max 1, 2;`;
+  - `our $x :Foo;`, with a `MODIFY_SCALAR_ATTRIBUTES` in scope.
 - **Unrecorded names in an open package give a gap.** That holds for a qualified name the loader has not recorded, read from an open package, `.tpm` packages included.
 
 **Non-goals**
