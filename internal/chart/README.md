@@ -214,6 +214,32 @@ force there.
   order, each at most once per call, with no cache. What is not read is
   recorded unread with its reason, never guessed; refused modules and skipped
   `BEGIN` blocks are recorded too.
+- `hints.go`: the hint calls a module's `import` makes on its caller's
+  compiling scope, tagged on the module and applied at each `use` as
+  `Result.Hints`.
+
+The loader tags each hint call a module's `import` makes on the compiling
+scope, reading the module (its `.tpm` if one exists, else its chart parse)
+and running nothing (§5.2a). perl 5.42.0 runs `use M LIST` as `BEGIN {
+require M; M->import(LIST) }`, so a hint call there is in force from the end
+of the `use`. Tagged: `feature`, `strict` and `warnings`, each through
+`->import(...)`, `->unimport(...)` (off) and `->import::into($target, ...)`;
+a call inside `if ($flag eq '-x')`, tagged with the flag that selects it and
+applied only where the `use` list names it; another module's `import` called
+from this one's, with that module's tags; a helper sub `import` calls; and
+`builtin::export_lexically`, a lexical export (a declaration with `Lexical`
+set). A `warnings` tag carries the categories as the call names them, which
+are what perl keeps in `${^WARNING_BITS}`. A call in only some readings of the
+module's forest is tagged `Maybe`. `use M ()` calls no `import` and a run-time
+`require` brings no hints. A `BEGIN { X->import }` in a file applies X's tags
+to that file's own scope from the block's end, as a `BEGIN` block's
+`feature->import` does; a module's `BEGIN` blocks set hints in its own scope
+only, while its top-level run-time hint calls reach the scope that first
+loads it (both measured on 5.42.0). What the loader cannot decide (a call
+under a condition other than a flag, a computed list where a flag selects, a
+call through a variable, a write to `$^H`, `%^H` or `${^WARNING_BITS}`, an
+import cycle perl never returns from) is a loader gap at the `use`, recorded
+unread and taken as absent, never tagged on.
 
 A module's source is searched for on the invocation's `@INC` in perl's order
 and nowhere else (perigrin, 2026-12-14: "It should follow Perl"): `use lib`
@@ -256,7 +282,9 @@ words).
   the steps `forest.ParseWith` takes for a `.pl` file.
 - `facts.go`, `scalar.go`: `ReadFacts`, each statement's one reading read
   into its package's facts: signatures, prototypes, shapes, declared syntax,
-  typed `our` variables, exports, operators and their relations. A statement
+  typed `our` variables, exports, operators and their relations, and the hint
+  tags a declared `import` carries (`:hint(...)`, the same tags the loader
+  reads from a module's source; a `.tpm` governs where present). A statement
   with more than one derivation is an error, never a reading picked silently.
 - `derive.go`: between a sub's prototype and its types, the table of
   `docs/rfcs/0001-type-libraries.md` read both ways.
