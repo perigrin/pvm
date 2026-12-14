@@ -8,6 +8,7 @@
 package lex
 
 import (
+	"bytes"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,10 +19,22 @@ import (
 	"tamarou.com/pvm/internal/parse"
 )
 
-// Lex is Map over lexer.Tokenize's tokens of src.
+// Lex is Map over lexer.Tokenize's tokens of src. A UTF-8 byte order mark at byte 0 is dropped before lexing, as
+// perl's toke.c swallow_bom drops it, with no other effect (use utf8 stays off); each token keeps its offset into src.
 func Lex(src []byte, tt *grammar.TokenTable) (*Stream, int) {
-	return Map(src, lexer.Tokenize(src), tt)
+	if !bytes.HasPrefix(src, utf8BOM) {
+		return Map(src, lexer.Tokenize(src), tt)
+	}
+	raw := lexer.Tokenize(src[len(utf8BOM):])
+	for i := range raw {
+		raw[i].Start += len(utf8BOM)
+		raw[i].End += len(utf8BOM)
+	}
+	return Map(src, raw, tt)
 }
+
+// utf8BOM is the UTF-8 byte order mark.
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
 // Map maps raw, src's tokens, through tt. It returns the stream, which
 // shares raw rather than copying it, and the byte of the first token no class

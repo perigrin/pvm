@@ -117,10 +117,17 @@ The chart's token layer over `internal/lexer`.
   (over `.tpm` tokens). Every token gets a set; one no class admits gets set
   0, the empty set, and `Lex` also returns the byte of the first such token,
   or -1. `Map` tracks one bit of scope itself, the `isa` feature, since toke.c
-  reads `isa` as a keyword only where the feature is on.
+  reads `isa` as a keyword only where the feature is on. `Lex` drops a
+  UTF-8 byte order mark at byte 0 before lexing, as perl 5.42.0's toke.c
+  does, and nothing else follows from it: `use utf8` stays off. Every
+  token's offset is still into the source as given, so each sits three
+  bytes on. A byte order mark anywhere else is lexed like any other byte,
+  as it is in perl, and a UTF-16 one is refused, `lex-unmapped` at byte 0,
+  since the chart reads no UTF-16 source.
 - `stream.go`: the stream is the lexer's own token slice (`Stream.Raw`) with
   the chart's ids beside it. Trivia attaches to the next significant token
-  (`Stream.Lead`, `Stream.Tail`), so `Stream.Text` gives back the source.
+  (`Stream.Lead`, `Stream.Tail`), so `Stream.Text` gives back the source,
+  less a leading byte order mark.
   Heredoc bodies attach to their opener, in a side table (`Stream.Body`).
 - `lattice.go`: the token lattice the recognizer reads, nodes at token
   boundaries joined by tokens. Up front it is linear.
