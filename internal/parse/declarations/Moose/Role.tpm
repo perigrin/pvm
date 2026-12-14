@@ -2,6 +2,14 @@
 # ABOUTME: Measured on perl 5.42.0 with Moose 2.4000: only blessed carries a prototype.
 package Moose::Role;
 
+# Moose::Exporter builds Moose::Role's import, as it does Moose's, and it
+# turns on strict and warnings in the caller. Declared so the loader
+# records a hint gap at the use rather than reading it as setting none
+# (perigrin's ruling "Hints a shipped .tpm cannot yet carry", 2026-12-14);
+# the :hint lines come when RD retires. No signature, so the export path
+# is what the :export lines below say.
+sub import;
+
 sub with :export;
 sub requires :export;
 sub excludes :export;

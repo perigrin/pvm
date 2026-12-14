@@ -49,6 +49,7 @@ type Facts struct {
 func declarationFacts(f *tpm.Facts) *Facts {
 	out := &Facts{Protos: map[string]string{}, Declared: true}
 	var hints []tpm.Hint
+	declaresImport := false
 	for _, err := range f.Errors {
 		out.Errors = append(out.Errors, err.Error())
 	}
@@ -83,15 +84,18 @@ func declarationFacts(f *tpm.Facts) *Facts {
 			maps.Copy(out.Syntax, p.Syntax)
 		}
 		hints = append(hints, p.Hints...)
+		_, proto := p.Protos["import"]
+		declaresImport = declaresImport || proto || len(p.Signatures["import"]) > 0
 		out.Exports = append(out.Exports, p.Exports...)
 		out.Defaults = append(out.Defaults, p.Defaults...)
 		out.Operators = append(out.Operators, p.Operators...)
 		out.Relations = append(out.Relations, p.Relations...)
 	}
 	out.tags = declaredTags(hints)
-	if len(hints) == 0 {
-		// perigrin's ruling "Hints a shipped .tpm cannot yet carry" (2026-12-14): "Gap until RD retires"
-		out.tags.gaps = []gap{{why: "its .tpm declares no :hint, so what its import sets on the compiling scope is not read"}}
+	if declaresImport && len(hints) == 0 {
+		// perigrin's ruling "Hints a shipped .tpm cannot yet carry" (2026-12-14): "Gap until RD retires". A .tpm that
+		// declares no import keeps Exporter's, which sets none.
+		out.tags.gaps = []gap{{why: "its .tpm declares an import with no :hint, so what that import sets on the compiling scope is not read"}}
 	}
 	return out
 }
