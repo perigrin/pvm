@@ -22,8 +22,10 @@ type file struct {
 	src []byte
 	// decoded is whether src is a UTF-16 source Decode has decoded, which perl lexes with use utf8 on from byte 0.
 	decoded bool
-	toks    []tok
-	uses    []use
+	// pos is Decode's map of src's bytes to the UTF-16 file's, nil where src was no UTF-16 source.
+	pos  []int32
+	toks []tok
+	uses []use
 	// class is whether the class feature is in force at each token, once a `use feature` or `use experimental` has
 	// named it: without it, class, field and method are sub calls
 	class []bool

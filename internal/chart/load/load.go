@@ -245,6 +245,7 @@ func (s *session) module(name string) *entry {
 			return e
 		}
 		f := scanAs(src, pos != nil)
+		f.pos = pos
 		e.compiling = f
 		s.nested++
 		facts, reason := s.readSource(name, f)

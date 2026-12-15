@@ -4,6 +4,7 @@
 package load
 
 import (
+	"fmt"
 	"os"
 	"reflect"
 	"slices"
@@ -175,6 +176,31 @@ func TestLoadUTF16Identifiers(t *testing.T) {
 		f := scanAs(dec, true)
 		if pk := f.packages(); len(pk) == 0 || pk[len(pk)-1] != "Cœur" {
 			t.Errorf("%s: the package in force at the end is %q, want Cœur", path, pk[len(pk)-1])
+		}
+	}
+}
+
+// TestLoadUTF16ModuleRefusedByte: a UTF-16 module the chart refuses (here, a syntax error) gives its byte in the file
+// and its line, as the plain module's message gives them in its own.
+func TestLoadUTF16ModuleRefusedByte(t *testing.T) {
+	const mod = "package Heart;\nmy $x = 1 +;\n1;\n"
+	src := []byte("use Heart;\n")
+	refusal := func(m string) Refusal {
+		res := Load(src, modules(t, map[string]string{"Heart.pm": m}))
+		if len(res.Refused) != 1 {
+			t.Fatalf("refused %+v, want the module refused once", res.Refused)
+		}
+		return res.Refused[0]
+	}
+	plain := refusal(mod)
+	var line, at int
+	if _, err := fmt.Sscanf(plain.Reason, "the chart refuses Heart: grammar at line %d (byte %d)", &line, &at); err != nil {
+		t.Fatalf("the plain module's refusal %q: %v", plain.Reason, err)
+	}
+	for _, c := range forms {
+		want := fmt.Sprintf("the chart refuses Heart: grammar at line %d (byte %d)", line, c.skip+2*at)
+		if got := refusal(string(utf16Bytes(mod, c.big, c.bom))); got.Reason != want {
+			t.Errorf("%s: %q, want %q", c.name, got.Reason, want)
 		}
 	}
 }

@@ -261,7 +261,8 @@ func TokenizeTyped(src []byte) []Token {
 
 // TokenizeUTF8 is Tokenize with the utf8 pragma on from byte 0, as perl lexes a source it has decoded from UTF-16
 // (toke.c's utf16_textfilter marks the line buffer UTF-8): `my $é` and `package Cœur` name an identifier whether or
-// not the source says `use utf8`, which a `no utf8` still turns off.
+// not the source says `use utf8`. A `no utf8` turns it off here, as it does in a plain source; perl 5.42.0 does not
+// turn it off in a decoded one, where `no utf8; my $é = 42; print $é;` prints 42, so such a source is refused here.
 func TokenizeUTF8(src []byte) []Token {
 	l := StartState().l
 	l.utf8Pragma = true

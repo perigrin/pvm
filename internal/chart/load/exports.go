@@ -167,6 +167,7 @@ func (s *session) readSource(module string, f *file) (*Facts, string) {
 	b := buildAs(tab, f.src, true, f.decoded)
 	refused := func(ref forest.Refusal) (*Facts, string) {
 		line := 1 + strings.Count(string(f.src[:min(ref.Byte, len(f.src))]), "\n")
+		ref = ref.Mapped(f.pos) // the byte is the file's, as the line is
 		return nil, fmt.Sprintf("the chart refuses %s: %s at line %d (byte %d)", module, ref.Reason, line, ref.Byte)
 	}
 	if b.Forest == nil {

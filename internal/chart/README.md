@@ -167,9 +167,12 @@ The chart's token layer over `internal/lexer`.
   `forest.Parse` is read the same way. `load.File.Stream` and `.Forest` are
   over the decoded text, whose offsets `load.File.Pos` maps back. A module
   that is malformed UTF-16 is refused with the loader's other refusals.
-  `CensusFile` and the ratchet's lex and tdt keys read the bytes as given:
-  they measure a corpus, in which two files of 7,962 are UTF-16
-  (Module-Metadata's `BOMTest/UTF16LE.pm` and `UTF16BE.pm`).
+  `CensusFile`, the ratchet's lex and tdt keys and verdict stage, and
+  `forest.StatementEnd` read the bytes as given: they measure a corpus, or
+  find a statement's end for a caller that has the decoded text, and no
+  analysis passes through them. The corpora hold two UTF-16 files of 7,962
+  (Module-Metadata's `BOMTest/UTF16LE.pm` and `UTF16BE.pm`). A module the
+  loader refuses as malformed UTF-16 names its byte in the file.
 
   A decoded source is lexed with `use utf8` on from byte 0 (`lex.LexDecoded`,
   over `lexer.TokenizeUTF8`), because perl marks the decoded line buffer as
@@ -182,8 +185,17 @@ The chart's token layer over `internal/lexer`.
   **Known gap.** perl decodes a file lazily, in 160-byte blocks as its lexer
   asks for lines (toke.c's `utf16_textfilter`), and never past the line
   holding `__END__`, so a lone surrogate after that line is no error to it;
-  `Decode` decodes the whole file and refuses one anywhere. That refuses
-  where perl accepts, and never reads a file differently.
+  `Decode` decodes the whole file and refuses one anywhere. And in a
+  decoded source `no utf8;` does not turn the mode off in perl 5.42.0 (the
+  line buffer is UTF-8 whatever the pragma says: `no utf8; my $é = 42;
+  print $é;` in UTF-16 prints 42), where the lexer's `no utf8` does, so the
+  chart refuses that file, `lex-unmapped`. Both refuse where perl accepts,
+  and never read a file differently.
+- `stream.go`: the stream is the lexer's own token slice (`Stream.Raw`) with
+  the chart's ids beside it. Trivia attaches to the next significant token
+  (`Stream.Lead`, `Stream.Tail`), so `Stream.Text` gives back the source,
+  less a leading byte order mark.
+  Heredoc bodies attach to their opener, in a side table (`Stream.Body`).
 - `lattice.go`: the token lattice the recognizer reads, nodes at token
   boundaries joined by tokens. Up front it is linear. A branching lattice
   has more than one edge leaving a node, and its edges are read by node,
