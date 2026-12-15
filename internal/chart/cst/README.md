@@ -1,5 +1,5 @@
 <!-- ABOUTME: Orientation for internal/chart/cst, the chart's consumer API: -->
-<!-- ABOUTME: the Node interface and the SPPF view over a forest. -->
+<!-- ABOUTME: the Node interface, the SPPF view over a forest, and the CST. -->
 <!-- ABOUTME: Covers what a node gives, how readings and children are read, -->
 <!-- ABOUTME: identity across an edit, marks, and what stays hidden. -->
 
@@ -73,6 +73,37 @@ shortcut: a node's span reads `Forest.Spans` by lattice node, which holds
 only on the linear lattice `forest.Parse` builds; read the span from the
 node's edges if `Parse` ever lexes a branching lattice.
 
+## `CST`
+
+A `CST` is a tree in which every node has at most one reading. It is the
+record of what the analysis chose over an SPPF, and it outlives the forest
+it came from: it copies each node's symbol, span, identity, marks, rule and
+children out of the view, so it keeps no reference to the view or the
+forest and shares no memory with the forest's arrays
+(`TestCSTOutlivesForest`, `TestCSTDoesNotAliasForest`). It implements `Node`
+as the SPPF does, so a walk written against `Node` reads either
+(`TestCSTSatisfiesNode`), and reading it allocates nothing
+(`TestCSTNoAllocPerRead`).
+
+`NewCST(s, kept)` builds one from `s`'s root, down each node's kept reading.
+`kept` maps an SPPF node to the readings, by index, the analysis kept there:
+
+- one reading: the CST node has that reading;
+- none: the CST node is unsettled. It carries the `Unsettled` mark, keeps
+  its symbol, span and identity, and has no reading and so no children: a
+  walk does not see past it;
+- two or more: refused with an error, never a pick
+  (`TestCSTRejectsTwoReadings`).
+
+A node `kept` does not name is read as it is when it has one reading; a node
+with two or more readings that `kept` does not name is an error, never a
+silent pick of its first. A reading index the node does not have is an
+error, and so is any entry for a terminal's leaf, which has no reading to
+keep. An entry for a node the kept readings never reach is ignored. An SPPF
+node reached twice, as an empty node can be, is one CST node. `NewCST`
+refuses a forest that carries no token spans, as `tpm.Read`'s does, since a
+CST node keeps its span.
+
 ## Identity
 
 `ID` is a comparable value: a generation, the node's symbol and its byte
@@ -95,6 +126,8 @@ node outside the edit whose parse the edit changed keeps its identity.
 `Marks` is a set of flags. `Damaged` marks a node over a region the parse
 could not read. A forest is built only for a file the chart accepts, so no
 `SPPF` node carries a mark; error recovery is what sets `Damaged`.
+`Unsettled` marks a CST node where the analysis kept no reading; only a CST
+node carries it.
 
 ## What stays hidden
 

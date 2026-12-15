@@ -288,7 +288,9 @@ The shared packed forest and everything after recognition.
 
 The consumer API: the only way a package outside `internal/chart` reads a
 parse. `Node` is the interface every consumer reads; `SPPF` is a view over a
-`Parse` forest's arrays that implements it, allocating nothing per read. A
+`Parse` forest's arrays that implements it, allocating nothing per read;
+a `CST`, built from the reading kept at each SPPF node, implements it too,
+with at most one reading per node, and outlives its forest. A
 node gives its symbol and its readings' rules by their names in the committed
 grammar, its byte span, an identity that survives an edit elsewhere in the
 source, and its marks. Lattice nodes, Earley items, `Alt`s and rule-position
