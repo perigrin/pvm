@@ -225,15 +225,16 @@ func (f *file) statementStart(k int) bool {
 	return p.kind == lexer.Semicolon || p.text == "{" || p.text == "}"
 }
 
-// isVString is RD's: a version a `use` takes, `v5.36` or `1.2.3`.
 // isVersionNumber is whether a number is one perl 5.42.0 reads as a module's version: digits with at most one '.' and
-// '_', starting with a digit, and a 0 followed by no other digit. On 5.42.0, `use strict .5;`, `01.14`, `1e3` and
-// `0x10` are "Unknown 'strict' tag(s)", an import list, where `use strict 0.5;` compiles.
+// '_', starting with a digit, and no 0 followed by another digit before a '.'. On 5.42.0, `use strict .5;`, `01.14`,
+// `00.5`, `1e3` and `0x10` are "Unknown 'strict' tag(s)", an import list, where `use strict 0.5;`, `01`, `00` and `0_1`
+// compile and `use strict 007;` is "strict version 7 required".
 func isVersionNumber(text string) bool {
 	return text != "" && text[0] >= '0' && text[0] <= '9' && strings.Trim(text, "0123456789._") == "" &&
-		strings.Count(text, ".") <= 1 && !(text[0] == '0' && len(text) > 1 && text[1] != '.')
+		strings.Count(text, ".") <= 1 && !(text[0] == '0' && len(text) > 1 && text[1] >= '0' && text[1] <= '9' && strings.Contains(text, "."))
 }
 
+// isVString is RD's: a version a `use` takes, `v5.36` or `1.2.3`.
 func isVString(text string) bool {
 	if strings.HasPrefix(text, "v") && len(text) > 1 && text[1] >= '0' && text[1] <= '9' {
 		return true
