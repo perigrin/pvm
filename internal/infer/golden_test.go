@@ -88,13 +88,17 @@ func goldenReport(diags []infer.Diagnostic, st *infer.SymbolTable) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
+// loweredInc is the -I every fixture is parsed with: calls/imported_block.pl
+// uses My::Block from calls/My/Block.pm, which perl 5.42.0 finds only when
+// a -I names calls.
+var loweredInc = filepath.Join(loweredDir, "calls")
+
 // analyzeLoweredReport parses, lowers and analyses the fixture at path on
 // the lowered path and renders the result as goldenReport does. It is
-// parsed as psc check parses it with no perl to resolve and no PERL5LIB:
-// its use statements resolve against its own directory, so a fixture's
-// module lies beside it.
+// parsed as psc check -I loweredInc parses it with no perl to resolve and
+// no PERL5LIB.
 func analyzeLoweredReport(path string) (string, error) {
-	root, err := parse.ParseFileFrom(path)
+	root, err := parse.ParseFileFrom(path, loweredInc)
 	if err != nil {
 		return "", err
 	}
