@@ -6,12 +6,15 @@ package load
 import "testing"
 
 // pragmaFiles are modules each row may load: T3 and T4 put a sub in main by use subs and by a sub statement, T9 defines
-// main::foo with an empty prototype, and T exports a sub named time.
+// main::foo with an empty prototype, and T exports a sub named time. nd/M.pm uses strict and V.pm uses subs 99, each
+// exporting one sub with a prototype.
 var pragmaFiles = map[string]string{
-	"T3.pm": "package T3; package main; use subs qw(foo); 1;\n",
-	"T4.pm": "package T4; package main; sub foo {} 1;\n",
-	"T9.pm": "package T9; sub main::foo() {1} 1;\n",
-	"T.pm":  "package T;\nuse Exporter \"import\";\nour @EXPORT = qw(time);\nsub time { 1 }\n1;\n",
+	"T3.pm":   "package T3; package main; use subs qw(foo); 1;\n",
+	"T4.pm":   "package T4; package main; sub foo {} 1;\n",
+	"T9.pm":   "package T9; sub main::foo() {1} 1;\n",
+	"T.pm":    "package T;\nuse Exporter \"import\";\nour @EXPORT = qw(time);\nsub time { 1 }\n1;\n",
+	"nd/M.pm": "package M; use strict; use Exporter \"import\"; our @EXPORT = qw(mf); sub mf($) {1} 1;\n",
+	"V.pm":    "package V; use subs 99 qw(vv); use Exporter \"import\"; our @EXPORT = qw(vf); sub vf($) {1} 1;\n",
 }
 
 // TestLoaderPragmaFollowsPerl: each row is perl 5.42.0's answer, measured with the files of pragmaFiles, and the loader
@@ -38,6 +41,10 @@ func TestLoaderPragmaFollowsPerl(t *testing.T) {
 		{name: "feature not on a known @INC", src: "BEGIN{@INC=()} use feature 'say';", inc: modulesOnly,
 			err: "Can't locate feature.pm in @INC (you may need to install the feature module) (@INC entries checked:)"},
 		{name: "subs on a known @INC", src: "use subs qw(foo);", inc: pragmasKnown, decl: "foo", mod: "subs"},
+		// perl dies loading M: "Can't locate strict.pm ... at nd/M.pm line 1 ... Compilation failed in require"; the
+		// loader keeps M's export and makes its use a gap, as it does for any module M cannot locate
+		{name: "strict not on a known @INC in a loaded module", src: "BEGIN { @INC = (\"" + dir + "/nd\") } use M; mf 1, 2;",
+			inc: modulesOnly, gap: "M", decl: "mf", mod: "M", proto: "($)"},
 		// 2. a pragma's version is checked against its $VERSION
 		{name: "subs version too high", src: "use subs 99 qw(foo);", inc: pragmasKnown,
 			err: "subs version 99 required--this is only version 1.04"},
@@ -75,7 +82,7 @@ func TestLoaderPragmaFollowsPerl(t *testing.T) {
 		if row.gap == "" && len(res.Unread) != 0 || row.gap != "" && len(us) != 1 {
 			t.Errorf("%s: %q: unread %+v, want a gap for %q alone", row.name, row.src, res.Unread, row.gap)
 		}
-		if row.gap != "" && len(res.Decls) != 0 {
+		if row.gap != "" && row.decl == "" && len(res.Decls) != 0 {
 			t.Errorf("%s: %q: declarations %+v, want none beside a gap", row.name, row.src, res.Decls)
 		}
 		if row.decl == "" {

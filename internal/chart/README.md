@@ -369,7 +369,9 @@ and `subs`, which the loader reads natively, are located with no `.pm` found
 while the whole `@INC` is not known; where it is known, each must be found on
 it as any module must: on 5.42.0, `BEGIN { @INC = () } use subs qw(foo);` is
 `Can't locate subs.pm in @INC (you may need to install the subs module) (@INC
-entries checked:)`. A version after one of them is compared with the literal
+entries checked:)`, and one a module the file loads cannot locate is a loader
+gap at the `use` that loads it, as any module it cannot locate is (perl dies
+there with "Compilation failed in require"). A version after one of them is compared with the literal
 `$VERSION` its located `.pm` assigns, as perl's `VERSION` compares them: on
 5.42.0, `use strict 99;` is `strict version 99 required--this is only version
 1.14`, perl's compile error at the `use`, and `use strict 1.0;` compiles. A

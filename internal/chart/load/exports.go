@@ -365,6 +365,14 @@ func (s *session) use(sc *fileScope, u use) {
 		if e == nil {
 			return
 		}
+		if s.nested > 0 && e.facts == nil && e.reason == notFound && s.whole && s.partial == "" {
+			// perl dies loading the module that uses it, as for any module a loaded module cannot locate: on 5.42.0,
+			// `BEGIN { @INC = ("nd") } use M;` with nd/M.pm using strict is "Can't locate strict.pm ... Compilation
+			// failed in require"
+			unread("", e.reason)
+			sc.defGaps = append(sc.defGaps, u.module+" is not read: "+e.reason)
+			return
+		}
 		if why := s.pragmaVersion(u, e); why != "" || s.res.Error != nil {
 			if why != "" {
 				unread("", why)
