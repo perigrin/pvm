@@ -223,6 +223,52 @@ func (l *lexer) declNameApostrophe() bool {
 	return identStart(r, l.utf8Pragma)
 }
 
+// emptyImportList reports whether the word just read is followed by an empty list, `()` or `qw()`, with which
+// `use` calls no import.
+func (l *lexer) emptyImportList() bool {
+	i := skipSpaceAndPodFrom(l.src, l.pos)
+	qw := i+1 < len(l.src) && l.src[i] == 'q' && l.src[i+1] == 'w'
+	if qw {
+		i = skipSpaceAndPodFrom(l.src, i+2)
+	}
+	if i >= len(l.src) {
+		return false
+	}
+	closer := map[byte]byte{'(': ')', '[': ']', '{': '}', '<': '>'}[l.src[i]]
+	if closer == 0 || !qw && l.src[i] != '(' {
+		return false
+	}
+	i = skipSpaceAndPodFrom(l.src, i+1)
+	return i < len(l.src) && l.src[i] == closer
+}
+
+// pragmaScope is the bytes and utf8 state in force before the first change made at bracket depth depth.
+type pragmaScope struct {
+	depth       int
+	bytes, utf8 bool
+}
+
+// setScopedPragma sets `use bytes` and an explicit `use utf8` for a TokenizeUTF8 lexer, to the end of the enclosing
+// block as perl scopes them. A decoded source reads as UTF-8 unless `use bytes` is in force and `use utf8` is not,
+// where perl reads it as bytes (`use bytes; my $é` dies on 5.42.0, `use bytes; use utf8; my $é` does not).
+func (l *lexer) setScopedPragma(bytes, utf8 bool) {
+	if n := len(l.pragmaScopes); n == 0 || l.pragmaScopes[n-1].depth != len(l.brackets) {
+		l.pragmaScopes = append(l.pragmaScopes, pragmaScope{len(l.brackets), l.bytesPragma, l.utf8Scoped})
+	}
+	l.bytesPragma, l.utf8Scoped = bytes, utf8
+	l.utf8Pragma = utf8 || !bytes
+}
+
+// closePragmaScope restores the bytes and utf8 state a block that has just closed changed.
+func (l *lexer) closePragmaScope() {
+	for n := len(l.pragmaScopes); n > 0 && l.pragmaScopes[n-1].depth > len(l.brackets); n-- {
+		top := l.pragmaScopes[n-1]
+		l.pragmaScopes = l.pragmaScopes[:n-1]
+		l.bytesPragma, l.utf8Scoped = top.bytes, top.utf8
+		l.utf8Pragma = top.utf8 || !top.bytes
+	}
+}
+
 // notePragma watches for `use utf8` and `no utf8` as they are lexed.
 //
 // The pragma is file-level here, deliberately. It is lexically scoped in
@@ -243,11 +289,22 @@ func (l *lexer) notePragma(start int) {
 	case "no":
 		l.pendingPragma = 2
 	case "utf8":
-		switch l.pendingPragma {
-		case 1:
+		switch {
+		case l.utf8Always:
+			// only a `use` or `no` calls import or unimport: `require utf8` does not
+			if l.pendingPragma != 0 && !l.emptyImportList() {
+				l.setScopedPragma(l.bytesPragma, l.pendingPragma == 1)
+			}
+		case l.pendingPragma == 1:
 			l.utf8Pragma = true
-		case 2:
-			l.utf8Pragma = l.utf8Always
+		case l.pendingPragma == 2:
+			l.utf8Pragma = false
+		}
+		l.pendingPragma = 0
+	case "bytes":
+		// `use bytes ()` and `use bytes qw()` call no import, so they turn nothing on.
+		if l.utf8Always && l.pendingPragma != 0 && !l.emptyImportList() {
+			l.setScopedPragma(l.pendingPragma == 1, l.utf8Scoped)
 		}
 		l.pendingPragma = 0
 	case "feature", "experimental":
