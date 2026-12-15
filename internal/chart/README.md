@@ -180,17 +180,17 @@ The chart's token layer over `internal/lexer`.
   identifier with no `use utf8`, as in Module-Metadata's two UTF-16 files, and
   `print length("é")` is 1. A source that is no UTF-16, a UTF-8 one with a
   mark included, is lexed as before, `use utf8` off: perl refuses `my $é` in
-  it, and so does the chart, `lex-unmapped`.
+  it, and so does the chart, `lex-unmapped`. A `no utf8` does not turn the
+  mode off in a decoded source, as in perl 5.42.0, whose line buffer is
+  UTF-8 whatever the pragma says (`no utf8; my $é = 42; print $é;` in UTF-16
+  prints 42), so `lexer.TokenizeUTF8` keeps it on through one; in a plain
+  source `no utf8` turns it off as before.
 
   **Known gap.** perl decodes a file lazily, in 160-byte blocks as its lexer
   asks for lines (toke.c's `utf16_textfilter`), and never past the line
   holding `__END__`, so a lone surrogate after that line is no error to it;
-  `Decode` decodes the whole file and refuses one anywhere. And in a
-  decoded source `no utf8;` does not turn the mode off in perl 5.42.0 (the
-  line buffer is UTF-8 whatever the pragma says: `no utf8; my $é = 42;
-  print $é;` in UTF-16 prints 42), where the lexer's `no utf8` does, so the
-  chart refuses that file, `lex-unmapped`. Both refuse where perl accepts,
-  and never read a file differently.
+  `Decode` decodes the whole file and refuses one anywhere. That refuses
+  where perl accepts, and never reads a file differently.
 - `stream.go`: the stream is the lexer's own token slice (`Stream.Raw`) with
   the chart's ids beside it. Trivia attaches to the next significant token
   (`Stream.Lead`, `Stream.Tail`), so `Stream.Text` gives back the source,

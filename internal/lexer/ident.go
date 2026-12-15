@@ -247,7 +247,7 @@ func (l *lexer) notePragma(start int) {
 		case 1:
 			l.utf8Pragma = true
 		case 2:
-			l.utf8Pragma = false
+			l.utf8Pragma = l.utf8Always
 		}
 		l.pendingPragma = 0
 	case "feature", "experimental":

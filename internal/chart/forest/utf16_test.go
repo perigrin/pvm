@@ -258,6 +258,16 @@ func TestParseUTF16Identifiers(t *testing.T) {
 			}
 		}
 	}
+	// perl 5.42.0 keeps a decoded source UTF-8 through `no utf8` (it prints 42), and refuses it as UTF-8
+	const noUTF8 = "no utf8; my $é = 42; print $é;"
+	for _, big := range []bool{false, true} {
+		if f, ref := Parse(tab, enc(noUTF8, big, !big), Scope{}); f == nil {
+			t.Errorf("UTF-16 (big %v) %q: refused %+v", big, noUTF8, ref)
+		}
+	}
+	if f, ref := Parse(tab, []byte(noUTF8), Scope{}); f != nil || ref.Reason != "lex-unmapped" {
+		t.Errorf("%q as UTF-8: refusal %+v, want lex-unmapped", noUTF8, ref)
+	}
 	at := strings.Index(text, "é")
 	for _, src := range []string{text, "\xef\xbb\xbf" + text} {
 		want := Refusal{Byte: at + 1 + len(src) - len(text), Reason: "lex-unmapped"}
