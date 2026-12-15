@@ -286,7 +286,17 @@ The shared packed forest and everything after recognition.
   scope at its byte, then drops from the next token the readings toke.c's
   expectation there rules out. Declared subs, packages, classes and features
   come from the file's own forest; imports and library operators from the
-  caller's `Scope`, each from its position.
+  caller's `Scope`, each from its position. A hint (`$^H`, `%^H`: features,
+  `strict`, `warnings`), a lexical export (`use builtin`, the builtin bundle
+  of `use v5.39` and later, `builtin::export_lexically`) and a library
+  operator, which is a `%^H` hint, last to the end of the lexical scope
+  enclosing their `use`: a block's `}`, including a sub body's, a `package
+  NAME { }` block's and a control block's, or the end of the file, so a hint a
+  loaded module's own `use` sets ends with that module's file. A `package
+  NAME;` statement ends none of them. A `no` switches a hint off from its own
+  position without ending that scope. A package export is a glob in its
+  package, and no block ends it (on 5.42.0, `{ use List::Util qw(max); } max
+  1,2` deparses to `&max`).
 - `precedence.go`: the precedence constraint. `Constrain` applies bison's
   resolutions to a built forest by state-free keys; `ConstrainReference` does
   the same by parser state. Neither runs in `Parse`: they are the tests'
@@ -779,10 +789,17 @@ refused, `<snippet> <table|grammar> <byte>`.
   and resolve keeps one by the feature in force.
 - **Library operators.** An infix operator a library declares reads as the
   `PLUGIN_*` terminal toke.c's `tokentype_for_plugop` gives its level, from
-  the end of the statement whose `use` brings it in. `forest.Narrow` keeps
-  that reading only where such an operator is in scope, so the recognizer
-  never sees it elsewhere. `testdata/libops/declarations/` holds the `.tpm`
-  libraries the tests import.
+  the end of the statement whose `use` brings it in to the end of the
+  lexical scope enclosing that `use`, as perl's `%^H` is lexical: a block's
+  `}` (a bare block, a sub body, a `package NAME { }` block or a control
+  block's), or the end of the file; a string `eval`'s `use` is not read, so
+  nothing it brings reaches past the `eval`. A `no` naming the module
+  switches it off from the end of its own statement, to the end of the scope
+  enclosing the `no`, and a later `use` brings it back
+  (`TestLibraryOperatorScopeEnds`). `forest.Narrow` keeps that reading only
+  where such an operator is in scope, so the recognizer never sees it
+  elsewhere. `testdata/libops/declarations/` holds the `.tpm` libraries the
+  tests import.
 
 ### Cross-checks against RD
 
