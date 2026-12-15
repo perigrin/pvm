@@ -5,9 +5,11 @@ package cst
 
 import (
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ambiguous is a source some node of whose SPPF has two readings: perl leaves Foo::bar's braces to the grammar.
@@ -97,6 +99,53 @@ func TestCSTSatisfiesNode(t *testing.T) {
 	}
 	if compared < 2 {
 		t.Fatalf("only %d sources have one reading per node", compared)
+	}
+}
+
+// TestCSTOutlivesForest: a CST answers every query as it did after its view and forest are released and collected.
+func TestCSTOutlivesForest(t *testing.T) {
+	released := make(chan struct{})
+	c, want := func() (*CST, string) {
+		s := view(t, sources[0])
+		runtime.AddCleanup(s.f, func(ch chan struct{}) { close(ch) }, released)
+		c := build(t, s, nil)
+		return c, dump(c.Root())
+	}()
+	for i := 0; ; i++ {
+		runtime.GC()
+		select {
+		case <-released:
+		case <-time.After(10 * time.Millisecond):
+			if i < 50 {
+				continue
+			}
+			t.Fatal("the forest is never collected while its CST is live: the CST holds it")
+		}
+		break
+	}
+	if got := dump(c.Root()); got != want {
+		t.Errorf("after its forest is released the CST reads\n%s\nnot\n%s", got, want)
+	}
+}
+
+// TestCSTDoesNotAliasForest: a CST answers unchanged after every element of its forest's arrays is overwritten by
+// another parse's, so it shares no memory with them.
+func TestCSTDoesNotAliasForest(t *testing.T) {
+	s := view(t, sources[0])
+	c := build(t, s, nil)
+	want := dump(c.Root())
+	o := view(t, sources[4]).f
+	for i := range s.f.Nodes {
+		s.f.Nodes[i] = o.Nodes[i%len(o.Nodes)]
+	}
+	for i := range s.f.Alts {
+		s.f.Alts[i] = o.Alts[i%len(o.Alts)]
+	}
+	for i := range s.f.Spans {
+		s.f.Spans[i] = o.Spans[i%len(o.Spans)]
+	}
+	if got := dump(c.Root()); got != want {
+		t.Errorf("after its forest's arrays are overwritten the CST reads\n%s\nnot\n%s", got, want)
 	}
 }
 
