@@ -182,13 +182,3 @@ func TestParseBOMElsewhereNotSkipped(t *testing.T) {
 		}
 	}
 }
-
-// TestParseUTF16BOMRefused: perl 5.42.0 decodes a source opening with a UTF-16 byte order mark from UTF-16; the chart
-// reads no UTF-16, so it refuses such a source at byte 0 rather than misread it.
-func TestParseUTF16BOMRefused(t *testing.T) {
-	for _, src := range []string{"\xff\xfem\x00y\x00 \x00$\x00x\x00;\x00\n\x00", "\xfe\xff\x00m\x00y\x00 \x00$\x00x\x00;\x00\n"} {
-		if f, ref := Parse(committedTables(t), []byte(src), Scope{}); f != nil || ref != (Refusal{Byte: 0, Reason: "lex-unmapped"}) {
-			t.Errorf("%q: refusal %+v, want lex-unmapped at byte 0", src, ref)
-		}
-	}
-}

@@ -120,7 +120,20 @@ func ParseWith(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope S
 	if !r.JudgesAsNew(tab) {
 		panic("forest: ParseWith needs a recognizer that judges as recognize.New does, never recognize.NewNoPrecedence's or another precedence over perly.y's tables")
 	}
-	f, _, ref := parseStream(tab, r, src, scope)
+	dec, pos, bad := lex.Decode(src)
+	if bad >= 0 {
+		return nil, Refusal{Byte: bad, Reason: "lex-unmapped"}
+	}
+	f, _, ref := parseStream(tab, r, dec, scope)
+	if pos != nil { // a decoded UTF-16 source: every offset goes back to the file's bytes
+		if f != nil {
+			for k, sp := range f.Spans {
+				f.Spans[k] = Span{pos[sp.Start], pos[sp.End]}
+			}
+		} else {
+			ref.Byte = int(pos[ref.Byte])
+		}
+	}
 	return f, ref
 }
 
