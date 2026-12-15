@@ -103,14 +103,21 @@ func (f *File) Load(dirs ...string) *Result {
 }
 
 // LoadINC resolves the file's use statements and BEGIN blocks, read from its forest, locating each module as perl
-// does on the invocation's @INC (inc) after the embedded `.tpm` files. A file the chart refuses loads nothing.
+// does on the invocation's @INC (inc) after the embedded `.tpm` files. A file the chart refuses loads nothing, and each
+// of its use statements and BEGIN blocks is a gap.
 func (f *File) LoadINC(inc INC) *Result {
 	return newSession(inc, parse.DeclarationFile).loadFile(f)
 }
 
-// loadFile is Load's work: the file's statements, as the top-level file's.
+// loadFile is Load's work: the file's statements, as the top-level file's. What a module defines in the package in
+// force at the use that loads it is a declaration there, from the end of the use, as perl reads a word as a call to
+// any sub its package holds.
+// shortcut: a sub defined in any other package stays in Defined alone, so an unqualified word reading it there is not
+// declared; issue 01a27252-eb70-7b61-9d55-e220b1453152 has resolve settle it from Defined.
 func (s *session) loadFile(b *File) *Result {
 	if b.Forest == nil {
+		s.refused(b)
+		b.fileOffsets(s.res)
 		return s.res
 	}
 	f := scanAs(b.src, b.Pos != nil)
@@ -122,7 +129,15 @@ func (s *session) loadFile(b *File) *Result {
 		b.fileOffsets(s.res)
 		return s.res
 	}
-	s.res.Decls, s.res.Defined, s.res.Hints, s.res.Operators, s.res.Unread = sc.decls, sc.defined, sc.hints, sc.ops, sc.unread
+	decls := slices.Clone(sc.decls)
+	for _, d := range sc.defined {
+		if name, ok := strings.CutPrefix(d.Name, d.Package+"::"); ok && !strings.Contains(name, "::") {
+			d.Name = name
+			decls = append(decls, d)
+		}
+	}
+	slices.SortStableFunc(decls, func(a, c Decl) int { return a.Pos - c.Pos })
+	s.res.Decls, s.res.Defined, s.res.Hints, s.res.Operators, s.res.Unread = decls, sc.defined, sc.hints, sc.ops, sc.unread
 	for _, blk := range st.begins {
 		if len(blk.skip) > 0 && blk.what == "" {
 			s.res.Skipped = append(s.res.Skipped, Skipped{Line: blk.line, Pos: blk.end, Package: blk.pkg, Reason: strings.Join(blk.skip, "; ")})
@@ -158,6 +173,38 @@ func (b *File) fileOffsets(res *Result) {
 	}
 	if res.Error != nil {
 		at(&res.Error.Pos)
+	}
+}
+
+// refused records what a file the chart refuses would bring, read from its tokens alone: each use or no statement is a
+// gap at its end and each BEGIN block a skipped block, since perl may compile the file under them (on 5.42.0, `use subs
+// qw(time); time(1, 2);` compiles, and the chart refuses `time(1, 2)` with no sub of that name).
+func (s *session) refused(b *File) {
+	f := scanAs(b.src, b.Pos != nil)
+	why := fmt.Sprintf("the chart refuses the file (%s at byte %d), so its statements are not read", b.Refusal.Reason, b.Refusal.Byte)
+	for _, u := range f.uses {
+		s.res.Unread = append(s.res.Unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why})
+	}
+	pkgs := f.packages()
+	for k := 0; k+1 < len(f.toks); k++ {
+		if f.toks[k].text != "BEGIN" || f.toks[k].kind != lexer.Word || f.toks[k+1].text != "{" {
+			continue
+		}
+		end := len(b.src)
+		for j, depth := k+1, 0; j < len(f.toks); j++ {
+			switch t := f.toks[j]; {
+			case t.kind == lexer.Operator && (t.text == "(" || t.text == "[" || t.text == "{"):
+				depth++
+			case t.kind == lexer.CloseBracket:
+				depth--
+			}
+			if depth == 0 {
+				end = f.toks[j].end
+				break
+			}
+		}
+		line := 1 + strings.Count(string(b.src[:f.toks[k].start]), "\n")
+		s.res.Skipped = append(s.res.Skipped, Skipped{Line: line, Pos: end, Package: pkgs[k], Reason: why})
 	}
 }
 
@@ -1517,7 +1564,7 @@ func (s *session) require(sc *fileScope, path, method string, pos int, pkg strin
 		s.res.Error = &CompileError{Module: path, Pos: pos, Message: "Can't locate " + path}
 		return
 	case e.facts == nil && e.reason == notFound && method == "require" && s.nested == 0 && s.partial == "" && s.whole:
-		s.res.Error = &CompileError{Module: path, Pos: pos, Message: fmt.Sprintf("Can't locate %s in @INC (@INC entries checked: %s)", path, strings.Join(s.path(), " "))}
+		s.res.Error = &CompileError{Module: path, Pos: pos, Message: fmt.Sprintf("Can't locate %s in @INC %s", path, s.checked())}
 		return
 	case e.facts == nil:
 		unread("", e.reason)

@@ -76,8 +76,9 @@ type Result struct {
 	Error     *CompileError
 }
 
-// CompileError is perl's compile error at a `use` whose module it cannot locate: the module, the line and byte the
-// statement ends at, and perl 5.42.0's message before its " at FILE line N." (and the "BEGIN failed" line after it).
+// CompileError is perl's compile error at a `use` whose module it cannot locate, or whose version a pragma's $VERSION
+// falls short of: the module, the line and byte the statement ends at, and perl 5.42.0's message before its " at FILE
+// line N." (and the "BEGIN failed" line after it).
 type CompileError struct {
 	Module    string
 	Line, Pos int
@@ -158,6 +159,8 @@ type entry struct {
 	loaded bool
 	// ran is whether its body has run, so that what it defines has reached a scope (Facts.Subs).
 	ran bool
+	// version is the literal $VERSION its source assigns, "" for none read.
+	version string
 }
 
 func newSession(inc INC, decl func(string) ([]byte, bool)) *session {
@@ -246,6 +249,7 @@ func (s *session) module(name string) *entry {
 		}
 		f := scanAs(src, pos != nil)
 		f.pos = pos
+		e.version = f.version(name)
 		e.compiling = f
 		s.nested++
 		facts, reason := s.readSource(name, f)
@@ -326,22 +330,24 @@ func dotPath(name string) bool {
 // isRequiredPath is whether a name is a required `.pl` file rather than a module, parse's rule.
 func isRequiredPath(name string) bool { return strings.HasSuffix(name, ".pl") }
 
-// natives are the pragmas located without a perl: strict, warnings and feature, which the loader detects natively
-// (I-R11), and lib, whose effect on @INC it reads itself.
-var natives = map[string]bool{"strict": true, "warnings": true, "feature": true, "lib": true}
+// natives are the pragmas the loader reads itself, located with no .pm found while the whole @INC is not known:
+// strict, warnings and feature, which it detects natively (I-R11), lib, whose effect on @INC it reads, and subs.
+var natives = map[string]bool{"strict": true, "warnings": true, "feature": true, "lib": true, "subs": true}
 
 // locate is the entry a use finds for its module as perl 5.42.0 locates it: one a BEGIN block put in %INC, from the
 // same file's package of that name, since perl then requires nothing; otherwise one read from its `.tpm` or found on
 // @INC. A BEGIN block's `CLASS->import` requires nothing either, so a class not found is the package of that name in
-// the file that imports it, where it has one. A module not located at the top-level file's use, with the whole @INC
-// known, is perl's Can't locate: recorded as the file's error, and nil returned. Otherwise it is a loader gap.
+// the file that imports it, where it has one. A native pragma is located while the whole @INC is not known. A module
+// not located at the top-level file's use, with the whole @INC known, is perl's Can't locate (a native pragma too, as
+// on 5.42.0 `BEGIN { @INC = () } use strict;`): recorded as the file's error, and nil returned. Otherwise it is a
+// loader gap.
 func (s *session) locate(u use) *entry {
 	if st, ok := s.written[u.module]; ok {
 		return &entry{facts: st.importFacts(u.module, u.end)}
 	}
 	e := s.module(u.module)
 	switch {
-	case e.facts != nil || e.compiling != nil || e.reason != notFound || natives[u.module]:
+	case e.facts != nil || e.compiling != nil || e.reason != notFound || natives[u.module] && (s.partial != "" || !s.whole):
 		return e
 	case u.importer != nil:
 		if u.importer.hasPackage(u.module, u.end) {
@@ -356,13 +362,24 @@ func (s *session) locate(u use) *entry {
 			hint = " (you may need to install the " + u.module + " module)"
 		}
 		s.res.Error = &CompileError{Module: u.module, Pos: u.end, Message: fmt.Sprintf(
-			"Can't locate %s.pm in @INC%s (@INC entries checked: %s)", path, hint, strings.Join(s.path(), " "))}
+			"Can't locate %s.pm in @INC%s %s", path, hint, s.checked())}
 		return nil
 	}
 	if s.inc.Known && s.partial != "" {
 		return &entry{reason: notFound + "; @INC is not known in full: " + s.partial}
 	}
 	return e
+}
+
+// checked is perl 5.42.0's list of the @INC entries a Can't locate searched: `(@INC entries checked: /a /b)`, and
+// `(@INC entries checked:)` for none.
+func (s *session) checked() string {
+	var b strings.Builder
+	b.WriteString("(@INC entries checked:")
+	for _, d := range s.path() {
+		b.WriteString(" " + d)
+	}
+	return b.String() + ")"
 }
 
 // importFacts are packageFacts with the hint calls of the package's import, where it is declared before pos: perl

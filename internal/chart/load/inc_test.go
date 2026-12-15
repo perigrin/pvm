@@ -20,7 +20,12 @@ func exporter(name string) string {
 // inDir is dirs as -I from the working directory dir, no perl resolved: perl run as `perl -I. ...` from dir.
 func inDir(dir string) INC { return INC{Include: []string{dir}, Cwd: dir} }
 
-// known is an @INC known whole: dirs as the resolved perl's default and nothing else.
+// perlLib stands for a resolved perl's library: the pragmas the loader reads natively, each assigning perl 5.42.0's
+// $VERSION as its .pm does, which a perl's default @INC always holds.
+var perlLib, _ = filepath.Abs(filepath.Join("testdata", "perl"))
+
+// known is an @INC known whole: dirs as the resolved perl's default and nothing else. A row that uses a native pragma
+// passes perlLib among dirs, as a real perl's default holds it.
 func known(dirs ...string) INC { return INC{Default: dirs, Known: true} }
 
 // from is the name of the sub res declares from M, "" for none.
@@ -50,7 +55,7 @@ func TestLoadINCInPerlOrder(t *testing.T) {
 		}
 		src := fmt.Sprintf("use lib %q;\nuse lib %q;\nBEGIN { unshift @INC, %q }\nuse M;\n", dir["l"], dir["u"], dir["s"])
 		res := LoadINC([]byte(src), INC{Include: []string{dir["i1"], dir["i2"]}, PERL5LIB: []string{dir["p1"], dir["p2"]},
-			Default: []string{dir["d"]}, Known: true})
+			Default: []string{dir["d"], perlLib}, Known: true})
 		if got := from(res); got != want {
 			t.Errorf("M found first in %s, want %s (unread %+v, error %+v)", got, want, res.Unread, res.Error)
 		}
@@ -72,11 +77,11 @@ func TestLoadFirstINCMatchWins(t *testing.T) {
 // 5.42.0 has it; the miss is then Can't locate.
 func TestLoadINCUseLibAfterUseDoesNotApply(t *testing.T) {
 	dir := modules(t, map[string]string{"M.pm": exporter("one")})
-	res := LoadINC([]byte(fmt.Sprintf("use M;\nuse lib %q;\n", dir)), known())
+	res := LoadINC([]byte(fmt.Sprintf("use M;\nuse lib %q;\n", dir)), known(perlLib))
 	if res.Error == nil || res.Error.Module != "M" {
 		t.Errorf("error %+v, decls %+v; want Can't locate M", res.Error, res.Decls)
 	}
-	if got := from(LoadINC([]byte(fmt.Sprintf("use lib %q;\nuse M;\n", dir)), known())); got != "one" {
+	if got := from(LoadINC([]byte(fmt.Sprintf("use lib %q;\nuse M;\n", dir)), known(perlLib))); got != "one" {
 		t.Errorf("use lib before the use: read %q, want M's one", got)
 	}
 }
@@ -137,8 +142,8 @@ func TestLoadCantLocateWhenINCKnown(t *testing.T) {
 // (@INC entries checked: /i ...) at f.pl line 4.`
 func TestLoadCantLocateMatchesPerlWording(t *testing.T) {
 	src := "use lib 'rel';\nuse if $x, 'Q';\nuse\n  Foo::Bar\n  qw(a);\nuse Other;\n"
-	res := LoadINC([]byte(src), INC{Include: []string{"/i"}, PERL5LIB: []string{"/p5"}, Default: []string{"/d1", "/d2"}, Known: true})
-	want := "Can't locate Foo/Bar.pm in @INC (you may need to install the Foo::Bar module) (@INC entries checked: rel /i /p5 /d1 /d2)"
+	res := LoadINC([]byte(src), INC{Include: []string{"/i"}, PERL5LIB: []string{"/p5"}, Default: []string{"/d1", "/d2", perlLib}, Known: true})
+	want := "Can't locate Foo/Bar.pm in @INC (you may need to install the Foo::Bar module) (@INC entries checked: rel /i /p5 /d1 /d2 " + perlLib + ")"
 	if res.Error == nil || res.Error.Message != want || res.Error.Line != 5 {
 		t.Fatalf("error %+v, want %q at line 5", res.Error, want)
 	}
@@ -156,7 +161,7 @@ func TestLoadGapWhenINCUnknown(t *testing.T) {
 		inc INC
 	}{
 		"no perl":          {"use Nope;\n", INC{Include: []string{t.TempDir()}}},
-		"computed use lib": {"use lib \"$FindBin::Bin/lib\";\nuse Nope;\n", known(t.TempDir())},
+		"computed use lib": {"use lib \"$FindBin::Bin/lib\";\nuse Nope;\n", known(t.TempDir(), perlLib)},
 	} {
 		res := LoadINC([]byte(c.src), c.inc)
 		if res.Error != nil || len(unread(res, "Nope")) != 1 {
@@ -177,7 +182,7 @@ func TestLoadGapWhenINCUnknown(t *testing.T) {
 // TestLoadINCUncomputableUseLibMakesMissAGap: with -I, PERL5LIB and the default all known, one `use lib` argument the
 // loader cannot compute makes a later miss a gap, and an earlier miss is still Can't locate.
 func TestLoadINCUncomputableUseLibMakesMissAGap(t *testing.T) {
-	inc := INC{Include: []string{t.TempDir()}, PERL5LIB: []string{t.TempDir()}, Default: []string{t.TempDir()}, Known: true}
+	inc := INC{Include: []string{t.TempDir()}, PERL5LIB: []string{t.TempDir()}, Default: []string{t.TempDir(), perlLib}, Known: true}
 	res := LoadINC([]byte("use lib 'a', dirname(__FILE__);\nuse Nope;\n"), inc)
 	if res.Error != nil || len(unread(res, "Nope")) != 1 || !strings.Contains(unread(res, "Nope")[0].Reason, "use lib") {
 		t.Errorf("error %+v, unread %+v; want Nope a gap naming the use lib", res.Error, res.Unread)
@@ -206,10 +211,11 @@ func TestLoadTpmLocatesWithINCKnown(t *testing.T) {
 }
 
 // TestLoadPragmasLocatedWithoutPerl: strict, warnings and feature are detected natively, so located with no perl
-// resolved and with an @INC known that holds none of them.
+// resolved, and with an @INC known that holds them as a perl's does. One known @INC that lacks them is perl's Can't
+// locate (TestLoaderPragmaFollowsPerl).
 func TestLoadPragmasLocatedWithoutPerl(t *testing.T) {
 	src := []byte("use strict;\nuse warnings;\nuse feature 'say';\n")
-	for _, inc := range []INC{{}, known(t.TempDir())} {
+	for _, inc := range []INC{{}, known(t.TempDir(), perlLib)} {
 		if res := LoadINC(src, inc); res.Error != nil || len(res.Unread) != 0 {
 			t.Errorf("known %v: error %+v, unread %+v; want the pragmas located", inc.Known, res.Error, res.Unread)
 		}
@@ -367,12 +373,12 @@ func TestLoaderINCEditsFollowPerl(t *testing.T) {
 	for _, n := range []string{"a", "b", "z", "d", "s"} {
 		dirs[n] = modules(t, map[string]string{"M.pm": exporter(n)})
 	}
-	inc := INC{Include: []string{dirs["a"], dirs["b"]}, Default: []string{dirs["d"]}, Known: true}
+	inc := INC{Include: []string{dirs["a"], dirs["b"]}, Default: []string{dirs["d"], perlLib}, Known: true}
 	for src, want := range map[string]string{
 		"BEGIN { shift @INC; push @INC, '" + dirs["z"] + "' }\nno lib '" + dirs["b"] + "';\nuse M;\n": "d",
 		"BEGIN { shift @INC; shift @INC; shift @INC; push @INC, '" + dirs["z"] + "' }\nuse M;\n":      "z",
 		"BEGIN { @INC = ('" + dirs["s"] + "', '" + dirs["a"] + "') }\nuse M;\n":                       "s",
-		"BEGIN { pop @INC; pop @INC; pop @INC; }\nuse M;\n":                                           "",
+		"BEGIN { pop @INC; pop @INC; pop @INC; pop @INC; }\nuse M;\n":                                 "",
 		"BEGIN { push(@INC, '" + dirs["z"] + "'); unshift @INC, '" + dirs["s"] + "' }\nuse M;\n":      "s",
 	} {
 		res := LoadINC([]byte(src), inc)
@@ -394,7 +400,7 @@ func TestLoaderINCEditsFollowPerl(t *testing.T) {
 // Missing/Module.pm in @INC (you may need to install the Missing::Module module) (@INC entries checked: ...)`.
 func TestLoaderNoMissingModuleCantLocate(t *testing.T) {
 	src := "use strict;\nno Missing::Module;\n"
-	res := LoadINC([]byte(src), known(t.TempDir()))
+	res := LoadINC([]byte(src), known(t.TempDir(), perlLib))
 	if res.Error == nil || res.Error.Module != "Missing::Module" || res.Error.Line != 2 || !strings.HasPrefix(res.Error.Message, "Can't locate Missing/Module.pm") {
 		t.Errorf("error %+v, want Can't locate Missing::Module at line 2", res.Error)
 	}
