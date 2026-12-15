@@ -647,26 +647,6 @@ func TestForestEnumerationBounded(t *testing.T) {
 	}
 }
 
-// TestForestLinearLatticesOnly: build refuses a lattice that branches, which
-// it would misread (shortcut in build), and builds the linear one beside it.
-func TestForestLinearLatticesOnly(t *testing.T) {
-	tab := toyTables(t, "S ::= X C", "X ::= A | B B")
-	set := func(name string) lex.Token { return toyLattice(tab, []string{name}).Edges[0].Token }
-	branched := &lex.Lattice[lex.None]{Nodes: make([]lex.Node[lex.None], 4), Edges: []lex.Edge{
-		{From: 0, To: 2, Token: set("A")}, {From: 0, To: 1, Token: set("B")}, {From: 1, To: 2, Token: set("B")}, {From: 2, To: 3, Token: set("C")},
-	}}
-	c, err := recognize.Recognize(recognize.New(tab, recognize.Options{}), branched)
-	if err != nil || !c.Accepted() {
-		t.Fatalf("the branched lattice: %v, accepted %v", err, err == nil && c.Accepted())
-	}
-	if f := Build(tab, c, branched); f != nil {
-		t.Error("build made a forest of a branched lattice")
-	}
-	if f, _, _ := toyForest(t, tab, []string{"B", "B", "C"}, recognize.Options{}); f == nil {
-		t.Error("build refused the linear lattice B B C")
-	}
-}
-
 // TestForestRightRecursionLinear: the forest's work (facts recorded and
 // splits tried) and size grow linearly in a right recursion Leo keeps linear
 // for the recognizer, if-elsif chains and runs of !, and in the left

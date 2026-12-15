@@ -32,7 +32,7 @@ type Forest struct {
 	Nodes []Node
 	Alts  []Alt
 	// Spans is each token's bytes in the source, by lattice edge: a one-token leaf, From k and To k+1, spans
-	// Spans[k], edge k running from node k on a linear lattice. A zero-width leaf (an inserted ;) or an empty node
+	// Spans[k], edge k running from node k on the linear lattice Parse builds. A zero-width leaf (an inserted ;) or an empty node
 	// has no entry: Spans[From] is the next token's, or past the end. Parse sets it; Build, which reads only the
 	// lattice, leaves it nil.
 	Spans []Span
@@ -246,6 +246,9 @@ type builder struct {
 	leaf     []int32
 	leafAt   []int
 	semiLeaf map[int]int32
+	// out and in are the edges by node, those leaving node i out.edge[out.at[i]:out.at[i+1]] and those reaching it
+	// in's: a branching lattice's edge k need not run from node k.
+	out, in  byNode
 	pre      []int32       // the prefix node kept beside each item
 	prefixes map[int]int32 // the others
 	// memo is the Leo memo at node at for the symbol numbered x (g.leo), at
@@ -254,6 +257,29 @@ type builder struct {
 	links []link
 	work  []int // facts whose node waits for its Alts
 }
+
+// byNode is a lattice's edges grouped by a node of each, edge[at[i]:at[i+1]] those at node i, in lattice order.
+type byNode struct{ at, edge []int32 }
+
+// index groups edges, over n nodes, by node(e), in buf, which holds n+2+len(edges) and is the index's own.
+func index(n int, edges []lex.Edge, node func(lex.Edge) int, buf []int32) byNode {
+	g := byNode{at: buf[:n+2], edge: buf[n+2:]}
+	for _, e := range edges {
+		g.at[node(e)+2]++
+	}
+	for i := 2; i < len(g.at); i++ {
+		g.at[i] += g.at[i-1]
+	}
+	for k, e := range edges { // at[i+1] is where node i's next edge goes, ending as node i+1's start
+		g.edge[g.at[node(e)+1]] = int32(k)
+		g.at[node(e)+1]++
+	}
+	g.at = g.at[:n+1]
+	return g
+}
+
+// of is the edges at node i.
+func (g byNode) of(i int) []int32 { return g.edge[g.at[i]:g.at[i+1]] }
 
 // fact is a rule the chart completed for sym from from, small to keep the
 // table compact.
@@ -327,17 +353,16 @@ func buildForestGrammar(tab *grammar.Tables) *forestGrammar {
 // (medians 5.0 and 3.9), so most builds never grow either slice.
 const nodesPerToken, altsPerToken = 6, 5
 
-// Build is the forest of c, a chart of l; nil where c does not accept or l is not linear.
+// Build is the forest of c, a chart of l; nil where c does not accept. l may branch: its edges are read by node, so
+// each branch's derivations hang from the nodes the branches share.
 // A completion the judged recognizer refused and that advanced no parent is
 // pruned from the chart's sets where its state awaits nothing (recognize's
 // prune), so Build never reads it; one whose state still shifts stands, and
 // Build keeps its alternative beside V1's as an extra.
 // It only reads c, so builds of one recognizer's charts may run at once, from
 // any goroutines, while that recognizer is not recognizing (recognize.Chart).
-// shortcut: l must be linear, as up-front lexing makes it, so the token
-// ending at node j is edge j-1 and an inserted ; is followed only by its };
-// index the edges by node, and keep a ;'s facts apart, when interleaved
-// lexing branches (TestForestLinearLatticesOnly).
+// shortcut: an inserted ; is followed only by its }, so Build is nil where a ; is inserted at a node more than one
+// edge leaves (TestForestRefusesSemicolonAtFork); keep the ;'s facts apart if the lexer ever forks there.
 func Build(tab *grammar.Tables, c *recognize.Chart, l *lex.Lattice[lex.None]) *Forest {
 	return build(tab, c, l, len(l.Edges))
 }
@@ -348,15 +373,14 @@ func build(tab *grammar.Tables, c *recognize.Chart, l *lex.Lattice[lex.None], to
 		return nil
 	}
 	n := len(c.Sets)
-	for k, e := range l.Edges {
-		if e.From != k || e.To != k+1 {
-			return nil
-		}
-	}
 	// The placeholders at 0, with room for the file's nodes and alternatives before either slice grows.
 	b := &builder{Forest: Forest{Nodes: make([]Node, 1, 1+nodesPerToken*tokens), Alts: make([]Alt, 1, 1+altsPerToken*tokens)},
 		tab: tab, g: grammar.Derived(tab, buildForestGrammar), c: c, l: l, inserted: make([]bool, n), at: make([]int, n+1), from: make([]int, n+1),
-		leafAt: make([]int, len(l.Edges)+1), semiLeaf: map[int]int32{}, prefixes: map[int]int32{}}
+		leafAt: make([]int, len(l.Edges)+1), semiLeaf: map[int]int32{}, prefixes: map[int]int32{},
+	}
+	idx := make([]int32, 2*(n+2+len(l.Edges))) // one block for both, so a build allocates once for them
+	b.out = index(n, l.Edges, func(e lex.Edge) int { return e.From }, idx[:len(idx)/2])
+	b.in = index(n, l.Edges, func(e lex.Edge) int { return e.To }, idx[len(idx)/2:])
 	b.memo = make([]int32, n*b.g.nleo)
 	for _, p := range c.Inserted() {
 		b.inserted[p] = true
@@ -364,8 +388,12 @@ func build(tab *grammar.Tables, c *recognize.Chart, l *lex.Lattice[lex.None], to
 	slipped := make([][]recognize.Item, n)
 	for _, p := range c.Inserted() {
 		next := -1
-		if p < len(l.Edges) {
-			next = l.Edges[p].Token.TerminalSet
+		if p < n-1 {
+			out := b.out.of(p)
+			if len(out) > 1 {
+				return nil
+			}
+			next = l.Edges[out[0]].Token.TerminalSet
 		}
 		slipped[p] = c.Slipped(p, next)
 	}
@@ -505,7 +533,8 @@ func (b *builder) leafNode(sym, from, to int) int32 {
 
 // child is sym's node over from to to, made once, or 0 where the chart
 // does not prove sym derives there: a completed fact, a token, or a ;
-// inserted at the node.
+// inserted at the node. A token's leaf is the first edge's from from to to
+// whose set admits sym, so parallel edges share one leaf.
 func (b *builder) child(sym, from, to int) int32 {
 	if !b.tab.Symbols[sym].Terminal {
 		if i, ok := b.find(sym, from, to); ok {
@@ -522,18 +551,19 @@ func (b *builder) child(sym, from, to int) int32 {
 		}
 		return b.semiLeaf[to]
 	}
-	if to != from+1 {
-		return 0
+	for _, k := range b.out.of(from) {
+		if b.l.Edges[k].To != to {
+			continue
+		}
+		if i, ok := slices.BinarySearch(b.c.Terminals(b.l.Edges[k].Token.TerminalSet), sym); ok {
+			slot := &b.leaf[b.leafAt[k]+i]
+			if *slot == 0 {
+				*slot = b.leafNode(sym, from, to)
+			}
+			return *slot
+		}
 	}
-	i, ok := slices.BinarySearch(b.c.Terminals(b.l.Edges[from].Token.TerminalSet), sym)
-	if !ok {
-		return 0
-	}
-	slot := &b.leaf[b.leafAt[from]+i]
-	if *slot == 0 {
-		*slot = b.leafNode(sym, from, to)
-	}
-	return *slot
+	return 0
 }
 
 // factNode is the node of fact i, which ends at node to, made once; it waits for its Alts.
@@ -572,7 +602,7 @@ func (b *builder) prefix(r, m, from, to int) int32 {
 }
 
 // split adds to n an Alt for each way rule r's first m symbols cover its
-// span, by where the m-th begins: a token's start, the node itself for a ;
+// span, by where the m-th begins: the start of a token reaching n's end, once per node, the node itself for a ;
 // inserted there, or an origin the chart completed it from. The starts are
 // read from whichever is shorter, the m-th symbol's completions at n's end or
 // the nodes where an item from n's start stands; alt checks the first m-1.
@@ -587,11 +617,14 @@ func (b *builder) split(n int32, r, m int) {
 	x := b.tab.Rules[r].RHS[m-1]
 	switch {
 	case b.tab.Symbols[x].Terminal:
-		for _, k := range [2]int{to - 1, to} {
-			if k >= from {
+		in := b.in.of(to)
+		for i, e := range in {
+			k := b.l.Edges[e].From
+			if k >= from && !slices.ContainsFunc(in[:i], func(d int32) bool { return b.l.Edges[d].From == k }) {
 				b.alt(n, r, m, k, b.child(x, k, to))
 			}
 		}
+		b.alt(n, r, m, to, b.child(x, to, to))
 		return
 	case m == 1:
 		b.alt(n, r, m, from, b.child(x, from, to))
