@@ -9,7 +9,8 @@ precedence during recognition, builds a shared packed forest of every reading
 left, and keeps a bareword's readings by the subs, imports and features in
 scope where it stands. It is measured against the recursive-descent parser in
 `internal/parse` (RD below) and against the pinned perl's own verdicts and
-parse facts. Nothing outside `internal/chart` consumes it.
+parse facts. Nothing outside `internal/chart` reads its forest, lattice or
+chart except through `cst/`, the consumer API.
 
 ## How the parts fit
 
@@ -192,8 +193,7 @@ The shared packed forest and everything after recognition.
   k+1, spans `Spans[k]`, its first byte to the byte past its last, trivia
   and heredoc bodies outside it. Edge k runs from node k because the
   lattice is linear. A zero-width leaf, the slipper's inserted `;`, and an
-  empty node have no entry in `Spans`; their byte position is the consumer
-  API's to give. `Build` reads a branching lattice by node: a token's leaf
+  empty node have no entry in `Spans`; `cst/` gives their byte position. `Build` reads a branching lattice by node: a token's leaf
   from node i to node j is an edge from i to j whose set admits it, and each
   branch's derivations hang from the nodes it shares with the others.
   shortcut: `Build` refuses a lattice with a `;` inserted at a node more than
@@ -219,6 +219,18 @@ The shared packed forest and everything after recognition.
   `ForestDiff` and `ForestSuperset` compare a candidate's forest with it by
   verdict and reachable nodes.
 - `bench.go`: the body of `BenchmarkForest`, outside a test file.
+
+### `cst/`
+
+The consumer API: the only way a package outside `internal/chart` reads a
+parse. `Node` is the interface every consumer reads; `SPPF` is a view over a
+`Parse` forest's arrays that implements it, allocating nothing per read. A
+node gives its symbol and its readings' rules by their names in the committed
+grammar, its byte span, an identity that survives an edit elsewhere in the
+source, and its marks. Lattice nodes, Earley items, `Alt`s and rule-position
+nodes stay behind it. `TestNoConsumerImportsChartInternals` holds every
+package outside `internal/chart` off `forest/`, `recognize/` and `lex/`.
+`cst/README.md` is its orientation.
 
 ### `load/`
 
