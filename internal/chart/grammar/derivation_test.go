@@ -90,7 +90,7 @@ func TestCommittedDerivationKeyedByName(t *testing.T) {
 	}
 }
 
-// TestRuleKeysNameEachTableRule: RuleKeys names each of BuildTables's rules, by rule id, apart from every other, the
+// TestRuleKeysNameEachTableRule: RuleKeys's key r names table rule r, by its text, and apart from every other, the
 // committed grammar's two rules of one text included, and a sequence rule's two expansions as the rules they are.
 func TestRuleKeysNameEachTableRule(t *testing.T) {
 	g, _, err := Committed()
@@ -107,6 +107,13 @@ func TestRuleKeysNameEachTableRule(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for r, k := range keys {
+		var rhs []string
+		for _, x := range tab.Rules[r].RHS {
+			rhs = append(rhs, tab.Symbols[x].Name)
+		}
+		if text, _, _ := strings.Cut(k, " # "); text != tab.Symbols[tab.Rules[r].LHS].Name+" ::= "+strings.Join(rhs, " ") {
+			t.Errorf("key %d is %q, which names no text of table rule %d", r, k, r)
+		}
 		if seen[k] {
 			t.Errorf("rule %d's key %q names another rule too", r, k)
 		}

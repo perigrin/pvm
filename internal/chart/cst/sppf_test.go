@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/forest"
@@ -38,7 +39,23 @@ func view(t testing.TB, src string) *SPPF {
 	if f == nil {
 		t.Fatalf("%q refused: %+v", src, ref)
 	}
-	return NewSPPF(tab, f)
+	return NewSPPF(perly(t), tab, f)
+}
+
+// committed is the committed grammar, loaded once for the package's tests.
+var committed = sync.OnceValues(func() (*grammar.Grammar, error) {
+	g, _, err := grammar.Committed()
+	return g, err
+})
+
+// perly is the committed grammar, perly.y's, that the embedded tables are built from.
+func perly(t testing.TB) *grammar.Grammar {
+	t.Helper()
+	g, err := committed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
 }
 
 // nodes is every node reachable from s's root through readings' children, each once, root first.
@@ -367,5 +384,5 @@ func toyView(t *testing.T, rules []string, words ...string) *SPPF {
 	if err != nil || !c.Accepted() {
 		t.Fatalf("the toy refuses %q: %v", words, err)
 	}
-	return NewSPPF(tab, forest.Build(tab, c, l))
+	return NewSPPF(g, tab, forest.Build(tab, c, l))
 }

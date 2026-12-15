@@ -35,22 +35,32 @@ interface value. Every node gives:
   i-th in source order. An empty rule's reading has no children. Children are
   reached by index only; there are no accessors named per rule.
 
-A rule's name is `grammar.RuleKeys`'s: its text and its `perly.y` line,
-`LHS ::= RHS ... # perly.y:N`, so two rules of one text (perly.y has
-`term ::= term ARROW CAST_STAR` at two lines) have two names. A sequence
-rule `X ::= Y*` reads as its expansions, `X ::=` and `X ::= X Y`. Tables
-that are not the committed grammar's, rule for rule, carry no citations, so
-their rules are named by text alone.
+A rule's name is `grammar.RuleKeys`'s over the grammar the tables were built
+from: its text and, where it cites one, its `perly.y` line,
+`LHS ::= RHS ... # perly.y:N`. So two rules of one text (perly.y has
+`term ::= term ARROW CAST_STAR` at two lines) have two names, in perly's
+grammar and in the `.tpm` grammar, which carries perly's rules with their
+citations. A rule citing no `perly.y` line, as each rule the `.tpm` grammar
+adds, is named by its text alone, which no other rule of that grammar has. A
+sequence rule `X ::= Y*` reads as its expansions, `X ::=` and `X ::= X Y`.
 
 No two readings of a node have the same rule over the same children.
 
 ## `SPPF`
 
-`NewSPPF(tab, f)` is the view over `f`, a forest `forest.Parse` returned over
-`tab`'s grammar; `Root()` is its root. An `SPPFNode` is the view and a forest
-node's index, and every method reads the forest's arrays where they lie: no
-node, reading or child list is allocated per read
-(`TestSPPFNoAllocPerRead`), and the forest keeps its layout without pointers.
+`NewSPPF(g, tab, f)` is the view over `f`, a forest built over `tab`, the
+tables of the grammar `g`: `grammar.Committed()`'s for `forest.Parse`,
+`tpm.Grammar()`'s for `tpm.Read`. `Root()` is its root. `NewSPPF` panics
+where `tab` is not `g`'s tables, rule for rule, or where two of `g`'s rules
+would share a name: no rule is ever named by a guess. A test's toy grammar is
+no exception; it passes its own grammar beside its tables. `tpm.Read`'s
+forest carries no token spans, so only its readings are read, never a
+node's `Span` or `ID`.
+
+An `SPPFNode` is the view and a forest node's index, and every method reads
+the forest's arrays where they lie: no node, reading or child list is
+allocated per read (`TestSPPFNoAllocPerRead`), and the forest keeps its
+layout without pointers.
 
 The forest stores a rule's symbols binarised: a node's alternative holds the
 rule's last symbol and, before it, a rule-position node for the symbols up to

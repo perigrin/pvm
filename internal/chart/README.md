@@ -588,7 +588,8 @@ words).
 
 - `grammar.go`: `Read` lexes typed Perl with `lex.MapTyped`, narrows,
   recognizes judged, builds and resolves the forest, and finds the statements,
-  the steps `forest.ParseWith` takes for a `.pl` file.
+  the steps `forest.ParseWith` takes for a `.pl` file. `Grammar` is the
+  extended grammar and its tables, which `cst/` names a forest's rules by.
 - `facts.go`, `scalar.go`: `ReadFacts`, each statement's one reading read
   into its package's facts: signatures, prototypes, shapes, declared syntax,
   typed `our` variables, exports, operators and their relations, and the hint

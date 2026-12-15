@@ -164,7 +164,7 @@ func eachCorpusView(t *testing.T, read func(s *SPPF, path string)) {
 		}
 		if f, _ := forest.Parse(tab, src, forest.Scope{}); f != nil {
 			parsed++
-			read(NewSPPF(tab, f), p)
+			read(NewSPPF(perly(t), tab, f), p)
 		}
 	}
 	if parsed == 0 {

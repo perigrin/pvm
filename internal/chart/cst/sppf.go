@@ -23,9 +23,11 @@ type SPPF struct {
 // ruleNames is each rule's name, by rule id, made once per tables.
 type ruleNames []string
 
-// NewSPPF is the view over f, a forest forest.Parse returned over tab's grammar, in generation 0.
-func NewSPPF(tab *grammar.Tables, f *forest.Forest) *SPPF {
-	return &SPPF{tab: tab, f: f, rules: grammar.Derived(tab, namesOf)}
+// NewSPPF is the view over f, a forest forest.Parse returned over tab, in generation 0. tab is g's tables, rule for
+// rule, and names its rules by g's RuleKeys; it panics where they are not, so no rule is ever named by a guess. The
+// names are made once per tables, from the first g given.
+func NewSPPF(g *grammar.Grammar, tab *grammar.Tables, f *forest.Forest) *SPPF {
+	return &SPPF{tab: tab, f: f, rules: grammar.Derived(tab, func(tab *grammar.Tables) ruleNames { return namesOf(g, tab) })}
 }
 
 // Edited is the view over f, the forest over the same grammar of the source after e, one generation on from s. A
@@ -37,29 +39,27 @@ func (s *SPPF) Edited(f *forest.Forest, e Edit) *SPPF {
 // Root is the node of the whole file.
 func (s *SPPF) Root() SPPFNode { return SPPFNode{s, s.f.Root} }
 
-// namesOf is tab's rules' names. Where tab is the committed grammar's tables, rule for rule, each is the grammar's
-// RuleKeys name, "LHS ::= RHS ... # perly.y:N", which tells apart two rules of one text; otherwise "LHS ::= RHS ...".
-func namesOf(tab *grammar.Tables) ruleNames {
-	out := make(ruleNames, len(tab.Rules))
-	for r, rule := range tab.Rules {
-		parts := []string{tab.Symbols[rule.LHS].Name, "::="}
-		for _, x := range rule.RHS {
-			parts = append(parts, tab.Symbols[x].Name)
-		}
-		out[r] = strings.Join(parts, " ")
-	}
-	g, _, err := grammar.Committed()
-	if err != nil {
-		return out
-	}
+// namesOf is tab's rules' names, g's RuleKeys: each rule's text, "LHS ::= RHS ...", and " # perly.y:N" where it cites
+// perly.y. It panics unless key r's text is tab's rule r's, for every rule, and every key is a different name.
+func namesOf(g *grammar.Grammar, tab *grammar.Tables) ruleNames {
 	keys := grammar.RuleKeys(g)
-	if len(keys) != len(out) {
-		return out
+	if len(keys) != len(tab.Rules) {
+		panic(fmt.Sprintf("cst: the grammar has %d rules and its tables %d", len(keys), len(tab.Rules)))
 	}
-	for r, k := range keys {
-		if !strings.HasPrefix(k, out[r]+" ") {
-			return out
+	seen := map[string]bool{}
+	for r, rule := range tab.Rules {
+		var rhs []string
+		for _, x := range rule.RHS {
+			rhs = append(rhs, tab.Symbols[x].Name)
 		}
+		text := tab.Symbols[rule.LHS].Name + " ::= " + strings.Join(rhs, " ")
+		if k, _, _ := strings.Cut(keys[r], " # "); k != text {
+			panic(fmt.Sprintf("cst: the grammar's rule %d is %q and its tables' %q", r, keys[r], text))
+		}
+		if seen[keys[r]] {
+			panic(fmt.Sprintf("cst: two of the grammar's rules are named %q", keys[r]))
+		}
+		seen[keys[r]] = true
 	}
 	return keys
 }
