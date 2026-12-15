@@ -375,6 +375,8 @@ there with "Compilation failed in require"). A version after one of them is comp
 `$VERSION` its located `.pm` assigns, as perl's `VERSION` compares them: on
 5.42.0, `use strict 99;` is `strict version 99 required--this is only version
 1.14`, perl's compile error at the `use`, and `use strict 1.0;` compiles. A
+number is a version only where perl reads one: `use strict .5;` and `use
+strict 01.14;` are an import list (on 5.42.0, "Unknown 'strict' tag(s)"). A
 version the loader cannot compare (the pragma not located, no literal
 `$VERSION`, a version other than a decimal) is a loader gap at the `use`,
 which then declares and hints nothing. In a module the file loads, a version

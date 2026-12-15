@@ -120,3 +120,17 @@ func TestLoaderPragmaLocatedWhenINCUnknown(t *testing.T) {
 		}
 	}
 }
+
+// TestLoaderVersionNumberAsPerl: a number after the module is its version only where perl 5.42.0 reads one: a leading
+// digit, a 0 followed by no other digit, no exponent or radix. `use strict .5;`, `01.14`, `1e3` and `0x10` are each
+// "Unknown 'strict' tag(s)", an import list, where `use strict 0.5;` and `1.14_01` are versions.
+func TestLoaderVersionNumberAsPerl(t *testing.T) {
+	for src, want := range map[string]string{
+		"use strict .5;": "", "use strict 01.14;": "", "use strict 1e3;": "", "use strict 0x10;": "",
+		"use strict 0.5;": "0.5", "use strict 1.14_01;": "1.14_01", "use strict 99;": "99",
+	} {
+		if u := scan([]byte(src)).uses; len(u) != 1 || u[0].version != want {
+			t.Errorf("%q: uses %+v, want version %q", src, u, want)
+		}
+	}
+}

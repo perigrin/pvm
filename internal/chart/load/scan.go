@@ -86,7 +86,7 @@ func (f *file) use(k int, pkgs []string) use {
 		// `use MODULE VERSION LIST`: a bare number or v-string not followed by a comma (RD's parseUse).
 		if u.module != "if" && j < len(f.toks) {
 			// a one-part v-string lexes as a word: on 5.42.0, `use strict v99;` requires strict v99.0.0
-			if v := f.toks[j]; (v.kind == lexer.Number || (v.kind == lexer.Quote || v.kind == lexer.Word) && isVString(v.text)) &&
+			if v := f.toks[j]; (v.kind == lexer.Number && isVersionNumber(v.text) || (v.kind == lexer.Quote || v.kind == lexer.Word) && isVString(v.text)) &&
 				(j+1 >= len(f.toks) || f.toks[j+1].text != ",") {
 				u.version = v.text
 				j++
@@ -226,6 +226,14 @@ func (f *file) statementStart(k int) bool {
 }
 
 // isVString is RD's: a version a `use` takes, `v5.36` or `1.2.3`.
+// isVersionNumber is whether a number is one perl 5.42.0 reads as a module's version: digits with at most one '.' and
+// '_', starting with a digit, and a 0 followed by no other digit. On 5.42.0, `use strict .5;`, `01.14`, `1e3` and
+// `0x10` are "Unknown 'strict' tag(s)", an import list, where `use strict 0.5;` compiles.
+func isVersionNumber(text string) bool {
+	return text != "" && text[0] >= '0' && text[0] <= '9' && strings.Trim(text, "0123456789._") == "" &&
+		strings.Count(text, ".") <= 1 && !(text[0] == '0' && len(text) > 1 && text[1] != '.')
+}
+
 func isVString(text string) bool {
 	if strings.HasPrefix(text, "v") && len(text) > 1 && text[1] >= '0' && text[1] <= '9' {
 		return true
