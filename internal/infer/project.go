@@ -16,12 +16,10 @@ import (
 	"tamarou.com/pvm/internal/types"
 )
 
-// ProjectIndex manages cross-file analysis for a Perl project rooted at a
-// single directory. It resolves module names to file paths through the
-// invocation's @INC, caches per-file analysis results, and exposes
-// cross-file symbol lookup.
+// ProjectIndex manages cross-file analysis for a Perl project. It resolves
+// module names to file paths through the invocation's @INC, caches
+// per-file analysis results, and exposes cross-file symbol lookup.
 type ProjectIndex struct {
-	root  string
 	inc   []string
 	cache map[string]*FileAnalysis
 	mu    sync.RWMutex
@@ -48,13 +46,12 @@ type FileAnalysis struct {
 	assigned map[string]bool
 }
 
-// NewProjectIndex creates a ProjectIndex rooted at root that searches inc,
-// the invocation's @INC, and nothing else: root's lib is searched only when
-// inc names it, as perl 5.42.0 searches it only under -Ilib. Each file it
-// analyses is parsed as psc check parses it, against inc.
-func NewProjectIndex(root string, inc ...string) *ProjectIndex {
+// NewProjectIndex creates a ProjectIndex that searches inc, the
+// invocation's @INC, and nothing else: a project's lib is searched only
+// when inc names it, as perl 5.42.0 searches it only under -Ilib. Each
+// file it analyses is parsed as psc check parses it, against inc.
+func NewProjectIndex(inc ...string) *ProjectIndex {
 	return &ProjectIndex{
-		root:  root,
 		inc:   inc,
 		cache: make(map[string]*FileAnalysis),
 	}
@@ -124,6 +121,10 @@ func (idx *ProjectIndex) LookupSymbol(pkg, name string) (Symbol, bool) {
 // Prefetch walks every @INC entry recursively, analyses all .pm files it
 // finds, and populates the cache. This allows later LookupSymbol calls to
 // return cached results without any I/O.
+//
+// shortcut: given a whole invocation @INC, this parses perl's entire core
+// and site library; no production caller prefetches today. Bound it to
+// the project's own entries if one does.
 func (idx *ProjectIndex) Prefetch() {
 	for _, root := range idx.inc {
 		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {

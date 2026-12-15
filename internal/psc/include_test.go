@@ -135,9 +135,11 @@ func TestLSPIncludeConfiguration(t *testing.T) {
 	s.Include = []string{hidden, exporting}
 	assert.False(t, blockDiagnosed(t, s, t.TempDir()), "the hidden My::Block, named first, is used")
 
-	help, err := runPSCErr(t, "lsp", "--help")
+	lsp, _, err := psc.NewCommand().Find([]string{"lsp"})
 	require.NoError(t, err)
-	assert.Contains(t, help, "-I, --include", "psc lsp takes -I as psc check does")
+	if flag := lsp.Flags().Lookup("include"); assert.NotNil(t, flag, "psc lsp takes -I") {
+		assert.Equal(t, "I", flag.Shorthand)
+	}
 }
 
 // TestShebangInclude: perl 5.42.0 adds each -I on a file's #! line to the
@@ -149,6 +151,7 @@ func TestShebangInclude(t *testing.T) {
 	cwd := t.TempDir()
 	writeBlockModule(t, filepath.Join(cwd, "x", "lib"), exportingBlock)
 	writeBlockModule(t, filepath.Join(cwd, "hid"), hiddenBlock)
+	writeBlockModule(t, filepath.Join(cwd, "x lib"), exportingBlock)
 	t.Chdir(cwd)
 	check := func(shebang string, args ...string) string {
 		t.Helper()
@@ -161,11 +164,16 @@ func TestShebangInclude(t *testing.T) {
 	assert.Contains(t, check("#!/usr/bin/perl -Ix/lib"), "t.pl:5:", "Q in x/lib is located")
 	assert.Contains(t, check("#!/usr/bin/env perl -w -I x/lib"), "t.pl:5:", "after env, another switch, and a space")
 	assert.Contains(t, check("#!/usr/bin/perl -Ihid -Ix/lib"), "t.pl:5:", "the last #! -I comes first")
+	assert.Contains(t, check("#!/usr/bin/perl -lIx/lib"), "t.pl:5:", "bundled after -l")
+	assert.Contains(t, check("#!/usr/bin/perl -0Ix/lib"), "t.pl:5:", "bundled after -0")
+	assert.Contains(t, check("#!/usr/bin/perl -Ihid -Ix lib"), "t.pl:5:", "-I runs over spaces to the next -: \"x lib\"")
 	assert.Contains(t, check("#!/usr/bin/perl -Ix/lib", "-I", "hid"), "t.pl:5:", "#! -I comes ahead of the command line's")
 
 	// The controls.
 	assert.NotContains(t, check("#!/usr/bin/perl"), "t.pl:5:", "no -I, nothing located")
 	assert.NotContains(t, check("#!/usr/bin/perl -Ix/lib -Ihid"), "t.pl:5:", "the hidden one, last, comes first")
 	assert.NotContains(t, check("#!/bin/sh -Ix/lib"), "t.pl:5:", "a #! line not naming perl is not perl's")
+	assert.NotContains(t, check("#!/bin/sh -- # -*- perl -*- -Ix/lib"), "t.pl:5:", "-*- ends perl's switches")
+	assert.NotContains(t, check("#!/usr/bin/perl -Ix lib -Ihid"), "t.pl:5:", "the hidden one, last, comes first")
 	assert.NotContains(t, check("# -Ix/lib\n#!/usr/bin/perl -Ix/lib"), "t.pl:6:", "only the first line is a #! line")
 }

@@ -47,9 +47,12 @@ them.
 
 `psc check` finds the modules a file uses where perl would, in `@INC`:
 each `-I DIR`, in the order given, then `PERL5LIB`, then the library
-directories of the perl your project names. It does not add your
-project's `lib`, any more than perl does, so name it as you would to
-perl:
+directories of the perl your project names. Like perl, it puts each
+`-I` and `PERL5LIB` directory's version and architecture
+subdirectories, where they exist, ahead of it, so `-Ilocal/lib/perl5`
+finds the compiled modules under `local/lib/perl5/<archname>`. It does
+not add your project's `lib`, any more than perl does, so name it as
+you would to perl:
 
 ```
 $ psc check -Ilib -I t/lib script.pl

@@ -35,11 +35,12 @@ func newParseCommand() *cobra.Command {
 			// Parsed as psc check parses it, so this is the tree check
 			// analysed.
 			roots, _ := incRoots(filename, include)
+			perlPath, _ := targetPerl(filename)
 			source, err := parse.ReadSource(filename)
 			if err != nil {
 				return fmt.Errorf("read %s: %w", filename, err)
 			}
-			root := parse.NewSession().ParseSourceFrom(filename, source, withShebang(source, roots)...)
+			root := parse.NewSession().ParseSourceFrom(filename, source, withShebang(source, perlPath, roots)...)
 			w := cmd.OutOrStdout()
 
 			switch tree {

@@ -165,7 +165,8 @@ func (s *LSPServer) analyze(ctx context.Context, uri string, source []byte, prev
 		// if resolution shows up in a profile.
 		var roots []string
 		roots, doc.why = s.incRoots(path)
-		roots = withShebang(source, roots)
+		perlPath, _ := targetPerl(path)
+		roots = withShebang(source, perlPath, roots)
 		doc.dir = filepath.Dir(path)
 		sess := parse.NewSessionWithCache(cache)
 		if reuse {

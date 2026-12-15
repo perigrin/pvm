@@ -17,8 +17,9 @@ import (
 	"tamarou.com/pvm/internal/platform"
 )
 
-// rootsInstall lays out a pvm-style install whose Config.pm names privlib
-// as its one library directory, and returns its prefix. Its perl is
+// rootsInstall lays out a pvm-style install of perl 5.42.0 on x86_64-linux
+// whose Config.pm names privlib as its one library directory, and returns
+// its prefix. Its perl is
 // bin/perl.exe on Windows, as pvm installs it there.
 func rootsInstall(t *testing.T, privlib string) string {
 	t.Helper()
@@ -28,7 +29,7 @@ func rootsInstall(t *testing.T, privlib string) string {
 	arch := filepath.Join(prefix, "lib", "perl5", "5.42.0", "x86_64-linux")
 	require.NoError(t, os.MkdirAll(arch, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(arch, "Config.pm"),
-		[]byte("package Config;\nour %Config = (\n    privlibexp => '"+privlib+"',\n);\n"), 0o644))
+		[]byte("package Config;\nour %Config = (\n    archname => 'x86_64-linux',\n    privlibexp => '"+privlib+"',\n    version => '5.42.0',\n);\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(arch, "Config_heavy.pl"), []byte("1;\n"), 0o644))
 	return prefix
 }
@@ -197,15 +198,22 @@ func TestLSPLogsUnresolvedPerl(t *testing.T) {
 // TestIncRootsPerlOrder checks that incRoots is @INC as perl 5.42.0 builds
 // it: the invocation's -I in the order given, then PERL5LIB, then the
 // resolved perl's default; and neither the file's directory nor the
-// project's lib, which perl searches only when a -I names it.
+// project's lib, which perl searches only when a -I names it. Each -I, as
+// each PERL5LIB entry, comes after its version/arch, version and arch
+// subdirectories that exist: perl -Ifoo puts foo/5.42.0/<arch>,
+// foo/5.42.0 and foo/<arch> ahead of foo.
 func TestIncRootsPerlOrder(t *testing.T) {
 	rootsRegistry(t, map[string]string{"5.42.0": rootsInstall(t, "/target-perl/lib")})
 	target := rootsProject(t, "5.42.0")
 	p5 := t.TempDir()
 	t.Setenv("PERL5LIB", p5)
+	b := t.TempDir()
+	for _, sub := range []string{"5.42.0/x86_64-linux", "x86_64-linux"} {
+		require.NoError(t, os.MkdirAll(filepath.Join(b, sub), 0o755))
+	}
 
-	roots, why := incRoots(target, []string{"b", "a"})
-	assert.Equal(t, []string{"b", "a", p5, "/target-perl/lib"}, roots)
+	roots, why := incRoots(target, []string{b, "a"})
+	assert.Equal(t, []string{b + "/5.42.0/x86_64-linux", b + "/5.42.0", b + "/x86_64-linux", b, "a", p5, "/target-perl/lib"}, roots)
 	assert.Empty(t, why)
 	assert.NotContains(t, roots, filepath.Dir(target), "the file's directory, here also the project's lib")
 	assert.NotContains(t, roots, filepath.Join(filepath.Dir(filepath.Dir(target)), "lib"), "the project's lib")
@@ -247,4 +255,23 @@ func TestLSPNoIncludeConfiguredAddsNoRoots(t *testing.T) {
 	h.server.Include = []string{"inc"}
 	roots, _ = h.server.incRoots(path)
 	assert.Equal(t, []string{"inc"}, roots)
+}
+
+// TestShebangIncludeExpands checks that a #! line's -I is expanded as the
+// command line's is: perl 5.42.0, given `#!/usr/bin/perl -Ia -Ib`, puts
+// b/5.42.0/<arch>, b/5.42.0, b/<arch> and b, then a's, ahead of @INC.
+// With no perl, the version and arch are unknown and each stands alone.
+func TestShebangIncludeExpands(t *testing.T) {
+	perlPath := filepath.Join(rootsInstall(t, "/target-perl/lib"), "bin", platform.ExecutableName("perl"))
+	a, b := t.TempDir(), t.TempDir()
+	for _, sub := range []string{"5.42.0/x86_64-linux", "5.42.0", "x86_64-linux"} {
+		require.NoError(t, os.MkdirAll(filepath.Join(b, sub), 0o755))
+	}
+	require.NoError(t, os.MkdirAll(filepath.Join(a, "x86_64-linux"), 0o755))
+	src := []byte("#!/usr/bin/perl -I" + a + " -I" + b + "\n1;\n")
+
+	assert.Equal(t, []string{b + "/5.42.0/x86_64-linux", b + "/5.42.0", b + "/x86_64-linux", b, a + "/x86_64-linux", a, "c"},
+		withShebang(src, perlPath, []string{"c"}))
+	assert.Equal(t, []string{b, a, "c"}, withShebang(src, "", []string{"c"}), "no perl: no subdirectories")
+	assert.Equal(t, []string{"c"}, withShebang([]byte("#!/usr/bin/perl -w\n"), perlPath, []string{"c"}), "no #! -I")
 }

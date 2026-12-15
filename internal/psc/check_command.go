@@ -46,6 +46,7 @@ func newCheckCommand() *cobra.Command {
 			opts := infer.Options{Strict: strict, WarnLossyCoercion: warnLossy, WarnPossibleUndef: warnPossibleUndef, WarnPossibleMismatch: warnPossibleMismatch}
 			sess := parse.NewSession()
 			roots, why := incRoots(target, include)
+			perlPath, _ := targetPerl(target)
 			if why != "" {
 				fmt.Fprintf(errW, "psc: note: %s; @INC is PERL5LIB alone\n", printable(why))
 			}
@@ -60,7 +61,7 @@ func newCheckCommand() *cobra.Command {
 						return nil
 					}
 					if isPerlFile(path) {
-						had, checkErr := checkFile(errW, sess, roots, path, opts)
+						had, checkErr := checkFile(errW, sess, perlPath, roots, path, opts)
 						if checkErr != nil {
 							return checkErr
 						}
@@ -74,7 +75,7 @@ func newCheckCommand() *cobra.Command {
 					return walkErr
 				}
 			} else {
-				had, checkErr := checkFile(errW, sess, roots, target, opts)
+				had, checkErr := checkFile(errW, sess, perlPath, roots, target, opts)
 				if checkErr != nil {
 					return checkErr
 				}
@@ -111,28 +112,39 @@ func includeFlag(cmd *cobra.Command, include *[]string) {
 // incRoots is the @INC psc check parses each file against, so its use
 // statements resolve as perl compiles them: the invocation's -I in the
 // order given, then PERL5LIB, then the library directories of the perl
-// target's project names (perl.StaticPerl). Neither the file's directory
-// nor the project's lib is among them: perl 5.42.0 searches neither
-// unless a -I names it. It is built once per run, and never by running
-// perl or asking the network: psc check reads untrusted code, running
-// perl runs whatever PERL5OPT or sitecustomize.pl says, and a version
-// file must not make the checker phone home. With no resolved perl it is
-// -I and PERL5LIB alone. why says why a perl the project names was not
-// resolved, and is "" when one was or the project names none.
+// target's project names (targetPerl). Each -I and each PERL5LIB entry
+// comes after the version/arch, version and arch subdirectories of it
+// that exist, as perl 5.42.0 adds them (perl.Expand). Neither the file's
+// directory nor the project's lib is among them: perl 5.42.0 searches
+// neither unless a -I names it. It is built once per run, and never by
+// running perl or asking the network: psc check reads untrusted code,
+// running perl runs whatever PERL5OPT or sitecustomize.pl says, and a
+// version file must not make the checker phone home. With no resolved
+// perl it is -I and PERL5LIB alone, neither with subdirectories, since
+// the version and arch are unknown. why says why a perl the project
+// names was not resolved, and is "" when one was or the project names
+// none.
 func incRoots(target string, include []string) (roots []string, why string) {
+	perlPath, why := targetPerl(target)
+	return append(perl.Expand(perlPath, include), perl.INC(perlPath, os.Getenv("PERL5LIB"))...), why
+}
+
+// targetPerl is the perl target's project names, resolved statically
+// (perl.StaticPerl) from target's directory, or from target itself when
+// it is one.
+func targetPerl(target string) (perlPath, why string) {
 	projectDir := target
 	if info, err := os.Stat(target); err == nil && !info.IsDir() {
 		projectDir = filepath.Dir(target)
 	}
-	perlPath, why := perl.StaticPerl(projectDir)
-	return append(slices.Clone(include), perl.INC(perlPath, os.Getenv("PERL5LIB"))...), why
+	return perl.StaticPerl(projectDir)
 }
 
 // checkFile parses path against its #! line's -I and roots, lowers and
 // type-checks it, printing any diagnostics to w. sess shares what each
 // module says about itself across the run's files. It returns true if any
 // diagnostics were found.
-func checkFile(w interface{ Write([]byte) (int, error) }, sess *parse.Session, roots []string, path string, opts infer.Options) (bool, error) {
+func checkFile(w interface{ Write([]byte) (int, error) }, sess *parse.Session, perlPath string, roots []string, path string, opts infer.Options) (bool, error) {
 	source, err := parse.ReadSource(path)
 	if err != nil {
 		return false, fmt.Errorf("read %s: %w", path, err)
@@ -140,7 +152,7 @@ func checkFile(w interface{ Write([]byte) (int, error) }, sess *parse.Session, r
 
 	// Parsed from the bytes read above, so each diagnostic's line and
 	// column are found in the text its span was taken from.
-	root := sess.ParseSourceFrom(path, source, withShebang(source, roots)...)
+	root := sess.ParseSourceFrom(path, source, withShebang(source, perlPath, roots)...)
 
 	fa, _ := analyze(context.Background(), root, opts) // Background is never cancelled
 	diags := fa.Diagnostics
@@ -153,39 +165,116 @@ func checkFile(w interface{ Write([]byte) (int, error) }, sess *parse.Session, r
 }
 
 // withShebang is roots with the -I switches on src's #! line ahead of
-// them, as perl 5.42.0 adds them: each is put on the front of @INC, so the
-// last comes first, and a relative one names a directory under the
-// invocation's working directory, not the file's. A #! line that does not
-// name perl is not perl's, and adds nothing.
-//
-// shortcut: switches are read up to the first word not starting with '-',
-// and a bundle up to its first switch that takes an argument other than
-// -I; perl reads further on some lines (`-Iq # -Ir` adds r too). Read
-// perl.c's moreswitches if a file in the corpus needs that.
-func withShebang(src []byte, roots []string) []string {
-	line, _, _ := bytes.Cut(src, []byte("\n"))
-	rest, ok := bytes.CutPrefix(bytes.TrimSuffix(line, []byte("\r")), []byte("#!"))
-	at := bytes.Index(rest, []byte("perl"))
-	if !ok || at < 0 {
+// them, each expanded as the perl at perlPath expands a -I (perl.Expand).
+// perl 5.42.0 puts each on the front of @INC, so the last comes first,
+// and a relative one names a directory under the invocation's working
+// directory, not the file's.
+func withShebang(src []byte, perlPath string, roots []string) []string {
+	dirs := shebangInclude(src)
+	if len(dirs) == 0 {
 		return roots
 	}
+	return append(perl.Expand(perlPath, dirs), roots...)
+}
+
+// shebangInclude is the -I directories perl 5.42.0 reads off src's first
+// line when it runs src, last first, as it adds them. It follows toke.c
+// and perl.c's moreswitches as observed on perl 5.42.0:
+//
+//   - The line is perl's only if, past leading white space, it starts with
+//     #! and names perl: switches are read after the first "perl -", or
+//     failing that the first "perl", anywhere on the line, past the rest
+//     of that word and spaces or tabs, if a '-' comes next. A #! line
+//     naming no perl makes perl run that program instead, and so does
+//     `#!/bin/sh -Ia`; `# perl -Ia` is not a #! line. Both add nothing.
+//   - Switches bundle: -wIa and -lIa add a. -l and -0 take octal digits
+//     (-0777Ia adds a); -i, -F and -d take the rest of the word (-iIa adds
+//     nothing, its extension being "Ia"); a, c, n, p, s, u, U, w, W and X
+//     take nothing.
+//   - A space ends a bundle, and spaces then '-' start the next one;
+//     anything else after the spaces ends the switches (-w foo -Ia adds
+//     nothing). So does a tab, "--", '*' (`-*- perl -*- -Ia` adds
+//     nothing) or the end of the line.
+//   - -I's directory starts past any spaces and runs over spaces to the
+//     last word before the next word starting with '-': -Ia foo -Ib adds
+//     b, then "a foo"; -Iq # -Ir adds r, then "q #".
+//   - Any other switch ends the switches. perl dies there (-T and -t
+//     must also be on the command line; -M, -m and -C are too late; -e,
+//     -E, -x, -S and unknown switches cannot be emulated) or exits (-v,
+//     -h); psc keeps the -I read before it, and the file is checked
+//     against them.
+func shebangInclude(src []byte) []string {
+	line, _, _ := bytes.Cut(src, []byte("\n"))
+	s := string(bytes.TrimLeft(line, " \t\r\f\v"))
+	if !strings.HasPrefix(s, "#!") {
+		return nil
+	}
+	at := strings.Index(s, "perl -")
+	if at < 0 {
+		at = strings.Index(s, "perl")
+	}
+	if at < 0 {
+		return nil
+	}
+	i := at
+	for i < len(s) && !isSpace(s[i]) {
+		i++
+	}
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
+		i++
+	}
+	if i >= len(s) || s[i] != '-' {
+		return nil
+	}
 	var dirs []string
-	words := strings.Fields(string(rest[at:]))[1:]
-	for i := 0; i < len(words) && words[i] != "--" && strings.HasPrefix(words[i], "-"); i++ {
-		w := strings.TrimLeft(words[i][1:], "acnpsStTUwWX")
-		if !strings.HasPrefix(w, "I") {
-			continue
-		}
-		dir := w[1:]
-		if dir == "" && i+1 < len(words) {
+	for i++; i < len(s); {
+		switch c := s[i]; {
+		case strings.IndexByte("acnpsuUwWX", c) >= 0:
 			i++
-			dir = words[i]
-		}
-		if dir != "" {
-			dirs = append([]string{dir}, dirs...)
+		case c == 'l' || c == '0':
+			for i++; i < len(s) && s[i] >= '0' && s[i] <= '7'; i++ {
+			}
+		case c == 'i' || c == 'F' || c == 'd':
+			for i++; i < len(s) && !isSpace(s[i]); i++ {
+			}
+		case c == ' ':
+			for i < len(s) && s[i] == ' ' {
+				i++
+			}
+			if i >= len(s) || s[i] != '-' {
+				return dirs
+			}
+			i++
+		case c == 'I':
+			for i++; i < len(s) && isSpace(s[i]); i++ {
+			}
+			if i >= len(s) {
+				return dirs // perl dies: No directory specified for -I
+			}
+			start, end, p := i, i, i
+			for {
+				for end = p; end < len(s) && !isSpace(s[end]); end++ {
+				}
+				for p = end; p < len(s) && isSpace(s[p]); p++ {
+				}
+				if p >= len(s) || s[p] == '-' {
+					break
+				}
+			}
+			dirs = append([]string{s[start:end]}, dirs...)
+			if i = p; i < len(s) {
+				i++ // past the next switch's '-'
+			}
+		default:
+			return dirs
 		}
 	}
-	return append(dirs, roots...)
+	return dirs
+}
+
+// isSpace is C's isspace in the C locale, as perl's isSPACE.
+func isSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'
 }
 
 // printable is s with each control character, and each byte that is not

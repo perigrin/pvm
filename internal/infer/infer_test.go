@@ -1346,7 +1346,7 @@ func TestUseStatementTriggersAnalysis(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	idx := infer.NewProjectIndex(dir, filepath.Join(dir, "lib"))
+	idx := infer.NewProjectIndex(filepath.Join(dir, "lib"))
 	src := []byte("use Foo;\n")
 	analyzeLowered(src, idx, infer.Options{})
 
@@ -1369,7 +1369,7 @@ func TestFQCallResolution(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	idx := infer.NewProjectIndex(dir, filepath.Join(dir, "lib"))
+	idx := infer.NewProjectIndex(filepath.Join(dir, "lib"))
 	src := []byte("use Foo::Bar;\nmy $x = Foo::Bar::baz();\n$x;\n")
 	annotations, _, _ := analyzeLowered(src, idx, infer.Options{})
 
@@ -1399,7 +1399,7 @@ func TestMethodResolutionViaProjectIndex(t *testing.T) {
 	err = os.WriteFile(filepath.Join(dir, "lib", "Counter.pm"),
 		[]byte("package Counter;\nsub count { return 42; }\n"), 0644)
 	require.NoError(t, err)
-	idx := infer.NewProjectIndex(dir, filepath.Join(dir, "lib"))
+	idx := infer.NewProjectIndex(filepath.Join(dir, "lib"))
 	src := []byte("use Counter;\nmy $c = Counter->new();\nmy $n = $c->count();\n$n;\n")
 	annotations, _, _ := analyzeLowered(src, idx, infer.Options{})
 	nOffsets := findAllVarOffsets(src, "$n")
@@ -1429,7 +1429,7 @@ func TestIsaGuardEnablesMethodResolution(t *testing.T) {
 	err = os.WriteFile(filepath.Join(dir, "lib", "Dog.pm"),
 		[]byte("package Dog;\nsub speak { return 1; }\n"), 0644)
 	require.NoError(t, err)
-	idx := infer.NewProjectIndex(dir, filepath.Join(dir, "lib"))
+	idx := infer.NewProjectIndex(filepath.Join(dir, "lib"))
 	// The method call $x->speak() is annotated at the position of $x (the invocant).
 	// We find the $x inside the block (after "isa Dog) {") by using the last
 	// occurrence of $x before "->speak".
