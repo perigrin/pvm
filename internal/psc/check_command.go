@@ -17,7 +17,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/lower"
 	"tamarou.com/pvm/internal/parse"
@@ -183,7 +182,7 @@ func withShebang(src []byte, perlPath string, roots []string) []string {
 // and perl.c's moreswitches as observed on perl 5.42.0:
 //
 //   - The first line starts past a UTF-8 byte order mark, which perl's
-//     swallow_bom drops (lex.BOM), and ends at a newline or at a NUL,
+//     swallow_bom drops, and ends at a newline or at a NUL,
 //     since perl reads it as a C string.
 //   - The line is perl's only if, past leading white space, it starts with
 //     #! and names perl: switches are read after the first "perl -", or
@@ -215,7 +214,10 @@ func withShebang(src []byte, perlPath string, roots []string) []string {
 // line, is read as bytes and adds nothing; decode it here if one in the
 // corpus carries a #! -I.
 func shebangInclude(src []byte) []string {
-	line, _, _ := bytes.Cut(src[lex.BOM(src):], []byte("\n"))
+	// lex.BOM is the chart's, which a consumer may not import
+	// (TestNoConsumerImportsChartInternals), and nothing outside the chart
+	// strips one; this is the same three bytes.
+	line, _, _ := bytes.Cut(bytes.TrimPrefix(src, []byte("\xef\xbb\xbf")), []byte("\n"))
 	line, _, _ = bytes.Cut(line, []byte{0})
 	s := string(bytes.TrimLeft(line, " \t\r\f\v"))
 	if !strings.HasPrefix(s, "#!") {
