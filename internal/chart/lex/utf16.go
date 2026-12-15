@@ -5,6 +5,7 @@ package lex
 
 import (
 	"bytes"
+	"sort"
 	"unicode/utf8"
 )
 
@@ -110,4 +111,10 @@ func utf16Form(src []byte) (big bool, skip, form int) {
 		}
 	}
 	return false, 0, notUTF16
+}
+
+// Forward is the offset in Decode's dec of the character at offset off of the file it decoded: the first byte of dec
+// whose pos is off or later, so that an offset at a character's first code unit, or the file's end, maps exactly.
+func Forward(pos []int32, off int) int {
+	return sort.Search(len(pos)-1, func(i int) bool { return int(pos[i]) >= off })
 }

@@ -5,6 +5,8 @@ package forest
 
 import (
 	"bytes"
+	"reflect"
+	"strings"
 	"testing"
 	"unicode/utf16"
 
@@ -162,5 +164,51 @@ func TestParseNotUTF16NotDecoded(t *testing.T) {
 	}
 	if f, ref := Parse(tab, enc("1\nmy $x = 1;\n", false, false), Scope{}); f != nil {
 		t.Errorf("a UTF-16LE file with a first line of three bytes parsed, its refusal %+v; perl reads it as bytes and dies", ref)
+	}
+}
+
+// TestSubjectFactsUTF16: SubjectFacts reports what Parse accepts and reads the lines perl numbers, so a UTF-16 file
+// is OK, with the plain text's prototypes and call sites, as Parse accepts it.
+func TestSubjectFactsUTF16(t *testing.T) {
+	tab := committedTables(t)
+	const plain = "sub f($) { $_[0] }\nmy @x = (f 1, 2);\nprint f 3;\n"
+	want := SubjectFacts(tab, []byte(plain), "x.pl", Scope{})
+	if !want.OK || len(want.CallSites) == 0 {
+		t.Fatalf("the plain text's facts: %+v", want)
+	}
+	for _, c := range []struct {
+		name     string
+		big, bom bool
+	}{{"LE with a mark", false, true}, {"BE with a mark", true, true}, {"LE with no mark", false, false}, {"BE with no mark", true, false}} {
+		file := enc(plain, c.big, c.bom)
+		if f, ref := Parse(tab, file, Scope{}); f == nil {
+			t.Fatalf("%s: Parse refuses %+v", c.name, ref)
+		}
+		if got := SubjectFacts(tab, file, "x.pl", Scope{}); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: facts %+v, want the plain text's %+v", c.name, got, want)
+		}
+	}
+	if got := SubjectFacts(tab, []byte("\xff\xfe"), "x.pl", Scope{}); got.OK {
+		t.Errorf("a UTF-32LE mark, which Parse refuses, is OK: %+v", got)
+	}
+}
+
+// TestParseUTF16ScopeIsFileBytes: a Scope's positions are offsets into the file as given. `f 2;` is a syntax error
+// until an import of f applies: from the byte where the word starts it is accepted, from a byte past it refused, in a
+// UTF-16 file at its own bytes as in the plain text at its.
+func TestParseUTF16ScopeIsFileBytes(t *testing.T) {
+	tab := committedTables(t)
+	const plain = "my $x = 1;\nf 2;\n"
+	at := strings.Index(plain, "f 2")
+	file := enc(plain, false, true)
+	imp := func(pos int) Scope { return Scope{Imports: []Import{{Name: "f", Pos: pos, Package: "main"}}} }
+	for _, c := range []struct {
+		name   string
+		pos    int
+		accept bool
+	}{{"from the word", 2 + 2*at, true}, {"from a character past it", 2 + 2*(at+1), false}} {
+		if f, ref := Parse(tab, file, imp(c.pos)); (f != nil) != c.accept {
+			t.Errorf("an import applying %s (byte %d of the file): refusal %+v, accepted %v, want %v", c.name, c.pos, ref, f != nil, c.accept)
+		}
 	}
 }

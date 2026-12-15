@@ -220,6 +220,10 @@ type subjectFacts struct {
 // (perigrin, 2026-11-16). Neither list is ever nil.
 func SubjectFacts(tab *grammar.Tables, src []byte, path string, scope Scope) parseoracle.SubjectFacts {
 	facts := parseoracle.SubjectFacts{Prototypes: map[string]string{}, CallSites: []parseoracle.SubjectCallSite{}}
+	src, _, scope, ref := decodeInput(src, scope) // what Parse reads: the lines are the decoded text's, which are the file's
+	if ref.Reason != "" {
+		return facts
+	}
 	f, s, _ := parseStream(tab, recognize.New(tab, recognize.Options{}), src, scope)
 	if f == nil {
 		return facts

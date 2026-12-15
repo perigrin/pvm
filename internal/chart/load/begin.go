@@ -29,17 +29,35 @@ type File struct {
 	Forest  *forest.Forest
 	Stream  *lex.Stream
 	Refusal forest.Refusal
-	src     []byte
-	tab     *grammar.Tables
+	// Pos is lex.Decode's map from the bytes of the decoded text to the file's, nil where the file is no UTF-16 source.
+	// Stream and Forest, and the Refusal's byte before it is mapped, are over the decoded text, whose bytes these are.
+	Pos []int32
+	src []byte
+	tab *grammar.Tables
 }
 
-// Build builds src's forest with perly's embedded tables, before loading anything.
+// Build builds src's forest with perly's embedded tables, before loading anything. A source perl reads as UTF-16 is
+// decoded first (lex.Decode); the file's Refusal and every position Load reports are still the bytes of src.
 func Build(src []byte) *File {
 	tab, err := recognize.Embedded()
 	if err != nil {
 		return &File{src: src, Refusal: forest.Refusal{Reason: err.Error()}}
 	}
-	return build(tab, src, false)
+	return buildFile(tab, src)
+}
+
+// buildFile is build over src decoded as perl reads it, with Pos set where it was UTF-16 and a refusal's byte the file's.
+func buildFile(tab *grammar.Tables, src []byte) *File {
+	dec, pos, bad := lex.Decode(src)
+	if bad >= 0 {
+		return &File{src: src, tab: tab, Refusal: forest.Refusal{Byte: bad, Reason: "lex-unmapped"}}
+	}
+	out := build(tab, dec, false)
+	out.Pos = pos
+	if pos != nil {
+		out.Refusal.Byte = int(pos[min(out.Refusal.Byte, len(pos)-1)])
+	}
+	return out
 }
 
 // build is src's forest over tab: un-narrowed, or, where narrowed, narrowed to an empty scope, which is all the scope
@@ -95,6 +113,7 @@ func (s *session) loadFile(b *File) *Result {
 	if err := s.res.Error; err != nil {
 		err.Line = 1 + strings.Count(string(b.src[:min(err.Pos, len(b.src))]), "\n")
 		s.res = &Result{Loaded: s.res.Loaded, Error: err}
+		b.fileOffsets(s.res)
 		return s.res
 	}
 	s.res.Decls, s.res.Defined, s.res.Hints, s.res.Operators, s.res.Unread = sc.decls, sc.defined, sc.hints, sc.ops, sc.unread
@@ -103,7 +122,37 @@ func (s *session) loadFile(b *File) *Result {
 			s.res.Skipped = append(s.res.Skipped, Skipped{Line: blk.line, Pos: blk.end, Package: blk.pkg, Reason: strings.Join(blk.skip, "; ")})
 		}
 	}
+	b.fileOffsets(s.res)
 	return s.res
+}
+
+// fileOffsets maps every position of res, found in the decoded text, back to the file's bytes: a no-op where the
+// file is no UTF-16 source.
+func (b *File) fileOffsets(res *Result) {
+	if b.Pos == nil {
+		return
+	}
+	at := func(p *int) { *p = int(b.Pos[min(*p, len(b.Pos)-1)]) }
+	for _, ds := range [][]Decl{res.Decls, res.Defined} {
+		for k := range ds {
+			at(&ds[k].Pos)
+		}
+	}
+	for k := range res.Hints {
+		at(&res.Hints[k].Pos)
+	}
+	for k := range res.Operators {
+		at(&res.Operators[k].Pos)
+	}
+	for k := range res.Unread {
+		at(&res.Unread[k].Pos)
+	}
+	for k := range res.Skipped {
+		at(&res.Skipped[k].Pos)
+	}
+	if res.Error != nil {
+		at(&res.Error.Pos)
+	}
 }
 
 // Skipped is a BEGIN block whose effects were not read (residual F7): its line, the byte it ends at, the package in
