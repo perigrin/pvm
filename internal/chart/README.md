@@ -15,7 +15,7 @@ parse facts. Nothing outside `internal/chart` consumes it.
 
 `forest.Parse(tab, src, scope)` is the pipeline, in this order:
 
-1. **Lex.** `lex.Lex` runs `lexer.Tokenize` up front and maps each
+1. **Lex.** `lex.Lex` runs `lex.Tokenize` up front and maps each
    significant token, by one lookup in the compiled token table, to a
    terminal-set id: every terminal of `perly.y` the token can be.
 2. **Narrow.** `forest.Narrow` drops a token's library-operator readings
@@ -117,10 +117,22 @@ The chart's token layer over `internal/lexer`.
   (over `.tpm` tokens). Every token gets a set; one no class admits gets set
   0, the empty set, and `Lex` also returns the byte of the first such token,
   or -1. `Map` tracks one bit of scope itself, the `isa` feature, since toke.c
-  reads `isa` as a keyword only where the feature is on.
+  reads `isa` as a keyword only where the feature is on. `Lex` drops a
+  UTF-8 byte order mark at byte 0 before lexing, as perl 5.42.0's toke.c
+  does, and nothing else follows from it: `use utf8` stays off. `Tokenize`
+  is that drop over the production lexer's tokens, and `lexer.Tokenize`
+  itself where there is no mark. `Lex`, the loader's scan of a file or
+  module, the ratchet's lex and tdt keys and `offline/tdt/align` lex through
+  it; `CensusFile` drops the mark itself, since its cursor lexes too; and
+  `tpm.Read` does not drop one, since a `.tpm` file is no source perl reads.
+  Every token's offset is still into the source as given, so after a mark each sits three
+  bytes on. A byte order mark anywhere else is lexed like any other byte,
+  as it is in perl, and a UTF-16 one is refused, `lex-unmapped` at byte 0,
+  since the chart reads no UTF-16 source.
 - `stream.go`: the stream is the lexer's own token slice (`Stream.Raw`) with
   the chart's ids beside it. Trivia attaches to the next significant token
-  (`Stream.Lead`, `Stream.Tail`), so `Stream.Text` gives back the source.
+  (`Stream.Lead`, `Stream.Tail`), so `Stream.Text` gives back the source,
+  less a leading byte order mark.
   Heredoc bodies attach to their opener, in a side table (`Stream.Body`).
 - `lattice.go`: the token lattice the recognizer reads, nodes at token
   boundaries joined by tokens. Up front it is linear.
@@ -892,7 +904,7 @@ lists (below).
 | `terminals-per-token` | terminals per mapped token, over the un-narrowed tokens' committed sets | may not rise from completion |
 | `tdt-unseen-unlisted` | `tdt-unseen` pairs not on the reviewed list | 0 from completion |
 | `tdt-unaligned-unlisted` | unaligned tokens outside a reviewed fitting family | 0 from completion |
-| `lex-overhead` | chart/lex time over `lexer.Tokenize` time, long-lived, the larger of the `std5k.pl` and `edit5k.pl` figures, each pass lexing its buffer 25 times | timing; ≤ 1.3 absolutely |
+| `lex-overhead` | chart/lex time over `lex.Tokenize` time (`lexer.Tokenize` on a file with no byte order mark), long-lived, the larger of the `std5k.pl` and `edit5k.pl` figures, each pass lexing its buffer 25 times | timing; ≤ 1.3 absolutely |
 | `lex-overhead-std5k` | the same on `std5k.pl` alone | timing |
 | `lex-overhead-aggregate` | the same over the aggregate | timing |
 | `speed-ratio-std5k-longlived` | the chart's pipeline over RD on `std5k.pl`, long-lived | timing |
@@ -938,7 +950,7 @@ over injected sides, a clock and a collector, so it is tested on fake
 timings.
 
 - **Alternation.** The chart side and the reference side (RD, or
-  `lexer.Tokenize` for `lex-overhead`) are timed in alternating passes in one
+  `lex.Tokenize` for `lex-overhead`) are timed in alternating passes in one
   process. Each pass covers every file of its set once. A GC is forced before
   each pass, outside the timed span.
 - **A measurement** is 2 warm-up pairs then 9 timed pairs; its ratio is the

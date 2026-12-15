@@ -6,6 +6,7 @@ package load
 import (
 	"strings"
 
+	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/lexer"
 )
 
@@ -50,7 +51,7 @@ type use struct {
 // or a v-string, as RD's parseUse and lex.Map read one.
 func scan(src []byte) *file {
 	f := &file{src: src}
-	for _, t := range lexer.Tokenize(src) {
+	for _, t := range lex.Tokenize(src) {
 		if lexer.IsTrivia(t.Kind) || t.Kind == lexer.HeredocBody {
 			continue
 		}

@@ -209,7 +209,7 @@ func tdtKeys(decls []grammar.ClassDecl, names []string, files []tdtFile, fams ma
 		if !whole {
 			continue
 		}
-		raw := lexer.Tokenize(f.Src)
+		raw := lex.Tokenize(f.Src)
 		stream, _ := lex.Map(f.Src, raw, tt)
 		sets := termSets(stream)
 		byType := map[string][]int{} // aligned toke.c type -> the start bytes of its tokens
