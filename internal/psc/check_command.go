@@ -17,6 +17,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/lower"
 	"tamarou.com/pvm/internal/parse"
@@ -181,6 +182,9 @@ func withShebang(src []byte, perlPath string, roots []string) []string {
 // line when it runs src, last first, as it adds them. It follows toke.c
 // and perl.c's moreswitches as observed on perl 5.42.0:
 //
+//   - The first line starts past a UTF-8 byte order mark, which perl's
+//     swallow_bom drops (lex.BOM), and ends at a newline or at a NUL,
+//     since perl reads it as a C string.
 //   - The line is perl's only if, past leading white space, it starts with
 //     #! and names perl: switches are read after the first "perl -", or
 //     failing that the first "perl", anywhere on the line, past the rest
@@ -188,9 +192,12 @@ func withShebang(src []byte, perlPath string, roots []string) []string {
 //     naming no perl makes perl run that program instead, and so does
 //     `#!/bin/sh -Ia`; `# perl -Ia` is not a #! line. Both add nothing.
 //   - Switches bundle: -wIa and -lIa add a. -l and -0 take octal digits
-//     (-0777Ia adds a); -i, -F and -d take the rest of the word (-iIa adds
+//     (-0777Ia adds a); -i and -F take the rest of the word (-iIa adds
 //     nothing, its extension being "Ia"); a, c, n, p, s, u, U, w, W and X
-//     take nothing.
+//     take nothing, and so does -d (-dIa adds a), with a t after it when
+//     no word character follows the t (-dt -Ia adds a; in -dtIa the t is
+//     -t), unless a ':' or '=' follows: -d:Mod and -d=Mod take the rest of
+//     the line as Devel::Mod's import list, so -d:Mod -Ia adds nothing.
 //   - A space ends a bundle, and spaces then '-' start the next one;
 //     anything else after the spaces ends the switches (-w foo -Ia adds
 //     nothing). So does a tab, "--", '*' (`-*- perl -*- -Ia` adds
@@ -203,8 +210,13 @@ func withShebang(src []byte, perlPath string, roots []string) []string {
 //     -E, -x, -S and unknown switches cannot be emulated) or exits (-v,
 //     -h); psc keeps the -I read before it, and the file is checked
 //     against them.
+//
+// shortcut: a UTF-16 source, which perl decodes before reading its #!
+// line, is read as bytes and adds nothing; decode it here if one in the
+// corpus carries a #! -I.
 func shebangInclude(src []byte) []string {
-	line, _, _ := bytes.Cut(src, []byte("\n"))
+	line, _, _ := bytes.Cut(src[lex.BOM(src):], []byte("\n"))
+	line, _, _ = bytes.Cut(line, []byte{0})
 	s := string(bytes.TrimLeft(line, " \t\r\f\v"))
 	if !strings.HasPrefix(s, "#!") {
 		return nil
@@ -231,10 +243,18 @@ func shebangInclude(src []byte) []string {
 		switch c := s[i]; {
 		case strings.IndexByte("acnpsuUwWX", c) >= 0:
 			i++
+		case c == 'd':
+			// -dt, threaded, when no word character follows the t.
+			if i++; i < len(s) && s[i] == 't' && (i+1 == len(s) || !isWordChar(s[i+1])) {
+				i++
+			}
+			if i < len(s) && (s[i] == ':' || s[i] == '=') {
+				return dirs // the rest of the line is the module's
+			}
 		case c == 'l' || c == '0':
 			for i++; i < len(s) && s[i] >= '0' && s[i] <= '7'; i++ {
 			}
-		case c == 'i' || c == 'F' || c == 'd':
+		case c == 'i' || c == 'F':
 			for i++; i < len(s) && !isSpace(s[i]); i++ {
 			}
 		case c == ' ':
@@ -270,6 +290,11 @@ func shebangInclude(src []byte) []string {
 		}
 	}
 	return dirs
+}
+
+// isWordChar is perl's isWORDCHAR on an ASCII byte.
+func isWordChar(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 // isSpace is C's isspace in the C locale, as perl's isSPACE.
