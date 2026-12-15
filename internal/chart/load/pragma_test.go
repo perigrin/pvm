@@ -55,6 +55,9 @@ func TestLoaderPragmaFollowsPerl(t *testing.T) {
 		{name: "strict version held", src: "use strict 1.0;", inc: pragmasKnown},
 		{name: "subs version held", src: "use subs 1.04 qw(foo);", inc: pragmasKnown, decl: "foo", mod: "subs"},
 		{name: "subs version not compared", src: "use subs 99 qw(foo);", inc: modulesOnly, gap: "subs"},
+		// perl dies loading V: "subs version 99 required--this is only version 1.04 at V.pm line 1 ... Compilation
+		// failed in require"
+		{name: "subs version too high in a loaded module", src: "use V;", inc: pragmasKnown, gap: "V", decl: "vf", mod: "V", proto: "($)"},
 		{name: "strict v-string not compared", src: "use strict v99;", inc: pragmasKnown, gap: "strict"},
 		// 3. a sub a loaded module defines in the caller's package is declared there
 		{name: "use subs in main in a module", src: "use T3; foo 1, 2;", inc: modulesOnly, decl: "foo", mod: "T3"},

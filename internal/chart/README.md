@@ -377,7 +377,10 @@ there with "Compilation failed in require"). A version after one of them is comp
 1.14`, perl's compile error at the `use`, and `use strict 1.0;` compiles. A
 version the loader cannot compare (the pragma not located, no literal
 `$VERSION`, a version other than a decimal) is a loader gap at the `use`,
-which then declares and hints nothing. A `BEGIN {
+which then declares and hints nothing. In a module the file loads, a version
+it falls short of or cannot compare is a loader gap at the `use` that loads
+the module (on 5.42.0, `use V;` with `V.pm` using `subs 99` is "subs version
+99 required--this is only version 1.04 ... Compilation failed in require"). A `BEGIN {
 X->import }` requires nothing, so where `X` is not found it takes the
 same-file package's facts too.
 

@@ -376,6 +376,8 @@ func (s *session) use(sc *fileScope, u use) {
 		if why := s.pragmaVersion(u, e); why != "" || s.res.Error != nil {
 			if why != "" {
 				unread("", why)
+				// in a loaded module, a gap in what it defines, which reaches the use that loads it
+				sc.defGaps = append(sc.defGaps, why)
 			}
 			return
 		}
@@ -657,8 +659,9 @@ func (sc *fileScope) predeclared(q string, at int) (proto string, known bool) {
 
 // pragmaVersion checks a native pragma's version as perl 5.42.0's UNIVERSAL::VERSION does, against the literal
 // $VERSION its located .pm assigns: "" where none is given or it holds. One it falls short of is perl's compile error at
-// the top-level file's use (`use strict 99;` is "strict version 99 required--this is only version 1.14"), and a gap in
-// a module; one the loader cannot compare is a gap.
+// the top-level file's use (`use strict 99;` is "strict version 99 required--this is only version 1.14"); in a module
+// the file loads, where perl dies with "Compilation failed in require", it is the reason returned, which the caller
+// makes a gap at the use that loads the module. One the loader cannot compare is a gap the same way.
 // shortcut: a decimal alone is compared, a v-string or dotted version is a gap; upgrade if such a gap costs a site.
 func (s *session) pragmaVersion(u use, e *entry) string {
 	if u.version == "" {
