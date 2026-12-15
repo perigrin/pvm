@@ -244,7 +244,12 @@ force there.
 - `load.go`: `Load`, `LoadINC` and `ModuleFacts`. Modules load in `use`
   order, each at most once per call, with no cache. What is not read is
   recorded unread with its reason, never guessed; refused modules and skipped
-  `BEGIN` blocks are recorded too.
+  `BEGIN` blocks are recorded too. A file whose un-narrowed parse the chart
+  refuses has none of its statements read, so each `use` and `no` the scanner
+  finds in it is a loader gap at its end and each `BEGIN` block a skipped
+  block: perl may compile the file under what they bring (on 5.42.0, `use
+  subs qw(time); time(1, 2);` compiles, and so does `use T; time(1, 2);` where
+  `T` exports a `time`, while the chart refuses `time(1, 2)` with no such sub).
 - `hints.go`: the hint calls a module's `import` makes on its caller's
   compiling scope, tagged on the module and applied at each `use` as
   `Result.Hints`.
@@ -307,9 +312,17 @@ defines nothing, as on 5.42.0. A phaser's block (`sub END {...}`, `INIT`,
 module loaded on the way defines (one not read at all, a `BEGIN` block not
 read, a module read more than one way) reaches the `use` that loaded it. A
 definition whose prototype the loader cannot read is recorded with it unknown
-and unread. `resolve` does not read
-`Result.Defined` yet: lifting its qualified-name shortcut from these facts is
-its own issue.
+and unread. One defined in the package in force at that `use` is also a
+declaration of the file `Load` reads (`Result.Decls`) there, from the end of
+the `use`, since perl reads a word as a call to a sub its package holds
+whoever defined it: on 5.42.0, with `T3.pm` holding `package T3; package
+main; use subs qw(foo); 1;` or `package main; sub foo {} 1;`, `use T3; foo 1,
+2;` deparses as `foo(1, 2)`. One defined in any other package is in
+`Result.Defined` alone, so a word reading it unqualified from that package is
+not yet declared (on 5.42.0, `package Foo; use T3; package main; foo 1, 2;`
+compiles): `resolve` does not read `Result.Defined` yet, and settling that
+word and lifting its qualified-name shortcut from these facts is its own
+issue.
 
 An export is the sub of that name in the module's package, with the
 prototype the module gives it, which may come from a glob assignment or from
@@ -323,7 +336,9 @@ export unread.
 resolved, as perl 5.42.0's `subs.pm` 1.04 does it: each name is assigned
 `*{"${callpack}::$sym"} = \&{"${callpack}::$sym"}`, so it is an imported sub
 in the package in force, from the end of the `use`, with no prototype or the
-one a sub of that name declared before it already has. On 5.42.0, `use subs
+one a sub of that name declared before it already has, whether the file
+declared it or a module it loaded defined it (on 5.42.0, `use T9; use subs
+qw(foo); foo 1;` is refused where `T9` defines `main::foo()`). On 5.42.0, `use subs
 qw(foo); foo 1, 2;` deparses as `foo(1, 2)`; `foo 1, 2; use subs qw(foo);` is
 "Number found where operator expected"; and `sub foo($); use subs qw(foo); foo
 1, 2;` deparses as `&foo(1), '???'`. It is the package's glob, so it outlasts
@@ -358,7 +373,26 @@ facts then read from the package of that name in the same file as perl has
 compiled it by then; when its `.pm` is found on `@INC`; or when a `.tpm`
 declares it. The file's own forest is not narrowed as a module's is, so a hint
 call that package's `import` makes in only some of its readings is a hint gap
-at the `use`, never a `Maybe` hint. `strict`, `warnings`, `feature` and `subs` are always located. A `BEGIN {
+at the `use`, never a `Maybe` hint. `strict`, `warnings`, `feature`, `lib`
+and `subs`, which the loader reads natively, are located with no `.pm` found
+while the whole `@INC` is not known; where it is known, each must be found on
+it as any module must: on 5.42.0, `BEGIN { @INC = () } use subs qw(foo);` is
+`Can't locate subs.pm in @INC (you may need to install the subs module) (@INC
+entries checked:)`, and one a module the file loads cannot locate is a loader
+gap at the `use` that loads it, as any module it cannot locate is (perl dies
+there with "Compilation failed in require"). A version after one of them is compared with the literal
+`$VERSION` its located `.pm` assigns, as perl's `VERSION` compares them: on
+5.42.0, `use strict 99;` is `strict version 99 required--this is only version
+1.14`, perl's compile error at the `use`, and `use strict 1.0;` compiles. A
+number is a version only where perl reads one: `use strict .5;` and `use
+strict 01.14;` are an import list (on 5.42.0, "Unknown 'strict' tag(s)"),
+where `use strict 01;` and `use strict 0.5;` compile. A
+version the loader cannot compare (the pragma not located, no literal
+`$VERSION`, a version other than a decimal) is a loader gap at the `use`,
+which then declares and hints nothing. In a module the file loads, a version
+it falls short of or cannot compare is a loader gap at the `use` that loads
+the module (on 5.42.0, `use V;` with `V.pm` using `subs 99` is "subs version
+99 required--this is only version 1.04 ... Compilation failed in require"). A `BEGIN {
 X->import }` requires nothing, so where `X` is not found it takes the
 same-file package's facts too.
 
