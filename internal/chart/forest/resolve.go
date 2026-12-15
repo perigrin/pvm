@@ -692,12 +692,7 @@ func deadPlugins(tab *grammar.Tables, s *lex.Stream, src []byte, scope Scope) *r
 		if !g.sets[t.TerminalSet] {
 			continue
 		}
-		keep := -1
-		for _, op := range scope.LibraryOperators {
-			if op.Pos <= s.Raw[t.Index].Start && op.Name == r.text(k) {
-				keep = g.id[grammar.LibraryTerminal(op.Level)]
-			}
-		}
+		keep := g.kept(s.Raw[t.Index], src, scope)
 		for _, x := range tab.TerminalSets[t.TerminalSet] {
 			if g.is[x] && x != keep {
 				r.dead[[2]int{k, x}] = true
@@ -707,19 +702,41 @@ func deadPlugins(tab *grammar.Tables, s *lex.Stream, src []byte, scope Scope) *r
 	return r
 }
 
+// kept is the PLUGIN_* terminal scope keeps for the word t, the level of the last library operator of its name in
+// scope at its byte, or -1 for none.
+func (g *pluginGrammar) kept(t lexer.Token, src []byte, scope Scope) int {
+	keep := -1
+	for _, op := range scope.LibraryOperators {
+		if op.Pos <= t.Start && op.Name == string(src[t.Start:t.End]) {
+			keep = g.id[grammar.LibraryTerminal(op.Level)]
+		}
+	}
+	return keep
+}
+
 // narrow is s's lattice with libraryOperators' dead readings left out of each token's set, before recognition, and
 // whether any was: a narrowed set the tables lack takes recognize.SetID's id, and the stream keeps its own sets.
 func narrow(tab *grammar.Tables, s *lex.Stream, src []byte, scope Scope) (*lex.Lattice[lex.None], bool) {
-	l := lex.Linear(s)
-	r := deadPlugins(tab, s, src, scope)
-	if len(r.dead) == 0 {
+	return narrowLattice(tab, lex.Linear(s), s.Raw, src, scope)
+}
+
+// narrowLattice is narrow over l, a lattice whose tokens index raw: each edge is narrowed by its own token, read
+// from raw and its own set, never by its index, so two edges from one byte narrow apart. It writes l's edges.
+func narrowLattice(tab *grammar.Tables, l *lex.Lattice[lex.None], raw []lexer.Token, src []byte, scope Scope) (*lex.Lattice[lex.None], bool) {
+	g := grammar.Derived(tab, buildPluginGrammar)
+	dead := func(e lex.Edge) func(int) bool {
+		keep := g.kept(raw[e.Token.Index], src, scope)
+		return func(x int) bool { return g.is[x] && x != keep }
+	}
+	narrowed := slices.ContainsFunc(l.Edges, func(e lex.Edge) bool {
+		return g.sets[e.Token.TerminalSet] && slices.ContainsFunc(tab.TerminalSets[e.Token.TerminalSet], dead(e))
+	})
+	if !narrowed {
 		return l, false
 	}
-	plugins := grammar.Derived(tab, buildPluginGrammar).sets
-	for k, t := range s.Tokens {
-		if plugins[t.TerminalSet] {
-			set := slices.DeleteFunc(slices.Clone(tab.TerminalSets[t.TerminalSet]), func(x int) bool { return r.dead[[2]int{k, x}] })
-			l.Edges[k].Token.TerminalSet = recognize.SetID(tab, set)
+	for k, e := range l.Edges {
+		if g.sets[e.Token.TerminalSet] {
+			l.Edges[k].Token.TerminalSet = recognize.SetID(tab, slices.DeleteFunc(slices.Clone(tab.TerminalSets[e.Token.TerminalSet]), dead(e)))
 		}
 	}
 	return l, true

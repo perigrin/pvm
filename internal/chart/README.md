@@ -135,7 +135,9 @@ The chart's token layer over `internal/lexer`.
   less a leading byte order mark.
   Heredoc bodies attach to their opener, in a side table (`Stream.Body`).
 - `lattice.go`: the token lattice the recognizer reads, nodes at token
-  boundaries joined by tokens. Up front it is linear.
+  boundaries joined by tokens. Up front it is linear. A branching lattice
+  has more than one edge leaving a node, and its edges are read by node,
+  never by their index.
 
 ### `recognize/`
 
@@ -191,8 +193,15 @@ The shared packed forest and everything after recognition.
   and heredoc bodies outside it. Edge k runs from node k because the
   lattice is linear. A zero-width leaf, the slipper's inserted `;`, and an
   empty node have no entry in `Spans`; their byte position is the consumer
-  API's to give.
-- `resolve.go`: `Narrow`, `Resolve` and `LibraryOperators`. A word whose token
+  API's to give. `Build` reads a branching lattice by node: a token's leaf
+  from node i to node j is an edge from i to j whose set admits it, and each
+  branch's derivations hang from the nodes it shares with the others.
+  shortcut: `Build` refuses a lattice with a `;` inserted at a node more than
+  one edge leaves, since that `;` is followed only by its `}`; keep the `;`'s
+  completions apart if the lexer ever forks there.
+- `resolve.go`: `Narrow`, `Resolve` and `LibraryOperators`. `Narrow` narrows
+  each lattice edge by its own token, so two edges from one byte narrow
+  apart. A word whose token
   admits a call reading is scope's: resolve keeps the readings toke.c's
   `yyl_just_a_word` and `intuit_method` give it under the declarations in
   scope at its byte, then drops from the next token the readings toke.c's
