@@ -139,6 +139,13 @@ func TestNodeIdentityUniqueInForest(t *testing.T) {
 	if len(s.edits) != 4 {
 		t.Fatalf("the view is %d edits on, want 4", len(s.edits))
 	}
+	eachCorpusView(t, check)
+}
+
+// eachCorpusView calls read with the SPPF of every T1_CORPUS file the chart accepts, and its path; it fails the test
+// where the chart accepts none, and logs that nothing is read where T1_CORPUS is unset.
+func eachCorpusView(t *testing.T, read func(s *SPPF, path string)) {
+	t.Helper()
 	corpus := os.Getenv("T1_CORPUS")
 	if corpus == "" {
 		t.Log("T1_CORPUS is unset, so no corpus file is checked")
@@ -148,15 +155,16 @@ func TestNodeIdentityUniqueInForest(t *testing.T) {
 	if err != nil || len(files) == 0 {
 		t.Fatalf("T1_CORPUS %s holds no .t file: %v", corpus, err)
 	}
+	tab := view(t, "").tab
 	parsed := 0
 	for _, p := range files {
 		src, err := os.ReadFile(p)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if f, _ := forest.Parse(s.tab, src, forest.Scope{}); f != nil {
+		if f, _ := forest.Parse(tab, src, forest.Scope{}); f != nil {
 			parsed++
-			check(NewSPPF(s.tab, f), p)
+			read(NewSPPF(tab, f), p)
 		}
 	}
 	if parsed == 0 {

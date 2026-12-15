@@ -37,7 +37,8 @@ func (s *SPPF) Edited(f *forest.Forest, e Edit) *SPPF {
 // Root is the node of the whole file.
 func (s *SPPF) Root() SPPFNode { return SPPFNode{s, s.f.Root} }
 
-// namesOf is tab's rules' names, "LHS ::= RHS ...".
+// namesOf is tab's rules' names. Where tab is the committed grammar's tables, rule for rule, each is the grammar's
+// RuleKeys name, "LHS ::= RHS ... # perly.y:N", which tells apart two rules of one text; otherwise "LHS ::= RHS ...".
 func namesOf(tab *grammar.Tables) ruleNames {
 	out := make(ruleNames, len(tab.Rules))
 	for r, rule := range tab.Rules {
@@ -47,7 +48,20 @@ func namesOf(tab *grammar.Tables) ruleNames {
 		}
 		out[r] = strings.Join(parts, " ")
 	}
-	return out
+	g, _, err := grammar.Committed()
+	if err != nil {
+		return out
+	}
+	keys := grammar.RuleKeys(g)
+	if len(keys) != len(out) {
+		return out
+	}
+	for r, k := range keys {
+		if !strings.HasPrefix(k, out[r]+" ") {
+			return out
+		}
+	}
+	return keys
 }
 
 // SPPFNode is a node of an SPPF: the view, and the index of a symbol node in its forest.

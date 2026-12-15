@@ -136,8 +136,8 @@ func TestSPPFNoRulePositionNodeVisible(t *testing.T) {
 }
 
 // TestSPPFNamesFromGrammar: every symbol and rule name a walk yields is one the committed grammar writes: a symbol on
-// one of its rules, and a rule as written, or as a sequence rule's expansion (X ::= Y* is X ::= and X ::= X Y; X ::=
-// Y+ is X ::= Y and X ::= X Y).
+// one of its rules, and a rule as written with its perly.y line, "LHS ::= RHS ... # perly.y:N"; and no two of the
+// committed tables' rules share a name, though two of perly.go's rules share a text.
 func TestSPPFNamesFromGrammar(t *testing.T) {
 	g, _, err := grammar.Committed()
 	if err != nil {
@@ -145,23 +145,24 @@ func TestSPPFNamesFromGrammar(t *testing.T) {
 	}
 	symbols, rules := map[string]bool{}, map[string]bool{}
 	for _, r := range g.G1 {
+		if r.Seq != grammar.NotSeq {
+			t.Fatalf("%s is a sequence rule, which this referee does not name", r.LHS)
+		}
 		symbols[r.LHS] = true
 		var rhs []string
 		for _, x := range r.RHS {
 			symbols[x.Text] = true
 			rhs = append(rhs, x.Text)
 		}
-		switch r.Seq {
-		case grammar.NotSeq:
-			rules[strings.Join(append([]string{r.LHS, "::="}, rhs...), " ")] = true
-		case grammar.Star:
-			rules[r.LHS+" ::="] = true
-		case grammar.Plus:
-			rules[r.LHS+" ::= "+rhs[0]] = true
+		line, _, _ := strings.Cut(r.Cite, ",")
+		rules[r.LHS+" ::= "+strings.Join(rhs, " ")+" # "+line] = true
+	}
+	names := map[string]bool{}
+	for _, name := range view(t, "").rules {
+		if names[name] {
+			t.Errorf("two of the committed tables' rules are named %q", name)
 		}
-		if r.Seq != grammar.NotSeq {
-			rules[r.LHS+" ::= "+r.LHS+" "+rhs[0]] = true
-		}
+		names[name] = true
 	}
 	seen := 0
 	for _, src := range sources {
@@ -222,7 +223,9 @@ func TestSPPFByteSpans(t *testing.T) {
 
 // TestSPPFChildrenTileSpanInOrder: each reading's children follow one another in source order, each starting at the
 // lattice node the one before ends at, the first non-empty one at its node's start and the last at its end, through
-// readings whose rules are binarised through rule-position nodes.
+// readings whose rules are binarised through rule-position nodes. The tiling is of the non-empty children: a
+// zero-width child stands at the start of the token after it whatever reading holds it, so one at a reading's end
+// may stand past the trivia after its node's span (README.md); it is held only to source order here.
 func TestSPPFChildrenTileSpanInOrder(t *testing.T) {
 	long := 0
 	for _, src := range sources {
@@ -266,7 +269,7 @@ func TestSPPFEmptyReading(t *testing.T) {
 	for _, src := range sources {
 		for _, n := range nodes(view(t, src)) {
 			for r := range n.Readings() {
-				if !strings.HasSuffix(n.Rule(r), "::=") {
+				if x, _ := n.reading(r); len(n.s.tab.Rules[n.s.f.Alts[x].Rule].RHS) != 0 {
 					continue
 				}
 				empty++
@@ -283,11 +286,12 @@ func TestSPPFEmptyReading(t *testing.T) {
 }
 
 // TestSPPFReadingsNoDuplicates: no node has two readings of one rule over the same children, an ambiguity perl leaves
-// to the grammar is more than one reading of some node, and a rule position divided two ways is two readings.
+// to the grammar is more than one reading of some node, and a rule position divided two ways is two readings; over the
+// snippets and every T1_CORPUS file the chart accepts.
 func TestSPPFReadingsNoDuplicates(t *testing.T) {
 	ambiguous := 0
-	for _, src := range sources {
-		for _, n := range nodes(view(t, src)) {
+	check := func(s *SPPF, src string) {
+		for _, n := range nodes(s) {
 			seen := map[string]bool{}
 			for r := range n.Readings() {
 				key := n.Rule(r)
@@ -304,6 +308,10 @@ func TestSPPFReadingsNoDuplicates(t *testing.T) {
 			}
 		}
 	}
+	for _, src := range sources {
+		check(view(t, src), src)
+	}
+	eachCorpusView(t, check)
 	if ambiguous == 0 {
 		t.Fatal("no node the walks read has two readings")
 	}

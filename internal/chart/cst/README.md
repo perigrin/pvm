@@ -1,11 +1,14 @@
-<!-- ABOUTME: Orientation for internal/chart/cst, the chart's consumer API: the Node interface and the SPPF view over a forest. -->
-<!-- ABOUTME: Covers what a node gives, how readings and children are read, identity across an edit, marks, and what stays hidden. -->
+<!-- ABOUTME: Orientation for internal/chart/cst, the chart's consumer API: -->
+<!-- ABOUTME: the Node interface and the SPPF view over a forest. -->
+<!-- ABOUTME: Covers what a node gives, how readings and children are read, -->
+<!-- ABOUTME: identity across an edit, marks, and what stays hidden. -->
 
 # internal/chart/cst
 
-The consumer API. A package outside `internal/chart` reads a parse only
-through this package: it never imports `forest/`, `recognize/` or `lex/`
-(`TestNoConsumerImportsChartInternals`).
+The consumer API. A package outside `internal/chart` never imports
+`forest/`, `recognize/` or `lex/` (`TestNoConsumerImportsChartInternals`).
+That guard checks import paths only: a type another chart package
+re-exports, such as the root package's `BranchLattice`, is not caught by it.
 
 ## `Node`
 
@@ -19,16 +22,25 @@ interface value. Every node gives:
   its last. Trivia before its first token and after its last lie outside it.
   An empty node, and the slipper's inserted `;`, span no bytes and stand at
   the start of the token after them, or at the end of the last token where
-  none follows.
+  none follows. A node is shared by every reading that holds it, so it has
+  one position whatever it is read through: a zero-width child at the end
+  of a reading stands past the trivia after its parent, outside the parent's
+  span. Non-empty children always lie within their parent's span.
 - `ID()`: its identity (below).
 - `Marks()`: what the parse knows it does not know about the node.
 - `Readings()`: how many readings it has. A terminal's leaf has none; every
-  other node has one or more. Reading `r`, from 0, is `Rule(r)`, its rule as
-  `LHS ::= RHS ...` in the committed grammar (a sequence rule `X ::= Y*` reads
-  as its expansion, `X ::=` and `X ::= X Y`), and its children: `Children(r)`
+  other node has one or more. Reading `r`, from 0, is `Rule(r)`, its rule's
+  name, and its children: `Children(r)`
   of them, one per symbol of the rule's right-hand side, `Child(r, i)` the
   i-th in source order. An empty rule's reading has no children. Children are
   reached by index only; there are no accessors named per rule.
+
+A rule's name is `grammar.RuleKeys`'s: its text and its `perly.y` line,
+`LHS ::= RHS ... # perly.y:N`, so two rules of one text (perly.y has
+`term ::= term ARROW CAST_STAR` at two lines) have two names. A sequence
+rule `X ::= Y*` reads as its expansions, `X ::=` and `X ::= X Y`. Tables
+that are not the committed grammar's, rule for rule, carry no citations, so
+their rules are named by text alone.
 
 No two readings of a node have the same rule over the same children.
 
@@ -60,8 +72,10 @@ span in that generation's source. No two nodes of one view share one.
 `(*SPPF).Edited(f, e)` is the view over `f`, the forest of the source after
 the edit `e` (the old bytes `Start` to `OldEnd` replaced by the new bytes
 `Start` to `NewEnd`), one generation on. A node wholly before the edit, or
-wholly after it, keeps the identity its bytes had before, even though a
-node after it has shifted; a node the edit touches, a node that contains it
+wholly after it, has the identity of its bytes in the generation before,
+even though a node after it has shifted; no node of that generation need
+have had that identity, as when a deleted statement leaves a new root over
+the rest; a node the edit touches, a node that contains it
 and an empty node at its boundary take a fresh identity in the new
 generation. Identity follows the bytes and the symbol, not the reading: a
 node outside the edit whose parse the edit changed keeps its identity.
