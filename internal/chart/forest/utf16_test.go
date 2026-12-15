@@ -145,6 +145,9 @@ func TestParseNotUTF16NotDecoded(t *testing.T) {
 		"my $x = 1;\n__END__\n\x00\x00\x00\x00\n",
 		"a\x00\nmy $x = 1;\n",
 		"\x00a\nmy $x = 1;\n",
+		"\x00A\x00\x00my $x = 1;\n", // BE, but the fourth byte is NUL: perl reads bytes (a syntax error)
+		"\x00\x00my $x = 1;\n",      // no FE FF after 00 00, so no UTF-32 and no UTF-16
+		"A\x00\x00\x00my $x = 1;\n", // LE, but the third byte is NUL
 	} {
 		if dec, pos, bad := lex.Decode([]byte(src)); !bytes.Equal(dec, []byte(src)) || pos != nil || bad != -1 {
 			t.Errorf("%q: decoded to %q, pos %v, bad %d", src, dec, pos, bad)
