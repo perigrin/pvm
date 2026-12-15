@@ -82,10 +82,10 @@ func TestIncRootsFromTargetProject(t *testing.T) {
 	target := rootsProject(t, "5.42.0")
 	t.Chdir(cwdProject)
 
-	roots, why := incRoots(target)
+	roots, why := incRoots(target, nil)
 	assert.Equal(t, []string{"/target-perl/lib"}, roots)
 	assert.Empty(t, why)
-	roots, _ = incRoots(filepath.Dir(target))
+	roots, _ = incRoots(filepath.Dir(target), nil)
 	assert.Equal(t, []string{"/target-perl/lib"}, roots, "a directory target resolves from itself")
 }
 
@@ -100,7 +100,7 @@ func TestIncRootsReportsUnresolvedPerl(t *testing.T) {
 
 	named := filepath.Dir(rootsProject(t, "dev"))
 	require.NoError(t, os.WriteFile(filepath.Join(named, "b.pl"), []byte("1;\n"), 0o644))
-	roots, why := incRoots(named)
+	roots, why := incRoots(named, nil)
 	assert.Equal(t, []string{lib}, roots)
 	assert.Contains(t, why, `"dev"`)
 
@@ -111,7 +111,7 @@ func TestIncRootsReportsUnresolvedPerl(t *testing.T) {
 	// The control: a project that names no perl.
 	plain := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(plain, "a.pl"), []byte("1;\n"), 0o644))
-	roots, why = incRoots(plain)
+	roots, why = incRoots(plain, nil)
 	assert.Equal(t, []string{lib}, roots)
 	assert.Empty(t, why)
 	assert.Empty(t, runCheck(t, plain))
@@ -192,4 +192,59 @@ func TestLSPLogsUnresolvedPerl(t *testing.T) {
 
 	plain := t.TempDir()
 	assert.Empty(t, logs(filepath.Join(plain, "a.pl")), "control: a project naming no perl logs nothing")
+}
+
+// TestIncRootsPerlOrder checks that incRoots is @INC as perl 5.42.0 builds
+// it: the invocation's -I in the order given, then PERL5LIB, then the
+// resolved perl's default; and neither the file's directory nor the
+// project's lib, which perl searches only when a -I names it.
+func TestIncRootsPerlOrder(t *testing.T) {
+	rootsRegistry(t, map[string]string{"5.42.0": rootsInstall(t, "/target-perl/lib")})
+	target := rootsProject(t, "5.42.0")
+	p5 := t.TempDir()
+	t.Setenv("PERL5LIB", p5)
+
+	roots, why := incRoots(target, []string{"b", "a"})
+	assert.Equal(t, []string{"b", "a", p5, "/target-perl/lib"}, roots)
+	assert.Empty(t, why)
+	assert.NotContains(t, roots, filepath.Dir(target), "the file's directory, here also the project's lib")
+	assert.NotContains(t, roots, filepath.Join(filepath.Dir(filepath.Dir(target)), "lib"), "the project's lib")
+}
+
+// TestIncRootsNoPerlNoFileDirectory checks that with no perl resolved the
+// roots are -I then PERL5LIB alone, still without the file's directory or
+// the project's lib.
+func TestIncRootsNoPerlNoFileDirectory(t *testing.T) {
+	rootsRegistry(t, map[string]string{})
+	target := rootsProject(t, "dev")
+	p5 := t.TempDir()
+	t.Setenv("PERL5LIB", p5)
+
+	roots, why := incRoots(target, []string{"b", "a"})
+	assert.Equal(t, []string{"b", "a", p5}, roots)
+	assert.Contains(t, why, `"dev"`, "the named perl is not resolved")
+	assert.NotContains(t, roots, filepath.Dir(target))
+}
+
+// TestLSPNoIncludeConfiguredAddsNoRoots checks that an LSP with no include
+// configured parses a file against no -I: the roots it passes to the
+// parser hold neither the workspace root nor the file's directory. What
+// the parser itself searches is not this test's subject.
+func TestLSPNoIncludeConfiguredAddsNoRoots(t *testing.T) {
+	rootsRegistry(t, map[string]string{})
+	workspace := t.TempDir()
+	path := filepath.Join(workspace, "sub", "a.pl")
+	h, _ := newTestHandler(t)
+	params, err := json.Marshal(lspInitializeParams{RootURI: FileURI(workspace)})
+	require.NoError(t, err)
+	id := json.RawMessage(`1`)
+	require.NoError(t, h.handle(&jsonRPCMessage{JSONRPC: "2.0", ID: &id, Method: "initialize", Params: params}))
+
+	roots, _ := h.server.incRoots(path)
+	assert.Empty(t, roots, "no -I, no PERL5LIB and no perl: no roots")
+
+	// The control: a configured include is passed, and only it.
+	h.server.Include = []string{"inc"}
+	roots, _ = h.server.incRoots(path)
+	assert.Equal(t, []string{"inc"}, roots)
 }

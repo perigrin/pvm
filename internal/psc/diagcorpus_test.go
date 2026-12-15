@@ -83,7 +83,7 @@ func TestParseDiagnosticsCatchAllQuietOnCorpus(t *testing.T) {
 				t.Errorf("%s: %v", c.name, err)
 				continue
 			}
-			roots, _ := incRoots(path)
+			roots, _ := incRoots(path, nil)
 			for _, p := range []struct {
 				uri  string
 				tree *parse.Node

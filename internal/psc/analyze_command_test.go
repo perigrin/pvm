@@ -114,7 +114,7 @@ func TestAnalyzeCommandMatchesGolden(t *testing.T) {
 	require.NoError(t, err)
 
 	cmd := psc.NewCommand()
-	cmd.SetArgs([]string{"analyze", filepath.Join("testdata", "analyze")})
+	cmd.SetArgs([]string{"analyze", "-I", filepath.Join("testdata", "analyze", "lib"), filepath.Join("testdata", "analyze")})
 
 	var out strings.Builder
 	cmd.SetOut(&out)

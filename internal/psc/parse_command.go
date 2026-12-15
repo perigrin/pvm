@@ -16,6 +16,7 @@ import (
 
 func newParseCommand() *cobra.Command {
 	var format, tree string
+	var include []string
 
 	cmd := &cobra.Command{
 		Use:   "parse <file>",
@@ -33,11 +34,12 @@ func newParseCommand() *cobra.Command {
 
 			// Parsed as psc check parses it, so this is the tree check
 			// analysed.
-			roots, _ := incRoots(filename)
-			root, err := parse.NewSession().ParseFileFrom(filename, roots...)
+			roots, _ := incRoots(filename, include)
+			source, err := parse.ReadSource(filename)
 			if err != nil {
 				return fmt.Errorf("read %s: %w", filename, err)
 			}
+			root := parse.NewSession().ParseSourceFrom(filename, source, withShebang(source, roots)...)
 			w := cmd.OutOrStdout()
 
 			switch tree {
@@ -63,6 +65,7 @@ func newParseCommand() *cobra.Command {
 	cmd.Flags().StringVar(&format, "format", "tree", "output format: tree or sexpr")
 	cmd.Flags().StringVar(&tree, "tree", "cst", "which tree: cst (internal/parse) or lowered")
 
+	includeFlag(cmd, &include)
 	return cmd
 }
 

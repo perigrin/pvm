@@ -4,6 +4,7 @@
 package psc
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io/fs"
@@ -24,11 +25,15 @@ import (
 
 func newCheckCommand() *cobra.Command {
 	var strict, warnLossy, warnPossibleUndef, warnPossibleMismatch bool
+	var include []string
 
 	cmd := &cobra.Command{
 		Use:   "check <file|directory>",
 		Short: "Type-check Perl files and report diagnostics",
-		Args:  cobra.ExactArgs(1),
+		Long: "Type-check Perl files and report diagnostics.\n\n" +
+			"The modules a file uses are found in @INC as perl builds it: a -I on the file's #! line, each -I, in the order given, " +
+			"then PERL5LIB, then the library directories of the perl the project names. The project's lib is searched only when a -I names it.",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			target := args[0]
 			errW := cmd.ErrOrStderr()
@@ -40,7 +45,7 @@ func newCheckCommand() *cobra.Command {
 
 			opts := infer.Options{Strict: strict, WarnLossyCoercion: warnLossy, WarnPossibleUndef: warnPossibleUndef, WarnPossibleMismatch: warnPossibleMismatch}
 			sess := parse.NewSession()
-			roots, why := incRoots(target)
+			roots, why := incRoots(target, include)
 			if why != "" {
 				fmt.Fprintf(errW, "psc: note: %s; @INC is PERL5LIB alone\n", printable(why))
 			}
@@ -91,30 +96,39 @@ func newCheckCommand() *cobra.Command {
 		"report an undef from a declared call's return that the call's own arguments do not prove, left silent by default")
 	cmd.Flags().BoolVar(&warnPossibleMismatch, "warn-possible-mismatch", false,
 		"report an argument whose union type has a member that fits the parameter beside one that does not, left silent by default")
+	includeFlag(cmd, &include)
 
 	return cmd
 }
 
+// includeFlag gives cmd perl's -I: repeatable, each directory searched in
+// the order given, ahead of PERL5LIB.
+func includeFlag(cmd *cobra.Command, include *[]string) {
+	cmd.Flags().StringArrayVarP(include, "include", "I", nil,
+		"prepend a directory to @INC, as perl -I does; repeatable, searched in the order given")
+}
+
 // incRoots is the @INC psc check parses each file against, so its use
-// statements resolve as perl compiles them: PERL5LIB, then the library
-// directories of the perl target's project names (perl.StaticPerl). It is
-// built once per run, and never by running perl or asking the network:
-// psc check reads untrusted code, running perl runs whatever PERL5OPT or
-// sitecustomize.pl says, and a version file must not make the checker
-// phone home. With no resolved perl it is PERL5LIB alone, and with no
-// PERL5LIB either it is empty, and each file is parsed against its own
-// directory alone. why says why a perl the project names was not
+// statements resolve as perl compiles them: the invocation's -I in the
+// order given, then PERL5LIB, then the library directories of the perl
+// target's project names (perl.StaticPerl). Neither the file's directory
+// nor the project's lib is among them: perl 5.42.0 searches neither
+// unless a -I names it. It is built once per run, and never by running
+// perl or asking the network: psc check reads untrusted code, running
+// perl runs whatever PERL5OPT or sitecustomize.pl says, and a version
+// file must not make the checker phone home. With no resolved perl it is
+// -I and PERL5LIB alone. why says why a perl the project names was not
 // resolved, and is "" when one was or the project names none.
-func incRoots(target string) (roots []string, why string) {
+func incRoots(target string, include []string) (roots []string, why string) {
 	projectDir := target
 	if info, err := os.Stat(target); err == nil && !info.IsDir() {
 		projectDir = filepath.Dir(target)
 	}
 	perlPath, why := perl.StaticPerl(projectDir)
-	return perl.INC(perlPath, os.Getenv("PERL5LIB")), why
+	return append(slices.Clone(include), perl.INC(perlPath, os.Getenv("PERL5LIB"))...), why
 }
 
-// checkFile parses path against its own directory and roots, lowers and
+// checkFile parses path against its #! line's -I and roots, lowers and
 // type-checks it, printing any diagnostics to w. sess shares what each
 // module says about itself across the run's files. It returns true if any
 // diagnostics were found.
@@ -126,7 +140,7 @@ func checkFile(w interface{ Write([]byte) (int, error) }, sess *parse.Session, r
 
 	// Parsed from the bytes read above, so each diagnostic's line and
 	// column are found in the text its span was taken from.
-	root := sess.ParseSourceFrom(path, source, roots...)
+	root := sess.ParseSourceFrom(path, source, withShebang(source, roots)...)
 
 	fa, _ := analyze(context.Background(), root, opts) // Background is never cancelled
 	diags := fa.Diagnostics
@@ -136,6 +150,42 @@ func checkFile(w interface{ Write([]byte) (int, error) }, sess *parse.Session, r
 	}
 
 	return len(diags) > 0, nil
+}
+
+// withShebang is roots with the -I switches on src's #! line ahead of
+// them, as perl 5.42.0 adds them: each is put on the front of @INC, so the
+// last comes first, and a relative one names a directory under the
+// invocation's working directory, not the file's. A #! line that does not
+// name perl is not perl's, and adds nothing.
+//
+// shortcut: switches are read up to the first word not starting with '-',
+// and a bundle up to its first switch that takes an argument other than
+// -I; perl reads further on some lines (`-Iq # -Ir` adds r too). Read
+// perl.c's moreswitches if a file in the corpus needs that.
+func withShebang(src []byte, roots []string) []string {
+	line, _, _ := bytes.Cut(src, []byte("\n"))
+	rest, ok := bytes.CutPrefix(bytes.TrimSuffix(line, []byte("\r")), []byte("#!"))
+	at := bytes.Index(rest, []byte("perl"))
+	if !ok || at < 0 {
+		return roots
+	}
+	var dirs []string
+	words := strings.Fields(string(rest[at:]))[1:]
+	for i := 0; i < len(words) && words[i] != "--" && strings.HasPrefix(words[i], "-"); i++ {
+		w := strings.TrimLeft(words[i][1:], "acnpsStTUwWX")
+		if !strings.HasPrefix(w, "I") {
+			continue
+		}
+		dir := w[1:]
+		if dir == "" && i+1 < len(words) {
+			i++
+			dir = words[i]
+		}
+		if dir != "" {
+			dirs = append([]string{dir}, dirs...)
+		}
+	}
+	return append(dirs, roots...)
 }
 
 // printable is s with each control character, and each byte that is not

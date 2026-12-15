@@ -236,7 +236,7 @@ func TestDidChangeFileURIReparsesThroughSession(t *testing.T) {
 	t.Setenv("PERL5LIB", lib)
 	path := filepath.Join(dir, "main.pl")
 	uri := (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String()
-	roots, _ := incRoots(path)
+	roots, _ := incRoots(path, nil)
 	require.Contains(t, roots, lib, "the local lib is a root")
 
 	h, out, _, reparses := syncHandler(t, true)
