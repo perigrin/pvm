@@ -303,13 +303,17 @@ defines nothing, as on 5.42.0. A phaser's block (`sub END {...}`, `INIT`,
 module loaded on the way defines (one not read at all, a `BEGIN` block not
 read, a module read more than one way) reaches the `use` that loaded it. A
 definition whose prototype the loader cannot read is recorded with it unknown
-and unread. Each is also a declaration of the file `Load` reads
-(`Result.Decls`), in the sub's own package from the end of that `use`, since
-perl reads a word as a call to a sub its package holds whoever defined it: on
-5.42.0, with `T3.pm` holding `package T3; package main; use subs qw(foo); 1;`
-or `package main; sub foo {} 1;`, `use T3; foo 1, 2;` deparses as `foo(1, 2)`.
-`resolve` does not read `Result.Defined` yet: lifting its qualified-name
-shortcut from these facts is its own issue.
+and unread. One defined in the package in force at that `use` is also a
+declaration of the file `Load` reads (`Result.Decls`) there, from the end of
+the `use`, since perl reads a word as a call to a sub its package holds
+whoever defined it: on 5.42.0, with `T3.pm` holding `package T3; package
+main; use subs qw(foo); 1;` or `package main; sub foo {} 1;`, `use T3; foo 1,
+2;` deparses as `foo(1, 2)`. One defined in any other package is in
+`Result.Defined` alone, so a word reading it unqualified from that package is
+not yet declared (on 5.42.0, `package Foo; use T3; package main; foo 1, 2;`
+compiles): `resolve` does not read `Result.Defined` yet, and settling that
+word and lifting its qualified-name shortcut from these facts is its own
+issue.
 
 An export is the sub of that name in the module's package, with the
 prototype the module gives it, which may come from a glob assignment or from

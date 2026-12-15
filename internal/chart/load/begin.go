@@ -88,7 +88,8 @@ func (f *File) LoadINC(inc INC) *Result {
 // loadFile is Load's work: the file's statements, as the top-level file's. What a module defines in the package in
 // force at the use that loads it is a declaration there, from the end of the use, as perl reads a word as a call to
 // any sub its package holds.
-// shortcut: a sub defined in any other package stays in Defined alone; upgrade when resolve reads Defined.
+// shortcut: a sub defined in any other package stays in Defined alone, so an unqualified word reading it there is not
+// declared; issue 01a27252-eb70-7b61-9d55-e220b1453152 has resolve settle it from Defined.
 func (s *session) loadFile(b *File) *Result {
 	if b.Forest == nil {
 		s.refused(b)
