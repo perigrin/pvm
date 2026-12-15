@@ -55,6 +55,25 @@ func ruleKey(r Rule) string {
 	return k
 }
 
+// RuleKeys is the name of each rule of BuildTables(g)'s tables, by rule id: ruleKey's, so two rules of one text are told
+// apart by their perly.y lines. A sequence rule's two expansions are named as the rules they are, with its citation.
+func RuleKeys(g *Grammar) []string {
+	var out []string
+	for _, r := range g.G1 {
+		if r.Seq == NotSeq {
+			out = append(out, ruleKey(r))
+			continue
+		}
+		first := Rule{LHS: r.LHS, Cite: r.Cite} // X ::= Y* is X ::= (empty) | X Y
+		if r.Seq == Plus {                      // X ::= Y+ is X ::= Y | X Y
+			first.RHS = r.RHS
+		}
+		again := Rule{LHS: r.LHS, RHS: []Symbol{{Kind: Name, Text: r.LHS}, r.RHS[0]}, Cite: r.Cite}
+		out = append(out, ruleKey(first), ruleKey(again))
+	}
+	return out
+}
+
 // derivationOf is the derivation of rules with classes, levels and refused: the classes in one order, whatever order
 // they were declared in, which compiles to the same token table, and each level without its citation, which no
 // precedence reads. Two rules of one name are refused if their %prec differs.

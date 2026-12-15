@@ -5,6 +5,7 @@ package grammar
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -86,5 +87,49 @@ func TestCommittedDerivationKeyedByName(t *testing.T) {
 	}
 	if n != len(d.RulePrec) || n == 0 {
 		t.Errorf("%d rules carry a %%prec, the derivation names %d", n, len(d.RulePrec))
+	}
+}
+
+// TestRuleKeysNameEachTableRule: RuleKeys's key r names table rule r, by its text, and apart from every other, the
+// committed grammar's two rules of one text included, and a sequence rule's two expansions as the rules they are.
+func TestRuleKeysNameEachTableRule(t *testing.T) {
+	g, _, err := Committed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tab, err := BuildTables(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := RuleKeys(g)
+	if len(keys) != len(tab.Rules) {
+		t.Fatalf("%d keys for %d rules", len(keys), len(tab.Rules))
+	}
+	seen := map[string]bool{}
+	for r, k := range keys {
+		var rhs []string
+		for _, x := range tab.Rules[r].RHS {
+			rhs = append(rhs, tab.Symbols[x].Name)
+		}
+		if text, _, _ := strings.Cut(k, " # "); text != tab.Symbols[tab.Rules[r].LHS].Name+" ::= "+strings.Join(rhs, " ") {
+			t.Errorf("key %d is %q, which names no text of table rule %d", r, k, r)
+		}
+		if seen[k] {
+			t.Errorf("rule %d's key %q names another rule too", r, k)
+		}
+		seen[k] = true
+	}
+	for _, k := range []string{"term ::= term ARROW CAST_STAR # perly.y:1650", "term ::= term ARROW CAST_STAR # perly.y:1659"} {
+		if !seen[k] {
+			t.Errorf("no rule is %q", k)
+		}
+	}
+	toy := &Grammar{G1: []Rule{
+		{LHS: "S", RHS: []Symbol{{Kind: Name, Text: "a"}}, Seq: Star, Cite: "perly.y:1"},
+		{LHS: "T", RHS: []Symbol{{Kind: Name, Text: "a"}}, Seq: Plus, Cite: "perly.y:2, fitted: x"},
+	}}
+	want := []string{"S ::=  # perly.y:1", "S ::= S a # perly.y:1", "T ::= a # perly.y:2", "T ::= T a # perly.y:2"}
+	if got := RuleKeys(toy); !slices.Equal(got, want) {
+		t.Errorf("the toy's keys are %q, want %q", got, want)
 	}
 }

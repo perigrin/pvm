@@ -253,6 +253,15 @@ func build(perly *grammar.Grammar) (*tpmGrammar, error) {
 	return &tpmGrammar{g: g, tab: tab, prec: p, rec: rec, perly: len(perly.G1)}, nil
 }
 
+// Grammar is the extended grammar Read parses with and its tables, the grammar's rules in the tables' rule order.
+func Grammar() (*grammar.Grammar, *grammar.Tables, error) {
+	g, err := built()
+	if err != nil {
+		return nil, nil, err
+	}
+	return g.g, g.tab, nil
+}
+
 // sym is the name of tab's symbol id.
 func (g *tpmGrammar) sym(id int) string { return g.tab.Symbols[id].Name }
 
