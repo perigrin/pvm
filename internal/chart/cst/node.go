@@ -2,7 +2,9 @@
 // ABOUTME: A consumer outside internal/chart reads a parse only through Node; README.md is the orientation.
 
 // Package cst is the chart's consumer API: Node, the interface a consumer
-// reads a parse through, and SPPF, a view over a forest that implements it.
+// reads a parse through; SPPF, a view over a forest that implements it; and
+// CST, the reading kept at each node, which implements it too and outlives
+// its forest.
 // No exported name takes or gives a lattice node, an Earley item, a forest
 // Alt or a rule-position node.
 package cst
@@ -18,7 +20,8 @@ type Node[N any] interface {
 	ID() ID
 	// Marks is what the parse knows it does not know about the node.
 	Marks() Marks
-	// Readings is how many readings the node has: none for a terminal's leaf, one or more otherwise.
+	// Readings is how many readings the node has: none for a terminal's leaf or an unsettled CST node, which
+	// Marks tells apart by Unsettled; one or more otherwise.
 	Readings() int
 	// Rule is reading r's rule, "LHS ::= RHS ...", by its symbols' names in the committed grammar.
 	Rule(r int) string
@@ -38,8 +41,12 @@ type ID struct{ Gen, Sym, Start, End int32 }
 // Marks is a set of flags on a node.
 type Marks uint8
 
-// Damaged marks a node over a region the parse could not read.
-const Damaged Marks = 1
+const (
+	// Damaged marks a node over a region the parse could not read.
+	Damaged Marks = 1 << iota
+	// Unsettled marks a CST node where the analysis kept no reading: it has none, and so no children.
+	Unsettled
+)
 
 // Edit is one change to a source: the bytes Start to OldEnd replaced by the bytes Start to NewEnd.
 type Edit struct{ Start, OldEnd, NewEnd int }
