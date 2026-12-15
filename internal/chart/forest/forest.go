@@ -98,6 +98,39 @@ type Refusal struct {
 	Reason string
 }
 
+// Mapped is r with its byte mapped through pos, lex.Decode's map of a decoded source's bytes to the file's, where r
+// names a byte; a refusal with none (a recognizer that could not be built) reports byte 0, as it does undecoded.
+func (r Refusal) Mapped(pos []int32) Refusal {
+	switch r.Reason {
+	case "lex-unmapped", "grammar", "scope", "precedence":
+		if pos != nil {
+			r.Byte = int(pos[min(r.Byte, len(pos)-1)])
+		}
+	}
+	return r
+}
+
+// decodeInput is src as perl reads it (lex.Decode) and scope in the decoded text's offsets, which are the file's
+// where src is no UTF-16 source, and pos, Decode's map back to the file's; ref is the refusal where perl refuses src.
+func decodeInput(src []byte, scope Scope) (dec []byte, pos []int32, sc Scope, ref Refusal) {
+	dec, pos, bad := lex.Decode(src)
+	switch {
+	case bad >= 0:
+		return nil, nil, scope, Refusal{Byte: bad, Reason: "lex-unmapped"}
+	case pos == nil:
+		return src, nil, scope, Refusal{}
+	}
+	sc.Imports = slices.Clone(scope.Imports)
+	for k := range sc.Imports {
+		sc.Imports[k].Pos = lex.Forward(pos, sc.Imports[k].Pos)
+	}
+	sc.LibraryOperators = slices.Clone(scope.LibraryOperators)
+	for k := range sc.LibraryOperators {
+		sc.LibraryOperators[k].Pos = lex.Forward(pos, sc.LibraryOperators[k].Pos)
+	}
+	return dec, pos, sc, Refusal{}
+}
+
 // Parse recognizes src over tab's grammar, the committed perly.y's, on its
 // lattice narrowed to the library operators in scope (Narrow), and, where
 // the chart accepts it, builds its forest, resolves it under scope (resolve.go)
@@ -120,13 +153,31 @@ func ParseWith(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope S
 	if !r.JudgesAsNew(tab) {
 		panic("forest: ParseWith needs a recognizer that judges as recognize.New does, never recognize.NewNoPrecedence's or another precedence over perly.y's tables")
 	}
-	f, _, ref := parseStream(tab, r, src, scope)
+	dec, pos, scope, ref := decodeInput(src, scope)
+	if ref.Reason != "" {
+		return nil, ref
+	}
+	f, _, ref := parseStreamAs(tab, r, dec, scope, pos != nil)
+	if pos != nil { // a decoded UTF-16 source: every offset goes back to the file's bytes
+		if f != nil {
+			for k, sp := range f.Spans {
+				f.Spans[k] = Span{pos[sp.Start], pos[sp.End]}
+			}
+		}
+		ref = ref.Mapped(pos)
+	}
 	return f, ref
 }
 
 // parseStream is ParseWith, with the token stream the forest is over.
 func parseStream(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope Scope) (*Forest, *lex.Stream, Refusal) {
-	f, s, ref := builtStream(tab, r, src, scope)
+	return parseStreamAs(tab, r, src, scope, false)
+}
+
+// parseStreamAs is parseStream where decoded is whether src is a UTF-16 source Decode has decoded, which lexes with
+// use utf8 on from byte 0 as perl does.
+func parseStreamAs(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope Scope, decoded bool) (*Forest, *lex.Stream, Refusal) {
+	f, s, ref := builtStreamAs(tab, r, src, scope, decoded)
 	if f == nil {
 		return nil, s, ref
 	}
@@ -142,10 +193,19 @@ func parseStream(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope
 // recognition (Narrow), so a library operator's dead reading never reaches the chart. A recognizer whose judged
 // constructor failed refuses every file with that error, before lexing, so a toy's tables need no token table.
 func builtStream(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope Scope) (*Forest, *lex.Stream, Refusal) {
+	return builtStreamAs(tab, r, src, scope, false)
+}
+
+// builtStreamAs is builtStream where decoded is whether src is a decoded UTF-16 source (parseStreamAs).
+func builtStreamAs(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope Scope, decoded bool) (*Forest, *lex.Stream, Refusal) {
 	if err := r.Err(); err != nil {
 		return nil, nil, Refusal{Reason: err.Error()}
 	}
-	s, unmapped := lex.Lex(src, tab.Tokens)
+	lexFile := lex.Lex
+	if decoded {
+		lexFile = lex.LexDecoded
+	}
+	s, unmapped := lexFile(src, tab.Tokens)
 	l, narrowed := narrow(tab, s, src, scope)
 	c, err := recognize.Recognize(r, l)
 	if err != nil {

@@ -19,7 +19,11 @@ type tok struct {
 
 // file is a source's significant tokens and its `use` statements, in order.
 type file struct {
-	src  []byte
+	src []byte
+	// decoded is whether src is a UTF-16 source Decode has decoded, which perl lexes with use utf8 on from byte 0.
+	decoded bool
+	// pos is Decode's map of src's bytes to the UTF-16 file's, nil where src was no UTF-16 source.
+	pos  []int32
 	toks []tok
 	uses []use
 	// class is whether the class feature is in force at each token, once a `use feature` or `use experimental` has
@@ -49,9 +53,16 @@ type use struct {
 
 // scan lexes src and finds its `use` and `no` statements: the word `use` or `no` followed by a module name, a version
 // or a v-string, as RD's parseUse and lex.Map read one.
-func scan(src []byte) *file {
-	f := &file{src: src}
-	for _, t := range lex.Tokenize(src) {
+func scan(src []byte) *file { return scanAs(src, false) }
+
+// scanAs is scan where decoded is whether src is a decoded UTF-16 source.
+func scanAs(src []byte, decoded bool) *file {
+	f := &file{src: src, decoded: decoded}
+	tokenize := lex.Tokenize
+	if decoded {
+		tokenize = lexer.TokenizeUTF8
+	}
+	for _, t := range tokenize(src) {
 		if lexer.IsTrivia(t.Kind) || t.Kind == lexer.HeredocBody {
 			continue
 		}

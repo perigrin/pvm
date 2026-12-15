@@ -29,29 +29,53 @@ type File struct {
 	Forest  *forest.Forest
 	Stream  *lex.Stream
 	Refusal forest.Refusal
-	src     []byte
-	tab     *grammar.Tables
+	// Pos is lex.Decode's map from the bytes of the decoded text to the file's, nil where the file is no UTF-16 source.
+	// Stream and Forest, and the Refusal's byte before it is mapped, are over the decoded text, whose bytes these are.
+	Pos []int32
+	src []byte
+	tab *grammar.Tables
 }
 
-// Build builds src's forest with perly's embedded tables, before loading anything.
+// Build builds src's forest with perly's embedded tables, before loading anything. A source perl reads as UTF-16 is
+// decoded first (lex.Decode); the file's Refusal and every position Load reports are still the bytes of src.
 func Build(src []byte) *File {
 	tab, err := recognize.Embedded()
 	if err != nil {
 		return &File{src: src, Refusal: forest.Refusal{Reason: err.Error()}}
 	}
-	return build(tab, src, false)
+	return buildFile(tab, src)
+}
+
+// buildFile is build over src decoded as perl reads it, with Pos set where it was UTF-16 and a refusal's byte the file's.
+func buildFile(tab *grammar.Tables, src []byte) *File {
+	dec, pos, bad := lex.Decode(src)
+	if bad >= 0 {
+		return &File{src: src, tab: tab, Refusal: forest.Refusal{Byte: bad, Reason: "lex-unmapped"}}
+	}
+	out := buildAs(tab, dec, false, pos != nil)
+	out.Pos, out.Refusal = pos, out.Refusal.Mapped(pos)
+	return out
 }
 
 // build is src's forest over tab: un-narrowed, or, where narrowed, narrowed to an empty scope, which is all the scope
 // of a module the loader parses holds.
 func build(tab *grammar.Tables, src []byte, narrowed bool) *File {
+	return buildAs(tab, src, narrowed, false)
+}
+
+// buildAs is build where decoded is whether src is a decoded UTF-16 source, which perl lexes with use utf8 on from byte 0.
+func buildAs(tab *grammar.Tables, src []byte, narrowed, decoded bool) *File {
 	out := &File{src: src, tab: tab}
 	r := recognize.New(tab, recognize.Options{})
 	if err := r.Err(); err != nil {
 		out.Refusal = forest.Refusal{Reason: err.Error()}
 		return out
 	}
-	s, unmapped := lex.Lex(src, tab.Tokens)
+	lexFile := lex.Lex
+	if decoded {
+		lexFile = lex.LexDecoded
+	}
+	s, unmapped := lexFile(src, tab.Tokens)
 	out.Stream = s
 	l := lex.Linear(s)
 	if narrowed {
@@ -93,14 +117,16 @@ func (f *File) LoadINC(inc INC) *Result {
 func (s *session) loadFile(b *File) *Result {
 	if b.Forest == nil {
 		s.refused(b)
+		b.fileOffsets(s.res)
 		return s.res
 	}
-	f := scan(b.src)
+	f := scanAs(b.src, b.Pos != nil)
 	st := b.statements(f, false)
 	sc := s.imports(f, st, "")
 	if err := s.res.Error; err != nil {
 		err.Line = 1 + strings.Count(string(b.src[:min(err.Pos, len(b.src))]), "\n")
 		s.res = &Result{Loaded: s.res.Loaded, Error: err}
+		b.fileOffsets(s.res)
 		return s.res
 	}
 	decls := slices.Clone(sc.decls)
@@ -117,14 +143,44 @@ func (s *session) loadFile(b *File) *Result {
 			s.res.Skipped = append(s.res.Skipped, Skipped{Line: blk.line, Pos: blk.end, Package: blk.pkg, Reason: strings.Join(blk.skip, "; ")})
 		}
 	}
+	b.fileOffsets(s.res)
 	return s.res
+}
+
+// fileOffsets maps every position of res, found in the decoded text, back to the file's bytes: a no-op where the
+// file is no UTF-16 source.
+func (b *File) fileOffsets(res *Result) {
+	if b.Pos == nil {
+		return
+	}
+	at := func(p *int) { *p = int(b.Pos[min(*p, len(b.Pos)-1)]) }
+	for _, ds := range [][]Decl{res.Decls, res.Defined} {
+		for k := range ds {
+			at(&ds[k].Pos)
+		}
+	}
+	for k := range res.Hints {
+		at(&res.Hints[k].Pos)
+	}
+	for k := range res.Operators {
+		at(&res.Operators[k].Pos)
+	}
+	for k := range res.Unread {
+		at(&res.Unread[k].Pos)
+	}
+	for k := range res.Skipped {
+		at(&res.Skipped[k].Pos)
+	}
+	if res.Error != nil {
+		at(&res.Error.Pos)
+	}
 }
 
 // refused records what a file the chart refuses would bring, read from its tokens alone: each use or no statement is a
 // gap at its end and each BEGIN block a skipped block, since perl may compile the file under them (on 5.42.0, `use subs
 // qw(time); time(1, 2);` compiles, and the chart refuses `time(1, 2)` with no sub of that name).
 func (s *session) refused(b *File) {
-	f := scan(b.src)
+	f := scanAs(b.src, b.Pos != nil)
 	why := fmt.Sprintf("the chart refuses the file (%s at byte %d), so its statements are not read", b.Refusal.Reason, b.Refusal.Byte)
 	for _, u := range f.uses {
 		s.res.Unread = append(s.res.Unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why})

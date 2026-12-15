@@ -259,6 +259,17 @@ func TokenizeTyped(src []byte) []Token {
 	return tokenize(&l)
 }
 
+// TokenizeUTF8 is Tokenize with the utf8 pragma on from byte 0, as perl lexes a source it has decoded from UTF-16
+// (toke.c's utf16_textfilter marks the line buffer UTF-8): `my $é` and `package Cœur` name an identifier whether or
+// not the source says `use utf8`, and a `no utf8` does not turn it off, as perl 5.42.0 does not in a decoded source
+// (`no utf8; my $é = 42; print $é;` in UTF-16 prints 42). Tokenize and TokenizeTyped are as they were.
+func TokenizeUTF8(src []byte) []Token {
+	l := StartState().l
+	l.utf8Pragma, l.utf8Always = true, true
+	l.src = src
+	return tokenize(&l)
+}
+
 func tokenize(l *lexer) []Token {
 	for l.pos < len(l.src) {
 		l.step(scanOne)
@@ -289,6 +300,8 @@ type lexer struct {
 	// behaviour change with its own corpus effect and belongs in its own
 	// commit rather than riding along with this one.
 	utf8Pragma bool
+	// utf8Always keeps utf8Pragma on through `no utf8`, as in a source decoded from UTF-16 (TokenizeUTF8).
+	utf8Always bool
 	// brackets records what each open bracket was, so a closer knows what it
 	// closed. perl's PL_lex_brackstack. Only `}` is genuinely ambiguous --
 	// block or subscript -- but all three are tracked so the stack stays

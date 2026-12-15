@@ -127,8 +127,70 @@ The chart's token layer over `internal/lexer`.
   `tpm.Read` does not drop one, since a `.tpm` file is no source perl reads.
   Every token's offset is still into the source as given, so after a mark each sits three
   bytes on. A byte order mark anywhere else is lexed like any other byte,
-  as it is in perl, and a UTF-16 one is refused, `lex-unmapped` at byte 0,
-  since the chart reads no UTF-16 source.
+  as it is in perl.
+
+  `Decode` is the other mark perl recognises, UTF-16, which is applied
+  before lexing (where, below), as perl 5.42.0's `swallow_bom` does (toke.c, observed
+  on 5.42.0, whose script reader decodes the file to UTF-8 as it reads it):
+
+  - `FF FE` opens UTF-16LE and `FE FF` UTF-16BE; the mark is dropped and the
+    rest decoded. `FF FE` whose third and fourth bytes are each NUL or past
+    the end of the first line (`FF FE` alone, `FF FE 00`, `FF FE 00 00`, but
+    not `FF FE 0A`) is the UTF-32LE mark, which perl refuses ("Unsupported
+    script encoding UTF-32LE"), as it does `00 00 FE FF`; the chart refuses
+    both, `lex-unmapped` at byte 0. A file of `FE FF` alone is an empty program.
+  - With no mark, a file whose first line (through the first `0A` byte) is at
+    least four bytes and opens `xx 00 yy 00`, with `xx` not NUL, `EF`, `FE` or
+    `FF` and `yy` not NUL, is UTF-16LE, and one opening `00 xx 00 yy`, with
+    `xx` and `yy` not NUL, is UTF-16BE. Anything else is not decoded: an
+    ASCII or UTF-8 source, with NUL bytes in a string or after `__END__`
+    too, and a UTF-16 file whose first line is shorter than that, which perl
+    then reads as the bytes it is.
+  - A surrogate pair is one character; a lone surrogate, which perl dies on
+    ("Malformed UTF-16 surrogate"), is refused `lex-unmapped` at its first
+    byte; an odd final byte is dropped, as perl drops it. A U+FEFF opening
+    the decoded text is refused at byte 2, as perl refuses it ("Unrecognized
+    character \x{FEFF}"); it is no second UTF-8 mark.
+
+  Every span stays an offset into the file as given: `Decode` returns the
+  decoded UTF-8 and, for each of its bytes, the offset in the file of the
+  UTF-16 character it came from, and each reader maps back through it. A
+  decoded character's UTF-8 bytes all map to where its code units start, so a
+  span covers whole code units. The decoded source is read as UTF-8 bytes.
+
+  Source is decoded where it enters: `forest.Parse` and `forest.SubjectFacts`
+  (the latter sees what the former sees), `load.Build`, `load.Load` and the
+  module read, since perl decodes a `use`d module as it does the file. Every
+  position a reader reports stays an offset into the file as given: a span, a
+  refusal byte, a `load.Decl`, `Unread`, `Operator`, `Hint` or `Skipped`
+  `Pos` and a `CompileError`'s, and the `forest.Scope` a caller passes
+  `forest.Parse` is read the same way. `load.File.Stream` and `.Forest` are
+  over the decoded text, whose offsets `load.File.Pos` maps back. A module
+  that is malformed UTF-16 is refused with the loader's other refusals.
+  `CensusFile`, the ratchet's lex and tdt keys and verdict stage, and
+  `forest.StatementEnd` read the bytes as given: they measure a corpus, or
+  find a statement's end for a caller that has the decoded text, and no
+  analysis passes through them. The corpora hold two UTF-16 files of 7,962
+  (Module-Metadata's `BOMTest/UTF16LE.pm` and `UTF16BE.pm`). A module the
+  loader refuses as malformed UTF-16 names its byte in the file.
+
+  A decoded source is lexed with `use utf8` on from byte 0 (`lex.LexDecoded`,
+  over `lexer.TokenizeUTF8`), because perl marks the decoded line buffer as
+  UTF-8 (toke.c's `add_utf16_textfilter`): `my $é` and `package Cœur;` name an
+  identifier with no `use utf8`, as in Module-Metadata's two UTF-16 files, and
+  `print length("é")` is 1. A source that is no UTF-16, a UTF-8 one with a
+  mark included, is lexed as before, `use utf8` off: perl refuses `my $é` in
+  it, and so does the chart, `lex-unmapped`. A `no utf8` does not turn the
+  mode off in a decoded source, as in perl 5.42.0, whose line buffer is
+  UTF-8 whatever the pragma says (`no utf8; my $é = 42; print $é;` in UTF-16
+  prints 42), so `lexer.TokenizeUTF8` keeps it on through one; in a plain
+  source `no utf8` turns it off as before.
+
+  **Known gap.** perl decodes a file lazily, in 160-byte blocks as its lexer
+  asks for lines (toke.c's `utf16_textfilter`), and never past the line
+  holding `__END__`, so a lone surrogate after that line is no error to it;
+  `Decode` decodes the whole file and refuses one anywhere. That refuses
+  where perl accepts, and never reads a file differently.
 - `stream.go`: the stream is the lexer's own token slice (`Stream.Raw`) with
   the chart's ids beside it. Trivia attaches to the next significant token
   (`Stream.Lead`, `Stream.Tail`), so `Stream.Text` gives back the source,

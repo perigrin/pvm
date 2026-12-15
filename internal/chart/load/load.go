@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/lexer"
@@ -180,7 +181,7 @@ func (s *session) load(src []byte) *Result {
 	if err != nil {
 		return s.res
 	}
-	return s.loadFile(build(tab, src, false))
+	return s.loadFile(buildFile(tab, src))
 }
 
 // tables are perly's tables as embedded at build, loaded once per process by recognize.Embedded.
@@ -240,7 +241,14 @@ func (s *session) module(name string) *entry {
 			return e
 		}
 		s.res.Loaded = append(s.res.Loaded, name)
-		f := scan(src)
+		src, pos, bad := lex.Decode(src) // perl decodes a UTF-16 module as it does the file
+		if bad >= 0 {
+			e.reason = fmt.Sprintf("the chart refuses %s: lex-unmapped at byte %d", name, bad)
+			s.res.Refused = append(s.res.Refused, Refusal{name, e.reason})
+			return e
+		}
+		f := scanAs(src, pos != nil)
+		f.pos = pos
 		e.version = f.version(name)
 		e.compiling = f
 		s.nested++
