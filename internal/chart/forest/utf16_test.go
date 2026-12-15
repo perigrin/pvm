@@ -285,3 +285,33 @@ func TestParseUTF16Identifiers(t *testing.T) {
 		}
 	}
 }
+
+// TestParseUTF16UseBytes: in a source perl 5.42.0 decodes from UTF-16, `use bytes` makes it read the source as bytes
+// again, so `my $é` dies ("Can't use global $\xc3 in "my"") unless `use utf8` is in force too; both scope to the
+// enclosing block, and a string is no identifier. Each case ran on perl 5.42.0 in LE with a mark and BE without.
+func TestParseUTF16UseBytes(t *testing.T) {
+	tab := committedTables(t)
+	for _, c := range []struct {
+		src  string
+		dies bool
+	}{
+		{`use bytes; my $é = 42;`, true},
+		{`use bytes; use utf8; my $é = 42;`, false},
+		{`use utf8; use bytes; my $é = 42;`, false},
+		{`{ use bytes; } my $é = 42;`, false},
+		{`use bytes; no bytes; my $é = 42;`, false},
+		{`use bytes; use utf8; no utf8; my $é = 42;`, true},
+		{`use bytes; { no bytes; my $é = 42; }`, false},
+		{`{ use bytes; { my $é = 1; } }`, true},
+		{`use bytes; { use utf8; } my $é = 1;`, true},
+		{`use bytes; print "é";`, false},
+		{`use bytes (); my $é = 42;`, false},
+	} {
+		for _, big := range []bool{false, true} {
+			f, ref := Parse(tab, enc(c.src, big, !big), Scope{})
+			if c.dies && (f != nil || ref.Reason != "lex-unmapped") || !c.dies && f == nil {
+				t.Errorf("UTF-16 (big %v) %q: forest %v, refusal %+v, perl dies = %v", big, c.src, f != nil, ref, c.dies)
+			}
+		}
+	}
+}

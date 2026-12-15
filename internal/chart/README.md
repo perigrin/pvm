@@ -188,6 +188,15 @@ The chart's token layer over `internal/lexer`.
   prints 42), so `lexer.TokenizeUTF8` keeps it on through one; in a plain
   source `no utf8` turns it off as before.
 
+  `use bytes` is the exception: it makes perl read a decoded source as bytes
+  again, so `use bytes; my $é = 42;` dies on 5.42.0 ("Can't use global $\xc3
+  in "my"") and the chart refuses it, `lex-unmapped`, unless `use utf8` is in
+  force too. `lexer.TokenizeUTF8` tracks `bytes` and an explicit `use utf8`
+  to the end of the enclosing block, as perl scopes them; `no bytes` and
+  `use bytes ()` (which never calls `import`) leave the identifiers on, and a
+  string such as `use bytes; print "é";` is no identifier and still parses.
+  A plain source does not track `bytes`.
+
   **Known gap.** perl decodes a file lazily, in 160-byte blocks as its lexer
   asks for lines (toke.c's `utf16_textfilter`), and never past the line
   holding `__END__`, so a lone surrogate after that line is no error to it;

@@ -114,6 +114,7 @@ func (s State) Clone() State {
 	c.brackets = cloneOrNil(c.brackets)
 	c.lexSubs = cloneOrNil(c.lexSubs)
 	c.packages = cloneOrNil(c.packages)
+	c.pragmaScopes = cloneOrNil(c.pragmaScopes)
 	c.lexSubBodies = cloneOrNil(c.lexSubBodies)
 	c.pending = cloneOrNil(c.pending)
 	for i := range c.pending {

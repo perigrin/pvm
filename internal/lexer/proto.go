@@ -492,6 +492,7 @@ func autoquoted(src []byte, start, end int) bool {
 // closeLexSubScope drops the lexical subs declared inside a block that has
 // just closed.
 func (l *lexer) closeLexSubScope() {
+	l.closePragmaScope()
 	for len(l.lexSubs) > 0 && l.lexSubs[len(l.lexSubs)-1].depth > len(l.brackets) {
 		l.lexSubs = l.lexSubs[:len(l.lexSubs)-1]
 	}
