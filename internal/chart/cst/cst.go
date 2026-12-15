@@ -36,14 +36,22 @@ func NewCST(s *SPPF, kept map[SPPFNode][]int) (*CST, error) {
 			return x - 1, nil
 		}
 		k, named := kept[n]
-		r, marks := n.Readings()-1, n.Marks() // its one reading, or none for a leaf
+		r, marks := -1, n.Marks()
 		switch {
-		case named && len(k) == 0:
-			r, marks = -1, marks|Unsettled
-		case named:
-			r = k[0]
-		case n.Readings() > 1:
+		case !named && n.Readings() > 1:
 			return 0, fmt.Errorf("cst: %s at %v has %d readings and none was kept", n.Symbol(), n.Span(), n.Readings())
+		case !named:
+			r = n.Readings() - 1 // its one reading, or none for a leaf
+		case n.Readings() == 0:
+			return 0, fmt.Errorf("cst: %s at %v is a leaf, with no reading to keep", n.Symbol(), n.Span())
+		case len(k) > 1:
+			return 0, fmt.Errorf("cst: %s at %v keeps %d readings, and a CST node has at most one", n.Symbol(), n.Span(), len(k))
+		case len(k) == 1 && (k[0] < 0 || k[0] >= n.Readings()):
+			return 0, fmt.Errorf("cst: %s at %v keeps reading %d of %d", n.Symbol(), n.Span(), k[0], n.Readings())
+		case len(k) == 1:
+			r = k[0]
+		default:
+			marks |= Unsettled
 		}
 		i := int32(len(c.nodes))
 		c.nodes = append(c.nodes, cstNode{sym: n.Symbol(), span: n.Span(), id: n.ID(), marks: marks})

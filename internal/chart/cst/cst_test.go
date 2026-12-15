@@ -224,3 +224,117 @@ func TestCSTUnsettledNodeOpaque(t *testing.T) {
 		}
 	}
 }
+
+// TestCSTFromChoices: a CST built from a choice per multi-reading SPPF node has, at each node, exactly the reading
+// chosen there, and at a one-reading node its one reading, with the same symbol, span, identity and children; two
+// different choices build two different CSTs.
+func TestCSTFromChoices(t *testing.T) {
+	s := view(t, ambiguous)
+	var dumps []string
+	for _, choose := range []func(SPPFNode) int{
+		func(SPPFNode) int { return 0 },
+		func(n SPPFNode) int { return n.Readings() - 1 },
+	} {
+		kept := pick(s, choose)
+		c := build(t, s, kept)
+		var same func(n SPPFNode, m CSTNode)
+		same = func(n SPPFNode, m CSTNode) {
+			if m.Symbol() != n.Symbol() || m.Span() != n.Span() || m.ID() != n.ID() || m.Marks() != n.Marks() {
+				t.Fatalf("CST node %s %v %v %d is SPPF node %s %v %v %d", m.Symbol(), m.Span(), m.ID(), m.Marks(), n.Symbol(), n.Span(), n.ID(), n.Marks())
+			}
+			if n.Readings() == 0 {
+				if m.Readings() != 0 {
+					t.Fatalf("leaf %s has %d readings in the CST", n.Symbol(), m.Readings())
+				}
+				return
+			}
+			r := 0
+			if n.Readings() > 1 {
+				r = kept[n][0]
+			}
+			if m.Readings() != 1 || m.Rule(0) != n.Rule(r) || m.Children(0) != n.Children(r) {
+				t.Fatalf("%s's CST reading is not its kept %q", n.Symbol(), n.Rule(r))
+			}
+			for i := range n.Children(r) {
+				same(n.Child(r, i), m.Child(0, i))
+			}
+		}
+		same(s.Root(), c.Root())
+		dumps = append(dumps, dump(c.Root()))
+	}
+	if dumps[0] == dumps[1] {
+		t.Errorf("keeping each node's first reading and its last build one CST:\n%s", dumps[0])
+	}
+}
+
+// TestCSTRejectsTwoReadings: keeping two readings at a node is refused with an error, never a pick; keeping one of
+// them builds.
+func TestCSTRejectsTwoReadings(t *testing.T) {
+	s := view(t, ambiguous)
+	m, kept := firstMulti(t, s), firsts(s)
+	build(t, s, kept)
+	kept[m] = []int{0, 1}
+	if c, err := NewCST(s, kept); err == nil || c != nil {
+		t.Errorf("keeping two readings of %s built %v, %v", m.Symbol(), c, err)
+	}
+}
+
+// TestCSTFromChoicesMissingChoiceErrors: a multi-reading node the choices do not name is an error, never a silent
+// pick of its first reading; with it named, the same choices build.
+func TestCSTFromChoicesMissingChoiceErrors(t *testing.T) {
+	s := view(t, ambiguous)
+	m, kept := firstMulti(t, s), firsts(s)
+	build(t, s, kept)
+	delete(kept, m)
+	if c, err := NewCST(s, kept); err == nil || c != nil {
+		t.Errorf("no choice at %s, of %d readings, built %v, %v", m.Symbol(), m.Readings(), c, err)
+	}
+	if c, err := NewCST(s, nil); err == nil || c != nil {
+		t.Errorf("no choices at all over an ambiguous source built %v, %v", c, err)
+	}
+}
+
+// TestCSTFromChoicesInvalidReadingErrors: a choice naming a reading the node does not have, past its last, before its
+// first, or at a terminal's leaf, is an error, not a panic.
+func TestCSTFromChoicesInvalidReadingErrors(t *testing.T) {
+	s := view(t, ambiguous)
+	m := firstMulti(t, s)
+	var leaf SPPFNode
+	for _, n := range nodes(s) {
+		if n.Readings() == 0 {
+			leaf = n
+			break
+		}
+	}
+	for name, change := range map[string]func(map[SPPFNode][]int){
+		"past the last":         func(k map[SPPFNode][]int) { k[m] = []int{m.Readings()} },
+		"negative":              func(k map[SPPFNode][]int) { k[m] = []int{-1} },
+		"at a leaf":             func(k map[SPPFNode][]int) { k[leaf] = []int{0} },
+		"a leaf kept with none": func(k map[SPPFNode][]int) { k[leaf] = []int{} },
+	} {
+		kept := firsts(s)
+		change(kept)
+		if c, err := NewCST(s, kept); err == nil || c != nil {
+			t.Errorf("%s: built %v, %v", name, c, err)
+		}
+	}
+}
+
+// TestCSTNoAllocPerRead: reading every node, reading and child of a CST, through Node, allocates nothing.
+func TestCSTNoAllocPerRead(t *testing.T) {
+	for _, src := range []string{ambiguous, sources[0], sources[3]} {
+		s := view(t, src)
+		ns := all(build(t, s, firsts(s)).Root())
+		sum := 0
+		if allocs := testing.AllocsPerRun(20, func() {
+			for _, n := range ns {
+				sum += read(n)
+			}
+		}); allocs != 0 {
+			t.Errorf("%q: reading its CST's %d nodes allocates %v times a run, want 0", src, len(ns), allocs)
+		}
+		if sum == 0 {
+			t.Errorf("%q: the reads summed to 0", src)
+		}
+	}
+}
