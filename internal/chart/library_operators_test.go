@@ -244,6 +244,7 @@ func TestLibraryOperatorScopeEnds(t *testing.T) {
 	for src, want := range map[string]string{
 		"{ use My::Ops; 1 plus 2; }":                      "(1 plus 2)",
 		"{ use My::Ops; { 1 plus 2; } }":                  "(1 plus 2)",
+		"{ use My::Ops; { 1 } 1 plus 2; }":                "(1 plus 2)",
 		"use My::Ops; { 1 plus 2; }":                      "(1 plus 2)",
 		"use My::Ops; no My::Ops; use My::Ops; 1 plus 2;": "(1 plus 2)",
 	} {

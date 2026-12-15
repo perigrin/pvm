@@ -528,9 +528,11 @@ func (s *session) use(sc *fileScope, u use) {
 	}
 	if len(ops) > 0 && !empty {
 		var inScope []tpm.Operator
-		// One that has gone out of scope or a no switched off is still counted: harmless, since perl's bucket for a
-		// plugin operator is its own fixed precedence (5.42.0's perl.h: struct Perl_custom_infix's prec, an
-		// INFIX_PREC_* value), never relative to what else is in scope, so counting it only lets a .tpm relation name it.
+		// One that has gone out of scope or a no switched off is still counted, so it still feeds LibraryLevels' order
+		// checks: two operators placed between the same two of perl's levels can refuse a later use (`{ use AA; } use
+		// BB;` leaves them unordered). That arises only between perl's buckets, the parity limit, where perl gives no
+		// verdict: its bucket for a plugin operator is the operator's own fixed precedence (5.42.0's perl.h: struct
+		// Perl_custom_infix's prec, an INFIX_PREC_* value), never relative to what else is in scope.
 		for _, op := range sc.ops {
 			if !op.Off {
 				inScope = append(inScope, op.Operator)
