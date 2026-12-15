@@ -98,6 +98,18 @@ type Refusal struct {
 	Reason string
 }
 
+// Mapped is r with its byte mapped through pos, lex.Decode's map of a decoded source's bytes to the file's, where r
+// names a byte; a refusal with none (a recognizer that could not be built) reports byte 0, as it does undecoded.
+func (r Refusal) Mapped(pos []int32) Refusal {
+	switch r.Reason {
+	case "lex-unmapped", "grammar", "scope", "precedence":
+		if pos != nil {
+			r.Byte = int(pos[min(r.Byte, len(pos)-1)])
+		}
+	}
+	return r
+}
+
 // decodeInput is src as perl reads it (lex.Decode) and scope in the decoded text's offsets, which are the file's
 // where src is no UTF-16 source, and pos, Decode's map back to the file's; ref is the refusal where perl refuses src.
 func decodeInput(src []byte, scope Scope) (dec []byte, pos []int32, sc Scope, ref Refusal) {
@@ -152,7 +164,7 @@ func ParseWith(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope S
 				f.Spans[k] = Span{pos[sp.Start], pos[sp.End]}
 			}
 		}
-		ref.Byte = int(pos[min(ref.Byte, len(pos)-1)])
+		ref = ref.Mapped(pos)
 	}
 	return f, ref
 }

@@ -53,10 +53,7 @@ func buildFile(tab *grammar.Tables, src []byte) *File {
 		return &File{src: src, tab: tab, Refusal: forest.Refusal{Byte: bad, Reason: "lex-unmapped"}}
 	}
 	out := build(tab, dec, false)
-	out.Pos = pos
-	if pos != nil {
-		out.Refusal.Byte = int(pos[min(out.Refusal.Byte, len(pos)-1)])
-	}
+	out.Pos, out.Refusal = pos, out.Refusal.Mapped(pos)
 	return out
 }
 
