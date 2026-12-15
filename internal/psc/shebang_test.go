@@ -128,26 +128,43 @@ func TestShebangIncludeFollowsPerl(t *testing.T) {
 	p := perltest.Perl542(t)
 	dir := t.TempDir()
 	file := filepath.Join(dir, "s.pl")
+	incFile := filepath.Join(dir, "inc")
+	// readINC runs perl with args, which writes @INC to incFile, and
+	// returns it, or false where perl wrote nothing: it died or exited
+	// first. @INC goes to a file of its own, never to a stream perl or its
+	// debugger also prints to (-dt's "Threads support enabled" banner
+	// joined the last entry on Windows), and through syswrite on a :raw
+	// handle: no -l or -0 record separator, and no CRLF layer, is applied.
+	readINC := func(args ...string) ([]string, bool) {
+		t.Helper()
+		if err := os.Remove(incFile); err != nil && !os.IsNotExist(err) {
+			require.NoError(t, err, "no stale @INC")
+		}
+		cmd := p.Command(args...)
+		cmd.Dir = dir
+		cmd.Env = append(cmd.Env, "PSC_SHEBANG_INC="+incFile)
+		cmd.Stdin = strings.NewReader("")
+		_ = cmd.Run() // a line perl dies on is a case, not a failure
+		out, err := os.ReadFile(incFile)
+		if os.IsNotExist(err) {
+			return nil, false
+		}
+		require.NoError(t, err)
+		return strings.Split(string(out), "\x00"), true
+	}
+	const writeINC = `BEGIN { open my $f, '>:raw', $ENV{PSC_SHEBANG_INC} or die $!; syswrite $f, join(qq{\0}, @INC); close $f; exit }`
 	// @INC as the bare perl builds it, which follows what each line adds.
-	out, err := p.Command("-e", `print join "\0", @INC`).Output()
-	require.NoError(t, err)
-	base := strings.Split(string(out), "\x00")
+	base, ok := readINC("-e", writeINC)
+	require.True(t, ok, "the bare perl writes its @INC")
 
 	for _, c := range shebangCases {
-		// syswrite, not print: -l and -0 change what print appends.
-		src := c.line + "\nBEGIN { syswrite STDOUT, join(qq{\\0}, q{INC:}, @INC); exit }\n"
-		require.NoError(t, os.WriteFile(file, []byte(src), 0o644))
-		cmd := p.Command(file)
-		cmd.Dir = dir
-		cmd.Stdin = strings.NewReader("")
-		out, _ := cmd.Output()
-		_, rest, compiled := strings.Cut(string(out), "INC:\x00")
+		require.NoError(t, os.WriteFile(file, []byte(c.line+"\n"+writeINC+"\n"), 0o644))
+		got, compiled := readINC(file)
 		if c.dies {
 			assert.False(t, compiled, "perl dies or exits on %q", c.line)
 			continue
 		}
-		got := strings.Split(rest, "\x00")
-		if !assert.GreaterOrEqual(t, len(got), len(base), "perl on %q printed %q", c.line, out) {
+		if !assert.True(t, compiled, "perl compiles %q", c.line) || !assert.GreaterOrEqual(t, len(got), len(base), "perl on %q wrote %q", c.line, got) {
 			continue
 		}
 		assert.Equal(t, base, got[len(got)-len(base):], "perl on %q keeps its own @INC last", c.line)
