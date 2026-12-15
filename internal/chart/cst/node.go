@@ -38,8 +38,12 @@ type ID struct{ Gen, Sym, Start, End int32 }
 // Marks is a set of flags on a node.
 type Marks uint8
 
-// Damaged marks a node over a region the parse could not read.
-const Damaged Marks = 1
+const (
+	// Damaged marks a node over a region the parse could not read.
+	Damaged Marks = 1 << iota
+	// Unsettled marks a CST node where the analysis kept no reading: it has none, and so no children.
+	Unsettled
+)
 
 // Edit is one change to a source: the bytes Start to OldEnd replaced by the bytes Start to NewEnd.
 type Edit struct{ Start, OldEnd, NewEnd int }

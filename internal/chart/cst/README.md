@@ -28,8 +28,8 @@ interface value. Every node gives:
   span. Non-empty children always lie within their parent's span.
 - `ID()`: its identity (below).
 - `Marks()`: what the parse knows it does not know about the node.
-- `Readings()`: how many readings it has. A terminal's leaf has none; every
-  other node has one or more. Reading `r`, from 0, is `Rule(r)`, its rule's
+- `Readings()`: how many readings it has. A terminal's leaf has none, and so
+  has an unsettled CST node; every other node has one or more. Reading `r`, from 0, is `Rule(r)`, its rule's
   name, and its children: `Children(r)`
   of them, one per symbol of the rule's right-hand side, `Child(r, i)` the
   i-th in source order. An empty rule's reading has no children. Children are

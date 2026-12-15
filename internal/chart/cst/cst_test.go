@@ -157,3 +157,70 @@ func TestCSTRefusesSpanlessForest(t *testing.T) {
 		t.Errorf("a spanless forest built %v, %v", c, err)
 	}
 }
+
+// TestCSTUnsettledNodeHasNoReading: a node kept with no reading has none in the CST and carries Unsettled, keeping
+// its symbol, span and identity; no other node carries the mark.
+func TestCSTUnsettledNodeHasNoReading(t *testing.T) {
+	s := view(t, ambiguous)
+	m, kept := firstMulti(t, s), firsts(s)
+	kept[m] = []int{}
+	found := 0
+	for _, n := range all(build(t, s, kept).Root()) {
+		if n.ID() != m.ID() {
+			if n.Marks()&Unsettled != 0 {
+				t.Errorf("%s %v carries Unsettled, kept with a reading", n.Symbol(), n.Span())
+			}
+			continue
+		}
+		found++
+		if n.Readings() != 0 || n.Marks()&Unsettled == 0 || n.Symbol() != m.Symbol() || n.Span() != m.Span() {
+			t.Errorf("unsettled %s %v has %d readings and marks %d, the SPPF's %s %v", n.Symbol(), n.Span(), n.Readings(), n.Marks(), m.Symbol(), m.Span())
+		}
+	}
+	if found != 1 {
+		t.Fatalf("the CST has %d nodes of %s's identity", found, m.Symbol())
+	}
+}
+
+// TestCSTUnsettledNodeOpaque: an unsettled node exposes no reading and no children to a walk: one at the root is all
+// a walk reaches, reading its reading 0 panics, and one inside hides every non-empty node beneath it.
+func TestCSTUnsettledNodeOpaque(t *testing.T) {
+	s := view(t, ambiguous)
+	kept := firsts(s)
+	kept[s.Root()] = []int{}
+	root := build(t, s, kept).Root()
+	if got := all(root); len(got) != 1 || root.Readings() != 0 {
+		t.Errorf("an unsettled root has %d readings and a walk reaches %d nodes", root.Readings(), len(got))
+	}
+	for name, read := range map[string]func(){
+		"Rule":     func() { root.Rule(0) },
+		"Children": func() { root.Children(0) },
+		"Child":    func() { root.Child(0, 0) },
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s(0) of an unsettled node does not panic", name)
+				}
+			}()
+			read()
+		}()
+	}
+
+	m, kept := firstMulti(t, s), firsts(s)
+	kept[m] = []int{}
+	under := map[ID]bool{}
+	for _, n := range all(m)[1:] {
+		if sp := n.Span(); sp.Start < sp.End {
+			under[n.ID()] = true
+		}
+	}
+	if len(under) == 0 {
+		t.Fatalf("%s has no non-empty node beneath it", m.Symbol())
+	}
+	for _, n := range all(build(t, s, kept).Root()) {
+		if under[n.ID()] {
+			t.Errorf("a walk reaches %s %v, beneath unsettled %s", n.Symbol(), n.Span(), m.Symbol())
+		}
+	}
+}

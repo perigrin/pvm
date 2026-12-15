@@ -35,10 +35,16 @@ func NewCST(s *SPPF, kept map[SPPFNode][]int) (*CST, error) {
 		if x := at[n.n]; x > 0 {
 			return x - 1, nil
 		}
-		if n.Readings() > 1 {
+		k, named := kept[n]
+		r, marks := n.Readings()-1, n.Marks() // its one reading, or none for a leaf
+		switch {
+		case named && len(k) == 0:
+			r, marks = -1, marks|Unsettled
+		case named:
+			r = k[0]
+		case n.Readings() > 1:
 			return 0, fmt.Errorf("cst: %s at %v has %d readings and none was kept", n.Symbol(), n.Span(), n.Readings())
 		}
-		r, marks := n.Readings()-1, n.Marks() // its one reading, or none for a leaf
 		i := int32(len(c.nodes))
 		c.nodes = append(c.nodes, cstNode{sym: n.Symbol(), span: n.Span(), id: n.ID(), marks: marks})
 		if r >= 0 {
