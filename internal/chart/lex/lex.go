@@ -28,6 +28,9 @@ func Lex(src []byte, tt *grammar.TokenTable) (*Stream, int) {
 // as perl's toke.c swallow_bom drops it, with no other effect (use utf8 stays off). Every token's offset is into src.
 func Tokenize(src []byte) []lexer.Token {
 	n := BOM(src)
+	if n == 0 {
+		return lexer.Tokenize(src) // no pass over the tokens, so a file without a mark is timed as lexer.Tokenize is
+	}
 	raw := lexer.Tokenize(src[n:])
 	for i := range raw {
 		raw[i].Start += n
