@@ -306,6 +306,16 @@ func TestParseUTF16UseBytes(t *testing.T) {
 		{`use bytes; { use utf8; } my $é = 1;`, true},
 		{`use bytes; print "é";`, false},
 		{`use bytes (); my $é = 42;`, false},
+		{`use bytes; require bytes; my $é = 42;`, true},
+		{`use bytes; my $t = -bytes; my $é = 42;`, true},
+		{`use utf8; use bytes; require utf8; my $é = 42;`, false},
+		{`use bytes qw(); my $é = 42;`, false},
+		{`use bytes; no bytes (); my $é = 42;`, true},
+		{`use bytes (1); my $é = 42;`, true},
+		{`use bytes; use utf8 (); my $é = 42;`, true},
+		{`use bytes; use utf8 qw( ); my $é = 42;`, true},
+		{`use utf8; use bytes; no utf8 (); my $é = 42;`, false},
+		{`use bytes; use utf8 (1); my $é = 42;`, false},
 	} {
 		for _, big := range []bool{false, true} {
 			f, ref := Parse(tab, enc(c.src, big, !big), Scope{})

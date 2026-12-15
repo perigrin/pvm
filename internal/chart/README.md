@@ -192,10 +192,16 @@ The chart's token layer over `internal/lexer`.
   again, so `use bytes; my $é = 42;` dies on 5.42.0 ("Can't use global $\xc3
   in "my"") and the chart refuses it, `lex-unmapped`, unless `use utf8` is in
   force too. `lexer.TokenizeUTF8` tracks `bytes` and an explicit `use utf8`
-  to the end of the enclosing block, as perl scopes them; `no bytes` and
-  `use bytes ()` (which never calls `import`) leave the identifiers on, and a
-  string such as `use bytes; print "é";` is no identifier and still parses.
+  to the end of the enclosing block, as perl scopes them. `no bytes` turns
+  the identifiers back on; `use bytes ()` and `use bytes qw()` call no
+  `import`, so they change nothing, and neither do `use utf8 ()` and `no utf8
+  ()`; `require bytes` and a bare `-bytes` are no pragma. A string such as
+  `use bytes; print "é";` is no identifier and still parses.
   A plain source does not track `bytes`.
+
+  **Known gap.** A pragma turned on by code at compile time, `BEGIN { require
+  bytes; bytes->import }` or `use if 1, "bytes"`, is invisible to the lexer,
+  which sees only `use bytes` and `no bytes` written as such.
 
   **Known gap.** perl decodes a file lazily, in 160-byte blocks as its lexer
   asks for lines (toke.c's `utf16_textfilter`), and never past the line

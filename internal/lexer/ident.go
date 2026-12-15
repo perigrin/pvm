@@ -223,14 +223,23 @@ func (l *lexer) declNameApostrophe() bool {
 	return identStart(r, l.utf8Pragma)
 }
 
-// emptyImportList reports whether the word just read is followed by `()`.
+// emptyImportList reports whether the word just read is followed by an empty list, `()` or `qw()`, with which
+// `use` calls no import.
 func (l *lexer) emptyImportList() bool {
 	i := skipSpaceAndPodFrom(l.src, l.pos)
-	if i >= len(l.src) || l.src[i] != '(' {
+	qw := i+1 < len(l.src) && l.src[i] == 'q' && l.src[i+1] == 'w'
+	if qw {
+		i = skipSpaceAndPodFrom(l.src, i+2)
+	}
+	if i >= len(l.src) {
+		return false
+	}
+	closer := map[byte]byte{'(': ')', '[': ']', '{': '}', '<': '>'}[l.src[i]]
+	if closer == 0 || !qw && l.src[i] != '(' {
 		return false
 	}
 	i = skipSpaceAndPodFrom(l.src, i+1)
-	return i < len(l.src) && l.src[i] == ')'
+	return i < len(l.src) && l.src[i] == closer
 }
 
 // pragmaScope is the bytes and utf8 state in force before the first change made at bracket depth depth.
@@ -282,7 +291,10 @@ func (l *lexer) notePragma(start int) {
 	case "utf8":
 		switch {
 		case l.utf8Always:
-			l.setScopedPragma(l.bytesPragma, l.pendingPragma == 1)
+			// only a `use` or `no` calls import or unimport: `require utf8` does not
+			if l.pendingPragma != 0 && !l.emptyImportList() {
+				l.setScopedPragma(l.bytesPragma, l.pendingPragma == 1)
+			}
 		case l.pendingPragma == 1:
 			l.utf8Pragma = true
 		case l.pendingPragma == 2:
@@ -290,8 +302,8 @@ func (l *lexer) notePragma(start int) {
 		}
 		l.pendingPragma = 0
 	case "bytes":
-		// `use bytes ()` does not call bytes::import, so it turns nothing on.
-		if l.utf8Always && !l.emptyImportList() {
+		// `use bytes ()` and `use bytes qw()` call no import, so they turn nothing on.
+		if l.utf8Always && l.pendingPragma != 0 && !l.emptyImportList() {
 			l.setScopedPragma(l.pendingPragma == 1, l.utf8Scoped)
 		}
 		l.pendingPragma = 0

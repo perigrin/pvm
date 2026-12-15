@@ -28,6 +28,16 @@ var useBytesCases = []struct {
 	{"bytes in a utf8 block", `use utf8; { use bytes; my $é = 42; }`, false, true},
 	{"no bytes ended by its block", `use bytes; { no bytes; } my $é = 1;`, true, false},
 	{"use bytes ()", `use bytes (); my $é = 42;`, false, false},
+	{"require bytes", `use bytes; require bytes; my $é = 42;`, true, false},
+	{"-bytes", `use bytes; my $t = -bytes; my $é = 42;`, true, false},
+	{"require utf8", `use utf8; use bytes; require utf8; my $é = 42;`, false, true},
+	{"use bytes qw()", `use bytes qw(); my $é = 42;`, false, false},
+	{"no bytes ()", `use bytes; no bytes (); my $é = 42;`, true, false},
+	{"use bytes (1)", `use bytes (1); my $é = 42;`, true, false},
+	{"use utf8 ()", `use bytes; use utf8 (); my $é = 42;`, true, true},
+	{"use utf8 qw()", `use bytes; use utf8 qw( ); my $é = 42;`, true, true},
+	{"no utf8 ()", `use utf8; use bytes; no utf8 (); my $é = 42;`, false, false},
+	{"use utf8 (1)", `use bytes; use utf8 (1); my $é = 42;`, false, true},
 }
 
 // TestTokenizeUTF8UseBytes: under TokenizeUTF8 `$é` is one name unless perl dies on it, and under Tokenize it is what
