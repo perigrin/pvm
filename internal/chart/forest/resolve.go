@@ -20,14 +20,14 @@ import (
 type Scope struct {
 	Imports []Import
 	// LibraryOperators are the infix operators the file's use statements bring into scope, and the no statements
-	// switching them off, each from its Pos to the end of the scope enclosing it (scopeEnd), as perl's %^H is (K12).
+	// switching them off, each from its Pos to the end of the scope enclosing it (scopeEnds), as perl's %^H is (K12).
 	LibraryOperators []LibraryOperator
 }
 
 // Import is one sub a use brings in: its name, its prototype in parentheses ("" for none) where PrototypeKnown, the
 // byte Pos from which it applies (the end of the statement or BEGIN block bringing it in, load.Decl's) and the
 // Package it is imported into. Lexical marks a lexical export (use builtin, a builtin bundle, export_lexically), in
-// scope whatever package follows and to the end of the scope enclosing Pos (scopeEnd); any other is a glob, which no
+// scope whatever package follows and to the end of the scope enclosing Pos (scopeEnds); any other is a glob, which no
 // block ends.
 // shortcut: Package "" is RD's file-wide scope as the ratchet converts RD's imports for its RD-scope figure
 // (chart-rdscope), at Pos 0 and keyed by Name as RD keys it (the name in main, qualified in any other package), and
@@ -50,7 +50,7 @@ func (im Import) key() string {
 
 // LibraryOperator is an infix operator a use brings into scope from byte Pos, with its level as
 // grammar.LibraryTerminal reads it, or, where Off, a no naming its module, which switches it off from Pos. Either
-// lasts to the end of the scope enclosing Pos (scopeEnd). Its package is not read: perl's %^H, where an infix
+// lasts to the end of the scope enclosing Pos (scopeEnds). Its package is not read: perl's %^H, where an infix
 // plugin's operators live, is lexical and not a package's.
 type LibraryOperator struct {
 	Name  string
@@ -59,35 +59,51 @@ type LibraryOperator struct {
 	Off   bool
 }
 
-// scopeEnd is the byte where a lexical fact made at byte pos stops applying (a hint, a lexical export, a library
-// operator): the } closing the innermost block open at pos among raw's tokens (a bare block, a sub body, a package
-// NAME { } block or a control block's), else the end of src. A package NAME; statement ends no scope.
-func scopeEnd(raw []lexer.Token, src []byte, pos int) int {
-	depth := 0
+// scopeEnds is, for each byte in pos, where a lexical fact made there stops applying (a hint, a lexical export, a
+// library operator): the } closing the innermost block open at it among raw's tokens (a bare block, a sub body, a
+// package NAME { } block or a control block's), else the end of src. A package NAME; statement ends no scope.
+// It reads raw tokens in one pass rather than the resolver's braces, which index a Stream's tokens after the forest is
+// built, since Narrow needs the ends before recognition from raw tokens alone.
+func scopeEnds(raw []lexer.Token, src []byte, pos []int) []int {
+	ends, order := make([]int, len(pos)), make([]int, len(pos))
+	for i := range pos {
+		ends[i], order[i] = len(src), i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return pos[a] - pos[b] })
+	frames, next := [][]int{nil}, 0 // the facts made in each block open, the file's first
 	for _, t := range raw {
-		if t.Start < pos || t.End-t.Start != 1 {
+		open := t.End-t.Start == 1 && t.Kind == lexer.Operator && src[t.Start] == '{'
+		shut := t.End-t.Start == 1 && t.Kind == lexer.CloseBracket && src[t.Start] == '}'
+		if !open && !shut {
 			continue
 		}
+		for ; next < len(order) && pos[order[next]] <= t.Start; next++ {
+			frames[len(frames)-1] = append(frames[len(frames)-1], order[next])
+		}
+		top := len(frames) - 1
 		switch {
-		case t.Kind == lexer.Operator && src[t.Start] == '{':
-			depth++
-		case t.Kind == lexer.CloseBracket && src[t.Start] == '}':
-			if depth == 0 {
-				return t.Start
+		case open:
+			frames = append(frames, nil)
+		default: // a } ends the facts of the block it closes, or a stray one those made before it
+			for _, i := range frames[top] {
+				ends[i] = t.Start
 			}
-			depth--
+			frames[top] = nil
+			if top > 0 {
+				frames = frames[:top]
+			}
 		}
 	}
-	return len(src)
+	return ends
 }
 
-// operatorEnds are scopeEnd of each of ops' Pos.
+// operatorEnds are scopeEnds of ops' Pos.
 func operatorEnds(raw []lexer.Token, src []byte, ops []LibraryOperator) []int {
-	ends := make([]int, len(ops))
+	pos := make([]int, len(ops))
 	for i, op := range ops {
-		ends[i] = scopeEnd(raw, src, op.Pos)
+		pos[i] = op.Pos
 	}
-	return ends
+	return scopeEnds(raw, src, pos)
 }
 
 // scopeGrammar is the perly.y symbols resolve reads, by id, built once per
@@ -233,11 +249,14 @@ func newResolver(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scop
 	r := &resolver{tab: tab, g: g, s: s, src: src, scope: scope, n: len(s.Tokens), subs: map[string][]sub{},
 		lexical: map[string][]sub{}, own: map[string]bool{}, packages: map[string]int{}, classes: map[string]int{},
 		dead: map[[2]int]bool{}, named: make([]bool, len(s.Tokens)+1)}
-	r.importEnd = make([]int, len(scope.Imports))
+	pos := make([]int, len(scope.Imports))
 	for i, im := range scope.Imports {
-		r.importEnd[i] = len(src)
-		if im.Lexical && im.Package != "" {
-			r.importEnd[i] = scopeEnd(s.Raw, src, im.Pos)
+		pos[i] = im.Pos
+	}
+	r.importEnd = scopeEnds(s.Raw, src, pos)
+	for i, im := range scope.Imports {
+		if !im.Lexical || im.Package == "" {
+			r.importEnd[i] = len(src) // a glob, or RD's file-wide entry
 		}
 	}
 	r.braces()

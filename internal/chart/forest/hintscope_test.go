@@ -12,20 +12,28 @@ import (
 	"tamarou.com/pvm/internal/chart/load"
 )
 
-// TestResolveHintEndsAtModuleFileEnd: a use at a loaded module's top level sets a hint (feature try) and a lexical
-// export (trim) in the scope compiling that module's file, which ends at the file's end, so neither reaches the file
-// that loads it. perl 5.42.0, HM.pm as below on -I: `use HM; trim 1;` is "Number found where operator expected" and
-// `use HM; try { 1 } catch ($e) { 2 }` a syntax error, where each with its own use in the loading file is accepted.
-// The hint is held at the loader's result, which brings the loading file none of HM's: the lexer marks every feature
-// "maybe" after a use it cannot read, so try's verdict after `use HM;` waits on resolve settling maybes from the
-// module's tags (01a27252), and the rows parse only the lexical export.
+// TestResolveHintEndsAtModuleFileEnd: a use at a loaded module's top level sets a hint and a lexical export in the
+// scope compiling that module's file, which ends at the file's end, so neither reaches the file that loads it. HM
+// uses X, whose import turns feature try on in the compiling scope (a hint the loader tags), and builtin's trim.
+// perl 5.42.0, both on -I: `use X; try { 1 } catch ($e) { 2 }` is accepted and `use HM; try { 1 } catch ($e) { 2 }`
+// is a syntax error; `use HM; trim 1;` is "Number found where operator expected" and `use HM; use builtin qw(trim);
+// trim 1;` is accepted. The hint is held at the loader's result, with `use X;` the control that it records X's hint:
+// the lexer marks every feature "maybe" after a use it cannot read, so try's verdict after `use HM;` waits on resolve
+// settling maybes from the module's tags (01a27252).
 func TestResolveHintEndsAtModuleFileEnd(t *testing.T) {
 	dir := t.TempDir()
-	const hm = "package HM;\nuse builtin qw(trim);\nuse feature 'try';\nno warnings;\nsub import {}\n1;\n"
-	if err := os.WriteFile(filepath.Join(dir, "HM.pm"), []byte(hm), 0o644); err != nil {
-		t.Fatal(err)
+	for name, src := range map[string]string{
+		"X.pm":  "package X;\nsub import { require feature; feature->import('try') }\n1;\n",
+		"HM.pm": "package HM;\nuse X;\nuse builtin qw(trim);\nsub import {}\n1;\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	tab := committed(t)
+	if res := load.Load([]byte("use X;"), dir); len(res.Hints) == 0 {
+		t.Fatalf("use X;: no hint recorded, so the check below could not fail; unread %+v", res.Unread)
+	}
 	if res := load.Load([]byte("use HM;"), dir); len(res.Hints) > 0 || len(res.Decls) > 0 {
 		t.Errorf("use HM;: HM's own hints or lexical exports reach the loading file: hints %+v, decls %+v", res.Hints, res.Decls)
 	}

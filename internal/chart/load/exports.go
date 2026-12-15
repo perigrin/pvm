@@ -482,6 +482,9 @@ func (s *session) use(sc *fileScope, u use) {
 		}
 		if !isEmptyList(u.list, u.listGiven) {
 			// its unimport switches its infix operators off from here, to the end of the scope enclosing the no
+			// shortcut: every one of M's infix operators is switched off whatever the list, where perl passes the list to
+			// M's unimport (on 5.42.0, `no NM qw(mul);` calls `NM->unimport("mul")`), which may switch off only those it
+			// names; upgrade when a .tpm tags what an unimport does per name.
 			for _, op := range facts.Operators {
 				if op.Fixity == "infix" {
 					sc.ops = append(sc.ops, Operator{Operator: op, Module: u.module, Pos: u.end, Package: u.pkg, Off: true})
@@ -525,6 +528,9 @@ func (s *session) use(sc *fileScope, u use) {
 	}
 	if len(ops) > 0 && !empty {
 		var inScope []tpm.Operator
+		// One that has gone out of scope or a no switched off is still counted: harmless, since perl's bucket for a
+		// plugin operator is its own fixed precedence (5.42.0's perl.h: struct Perl_custom_infix's prec, an
+		// INFIX_PREC_* value), never relative to what else is in scope, so counting it only lets a .tpm relation name it.
 		for _, op := range sc.ops {
 			if !op.Off {
 				inScope = append(inScope, op.Operator)

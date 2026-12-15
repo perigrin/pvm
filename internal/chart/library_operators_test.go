@@ -255,7 +255,9 @@ func TestLibraryOperatorScopeEnds(t *testing.T) {
 
 // TestLibraryOperatorStringEvalScope: a string eval's use is compiled at run time, in the eval's own scope, so what it
 // brings in ends with the eval and never reaches the code after it, as on perl 5.42.0 `eval q{use builtin qw(trim);};
-// trim 1;` is "Number found where operator expected". The operator is accepted after a use outside the eval.
+// trim 1;` is "Number found where operator expected". The operator is accepted after a use outside the eval. It guards
+// the loader's not reading a string eval's use: the eval's end is no scope end scopeEnds knows, which holds only while
+// that use stays unread.
 func TestLibraryOperatorStringEvalScope(t *testing.T) {
 	for _, src := range []string{`eval q{use My::Ops;}; 1 plus 2;`, `eval "use My::Ops; 1"; 1 plus 2;`} {
 		if got := grouping(t, src); got != "refused" {
