@@ -170,7 +170,8 @@ func TestLoaderInertBeginGivesNothing(t *testing.T) {
 }
 
 // TestLoaderSplitsBuildAndLoad: the file's use statements and BEGIN blocks are read from its own forest, built before
-// anything loads (residual A4): a file the chart refuses loads nothing; a require after an inner block, which a
+// anything loads (residual A4): a file the chart refuses loads nothing, each use and BEGIN block in it a gap (perl may
+// compile it under them: on 5.42.0, `use subs qw(time); time(1, 2);` compiles); a require after an inner block, which a
 // brace-counting pattern takes for run-time (residual F6), and a `sub BEGIN` block are each read as the tree holds
 // them. perl 5.42.0: `perl -MO=Deparse,-p -e 'sub BEGIN { require "./t.pl" } $x = foo / 25 ; # /; 1'` reads
 // `foo(/ 25 ; # /)`.
@@ -180,8 +181,10 @@ func TestLoaderSplitsBuildAndLoad(t *testing.T) {
 	if refused.Forest != nil || refused.Refusal.Reason == "" {
 		t.Fatalf("the refused file: forest %v, refusal %+v; want no forest and a refusal", refused.Forest != nil, refused.Refusal)
 	}
-	if res := refused.LoadINC(inDir(dir)); len(res.Loaded) != 0 || len(res.Decls) != 0 || len(res.Unread) != 0 {
-		t.Errorf("a refused file: loaded %v, decls %+v, unread %+v; want nothing loaded", res.Loaded, res.Decls, res.Unread)
+	if res := refused.LoadINC(inDir(dir)); len(res.Loaded) != 0 || len(res.Decls) != 0 || len(unread(res, "Mod")) != 1 ||
+		len(res.Unread) != 1 || len(res.Skipped) != 1 || res.Skipped[0].Line != 2 {
+		t.Errorf("a refused file: loaded %v, decls %+v, unread %+v, skipped %+v; want nothing loaded, Mod a gap and the BEGIN block skipped",
+			res.Loaded, res.Decls, res.Unread, res.Skipped)
 	}
 	b := Build([]byte("use Mod;\nBEGIN { if ($x) { $y = 1 } require './t.pl' }\nsub BEGIN { require './t.pl' }\n"))
 	if b.Forest == nil {
@@ -644,7 +647,7 @@ func TestLoaderAmendmentRoutes(t *testing.T) {
 		"MB.pm":      "package MB;\nBEGIN { if (1) { *b3 = sub {1} } }\n1;\n",
 	}
 	dir := modules(t, files)
-	inc := INC{Default: []string{dir}, Known: true, Version: "5.042000"}
+	inc := INC{Default: []string{dir, perlLib}, Known: true, Version: "5.042000"}
 	gap := func(res *Result) string {
 		if res.Error != nil || len(res.Unread) == 0 {
 			return fmt.Sprintf("error %+v, unread %+v; want a gap", res.Error, res.Unread)

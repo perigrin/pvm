@@ -85,7 +85,8 @@ func (f *file) use(k int, pkgs []string) use {
 		j++
 		// `use MODULE VERSION LIST`: a bare number or v-string not followed by a comma (RD's parseUse).
 		if u.module != "if" && j < len(f.toks) {
-			if v := f.toks[j]; (v.kind == lexer.Number || v.kind == lexer.Quote && isVString(v.text)) &&
+			// a one-part v-string lexes as a word: on 5.42.0, `use strict v99;` requires strict v99.0.0
+			if v := f.toks[j]; (v.kind == lexer.Number || (v.kind == lexer.Quote || v.kind == lexer.Word) && isVString(v.text)) &&
 				(j+1 >= len(f.toks) || f.toks[j+1].text != ",") {
 				u.version = v.text
 				j++
@@ -121,6 +122,25 @@ func (f *file) use(k int, pkgs []string) use {
 	}
 	u.pkg = pkgs[k]
 	return u
+}
+
+// version is the $VERSION a module's source first assigns a literal, `our $VERSION = '1.04';` or `$strict::VERSION =
+// "1.14";` as perl 5.42.0's pragmas do; "" where none is.
+func (f *file) version(pkg string) string {
+	for k := 0; k+3 < len(f.toks); k++ {
+		if t := f.toks[k]; t.kind != lexer.Variable || t.text != "$VERSION" && t.text != "$"+pkg+"::VERSION" ||
+			f.toks[k+1].text != "=" || f.toks[k+3].kind != lexer.Semicolon {
+			continue
+		}
+		switch v := f.toks[k+2]; {
+		case v.kind == lexer.Number:
+			return v.text
+		case v.kind == lexer.Quote && len(v.text) > 1 && (v.text[0] == '"' || v.text[0] == '\''):
+			return v.text[1 : len(v.text)-1]
+		}
+		return ""
+	}
+	return ""
 }
 
 // classFeature is whether the class feature is in force at each token, lexically as perl scopes it: `use feature` or

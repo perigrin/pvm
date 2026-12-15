@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/forest"
@@ -358,6 +359,19 @@ func (s *session) use(sc *fileScope, u use) {
 	unread := func(name, reason string) {
 		sc.unread = append(sc.unread, Unread{Module: u.module, Name: name, Pos: u.end, Package: u.pkg, Reason: reason})
 	}
+	if natives[u.module] && u.importer == nil && !u.top {
+		// perl requires a native pragma as any module, and checks its version, before its import runs
+		e := s.locate(u)
+		if e == nil {
+			return
+		}
+		if why := s.pragmaVersion(u, e); why != "" || s.res.Error != nil {
+			if why != "" {
+				unread("", why)
+			}
+			return
+		}
+	}
 	switch {
 	case u.module == "":
 		// use VERSION: from 5.39 it imports the builtin bundle.
@@ -614,10 +628,11 @@ func useSubs(sc *fileScope, u use) {
 }
 
 // predeclared is the prototype the sub q already has before byte at, as `\&{"q"}` finds it: the latest of those the
-// file's use statements brought in and its own sub statements; none where no sub of that name is declared.
+// file's use statements brought in or the modules they loaded defined, and its own sub statements; none where no sub of
+// that name is declared.
 func (sc *fileScope) predeclared(q string, at int) (proto string, known bool) {
 	pos, known := -1, true
-	for _, d := range sc.decls {
+	for _, d := range slices.Concat(sc.decls, sc.defined) {
 		if !d.Lexical && d.Pos > pos && qualified(d.Package, d.Name) == q {
 			pos, proto, known = d.Pos, d.Prototype, d.PrototypeKnown
 		}
@@ -630,6 +645,40 @@ func (sc *fileScope) predeclared(q string, at int) (proto string, known bool) {
 		}
 	}
 	return proto, known
+}
+
+// pragmaVersion checks a native pragma's version as perl 5.42.0's UNIVERSAL::VERSION does, against the literal
+// $VERSION its located .pm assigns: "" where none is given or it holds. One it falls short of is perl's compile error at
+// the top-level file's use (`use strict 99;` is "strict version 99 required--this is only version 1.14"), and a gap in
+// a module; one the loader cannot compare is a gap.
+// shortcut: a decimal alone is compared, a v-string or dotted version is a gap; upgrade if such a gap costs a site.
+func (s *session) pragmaVersion(u use, e *entry) string {
+	if u.version == "" {
+		return ""
+	}
+	want, ok := decimalVersion(u.version)
+	have, haveOK := decimalVersion(e.version)
+	switch {
+	case !ok || !haveOK:
+		return fmt.Sprintf("%s's $VERSION is not read or %s is not a decimal, so the version perl checks is not compared", u.module, u.version)
+	case want <= have:
+		return ""
+	case s.nested > 0:
+		return fmt.Sprintf("%s version %s is required where %s's $VERSION is %s", u.module, u.version, u.module, e.version)
+	}
+	s.res.Error = &CompileError{Module: u.module, Pos: u.end, Message: fmt.Sprintf("%s version %s required--this is only version %s",
+		u.module, strconv.FormatFloat(want, 'f', -1, 64), e.version)}
+	return ""
+}
+
+// decimalVersion is a decimal version's value, underscores dropped as perl drops them (`1.14_01` is 1.1401).
+func decimalVersion(v string) (float64, bool) {
+	v = strings.ReplaceAll(v, "_", "")
+	if v == "" || strings.Trim(v, "0123456789.") != "" || strings.Count(v, ".") > 1 {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	return f, err == nil
 }
 
 // bases loads each literal base of `use parent LIST` or `use base LIST` as `require` does, importing nothing, as
