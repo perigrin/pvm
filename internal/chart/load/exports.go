@@ -321,6 +321,8 @@ type fileScope struct {
 	unread  []Unread
 	ops     []Operator
 	hints   []Hint
+	// st is the file's statements, whose own sub statements a use subs reads a prototype from; nil where none are
+	st *statements
 }
 
 // scope is a parsed module's forest.Scope: its imports file-wide, at position 0 and keyed as RD keys them, the name in
@@ -383,6 +385,9 @@ func (s *session) use(sc *fileScope, u use) {
 		return
 	case u.module == "if":
 		s.useIf(sc, u)
+		return
+	case u.module == "subs" && u.importer == nil && !u.top:
+		useSubs(sc, u)
 		return
 	case u.module == "experimental" && s.inc.Version == "5.042000":
 		s.experimental(sc, u)
@@ -581,6 +586,50 @@ func (s *session) use(sc *fileScope, u use) {
 		}
 	}
 	add(names, u.listGiven)
+}
+
+// useSubs is `use subs LIST` as perl 5.42.0's subs.pm 1.04 runs it, natively: each name is assigned
+// `*{"${callpack}::$sym"} = \&{"${callpack}::$sym"}`, an imported sub in the package in force from the end of the use,
+// a qualified name (by :: or ') prefixed all the same, with the prototype a sub of that name already has, or none. subs.pm has no
+// unimport, so `no subs` declares nothing; a list the loader cannot compute is a gap at the use.
+func useSubs(sc *fileScope, u use) {
+	if u.no || !u.listGiven || isEmptyList(u.list, true) {
+		return
+	}
+	names, ok := literalNames(u.list)
+	if !ok {
+		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: "use subs's list is computed, so the subs it declares are not read"})
+		return
+	}
+	for _, sym := range names {
+		// ' separates packages in the symbolic reference, in subs.pm's own scope whatever feature the caller has off
+		sym = strings.ReplaceAll(sym, "'", "::")
+		name := sym
+		if strings.Contains(sym, "::") {
+			name = u.pkg + "::" + sym
+		}
+		proto, known := sc.predeclared(qualified(u.pkg, name), u.end)
+		sc.decls = append(sc.decls, Decl{Name: name, Prototype: proto, PrototypeKnown: known, Module: u.module, Pos: u.end, Package: u.pkg})
+	}
+}
+
+// predeclared is the prototype the sub q already has before byte at, as `\&{"q"}` finds it: the latest of those the
+// file's use statements brought in and its own sub statements; none where no sub of that name is declared.
+func (sc *fileScope) predeclared(q string, at int) (proto string, known bool) {
+	pos, known := -1, true
+	for _, d := range sc.decls {
+		if !d.Lexical && d.Pos > pos && qualified(d.Package, d.Name) == q {
+			pos, proto, known = d.Pos, d.Prototype, d.PrototypeKnown
+		}
+	}
+	if sc.st != nil {
+		for _, f := range sc.st.subs {
+			if f.at < at && f.at > pos && qualified("main", f.name) == q {
+				pos, proto, known = f.at, f.proto, true
+			}
+		}
+	}
+	return proto, known
 }
 
 // bases loads each literal base of `use parent LIST` or `use base LIST` as `require` does, importing nothing, as

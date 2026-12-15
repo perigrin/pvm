@@ -651,3 +651,81 @@ func TestLoaderClassDefinesMethodsAndAccessors(t *testing.T) {
 		t.Errorf("unread %+v, want none: a class declaration writes nothing the loader does not read", res.Unread)
 	}
 }
+
+// TestLoaderUseSubs: `use subs LIST` declares each name a sub with no prototype in the package in force, from the end
+// of the use, as perl 5.42.0's subs.pm 1.04 assigns `*{"${callpack}::$sym"} = \&{"${callpack}::$sym"}`: `perl
+// -MO=Deparse -e 'use subs qw(foo); foo 1, 2;'` prints `foo(1, 2);`. A name a sub declared before it keeps its
+// prototype: `sub foo($); use subs qw(foo); foo 1, 2;` deparses as `&foo(1), '???';`.
+func TestLoaderUseSubs(t *testing.T) {
+	src := "use subs qw(foo);\nfoo 1, 2;\n"
+	res := Load([]byte(src))
+	d := only(t, res, "foo")
+	if end := len("use subs qw(foo);"); d.Pos != end || d.Package != "main" || d.Module != "subs" || !d.PrototypeKnown || d.Prototype != "" {
+		t.Errorf("foo: %+v, want it declared by subs with no prototype in main from byte %d", d, end)
+	}
+	if len(res.Unread) != 0 || res.Error != nil {
+		t.Errorf("unread %+v, error %v, want neither", res.Unread, res.Error)
+	}
+	wantProto(t, Load([]byte("sub foo($);\nuse subs qw(foo);\n")), "foo", "($)")
+	wantProto(t, Load([]byte("package P;\nsub P::foo($$);\npackage main;\nuse subs qw(foo);\n")), "foo", "")
+}
+
+// TestLoaderUseSubsNotBeforeUse: a call before the use is not of the sub it declares, which perl 5.42.0 has not yet
+// declared there: `perl -c -e 'foo 1, 2; use subs qw(foo);'` is "Number found where operator expected".
+func TestLoaderUseSubsNotBeforeUse(t *testing.T) {
+	src := "foo 1, 2; use subs qw(foo);"
+	if d := only(t, Load([]byte(src)), "foo"); d.Pos != len(src) {
+		t.Errorf("foo: declared from byte %d, want %d, after the call at byte 0", d.Pos, len(src))
+	}
+}
+
+// TestLoaderUseSubsNoPerlNeeded: use subs is read natively, with no subs.pm on @INC and no perl resolved: it is no
+// Can't locate and no loader gap. `no subs` declares nothing, since subs.pm 1.04 on perl 5.42.0 has no unimport, and
+// neither does a use with no list or an empty one.
+func TestLoaderUseSubsNoPerlNeeded(t *testing.T) {
+	for _, src := range []string{"use subs qw(foo);\n", "no subs qw(foo);\n", "use subs;\n", "use subs ();\n"} {
+		res := Load([]byte(src), t.TempDir())
+		if len(res.Unread) != 0 || res.Error != nil || len(res.Refused) != 0 {
+			t.Errorf("%q: unread %+v, refused %+v, error %v, want none", src, res.Unread, res.Refused, res.Error)
+		}
+		if want := strings.HasPrefix(src, "use subs qw"); len(decls(res, "foo")) == 1 != want {
+			t.Errorf("%q: declarations %+v, want foo declared %v", src, res.Decls, want)
+		}
+	}
+}
+
+// TestLoaderUseSubsComputedListIsGap: a list the loader cannot compute is a loader gap at the use, and declares
+// nothing, though perl 5.42.0 declares what it holds (`perl -c -e 'my @n; BEGIN { @n = ("foo") } use subs @n; foo 1,
+// 2;'` is OK).
+func TestLoaderUseSubsComputedListIsGap(t *testing.T) {
+	src := "my @n;\nBEGIN { @n = ('foo') }\nuse subs @n;\nfoo 1, 2;\n"
+	res := Load([]byte(src))
+	if len(res.Decls) != 0 {
+		t.Errorf("declarations %+v, want none", res.Decls)
+	}
+	end := strings.Index(src, "use subs @n;") + len("use subs @n;")
+	if us := unread(res, "subs"); len(us) != 1 || us[0].Pos != end || !strings.Contains(us[0].Reason, "computed") {
+		t.Errorf("unread %+v, want one gap for subs at byte %d saying its list is computed", us, end)
+	}
+}
+
+// TestLoaderUseSubsQualifiedName: a qualified name is prefixed by the package in force all the same, as subs.pm
+// 1.04's `"${callpack}::$sym"` is on perl 5.42.0: `package P; use subs qw(Foo::bar); package P::Foo; bar 1, 2;`
+// compiles, and with `package Foo` in its place it is "Number found where operator expected".
+func TestLoaderUseSubsQualifiedName(t *testing.T) {
+	res := Load([]byte("package P;\nuse subs qw(Foo::bar);\n"))
+	if d := only(t, res, "P::Foo::bar"); d.Package != "P" || !d.PrototypeKnown || d.Prototype != "" {
+		t.Errorf("P::Foo::bar: %+v, want declared with no prototype from package P", d)
+	}
+	if len(decls(res, "Foo::bar")) != 0 {
+		t.Errorf("declarations %+v, want no Foo::bar", res.Decls)
+	}
+	// ' is a package separator to the symbolic reference subs.pm makes, in its own scope, so even under `no feature
+	// "apostrophe_as_package_separator"` on 5.42.0, `use subs "Foo'bar"; package Foo; bar 1, 2;` compiles.
+	for _, src := range []string{"use subs \"Foo'bar\";\n", "no feature 'apostrophe_as_package_separator';\nuse subs \"Foo'bar\";\n"} {
+		res := Load([]byte(src))
+		if d := only(t, res, "main::Foo::bar"); d.Package != "main" || !d.PrototypeKnown || d.Prototype != "" {
+			t.Errorf("%q: main::Foo::bar %+v, want declared with no prototype from package main", src, d)
+		}
+	}
+}

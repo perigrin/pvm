@@ -195,9 +195,6 @@ func TestResolveKnownLimits(t *testing.T) {
 		{"new Foo * 2;", false},
 		{"sub foo {} foo * 2;", false},
 		{"print STDOUT * 2;", false},
-		// shortcut (lookup): no scope the chart is given reports use subs, so the names it declares are undeclared to
-		// resolve; perl accepts it.
-		{"use subs qw(foo); foo 1;", false},
 		// shortcut (lookup): RD's scope reports only a file-scope use builtin, so under it a name one imports inside a
 		// block is undeclared there too (resolve applies one from its position where the scope gives it,
 		// TestResolveImportsArePositional); perl accepts it.

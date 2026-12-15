@@ -369,8 +369,6 @@ func (r *resolver) lookup(word string, k int) (sub, int) {
 		// nor its imports declare keeps every reading; upgrade when parse exports the subs each loaded package defines.
 		return sub{}, unknown
 	}
-	// shortcut: a sub use subs predeclares is undeclared here, since no scope the chart is given reports one, where perl
-	// applies it from its statement's end in its package; upgrade when the loader reads use subs.
 	return sub{}, undeclared
 }
 
