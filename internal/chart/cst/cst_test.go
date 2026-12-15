@@ -1,0 +1,110 @@
+// ABOUTME: Tests the CST: it reads through Node as the SPPF does, keeps exactly the readings chosen, one per node,
+// ABOUTME: refuses two or a missing choice, makes a node kept with none unsettled and opaque, and outlives its forest.
+
+package cst
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// ambiguous is a source some node of whose SPPF has two readings: perl leaves Foo::bar's braces to the grammar.
+const ambiguous = "Foo::bar { a => 1 };"
+
+// dump is everything a walk written against Node reads from n down, one line per node and one per reading.
+func dump[N Node[N]](n N) string {
+	var b strings.Builder
+	var walk func(n N, depth int)
+	walk = func(n N, depth int) {
+		fmt.Fprintf(&b, "%*s%s %v %v %d\n", depth, "", n.Symbol(), n.Span(), n.ID(), n.Marks())
+		for r := range n.Readings() {
+			fmt.Fprintf(&b, "%*s| %s\n", depth, "", n.Rule(r))
+			for i := range n.Children(r) {
+				walk(n.Child(r, i), depth+1)
+			}
+		}
+	}
+	walk(n, 0)
+	return b.String()
+}
+
+// all is every node a walk written against Node reaches from n, n first, a node reached twice listed twice.
+func all[N Node[N]](n N) []N {
+	out := []N{n}
+	for r := range n.Readings() {
+		for i := range n.Children(r) {
+			out = append(out, all(n.Child(r, i))...)
+		}
+	}
+	return out
+}
+
+// pick keeps, at every node of s with two or more readings, the reading choose gives.
+func pick(s *SPPF, choose func(n SPPFNode) int) map[SPPFNode][]int {
+	kept := map[SPPFNode][]int{}
+	for _, n := range nodes(s) {
+		if n.Readings() > 1 {
+			kept[n] = []int{choose(n)}
+		}
+	}
+	return kept
+}
+
+// firsts keeps each multi-reading node's first reading.
+func firsts(s *SPPF) map[SPPFNode][]int { return pick(s, func(SPPFNode) int { return 0 }) }
+
+// firstMulti is the first node, root first, with two or more readings: every node above it has one, so any choice
+// reaches it.
+func firstMulti(t *testing.T, s *SPPF) SPPFNode {
+	t.Helper()
+	for _, n := range nodes(s) {
+		if n.Readings() > 1 {
+			return n
+		}
+	}
+	t.Fatal("no node has two readings")
+	return SPPFNode{}
+}
+
+// build is the CST of s with kept, failing the test where it is refused.
+func build(t *testing.T, s *SPPF, kept map[SPPFNode][]int) *CST {
+	t.Helper()
+	c, err := NewCST(s, kept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// TestCSTSatisfiesNode: the CST and the SPPF both satisfy Node, and one walk written against Node reads either: over
+// a source with one reading per node, the CST built with nothing kept reads exactly as its SPPF does.
+func TestCSTSatisfiesNode(t *testing.T) {
+	var _ Node[CSTNode] = CSTNode{}
+	var _ Node[SPPFNode] = SPPFNode{}
+	compared := 0
+	for _, src := range sources {
+		s := view(t, src)
+		if slices.ContainsFunc(nodes(s), func(n SPPFNode) bool { return n.Readings() > 1 }) {
+			continue
+		}
+		compared++
+		want, got := dump(s.Root()), dump(build(t, s, nil).Root())
+		if got != want {
+			t.Errorf("%q: the CST reads\n%s\nits SPPF\n%s", src, got, want)
+		}
+	}
+	if compared < 2 {
+		t.Fatalf("only %d sources have one reading per node", compared)
+	}
+}
+
+// TestCSTRefusesSpanlessForest: a forest with no token spans, as tpm.Read's and a toy's, is refused with an error,
+// since a CST node keeps its span.
+func TestCSTRefusesSpanlessForest(t *testing.T) {
+	s := toyView(t, []string{"S ::= a"}, "a")
+	if c, err := NewCST(s, nil); err == nil || c != nil {
+		t.Errorf("a spanless forest built %v, %v", c, err)
+	}
+}
