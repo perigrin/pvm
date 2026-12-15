@@ -4,6 +4,7 @@
 package load
 
 import (
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"unicode/utf16"
 
 	"tamarou.com/pvm/internal/chart/forest"
+	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/recognize"
 )
 
@@ -132,5 +134,47 @@ func TestLoadUTF16ModuleMalformed(t *testing.T) {
 	res := Load([]byte("use Heart;\n"), modules(t, map[string]string{"Heart.pm": mod}))
 	if len(res.Refused) != 1 || res.Refused[0].Module != "Heart" || !strings.Contains(res.Refused[0].Reason, "lex-unmapped") {
 		t.Errorf("a malformed UTF-16 module: refused %+v, want Heart refused lex-unmapped", res.Refused)
+	}
+}
+
+// TestLoadUTF16Identifiers: the package a UTF-16 file opens, `package Cœur;`, is the package its use statements import
+// into (perl 5.42.0 reads the decoded file as characters, with no use utf8), and both corpus files, which hold that
+// line, build a forest and load.
+func TestLoadUTF16Identifiers(t *testing.T) {
+	const text = "package Cœur;\nuse List::Util qw(max);\nmy $\u00e9 = max 1, 2;\n"
+	for _, c := range forms {
+		res := Load(utf16Bytes(text, c.big, c.bom))
+		if i := slices.IndexFunc(res.Decls, func(d Decl) bool { return d.Name == "max" }); i < 0 || res.Decls[i].Package != "Cœur" {
+			t.Errorf("%s: max is not imported into Cœur: %+v (unread %+v)", c.name, res.Decls, res.Unread)
+		}
+		if b := Build(utf16Bytes(text, c.big, c.bom)); b.Forest == nil {
+			t.Errorf("%s: refused %+v", c.name, b.Refusal)
+		}
+	}
+	// the same text as UTF-8 is refused at the é, as perl refuses it with use utf8 off
+	if b := Build([]byte(text)); b.Forest != nil || b.Refusal.Reason != "lex-unmapped" {
+		t.Errorf("the text as UTF-8: forest %v, refusal %+v, want lex-unmapped", b.Forest != nil, b.Refusal)
+	}
+	for _, path := range []string{
+		"/opt/corpora/perl5/cpan/Module-Metadata/corpus/BOMTest/UTF16LE.pm",
+		"/opt/corpora/perl5/cpan/Module-Metadata/corpus/BOMTest/UTF16BE.pm",
+	} {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Skipf("%v", err)
+		}
+		b := Build(src)
+		if b.Forest == nil {
+			t.Errorf("%s: refused %+v", path, b.Refusal)
+			continue
+		}
+		if res := b.Load(); res.Error != nil || len(res.Unread) != 0 {
+			t.Errorf("%s: load gives error %+v, unread %+v", path, res.Error, res.Unread)
+		}
+		dec, _, _ := lex.Decode(src)
+		f := scanAs(dec, true)
+		if pk := f.packages(); len(pk) == 0 || pk[len(pk)-1] != "Cœur" {
+			t.Errorf("%s: the package in force at the end is %q, want Cœur", path, pk[len(pk)-1])
+		}
 	}
 }

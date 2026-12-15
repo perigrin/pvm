@@ -24,6 +24,12 @@ func Lex(src []byte, tt *grammar.TokenTable) (*Stream, int) {
 	return Map(src, Tokenize(src), tt)
 }
 
+// LexDecoded is Lex for a source decoded from UTF-16 (Decode), which perl lexes with `use utf8` on from byte 0: Map
+// over lexer.TokenizeUTF8's tokens. Its offsets are into src, the decoded text.
+func LexDecoded(src []byte, tt *grammar.TokenTable) (*Stream, int) {
+	return Map(src, lexer.TokenizeUTF8(src), tt)
+}
+
 // Tokenize is lexer.Tokenize's tokens of src, a whole file, after a UTF-8 byte order mark at byte 0, which is dropped
 // as perl's toke.c swallow_bom drops it, with no other effect (use utf8 stays off). Every token's offset is into src.
 func Tokenize(src []byte) []lexer.Token {

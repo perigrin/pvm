@@ -52,7 +52,7 @@ func buildFile(tab *grammar.Tables, src []byte) *File {
 	if bad >= 0 {
 		return &File{src: src, tab: tab, Refusal: forest.Refusal{Byte: bad, Reason: "lex-unmapped"}}
 	}
-	out := build(tab, dec, false)
+	out := buildAs(tab, dec, false, pos != nil)
 	out.Pos, out.Refusal = pos, out.Refusal.Mapped(pos)
 	return out
 }
@@ -60,13 +60,22 @@ func buildFile(tab *grammar.Tables, src []byte) *File {
 // build is src's forest over tab: un-narrowed, or, where narrowed, narrowed to an empty scope, which is all the scope
 // of a module the loader parses holds.
 func build(tab *grammar.Tables, src []byte, narrowed bool) *File {
+	return buildAs(tab, src, narrowed, false)
+}
+
+// buildAs is build where decoded is whether src is a decoded UTF-16 source, which perl lexes with use utf8 on from byte 0.
+func buildAs(tab *grammar.Tables, src []byte, narrowed, decoded bool) *File {
 	out := &File{src: src, tab: tab}
 	r := recognize.New(tab, recognize.Options{})
 	if err := r.Err(); err != nil {
 		out.Refusal = forest.Refusal{Reason: err.Error()}
 		return out
 	}
-	s, unmapped := lex.Lex(src, tab.Tokens)
+	lexFile := lex.Lex
+	if decoded {
+		lexFile = lex.LexDecoded
+	}
+	s, unmapped := lexFile(src, tab.Tokens)
 	out.Stream = s
 	l := lex.Linear(s)
 	if narrowed {
@@ -104,7 +113,7 @@ func (s *session) loadFile(b *File) *Result {
 	if b.Forest == nil {
 		return s.res
 	}
-	f := scan(b.src)
+	f := scanAs(b.src, b.Pos != nil)
 	st := b.statements(f, false)
 	sc := s.imports(f, st, "")
 	if err := s.res.Error; err != nil {

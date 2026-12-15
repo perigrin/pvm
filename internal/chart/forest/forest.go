@@ -157,7 +157,7 @@ func ParseWith(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope S
 	if ref.Reason != "" {
 		return nil, ref
 	}
-	f, _, ref := parseStream(tab, r, dec, scope)
+	f, _, ref := parseStreamAs(tab, r, dec, scope, pos != nil)
 	if pos != nil { // a decoded UTF-16 source: every offset goes back to the file's bytes
 		if f != nil {
 			for k, sp := range f.Spans {
@@ -171,7 +171,13 @@ func ParseWith(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope S
 
 // parseStream is ParseWith, with the token stream the forest is over.
 func parseStream(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope Scope) (*Forest, *lex.Stream, Refusal) {
-	f, s, ref := builtStream(tab, r, src, scope)
+	return parseStreamAs(tab, r, src, scope, false)
+}
+
+// parseStreamAs is parseStream where decoded is whether src is a UTF-16 source Decode has decoded, which lexes with
+// use utf8 on from byte 0 as perl does.
+func parseStreamAs(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope Scope, decoded bool) (*Forest, *lex.Stream, Refusal) {
+	f, s, ref := builtStreamAs(tab, r, src, scope, decoded)
 	if f == nil {
 		return nil, s, ref
 	}
@@ -187,10 +193,19 @@ func parseStream(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope
 // recognition (Narrow), so a library operator's dead reading never reaches the chart. A recognizer whose judged
 // constructor failed refuses every file with that error, before lexing, so a toy's tables need no token table.
 func builtStream(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope Scope) (*Forest, *lex.Stream, Refusal) {
+	return builtStreamAs(tab, r, src, scope, false)
+}
+
+// builtStreamAs is builtStream where decoded is whether src is a decoded UTF-16 source (parseStreamAs).
+func builtStreamAs(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope Scope, decoded bool) (*Forest, *lex.Stream, Refusal) {
 	if err := r.Err(); err != nil {
 		return nil, nil, Refusal{Reason: err.Error()}
 	}
-	s, unmapped := lex.Lex(src, tab.Tokens)
+	lexFile := lex.Lex
+	if decoded {
+		lexFile = lex.LexDecoded
+	}
+	s, unmapped := lexFile(src, tab.Tokens)
 	l, narrowed := narrow(tab, s, src, scope)
 	c, err := recognize.Recognize(r, l)
 	if err != nil {

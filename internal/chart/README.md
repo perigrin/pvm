@@ -156,8 +156,7 @@ The chart's token layer over `internal/lexer`.
   decoded UTF-8 and, for each of its bytes, the offset in the file of the
   UTF-16 character it came from, and each reader maps back through it. A
   decoded character's UTF-8 bytes all map to where its code units start, so a
-  span covers whole code units. The decoded source is read as UTF-8 bytes
-  with `use utf8` off.
+  span covers whole code units. The decoded source is read as UTF-8 bytes.
 
   Source is decoded where it enters: `forest.Parse` and `forest.SubjectFacts`
   (the latter sees what the former sees), `load.Build`, `load.Load` and the
@@ -172,15 +171,19 @@ The chart's token layer over `internal/lexer`.
   they measure a corpus, in which two files of 7,962 are UTF-16
   (Module-Metadata's `BOMTest/UTF16LE.pm` and `UTF16BE.pm`).
 
-  **Known gaps.** perl reads a decoded source as characters, as under
-  `use utf8`, from byte 0, so `my $é` and `package Cœur;` are legal in a
-  UTF-16 file, as in those two; the chart refuses them, `lex-unmapped`, since
-  `internal/lexer` has no way to start with that mode on. And perl decodes a
-  file lazily, in 160-byte blocks as its lexer asks for lines (toke.c's
-  `utf16_textfilter`), and never past the line holding `__END__`, so a lone
-  surrogate after that line is no error to it; `Decode` decodes the whole
-  file and refuses one anywhere. Both refuse where perl accepts, never read
-  a file differently.
+  A decoded source is lexed with `use utf8` on from byte 0 (`lex.LexDecoded`,
+  over `lexer.TokenizeUTF8`), because perl marks the decoded line buffer as
+  UTF-8 (toke.c's `add_utf16_textfilter`): `my $é` and `package Cœur;` name an
+  identifier with no `use utf8`, as in Module-Metadata's two UTF-16 files, and
+  `print length("é")` is 1. A source that is no UTF-16, a UTF-8 one with a
+  mark included, is lexed as before, `use utf8` off: perl refuses `my $é` in
+  it, and so does the chart, `lex-unmapped`.
+
+  **Known gap.** perl decodes a file lazily, in 160-byte blocks as its lexer
+  asks for lines (toke.c's `utf16_textfilter`), and never past the line
+  holding `__END__`, so a lone surrogate after that line is no error to it;
+  `Decode` decodes the whole file and refuses one anywhere. That refuses
+  where perl accepts, and never reads a file differently.
 - `lattice.go`: the token lattice the recognizer reads, nodes at token
   boundaries joined by tokens. Up front it is linear. A branching lattice
   has more than one edge leaving a node, and its edges are read by node,

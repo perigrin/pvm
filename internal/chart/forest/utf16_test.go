@@ -5,6 +5,7 @@ package forest
 
 import (
 	"bytes"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -232,6 +233,45 @@ func TestRefusalMapped(t *testing.T) {
 		}
 		if got := c.in.Mapped(nil); got != c.in {
 			t.Errorf("%+v mapped through no offsets: %+v, want it unchanged", c.in, got)
+		}
+	}
+}
+
+// corpusUTF16 are the two UTF-16 Perl files among the corpora's 7,962: Module-Metadata's BOMTest files, which carry
+// `package Cœur;` and which perl 5.42.0 accepts (`perl -c`: syntax OK).
+var corpusUTF16 = []string{
+	"/opt/corpora/perl5/cpan/Module-Metadata/corpus/BOMTest/UTF16LE.pm",
+	"/opt/corpora/perl5/cpan/Module-Metadata/corpus/BOMTest/UTF16BE.pm",
+}
+
+// TestParseUTF16Identifiers: perl 5.42.0 reads a source it decoded from UTF-16 as characters, as under use utf8, so
+// `my $é` and `package Cœur` name an identifier with no `use utf8`; the chart parses them, in a file with a mark and
+// in one with none, and both corpus files. The same text as UTF-8, with or without a mark, is refused at the é
+// (perl: Unrecognized character \xA9, the second byte), since use utf8 is off for it.
+func TestParseUTF16Identifiers(t *testing.T) {
+	tab := committedTables(t)
+	const text = "my $\u00e9 = 1; package Cœur; sub café { $\u00e9 }\n"
+	for _, big := range []bool{false, true} {
+		for _, bom := range []bool{false, true} {
+			if f, ref := Parse(tab, enc(text, big, bom), Scope{}); f == nil {
+				t.Errorf("UTF-16 (big %v, mark %v): refused %+v", big, bom, ref)
+			}
+		}
+	}
+	at := strings.Index(text, "é")
+	for _, src := range []string{text, "\xef\xbb\xbf" + text} {
+		want := Refusal{Byte: at + 1 + len(src) - len(text), Reason: "lex-unmapped"}
+		if f, ref := Parse(tab, []byte(src), Scope{}); f != nil || ref != want {
+			t.Errorf("%q as UTF-8: refusal %+v, want %+v", src[:8], ref, want)
+		}
+	}
+	for _, path := range corpusUTF16 {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Skipf("%v", err)
+		}
+		if f, ref := Parse(tab, b, Scope{}); f == nil {
+			t.Errorf("%s: refused %+v", path, ref)
 		}
 	}
 }

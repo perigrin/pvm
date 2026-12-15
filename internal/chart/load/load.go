@@ -238,13 +238,13 @@ func (s *session) module(name string) *entry {
 			return e
 		}
 		s.res.Loaded = append(s.res.Loaded, name)
-		src, _, bad := lex.Decode(src) // perl decodes a UTF-16 module as it does the file
+		src, pos, bad := lex.Decode(src) // perl decodes a UTF-16 module as it does the file
 		if bad >= 0 {
 			e.reason = fmt.Sprintf("the chart refuses %s: lex-unmapped at byte %d", name, bad)
 			s.res.Refused = append(s.res.Refused, Refusal{name, e.reason})
 			return e
 		}
-		f := scan(src)
+		f := scanAs(src, pos != nil)
 		e.compiling = f
 		s.nested++
 		facts, reason := s.readSource(name, f)
