@@ -129,15 +129,16 @@ The chart's token layer over `internal/lexer`.
   bytes on. A byte order mark anywhere else is lexed like any other byte,
   as it is in perl.
 
-  `Decode` is the other mark perl recognises, UTF-16, which `forest.Parse`
-  applies before lexing, as perl 5.42.0's `swallow_bom` does (toke.c, observed
+  `Decode` is the other mark perl recognises, UTF-16, which is applied
+  before lexing (where, below), as perl 5.42.0's `swallow_bom` does (toke.c, observed
   on 5.42.0, whose script reader decodes the file to UTF-8 as it reads it):
 
   - `FF FE` opens UTF-16LE and `FE FF` UTF-16BE; the mark is dropped and the
-    rest decoded. `FF FE` followed by two NULs, or by the end of the first
-    line, is the UTF-32LE mark, which perl refuses ("Unsupported script
-    encoding UTF-32LE"), as it does `00 00 FE FF`; the chart refuses both,
-    `lex-unmapped` at byte 0. A file of `FE FF` alone is an empty program.
+    rest decoded. `FF FE` whose third and fourth bytes are each NUL or past
+    the end of the first line (`FF FE` alone, `FF FE 00`, `FF FE 00 00`, but
+    not `FF FE 0A`) is the UTF-32LE mark, which perl refuses ("Unsupported
+    script encoding UTF-32LE"), as it does `00 00 FE FF`; the chart refuses
+    both, `lex-unmapped` at byte 0. A file of `FE FF` alone is an empty program.
   - With no mark, a file whose first line (through the first `0A` byte) is at
     least four bytes and opens `xx 00 yy 00`, with `xx` not NUL, `EF`, `FE` or
     `FF` and `yy` not NUL, is UTF-16LE, and one opening `00 xx 00 yy`, with
@@ -153,20 +154,33 @@ The chart's token layer over `internal/lexer`.
 
   Every span stays an offset into the file as given: `Decode` returns the
   decoded UTF-8 and, for each of its bytes, the offset in the file of the
-  UTF-16 character it came from, and `forest.Parse` maps each span and each
-  refusal byte back through it. A decoded character's UTF-8 bytes all map to
-  where its code units start, so a span covers whole code units. The decoded
-  source is read as UTF-8 bytes with `use utf8` off. **Known gap:** perl
-  reads a decoded source as characters, as under `use utf8`, from byte 0, so
-  `my $é` names a variable in a UTF-16 file and the chart refuses it,
-  `lex-unmapped`; only `internal/lexer` can start in that mode. `Decode` is
-  applied by `forest.Parse` alone: the loader's scan, `CensusFile` and the
-  ratchet read the bytes as given.
-- `stream.go`: the stream is the lexer's own token slice (`Stream.Raw`) with
-  the chart's ids beside it. Trivia attaches to the next significant token
-  (`Stream.Lead`, `Stream.Tail`), so `Stream.Text` gives back the source,
-  less a leading byte order mark.
-  Heredoc bodies attach to their opener, in a side table (`Stream.Body`).
+  UTF-16 character it came from, and each reader maps back through it. A
+  decoded character's UTF-8 bytes all map to where its code units start, so a
+  span covers whole code units. The decoded source is read as UTF-8 bytes
+  with `use utf8` off.
+
+  Source is decoded where it enters: `forest.Parse` and `forest.SubjectFacts`
+  (the latter sees what the former sees), `load.Build`, `load.Load` and the
+  module read, since perl decodes a `use`d module as it does the file. Every
+  position a reader reports stays an offset into the file as given: a span, a
+  refusal byte, a `load.Decl`, `Unread`, `Operator`, `Hint` or `Skipped`
+  `Pos` and a `CompileError`'s, and the `forest.Scope` a caller passes
+  `forest.Parse` is read the same way. `load.File.Stream` and `.Forest` are
+  over the decoded text, whose offsets `load.File.Pos` maps back. A module
+  that is malformed UTF-16 is refused with the loader's other refusals.
+  `CensusFile` and the ratchet's lex and tdt keys read the bytes as given:
+  they measure a corpus, in which two files of 7,962 are UTF-16
+  (Module-Metadata's `BOMTest/UTF16LE.pm` and `UTF16BE.pm`).
+
+  **Known gaps.** perl reads a decoded source as characters, as under
+  `use utf8`, from byte 0, so `my $é` and `package Cœur;` are legal in a
+  UTF-16 file, as in those two; the chart refuses them, `lex-unmapped`, since
+  `internal/lexer` has no way to start with that mode on. And perl decodes a
+  file lazily, in 160-byte blocks as its lexer asks for lines (toke.c's
+  `utf16_textfilter`), and never past the line holding `__END__`, so a lone
+  surrogate after that line is no error to it; `Decode` decodes the whole
+  file and refuses one anywhere. Both refuse where perl accepts, never read
+  a file differently.
 - `lattice.go`: the token lattice the recognizer reads, nodes at token
   boundaries joined by tokens. Up front it is linear. A branching lattice
   has more than one edge leaving a node, and its edges are read by node,
