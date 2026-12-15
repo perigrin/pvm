@@ -480,6 +480,14 @@ func (s *session) use(sc *fileScope, u use) {
 			unread("", u.module+" may inherit an unimport through @ISA or define one by a computed glob, whose hints the loader does not read")
 			return
 		}
+		if !isEmptyList(u.list, u.listGiven) {
+			// its unimport switches its infix operators off from here, to the end of the scope enclosing the no
+			for _, op := range facts.Operators {
+				if op.Fixity == "infix" {
+					sc.ops = append(sc.ops, Operator{Operator: op, Module: u.module, Pos: u.end, Package: u.pkg, Off: true})
+				}
+			}
+		}
 		names, literal := flagNames(u.list, u.listGiven)
 		s.applyTags(sc, u, facts.untags, names, literal)
 		return
@@ -518,7 +526,9 @@ func (s *session) use(sc *fileScope, u use) {
 	if len(ops) > 0 && !empty {
 		var inScope []tpm.Operator
 		for _, op := range sc.ops {
-			inScope = append(inScope, op.Operator)
+			if !op.Off {
+				inScope = append(inScope, op.Operator)
+			}
 		}
 		core, err := s.coreOperators()
 		var levels []tpm.Level

@@ -352,24 +352,43 @@ func TestResolveImportSurvivesClosingBrace(t *testing.T) {
 	}, at{"foo", "", "use M qw(foo);", "main", false})
 }
 
-// TestResolveLexicalImportEndLimit pins a known limit, not perl: a lexical import does not end at its block's `}`
-// (shortcut on Import; where an import ends is not decided, K12), so the chart accepts both rows where perl 5.42.0
-// refuses both:
-//
-//	perl -c -e '{ use builtin qw(trim); } trim 1;'  # Number found where operator expected ... syntax error
-//
-// Inside the block (`{ use builtin qw(trim); trim 1; }`) perl accepts. When the scope carries where an import stops
-// applying, these rows flip to refused and move to a verdict test.
-func TestResolveLexicalImportEndLimit(t *testing.T) {
-	tab := committedTables(t)
-	for _, src := range []string{
-		"{ use builtin qw(trim); } trim 1;",
-		"{ use builtin qw(trim); } my @x = (trim 1, 2);",
-	} {
-		if f, ref := Parse(tab, []byte(src), positional(t, src, at{"trim", "($)", "use builtin qw(trim);", "main", true})); f == nil {
-			t.Errorf("%q: refused (%+v); the known limit accepts it (perl 5.42.0 -c refuses it)", src, ref)
-		}
-	}
+// TestResolveLexicalExportEndsAtBlock: a lexical export is in the compiling scope's pad, not a glob, so it ends at the
+// } of the block enclosing its use: a bare block's, a sub body's or a control block's. perl 5.42.0 -c refuses each
+// row after the block ("Number found where operator expected"), and accepts the call inside it.
+func TestResolveLexicalExportEndsAtBlock(t *testing.T) {
+	positionalVerdicts(t, map[string]bool{
+		"{ use builtin qw(trim); } trim 1;":              false,
+		"{ use builtin qw(trim); } my @x = (trim 1, 2);": false,
+		"sub f { use builtin qw(trim); } trim 1;":        false,
+		"if (1) { use builtin qw(trim); } trim 1;":       false,
+		"{ use builtin qw(trim); trim 1; }":              true,
+		"{ use builtin qw(trim); { trim 1; } }":          true,
+		"use builtin qw(trim); package Q; trim 1;":       true,
+	}, at{"trim", "($)", "use builtin qw(trim);", "main", true})
+}
+
+// TestResolvePackageExportNotEndedByBlock: a package export is a glob in the importing package, which no block ends:
+// on perl 5.42.0 `perl -MO=Deparse -e '{ use List::Util qw(max); } max 1,2'` prints `&max(1, 2);`, and perl -c accepts
+// each row.
+func TestResolvePackageExportNotEndedByBlock(t *testing.T) {
+	positionalVerdicts(t, map[string]bool{
+		"{ use M qw(foo); } foo 1;":               true,
+		"sub f { use M qw(foo); } foo 1;":         true,
+		"if (1) { use M qw(foo); } foo 1;":        true,
+		"package P; { use M qw(foo); } P::foo 1;": true,
+	}, at{"foo", "", "use M qw(foo);", "main", false})
+}
+
+// TestResolvePackageExportNotInOtherPackage: a package export made inside a block is a glob of the package in force at
+// its use, so after the block another package does not see it, where the importing package and a qualified call do.
+// Each verdict is perl 5.42.0's perl -c (`package P; { use List::Util qw(max); } package Q; max 1,2;` is "Number found
+// where operator expected").
+func TestResolvePackageExportNotInOtherPackage(t *testing.T) {
+	positionalVerdicts(t, map[string]bool{
+		"package P; { use M qw(foo); } package Q; foo 1;":    false,
+		"package P; { use M qw(foo); } foo 1;":               true,
+		"package P; { use M qw(foo); } package Q; P::foo 1;": true,
+	}, at{"foo", "", "use M qw(foo);", "P", false})
 }
 
 // TestResolveImportPackageInForce: an import applies in the package it is imported into (G4). perl 5.42.0 reads

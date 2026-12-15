@@ -18,9 +18,8 @@ var tables struct {
 	err  error
 }
 
-// loaderVerdicts holds each row, parsed under the loader's facts over it (each declaration from its position, in its
-// package), to perl 5.42.0's perl -c verdict.
-func loaderVerdicts(t *testing.T, rows map[string]bool) {
+// committed is the committed perly.y's tables, built once.
+func committed(t *testing.T) *grammar.Tables {
 	t.Helper()
 	tables.once.Do(func() {
 		g, ref, err := grammar.Committed()
@@ -32,13 +31,21 @@ func loaderVerdicts(t *testing.T, rows map[string]bool) {
 	if tables.err != nil {
 		t.Fatal(tables.err)
 	}
+	return tables.tab
+}
+
+// loaderVerdicts holds each row, parsed under the loader's facts over it (each declaration from its position, in its
+// package), to perl 5.42.0's perl -c verdict.
+func loaderVerdicts(t *testing.T, rows map[string]bool) {
+	t.Helper()
+	tab := committed(t)
 	for src, accepted := range rows {
 		var scope forest.Scope
 		for _, d := range load.Load([]byte(src)).Decls {
 			scope.Imports = append(scope.Imports, forest.Import{Name: d.Name, Prototype: d.Prototype,
 				PrototypeKnown: d.PrototypeKnown, Lexical: d.Lexical, Pos: d.Pos, Package: d.Package})
 		}
-		if f, ref := forest.Parse(tables.tab, []byte(src), scope); (f != nil) != accepted {
+		if f, ref := forest.Parse(tab, []byte(src), scope); (f != nil) != accepted {
 			t.Errorf("%q: accepted %v (%+v) under %+v, perl 5.42.0 -c accepts %v", src, f != nil, ref, scope, accepted)
 		}
 	}

@@ -25,7 +25,7 @@ var chartScope = func(src []byte, dirs []string, cwd string) (forest.Scope, []st
 			Lexical: d.Lexical, Pos: d.Pos, Package: d.Package})
 	}
 	for _, op := range res.Operators {
-		sc.LibraryOperators = append(sc.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level, Pos: op.Pos})
+		sc.LibraryOperators = append(sc.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level, Pos: op.Pos, Off: op.Off})
 	}
 	var refused []string
 	for _, r := range res.Refused {

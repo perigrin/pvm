@@ -60,7 +60,7 @@ func main() {
 			Lexical: d.Lexical, Pos: d.Pos, Package: d.Package})
 	}
 	for _, op := range res.Operators {
-		scope.LibraryOperators = append(scope.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level, Pos: op.Pos})
+		scope.LibraryOperators = append(scope.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level, Pos: op.Pos, Off: op.Off})
 	}
 	if f, ref := forest.Parse(tab, src, scope); f == nil {
 		fail(fmt.Errorf("the chart refuses %s under its imports: %s", module, ref.Reason))

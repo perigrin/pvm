@@ -13,15 +13,27 @@ import (
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/parse"
 )
 
-// libopsScope is src's Scope with the libops fixture modules declared and nothing else loadable, RD's as the ratchet
-// converts it (rdScope).
+// libopsScope is src's Scope with the libops fixture modules declared and nothing else loadable, as the ratchet's
+// chartScope converts the chart's loader's: each import and library operator from its position, and each no of a
+// module switching its operators off from its own.
 func libopsScope(t *testing.T, src string) forest.Scope {
 	t.Helper()
 	t.Cleanup(parse.OverlayDeclarations(os.DirFS("testdata/libops")))
-	return rdScope(t, []byte(src), parse.ParseWithLoader([]byte(src), func(string) ([]byte, bool) { return nil, false }))
+	res := load.Load([]byte(src))
+	var scope forest.Scope
+	for _, d := range res.Decls {
+		scope.Imports = append(scope.Imports, forest.Import{Name: d.Name, Prototype: d.Prototype,
+			PrototypeKnown: d.PrototypeKnown, Lexical: d.Lexical, Pos: d.Pos, Package: d.Package})
+	}
+	for _, op := range res.Operators {
+		scope.LibraryOperators = append(scope.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level,
+			Pos: op.Pos, Off: op.Off})
+	}
+	return scope
 }
 
 // rdScope is RD's scope over root, src's tree, in the chart's types, as cmd/ratchet's rdScope converts it: the imports
@@ -159,11 +171,6 @@ func TestLibraryOperatorsAsPerl(t *testing.T) {
 // operators, each a stated shortcut: its verdict changes only with the shortcut.
 func TestLibraryOperatorsLimits(t *testing.T) {
 	for src, want := range map[string]string{
-		// shortcut at forest.Scope.LibraryOperators: an operator does not end, so a block's end or a no does not end it.
-		"{ use My::Ops; } 1 plus 2;":             "(1 plus 2)",
-		"sub f { use My::Ops; } 1 plus 2;":       "", // accepted, with two derivations as `sub f { } 1 + 2;` has
-		"if (1) { use My::Ops; } 1 plus 2;":      "(1 plus 2)",
-		"use My::Ops; { no My::Ops; 1 plus 2; }": "(1 plus 2)",
 		// shortcut in perly.go: a library operator's word reads as one only where an operator is expected, where
 		// toke.c asks the plugin about every word.
 		"use My::Ops; my $x = plus;": "(my $x = plus)",
@@ -214,5 +221,90 @@ func TestLibraryOperatorsWithoutDeclaration(t *testing.T) {
 	}
 	if got := grouping(t, "use My::Plain; plus 1, 2;"); got == "refused" {
 		t.Error("use My::Plain; plus 1, 2; is refused: My::Plain's plus is a call")
+	}
+}
+
+// TestLibraryOperatorScopeEnds: a library operator is a %^H hint, lexical from the end of its use to the end of the
+// scope enclosing it (K12: "} isn't the only scope end"), and a no naming its module switches it off from its own
+// position ("`no` is a positional off"), until a later use brings it back. Each refused row is refused by perl 5.42.0
+// as `trim 1` is after `{ use builtin qw(trim); }`, `sub f { ... }` or `if (1) { ... }` ("Number found where operator
+// expected"), and as a word where an operator is expected is.
+func TestLibraryOperatorScopeEnds(t *testing.T) {
+	for _, src := range []string{
+		"{ use My::Ops; } 1 plus 2;",
+		"sub f { use My::Ops; } 1 plus 2;",
+		"if (1) { use My::Ops; } 1 plus 2;",
+		"use My::Ops; { no My::Ops; 1 plus 2; }",
+		"use My::Ops; no My::Ops; 1 plus 2;",
+	} {
+		if got := grouping(t, src); got != "refused" {
+			t.Errorf("%q: got %s, want refused", src, got)
+		}
+	}
+	for src, want := range map[string]string{
+		"{ use My::Ops; 1 plus 2; }":                      "(1 plus 2)",
+		"{ use My::Ops; { 1 plus 2; } }":                  "(1 plus 2)",
+		"use My::Ops; { 1 plus 2; }":                      "(1 plus 2)",
+		"use My::Ops; no My::Ops; use My::Ops; 1 plus 2;": "(1 plus 2)",
+	} {
+		if got := grouping(t, src); !strings.Contains(got, want) {
+			t.Errorf("%q: got %s, want %s", src, got, want)
+		}
+	}
+}
+
+// TestLibraryOperatorStringEvalScope: a string eval's use is compiled at run time, in the eval's own scope, so what it
+// brings in ends with the eval and never reaches the code after it, as on perl 5.42.0 `eval q{use builtin qw(trim);};
+// trim 1;` is "Number found where operator expected". The operator is accepted after a use outside the eval.
+func TestLibraryOperatorStringEvalScope(t *testing.T) {
+	for _, src := range []string{`eval q{use My::Ops;}; 1 plus 2;`, `eval "use My::Ops; 1"; 1 plus 2;`} {
+		if got := grouping(t, src); got != "refused" {
+			t.Errorf("%q: got %s, want refused", src, got)
+		}
+	}
+	if got, want := grouping(t, `eval q{1}; use My::Ops; 1 plus 2;`), "(1 plus 2)"; !strings.Contains(got, want) {
+		t.Errorf("after the eval: got %s, want %s", got, want)
+	}
+}
+
+// TestLibraryOperatorNoEndsAtBlock: a no is itself a %^H change, so it ends with the block it is in, and the operator
+// its block switched off is back after the }, as on perl 5.42.0 `use feature "say"; { no feature "say"; } say 1;`
+// is accepted and `say 1` inside the block is not.
+func TestLibraryOperatorNoEndsAtBlock(t *testing.T) {
+	if got, want := grouping(t, "use My::Ops; { no My::Ops; } 1 plus 2;"), "(1 plus 2)"; !strings.Contains(got, want) {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if got := grouping(t, "use My::Ops; { no My::Ops; 1 plus 2; } 1 plus 2;"); got != "refused" {
+		t.Errorf("inside the no's block: got %s, want refused", got)
+	}
+}
+
+// TestLibraryOperatorNoOtherModuleKeepsOperator: a no names a module, and only that module's unimport runs, so a no of
+// a module declaring no plus, My::Plain, leaves My::Ops's plus in scope; the no of My::Ops itself is the control.
+func TestLibraryOperatorNoOtherModuleKeepsOperator(t *testing.T) {
+	if got, want := grouping(t, "use My::Ops; no My::Plain; 1 plus 2;"), "(1 plus 2)"; !strings.Contains(got, want) {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if got := grouping(t, "use My::Ops; no My::Ops; 1 plus 2;"); got != "refused" {
+		t.Errorf("the control: got %s, want refused", got)
+	}
+}
+
+// TestLibraryOperatorPackageBlockEnds: a package NAME { } block is a block, so the operator its use brings in ends at
+// its }, as on perl 5.42.0 `package P { use builtin qw(trim); } trim 1;` is refused.
+func TestLibraryOperatorPackageBlockEnds(t *testing.T) {
+	if got := grouping(t, "package P { use My::Ops; } 1 plus 2;"); got != "refused" {
+		t.Errorf("got %s, want refused", got)
+	}
+	if got, want := grouping(t, "package P { use My::Ops; 1 plus 2; }"), "(1 plus 2)"; !strings.Contains(got, want) {
+		t.Errorf("inside the block: got %s, want %s", got, want)
+	}
+}
+
+// TestLibraryOperatorPackageStatementNotScopeEnd: a package NAME; statement changes the package, not the lexical
+// scope, and %^H is no package's, as on perl 5.42.0 `use builtin qw(trim); package Q; trim 1;` is accepted.
+func TestLibraryOperatorPackageStatementNotScopeEnd(t *testing.T) {
+	if got, want := grouping(t, "use My::Ops; package Q; 1 plus 2;"), "(1 plus 2)"; !strings.Contains(got, want) {
+		t.Errorf("got %s, want %s", got, want)
 	}
 }
