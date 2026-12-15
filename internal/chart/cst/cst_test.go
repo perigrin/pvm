@@ -338,3 +338,48 @@ func TestCSTNoAllocPerRead(t *testing.T) {
 		}
 	}
 }
+
+// TestCSTSharedNodeIsOneNode: an SPPF node two parents reach, as sub { 1 }'s empty node is, is one CST node, so no
+// two CST nodes share an identity.
+func TestCSTSharedNodeIsOneNode(t *testing.T) {
+	s := view(t, "sub { 1 };")
+	byID, shared := map[ID]CSTNode{}, 0
+	for _, n := range all(build(t, s, firsts(s)).Root()) {
+		m, seen := byID[n.ID()]
+		switch {
+		case !seen:
+			byID[n.ID()] = n
+		case m == n:
+			shared++
+		default:
+			t.Errorf("two CST nodes share %s %v's identity %v", n.Symbol(), n.Span(), n.ID())
+		}
+	}
+	if shared == 0 {
+		t.Fatal("a walk reaches no CST node twice, so none was shared")
+	}
+}
+
+// TestCSTKeptCycleErrors: kept readings that lead back to a node being built are an error, not a stack overflow:
+// S ::= T | and T ::= S | over no input, kept S ::= T and T ::= S, cycle through S and T. Kept as empties, they build.
+func TestCSTKeptCycleErrors(t *testing.T) {
+	s := toyView(t, []string{"S ::= T", "S ::= ", "T ::= S", "T ::= "})
+	reading := func(n SPPFNode, rule string) int {
+		for r := range n.Readings() {
+			if n.Rule(r) == rule {
+				return r
+			}
+		}
+		t.Fatalf("%s has no reading %q", n.Symbol(), rule)
+		return 0
+	}
+	root := s.Root()
+	toT := reading(root, "S ::= T")
+	tn := root.Child(toT, 0)
+	if c, err := NewCST(s, map[SPPFNode][]int{root: {toT}, tn: {reading(tn, "T ::= ")}}); err != nil || c == nil {
+		t.Fatalf("an acyclic choice is refused: %v", err)
+	}
+	if c, err := NewCST(s, map[SPPFNode][]int{root: {toT}, tn: {reading(tn, "T ::= S")}}); err == nil || c != nil {
+		t.Errorf("kept readings cycling through S and T built %v, %v", c, err)
+	}
+}

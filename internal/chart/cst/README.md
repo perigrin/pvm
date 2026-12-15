@@ -75,7 +75,9 @@ node's edges if `Parse` ever lexes a branching lattice.
 
 ## `CST`
 
-A `CST` is a tree in which every node has at most one reading. It is the
+A `CST` is a tree in which every node has at most one reading, except that
+an empty node two parents hold is one node, so at empty nodes it is a DAG.
+It is the
 record of what the analysis chose over an SPPF, and it outlives the forest
 it came from: it copies each node's symbol, span, identity, marks, rule and
 children out of the view, so it keeps no reference to the view or the
@@ -100,7 +102,11 @@ with two or more readings that `kept` does not name is an error, never a
 silent pick of its first. A reading index the node does not have is an
 error, and so is any entry for a terminal's leaf, which has no reading to
 keep. An entry for a node the kept readings never reach is ignored. An SPPF
-node reached twice, as an empty node can be, is one CST node. `NewCST`
+node reached twice, as an empty node can be, is one CST node, so no two CST
+nodes share an identity (`TestCSTSharedNodeIsOneNode`). Kept readings that
+lead back to a node still being built are an error, not an endless descent
+(`TestCSTKeptCycleErrors`); perly's forests have no cycle, but a toy
+grammar's can. `NewCST`
 refuses a forest that carries no token spans, as `tpm.Read`'s does, since a
 CST node keeps its span.
 
