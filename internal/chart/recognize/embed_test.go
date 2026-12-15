@@ -5,6 +5,7 @@ package recognize
 
 import (
 	"bytes"
+	"os"
 	"runtime"
 	"strings"
 	"testing"
@@ -145,7 +146,37 @@ func TestEmbeddedLoadWithinBudget(t *testing.T) {
 	}
 	took := time.Since(start)
 	t.Logf("perly's embedded load took %.2f ms", float64(took.Microseconds())/1000)
-	if took > loadBudget {
+	if took <= loadBudget {
+		return
+	}
+	if budgetEnforced(runtime.GOOS, os.Getenv("CI")) {
 		t.Errorf("perly's embedded load took %v, over its %v budget", took, loadBudget)
+		return
+	}
+	t.Logf("the bound is not enforced on CI Windows (perigrin, 2026-12-15, \"Skip the bound on CI Windows\"): %v is over %v", took, loadBudget)
+}
+
+// budgetEnforced: whether loadBudget fails the test. Only CI's Windows runner, where load times are noisy (perigrin,
+// 2026-12-15, "Skip the bound on CI Windows"), logs the time without enforcing it; a developer's Windows machine and
+// CI's Linux and macOS runners enforce it. ci is the CI environment variable GitHub Actions sets to "true".
+func budgetEnforced(goos, ci string) bool {
+	return !(goos == "windows" && ci == "true")
+}
+
+// TestBudgetEnforcedOffOnlyOnCIWindows: the bound is off on CI's Windows runner and nowhere else.
+func TestBudgetEnforcedOffOnlyOnCIWindows(t *testing.T) {
+	for _, c := range []struct {
+		goos, ci string
+		want     bool
+	}{
+		{"windows", "true", false},
+		{"windows", "", true},
+		{"linux", "true", true},
+		{"darwin", "true", true},
+		{"linux", "", true},
+	} {
+		if got := budgetEnforced(c.goos, c.ci); got != c.want {
+			t.Errorf("budgetEnforced(%q, %q) = %v, want %v", c.goos, c.ci, got, c.want)
+		}
 	}
 }
