@@ -1,10 +1,11 @@
 // ABOUTME: Tests the features chart/lex tracks, each on, off or maybe, with maybe running both ways and ending with its block.
-// ABOUTME: Tests that a quiet pragma leaves nothing maybe, and that a maybe isa is emitted in both readings.
+// ABOUTME: Tests that a quiet pragma leaves nothing maybe, that a maybe isa takes both readings, and a maybe class's stash.
 
 package lex
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -97,5 +98,28 @@ func TestLexOneReadingWhenFeatureKnown(t *testing.T) {
 	}
 	if got := readings(t, "$x isa Foo;", "isa"); slices.Contains(got, "NCRELOP") {
 		t.Errorf("isa off: %v; want no NCRELOP", got)
+	}
+}
+
+// TestLexBothReadingsUnderMaybeClass: under maybe class, class keeps its keyword and its word readings, and a class
+// statement makes its package's stash, so a typed my naming it drops the class name as toke.c does with the feature
+// on (N11: the stash is added unconditionally); with the feature known off it makes none, and the name stays.
+func TestLexBothReadingsUnderMaybeClass(t *testing.T) {
+	tt, _ := committed(t)
+	src := "use M; class Foo; my Foo $x;"
+	if got := readings(t, src, "class"); !slices.Contains(got, "KW_CLASS") || !slices.Contains(got, "BAREWORD") {
+		t.Errorf("class reads %v; want KW_CLASS and BAREWORD", got)
+	}
+	for src, want := range map[string]int{src: 1, "class Foo; my Foo $x;": 2} {
+		s, _ := Lex([]byte(src), tt)
+		n := 0
+		for _, lt := range texts(src, s) {
+			if strings.HasSuffix(lt, "|Foo") {
+				n++
+			}
+		}
+		if n != want {
+			t.Errorf("%q: %d tokens spell Foo, want %d", src, n, want)
+		}
 	}
 }

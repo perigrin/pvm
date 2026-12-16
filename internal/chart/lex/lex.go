@@ -339,7 +339,8 @@ func sigilled(pred *grammar.Neighbour) bool {
 }
 
 // note records the stashes raw[i], a word or a variable, makes, each with every stash it is nested in: the name after
-// package, class (its feature on), use, no or require, and each
+// package, class (its feature on, or maybe: N11's "both readings" of class is this stash, made unconditionally, so a
+// typed my naming it reads as toke.c reads it with the feature on), use, no or require, and each
 // package a qualified name passes through where perl makes a symbol of it -- a variable (`$Foo::x`, `$ Foo::x`), a
 // word after a sigil (`&Foo::bar`, a glob's `*Foo::x`), a word alone in the braces after a sigil or cast
 // (`@{Foo::x}`, `*{ Foo::x }`), a word called with ( (`Foo::bar()`), a word before -> that no method name follows
@@ -355,7 +356,7 @@ func (st *stashes) note(raw []lexer.Token, i int, text string, on Features, pred
 		st.prev = strings.TrimPrefix(tx, "CORE::") // toke.c reads CORE::kw as kw
 	}
 	if t.Kind == lexer.Word && (prev == "package" || prev == "use" || prev == "no" || prev == "require" ||
-		prev == "class" && on.On&FeatureClass != 0) &&
+		prev == "class" && (on.On|on.Maybe)&FeatureClass != 0) &&
 		!(prev != "package" && prev != "class" && len(tx) > 1 && tx[0] == 'v' && tx[1] >= '0' && tx[1] <= '9' &&
 			strings.Trim(tx[1:], "0123456789_") == "" && versionEnds(text, t.End)) {
 		// a v-string after use, no or require is a version, not a module
