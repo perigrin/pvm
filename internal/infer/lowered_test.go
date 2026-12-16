@@ -174,7 +174,7 @@ func TestLoweredUseAnalysesTheModule(t *testing.T) {
 	if err := os.WriteFile(pm, []byte("package Foo;\nsub bar { return 42; }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	idx := infer.NewProjectIndex(dir)
+	idx := infer.NewProjectIndex(filepath.Join(dir, "lib"))
 
 	src := []byte("use Foo;\n")
 	root := parse.Parse(src)
@@ -478,7 +478,7 @@ func TestLoweredCallsResolveThroughTheIndex(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	idx := infer.NewProjectIndex(dir)
+	idx := infer.NewProjectIndex(filepath.Join(dir, "lib"))
 
 	src := []byte("use Foo::Bar;\nuse Counter;\nmy $x = Foo::Bar::baz();\nmy $c = Counter->new();\nmy $n = $c->count();\n")
 	root := parse.Parse(src)

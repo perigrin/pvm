@@ -79,7 +79,7 @@ const (
 
 // blockDiagnosed opens importSource at t.pl in dir and reports whether the
 // length(@ARGV) mismatch inside block's body is diagnosed: it is only when
-// My::Block, beside t.pl, exports block.
+// My::Block, found through the server's Include, exports block.
 func blockDiagnosed(t *testing.T, s *psc.LSPServer, dir string) bool {
 	t.Helper()
 	uri := psc.FileURI(filepath.Join(dir, "t.pl"))
@@ -107,6 +107,7 @@ func TestLSPSeesEditedModule(t *testing.T) {
 	dir := t.TempDir()
 	writeBlockModule(t, dir, hiddenBlock)
 	s := psc.NewLSPServer()
+	s.Include = []string{dir}
 	require.False(t, blockDiagnosed(t, s, dir), "control: block is not exported yet")
 
 	writeBlockModule(t, dir, exportingBlock)
@@ -120,6 +121,7 @@ func TestLSPSessionRereadsModules(t *testing.T) {
 	isolatePerl(t)
 	dir := t.TempDir()
 	s := psc.NewLSPServer()
+	s.Include = []string{dir}
 	require.False(t, blockDiagnosed(t, s, dir), "control: My::Block does not exist yet")
 
 	writeBlockModule(t, dir, exportingBlock)

@@ -41,6 +41,11 @@ type LSPServer struct {
 	// Set it before the first OpenDocument.
 	Options infer.Options
 
+	// Include is the invocation's -I, as psc lsp -I sets it, searched in
+	// the order given ahead of PERL5LIB. Set it before the first
+	// OpenDocument.
+	Include []string
+
 	// mu guards the map alone; no parse runs under it. A replaced owner is
 	// stopped under it, which never waits on mu, so a reopen cannot race it.
 	mu        sync.Mutex
@@ -115,11 +120,17 @@ func (s *LSPServer) snapshot(uri string) *document {
 	return nil
 }
 
+// incRoots is the @INC a file at path is parsed against: Include, then
+// what psc check adds after its -I. The workspace root is not among them.
+func (s *LSPServer) incRoots(path string) ([]string, string) {
+	return incRoots(path, s.Include)
+}
+
 // analyze parses, lowers and analyses source as the document at uri. The
 // source is the editor's buffer, not the file on disk. A file: uri is
 // parsed as psc check parses the file at its path: its `use` resolves
 // against the path's directory and then @INC, read as text and never by
-// running perl (incRoots). Any other uri has no directory, and its `use`
+// running perl (incRoots), with its #! line's -I (withShebang). Any other uri has no directory, and its `use`
 // resolves nothing.
 //
 // prev is the last parse of the document that landed, or nil. With cache
@@ -153,7 +164,9 @@ func (s *LSPServer) analyze(ctx context.Context, uri string, source []byte, prev
 		// ponytail: @INC is resolved on every parse; cache it per directory
 		// if resolution shows up in a profile.
 		var roots []string
-		roots, doc.why = incRoots(path)
+		roots, doc.why = s.incRoots(path)
+		perlPath, _ := targetPerl(path)
+		roots = withShebang(source, perlPath, roots)
 		doc.dir = filepath.Dir(path)
 		sess := parse.NewSessionWithCache(cache)
 		if reuse {

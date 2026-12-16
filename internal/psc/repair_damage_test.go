@@ -223,7 +223,7 @@ func TestRepairDamageFileURIWithLocalModule(t *testing.T) {
 	t.Setenv("PERL5LIB", lib)
 	path := filepath.Join(dir, "main.pl")
 	uri := (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String()
-	roots, _ := incRoots(path)
+	roots, _ := incRoots(path, nil)
 	if !slices.Contains(roots, lib) {
 		t.Fatalf("roots %v lack the local lib", roots)
 	}

@@ -13,6 +13,7 @@ import (
 
 func newLSPCommand() *cobra.Command {
 	var strict, warnLossy, warnPossibleUndef, warnPossibleMismatch bool
+	var include []string
 
 	cmd := &cobra.Command{
 		Use:   "lsp",
@@ -21,6 +22,7 @@ func newLSPCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			server := NewLSPServer()
 			server.Options = infer.Options{Strict: strict, WarnLossyCoercion: warnLossy, WarnPossibleUndef: warnPossibleUndef, WarnPossibleMismatch: warnPossibleMismatch}
+			server.Include = include
 			tr := newTransport(cmd.InOrStdin(), cmd.OutOrStdout())
 			h := newHandler(server, tr)
 			h.exitFn = os.Exit
@@ -47,6 +49,7 @@ func newLSPCommand() *cobra.Command {
 		"report an undef from a declared call's return that the call's own arguments do not prove, left silent by default")
 	cmd.Flags().BoolVar(&warnPossibleMismatch, "warn-possible-mismatch", false,
 		"report an argument whose union type has a member that fits the parameter beside one that does not, left silent by default")
+	includeFlag(cmd, &include)
 
 	return cmd
 }

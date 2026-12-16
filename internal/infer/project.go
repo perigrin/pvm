@@ -16,15 +16,13 @@ import (
 	"tamarou.com/pvm/internal/types"
 )
 
-// ProjectIndex manages cross-file analysis for a Perl project rooted at a
-// single directory. It resolves module names to file paths, caches per-file
-// analysis results, and exposes cross-file symbol lookup.
+// ProjectIndex manages cross-file analysis for a Perl project. It resolves
+// module names to file paths through the invocation's @INC, caches
+// per-file analysis results, and exposes cross-file symbol lookup.
 type ProjectIndex struct {
-	root    string
-	libDirs []string
-	inc     []string
-	cache   map[string]*FileAnalysis
-	mu      sync.RWMutex
+	inc   []string
+	cache map[string]*FileAnalysis
+	mu    sync.RWMutex
 }
 
 // FileAnalysis holds the results of analysing a single Perl file: its
@@ -48,31 +46,29 @@ type FileAnalysis struct {
 	assigned map[string]bool
 }
 
-// NewProjectIndex creates a ProjectIndex rooted at root with the default
-// library search path of ["lib"]. Each file it analyses is parsed as psc
-// check parses it: its use statements resolve against its own directory
-// and then inc, the @INC check parses against.
-func NewProjectIndex(root string, inc ...string) *ProjectIndex {
+// NewProjectIndex creates a ProjectIndex that searches inc, the
+// invocation's @INC, and nothing else: a project's lib is searched only
+// when inc names it, as perl 5.42.0 searches it only under -Ilib. Each
+// file it analyses is parsed as psc check parses it, against inc.
+func NewProjectIndex(inc ...string) *ProjectIndex {
 	return &ProjectIndex{
-		root:    root,
-		libDirs: []string{"lib"},
-		inc:     inc,
-		cache:   make(map[string]*FileAnalysis),
+		inc:   inc,
+		cache: make(map[string]*FileAnalysis),
 	}
 }
 
-// ResolveModule converts a Perl module name (e.g. "Foo::Bar") to an absolute
-// file path by searching each entry in libDirs for a matching .pm file.
-// Returns an error if no matching file is found in any lib directory.
+// ResolveModule converts a Perl module name (e.g. "Foo::Bar") to a file
+// path by searching each @INC entry in order for a matching .pm file, as
+// perl's require does. Returns an error if no entry holds one.
 func (idx *ProjectIndex) ResolveModule(name string) (string, error) {
 	rel := strings.ReplaceAll(name, "::", string(filepath.Separator)) + ".pm"
-	for _, dir := range idx.libDirs {
-		candidate := filepath.Join(idx.root, dir, rel)
+	for _, dir := range idx.inc {
+		candidate := filepath.Join(dir, rel)
 		if _, err := os.Stat(candidate); err == nil {
 			return candidate, nil
 		}
 	}
-	return "", fmt.Errorf("module %q not found in %v", name, idx.libDirs)
+	return "", fmt.Errorf("module %q not found in %v", name, idx.inc)
 }
 
 // AnalyzeFile parses and analyses the .pm file at path, caches the result,
@@ -122,12 +118,15 @@ func (idx *ProjectIndex) LookupSymbol(pkg, name string) (Symbol, bool) {
 	return result.Symbols.Lookup(name)
 }
 
-// Prefetch walks every lib directory recursively, analyses all .pm files it
+// Prefetch walks every @INC entry recursively, analyses all .pm files it
 // finds, and populates the cache. This allows later LookupSymbol calls to
 // return cached results without any I/O.
+//
+// shortcut: given a whole invocation @INC, this parses perl's entire core
+// and site library; no production caller prefetches today. Bound it to
+// the project's own entries if one does.
 func (idx *ProjectIndex) Prefetch() {
-	for _, dir := range idx.libDirs {
-		root := filepath.Join(idx.root, dir)
+	for _, root := range idx.inc {
 		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
 				return nil

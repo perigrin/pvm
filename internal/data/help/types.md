@@ -45,6 +45,23 @@ script.pl:3:22: warning: right operand of "+": expected Num, got Str [coercion-m
 reports values whose type it could not work out, instead of accepting
 them.
 
+`psc check` finds the modules a file uses where perl would, in `@INC`:
+each `-I DIR`, in the order given, then `PERL5LIB`, then the library
+directories of the perl your project names. Like perl, it puts each
+`-I` and `PERL5LIB` directory's version and architecture
+subdirectories, where they exist, ahead of it, so `-Ilocal/lib/perl5`
+finds the compiled modules under `local/lib/perl5/<archname>`. It does
+not add your project's `lib`, any more than perl does, so name it as
+you would to perl:
+
+```
+$ psc check -Ilib -I t/lib script.pl
+```
+
+A `-I` on the file's `#!` line is added too, ahead of these, as perl
+adds it. `psc analyze`, `psc parse` and `psc lsp` take `-I` the same
+way.
+
 Three more flags widen what `psc check` reports, each silent by
 default:
 

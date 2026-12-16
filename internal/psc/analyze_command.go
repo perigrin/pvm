@@ -17,6 +17,8 @@ import (
 )
 
 func newAnalyzeCommand() *cobra.Command {
+	var include []string
+
 	cmd := &cobra.Command{
 		Use:   "analyze <file|directory>",
 		Short: "Analyze Perl files and list their dependencies",
@@ -32,7 +34,8 @@ func newAnalyzeCommand() *cobra.Command {
 
 			// Each file is parsed as psc check parses it.
 			sess := parse.NewSession()
-			roots, _ := incRoots(target)
+			roots, _ := incRoots(target, include)
+			perlPath, _ := targetPerl(target)
 
 			if info.IsDir() {
 				return filepath.WalkDir(target, func(path string, d fs.DirEntry, err error) error {
@@ -43,15 +46,16 @@ func newAnalyzeCommand() *cobra.Command {
 						return nil
 					}
 					if isPerlFile(path) {
-						return analyzeFile(w, sess, roots, path)
+						return analyzeFile(w, sess, perlPath, roots, path)
 					}
 					return nil
 				})
 			}
 
-			return analyzeFile(w, sess, roots, target)
+			return analyzeFile(w, sess, perlPath, roots, target)
 		},
 	}
+	includeFlag(cmd, &include)
 
 	return cmd
 }
@@ -62,14 +66,15 @@ func isPerlFile(path string) bool {
 	return ext == ".pl" || ext == ".pm" || ext == ".t"
 }
 
-// analyzeFile parses path against its own directory and roots, lowers it,
+// analyzeFile parses path against its #! line's -I and roots, lowers it,
 // and prints the modules its use, no and require statements name. sess
 // shares what each module says about itself across the run's files.
-func analyzeFile(w interface{ Write([]byte) (int, error) }, sess *parse.Session, roots []string, path string) error {
-	root, err := sess.ParseFileFrom(path, roots...)
+func analyzeFile(w interface{ Write([]byte) (int, error) }, sess *parse.Session, perlPath string, roots []string, path string) error {
+	source, err := parse.ReadSource(path)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
+	root := sess.ParseSourceFrom(path, source, withShebang(source, perlPath, roots)...)
 
 	deps := collectDependencies(lower.Lower(root))
 

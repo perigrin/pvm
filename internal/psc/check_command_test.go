@@ -252,7 +252,7 @@ func TestCheckCommandOnLoweredTree(t *testing.T) {
 		require.NoError(t, err)
 
 		cmd := psc.NewCommand()
-		cmd.SetArgs([]string{"check", fx})
+		cmd.SetArgs([]string{"check", "-I", loweredInc, fx})
 		var stdout, stderr strings.Builder
 		cmd.SetOut(&stdout)
 		cmd.SetErr(&stderr)
@@ -318,6 +318,12 @@ const importSource = "use My::Block;\nmy $u = undef;\nmy $x = $u + 1;\nblock 'in
 // blockModule exports block, whose prototype lets a call to it go without
 // parentheses.
 const blockModule = "package My::Block;\nour @EXPORT = qw(block);\nsub block($&) { 1 }\n1;\n"
+
+// loweredInc is the -I psc is given for internal/infer's lowered fixtures,
+// as internal/infer's golden ratchet gives it: calls/imported_block.pl uses
+// My::Block from calls/My/Block.pm, which perl 5.42.0 finds only when a -I
+// names calls.
+var loweredInc = filepath.Join("..", "infer", "testdata", "lowered", "calls")
 
 // isolatePerl leaves psc check no perl to resolve and no PERL5LIB, unless
 // the test sets one: its HOME and XDG directories are empty, and pvm's
@@ -449,7 +455,7 @@ func TestRefusalIsReported(t *testing.T) {
 
 // TestCheckGoldensUseResolvedParse holds the goldens psc check and the LSP
 // are compared with to the parse they run, isolated from the host's perl.
-// calls/imported_block.pl calls block, exported by My::Block beside it, so
+// calls/imported_block.pl calls block, exported by My::Block under -I calls, so
 // only a parse that resolves its use reaches the length(@ARGV) in block's
 // body, which perl 5.42 -w warns about: internal/infer's golden ratchet
 // matches it, check prints it, and for every fixture check prints exactly
@@ -465,11 +471,12 @@ func TestCheckGoldensUseResolvedParse(t *testing.T) {
 	fixtures, err := filepath.Glob(filepath.Join(lowered, "*", "*.pl"))
 	require.NoError(t, err)
 	s := psc.NewLSPServer()
+	s.Include = []string{loweredInc}
 	for _, fx := range fixtures {
 		source, err := os.ReadFile(fx)
 		require.NoError(t, err)
 		cmd := psc.NewCommand()
-		cmd.SetArgs([]string{"check", fx})
+		cmd.SetArgs([]string{"check", "-I", loweredInc, fx})
 		var stderr strings.Builder
 		cmd.SetOut(&strings.Builder{})
 		cmd.SetErr(&stderr)

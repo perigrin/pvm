@@ -219,6 +219,7 @@ func TestLSPDiagnosticsMatchGolden(t *testing.T) {
 	require.NotEmpty(t, fixtures)
 
 	s := psc.NewLSPServer()
+	s.Include = []string{loweredInc}
 	for _, fx := range fixtures {
 		source, err := os.ReadFile(fx)
 		require.NoError(t, err)

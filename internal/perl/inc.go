@@ -38,14 +38,34 @@ var configUnescape = strings.NewReplacer(`\\`, `\`, `\'`, `'`)
 // installs leaves them empty. `use lib` is the parser's to apply.
 func INC(perlPath, perl5lib string) []string {
 	config := readConfig(perlPath)
+	inc := expand(config, filepath.SplitList(perl5lib))
+	for _, key := range incConfigKeys {
+		if dir := config[key]; dir != "" {
+			inc = append(inc, dir)
+		}
+	}
+	return inc
+}
+
+// Expand is dirs as the perl at perlPath puts them on @INC from -I, as
+// from PERL5LIB: each preceded by its version/arch, version and arch
+// subdirectories that exist (perl 5.42.0, -Ifoo). With no perlPath, or no
+// Config.pm there, the version and arch are unknown and each dir stands
+// alone, as INC leaves each PERL5LIB entry.
+func Expand(perlPath string, dirs []string) []string {
+	return expand(readConfig(perlPath), dirs)
+}
+
+// expand is Expand under config, skipping empty dirs.
+func expand(config map[string]string, dirs []string) []string {
 	var inc []string
-	for _, dir := range filepath.SplitList(perl5lib) {
+	version, arch := config["version"], config["archname"]
+	for _, dir := range dirs {
 		if dir == "" {
 			continue
 		}
 		// perl appends each subdirectory with a slash, and does not clean
 		// the result.
-		version, arch := config["version"], config["archname"]
 		for _, sub := range []string{version + "/" + arch, version, arch} {
 			if version == "" || arch == "" {
 				break
@@ -55,11 +75,6 @@ func INC(perlPath, perl5lib string) []string {
 			}
 		}
 		inc = append(inc, dir)
-	}
-	for _, key := range incConfigKeys {
-		if dir := config[key]; dir != "" {
-			inc = append(inc, dir)
-		}
 	}
 	return inc
 }
