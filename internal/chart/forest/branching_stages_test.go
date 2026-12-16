@@ -500,3 +500,23 @@ func TestChartRefusalBranchErrorNotOvertaken(t *testing.T) {
 		t.Errorf("%q: forest %v, refusal %+v, want the match branch's recognize error", src, f != nil, ref)
 	}
 }
+
+// TestParseBranchesJoinsEachEdge: parseBranches' forest carries, for each lattice edge, its bytes (Spans) and the
+// nodes it joins (Joins), which the consumer API's view reads a node's bytes through: `$x = foo / 25 ; # /;` forked
+// as a match and as a division.
+func TestParseBranchesJoinsEachEdge(t *testing.T) {
+	tab := committedTables(t)
+	const src = "$x = foo / 25 ; # /;\n"
+	f, ref, l, _ := parseForked(t, tab, src, strings.Index(src, "foo"), lexer.ReadOperator)
+	if f == nil {
+		t.Fatalf("%q refused: %+v", src, ref)
+	}
+	if len(f.Joins) != len(l.Edges) || len(f.Spans) != len(l.Edges) {
+		t.Fatalf("%d edges, %d Joins, %d Spans", len(l.Edges), len(f.Joins), len(f.Spans))
+	}
+	for k, e := range l.Edges {
+		if f.Joins[k] != [2]int32{int32(e.From), int32(e.To)} {
+			t.Errorf("edge %d joins %d to %d, Joins says %v", k, e.From, e.To, f.Joins[k])
+		}
+	}
+}

@@ -239,7 +239,7 @@ func branchRefusal(tab *grammar.Tables, r *recognize.Recognizer, l *lex.Lattice[
 
 // parseBranches is ParseWith over l, a branching lattice of src whose edges' tokens index raw and whose branches are
 // bs: l narrowed (narrowLattice, on a copy of its edges) and recognized by r; refused as branchRefusal refuses it;
-// else its forest, Spans by edge, resolved branch by branch (resolveBranches) and its readings counted.
+// else its forest, Spans and Joins by edge, resolved branch by branch (resolveBranches) and its readings counted.
 func parseBranches(tab *grammar.Tables, r *recognize.Recognizer, l *lex.Lattice[lex.None], raw []lexer.Token, bs []Branch, src []byte, scope Scope) (*Forest, Refusal) {
 	if err := r.Err(); err != nil {
 		return nil, Refusal{Reason: err.Error()}
@@ -256,9 +256,10 @@ func parseBranches(tab *grammar.Tables, r *recognize.Recognizer, l *lex.Lattice[
 	if f == nil {
 		return nil, Refusal{Reason: "forest: a ; inserted at a fork, which Build refuses"}
 	}
-	f.Spans = make([]Span, len(nl.Edges))
+	f.Spans, f.Joins = make([]Span, len(nl.Edges)), make([][2]int32, len(nl.Edges))
 	for k, e := range nl.Edges {
 		f.Spans[k] = Span{int32(raw[e.Token.Index].Start), int32(raw[e.Token.Index].End)}
+		f.Joins[k] = [2]int32{int32(e.From), int32(e.To)}
 	}
 	if at, err := resolveBranches(tab, f, nl, bs, src, scope); err != nil {
 		return nil, Refusal{Reason: err.Error()}

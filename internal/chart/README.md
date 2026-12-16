@@ -236,6 +236,17 @@ loading. Incremental reparse does not checkpoint a branching lex.
   (`Stream.Lead`, `Stream.Tail`), so `Stream.Text` gives back the source,
   less a leading byte order mark.
   Heredoc bodies attach to their opener, in a side table (`Stream.Body`).
+  Every index a stream keeps (`Tokens`, `Stream.Features`, the trivia and
+  the heredoc bodies) counts its own tokens, and `Map` gives a token its set
+  from the classes two tokens back and one ahead in the same stream (the
+  neighbour classes: `NotNext`, the token before a `{`, `afterUse`). So a
+  branching lattice maps each branch's whole token sequence as a stream of
+  its own, never one branch's tokens beside another's neighbours: at a
+  branch point the word, the token before the fork, maps apart by the token
+  after it, and only one reading's `<<` owns a heredoc body or reads a `use
+  feature` as code (`TestLexMapNeighbourClassesPerBranch`). `BranchLattice`
+  lays each reading's own mapped and narrowed stream beside the plain lex
+  (`TestBranchLatticeHoldsEachReading`).
 - `lattice.go`: the token lattice the recognizer reads, nodes at token
   boundaries joined by tokens. Up front it is linear. A branching lattice
   has more than one edge leaving a node, and its edges are read by node,
@@ -254,14 +265,25 @@ lattice.
   derives perly.y's precedence for tables whose rules are perly.y's and
   refuses a completion bison's resolutions forbid, recording each refusal per
   parent for the forest. `NewNoPrecedence` judges nothing; `NewJudged` takes
-  an explicit precedence.
+  an explicit precedence. Where edges with different sets leave one node, the
+  lookahead a completion there is judged against is their union. No fork the
+  census's branched constructs emit has a union under which an item
+  completing at it gets two reduce verdicts (`TestLookaheadUnionAtForkSafe`,
+  and over the T1 files' forks `TestLookaheadUnionAtCorpusForksSafe`); `foo
+  Bar` alone never forks, its readings differing only in a mark `lex.Map`
+  does not map:
+  `foo {`'s union is set 1626's two terminals, which split only `indirob ::=
+  scalar`, and nothing completes that rule after a word.
 - `cache.go`: the transition cache, (set, token, lookahead) to the next set,
   valid while the origin sets it read match.
 - `leo.go`, `leo_memo.go`, `leodisagree.go`: Leo memos complete a right
   recursion in one step; `Options.NoLeo` turns them off, and `LeoDisagree`
   compares the two.
 - `slipper.go`: the `;` toke.c inserts before a `}` and at end of input,
-  scanned zero-width beside a node's set, never in it.
+  scanned zero-width beside a node's set, never in it. An inserted `;` is
+  followed only by its `}`: where a `}` edge and another leave one node, the
+  `;` is scanned for the `}` edge alone, and the other edge scans from the
+  node's own set (`TestSlipperSemicolonOnBranchingLattice`).
 - `expected.go`: `Expected(pos)`, the terminals a node's set expects next.
 - `narrow.go`: ids for the narrowed terminal sets the committed tables lack,
   from `NarrowedBase` up.
@@ -307,7 +329,8 @@ The shared packed forest and everything after recognition.
   read a branch through the forest's projection onto it, the derivations
   whose leaves are all its edges, as they read a linear forest, so a
   branch's token k is its own and never another branch's. On a branching
-  lattice `Spans` is by edge too: edge k's leaf spans `Spans[k]`.
+  lattice `Spans` is by edge too: edge k's leaf spans `Spans[k]`, and
+  `Forest.Joins[k]` is the two nodes edge k joins.
   `ChartRefusal` reads each branch as its own linear run: a file one branch
   parses is accepted, and one every branch refuses is refused at the byte
   where the branch that read furthest died, its reason that branch's.
@@ -366,7 +389,10 @@ with at most one reading per node, and outlives its forest. A
 node gives its symbol and its readings' rules by their names in the committed
 grammar, its byte span, an identity that survives an edit elsewhere in the
 source, and its marks. Lattice nodes, Earley items, `Alt`s and rule-position
-nodes stay behind it. `TestNoConsumerImportsChartInternals` holds every
+nodes stay behind it: over a branching lattice's forest a node's span is
+read through the edges its first and last tokens are (`Forest.Joins`), and
+every branch's readings show through `Node` (`TestSPPFViewOnBranchingLattice`).
+`TestNoConsumerImportsChartInternals` holds every
 package outside `internal/chart` off importing `forest/`, `recognize/` and
 `lex/`; it checks import paths only, not what another chart package
 re-exports.
@@ -751,7 +777,10 @@ perl and prints the contract lines (below). `compare.go` holds the contract
 and the regression rules; `verdicts.go`, `population.go`, `oracle.go`,
 `leo.go`, `lex.go`, `tdt.go` and `speed.go` measure the keys; `perlgit.go`
 reads the perl.git `t/` corpus; `scope.go` builds the chart's scope from its
-loader, the one builder its verdicts and its grading share.
+loader, the one builder its verdicts and its grading share. `tdt.go` aligns
+perl's `-DT` pairs with the lexer's plain lex, mapped whole, which is one path
+of a branching lattice and which branching leaves as it is
+(`TestTDTAlignmentOnBranchingLattice`).
 
 ### `cmd/g7/`
 
@@ -909,7 +938,13 @@ which is exact because each of the four begins with its own left-hand side.
 recognizer rests on: `prectab.Feasible`'s counters read 0 on `perly.y`, and no
 input reaches set 1626 (`{HASHBRACK PERLY_BRACE_OPEN}`) after a completed
 `indirob ::= scalar` (`cmd/ratchet/testdata/set1626-inputs.txt` holds the
-constructed inputs).
+constructed inputs), on linear lattices and on branching ones. At a fork the
+lookahead is the union of the sets leaving the node, and a branched `{`'s
+union is set 1626's terminals: the plain lex's set 1626 beside the block
+reading's `{PERLY_BRACE_OPEN}`. `TestSet1626UnreachedOnBranchingLattices`
+observes every T1 file with a branch point, the constructed inputs and
+branched `{`s, and `make chart-precedence-reference` every perl.git file with
+one. Reaching set 1626 is a design §7 stop that goes to perigrin.
 
 ## The generated tables
 
@@ -1260,6 +1295,22 @@ the counts, branch lengths, nesting, unrejoined branches and cost; and
 `points/`, one file per corpus listing each point with perl's segmentation
 beside it.
 
+Every declaration in `internal/chart` that reads a stream, a lattice or a
+forest's spans as linear (it names `*lex.Stream`, calls `lex.Linear`, calls or
+holds a `lex` function that makes a stream, indexes, slices, ranges over or
+takes `len` of `.Tokens`, indexes `.Raw`, indexes by a node's `.From` or
+`.To`, or reads `.Spans`) is listed in
+`testdata/branching/linear-readers.txt` with the test that pins it on a
+branching lattice, or `unreachable:` and why no branching lattice reaches it.
+`TestLinearReadersListed` holds the list to the code both ways: a reader not
+listed, a listed one that no longer reads linearly, and a named test that does
+not exist each fail it. The scan finds where a stream or a position enters a
+declaration, not every declaration it is passed on to. A reader no branching
+lattice reaches only because `forest.Parse` lexes linearly is marked
+`unreachable(linear-parse):`, and `TestLinearParseReasonsWhileParseLinear`
+fails on any such line once anything in `forest` outside its tests calls
+`parseBranches`.
+
 ## The lexer lists
 
 Two lists name the files a lexer defect takes out of the refusal counts:
@@ -1328,7 +1379,7 @@ Under `testdata/`:
   and the timing of `cmd/g7/`: its module, closure rule and timings
   (`testdata/m1a/g7-module.txt`, `testdata/m1a/g7-closure.pl`,
   `testdata/m1a/g7-timings.txt`).
-- `branching/`: the branch-point census (above).
+- `branching/`: the branch-point census and the linear-readers list (above).
 - `criteria-lint/`: the criteria lint's fixtures.
 - `defect-yield/`, `defect-yield.txt`: Perl sources recorded by filed parser
   defects, one file each, and the list indexing them.

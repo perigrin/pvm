@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"tamarou.com/pvm/internal/chart"
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/lexer"
@@ -528,5 +529,54 @@ func TestAbsenceAdmitsMapsWhereStateChanges(t *testing.T) {
 	got, want := f.admits(c, tt), mapAdmits(f.src, f.raw, tt)
 	if len(want) != 2 || !slices.Equal(got, want) {
 		t.Errorf("admits %v, Map admits %v; want both [6 11]", got, want)
+	}
+}
+
+// TestTDTAlignmentOnBranchingLattice: tdt-mismatch aligns perl's -DT pairs, perl's one segmentation, with the tokens
+// the tdt keys read, lex.Tokenize's mapped as a whole file (termSets), by byte span. On a branching lattice that
+// sequence is the plain lex, one path of it: every branch point's readings lie beside it and change none of its
+// tokens or sets, so the alignment reads what it read before branching, and a reading perl took where the plain lex
+// did not stays unaligned (tdt-unaligned-unlisted), as it is today. Over every T1 file with a branch point and
+// branchedBraces: the tdt's tokens are the census's plain lex, and their sets a path through the branched lattice from
+// its first node to its last.
+func TestTDTAlignmentOnBranchingLattice(t *testing.T) {
+	t.Chdir("../../../..")
+	tab := committedTables(t)
+	srcs := map[string][]byte{}
+	for _, name := range pointFiles(t, "t1") {
+		b, err := os.ReadFile(filepath.Join(t1Dir(), name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		srcs["T1/"+name] = b
+	}
+	for _, b := range branchedBraces {
+		srcs[b] = []byte(b)
+	}
+	for name, src := range srcs {
+		f := chart.CensusFile(name, src)
+		raw := lex.Tokenize(src)
+		if len(f.Points) == 0 || !slices.EqualFunc(raw, f.Plain, func(a, b lexer.Token) bool { return a.Kind == b.Kind && a.Start == b.Start && a.End == b.End }) {
+			t.Errorf("%s: %d points; the tdt's tokens are the plain lex: %v", name, len(f.Points), len(raw) == len(f.Plain))
+			continue
+		}
+		s, _ := lex.Map(src, raw, tab.Tokens)
+		sets := termSets(s)
+		_, br := chart.BranchLattice(tab, lex.Linear, f.Source, f)
+		node := 0
+		for _, tk := range s.Tokens {
+			r := s.Raw[tk.Index]
+			k := slices.IndexFunc(br.Edges, func(e lex.Edge) bool {
+				return e.From == node && e.Token.TerminalSet == sets[r.Start] && br.Nodes[e.To].Offset == r.End
+			})
+			if k < 0 {
+				t.Errorf("%s: the tdt's token at byte %d, set %d, leaves node %d by no edge of the branched lattice", name, r.Start, sets[r.Start], node)
+				break
+			}
+			node = br.Edges[k].To
+		}
+		if node != len(br.Nodes)-1 {
+			t.Errorf("%s: the tdt's tokens end at node %d of %d", name, node, len(br.Nodes))
+		}
 	}
 }

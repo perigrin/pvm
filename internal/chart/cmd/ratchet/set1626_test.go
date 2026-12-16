@@ -1,5 +1,5 @@
 // ABOUTME: The set-1626 observer (design §3, §5): no input's token carrying {HASHBRACK, PERLY_BRACE_OPEN} follows a completed indirob ::= scalar.
-// ABOUTME: Over the in-tree corpus and testdata/set1626-inputs.txt here; perl.git's half is in precedence_perlgit_test.go.
+// ABOUTME: Over the in-tree corpus and set1626-inputs.txt, linear and branched; perl.git's half is in precedence_perlgit_test.go.
 
 package main
 
@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"tamarou.com/pvm/internal/chart"
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/recognize"
@@ -197,4 +198,151 @@ func setText(tab *grammar.Tables, set []int) string {
 		names[i] = tab.Symbols[x].Name
 	}
 	return strings.Join(names, " ")
+}
+
+// branchCount is what a pairObserver saw on a branching lattice: the nodes where edges of different sets leave, those
+// whose union holds every terminal of its set (a branched {), the nodes whose set holds its rule completed, and of
+// those the ones whose lookahead, the union, holds every terminal of its set, which reach it.
+type branchCount struct{ forks, union, completions, reaching int }
+
+// observeLattice recognizes l, a lattice whose node k's lookahead is the union of the sets of the edges leaving it
+// (recognize's Recognizer.lookahead), and returns what it holds.
+func (o *pairObserver) observeLattice(l *lex.Lattice[lex.None]) (branchCount, error) {
+	var n branchCount
+	c, err := recognize.Recognize(o.r, l)
+	if err != nil {
+		return n, err
+	}
+	out := make([][]int, len(l.Nodes))
+	for _, e := range l.Edges {
+		if !slices.Contains(out[e.From], e.Token.TerminalSet) {
+			out[e.From] = append(out[e.From], e.Token.TerminalSet)
+		}
+	}
+	members := o.tab.TerminalSets[o.set]
+	holds := func(sets []int) bool {
+		return !slices.ContainsFunc(members, func(x int) bool {
+			return !slices.ContainsFunc(sets, func(s int) bool { return slices.Contains(c.Terminals(s), x) })
+		})
+	}
+	completed := func(it recognize.Item) bool { return slices.Contains(o.tab.States[it.State].Reduces, o.rule) }
+	for k, sets := range out {
+		union := holds(sets)
+		if len(sets) > 1 {
+			n.forks++
+			if union {
+				n.union++
+			}
+		}
+		if k < len(c.Sets) && c.Sets[k] != nil && slices.ContainsFunc(c.Sets[k].Items(), completed) {
+			n.completions++
+			if union {
+				n.reaching++
+			}
+		}
+	}
+	return n, nil
+}
+
+// observeBranched is observeLattice over src's lattice with every branch point's readings beside the plain lex
+// (chart.BranchLattice, un-narrowed as observe's lattice is), and how many points src has.
+func (o *pairObserver) observeBranched(name string, src []byte) (branchCount, int, error) {
+	f := chart.CensusFile(name, src)
+	_, br := chart.BranchLattice(o.tab, lex.Linear, f.Source, f)
+	n, err := o.observeLattice(br)
+	return n, len(f.Points), err
+}
+
+// branchedBraces are inputs whose user word before a { is a branch point, its { a block on one reading and a hash on
+// another, after a completed indirob ::= scalar where the grammar has one: the branched { of A13.
+var branchedBraces = []string{
+	"print $fh foo { a => 1 };",
+	"print {$fh} foo { a => 1 };",
+	"my $x = $$r; foo { a => 1 };",
+	"exec $prog foo { a => 1 } if 0;",
+	"my @s = sort $by foo { a => 1 };",
+	"print $Foo::fh foo { a => 1 };",
+	"foo { a => 1 }; bar { b => 2 };",
+}
+
+// pointFiles is the files a corpus's points file (testdata/branching/points/<corpus>.txt) lists, each once: the
+// files with a branch point. Every other file's branched lattice is its linear one.
+func pointFiles(t *testing.T, corpus string) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("internal", "chart", "testdata", "branching", "points", corpus+".txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if name, _, _ := strings.Cut(l, "\t"); !strings.HasPrefix(l, "#") && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// TestSet1626UnreachedOnBranchingLattices: TestSet1626NeverReachedCorpus's claim on branching lattices (A13). At a
+// fork the recognizer's lookahead is the union of the sets leaving the node, and a branched {'s union is set 1626's
+// terminals, so the claim is that no node holding a
+// completed indirob ::= scalar has a union holding both. Observed over every T1 file with a branch point (the census's
+// points/t1.txt; a file with none has its linear lattice, which TestSet1626NeverReachedCorpus observes), every
+// constructed input and branchedBraces, each with its points read every way. Every branched {'s fork has a union
+// holding set 1626 (the plain lex's set 1626 beside the block reading's {PERLY_BRACE_OPEN}), and the observer counts:
+// a lattice whose { after `print $fh` is PERLY_BRACE_OPEN on one edge and HASHBRACK on another reaches it. Reaching it is a design §7 stop.
+func TestSet1626UnreachedOnBranchingLattices(t *testing.T) {
+	t.Chdir("../../../..")
+	o := newPairObserver(t, committedTables(t), "indirob ::= scalar", "HASHBRACK", "PERLY_BRACE_OPEN")
+	var total branchCount
+	add := func(n branchCount) {
+		total.forks, total.union, total.completions, total.reaching = total.forks+n.forks, total.union+n.union,
+			total.completions+n.completions, total.reaching+n.reaching
+	}
+	files := pointFiles(t, "t1")
+	for _, name := range files {
+		src, err := os.ReadFile(filepath.Join(t1Dir(), name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, points, err := o.observeBranched(name, src)
+		if err != nil || points == 0 {
+			t.Fatalf("T1/%s: %d points, %v", name, points, err)
+		}
+		add(n)
+	}
+	ins := constructedInputs(t)
+	for _, b := range branchedBraces {
+		ins = append(ins, constructedInput{name: "branched: " + b, src: []byte(b)})
+	}
+	for _, in := range ins {
+		n, points, err := o.observeBranched(in.name, in.src)
+		if err != nil {
+			t.Fatalf("%s: %v", in.name, err)
+		}
+		t.Logf("%q: points %d forks %d holding set 1626 %d completions %d reaching %d", in.name, points, n.forks, n.union,
+			n.completions, n.reaching)
+		if strings.HasPrefix(in.name, "branched: ") && n.union == 0 {
+			t.Errorf("%q: no fork's union holds set 1626", in.name)
+		}
+		add(n)
+	}
+	t.Logf("T1 point files: %d inputs: %d forks: %d whose union holds set 1626: %d completions: %d reaching set 1626: %d",
+		len(files), len(ins), total.forks, total.union, total.completions, total.reaching)
+	if len(files) == 0 || total.union == 0 || total.completions == 0 {
+		t.Errorf("observed nothing: %d files, %d forks whose union holds set 1626, %d completions", len(files), total.union, total.completions)
+	}
+	if total.reaching != 0 {
+		t.Errorf("set 1626 reached %d times after indirob ::= scalar on a branching lattice: a design §7 stop", total.reaching)
+	}
+
+	// The control: `print $fh { a => 1 };`, its { also read as HASHBRACK on an edge of its own.
+	const src = "print $fh { a => 1 };"
+	s, _ := lex.Lex([]byte(src), o.tab.Tokens)
+	l := lex.Linear(s)
+	e := l.Edges[slices.IndexFunc(l.Edges, func(e lex.Edge) bool { return s.Raw[e.Token.Index].Start == strings.Index(src, "{") })]
+	e.Token.TerminalSet = recognize.SetID(o.tab, []int{slices.IndexFunc(o.tab.Symbols, func(x grammar.TableSymbol) bool { return x.Name == "HASHBRACK" })})
+	l.Edges = append(l.Edges, e)
+	if n, err := o.observeLattice(l); err != nil || n.union != 1 || n.reaching != 1 {
+		t.Errorf("the control %q split at its {: %+v, %v; want one fork holding set 1626, reached", src, n, err)
+	}
 }

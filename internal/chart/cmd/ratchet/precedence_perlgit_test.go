@@ -6,6 +6,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -76,7 +77,8 @@ func TestPrecedencePerlGitMatchesReference(t *testing.T) {
 }
 
 // TestSet1626NeverReachedPerlGit: TestSet1626NeverReachedCorpus's observation over every perl.git t/ file, loaded as
-// the ratchet loads it. A missing perl.git fails, and so does one that observes no completion of the rule.
+// the ratchet loads it, and TestSet1626UnreachedOnBranchingLattices's over every one with a branch point. A missing
+// perl.git fails, and so does one that observes no completion of the rule.
 func TestSet1626NeverReachedPerlGit(t *testing.T) {
 	t.Chdir("../../../..")
 	srcs := map[string][]byte{}
@@ -97,6 +99,28 @@ func TestSet1626NeverReachedPerlGit(t *testing.T) {
 	}
 	if o.reaching != 0 {
 		t.Errorf("set 1626 reached %d times after indirob ::= scalar: a design §7 stop", o.reaching)
+	}
+	// On branching lattices too (TestSet1626UnreachedOnBranchingLattices): every perl.git file with a branch point.
+	var b branchCount
+	names := pointFiles(t, "perlgit")
+	for _, name := range names {
+		src, err := os.ReadFile(filepath.Join(perl5Root(), "t", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, points, err := o.observeBranched(name, src)
+		if err != nil || points == 0 {
+			t.Fatalf("perlgit/%s: %d points, %v", name, points, err)
+		}
+		b.forks, b.union, b.completions, b.reaching = b.forks+n.forks, b.union+n.union, b.completions+n.completions, b.reaching+n.reaching
+	}
+	t.Logf("perlgit point files: %d forks: %d whose union holds set 1626: %d completions: %d reaching set 1626: %d",
+		len(names), b.forks, b.union, b.completions, b.reaching)
+	if len(names) == 0 || b.forks == 0 || b.completions == 0 {
+		t.Errorf("observed no branching lattice: %d files, %d forks, %d completions", len(names), b.forks, b.completions)
+	}
+	if b.reaching != 0 {
+		t.Errorf("set 1626 reached %d times after indirob ::= scalar on a branching lattice: a design §7 stop", b.reaching)
 	}
 }
 

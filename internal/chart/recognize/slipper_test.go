@@ -353,3 +353,29 @@ func TestSlippedCacheServedNodesKeepClosure(t *testing.T) {
 	}
 	t.Logf("%d inserted-; nodes before a cache-served node", served)
 }
+
+// TestSlipperSemicolonOnBranchingLattice: an inserted ; is followed only by its }, on a branching lattice too: after
+// `{ X` one branch reads `}` and the other `Y }`, where `X ; Y` is a statement. The ; is inserted at the fork for the
+// } edge alone: the Y edge scans from the node's own set, which awaits a ; and no Y, so its branch dies there as
+// `{ X Y }` dies read linear, and the lattice is accepted by the } branch. Under every Options combination.
+func TestSlipperSemicolonOnBranchingLattice(t *testing.T) {
+	tab := toyTables(t, slip.Replace("Prog ::= Seq"), "Seq ::= Stmt Seq |", slip.Replace("Stmt ::= X ; | X ; Y | { Seq }"))
+	l := toyLinear([]int{0, 1, 2, 3, 4},
+		toyEdge(tab, 0, 1, "PERLY_BRACE_OPEN"), toyEdge(tab, 1, 2, "X"),
+		toyEdge(tab, 2, 4, "PERLY_BRACE_CLOSE"), toyEdge(tab, 2, 3, "Y"), toyEdge(tab, 3, 4, "PERLY_BRACE_CLOSE"))
+	for _, opts := range optionCombos {
+		c := mustRecognize(t, New(tab, opts), l)
+		if !c.Accepted() || !slices.Equal(c.Inserted(), []int{2}) {
+			t.Errorf("%+v: accepted %v, ; inserted at %v; want accepted, with a ; at the fork, node 2", opts, c.Accepted(), c.Inserted())
+		}
+		if s := c.Sets[3]; s != nil && len(s.Items()) > 0 {
+			t.Errorf("%+v: the Y branch holds %d items after its Y: the ; inserted before } carried it on", opts, len(s.Items()))
+		}
+		if run(t, New(tab, opts), slip.Replace("{ X Y }")).Accepted() {
+			t.Errorf("%+v: `{ X Y }` read linear accepted", opts)
+		}
+		if !run(t, New(tab, opts), slip.Replace("{ X ; Y }")).Accepted() {
+			t.Errorf("%+v: `{ X ; Y }` read linear refused", opts)
+		}
+	}
+}
