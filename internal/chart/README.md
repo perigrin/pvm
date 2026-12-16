@@ -964,6 +964,21 @@ check-added-large-files limit.
 Which files perl accepts is read from the committed labels, never by running
 perl.
 
+The ratchet's corpus roots are each corpus's invocation `@INC` as perl had it
+when the labels and oracle facts were recorded (`offline/label.sh`,
+`offline/oracle-facts.sh`, the pinned perl 5.45.0 at 94e50866), in perl's
+order, and the chart's loader searches nothing else: no `-I`; then
+`PERL5LIB` as each facts file's header names it, `testdata/guacamole/stubs`
+for in-tree files (against the repository root, their working directory) and
+nothing for T1 or perl.git `t/`; then that perl's default, its built-in
+directories, which the loader does not know (perigrin, 2026-12-14: "We
+shouldn't depend on Perl being installed … but should replicate it's
+behavior"), so a module missed there is a loader gap until a file replaces
+`@INC`. Neither a file's own directory nor a project `lib` is a root. A
+corpus whose recording invocation the ratchet does not know fails it, naming
+the corpus. Recursive descent keeps its own search, the file's directory then
+the directories `internal/parse/cmd/subject` resolves.
+
 ## Running it
 
 | Command | What it does |
