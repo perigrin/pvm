@@ -399,7 +399,9 @@ func TestRefusedModulesListed(t *testing.T) {
 // TestRebasedSitesListed: every site the bar loses over the three oracle corpora is on exactly one of
 // rebased-sites.txt and accepted-lost-sites.txt (lostListed), each with its RD-scope bucket, exact; a re-based one with
 // a cause the tree holds, a run-time require at or before it (checkRebased). An accepted site no longer lost fails,
-// where its file was graded from the pinned tree: perl.git's only when PERL5_CORPUS passes perlGit's pin check.
+// where its file was graded from the pinned tree. Only an absent perl5 tree (CI's matrix fetches none) leaves perl.git's
+// entries unheld; a tree present but not clean or not at the pin fails (perlGit's check), and with the pin held every
+// entry and lost site must have been graded, and at least one judged while either list has entries.
 func TestRebasedSitesListed(t *testing.T) {
 	g, _ := corpusGrading(t)
 	lists, err := readBarLists(filepath.Join(testdata, "m1a"))
@@ -410,9 +412,12 @@ func TestRebasedSitesListed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, pinErr := perlGit(perl5Root(), map[string][]byte{})
-	if pinErr != nil {
-		t.Logf("perl.git's entries are not held: %v", pinErr)
+	perlGitHeld := true
+	if fi, err := os.Stat(perl5Root()); err != nil || !fi.IsDir() {
+		perlGitHeld = false
+		t.Logf("no perl5 tree at %s, so perl.git's entries are not held; set PERL5_CORPUS to hold them", perl5Root())
+	} else if _, err := perlGit(perl5Root(), map[string][]byte{}); err != nil {
+		t.Fatalf("%v: perl.git's entries are held only against the pinned tree", err)
 	}
 	corpora := mustCorpora(t)
 	graded := func(key string) bool {
@@ -420,7 +425,7 @@ func TestRebasedSitesListed(t *testing.T) {
 		if strings.HasPrefix(key, "T1/") {
 			name = "T1"
 		} else if strings.HasPrefix(key, "perlgit/") {
-			if pinErr != nil {
+			if !perlGitHeld {
 				return false
 			}
 			name = "perl.git"
@@ -445,6 +450,30 @@ func TestRebasedSitesListed(t *testing.T) {
 	}
 	for _, e := range lostListed(lost, lists.Rebased, accepted, graded) {
 		t.Error(e)
+	}
+	// Only an absent perl.git may go unjudged: anything else not graded would pass by skipping.
+	keys := []string{}
+	for _, e := range lists.Rebased {
+		keys = append(keys, siteKey(e.Site))
+	}
+	for _, e := range accepted {
+		keys = append(keys, siteKey(e.Site))
+	}
+	listed := len(keys)
+	for _, s := range lost {
+		keys = append(keys, s.Key)
+	}
+	judged := 0
+	for _, k := range keys {
+		switch {
+		case graded(k):
+			judged++
+		case !strings.HasPrefix(k, "perlgit/") || perlGitHeld:
+			t.Errorf("%s was not graded in this run, so its entries and sites were not judged", k)
+		}
+	}
+	if perlGitHeld && listed > 0 && judged == 0 {
+		t.Errorf("the lists hold %d entries and none was judged", listed)
 	}
 }
 
