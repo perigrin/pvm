@@ -87,7 +87,10 @@ The chart's grammar and its LR(0) tables.
 - `input.go`, `lr0.go`, `first.go`, `expect.go`, `leo.go`: the generator's
   input types, the LR(0) automaton with nullable closure, FIRST and FOLLOW,
   each state's expected terminals and static Leo eligibility.
-- `tokens.go`: compiles the token classes into a sparse table. A token's key
+- `tokens.go`: compiles the token classes into a sparse table. `isa` and
+  `say` with the `MaybeFeature` prefix (`MaybeWords`) admit their own classes
+  and a plain word's, so `chart/lex` gives them both readings where their
+  feature is maybe. A token's key
   (its kind, text, flags, prefix, and the classes of the two tokens before it
   and the one after) yields a terminal-set id in constant time, without
   allocating and without a regexp.
@@ -118,8 +121,25 @@ The chart's token layer over `internal/lexer`.
 - `lex.go`: `Lex`, `Map` (over tokens the caller already has) and `MapTyped`
   (over `.tpm` tokens). Every token gets a set; one no class admits gets set
   0, the empty set, and `Lex` also returns the byte of the first such token,
-  or -1. `Map` tracks one bit of scope itself, the `isa` feature, since toke.c
-  reads `isa` as a keyword only where the feature is on. `Lex` drops a
+  or -1. `Map` tracks the features in force itself (`Stream.FeaturesAt`):
+  `isa`, `signatures`, `try`, `defer`, `class`, `state`, `switch`,
+  `current_sub`, `fc`, `evalbytes`, `keyword_any`, `keyword_all`,
+  `indirect`, `bareword_filehandles`, `say`, `smartmatch` and
+  `apostrophe_as_package_separator`, and the `utf8` pragma, each on, off or
+  maybe. A file starts with perl 5.42.0's default bundle on (`indirect`,
+  `bareword_filehandles`, `smartmatch`, `apostrophe_as_package_separator`).
+  A `use` or `no` of `feature` or `experimental` with quoted names, `use
+  VERSION` and `use utf8` or `no utf8` set what they name, to the end of the
+  enclosing block. A hint the lexer cannot read (a `use` of a module that is
+  no quiet pragma, a `BEGIN` block) marks every one of them maybe, whichever
+  way it was: "maybe" runs both ways, since an import may turn a feature off
+  as well as on. A maybe feature is neither on nor off (`On` and `Maybe` never
+  share a bit), and every `FeaturesAt` reader reads it so. While a feature
+  is maybe, `Map` emits both readings of each token it decides by that
+  feature: `isa` and `say` take the `MaybeFeature` prefix, under which the
+  token table gives them their keyword's classes and a plain word's; and a
+  `class` statement makes its package's stash for a typed `my`, as it does
+  with the feature on. `resolve` settles each maybe. `Lex` drops a
   UTF-8 byte order mark at byte 0 before lexing, as perl 5.42.0's toke.c
   does, and nothing else follows from it: `use utf8` stays off. `Tokenize`
   is that drop over the production lexer's tokens, and `lexer.Tokenize`
