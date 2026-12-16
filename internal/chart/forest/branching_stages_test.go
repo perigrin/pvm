@@ -151,7 +151,8 @@ func branchAloneUnresolved(tab *grammar.Tables, b Branch, src string) (*Forest, 
 // resolve keeps every reading of: read as a division, one branch declares foo and comments the rest out; read as a
 // match, the other holds the declaration inside its pattern and goes on to `foo $y`, where foo is undeclared, so
 // toke.c reads `$y->foo` and resolve keeps the method's readings. Were the declaration to leak, foo would be a
-// declared sub's call there and the method's readings dropped.
+// declared sub's call there and the method's readings dropped. On 5.42.0, `foo $y;` deparses to `$y->foo;` and `sub
+// foo; foo $y;` to `foo($y);`.
 func TestResolveBranchDeclarationDoesNotLeak(t *testing.T) {
 	tab := committedTables(t)
 	const src = "Foo::bar / 1; sub foo; # / ; foo $y;\n"
@@ -348,5 +349,81 @@ func TestReadingsCountSharedSpanNotDoubled(t *testing.T) {
 	}
 	if f.Readings != want {
 		t.Errorf("%q: readings %+v, want %+v: the shared statements once", src, f.Readings, want)
+	}
+}
+
+// TestSubjectFactsBranchingLattice: SubjectFacts reads each branch's facts: `$x = Foo::foo / 25 ; $l = <STDIN>; # /;`
+// read as a division holds a readline site the match's pattern hides, so the site is the division branch's alone and
+// Unresolved, and `$m = <STDIN>;` after the rejoin is every branch's and decided.
+func TestSubjectFactsBranchingLattice(t *testing.T) {
+	tab := committedTables(t)
+	const src = "$x = Foo::foo / 25 ; $l = <STDIN>; # /;\n$m = <STDIN>;\n"
+	f, ref, l, bs := parseForked(t, tab, src, strings.Index(src, "Foo::foo"), lexer.ReadOperator)
+	if f == nil {
+		t.Fatalf("%q refused: %+v", src, ref)
+	}
+	facts := branchFacts(tab, f, l, bs, []byte(src), "t.pl", Scope{})
+	var reads []string
+	for _, cs := range facts.CallSites {
+		if cs.Kind == "readline" {
+			reads = append(reads, fmt.Sprintf("%d %s", cs.Line, map[bool]string{true: "unresolved", false: "decided"}[cs.Unresolved]))
+		}
+	}
+	if want := []string{"1 unresolved", "2 decided"}; !slices.Equal(reads, want) {
+		t.Errorf("%q: readline sites %q, want %q", src, reads, want)
+	}
+}
+
+// TestSubjectFactsPositionsAfterUnequalBranch: a branch of more tokens than its sibling moves no site after it: `print
+// Foo::foo <<EOF;` read as a heredoc and as a shift, whose `1; EOF ;` are more tokens, then `$l = <STDIN>;` on both,
+// whose site is one, decided, at the byte <STDIN> starts at.
+func TestSubjectFactsPositionsAfterUnequalBranch(t *testing.T) {
+	tab := committedTables(t)
+	const src = "print Foo::foo <<EOF;\n1;\nEOF\n;$l = <STDIN>;\n"
+	f, ref, l, bs := parseForked(t, tab, src, strings.Index(src, "Foo::foo"), lexer.ReadOperator)
+	if f == nil {
+		t.Fatalf("%q refused: %+v", src, ref)
+	}
+	at := strings.Index(src, "<STDIN>")
+	if a, b := tokenAt(bs[0], at), tokenAt(bs[1], at); a < 0 || b < 0 || a == b {
+		t.Fatalf("%q: <STDIN> is token %d on one branch and %d on the other, want both, unequal", src, a, b)
+	}
+	_, sites, _, ok := branchSites(tab, f, l, bs, []byte(src), "t.pl", Scope{})
+	if !ok {
+		t.Fatalf("%q: no sites", src)
+	}
+	var reads []factSite
+	for _, st := range sites {
+		if st.Kind == "readline" {
+			reads = append(reads, st)
+		}
+	}
+	if len(reads) != 1 || reads[0].Byte != at || reads[0].Unresolved || reads[0].Line != 4 {
+		t.Errorf("%q: readline sites %+v, want one, decided, at byte %d on line 4", src, reads, at)
+	}
+}
+
+// TestSubjectFactsPositionsAreBytesOnLinear: on a linear lattice every site stands at the byte Parse's Spans give its
+// token, never at the token's index: after a comment long enough that no index is a span's start, each site's byte
+// starts a span, and a call's starts its name.
+func TestSubjectFactsPositionsAreBytesOnLinear(t *testing.T) {
+	tab := committedTables(t)
+	const src = "# a comment long enough to move every byte past every token index\nsub f (\\@) {}\nmy $l = <STDIN>; f(@x); f @y; my $r = \\@x;\n"
+	f, s, ref := parseStream(tab, recognize.New(tab, recognize.Options{}), []byte(src), Scope{})
+	if f == nil {
+		t.Fatalf("%q refused: %+v", src, ref)
+	}
+	_, sites, _, ok := subjectSites(tab, f, s, []byte(src), "t.pl", Scope{})
+	if !ok || len(sites) < 3 {
+		t.Fatalf("%q: sites %+v, want a readline, calls and a reference", src, sites)
+	}
+	for _, st := range sites {
+		k := slices.IndexFunc(f.Spans, func(sp Span) bool { return int(sp.Start) == st.Byte })
+		switch {
+		case k < 0 || k == st.Byte:
+			t.Errorf("%q: site %+v stands at byte %d, which starts no span or is its token's index", src, st, st.Byte)
+		case st.Name != "" && !strings.HasPrefix(src[st.Byte:], st.Name):
+			t.Errorf("%q: call site %+v at byte %d, which is %q", src, st, st.Byte, src[st.Byte:f.Spans[k].End])
+		}
 	}
 }

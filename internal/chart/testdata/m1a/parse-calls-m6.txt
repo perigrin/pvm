@@ -23,8 +23,8 @@ cmd/ratchet/scope.go	rdScope	Node	builds the chart's scope from RD's tree for ch
 cmd/ratchet/verdicts.go	chartInputs	DirLoader	RD's directory loader as the RD verdict's search; RD comparison
 cmd/ratchet/verdicts.go	chartInputs	Node	RD's tree for the RD verdict column; RD comparison
 cmd/ratchet/verdicts.go	chartInputs	ParseWithLoader	RD's parser with its loader, the RD verdict; RD comparison
-forest/facts.go	SubjectFacts	InterpolatesCode	decides whether a quote or heredoc body interpolates code; a non-parser helper (D14) to move at M6
-forest/facts.go	SubjectFacts	PerlLines	the oracle's line numbering (own-file lines); a non-parser helper to move out of internal/parse at M6
+forest/facts.go	subjectSites	InterpolatesCode	decides whether a quote or heredoc body interpolates code; a non-parser helper (D14) to move at M6
+forest/facts.go	subjectSites	PerlLines	the oracle's line numbering (own-file lines); a non-parser helper to move out of internal/parse at M6
 forest/facts.go	subjectFacts.leafSite	IsReadlineTerm	decides whether a Readline token is a readline term; a non-parser helper (D14) to move at M6
 lex/lex.go	prefix	IsReadlineTerm	the same readline-term decision in the thin lex; a non-parser helper (D14) to move at M6
 load/begin.go	File.LoadINC	DeclarationFile	the embedded .tpm file for a module; M1a-permitted loader call, the accessor moves at M6
