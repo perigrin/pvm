@@ -16,6 +16,7 @@ import (
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/chart/recognize"
 )
 
@@ -149,7 +150,7 @@ func TestRatchetVerdictIsPipeline(t *testing.T) {
 		}
 		srcs[name] = []byte(text)
 	}
-	dirs := func(string) []string { return []string{dir} }
+	dirs := func(string) ([]string, load.INC) { return []string{dir}, load.INC{Include: []string{dir}} }
 	tab := committedTables(t)
 	in := chartInputs(tab, srcs, nil, nil, dirs)
 	for p, want := range map[string][2]bool{"prec.pl": {false, false}, "scope.pl": {true, false}, "word.pl": {true, true}, "imports.pl": {true, true}} {

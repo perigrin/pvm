@@ -13,12 +13,11 @@ import (
 	"tamarou.com/pvm/internal/parse"
 )
 
-// chartScope is the chart's own scope for src (M1a §5.5, K10): the loader over it, searching dirs in order from the
-// working directory cwd, each declaration and library operator from its position, in its package, as load gives them,
+// chartScope is the chart's own scope for src (M1a §5.5, K10): the loader over it, on the invocation's @INC inc, each declaration and library operator from its position, in its package, as load gives them,
 // and each module the load refused as "module\treason". chartInputs and the oracle's chart subject both read it; a var
 // so a test can see that.
-var chartScope = func(src []byte, dirs []string, cwd string) (forest.Scope, []string) {
-	res := load.LoadINC(src, load.INC{Include: dirs, Cwd: cwd})
+var chartScope = func(src []byte, inc load.INC) (forest.Scope, []string) {
+	res := load.LoadINC(src, inc)
 	var sc forest.Scope
 	for _, d := range res.Decls {
 		sc.Imports = append(sc.Imports, forest.Import{Name: d.Name, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown,

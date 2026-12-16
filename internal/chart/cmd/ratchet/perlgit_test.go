@@ -13,6 +13,7 @@ import (
 
 	"tamarou.com/pvm/internal/chart"
 	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/load"
 )
 
 // gitTree is a git tree at dir holding t/a.t, committed with plumbing so no
@@ -200,7 +201,7 @@ func TestTDTLeavesOutPerlGit(t *testing.T) {
 func TestRealDirsPerlGit(t *testing.T) {
 	t.Setenv("PERL5_CORPUS", "/p5")
 	want := []string{filepath.Join("/p5", "t", "op"), filepath.Join("/p5", "t"), filepath.Clean("/p5"), filepath.Join("/p5", "lib")} // OS separators, as recursive descent opens them
-	if got := realDirs("perlgit/op/x.t"); !slices.Equal(got, want) {
+	if got, _ := realDirs("perlgit/op/x.t"); !slices.Equal(got, want) {
 		t.Errorf("realDirs(perlgit/op/x.t) = %v, want %v", got, want)
 	}
 }
@@ -230,13 +231,17 @@ func TestRealDirsAreCleaned(t *testing.T) {
 	t.Setenv("T1_CORPUS", "a/./b//")
 	t.Setenv("PERL5_CORPUS", "/p5/./")
 	for _, key := range []string{"T1/x.t", "perlgit/op/x.t", "in/tree.pl"} {
-		for _, d := range realDirs(key) {
+		rd, _ := realDirs(key)
+		for _, d := range rd {
 			if d != filepath.Clean(d) {
 				t.Errorf("realDirs(%s) has %q, want its filepath.Clean %q", key, d, filepath.Clean(d))
 			}
 		}
 	}
-	if got, want := realDirs("T1/x.t"), []string{filepath.Join("a", "b")}; !slices.Equal(got, want) {
+	if got, want := firstOf(realDirs("T1/x.t")), []string{filepath.Join("a", "b")}; !slices.Equal(got, want) {
 		t.Errorf("realDirs(T1/x.t) = %v, want %v, as the oracle's filepath.Dir gives", got, want)
 	}
 }
+
+// firstOf is realDirs' recursive descent directories alone.
+func firstOf(rd []string, _ load.INC) []string { return rd }

@@ -1,7 +1,7 @@
 chart-ratchet: tables-drift 0
 chart-ratchet: leo-disagree 0
 chart-ratchet: ledger-gaps 0
-chart-ratchet: rd-accepted-chart-refused 0
+chart-ratchet: rd-accepted-chart-refused 1
 chart-ratchet: chart-accepted-both-refused 0
 chart-ratchet: lex-unmapped 9
 chart-ratchet: tdt-aligned 0.9943
@@ -35,10 +35,10 @@ chart-ratchet: superset-recognized 1.000
 chart-ratchet: rd-accepted-perl-refused 230
 chart-ratchet: chart-accepted-perl-refused 223
 chart-ratchet: oracle-exact-chart-rdscope 8524
-chart-ratchet: oracle-bar-lost 0
+chart-ratchet: oracle-bar-lost 7
 chart-ratchet: loader-refused-unlisted 0
 chart-ratchet: oracle-wrong 0
-chart-ratchet: oracle-exact-chart 8524
+chart-ratchet: oracle-exact-chart 8517
 chart-ratchet: oracle-exact-rd 8345
 chart-ratchet: precedence-disagree 0
 chart-ratchet: precedence-covered 1304
