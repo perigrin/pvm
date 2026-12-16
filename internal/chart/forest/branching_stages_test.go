@@ -4,6 +4,7 @@
 package forest
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -233,5 +234,119 @@ func TestChartRefusalOneBranchDiesFileAccepted(t *testing.T) {
 	}
 	if alone, r := branchAlone(tab, bs[1], src); alone == nil {
 		t.Errorf("%q: the division branch alone refused %+v, want accepted", src, r)
+	}
+}
+
+// branchReadings is the readings the branches alone give, met on l: each branch's statements are parsed alone
+// (branchAlone) and their derivations moved onto l's nodes, a statement one lattice span over, and a reading two
+// branches give alike, one. A statement collapsing on its own is counted as one reading.
+func branchReadings(t *testing.T, tab *grammar.Tables, l *lex.Lattice[lex.None], bs []Branch, src string) Readings {
+	t.Helper()
+	stmt := grammar.Derived(tab, buildFactsGrammar).fullstmt
+	at := map[[2]int]map[string]bool{}
+	for i, b := range bs {
+		alone, ref := branchAlone(tab, b, src)
+		if alone == nil {
+			t.Fatalf("%q: branch %d alone refused: %+v", src, i, ref)
+		}
+		node := []int{0}
+		for _, e := range b.Edges {
+			node = append(node, l.Edges[e].To)
+		}
+		var key func(tr *Tree) string
+		key = func(tr *Tree) string {
+			out := fmt.Sprintf("(%d %d %d %d", tr.Sym, tr.Rule, node[tr.From], node[tr.To])
+			for _, k := range tr.Kids {
+				out += " " + key(k)
+			}
+			return out + ")"
+		}
+		seen := make([]bool, len(alone.Nodes))
+		var walk func(n int32)
+		walk = func(n int32) {
+			if n == 0 || seen[n] {
+				return
+			}
+			seen[n] = true
+			nd := alone.Nodes[n]
+			if int(nd.Sym) == stmt && nd.To > nd.From {
+				span := [2]int{node[nd.From], node[nd.To]}
+				if at[span] == nil {
+					at[span] = map[string]bool{}
+				}
+				trees, cut := alone.Derivations(n, CollapseAbove+1)
+				if cut || len(trees) > CollapseAbove {
+					at[span]["collapsed"] = true
+				}
+				for _, tr := range trees {
+					at[span][key(tr)] = true
+				}
+			}
+			for x := nd.Alt; x != 0; x = alone.Alts[x].Next {
+				walk(alone.Alts[x].Left)
+				walk(alone.Alts[x].Right)
+			}
+		}
+		walk(alone.Root)
+	}
+	var r Readings
+	for _, ds := range at {
+		r.Statements++
+		if ds["collapsed"] {
+			r.Collapsed++
+			r.Total++
+			continue
+		}
+		r.Total += uint64(len(ds))
+	}
+	return r
+}
+
+// TestReadingsCountBranchingLattice: the readings sum over the branches: `$x = Foo::foo / 25 ; # /;` forked as a match
+// and as a division is one statement over the fork, whose readings are both branches'; and `foo { a => 1 };` forked
+// as a block and as an anonymous hash, where the plain lex's { admits both and the forked one the block alone, so a
+// reading both branches give is one.
+func TestReadingsCountBranchingLattice(t *testing.T) {
+	tab := committedTables(t)
+	for _, c := range []struct {
+		src  string
+		at   int
+		read lexer.Reading
+	}{
+		{"$x = Foo::foo / 25 ; # /;\n", 5, lexer.ReadOperator},
+		{"foo { a => 1 };\n", 0, lexer.ReadBlock},
+	} {
+		f, ref, l, bs := parseForked(t, tab, c.src, c.at, c.read)
+		if f == nil {
+			t.Fatalf("%q refused: %+v", c.src, ref)
+		}
+		if want := branchReadings(t, tab, l, bs, c.src); f.Readings != want || want.Statements == 0 {
+			t.Errorf("%q: readings %+v, want %+v, the branches'", c.src, f.Readings, want)
+		}
+	}
+}
+
+// TestReadingsCountSharedSpanNotDoubled: a statement before the fork and one after the rejoin are each one node,
+// counted once, and the statement over the fork is one, its readings both branches': `$w = 1;`, then `$x = Foo::foo /
+// 25 ; # /;` forked as a match and as a division, then `$y = 1;`, three statements of four readings in all, where
+// each branch alone counts three statements of its own.
+func TestReadingsCountSharedSpanNotDoubled(t *testing.T) {
+	tab := committedTables(t)
+	const src = "$w = 1;\n$x = Foo::foo / 25 ; # /;\n$y = 1;\n"
+	f, ref, l, bs := parseForked(t, tab, src, strings.Index(src, "Foo::foo"), lexer.ReadOperator)
+	if f == nil {
+		t.Fatalf("%q refused: %+v", src, ref)
+	}
+	for i, b := range bs {
+		if alone, _ := branchAlone(tab, b, src); alone == nil || alone.Readings.Statements != 3 {
+			t.Fatalf("%q: branch %d alone counts %+v, want three statements", src, i, alone)
+		}
+	}
+	want := branchReadings(t, tab, l, bs, src)
+	if want.Statements != 3 {
+		t.Fatalf("%q: the branches meet in %d statements, want 3", src, want.Statements)
+	}
+	if f.Readings != want {
+		t.Errorf("%q: readings %+v, want %+v: the shared statements once", src, f.Readings, want)
 	}
 }
