@@ -1188,7 +1188,9 @@ branch's facts are read from its own tokens, and the branches' sites meet by
 byte: a site every branch holds at one byte is one site, decided where each
 branch decides it, and one only some branches hold is `Unresolved`, as any
 site some readings hold is. A branch of more or fewer tokens than its sibling
-moves no site after it. The prototypes are every branch's.
+moves no site after it. A prototype is reported only where every branch
+with a derivation declares it, and identically; one the branches disagree
+on, or only some declare, is left out as not known, never one branch's.
 
 `gradeOracle` grades the chart and RD per site against perl's committed facts
 (`testdata/oracle/`), over `in-tree.txt`, `t1.txt` and `perlgit.txt`:

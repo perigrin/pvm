@@ -5,6 +5,7 @@ package forest
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -425,5 +426,77 @@ func TestSubjectFactsPositionsAreBytesOnLinear(t *testing.T) {
 		case st.Name != "" && !strings.HasPrefix(src[st.Byte:], st.Name):
 			t.Errorf("%q: call site %+v at byte %d, which is %q", src, st, st.Byte, src[st.Byte:f.Spans[k].End])
 		}
+	}
+}
+
+// TestSubjectFactsBranchPrototypes: a prototype is reported only where every branch declares it alike: `sub a ($)` and
+// `sub d ($)` before the fork are both branches', and `$x = Foo::foo / 25 ; sub d (\@) {} sub g ($) {} # /;` read as a
+// division redeclares d and declares g, which the match's pattern hides, so d's branches disagree, g is one branch's,
+// and both are left out, never one branch's.
+func TestSubjectFactsBranchPrototypes(t *testing.T) {
+	tab := committedTables(t)
+	const src = "sub a ($) {}\nsub d ($) {}\n$x = Foo::foo / 25 ; sub d (\\@) {} sub g ($) {} # /;\n"
+	f, ref, l, bs := parseForked(t, tab, src, strings.Index(src, "Foo::foo"), lexer.ReadOperator)
+	if f == nil {
+		t.Fatalf("%q refused: %+v", src, ref)
+	}
+	for i, b := range bs {
+		p, _ := project(tab, f, l, b)
+		if p == nil {
+			t.Fatalf("%q: branch %d holds no derivation", src, i)
+		}
+		ps, _, _, _ := subjectSites(tab, p, b.Stream, []byte(src), "t.pl", Scope{})
+		if want := []map[string]string{{"a": "$", "d": "$"}, {"a": "$", "d": "\\@", "g": "$"}}[i]; !maps.Equal(ps, want) {
+			t.Fatalf("%q: branch %d alone declares %v, want %v", src, i, ps, want)
+		}
+	}
+	facts := branchFacts(tab, f, l, bs, []byte(src), "t.pl", Scope{})
+	if want := map[string]string{"a": "$"}; !maps.Equal(facts.Prototypes, want) {
+		t.Errorf("%q: prototypes %v, want %v", src, facts.Prototypes, want)
+	}
+}
+
+// TestParseBranchesNoBranchHoldsDerivation: branches that miss every path the chart accepted are an error with its
+// reason, never a forest resolve left untouched: `$x = foo / 25 ; # / ) ;` accepted as a division, given only the
+// match's branch, which dies at the ).
+func TestParseBranchesNoBranchHoldsDerivation(t *testing.T) {
+	tab := committedTables(t)
+	const src = "$x = foo / 25 ; # / ) ;\n$y = 1;\n"
+	l, raw, bs := forkedBranches(t, tab, src, strings.Index(src, "foo"), lexer.ReadOperator)
+	if f, ref := parseBranches(tab, recognize.New(tab, recognize.Options{}), l, raw, bs, []byte(src), Scope{}); f == nil {
+		t.Fatalf("%q with both branches refused %+v, want accepted", src, ref)
+	}
+	f, ref := parseBranches(tab, recognize.New(tab, recognize.Options{}), l, raw, bs[:1], []byte(src), Scope{})
+	if f != nil || ref.Reason != "forest: no branch holds a derivation of the accepted lattice" {
+		t.Errorf("%q with the match's branch alone: forest %v, refusal %+v, want the no-derivation error", src, f != nil, ref)
+	}
+}
+
+// TestChartRefusalNoBranchRefused: a refused lattice whose branches refuse none of it is an error with its reason,
+// never a refusal with none: `$x = foo / 25 ; # / ) ;\n)` given no branch.
+func TestChartRefusalNoBranchRefused(t *testing.T) {
+	tab := committedTables(t)
+	const src = "$x = foo / 25 ; # / ) ;\n)\n"
+	l, raw, _ := forkedBranches(t, tab, src, strings.Index(src, "foo"), lexer.ReadOperator)
+	f, ref := parseBranches(tab, recognize.New(tab, recognize.Options{}), l, raw, nil, []byte(src), Scope{})
+	if f != nil || ref.Reason != "forest: the lattice is refused but no branch is" {
+		t.Errorf("%q with no branch: forest %v, refusal %+v, want the no-branch error", src, f != nil, ref)
+	}
+}
+
+// TestChartRefusalBranchErrorNotOvertaken: a branch's internal error is the refusal, never overtaken by a branch that
+// dies later: the match's branch, its own first token's set made one past the tables' so ChartRefusal's rerun errs,
+// before the division, which dies at the last ).
+func TestChartRefusalBranchErrorNotOvertaken(t *testing.T) {
+	tab := committedTables(t)
+	const src = "$x = foo / 25 ; # / ) ;\n)\n"
+	l, raw, bs := forkedBranches(t, tab, src, strings.Index(src, "foo"), lexer.ReadOperator)
+	s := *bs[0].Stream
+	s.Tokens = slices.Clone(s.Tokens)
+	s.Tokens[0].TerminalSet = 1 << 20
+	bs[0].Stream = &s
+	f, ref := parseBranches(tab, recognize.New(tab, recognize.Options{}), l, raw, bs, []byte(src), Scope{})
+	if f != nil || grammarRefusal(ref) || !strings.HasPrefix(ref.Reason, "recognize:") {
+		t.Errorf("%q: forest %v, refusal %+v, want the match branch's recognize error", src, f != nil, ref)
 	}
 }

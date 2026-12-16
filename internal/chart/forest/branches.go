@@ -4,6 +4,7 @@
 package forest
 
 import (
+	"errors"
 	"slices"
 
 	"tamarou.com/pvm/internal/chart/grammar"
@@ -38,6 +39,8 @@ func project(tab *grammar.Tables, f *Forest, l *lex.Lattice[lex.None], b Branch)
 		yes
 		no
 	)
+	// shortcut: a node found no while an ancestor is onPath stays no after the ancestor is found yes, exact only on an
+	// acyclic forest, which perly.y's are (readings.go); memo per path if a cyclic forest is ever projected.
 	state := make([]uint8, len(f.Nodes))
 	var along func(n int32) bool
 	alongAlt := func(nd Node, a Alt) bool {
@@ -136,11 +139,11 @@ func reached(f *Forest) []bool {
 // resolveBranches is resolve over f, the forest of l, a branching lattice whose branches are bs: each branch's
 // projection is resolved as a linear forest is, under its own tokens, and f keeps the alternatives some branch's
 // resolved derivations hold. It returns -1 where a branch keeps a derivation, else the furthest byte resolve refused
-// a branch at.
+// a branch at; an error where no branch holds a derivation of the accepted forest at all, so bs misses its paths.
 // shortcut: f's nodes after a rejoin are every branch's, so a reading one branch drops there stands on the
 // derivations through a sibling that keeps it: readings added, never perl's dropped; split the nodes after a rejoin
 // per branch if a branch point the fix-up keeps both sides of declares differently past it.
-func resolveBranches(tab *grammar.Tables, f *Forest, l *lex.Lattice[lex.None], bs []Branch, src []byte, scope Scope) int {
+func resolveBranches(tab *grammar.Tables, f *Forest, l *lex.Lattice[lex.None], bs []Branch, src []byte, scope Scope) (int, error) {
 	keep, at, live := make([]bool, len(f.Alts)), -1, false
 	for _, b := range bs {
 		p, alts := project(tab, f, l, b)
@@ -158,8 +161,11 @@ func resolveBranches(tab *grammar.Tables, f *Forest, l *lex.Lattice[lex.None], b
 			}
 		}
 	}
+	if !live && at < 0 {
+		return -1, errors.New("forest: no branch holds a derivation of the accepted lattice")
+	}
 	if !live {
-		return at
+		return at, nil
 	}
 	seen := make([]bool, len(f.Nodes))
 	var unlink func(n int32)
@@ -190,12 +196,13 @@ func resolveBranches(tab *grammar.Tables, f *Forest, l *lex.Lattice[lex.None], b
 		}
 	}
 	unlink(f.Root)
-	return -1
+	return -1, nil
 }
 
 // branchRefusal is ChartRefusal over l, a branching lattice (narrowed where Narrow narrowed it) whose branches are
 // bs: each branch is recognized with r as a linear lattice of its own and refused as ChartRefusal refuses a linear
-// one, and the file is refused as the branch that died furthest in it is, the first of those that tie.
+// one, and the file is refused as the branch that died furthest in it is, the first of those that tie. A branch's
+// internal error is the refusal at once; so is every branch accepting the lattice refused, since bs then misses a path.
 func branchRefusal(tab *grammar.Tables, r *recognize.Recognizer, l *lex.Lattice[lex.None], bs []Branch, size int) Refusal {
 	worst := Refusal{Byte: -1}
 	for _, b := range bs {
@@ -216,9 +223,16 @@ func branchRefusal(tab *grammar.Tables, r *recognize.Recognizer, l *lex.Lattice[
 		if k := slices.IndexFunc(b.Stream.Tokens, func(t lex.Token) bool { return t.TerminalSet == 0 }); k >= 0 {
 			unmapped = b.Stream.Raw[b.Stream.Tokens[k].Index].Start
 		}
-		if ref := ChartRefusal(tab, r, c, b.Stream, bl, size, unmapped, narrowed); ref.Byte > worst.Byte {
+		ref := ChartRefusal(tab, r, c, b.Stream, bl, size, unmapped, narrowed)
+		if !grammarRefusal(ref) {
+			return ref
+		}
+		if ref.Byte > worst.Byte {
 			worst = ref
 		}
+	}
+	if worst.Byte < 0 {
+		return Refusal{Reason: "forest: the lattice is refused but no branch is"}
 	}
 	return worst
 }
@@ -246,9 +260,20 @@ func parseBranches(tab *grammar.Tables, r *recognize.Recognizer, l *lex.Lattice[
 	for k, e := range nl.Edges {
 		f.Spans[k] = Span{int32(raw[e.Token.Index].Start), int32(raw[e.Token.Index].End)}
 	}
-	if at := resolveBranches(tab, f, nl, bs, src, scope); at >= 0 {
+	if at, err := resolveBranches(tab, f, nl, bs, src, scope); err != nil {
+		return nil, Refusal{Reason: err.Error()}
+	} else if at >= 0 {
 		return nil, Refusal{Byte: at, Reason: "scope"}
 	}
 	f.Readings = f.CountReadings(tab)
 	return f, Refusal{}
+}
+
+// grammarRefusal is whether ref refuses at a byte of the file, as Mapped's reasons do, rather than reporting an error.
+func grammarRefusal(ref Refusal) bool {
+	switch ref.Reason {
+	case "lex-unmapped", "grammar", "scope", "precedence":
+		return true
+	}
+	return false
 }

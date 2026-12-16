@@ -259,15 +259,17 @@ func branchFacts(tab *grammar.Tables, f *Forest, l *lex.Lattice[lex.None], bs []
 // branchSites is subjectSites over f, Parse's forest of l, a branching lattice of src whose branches are bs: each
 // branch's sites are read from its projection (project) and its own tokens, and the branches' sites meet by byte. A
 // site every branch with a derivation holds at one byte is one site, its lines the widest any branch gives it and
-// Unresolved where any branch leaves it so; one only some hold is Unresolved. The prototypes are every branch's, the
-// first branch's where two disagree, and the hedges every branch's, each once.
+// Unresolved where any branch leaves it so; one only some hold is Unresolved. A prototype is one every branch with a
+// derivation declares identically; one they disagree on or only some declare is left out, as not known. The hedges
+// are every branch's, each once.
 func branchSites(tab *grammar.Tables, f *Forest, l *lex.Lattice[lex.None], bs []Branch, src []byte, path string, scope Scope) (protos map[string]string, out []factSite, hedges []parseoracle.SubjectCallSite, ok bool) {
 	type held struct {
 		factSite
 		n int // the branches holding it
 	}
 	protos = map[string]string{}
-	at, read := map[[2]int]*held{}, 0
+	at, read, holders := map[[2]int]*held{}, 0, map[string]int{} // holders: the branches declaring each prototype
+	disagree := map[string]bool{}
 	for _, b := range bs {
 		p, _ := project(tab, f, l, b)
 		if p == nil {
@@ -279,9 +281,12 @@ func branchSites(tab *grammar.Tables, f *Forest, l *lex.Lattice[lex.None], bs []
 		}
 		read++
 		for name, proto := range ps {
-			if _, ok := protos[name]; !ok {
+			if was, ok := protos[name]; !ok {
 				protos[name] = proto
+			} else if was != proto {
+				disagree[name] = true
 			}
+			holders[name]++
 		}
 		for _, st := range sites {
 			h := at[[2]int{st.Byte, st.kind}]
@@ -304,6 +309,11 @@ func branchSites(tab *grammar.Tables, f *Forest, l *lex.Lattice[lex.None], bs []
 		h.Unresolved = h.Unresolved || h.n < read
 		h.TookReference = h.kind == kindReference && !h.Unresolved
 		out = append(out, h.factSite)
+	}
+	for name := range protos {
+		if disagree[name] || holders[name] < read {
+			delete(protos, name)
+		}
 	}
 	return protos, out, hedges, true
 }
