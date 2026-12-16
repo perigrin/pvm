@@ -316,6 +316,35 @@ func TestBranchRejoinReadsLookBehind(t *testing.T) {
 	}
 }
 
+// TestBranchRejoinVerified: a rejoin on the look-behind window is verified
+// by lexing both readings on to the end of input. In `foo /1/ x x x x x*%y;`
+// the readings meet after the fourth `x` with Equal states and the same four
+// tokens behind, but afterUserWord at the `*` reads back through the run of
+// `x` words (endsTerm) to the `/1/` the readings split, so the operator
+// reading lexes `%y` and the default `%` then `y;...`. That window is no
+// rejoin, and Branch never reports one where the readings go on to differ.
+func TestBranchRejoinVerified(t *testing.T) {
+	src := []byte("foo /1/ x x x x x*%y;\n" + branchFiller)
+	c, w := cursorAtWord(t, src, StartState(), "foo")
+	op, def := c.Fork(w.Start, ReadOperator), c.Fork(w.Start, ReadDefault)
+	window := bytes.Index(src, []byte("x x x x")) + len("x x x x")
+	for op.Pos() < window && op.Step() {
+	}
+	for def.Pos() < window && def.Step() {
+	}
+	if !op.Rejoins(def, rejoinBehind) || op.sameToEnd(def) {
+		t.Fatal("the readings do not falsely rejoin after the fourth `x`; the fixture no longer shows the gap")
+	}
+	p, ok := c.Branch(w)
+	if !ok || len(p.Branches) != 1 || p.Branches[0].Reading != ReadOperator {
+		t.Fatalf("want one operator branch at foo, got %+v", p)
+	}
+	b := p.Branches[0]
+	if end := b.Toks[len(b.Toks)-1].End; b.Rejoined && end <= bytes.IndexByte(src, ';') {
+		t.Errorf("the branch rejoins after %q, before the readings stop differing", src[:end])
+	}
+}
+
 // longHeredoc is a heredoc whose body lexes, as code, to more than
 // BranchBound significant tokens: the operator reading of the word before
 // `<<EOT` reads the body as code, the default reading as one token.
@@ -499,5 +528,32 @@ func TestBranchModeDecidesNothing(t *testing.T) {
 	}
 	if n < 10 {
 		t.Fatalf("only %d rows branch", n)
+	}
+}
+
+// TestBranchModeCensusCounts: the mode, asked at every word of the census
+// corpora, finds the points internal/chart's census records in
+// testdata/branching/census.txt (its `corpus` and `unrejoined` lines), with
+// the rejoins Branch verifies to the end of input.
+func TestBranchModeCensusCounts(t *testing.T) {
+	want := map[string][2]int{"t1": {46, 0}, "perlgit": {229, 16}, "chalk": {0, 0}}
+	for _, c := range modeOffCorpora(t) {
+		var points, unrejoined int
+		for _, f := range c.files {
+			src, err := os.ReadFile(filepath.Join(c.root, f))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, pts := modeOn(src, StartState())
+			points += len(pts)
+			for _, p := range pts {
+				if slices.ContainsFunc(p.Branches, func(b Branch) bool { return !b.Rejoined }) {
+					unrejoined++
+				}
+			}
+		}
+		if got := [2]int{points, unrejoined}; got != want[c.name] {
+			t.Errorf("%s: %d points, %d unrejoined; the census records %d and %d", c.name, points, unrejoined, want[c.name][0], want[c.name][1])
+		}
 	}
 }

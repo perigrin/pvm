@@ -311,8 +311,12 @@ func (c *Cursor) Expect() Expect { return c.l.expect }
 const BranchBound = 128
 
 // rejoinBehind is how many significant tokens before the cursor two readings
-// must share to rejoin: the furthest back the lexer's scanners read a token
-// (significantBefore, afterUserWord, endsTerm).
+// must share to rejoin: as far back as the lexer's scanners read a token
+// (significantBefore, afterUserWord), save two that read further. endsTerm
+// recurses through a run of `x` words with no limit, and containerTypeSigil,
+// in typed mode, walks back to balance `[` and `]`. So a rejoin on this
+// window is a candidate, and follow verifies it, as internal/chart's census
+// does, by lexing both readings on to the end of input.
 const rejoinBehind = 4
 
 // Point is a word whose readings lex what follows it differently.
@@ -372,12 +376,17 @@ func (c *Cursor) braceAfter(word Token) bool {
 // follow lexes the word at byte at as r beside the default reading, stepping
 // whichever is behind, until the two rejoin, one has lexed BranchBound
 // significant tokens past the word, or the one behind is at the end of input.
+// A rejoin counts only where the two, lexed on to the end of input from it,
+// give the same tokens: a false one is stepped past, never reported. Where
+// the readings' tokens since the fork are equal, so is everything a step
+// reads, and the end-of-input lex is skipped.
 func (c *Cursor) follow(at int, r Reading) Branch {
 	k := len(c.l.toks)
 	f, d := c.Fork(at, r), c.Fork(at, ReadDefault)
 	b := Branch{Reading: r}
 	for {
-		if len(f.l.toks) > k && len(d.l.toks) > k && f.Rejoins(d, rejoinBehind) {
+		if len(f.l.toks) > k && len(d.l.toks) > k && f.Rejoins(d, rejoinBehind) &&
+			(slices.Equal(f.l.toks[k:], d.l.toks[k:]) || f.sameToEnd(d)) {
 			b.Rejoined = true
 			break
 		}
@@ -399,6 +408,17 @@ func (c *Cursor) follow(at int, r Reading) Branch {
 	}
 	b.Toks, b.Default = slices.Clone(f.l.toks[k:]), slices.Clone(d.l.toks[k:])
 	return b
+}
+
+// sameToEnd reports whether c and o, lexed on from where they are to the end
+// of input, give the same tokens. Neither is moved.
+func (c *Cursor) sameToEnd(o *Cursor) bool {
+	x, y := c.Fork(-1, ReadDefault), o.Fork(-1, ReadDefault)
+	for x.Step() {
+	}
+	for y.Step() {
+	}
+	return slices.Equal(x.l.toks[len(c.l.toks):], y.l.toks[len(o.l.toks):])
 }
 
 // significantCount counts the tokens of toks that are not trivia.
