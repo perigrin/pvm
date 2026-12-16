@@ -88,12 +88,34 @@ func tokenDigest(toks []Token) string {
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
-// TestLexerModeOffTokensUnchanged: with the branching mode off, Tokenize and
-// TokenizeTyped, the lexer's entry points RD lexes through, give every file
-// of the three corpora the tokens they gave at 100d59c8, before the mode
-// existed. testdata/mode-off-tokens.golden was written at 100d59c8 by this
-// file's digest over the same corpora; it is never regenerated from a later
-// lexer, since that would compare the lexer with itself.
+// rdBarewordOps is the bareword operators RD lexes with, CORE.tpm's `=>`:
+// internal/parse's coreBarewordOperators, which its
+// TestLexerBarewordOperatorsAreCores holds BarewordOperators to.
+var rdBarewordOps = BarewordOperators
+
+// rdDigests are the digests of RD's lexes of src, with rdBarewordOps:
+// TokenizeBarewords (Parse's), Checkpoints' tokens and checkpoint bytes
+// (NewTokenCache's, incremental parsing's), and Resume from the middle
+// checkpoint.
+func rdDigests(src []byte) string {
+	toks, cps := Checkpoints(src, StartStateBarewords(rdBarewordOps))
+	var at []int
+	for _, cp := range cps {
+		at = append(at, cp.Byte)
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "%s %v", tokenDigest(toks), at)
+	return tokenDigest(TokenizeBarewords(src, rdBarewordOps)) + "\t" + hex.EncodeToString(h.Sum(nil))[:16] + "\t" +
+		tokenDigest(Resume(src, cps[len(cps)/2]))
+}
+
+// TestLexerModeOffTokensUnchanged: with the branching mode off, Tokenize,
+// TokenizeTyped and RD's lexes (rdDigests) give every file of the three
+// corpora the tokens they gave at 100d59c8, before the mode existed.
+// TokenCache.Edit's re-lex is not held. testdata/mode-off-tokens.golden was
+// written at 100d59c8 by this file's digests over the same corpora; it is
+// never regenerated from a later lexer, since that would compare the lexer
+// with itself.
 func TestLexerModeOffTokensUnchanged(t *testing.T) {
 	cs := modeOffCorpora(t)
 	raw, err := os.ReadFile("testdata/mode-off-tokens.golden")
@@ -106,7 +128,7 @@ func TestLexerModeOffTokensUnchanged(t *testing.T) {
 			continue
 		}
 		f := strings.Split(l, "\t")
-		want[f[0]+"\t"+f[1]] = f[2] + "\t" + f[3]
+		want[f[0]+"\t"+f[1]] = strings.Join(f[2:], "\t")
 	}
 	n := 0
 	for _, c := range cs {
@@ -123,8 +145,8 @@ func TestLexerModeOffTokensUnchanged(t *testing.T) {
 			}
 			delete(want, key)
 			n++
-			if got := tokenDigest(Tokenize(src)) + "\t" + tokenDigest(TokenizeTyped(src)); got != w {
-				t.Errorf("%s/%s: mode-off tokens differ from 100d59c8's (Tokenize, TokenizeTyped digests %s, want %s)", c.name, f, got, w)
+			if got := tokenDigest(Tokenize(src)) + "\t" + tokenDigest(TokenizeTyped(src)) + "\t" + rdDigests(src); got != w {
+				t.Errorf("%s/%s: mode-off tokens differ from 100d59c8's (Tokenize, TokenizeTyped, TokenizeBarewords, Checkpoints, Resume digests %s, want %s)", c.name, f, got, w)
 			}
 		}
 	}
