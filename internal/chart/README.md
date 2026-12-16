@@ -712,6 +712,13 @@ A minimal binary that loads the embedded tables, the `.tpm` grammar and one
 module's imports, parses the module and prints its per-stage start-up split.
 `offline/g7.sh` builds it and times it from exec.
 
+### `cmd/chalkaccept/`
+
+G1's chalk count: the loader and `forest.Parse` over each file named, from the
+working directory with the `-I` given, printing the files refused and
+`chalk-accept: <accepted> of <total>`. `offline/chalk-accept.sh` builds it and
+runs it from chalk's root with `-Ilib` over `lib/` and `script/`.
+
 ### `offline/`, `offline/oracle/`, `offline/shim/`, `offline/tdt/align/`
 
 Scripts and programs run by hand, never by `make chart-ratchet`. They build the
@@ -977,6 +984,7 @@ perl.
 | `make chart-precedence-reference` | the precedence and forest-equality checks over perl.git `t/` |
 | `make fuzz-chart-recognize` | the recognizer's fuzz target; `FUZZTIME=10000x` for a short run |
 | `sh internal/chart/offline/g7.sh` | start-up and one module's parse, timed from exec by `cmd/g7/` |
+| `sh internal/chart/offline/chalk-accept.sh` | G1's count of chalk's `lib/` and `script/` files the chart accepts, from chalk's root with `-Ilib`, by `cmd/chalkaccept/` |
 
 Tests that rewrite a committed file take a flag:
 `-chart.update-convergence-edits` (writes a convergence-edit list for the
