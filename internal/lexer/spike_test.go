@@ -451,3 +451,39 @@ func TestSpikeTiming(t *testing.T) {
 		}
 	}
 }
+
+// TestSpikePerFile logs, per census file, the arms' times, slowest first by
+// SPIKE_PERFILE's arm (merged, fixed or ondemand). Run only with SPIKE_PERFILE set.
+func TestSpikePerFile(t *testing.T) {
+	by := os.Getenv("SPIKE_PERFILE")
+	if by == "" {
+		t.Skip("SPIKE_PERFILE is not set")
+	}
+	type row struct {
+		name                 string
+		size, pts            int
+		merged, fixed, ondem time.Duration
+	}
+	timeIt := func(f func()) time.Duration {
+		best := time.Duration(1 << 62)
+		for range 3 {
+			t0 := time.Now()
+			f()
+			best = min(best, time.Since(t0))
+		}
+		return best
+	}
+	var rows []row
+	for _, f := range spikeCorpora(t) {
+		r := row{name: f.corpus + "/" + f.name, size: len(f.src), pts: len(merged(f.src))}
+		r.merged = timeIt(func() { merged(f.src) })
+		r.fixed = timeIt(func() { fixed(f.src) })
+		r.ondem = timeIt(func() { OnDemand(f.src, StartState(), ODOptions{Nested: true}) })
+		rows = append(rows, r)
+	}
+	key := map[string]func(row) time.Duration{"merged": func(r row) time.Duration { return r.merged }, "fixed": func(r row) time.Duration { return r.fixed }, "ondemand": func(r row) time.Duration { return r.ondem }}[by]
+	sort.Slice(rows, func(i, j int) bool { return key(rows[i]) > key(rows[j]) })
+	for _, r := range rows[:15] {
+		fmt.Printf("PERFILE\t%s\t%d B\t%d points\tmerged %v\tfixed %v\ton-demand %v\n", r.name, r.size, r.pts, r.merged.Round(time.Microsecond), r.fixed.Round(time.Microsecond), r.ondem.Round(time.Microsecond))
+	}
+}

@@ -103,11 +103,15 @@ func (c *Cursor) followFixed(at int, r Reading) Branch {
 func (c *Cursor) sameToBoundary(o *Cursor) bool {
 	x, y := c.ForkShared(-1, ReadDefault), o.ForkShared(-1, ReadDefault)
 	kx, ky := len(x.l.toks), len(y.l.toks)
+	// cx, cy: how far the two token runs are already known equal, so each
+	// aligned position compares only what was lexed since the last one.
+	cx, cy := kx, ky
 	for {
 		if x.l.pos == y.l.pos {
-			if !slices.Equal(x.l.toks[kx:], y.l.toks[ky:]) {
+			if !slices.Equal(x.l.toks[cx:], y.l.toks[cy:]) {
 				return false
 			}
+			cx, cy = len(x.l.toks), len(y.l.toks)
 			if len(x.l.toks) > kx && x.l.atCheckpoint() && y.l.atCheckpoint() && (State{x.l}).Equal(State{y.l}) {
 				return true
 			}
