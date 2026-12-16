@@ -216,6 +216,27 @@ func lineOf(lines []probeLine, input string) int {
 	return slices.IndexFunc(lines, func(l probeLine) bool { return l.Input == input })
 }
 
+// firstLine is the first line of perl's error output, with line endings normalised: perl ends lines in \r\n on
+// Windows, and the probe records them without the \r.
+func firstLine(out []byte) string {
+	line, _, _ := strings.Cut(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n")
+	return strings.TrimSuffix(line, "\r")
+}
+
+func TestRefusalProbeFirstLine(t *testing.T) {
+	const want = "syntax error at - line 1, at EOF"
+	for name, out := range map[string]string{
+		"LF":                want + "\n- had compilation errors.\n",
+		"CRLF":              want + "\r\n- had compilation errors.\r\n",
+		"one line, CRLF":    want + "\r\n",
+		"trailing CR alone": want + "\r",
+	} {
+		if got := firstLine([]byte(out)); got != want {
+			t.Errorf("%s: firstLine(%q) = %q, want %q", name, out, got, want)
+		}
+	}
+}
+
 // TestRefusalProbePerlVerdicts: each probe input still gets the perl verdict the probe records, re-run through the
 // pinned perl (perlPath, version-checked) as `perl -c -`: "compiles", or "refuses: " and the first line of its error.
 func TestRefusalProbePerlVerdicts(t *testing.T) {
@@ -239,7 +260,7 @@ func TestRefusalProbePerlVerdicts(t *testing.T) {
 		out, err := cmd.CombinedOutput()
 		got := "compiles"
 		if _, refused := err.(*exec.ExitError); refused {
-			got = "refuses: " + strings.SplitN(string(out), "\n", 2)[0]
+			got = "refuses: " + firstLine(out)
 		} else if err != nil {
 			t.Fatalf("running %s: %v", perl, err)
 		}
