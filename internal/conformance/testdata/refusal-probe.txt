@@ -1,6 +1,6 @@
 # The refusal-code probe (milestone A, §5.3 A and H-R6): every refusal code the conformance corpus keys on,
 # parse.RefusalSites, with an input that reaches it in RD, what perl 5.42.0 and the chart do with that input,
-# and the code's disposition at A. internal/conformance's TestRefusalProbe* hold this file and re-run RD on the
+# and the code's disposition at A. internal/conformance's TestRefusalProbe* hold this file and re-run RD and perl on the
 # inputs; internal/chart's TestRefusalProbeChartVerdicts re-runs the chart.
 #
 # Fields, tab-separated:
@@ -10,11 +10,22 @@
 #   chart        forest.Parse under an empty scope (no input has a use): accepts, or refuses <reason> at byte <n>
 #   disposition  re-keyed <chart reason> where the chart refuses; moved (to an infer diagnostic with the code)
 #                where perl refuses and the chart accepts; dropped where the chart accepts and perl agrees,
-#                or where no source reaches the code
+#                or where no source reaches the code; chart-bug, issue <id> where perl compiles and the chart
+#                refuses; lexer-bug, issue <id> where perl refuses and the chart accepts because its lexer reads a
+#                different program. The last two are chart defects perigrin ruled on, fixed by the named issue.
 #   reported     H-R7: where perl refuses, what reports the input after A and the issue that makes it so; else -
 #
 # Observed on perl 5.42.0 and the chart at 064b7e71. unimplemented_statement, not_an_expression and empty_deref
 # have no input: statementKeywords is empty, and the other two sites are unreachable (parse.RefusalSites).
+#
+# Disputed dispositions, ruled by perigrin on 2026-12-16 (docs/assessments/chart-precedence-v2/rulings.md):
+# - A*"x"; perl 5.42.0 compiles ('A' * 'x' under Deparse) and the chart refuses lex-unmapped: the chart refusing
+#   valid Perl, not a code to key on. perigrin: "Chart bug, file it (Recommended)". Fixed by issue
+#   01a27f4d-6c8f-762a-939c-37f5a1eb6989; the re-key issue (ec93) must not key the corpus to it.
+# - A &y; and A*# perl 5.42.0 refuses (an unterminated transliteration, a comment) and the chart accepts because
+#   its lexer reads a sigil there: a different program from perl's, not a refusal to move into infer. perigrin:
+#   "Lexer bug, follow perl (Recommended)". Fixed by issue 01a27f4d-75f2-7ac2-b8f3-d0c9cdea6656; the move issue
+#   (ec80) must not take them.
 #
 call_arity	"each();\n"	refuses: Not enough arguments for each at - line 1, near "each()"	accepts	moved	infer diagnostic, issue 01a27252-ec80-7992-96c2-26e4cf2b8af8
 call_arity	"push();\n"	refuses: Not enough arguments for push at - line 1, near "push()"	accepts	moved	infer diagnostic, issue 01a27252-ec80-7992-96c2-26e4cf2b8af8
@@ -22,10 +33,10 @@ call_arity	"sub f ($$); f(1);\n"	refuses: Not enough arguments for main::f at - 
 ref_scalar_slot	"sub sref (\\$); sref(1);\n"	refuses: Type of arg 1 to main::sref must be scalar (not constant item) at - line 1, near "1)"	accepts	moved	infer diagnostic, issue 01a27252-ec80-7992-96c2-26e4cf2b8af8
 ref_scalar_slot	"++1;\n"	refuses: Can't modify constant item in preincrement (++) at - line 1, near "1;"	accepts	moved	infer diagnostic, issue 01a27252-ec80-7992-96c2-26e4cf2b8af8
 missing_operand	"$a +\n"	refuses: syntax error at - line 1, at EOF	refuses grammar at byte 5	re-keyed grammar	chart refusal, issue 01a27252-ec93-760c-b9fb-33e612619b81
-ambiguous_sigil	"A &y;\n"	refuses: Transliteration replacement not terminated at - line 1.	accepts	moved	infer diagnostic, issue 01a27252-ec80-7992-96c2-26e4cf2b8af8
-ambiguous_sigil	"A*#\n;\n"	refuses: syntax error at - line 2, near ";"	accepts	moved	infer diagnostic, issue 01a27252-ec80-7992-96c2-26e4cf2b8af8
+ambiguous_sigil	"A &y;\n"	refuses: Transliteration replacement not terminated at - line 1.	accepts	lexer-bug, issue 01a27f4d-75f2-7ac2-b8f3-d0c9cdea6656	chart refusal, issue 01a27f4d-75f2-7ac2-b8f3-d0c9cdea6656
+ambiguous_sigil	"A*#\n;\n"	refuses: syntax error at - line 2, near ";"	accepts	lexer-bug, issue 01a27f4d-75f2-7ac2-b8f3-d0c9cdea6656	chart refusal, issue 01a27f4d-75f2-7ac2-b8f3-d0c9cdea6656
 ambiguous_sigil	"A &q(x);\n"	compiles	accepts	dropped	-
-ambiguous_sigil	"A*\"x\";\n"	compiles	refuses lex-unmapped at byte 4	re-keyed lex-unmapped	-
+ambiguous_sigil	"A*\"x\";\n"	compiles	refuses lex-unmapped at byte 4	chart-bug, issue 01a27f4d-6c8f-762a-939c-37f5a1eb6989	-
 trailing_tokens	"$a $b;\n"	refuses: Scalar found where operator expected (Missing operator before "$b"?) at - line 1, near "$a $b"	refuses grammar at byte 3	re-keyed grammar	chart refusal, issue 01a27252-ec93-760c-b9fb-33e612619b81
 not_a_term	"my $x = ${};\n"	refuses: syntax error at - line 1, near "${"	refuses lex-unmapped at byte 9	re-keyed lex-unmapped	chart refusal, issue 01a27252-ec93-760c-b9fb-33e612619b81
 nonassoc_repeated	"my $x = $a .. $b .. $c;\n"	refuses: syntax error at - line 1, near "$b .."	refuses precedence at byte 17	re-keyed precedence	chart refusal, issue 01a27252-ec93-760c-b9fb-33e612619b81

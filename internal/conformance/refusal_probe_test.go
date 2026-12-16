@@ -1,12 +1,14 @@
 // ABOUTME: Holds testdata/refusal-probe.txt to every refusal code: perl 5.42.0's verdict, the chart's, and a disposition.
-// ABOUTME: Re-runs RD on each probe input; internal/chart's TestRefusalProbeChartVerdicts re-runs the chart.
+// ABOUTME: Re-runs RD and perl on each probe input; internal/chart's TestRefusalProbeChartVerdicts re-runs the chart.
 package conformance
 
 import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,6 +32,19 @@ const (
 	reportedByChart = "chart refusal, issue 01a27252-ec93-760c-b9fb-33e612619b81"
 	reportedByInfer = "infer diagnostic, issue 01a27252-ec80-7992-96c2-26e4cf2b8af8"
 )
+
+// bugDisposition is a disagreement with perl 5.42.0 that perigrin ruled a chart defect (2026-12-16) rather than a
+// code to re-key or move: chart-bug where perl compiles and the chart refuses, lexer-bug where perl refuses and the
+// chart accepts because its lexer reads a different program. Each names the issue that fixes it.
+var bugDisposition = regexp.MustCompile(`^(chart-bug|lexer-bug), issue [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// ruled are the inputs perigrin ruled on, by the disposition they must carry. The columns alone cannot tell a lexer
+// disagreement from a semantic refusal (both are perl refuses, the chart accepts), so no moved line may take these.
+var ruled = map[string]string{
+	"A*\"x\";\n": "chart-bug, issue 01a27f4d-6c8f-762a-939c-37f5a1eb6989",
+	"A &y;\n":    "lexer-bug, issue 01a27f4d-75f2-7ac2-b8f3-d0c9cdea6656",
+	"A*#\n;\n":   "lexer-bug, issue 01a27f4d-75f2-7ac2-b8f3-d0c9cdea6656",
+}
 
 func readProbe(t *testing.T) []probeLine {
 	t.Helper()
@@ -77,13 +92,16 @@ func coverageErrors(lines []probeLine) []string {
 	return errs
 }
 
-// dispositionErrors: each disposition is re-keyed to the chart's reason, moved or dropped, and agrees with the
-// verdicts it rests on; a perl-refused input names who reports it after A.
+// dispositionErrors: each disposition is re-keyed to the chart's reason, moved, dropped, chart-bug or lexer-bug, and
+// agrees with the verdicts it rests on; a perl-refused input names who reports it after A.
 func dispositionErrors(lines []probeLine) []string {
 	var errs []string
 	for _, l := range lines {
 		bad := func(why string) {
 			errs = append(errs, fmt.Sprintf("%s %q: %s %q: %s", l.Code, l.Input, "disposition", l.Disposition, why))
+		}
+		if want, ok := ruled[l.Input]; ok && l.Disposition != want {
+			bad("perigrin ruled this input " + want)
 		}
 		switch {
 		case l.Input == "":
@@ -94,6 +112,17 @@ func dispositionErrors(lines []probeLine) []string {
 			if !strings.HasPrefix(l.Chart, "refuses "+strings.TrimPrefix(l.Disposition, "re-keyed ")+" at byte ") {
 				bad("re-keyed to a reason the chart does not refuse with: " + l.Chart)
 			}
+			if !perlRefuses(l) {
+				bad("perl compiles it, so the chart refusing it is a chart-bug, not a code to key on")
+			}
+		case strings.HasPrefix(l.Disposition, "chart-bug"):
+			if !bugDisposition.MatchString(l.Disposition) || l.Perl != "compiles" || l.Chart == "accepts" {
+				bad("chart-bug needs perl to compile, the chart to refuse, and an issue id")
+			}
+		case strings.HasPrefix(l.Disposition, "lexer-bug"):
+			if !bugDisposition.MatchString(l.Disposition) || !perlRefuses(l) || l.Chart != "accepts" {
+				bad("lexer-bug needs perl to refuse, the chart to accept, and an issue id")
+			}
 		case l.Disposition == "moved":
 			if !perlRefuses(l) || l.Chart != "accepts" {
 				bad("moved needs perl to refuse and the chart to accept")
@@ -103,13 +132,16 @@ func dispositionErrors(lines []probeLine) []string {
 				bad("the chart refuses, so the code is re-keyed")
 			}
 		default:
-			bad("want re-keyed <chart reason>, moved or dropped")
+			bad("want re-keyed <chart reason>, moved, dropped, chart-bug or lexer-bug")
 		}
 		want := "-"
 		if perlRefuses(l) {
 			want = map[string]string{"moved": reportedByInfer}[l.Disposition]
 			if strings.HasPrefix(l.Disposition, "re-keyed ") {
 				want = reportedByChart
+			}
+			if id, ok := strings.CutPrefix(l.Disposition, "lexer-bug, "); ok {
+				want = "chart refusal, " + id // the fixed lexer reads perl's program, which the chart then refuses
 			}
 		}
 		if want != "" && l.Reported != want {
@@ -164,7 +196,8 @@ func TestRefusalProbeCoversEveryCode(t *testing.T) {
 	}
 }
 
-// TestRefusalProbeDispositionsKnown: every disposition is re-keyed, moved or dropped; a blank or unknown one fails.
+// TestRefusalProbeDispositionsKnown: every disposition is re-keyed, moved, dropped, or a chart-bug or lexer-bug
+// naming its issue; a blank or unknown one fails.
 func TestRefusalProbeDispositionsKnown(t *testing.T) {
 	reportAll(t, dispositionErrors(readProbe(t)))
 }
@@ -177,6 +210,43 @@ func TestRefusalProbeCodesMatchCategories(t *testing.T) {
 // TestRefusalProbeNoDropWherePerlRefuses: a code whose input perl refuses and the chart accepts is moved, never dropped.
 func TestRefusalProbeNoDropWherePerlRefuses(t *testing.T) {
 	reportAll(t, noDropErrors(readProbe(t)))
+}
+
+func lineOf(lines []probeLine, input string) int {
+	return slices.IndexFunc(lines, func(l probeLine) bool { return l.Input == input })
+}
+
+// TestRefusalProbePerlVerdicts: each probe input still gets the perl verdict the probe records, re-run through the
+// pinned perl (perlPath, version-checked) as `perl -c -`: "compiles", or "refuses: " and the first line of its error.
+func TestRefusalProbePerlVerdicts(t *testing.T) {
+	perl, err := perlPath()
+	if err != nil {
+		t.Skipf("no pinned perl: %v", err)
+	}
+	var env []string
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(e, "PERL5LIB=") && !strings.HasPrefix(e, "PERL5OPT=") {
+			env = append(env, e)
+		}
+	}
+	dir := t.TempDir()
+	for _, l := range readProbe(t) {
+		if l.Input == "" {
+			continue
+		}
+		cmd := exec.Command(perl, "-c", "-")
+		cmd.Stdin, cmd.Dir, cmd.Env = strings.NewReader(l.Input), dir, env
+		out, err := cmd.CombinedOutput()
+		got := "compiles"
+		if _, refused := err.(*exec.ExitError); refused {
+			got = "refuses: " + strings.SplitN(string(out), "\n", 2)[0]
+		} else if err != nil {
+			t.Fatalf("running %s: %v", perl, err)
+		}
+		if got != l.Perl {
+			t.Errorf("%s %q: perl %s, the probe records %q", l.Code, l.Input, got, l.Perl)
+		}
+	}
 }
 
 // TestRefusalProbeChecksDetect: each check fails on the defect it names and passes the committed probe.
@@ -192,6 +262,10 @@ func TestRefusalProbeChecksDetect(t *testing.T) {
 	perlRefused := slices.IndexFunc(lines, func(l probeLine) bool { return perlRefuses(l) && l.Disposition == "moved" })
 	if perlRefused < 0 {
 		t.Fatal("the probe has no moved line to mutate")
+	}
+	lexerBug, chartBug := lineOf(lines, "A &y;\n"), lineOf(lines, "A*\"x\";\n")
+	if lexerBug < 0 || chartBug < 0 {
+		t.Fatal("the probe has no lexer-bug or chart-bug line to mutate")
 	}
 	mutate := func(k int, f func(*probeLine)) []probeLine {
 		m := slices.Clone(lines)
@@ -209,6 +283,12 @@ func TestRefusalProbeChecksDetect(t *testing.T) {
 		"extra code":                                   {codeSetErrors, append(slices.Clone(lines), probeLine{"no_such_code", "1;", "compiles", "accepts", "dropped", "-"})},
 		"missing code":                                 {codeSetErrors, slices.DeleteFunc(slices.Clone(lines), func(l probeLine) bool { return l.Code == parse.CallArity })},
 		"dropped where perl refuses":                   {noDropErrors, mutate(perlRefused, func(l *probeLine) { l.Disposition = "dropped" })},
+		"bug without an issue id":                      {dispositionErrors, mutate(perlRefused, func(l *probeLine) { l.Disposition = "lexer-bug" })},
+		"lexer-bug moved to infer":                     {dispositionErrors, mutate(lexerBug, func(l *probeLine) { l.Disposition, l.Reported = "moved", reportedByInfer })},
+		"chart-bug re-keyed":                           {dispositionErrors, mutate(chartBug, func(l *probeLine) { l.Disposition = "re-keyed lex-unmapped" })},
+		"re-keyed where perl compiles": {dispositionErrors, mutate(perlRefused, func(l *probeLine) {
+			l.Perl, l.Chart, l.Disposition, l.Reported = "compiles", "refuses grammar at byte 1", "re-keyed grammar", "-"
+		})},
 	} {
 		if len(c.check(c.lines)) == 0 {
 			t.Errorf("%s: the check passes it", name)

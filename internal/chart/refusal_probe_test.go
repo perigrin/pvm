@@ -28,8 +28,14 @@ func TestRefusalProbeChartVerdicts(t *testing.T) {
 	}
 	n := 0
 	for _, line := range strings.Split(string(text), "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
 		f := strings.Split(line, "\t")
-		if line == "" || strings.HasPrefix(line, "#") || len(f) < 4 || f[1] == "-" {
+		if len(f) != 6 {
+			t.Fatalf("refusal-probe.txt: %d tab-separated fields, want 6: %q", len(f), line)
+		}
+		if f[1] == "-" {
 			continue
 		}
 		src, err := strconv.Unquote(f[1])
