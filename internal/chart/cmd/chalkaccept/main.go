@@ -1,7 +1,7 @@
 // ABOUTME: G1's chalk acceptance count: runs the chart's loader and forest.Parse over each file named, from the working directory.
 // ABOUTME: Run by offline/chalk-accept.sh from chalk's root; usage: chalkaccept [--report] [-Idir]... FILE...
 
-// Command chalkaccept prints `chalk-accept: <accepted> of <total>` and, before it, one `refused FILE: reason` line
+// Command chalkaccept prints `chalk-accept: -I <dir>...` (the roots the loader was given), `chalk-accept: <accepted> of <total>` and, before it, one `refused FILE: reason` line
 // per file the chart does not accept. A file is accepted when the loader finds no compile error in its `use`
 // statements and forest.Parse, under the scope the loader built, gives it a forest (the ratchet's verdict, which
 // ignores the loader's compile error; here perl would refuse that file, so it is refused). Each -I is passed as perl's
@@ -30,6 +30,9 @@ func main() {
 			report = true
 		case strings.HasPrefix(a, "-I") && len(a) > 2:
 			inc.Include = append(inc.Include, a[2:])
+		case strings.HasPrefix(a, "-"):
+			fmt.Fprintf(os.Stderr, "chalkaccept: unknown argument %q\nusage: chalkaccept [--report] [-Idir]... FILE...\n", a)
+			os.Exit(2)
 		default:
 			files = append(files, a)
 		}
@@ -43,6 +46,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "chalkaccept: %v\n", err)
 		os.Exit(2)
 	}
+	// The roots as the loader is given them, so that a dropped -I shows here.
+	fmt.Printf("chalk-accept: -I %s\n", strings.Join(inc.Include, " -I "))
 	accepted := 0
 	for _, name := range files {
 		src, err := os.ReadFile(name)

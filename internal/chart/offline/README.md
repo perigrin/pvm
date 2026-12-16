@@ -711,11 +711,14 @@ statements and `forest.Parse`, under the scope the loader built, gives it a
 forest. The ratchet's verdict is `forest.Parse` alone, so the two differ only
 for a file the loader gives a compile error, which perl 5.42.0 would refuse.
 
-It prints `refused FILE: reason` for each file refused, with the chart's
-refusal and byte, then one line, `chalk-accept: <accepted> of <total>`, and
+It prints `chalk-accept: chalk at <sha> (clean|dirty)`, the chalk commit
+measured and whether its tree has changes; `chalk-accept: -I lib`, the roots
+the loader was given, read back from the loader's input rather than from the
+script's argument; `refused FILE: reason` for each file refused, with the
+chart's refusal and byte; then one line, `chalk-accept: <accepted> of <total>`, and
 exits 0 only when every file is accepted. With `--report` it prints the same
 and exits 0 whatever the count, so a start or close record can quote it. A
 chalk that is missing exits 2 with a message naming the path, `--report`
 included, so a missing checkout is never a count of 0 of 0. The milestone's G1
-criterion runs the strict form. It takes about 20 s of one CPU. File names are
+criterion runs the strict form. An unknown argument exits 2 with a usage message. It takes about 20 s of one CPU. File names are
 split on whitespace, which holds for chalk's.
