@@ -53,12 +53,22 @@ func readAcceptedLost(path string) ([]acceptedEntry, error) {
 	return out, nil
 }
 
+// siteKey is a site's corpus key: <key>:<line>:<marker> less its last two fields.
+func siteKey(site string) string {
+	parts := strings.Split(site, ":")
+	return strings.Join(parts[:max(len(parts)-2, 0)], ":")
+}
+
 // lostListed is each way the lists fail to name the lost sites exactly: a site on both lists, a listed site not lost
 // in this run (as many times as listed), a listed site whose RD-scope bucket is not exact, and a lost site on neither.
-func lostListed(lost []oracleSite, rebased []rebasedEntry, accepted []acceptedEntry) []string {
+// Only sites whose file graded holds count either way: a file not graded from its pinned tree in this run says nothing
+// about whether its sites are lost.
+func lostListed(lost []oracleSite, rebased []rebasedEntry, accepted []acceptedEntry, graded func(key string) bool) []string {
 	left := map[string]int{}
 	for _, s := range lost {
-		left[s.String()]++
+		if graded(s.Key) {
+			left[s.String()]++
+		}
 	}
 	var errs []string
 	onRebased := map[string]bool{}
@@ -73,6 +83,9 @@ func lostListed(lost []oracleSite, rebased []rebasedEntry, accepted []acceptedEn
 		}
 	}
 	take := func(list, site, bucket string) {
+		if !graded(siteKey(site)) {
+			return
+		}
 		if bucket != "exact" {
 			errs = append(errs, fmt.Sprintf("%s: %s: RD-scope bucket %q, a lost site's is exact", list, site, bucket))
 		}
@@ -89,7 +102,7 @@ func lostListed(lost []oracleSite, rebased []rebasedEntry, accepted []acceptedEn
 		take("accepted-lost-sites.txt", e.Site, e.Bucket)
 	}
 	for _, s := range lost {
-		if left[s.String()] > 0 {
+		if graded(s.Key) && left[s.String()] > 0 {
 			left[s.String()]--
 			errs = append(errs, fmt.Sprintf("lost and not listed: %s", s))
 		}
@@ -98,9 +111,11 @@ func lostListed(lost []oracleSite, rebased []rebasedEntry, accepted []acceptedEn
 }
 
 // TestLostListedExactly: lostListed passes the lists that name the lost sites exactly, and fails a site accepted and no
-// longer lost, a site on both lists, a lost site on neither, and a site listed more times than it is lost.
+// longer lost, a site on both lists, a lost site on neither, and a site listed more times than it is lost. An entry
+// whose file was not graded is not stale, and is not consumed.
 func TestLostListedExactly(t *testing.T) {
 	a, b := oracleSite{Key: "x.t", Line: 3, Marker: "rv2hv"}, oracleSite{Key: "x.t", Line: 9, Marker: "anonhash"}
+	y := oracleSite{Key: "y.t", Line: 5, Marker: "rv2hv"}
 	acc := func(s oracleSite) acceptedEntry {
 		return acceptedEntry{s.String(), "exact", "x.t", `perigrin, 2026-12-16: "Accept the drop"`}
 	}
@@ -112,16 +127,20 @@ func TestLostListedExactly(t *testing.T) {
 		lost     []oracleSite
 		rebased  []rebasedEntry
 		accepted []acceptedEntry
+		ungraded string // a key whose file was not graded
 		want     string
 	}{
-		{"each on one list", []oracleSite{a, b}, []rebasedEntry{reb(b)}, []acceptedEntry{acc(a)}, ""},
-		{"accepted twice, lost twice", []oracleSite{a, a}, nil, []acceptedEntry{acc(a), acc(a)}, ""},
-		{"accepted and no longer lost", []oracleSite{b}, []rebasedEntry{reb(b)}, []acceptedEntry{acc(a)}, "accepted-lost-sites.txt: listed and not lost in this run: x.t:3:rv2hv"},
-		{"on both lists", []oracleSite{a}, []rebasedEntry{reb(a)}, []acceptedEntry{acc(a)}, "on both"},
-		{"on neither", []oracleSite{a, b}, nil, []acceptedEntry{acc(a)}, "lost and not listed: x.t:9:anonhash"},
-		{"accepted more than lost", []oracleSite{a}, nil, []acceptedEntry{acc(a), acc(a)}, "listed and not lost in this run: x.t:3:rv2hv"},
+		{"each on one list", []oracleSite{a, b}, []rebasedEntry{reb(b)}, []acceptedEntry{acc(a)}, "", ""},
+		{"accepted twice, lost twice", []oracleSite{a, a}, nil, []acceptedEntry{acc(a), acc(a)}, "", ""},
+		{"accepted and no longer lost", []oracleSite{b}, []rebasedEntry{reb(b)}, []acceptedEntry{acc(a)}, "", "accepted-lost-sites.txt: listed and not lost in this run: x.t:3:rv2hv"},
+		{"accepted, file not graded, so not stale", nil, nil, []acceptedEntry{acc(a)}, "x.t", ""},
+		{"rebased, file not graded, so not stale", nil, []rebasedEntry{reb(a)}, nil, "x.t", ""},
+		{"graded beside one not graded, still stale", nil, nil, []acceptedEntry{acc(a), acc(y)}, "x.t", "listed and not lost in this run: y.t:5:rv2hv"},
+		{"on both lists", []oracleSite{a}, []rebasedEntry{reb(a)}, []acceptedEntry{acc(a)}, "", "on both"},
+		{"on neither", []oracleSite{a, b}, nil, []acceptedEntry{acc(a)}, "", "lost and not listed: x.t:9:anonhash"},
+		{"accepted more than lost", []oracleSite{a}, nil, []acceptedEntry{acc(a), acc(a)}, "", "listed and not lost in this run: x.t:3:rv2hv"},
 	} {
-		errs := lostListed(c.lost, c.rebased, c.accepted)
+		errs := lostListed(c.lost, c.rebased, c.accepted, func(k string) bool { return k != c.ungraded })
 		if c.want == "" && len(errs) != 0 || c.want != "" && !slices.ContainsFunc(errs, func(e string) bool { return strings.Contains(e, c.want) }) {
 			t.Errorf("%s: %q, want %q", c.name, errs, c.want)
 		}

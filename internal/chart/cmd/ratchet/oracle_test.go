@@ -398,7 +398,8 @@ func TestRefusedModulesListed(t *testing.T) {
 
 // TestRebasedSitesListed: every site the bar loses over the three oracle corpora is on exactly one of
 // rebased-sites.txt and accepted-lost-sites.txt (lostListed), each with its RD-scope bucket, exact; a re-based one with
-// a cause the tree holds, a run-time require at or before it (checkRebased). An accepted site no longer lost fails.
+// a cause the tree holds, a run-time require at or before it (checkRebased). An accepted site no longer lost fails,
+// where its file was graded from the pinned tree: perl.git's only when PERL5_CORPUS passes perlGit's pin check.
 func TestRebasedSitesListed(t *testing.T) {
 	g, _ := corpusGrading(t)
 	lists, err := readBarLists(filepath.Join(testdata, "m1a"))
@@ -408,6 +409,25 @@ func TestRebasedSitesListed(t *testing.T) {
 	accepted, err := readAcceptedLost(filepath.Join(testdata, "m1a", "accepted-lost-sites.txt"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	_, pinErr := perlGit(perl5Root(), map[string][]byte{})
+	if pinErr != nil {
+		t.Logf("perl.git's entries are not held: %v", pinErr)
+	}
+	corpora := mustCorpora(t)
+	graded := func(key string) bool {
+		name := "in-tree"
+		if strings.HasPrefix(key, "T1/") {
+			name = "T1"
+		} else if strings.HasPrefix(key, "perlgit/") {
+			if pinErr != nil {
+				return false
+			}
+			name = "perl.git"
+		}
+		i := slices.IndexFunc(corpora, func(c oracleCorpus) bool { return c.name == name })
+		_, err := os.Stat(corpora[i].path(key))
+		return err == nil
 	}
 	lost := barLost(g, nil)
 	for _, e := range lists.Rebased {
@@ -423,7 +443,7 @@ func TestRebasedSitesListed(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	for _, e := range lostListed(lost, lists.Rebased, accepted) {
+	for _, e := range lostListed(lost, lists.Rebased, accepted, graded) {
 		t.Error(e)
 	}
 }

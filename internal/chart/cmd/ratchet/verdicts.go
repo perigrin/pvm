@@ -274,13 +274,14 @@ func workingDir(path string) string {
 // corpusRoots is the @INC the perl invocation that recorded corpus's labels and oracle facts (offline/label.sh,
 // offline/oracle-facts.sh) gave perl before the file added to it, in perl's order, as load.INC holds it; its working
 // directory is workingDir's. That perl is the pinned perl 5.45.0 at 94e50866, a -DDEBUGGING build
-// (/opt/perl-94e50866-debug/bin/perl), run under an environment of PATH, TMPDIR and PERL5LIB only and passed no -I of
-// the corpus's (the oracle's own -I of a scratch directory holding only ParseOracleQuietBackend is the harness's, and no
-// corpus file names that module). In-tree files ran with PERL5LIB=internal/chart/testdata/guacamole/stubs, against the
-// repository root they ran from; T1 and perl.git t/ with PERL5LIB empty. No corpus file carries a -T shebang, which
-// would drop PERL5LIB. Last comes that perl's default, its built-in directories (on the same commit's build installed
-// at /opt/perl-debug-94e50866, perl -e 'print "@INC"' prints its lib/site_perl/5.45.0/x86_64-linux,
-// lib/site_perl/5.45.0, lib/5.45.0/x86_64-linux and lib/5.45.0), which the loader does not know: no perl is resolved
+// (/opt/perl-94e50866-debug/bin/perl), run under an environment of PATH, TMPDIR and PERL5LIB only for the facts and
+// of PATH and PERL5LIB only (env -i) for the labels, and passed no -I of the corpus's (the oracle's own -I of a scratch
+// directory holding only ParseOracleQuietBackend is the harness's, and no corpus file names that module). In-tree
+// files ran with PERL5LIB=internal/chart/testdata/guacamole/stubs, against the repository root they ran from; T1 and
+// perl.git t/ with PERL5LIB empty. No corpus file carries a -T shebang, which would drop PERL5LIB. Last comes that
+// perl's default, its built-in directories (on the same commit's build installed at /opt/perl-debug-94e50866, perl -e
+// 'print "@INC"' prints its lib/site_perl/5.45.0/x86_64-linux, lib/site_perl/5.45.0, lib/5.45.0/x86_64-linux and
+// lib/5.45.0), which the loader does not know: no perl is resolved
 // (perigrin: "We shouldn't depend on Perl being installed … but should replicate it's behavior"), so Default is empty
 // and Known false. Neither a file's own directory nor a project lib is a root, since the invocation passed neither. A
 // corpus whose invocation is not known here is an error naming it, never a guess.

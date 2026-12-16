@@ -17,7 +17,8 @@ import (
 	"tamarou.com/pvm/internal/parseoracle"
 )
 
-// recordingPERL5LIB is PERL5LIB as a committed header names it, split in perl's order: "(empty)" is none.
+// recordingPERL5LIB is PERL5LIB as a committed header names it, split in perl's order and in this OS's separators, as
+// filepath spells the roots: "(empty)" is none.
 func recordingPERL5LIB(t *testing.T, provenance map[string]string, file string) []string {
 	t.Helper()
 	lib, ok := provenance["PERL5LIB"]
@@ -27,7 +28,11 @@ func recordingPERL5LIB(t *testing.T, provenance map[string]string, file string) 
 	if lib == "(empty)" {
 		return nil
 	}
-	return strings.Split(lib, ":")
+	var dirs []string
+	for _, d := range strings.Split(lib, ":") {
+		dirs = append(dirs, filepath.FromSlash(d))
+	}
+	return dirs
 }
 
 // TestCorpusRootsMatchOracleInvocation: each corpus's roots are the @INC of the perl invocation that recorded its oracle
