@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/parseoracle"
 )
@@ -426,7 +427,7 @@ func TestOwnScopeOracleKeys(t *testing.T) {
 	c := sampleCorpus(t, nil, "collapsed.pl")
 	// a loading subject's refusals, filled as a load fills them, after gradeOracle clears the map
 	refused := map[string]bool{}
-	ownscope := oracleSubject{name: "chart", refused: refused, facts: func(string, []byte, *parse.Node, []string) parseoracle.SubjectFacts {
+	ownscope := oracleSubject{name: "chart", refused: refused, facts: func(string, []byte, *parse.Node, load.INC) parseoracle.SubjectFacts {
 		refused["My::Ops\tno"] = true
 		return parseoracle.SubjectFacts{OK: true, CallSites: []parseoracle.SubjectCallSite{ref(7)}}
 	}}

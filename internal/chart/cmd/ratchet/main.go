@@ -104,8 +104,11 @@ func main() {
 	}
 	if err == nil {
 		var lists barLists
+		var corpora []oracleCorpus
 		if lists, err = readBarLists(filepath.Join(testdata, "m1a")); err == nil {
-			err = measureOracle(oracleCorpora(), defaultSubjects(tab), lists, measured, os.Stderr)
+			if corpora, err = oracleCorpora(); err == nil {
+				err = measureOracle(corpora, defaultSubjects(tab), lists, measured, os.Stderr)
+			}
 		}
 	}
 	if err == nil {

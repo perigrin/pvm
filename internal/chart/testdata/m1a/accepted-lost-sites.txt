@@ -1,0 +1,13 @@
+# Each site the bar loses under a perigrin ruling that accepted the loss, one line per time it is lost, as
+# <site>\t<rd-bucket>\t<file>\t<reason>: the site <key>:<line>:<marker> as `ratchet oracle` names it on stderr, its
+# bucket under RD's scope, the file as the oracle keys it, and the ruling quoted verbatim, with what it accepted.
+# Not a re-base: barLost counts these sites, so oracle-bar-lost is their count, and rebased-sites.txt stays a list of
+# run-time requires alone (G12/H3). TestRebasedSitesListed holds every lost site to exactly one of the two lists; a site
+# listed here and no longer lost fails it.
+perlgit/benchmark/gh7094-speed-up-keys-on-empty-hash.t:36:rv2hv	exact	perlgit/benchmark/gh7094-speed-up-keys-on-empty-hash.t	perigrin, 2026-12-16: "Accept the drop" (eaff: Benchmark found only in the recording perl's built-in @INC)
+perlgit/benchmark/gh7094-speed-up-keys-on-empty-hash.t:37:rv2hv	exact	perlgit/benchmark/gh7094-speed-up-keys-on-empty-hash.t	perigrin, 2026-12-16: "Accept the drop" (eaff: Benchmark found only in the recording perl's built-in @INC)
+perlgit/benchmark/gh7094-speed-up-keys-on-empty-hash.t:39:rv2hv	exact	perlgit/benchmark/gh7094-speed-up-keys-on-empty-hash.t	perigrin, 2026-12-16: "Accept the drop" (eaff: Benchmark found only in the recording perl's built-in @INC)
+perlgit/benchmark/gh7094-speed-up-keys-on-empty-hash.t:39:rv2hv	exact	perlgit/benchmark/gh7094-speed-up-keys-on-empty-hash.t	perigrin, 2026-12-16: "Accept the drop" (eaff: Benchmark found only in the recording perl's built-in @INC)
+perlgit/benchmark/gh7094-speed-up-keys-on-empty-hash.t:40:rv2hv	exact	perlgit/benchmark/gh7094-speed-up-keys-on-empty-hash.t	perigrin, 2026-12-16: "Accept the drop" (eaff: Benchmark found only in the recording perl's built-in @INC)
+perlgit/benchmark/gh7094-speed-up-keys-on-empty-hash.t:40:rv2hv	exact	perlgit/benchmark/gh7094-speed-up-keys-on-empty-hash.t	perigrin, 2026-12-16: "Accept the drop" (eaff: Benchmark found only in the recording perl's built-in @INC)
+perlgit/benchmark/gh7094-speed-up-keys-on-empty-hash.t:44:anonhash	exact	perlgit/benchmark/gh7094-speed-up-keys-on-empty-hash.t	perigrin, 2026-12-16: "Accept the drop" (eaff: Benchmark found only in the recording perl's built-in @INC)

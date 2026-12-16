@@ -223,7 +223,8 @@ func TestForestEqualityFileScopeIsThePipelines(t *testing.T) {
 	const path = "scope/carp.pl"
 	src := []byte("use Carp; croak 1, 2;\n")
 	got := fileScope(t, tab, map[string][]byte{path: src})(path)
-	want, _ := chartScope(src, realDirs(path), workingDir(path))
+	_, inc := realDirs(path)
+	want, _ := chartScope(src, inc)
 	if !slices.ContainsFunc(want.Imports, func(im forest.Import) bool { return im.Name == "croak" }) {
 		t.Fatalf("chartScope reads no croak for %q: %v", src, want)
 	}

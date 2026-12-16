@@ -35,7 +35,8 @@ var samplePerl = map[string]parseoracle.Facts{
 		Prototypes: map[string]string{"ar": `\@`, "hr": `\%`, "br": `\[@%]`, "pl": "+", "st": "*", "two": `\@\@`, "cb": `&\@`}},
 }
 
-// sampleCorpus writes a facts file holding the named samples' records and returns it as a corpus over testdata/oracle.
+// sampleCorpus writes a facts file holding the named samples' records and returns it as a corpus over testdata/oracle,
+// searching roots: recursive descent after each file's directory, and the chart's loader as -I.
 func sampleCorpus(t *testing.T, roots []string, names ...string) oracleCorpus {
 	t.Helper()
 	var lines []string
@@ -47,7 +48,17 @@ func sampleCorpus(t *testing.T, roots []string, names ...string) oracleCorpus {
 		lines = append(lines, l)
 	}
 	return oracleCorpus{name: "sample", facts: writeFacts(t, strings.Join(lines, "\n")+"\n"),
-		path: func(k string) string { return filepath.Join(oracleSamples, k) }, roots: roots}
+		path: func(k string) string { return filepath.Join(oracleSamples, k) }, roots: roots, inc: load.INC{Include: roots}}
+}
+
+// mustCorpora are oracleCorpora, failing t on an error.
+func mustCorpora(t *testing.T) []oracleCorpus {
+	t.Helper()
+	corpora, err := oracleCorpora()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return corpora
 }
 
 func writeFacts(t *testing.T, text string) string {
@@ -61,7 +72,7 @@ func writeFacts(t *testing.T, text string) string {
 
 // fakeSubject answers every file with the facts its row gives, by sample name.
 func fakeSubject(name string, by map[string]parseoracle.SubjectFacts) oracleSubject {
-	return oracleSubject{name: name, facts: func(path string, _ []byte, _ *parse.Node, _ []string) parseoracle.SubjectFacts {
+	return oracleSubject{name: name, facts: func(path string, _ []byte, _ *parse.Node, _ load.INC) parseoracle.SubjectFacts {
 		return by[filepath.Base(path)]
 	}}
 }
@@ -224,7 +235,7 @@ func TestOracleGradingRDResolvesImports(t *testing.T) {
 // grades no site WRONG, and its exact sites are at or above recursive descent's, each WRONG site listed on failure.
 func TestOracleWrongZero(t *testing.T) {
 	got, stderr := corpusGrading(t)
-	for _, c := range oracleCorpora() {
+	for _, c := range mustCorpora(t) {
 		chartSites, rd := got.Sites["chart"][c.name], got.Sites["rd"][c.name]
 		t.Logf("%s: chart %v, chart-rdscope %v, rd %v (exact, wider, wrong, no-answer)", c.name, chartSites, got.Sites["chart-rdscope"][c.name], rd)
 		for _, s := range []string{"chart", "chart-rdscope"} {
@@ -346,7 +357,7 @@ func corpusGrading(t *testing.T) (oracleGrading, string) {
 	t.Chdir("../../../..")
 	corpusGraded.once.Do(func() {
 		var stderr bytes.Buffer
-		corpusGraded.g, corpusGraded.err = gradeOracle(oracleCorpora(), defaultSubjects(tab), &stderr)
+		corpusGraded.g, corpusGraded.err = gradeOracle(mustCorpora(t), defaultSubjects(tab), &stderr)
 		corpusGraded.stderr = stderr.String()
 	})
 	if corpusGraded.err != nil {
@@ -355,7 +366,7 @@ func corpusGrading(t *testing.T) (oracleGrading, string) {
 	g := corpusGraded.g
 	for _, s := range []string{"chart", "chart-rdscope"} {
 		n := 0
-		for _, c := range oracleCorpora() {
+		for _, c := range mustCorpora(t) {
 			n += g.Sites[s][c.name][parseoracle.BucketExact]
 		}
 		if n == 0 {
@@ -385,29 +396,26 @@ func TestRefusedModulesListed(t *testing.T) {
 	}
 }
 
-// TestRebasedSitesListed: rebased-sites.txt is exactly the sites the bar loses over the three oracle corpora, each
-// with its RD-scope bucket, exact, and a cause the tree holds: a run-time require at or before it (checkRebased).
+// TestRebasedSitesListed: every site the bar loses over the three oracle corpora is on exactly one of
+// rebased-sites.txt and accepted-lost-sites.txt (lostListed), each with its RD-scope bucket, exact; a re-based one with
+// a cause the tree holds, a run-time require at or before it (checkRebased). An accepted site no longer lost fails.
 func TestRebasedSitesListed(t *testing.T) {
 	g, _ := corpusGrading(t)
 	lists, err := readBarLists(filepath.Join(testdata, "m1a"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	lost := map[string][]oracleSite{}
-	for _, s := range barLost(g, nil) {
-		lost[s.String()] = append(lost[s.String()], s)
+	accepted, err := readAcceptedLost(filepath.Join(testdata, "m1a", "accepted-lost-sites.txt"))
+	if err != nil {
+		t.Fatal(err)
 	}
+	lost := barLost(g, nil)
 	for _, e := range lists.Rebased {
-		sites := lost[e.Site]
-		if len(sites) == 0 {
-			t.Errorf("listed and not lost in this run: %+v", e)
-			continue
+		i := slices.IndexFunc(lost, func(s oracleSite) bool { return s.String() == e.Site })
+		if i < 0 {
+			continue // lostListed names it
 		}
-		lost[e.Site] = sites[1:]
-		if e.Bucket != "exact" {
-			t.Errorf("%s: RD-scope bucket %q, the run's is exact", e.Site, e.Bucket)
-		}
-		src, err := os.ReadFile(sites[0].Path)
+		src, err := os.ReadFile(lost[i].Path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -415,10 +423,8 @@ func TestRebasedSitesListed(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	for _, sites := range lost {
-		for _, s := range sites {
-			t.Errorf("lost and not listed: %s", s)
-		}
+	for _, e := range lostListed(lost, lists.Rebased, accepted) {
+		t.Error(e)
 	}
 }
 
@@ -467,7 +473,7 @@ func TestRefusedUnlistedCounts(t *testing.T) {
 			own = s
 		}
 	}
-	own.facts("class.pl", []byte("use Lib::Class;\n"), nil, nil)
+	own.facts("class.pl", []byte("use Lib::Class;\n"), nil, load.INC{})
 	g := oracleGrading{Refused: own.refused}
 	if len(g.Refused) != 1 {
 		t.Fatalf("refused %v, want Lib::Class alone", g.Refused)
@@ -496,8 +502,8 @@ func scopeReads(t *testing.T, path string, src []byte, dirs []string) (oracle, v
 	orig := chartScope
 	t.Cleanup(func() { chartScope = orig })
 	var calls []scopeRead
-	chartScope = func(src []byte, dirs []string, cwd string) (forest.Scope, []string) {
-		sc, ref := orig(src, dirs, cwd)
+	chartScope = func(src []byte, inc load.INC) (forest.Scope, []string) {
+		sc, ref := orig(src, inc)
 		calls = append(calls, scopeRead{sc, ref})
 		return sc, ref
 	}
@@ -507,7 +513,7 @@ func scopeReads(t *testing.T, path string, src []byte, dirs []string) (oracle, v
 			subject = s
 		}
 	}
-	facts := subject.facts(path, src, nil, dirs)
+	facts := subject.facts(path, src, nil, load.INC{Include: dirs})
 	if len(calls) != 1 {
 		t.Fatalf("the oracle's chart subject called chartScope %d times, want once", len(calls))
 	}
@@ -521,7 +527,7 @@ func scopeReads(t *testing.T, path string, src []byte, dirs []string) (oracle, v
 		}
 	}
 	calls = nil
-	got := chartInputs(tab, map[string][]byte{path: src}, nil, nil, func(string) []string { return dirs }).Scope(path)
+	got := chartInputs(tab, map[string][]byte{path: src}, nil, nil, func(string) ([]string, load.INC) { return dirs, load.INC{Include: dirs} }).Scope(path)
 	if len(calls) != 1 {
 		t.Fatalf("chartInputs called chartScope %d times, want once", len(calls))
 	}
@@ -609,12 +615,12 @@ func TestRatchetOneScopeBuilderLibraryOperator(t *testing.T) {
 // verdicts than in the oracle (the scope swap's gate 1, F2).
 func TestVerdictsSearchOraclesDirs(t *testing.T) {
 	t.Chdir("../../../..")
-	seen := map[string][]string{}
-	subject := oracleSubject{name: "dirs", facts: func(path string, _ []byte, _ *parse.Node, dirs []string) parseoracle.SubjectFacts {
-		seen[path] = dirs
+	seen := map[string]load.INC{}
+	subject := oracleSubject{name: "dirs", facts: func(path string, _ []byte, _ *parse.Node, inc load.INC) parseoracle.SubjectFacts {
+		seen[path] = inc
 		return parseoracle.SubjectFacts{OK: true}
 	}}
-	corpora := oracleCorpora()
+	corpora := mustCorpora(t)
 	if _, err := gradeOracle(corpora, []oracleSubject{subject}, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
@@ -630,7 +636,7 @@ func TestVerdictsSearchOraclesDirs(t *testing.T) {
 				continue // an unreadable file is never handed to a subject
 			}
 			checked[c.name]++
-			if want := realDirs(rec.Key); !slices.Equal(got, want) {
+			if _, want := realDirs(rec.Key); !reflect.DeepEqual(got, want) {
 				t.Errorf("%s: the oracle searches %v, chartInputs %v", rec.Key, got, want)
 			}
 		}
@@ -645,7 +651,8 @@ func TestVerdictsSearchOraclesDirs(t *testing.T) {
 			t.Errorf("%s: no record checked, so a disagreement there would not be seen", c.name)
 		}
 	}
-	if stubs := filepath.Join(testdata, "guacamole", "stubs"); !slices.Contains(realDirs(filepath.Join(testdata, "guacamole", "x.pl")), stubs) {
+	stubs := filepath.Join(testdata, "guacamole", "stubs")
+	if _, inc := realDirs(filepath.Join(testdata, "guacamole", "x.pl")); !slices.Contains(inc.PERL5LIB, stubs) {
 		t.Errorf("an in-tree file's verdicts do not search %s", stubs)
 	}
 }
