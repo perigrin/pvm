@@ -165,8 +165,8 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 	}
 	var opens []int // heredoc openers whose bodies have not come yet
 	// on is the features in force: toke.c reads isa as a keyword only with its feature on (keywords.c:353). A use or
-	// no statement sets them (featuresAfter), and a BEGIN block may (mayBeOn), for the rest of its block, and the
-	// block's } restores them from scopes; each change is recorded for resolve (Stream.Features).
+	// no statement sets them (featuresAfter), and a BEGIN block may change any (mayChange), for the rest of its
+	// block, and the block's } restores them from scopes; each change is recorded for resolve (Stream.Features).
 	var on Features
 	if typed {
 		on.On = FeatureSignatures
@@ -218,7 +218,7 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 			case n == 3 && w == "use" || n == 2 && w == "no":
 				on = featuresAfter(raw, i, text, on)
 			case n == 5 && w == "BEGIN" && beginBlock(raw, i, text, s):
-				on = on.mayBeOn() // `BEGIN { require feature; feature->import('try') }`
+				on = on.mayChange() // `BEGIN { require feature; feature->import('try') }`
 			default:
 				// shortcut: isa reads only On, so an isa a BEGIN block or a module may turn on (Maybe) is refused where
 				// perl accepts it; upgrade by giving isa both readings while Maybe holds it, as resolve does the others.
@@ -472,14 +472,15 @@ const (
 	featureAll = FeatureKeywordAll<<1 - 1
 )
 
-// Features is the features known on at a byte, and those an import or a BEGIN block may have turned on there,
+// Features is the features known on at a byte, and those an import or a BEGIN block may have turned on or off there,
 // which no statement the chart reads has turned on or off since.
 type Features struct{ On, Maybe Feature }
 
-// mayBeOn is f after an import the chart does not run: each feature known off may be on, as internal/parse's
-// featuresMayBeOn reads it (`use if 1, feature => 'try'`, `use Mojo::Base -signatures`).
-func (f Features) mayBeOn() Features {
-	f.Maybe |= featureAll &^ f.On
+// mayChange is f after an import the chart does not run: each feature may be on or off, whichever it was ("maybe"
+// runs both ways): `use if 1, feature => 'try'`, `use Mojo::Base -signatures`, and an import that calls
+// feature->unimport.
+func (f Features) mayChange() Features {
+	f.Maybe |= featureAll
 	return f
 }
 
@@ -522,7 +523,7 @@ func bundle(v int) Feature {
 // and experimental.pm set them: a feature or experimental statement turns on (use) or off (no) each feature it names,
 // and each of a bundle's (:all, :5.36); a bare `no feature` returns to the default bundle, which holds none of them;
 // and use VERSION replaces them with its version's bundle. A list not all quoted names, or a use of a module that is
-// no quiet pragma, may turn any on (mayBeOn).
+// no quiet pragma, may turn any on or off (mayChange).
 // shortcut: a feature turned on in a string eval is not seen; upgrade if a corpus file needs one.
 func featuresAfter(raw []lexer.Token, i int, text string, on Features) Features {
 	use := text[raw[i].Start] == 'u'
@@ -542,7 +543,7 @@ func featuresAfter(raw []lexer.Token, i int, text string, on Features) Features 
 			case lexer.IsTrivia(k) || k == lexer.Operator && (text[raw[j].Start:raw[j].End] == "," || text[raw[j].Start:raw[j].End] == "=>"):
 				continue
 			case k != lexer.Quote:
-				return on.mayBeOn() // `use feature @f`
+				return on.mayChange() // `use feature @f`
 			}
 			for _, f := range strings.FieldsFunc(quoted(text[raw[j].Start:raw[j].End]), notName) {
 				named = true
@@ -564,7 +565,7 @@ func featuresAfter(raw []lexer.Token, i int, text string, on Features) Features 
 	case use && (k == lexer.Number || k == lexer.Quote && (w[0] == 'v' || '0' <= w[0] && w[0] <= '9')):
 		on = Features{On: bundle(version(w))}
 	case use && k == lexer.Word && !quietPragmas[w]:
-		on = on.mayBeOn()
+		on = on.mayChange()
 	}
 	return on
 }
