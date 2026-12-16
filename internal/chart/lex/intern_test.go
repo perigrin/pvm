@@ -201,6 +201,8 @@ func refClassOf(t grammar.TokenView, pred grammar.Neighbour) grammar.Neighbour {
 	c.Label = t.Kind == lexer.Word && t.LineColon && !t.Global && start || t.Kind == lexer.Operator && t.Text == ":" && pred.Label
 	// sort's own (, not a method's.
 	c.SortParen = t.Kind == lexer.Operator && t.Text == "(" && pred.Kind == lexer.Word && pred.Text == "sort" && !pred.Name
+	// A maybe isa or say says so, so the token after it takes both readings' successor classes.
+	c.Maybe = t.Kind == lexer.Word && t.Prefix == grammar.MaybeFeature
 	return c
 }
 
@@ -296,6 +298,7 @@ func refIDs(tb testing.TB, src []byte, tt *grammar.TokenTable, classes []grammar
 		if n.Repeat {
 			return false
 		}
+		n.Maybe = false // a maybe word completes as its keyword does
 		for ci := range classes {
 			c := &classes[ci]
 			if !c.Completes || c.Prev1 != nil {

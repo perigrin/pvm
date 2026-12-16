@@ -236,3 +236,39 @@ func TestFeaturesAtReadersHandleMaybeOff(t *testing.T) {
 		t.Errorf("%d readers found: the walk proves nothing", readers)
 	}
 }
+
+// TestLexSuccessorOfMaybeWordTakesBothContexts: the token after a maybe isa or say takes the classes it has after the
+// keyword and those it has after a plain word (perigrin's ruling of 2026-12-16, "Union in eb5c"). perl 5.42.0 reads
+// T1's `ok(isa Local::Child('Local::Child'), …)` under `use Test::More` with isa off, Local::Child as a BAREWORD.
+func TestLexSuccessorOfMaybeWordTakesBothContexts(t *testing.T) {
+	for _, c := range []struct{ maybe, on, plain, next string }{
+		{"use Test::More; ok(isa Local::Child('x'), 1);", "use v5.36; ok(isa Local::Child('x'), 1);", "ok(foo Local::Child('x'), 1);", "Local::Child"},
+		{"use v5.36; use M; say Foo(1);", "use v5.36; say Foo(1);", "foo Foo(1);", "Foo"},
+	} {
+		got := readings(t, c.maybe, c.next)
+		if !slices.Contains(got, "BAREWORD") {
+			t.Errorf("%q: %s reads %v; want BAREWORD, a plain word's successor", c.maybe, c.next, got)
+		}
+		for _, src := range []string{c.on, c.plain} {
+			for _, x := range readings(t, src, c.next) {
+				if !slices.Contains(got, x) {
+					t.Errorf("%q: %s reads %v; want %s, which it has in %q", c.maybe, c.next, got, x, src)
+				}
+			}
+		}
+	}
+}
+
+// TestLexSuccessorOfKnownWordKeepsOneContext: with isa or say known on, the token after it takes the keyword's
+// successor classes alone, not a plain word's; with isa known off, a plain word's alone, and with say known off still
+// the keyword's (say stays a keyword: internal/lexer marks its filehandle either way).
+func TestLexSuccessorOfKnownWordKeepsOneContext(t *testing.T) {
+	for _, src := range []string{"use v5.36; ok(isa Local::Child('x'), 1);", "use v5.36; say Local::Child(1);", "say Local::Child(1);"} {
+		if got := readings(t, src, "Local::Child"); slices.Contains(got, "BAREWORD") || slices.Contains(got, "ATTRLIST") {
+			t.Errorf("%q: Local::Child reads %v; want the keyword's successor alone, no BAREWORD or ATTRLIST", src, got)
+		}
+	}
+	if got, want := readings(t, "ok(isa Local::Child('x'), 1);", "Local::Child"), readings(t, "ok(foo Local::Child('x'), 1);", "Local::Child"); !slices.Equal(got, want) {
+		t.Errorf("isa off: Local::Child reads %v; want a plain word's successor %v", got, want)
+	}
+}

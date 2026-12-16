@@ -26,7 +26,8 @@ import (
 // derivation, which sorts them: a claim's first class is another of the same classes; "committed" did not move.
 // Every one moved when a hint the lexer cannot read came to mark each feature maybe, a known-on one too (the hash
 // holds each feature change's Maybe), and again when Map came to track the P7 features and utf8 from the default
-// bundle, and say took both readings while maybe; and when a maybe feature stopped being on as well (N10).
+// bundle, and say took both readings while maybe; and when a maybe feature stopped being on as well (N10). "committed"
+// moved again when the token after a maybe isa or say took a plain word's successor classes too.
 var mapHashes = map[string]string{
 	"ASSIGNOP Word \"x=\"":            "af783ffc0d77817a",
 	"ATTRLIST Word":                   "74fbaa50015e98a2",
@@ -104,7 +105,7 @@ var mapHashes = map[string]string{
 	"UNIOP Word \"quotemeta\"":        "ff07399931f97b8d",
 	"UNIOP Word \"readdir\"":          "5c82abab23dbbe61",
 	"UNIOP Word \"sqrt\"":             "ff07399931f97b8d",
-	"committed":                       "e91f7422da3abc9d",
+	"committed":                       "97790444e6963d08",
 }
 
 // mapHash hashes everything Map returns for each file in order: the int, and each token's index, set, kind and offsets,

@@ -1510,7 +1510,42 @@ func finishClasses(classes []ClassDecl) []ClassDecl {
 	classes = addStatementX(classes) // after x's MULOP: these complete a term the word x's BAREWORD already completes
 	limitBlockBrace(classes)
 	classes = cutBeforeFatComma(classes)
-	return addVersions(classes) // after x and the cut: neither applies to the version classes
+	return addMaybeNeighbours(addVersions(classes)) // last: it copies every class keyed on a maybe word's neighbour
+}
+
+// addMaybeNeighbours gives a maybe word (Neighbour.Maybe) the neighbour classes of its keyword and, as the token's
+// predecessor, a plain word's too: the token after it takes both readings' successor classes (perigrin's ruling of
+// 2026-12-16, "Union in eb5c"). A class that excludes a predecessor excludes the maybe word only where it excludes both.
+// shortcut: as the token before or two before, a maybe word keeps its keyword's classes alone; widen when a
+// corpus shows a predecessor perl reads by the plain word.
+func addMaybeNeighbours(classes []ClassDecl) []ClassDecl {
+	plain := Neighbour{Kind: lexer.Word, Text: OtherWord}
+	for _, w := range MaybeWords {
+		kw, m := Neighbour{Kind: lexer.Word, Text: w}, Neighbour{Kind: lexer.Word, Text: w, Maybe: true}
+		for i := range classes {
+			k := &classes[i].Key
+			if slices.Contains(k.NotPrev1, kw) && slices.Contains(k.NotPrev1, plain) {
+				k.NotPrev1 = append(slices.Clone(k.NotPrev1), m)
+			}
+			for _, not := range []*[]Neighbour{&k.NotPrev2, &k.NotNext} {
+				if slices.Contains(*not, kw) {
+					*not = append(slices.Clone(*not), m)
+				}
+			}
+		}
+		for _, d := range slices.Clone(classes) {
+			for i, nb := range []*Neighbour{d.Key.Prev2, d.Key.Prev1, d.Key.Next} {
+				if nb == nil || nb.Kind != lexer.Word || nb.Maybe || nb.Text != w && (i != 1 || nb.Text != OtherWord) {
+					continue
+				}
+				c, n := d.Key, *nb
+				n.Text, n.Maybe = w, true
+				*[]**Neighbour{&c.Prev2, &c.Prev1, &c.Next}[i] = &n
+				classes = append(classes, ClassDecl{d.Terminal, c})
+			}
+		}
+	}
+	return classes
 }
 
 // statementWords are the keywords toke.c reads as a sub's name only where a statement starts, and as any other word
