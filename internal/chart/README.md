@@ -115,6 +115,22 @@ point, writes nothing and exits 1.
 
 The chart's token layer over `internal/lexer`.
 
+`internal/lexer` has an opt-in branching mode, `lexer.Cursor`, which RD never
+enables: `Tokenize` and every other entry point RD lexes through run with the
+mode off, and give the tokens they gave before the mode existed, which
+`TestLexerModeOffTokensUnchanged` holds against a golden over T1, perl.git
+`t/` and chalk. At a branch point (`Branch points`, below) the mode emits each
+segmentation a declaration could give the word (`Cursor.Branch`) and follows
+each beside the default reading until they rejoin: at one byte, with equal
+states and the same tokens behind the cursor that the scanners read
+(`Cursor.Rejoins`), since a state does not carry those. A branch that has not
+rejoined within `lexer.BranchBound` significant tokens of its word, or by the
+end of input, is closed there and reported unrejoined; the fix-up decides it by
+the same rule as any point, and nothing is marked. A point inside a branch is
+followed by the same rule, within its own bound. The mode emits and decides
+nothing: it takes no declarations, and which reading stands is decided after
+loading. Incremental reparse does not checkpoint a branching lex.
+
 - `lex.go`: `Lex`, `Map` (over tokens the caller already has) and `MapTyped`
   (over `.tpm` tokens). Every token gets a set; one no class admits gets set
   0, the empty set, and `Lex` also returns the byte of the first such token,
