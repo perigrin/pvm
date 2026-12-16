@@ -1526,7 +1526,7 @@ var featureKeywords = []string{"ADJUST", "__CLASS__", "__SUB__", "all", "any", "
 
 // MaybeWords are the keywords chart/lex decides by a feature. Where the feature may be on or off it gives one the
 // MaybeFeature prefix, under which the word takes every class of a word no class names, as well as its own.
-var MaybeWords = []string{"isa"}
+var MaybeWords = []string{"isa", "say"}
 
 // quoteOpWords are the quote-likes' names, which internal/lexer emits as a Word once a lexical sub of that name is
 // declared: toke.c checks the pad before it reads a quote-like (yyl_keylookup), so the word is the sub's call.

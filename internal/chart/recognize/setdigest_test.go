@@ -24,7 +24,8 @@ var setDigestPath = filepath.Join("testdata", "set-digest.golden")
 
 // setDigestNoPrecedencePath holds the no-precedence mode's sets, which the referees and the refusal reruns rely on
 // (F3-4). It began as e3432c0f's set-digest.golden and was rewritten by hand when string tokens were split THING or
-// FUNC by toke.c's rule (01a2200c-112e). No flag rewrites it.
+// FUNC by toke.c's rule (01a2200c-112e), and when a maybe say took its plain-word reading too (01a27252-eb5c). No flag
+// rewrites it.
 var setDigestNoPrecedencePath = filepath.Join("testdata", "set-digest-noprecedence.golden")
 
 // digestOptions is the five option sets the golden holds, by the name its lines carry.

@@ -63,6 +63,7 @@ var (
 	refFeature       = regexp.MustCompile(`^(use|no)\s+(feature|experimental)\b([^;]*)`)
 	refFeatureName   = regexp.MustCompile(`(?:^|[\s'"(,{/<\[])(isa|:all|:5\.(\d+))(?:[\s'")},/>\]]|$)`)
 	refVersion       = regexp.MustCompile(`^use\s+(?:v5\.(\d+)|5\.(\d+)\.\d+|5\.(\d+)(?:_\d+)?|\d+(?:\.\d+)*)\b`)
+	refSayName       = regexp.MustCompile(`(?:^|[\s'"(,{/<\[])(say|:all|:5\.(\d+))(?:[\s'")},/>\]]|$)`)
 	refModule        = regexp.MustCompile(`^use\s+([A-Za-z_][\w:']*)`)
 	refQuotedNames   = regexp.MustCompile(`qw\s*(?:\([^)]*\)|\[[^\]]*\]|\{[^}]*\}|<[^>]*>|/[^/]*/)|'[^']*'|"[^"]*"`)
 	refBeginBlock    = regexp.MustCompile(`^\s*\{`)
@@ -325,9 +326,9 @@ func refIDs(tb testing.TB, src []byte, tt *grammar.TokenTable, classes []grammar
 	}
 	var toks []tok
 	pred := grammar.Boundary
-	var opens []int       // the openers still waiting for a body, by index in toks
-	var isa refState      // the isa feature
-	var scopes []refState // isa at each open brace
+	var opens []int          // the openers still waiting for a body, by index in toks
+	var isa, say refState    // the isa and say features
+	var scopes [][2]refState // isa and say at each open brace
 	for _, t := range lexer.Tokenize(src) {
 		switch {
 		case lexer.IsTrivia(t.Kind):
@@ -346,13 +347,14 @@ func refIDs(tb testing.TB, src []byte, tt *grammar.TokenTable, classes []grammar
 		tx := string(src[t.Start:t.End])
 		switch {
 		case t.Kind == lexer.Operator && tx == "{":
-			scopes = append(scopes, isa)
+			scopes = append(scopes, [2]refState{isa, say})
 		case t.Kind == lexer.CloseBracket && tx == "}" && len(scopes) > 0:
-			isa, scopes = scopes[len(scopes)-1], scopes[:len(scopes)-1]
+			isa, say, scopes = scopes[len(scopes)-1][0], scopes[len(scopes)-1][1], scopes[:len(scopes)-1]
 		case t.Kind == lexer.Word && (tx == "use" || tx == "no"):
 			isa = refFeatureAfter(string(src[t.Start:]), refFeatureName, 35, isa)
+			say = refFeatureAfter(string(src[t.Start:]), refSayName, 10, say)
 		case t.Kind == lexer.Word && tx == "BEGIN" && !(pred.Kind == lexer.Operator && pred.Text == "->") && refBeginBlock.Match(src[t.End:]):
-			isa = refMaybe
+			isa, say = refMaybe, refMaybe
 		}
 		v := grammar.TokenView{Kind: t.Kind, Text: tx, OpensBlock: t.OpensBlock, TermFollows: t.TermFollows, Prefix: refPrefix(t.Kind, tx, src, t.End),
 			LineColon: t.Kind == lexer.Word && refLineColon(src[t.End:]), Blanks: t.Kind == lexer.Word && refBlanks(src, t.Start, t.End)}
@@ -363,7 +365,7 @@ func refIDs(tb testing.TB, src []byte, tt *grammar.TokenTable, classes []grammar
 		if t.Kind == lexer.Word && tx == "isa" && isa == refOff {
 			v.Text = grammar.PlainIsa
 		}
-		if t.Kind == lexer.Word && tx == "isa" && isa == refMaybe && !t.LexSub {
+		if t.Kind == lexer.Word && (tx == "isa" && isa == refMaybe || tx == "say" && say == refMaybe) && !t.LexSub {
 			v.Prefix = grammar.MaybeFeature
 		}
 		if t.Kind == lexer.Number && pred.Kind == lexer.Operator && pred.Text == "*" && refGlobDigits.MatchString(tx) {

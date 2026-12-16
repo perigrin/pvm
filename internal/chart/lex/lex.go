@@ -164,13 +164,13 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 		p2, p1 = p1, cur.Class
 	}
 	var opens []int // heredoc openers whose bodies have not come yet
-	// on is the features in force: toke.c reads isa as a keyword only with its feature on (keywords.c:353), and Map
-	// gives it both readings while the feature is maybe (featureReading). A use or
+	// on is the features in force, from the default bundle: toke.c reads isa and say as keywords only with their
+	// feature on (keywords.c), and Map gives them both readings while the feature is maybe (featureReading). A use or
 	// no statement sets them (featuresAfter), and a BEGIN block may change any (mayChange), for the rest of its
 	// block, and the block's } restores them from scopes; each change is recorded for resolve (Stream.Features).
-	var on Features
+	on := Features{On: defaultBundle}
 	if typed {
-		on.On = FeatureSignatures
+		on.On |= FeatureSignatures
 		s.Features = append(s.Features, FeatureChange{0, on}) // in force from the first token
 	}
 	scopes := make([]Features, 0, 16)
@@ -222,6 +222,11 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 				on = on.mayChange() // `BEGIN { require feature; feature->import('try') }`
 			case n == 3 && w == "isa":
 				reading = featureReading(on, FeatureIsa)
+			case n == 3 && w == "say" && on.Maybe&FeatureSay != 0:
+				// shortcut: say with its feature known off keeps its keyword reading, where toke.c reads a plain word,
+				// since internal/lexer marks its filehandle either way (testdata/tdt/overrides.txt); upgrade with the
+				// refusal-code work.
+				reading = grammar.MaybeFeature
 			}
 		}
 		s.change(was, on)
@@ -470,10 +475,10 @@ func intern(tt *grammar.TokenTable, text string, t lexer.Token, lc, bl bool, rea
 	tt.Intern(v, pred, it)
 }
 
-// Feature is a set of the features feature.pm names that the chart reads, one bit each.
-type Feature uint16
+// Feature is a set of the features feature.pm names that the chart reads, one bit each, and the utf8 pragma.
+type Feature uint32
 
-// The features the chart reads: isa here, the rest in resolve.
+// The features the chart reads: isa and say here, the rest in resolve; and utf8, a pragma rather than a feature.
 const (
 	FeatureIsa Feature = 1 << iota
 	FeatureSignatures
@@ -487,18 +492,28 @@ const (
 	FeatureEvalbytes
 	FeatureKeywordAny
 	FeatureKeywordAll
-	featureAll = FeatureKeywordAll<<1 - 1
+	FeatureIndirect
+	FeatureBarewordFilehandles
+	FeatureSay
+	FeatureSmartmatch
+	FeatureApostrophe // apostrophe_as_package_separator
+	FeatureUTF8
+	featureAll = FeatureApostrophe<<1 - 1 // every feature, as :all names them; utf8 is none
+	hintAll    = featureAll | FeatureUTF8
+	// defaultBundle is perl 5.42.0's default feature bundle, of the features the chart reads: on before any use
+	// VERSION, after a bare `no feature`, and after a use VERSION below 5.9.5.
+	defaultBundle = FeatureIndirect | FeatureBarewordFilehandles | FeatureSmartmatch | FeatureApostrophe
 )
 
 // Features is the features known on at a byte, and those an import or a BEGIN block may have turned on or off there,
 // which no statement the chart reads has turned on or off since.
 type Features struct{ On, Maybe Feature }
 
-// mayChange is f after an import the chart does not run: each feature may be on or off, whichever it was ("maybe"
-// runs both ways): `use if 1, feature => 'try'`, `use Mojo::Base -signatures`, and an import that calls
+// mayChange is f after an import the chart does not run: each feature, and utf8, may be on or off, whichever it was
+// ("maybe" runs both ways): `use if 1, feature => 'try'`, `use Mojo::Base -signatures`, and an import that calls
 // feature->unimport.
 func (f Features) mayChange() Features {
-	f.Maybe |= featureAll
+	f.Maybe |= hintAll
 	return f
 }
 
@@ -512,18 +527,28 @@ var quietPragmas = map[string]bool{"strict": true, "warnings": true, "utf8": tru
 var featureNames = map[string]Feature{"isa": FeatureIsa, "signatures": FeatureSignatures, "try": FeatureTry,
 	"defer": FeatureDefer, "class": FeatureClass, "state": FeatureState, "switch": FeatureSwitch,
 	"current_sub": FeatureCurrentSub, "fc": FeatureFc, "evalbytes": FeatureEvalbytes, "keyword_any": FeatureKeywordAny,
-	"keyword_all": FeatureKeywordAll, ":all": featureAll}
+	"keyword_all": FeatureKeywordAll, "indirect": FeatureIndirect, "bareword_filehandles": FeatureBarewordFilehandles,
+	"say": FeatureSay, "smartmatch": FeatureSmartmatch, "apostrophe_as_package_separator": FeatureApostrophe,
+	":all": featureAll, ":default": defaultBundle}
 
 // bundle is the features of feature.pm's bundle for version v (minor*1000+patch, as version reads it), as use VERSION
-// and :5.m name it; the :5.10 bundle applies from 5.9.5, as feature.pm's `$feature_bundle{"5.9.5"}` does.
+// and :5.m name it; the :5.10 bundle applies from 5.9.5, as feature.pm's `$feature_bundle{"5.9.5"}` does, and the
+// default bundle below it. The bundles are perl 5.42.0's (`perl -e 'require feature; print
+// "@{$feature::feature_bundle{"5.36"}}"'`).
 func bundle(v int) Feature {
 	m := v / 1000
-	var f Feature
-	if v >= 9005 {
-		f |= FeatureState
+	if v < 9005 {
+		return defaultBundle
 	}
-	if v >= 9005 && m < 35 {
-		f |= FeatureSwitch
+	f := FeatureState | FeatureSay
+	if m < 35 {
+		f |= FeatureSwitch | FeatureIndirect
+	}
+	if m < 37 {
+		f |= FeatureBarewordFilehandles
+	}
+	if m < 41 {
+		f |= FeatureSmartmatch | FeatureApostrophe
 	}
 	if m >= 15 {
 		f |= FeatureCurrentSub | FeatureFc | FeatureEvalbytes
@@ -539,9 +564,9 @@ func bundle(v int) Feature {
 
 // featuresAfter is the features in force after the use or no statement at raw[i], given on before it, as feature.pm
 // and experimental.pm set them: a feature or experimental statement turns on (use) or off (no) each feature it names,
-// and each of a bundle's (:all, :5.36); a bare `no feature` returns to the default bundle, which holds none of them;
-// and use VERSION replaces them with its version's bundle. A list not all quoted names, or a use of a module that is
-// no quiet pragma, may turn any on or off (mayChange).
+// and each of a bundle's (:all, :5.36); a bare `no feature` returns to the default bundle; use VERSION replaces them
+// with its version's bundle; and use utf8 and no utf8 turn the pragma on and off, which none of the others touches.
+// A list not all quoted names, or a use of a module that is no quiet pragma, may turn any on or off (mayChange).
 // shortcut: a feature turned on in a string eval is not seen; upgrade if a corpus file needs one.
 func featuresAfter(raw []lexer.Token, i int, text string, on Features) Features {
 	use := text[raw[i].Start] == 'u'
@@ -578,14 +603,30 @@ func featuresAfter(raw []lexer.Token, i int, text string, on Features) Features 
 			}
 		}
 		if !named && !use && w == "feature" {
-			return Features{} // `no feature` returns to the default bundle
+			return utf8Of(on, Features{On: defaultBundle}) // `no feature` returns to the default bundle
 		}
+	case k == lexer.Word && w == "utf8":
+		if n := significant(raw, j); n < len(raw) && text[raw[n].Start:raw[n].End] == "(" {
+			return on // `use utf8 ()` calls no import
+		}
+		if use {
+			on.On |= FeatureUTF8
+		} else {
+			on.On &^= FeatureUTF8
+		}
+		on.Maybe &^= FeatureUTF8
 	case use && (k == lexer.Number || k == lexer.Quote && (w[0] == 'v' || '0' <= w[0] && w[0] <= '9')):
-		on = Features{On: bundle(version(w))}
+		on = utf8Of(on, Features{On: bundle(version(w))})
 	case use && k == lexer.Word && !quietPragmas[w]:
 		on = on.mayChange()
 	}
 	return on
+}
+
+// utf8Of is f with utf8 as it is in on.
+func utf8Of(on, f Features) Features {
+	f.On, f.Maybe = f.On&^FeatureUTF8|on.On&FeatureUTF8, f.Maybe&^FeatureUTF8|on.Maybe&FeatureUTF8
+	return f
 }
 
 // beginBlock is whether the BEGIN at raw[i] opens a block: a { follows it, and no -> is before it (s's last token).

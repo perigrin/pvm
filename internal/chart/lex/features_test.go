@@ -1,5 +1,5 @@
 // ABOUTME: Tests the features chart/lex tracks, each on, off or maybe, with maybe running both ways and ending with its block.
-// ABOUTME: Tests that a quiet pragma leaves nothing maybe, that a maybe isa takes both readings, and a maybe class's stash.
+// ABOUTME: Tests that a quiet pragma leaves nothing maybe, that a maybe isa or say takes both readings, and a maybe class's stash.
 
 package lex
 
@@ -121,5 +121,55 @@ func TestLexBothReadingsUnderMaybeClass(t *testing.T) {
 		if n != want {
 			t.Errorf("%q: %d tokens spell Foo, want %d", src, n, want)
 		}
+	}
+}
+
+// TestLexTracksFeaturesP7: indirect, bareword_filehandles, say, smartmatch and apostrophe_as_package_separator, and
+// the utf8 pragma, are tracked on, off and maybe, from perl 5.42.0's feature bundles (`perl -e 'require feature;
+// print "@{$feature::feature_bundle{default}}"'` prints the default bundle).
+func TestLexTracksFeaturesP7(t *testing.T) {
+	for name, f := range map[string]Feature{"indirect": FeatureIndirect, "bareword_filehandles": FeatureBarewordFilehandles,
+		"say": FeatureSay, "smartmatch": FeatureSmartmatch, "apostrophe_as_package_separator": FeatureApostrophe} {
+		if got := featuresAt(t, "use feature '"+name+"'; $x;", "$x"); got.On&f == 0 || got.Maybe&f != 0 {
+			t.Errorf("%s after use feature: %+v; want on", name, got)
+		}
+		if got := featuresAt(t, "use feature '"+name+"'; no feature '"+name+"'; $x;", "$x"); got.On&f != 0 || got.Maybe&f != 0 {
+			t.Errorf("%s after no feature: %+v; want off", name, got)
+		}
+		if got := featuresAt(t, "use feature '"+name+"'; use M; $x;", "$x"); got.Maybe&f == 0 {
+			t.Errorf("%s after use M: %+v; want maybe", name, got)
+		}
+	}
+	for _, c := range []struct {
+		src     string
+		on, off Feature
+	}{
+		{"$x;", FeatureIndirect | FeatureBarewordFilehandles | FeatureSmartmatch | FeatureApostrophe, FeatureSay | FeatureUTF8},
+		{"use v5.10; $x;", FeatureIndirect | FeatureSay | FeatureSmartmatch, 0},
+		{"use v5.36; $x;", FeatureBarewordFilehandles | FeatureSay | FeatureSmartmatch | FeatureApostrophe, FeatureIndirect},
+		{"use v5.42; $x;", FeatureSay, FeatureIndirect | FeatureBarewordFilehandles | FeatureSmartmatch | FeatureApostrophe},
+		{"use v5.36; no feature; $x;", FeatureIndirect | FeatureBarewordFilehandles, FeatureSay},
+		{"use utf8; $x;", FeatureUTF8, 0},
+		{"use utf8; use v5.36; $x;", FeatureUTF8, 0},
+		{"use utf8; no utf8; $x;", 0, FeatureUTF8},
+		{"use utf8 (); $x;", 0, FeatureUTF8},
+	} {
+		if got := featuresAt(t, c.src, "$x"); got.On&c.on != c.on || got.On&c.off != 0 || got.Maybe&(c.on|c.off) != 0 {
+			t.Errorf("%q: %+v; want on %#x, off %#x", c.src, got, c.on, c.off)
+		}
+	}
+	if got := featuresAt(t, "use utf8; use M; $x;", "$x"); got.Maybe&FeatureUTF8 == 0 {
+		t.Errorf("utf8 after use M: %+v; want maybe", got)
+	}
+}
+
+// TestLexBothReadingsUnderMaybeOffSay: after use v5.36 say is on and reads as the list operator alone; a use of a
+// module that may turn it off leaves it maybe, and say is emitted as the list operator and as a word.
+func TestLexBothReadingsUnderMaybeOffSay(t *testing.T) {
+	if got := readings(t, `use v5.36; say "x";`, "say"); !slices.Equal(got, []string{"LSTOP"}) {
+		t.Errorf("say on: %v; want [LSTOP]", got)
+	}
+	if got := readings(t, `use v5.36; use M; say "x";`, "say"); !slices.Contains(got, "LSTOP") || !slices.Contains(got, "BAREWORD") {
+		t.Errorf("say maybe: %v; want LSTOP and BAREWORD", got)
 	}
 }
