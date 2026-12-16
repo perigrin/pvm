@@ -174,6 +174,11 @@ type branch struct {
 // which a caller forks before a word to lex on with that word read as a
 // declaration would have it. Tokenize never makes one, and a Cursor never
 // forked lexes exactly as Tokenize does.
+//
+// The mode records no checkpoints, and Checkpoints and Resume lex with it
+// off: checkpoints in branching mode are left to incremental reparse, which
+// is built after milestone C only if G3 fails without it (the chart
+// consumer-API design, §5.3).
 type Cursor struct{ l lexer }
 
 // NewCursor starts a Cursor on src from start.
@@ -295,3 +300,114 @@ func tail(toks []Token, n int) int {
 
 // Expect is the expect state the next token is lexed in.
 func (c *Cursor) Expect() Expect { return c.l.expect }
+
+// BranchBound is how many significant tokens past its word Branch follows a
+// reading before closing it unrejoined. internal/chart's census
+// (testdata/branching/census.txt and points/) measured the longest branch
+// that rejoins at 56 significant tokens, a heredoc in perl.git's op/sub.t,
+// and the spike's at 73; 128 is the spike's figure with about 75% headroom.
+// Every longer census branch ran to the end of input without rejoining, so
+// the bound closes those sooner and moves no rejoin.
+const BranchBound = 128
+
+// rejoinBehind is how many significant tokens before the cursor two readings
+// must share to rejoin: the furthest back the lexer's scanners read a token
+// (significantBefore, afterUserWord, endsTerm).
+const rejoinBehind = 4
+
+// Point is a word whose readings lex what follows it differently.
+type Point struct {
+	Word Token
+	// Branches are the readings that lex otherwise than the default one,
+	// each beside it.
+	Branches []Branch
+}
+
+// Branch is one reading of a Point, beside the default reading.
+type Branch struct {
+	Reading Reading
+	// Toks are the reading's tokens and Default the default reading's, each
+	// from the word to where the two rejoin, or to where the branch closed.
+	Toks, Default []Token
+	// Rejoined is false where the branch was closed unrejoined, at
+	// BranchBound or at the end of input. That is the report: the fix-up
+	// decides such a point by the same rule as any other, and nothing is
+	// marked.
+	Rejoined bool
+}
+
+// Branch is the opt-in mode's emission at word, the next token c lexes: each
+// reading a declaration could give it, followed beside the default reading
+// until they rejoin, and false where word is no Candidate or every reading
+// lexes as the default does. It takes no declarations and decides nothing:
+// which reading stands is decided after loading. A word inside a branch is
+// a point by the same rule: fork c with that branch's reading, step to the
+// word and call Branch there.
+func (c *Cursor) Branch(word Token) (Point, bool) {
+	if !c.Candidate(word) {
+		return Point{}, false
+	}
+	p := Point{Word: word}
+	for _, r := range []Reading{ReadOperator, ReadList, ReadBlock} {
+		if r == ReadBlock && !c.braceAfter(word) {
+			continue
+		}
+		if b := c.follow(word.Start, r); !b.Rejoined || !slices.Equal(b.Toks, b.Default) {
+			p.Branches = append(p.Branches, b)
+		}
+	}
+	return p, len(p.Branches) > 0
+}
+
+// braceAfter reports whether a `{` is the first byte after word that is not
+// whitespace: only there is the word's block reading a reading.
+func (c *Cursor) braceAfter(word Token) bool {
+	i := word.End
+	for i < len(c.l.src) && isSpace(c.l.src[i]) {
+		i++
+	}
+	return i < len(c.l.src) && c.l.src[i] == '{'
+}
+
+// follow lexes the word at byte at as r beside the default reading, stepping
+// whichever is behind, until the two rejoin, one has lexed BranchBound
+// significant tokens past the word, or the one behind is at the end of input.
+func (c *Cursor) follow(at int, r Reading) Branch {
+	k := len(c.l.toks)
+	f, d := c.Fork(at, r), c.Fork(at, ReadDefault)
+	b := Branch{Reading: r}
+	for {
+		if len(f.l.toks) > k && len(d.l.toks) > k && f.Rejoins(d, rejoinBehind) {
+			b.Rejoined = true
+			break
+		}
+		if significantCount(f.l.toks[k:]) > BranchBound || significantCount(d.l.toks[k:]) > BranchBound {
+			break
+		}
+		fs, ds := true, true
+		switch {
+		case f.Pos() < d.Pos():
+			fs = f.Step()
+		case d.Pos() < f.Pos():
+			ds = d.Step()
+		default:
+			fs, ds = f.Step(), d.Step()
+		}
+		if !fs || !ds {
+			break
+		}
+	}
+	b.Toks, b.Default = slices.Clone(f.l.toks[k:]), slices.Clone(d.l.toks[k:])
+	return b
+}
+
+// significantCount counts the tokens of toks that are not trivia.
+func significantCount(toks []Token) int {
+	n := 0
+	for _, t := range toks {
+		if !IsTrivia(t.Kind) {
+			n++
+		}
+	}
+	return n
+}
