@@ -66,12 +66,13 @@ sub foo;: term | foo((0.5 . $x)); | perl -MO=Deparse,-p -e 'sub foo; foo .5 . $x
 (&…): term | Type of arg 1 to main::foo must be block or sub {} (not concatenation (.) or string) at - line 1, near "$x;" refused; &foo((0.5 . $x)); | perl -MO=Deparse,-p -e 'sub foo(&@); foo .5 . $x;'
 
 row x
-disposition: same segmentation: every reading lexes to identical tokens, and only the grammar's readings differ
-undeclared: operator | ('foo' x $n); | perl -MO=Deparse,-p -e 'foo x $n;'
-sub foo();: operator | (&foo() x $n); | perl -MO=Deparse,-p -e 'sub foo(); foo x $n;'
-sub foo;: term | foo($n->x); | perl -MO=Deparse,-p -e 'sub foo; foo x $n;'
-($): term | &foo(scalar($n->x)); | perl -MO=Deparse,-p -e 'sub foo($); foo x $n;'
-(&…): term | Type of arg 1 to main::foo must be block or sub {} (not subroutine entry) at - line 1, near "$n;" refused; &foo($n->x); | perl -MO=Deparse,-p -e 'sub foo(&@); foo x $n;'
+disposition: branched
+note: the minimal case is perl.git's op/lexsub.t `is x, 3, ...` after `state sub x;`, a census point: x names a lexical sub, which the lexer marks LexSub only where a term is read, so the readings split the tokens; without the declaration they lex alike
+undeclared: operator | syntax error at -e line 1, near "x," refused | perl -MO=Deparse,-p -e 'my sub x; foo x, 3;'
+sub foo();: operator | syntax error at -e line 1, near "x," refused | perl -MO=Deparse,-p -e 'sub foo(); my sub x; foo x, 3;'
+sub foo;: term | my sub x; foo(x(), 3); | perl -MO=Deparse,-p -e 'sub foo; my sub x; foo x, 3;'
+($): term | my sub x; (&foo(scalar(x())), '???'); | perl -MO=Deparse,-p -e 'sub foo($); my sub x; foo x, 3;'
+(&…): term | Type of arg 1 to main::foo must be block or sub {} (not subroutine entry) at -e line 1, near "3;" refused; my sub x; &foo(x(), 3); | perl -MO=Deparse,-p -e 'sub foo(&@); my sub x; foo x, 3;'
 
 row //
 disposition: branched
@@ -155,15 +156,16 @@ indirect off: operator | Scalar found where operator expected (Do you need to pr
 
 
 row foo Bar
-disposition: same segmentation: every reading lexes to identical tokens, and only the grammar's readings differ
+disposition: branched
 note: a word after the word, a quote-like operator's included; term: the second word is an argument, or the class of an indirect object
-undeclared: term | 'Bar'->foo | perl -MO=Deparse,-p -e 'foo Bar;'
-sub foo();: operator | Bareword found where operator expected (Do you need to predeclare "foo"?) at -e line 1, near "foo Bar" syntax error at -e line 1, near "foo Bar" refused | perl -MO=Deparse,-p -e 'sub foo(); foo Bar;'
-sub foo;: term | foo('Bar') | perl -MO=Deparse,-p -e 'sub foo; foo Bar;'
-($): term | &foo('Bar') | perl -MO=Deparse,-p -e 'sub foo($); foo Bar;'
-(&…): term | Type of arg 1 to main::foo must be block or sub {} (not constant item) at -e line 1, near "Bar;" refused; &foo('Bar') | perl -MO=Deparse,-p -e 'sub foo(&@); foo Bar;'
-indirect on: term | 'Bar'->foo | perl -MO=Deparse,-p -e 'use feature "indirect"; foo Bar;'
-indirect off: operator | Bareword found where operator expected (Do you need to predeclare "foo"?) at -e line 1, near "foo Bar" syntax error at -e line 1, near "foo Bar" refused | perl -MO=Deparse,-p -e 'no feature "indirect"; foo Bar;'
+note: the minimal case is perl.git's op/lexsub.t `is foo, 42, ...` after `our sub foo`, a census point: the second word names a lexical sub, which the lexer marks LexSub only where a term is read, so the readings split the tokens; without the declaration they lex alike
+undeclared: term | my sub Bar; ('Bar'->foo, '???'); | perl -MO=Deparse,-p -e 'my sub Bar; foo Bar, 42;'
+sub foo();: operator | Bareword found where operator expected (Do you need to predeclare "foo"?) at -e line 1, near "foo Bar" syntax error at -e line 1, near "foo Bar" refused | perl -MO=Deparse,-p -e 'sub foo(); my sub Bar; foo Bar, 42;'
+sub foo;: term | my sub Bar; foo(Bar(), 42); | perl -MO=Deparse,-p -e 'sub foo; my sub Bar; foo Bar, 42;'
+($): term | my sub Bar; (&foo(scalar(Bar())), '???'); | perl -MO=Deparse,-p -e 'sub foo($); my sub Bar; foo Bar, 42;'
+(&…): term | Type of arg 1 to main::foo must be block or sub {} (not subroutine entry) at -e line 1, near "42;" refused; my sub Bar; &foo(Bar(), 42); | perl -MO=Deparse,-p -e 'sub foo(&@); my sub Bar; foo Bar, 42;'
+indirect on: term | my sub Bar; ('Bar'->foo, '???'); | perl -MO=Deparse,-p -e 'use feature "indirect"; my sub Bar; foo Bar, 42;'
+indirect off: operator | Bareword found where operator expected (Do you need to predeclare "foo"?) at -e line 1, near "foo Bar" syntax error at -e line 1, near "foo Bar" refused | perl -MO=Deparse,-p -e 'no feature "indirect"; my sub Bar; foo Bar, 42;'
 
 row :infix
 disposition: same segmentation: no library infix word decides a segmentation on perl 5.42.0, which has no infix plugin installed (XS::Parse::Infix is absent); a word where an operator is expected is refused whatever sub it names, so the declared reading, a term after the operator, is the only one
