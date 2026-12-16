@@ -6,12 +6,18 @@ package forest
 
 import (
 	"fmt"
+	"maps"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/prectab"
+	"tamarou.com/pvm/internal/chart/recognize"
+	"tamarou.com/pvm/internal/lexer"
 )
 
 func feasibilityTables(t *testing.T) (*grammar.Tables, *prectab.Precedence) {
@@ -535,4 +541,154 @@ func ruleText(tab *grammar.Tables, r int) string {
 		parts = append(parts, tab.Symbols[x].Name)
 	}
 	return strings.Join(parts, " ")
+}
+
+// forkVerdicts reads c, the judged chart of l, at each node where edges of different sets leave, the recognizer's
+// lookahead their union (Recognizer.lookahead): every rule an item completes there whose reduce verdict differs
+// between two of the union's terminals in FOLLOW(LHS), ; beside }, as "rule before a and b". forks counts the nodes.
+func forkVerdicts(tab *grammar.Tables, p *prectab.Precedence, l *lex.Lattice[lex.None], c *recognize.Chart) (forks int, unions []string, differ []string) {
+	semi, brace := symbol(tab, "PERLY_SEMICOLON"), symbol(tab, "PERLY_BRACE_CLOSE")
+	out := make([][]int, len(l.Nodes))
+	for _, e := range l.Edges {
+		if !slices.Contains(out[e.From], e.Token.TerminalSet) {
+			out[e.From] = append(out[e.From], e.Token.TerminalSet)
+		}
+	}
+	for k, sets := range out {
+		if len(sets) < 2 || k >= len(c.Sets) || c.Sets[k] == nil {
+			continue
+		}
+		forks++
+		var la []int
+		for _, s := range sets {
+			for _, x := range c.Terminals(s) {
+				if !slices.Contains(la, x) {
+					la = append(la, x)
+				}
+			}
+		}
+		if slices.Contains(la, brace) && !slices.Contains(la, semi) {
+			la = append(la, semi)
+		}
+		slices.Sort(la)
+		unions = append(unions, setText(tab, la))
+		for _, it := range c.Sets[k].Items() {
+			for _, r := range tab.States[it.State].Reduces {
+				fl := tab.Follow[tab.Rules[r].LHS]
+				for i, a := range la {
+					for _, b := range la[i+1:] {
+						if slices.Contains(fl, a) && slices.Contains(fl, b) && prectab.ReduceDiffers(p, r, a, r, b) {
+							differ = append(differ, fmt.Sprintf("%s before %s and %s", ruleText(tab, r), tab.Symbols[a].Name, tab.Symbols[b].Name))
+						}
+					}
+				}
+			}
+		}
+	}
+	return forks, unions, differ
+}
+
+// constructSamples is each branched construct's sample from testdata/branching/constructs.txt: the source of its
+// undeclared row's perl command, its -e arguments joined by newlines, as perl joins them.
+func constructSamples(t *testing.T) map[string]string {
+	t.Helper()
+	b, err := os.ReadFile("../testdata/branching/constructs.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	arg := regexp.MustCompile(` -e '([^']*)'`)
+	out := map[string]string{}
+	for _, block := range strings.Split(string(b), "\n\n") {
+		lines := strings.Split(strings.TrimSpace(block), "\n")
+		row, ok := strings.CutPrefix(lines[0], "row ")
+		if !ok || !slices.Contains(lines, "disposition: branched") {
+			continue
+		}
+		for _, l := range lines {
+			if strings.HasPrefix(l, "undeclared: ") {
+				var src []string
+				for _, m := range arg.FindAllStringSubmatch(l, -1) {
+					src = append(src, m[1])
+				}
+				out[row] = strings.Join(src, "\n") + "\n"
+			}
+		}
+	}
+	return out
+}
+
+// TestLookaheadUnionAtForkSafe: where edges with different sets leave one node the recognizer's lookahead is their
+// union, and a completion is judged against it; H4's static argument as a test. Each branched construct of
+// constructs.txt, its sample forked at its word into every reading that maps otherwise than the plain one (a
+// construct whose readings differ only in what the lexer marks never forks the lattice), has a fork, and no item completing at a fork has a rule whose reduce verdict differs between two of the union's
+// terminals. The check counts: a lattice whose `{` after a completed indirob ::= scalar is both HASHBRACK and
+// PERLY_BRACE_OPEN, set 1626 split over two edges, has a differing verdict.
+func TestLookaheadUnionAtForkSafe(t *testing.T) {
+	tab, p := feasibilityTables(t)
+	samples := constructSamples(t)
+	if len(samples) < 10 {
+		t.Fatalf("%d branched constructs in constructs.txt, want at least 10", len(samples))
+	}
+	forked := 0
+	for _, row := range slices.Sorted(maps.Keys(samples)) {
+		src := samples[row]
+		at := strings.Index(src, "foo")
+		b := []byte(src)
+		plain := lexer.Tokenize(b)
+		k := slices.IndexFunc(plain, func(tk lexer.Token) bool { return tk.Start == at && tk.Kind == lexer.Word })
+		if k < 0 {
+			t.Fatalf("row %s: no word foo in %q", row, src)
+		}
+		var reads []lexer.Reading
+		streams := readingStreams(tab, b, k, at, []lexer.Reading{lexer.ReadOperator, lexer.ReadList, lexer.ReadBlock})
+		for i, s := range streams[1:] {
+			if !sameStream(s, streams[0]) {
+				reads = append(reads, []lexer.Reading{lexer.ReadOperator, lexer.ReadList, lexer.ReadBlock}[i])
+			}
+		}
+		if len(reads) == 0 { // its readings differ in what the lexer marks, never in a set: the lattice never forks
+			t.Logf("row %s: %q: no fork, every reading maps to the plain one's sets", row, src)
+			continue
+		}
+		forked++
+		l, _ := forkedLattice(t, tab, src, at, reads...)
+		c, err := recognize.Recognize(recognize.New(tab, recognize.Options{}), l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		forks, unions, differ := forkVerdicts(tab, p, l, c)
+		t.Logf("row %s: %q: forks %d, unions %q", row, src, forks, unions)
+		if forks == 0 {
+			t.Errorf("row %s: %q forked into %d readings has no fork", row, src, len(reads))
+		}
+		for _, d := range differ {
+			t.Errorf("row %s: %q: at a fork, %s get different verdicts", row, src, d)
+		}
+	}
+
+	if forked < 10 {
+		t.Errorf("%d of %d constructs fork; want at least 10", forked, len(samples))
+	}
+
+	// The control: `print $fh { a => 1 };`, its { also read as HASHBRACK on an edge of its own.
+	const src = "print $fh { a => 1 };"
+	s, _ := lex.Lex([]byte(src), tab.Tokens)
+	l := lex.Linear(s)
+	e := l.Edges[slices.IndexFunc(l.Edges, func(e lex.Edge) bool { return s.Raw[e.Token.Index].Start == strings.Index(src, "{") })]
+	e.Token.TerminalSet = recognize.SetID(tab, []int{symbol(tab, "HASHBRACK")})
+	l.Edges = append(l.Edges, e)
+	c, err := recognize.Recognize(recognize.New(tab, recognize.Options{}), l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, differ := forkVerdicts(tab, p, l, c); !slices.Contains(differ, "indirob ::= scalar before HASHBRACK and PERLY_BRACE_OPEN") {
+		t.Errorf("the control %q split at its {: differing verdicts %q, want indirob ::= scalar's", src, differ)
+	}
+}
+
+// sameStream is whether a and b have the same significant tokens, by set and bytes.
+func sameStream(a, b *lex.Stream) bool {
+	return slices.EqualFunc(a.Tokens, b.Tokens, func(x, y lex.Token) bool {
+		return x.TerminalSet == y.TerminalSet && a.Raw[x.Index].Start == b.Raw[y.Index].Start && a.Raw[x.Index].End == b.Raw[y.Index].End
+	})
 }

@@ -1,11 +1,16 @@
-// ABOUTME: Holds testdata/branching/ to its rules: the construct table's rows and columns, the census recomputed from
-// ABOUTME: the corpora against census.txt and points/, and the census inside the stop the spike's range sets.
+// ABOUTME: Holds testdata/branching/ to its rules: the construct table, the census against census.txt and points/ and
+// ABOUTME: inside the spike's stop, the branched lattice's readings, and every linear-only reader pinned or reasoned.
 
 package chart
 
 import (
 	"bufio"
 	"errors"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,6 +20,9 @@ import (
 	"strings"
 	"testing"
 
+	"tamarou.com/pvm/internal/chart/forest"
+	"tamarou.com/pvm/internal/chart/lex"
+	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/lexer"
 )
 
@@ -342,5 +350,309 @@ func TestCensusFileBOM(t *testing.T) {
 	}
 	if !reflect.DeepEqual(marked, want) {
 		t.Errorf("the census with the mark\n%+v\nis not the census without it, three bytes on\n%+v", marked, want)
+	}
+}
+
+// TestBranchLatticeHoldsEachReading: BranchLattice maps each reading's whole token sequence as a stream of its own
+// and narrows it (the census's narrow, forest.Narrow), so every reading of every point is a path through the
+// branched lattice, edge for edge by set and bytes, as is the plain lex: a token two readings share keeps each
+// reading's own set where its neighbours differ (`foo $x -1;`, whose word maps by the token after it).
+func TestBranchLatticeHoldsEachReading(t *testing.T) {
+	tab, err := recognize.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range []string{"$x = foo / 25 ; # /;\n", "foo {a => 1};\n", "foo $x -1;\n", "foo <<EOT;\nx\nEOT\n",
+		"foo / 1; #/\nbar {a => 1};\n"} {
+		b := []byte(src)
+		narrow := func(s *lex.Stream) *lex.Lattice[lex.None] { return forest.Narrow(tab, s, b, forest.Scope{}) }
+		f := CensusFile("src", b)
+		if len(f.Points) == 0 {
+			t.Errorf("%q: no branch point", src)
+			continue
+		}
+		lin, br := BranchLattice(tab, narrow, b, f)
+		if !latticeHolds(br, lin) {
+			t.Errorf("%q: the plain lex is no path through the branched lattice", src)
+		}
+		for _, p := range f.Points {
+			for _, bp := range p.Paths {
+				alt := append(append(slices.Clone(f.Plain[:p.Index]), bp.Toks...), f.Plain[bp.Plain:]...)
+				as, _ := lex.Map(b, alt, tab.Tokens)
+				if !latticeHolds(br, narrow(as)) {
+					t.Errorf("%q: the %s reading of %s at byte %d is no path through the branched lattice", src, ReadingName(bp.Reading), p.Word, p.Byte)
+				}
+			}
+		}
+	}
+}
+
+// latticeHolds is whether path, a linear lattice, is a path through l from its first node to its last, edge for
+// edge by terminal set and the offsets of the nodes each joins. The last node is every branch's, at the end of the
+// plain lex's last token, so a reading that never rejoins ends there whatever its own last token's end.
+func latticeHolds(l, path *lex.Lattice[lex.None]) bool {
+	last := len(l.Nodes) - 1
+	var walk func(node, k int) bool
+	walk = func(node, k int) bool {
+		if k == len(path.Edges) {
+			return node == last
+		}
+		pe := path.Edges[k]
+		for _, e := range l.Edges {
+			at := l.Nodes[e.To].Offset == path.Nodes[pe.To].Offset || e.To == last && k == len(path.Edges)-1
+			if e.From == node && e.Token.TerminalSet == pe.Token.TerminalSet && at && walk(e.To, k+1) {
+				return true
+			}
+		}
+		return false
+	}
+	return walk(0, 0)
+}
+
+// linearReadersFile lists every linear-only reader and its pin (TestLinearReadersListed).
+const linearReadersFile = "testdata/branching/linear-readers.txt"
+
+// linearUses is every reader under root, the internal/chart tree: "<path>:<declaration>" for each non-test
+// declaration that names *lex.Stream (*Stream in package lex), calls lex.Linear, indexes or ranges over a .Tokens
+// field, or reads a .Spans field.
+func linearUses(root string) ([]string, error) {
+	var out []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return err
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), p, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, p)
+		for _, u := range fileLinearUses(f) {
+			out = append(out, filepath.ToSlash(rel)+":"+u)
+		}
+		return nil
+	})
+	slices.Sort(out)
+	return slices.Compact(out), err
+}
+
+// fileLinearUses is the declarations of f that read linearly, as linearUses names them after the path.
+func fileLinearUses(f *ast.File) []string {
+	inLex := f.Name.Name == "lex"
+	is := func(e ast.Expr, name string) bool { // lex.<name>, or <name> inside package lex
+		switch x := e.(type) {
+		case *ast.SelectorExpr:
+			id, ok := x.X.(*ast.Ident)
+			return ok && id.Name == "lex" && x.Sel.Name == name
+		case *ast.Ident:
+			return inLex && x.Name == name
+		}
+		return false
+	}
+	tokens := func(e ast.Expr) bool {
+		s, ok := e.(*ast.SelectorExpr)
+		return ok && s.Sel.Name == "Tokens"
+	}
+	reads := func(n ast.Node, self *ast.Ident) bool {
+		found := false
+		ast.Inspect(n, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.StarExpr:
+				found = found || is(n.X, "Stream")
+			case *ast.SelectorExpr:
+				found = found || is(n, "Linear") || n.Sel.Name == "Spans"
+			case *ast.Ident:
+				found = found || n != self && is(n, "Linear")
+			case *ast.IndexExpr:
+				found = found || tokens(n.X)
+			case *ast.RangeStmt:
+				found = found || tokens(n.X)
+			}
+			return true
+		})
+		return found
+	}
+	var out []string
+	for _, d := range f.Decls {
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			name := d.Name.Name
+			if d.Recv != nil && len(d.Recv.List) > 0 {
+				r := d.Recv.List[0].Type
+				if s, ok := r.(*ast.StarExpr); ok {
+					r = s.X
+				}
+				if ix, ok := r.(*ast.IndexExpr); ok {
+					r = ix.X
+				}
+				if id, ok := r.(*ast.Ident); ok {
+					name = id.Name + "." + name
+				}
+			}
+			if reads(d, d.Name) {
+				out = append(out, name)
+			}
+		case *ast.GenDecl:
+			for _, sp := range d.Specs {
+				var name string
+				switch sp := sp.(type) {
+				case *ast.TypeSpec:
+					name = sp.Name.Name
+				case *ast.ValueSpec:
+					name = sp.Names[0].Name
+				default:
+					continue
+				}
+				if reads(sp, nil) {
+					out = append(out, name)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// linearReader is a line of linear-readers.txt: a reader and its pin, a test as "<dir>:<Test>" or "unreachable: ...".
+type linearReader struct{ reader, pin string }
+
+func readLinearReaders(t *testing.T) []linearReader {
+	t.Helper()
+	b, err := os.ReadFile(linearReadersFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []linearReader
+	for i, l := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
+		if strings.HasPrefix(l, "#") {
+			continue
+		}
+		r, pin, ok := strings.Cut(l, "\t")
+		if !ok || r == "" || pin == "" {
+			t.Fatalf("%s:%d: %q is no <reader> TAB <pin> line", linearReadersFile, i+1, l)
+		}
+		out = append(out, linearReader{r, pin})
+	}
+	return out
+}
+
+// testExists is whether a _test.go file in dir, under internal/chart, declares func name(.
+func testExists(dir, name string) bool {
+	paths, _ := filepath.Glob(filepath.Join(dir, "*_test.go"))
+	for _, p := range paths {
+		if b, err := os.ReadFile(p); err == nil && strings.Contains(string(b), "\nfunc "+name+"(") {
+			return true
+		}
+	}
+	return false
+}
+
+// checkLinearReaders is every way list fails uses, the readers in the code: a use no line lists, a line whose reader
+// is no use, a line listed twice, a pin that is neither a test nor "unreachable: " with a reason, and a pinned test
+// that exists reports missing.
+func checkLinearReaders(uses []string, list []linearReader, exists func(dir, name string) bool) []error {
+	var errs []error
+	listed := map[string]bool{}
+	for _, l := range list {
+		switch {
+		case listed[l.reader]:
+			errs = append(errs, fmt.Errorf("%s is listed twice", l.reader))
+		case !slices.Contains(uses, l.reader):
+			errs = append(errs, fmt.Errorf("%s is listed but reads nothing linearly, or no longer exists", l.reader))
+		}
+		listed[l.reader] = true
+		if why, ok := strings.CutPrefix(l.pin, "unreachable: "); ok {
+			if strings.TrimSpace(why) == "" {
+				errs = append(errs, fmt.Errorf("%s is unreachable for no reason", l.reader))
+			}
+			continue
+		}
+		dir, name, ok := strings.Cut(l.pin, ":")
+		if !ok || !strings.HasPrefix(name, "Test") || strings.ContainsAny(name, " \t") {
+			errs = append(errs, fmt.Errorf("%s: pin %q is neither <dir>:<Test> nor \"unreachable: <reason>\"", l.reader, l.pin))
+			continue
+		}
+		if !exists(dir, name) {
+			errs = append(errs, fmt.Errorf("%s: pinned by %s in %s, which does not exist", l.reader, name, dir))
+		}
+	}
+	for _, u := range uses {
+		if !listed[u] {
+			errs = append(errs, fmt.Errorf("%s reads linearly and is not listed in %s", u, linearReadersFile))
+		}
+	}
+	return errs
+}
+
+// TestLinearReadersListed: every linear-only reader in internal/chart is listed in linear-readers.txt with the test
+// that pins it on a branching lattice or the reason none reaches it, every listed reader is still one, and every
+// test the list names exists (A13, F12, H4, K15).
+func TestLinearReadersListed(t *testing.T) {
+	uses, err := linearUses(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := readLinearReaders(t)
+	pinned := 0
+	for _, l := range list {
+		if !strings.HasPrefix(l.pin, "unreachable: ") {
+			pinned++
+		}
+	}
+	t.Logf("readers: %d listed: %d pinned by a test: %d unreachable: %d", len(uses), len(list), pinned, len(list)-pinned)
+	if len(uses) < 50 {
+		t.Errorf("%d readers found under internal/chart; the scan found too few to be reading the tree", len(uses))
+	}
+	for _, e := range checkLinearReaders(uses, list, testExists) {
+		t.Error(e)
+	}
+}
+
+// TestLinearReadersListedRangeForm: a range over .Tokens is a linear read as an index into it is, so the loop form
+// cannot dodge the listing; a declaration that reads neither is no reader.
+func TestLinearReadersListedRangeForm(t *testing.T) {
+	for _, c := range []struct {
+		src  string
+		want []string
+	}{
+		{"package p\nfunc f(s *S) { for _, t := range s.Tokens { _ = t } }\n", []string{"f"}},
+		{"package p\nfunc f(s *S) { for range s.Tokens {} }\n", []string{"f"}},
+		{"package p\nfunc f(s *S) { _ = s.Tokens[0] }\n", []string{"f"}},
+		{"package p\nfunc f(s *S) int { return len(s.Raw) }\n", nil},
+	} {
+		f, err := parser.ParseFile(token.NewFileSet(), "p.go", c.src, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fileLinearUses(f); !slices.Equal(got, c.want) {
+			t.Errorf("%q reads %v linearly, want %v", c.src, got, c.want)
+		}
+	}
+	if errs := checkLinearReaders([]string{"x.go:f"}, nil, testExists); len(errs) != 1 {
+		t.Errorf("an unlisted range reader: %v, want one error", errs)
+	}
+}
+
+// TestLinearReadersListedMissingTestFails: a listed test that does not exist fails the listing, and one that does
+// passes it.
+func TestLinearReadersListedMissingTestFails(t *testing.T) {
+	uses := []string{"x.go:f"}
+	if errs := checkLinearReaders(uses, []linearReader{{"x.go:f", ".:TestNoSuchTestAnywhere"}}, testExists); len(errs) != 1 ||
+		!strings.Contains(errs[0].Error(), "does not exist") {
+		t.Errorf("a missing test: %v, want it named", errs)
+	}
+	if errs := checkLinearReaders(uses, []linearReader{{"x.go:f", ".:TestLinearReadersListed"}}, testExists); len(errs) != 0 {
+		t.Errorf("an existing test: %v, want none", errs)
+	}
+	if errs := checkLinearReaders(uses, []linearReader{{"x.go:f", "unreachable: "}}, testExists); len(errs) != 1 {
+		t.Errorf("an unreachable reader with no reason: %v, want one error", errs)
+	}
+}
+
+// TestLinearReadersListedStaleEntryFails: a listed reader that no longer reads linearly, or no longer exists, fails
+// the listing, so the list cannot go stale in the other direction.
+func TestLinearReadersListedStaleEntryFails(t *testing.T) {
+	list := []linearReader{{"x.go:f", "unreachable: a reason"}, {"x.go:gone", "unreachable: a reason"}}
+	errs := checkLinearReaders([]string{"x.go:f"}, list, testExists)
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "x.go:gone") {
+		t.Errorf("a stale entry: %v, want x.go:gone named", errs)
 	}
 }

@@ -36,6 +36,9 @@ type Forest struct {
 	// has no entry: Spans[From] is the next token's, or past the end. Parse sets it; Build, which reads only the
 	// lattice, leaves it nil. On a branching lattice (parseBranches) Spans[k] is edge k's, whatever nodes it joins.
 	Spans []Span
+	// Joins is, on a branching lattice (parseBranches), the nodes edge k joins, From and To, beside Spans[k]; nil on the
+	// linear lattice Parse builds, where edge k joins node k to k+1.
+	Joins [][2]int32
 	// Readings is the statements' readings count, which Parse sets after precedence and resolve (readings.go).
 	Readings Readings
 	steps    int // facts recorded and splits tried, for the scaling test
