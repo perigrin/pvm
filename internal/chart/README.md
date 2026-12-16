@@ -1100,7 +1100,7 @@ lists (below).
 | `rd-accepted-perl-refused` | files RD accepts and perl refuses | reported |
 | `chart-accepted-perl-refused` | files the chart accepts and perl refuses | reported |
 | `oracle-exact-chart-rdscope` | the chart's EXACT sites under RD's scope, file-wide | reported |
-| `oracle-bar-lost` | sites EXACT under RD's scope and not under the chart's own, less `rebased-sites.txt` | reported; expected 0 |
+| `oracle-bar-lost` | sites EXACT under RD's scope and not under the chart's own, less `rebased-sites.txt` | reported; expected the count of `accepted-lost-sites.txt` |
 | `loader-refused-unlisted` | modules the loader refuses that `refused-modules.txt` does not list | reported |
 | `oracle-wrong` | the chart's WRONG sites over every oracle-graded file, under its own scope | may not rise |
 | `oracle-exact-chart` | the chart's EXACT sites over the same | reported |
@@ -1164,7 +1164,11 @@ scope (`chart`) and again under RD's, converted file-wide (`chart-rdscope`).
 `oracle-bar-lost` counts each site `chart-rdscope` grades EXACT and `chart`
 does not, once per site, so a site gained elsewhere never offsets one lost; a
 site lost only because a run-time `require` supplies no compile-time facts is
-listed in `testdata/m1a/rebased-sites.txt`. `go run
+listed in `testdata/m1a/rebased-sites.txt`, and is not counted. A site lost
+under a perigrin ruling that accepted the loss is listed in
+`testdata/m1a/accepted-lost-sites.txt` with the ruling quoted verbatim; it is
+not a rebase, and it is counted. Every lost site is on exactly one of the two
+lists, and a listed site no longer lost fails the ratchet's tests. `go run
 ./internal/chart/cmd/ratchet oracle` prints
 `oracle-grade: <subject> <corpus> exact <n> wider <n> wrong <n> no-answer <n>`
 lines, the same per marker, and each WRONG and lost site on stderr.
@@ -1248,6 +1252,7 @@ Under `testdata/`:
 - `m1a/`: the loader's and the bar's records: `testdata/m1a/bar-rdscope.txt`
   (the grading under RD's scope that `oracle-bar-lost` is held to),
   `testdata/m1a/refused-modules.txt`, `testdata/m1a/rebased-sites.txt`,
+  `testdata/m1a/accepted-lost-sites.txt`,
   `testdata/m1a/loader-unreached.txt` (each fact RD's loader reaches that the
   chart's does not), `testdata/m1a/skipped-begin.txt`,
   `testdata/m1a/parse-calls-m6.txt` (each place the chart's non-test code
