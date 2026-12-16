@@ -50,7 +50,7 @@ indirect on: block | foo { ('a', 1) } ; | perl -MO=Deparse,-p -e 'use feature "i
 indirect off: syntax-error | syntax error at - line 1, near "foo {" refused | perl -MO=Deparse,-p -e 'no feature "indirect"; foo {a => 1};'
 
 row *
-disposition: branched
+disposition: same segmentation: every reading lexes to identical tokens, and only the grammar's readings differ
 undeclared: operator | Operator or semicolon missing before *bar at - line 1. Ambiguous use of * resolved as operator * at - line 1. ('foo' * 'bar'); | perl -MO=Deparse,-p -e 'foo *bar;'
 sub foo();: operator | Operator or semicolon missing before *bar at - line 1. Ambiguous use of * resolved as operator * at - line 1. (&foo() * 'bar'); | perl -MO=Deparse,-p -e 'sub foo(); foo *bar;'
 sub foo;: term | foo(*bar); | perl -MO=Deparse,-p -e 'sub foo; foo *bar;'
@@ -66,7 +66,7 @@ sub foo;: term | foo((0.5 . $x)); | perl -MO=Deparse,-p -e 'sub foo; foo .5 . $x
 (&…): term | Type of arg 1 to main::foo must be block or sub {} (not concatenation (.) or string) at - line 1, near "$x;" refused; &foo((0.5 . $x)); | perl -MO=Deparse,-p -e 'sub foo(&@); foo .5 . $x;'
 
 row x
-disposition: branched
+disposition: same segmentation: every reading lexes to identical tokens, and only the grammar's readings differ
 undeclared: operator | ('foo' x $n); | perl -MO=Deparse,-p -e 'foo x $n;'
 sub foo();: operator | (&foo() x $n); | perl -MO=Deparse,-p -e 'sub foo(); foo x $n;'
 sub foo;: term | foo($n->x); | perl -MO=Deparse,-p -e 'sub foo; foo x $n;'
@@ -83,7 +83,7 @@ sub foo;: term | Scalar found where operator expected (Missing operator before "
 (&…): term | Scalar found where operator expected (Missing operator before "$x"?) at - line 1, near "// $x" Type of arg 1 to main::foo must be block or sub {} (not pattern match (m//)) at - line 1, near "// $x" syntax error at - line 1, near "// $x" refused | perl -MO=Deparse,-p -e 'sub foo(&@); foo // $x;'
 
 row -e
-disposition: branched
+disposition: same segmentation: every reading lexes to identical tokens, and only the grammar's readings differ
 note: undeclared and sub foo();: toke.c reads - after the word as minus, and the parser refuses
 undeclared: operator | syntax error at - line 1, near "foo -e " refused | perl -MO=Deparse,-p -e 'foo -e $f;'
 sub foo();: operator | syntax error at - line 1, near "foo -e " refused | perl -MO=Deparse,-p -e 'sub foo(); foo -e $f;'
@@ -92,7 +92,7 @@ sub foo;: term | foo((-e $f)); | perl -MO=Deparse,-p -e 'sub foo; foo -e $f;'
 (&…): term | Type of arg 1 to main::foo must be block or sub {} (not -e) at - line 1, near "$f;" refused; &foo((-e $f)); | perl -MO=Deparse,-p -e 'sub foo(&@); foo -e $f;'
 
 row -bar
-disposition: branched
+disposition: same segmentation: every reading lexes to identical tokens, and only the grammar's readings differ
 undeclared: operator | ('foo' - 'bar'); | perl -MO=Deparse,-p -e 'foo -bar;'
 sub foo();: operator | (&foo() - 'bar'); | perl -MO=Deparse,-p -e 'sub foo(); foo -bar;'
 sub foo;: term | foo('-bar'); | perl -MO=Deparse,-p -e 'sub foo; foo -bar;'
@@ -100,7 +100,7 @@ sub foo;: term | foo('-bar'); | perl -MO=Deparse,-p -e 'sub foo; foo -bar;'
 (&…): term | Type of arg 1 to main::foo must be block or sub {} (not constant item) at - line 1, near "bar;" refused; &foo('-bar'); | perl -MO=Deparse,-p -e 'sub foo(&@); foo -bar;'
 
 row [
-disposition: branched
+disposition: same segmentation: every reading lexes to identical tokens, and only the grammar's readings differ
 note: undeclared and sub foo();: [ is read as a subscript after a value, and the parser refuses
 undeclared: operator | syntax error at - line 1, near "foo [" refused | perl -MO=Deparse,-p -e 'foo [1];'
 sub foo();: operator | syntax error at - line 1, near "foo [" refused | perl -MO=Deparse,-p -e 'sub foo(); foo [1];'
@@ -155,7 +155,7 @@ indirect off: operator | Scalar found where operator expected (Do you need to pr
 
 
 row foo Bar
-disposition: branched
+disposition: same segmentation: every reading lexes to identical tokens, and only the grammar's readings differ
 note: a word after the word, a quote-like operator's included; term: the second word is an argument, or the class of an indirect object
 undeclared: term | 'Bar'->foo | perl -MO=Deparse,-p -e 'foo Bar;'
 sub foo();: operator | Bareword found where operator expected (Do you need to predeclare "foo"?) at -e line 1, near "foo Bar" syntax error at -e line 1, near "foo Bar" refused | perl -MO=Deparse,-p -e 'sub foo(); foo Bar;'

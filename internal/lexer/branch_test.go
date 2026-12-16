@@ -247,9 +247,9 @@ func emitted(plain []Token, k int, p Point) [][]Token {
 // TestBranchModeEmitsBothSegmentations: at every branched row of
 // constructs.txt, the segmentation each reading perl gives the word lexes
 // to is among those the mode emits, and the mode emits a branch wherever
-// two of those readings lex differently. Where every reading lexes alike the
-// row's readings differ in the grammar, not the tokens, and one stream
-// carries them all.
+// two of those readings lex differently, which at a branched row they do:
+// a row whose readings differ only in the grammar is same segmentation
+// (internal/chart's TestBranchConstructDispositionsLex).
 func TestBranchModeEmitsBothSegmentations(t *testing.T) {
 	cases := branchCases(t)
 	if len(cases) < 10 {
@@ -281,7 +281,7 @@ func TestBranchModeEmitsBothSegmentations(t *testing.T) {
 			}
 		}
 		if !ok {
-			t.Logf("row %s: every reading lexes %q alike", bc.row, bc.src)
+			t.Errorf("row %s is branched, but no reading lexes %q otherwise than the default", bc.row, bc.src)
 		}
 	}
 }

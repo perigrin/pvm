@@ -1218,7 +1218,10 @@ the lexer's state and the tokens its scanners read behind the cursor equal.
 For each point it asks perl 5.42.0, at the start of the statement holding
 the point, which declaration is in force, and it times recognition of the linear lattice against the branched
 one. Its data lives under `testdata/branching/`: `constructs.txt`, perl's
-reading of each construct after a word under each declaration; `census.txt`,
+reading of each construct after a word under each declaration, a row
+`branched` only where its readings lex its minimal case to different tokens
+and `same segmentation` where they lex it alike, which
+`TestBranchConstructDispositionsLex` holds; `census.txt`,
 the counts, branch lengths, nesting, unrejoined branches and cost; and
 `points/`, one file per corpus listing each point with perl's segmentation
 beside it.
