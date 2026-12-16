@@ -692,3 +692,30 @@ never on a live milestone at close. `TestCriteriaLint` runs it on
 `testdata/criteria-lint/bad.json` (one issue per defect, the pin through a
 transitive `blocks`) and `clean.json`; `TestCriteriaLintSectionsAndGuards` and
 `TestCriteriaLintRejectsMalformedInput` pin the line rules and the refusals.
+
+## chalk-accept.sh
+
+```sh
+sh internal/chart/offline/chalk-accept.sh [--report]
+```
+
+G1's chalk measurement. It builds `internal/chart/cmd/chalkaccept`, changes to
+chalk's root (`/home/user/perigrin/chalk`, or `CHALK`) and runs the chart there
+over every `.pm` under `lib/` and every file under `script/` (`script/lib/`
+included), giving it the one entry `-Ilib`, as perl would be invoked from that
+directory: a relative `use lib` or `-I` resolves against chalk's root, no perl
+is resolved, and the loader's `@INC` is `-I` alone.
+
+A file is accepted when the loader finds no compile error in its `use`
+statements and `forest.Parse`, under the scope the loader built, gives it a
+forest. The ratchet's verdict is `forest.Parse` alone, so the two differ only
+for a file the loader gives a compile error, which perl 5.42.0 would refuse.
+
+It prints `refused FILE: reason` for each file refused, with the chart's
+refusal and byte, then one line, `chalk-accept: <accepted> of <total>`, and
+exits 0 only when every file is accepted. With `--report` it prints the same
+and exits 0 whatever the count, so a start or close record can quote it. A
+chalk that is missing exits 2 with a message naming the path, `--report`
+included, so a missing checkout is never a count of 0 of 0. The milestone's G1
+criterion runs the strict form. It takes about 20 s of one CPU. File names are
+split on whitespace, which holds for chalk's.
