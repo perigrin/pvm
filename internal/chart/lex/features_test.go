@@ -4,6 +4,11 @@
 package lex
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -171,5 +176,63 @@ func TestLexBothReadingsUnderMaybeOffSay(t *testing.T) {
 	}
 	if got := readings(t, `use v5.36; use M; say "x";`, "say"); !slices.Contains(got, "LSTOP") || !slices.Contains(got, "BAREWORD") {
 		t.Errorf("say maybe: %v; want LSTOP and BAREWORD", got)
+	}
+}
+
+// TestFeaturesAtReadersHandleMaybeOff (N10): a feature a hint may have turned off is neither on nor off. It is in
+// Maybe and not in On, so a reader that tests On does not read it as on; and every reader of the features, each
+// FeaturesAt caller under internal/chart (hashScopes among them) and each function of this package that reads On,
+// reads Maybe too, so none reads it as off.
+func TestFeaturesAtReadersHandleMaybeOff(t *testing.T) {
+	known := featuresAt(t, "use v5.36; $x;", "$x").On
+	if got := featuresAt(t, "use v5.36; use M; $x;", "$x"); got.On&known != 0 || got.Maybe&known != known {
+		t.Errorf("after use M: %+v; want each of %#x maybe and none on", got, known)
+	}
+	readers := 0
+	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() && d.Name() == "testdata" {
+			return filepath.SkipDir
+		}
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			return err
+		}
+		lexPkg := filepath.Dir(path) == filepath.Join("..", "lex")
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			var calls, on, maybe bool
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				if sel, ok := n.(*ast.SelectorExpr); ok {
+					switch sel.Sel.Name {
+					case "FeaturesAt":
+						calls = true
+					case "On":
+						on = on || lexPkg
+					case "Maybe":
+						maybe = true
+					}
+				}
+				return true
+			})
+			if calls || on {
+				readers++
+				if !maybe {
+					t.Errorf("%s: %s reads the features but never Maybe", path, fn.Name.Name)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if readers < 5 {
+		t.Errorf("%d readers found: the walk proves nothing", readers)
 	}
 }

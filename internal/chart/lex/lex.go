@@ -505,16 +505,17 @@ const (
 	defaultBundle = FeatureIndirect | FeatureBarewordFilehandles | FeatureSmartmatch | FeatureApostrophe
 )
 
-// Features is the features known on at a byte, and those an import or a BEGIN block may have turned on or off there,
-// which no statement the chart reads has turned on or off since.
+// Features is the features known on at a byte (On), and those an import or a BEGIN block may have turned on or off
+// there (Maybe), which no statement the chart reads has set since. A feature is in one of them at most (N10): a maybe
+// feature is neither on nor off, so a reader that tests On alone reads it as not on, and must test Maybe to tell it
+// from off.
 type Features struct{ On, Maybe Feature }
 
 // mayChange is f after an import the chart does not run: each feature, and utf8, may be on or off, whichever it was
 // ("maybe" runs both ways): `use if 1, feature => 'try'`, `use Mojo::Base -signatures`, and an import that calls
 // feature->unimport.
-func (f Features) mayChange() Features {
-	f.Maybe |= hintAll
-	return f
+func (Features) mayChange() Features {
+	return Features{Maybe: hintAll}
 }
 
 // quietPragmas are the core pragmas whose import turns no feature on: internal/parse's list of them, and constant
