@@ -18,6 +18,7 @@ import (
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/parse"
 )
@@ -228,22 +229,21 @@ func realInputs(tab *grammar.Tables, srcs map[string][]byte) (verdictInputs, err
 	return chartInputs(tab, srcs, excluded, perl, realDirs), nil
 }
 
-// realDirs are the directories recursive descent and the chart's loader search
-// for a corpus key's imports, the file's real directory first, then the
-// corpus's roots (corpusRoots): T1 files are named T1/<name> and live in the T1
-// directory; perl.git's are named perlgit/<path under t/> and search as the
-// oracle's RD subject does from t/ (".", "..", "../lib"); every other path is
-// in-tree and real, its roots Guacamole's stubs. The oracle's corpora take their
-// roots from corpusRoots too, and TestVerdictsSearchOraclesDirs holds the two
-// to the same directories.
-func realDirs(path string) []string {
+// realDirs are where a corpus key's imports are searched. rd is recursive descent's directories: the file's real
+// directory first, then its corpus's as internal/parse/cmd/subject resolves them (rdRoots). inc is the chart loader's
+// @INC: its corpus's invocation @INC (corpusRoots) from the file's working directory (workingDir). T1 files are named
+// T1/<name> and live in the T1 directory; perl.git's are named perlgit/<path under t/>; every other path is in-tree and
+// real. The oracle's corpora search the same, and TestVerdictsSearchOraclesDirs holds the two to it.
+func realDirs(path string) (rd []string, inc load.INC) {
+	corpus, own := "in-tree", filepath.Dir(path)
 	if strings.HasPrefix(path, "T1/") {
-		return append([]string{filepath.Clean(t1Dir())}, corpusRoots("T1")...)
+		corpus, own = "T1", filepath.Clean(t1Dir())
+	} else if rel, ok := strings.CutPrefix(path, "perlgit/"); ok {
+		corpus, own = "perl.git", filepath.Join(perl5Root(), "t", filepath.Dir(rel))
 	}
-	if rel, ok := strings.CutPrefix(path, "perlgit/"); ok {
-		return append([]string{filepath.Join(perl5Root(), "t", filepath.Dir(rel))}, corpusRoots("perl.git")...)
-	}
-	return append([]string{filepath.Dir(path)}, corpusRoots("in-tree")...)
+	inc, _ = corpusRoots(corpus) // every key names one of the three corpora corpusRoots knows
+	inc.Cwd = workingDir(path)
+	return append([]string{own}, rdRoots(corpus)...), inc
 }
 
 // workingDir is the directory perl compiled a corpus file from when its facts were taken (oracle-facts.sh), which a
@@ -271,10 +271,34 @@ func workingDir(path string) string {
 	return ""
 }
 
-// corpusRoots are the directories searched after a file's own, by oracle corpus name: the one place they are named,
-// for realDirs and oracleCorpora alike. In-tree files search Guacamole's stubs, as perl's labels were taken with them
-// on PERL5LIB; T1 searches its own directory alone.
-func corpusRoots(corpus string) []string {
+// corpusRoots is the @INC the perl invocation that recorded corpus's labels and oracle facts (offline/label.sh,
+// offline/oracle-facts.sh) gave perl before the file added to it, in perl's order, as load.INC holds it; its working
+// directory is workingDir's. That perl is the pinned perl 5.45.0 at 94e50866, a -DDEBUGGING build
+// (/opt/perl-94e50866-debug/bin/perl), run under an environment of PATH, TMPDIR and PERL5LIB only for the facts and
+// of PATH and PERL5LIB only (env -i) for the labels, and passed no -I of the corpus's (the oracle's own -I of a scratch
+// directory holding only ParseOracleQuietBackend is the harness's, and no corpus file names that module). In-tree
+// files ran with PERL5LIB=internal/chart/testdata/guacamole/stubs, against the repository root they ran from; T1 and
+// perl.git t/ with PERL5LIB empty. No corpus file carries a -T shebang, which would drop PERL5LIB. Last comes that
+// perl's default, its built-in directories (on the same commit's build installed at /opt/perl-debug-94e50866, perl -e
+// 'print "@INC"' prints its lib/site_perl/5.45.0/x86_64-linux, lib/site_perl/5.45.0, lib/5.45.0/x86_64-linux and
+// lib/5.45.0), which the loader does not know: no perl is resolved
+// (perigrin: "We shouldn't depend on Perl being installed … but should replicate it's behavior"), so Default is empty
+// and Known false. Neither a file's own directory nor a project lib is a root, since the invocation passed neither. A
+// corpus whose invocation is not known here is an error naming it, never a guess.
+func corpusRoots(corpus string) (load.INC, error) {
+	switch corpus {
+	case "in-tree":
+		return load.INC{PERL5LIB: []string{filepath.Join(testdata, "guacamole", "stubs")}}, nil
+	case "T1", "perl.git":
+		return load.INC{}, nil
+	}
+	return load.INC{}, fmt.Errorf("corpus %s: the perl invocation that recorded its oracle facts is not known, so neither is its @INC", corpus)
+}
+
+// rdRoots are the directories recursive descent searches after a file's own, by oracle corpus name, as
+// internal/parse/cmd/subject resolves them: in-tree files Guacamole's stubs, T1 none, perl.git t/ from t/ (".", ".."
+// and "../lib"). They are recursive descent's alone; the chart's loader searches corpusRoots.
+func rdRoots(corpus string) []string {
 	switch corpus {
 	case "in-tree":
 		return []string{filepath.Join(testdata, "guacamole", "stubs")}
@@ -284,16 +308,19 @@ func corpusRoots(corpus string) []string {
 	return nil
 }
 
-// ownDir is realDirs for a path that is real: its own directory alone.
-func ownDir(path string) []string { return []string{filepath.Dir(path)} }
+// ownDir is realDirs for a path that is real: its own directory alone, as recursive descent's and as -I.
+func ownDir(path string) ([]string, load.INC) {
+	dir := []string{filepath.Dir(path)}
+	return dir, load.INC{Include: dir}
+}
 
 // chartInputs are the real sides over srcs. The chart's verdict is the whole
-// pipeline, forest.Parse under the file's own scope (chartScope, searching
-// dirs(path)), built once per file; its counts are recognition's, chart/lex,
+// pipeline, forest.Parse under the file's own scope (chartScope, on the @INC
+// dirs(path) gives), built once per file; its counts are recognition's, chart/lex,
 // forest.Narrow under that scope, then a fresh recognizer. Recursive descent
 // follows `use` as psc does, each file parsed once; perl is the committed
 // labels. The speed side's recursive descent stays bare (speedParse).
-func chartInputs(tab *grammar.Tables, srcs map[string][]byte, excluded map[string]bool, perl func(string) *perlVerdict, dirs func(string) []string) verdictInputs {
+func chartInputs(tab *grammar.Tables, srcs map[string][]byte, excluded map[string]bool, perl func(string) *perlVerdict, dirs func(string) ([]string, load.INC)) verdictInputs {
 	type rdResult struct {
 		ok  bool
 		err error
@@ -306,7 +333,8 @@ func chartInputs(tab *grammar.Tables, srcs map[string][]byte, excluded map[strin
 		var r rdResult
 		r.ok, r.err = rdAccepts(path, func() *parse.Node {
 			// ParseFileFrom's search: the file's own directory, then its roots, then the declarations.
-			return parse.ParseWithLoader(srcs[path], parse.DirLoader(dirs(path)...))
+			rd, _ := dirs(path)
+			return parse.ParseWithLoader(srcs[path], parse.DirLoader(rd...))
 		})
 		rds[path] = r
 		return r
@@ -315,7 +343,8 @@ func chartInputs(tab *grammar.Tables, srcs map[string][]byte, excluded map[strin
 	scope := func(path string) forest.Scope {
 		sc, ok := scopes[path]
 		if !ok {
-			sc, _ = chartScope(srcs[path], dirs(path), workingDir(path))
+			_, inc := dirs(path)
+			sc, _ = chartScope(srcs[path], inc)
 			scopes[path] = sc
 		}
 		return sc
