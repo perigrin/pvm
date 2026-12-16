@@ -268,7 +268,10 @@ lattice.
   an explicit precedence. Where edges with different sets leave one node, the
   lookahead a completion there is judged against is their union. No fork the
   census's branched constructs emit has a union under which an item
-  completing at it gets two reduce verdicts (`TestLookaheadUnionAtForkSafe`):
+  completing at it gets two reduce verdicts (`TestLookaheadUnionAtForkSafe`,
+  and over the T1 files' forks `TestLookaheadUnionAtCorpusForksSafe`); `foo
+  Bar` alone never forks, its readings differing only in a mark `lex.Map`
+  does not map:
   `foo {`'s union is set 1626's two terminals, which split only `indirob ::=
   scalar`, and nothing completes that rule after a word.
 - `cache.go`: the transition cache, (set, token, lookahead) to the next set,
@@ -1293,13 +1296,20 @@ the counts, branch lengths, nesting, unrejoined branches and cost; and
 beside it.
 
 Every declaration in `internal/chart` that reads a stream, a lattice or a
-forest's spans as linear (it names `*lex.Stream`, calls `lex.Linear`, indexes
-or ranges over `.Tokens`, or reads `.Spans`) is listed in
+forest's spans as linear (it names `*lex.Stream`, calls `lex.Linear`, calls or
+holds a `lex` function that makes a stream, indexes, slices, ranges over or
+takes `len` of `.Tokens`, indexes `.Raw`, indexes by a node's `.From` or
+`.To`, or reads `.Spans`) is listed in
 `testdata/branching/linear-readers.txt` with the test that pins it on a
 branching lattice, or `unreachable:` and why no branching lattice reaches it.
 `TestLinearReadersListed` holds the list to the code both ways: a reader not
 listed, a listed one that no longer reads linearly, and a named test that does
-not exist each fail it.
+not exist each fail it. The scan finds where a stream or a position enters a
+declaration, not every declaration it is passed on to. A reader no branching
+lattice reaches only because `forest.Parse` lexes linearly is marked
+`unreachable(linear-parse):`, and `TestLinearParseReasonsWhileParseLinear`
+fails on any such line once anything in `forest` outside its tests calls
+`parseBranches`.
 
 ## The lexer lists
 

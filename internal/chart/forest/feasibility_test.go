@@ -543,6 +543,10 @@ func ruleText(tab *grammar.Tables, r int) string {
 	return strings.Join(parts, " ")
 }
 
+// FeasibilityTables and ForkVerdicts are feasibilityTables and forkVerdicts, for forest_test's corpus forks, which
+// build their lattices with package chart, itself an importer of forest.
+var FeasibilityTables, ForkVerdicts = feasibilityTables, forkVerdicts
+
 // forkVerdicts reads c, the judged chart of l, at each node where edges of different sets leave, the recognizer's
 // lookahead their union (Recognizer.lookahead): every rule an item completes there whose reduce verdict differs
 // between two of the union's terminals in FOLLOW(LHS), ; beside }, as "rule before a and b". forks counts the nodes.
@@ -620,8 +624,9 @@ func constructSamples(t *testing.T) map[string]string {
 // TestLookaheadUnionAtForkSafe: where edges with different sets leave one node the recognizer's lookahead is their
 // union, and a completion is judged against it; H4's static argument as a test. Each branched construct of
 // constructs.txt, its sample forked at its word into every reading that maps otherwise than the plain one (a
-// construct whose readings differ only in what the lexer marks never forks the lattice), has a fork, and no item completing at a fork has a rule whose reduce verdict differs between two of the union's
-// terminals. The check counts: a lattice whose `{` after a completed indirob ::= scalar is both HASHBRACK and
+// construct whose readings differ only in what the lexer marks never forks the lattice; foo Bar alone, exactly), has a
+// fork, and no item completing at a fork has a rule whose reduce verdict differs between two of the union's
+// terminals. TestLookaheadUnionAtCorpusForksSafe holds the same over the census's T1 forks. The check counts: a lattice whose `{` after a completed indirob ::= scalar is both HASHBRACK and
 // PERLY_BRACE_OPEN, set 1626 split over two edges, has a differing verdict.
 func TestLookaheadUnionAtForkSafe(t *testing.T) {
 	tab, p := feasibilityTables(t)
@@ -629,7 +634,7 @@ func TestLookaheadUnionAtForkSafe(t *testing.T) {
 	if len(samples) < 10 {
 		t.Fatalf("%d branched constructs in constructs.txt, want at least 10", len(samples))
 	}
-	forked := 0
+	var unforked []string
 	for _, row := range slices.Sorted(maps.Keys(samples)) {
 		src := samples[row]
 		at := strings.Index(src, "foo")
@@ -647,10 +652,9 @@ func TestLookaheadUnionAtForkSafe(t *testing.T) {
 			}
 		}
 		if len(reads) == 0 { // its readings differ in what the lexer marks, never in a set: the lattice never forks
-			t.Logf("row %s: %q: no fork, every reading maps to the plain one's sets", row, src)
+			unforked = append(unforked, row)
 			continue
 		}
-		forked++
 		l, _ := forkedLattice(t, tab, src, at, reads...)
 		c, err := recognize.Recognize(recognize.New(tab, recognize.Options{}), l)
 		if err != nil {
@@ -666,8 +670,10 @@ func TestLookaheadUnionAtForkSafe(t *testing.T) {
 		}
 	}
 
-	if forked < 10 {
-		t.Errorf("%d of %d constructs fork; want at least 10", forked, len(samples))
+	// foo Bar's readings differ only in LexSub, a lexer mark lex.Map does not map, so the plain path already carries
+	// every reading; every other construct forks.
+	if !slices.Equal(unforked, []string{"foo Bar"}) {
+		t.Errorf("constructs that do not fork: %q, want exactly foo Bar's", unforked)
 	}
 
 	// The control: `print $fh { a => 1 };`, its { also read as HASHBRACK on an edge of its own.

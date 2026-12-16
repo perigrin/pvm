@@ -452,6 +452,25 @@ func fileLinearUses(f *ast.File) []string {
 		s, ok := e.(*ast.SelectorExpr)
 		return ok && s.Sel.Name == "Tokens"
 	}
+	field := func(e ast.Expr, names ...string) bool {
+		s, ok := e.(*ast.SelectorExpr)
+		return ok && slices.Contains(names, s.Sel.Name)
+	}
+	// position is whether e reads a node's From or To, a forest's or lattice's, which a linear reader takes for a
+	// token's index.
+	position := func(e ast.Expr) bool {
+		found := false
+		ast.Inspect(e, func(n ast.Node) bool {
+			if x, ok := n.(ast.Expr); ok && field(x, "From", "To") {
+				found = true
+			}
+			return !found
+		})
+		return found
+	}
+	makes := func(e ast.Expr) bool { // a lex function that makes a *Stream, called or held
+		return slices.ContainsFunc([]string{"Lex", "LexDecoded", "Map", "MapTyped", "NewTrace"}, func(s string) bool { return is(e, s) })
+	}
 	reads := func(n ast.Node, self *ast.Ident) bool {
 		found := false
 		ast.Inspect(n, func(n ast.Node) bool {
@@ -459,11 +478,16 @@ func fileLinearUses(f *ast.File) []string {
 			case *ast.StarExpr:
 				found = found || is(n.X, "Stream")
 			case *ast.SelectorExpr:
-				found = found || is(n, "Linear") || n.Sel.Name == "Spans"
+				found = found || is(n, "Linear") || n.Sel.Name == "Spans" || makes(n)
 			case *ast.Ident:
-				found = found || n != self && is(n, "Linear")
+				found = found || n != self && (is(n, "Linear") || makes(n))
+			case *ast.CallExpr:
+				id, ok := n.Fun.(*ast.Ident)
+				found = found || ok && id.Name == "len" && len(n.Args) == 1 && tokens(n.Args[0])
 			case *ast.IndexExpr:
-				found = found || tokens(n.X)
+				found = found || tokens(n.X) || field(n.X, "Raw") || position(n.Index)
+			case *ast.SliceExpr:
+				found = found || tokens(n.X) || field(n.X, "Raw") || n.Low != nil && position(n.Low) || n.High != nil && position(n.High)
 			case *ast.RangeStmt:
 				found = found || tokens(n.X)
 			}
@@ -511,8 +535,20 @@ func fileLinearUses(f *ast.File) []string {
 	return out
 }
 
-// linearReader is a line of linear-readers.txt: a reader and its pin, a test as "<dir>:<Test>" or "unreachable: ...".
+// linearReader is a line of linear-readers.txt: a reader and its pin, a test as "<dir>:<Test>" or "unreachable: ...",
+// "unreachable(linear-parse): ..." where only forest.Parse's linear lex keeps a branching lattice from it.
 type linearReader struct{ reader, pin string }
+
+// linearParse is the tag of a reason that holds only while forest.Parse lexes linearly.
+const linearParse = "unreachable(linear-parse): "
+
+// unreachable is pin's reason, and whether pin is one.
+func unreachable(pin string) (string, bool) {
+	if why, ok := strings.CutPrefix(pin, "unreachable: "); ok {
+		return why, true
+	}
+	return strings.CutPrefix(pin, linearParse)
+}
 
 func readLinearReaders(t *testing.T) []linearReader {
 	t.Helper()
@@ -559,7 +595,7 @@ func checkLinearReaders(uses []string, list []linearReader, exists func(dir, nam
 			errs = append(errs, fmt.Errorf("%s is listed but reads nothing linearly, or no longer exists", l.reader))
 		}
 		listed[l.reader] = true
-		if why, ok := strings.CutPrefix(l.pin, "unreachable: "); ok {
+		if why, ok := unreachable(l.pin); ok {
 			if strings.TrimSpace(why) == "" {
 				errs = append(errs, fmt.Errorf("%s is unreachable for no reason", l.reader))
 			}
@@ -593,7 +629,7 @@ func TestLinearReadersListed(t *testing.T) {
 	list := readLinearReaders(t)
 	pinned := 0
 	for _, l := range list {
-		if !strings.HasPrefix(l.pin, "unreachable: ") {
+		if _, ok := unreachable(l.pin); !ok {
 			pinned++
 		}
 	}
@@ -617,6 +653,16 @@ func TestLinearReadersListedRangeForm(t *testing.T) {
 		{"package p\nfunc f(s *S) { for range s.Tokens {} }\n", []string{"f"}},
 		{"package p\nfunc f(s *S) { _ = s.Tokens[0] }\n", []string{"f"}},
 		{"package p\nfunc f(s *S) int { return len(s.Raw) }\n", nil},
+		{"package p\nfunc f(s *S) int { return len(s.Tokens) }\n", []string{"f"}},
+		{"package p\nfunc f(s *S) int { return s.Raw[0].Start }\n", []string{"f"}},
+		{"package p\nfunc f(s *S, n N) int { return s.Raw[n.From : n.To][0].Start }\n", []string{"f"}},
+		{"package p\nfunc f(sp []int, nd N) int { return sp[nd.To-1] }\n", []string{"f"}},
+		{"package p\nfunc f(nd N) bool { return nd.From == nd.To }\n", nil},
+		{"package p\nimport \"x/lex\"\nfunc f(b []byte) { s, _ := lex.Map(b, nil, nil); g(s) }\n", []string{"f"}},
+		{"package p\nimport \"x/lex\"\nfunc f(b []byte) { g(lex.Lex(b, nil)) }\n", []string{"f"}},
+		{"package p\nimport \"x/lex\"\nvar m = lex.MapTyped\n", []string{"m"}},
+		{"package lex\nfunc f(b []byte) { g(LexDecoded(b, nil)) }\n", []string{"f"}},
+		{"package lex\nfunc f(b []byte) { g(NewTrace(b, nil, nil)) }\n", []string{"f"}},
 	} {
 		f, err := parser.ParseFile(token.NewFileSet(), "p.go", c.src, parser.SkipObjectResolution)
 		if err != nil {
@@ -654,5 +700,84 @@ func TestLinearReadersListedStaleEntryFails(t *testing.T) {
 	errs := checkLinearReaders([]string{"x.go:f"}, list, testExists)
 	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "x.go:gone") {
 		t.Errorf("a stale entry: %v, want x.go:gone named", errs)
+	}
+}
+
+// callsParseBranches is whether f calls forest's parseBranches, which no code but forest's tests calls while
+// forest.Parse lexes linearly.
+func callsParseBranches(f *ast.File) bool {
+	found := false
+	ast.Inspect(f, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok {
+			if id, ok := c.Fun.(*ast.Ident); ok && id.Name == "parseBranches" {
+				found = true
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+// parseBranching is whether a non-test file of forest calls parseBranches, so Parse can parse a branching lattice.
+func parseBranching(t *testing.T) bool {
+	t.Helper()
+	paths, err := filepath.Glob("forest/*.go")
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("forest's files: %v, %v", paths, err)
+	}
+	for _, p := range paths {
+		if strings.HasSuffix(p, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), p, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if callsParseBranches(f) {
+			return true
+		}
+	}
+	return false
+}
+
+// linearParseStale is every line of list whose reason holds only while forest.Parse lexes linearly, where it no
+// longer does.
+func linearParseStale(list []linearReader, branching bool) []error {
+	var errs []error
+	for _, l := range list {
+		if branching && strings.HasPrefix(l.pin, linearParse) {
+			errs = append(errs, fmt.Errorf("%s: %q, but forest calls parseBranches outside its tests: pin it or give another reason", l.reader, l.pin))
+		}
+	}
+	return errs
+}
+
+// TestLinearParseReasonsWhileParseLinear: a reader linear-readers.txt calls unreachable only because forest.Parse
+// lexes linearly fails the list once anything in forest outside its tests calls parseBranches, the branching
+// lattice's parse, so the branching option cannot land with those reasons still standing.
+func TestLinearParseReasonsWhileParseLinear(t *testing.T) {
+	list := readLinearReaders(t)
+	tagged, b := len(linearParseStale(list, true)), parseBranching(t)
+	if tagged == 0 && !b {
+		t.Fatalf("no %q line in %s while Parse is linear: the guard guards nothing", linearParse, linearReadersFile)
+	}
+	for _, c := range []struct {
+		src  string
+		want bool
+	}{
+		{"package forest\nfunc Parse() { parseBranches(nil) }\n", true},
+		{"package forest\nfunc parseBranches(x any) {}\n", false},
+	} {
+		f, err := parser.ParseFile(token.NewFileSet(), "p.go", c.src, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := callsParseBranches(f); got != c.want {
+			t.Errorf("%q calls parseBranches: %v, want %v", c.src, got, c.want)
+		}
+	}
+	t.Logf("%d linear-parse reasons; forest calls parseBranches outside its tests: %v", tagged, b)
+	for _, e := range linearParseStale(list, b) {
+		t.Error(e)
 	}
 }
