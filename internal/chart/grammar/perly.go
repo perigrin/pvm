@@ -1510,7 +1510,44 @@ func finishClasses(classes []ClassDecl) []ClassDecl {
 	classes = addStatementX(classes) // after x's MULOP: these complete a term the word x's BAREWORD already completes
 	limitBlockBrace(classes)
 	classes = cutBeforeFatComma(classes)
-	return addVersions(classes) // after x and the cut: neither applies to the version classes
+	return addMaybeNeighbours(addVersions(classes)) // last: it copies every class keyed on a maybe word's neighbour
+}
+
+// addMaybeNeighbours gives a maybe word (Neighbour.Maybe) the neighbour classes of its keyword and, as the token's
+// predecessor, a plain word's too: the token after it takes both readings' successor classes (perigrin's ruling of
+// 2026-12-16, "Union in eb5c"). A class that excludes a predecessor excludes the maybe word only where it excludes both.
+// shortcut: as the token before or two before, a maybe word keeps its keyword's classes alone, which drops two
+// readings perl 5.42.0 takes by the plain word: the indirect-object method before one (`new isa;`, `new say;`,
+// `x isa 1;` lose METHCALL and METHCALL0; perl reads `'isa'->new`) and the { of `*{` two after one (`foo isa *{"x"}`
+// loses HASHBRACK); widen to the plain word's classes there when a corpus file writes either shape.
+func addMaybeNeighbours(classes []ClassDecl) []ClassDecl {
+	plain := Neighbour{Kind: lexer.Word, Text: OtherWord}
+	for _, w := range MaybeWords {
+		kw, m := Neighbour{Kind: lexer.Word, Text: w}, Neighbour{Kind: lexer.Word, Text: w, Maybe: true}
+		for i := range classes {
+			k := &classes[i].Key
+			if slices.Contains(k.NotPrev1, kw) && slices.Contains(k.NotPrev1, plain) {
+				k.NotPrev1 = append(slices.Clone(k.NotPrev1), m)
+			}
+			for _, not := range []*[]Neighbour{&k.NotPrev2, &k.NotNext} {
+				if slices.Contains(*not, kw) {
+					*not = append(slices.Clone(*not), m)
+				}
+			}
+		}
+		for _, d := range slices.Clone(classes) {
+			for i, nb := range []*Neighbour{d.Key.Prev2, d.Key.Prev1, d.Key.Next} {
+				if nb == nil || nb.Kind != lexer.Word || nb.Maybe || nb.Text != w && (i != 1 || nb.Text != OtherWord) {
+					continue
+				}
+				c, n := d.Key, *nb
+				n.Text, n.Maybe = w, true
+				*[]**Neighbour{&c.Prev2, &c.Prev1, &c.Next}[i] = &n
+				classes = append(classes, ClassDecl{d.Terminal, c})
+			}
+		}
+	}
+	return classes
 }
 
 // statementWords are the keywords toke.c reads as a sub's name only where a statement starts, and as any other word
@@ -1523,6 +1560,10 @@ var statementWords = []string{"AUTOLOAD", "DESTROY", "BEGIN", "UNITCHECK", "CHEC
 // statements), and say stays out: internal/lexer marks its filehandle either way (tdt/overrides.txt).
 var featureKeywords = []string{"ADJUST", "__CLASS__", "__SUB__", "all", "any", "break", "catch", "class", "default",
 	"defer", "evalbytes", "fc", "field", "finally", "given", "method", "state", "try", "when"}
+
+// MaybeWords are the keywords chart/lex decides by a feature. Where the feature may be on or off it gives one the
+// MaybeFeature prefix, under which the word takes every class of a word no class names, as well as its own.
+var MaybeWords = []string{"isa", "say"}
 
 // quoteOpWords are the quote-likes' names, which internal/lexer emits as a Word once a lexical sub of that name is
 // declared: toke.c checks the pad before it reads a quote-like (yyl_keylookup), so the word is the sub's call.
@@ -1558,7 +1599,8 @@ func FeatureReading(terminal string) bool { return featureReadings()[terminal] }
 
 // addStatementWords gives each statement word every class of a word that no class names (one whose NotText is every
 // keyword), after anything but a statement start, and each of wordKeywords every such class and those of a word after
-// sort or do (keywordsButX, keywordsAndCORE), unqualified: CORE::kw is the keyword whatever the feature (yyl_key_core).
+// sort or do (keywordsButX, keywordsAndCORE), unqualified: CORE::kw is the keyword whatever the feature (yyl_key_core);
+// and each of MaybeWords the same classes under the MaybeFeature prefix.
 func addStatementWords(classes []ClassDecl) []ClassDecl {
 	keywords := lexer.Keywords()
 	for _, d := range classes {
@@ -1572,6 +1614,14 @@ func addStatementWords(classes []ClassDecl) []ClassDecl {
 				c.Text, c.NotText, c.NotPrev1 = &w, nil, append(slices.Clone(c.NotPrev1), stateStarts...)
 				classes = append(classes, ClassDecl{d.Terminal, c})
 			}
+		}
+		for _, w := range MaybeWords {
+			if d.Key.Prefix != nil && *d.Key.Prefix != 0 {
+				continue // a class of a prefixed word (`Foo::`) has none of the plain word's
+			}
+			c := d.Key
+			c.Text, c.NotText, c.Prefix = &w, nil, ptr(byte(MaybeFeature))
+			classes = append(classes, ClassDecl{d.Terminal, c})
 		}
 		for _, w := range wordKeywords {
 			c := d.Key

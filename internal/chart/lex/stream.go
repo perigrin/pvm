@@ -45,11 +45,11 @@ func (s *Stream) change(was, on Features) {
 	}
 }
 
-// FeaturesAt is the features in force at Tokens[k].
+// FeaturesAt is the features in force at Tokens[k]: the default bundle before any change.
 func (s *Stream) FeaturesAt(k int) Features {
 	i, _ := slices.BinarySearchFunc(s.Features, k+1, func(c FeatureChange, at int) int { return c.At - at })
 	if i == 0 {
-		return Features{}
+		return Features{On: defaultBundle}
 	}
 	return s.Features[i-1].Features
 }

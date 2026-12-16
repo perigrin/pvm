@@ -31,6 +31,7 @@ func committed(tb testing.TB) (*grammar.TokenTable, []grammar.TokenClass) {
 		}
 		if err == nil {
 			committedClasses, err = g.ResolveClasses(tab)
+			committedTab = tab
 			committedTokens = tab.Tokens
 		}
 		committedErr = err
@@ -47,6 +48,7 @@ var (
 	committedTokens  *grammar.TokenTable
 	committedClasses []grammar.TokenClass
 	committedErr     error
+	committedTab     *grammar.Tables
 )
 
 var (
@@ -61,40 +63,65 @@ var (
 	refFeature       = regexp.MustCompile(`^(use|no)\s+(feature|experimental)\b([^;]*)`)
 	refFeatureName   = regexp.MustCompile(`(?:^|[\s'"(,{/<\[])(isa|:all|:5\.(\d+))(?:[\s'")},/>\]]|$)`)
 	refVersion       = regexp.MustCompile(`^use\s+(?:v5\.(\d+)|5\.(\d+)\.\d+|5\.(\d+)(?:_\d+)?|\d+(?:\.\d+)*)\b`)
+	refSayName       = regexp.MustCompile(`(?:^|[\s'"(,{/<\[])(say|:all|:5\.(\d+))(?:[\s'")},/>\]]|$)`)
+	refModule        = regexp.MustCompile(`^use\s+([A-Za-z_][\w:']*)`)
+	refQuotedNames   = regexp.MustCompile(`qw\s*(?:\([^)]*\)|\[[^\]]*\]|\{[^}]*\}|<[^>]*>|/[^/]*/)|'[^']*'|"[^"]*"`)
+	refBeginBlock    = regexp.MustCompile(`^\s*\{`)
 )
 
-// refIsaAfter is the isa feature after the statement src opens with, read from its text: a feature or experimental
-// statement naming isa, :all or a bundle from :5.35 sets it, a bare `no feature` clears it, and use VERSION sets it
-// from 5.35 and clears it below.
-func refIsaAfter(src string, on bool) bool {
+// refQuiet are the pragmas whose import the reference reads as turning no feature on or off.
+var refQuiet = []string{"strict", "warnings", "utf8", "open", "vars", "lib", "integer", "bytes", "less", "sort", "overload",
+	"parent", "base", "mro", "locale", "constant", "subs"}
+
+// refState is a feature as the reference reads it: off, on, or maybe, which a hint it cannot read leaves either way.
+type refState int
+
+const (
+	refOff refState = iota
+	refOn
+	refMaybe
+)
+
+// refFeatureAfter is a feature after the statement src opens with, read from its text, given st before it: names
+// matches the feature's name, :all or a bundle, and minor is the first 5.minor whose bundle holds it. A feature or
+// experimental statement naming it, :all or such a bundle turns it on (use) or off (no), a bare `no feature` turns
+// it off, and use VERSION turns it on from 5.minor and off below; a feature or experimental list that is not all
+// quoted names, or a use of a module no quiet pragma names, leaves it maybe.
+func refFeatureAfter(src string, names *regexp.Regexp, minor int, st refState) refState {
 	if end := strings.IndexByte(src, ';'); end >= 0 {
 		src = src[:end]
 	}
 	if m := refFeature.FindStringSubmatch(src); m != nil {
-		names := refFeatureName.FindAllStringSubmatch(m[3], -1)
-		for _, n := range names {
-			if b, err := strconv.Atoi(n[2]); n[2] == "" || err == nil && b >= 35 {
-				on = m[1] == "use"
+		if strings.Trim(refQuotedNames.ReplaceAllString(m[3], ""), " \t\n,=>") != "" {
+			return refMaybe
+		}
+		for _, n := range names.FindAllStringSubmatch(m[3], -1) {
+			if b, err := strconv.Atoi(n[2]); n[2] == "" || err == nil && b >= minor {
+				st = refOff
+				if m[1] == "use" {
+					st = refOn
+				}
 			}
 		}
 		if m[1] == "no" && m[2] == "feature" && strings.TrimSpace(m[3]) == "" {
-			on = false
+			st = refOff
 		}
-		return on
+		return st
 	}
 	if m := refVersion.FindStringSubmatch(src); m != nil {
 		v := m[1] + m[2]
 		if m[3] != "" {
 			v = (m[3] + "00")[:3]
 		}
-		switch n, _ := strconv.Atoi(v); {
-		case n >= 35:
-			on = true
-		default:
-			on = false
+		if n, _ := strconv.Atoi(v); n >= minor {
+			return refOn
 		}
+		return refOff
 	}
-	return on
+	if m := refModule.FindStringSubmatch(src); m != nil && !slices.Contains(refQuiet, m[1]) {
+		return refMaybe
+	}
+	return st
 }
 
 // refCore is a word's text as yyl_key_core reads CORE::kw, kw a keyword: kw, and whether it was qualified.
@@ -174,6 +201,8 @@ func refClassOf(t grammar.TokenView, pred grammar.Neighbour) grammar.Neighbour {
 	c.Label = t.Kind == lexer.Word && t.LineColon && !t.Global && start || t.Kind == lexer.Operator && t.Text == ":" && pred.Label
 	// sort's own (, not a method's.
 	c.SortParen = t.Kind == lexer.Operator && t.Text == "(" && pred.Kind == lexer.Word && pred.Text == "sort" && !pred.Name
+	// A maybe isa or say says so, so the token after it takes both readings' successor classes.
+	c.Maybe = t.Kind == lexer.Word && t.Prefix == grammar.MaybeFeature
 	return c
 }
 
@@ -269,6 +298,7 @@ func refIDs(tb testing.TB, src []byte, tt *grammar.TokenTable, classes []grammar
 		if n.Repeat {
 			return false
 		}
+		n.Maybe = false // a maybe word completes as its keyword does
 		for ci := range classes {
 			c := &classes[ci]
 			if !c.Completes || c.Prev1 != nil {
@@ -299,9 +329,9 @@ func refIDs(tb testing.TB, src []byte, tt *grammar.TokenTable, classes []grammar
 	}
 	var toks []tok
 	pred := grammar.Boundary
-	var opens []int   // the openers still waiting for a body, by index in toks
-	var isa bool      // the isa feature
-	var scopes []bool // isa at each open brace
+	var opens []int          // the openers still waiting for a body, by index in toks
+	var isa, say refState    // the isa and say features
+	var scopes [][2]refState // isa and say at each open brace
 	for _, t := range lexer.Tokenize(src) {
 		switch {
 		case lexer.IsTrivia(t.Kind):
@@ -320,11 +350,14 @@ func refIDs(tb testing.TB, src []byte, tt *grammar.TokenTable, classes []grammar
 		tx := string(src[t.Start:t.End])
 		switch {
 		case t.Kind == lexer.Operator && tx == "{":
-			scopes = append(scopes, isa)
+			scopes = append(scopes, [2]refState{isa, say})
 		case t.Kind == lexer.CloseBracket && tx == "}" && len(scopes) > 0:
-			isa, scopes = scopes[len(scopes)-1], scopes[:len(scopes)-1]
+			isa, say, scopes = scopes[len(scopes)-1][0], scopes[len(scopes)-1][1], scopes[:len(scopes)-1]
 		case t.Kind == lexer.Word && (tx == "use" || tx == "no"):
-			isa = refIsaAfter(string(src[t.Start:]), isa)
+			isa = refFeatureAfter(string(src[t.Start:]), refFeatureName, 35, isa)
+			say = refFeatureAfter(string(src[t.Start:]), refSayName, 10, say)
+		case t.Kind == lexer.Word && tx == "BEGIN" && !(pred.Kind == lexer.Operator && pred.Text == "->") && refBeginBlock.Match(src[t.End:]):
+			isa, say = refMaybe, refMaybe
 		}
 		v := grammar.TokenView{Kind: t.Kind, Text: tx, OpensBlock: t.OpensBlock, TermFollows: t.TermFollows, Prefix: refPrefix(t.Kind, tx, src, t.End),
 			LineColon: t.Kind == lexer.Word && refLineColon(src[t.End:]), Blanks: t.Kind == lexer.Word && refBlanks(src, t.Start, t.End)}
@@ -332,8 +365,11 @@ func refIDs(tb testing.TB, src []byte, tt *grammar.TokenTable, classes []grammar
 		if kw, ok := refCore(t.Kind, tx); ok {
 			v.Text, v.Prefix = kw, grammar.CoreQualified
 		}
-		if t.Kind == lexer.Word && tx == "isa" && !isa {
+		if t.Kind == lexer.Word && tx == "isa" && isa == refOff {
 			v.Text = grammar.PlainIsa
+		}
+		if t.Kind == lexer.Word && (tx == "isa" && isa == refMaybe || tx == "say" && say == refMaybe) && !t.LexSub {
+			v.Prefix = grammar.MaybeFeature
 		}
 		if t.Kind == lexer.Number && pred.Kind == lexer.Operator && pred.Text == "*" && refGlobDigits.MatchString(tx) {
 			v.Prefix = grammar.GlobDigits
@@ -570,7 +606,7 @@ func BenchmarkIntern(b *testing.B) {
 		var slots [2]grammar.Token
 		pred := &grammar.Boundary
 		for i, t := range sig {
-			intern(tt, text, t, false, false, false, pred, new(grammar.TokenView), &slots[i&1])
+			intern(tt, text, t, false, false, 0, pred, new(grammar.TokenView), &slots[i&1])
 			pred = &slots[i&1].N
 		}
 	}
@@ -665,7 +701,7 @@ func TestLookupCacheAgreesOnRealKeys(t *testing.T) {
 		toks := make([]grammar.Token, len(at))
 		pred := &grammar.Boundary
 		for j, i := range at {
-			intern(tt, text, raw[i], lineColon(raw, i, text), blanks(raw, i, text), false, pred, new(grammar.TokenView), &toks[j])
+			intern(tt, text, raw[i], lineColon(raw, i, text), blanks(raw, i, text), 0, pred, new(grammar.TokenView), &toks[j])
 			pred = &toks[j].N
 		}
 		p2, p1 := tt.Edge, tt.Edge

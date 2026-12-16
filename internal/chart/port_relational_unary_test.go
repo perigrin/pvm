@@ -80,18 +80,49 @@ func TestPortRelationalAndUnaryRefusals(t *testing.T) {
 	}
 }
 
-// Known limits of the isa feature bit chart/lex tracks, pinned so they are noticed when they end: the bit reads only
-// features known on, so isa a BEGIN block or a module may turn on stays the plain word (a shortcut at plainIsa in
-// lex.Map) and the chart refuses what perl and recursive descent accept; and use v5 leaves
-// the bit, so the chart accepts what perl refuses, a lexer defect rather than a shortcut (see the row).
+// Known limits of the isa feature bit chart/lex tracks, pinned so they are noticed when they end: use v5 leaves the bit,
+// so the chart accepts what perl refuses, a lexer defect rather than a shortcut (see the row). An isa a BEGIN block or
+// a module may turn on is no longer one: chart/lex gives it both readings while the feature is maybe.
 func TestPortRelationalAndUnaryIsaLimits(t *testing.T) {
 	for src, accepted := range map[string]bool{
-		`BEGIN { require feature; feature->import("isa") } $y = $x isa Foo;`: false,
 		// perl clears the bit at use v5, but internal/lexer emits a bare v5 as a Word, no version (corpus-covers-t2 01a0dc72).
 		`use feature "isa"; use v5; $y = $x isa Foo;`: true,
 	} {
 		if v := parseSource(t, []byte(src)); v.accepted != accepted {
 			t.Errorf("%q: the recorded limit moved (accepted=%v); drop its shortcut or lexer note", src, v.accepted)
+		}
+	}
+}
+
+// TestMaybeWordBeforeFatCommaAccepted: a maybe isa or say before => is a string (toke.c checks for => before it looks
+// a word up), so a hash or argument list naming one is accepted under a use the lexer cannot read; perl 5.42.0
+// deparses the first as `my(%h) = ('a', 1, 'isa', 2, 'say', 3);`.
+func TestMaybeWordBeforeFatCommaAccepted(t *testing.T) {
+	for _, src := range []string{
+		"use Test::More; my %h = (a => 1, isa => 2, say => 3);",
+		"use Test::More; my $h = {isa => 1};",
+		"use Test::More; foo(isa => 1);",
+		// sub has stands for Moose's import, which parseSource does not read.
+		"use Moose; sub has; has x => (is => 'ro', isa => 'Str');",
+	} {
+		if v := parseSource(t, []byte(src)); !v.accepted {
+			t.Errorf("%q: refused; want accepted, the word before => a string", src)
+		}
+	}
+}
+
+// TestKnownOffSayKeywordOnlyKnownLimit pins a known limit so it is noticed when it ends: with say known off, chart/lex
+// keeps its keyword reading alone (the shortcut in mapTokens), where perl 5.42.0 reads a plain word:
+// `no feature "say"; say Foo(1);` deparses as `'Foo'->say(1);`. The chart accepts it through the list operator only,
+// and accepts `use v5.36; no feature "say"; say STDOUT "x";`, which perl refuses. Not ruled on; owed by the
+// refusal-code work. TestLexKnownOffSayKeywordOnlyKnownLimit pins the reading itself.
+func TestKnownOffSayKeywordOnlyKnownLimit(t *testing.T) {
+	for src, accepted := range map[string]bool{
+		`no feature "say"; say Foo(1);`:                true,
+		`use v5.36; no feature "say"; say STDOUT "x";`: true,
+	} {
+		if v := parseSource(t, []byte(src)); v.accepted != accepted {
+			t.Errorf("%q: the recorded limit moved (accepted=%v); revisit the say shortcut in chart/lex mapTokens", src, v.accepted)
 		}
 	}
 }

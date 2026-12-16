@@ -73,6 +73,9 @@ type Neighbour struct {
 	// Array is on a variable that opens with @ or $#, so a word's key can tell `foo @x`, which toke.c refuses,
 	// from `foo $x`, a method call. A class that names a Variable neighbour and means every sigil lists both.
 	Array bool
+	// Maybe is on a word with the MaybeFeature prefix, so the token after it can take the classes it has after the
+	// keyword and those it has after a plain word (addMaybeNeighbours).
+	Maybe bool
 }
 
 // Boundary is the class of the neighbour that a file's edge lacks.
@@ -122,6 +125,7 @@ func classOf(c *Neighbour, t *TokenView, pred *Neighbour) {
 	// TermFollows apart from OpensBlock: together the two bytes are copied by one load, which stalls on t's two byte stores.
 	c.TermFollows = t.TermFollows
 	c.Array = t.Kind == lexer.Variable && (t.Prefix == '@' || t.Prefix == '#')
+	c.Maybe = t.Kind == lexer.Word && t.Prefix == MaybeFeature
 	c.Name = t.Kind == lexer.Word && (pred.Kind == lexer.FuncSigil ||
 		pred.Kind == lexer.Operator && (pred.Text == "->" || pred.Text == "*" && pred.Glob))
 	c.Label = t.Kind == lexer.Word && t.LineColon && !t.Global && slices.Contains(stateStarts, *pred) ||
@@ -166,6 +170,11 @@ const GlobDigits = 'G'
 // PlainIsa is the text chart/lex gives the word isa where the isa feature is off: toke.c's keyword() returns 0 for it
 // there (keywords.c:353), so it is a word no class names. It opens with a letter, so it is not the NonIdentWord class.
 const PlainIsa = "isa\x00plain"
+
+// MaybeFeature is the Prefix chart/lex gives a word toke.c reads as a keyword only with a feature on (MaybeWords) where
+// that feature may be on or off: the word keeps its keyword's classes and gains a plain word's, so it is emitted in both
+// readings and resolve settles which.
+const MaybeFeature = 'M'
 
 // PlainWord is the text chart/lex gives a keyword internal/lexer marks LexSub: a lexical sub in scope overrides every
 // keyword where toke.c expects no operator (yyl_keylookup checks the pad first), so it is a word no class names.
@@ -245,6 +254,7 @@ func (c TokenClass) CompletedBy() (Neighbour, bool) {
 		n.OpensBlock = *c.OpensBlock
 	}
 	n.Array = *c.Kind == lexer.Variable && c.Prefix != nil && (*c.Prefix == '@' || *c.Prefix == '#')
+	n.Maybe = *c.Kind == lexer.Word && c.Prefix != nil && *c.Prefix == MaybeFeature // a plain word's reading, not the keyword's
 	return n, true
 }
 
@@ -261,7 +271,7 @@ func (tt *TokenTable) completes(pred *Neighbour) bool {
 		return false
 	}
 	n := *pred
-	n.Glob, n.Brace, n.SortParen = false, 0, false
+	n.Glob, n.Brace, n.SortParen, n.Maybe = false, 0, false, false // a maybe word completes as its keyword does
 	if n.Kind == lexer.Word && tt.text[n.Text] == 0 {
 		if !identStart(n.Text[0]) {
 			return false // a word opening with :: is the nonIdentWord class, which no OtherWord covers
@@ -299,7 +309,7 @@ func b2i(b bool) int {
 // one integer, so finding its class id hashes a word rather than a struct.
 // The kind is offset by one, since Boundary's is -1.
 func classKey(n *Neighbour, text int) uint64 {
-	return uint64(n.Kind+1)<<40 | uint64(text)<<9 | uint64(b2i(n.Array))<<8 | uint64(b2i(n.SortParen))<<7 | uint64(b2i(n.Label))<<6 | uint64(b2i(n.Name))<<5 | uint64(b2i(n.OpensBlock))<<4 | uint64(b2i(n.TermFollows))<<3 | uint64(b2i(n.Glob))<<2 | uint64(n.Brace)
+	return uint64(n.Kind+1)<<40 | uint64(text)<<10 | uint64(b2i(n.Maybe))<<9 | uint64(b2i(n.Array))<<8 | uint64(b2i(n.SortParen))<<7 | uint64(b2i(n.Label))<<6 | uint64(b2i(n.Name))<<5 | uint64(b2i(n.OpensBlock))<<4 | uint64(b2i(n.TermFollows))<<3 | uint64(b2i(n.Glob))<<2 | uint64(n.Brace)
 }
 
 // node tests one part: kids is indexed by the part's value, def covers the
