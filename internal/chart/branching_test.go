@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -97,6 +98,72 @@ func TestBranchConstructTable(t *testing.T) {
 				t.Errorf("row %q, column %q: reading %q is none of operator, term, block, call, syntax-error", name, col, rd)
 			}
 		}
+	}
+}
+
+// rowStreams lexes row r's minimal case, its undeclared column's one-liner
+// and four filler statements, once under each reading its declaration
+// columns give the first `foo`, and returns the token streams.
+func rowStreams(t *testing.T, name string, r *constructRow) [][]lexer.Token {
+	t.Helper()
+	var lines []string
+	for _, m := range regexp.MustCompile(`-e '([^']*)'`).FindAllStringSubmatch(r.cells["undeclared"][strings.LastIndex(r.cells["undeclared"], "| perl "):], -1) {
+		lines = append(lines, m[1])
+	}
+	src := []byte(strings.Join(lines, "\n") + "\n1;\n2;\n3;\n4;\n")
+	readings := map[string]lexer.Reading{"operator": lexer.ReadOperator, "term": lexer.ReadList, "block": lexer.ReadBlock}
+	c := lexer.NewCursor(src, lexer.StartState())
+	plain := lexer.Tokenize(src)
+	for len(c.Tokens()) < len(plain) && string(src[plain[len(c.Tokens())].Start:plain[len(c.Tokens())].End]) != "foo" {
+		c.Step()
+	}
+	var out [][]lexer.Token
+	var seen []lexer.Reading
+	for _, rd := range r.cols {
+		lr, ok := readings[rd]
+		if !ok || slices.Contains(seen, lr) {
+			continue
+		}
+		if len(c.Tokens()) == len(plain) {
+			t.Fatalf("row %q: %q has no word foo to read", name, src)
+		}
+		seen = append(seen, lr)
+		f := c.Fork(c.Pos(), lr)
+		for f.Step() {
+		}
+		out = append(out, f.Tokens())
+	}
+	return out
+}
+
+// TestBranchConstructDispositionsLex: a branched row's readings lex its
+// minimal case to different token streams, and a same-segmentation row's to
+// one, so a row labelled for the grammar's difference rather than the
+// tokens' fails here.
+func TestBranchConstructDispositionsLex(t *testing.T) {
+	rows, _ := readConstructs(t)
+	n := 0
+	for _, name := range branchConstructs {
+		r := rows[name]
+		if r == nil {
+			continue
+		}
+		branched := r.disposition == "branched"
+		if !branched && !strings.HasPrefix(r.disposition, "same segmentation: ") {
+			continue
+		}
+		ss := rowStreams(t, name, r)
+		alike := !slices.ContainsFunc(ss, func(s []lexer.Token) bool { return !slices.Equal(s, ss[0]) })
+		if branched && alike {
+			t.Errorf("row %q is branched, but every reading lexes its minimal case to the same tokens", name)
+		}
+		if !branched && !alike {
+			t.Errorf("row %q is same segmentation, but its readings lex its minimal case to different tokens", name)
+		}
+		n++
+	}
+	if n == 0 {
+		t.Fatal("checked no rows")
 	}
 }
 

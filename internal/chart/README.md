@@ -115,6 +115,29 @@ point, writes nothing and exits 1.
 
 The chart's token layer over `internal/lexer`.
 
+`internal/lexer` has an opt-in branching mode, `lexer.Cursor`, which RD never
+enables. With the mode off, `Tokenize`, `TokenizeTyped` and RD's own lexes
+(`TokenizeBarewords` with CORE.tpm's bareword operators, the `Checkpoints` a
+`TokenCache` starts from, and `Resume` from a checkpoint) give the tokens they
+gave before the mode existed, which `TestLexerModeOffTokensUnchanged` holds
+against a golden over T1, perl.git `t/` and chalk; `TokenCache.Edit`'s re-lex
+is not held. At a branch point (`Branch points`, below) the mode emits each
+segmentation a declaration could give the word (`Cursor.Branch`) and follows
+each beside the default reading until they rejoin: at one byte, with equal
+states and the same four significant tokens behind the cursor
+(`Cursor.Rejoins`), since a state does not carry those. Two scanners read
+further back (`endsTerm` through a run of `x` words, and `containerTypeSigil`
+in typed mode), so where the readings' tokens differ a rejoin counts only once
+both, lexed on to the end of input, give the same tokens, as the census checks
+its own; `TestBranchModeCensusCounts` holds the mode to the census's point and
+unrejoined counts. A branch that has not
+rejoined within `lexer.BranchBound` significant tokens of its word, or by the
+end of input, is closed there and reported unrejoined; the fix-up decides it by
+the same rule as any point, and nothing is marked. A point inside a branch is
+followed by the same rule, within its own bound. The mode emits and decides
+nothing: it takes no declarations, and which reading stands is decided after
+loading. Incremental reparse does not checkpoint a branching lex.
+
 - `lex.go`: `Lex`, `Map` (over tokens the caller already has) and `MapTyped`
   (over `.tpm` tokens). Every token gets a set; one no class admits gets set
   0, the empty set, and `Lex` also returns the byte of the first such token,
@@ -1229,7 +1252,10 @@ the lexer's state and the tokens its scanners read behind the cursor equal.
 For each point it asks perl 5.42.0, at the start of the statement holding
 the point, which declaration is in force, and it times recognition of the linear lattice against the branched
 one. Its data lives under `testdata/branching/`: `constructs.txt`, perl's
-reading of each construct after a word under each declaration; `census.txt`,
+reading of each construct after a word under each declaration, a row
+`branched` only where its readings lex its minimal case to different tokens
+and `same segmentation` where they lex it alike, which
+`TestBranchConstructDispositionsLex` holds; `census.txt`,
 the counts, branch lengths, nesting, unrejoined branches and cost; and
 `points/`, one file per corpus listing each point with perl's segmentation
 beside it.
