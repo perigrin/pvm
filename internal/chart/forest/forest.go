@@ -34,7 +34,7 @@ type Forest struct {
 	// Spans is each token's bytes in the source, by lattice edge: a one-token leaf, From k and To k+1, spans
 	// Spans[k], edge k running from node k on the linear lattice Parse builds. A zero-width leaf (an inserted ;) or an empty node
 	// has no entry: Spans[From] is the next token's, or past the end. Parse sets it; Build, which reads only the
-	// lattice, leaves it nil.
+	// lattice, leaves it nil. On a branching lattice (parseBranches) Spans[k] is edge k's, whatever nodes it joins.
 	Spans []Span
 	// Readings is the statements' readings count, which Parse sets after precedence and resolve (readings.go).
 	Readings Readings
