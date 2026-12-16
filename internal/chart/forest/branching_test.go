@@ -111,15 +111,7 @@ func forkedLattice(t *testing.T, tab *grammar.Tables, src string, at int, reads 
 		t.Fatalf("%q: no word at byte %d", src, at)
 	}
 	var lins []*lex.Lattice[lex.None]
-	for _, r := range append([]lexer.Reading{lexer.ReadDefault}, reads...) {
-		c := lexer.NewCursor(b, lexer.StartState())
-		for len(c.Tokens()) < k {
-			c.Step()
-		}
-		f := c.Fork(at, r)
-		for f.Step() {
-		}
-		s, _ := lex.Map(b, f.Tokens(), tab.Tokens)
+	for _, s := range readingStreams(tab, b, k, at, reads) {
 		lin := lex.Linear(s)
 		for i := range lin.Edges {
 			lin.Edges[i].Token.Index += len(raw)
@@ -175,6 +167,24 @@ func forkedLattice(t *testing.T, tab *grammar.Tables, src string, at int, reads 
 		l.Edges = append(l.Edges, lex.Edge{From: renum[e.From], To: renum[e.To], Token: e.Token})
 	}
 	return l, raw
+}
+
+// readingStreams is src's stream read the plain way and each way in reads, from the word at byte at, the k-th of the
+// plain lex's tokens (lexer.Cursor.Fork), each mapped as a whole file is.
+func readingStreams(tab *grammar.Tables, src []byte, k, at int, reads []lexer.Reading) []*lex.Stream {
+	var out []*lex.Stream
+	for _, r := range append([]lexer.Reading{lexer.ReadDefault}, reads...) {
+		c := lexer.NewCursor(src, lexer.StartState())
+		for len(c.Tokens()) < k {
+			c.Step()
+		}
+		f := c.Fork(at, r)
+		for f.Step() {
+		}
+		s, _ := lex.Map(src, f.Tokens(), tab.Tokens)
+		out = append(out, s)
+	}
+	return out
 }
 
 // TestForestBuildsBranchingLattice: on the toy rejoin lattice (one A or two Bs over one span) and on perly forked at
