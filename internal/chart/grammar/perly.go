@@ -1516,8 +1516,10 @@ func finishClasses(classes []ClassDecl) []ClassDecl {
 // addMaybeNeighbours gives a maybe word (Neighbour.Maybe) the neighbour classes of its keyword and, as the token's
 // predecessor, a plain word's too: the token after it takes both readings' successor classes (perigrin's ruling of
 // 2026-12-16, "Union in eb5c"). A class that excludes a predecessor excludes the maybe word only where it excludes both.
-// shortcut: as the token before or two before, a maybe word keeps its keyword's classes alone; widen when a
-// corpus shows a predecessor perl reads by the plain word.
+// shortcut: as the token before or two before, a maybe word keeps its keyword's classes alone, which drops two
+// readings perl 5.42.0 takes by the plain word: the indirect-object method before one (`new isa;`, `new say;`,
+// `x isa 1;` lose METHCALL and METHCALL0; perl reads `'isa'->new`) and the { of `*{` two after one (`foo isa *{"x"}`
+// loses HASHBRACK); widen to the plain word's classes there when a corpus file writes either shape.
 func addMaybeNeighbours(classes []ClassDecl) []ClassDecl {
 	plain := Neighbour{Kind: lexer.Word, Text: OtherWord}
 	for _, w := range MaybeWords {

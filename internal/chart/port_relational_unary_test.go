@@ -93,3 +93,36 @@ func TestPortRelationalAndUnaryIsaLimits(t *testing.T) {
 		}
 	}
 }
+
+// TestMaybeWordBeforeFatCommaAccepted: a maybe isa or say before => is a string (toke.c checks for => before it looks
+// a word up), so a hash or argument list naming one is accepted under a use the lexer cannot read; perl 5.42.0
+// deparses the first as `my(%h) = ('a', 1, 'isa', 2, 'say', 3);`.
+func TestMaybeWordBeforeFatCommaAccepted(t *testing.T) {
+	for _, src := range []string{
+		"use Test::More; my %h = (a => 1, isa => 2, say => 3);",
+		"use Test::More; my $h = {isa => 1};",
+		"use Test::More; foo(isa => 1);",
+		// sub has stands for Moose's import, which parseSource does not read.
+		"use Moose; sub has; has x => (is => 'ro', isa => 'Str');",
+	} {
+		if v := parseSource(t, []byte(src)); !v.accepted {
+			t.Errorf("%q: refused; want accepted, the word before => a string", src)
+		}
+	}
+}
+
+// TestKnownOffSayKeywordOnlyKnownLimit pins a known limit so it is noticed when it ends: with say known off, chart/lex
+// keeps its keyword reading alone (the shortcut in mapTokens), where perl 5.42.0 reads a plain word:
+// `no feature "say"; say Foo(1);` deparses as `'Foo'->say(1);`. The chart accepts it through the list operator only,
+// and accepts `use v5.36; no feature "say"; say STDOUT "x";`, which perl refuses. Not ruled on; owed by the
+// refusal-code work. TestLexKnownOffSayKeywordOnlyKnownLimit pins the reading itself.
+func TestKnownOffSayKeywordOnlyKnownLimit(t *testing.T) {
+	for src, accepted := range map[string]bool{
+		`no feature "say"; say Foo(1);`:                true,
+		`use v5.36; no feature "say"; say STDOUT "x";`: true,
+	} {
+		if v := parseSource(t, []byte(src)); v.accepted != accepted {
+			t.Errorf("%q: the recorded limit moved (accepted=%v); revisit the say shortcut in chart/lex mapTokens", src, v.accepted)
+		}
+	}
+}

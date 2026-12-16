@@ -225,8 +225,13 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 			case n == 3 && w == "say" && on.Maybe&FeatureSay != 0:
 				// shortcut: say with its feature known off keeps its keyword reading, where toke.c reads a plain word,
 				// since internal/lexer marks its filehandle either way (testdata/tdt/overrides.txt); upgrade with the
-				// refusal-code work.
+				// refusal-code work (TestLexKnownOffSayKeywordOnlyKnownLimit pins it).
 				reading = grammar.MaybeFeature
+			}
+			// toke.c reads a word before => as a string before it looks the word up (yyl_keylookup), whatever the
+			// feature, so a maybe word there has one reading, the word's, as a keyword's has.
+			if reading == grammar.MaybeFeature && is(raw, significant(raw, i), text, lexer.Operator, "=>") {
+				reading = 0
 			}
 		}
 		s.change(was, on)

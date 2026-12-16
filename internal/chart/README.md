@@ -137,7 +137,9 @@ The chart's token layer over `internal/lexer`.
   share a bit), and every `FeaturesAt` reader reads it so. While a feature
   is maybe, `Map` emits both readings of each token it decides by that
   feature: `isa` and `say` take the `MaybeFeature` prefix, under which the
-  token table gives them their keyword's classes and a plain word's; and a
+  token table gives them their keyword's classes and a plain word's, except
+  before `=>`, where toke.c reads any word as a string before it looks the
+  word up, so there they take no prefix and read as `BAREWORD`; and a
   `class` statement makes its package's stash for a typed `my`, as it does
   with the feature on. `resolve` settles each maybe. `Lex` drops a
   UTF-8 byte order mark at byte 0 before lexing, as perl 5.42.0's toke.c

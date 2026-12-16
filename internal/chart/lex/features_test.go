@@ -272,3 +272,31 @@ func TestLexSuccessorOfKnownWordKeepsOneContext(t *testing.T) {
 		t.Errorf("isa off: Local::Child reads %v; want a plain word's successor %v", got, want)
 	}
 }
+
+// TestLexMaybeWordBeforeFatCommaIsAString: toke.c reads a word before => as a string before it looks the word up
+// (yyl_keylookup), so a maybe isa or say there is BAREWORD whatever the feature. perl 5.42.0 deparses
+// `use Test::More; my %h = (a => 1, isa => 2, say => 3);` as `my(%h) = ('a', 1, 'isa', 2, 'say', 3);`.
+func TestLexMaybeWordBeforeFatCommaIsAString(t *testing.T) {
+	for src, words := range map[string][]string{
+		"use Test::More; my %h = (a => 1, isa => 2, say => 3);": {"isa", "say"},
+		"use Test::More; my $h = {isa # c\n => 1};":             {"isa"},
+		"use Moose; has x => (is => 'ro', isa => 'Str');":       {"isa"},
+	} {
+		for _, w := range words {
+			if got := readings(t, src, w); !slices.Equal(got, []string{"BAREWORD"}) {
+				t.Errorf("%q: %s reads %v; want [BAREWORD]", src, w, got)
+			}
+		}
+	}
+}
+
+// TestLexKnownOffSayKeywordOnlyKnownLimit pins a known limit so it is noticed when it ends: with say known off, say
+// keeps its keyword reading alone (the shortcut in mapTokens), where perl 5.42.0 reads a plain word
+// (`no feature "say"; say Foo(1);` deparses as `'Foo'->say(1);`). Not ruled on; owed by the refusal-code work.
+func TestLexKnownOffSayKeywordOnlyKnownLimit(t *testing.T) {
+	for _, src := range []string{`no feature "say"; say Foo(1);`, `say Foo(1);`} {
+		if got := readings(t, src, "say"); slices.Contains(got, "BAREWORD") || !slices.Contains(got, "LSTOP") {
+			t.Errorf("%q: say reads %v; the recorded limit moved (want LSTOP, no BAREWORD): revisit the say shortcut", src, got)
+		}
+	}
+}
