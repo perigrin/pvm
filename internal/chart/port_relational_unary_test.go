@@ -80,13 +80,11 @@ func TestPortRelationalAndUnaryRefusals(t *testing.T) {
 	}
 }
 
-// Known limits of the isa feature bit chart/lex tracks, pinned so they are noticed when they end: the bit reads only
-// features known on, so isa a BEGIN block or a module may turn on stays the plain word (a shortcut at plainIsa in
-// lex.Map) and the chart refuses what perl and recursive descent accept; and use v5 leaves
-// the bit, so the chart accepts what perl refuses, a lexer defect rather than a shortcut (see the row).
+// Known limits of the isa feature bit chart/lex tracks, pinned so they are noticed when they end: use v5 leaves the bit,
+// so the chart accepts what perl refuses, a lexer defect rather than a shortcut (see the row). An isa a BEGIN block or
+// a module may turn on is no longer one: chart/lex gives it both readings while the feature is maybe.
 func TestPortRelationalAndUnaryIsaLimits(t *testing.T) {
 	for src, accepted := range map[string]bool{
-		`BEGIN { require feature; feature->import("isa") } $y = $x isa Foo;`: false,
 		// perl clears the bit at use v5, but internal/lexer emits a bare v5 as a Word, no version (corpus-covers-t2 01a0dc72).
 		`use feature "isa"; use v5; $y = $x isa Foo;`: true,
 	} {

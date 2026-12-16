@@ -1524,6 +1524,10 @@ var statementWords = []string{"AUTOLOAD", "DESTROY", "BEGIN", "UNITCHECK", "CHEC
 var featureKeywords = []string{"ADJUST", "__CLASS__", "__SUB__", "all", "any", "break", "catch", "class", "default",
 	"defer", "evalbytes", "fc", "field", "finally", "given", "method", "state", "try", "when"}
 
+// MaybeWords are the keywords chart/lex decides by a feature. Where the feature may be on or off it gives one the
+// MaybeFeature prefix, under which the word takes every class of a word no class names, as well as its own.
+var MaybeWords = []string{"isa"}
+
 // quoteOpWords are the quote-likes' names, which internal/lexer emits as a Word once a lexical sub of that name is
 // declared: toke.c checks the pad before it reads a quote-like (yyl_keylookup), so the word is the sub's call.
 var quoteOpWords = slices.DeleteFunc(lexer.Keywords(), func(w string) bool { return !lexer.IsQuoteOpName(w) })
@@ -1558,7 +1562,8 @@ func FeatureReading(terminal string) bool { return featureReadings()[terminal] }
 
 // addStatementWords gives each statement word every class of a word that no class names (one whose NotText is every
 // keyword), after anything but a statement start, and each of wordKeywords every such class and those of a word after
-// sort or do (keywordsButX, keywordsAndCORE), unqualified: CORE::kw is the keyword whatever the feature (yyl_key_core).
+// sort or do (keywordsButX, keywordsAndCORE), unqualified: CORE::kw is the keyword whatever the feature (yyl_key_core);
+// and each of MaybeWords the same classes under the MaybeFeature prefix.
 func addStatementWords(classes []ClassDecl) []ClassDecl {
 	keywords := lexer.Keywords()
 	for _, d := range classes {
@@ -1572,6 +1577,14 @@ func addStatementWords(classes []ClassDecl) []ClassDecl {
 				c.Text, c.NotText, c.NotPrev1 = &w, nil, append(slices.Clone(c.NotPrev1), stateStarts...)
 				classes = append(classes, ClassDecl{d.Terminal, c})
 			}
+		}
+		for _, w := range MaybeWords {
+			if d.Key.Prefix != nil && *d.Key.Prefix != 0 {
+				continue // a class of a prefixed word (`Foo::`) has none of the plain word's
+			}
+			c := d.Key
+			c.Text, c.NotText, c.Prefix = &w, nil, ptr(byte(MaybeFeature))
+			classes = append(classes, ClassDecl{d.Terminal, c})
 		}
 		for _, w := range wordKeywords {
 			c := d.Key

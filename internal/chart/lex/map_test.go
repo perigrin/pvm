@@ -30,7 +30,7 @@ var mapHashes = map[string]string{
 	"ASSIGNOP Word \"x=\"":            "8b2d89e06e872c73",
 	"ATTRLIST Word":                   "4786b58f9ba41ad9",
 	"BAREWORD Quote":                  "b286bb7f9eaffb21",
-	"BAREWORD Word":                   "93212a53a16ad0e8",
+	"BAREWORD Word":                   "96e60c34a9e51994",
 	"BAREWORD Word \"ADJUST\"":        "b286bb7f9eaffb21",
 	"BAREWORD Word \"BEGIN\"":         "f8fad9728c0db236",
 	"BAREWORD Word \"DESTROY\"":       "891f8a27820ac8d9",
@@ -103,7 +103,7 @@ var mapHashes = map[string]string{
 	"UNIOP Word \"quotemeta\"":        "b286bb7f9eaffb21",
 	"UNIOP Word \"readdir\"":          "abb16e91061bcec8",
 	"UNIOP Word \"sqrt\"":             "b286bb7f9eaffb21",
-	"committed":                       "8816a2d4ad3bf911",
+	"committed":                       "2ed96dafc09a1998",
 }
 
 // mapHash hashes everything Map returns for each file in order: the int, and each token's index, set, kind and offsets,

@@ -164,7 +164,8 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 		p2, p1 = p1, cur.Class
 	}
 	var opens []int // heredoc openers whose bodies have not come yet
-	// on is the features in force: toke.c reads isa as a keyword only with its feature on (keywords.c:353). A use or
+	// on is the features in force: toke.c reads isa as a keyword only with its feature on (keywords.c:353), and Map
+	// gives it both readings while the feature is maybe (featureReading). A use or
 	// no statement sets them (featuresAfter), and a BEGIN block may change any (mayChange), for the rest of its
 	// block, and the block's } restores them from scopes; each change is recorded for resolve (Stream.Features).
 	var on Features
@@ -203,7 +204,7 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 		} else {
 			st.prev, st.brace = "", t.Kind == lexer.Operator && t.End-t.Start == 1 && text[t.Start] == '{' && sigilled(pred)
 		}
-		plainIsa, was := false, on
+		reading, was := byte(0), on
 		switch n := t.End - t.Start; t.Kind {
 		case lexer.Operator:
 			if n == 1 && text[t.Start] == '{' {
@@ -219,10 +220,8 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 				on = featuresAfter(raw, i, text, on)
 			case n == 5 && w == "BEGIN" && beginBlock(raw, i, text, s):
 				on = on.mayChange() // `BEGIN { require feature; feature->import('try') }`
-			default:
-				// shortcut: isa reads only On, so an isa a BEGIN block or a module may turn on (Maybe) is refused where
-				// perl accepts it; upgrade by giving isa both readings while Maybe holds it, as resolve does the others.
-				plainIsa = on.On&FeatureIsa == 0 && n == 3 && w == "isa"
+			case n == 3 && w == "isa":
+				reading = featureReading(on, FeatureIsa)
 			}
 		}
 		s.change(was, on)
@@ -232,7 +231,7 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 			lc, bl = lineColon(raw, i, text), blanks(raw, i, text)
 		}
 		var v grammar.TokenView
-		intern(tt, text, t, lc, bl, plainIsa, pred, &v, it)
+		intern(tt, text, t, lc, bl, reading, pred, &v, it)
 		if tr != nil {
 			if t.Kind == lexer.Operator && v.Text == "*" || word && v.Text == "x" {
 				tr.starred = append(tr.starred, len(s.Tokens))
@@ -426,10 +425,26 @@ func terminator(body string) string {
 	return strings.TrimLeft(body[strings.LastIndexByte(body, '\n')+1:], " \t")
 }
 
-// intern interns t's key in tt into it, given its predecessor's class, writing the view it reads into v; plainIsa says t is isa with its feature off.
-func intern(tt *grammar.TokenTable, text string, t lexer.Token, lc, bl, plainIsa bool, pred *grammar.Neighbour, v *grammar.TokenView, it *grammar.Token) {
+// plainReading is the reading featureReading gives a word whose feature is off: a plain word's alone.
+const plainReading = 'p'
+
+// featureReading is the reading of a word toke.c decides by feature f, under on: plainReading with f off, 0 (its
+// keyword's) with f on, and grammar.MaybeFeature (both) with f maybe, which is read first.
+func featureReading(on Features, f Feature) byte {
+	switch {
+	case on.Maybe&f != 0:
+		return grammar.MaybeFeature
+	case on.On&f == 0:
+		return plainReading
+	}
+	return 0
+}
+
+// intern interns t's key in tt into it, given its predecessor's class, writing the view it reads into v; reading is
+// featureReading's for a word decided by a feature, else 0.
+func intern(tt *grammar.TokenTable, text string, t lexer.Token, lc, bl bool, reading byte, pred *grammar.Neighbour, v *grammar.TokenView, it *grammar.Token) {
 	tx := text[t.Start:t.End]
-	if plainIsa {
+	if reading == plainReading {
 		tx = grammar.PlainIsa
 	}
 	if t.LexSub && lexer.IsKeyword(tx) {
@@ -446,6 +461,8 @@ func intern(tt *grammar.TokenTable, text string, t lexer.Token, lc, bl, plainIsa
 	}
 	if p == grammar.CoreQualified {
 		tx = tx[6:] // toke.c's yyl_key_core reads CORE::kw as kw; decided before v is written, which reading v back would stall
+	} else if reading == grammar.MaybeFeature && !t.LexSub {
+		p = grammar.MaybeFeature // both readings: the keyword's and a plain word's (grammar.MaybeWords)
 	}
 	v.Kind, v.Text, v.OpensBlock, v.TermFollows, v.Prefix = t.Kind, tx, t.OpensBlock, t.TermFollows, p
 	v.Global, v.LineColon, v.Blanks = g, lc, bl

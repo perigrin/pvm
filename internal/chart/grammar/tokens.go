@@ -167,6 +167,11 @@ const GlobDigits = 'G'
 // there (keywords.c:353), so it is a word no class names. It opens with a letter, so it is not the NonIdentWord class.
 const PlainIsa = "isa\x00plain"
 
+// MaybeFeature is the Prefix chart/lex gives a word toke.c reads as a keyword only with a feature on (MaybeWords) where
+// that feature may be on or off: the word keeps its keyword's classes and gains a plain word's, so it is emitted in both
+// readings and resolve settles which.
+const MaybeFeature = 'M'
+
 // PlainWord is the text chart/lex gives a keyword internal/lexer marks LexSub: a lexical sub in scope overrides every
 // keyword where toke.c expects no operator (yyl_keylookup checks the pad first), so it is a word no class names.
 const PlainWord = "w\x00plain"

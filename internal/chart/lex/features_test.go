@@ -1,9 +1,12 @@
 // ABOUTME: Tests the features chart/lex tracks, each on, off or maybe, with maybe running both ways and ending with its block.
-// ABOUTME: Tests that a quiet pragma leaves nothing maybe.
+// ABOUTME: Tests that a quiet pragma leaves nothing maybe, and that a maybe isa is emitted in both readings.
 
 package lex
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // featuresAt lexes src under the committed table and gives the features in force at its first token spelling at.
 func featuresAt(t *testing.T, src, at string) Features {
@@ -17,6 +20,24 @@ func featuresAt(t *testing.T, src, at string) Features {
 	}
 	t.Fatalf("%q: no token %q", src, at)
 	return Features{}
+}
+
+// readings is the names of the terminals the committed table gives src's first token spelling word.
+func readings(t *testing.T, src, word string) []string {
+	t.Helper()
+	tt, _ := committed(t)
+	s, _ := Lex([]byte(src), tt)
+	for _, tk := range s.Tokens {
+		if r := s.Raw[tk.Index]; src[r.Start:r.End] == word {
+			var names []string
+			for _, x := range tt.Sets[tk.TerminalSet] {
+				names = append(names, committedTab.Symbols[x].Name)
+			}
+			return names
+		}
+	}
+	t.Fatalf("%q: no token %q", src, word)
+	return nil
 }
 
 // TestFeaturesMaybeOff: a hint the lexer cannot read marks a feature maybe whichever way it was, so one known on
@@ -56,5 +77,25 @@ func TestFeaturesMaybeEndsAtBlock(t *testing.T) {
 	}
 	if got, want := featuresAt(t, src, "$x"), featuresAt(t, "use v5.36; $x;", "$x"); got != want {
 		t.Errorf("after the block: %+v; want %+v, as before the use", got, want)
+	}
+}
+
+// TestLexBothReadingsUnderMaybeIsa: under maybe isa, isa is emitted as the infix (NCRELOP) and as a word, whichever
+// hint left it maybe.
+func TestLexBothReadingsUnderMaybeIsa(t *testing.T) {
+	for _, src := range []string{"use v5.36; use M; $x isa Foo;", "BEGIN { 1 } $x isa Foo;"} {
+		if got := readings(t, src, "isa"); !slices.Contains(got, "NCRELOP") || !slices.Contains(got, "BAREWORD") {
+			t.Errorf("%q: isa reads %v; want the infix NCRELOP and the word BAREWORD", src, got)
+		}
+	}
+}
+
+// TestLexOneReadingWhenFeatureKnown: with isa known on, isa is the infix alone; known off, the word alone.
+func TestLexOneReadingWhenFeatureKnown(t *testing.T) {
+	if got := readings(t, "use v5.36; $x isa Foo;", "isa"); !slices.Equal(got, []string{"NCRELOP"}) {
+		t.Errorf("isa on: %v; want [NCRELOP]", got)
+	}
+	if got := readings(t, "$x isa Foo;", "isa"); slices.Contains(got, "NCRELOP") {
+		t.Errorf("isa off: %v; want no NCRELOP", got)
 	}
 }
