@@ -48,13 +48,15 @@ type Unread struct {
 }
 
 // Operator is an infix operator a `.tpm` brings into scope at Pos, with its level in the chart's order, placed among
-// CORE.tpm's and those already in scope by tpm.LibraryLevels.
+// CORE.tpm's and those already in scope by tpm.LibraryLevels; or, where Off, one a `no` naming its module switches off
+// from Pos, with no level (perigrin, K12: "`no` is a positional off").
 type Operator struct {
 	tpm.Operator
 	Module  string
 	Pos     int
 	Package string
 	Level   grammar.LibraryLevel
+	Off     bool
 }
 
 // Refusal is a module the loader refused while loading, and why (M1a §3).
