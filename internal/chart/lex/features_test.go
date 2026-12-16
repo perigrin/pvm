@@ -29,7 +29,7 @@ func featuresAt(t *testing.T, src, at string) Features {
 }
 
 // readings is the names of the terminals the committed table gives src's first token spelling word.
-func readings(t *testing.T, src, word string) []string {
+func wordReadings(t *testing.T, src, word string) []string {
 	t.Helper()
 	tt, _ := committed(t)
 	s, _ := Lex([]byte(src), tt)
@@ -90,7 +90,7 @@ func TestFeaturesMaybeEndsAtBlock(t *testing.T) {
 // hint left it maybe.
 func TestLexBothReadingsUnderMaybeIsa(t *testing.T) {
 	for _, src := range []string{"use v5.36; use M; $x isa Foo;", "BEGIN { 1 } $x isa Foo;"} {
-		if got := readings(t, src, "isa"); !slices.Contains(got, "NCRELOP") || !slices.Contains(got, "BAREWORD") {
+		if got := wordReadings(t, src, "isa"); !slices.Contains(got, "NCRELOP") || !slices.Contains(got, "BAREWORD") {
 			t.Errorf("%q: isa reads %v; want the infix NCRELOP and the word BAREWORD", src, got)
 		}
 	}
@@ -98,10 +98,10 @@ func TestLexBothReadingsUnderMaybeIsa(t *testing.T) {
 
 // TestLexOneReadingWhenFeatureKnown: with isa known on, isa is the infix alone; known off, the word alone.
 func TestLexOneReadingWhenFeatureKnown(t *testing.T) {
-	if got := readings(t, "use v5.36; $x isa Foo;", "isa"); !slices.Equal(got, []string{"NCRELOP"}) {
+	if got := wordReadings(t, "use v5.36; $x isa Foo;", "isa"); !slices.Equal(got, []string{"NCRELOP"}) {
 		t.Errorf("isa on: %v; want [NCRELOP]", got)
 	}
-	if got := readings(t, "$x isa Foo;", "isa"); slices.Contains(got, "NCRELOP") {
+	if got := wordReadings(t, "$x isa Foo;", "isa"); slices.Contains(got, "NCRELOP") {
 		t.Errorf("isa off: %v; want no NCRELOP", got)
 	}
 }
@@ -112,7 +112,7 @@ func TestLexOneReadingWhenFeatureKnown(t *testing.T) {
 func TestLexBothReadingsUnderMaybeClass(t *testing.T) {
 	tt, _ := committed(t)
 	src := "use M; class Foo; my Foo $x;"
-	if got := readings(t, src, "class"); !slices.Contains(got, "KW_CLASS") || !slices.Contains(got, "BAREWORD") {
+	if got := wordReadings(t, src, "class"); !slices.Contains(got, "KW_CLASS") || !slices.Contains(got, "BAREWORD") {
 		t.Errorf("class reads %v; want KW_CLASS and BAREWORD", got)
 	}
 	for src, want := range map[string]int{src: 1, "class Foo; my Foo $x;": 2} {
@@ -171,10 +171,10 @@ func TestLexTracksFeaturesP7(t *testing.T) {
 // TestLexBothReadingsUnderMaybeOffSay: after use v5.36 say is on and reads as the list operator alone; a use of a
 // module that may turn it off leaves it maybe, and say is emitted as the list operator and as a word.
 func TestLexBothReadingsUnderMaybeOffSay(t *testing.T) {
-	if got := readings(t, `use v5.36; say "x";`, "say"); !slices.Equal(got, []string{"LSTOP"}) {
+	if got := wordReadings(t, `use v5.36; say "x";`, "say"); !slices.Equal(got, []string{"LSTOP"}) {
 		t.Errorf("say on: %v; want [LSTOP]", got)
 	}
-	if got := readings(t, `use v5.36; use M; say "x";`, "say"); !slices.Contains(got, "LSTOP") || !slices.Contains(got, "BAREWORD") {
+	if got := wordReadings(t, `use v5.36; use M; say "x";`, "say"); !slices.Contains(got, "LSTOP") || !slices.Contains(got, "BAREWORD") {
 		t.Errorf("say maybe: %v; want LSTOP and BAREWORD", got)
 	}
 }
@@ -245,12 +245,12 @@ func TestLexSuccessorOfMaybeWordTakesBothContexts(t *testing.T) {
 		{"use Test::More; ok(isa Local::Child('x'), 1);", "use v5.36; ok(isa Local::Child('x'), 1);", "ok(foo Local::Child('x'), 1);", "Local::Child"},
 		{"use v5.36; use M; say Foo(1);", "use v5.36; say Foo(1);", "foo Foo(1);", "Foo"},
 	} {
-		got := readings(t, c.maybe, c.next)
+		got := wordReadings(t, c.maybe, c.next)
 		if !slices.Contains(got, "BAREWORD") {
 			t.Errorf("%q: %s reads %v; want BAREWORD, a plain word's successor", c.maybe, c.next, got)
 		}
 		for _, src := range []string{c.on, c.plain} {
-			for _, x := range readings(t, src, c.next) {
+			for _, x := range wordReadings(t, src, c.next) {
 				if !slices.Contains(got, x) {
 					t.Errorf("%q: %s reads %v; want %s, which it has in %q", c.maybe, c.next, got, x, src)
 				}
@@ -264,11 +264,11 @@ func TestLexSuccessorOfMaybeWordTakesBothContexts(t *testing.T) {
 // the keyword's (say stays a keyword: internal/lexer marks its filehandle either way).
 func TestLexSuccessorOfKnownWordKeepsOneContext(t *testing.T) {
 	for _, src := range []string{"use v5.36; ok(isa Local::Child('x'), 1);", "use v5.36; say Local::Child(1);", "say Local::Child(1);"} {
-		if got := readings(t, src, "Local::Child"); slices.Contains(got, "BAREWORD") || slices.Contains(got, "ATTRLIST") {
+		if got := wordReadings(t, src, "Local::Child"); slices.Contains(got, "BAREWORD") || slices.Contains(got, "ATTRLIST") {
 			t.Errorf("%q: Local::Child reads %v; want the keyword's successor alone, no BAREWORD or ATTRLIST", src, got)
 		}
 	}
-	if got, want := readings(t, "ok(isa Local::Child('x'), 1);", "Local::Child"), readings(t, "ok(foo Local::Child('x'), 1);", "Local::Child"); !slices.Equal(got, want) {
+	if got, want := wordReadings(t, "ok(isa Local::Child('x'), 1);", "Local::Child"), wordReadings(t, "ok(foo Local::Child('x'), 1);", "Local::Child"); !slices.Equal(got, want) {
 		t.Errorf("isa off: Local::Child reads %v; want a plain word's successor %v", got, want)
 	}
 }
@@ -283,7 +283,7 @@ func TestLexMaybeWordBeforeFatCommaIsAString(t *testing.T) {
 		"use Moose; has x => (is => 'ro', isa => 'Str');":       {"isa"},
 	} {
 		for _, w := range words {
-			if got := readings(t, src, w); !slices.Equal(got, []string{"BAREWORD"}) {
+			if got := wordReadings(t, src, w); !slices.Equal(got, []string{"BAREWORD"}) {
 				t.Errorf("%q: %s reads %v; want [BAREWORD]", src, w, got)
 			}
 		}
@@ -295,7 +295,7 @@ func TestLexMaybeWordBeforeFatCommaIsAString(t *testing.T) {
 // (`no feature "say"; say Foo(1);` deparses as `'Foo'->say(1);`). Not ruled on; owed by the refusal-code work.
 func TestLexKnownOffSayKeywordOnlyKnownLimit(t *testing.T) {
 	for _, src := range []string{`no feature "say"; say Foo(1);`, `say Foo(1);`} {
-		if got := readings(t, src, "say"); slices.Contains(got, "BAREWORD") || !slices.Contains(got, "LSTOP") {
+		if got := wordReadings(t, src, "say"); slices.Contains(got, "BAREWORD") || !slices.Contains(got, "LSTOP") {
 			t.Errorf("%q: say reads %v; the recorded limit moved (want LSTOP, no BAREWORD): revisit the say shortcut", src, got)
 		}
 	}
