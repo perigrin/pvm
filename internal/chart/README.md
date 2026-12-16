@@ -278,9 +278,28 @@ The shared packed forest and everything after recognition.
   shortcut: `Build` refuses a lattice with a `;` inserted at a node more than
   one edge leaves, since that `;` is followed only by its `}`; keep the `;`'s
   completions apart if the lexer ever forks there.
+  A branching lattice is parsed with its branches, each path from its first
+  node to its last as a linear stream of its own (`Branch`): its tokens, and
+  the features and heredoc bodies its own lex gives them. The later stages
+  read a branch through the forest's projection onto it, the derivations
+  whose leaves are all its edges, as they read a linear forest, so a
+  branch's token k is its own and never another branch's. On a branching
+  lattice `Spans` is by edge too: edge k's leaf spans `Spans[k]`.
+  `ChartRefusal` reads each branch as its own linear run: a file one branch
+  parses is accepted, and one every branch refuses is refused at the byte
+  where the branch that read furthest died, its reason that branch's.
 - `resolve.go`: `Narrow`, `Resolve` and `LibraryOperators`. `Narrow` narrows
   each lattice edge by its own token, so two edges from one byte narrow
-  apart. A word whose token
+  apart. Resolve reads a branching lattice one branch at a time: a branch's
+  own declarations, packages, braces and features decide its words, so `sub
+  foo;` on one branch declares nothing on its sibling, and the forest keeps
+  each alternative some branch's resolved derivations hold; it refuses only
+  where every branch is left none, at the furthest such byte.
+  shortcut: after a rejoin the forest's nodes are shared, so a reading one
+  branch's declarations drop after the rejoin stands on the derivations
+  through a sibling that keeps it; that adds readings and never drops
+  perl's; split the nodes after a rejoin per branch if a kept branch point's
+  declarations differ past it. A word whose token
   admits a call reading is scope's: resolve keeps the readings toke.c's
   `yyl_just_a_word` and `intuit_method` give it under the declarations in
   scope at its byte, then drops from the next token the readings toke.c's
@@ -301,8 +320,13 @@ The shared packed forest and everything after recognition.
   resolutions to a built forest by state-free keys; `ConstrainReference` does
   the same by parser state. Neither runs in `Parse`: they are the tests'
   referees.
-- `readings.go`: the readings count.
-- `facts.go`: the chart as a `parseoracle` subject (`SubjectFacts`).
+- `readings.go`: the readings count, read from the forest's statement
+  nodes, never its tokens: on a branching lattice a statement inside one
+  branch is counted as its own, one over a fork counts every branch's
+  readings of it, a reading two branches give alike once, and one shared
+  before a fork or after a rejoin is one node, counted once.
+- `facts.go`: the chart as a `parseoracle` subject (`SubjectFacts`), read
+  branch by branch on a branching lattice (below).
 - `equality.go`: the forest-equality differential. `V1Forest` is the
   reference pipeline, a no-precedence chart pruned by `Constrain`;
   `ForestDiff` and `ForestSuperset` compare a candidate's forest with it by
@@ -1157,6 +1181,14 @@ timings.
 forest `forest.Parse` leaves: `ok`, the prototypes resolve saw and one call
 site per decision at an oracle marker. A site every reading holds is decided;
 one only some readings hold is `Unresolved`, never a guess.
+
+A site stands at a byte, the start of its token's span in the forest
+(`Forest.Spans`), never at a token index. On a branching lattice each
+branch's facts are read from its own tokens, and the branches' sites meet by
+byte: a site every branch holds at one byte is one site, decided where each
+branch decides it, and one only some branches hold is `Unresolved`, as any
+site some readings hold is. A branch of more or fewer tokens than its sibling
+moves no site after it. The prototypes are every branch's.
 
 `gradeOracle` grades the chart and RD per site against perl's committed facts
 (`testdata/oracle/`), over `in-tree.txt`, `t1.txt` and `perlgit.txt`:
