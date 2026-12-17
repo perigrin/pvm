@@ -4,8 +4,10 @@
 package forest
 
 import (
+	"cmp"
 	"errors"
 	"slices"
+	"strings"
 
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
@@ -145,6 +147,7 @@ func reached(f *Forest) []bool {
 // per branch if a branch point the fix-up keeps both sides of declares differently past it.
 func resolveBranches(tab *grammar.Tables, f *Forest, l *lex.Lattice[lex.None], bs []Branch, src []byte, scope Scope) (int, error) {
 	keep, at, live := make([]bool, len(f.Alts)), -1, false
+	var refused []Gap // the refused branches' gaps, which a refusal of every branch keeps
 	for _, b := range bs {
 		p, alts := project(tab, f, l, b)
 		if p == nil {
@@ -152,9 +155,15 @@ func resolveBranches(tab *grammar.Tables, f *Forest, l *lex.Lattice[lex.None], b
 		}
 		if a := resolve(tab, p, b.Stream, src, scope); a >= 0 {
 			at = max(at, a)
+			refused = append(refused, p.Gaps...)
 			continue
 		}
 		live = true
+		for _, g := range p.Gaps {
+			if !slices.Contains(f.Gaps, g) {
+				f.Gaps = append(f.Gaps, g)
+			}
+		}
 		for x, ok := range reached(p) {
 			if ok {
 				keep[alts[x]] = true
@@ -165,6 +174,12 @@ func resolveBranches(tab *grammar.Tables, f *Forest, l *lex.Lattice[lex.None], b
 		return -1, errors.New("forest: no branch holds a derivation of the accepted lattice")
 	}
 	if !live {
+		for _, g := range refused {
+			if !slices.Contains(f.Gaps, g) {
+				f.Gaps = append(f.Gaps, g)
+			}
+		}
+		slices.SortFunc(f.Gaps, func(a, b Gap) int { return cmp.Or(a.Pos-b.Pos, strings.Compare(a.Name, b.Name)) })
 		return at, nil
 	}
 	seen := make([]bool, len(f.Nodes))
@@ -264,7 +279,7 @@ func parseBranches(tab *grammar.Tables, r *recognize.Recognizer, l *lex.Lattice[
 	if at, err := resolveBranches(tab, f, nl, bs, src, scope); err != nil {
 		return nil, Refusal{Reason: err.Error()}
 	} else if at >= 0 {
-		return nil, Refusal{Byte: at, Reason: "scope"}
+		return nil, Refusal{Byte: at, Reason: "scope", Gaps: f.Gaps}
 	}
 	f.Readings = f.CountReadings(tab)
 	return f, Refusal{}

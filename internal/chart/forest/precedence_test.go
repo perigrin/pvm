@@ -387,7 +387,7 @@ func TestPrecedenceGenerationErrorRefusesEveryFile(t *testing.T) {
 		if f, _ := Parse(committedTables(t), []byte(src), Scope{}); f == nil {
 			t.Fatalf("%q: refused without the error", src)
 		}
-		if f, r := Parse(tab, []byte(src), Scope{}); f != nil || r != (Refusal{Reason: genErr.Error()}) {
+		if f, r := Parse(tab, []byte(src), Scope{}); f != nil || !reflect.DeepEqual(r, Refusal{Reason: genErr.Error()}) {
 			t.Errorf("%q: forest %v, refusal %+v; want none and the generation error", src, f != nil, r)
 		}
 	}

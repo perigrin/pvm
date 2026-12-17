@@ -1314,7 +1314,7 @@ func (h *hashScopes) at(text string, k int) int {
 func (r *resolver) hashScopes() *hashScopes {
 	h := &hashScopes{decls: map[string][]hashDecl{}, declared: map[int]int{}, exports: strings.Contains(string(r.src), "export_lexically")}
 	feature := func(k int, f lex.Feature) (int, bool) {
-		switch fs := r.s.FeaturesAt(k); {
+		switch fs := r.features(k); {
 		case fs.On&f != 0:
 			return hashLexical, true
 		case fs.Maybe&f != 0:

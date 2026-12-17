@@ -77,6 +77,7 @@ forest/resolve.go:resolver.fileSlot	forest:TestResolveBranchingLattice
 forest/resolve.go:resolver.is	forest:TestResolveBranchingLattice
 forest/resolve.go:resolver.isWord	forest:TestResolveBranchingLattice
 forest/resolve.go:resolver.prune	forest:TestResolveBranchingLattice
+forest/resolve.go:resolver.settle	forest:TestResolveBranchesCarryGaps
 forest/resolve.go:resolver.statementEnd	forest:TestResolveBranchingLattice
 forest/resolve.go:resolver.text	forest:TestResolveBranchingLattice
 forest/resolve.go:resolver.xterm	forest:TestResolveBranchingLattice

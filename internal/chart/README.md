@@ -384,6 +384,41 @@ The shared packed forest and everything after recognition.
   position without ending that scope. A package export is a glob in its
   package, and no block ends it (on 5.42.0, `{ use List::Util qw(max); } max
   1,2` deparses to `&max`).
+  A `Scope` the loader gives (`Scope.Loaded`) settles what the file's own
+  tokens leave open, once per fact, so every site resting on one fact gets
+  the same answer. Each maybe feature is settled by the hint calls the
+  loader tagged on the `use` or `BEGIN` block that made it maybe, from the
+  end of that statement to the end of its enclosing block; a feature no tag
+  names keeps the value it had before, as if the import brought nothing,
+  since what the loader could not detect is taken as absent and its gap
+  already sits at the `use`. A feature keyword then keeps only its keyword's
+  readings or only a plain word's, `isa` and `say` where scope decides them
+  drop the other side's. The signatures feature alone stays maybe where the
+  lexer left it so: there the lexer has already read a sub's parentheses as
+  one `PROTOTYPE` token, which no settled reading can split, and only a
+  branching lattice giving both segmentations can. A sub the loader records (an export, or any sub a loaded
+  module defines, in any package, `Result.Defined`) is a sub in its package
+  from the end of the `use` that brings it, so a word naming it there,
+  unqualified or qualified, is a call (on 5.42.0, with `M` defining `sub
+  Foo::Bar`, `Foo::Bar->new` deparses to `'Foo::Bar'->new` before `use M`
+  and to `Foo::Bar()->new` after; with `T3` defining `main::foo`, `package
+  Foo; use T3; package main; foo 1, 2;` compiles). A qualified name nothing
+  records is no sub, and a prototype the loader could not read is the
+  default, a list operator. A sub's name after `sub` is `PRIVATEREF` only
+  after `my sub` or `state sub`, or where a `my` or `state` sub of that name
+  or a lexical export of it is in scope, and otherwise `BAREWORD` (perl
+  5.45.0's `-Dp` shifts `PRIVATEREF` for both names of `my sub foo; sub foo
+  {1}` and for `use builtin "trim"; sub trim {1}`, and `BAREWORD` for `our
+  sub foo; sub foo {1}`; only that pinned debugging perl has `-Dp`, and
+  5.42.0 compiles each alike). A qualified name the loader has not recorded,
+  read once every package is open, after the first load of a module from
+  its `.tpm`, is a loader gap (`Forest.Gaps`, or `Refusal.Gaps` where the
+  file is refused) at the file's statement that led to that load, once per
+  name. `load.Result.Parse` parses under the loader's scope and adds each to
+  the loader's `Unread`, so a consumer reads every loader gap there, the
+  file refused or not. Under any other scope
+  (recursive descent's, or none) every maybe and every qualified name keeps
+  all its readings, and a sub's name both.
 - `precedence.go`: the precedence constraint. `Constrain` applies bison's
   resolutions to a built forest by state-free keys; `ConstrainReference` does
   the same by parser state. Neither runs in `Parse`: they are the tests'
@@ -518,11 +553,9 @@ the `use`, since perl reads a word as a call to a sub its package holds
 whoever defined it: on 5.42.0, with `T3.pm` holding `package T3; package
 main; use subs qw(foo); 1;` or `package main; sub foo {} 1;`, `use T3; foo 1,
 2;` deparses as `foo(1, 2)`. One defined in any other package is in
-`Result.Defined` alone, so a word reading it unqualified from that package is
-not yet declared (on 5.42.0, `package Foo; use T3; package main; foo 1, 2;`
-compiles): `resolve` does not read `Result.Defined` yet, and settling that
-word and lifting its qualified-name shortcut from these facts is its own
-issue.
+`Result.Defined` alone, from which `resolve` settles a word reading it,
+unqualified from that package or by its qualified name (on 5.42.0, `package
+Foo; use T3; package main; foo 1, 2;` compiles).
 
 An export is the sub of that name in the module's package, with the
 prototype the module gives it, which may come from a glob assignment or from
@@ -628,7 +661,14 @@ each statement is one of three things.
 
 - **Evaluated**, its effect applied where perl applies it:
   - `require MODULE`, which loads the module and imports nothing; `require
-    'FILE'` and `do 'FILE.pl'`, which declare what the file defines. A `do`
+    'FILE'` and `do 'FILE.pl'`, which declare what the file defines: in the
+    requiring package, where perl compiles the file, and a sub under the
+    file's own `package` statement in that package, `package main`
+    included (on 5.42.0, `package Foo; BEGIN { require "./h.pl" }` defines
+    `Foo::helper`, an `o.pl` under `package Other` defines `Other::helper`
+    alone, and an `m.pl` under `package main` `main::mhelper`). A module a
+    `use` loads is read the same way: a sub under no `package` statement is
+    the using package's. A `do`
     of any other file is a gap: perl runs it anew, and a missing one is no
     error (on 5.42.0, `BEGIN { do "No/Such.pm" } print 1;` compiles, where
     `require` fails with "Can't locate"). A `require` in a sub's body loads
@@ -755,13 +795,26 @@ known", and never both readings kept. Where the diagnostic sits:
 A string `eval` at run time brings nothing, as in perl, and gives no gap.
 
 A qualified name read from a package the loader has not closed is not the
-loader's to give a gap for: that read is settled in `resolve`. The packages
-open from the start are those perl 5.42.0 fills before the file's first
-statement, the lexer's `startStashes` (`lex.go`). `builtin::` is among them
-and is seeded rather than open: `builtins.go` records every `builtin::`
-function a qualified call reads, all but `import`. A package a `.tpm`
-declares is open, and so is every package once a module is loaded from its
-`.tpm`.
+loader's to give a gap for: that read is settled in `resolve`. The subs perl
+5.42.0 defines before the file's first statement are recorded rather than
+open, each from the file's first byte with its prototype: `builtins.go`
+holds every `builtin::` function a qualified call reads, all but `import`,
+and `startup` every other (in `DynaLoader`, `Internals`, `PerlIO`,
+`PerlIO::Layer`, `Regexp`, `Tie::Hash::NamedCapture`, `UNIVERSAL`,
+`constant`, `mro`, `re`, `utf8` and `version`), read by walking the stashes
+with `prototype()` from a script that loads no module itself (a `no
+strict` would load `strict.pm`, whose subs perl does not define at
+start-up); so `utf8::encode $x` is a call, and `utf8::nosuch` and
+`strict::bits` no subs. A pragma the loader models rather than reads (a
+quiet pragma such as `strict`, `warnings` or `overload`, and `constant`,
+`experimental`, `subs` and `if`) is in perl's own `@INC`, which the loader may not
+search, so its first `use` records the subs perl 5.42.0 defines when it
+loads it, its own and those of the modules it loads (`pragmaSubs`, measured
+the same way): on 5.42.0, `use overload; BEGIN { overload::constant qr =>
+sub {...} }` and `use constant X => 1; warnings::warnif "a", "b";` compile. A package a `.tpm` declares is open, and so is every
+package once a module is loaded from its `.tpm`: `Result.Opened` is the end
+of the file's statement that led to the first such load, directly or
+through other modules.
 
 ### `tpm/`
 

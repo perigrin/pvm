@@ -596,16 +596,7 @@ func featuresAfter(raw []lexer.Token, i int, text string, on Features) Features 
 			}
 			for _, f := range strings.FieldsFunc(quoted(text[raw[j].Start:raw[j].End]), notName) {
 				named = true
-				set := featureNames[f]
-				if strings.HasPrefix(f, ":5.") {
-					set = bundle(version("v" + f[1:]))
-				}
-				if use {
-					on.On |= set
-				} else {
-					on.On &^= set
-				}
-				on.Maybe &^= set
+				on = on.named(use, f)
 			}
 		}
 		if !named && !use && w == "feature" {

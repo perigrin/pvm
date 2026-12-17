@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -127,7 +128,7 @@ func TestReadingsCollapse(t *testing.T) {
 func TestReadingsCollapsedFileStillAccepted(t *testing.T) {
 	src := "my $x = 1;\n{ " + strings.Repeat(ambiguous+" ", 6) + "}\n$x = 1 + 2 * 3;\n" + ambiguous + "\n"
 	f, ref := Parse(committedTables(t), []byte(src), Scope{})
-	if f == nil || ref != (Refusal{}) {
+	if f == nil || !reflect.DeepEqual(ref, Refusal{}) {
 		t.Fatalf("a file with a collapsed statement is refused: %+v", ref)
 	}
 	// my, the block (collapsed, once), its six statements and their six inner ones, the chain, the last statement
@@ -188,7 +189,7 @@ func TestReadingsNestedStatementsCountedOnce(t *testing.T) {
 // TestParseAppliesPrecedence: Parse refuses a file precedence alone refuses, with reason precedence at the byte where
 // the judged chart died, the second <=>, not Byte 0.
 func TestParseAppliesPrecedence(t *testing.T) {
-	if f, ref := Parse(committedTables(t), []byte("$a <=> $b <=> $c;"), Scope{}); f != nil || ref != (Refusal{Byte: 10, Reason: "precedence"}) {
+	if f, ref := Parse(committedTables(t), []byte("$a <=> $b <=> $c;"), Scope{}); f != nil || !reflect.DeepEqual(ref, Refusal{Byte: 10, Reason: "precedence"}) {
 		t.Errorf("$a <=> $b <=> $c;: forest %v, refusal %+v; want refused by precedence at byte 10", f != nil, ref)
 	}
 }

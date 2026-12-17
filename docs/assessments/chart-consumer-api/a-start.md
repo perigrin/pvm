@@ -185,6 +185,22 @@ calls a hint). The 2,275 do not fall, because the kinds that make them up (sub-n
 `subname`, of a qualified name, and `BAREWORD | FUNC0SUB`, per `evidence-multi-reading-sites.md`) settle from the
 tags of every sub a module defines (C10), which the prototype does not tag.
 
+### Re-measured after eb70 (issue 01a27252-eb70)
+
+The same 224 chalk `lib/` files from chalk's root (chalk commit `b425f55`), `-Ilib`, each parsed by `forest.Parse`
+under the loader's scope, counting a-start's sites (a forest node with two or more live alternatives). Base is
+`origin/pu` at `238a287b` with the ratchet's scope of that commit (the loader's declarations and operators); eb70 is
+`load.Result.Scope()`, which settles from the hint tags, the start-up and pragma subs and every sub a loaded module
+defines. A scratch test, never committed, ran both.
+
+| tree | sites | files with one | refused |
+|---|--:|--:|--:|
+| base (`origin/pu`, two-way maybe since eb5c) | 2,521 | 163 | 0 |
+| eb70 | **1,020** | **148** | 0 |
+
+Base matches the `maybe2` row above within 2 sites. Settling takes away 1,501 sites (60%); the 1,020 left are not
+classified here.
+
 ## H-R15
 
 `use lib` arguments the loader cannot compute, in chalk (from its root, `-Ilib`) and T1 (H-R15 / J-R19). Report.

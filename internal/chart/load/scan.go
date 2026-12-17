@@ -195,8 +195,14 @@ func (f *file) classFeature() []bool {
 // packages is the package in force at each token: `package NAME;` to the end of its block, `package NAME {` for its
 // block, and `class` the same once a `use feature` or `use experimental` has named it.
 func (f *file) packages() []string {
+	return f.packagesFrom("main")
+}
+
+// packagesFrom is packages with def in force before any package statement: "" tells a file's own default package,
+// the requiring one for a required file, from an explicit `package main`.
+func (f *file) packagesFrom(def string) []string {
 	out := make([]string, len(f.toks))
-	cur, stack, pending := "main", []string{}, ""
+	cur, stack, pending := def, []string{}, ""
 	for k, t := range f.toks {
 		out[k] = cur
 		switch {

@@ -322,7 +322,7 @@ func TestParseRefusesInfeasibleGrammar(t *testing.T) {
 			}
 			r, _ := recognize.NewJudged(tab, p, recognize.Options{})
 			for _, src := range []string{"", "my $x = 1;\n", "print $x + 2 * 3;\n", "{ 1 }"} {
-				if f, _, ref := parseStream(tab, r, []byte(src), Scope{}); f != nil || ref != (Refusal{Reason: want.Error()}) {
+				if f, _, ref := parseStream(tab, r, []byte(src), Scope{}); f != nil || !reflect.DeepEqual(ref, Refusal{Reason: want.Error()}) {
 					t.Errorf("%s %q: forest %v, refusal %+v; want none and Feasible's refusal %q", ty.name, src, f != nil, ref, want)
 				}
 			}

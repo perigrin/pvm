@@ -11,7 +11,6 @@ import (
 	"os"
 	"time"
 
-	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/chart/tpm"
@@ -54,16 +53,8 @@ func main() {
 	t3 := time.Now()
 	res := b.Load(roots...)
 	t4 := time.Now()
-	var scope forest.Scope // chartScope's conversion of the loader's result (cmd/ratchet/scope.go)
-	for _, d := range res.Decls {
-		scope.Imports = append(scope.Imports, forest.Import{Name: d.Name, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown,
-			Lexical: d.Lexical, Pos: d.Pos, Package: d.Package})
-	}
-	for _, op := range res.Operators {
-		scope.LibraryOperators = append(scope.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level, Pos: op.Pos, Off: op.Off})
-	}
-	if f, ref := forest.Parse(tab, src, scope); f == nil {
-		fail(fmt.Errorf("the chart refuses %s under its imports: %s", module, ref.Reason))
+	if f, ref := res.Parse(tab, src); f == nil {
+		fail(fmt.Errorf("the chart refuses %s under its imports: %s (loader gaps %+v)", module, ref.Reason, ref.Gaps))
 	}
 	t5 := time.Now()
 
