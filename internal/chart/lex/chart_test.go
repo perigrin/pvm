@@ -5,6 +5,7 @@ package lex_test
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,7 +34,13 @@ func embedded(t *testing.T) *grammar.Tables {
 // corpus is every census corpus file's bytes, by corpus and name.
 func corpus(t *testing.T) map[string]map[string][]byte {
 	t.Helper()
+	if os.Getenv("T1_CORPUS") == "" {
+		t.Skip("T1_CORPUS is not set; the check reads T1, perl.git t/ and chalk")
+	}
 	cs, err := chart.BranchCorpora()
+	if errors.Is(err, chart.ErrNoCorpus) {
+		t.Skip(err)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,16 +195,22 @@ func TestChartLatticeHoldsPerlSegmentation(t *testing.T) {
 // edge, its raw tokens that stream's and that stream its one path, over every census corpus file.
 func TestChartLatticeOptionOffIsLinear(t *testing.T) {
 	tab := embedded(t)
+	check := func(name string, src []byte) {
+		s, unmapped := lex.Lex(src, tab.Tokens)
+		l, raw, paths := lex.Chart(src, false, tab.Tokens, lex.Options{})
+		if !reflect.DeepEqual(l, lex.Linear(s)) || !reflect.DeepEqual(raw, s.Raw) || len(paths) != 1 ||
+			!reflect.DeepEqual(paths[0].Stream, s) || paths[0].Unmapped != unmapped {
+			t.Errorf("%s: with the option off the chart is not Lex's linear lattice", name)
+		}
+	}
+	for _, src := range []string{"$x = Foo::foo / 25 ; # /;\n1;\n", "foo /1/ x x x x x*%y;\n", "\xef\xbb\xbfprint 1;\n"} {
+		check(fmt.Sprintf("%q", src), []byte(src)) // branch points, and a byte order mark, all linear with the option off
+	}
 	n := 0
 	for _, files := range corpus(t) {
 		for name, src := range files {
 			n++
-			s, unmapped := lex.Lex(src, tab.Tokens)
-			l, raw, paths := lex.Chart(src, false, tab.Tokens, lex.Options{})
-			if !reflect.DeepEqual(l, lex.Linear(s)) || !reflect.DeepEqual(raw, s.Raw) || len(paths) != 1 ||
-				!reflect.DeepEqual(paths[0].Stream, s) || paths[0].Unmapped != unmapped {
-				t.Errorf("%s: with the option off the chart is not Lex's linear lattice", name)
-			}
+			check(name, src)
 		}
 	}
 	if n == 0 {

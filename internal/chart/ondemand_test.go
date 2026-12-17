@@ -4,6 +4,7 @@
 package chart
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,6 +18,22 @@ import (
 	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/lexer"
 )
+
+// branchCorpora is BranchCorpora, or the test skipped where a corpus is not on this machine, as CI has none.
+func branchCorpora(t *testing.T) []BranchCorpus {
+	t.Helper()
+	if os.Getenv("T1_CORPUS") == "" {
+		t.Skip("T1_CORPUS is not set; the check reads T1, perl.git t/ and chalk")
+	}
+	cs, err := BranchCorpora()
+	if errors.Is(err, ErrNoCorpus) {
+		t.Skip(err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cs
+}
 
 // forkRejoinPoints is the lexer's verified fork-and-rejoin mode over src: Cursor.Branch at each word of the plain lex,
 // each rejoin checked by lexing both readings on to the end of input.
@@ -63,10 +80,7 @@ func TestOnDemandAgreesWithForkRejoin(t *testing.T) {
 			t.Errorf("the %s fixture %q: %s", f.name, src, d)
 		}
 	}
-	corpora, err := BranchCorpora()
-	if err != nil {
-		t.Fatal(err)
-	}
+	corpora := branchCorpora(t)
 	var late []string
 	points := 0
 	for _, c := range corpora {
@@ -158,10 +172,7 @@ func TestChartBranchingAcceptsAsLinear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	corpora, err := BranchCorpora()
-	if err != nil {
-		t.Fatal(err)
-	}
+	corpora := branchCorpora(t)
 	r := recognize.New(tab, recognize.Options{})
 	branched, accepted := 0, 0
 	for _, c := range corpora {
@@ -224,10 +235,7 @@ func TestPlainModeExactlyWithoutReadings(t *testing.T) {
 			t.Errorf("%q: %s", src, d)
 		}
 	}
-	corpora, err := BranchCorpora()
-	if err != nil {
-		t.Fatal(err)
-	}
+	corpora := branchCorpora(t)
 	plainFiles, files := 0, 0
 	for _, c := range corpora {
 		for _, name := range c.Files {

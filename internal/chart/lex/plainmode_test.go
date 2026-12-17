@@ -21,21 +21,28 @@ func TestChartPlainModeNeverLexesOnDemand(t *testing.T) {
 		chalk = "/home/user/perigrin/chalk"
 	}
 	g7, err := os.ReadFile(filepath.Join(chalk, "lib/Chalk/IR/Node/Negate.pm")) // testdata/m1a/g7-module.txt
-	if err != nil {
-		t.Fatal(err)
+	switch {
+	case err != nil && os.Getenv("T1_CORPUS") != "":
+		t.Fatal(err) // with the corpora configured, chalk is expected too
+	case err != nil:
+		t.Logf("G7's module is not checked: %v", err) // CI has no chalk checkout; the literals still run
 	}
 	runs := 0
 	defer func(f func(*lexer.Cursor) *lexer.Lattice) { onDemand = f }(onDemand)
 	onDemand = func(c *lexer.Cursor) *lexer.Lattice { runs++; return c.OnDemand() }
-	for _, c := range []struct {
+	type plainCase struct {
 		name  string
 		src   []byte
 		lexed bool
-	}{
+	}
+	cases := []plainCase{
 		{"plain", []byte("my $x = 1;\nprint $x + 2;\n"), false},
-		{"G7's module", g7, false},
 		{"a candidate", []byte("foo /1/;\n1;\n"), true},
-	} {
+	}
+	if g7 != nil {
+		cases = append(cases, plainCase{"G7's module", g7, false})
+	}
+	for _, c := range cases {
 		runs = 0
 		l, raw, paths := Chart(c.src, false, tt, Options{Branching: true})
 		if got := runs > 0; got != c.lexed {
