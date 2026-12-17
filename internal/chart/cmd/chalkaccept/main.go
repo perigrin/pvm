@@ -14,7 +14,6 @@ import (
 	"os"
 	"strings"
 
-	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/chart/recognize"
@@ -73,8 +72,12 @@ func refusal(tab *grammar.Tables, src []byte, inc load.INC) string {
 	if res.Error != nil {
 		return fmt.Sprintf("compile error at line %d: %s", res.Error.Line, res.Error.Message)
 	}
-	if _, ref := forest.Parse(tab, src, res.Scope()); ref.Reason != "" {
-		return fmt.Sprintf("%s at byte %d", ref.Reason, ref.Byte)
+	if _, ref := res.Parse(tab, src); ref.Reason != "" {
+		why := fmt.Sprintf("%s at byte %d", ref.Reason, ref.Byte)
+		for _, g := range ref.Gaps {
+			why += fmt.Sprintf("; loader gap %s at byte %d", g.Name, g.Pos)
+		}
+		return why
 	}
 	return ""
 }

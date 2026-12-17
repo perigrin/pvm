@@ -4,6 +4,7 @@
 package forest
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -48,7 +49,7 @@ func checkRefusals(t *testing.T, rows []refusalRow) {
 		if !narrowed || died != row.died {
 			t.Errorf("%q: the narrowed chart dies at %d (narrowed %v); the fixture wants %d on a narrowed lattice", row.src, died, narrowed, row.died)
 		}
-		if f, got := Parse(tab, []byte(row.src), Scope{}); f != nil || got != row.want {
+		if f, got := Parse(tab, []byte(row.src), Scope{}); f != nil || !reflect.DeepEqual(got, row.want) {
 			t.Errorf("%q: Parse refuses %+v, want %+v", row.src, got, row.want)
 		}
 	}
@@ -115,7 +116,7 @@ func TestRefusalEverySetAliveAtEnd(t *testing.T) {
 		if c.Accepted() || slices.Contains(c.Sets, nil) {
 			t.Fatalf("%q: the chart accepts it, or a set died, so the test proves nothing", src)
 		}
-		if f, got := Parse(tab, []byte(src), Scope{}); f != nil || got != (Refusal{Byte: len(src), Reason: "grammar"}) {
+		if f, got := Parse(tab, []byte(src), Scope{}); f != nil || !reflect.DeepEqual(got, Refusal{Byte: len(src), Reason: "grammar"}) {
 			t.Errorf("%q: Parse refuses %+v, want grammar at %d, its end", src, got, len(src))
 		}
 	}
@@ -174,7 +175,7 @@ func TestPrecedenceRefusalByteWhereChartDied(t *testing.T) {
 		if died := judgedDeath(t, src); died != at {
 			t.Errorf("%q: the judged chart dies at %d, the fixture wants %d", src, died, at)
 		}
-		if f, got := Parse(tab, []byte(src), Scope{}); f != nil || got != (Refusal{Byte: at, Reason: "precedence"}) {
+		if f, got := Parse(tab, []byte(src), Scope{}); f != nil || !reflect.DeepEqual(got, Refusal{Byte: at, Reason: "precedence"}) {
 			t.Errorf("%q: Parse refuses %+v, want precedence at %d", src, got, at)
 		}
 	}
@@ -202,7 +203,7 @@ func TestRefusalRerunOrder(t *testing.T) {
 				if died := judgedDeath(t, row.src); died != row.died {
 					t.Errorf("%q: the judged chart dies at %d, the fixture wants %d", row.src, died, row.died)
 				}
-				if f, got := Parse(tab, []byte(row.src), Scope{}); f != nil || got != row.want || got.Byte == 0 {
+				if f, got := Parse(tab, []byte(row.src), Scope{}); f != nil || !reflect.DeepEqual(got, row.want) || got.Byte == 0 {
 					t.Errorf("%q: Parse refuses %+v, want %+v", row.src, got, row.want)
 				}
 			}
@@ -221,7 +222,7 @@ func TestRefusalRerunPrecedenceThenUnmappedIsLexUnmapped(t *testing.T) {
 	if died := judgedDeath(t, src); died != 7 {
 		t.Fatalf("%q: the judged chart dies at %d, want 7, the precedence fault", src, died)
 	}
-	if f, got := Parse(tab, []byte(src), Scope{}); f != nil || got != (Refusal{Byte: 19, Reason: "lex-unmapped"}) {
+	if f, got := Parse(tab, []byte(src), Scope{}); f != nil || !reflect.DeepEqual(got, Refusal{Byte: 19, Reason: "lex-unmapped"}) {
 		t.Errorf("%q: Parse refuses %+v, want lex-unmapped at 19", src, got)
 	}
 }

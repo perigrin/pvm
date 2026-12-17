@@ -11,7 +11,6 @@ import (
 	"os"
 	"time"
 
-	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/chart/tpm"
@@ -54,8 +53,8 @@ func main() {
 	t3 := time.Now()
 	res := b.Load(roots...)
 	t4 := time.Now()
-	if f, ref := forest.Parse(tab, src, res.Scope()); f == nil {
-		fail(fmt.Errorf("the chart refuses %s under its imports: %s", module, ref.Reason))
+	if f, ref := res.Parse(tab, src); f == nil {
+		fail(fmt.Errorf("the chart refuses %s under its imports: %s (loader gaps %+v)", module, ref.Reason, ref.Gaps))
 	}
 	t5 := time.Now()
 

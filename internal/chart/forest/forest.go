@@ -97,15 +97,23 @@ type Tree struct {
 }
 
 // Refusal is why a file has no forest: the byte it is refused at, and what
-// refused it. Its zero value is no refusal.
+// refused it. Its zero value is no refusal. Gaps are the loader gaps resolve gave before it refused the file, as a
+// forest's Gaps are, so a refusal keeps them (perigrin: "Refusal.Gaps + loader channel (Recommended)").
 type Refusal struct {
 	Byte   int
 	Reason string
+	Gaps   []Gap
 }
 
 // Mapped is r with its byte mapped through pos, lex.Decode's map of a decoded source's bytes to the file's, where r
 // names a byte; a refusal with none (a recognizer that could not be built) reports byte 0, as it does undecoded.
 func (r Refusal) Mapped(pos []int32) Refusal {
+	if pos != nil && r.Gaps != nil {
+		r.Gaps = slices.Clone(r.Gaps)
+		for k := range r.Gaps {
+			r.Gaps[k].Pos = int(pos[r.Gaps[k].Pos])
+		}
+	}
 	switch r.Reason {
 	case "lex-unmapped", "grammar", "scope", "precedence":
 		if pos != nil {
@@ -199,7 +207,7 @@ func parseStreamAs(tab *grammar.Tables, r *recognize.Recognizer, src []byte, sco
 		return nil, s, ref
 	}
 	if at := resolve(tab, f, s, src, scope); at >= 0 {
-		return nil, s, Refusal{Byte: at, Reason: "scope"}
+		return nil, s, Refusal{Byte: at, Reason: "scope", Gaps: f.Gaps}
 	}
 	f.Readings = f.CountReadings(tab)
 	return f, s, Refusal{}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -543,22 +544,22 @@ func TestForestRefusedChartHasNoForest(t *testing.T) {
 		src string
 		Refusal
 	}{
-		{"my $x = ;\n", Refusal{8, "grammar"}},
-		{"print 1;\n$h{1;};\n", Refusal{13, "grammar"}},
-		{"if ($x) {\n", Refusal{10, "grammar"}},
-		{"1 +", Refusal{3, "grammar"}},
-		{"print <<EOT;\nno terminator\n", Refusal{6, "lex-unmapped"}},
+		{"my $x = ;\n", Refusal{Byte: 8, Reason: "grammar"}},
+		{"print 1;\n$h{1;};\n", Refusal{Byte: 13, Reason: "grammar"}},
+		{"if ($x) {\n", Refusal{Byte: 10, Reason: "grammar"}},
+		{"1 +", Refusal{Byte: 3, Reason: "grammar"}},
+		{"print <<EOT;\nno terminator\n", Refusal{Byte: 6, Reason: "lex-unmapped"}},
 	} {
 		f, ref := Parse(tab, []byte(want.src), Scope{})
 		if f != nil {
 			t.Errorf("%q: a forest of %v for a refused file", want.src, f.Root)
 		}
-		if ref != want.Refusal {
+		if !reflect.DeepEqual(ref, want.Refusal) {
 			t.Errorf("%q: refusal %+v, want %+v", want.src, ref, want.Refusal)
 		}
 	}
 	f, ref := Parse(tab, []byte("my $x = 1;\n"), Scope{})
-	if f == nil || ref != (Refusal{}) {
+	if f == nil || !reflect.DeepEqual(ref, Refusal{}) {
 		t.Errorf("my $x = 1;: forest %v, refusal %+v; want a forest and no refusal", f != nil, ref)
 	}
 }
@@ -584,7 +585,7 @@ func TestParseRefusalMatchesRecognition(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := Refusal{Byte: at, Reason: map[string]string{"table": "lex-unmapped", "grammar": "grammar"}[by]}
-		if f, ref := Parse(tab, src, Scope{}); f != nil || ref != want {
+		if f, ref := Parse(tab, src, Scope{}); f != nil || !reflect.DeepEqual(ref, want) {
 			t.Errorf("%s: forest %v, refusal %+v; want none and %+v", name, f != nil, ref, want)
 		}
 	}
@@ -602,13 +603,13 @@ func TestParseRefusalUnmappedAfterDeadSet(t *testing.T) {
 		unmapped int
 		want     Refusal
 	}{
-		{"my $x = ;\nprint <<EOT;\n", 16, Refusal{8, "grammar"}},
-		{"print <<EOT;\nno terminator\n", 6, Refusal{6, "lex-unmapped"}},
+		{"my $x = ;\nprint <<EOT;\n", 16, Refusal{Byte: 8, Reason: "grammar"}},
+		{"print <<EOT;\nno terminator\n", 6, Refusal{Byte: 6, Reason: "lex-unmapped"}},
 	} {
 		if _, u := lex.Lex([]byte(c.src), tab.Tokens); u != c.unmapped {
 			t.Fatalf("%q: first unmapped byte %d, want %d", c.src, u, c.unmapped)
 		}
-		if f, ref := Parse(tab, []byte(c.src), Scope{}); f != nil || ref != c.want {
+		if f, ref := Parse(tab, []byte(c.src), Scope{}); f != nil || !reflect.DeepEqual(ref, c.want) {
 			t.Errorf("%q: forest %v, refusal %+v; want none and %+v", c.src, f != nil, ref, c.want)
 		}
 	}

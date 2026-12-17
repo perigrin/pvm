@@ -412,8 +412,11 @@ The shared packed forest and everything after recognition.
   sub foo; sub foo {1}`; only that pinned debugging perl has `-Dp`, and
   5.42.0 compiles each alike). A qualified name the loader has not recorded,
   read once every package is open, after the first load of a module from
-  its `.tpm`, is a loader gap (`Forest.Gaps`) at the file's statement that
-  led to that load, once per name. Under any other scope
+  its `.tpm`, is a loader gap (`Forest.Gaps`, or `Refusal.Gaps` where the
+  file is refused) at the file's statement that led to that load, once per
+  name. `load.Result.Parse` parses under the loader's scope and adds each to
+  the loader's `Unread`, so a consumer reads every loader gap there, the
+  file refused or not. Under any other scope
   (recursive descent's, or none) every maybe and every qualified name keeps
   all its readings, and a sub's name both.
 - `precedence.go`: the precedence constraint. `Constrain` applies bison's

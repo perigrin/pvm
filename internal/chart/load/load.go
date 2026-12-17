@@ -627,6 +627,24 @@ var startup = map[string]string{
 	"version::vcmp":                     ``,
 }
 
+// Parse is forest.Parse of src, the file r loaded, under r's scope, with each loader gap resolve gives added to
+// r.Unread at its statement's end, whether the chart accepts src or refuses it, so a consumer reads every loader gap
+// from Unread (perigrin: "Refusal.Gaps + loader channel (Recommended)").
+func (r *Result) Parse(tab *grammar.Tables, src []byte) (*forest.Forest, forest.Refusal) {
+	f, ref := forest.Parse(tab, src, r.Scope())
+	gaps := ref.Gaps
+	if f != nil {
+		gaps = f.Gaps
+	}
+	for _, g := range gaps {
+		u := Unread{Name: g.Name, Pos: g.Pos, Reason: g.Name + " is read once a module loaded from its .tpm has left every package open, and nothing the loader reads records it"}
+		if !slices.Contains(r.Unread, u) {
+			r.Unread = append(r.Unread, u)
+		}
+	}
+	return f, ref
+}
+
 // Scope is r as resolve reads it (forest.Loaded): each declaration from its position, in its package, as load gives
 // it; every sub a loaded module defines, in its own package from the end of the use that first loads it; each
 // builtin:: function from the file's first byte; the library operators; the feature hint calls; and the open packages.

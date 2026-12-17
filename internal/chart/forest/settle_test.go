@@ -276,28 +276,54 @@ func TestResolveDefinedInOtherPackageUnqualified(t *testing.T) {
 }
 
 // TestResolveOpenPackageUnrecordedNameIsGap: a qualified name nothing records, read from an open package, is a loader
-// gap: once a module is loaded from its .tpm, at the statement that loaded it. On 5.42.0 -MO=Deparse prints `use
-// Scalar::Util (); my $x = List::Util::max;` back as a call, `&List::Util::max()`, as Scalar::Util loads List::Util,
-// and `my $x = List::Util::max;` alone as the string 'List::Util::max'. A recorded name gives none: List::Util's own
-// max after `use List::Util ()`, and a sub perl defines at start-up, `utf8::encode` (deparsed as `utf8::encode()`);
-// and neither does a name in a package no load opened, `utf8::nosuch` (deparsed as 'utf8::nosuch') included.
+// gap: once a module is loaded from its .tpm, at the statement that loaded it, whether the chart then accepts the file
+// or refuses it. On 5.42.0 -c accepts `use Scalar::Util (); List::Util::max 1, 2;`, as Scalar::Util loads List::Util,
+// and refuses `List::Util::max 1, 2;` alone (syntax error near "List::Util::max 1"). A recorded name gives none:
+// List::Util's own max after `use List::Util ()`, and `utf8::encode 1, 2;`, which 5.42.0 -c accepts as a call of the
+// sub perl defines at start-up; and neither does a name in a package no load opened.
 func TestResolveOpenPackageUnrecordedNameIsGap(t *testing.T) {
 	dir := settleDir(t)
 	const use = "use Scalar::Util ();"
 	for src, want := range map[string][]forest.Gap{
-		use + " my $x = List::Util::max;":             {{Pos: len(use), Name: "List::Util::max"}},
-		"my $x = utf8::encode;":                       nil,
-		"my $x = utf8::nosuch;":                       nil,
-		"use List::Util (); my $x = List::Util::max;": nil,
-		"my $x = Foo::bar;":                           nil,
+		use + " List::Util::max 1, 2;":             {{Pos: len(use), Name: "List::Util::max"}},
+		"utf8::encode 1, 2;":                       nil,
+		"use List::Util (); List::Util::max 1, 2;": nil,
+		"my $x = Foo::bar;":                        nil,
 	} {
 		f, ref, _ := loaded(t, src, dir)
-		if f == nil {
-			t.Errorf("%q is refused (%+v)", src, ref)
-			continue
+		gaps := ref.Gaps
+		if f != nil {
+			gaps = f.Gaps
 		}
-		if !slices.Equal(f.Gaps, want) {
-			t.Errorf("%q: gaps %+v, want %+v", src, f.Gaps, want)
+		if !slices.Equal(gaps, want) {
+			t.Errorf("%q: gaps %+v (forest %v, refusal %+v), want %+v", src, gaps, f != nil, ref, want)
+		}
+	}
+	wantReadings(t, dir, "utf8::encode 1, 2;", "utf8::encode", 0, "NOAMP") // a call of the start-up sub
+}
+
+// TestLoaderGapSurvivesRefusal: a read-side gap reaches the loader's Unread whether the chart accepts the file or
+// refuses it (perigrin: "Refusal.Gaps + loader channel (Recommended)"). Perl 5.42.0 -c accepts both rows: Scalar::Util
+// loads List::Util, and Carp loads warnings, neither of which the loader records. The chart refuses each, with the
+// reason and the gap at the end of the use's statement.
+func TestLoaderGapSurvivesRefusal(t *testing.T) {
+	dir := settleDir(t)
+	for src, name := range map[string]string{
+		"use Scalar::Util (); List::Util::max 1, 2;": "List::Util::max",
+		`use Carp; warnings::warnif "a", "b";`:       "warnings::warnif",
+	} {
+		res := load.LoadINC([]byte(src), load.INC{Include: []string{dir}, Cwd: dir})
+		f, ref := res.Parse(committed(t), []byte(src))
+		if f != nil || ref.Reason == "" {
+			t.Errorf("%q: accepted %v, refusal %+v; want a refusal", src, f != nil, ref)
+		}
+		at := strings.Index(src, ";") + 1
+		if want := []forest.Gap{{Pos: at, Name: name}}; !slices.Equal(ref.Gaps, want) {
+			t.Errorf("%q: refusal gaps %+v, want %+v", src, ref.Gaps, want)
+		}
+		i := slices.IndexFunc(res.Unread, func(u load.Unread) bool { return u.Name == name && u.Pos == at })
+		if i < 0 || res.Unread[i].Reason == "" {
+			t.Errorf("%q: unread %+v, want %s at byte %d with a reason", src, res.Unread, name, at)
 		}
 	}
 }
