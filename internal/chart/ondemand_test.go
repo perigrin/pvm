@@ -198,10 +198,32 @@ func TestChartBranchingAcceptsAsLinear(t *testing.T) {
 	t.Logf("%d files branch, %d of them accepted linearly, each accepted branching", branched, accepted)
 }
 
+// plainCheck compares the plain pre-check on src with the on-demand lex: plain exactly where it asks no reading at any
+// word, and then Tokenize's tokens. It gives what differs, "" where nothing does, and whether src was plain.
+func plainCheck(src []byte) (string, bool) {
+	toks, plain := lexer.NewCursor(src, lexer.StartState()).PlainUnlessCandidate()
+	g := lexer.NewCursor(src, lexer.StartState()).OnDemand()
+	reads := slices.ContainsFunc(g.Nodes, func(n lexer.LatticeNode) bool { return n.Plain && len(n.Out) > 1 })
+	switch {
+	case plain == reads:
+		return fmt.Sprintf("plain %v, but the on-demand lex asks readings %v", plain, reads), plain
+	case plain && !slices.Equal(toks, lexer.Tokenize(src)):
+		return "plain mode's tokens are not Tokenize's", plain
+	}
+	return "", plain
+}
+
 // TestPlainModeExactlyWithoutReadings: over T1, perl.git t/ and chalk, the plain pre-check (lexer.Cursor.
 // PlainUnlessCandidate) calls a file plain exactly where the on-demand lex asks no reading at any word, and its tokens
-// are then the plain lex's, so plain mode drops no point and lexes no token otherwise.
+// are then the plain lex's, so plain mode drops no point and lexes no token otherwise. The fixtures hold the pre-check's
+// copy of the declared-subs sets: a `use constant` name's own step declares it, and the state before the word, which
+// Candidate reads, must not see that, as a fork's does not.
 func TestPlainModeExactlyWithoutReadings(t *testing.T) {
+	for _, src := range []string{"use constant FOO => 1;\n", "use constant FOO;\n", "BEGIN { use constant FOO => 1 } FOO /1/;\n"} {
+		if d, _ := plainCheck([]byte(src)); d != "" {
+			t.Errorf("%q: %s", src, d)
+		}
+	}
 	corpora, err := BranchCorpora()
 	if err != nil {
 		t.Fatal(err)
@@ -213,16 +235,10 @@ func TestPlainModeExactlyWithoutReadings(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			src = src[lex.BOM(src):]
 			files++
-			toks, plain := lexer.NewCursor(src, lexer.StartState()).PlainUnlessCandidate()
-			g := lexer.NewCursor(src, lexer.StartState()).OnDemand()
-			reads := slices.ContainsFunc(g.Nodes, func(n lexer.LatticeNode) bool { return n.Plain && len(n.Out) > 1 })
-			if plain == reads {
-				t.Errorf("%s %s: plain %v, but the on-demand lex asks readings %v", c.Name, name, plain, reads)
-			}
-			if plain && !slices.Equal(toks, lexer.Tokenize(src)) {
-				t.Errorf("%s %s: plain mode's tokens are not Tokenize's", c.Name, name)
+			d, plain := plainCheck(src[lex.BOM(src):])
+			if d != "" {
+				t.Errorf("%s %s: %s", c.Name, name, d)
 			}
 			if plain {
 				plainFiles++

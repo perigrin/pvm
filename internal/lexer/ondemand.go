@@ -215,7 +215,8 @@ func sameKey(a, b *lexer) bool {
 }
 
 // keyState is l as State.Equal compares it, with nothing copied: the cursor, the output and the sharing mark cleared,
-// and every empty collection nil. A declared-subs set two forks still share compares by identity.
+// and every empty collection nil. A declared-subs set two forks still share is one map, which DeepEqual
+// compares without walking it; sets written apart compare by content.
 func (l *lexer) keyState() lexer {
 	c := *l
 	c.src, c.pos, c.toks, c.peekEnd, c.declsShared = nil, 0, nil, 0, false
