@@ -705,3 +705,18 @@ func TestVerdictsSearchOraclesDirs(t *testing.T) {
 		t.Errorf("an in-tree file's verdicts do not search %s", stubs)
 	}
 }
+
+// TestLostCauseNamesReadSideGap: a lost site's cause names the read-side loader gap before it, which reaches the
+// loader's Unread through load.Result.Parse even where the chart refuses the file, as it refuses this one (perl 5.42.0
+// -c accepts it: Scalar::Util loads List::Util).
+func TestLostCauseNamesReadSideGap(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "gap.pl")
+	if err := os.WriteFile(path, []byte("use Scalar::Util ();\nList::Util::max 1, 2;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := lostCause(oracleSite{Key: "gap.pl", Line: 2, Path: path}, load.INC{Include: []string{dir}, Cwd: dir})
+	if !strings.Contains(got, "unread List::Util::max at line 1:") {
+		t.Errorf("cause %q does not name the gap List::Util::max at line 1", got)
+	}
+}

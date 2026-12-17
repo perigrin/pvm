@@ -5,6 +5,7 @@ package forest
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -167,7 +168,7 @@ func TestParseBOMHasNoOtherEffect(t *testing.T) {
 	src := "my $\xc3\xa9 = 1;\n"
 	_, plain := Parse(tab, []byte(src), Scope{})
 	f, marked := Parse(tab, []byte("\xef\xbb\xbf"+src), Scope{})
-	if f != nil || plain.Reason != "lex-unmapped" || marked != (Refusal{Byte: plain.Byte + 3, Reason: plain.Reason}) {
+	if f != nil || plain.Reason != "lex-unmapped" || !reflect.DeepEqual(marked, Refusal{Byte: plain.Byte + 3, Reason: plain.Reason}) {
 		t.Errorf("%q: refused %+v with the mark, %+v without it; want lex-unmapped, three bytes on", src, marked, plain)
 	}
 }
@@ -177,7 +178,7 @@ func TestParseBOMHasNoOtherEffect(t *testing.T) {
 func TestParseBOMElsewhereNotSkipped(t *testing.T) {
 	for _, src := range []string{"my $x = 1;\xef\xbb\xbfmy $y = 2;\n", "my $x = 1;\n\xef\xbb\xbfmy $y = 2;\n"} {
 		at := strings.Index(src, "\xef")
-		if f, ref := Parse(committedTables(t), []byte(src), Scope{}); f != nil || ref != (Refusal{Byte: at, Reason: "lex-unmapped"}) {
+		if f, ref := Parse(committedTables(t), []byte(src), Scope{}); f != nil || !reflect.DeepEqual(ref, Refusal{Byte: at, Reason: "lex-unmapped"}) {
 			t.Errorf("%q: refusal %+v, want lex-unmapped at byte %d", src, ref, at)
 		}
 	}

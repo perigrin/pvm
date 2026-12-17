@@ -127,7 +127,7 @@ func TestParseUTF16Refused(t *testing.T) {
 		{"a high surrogate before a letter", append(append([]byte{}, ok[:4]...), 0x00, 0xD8, 'a', 0), 4},
 		{"a second mark", enc("\ufeffmy $x = 1;", false, true), 2},
 	} {
-		if f, ref := Parse(tab, c.src, Scope{}); f != nil || ref != (Refusal{Byte: c.at, Reason: "lex-unmapped"}) {
+		if f, ref := Parse(tab, c.src, Scope{}); f != nil || !reflect.DeepEqual(ref, Refusal{Byte: c.at, Reason: "lex-unmapped"}) {
 			t.Errorf("%s: refusal %+v, want lex-unmapped at byte %d", c.name, ref, c.at)
 		}
 	}
@@ -218,20 +218,22 @@ func TestParseUTF16ScopeIsFileBytes(t *testing.T) {
 }
 
 // TestRefusalMapped: a refusal that names a byte is mapped through a decoded source's offsets; one that names none (a
-// recognizer that could not be built) stays at byte 0, as it is for a source that is no UTF-16.
+// recognizer that could not be built) stays at byte 0, as it is for a source that is no UTF-16. Its loader gaps are
+// mapped as its byte is.
 func TestRefusalMapped(t *testing.T) {
 	pos := []int32{2, 4, 6, 8}
 	for _, c := range []struct{ in, want Refusal }{
 		{Refusal{Byte: 1, Reason: "lex-unmapped"}, Refusal{Byte: 4, Reason: "lex-unmapped"}},
 		{Refusal{Byte: 2, Reason: "grammar"}, Refusal{Byte: 6, Reason: "grammar"}},
 		{Refusal{Byte: 3, Reason: "scope"}, Refusal{Byte: 8, Reason: "scope"}},
+		{Refusal{Byte: 3, Reason: "scope", Gaps: []Gap{{Pos: 1, Name: "Foo::foo"}}}, Refusal{Byte: 8, Reason: "scope", Gaps: []Gap{{Pos: 4, Name: "Foo::foo"}}}},
 		{Refusal{Byte: 0, Reason: "precedence"}, Refusal{Byte: 2, Reason: "precedence"}},
 		{Refusal{Reason: "the judged constructor failed"}, Refusal{Reason: "the judged constructor failed"}},
 	} {
-		if got := c.in.Mapped(pos); got != c.want {
+		if got := c.in.Mapped(pos); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%+v mapped: %+v, want %+v", c.in, got, c.want)
 		}
-		if got := c.in.Mapped(nil); got != c.in {
+		if got := c.in.Mapped(nil); !reflect.DeepEqual(got, c.in) {
 			t.Errorf("%+v mapped through no offsets: %+v, want it unchanged", c.in, got)
 		}
 	}
@@ -271,7 +273,7 @@ func TestParseUTF16Identifiers(t *testing.T) {
 	at := strings.Index(text, "é")
 	for _, src := range []string{text, "\xef\xbb\xbf" + text} {
 		want := Refusal{Byte: at + 1 + len(src) - len(text), Reason: "lex-unmapped"}
-		if f, ref := Parse(tab, []byte(src), Scope{}); f != nil || ref != want {
+		if f, ref := Parse(tab, []byte(src), Scope{}); f != nil || !reflect.DeepEqual(ref, want) {
 			t.Errorf("%q as UTF-8: refusal %+v, want %+v", src[:8], ref, want)
 		}
 	}

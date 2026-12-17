@@ -351,8 +351,9 @@ func bucketName(b parseoracle.Bucket) string {
 }
 
 // lostCause is why the loader's scope may not give what RD's gave at site, read from the loader's result for its
-// file, on its corpus's invocation @INC inc: each module refused, and each import left unread, BEGIN block
-// skipped or run-time require (runtimeRequireLines) at or before the site's line; "no loader gap" where there is none.
+// file, on its corpus's invocation @INC inc: each module refused, and each import left unread (the read-side gaps
+// load.Result.Parse adds among them), BEGIN block skipped or run-time require (runtimeRequireLines) at or before the
+// site's line; "no loader gap" where there is none.
 func lostCause(site oracleSite, inc load.INC) string {
 	src, err := os.ReadFile(site.Path)
 	if err != nil {
@@ -361,6 +362,9 @@ func lostCause(site oracleSite, inc load.INC) string {
 	line := func(pos int) int { return 1 + strings.Count(string(src[:min(pos, len(src))]), "\n") }
 	inc.Cwd = workingDir(site.Path)
 	res := load.LoadINC(src, inc)
+	if tab, err := recognize.Embedded(); err == nil {
+		res.Parse(tab, src) // the read-side loader gaps join Unread, refused or not
+	}
 	var causes []string
 	for _, r := range res.Refused {
 		causes = append(causes, fmt.Sprintf("refused %s: %s", r.Module, r.Reason))

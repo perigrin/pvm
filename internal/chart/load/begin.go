@@ -174,6 +174,9 @@ func (b *File) fileOffsets(res *Result) {
 	if res.Error != nil {
 		at(&res.Error.Pos)
 	}
+	if res.Opened > 0 {
+		at(&res.Opened)
+	}
 }
 
 // refused records what a file the chart refuses would bring, read from its tokens alone: each use or no statement is a
@@ -304,6 +307,8 @@ type fileSub struct {
 	name, proto string
 	at          int
 	node        int32
+	// deflt is a sub under no package statement, which perl defines in the package that loads the file
+	deflt bool
 }
 
 // statements reads f's use statements and BEGIN blocks from the forest: it keeps the scanner's uses that the forest
@@ -322,7 +327,11 @@ func (b *File) statements(f *file, loaded bool) *statements {
 	for k, t := range f.toks {
 		index[t.start] = k
 	}
-	pkgs := f.packages()
+	pkgs, own := f.packages(), f.packagesFrom("")
+	deflt := func(k int) bool {
+		j, ok := index[r.tok(k).Start]
+		return ok && own[j] == ""
+	}
 	pkgAt := func(k int) string {
 		if j, ok := index[r.tok(k).Start]; ok {
 			return pkgs[j]
@@ -346,16 +355,17 @@ func (b *File) statements(f *file, loaded bool) *statements {
 		case subStmt, sigStmt:
 			if r.text(int(nd.From)) == "method" && r.classOn(int(nd.From)) && r.tok(int(nd.From)+1).Kind == lexer.Word {
 				// a named method is its class's sub from where it compiles: on 5.42.0, `defined &C::m` after `use C`
-				st.subs = append(st.subs, fileSub{pkgAt(int(nd.From)) + "::" + r.text(int(nd.From)+1), "", r.tok(int(nd.From)).Start, n})
+				st.subs = append(st.subs, fileSub{pkgAt(int(nd.From)) + "::" + r.text(int(nd.From)+1), "", r.tok(int(nd.From)).Start, n, false})
 			} else if r.isPhaser(int(nd.From), "BEGIN") {
 				begins = append(begins, n)
 			} else if slices.ContainsFunc(laterPhasers, func(w string) bool { return r.isPhaser(int(nd.From), w) }) {
 				// a phaser's block is no sub of its name: on 5.42.0, `sub END {}` leaves `'M::END'->new` a class
 			} else if name, proto, ok := r.namedSub(n); ok {
+				d := !strings.Contains(name, "::") && deflt(int(nd.From))
 				if !strings.Contains(name, "::") {
 					name = pkgAt(int(nd.From)) + "::" + name
 				}
-				st.subs = append(st.subs, fileSub{name, proto, r.tok(int(nd.From)).Start, n})
+				st.subs = append(st.subs, fileSub{name, proto, r.tok(int(nd.From)).Start, n, d})
 			}
 		}
 		for x := fo.Nodes[n].Alt; x != 0; x = fo.Alts[x].Next {
@@ -448,7 +458,7 @@ func (f *file) accessors(pkgs []string) []fileSub {
 				j += 3
 			}
 			if name != "" {
-				out = append(out, fileSub{pkgs[k] + "::" + name, "", toks[k].start, 0})
+				out = append(out, fileSub{pkgs[k] + "::" + name, "", toks[k].start, 0, false})
 			}
 		}
 	}
@@ -1446,6 +1456,8 @@ func (s *session) imports(f *file, st *statements, module string) *fileScope {
 		if b >= len(begins) || u < len(f.uses) && f.uses[u].end < begins[b].end {
 			if module != "" {
 				s.read[module].at = f.uses[u].at
+			} else {
+				s.top = f.uses[u].end
 			}
 			s.use(sc, f.uses[u])
 			u++
@@ -1453,6 +1465,8 @@ func (s *session) imports(f *file, st *statements, module string) *fileScope {
 		}
 		if module != "" {
 			s.read[module].at = begins[b].at
+		} else {
+			s.top = begins[b].end
 		}
 		s.begin(sc, st, begins[b], module)
 		b++
@@ -1573,8 +1587,25 @@ func (s *session) require(sc *fileScope, path, method string, pos int, pkg strin
 		unread("", path+" "+e.facts.uncertain)
 		return
 	}
-	for _, name := range slices.Sorted(maps.Keys(e.facts.Protos)) {
-		sc.decls = append(sc.decls, Decl{Name: name, Prototype: e.facts.Protos[name], PrototypeKnown: true, Module: path, Pos: pos, Package: pkg})
+	if e.facts.Subs != nil {
+		// a required file compiles in the requiring package (on 5.42.0, `package Foo; BEGIN { require "./h.pl" }`
+		// defines Foo::helper), and a sub under its own package statement is that package's, main's included (with
+		// m.pl `package main; sub mhelper {}`, `package Foo; BEGIN { require "./m.pl" } main::mhelper 1, 2;` compiles)
+		for _, name := range slices.Sorted(maps.Keys(e.facts.Subs)) {
+			d := e.facts.Subs[name]
+			if !d.known {
+				unread(name, fmt.Sprintf("%s defines %s, whose prototype is not read", path, name))
+			}
+			if own, ok := strings.CutPrefix(name, requirer+"::"); ok {
+				sc.decls = append(sc.decls, Decl{Name: own, Prototype: d.proto, PrototypeKnown: d.known, Module: path, Pos: pos, Package: pkg})
+			} else {
+				sc.defined = append(sc.defined, Decl{Name: name, Prototype: d.proto, PrototypeKnown: d.known, Module: path, Pos: pos, Package: pkg})
+			}
+		}
+	} else {
+		for _, name := range slices.Sorted(maps.Keys(e.facts.Protos)) {
+			sc.decls = append(sc.decls, Decl{Name: name, Prototype: e.facts.Protos[name], PrototypeKnown: true, Module: path, Pos: pos, Package: pkg})
+		}
 	}
 	for _, name := range e.facts.Globs {
 		if _, ok := e.facts.Protos[name]; !ok {
@@ -1676,7 +1707,12 @@ func (s *session) useIf(sc *fileScope, u use) {
 		if isEmptyList(rest, true) {
 			rest = nil
 		}
-		s.use(sc, use{module: target, list: rest, listGiven: len(rest) > 0, end: u.end, pkg: u.pkg, at: u.at, no: u.no})
+		// a hint pragma's import or unimport, which the lexer cannot read behind if, is the loader's hint
+		method := ""
+		if tpm.Pragmas[target] {
+			method = map[bool]string{false: "import", true: "unimport"}[u.no]
+		}
+		s.use(sc, use{module: target, list: rest, listGiven: len(rest) > 0, method: method, end: u.end, pkg: u.pkg, at: u.at, no: u.no})
 	default:
 		sc.unread = append(sc.unread, Unread{Module: target, Pos: u.end, Package: u.pkg, Reason: "use if's condition is not known statically"})
 	}

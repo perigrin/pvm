@@ -18,14 +18,7 @@ import (
 // so a test can see that.
 var chartScope = func(src []byte, inc load.INC) (forest.Scope, []string) {
 	res := load.LoadINC(src, inc)
-	var sc forest.Scope
-	for _, d := range res.Decls {
-		sc.Imports = append(sc.Imports, forest.Import{Name: d.Name, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown,
-			Lexical: d.Lexical, Pos: d.Pos, Package: d.Package})
-	}
-	for _, op := range res.Operators {
-		sc.LibraryOperators = append(sc.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level, Pos: op.Pos, Off: op.Off})
-	}
+	sc := res.Scope()
 	var refused []string
 	for _, r := range res.Refused {
 		refused = append(refused, r.Module+"\t"+r.Reason)

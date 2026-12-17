@@ -41,7 +41,9 @@ type Forest struct {
 	Joins [][2]int32
 	// Readings is the statements' readings count, which Parse sets after precedence and resolve (readings.go).
 	Readings Readings
-	steps    int // facts recorded and splits tried, for the scaling test
+	// Gaps are the loader gaps resolve gives under the loader's scope, by byte and name.
+	Gaps  []Gap
+	steps int // facts recorded and splits tried, for the scaling test
 }
 
 // Node is a symbol over a span of lattice nodes, From to To, or a rule
@@ -95,15 +97,23 @@ type Tree struct {
 }
 
 // Refusal is why a file has no forest: the byte it is refused at, and what
-// refused it. Its zero value is no refusal.
+// refused it. Its zero value is no refusal. Gaps are the loader gaps resolve gave before it refused the file, as a
+// forest's Gaps are, so a refusal keeps them (perigrin: "Refusal.Gaps + loader channel (Recommended)").
 type Refusal struct {
 	Byte   int
 	Reason string
+	Gaps   []Gap
 }
 
 // Mapped is r with its byte mapped through pos, lex.Decode's map of a decoded source's bytes to the file's, where r
 // names a byte; a refusal with none (a recognizer that could not be built) reports byte 0, as it does undecoded.
 func (r Refusal) Mapped(pos []int32) Refusal {
+	if pos != nil && r.Gaps != nil {
+		r.Gaps = slices.Clone(r.Gaps)
+		for k := range r.Gaps {
+			r.Gaps[k].Pos = int(pos[r.Gaps[k].Pos])
+		}
+	}
 	switch r.Reason {
 	case "lex-unmapped", "grammar", "scope", "precedence":
 		if pos != nil {
@@ -130,6 +140,15 @@ func decodeInput(src []byte, scope Scope) (dec []byte, pos []int32, sc Scope, re
 	sc.LibraryOperators = slices.Clone(scope.LibraryOperators)
 	for k := range sc.LibraryOperators {
 		sc.LibraryOperators[k].Pos = lex.Forward(pos, sc.LibraryOperators[k].Pos)
+	}
+	if l := scope.Loaded; l != nil {
+		sc.Loaded = &Loaded{Hints: slices.Clone(l.Hints)}
+		for k := range sc.Loaded.Hints {
+			sc.Loaded.Hints[k].Pos = lex.Forward(pos, sc.Loaded.Hints[k].Pos)
+		}
+		if l.Opened > 0 {
+			sc.Loaded.Opened = lex.Forward(pos, l.Opened)
+		}
 	}
 	return dec, pos, sc, Refusal{}
 }
@@ -184,6 +203,9 @@ func ParseWithOptions(tab *grammar.Tables, r *recognize.Recognizer, src []byte, 
 			for k, sp := range f.Spans {
 				f.Spans[k] = Span{pos[sp.Start], pos[sp.End]}
 			}
+			for k := range f.Gaps {
+				f.Gaps[k].Pos = int(pos[f.Gaps[k].Pos])
+			}
 		}
 		ref = ref.Mapped(pos)
 	}
@@ -232,7 +254,7 @@ func resolved(tab *grammar.Tables, f *Forest, s *lex.Stream, ref Refusal, src []
 		return nil, s, ref
 	}
 	if at := resolve(tab, f, s, src, scope); at >= 0 {
-		return nil, s, Refusal{Byte: at, Reason: "scope"}
+		return nil, s, Refusal{Byte: at, Reason: "scope", Gaps: f.Gaps}
 	}
 	f.Readings = f.CountReadings(tab)
 	return f, s, Refusal{}

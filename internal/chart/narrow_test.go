@@ -4,6 +4,7 @@
 package chart
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -200,7 +201,7 @@ func TestNarrowedSetIdsStableAcrossFiles(t *testing.T) {
 			for _, src := range order {
 				got, gref := forest.ParseWith(tab, r, []byte(src), scopes[src])
 				want, wref := forest.Parse(tab, []byte(src), scopes[src])
-				if want == nil || gref != wref {
+				if want == nil || !reflect.DeepEqual(gref, wref) {
 					t.Errorf("%q: refusal %+v through the long-lived recognizer, %+v through a fresh one; want both accepted", src, gref, wref)
 				}
 				if d := forest.ForestDiff(got, want); d != "" {

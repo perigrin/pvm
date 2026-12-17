@@ -133,7 +133,7 @@ func parsed(t *testing.T, tab *grammar.Tables, src []byte) *Forest {
 func TestForestRefusedAndEmptySources(t *testing.T) {
 	tab := committedTables(t)
 	for _, src := range []string{"my $x = ;\n", "1 +", "}", "print <<EOT;\nno terminator\n"} {
-		if f, ref := Parse(tab, []byte(src), Scope{}); f != nil || ref == (Refusal{}) {
+		if f, ref := Parse(tab, []byte(src), Scope{}); f != nil || reflect.DeepEqual(ref, Refusal{}) {
 			t.Errorf("%q: forest %v, refusal %+v; want none and a refusal", src, f != nil, ref)
 		}
 	}
