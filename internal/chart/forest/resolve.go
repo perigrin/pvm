@@ -4,6 +4,7 @@
 package forest
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -22,6 +23,34 @@ type Scope struct {
 	// LibraryOperators are the infix operators the file's use statements bring into scope, and the no statements
 	// switching them off, each from its Pos to the end of the scope enclosing it (scopeEnds), as perl's %^H is (K12).
 	LibraryOperators []LibraryOperator
+	// Loaded is what the loader read beyond the imports, by which resolve settles what the file's tokens leave open;
+	// nil where no loader gave the scope (RD's, or none), and there every maybe feature, every qualified name nothing
+	// imports and every sub's name keep all their readings.
+	Loaded *Loaded
+}
+
+// Loaded is a loader's scope's own facts. Imports then holds every sub the loader records, each in its package from
+// its Pos: the exports, and every sub a loaded module defines in any package (load.Result.Defined).
+type Loaded struct {
+	// Hints are the feature calls the file's use statements and BEGIN blocks make on its compiling scope, which the
+	// lexer cannot read, each from its Pos to the end of the scope enclosing it.
+	Hints []Hint
+	// Opened is the byte from which every package is open, the end of the file's statement that led to the first load
+	// of a module from its .tpm, a qualified name read after it that nothing records a gap there; 0 for none.
+	Opened int
+}
+
+// Hint is feature->import(Features...) (On) or feature->unimport(Features...) in force from byte Pos.
+type Hint struct {
+	On       bool
+	Features []string
+	Pos      int
+}
+
+// Gap is a loader gap resolve gives: a qualified Name read from an open package that nothing records, at byte Pos.
+type Gap struct {
+	Pos  int
+	Name string
 }
 
 // Import is one sub a use brings in: its name, its prototype in parentheses ("" for none) where PrototypeKnown, the
@@ -179,6 +208,7 @@ var classOnly = map[string]bool{"field": true, "method": true, "ADJUST": true}
 type sub struct {
 	from, to int
 	proto    string
+	our      bool // an our sub's alias, which is no lexical sub to perl's pad lookup
 }
 
 // What a name is at a token: no sub, a sub whose prototype is known, or
@@ -214,6 +244,10 @@ type resolver struct {
 	named []bool
 	// local is set while word decides a feature-gated keyword whose feature may be on, which leaves its neighbours alone
 	local bool
+	// fs is the features in force at each token, every maybe settled where the scope is the loader's (settle)
+	fs []lex.Features
+	// gaps are the loader gaps lookup gives, each once
+	gaps map[Gap]bool
 }
 
 // resolve drops from f each reading toke.c would not give a scope-decided
@@ -230,10 +264,15 @@ func resolve(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Sc
 	for k, t := range s.Tokens {
 		set := tab.TerminalSets[t.TerminalSet]
 		r.attrArg(k, set)
-		if !r.named[k] && !r.s.Raw[t.Index].AttrName && !r.feature(k, set) && slices.Contains(set, r.g.noamp) {
+		r.subName(k, set)
+		if !r.named[k] && !r.s.Raw[t.Index].AttrName && !r.maybeWord(k, set) && !r.feature(k, set) && slices.Contains(set, r.g.noamp) {
 			r.word(k)
 		}
 	}
+	for gap := range r.gaps {
+		f.Gaps = append(f.Gaps, gap)
+	}
+	slices.SortFunc(f.Gaps, func(a, b Gap) int { return cmp.Or(a.Pos-b.Pos, strings.Compare(a.Name, b.Name)) })
 	if len(r.dead) == 0 {
 		return -1
 	}
@@ -248,7 +287,7 @@ func newResolver(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scop
 	}
 	r := &resolver{tab: tab, g: g, s: s, src: src, scope: scope, n: len(s.Tokens), subs: map[string][]sub{},
 		lexical: map[string][]sub{}, own: map[string]bool{}, packages: map[string]int{}, classes: map[string]int{},
-		dead: map[[2]int]bool{}, named: make([]bool, len(s.Tokens)+1)}
+		dead: map[[2]int]bool{}, named: make([]bool, len(s.Tokens)+1), gaps: map[Gap]bool{}}
 	pos := make([]int, len(scope.Imports))
 	for i, im := range scope.Imports {
 		pos[i] = im.Pos
@@ -260,8 +299,49 @@ func newResolver(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scop
 		}
 	}
 	r.braces()
+	r.settle()
 	r.declarations(f)
 	return r
+}
+
+// settle sets fs, the features in force at each token: the lexer's, unless the scope is the loader's, and then with
+// every maybe settled by the loader's hint calls: a maybe
+// feature keeps the value it had before the import or BEGIN block that made it maybe, changed by each hint call made
+// from a Pos at or before the token in a scope still open there, as perl's $^H and %^H are; a feature the lexer reads
+// is the lexer's. What no hint call names is taken as absent, its gap at the use.
+func (r *resolver) settle() {
+	r.fs = make([]lex.Features, r.n)
+	if r.scope.Loaded == nil {
+		for k := range r.n {
+			r.fs[k] = r.s.FeaturesAt(k)
+		}
+		return
+	}
+	hints := slices.SortedStableFunc(slices.Values(r.scope.Loaded.Hints), func(a, b Hint) int { return a.Pos - b.Pos })
+	cur, h := r.s.FeaturesAt(0).On, 0
+	var open []lex.Feature // the features in force at each { still open, which its } restores
+	for k := range r.n {
+		for at := r.byte(k); h < len(hints) && hints[h].Pos <= at; h++ {
+			cur = lex.Features{On: cur}.Call(hints[h].On, hints[h].Features).On
+		}
+		switch t := r.s.Raw[r.s.Tokens[k].Index]; {
+		case t.Kind == lexer.Operator && r.is(k, "{"):
+			open = append(open, cur)
+		case t.Kind == lexer.CloseBracket && r.is(k, "}") && len(open) > 0:
+			cur, open = open[len(open)-1], open[:len(open)-1]
+		}
+		fs := r.s.FeaturesAt(k)
+		cur = cur&fs.Maybe | fs.On
+		// signatures stays the lexer's maybe: where it is, the lexer has already read a sub's parens as one
+		// PROTOTYPE token, which no settled reading can split (the branching lattice's to give both segmentations)
+		sig := fs.Maybe & lex.FeatureSignatures
+		r.fs[k] = lex.Features{On: cur&^sig | fs.On&sig, Maybe: sig}
+	}
+}
+
+// features is the features in force at token k: settled where the scope is the loader's, else the lexer's.
+func (r *resolver) features(k int) lex.Features {
+	return r.fs[k]
 }
 
 // braces matches the file's braces.
@@ -305,7 +385,7 @@ func (r *resolver) declarations(f *Forest) {
 		from, to, s := int(nd.From), int(nd.To), int(nd.Sym)
 		class := false
 		if s == r.g.classStmt || s == r.g.classBlock {
-			fs := r.s.FeaturesAt(from)
+			fs := r.features(from)
 			class = (fs.On|fs.Maybe)&lex.FeatureClass != 0
 		}
 		if !class && s != r.g.pkgStmt && s != r.g.pkgBlock {
@@ -363,7 +443,7 @@ func (r *resolver) declare(f *Forest, nd Node) {
 	}
 	if lexical || our {
 		l := d
-		l.to = r.blockEnd(int(nd.From))
+		l.to, l.our = r.blockEnd(int(nd.From)), our
 		r.lexical[name] = append(r.lexical[name], l)
 	}
 	if lexical {
@@ -419,16 +499,32 @@ func (r *resolver) lookup(word string, k int) (sub, int) {
 	}
 	switch {
 	case ok && im.Local && r.own[word]: // RD's: the file's own sub, read above where it is declared
+	case ok && !im.PrototypeKnown && r.scope.Loaded != nil:
+		return sub{}, declared // a prototype the loader could not read is taken as absent, the default; its gap is at the use
 	case ok && !im.PrototypeKnown:
 		return sub{}, unknown
 	case ok:
 		return sub{proto: im.Prototype}, declared
+	case strings.Contains(word, "::") && r.scope.Loaded != nil:
+		r.gap(word, k) // no sub the loader records: none, as perl reads it
 	case strings.Contains(word, "::"):
 		// shortcut: a module's subs are seen only through the names it imports, so a qualified name neither the file
 		// nor its imports declare keeps every reading; upgrade when parse exports the subs each loaded package defines.
 		return sub{}, unknown
 	}
 	return sub{}, undeclared
+}
+
+// gap records a loader gap for word, a qualified name nothing records, read at token k once every package is open:
+// at the statement that opened them. A name ending in :: is a package's, no sub's.
+func (r *resolver) gap(word string, k int) {
+	q := qualify(r.pkg[k], word)
+	if i := strings.LastIndex(q, "::"); i <= 0 || i+2 == len(q) {
+		return
+	}
+	if at := r.scope.Loaded.Opened; at > 0 && at <= r.byte(k) {
+		r.gaps[Gap{Pos: at, Name: q}] = true
+	}
 }
 
 // imported is the import of word in force at token k: the last to apply at or before k's byte, into the package in
@@ -491,7 +587,7 @@ func (r *resolver) feature(k int, set []int) bool {
 	}
 	var drop func(x int) bool
 	keyword, w := false, r.text(k)
-	fs := r.s.FeaturesAt(k)
+	fs := r.features(k)
 	switch f, ok := featureOf[w]; {
 	case sig && fs.Maybe&lex.FeatureSignatures != 0:
 		return false
@@ -526,6 +622,58 @@ func (r *resolver) feature(k int, set []int) bool {
 		}
 	}
 	return keyword
+}
+
+// maybeWord settles isa or say at token k where the lexer gave it both readings, its feature maybe, and the loader's
+// scope has settled that feature, where scope decides the word (its token admits NOAMP): the plain word's readings
+// are dropped with the feature on, and the keyword's with it off, after which word decides it as any word, and it
+// reports whether the keyword stands. say keeps its keyword's either way, as the lexer gives it with its feature
+// known off (TestLexKnownOffSayKeywordOnlyKnownLimit).
+func (r *resolver) maybeWord(k int, set []int) bool {
+	var f lex.Feature
+	switch r.text(k) {
+	case "isa":
+		f = lex.FeatureIsa
+	case "say":
+		f = lex.FeatureSay
+	}
+	if r.scope.Loaded == nil || f == 0 || r.s.FeaturesAt(k).Maybe&f == 0 || !slices.Contains(set, r.g.noamp) {
+		return false
+	}
+	keyword := f == lex.FeatureSay || r.fs[k].On&f != 0
+	for _, x := range set {
+		if r.g.decided[x] == keyword {
+			r.dead[[2]int{k, x}] = true
+		}
+	}
+	return keyword
+}
+
+// subName keeps one of BAREWORD and PRIVATEREF for a sub's name at token k, as perl reads it: toke.c gives PRIVATEREF
+// only after my sub or state sub, or where a my or state sub of that name, or a lexical export, is in scope (perl
+// 5.45.0's -Dp shifts PRIVATEREF for both names of `my sub foo; sub foo {1}`, and BAREWORD for `our sub foo; sub foo
+// {1}`). Only under the loader's scope, which knows every lexical export.
+func (r *resolver) subName(k int, set []int) {
+	if r.scope.Loaded == nil || !r.is(k-1, "sub") || !slices.Contains(set, r.g.privateref) || !slices.Contains(set, r.g.bareword) {
+		return
+	}
+	name := r.text(k)
+	if r.is(k-2, "my") || r.is(k-2, "state") && r.features(k-2).On&lex.FeatureState != 0 {
+		return
+	}
+	drop := r.g.privateref
+	for _, d := range r.lexical[name] {
+		if !d.our && d.from <= k && k < d.to {
+			drop = r.g.bareword
+		}
+	}
+	at := r.byte(k)
+	for i, im := range r.scope.Imports {
+		if im.Lexical && im.Name == name && im.Pos <= at && at < r.importEnd[i] {
+			drop = r.g.bareword
+		}
+	}
+	r.dead[[2]int{k, drop}] = true
 }
 
 // attrArg drops token k's reading as an attribute's argument where a gap parts it from the attribute's name: toke.c

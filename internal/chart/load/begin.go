@@ -174,6 +174,9 @@ func (b *File) fileOffsets(res *Result) {
 	if res.Error != nil {
 		at(&res.Error.Pos)
 	}
+	if res.Opened > 0 {
+		at(&res.Opened)
+	}
 }
 
 // refused records what a file the chart refuses would bring, read from its tokens alone: each use or no statement is a
@@ -1446,6 +1449,8 @@ func (s *session) imports(f *file, st *statements, module string) *fileScope {
 		if b >= len(begins) || u < len(f.uses) && f.uses[u].end < begins[b].end {
 			if module != "" {
 				s.read[module].at = f.uses[u].at
+			} else {
+				s.top = f.uses[u].end
 			}
 			s.use(sc, f.uses[u])
 			u++
@@ -1453,6 +1458,8 @@ func (s *session) imports(f *file, st *statements, module string) *fileScope {
 		}
 		if module != "" {
 			s.read[module].at = begins[b].at
+		} else {
+			s.top = begins[b].end
 		}
 		s.begin(sc, st, begins[b], module)
 		b++
@@ -1573,8 +1580,26 @@ func (s *session) require(sc *fileScope, path, method string, pos int, pkg strin
 		unread("", path+" "+e.facts.uncertain)
 		return
 	}
-	for _, name := range slices.Sorted(maps.Keys(e.facts.Protos)) {
-		sc.decls = append(sc.decls, Decl{Name: name, Prototype: e.facts.Protos[name], PrototypeKnown: true, Module: path, Pos: pos, Package: pkg})
+	if e.facts.Subs != nil {
+		// a required file compiles in the requiring package (on 5.42.0, `package Foo; BEGIN { require "./h.pl" }`
+		// defines Foo::helper), and a sub under its own package statement is that package's
+		// shortcut: a sub under an explicit `package main` is read as the requiring package's; upgrade once a corpus
+		// file requires one from another package.
+		for _, name := range slices.Sorted(maps.Keys(e.facts.Subs)) {
+			d := e.facts.Subs[name]
+			if !d.known {
+				unread(name, fmt.Sprintf("%s defines %s, whose prototype is not read", path, name))
+			}
+			if own, ok := strings.CutPrefix(name, "main::"); ok && !strings.Contains(own, "::") {
+				sc.decls = append(sc.decls, Decl{Name: own, Prototype: d.proto, PrototypeKnown: d.known, Module: path, Pos: pos, Package: pkg})
+			} else {
+				sc.defined = append(sc.defined, Decl{Name: name, Prototype: d.proto, PrototypeKnown: d.known, Module: path, Pos: pos, Package: pkg})
+			}
+		}
+	} else {
+		for _, name := range slices.Sorted(maps.Keys(e.facts.Protos)) {
+			sc.decls = append(sc.decls, Decl{Name: name, Prototype: e.facts.Protos[name], PrototypeKnown: true, Module: path, Pos: pos, Package: pkg})
+		}
 	}
 	for _, name := range e.facts.Globs {
 		if _, ok := e.facts.Protos[name]; !ok {
@@ -1676,7 +1701,12 @@ func (s *session) useIf(sc *fileScope, u use) {
 		if isEmptyList(rest, true) {
 			rest = nil
 		}
-		s.use(sc, use{module: target, list: rest, listGiven: len(rest) > 0, end: u.end, pkg: u.pkg, at: u.at, no: u.no})
+		// a hint pragma's import or unimport, which the lexer cannot read behind if, is the loader's hint
+		method := ""
+		if tpm.Pragmas[target] {
+			method = map[bool]string{false: "import", true: "unimport"}[u.no]
+		}
+		s.use(sc, use{module: target, list: rest, listGiven: len(rest) > 0, method: method, end: u.end, pkg: u.pkg, at: u.at, no: u.no})
 	default:
 		sc.unread = append(sc.unread, Unread{Module: target, Pos: u.end, Package: u.pkg, Reason: "use if's condition is not known statically"})
 	}

@@ -410,10 +410,9 @@ The shared packed forest and everything after recognition.
   5.45.0's `-Dp` shifts `PRIVATEREF` for both names of `my sub foo; sub foo
   {1}` and for `use builtin "trim"; sub trim {1}`, and `BAREWORD` for `our
   sub foo; sub foo {1}`). A qualified name the loader has not recorded,
-  read from an open package, is a loader gap (`Forest.Gaps`): at the read
-  for a package perl fills at start-up, and otherwise, once every package is
-  open after the first load of a module from its `.tpm`, at the file's
-  statement that led to that load, once per name. Under any other scope
+  read once every package is open, after the first load of a module from
+  its `.tpm`, is a loader gap (`Forest.Gaps`) at the file's statement that
+  led to that load, once per name. Under any other scope
   (recursive descent's, or none) every maybe and every qualified name keeps
   all its readings, and a sub's name both.
 - `precedence.go`: the precedence constraint. `Constrain` applies bison's
@@ -789,14 +788,20 @@ known", and never both readings kept. Where the diagnostic sits:
 A string `eval` at run time brings nothing, as in perl, and gives no gap.
 
 A qualified name read from a package the loader has not closed is not the
-loader's to give a gap for: that read is settled in `resolve`. The packages
-open from the start are those perl 5.42.0 fills with subs before the file's
-first statement (`Startup`): `DynaLoader`, `Internals`, `PerlIO`,
+loader's to give a gap for: that read is settled in `resolve`. The subs perl
+5.42.0 defines before the file's first statement are recorded rather than
+open, each from the file's first byte with its prototype: `builtins.go`
+holds every `builtin::` function a qualified call reads, all but `import`,
+and `startup` every other (in `DynaLoader`, `Internals`, `PerlIO`,
 `PerlIO::Layer`, `Regexp`, `Tie::Hash::NamedCapture`, `UNIVERSAL`,
-`constant`, `mro`, `re`, `strict`, `utf8` and `version`. `builtin::` is
-filled too and is seeded rather than open: `builtins.go` records every
-`builtin::` function a qualified call reads, all but `import`, from the
-file's first byte. A package a `.tpm` declares is open, and so is every
+`constant`, `mro`, `re`, `strict`, `utf8` and `version`), read from `perl
+-e` by walking the stashes with `prototype()`; so `utf8::encode $x` is a
+call and `utf8::nosuch` no sub. A quiet pragma (`strict`, `warnings`,
+`overload` and the rest RD names) is in perl's own `@INC`, which the loader
+may not read, so its first `use` records the subs perl 5.42.0 defines when
+it loads it, its own and those of the modules it loads (`pragmaSubs`,
+measured the same way): on 5.42.0, `use overload; BEGIN { overload::constant
+qr => sub {...} }` compiles. A package a `.tpm` declares is open, and so is every
 package once a module is loaded from its `.tpm`: `Result.Opened` is the end
 of the file's statement that led to the first such load, directly or
 through other modules.

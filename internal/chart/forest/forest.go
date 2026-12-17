@@ -41,7 +41,9 @@ type Forest struct {
 	Joins [][2]int32
 	// Readings is the statements' readings count, which Parse sets after precedence and resolve (readings.go).
 	Readings Readings
-	steps    int // facts recorded and splits tried, for the scaling test
+	// Gaps are the loader gaps resolve gives under the loader's scope, by byte and name.
+	Gaps  []Gap
+	steps int // facts recorded and splits tried, for the scaling test
 }
 
 // Node is a symbol over a span of lattice nodes, From to To, or a rule
@@ -131,6 +133,15 @@ func decodeInput(src []byte, scope Scope) (dec []byte, pos []int32, sc Scope, re
 	for k := range sc.LibraryOperators {
 		sc.LibraryOperators[k].Pos = lex.Forward(pos, sc.LibraryOperators[k].Pos)
 	}
+	if l := scope.Loaded; l != nil {
+		sc.Loaded = &Loaded{Hints: slices.Clone(l.Hints)}
+		for k := range sc.Loaded.Hints {
+			sc.Loaded.Hints[k].Pos = lex.Forward(pos, sc.Loaded.Hints[k].Pos)
+		}
+		if l.Opened > 0 {
+			sc.Loaded.Opened = lex.Forward(pos, l.Opened)
+		}
+	}
 	return dec, pos, sc, Refusal{}
 }
 
@@ -165,6 +176,9 @@ func ParseWith(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope S
 		if f != nil {
 			for k, sp := range f.Spans {
 				f.Spans[k] = Span{pos[sp.Start], pos[sp.End]}
+			}
+			for k := range f.Gaps {
+				f.Gaps[k].Pos = int(pos[f.Gaps[k].Pos])
 			}
 		}
 		ref = ref.Mapped(pos)

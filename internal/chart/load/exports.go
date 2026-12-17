@@ -435,6 +435,15 @@ func (s *session) use(sc *fileScope, u use) {
 			sc.hints = append(sc.hints, h)
 		}
 	}
+	if subs := pragmaSubs[u.module]; subs != nil && !s.pragmas[u.module] {
+		// perl finds a quiet pragma in its own @INC, which the loader may not read, and defines its subs on the
+		// first load: on 5.42.0, `use overload; BEGIN { overload::constant qr => sub {} }` calls overload::constant
+		s.pragmas[u.module] = true
+		for _, name := range slices.Sorted(maps.Keys(subs)) {
+			sc.defined = append(sc.defined, Decl{Name: name, Prototype: subs[name], PrototypeKnown: true, Module: u.module,
+				Pos: u.end, Package: u.pkg})
+		}
+	}
 	e := s.locate(u)
 	if e == nil {
 		return

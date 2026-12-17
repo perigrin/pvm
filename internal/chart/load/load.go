@@ -9,11 +9,13 @@ package load
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/recognize"
@@ -76,6 +78,9 @@ type Result struct {
 	Refused   []Refusal
 	Skipped   []Skipped
 	Error     *CompileError
+	// Opened is the end of the file's statement that led to the first load of a module from its .tpm, directly or
+	// through other modules, from which every package is open; 0 for none.
+	Opened int
 }
 
 // CompileError is perl's compile error at a `use` whose module it cannot locate, or whose version a pragma's $VERSION
@@ -135,13 +140,17 @@ type session struct {
 	written map[string]*statements
 	// nested counts the modules now compiling, so that a use is the top-level file's where it is 0.
 	nested int
-	decl   func(module string) ([]byte, bool)
-	tab    *grammar.Tables
-	tabErr error
-	core   []tpm.Operator
-	coreOK bool
-	read   map[string]*entry
-	res    *Result
+	// top is the end of the top-level file's statement now being resolved, which a module it leads to loads under
+	top int
+	// pragmas are the quiet pragmas loaded so far, whose subs (pragmaSubs) perl defines once, at the first load
+	pragmas map[string]bool
+	decl    func(module string) ([]byte, bool)
+	tab     *grammar.Tables
+	tabErr  error
+	core    []tpm.Operator
+	coreOK  bool
+	read    map[string]*entry
+	res     *Result
 }
 
 // entry is one module: its facts once read (nil if not), why not, and, while it compiles, the file and the first
@@ -166,7 +175,7 @@ type entry struct {
 }
 
 func newSession(inc INC, decl func(string) ([]byte, bool)) *session {
-	s := &session{inc: inc, decl: decl, read: map[string]*entry{}, written: map[string]*statements{}, res: &Result{},
+	s := &session{inc: inc, decl: decl, read: map[string]*entry{}, written: map[string]*statements{}, res: &Result{}, pragmas: map[string]bool{},
 		front: slices.Concat(inc.Include, inc.PERL5LIB, inc.Default), whole: inc.Known, cwd: inc.Cwd}
 	return s
 }
@@ -223,6 +232,9 @@ func (s *session) module(name string) *entry {
 	s.read[name] = e
 	if src, ok := s.decl(name); ok && !isRequiredPath(name) {
 		s.res.Loaded = append(s.res.Loaded, name)
+		if s.res.Opened == 0 {
+			s.res.Opened = s.top
+		}
 		f, err := tpm.ReadFacts(src)
 		if err != nil {
 			e.reason = fmt.Sprintf("the chart refuses %s.tpm: %v", name, err)
@@ -547,4 +559,107 @@ func exportVar(text, pkg string) string {
 // inBegin is whether byte b is inside one of the file's BEGIN blocks.
 func (st *statements) inBegin(b int) bool {
 	return slices.ContainsFunc(st.begins, func(blk beginBlock) bool { return st.f.toks[blk.at].start <= b && b < blk.end })
+}
+
+// startup are the subs perl 5.42.0 defines before a file's first statement outside builtin:: (which builtins
+// holds), by qualified name, with their prototypes, "" for none: every sub defined in any package under `perl -e`,
+// read by walking the stashes from main:: with prototype(), less version's overload entries.
+var startup = map[string]string{
+	`DynaLoader::boot_DynaLoader`:       ``,
+	`Internals::SvREADONLY`:             `(\[$%@];$)`,
+	`Internals::SvREFCNT`:               `(\[$%@];$)`,
+	`Internals::V`:                      ``,
+	`Internals::hv_clear_placeholders`:  `(\%)`,
+	`Internals::stack_refcounted`:       ``,
+	`PerlIO::Layer::NoWarnings`:         ``,
+	`PerlIO::Layer::find`:               ``,
+	`PerlIO::get_layers`:                `(*;@)`,
+	`Regexp::DESTROY`:                   `()`,
+	`Tie::Hash::NamedCapture::CLEAR`:    ``,
+	`Tie::Hash::NamedCapture::DELETE`:   ``,
+	`Tie::Hash::NamedCapture::EXISTS`:   ``,
+	`Tie::Hash::NamedCapture::FETCH`:    ``,
+	`Tie::Hash::NamedCapture::FIRSTKEY`: ``,
+	`Tie::Hash::NamedCapture::NEXTKEY`:  ``,
+	`Tie::Hash::NamedCapture::SCALAR`:   ``,
+	`Tie::Hash::NamedCapture::STORE`:    ``,
+	`Tie::Hash::NamedCapture::TIEHASH`:  ``,
+	`Tie::Hash::NamedCapture::_tie_it`:  ``,
+	`Tie::Hash::NamedCapture::flags`:    ``,
+	`UNIVERSAL::DOES`:                   ``,
+	`UNIVERSAL::VERSION`:                ``,
+	`UNIVERSAL::can`:                    ``,
+	`UNIVERSAL::import`:                 ``,
+	`UNIVERSAL::isa`:                    ``,
+	`UNIVERSAL::unimport`:               ``,
+	`constant::_make_const`:             `(\[$@])`,
+	`mro::method_changed_in`:            `($)`,
+	`re::is_regexp`:                     `($)`,
+	`re::regexp_pattern`:                `($)`,
+	`re::regname`:                       `(;$$)`,
+	`re::regnames`:                      `(;$)`,
+	`re::regnames_count`:                `()`,
+	`strict::all_bits`:                  `()`,
+	`strict::all_explicit_bits`:         `()`,
+	`strict::bits`:                      ``,
+	`strict::import`:                    ``,
+	`strict::unimport`:                  ``,
+	`utf8::decode`:                      ``,
+	`utf8::downgrade`:                   ``,
+	`utf8::encode`:                      ``,
+	`utf8::is_utf8`:                     ``,
+	`utf8::native_to_unicode`:           ``,
+	`utf8::unicode_to_native`:           ``,
+	`utf8::upgrade`:                     ``,
+	`utf8::valid`:                       ``,
+	`version::_VERSION`:                 ``,
+	`version::boolean`:                  ``,
+	`version::declare`:                  ``,
+	`version::from_tuple`:               ``,
+	`version::is_alpha`:                 ``,
+	`version::is_qv`:                    ``,
+	`version::new`:                      ``,
+	`version::noop`:                     ``,
+	`version::normal`:                   ``,
+	`version::numify`:                   ``,
+	`version::parse`:                    ``,
+	`version::qv`:                       ``,
+	`version::stringify`:                ``,
+	`version::to_decimal`:               ``,
+	`version::to_dotted_decimal`:        ``,
+	`version::tuple`:                    ``,
+	`version::vcmp`:                     ``,
+}
+
+// Scope is r as resolve reads it (forest.Loaded): each declaration from its position, in its package, as load gives
+// it; every sub a loaded module defines, in its own package from the end of the use that first loads it; each
+// builtin:: function from the file's first byte; the library operators; the feature hint calls; and the open packages.
+func (r *Result) Scope() forest.Scope {
+	sc := forest.Scope{Loaded: &forest.Loaded{Opened: r.Opened}}
+	for _, name := range slices.Sorted(maps.Keys(builtins)) {
+		sc.Imports = append(sc.Imports, forest.Import{Name: name, Prototype: builtins[name], PrototypeKnown: true, Package: "builtin"})
+	}
+	for _, name := range slices.Sorted(maps.Keys(startup)) {
+		i := strings.LastIndex(name, "::")
+		sc.Imports = append(sc.Imports, forest.Import{Name: name[i+2:], Prototype: startup[name], PrototypeKnown: true, Package: name[:i]})
+	}
+	for _, d := range r.Defined {
+		if i := strings.LastIndex(d.Name, "::"); i > 0 {
+			sc.Imports = append(sc.Imports, forest.Import{Name: d.Name[i+2:], Prototype: d.Prototype,
+				PrototypeKnown: d.PrototypeKnown, Pos: d.Pos, Package: d.Name[:i]})
+		}
+	}
+	for _, d := range r.Decls {
+		sc.Imports = append(sc.Imports, forest.Import{Name: d.Name, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown,
+			Lexical: d.Lexical, Pos: d.Pos, Package: d.Package})
+	}
+	for _, op := range r.Operators {
+		sc.LibraryOperators = append(sc.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level, Pos: op.Pos, Off: op.Off})
+	}
+	for _, h := range r.Hints {
+		if h.Pragma == "feature" {
+			sc.Loaded.Hints = append(sc.Loaded.Hints, forest.Hint{On: h.On, Features: h.Args, Pos: h.Pos})
+		}
+	}
+	return sc
 }

@@ -155,6 +155,11 @@ func resolveBranches(tab *grammar.Tables, f *Forest, l *lex.Lattice[lex.None], b
 			continue
 		}
 		live = true
+		for _, g := range p.Gaps {
+			if !slices.Contains(f.Gaps, g) {
+				f.Gaps = append(f.Gaps, g)
+			}
+		}
 		for x, ok := range reached(p) {
 			if ok {
 				keep[alts[x]] = true

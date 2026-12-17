@@ -73,15 +73,7 @@ func refusal(tab *grammar.Tables, src []byte, inc load.INC) string {
 	if res.Error != nil {
 		return fmt.Sprintf("compile error at line %d: %s", res.Error.Line, res.Error.Message)
 	}
-	var sc forest.Scope
-	for _, d := range res.Decls {
-		sc.Imports = append(sc.Imports, forest.Import{Name: d.Name, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown,
-			Lexical: d.Lexical, Pos: d.Pos, Package: d.Package})
-	}
-	for _, op := range res.Operators {
-		sc.LibraryOperators = append(sc.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level, Pos: op.Pos, Off: op.Off})
-	}
-	if _, ref := forest.Parse(tab, src, sc); ref.Reason != "" {
+	if _, ref := forest.Parse(tab, src, res.Scope()); ref.Reason != "" {
 		return fmt.Sprintf("%s at byte %d", ref.Reason, ref.Byte)
 	}
 	return ""

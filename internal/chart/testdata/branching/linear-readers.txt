@@ -77,6 +77,7 @@ forest/resolve.go:resolver.fileSlot	forest:TestResolveBranchingLattice
 forest/resolve.go:resolver.is	forest:TestResolveBranchingLattice
 forest/resolve.go:resolver.isWord	forest:TestResolveBranchingLattice
 forest/resolve.go:resolver.prune	forest:TestResolveBranchingLattice
+forest/resolve.go:resolver.settle	unreachable(linear-parse): only a loader's scope settles, and Parse, the one caller handing resolve one, lexes the whole file linearly; parseBranches would settle each branch's own stream by byte
 forest/resolve.go:resolver.statementEnd	forest:TestResolveBranchingLattice
 forest/resolve.go:resolver.text	forest:TestResolveBranchingLattice
 forest/resolve.go:resolver.xterm	forest:TestResolveBranchingLattice
