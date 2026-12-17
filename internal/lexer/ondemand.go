@@ -180,10 +180,11 @@ func (g *Lattice) Points() []Point {
 // keyWindow is the token history a node's memo key carries beside its State: the last rejoinBehind significant tokens
 // and the trivia among and after them (significantBefore, afterUserWord, inHandleSlot and wordTakesTerm read no
 // further), extended back over a run of `x` words and the token before it, which endsTerm reads through. In typed mode
-// with a `[` open, containerTypeSigil walks back without limit, so the window is the whole history. A scanner that
+// containerTypeSigil walks back over a `[` still open or a balanced `[...]` without limit, so the window is the whole
+// history. A scanner that
 // reads further back must widen this window: a merge is final, and nothing verifies it.
 func (l *lexer) keyWindow() []Token {
-	if l.typed && l.openSquares > 0 {
+	if l.typed {
 		return l.toks
 	}
 	i := tail(l.toks, rejoinBehind)
@@ -263,9 +264,9 @@ func (l *lexer) ownDecls() {
 }
 
 // historyTail is the index in toks a fork's history starts at: twice keyWindow's significant tokens, extended back
-// over a run of `x` words and the token before it; in typed mode with a `[` open, the whole history.
+// over a run of `x` words and the token before it; in typed mode, the whole history.
 func (l *lexer) historyTail() int {
-	if l.typed && l.openSquares > 0 {
+	if l.typed {
 		return 0
 	}
 	i := tail(l.toks, 2*rejoinBehind)
@@ -316,4 +317,28 @@ func (h *posHeap) Pop() any {
 	x := o[len(o)-1]
 	*h = o[:len(o)-1]
 	return x
+}
+
+// PlainUnlessCandidate lexes c's source plainly, as Tokenize does, and reports false at the first word OnDemand would
+// read otherwise (Candidate on the plain path), where it stops; else it gives the plain tokens to the end. A file with
+// no such word has no branch point, so this is its whole lex. c is moved.
+func (c *Cursor) PlainUnlessCandidate() ([]Token, bool) {
+	for c.l.pos < len(c.l.src) {
+		if !c.l.mayBeCandidate() {
+			c.l.step(scanOne)
+			continue
+		}
+		// pre is the state before the word, as fork keeps it: the declared-subs sets shared until the step writes them.
+		pre, shared := c.l, c.l.declsShared
+		c.l.declsShared = true
+		k := len(c.l.toks)
+		c.l.step(scanOne)
+		if (&Cursor{pre}).Candidate(c.l.toks[k]) {
+			return nil, false
+		}
+		if c.l.declsShared { // the step wrote no set, so it copied none
+			c.l.declsShared = shared
+		}
+	}
+	return c.l.toks, true
 }

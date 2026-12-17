@@ -14,8 +14,9 @@ import (
 // Options are the chart lattice's switches. The zero value is the linear lattice of Lex's stream.
 type Options struct {
 	// Branching lexes the file on demand (lexer.Cursor.OnDemand), so each reading a declaration could give a word is
-	// a path wherever it lexes the bytes after the word otherwise than the plain lex does. A file where no reading
-	// does is lexed in plain mode: its lattice is the linear one.
+	// a path wherever it lexes the bytes after the word otherwise than the plain lex does. A file with no word a
+	// declaration could read otherwise is lexed in plain mode, by the plain lexer alone; one where no reading lexes
+	// otherwise has the linear lattice too.
 	Branching bool
 }
 
@@ -32,7 +33,9 @@ type Path struct {
 // first. decoded is whether src is a source Decode decoded from UTF-16, lexed with use utf8 on from byte 0.
 //
 // With opt off, or where no reading of a word lexes src otherwise than the plain lex, it is Lex's (LexDecoded's)
-// stream as Linear's lattice, Raw that stream's, and that stream its one path. Else every path is a token sequence the
+// stream as Linear's lattice, Raw that stream's, and that stream its one path. A file with no word a declaration could
+// read otherwise (lexer.Cursor.PlainUnlessCandidate) is lexed in plain mode, by the plain lexer alone and never on
+// demand. Else every path is a token sequence the
 // lattice lexed on demand holds, from byte 0 to the end of input: the plain path, and for each reading that lexes
 // otherwise than its node's own step before the two meet again, a path to that node, the reading, and its own steps on
 // to the end. Each is mapped as a stream of its own (Map). A node is the end of the significant token before it, so
@@ -45,7 +48,10 @@ func Chart(src []byte, decoded bool, tt *grammar.TokenTable, opt Options) (*Latt
 	if !opt.Branching {
 		return linearChart(lexFile(src, tt))
 	}
-	g := lexer.NewCursor(src[bom:], start).OnDemand()
+	if toks, plain := lexer.NewCursor(src[bom:], start).PlainUnlessCandidate(); plain {
+		return linearChart(Map(src, shifted(toks, bom), tt)) // plain mode: no word a declaration could read otherwise
+	}
+	g := onDemand(lexer.NewCursor(src[bom:], start))
 	var forks []int
 	for _, n := range g.Nodes {
 		for _, e := range n.Out[min(1, len(n.Out)):] {
@@ -59,6 +65,9 @@ func Chart(src []byte, decoded bool, tt *grammar.TokenTable, opt Options) (*Latt
 	}
 	return branchedChart(src, bom, tt, g, forks)
 }
+
+// onDemand is the on-demand lex Chart runs on a file with a candidate word; a variable so a test can see it is not run.
+var onDemand = (*lexer.Cursor).OnDemand
 
 // linearChart is s, whose first unmapped token is at byte unmapped, as a chart: Linear's lattice and one path.
 func linearChart(s *Stream, unmapped int) (*Lattice[None], []lexer.Token, []Path) {

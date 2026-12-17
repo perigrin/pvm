@@ -51,10 +51,17 @@ var lateRejoins = []string{"perlgit op/lexsub.t 9913", "perlgit op/lexsub.t 2016
 // verified fork-and-rejoin mode's, reading for reading and token for token, but for the three recorded late rejoins,
 // each one shared token later. bea2's `x`-run fixture is held too: there the readings meet after the fourth `x` with
 // equal states and the four tokens behind equal, and part ways at `%y`, so a memo key without the `x` run merges them.
+// The declared-subs fixture holds the copy a fork makes before it writes the sets it shares (lexer's ownDecls): there
+// `sub bar;` declares bar on one reading only, and a shared set would declare it on the plain path too.
 func TestOnDemandAgreesWithForkRejoin(t *testing.T) {
-	fixture := []byte("foo /1/ x x x x x*%y;\n1;\n2;\n3;\n4;\n")
-	if d := pointsDiff(fixture, forkRejoinPoints(fixture), onDemandPoints(fixture)); d != "" {
-		t.Errorf("the x-run fixture %q: %s", fixture, d)
+	for _, f := range []struct{ name, src string }{
+		{"x-run", "foo /1/ x x x x x*%y;\n1;\n2;\n3;\n4;\n"},
+		{"declared-subs", "foo {sub bar(); foo %y ; 1 sub bar; ; ;\n1;\n2;\n3;\n4;\n5;\n"},
+	} {
+		src := []byte(f.src)
+		if d := pointsDiff(src, forkRejoinPoints(src), onDemandPoints(src)); d != "" {
+			t.Errorf("the %s fixture %q: %s", f.name, src, d)
+		}
 	}
 	corpora, err := BranchCorpora()
 	if err != nil {
@@ -189,4 +196,41 @@ func TestChartBranchingAcceptsAsLinear(t *testing.T) {
 		t.Fatal("no branching file the linear parse accepts: the comparison compared nothing")
 	}
 	t.Logf("%d files branch, %d of them accepted linearly, each accepted branching", branched, accepted)
+}
+
+// TestPlainModeExactlyWithoutReadings: over T1, perl.git t/ and chalk, the plain pre-check (lexer.Cursor.
+// PlainUnlessCandidate) calls a file plain exactly where the on-demand lex asks no reading at any word, and its tokens
+// are then the plain lex's, so plain mode drops no point and lexes no token otherwise.
+func TestPlainModeExactlyWithoutReadings(t *testing.T) {
+	corpora, err := BranchCorpora()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plainFiles, files := 0, 0
+	for _, c := range corpora {
+		for _, name := range c.Files {
+			src, err := os.ReadFile(filepath.Join(c.Root, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			src = src[lex.BOM(src):]
+			files++
+			toks, plain := lexer.NewCursor(src, lexer.StartState()).PlainUnlessCandidate()
+			g := lexer.NewCursor(src, lexer.StartState()).OnDemand()
+			reads := slices.ContainsFunc(g.Nodes, func(n lexer.LatticeNode) bool { return n.Plain && len(n.Out) > 1 })
+			if plain == reads {
+				t.Errorf("%s %s: plain %v, but the on-demand lex asks readings %v", c.Name, name, plain, reads)
+			}
+			if plain && !slices.Equal(toks, lexer.Tokenize(src)) {
+				t.Errorf("%s %s: plain mode's tokens are not Tokenize's", c.Name, name)
+			}
+			if plain {
+				plainFiles++
+			}
+		}
+	}
+	if plainFiles == 0 {
+		t.Fatal("no file is plain: the check checks nothing")
+	}
+	t.Logf("%d of %d files plain", plainFiles, files)
 }
