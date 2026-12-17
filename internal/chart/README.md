@@ -168,8 +168,9 @@ or lexes tokens of its own. `TestOnDemandAgreesWithForkRejoin` holds them to
 three points rejoin on demand later than fork-and-rejoin's bound reaches
 (perl.git `op/lexsub.t` at bytes 9913 and 20164, `op/lvref.t` at 10532), and
 the test names them. A clone shares the declared-subs sets until one of the
-two writes them, so equal sets compare by identity and the key costs no
-copy; a word is cloned for only where it can be a candidate.
+two writes them, so a set two forks still share compares as one map,
+without walking it, and the key costs no copy; sets written apart compare
+by content, as `reflect.DeepEqual` compares any two maps; a word is cloned for only where it can be a candidate.
 
 - `lex.go`: `Lex`, `Map` (over tokens the caller already has) and `MapTyped`
   (over `.tpm` tokens). Every token gets a set; one no class admits gets set
