@@ -156,7 +156,8 @@ that rejoins the plain lex stops being lexed apart. The key is the byte, the
 state (the declared-subs set included) and the window the scanners read
 behind the cursor: the last four significant tokens and the trivia among and
 after them, extended back over a run of `x` words and the token before it,
-and in typed mode with a `[` open the whole history. Without the `x`-run
+and in typed mode, where `containerTypeSigil` walks back over brackets
+without limit, the whole history. Without the `x`-run
 part, `foo /1/ x x x x x*%y` merges a reading that has not rejoined. Readings
 are asked only on the plain path, and a reading that never rejoins is lexed
 on to the end of input. `Lattice.Points` reads `Cursor.Branch`'s points back
@@ -304,8 +305,15 @@ copy; a word is cloned for only where it can be a candidate.
   never by their index.
 - `branching.go`: `Chart`, the chart's lattice from the on-demand lex,
   behind `Options{Branching}`. With the option off it is `Lex`'s linear
-  lattice. With it on and no reading that lexes tokens of its own it is the
-  same linear lattice, the plain mode (`TestChartLatticeOptionOnNoPointsIsLinear`).
+  lattice. With it on, a pre-check first lexes the file plainly
+  (`lexer.Cursor.PlainUnlessCandidate`) and stops at the first word a
+  declaration could read otherwise; a file with none, G7's module among
+  them, is plain mode: the plain lexer's tokens alone, never lexed on demand
+  (`TestChartPlainModeNeverLexesOnDemand`), and the pre-check calls a file
+  plain exactly where the on-demand lex would ask no reading
+  (`TestPlainModeExactlyWithoutReadings`). A file with such a word is lexed
+  on demand; where no reading lexes tokens of its own its lattice is the
+  same linear one (`TestChartLatticeOptionOnNoPointsIsLinear`).
   Otherwise each path, the plain lex or the plain lex up to a reading then
   that reading's own tokens on, is mapped by `Map` as a stream of its own
   (`Path`), and the chart's nodes are the paths' token boundaries keyed by
@@ -399,7 +407,8 @@ The shared packed forest and everything after recognition.
   `ParseWithOptions` with `Options{Branching: true}` parses `lex.Chart`'s
   lattice: one path goes the linear way, unlexed again, and more go to the
   branches' parse, each path a `Branch`. A statement's node ends where its
-  own reading ends it, so in `$x = Foo::foo / 25 ; # /;` the reading of
+  own reading ends it, so in `$x = Foo::foo / 25 ; # /;` followed by another
+  statement the reading of
   `/` as a divide ends its statement at byte 20 and the reading of `/ 25 ;
   # /` as a pattern at byte 25, on two nodes
   (`TestBranchNodesOwnTheirEndByte`). A file that branches and is accepted
@@ -409,7 +418,11 @@ The shared packed forest and everything after recognition.
   there, and a statement the end of input ends is one node across readings
   that end it at different bytes (perl.git `op/threads-dirh.t`, whose
   heredoc reading runs to the end of input). Accepting at each path's own
-  end would give a forest more than one root.
+  end would give a forest more than one root; issue 01a281ef tracks it. At
+  the end of input, too, `Lattice.Points` can call a reading unrejoined that
+  `Cursor.Branch` calls rejoined, where an `x` is still in the key's window
+  at the last node (`foo /1/ x $a %y/1/ - ;`, both readings one `y///`
+  token to the end): no false merge, and no corpus file has one.
 - `resolve.go`: `Narrow`, `Resolve` and `LibraryOperators`. `Narrow` narrows
   each lattice edge by its own token, so two edges from one byte narrow
   apart. Resolve reads a branching lattice one branch at a time: a branch's
@@ -1384,14 +1397,18 @@ not exist each fail it. The scan finds where a stream or a position enters a
 declaration, not every declaration it is passed on to. A reader no branching
 lattice reaches only because `forest.Parse` lexes linearly would be marked
 `unreachable(linear-parse):`, and `TestLinearParseReasonsWhileParseLinear`
-fails on any such line once anything in `forest` outside its tests calls
-`parseBranches`. `ParseWithOptions` calls it, so no line carries the mark:
-each reader is pinned, or names the branching option off as why no branching
-lattice reaches it.
+fails on any such line once `forest.Parse`, with its default options, parses
+a file with a branch point over a branching lattice; it holds its probe to
+tell by `ParseWithOptions` with the option on, which does. Each reader is pinned, or gives a reason of its own, such as
+lexing a file itself into one stream, but the loader's: `load/` and
+`cmd/ratchet`'s `runtimeRequireLines` read a forest the loader builds itself
+on one stream's linear lattice, by token index, and keep the mark until the
+fix-up (issue 01a24d84-bed5) decides them.
 
-G7's start-up is measured with the option off, and with it on a file with no
-branch point is lexed once, on demand, and mapped once into the linear
-lattice (plain mode): the lattice branches only on branch points.
+G7's start-up is measured with the option off. With it on, G7's module has
+no candidate word and is lexed in plain mode, at the same cost; a file with a
+candidate word pays the pre-check and the on-demand lex, and a file with
+points the branching cost: the lattice branches only on branch points.
 
 ## The lexer lists
 
