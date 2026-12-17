@@ -109,7 +109,7 @@ func (s State) Equal(o State) bool {
 // with reflect.DeepEqual.
 func (s State) Clone() State {
 	c := s.l
-	c.src, c.pos, c.toks, c.peekEnd = nil, 0, nil, 0
+	c.src, c.pos, c.toks, c.peekEnd, c.declsShared = nil, 0, nil, 0, false
 	c.barewordOps = cloneOrNil(c.barewordOps)
 	c.brackets = cloneOrNil(c.brackets)
 	c.lexSubs = cloneOrNil(c.lexSubs)

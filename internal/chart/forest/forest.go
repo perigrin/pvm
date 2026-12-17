@@ -172,6 +172,19 @@ func Parse(tab *grammar.Tables, src []byte, scope Scope) (*Forest, Refusal) {
 // It panics unless r judges as recognize.New(tab) does, so no recognizer a
 // caller passes turns precedence off or substitutes one for perly.y's (F3-7).
 func ParseWith(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope Scope) (*Forest, Refusal) {
+	return ParseWithOptions(tab, r, src, scope, Options{})
+}
+
+// Options are a parse's switches. The zero value is Parse's, which bed5's fix-up turns Branching on in.
+type Options struct {
+	// Branching parses the lattice lexed on demand (lex.Options.Branching): a file where some word's readings lex what
+	// follows it differently is parsed with every reading's path (parseBranches, Joins set), and one where none does
+	// in plain mode, as with the option off.
+	Branching bool
+}
+
+// ParseWithOptions is ParseWith under opt.
+func ParseWithOptions(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope Scope, opt Options) (*Forest, Refusal) {
 	if !r.JudgesAsNew(tab) {
 		panic("forest: ParseWith needs a recognizer that judges as recognize.New does, never recognize.NewNoPrecedence's or another precedence over perly.y's tables")
 	}
@@ -179,7 +192,12 @@ func ParseWith(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope S
 	if ref.Reason != "" {
 		return nil, ref
 	}
-	f, _, ref := parseStreamAs(tab, r, dec, scope, pos != nil)
+	var f *Forest
+	if opt.Branching {
+		f, ref = parseChart(tab, r, dec, scope, pos != nil)
+	} else {
+		f, _, ref = parseStreamAs(tab, r, dec, scope, pos != nil)
+	}
 	if pos != nil { // a decoded UTF-16 source: every offset goes back to the file's bytes
 		if f != nil {
 			for k, sp := range f.Spans {
@@ -199,10 +217,39 @@ func parseStream(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope
 	return parseStreamAs(tab, r, src, scope, false)
 }
 
+// parseChart is ParseWith with the branching option on: src's chart lattice lexed on demand (lex.Chart), parsed by
+// parseBranches where it has more than one path, else its one stream as parseStreamAs parses it.
+func parseChart(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope Scope, decoded bool) (*Forest, Refusal) {
+	if err := r.Err(); err != nil {
+		return nil, Refusal{Reason: err.Error()}
+	}
+	l, raw, paths := lex.Chart(src, decoded, tab.Tokens, lex.Options{Branching: true})
+	if len(paths) == 1 {
+		f, _, ref := parseFrom(tab, r, paths[0].Stream, paths[0].Unmapped, src, scope)
+		return f, ref
+	}
+	bs := make([]Branch, len(paths))
+	for i, p := range paths {
+		bs[i] = Branch{Stream: p.Stream, Edges: p.Edges}
+	}
+	return parseBranches(tab, r, l, raw, bs, src, scope)
+}
+
 // parseStreamAs is parseStream where decoded is whether src is a UTF-16 source Decode has decoded, which lexes with
 // use utf8 on from byte 0 as perl does.
 func parseStreamAs(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope Scope, decoded bool) (*Forest, *lex.Stream, Refusal) {
 	f, s, ref := builtStreamAs(tab, r, src, scope, decoded)
+	return resolved(tab, f, s, ref, src, scope)
+}
+
+// parseFrom is parseStream over s, src's stream already lexed, whose first unmapped token is at byte unmapped.
+func parseFrom(tab *grammar.Tables, r *recognize.Recognizer, s *lex.Stream, unmapped int, src []byte, scope Scope) (*Forest, *lex.Stream, Refusal) {
+	f, ref := builtFrom(tab, r, s, unmapped, src, scope)
+	return resolved(tab, f, s, ref, src, scope)
+}
+
+// resolved is f, s's built forest or nil and its refusal ref, resolved under scope and its readings counted.
+func resolved(tab *grammar.Tables, f *Forest, s *lex.Stream, ref Refusal, src []byte, scope Scope) (*Forest, *lex.Stream, Refusal) {
 	if f == nil {
 		return nil, s, ref
 	}
@@ -231,13 +278,20 @@ func builtStreamAs(tab *grammar.Tables, r *recognize.Recognizer, src []byte, sco
 		lexFile = lex.LexDecoded
 	}
 	s, unmapped := lexFile(src, tab.Tokens)
+	f, ref := builtFrom(tab, r, s, unmapped, src, scope)
+	return f, s, ref
+}
+
+// builtFrom is builtStreamAs after lexing: s, src's stream, whose first unmapped token is at byte unmapped, narrowed,
+// recognized and built.
+func builtFrom(tab *grammar.Tables, r *recognize.Recognizer, s *lex.Stream, unmapped int, src []byte, scope Scope) (*Forest, Refusal) {
 	l, narrowed := narrow(tab, s, src, scope)
 	c, err := recognize.Recognize(r, l)
 	if err != nil {
-		return nil, s, Refusal{Reason: err.Error()}
+		return nil, Refusal{Reason: err.Error()}
 	}
 	if !c.Accepted() {
-		return nil, s, ChartRefusal(tab, r, c, s, l, len(src), unmapped, narrowed)
+		return nil, ChartRefusal(tab, r, c, s, l, len(src), unmapped, narrowed)
 	}
 	f := Build(tab, c, l)
 	f.Spans = make([]Span, len(l.Edges))
@@ -245,7 +299,7 @@ func builtStreamAs(tab *grammar.Tables, r *recognize.Recognizer, src []byte, sco
 		t := s.Raw[e.Token.Index]
 		f.Spans[k] = Span{int32(t.Start), int32(t.End)}
 	}
-	return f, s, Refusal{}
+	return f, Refusal{}
 }
 
 // ChartRefusal is why c, r's refused chart of l, s's lattice (narrowed where narrowed), refuses a file of size bytes

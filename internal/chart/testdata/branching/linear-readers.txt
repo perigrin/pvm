@@ -3,17 +3,19 @@
 # makes a stream (Lex, LexDecoded, Map, MapTyped, NewTrace); indexes, slices, ranges over or takes len of a .Tokens
 # field; indexes or slices a .Raw field; indexes or slices by a node's .From or .To; or reads a .Spans field. One
 # line each, then the test that pins it on a branching lattice or "unreachable:" and why no branching lattice
-# reaches it. "unreachable(linear-parse):" marks a reader no branching lattice reaches only because forest.Parse
-# lexes linearly; TestLinearParseReasonsWhileParseLinear refuses one once anything outside forest's tests calls
-# parseBranches. A reader is <path under internal/chart>:<declaration>, a method as <receiver>.<method>; a test is
+# reaches it. "unreachable(linear-parse)" and a colon mark a reader no branching lattice reaches only because forest.Parse
+# lexes linearly; TestLinearParseReasonsWhileParseLinear refuses one once forest.Parse, with its default options,
+# parses a file with a branch point branching. A reader is <path under internal/chart>:<declaration>, a method as <receiver>.<method>; a test is
 # <package directory under internal/chart>:<test>, "." for internal/chart itself.
 # The scan is syntactic, so it finds the points where a stream or a position enters a declaration, not every
 # declaration downstream of one: a caller that is handed a stream through a variable it does not name as
 # *lex.Stream (lexSides, calling cmd/ratchet's lexMap), or a position as a plain int, is not a reader; the
 # declaration it came from is.
-# forest.Parse lexes a whole file into the linear lattice (lex.Linear); a branching lattice is parsed only by
-# forest's parseBranches, which no caller outside forest's tests reaches yet, and built only by BranchLattice and
-# forest's tests' forkedLattice.
+# forest.Parse lexes linearly; forest.ParseWithOptions with the branching option on lexes a file on demand
+# (lex.Chart) and parses a branching lattice with forest's parseBranches. A reader is pinned, or unreachable for a
+# reason of its own, such as lexing a file itself into one stream, but the loader's, which keep the linear-parse mark
+# until the fix-up (issue 01a24d84-bed5) decides them. BranchLattice and forest's tests' forkedLattice build branching
+# lattices too.
 bench.go:BenchExpected	unreachable: a benchmark body over lex.Linear of a whole file's own stream; nothing passes it a lattice
 bench.go:BenchLex	unreachable: a benchmark body lexing a whole file with lex.Lex; nothing passes it a lattice
 bench.go:BenchRecognize	unreachable: a benchmark body over lex.Linear of a whole file's own stream; nothing passes it a lattice
@@ -22,13 +24,13 @@ branching.go:sameEdge	.:TestBranchLatticeHoldsEachReading
 cmd/ratchet/leo.go:measureLeo	unreachable: leo-disagree recognizes lex.Linear of each corpus file's own stream, the lattice forest.Parse builds; it is passed no lattice
 cmd/ratchet/lex.go:lexMap	unreachable: the lex key's map of each corpus file's own plain lex (lexSides); it is passed no lattice
 cmd/ratchet/lex.go:lexUnmapped	unreachable: the lex-unmapped key lexes each corpus file whole with lex.Lex; it is passed no lattice
-cmd/ratchet/oracle.go:runtimeRequireLines	unreachable(linear-parse): reads load.Build's forest, which forest.Parse builds on the linear lattice, so a node's From is a token index
-cmd/ratchet/speed.go:measureBench	unreachable(linear-parse): times Parse's stages on the linear lattice of each file's own stream; BranchLattice's recognition is timed by offline/census
-cmd/ratchet/speed.go:narrowedLattice	unreachable(linear-parse): forest.Narrow of a whole file's own stream, the linear lattice the speed keys time
-cmd/ratchet/speed.go:stageInput	unreachable(linear-parse): holds a whole file's own stream and its linear lattice for the speed keys
+cmd/ratchet/oracle.go:runtimeRequireLines	unreachable(linear-parse): reads load.Build's forest, which the loader builds itself on lex.Linear of one stream, not through forest.Parse, so a node's From is a token index
+cmd/ratchet/speed.go:measureBench	unreachable: lexes the file with lex.Lex itself and recognizes lex.Linear of that stream; it calls no Parse and is passed no lattice, so a branching Parse does not reach it
+cmd/ratchet/speed.go:narrowedLattice	unreachable: lexes the file with lex.Lex itself and narrows that one stream (forest.Narrow); it calls no Parse and is passed no lattice
+cmd/ratchet/speed.go:stageInput	unreachable: holds the stream and lattice narrowedLattice builds from the file's own lex.Lex; nothing gives it a Parse forest or a branching lattice
 cmd/ratchet/tdt.go:tdtKeys	unreachable: maps each corpus file's own plain lex, whole and once per class, with lex.Map; it is passed no lattice, and its per-token reading is termSets' (TestTDTAlignmentOnBranchingLattice)
 cmd/ratchet/tdt.go:termSets	cmd/ratchet:TestTDTAlignmentOnBranchingLattice
-cmd/ratchet/verdicts.go:chartInputs	unreachable(linear-parse): the verdict stage counts a whole file's own tokens and recognizes forest.Narrow's linear lattice, as Parse does
+cmd/ratchet/verdicts.go:chartInputs	unreachable: counts the tokens of, and recognizes forest.Narrow of, the stream it lexes itself with lex.Lex; the forest.Parse verdict beside them reads no tokens or spans
 cst/cst.go:NewCST	cst:TestSPPFViewOnBranchingLattice
 cst/sppf.go:SPPF.branchSpan	cst:TestSPPFViewOnBranchingLattice
 cst/sppf.go:SPPFNode.Span	cst:TestSPPFViewOnBranchingLattice
@@ -52,19 +54,22 @@ forest/facts.go:subjectFacts.text	forest:TestSubjectFactsBranchingLattice
 forest/facts.go:subjectFacts.walk	forest:TestSubjectFactsBranchingLattice
 forest/facts.go:subjectSites	forest:TestSubjectFactsPositionsAfterUnequalBranch
 forest/forest.go:ChartRefusal	forest:TestChartRefusalBranchingLattice
-forest/forest.go:ParseWith	unreachable(linear-parse): Parse's entry, which lexes the whole file and builds its linear lattice (builtStreamAs)
-forest/forest.go:builtStream	unreachable(linear-parse): Parse's own lex of the whole file into the linear lattice; a branching one is built elsewhere and parsed by parseBranches
-forest/forest.go:builtStreamAs	unreachable(linear-parse): Parse's own lex of the whole file into the linear lattice; a branching one is built elsewhere and parsed by parseBranches
+forest/forest.go:ParseWithOptions	forest:TestBranchNodesOwnTheirEndByte
+forest/forest.go:builtFrom	unreachable: recognizes and builds the linear lattice of one stream: Parse's, or with the branching option on a file's with no branch point, which lex.Chart lexes in plain mode (lex:TestChartLatticeOptionOnNoPointsIsLinear); a branching lattice goes to parseBranches
+forest/forest.go:builtStream	unreachable: lexes the file itself (builtStreamAs) into one stream's linear lattice; its callers, the forest-equality differential, pass it source, never a lattice, and ParseWithOptions parses a branching lattice with parseBranches instead
+forest/forest.go:builtStreamAs	unreachable: lexes the file itself with lex.Lex or LexDecoded into one stream's linear lattice; its callers pass it source, never a lattice, and a branching lattice is parsed only by parseBranches
 forest/forest.go:diedAt	forest:TestChartRefusalAllBranchesDieBytePosition
-forest/forest.go:parseStream	unreachable(linear-parse): Parse's own lex of the whole file into the linear lattice; a branching one is built elsewhere and parsed by parseBranches
-forest/forest.go:parseStreamAs	unreachable(linear-parse): Parse's own lex of the whole file into the linear lattice; a branching one is built elsewhere and parsed by parseBranches
+forest/forest.go:parseFrom	unreachable: parses the linear lattice of one stream: Parse's, or with the branching option on a file's with no branch point, which lex.Chart lexes in plain mode (lex:TestChartLatticeOptionOnNoPointsIsLinear); a branching lattice goes to parseBranches
+forest/forest.go:parseStream	unreachable: parseStreamAs over source, which lexes the file itself into one stream's linear lattice; it is passed no lattice
+forest/forest.go:parseStreamAs	unreachable: lexes the file itself (builtStreamAs) into one stream's linear lattice; ParseWith with the option off and SubjectFacts pass it source, never a lattice, and a branching lattice is parsed only by parseBranches
+forest/forest.go:resolved	unreachable: resolves the forest of the linear lattice of one stream: Parse's, or with the branching option on a file's with no branch point, which lex.Chart lexes in plain mode (lex:TestChartLatticeOptionOnNoPointsIsLinear); a branching lattice goes to parseBranches
 forest/resolve.go:LibraryOperators	unreachable: the ratchet's stage key and the V1 reference over a whole file's linear forest; Parse narrows before recognition instead (narrowLattice, edge by edge)
 forest/resolve.go:Narrow	forest:TestNarrowBranchingLattice
 forest/resolve.go:Resolve	forest:TestResolveBranchingLattice
 forest/resolve.go:StatementEnd	unreachable: the ratchet's scope key lexes the whole file with lex.Lex to find a statement's end; it is passed no lattice
 forest/resolve.go:deadPlugins	unreachable: read only by libraryOperators, over a whole file's own stream
 forest/resolve.go:libraryOperators	unreachable: the ratchet's stage key and the V1 reference over a whole file's linear forest; Parse narrows before recognition instead (narrowLattice, edge by edge)
-forest/resolve.go:narrow	unreachable(linear-parse): Parse's narrowing of the whole file's linear lattice; parseBranches narrows a branching one by narrowLattice (TestNarrowBranchingLattice)
+forest/resolve.go:narrow	unreachable: narrows one stream's linear lattice (builtFrom); parseBranches narrows a branching one by narrowLattice (TestNarrowBranchingLattice)
 forest/resolve.go:newResolver	forest:TestResolveBranchingLattice
 forest/resolve.go:resolve	forest:TestResolveBranchingLattice
 forest/resolve.go:resolver	forest:TestResolveBranchDeclarationDoesNotLeak
@@ -83,6 +88,11 @@ forest/resolve.go:resolver.text	forest:TestResolveBranchingLattice
 forest/resolve.go:resolver.xterm	forest:TestResolveBranchingLattice
 grammar/derivation.go:parseDerivation	unreachable: takes len of a precedence level's Tokens, the level's terminal names, not a stream's
 grammar/generate_core.go:deriveCORE	unreachable: ranges over a precedence level's Tokens, the level's terminal names, not a stream's
+lex/branching.go:Chart	lex:TestChartLatticeHoldsPerlSegmentation
+lex/branching.go:Path	lex:TestChartLatticeHoldsPerlSegmentation
+lex/branching.go:branchedChart	lex:TestChartLatticeHoldsPerlSegmentation
+lex/branching.go:diverges	lex:TestChartLatticeOptionOnNoPointsIsLinear
+lex/branching.go:linearChart	unreachable: the chart of one stream as Linear's lattice: with the option off's, or with the branching option on a file's with no branch point, which lex.Chart lexes in plain mode (lex:TestChartLatticeOptionOnNoPointsIsLinear); a branching lattice goes to parseBranches; branchedChart builds a branching one
 lex/lattice.go:Linear	unreachable: the linear lattice of one stream; BranchLattice builds a branching one from each reading's own stream (TestBranchLatticeHoldsEachReading)
 lex/lex.go:Lex	unreachable: lexes a whole file into its plain lex; a branch's own tokens are mapped by Map (TestLexMapNeighbourClassesPerBranch)
 lex/lex.go:LexDecoded	unreachable: lexes a whole decoded file into its plain lex; a branch's own tokens are mapped by Map (TestLexMapNeighbourClassesPerBranch)
@@ -99,16 +109,16 @@ lex/stream.go:Stream.Text	lex:TestLexMapNeighbourClassesPerBranch
 lex/stream.go:Stream.after	lex:TestLexMapNeighbourClassesPerBranch
 lex/stream.go:Stream.all	lex:TestLexMapNeighbourClassesPerBranch
 lex/stream.go:Stream.change	lex:TestLexMapNeighbourClassesPerBranch
-load/begin.go:File	unreachable(linear-parse): the loader lexes a module with lex.Lex and parses it with forest.Parse, on the linear lattice
-load/begin.go:File.statements	unreachable(linear-parse): reads forest.Parse's forest of a module, built on the linear lattice, by token index
-load/begin.go:buildAs	unreachable(linear-parse): the loader lexes a module with lex.Lex and parses it with forest.Parse, on the linear lattice
-load/begin.go:forestReader.listAssigned	unreachable(linear-parse): reads forest.Parse's forest of a module, built on the linear lattice, by token index
-load/forest.go:forestReader	unreachable(linear-parse): reads forest.Parse's forest of a module, built on the linear lattice, by token index
-load/forest.go:forestReader.layout	unreachable(linear-parse): reads forest.Parse's forest of a module, built on the linear lattice, by token index
-load/forest.go:forestReader.text	unreachable(linear-parse): reads forest.Parse's forest of a module, built on the linear lattice, by token index
-load/forest.go:forestReader.tok	unreachable(linear-parse): reads forest.Parse's forest of a module, built on the linear lattice, by token index
-load/forest.go:readForest	unreachable(linear-parse): reads forest.Parse's forest of a module, built on the linear lattice, by token index
-load/hints.go:closer	unreachable(linear-parse): reads forest.Parse's forest of a module, built on the linear lattice, by token index
+load/begin.go:File	unreachable(linear-parse): the loader lexes a module itself with lex.Lex and builds lex.Linear (or forest.Narrow) of that one stream, not through forest.Parse
+load/begin.go:File.statements	unreachable(linear-parse): the loader lexes a module itself with lex.Lex and builds lex.Linear (or forest.Narrow) of that one stream, not through forest.Parse, and reads that forest by token index
+load/begin.go:buildAs	unreachable(linear-parse): the loader lexes a module itself with lex.Lex and builds lex.Linear (or forest.Narrow) of that one stream, not through forest.Parse
+load/begin.go:forestReader.listAssigned	unreachable(linear-parse): the loader lexes a module itself with lex.Lex and builds lex.Linear (or forest.Narrow) of that one stream, not through forest.Parse, and reads that forest by token index
+load/forest.go:forestReader	unreachable(linear-parse): the loader lexes a module itself with lex.Lex and builds lex.Linear (or forest.Narrow) of that one stream, not through forest.Parse, and reads that forest by token index
+load/forest.go:forestReader.layout	unreachable(linear-parse): the loader lexes a module itself with lex.Lex and builds lex.Linear (or forest.Narrow) of that one stream, not through forest.Parse, and reads that forest by token index
+load/forest.go:forestReader.text	unreachable(linear-parse): the loader lexes a module itself with lex.Lex and builds lex.Linear (or forest.Narrow) of that one stream, not through forest.Parse, and reads that forest by token index
+load/forest.go:forestReader.tok	unreachable(linear-parse): the loader lexes a module itself with lex.Lex and builds lex.Linear (or forest.Narrow) of that one stream, not through forest.Parse, and reads that forest by token index
+load/forest.go:readForest	unreachable(linear-parse): the loader lexes a module itself with lex.Lex and builds lex.Linear (or forest.Narrow) of that one stream, not through forest.Parse, and reads that forest by token index
+load/hints.go:closer	unreachable(linear-parse): the loader lexes a module itself with lex.Lex and builds lex.Linear (or forest.Narrow) of that one stream, not through forest.Parse, and reads that forest by token index
 offline/census/main.go:run	.:TestBranchLatticeHoldsEachReading
 precedence.go:builtForest	unreachable: the precedence referee's sentences are bison's, one token sequence each, lexed whole; nothing forks them
 precedence.go:referee.lattice	unreachable: the precedence referee's sentences are bison's, one token sequence each, lexed whole; nothing forks them

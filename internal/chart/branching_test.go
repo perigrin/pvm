@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/forest"
+	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/lexer"
@@ -703,41 +704,19 @@ func TestLinearReadersListedStaleEntryFails(t *testing.T) {
 	}
 }
 
-// callsParseBranches is whether f calls forest's parseBranches, which no code but forest's tests calls while
-// forest.Parse lexes linearly.
-func callsParseBranches(f *ast.File) bool {
-	found := false
-	ast.Inspect(f, func(n ast.Node) bool {
-		if c, ok := n.(*ast.CallExpr); ok {
-			if id, ok := c.Fun.(*ast.Ident); ok && id.Name == "parseBranches" {
-				found = true
-			}
-		}
-		return !found
-	})
-	return found
-}
+// branchFixture is a file with a branch point: `/` after `Foo::foo` reads as a division or opens a match, which lex
+// the rest of the line differently (forest's TestBranchNodesOwnTheirEndByte).
+const branchFixture = "$x = Foo::foo / 25 ; # /;\n1;\n"
 
-// parseBranching is whether a non-test file of forest calls parseBranches, so Parse can parse a branching lattice.
-func parseBranching(t *testing.T) bool {
+// parsesBranching is whether parse, given branchFixture, gives a forest over a branching lattice (Forest.Joins set).
+func parsesBranching(t *testing.T, parse func(tab *grammar.Tables, src []byte) *forest.Forest) bool {
 	t.Helper()
-	paths, err := filepath.Glob("forest/*.go")
-	if err != nil || len(paths) == 0 {
-		t.Fatalf("forest's files: %v, %v", paths, err)
+	tab, err := recognize.Embedded()
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, p := range paths {
-		if strings.HasSuffix(p, "_test.go") {
-			continue
-		}
-		f, err := parser.ParseFile(token.NewFileSet(), p, nil, parser.SkipObjectResolution)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if callsParseBranches(f) {
-			return true
-		}
-	}
-	return false
+	f := parse(tab, []byte(branchFixture))
+	return f != nil && f.Joins != nil
 }
 
 // linearParseStale is every line of list whose reason holds only while forest.Parse lexes linearly, where it no
@@ -746,37 +725,33 @@ func linearParseStale(list []linearReader, branching bool) []error {
 	var errs []error
 	for _, l := range list {
 		if branching && strings.HasPrefix(l.pin, linearParse) {
-			errs = append(errs, fmt.Errorf("%s: %q, but forest calls parseBranches outside its tests: pin it or give another reason", l.reader, l.pin))
+			errs = append(errs, fmt.Errorf("%s: %q, but forest.Parse parses a branch point branching: pin it or give another reason", l.reader, l.pin))
 		}
 	}
 	return errs
 }
 
 // TestLinearParseReasonsWhileParseLinear: a reader linear-readers.txt calls unreachable only because forest.Parse
-// lexes linearly fails the list once anything in forest outside its tests calls parseBranches, the branching
-// lattice's parse, so the branching option cannot land with those reasons still standing.
+// lexes linearly fails the list once forest.Parse, with its default options, parses a file with a branch point over a
+// branching lattice, so Parse cannot start branching with those reasons still standing. The probe is held to tell:
+// ParseWithOptions with the branching option on parses the same file branching.
 func TestLinearParseReasonsWhileParseLinear(t *testing.T) {
 	list := readLinearReaders(t)
-	tagged, b := len(linearParseStale(list, true)), parseBranching(t)
+	if !parsesBranching(t, func(tab *grammar.Tables, src []byte) *forest.Forest {
+		f, _ := forest.ParseWithOptions(tab, recognize.New(tab, recognize.Options{}), src, forest.Scope{}, forest.Options{Branching: true})
+		return f
+	}) {
+		t.Fatalf("%q does not parse branching with the branching option on: the probe cannot tell Parse branching", branchFixture)
+	}
+	tagged := len(linearParseStale(list, true))
+	b := parsesBranching(t, func(tab *grammar.Tables, src []byte) *forest.Forest {
+		f, _ := forest.Parse(tab, src, forest.Scope{})
+		return f
+	})
 	if tagged == 0 && !b {
 		t.Fatalf("no %q line in %s while Parse is linear: the guard guards nothing", linearParse, linearReadersFile)
 	}
-	for _, c := range []struct {
-		src  string
-		want bool
-	}{
-		{"package forest\nfunc Parse() { parseBranches(nil) }\n", true},
-		{"package forest\nfunc parseBranches(x any) {}\n", false},
-	} {
-		f, err := parser.ParseFile(token.NewFileSet(), "p.go", c.src, parser.SkipObjectResolution)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := callsParseBranches(f); got != c.want {
-			t.Errorf("%q calls parseBranches: %v, want %v", c.src, got, c.want)
-		}
-	}
-	t.Logf("%d linear-parse reasons; forest calls parseBranches outside its tests: %v", tagged, b)
+	t.Logf("%d linear-parse reasons; forest.Parse parses %q branching: %v", tagged, branchFixture, b)
 	for _, e := range linearParseStale(list, b) {
 		t.Error(e)
 	}
