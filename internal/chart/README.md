@@ -807,7 +807,7 @@ strict` would load `strict.pm`, whose subs perl does not define at
 start-up); so `utf8::encode $x` is a call, and `utf8::nosuch` and
 `strict::bits` no subs. A pragma the loader models rather than reads (a
 quiet pragma such as `strict`, `warnings` or `overload`, and `constant`,
-`experimental` and `subs`) is in perl's own `@INC`, which the loader may not
+`experimental`, `subs` and `if`) is in perl's own `@INC`, which the loader may not
 search, so its first `use` records the subs perl 5.42.0 defines when it
 loads it, its own and those of the modules it loads (`pragmaSubs`, measured
 the same way): on 5.42.0, `use overload; BEGIN { overload::constant qr =>

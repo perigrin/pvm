@@ -333,13 +333,16 @@ func TestLoaderGapSurvivesRefusal(t *testing.T) {
 // 65 is the first row's call. On 5.42.0 `perl -c` accepts `use overload; BEGIN { overload::constant qr => sub {...} }`
 // and `use warnings; my $x = warnings::enabled "void";`, and refuses each without its use. constant, experimental and
 // subs, which the loader models without reading, load warnings too: `use constant X => 1; warnings::warnif "a", "b";`
-// and `use experimental "signatures"; warnings::warnif "a", "b";` compile. strict:: holds no sub at start-up:
+// and `use experimental "signatures"; warnings::warnif "a", "b";` compile; so do `use if 1, strict => (); if::work 1,
+// 2;` and `use if 0, X => (); strict::bits 1, 2;`, as if.pm defines if::work and loads strict. strict:: holds no sub at start-up:
 // `strict::bits 1, 2;` is a syntax error, and compiles after `use strict; no strict "vars";`.
 func TestResolveQuietPragmaSubsRecorded(t *testing.T) {
 	settledVerdicts(t, settleDir(t), map[string]bool{
 		`use constant X => 1; warnings::warnif "a", "b";`:           true,
 		`use experimental "signatures"; warnings::warnif "a", "b";`: true,
-		`strict::bits 1, 2;`: false,
+		`strict::bits 1, 2;`:                                             false,
+		`use if 1, strict => (); if::work 1, 2;`:                         true,
+		`use if 0, X => (); strict::bits 1, 2;`:                          true,
 		`use strict; no strict "vars"; strict::bits 1, 2;`:               true,
 		"use overload; BEGIN { overload::constant qr => sub { $_[1] } }": true,
 		"BEGIN { overload::constant qr => sub { $_[1] } }":               false,

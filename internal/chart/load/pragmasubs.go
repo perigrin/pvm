@@ -3,7 +3,7 @@
 
 package load
 
-// pragmaSubs are, per pragma P the loader models (the quiet pragmas, constant, experimental and subs), the subs perl
+// pragmaSubs are, per pragma P the loader models (the quiet pragmas, constant, experimental, subs and if), the subs perl
 // 5.42.0 defines when it loads P, its own and those of every module P loads in turn, by qualified name with prototype
 // ("" for none) (perigrin: "Record them, follow perl (Recommended)"). Measured on perl 5.42.0 as the subs defined
 // after `perl -e 'require "P.pm"; do "walk.pl"'` and not after `perl walk.pl`, walk.pl walking every stash from main::
@@ -173,6 +173,16 @@ var pragmaSubs = map[string]map[string]string{
 		"feature::unimport":               ``,
 		"feature::unknown_feature":        ``,
 		"feature::unknown_feature_bundle": ``,
+	},
+	"if": {
+		"if::import":                ``,
+		"if::unimport":              ``,
+		"if::work":                  ``,
+		"strict::all_bits":          `()`,
+		"strict::all_explicit_bits": `()`,
+		"strict::bits":              ``,
+		"strict::import":            ``,
+		"strict::unimport":          ``,
 	},
 	"integer": {
 		"integer::import":   ``,
