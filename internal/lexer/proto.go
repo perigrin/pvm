@@ -614,6 +614,7 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 		l.subs = map[string]bool{}
 	}
 	declare := func(name string) {
+		l.ownDecls()
 		if l.constSubs == nil {
 			l.constSubs = map[string]bool{}
 		}
@@ -666,6 +667,7 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 			}
 			l.constLexical = decl == "my" || decl == "state"
 			if !l.constLexical {
+				l.ownDecls()
 				l.subs[l.qualify(text)] = false
 			}
 			l.constState, l.constKey = constSawName, text

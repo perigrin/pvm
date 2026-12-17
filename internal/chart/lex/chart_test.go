@@ -1,0 +1,252 @@
+// ABOUTME: Tests the chart's lattice behind its branching option: off it is Linear's, on it holds perl's segmentation.
+// ABOUTME: A file with no branch point lexes in plain mode, and two readings ending a token at two bytes end on two nodes.
+
+package lex_test
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"tamarou.com/pvm/internal/chart"
+	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/lex"
+	"tamarou.com/pvm/internal/chart/recognize"
+	"tamarou.com/pvm/internal/lexer"
+)
+
+func embedded(t *testing.T) *grammar.Tables {
+	t.Helper()
+	tab, err := recognize.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tab
+}
+
+// corpus is every census corpus file's bytes, by corpus and name.
+func corpus(t *testing.T) map[string]map[string][]byte {
+	t.Helper()
+	cs, err := chart.BranchCorpora()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]map[string][]byte{}
+	for _, c := range cs {
+		out[c.Name] = map[string][]byte{}
+		for _, f := range c.Files {
+			b, err := os.ReadFile(filepath.Join(c.Root, f))
+			if err != nil {
+				t.Fatal(err)
+			}
+			out[c.Name][f] = b
+		}
+	}
+	return out
+}
+
+// censusPoint is a points/ line: the point's file and byte, and perl 5.42.0's reading's segmentation as the census
+// rendered it, "" where perl's reading is unknown.
+type censusPoint struct {
+	file string
+	at   int
+	perl string
+}
+
+// censusPoints are points/<corpus>.txt's points.
+func censusPoints(t *testing.T, corpus string) []censusPoint {
+	t.Helper()
+	f, err := os.Open(filepath.Join("..", "testdata", "branching", "points", corpus+".txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var out []censusPoint
+	sc := bufio.NewScanner(f)
+	sc.Buffer(nil, 1<<20)
+	col := map[string]int{}
+	for sc.Scan() {
+		fs := strings.Split(sc.Text(), "\t")
+		if strings.HasPrefix(fs[0], "#") {
+			fs[0] = strings.TrimPrefix(fs[0], "# "+corpus+": ")
+			for i, c := range fs {
+				col[c] = i
+			}
+			continue
+		}
+		at, err := strconv.Atoi(fs[col["byte"]])
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := censusPoint{file: fs[col["file"]], at: at}
+		if r := fs[col["perl"]]; r == "operator" || r == "term" || r == "block" {
+			p.perl = fs[col[r]]
+		}
+		out = append(out, p)
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// renders are the census's renders of the first n significant tokens after the word, for n from 0 to 5, then the
+// five with the census's mark for more: each token's kind and text, + where it opens or closes a block, > where a
+// term follows it.
+func renders(src []byte, after []lexer.Token) []string {
+	var parts []string
+	for _, t := range after {
+		if len(parts) == 6 {
+			break
+		}
+		tx := string(src[t.Start:t.End])
+		if len(tx) > 16 {
+			tx = tx[:16] + "..."
+		}
+		s := fmt.Sprintf("%s%q", t.Kind, tx)
+		if t.OpensBlock {
+			s += "+"
+		}
+		if t.TermFollows {
+			s += ">"
+		}
+		parts = append(parts, s)
+	}
+	out := []string{"(end)"}
+	for n := 1; n <= min(5, len(parts)); n++ {
+		out = append(out, strings.Join(parts[:n], " "))
+	}
+	if len(parts) > 5 {
+		out = append(out, strings.Join(parts[:5], " ")+" ...")
+	}
+	return out
+}
+
+// TestChartLatticeHoldsPerlSegmentation: with the branching option on, at every census point (points/) whose reading
+// perl 5.42.0 reported, some path of the chart's lattice has the word at the point's byte and lexes the tokens after
+// it as perl's reading does, the census's render of perl's column: its first five significant tokens, or as many as
+// the census took before the latest rejoin.
+func TestChartLatticeHoldsPerlSegmentation(t *testing.T) {
+	tab := embedded(t)
+	files := corpus(t)
+	checked := 0
+	for _, c := range []string{"t1", "perlgit", "chalk"} {
+		byFile := map[string][]censusPoint{}
+		for _, p := range censusPoints(t, c) {
+			if p.perl != "" {
+				byFile[p.file] = append(byFile[p.file], p)
+			}
+		}
+		for name, pts := range byFile {
+			src, ok := files[c][name]
+			if !ok {
+				t.Fatalf("%s %s: a census file the corpus lacks", c, name)
+			}
+			_, _, paths := lex.Chart(src, false, tab.Tokens, lex.Options{Branching: true})
+			for _, p := range pts {
+				checked++
+				var seen []string
+				found := false
+				for _, path := range paths {
+					s := path.Stream
+					k := slices.IndexFunc(s.Tokens, func(tk lex.Token) bool { return s.Raw[tk.Index].Start == p.at })
+					if k < 0 {
+						continue
+					}
+					var after []lexer.Token // the census renders raw tokens, heredoc bodies among them
+					for _, r := range s.Raw[s.Tokens[k].Index+1:] {
+						if !lexer.IsTrivia(r.Kind) {
+							after = append(after, r)
+						}
+					}
+					rs := renders(src, after)
+					if slices.Contains(rs, p.perl) {
+						found = true
+						break
+					}
+					seen = append(seen, rs[len(rs)-1])
+				}
+				if !found {
+					t.Errorf("%s %s byte %d: no path lexes perl's reading %s; the paths give %q", c, name, p.at, p.perl, seen)
+				}
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no census point with perl's reading: the check checked nothing")
+	}
+	t.Logf("%d census points hold perl's segmentation", checked)
+}
+
+// TestChartLatticeOptionOffIsLinear: with the option off the chart's lattice is Linear's of Lex's stream, edge for
+// edge, its raw tokens that stream's and that stream its one path, over every census corpus file.
+func TestChartLatticeOptionOffIsLinear(t *testing.T) {
+	tab := embedded(t)
+	n := 0
+	for _, files := range corpus(t) {
+		for name, src := range files {
+			n++
+			s, unmapped := lex.Lex(src, tab.Tokens)
+			l, raw, paths := lex.Chart(src, false, tab.Tokens, lex.Options{})
+			if !reflect.DeepEqual(l, lex.Linear(s)) || !reflect.DeepEqual(raw, s.Raw) || len(paths) != 1 ||
+				!reflect.DeepEqual(paths[0].Stream, s) || paths[0].Unmapped != unmapped {
+				t.Errorf("%s: with the option off the chart is not Lex's linear lattice", name)
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatal("no corpus file")
+	}
+}
+
+// TestChartLatticeOptionOnNoPointsIsLinear: with the option on, a file with no census point lexes in plain mode, its
+// lattice Linear's of Lex's stream edge for edge and its one path that stream, over every census corpus file the
+// census found no point in; and so do small files whose words' readings lex alike, while one whose readings differ
+// branches.
+func TestChartLatticeOptionOnNoPointsIsLinear(t *testing.T) {
+	tab := embedded(t)
+	linear := func(src []byte) bool {
+		s, _ := lex.Lex(src, tab.Tokens)
+		l, raw, paths := lex.Chart(src, false, tab.Tokens, lex.Options{Branching: true})
+		return reflect.DeepEqual(l, lex.Linear(s)) && reflect.DeepEqual(raw, s.Raw) && len(paths) == 1 && reflect.DeepEqual(paths[0].Stream, s)
+	}
+	for _, c := range []struct {
+		src  string
+		want bool
+	}{
+		{"foo;\nbar(1);\n", true},
+		{"print foo;\nmy $x = Foo::bar;\n", true},
+		{"$x = Foo::foo / 25 ; # /;\n", false},
+	} {
+		if got := linear([]byte(c.src)); got != c.want {
+			t.Errorf("%q: linear %v, want %v", c.src, got, c.want)
+		}
+	}
+	files := corpus(t)
+	n := 0
+	for _, c := range []string{"t1", "perlgit", "chalk"} {
+		pointed := map[string]bool{}
+		for _, p := range censusPoints(t, c) {
+			pointed[p.file] = true
+		}
+		for name, src := range files[c] {
+			if pointed[name] {
+				continue
+			}
+			n++
+			if !linear(src) {
+				t.Errorf("%s %s: no census point, but the lattice branches", c, name)
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatal("no corpus file without a point: the check checked nothing")
+	}
+	t.Logf("%d files without a point lex in plain mode", n)
+}

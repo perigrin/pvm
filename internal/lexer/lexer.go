@@ -265,10 +265,16 @@ func TokenizeTyped(src []byte) []Token {
 // (`no utf8; my $é = 42; print $é;` in UTF-16 prints 42). A `use bytes` does turn it off, to the end of its block,
 // unless `use utf8` is in force (`use bytes; my $é` dies on 5.42.0). Tokenize and TokenizeTyped are as they were.
 func TokenizeUTF8(src []byte) []Token {
-	l := StartState().l
-	l.utf8Pragma, l.utf8Always = true, true
+	l := StartStateUTF8().l
 	l.src = src
 	return tokenize(&l)
+}
+
+// StartStateUTF8 is TokenizeUTF8's state at byte 0.
+func StartStateUTF8() State {
+	s := StartState()
+	s.l.utf8Pragma, s.l.utf8Always = true, true
+	return s
 }
 
 func tokenize(l *lexer) []Token {
@@ -480,6 +486,8 @@ type lexer struct {
 	// qualify), each true where its prototype is empty; read by
 	// wordTakesTerm.
 	subs map[string]bool
+	// declsShared is set where OnDemand's forks share subs and constSubs, which a write then copies (ownDecls).
+	declsShared bool
 	// packages are the `package NAME` declarations in force, innermost
 	// last, each with the bracket depth its scope ends below.
 	packages   []lexSub
