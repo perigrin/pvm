@@ -18,7 +18,8 @@ import (
 // settleModules are the modules the tests below load: Try's and NoTry's import turn feature try on and off, St's
 // state on and Isa's isa on; Quiet's sets nothing; Comp's passes a computed list, which the loader cannot tag;
 // M defines sub Foo::Bar; T3 defines main::foo and T4 Bar::foo; h.pl defines helper in the package requiring it,
-// and o.pl defines Other::helper.
+// o.pl defines Other::helper, m.pl main::mhelper under an explicit package main, and NoPkg.pm nopkgx in the package
+// using it.
 var settleModules = map[string]string{
 	"Try.pm":   "package Try;\nsub import { require feature; feature->import(\"try\") }\n1;\n",
 	"NoTry.pm": "package NoTry;\nsub import { require feature; feature->unimport(\"try\") }\n1;\n",
@@ -32,6 +33,8 @@ var settleModules = map[string]string{
 	"Ex.pm":    "package Ex;\nuse Exporter 'import';\nour @EXPORT = qw(foo);\nsub foo {}\n1;\n",
 	"h.pl":     "sub helper {}\n1;\n",
 	"o.pl":     "package Other;\nsub helper {}\n1;\n",
+	"m.pl":     "package main;\nsub mhelper {}\n1;\n",
+	"NoPkg.pm": "sub nopkgx {}\n1;\n",
 }
 
 // settleDir is a directory holding settleModules.
@@ -246,10 +249,18 @@ func TestResolveEarlierFileSamePackage(t *testing.T) {
 // TestResolveEarlierFileOtherPackageDoesNotCount: a sub a file compiled earlier defines in another package is not
 // the site's. On 5.42.0, with o.pl defining Other::helper, `BEGIN { require "./o.pl" } helper 1, 2;` is a syntax
 // error, and `Other::helper 1, 2;` after it compiles.
+// An explicit `package main` is main's: with m.pl holding one, `package Foo; BEGIN { require "./m.pl" } mhelper 1, 2;`
+// is a syntax error and `... main::mhelper 1, 2;` compiles. A used module's sub under no package statement is the
+// using package's: `package Foo; use NoPkg; nopkgx 1, 2;` compiles and `package Foo; use NoPkg; package main; nopkgx
+// 1, 2;` does not.
 func TestResolveEarlierFileOtherPackageDoesNotCount(t *testing.T) {
 	settledVerdicts(t, settleDir(t), map[string]bool{
-		`BEGIN { require "./o.pl" } helper 1, 2;`:        false,
-		`BEGIN { require "./o.pl" } Other::helper 1, 2;`: true,
+		`BEGIN { require "./o.pl" } helper 1, 2;`:                     false,
+		`BEGIN { require "./o.pl" } Other::helper 1, 2;`:              true,
+		`package Foo; BEGIN { require "./m.pl" } mhelper 1, 2;`:       false,
+		`package Foo; BEGIN { require "./m.pl" } main::mhelper 1, 2;`: true,
+		`package Foo; use NoPkg; nopkgx 1, 2;`:                        true,
+		`package Foo; use NoPkg; package main; nopkgx 1, 2;`:          false,
 	})
 }
 
@@ -294,9 +305,16 @@ func TestResolveOpenPackageUnrecordedNameIsGap(t *testing.T) {
 // TestResolveQuietPragmaSubsRecorded: a quiet pragma's use defines the subs perl defines when it loads the pragma,
 // which the loader does not read (perigrin: "Record them, follow perl (Recommended)"); perl.git's re/overload.t line
 // 65 is the first row's call. On 5.42.0 `perl -c` accepts `use overload; BEGIN { overload::constant qr => sub {...} }`
-// and `use warnings; my $x = warnings::enabled "void";`, and refuses each without its use.
+// and `use warnings; my $x = warnings::enabled "void";`, and refuses each without its use. constant, experimental and
+// subs, which the loader models without reading, load warnings too: `use constant X => 1; warnings::warnif "a", "b";`
+// and `use experimental "signatures"; warnings::warnif "a", "b";` compile. strict:: holds no sub at start-up:
+// `strict::bits 1, 2;` is a syntax error, and compiles after `use strict; no strict "vars";`.
 func TestResolveQuietPragmaSubsRecorded(t *testing.T) {
 	settledVerdicts(t, settleDir(t), map[string]bool{
+		`use constant X => 1; warnings::warnif "a", "b";`:           true,
+		`use experimental "signatures"; warnings::warnif "a", "b";`: true,
+		`strict::bits 1, 2;`: false,
+		`use strict; no strict "vars"; strict::bits 1, 2;`:               true,
 		"use overload; BEGIN { overload::constant qr => sub { $_[1] } }": true,
 		"BEGIN { overload::constant qr => sub { $_[1] } }":               false,
 		`use warnings; my $x = warnings::enabled "void";`:                true,

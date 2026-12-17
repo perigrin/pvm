@@ -652,7 +652,8 @@ func (r *resolver) maybeWord(k int, set []int) bool {
 // subName keeps one of BAREWORD and PRIVATEREF for a sub's name at token k, as perl reads it: toke.c gives PRIVATEREF
 // only after my sub or state sub, or where a my or state sub of that name, or a lexical export, is in scope (perl
 // 5.45.0's -Dp shifts PRIVATEREF for both names of `my sub foo; sub foo {1}`, and BAREWORD for `our sub foo; sub foo
-// {1}`). Only under the loader's scope, which knows every lexical export.
+// {1}`; only the pinned debugging perl has -Dp, and 5.42.0 compiles each alike). Only under the loader's scope, which
+// knows every lexical export.
 func (r *resolver) subName(k int, set []int) {
 	if r.scope.Loaded == nil || !r.is(k-1, "sub") || !slices.Contains(set, r.g.privateref) || !slices.Contains(set, r.g.bareword) {
 		return

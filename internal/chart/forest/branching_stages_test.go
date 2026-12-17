@@ -520,3 +520,19 @@ func TestParseBranchesJoinsEachEdge(t *testing.T) {
 		}
 	}
 }
+
+// TestResolveBranchesCarryGaps: on a branching lattice each live branch's loader gaps reach the forest, once. With
+// every package open from byte 1 and nothing recorded, the qualified name Foo::foo read on the branch that keeps it a
+// division is a gap at byte 1.
+func TestResolveBranchesCarryGaps(t *testing.T) {
+	tab := committedTables(t)
+	const src = "sub baz ($) {}\n$x = Foo::foo / 25 ; baz $y; # /;\n$z = 1;\n"
+	l, raw, bs := forkedBranches(t, tab, src, strings.Index(src, "Foo::foo"), lexer.ReadOperator)
+	f, ref := parseBranches(tab, recognize.New(tab, recognize.Options{}), l, raw, bs, []byte(src), Scope{Loaded: &Loaded{Opened: 1}})
+	if f == nil {
+		t.Fatalf("%q refused: %+v", src, ref)
+	}
+	if want := []Gap{{Pos: 1, Name: "Foo::foo"}}; !slices.Equal(f.Gaps, want) {
+		t.Errorf("%q: gaps %+v, want %+v", src, f.Gaps, want)
+	}
+}

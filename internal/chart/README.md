@@ -409,7 +409,8 @@ The shared packed forest and everything after recognition.
   or a lexical export of it is in scope, and otherwise `BAREWORD` (perl
   5.45.0's `-Dp` shifts `PRIVATEREF` for both names of `my sub foo; sub foo
   {1}` and for `use builtin "trim"; sub trim {1}`, and `BAREWORD` for `our
-  sub foo; sub foo {1}`). A qualified name the loader has not recorded,
+  sub foo; sub foo {1}`; only that pinned debugging perl has `-Dp`, and
+  5.42.0 compiles each alike). A qualified name the loader has not recorded,
   read once every package is open, after the first load of a module from
   its `.tpm`, is a loader gap (`Forest.Gaps`) at the file's statement that
   led to that load, once per name. Under any other scope
@@ -659,9 +660,12 @@ each statement is one of three things.
   - `require MODULE`, which loads the module and imports nothing; `require
     'FILE'` and `do 'FILE.pl'`, which declare what the file defines: in the
     requiring package, where perl compiles the file, and a sub under the
-    file's own `package` statement in that package (on 5.42.0, `package Foo;
-    BEGIN { require "./h.pl" }` defines `Foo::helper`, and an `o.pl` under
-    `package Other` defines `Other::helper` alone). A `do`
+    file's own `package` statement in that package, `package main`
+    included (on 5.42.0, `package Foo; BEGIN { require "./h.pl" }` defines
+    `Foo::helper`, an `o.pl` under `package Other` defines `Other::helper`
+    alone, and an `m.pl` under `package main` `main::mhelper`). A module a
+    `use` loads is read the same way: a sub under no `package` statement is
+    the using package's. A `do`
     of any other file is a gap: perl runs it anew, and a missing one is no
     error (on 5.42.0, `BEGIN { do "No/Such.pm" } print 1;` compiles, where
     `require` fails with "Can't locate"). A `require` in a sub's body loads
@@ -794,14 +798,17 @@ open, each from the file's first byte with its prototype: `builtins.go`
 holds every `builtin::` function a qualified call reads, all but `import`,
 and `startup` every other (in `DynaLoader`, `Internals`, `PerlIO`,
 `PerlIO::Layer`, `Regexp`, `Tie::Hash::NamedCapture`, `UNIVERSAL`,
-`constant`, `mro`, `re`, `strict`, `utf8` and `version`), read from `perl
--e` by walking the stashes with `prototype()`; so `utf8::encode $x` is a
-call and `utf8::nosuch` no sub. A quiet pragma (`strict`, `warnings`,
-`overload` and the rest RD names) is in perl's own `@INC`, which the loader
-may not read, so its first `use` records the subs perl 5.42.0 defines when
-it loads it, its own and those of the modules it loads (`pragmaSubs`,
-measured the same way): on 5.42.0, `use overload; BEGIN { overload::constant
-qr => sub {...} }` compiles. A package a `.tpm` declares is open, and so is every
+`constant`, `mro`, `re`, `utf8` and `version`), read by walking the stashes
+with `prototype()` from a script that loads no module itself (a `no
+strict` would load `strict.pm`, whose subs perl does not define at
+start-up); so `utf8::encode $x` is a call, and `utf8::nosuch` and
+`strict::bits` no subs. A pragma the loader models rather than reads (a
+quiet pragma such as `strict`, `warnings` or `overload`, and `constant`,
+`experimental` and `subs`) is in perl's own `@INC`, which the loader may not
+search, so its first `use` records the subs perl 5.42.0 defines when it
+loads it, its own and those of the modules it loads (`pragmaSubs`, measured
+the same way): on 5.42.0, `use overload; BEGIN { overload::constant qr =>
+sub {...} }` and `use constant X => 1; warnings::warnif "a", "b";` compile. A package a `.tpm` declares is open, and so is every
 package once a module is loaded from its `.tpm`: `Result.Opened` is the end
 of the file's statement that led to the first such load, directly or
 through other modules.

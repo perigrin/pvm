@@ -51,6 +51,11 @@ type Facts struct {
 	untags tags
 }
 
+// requirer is the package Facts.Subs files a sub under no package statement in, standing for the package that loads
+// the file, where perl defines it: on 5.42.0, `package Foo; use NoPkg;` with NoPkg.pm holding `sub nopkgx {}` defines
+// Foo::nopkgx. No package can be named so.
+const requirer = "\x00"
+
 // subDef is a sub a module defines: its prototype in parentheses ("" for none), where known.
 type subDef struct {
 	proto string
@@ -212,7 +217,11 @@ func (s *session) definitions(facts *Facts, st *statements, sc, top *fileScope) 
 	}
 	var compiled []def
 	for _, sub := range st.subs {
-		compiled = append(compiled, def{sub.at, qualified("main", sub.name), subDef{sub.proto, true}})
+		name := qualified("main", sub.name)
+		if sub.deflt {
+			name = requirer + "::" + name[strings.LastIndex(name, "::")+2:]
+		}
+		compiled = append(compiled, def{sub.at, name, subDef{sub.proto, true}})
 	}
 	for _, ds := range [][]Decl{sc.decls, sc.defined} {
 		for _, d := range ds {
@@ -274,8 +283,11 @@ func (s *session) define(sc *fileScope, e *entry, u use, used bool) {
 		}
 		return
 	}
-	for _, name := range slices.Sorted(maps.Keys(e.facts.Subs)) {
-		d := e.facts.Subs[name]
+	for _, key := range slices.Sorted(maps.Keys(e.facts.Subs)) {
+		d, name := e.facts.Subs[key], key
+		if own, ok := strings.CutPrefix(key, requirer+"::"); ok {
+			name = qualified(u.pkg, own)
+		}
 		sc.defined = append(sc.defined, Decl{Name: name, Prototype: d.proto, PrototypeKnown: d.known, Module: u.module, Pos: u.end, Package: u.pkg})
 		if !d.known {
 			sc.unread = append(sc.unread, Unread{Module: u.module, Name: name, Pos: u.end, Package: u.pkg,
@@ -383,6 +395,16 @@ func (s *session) use(sc *fileScope, u use) {
 			return
 		}
 	}
+	if subs := pragmaSubs[u.module]; subs != nil && !s.pragmas[u.module] {
+		// perl finds a pragma the loader models in its own @INC, which the loader may not read, and defines its subs
+		// on the first load: on 5.42.0, `use overload; BEGIN { overload::constant qr => sub {} }` and `use constant
+		// X => 1; warnings::warnif "a", "b";` compile
+		s.pragmas[u.module] = true
+		for _, name := range slices.Sorted(maps.Keys(subs)) {
+			sc.defined = append(sc.defined, Decl{Name: name, Prototype: subs[name], PrototypeKnown: true, Module: u.module,
+				Pos: u.end, Package: u.pkg})
+		}
+	}
 	switch {
 	case u.module == "":
 		// use VERSION: from 5.39 it imports the builtin bundle.
@@ -433,15 +455,6 @@ func (s *session) use(sc *fileScope, u use) {
 			unread("", why)
 		} else {
 			sc.hints = append(sc.hints, h)
-		}
-	}
-	if subs := pragmaSubs[u.module]; subs != nil && !s.pragmas[u.module] {
-		// perl finds a quiet pragma in its own @INC, which the loader may not read, and defines its subs on the
-		// first load: on 5.42.0, `use overload; BEGIN { overload::constant qr => sub {} }` calls overload::constant
-		s.pragmas[u.module] = true
-		for _, name := range slices.Sorted(maps.Keys(subs)) {
-			sc.defined = append(sc.defined, Decl{Name: name, Prototype: subs[name], PrototypeKnown: true, Module: u.module,
-				Pos: u.end, Package: u.pkg})
 		}
 	}
 	e := s.locate(u)
