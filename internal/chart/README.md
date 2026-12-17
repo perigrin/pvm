@@ -907,6 +907,9 @@ words).
   for `CORE.tpm` and for a library's operators (`LibraryLevels`).
 - `bootstrap.go`: `FixedPoint`, which requires reading `CORE.tpm` with what
   it derives to yield the same facts.
+- `core_package.go`: `CORE`, the package `CORE.tpm` declares, read once per process
+  with the committed grammar: each builtin's typed signatures and each
+  operator, the one table a consumer types builtins and operators from.
 
 The reference is RD: the differential holds `tpm`'s facts to
 RD's `readDeclaration`, with the reviewed differences in
