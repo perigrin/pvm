@@ -41,11 +41,6 @@ func (a *analysis) lookupVar(sigil, name string) types.Type {
 	return fallback
 }
 
-// derefTypes is what a dereference yields: `@$r` and `$r->@*` the whole
-// array, `%$r` and `$r->%*` the whole hash, and `$#$r` and `$#{$r}` the
-// last index, an Int. Any other dereference, `$$r` included, is not typed.
-var derefTypes = map[string]types.Type{"@": types.Array, "%": types.Hash, "$#": types.Int}
-
 // index types an element read, and
 // the check on its index. A literal index a guard has narrowed, `$arr[0]`
 // after `ref $arr[0]`, reads the guard's shadow (flow.go's guardVarName and
@@ -206,18 +201,6 @@ func containerName(base lower.Node, arrow bool, aggSigil string) string {
 // a container nothing was recorded for is a Scalar, not a guess.
 func (a *analysis) element(name string) types.Type {
 	return oneElement(a.elemOf(name))
-}
-
-// oneElement is one element of a container whose elements are elem.
-func oneElement(elem types.Type) types.Type {
-	if elem == types.Unknown {
-		return types.Scalar
-	}
-	// An element is one value: an element of a List is not a List.
-	if narrowed, ok := types.NarrowByContext(elem, types.ScalarCtx); ok {
-		return narrowed
-	}
-	return elem
 }
 
 // elemOf is the element type recorded for name, Unknown if none.
