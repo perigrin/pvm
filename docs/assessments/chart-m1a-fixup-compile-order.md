@@ -1,20 +1,23 @@
 # Assessment minute: M1a amendment, branch points decided in compile order
 
 - **Subject:** `docs/plans/2026-12-21-chart-m1a-fixup-compile-order-amendment.md`, amending `docs/plans/2026-12-06-chart-m1a-declarations-design.md` (accepted at `64420d21`).
-- **Revisions assessed:** round 1, revision 1 (`062b495d`, blob `e5768bf1`, on pu at `bd77cb2c`); round 2, revision 2 (`dc7dee82`, blob `fceb423f`); round 3, revision 3 (`8cd4bd97`, blob `287e27dc`).
+- **Revisions assessed:** round 1, revision 1 (`062b495d`, blob `e5768bf1`, on pu at `bd77cb2c`); round 2, revision 2 (`dc7dee82`, blob `fceb423f`); round 3, revision 3 (`8cd4bd97`, blob `287e27dc`); round 4, revision 4 (`373d30ea`, blob `b845be1f`).
 - **Date:** 2026-12-21.
 - **Session:** crochet:assess (discernment). perigrin asked for it: "Run the assess". The rulings behind the subject are in `docs/assessments/chart-precedence-v2/rulings.md`.
 - **Author and drafter:** the bed5 worker drafted the subject from its scoping report. The orchestrator committed it, made revision 2, and drafts this minute. The orchestrator raises no finding; participants confirm the minute.
 - **Participants, round 1:** D (direction), A (architecture and rulings), L (loader codebase), P (perl 5.42.0 semantics). All are fresh subagents. Reports are in `docs/assessments/chart-m1a-fixup-compile-order/` as `r1-D.md`, `r1-A.md`, `r1-L.md` and `r1-P.md`.
 - **Participants, round 2:** D, A, L and P resumed, plus F, a fresh reader that did not read the minute or the round-1 reports before writing. Reports are `r2-D.md`, `r2-A.md`, `r2-L.md`, `r2-P.md` and `r2-F.md`.
 - **Participants, round 3:** D, A, L, P and F resumed, plus G, a fresh reader that did not read the minute or earlier reports before writing. Reports are `r3-D.md`, `r3-A.md`, `r3-L.md`, `r3-P.md`, `r3-F.md` and `r3-G.md`.
+- **Participants, round 4:** D, A, L, P, F and G resumed, plus H, a fresh reader that did not read the minute or earlier reports before writing. Reports are `r4-D.md`, `r4-A.md`, `r4-L.md`, `r4-P.md`, `r4-F.md`, `r4-G.md` and `r4-H.md`.
 - **Models:** every participant ran on opus. The more capable model was not used, because perigrin asked to lower its usage.
 - **Verdicts, round 1:** D modify, A modify, L modify, P modify.
 - **Verdicts, round 2:** D modify, A modify, L modify, P modify, F modify.
 - **Verdicts, round 3:** L accept; D, A, P, F and G modify.
+- **Verdicts, round 4:** D, L, P, F, G and H accept; A modify.
 - **Outcome of round 1:** no fixed point. The earliest possible fixed point is round 2. The bound is 8 rounds.
 - **Outcome of round 2:** no fixed point. Every round-1 blocking finding is released by its raiser; revision 2's new text raised new blocking findings. The next round is 3. The bound is 8 rounds.
 - **Outcome of round 3:** no fixed point. Every round-2 blocking finding is released except A-N1, which A keeps. The next round is 4. The bound is 8 rounds.
+- **Outcome of round 4:** no fixed point. Every round-3 blocking finding is released except A-N6, which A keeps for bullet 1's second sentence only. No new blocking finding; no promotion. The next round is 5. The bound is 8 rounds.
 
 Round 1 raised 5 blocking findings (D 1, A 2, L 1, P 1) and 23 residual findings (D 6, A 7, L 7, P 3). The blocking findings fall into two groups:
 - what the amendment replaces (D1, A1, A2);
@@ -64,6 +67,12 @@ Revision 4 answers round 3's blocking findings and nothing else:
 - §8's fourth bullet states an order of issues: the fix-up lands before `forest.Parse` decides by default;
 - bullet 2's gap sits "at its source, where `2026-12-14-chart-compile-time-state-amendment.md` places it";
 - bullet 1 says perl's parse is among the readings the lexer emits, and the fix-up keeps perl's reading wherever the loader has read what perl compiled before the point.
+
+Round 4: D released D-N4 and its promoted F4; A released A-N1, A-N5 and its promoted F4; P released P-N5; F released F-N1; G released G1. L closed L-N6 and L-N7. A keeps A-N6 for bullet 1's second sentence only: "wherever the loader has read what perl compiled before the point" still claims perl's reading in two of §3's exceptions, a heredoc body and the no-forest gap. A's proposed answer is to add an exception pointing at §3. G judged bullet 1 consistent with §3; A holds A-N6, and only A releases it. H, the fresh reader, raised no blocking finding and confirmed by perl 5.42.0 probe the heredoc limit and the fourth listed difference, and from `bed5-cmp.tsv` the 264 points (275 rows, 11 not reached by perl).
+
+## Between rounds 4 and 5
+
+Revision 5 answers A-N6 and nothing else: bullet 1's second sentence adds "except where `2026-12-21-chart-m1a-fixup-compile-order-amendment.md` §3 says it does not". It names the file rather than "§3" because once applied the text sits in M1a, which has its own §3 (D-N5).
 
 ## Ledger
 
@@ -116,18 +125,24 @@ Revision 4 answers round 3's blocking findings and nothing else:
 | F2 | F | 2 | blocking | §5 bullet 4, §8 | as D-N1 and D-N2 | r2-F.md | released round 3 | 2 |
 | F3 | F | 2 | blocking | §3 | "the consumer API never exposed them" is false: the SPPF shows every branch through `Node` (`TestSPPFViewOnBranchingLattice`) | r2-F.md | released round 3 | 2 |
 | F4 | F | 2 | residual | §5 row C | "only the decided path is parsed" overstates: the plain path is parsed first | r2-F.md | open | 2 |
-| D-N4 | D | 3 | blocking | §5 §8 bullet 4 | "decides each point before any forest stage reads the stream" contradicts §2 and the no-forest gap; F4 promoted | r3-D.md | answered in rev 4, open | 3 |
-| A-N1 | A | 2 | blocking | §5 bullet 2 | kept in round 3: "the `use`, or the `BEGIN` block" omits `no`, `class`, start-up reads and calls perl makes | r3-A.md | answered in rev 4, open | 3 |
-| A-N5 | A | 3 | blocking | §5 §8 bullet 4, row C | as D-N4, and row C's "only the decided path is parsed"; F4 promoted | r3-A.md | answered in rev 4, open | 3 |
-| A-N6 | A | 3 | blocking | §5 bullet 1 | "Perl's parse is among the readings" false once one path is parsed; second sentence contradicts §3's heredoc exception | r3-A.md | answered in rev 4, open | 3 |
-| P-N5 | P | 3 | blocking | §5 §8 bullet 4 | as D-N4 | r3-P.md | answered in rev 4, open | 3 |
+| D-N4 | D | 3 | blocking | §5 §8 bullet 4 | "decides each point before any forest stage reads the stream" contradicts §2 and the no-forest gap; F4 promoted | r3-D.md | released round 4 | 3 |
+| A-N1 | A | 2 | blocking | §5 bullet 2 | kept in round 3: "the `use`, or the `BEGIN` block" omits `no`, `class`, start-up reads and calls perl makes | r3-A.md | released round 4 | 3 |
+| A-N5 | A | 3 | blocking | §5 §8 bullet 4, row C | as D-N4, and row C's "only the decided path is parsed"; F4 promoted | r3-A.md | released round 4 | 3 |
+| A-N6 | A | 3 | blocking | §5 bullet 1 | "Perl's parse is among the readings" false once one path is parsed; second sentence contradicts §3's heredoc exception | r3-A.md | kept round 4; answered in rev 5, open | 3 |
+| P-N5 | P | 3 | blocking | §5 §8 bullet 4 | as D-N4 | r3-P.md | released round 4 | 3 |
 | P-N6 | P | 3 | residual | §5 bullet 2 | a compile-time attribute handler is an implicit `use attributes`; whether the loader sees it is (c)'s | r3-P.md | open → (c) | 3 |
 | P-N7 | P | 3 | residual | §3 | the heredoc exception should clearly cover a point on the marker line | r3-P.md | open (wording) | 3 |
 | L-N5 | L | 3 | residual | §3 | the loader reads no code in a heredoc body and records nothing; predates the amendment | r3-L.md, `hb.pl` | open → new issue | 3 |
 | L-N6 | L | 3 | residual | §5 bullet 2 | class `:isa` and attribute handlers are gap sources the list does not name | r3-L.md | open (covered by A-N1's answer) | 3 |
 | L-N7 | L | 3 | residual | §5 §8 bullet 4 | the bullet is about issue order; as D-N4 | r3-L.md | open | 3 |
-| F-N1 | F | 3 | blocking | §5 §8 bullet 4 | as D-N4 | r3-F.md | answered in rev 4, open | 3 |
-| G1 | G | 3 | blocking | §5 §8 bullet 4, row C | as A-N5 | r3-G.md, `begin.go` `buildAs` | answered in rev 4, open | 3 |
+| F-N1 | F | 3 | blocking | §5 §8 bullet 4 | as D-N4 | r3-F.md | released round 4 | 3 |
+| G1 | G | 3 | blocking | §5 §8 bullet 4, row C | as A-N5 | r3-G.md, `begin.go` `buildAs` | released round 4 | 3 |
 | G2 | G | 3 | residual | M1a anti-goal, row A | ambiguous at unknowable sites; covered by "Build it as if Unread brings nothing" | r3-G.md | open (ledger) | 3 |
 | G3 | G | 3 | residual | — | a nested BEGIN before the point in the same statement needs a test | r3-G.md | open → (c) | 3 |
 | G4 | G | 3 | residual | M1a header | Amended-by says bullet "2", not its second sentence | r3-G.md | open (wording) | 3 |
+| A-N7 | A | 4 | residual | §5 bullet 1 | calls the lexer's output perl's "parse" where "segmentation" is meant | r4-A.md | open (wording) | 4 |
+| D-N5 | D | 4 | residual | §5 bullet 1 | relies on §3 for its exceptions; once applied, M1a has no such §3 | r4-D.md | answered in rev 5 with A-N6 | 4 |
+| D-N6 | D | 4 | residual | §5 bullet 4 | "the decided path" is loose for resolve, which reads the path decided so far | r4-D.md | open (wording) | 4 |
+| H1 | H | 4 | residual | §3 | the no-forest limit diverges from perl only outside package main | r4-H.md | open → ae4c | 4 |
+| H2 | H | 4 | residual | M1a header | as G4 | r4-H.md | open (wording) | 4 |
+| H3 | H | 4 | residual | §5 bullet 2 | no test yet that an XS sub with no `.tpm` gets its gap at the `use` | r4-H.md | open → (c) | 4 |
