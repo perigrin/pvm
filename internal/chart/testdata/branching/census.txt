@@ -10,6 +10,7 @@ construct t1 1 foo Bar
 construct t1 40 {
 span t1 median 10 p90 15 p99 35 max 35
 nesting t1 nested 1
+in-reading t1 0
 unrejoined t1 0
 rejoin-verified t1 132 of 132
 perl t1 operator 3 term 3 block 38 not-reached 2
@@ -29,6 +30,7 @@ construct perlgit 2 x
 construct perlgit 6 {
 span perlgit median 6 p90 38 p99 7054 max 11196
 nesting perlgit nested 34
+in-reading perlgit 142
 unrejoined perlgit 16
 rejoin-verified perlgit 448 of 448
 perl perlgit operator 0 term 214 block 6 not-reached 9
@@ -37,6 +39,7 @@ corpus chalk files 244 tokens 285194 candidates 12926 points 0 forked-files 0 op
 rate chalk 0.000
 span chalk median 0 p90 0 p99 0 max 0
 nesting chalk nested 0
+in-reading chalk 0
 unrejoined chalk 0
 rejoin-verified chalk 0 of 0
 perl chalk operator 0 term 0 block 0 not-reached 0
