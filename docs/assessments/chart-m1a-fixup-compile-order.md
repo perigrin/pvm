@@ -1,14 +1,17 @@
 # Assessment minute: M1a amendment, branch points decided in compile order
 
 - **Subject:** `docs/plans/2026-12-21-chart-m1a-fixup-compile-order-amendment.md`, amending `docs/plans/2026-12-06-chart-m1a-declarations-design.md` (accepted at `64420d21`).
-- **Revisions assessed:** round 1, revision 1 (`062b495d`, blob `e5768bf1`, on pu at `bd77cb2c`).
+- **Revisions assessed:** round 1, revision 1 (`062b495d`, blob `e5768bf1`, on pu at `bd77cb2c`); round 2, revision 2 (`dc7dee82`, blob `fceb423f`).
 - **Date:** 2026-12-21.
 - **Session:** crochet:assess (discernment). perigrin asked for it: "Run the assess". The rulings behind the subject are in `docs/assessments/chart-precedence-v2/rulings.md`.
 - **Author and drafter:** the bed5 worker drafted the subject from its scoping report. The orchestrator committed it, made revision 2, and drafts this minute. The orchestrator raises no finding; participants confirm the minute.
 - **Participants, round 1:** D (direction), A (architecture and rulings), L (loader codebase), P (perl 5.42.0 semantics). All are fresh subagents. Reports are in `docs/assessments/chart-m1a-fixup-compile-order/` as `r1-D.md`, `r1-A.md`, `r1-L.md` and `r1-P.md`.
+- **Participants, round 2:** D, A, L and P resumed, plus F, a fresh reader that did not read the minute or the round-1 reports before writing. Reports are `r2-D.md`, `r2-A.md`, `r2-L.md`, `r2-P.md` and `r2-F.md`.
 - **Models:** every participant ran on opus. The more capable model was not used, because perigrin asked to lower its usage.
 - **Verdicts, round 1:** D modify, A modify, L modify, P modify.
+- **Verdicts, round 2:** D modify, A modify, L modify, P modify, F modify.
 - **Outcome of round 1:** no fixed point. The earliest possible fixed point is round 2. The bound is 8 rounds.
+- **Outcome of round 2:** no fixed point. Every round-1 blocking finding is released by its raiser; revision 2's new text raised new blocking findings. The next round is 3. The bound is 8 rounds.
 
 Round 1 raised 5 blocking findings (D 1, A 2, L 1, P 1) and 23 residual findings (D 6, A 7, L 7, P 3). The blocking findings fall into two groups:
 - what the amendment replaces (D1, A1, A2);
@@ -24,15 +27,35 @@ Revision 2 answers the five blocking findings and nothing else:
 
 No residual was answered in the subject.
 
+Round 2: D released D1, A released A1 and A2, L released L1, and P released P1. Each says it may be biased toward finding its own bar met. All five participants checked §5's seven "Was:" quotes against the accepted M1a text and found them exact. New blocking findings: 13, by raiser D 2, A 4, L 2, P 3, F 3 (counting F's separately). They reduce to six defects, all in text revision 2 added or left unamended:
+- bullet 2's "Now:" puts every gap diagnostic at a `use`, though for compile-time code it sits at the `BEGIN` block (A-N1, P-N2, L-N1, F1);
+- bullet 4's "Now:" keeps citations of a test and a README section removed in `21bf13c0`, and "still do" is false (D-N1, A-N2, F2);
+- §8's fourth bullet still asks for branching-stream forest stages (D-N2, F2);
+- M1a's Amended-by line still names only row C (A-N3);
+- bullet 1's "Now:" says the fix-up keeps perl's reading in Kegler's case (P-N1);
+- §3's "gives perl's branch" has no exception, and its "the consumer API never exposed them" is false (A-N4, P-N3, L-N2, F3).
+
+Promotions: A and P each promoted L6 (heredoc bodies) into A-N4 and P-N3 and hold it there. L, its raiser, reports that the chart's lattice has no branch point inside interpolated heredoc code today and keeps L6 itself residual. A and P hold the promoted form. F raised F3 independently; it covers D7 and L5's wording.
+
+## Between rounds 2 and 3
+
+Revision 3 answers round 2's blocking findings and nothing else:
+- bullet 2's diagnostic sits "at its source: the `use`, or the `BEGIN` block";
+- bullet 4's "Now:" drops the dead citations and "still do";
+- §8's fourth bullet is added to the Amends line and to §5;
+- M1a's Amended-by line names every changed text;
+- bullet 1's "Now:" gives the whole bullet, and lifts the limit only where the deciding declaration is known, with Kegler's case under bullet 2;
+- §3 names its three exceptions (a fact that cannot be known, a heredoc body, the no-forest gap), and its consumer sentence says no consumer could reach the other branches.
+
 ## Ledger
 
 | id | raiser | round | class | section | consequence if it ships | evidence | status | revision |
 |---|---|---|---|---|---|---|---|---|
-| D1 | D | 1 | blocking | Amends, §4.2 | accepted §4.2's heading and bullets 1, 2 and 4 still say keep-both and decide after loading; issues (b)–(d) cite §4.2 | r1-D.md | answered in rev 2, open | 1 |
-| A1 | A | 1 | blocking | Amends | "Only §4.2 changes" is false: §1 item 3 and §8's third bullet are also stale | r1-A.md | answered in rev 2, open | 1 |
-| A2 | A | 1 | blocking | Amends | the changed bullets are not named and no replacement text is given | r1-A.md | answered in rev 2, open | 1 |
-| L1 | L | 1 | blocking | §3 | "one difference" is false: BEGIN, `use lib` and pragmas on a discarded branch also differ; a `use` only on a kept non-plain reading is missed today | r1-L.md, probe `foo /1;#/; BEGIN {…}` | answered in rev 2, open | 1 |
-| P1 | P | 1 | blocking | §3 | the equivalence and "one difference" are false for points inside modules: a circular `use`, a sub the importer declared first | r1-P.md, probes in scratchpad `assessP/` | answered in rev 2, open | 1 |
+| D1 | D | 1 | blocking | Amends, §4.2 | accepted §4.2's heading and bullets 1, 2 and 4 still say keep-both and decide after loading; issues (b)–(d) cite §4.2 | r1-D.md | released round 2 | 1 |
+| A1 | A | 1 | blocking | Amends | "Only §4.2 changes" is false: §1 item 3 and §8's third bullet are also stale | r1-A.md | released round 2 | 1 |
+| A2 | A | 1 | blocking | Amends | the changed bullets are not named and no replacement text is given | r1-A.md | released round 2 | 1 |
+| L1 | L | 1 | blocking | §3 | "one difference" is false: BEGIN, `use lib` and pragmas on a discarded branch also differ; a `use` only on a kept non-plain reading is missed today | r1-L.md, probe `foo /1;#/; BEGIN {…}` | released round 2 | 1 |
+| P1 | P | 1 | blocking | §3 | the equivalence and "one difference" are false for points inside modules: a circular `use`, a sub the importer declared first | r1-P.md, probes in scratchpad `assessP/` | released round 2 | 1 |
 | D2 | D | 1 | residual | — | the fix-up should record that a decision came from a gap fact, for G8 and hover | r1-D.md | open → (b)/(c) | 1 |
 | D3 | D | 1 | residual | §2 | "statement that ends past a point" is loader mechanics, and ambiguous for a nested BEGIN | r1-D.md | open → (c) | 1 |
 | D4 | D | 1 | residual | §2 | re-parse cost after (d)'s default flip may grow with points × file length; needs a dense-file timing test | r1-D.md | open → (b) | 1 |
@@ -50,9 +73,28 @@ No residual was answered in the subject.
 | L3 | L | 1 | residual | §2 | loader state keyed by forest node or token index must be rebuilt after a re-parse | r1-L.md | open → (c) | 1 |
 | L4 | L | 1 | residual | §2 | no evidence yet for points inside a module | r1-L.md | open → (c) | 1 |
 | L5 | L | 1 | residual | §3 | retiring the all-branches parse also leaves `Forest.Joins` and cst's `branchSpan`/`edgeAt` dead | r1-L.md | open → (d) | 1 |
-| L6 | L | 1 | residual | §3 | inside a heredoc body byte order is not compile order; row C has the same limit | r1-L.md | open (ledger) | 1 |
+| L6 | L | 1 | residual | §3 | inside a heredoc body byte order is not compile order; row C has the same limit | r1-L.md | residual for L; promoted by A (A-N4) and P (P-N3) | 1 |
 | L7 | L | 1 | residual | §2 | a file whose plain path has no forest loads nothing (the ruled known gap) | r1-L.md | open → (c), 01a2997b-ae4c | 1 |
 | L8 | L | 1 | residual | §2 | nothing yet tests that the loader and `forest.Parse` decide alike | r1-L.md | open → (d) | 1 |
 | P2 | P | 1 | residual | §3 | a `&`-prototype check-time refusal reads the prototype after a BEGIN in the arguments; not modelled today | r1-P.md | open (ledger) | 1 |
 | P3 | P | 1 | residual | §3 | the spike's 264 matches do not test this mechanism | r1-P.md | open → (c) | 1 |
 | P4 | P | 1 | residual | §2 | nested `use` and BEGIN count as statements; when points after the last `use` are decided | r1-P.md | open → (c) | 1 |
+| D-N1 | D | 2 | blocking | §5 bullet 4 | the Now text cites a removed test and README section, and "still do" is false | r2-D.md | answered in rev 3, open | 2 |
+| D-N2 | D | 2 | blocking | Amends, §5 | M1a §8's fourth bullet still asks for branching-stream forest stages | r2-D.md | answered in rev 3, open | 2 |
+| D-N3 | D | 2 | residual | M1a header | M1a's Amended-by line describes revision 1 | r2-D.md | raised as A-N3 by A | 2 |
+| A-N1 | A | 2 | blocking | §5 bullet 2 | every gap diagnostic is placed at a `use`; a BEGIN write's gap sits at the write | r2-A.md, `begin.go` | answered in rev 3, open | 2 |
+| A-N2 | A | 2 | blocking | §5 bullet 4 | as D-N1 | r2-A.md | answered in rev 3, open | 2 |
+| A-N3 | A | 2 | blocking | M1a header | M1a's Amended-by line gives only row C as the scope | r2-A.md | answered in rev 3, open | 2 |
+| A-N4 | A | 2 | blocking | §3 | "gives perl's branch" is false for heredoc bodies (L6 promoted) and facts taken as absent | r2-A.md, perl probe | answered in rev 3, open | 2 |
+| L-N1 | L | 2 | blocking | §5 bullet 2 | as A-N1 | r2-L.md, probe `Unread{Module:"BEGIN", Pos:75}` | answered in rev 3, open | 2 |
+| L-N2 | L | 2 | blocking | §3 | "gives perl's branch" contradicts §5's taken-as-absent and the no-forest gap | r2-L.md | answered in rev 3, open | 2 |
+| L-N3 | L | 2 | residual | — | a module's scope is file-wide today; issue (c) must make it positional for §3's module cases | r2-L.md | open → (c) | 2 |
+| L-N4 | L | 2 | residual | §5 bullet 4 | as D-N1 | r2-L.md | open | 2 |
+| P-N1 | P | 2 | blocking | §5 bullet 1 | claims Kegler's case gets perl's reading; contradicts bullet 2 | r2-P.md | answered in rev 3, open | 2 |
+| P-N2 | P | 2 | blocking | §5 bullet 2 | as A-N1 | r2-P.md | answered in rev 3, open | 2 |
+| P-N3 | P | 2 | blocking | §3 | "gives perl's branch" overclaims: unknowable facts, heredoc bodies (L6 promoted), no-forest gap | r2-P.md | answered in rev 3, open | 2 |
+| P-N4 | P | 2 | residual | §3 | the fourth listed difference is narrower than perl: any earlier declaration in any file counts | r2-P.md | open | 2 |
+| F1 | F | 2 | blocking | §5 bullet 2 | as A-N1 | r2-F.md, `begin.go` | answered in rev 3, open | 2 |
+| F2 | F | 2 | blocking | §5 bullet 4, §8 | as D-N1 and D-N2 | r2-F.md | answered in rev 3, open | 2 |
+| F3 | F | 2 | blocking | §3 | "the consumer API never exposed them" is false: the SPPF shows every branch through `Node` (`TestSPPFViewOnBranchingLattice`) | r2-F.md | answered in rev 3, open | 2 |
+| F4 | F | 2 | residual | §5 row C | "only the decided path is parsed" overstates: the plain path is parsed first | r2-F.md | open | 2 |

@@ -1,8 +1,8 @@
 # M1a amendment: branch points decided as the loader compiles, one branch kept
 
-**Status:** proposed, 2026-12-21, revision 2. Revision 2 answers round 1's blocking findings D1, A1, A2, P1 and L1 (minute: `docs/assessments/chart-m1a-fixup-compile-order.md`).
+**Status:** proposed, 2026-12-21, revision 3. Revision 2 answered round 1's blocking findings D1, A1, A2, P1 and L1; revision 3 answers round 2's: D-N1, D-N2, A-N1 to A-N4, P-N1 to P-N3, L-N1, L-N2 and F1 to F3 (minute: `docs/assessments/chart-m1a-fixup-compile-order.md`).
 
-**Amends:** `2026-12-06-chart-m1a-declarations-design.md`, accepted at revision 4, commit `64420d21`. It changes the text that describes when and how a branch point is decided: §1 item 3, §4.2's heading, row C's cell, bullets 1, 2 (its second sentence) and 4 under §4.2's "What follows", and §8's third bullet. §5 gives each replaced text and its replacement. The choice of C over A and B, the branching lexer, and what the spike measured are unchanged. So are the other sections and the amendments already made by `2026-12-08-chart-m1a-tpm-grammar-amendment.md` and `2026-12-08-chart-m1a-isa-nonchaining-amendment.md`.
+**Amends:** `2026-12-06-chart-m1a-declarations-design.md`, accepted at revision 4, commit `64420d21`. It changes the text that describes when and how a branch point is decided: §1 item 3, §4.2's heading, row C's cell, bullets 1, 2 (its second sentence) and 4 under §4.2's "What follows", and §8's third and fourth bullets. §5 gives each replaced text and its replacement. The choice of C over A and B, the branching lexer, and what the spike measured are unchanged. So are the other sections and the amendments already made by `2026-12-08-chart-m1a-tpm-grammar-amendment.md` and `2026-12-08-chart-m1a-isa-nonchaining-amendment.md`.
 
 **Rulings.** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` (chart-consumer-api-a, issue 01a24d84-bed5, 2026-12-21):
 - "The loader loop after the re-loading spike": perigrin, "Incremental loader".
@@ -26,7 +26,7 @@ Everything below that is not quoted from perigrin is the orchestrator's proposal
 
 ## 3. How the outcome compares with row C
 
-Row C keeps "the branch perl's compile order gives". A point's decision depends only on declarations and features in force at its byte, and every one of those comes from code compiled before it. This mechanism decides each point at that moment of perl's compile order, so it gives perl's branch.
+Row C keeps "the branch perl's compile order gives". A point's decision depends only on declarations and features in force at its byte, and every one of those comes from code compiled before it. This mechanism decides each point at that moment of perl's compile order, so it gives perl's branch wherever the loader has read what perl compiled before the point. It does not where: a deciding fact cannot be known, and is taken as absent (§5, "What follows" bullet 2); the code sits in a heredoc body, which perl compiles before the rest of its marker line, so byte order is not compile order there (row C has the same limit); or the file's plain path has no forest, the ruled known gap ("Known gap, test + issue (Recommended)").
 
 Row C decided after every module was loaded, which differs from perl wherever what gets compiled depends on a decision, or a point inside a module sees only part of what is finally declared. Where they differ, this mechanism follows perl. The differences known are:
 - compile-time code on a discarded branch (a `use` or `no`, a pragma, a `BEGIN` block, an `@INC` edit): perl never compiles it, so no module it names is loaded and nothing it declares applies;
@@ -34,7 +34,7 @@ Row C decided after every module was loaded, which differs from perl wherever wh
 - a point inside a module compiled during a circular `use`: perl decides it before the rest of the outer module is compiled;
 - a point inside a module after the importing file has declared a sub in the module's package: perl decides it with that sub in force.
 
-Parsing every branch bought nothing a kept branch needs. Once each point keeps one branch, no consumer reads the others, and the consumer API never exposed them: not `Forest.Root`, `SPPF.Root()` or `Node[N]`.
+Parsing every branch bought nothing a kept branch needs. Once each point keeps one branch, no consumer reads the others, and no consumer did before: `forest.Parse` never turned branching on, and nothing outside `internal/chart` may import `forest`.
 
 bed5's spike checked the decision at every census point: under today's loader it matched perl 5.42.0 at all 264 points perl reaches.
 
@@ -53,7 +53,8 @@ Each replaced text, as accepted, then what M1a now says.
 - **§1 item 3.** Was: "…so the declarations pick among them after loading, at the positions perl's compile order gives them." Now: "…so the declarations pick among them as the loader reaches each point in perl's compile order, and one is kept."
 - **§4.2's heading.** Was: "(decided: a branching token stream, decided after loading)". Now: "(decided: a branching token stream, decided in compile order)".
 - **Row C's cell.** Was: the text quoted in §1 above. Now: "At each point where toke.c's choice depends on what a name is, the chart's lexer emits every segmentation. As the loader compiles the file in perl's compile order, the fix-up decides each point under the declarations and features in force at its byte (§5.5), and only the decided path is parsed: one branch is kept per point."
-- **"What follows", bullet 1.** Was: "…Kegler's case included: both readings are held and the site is marked." Now: "…Kegler's case included: the fix-up keeps the reading perl's compile order gives."
-- **"What follows", bullet 2, second sentence.** Was: "A site whose deciding declaration cannot be known (…) keeps both branches and is marked, as the umbrella's marked default says." Now: "A site whose deciding declaration cannot be known (…) is decided with that fact taken as absent, and the loader's gap diagnostic sits at the `use`."
-- **"What follows", bullet 4.** Was: "…read one linear token stream today (…). M1a teaches them a branching one; the README changes first." Now: "…read one linear token stream (…), and still do: each reads the decided path."
+- **"What follows", bullet 1.** Was: "Perl's parse is among the readings at every such point, which lifts the umbrella §4.2's stated limit for lexer-fixed sites, Kegler's case included: both readings are held and the site is marked." Now: "Perl's parse is among the readings at every such point. The fix-up keeps the reading perl's compile order gives wherever the deciding declaration is known, which lifts the umbrella §4.2's stated limit for those sites; where it cannot be known, Kegler's case included, the next bullet applies."
+- **"What follows", bullet 2, second sentence.** Was: "A site whose deciding declaration cannot be known (…) keeps both branches and is marked, as the umbrella's marked default says." Now: "A site whose deciding declaration cannot be known (…) is decided with that fact taken as absent, and the loader's gap diagnostic sits at its source: the `use`, or the `BEGIN` block."
+- **"What follows", bullet 4.** Was: "…read one linear token stream today (…). M1a teaches them a branching one; the README changes first." Now: "…read one linear token stream: the decided path. The README changes first."
 - **§8, third bullet.** Was: "How the chart's lexer emits a branch and finds where the branches rejoin, and how the forest stages index a branching stream." Now: "How the chart's lexer emits a branch, and how the decided path is taken from it."
+- **§8, fourth bullet.** Was: "…tables before the scope swap, and the forest stages accept a branching stream before the lexer emits one." Now: "…tables before the scope swap, and the fix-up decides each point before any forest stage reads the stream."
