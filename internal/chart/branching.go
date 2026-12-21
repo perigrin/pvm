@@ -180,9 +180,13 @@ type BranchFile struct {
 	// Tokens counts significant tokens; Candidates the words the branching
 	// mode reads; OperatorWords the user words where an operator is expected.
 	Tokens, Candidates, OperatorWords int
-	Plain                             []lexer.Token
-	Source                            []byte
-	Points                            []BranchPoint
+	// InReading counts the words inside another word's reading that a reading lexes otherwise (lexer.Lattice.
+	// InReading); only a file with a candidate has any, and one with no point may, where a reading lexes as the plain
+	// lex does but in another state.
+	InReading int
+	Plain     []lexer.Token
+	Source    []byte
+	Points    []BranchPoint
 }
 
 // CensusFile counts src's branch points. A leading UTF-8 byte order mark is dropped, as lex.Tokenize drops it: the
@@ -236,6 +240,9 @@ func CensusFile(name string, src []byte) BranchFile {
 		if !c.Step() || !slices.Equal(c.Tokens(), plain[:len(c.Tokens())]) {
 			panic(fmt.Sprintf("%s: the unforked cursor parted from Tokenize at byte %d", name, t.Start))
 		}
+	}
+	if f.Candidates > 0 {
+		f.InReading = lexer.NewCursor(src, lexer.StartState()).OnDemand().InReading()
 	}
 	return f
 }
@@ -606,13 +613,14 @@ func render(src []byte, ts []lexer.Token) string {
 
 // CensusLines are census.txt's lexer lines for one corpus.
 func CensusLines(corpus string, files []BranchFile) []string {
-	var tokens, cands, points, forked, opWords, nested, unrejoined, rejoined, verified int
+	var tokens, cands, points, forked, opWords, nested, inReading, unrejoined, rejoined, verified int
 	var spans []int
 	constructs := map[string]int{}
 	for _, f := range files {
 		tokens += f.Tokens
 		cands += f.Candidates
 		opWords += f.OperatorWords
+		inReading += f.InReading
 		points += len(f.Points)
 		if len(f.Points) > 0 {
 			forked++
@@ -652,6 +660,7 @@ func CensusLines(corpus string, files []BranchFile) []string {
 	return append(lines,
 		fmt.Sprintf("span %s median %d p90 %d p99 %d max %d", corpus, pct(spans, .5), pct(spans, .9), pct(spans, .99), pct(spans, 1)),
 		fmt.Sprintf("nesting %s nested %d", corpus, nested),
+		fmt.Sprintf("in-reading %s %d", corpus, inReading),
 		fmt.Sprintf("unrejoined %s %d", corpus, unrejoined),
 		fmt.Sprintf("rejoin-verified %s %d of %d", corpus, verified, rejoined))
 }

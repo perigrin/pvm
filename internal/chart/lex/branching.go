@@ -55,7 +55,7 @@ func Chart(src []byte, decoded bool, tt *grammar.TokenTable, opt Options) (*Latt
 	var forks []int
 	for _, n := range g.Nodes {
 		for _, e := range n.Out[min(1, len(n.Out)):] {
-			if diverges(g, e) {
+			if g.Diverges(e) {
 				forks = append(forks, e)
 			}
 		}
@@ -87,37 +87,6 @@ func shifted(ts []lexer.Token, n int) []lexer.Token {
 	return out
 }
 
-// diverges reports whether the reading edge e, followed in its own state, gives other tokens than its node's own step
-// and the steps after it, before the two paths meet at a node or end.
-func diverges(g *lexer.Lattice, e int) bool {
-	a, b := g.Edges[e], g.Edges[g.Nodes[g.Edges[e].From].Out[0]]
-	ta, tb := slices.Clone(a.Toks), slices.Clone(b.Toks)
-	na, nb, same := a.To, b.To, 0
-	for {
-		k := min(len(ta), len(tb))
-		if !slices.Equal(ta[same:k], tb[same:k]) {
-			return true
-		}
-		same = k
-		if na == nb {
-			return len(ta) != len(tb)
-		}
-		pa, pb := g.Nodes[na].Pos, g.Nodes[nb].Pos
-		enda, endb := len(g.Nodes[na].Out) == 0, len(g.Nodes[nb].Out) == 0
-		switch {
-		case enda && endb:
-			return len(ta) != len(tb)
-		case !enda && (pa < pb || endb || pa == pb):
-			x := g.Edges[g.Nodes[na].Out[0]]
-			ta, na = append(ta, x.Toks...), x.To
-		}
-		if !endb && (pb < pa || enda || pa == pb) {
-			x := g.Edges[g.Nodes[nb].Out[0]]
-			tb, nb = append(tb, x.Toks...), x.To
-		}
-	}
-}
-
 // branchedChart is the chart of g, src's lattice lexed on demand bom bytes into src, whose readings forks lex otherwise
 // than their nodes' own steps (Chart).
 func branchedChart(src []byte, bom int, tt *grammar.TokenTable, g *lexer.Lattice, forks []int) (*Lattice[None], []lexer.Token, []Path) {
@@ -132,10 +101,24 @@ func branchedChart(src []byte, bom int, tt *grammar.TokenTable, g *lexer.Lattice
 	for k, e := range plain {
 		step[g.Edges[e].From] = k
 	}
+	parent := map[int]int{} // a node off the plain path's first edge in, in creation order
+	for e := len(g.Edges) - 1; e >= 0; e-- {
+		if to := g.Edges[e].To; !g.Nodes[to].Plain {
+			parent[to] = e
+		}
+	}
+	// route is the edges from node 0 to n: the plain lex to a plain node, else the route to its first edge in, then it.
+	var route func(n int) []int
+	route = func(n int) []int {
+		if g.Nodes[n].Plain {
+			return slices.Clone(plain[:step[n]])
+		}
+		e := parent[n]
+		return append(route(g.Edges[e].From), e)
+	}
 	walks := [][]int{plain}
-	for _, e := range forks { // every fork leaves a plain node: readings are asked only there
-		k := step[g.Edges[e].From]
-		walks = append(walks, append(append(slices.Clone(plain[:k]), e), own(g.Edges[e].To)...))
+	for _, e := range forks {
+		walks = append(walks, append(append(route(g.Edges[e].From), e), own(g.Edges[e].To)...))
 	}
 
 	var raw []lexer.Token
