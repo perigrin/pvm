@@ -167,7 +167,7 @@ const ConstantString = '\''
 // scan_ident reads as a glob's name after a glob sigil (`*1`); chart/lex derives it from the number's text and the `*`.
 const GlobDigits = 'G'
 
-// PlainIsa is the text chart/lex gives the word isa where the isa feature is off: toke.c's keyword() returns 0 for it
+// PlainIsa is the text chart/lex gives the word isa or say where its feature is off: toke.c's keyword() returns 0 for it
 // there (keywords.c:353), so it is a word no class names. It opens with a letter, so it is not the NonIdentWord class.
 const PlainIsa = "isa\x00plain"
 

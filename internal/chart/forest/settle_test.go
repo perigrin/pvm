@@ -63,7 +63,7 @@ func settledVerdicts(t *testing.T, dir string, rows map[string]bool) {
 	t.Helper()
 	for src, accepted := range rows {
 		if f, ref, res := loaded(t, src, dir); (f != nil) != accepted {
-			t.Errorf("%q: accepted %v (%+v) under hints %+v, unread %+v; perl 5.42.0 -c accepts %v", src, f != nil, ref,
+			t.Errorf("%q: accepted %v (%+v) under hints %+v, unread %+v; the row wants %v", src, f != nil, ref,
 				res.Hints, res.Unread, accepted)
 		}
 	}
@@ -348,5 +348,18 @@ func TestResolveQuietPragmaSubsRecorded(t *testing.T) {
 		"BEGIN { overload::constant qr => sub { $_[1] } }":               false,
 		`use warnings; my $x = warnings::enabled "void";`:                true,
 		`my $x = warnings::enabled "void";`:                              false,
+	})
+}
+
+// TestResolveSettledOffSayKeepsKeywordKnownLimit pins a known limit so it is noticed when it ends: a say that the
+// loader's scope settles off keeps its keyword reading, where perl 5.42.0 reads a plain word (`use Quiet; say 1;` is
+// a syntax error there, "Number found where operator expected"). internal/lexer marks the scalar after say as its
+// filehandle, and a maybe say's two readings share that one mark, so dropping the keyword would leave a plain word
+// whose successor reads as a handle's, and refuse `use Test::More; say $fh 'x';`, which perl reads as `$fh->say('x')`.
+func TestResolveSettledOffSayKeepsKeywordKnownLimit(t *testing.T) {
+	settledVerdicts(t, settleDir(t), map[string]bool{
+		"use Quiet; say 1;":               true,
+		"use Quiet; my $fh; say $fh 'x';": true,
+		"use v5.10; use Quiet; say 1;":    true,
 	})
 }
