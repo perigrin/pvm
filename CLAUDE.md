@@ -4,8 +4,21 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Build/Test Commands
 
-All test files MUST pass 100% before committing, even tests that appear
-unrelated to the current work.
+All test files MUST pass 100% before a branch is pushed, even tests that
+appear unrelated to the current work.
+
+**When each gate runs** (perigrin, 2026-12-21):
+- **Every commit:** `go test` passes for every package the commit changes.
+  `make test` is not required for an intermediate commit.
+- **Before every push:** `make test` passes on the exact tree being pushed.
+  A pull request merges only from a head that passed it.
+- **The chart ratchet** (`make chart-ratchet`) runs on the pushed head only
+  when the branch's diff against `pu` touches `internal/chart/` or
+  `internal/lexer/`. Otherwise it is not run.
+- **Merging `pu` into a branch:** when the merge brings in only
+  documentation-only files (defined below), the branch's last passing
+  `make test` and ratchet stand and are not re-run. A merge that brings in
+  anything else is gated again before the push.
 
 A commit that changes only documentation — files under `docs/`, or the
 top-level `README.md`, `CONTRIBUTING.md` and `CLAUDE.md` — does not need
@@ -88,8 +101,9 @@ with standard `GOOS`/`GOARCH` environment variables.
 ## PVM Project Patterns
 
 ### Test Failure Protocol
-- ALWAYS run `make test` before and after changes, except documentation-only
-  commits (see Build/Test Commands)
+- ALWAYS run `make test` before pushing, except for documentation-only
+  changes; intermediate commits run `go test` on the packages they change
+  (see Build/Test Commands)
 - NO compromises on 100% test pass rate - this is non-negotiable
 
 ### Build Dependencies Management
