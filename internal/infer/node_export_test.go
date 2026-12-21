@@ -19,3 +19,6 @@ var (
 
 // NodeText is what the walk reads of n in src.
 func NodeText[N cst.Node[N]](src []byte, n N) string { return (&nodeWalk[N]{src: src}).text(n) }
+
+// NodeIndexAnalysed is every path idx analysed, in the order analysed.
+func NodeIndexAnalysed(idx *NodeProjectIndex) []string { return idx.analysed }

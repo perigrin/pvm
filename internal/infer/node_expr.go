@@ -11,6 +11,9 @@ import (
 
 // rule types reading r of n, whose rule is of the given kind.
 func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
+	if t, ok := w.callRule(kind, n, r); ok {
+		return t
+	}
 	switch kind {
 	case rEmpty:
 		return types.Unknown
@@ -93,11 +96,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return types.HashRef
 	case rAnonSub:
 		// The body runs when the sub is called, not here: what it does to a variable around it is not kept.
-		w.st.PushFrame()
-		w.st.EnterScope("anon")
-		w.children(n, r)
-		w.st.ExitScope()
-		w.st.UndoFrame()
+		w.code(func() { w.children(n, r) })
 		return types.CodeRef
 	case rBuiltin:
 		return w.builtin(n, r)
@@ -313,6 +312,9 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 		}
 	}
 	w.children(n, r)
+	if strings.TrimPrefix(name, "CORE::") == "return" {
+		w.returned(args)
+	}
 	if strings.TrimPrefix(name, "CORE::") == "undef" {
 		return types.Undef
 	}
@@ -419,6 +421,10 @@ func (w *nodeWalk[N]) narrow(sigil, name string, init N, t types.Type) types.Typ
 	}
 	if t != types.Unknown {
 		w.st.UpdateType(full, t)
+	}
+	if sigil == "$" {
+		u, _ := w.unwrap(init)
+		w.st.UpdateClassType(full, w.class[u.ID()])
 	}
 	return t
 }

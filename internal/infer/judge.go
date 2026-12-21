@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -93,6 +94,16 @@ type Options struct {
 	// one's -- Sys::Syslog.pm:562's Undef|Boolean argument, with Undef
 	// removed already a Boolean fitting Boolean|Int, still reports.
 	WarnPossibleMismatch bool
+
+	// Loaded is what the chart's loader found for the file AnalyzeNode
+	// types: the declarations its use statements bring, by position. Nil
+	// where the file was parsed without the loader, as if it imported
+	// nothing. Only AnalyzeNode reads it.
+	Loaded *load.Result
+
+	// Index is the project index AnalyzeNode types a call into another
+	// module through; nil for none. Only AnalyzeNode reads it.
+	Index *NodeProjectIndex
 }
 
 // satisfies reports whether actual satisfies required under opts.

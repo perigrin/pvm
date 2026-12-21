@@ -1,0 +1,156 @@
+// ABOUTME: NodeProjectIndex: the analyses of the modules AnalyzeNode's calls reach, each loaded through the chart's loader.
+// ABOUTME: Modules are found on the invocation's @INC in perl's order; a module's .tpm governs over its source.
+
+package infer
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"tamarou.com/pvm/internal/chart/cst"
+	"tamarou.com/pvm/internal/chart/load"
+	"tamarou.com/pvm/internal/types"
+)
+
+// NodeProjectIndex is the analyses of the modules calls reach, for AnalyzeNode. It searches the invocation's @INC and
+// nothing else, as perl 5.42.0 does: neither the file's directory nor a project lib the invocation does not name. Each
+// module is loaded through the chart's loader on that @INC, parsed under the scope the loader gives, and analysed once.
+// It is not for concurrent use.
+type NodeProjectIndex struct {
+	inc load.INC
+	// modules is each module asked for, by name; files each file analysed, or being analysed, by path.
+	modules map[string]*nodeModule
+	files   map[string]*NodeFileAnalysis
+	// analysed is every path analysed, in the order analysed.
+	analysed []string
+}
+
+// NodeFileAnalysis is AnalyzeNode's analysis of one file, with the parse it walked and what the loader found for it.
+type NodeFileAnalysis struct {
+	*NodeAnalysis
+	SPPF   *cst.SPPF
+	Loaded *load.Result
+}
+
+// nodeModule is one module as the index knows it: its facts as the loader reads them, and its analysis where its
+// source, not a .tpm, declares it.
+type nodeModule struct {
+	facts    *load.Facts
+	analysis *NodeFileAnalysis
+}
+
+// NewNodeProjectIndex is an index on inc, the invocation's @INC.
+func NewNodeProjectIndex(inc load.INC) *NodeProjectIndex {
+	return &NodeProjectIndex{inc: inc, modules: map[string]*nodeModule{}, files: map[string]*NodeFileAnalysis{}}
+}
+
+// AnalyzeFile loads the file at path through the chart's loader on the index's @INC, parses it under the scope the
+// loader gives, and analyses it with AnalyzeNode over this index. A file is analysed once; asked again, or while its
+// analysis is under way, it is the analysis made, which a call back into it reads before its subs are known. A file
+// the loader refuses with perl's compile error, or the chart refuses, is an error.
+func (idx *NodeProjectIndex) AnalyzeFile(path string) (*NodeFileAnalysis, error) {
+	if a, ok := idx.files[path]; ok {
+		return a, nil
+	}
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	loaded := load.LoadINC(src, idx.inc)
+	if loaded.Error != nil {
+		return nil, fmt.Errorf("%s: %s", path, loaded.Error.Message)
+	}
+	s, ref, err := cst.Parse(src, loaded.Scope())
+	if err != nil {
+		return nil, err
+	}
+	if s == nil {
+		return nil, fmt.Errorf("%s: the chart refuses it at byte %d: %s", path, ref.Byte, ref.Reason)
+	}
+	a := &NodeFileAnalysis{NodeAnalysis: &NodeAnalysis{Symbols: NewSymbolTable()}, SPPF: s, Loaded: loaded}
+	idx.files[path] = a
+	idx.analysed = append(idx.analysed, path)
+	res, err := AnalyzeNode(s.Root(), src, Options{Loaded: loaded, Index: idx})
+	if err != nil {
+		delete(idx.files, path)
+		return nil, err
+	}
+	*a.NodeAnalysis = *res
+	return a, nil
+}
+
+// Module is the analysis of the module name, found on the index's @INC, and false where no entry holds it, it has a
+// .tpm, which declares it in place of its source, or it cannot be analysed.
+func (idx *NodeProjectIndex) Module(name string) (*NodeFileAnalysis, bool) {
+	m := idx.module(name)
+	return m.analysis, m.analysis != nil
+}
+
+// module is name's entry, read on first ask: its facts from the loader, and, where no .tpm declares it, the analysis
+// of the first file @INC holds for it.
+func (idx *NodeProjectIndex) module(name string) *nodeModule {
+	if m, ok := idx.modules[name]; ok {
+		return m
+	}
+	m := &nodeModule{}
+	idx.modules[name] = m
+	m.facts, _, _ = load.ModuleFacts(name, idx.inc)
+	if m.facts != nil && m.facts.Declared {
+		return m
+	}
+	if path, ok := idx.locate(name); ok {
+		m.analysis, _ = idx.AnalyzeFile(path)
+	}
+	return m
+}
+
+// locate is the first file of module name on @INC, as perl's require finds it: `Foo::Bar` as `Foo/Bar.pm` in each
+// entry in order, -I, then PERL5LIB, then the resolved perl's default, a relative entry against the invocation's
+// working directory.
+func (idx *NodeProjectIndex) locate(name string) (string, bool) {
+	rel := filepath.Join(strings.Split(name, "::")...) + ".pm"
+	for _, dir := range [][]string{idx.inc.Include, idx.inc.PERL5LIB, idx.inc.Default} {
+		for _, d := range dir {
+			if idx.inc.Cwd != "" && !filepath.IsAbs(d) {
+				d = filepath.Join(idx.inc.Cwd, d)
+			}
+			path := filepath.Join(d, rel)
+			if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() {
+				return path, true
+			}
+		}
+	}
+	return "", false
+}
+
+// callee is what types a call: the candidates a .tpm declares, or the return type an analysis inferred.
+type callee struct {
+	sigs []types.Signature
+	ret  types.Type
+}
+
+// sub is the sub sub, by its qualified name, as module declares it: from its .tpm's signatures where it has one,
+// else from its analysis. false where neither types it.
+//
+// shortcut: load.Facts merges a .tpm's packages' signatures under their bare names, so a .tpm declaring one name in
+// two packages types both alike; read tpm's packages directly if one does.
+func (idx *NodeProjectIndex) sub(module, sub string) (callee, bool) {
+	if idx == nil || module == "" {
+		return callee{}, false
+	}
+	m := idx.module(module)
+	if m.facts != nil && m.facts.Declared {
+		sigs := m.facts.Signatures[sub[strings.LastIndex(sub, "::")+2:]]
+		return callee{sigs: sigs}, len(sigs) > 0
+	}
+	if m.analysis == nil {
+		return callee{}, false
+	}
+	sym, ok := m.analysis.Symbols.Lookup(sub)
+	if !ok || sym.Kind != SymSubroutine || sym.ReturnType == types.Unknown {
+		return callee{}, false
+	}
+	return callee{ret: sym.ReturnType}, true
+}
