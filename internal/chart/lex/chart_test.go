@@ -218,10 +218,11 @@ func TestChartLatticeOptionOffIsLinear(t *testing.T) {
 	}
 }
 
-// TestChartLatticeOptionOnNoPointsIsLinear: with the option on, a file with no census point lexes in plain mode, its
-// lattice Linear's of Lex's stream edge for edge and its one path that stream, over every census corpus file the
-// census found no point in; and so do small files whose words' readings lex alike, while one whose readings differ
-// branches.
+// TestChartLatticeOptionOnNoPointsIsLinear: with the option on, a file with no census point and no word inside a
+// reading that lexes otherwise (lexer.Lattice.InReading) has Linear's lattice of Lex's stream edge for edge and its
+// one path that stream, over every census corpus file; and so do small files whose words' readings lex alike, while
+// one whose readings differ branches. A file with no point but such a word branches: its reading lexes the plain
+// tokens in another state, where a word inside it is read otherwise.
 func TestChartLatticeOptionOnNoPointsIsLinear(t *testing.T) {
 	tab := embedded(t)
 	linear := func(src []byte) bool {
@@ -236,13 +237,14 @@ func TestChartLatticeOptionOnNoPointsIsLinear(t *testing.T) {
 		{"foo;\nbar(1);\n", true},
 		{"print foo;\nmy $x = Foo::bar;\n", true},
 		{"$x = Foo::foo / 25 ; # /;\n", false},
+		{"is *_{ARRAY}, undef;\n", false},
 	} {
 		if got := linear([]byte(c.src)); got != c.want {
 			t.Errorf("%q: linear %v, want %v", c.src, got, c.want)
 		}
 	}
 	files := corpus(t)
-	n := 0
+	n, inReading := 0, 0
 	for _, c := range []string{"t1", "perlgit", "chalk"} {
 		pointed := map[string]bool{}
 		for _, p := range censusPoints(t, c) {
@@ -250,6 +252,13 @@ func TestChartLatticeOptionOnNoPointsIsLinear(t *testing.T) {
 		}
 		for name, src := range files[c] {
 			if pointed[name] {
+				continue
+			}
+			if lexer.NewCursor(src, lexer.StartState()).OnDemand().InReading() > 0 {
+				inReading++
+				if linear(src) {
+					t.Errorf("%s %s: a word inside a reading lexes otherwise, but the lattice is linear", c, name)
+				}
 				continue
 			}
 			n++
@@ -261,5 +270,28 @@ func TestChartLatticeOptionOnNoPointsIsLinear(t *testing.T) {
 	if n == 0 {
 		t.Fatal("no corpus file without a point: the check checked nothing")
 	}
-	t.Logf("%d files without a point lex in plain mode", n)
+	t.Logf("%d files without a point lex linearly; %d more branch only inside a reading", n, inReading)
+}
+
+// TestChartLatticeHoldsNestedReading: perl 5.42.0 reads `foo / bar / 2; #/` as `('foo' / 'bar') / 2`, which reads
+// `bar` as an operator's left side on `foo`'s operator reading, off the plain path. The chart's lattice holds a path
+// whose significant tokens are that segmentation.
+func TestChartLatticeHoldsNestedReading(t *testing.T) {
+	tab := embedded(t)
+	src := []byte("foo / bar / 2; #/\n")
+	_, _, paths := lex.Chart(src, false, tab.Tokens, lex.Options{Branching: true})
+	want := []string{"foo", "/", "bar", "/", "2", ";"}
+	var seen [][]string
+	for _, p := range paths {
+		var got []string
+		for _, tk := range p.Stream.Tokens {
+			r := p.Stream.Raw[tk.Index]
+			got = append(got, string(src[r.Start:r.End]))
+		}
+		if slices.Equal(got, want) {
+			return
+		}
+		seen = append(seen, got)
+	}
+	t.Errorf("no path lexes %q; the paths give %q", want, seen)
 }

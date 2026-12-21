@@ -1,5 +1,5 @@
 // ABOUTME: Lexing on demand, the branching mode's lattice: nodes (byte, lexer state), each lexed once, joined by steps.
-// ABOUTME: A word's readings are states; paths whose memo keys are equal at one byte merge, so nothing forks or rejoins.
+// ABOUTME: A word's readings are states, asked on every path; paths whose memo keys are equal at one byte merge.
 
 package lexer
 
@@ -11,9 +11,9 @@ import (
 )
 
 // Lattice is Cursor.OnDemand's token lattice. A node is a step boundary and the lexer state there; an edge is one
-// step's tokens. Every node is lexed once in its own state, and a plain node where a word is read by its declaration
-// also once in each other reading's state, as Branch reads the words of the plain lex. Edges run forward and every
-// path from node 0 ends at the end of input.
+// step's tokens. Every node is lexed once in its own state, and a node where a word is read by its declaration also
+// once in each other reading's state: on the plain path as Branch reads the words of the plain lex, and off it the
+// same way within a reading. Edges run forward and every path from node 0 ends at the end of input.
 type Lattice struct {
 	Nodes []LatticeNode
 	Edges []LatticeEdge
@@ -27,8 +27,7 @@ type LatticeNode struct {
 	// Plain is whether the node is on the plain path, and TokIndex its index into Plain there.
 	Plain    bool
 	TokIndex int
-	// Out are the node's edges: its own step first, then, on the plain path, one per other reading of the word at
-	// Pos. A node merged into another, which no edge reaches, and one at the end of input have none.
+	// Out are the node's edges: its own step first, then one per other reading of the word at Pos. A node merged into another, which no edge reaches, and one at the end of input have none.
 	Out []int
 
 	rep int    // the node this one was merged into, itself if none
@@ -45,8 +44,8 @@ type LatticeEdge struct {
 // OnDemand lexes c's source from where c stands as a token lattice (Lattice). Nodes are taken in byte order, and
 // those at one byte whose memo keys are equal are merged before either is lexed: that is the memo, keyed by the byte,
 // the State and the tokens the scanners read behind the cursor (keyWindow), and nothing behind the lowest byte still
-// awaited is asked for again. A path off the plain path asks no readings and lexes on in its own state until it
-// merges or the input ends, however far: BranchBound bounds only Points. c is not moved.
+// awaited is asked for again. A path off the plain path asks its words' readings as the plain path does, and lexes on
+// in its own state until it merges or the input ends, however far: BranchBound bounds only Points. c is not moved.
 func (c *Cursor) OnDemand() *Lattice {
 	g := &Lattice{}
 	root := c.l
@@ -99,7 +98,7 @@ func (c *Cursor) OnDemand() *Lattice {
 				continue
 			}
 			var pre *lexer
-			if n.Plain && l.mayBeCandidate() {
+			if l.mayBeCandidate() {
 				pre = l.fork()
 			}
 			k := len(l.toks)
@@ -175,6 +174,49 @@ func (g *Lattice) Points() []Point {
 		}
 	}
 	return pts
+}
+
+// Diverges reports whether the reading edge e, followed in its own state, gives other tokens than its node's own step
+// and the steps after it, before the two paths meet at a node or end.
+func (g *Lattice) Diverges(e int) bool {
+	a, b := g.Edges[e], g.Edges[g.Nodes[g.Edges[e].From].Out[0]]
+	ta, tb := slices.Clone(a.Toks), slices.Clone(b.Toks)
+	na, nb, same := a.To, b.To, 0
+	for {
+		k := min(len(ta), len(tb))
+		if !slices.Equal(ta[same:k], tb[same:k]) {
+			return true
+		}
+		same = k
+		if na == nb {
+			return len(ta) != len(tb)
+		}
+		pa, pb := g.Nodes[na].Pos, g.Nodes[nb].Pos
+		enda, endb := len(g.Nodes[na].Out) == 0, len(g.Nodes[nb].Out) == 0
+		switch {
+		case enda && endb:
+			return len(ta) != len(tb)
+		case !enda && (pa < pb || endb || pa == pb):
+			x := g.Edges[g.Nodes[na].Out[0]]
+			ta, na = append(ta, x.Toks...), x.To
+		}
+		if !endb && (pb < pa || enda || pa == pb) {
+			x := g.Edges[g.Nodes[nb].Out[0]]
+			tb, nb = append(tb, x.Toks...), x.To
+		}
+	}
+}
+
+// InReading counts the words off the plain path, inside another word's reading, that some reading lexes otherwise
+// (Diverges).
+func (g *Lattice) InReading() int {
+	n := 0
+	for _, nd := range g.Nodes {
+		if !nd.Plain && len(nd.Out) > 1 && slices.ContainsFunc(nd.Out[1:], g.Diverges) {
+			n++
+		}
+	}
+	return n
 }
 
 // keyWindow is the token history a node's memo key carries beside its State: the last rejoinBehind significant tokens
