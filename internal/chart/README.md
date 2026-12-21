@@ -507,7 +507,9 @@ The shared packed forest and everything after recognition.
 ### `cst/`
 
 The consumer API: the only way a package outside `internal/chart` reads a
-parse. `Node` is the interface every consumer reads; `SPPF` is a view over a
+parse. `Parse(src, scope)` parses a source under a scope the caller gives,
+usually the loader's, and is the `SPPF` over its forest or the chart's
+refusal. `Node` is the interface every consumer reads; `SPPF` is a view over a
 `Parse` forest's arrays that implements it, allocating nothing per read;
 a `CST`, built from the reading kept at each SPPF node, implements it too,
 with at most one reading per node, and outlives its forest. A
