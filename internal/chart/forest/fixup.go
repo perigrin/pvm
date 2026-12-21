@@ -21,9 +21,9 @@ type Decision struct {
 	Forest  bool
 }
 
-// ScopeAt is the scope in force at byte at, given the path decided so far: its stream s, and its forest f, nil where
-// the path has no derivation.
-type ScopeAt func(at int, s *lex.Stream, f *Forest) Scope
+// ScopeAt is the scope in force at byte at, given the path decided so far, p, and its forest f, nil where the path has
+// no derivation.
+type ScopeAt func(at int, p lex.Path, f *Forest) Scope
 
 // fixup decides each branch point of c, src's lattice lexed once, in byte order: it starts from the plain path and
 // takes each point on the current path in turn. At each it asks at for the scope in force at the word's byte, builds a
@@ -38,7 +38,7 @@ func fixup(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src []b
 	if len(points) == 0 {
 		return path, nil, Refusal{}, nil
 	}
-	scope := at(0, path.Stream, nil)
+	scope := at(0, path, nil)
 	f, ref := builtFrom(tab, r, path.Stream, path.Unmapped, src, scope)
 	fixupParses.Add(1)
 	var out []Decision
@@ -47,7 +47,7 @@ func fixup(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src []b
 		if _, done := dec[p.Node]; done {
 			continue
 		}
-		scope = at(p.Byte, path.Stream, f)
+		scope = at(p.Byte, path, f)
 		k := wordToken(path.Stream, p.Byte)
 		rd := fixupResolver(tab, f, path.Stream, src, scope).decide(k)
 		dec[p.Node] = rd
@@ -160,10 +160,25 @@ func parseDecided(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scop
 		return nil, Refusal{Reason: err.Error()}
 	}
 	c := lex.LexChoices(src, decoded, tab.Tokens)
-	p, f, ref, ds := fixup(tab, r, c, src, func(int, *lex.Stream, *Forest) Scope { return scope })
+	p, f, ref, ds := fixup(tab, r, c, src, func(int, lex.Path, *Forest) Scope { return scope })
 	if ds == nil {
 		f, ref = builtFrom(tab, r, p.Stream, p.Unmapped, src, scope)
 	}
 	f, _, ref = resolved(tab, f, p.Stream, ref, src, scope)
 	return f, ref
+}
+
+// Decide is the fix-up of src, lexed once on demand (lex.LexChoices; decoded as Chart's), for a caller that gives the
+// scope point by point and parses the decided path itself: the loader, which answers at in compile order, having
+// resolved every statement that ends at or before the point's byte. It returns the decided path, the plain lex's where
+// src has no point (and at is never asked), and the decisions in byte order.
+func Decide(tab *grammar.Tables, src []byte, decoded bool, at ScopeAt) (lex.Path, []Decision) {
+	c := lex.LexChoices(src, decoded, tab.Tokens)
+	r := recognize.New(tab, recognize.Options{})
+	if r.Err() != nil {
+		p, _ := c.Path(nil)
+		return p, nil
+	}
+	p, _, _, ds := fixup(tab, r, c, src, at)
+	return p, ds
 }

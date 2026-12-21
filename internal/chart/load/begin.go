@@ -6,6 +6,7 @@ package load
 import (
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -46,36 +47,34 @@ func Build(src []byte) *File {
 	return buildFile(tab, src)
 }
 
-// buildFile is build over src decoded as perl reads it, with Pos set where it was UTF-16 and a refusal's byte the file's.
+// buildFile is buildAs over the plain lex of src decoded as perl reads it, un-narrowed, with Pos set where it was UTF-16
+// and a refusal's byte the file's.
 func buildFile(tab *grammar.Tables, src []byte) *File {
 	dec, pos, bad := lex.Decode(src)
 	if bad >= 0 {
 		return &File{src: src, tab: tab, Refusal: forest.Refusal{Byte: bad, Reason: "lex-unmapped"}}
 	}
-	out := buildAs(tab, dec, false, pos != nil)
+	lexFile := lex.Lex
+	if pos != nil {
+		lexFile = lex.LexDecoded
+	}
+	s, unmapped := lexFile(dec, tab.Tokens)
+	out := buildAs(tab, dec, lex.Path{Stream: s, Unmapped: unmapped}, false)
 	out.Pos, out.Refusal = pos, out.Refusal.Mapped(pos)
 	return out
 }
 
-// build is src's forest over tab: un-narrowed, or, where narrowed, narrowed to an empty scope, which is all the scope
-// of a module the loader parses holds.
-func build(tab *grammar.Tables, src []byte, narrowed bool) *File {
-	return buildAs(tab, src, narrowed, false)
-}
-
-// buildAs is build where decoded is whether src is a decoded UTF-16 source, which perl lexes with use utf8 on from byte 0.
-func buildAs(tab *grammar.Tables, src []byte, narrowed, decoded bool) *File {
+// buildAs is the forest of p, a path of src's lattice (the plain lex's, or the one the loader decided), over tab:
+// un-narrowed, or, where narrowed, narrowed to an empty scope, which is all the scope of a module the loader parses
+// holds.
+func buildAs(tab *grammar.Tables, src []byte, p lex.Path, narrowed bool) *File {
 	out := &File{src: src, tab: tab}
 	r := recognize.New(tab, recognize.Options{})
 	if err := r.Err(); err != nil {
 		out.Refusal = forest.Refusal{Reason: err.Error()}
 		return out
 	}
-	lexFile := lex.Lex
-	if decoded {
-		lexFile = lex.LexDecoded
-	}
-	s, unmapped := lexFile(src, tab.Tokens)
+	s, unmapped := p.Stream, p.Unmapped
 	out.Stream = s
 	l := lex.Linear(s)
 	if narrowed {
@@ -115,20 +114,32 @@ func (f *File) LoadINC(inc INC) *Result {
 // shortcut: a sub defined in any other package stays in Defined alone, so an unqualified word reading it there is not
 // declared; issue 01a27252-eb70-7b61-9d55-e220b1453152 has resolve settle it from Defined.
 func (s *session) loadFile(b *File) *Result {
-	if b.Forest == nil {
+	if b.Stream == nil {
+		// not decoded, or no tables: there is no path to decide
 		s.refused(b)
+		s.res.File = b
 		b.fileOffsets(s.res)
 		return s.res
 	}
-	f := scanAs(b.src, b.Pos != nil)
-	st := b.statements(f, false)
-	sc := s.imports(f, st, "")
+	c := s.compile(b.tab, b.src, b.Pos, false, "", b)
 	if err := s.res.Error; err != nil {
 		err.Line = 1 + strings.Count(string(b.src[:min(err.Pos, len(b.src))]), "\n")
 		s.res = &Result{Loaded: s.res.Loaded, Error: err}
-		b.fileOffsets(s.res)
-		return s.res
+	} else {
+		c.sc.into(s.res)
+		slices.SortStableFunc(c.skipped, func(a, c skippedAt) int { return a.start - c.start })
+		for _, sk := range c.skipped {
+			s.res.Skipped = append(s.res.Skipped, sk.Skipped)
+		}
 	}
+	s.res.File, s.res.decisions = c.b, c.decisions
+	b.fileOffsets(s.res)
+	return s.res
+}
+
+// into sets r's declarations, definitions, hints, operators and unread imports to sc's, as Load gives them: what a
+// module defines in the package in force at the use that loads it is also a declaration there.
+func (sc *fileScope) into(r *Result) {
 	decls := slices.Clone(sc.decls)
 	for _, d := range sc.defined {
 		if name, ok := strings.CutPrefix(d.Name, d.Package+"::"); ok && !strings.Contains(name, "::") {
@@ -137,14 +148,7 @@ func (s *session) loadFile(b *File) *Result {
 		}
 	}
 	slices.SortStableFunc(decls, func(a, c Decl) int { return a.Pos - c.Pos })
-	s.res.Decls, s.res.Defined, s.res.Hints, s.res.Operators, s.res.Unread = decls, sc.defined, sc.hints, sc.ops, sc.unread
-	for _, blk := range st.begins {
-		if len(blk.skip) > 0 && blk.what == "" {
-			s.res.Skipped = append(s.res.Skipped, Skipped{Line: blk.line, Pos: blk.end, Package: blk.pkg, Reason: strings.Join(blk.skip, "; ")})
-		}
-	}
-	b.fileOffsets(s.res)
-	return s.res
+	r.Decls, r.Defined, r.Hints, r.Operators, r.Unread = decls, sc.defined, sc.hints, sc.ops, sc.unread
 }
 
 // fileOffsets maps every position of res, found in the decoded text, back to the file's bytes: a no-op where the
@@ -183,17 +187,31 @@ func (b *File) fileOffsets(res *Result) {
 // gap at its end and each BEGIN block a skipped block, since perl may compile the file under them (on 5.42.0, `use subs
 // qw(time); time(1, 2);` compiles, and the chart refuses `time(1, 2)` with no sub of that name).
 func (s *session) refused(b *File) {
-	f := scanAs(b.src, b.Pos != nil)
-	why := fmt.Sprintf("the chart refuses the file (%s at byte %d), so its statements are not read", b.Refusal.Reason, b.Refusal.Byte)
+	f := scan(b.src)
+	why := refusedWhy(b.Refusal)
 	for _, u := range f.uses {
 		s.res.Unread = append(s.res.Unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why})
 	}
+	for _, blk := range f.rawBegins() {
+		s.res.Skipped = append(s.res.Skipped, Skipped{Line: blk.line, Pos: blk.end, Package: blk.pkg, Reason: why})
+	}
+}
+
+// refusedWhy is why a file the chart refuses with ref has its statements unread.
+func refusedWhy(ref forest.Refusal) string {
+	return fmt.Sprintf("the chart refuses the file (%s at byte %d), so its statements are not read", ref.Reason, ref.Byte)
+}
+
+// rawBegins are f's BEGIN blocks as its tokens alone show them, for a file the chart refuses: each `BEGIN {` to the
+// bracket closing it (the end of the file where none does), with its line and the package in force, in token order.
+func (f *file) rawBegins() []beginBlock {
 	pkgs := f.packages()
+	var out []beginBlock
 	for k := 0; k+1 < len(f.toks); k++ {
 		if f.toks[k].text != "BEGIN" || f.toks[k].kind != lexer.Word || f.toks[k+1].text != "{" {
 			continue
 		}
-		end := len(b.src)
+		end := len(f.src)
 		for j, depth := k+1, 0; j < len(f.toks); j++ {
 			switch t := f.toks[j]; {
 			case t.kind == lexer.Operator && (t.text == "(" || t.text == "[" || t.text == "{"):
@@ -206,9 +224,10 @@ func (s *session) refused(b *File) {
 				break
 			}
 		}
-		line := 1 + strings.Count(string(b.src[:f.toks[k].start]), "\n")
-		s.res.Skipped = append(s.res.Skipped, Skipped{Line: line, Pos: end, Package: pkgs[k], Reason: why})
+		line := 1 + strings.Count(string(f.src[:f.toks[k].start]), "\n")
+		out = append(out, beginBlock{at: k, start: f.toks[k].start, end: end, line: line, pkg: pkgs[k]})
 	}
+	return out
 }
 
 // Skipped is a BEGIN block whose effects were not read (residual F7): its line, the byte it ends at, the package in
@@ -266,16 +285,17 @@ type effect struct {
 // anonSub is a glob assignment's target where it is `sub {...}`, a sub with no prototype.
 const anonSub = "{}"
 
-// beginBlock is one BEGIN block: its first token's index among the scanner's tokens, the byte after its }, its line,
+// beginBlock is one BEGIN block: its first token's index among the scanner's tokens, its first byte, the byte after
+// its }, its line,
 // the package in force, the effects read in order and why any were not. what is the compile-time code it stands for
 // where it is not a BEGIN block ("" for one): "class" for a class declaration's :isa, "attribute" for a declaration
 // whose attribute's handler perl calls at compile time.
 type beginBlock struct {
-	at, end, line int
-	pkg           string
-	effects       []effect
-	skip          []string
-	what          string
+	at, start, end, line int
+	pkg                  string
+	effects              []effect
+	skip                 []string
+	what                 string
 }
 
 // name is how a gap names the block: "BEGIN", "class" or "attribute".
@@ -404,7 +424,7 @@ func (b *File) statements(f *file, loaded bool) *statements {
 	})
 	for _, n := range begins {
 		nd := fo.Nodes[n]
-		blk := beginBlock{end: r.tok(int(nd.To) - 1).End, line: r.line(int(nd.From)), pkg: pkgAt(int(nd.From))}
+		blk := beginBlock{start: r.tok(int(nd.From)).Start, end: r.tok(int(nd.To) - 1).End, line: r.line(int(nd.From)), pkg: pkgAt(int(nd.From))}
 		if j, ok := index[r.tok(int(nd.From)).Start]; ok {
 			blk.at = j
 		}
@@ -1442,36 +1462,163 @@ func interpolationRuns(text string) bool {
 	return false
 }
 
-// imports resolves f's use statements and BEGIN blocks in compile order, each as it ends, f being module's source (""
-// for the file Load reads): a use inside a BEGIN block compiles before the block runs, as an inner block runs before
-// its outer.
-func (s *session) imports(f *file, st *statements, module string) *fileScope {
-	sc := &fileScope{st: st}
-	begins := slices.SortedStableFunc(slices.Values(st.begins), func(a, c beginBlock) int { return a.end - c.end })
-	u, b := 0, 0
-	for u < len(f.uses) || b < len(begins) {
-		if s.res.Error != nil {
-			break
-		}
-		if b >= len(begins) || u < len(f.uses) && f.uses[u].end < begins[b].end {
-			if module != "" {
-				s.read[module].at = f.uses[u].at
-			} else {
-				s.top = f.uses[u].end
-			}
-			s.use(sc, f.uses[u])
-			u++
-			continue
-		}
-		if module != "" {
-			s.read[module].at = begins[b].at
-		} else {
-			s.top = begins[b].end
-		}
-		s.begin(sc, st, begins[b], module)
-		b++
+// compiler compiles one file in perl's compile order (perigrin: "Incremental loader", then "Re-parse is fine
+// (Recommended)"): its use statements and BEGIN blocks, read from the path decided so far, each resolved as it ends, a
+// use inside a BEGIN block before the block, as an inner block runs before its outer; and each branch point decided
+// (forest.Decide) under the scope the statements resolved so far hold at its byte, before any statement ending past
+// it is resolved. Where a decision changes the path, the decided path is re-parsed and the statements ending after
+// the point are read from it; nothing is re-lexed or reloaded, and what is resolved is kept.
+type compiler struct {
+	s        *session
+	module   string // "" for the file Load reads
+	tab      *grammar.Tables
+	src      []byte
+	pos      []int32 // lex.Decode's map, nil where src is no UTF-16 source
+	narrowed bool
+	sc       *fileScope
+	// b, f and st are the path read: its build, its scan, and its statements, nil where the chart refuses it
+	b  *File
+	f  *file
+	st *statements
+	// done is the byte every statement resolved ends at or before; uses and begins are those still to resolve
+	done    int
+	uses    []use
+	begins  []beginBlock
+	skipped []skippedAt
+	// decisions are the fix-up's, in byte order
+	decisions []forest.Decision
+}
+
+// skippedAt is a skipped BEGIN block of the file Load reads, with the byte it starts at, by which Skipped is ordered.
+type skippedAt struct {
+	start int
+	Skipped
+}
+
+// compile compiles src, module's source ("" for the file Load reads, whose plain build is plain): the path decided,
+// its statements resolved, narrowed as a module's is where narrowed.
+func (s *session) compile(tab *grammar.Tables, src []byte, pos []int32, narrowed bool, module string, plain *File) *compiler {
+	c := &compiler{s: s, module: module, tab: tab, src: src, pos: pos, narrowed: narrowed, sc: &fileScope{}}
+	p, ds := forest.Decide(tab, src, pos != nil, c.at)
+	c.decisions = ds
+	switch {
+	case c.b == nil && plain != nil:
+		c.take(plain) // no point: the plain lex is the decided path, already built
+	default:
+		c.read(p)
 	}
-	return sc
+	c.resolve(math.MaxInt)
+	return c
+}
+
+// at is the fix-up's question at a point at byte at of path p: every statement ending at or before it resolved, from
+// p's parse, and the scope they hold.
+func (c *compiler) at(at int, p lex.Path, _ *forest.Forest) forest.Scope {
+	c.read(p)
+	c.resolve(at)
+	if c.module != "" {
+		return c.sc.scope()
+	}
+	r := Result{Opened: c.s.res.Opened}
+	c.sc.into(&r)
+	return r.Scope()
+}
+
+// read reads p, parsed as the file's is, where it is not the path read already.
+func (c *compiler) read(p lex.Path) {
+	if c.b != nil && c.b.Stream == p.Stream {
+		return
+	}
+	b := buildAs(c.tab, c.src, p, c.narrowed)
+	if c.module == "" {
+		b.Pos, b.Refusal = c.pos, b.Refusal.Mapped(c.pos) // the file Load reads reports the file's bytes, as Build's does
+	}
+	c.take(b)
+}
+
+// take reads b, a path's build: its scan and statements, and those of them still to resolve, ending after done.
+func (c *compiler) take(b *File) {
+	c.b = b
+	c.f = scanAs(c.src, b.Stream.Raw, c.pos != nil)
+	c.f.pos = c.pos
+	if c.module != "" {
+		e := c.s.read[c.module]
+		e.compiling, e.version = c.f, c.f.version(c.module)
+	}
+	var begins []beginBlock
+	if b.Forest == nil {
+		c.st = nil
+		begins = c.f.rawBegins()
+	} else {
+		c.st = b.statements(c.f, c.module != "")
+		c.sc.st = c.st
+		begins = c.st.begins
+	}
+	later := func(end int) bool { return end > c.done }
+	c.uses = slices.DeleteFunc(slices.Clone(c.f.uses), func(u use) bool { return !later(u.end) })
+	c.begins = slices.SortedStableFunc(slices.Values(slices.DeleteFunc(slices.Clone(begins), func(b beginBlock) bool { return !later(b.end) })),
+		func(a, b beginBlock) int { return a.end - b.end })
+}
+
+// resolve resolves every statement still to resolve that ends at or before limit, in the order they end.
+func (c *compiler) resolve(limit int) {
+	for c.s.res.Error == nil {
+		u := len(c.uses) > 0 && (len(c.begins) == 0 || c.uses[0].end < c.begins[0].end)
+		switch {
+		case u && c.uses[0].end <= limit:
+			c.use(c.uses[0])
+			c.uses = c.uses[1:]
+		case !u && len(c.begins) > 0 && c.begins[0].end <= limit:
+			c.begin(c.begins[0])
+			c.begins = c.begins[1:]
+		default:
+			c.done = max(c.done, limit)
+			return
+		}
+	}
+}
+
+// use resolves one use statement; where the chart refuses the path, it is unread at its end.
+func (c *compiler) use(u use) {
+	if c.module != "" {
+		c.s.read[c.module].at = u.at
+	} else {
+		c.s.top = u.end
+	}
+	if c.st != nil {
+		c.s.use(c.sc, u)
+		return
+	}
+	why := refusedWhy(c.b.Refusal)
+	c.sc.unread = append(c.sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why})
+	if c.module != "" {
+		c.sc.defGaps = append(c.sc.defGaps, u.module+" is not read: "+why)
+	}
+}
+
+// begin resolves one BEGIN block; where the chart refuses the path, it is skipped.
+func (c *compiler) begin(blk beginBlock) {
+	if c.module != "" {
+		c.s.read[c.module].at = blk.at
+	} else {
+		c.s.top = blk.end
+	}
+	skip := func(why string) {
+		c.skipped = append(c.skipped, skippedAt{blk.start, Skipped{Line: blk.line, Pos: blk.end, Package: blk.pkg, Reason: why}})
+	}
+	switch {
+	case c.st != nil:
+		c.s.begin(c.sc, c.st, blk, c.module)
+		if c.module == "" && len(blk.skip) > 0 && blk.what == "" {
+			skip(strings.Join(blk.skip, "; "))
+		}
+	case c.module != "":
+		why := refusedWhy(c.b.Refusal)
+		c.s.read[c.module].beginUnread = true
+		c.sc.defGaps = append(c.sc.defGaps, fmt.Sprintf("the BEGIN block at line %d is not read: %s", blk.line, why))
+	default:
+		skip(refusedWhy(c.b.Refusal))
+	}
 }
 
 // begin applies one BEGIN block's effects at its end, in the package in force there; a block not read in full is

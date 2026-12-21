@@ -120,7 +120,8 @@ func readBarLists(dir string) (barLists, error) {
 }
 
 // checkRebased holds a re-based site to §3's one cause, from the tree: "run-time require at line N", where src's
-// forest holds a run-time require at line N (runtimeRequireLines) at or before the site's line.
+// forest, as the loader decides it, holds a run-time require at line N (runtimeRequireLines) at or before the site's
+// line.
 func checkRebased(e rebasedEntry, src []byte) error {
 	i := strings.LastIndexByte(e.Site, ':')
 	j := strings.LastIndexByte(e.Site[:max(i, 0)], ':')
@@ -132,7 +133,7 @@ func checkRebased(e rebasedEntry, src []byte) error {
 	if _, err := fmt.Sscanf(e.Cause, "run-time require at line %d", &n); err != nil || e.Cause != fmt.Sprintf("run-time require at line %d", n) {
 		return fmt.Errorf("%s: cause %q is not a run-time require (§3)", e.Site, e.Cause)
 	}
-	if n > site || !slices.Contains(runtimeRequireLines(src), n) {
+	if n > site || !slices.Contains(runtimeRequireLines(load.Load(src), src), n) {
 		return fmt.Errorf("%s: the file holds no run-time require at line %d, at or before the site", e.Site, n)
 	}
 	return nil
@@ -379,7 +380,7 @@ func lostCause(site oracleSite, inc load.INC) string {
 			causes = append(causes, fmt.Sprintf("skipped BEGIN at line %d: %s", sk.Line, sk.Reason))
 		}
 	}
-	for _, l := range runtimeRequireLines(src) {
+	for _, l := range runtimeRequireLines(res, src) {
 		if l <= site.Line {
 			causes = append(causes, fmt.Sprintf("run-time require at line %d", l))
 		}
@@ -390,13 +391,14 @@ func lostCause(site oracleSite, inc load.INC) string {
 	return strings.Join(slices.Compact(causes), "; ")
 }
 
-// runtimeRequireLines are the lines where a run-time `require` starts in src, read from the chart's forest of it
-// (load.Build), never a pattern (F6): a term `KW_REQUIRE ...` outside every BEGIN block, one in a sub body included,
-// as perl's compiler sees nothing of either.
-func runtimeRequireLines(src []byte) []int {
-	b := load.Build(src)
+// runtimeRequireLines are the lines where a run-time `require` starts in src, read from the chart's forest of it as
+// res, the loader's result for src, decided it (load.Result.File: every branch point decided in compile order, since
+// load.Build alone has no scope to decide with), never a pattern (F6): a term `KW_REQUIRE ...` outside every BEGIN
+// block, one in a sub body included, as perl's compiler sees nothing of either.
+func runtimeRequireLines(res *load.Result, src []byte) []int {
+	b := res.File
 	tab, err := recognize.Embedded()
-	if b.Forest == nil || err != nil {
+	if b == nil || b.Forest == nil || err != nil {
 		return nil
 	}
 	fo, s := b.Forest, b.Stream

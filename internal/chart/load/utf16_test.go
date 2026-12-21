@@ -15,6 +15,7 @@ import (
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/recognize"
+	"tamarou.com/pvm/internal/lexer"
 )
 
 // utf16Bytes is text as UTF-16, little-endian or big, opening with a byte order mark where bom.
@@ -173,7 +174,7 @@ func TestLoadUTF16Identifiers(t *testing.T) {
 			t.Errorf("%s: load gives error %+v, unread %+v", path, res.Error, res.Unread)
 		}
 		dec, _, _ := lex.Decode(src)
-		f := scanAs(dec, true)
+		f := scanAs(dec, lexer.TokenizeUTF8(dec), true)
 		if pk := f.packages(); len(pk) == 0 || pk[len(pk)-1] != "Cœur" {
 			t.Errorf("%s: the package in force at the end is %q, want Cœur", path, pk[len(pk)-1])
 		}

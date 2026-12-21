@@ -35,7 +35,7 @@ func decideSrc(t *testing.T, src string, scope Scope) decided {
 	tab := committedTables(t)
 	r := recognize.New(tab, recognize.Options{})
 	b := []byte(src)
-	p, _, _, ds := fixup(tab, r, lex.LexChoices(b, false, tab.Tokens), b, func(int, *lex.Stream, *Forest) Scope { return scope })
+	p, _, _, ds := fixup(tab, r, lex.LexChoices(b, false, tab.Tokens), b, func(int, lex.Path, *Forest) Scope { return scope })
 	out := decided{ds: ds, path: p}
 	for _, tk := range p.Stream.Tokens {
 		x := p.Stream.Raw[tk.Index]
@@ -272,9 +272,10 @@ type lookupCase struct {
 
 // lookupCases are hand sources whose points resolve's lookup decides by position, package, lexical scope and import.
 var lookupCases = []lookupCase{
-	{"foo / 2; #/\nsub foo;\n", Scope{}},
+	{"foo / 2; #/;\nsub foo;\n", Scope{}},
 	{"package P; sub foo; package main; foo / 2; #/\n", Scope{}},
-	{"{ our sub foo; } foo / 2; #/\n", Scope{}},
+	// a lexical import in a block: the point inside it is in its scope, the one after its } is not
+	{"{ foo / 2; #/\n}\nfoo / 2; #/\n", Scope{Imports: []Import{{Name: "foo", PrototypeKnown: true, Package: "main", Lexical: true, Pos: 1}}}},
 	{"package P; foo / 2; #/\n", Scope{Imports: []Import{{Name: "foo", PrototypeKnown: true, Package: "P", Pos: 10}}}},
 	{"foo / 2; #/\nfoo / 2; #/\n", Scope{Imports: []Import{{Name: "foo", PrototypeKnown: true, Package: "main", Pos: 12}}}},
 	{"P::foo / 2; #/\n", Scope{Imports: []Import{{Name: "foo", PrototypeKnown: true, Package: "P"}}}},
@@ -291,7 +292,7 @@ func TestFixupUsesResolveLookup(t *testing.T) {
 	checked, noForest := 0, 0
 	check := func(name, src string, scope Scope) {
 		b := []byte(src)
-		p, f, _, ds := fixup(tab, r, lex.LexChoices(b, false, tab.Tokens), b, func(int, *lex.Stream, *Forest) Scope { return scope })
+		p, f, _, ds := fixup(tab, r, lex.LexChoices(b, false, tab.Tokens), b, func(int, lex.Path, *Forest) Scope { return scope })
 		res := fixupResolver(tab, f, p.Stream, b, scope)
 		for _, d := range ds {
 			if !d.Forest || f == nil {
@@ -365,10 +366,11 @@ func censusFiles(t *testing.T, corpus string) []string {
 }
 
 // TestFixupLaterDeclarationDoesNotApply: a declaration after a point decides nothing there. On perl 5.42.0 `foo / 2;
-// #/` then `sub foo;` deparses foo as 'foo' / 2, and an import of foo whose use ends after the point is no sub at it
+// #/;` then `sub foo;` deparses foo as 'foo' / 2 (either reading of it parses, so the decision is taken with a forest),
+// and an import of foo whose use ends after the point is no sub at it
 // either; the same import before the point makes the / a pattern's.
 func TestFixupLaterDeclarationDoesNotApply(t *testing.T) {
-	src := "foo / 2; #/\nfoo / 2; #/\n"
+	src := "foo / 2; #/;\nfoo / 2; #/;\n"
 	second := strings.LastIndex(src, "foo")
 	for _, c := range []struct {
 		name  string
@@ -376,14 +378,14 @@ func TestFixupLaterDeclarationDoesNotApply(t *testing.T) {
 		scope Scope
 		want  map[int]lexer.Reading
 	}{
-		{"sub foo after the point", "foo / 2; #/\nsub foo;\n", Scope{}, map[int]lexer.Reading{0: lexer.ReadOperator}},
+		{"sub foo after the point", "foo / 2; #/;\nsub foo;\n", Scope{}, map[int]lexer.Reading{0: lexer.ReadOperator}},
 		{"an import from the second line", src, Scope{Imports: []Import{{Name: "foo", PrototypeKnown: true, Package: "main", Pos: second}}},
 			map[int]lexer.Reading{0: lexer.ReadOperator, second: lexer.ReadList}},
 	} {
 		got := decideSrc(t, c.src, c.scope)
 		for at, want := range c.want {
-			if d, ok := got.at(at); !ok || d.Reading != want {
-				t.Errorf("%s: byte %d decided %+v (point %v), want %v", c.name, at, d, ok, want)
+			if d, ok := got.at(at); !ok || d.Reading != want || !d.Forest {
+				t.Errorf("%s: byte %d decided %+v (point %v), want %v with a forest", c.name, at, d, ok, want)
 			}
 		}
 	}
