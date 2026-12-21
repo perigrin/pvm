@@ -939,14 +939,12 @@ func TestResolveAlwaysMainExporterImport(t *testing.T) {
 	})
 }
 
-// TestResolveSayWithoutFeatureLimit pins a limit: `say` stays a keyword whatever the features (tdt/overrides.txt), so
-// the chart accepts `say 1;` and `say "x";` without the say feature, where perl -c refuses each ("syntax error").
-// Recursive descent accepts them too. The shortcut lives in internal/lexer and tdt/overrides.txt, outside the
-// chart's own code, so this row stands in for a shortcut: comment.
-func TestResolveSayWithoutFeatureLimit(t *testing.T) {
+// TestResolveSayWithoutFeatureIsPlainWord: with the say feature off, perl 5.42.0 reads `say` as a plain word, so
+// `say 1;` and `say "x";` are syntax errors ("Number found where operator expected") and the chart refuses them.
+func TestResolveSayWithoutFeatureIsPlainWord(t *testing.T) {
 	for _, src := range []string{`say 1;`, `say "x";`} {
-		if f, ref := Parse(committedTables(t), []byte(src), scopeOf(src)); f == nil {
-			t.Errorf("%q is refused (%+v); the limit is gone, so move it to TestResolveFeatures", src, ref)
+		if f, _ := Parse(committedTables(t), []byte(src), scopeOf(src)); f != nil {
+			t.Errorf("%q is accepted; perl 5.42.0 refuses it, say being a plain word", src)
 		}
 	}
 }
