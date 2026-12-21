@@ -16,9 +16,15 @@ chart except through `cst/`, the consumer API.
 
 `forest.Parse(tab, src, scope)` is the pipeline, in this order:
 
-1. **Lex.** `lex.Lex` runs `lex.Tokenize` up front and maps each
-   significant token, by one lookup in the compiled token table, to a
-   terminal-set id: every terminal of `perly.y` the token can be.
+1. **Lex.** `lex.LexChoices` lexes the file once on demand, holding each
+   reading a declaration could give a word, and the fix-up
+   (`forest/fixup.go`) decides every branch point under the scope given, so
+   `Parse` reads one path, the decided one. An undeclared word reads as perl
+   5.42.0 reads it, not as the plain lex does: the plain lex reads a term
+   after any undeclared word, so `foo / 25;` would open a pattern, where perl
+   divides (`('foo' / 25)`). The path's tokens are mapped, each by one lookup
+   in the compiled token table, to a terminal-set id: every terminal of
+   `perly.y` the token can be.
 2. **Narrow.** `forest.Narrow` drops a token's library-operator readings
    (`PLUGIN_*`) wherever no library operator of its spelling is in scope.
 3. **Recognize.** `recognize.New` builds the judged recognizer: an Earley
@@ -35,11 +41,9 @@ chart except through `cst/`, the consumer API.
 A refused file gets a `Refusal` naming its reason (`lex-unmapped`, `grammar`,
 `scope` or `precedence`) and byte, and no forest. `forest.ParseWith` is the
 same on a recognizer the caller keeps. `forest.ParseWithOptions` is
-`ParseWith` behind an option: with `forest.Options{Branching: true}` step 1
-lexes the file on demand (`lex.Chart`, below) and, where the file has a branch
-point, parses the branching lattice that gives; with the option off, the
-default and what `Parse` and `ParseWith` pass, the lattice is linear as
-before. The scope comes from the caller: `load`
+`ParseWith` behind an option: `forest.Options{Linear: true}` lexes the plain
+lex (`lex.Lex`) and decides no branch point; the zero value, what `Parse` and
+`ParseWith` pass, decides. The scope comes from the caller: `load`
 builds it from a file's `use` statements and `BEGIN` blocks, and the forest
 never loads a module.
 
@@ -405,54 +409,17 @@ The shared packed forest and everything after recognition.
   and heredoc bodies outside it. Edge k runs from node k because the
   lattice is linear. A zero-width leaf, the slipper's inserted `;`, and an
   empty node have no entry in `Spans`; `cst/` gives their byte position.
-  `Build` reads a branching lattice by node: a token's leaf from node i to
-  node j is an edge from i to j whose set admits it, and each branch's
-  derivations hang from the nodes it shares with the others.
+  `Build` reads a branching lattice by node, as the recognizer's tests give
+  it one: a token's leaf from node i to node j is an edge from i to j whose
+  set admits it, and each branch's derivations hang from the nodes it shares
+  with the others. `Parse` never gives it one: every branch point is decided
+  first, so its lattice is the decided path's, linear.
   shortcut: `Build` refuses a lattice with a `;` inserted at a node more than
   one edge leaves, since that `;` is followed only by its `}`; keep the `;`'s
   completions apart if the lexer ever forks there.
-  A branching lattice is parsed with its branches, each path from its first
-  node to its last as a linear stream of its own (`Branch`): its tokens, and
-  the features and heredoc bodies its own lex gives them. The later stages
-  read a branch through the forest's projection onto it, the derivations
-  whose leaves are all its edges, as they read a linear forest, so a
-  branch's token k is its own and never another branch's. On a branching
-  lattice `Spans` is by edge too: edge k's leaf spans `Spans[k]`, and
-  `Forest.Joins[k]` is the two nodes edge k joins.
-  `ChartRefusal` reads each branch as its own linear run: a file one branch
-  parses is accepted, and one every branch refuses is refused at the byte
-  where the branch that read furthest died, its reason that branch's.
-  `ParseWithOptions` with `Options{Branching: true}` parses `lex.Chart`'s
-  lattice: one path goes the linear way, unlexed again, and more go to the
-  branches' parse, each path a `Branch`. A statement's node ends where its
-  own reading ends it, so in `$x = Foo::foo / 25 ; # /;` followed by another
-  statement the reading of
-  `/` as a divide ends its statement at byte 20 and the reading of `/ 25 ;
-  # /` as a pattern at byte 25, on two nodes
-  (`TestBranchNodesOwnTheirEndByte`). A file that branches and is accepted
-  on the linear lattice is accepted branching
-  (`TestChartBranchingAcceptsAsLinear`).
-  **Known gap.** The recognizer accepts at one last node, so every path ends
-  there, and a statement the end of input ends is one node across readings
-  that end it at different bytes (perl.git `op/threads-dirh.t`, whose
-  heredoc reading runs to the end of input). Accepting at each path's own
-  end would give a forest more than one root; issue 01a281ef tracks it. At
-  the end of input, too, `Lattice.Points` can call a reading unrejoined that
-  `Cursor.Branch` calls rejoined, where an `x` is still in the key's window
-  at the last node (`foo /1/ x $a %y/1/ - ;`, both readings one `y///`
-  token to the end): no false merge, and no corpus file has one.
 - `resolve.go`: `Narrow`, `Resolve` and `LibraryOperators`. `Narrow` narrows
   each lattice edge by its own token, so two edges from one byte narrow
-  apart. Resolve reads a branching lattice one branch at a time: a branch's
-  own declarations, packages, braces and features decide its words, so `sub
-  foo;` on one branch declares nothing on its sibling, and the forest keeps
-  each alternative some branch's resolved derivations hold; it refuses only
-  where every branch is left none, at the furthest such byte.
-  shortcut: after a rejoin the forest's nodes are shared, so a reading one
-  branch's declarations drop after the rejoin stands on the derivations
-  through a sibling that keeps it; that adds readings and never drops
-  perl's; split the nodes after a rejoin per branch if a kept branch point's
-  declarations differ past it. A word whose token
+  apart. Resolve reads the decided path, one linear stream. A word whose token
   admits a call reading is scope's: resolve keeps the readings toke.c's
   `yyl_just_a_word` and `intuit_method` give it under the declarations in
   scope at its byte, then drops from the next token the readings toke.c's
@@ -505,11 +472,9 @@ The shared packed forest and everything after recognition.
   (recursive descent's, or none) every maybe and every qualified name keeps
   all its readings, and a sub's name both.
 - `fixup.go`: the fix-up, which keeps one branch at each branch point.
-  `ParseWithOptions` with `Options{Decide: true}` lexes the file once on
-  demand (`lex.LexChoices`), decides its points in byte order and parses the
-  one decided path as a linear stream, under the scope given; `Parse`'s
-  default does not decide, and `Options{Branching: true}` still parses every
-  branch. The loop starts from the plain path and takes each point on the
+  `Parse` lexes the file once on demand (`lex.LexChoices`), decides its
+  points in byte order and parses the one decided path as a linear stream,
+  under the scope given. The loop starts from the plain path and takes each point on the
   current path in turn. At each it asks the caller for the scope in force at
   the word's byte, given the current path and its forest, builds a
   resolver over that path as `newResolver` does, and keeps the reading the
@@ -556,12 +521,9 @@ The shared packed forest and everything after recognition.
   the same by parser state. Neither runs in `Parse`: they are the tests'
   referees.
 - `readings.go`: the readings count, read from the forest's statement
-  nodes, never its tokens: on a branching lattice a statement inside one
-  branch is counted as its own, one over a fork counts every branch's
-  readings of it, a reading two branches give alike once, and one shared
-  before a fork or after a rejoin is one node, counted once.
+  nodes, never its tokens.
 - `facts.go`: the chart as a `parseoracle` subject (`SubjectFacts`), read
-  branch by branch on a branching lattice (below).
+  from the decided path `Parse` reads (below).
 - `equality.go`: the forest-equality differential. `V1Forest` is the
   reference pipeline, a no-precedence chart pruned by `Constrain`;
   `ForestDiff` and `ForestSuperset` compare a candidate's forest with it by
@@ -580,9 +542,9 @@ with at most one reading per node, and outlives its forest. A
 node gives its symbol and its readings' rules by their names in the committed
 grammar, its byte span, an identity that survives an edit elsewhere in the
 source, and its marks. Lattice nodes, Earley items, `Alt`s and rule-position
-nodes stay behind it: over a branching lattice's forest a node's span is
-read through the edges its first and last tokens are (`Forest.Joins`), and
-every branch's readings show through `Node` (`TestSPPFViewOnBranchingLattice`).
+nodes stay behind it. `forest.Parse` decides every branch point, so the
+forest is over one linear path and a node's span is read through its first
+and last tokens' `Forest.Spans`.
 `TestNoConsumerImportsChartInternals` holds every
 package outside `internal/chart` off importing `forest/`, `recognize/` and
 `lex/`; it checks import paths only, not what another chart package
@@ -1030,7 +992,9 @@ of a branching lattice and which branching leaves as it is
 ### `cmd/g7/`
 
 A minimal binary that loads the embedded tables, the `.tpm` grammar and one
-module's imports, parses the module and prints its per-stage start-up split.
+module's imports, parses the module and prints its per-stage start-up split,
+then `branching=on` or `branching=off`, read from the `forest.Options` it
+parses the module under, never typed (`TestG7ReportsBranchingOption`).
 `offline/g7.sh` builds it and times it from exec.
 
 ### `cmd/chalkaccept/`
@@ -1486,14 +1450,9 @@ site per decision at an oracle marker. A site every reading holds is decided;
 one only some readings hold is `Unresolved`, never a guess.
 
 A site stands at a byte, the start of its token's span in the forest
-(`Forest.Spans`), never at a token index. On a branching lattice each
-branch's facts are read from its own tokens, and the branches' sites meet by
-byte: a site every branch holds at one byte is one site, decided where each
-branch decides it, and one only some branches hold is `Unresolved`, as any
-site some readings hold is. A branch of more or fewer tokens than its sibling
-moves no site after it. A prototype is reported only where every branch
-with a derivation declares it, and identically; one the branches disagree
-on, or only some declare, is left out as not known, never one branch's.
+(`Forest.Spans`), never at a token index. The facts are read from the path
+`Parse` decides, so a decision that lexes more or fewer tokens than the plain
+lex moves no site after it.
 
 `gradeOracle` grades the chart and RD per site against perl's committed facts
 (`testdata/oracle/`), over `in-tree.txt`, `t1.txt` and `perlgit.txt`:
@@ -1559,14 +1518,14 @@ decided path, one linear stream, by token index, so no branching lattice
 reaches them. No reason may rest on `forest.Parse` lexing linearly: a line
 marked `unreachable(linear-parse):` fails
 `TestLinearParseReasonsWhileParseLinear` while `forest.Parse` or the loader
-decides a branch point away from the plain lex, and the loader does; the
-test holds its probe to tell by `ParseWithOptions` with `Decide` on, which
-does.
+decides a branch point away from the plain lex, and both do; the test holds
+its probe to tell by `ParseWithOptions` with `Linear` on, which does not.
 
-G7's start-up is measured with the option off. With it on, G7's module has
-no candidate word and is lexed in plain mode, at the same cost; a file with a
-candidate word pays the pre-check and the on-demand lex, and a file with
-points the branching cost: the lattice branches only on branch points.
+G7's start-up is measured with the decision on, the default `cmd/g7` passes
+and reports as `branching=on`. G7's module has no candidate word and is
+lexed in plain mode, at the plain lex's cost; a file with a candidate word
+pays the pre-check and the on-demand lex, and a file with points a parse of
+the file for each decision that changes its path (`TestFixupDenseFileCost`).
 
 ## The lexer lists
 
