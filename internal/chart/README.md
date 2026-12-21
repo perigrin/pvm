@@ -511,7 +511,7 @@ The shared packed forest and everything after recognition.
   default does not decide, and `Options{Branching: true}` still parses every
   branch. The loop starts from the plain path and takes each point on the
   current path in turn. At each it asks the caller for the scope in force at
-  the word's byte, given the current path's stream and forest, builds a
+  the word's byte, given the current path and its forest, builds a
   resolver over that path as `newResolver` does, and keeps the reading the
   rule below gives. Where the kept reading lexes otherwise than the path did,
   the path is taken again from the lattice and re-parsed, and the points on
@@ -523,7 +523,9 @@ The shared packed forest and everything after recognition.
   (`TestFixupDenseFileCost` times a dense one). A point's decision reads only
   what is in force at its byte, so a declaration later in the file, or in
   another package, decides nothing there, and a `my sub` stops at its
-  block's `}`.
+  block's `}`. `Decide` is the same loop for a caller that gives the scope
+  point by point and parses the decided path itself: the loader, which
+  answers each point in compile order (`load/`).
   The decision is resolve's own lookup (`resolver.lookup`) and the features
   in force (`resolver.features`) at the word, never a second port of
   `yyl_just_a_word`; a scope no loader gave is read as a loader's that
@@ -590,15 +592,20 @@ The chart's loader: a file's `use` statements resolved to the declarations
 they import, each at the byte where it takes effect and in the package in
 force there.
 
-- `begin.go`: `Build`, then load. A file's forest is built un-narrowed, and
-  its `use` and `no` statements, `BEGIN` blocks and `class` declarations are
-  read from it before anything is loaded. A fact applies from the end of the
-  statement or `BEGIN` block that brings it in, as perl compiles; a run-time
-  `require` gives nothing. Each statement of compile-time code is evaluated,
-  allow-listed (`quiet`) or an unknown write (below).
-- `scan.go`: finds the `use` and `no` statements and the package in force at
-  each, and reads an import list as RD does (literal names, quoted strings,
-  `qw`, lists of them; anything else is computed).
+- `begin.go`: `Build`, then load, in compile order. `Build` builds the plain
+  lex's forest, before any scope. Loading reads the file's `use` and `no`
+  statements, `BEGIN` blocks and `class` declarations from the forest of
+  its decided path and resolves each as it ends, as perl compiles. A fact
+  applies from the end of the statement or `BEGIN` block that brings it in;
+  a run-time `require` gives nothing. Each statement of compile-time code is
+  evaluated, allow-listed (`quiet`) or an unknown write (below). The top-level
+  file's forest is built un-narrowed and a module's narrowed to an empty
+  scope; `Result.File` is the top-level file as the loader decided and read
+  it.
+- `scan.go`: finds the `use` and `no` statements on the decided path's
+  tokens and the package in force at each, and reads an import list as RD
+  does (literal names, quoted strings, `qw`, lists of them; anything else is
+  computed).
 - `exports.go`, `forest.go`: a module's facts (prototypes, exports, `@ISA`,
   glob assignments, every sub it defines in any package), read from its
   embedded `.tpm` or from its own chart forest, and one `use` applied to
@@ -608,12 +615,40 @@ force there.
 - `load.go`: `Load`, `LoadINC` and `ModuleFacts`. Modules load in `use`
   order, each at most once per call, with no cache. What is not read is
   recorded unread with its reason, never guessed; refused modules and skipped
-  `BEGIN` blocks are recorded too. A file whose un-narrowed parse the chart
-  refuses has none of its statements read, so each `use` and `no` the scanner
-  finds in it is a loader gap at its end and each `BEGIN` block a skipped
-  block: perl may compile the file under what they bring (on 5.42.0, `use
-  subs qw(time); time(1, 2);` compiles, and so does `use T; time(1, 2);` where
-  `T` exports a `time`, while the chart refuses `time(1, 2)` with no such sub).
+  `BEGIN` blocks are recorded too. Where the chart refuses the path decided
+  so far (the top-level file's parse un-narrowed), its statements are not
+  read: each `use` and `no` the scanner finds on it, and not yet resolved, is
+  a loader gap at its end and each such `BEGIN` block a skipped block, since
+  perl may compile the file under what they bring (on 5.42.0, `use subs
+  qw(time); time(1, 2);` compiles, and so does `use T; time(1, 2);` where `T`
+  exports a `time`, while the chart refuses `time(1, 2)` with no such sub).
+  A module whose decided path the chart refuses is not read.
+
+The loader decides each branch point (below, "Branch points") as perl's
+compile order reaches it (perigrin: "Incremental loader", then "Re-parse is
+fine (Recommended)"). The file is lexed once on demand (`forest.Decide`),
+and before the loader resolves a statement that ends past the next point, it
+answers the fix-up with the scope its resolved statements hold at the word's
+byte: for the top-level file `Result.Scope`'s form, each fact from its
+position; for a module what it has brought in so far. Where the decision
+changes the token stream, the loader re-parses the decided path and reads
+the statements that end after the point from the new parse; nothing is
+reloaded or re-lexed, and what it has resolved is kept. So a `use`, a `sub`
+or a pragma on a discarded branch does not apply, and a module named only
+there is not loaded: on 5.42.0, `foo / 25; use M; 1 / 2;` with `foo`
+undeclared compiles `use M` and fails `Can't locate M.pm`, while with `foo`
+imported first the `use M` lies inside a pattern, and perl reports a syntax
+error and loads nothing. A `use` or `BEGIN` block nested in another
+statement before the point, a `BEGIN` block's own `use` included, has ended
+before it, so it applies there. A module's points are decided the same way,
+as its `use` compiles it. A fact the loader cannot read is taken as absent
+at the point, and its gap sits at its source, where
+`docs/plans/2026-12-14-chart-compile-time-state-amendment.md` places it: an
+import whose prototype is not read reads as one with none, and a module
+that may define subs no list shows defines none there. A point is never
+marked and keeps one branch. Where the path decided so far has no forest,
+the statements before the point are not read (above), and the point is
+decided as the fix-up's known gap decides it.
 - `hints.go`: the hint calls a module's `import` makes on its caller's
   compiling scope, tagged on the module and applied at each `use` as
   `Result.Hints`.
@@ -1510,16 +1545,17 @@ branching lattice, or `unreachable:` and why no branching lattice reaches it.
 `TestLinearReadersListed` holds the list to the code both ways: a reader not
 listed, a listed one that no longer reads linearly, and a named test that does
 not exist each fail it. The scan finds where a stream or a position enters a
-declaration, not every declaration it is passed on to. A reader no branching
-lattice reaches only because `forest.Parse` lexes linearly would be marked
-`unreachable(linear-parse):`, and `TestLinearParseReasonsWhileParseLinear`
-fails on any such line once `forest.Parse`, with its default options, parses
-a file with a branch point over a branching lattice; it holds its probe to
-tell by `ParseWithOptions` with the option on, which does. Each reader is pinned, or gives a reason of its own, such as
-lexing a file itself into one stream, but the loader's: `load/` and
-`cmd/ratchet`'s `runtimeRequireLines` read a forest the loader builds itself
-on one stream's linear lattice, by token index, and keep the mark until the
-fix-up (issue 01a24d84-bed5) decides them.
+declaration, not every declaration it is passed on to. Each reader is
+pinned, or gives a reason of its own, such as lexing a file itself into one
+stream. The loader's readers (`load/`, and `cmd/ratchet`'s
+`runtimeRequireLines`, which reads the loader's `Result.File`) read the
+decided path, one linear stream, by token index, so no branching lattice
+reaches them. No reason may rest on `forest.Parse` lexing linearly: a line
+marked `unreachable(linear-parse):` fails
+`TestLinearParseReasonsWhileParseLinear` while `forest.Parse` or the loader
+decides a branch point away from the plain lex, and the loader does; the
+test holds its probe to tell by `ParseWithOptions` with `Decide` on, which
+does.
 
 G7's start-up is measured with the option off. With it on, G7's module has
 no candidate word and is lexed in plain mode, at the same cost; a file with a
