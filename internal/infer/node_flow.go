@@ -1,0 +1,208 @@
+// ABOUTME: AnalyzeNode's statement, scope and flow rules: blocks, if and unless, loops and statement modifiers.
+// ABOUTME: A branch is an arm of alternatives, walked under what its condition proves, and joined where the branches meet.
+
+package infer
+
+import (
+	"strings"
+
+	"tamarou.com/pvm/internal/types"
+)
+
+// statement types reading r of n, a statement or a rule nodeUnported lists. A statement is typed Any, and a rule
+// nodeUnported lists is left untyped.
+func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
+	switch kind {
+	case rUnported:
+		w.children(n, r)
+		return types.Unknown
+	case rBlock:
+		w.st.EnterScope("block")
+		w.children(n, r)
+		w.st.ExitScope()
+	case rIf:
+		w.st.EnterScope("if")
+		cond, then, els := n.Child(r, 3), n.Child(r, 5), n.Child(r, 6)
+		w.walk(cond)
+		w.ifChain(cond, n.Child(r, 0).Symbol() == "KW_IF", then, els)
+		w.st.ExitScope()
+	case rWhile:
+		w.st.EnterScope("loop")
+		cond := n.Child(r, 3)
+		w.walk(cond)
+		w.alternatives(1, false, func(int) bool {
+			w.narrowBy(cond, n.Child(r, 0).Symbol() == "KW_WHILE")
+			for i := 5; i < n.Children(r); i++ {
+				w.walk(n.Child(r, i))
+			}
+			return false
+		})
+		w.st.ExitScope()
+	case rFor:
+		w.forLoop(n, r)
+	case rModifier:
+		w.modifier(n, r)
+	default:
+		w.children(n, r)
+	}
+	return types.Any
+}
+
+// ifChain walks the branches of an if or unless whose condition cond holds where positive says: then where it does,
+// and els, an else or an elsif chain, where it does not. What a branch leaves a variable joins what the others leave
+// it, and what it held before where no else makes the branches exhaustive. A then branch that always exits, with no
+// else, leaves what follows knowing the condition went the other way.
+func (w *nodeWalk[N]) ifChain(cond N, positive bool, then, els N) {
+	arms := []func() bool{func() bool {
+		w.narrowBy(cond, positive)
+		w.walk(then)
+		return w.exits(then)
+	}}
+	exhaustive := false
+	switch ruleText(els.Rule(0)) {
+	case "else ::= KW_ELSE mblock":
+		exhaustive = true
+		arms = append(arms, func() bool {
+			w.narrowBy(cond, !positive)
+			b := els.Child(0, 1)
+			w.walk(b)
+			return w.exits(b)
+		})
+	case "else ::= KW_ELSIF PERLY_PAREN_OPEN mexpr PERLY_PAREN_CLOSE mblock else":
+		exhaustive = true
+		arms = append(arms, func() bool {
+			w.narrowBy(cond, !positive)
+			next := els.Child(0, 2)
+			w.walk(next)
+			w.ifChain(next, true, els.Child(0, 4), els.Child(0, 5))
+			return false
+		})
+	}
+	w.alternatives(len(arms), exhaustive, func(i int) bool { return arms[i]() })
+	if !exhaustive && w.exits(then) {
+		w.narrowBy(cond, !positive)
+	}
+}
+
+// forLoop walks a for or foreach. Its body, and a C-style loop's step, may run no times, so what they leave a
+// variable joins what it held before. A foreach's variable is each element of its list in turn.
+func (w *nodeWalk[N]) forLoop(n N, r int) {
+	w.st.EnterScope("loop")
+	var body []N
+	var list N
+	hasList := false
+	cstyle := n.Children(r) > 1 && n.Child(r, 1).Symbol() == "PERLY_PAREN_OPEN" && n.Children(r) == 11
+	for i := range n.Children(r) {
+		c := n.Child(r, i)
+		switch c.Symbol() {
+		case "mblock", "cont":
+			body = append(body, c)
+			continue
+		case "mexpr":
+			list, hasList = c, true
+		case "my_scalar", "my_var", "my_list_of_itervars":
+			w.declareLoopVars(c)
+		default:
+			// perl localises a foreach's variable even when the loop does not declare it, so what the loop
+			// gives it lives in the loop's scope and the variable outside is untouched.
+			if sigil, name, ok := w.variable(c); ok && !cstyle {
+				w.st.Define(Symbol{Name: sigil + name, Type: sigilTypes[sigil], Kind: SymVariable})
+			}
+		}
+		if cstyle && i == 8 {
+			body = append([]N{c}, body...)
+			continue
+		}
+		w.walk(c)
+	}
+	if hasList && !cstyle {
+		if elem := w.elemType(list); elem != types.Unknown {
+			for i := range n.Children(r) {
+				if sigil, name, ok := w.variable(n.Child(r, i)); ok && sigil == "$" {
+					w.st.UpdateType(sigil+name, oneElement(elem))
+				}
+			}
+		}
+	}
+	w.alternatives(1, false, func(int) bool {
+		if cstyle {
+			w.narrowBy(n.Child(r, 5), true)
+		}
+		for _, b := range body {
+			w.walk(b)
+		}
+		return false
+	})
+	w.st.ExitScope()
+}
+
+// declareLoopVars defines each scalar a foreach declares with `my`.
+func (w *nodeWalk[N]) declareLoopVars(n N) {
+	if sigil, name, ok := w.variable(n); ok {
+		sp := n.Span()
+		w.st.Define(Symbol{Name: sigil + name, Type: sigilTypes[sigil], Kind: SymVariable,
+			StartByte: uint32(sp.Start), EndByte: uint32(sp.End), decl: n.ID()})
+		return
+	}
+	for r := range n.Readings() {
+		for i := range n.Children(r) {
+			if c := n.Child(r, i); c.Readings() > 0 {
+				w.declareLoopVars(c)
+			}
+		}
+	}
+}
+
+// modifier walks `X if C`, `X unless C`, `X while C`, `X until C`, `X for L` and `X when C`: C first, then X, which
+// may not run, under what C proves where X does run. An X that always exits leaves what follows knowing C went the
+// other way: after `return unless defined $x`, $x is defined.
+func (w *nodeWalk[N]) modifier(n N, r int) {
+	x, kw, cond := n.Child(r, 0), n.Child(r, 1).Symbol(), n.Child(r, 2)
+	w.walk(cond)
+	positive := kw != "KW_UNLESS" && kw != "KW_UNTIL"
+	guarded := kw != "KW_FOR"
+	w.alternatives(1, false, func(int) bool {
+		if guarded {
+			w.narrowBy(cond, positive)
+		}
+		w.walk(x)
+		return false
+	})
+	if (kw == "KW_IF" || kw == "KW_UNLESS") && w.exits(x) {
+		w.narrowBy(cond, !positive)
+	}
+}
+
+// exits reports whether n always leaves the code around it: its last statement is a return, or a call of a builtin
+// CORE.tpm declares to return nothing, as die and exit.
+func (w *nodeWalk[N]) exits(n N) bool {
+	for n.Readings() == 1 {
+		rule := ruleText(n.Rule(0))
+		switch {
+		case rule == "stmtseq ::= stmtseq fullstmt":
+			n = n.Child(0, 1)
+			continue
+		case strings.HasPrefix(rule, "block ::=") || strings.HasPrefix(rule, "mblock ::="):
+			n = n.Child(0, 2)
+			continue
+		case nodeRules[rule] == rBuiltin:
+			name := strings.TrimPrefix(w.text(n.Child(0, 0)), "CORE::")
+			if name == "return" {
+				return true
+			}
+			sigs := w.core.builtin(name)
+			for _, s := range sigs {
+				if s.Returns != types.None {
+					return false
+				}
+			}
+			return len(sigs) > 0
+		}
+		c, ok := w.only(n, 0)
+		if !ok {
+			return false
+		}
+		n = c
+	}
+	return false
+}

@@ -46,6 +46,18 @@ sequence rule `X ::= Y*` reads as its expansions, `X ::=` and `X ::= X Y`.
 
 No two readings of a node have the same rule over the same children.
 
+## `Parse`
+
+`Parse(src, scope)` is how a consumer gets a parse: it parses `src` with
+the committed grammar's embedded tables (`recognize.Embedded()`) under
+`scope`, and gives the `SPPF` over the forest, or a nil `SPPF` and the
+chart's refusal. An error is the embedded grammar or tables failing to
+load, never `src`. The caller passes the scope, typically
+`load.Load(src).Scope()`. `Parse` never loads a module: what the loader
+could not read is in its result's `Unread`, and resolve's loader gaps are
+given, only where the caller went through the loader. A zero `forest.Scope`
+parses `src` as if nothing were imported (`TestParseIsTheConsumerEntry`).
+
 ## `SPPF`
 
 `NewSPPF(g, tab, f)` is the view over `f`, a forest built over `tab`, the

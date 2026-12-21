@@ -1,0 +1,405 @@
+// ABOUTME: AnalyzeNode: type inference over the chart's consumer API, cst.Node, typing every reading of every node.
+// ABOUTME: The walk, its frames for readings and branches, and the per-reading record; nodeRules says what each rule does.
+
+package infer
+
+import (
+	"strings"
+
+	"tamarou.com/pvm/internal/chart/cst"
+	"tamarou.com/pvm/internal/types"
+)
+
+// NodeAnalysis is what AnalyzeNode finds over one parse, keyed by each node's identity.
+type NodeAnalysis struct {
+	// Types is each node's type: at a node with several readings, the join of what each reading gives. A node with
+	// no type has no entry.
+	Types map[cst.ID]types.Type
+	// Readings is, at a node with several readings, each reading's type, by reading.
+	Readings map[cst.ID][]types.Type
+	// Parens marks a term written in parentheses, `(EXPR)` or `()`: perl reads an assignment to one as a list
+	// assignment, and an operand in one as a list.
+	Parens map[cst.ID]bool
+	// Diagnostics is what the walk reports, each once however many readings reach the node it is about.
+	Diagnostics []Diagnostic
+	// Symbols is the symbol table the walk filled.
+	Symbols *SymbolTable
+}
+
+// AnalyzeNode types the parse whose root is root, over src, the source it spans. It reads the parse only through
+// cst.Node, so it types an SPPF and a CST alike. At a node with several readings it types each one, and the node's
+// type is their join; what each reading leaves a variable is joined the same way, since exactly one of them is
+// perl's. A damaged node is opaque: it is typed Any and nothing inside it is read, so nothing inside it is reported.
+// opts is as Analyze takes it. The error is CORE.tpm's, read once per process, when it cannot be read.
+func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis, error) {
+	core, err := coreTables()
+	if err != nil {
+		return nil, err
+	}
+	w := &nodeWalk[N]{
+		src:  src,
+		opts: opts,
+		core: core,
+		st:   NewSymbolTable(),
+		ctx:  map[cst.ID]types.Context{},
+		said: map[Diagnostic]bool{},
+		res: &NodeAnalysis{
+			Types:       map[cst.ID]types.Type{},
+			Readings:    map[cst.ID][]types.Type{},
+			Parens:      map[cst.ID]bool{},
+			Diagnostics: []Diagnostic{},
+		},
+	}
+	w.walk(root)
+	w.res.Symbols = w.st
+	return w.res, nil
+}
+
+// nodeWalk is one walk's state.
+type nodeWalk[N cst.Node[N]] struct {
+	src  []byte
+	opts Options
+	core *coreTypes
+	st   *SymbolTable
+	res  *NodeAnalysis
+	// ctx is the context the expression around a node evaluates it in, set before the node is walked. An absent
+	// node's is UnknownCtx.
+	ctx map[cst.ID]types.Context
+	// said is every diagnostic reported, so one a second reading reaches again is not reported twice.
+	said map[Diagnostic]bool
+}
+
+// walk types n and records its type under its identity.
+func (w *nodeWalk[N]) walk(n N) types.Type {
+	id := n.ID()
+	if n.Marks()&cst.Damaged != 0 {
+		w.res.Types[id] = types.Any
+		return types.Any
+	}
+	var t types.Type
+	switch k := n.Readings(); k {
+	case 0:
+		return types.Unknown
+	case 1:
+		t = w.reading(n, 0)
+	default:
+		ts := make([]types.Type, k)
+		w.alternatives(k, true, func(r int) bool {
+			ts[r] = w.reading(n, r)
+			return false
+		})
+		w.res.Readings[id] = ts
+		t = types.JoinAll(ts...)
+	}
+	if t != types.Unknown {
+		w.res.Types[id] = t
+	}
+	return t
+}
+
+// alternatives runs arm(0) to arm(k-1), each from the symbol table as it is now, and leaves each variable an arm
+// touched at the join of what the arms that reach their end left it. Unless exhaustive says one arm always runs, what
+// the variable held before is joined in too. arm reports whether it always exits, as a branch ending in `return` does;
+// an arm that exits joins nothing. The readings of a node are exhaustive arms: exactly one is perl's.
+func (w *nodeWalk[N]) alternatives(k int, exhaustive bool, arm func(int) bool) {
+	before := map[scopedName]Symbol{}
+	var ends []map[scopedName]Symbol
+	for i := range k {
+		w.st.PushFrame()
+		exits := arm(i)
+		end := map[scopedName]Symbol{}
+		for v, was := range w.st.Touched() {
+			if _, seen := before[v]; !seen {
+				before[v] = was
+			}
+			end[v] = v.scope.symbols[v.name]
+		}
+		w.st.UndoFrame()
+		if !exits {
+			ends = append(ends, end)
+		}
+	}
+	for v, was := range before {
+		if !v.scope.open {
+			continue
+		}
+		var vals []Symbol
+		for _, end := range ends {
+			if s, ok := end[v]; ok {
+				vals = append(vals, s)
+			} else {
+				vals = append(vals, was)
+			}
+		}
+		if !exhaustive || len(vals) == 0 {
+			vals = append(vals, was)
+		}
+		sym := vals[0]
+		for _, s := range vals[1:] {
+			sym.Type = types.Join(sym.Type, s.Type)
+			sym.ElemType = types.Join(sym.ElemType, s.ElemType)
+			sym.PossibleUndef = sym.PossibleUndef || s.PossibleUndef
+		}
+		w.st.set(v, sym)
+	}
+}
+
+// reading types reading r of n by its rule's kind.
+func (w *nodeWalk[N]) reading(n N, r int) types.Type {
+	kind, ok := nodeRules[ruleText(n.Rule(r))]
+	if !ok {
+		// TestNodeInferCoversEveryGrammarRule holds every rule of the committed grammar to nodeRules or
+		// nodeUnported; a rule in neither is walked as an unported one is.
+		kind = rUnported
+	}
+	return w.rule(kind, n, r)
+}
+
+// ruleText is a rule's name less its citation: `term ::= term ARROW CAST_STAR` whichever perly.y line it cites.
+func ruleText(name string) string {
+	text, _, _ := strings.Cut(name, " #")
+	return strings.TrimSpace(text)
+}
+
+// text is n's bytes in the source where n is one token: a terminal, or a node whose every reading is one
+// terminal. Anything wider is "", so the walk learns structure from the parse and never from the source.
+func (w *nodeWalk[N]) text(n N) string {
+	for r := range n.Readings() {
+		if n.Children(r) != 1 || n.Child(r, 0).Readings() != 0 {
+			return ""
+		}
+	}
+	sp := n.Span()
+	return string(w.src[sp.Start:sp.End])
+}
+
+// children walks each child of reading r of n, in source order.
+func (w *nodeWalk[N]) children(n N, r int) {
+	for i := range n.Children(r) {
+		w.walk(n.Child(r, i))
+	}
+}
+
+// typeOf is the type the walk recorded for n.
+func (w *nodeWalk[N]) typeOf(n N) types.Type {
+	return w.res.Types[n.ID()]
+}
+
+// valueOf is n's type as the context around it reads it: an aggregate in scalar context is its count.
+func (w *nodeWalk[N]) valueOf(n N) types.Type {
+	t := w.typeOf(n)
+	if w.ctx[n.ID()] != types.ScalarCtx {
+		return t
+	}
+	if t == types.Array || t == types.Hash || t == types.List {
+		if narrowed, ok := types.NarrowByContext(t, types.ScalarCtx); ok {
+			return narrowed
+		}
+	}
+	return t
+}
+
+// report records d once.
+func (w *nodeWalk[N]) report(d Diagnostic) {
+	if w.said[d] {
+		return
+	}
+	w.said[d] = true
+	w.res.Diagnostics = append(w.res.Diagnostics, d)
+}
+
+// unwrap follows n down the rules that only pass their one child's value on (expr ::= listexpr, term ::= scalar, ...)
+// to the node that gives it, and returns that node and the rule it is read by, "" for a leaf. It stops at a node of
+// several readings, whose rule is no one rule.
+func (w *nodeWalk[N]) unwrap(n N) (N, string) {
+	for n.Readings() == 1 {
+		rule := ruleText(n.Rule(0))
+		if nodeRules[rule] != rPass {
+			return n, rule
+		}
+		c, ok := w.only(n, 0)
+		if !ok {
+			return n, rule
+		}
+		n = c
+	}
+	return n, ""
+}
+
+// only is reading r of n's one child that has readings of its own, a nonterminal, where it has exactly one.
+func (w *nodeWalk[N]) only(n N, r int) (N, bool) {
+	var found N
+	k := 0
+	for i := range n.Children(r) {
+		if c := n.Child(r, i); c.Readings() > 0 {
+			found, k = c, k+1
+		}
+	}
+	return found, k == 1
+}
+
+// items is the terms of a comma list n, in order: `1, @a, 2` is three; anything else is itself.
+func (w *nodeWalk[N]) items(n N) []N {
+	u, rule := w.unwrap(n)
+	switch rule {
+	case "listexpr ::= listexpr PERLY_COMMA term":
+		return append(w.items(u.Child(0, 0)), u.Child(0, 2))
+	case "listexpr ::= listexpr PERLY_COMMA":
+		return w.items(u.Child(0, 0))
+	case "optexpr ::= empty", "optlistexpr ::= empty":
+		return nil
+	}
+	return []N{n}
+}
+
+// parenthesized is the list inside n where n is a term written in parentheses, `(EXPR)` or `()`.
+func (w *nodeWalk[N]) parenthesized(n N) ([]N, bool) {
+	u, rule := w.unwrap(n)
+	switch rule {
+	case "term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE", "myterm ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE":
+		return w.items(u.Child(0, 1)), true
+	case "term ::= PERLY_PAREN_OPEN PERLY_PAREN_CLOSE", "myterm ::= PERLY_PAREN_OPEN PERLY_PAREN_CLOSE":
+		return nil, true
+	}
+	return nil, false
+}
+
+// shape is n's shape as CORE.tpm's candidates take an operand: "@" for a parenthesized list of other than one item,
+// "$" for anything else.
+func (w *nodeWalk[N]) shape(n N) string {
+	if items, ok := w.parenthesized(n); ok && len(items) != 1 {
+		return "@"
+	}
+	return "$"
+}
+
+// variable is the sigil and name of n where n is a variable, `$x`, `@a` or `%h`, as perl names it: `${x}` is `$x`.
+func (w *nodeWalk[N]) variable(n N) (sigil, name string, ok bool) {
+	u, rule := w.unwrap(n)
+	var leaf string
+	switch rule {
+	case "scalar ::= PERLY_DOLLAR", "ary ::= PERLY_SNAIL", "hsh ::= PERLY_PERCENT_SIGN":
+		leaf = w.text(u)
+	case "myterm ::= scalar", "myterm ::= ary", "myterm ::= hsh", "my_var ::= scalar", "my_var ::= ary",
+		"my_var ::= hsh", "my_scalar ::= scalar":
+		return w.variable(u.Child(0, 0))
+	default:
+		return "", "", false
+	}
+	leaf = strings.Join(strings.Fields(leaf), "")
+	if len(leaf) < 2 {
+		return "", "", false
+	}
+	sigil, name = leaf[:1], leaf[1:]
+	if strings.HasPrefix(name, "{") && strings.HasSuffix(name, "}") {
+		name = name[1 : len(name)-1]
+	}
+	return sigil, name, true
+}
+
+// lookupVar is the type of the variable sigil+name where the walk is: its symbol's, or its sigil's.
+func (w *nodeWalk[N]) lookupVar(sigil, name string) types.Type {
+	fallback, ok := sigilTypes[sigil]
+	if !ok {
+		return types.Unknown
+	}
+	if sym, ok := w.st.Lookup(sigil + name); ok && sym.Type != types.Unknown {
+		return sym.Type
+	}
+	return fallback
+}
+
+// element is the type of one element of the aggregate named name.
+func (w *nodeWalk[N]) element(name string) types.Type {
+	if sym, ok := w.st.Lookup(name); ok {
+		return oneElement(sym.ElemType)
+	}
+	return oneElement(types.Unknown)
+}
+
+// declare defines each variable `my`, `our` or `state` declares in t, its myterm, at its sigil's type.
+func (w *nodeWalk[N]) declare(t N) {
+	vars := []N{t}
+	if items, ok := w.parenthesized(t); ok {
+		vars = items
+	}
+	for _, v := range vars {
+		sigil, name, ok := w.variable(v)
+		if !ok {
+			continue
+		}
+		sp := v.Span()
+		w.st.Define(Symbol{
+			Name: sigil + name, Type: sigilTypes[sigil], Kind: SymVariable,
+			StartByte: uint32(sp.Start), EndByte: uint32(sp.End), decl: v.ID(),
+		})
+	}
+}
+
+// checkOperand reports n, an operand of op on side, where its type does not satisfy expected, as the walk over
+// lower's kinds judges it (checkOperand, ops.go).
+func (w *nodeWalk[N]) checkOperand(n N, expected types.Type, op, side string) {
+	actual := w.typeOf(n)
+	if w.opts.satisfies(numified(finite(actual), expected), expected) || w.lossyCoercion(n, actual, expected) {
+		return
+	}
+	severity, message, ok := operandMismatch(w.opts, actual, expected, op, side)
+	if !ok {
+		return
+	}
+	sp := n.Span()
+	w.report(Diagnostic{
+		StartByte: uint32(sp.Start), EndByte: uint32(sp.End),
+		Severity: severity, Code: CodeCoercionMismatch, Message: message,
+	})
+}
+
+// lossyCoercion is the walk over lower's kinds' lossyCoercion (ops.go), with a string literal's content read from
+// n's bytes.
+func (w *nodeWalk[N]) lossyCoercion(n N, actual, expected types.Type) bool {
+	if defined := expected &^ types.Undef; defined != types.Unknown {
+		expected = defined
+	}
+	actual = numified(finite(actual), expected)
+	if actual == types.Unknown || expected == types.Unknown {
+		return false
+	}
+	from := actual
+	actual = numified(readLeg(actual, expected, types.DualVar, types.Num), expected)
+	dualToValue := from&types.DualVar != 0 && types.TypeSatisfies(actual, expected)
+	refToValue := types.IsSubtype(expected, types.Str) &&
+		actual&types.Ref != 0 && types.IsSubtype(actual, types.Str|types.Ref)
+	strToNum := types.IsSubtype(expected, types.Num) && types.IsSubtype(actual, types.Str) &&
+		actual&^(types.Num|types.NaN|types.Inf) != 0
+	if !dualToValue && !refToValue && !strToNum {
+		return false
+	}
+	if content, known := w.literalContent(n); known && strToNum && !dualToValue {
+		return numericString.MatchString(content)
+	}
+	if w.opts.WarnLossyCoercion {
+		sp := n.Span()
+		w.report(Diagnostic{
+			StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Warning,
+			Code: CodeLossyCoercion, Message: "lossy coercion of " + from.String() + " to " + expected.String(),
+		})
+	}
+	return true
+}
+
+// literalContent is the content of n where n is a string literal that interpolates nothing, `'abc'` or `"abc"`.
+func (w *nodeWalk[N]) literalContent(n N) (string, bool) {
+	u, rule := w.unwrap(n)
+	if rule != "term ::= THING" {
+		return "", false
+	}
+	t := w.text(u)
+	if len(t) < 2 || (t[0] != '\'' && t[0] != '"') || t[len(t)-1] != t[0] {
+		return "", false
+	}
+	body := t[1 : len(t)-1]
+	if t[0] == '\'' {
+		body = strings.NewReplacer(`\\`, `\`, `\'`, `'`).Replace(body)
+	}
+	return body, true
+}

@@ -571,7 +571,9 @@ The shared packed forest and everything after recognition.
 ### `cst/`
 
 The consumer API: the only way a package outside `internal/chart` reads a
-parse. `Node` is the interface every consumer reads; `SPPF` is a view over a
+parse. `Parse(src, scope)` parses a source under a scope the caller gives,
+usually the loader's, and is the `SPPF` over its forest or the chart's
+refusal. `Node` is the interface every consumer reads; `SPPF` is a view over a
 `Parse` forest's arrays that implements it, allocating nothing per read;
 a `CST`, built from the reading kept at each SPPF node, implements it too,
 with at most one reading per node, and outlives its forest. A
@@ -1004,6 +1006,9 @@ words).
   for `CORE.tpm` and for a library's operators (`LibraryLevels`).
 - `bootstrap.go`: `FixedPoint`, which requires reading `CORE.tpm` with what
   it derives to yield the same facts.
+- `core_package.go`: `CORE`, the package `CORE.tpm` declares, read once per process
+  with the committed grammar: each builtin's typed signatures and each
+  operator, the one table a consumer types builtins and operators from.
 
 The reference is RD: the differential holds `tpm`'s facts to
 RD's `readDeclaration`, with the reviewed differences in

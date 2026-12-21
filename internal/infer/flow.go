@@ -383,12 +383,6 @@ func (a *analysis) exprStmt(n *lower.ExprStmt) {
 	}
 }
 
-// scopedName is a variable as the scope that declares it holds it.
-type scopedName struct {
-	scope *Scope
-	name  string
-}
-
 // loop walks n, a loop, by walk, and after it joins each variable a loop
 // exit in it narrowed with the type the variable had where that exit
 // left, as leaveLoop recorded: the code after the loop runs on that path
