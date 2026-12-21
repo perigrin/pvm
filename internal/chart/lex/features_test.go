@@ -208,6 +208,11 @@ func TestFeaturesAtReadersHandleMaybeOff(t *testing.T) {
 			}
 			var calls, on, maybe bool
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				if c, ok := n.(*ast.CallExpr); ok { // featureReading reads Maybe and is itself checked here
+					if id, ok := c.Fun.(*ast.Ident); ok && id.Name == "featureReading" {
+						maybe = true
+					}
+				}
 				if sel, ok := n.(*ast.SelectorExpr); ok {
 					switch sel.Sel.Name {
 					case "FeaturesAt":
@@ -260,10 +265,9 @@ func TestLexSuccessorOfMaybeWordTakesBothContexts(t *testing.T) {
 }
 
 // TestLexSuccessorOfKnownWordKeepsOneContext: with isa or say known on, the token after it takes the keyword's
-// successor classes alone, not a plain word's; with isa known off, a plain word's alone, and with say known off still
-// the keyword's (say stays a keyword: internal/lexer marks its filehandle either way).
+// successor classes alone, not a plain word's; with isa known off, a plain word's alone.
 func TestLexSuccessorOfKnownWordKeepsOneContext(t *testing.T) {
-	for _, src := range []string{"use v5.36; ok(isa Local::Child('x'), 1);", "use v5.36; say Local::Child(1);", "say Local::Child(1);"} {
+	for _, src := range []string{"use v5.36; ok(isa Local::Child('x'), 1);", "use v5.36; say Local::Child(1);"} {
 		if got := wordReadings(t, src, "Local::Child"); slices.Contains(got, "BAREWORD") || slices.Contains(got, "ATTRLIST") {
 			t.Errorf("%q: Local::Child reads %v; want the keyword's successor alone, no BAREWORD or ATTRLIST", src, got)
 		}
@@ -290,13 +294,29 @@ func TestLexMaybeWordBeforeFatCommaIsAString(t *testing.T) {
 	}
 }
 
-// TestLexKnownOffSayKeywordOnlyKnownLimit pins a known limit so it is noticed when it ends: with say known off, say
-// keeps its keyword reading alone (the shortcut in mapTokens), where perl 5.42.0 reads a plain word
-// (`no feature "say"; say Foo(1);` deparses as `'Foo'->say(1);`). Not ruled on; owed by the refusal-code work.
-func TestLexKnownOffSayKeywordOnlyKnownLimit(t *testing.T) {
-	for _, src := range []string{`no feature "say"; say Foo(1);`, `say Foo(1);`} {
+// TestLexKnownOffSayIsPlainWord: with say known off (the default, `no feature "say"`, a version below 5.10) toke.c
+// reads it as a plain word (keywords.c), so its readings and its successor's are a plain word's. perl 5.42.0 deparses
+// `no feature "say"; say Foo(1);` as `'Foo'->say(1);` and `my $x; say $x;` as `$x->say;`.
+func TestLexKnownOffSayIsPlainWord(t *testing.T) {
+	for _, c := range []struct{ off, plain, next string }{
+		{`no feature "say"; say Foo(1);`, `no feature "say"; foo Foo(1);`, "Foo"},
+		{`say Foo(1);`, `foo Foo(1);`, "Foo"},
+		{`use v5.8; my $x; say $x;`, `use v5.8; my $x; foo $x;`, "$x"},
+	} {
+		if got, want := wordReadings(t, c.off, "say"), wordReadings(t, c.plain, "foo"); !slices.Equal(got, want) || slices.Contains(got, "LSTOP") {
+			t.Errorf("%q: say reads %v; want a plain word's %v, no LSTOP", c.off, got, want)
+		}
+		if got, want := wordReadings(t, c.off, c.next), wordReadings(t, c.plain, c.next); !slices.Equal(got, want) {
+			t.Errorf("%q: %s reads %v; want a plain word's successor %v", c.off, c.next, got, want)
+		}
+	}
+}
+
+// TestLexKnownOnSayKeeps: with say known on, say keeps its keyword's reading alone.
+func TestLexKnownOnSayKeeps(t *testing.T) {
+	for _, src := range []string{`use v5.10; say Foo(1);`, `use feature "say"; say $x;`} {
 		if got := wordReadings(t, src, "say"); slices.Contains(got, "BAREWORD") || !slices.Contains(got, "LSTOP") {
-			t.Errorf("%q: say reads %v; the recorded limit moved (want LSTOP, no BAREWORD): revisit the say shortcut", src, got)
+			t.Errorf("%q: say reads %v; want the keyword's LSTOP alone", src, got)
 		}
 	}
 }

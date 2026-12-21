@@ -27,12 +27,13 @@ import (
 // Every one moved when a hint the lexer cannot read came to mark each feature maybe, a known-on one too (the hash
 // holds each feature change's Maybe), and again when Map came to track the P7 features and utf8 from the default
 // bundle, and say took both readings while maybe; and when a maybe feature stopped being on as well (N10). "committed"
-// moved again when the token after a maybe isa or say took a plain word's successor classes too.
+// moved again when the token after a maybe isa or say took a plain word's successor classes too, and with BAREWORD
+// Word and LSTOP "say" when a known-off say came to read as a plain word, as perl 5.42.0 does, its handle mark dropped.
 var mapHashes = map[string]string{
 	"ASSIGNOP Word \"x=\"":            "af783ffc0d77817a",
 	"ATTRLIST Word":                   "74fbaa50015e98a2",
 	"BAREWORD Quote":                  "ff07399931f97b8d",
-	"BAREWORD Word":                   "4e8b692e5948c453",
+	"BAREWORD Word":                   "7aa22f6da28c6952",
 	"BAREWORD Word \"ADJUST\"":        "ff07399931f97b8d",
 	"BAREWORD Word \"BEGIN\"":         "4519e1a8f56bc41c",
 	"BAREWORD Word \"DESTROY\"":       "429987bfe6914c3f",
@@ -71,7 +72,7 @@ var mapHashes = map[string]string{
 	"LSTOP Word \"getpriority\"":      "ff07399931f97b8d",
 	"LSTOP Word \"index\"":            "ff07399931f97b8d",
 	"LSTOP Word \"msgget\"":           "ff07399931f97b8d",
-	"LSTOP Word \"say\"":              "a81ecc9555ec9c9b",
+	"LSTOP Word \"say\"":              "6b6f96d0f3026a3d",
 	"LSTOP Word \"shmctl\"":           "ff07399931f97b8d",
 	"LSTOP Word \"socket\"":           "ff07399931f97b8d",
 	"LSTOP Word \"unlink\"":           "a6d6f71282e4e03c",
@@ -105,7 +106,7 @@ var mapHashes = map[string]string{
 	"UNIOP Word \"quotemeta\"":        "ff07399931f97b8d",
 	"UNIOP Word \"readdir\"":          "5c82abab23dbbe61",
 	"UNIOP Word \"sqrt\"":             "ff07399931f97b8d",
-	"committed":                       "97790444e6963d08",
+	"committed":                       "7f957bbba9673e4c",
 }
 
 // mapHash hashes everything Map returns for each file in order: the int, and each token's index, set, kind and offsets,

@@ -194,7 +194,10 @@ by content, as `reflect.DeepEqual` compares any two maps; a word is cloned for o
   no quiet pragma, a `BEGIN` block) marks every one of them maybe, whichever
   way it was: "maybe" runs both ways, since an import may turn a feature off
   as well as on. A maybe feature is neither on nor off (`On` and `Maybe` never
-  share a bit), and every `FeaturesAt` reader reads it so. While a feature
+  share a bit), and every `FeaturesAt` reader reads it so. With `isa` or
+  `say` known off, `Map` reads the word as a plain word alone, as toke.c does
+  (on perl 5.42.0 `no feature "say"; say Foo(1);` deparses as
+  `'Foo'->say(1)` and `say $x;` as `$x->say`). While a feature
   is maybe, `Map` emits both readings of each token it decides by that
   feature: `isa` and `say` take the `MaybeFeature` prefix, under which the
   token table gives them their keyword's classes and a plain word's, except

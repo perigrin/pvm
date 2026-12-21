@@ -627,8 +627,9 @@ func (r *resolver) feature(k int, set []int) bool {
 // maybeWord settles isa or say at token k where the lexer gave it both readings, its feature maybe, and the loader's
 // scope has settled that feature, where scope decides the word (its token admits NOAMP): the plain word's readings
 // are dropped with the feature on, and the keyword's with it off, after which word decides it as any word, and it
-// reports whether the keyword stands. say keeps its keyword's either way, as the lexer gives it with its feature
-// known off (TestLexKnownOffSayKeywordOnlyKnownLimit).
+// reports whether the keyword stands. say keeps its keyword's either way: internal/lexer marks the scalar after it as a
+// filehandle (TermFollows), one mark both readings share, which only a say the lexer reads as known off drops
+// (TestResolveSettledOffSayKeepsKeywordKnownLimit pins it).
 func (r *resolver) maybeWord(k int, set []int) bool {
 	var f lex.Feature
 	switch r.text(k) {
