@@ -91,7 +91,6 @@ grammar/generate_core.go:deriveCORE	unreachable: ranges over a precedence level'
 lex/branching.go:Chart	lex:TestChartLatticeHoldsPerlSegmentation
 lex/branching.go:Path	lex:TestChartLatticeHoldsPerlSegmentation
 lex/branching.go:branchedChart	lex:TestChartLatticeHoldsPerlSegmentation
-lex/branching.go:diverges	lex:TestChartLatticeOptionOnNoPointsIsLinear
 lex/branching.go:linearChart	unreachable: the chart of one stream as Linear's lattice: with the option off's, or with the branching option on a file's with no branch point, which lex.Chart lexes in plain mode (lex:TestChartLatticeOptionOnNoPointsIsLinear); a branching lattice goes to parseBranches; branchedChart builds a branching one
 lex/lattice.go:Linear	unreachable: the linear lattice of one stream; BranchLattice builds a branching one from each reading's own stream (TestBranchLatticeHoldsEachReading)
 lex/lex.go:Lex	unreachable: lexes a whole file into its plain lex; a branch's own tokens are mapped by Map (TestLexMapNeighbourClassesPerBranch)

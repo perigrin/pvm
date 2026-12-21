@@ -159,9 +159,15 @@ after them, extended back over a run of `x` words and the token before it,
 and in typed mode, where `containerTypeSigil` walks back over brackets
 without limit, the whole history. Without the `x`-run
 part, `foo /1/ x x x x x*%y` merges a reading that has not rejoined. Readings
-are asked only on the plain path, and a reading that never rejoins is lexed
-on to the end of input. `Lattice.Points` reads `Cursor.Branch`'s points back
-off the lattice: each reading from a plain node, up to where it reaches a
+are asked at a candidate word on any path, so a word inside another word's
+reading has readings of its own, followed by the same rule within that
+reading: perl 5.42.0 reads `foo / bar / 2; #/` as `('foo' / 'bar') / 2`,
+which needs `bar` read as a value on `foo`'s operator reading
+(`TestOnDemandForksInsideReadings`). A reading that never rejoins is lexed
+on to the end of input. `Lattice.InReading` counts the words off the plain
+path whose readings lex otherwise, which the census records per corpus.
+`Lattice.Points` reads `Cursor.Branch`'s points back
+off the lattice, at plain nodes only: each reading from a plain node, up to where it reaches a
 plain node or `BranchBound` significant tokens, kept where it never rejoins
 or lexes tokens of its own. `TestOnDemandAgreesWithForkRejoin` holds them to
 `Cursor.Branch`'s over T1, perl.git `t/` and chalk and on the `x`-run case;
@@ -315,13 +321,15 @@ by content, as `reflect.DeepEqual` compares any two maps; a word is cloned for o
   (`TestPlainModeExactlyWithoutReadings`). A file with such a word is lexed
   on demand; where no reading lexes tokens of its own its lattice is the
   same linear one (`TestChartLatticeOptionOnNoPointsIsLinear`).
-  Otherwise each path, the plain lex or the plain lex up to a reading then
-  that reading's own tokens on, is mapped by `Map` as a stream of its own
+  Otherwise each path, the plain lex, or the route to a reading's node (the
+  plain lex, then the readings and steps that first reach it) then that
+  reading's own tokens on, is mapped by `Map` as a stream of its own
   (`Path`), and the chart's nodes are the paths' token boundaries keyed by
   the on-demand node after the token and the byte the token ends: two
   readings that end a token at different bytes never share the node after
   it. Every path ends on one final node. The lattice holds perl's
-  segmentation at each census point (`TestChartLatticeHoldsPerlSegmentation`).
+  segmentation at each census point (`TestChartLatticeHoldsPerlSegmentation`)
+  and at a point inside a reading (`TestChartLatticeHoldsNestedReading`).
 
 ### `recognize/`
 
@@ -1439,7 +1447,8 @@ reading of each construct after a word under each declaration, a row
 `branched` only where its readings lex its minimal case to different tokens
 and `same segmentation` where they lex it alike, which
 `TestBranchConstructDispositionsLex` holds; `census.txt`,
-the counts, branch lengths, nesting, unrejoined branches and cost; and
+the counts, branch lengths, nesting, the words inside a reading that lex
+otherwise on demand (`in-reading`), unrejoined branches and cost; and
 `points/`, one file per corpus listing each point with perl's segmentation
 beside it.
 
