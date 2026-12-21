@@ -3,6 +3,8 @@
 
 package infer
 
+import "tamarou.com/pvm/internal/chart/cst"
+
 // NodeRuleKinds is each rule nodeRules types, and NodeUnported each it leaves out with why.
 var (
 	NodeRuleKinds = func() map[string]bool {
@@ -14,3 +16,6 @@ var (
 	}()
 	NodeUnported = nodeUnported
 )
+
+// NodeText is what the walk reads of n in src.
+func NodeText[N cst.Node[N]](src []byte, n N) string { return (&nodeWalk[N]{src: src}).text(n) }

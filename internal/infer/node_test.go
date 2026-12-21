@@ -618,6 +618,8 @@ func TestNodeInferPortScopes(t *testing.T) {
 		"my $x = 5;\n{ my $x = undef; }\nprint $x + 1, \"\\n\";\n",
 		"my $i = 5;\nmy $n = 3;\nfor my $i ($n) { $i = undef; }\nprint $i + 1, \"\\n\";\n",
 		"my $i = 5;\nmy @l = (1, 2);\nfor my $i (@l) { $i = undef; }\nprint $i + 1, \"\\n\";\n",
+		// perl 5.42.0 -w prints 6 silently: a foreach localises even a variable it does not declare.
+		"my $i = 5;\nmy @l = (undef);\nfor $i (@l) { }\nprint $i + 1;\n",
 	} {
 		if ds := coercions(t, src); len(ds) != 0 {
 			t.Errorf("%q: %v, want none", src, ds)
@@ -626,6 +628,10 @@ func TestNodeInferPortScopes(t *testing.T) {
 	for _, src := range []string{
 		"{ my $x = undef; print $x + 1, \"\\n\"; }\n",
 		"my $n = 3;\nfor my $i ($n) { $i = undef; print $i + 1, \"\\n\"; }\n",
+		"my $i = 5;\nmy @l = (undef);\nfor $i (@l) { print $i + 1; }\n",
+		// A C-style for localises nothing: perl 5.42.0 -w warns on both.
+		"my $i = 5;\nfor ($i = undef; 0; ) { }\nprint $i + 1;\n",
+		"my $i = 5;\nfor (my $j = 0; $j < 1; $j++) { $i = undef; }\nprint $i + 1;\n",
 	} {
 		if ds := coercions(t, src); len(ds) == 0 {
 			t.Errorf("%q: nothing reported, want a coercion mismatch", src)
@@ -697,5 +703,37 @@ func TestNodeInferDiagnosticsHaveSpans(t *testing.T) {
 		if !spans[cst.Span{Start: int(d.StartByte), End: int(d.EndByte)}] {
 			t.Errorf("%q: %v spans no node", src, d)
 		}
+	}
+}
+
+// TestNodeInferTextReadsOneToken holds the walk's one read of the source to a single token: a terminal, or a
+// node whose every reading is one terminal. A wider node reads as nothing, so no rule can learn structure from
+// the bytes rather than the parse.
+func TestNodeInferTextReadsOneToken(t *testing.T) {
+	const src = "my $x = 1 + 2;\n"
+	root := nodeSPPF(t, src).Root()
+	var token, wide bool
+	for _, n := range preorder(root) {
+		sp := n.Span()
+		got := infer.NodeText([]byte(src), n)
+		oneToken := n.Readings() > 0
+		for r := range n.Readings() {
+			oneToken = oneToken && n.Children(r) == 1 && n.Child(r, 0).Readings() == 0
+		}
+		switch {
+		case n.Readings() == 0 || oneToken:
+			token = token || got == "+"
+			if got != src[sp.Start:sp.End] {
+				t.Errorf("%s %v: read %q, want %q", n.Symbol(), sp, got, src[sp.Start:sp.End])
+			}
+		case sp.End-sp.Start > 1:
+			wide = true
+			if got != "" {
+				t.Errorf("%s %v (%s): read %q, want nothing", n.Symbol(), sp, n.Rule(0), got)
+			}
+		}
+	}
+	if !token || !wide {
+		t.Fatalf("%q: saw the + token %v and a wider node %v, want both", src, token, wide)
 	}
 }

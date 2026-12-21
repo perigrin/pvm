@@ -161,8 +161,14 @@ func ruleText(name string) string {
 	return strings.TrimSpace(text)
 }
 
-// text is n's bytes in the source.
+// text is n's bytes in the source where n is one token: a terminal, or a node whose every reading is one
+// terminal. Anything wider is "", so the walk learns structure from the parse and never from the source.
 func (w *nodeWalk[N]) text(n N) string {
+	for r := range n.Readings() {
+		if n.Children(r) != 1 || n.Child(r, 0).Readings() != 0 {
+			return ""
+		}
+	}
 	sp := n.Span()
 	return string(w.src[sp.Start:sp.End])
 }

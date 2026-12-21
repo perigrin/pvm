@@ -102,6 +102,12 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 			list, hasList = c, true
 		case "my_scalar", "my_var", "my_list_of_itervars":
 			w.declareLoopVars(c)
+		default:
+			// perl localises a foreach's variable even when the loop does not declare it, so what the loop
+			// gives it lives in the loop's scope and the variable outside is untouched.
+			if sigil, name, ok := w.variable(c); ok && !cstyle {
+				w.st.Define(Symbol{Name: sigil + name, Type: sigilTypes[sigil], Kind: SymVariable})
+			}
 		}
 		if cstyle && i == 8 {
 			body = append([]N{c}, body...)
