@@ -166,9 +166,9 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 	var opens []int // heredoc openers whose bodies have not come yet
 	// on is the features in force, from the default bundle: toke.c reads isa and say as keywords only with their
 	// feature on (keywords.c), and Map gives them a plain word's reading with it off and both readings while it is maybe
-	// (featureReading). A use or
-	// no statement sets them (featuresAfter), and a BEGIN block may change any (mayChange), for the rest of its
-	// block, and the block's } restores them from scopes; each change is recorded for resolve (Stream.Features).
+	// (featureReading). A use or no statement sets them (featuresAfter), and a BEGIN block may change any (mayChange),
+	// for the rest of its block, and the block's } restores them from scopes; each change is recorded for resolve
+	// (Stream.Features).
 	on := Features{On: defaultBundle}
 	if typed {
 		on.On |= FeatureSignatures

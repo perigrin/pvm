@@ -63,7 +63,7 @@ func settledVerdicts(t *testing.T, dir string, rows map[string]bool) {
 	t.Helper()
 	for src, accepted := range rows {
 		if f, ref, res := loaded(t, src, dir); (f != nil) != accepted {
-			t.Errorf("%q: accepted %v (%+v) under hints %+v, unread %+v; perl 5.42.0 -c accepts %v", src, f != nil, ref,
+			t.Errorf("%q: accepted %v (%+v) under hints %+v, unread %+v; the row wants %v", src, f != nil, ref,
 				res.Hints, res.Unread, accepted)
 		}
 	}
