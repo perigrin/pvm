@@ -175,12 +175,15 @@ func ParseWith(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope S
 	return ParseWithOptions(tab, r, src, scope, Options{})
 }
 
-// Options are a parse's switches. The zero value is Parse's, which bed5's fix-up turns Branching on in.
+// Options are a parse's switches. The zero value is Parse's: the plain lex, linear.
 type Options struct {
 	// Branching parses the lattice lexed on demand (lex.Options.Branching): a file where some word's readings lex what
 	// follows it differently is parsed with every reading's path (parseBranches, Joins set), and one where none does
 	// in plain mode, as with the option off.
 	Branching bool
+	// Decide decides each branch point of the lattice lexed on demand under the scope given (fixup.go) and parses the
+	// one decided path as a linear stream; it takes the place of Branching where both are set.
+	Decide bool
 }
 
 // ParseWithOptions is ParseWith under opt.
@@ -193,9 +196,12 @@ func ParseWithOptions(tab *grammar.Tables, r *recognize.Recognizer, src []byte, 
 		return nil, ref
 	}
 	var f *Forest
-	if opt.Branching {
+	switch {
+	case opt.Decide:
+		f, ref = parseDecided(tab, r, dec, scope, pos != nil)
+	case opt.Branching:
 		f, ref = parseChart(tab, r, dec, scope, pos != nil)
-	} else {
+	default:
 		f, _, ref = parseStreamAs(tab, r, dec, scope, pos != nil)
 	}
 	if pos != nil { // a decoded UTF-16 source: every offset goes back to the file's bytes

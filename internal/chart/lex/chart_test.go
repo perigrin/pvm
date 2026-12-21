@@ -295,3 +295,61 @@ func TestChartLatticeHoldsNestedReading(t *testing.T) {
 	}
 	t.Errorf("no path lexes %q; the paths give %q", want, seen)
 }
+
+// TestChoicesPathByDecisions: LexChoices lexes a file once, and Path takes the path its decisions name. Undecided, it is
+// the plain lex, with each point on it; deciding `foo`'s operator reading in `foo / bar / 2; #/` takes that reading's
+// edge, and the path then holds `bar`, a point inside the reading, and deciding it too gives perl 5.42.0's `('foo' / 'bar')
+// / 2`;
+// deciding a reading that lexes as the plain lex does keeps the plain path. A file with no candidate word is Lex's
+// stream, with no point.
+func TestChoicesPathByDecisions(t *testing.T) {
+	tab := embedded(t)
+	texts := func(src []byte, p lex.Path) []string {
+		var out []string
+		for _, tk := range p.Stream.Tokens {
+			r := p.Stream.Raw[tk.Index]
+			out = append(out, string(src[r.Start:r.End]))
+		}
+		return out
+	}
+	bytes := func(pts []lex.Point) []int {
+		var out []int
+		for _, p := range pts {
+			out = append(out, p.Byte)
+		}
+		return out
+	}
+	src := []byte("foo / bar / 2; #/\n")
+	c := lex.LexChoices(src, false, tab.Tokens)
+	plain, pts := c.Path(nil)
+	if got, want := texts(src, plain), []string{"foo", "/ bar /", "2", ";"}; !slices.Equal(got, want) {
+		t.Errorf("undecided: %q, want the plain lex %q", got, want)
+	}
+	if len(pts) != 1 || pts[0].Byte != 0 || !slices.Equal(pts[0].Readings, []lexer.Reading{lexer.ReadOperator}) {
+		t.Fatalf("undecided points %+v, want foo's at byte 0, its operator reading lexing otherwise", pts)
+	}
+	if !c.Changes(pts[0].Node, lexer.ReadOperator) || c.Changes(pts[0].Node, lexer.ReadList) {
+		t.Errorf("the operator reading should change the path at foo, and the term reading not")
+	}
+	dec := map[int]lexer.Reading{pts[0].Node: lexer.ReadOperator}
+	op, pts := c.Path(dec)
+	if got, want := texts(src, op), []string{"foo", "/", "bar", "/ 2; #/"}; !slices.Equal(got, want) {
+		t.Errorf("foo an operator's: %q, want %q", got, want)
+	}
+	if got := bytes(pts); !slices.Equal(got, []int{0, 6}) {
+		t.Fatalf("foo an operator's: points at %v, want foo's and bar's, [0 6]", got)
+	}
+	dec[pts[1].Node] = lexer.ReadOperator
+	if both, _ := c.Path(dec); !slices.Equal(texts(src, both), []string{"foo", "/", "bar", "/", "2", ";"}) {
+		t.Errorf("foo and bar operators': %q, want perl's segmentation", texts(src, both))
+	}
+	if same, _ := c.Path(map[int]lexer.Reading{0: lexer.ReadList}); !reflect.DeepEqual(same, plain) {
+		t.Errorf("deciding the reading the plain lex gives leaves the plain path")
+	}
+	src = []byte("foo;\nbar(1);\n")
+	s, unmapped := lex.Lex(src, tab.Tokens)
+	p, pts := lex.LexChoices(src, false, tab.Tokens).Path(nil)
+	if !reflect.DeepEqual(p.Stream, s) || p.Unmapped != unmapped || pts != nil {
+		t.Errorf("a file with no candidate word: not Lex's stream with no point")
+	}
+}

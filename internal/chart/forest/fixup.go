@@ -1,0 +1,169 @@
+// ABOUTME: The fix-up: each branch point of the lattice lexed on demand decided in byte order, one branch kept per point.
+// ABOUTME: A point is decided by resolve's lookup and the features in force at its word, on the path decided so far.
+
+package forest
+
+import (
+	"strings"
+	"sync/atomic"
+
+	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/lex"
+	"tamarou.com/pvm/internal/chart/recognize"
+	"tamarou.com/pvm/internal/lexer"
+)
+
+// Decision is the fix-up's decision at a branch point: the word's byte, the reading kept, and whether the path decided
+// so far had a forest to read the declarations from.
+type Decision struct {
+	Byte    int
+	Reading lexer.Reading
+	Forest  bool
+}
+
+// ScopeAt is the scope in force at byte at, given the path decided so far: its stream s, and its forest f, nil where
+// the path has no derivation.
+type ScopeAt func(at int, s *lex.Stream, f *Forest) Scope
+
+// fixup decides each branch point of c, src's lattice lexed once, in byte order: it starts from the plain path and
+// takes each point on the current path in turn. At each it asks at for the scope in force at the word's byte, builds a
+// resolver over the current path as newResolver does, and keeps the reading its rule gives (resolver.decide). Where
+// that reading takes another edge, the path is re-lexed from the lattice and re-parsed, and its points are taken on
+// from there. Each path's forest is built, unresolved as resolve reads it, under the scope at last gave (at byte 0
+// before the first point). It returns the decided path, one linear path, its built forest or refusal under that scope
+// (none where the path has no point, and nothing was built), and the decisions in byte order.
+func fixup(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src []byte, at ScopeAt) (lex.Path, *Forest, Refusal, []Decision) {
+	dec := map[int]lexer.Reading{}
+	path, points := c.Path(dec)
+	if len(points) == 0 {
+		return path, nil, Refusal{}, nil
+	}
+	scope := at(0, path.Stream, nil)
+	f, ref := builtFrom(tab, r, path.Stream, path.Unmapped, src, scope)
+	fixupParses.Add(1)
+	var out []Decision
+	for i := 0; i < len(points); i++ {
+		p := points[i]
+		if _, done := dec[p.Node]; done {
+			continue
+		}
+		scope = at(p.Byte, path.Stream, f)
+		k := wordToken(path.Stream, p.Byte)
+		rd := fixupResolver(tab, f, path.Stream, src, scope).decide(k)
+		dec[p.Node] = rd
+		out = append(out, Decision{Byte: p.Byte, Reading: rd, Forest: f != nil})
+		if c.Changes(p.Node, rd) {
+			path, points = c.Path(dec)
+			f, ref = builtFrom(tab, r, path.Stream, path.Unmapped, src, scope)
+			fixupParses.Add(1)
+			i = -1 // every point before this one is decided, and keeps its node
+		}
+	}
+	return path, f, ref, out
+}
+
+// fixupParses counts the paths fixup builds, for the test of what a dense file costs.
+var fixupParses atomic.Int64
+
+// fixupResolver is the resolver the fix-up reads a point by: newResolver's over f, s's forest, or over no statement
+// where s has no derivation, so every word there reads as package main's (the known gap, issue 01a2997b-ae4c). A
+// scope no loader gave is read as a loader's that brought nothing: what it cannot know is taken as absent, so a maybe
+// feature keeps the value it had before, a qualified name nothing declares is no sub, and an import whose prototype
+// is not known has none.
+func fixupResolver(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope) *resolver {
+	if f == nil {
+		f = &Forest{Nodes: make([]Node, 1), Alts: make([]Alt, 1)}
+	}
+	if scope.Loaded == nil {
+		scope.Loaded = &Loaded{}
+	}
+	return newResolver(tab, f, s, src, scope)
+}
+
+// wordToken is the index of s's token starting at byte at.
+func wordToken(s *lex.Stream, at int) int {
+	for k, t := range s.Tokens {
+		if s.Raw[t.Index].Start == at {
+			return k
+		}
+	}
+	panic("forest: a branch point's word is not on its path")
+}
+
+// decide is the reading toke.c gives the branch point's word at token k, by what resolve's lookup finds it names
+// there and the features in force (rule).
+func (r *resolver) decide(k int) lexer.Reading {
+	d, st := r.lookup(r.text(k), k)
+	return r.rule(k, st == declared, d.proto)
+}
+
+// rule is the reading of the word at token k, declared or not, with prototype proto ("" for none), as
+// testdata/branching/constructs.txt holds against perl 5.42.0 and chart.PerlReading reads perl's report: a declared
+// word by its prototype, the empty one an operator after it, one opening with & a block before {, any other a term;
+// an undeclared word in a handle slot or before ( a term, before { under the indirect feature a block, before a
+// scalar or a word no keyword names under the indirect feature a term (intuit_method's indirect object), and
+// otherwise an operator after it.
+func (r *resolver) rule(k int, declared bool, proto string) lexer.Reading {
+	brace := r.is(k+1, "{")
+	if declared {
+		p := strings.ReplaceAll(strings.TrimSuffix(strings.TrimPrefix(proto, "("), ")"), " ", "")
+		switch {
+		case proto != "" && p == "":
+			return lexer.ReadOperator
+		case strings.HasPrefix(strings.TrimLeft(p, ";"), "&") && brace:
+			return lexer.ReadBlock
+		}
+		return lexer.ReadList
+	}
+	indirect := r.features(k).On&lex.FeatureIndirect != 0
+	switch {
+	case r.handleSlot(k), r.is(k+1, "("):
+		return lexer.ReadList
+	case brace && indirect:
+		return lexer.ReadBlock
+	case indirect && k+1 < r.n && strings.HasPrefix(r.text(k+1), "$"):
+		return lexer.ReadList
+	case indirect && k+1 < r.n:
+		if w := wordAt(r.src, r.byte(k+1)); w != "" && !lexer.IsKeyword(w) {
+			return lexer.ReadList
+		}
+	}
+	return lexer.ReadOperator
+}
+
+// handleSlot is whether token k is where a list operator reads a filehandle (fileSlot) or sort its sub's name, either
+// of which toke.c reads an undeclared word in as a bareword before a term.
+func (r *resolver) handleSlot(k int) bool {
+	p := k - 1
+	if r.is(p, "(") {
+		p--
+	}
+	return r.fileSlot(k) || r.is(p, "sort")
+}
+
+// wordAt is the word starting at byte at of src, its package separators included, as the census reads the word after
+// a point's: "" where none starts there.
+func wordAt(src []byte, at int) string {
+	ident := func(b byte) bool { return b == '_' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' }
+	e := at
+	for e < len(src) && (ident(src[e]) || e > at && (src[e] == ':' || src[e] >= '0' && src[e] <= '9')) {
+		e++
+	}
+	return string(src[at:e])
+}
+
+// parseDecided is ParseWithOptions with Decide on: src's lattice lexed once on demand (lex.LexChoices), its points
+// decided under scope (fixup), and the one decided path parsed as a linear stream: the forest fixup built of it,
+// resolved.
+func parseDecided(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope Scope, decoded bool) (*Forest, Refusal) {
+	if err := r.Err(); err != nil {
+		return nil, Refusal{Reason: err.Error()}
+	}
+	c := lex.LexChoices(src, decoded, tab.Tokens)
+	p, f, ref, ds := fixup(tab, r, c, src, func(int, *lex.Stream, *Forest) Scope { return scope })
+	if ds == nil {
+		f, ref = builtFrom(tab, r, p.Stream, p.Unmapped, src, scope)
+	}
+	f, _, ref = resolved(tab, f, p.Stream, ref, src, scope)
+	return f, ref
+}

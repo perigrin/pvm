@@ -53,6 +53,10 @@ forest/facts.go:subjectFacts.sortHedge	forest:TestSubjectFactsBranchingLattice
 forest/facts.go:subjectFacts.text	forest:TestSubjectFactsBranchingLattice
 forest/facts.go:subjectFacts.walk	forest:TestSubjectFactsBranchingLattice
 forest/facts.go:subjectSites	forest:TestSubjectFactsPositionsAfterUnequalBranch
+forest/fixup.go:ScopeAt	forest:TestFixupNestedPoints
+forest/fixup.go:fixupResolver	forest:TestFixupNoForestPackageKnownLimit
+forest/fixup.go:parseDecided	forest:TestFixupDecidedPointKeepsOneBranch
+forest/fixup.go:wordToken	forest:TestFixupNestedPoints
 forest/forest.go:ChartRefusal	forest:TestChartRefusalBranchingLattice
 forest/forest.go:ParseWithOptions	forest:TestBranchNodesOwnTheirEndByte
 forest/forest.go:builtFrom	unreachable: recognizes and builds the linear lattice of one stream: Parse's, or with the branching option on a file's with no branch point, which lex.Chart lexes in plain mode (lex:TestChartLatticeOptionOnNoPointsIsLinear); a branching lattice goes to parseBranches
@@ -89,9 +93,11 @@ forest/resolve.go:resolver.xterm	forest:TestResolveBranchingLattice
 grammar/derivation.go:parseDerivation	unreachable: takes len of a precedence level's Tokens, the level's terminal names, not a stream's
 grammar/generate_core.go:deriveCORE	unreachable: ranges over a precedence level's Tokens, the level's terminal names, not a stream's
 lex/branching.go:Chart	lex:TestChartLatticeHoldsPerlSegmentation
+lex/branching.go:Choices.Path	lex:TestChoicesPathByDecisions
 lex/branching.go:Path	lex:TestChartLatticeHoldsPerlSegmentation
 lex/branching.go:branchedChart	lex:TestChartLatticeHoldsPerlSegmentation
 lex/branching.go:linearChart	unreachable: the chart of one stream as Linear's lattice: with the option off's, or with the branching option on a file's with no branch point, which lex.Chart lexes in plain mode (lex:TestChartLatticeOptionOnNoPointsIsLinear); a branching lattice goes to parseBranches; branchedChart builds a branching one
+lex/branching.go:linearPath	lex:TestChoicesPathByDecisions
 lex/lattice.go:Linear	unreachable: the linear lattice of one stream; BranchLattice builds a branching one from each reading's own stream (TestBranchLatticeHoldsEachReading)
 lex/lex.go:Lex	unreachable: lexes a whole file into its plain lex; a branch's own tokens are mapped by Map (TestLexMapNeighbourClassesPerBranch)
 lex/lex.go:LexDecoded	unreachable: lexes a whole decoded file into its plain lex; a branch's own tokens are mapped by Map (TestLexMapNeighbourClassesPerBranch)
