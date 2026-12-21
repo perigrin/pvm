@@ -112,15 +112,18 @@ func TestMaybeWordBeforeFatCommaAccepted(t *testing.T) {
 }
 
 // TestKnownOffSayIsPlainWord: with say known off, perl 5.42.0 reads it as a plain word: `no feature "say"; say Foo(1);`
-// deparses as `'Foo'->say(1);`, `say STDOUT "x";` as `'STDOUT'->say('x');`, and `say "x";` is a syntax error (a string
-// where an operator was expected). A plain word under `no feature "indirect"` is a separate gap: `use v5.36; foo STDOUT
-// "x";` is refused by perl and accepted by the chart whatever the word, so no row here rests on it.
+// deparses as `'Foo'->say(1);`, `say STDOUT "x";` as `'STDOUT'->say('x');` and `my $fh; say $fh "x";` as
+// `$fh->say('x');`, also after `use v5.8.0`; and `say "x";` is a syntax error (a string where an operator was
+// expected). A plain word under `no feature "indirect"` is a separate gap: `use v5.36; foo STDOUT "x";` is refused by
+// perl and accepted by the chart whatever the word, so no row here rests on it.
 func TestKnownOffSayIsPlainWord(t *testing.T) {
 	for src, accepted := range map[string]bool{
-		`no feature "say"; say Foo(1);`:     true,
-		`my $x; say $x;`:                    true,
-		`no feature "say"; say STDOUT "x";`: true,
-		`no feature "say"; say "x";`:        false,
+		`no feature "say"; say Foo(1);`:        true,
+		`my $x; say $x;`:                       true,
+		`my $fh; say $fh "x";`:                 true,
+		`{ use v5.8.0; my $fh; say $fh "x"; }`: true,
+		`no feature "say"; say STDOUT "x";`:    true,
+		`no feature "say"; say "x";`:           false,
 	} {
 		if v := parseSource(t, []byte(src)); v.accepted != accepted {
 			t.Errorf("%q: accepted=%v; perl 5.42.0 reads say as a plain word, want accepted=%v", src, v.accepted, accepted)

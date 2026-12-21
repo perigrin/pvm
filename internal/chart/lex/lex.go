@@ -176,6 +176,10 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 	}
 	scopes := make([]Features, 0, 16)
 	var st stashes
+	// plainSay is whether the last significant token was a say read as a plain word. internal/lexer takes say for a
+	// handle-taking list operator whatever the feature and sets TermFollows on the scalar after it (`say $fh "x"`);
+	// toke.c reads a plain word's indirect method call there, so that mark is dropped (tdt/overrides.txt).
+	plainSay := false
 	for i, t := range raw {
 		switch {
 		case lexer.IsTrivia(t.Kind):
@@ -232,6 +236,10 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 				reading = 0
 			}
 		}
+		if plainSay {
+			t.TermFollows = false
+		}
+		plainSay = word && reading == plainReading && text[t.Start:t.End] == "say"
 		s.change(was, on)
 		it := &slots[len(s.Tokens)&1]
 		lc, bl := false, false // both are a word's

@@ -119,8 +119,8 @@ func wantReadings(t *testing.T, dir, src, word string, skip int, want ...string)
 // module's tags settle each on or off from the end of the use; one no tag names keeps its value. On 5.42.0, with the
 // modules above on -I: `use Try; try {...} catch ($e) {...}` compiles and `use Quiet;` before it does not; `use
 // v5.40; use NoTry;` before it does not and `use v5.40; use Quiet;` does; `use Isa; my $x; $x isa Foo;` compiles and
-// `use Quiet;` before it does not; `use Quiet; say 1;` does not and `use v5.10; use Quiet; say 1;` does; and
-// -MO=Deparse prints `use St; state $x;` back as `state $x;` and `use Quiet; state $x;` as `$x->state;`.
+// `use Quiet;` before it does not; and -MO=Deparse prints `use St; state $x;` back as `state $x;` and `use Quiet;
+// state $x;` as `$x->state;`.
 func TestResolveSettlesMaybeFromTags(t *testing.T) {
 	dir := settleDir(t)
 	settledVerdicts(t, dir, map[string]bool{
@@ -130,8 +130,6 @@ func TestResolveSettlesMaybeFromTags(t *testing.T) {
 		"use v5.40; use Quiet; try { 1 } catch ($e) { 2 }": true,
 		"use Isa; my $x; $x isa Foo;":                      true,
 		"use Quiet; my $x; $x isa Foo;":                    false,
-		"use Quiet; say 1;":                                false,
-		"use v5.10; use Quiet; say 1;":                     true,
 	})
 	// the lexer gives isa both readings while its feature is maybe; settled, it keeps one side's
 	wantReadings(t, dir, "use Isa; my $x; $x isa Foo;", "isa", 4, "NCRELOP")
@@ -350,5 +348,18 @@ func TestResolveQuietPragmaSubsRecorded(t *testing.T) {
 		"BEGIN { overload::constant qr => sub { $_[1] } }":               false,
 		`use warnings; my $x = warnings::enabled "void";`:                true,
 		`my $x = warnings::enabled "void";`:                              false,
+	})
+}
+
+// TestResolveSettledOffSayKeepsKeywordKnownLimit pins a known limit so it is noticed when it ends: a say that the
+// loader's scope settles off keeps its keyword reading, where perl 5.42.0 reads a plain word (`use Quiet; say 1;` is
+// a syntax error there, "Number found where operator expected"). internal/lexer marks the scalar after say as its
+// filehandle, and a maybe say's two readings share that one mark, so dropping the keyword would leave a plain word
+// whose successor reads as a handle's, and refuse `use Test::More; say $fh 'x';`, which perl reads as `$fh->say('x')`.
+func TestResolveSettledOffSayKeepsKeywordKnownLimit(t *testing.T) {
+	settledVerdicts(t, settleDir(t), map[string]bool{
+		"use Quiet; say 1;":               true,
+		"use Quiet; my $fh; say $fh 'x';": true,
+		"use v5.10; use Quiet; say 1;":    true,
 	})
 }

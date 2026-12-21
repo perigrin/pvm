@@ -332,6 +332,7 @@ func refIDs(tb testing.TB, src []byte, tt *grammar.TokenTable, classes []grammar
 	var opens []int          // the openers still waiting for a body, by index in toks
 	var isa, say refState    // the isa and say features
 	var scopes [][2]refState // isa and say at each open brace
+	plainSay := false        // the last token was a say with its feature off, whose handle mark toke.c does not read
 	for _, t := range lexer.Tokenize(src) {
 		switch {
 		case lexer.IsTrivia(t.Kind):
@@ -359,6 +360,10 @@ func refIDs(tb testing.TB, src []byte, tt *grammar.TokenTable, classes []grammar
 		case t.Kind == lexer.Word && tx == "BEGIN" && !(pred.Kind == lexer.Operator && pred.Text == "->") && refBeginBlock.Match(src[t.End:]):
 			isa, say = refMaybe, refMaybe
 		}
+		if plainSay {
+			t.TermFollows = false
+		}
+		plainSay = t.Kind == lexer.Word && tx == "say" && say == refOff
 		v := grammar.TokenView{Kind: t.Kind, Text: tx, OpensBlock: t.OpensBlock, TermFollows: t.TermFollows, Prefix: refPrefix(t.Kind, tx, src, t.End),
 			LineColon: t.Kind == lexer.Word && refLineColon(src[t.End:]), Blanks: t.Kind == lexer.Word && refBlanks(src, t.Start, t.End)}
 		v.Global = (v.LineColon || t.Kind == lexer.Variable) && refGlobal(t.Kind, tx)
