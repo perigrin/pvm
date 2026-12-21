@@ -1,7 +1,7 @@
 # Assessment minute: M1a amendment, branch points decided in compile order
 
 - **Subject:** `docs/plans/2026-12-21-chart-m1a-fixup-compile-order-amendment.md`, amending `docs/plans/2026-12-06-chart-m1a-declarations-design.md` (accepted at `64420d21`).
-- **Revisions assessed:** round 1, revision 1 (`062b495d`, blob `e5768bf1`, on pu at `bd77cb2c`); round 2, revision 2 (`dc7dee82`, blob `fceb423f`); round 3, revision 3 (`8cd4bd97`, blob `287e27dc`); round 4, revision 4 (`373d30ea`, blob `b845be1f`).
+- **Revisions assessed:** round 1, revision 1 (`062b495d`, blob `e5768bf1`, on pu at `bd77cb2c`); round 2, revision 2 (`dc7dee82`, blob `fceb423f`); round 3, revision 3 (`8cd4bd97`, blob `287e27dc`); round 4, revision 4 (`373d30ea`, blob `b845be1f`); round 5, revision 5 (`847c843b`, blob `b494d783`).
 - **Date:** 2026-12-21.
 - **Session:** crochet:assess (discernment). perigrin asked for it: "Run the assess". The rulings behind the subject are in `docs/assessments/chart-precedence-v2/rulings.md`.
 - **Author and drafter:** the bed5 worker drafted the subject from its scoping report. The orchestrator committed it, made revision 2, and drafts this minute. The orchestrator raises no finding; participants confirm the minute.
@@ -9,15 +9,18 @@
 - **Participants, round 2:** D, A, L and P resumed, plus F, a fresh reader that did not read the minute or the round-1 reports before writing. Reports are `r2-D.md`, `r2-A.md`, `r2-L.md`, `r2-P.md` and `r2-F.md`.
 - **Participants, round 3:** D, A, L, P and F resumed, plus G, a fresh reader that did not read the minute or earlier reports before writing. Reports are `r3-D.md`, `r3-A.md`, `r3-L.md`, `r3-P.md`, `r3-F.md` and `r3-G.md`.
 - **Participants, round 4:** D, A, L, P, F and G resumed, plus H, a fresh reader that did not read the minute or earlier reports before writing. Reports are `r4-D.md`, `r4-A.md`, `r4-L.md`, `r4-P.md`, `r4-F.md`, `r4-G.md` and `r4-H.md`.
+- **Participants, round 5:** D, A, L, P, F, G and H resumed, plus I, a fresh reader that did not read the minute or earlier reports before writing (I disclosed that a grep printed one line of this minute; it did not open the minute). Reports are `r5-D.md`, `r5-A.md`, `r5-L.md`, `r5-P.md`, `r5-F.md`, `r5-G.md`, `r5-H.md` and `r5-I.md`.
 - **Models:** every participant ran on opus. The more capable model was not used, because perigrin asked to lower its usage.
 - **Verdicts, round 1:** D modify, A modify, L modify, P modify.
 - **Verdicts, round 2:** D modify, A modify, L modify, P modify, F modify.
 - **Verdicts, round 3:** L accept; D, A, P, F and G modify.
 - **Verdicts, round 4:** D, L, P, F, G and H accept; A modify.
+- **Verdicts, round 5:** all eight accept.
 - **Outcome of round 1:** no fixed point. The earliest possible fixed point is round 2. The bound is 8 rounds.
 - **Outcome of round 2:** no fixed point. Every round-1 blocking finding is released by its raiser; revision 2's new text raised new blocking findings. The next round is 3. The bound is 8 rounds.
 - **Outcome of round 3:** no fixed point. Every round-2 blocking finding is released except A-N1, which A keeps. The next round is 4. The bound is 8 rounds.
 - **Outcome of round 4:** no fixed point. Every round-3 blocking finding is released except A-N6, which A keeps for bullet 1's second sentence only. No new blocking finding; no promotion. The next round is 5. The bound is 8 rounds.
+- **Outcome of round 5:** fixed point. No blocking finding is held, none is new (the fresh reader I included), and no residual was promoted. The subject is accepted at revision 5 (`847c843b`).
 
 Round 1 raised 5 blocking findings (D 1, A 2, L 1, P 1) and 23 residual findings (D 6, A 7, L 7, P 3). The blocking findings fall into two groups:
 - what the amendment replaces (D1, A1, A2);
@@ -74,6 +77,19 @@ Round 4: D released D-N4 and its promoted F4; A released A-N1, A-N5 and its prom
 
 Revision 5 answers A-N6 and nothing else: bullet 1's second sentence adds "except where `2026-12-21-chart-m1a-fixup-compile-order-amendment.md` §3 says it does not". It names the file rather than "§3" because once applied the text sits in M1a, which has its own §3 (D-N5).
 
+Round 5: A released A-N6 and D released D-N5. Every participant accepts. I, the fresh reader, raised no blocking finding; it confirmed all eight "Was:" quotes, the code claims, and by perl 5.42.0 probe the heredoc limit and the circular-`use` and cross-package differences. A, D, F and H each noted, as a wording residual, that "which lifts" in bullet 1 now sits after the exception clause (A-N8, D-N7, F-N2, H4); "for those sites" fixes the intended reading.
+
+## Fixed point
+
+Reached at round 5 on revision 5 (`847c843b`, blob `b494d783`). The orchestrator did not author the decision's direction and raised no finding; D, A, L, P, F, G, H and I are neither the author nor roles that hold no view.
+
+Outstanding residuals and where each goes:
+- **Issue (b), (c) or (d):** D3, D4, D6, L2 to L4, L7, L8, P3, P4, G3, L-N3, P-N6, H3, I4.
+- **New issue:** L-N5, the loader reads no code in a heredoc body and records nothing.
+- **ae4c (the no-forest gap):** H1.
+- **ec46/ec5a:** D5.
+- **Ledger only, wording or covered:** the remaining open rows, including A-N7, A-N8, D-N6, D-N7, F-N2, G2, G4, H2, H4, I1 to I3, L6, P-N4 and P-N7.
+
 ## Ledger
 
 | id | raiser | round | class | section | consequence if it ships | evidence | status | revision |
@@ -128,7 +144,7 @@ Revision 5 answers A-N6 and nothing else: bullet 1's second sentence adds "excep
 | D-N4 | D | 3 | blocking | §5 §8 bullet 4 | "decides each point before any forest stage reads the stream" contradicts §2 and the no-forest gap; F4 promoted | r3-D.md | released round 4 | 3 |
 | A-N1 | A | 2 | blocking | §5 bullet 2 | kept in round 3: "the `use`, or the `BEGIN` block" omits `no`, `class`, start-up reads and calls perl makes | r3-A.md | released round 4 | 3 |
 | A-N5 | A | 3 | blocking | §5 §8 bullet 4, row C | as D-N4, and row C's "only the decided path is parsed"; F4 promoted | r3-A.md | released round 4 | 3 |
-| A-N6 | A | 3 | blocking | §5 bullet 1 | "Perl's parse is among the readings" false once one path is parsed; second sentence contradicts §3's heredoc exception | r3-A.md | kept round 4; answered in rev 5, open | 3 |
+| A-N6 | A | 3 | blocking | §5 bullet 1 | "Perl's parse is among the readings" false once one path is parsed; second sentence contradicts §3's heredoc exception | r3-A.md | released round 5 | 3 |
 | P-N5 | P | 3 | blocking | §5 §8 bullet 4 | as D-N4 | r3-P.md | released round 4 | 3 |
 | P-N6 | P | 3 | residual | §5 bullet 2 | a compile-time attribute handler is an implicit `use attributes`; whether the loader sees it is (c)'s | r3-P.md | open → (c) | 3 |
 | P-N7 | P | 3 | residual | §3 | the heredoc exception should clearly cover a point on the marker line | r3-P.md | open (wording) | 3 |
@@ -141,8 +157,16 @@ Revision 5 answers A-N6 and nothing else: bullet 1's second sentence adds "excep
 | G3 | G | 3 | residual | — | a nested BEGIN before the point in the same statement needs a test | r3-G.md | open → (c) | 3 |
 | G4 | G | 3 | residual | M1a header | Amended-by says bullet "2", not its second sentence | r3-G.md | open (wording) | 3 |
 | A-N7 | A | 4 | residual | §5 bullet 1 | calls the lexer's output perl's "parse" where "segmentation" is meant | r4-A.md | open (wording) | 4 |
-| D-N5 | D | 4 | residual | §5 bullet 1 | relies on §3 for its exceptions; once applied, M1a has no such §3 | r4-D.md | answered in rev 5 with A-N6 | 4 |
+| D-N5 | D | 4 | residual | §5 bullet 1 | relies on §3 for its exceptions; once applied, M1a has no such §3 | r4-D.md | released round 5 | 4 |
 | D-N6 | D | 4 | residual | §5 bullet 4 | "the decided path" is loose for resolve, which reads the path decided so far | r4-D.md | open (wording) | 4 |
 | H1 | H | 4 | residual | §3 | the no-forest limit diverges from perl only outside package main | r4-H.md | open → ae4c | 4 |
 | H2 | H | 4 | residual | M1a header | as G4 | r4-H.md | open (wording) | 4 |
 | H3 | H | 4 | residual | §5 bullet 2 | no test yet that an XS sub with no `.tpm` gets its gap at the `use` | r4-H.md | open → (c) | 4 |
+| A-N8 | A | 5 | residual | §5 bullet 1 | "for those sites" follows the exception clause and could be read as the excepted sites | r5-A.md | open (wording) | 5 |
+| D-N7 | D | 5 | residual | §5 bullet 1 | "which lifts" could attach to the exception | r5-D.md | open (wording) | 5 |
+| F-N2 | F | 5 | residual | §5 bullet 1 | as D-N7 | r5-F.md | open (wording) | 5 |
+| H4 | H | 5 | residual | §5 bullet 1 | as D-N7; two sentences would read more easily | r5-H.md | open (wording) | 5 |
+| I1 | I | 5 | residual | §3 | the 264 points come from the re-load spike, not the incremental loader | r5-I.md | open (ledger) | 5 |
+| I2 | I | 5 | residual | §5 §1 item 3 | "compile order" without the heredoc qualification given elsewhere | r5-I.md | open (wording) | 5 |
+| I3 | I | 5 | residual | §5 bullet 4 | "README changes first" no longer names a change | r5-I.md | open (wording) | 5 |
+| I4 | I | 5 | residual | — | (c) should test a `use` nested in a BEGIN ahead of a branch point | r5-I.md | open → (c) | 5 |
