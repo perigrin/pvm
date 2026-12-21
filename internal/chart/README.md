@@ -143,8 +143,8 @@ rejoined within `lexer.BranchBound` significant tokens of its word, or by the
 end of input, is closed there and reported unrejoined; the fix-up decides it by
 the same rule as any point, and nothing is marked. A point inside a branch is
 followed by the same rule, within its own bound. The mode emits and decides
-nothing: it takes no declarations, and which reading stands is decided after
-loading. Incremental reparse does not checkpoint a branching lex.
+nothing: it takes no declarations, and which reading stands is the fix-up's
+(`forest/fixup.go`). Incremental reparse does not checkpoint a branching lex.
 
 `Cursor.OnDemand` is the mode's other form, the one the chart's lattice is
 built from. It lexes the file into a lattice whose nodes are (byte, lexer
@@ -333,6 +333,12 @@ by content, as `reflect.DeepEqual` compares any two maps; a word is cloned for o
   it. Every path ends on one final node. The lattice holds perl's
   segmentation at each census point (`TestChartLatticeHoldsPerlSegmentation`)
   and at a point inside a reading (`TestChartLatticeHoldsNestedReading`).
+  `LexChoices` lexes a file the same way, once, for the fix-up
+  (`forest/fixup.go`): `Choices.Path` is the one path that takes, at each
+  node a decision names, that reading's edge where it lexes otherwise than
+  the node's own step, and the node's own step everywhere else, mapped as a
+  linear stream, with the points on it in byte order, nested ones included
+  (`TestChoicesPathByDecisions`).
 
 ### `recognize/`
 
@@ -498,6 +504,50 @@ The shared packed forest and everything after recognition.
   file refused or not. Under any other scope
   (recursive descent's, or none) every maybe and every qualified name keeps
   all its readings, and a sub's name both.
+- `fixup.go`: the fix-up, which keeps one branch at each branch point.
+  `ParseWithOptions` with `Options{Decide: true}` lexes the file once on
+  demand (`lex.LexChoices`), decides its points in byte order and parses the
+  one decided path as a linear stream, under the scope given; `Parse`'s
+  default does not decide, and `Options{Branching: true}` still parses every
+  branch. The loop starts from the plain path and takes each point on the
+  current path in turn. At each it asks the caller for the scope in force at
+  the word's byte, given the current path's stream and forest, builds a
+  resolver over that path as `newResolver` does, and keeps the reading the
+  rule below gives. Where the kept reading lexes otherwise than the path did,
+  the path is taken again from the lattice and re-parsed, and the points on
+  the new path, nested ones inside the kept reading included, are taken on
+  from there: perl 5.42.0 reads `foo / bar / 2; #/` as `('foo' / 'bar') / 2`,
+  `bar` decided inside `foo`'s operator reading. Each decision that changes
+  the path re-parses the whole file, so a file pays one parse more than the
+  decisions that change its path, each as long as the file
+  (`TestFixupDenseFileCost` times a dense one). A point's decision reads only
+  what is in force at its byte, so a declaration later in the file, or in
+  another package, decides nothing there, and a `my sub` stops at its
+  block's `}`.
+  The decision is resolve's own lookup (`resolver.lookup`) and the features
+  in force (`resolver.features`) at the word, never a second port of
+  `yyl_just_a_word`; a scope no loader gave is read as a loader's that
+  brought nothing, so what it cannot know is taken as absent: a maybe feature
+  keeps its value from before, a qualified name nothing declares is no sub,
+  and an import whose prototype is not known has none. The rule, as
+  `testdata/branching/constructs.txt` holds it against perl 5.42.0 and
+  `chart.PerlReading` reads perl's report: a declared word by its prototype,
+  the empty one an operator after it, one opening with `&` a block before
+  `{`, any other a term (so `($)` reads `{` as a hash); an undeclared word in
+  a handle slot (a filehandle-taking list operator's, or `sort`'s) or
+  before `(` a term, before `{` a block under the `indirect` feature and an
+  operator without it (where perl refuses), before a scalar, or a word no
+  keyword names, a term under `indirect` (an indirect object), and an
+  operator everywhere else. A construct `constructs.txt` disposes as the same
+  segmentation under every declaration, a library's `:infix` word among
+  them, is no branch point, so nothing is decided there. The file's own `sub
+  NAME` and `use constant` decide in the lexer, which knows them from their
+  position on, so no point arises at a name the lexer holds.
+  **Known gap.** Where the current path has no derivation, the resolver reads
+  no statement, so every word reads as package main's: a point after
+  `package P;` is decided without P's declarations
+  (`TestFixupNoForestPackageKnownLimit`, issue 01a2997b-ae4c). None of T1,
+  perl.git `t/` or chalk reaches it under the loader.
 - `precedence.go`: the precedence constraint. `Constrain` applies bison's
   resolutions to a built forest by state-free keys; `ConstrainReference` does
   the same by parser state. Neither runs in `Parse`: they are the tests'
