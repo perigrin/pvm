@@ -17,6 +17,12 @@ parser, and no chart internal (`forest`, `lex`, `recognize`): its files, with
 the judgements it shares with the other walk, type-check as a package of their
 own (`TestNodeInferImportsNoLowerOrRD`, `TestNodeInferImportsOnlyAPI`).
 
+`cst.Node` gives a terminal as its span and not as its text, so the walk reads
+the source for one token at a time: a terminal, or a node whose every reading
+is one terminal, such as an operator, a literal or a variable's name. A wider
+node reads as nothing, so the walk learns a construct from the parse and never
+from the bytes around it (`TestNodeInferTextReadsOneToken`).
+
 It returns a `NodeAnalysis`, keyed by each node's `cst.ID`: each node's type,
 each reading's type where a node has several, the parentheses fact, the
 diagnostics and the symbol table.
