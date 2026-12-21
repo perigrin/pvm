@@ -165,12 +165,13 @@ func (f *Facts) addXS(module string, subs map[string]string) {
 // statements and BEGIN blocks read from it and loaded, the forest resolved under them (forest.Resolve), RD's
 // moduleFacts read from it, and what its own top-level requires and imports define added. A module the chart refuses
 // is not read, and the reason says where and why.
-func (s *session) readSource(module string, f *file) (*Facts, string) {
+func (s *session) readSource(module string, src []byte, pos []int32) (*Facts, string) {
 	tab, err := s.tables()
 	if err != nil {
 		return nil, err.Error()
 	}
-	b := buildAs(tab, f.src, true, f.decoded)
+	c := s.compile(tab, src, pos, true, module, nil)
+	b, f, st, sc := c.b, c.f, c.st, c.sc
 	refused := func(ref forest.Refusal) (*Facts, string) {
 		line := 1 + strings.Count(string(f.src[:min(ref.Byte, len(f.src))]), "\n")
 		ref = ref.Mapped(f.pos) // the byte is the file's, as the line is
@@ -179,8 +180,6 @@ func (s *session) readSource(module string, f *file) (*Facts, string) {
 	if b.Forest == nil {
 		return refused(b.Refusal)
 	}
-	st := b.statements(f, true)
-	sc := s.imports(f, st, module)
 	s.read[module].scope = sc
 	if at := forest.Resolve(tab, b.Forest, b.Stream, f.src, sc.scope()); at >= 0 {
 		return refused(forest.Refusal{Byte: at, Reason: "scope"})

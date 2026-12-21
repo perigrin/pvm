@@ -548,8 +548,9 @@ The shared packed forest and everything after recognition.
   **Known gap.** Where the current path has no derivation, the resolver reads
   no statement, so every word reads as package main's: a point after
   `package P;` is decided without P's declarations
-  (`TestFixupNoForestPackageKnownLimit`, issue 01a2997b-ae4c). None of T1,
-  perl.git `t/` or chalk reaches it under the loader.
+  (`TestFixupNoForestPackageKnownLimit`, issue 01a2997b-ae4c). No branched
+  file of T1, perl.git `t/` or chalk reaches it under the loader
+  (`TestLoaderDecidedPathEqualsParse`).
 - `precedence.go`: the precedence constraint. `Constrain` applies bison's
   resolutions to a built forest by state-free keys; `ConstrainReference` does
   the same by parser state. Neither runs in `Parse`: they are the tests'

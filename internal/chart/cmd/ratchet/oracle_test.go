@@ -720,3 +720,22 @@ func TestLostCauseNamesReadSideGap(t *testing.T) {
 		t.Errorf("cause %q does not name the gap List::Util::max at line 1", got)
 	}
 }
+
+// TestRuntimeRequireLinesReadDecidedPath: the run-time requires are read off the path the loader decided, not the
+// plain lex's. On perl 5.42.0 `foo / 2; require Bar; #/;` deparses `'foo' / 2; require Bar;` (foo undeclared, a
+// require at line 1) and, after `sub foo;`, `foo(/ 2; require Bar; #/)` (no require); the plain lex reads both foo's /
+// as a pattern's.
+func TestRuntimeRequireLinesReadDecidedPath(t *testing.T) {
+	for src, want := range map[string][]int{
+		"foo / 2; require Bar; #/;\n1;\n":          {1},
+		"sub foo; foo / 2; require Bar; #/;\n1;\n": nil,
+	} {
+		if got := runtimeRequireLines(load.Load([]byte(src)), []byte(src)); !slices.Equal(got, want) {
+			t.Errorf("%q: run-time requires at lines %v, perl 5.42.0 %v", src, got, want)
+		}
+	}
+	src := []byte("foo / 2; require Bar; #/;\n1;\n")
+	if got := runtimeRequireLines(&load.Result{File: load.Build(src)}, src); got != nil {
+		t.Errorf("the plain lex's path holds requires at %v: the test cannot tell the decided path from it", got)
+	}
+}

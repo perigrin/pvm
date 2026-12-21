@@ -51,18 +51,15 @@ type use struct {
 	no bool
 }
 
-// scan lexes src and finds its `use` and `no` statements: the word `use` or `no` followed by a module name, a version
-// or a v-string, as RD's parseUse and lex.Map read one.
-func scan(src []byte) *file { return scanAs(src, false) }
+// scan lexes src plainly and finds its `use` and `no` statements (scanAs), for a file the loader has no path of.
+func scan(src []byte) *file { return scanAs(src, lex.Tokenize(src), false) }
 
-// scanAs is scan where decoded is whether src is a decoded UTF-16 source.
-func scanAs(src []byte, decoded bool) *file {
+// scanAs finds the `use` and `no` statements among raw, the tokens of a path of src (the path the loader decided, its
+// stream's Raw): the word `use` or `no` followed by a module name, a version or a v-string, as RD's parseUse and
+// lex.Map read one. decoded is whether src is a decoded UTF-16 source.
+func scanAs(src []byte, raw []lexer.Token, decoded bool) *file {
 	f := &file{src: src, decoded: decoded}
-	tokenize := lex.Tokenize
-	if decoded {
-		tokenize = lexer.TokenizeUTF8
-	}
-	for _, t := range tokenize(src) {
+	for _, t := range raw {
 		if lexer.IsTrivia(t.Kind) || t.Kind == lexer.HeredocBody {
 			continue
 		}

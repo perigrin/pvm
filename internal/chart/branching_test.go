@@ -23,6 +23,7 @@ import (
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/lexer"
 )
@@ -719,22 +720,40 @@ func parsesBranching(t *testing.T, parse func(tab *grammar.Tables, src []byte) *
 	return f != nil && f.Joins != nil
 }
 
-// linearParseStale is every line of list whose reason holds only while forest.Parse lexes linearly, where it no
-// longer does.
-func linearParseStale(list []linearReader, branching bool) []error {
+// decideFixture is a file whose one branch point the plain lex and a decision read differently: the plain lex reads
+// an undeclared foo's / as opening a pattern, and perl 5.42.0, deciding, as a division (`'foo' / 25`).
+const decideFixture = "$x = foo / 25 ; # /;\n1;\n"
+
+// decidedSpans is the number of tokens parse gives decideFixture a forest over, 0 for none.
+func decidedSpans(t *testing.T, parse func(tab *grammar.Tables, src []byte) *forest.Forest) int {
+	t.Helper()
+	tab, err := recognize.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := parse(tab, []byte(decideFixture)); f != nil {
+		return len(f.Spans)
+	}
+	return 0
+}
+
+// linearParseStale is every line of list whose reason holds only while neither forest.Parse nor the loader decides a
+// branch point, where one of them does (why says which).
+func linearParseStale(list []linearReader, why string) []error {
 	var errs []error
 	for _, l := range list {
-		if branching && strings.HasPrefix(l.pin, linearParse) {
-			errs = append(errs, fmt.Errorf("%s: %q, but forest.Parse parses a branch point branching: pin it or give another reason", l.reader, l.pin))
+		if why != "" && strings.HasPrefix(l.pin, linearParse) {
+			errs = append(errs, fmt.Errorf("%s: %q, but %s: pin it or give another reason", l.reader, l.pin, why))
 		}
 	}
 	return errs
 }
 
-// TestLinearParseReasonsWhileParseLinear: a reader linear-readers.txt calls unreachable only because forest.Parse
-// lexes linearly fails the list once forest.Parse, with its default options, parses a file with a branch point over a
-// branching lattice, so Parse cannot start branching with those reasons still standing. The probe is held to tell:
-// ParseWithOptions with the branching option on parses the same file branching.
+// TestLinearParseReasonsWhileParseLinear: a reader linear-readers.txt calls unreachable only because the file it reads
+// is lexed on one linear path fails the list once forest.Parse, with its default options, parses a file with a branch
+// point branching, or forest.Parse or the loader decides a branch point, reading the decided path rather than the plain
+// lex's. The probes are held to tell: ParseWithOptions with the branching option on parses the same file branching,
+// and with Decide on gives a path the plain lex does not.
 func TestLinearParseReasonsWhileParseLinear(t *testing.T) {
 	list := readLinearReaders(t)
 	if !parsesBranching(t, func(tab *grammar.Tables, src []byte) *forest.Forest {
@@ -743,16 +762,35 @@ func TestLinearParseReasonsWhileParseLinear(t *testing.T) {
 	}) {
 		t.Fatalf("%q does not parse branching with the branching option on: the probe cannot tell Parse branching", branchFixture)
 	}
-	tagged := len(linearParseStale(list, true))
-	b := parsesBranching(t, func(tab *grammar.Tables, src []byte) *forest.Forest {
+	plain := len(load.Build([]byte(decideFixture)).Stream.Tokens)
+	if d := decidedSpans(t, func(tab *grammar.Tables, src []byte) *forest.Forest {
+		f, _ := forest.ParseWithOptions(tab, recognize.New(tab, recognize.Options{}), src, forest.Scope{}, forest.Options{Decide: true})
+		return f
+	}); d == 0 || d == plain {
+		t.Fatalf("%q decides over %d tokens with Decide on, the plain lex %d: the probe cannot tell a decided path", decideFixture, d, plain)
+	}
+	tagged := len(linearParseStale(list, "probe"))
+	var why []string
+	if parsesBranching(t, func(tab *grammar.Tables, src []byte) *forest.Forest {
 		f, _ := forest.Parse(tab, src, forest.Scope{})
 		return f
-	})
-	if tagged == 0 && !b {
-		t.Fatalf("no %q line in %s while Parse is linear: the guard guards nothing", linearParse, linearReadersFile)
+	}) {
+		why = append(why, "forest.Parse parses a branch point branching")
 	}
-	t.Logf("%d linear-parse reasons; forest.Parse parses %q branching: %v", tagged, branchFixture, b)
-	for _, e := range linearParseStale(list, b) {
+	if d := decidedSpans(t, func(tab *grammar.Tables, src []byte) *forest.Forest {
+		f, _ := forest.Parse(tab, src, forest.Scope{})
+		return f
+	}); d != 0 && d != plain {
+		why = append(why, "forest.Parse decides a branch point")
+	}
+	if s := load.Load([]byte(decideFixture)).File.Stream; s != nil && len(s.Tokens) != plain {
+		why = append(why, "the loader decides a branch point")
+	}
+	if tagged == 0 && len(why) == 0 {
+		t.Fatalf("no %q line in %s while neither Parse nor the loader decides: the guard guards nothing", linearParse, linearReadersFile)
+	}
+	t.Logf("%d linear-parse reasons; deciding or branching: %q", tagged, why)
+	for _, e := range linearParseStale(list, strings.Join(why, ", and ")) {
 		t.Error(e)
 	}
 }

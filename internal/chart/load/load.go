@@ -81,6 +81,11 @@ type Result struct {
 	// Opened is the end of the file's statement that led to the first load of a module from its .tpm, directly or
 	// through other modules, from which every package is open; 0 for none.
 	Opened int
+	// File is the file as the loader read it: the build of its decided path, every branch point decided in compile
+	// order, which a reader of the file's forest reads, since Build alone has no scope to decide with.
+	File *File
+	// decisions are the fix-up's at the file's branch points, in byte order.
+	decisions []forest.Decision
 }
 
 // CompileError is perl's compile error at a `use` whose module it cannot locate, or whose version a pragma's $VERSION
@@ -261,12 +266,8 @@ func (s *session) module(name string) *entry {
 			s.res.Refused = append(s.res.Refused, Refusal{name, e.reason})
 			return e
 		}
-		f := scanAs(src, pos != nil)
-		f.pos = pos
-		e.version = f.version(name)
-		e.compiling = f
 		s.nested++
-		facts, reason := s.readSource(name, f)
+		facts, reason := s.readSource(name, src, pos)
 		s.nested--
 		e.compiling = nil
 		if facts == nil {
