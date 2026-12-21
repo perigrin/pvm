@@ -210,11 +210,7 @@ func (a *analysis) replay(t, p *subTrace) {
 func (r *recorder) copyScope(s, parent *Scope) *Scope {
 	c := &Scope{Name: s.Name, parent: parent, symbols: make(map[string]Symbol, len(s.symbols)), depth: s.depth}
 	for k, sym := range s.symbols {
-		if sym.decl != (lower.ID{}) {
-			start, end, ok := r.pos.Span(sym.decl)
-			if !ok {
-				r.failed = true
-			}
+		if start, end, ok := r.declSpan(sym.decl); ok {
 			sym.StartByte, sym.EndByte = uint32(start), uint32(end)
 		}
 		c.symbols[k] = sym
@@ -223,6 +219,20 @@ func (r *recorder) copyScope(s, parent *Scope) *Scope {
 		c.children = append(c.children, r.copyScope(ch, c))
 	}
 	return c
+}
+
+// declSpan is the span in the edited tree of decl, a symbol's declaration, where it is a lowered node's id; ok is
+// false where it is none, and a lowered id the edited tree has no span for fails the replay.
+func (r *recorder) declSpan(decl any) (start, end int, ok bool) {
+	id, isID := decl.(lower.ID)
+	if !isID || id == (lower.ID{}) {
+		return 0, 0, false
+	}
+	start, end, found := r.pos.Span(id)
+	if !found {
+		r.failed = true
+	}
+	return start, end, true
 }
 
 // Reanalyze is AnalyzeLowered(f, pos, idx, opts) for f, a file

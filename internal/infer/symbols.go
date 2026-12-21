@@ -8,7 +8,6 @@ import (
 	"maps"
 	"strings"
 
-	"tamarou.com/pvm/internal/lower"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -53,8 +52,9 @@ type Symbol struct {
 	EndByte   uint32
 	// decl is the id of the declaration StartByte and EndByte are the span
 	// of, so a symbol Reanalyze replays takes its span from the edited tree
-	// rather than computing one; the zero ID when it has no span.
-	decl lower.ID
+	// rather than computing one; nil when it has no span. It is the id of
+	// whichever tree the walk read, so the table is bound to none.
+	decl any
 
 	// PossibleUndef carries a declared call's own possible-undef mark
 	// (markPossibleUndef, calls.go) onto the variable its result was
@@ -94,7 +94,7 @@ type SymbolTable struct {
 	current *Scope
 	// blockScopes is the scope pass 1 made for each block, keyed by the
 	// block's id, which pass 2 re-enters as it walks the block.
-	blockScopes map[lower.ID]*Scope
+	blockScopes map[any]*Scope
 	// frames is a stack of open PushFrame spans. update, Delete and
 	// ClearElementShadows each record, in the innermost open frame, the
 	// first touch of each name -- so PopFrame can hand back exactly the
@@ -251,7 +251,7 @@ func NewSymbolTable() *SymbolTable {
 		symbols: make(map[string]Symbol),
 		open:    true,
 	}
-	return &SymbolTable{root: root, current: root, blockScopes: map[lower.ID]*Scope{}, holders: map[string][]*Scope{}}
+	return &SymbolTable{root: root, current: root, blockScopes: map[any]*Scope{}, holders: map[string][]*Scope{}}
 }
 
 // Define adds sym to the current (innermost) scope, overwriting any
@@ -589,4 +589,10 @@ func (st *SymbolTable) CurrentPackage() string {
 		}
 	}
 	return "main"
+}
+
+// scopedName is a variable as the scope that declares it holds it.
+type scopedName struct {
+	scope *Scope
+	name  string
 }

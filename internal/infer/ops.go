@@ -5,7 +5,6 @@ package infer
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	"tamarou.com/pvm/internal/lower"
@@ -83,32 +82,6 @@ func (a *analysis) repeat(n *lower.Repeat) types.Type {
 		left = "@"
 	}
 	return a.infix(n, "x", left+operandShape(n.Count), n.Left, n.Count)
-}
-
-// spaceshipResult is `<=>`'s type, result, over operands typed l and r.
-// CORE.tpm declares it Int|Undef, as perl gives undef when an operand is
-// NaN, but a value that only might be NaN is compared as finite says:
-// perl 5.42 -w is silent on `$sgn * ($re1 <=> $re2)`. Only an operand
-// known to be NaN, or Inf|NaN, with no other numeric bit, keeps the Undef.
-func spaceshipResult(l, r, result types.Type) types.Type {
-	for _, t := range []types.Type{l, r} {
-		if t&types.Num == 0 && t&types.NaN != 0 {
-			return result
-		}
-	}
-	return result &^ types.Undef
-}
-
-// patternType is what the right of a bind takes. CORE.tpm declares it
-// Regex, and perl compiles a string there as a pattern: perl 5.42 -w,
-// `"Foo" =~ q#\A\w+\z#` matches silently. So it takes a Str too, while an
-// undef is still reported, as perl warns "Use of uninitialized value in
-// regexp compilation". Elsewhere expected is returned as it is.
-func patternType(op string, expected types.Type) types.Type {
-	if (op == "=~" || op == "!~") && expected == types.Regex {
-		return types.Regex | types.Str
-	}
-	return expected
 }
 
 // rangeOp types `..` and `...` by CORE.tpm's candidates, as a binary
@@ -193,21 +166,7 @@ func (a *analysis) listTargets(l *lower.List) {
 // $k //= undef; $k + 1`, and warns "Use of uninitialized value" on `my
 // $u; $u &&= 5; $u + 1`.
 func compoundResult(op string, old, r types.Type) types.Type {
-	switch op {
-	case "//=":
-		if old != types.Unknown && old&types.Undef == 0 {
-			return old
-		}
-		return types.Join(old&^types.Undef, r)
-	case "||=":
-		return types.Join(old&^types.Undef, r)
-	case "&&=":
-		return types.Join(old, r)
-	}
-	if sigs := parse.CoreOperator(op, "infix"); len(sigs) > 0 {
-		return builtinReturns(sigs, types.UnknownCtx)
-	}
-	return r
+	return compoundOf(op, old, r, parse.CoreOperator(op, "infix"))
 }
 
 // assignContext is an assignment's context: assigning to a scalar or an
@@ -515,12 +474,6 @@ func (a *analysis) lossyCoercion(n lower.Node, actual, expected types.Type) bool
 	return true
 }
 
-// numericString is perl's looks_like_number for a string literal, as
-// perl 5.42 -w measures it: silent on "3", " 3.5e2 ", "1.", "+.5", "inf",
-// "-nan" and "0 but true", and warning on "abc", "", " ", "1e", "1abc",
-// "0x10", "0b1" and "1_000".
-var numericString = regexp.MustCompile(`^\s*(?:[+-]?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|(?i:inf(?:inity)?|nan))|0 but true)\s*$`)
-
 // literalContent is the content of n when it is a string literal that
 // interpolates nothing: 'abc' and "abc", but not "$]", a command, a
 // heredoc, whose body the lowering does not carry, or a v-string, which
@@ -532,69 +485,6 @@ func literalContent(n lower.Node) (string, bool) {
 		return "", false
 	}
 	return lit.Value, true
-}
-
-// numified is actual as a slot expecting expected judges it. perl numifies
-// a Boolean to 1 or 0 without a warning: perl 5.42 -w, `"-" x (3 > 2)` is
-// "-" and `(3 > 2) / 1` is 1. So where an Int or a Num is expected, a
-// Boolean is the Int it becomes. It stringifies to "1" or "" as silently:
-// `"" . (1 == 2)` is "", so where a Str is expected it is a Str, and so
-// where a union holding Str is: `split((3 > 2), "a1b")` is ("a", "b"),
-// as readLeg says. Where an
-// Int is expected, perl truncates any number to one silently: perl 5.42
-// -w is silent on `"ab" x 2.9`, `splice @h, 0, 2.5` and `1 << (20 / 8)`,
-// so a Num there is the Int it becomes. A glob stringifies to its name
-// as silently: perl 5.42 -w, `"" . *STDIN` is "*main::STDIN", so where a
-// Str is expected a Glob is a Str. It is no number: `*STDIN + 0` warns,
-// so where a Num is expected, which is a Str too, it is kept. A type that satisfies expected as it is, such as Scalar or Any,
-// is kept whole. Elsewhere actual is returned as it is.
-func numified(actual, expected types.Type) types.Type {
-	if expected == types.Unknown || types.TypeSatisfies(actual, expected) {
-		return actual
-	}
-	actual = readLeg(actual, expected, types.Boolean, types.Int)
-	if actual&types.Glob != 0 && types.IsSubtype(expected, types.Str) && !types.IsSubtype(expected, types.Num) {
-		actual = actual&^types.Glob | types.Str
-	}
-	if expected&types.Num == types.Int && actual&types.Num != 0 {
-		actual = actual&^types.Num | types.Int
-	}
-	return actual
-}
-
-// readLeg is actual with its member bit, a scalar perl reads as a string
-// or as a number, replaced by what a slot expecting expected reads from
-// it: a Str where expected admits a plain string, whether a Str or a
-// union holding one, such as split's Str|Regex or stat's Str|Glob; num
-// where expected admits only numbers, NaN and Inf among them, such as
-// POSIX isinf's Num|NaN|Inf or select's Undef|Num; and bit as it is
-// where expected admits neither. perl 5.42 -w is silent on
-// `isinf(dualvar(5, "x"))` and `isfinite((3 > 2))`.
-func readLeg(actual, expected, bit, num types.Type) types.Type {
-	if actual&bit == 0 {
-		return actual
-	}
-	switch {
-	case expected&(types.Str&^(types.Num|types.NaN|types.Inf)) != 0:
-		return actual&^bit | types.Str
-	case expected&types.Num != 0:
-		return actual&^bit | num
-	}
-	return actual
-}
-
-// finite is actual checked as a finite value. Arithmetic is typed Num|Inf,
-// and `**` Num|NaN|Inf, because it can overflow, but a value that only
-// might be Inf or NaN is checked as the number it almost always is: perl
-// 5.42 -w is silent on `my $q = 20 / 8; $q + 1`, on `"\t" x (20 / 8)` and
-// on `2 ** 0.5 + 1`. Only a value known to be Inf or NaN, with no other
-// numeric bit, is kept as it is, and so is still reported where a number
-// is expected.
-func finite(actual types.Type) types.Type {
-	if actual&types.Num == 0 {
-		return actual
-	}
-	return actual &^ (types.Inf | types.NaN)
 }
 
 // prefixNames maps a Unary's Op to the name CORE.tpm declares its prefix

@@ -90,17 +90,6 @@ func (a *analysis) blockValue(n lower.Node) types.Type {
 	return t
 }
 
-// refTypes is the reference `\` takes to a variable of each sigil: `\$x` is
-// a ScalarRef, `\@a` an ArrayRef, `\%h` a HashRef, `\&f` a CodeRef and
-// `\*FH` a GlobRef.
-var refTypes = map[string]types.Type{
-	"$": types.ScalarRef,
-	"@": types.ArrayRef,
-	"%": types.HashRef,
-	"&": types.CodeRef,
-	"*": types.GlobRef,
-}
-
 // ref types a reference: `\EXPR` is typed from what the
 // reference is taken TO. A reference to anything but a named variable -- an
 // element, a literal, a dereference -- is not typed: it is no evidence of
@@ -285,4 +274,10 @@ func quotePattern(tok string) string {
 		}
 	}
 	return ""
+}
+
+// logicalOps are the operators that return one of their operands rather than
+// a value of their own.
+var logicalOps = map[string]bool{
+	"&&": true, "||": true, "//": true, "and": true, "or": true,
 }
