@@ -119,8 +119,8 @@ func wantReadings(t *testing.T, dir, src, word string, skip int, want ...string)
 // module's tags settle each on or off from the end of the use; one no tag names keeps its value. On 5.42.0, with the
 // modules above on -I: `use Try; try {...} catch ($e) {...}` compiles and `use Quiet;` before it does not; `use
 // v5.40; use NoTry;` before it does not and `use v5.40; use Quiet;` does; `use Isa; my $x; $x isa Foo;` compiles and
-// `use Quiet;` before it does not; and -MO=Deparse prints `use St; state $x;` back as `state $x;` and `use Quiet;
-// state $x;` as `$x->state;`.
+// `use Quiet;` before it does not; `use Quiet; say 1;` does not and `use v5.10; use Quiet; say 1;` does; and
+// -MO=Deparse prints `use St; state $x;` back as `state $x;` and `use Quiet; state $x;` as `$x->state;`.
 func TestResolveSettlesMaybeFromTags(t *testing.T) {
 	dir := settleDir(t)
 	settledVerdicts(t, dir, map[string]bool{
@@ -130,6 +130,8 @@ func TestResolveSettlesMaybeFromTags(t *testing.T) {
 		"use v5.40; use Quiet; try { 1 } catch ($e) { 2 }": true,
 		"use Isa; my $x; $x isa Foo;":                      true,
 		"use Quiet; my $x; $x isa Foo;":                    false,
+		"use Quiet; say 1;":                                false,
+		"use v5.10; use Quiet; say 1;":                     true,
 	})
 	// the lexer gives isa both readings while its feature is maybe; settled, it keeps one side's
 	wantReadings(t, dir, "use Isa; my $x; $x isa Foo;", "isa", 4, "NCRELOP")

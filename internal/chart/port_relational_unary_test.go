@@ -111,18 +111,29 @@ func TestMaybeWordBeforeFatCommaAccepted(t *testing.T) {
 	}
 }
 
-// TestKnownOffSayKeywordOnlyKnownLimit pins a known limit so it is noticed when it ends: with say known off, chart/lex
-// keeps its keyword reading alone (the shortcut in mapTokens), where perl 5.42.0 reads a plain word:
-// `no feature "say"; say Foo(1);` deparses as `'Foo'->say(1);`. The chart accepts it through the list operator only,
-// and accepts `use v5.36; no feature "say"; say STDOUT "x";`, which perl refuses. Not ruled on; owed by the
-// refusal-code work. TestLexKnownOffSayKeywordOnlyKnownLimit pins the reading itself.
-func TestKnownOffSayKeywordOnlyKnownLimit(t *testing.T) {
+// TestKnownOffSayIsPlainWord: with say known off, perl 5.42.0 reads it as a plain word: `no feature "say"; say Foo(1);`
+// deparses as `'Foo'->say(1);`, `say STDOUT "x";` as `'STDOUT'->say('x');`, and `say "x";` is a syntax error (a string
+// where an operator was expected). A plain word under `no feature "indirect"` is a separate gap: `use v5.36; foo STDOUT
+// "x";` is refused by perl and accepted by the chart whatever the word, so no row here rests on it.
+func TestKnownOffSayIsPlainWord(t *testing.T) {
 	for src, accepted := range map[string]bool{
-		`no feature "say"; say Foo(1);`:                true,
-		`use v5.36; no feature "say"; say STDOUT "x";`: true,
+		`no feature "say"; say Foo(1);`:     true,
+		`my $x; say $x;`:                    true,
+		`no feature "say"; say STDOUT "x";`: true,
+		`no feature "say"; say "x";`:        false,
 	} {
 		if v := parseSource(t, []byte(src)); v.accepted != accepted {
-			t.Errorf("%q: the recorded limit moved (accepted=%v); revisit the say shortcut in chart/lex mapTokens", src, v.accepted)
+			t.Errorf("%q: accepted=%v; perl 5.42.0 reads say as a plain word, want accepted=%v", src, v.accepted, accepted)
+		}
+	}
+}
+
+// TestKnownOnSayStaysKeyword: with say known on, `say $x;` and `say STDOUT "x";` keep their keyword reading (perl
+// 5.42.0 reads both as the keyword under `use v5.10`).
+func TestKnownOnSayStaysKeyword(t *testing.T) {
+	for _, src := range []string{`use v5.10; my $x; say $x;`, `use v5.10; say STDOUT "x";`, `use feature "say"; say "x";`, `use v5.36; say STDOUT "x";`} {
+		if v := parseSource(t, []byte(src)); !v.accepted {
+			t.Errorf("%q: refused at byte %d (%s); want accepted, say the keyword", src, v.at, v.by)
 		}
 	}
 }

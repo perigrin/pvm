@@ -165,7 +165,8 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 	}
 	var opens []int // heredoc openers whose bodies have not come yet
 	// on is the features in force, from the default bundle: toke.c reads isa and say as keywords only with their
-	// feature on (keywords.c), and Map gives them both readings while the feature is maybe (featureReading). A use or
+	// feature on (keywords.c), and Map gives them a plain word's reading with it off and both readings while it is maybe
+	// (featureReading). A use or
 	// no statement sets them (featuresAfter), and a BEGIN block may change any (mayChange), for the rest of its
 	// block, and the block's } restores them from scopes; each change is recorded for resolve (Stream.Features).
 	on := Features{On: defaultBundle}
@@ -222,11 +223,8 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 				on = on.mayChange() // `BEGIN { require feature; feature->import('try') }`
 			case n == 3 && w == "isa":
 				reading = featureReading(on, FeatureIsa)
-			case n == 3 && w == "say" && on.Maybe&FeatureSay != 0:
-				// shortcut: say with its feature known off keeps its keyword reading, where toke.c reads a plain word,
-				// since internal/lexer marks its filehandle either way (testdata/tdt/overrides.txt); upgrade with the
-				// refusal-code work (TestLexKnownOffSayKeywordOnlyKnownLimit pins it).
-				reading = grammar.MaybeFeature
+			case n == 3 && w == "say":
+				reading = featureReading(on, FeatureSay)
 			}
 			// toke.c reads a word before => as a string before it looks the word up (yyl_keylookup), whatever the
 			// feature, so a maybe word there has one reading, the word's, as a keyword's has.

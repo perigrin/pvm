@@ -365,7 +365,7 @@ func refIDs(tb testing.TB, src []byte, tt *grammar.TokenTable, classes []grammar
 		if kw, ok := refCore(t.Kind, tx); ok {
 			v.Text, v.Prefix = kw, grammar.CoreQualified
 		}
-		if t.Kind == lexer.Word && tx == "isa" && isa == refOff {
+		if t.Kind == lexer.Word && (tx == "isa" && isa == refOff || tx == "say" && say == refOff) {
 			v.Text = grammar.PlainIsa
 		}
 		if t.Kind == lexer.Word && (tx == "isa" && isa == refMaybe || tx == "say" && say == refMaybe) && !t.LexSub {
