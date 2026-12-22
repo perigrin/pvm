@@ -555,10 +555,14 @@ func (w *nodeWalk[N]) method(n N, r int) types.Type {
 		w.class[n.ID()] = class
 		return types.BlessedRef
 	}
-	if class == "" {
+	full := class + "::" + name
+	if strings.Contains(name, "::") {
+		// A qualified method name is the sub it calls, whatever the invocant: `Foo->Bar::baz()` calls Bar::baz.
+		full = name
+	} else if class == "" {
 		return types.Unknown
 	}
-	c, ok := w.callee(class+"::"+name, n.Span().Start)
+	c, ok := w.callee(full, n.Span().Start)
 	if !ok {
 		return types.Unknown
 	}

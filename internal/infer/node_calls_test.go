@@ -117,7 +117,8 @@ func TestNodeInferTypedSignaturesFromTpm(t *testing.T) {
 }
 
 // TestNodeProjectIndexNoImplicitRoots: the index searches the invocation's @INC and nothing else, neither the file's
-// directory nor a lib beside it, as perl 5.42.0 does: `perl main.pl` there dies "Undefined subroutine &Foo::bar".
+// directory nor a lib beside it, as perl 5.42.0 does: in that directory `perl -e 'require Foo'` dies "Can't locate
+// Foo.pm in @INC", and `perl -Ilib -e 'require Foo; print Foo::bar()'` prints 1.
 func TestNodeProjectIndexNoImplicitRoots(t *testing.T) {
 	src := "my $x = Foo::bar();\n"
 	dir := writeFiles(t, t.TempDir(), map[string]string{
@@ -419,4 +420,14 @@ func TestNodeInferPortParamTypes(t *testing.T) {
 			t.Errorf("%q: params %v %v, want %v %v", tc.src, sym.ParamNames, sym.ParamTypes, tc.names, tc.want)
 		}
 	}
+}
+
+// TestNodeInferPortQualifiedMethod: a method name written qualified, `Foo->Bar::baz()`, names the sub it calls
+// whatever the invocant's class, known or not: perl 5.42.0 prints 1 for both below.
+func TestNodeInferPortQualifiedMethod(t *testing.T) {
+	checkPort(t, []portCase{
+		{"package Bar;\nsub baz { 1 }\npackage Foo;\nsub new { bless {}, shift }\npackage main;\nmy $x = Foo->Bar::baz();\n",
+			"Foo->Bar::baz()", ptypes.Int},
+		{"package Bar;\nsub baz { 1 }\npackage main;\nmy $o = bless {}, \"Q\";\nmy $y = $o->Bar::baz();\n", "$o->Bar::baz()", ptypes.Int},
+	})
 }
