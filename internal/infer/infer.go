@@ -674,23 +674,6 @@ func collectDecl(st *SymbolTable, pos *lower.Positions, d *lower.Decl, walkStmts
 	return false
 }
 
-// argumentSeverity mirrors the operator rule for builtin arguments: a
-// conversion that is defined and preserves a value is a warning, and one that
-// cannot happen at all is an error.
-//
-// An OBJECT is the case this exists for. A class declaring `use overload '0+'`
-// has a real numeric conversion — `int($money)` is a defined operation — and
-// PSC cannot see whether a given class declares one without resolving it
-// across files. Reporting an error asserts the conversion is impossible.
-func argumentSeverity(actual, expected types.Type) Severity {
-	valueLike := types.Boolean | types.Str | types.DualVar | types.BlessedRef
-	if types.IsCoercible(actual, expected) &&
-		types.IsSubtype(actual, valueLike) && types.IsSubtype(expected, valueLike) {
-		return Warning
-	}
-	return Error
-}
-
 // numericFormatType reports the type of a format string that consists of
 // exactly one numeric conversion and nothing else.
 func numericFormatType(format string) (types.Type, bool) {
@@ -809,22 +792,6 @@ func isNumericOnlyGroup(body string) bool {
 		}
 	}
 	return saw
-}
-
-// builtinArgActual is an argument's type as the builtin name takes it.
-// scalar's argument is in the scalar context the builtin exists to impose,
-// so an aggregate there is its count: measured, `scalar(@a)` on (1,2,3) is
-// 3. Another `$` slot takes an aggregate as the mistake perl calls it:
-// `length(@a)` warns "did you mean scalar(@a)?" and `defined(@a)` does not
-// compile. As in operandMismatch, only a genuine aggregate narrows.
-func builtinArgActual(name string, actual types.Type) types.Type {
-	if name != "scalar" || (actual != types.Array && actual != types.Hash && actual != types.List) {
-		return actual
-	}
-	if narrowed, ok := types.NarrowByContext(actual, types.ScalarCtx); ok {
-		return narrowed
-	}
-	return actual
 }
 
 // shapedOperatorCandidates is the CORE.tpm candidates of op with the given

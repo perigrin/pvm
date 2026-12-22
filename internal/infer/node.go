@@ -37,12 +37,15 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 		return nil, err
 	}
 	w := &nodeWalk[N]{
-		src:  src,
-		opts: opts,
-		core: core,
-		st:   NewSymbolTable(),
-		ctx:  map[cst.ID]types.Context{},
-		said: map[Diagnostic]bool{},
+		src:           src,
+		opts:          opts,
+		core:          core,
+		st:            NewSymbolTable(),
+		ctx:           map[cst.ID]types.Context{},
+		said:          map[Diagnostic]bool{},
+		pkg:           "main",
+		class:         map[cst.ID]string{},
+		possibleUndef: map[cst.ID]bool{},
 		res: &NodeAnalysis{
 			Types:       map[cst.ID]types.Type{},
 			Readings:    map[cst.ID][]types.Type{},
@@ -50,6 +53,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 			Diagnostics: []Diagnostic{},
 		},
 	}
+	w.assigned = w.assignedNames(root)
 	w.walk(root)
 	w.res.Symbols = w.st
 	return w.res, nil
@@ -67,6 +71,16 @@ type nodeWalk[N cst.Node[N]] struct {
 	ctx map[cst.ID]types.Context
 	// said is every diagnostic reported, so one a second reading reaches again is not reported twice.
 	said map[Diagnostic]bool
+	// pkg is the package in force where the walk is.
+	pkg string
+	// returns is what the returns of the sub being walked give; nil outside a sub.
+	returns *subReturns
+	// class is the class a constructor call makes an object of, by the call's node: `Foo->new` is a Foo.
+	class map[cst.ID]string
+	// assigned is every variable an assignment anywhere in the file writes, by name, as assignedNames says.
+	assigned map[string]bool
+	// possibleUndef marks a declared call whose Undef is possible rather than certain, as declaredCall says.
+	possibleUndef map[cst.ID]bool
 }
 
 // walk types n and records its type under its identity.
@@ -246,7 +260,7 @@ func (w *nodeWalk[N]) items(n N) []N {
 		return append(w.items(u.Child(0, 0)), u.Child(0, 2))
 	case "listexpr ::= listexpr PERLY_COMMA":
 		return w.items(u.Child(0, 0))
-	case "optexpr ::= empty", "optlistexpr ::= empty":
+	case "optexpr ::= empty", "optlistexpr ::= empty", "empty ::=":
 		return nil
 	}
 	return []N{n}
@@ -281,7 +295,7 @@ func (w *nodeWalk[N]) variable(n N) (sigil, name string, ok bool) {
 	case "scalar ::= PERLY_DOLLAR", "ary ::= PERLY_SNAIL", "hsh ::= PERLY_PERCENT_SIGN":
 		leaf = w.text(u)
 	case "myterm ::= scalar", "myterm ::= ary", "myterm ::= hsh", "my_var ::= scalar", "my_var ::= ary",
-		"my_var ::= hsh", "my_scalar ::= scalar":
+		"my_var ::= hsh", "my_scalar ::= scalar", "fieldvar ::= scalar", "fieldvar ::= ary", "fieldvar ::= hsh":
 		return w.variable(u.Child(0, 0))
 	default:
 		return "", "", false
@@ -340,7 +354,8 @@ func (w *nodeWalk[N]) declare(t N) {
 // lower's kinds judges it (checkOperand, ops.go).
 func (w *nodeWalk[N]) checkOperand(n N, expected types.Type, op, side string) {
 	actual := w.typeOf(n)
-	if w.opts.satisfies(numified(finite(actual), expected), expected) || w.lossyCoercion(n, actual, expected) {
+	if w.opts.satisfies(numified(finite(actual), expected), expected) ||
+		w.opts.satisfies(numified(finite(w.succeeded(n, actual)), expected), expected) || w.lossyCoercion(n, actual, expected) {
 		return
 	}
 	severity, message, ok := operandMismatch(w.opts, actual, expected, op, side)

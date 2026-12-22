@@ -46,6 +46,12 @@ type Package struct {
 	Operators, Relations []Operator
 	// Hints are the hint calls the package's import makes on its caller's compiling scope, from `:hint(...)`.
 	Hints []Hint
+	// FailureUndef are the subs a candidate of which returns `Maybe[T]`: T, or an Undef the sub gives only when it
+	// fails. Its Signatures carry T|Undef, as RD reads `Maybe[T]`; this is what tells that Undef from normal use's.
+	FailureUndef map[string]bool
+	// Uncounted are the subs a parameter of which is written `Maybe[T]`: an array or a hash there is refused rather
+	// than taken as its count, as perl refuses `defined(@a)`. RD reads the parameter as Undef|T, the same type.
+	Uncounted map[string]bool
 }
 
 // Hint is one hint call an import makes on its caller's compiling scope (design §5.2a): Pragma (feature, strict or
@@ -350,6 +356,7 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 		}
 	}
 	var sig *types.Signature
+	failureUndef, uncounted := false, false
 	// typed is the declaration's body, `signature type ;`, where it has a signature.
 	typed := r.kid(t, "optsigsubbody")
 	hasSig := r.kid(typed, "signature") != nil
@@ -369,6 +376,8 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 			return
 		}
 		sig = &s
+		failureUndef = r.failureOnly(r.kid(typed, "type"))
+		uncounted = r.maybeParam(typed)
 	}
 	r.exportMark(p, ps, "sub", name, attrs, "", multi)
 	for _, a := range attrs {
@@ -453,6 +462,47 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 		p.Signatures = map[string][]types.Signature{}
 	}
 	p.Signatures[name] = append(p.Signatures[name], *sig)
+	if failureUndef {
+		if p.FailureUndef == nil {
+			p.FailureUndef = map[string]bool{}
+		}
+		p.FailureUndef[name] = true
+	}
+	if uncounted {
+		if p.Uncounted == nil {
+			p.Uncounted = map[string]bool{}
+		}
+		p.Uncounted[name] = true
+	}
+}
+
+// maybeParam reports whether a parameter of typed's signature has its type written `Maybe[T]`.
+func (r *reader) maybeParam(typed *forest.Tree) bool {
+	params := r.kid(r.kid(typed, "signature"), "params")
+	if params == nil {
+		return false
+	}
+	var list []*forest.Tree
+	for _, k := range params.Kids {
+		switch r.sym(k) {
+		case "param":
+			list = append(list, k)
+		case "paramlist":
+			list = append(list, r.list(k, "param")...)
+		}
+	}
+	for _, pt := range list {
+		if t := r.kid(pt, "ptype"); t != nil && len(t.Kids) > 0 && r.failureOnly(t.Kids[0]) {
+			return true
+		}
+	}
+	return false
+}
+
+// failureOnly reports whether t, a type, is written `Maybe[T]`: one type atom, Maybe.
+func (r *reader) failureOnly(t *forest.Tree) bool {
+	atoms := r.list(t, "typeatom")
+	return len(atoms) == 1 && r.text(atoms[0].Kids[0]) == "Maybe"
 }
 
 // readSyntax reads `:sublike(PREFIX)`, `:keyword(PIECES)` or `:statement(PIECES)`; ok is false for any other

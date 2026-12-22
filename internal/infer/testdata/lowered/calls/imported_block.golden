@@ -1,2 +1,2 @@
-diag 53 58 type-mismatch call to length: argument 1 expects Str, got Array
+diag 53 58 type-mismatch call to length: argument 1 expects Undef|Str, got Array
 sym $y Int

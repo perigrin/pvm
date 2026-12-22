@@ -1,0 +1,529 @@
+// ABOUTME: Tests AnalyzeNode's call, sub, package and method rules, and NodeProjectIndex, which loads modules through load.
+// ABOUTME: Modules are written to a temporary @INC; every claim about what perl does names perl 5.42.0.
+
+package infer_test
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"tamarou.com/pvm/internal/chart/cst"
+	"tamarou.com/pvm/internal/chart/load"
+	"tamarou.com/pvm/internal/infer"
+	ptypes "tamarou.com/pvm/internal/types"
+)
+
+// writeFiles writes each file, by its path under dir, and returns dir.
+func writeFiles(t testing.TB, dir string, files map[string]string) string {
+	t.Helper()
+	for rel, src := range files {
+		path := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// indexed analyses src, written as main.pl in a directory of its own, through a NodeProjectIndex on inc, and returns
+// the index, the analysis and its root.
+func indexed(t testing.TB, inc load.INC, src string) (*infer.NodeProjectIndex, *infer.NodeFileAnalysis, cst.SPPFNode) {
+	t.Helper()
+	path := filepath.Join(writeFiles(t, t.TempDir(), map[string]string{"main.pl": src}), "main.pl")
+	idx := infer.NewNodeProjectIndex(inc)
+	res, err := idx.AnalyzeFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return idx, res, res.SPPF.Root()
+}
+
+// callType is the type of the first node whose bytes are text, in an analysis through the index.
+func callType(t testing.TB, res *infer.NodeFileAnalysis, root cst.SPPFNode, src, text string) ptypes.Type {
+	t.Helper()
+	return typeText(t, res.NodeAnalysis, root, src, text)
+}
+
+// TestNodeInferCallsThroughIndex: a call to a sub of a module on @INC, by its qualified name or as a class method, is
+// typed from the index's analysis of the module. perl 5.42.0 prints 42 and x for the module below.
+func TestNodeInferCallsThroughIndex(t *testing.T) {
+	lib := writeFiles(t, t.TempDir(), map[string]string{
+		"Foo.pm": "package Foo;\nsub bar { return 42 }\nsub name { return \"x\" }\n1;\n",
+	})
+	src := "use Foo;\nmy $n = Foo::bar();\nmy $s = Foo->name;\n"
+	_, res, root := indexed(t, load.INC{Include: []string{lib}}, src)
+	if got := callType(t, res, root, src, "Foo::bar()"); got != ptypes.Int {
+		t.Errorf("Foo::bar() is %v, want Int", got)
+	}
+	if got := callType(t, res, root, src, "Foo->name"); got != ptypes.Str {
+		t.Errorf("Foo->name is %v, want Str", got)
+	}
+}
+
+// TestNodeProjectIndexLoadsThroughLoader: the index reads a module as the loader loads it, on the invocation's @INC,
+// and parses it under the scope the loader gives: Mod imports two from Dep, found only on that @INC, and two's `()`
+// prototype gives `two` in Mod a reading as a call (perl 5.42.0 deparses `two + 2` there to 4), typed from Dep's two.
+func TestNodeProjectIndexLoadsThroughLoader(t *testing.T) {
+	mod := "package Mod;\nuse Dep qw(two);\nsub four { return two + 2 }\n1;\n"
+	lib := writeFiles(t, t.TempDir(), map[string]string{
+		"Dep.pm": "package Dep;\nuse Exporter 'import';\nour @EXPORT_OK = qw(two);\nsub two() { 2 }\n1;\n",
+		"Mod.pm": mod,
+	})
+	idx, _, _ := indexed(t, load.INC{Include: []string{lib}}, "use Mod;\nmy $x = Mod::four();\n")
+	res, ok := idx.Module("Mod")
+	if !ok {
+		t.Fatal("Mod is not indexed")
+	}
+	if !slices.Contains(res.Loaded.Loaded, "Dep") {
+		t.Errorf("Mod's load read %v, want Dep among them", res.Loaded.Loaded)
+	}
+	two := nodeText(t, res.SPPF.Root(), mod, "two")
+	if !slices.Contains(res.Readings[two.ID()], ptypes.Int) {
+		t.Errorf("two's readings in Mod are %v, want one an Int", res.Readings[two.ID()])
+	}
+}
+
+// TestNodeInferDeclaredFactsFromLoader: an import the loader declares reaches infer. two's `()` prototype gives `two`
+// a reading as a call of no arguments, and that reading is typed from Dep's two, an Int (perl 5.42.0 folds `two + 1`
+// to 3).
+func TestNodeInferDeclaredFactsFromLoader(t *testing.T) {
+	lib := writeFiles(t, t.TempDir(), map[string]string{
+		"Dep.pm": "package Dep;\nuse Exporter 'import';\nour @EXPORT_OK = qw(two);\nsub two() { 2 }\n1;\n",
+	})
+	src := "use Dep qw(two);\nmy $x = two + 1;\n"
+	_, res, root := indexed(t, load.INC{Include: []string{lib}}, src)
+	if len(res.Loaded.Decls) != 1 || res.Loaded.Decls[0].Prototype != "()" {
+		t.Fatalf("the loader declares %+v, want two with the prototype ()", res.Loaded.Decls)
+	}
+	two := nodeText(t, root, src, "two")
+	if !slices.Contains(res.Readings[two.ID()], ptypes.Int) {
+		t.Errorf("two's readings are %v, want one an Int", res.Readings[two.ID()])
+	}
+}
+
+// TestNodeInferTypedSignaturesFromTpm: a sub a `.tpm` types is typed from its signature: File::Basename.tpm gives
+// basename a Str.
+func TestNodeInferTypedSignaturesFromTpm(t *testing.T) {
+	src := "use File::Basename;\nmy $b = basename(\"a/b\");\n"
+	_, res, root := indexed(t, load.INC{}, src)
+	if got := callType(t, res, root, src, "basename(\"a/b\")"); got != ptypes.Str {
+		t.Errorf("basename(\"a/b\") is %v, want Str", got)
+	}
+}
+
+// TestNodeProjectIndexNoImplicitRoots: the index searches the invocation's @INC and nothing else, neither the file's
+// directory nor a lib beside it, as perl 5.42.0 does: in that directory `perl -e 'require Foo'` dies "Can't locate
+// Foo.pm in @INC", and `perl -Ilib -e 'require Foo; print Foo::bar()'` prints 1.
+func TestNodeProjectIndexNoImplicitRoots(t *testing.T) {
+	src := "my $x = Foo::bar();\n"
+	dir := writeFiles(t, t.TempDir(), map[string]string{
+		"main.pl":    src,
+		"Foo.pm":     "package Foo;\nsub bar { return 1 }\n1;\n",
+		"lib/Foo.pm": "package Foo;\nsub bar { return 1 }\n1;\n",
+	})
+	for _, tc := range []struct {
+		inc  load.INC
+		want ptypes.Type
+	}{
+		{load.INC{}, ptypes.Unknown},
+		{load.INC{Include: []string{filepath.Join(dir, "lib")}}, ptypes.Int},
+	} {
+		res, err := infer.NewNodeProjectIndex(tc.inc).AnalyzeFile(filepath.Join(dir, "main.pl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := callType(t, res, res.SPPF.Root(), src, "Foo::bar()"); got != tc.want {
+			t.Errorf("@INC %v: Foo::bar() is %v, want %v", tc.inc.Include, got, tc.want)
+		}
+	}
+}
+
+// TestNodeInferCallIntoMissingModule: a call into a module no @INC entry holds has no type, a method on an object of
+// its class has none, and nothing is reported or crashes.
+func TestNodeInferCallIntoMissingModule(t *testing.T) {
+	src := "use Missing;\nmy $x = Missing::f(1);\nmy $o = Missing->new;\nmy $y = $o->m;\nprint $x + 1;\n"
+	_, res, root := indexed(t, load.INC{Include: []string{t.TempDir()}}, src)
+	for _, text := range []string{"Missing::f(1)", "$o->m"} {
+		if got := callType(t, res, root, src, text); got != ptypes.Unknown {
+			t.Errorf("%s is %v, want no type", text, got)
+		}
+	}
+	if len(res.Diagnostics) != 0 {
+		t.Errorf("diagnostics %+v, want none", res.Diagnostics)
+	}
+}
+
+// TestNodeProjectIndexCycle: modules that use each other are each analysed once, and indexing ends. Cyc::A's a calls
+// into Cyc::B while A is being analysed, and B's b calls back into A, which is not yet known.
+func TestNodeProjectIndexCycle(t *testing.T) {
+	lib := writeFiles(t, t.TempDir(), map[string]string{
+		"Cyc/A.pm": "package Cyc::A;\nuse Cyc::B;\nsub a { return Cyc::B::b() }\nsub c { return 1 }\n1;\n",
+		"Cyc/B.pm": "package Cyc::B;\nuse Cyc::A;\nsub b { return Cyc::A::c() }\nsub d { return Cyc::A::a() }\n1;\n",
+	})
+	src := "use Cyc::A;\nmy $x = Cyc::A::a();\nmy $y = Cyc::B::d();\n"
+	idx, _, _ := indexed(t, load.INC{Include: []string{lib}}, src)
+	got := infer.NodeIndexAnalysed(idx)
+	for _, path := range []string{filepath.Join(lib, "Cyc", "A.pm"), filepath.Join(lib, "Cyc", "B.pm")} {
+		n := 0
+		for _, p := range got {
+			if p == path {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("%s analysed %d times, want once: %v", path, n, got)
+		}
+	}
+}
+
+// TestNodeInferUndetectedExportAbsent: an import the loader cannot read is taken as absent: Opq's export list is
+// computed, so `frob()` is read as main's undeclared frob and has no type, though perl 5.42.0 imports it, and Opq's
+// own frob, called by its qualified name, is typed.
+func TestNodeInferUndetectedExportAbsent(t *testing.T) {
+	lib := writeFiles(t, t.TempDir(), map[string]string{
+		"Opq.pm": "package Opq;\nuse Exporter 'import';\nour @EXPORT = map { $_ } qw(frob);\nsub frob { return 2 }\n1;\n",
+	})
+	src := "use Opq;\nmy $x = frob();\nmy $y = Opq::frob();\n"
+	_, res, root := indexed(t, load.INC{Include: []string{lib}}, src)
+	if len(res.Loaded.Unread) == 0 {
+		t.Fatal("the loader reads Opq's computed export list; the test needs one it cannot")
+	}
+	if got := callType(t, res, root, src, "frob()"); got != ptypes.Unknown {
+		t.Errorf("frob() is %v, want no type", got)
+	}
+	if got := callType(t, res, root, src, "Opq::frob()"); got != ptypes.Int {
+		t.Errorf("Opq::frob() is %v, want Int", got)
+	}
+}
+
+// TestNodeInferTpmGovernsModuleParse: where a module has a `.tpm`, its signatures type the call, not the module's own
+// source: a File/Basename.pm on @INC whose basename returns an Int does not change basename's Str, imported or called
+// by its qualified name.
+func TestNodeInferTpmGovernsModuleParse(t *testing.T) {
+	lib := writeFiles(t, t.TempDir(), map[string]string{
+		"File/Basename.pm": "package File::Basename;\nsub basename { return 42 }\n1;\n",
+	})
+	src := "use File::Basename;\nmy $b = basename(\"x\");\nmy $c = File::Basename::basename(\"y\");\n"
+	_, res, root := indexed(t, load.INC{Include: []string{lib}}, src)
+	for _, text := range []string{"basename(\"x\")", "File::Basename::basename(\"y\")"} {
+		if got := callType(t, res, root, src, text); got != ptypes.Str {
+			t.Errorf("%s is %v, want Str", text, got)
+		}
+	}
+}
+
+// TestNodeProjectIndexFirstINCMatch: a module two @INC entries hold is read from the earlier, as perl 5.42.0's require
+// takes the first it finds.
+func TestNodeProjectIndexFirstINCMatch(t *testing.T) {
+	a := writeFiles(t, t.TempDir(), map[string]string{"Foo.pm": "package Foo;\nsub bar { return 1 }\n1;\n"})
+	b := writeFiles(t, t.TempDir(), map[string]string{"Foo.pm": "package Foo;\nsub bar { return \"s\" }\n1;\n"})
+	src := "use Foo;\nmy $x = Foo::bar();\n"
+	for _, tc := range []struct {
+		dirs []string
+		want ptypes.Type
+	}{
+		{[]string{a, b}, ptypes.Int},
+		{[]string{b, a}, ptypes.Str},
+	} {
+		_, res, root := indexed(t, load.INC{Include: tc.dirs}, src)
+		if got := callType(t, res, root, src, "Foo::bar()"); got != tc.want {
+			t.Errorf("@INC %v: Foo::bar() is %v, want %v", tc.dirs, got, tc.want)
+		}
+	}
+}
+
+// portCase is a source, a call in it, and the type the call has; ptypes.Unknown for none.
+type portCase struct {
+	src, call string
+	want      ptypes.Type
+}
+
+// checkPort runs each case through AnalyzeNode with no loader and no index, and checks the call's type and that
+// nothing is reported.
+func checkPort(t *testing.T, cases []portCase) {
+	t.Helper()
+	for _, tc := range cases {
+		res, root := analyzeNode(t, tc.src)
+		if got := typeText(t, res, root, tc.src, tc.call); got != tc.want {
+			t.Errorf("%q: %s is %v, want %v", tc.src, tc.call, got, tc.want)
+		}
+		if len(res.Diagnostics) != 0 {
+			t.Errorf("%q: diagnostics %+v, want none", tc.src, res.Diagnostics)
+		}
+	}
+}
+
+// TestNodeInferPortSubs: a sub's return type is the join of its returns and its last statement, a list returning its
+// last value, as perl 5.42.0 gives a list in scalar context; a last statement that is a return in each of its
+// readings (`return $o + 1` is also `return $o (+1)` to the chart) gives no value of its own; a return in an
+// anonymous sub is that sub's; a lexical sub
+// and `&name` are called like any other; and the body runs when called, so what it assigns is not kept where it is
+// written: perl 5.42.0 -w prints 2 for the last case's `$n + 1`.
+func TestNodeInferPortSubs(t *testing.T) {
+	checkPort(t, []portCase{
+		{"sub f { return 1 }\nmy $x = f();\n", "f()", ptypes.Int},
+		{"sub g { \"s\" }\nmy $y = g();\n", "g()", ptypes.Str},
+		{"sub r { return (\"a\", 2) }\nmy $v = r();\n", "r()", ptypes.Int},
+		{"sub u { if ($_[0]) { return 1 } return \"s\" }\nmy $w = u(1);\n", "u(1)", ptypes.Int | ptypes.Str},
+		{"sub k { my $c = sub { return \"s\" }; return 1 }\nmy $z = k();\n", "k()", ptypes.Int},
+		{"sub f { return 1 }\nmy $a = &f;\nmy $b = &f(1);\n", "&f(1)", ptypes.Int},
+		{"sub f { return 1 }\nmy $a = &f;\n", "&f", ptypes.Int},
+		{"use v5.36;\nmy sub m2 { return 2 }\nmy $q = m2();\n", "m2()", ptypes.Int},
+		{"use v5.36;\nsub add($x, $y) { $x + $y }\nmy $s = add(1, 2);\n", "add(1, 2)", ptypes.Num | ptypes.Inf},
+		{"my $c = sub { 1 };\nmy $r = $c->(3);\n", "$c->(3)", ptypes.Unknown},
+		{"my $o = 1;\nsub e { return $o + 1 }\nmy $j = e();\n", "e()", ptypes.Num | ptypes.Inf},
+	})
+	src := "my $n = 1;\nsub s1 { $n = \"x\"; return 1 }\nmy $t = $n + 1;\n"
+	if got := coercions(t, src); len(got) != 0 {
+		t.Errorf("%q: %+v, want nothing reported", src, got)
+	}
+}
+
+// TestNodeInferPortPackages: a sub is its package's, the package a `package` statement puts in force to the end of
+// its block or a package block within it, so an unqualified call in main does not reach it. perl 5.42.0 prints 1 for
+// `Bar::g()` and dies "Undefined subroutine &main::g" for `g()`.
+func TestNodeInferPortPackages(t *testing.T) {
+	checkPort(t, []portCase{
+		{"package Foo;\nsub f { return 1 }\npackage main;\nmy $a = Foo::f();\n", "Foo::f()", ptypes.Int},
+		{"package Foo;\nsub f { return 1 }\npackage main;\nmy $b = f();\n", "f()", ptypes.Unknown},
+		{"package Foo;\nsub f { return 1 }\nmy $b = f();\n", "f()", ptypes.Int},
+		{"{ package Bar; sub g { return 1 } }\nmy $c = g();\n", "g()", ptypes.Unknown},
+		{"{ package Bar; sub g { return 1 } }\nmy $d = Bar::g();\n", "Bar::g()", ptypes.Int},
+		{"package Baz { sub h { return \"s\" } }\nmy $e = Baz::h();\n", "Baz::h()", ptypes.Str},
+		{"package Baz { sub h { return \"s\" } }\nmy $f = h();\n", "h()", ptypes.Unknown},
+	})
+}
+
+// TestNodeInferPortMethods: `Class->new` and `new Class` are blessed references, and a method of a class this file
+// defines is typed as its sub, named by the class or through a variable holding one of its objects; a method named by
+// a variable is not typed. A class's field is a variable its methods read, and `$self` an object: perl 5.42.0 prints 1
+// for the last case.
+func TestNodeInferPortMethods(t *testing.T) {
+	foo := "package Foo;\nsub new { return bless {}, shift }\nsub name { return \"n\" }\npackage main;\n"
+	checkPort(t, []portCase{
+		{foo + "my $o = Foo->new;\n", "Foo->new", ptypes.BlessedRef},
+		{foo + "my $o = new Foo;\n", "new Foo", ptypes.BlessedRef},
+		{foo + "my $o = Foo->new;\nmy $n = $o->name;\n", "$o->name", ptypes.Str},
+		{foo + "my $m = Foo->name;\n", "Foo->name", ptypes.Str},
+		{foo + "my $o = Foo->new;\nmy $meth = \"name\";\nmy $d = $o->$meth;\n", "$o->$meth", ptypes.Unknown},
+		{"use v5.40;\nuse experimental 'class';\nclass Pt { field $x = 1; method get { return $x } }\nmy $p = Pt->new;\nmy $v = $p->get;\n",
+			"$p->get", ptypes.Scalar},
+	})
+}
+
+// TestNodeInferPortTrailingIf: a sub whose last statement is an if with an else returns what each branch's last
+// statement gives, an elsif chain too; one with no else falls off with its condition's value, which is not known.
+// perl 5.42.0 -w prints 1,s,2.5,s,s,1 for f(1), f(0), g(0,1), g(0,0), k(0), k(1), and h(0) is 0, the condition.
+func TestNodeInferPortTrailingIf(t *testing.T) {
+	checkPort(t, []portCase{
+		{"sub f { if ($_[0]) { 1 } else { \"s\" } }\nmy $x = f(1);\n", "f(1)", ptypes.Join(ptypes.Int, ptypes.Str)},
+		{"sub g { if ($_[0]) { 1 } elsif ($_[1]) { 2.5 } else { \"s\" } }\nmy $x = g(0, 1);\n", "g(0, 1)",
+			ptypes.Join(ptypes.Join(ptypes.Int, ptypes.Num), ptypes.Str)},
+		{"sub h { if ($_[0]) { 1 } }\nmy $x = h(0);\n", "h(0)", ptypes.Unknown},
+		{"sub k { if ($_[0]) { return 1 } else { \"s\" } }\nmy $x = k(0);\n", "k(0)", ptypes.Join(ptypes.Int, ptypes.Str)},
+		{"sub u { unless ($_[0]) { 1 } else { \"s\" } }\nmy $x = u(0);\n", "u(0)", ptypes.Join(ptypes.Int, ptypes.Str)},
+	})
+}
+
+// TestNodeInferPortBlockReturns: a return in an eval block or a sort block returns from that block, not the sub around
+// it; one in a map block returns from the sub. perl 5.42.0 -w prints 2 for `f() + 1` silently, ARRAY for `ref g()`
+// and "early" for h.
+func TestNodeInferPortBlockReturns(t *testing.T) {
+	checkPort(t, []portCase{
+		{"sub f { my $x = eval { return undef }; return 1 }\nmy $z = f() + 1;\n", "f()", ptypes.Int},
+		{"sub g { my @s = sort { return 0 } 3, 1; return [] }\nmy $y = g();\n", "g()", ptypes.ArrayRef},
+		{"sub h { my @m = map { return [] } 1; return 1 }\nmy $w = h();\n", "h()", ptypes.Join(ptypes.ArrayRef, ptypes.Int)},
+	})
+}
+
+// TestNodeInferPortWidenWritten: a sub reads a variable from around it at the value it has when called, which any
+// assignment to it in the file may have set, so the sub reads it at its sigil's type; and after a sub, or an anonymous
+// sub, that writes it, the variable holds what it held or what the sub wrote. perl 5.42.0 -w prints 1, 6 and 6 for
+// the first three silently, and warns "Use of uninitialized value $p in string eq" for the last, where nothing but the
+// declaration assigns $p.
+func TestNodeInferPortWidenWritten(t *testing.T) {
+	checkPort(t, []portCase{
+		{"my $p = undef;\nsub r { $p eq \"n\" }\nsub w { $p = \"n\" }\nw();\nmy $b = r();\n", "w()", ptypes.Str},
+		{"my $p = undef;\nsub w { $p = 5 }\nw();\nmy $q = $p + 1;\n", "w()", ptypes.Int},
+		{"my $p = undef;\nmy $f = sub { $p = 5 };\n$f->();\nmy $q = $p + 1;\n", "$f->()", ptypes.Unknown},
+	})
+	src := "my $p = undef;\nsub r { $p eq \"n\" }\nmy $b = r();\n"
+	if got := coercions(t, src); len(got) != 1 {
+		t.Errorf("%q: %+v, want the Undef in eq reported", src, got)
+	}
+}
+
+// TestNodeInferPortSubLocals: a variable a sub's body declares keeps the type the body gives it; only what the body
+// does to variables around it is not kept where the sub is written. perl 5.42.0 -MO=Deparse keeps `my $x = 1` and
+// `$x + 1` as written; the symbols are what testdata/lowered's decl/sub_named and calls/param_usage goldens hold.
+func TestNodeInferPortSubLocals(t *testing.T) {
+	for _, tc := range []struct {
+		src, name string
+		want      ptypes.Type
+	}{
+		{"sub greet { my $x = 1; }\n", "$x", ptypes.Int},
+		{"sub calc { my $x = shift; my $result = $x + 1; }\n", "$result", ptypes.Num | ptypes.Inf},
+		{"my $f = sub { my $inner = 1; };\n", "$inner", ptypes.Int},
+	} {
+		res, _ := analyzeNode(t, tc.src)
+		got := ptypes.Unknown
+		for _, s := range res.Symbols.AllSymbols() {
+			if s.Name == tc.name {
+				got = s.Type
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%q: %s is %v, want %v", tc.src, tc.name, got, tc.want)
+		}
+	}
+}
+
+// TestNodeInferPortForwardDecl: `sub f;` declares a sub and defines none, so it puts no symbol, as decl/sub_named's
+// golden holds; perl 5.42.0 prints "" for `sub forward; print defined &forward`.
+func TestNodeInferPortForwardDecl(t *testing.T) {
+	res, _ := analyzeNode(t, "sub forward;\nsub answer { 42 }\n")
+	for _, s := range res.Symbols.AllSymbols() {
+		if s.Name == "main::forward" {
+			t.Errorf("sub forward; put %+v", s)
+		}
+	}
+}
+
+// TestNodeInferPortParamTypes: a named sub's parameters -- its signature's scalars, else what `my (...) = @_` unpacks
+// as its first statement, else the `my $v = shift` statements it opens with, else $_[0] where it reads that -- are
+// typed by what the operators and builtins they are handed expect of them, every constraint intersected; a parameter
+// nothing constrains is Unknown, and a sub none of whose parameters is constrained records none.
+func TestNodeInferPortParamTypes(t *testing.T) {
+	for _, tc := range []struct {
+		src, sub string
+		names    []string
+		want     []ptypes.Type
+	}{
+		{"sub calc { my $x = shift; my $result = $x + 1; }\n", "calc", []string{"$x"}, []ptypes.Type{ptypes.Num}},
+		{"sub cat { my ($x, $y) = @_; $x . $y }\n", "cat", []string{"$x", "$y"}, []ptypes.Type{ptypes.Str, ptypes.Str}},
+		{"use v5.36;\nsub mul($x, $y) { $x * $y }\n", "mul", []string{"$x", "$y"}, []ptypes.Type{ptypes.Num, ptypes.Num}},
+		{"sub size { length($_[0]) }\n", "size", []string{"$_[0]"}, []ptypes.Type{ptypes.Undef | ptypes.Str}},
+		{"sub two { my $a1 = shift; my $b1 = shift; $b1 + 1 }\n", "two", []string{"$a1", "$b1"}, []ptypes.Type{ptypes.Unknown, ptypes.Num}},
+		{"sub passthrough { my $x = shift; return $x; }\n", "passthrough", nil, nil},
+	} {
+		res, _ := analyzeNode(t, tc.src)
+		sym, ok := res.Symbols.Lookup("main::" + tc.sub)
+		if !ok {
+			t.Fatalf("%q: no main::%s", tc.src, tc.sub)
+		}
+		if !slices.Equal(sym.ParamNames, tc.names) || !slices.Equal(sym.ParamTypes, tc.want) {
+			t.Errorf("%q: params %v %v, want %v %v", tc.src, sym.ParamNames, sym.ParamTypes, tc.names, tc.want)
+		}
+	}
+}
+
+// TestNodeInferPortQualifiedMethod: a method name written qualified, `Foo->Bar::baz()`, names the sub it calls
+// whatever the invocant's class, known or not: perl 5.42.0 prints 1 for both below.
+func TestNodeInferPortQualifiedMethod(t *testing.T) {
+	checkPort(t, []portCase{
+		{"package Bar;\nsub baz { 1 }\npackage Foo;\nsub new { bless {}, shift }\npackage main;\nmy $x = Foo->Bar::baz();\n",
+			"Foo->Bar::baz()", ptypes.Int},
+		{"package Bar;\nsub baz { 1 }\npackage main;\nmy $o = bless {}, \"Q\";\nmy $y = $o->Bar::baz();\n", "$o->Bar::baz()", ptypes.Int},
+	})
+}
+
+// TestNodeInferFailureUndef: a builtin's Undef that CORE.tpm writes Maybe[T], one it gives only when it fails, is not
+// held against its result in an operand: perl 5.42.0 -w prints "1>" for both of the first two silently. prototype's
+// undef is normal use, and perl warns "Use of uninitialized value in concatenation" on the last.
+func TestNodeInferFailureUndef(t *testing.T) {
+	for _, tc := range []struct {
+		src  string
+		want int
+	}{
+		{"my $s = fileno(STDOUT) . \">\";\n", 0},
+		{"my $s = scalar(fileno(STDOUT)) . \">\";\n", 0},
+		{"my $p = prototype(sub {}) . \"x\";\n", 1},
+	} {
+		if got := coercions(t, tc.src); len(got) != tc.want {
+			t.Errorf("%q: %+v, want %d reported", tc.src, got, tc.want)
+		}
+	}
+}
+
+// diagCase is a source and the messages of what it reports, in order; none for a source perl is silent on.
+type diagCase struct {
+	src  string
+	want []string
+}
+
+// messages is the code and message of each diagnostic, as goldenReport prints them.
+func messages(ds []infer.Diagnostic) []string {
+	var out []string
+	for _, d := range ds {
+		out = append(out, d.Code+" "+d.Message)
+	}
+	return out
+}
+
+// checkDiags runs each case through the index on an empty @INC, so a module is one a declaration file types, with
+// opts, and checks what it reports.
+func checkDiags(t *testing.T, opts infer.Options, cases []diagCase) {
+	t.Helper()
+	for _, tc := range cases {
+		path := filepath.Join(writeFiles(t, t.TempDir(), map[string]string{"main.pl": tc.src}), "main.pl")
+		idx := infer.NewNodeProjectIndex(load.INC{})
+		idx.Options = opts
+		res, err := idx.AnalyzeFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := messages(res.Diagnostics); !slices.Equal(got, tc.want) {
+			t.Errorf("%q: reports %q, want %q", tc.src, got, tc.want)
+		}
+	}
+}
+
+// TestNodeInferPortArgChecks: a builtin's arguments are checked against CORE.tpm's slots, and a call with fewer than
+// any candidate takes is reported. perl 5.42.0 refuses `keys("x")`, `push $x, 1`, `join()` and `substr("a")` at
+// compile time, as it refuses `exists(%h)` ("not a HASH or ARRAY element") and `defined(@a)` ("Can't use
+// 'defined(@array)'"), and -w warns "Use of uninitialized value in die" on `die undef` and "length() used on @a" on both
+// length calls. It is silent on the rest: an array in rand's `$` slot is its count, print takes an array's elements,
+// open takes a string naming the handle, and fileno's Undef is only a closed handle's.
+func TestNodeInferPortArgChecks(t *testing.T) {
+	checkDiags(t, infer.Options{}, []diagCase{
+		{"my $k = keys(\"x\");\n", []string{"type-mismatch call to keys: argument 1 expects Array|Hash, got Str"}},
+		{"my $x = 1;\npush $x, 1;\n", []string{"type-mismatch call to push: argument 1 expects Array, got Int"}},
+		{"eval { die undef };\n", []string{"type-mismatch call to die: argument 1 expects Boolean|Str|DualVar|Ref, got Undef"}},
+		{"my @a = (1, 2);\nmy $l = length(@a);\n", []string{"type-mismatch call to length: argument 1 expects Undef|Str, got Array"}},
+		{"my @a = (1, 2);\nmy $l = length(1 ? @a : \"x\");\n", []string{"type-mismatch call to length: argument 1 expects Undef|Str, got Str|Array"}},
+		{"my %h = (a => 1);\nmy $e = exists(%h);\n", []string{"type-mismatch call to exists: argument 1 expects Scalar, got Hash"}},
+		{"my @a = (1, 2);\nmy $d = defined(@a);\n", []string{"type-mismatch call to defined: argument 1 expects Scalar, got Array"}},
+		{"my $j = join();\n", []string{"arity-mismatch call to join: expected at least 1 argument(s), got 0"}},
+		{"my $s = substr(\"a\");\n", []string{"arity-mismatch call to substr: expected at least 2 argument(s), got 1"}},
+		{"my @a = (1);\nmy $n = int(rand(@a));\n", nil},
+		{"my @a = (1);\nprint @a;\n", nil},
+		{"my $f = \"F\";\nopen($f, '<', 'x');\n", nil},
+		{"my $s = length(fileno(STDOUT));\n", nil},
+	})
+}
+
+// TestNodeInferPortDeclaredCalls: a call to a sub a declaration file types selects its candidate by the arguments, and
+// one no candidate takes is reported; an array argument flattens, so the call has at least its other arguments. perl
+// 5.42.0 dies "Usage: POSIX::floor(x)" on `floor(1, 2)` and `floor(1, 2, @a)`, warns "isn't numeric" on
+// `floor("abc")`, and prints 1 for `floor(@a)`. blessed's Undef is possible, not certain, so it is reported only
+// under WarnPossibleUndef: perl prints "c" for `lc($b)` of a blessed reference, and -w warns "Use of uninitialized
+// value $u in lc" when blessed gives undef. length's slot takes Undef, so it is not the probe here.
+func TestNodeInferPortDeclaredCalls(t *testing.T) {
+	floor := "use POSIX qw(floor);\nmy @a = (1);\n"
+	blessed := "use Scalar::Util qw(blessed);\nmy $b = blessed(bless {}, \"C\");\nmy $l = lc($b);\n"
+	checkDiags(t, infer.Options{}, []diagCase{
+		{floor + "my $f = floor(1, 2);\n", []string{"arity-mismatch call to floor: no declared candidate takes 2 argument(s)"}},
+		{floor + "my $f = floor(1, 2, @a);\n", []string{"arity-mismatch call to floor: no declared candidate takes at least 2 argument(s)"}},
+		{floor + "my $f = floor(@a);\n", nil},
+		{floor + "my $f = floor(\"abc\");\n", []string{"coercion-mismatch call to floor: argument 1 expects Num, got Str"}},
+		{blessed, nil},
+	})
+	checkDiags(t, infer.Options{WarnPossibleUndef: true}, []diagCase{
+		{blessed, []string{"type-mismatch call to lc: argument 1 expects Str, got Undef|Str"}},
+	})
+}

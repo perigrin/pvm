@@ -140,7 +140,9 @@ func TestCoreTypesMatchMeasuredSignatures(t *testing.T) {
 		"shift":   {0, []types.Type{types.Array}, types.Scalar},
 		"unshift": {1, []types.Type{types.Array, types.List}, types.Int},
 		"splice":  {1, []types.Type{types.Array, types.Int, types.Int, types.List}, types.List},
-		"length":  {0, []types.Type{types.Str}, types.Int},
+		// length's slot is Maybe[Str]: perl 5.42.0 -w is silent on
+		// `length(undef)`, which returns undef.
+		"length":  {0, []types.Type{types.Undef | types.Str}, types.Int},
 		"chr":     {0, []types.Type{types.Int}, types.Str},
 		"ord":     {0, []types.Type{types.Str}, types.Int},
 		"join":    {1, []types.Type{types.Str, types.List}, types.Str},
