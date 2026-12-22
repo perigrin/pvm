@@ -311,7 +311,17 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 			w.ctx[a.ID()] = types.ScalarCtx
 		}
 	}
-	w.children(n, r)
+	if base := strings.TrimPrefix(name, "CORE::"); base == "eval" || base == "sort" {
+		// A return in an eval or sort block returns from the block, not the sub around it: perl 5.42.0 -w is
+		// silent on `sub f { my $x = eval { return undef }; return 1 } f() + 1`. A map or grep block's returns
+		// from the sub.
+		saved := w.returns
+		w.returns = nil
+		w.children(n, r)
+		w.returns = saved
+	} else {
+		w.children(n, r)
+	}
 	if strings.TrimPrefix(name, "CORE::") == "return" {
 		w.returned(args)
 	}

@@ -328,3 +328,14 @@ func TestNodeInferPortTrailingIf(t *testing.T) {
 		{"sub u { unless ($_[0]) { 1 } else { \"s\" } }\nmy $x = u(0);\n", "u(0)", ptypes.Join(ptypes.Int, ptypes.Str)},
 	})
 }
+
+// TestNodeInferPortBlockReturns: a return in an eval block or a sort block returns from that block, not the sub around
+// it; one in a map block returns from the sub. perl 5.42.0 -w prints 2 for `f() + 1` silently, ARRAY for `ref g()`
+// and "early" for h.
+func TestNodeInferPortBlockReturns(t *testing.T) {
+	checkPort(t, []portCase{
+		{"sub f { my $x = eval { return undef }; return 1 }\nmy $z = f() + 1;\n", "f()", ptypes.Int},
+		{"sub g { my @s = sort { return 0 } 3, 1; return [] }\nmy $y = g();\n", "g()", ptypes.ArrayRef},
+		{"sub h { my @m = map { return [] } 1; return 1 }\nmy $w = h();\n", "h()", ptypes.Join(ptypes.ArrayRef, ptypes.Int)},
+	})
+}
