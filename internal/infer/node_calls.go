@@ -425,11 +425,15 @@ func (w *nodeWalk[N]) call(n N, r int) types.Type {
 	if !ok {
 		return types.Unknown
 	}
-	return w.calleeReturns(c, n, args)
+	if len(c.sigs) > 0 {
+		return w.declaredCall(name, c.proto, c.sigs, n, args)
+	}
+	return c.ret
 }
 
-// calleeReturns is the type of the call n of c with args: the return of the candidate its arguments' types, shapes
-// and context select from c's signatures, else what c's analysis inferred.
+// calleeReturns is the type of the method call n of c with args: the return of the candidate its arguments' types,
+// shapes and context select from c's signatures, else what c's analysis inferred. A method's arguments are not
+// checked: its candidates are matched against them without its invocant.
 func (w *nodeWalk[N]) calleeReturns(c callee, n N, args []N) types.Type {
 	if len(c.sigs) == 0 {
 		return c.ret
@@ -470,7 +474,7 @@ func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 		}
 		if d, ok := w.imported(name, pos); ok {
 			if len(d.Signatures) > 0 {
-				return callee{sigs: d.Signatures}, true
+				return callee{sigs: d.Signatures, proto: d.Prototype}, true
 			}
 			return w.opts.Index.sub(d.Module, qualify(name, d.Module))
 		}
@@ -484,7 +488,7 @@ func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 		for _, d := range w.opts.Loaded.Defined {
 			if d.Name == q && d.Pos <= pos {
 				if len(d.Signatures) > 0 {
-					return callee{sigs: d.Signatures}, true
+					return callee{sigs: d.Signatures, proto: d.Prototype}, true
 				}
 				module = d.Module
 			}

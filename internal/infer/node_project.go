@@ -19,7 +19,9 @@ import (
 // module is loaded through the chart's loader on that @INC, parsed under the scope the loader gives, and analysed once.
 // It is not for concurrent use.
 type NodeProjectIndex struct {
-	inc load.INC
+	// Options is what every file is analysed with; the index sets Loaded and Index itself.
+	Options Options
+	inc     load.INC
 	// modules is each module asked for, by name; files each file analysed, or being analysed, by path.
 	modules map[string]*nodeModule
 	files   map[string]*NodeFileAnalysis
@@ -74,7 +76,9 @@ func (idx *NodeProjectIndex) AnalyzeFile(path string) (*NodeFileAnalysis, error)
 	a := &NodeFileAnalysis{NodeAnalysis: &NodeAnalysis{Symbols: NewSymbolTable()}, SPPF: s, Loaded: loaded}
 	idx.files[path] = a
 	idx.analysed = append(idx.analysed, path)
-	res, err := AnalyzeNode(s.Root(), src, Options{Loaded: loaded, Index: idx})
+	opts := idx.Options
+	opts.Loaded, opts.Index = loaded, idx
+	res, err := AnalyzeNode(s.Root(), src, opts)
 	if err != nil {
 		delete(idx.files, path)
 		return nil, err
@@ -132,8 +136,9 @@ func (idx *NodeProjectIndex) locate(name string) (string, bool) {
 
 // callee is what types a call: the candidates a .tpm declares, or the return type an analysis inferred.
 type callee struct {
-	sigs []types.Signature
-	ret  types.Type
+	sigs  []types.Signature
+	proto string
+	ret   types.Type
 }
 
 // sub is the sub sub, by its qualified name, as module declares it: from its .tpm's signatures where it has one,

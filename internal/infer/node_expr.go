@@ -306,9 +306,11 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 		}
 	}
 	sigs := w.core.builtin(name)
+	// A `$` slot leaves its argument's context unknown, so an aggregate there reaches checkArg as itself, a ternary's
+	// arm too: perl 5.42.0 -w warns "length() used on @a" on `length(1 ? @a : "x")`. A slurpy slot is list context.
 	for i, a := range args {
-		if len(sigs) > 0 && builtinArgType(sigs, i) != types.List {
-			w.ctx[a.ID()] = types.ScalarCtx
+		if slotContext(sigs, i) == types.ListCtx {
+			w.ctx[a.ID()] = types.ListCtx
 		}
 	}
 	if base := strings.TrimPrefix(name, "CORE::"); base == "eval" || base == "sort" {
@@ -330,6 +332,9 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	}
 	if len(sigs) == 0 {
 		return types.Unknown
+	}
+	if base := strings.TrimPrefix(name, "CORE::"); base != "return" {
+		w.checkBuiltin(base, sigs, n, args)
 	}
 	if len(args) == 1 {
 		if base := strings.TrimPrefix(name, "CORE::"); base == "pop" || base == "shift" {
@@ -435,6 +440,7 @@ func (w *nodeWalk[N]) narrow(sigil, name string, init N, t types.Type) types.Typ
 	if sigil == "$" {
 		u, _ := w.unwrap(init)
 		w.st.UpdateClassType(full, w.class[u.ID()])
+		w.st.UpdatePossibleUndef(full, w.markedPossibleUndef(init))
 	}
 	return t
 }

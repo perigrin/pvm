@@ -333,18 +333,7 @@ func (a *analysis) ternaryPossibleUndef(n *lower.Ternary) bool {
 // polymorphicMasks comment) -- treating them as members would turn
 // `abs("abc")` silent, since Str's own Int bit trivially fits Num.
 func (a *analysis) possibleMismatch(actual, expected types.Type) bool {
-	if a.opts.WarnPossibleMismatch || actual == types.Unknown || expected == types.Unknown {
-		return false
-	}
-	for bit := types.Type(1); bit != 0; bit <<= 1 {
-		if bit == types.None || types.IsSubtype(bit, types.Str) {
-			continue
-		}
-		if actual&bit != 0 && a.argSatisfies(bit, expected) {
-			return true
-		}
-	}
-	return false
+	return a.opts.possibleMismatch(actual, expected)
 }
 
 // excusesMismatch composes the possible-undef rule, lossyCoercion and
@@ -387,58 +376,6 @@ func (a *analysis) excusesMismatch(n lower.Node, actual, expected types.Type) bo
 func (a *analysis) forcedUndef(n lower.Node, actual, expected types.Type) bool {
 	return a.opts.WarnPossibleUndef && expected != types.Unknown && expected&types.Undef == 0 &&
 		actual&types.Undef != 0 && a.markedPossibleUndef(n)
-}
-
-// flattenedSelect is types.Select for a call in context ctx with at least
-// least arguments, an array or a hash among them holding the rest: the
-// join of what each count the call may have selects, its arguments' types
-// unknown, since a flattened list moves those after it. It fails only when
-// no count does. A slurpy takes any count past its parameters, so one past
-// the longest, or least if it is more, stands for them all.
-func flattenedSelect(sigs []types.Signature, least int, ctx types.Context) types.Selection {
-	joined, taken := types.Unknown, false
-	for count := least; count <= flattenedMost(sigs, least); count++ {
-		if sel := types.Select(sigs, make([]types.Type, count), ctx); sel.Outcome != types.Failed {
-			joined, taken = types.Join(joined, sel.Returns), true
-		}
-	}
-	if !taken {
-		return types.Selection{Outcome: types.Failed, Candidate: -1}
-	}
-	return types.Selection{Outcome: types.Undecided, Candidate: -1, Returns: joined}
-}
-
-// flattenedMost is the largest count flattenedSelect tries for a call
-// with at least least arguments: one past the longest candidate, which
-// stands for every count a slurpy takes, or least if it is more.
-func flattenedMost(sigs []types.Signature, least int) int {
-	most := 0
-	for _, s := range sigs {
-		most = max(most, len(s.Params))
-	}
-	return max(least, most+1)
-}
-
-// placedCandidate is the one candidate a call with at least least
-// arguments selects at every count flattenedSelect tries, its leading
-// arguments of the types placed and the rest unknown; false when no
-// count selects one, or two counts select different ones, or a count
-// cannot decide.
-func placedCandidate(sigs []types.Signature, placed []types.Type, least int, ctx types.Context) (int, bool) {
-	chosen := -1
-	for count := least; count <= flattenedMost(sigs, least); count++ {
-		args := make([]types.Type, count)
-		copy(args, placed)
-		sel := types.Select(sigs, args, ctx)
-		switch {
-		case sel.Outcome == types.Failed:
-		case sel.Outcome == types.Undecided || chosen >= 0 && chosen != sel.Candidate:
-			return -1, false
-		default:
-			chosen = sel.Candidate
-		}
-	}
-	return chosen, chosen >= 0
 }
 
 // openedVar is the scalar variable an open opens a handle in, its first
@@ -501,33 +438,6 @@ func (a *analysis) args(args []lower.Node, sigs []types.Signature) {
 	}
 }
 
-// slotContext is the context the i-th argument of a builtin whose CORE.tpm
-// candidates are sigs is evaluated in: list context when every candidate
-// takes it into a slurpy, UnknownCtx otherwise.
-//
-// A `$` slot is left UnknownCtx, not scalar context, so an aggregate in
-// one reaches checkArg as it is, which counts it as counted says or
-// reports it where perl does, a ternary's arm included: perl 5.42 -w,
-// `length(1 ? @a : "x")` warns "length() used on @a (did you mean
-// "scalar(@a)"?)".
-func slotContext(sigs []types.Signature, i int) types.Context {
-	ctx := types.UnknownCtx
-	for _, s := range sigs {
-		if len(s.Params) == 0 {
-			continue
-		}
-		p := s.Params[min(i, len(s.Params)-1)]
-		if i >= len(s.Params) && !p.Slurpy() {
-			continue
-		}
-		if !p.Slurpy() {
-			return types.UnknownCtx
-		}
-		ctx = types.ListCtx
-	}
-	return ctx
-}
-
 // userCall types a call to a sub that is not a builtin: a fully-qualified
 // name the project index resolves, else a sub of this file whose return
 // type is already inferred. A sub declared after the call has none yet.
@@ -576,7 +486,7 @@ func (a *analysis) checkArg(name string, i int, arg lower.Node, expected types.T
 			if a.argSatisfies(actual, expected) {
 				return
 			}
-		} else if a.argSatisfies(scalarValue(arg, actual), expected) || a.argSatisfies(counted(name, actual), expected) {
+		} else if a.argSatisfies(scalarValue(arg, actual), expected) || a.argSatisfies(counted(aggregateRefused[name], actual), expected) {
 			return
 		}
 		if a.silenced(actual, expected) || a.excusesMismatch(arg, actual, expected) {
@@ -598,8 +508,7 @@ func (a *analysis) checkArg(name string, i int, arg lower.Node, expected types.T
 // a slot expecting expected: as it is, as a handle, or as finite and
 // numified judge it. An Unknown one is not checked unless Strict.
 func (a *analysis) argSatisfies(actual, expected types.Type) bool {
-	return a.opts.skipUnknownOperand(actual) || a.opts.satisfies(actual, expected) || a.opts.handleSatisfies(actual, expected) ||
-		a.opts.satisfies(numified(finite(actual), expected), expected)
+	return a.opts.argSatisfies(actual, expected)
 }
 
 // succeeded is actual, the type of n, as a slot judges it when n is a call
@@ -637,25 +546,6 @@ func (a *analysis) succeeded(n lower.Node, actual types.Type) types.Type {
 		return actual
 	}
 	return actual &^ types.Undef
-}
-
-// failureUndef are the builtins CORE.tpm types with an Undef they return
-// only when they fail: a closed handle's fileno, a failed read or open.
-// Those that return undef in normal use are not among them: perl 5.42 -w
-// warns "Use of uninitialized value in concatenation" on `getc(STDIN) .
-// "x"` at end of file and on `each(%h) . "y"` for an empty %h, and
-// getlogin, wantarray and sort give undef without any failure.
-var failureUndef = map[string]bool{
-	"accept": true, "alarm": true, "bind": true, "binmode": true, "closedir": true,
-	"connect": true, "dbmopen": true, "fcntl": true, "fileno": true, "fork": true,
-	"getpeername": true, "getsockname": true, "getsockopt": true, "gmtime": true,
-	"ioctl": true, "listen": true, "localtime": true, "msgctl": true, "msgget": true,
-	"open": true, "opendir": true, "pipe": true, "print": true, "printf": true,
-	"prototype": true, "read": true, "readlink": true, "readpipe": true, "recv": true,
-	"rewinddir": true, "say": true, "seekdir": true, "semctl": true, "semget": true,
-	"setsockopt": true, "shmctl": true, "shmget": true, "shutdown": true,
-	"socket": true, "socketpair": true, "sysopen": true, "sysread": true,
-	"sysseek": true, "syswrite": true, "telldir": true, "truncate": true,
 }
 
 // returnsBuiltinResult reports whether every value sub returns, by an
@@ -729,28 +619,6 @@ func scalarValue(arg lower.Node, actual types.Type) types.Type {
 	return actual
 }
 
-// aggregateRefused are the builtins perl refuses or warns on an array or
-// a hash in their `$` slot, measured on 5.42.0 with -c over every builtin
-// CORE.tpm gives a `$` slot: `defined(@a)` is "Can't use
-// 'defined(@array)'", `exists(@a)` and `delete(@a)` are "not a HASH or
-// ARRAY element", and `length(@a)` warns "length() used on @a".
-var aggregateRefused = map[string]bool{"defined": true, "exists": true, "delete": true, "length": true}
-
-// counted is actual, the type of an argument in a `$` slot of the builtin
-// name, as perl evaluates it there: in scalar context, where an array or a
-// hash is its count. perl 5.42 -w is silent on `int(rand(@m))` and `my
-// @e; srand(@e)`, "0 but true". An aggregate perl refuses there, as
-// aggregateRefused says, keeps its type. Elsewhere actual is returned as
-// it is.
-func counted(name string, actual types.Type) types.Type {
-	if (actual == types.Array || actual == types.Hash) && !aggregateRefused[name] {
-		if narrowed, ok := types.NarrowByContext(actual, types.ScalarCtx); ok {
-			return narrowed
-		}
-	}
-	return actual
-}
-
 // flattened is what an argument of type actual hands a slurpy slot: an
 // array or a hash flattens into its elements, so the slot checks those --
 // the recorded element type, else any Scalar -- and a hash's keys, which
@@ -770,20 +638,6 @@ func (a *analysis) flattened(arg lower.Node, actual types.Type) types.Type {
 		elem |= types.Str
 	}
 	return actual&^(types.Array|types.Hash|types.Void) | elem
-}
-
-// handleSatisfies reports whether actual may be the handle a filehandle
-// slot -- one whose expected type holds Glob -- takes. A handle is a Glob,
-// a GlobRef (`open my $fh` gives one), or an IO handle object such as an
-// IO::File, and a Scalar may hold either of the last two. perl 5.42 -w is
-// silent on a lexical handle and an IO::File in seek, read, stat and
-// close. A value that cannot be a handle, a HashRef or an Int, is not one.
-func (o Options) handleSatisfies(actual, expected types.Type) bool {
-	if expected&types.Glob == 0 {
-		return false
-	}
-	handle := expected | types.FileHandle | types.BlessedRef
-	return o.satisfies(actual, handle) || o.satisfies(actual, handle&types.Scalar)
 }
 
 // argVarName is the sigil and name of an argument that is a scalar, array
@@ -1116,3 +970,30 @@ func (a *analysis) recordParamTypes(d *lower.Decl) {
 		}
 	}
 }
+
+// failureUndef are the builtins CORE.tpm types Maybe[T], with an Undef they
+// return only when they fail; the new walk reads that from tpm.CORE: a closed handle's fileno, a failed read or open.
+// Those that return undef in normal use are not among them: perl 5.42 -w
+// warns "Use of uninitialized value in concatenation" on `getc(STDIN) .
+// "x"` at end of file and on `each(%h) . "y"` for an empty %h, and
+// getlogin, wantarray and sort give undef without any failure.
+var failureUndef = map[string]bool{
+	"accept": true, "alarm": true, "bind": true, "binmode": true, "closedir": true,
+	"connect": true, "dbmopen": true, "fcntl": true, "fileno": true, "fork": true,
+	"getpeername": true, "getsockname": true, "getsockopt": true, "gmtime": true,
+	"ioctl": true, "listen": true, "localtime": true, "msgctl": true, "msgget": true,
+	"open": true, "opendir": true, "pipe": true, "print": true, "printf": true,
+	"prototype": true, "read": true, "readlink": true, "readpipe": true, "recv": true,
+	"rewinddir": true, "say": true, "seekdir": true, "semctl": true, "semget": true,
+	"setsockopt": true, "shmctl": true, "shmget": true, "shutdown": true,
+	"socket": true, "socketpair": true, "sysopen": true, "sysread": true,
+	"sysseek": true, "syswrite": true, "telldir": true, "truncate": true,
+}
+
+// aggregateRefused are the builtins perl refuses or warns on an array or
+// a hash in their `$` slot, measured on 5.42.0 with -c over every builtin
+// CORE.tpm gives a `$` slot: `defined(@a)` is "Can't use
+// 'defined(@array)'", `exists(@a)` and `delete(@a)` are "not a HASH or
+// ARRAY element", and `length(@a)` warns "length() used on @a".
+// The new walk reads defined's, exists's and delete's from tpm.CORE's Uncounted.
+var aggregateRefused = map[string]bool{"defined": true, "exists": true, "delete": true, "length": true}

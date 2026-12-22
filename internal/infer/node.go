@@ -37,14 +37,15 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 		return nil, err
 	}
 	w := &nodeWalk[N]{
-		src:   src,
-		opts:  opts,
-		core:  core,
-		st:    NewSymbolTable(),
-		ctx:   map[cst.ID]types.Context{},
-		said:  map[Diagnostic]bool{},
-		pkg:   "main",
-		class: map[cst.ID]string{},
+		src:           src,
+		opts:          opts,
+		core:          core,
+		st:            NewSymbolTable(),
+		ctx:           map[cst.ID]types.Context{},
+		said:          map[Diagnostic]bool{},
+		pkg:           "main",
+		class:         map[cst.ID]string{},
+		possibleUndef: map[cst.ID]bool{},
 		res: &NodeAnalysis{
 			Types:       map[cst.ID]types.Type{},
 			Readings:    map[cst.ID][]types.Type{},
@@ -78,6 +79,8 @@ type nodeWalk[N cst.Node[N]] struct {
 	class map[cst.ID]string
 	// assigned is every variable an assignment anywhere in the file writes, by name, as assignedNames says.
 	assigned map[string]bool
+	// possibleUndef marks a declared call whose Undef is possible rather than certain, as declaredCall says.
+	possibleUndef map[cst.ID]bool
 }
 
 // walk types n and records its type under its identity.
@@ -257,7 +260,7 @@ func (w *nodeWalk[N]) items(n N) []N {
 		return append(w.items(u.Child(0, 0)), u.Child(0, 2))
 	case "listexpr ::= listexpr PERLY_COMMA":
 		return w.items(u.Child(0, 0))
-	case "optexpr ::= empty", "optlistexpr ::= empty":
+	case "optexpr ::= empty", "optlistexpr ::= empty", "empty ::=":
 		return nil
 	}
 	return []N{n}

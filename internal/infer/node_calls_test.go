@@ -449,3 +449,80 @@ func TestNodeInferFailureUndef(t *testing.T) {
 		}
 	}
 }
+
+// diagCase is a source and the messages of what it reports, in order; none for a source perl is silent on.
+type diagCase struct {
+	src  string
+	want []string
+}
+
+// messages is the code and message of each diagnostic, as goldenReport prints them.
+func messages(ds []infer.Diagnostic) []string {
+	var out []string
+	for _, d := range ds {
+		out = append(out, d.Code+" "+d.Message)
+	}
+	return out
+}
+
+// checkDiags runs each case through the index on an empty @INC, so a module is one a declaration file types, with
+// opts, and checks what it reports.
+func checkDiags(t *testing.T, opts infer.Options, cases []diagCase) {
+	t.Helper()
+	for _, tc := range cases {
+		path := filepath.Join(writeFiles(t, t.TempDir(), map[string]string{"main.pl": tc.src}), "main.pl")
+		idx := infer.NewNodeProjectIndex(load.INC{})
+		idx.Options = opts
+		res, err := idx.AnalyzeFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := messages(res.Diagnostics); !slices.Equal(got, tc.want) {
+			t.Errorf("%q: reports %q, want %q", tc.src, got, tc.want)
+		}
+	}
+}
+
+// TestNodeInferPortArgChecks: a builtin's arguments are checked against CORE.tpm's slots, and a call with fewer than
+// any candidate takes is reported. perl 5.42.0 refuses `keys("x")`, `push $x, 1`, `join()` and `substr("a")` at
+// compile time, as it refuses `exists(%h)` ("not a HASH or ARRAY element") and `defined(@a)` ("Can't use
+// 'defined(@array)'"), and -w warns "Use of uninitialized value in die" on `die undef` and "length() used on @a" on both
+// length calls. It is silent on the rest: an array in rand's `$` slot is its count, print takes an array's elements,
+// open takes a string naming the handle, and fileno's Undef is only a closed handle's.
+func TestNodeInferPortArgChecks(t *testing.T) {
+	checkDiags(t, infer.Options{}, []diagCase{
+		{"my $k = keys(\"x\");\n", []string{"type-mismatch call to keys: argument 1 expects Array|Hash, got Str"}},
+		{"my $x = 1;\npush $x, 1;\n", []string{"type-mismatch call to push: argument 1 expects Array, got Int"}},
+		{"eval { die undef };\n", []string{"type-mismatch call to die: argument 1 expects Boolean|Str|DualVar|Ref, got Undef"}},
+		{"my @a = (1, 2);\nmy $l = length(@a);\n", []string{"type-mismatch call to length: argument 1 expects Str, got Array"}},
+		{"my @a = (1, 2);\nmy $l = length(1 ? @a : \"x\");\n", []string{"type-mismatch call to length: argument 1 expects Str, got Str|Array"}},
+		{"my %h = (a => 1);\nmy $e = exists(%h);\n", []string{"type-mismatch call to exists: argument 1 expects Scalar, got Hash"}},
+		{"my @a = (1, 2);\nmy $d = defined(@a);\n", []string{"type-mismatch call to defined: argument 1 expects Scalar, got Array"}},
+		{"my $j = join();\n", []string{"arity-mismatch call to join: expected at least 1 argument(s), got 0"}},
+		{"my $s = substr(\"a\");\n", []string{"arity-mismatch call to substr: expected at least 2 argument(s), got 1"}},
+		{"my @a = (1);\nmy $n = int(rand(@a));\n", nil},
+		{"my @a = (1);\nprint @a;\n", nil},
+		{"my $f = \"F\";\nopen($f, '<', 'x');\n", nil},
+		{"my $s = length(fileno(STDOUT));\n", nil},
+	})
+}
+
+// TestNodeInferPortDeclaredCalls: a call to a sub a declaration file types selects its candidate by the arguments, and
+// one no candidate takes is reported; an array argument flattens, so the call has at least its other arguments. perl
+// 5.42.0 dies "Usage: POSIX::floor(x)" on `floor(1, 2)` and `floor(1, 2, @a)`, warns "isn't numeric" on
+// `floor("abc")`, and prints 1 for `floor(@a)`. blessed's Undef is possible, not certain, so it is reported only
+// under WarnPossibleUndef: perl prints 1 for `length($b)` of a blessed reference.
+func TestNodeInferPortDeclaredCalls(t *testing.T) {
+	floor := "use POSIX qw(floor);\nmy @a = (1);\n"
+	blessed := "use Scalar::Util qw(blessed);\nmy $b = blessed(bless {}, \"C\");\nmy $l = length($b);\n"
+	checkDiags(t, infer.Options{}, []diagCase{
+		{floor + "my $f = floor(1, 2);\n", []string{"arity-mismatch call to floor: no declared candidate takes 2 argument(s)"}},
+		{floor + "my $f = floor(1, 2, @a);\n", []string{"arity-mismatch call to floor: no declared candidate takes at least 2 argument(s)"}},
+		{floor + "my $f = floor(@a);\n", nil},
+		{floor + "my $f = floor(\"abc\");\n", []string{"coercion-mismatch call to floor: argument 1 expects Num, got Str"}},
+		{blessed, nil},
+	})
+	checkDiags(t, infer.Options{WarnPossibleUndef: true}, []diagCase{
+		{blessed, []string{"type-mismatch call to length: argument 1 expects Str, got Undef|Str"}},
+	})
+}

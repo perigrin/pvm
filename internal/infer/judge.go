@@ -498,3 +498,168 @@ func argDirectedReturn(name string, nargs int, argType types.Type) (types.Type, 
 	}
 	return argType, true
 }
+
+// slotContext is the context the i-th argument of a builtin whose CORE.tpm
+// candidates are sigs is evaluated in: list context when every candidate
+// takes it into a slurpy, UnknownCtx otherwise.
+//
+// A `$` slot is left UnknownCtx, not scalar context, so an aggregate in
+// one reaches checkArg as it is, which counts it as counted says or
+// reports it where perl does, a ternary's arm included: perl 5.42 -w,
+// `length(1 ? @a : "x")` warns "length() used on @a (did you mean
+// "scalar(@a)"?)".
+func slotContext(sigs []types.Signature, i int) types.Context {
+	ctx := types.UnknownCtx
+	for _, s := range sigs {
+		if len(s.Params) == 0 {
+			continue
+		}
+		p := s.Params[min(i, len(s.Params)-1)]
+		if i >= len(s.Params) && !p.Slurpy() {
+			continue
+		}
+		if !p.Slurpy() {
+			return types.UnknownCtx
+		}
+		ctx = types.ListCtx
+	}
+	return ctx
+}
+
+// counted is actual, the type of an argument in a `$` slot of a builtin,
+// as perl evaluates it there: in scalar context, where an array or a hash
+// is its count. perl 5.42 -w is silent on `int(rand(@m))` and `my @e;
+// srand(@e)`, "0 but true". An aggregate in a slot that refuses one keeps
+// its type. Elsewhere actual is returned as it is.
+func counted(refused bool, actual types.Type) types.Type {
+	if (actual == types.Array || actual == types.Hash) && !refused {
+		if narrowed, ok := types.NarrowByContext(actual, types.ScalarCtx); ok {
+			return narrowed
+		}
+	}
+	return actual
+}
+
+// flattenedSelect is types.Select for a call in context ctx with at least
+// least arguments, an array or a hash among them holding the rest: the
+// join of what each count the call may have selects, its arguments' types
+// unknown, since a flattened list moves those after it. It fails only when
+// no count does. A slurpy takes any count past its parameters, so one past
+// the longest, or least if it is more, stands for them all.
+func flattenedSelect(sigs []types.Signature, least int, ctx types.Context) types.Selection {
+	joined, taken := types.Unknown, false
+	for count := least; count <= flattenedMost(sigs, least); count++ {
+		if sel := types.Select(sigs, make([]types.Type, count), ctx); sel.Outcome != types.Failed {
+			joined, taken = types.Join(joined, sel.Returns), true
+		}
+	}
+	if !taken {
+		return types.Selection{Outcome: types.Failed, Candidate: -1}
+	}
+	return types.Selection{Outcome: types.Undecided, Candidate: -1, Returns: joined}
+}
+
+// flattenedMost is the largest count flattenedSelect tries for a call
+// with at least least arguments: one past the longest candidate, which
+// stands for every count a slurpy takes, or least if it is more.
+func flattenedMost(sigs []types.Signature, least int) int {
+	most := 0
+	for _, s := range sigs {
+		most = max(most, len(s.Params))
+	}
+	return max(least, most+1)
+}
+
+// placedCandidate is the one candidate a call with at least least
+// arguments selects at every count flattenedSelect tries, its leading
+// arguments of the types placed and the rest unknown; false when no
+// count selects one, or two counts select different ones, or a count
+// cannot decide.
+func placedCandidate(sigs []types.Signature, placed []types.Type, least int, ctx types.Context) (int, bool) {
+	chosen := -1
+	for count := least; count <= flattenedMost(sigs, least); count++ {
+		args := make([]types.Type, count)
+		copy(args, placed)
+		sel := types.Select(sigs, args, ctx)
+		switch {
+		case sel.Outcome == types.Failed:
+		case sel.Outcome == types.Undecided || chosen >= 0 && chosen != sel.Candidate:
+			return -1, false
+		default:
+			chosen = sel.Candidate
+		}
+	}
+	return chosen, chosen >= 0
+}
+
+// handleSatisfies reports whether actual may be the handle a filehandle
+// slot -- one whose expected type holds Glob -- takes. A handle is a Glob,
+// a GlobRef (`open my $fh` gives one), or an IO handle object such as an
+// IO::File, and a Scalar may hold either of the last two. perl 5.42 -w is
+// silent on a lexical handle and an IO::File in seek, read, stat and
+// close. A value that cannot be a handle, a HashRef or an Int, is not one.
+func (o Options) handleSatisfies(actual, expected types.Type) bool {
+	if expected&types.Glob == 0 {
+		return false
+	}
+	handle := expected | types.FileHandle | types.BlessedRef
+	return o.satisfies(actual, handle) || o.satisfies(actual, handle&types.Scalar)
+}
+
+// builtinArgActual is an argument's type as the builtin name takes it.
+// scalar's argument is in the scalar context the builtin exists to impose,
+// so an aggregate there is its count: measured, `scalar(@a)` on (1,2,3) is
+// 3. Another `$` slot takes an aggregate as the mistake perl calls it:
+// `length(@a)` warns "did you mean scalar(@a)?" and `defined(@a)` does not
+// compile. As in operandMismatch, only a genuine aggregate narrows.
+func builtinArgActual(name string, actual types.Type) types.Type {
+	if name != "scalar" || (actual != types.Array && actual != types.Hash && actual != types.List) {
+		return actual
+	}
+	if narrowed, ok := types.NarrowByContext(actual, types.ScalarCtx); ok {
+		return narrowed
+	}
+	return actual
+}
+
+// argumentSeverity mirrors the operator rule for builtin arguments: a
+// conversion that is defined and preserves a value is a warning, and one that
+// cannot happen at all is an error.
+//
+// An OBJECT is the case this exists for. A class declaring `use overload '0+'`
+// has a real numeric conversion — `int($money)` is a defined operation — and
+// PSC cannot see whether a given class declares one without resolving it
+// across files. Reporting an error asserts the conversion is impossible.
+func argumentSeverity(actual, expected types.Type) Severity {
+	valueLike := types.Boolean | types.Str | types.DualVar | types.BlessedRef
+	if types.IsCoercible(actual, expected) &&
+		types.IsSubtype(actual, valueLike) && types.IsSubtype(expected, valueLike) {
+		return Warning
+	}
+	return Error
+}
+
+// argSatisfies reports whether a builtin argument of type actual may fill
+// a slot expecting expected: as it is, as a handle, or as finite and
+// numified judge it. An Unknown one is not checked unless Strict.
+func (o Options) argSatisfies(actual, expected types.Type) bool {
+	return o.skipUnknownOperand(actual) || o.satisfies(actual, expected) || o.handleSatisfies(actual, expected) ||
+		o.satisfies(numified(finite(actual), expected), expected)
+}
+
+// possibleMismatch is analysis.possibleMismatch's judgement (calls.go), which
+// documents it.
+func (o Options) possibleMismatch(actual, expected types.Type) bool {
+	if o.WarnPossibleMismatch || actual == types.Unknown || expected == types.Unknown {
+		return false
+	}
+	for bit := types.Type(1); bit != 0; bit <<= 1 {
+		if bit == types.None || types.IsSubtype(bit, types.Str) {
+			continue
+		}
+		if actual&bit != 0 && o.argSatisfies(bit, expected) {
+			return true
+		}
+	}
+	return false
+}
