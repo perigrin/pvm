@@ -89,7 +89,8 @@ func (w *nodeWalk[N]) lastValue(n N) types.Type {
 }
 
 // implicitReturn is the type of what the sub whose body is body gives when it falls off its end, and whether it is
-// known: its last statement's value where that is an expression. A body that always exits falls off nothing, so adds
+// known: its last statement's value where that is an expression, or what a closing if or unless gives, as
+// branchesReturn says. A body that always exits falls off nothing, so adds
 // nothing, and that is known; any other last statement, and an empty body, is not known.
 func (w *nodeWalk[N]) implicitReturn(body N) (types.Type, bool) {
 	n := body
@@ -115,6 +116,13 @@ func (w *nodeWalk[N]) implicitReturn(body N) (types.Type, bool) {
 		return types.Unknown, false
 	}
 	s := n.Child(0, 1)
+	if s.Readings() == 1 && ruleText(s.Rule(0)) == "fullstmt ::= barestmt" {
+		if b := s.Child(0, 0); b.Readings() == 1 && b.Children(0) == 1 {
+			if c := b.Child(0, 0); c.Readings() == 1 && nodeRules[ruleText(c.Rule(0))] == rIf {
+				return w.branchesReturn(c.Child(0, 5), c.Child(0, 6))
+			}
+		}
+	}
 	for _, step := range []string{"fullstmt ::= barestmt", "barestmt ::= bare_statement_expression",
 		"bare_statement_expression ::= sideff PERLY_SEMICOLON", "sideff ::= expr"} {
 		if s.Readings() != 1 || ruleText(s.Rule(0)) != step {
@@ -128,6 +136,27 @@ func (w *nodeWalk[N]) implicitReturn(body N) (types.Type, bool) {
 	}
 	t := w.lastValue(items[len(items)-1])
 	return t, t != types.Unknown
+}
+
+// branchesReturn is what a closing if or unless, whose first branch is then and the rest els, gives when a sub falls
+// off it: the join of what each branch's last statement gives, known where every one is and an else ends the chain.
+// With no else, perl gives the condition's value, which is not known.
+func (w *nodeWalk[N]) branchesReturn(then, els N) (types.Type, bool) {
+	tt, tk := w.implicitReturn(then)
+	if els.Readings() != 1 {
+		return types.Unknown, false
+	}
+	var et types.Type
+	var ek bool
+	switch ruleText(els.Rule(0)) {
+	case "else ::= KW_ELSE mblock":
+		et, ek = w.implicitReturn(els.Child(0, 1))
+	case "else ::= KW_ELSIF PERLY_PAREN_OPEN mexpr PERLY_PAREN_CLOSE mblock else":
+		et, ek = w.branchesReturn(els.Child(0, 4), els.Child(0, 5))
+	default:
+		return types.Unknown, false
+	}
+	return types.Join(tt, et), tk && ek
 }
 
 // subDecl defines a named sub, by its qualified name in the package in force, or a lexical one (`my sub`) in the

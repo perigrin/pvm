@@ -314,3 +314,17 @@ func TestNodeInferPortMethods(t *testing.T) {
 			"$p->get", ptypes.Scalar},
 	})
 }
+
+// TestNodeInferPortTrailingIf: a sub whose last statement is an if with an else returns what each branch's last
+// statement gives, an elsif chain too; one with no else falls off with its condition's value, which is not known.
+// perl 5.42.0 -w prints 1,s,2.5,s,s,1 for f(1), f(0), g(0,1), g(0,0), k(0), k(1), and h(0) is 0, the condition.
+func TestNodeInferPortTrailingIf(t *testing.T) {
+	checkPort(t, []portCase{
+		{"sub f { if ($_[0]) { 1 } else { \"s\" } }\nmy $x = f(1);\n", "f(1)", ptypes.Join(ptypes.Int, ptypes.Str)},
+		{"sub g { if ($_[0]) { 1 } elsif ($_[1]) { 2.5 } else { \"s\" } }\nmy $x = g(0, 1);\n", "g(0, 1)",
+			ptypes.Join(ptypes.Join(ptypes.Int, ptypes.Num), ptypes.Str)},
+		{"sub h { if ($_[0]) { 1 } }\nmy $x = h(0);\n", "h(0)", ptypes.Unknown},
+		{"sub k { if ($_[0]) { return 1 } else { \"s\" } }\nmy $x = k(0);\n", "k(0)", ptypes.Join(ptypes.Int, ptypes.Str)},
+		{"sub u { unless ($_[0]) { 1 } else { \"s\" } }\nmy $x = u(0);\n", "u(0)", ptypes.Join(ptypes.Int, ptypes.Str)},
+	})
+}
