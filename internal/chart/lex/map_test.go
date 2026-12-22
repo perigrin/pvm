@@ -28,7 +28,9 @@ import (
 // holds each feature change's Maybe), and again when Map came to track the P7 features and utf8 from the default
 // bundle, and say took both readings while maybe; and when a maybe feature stopped being on as well (N10). "committed"
 // moved again when the token after a maybe isa or say took a plain word's successor classes too, and with BAREWORD
-// Word and LSTOP "say" when a known-off say came to read as a plain word, as perl 5.42.0 does, its handle mark dropped.
+// Word and LSTOP "say" when a known-off say came to read as a plain word, as perl 5.42.0 does, its handle mark dropped;
+// and "committed" alone when a + or - after a scalar came to read by PL_expect, as toke.c does: ADDOP alone after an
+// unmarked scalar, the unary terminal alone after one the lexer marks TermFollows.
 var mapHashes = map[string]string{
 	"ASSIGNOP Word \"x=\"":            "af783ffc0d77817a",
 	"ATTRLIST Word":                   "74fbaa50015e98a2",
@@ -107,7 +109,7 @@ var mapHashes = map[string]string{
 	"UNIOP Word \"quotemeta\"":        "ff07399931f97b8d",
 	"UNIOP Word \"readdir\"":          "5c82abab23dbbe61",
 	"UNIOP Word \"sqrt\"":             "ff07399931f97b8d",
-	"committed":                       "30305bca6b2c5a7d",
+	"committed":                       "2da065137459aa96",
 }
 
 // mapHash hashes everything Map returns for each file in order: the int, and each token's index, set, kind and offsets,

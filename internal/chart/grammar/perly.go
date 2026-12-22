@@ -1515,6 +1515,7 @@ func finishClasses(classes []ClassDecl) []ClassDecl {
 	}
 	classes = addStatementX(classes) // after x's MULOP: these complete a term the word x's BAREWORD already completes
 	limitBlockBrace(classes)
+	expectAfterScalar(classes)
 	classes = cutBeforeFatComma(classes)
 	return addMaybeNeighbours(addVersions(classes)) // last: it copies every class keyed on a maybe word's neighbour
 }
@@ -1694,6 +1695,44 @@ func cutBeforeFatComma(classes []ClassDecl) []ClassDecl {
 		}
 	}
 	return classes
+}
+
+// expectAfterScalar reads an operator that is both a prefix and an infix one (+ and -) by PL_expect after a scalar, as
+// toke.c does: yyl_try's `case '-'` and `case '+'` lex the binary operator where PL_expect is XOPERATOR and the unary
+// one where it is XTERM. After a scalar yyl_dollar leaves XOPERATOR, but after a list operator it sets XTERM where a
+// space and a term's first bytes follow (the `print $fh -1` branch), which internal/lexer marks TermFollows. So the
+// prefix reading is cut after an unmarked scalar and the infix one after a marked scalar: the filehandle reading of
+// `print $x + 1` is gone, and so is the addition of `print $x +1` (perl 5.42.0 -MO=Deparse: `print $x 1;`).
+// An operator only prefix (! ~ \) keeps its reading: toke.c lexes it so whatever PL_expect is (`print $x !1;`).
+func expectAfterScalar(classes []ClassDecl) {
+	prefix := map[string]bool{}
+	for _, b := range boundTerminals {
+		if b.Fixity == "prefix" {
+			prefix[b.Terminal] = true
+		}
+	}
+	bare := func(k TokenClass) bool {
+		return k.Kind != nil && *k.Kind == lexer.Operator && k.Text != nil &&
+			reflect.DeepEqual(k, TokenClass{Kind: k.Kind, Text: k.Text})
+	}
+	faces := map[string][2]bool{} // an operator's text: whether a prefix terminal admits it, whether another does
+	for _, d := range classes {
+		if bare(d.Key) {
+			f := faces[*d.Key.Text]
+			f[b2i(!prefix[d.Terminal])] = true
+			faces[*d.Key.Text] = f
+		}
+	}
+	scalar, marked := Neighbour{Kind: lexer.Variable}, Neighbour{Kind: lexer.Variable, TermFollows: true}
+	for i, d := range classes {
+		if k := d.Key; bare(k) && faces[*k.Text] == [2]bool{true, true} {
+			cut := marked
+			if prefix[d.Terminal] {
+				cut = scalar
+			}
+			classes[i].Key.NotPrev1 = []Neighbour{cut}
+		}
+	}
 }
 
 // limitBlockBrace takes the { away from a block after a list operator whose PL_expect is XTERM: toke.c

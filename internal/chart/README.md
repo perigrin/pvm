@@ -1059,6 +1059,15 @@ cannot see what toke.c reads, a class tests a neighbour flag (`Glob`, `Name`,
 apart from the variable) and `amper: PRIVATEREF` (a word before `(`) stand
 for toke.c's own tokens.
 
+A `+` or `-` after a scalar is read by `PL_expect`, as toke.c reads it: the
+binary operator after an unmarked scalar, the unary one after a scalar the
+lexer marks `TermFollows` (yyl_dollar's `print $fh -1` heuristic, which sets
+`XTERM` after a list operator's scalar). So a handle slot's filehandle
+reading before a `+` or `-` exists only where perl's lexer reads a term after
+the scalar: `print $x + 1` and `return $x +1` are additions, `print $x +1` is
+a filehandle (perl 5.42.0). An operator that is only prefix (`!`, `~`, `\`)
+keeps its reading after either.
+
 ### Families
 
 Each family has a `port_*_test.go` and a pair of snippet directories under
