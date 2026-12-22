@@ -1705,16 +1705,13 @@ func cutBeforeFatComma(classes []ClassDecl) []ClassDecl {
 // scalar and the infix one after a marked scalar: the filehandle reading of `print $x + 1` is gone, and so is the
 // addition of `print $x +1` (perl 5.42.0 -MO=Deparse: `print $x 1;`).
 //
-// The mark is perl's only after a list operator's word or a `(`. internal/lexer also marks after a word it reads as a
-// call with arguments, which is a method call (`foo $x -1` is `$x->foo(-1)`) but may be a bareword handle, where the
-// list operator is a token further back (`print STDERR $x -1` is `print STDERR $x - 1`). A key sees two tokens back
-// and cannot tell those apart, so there a marked scalar keeps both terminals, and the grammar has no unary reading
-// after a handle's.
-// The lexer marks only after the handle takers print, printf, say, exec, system and sort, and toke.c after every list
-// operator, so after another (`die $x -1`, $x its filehandle) an unmarked scalar keeps both too. Not after
-// return, toke.c's OLDLOP, which sets no PL_last_lop, nor grep: `return $x +1` and `grep $x +1, @a` add.
-// shortcut: after `CORE::say` and a feature-off isa the lexer gives no mark, so `CORE::say $x -1` and `isa $x -1` read as
-// subtractions, where perl reads -1; upgrade when internal/lexer marks there.
+// An unmarked scalar is trusted: internal/chart/lex marks every scalar toke.c may leave XTERM after (lopScalar), over
+// the few the lexer marks. A marked one is trusted only right after a handle taker's word (print, printf, say, exec,
+// system, sort), so only there is the infix reading cut. Anywhere else the mark may not be perl's, and both
+// terminals stay for the grammar to choose from: after a ( the call may be a method's, an & call or a user sub's
+// (`$o->print($x -1)` subtracts, `print($x -1)` does not), and after another word the scalar may follow a bareword
+// handle (`print STDERR $x -1` is `print STDERR $x - 1`). A keyword read as a plain word (a feature-off or lexical
+// say) and one whose feature is maybe on are other neighbours than the takers' words, so they keep both too.
 // An operator only prefix (! ~ \) keeps its reading: toke.c lexes it so whatever PL_expect is (`print $x !1;`).
 func expectAfterScalar(classes []ClassDecl) []ClassDecl {
 	prefix := map[string]bool{}
@@ -1727,25 +1724,17 @@ func expectAfterScalar(classes []ClassDecl) []ClassDecl {
 		return k.Kind != nil && *k.Kind == lexer.Operator && k.Text != nil &&
 			reflect.DeepEqual(k, TokenClass{Kind: k.Kind, Text: k.Text})
 	}
-	faces := map[string][2]bool{}                          // an operator's text: whether a prefix terminal admits it, whether another does
-	lops := []Neighbour{{Kind: lexer.Operator, Text: "("}} // where a mark is perl's
-	var unmarked []Neighbour                               // the lops after which internal/lexer never marks
-	takers := []string{"print", "printf", "say", "exec", "system", "sort"}
+	faces := map[string][2]bool{} // an operator's text: whether a prefix terminal admits it, whether another does
+	var takers []Neighbour
+	for _, w := range []string{"print", "printf", "say", "exec", "system", "sort"} {
+		takers = append(takers, Neighbour{Kind: lexer.Word, Text: w})
+	}
 	for _, d := range classes {
 		k := d.Key
 		if bare(k) {
 			f := faces[*k.Text]
 			f[b2i(!prefix[d.Terminal])] = true
 			faces[*k.Text] = f
-		}
-		if d.Terminal == "LSTOP" && k.Text != nil && *k.Text != "return" && *k.Text != "grep" {
-			w := Neighbour{Kind: lexer.Word, Text: *k.Text}
-			if !slices.Contains(lops, w) {
-				lops = append(lops, w)
-				if !slices.Contains(takers, *k.Text) {
-					unmarked = append(unmarked, w)
-				}
-			}
 		}
 	}
 	scalar, marked := Neighbour{Kind: lexer.Variable}, Neighbour{Kind: lexer.Variable, TermFollows: true}
@@ -1755,16 +1744,11 @@ func expectAfterScalar(classes []ClassDecl) []ClassDecl {
 		if k := d.Key; bare(k) && faces[*k.Text] == [2]bool{true, true} {
 			if prefix[d.Terminal] {
 				classes[i].Key.NotPrev1 = []Neighbour{scalar}
-				for _, w := range unmarked {
-					c := k
-					c.Prev1, c.Prev2 = &scalar, &w
-					classes = append(classes, ClassDecl{d.Terminal, c})
-				}
 				continue
 			}
 			classes[i].Key.NotPrev1 = []Neighbour{marked}
 			c := k
-			c.Prev1, c.NotPrev2 = &marked, lops
+			c.Prev1, c.NotPrev2 = &marked, takers
 			classes = append(classes, ClassDecl{d.Terminal, c})
 		}
 	}

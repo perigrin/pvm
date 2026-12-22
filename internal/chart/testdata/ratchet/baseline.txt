@@ -6,7 +6,7 @@ chart-ratchet: chart-accepted-both-refused 0
 chart-ratchet: lex-unmapped 9
 chart-ratchet: tdt-aligned 0.9943
 chart-ratchet: tdt-mismatch 0
-chart-ratchet: tdt-unseen 3351
+chart-ratchet: tdt-unseen 3191
 chart-ratchet: terminals-per-token 1.189
 chart-ratchet: tdt-unseen-unlisted 0
 chart-ratchet: tdt-unaligned-unlisted 0
@@ -44,7 +44,7 @@ chart-ratchet: precedence-disagree 0
 chart-ratchet: precedence-covered 1304
 chart-ratchet: precedence-uncovered-unlisted 0
 chart-ratchet: readings-collapsed 41
-chart-ratchet: readings-total 170819
+chart-ratchet: readings-total 170815
 chart-ratchet: collapse-over-limit 0
 chart-ratchet: superset-population-perlgit 562
 chart-ratchet: chart-beats-rd 3

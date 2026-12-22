@@ -255,6 +255,9 @@ func refBlanks(src []byte, start, end int) bool {
 	return len(before) == 0 || !bytes.ContainsRune([]byte(" \t\n\r\f\v"), rune(before[len(before)-1]))
 }
 
+// refSignedTerm is whitespace, then any more and comments, then a + or - that neither whitespace nor = follows.
+var refSignedTerm = regexp.MustCompile(`^\s(?:\s|#[^\n]*\n)*[-+][^\s=]`)
+
 // refIDs is the terminal-set id of each significant token of src as the
 // table encodes it: the union of the terminals of every class whose given
 // parts all match the token's key, found in tt.Sets. It walks no table and
@@ -324,8 +327,9 @@ func refIDs(tb testing.TB, src []byte, tt *grammar.TokenTable, classes []grammar
 		return false
 	}
 	type tok struct {
-		v grammar.TokenView
-		n grammar.Neighbour
+		v          grammar.TokenView
+		n          grammar.Neighbour
+		start, end int
 	}
 	var toks []tok
 	pred := grammar.Boundary
@@ -380,7 +384,23 @@ func refIDs(tb testing.TB, src []byte, tt *grammar.TokenTable, classes []grammar
 			pred.Glob = !completes(prev)
 		}
 		pred.Repeat = t.Kind == lexer.Word && v.Text == "x" && completes(prev)
-		toks = append(toks, tok{v, pred})
+		toks = append(toks, tok{v, pred, t.Start, t.End})
+	}
+	// lopScalar's mark, off the source bytes: a scalar right after a word or a keyword's (, then whitespace and
+	// comments, then a + or - against a term.
+	for i := range toks {
+		w, open := i-1, false
+		if w > 0 && toks[w].v.Kind == lexer.Operator && toks[w].v.Text == "(" {
+			w, open = w-1, true
+		}
+		if toks[i].v.Kind != lexer.Variable || toks[i].v.Text[0] != '$' || w < 0 || toks[w].v.Kind != lexer.Word ||
+			!refSignedTerm.Match(src[toks[i].end:]) {
+			continue
+		}
+		word := strings.TrimPrefix(string(src[toks[w].start:toks[w].end]), "CORE::")
+		if word != "return" && word != "grep" && (!open || slices.Contains(lexer.Keywords(), word)) {
+			toks[i].v.TermFollows, toks[i].n.TermFollows = true, true
+		}
 	}
 	nb := func(i int) grammar.Neighbour {
 		if i < 0 || i >= len(toks) {

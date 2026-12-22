@@ -1065,21 +1065,27 @@ loop exit or `require` forces. The fitted terminals `CAST_*` (a cast's sigil, wh
 apart from the variable) and `amper: PRIVATEREF` (a word before `(`) stand
 for toke.c's own tokens.
 
-A `+` or `-` after a scalar is read by `PL_expect`, as toke.c reads it: the
-binary operator after an unmarked scalar, the unary one after a scalar the
-lexer marks `TermFollows` (yyl_dollar's `print $fh -1` heuristic, which sets
-`XTERM` after a list operator's scalar). So a handle slot's filehandle
-reading before a `+` or `-` exists only where perl's lexer reads a term after
-the scalar: `print $x + 1` and `return $x +1` are additions, `print $x +1` is
-a filehandle (perl 5.42.0). The mark is perl's only where the scalar directly
-follows the list operator (`PL_last_lop == PL_oldoldbufptr`). The lexer marks
-the scalar after a bareword handle too, where perl reads `print STDERR $x -1`
-as a subtraction, so after a word that is no list operator a marked scalar
-keeps both terminals and the grammar decides. That covers `say $x +1` without
-the feature, `$x->say(1)`. The lexer marks after no list operator but print,
-printf, say, exec, system and sort, so after another (`die $x -1`) an unmarked
-scalar keeps both as well, but not after grep or return, where perl adds. An operator that is only prefix (`!`, `~`, `\`) keeps its reading after
-either.
+A `+` or `-` after a scalar is read by `PL_expect`, as toke.c reads it. After
+a list operator's scalar, yyl_dollar's `print $fh -1` heuristic sets `XTERM`
+where a space follows the scalar and a `+` or `-` against a term comes next,
+and the operator is then the unary one; everywhere else it is the binary one.
+So `print $x + 1` and `return $x +1` are additions, and `print $x +1` is a
+filehandle (perl 5.42.0). `TermFollows` on the scalar carries this. The lexer
+sets it after print, printf, say, exec, system and sort and after a word it
+reads as a call, and `lopScalar` (`internal/chart/lex`) sets it wherever else
+toke.c may take that branch: after any other word (`CORE::say $x -1`,
+`die $x -1`, `isa $x -1` without the feature), after a keyword's `(`, and
+across a comment (`print $x #c` with `-1` on the next line). It never does
+after `return` or `grep`, where perl adds.
+
+An unmarked scalar takes the binary operator alone. A marked one takes the
+unary operator alone right after a handle taker's word, and both anywhere
+else, because there the mark may not be perl's: perl subtracts in
+`$o->print($x -1)`, `&print($x -1)`, `say($x -1)` without the feature or with
+a lexical `say`, and `print STDERR $x -1`. The grammar decides, and where it
+allows both, as in `print($x -1)`, the reading perl does not take stays as an
+extra one. An operator that is only prefix (`!`, `~`, `\`) keeps its reading
+after either.
 
 ### Families
 

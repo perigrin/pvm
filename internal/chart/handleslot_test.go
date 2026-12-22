@@ -1,5 +1,5 @@
 // ABOUTME: Tests that a + or - after a scalar reads as perl's lexer reads it, by PL_expect after the scalar.
-// ABOUTME: toke.c's yyl_dollar leaves XTERM after a list operator's scalar only where internal/lexer marks it TermFollows.
+// ABOUTME: toke.c's yyl_dollar leaves XTERM after a list operator's scalar only where a space and then a term's first bytes follow.
 
 package chart
 
@@ -13,7 +13,7 @@ import (
 )
 
 // After a list operator, toke.c's yyl_dollar (the `print $fh -1` branch) sets PL_expect to XTERM after a scalar only
-// when a space and then a term's first bytes follow it, which internal/lexer marks TermFollows; otherwise XOPERATOR,
+// when a space and then a term's first bytes follow it, which internal/lexer or lopScalar marks TermFollows; otherwise XOPERATOR,
 // and a + or - after it is the binary operator. So the filehandle reading, a term right after the scalar, exists only
 // after a marked scalar. perl 5.42.0 -MO=Deparse agrees with every row.
 func TestHandleSlotFollowsToke(t *testing.T) {
@@ -35,8 +35,8 @@ func TestHandleSlotFollowsToke(t *testing.T) {
 	// The mark is perl's only where the scalar directly follows the list operator (PL_last_lop == PL_oldoldbufptr).
 	// After a bareword handle the list operator is two tokens back, and perl 5.42.0 -MO=Deparse reads the + or - as
 	// the binary operator; internal/lexer marks the scalar there all the same, so the chart keeps both terminals and
-	// the grammar leaves the binary reading alone. Each row is the parse's readings of the + or - at its first
-	// ` +` or ` -` after a scalar: perl's, and whether it is the only one.
+	// the grammar leaves the binary reading alone. Each row is the parse's readings of its last + or -: perl's, and
+	// whether it is the only one.
 	for _, tc := range []struct {
 		src   string
 		unary bool // perl's reading: the unary operator, a term after the scalar
@@ -60,9 +60,27 @@ func TestHandleSlotFollowsToke(t *testing.T) {
 		{"grep $x -1, @a;", false, true},                      // grep(($x - 1), @a);
 		{"die $x -1;", true, false},                           // Missing comma after first argument to die function
 		{"join $x -1;", true, false},                          // Missing comma after first argument to join or string function
+		// After a ( the call may not be the list operator's: perl subtracts in a method, an & and a user sub's call.
+		{"$o->print($x -1);", false, true},                // $o->print($x - 1);
+		{`$fh->print($x +1, "\n");`, false, true},         // $fh->print($x + 1, "\n");
+		{"&print($x -1);", false, true},                   // &print($x - 1);
+		{"say($x -1);", false, true},                      // say($x - 1);
+		{"sub say { print @_ } say($x -1);", false, true}, // say($x - 1);
+		{"my sub print { } print($x -1);", false, true},   // print($x - 1);
+		{"print($x -1);", true, false},                    // print $x -1;
+		// The list operators and method calls whose scalar internal/lexer leaves unmarked.
+		{"CORE::print $x -1;", true, true},    // print $x -1;
+		{"CORE::print($x -1);", true, false},  // print $x -1;
+		{"CORE::say $x -1;", true, true},      // say $x -1;
+		{"CORE::sort $x -1;", true, true},     // sort $x -1;
+		{"CORE::grep $x -1, 2;", false, true}, // grep(($x - 1), 2);
+		{"isa $x -1;", true, false},           // $x->isa(-1);
+		{"any $x -1;", true, false},           // $x->any(-1);
+		{"all $x -1;", true, false},           // $x->all(-1);
+		{"print $x #c\n -1;", true, true},     // print $x -1;
+		{"print $x#c\n -1;", false, true},     // print $x - 1;
 	} {
-		at := strings.Index(tc.src, "$")
-		at += strings.IndexAny(tc.src[at:], "+-")
+		at := strings.LastIndexAny(tc.src, "+-")
 		binary, unary := plusMinusReadings(t, tc.src, at)
 		perl, other := binary, unary
 		if tc.unary {

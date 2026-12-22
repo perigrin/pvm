@@ -44492,584 +44492,418 @@ node 8571 part 6 otherwise 8570
   {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8568
   {Kind:Variable Text: OpensBlock:false TermFollows:true Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8569
 node 8572 part 6 otherwise 8570
-  {Kind:Variable Text: OpensBlock:false TermFollows:true Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8569
-node 8573 part 6 otherwise 8570
   {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8568
-node 8574 part 5 otherwise 8573
-  {Kind:Operator Text:( OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8571
-  {Kind:Word Text:accept OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:atan2 OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:bind OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:binmode OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:bless OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:chmod OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:chown OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:connect OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:crypt OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:dbmopen OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:die OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
+node 8573 part 5 otherwise 8572
   {Kind:Word Text:exec OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8571
-  {Kind:Word Text:fcntl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:flock OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:formline OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:gethostbyaddr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:getnetbyaddr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:getpriority OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:getprotobynumber OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:getservbyname OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:getservbyport OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:getsockopt OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:glob OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:index OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:ioctl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:join OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:kill OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:link OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:listen OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:map OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:mkdir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:msgctl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:msgget OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:msgrcv OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:msgsnd OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:open OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:opendir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:pack OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:pipe OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
   {Kind:Word Text:print OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8571
   {Kind:Word Text:printf OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8571
-  {Kind:Word Text:push OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:read OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:recv OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:rename OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:reverse OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:rindex OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
   {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8571
   {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8571
-  {Kind:Word Text:seek OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:seekdir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:select OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:semctl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:semget OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:semop OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:send OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:setpgrp OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:setpriority OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:setsockopt OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:shmctl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:shmget OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:shmread OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:shmwrite OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:shutdown OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:socket OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:socketpair OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
   {Kind:Word Text:sort OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8571
-  {Kind:Word Text:splice OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:split OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:sprintf OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:substr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:symlink OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:syscall OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:sysopen OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:sysread OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:sysseek OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
   {Kind:Word Text:system OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8571
-  {Kind:Word Text:syswrite OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:tie OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:truncate OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:unlink OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:unpack OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:unshift OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:utime OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:vec OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:waitpid OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-  {Kind:Word Text:warn OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8572
-node 8575 leaf set 1973
-node 8576 leaf set 1953
-node 8577 leaf set 1958
-node 8578 leaf set 2
-node 8579 part 6 otherwise 8578
+node 8574 leaf set 1973
+node 8575 leaf set 1953
+node 8576 leaf set 1958
+node 8577 leaf set 2
+node 8578 part 6 otherwise 8577
   {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8568
-  {Kind:Variable Text: OpensBlock:false TermFollows:true Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8577
-node 8580 part 6 otherwise 8578
-  {Kind:Variable Text: OpensBlock:false TermFollows:true Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8577
-node 8581 part 6 otherwise 8578
+  {Kind:Variable Text: OpensBlock:false TermFollows:true Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8576
+node 8579 part 6 otherwise 8577
   {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8568
-node 8582 part 5 otherwise 8581
-  {Kind:Operator Text:( OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8579
-  {Kind:Word Text:accept OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:atan2 OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:bind OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:binmode OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:bless OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:chmod OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:chown OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:connect OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:crypt OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:dbmopen OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:die OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:exec OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8579
-  {Kind:Word Text:fcntl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:flock OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:formline OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:gethostbyaddr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:getnetbyaddr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:getpriority OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:getprotobynumber OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:getservbyname OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:getservbyport OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:getsockopt OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:glob OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:index OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:ioctl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:join OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:kill OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:link OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:listen OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:map OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:mkdir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:msgctl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:msgget OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:msgrcv OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:msgsnd OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:open OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:opendir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:pack OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:pipe OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:print OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8579
-  {Kind:Word Text:printf OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8579
-  {Kind:Word Text:push OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:read OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:recv OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:rename OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:reverse OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:rindex OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8579
-  {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8579
-  {Kind:Word Text:seek OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:seekdir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:select OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:semctl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:semget OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:semop OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:send OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:setpgrp OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:setpriority OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:setsockopt OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:shmctl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:shmget OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:shmread OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:shmwrite OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:shutdown OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:socket OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:socketpair OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:sort OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8579
-  {Kind:Word Text:splice OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:split OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:sprintf OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:substr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:symlink OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:syscall OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:sysopen OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:sysread OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:sysseek OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:system OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8579
-  {Kind:Word Text:syswrite OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:tie OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:truncate OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:unlink OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:unpack OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:unshift OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:utime OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:vec OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:waitpid OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-  {Kind:Word Text:warn OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8580
-node 8583 leaf set 1972
-node 8584 leaf set 19
-node 8585 leaf set 1520
-node 8586 leaf set 1521
-node 8587 leaf set 1519
-node 8588 leaf set 1515
-node 8589 leaf set 1516
-node 8590 part 7 otherwise 8589
-  {Kind:Quote Text: ident-quote OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text: non-ident-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text: other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:ADJUST OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:AUTOLOAD OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:BEGIN OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:CHECK OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:DESTROY OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:END OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:INIT OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:UNITCHECK OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:__CLASS__ OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:__DATA__ OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:__END__ OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:__FILE__ OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:__LINE__ OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:__PACKAGE__ OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:__SUB__ OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:abs OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:accept OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:alarm OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:all OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:and OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:any OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:atan2 OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:bind OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:binmode OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:bless OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:break OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:caller OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:catch OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:chdir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:chmod OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:chomp OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:chop OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:chown OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:chr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:chroot OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:class OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:close OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:closedir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:cmp OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:connect OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:continue OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:cos OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:crypt OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:dbmclose OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:dbmopen OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:default OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:defer OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:defined OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:delete OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:die OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:do OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:dump OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:each OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:else OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:elsif OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:endgrent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:endhostent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:endnetent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:endprotoent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:endpwent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:endservent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:eof OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:eq OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:eval OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:evalbytes OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:exec OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:exists OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:exit OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:exp OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:fc OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:fcntl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:field OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:fileno OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:finally OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:flock OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:for OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:foreach OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:fork OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:format OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:formline OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:ge OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getc OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getgrent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getgrgid OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getgrnam OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:gethostbyaddr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:gethostbyname OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:gethostent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getlogin OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getnetbyaddr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getnetbyname OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getnetent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getpeername OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getpgrp OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getppid OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getpriority OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getprotobyname OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getprotobynumber OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getprotoent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getpwent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getpwnam OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getpwuid OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getservbyname OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getservbyport OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getservent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getsockname OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:getsockopt OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:given OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:glob OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:gmtime OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:goto OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:grep OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:gt OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:hex OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:if OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:index OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:int OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:ioctl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:isa OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:isa OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8588
-  {Kind:Word Text:join OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:keys OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:kill OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:last OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:lc OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:lcfirst OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:le OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:length OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:link OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:listen OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:local OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:localtime OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:lock OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:log OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:lstat OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:lt OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:m OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:map OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:method OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:mkdir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:msgctl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:msgget OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:msgrcv OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:msgsnd OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:my OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:ne OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:next OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:no OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:not OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:oct OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:open OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:opendir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:or OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:ord OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:our OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:pack OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:package OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:pipe OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:pop OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:pos OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:print OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:printf OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:prototype OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:push OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:q OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:qq OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:qr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:quotemeta OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:qw OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:qx OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:rand OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:read OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:readdir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:readline OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:readlink OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:readpipe OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:recv OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:redo OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:ref OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:rename OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:require OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:reset OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:return OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:reverse OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:rewinddir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:rindex OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:rmdir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:s OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8588
-  {Kind:Word Text:scalar OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:seek OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:seekdir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:select OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:semctl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:semget OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:semop OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:send OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:setgrent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:sethostent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:setnetent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:setpgrp OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:setpriority OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:setprotoent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:setpwent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:setservent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:setsockopt OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:shift OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:shmctl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:shmget OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:shmread OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:shmwrite OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:shutdown OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:sin OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:sleep OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:socket OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:socketpair OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:sort OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:splice OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:split OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:sprintf OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:sqrt OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:srand OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:stat OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:state OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:study OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:sub OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:substr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:symlink OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:syscall OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:sysopen OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:sysread OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:sysseek OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:system OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:syswrite OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:tell OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:telldir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:tie OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:tied OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:time OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:times OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:tr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:truncate OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:try OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:uc OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:ucfirst OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:umask OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:undef OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:unless OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:unlink OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:unpack OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:unshift OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:untie OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:until OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:use OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:utime OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:values OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:vec OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:wait OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:waitpid OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:wantarray OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:warn OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:when OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:while OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:write OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:x OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:xor OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  {Kind:Word Text:y OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
-  word -> 8588
-  quote-like -> 8588
-node 8591 part 6 otherwise 8589
+node 8580 part 5 otherwise 8579
+  {Kind:Word Text:exec OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8578
+  {Kind:Word Text:print OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8578
+  {Kind:Word Text:printf OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8578
+  {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8578
+  {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8578
+  {Kind:Word Text:sort OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8578
+  {Kind:Word Text:system OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8578
+node 8581 leaf set 1972
+node 8582 leaf set 19
+node 8583 leaf set 1520
+node 8584 leaf set 1521
+node 8585 leaf set 1519
+node 8586 leaf set 1515
+node 8587 leaf set 1516
+node 8588 part 7 otherwise 8587
+  {Kind:Quote Text: ident-quote OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text: non-ident-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text: other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:ADJUST OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:AUTOLOAD OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:BEGIN OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:CHECK OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:DESTROY OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:END OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:INIT OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:UNITCHECK OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:__CLASS__ OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:__DATA__ OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:__END__ OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:__FILE__ OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:__LINE__ OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:__PACKAGE__ OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:__SUB__ OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:abs OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:accept OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:alarm OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:all OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:and OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:any OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:atan2 OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:bind OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:binmode OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:bless OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:break OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:caller OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:catch OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:chdir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:chmod OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:chomp OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:chop OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:chown OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:chr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:chroot OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:class OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:close OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:closedir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:cmp OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:connect OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:continue OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:cos OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:crypt OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:dbmclose OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:dbmopen OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:default OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:defer OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:defined OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:delete OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:die OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:do OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:dump OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:each OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:else OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:elsif OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:endgrent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:endhostent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:endnetent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:endprotoent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:endpwent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:endservent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:eof OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:eq OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:eval OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:evalbytes OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:exec OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:exists OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:exit OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:exp OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:fc OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:fcntl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:field OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:fileno OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:finally OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:flock OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:for OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:foreach OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:fork OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:format OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:formline OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:ge OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getc OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getgrent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getgrgid OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getgrnam OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:gethostbyaddr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:gethostbyname OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:gethostent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getlogin OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getnetbyaddr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getnetbyname OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getnetent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getpeername OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getpgrp OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getppid OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getpriority OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getprotobyname OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getprotobynumber OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getprotoent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getpwent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getpwnam OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getpwuid OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getservbyname OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getservbyport OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getservent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getsockname OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:getsockopt OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:given OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:glob OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:gmtime OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:goto OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:grep OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:gt OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:hex OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:if OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:index OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:int OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:ioctl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:isa OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:isa OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8586
+  {Kind:Word Text:join OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:keys OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:kill OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:last OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:lc OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:lcfirst OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:le OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:length OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:link OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:listen OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:local OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:localtime OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:lock OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:log OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:lstat OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:lt OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:m OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:map OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:method OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:mkdir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:msgctl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:msgget OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:msgrcv OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:msgsnd OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:my OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:ne OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:next OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:no OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:not OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:oct OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:open OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:opendir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:or OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:ord OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:our OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:pack OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:package OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:pipe OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:pop OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:pos OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:print OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:printf OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:prototype OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:push OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:q OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:qq OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:qr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:quotemeta OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:qw OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:qx OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:rand OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:read OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:readdir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:readline OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:readlink OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:readpipe OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:recv OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:redo OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:ref OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:rename OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:require OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:reset OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:return OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:reverse OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:rewinddir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:rindex OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:rmdir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:s OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8586
+  {Kind:Word Text:scalar OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:seek OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:seekdir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:select OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:semctl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:semget OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:semop OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:send OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:setgrent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:sethostent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:setnetent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:setpgrp OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:setpriority OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:setprotoent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:setpwent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:setservent OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:setsockopt OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:shift OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:shmctl OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:shmget OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:shmread OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:shmwrite OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:shutdown OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:sin OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:sleep OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:socket OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:socketpair OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:sort OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:splice OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:split OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:sprintf OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:sqrt OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:srand OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:stat OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:state OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:study OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:sub OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:substr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:symlink OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:syscall OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:sysopen OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:sysread OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:sysseek OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:system OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:syswrite OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:tell OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:telldir OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:tie OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:tied OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:time OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:times OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:tr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:truncate OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:try OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:uc OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:ucfirst OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:umask OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:undef OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:unless OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:unlink OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:unpack OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:unshift OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:untie OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:until OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:use OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:utime OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:values OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:vec OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:wait OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:waitpid OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:wantarray OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:warn OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:when OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:while OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:write OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:x OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:xor OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  {Kind:Word Text:y OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8586
+  word -> 8586
+  quote-like -> 8586
+node 8589 part 6 otherwise 8587
+  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8588
+  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:true Maybe:false Forced:false} -> 8588
+node 8590 part 7 otherwise 8587
+node 8591 part 6 otherwise 8587
   {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8590
   {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:true Maybe:false Forced:false} -> 8590
-node 8592 part 7 otherwise 8589
-node 8593 part 6 otherwise 8589
-  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8592
-  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:true Maybe:false Forced:false} -> 8592
-node 8594 part 5 otherwise 8593
-  {Kind:Word Text:my OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8591
-  {Kind:Word Text:our OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8591
-  {Kind:Word Text:state OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8591
-node 8595 leaf set 1979
-node 8596 leaf set 83
-node 8597 leaf set 1963
-node 8598 leaf set 1952
-node 8599 leaf set 1978
-node 8600 leaf set 1484
-node 8601 leaf set 1946
-node 8602 leaf set 1950
-node 8603 part 7 otherwise 8602
+node 8592 part 5 otherwise 8591
+  {Kind:Word Text:my OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8589
+  {Kind:Word Text:our OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8589
+  {Kind:Word Text:state OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8589
+node 8593 leaf set 1979
+node 8594 leaf set 83
+node 8595 leaf set 1963
+node 8596 leaf set 1952
+node 8597 leaf set 1978
+node 8598 leaf set 1484
+node 8599 leaf set 1946
+node 8600 leaf set 1950
+node 8601 part 7 otherwise 8600
   {Kind:CloseBracket Text:} OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 3
-node 8604 leaf set 1720
-node 8605 leaf set 1719
-node 8606 part 6 otherwise 8605
-  {Kind:CloseBracket Text:] OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
-  {Kind:CloseBracket Text:} OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
-  {Kind:DerefSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8603
-  {Kind:FuncSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8603
-  {Kind:Operator Text:* OpensBlock:false TermFollows:false Brace:0 Glob:true Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8603
-  {Kind:Operator Text:-> OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
-  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
-  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:true Maybe:false Forced:false} -> 8602
-  {Kind:Word Text: other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8604
-  {Kind:Word Text:isa OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8604
-  {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8604
-  {Kind:Word Text:x OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8604
-node 8607 part 7 otherwise 8602
-node 8608 part 6 otherwise 8604
-  {Kind:CloseBracket Text:] OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
-  {Kind:CloseBracket Text:} OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
-  {Kind:DerefSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8607
-  {Kind:FuncSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8607
-  {Kind:Operator Text:* OpensBlock:false TermFollows:false Brace:0 Glob:true Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8607
-  {Kind:Operator Text:-> OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
-  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
-  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:true Maybe:false Forced:false} -> 8602
-node 8609 part 6 otherwise 8605
-  {Kind:CloseBracket Text:] OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
-  {Kind:CloseBracket Text:} OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
-  {Kind:DerefSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8603
-  {Kind:FuncSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8603
-  {Kind:Operator Text:* OpensBlock:false TermFollows:false Brace:0 Glob:true Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8603
-  {Kind:Operator Text:-> OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
-  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8603
-  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:true Maybe:false Forced:false} -> 8602
-  {Kind:Word Text: other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8604
-  {Kind:Word Text:isa OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8604
-  {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8604
-node 8610 part 7 otherwise 8604
-  {Kind:CloseBracket Text:} OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8605
-node 8611 part 6 otherwise 8605
-  {Kind:CloseBracket Text:] OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
-  {Kind:CloseBracket Text:} OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
-  {Kind:DerefSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8603
-  {Kind:FuncSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8603
-  {Kind:Operator Text:* OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8610
-  {Kind:Operator Text:* OpensBlock:false TermFollows:false Brace:0 Glob:true Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8603
-  {Kind:Operator Text:-> OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
-  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
-  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:true Maybe:false Forced:false} -> 8602
-  {Kind:Word Text: other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8604
-  {Kind:Word Text:isa OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8604
-  {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8604
-node 8612 part 6 otherwise 8605
-  {Kind:CloseBracket Text:] OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
-  {Kind:CloseBracket Text:} OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
-  {Kind:DerefSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8603
-  {Kind:FuncSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8603
-  {Kind:Operator Text:* OpensBlock:false TermFollows:false Brace:0 Glob:true Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8603
-  {Kind:Operator Text:-> OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
-  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
-  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:true Maybe:false Forced:false} -> 8602
-  {Kind:Word Text: other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8604
-  {Kind:Word Text:isa OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8604
-  {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8604
-node 8613 part 5 otherwise 8612
-  {Kind:CloseBracket Text:} OpensBlock:true TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8606
-  {Kind:Kind(?) Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8606
-  {Kind:Operator Text:* OpensBlock:false TermFollows:false Brace:0 Glob:true Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8608
-  {Kind:Operator Text:-> OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8609
-  {Kind:Operator Text:: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:true SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8606
-  {Kind:Operator Text:{ OpensBlock:true TermFollows:false Brace:1 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8606
-  {Kind:Semicolon Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8606
-  {Kind:Word Text: other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8611
-  {Kind:Word Text:m OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8611
-  {Kind:Word Text:q OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8611
-  {Kind:Word Text:qq OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8611
-  {Kind:Word Text:qr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8611
-  {Kind:Word Text:qw OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8611
-  {Kind:Word Text:qx OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8611
-  {Kind:Word Text:s OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8611
-  {Kind:Word Text:tr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8611
-  {Kind:Word Text:y OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8611
-node 8614 part 6 otherwise 8602
-node 8615 part 6 otherwise 8602
+node 8602 leaf set 1720
+node 8603 leaf set 1719
+node 8604 part 6 otherwise 8603
+  {Kind:CloseBracket Text:] OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8600
+  {Kind:CloseBracket Text:} OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8600
+  {Kind:DerefSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8601
+  {Kind:FuncSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8601
+  {Kind:Operator Text:* OpensBlock:false TermFollows:false Brace:0 Glob:true Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8601
+  {Kind:Operator Text:-> OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8600
+  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8600
+  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:true Maybe:false Forced:false} -> 8600
+  {Kind:Word Text: other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
+  {Kind:Word Text:isa OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8602
+  {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8602
+  {Kind:Word Text:x OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
+node 8605 part 7 otherwise 8600
+node 8606 part 6 otherwise 8602
+  {Kind:CloseBracket Text:] OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8600
+  {Kind:CloseBracket Text:} OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8600
+  {Kind:DerefSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8605
+  {Kind:FuncSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8605
+  {Kind:Operator Text:* OpensBlock:false TermFollows:false Brace:0 Glob:true Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8605
+  {Kind:Operator Text:-> OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8600
+  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8600
+  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:true Maybe:false Forced:false} -> 8600
+node 8607 part 6 otherwise 8603
+  {Kind:CloseBracket Text:] OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8600
+  {Kind:CloseBracket Text:} OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8600
+  {Kind:DerefSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8601
+  {Kind:FuncSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8601
+  {Kind:Operator Text:* OpensBlock:false TermFollows:false Brace:0 Glob:true Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8601
+  {Kind:Operator Text:-> OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8600
+  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8601
+  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:true Maybe:false Forced:false} -> 8600
+  {Kind:Word Text: other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
+  {Kind:Word Text:isa OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8602
+  {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8602
+node 8608 part 7 otherwise 8602
+  {Kind:CloseBracket Text:} OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8603
+node 8609 part 6 otherwise 8603
+  {Kind:CloseBracket Text:] OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8600
+  {Kind:CloseBracket Text:} OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8600
+  {Kind:DerefSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8601
+  {Kind:FuncSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8601
+  {Kind:Operator Text:* OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8608
+  {Kind:Operator Text:* OpensBlock:false TermFollows:false Brace:0 Glob:true Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8601
+  {Kind:Operator Text:-> OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8600
+  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8600
+  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:true Maybe:false Forced:false} -> 8600
+  {Kind:Word Text: other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
+  {Kind:Word Text:isa OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8602
+  {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8602
+node 8610 part 6 otherwise 8603
+  {Kind:CloseBracket Text:] OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8600
+  {Kind:CloseBracket Text:} OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8600
+  {Kind:DerefSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8601
+  {Kind:FuncSigil Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8601
+  {Kind:Operator Text:* OpensBlock:false TermFollows:false Brace:0 Glob:true Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8601
+  {Kind:Operator Text:-> OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8600
+  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8600
+  {Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:true Maybe:false Forced:false} -> 8600
+  {Kind:Word Text: other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8602
+  {Kind:Word Text:isa OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8602
+  {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8602
+node 8611 part 5 otherwise 8610
+  {Kind:CloseBracket Text:} OpensBlock:true TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8604
+  {Kind:Kind(?) Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8604
+  {Kind:Operator Text:* OpensBlock:false TermFollows:false Brace:0 Glob:true Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8606
+  {Kind:Operator Text:-> OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8607
+  {Kind:Operator Text:: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:true SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8604
+  {Kind:Operator Text:{ OpensBlock:true TermFollows:false Brace:1 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8604
+  {Kind:Semicolon Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8604
+  {Kind:Word Text: other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8609
+  {Kind:Word Text:m OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8609
+  {Kind:Word Text:q OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8609
+  {Kind:Word Text:qq OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8609
+  {Kind:Word Text:qr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8609
+  {Kind:Word Text:qw OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8609
+  {Kind:Word Text:qx OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8609
+  {Kind:Word Text:s OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8609
+  {Kind:Word Text:tr OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8609
+  {Kind:Word Text:y OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8609
+node 8612 part 6 otherwise 8600
+node 8613 part 6 otherwise 8600
   {Kind:Word Text:accept OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 3
   {Kind:Word Text:atan2 OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 3
   {Kind:Word Text:bind OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 3
@@ -45150,13 +44984,13 @@ node 8615 part 6 otherwise 8602
   {Kind:Word Text:vec OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 3
   {Kind:Word Text:waitpid OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 3
   {Kind:Word Text:warn OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 3
-node 8616 part 5 otherwise 8615
-  {Kind:Word Text:sub OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8614
-node 8617 part 2 otherwise 3
-  0 -> 8613
-  1 -> 8616
-node 8618 leaf set 1966
-node 8619 part 1 otherwise 1142
+node 8614 part 5 otherwise 8613
+  {Kind:Word Text:sub OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8612
+node 8615 part 2 otherwise 3
+  0 -> 8611
+  1 -> 8614
+node 8616 leaf set 1966
+node 8617 part 1 otherwise 1142
   "!" -> 8561
   "!=" -> 3937
   "!~" -> 8562
@@ -45173,14 +45007,14 @@ node 8619 part 1 otherwise 1142
   "**" -> 8567
   "**=" -> 8441
   "*=" -> 8441
-  "+" -> 8574
-  "++" -> 8575
+  "+" -> 8573
+  "++" -> 8574
   "+=" -> 8441
-  "," -> 8576
-  "-" -> 8582
-  "--" -> 8583
+  "," -> 8575
+  "-" -> 8580
+  "--" -> 8581
   "-=" -> 8441
-  "->" -> 8584
+  "->" -> 8582
   "-A" -> 1839
   "-B" -> 1839
   "-C" -> 1839
@@ -45209,90 +45043,90 @@ node 8619 part 1 otherwise 1142
   "-x" -> 1839
   "-z" -> 1839
   "." -> 8568
-  ".." -> 8585
-  "..." -> 8586
+  ".." -> 8583
+  "..." -> 8584
   ".=" -> 8441
   "/" -> 8174
-  "//" -> 8587
+  "//" -> 8585
   "//=" -> 8441
   "/=" -> 8441
-  ":" -> 8594
+  ":" -> 8592
   "<" -> 4926
-  "<<" -> 8595
+  "<<" -> 8593
   "<<=" -> 8441
   "<=" -> 4926
   "<=>" -> 2932
-  "=" -> 8596
+  "=" -> 8594
   "==" -> 3937
-  "=>" -> 8576
+  "=>" -> 8575
   "=~" -> 8562
   ">" -> 4926
   ">=" -> 4926
-  ">>" -> 8595
+  ">>" -> 8593
   ">>=" -> 8441
-  "?" -> 8597
-  "[" -> 8598
-  "\\" -> 8599
-  "^" -> 8600
-  "^." -> 8600
+  "?" -> 8595
+  "[" -> 8596
+  "\\" -> 8597
+  "^" -> 8598
+  "^." -> 8598
   "^.=" -> 8441
   "^=" -> 8441
-  "^^" -> 8601
+  "^^" -> 8599
   "^^=" -> 8441
-  "{" -> 8617
-  "|" -> 8600
-  "|." -> 8600
+  "{" -> 8615
+  "|" -> 8598
+  "|." -> 8598
   "|.=" -> 8441
   "|=" -> 8441
-  "||" -> 8601
+  "||" -> 8599
   "||=" -> 8441
-  "~" -> 8618
-  "~." -> 8618
+  "~" -> 8616
+  "~." -> 8616
   "~~" -> 2932
-node 8620 leaf set 1964
-node 8621 part 4 otherwise 3
+node 8618 leaf set 1964
+node 8619 part 4 otherwise 3
   0 -> 5
   39 -> 8
-node 8622 leaf set 1483
-node 8623 part 6 otherwise 88
-  {Kind:Word Text: other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8622
-  {Kind:Word Text:isa OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8622
-  {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8622
-node 8624 part 5 otherwise 8623
+node 8620 leaf set 1483
+node 8621 part 6 otherwise 88
+  {Kind:Word Text: other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 8620
+  {Kind:Word Text:isa OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8620
+  {Kind:Word Text:say OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:true Forced:false} -> 8620
+node 8622 part 5 otherwise 8621
   {Kind:Operator Text:( OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:true Repeat:false Array:false Maybe:false Forced:false} -> 88
   {Kind:Word Text:sort OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 88
-node 8625 leaf set 1500
-node 8626 part 6 otherwise 112
+node 8623 leaf set 1500
+node 8624 part 6 otherwise 112
   {Kind:Operator Text:-> OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Maybe:false Forced:false} -> 47
-node 8627 part 1 otherwise 3
+node 8625 part 1 otherwise 3
   "$" -> 32
-  "$#" -> 8625
+  "$#" -> 8623
   "%" -> 78
-  "@" -> 8626
-node 8628 leaf set 1976
-node 8629 leaf set 1959
-node 8630 leaf set 1951
-node 8631 leaf set 1949
-node 8632 part 2 otherwise 3
-  0 -> 8631
-  1 -> 8631
-node 8633 part 1 otherwise 3
-  ")" -> 8629
-  "]" -> 8630
-  "}" -> 8632
-node 8634 leaf set 1522
-node 8635 part 0 otherwise 3
+  "@" -> 8624
+node 8626 leaf set 1976
+node 8627 leaf set 1959
+node 8628 leaf set 1951
+node 8629 leaf set 1949
+node 8630 part 2 otherwise 3
+  0 -> 8629
+  1 -> 8629
+node 8631 part 1 otherwise 3
+  ")" -> 8627
+  "]" -> 8628
+  "}" -> 8630
+node 8632 leaf set 1522
+node 8633 part 0 otherwise 3
   3 -> 30
   5 -> 129
   6 -> 8549
   7 -> 8560
-  8 -> 8619
-  9 -> 8620
-  10 -> 8621
-  11 -> 8624
-  12 -> 8627
-  13 -> 8628
-  14 -> 8633
-  15 -> 8621
-  19 -> 8634
-root 8635
+  8 -> 8617
+  9 -> 8618
+  10 -> 8619
+  11 -> 8622
+  12 -> 8625
+  13 -> 8626
+  14 -> 8631
+  15 -> 8619
+  19 -> 8632
+root 8633

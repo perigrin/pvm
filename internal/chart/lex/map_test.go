@@ -30,8 +30,9 @@ import (
 // moved again when the token after a maybe isa or say took a plain word's successor classes too, and with BAREWORD
 // Word and LSTOP "say" when a known-off say came to read as a plain word, as perl 5.42.0 does, its handle mark dropped;
 // and "committed" alone when a + or - after a scalar came to read by PL_expect, as toke.c does: ADDOP alone after an
-// unmarked scalar, the unary terminal alone after one the lexer marks TermFollows. A plain say keeps its handle mark
-// since, which moved none of these.
+// unmarked scalar, the unary terminal alone after a marked one right after a handle taker's word. A plain say keeps
+// its handle mark since, which moved none of these. The METHCALL0 key over a marked scalar became seen then and left
+// the ledger, which moved the every-16th draw on by one: METHCALL0 "all" is drawn in "when"'s place.
 var mapHashes = map[string]string{
 	"ASSIGNOP Word \"x=\"":            "af783ffc0d77817a",
 	"ATTRLIST Word":                   "74fbaa50015e98a2",
@@ -100,8 +101,6 @@ var mapHashes = map[string]string{
 	"MULOP Word \"x\"":                "bcc35f78dd7a89f8",
 	"NOAMP Word \"q\"":                "ff07399931f97b8d",
 	"PERLY_BRACE_OPEN Operator \"{\"": "6b21ad51a035e6bc",
-	"PERLY_MINUS Operator \"-\"":      "de38116c232e8fcb",
-	"PERLY_PLUS Operator \"+\"":       "dbbdc6d36544eb90",
 	"PHASER Word \"ADJUST\"":          "ff07399931f97b8d",
 	"PRIVATEREF Word \"INIT\"":        "ff07399931f97b8d",
 	"PRIVATEREF Word \"default\"":     "ff07399931f97b8d",
