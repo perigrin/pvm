@@ -38,6 +38,18 @@
 # A "Too many arguments" refusal is the comma INSIDE: perl took the second
 # argument and then refused it.
 #
+# A return written Maybe[T] is T, or an undef the builtin gives only when
+# it fails: fileno of a closed handle, open of a missing file, a read on an
+# unopened handle. Measured on 5.42.0 for each, a call that succeeds
+# returns a defined value and one that fails returns undef; T|Undef is an
+# undef of normal use, as prototype(sub {}) and each(%h) at its end give.
+#
+# A parameter written Maybe[T] is one where an array or a hash is refused
+# rather than taken as its count: on 5.42.0 `perl -wce 'my @a; defined(@a)'`
+# is "Can't use 'defined(@array)'", and exists(%h) and delete(%h) are "not a
+# HASH or ARRAY element", where ref(@a) and not(@a) take the count silently.
+# Maybe[Scalar] is Scalar, so the slot's type is unchanged.
+#
 # The set those were drawn from was then differenced against perl's own:
 # all 266 names in regen/keywords.pl, each absent one put to perl in
 # expression position,
@@ -95,11 +107,11 @@ sub abs (Num $number = $_) Num;
 # address, a string, or undef on failure (measured: accepting on a
 # closed handle is undef). A `*` slot is `Glob *`, here and in the socket
 # builtins below.
-sub accept (Glob *new, Glob *socket) Str|Undef;
+sub accept (Glob *new, Glob *socket) Maybe[Str];
 # alarm schedules a SIGALRM in whole seconds, `$_` with none (measured:
 # `$_ = 3; alarm` sets 3, alarm(2.9) sets 2), and yields the seconds left
 # of the one before, 0 if none: undef for a negative time, with a warning.
-sub alarm (Int $seconds = $_) Int|Undef;
+sub alarm (Int $seconds = $_) Maybe[Int];
 # all and any take a block and then a LIST, which may be empty: `all {1} ()`
 # is true, and `all()` is "Not enough arguments" (measured). The block is a
 # literal block; `all sub {1}, 1` is a syntax error. Each returns a boolean
@@ -120,11 +132,11 @@ sub atan2 (Num $y, Num $x) Num;
 # boolean, or undef on failure (measured: binding a bound socket, connecting
 # to a closed port and any of them on a closed handle are undef). bind and
 # connect take a packed address.
-sub bind (Glob *socket, Str $name) Boolean|Undef;
+sub bind (Glob *socket, Str $name) Maybe[Boolean];
 # binmode sets a handle's layers, :raw with none (measured: on a :crlf
 # handle `binmode $fh` and `binmode $fh, ":raw"` leave the same layers),
 # and yields true, or undef for a closed handle.
-sub binmode (Glob *fh, Str $layer = ":raw") Boolean|Undef;
+sub binmode (Glob *fh, Str $layer = ":raw") Maybe[Boolean];
 sub bless (Ref $ref, Str $class = __PACKAGE__) BlessedRef;
 # break, continue and dump never return: break leaves a given block and
 # continue a when block, each dying "Can't "break" outside a given block"
@@ -181,9 +193,9 @@ sub chroot (Str $dir = $_) Int;
 sub close (Glob *fh = select()) Boolean;
 # closedir, rewinddir and seekdir yield true, or undef for a closed
 # dirhandle (measured).
-sub closedir (Glob *dh) Boolean|Undef;
+sub closedir (Glob *dh) Maybe[Boolean];
 # Measured as bind, above.
-sub connect (Glob *socket, Str $name) Boolean|Undef;
+sub connect (Glob *socket, Str $name) Maybe[Boolean];
 # Measured as break, above.
 sub continue () None;
 # cos, exp, log, sin and sqrt each take a number, `$_` with none (measured:
@@ -201,7 +213,7 @@ sub dbmclose (Hash \%hash) Boolean;
 # dbmopen ties the hash to a database and yields the tied object, an
 # AnyDBM_File, or undef when it cannot open one (measured: a missing
 # directory, or a mode of undef for a database that does not exist).
-sub dbmopen (Hash \%hash, Str $dbname, Int $mode) BlessedRef|Undef;
+sub dbmopen (Hash \%hash, Str $dbname, Int $mode) Maybe[BlessedRef];
 # defined, delete and exists have no prototype and are named unaries:
 # `defined $a, $b` is `defined($a), $b`, `delete $h{a}, $b` is
 # `delete($h{a}), $b` (B::Deparse -p). defined takes `$_` with none
@@ -211,12 +223,12 @@ sub dbmopen (Hash \%hash, Str $dbname, Int $mode) BlessedRef|Undef;
 #
 #   (delete $h{'a'}, $y)   comma outside  -> named unary
 #   (exists $h{'a'}, $y)   comma outside  -> named unary
-sub defined :unary (Scalar $thing = $_) Boolean;
+sub defined :unary (Maybe[Scalar] $thing = $_) Boolean;
 # delete of a slice, a `@` operand, yields its values: `delete @h{qw(a b)}`
 # is (1, 2) and `delete %h{qw(a b)}` (a, 1, b, 2). In scalar context it is
 # the last of them, so context does not fork it (measured).
 multi sub delete :unary (List @slice = die) List;
-multi sub delete :unary (Scalar $element) Scalar;
+multi sub delete :unary (Maybe[Scalar] $element) Scalar;
 # die and warn take a LIST of strings, which may be empty: `die()` and
 # `warn()` compile (measured). die never returns; warn returns true.
 # die throws any defined scalar: `eval { die E->new }` leaves the object in
@@ -280,7 +292,7 @@ sub eval :unary (Str $code = $_) Any;
 # "4*2"; evalbytes()` is 8), and yields what eval does, its last value:
 # evalbytes("(1,2)") is (1, 2), and the empty list on a syntax error.
 sub evalbytes (Str $code = $_) Any;
-sub exists :unary (Scalar $element) Boolean;
+sub exists :unary (Maybe[Scalar] $element) Boolean;
 # exit never returns. Its status is 0 with none, as with exit(0) or
 # exit(undef), and truncated to an integer: exit 3.7 exits 3 (measured).
 sub exit (Int $status = 0) None;
@@ -295,15 +307,15 @@ sub fc (Str $string = $_) Str;
 # and undef on error (measured: F_GETFD of a close-on-exec handle is 1 as
 # an IV, of another "0 but true" as a PV, of a closed handle undef). The
 # third argument is the call's integer or a buffer it writes into.
-sub fcntl (Glob *fh, Int $function, Scalar $argument) Str|Undef;
+sub fcntl (Glob *fh, Int $function, Scalar $argument) Maybe[Str];
 # fileno yields the descriptor, -1 for an in-memory handle, and undef for
 # a closed one (measured).
-sub fileno (Glob *fh) Int|Undef;
+sub fileno (Glob *fh) Maybe[Int];
 # flock yields 1 or 0 as an IV (measured: locking a closed handle is 0).
 sub flock (Glob *fh, Int $operation) Int;
 # fork yields the child's pid to the parent and 0 to the child, as an IV,
 # and undef when it cannot fork (measured under `prlimit --nproc=1`).
-sub fork () Int|Undef;
+sub fork () Maybe[Int];
 # formline formats a LIST through a picture into $^A, and yields true
 # (measured). The list may be empty: `formline("@<<")` compiles, and
 # `formline()` is "Not enough arguments".
@@ -356,7 +368,7 @@ sub getnetent () List;
 # getpeername and getsockname yield the packed address of a socket's peer
 # or its own, a string, and undef for a closed handle or, for getpeername,
 # a socket not connected (measured).
-sub getpeername (Glob *socket) Str|Undef;
+sub getpeername (Glob *socket) Maybe[Str];
 # getpgrp yields a process's group, the current process's with none, as
 # for 0 (measured: getpgrp() and getpgrp(0) agree), and -1 as an IV for a
 # process that does not exist.
@@ -402,11 +414,11 @@ sub getservbyport (Int $port, Str $proto) List;
 # Measured as getservbyname, above.
 sub getservent () List;
 # Measured as getpeername, above.
-sub getsockname (Glob *socket) Str|Undef;
+sub getsockname (Glob *socket) Maybe[Str];
 # getsockopt yields the option's packed value, a string (measured:
 # SO_REUSEADDR once set is "\1\0\0\0"), and undef on failure, an unknown
 # level or a closed handle.
-sub getsockopt (Glob *socket, Int $level, Int $optname) Str|Undef;
+sub getsockopt (Glob *socket, Int $level, Int $optname) Maybe[Str];
 # glob expands a pattern, `$_` with none: in list context every match, in
 # scalar context the next one, undef past the last -- one of the list's
 # values, so List covers both. `_;` keeps its `;`, which no type states,
@@ -427,7 +439,7 @@ sub glob :prototype(_;) (Str $pattern = $_) List;
 # 70 being whole, as hex's overflow is (measured with B::svref_2object).
 # The time is now with none (`gmtime()` is today's date), which undef is
 # not: gmtime(undef) is 1970.
-multi sub gmtime (Int $time = time) Str|Undef;
+multi sub gmtime (Int $time = time) Maybe[Str];
 multi sub gmtime (Int $time = time) List[Int];
 # Measured with do, above. Its operand is read at the assignment level,
 # `goto $x = 1` being `goto ($x = 1)`, as perlop puts it, so the line states
@@ -450,7 +462,7 @@ sub index (Str $string, Str $substring, Int $position = 0) Int;
 # Measured as abs, above.
 sub int (Num $number = $_) Int;
 # Measured as fcntl, above.
-sub ioctl (Glob *fh, Int $function, Scalar $argument) Str|Undef;
+sub ioctl (Glob *fh, Int $function, Scalar $argument) Maybe[Str];
 # isa is the infix operator, typed by its `:infix(ISA)` declaration below
 # (perigrin, 2026-10-07); no call reaches it as a function (`CORE::isa()`
 # is a syntax error). The line holds CORE.tpm to prototype("CORE::isa").
@@ -481,13 +493,13 @@ sub kill :prototype(@) (List @list) Int;
 sub lc (Str $string = $_) Str;
 # Measured as uc, below.
 sub lcfirst (Str $string = $_) Str;
-sub length (Str $string = $_) Int;
+sub length (Maybe[Str] $string = $_) Int;
 # Measured as chroot, above: link("nope", "h") is 0 as an IV.
 sub link (Str $old, Str $new) Int;
 # Measured as bind, above.
-sub listen (Glob *socket, Int $queuesize) Boolean|Undef;
+sub listen (Glob *socket, Int $queuesize) Maybe[Boolean];
 # Measured as gmtime, above.
-multi sub localtime (Int $time = time) Str|Undef;
+multi sub localtime (Int $time = time) Maybe[Str];
 multi sub localtime (Int $time = time) List[Int];
 sub lock :prototype(\[$@%&*]);
 # Measured as cos, above.
@@ -513,11 +525,11 @@ sub mkdir (Str $dir = $_, Int $mode = 0777) Int;
 # "0 but true" as a PV, semctl's GETVAL of 3 is 3 as an IV, and a removed
 # id undef). The last argument is the call's integer or a buffer IPC_STAT
 # writes into.
-sub msgctl (Int $id, Int $cmd, Scalar $arg) Str|Undef;
+sub msgctl (Int $id, Int $cmd, Scalar $arg) Maybe[Str];
 # msgget, semget and shmget yield the id, an IV, which may be 0 (measured:
 # the first IPC_PRIVATE queue was 0), and undef on error (measured: a key
 # with no queue and no IPC_CREAT).
-sub msgget (Int $key, Int $flags) Int|Undef;
+sub msgget (Int $key, Int $flags) Maybe[Int];
 # msgrcv receives into the scalar it is given, though its prototype is `$`,
 # not `\$` (measured: "zz" becomes the packed type and "hi"),
 # and, as msgsnd, semop, shmread and shmwrite do, yields 1 or 0 as an IV:
@@ -538,10 +550,10 @@ sub oct (Str $string = $_) Int|Inf;
 # package scalar of the handle's name, ${*$fh} (measured: `our $OF = "f";
 # open(OF)` opens f). It yields 1, a piped open the child's pid, and undef
 # on failure (measured).
-sub open (Glob *fh, Str $mode = ${*$fh}, List @list) Int|Undef;
+sub open (Glob *fh, Str $mode = ${*$fh}, List @list) Maybe[Int];
 # opendir yields true, or undef on failure (measured: opening a missing
 # directory is undef).
-sub opendir (Glob *dh, Str $dir) Boolean|Undef;
+sub opendir (Glob *dh, Str $dir) Maybe[Boolean];
 sub ord (Str $string = $_) Int;
 # pack takes a template and then the LIST of values it packs into one
 # string: `pack()` is "Not enough arguments", `pack("A")` compiles.
@@ -549,7 +561,7 @@ sub pack (Str $template, List @list) Str;
 # pipe opens a read and a write handle, both required (`pipe(R)` is "Not
 # enough arguments"), and yields true, or undef when it cannot (measured
 # under `prlimit --nofile=8`, "Too many open files").
-sub pipe (Glob *read, Glob *write) Boolean|Undef;
+sub pipe (Glob *read, Glob *write) Maybe[Boolean];
 # pop and shift take the array whole, defaulting to `@_` in a sub and to
 # `@ARGV` outside one (measured: `perl -e 'print pop' x y` prints y).
 sub pop (Array \@array = @_) Scalar;
@@ -581,7 +593,7 @@ sub rand (Num $max = 1) Num;
 # its start, as offset 0 does (measured: both leave "XYZWVU" as "ab").
 # A `*` slot is `Glob *`: a bareword handle or any scalar (RFC 0001, "A
 # typed signature and a prototype say the same thing"), here and below.
-sub read (Glob *fh, Scalar \$buffer, Int $length, Int $offset = 0) Int|Undef;
+sub read (Glob *fh, Scalar \$buffer, Int $length, Int $offset = 0) Maybe[Int];
 # readdir yields every remaining entry in list context and the next one in
 # scalar context, undef past the last -- one of the list's values, so
 # List covers both. A closed dirhandle is undef (measured).
@@ -593,7 +605,7 @@ sub readdir (Glob *dh) List;
 sub readline (Glob *fh = *ARGV) List;
 # readlink yields a link's target, `$_` with none, or undef for a file
 # that is not a link (measured).
-sub readlink (Str $path = $_) Str|Undef;
+sub readlink (Str $path = $_) Maybe[Str];
 # readpipe runs a command, `$_` with none (measured: `$_ = "echo z";
 # readpipe` is "z\n"), and forks on context: in list context its output a
 # line to an element, in scalar context all of it as one string --
@@ -603,13 +615,13 @@ sub readlink (Str $path = $_) Str|Undef;
 #
 #   perl -MO=Deparse,-p -e 'our ($a,$b); my $z = readpipe $a, $b;'
 #   ((my($z) = `$a`), $b);               comma OUTSIDE
-multi sub readpipe (Str $command = $_) Str|Undef;
+multi sub readpipe (Str $command = $_) Maybe[Str];
 multi sub readpipe (Str $command = $_) List[Str];
 # recv fills the caller's buffer, as read does (measured: three bytes of
 # "hello" leave "zz" as "hel"), and yields the sender's packed address, the
 # empty string for a stream socket, and undef on failure (measured: a
 # datagram's sender is a 16-byte sockaddr_in, a closed handle undef).
-sub recv (Glob *socket, Scalar \$buffer, Int $length, Int $flags) Str|Undef;
+sub recv (Glob *socket, Scalar \$buffer, Int $length, Int $flags) Maybe[Str];
 sub ref (Scalar $thing = $_) Str;
 # Measured as chroot, above: rename("nope", "x") is 0 as an IV.
 sub rename (Str $old, Str $new) Int;
@@ -635,7 +647,7 @@ sub return (List[Any] @values) Any;
 multi sub reverse :prototype(@) (List @list = ($_)) Str;
 multi sub reverse :prototype(@) (List @list) List;
 # Measured as closedir, above.
-sub rewinddir (Glob *dh) Boolean|Undef;
+sub rewinddir (Glob *dh) Maybe[Boolean];
 # Measured as index, above.
 sub rindex (Str $string, Str $substring, Int $position = length($string)) Int;
 # Measured as chroot, above: rmdir of a missing directory is 0 as an IV.
@@ -649,7 +661,7 @@ sub scalar (Scalar $expr) Scalar;
 # seek yields true, or false for a closed handle (measured).
 sub seek (Glob *fh, Int $position, Int $whence) Boolean;
 # Measured as closedir, above.
-sub seekdir (Glob *dh, Int $position) Boolean|Undef;
+sub seekdir (Glob *dh, Int $position) Maybe[Boolean];
 # select has no prototype and is a list operator: `select $a, $b` takes
 # both, and is "Not enough arguments for select system call". It forks on
 # arity. With no argument it yields the selected handle (`select()` is
@@ -665,9 +677,9 @@ multi sub select (FileHandle $fh) Str;
 # -w, while a timeout of "abc" warns it isn't numeric (measured).
 multi sub select ($r, $w, $e, Num|Undef $timeout) List;
 # Measured as msgctl, above.
-sub semctl (Int $id, Int $semnum, Int $cmd, Scalar $arg) Str|Undef;
+sub semctl (Int $id, Int $semnum, Int $cmd, Scalar $arg) Maybe[Str];
 # Measured as msgget, above.
-sub semget (Int $key, Int $nsems, Int $flags) Int|Undef;
+sub semget (Int $key, Int $nsems, Int $flags) Maybe[Int];
 # Measured as msgrcv, above. The operations are a packed string.
 sub semop (Int $id, Str $opstring) Int;
 # send yields how many bytes it sent, an IV, and undef on failure. With an
@@ -697,13 +709,13 @@ sub setpwent () Boolean;
 # Measured as sethostent, above.
 sub setservent (Scalar $stayopen) Boolean;
 # Measured as bind, above. The value is an integer or a packed string.
-sub setsockopt (Glob *socket, Int $level, Int $optname, Scalar $optval) Boolean|Undef;
+sub setsockopt (Glob *socket, Int $level, Int $optname, Scalar $optval) Maybe[Boolean];
 # Measured as pop, above.
 sub shift (Array \@array = @_) Scalar;
 # Measured as msgctl, above.
-sub shmctl (Int $id, Int $cmd, Scalar $arg) Str|Undef;
+sub shmctl (Int $id, Int $cmd, Scalar $arg) Maybe[Str];
 # Measured as msgget, above.
-sub shmget (Int $key, Int $size, Int $flags) Int|Undef;
+sub shmget (Int $key, Int $size, Int $flags) Maybe[Int];
 # Measured as msgrcv, above: shmread reads into the scalar it is given,
 # "q" becoming "hello".
 sub shmread (Int $id, Scalar $var, Int $pos, Int $size) Int;
@@ -711,7 +723,7 @@ sub shmread (Int $id, Scalar $var, Int $pos, Int $size) Int;
 sub shmwrite (Int $id, Str $string, Int $pos, Int $size) Int;
 # shutdown yields 1 as an IV, 0 for a socket not connected and undef for a
 # closed handle (measured).
-sub shutdown (Glob *socket, Int $how) Int|Undef;
+sub shutdown (Glob *socket, Int $how) Maybe[Int];
 # Measured as cos, above.
 sub sin (Num $number = $_) Num;
 # sleep takes whole seconds, sleep(1.7) sleeping 1, and yields the seconds
@@ -723,9 +735,9 @@ sub sin (Num $number = $_) Num;
 # default.
 sub sleep (Optional[Int] $seconds) Int;
 # Measured as bind, above: an unknown domain is undef.
-sub socket (Glob *socket, Int $domain, Int $type, Int $protocol) Boolean|Undef;
+sub socket (Glob *socket, Int $domain, Int $type, Int $protocol) Maybe[Boolean];
 # Measured as bind, above: an unknown domain is undef.
-sub socketpair (Glob *socket1, Glob *socket2, Int $domain, Int $type, Int $protocol) Boolean|Undef;
+sub socketpair (Glob *socket1, Glob *socket2, Int $domain, Int $type, Int $protocol) Maybe[Boolean];
 # splice takes the array whole, then a LIST as push does. With no length
 # it removes to the end, as `scalar(@array)` does, a length past the end
 # being clipped (measured: `splice(@a, 1)` and `splice(@a, 1, scalar(@a))`
@@ -787,21 +799,21 @@ sub syscall (Int $number, List @args) Int;
 # sysopen takes a handle, a path and the O_ flags, and permissions, 0666
 # with none (measured under umask 0: a file it creates is 0666). It yields
 # true, or undef on failure.
-sub sysopen (Glob *fh, Str $path, Int $mode, Int $perms = 0666) Boolean|Undef;
+sub sysopen (Glob *fh, Str $path, Int $mode, Int $perms = 0666) Maybe[Boolean];
 # Measured as read, above.
-sub sysread (Glob *fh, Scalar \$buffer, Int $length, Int $offset = 0) Int|Undef;
+sub sysread (Glob *fh, Scalar \$buffer, Int $length, Int $offset = 0) Maybe[Int];
 # sysseek yields the new position, a position of 0 being the string
 # "0 but true", and undef on error (measured: sysseek($fh, 3, 0) is 3 as
 # an IV, sysseek($fh, 0, 0) "0 but true" as a PV, a closed handle undef).
-sub sysseek (Glob *fh, Int $position, Int $whence) Str|Undef;
+sub sysseek (Glob *fh, Int $position, Int $whence) Maybe[Str];
 # syswrite writes the whole string from its start when given no length,
 # as length($string) and offset 0 do (measured: both write 5 bytes of
 # "hello"), and yields how many it wrote, undef on error.
-sub syswrite (Glob *fh, Str $string, Int $length = length($string), Int $offset = 0) Int|Undef;
+sub syswrite (Glob *fh, Str $string, Int $length = length($string), Int $offset = 0) Maybe[Int];
 # Measured as eof, above.
 sub tell (Glob *fh = ${^LAST_FH}) Int;
 # telldir yields the position, undef for a closed dirhandle (measured).
-sub telldir (Glob *dh) Int|Undef;
+sub telldir (Glob *dh) Maybe[Int];
 sub tie :prototype(\[$@%*]$@);
 sub tied :prototype(\[$@%*]);
 # time yields the seconds since the epoch, an IV (measured).
@@ -814,7 +826,7 @@ sub times () List[Num];
 # (measured: `truncate F, 1` with F a bareword handle, and
 # truncate("a", 1), both cut the file), and yields true, or undef on
 # failure.
-sub truncate (Str|FileHandle $file, Int $length) Boolean|Undef;
+sub truncate (Str|FileHandle $file, Int $length) Maybe[Boolean];
 # String transforms. Each takes a string and yields one; return types
 # measured on 5.42 rather than transcribed. With no argument each takes
 # `$_`: `uc()` compiles (measured).
@@ -891,9 +903,9 @@ sub write (Glob *fh = select()) Boolean;
 # `$@` takes scalar(@a). Each returns 1, or undef when the write fails.
 # Each returns a boolean when the write succeeds and undef when it fails:
 # to a closed handle all three give undef (measured).
-sub print (FileHandle $fh = select(): List[Str] @args = ($_)) Boolean|Undef;
-sub printf (FileHandle $fh = select(): List @args = ($_)) Boolean|Undef;
-sub say (FileHandle $fh = select(): List[Str] @args = ($_)) Boolean|Undef;
+sub print (FileHandle $fh = select(): List[Str] @args = ($_)) Maybe[Boolean];
+sub printf (FileHandle $fh = select(): List @args = ($_)) Maybe[Boolean];
+sub say (FileHandle $fh = select(): List[Str] @args = ($_)) Maybe[Boolean];
 
 # exec and system: the slot is the program to run, `exec {'/bin/sh'} @args`
 # or `system $shell "-sh"`, and with it the list may not be empty: `exec

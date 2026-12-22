@@ -223,6 +223,32 @@ func (st *SymbolTable) UndoFrame() {
 	}
 }
 
+// UndoFrameIn is UndoFrame for the touches outside inner: a name inner or a
+// scope under it holds keeps what the span gave it. A sub's body is walked in
+// a span of its own so that what it does to the variables around it is not
+// kept where it is written, while its own variables keep their types.
+func (st *SymbolTable) UndoFrameIn(inner *Scope) {
+	f := st.frames[len(st.frames)-1]
+	st.frames = st.frames[:len(st.frames)-1]
+	for _, touched := range []map[scopedName]Symbol{f.vars, f.elems} {
+		for n, before := range touched {
+			if !n.scope.within(inner) {
+				st.put(n, before)
+			}
+		}
+	}
+}
+
+// within reports whether s is inner or a scope under it.
+func (s *Scope) within(inner *Scope) bool {
+	for ; s != nil; s = s.parent {
+		if s == inner {
+			return true
+		}
+	}
+	return false
+}
+
 // recordFrame notes, in the innermost open frame, that name in scope is
 // about to be changed from before -- unless some earlier touch in that
 // frame already recorded it, since a frame's value is what name held when

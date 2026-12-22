@@ -11,6 +11,9 @@ import (
 
 // rule types reading r of n, whose rule is of the given kind.
 func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
+	if t, ok := w.callRule(kind, n, r); ok {
+		return t
+	}
 	switch kind {
 	case rEmpty:
 		return types.Unknown
@@ -93,11 +96,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return types.HashRef
 	case rAnonSub:
 		// The body runs when the sub is called, not here: what it does to a variable around it is not kept.
-		w.st.PushFrame()
-		w.st.EnterScope("anon")
-		w.children(n, r)
-		w.st.ExitScope()
-		w.st.UndoFrame()
+		w.code(n, func() { w.children(n, r) })
 		return types.CodeRef
 	case rBuiltin:
 		return w.builtin(n, r)
@@ -307,17 +306,35 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 		}
 	}
 	sigs := w.core.builtin(name)
+	// A `$` slot leaves its argument's context unknown, so an aggregate there reaches checkArg as itself, a ternary's
+	// arm too: perl 5.42.0 -w warns "length() used on @a" on `length(1 ? @a : "x")`. A slurpy slot is list context.
 	for i, a := range args {
-		if len(sigs) > 0 && builtinArgType(sigs, i) != types.List {
-			w.ctx[a.ID()] = types.ScalarCtx
+		if slotContext(sigs, i) == types.ListCtx {
+			w.ctx[a.ID()] = types.ListCtx
 		}
 	}
-	w.children(n, r)
+	if base := strings.TrimPrefix(name, "CORE::"); base == "eval" || base == "sort" {
+		// A return in an eval or sort block returns from the block, not the sub around it: perl 5.42.0 -w is
+		// silent on `sub f { my $x = eval { return undef }; return 1 } f() + 1`. A map or grep block's returns
+		// from the sub.
+		saved := w.returns
+		w.returns = nil
+		w.children(n, r)
+		w.returns = saved
+	} else {
+		w.children(n, r)
+	}
+	if strings.TrimPrefix(name, "CORE::") == "return" {
+		w.returned(args)
+	}
 	if strings.TrimPrefix(name, "CORE::") == "undef" {
 		return types.Undef
 	}
 	if len(sigs) == 0 {
 		return types.Unknown
+	}
+	if base := strings.TrimPrefix(name, "CORE::"); base != "return" {
+		w.checkBuiltin(base, sigs, n, args)
 	}
 	if len(args) == 1 {
 		if base := strings.TrimPrefix(name, "CORE::"); base == "pop" || base == "shift" {
@@ -419,6 +436,11 @@ func (w *nodeWalk[N]) narrow(sigil, name string, init N, t types.Type) types.Typ
 	}
 	if t != types.Unknown {
 		w.st.UpdateType(full, t)
+	}
+	if sigil == "$" {
+		u, _ := w.unwrap(init)
+		w.st.UpdateClassType(full, w.class[u.ID()])
+		w.st.UpdatePossibleUndef(full, w.markedPossibleUndef(init))
 	}
 	return t
 }

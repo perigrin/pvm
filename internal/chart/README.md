@@ -969,6 +969,19 @@ words).
   tags a declared `import` carries (`:hint(...)`, the same tags the loader
   reads from a module's source; a `.tpm` governs where present). A statement
   with more than one derivation is an error, never a reading picked silently.
+  `Maybe[T]` is `T|Undef` to RD and to the lattice, and means one more thing
+  where it is written (perigrin's rulings, 2026-12-22), which narrows RFC
+  0001's "`Maybe[T]` is `Undef|T`":
+  - A return written `Maybe[T]` is an Undef the sub gives only when it fails.
+    The package lists the sub in `FailureUndef`, which a consumer reads to
+    judge the result without that Undef. CORE.tpm writes it for `fileno`,
+    `open`, `read` and the other builtins perl 5.42.0 gives undef only on
+    failure; a return written `T|Undef` is an Undef of normal use.
+  - A parameter written `Maybe[T]` is a slot where an array or a hash is
+    refused rather than taken as its count. The package lists the sub in
+    `Uncounted`. CORE.tpm writes `Maybe[Scalar]`, which is `Scalar`, for the
+    slot of `defined`, `exists` and `delete`, the builtins perl 5.42.0 -c
+    refuses an aggregate in.
 - `derive.go`: between a sub's prototype and its types, the table of
   `docs/rfcs/0001-type-libraries.md` read both ways.
 - `levels.go`: the precedence order from `:equiv`, `:tighter` and `:looser`,

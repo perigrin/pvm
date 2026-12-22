@@ -17,9 +17,12 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		w.children(n, r)
 		return types.Unknown
 	case rBlock:
+		// A package statement in the block is in force to its end.
+		pkg := w.pkg
 		w.st.EnterScope("block")
 		w.children(n, r)
 		w.st.ExitScope()
+		w.pkg = pkg
 	case rIf:
 		w.st.EnterScope("if")
 		cond, then, els := n.Child(r, 3), n.Child(r, 5), n.Child(r, 6)
@@ -174,35 +177,41 @@ func (w *nodeWalk[N]) modifier(n N, r int) {
 }
 
 // exits reports whether n always leaves the code around it: its last statement is a return, or a call of a builtin
-// CORE.tpm declares to return nothing, as die and exit.
+// CORE.tpm declares to return nothing, as die and exit. A node of several readings exits where every reading does,
+// since exactly one of them is perl's.
 func (w *nodeWalk[N]) exits(n N) bool {
-	for n.Readings() == 1 {
-		rule := ruleText(n.Rule(0))
-		switch {
-		case rule == "stmtseq ::= stmtseq fullstmt":
-			n = n.Child(0, 1)
-			continue
-		case strings.HasPrefix(rule, "block ::=") || strings.HasPrefix(rule, "mblock ::="):
-			n = n.Child(0, 2)
-			continue
-		case nodeRules[rule] == rBuiltin:
-			name := strings.TrimPrefix(w.text(n.Child(0, 0)), "CORE::")
-			if name == "return" {
-				return true
-			}
-			sigs := w.core.builtin(name)
-			for _, s := range sigs {
-				if s.Returns != types.None {
-					return false
-				}
-			}
-			return len(sigs) > 0
-		}
-		c, ok := w.only(n, 0)
-		if !ok {
+	if n.Readings() == 0 {
+		return false
+	}
+	for r := range n.Readings() {
+		if !w.exitsReading(n, r) {
 			return false
 		}
-		n = c
 	}
-	return false
+	return true
+}
+
+// exitsReading reports whether reading r of n always leaves the code around it, as exits says.
+func (w *nodeWalk[N]) exitsReading(n N, r int) bool {
+	rule := ruleText(n.Rule(r))
+	switch {
+	case rule == "stmtseq ::= stmtseq fullstmt":
+		return w.exits(n.Child(r, 1))
+	case strings.HasPrefix(rule, "block ::=") || strings.HasPrefix(rule, "mblock ::="):
+		return w.exits(n.Child(r, 2))
+	case nodeRules[rule] == rBuiltin:
+		name := strings.TrimPrefix(w.text(n.Child(r, 0)), "CORE::")
+		if name == "return" {
+			return true
+		}
+		sigs := w.core.builtin(name)
+		for _, s := range sigs {
+			if s.Returns != types.None {
+				return false
+			}
+		}
+		return len(sigs) > 0
+	}
+	c, ok := w.only(n, r)
+	return ok && w.exits(c)
 }
