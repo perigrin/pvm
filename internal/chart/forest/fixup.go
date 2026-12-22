@@ -100,7 +100,7 @@ func (r *resolver) decide(k int) lexer.Reading {
 // rule is the reading of the word at token k, declared or not, with prototype proto ("" for none), as
 // testdata/branching/constructs.txt holds against perl 5.42.0 and chart.PerlReading reads perl's report: a declared
 // word by its prototype, the empty one an operator after it, one opening with & a block before {, any other a term;
-// an undeclared word in a handle slot, before ( or in an indirect object's class slot a term, before { under the
+// an undeclared word in a handle slot, before ( or in an indirect object's class slot (classSlot) a term, before { under the
 // indirect feature a block, before a scalar or a word no keyword names under the indirect feature a term
 // (intuit_method's indirect object), and otherwise an operator after it.
 func (r *resolver) rule(k int, declared bool, proto string) lexer.Reading {
@@ -141,17 +141,21 @@ func (r *resolver) handleSlot(k int) bool {
 	return r.fileSlot(k) || r.is(p, "sort")
 }
 
-// classSlot is whether token k is the class of an indirect object: the word before it is one no keyword names, read
-// as a method by intuit_method because nothing declares it, so toke.c takes the word at k as its class and reads what
-// follows as a term (perl 5.42.0: `new Foo { a => 1 };` is `'Foo'->new({'a', 1})`). The caller checks the indirect
-// feature, without which intuit_method reads no method.
+// classSlot is whether token k is the class of an indirect object: the word before it is one no keyword names and
+// that is not itself an indirect object's class, read as a method by intuit_method because nothing declares it, so
+// toke.c takes the word at k as its class and reads what follows as a term (perl 5.42.0: `new Foo { a => 1 };` is
+// `'Foo'->new({'a', 1})`). intuit_method consumes the class word, so the word after a class is no class: `foo bar baz
+// / 2` is `'bar'->foo('baz' / 2)`, and in a longer chain the slots alternate. The caller checks the indirect feature,
+// without which intuit_method reads no method.
 func (r *resolver) classSlot(k int) bool {
 	p := k - 1
 	if !r.isWord(p) || lexer.IsKeyword(r.text(p)) || r.is(p-1, "->") || r.features(p).On&lex.FeatureIndirect == 0 {
 		return false
 	}
-	_, st := r.lookup(r.text(p), p)
-	return st != declared
+	if _, st := r.lookup(r.text(p), p); st == declared {
+		return false
+	}
+	return !r.classSlot(p)
 }
 
 // wordAt is the word starting at byte at of src, its package separators included, as the census reads the word after

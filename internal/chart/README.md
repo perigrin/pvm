@@ -503,8 +503,9 @@ The shared packed forest and everything after recognition.
   `{`, any other a term (so `($)` reads `{` as a hash); an undeclared word in
   a handle slot (a filehandle-taking list operator's, or `sort`'s), before
   `(`, or in an indirect object's class slot, after an undeclared word no
-  keyword names, a term (perl 5.42.0 reads `new Foo { a => 1 };` as
-  `'Foo'->new({'a', 1})`), before `{` a block under the `indirect` feature and an
+  keyword names that is not itself an indirect object's class, a term (perl 5.42.0 reads `new Foo { a => 1 };` as
+  `'Foo'->new({'a', 1})`, and `foo bar baz / 2` as `'bar'->foo('baz' / 2)`),
+  before `{` a block under the `indirect` feature and an
   operator without it (where perl refuses), before a scalar, or a word no
   keyword names, a term under `indirect` (an indirect object), and an
   operator everywhere else. A construct `constructs.txt` disposes as the same

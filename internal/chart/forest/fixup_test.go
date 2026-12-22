@@ -541,20 +541,28 @@ func TestFixupDefaultParseDecides(t *testing.T) {
 // TestFixupClassSlotTerm: an undeclared word in the class slot of an undeclared method word is decided a term, as
 // toke.c's intuit_method takes it, so the { after it opens an anonymous hash: perl 5.42.0 deparses `new Foo { a => 1 };`
 // as `'Foo'->new({'a', 1})`, and the decided file parses. A keyword before the word leaves no class slot, and a
-// declared word before it is a call, not a method, so Foo's own rule decides it: `sub new; new Foo { 1 }` is
-// `new(Foo {1})` on 5.42.0, an indirect object's block.
+// declared word before it is a call, not a method, so the word's own rule decides it: `sub new; new Foo { 1 }` is
+// `new(Foo {1})` on 5.42.0, an indirect object's block. intuit_method consumes the class word itself, so the word after
+// a class is no class, and in a longer chain the slots alternate; each row's perl 5.42.0 reading is quoted.
 func TestFixupClassSlotTerm(t *testing.T) {
 	for _, c := range []struct {
-		src  string
-		want lexer.Reading
+		src, at string
+		want    lexer.Reading
 	}{
-		{"new Foo { a => 1 };\n", lexer.ReadList},
-		{"sub new; new Foo { 1 };\n", lexer.ReadBlock},
+		{"new Foo { a => 1 };\n", "Foo", lexer.ReadList},
+		{"sub new; new Foo { 1 };\n", "Foo", lexer.ReadBlock},
+		{"foo bar baz / 2; #/;\n", "baz", lexer.ReadOperator},    // 'bar'->foo('baz' / 2)
+		{"foo bar baz < 2; #>;\n", "baz", lexer.ReadOperator},    // 'bar'->foo('baz' < 2)
+		{"foo bar baz & 1;\n", "baz", lexer.ReadOperator},        // 'bar'->foo('baz' & 1)
+		{"new Foo bar { a => 1 };\n", "bar", lexer.ReadBlock},    // 'Foo'->new((bar {'a', 1}))
+		{"foo bar baz { 1 };\n", "baz", lexer.ReadBlock},         // 'bar'->foo((baz {1}))
+		{"foo bar baz qux { a => 1 };\n", "qux", lexer.ReadList}, // 'bar'->foo('qux'->baz({'a', 1}))
+		{"foo bar baz qux / 2; #/;\n", "qux", lexer.ReadList},    // 'bar'->foo('qux'->baz(/ 2; #/))
 	} {
 		got := decideSrc(t, c.src, Scope{})
-		d, ok := got.at(strings.Index(c.src, "Foo"))
+		d, ok := got.at(strings.Index(c.src, c.at))
 		if !ok || d.Reading != c.want {
-			t.Errorf("%q: decided %+v (point %v), want reading %d", c.src, d, ok, c.want)
+			t.Errorf("%q: decided %+v at %s (point %v), want reading %d", c.src, d, c.at, ok, c.want)
 		}
 		if got.f == nil {
 			t.Errorf("%q: Parse refuses it: %+v", c.src, got.ref)

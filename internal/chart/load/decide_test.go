@@ -110,7 +110,6 @@ func TestLoaderDecidedPathEqualsParse(t *testing.T) {
 			if !slices.Equal(got, pathTokens(Build(src).Stream)) {
 				changed++
 			}
-
 		}
 	}
 	t.Logf("%d branched files (%d apart): %d decisions, %d without a forest; %d files read off the plain lex", files, apart, decided, noForest, changed)

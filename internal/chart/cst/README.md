@@ -81,15 +81,9 @@ reading's children, so a reading is one way down the chain, and a
 rule-position node is never a child, a node or a reading
 (`TestSPPFNoRulePositionNodeVisible`).
 
-A node's span is its bytes. On the linear lattice `forest.Parse` builds,
-edge k runs from node k, so the span reads `Forest.Spans` by the node's
-lattice nodes; over a branching lattice's forest, which carries
-`Forest.Joins`, it reads the edges its first and last tokens are, along its
-first derivation (`TestSPPFViewOnBranchingLattice`).
-
-shortcut: two edges joining the same two nodes are taken to span the same
-bytes, as two readings of one token do; read the leaf's terminal against the
-edges' sets if a lexer ever forks into two tokens over one pair of nodes.
+A node's span is its bytes. `forest.Parse` decides every branch point and
+parses the one decided path, so its lattice is linear: edge k runs from node
+k, and the span reads `Forest.Spans` by the node's lattice nodes.
 
 ## `CST`
 

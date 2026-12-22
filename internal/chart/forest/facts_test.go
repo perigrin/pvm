@@ -84,6 +84,24 @@ func TestOracleSubject(t *testing.T) {
 			{"line":2,"end_line":6,"name":"Foo::bar","took_reference":false,"unresolved":true},
 			{"kind":"reference","line":2,"end_line":6,"took_reference":true},
 			{"kind":"reference","line":7,"end_line":7,"took_reference":true}]}`},
+		// eleven such statements: the block's readings exceed the limit and collapse under Parse (ten do not;
+		// TestSubjectFactsCollapsedFixture), so the collapsed statement hedges only what its readings disagree on
+		// (perigrin, 2026-11-16, "Narrow it"): each Foo::bar Unresolved, the \@a every reading holds decided;
+		// collapsed.pl's six no longer collapse once each { is decided
+		{"collapsed11.pl", `{"ok":true,"prototypes":{},"call_sites":[
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"kind":"reference","line":2,"end_line":7,"took_reference":true},
+			{"kind":"reference","line":8,"end_line":8,"took_reference":true}]}`},
 		// under use utf8 a handle's name is runes, not bytes: perl reads <FÉ> as readline, not a glob
 		{"utf8readline.pl", `{"ok":true,"prototypes":{},"call_sites":[{"kind":"readline","line":3,"end_line":3}]}`},
 		// without use utf8 in force, perl reads <FÉ> as a glob: none at all, one a block ended, one no utf8 turned off
@@ -390,6 +408,25 @@ func TestSubjectFactsPositionsAreBytesOnLinear(t *testing.T) {
 			t.Errorf("%q: site %+v stands at byte %d, which starts no span or is its token's index", src, st, st.Byte)
 		case st.Name != "" && !strings.HasPrefix(src[st.Byte:], st.Name):
 			t.Errorf("%q: call site %+v at byte %d, which is %q", src, st, st.Byte, src[st.Byte:f.Spans[k].End])
+		}
+	}
+}
+
+// TestSubjectFactsCollapsedFixture: collapsed11.pl is the fixture of a collapsed statement under Parse, and collapsed.pl
+// no longer is: TestOracleSubject's goldens for them exercise the collapse path and its absence.
+func TestSubjectFactsCollapsedFixture(t *testing.T) {
+	tab := committedTables(t)
+	for name, want := range map[string]int{"collapsed11.pl": 1, "collapsed.pl": 0} {
+		src, err := os.ReadFile(filepath.Join("testdata", "subject", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, ref := Parse(tab, src, Scope{})
+		if f == nil {
+			t.Fatalf("%s: refused: %+v", name, ref)
+		}
+		if f.Readings.Collapsed != want {
+			t.Errorf("%s: %d collapsed statements, want %d (%+v)", name, f.Readings.Collapsed, want, f.Readings)
 		}
 	}
 }
