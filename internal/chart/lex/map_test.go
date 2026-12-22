@@ -92,6 +92,7 @@ var mapHashes = map[string]string{
 	"METHCALL0 Word \"m\"":            "ff07399931f97b8d",
 	"METHCALL0 Word \"qq\"":           "ff07399931f97b8d",
 	"METHCALL0 Word \"try\"":          "ff07399931f97b8d",
+	"METHCALL0 Word \"when\"":         "ff07399931f97b8d",
 	"METHCALL0 Word \"x\"":            "ff07399931f97b8d",
 	"MULOP Word \"x\"":                "bcc35f78dd7a89f8",
 	"NOAMP Word \"q\"":                "ff07399931f97b8d",
