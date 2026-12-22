@@ -356,3 +356,39 @@ func TestNodeInferPortWidenWritten(t *testing.T) {
 		t.Errorf("%q: %+v, want the Undef in eq reported", src, got)
 	}
 }
+
+// TestNodeInferPortSubLocals: a variable a sub's body declares keeps the type the body gives it; only what the body
+// does to variables around it is not kept where the sub is written. perl 5.42.0 -MO=Deparse keeps `my $x = 1` and
+// `$x + 1` as written; the symbols are what testdata/lowered's decl/sub_named and calls/param_usage goldens hold.
+func TestNodeInferPortSubLocals(t *testing.T) {
+	for _, tc := range []struct {
+		src, name string
+		want      ptypes.Type
+	}{
+		{"sub greet { my $x = 1; }\n", "$x", ptypes.Int},
+		{"sub calc { my $x = shift; my $result = $x + 1; }\n", "$result", ptypes.Num | ptypes.Inf},
+		{"my $f = sub { my $inner = 1; };\n", "$inner", ptypes.Int},
+	} {
+		res, _ := analyzeNode(t, tc.src)
+		got := ptypes.Unknown
+		for _, s := range res.Symbols.AllSymbols() {
+			if s.Name == tc.name {
+				got = s.Type
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%q: %s is %v, want %v", tc.src, tc.name, got, tc.want)
+		}
+	}
+}
+
+// TestNodeInferPortForwardDecl: `sub f;` declares a sub and defines none, so it puts no symbol, as decl/sub_named's
+// golden holds; perl 5.42.0 prints "" for `sub forward; print defined &forward`.
+func TestNodeInferPortForwardDecl(t *testing.T) {
+	res, _ := analyzeNode(t, "sub forward;\nsub answer { 42 }\n")
+	for _, s := range res.Symbols.AllSymbols() {
+		if s.Name == "main::forward" {
+			t.Errorf("sub forward; put %+v", s)
+		}
+	}
+}

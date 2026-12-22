@@ -49,17 +49,18 @@ func (w *nodeWalk[N]) callRule(kind nodeRule, n N, r int) (types.Type, bool) {
 
 // code walks f, over body, as code that runs when it is called, not where it is written: a sub's body or a block a
 // call takes, in a scope and a frame of its own, with returns of its own and the package in force where it is
-// written. It reads a variable from around it as widenWritten says, and what it does to one is not kept, except that
-// one it writes is widened after it. It is what f's returns give.
+// written. Its own variables keep the types it gives them. It reads a variable from around it as widenWritten says,
+// and what it does to one is not kept, except that one it writes is widened after it. It is what f's returns give.
 func (w *nodeWalk[N]) code(body N, f func()) subReturns {
 	saved, pkg := w.returns, w.pkg
 	w.returns = &subReturns{known: true}
 	w.st.PushFrame()
 	w.st.EnterScope("sub")
+	scope := w.st.current
 	widened := w.widenWritten(body)
 	f()
 	w.st.ExitScope()
-	w.st.UndoFrame()
+	w.st.UndoFrameIn(scope)
 	rs := *w.returns
 	w.returns, w.pkg = saved, pkg
 	// After the code a variable it writes holds what it held or what the code wrote, as it has run or not: perl
@@ -278,11 +279,11 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 		case "subname":
 			name = w.text(c)
 		case "optsubbody", "optsigsubbody":
-			body, hasBody = c, true
+			body, hasBody = c, c.Readings() != 1 || !strings.HasSuffix(ruleText(c.Rule(0)), "PERLY_SEMICOLON")
 		}
 	}
 	key := ""
-	if name != "" {
+	if name != "" && hasBody {
 		sp := n.Span()
 		sym := Symbol{Type: types.Code, Kind: SymSubroutine, StartByte: uint32(sp.Start), EndByte: uint32(sp.End), decl: n.ID()}
 		if lexical {
