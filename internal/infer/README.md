@@ -44,6 +44,7 @@ one of the two (`TestNodeInferCoversEveryGrammarRule`).
 - `node_flow.go`: blocks, `if` and `unless`, loops and statement modifiers.
 - `node_calls.go`: calls of subs and methods, subs and their signatures,
   packages, classes and `use`.
+- `node_params.go`: a named sub's parameters, typed by how its body uses them.
 - `node_project.go`: `NodeProjectIndex`, the analyses of other modules.
 - `node_core.go`: the `CORE.tpm` tables.
 - `node_rules.go`: `nodeRules` and `nodeUnported`.
@@ -106,6 +107,16 @@ A call no rule types, into a module no `@INC` entry holds or through a code
 reference, has no type. `Class->new` is a blessed reference of its class,
 and a method on it, or on the class by name, is typed as a call of
 `Class::method`.
+
+A sub's body runs when it is called. Its own variables keep the types it
+gives them; what it does to a variable around it is not kept where it is
+written, except that a variable it assigns is widened to its sigil's type
+after it, and the body reads a variable that any assignment in the file
+writes at its sigil's type. A body ending in an `if` with an `else` returns
+what each branch gives. A `return` inside an `eval` or `sort` block is that
+block's. A named sub's parameters -- its signature's scalars, `my (...) =
+@_`, leading `my $v = shift`s, or `$_[0]` -- are typed by what the operators
+and builtins they are handed expect (`Symbol.ParamTypes`).
 
 ## The project index
 

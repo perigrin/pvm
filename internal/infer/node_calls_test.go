@@ -392,3 +392,31 @@ func TestNodeInferPortForwardDecl(t *testing.T) {
 		}
 	}
 }
+
+// TestNodeInferPortParamTypes: a named sub's parameters -- its signature's scalars, else what `my (...) = @_` unpacks
+// as its first statement, else the `my $v = shift` statements it opens with, else $_[0] where it reads that -- are
+// typed by what the operators and builtins they are handed expect of them, every constraint intersected; a parameter
+// nothing constrains is Unknown, and a sub none of whose parameters is constrained records none.
+func TestNodeInferPortParamTypes(t *testing.T) {
+	for _, tc := range []struct {
+		src, sub string
+		names    []string
+		want     []ptypes.Type
+	}{
+		{"sub calc { my $x = shift; my $result = $x + 1; }\n", "calc", []string{"$x"}, []ptypes.Type{ptypes.Num}},
+		{"sub cat { my ($x, $y) = @_; $x . $y }\n", "cat", []string{"$x", "$y"}, []ptypes.Type{ptypes.Str, ptypes.Str}},
+		{"use v5.36;\nsub mul($x, $y) { $x * $y }\n", "mul", []string{"$x", "$y"}, []ptypes.Type{ptypes.Num, ptypes.Num}},
+		{"sub size { length($_[0]) }\n", "size", []string{"$_[0]"}, []ptypes.Type{ptypes.Str}},
+		{"sub two { my $a1 = shift; my $b1 = shift; $b1 + 1 }\n", "two", []string{"$a1", "$b1"}, []ptypes.Type{ptypes.Unknown, ptypes.Num}},
+		{"sub passthrough { my $x = shift; return $x; }\n", "passthrough", nil, nil},
+	} {
+		res, _ := analyzeNode(t, tc.src)
+		sym, ok := res.Symbols.Lookup("main::" + tc.sub)
+		if !ok {
+			t.Fatalf("%q: no main::%s", tc.src, tc.sub)
+		}
+		if !slices.Equal(sym.ParamNames, tc.names) || !slices.Equal(sym.ParamTypes, tc.want) {
+			t.Errorf("%q: params %v %v, want %v %v", tc.src, sym.ParamNames, sym.ParamTypes, tc.names, tc.want)
+		}
+	}
+}

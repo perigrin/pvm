@@ -187,21 +187,9 @@ func (w *nodeWalk[N]) lastValue(n N) types.Type {
 // branchesReturn says. A body that always exits falls off nothing, so adds
 // nothing, and that is known; any other last statement, and an empty body, is not known.
 func (w *nodeWalk[N]) implicitReturn(body N) (types.Type, bool) {
-	n := body
-	for n.Symbol() != "stmtseq" {
-		if n.Readings() != 1 {
-			return types.Unknown, false
-		}
-		next, found := n, false
-		for i := range n.Children(0) {
-			if c := n.Child(0, i); c.Readings() > 0 && c.Symbol() != "remember" && c.Symbol() != "optsubsignature" {
-				next, found = c, true
-			}
-		}
-		if !found {
-			return types.Unknown, false
-		}
-		n = next
+	n, ok := w.stmtseq(body)
+	if !ok {
+		return types.Unknown, false
 	}
 	if w.exits(n) {
 		return types.Unknown, true
@@ -217,19 +205,61 @@ func (w *nodeWalk[N]) implicitReturn(body N) (types.Type, bool) {
 			}
 		}
 	}
-	for _, step := range []string{"fullstmt ::= barestmt", "barestmt ::= bare_statement_expression",
-		"bare_statement_expression ::= sideff PERLY_SEMICOLON", "sideff ::= expr"} {
-		if s.Readings() != 1 || ruleText(s.Rule(0)) != step {
-			return types.Unknown, false
-		}
-		s = s.Child(0, 0)
+	x, ok := w.expression(s)
+	if !ok {
+		return types.Unknown, false
 	}
-	items := w.items(s)
+	items := w.items(x)
 	if len(items) == 0 {
 		return types.Unknown, false
 	}
 	t := w.lastValue(items[len(items)-1])
 	return t, t != types.Unknown
+}
+
+// stmtseq is the statement sequence of body, a sub's body or a block, past its braces and signature.
+func (w *nodeWalk[N]) stmtseq(body N) (N, bool) {
+	n := body
+	for n.Symbol() != "stmtseq" {
+		if n.Readings() != 1 {
+			return n, false
+		}
+		next, found := n, false
+		for i := range n.Children(0) {
+			if c := n.Child(0, i); c.Readings() > 0 && c.Symbol() != "remember" && c.Symbol() != "optsubsignature" {
+				next, found = c, true
+			}
+		}
+		if !found {
+			return n, false
+		}
+		n = next
+	}
+	return n, true
+}
+
+// expression is the expression of the statement s, a fullstmt, where s is an expression statement.
+func (w *nodeWalk[N]) expression(s N) (N, bool) {
+	for _, step := range []string{"fullstmt ::= barestmt", "barestmt ::= bare_statement_expression",
+		"bare_statement_expression ::= sideff PERLY_SEMICOLON", "sideff ::= expr"} {
+		if s.Readings() != 1 || ruleText(s.Rule(0)) != step {
+			return s, false
+		}
+		s = s.Child(0, 0)
+	}
+	return s, true
+}
+
+// statements is body's statements in order, each an expression statement's expression or the statement itself.
+func (w *nodeWalk[N]) statements(body N) []N {
+	n, ok := w.stmtseq(body)
+	var out []N
+	for ok && n.Readings() == 1 && ruleText(n.Rule(0)) == "stmtseq ::= stmtseq fullstmt" {
+		x, _ := w.expression(n.Child(0, 1))
+		out = append([]N{x}, out...)
+		n = n.Child(0, 0)
+	}
+	return out
 }
 
 // branchesReturn is what a closing if or unless, whose first branch is then and the rest els, gives when a sub falls
@@ -306,6 +336,9 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 		}
 		w.walk(body)
 	})
+	if key != "" && !lexical {
+		w.recordParams(key, body)
+	}
 	implicit, known := w.implicitReturn(body)
 	if key == "" || !rs.known || !known {
 		return
