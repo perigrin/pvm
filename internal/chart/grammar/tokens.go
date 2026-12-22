@@ -34,8 +34,8 @@ type TokenView struct {
 	// forces a word to a string. A newline or a comment between, or a package part, clears it. Perigrin's
 	// ruling on the blanks bit, an extension of spec §7.
 	Blanks bool
-	// PunctName is set on a `*` whose next token is a punctuation glob name (`*#`, `*;`), which internal/lexer lexes
-	// only after a sigil's *, so it is one even after a word a sub's call may make of the word.
+	// PunctName is set on a `*` whose next token internal/lexer lexed as a punctuation glob name (`*#`, `*;`). It makes
+	// the * a sigil after a word that may be a sub's call, which expects a term (mayCall).
 	PunctName bool
 }
 
@@ -448,7 +448,7 @@ func (tt *TokenTable) ClassID(n Neighbour) int { return tt.classID(&n, tt.text[n
 func (tt *TokenTable) Intern(t *TokenView, pred *Neighbour, it *Token) {
 	classOf(&it.N, t, pred)
 	if t.Kind == lexer.Operator && t.Text == "*" {
-		it.N.Glob = t.PunctName || !tt.completes(pred)
+		it.N.Glob = !tt.completes(pred) || t.PunctName && mayCall(pred)
 	}
 	it.N.Repeat = t.Kind == lexer.Word && t.Text == "x" && tt.completes(pred)
 	text := tt.textID(t.Text)
@@ -469,6 +469,11 @@ func (tt *TokenTable) Intern(t *TokenView, pred *Neighbour, it *Token) {
 		it.Class = tt.identQuote
 	}
 }
+
+// mayCall is whether pred is a word a declaration could make a sub's call: not a method's or a glob's name, and not x,
+// after which toke.c's yyl_star multiplies though internal/lexer may split a glob name there.
+// shortcut: so a declared sub named x takes no punctuation glob (`sub x {} x *| x 1;` is refused; perl accepts it).
+func mayCall(pred *Neighbour) bool { return pred.Kind == lexer.Word && !pred.Name && pred.Text != "x" }
 
 // identStart is whether b can open an identifier, as toke.c's isIDFIRST reads a byte: a letter, _, or a byte of a UTF-8 character
 // (toke.c's isIDFIRST_lazy_if_safe under use utf8).

@@ -370,6 +370,10 @@ func TestChartLexesQuoteLikeAndCommentAsPerl(t *testing.T) {
 		{"sub A {} A *; x 1;", true}, // the same x after another punctuation glob: A scalar *; x 1;
 		{`sub A {} A *" x 1;`, true}, // A scalar *" x 1;
 		{"sub A {} A *| x 1;", true}, // A scalar *| x 1;
+		{"x *| x 1;", false},         // syntax error, near "*|"
+		{"x *; x 1;", false},         // syntax error, near "*;"
+		{"my $y = x *| x 1;", false}, // syntax error, near "*|"
+		{"1, x *| x 1;", false},      // syntax error, near "*|"
 	} {
 		_, ref := forest.Parse(tab, []byte(c.src+"\n"), forest.Scope{})
 		if got := ref.Reason == ""; got != c.accepts {
