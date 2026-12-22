@@ -293,6 +293,12 @@ func TestPrintFilehandleVarWordForms(t *testing.T) {
 		"print try $x;":                                        true,
 		"print STDOUT $foo try();":                             false,
 		"use feature 'say'; sub try {} say STDOUT $foo try();": false,
+		// a standard handle is no method (intuit_method's GvIO test), so the word after it is a bareword (perl 5.42.0)
+		"print STDERR foo \"x\";": false,
+		"printf STDERR foo 1;":    false,
+		"STDERR foo;":             false,
+		"print STDERR foo $x;":    true,
+		"print STDERR foo bar;":   true,
 	})
 }
 

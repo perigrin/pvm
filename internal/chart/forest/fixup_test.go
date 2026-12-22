@@ -558,6 +558,14 @@ func TestFixupClassSlotTerm(t *testing.T) {
 		{"foo bar baz { 1 };\n", "baz", lexer.ReadBlock},         // 'bar'->foo((baz {1}))
 		{"foo bar baz qux { a => 1 };\n", "qux", lexer.ReadList}, // 'bar'->foo('qux'->baz({'a', 1}))
 		{"foo bar baz qux / 2; #/;\n", "qux", lexer.ReadList},    // 'bar'->foo('qux'->baz(/ 2; #/))
+		// intuit_method refuses a word naming a filehandle first (GvIO), so the word after one is no class (perl 5.42.0)
+		{"print STDERR foo { a => 1 };\n", "foo", lexer.ReadBlock}, // print STDERR (foo {'a', 1})
+		{"print STDERR foo / 2; #/;\n", "foo", lexer.ReadOperator}, // print STDERR 'foo' / 2
+		{"print STDERR foo < 2; #>;\n", "foo", lexer.ReadOperator}, // print STDERR 'foo' < 2
+		{"printf STDERR foo { a => 1 };\n", "foo", lexer.ReadBlock},
+		{"package Foo; print ARGV foo { a => 1 };\n", "foo", lexer.ReadBlock}, // print ARGV (foo {'a', 1})           // printf STDERR (foo {'a', 1})
+		{"package Foo; print stdin foo { a => 1 };\n", "foo", lexer.ReadList}, // print 'foo'->stdin({'a', 1}): stdin is main's only
+		{"print FH foo { a => 1 };\n", "foo", lexer.ReadList},                 // print 'foo'->FH({'a', 1}): no open, so FH has no IO
 	} {
 		got := decideSrc(t, c.src, Scope{})
 		d, ok := got.at(strings.Index(c.src, c.at))
