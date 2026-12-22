@@ -88,7 +88,7 @@ var mapHashes = map[string]string{
 	"METHCALL0 Word \"INIT\"":         "ff07399931f97b8d",
 	"METHCALL0 Word \"__SUB__\"":      "ff07399931f97b8d",
 	"METHCALL0 Word \"class\"":        "ff07399931f97b8d",
-	"METHCALL0 Word \"field\"":        "688b7bb4fab896c2",
+	"METHCALL0 Word \"field\"":        "ff07399931f97b8d",
 	"METHCALL0 Word \"m\"":            "ff07399931f97b8d",
 	"METHCALL0 Word \"qq\"":           "ff07399931f97b8d",
 	"METHCALL0 Word \"try\"":          "ff07399931f97b8d",
@@ -106,7 +106,7 @@ var mapHashes = map[string]string{
 	"UNIOP Word \"quotemeta\"":        "ff07399931f97b8d",
 	"UNIOP Word \"readdir\"":          "5c82abab23dbbe61",
 	"UNIOP Word \"sqrt\"":             "ff07399931f97b8d",
-	"committed":                       "7f957bbba9673e4c",
+	"committed":                       "30305bca6b2c5a7d",
 }
 
 // mapHash hashes everything Map returns for each file in order: the int, and each token's index, set, kind and offsets,

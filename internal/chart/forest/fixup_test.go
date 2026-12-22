@@ -21,7 +21,7 @@ import (
 )
 
 // decided is src's fix-up under scope, given at every point: the decided path's significant tokens' texts, its
-// decisions, and its forest and refusal from ParseWithOptions with Decide on.
+// decisions, and its forest and refusal from Parse.
 type decided struct {
 	toks []string
 	ds   []Decision
@@ -41,7 +41,7 @@ func decideSrc(t *testing.T, src string, scope Scope) decided {
 		x := p.Stream.Raw[tk.Index]
 		out.toks = append(out.toks, src[x.Start:x.End])
 	}
-	out.f, out.ref = ParseWithOptions(tab, r, b, scope, Options{Decide: true})
+	out.f, out.ref = ParseWith(tab, r, b, scope)
 	return out
 }
 
@@ -441,8 +441,8 @@ func TestFixupLexicalSubScoped(t *testing.T) {
 	}
 }
 
-// TestFixupDecidedPointKeepsOneBranch: the decided parse is of one linear path: no lattice edge joins nodes other than
-// k and k+1 (Joins is nil), one span per token, and at the point only the kept reading's tokens follow the word.
+// TestFixupDecidedPointKeepsOneBranch: the decided parse is of one linear path, one span per token, and at the point
+// only the kept reading's tokens follow the word.
 func TestFixupDecidedPointKeepsOneBranch(t *testing.T) {
 	for _, c := range []struct {
 		src   string
@@ -463,8 +463,8 @@ func TestFixupDecidedPointKeepsOneBranch(t *testing.T) {
 			t.Errorf("%q: refused %+v", c.src, got.ref)
 			continue
 		}
-		if got.f.Joins != nil || len(got.f.Spans) != len(got.path.Stream.Tokens) {
-			t.Errorf("%q: the forest is not one path's: %d joins, %d spans for %d tokens", c.src, len(got.f.Joins), len(got.f.Spans), len(got.path.Stream.Tokens))
+		if len(got.f.Spans) != len(got.path.Stream.Tokens) {
+			t.Errorf("%q: the forest is not one path's: %d spans for %d tokens", c.src, len(got.f.Spans), len(got.path.Stream.Tokens))
 		}
 	}
 }
@@ -507,7 +507,7 @@ func TestFixupDenseFileCost(t *testing.T) {
 	}
 	before := fixupParses.Load()
 	start := time.Now()
-	f, ref := ParseWithOptions(tab, r, src, scope, Options{Decide: true})
+	f, ref := ParseWith(tab, r, src, scope)
 	decide := time.Since(start)
 	if f == nil {
 		t.Fatalf("refused: %+v", ref)
@@ -516,6 +516,62 @@ func TestFixupDenseFileCost(t *testing.T) {
 		t.Errorf("%d builds for %d changing decisions, want %d", got, n, n+1)
 	}
 	start = time.Now()
-	Parse(tab, src, scope)
+	ParseWithOptions(tab, r, src, scope, Options{Linear: true})
 	t.Logf("%d changing points in %d bytes: decided parse %v, plain parse %v", n, len(src), decide, time.Since(start))
+}
+
+// TestFixupDefaultParseDecides: plain forest.Parse, with no option and no scope, decides the branch point of an
+// undeclared word as perl does: perl 5.42.0 deparses `foo / 25;` as `('foo' / 25)`, a division, where the plain lex
+// reads a term after the word and opens a pattern at the `/`, up to the one closing the comment.
+func TestFixupDefaultParseDecides(t *testing.T) {
+	src := "foo / 25; #/;\n"
+	f, ref := Parse(committedTables(t), []byte(src), Scope{})
+	if f == nil {
+		t.Fatalf("%q refused: %+v", src, ref)
+	}
+	var got []string
+	for _, sp := range f.Spans {
+		got = append(got, src[sp.Start:sp.End])
+	}
+	if want := []string{"foo", "/", "25", ";"}; !slices.Equal(got, want) {
+		t.Errorf("%q parses over %q, want perl's division %q", src, got, want)
+	}
+}
+
+// TestFixupClassSlotTerm: an undeclared word in the class slot of an undeclared method word is decided a term, as
+// toke.c's intuit_method takes it, so the { after it opens an anonymous hash: perl 5.42.0 deparses `new Foo { a => 1 };`
+// as `'Foo'->new({'a', 1})`, and the decided file parses. A keyword before the word leaves no class slot, and a
+// declared word before it is a call, not a method, so Foo's own rule decides it: `sub new; new Foo { 1 }` is
+// `new(Foo {1})` on 5.42.0, an indirect object's block.
+func TestFixupClassSlotTerm(t *testing.T) {
+	for _, c := range []struct {
+		src  string
+		want lexer.Reading
+	}{
+		{"new Foo { a => 1 };\n", lexer.ReadList},
+		{"sub new; new Foo { 1 };\n", lexer.ReadBlock},
+	} {
+		got := decideSrc(t, c.src, Scope{})
+		d, ok := got.at(strings.Index(c.src, "Foo"))
+		if !ok || d.Reading != c.want {
+			t.Errorf("%q: decided %+v (point %v), want reading %d", c.src, d, ok, c.want)
+		}
+		if got.f == nil {
+			t.Errorf("%q: Parse refuses it: %+v", c.src, got.ref)
+		}
+	}
+}
+
+// TestFixupIndirectObjectScalarParses: an undeclared word before a scalar is decided a term, and the decided path keeps
+// its method-call reading: perl 5.42.0 deparses `STDOUT $foo bar();` as `$foo->STDOUT(bar())`, which needs the word
+// mapped to METHCALL0 before a scalar the list reading lexes as TermFollows.
+func TestFixupIndirectObjectScalarParses(t *testing.T) {
+	src := "STDOUT $foo bar();\n"
+	got := decideSrc(t, src, Scope{})
+	if d, ok := got.at(0); !ok || d.Reading != lexer.ReadList {
+		t.Errorf("decided %+v (point %v), want the term reading", d, ok)
+	}
+	if got.f == nil {
+		t.Errorf("%q: Parse refuses it: %+v", src, got.ref)
+	}
 }

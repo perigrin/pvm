@@ -1144,6 +1144,10 @@ var perlyClasses = []ClassDecl{
 	// too (toke.c:5131-5137), METHCALL when a ( follows that word; that is two tokens on, so the word before a word is
 	// both. Neither completes a term: an indirob follows. A package name (Foo::) is neither (safebw, toke.c:8111).
 	{"METHCALL0", TokenClass{Kind: ptr(lexer.Word), NotText: lexer.Keywords(), Prefix: ptr(byte(0)), Next: &Neighbour{Kind: lexer.Variable}}},
+	// The same where the scalar is marked TermFollows: the fix-up's list reading of an undeclared word lexes what follows
+	// its scalar in term position (lexer.ReadList), as toke.c lexes an indirect object's arguments; the scalar is still
+	// the invocant (perl 5.42.0: `STDOUT $foo bar();` is `$foo->STDOUT(bar())`).
+	{"METHCALL0", TokenClass{Kind: ptr(lexer.Word), NotText: lexer.Keywords(), Prefix: ptr(byte(0)), Next: &Neighbour{Kind: lexer.Variable, TermFollows: true}}},
 	{"METHCALL0", TokenClass{Kind: ptr(lexer.Word), NotText: lexer.Keywords(), Prefix: ptr(byte(0)), Next: &blockOpen}},
 	{"METHCALL0", TokenClass{Kind: ptr(lexer.Word), NotText: lexer.Keywords(), Prefix: ptr(byte(0)), Next: &hashOpen}},
 	{"METHCALL0", TokenClass{Kind: ptr(lexer.Word), NotText: lexer.Keywords(), Prefix: ptr(byte(0)), Next: &otherWord}},

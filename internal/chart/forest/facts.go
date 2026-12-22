@@ -4,7 +4,6 @@
 package forest
 
 import (
-	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -225,7 +224,7 @@ func SubjectFacts(tab *grammar.Tables, src []byte, path string, scope Scope) par
 	if ref.Reason != "" {
 		return facts
 	}
-	f, s, _ := parseStreamAs(tab, recognize.New(tab, recognize.Options{}), src, scope, pos != nil)
+	f, s, _ := parseDecided(tab, recognize.New(tab, recognize.Options{}), src, scope, pos != nil)
 	if f == nil {
 		return facts
 	}
@@ -240,82 +239,6 @@ func SubjectFacts(tab *grammar.Tables, src []byte, path string, scope Scope) par
 	}
 	facts.CallSites = append(facts.CallSites, hedges...)
 	return facts
-}
-
-// branchFacts is SubjectFacts over f, Parse's forest of l, a branching lattice of src whose branches are bs
-// (branchSites).
-func branchFacts(tab *grammar.Tables, f *Forest, l *lex.Lattice[lex.None], bs []Branch, src []byte, path string, scope Scope) parseoracle.SubjectFacts {
-	facts := parseoracle.SubjectFacts{OK: true, Prototypes: map[string]string{}, CallSites: []parseoracle.SubjectCallSite{}}
-	if protos, sites, hedges, ok := branchSites(tab, f, l, bs, src, path, scope); ok {
-		facts.Prototypes = protos
-		for _, st := range sites {
-			facts.CallSites = append(facts.CallSites, st.SubjectCallSite)
-		}
-		facts.CallSites = append(facts.CallSites, hedges...)
-	}
-	return facts
-}
-
-// branchSites is subjectSites over f, Parse's forest of l, a branching lattice of src whose branches are bs: each
-// branch's sites are read from its projection (project) and its own tokens, and the branches' sites meet by byte. A
-// site every branch with a derivation holds at one byte is one site, its lines the widest any branch gives it and
-// Unresolved where any branch leaves it so; one only some hold is Unresolved. A prototype is one every branch with a
-// derivation declares identically; one they disagree on or only some declare is left out, as not known. The hedges
-// are every branch's, each once.
-func branchSites(tab *grammar.Tables, f *Forest, l *lex.Lattice[lex.None], bs []Branch, src []byte, path string, scope Scope) (protos map[string]string, out []factSite, hedges []parseoracle.SubjectCallSite, ok bool) {
-	type held struct {
-		factSite
-		n int // the branches holding it
-	}
-	protos = map[string]string{}
-	at, read, holders := map[[2]int]*held{}, 0, map[string]int{} // holders: the branches declaring each prototype
-	disagree := map[string]bool{}
-	for _, b := range bs {
-		p, _ := project(tab, f, l, b)
-		if p == nil {
-			continue // no reading is b's
-		}
-		ps, sites, hs, ok := subjectSites(tab, p, b.Stream, src, path, scope)
-		if !ok {
-			return protos, nil, nil, false
-		}
-		read++
-		for name, proto := range ps {
-			if was, ok := protos[name]; !ok {
-				protos[name] = proto
-			} else if was != proto {
-				disagree[name] = true
-			}
-			holders[name]++
-		}
-		for _, st := range sites {
-			h := at[[2]int{st.Byte, st.kind}]
-			if h == nil {
-				at[[2]int{st.Byte, st.kind}] = &held{st, 1}
-				continue
-			}
-			h.n++
-			h.Unresolved = h.Unresolved || st.Unresolved
-			h.Line, h.EndLine = min(h.Line, st.Line), max(h.EndLine, st.EndLine)
-		}
-		for _, cs := range hs {
-			if !slices.Contains(hedges, cs) {
-				hedges = append(hedges, cs)
-			}
-		}
-	}
-	for _, k := range slices.SortedFunc(maps.Keys(at), func(x, y [2]int) int { return site(x[1], x[0]) - site(y[1], y[0]) }) {
-		h := at[k]
-		h.Unresolved = h.Unresolved || h.n < read
-		h.TookReference = h.kind == kindReference && !h.Unresolved
-		out = append(out, h.factSite)
-	}
-	for name := range protos {
-		if disagree[name] || holders[name] < read {
-			delete(protos, name)
-		}
-	}
-	return protos, out, hedges, true
 }
 
 // factSite is one site SubjectFacts reports, of kind at the byte its token starts.

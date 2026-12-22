@@ -12,9 +12,9 @@
 # declaration downstream of one: a caller that is handed a stream through a variable it does not name as
 # *lex.Stream (lexSides, calling cmd/ratchet's lexMap), or a position as a plain int, is not a reader; the
 # declaration it came from is.
-# forest.Parse lexes linearly; forest.ParseWithOptions with the branching option on lexes a file on demand
-# (lex.Chart) and parses a branching lattice with forest's parseBranches. A reader is pinned, or unreachable for a
-# reason of its own, such as lexing a file itself into one stream. The loader's read the one path forest.Decide decided
+# forest.Parse decides every branch point of the file lexed on demand and parses the one decided path, a linear stream;
+# with Linear on it parses the plain lex. A reader is pinned, or unreachable for a reason of its own, such as lexing a
+# file itself into one stream. The loader's read the one path forest.Decide decided
 # point by point in compile order, never a lattice, so no branching lattice reaches them. BranchLattice and forest's tests' forkedLattice build branching
 # lattices too.
 bench.go:BenchExpected	unreachable: a benchmark body over lex.Linear of a whole file's own stream; nothing passes it a lattice
@@ -22,80 +22,75 @@ bench.go:BenchLex	unreachable: a benchmark body lexing a whole file with lex.Lex
 bench.go:BenchRecognize	unreachable: a benchmark body over lex.Linear of a whole file's own stream; nothing passes it a lattice
 branching.go:BranchLattice	.:TestBranchLatticeHoldsEachReading
 branching.go:sameEdge	.:TestBranchLatticeHoldsEachReading
-cmd/ratchet/leo.go:measureLeo	unreachable: leo-disagree recognizes lex.Linear of each corpus file's own stream, the lattice forest.Parse builds; it is passed no lattice
+cmd/ratchet/leo.go:measureLeo	unreachable: leo-disagree recognizes lex.Linear of each corpus file's own plain lex; it is passed no lattice
 cmd/ratchet/lex.go:lexMap	unreachable: the lex key's map of each corpus file's own plain lex (lexSides); it is passed no lattice
 cmd/ratchet/lex.go:lexUnmapped	unreachable: the lex-unmapped key lexes each corpus file whole with lex.Lex; it is passed no lattice
 cmd/ratchet/oracle.go:runtimeRequireLines	unreachable: reads the loader's Result.File, the path forest.Decide decided point by point in compile order (cmd/ratchet:TestRuntimeRequireLinesReadDecidedPath), built as lex.Linear of that one stream, so a node's From is a token index of it; it is passed no lattice
-cmd/ratchet/speed.go:measureBench	unreachable: lexes the file with lex.Lex itself and recognizes lex.Linear of that stream; it calls no Parse and is passed no lattice, so a branching Parse does not reach it
+cmd/ratchet/speed.go:measureBench	unreachable: lexes the file with lex.Lex itself and recognizes lex.Linear of that stream; it calls no Parse and is passed no lattice
 cmd/ratchet/speed.go:narrowedLattice	unreachable: lexes the file with lex.Lex itself and narrows that one stream (forest.Narrow); it calls no Parse and is passed no lattice
 cmd/ratchet/speed.go:stageInput	unreachable: holds the stream and lattice narrowedLattice builds from the file's own lex.Lex; nothing gives it a Parse forest or a branching lattice
 cmd/ratchet/tdt.go:tdtKeys	unreachable: maps each corpus file's own plain lex, whole and once per class, with lex.Map; it is passed no lattice, and its per-token reading is termSets' (TestTDTAlignmentOnBranchingLattice)
 cmd/ratchet/tdt.go:termSets	cmd/ratchet:TestTDTAlignmentOnBranchingLattice
 cmd/ratchet/verdicts.go:chartInputs	unreachable: counts the tokens of, and recognizes forest.Narrow of, the stream it lexes itself with lex.Lex; the forest.Parse verdict beside them reads no tokens or spans
-cst/cst.go:NewCST	cst:TestSPPFViewOnBranchingLattice
-cst/sppf.go:SPPF.branchSpan	cst:TestSPPFViewOnBranchingLattice
-cst/sppf.go:SPPFNode.Span	cst:TestSPPFViewOnBranchingLattice
+cst/cst.go:NewCST	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+cst/sppf.go:SPPFNode.Span	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
 forest/bench.go:Bench	unreachable: a benchmark body over lex.Linear of a whole file's own stream; nothing passes it a lattice
-forest/branches.go:Branch	forest:TestResolveBranchingLattice
-forest/branches.go:branchRefusal	forest:TestChartRefusalBranchingLattice
-forest/branches.go:parseBranches	forest:TestParseBranchesJoinsEachEdge
-forest/branches.go:project	forest:TestSubjectFactsBranchingLattice
 forest/equality.go:V1Forest	unreachable: the forest-equality differential's reference pipeline, run by the tests on a whole file's linear lattice
-forest/facts.go:resolver.hashScopes	forest:TestSubjectFactsBranchingLattice
-forest/facts.go:resolver.signature	forest:TestSubjectFactsBranchPrototypes
-forest/facts.go:subjectFacts	forest:TestSubjectFactsBranchingLattice
-forest/facts.go:subjectFacts.altSite	forest:TestSubjectFactsBranchingLattice
-forest/facts.go:subjectFacts.chains	forest:TestSubjectFactsBranchingLattice
-forest/facts.go:subjectFacts.hashSite	forest:TestSubjectFactsBranchingLattice
-forest/facts.go:subjectFacts.key	forest:TestSubjectFactsBranchingLattice
-forest/facts.go:subjectFacts.leafSite	forest:TestSubjectFactsBranchingLattice
-forest/facts.go:subjectFacts.protoRefs	forest:TestSubjectFactsBranchPrototypes
-forest/facts.go:subjectFacts.sortHedge	forest:TestSubjectFactsBranchingLattice
-forest/facts.go:subjectFacts.text	forest:TestSubjectFactsBranchingLattice
-forest/facts.go:subjectFacts.walk	forest:TestSubjectFactsBranchingLattice
-forest/facts.go:subjectSites	forest:TestSubjectFactsPositionsAfterUnequalBranch
+forest/facts.go:resolver.hashScopes	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/facts.go:resolver.signature	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/facts.go:subjectFacts	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/facts.go:subjectFacts.altSite	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/facts.go:subjectFacts.chains	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/facts.go:subjectFacts.hashSite	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/facts.go:subjectFacts.key	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/facts.go:subjectFacts.leafSite	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/facts.go:subjectFacts.protoRefs	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/facts.go:subjectFacts.sortHedge	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/facts.go:subjectFacts.text	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/facts.go:subjectFacts.walk	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/facts.go:subjectSites	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
 forest/fixup.go:fixupResolver	forest:TestFixupNoForestPackageKnownLimit
+forest/fixup.go:parseDecided	unreachable: parses the one path the fix-up decided, lexed once on demand (lex.LexChoices) and mapped as one linear stream (forest:TestFixupDecidedPointKeepsOneBranch); it is passed no lattice
 forest/fixup.go:wordToken	forest:TestFixupNestedPoints
-forest/forest.go:ChartRefusal	forest:TestChartRefusalBranchingLattice
-forest/forest.go:ParseWithOptions	forest:TestBranchNodesOwnTheirEndByte
-forest/forest.go:builtFrom	unreachable: recognizes and builds the linear lattice of one stream: Parse's, or with the branching option on a file's with no branch point, which lex.Chart lexes in plain mode (lex:TestChartLatticeOptionOnNoPointsIsLinear); a branching lattice goes to parseBranches
-forest/forest.go:builtStream	unreachable: lexes the file itself (builtStreamAs) into one stream's linear lattice; its callers, the forest-equality differential, pass it source, never a lattice, and ParseWithOptions parses a branching lattice with parseBranches instead
-forest/forest.go:builtStreamAs	unreachable: lexes the file itself with lex.Lex or LexDecoded into one stream's linear lattice; its callers pass it source, never a lattice, and a branching lattice is parsed only by parseBranches
-forest/forest.go:diedAt	forest:TestChartRefusalAllBranchesDieBytePosition
-forest/forest.go:parseFrom	unreachable: parses the linear lattice of one stream: Parse's, or with the branching option on a file's with no branch point, which lex.Chart lexes in plain mode (lex:TestChartLatticeOptionOnNoPointsIsLinear); a branching lattice goes to parseBranches
+forest/forest.go:ChartRefusal	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/forest.go:ParseWithOptions	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/forest.go:builtFrom	unreachable: recognizes and builds the linear lattice of one stream: the path the fix-up decided, or the plain lex with Linear on; nothing builds a branching lattice's forest
+forest/forest.go:builtStream	unreachable: lexes the file itself (builtStreamAs) into one stream's linear lattice; its callers, the forest-equality differential, pass it source, never a lattice
+forest/forest.go:builtStreamAs	unreachable: lexes the file itself with lex.Lex or LexDecoded into one stream's linear lattice; its callers pass it source, never a lattice
+forest/forest.go:diedAt	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
 forest/forest.go:parseStream	unreachable: parseStreamAs over source, which lexes the file itself into one stream's linear lattice; it is passed no lattice
-forest/forest.go:parseStreamAs	unreachable: lexes the file itself (builtStreamAs) into one stream's linear lattice; ParseWith with the option off and SubjectFacts pass it source, never a lattice, and a branching lattice is parsed only by parseBranches
-forest/forest.go:resolved	unreachable: resolves the forest of the linear lattice of one stream: Parse's, or with the branching option on a file's with no branch point, which lex.Chart lexes in plain mode (lex:TestChartLatticeOptionOnNoPointsIsLinear); a branching lattice goes to parseBranches
+forest/forest.go:parseStreamAs	unreachable: lexes the file itself (builtStreamAs) into one stream's linear lattice; ParseWithOptions with Linear on passes it source, never a lattice
+forest/forest.go:resolved	unreachable: resolves the forest of the linear lattice of one stream: the path the fix-up decided, or the plain lex with Linear on; nothing builds a branching lattice's forest
 forest/resolve.go:LibraryOperators	unreachable: the ratchet's stage key and the V1 reference over a whole file's linear forest; Parse narrows before recognition instead (narrowLattice, edge by edge)
 forest/resolve.go:Narrow	forest:TestNarrowBranchingLattice
-forest/resolve.go:Resolve	forest:TestResolveBranchingLattice
+forest/resolve.go:Resolve	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
 forest/resolve.go:StatementEnd	unreachable: the ratchet's scope key lexes the whole file with lex.Lex to find a statement's end; it is passed no lattice
 forest/resolve.go:deadPlugins	unreachable: read only by libraryOperators, over a whole file's own stream
 forest/resolve.go:libraryOperators	unreachable: the ratchet's stage key and the V1 reference over a whole file's linear forest; Parse narrows before recognition instead (narrowLattice, edge by edge)
-forest/resolve.go:narrow	unreachable: narrows one stream's linear lattice (builtFrom); parseBranches narrows a branching one by narrowLattice (TestNarrowBranchingLattice)
-forest/resolve.go:newResolver	forest:TestResolveBranchingLattice
-forest/resolve.go:resolve	forest:TestResolveBranchingLattice
-forest/resolve.go:resolver	forest:TestResolveBranchDeclarationDoesNotLeak
-forest/resolve.go:resolver.attrArg	forest:TestResolveBranchingLattice
-forest/resolve.go:resolver.braces	forest:TestResolveBranchDeclarationDoesNotLeak
-forest/resolve.go:resolver.byte	forest:TestResolveBranchingLattice
-forest/resolve.go:resolver.declare	forest:TestResolveBranchDeclarationDoesNotLeak
-forest/resolve.go:resolver.drop	forest:TestResolveBranchingLattice
-forest/resolve.go:resolver.fileSlot	forest:TestResolveBranchingLattice
-forest/resolve.go:resolver.is	forest:TestResolveBranchingLattice
-forest/resolve.go:resolver.isWord	forest:TestResolveBranchingLattice
-forest/resolve.go:resolver.prune	forest:TestResolveBranchingLattice
-forest/resolve.go:resolver.settle	forest:TestResolveBranchesCarryGaps
-forest/resolve.go:resolver.statementEnd	forest:TestResolveBranchingLattice
-forest/resolve.go:resolver.text	forest:TestResolveBranchingLattice
-forest/resolve.go:resolver.xterm	forest:TestResolveBranchingLattice
+forest/resolve.go:narrow	unreachable: narrows one stream's linear lattice (builtFrom); narrowLattice narrows a branching one only in forest's tests (TestNarrowBranchingLattice)
+forest/resolve.go:newResolver	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/resolve.go:resolve	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/resolve.go:resolver	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/resolve.go:resolver.attrArg	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/resolve.go:resolver.braces	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/resolve.go:resolver.byte	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/resolve.go:resolver.declare	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/resolve.go:resolver.drop	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/resolve.go:resolver.fileSlot	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/resolve.go:resolver.is	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/resolve.go:resolver.isWord	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/resolve.go:resolver.prune	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/resolve.go:resolver.settle	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/resolve.go:resolver.statementEnd	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/resolve.go:resolver.text	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/resolve.go:resolver.xterm	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
 grammar/derivation.go:parseDerivation	unreachable: takes len of a precedence level's Tokens, the level's terminal names, not a stream's
 grammar/generate_core.go:deriveCORE	unreachable: ranges over a precedence level's Tokens, the level's terminal names, not a stream's
 lex/branching.go:Chart	lex:TestChartLatticeHoldsPerlSegmentation
 lex/branching.go:Choices.Path	lex:TestChoicesPathByDecisions
 lex/branching.go:Path	lex:TestChartLatticeHoldsPerlSegmentation
 lex/branching.go:branchedChart	lex:TestChartLatticeHoldsPerlSegmentation
-lex/branching.go:linearChart	unreachable: the chart of one stream as Linear's lattice: with the option off's, or with the branching option on a file's with no branch point, which lex.Chart lexes in plain mode (lex:TestChartLatticeOptionOnNoPointsIsLinear); a branching lattice goes to parseBranches; branchedChart builds a branching one
+lex/branching.go:linearChart	unreachable: the chart of one stream as Linear's lattice: with the option off's, or with the branching option on a file's with no branch point, which lex.Chart lexes in plain mode (lex:TestChartLatticeOptionOnNoPointsIsLinear); branchedChart builds a branching one
 lex/branching.go:linearPath	lex:TestChoicesPathByDecisions
 lex/lattice.go:Linear	unreachable: the linear lattice of one stream; BranchLattice builds a branching one from each reading's own stream (TestBranchLatticeHoldsEachReading)
 lex/lex.go:Lex	unreachable: lexes a whole file into its plain lex; a branch's own tokens are mapped by Map (TestLexMapNeighbourClassesPerBranch)

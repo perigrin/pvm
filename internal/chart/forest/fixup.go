@@ -100,9 +100,9 @@ func (r *resolver) decide(k int) lexer.Reading {
 // rule is the reading of the word at token k, declared or not, with prototype proto ("" for none), as
 // testdata/branching/constructs.txt holds against perl 5.42.0 and chart.PerlReading reads perl's report: a declared
 // word by its prototype, the empty one an operator after it, one opening with & a block before {, any other a term;
-// an undeclared word in a handle slot or before ( a term, before { under the indirect feature a block, before a
-// scalar or a word no keyword names under the indirect feature a term (intuit_method's indirect object), and
-// otherwise an operator after it.
+// an undeclared word in a handle slot, before ( or in an indirect object's class slot a term, before { under the
+// indirect feature a block, before a scalar or a word no keyword names under the indirect feature a term
+// (intuit_method's indirect object), and otherwise an operator after it.
 func (r *resolver) rule(k int, declared bool, proto string) lexer.Reading {
 	brace := r.is(k+1, "{")
 	if declared {
@@ -117,7 +117,7 @@ func (r *resolver) rule(k int, declared bool, proto string) lexer.Reading {
 	}
 	indirect := r.features(k).On&lex.FeatureIndirect != 0
 	switch {
-	case r.handleSlot(k), r.is(k+1, "("):
+	case r.handleSlot(k), r.is(k+1, "("), indirect && r.classSlot(k):
 		return lexer.ReadList
 	case brace && indirect:
 		return lexer.ReadBlock
@@ -141,6 +141,19 @@ func (r *resolver) handleSlot(k int) bool {
 	return r.fileSlot(k) || r.is(p, "sort")
 }
 
+// classSlot is whether token k is the class of an indirect object: the word before it is one no keyword names, read
+// as a method by intuit_method because nothing declares it, so toke.c takes the word at k as its class and reads what
+// follows as a term (perl 5.42.0: `new Foo { a => 1 };` is `'Foo'->new({'a', 1})`). The caller checks the indirect
+// feature, without which intuit_method reads no method.
+func (r *resolver) classSlot(k int) bool {
+	p := k - 1
+	if !r.isWord(p) || lexer.IsKeyword(r.text(p)) || r.is(p-1, "->") || r.features(p).On&lex.FeatureIndirect == 0 {
+		return false
+	}
+	_, st := r.lookup(r.text(p), p)
+	return st != declared
+}
+
 // wordAt is the word starting at byte at of src, its package separators included, as the census reads the word after
 // a point's: "" where none starts there.
 func wordAt(src []byte, at int) string {
@@ -155,17 +168,16 @@ func wordAt(src []byte, at int) string {
 // parseDecided is ParseWithOptions with Decide on: src's lattice lexed once on demand (lex.LexChoices), its points
 // decided under scope (fixup), and the one decided path parsed as a linear stream: the forest fixup built of it,
 // resolved.
-func parseDecided(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope Scope, decoded bool) (*Forest, Refusal) {
+func parseDecided(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope Scope, decoded bool) (*Forest, *lex.Stream, Refusal) {
 	if err := r.Err(); err != nil {
-		return nil, Refusal{Reason: err.Error()}
+		return nil, nil, Refusal{Reason: err.Error()}
 	}
 	c := lex.LexChoices(src, decoded, tab.Tokens)
 	p, f, ref, ds := fixup(tab, r, c, src, func(int, lex.Path, *Forest) Scope { return scope })
 	if ds == nil {
 		f, ref = builtFrom(tab, r, p.Stream, p.Unmapped, src, scope)
 	}
-	f, _, ref = resolved(tab, f, p.Stream, ref, src, scope)
-	return f, ref
+	return resolved(tab, f, p.Stream, ref, src, scope)
 }
 
 // Decide is the fix-up of src, lexed once on demand (lex.LexChoices; decoded as Chart's), for a caller that gives the

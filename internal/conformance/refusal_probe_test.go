@@ -41,9 +41,9 @@ var bugDisposition = regexp.MustCompile(`^(chart-bug|lexer-bug), issue [0-9a-f]{
 // ruled are the inputs perigrin ruled on, by the disposition they must carry. The columns alone cannot tell a lexer
 // disagreement from a semantic refusal (both are perl refuses, the chart accepts), so no moved line may take these.
 var ruled = map[string]string{
-	"A*\"x\";\n": "chart-bug, issue 01a27f4d-6c8f-762a-939c-37f5a1eb6989",
-	"A &y;\n":    "lexer-bug, issue 01a27f4d-75f2-7ac2-b8f3-d0c9cdea6656",
-	"A*#\n;\n":   "lexer-bug, issue 01a27f4d-75f2-7ac2-b8f3-d0c9cdea6656",
+	"A*\"x\";\n": "dropped",
+	"A &y;\n":    "re-keyed lex-unmapped",
+	"A*#\n;\n":   "re-keyed grammar",
 }
 
 func readProbe(t *testing.T) []probeLine {
@@ -284,9 +284,9 @@ func TestRefusalProbeChecksDetect(t *testing.T) {
 	if perlRefused < 0 {
 		t.Fatal("the probe has no moved line to mutate")
 	}
-	lexerBug, chartBug := lineOf(lines, "A &y;\n"), lineOf(lines, "A*\"x\";\n")
-	if lexerBug < 0 || chartBug < 0 {
-		t.Fatal("the probe has no lexer-bug or chart-bug line to mutate")
+	lexerBug := lineOf(lines, "A &y;\n")
+	if lexerBug < 0 {
+		t.Fatal("the probe has no A &y; line, a ruled input, to mutate")
 	}
 	mutate := func(k int, f func(*probeLine)) []probeLine {
 		m := slices.Clone(lines)
@@ -306,7 +306,6 @@ func TestRefusalProbeChecksDetect(t *testing.T) {
 		"dropped where perl refuses":                   {noDropErrors, mutate(perlRefused, func(l *probeLine) { l.Disposition = "dropped" })},
 		"bug without an issue id":                      {dispositionErrors, mutate(perlRefused, func(l *probeLine) { l.Disposition = "lexer-bug" })},
 		"lexer-bug moved to infer":                     {dispositionErrors, mutate(lexerBug, func(l *probeLine) { l.Disposition, l.Reported = "moved", reportedByInfer })},
-		"chart-bug re-keyed":                           {dispositionErrors, mutate(chartBug, func(l *probeLine) { l.Disposition = "re-keyed lex-unmapped" })},
 		"re-keyed where perl compiles": {dispositionErrors, mutate(perlRefused, func(l *probeLine) {
 			l.Perl, l.Chart, l.Disposition, l.Reported = "compiles", "refuses grammar at byte 1", "re-keyed grammar", "-"
 		})},

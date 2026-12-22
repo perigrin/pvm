@@ -162,15 +162,15 @@ func TestFixupGapFactKeepsOneBranch(t *testing.T) {
 	if !slices.ContainsFunc(res.Unread, func(u load.Unread) bool { return u.Module == "Dyn" && u.Pos == len("use Dyn;") }) {
 		t.Errorf("no gap at the end of use Dyn: %+v", res.Unread)
 	}
-	if f := res.File.Forest; f == nil || len(f.Joins) > 0 {
-		t.Errorf("the decided file is not one path's forest: %v", f != nil)
+	if res.File.Forest == nil {
+		t.Errorf("the decided file has no forest")
 	}
 	tab, err := recognize.Embedded()
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, ref := forest.ParseWithOptions(tab, recognize.New(tab, recognize.Options{}), []byte(src), res.Scope(), forest.Options{Decide: true})
-	if f == nil || f.Joins != nil {
+	f, ref := forest.Parse(tab, []byte(src), res.Scope())
+	if f == nil || len(f.Spans) != len(res.File.Stream.Tokens) {
 		t.Errorf("the file decided under the loader's scope: %+v", ref)
 	}
 }

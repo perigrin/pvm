@@ -34,10 +34,13 @@ func builtReadings(t *testing.T, src string) Readings {
 	return Build(tab, c, l).countReadings(symbol(tab, "fullstmt"))
 }
 
-// parsedReadings is src's readings as Parse leaves them under scope, failing the test where Parse refuses it.
+// parsedReadings is src's readings as Parse leaves them under scope on the plain lex (Linear), failing the test where
+// Parse refuses it. The counts are of an ambiguity the plain lex leaves: Parse's default decides ambiguous's branch
+// point at Foo::bar, keeping perl 5.42.0's block reading (`Foo::bar {'a', 1};` under Deparse).
 func parsedReadings(t *testing.T, src string, scope Scope) Readings {
 	t.Helper()
-	f, ref := Parse(committedTables(t), []byte(src), scope)
+	tab := committedTables(t)
+	f, ref := ParseWithOptions(tab, recognize.New(tab, recognize.Options{}), []byte(src), scope, Options{Linear: true})
 	if f == nil {
 		t.Fatalf("%q: Parse refuses it (%+v)", src, ref)
 	}
@@ -127,7 +130,8 @@ func TestReadingsCollapse(t *testing.T) {
 // the statements beside it and inside it keep their own counts.
 func TestReadingsCollapsedFileStillAccepted(t *testing.T) {
 	src := "my $x = 1;\n{ " + strings.Repeat(ambiguous+" ", 6) + "}\n$x = 1 + 2 * 3;\n" + ambiguous + "\n"
-	f, ref := Parse(committedTables(t), []byte(src), Scope{})
+	tab := committedTables(t)
+	f, ref := ParseWithOptions(tab, recognize.New(tab, recognize.Options{}), []byte(src), Scope{}, Options{Linear: true}) // parsedReadings' plain lex
 	if f == nil || !reflect.DeepEqual(ref, Refusal{}) {
 		t.Fatalf("a file with a collapsed statement is refused: %+v", ref)
 	}

@@ -46,7 +46,9 @@ func tokenAt(s *Stream, at int) int {
 // on differently, a token both share, the word itself, maps by its own branch's neighbours, and every index Map keeps
 // (trivia, heredoc bodies, feature changes) is into its own branch's tokens. A branching lattice therefore maps each
 // branch's whole token sequence as a stream of its own, never one branch's tokens beside another's neighbours:
-//   - `foo $x -1;` read as an operator and as a list operator: the word's set differs by the token after it;
+//   - `foo %h;` read as an operator and as a list operator: the word's set differs by the token after it, a modulus
+//     on one branch and a hash on the other (`foo $x -1;`'s readings no longer differ in the word's set: its METHCALL0
+//     class reads the scalar after it marked TermFollows or not, as toke.c's indirect object does);
 //   - `foo <<EOT;` read as a shift and as a list operator: only the list operator's << opens a heredoc, whose body
 //     is its own opener's;
 //   - `foo / 1; use feature 'isa'; ... #/` read as a division and as a match: only the division's isa is a keyword,
@@ -55,7 +57,7 @@ func tokenAt(s *Stream, at int) int {
 // Each stream gives back the source, its trivia attached to its own tokens.
 func TestLexMapNeighbourClassesPerBranch(t *testing.T) {
 	tt, _ := committed(t)
-	srcs := []string{"foo $x -1;\n", "foo <<EOT;\nx\nEOT\n", "foo / 1; use feature 'isa'; $y isa Foo; #/\n"}
+	srcs := []string{"foo %h;\n", "foo <<EOT;\nx\nEOT\n", "foo / 1; use feature 'isa'; $y isa Foo; #/\n"}
 	for _, src := range srcs {
 		for i, s := range readings(t, src, 0, lexer.ReadOperator, lexer.ReadList) {
 			if got := s.Text([]byte(src)); !bytes.Equal(got, []byte(src)) {
