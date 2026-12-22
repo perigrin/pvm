@@ -1054,8 +1054,14 @@ selector, which the lexer never emits.
 toke.c is the authority for which terminal a token is. Where a token's key
 cannot see what toke.c reads, a class tests a neighbour flag (`Glob`, `Name`,
 `Label`, `SortParen`, `Array`), a flag on the token itself (`Global`,
-`LineColon`, `Blanks`), or a prefix (a version's shape, a package name,
-`CORE::`). The fitted terminals `CAST_*` (a cast's sigil, which pvm emits
+`LineColon`, `Blanks`, `PunctName`), or a prefix (a version's shape, a package
+name, `CORE::`). `PunctName` marks a `*` before a punctuation glob name (`*#`,
+`*;`), a glob's sigil even after a word that may be a sub's call, so
+`sub A {} A *# x 1;` repeats as perl 5.42.0 does. After a word that is never
+a call the `*` still multiplies, so `x *| x 1;`, `CORE::time *| x 1;`,
+`goto L *| x 1;` and `require Foo *| x 1;` are refused: a keyword, a `CORE::`
+word, `isa` or `say` with its feature off, and the label or module name a
+loop exit or `require` forces. The fitted terminals `CAST_*` (a cast's sigil, which pvm emits
 apart from the variable) and `amper: PRIVATEREF` (a word before `(`) stand
 for toke.c's own tokens.
 
@@ -1072,7 +1078,7 @@ as a subtraction, so after a word that is no list operator a marked scalar
 keeps both terminals and the grammar decides. That covers `say $x +1` without
 the feature, `$x->say(1)`. The lexer marks after no list operator but print,
 printf, say, exec, system and sort, so after another (`die $x -1`) an unmarked
-scalar keeps both as well. An operator that is only prefix (`!`, `~`, `\`) keeps its reading after
+scalar keeps both as well, but not after grep or return, where perl adds. An operator that is only prefix (`!`, `~`, `\`) keeps its reading after
 either.
 
 ### Families

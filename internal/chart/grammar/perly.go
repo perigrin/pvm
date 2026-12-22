@@ -1711,8 +1711,8 @@ func cutBeforeFatComma(classes []ClassDecl) []ClassDecl {
 // and cannot tell those apart, so there a marked scalar keeps both terminals, and the grammar has no unary reading
 // after a handle's.
 // The lexer marks only after the handle takers print, printf, say, exec, system and sort, and toke.c after every list
-// operator, so after another (`die $x -1`, $x its filehandle) an unmarked scalar keeps both too. return is toke.c's
-// OLDLOP, which sets no PL_last_lop: `return $x +1` is `return $x + 1`.
+// operator, so after another (`die $x -1`, $x its filehandle) an unmarked scalar keeps both too. Not after
+// return, toke.c's OLDLOP, which sets no PL_last_lop, nor grep: `return $x +1` and `grep $x +1, @a` add.
 // shortcut: after `CORE::say` and a feature-off isa the lexer gives no mark, so `CORE::say $x -1` and `isa $x -1` read as
 // subtractions, where perl reads -1; upgrade when internal/lexer marks there.
 // An operator only prefix (! ~ \) keeps its reading: toke.c lexes it so whatever PL_expect is (`print $x !1;`).
@@ -1738,7 +1738,7 @@ func expectAfterScalar(classes []ClassDecl) []ClassDecl {
 			f[b2i(!prefix[d.Terminal])] = true
 			faces[*k.Text] = f
 		}
-		if d.Terminal == "LSTOP" && k.Text != nil && *k.Text != "return" {
+		if d.Terminal == "LSTOP" && k.Text != nil && *k.Text != "return" && *k.Text != "grep" {
 			w := Neighbour{Kind: lexer.Word, Text: *k.Text}
 			if !slices.Contains(lops, w) {
 				lops = append(lops, w)

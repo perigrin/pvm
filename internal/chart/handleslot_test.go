@@ -57,6 +57,7 @@ func TestHandleSlotFollowsToke(t *testing.T) {
 		{"foo $x + 1;", false, true},                          // $x->foo + 1;
 		{"print(STDERR $x -1);", false, true},                 // print STDERR $x - 1;
 		{"new Foo $x -1;", false, true},                       // 'Foo'->new($x - 1);
+		{"grep $x -1, @a;", false, true},                      // grep(($x - 1), @a);
 		{"die $x -1;", true, false},                           // Missing comma after first argument to die function
 		{"join $x -1;", true, false},                          // Missing comma after first argument to join or string function
 	} {
