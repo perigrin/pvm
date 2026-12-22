@@ -6,6 +6,7 @@ package infer
 import (
 	"strings"
 
+	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/types"
 )
@@ -46,20 +47,112 @@ func (w *nodeWalk[N]) callRule(kind nodeRule, n N, r int) (types.Type, bool) {
 	return types.Unknown, false
 }
 
-// code walks f as code that runs when it is called, not where it is written: a sub's body or a block a call takes, in
-// a scope and a frame of its own, so what it does to a variable around it is not kept, with returns of its own and
-// the package in force where it is written. It is what f's returns give.
-func (w *nodeWalk[N]) code(f func()) subReturns {
+// code walks f, over body, as code that runs when it is called, not where it is written: a sub's body or a block a
+// call takes, in a scope and a frame of its own, with returns of its own and the package in force where it is
+// written. It reads a variable from around it as widenWritten says, and what it does to one is not kept, except that
+// one it writes is widened after it. It is what f's returns give.
+func (w *nodeWalk[N]) code(body N, f func()) subReturns {
 	saved, pkg := w.returns, w.pkg
 	w.returns = &subReturns{known: true}
 	w.st.PushFrame()
 	w.st.EnterScope("sub")
+	widened := w.widenWritten(body)
 	f()
 	w.st.ExitScope()
 	w.st.UndoFrame()
 	rs := *w.returns
 	w.returns, w.pkg = saved, pkg
+	// After the code a variable it writes holds what it held or what the code wrote, as it has run or not: perl
+	// 5.42.0 -w prints 6 for `my $p = undef; sub w { $p = 5 } w(); print $p + 1`.
+	// shortcut: flow-insensitive, as infer.go's decl is; reading the writes of the subs a call reaches would keep the
+	// narrowed type where no call does.
+	writes := w.assignedNames(body)
+	for name, t := range widened {
+		if writes[name] {
+			w.st.UpdateType(name, t)
+		}
+	}
 	return rs
+}
+
+// widenWritten is infer.go's widenWritten over cst.Node: it shadows, in the scope just entered, each variable body
+// reads from around it that an assignment anywhere in the file writes, at its sigil's type, since the code reads it
+// at whatever value it holds when called; and returns those it shadowed. A variable nothing but its declaration
+// assigns keeps its type: perl 5.42.0 -w warns on `my $p = undef; sub r { $p eq 'n' } r()`.
+//
+// shortcut: assignments are matched by name, not by the variable they resolve to, as infer.go's are, so a
+// same-named variable elsewhere widens this one too; that only ever silences.
+func (w *nodeWalk[N]) widenWritten(body N) map[string]types.Type {
+	widened := map[string]types.Type{}
+	w.each(body, func(n N) {
+		sigil, name, ok := w.variable(n)
+		if !ok {
+			return
+		}
+		full := sigil + name
+		typ, named := sigilTypes[sigil]
+		if _, done := widened[full]; !named || done || !w.assigned[full] {
+			return
+		}
+		if sym, ok := w.st.Lookup(full); ok && sym.Type != typ {
+			sym.Type = typ
+			w.st.Define(sym)
+			widened[full] = typ
+		}
+	})
+	return widened
+}
+
+// assignedNames is infer.go's AssignedNames over cst.Node: each variable an assignment in n writes, by name, and each
+// variable an `our` in n declares. A `my` or `state` declaration's initialiser is not an assignment.
+func (w *nodeWalk[N]) assignedNames(n N) map[string]bool {
+	names := map[string]bool{}
+	add := func(t N) {
+		vars := []N{t}
+		if items, ok := w.parenthesized(t); ok {
+			vars = items
+		}
+		for _, v := range vars {
+			if sigil, name, ok := w.variable(v); ok {
+				names[sigil+name] = true
+			}
+		}
+	}
+	w.each(n, func(c N) {
+		for r := range c.Readings() {
+			rule := ruleText(c.Rule(r))
+			switch {
+			case rule == "termbinop ::= term ASSIGNOP term":
+				if l, lrule := w.unwrap(c.Child(r, 0)); !strings.HasPrefix(lrule, "myattrterm ::= KW_MY") {
+					add(l)
+				}
+			case rule == "myattrterm ::= KW_MY myterm" || rule == "myattrterm ::= KW_MY myterm attrlist":
+				if w.text(c.Child(r, 0)) == "our" {
+					add(c.Child(r, 1))
+				}
+			}
+		}
+	})
+	return names
+}
+
+// each calls f on n and every node under it, through every reading, each once.
+func (w *nodeWalk[N]) each(n N, f func(N)) {
+	seen := map[cst.ID]bool{}
+	var visit func(N)
+	visit = func(n N) {
+		if seen[n.ID()] {
+			return
+		}
+		seen[n.ID()] = true
+		f(n)
+		for r := range n.Readings() {
+			for i := range n.Children(r) {
+				visit(n.Child(r, i))
+			}
+		}
+	}
+	visit(n)
 }
 
 // returned records a return of the sub being walked whose arguments are args: its value is the last of them, as perl
@@ -206,7 +299,7 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 		return
 	}
 	pkg := w.pkg
-	rs := w.code(func() {
+	rs := w.code(body, func() {
 		if method {
 			w.st.Define(Symbol{Name: "$self", Type: types.Object, ClassType: pkg, Kind: SymVariable})
 		}
@@ -288,7 +381,7 @@ func (w *nodeWalk[N]) call(n N, r int) types.Type {
 	}
 	for i := range n.Children(r) {
 		if c := n.Child(r, i); c.Symbol() == "block" {
-			w.code(func() { w.walk(c) })
+			w.code(c, func() { w.walk(c) })
 			w.res.Types[c.ID()] = types.CodeRef
 		} else {
 			w.walk(c)

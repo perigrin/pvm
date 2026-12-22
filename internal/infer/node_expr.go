@@ -96,7 +96,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return types.HashRef
 	case rAnonSub:
 		// The body runs when the sub is called, not here: what it does to a variable around it is not kept.
-		w.code(func() { w.children(n, r) })
+		w.code(n, func() { w.children(n, r) })
 		return types.CodeRef
 	case rBuiltin:
 		return w.builtin(n, r)

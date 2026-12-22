@@ -52,6 +52,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 			Diagnostics: []Diagnostic{},
 		},
 	}
+	w.assigned = w.assignedNames(root)
 	w.walk(root)
 	w.res.Symbols = w.st
 	return w.res, nil
@@ -75,6 +76,8 @@ type nodeWalk[N cst.Node[N]] struct {
 	returns *subReturns
 	// class is the class a constructor call makes an object of, by the call's node: `Foo->new` is a Foo.
 	class map[cst.ID]string
+	// assigned is every variable an assignment anywhere in the file writes, by name, as assignedNames says.
+	assigned map[string]bool
 }
 
 // walk types n and records its type under its identity.

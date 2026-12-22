@@ -339,3 +339,20 @@ func TestNodeInferPortBlockReturns(t *testing.T) {
 		{"sub h { my @m = map { return [] } 1; return 1 }\nmy $w = h();\n", "h()", ptypes.Join(ptypes.ArrayRef, ptypes.Int)},
 	})
 }
+
+// TestNodeInferPortWidenWritten: a sub reads a variable from around it at the value it has when called, which any
+// assignment to it in the file may have set, so the sub reads it at its sigil's type; and after a sub, or an anonymous
+// sub, that writes it, the variable holds what it held or what the sub wrote. perl 5.42.0 -w prints 1, 6 and 6 for
+// the first three silently, and warns "Use of uninitialized value $p in string eq" for the last, where nothing but the
+// declaration assigns $p.
+func TestNodeInferPortWidenWritten(t *testing.T) {
+	checkPort(t, []portCase{
+		{"my $p = undef;\nsub r { $p eq \"n\" }\nsub w { $p = \"n\" }\nw();\nmy $b = r();\n", "w()", ptypes.Str},
+		{"my $p = undef;\nsub w { $p = 5 }\nw();\nmy $q = $p + 1;\n", "w()", ptypes.Int},
+		{"my $p = undef;\nmy $f = sub { $p = 5 };\n$f->();\nmy $q = $p + 1;\n", "$f->()", ptypes.Unknown},
+	})
+	src := "my $p = undef;\nsub r { $p eq \"n\" }\nmy $b = r();\n"
+	if got := coercions(t, src); len(got) != 1 {
+		t.Errorf("%q: %+v, want the Undef in eq reported", src, got)
+	}
+}
