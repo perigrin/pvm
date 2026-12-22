@@ -11,6 +11,7 @@ import (
 
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/parse"
 )
 
@@ -333,5 +334,46 @@ func TestXAfterBlockBraceKnownLimit(t *testing.T) {
 	}
 	if got, want := terminalsAt(t, src, 14), []string{"BAREWORD", "FUNC0SUB", "MULOP", "NOAMP", "UNIOPSUB"}; !slices.Equal(got, want) {
 		t.Errorf("x in %q admits %v, not %v; the known limit changed, so update this row", src, got, want)
+	}
+}
+
+// TestChartLexesQuoteLikeAndCommentAsPerl: forest.Parse gives a quote-like's name after & and a # after * the verdict
+// perl 5.42.0's -c gives (issue 01a27f4d-75f2). With A undeclared & and * are operators, so y, s, tr, q and m open a
+// quote and # a comment; after `sub A {}` A takes a term, a call or a glob.
+func TestChartLexesQuoteLikeAndCommentAsPerl(t *testing.T) {
+	tab, err := recognize.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		src     string
+		accepts bool
+	}{
+		{"A &y;", false},             // Transliteration replacement not terminated
+		{"A &s;", false},             // Substitution replacement not terminated
+		{"A &tr;", false},            // Transliteration replacement not terminated
+		{"A &q;", false},             // syntax error, at EOF (a runaway ;; string)
+		{"A &m;", false},             // syntax error, at EOF (a runaway ;; string)
+		{"A*#", false},               // syntax error, at EOF
+		{"A*#\n;", false},            // syntax error, near ";"
+		{"A*#x\n1;", true},           // 'A' * 1;
+		{"A &q(x);", true},           // '???';
+		{"sub A {} A &y;", true},     // A &y;
+		{"sub A {} A &s;", true},     // A &s;
+		{"sub A {} A &tr;", true},    // A &tr;
+		{"sub A {} A &q;", true},     // A &q;
+		{"sub A {} A &m;", true},     // A &m;
+		{"sub A {} A*#", true},       // A *#;
+		{"sub A {} A*#\n;", true},    // A *#;
+		{"sub A {} A*#x\n1;", true},  // A scalar *# x 1;
+		{"sub A {} A &q(x);", true},  // A &q('x');
+		{"sub A {} A *; x 1;", true}, // the same x after another punctuation glob: A scalar *; x 1;
+		{`sub A {} A *" x 1;`, true}, // A scalar *" x 1;
+		{"sub A {} A *| x 1;", true}, // A scalar *| x 1;
+	} {
+		_, ref := forest.Parse(tab, []byte(c.src+"\n"), forest.Scope{})
+		if got := ref.Reason == ""; got != c.accepts {
+			t.Errorf("%q: accepts %v (refusal %q at byte %d); perl accepts %v", c.src, got, ref.Reason, ref.Byte, c.accepts)
+		}
 	}
 }

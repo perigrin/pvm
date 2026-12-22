@@ -1054,8 +1054,10 @@ selector, which the lexer never emits.
 toke.c is the authority for which terminal a token is. Where a token's key
 cannot see what toke.c reads, a class tests a neighbour flag (`Glob`, `Name`,
 `Label`, `SortParen`, `Array`), a flag on the token itself (`Global`,
-`LineColon`, `Blanks`), or a prefix (a version's shape, a package name,
-`CORE::`). The fitted terminals `CAST_*` (a cast's sigil, which pvm emits
+`LineColon`, `Blanks`, `PunctName`), or a prefix (a version's shape, a package
+name, `CORE::`). `PunctName` marks a `*` before a punctuation glob name (`*#`,
+`*;`), a glob's sigil even after a word, so `sub A {} A *# x 1;` repeats as
+perl 5.42.0 does. The fitted terminals `CAST_*` (a cast's sigil, which pvm emits
 apart from the variable) and `amper: PRIVATEREF` (a word before `(`) stand
 for toke.c's own tokens.
 

@@ -34,6 +34,9 @@ type TokenView struct {
 	// forces a word to a string. A newline or a comment between, or a package part, clears it. Perigrin's
 	// ruling on the blanks bit, an extension of spec §7.
 	Blanks bool
+	// PunctName is set on a `*` whose next token is a punctuation glob name (`*#`, `*;`), which internal/lexer lexes
+	// only after a sigil's *, so it is one even after a word a sub's call may make of the word.
+	PunctName bool
 }
 
 // Brace says what a `{` opens.
@@ -445,7 +448,7 @@ func (tt *TokenTable) ClassID(n Neighbour) int { return tt.classID(&n, tt.text[n
 func (tt *TokenTable) Intern(t *TokenView, pred *Neighbour, it *Token) {
 	classOf(&it.N, t, pred)
 	if t.Kind == lexer.Operator && t.Text == "*" {
-		it.N.Glob = !tt.completes(pred)
+		it.N.Glob = t.PunctName || !tt.completes(pred)
 	}
 	it.N.Repeat = t.Kind == lexer.Word && t.Text == "x" && tt.completes(pred)
 	text := tt.textID(t.Text)
