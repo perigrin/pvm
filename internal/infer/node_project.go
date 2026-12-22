@@ -54,6 +54,8 @@ func (idx *NodeProjectIndex) AnalyzeFile(path string) (*NodeFileAnalysis, error)
 	if a, ok := idx.files[path]; ok {
 		return a, nil
 	}
+	// shortcut: a UTF-16 file (one with a BOM) is read as its raw bytes, not decoded, so the loader and the chart
+	// refuse it or misread it; decode it here if such a module turns up on a real @INC.
 	src, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -96,6 +98,9 @@ func (idx *NodeProjectIndex) module(name string) *nodeModule {
 	}
 	m := &nodeModule{}
 	idx.modules[name] = m
+	// shortcut: load.ModuleFacts reads the module in a session of its own, and AnalyzeFile reads it again through
+	// load.LoadINC, so a module and everything it uses is read twice; share one load session between them if module
+	// loading shows up in a profile.
 	m.facts, _, _ = load.ModuleFacts(name, idx.inc)
 	if m.facts != nil && m.facts.Declared {
 		return m
