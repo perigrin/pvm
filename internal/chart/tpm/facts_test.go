@@ -769,7 +769,7 @@ func TestTPMNamedUnaryLevelNotKeyedOnOneName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const line = "sub defined :unary (Scalar $thing = $_) Boolean;\n"
+	const line = "sub defined :unary (Maybe[Scalar] $thing = $_) Boolean;\n"
 	if !strings.Contains(string(src), line) {
 		t.Fatalf("CORE.tpm has no line %q", line)
 	}
@@ -851,7 +851,8 @@ sub f :hint(feature, say);
 
 // TestTPMFactsMaybeIsFailureUndef: a return written `Maybe[T]` is T or an Undef the sub gives only when it fails, and
 // the package records it in FailureUndef; `T|Undef` gives the same type, an Undef of normal use. A parameter's Maybe
-// marks nothing. RD's readDeclaration reads both returns as the one type, so the signatures agree with it.
+// is no failure: it marks the sub Uncounted instead. RD's readDeclaration reads both as the one type, so the
+// signatures agree with it.
 func TestTPMFactsMaybeIsFailureUndef(t *testing.T) {
 	src := "package P;\nsub f () Maybe[Int];\nsub g () Int|Undef;\nsub h (Maybe[Int] $x) Int;\n" +
 		"multi sub m (Int $t) Maybe[Str];\nmulti sub m (Int $t, Int $u) List[Int];\n"
@@ -862,6 +863,9 @@ func TestTPMFactsMaybeIsFailureUndef(t *testing.T) {
 	p := f.Packages["P"]
 	if want := map[string]bool{"f": true, "m": true}; !maps.Equal(p.FailureUndef, want) {
 		t.Errorf("FailureUndef %v, want %v", p.FailureUndef, want)
+	}
+	if want := map[string]bool{"h": true}; !maps.Equal(p.Uncounted, want) {
+		t.Errorf("Uncounted %v, want %v", p.Uncounted, want)
 	}
 	if p.Signatures["f"][0].Returns != p.Signatures["g"][0].Returns {
 		t.Errorf("Maybe[Int] is %v, Int|Undef %v; want one type", p.Signatures["f"][0].Returns, p.Signatures["g"][0].Returns)
@@ -884,6 +888,22 @@ func TestCOREFailureUndef(t *testing.T) {
 		"gmtime": true, "prototype": false, "length": false, "each": false} {
 		if core.FailureUndef[name] != want {
 			t.Errorf("FailureUndef[%s] = %v, want %v", name, core.FailureUndef[name], want)
+		}
+	}
+}
+
+// TestCOREUncounted: CORE.tpm writes the slot of defined, exists and delete Maybe[Scalar], where perl 5.42.0 -c
+// refuses an array or a hash rather than take its count: "Can't use 'defined(@array)'", and for exists and delete
+// "not a HASH or ARRAY element". ref and not take the count silently, `perl -wce 'my @a; ref(@a); not(@a)'`.
+func TestCOREUncounted(t *testing.T) {
+	core, err := CORE()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"defined": true, "exists": true, "delete": true, "ref": false, "not": false,
+		"int": false} {
+		if core.Uncounted[name] != want {
+			t.Errorf("Uncounted[%s] = %v, want %v", name, core.Uncounted[name], want)
 		}
 	}
 }
