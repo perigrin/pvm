@@ -79,6 +79,9 @@ type Neighbour struct {
 	// Maybe is on a word with the MaybeFeature prefix, so the token after it can take the classes it has after the
 	// keyword and those it has after a plain word (addMaybeNeighbours).
 	Maybe bool
+	// Forced is on the loop label or module name, no keyword, that forcedName forces to a BAREWORD (force_word): never a
+	// sub's call, so a `*` after it multiplies (mayCall). Like Repeat, no class key reads it.
+	Forced bool
 }
 
 // Boundary is the class of the neighbour that a file's edge lacks.
@@ -134,6 +137,8 @@ func classOf(c *Neighbour, t *TokenView, pred *Neighbour) {
 	c.Label = t.Kind == lexer.Word && t.LineColon && !t.Global && slices.Contains(stateStarts, *pred) ||
 		t.Kind == lexer.Operator && t.Text == ":" && pred.Label
 	c.SortParen = t.Kind == lexer.Operator && t.Text == "(" && pred.Kind == lexer.Word && pred.Text == "sort" && !pred.Name
+	c.Forced = t.Kind == lexer.Word && pred.Kind == lexer.Word && !pred.Name &&
+		slices.ContainsFunc(forcedName, func(n Neighbour) bool { return n.Text == pred.Text }) && !lexer.IsKeyword(t.Text)
 }
 
 // OtherWord as a neighbour's Text stands for a word no class names, the one whose
@@ -274,7 +279,7 @@ func (tt *TokenTable) completes(pred *Neighbour) bool {
 		return false
 	}
 	n := *pred
-	n.Glob, n.Brace, n.SortParen, n.Maybe = false, 0, false, false // a maybe word completes as its keyword does
+	n.Glob, n.Brace, n.SortParen, n.Maybe, n.Forced = false, 0, false, false, false // a maybe word completes as its keyword does
 	if n.Kind == lexer.Word && tt.text[n.Text] == 0 {
 		if !identStart(n.Text[0]) {
 			return false // a word opening with :: is the nonIdentWord class, which no OtherWord covers
@@ -470,10 +475,20 @@ func (tt *TokenTable) Intern(t *TokenView, pred *Neighbour, it *Token) {
 	}
 }
 
-// mayCall is whether pred is a word a declaration could make a sub's call: not a method's or a glob's name, and not x,
-// after which toke.c's yyl_star multiplies though internal/lexer may split a glob name there.
-// shortcut: so a declared sub named x takes no punctuation glob (`sub x {} x *| x 1;` is refused; perl accepts it).
-func mayCall(pred *Neighbour) bool { return pred.Kind == lexer.Word && !pred.Name && pred.Text != "x" }
+// mayCall is whether pred is a word a declaration could make a sub's call, after which toke.c has PL_expect at XTERM;
+// elsewhere a word that completes a term leaves XOPERATOR, and yyl_star multiplies though internal/lexer may split a
+// glob name after it. Not a method's or a glob's name, not Forced, and no word internal/lexer's Cursor.Candidate never
+// branches at, so scope never decides how the * lexes: a keyword (x, or CORE::kw, which chart/lex gives as kw, toke.c's
+// yyl_key_core), a CORE:: word, or isa or say with its feature off (PlainIsa). Such a word's `*` multiplies wherever
+// the word completes a term, as before PunctName.
+// shortcut: so a declared sub named for a keyword or under CORE::GLOBAL:: takes no punctuation glob (`sub x {} x *| x 1;`,
+// `sub say {} say *| x 1;` and `sub CORE::GLOBAL::time {} CORE::GLOBAL::time *| x 1;` are refused; perl 5.42.0
+// accepts each), and completes reads CORE::fc as it reads fc, so `CORE::fc *| x 1;` is refused too; upgrade when
+// internal/lexer branches at those words.
+func mayCall(pred *Neighbour) bool {
+	return pred.Kind == lexer.Word && !pred.Name && !pred.Forced && pred.Text != PlainIsa &&
+		!strings.HasPrefix(pred.Text, "CORE::") && !lexer.IsKeyword(pred.Text)
+}
 
 // identStart is whether b can open an identifier, as toke.c's isIDFIRST reads a byte: a letter, _, or a byte of a UTF-8 character
 // (toke.c's isIDFIRST_lazy_if_safe under use utf8).

@@ -374,6 +374,15 @@ func TestChartLexesQuoteLikeAndCommentAsPerl(t *testing.T) {
 		{"x *; x 1;", false},         // syntax error, near "*;"
 		{"my $y = x *| x 1;", false}, // syntax error, near "*|"
 		{"1, x *| x 1;", false},      // syntax error, near "*|"
+		// A word that is never a call completes a term, after which the * multiplies (mayCall).
+		{"CORE::time *| x 1;", false},              // syntax error, near "*|"
+		{"CORE::wantarray *; x 1;", false},         // syntax error, near "*;"
+		{"CORE::GLOBAL::time *| x 1;", false},      // syntax error, near "*|"
+		{"goto L *| x 1;", false},                  // syntax error, near "*|"
+		{"L: for(1){last L *| x 1;}", false},       // syntax error, near "*|"
+		{"require Foo *| x 1;", false},             // syntax error, near "*|"
+		{"say *| x 1;", false},                     // syntax error, near "*|"
+		{"sub Foo::bar {} Foo::bar *| x 1;", true}, // Foo::bar scalar *| x 1;
 	} {
 		_, ref := forest.Parse(tab, []byte(c.src+"\n"), forest.Scope{})
 		if got := ref.Reason == ""; got != c.accepts {
