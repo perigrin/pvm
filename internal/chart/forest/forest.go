@@ -34,11 +34,8 @@ type Forest struct {
 	// Spans is each token's bytes in the source, by lattice edge: a one-token leaf, From k and To k+1, spans
 	// Spans[k], edge k running from node k on the linear lattice Parse builds. A zero-width leaf (an inserted ;) or an empty node
 	// has no entry: Spans[From] is the next token's, or past the end. Parse sets it; Build, which reads only the
-	// lattice, leaves it nil. On a branching lattice (parseBranches) Spans[k] is edge k's, whatever nodes it joins.
+	// lattice, leaves it nil.
 	Spans []Span
-	// Joins is, on a branching lattice (parseBranches), the nodes edge k joins, From and To, beside Spans[k]; nil on the
-	// linear lattice Parse builds, where edge k joins node k to k+1.
-	Joins [][2]int32
 	// Readings is the statements' readings count, which Parse sets after precedence and resolve (readings.go).
 	Readings Readings
 	// Gaps are the loader gaps resolve gives under the loader's scope, by byte and name.
@@ -175,15 +172,11 @@ func ParseWith(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope S
 	return ParseWithOptions(tab, r, src, scope, Options{})
 }
 
-// Options are a parse's switches. The zero value is Parse's: the plain lex, linear.
+// Options are a parse's switches. The zero value is Parse's: each branch point of the lattice lexed on demand decided
+// under the scope given (fixup.go), and the one decided path parsed as a linear stream.
 type Options struct {
-	// Branching parses the lattice lexed on demand (lex.Options.Branching): a file where some word's readings lex what
-	// follows it differently is parsed with every reading's path (parseBranches, Joins set), and one where none does
-	// in plain mode, as with the option off.
-	Branching bool
-	// Decide decides each branch point of the lattice lexed on demand under the scope given (fixup.go) and parses the
-	// one decided path as a linear stream; it takes the place of Branching where both are set.
-	Decide bool
+	// Linear parses the plain lex (lex.Lex) as one linear stream, deciding no branch point.
+	Linear bool
 }
 
 // ParseWithOptions is ParseWith under opt.
@@ -196,13 +189,10 @@ func ParseWithOptions(tab *grammar.Tables, r *recognize.Recognizer, src []byte, 
 		return nil, ref
 	}
 	var f *Forest
-	switch {
-	case opt.Decide:
-		f, ref = parseDecided(tab, r, dec, scope, pos != nil)
-	case opt.Branching:
-		f, ref = parseChart(tab, r, dec, scope, pos != nil)
-	default:
+	if opt.Linear {
 		f, _, ref = parseStreamAs(tab, r, dec, scope, pos != nil)
+	} else {
+		f, _, ref = parseDecided(tab, r, dec, scope, pos != nil)
 	}
 	if pos != nil { // a decoded UTF-16 source: every offset goes back to the file's bytes
 		if f != nil {
@@ -223,34 +213,10 @@ func parseStream(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope
 	return parseStreamAs(tab, r, src, scope, false)
 }
 
-// parseChart is ParseWith with the branching option on: src's chart lattice lexed on demand (lex.Chart), parsed by
-// parseBranches where it has more than one path, else its one stream as parseStreamAs parses it.
-func parseChart(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope Scope, decoded bool) (*Forest, Refusal) {
-	if err := r.Err(); err != nil {
-		return nil, Refusal{Reason: err.Error()}
-	}
-	l, raw, paths := lex.Chart(src, decoded, tab.Tokens, lex.Options{Branching: true})
-	if len(paths) == 1 {
-		f, _, ref := parseFrom(tab, r, paths[0].Stream, paths[0].Unmapped, src, scope)
-		return f, ref
-	}
-	bs := make([]Branch, len(paths))
-	for i, p := range paths {
-		bs[i] = Branch{Stream: p.Stream, Edges: p.Edges}
-	}
-	return parseBranches(tab, r, l, raw, bs, src, scope)
-}
-
 // parseStreamAs is parseStream where decoded is whether src is a UTF-16 source Decode has decoded, which lexes with
 // use utf8 on from byte 0 as perl does.
 func parseStreamAs(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope Scope, decoded bool) (*Forest, *lex.Stream, Refusal) {
 	f, s, ref := builtStreamAs(tab, r, src, scope, decoded)
-	return resolved(tab, f, s, ref, src, scope)
-}
-
-// parseFrom is parseStream over s, src's stream already lexed, whose first unmapped token is at byte unmapped.
-func parseFrom(tab *grammar.Tables, r *recognize.Recognizer, s *lex.Stream, unmapped int, src []byte, scope Scope) (*Forest, *lex.Stream, Refusal) {
-	f, ref := builtFrom(tab, r, s, unmapped, src, scope)
 	return resolved(tab, f, s, ref, src, scope)
 }
 

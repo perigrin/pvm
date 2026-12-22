@@ -670,10 +670,11 @@ func TestLookaheadUnionAtForkSafe(t *testing.T) {
 		}
 	}
 
-	// foo Bar's readings differ only in LexSub, a lexer mark lex.Map does not map, so the plain path already carries
-	// every reading; every other construct forks.
-	if !slices.Equal(unforked, []string{"foo Bar"}) {
-		t.Errorf("constructs that do not fork: %q, want exactly foo Bar's", unforked)
+	// foo Bar's readings differ only in LexSub, a lexer mark lex.Map does not map, and foo $x's only in the scalar's
+	// TermFollows, which the word's METHCALL0 classes read either way (perl 5.42.0: `STDOUT $foo bar();` is
+	// `$foo->STDOUT(bar())`), so the plain path already carries every reading; every other construct forks.
+	if !slices.Equal(unforked, []string{"foo $x", "foo Bar"}) {
+		t.Errorf("constructs that do not fork: %q, want exactly foo $x's and foo Bar's", unforked)
 	}
 
 	// The control: `print $fh { a => 1 };`, its { also read as HASHBRACK on an edge of its own.

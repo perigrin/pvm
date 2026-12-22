@@ -9,8 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
+	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/parseoracle"
 )
 
@@ -63,30 +66,42 @@ func TestOracleSubject(t *testing.T) {
 		// an anonymous hash, braced and after +
 		{"anonhash.pl", `{"ok":true,"prototypes":{},"call_sites":[
 			{"kind":"anonhash","line":1,"end_line":1},{"kind":"anonhash","line":2,"end_line":2}]}`},
-		// Foo::bar's shape is unknown, so its { a => 1 } is an anonymous hash in some readings and a block in
-		// others: Unresolved, as the call is; the \@a every reading holds is decided
+		// Foo::bar is undeclared, so Parse decides its branch point as perl 5.42.0 does: its { a => 1 } opens a block
+		// (an indirect object's: Concise builds method_redir over the block's consts, and no anonhash), so no anonhash
+		// site; the call stays Unresolved, since resolve keeps more than one reading of it; the \@a is decided
 		{"ambiguous.pl", `{"ok":true,"prototypes":{},"call_sites":[
 			{"line":2,"end_line":2,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"kind":"anonhash","line":2,"end_line":2,"unresolved":true},
 			{"kind":"reference","line":3,"end_line":3,"took_reference":true}]}`},
-		// six ambiguous statements make the block 4^6 readings, above 2^10, so it collapses; a collapsed statement
-		// hedges only the sites its readings disagree on (perigrin, 2026-11-16, "Narrow it"): each Foo::bar and its
-		// { a => 1 } stay Unresolved, and the \@a every reading holds is decided, as is the one after the block
+		// six such statements in a block: each Foo::bar stays Unresolved where its readings disagree, with no anonhash
+		// site, and the \@a every reading holds is decided, as is the one after the block; the block's 2^6 readings
+		// no longer collapse once each { is decided (TestReadingsCollapse counts collapse on the plain lex)
 		{"collapsed.pl", `{"ok":true,"prototypes":{},"call_sites":[
 			{"line":2,"end_line":6,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"kind":"anonhash","line":2,"end_line":6,"unresolved":true},
 			{"line":2,"end_line":6,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"kind":"anonhash","line":2,"end_line":6,"unresolved":true},
 			{"line":2,"end_line":6,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"kind":"anonhash","line":2,"end_line":6,"unresolved":true},
 			{"line":2,"end_line":6,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"kind":"anonhash","line":2,"end_line":6,"unresolved":true},
 			{"line":2,"end_line":6,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"kind":"anonhash","line":2,"end_line":6,"unresolved":true},
 			{"line":2,"end_line":6,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"kind":"anonhash","line":2,"end_line":6,"unresolved":true},
 			{"kind":"reference","line":2,"end_line":6,"took_reference":true},
 			{"kind":"reference","line":7,"end_line":7,"took_reference":true}]}`},
+		// eleven such statements: the block's readings exceed the limit and collapse under Parse (ten do not;
+		// TestSubjectFactsCollapsedFixture), so the collapsed statement hedges only what its readings disagree on
+		// (perigrin, 2026-11-16, "Narrow it"): each Foo::bar Unresolved, the \@a every reading holds decided;
+		// collapsed.pl's six no longer collapse once each { is decided
+		{"collapsed11.pl", `{"ok":true,"prototypes":{},"call_sites":[
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
+			{"kind":"reference","line":2,"end_line":7,"took_reference":true},
+			{"kind":"reference","line":8,"end_line":8,"took_reference":true}]}`},
 		// under use utf8 a handle's name is runes, not bytes: perl reads <FÉ> as readline, not a glob
 		{"utf8readline.pl", `{"ok":true,"prototypes":{},"call_sites":[{"kind":"readline","line":3,"end_line":3}]}`},
 		// without use utf8 in force, perl reads <FÉ> as a glob: none at all, one a block ended, one no utf8 turned off
@@ -368,6 +383,50 @@ func TestSubjectFactsRefusedAndEmpty(t *testing.T) {
 		}
 		if string(out) != c.want {
 			t.Errorf("%q: %s, want %s", c.src, out, c.want)
+		}
+	}
+}
+
+// TestSubjectFactsPositionsAreBytesOnLinear: on a linear lattice every site stands at the byte Parse's Spans give its
+// token, never at the token's index: after a comment long enough that no index is a span's start, each site's byte
+// starts a span, and a call's starts its name.
+func TestSubjectFactsPositionsAreBytesOnLinear(t *testing.T) {
+	tab := committedTables(t)
+	const src = "# a comment long enough to move every byte past every token index\nsub f (\\@) {}\nmy $l = <STDIN>; f(@x); f @y; my $r = \\@x;\n"
+	f, s, ref := parseStream(tab, recognize.New(tab, recognize.Options{}), []byte(src), Scope{})
+	if f == nil {
+		t.Fatalf("%q refused: %+v", src, ref)
+	}
+	_, sites, _, ok := subjectSites(tab, f, s, []byte(src), "t.pl", Scope{})
+	if !ok || len(sites) < 3 {
+		t.Fatalf("%q: sites %+v, want a readline, calls and a reference", src, sites)
+	}
+	for _, st := range sites {
+		k := slices.IndexFunc(f.Spans, func(sp Span) bool { return int(sp.Start) == st.Byte })
+		switch {
+		case k < 0 || k == st.Byte:
+			t.Errorf("%q: site %+v stands at byte %d, which starts no span or is its token's index", src, st, st.Byte)
+		case st.Name != "" && !strings.HasPrefix(src[st.Byte:], st.Name):
+			t.Errorf("%q: call site %+v at byte %d, which is %q", src, st, st.Byte, src[st.Byte:f.Spans[k].End])
+		}
+	}
+}
+
+// TestSubjectFactsCollapsedFixture: collapsed11.pl is the fixture of a collapsed statement under Parse, and collapsed.pl
+// no longer is: TestOracleSubject's goldens for them exercise the collapse path and its absence.
+func TestSubjectFactsCollapsedFixture(t *testing.T) {
+	tab := committedTables(t)
+	for name, want := range map[string]int{"collapsed11.pl": 1, "collapsed.pl": 0} {
+		src, err := os.ReadFile(filepath.Join("testdata", "subject", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, ref := Parse(tab, src, Scope{})
+		if f == nil {
+			t.Fatalf("%s: refused: %+v", name, ref)
+		}
+		if f.Readings.Collapsed != want {
+			t.Errorf("%s: %d collapsed statements, want %d (%+v)", name, f.Readings.Collapsed, want, f.Readings)
 		}
 	}
 }

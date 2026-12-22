@@ -12,10 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/lex"
-	"tamarou.com/pvm/internal/chart/load"
-	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/lexer"
 )
 
@@ -161,52 +158,6 @@ func pointsDiff(src []byte, want, got []lexer.Point) string {
 	}
 	slices.Sort(out)
 	return strings.Join(out, "; ")
-}
-
-// TestChartBranchingAcceptsAsLinear: with the branching option on, every census corpus file the linear parse accepts
-// is accepted, each under the scope the ratchet gives T1 and perl.git t/, its loader on the empty @INC. A file with no
-// branch point lexes in plain mode, so only the files whose lattice branches are parsed both ways; and there are such
-// files, so the comparison compares something.
-func TestChartBranchingAcceptsAsLinear(t *testing.T) {
-	tab, err := recognize.Embedded()
-	if err != nil {
-		t.Fatal(err)
-	}
-	corpora := branchCorpora(t)
-	r := recognize.New(tab, recognize.Options{})
-	branched, accepted := 0, 0
-	for _, c := range corpora {
-		for _, name := range c.Files {
-			src, err := os.ReadFile(filepath.Join(c.Root, name))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, _, paths := lex.Chart(src, false, tab.Tokens, lex.Options{Branching: true}); len(paths) == 1 {
-				continue
-			}
-			branched++
-			var sc forest.Scope // cmd/ratchet's chartScope
-			res := load.LoadINC(src, load.INC{})
-			for _, d := range res.Decls {
-				sc.Imports = append(sc.Imports, forest.Import{Name: d.Name, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown,
-					Lexical: d.Lexical, Pos: d.Pos, Package: d.Package})
-			}
-			for _, op := range res.Operators {
-				sc.LibraryOperators = append(sc.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level, Pos: op.Pos, Off: op.Off})
-			}
-			if f, _ := forest.ParseWith(tab, r, src, sc); f == nil {
-				continue
-			}
-			accepted++
-			if f, ref := forest.ParseWithOptions(tab, r, src, sc, forest.Options{Branching: true}); f == nil {
-				t.Errorf("%s %s: the linear parse accepts it, the branching one refuses it: %+v", c.Name, name, ref)
-			}
-		}
-	}
-	if accepted == 0 {
-		t.Fatal("no branching file the linear parse accepts: the comparison compared nothing")
-	}
-	t.Logf("%d files branch, %d of them accepted linearly, each accepted branching", branched, accepted)
 }
 
 // plainCheck compares the plain pre-check on src with the on-demand lex: plain exactly where it asks no reading at any

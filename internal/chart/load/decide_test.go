@@ -67,8 +67,8 @@ func pathTokens(s *lex.Stream) [][3]int {
 }
 
 // TestLoaderDecidedPathEqualsParse: on every branched corpus file, the path the loader decided point by point in
-// compile order is the fix-up's under the loader's final scope given at every point, as forest.ParseWithOptions with
-// Decide on parses it, with the same decisions; and where that parse is accepted, its tokens are the loader's. A file
+// compile order is the fix-up's under the loader's final scope given at every point, with the same decisions (that
+// forest.Parse reads the same path is TestLoaderDecidedPathEqualsDefaultParse's). A file
 // the loader stops at a compile error, or a UTF-16 one, is counted apart. No decision the loader takes there is made
 // without a forest, the fix-up's known gap (issue 01a2997b-ae4c).
 func TestLoaderDecidedPathEqualsParse(t *testing.T) {
@@ -76,7 +76,6 @@ func TestLoaderDecidedPathEqualsParse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := recognize.New(tab, recognize.Options{})
 	files, decided, changed, apart, noForest := 0, 0, 0, 0, 0
 	for corpus, paths := range censusCorpora(t) {
 		for _, path := range paths {
@@ -110,15 +109,6 @@ func TestLoaderDecidedPathEqualsParse(t *testing.T) {
 			}
 			if !slices.Equal(got, pathTokens(Build(src).Stream)) {
 				changed++
-			}
-			if f, _ := forest.ParseWithOptions(tab, r, src, scope, forest.Options{Decide: true}); f != nil {
-				var spans, toks [][2]int
-				for k, sp := range f.Spans {
-					spans, toks = append(spans, [2]int{int(sp.Start), int(sp.End)}), append(toks, [2]int{got[min(k, len(got)-1)][0], got[min(k, len(got)-1)][1]})
-				}
-				if len(spans) != len(got) || !slices.Equal(spans, toks) {
-					t.Errorf("%s: the decided parse's tokens differ from the loader's path", name)
-				}
 			}
 		}
 	}

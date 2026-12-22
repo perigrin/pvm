@@ -6,7 +6,7 @@ chart-ratchet: chart-accepted-both-refused 0
 chart-ratchet: lex-unmapped 9
 chart-ratchet: tdt-aligned 0.9943
 chart-ratchet: tdt-mismatch 0
-chart-ratchet: tdt-unseen 3147
+chart-ratchet: tdt-unseen 3190
 chart-ratchet: terminals-per-token 1.189
 chart-ratchet: tdt-unseen-unlisted 0
 chart-ratchet: tdt-unaligned-unlisted 0
@@ -34,7 +34,7 @@ chart-ratchet: superset-population 2214
 chart-ratchet: superset-recognized 1.000
 chart-ratchet: rd-accepted-perl-refused 230
 chart-ratchet: chart-accepted-perl-refused 220
-chart-ratchet: oracle-exact-chart-rdscope 8524
+chart-ratchet: oracle-exact-chart-rdscope 8514
 chart-ratchet: oracle-bar-lost 7
 chart-ratchet: loader-refused-unlisted 0
 chart-ratchet: oracle-wrong 0

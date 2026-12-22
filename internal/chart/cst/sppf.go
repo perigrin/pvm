@@ -76,13 +76,10 @@ var _ Node[SPPFNode] = SPPFNode{}
 func (n SPPFNode) Symbol() string { return n.s.tab.Symbols[n.s.f.Nodes[n.n].Sym].Name }
 
 // Span is the node's bytes: its first token's start to its last token's end, or, where it is empty, the start of the
-// token after it, or the end of the last where none follows. On a linear lattice edge k runs from node k, so a node
-// reads Forest.Spans by its nodes; on a branching one (Forest.Joins) it reads the edges its tokens are.
+// token after it, or the end of the last where none follows. forest.Parse's lattice is linear, so edge k runs from
+// node k and a node reads Forest.Spans by its nodes.
 func (n SPPFNode) Span() Span {
 	nd, spans := &n.s.f.Nodes[n.n], n.s.f.Spans
-	if n.s.f.Joins != nil {
-		return n.s.branchSpan(n.n)
-	}
 	if nd.From == nd.To {
 		at := 0
 		switch {
@@ -94,47 +91,6 @@ func (n SPPFNode) Span() Span {
 		return Span{at, at}
 	}
 	return Span{int(spans[nd.From].Start), int(spans[nd.To-1].End)}
-}
-
-// branchSpan is Span on a branching lattice: from the edge of the node's first token to that of its last, each found
-// along the node's first derivation, since the edges leaving one node may be different tokens; an empty node is at
-// the start of an edge leaving its node, or the end of one entering it where none leaves.
-func (s *SPPF) branchSpan(n int32) Span {
-	f := s.f
-	if nd := f.Nodes[n]; nd.From == nd.To {
-		for _, end := range []int{0, 1} { // an edge leaving the node, else one entering it
-			if k := slices.IndexFunc(f.Joins, func(j [2]int32) bool { return j[end] == nd.From }); k >= 0 {
-				if end == 0 {
-					return Span{int(f.Spans[k].Start), int(f.Spans[k].Start)}
-				}
-				return Span{int(f.Spans[k].End), int(f.Spans[k].End)}
-			}
-		}
-		return Span{}
-	}
-	return Span{int(f.Spans[s.edgeAt(n, true)].Start), int(f.Spans[s.edgeAt(n, false)].End)}
-}
-
-// edgeAt is the edge of the first token (or the last) on n's first derivation, n not empty.
-// shortcut: two edges joining the same two nodes are taken to span the same bytes, as two readings of one token do;
-// read the leaf's terminal against the edges' sets if a lexer ever forks into two tokens over one pair of nodes.
-func (s *SPPF) edgeAt(n int32, first bool) int {
-	f := s.f
-	for {
-		nd := f.Nodes[n]
-		if nd.Alt == 0 { // a token's leaf
-			return slices.Index(f.Joins, [2]int32{nd.From, nd.To})
-		}
-		a := f.Alts[nd.Alt]
-		near, far := a.Left, a.Right
-		if !first {
-			near, far = far, near
-		}
-		if near == 0 || f.Nodes[near].From == f.Nodes[near].To {
-			near = far
-		}
-		n = near
-	}
 }
 
 // ID is the node's symbol and bytes, carried back through the view's edits, newest first, to the generation of the

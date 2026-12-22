@@ -12,7 +12,10 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/lex"
+	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/parse"
 )
@@ -727,5 +730,70 @@ func TestLoaderUseSubsQualifiedName(t *testing.T) {
 		if d := only(t, res, "main::Foo::bar"); d.Package != "main" || !d.PrototypeKnown || d.Prototype != "" {
 			t.Errorf("%q: main::Foo::bar %+v, want declared with no prototype from package main", src, d)
 		}
+	}
+}
+
+// TestLoaderDecidedPathEqualsDefaultParse: on every branched corpus file the loader reads, forest.Parse with its
+// default options, under the loader's scope, parses the path the loader decided in compile order: where Parse accepts
+// the file, its tokens are the loader's path's. The check is held to compare a file whose decided path leaves the plain
+// lex (T1's fcntl_accmode.t reads O_RDONLY & O_ACCMODE as a bitwise-and on perl 5.42.0), so a linear Parse fails it.
+func TestLoaderDecidedPathEqualsDefaultParse(t *testing.T) {
+	tab, err := recognize.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	compared, moved := 0, 0
+	for corpus, paths := range censusCorpora(t) {
+		for _, path := range paths {
+			src, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			name := corpus + "/" + filepath.Base(path)
+			res := Build(src).LoadINC(INC{Include: []string{filepath.Dir(path)}, Cwd: censusRoot[corpus]})
+			if res.Error != nil || res.File.Pos != nil || res.File.Stream == nil {
+				continue // apart, as TestLoaderDecidedPathEqualsParse counts it
+			}
+			f, _ := forest.Parse(tab, src, res.Scope())
+			if f == nil {
+				continue
+			}
+			got := pathTokens(res.File.Stream)
+			var spans [][2]int
+			for _, sp := range f.Spans {
+				spans = append(spans, [2]int{int(sp.Start), int(sp.End)})
+			}
+			var want [][2]int
+			for _, tk := range got {
+				want = append(want, [2]int{tk[0], tk[1]})
+			}
+			if !slices.Equal(spans, want) {
+				t.Errorf("%s: the default Parse's tokens differ from the loader's decided path", name)
+				continue
+			}
+			// a token's bytes are not its reading: `&` is a sub's sigil or a bitwise-and at the same bytes, so at each
+			// token whose kind the decided path changes from the plain lex's, Parse's leaf there must be a terminal the
+			// decided path's token admits, as the fix-up maps it under the loader's scope
+			scope := res.Scope()
+			p, _ := forest.Decide(tab, src, false, func(int, lex.Path, *forest.Forest) forest.Scope { return scope })
+			plain := pathTokens(Build(src).Stream)
+			for _, nd := range f.Nodes[1:] {
+				k := int(nd.From)
+				if nd.Sym < 0 || !tab.Symbols[nd.Sym].Terminal || nd.To != nd.From+1 || k >= len(plain) || plain[k] == got[k] {
+					continue
+				}
+				if set := p.Stream.Tokens[k].TerminalSet; !slices.Contains(tab.TerminalSets[set], int(nd.Sym)) {
+					t.Errorf("%s: Parse reads token %d (byte %d) as %s, which the decided path does not admit", name, k, got[k][0], tab.Symbols[nd.Sym].Name)
+				}
+			}
+			compared++
+			if !slices.Equal(got, pathTokens(Build(src).Stream)) {
+				moved++
+			}
+		}
+	}
+	t.Logf("%d branched files Parse accepts compared, %d of them off the plain lex", compared, moved)
+	if compared == 0 || moved == 0 {
+		t.Fatalf("compared %d files, %d off the plain lex: the check cannot tell a linear Parse", compared, moved)
 	}
 }

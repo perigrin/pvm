@@ -83,6 +83,15 @@ func TestResolveScopeDecidedWords(t *testing.T) {
 		{"print FH x 3;", false},
 		{"print(FH x 3);", false},
 		{"print STDOUT x 3;", false},
+		// STDOUT in print's handle slot is decided a term, as toke.c reads it there, so its { opens an anonymous hash:
+		// perl 5.42.0 deparses it as print STDOUT {}; (was a known limit while the plain lex opened a block there)
+		{"print STDOUT {};", true},
+		// a word in an undeclared method word's class slot is decided a term, as toke.c's intuit_method takes it, so its
+		// { opens an anonymous hash: perl 5.42.0 deparses each as 'Foo'->new({...}) (were known limits while the plain
+		// lex opened a block there)
+		{"new Foo {};", true},
+		{"meth foo {};", true},
+		{"new Foo { %h };", true},
 		{"sub FH () {1} print FH x 3;", true}, // a constant completes a term, so x is the operator
 		{"sub FH () {1} print(FH x 3);", true},
 		{"sub STDOUT () {1} print STDOUT x 3;", true},
@@ -229,14 +238,10 @@ func TestResolveKnownLimits(t *testing.T) {
 		{"use feature 'class'; no warnings; class Foo v1.2.3;", false},
 		// internal/lexer opens a block at a { after a word and a bareword (an indirect object or a filehandle), empty or
 		// not unless its first item is followed by , or => (01a1e9a2), where toke.c reads an anonymous hash, so the
-		// forest holds no method-call or print-list reading of it; resolve finds the word undeclared (method's keyword
-		// reading needs the class feature) and leaves no derivation, refusing with reason scope. perl accepts all
-		// five, the first four as foo->method({...}).
+		// forest holds no method-call reading of it; resolve finds the word undeclared (method's keyword reading needs
+		// the class feature) and leaves no derivation, refusing with reason scope. perl 5.42.0 accepts it as
+		// 'foo'->method({}). The fix-up decides no point at foo: method is a keyword, so foo is in no class slot.
 		{"method foo {}", false},
-		{"new Foo {};", false},
-		{"meth foo {};", false},
-		{"new Foo { %h };", false},
-		{"print STDOUT {};", false},
 		// shortcut (called): the same root after a declared sub whose prototype leaves a term expected (none, $, ;$, _,
 		// +, *, @, %), where toke.c's XTERM reads the { as an anonymous hash: internal/lexer opens a block there, so the
 		// token table gives the { only PERLY_BRACE_OPEN and resolve, which keeps the call's reading, leaves no

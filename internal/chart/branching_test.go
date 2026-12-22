@@ -705,21 +705,6 @@ func TestLinearReadersListedStaleEntryFails(t *testing.T) {
 	}
 }
 
-// branchFixture is a file with a branch point: `/` after `Foo::foo` reads as a division or opens a match, which lex
-// the rest of the line differently (forest's TestBranchNodesOwnTheirEndByte).
-const branchFixture = "$x = Foo::foo / 25 ; # /;\n1;\n"
-
-// parsesBranching is whether parse, given branchFixture, gives a forest over a branching lattice (Forest.Joins set).
-func parsesBranching(t *testing.T, parse func(tab *grammar.Tables, src []byte) *forest.Forest) bool {
-	t.Helper()
-	tab, err := recognize.Embedded()
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := parse(tab, []byte(branchFixture))
-	return f != nil && f.Joins != nil
-}
-
 // decideFixture is a file whose one branch point the plain lex and a decision read differently: the plain lex reads
 // an undeclared foo's / as opening a pattern, and perl 5.42.0, deciding, as a division (`'foo' / 25`).
 const decideFixture = "$x = foo / 25 ; # /;\n1;\n"
@@ -750,33 +735,20 @@ func linearParseStale(list []linearReader, why string) []error {
 }
 
 // TestLinearParseReasonsWhileParseLinear: a reader linear-readers.txt calls unreachable only because the file it reads
-// is lexed on one linear path fails the list once forest.Parse, with its default options, parses a file with a branch
-// point branching, or forest.Parse or the loader decides a branch point, reading the decided path rather than the plain
-// lex's. The probes are held to tell: ParseWithOptions with the branching option on parses the same file branching,
-// and with Decide on gives a path the plain lex does not.
+// is lexed on one linear path fails the list once forest.Parse, with its default options, or the loader decides a
+// branch point, reading the decided path rather than the plain lex's; both do. The probe is held to tell:
+// ParseWithOptions with Linear on gives no forest over any path but the plain lex's (it refuses decideFixture).
 func TestLinearParseReasonsWhileParseLinear(t *testing.T) {
 	list := readLinearReaders(t)
-	if !parsesBranching(t, func(tab *grammar.Tables, src []byte) *forest.Forest {
-		f, _ := forest.ParseWithOptions(tab, recognize.New(tab, recognize.Options{}), src, forest.Scope{}, forest.Options{Branching: true})
-		return f
-	}) {
-		t.Fatalf("%q does not parse branching with the branching option on: the probe cannot tell Parse branching", branchFixture)
-	}
 	plain := len(load.Build([]byte(decideFixture)).Stream.Tokens)
 	if d := decidedSpans(t, func(tab *grammar.Tables, src []byte) *forest.Forest {
-		f, _ := forest.ParseWithOptions(tab, recognize.New(tab, recognize.Options{}), src, forest.Scope{}, forest.Options{Decide: true})
+		f, _ := forest.ParseWithOptions(tab, recognize.New(tab, recognize.Options{}), src, forest.Scope{}, forest.Options{Linear: true})
 		return f
-	}); d == 0 || d == plain {
-		t.Fatalf("%q decides over %d tokens with Decide on, the plain lex %d: the probe cannot tell a decided path", decideFixture, d, plain)
+	}); d != 0 && d != plain {
+		t.Fatalf("%q parses over %d tokens with Linear on, the plain lex %d: the probe cannot tell the plain path", decideFixture, d, plain)
 	}
 	tagged := len(linearParseStale(list, "probe"))
 	var why []string
-	if parsesBranching(t, func(tab *grammar.Tables, src []byte) *forest.Forest {
-		f, _ := forest.Parse(tab, src, forest.Scope{})
-		return f
-	}) {
-		why = append(why, "forest.Parse parses a branch point branching")
-	}
 	if d := decidedSpans(t, func(tab *grammar.Tables, src []byte) *forest.Forest {
 		f, _ := forest.Parse(tab, src, forest.Scope{})
 		return f
@@ -789,7 +761,7 @@ func TestLinearParseReasonsWhileParseLinear(t *testing.T) {
 	if tagged == 0 && len(why) == 0 {
 		t.Fatalf("no %q line in %s while neither Parse nor the loader decides: the guard guards nothing", linearParse, linearReadersFile)
 	}
-	t.Logf("%d linear-parse reasons; deciding or branching: %q", tagged, why)
+	t.Logf("%d linear-parse reasons; deciding: %q", tagged, why)
 	for _, e := range linearParseStale(list, strings.Join(why, ", and ")) {
 		t.Error(e)
 	}

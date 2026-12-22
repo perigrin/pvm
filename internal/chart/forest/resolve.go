@@ -482,6 +482,16 @@ func inMain(name string) bool {
 	return name == "" || name[0] < utf8.RuneSelf && !isAsciiLetter(name[0]) && name[0] != '_'
 }
 
+// stdHandles are the globs perl.c gives an IO slot before it compiles a file, as qualify names them: intuit_method
+// refuses a word naming one as a method before anything else (GvIO), so perl 5.42.0 reads `print STDERR foo { a => 1 };`
+// as `print STDERR (foo {'a', 1})`.
+// shortcut: a handle the file opens (`open FH, ...; print FH foo {...}`, a block in perl) is taken for a method, since
+// resolve tracks no open; upgrade when it does.
+var stdHandles = map[string]bool{
+	"main::STDIN": true, "main::STDOUT": true, "main::STDERR": true, "main::ARGV": true,
+	"main::stdin": true, "main::stdout": true, "main::stderr": true,
+}
+
 // isAsciiLetter is internal/lexer's, which inMain reads.
 func isAsciiLetter(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
@@ -705,7 +715,8 @@ func (r *resolver) inClass(k int) bool {
 
 // What the word after a scope-decided one is to intuit_method: not a word;
 // a word it takes for no class (a keyword, a declared sub, a word before =>,
-// or any word after a sub whose prototype opens with *); one it would take
+// any word after a sub whose prototype opens with *, or any word after a
+// filehandle, stdHandles); one it would take
 // for the class; or one resolve cannot tell.
 const (
 	notWord = iota
@@ -732,7 +743,8 @@ func (r *resolver) word(k int) {
 		next := r.text(k + 1)
 		_, nst := r.lookup(next, k+1)
 		switch {
-		case lexer.IsKeyword(next) || nst == declared || r.is(k+2, "=>") || strings.HasPrefix(strings.TrimLeft(d.proto, "( ;"), "*"):
+		case lexer.IsKeyword(next) || nst == declared || r.is(k+2, "=>") || strings.HasPrefix(strings.TrimLeft(d.proto, "( ;"), "*"),
+			stdHandles[qualify(r.pkg[k], r.text(k))]:
 			cls = noClass
 		case nst == unknown:
 			cls = maybeClass
