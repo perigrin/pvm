@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 	"unsafe"
 
 	"tamarou.com/pvm/internal/chart/grammar"
@@ -247,6 +248,9 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 			lc, bl = lineColon(raw, i, text), blanks(raw, i, text)
 		}
 		var v grammar.TokenView
+		if t.Kind == lexer.Operator && t.End-t.Start == 1 && text[t.Start] == '*' {
+			v.PunctName = punctName(raw, significant(raw, i), text)
+		}
 		intern(tt, text, t, lc, bl, reading, pred, &v, it)
 		if tr != nil {
 			if t.Kind == lexer.Operator && v.Text == "*" || word && v.Text == "x" {
@@ -278,6 +282,15 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 		}
 	}
 	return s, first
+}
+
+// punctName is whether raw[n] is a glob's punctuation name: a Word of one punctuation byte, or a caret name (`^R`).
+func punctName(raw []lexer.Token, n int, text string) bool {
+	if n >= len(raw) || raw[n].Kind != lexer.Word {
+		return false
+	}
+	c := text[raw[n].Start]
+	return (raw[n].End-raw[n].Start == 1 || c == '^') && c < 0x80 && (unicode.IsPunct(rune(c)) || unicode.IsSymbol(rune(c))) && c != '_'
 }
 
 // stashes are the packages a file has made so far, as far as its tokens show, and the significant word before the
