@@ -493,7 +493,7 @@ sub kill :prototype(@) (List @list) Int;
 sub lc (Str $string = $_) Str;
 # Measured as uc, below.
 sub lcfirst (Str $string = $_) Str;
-sub length (Str $string = $_) Int;
+sub length (Maybe[Str] $string = $_) Int;
 # Measured as chroot, above: link("nope", "h") is 0 as an IV.
 sub link (Str $old, Str $new) Int;
 # Measured as bind, above.

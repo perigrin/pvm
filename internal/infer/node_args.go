@@ -289,5 +289,5 @@ func (w *nodeWalk[N]) forcedUndef(n N, actual, expected types.Type) bool {
 // uncounted reports whether the builtin name's `$` slot refuses an array or a hash rather than take its count:
 // CORE.tpm writes that slot Maybe[T]. perl 5.42.0 -w warns "length() used on @a" for length(@a).
 func (w *nodeWalk[N]) uncounted(name string) bool {
-	return w.core.uncounted[name] || name == "length"
+	return w.core.uncounted[name]
 }

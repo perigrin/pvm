@@ -521,7 +521,7 @@ sub paren { my $x = shift; return length($x); }
 		"two":         {types.Unknown, types.Str},
 		"unpack":      {types.Num, types.Num},
 		"sig":         {types.Str, types.Unknown},
-		"paren":       {types.Str},
+		"paren":       {types.Undef | types.Str},
 	} {
 		sym, ok := st.LookupAll(name)
 		if !ok {

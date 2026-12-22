@@ -407,7 +407,7 @@ func TestNodeInferPortParamTypes(t *testing.T) {
 		{"sub calc { my $x = shift; my $result = $x + 1; }\n", "calc", []string{"$x"}, []ptypes.Type{ptypes.Num}},
 		{"sub cat { my ($x, $y) = @_; $x . $y }\n", "cat", []string{"$x", "$y"}, []ptypes.Type{ptypes.Str, ptypes.Str}},
 		{"use v5.36;\nsub mul($x, $y) { $x * $y }\n", "mul", []string{"$x", "$y"}, []ptypes.Type{ptypes.Num, ptypes.Num}},
-		{"sub size { length($_[0]) }\n", "size", []string{"$_[0]"}, []ptypes.Type{ptypes.Str}},
+		{"sub size { length($_[0]) }\n", "size", []string{"$_[0]"}, []ptypes.Type{ptypes.Undef | ptypes.Str}},
 		{"sub two { my $a1 = shift; my $b1 = shift; $b1 + 1 }\n", "two", []string{"$a1", "$b1"}, []ptypes.Type{ptypes.Unknown, ptypes.Num}},
 		{"sub passthrough { my $x = shift; return $x; }\n", "passthrough", nil, nil},
 	} {
@@ -494,8 +494,8 @@ func TestNodeInferPortArgChecks(t *testing.T) {
 		{"my $k = keys(\"x\");\n", []string{"type-mismatch call to keys: argument 1 expects Array|Hash, got Str"}},
 		{"my $x = 1;\npush $x, 1;\n", []string{"type-mismatch call to push: argument 1 expects Array, got Int"}},
 		{"eval { die undef };\n", []string{"type-mismatch call to die: argument 1 expects Boolean|Str|DualVar|Ref, got Undef"}},
-		{"my @a = (1, 2);\nmy $l = length(@a);\n", []string{"type-mismatch call to length: argument 1 expects Str, got Array"}},
-		{"my @a = (1, 2);\nmy $l = length(1 ? @a : \"x\");\n", []string{"type-mismatch call to length: argument 1 expects Str, got Str|Array"}},
+		{"my @a = (1, 2);\nmy $l = length(@a);\n", []string{"type-mismatch call to length: argument 1 expects Undef|Str, got Array"}},
+		{"my @a = (1, 2);\nmy $l = length(1 ? @a : \"x\");\n", []string{"type-mismatch call to length: argument 1 expects Undef|Str, got Str|Array"}},
 		{"my %h = (a => 1);\nmy $e = exists(%h);\n", []string{"type-mismatch call to exists: argument 1 expects Scalar, got Hash"}},
 		{"my @a = (1, 2);\nmy $d = defined(@a);\n", []string{"type-mismatch call to defined: argument 1 expects Scalar, got Array"}},
 		{"my $j = join();\n", []string{"arity-mismatch call to join: expected at least 1 argument(s), got 0"}},
@@ -511,10 +511,11 @@ func TestNodeInferPortArgChecks(t *testing.T) {
 // one no candidate takes is reported; an array argument flattens, so the call has at least its other arguments. perl
 // 5.42.0 dies "Usage: POSIX::floor(x)" on `floor(1, 2)` and `floor(1, 2, @a)`, warns "isn't numeric" on
 // `floor("abc")`, and prints 1 for `floor(@a)`. blessed's Undef is possible, not certain, so it is reported only
-// under WarnPossibleUndef: perl prints 1 for `length($b)` of a blessed reference.
+// under WarnPossibleUndef: perl prints "c" for `lc($b)` of a blessed reference, and -w warns "Use of uninitialized
+// value $u in lc" when blessed gives undef. length's slot takes Undef, so it is not the probe here.
 func TestNodeInferPortDeclaredCalls(t *testing.T) {
 	floor := "use POSIX qw(floor);\nmy @a = (1);\n"
-	blessed := "use Scalar::Util qw(blessed);\nmy $b = blessed(bless {}, \"C\");\nmy $l = length($b);\n"
+	blessed := "use Scalar::Util qw(blessed);\nmy $b = blessed(bless {}, \"C\");\nmy $l = lc($b);\n"
 	checkDiags(t, infer.Options{}, []diagCase{
 		{floor + "my $f = floor(1, 2);\n", []string{"arity-mismatch call to floor: no declared candidate takes 2 argument(s)"}},
 		{floor + "my $f = floor(1, 2, @a);\n", []string{"arity-mismatch call to floor: no declared candidate takes at least 2 argument(s)"}},
@@ -523,6 +524,6 @@ func TestNodeInferPortDeclaredCalls(t *testing.T) {
 		{blessed, nil},
 	})
 	checkDiags(t, infer.Options{WarnPossibleUndef: true}, []diagCase{
-		{blessed, []string{"type-mismatch call to length: argument 1 expects Str, got Undef|Str"}},
+		{blessed, []string{"type-mismatch call to lc: argument 1 expects Str, got Undef|Str"}},
 	})
 }
