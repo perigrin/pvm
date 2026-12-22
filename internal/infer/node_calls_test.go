@@ -431,3 +431,21 @@ func TestNodeInferPortQualifiedMethod(t *testing.T) {
 		{"package Bar;\nsub baz { 1 }\npackage main;\nmy $o = bless {}, \"Q\";\nmy $y = $o->Bar::baz();\n", "$o->Bar::baz()", ptypes.Int},
 	})
 }
+
+// TestNodeInferFailureUndef: a builtin's Undef that CORE.tpm writes Maybe[T], one it gives only when it fails, is not
+// held against its result in an operand: perl 5.42.0 -w prints "1>" for both of the first two silently. prototype's
+// undef is normal use, and perl warns "Use of uninitialized value in concatenation" on the last.
+func TestNodeInferFailureUndef(t *testing.T) {
+	for _, tc := range []struct {
+		src  string
+		want int
+	}{
+		{"my $s = fileno(STDOUT) . \">\";\n", 0},
+		{"my $s = scalar(fileno(STDOUT)) . \">\";\n", 0},
+		{"my $p = prototype(sub {}) . \"x\";\n", 1},
+	} {
+		if got := coercions(t, tc.src); len(got) != tc.want {
+			t.Errorf("%q: %+v, want %d reported", tc.src, got, tc.want)
+		}
+	}
+}

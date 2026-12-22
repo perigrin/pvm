@@ -1,5 +1,5 @@
 // ABOUTME: AnalyzeNode's parameter types: a named sub's parameters, typed by what its body hands them to.
-// ABOUTME: The walk over cst.Node of calls.go's subParams, unpacksArgs, shiftParam and paramTypes.
+// ABOUTME: The walk over cst.Node of calls.go's subParams, unpacksArgs, shiftParam and paramTypes, and its builtin-call reads.
 
 package infer
 
@@ -195,4 +195,24 @@ func (w *nodeWalk[N]) builtinCall(n N) (string, []N, bool) {
 		}
 	}
 	return strings.TrimPrefix(w.text(u.Child(0, 0)), "CORE::"), args, true
+}
+
+// succeeded is actual, the type of n, as a slot judges it where n is a call of a builtin: without the Undef CORE.tpm
+// says it gives only when it fails (its Maybe[T] return), as calls.go's succeeded judges it. `scalar` hands on its
+// argument's result, and a type that is only Undef is kept.
+//
+// shortcut: a call of a sub of this file whose every return is such a result is not judged so, as calls.go's
+// returnsBuiltinResult judges it; port that when a sub wrapping fileno or the like turns up reported.
+func (w *nodeWalk[N]) succeeded(n N, actual types.Type) types.Type {
+	name, args, ok := w.builtinCall(n)
+	if !ok {
+		return actual
+	}
+	if name == "scalar" && len(args) == 1 {
+		return w.succeeded(args[0], actual)
+	}
+	if !w.core.failureUndef[name] || actual&^types.Undef == 0 {
+		return actual
+	}
+	return actual &^ types.Undef
 }

@@ -848,3 +848,42 @@ sub f :hint(feature, say);
 		t.Errorf("hints %+v, errors %v; want none read and five errors", bad.Packages["Bad"].Hints, bad.Errors)
 	}
 }
+
+// TestTPMFactsMaybeIsFailureUndef: a return written `Maybe[T]` is T or an Undef the sub gives only when it fails, and
+// the package records it in FailureUndef; `T|Undef` gives the same type, an Undef of normal use. A parameter's Maybe
+// marks nothing. RD's readDeclaration reads both returns as the one type, so the signatures agree with it.
+func TestTPMFactsMaybeIsFailureUndef(t *testing.T) {
+	src := "package P;\nsub f () Maybe[Int];\nsub g () Int|Undef;\nsub h (Maybe[Int] $x) Int;\n" +
+		"multi sub m (Int $t) Maybe[Str];\nmulti sub m (Int $t, Int $u) List[Int];\n"
+	f, err := ReadFacts([]byte(src))
+	if err != nil || len(f.Errors) > 0 {
+		t.Fatal(err, f.Errors)
+	}
+	p := f.Packages["P"]
+	if want := map[string]bool{"f": true, "m": true}; !maps.Equal(p.FailureUndef, want) {
+		t.Errorf("FailureUndef %v, want %v", p.FailureUndef, want)
+	}
+	if p.Signatures["f"][0].Returns != p.Signatures["g"][0].Returns {
+		t.Errorf("Maybe[Int] is %v, Int|Undef %v; want one type", p.Signatures["f"][0].Returns, p.Signatures["g"][0].Returns)
+	}
+	rd, errs := parse.DeclaredSignatures([]byte(src))
+	if len(errs) > 0 || !reflect.DeepEqual(rd, p.Signatures) {
+		t.Errorf("RD reads %v %v, the chart %v", rd, errs, p.Signatures)
+	}
+}
+
+// TestCOREFailureUndef: CORE.tpm writes a builtin's return Maybe[T] where perl 5.42.0 gives undef only when the call
+// fails (probes in the commit that marked them): fileno of a closed handle, open of a missing file, send on an
+// unopened socket. prototype's undef is normal use, `prototype(sub {})`, and is not marked.
+func TestCOREFailureUndef(t *testing.T) {
+	core, err := CORE()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"fileno": true, "open": true, "read": true, "print": true, "send": true,
+		"gmtime": true, "prototype": false, "length": false, "each": false} {
+		if core.FailureUndef[name] != want {
+			t.Errorf("FailureUndef[%s] = %v, want %v", name, core.FailureUndef[name], want)
+		}
+	}
+}

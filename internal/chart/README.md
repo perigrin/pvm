@@ -1000,6 +1000,14 @@ words).
   tags a declared `import` carries (`:hint(...)`, the same tags the loader
   reads from a module's source; a `.tpm` governs where present). A statement
   with more than one derivation is an error, never a reading picked silently.
+  A return written `Maybe[T]` is `T|Undef` with the Undef one the sub gives
+  only when it fails (perigrin's ruling, 2026-12-22): its type is the one
+  `T|Undef` gives, as RD reads it, and the package lists the sub in
+  `FailureUndef`, which a consumer reads to judge the sub's result without that
+  Undef. CORE.tpm writes it for `fileno`, `open`, `read` and the other builtins
+  perl 5.42.0 gives undef only on failure. `T|Undef` is an Undef of normal
+  use, and a parameter's `Maybe[T]` marks nothing. This narrows RFC 0001's
+  "`Maybe[T]` is `Undef|T`" for returns.
 - `derive.go`: between a sub's prototype and its types, the table of
   `docs/rfcs/0001-type-libraries.md` read both ways.
 - `levels.go`: the precedence order from `:equiv`, `:tighter` and `:looser`,

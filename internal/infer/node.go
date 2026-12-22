@@ -351,7 +351,8 @@ func (w *nodeWalk[N]) declare(t N) {
 // lower's kinds judges it (checkOperand, ops.go).
 func (w *nodeWalk[N]) checkOperand(n N, expected types.Type, op, side string) {
 	actual := w.typeOf(n)
-	if w.opts.satisfies(numified(finite(actual), expected), expected) || w.lossyCoercion(n, actual, expected) {
+	if w.opts.satisfies(numified(finite(actual), expected), expected) ||
+		w.opts.satisfies(numified(finite(w.succeeded(n, actual)), expected), expected) || w.lossyCoercion(n, actual, expected) {
 		return
 	}
 	severity, message, ok := operandMismatch(w.opts, actual, expected, op, side)

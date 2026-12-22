@@ -17,6 +17,8 @@ type coreTypes struct {
 	builtins map[string][]types.Signature
 	ops      map[[2]string][]types.Signature
 	class    map[[2]string]string
+	// failureUndef are the builtins CORE.tpm writes a Maybe[T] return for: their Undef is only a failed call's.
+	failureUndef map[string]bool
 }
 
 // coreTables is tpm.CORE's package indexed, once per process.
@@ -25,7 +27,8 @@ var coreTables = sync.OnceValues(func() (*coreTypes, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &coreTypes{builtins: core.Signatures, ops: map[[2]string][]types.Signature{}, class: map[[2]string]string{}}
+	c := &coreTypes{builtins: core.Signatures, ops: map[[2]string][]types.Signature{}, class: map[[2]string]string{},
+		failureUndef: core.FailureUndef}
 	for _, op := range core.Operators {
 		key := [2]string{op.Name, op.Fixity}
 		c.ops[key] = append(c.ops[key], op.Sig)
