@@ -1065,8 +1065,15 @@ lexer marks `TermFollows` (yyl_dollar's `print $fh -1` heuristic, which sets
 `XTERM` after a list operator's scalar). So a handle slot's filehandle
 reading before a `+` or `-` exists only where perl's lexer reads a term after
 the scalar: `print $x + 1` and `return $x +1` are additions, `print $x +1` is
-a filehandle (perl 5.42.0). An operator that is only prefix (`!`, `~`, `\`)
-keeps its reading after either.
+a filehandle (perl 5.42.0). The mark is perl's only where the scalar directly
+follows the list operator (`PL_last_lop == PL_oldoldbufptr`). The lexer marks
+the scalar after a bareword handle too, where perl reads `print STDERR $x -1`
+as a subtraction, so after a word that is no list operator a marked scalar
+keeps both terminals and the grammar decides. That covers `say $x +1` without
+the feature, `$x->say(1)`. The lexer marks after no list operator but print,
+printf, say, exec, system and sort, so after another (`die $x -1`) an unmarked
+scalar keeps both as well. An operator that is only prefix (`!`, `~`, `\`) keeps its reading after
+either.
 
 ### Families
 

@@ -5,7 +5,11 @@ package chart
 
 import (
 	"slices"
+	"strings"
 	"testing"
+
+	"tamarou.com/pvm/internal/chart/cst"
+	"tamarou.com/pvm/internal/chart/load"
 )
 
 // After a list operator, toke.c's yyl_dollar (the `print $fh -1` branch) sets PL_expect to XTERM after a scalar only
@@ -28,6 +32,83 @@ func TestHandleSlotFollowsToke(t *testing.T) {
 	} {
 		checkPlusMinus(t, tc.src, tc.at, tc.handle)
 	}
+	// The mark is perl's only where the scalar directly follows the list operator (PL_last_lop == PL_oldoldbufptr).
+	// After a bareword handle the list operator is two tokens back, and perl 5.42.0 -MO=Deparse reads the + or - as
+	// the binary operator; internal/lexer marks the scalar there all the same, so the chart keeps both terminals and
+	// the grammar leaves the binary reading alone. Each row is the parse's readings of the + or - at its first
+	// ` +` or ` -` after a scalar: perl's, and whether it is the only one.
+	for _, tc := range []struct {
+		src   string
+		unary bool // perl's reading: the unary operator, a term after the scalar
+		only  bool
+	}{
+		{"print STDERR $x -1;", false, true},                  // print STDERR $x - 1;
+		{"print STDERR $x +1;", false, true},                  // print STDERR $x + 1;
+		{"print STDOUT $x -1, 2;", false, true},               // print STDOUT $x - 1, 2;
+		{"printf STDERR $x -1;", false, true},                 // printf STDERR $x - 1;
+		{`print OUT $n +1, "\n";`, false, true},               // print OUT $n + 1, "\n";
+		{`use feature "say"; say STDERR $x -1;`, false, true}, // say STDERR $x - 1;
+		{"print {$fh} $x -1;", false, true},                   // print {$fh;} $x - 1;
+		{"print $x -1;", true, true},                          // print $x -1;
+		{"print $x - 1;", false, true},                        // print $x - 1;
+		{"say $x +1;", true, false},                           // $x->say(1);
+		{"say $x + 1;", false, true},                          // $x->say + 1;
+		{"foo $x -1;", true, false},                           // $x->foo(-1);
+		{"foo $x + 1;", false, true},                          // $x->foo + 1;
+		{"print(STDERR $x -1);", false, true},                 // print STDERR $x - 1;
+		{"new Foo $x -1;", false, true},                       // 'Foo'->new($x - 1);
+		{"die $x -1;", true, false},                           // Missing comma after first argument to die function
+		{"join $x -1;", true, false},                          // Missing comma after first argument to join or string function
+	} {
+		at := strings.Index(tc.src, "$")
+		at += strings.IndexAny(tc.src[at:], "+-")
+		binary, unary := plusMinusReadings(t, tc.src, at)
+		perl, other := binary, unary
+		if tc.unary {
+			perl, other = unary, binary
+		}
+		if !perl || tc.only && other {
+			t.Errorf("%q at %d: binary %v, unary %v; perl reads it unary %v, the only reading %v", tc.src, at, binary, unary,
+				tc.unary, tc.only)
+		}
+	}
+}
+
+// plusMinusReadings is whether some reading of src, parsed under its loader's scope, takes the + or - at byte at as
+// the binary operator (ADDOP), and whether some takes it as the unary one. It fails the test where the chart refuses
+// src.
+func plusMinusReadings(t *testing.T, src string, at int) (binary, unary bool) {
+	t.Helper()
+	s, ref, err := cst.Parse([]byte(src+"\n"), load.Load([]byte(src+"\n")).Scope())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s == nil {
+		t.Fatalf("%q is refused: %s at byte %d", src, ref.Reason, ref.Byte)
+	}
+	seen := map[cst.ID]bool{}
+	var walk func(n cst.SPPFNode)
+	walk = func(n cst.SPPFNode) {
+		if seen[n.ID()] {
+			return
+		}
+		seen[n.ID()] = true
+		if n.Span().Start == at {
+			switch n.Symbol() {
+			case "ADDOP":
+				binary = true
+			case "PERLY_MINUS", "PERLY_PLUS":
+				unary = true
+			}
+		}
+		for r := range n.Readings() {
+			for i := range n.Children(r) {
+				walk(n.Child(r, i))
+			}
+		}
+	}
+	walk(s.Root())
+	return binary, unary
 }
 
 // return is toke.c's OLDLOP, no handle-taking list operator, so yyl_dollar leaves XOPERATOR after its scalar and a + or
