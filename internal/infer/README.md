@@ -1,5 +1,5 @@
 <!-- ABOUTME: Orientation for internal/infer's walk over the chart's consumer API, AnalyzeNode: what it reads, its -->
-<!-- ABOUTME: rules, readings, trivia, parentheses, damage, CORE.tpm, calls, subs, packages and NodeProjectIndex. -->
+<!-- ABOUTME: rules, readings, strict errors, trivia, parentheses, damage, CORE.tpm, calls, subs, packages and NodeProjectIndex. -->
 
 # internal/infer
 
@@ -24,8 +24,8 @@ node reads as nothing, so the walk learns a construct from the parse and never
 from the bytes around it (`TestNodeInferTextReadsOneToken`).
 
 It returns a `NodeAnalysis`, keyed by each node's `cst.ID`: each node's type,
-each reading's type where a node has several, the parentheses fact, the
-diagnostics and the symbol table.
+each reading's type and the readings kept where a node has several, the
+parentheses fact, the diagnostics, the strict errors and the symbol table.
 
 ## Rules
 
@@ -41,6 +41,7 @@ one of the two (`TestNodeInferCoversEveryGrammarRule`).
   helpers that read a node's bytes, its variable and its list items.
 - `node_expr.go`: literals, variables, elements, operators, assignment,
   declarations, builtins, and what a condition proves.
+- `node_readings.go`: ruling readings out, and the strict pragma's errors.
 - `node_flow.go`: blocks, `if` and `unless`, loops and statement modifiers.
 - `node_calls.go`: calls of subs and methods, subs and their signatures,
   packages, classes and `use`.
@@ -54,11 +55,57 @@ one of the two (`TestNodeInferCoversEveryGrammarRule`).
 ## Readings
 
 A node of the SPPF can hold several readings. The walk types each one, from
-the symbol table as it stands at the node, and the node's type is their join
-(`TestNodeInferTypesEachReading`). What each reading leaves a variable is
-joined the same way, since exactly one of them is perl's. A subtree two
-readings share is walked under each, and what it reports is reported once
+the symbol table as it stands at the node (`TestNodeInferTypesEachReading`),
+and then rules readings out in two steps, the second over what the first
+leaves:
+
+1. **A declared fact the reading contradicts**, as perl has it at that byte in
+   compile order: a sub declared before the node makes its name a call and not
+   a filehandle (`sub bar {1} print bar "x"`), and a declared prototype says
+   how many arguments the call takes. A declaration after the node, or in
+   another package, does not count
+   (`TestRuleOutDeclaredFactsFirst`, `TestRuleOutLaterDeclarationDoesNotCount`,
+   `TestRuleOutOtherPackageDeclarationDoesNotCount`). A feature is a declared
+   fact too, but the chart knows every feature before it reads a construct one
+   gates, so no reading reaches the walk that a feature in force contradicts
+   (`TestRuleOutFeatureNotInForceAtSite`).
+2. **A type error the reading has and another reading left lacks**
+   (`TestRuleOutByTypeError`). Only a diagnostic of `Error` severity counts, so
+   an option that adds a `Warning` never changes which readings are kept
+   (`TestRuleOutOnlyErrorSeverity`, `TestWarningOptionDoesNotChangeCST`).
+
+`NodeAnalysis.Kept` is the readings left. One left is the node's reading, and
+its own type errors are reported
+(`TestRuleOutDeclaredFactLeavesOneThenReport`). Several left tie, as do all of
+them where a step would rule every one out: each one's errors are reported
+(`TestRuleOutNoneLeftReportsAll`), and the node's type, and what they leave a
+variable, are the join of theirs, since exactly one of them is perl's. What a
+ruled-out reading reports is dropped. A declared prototype that contradicts
+every reading is reported as perl's error, `Too many arguments for main::f` or
+`Not enough arguments for main::f`, with the code `call_arity`
+(`TestPrototypeContradictsEveryReading`). A subtree two readings share is
+walked under each, and what it reports is reported once
 (`TestNodeInferSharedSubtreeDiagnosedOnce`).
+
+## Strict errors
+
+Under `use strict`, a bare word (`Bareword "foo" not allowed`) and an
+undeclared variable (`Global symbol "$y" requires explicit package name`) are
+perl's compile errors. The walk finds both and never rules a reading out by
+one (`TestStrictSubsReportedNotRuledOut`,
+`TestStrictVarsRefsReportedNotRuledOut`). It does not report them as
+diagnostics either: it lists them in `NodeAnalysis.Strict`. An export the
+loader misses reads as a bare word or an undeclared variable, so on perl
+5.42.0's own modules most of what it finds is false until those modules have
+`.tpm` libraries (issue 01a29c69-c17a). perl 5.42.0 has no compile error for
+strict refs, so there is none to find.
+
+Strict is on where a `use strict`, a `use VERSION` of 5.11 or later, or the
+import of a module the loader read turned it on, to the end of the block or
+file. An import the loader could not read turns nothing on
+(`TestNoStrictSubsAfterUnreadImport`). A constant and a call of a sub declared
+before it are not bare words (`TestConstantKeepsBarewordReading`), and neither
+is a word where perl takes a name: a method's class, a hash key, a filehandle.
 
 ## Trivia, parentheses and damage
 
