@@ -223,6 +223,17 @@ turn, those of the structs it holds included, and fails where the comparison
 does not see the change, unless the field is listed there as left out with
 the reason.
 
+- `hook.go`: what the chart tells `internal/lexer` of signatures and class, the
+  two features it reads by: whether `sub f (...)` holds a signature or a
+  prototype, and whether `class NAME` opens a package. The lexer asks at the
+  end of each `use` or `no` statement and at each `}`
+  (`lexer.State.WithFeatures`), and ends what it is told with the enclosing
+  block, on every path of the lattice. The answer is the file's own statement
+  as `Map` reads it, then the loader's hints for that byte. Recursive descent
+  never sets the hook, so its tokens are as they were
+  (`TestSignatureHookOffChangesNothing`). `Stream.Retold` is the byte of the
+  first hint that changes either feature on a stream, from which the file must
+  be lexed again.
 - `lex.go`: `Lex`, `Map` (over tokens the caller already has) and `MapTyped`
   (over `.tpm` tokens). Every token gets a set; one no class admits gets set
   0, the empty set, and `Lex` also returns the byte of the first such token,
@@ -247,7 +258,8 @@ the reason.
   `'Foo'->say(1)` and `say $x;` as `$x->say`). `Lex` drops a
   UTF-8 byte order mark at byte 0 before lexing, as perl 5.42.0's toke.c
   does, and nothing else follows from it: `use utf8` stays off. `Tokenize`
-  is that drop over the production lexer's tokens, and `lexer.Tokenize`
+  is that drop over the production lexer's tokens, lexed with the chart's
+  hook (`hook.go`), and `lexer.Tokenize`
   itself where there is no mark. `Lex`, the loader's scan of a file or
   module, the ratchet's lex and tdt keys and `offline/tdt/align` lex through
   it; `CensusFile` drops the mark itself, since its cursor lexes too; and
@@ -479,13 +491,10 @@ The shared packed forest and everything after recognition.
   tokens leave open, once per fact, so every site resting on one fact gets
   the same answer. The features are known already: `Parse` maps the file under
   the loader's hint calls (`Scope.Hints`), so a feature keyword keeps only its
-  keyword's readings or only a plain word's. The signatures feature is the
-  exception, and known too, but `internal/lexer` has by then read a sub's
-  parentheses as a `PROTOTYPE` token or as a signature's `(`, by what the
-  file's own statements say anywhere in it, and no hint reaches it; the
-  reading that fits its token stands, but for a prototype no signature
-  spells, as `(&)`. So `use M; sub f ($x) {}`, `M` turning signatures on, is
-  accepted with a prototype in its tree. A sub the loader
+  keyword's readings or only a plain word's, and a `sub` its signature's
+  readings or only its prototype's. The lexer was told the same hints
+  (`lex/hook.go`), so a sub's parentheses are already the token the feature
+  gives them. A sub the loader
   records (an export, or any sub a loaded
   module defines, in any package, `Result.Defined`) is a sub in its package
   from the end of the `use` that brings it, so a word naming it there,
@@ -519,7 +528,10 @@ The shared packed forest and everything after recognition.
   rule below gives. Where the kept reading lexes otherwise than the path did,
   the path is taken again from the lattice and re-parsed, and the points on
   the new path, nested ones inside the kept reading included, are taken on
-  from there: perl 5.42.0 reads `foo / bar / 2; #/` as `('foo' / 'bar') / 2`,
+  from there. Where the caller's answer brings a hint that turns signatures or
+  class on or off on the path, the file is lexed again with it: the decisions
+  before the hint's byte are kept, by their word's byte, those after it are
+  dropped, and the caller is asked again. perl 5.42.0 reads `foo / bar / 2; #/` as `('foo' / 'bar') / 2`,
   `bar` decided inside `foo`'s operator reading. Each decision that changes
   the path re-parses the whole file, so a file pays one parse more than the
   decisions that change its path, each as long as the file
@@ -644,10 +656,16 @@ byte: for the top-level file `Result.Scope`'s form, each fact from its
 position; for a module what it has brought in so far. Where the decision
 changes the token stream, the loader re-parses the decided path and reads
 the statements that end after the point from the new parse; nothing is
-reloaded or re-lexed, and what it has resolved is kept. A statement that
+reloaded, and what it has resolved is kept. A statement that
 turns a feature on or off maps the path's tokens again under the hints so
 far, and the loader re-parses it only where that changes a token's terminals,
-which only a later `isa` or `say` can. Where the chart refuses a path,
+which only a later `isa` or `say` can. Signatures and class change the tokens
+themselves, so where a module's import or a `BEGIN` block turns either on or
+off, the loader stops at that statement, and the file is lexed again from
+byte 0 with the change known, parsed and decided on from there. A module that
+turns on what is on already costs nothing more, and neither does a statement
+`Map` reads itself, as `use feature "signatures"` or `use experimental
+"class"`. Where the chart refuses a path,
 the first parse and a module's narrowed one included, the statements that end
 before the byte it dies at are still resolved, inside a block or sub still
 open there too, and the path is mapped and read again under what they turn on
