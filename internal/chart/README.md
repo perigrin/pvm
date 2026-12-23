@@ -96,10 +96,7 @@ The chart's grammar and its LR(0) tables.
 - `input.go`, `lr0.go`, `first.go`, `expect.go`, `leo.go`: the generator's
   input types, the LR(0) automaton with nullable closure, FIRST and FOLLOW,
   each state's expected terminals and static Leo eligibility.
-- `tokens.go`: compiles the token classes into a sparse table. `isa` and
-  `say` with the `MaybeFeature` prefix (`MaybeWords`) admit their own classes
-  and a plain word's, so `chart/lex` gives them both readings where their
-  feature is maybe. A token's key
+- `tokens.go`: compiles the token classes into a sparse table. A token's key
   (its kind, text, flags, prefix, and the classes of the two tokens before it
   and the one after) yields a terminal-set id in constant time, without
   allocating and without a regexp.
@@ -189,26 +186,21 @@ by content, as `reflect.DeepEqual` compares any two maps; a word is cloned for o
   `isa`, `signatures`, `try`, `defer`, `class`, `state`, `switch`,
   `current_sub`, `fc`, `evalbytes`, `keyword_any`, `keyword_all`,
   `indirect`, `bareword_filehandles`, `say`, `smartmatch` and
-  `apostrophe_as_package_separator`, and the `utf8` pragma, each on, off or
-  maybe. A file starts with perl 5.42.0's default bundle on (`indirect`,
+  `apostrophe_as_package_separator`, and the `utf8` pragma, each on or
+  off. A file starts with perl 5.42.0's default bundle on (`indirect`,
   `bareword_filehandles`, `smartmatch`, `apostrophe_as_package_separator`).
   A `use` or `no` of `feature` or `experimental` with quoted names, `use
   VERSION` and `use utf8` or `no utf8` set what they name, to the end of the
-  enclosing block. A hint the lexer cannot read (a `use` of a module that is
-  no quiet pragma, a `BEGIN` block) marks every one of them maybe, whichever
-  way it was: "maybe" runs both ways, since an import may turn a feature off
-  as well as on. A maybe feature is neither on nor off (`On` and `Maybe` never
-  share a bit), and every `FeaturesAt` reader reads it so. With `isa` or
-  `say` known off, `Map` reads the word as a plain word alone, as toke.c does
+  enclosing block. What a module's import or a `BEGIN` block turns on or off
+  the lexer cannot read: the loader does, and its caller hands `Map` each such
+  call as a `Hint`, the feature names and the byte the call applies from, to
+  the end of the block that byte is in. So every feature is known when a token
+  it gates is classed, and what the loader could not read is taken as absent,
+  its gap at the `use`. A list item that is no quoted name (`use feature @f`)
+  ends the names `Map` reads, and is such a gap. With `isa` or
+  `say` off, `Map` reads the word as a plain word alone, as toke.c does
   (on perl 5.42.0 `no feature "say"; say Foo(1);` deparses as
-  `'Foo'->say(1)` and `say $x;` as `$x->say`). While a feature
-  is maybe, `Map` emits both readings of each token it decides by that
-  feature: `isa` and `say` take the `MaybeFeature` prefix, under which the
-  token table gives them their keyword's classes and a plain word's, except
-  before `=>`, where toke.c reads any word as a string before it looks the
-  word up, so there they take no prefix and read as `BAREWORD`; and a
-  `class` statement makes its package's stash for a typed `my`, as it does
-  with the feature on. `resolve` settles each maybe. `Lex` drops a
+  `'Foo'->say(1)` and `say $x;` as `$x->say`). `Lex` drops a
   UTF-8 byte order mark at byte 0 before lexing, as perl 5.42.0's toke.c
   does, and nothing else follows from it: `use utf8` stays off. `Tokenize`
   is that drop over the production lexer's tokens, and `lexer.Tokenize`
@@ -438,17 +430,15 @@ The shared packed forest and everything after recognition.
   1,2` deparses to `&max`).
   A `Scope` the loader gives (`Scope.Loaded`) settles what the file's own
   tokens leave open, once per fact, so every site resting on one fact gets
-  the same answer. Each maybe feature is settled by the hint calls the
-  loader tagged on the `use` or `BEGIN` block that made it maybe, from the
-  end of that statement to the end of its enclosing block; a feature no tag
-  names keeps the value it had before, as if the import brought nothing,
-  since what the loader could not detect is taken as absent and its gap
-  already sits at the `use`. A feature keyword then keeps only its keyword's
-  readings or only a plain word's, `isa` and `say` where scope decides them
-  drop the other side's. The signatures feature alone stays maybe where the
-  lexer left it so: there the lexer has already read a sub's parentheses as
-  one `PROTOTYPE` token, which no settled reading can split, and only a
-  branching lattice giving both segmentations can. A sub the loader records (an export, or any sub a loaded
+  the same answer. The features are known already: `Parse` maps the file under
+  the loader's hint calls (`Scope.Hints`), so a feature keyword keeps only its
+  keyword's readings or only a plain word's. The signatures feature is the
+  exception, and known too, but `internal/lexer` has by then read a sub's
+  parentheses as a `PROTOTYPE` token or as a signature's `(`, by what the
+  file's own statements say anywhere in it, and no hint reaches it; the
+  reading that fits its token stands. So `use M; sub f ($x) {}`, `M` turning
+  signatures on, is accepted with a prototype in its tree. A sub the loader
+  records (an export, or any sub a loaded
   module defines, in any package, `Result.Defined`) is a sub in its package
   from the end of the `use` that brings it, so a word naming it there,
   unqualified or qualified, is a call (on 5.42.0, with `M` defining `sub
@@ -469,7 +459,7 @@ The shared packed forest and everything after recognition.
   name. `load.Result.Parse` parses under the loader's scope and adds each to
   the loader's `Unread`, so a consumer reads every loader gap there, the
   file refused or not. Under any other scope
-  (recursive descent's, or none) every maybe and every qualified name keeps
+  (recursive descent's, or none) every qualified name keeps
   all its readings, and a sub's name both.
 - `fixup.go`: the fix-up, which keeps one branch at each branch point.
   `Parse` lexes the file once on demand (`lex.LexChoices`), decides its
@@ -494,9 +484,9 @@ The shared packed forest and everything after recognition.
   The decision is resolve's own lookup (`resolver.lookup`) and the features
   in force (`resolver.features`) at the word, never a second port of
   `yyl_just_a_word`; a scope no loader gave is read as a loader's that
-  brought nothing, so what it cannot know is taken as absent: a maybe feature
-  keeps its value from before, a qualified name nothing declares is no sub,
-  and an import whose prototype is not known has none. The rule, as
+  brought nothing, so what it cannot know is taken as absent: a qualified name
+  nothing declares is no sub, and an import whose prototype is not known has
+  none. The rule, as
   `testdata/branching/constructs.txt` holds it against perl 5.42.0 and
   `chart.PerlReading` reads perl's report: a declared word by its prototype,
   the empty one an operator after it, one opening with `&` a block before
@@ -605,7 +595,13 @@ byte: for the top-level file `Result.Scope`'s form, each fact from its
 position; for a module what it has brought in so far. Where the decision
 changes the token stream, the loader re-parses the decided path and reads
 the statements that end after the point from the new parse; nothing is
-reloaded or re-lexed, and what it has resolved is kept. So a `use`, a `sub`
+reloaded or re-lexed, and what it has resolved is kept. A statement that
+turns a feature on or off maps the path's tokens again under the hints so
+far, and the loader re-parses it only where that changes a token's terminals,
+which only a later `isa` or `say` can. Where the chart refuses the re-parse,
+the statements that end before the byte it dies at are still resolved, since
+one may turn the feature off again: on 5.42.0, `use M; no M; isa(1);`
+compiles where `M` turns `isa` on and off. So a `use`, a `sub`
 or a pragma on a discarded branch does not apply, and a module named only
 there is not loaded: on 5.42.0, `foo / 25; use M; 1 / 2;` with `foo`
 undeclared compiles `use M` and fails `Can't locate M.pm`, while with `foo`
@@ -640,8 +636,8 @@ ending the helper alone; and
 `builtin::export_lexically`, a lexical export (a declaration with `Lexical`
 set). A `warnings` tag carries the categories as the call names them, which
 are what perl keeps in `${^WARNING_BITS}`. A call in only some readings of the
-module's forest is tagged `Maybe`. `use M ()` calls no `import` and a run-time
-`require` brings no hints. A `BEGIN { X->import }` in a file applies X's tags
+module's forest is a gap at the `use` and brings no hint. `use M ()` calls no
+`import` and a run-time `require` brings no hints. A `BEGIN { X->import }` in a file applies X's tags
 to that file's own scope from the block's end, as a `BEGIN` block's
 `feature->import` does; a module's `BEGIN` blocks set hints in its own scope
 only, while its top level, read as its `import` is, reaches the scope that
@@ -742,7 +738,7 @@ facts then read from the package of that name in the same file as perl has
 compiled it by then; when its `.pm` is found on `@INC`; or when a `.tpm`
 declares it. The file's own forest is not narrowed as a module's is, so a hint
 call that package's `import` makes in only some of its readings is a hint gap
-at the `use`, never a `Maybe` hint. `strict`, `warnings`, `feature`, `lib`
+at the `use` too. `strict`, `warnings`, `feature`, `lib`
 and `subs`, which the loader reads natively, are located with no `.pm` found
 while the whole `@INC` is not known; where it is known, each must be found on
 it as any module must: on 5.42.0, `BEGIN { @INC = () } use subs qw(foo);` is
