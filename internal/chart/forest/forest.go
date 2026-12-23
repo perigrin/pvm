@@ -484,6 +484,11 @@ func build(tab *grammar.Tables, c *recognize.Chart, l *lex.Lattice[lex.None], to
 	if !c.Accepted() {
 		return nil
 	}
+	return buildAt(tab, c, l, tokens, false)
+}
+
+// buildAt is build's forest over c, or, where open is set, the forest of all that stands at c's last set (Prefix).
+func buildAt(tab *grammar.Tables, c *recognize.Chart, l *lex.Lattice[lex.None], tokens int, open bool) *Forest {
 	n := len(c.Sets)
 	// The placeholders at 0, with room for the file's nodes and alternatives before either slice grows.
 	b := &builder{Forest: Forest{Nodes: make([]Node, 1, 1+nodesPerToken*tokens), Alts: make([]Alt, 1, 1+altsPerToken*tokens)},
@@ -544,7 +549,11 @@ func build(tab *grammar.Tables, c *recognize.Chart, l *lex.Lattice[lex.None], to
 		b.leafAt[k+1] = b.leafAt[k] + len(c.Terminals(e.Token.TerminalSet))
 	}
 	b.leaf = make([]int32, b.leafAt[len(l.Edges)])
-	b.Root = b.child(tab.Start, 0, n-1)
+	if open {
+		b.Root = b.open(n-1, -1, map[[2]int]int32{})
+	} else {
+		b.Root = b.child(tab.Start, 0, n-1)
+	}
 	for len(b.work) > 0 {
 		i := b.work[len(b.work)-1]
 		b.work = b.work[:len(b.work)-1]

@@ -33,8 +33,10 @@ type File struct {
 	// Pos is lex.Decode's map from the bytes of the decoded text to the file's, nil where the file is no UTF-16 source.
 	// Stream and Forest, and the Refusal's byte before it is mapped, are over the decoded text, whose bytes these are.
 	Pos []int32
-	src []byte
-	tab *grammar.Tables
+	// prefix is what stands before the token the chart refuses the file at (forest.Prefix), nil where Forest is not
+	prefix *forest.Forest
+	src    []byte
+	tab    *grammar.Tables
 }
 
 // Build builds src's forest with perly's embedded tables, before loading anything. A source perl reads as UTF-16 is
@@ -89,6 +91,7 @@ func buildAs(tab *grammar.Tables, src []byte, p lex.Path, narrowed bool) *File {
 		out.Refusal = forest.Refusal{Reason: err.Error()}
 	case !c.Accepted():
 		out.Refusal = forest.ChartRefusal(tab, r, c, s, l, len(src), unmapped, narrowed)
+		out.prefix = forest.Prefix(tab, r, c, l)
 	default:
 		out.Forest = forest.Build(tab, c, l)
 	}
@@ -102,8 +105,8 @@ func (f *File) Load(dirs ...string) *Result {
 }
 
 // LoadINC resolves the file's use statements and BEGIN blocks, read from its forest, locating each module as perl
-// does on the invocation's @INC (inc) after the embedded `.tpm` files. A file the chart refuses loads nothing, and each
-// of its use statements and BEGIN blocks is a gap.
+// does on the invocation's @INC (inc) after the embedded `.tpm` files. Of a file the chart refuses, the
+// use statements and BEGIN blocks before the refused byte are resolved, and each later one is a gap.
 func (f *File) LoadINC(inc INC) *Result {
 	return newSession(inc, parse.DeclarationFile).loadFile(f)
 }
@@ -183,9 +186,8 @@ func (b *File) fileOffsets(res *Result) {
 	}
 }
 
-// refused records what a file the chart refuses would bring, read from its tokens alone: each use or no statement is a
-// gap at its end and each BEGIN block a skipped block, since perl may compile the file under them (on 5.42.0, `use subs
-// qw(time); time(1, 2);` compiles, and the chart refuses `time(1, 2)` with no sub of that name).
+// refused records what a file the chart cannot read, malformed UTF-16, would bring, read from its tokens alone: each use
+// or no statement is a gap at its end and each BEGIN block a skipped block.
 func (s *session) refused(b *File) {
 	f := scan(b.src)
 	why := refusedWhy(b.Refusal)
@@ -296,6 +298,7 @@ type beginBlock struct {
 	effects              []effect
 	skip                 []string
 	what                 string
+	refused              string // why the chart refuses the file before the block ends, "" where it holds it
 }
 
 // name is how a gap names the block: "BEGIN", "class" or "attribute".
@@ -332,9 +335,15 @@ type fileSub struct {
 }
 
 // statements reads f's use statements and BEGIN blocks from the forest: it keeps the scanner's uses that the forest
-// holds as use statements, and reads each BEGIN block's statements as statements.
+// holds as use statements, and reads each BEGIN block's statements as statements. Of a file the chart refuses it reads
+// those that end before the byte it dies at, inside a block or sub still open there too, and marks the rest refused.
 func (b *File) statements(f *file, loaded bool) *statements {
 	tab, fo := b.tab, b.Forest
+	if fo == nil {
+		if fo = b.prefix; fo == nil { // the recognizer failed: no statement is held
+			fo = &forest.Forest{Nodes: make([]forest.Node, 1), Alts: make([]forest.Alt, 1)}
+		}
+	}
 	id := func(name string) int32 { return int32(sym(tab, name)) }
 	barestmt, utilize, subStmt, sigStmt := id("barestmt"), id("bare_statement_utilize"), id("bare_statement_sub_traditional"), id("bare_statement_sub_signature")
 	star := id("star")
@@ -397,7 +406,14 @@ func (b *File) statements(f *file, loaded bool) *statements {
 			}
 		}
 	}
-	f.uses = slices.DeleteFunc(f.uses, func(u use) bool { return !uses[f.toks[u.at].start] })
+	if b.Forest != nil {
+		f.uses = slices.DeleteFunc(f.uses, func(u use) bool { return !uses[f.toks[u.at].start] })
+	}
+	for k, u := range f.uses {
+		if !uses[f.toks[u.at].start] {
+			f.uses[k].refused = refusedWhy(b.Refusal)
+		}
+	}
 	st.subs = append(st.subs, f.accessors(pkgs)...)
 	slices.SortFunc(begins, func(a, c int32) int { return int(fo.Nodes[a].From - fo.Nodes[c].From) })
 	// `sub BEGIN {...}` is a traditional and a signature sub statement over one span: one block
@@ -434,6 +450,15 @@ func (b *File) statements(f *file, loaded bool) *statements {
 			blk.effects, blk.skip = sr.read(n, true)
 		}
 		st.begins = append(st.begins, blk)
+	}
+	if b.Forest == nil {
+		for _, blk := range f.rawBegins() {
+			if !slices.ContainsFunc(st.begins, func(held beginBlock) bool { return held.start == blk.start }) {
+				blk.refused = refusedWhy(b.Refusal)
+				st.begins = append(st.begins, blk)
+			}
+		}
+		return st
 	}
 	if loaded {
 		st.top, st.topSkip = sr.read(fo.Root, false)
@@ -1467,7 +1492,10 @@ func interpolationRuns(text string) bool {
 // use inside a BEGIN block before the block, as an inner block runs before its outer; and each branch point decided
 // (forest.Decide) under the scope the statements resolved so far hold at its byte, before any statement ending past
 // it is resolved. Where a decision changes the path, the decided path is re-parsed and the statements ending after
-// the point are read from it; nothing is re-lexed or reloaded, and what is resolved is kept.
+// the point are read from it; nothing is re-lexed or reloaded, and what is resolved is kept. Where the chart refuses a
+// path, the statements it holds before the byte it dies at are resolved all the same, as perl compiles each before it
+// reads on, and where one turns a feature on or off the path is mapped and read again. Each reading comes after at
+// least one more statement is resolved, so the readings end.
 type compiler struct {
 	s        *session
 	module   string // "" for the file Load reads
@@ -1476,7 +1504,7 @@ type compiler struct {
 	pos      []int32 // lex.Decode's map, nil where src is no UTF-16 source
 	narrowed bool
 	sc       *fileScope
-	// b, f and st are the path read: its build, its scan, and its statements, nil where the chart refuses it
+	// b, f and st are the path read: its build, its scan, and its statements
 	b  *File
 	f  *file
 	st *statements
@@ -1485,10 +1513,6 @@ type compiler struct {
 	uses    []use
 	begins  []beginBlock
 	skipped []skippedAt
-	// refused is the path's build under the hints so far where the chart refuses it and b, its build before the last of
-	// them, stands; nil where b is the path's
-	refused   *File
-	refusedAt int // the byte of src refused dies at
 	// decisions are the fix-up's, in byte order
 	decisions []forest.Decision
 }
@@ -1512,16 +1536,7 @@ func (s *session) compile(tab *grammar.Tables, src []byte, pos []int32, narrowed
 		c.read(p)
 	}
 	c.resolve(math.MaxInt)
-	c.settle()
 	return c
-}
-
-// settle takes the refused build, if one is kept: the statements before the byte it dies at are resolved, and perl
-// compiles none after it.
-func (c *compiler) settle() {
-	if b := c.refused; b != nil {
-		c.take(b)
-	}
 }
 
 // at is the fix-up's question at a point at byte at of path p: every statement ending at or before it resolved, from
@@ -1539,50 +1554,33 @@ func (c *compiler) at(at int, p lex.Path, _ *forest.Forest) forest.Scope {
 
 // read reads p, parsed as the file's is, where it is not the path read already.
 func (c *compiler) read(p lex.Path) {
-	if c.b != nil && c.refused == nil && c.b.Stream == p.Stream {
-		return
-	}
-	if c.b != nil && slices.Equal(c.b.Stream.Raw, p.Stream.Raw) && slices.Equal(c.b.Stream.Tokens, p.Stream.Tokens) {
-		b := *c.b // the same tokens under other features: the forest and its statements stand
+	if c.b != nil && (c.b.Stream == p.Stream || slices.Equal(c.b.Stream.Raw, p.Stream.Raw) && slices.Equal(c.b.Stream.Tokens, p.Stream.Tokens)) {
+		b := *c.b // the same tokens, under other features at most: the forest and its statements stand
 		b.Stream = p.Stream
-		c.b, c.refused = &b, nil
+		c.b = &b
 		return
 	}
-	b, _ := c.build(p)
-	c.take(b)
-}
-
-// build is p's build, and the byte of src the chart dies at where it refuses it.
-func (c *compiler) build(p lex.Path) (*File, int) {
 	b := buildAs(c.tab, c.src, p, c.narrowed)
-	at := b.Refusal.Byte
 	if c.module == "" {
 		b.Pos, b.Refusal = c.pos, b.Refusal.Mapped(c.pos) // the file Load reads reports the file's bytes, as Build's does
 	}
-	return b, at
+	c.take(b)
 }
 
 // take reads b, a path's build: its scan and statements, and those of them still to resolve, ending after done.
 func (c *compiler) take(b *File) {
-	c.b, c.refused = b, nil
+	c.b = b
 	c.f = scanAs(c.src, b.Stream.Raw, c.pos != nil)
 	c.f.pos = c.pos
 	if c.module != "" {
 		e := c.s.read[c.module]
 		e.compiling, e.version = c.f, c.f.version(c.module)
 	}
-	var begins []beginBlock
-	if b.Forest == nil {
-		c.st = nil
-		begins = c.f.rawBegins()
-	} else {
-		c.st = b.statements(c.f, c.module != "")
-		c.sc.st = c.st
-		begins = c.st.begins
-	}
+	c.st = b.statements(c.f, c.module != "")
+	c.sc.st = c.st
 	later := func(end int) bool { return end > c.done }
 	c.uses = slices.DeleteFunc(slices.Clone(c.f.uses), func(u use) bool { return !later(u.end) })
-	c.begins = slices.SortedStableFunc(slices.Values(slices.DeleteFunc(slices.Clone(begins), func(b beginBlock) bool { return !later(b.end) })),
+	c.begins = slices.SortedStableFunc(slices.Values(slices.DeleteFunc(slices.Clone(c.st.begins), func(b beginBlock) bool { return !later(b.end) })),
 		func(a, b beginBlock) int { return a.end - b.end })
 }
 
@@ -1590,10 +1588,6 @@ func (c *compiler) take(b *File) {
 func (c *compiler) resolve(limit int) {
 	for c.s.res.Error == nil {
 		u := len(c.uses) > 0 && (len(c.begins) == 0 || c.uses[0].end < c.begins[0].end)
-		if c.refused != nil && (u && c.uses[0].end > c.refusedAt || !u && len(c.begins) > 0 && c.begins[0].end > c.refusedAt) {
-			c.settle()
-			continue
-		}
 		switch {
 		case u && c.uses[0].end <= limit:
 			x, n := c.uses[0], len(featureHints(c.sc.hints))
@@ -1613,51 +1607,34 @@ func (c *compiler) resolve(limit int) {
 }
 
 // remap maps the path again where resolving a statement has added to the n hints before it, and re-reads it where a
-// token's terminals change: only isa and say are classed by a feature, so most hints re-read nothing. Where the chart
-// refuses the path under them, the statements read before stand up to the byte it dies at, since perl compiles each, and
-// one may turn the feature off again (on 5.42.0, `use M; no M; isa(1);` compiles where M turns isa on and off).
-//
-// shortcut: a file refused from its first parse, before any of its statements is read, has none to read, so one that
-// would turn a feature on or off is a gap though perl compiles it: `use M; class Foo; my Foo $x;` where M turns class
-// on, and isa(1) after a BEGIN block that ends the file's own `use feature "isa"`; upgrade when the chart gives the
-// statements before the byte it dies at.
+// token's terminals change: only isa and say are classed by a feature, so most hints re-read nothing.
 func (c *compiler) remap(n int) {
 	hs := featureHints(c.sc.hints)
 	if len(hs) == n {
 		return
 	}
 	s, unmapped := lex.Map(c.src, c.b.Stream.Raw, c.tab.Tokens, hs...)
-	p := lex.Path{Stream: s, Unmapped: unmapped}
-	if c.st != nil && !slices.Equal(c.b.Stream.Tokens, s.Tokens) {
-		if b, at := c.build(p); b.Forest == nil {
-			c.refused, c.refusedAt = b, at
-		} else {
-			c.take(b)
-		}
-		return
-	}
-	c.read(p)
+	c.read(lex.Path{Stream: s, Unmapped: unmapped})
 }
 
-// use resolves one use statement; where the chart refuses the path, it is unread at its end.
+// use resolves one use statement; one the chart refuses the path before the end of is unread at its end.
 func (c *compiler) use(u use) {
 	if c.module != "" {
 		c.s.read[c.module].at = u.at
 	} else {
 		c.s.top = u.end
 	}
-	if c.st != nil {
+	if u.refused == "" {
 		c.s.use(c.sc, u)
 		return
 	}
-	why := refusedWhy(c.b.Refusal)
-	c.sc.unread = append(c.sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why})
+	c.sc.unread = append(c.sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: u.refused})
 	if c.module != "" {
-		c.sc.defGaps = append(c.sc.defGaps, u.module+" is not read: "+why)
+		c.sc.defGaps = append(c.sc.defGaps, u.module+" is not read: "+u.refused)
 	}
 }
 
-// begin resolves one BEGIN block; where the chart refuses the path, it is skipped.
+// begin resolves one BEGIN block; one the chart refuses the path before the end of is skipped.
 func (c *compiler) begin(blk beginBlock) {
 	if c.module != "" {
 		c.s.read[c.module].at = blk.at
@@ -1668,17 +1645,16 @@ func (c *compiler) begin(blk beginBlock) {
 		c.skipped = append(c.skipped, skippedAt{blk.start, Skipped{Line: blk.line, Pos: blk.end, Package: blk.pkg, Reason: why}})
 	}
 	switch {
-	case c.st != nil:
+	case blk.refused == "":
 		c.s.begin(c.sc, c.st, blk, c.module)
 		if c.module == "" && len(blk.skip) > 0 && blk.what == "" {
 			skip(strings.Join(blk.skip, "; "))
 		}
 	case c.module != "":
-		why := refusedWhy(c.b.Refusal)
 		c.s.read[c.module].beginUnread = true
-		c.sc.defGaps = append(c.sc.defGaps, fmt.Sprintf("the BEGIN block at line %d is not read: %s", blk.line, why))
+		c.sc.defGaps = append(c.sc.defGaps, fmt.Sprintf("the BEGIN block at line %d is not read: %s", blk.line, blk.refused))
 	default:
-		skip(refusedWhy(c.b.Refusal))
+		skip(blk.refused)
 	}
 }
 

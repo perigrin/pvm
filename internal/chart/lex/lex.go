@@ -583,18 +583,21 @@ func featuresAfter(raw []lexer.Token, i int, text string, on Features) Features 
 	switch k := raw[j].Kind; {
 	case k == lexer.Word && (w == "feature" || w == "experimental"):
 		given := false // a list, () and qw() included, which calls no import where it is empty
+		after := false // after a value, where a + is addition; before one it changes nothing (`+'say'`)
 		for j++; j < len(raw) && raw[j].Kind != lexer.Semicolon && !is(raw, j, text, lexer.CloseBracket, "}"); j++ {
 			switch k := raw[j].Kind; {
 			case lexer.IsTrivia(k) || k == lexer.Number: // a version: `use feature 1.89 'say'`
 				continue
+			case is(raw, j, text, lexer.Operator, "+") && !after:
+				continue
 			case is(raw, j, text, lexer.Operator, ",") || is(raw, j, text, lexer.Operator, "=>") ||
 				is(raw, j, text, lexer.Operator, "(") || is(raw, j, text, lexer.CloseBracket, ")"):
-				given = true
+				given, after = true, is(raw, j, text, lexer.CloseBracket, ")")
 				continue
 			case k != lexer.Quote:
 				return on // `use feature @f`, whose gap is the loader's
 			}
-			given = true
+			given, after = true, true
 			for _, f := range strings.FieldsFunc(quoted(text[raw[j].Start:raw[j].End]), notName) {
 				on = on.named(use, f)
 			}

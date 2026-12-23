@@ -206,10 +206,10 @@ func TestLoadUTF16ModuleRefusedByte(t *testing.T) {
 	}
 }
 
-// TestLoadUTF16RefusedFile: a file the chart refuses has its use statements read from its tokens as gaps (Result.Unread),
+// TestLoadUTF16RefusedFile: a file the chart refuses has its use statements after the refused byte as gaps (Result.Unread),
 // and for a UTF-16 file those are decoded and their positions the file's bytes, as the plain text's are in its own.
 func TestLoadUTF16RefusedFile(t *testing.T) {
-	const plain = "use List::Util qw(max);\nmy $x = 1 +;\n"
+	const plain = "my $x = 1 +;\nuse List::Util qw(max);\n"
 	want := Load([]byte(plain))
 	if len(want.Unread) != 1 || want.Unread[0].Module != "List::Util" {
 		t.Fatalf("the plain text's unread imports: %+v", want.Unread)
