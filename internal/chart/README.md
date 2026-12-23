@@ -555,7 +555,7 @@ The shared packed forest and everything after recognition.
   position on, so no point arises at a name the lexer holds.
   Where the current path has no derivation, as before a later `no` turns off
   a feature, the packages and subs in force are read from what it holds before
-  the token it dies at (`prefix.go`; `TestFixupNoForestPackage`).
+  the token it dies at (`prefix.go`; `TestFixupNoForestReadsPackageInForce`).
 - `precedence.go`: the precedence constraint. `Constrain` applies bison's
   resolutions to a built forest by state-free keys; `ConstrainReference` does
   the same by parser state. Neither runs in `Parse`: they are the tests'
@@ -1115,6 +1115,32 @@ word, `isa` or `say` with its feature off, and the label or module name a
 loop exit or `require` forces. The fitted terminals `CAST_*` (a cast's sigil, which pvm emits
 apart from the variable) and `amper: PRIVATEREF` (a word before `(`) stand
 for toke.c's own tokens.
+
+A `+` or `-` after a scalar is read by `PL_expect`, as toke.c reads it. After
+a list operator's scalar, yyl_dollar's `print $fh -1` heuristic sets `XTERM`
+where a space follows the scalar and a `+` or `-` against a term comes next,
+and the operator is then the unary one; everywhere else it is the binary one.
+So `print $x + 1` and `return $x +1` are additions, and `print $x +1` is a
+filehandle (perl 5.42.0). `TermFollows` on the scalar carries this. The lexer
+sets it after print, printf, say, exec, system and sort and after a word it
+reads as a call, and `lopScalar` (`internal/chart/lex`) sets it wherever else
+toke.c may take that branch: after any other word (`CORE::say $x -1`,
+`die $x -1`, `isa $x -1` without the feature), after a keyword's `(`, and
+across a comment (`print $x #c` with `-1` on the next line). It never does
+after `return` or `grep`, where perl adds.
+
+An unmarked scalar takes the binary operator alone. A marked one takes the
+unary operator alone right after a handle taker's word, and both anywhere
+else, because there the mark may not be perl's: perl subtracts in
+`$o->print($x -1)`, `&print($x -1)`, `say($x -1)` without the feature or with
+a lexical `say`, and `print STDERR $x -1`. The grammar decides, and where it
+allows both, as in `print($x -1)`, the reading perl does not take stays as an
+extra one. An operator that is only prefix (`!`, `~`, `\`) keeps its reading
+after either. **Known limit.** Directly after `sort`, a `system` or `exec`
+that a sub overrides, by `use subs` or `*CORE::GLOBAL::system`, still counts
+as a handle taker: `use subs "system"; sort system $x -1;` reads `-1` as a
+term, where perl 5.42.0 takes the sub as `sort`'s comparison and sorts the
+list `($x - 1)`.
 
 ### Families
 

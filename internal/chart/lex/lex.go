@@ -178,10 +178,6 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 	}
 	scopes := make([]Features, 0, 16)
 	var st stashes
-	// plainSay is whether the last significant token was a say read as a plain word. internal/lexer takes say for a
-	// handle-taking list operator whatever the feature and sets TermFollows on the scalar after it (`say $fh "x"`);
-	// toke.c reads a plain word's indirect method call there, so that mark is dropped (tdt/overrides.txt).
-	plainSay := false
 	for i, t := range raw {
 		switch {
 		case lexer.IsTrivia(t.Kind):
@@ -235,11 +231,8 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 				reading = featureReading(on, FeatureSay)
 			}
 		}
-		if plainSay {
-			t.TermFollows = false
-		}
-		plainSay = word && reading == plainReading && text[t.Start:t.End] == "say"
 		s.change(was, on)
+		t.TermFollows = t.TermFollows || t.Kind == lexer.Variable && lopScalar(raw, i, text, s.Tokens)
 		it := &slots[len(s.Tokens)&1]
 		lc, bl := false, false // both are a word's
 		if word {
@@ -281,6 +274,34 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 	}
 	return s, first
 }
+
+// lopScalar is whether raw[i] is a scalar after which toke.c may read a + or - as the unary operator, a term after the
+// scalar (yyl_dollar's `print $fh -1` branch, which internal/lexer marks TermFollows only after its own handle takers
+// and with nothing but whitespace before the operator): a space right after the scalar, then, past any whitespace and
+// comments, a + or - that neither a space nor = follows, where the scalar directly follows a word (`CORE::say $x -1`)
+// or a keyword's ( (`die($x -1)`). return is an OLDLOP and grep is excepted by name, so neither ever does it. before
+// is the tokens before raw[i]. The answer may be yes where toke.c's is no; it is never no where toke.c's is yes.
+func lopScalar(raw []lexer.Token, i int, text string, before []Token) bool {
+	t, k := raw[i], len(before)-1
+	if text[t.Start] != '$' || k < 0 || t.End == len(text) || !space(text[t.End]) {
+		return false
+	}
+	n := significant(raw, i)
+	if !is(raw, n, text, lexer.Operator, "-") && !is(raw, n, text, lexer.Operator, "+") ||
+		raw[n].End == len(text) || space(text[raw[n].End]) || text[raw[n].End] == '=' {
+		return false
+	}
+	p := raw[before[k].Index]
+	paren := k > 0 && p.Kind == lexer.Operator && text[p.Start:p.End] == "("
+	if paren {
+		p = raw[before[k-1].Index]
+	}
+	w := strings.TrimPrefix(text[p.Start:p.End], "CORE::")
+	return p.Kind == lexer.Word && w != "return" && w != "grep" && (!paren || lexer.IsKeyword(w))
+}
+
+// space is toke.c's isSPACE.
+func space(c byte) bool { return c == ' ' || c >= '\t' && c <= '\r' }
 
 // punctName is whether raw[n] is a glob's punctuation name: a Word of one punctuation byte, or a caret name (`^R`).
 func punctName(raw []lexer.Token, n int, text string) bool {

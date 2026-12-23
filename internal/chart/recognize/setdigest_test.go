@@ -144,7 +144,8 @@ func TestSetDigestGolden(t *testing.T) {
 
 // TestSetDigestNoPrecedenceGolden: the no-precedence mode's sets over corpusSample under the five option sets equal
 // testdata/set-digest-noprecedence.golden, e3432c0f's set-digest.golden byte for byte until splitting string, heredoc
-// and readline tokens THING or FUNC moved the token table under it, and rewritten by hand then. Nothing regenerates it: the
+// and readline tokens THING or FUNC moved the token table under it, and rewritten by hand then, and again when a + or -
+// after a scalar came to read by PL_expect (ADDOP alone after an unmarked scalar). Nothing regenerates it: the
 // referees and the refusal reruns rely on these sets, and once referee and production share code nothing else pins
 // them (F3-4).
 func TestSetDigestNoPrecedenceGolden(t *testing.T) {

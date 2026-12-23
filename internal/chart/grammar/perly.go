@@ -1513,6 +1513,7 @@ func finishClasses(classes []ClassDecl) []ClassDecl {
 	}
 	classes = addStatementX(classes) // after x's MULOP: these complete a term the word x's BAREWORD already completes
 	limitBlockBrace(classes)
+	classes = expectAfterScalar(classes)
 	classes = cutBeforeFatComma(classes)
 	return addVersions(classes)
 }
@@ -1639,6 +1640,67 @@ func cutBeforeFatComma(classes []ClassDecl) []ClassDecl {
 				classes = append(classes, ClassDecl{d.Terminal, k})
 			}
 			classes[i].Key.NotNext = append(slices.Clone(d.Key.NotNext), fatComma)
+		}
+	}
+	return classes
+}
+
+// expectAfterScalar reads an operator that is both a prefix and an infix one (+ and -) by PL_expect after a scalar, as
+// toke.c does: yyl_try's `case '-'` and `case '+'` lex the binary operator where PL_expect is XOPERATOR and the unary
+// one where it is XTERM. After a scalar yyl_dollar leaves XOPERATOR, but where the scalar directly follows a list
+// operator (PL_last_lop == PL_oldoldbufptr) it sets XTERM if a space and a term's first bytes follow (the
+// `print $fh -1` branch), which internal/lexer marks TermFollows. So the prefix reading is cut after an unmarked
+// scalar and the infix one after a marked scalar: the filehandle reading of `print $x + 1` is gone, and so is the
+// addition of `print $x +1` (perl 5.42.0 -MO=Deparse: `print $x 1;`).
+//
+// An unmarked scalar is trusted: internal/chart/lex marks every scalar toke.c may leave XTERM after (lopScalar), over
+// the few the lexer marks. A marked one is trusted only right after a handle taker's word (print, printf, say, exec,
+// system, sort), so only there is the infix reading cut. Anywhere else the mark may not be perl's, and both
+// terminals stay for the grammar to choose from: after a ( the call may be a method's, an & call or a user sub's
+// (`$o->print($x -1)` subtracts, `print($x -1)` does not), and after another word the scalar may follow a bareword
+// handle (`print STDERR $x -1` is `print STDERR $x - 1`). A keyword read as a plain word (a feature-off or lexical
+// say) is another neighbour than the takers' words, so it keeps both too.
+// An operator only prefix (! ~ \) keeps its reading: toke.c lexes it so whatever PL_expect is (`print $x !1;`).
+// shortcut: a system or exec directly after sort still counts as a taker where a sub overrides it (`use subs "system";
+// sort system $x -1;`, or *CORE::GLOBAL::system), though perl 5.42.0 takes the sub as sort's comparison and sorts the
+// list ($x - 1); upgrade when Map is told which keywords the file overrides.
+func expectAfterScalar(classes []ClassDecl) []ClassDecl {
+	prefix := map[string]bool{}
+	for _, b := range boundTerminals {
+		if b.Fixity == "prefix" {
+			prefix[b.Terminal] = true
+		}
+	}
+	bare := func(k TokenClass) bool {
+		return k.Kind != nil && *k.Kind == lexer.Operator && k.Text != nil &&
+			reflect.DeepEqual(k, TokenClass{Kind: k.Kind, Text: k.Text})
+	}
+	faces := map[string][2]bool{} // an operator's text: whether a prefix terminal admits it, whether another does
+	var takers []Neighbour
+	for _, w := range []string{"print", "printf", "say", "exec", "system", "sort"} {
+		takers = append(takers, Neighbour{Kind: lexer.Word, Text: w})
+	}
+	for _, d := range classes {
+		k := d.Key
+		if bare(k) {
+			f := faces[*k.Text]
+			f[b2i(!prefix[d.Terminal])] = true
+			faces[*k.Text] = f
+		}
+	}
+	scalar, marked := Neighbour{Kind: lexer.Variable}, Neighbour{Kind: lexer.Variable, TermFollows: true}
+	n := len(classes)
+	for i := range n {
+		d := classes[i]
+		if k := d.Key; bare(k) && faces[*k.Text] == [2]bool{true, true} {
+			if prefix[d.Terminal] {
+				classes[i].Key.NotPrev1 = []Neighbour{scalar}
+				continue
+			}
+			classes[i].Key.NotPrev1 = []Neighbour{marked}
+			c := k
+			c.Prev1, c.NotPrev2 = &marked, takers
+			classes = append(classes, ClassDecl{d.Terminal, c})
 		}
 	}
 	return classes

@@ -291,7 +291,7 @@ accepted 458
 ../testdata/port/scope-decided/privateref-sigsub.pl 5522297e0f92a8541ebb92897a88fdae3cab591b220f6c826335d2808cec1d3b
 ../testdata/port/scope-decided/privateref-subname.pl 392703a25b56f93c07ef0c9a4f78a305753b02950307851699bed49ae1752179
 ../testdata/port/scope-decided/statement-words.pl 7a68e816c0cc4f797c049564936358450f5b71e45c4ee16ad3eb174f42bedc6e
-../testdata/port/scope-decided/uniopsub.pl 981132b9527b7221cdccca224c83f7ab5ab0b07ec75b78417e61e42d9230d073
+../testdata/port/scope-decided/uniopsub.pl e4ae5850e9f31ad98ff598de58dc761a2bb466d2cf49d36ea9d6698f93684c65
 ../testdata/port/signatures/anon-attr.pl 2a8fe37a6444c30e6a5486f8d83013fc3eb2f23c21f0350557549ddc0dc3b77e
 ../testdata/port/signatures/anon-empty.pl 8aefa98b59d5ba2894130780de593bafb6317e0545850688a3ac1dcb62c566d0
 ../testdata/port/signatures/anon-no-signature.pl 9e363186a1b79ca9330bad38d48bbcecc5af0a2aaef5973108993e1e5d1ced12
