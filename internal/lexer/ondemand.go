@@ -276,6 +276,7 @@ func sameKey(a, b *lexer) bool {
 		a.classSyntax == b.classSyntax && a.classFeature == b.classFeature && a.sawPackageName == b.sawPackageName &&
 		a.inSubAttrs == b.inSubAttrs && a.sawAttrColon == b.sawAttrColon && a.attrArgDepth == b.attrArgDepth &&
 		a.sawLabelWord == b.sawLabelWord && a.useHead == b.useHead && a.signatures == b.signatures &&
+		a.told == b.told && a.useStart == b.useStart && slices.Equal(a.toldScopes, b.toldScopes) &&
 		a.noApostropheSeparator == b.noApostropheSeparator && a.typed == b.typed &&
 		a.pendingVersionMajor == b.pendingVersionMajor && a.pendingPragma == b.pendingPragma &&
 		a.sawFormatWord == b.sawFormatWord && a.pendingFormat == b.pendingFormat && a.inFormat == b.inFormat &&

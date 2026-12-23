@@ -263,7 +263,8 @@ func TestLexStateEqualAndCloneAreDeep(t *testing.T) {
 func TestLexStateClonesEveryReference(t *testing.T) {
 	cloned := map[string]bool{
 		"src": true, "toks": true, // cleared, not cloned: the state holds neither
-		"barewordOps": true, "brackets": true, "lexSubs": true, "lexSubBodies": true, "pending": true, "constSubs": true, "subs": true, "packages": true, "pragmaScopes": true,
+		"barewordOps": true, "brackets": true, "lexSubs": true, "lexSubBodies": true, "pending": true, "constSubs": true, "subs": true, "packages": true, "pragmaScopes": true, "toldScopes": true,
+		"hook": true, // shared, not cloned: an answer that depends only on what it is asked (FeatureHook)
 	}
 	typ := reflect.TypeOf(lexer{})
 	for i := 0; i < typ.NumField(); i++ {

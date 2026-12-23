@@ -128,11 +128,11 @@ func TestWordsMatchForks(t *testing.T) {
 				}
 				done = true
 				for _, p := range pts {
-					if _, ok := dec[p.Node]; ok {
+					if _, ok := dec[p.Byte]; ok {
 						continue
 					}
 					rd := lexer.Reading(r.IntN(4))
-					dec[p.Node] = rd
+					dec[p.Byte] = rd
 					if c.Changes(p.Node, rd) {
 						byByte[p.Byte] = rd
 						changed++

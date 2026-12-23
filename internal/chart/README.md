@@ -259,8 +259,7 @@ the reason.
   UTF-8 byte order mark at byte 0 before lexing, as perl 5.42.0's toke.c
   does, and nothing else follows from it: `use utf8` stays off. `Tokenize`
   is that drop over the production lexer's tokens, lexed with the chart's
-  hook (`hook.go`), and `lexer.Tokenize`
-  itself where there is no mark. `Lex`, the loader's scan of a file or
+  hook (`hook.go`). `Lex`, the loader's scan of a file or
   module, the ratchet's lex and tdt keys and `offline/tdt/align` lex through
   it; `CensusFile` drops the mark itself, since its cursor lexes too; and
   `tpm.Read` does not drop one, since a `.tpm` file is no source perl reads.
@@ -528,11 +527,12 @@ The shared packed forest and everything after recognition.
   rule below gives. Where the kept reading lexes otherwise than the path did,
   the path is taken again from the lattice and re-parsed, and the points on
   the new path, nested ones inside the kept reading included, are taken on
-  from there. Where the caller's answer brings a hint that turns signatures or
-  class on or off on the path, the file is lexed again with it: the decisions
-  before the hint's byte are kept, by their word's byte, those after it are
-  dropped, and the caller is asked again. perl 5.42.0 reads `foo / bar / 2; #/` as `('foo' / 'bar') / 2`,
-  `bar` decided inside `foo`'s operator reading. Each decision that changes
+  from there: perl 5.42.0 reads `foo / bar / 2; #/` as `('foo' / 'bar') / 2`,
+  `bar` decided inside `foo`'s operator reading. Where the caller's answer
+  brings a hint that turns signatures or class on or off on the path, the file
+  is lexed again with it: the decisions before the hint's byte are kept, by
+  their word's byte, those after it are dropped, and the caller is asked again
+  (`TestLexedAgainWhereAModuleSpeaks` in `load/` counts the lexes). Each decision that changes
   the path re-parses the whole file, so a file pays one parse more than the
   decisions that change its path, each as long as the file
   (`TestFixupDenseFileCost` times a dense one). A point's decision reads only

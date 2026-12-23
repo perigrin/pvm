@@ -571,20 +571,7 @@ func (r *resolver) feature(k int, set []int) bool {
 	fs := r.features(k)
 	switch f, ok := featureOf[w]; {
 	case sig:
-		// shortcut: internal/lexer reads a sub's parentheses as a prototype or a signature by the file's own `use VERSION`
-		// and feature names, for the whole file, so where a module's hint or a block's end says otherwise the reading that
-		// fits its token stands, but for a prototype no signature spells; upgrade when the lexer can be told of signatures
-		// at a byte.
 		on := fs.On&lex.FeatureSignatures != 0
-		p := k + 1
-		if r.isWord(p) {
-			p++
-		}
-		if p < r.n && r.s.Raw[r.s.Tokens[p].Index].Kind == lexer.Prototype {
-			on = on && prototypeOnly(r.text(p))
-		} else if r.is(p, "(") {
-			on = true
-		}
 		drop = func(x int) bool { return on && g.plainSub[x] || !on && g.sig[x] }
 	case !ok:
 		return false
@@ -605,13 +592,6 @@ func (r *resolver) feature(k int, set []int) bool {
 		}
 	}
 	return keyword
-}
-
-// prototypeOnly is whether a Prototype token's text is one no signature spells: all prototype characters, and more than
-// one sigil (perl 5.42.0 refuses each of (&), ($$), (;$), (_) and (\@) under signatures, and takes () and ($)).
-func prototypeOnly(text string) bool {
-	p := strings.Trim(text, "() \t\r\n")
-	return strings.Trim(p, "$@%&*+;\\_[] \t\r\n") == "" && !slices.Contains([]string{"", "$", "@", "%"}, p)
 }
 
 // subName keeps one of BAREWORD and PRIVATEREF for a sub's name at token k, as perl reads it: toke.c gives PRIVATEREF

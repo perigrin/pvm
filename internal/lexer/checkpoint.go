@@ -116,6 +116,7 @@ func (s State) Clone() State {
 	c.packages = cloneOrNil(c.packages)
 	c.pragmaScopes = cloneOrNil(c.pragmaScopes)
 	c.lexSubBodies = cloneOrNil(c.lexSubBodies)
+	c.toldScopes = cloneOrNil(c.toldScopes)
 	c.pending = cloneOrNil(c.pending)
 	for i := range c.pending {
 		c.pending[i].term = bytes.Clone(c.pending[i].term)

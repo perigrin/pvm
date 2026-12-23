@@ -331,7 +331,7 @@ func TestChoicesPathByDecisions(t *testing.T) {
 	if !c.Changes(pts[0].Node, lexer.ReadOperator) || c.Changes(pts[0].Node, lexer.ReadList) {
 		t.Errorf("the operator reading should change the path at foo, and the term reading not")
 	}
-	dec := map[int]lexer.Reading{pts[0].Node: lexer.ReadOperator}
+	dec := map[int]lexer.Reading{pts[0].Byte: lexer.ReadOperator}
 	op, pts := c.Path(dec)
 	if got, want := texts(src, op), []string{"foo", "/", "bar", "/ 2; #/"}; !slices.Equal(got, want) {
 		t.Errorf("foo an operator's: %q, want %q", got, want)
@@ -339,7 +339,7 @@ func TestChoicesPathByDecisions(t *testing.T) {
 	if got := bytes(pts); !slices.Equal(got, []int{0, 6}) {
 		t.Fatalf("foo an operator's: points at %v, want foo's and bar's, [0 6]", got)
 	}
-	dec[pts[1].Node] = lexer.ReadOperator
+	dec[pts[1].Byte] = lexer.ReadOperator
 	if both, _ := c.Path(dec); !slices.Equal(texts(src, both), []string{"foo", "/", "bar", "/", "2", ";"}) {
 		t.Errorf("foo and bar operators': %q, want perl's segmentation", texts(src, both))
 	}

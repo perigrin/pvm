@@ -704,3 +704,59 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 		l.constState = constNone
 	}
 }
+
+// Features are the two features the lexer reads by: whether `sub f (...)` holds a signature, and whether `class NAME`
+// opens a package and `method` declares.
+type Features struct{ Signatures, Class bool }
+
+// FeatureHook answers a lex that opts in (State.WithFeatures) which of Features are on from byte end, just past the `;`
+// or `}` ending toks, given those on before it. use is the index in toks of the use or no whose statement the `;` ends,
+// -1 where it ends none. The answer holds to the end of the enclosing block. It must depend on nothing else: a lattice
+// asks it once for each state it reaches a byte in.
+type FeatureHook interface {
+	After(toks []Token, use, end int, on Features) Features
+}
+
+// featureScope is the features in force before the first change made at bracket depth depth.
+type featureScope struct {
+	depth int
+	on    Features
+}
+
+// WithFeatures is s for a lex that asks h which of Features are on, in place of reading them from the file's own words
+// for the whole file as Tokenize does. Neither is on at byte 0.
+func (s State) WithFeatures(h FeatureHook) State {
+	s.l.hook = h
+	return s
+}
+
+// noteFeatures asks the hook, where one is set, at each `;` that ends a use or no and at each `}`, a block's changes
+// undone first, and sets what the token just emitted leaves in force.
+// shortcut: in a fork of the lattice a use more than historyTail behind its `;` is not found, so its names are not
+// read, though the hook's answer for the byte is; upgrade if a use lists a user word among so many names.
+func (l *lexer) noteFeatures(k Kind, start int) {
+	for n := len(l.toldScopes); n > 0 && l.toldScopes[n-1].depth > len(l.brackets); n-- {
+		l.told, l.toldScopes = l.toldScopes[n-1].on, l.toldScopes[:n-1]
+	}
+	use, text := -1, l.src[start:l.pos]
+	switch {
+	case k == Word && (string(text) == "use" || string(text) == "no"):
+		l.useStart = start + 1
+	case k == Semicolon && l.useStart > 0:
+		for i := len(l.toks) - 1; i >= 0 && l.toks[i].Start+1 >= l.useStart; i-- {
+			if l.toks[i].Start+1 == l.useStart {
+				use = i
+			}
+		}
+		fallthrough
+	case k == CloseBracket && text[0] == '}':
+		l.useStart = 0
+		if on := l.hook.After(l.toks, use, l.pos, l.told); on != l.told {
+			if n := len(l.toldScopes); n == 0 || l.toldScopes[n-1].depth != len(l.brackets) {
+				l.toldScopes = append(l.toldScopes, featureScope{len(l.brackets), l.told})
+			}
+			l.told = on
+		}
+	}
+	l.signatures, l.classFeature, l.classSyntax = l.told.Signatures, l.told.Class, l.told.Class
+}

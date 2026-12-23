@@ -45,6 +45,7 @@ func Chart(src []byte, decoded bool, tt *grammar.TokenTable, opt Options) (*Latt
 	if decoded {
 		lexFile, start, bom = LexDecoded, lexer.StartStateUTF8(), 0
 	}
+	start = start.WithFeatures(&hook{src: src[bom:], bom: bom})
 	if !opt.Branching {
 		return linearChart(lexFile(src, tt))
 	}
@@ -211,11 +212,12 @@ func branchedChart(src []byte, bom int, tt *grammar.TokenTable, g *lexer.Lattice
 // Choices is src's lattice of words (lexer.Words), lexed as Path and Changes ask for it, from which Path takes one path
 // by the reading decided at each branch point. It is for one goroutine.
 type Choices struct {
-	src   []byte
-	bom   int
-	tt    *grammar.TokenTable
-	words *lexer.Words  // nil for a file lexed in plain mode
-	plain []lexer.Token // plain mode's tokens, where words is nil
+	hook    // src's bytes past its byte order mark, and the hints they are lexed under
+	decoded bool
+	file    []byte
+	tt      *grammar.TokenTable
+	words   *lexer.Words  // nil for a file lexed in plain mode
+	plain   []lexer.Token // plain mode's tokens, where words is nil
 }
 
 // Point is a branch point on a path: the lattice node where the word's readings part, the byte the word starts at,
@@ -225,28 +227,33 @@ type Point struct {
 	Readings   []lexer.Reading
 }
 
-// LexChoices is src's Choices (decoded as Chart's): a file with no word a declaration could read otherwise is lexed in
-// plain mode, as Chart lexes it, and any other as it is asked.
-func LexChoices(src []byte, decoded bool, tt *grammar.TokenTable) *Choices {
+// LexChoices is src's Choices (decoded as Chart's) under hints: a file with no word a declaration could read otherwise
+// is lexed in plain mode, as Chart lexes it, and any other as it is asked.
+func LexChoices(src []byte, decoded bool, tt *grammar.TokenTable, hints ...Hint) *Choices {
 	start, bom := lexer.StartState(), BOM(src)
 	if decoded {
 		start, bom = lexer.StartStateUTF8(), 0
 	}
-	c := &Choices{src: src, bom: bom, tt: tt}
-	if toks, plain := lexer.NewCursor(src[bom:], start).PlainUnlessCandidate(); plain {
+	c := &Choices{hook: hook{src[bom:], bom, hints}, decoded: decoded, file: src, tt: tt}
+	start = start.WithFeatures(&c.hook)
+	if toks, plain := lexer.NewCursor(c.src, start).PlainUnlessCandidate(); plain {
 		c.plain = toks
 		return c
 	}
-	c.words = lexer.NewCursor(src[bom:], start).Words()
+	c.words = lexer.NewCursor(c.src, start).Words()
 	return c
 }
 
-// Path is the path from the lattice's first node that takes, at each node dec decides, the edge of its reading where
-// that reading lexes otherwise than the node's own step, and the node's own step everywhere else, mapped as a stream;
+// Under is c's source lexed again under hints.
+func (c *Choices) Under(hints ...Hint) *Choices { return LexChoices(c.file, c.decoded, c.tt, hints...) }
+
+// Path is the path from the lattice's first node that takes, at each word dec decides, by its byte, the edge of its
+// reading where that lexes otherwise than the node's own step, and the node's own step everywhere else, mapped as a stream;
 // and the points on it, in byte order. With dec empty it is the plain lex's path.
+// hints are those c was lexed under and any since that turn neither signatures nor class on or off (Retold).
 func (c *Choices) Path(dec map[int]lexer.Reading, hints ...Hint) (Path, []Point) {
 	if c.words == nil {
-		p := linearPath(Map(c.src, shifted(c.plain, c.bom), c.tt, hints...))
+		p := linearPath(Map(c.file, shifted(c.plain, c.bom), c.tt, hints...))
 		return p, nil
 	}
 	n, ts := c.words.Start()
@@ -254,17 +261,17 @@ func (c *Choices) Path(dec map[int]lexer.Reading, hints ...Hint) (Path, []Point)
 	var pts []Point
 	for n != lexer.End {
 		var rs []lexer.Reading
-		r := lexer.ReadDefault
+		r, at := lexer.ReadDefault, c.words.Pos(n)+c.bom
 		for _, x := range []lexer.Reading{lexer.ReadOperator, lexer.ReadList, lexer.ReadBlock} {
 			if c.words.Diverges(n, x) {
 				rs = append(rs, x)
-				if x == dec[n] {
+				if x == dec[at] {
 					r = x
 				}
 			}
 		}
 		if len(rs) > 0 {
-			pts = append(pts, Point{Node: n, Byte: c.words.Pos(n) + c.bom, Readings: rs})
+			pts = append(pts, Point{Node: n, Byte: at, Readings: rs})
 		}
 		n, ts = c.words.Edge(n, r)
 		toks = append(toks, ts...)
@@ -272,7 +279,7 @@ func (c *Choices) Path(dec map[int]lexer.Reading, hints ...Hint) (Path, []Point)
 	if c.bom != 0 {
 		toks = shifted(toks, c.bom)
 	}
-	return linearPath(Map(c.src, toks, c.tt, hints...)), pts
+	return linearPath(Map(c.file, toks, c.tt, hints...)), pts
 }
 
 // Changes reports whether deciding r at point n takes another edge from n than its own step.

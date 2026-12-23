@@ -89,7 +89,7 @@ func rdRunner(srcs map[string][]byte) func() Runner {
 // lexMap is chart/lex as lex-overhead's chart side runs it; tests record its calls.
 var lexMap = lex.Map
 
-// lexSides are chart/lex and lex.Tokenize (lexer.Tokenize after a leading byte order mark) as protocol sides over srcs.
+// lexSides are chart/lex and lex.Tokenize as protocol sides over srcs.
 // The chart side calls tokenize inside its span, so lex-overhead's numerator
 // is the whole of chart/lex, the lexer included.
 func lexSides(srcs map[string][]byte, tt *grammar.TokenTable, tokenize func([]byte) []lexer.Token) (chart, ref Side) {
@@ -101,7 +101,7 @@ func lexSides(srcs map[string][]byte, tt *grammar.TokenTable, tokenize func([]by
 // lexOnDemand is the lexing forest.Parse runs on a file: lex.LexChoices, then its path with nothing decided, on which
 // the fix-up starts. Where a decision changes the path, Parse takes another, which this leaves out. Tests record its calls.
 var lexOnDemand = func(src []byte, tt *grammar.TokenTable, hints ...lex.Hint) *lex.Stream {
-	p, _ := lex.LexChoices(src, false, tt).Path(nil, hints...)
+	p, _ := lex.LexChoices(src, false, tt, hints...).Path(nil, hints...)
 	return p.Stream
 }
 
@@ -204,7 +204,7 @@ func measureLex(tab *grammar.Tables, files []File, in verdictInputs, srcs map[st
 	unmapped := lexUnmapped(tt, files, srcs)
 	measured["lex-unmapped"] = strconv.Itoa(len(unmapped))
 
-	plain, tokenize := lexSides(srcs, tt, lex.Tokenize)
+	plain, tokenize := lexSides(srcs, tt, func(src []byte) []lexer.Token { return lex.Tokenize(src) })
 	p := measureProtocol(plain, tokenize)
 	rd := rdRunner(srcs)
 	agg, err := aggregateFiles(p, rd, files, in)

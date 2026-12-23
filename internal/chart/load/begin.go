@@ -1547,23 +1547,28 @@ type skippedAt struct {
 // its statements resolved, narrowed as a module's is where narrowed.
 func (s *session) compile(tab *grammar.Tables, src []byte, pos []int32, narrowed bool, module string, plain *File) *compiler {
 	c := &compiler{s: s, module: module, tab: tab, src: src, pos: pos, narrowed: narrowed, sc: &fileScope{}}
+	if plain != nil {
+		c.take(plain) // the plain lex's path, which every decision starts from
+	}
 	p, ds := forest.Decide(tab, src, pos != nil, c.at)
 	c.decisions = ds
-	switch {
-	case c.b == nil && plain != nil:
-		c.take(plain) // no point: the plain lex is the decided path, already built
-	default:
-		c.read(p)
+	if c.b == nil {
+		c.read(p) // nothing asked: the tables have no recognizer, which read reports
 	}
 	c.resolve(math.MaxInt)
 	return c
 }
 
 // at is the fix-up's question at a point at byte at of path p: every statement ending at or before it resolved, from
-// p's parse, and the scope they hold.
+// p's parse, and the scope they hold; at the end of the file, whose points are decided, their hints alone. Where a
+// statement's hint has the file lexed again it stops there, and the statements after it are resolved from the path it is
+// asked with next.
 func (c *compiler) at(at int, p lex.Path, _ *forest.Forest) forest.Scope {
 	c.read(p)
 	c.resolve(at)
+	if at == math.MaxInt {
+		return forest.Scope{Hints: featureHints(c.sc.hints)}
+	}
 	if c.module != "" {
 		return c.sc.scope()
 	}
@@ -1610,7 +1615,9 @@ func (c *compiler) take(b *File) {
 		func(a, b beginBlock) int { return a.end - b.end })
 }
 
-// resolve resolves every statement still to resolve that ends at or before limit, in the order they end.
+// resolve resolves every statement still to resolve that ends at or before limit, in the order they end, and stops
+// after one whose hint has the file lexed again. No statement is resolved twice (done), so a file is lexed again at most
+// once a statement.
 func (c *compiler) resolve(limit int) {
 	for c.s.res.Error == nil {
 		u := len(c.uses) > 0 && (len(c.begins) == 0 || c.uses[0].end < c.begins[0].end)
@@ -1619,12 +1626,16 @@ func (c *compiler) resolve(limit int) {
 			x, n := c.uses[0], len(featureHints(c.sc.hints))
 			c.uses, c.done = c.uses[1:], max(c.done, x.end)
 			c.use(x)
-			c.remap(n)
+			if c.remap(n) {
+				return
+			}
 		case !u && len(c.begins) > 0 && c.begins[0].end <= limit:
 			x, n := c.begins[0], len(featureHints(c.sc.hints))
 			c.begins, c.done = c.begins[1:], max(c.done, x.end)
 			c.begin(x)
-			c.remap(n)
+			if c.remap(n) {
+				return
+			}
 		default:
 			c.done = max(c.done, limit)
 			return
@@ -1633,14 +1644,19 @@ func (c *compiler) resolve(limit int) {
 }
 
 // remap maps the path again where resolving a statement has added to the n hints before it, and re-reads it where a
-// token's terminals change: only isa and say are classed by a feature, so most hints re-read nothing.
-func (c *compiler) remap(n int) {
+// token's terminals change: only isa and say are classed by a feature, so most hints re-read nothing. Where one turns
+// signatures or class on or off the tokens themselves change: it reports true, and the fix-up lexes the file again.
+func (c *compiler) remap(n int) bool {
 	hs := featureHints(c.sc.hints)
 	if len(hs) == n {
-		return
+		return false
+	}
+	if c.b.Stream.Retold(hs[n:]) >= 0 {
+		return true
 	}
 	s, unmapped := lex.Map(c.src, c.b.Stream.Raw, c.tab.Tokens, hs...)
 	c.read(lex.Path{Stream: s, Unmapped: unmapped})
+	return false
 }
 
 // use resolves one use statement; one the chart refuses the path before the end of is unread at its end.
