@@ -154,7 +154,10 @@ nothing: it takes no declarations, and which reading stands is the fix-up's
 built from. It lexes the file into a lattice whose nodes are (byte, lexer
 state): it steps the plain lex, and at each word on the plain path that could
 be a branch point (`Cursor.Candidate`) it also steps the word as each reading,
-on a clone of the state before it. A node is kept per byte and key, and two
+on a clone of the state before it. While the plain path is the only one
+alive, its tokens up to the next word that may be a candidate are one edge
+and make no nodes between them, since no path can merge there
+(`TestOnDemandRunIsOneEdge`). A node is kept per byte and key, and two
 paths whose keys agree at one byte are one node from there on, so a reading
 that rejoins the plain lex stops being lexed apart. The key is the byte, the
 state (the declared-subs set included) and the window the scanners read
@@ -180,7 +183,13 @@ three points rejoin on demand later than fork-and-rejoin's bound reaches
 the test names them. A clone shares the declared-subs sets until one of the
 two writes them, so a set two forks still share compares as one map,
 without walking it, and the key costs no copy; sets written apart compare
-by content, as `reflect.DeepEqual` compares any two maps; a word is cloned for only where it can be a candidate.
+by content; a word is cloned for only where it can be a candidate. The
+states are compared field by field, by type. A field the comparison missed
+would merge paths that lex on differently, and nothing verifies a merge, so
+`TestSameKeyListsEveryLexerField` changes each field of the lexer's state in
+turn, those of the structs it holds included, and fails where the comparison
+does not see the change, unless the field is listed there as left out with
+the reason.
 
 - `lex.go`: `Lex`, `Map` (over tokens the caller already has) and `MapTyped`
   (over `.tpm` tokens). Every token gets a set; one no class admits gets set
@@ -1403,10 +1412,11 @@ lists (below).
 | `lex-overhead` | chart/lex time over `lex.Tokenize` time (`lexer.Tokenize` on a file with no byte order mark), long-lived, the larger of the `std5k.pl` and `edit5k.pl` figures, each pass lexing its buffer 25 times | timing; ≤ 1.3 absolutely |
 | `lex-overhead-std5k` | the same on `std5k.pl` alone | timing |
 | `lex-overhead-aggregate` | the same over the aggregate | timing |
+| `lex-overhead-ondemand` | the lexing `forest.Parse` runs (`lex.LexChoices`, then `Path` with nothing decided) over `lex.Tokenize`, over the aggregate | timing |
 | `speed-ratio-std5k-longlived` | the chart's pipeline over RD on `std5k.pl`, long-lived | timing |
 | `speed-ratio-aggregate-longlived` | the same over the aggregate | timing |
 | `speed-ratio-aggregate-perfile` | the same with a fresh recognizer per file, over tables already loaded | timing |
-| `speed-stage-lex-aggregate-longlived` | chart/lex and narrowing alone over RD, over the aggregate | timing |
+| `speed-stage-lex-aggregate-longlived` | the lexing `forest.Parse` runs (as `lex-overhead-ondemand`'s) and narrowing alone over RD, over the aggregate | timing |
 | `speed-stage-recognize-aggregate-longlived` | recognition alone, on lattices prepared outside the timed span | timing |
 | `speed-stage-forest-aggregate-longlived` | `forest.Build` alone, from charts prepared outside the span | timing |
 | `speed-stage-resolve-aggregate-longlived` | `forest.Resolve` alone, on a fresh copy per pass of each file's forest | timing |
