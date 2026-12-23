@@ -1,0 +1,668 @@
+diff --git a/internal/chart/cmd/ratchet/zz_cost_test.go b/internal/chart/cmd/ratchet/zz_cost_test.go
+new file mode 100644
+index 00000000..81d3be21
+--- /dev/null
++++ b/internal/chart/cmd/ratchet/zz_cost_test.go
+@@ -0,0 +1,145 @@
++package main
++
++import (
++	"bytes"
++	"fmt"
++	"os"
++	"runtime"
++	"runtime/pprof"
++	"slices"
++	"strconv"
++	"strings"
++	"testing"
++	"time"
++
++	"tamarou.com/pvm/internal/chart/lex"
++	"tamarou.com/pvm/internal/chart/recognize"
++)
++
++func load1() string { b, _ := os.ReadFile("/proc/loadavg"); return strings.Fields(string(b))[0] }
++
++func atoi(k string, d int) int {
++	if n, err := strconv.Atoi(os.Getenv(k)); err == nil {
++		return n
++	}
++	return d
++}
++
++// TestCost runs from the repository root: DC_MODE is list, alloc, cpu, heap or time, over the files named in DC_LIST.
++func TestCost(t *testing.T) {
++	check := func(err error) {
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++	check(os.Chdir("../../../.."))
++	tab, err := recognize.Embedded()
++	check(err)
++	files, srcs, err := corpus()
++	check(err)
++	pg, err := perlGit(perl5Root(), srcs)
++	check(err)
++	files = append(files, pg...)
++	in, err := realInputs(tab, srcs)
++	check(err)
++	rd := rdRunner(srcs)
++	mode, list := os.Getenv("DC_MODE"), os.Getenv("DC_LIST")
++	if mode == "list" {
++		agg, err := aggregateFiles(productionProtocol(rd, rd), rd, files, in)
++		check(err)
++		check(os.WriteFile(list, []byte(strings.Join(agg, "\n")), 0o644))
++		fmt.Println("files", len(agg))
++		return
++	}
++	b, err := os.ReadFile(list)
++	check(err)
++	agg := strings.Split(string(bytes.TrimSpace(b)), "\n")
++	tokens, size := 0, 0
++	var fs []File
++	for _, f := range agg {
++		tokens += len(lex.Tokenize(srcs[f]))
++		size += len(srcs[f])
++		fs = append(fs, File{Path: f})
++	}
++	chart := pipelineSide(tab, fs, in, srcs)
++	vs := strings.Split(os.Getenv("DC_VARIANTS"), ",")
++	n := atoi("DC_N", 5)
++	pass := func(s Side) time.Duration {
++		runtime.GC()
++		t0 := time.Now()
++		run := s()
++		for _, f := range agg {
++			run(f)
++		}
++		return time.Since(t0)
++	}
++	fmt.Printf("files=%d tokens=%d bytes=%d load=%s\n", len(agg), tokens, size, load1())
++	switch mode {
++	case "alloc":
++		for _, v := range vs {
++			setVariant(v)
++			pass(chart)
++			a := allocsPer(chart, agg, tokens)
++			var m0, m1 runtime.MemStats
++			runtime.ReadMemStats(&m0)
++			for _, f := range agg {
++				chart()(f)
++			}
++			runtime.ReadMemStats(&m1)
++			fmt.Printf("alloc %s per-token=%.3f mallocs=%d bytes/token=%.1f\n", v, a, m1.Mallocs-m0.Mallocs, float64(m1.TotalAlloc-m0.TotalAlloc)/float64(tokens))
++		}
++		runtime.GC()
++		fmt.Printf("alloc rd per-token=%.3f\n", allocsPer(rd, agg, tokens))
++	case "cpu":
++		setVariant(vs[0])
++		pass(chart)
++		out, err := os.Create(os.Getenv("DC_OUT"))
++		check(err)
++		check(pprof.StartCPUProfile(out))
++		for range n {
++			fmt.Printf("pass %v load=%s\n", pass(chart), load1())
++		}
++		pprof.StopCPUProfile()
++		out.Close()
++	case "heap": // every allocation counted, from just before the base; the profile less its base is one cold pass
++		setVariant(vs[0])
++		pass(chart)
++		write := func(p string) {
++			runtime.GC()
++			runtime.GC()
++			out, err := os.Create(p)
++			check(err)
++			check(pprof.Lookup("allocs").WriteTo(out, 0))
++			out.Close()
++		}
++		runtime.MemProfileRate = 1
++		write(os.Getenv("DC_OUT") + ".base")
++		for _, f := range agg {
++			chart()(f)
++		}
++		write(os.Getenv("DC_OUT"))
++	case "time":
++		sides := append(slices.Clone(vs), "rd")
++		for _, v := range sides { // warm
++			if v == "rd" {
++				pass(rd)
++			} else {
++				setVariant(v)
++				pass(chart)
++			}
++		}
++		for i := range n {
++			for j := range sides { // each round starts one side later, so no side always follows the same one
++				v := sides[(i+j)%len(sides)]
++				var d time.Duration
++				if v == "rd" {
++					d = pass(rd)
++				} else {
++					setVariant(v)
++					d = pass(chart)
++				}
++				fmt.Printf("time %s %d %.1f load=%s\n", v, i, float64(d.Microseconds())/1000, load1())
++			}
++		}
++	}
++}
+diff --git a/internal/chart/cmd/ratchet/zz_same_test.go b/internal/chart/cmd/ratchet/zz_same_test.go
+new file mode 100644
+index 00000000..11956fb9
+--- /dev/null
++++ b/internal/chart/cmd/ratchet/zz_same_test.go
+@@ -0,0 +1,89 @@
++package main
++
++import (
++	"fmt"
++	"os"
++	"reflect"
++	"strings"
++	"testing"
++
++	"tamarou.com/pvm/internal/chart/forest"
++	"tamarou.com/pvm/internal/chart/lex"
++	"tamarou.com/pvm/internal/chart/recognize"
++	"tamarou.com/pvm/internal/lexer"
++)
++
++// TestSame holds each variant's forest and refusal to the default's over every corpus file, and counts the points,
++// paths built, files with a candidate word, and files whose decided stream is not the plain one.
++func TestSame(t *testing.T) {
++	os.Chdir("../../../..")
++	tab, _ := recognize.Embedded()
++	files, srcs, err := corpus()
++	if err != nil {
++		t.Fatal(err)
++	}
++	pg, err := perlGit(perl5Root(), srcs)
++	if err != nil {
++		t.Fatal(err)
++	}
++	files = append(files, pg...)
++	in, err := realInputs(tab, srcs)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if l := os.Getenv("DC_LIST"); l != "" {
++		b, _ := os.ReadFile(l)
++		files = nil
++		for _, p := range strings.Split(string(b), "\n") {
++			files = append(files, File{Path: p})
++		}
++	}
++	parse := func(v string, f File, sc forest.Scope) (*forest.Forest, forest.Refusal) {
++		setVariant(v)
++		return pipelineParse(tab, recognize.New(tab, recognize.Options{}), srcs[f.Path], sc)
++	}
++	var pts, builds int64
++	var cand, withPts, changed, toks, candToks, differs int
++	var hist []int64
++	for _, f := range files {
++		setVariant("default")
++		sc := in.Scope(f.Path) // loaded outside the counts
++		p0, b0 := forest.FixupPoints.Load(), forest.Parses()
++		lexer.XCount = true
++		a, ra := parse("default", f, sc)
++		lexer.XCount = false
++		p, b := forest.FixupPoints.Load()-p0, forest.Parses()-b0
++		pts, builds = pts+p, builds+b
++		n := len(lex.Tokenize(srcs[f.Path]))
++		toks += n
++		hist = append(hist, p)
++		if p > 0 {
++			withPts++
++		}
++		if b > 1 {
++			changed++
++		}
++		if !lex.LexChoices(srcs[f.Path], false, tab.Tokens).PlainMode() {
++			cand++
++			candToks += n
++		}
++		for _, v := range strings.Split(os.Getenv("DC_VARIANTS"), ",") {
++			x, rx := parse(v, f, sc)
++			if !reflect.DeepEqual(a, x) || !reflect.DeepEqual(ra, rx) {
++				differs++
++				if differs < 10 {
++					fmt.Println("DIFFERS", v, f.Path, ra, rx)
++				}
++			}
++		}
++	}
++	for k, n := range lexer.FieldDiffs {
++		if n > 3000 {
++			fmt.Println("  differs-only-in", n, k)
++		}
++	}
++	fmt.Printf("sameKey calls=%d expect-differs=%d window-differs=%d equal=%d; nodes=%d plain=%d reading-edges=%d\n",
++		lexer.KeyCalls, lexer.KeyExpect, lexer.KeyWindow, lexer.KeyEqual, lexer.Nodes, lexer.PlainNodes, lexer.Forks)
++	fmt.Printf("files=%d tokens=%d candidate-files=%d candidate-tokens=%d files-with-points=%d points=%d paths-built=%d files-reparsed=%d differs=%d\n",
++		len(files), toks, cand, candToks, withPts, pts, builds, changed, differs)
++}
+diff --git a/internal/chart/cmd/ratchet/zz_variant_test.go b/internal/chart/cmd/ratchet/zz_variant_test.go
+new file mode 100644
+index 00000000..7fa97ca4
+--- /dev/null
++++ b/internal/chart/cmd/ratchet/zz_variant_test.go
+@@ -0,0 +1,36 @@
++package main
++
++import (
++	"strings"
++
++	"tamarou.com/pvm/internal/chart/forest"
++	"tamarou.com/pvm/internal/chart/grammar"
++	"tamarou.com/pvm/internal/chart/lex"
++	"tamarou.com/pvm/internal/chart/recognize"
++	"tamarou.com/pvm/internal/lexer"
++)
++
++// setVariant turns on the experiments v names, joined with +: reuse, runs, nopre; linear is forest.Options.Linear.
++func setVariant(v string) {
++	forest.XReuse, lexer.XRuns, lex.XNoPre = strings.Contains(v, "reuse"), strings.Contains(v, "runs"), strings.Contains(v, "nopre")
++	lexer.XLean, lex.XPath = strings.Contains(v, "lean"), strings.Contains(v, "path")
++	lexer.XSkip = ""
++	if strings.Contains(v, "skip") {
++		lexer.XSkip = ";,)]}"
++	}
++	if strings.Contains(v, "skipparen") {
++		lexer.XSkip += "("
++	}
++	lexer.XKey = ""
++	for _, k := range []string{"expect", "typed"} {
++		if strings.Contains(v, k) {
++			lexer.XKey = k
++		}
++	}
++	pipelineParse = forest.ParseWith
++	if v == "linear" {
++		pipelineParse = func(tab *grammar.Tables, r *recognize.Recognizer, src []byte, sc forest.Scope) (*forest.Forest, forest.Refusal) {
++			return forest.ParseWithOptions(tab, r, src, sc, forest.Options{Linear: true})
++		}
++	}
++}
+diff --git a/internal/chart/forest/fixup.go b/internal/chart/forest/fixup.go
+index 51154ee4..6922f0f2 100644
+--- a/internal/chart/forest/fixup.go
++++ b/internal/chart/forest/fixup.go
+@@ -42,6 +42,7 @@ func fixup(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src []b
+ 	f, ref := builtFrom(tab, r, path.Stream, path.Unmapped, src, scope)
+ 	fixupParses.Add(1)
+ 	var out []Decision
++	var held *resolver
+ 	for i := 0; i < len(points); i++ {
+ 		p := points[i]
+ 		if _, done := dec[p.Node]; done {
+@@ -49,19 +50,33 @@ func fixup(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src []b
+ 		}
+ 		scope = at(p.Byte, path, f)
+ 		k := wordToken(path.Stream, p.Byte)
+-		rd := fixupResolver(tab, f, path.Stream, src, scope).decide(k)
++		FixupPoints.Add(1)
++		if held == nil || !XReuse {
++			held = fixupResolver(tab, f, path.Stream, src, scope)
++		}
++		rd := held.decide(k)
+ 		dec[p.Node] = rd
+ 		out = append(out, Decision{Byte: p.Byte, Reading: rd, Forest: f != nil})
+ 		if c.Changes(p.Node, rd) {
+ 			path, points = c.Path(dec)
+ 			f, ref = builtFrom(tab, r, path.Stream, path.Unmapped, src, scope)
+ 			fixupParses.Add(1)
++			held = nil
+ 			i = -1 // every point before this one is decided, and keeps its node
+ 		}
+ 	}
+ 	return path, f, ref, out
+ }
+
++// XReuse is an experiment: one resolver per path, exact only where at gives one scope for the file (Parse's).
++var XReuse bool
++
++// FixupPoints counts the points decided.
++var FixupPoints atomic.Int64
++
++// Parses is fixupParses.
++func Parses() int64 { return fixupParses.Load() }
++
+ // fixupParses counts the paths fixup builds, for the test of what a dense file costs.
+ var fixupParses atomic.Int64
+
+diff --git a/internal/chart/lex/branching.go b/internal/chart/lex/branching.go
+index d5013455..9374501a 100644
+--- a/internal/chart/lex/branching.go
++++ b/internal/chart/lex/branching.go
+@@ -238,14 +238,19 @@ func LexChoices(src []byte, decoded bool, tt *grammar.TokenTable) *Choices {
+ 		start, bom = lexer.StartStateUTF8(), 0
+ 	}
+ 	c := &Choices{src: src, bom: bom, tt: tt, diverges: map[int]bool{}}
+-	if toks, plain := lexer.NewCursor(src[bom:], start).PlainUnlessCandidate(); plain {
+-		c.plain = toks
+-		return c
++	if !XNoPre {
++		if toks, plain := lexer.NewCursor(src[bom:], start).PlainUnlessCandidate(); plain {
++			c.plain = toks
++			return c
++		}
+ 	}
+ 	c.g = onDemand(lexer.NewCursor(src[bom:], start))
+ 	return c
+ }
+
++// XNoPre is an experiment: every file is lexed on demand from byte 0, never plainly first.
++var XNoPre bool
++
+ // Path is the path from the lattice's first node that takes, at each node dec decides, the edge of its reading where
+ // that reading lexes otherwise than the node's own step, and the node's own step everywhere else, mapped as a stream;
+ // and the points on it, in byte order. With dec empty it is the plain lex's path.
+@@ -255,6 +260,9 @@ func (c *Choices) Path(dec map[int]lexer.Reading) (Path, []Point) {
+ 		return p, nil
+ 	}
+ 	var toks []lexer.Token
++	if XPath {
++		toks = make([]lexer.Token, 0, len(c.g.Plain))
++	}
+ 	var pts []Point
+ 	for n := 0; len(c.g.Nodes[n].Out) > 0; {
+ 		e := c.edge(n, dec[n])
+@@ -264,7 +272,10 @@ func (c *Choices) Path(dec map[int]lexer.Reading) (Path, []Point) {
+ 		toks = append(toks, c.g.Edges[e].Toks...)
+ 		n = c.g.Edges[e].To
+ 	}
+-	return linearPath(Map(c.src, shifted(toks, c.bom), c.tt)), pts
++	if !XPath || c.bom != 0 {
++		toks = shifted(toks, c.bom)
++	}
++	return linearPath(Map(c.src, toks, c.tt)), pts
+ }
+
+ // Changes reports whether deciding r at point n takes another edge from n than its own step.
+@@ -306,6 +317,13 @@ func (c *Choices) diverge(e int) bool {
+
+ // linearPath is s, whose first unmapped token is at byte unmapped, as one path: edge k its token k.
+ func linearPath(s *Stream, unmapped int) Path {
++	if XPath {
++		p := Path{Stream: s, Edges: make([]int, len(s.Tokens)), Unmapped: unmapped}
++		for k := range p.Edges {
++			p.Edges[k] = k
++		}
++		return p
++	}
+ 	_, _, ps := linearChart(s, unmapped)
+ 	return ps[0]
+ }
+@@ -316,3 +334,9 @@ func boolInt(b bool) int {
+ 	}
+ 	return 0
+ }
++
++// PlainMode is whether the file was lexed plainly alone.
++func (c *Choices) PlainMode() bool { return c.g == nil }
++
++// XPath is an experiment: Path builds no lattice it drops, and copies its tokens once.
++var XPath bool
+diff --git a/internal/lexer/ondemand.go b/internal/lexer/ondemand.go
+index bf121270..58083bbf 100644
+--- a/internal/lexer/ondemand.go
++++ b/internal/lexer/ondemand.go
+@@ -8,6 +8,7 @@ import (
+ 	"maps"
+ 	"reflect"
+ 	"slices"
++	"strings"
+ )
+
+ // Lattice is Cursor.OnDemand's token lattice. A node is a step boundary and the lexer state there; an edge is one
+@@ -41,6 +42,9 @@ type LatticeEdge struct {
+ 	Toks     []Token
+ }
+
++// XRuns is an experiment: the plain path's tokens between candidate words, with no other path alive, are one edge.
++var XRuns bool
++
+ // OnDemand lexes c's source from where c stands as a token lattice (Lattice). Nodes are taken in byte order, and
+ // those at one byte whose memo keys are equal are merged before either is lexed: that is the memo, keyed by the byte,
+ // the State and the tokens the scanners read behind the cursor (keyWindow), and nothing behind the lowest byte still
+@@ -52,12 +56,32 @@ func (c *Cursor) OnDemand() *Lattice {
+ 	root.toks = slices.Clone(c.l.toks)
+ 	pending := map[int][]int{}
+ 	h := &posHeap{}
++	var idPool, outPool []int // XLean's backing for the one-element slices
++	one := func(pool *[]int, n int) []int {
++		if cap(*pool)-len(*pool) < n {
++			*pool = make([]int, 0, 1024)
++		}
++		k := len(*pool)
++		*pool = (*pool)[:k+n]
++		return (*pool)[k : k : k+n]
++	}
++	var keptBuf []int
+ 	add := func(n LatticeNode) int {
+ 		id := len(g.Nodes)
++		if XLean {
++			n.Out = one(&outPool, 1)
++			if pending[n.Pos] == nil {
++				pending[n.Pos] = one(&idPool, 1)
++			}
++		}
+ 		n.rep = id
+ 		g.Nodes = append(g.Nodes, n)
+ 		if len(pending[n.Pos]) == 0 {
+-			heap.Push(h, n.Pos)
++			if XLean {
++				h.push(n.Pos)
++			} else {
++				heap.Push(h, n.Pos)
++			}
+ 		}
+ 		pending[n.Pos] = append(pending[n.Pos], id)
+ 		return id
+@@ -68,7 +92,12 @@ func (c *Cursor) OnDemand() *Lattice {
+ 	}
+ 	add(LatticeNode{Pos: root.pos, Plain: true, TokIndex: len(root.toks), l: &root})
+ 	for h.Len() > 0 {
+-		p := heap.Pop(h).(int)
++		var p int
++		if XLean {
++			p = h.pop()
++		} else {
++			p = heap.Pop(h).(int)
++		}
+ 		ids := pending[p]
+ 		delete(pending, p)
+ 		// The plain node first, so a path that merges with it has rejoined the plain path.
+@@ -82,14 +111,18 @@ func (c *Cursor) OnDemand() *Lattice {
+ 			return 1
+ 		})
+ 		var kept []int
++		if XLean {
++			kept = keptBuf[:0]
++		}
+ 		for _, id := range ids {
+ 			n := &g.Nodes[id]
+-			if k := slices.IndexFunc(kept, func(k int) bool { return sameKey(g.Nodes[k].l, n.l) }); k >= 0 {
++			if k := slices.IndexFunc(kept, func(k int) bool { return xSameKey(g.Nodes[k].l, n.l) }); k >= 0 {
+ 				n.rep, n.l = kept[k], nil
+ 				continue
+ 			}
+ 			kept = append(kept, id)
+ 		}
++		keptBuf = kept
+ 		for _, id := range kept {
+ 			n := g.Nodes[id]
+ 			l := n.l
+@@ -103,9 +136,13 @@ func (c *Cursor) OnDemand() *Lattice {
+ 			}
+ 			k := len(l.toks)
+ 			l.step(scanOne)
++			// alone: no other path awaits a step, so none can merge with this one before the next candidate word
++			for XRuns && pre == nil && n.Plain && len(kept) == 1 && h.Len() == 0 && l.pos < len(l.src) && !l.mayBeCandidate() {
++				l.step(scanOne)
++			}
+ 			toks := l.toks[k:len(l.toks):len(l.toks)]
+ 			edge(id, add(LatticeNode{Pos: l.pos, Plain: n.Plain, TokIndex: len(l.toks), l: l}), ReadDefault, toks)
+-			if pre == nil || !(&Cursor{*pre}).Candidate(toks[0]) {
++			if pre == nil || !(&Cursor{*pre}).Candidate(toks[0]) || XSkip != "" && closes(l.src, toks[0].End) {
+ 				continue
+ 			}
+ 			for _, r := range []Reading{ReadOperator, ReadList, ReadBlock} {
+@@ -125,6 +162,15 @@ func (c *Cursor) OnDemand() *Lattice {
+ 		g.Edges[i].To = g.rep(g.Edges[i].To)
+ 	}
+ 	g.Plain = root.toks
++	if XCount {
++		Nodes += int64(len(g.Nodes))
++		for _, n := range g.Nodes {
++			if n.Plain {
++				PlainNodes++
++			}
++			Forks += int64(max(0, len(n.Out)-1))
++		}
++	}
+ 	return g
+ }
+
+@@ -385,3 +431,30 @@ func (c *Cursor) PlainUnlessCandidate() ([]Token, bool) {
+ 	}
+ 	return c.l.toks, true
+ }
++
++// XLean is an experiment: OnDemand's one-element slices from pools and its heap unboxed.
++var XLean bool
++
++func (h *posHeap) push(x int) { // an insertion into descending order: few paths are ever alive
++	a := append(*h, x)
++	for i := len(a) - 1; i > 0 && a[i-1] < a[i]; i-- {
++		a[i-1], a[i] = a[i], a[i-1]
++	}
++	*h = a
++}
++
++func (h *posHeap) pop() int { a := *h; x := a[len(a)-1]; *h = a[:len(a)-1]; return x }
++
++// XSkip is an experiment: a word is not forked where what follows it opens with a byte XSkip holds, or with -> or =>.
++// Held to the default only by TestSame's corpus, never argued sound.
++var XSkip string
++
++func closes(src []byte, i int) bool {
++	for i < len(src) && isSpace(src[i]) {
++		i++
++	}
++	if i == len(src) {
++		return true
++	}
++	return strings.IndexByte(XSkip, src[i]) >= 0 || i+1 < len(src) && src[i+1] == '>' && (src[i] == '-' || src[i] == '=')
++}
+diff --git a/internal/lexer/zz_exp.go b/internal/lexer/zz_exp.go
+new file mode 100644
+index 00000000..fec949ca
+--- /dev/null
++++ b/internal/lexer/zz_exp.go
+@@ -0,0 +1,74 @@
++package lexer
++
++import (
++	"bytes"
++	"maps"
++	"reflect"
++	"slices"
++)
++
++// XKey is an experiment on sameKey: "" the shipped comparison, "expect" the shipped one after a compare of expect,
++// "typed" the same fields compared by type, nothing boxed. XCount turns on the counts.
++var (
++	XKey                                     string
++	XCount                                   bool
++	KeyCalls, KeyExpect, KeyWindow, KeyEqual int64
++	Nodes, PlainNodes, Forks                 int64
++)
++
++func xSameKey(a, b *lexer) bool {
++	if XCount {
++		KeyCalls++
++		if a.expect != b.expect {
++			KeyExpect++
++		} else if !slices.Equal(a.keyWindow(), b.keyWindow()) {
++			KeyWindow++
++		}
++	}
++	var same bool
++	switch XKey {
++	case "expect":
++		same = a.expect == b.expect && slices.Equal(a.keyWindow(), b.keyWindow()) && reflect.DeepEqual(a.keyState(), b.keyState())
++	case "typed":
++		same = typedKey(a, b) && slices.Equal(a.keyWindow(), b.keyWindow())
++	default:
++		same = slices.Equal(a.keyWindow(), b.keyWindow()) && reflect.DeepEqual(a.keyState(), b.keyState())
++	}
++	if XCount {
++		if same {
++			KeyEqual++
++		} else if slices.Equal(a.keyWindow(), b.keyWindow()) {
++			noteDiffs(a, b)
++		}
++		if same != (typedKey(a, b) && slices.Equal(a.keyWindow(), b.keyWindow())) {
++			panic("typedKey differs from the shipped sameKey")
++		}
++	}
++	return same
++}
++
++func sameMap(a, b map[string]bool) bool {
++	return reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer() || maps.Equal(a, b)
++}
++
++func typedKey(a, b *lexer) bool {
++	return a.expect == b.expect && a.branch == b.branch && a.sawFormatWord == b.sawFormatWord && a.pendingFormat == b.pendingFormat &&
++		a.inFormat == b.inFormat && a.constState == b.constState && a.constDepth == b.constDepth && a.constKey == b.constKey &&
++		a.constLexical == b.constLexical && a.listSlot == b.listSlot && a.utf8Pragma == b.utf8Pragma && a.utf8Always == b.utf8Always && a.bytesPragma == b.bytesPragma &&
++		a.utf8Scoped == b.utf8Scoped && a.openSquares == b.openSquares && a.closedBlock == b.closedBlock &&
++		a.closedTermBlock == b.closedTermBlock && a.openedBlock == b.openedBlock && a.listOpParen == b.listOpParen &&
++		a.listOpEmptyHash == b.listOpEmptyHash && a.xrefBlock == b.xrefBlock && a.listOpXref == b.listOpXref &&
++		a.sawSubWord == b.sawSubWord && a.expectPrototype == b.expectPrototype && a.anonHead == b.anonHead &&
++		a.methodHead == b.methodHead && a.sigPending == b.sigPending && a.sigDepth == b.sigDepth && a.globStar == b.globStar &&
++		a.sawPackageWord == b.sawPackageWord && a.classSyntax == b.classSyntax && a.classFeature == b.classFeature &&
++		a.sawPackageName == b.sawPackageName && a.inSubAttrs == b.inSubAttrs && a.sawAttrColon == b.sawAttrColon &&
++		a.attrArgDepth == b.attrArgDepth && a.sawLabelWord == b.sawLabelWord && a.useHead == b.useHead &&
++		a.signatures == b.signatures && a.noApostropheSeparator == b.noApostropheSeparator && a.typed == b.typed &&
++		a.pendingVersionMajor == b.pendingVersionMajor && a.pendingPragma == b.pendingPragma &&
++		slices.Equal(a.brackets, b.brackets) && slices.Equal(a.lexSubs, b.lexSubs) && slices.Equal(a.lexSubBodies, b.lexSubBodies) &&
++		slices.Equal(a.packages, b.packages) && slices.Equal(a.pragmaScopes, b.pragmaScopes) &&
++		slices.Equal(a.barewordOps, b.barewordOps) &&
++		slices.EqualFunc(a.pending, b.pending, func(x, y pendingHeredoc) bool {
++			return bytes.Equal(x.term, y.term) && x.indent == y.indent && x.openPos == y.openPos
++		}) && sameMap(a.constSubs, b.constSubs) && sameMap(a.subs, b.subs)
++}
+diff --git a/internal/lexer/zz_hist.go b/internal/lexer/zz_hist.go
+new file mode 100644
+index 00000000..9aab0e7a
+--- /dev/null
++++ b/internal/lexer/zz_hist.go
+@@ -0,0 +1,22 @@
++package lexer
++
++import "reflect"
++
++// FieldDiffs counts, by the fields that differ, the pairs sameKey keeps apart whose windows are equal.
++var FieldDiffs = map[string]int{}
++
++func noteDiffs(a, b *lexer) {
++	x, y := a.keyState(), b.keyState()
++	vx, vy := reflect.ValueOf(&x).Elem(), reflect.ValueOf(&y).Elem()
++	k := ""
++	for i := range vx.NumField() {
++		if !reflect.DeepEqual(ifc(vx.Field(i)), ifc(vy.Field(i))) {
++			k += vx.Type().Field(i).Name + " "
++		}
++	}
++	FieldDiffs[k]++
++}
++
++func ifc(v reflect.Value) any {
++	return reflect.NewAt(v.Type(), v.Addr().UnsafePointer()).Elem().Interface()
++}

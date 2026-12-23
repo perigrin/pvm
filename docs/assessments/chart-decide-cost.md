@@ -168,11 +168,11 @@ These effects are read from the issue's text and the code, not measured.
 
 ## Commands
 
-The harness, the switches and the equality test are in `chart-decide-cost/experiments.patch`, which applies to 73814c42.
+The harness, the switches and the equality test are in `chart-decide-cost/experiments.diff`, which applies to 73814c42.
 
 ```sh
 git worktree add --detach /tmp/cost 73814c42 && cd /tmp/cost
-git apply /path/to/docs/assessments/chart-decide-cost/experiments.patch
+git apply /path/to/docs/assessments/chart-decide-cost/experiments.diff
 export T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit PERL5_CORPUS=/opt/corpora/perl5
 export DC_LIST=/tmp/agg.txt
 go test -c -o /tmp/cost.test ./internal/chart/cmd/ratchet
