@@ -21,6 +21,6 @@ The fix-up walks one path at a time and changes it only where a decision does, s
 
 ## 3. What it costs
 
-"When it is first asked for" is per word, lexer state and reading, not per byte: text reached again in another state is lexed again. The fix-up walks on to the end of the file after each decision that changes its path, so all it lexes grows with the number of those decisions times the size of the source, as the re-parse already does. Nested blocks whose readings lex alike up to their `}` cost more: `node { name => 'n', child => ` nested grows with the cube of its depth, 6 ms at 10 levels and 1.7 s at 80.
+"When it is first asked for" is per word, lexer state and reading, not per byte: text reached again in another state is lexed again. The fix-up walks on to the end of the file after each decision that changes its path, so all it lexes grows with the number of those decisions times the size of the source, as the re-parse already does. Nested blocks whose readings lex alike up to their `}` cost more: `node { name => 'n', child => ` nested grows with the cube of its depth, 6 ms at 10 levels, and 1.6 s and 1.2 GB at 80.
 
 `internal/lexer` gains one file, `words.go`. `ondemand.go`'s whole lattice stays for the census and the tests, so two lattices have to agree; a test holds the new one to a lexer forked at each decided word, and to the old one.

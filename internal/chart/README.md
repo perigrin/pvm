@@ -163,17 +163,19 @@ below multiplies: in nested blocks of an undeclared word
 text in another state lexes it again. The fix-up walks on to the end of
 input after each decision that changes its path, so what it lexes in all
 grows with those decisions times the source, at most one walk for each path
-it parses (the same two tests), as its re-parse does. Known limits, timed on
-the whole fix-up:
+it parses (the same two tests), as its re-parse does, and on flat code the re-parse
+takes most of the time. Known limits, timed on the whole of `forest.Parse`:
 
+- 80 subs of `return $r * pi / 180`, `pi` not declared, take 0.2 s and 82 MB,
+  and 320 take 3.3 s and 1.2 GB, a third of the time or less in the lexer;
 - where a word's readings lex alike up to the `}` that closes its block, as
   in `node { name => 'n', child => ` or `new Foo { child => ` nested, telling
   that takes both readings to that `}` from every level, so one walk is a
   square of the depth. `new Foo` changes no path; the hash config changes one
-  a level, which makes a cube: 6 ms at 10 levels, 0.3 s at 40, and 1.7 s and
-  some 800 MB at 80;
+  a level, which makes a cube: 6 ms at 10 levels, 0.2 s at 40, and 1.6 s and
+  1.2 GB at 80, most of it in the lexer;
 - `foo <<A, foo <<A, ...` chained on one line takes 0.4 s at 40 heredocs and
-  3 to 4 s at 80, nearly all of it in the recognizer, not the lexer.
+  3.1 s at 80, nearly all of it in the recognizer, not the lexer.
 
 A reading nothing has asked for yet is still there to ask:
 `TestWordsMatchForks` holds the path of random decisions, and the points on
