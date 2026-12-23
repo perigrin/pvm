@@ -612,7 +612,9 @@ force there.
 - `scan.go`: finds the `use` and `no` statements on the decided path's
   tokens and the package in force at each, and reads an import list as RD
   does (literal names, quoted strings, `qw`, lists of them; anything else is
-  computed).
+  computed). The package comes from the tokens, not the forest, because a
+  gap after the byte a refused path dies at names its package too, and no
+  forest holds that part.
 - `exports.go`, `forest.go`: a module's facts (prototypes, exports, `@ISA`,
   glob assignments, every sub it defines in any package), read from its
   embedded `.tpm` or from its own chart forest, and one `use` applied to
@@ -920,10 +922,8 @@ each statement is one of three things.
     accessors, each a sub of the class from where it compiles: on 5.42.0,
     after `class C { field $x :reader; field $y :writer; method m {1} }`,
     `C::x`, `C::set_y` and `C::m` are defined. These are declarations only
-    where the class feature is in force, scoped as perl scopes it: from a `use
-    feature` or `use experimental` naming `class` to the end of its block, or
-    to a `no feature` or `no experimental` naming it, a bare `no feature` or a
-    `use VERSION`, whose bundle holds no `class`. Without it,
+    where the class feature is in force, as `lex.Map` finds it (`lex/`, the
+    features), whatever turned it on, an import included. Without it,
     `class`, `field` and `method` are calls to subs of those names (on 5.42.0,
     `sub field { *main::g = sub ($) {1} } BEGIN { field $x } g 1, 2;`
     compiles).
