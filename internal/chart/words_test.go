@@ -94,6 +94,28 @@ func onDemandPath(g *lexer.Lattice, dec map[int]lexer.Reading) ([]lexer.Token, m
 	return toks, pts
 }
 
+// TestWordsMergeOnlyEqualStates: once the plain path is lexed, as the fix-up lexes it first, each reading of the first
+// `foo` here meets a word at the plain path's byte with the same wordKey but in a state that lexes on otherwise. A merge
+// on the key alone, with no sameKey, gives the decided path the plain one's tokens.
+func TestWordsMergeOnlyEqualStates(t *testing.T) {
+	tab, err := recognize.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := []byte("foo {foo : { foo ? 1 : 2, $h{s}; } / foo <=> 1; } / 2;foo $x, [ return { foo ?a? : 1\n} <<~'B' . foo;\n  ]}\n  B\n;  %x;")
+	for _, rd := range []lexer.Reading{lexer.ReadOperator, lexer.ReadList} {
+		c := lex.LexChoices(src, false, tab.Tokens)
+		_, pts := c.Path(nil)
+		if len(pts) == 0 || pts[0].Byte != 0 || !slices.Contains(pts[0].Readings, rd) {
+			t.Fatalf("reading %d of the first `foo` is no point: %v", rd, pts)
+		}
+		path, _ := c.Path(map[int]lexer.Reading{pts[0].Node: rd})
+		if want := lexOn(lexer.NewCursor(src, lexer.StartState()), map[int]lexer.Reading{0: rd}); !slices.Equal(path.Stream.Raw, want) {
+			t.Errorf("the first `foo` read as %d: the path is not the forked cursor's", rd)
+		}
+	}
+}
+
 // TestWordsMatchForks: over random nests of blocks and of declarations a pattern may run over, and random readings
 // decided at the points met, the path Choices takes and the points on it are those of a cursor forked at each decided
 // word and lexed on alone, and those of OnDemand's lattice. Each source is walked twice over one Choices, so the second
