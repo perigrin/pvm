@@ -100,8 +100,8 @@ func lexSides(srcs map[string][]byte, tt *grammar.TokenTable, tokenize func([]by
 
 // lexOnDemand is the lexing forest.Parse runs on a file: lex.LexChoices, then its path with nothing decided, on which
 // the fix-up starts. Where a decision changes the path, Parse takes another, which this leaves out. Tests record its calls.
-var lexOnDemand = func(src []byte, tt *grammar.TokenTable) *lex.Stream {
-	p, _ := lex.LexChoices(src, false, tt).Path(nil)
+var lexOnDemand = func(src []byte, tt *grammar.TokenTable, hints ...lex.Hint) *lex.Stream {
+	p, _ := lex.LexChoices(src, false, tt).Path(nil, hints...)
 	return p.Stream
 }
 

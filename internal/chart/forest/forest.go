@@ -138,11 +138,12 @@ func decodeInput(src []byte, scope Scope) (dec []byte, pos []int32, sc Scope, re
 	for k := range sc.LibraryOperators {
 		sc.LibraryOperators[k].Pos = lex.Forward(pos, sc.LibraryOperators[k].Pos)
 	}
+	sc.Hints = slices.Clone(scope.Hints)
+	for k := range sc.Hints {
+		sc.Hints[k].Pos = lex.Forward(pos, sc.Hints[k].Pos)
+	}
 	if l := scope.Loaded; l != nil {
-		sc.Loaded = &Loaded{Hints: slices.Clone(l.Hints)}
-		for k := range sc.Loaded.Hints {
-			sc.Loaded.Hints[k].Pos = lex.Forward(pos, sc.Loaded.Hints[k].Pos)
-		}
+		sc.Loaded = &Loaded{}
 		if l.Opened > 0 {
 			sc.Loaded.Opened = lex.Forward(pos, l.Opened)
 		}
@@ -249,7 +250,7 @@ func builtStreamAs(tab *grammar.Tables, r *recognize.Recognizer, src []byte, sco
 	if decoded {
 		lexFile = lex.LexDecoded
 	}
-	s, unmapped := lexFile(src, tab.Tokens)
+	s, unmapped := lexFile(src, tab.Tokens, scope.Hints...)
 	f, ref := builtFrom(tab, r, s, unmapped, src, scope)
 	return f, s, ref
 }
@@ -281,7 +282,7 @@ func builtFrom(tab *grammar.Tables, r *recognize.Recognizer, s *lex.Stream, unma
 // narrowed and the narrowed rerun dies, scope at its byte; else precedence, at the byte where c died. A chart that
 // judges nothing is its own no-precedence run, and an un-narrowed one its own un-narrowed run.
 func ChartRefusal(tab *grammar.Tables, r *recognize.Recognizer, c *recognize.Chart, s *lex.Stream, l *lex.Lattice[lex.None], size, unmapped int, narrowed bool) Refusal {
-	at := diedAt(c, s, size)
+	at := DiedAt(c, s, size)
 	if at == unmapped { // every run dies at the first unmapped token, and none before c does
 		return Refusal{Byte: at, Reason: "lex-unmapped"}
 	}
@@ -295,7 +296,7 @@ func ChartRefusal(tab *grammar.Tables, r *recognize.Recognizer, c *recognize.Cha
 		if err != nil || rc.Accepted() {
 			return -1, err
 		}
-		return diedAt(rc, s, size), nil
+		return DiedAt(rc, s, size), nil
 	}
 	b, err := rerun(lex.Linear(s))
 	if err != nil {
@@ -324,9 +325,9 @@ func ChartRefusal(tab *grammar.Tables, r *recognize.Recognizer, c *recognize.Cha
 // reruns counts ChartRefusal's reruns, for the test that a lex-unmapped refusal makes none.
 var reruns atomic.Int64
 
-// diedAt is the byte where c, a refused chart of s, died: the token whose set is empty, or size, the end of the file,
+// DiedAt is the byte where c, a refused chart of s, died: the token whose set is empty, or size, the end of the file,
 // where every set survived and the file ends too soon.
-func diedAt(c *recognize.Chart, s *lex.Stream, size int) int {
+func DiedAt(c *recognize.Chart, s *lex.Stream, size int) int {
 	if d := slices.Index(c.Sets, nil); d > 0 {
 		return s.Raw[s.Tokens[d-1].Index].Start
 	}
@@ -483,6 +484,11 @@ func build(tab *grammar.Tables, c *recognize.Chart, l *lex.Lattice[lex.None], to
 	if !c.Accepted() {
 		return nil
 	}
+	return buildAt(tab, c, l, tokens, false)
+}
+
+// buildAt is build's forest over c, or, where open is set, the forest of all that stands at c's last set (Prefix).
+func buildAt(tab *grammar.Tables, c *recognize.Chart, l *lex.Lattice[lex.None], tokens int, open bool) *Forest {
 	n := len(c.Sets)
 	// The placeholders at 0, with room for the file's nodes and alternatives before either slice grows.
 	b := &builder{Forest: Forest{Nodes: make([]Node, 1, 1+nodesPerToken*tokens), Alts: make([]Alt, 1, 1+altsPerToken*tokens)},
@@ -543,7 +549,11 @@ func build(tab *grammar.Tables, c *recognize.Chart, l *lex.Lattice[lex.None], to
 		b.leafAt[k+1] = b.leafAt[k] + len(c.Terminals(e.Token.TerminalSet))
 	}
 	b.leaf = make([]int32, b.leafAt[len(l.Edges)])
-	b.Root = b.child(tab.Start, 0, n-1)
+	if open {
+		b.Root = b.open(n-1, -1, map[[2]int]int32{})
+	} else {
+		b.Root = b.child(tab.Start, 0, n-1)
+	}
 	for len(b.work) > 0 {
 		i := b.work[len(b.work)-1]
 		b.work = b.work[:len(b.work)-1]

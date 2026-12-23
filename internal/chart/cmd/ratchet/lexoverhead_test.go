@@ -174,7 +174,7 @@ func TestLexOverheadExcludesPipeline(t *testing.T) {
 	mapped := false
 	oldMap := lexMap
 	t.Cleanup(func() { lexMap = oldMap })
-	lexMap = func(src []byte, raw []lexer.Token, tt *grammar.TokenTable) (*lex.Stream, int) {
+	lexMap = func(src []byte, raw []lexer.Token, tt *grammar.TokenTable, _ ...lex.Hint) (*lex.Stream, int) {
 		mapped = true
 		return oldMap(src, raw, tt)
 	}
@@ -192,7 +192,10 @@ func TestLexOverheadExcludesPipeline(t *testing.T) {
 	lexed := 0
 	oldOnDemand := lexOnDemand
 	t.Cleanup(func() { lexOnDemand = oldOnDemand })
-	lexOnDemand = func(src []byte, tt *grammar.TokenTable) *lex.Stream { lexed++; return oldOnDemand(src, tt) }
+	lexOnDemand = func(src []byte, tt *grammar.TokenTable, hints ...lex.Hint) *lex.Stream {
+		lexed++
+		return oldOnDemand(src, tt, hints...)
+	}
 	srcs := map[string][]byte{std5k: []byte("$x = 1;"), edit5k: []byte("$y;")}
 	files := []File{{std5k, "std5k"}, {edit5k, "edit5k"}}
 	for i := range 10 { // ten more, so none is above 10% of recursive descent's time

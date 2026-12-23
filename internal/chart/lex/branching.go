@@ -256,9 +256,9 @@ func LexChoices(src []byte, decoded bool, tt *grammar.TokenTable) *Choices {
 // Path is the path from the lattice's first node that takes, at each node dec decides, the edge of its reading where
 // that reading lexes otherwise than the node's own step, and the node's own step everywhere else, mapped as a stream;
 // and the points on it, in byte order. With dec empty it is the plain lex's path.
-func (c *Choices) Path(dec map[int]lexer.Reading) (Path, []Point) {
+func (c *Choices) Path(dec map[int]lexer.Reading, hints ...Hint) (Path, []Point) {
 	if c.g == nil {
-		p := linearPath(Map(c.src, shifted(c.plain, c.bom), c.tt))
+		p := linearPath(Map(c.src, shifted(c.plain, c.bom), c.tt, hints...))
 		return p, nil
 	}
 	toks := make([]lexer.Token, 0, len(c.g.Plain))
@@ -275,7 +275,7 @@ func (c *Choices) Path(dec map[int]lexer.Reading) (Path, []Point) {
 	if c.bom != 0 {
 		toks = shifted(toks, c.bom)
 	}
-	return linearPath(Map(c.src, toks, c.tt)), pts
+	return linearPath(Map(c.src, toks, c.tt, hints...)), pts
 }
 
 // Changes reports whether deciding r at point n, on the path last taken, takes another edge from n than its own step.

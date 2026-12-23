@@ -16,11 +16,9 @@ import (
 
 // Hint is one hint call in force from Pos, the end of the use or BEGIN block that makes it, in Package: Pragma
 // imported (On) or unimported with Args as the call names them, Module the module whose import makes it (the pragma's
-// own for a direct call). Maybe marks a call in only some readings of the module's forest. Flag is the use list's flag
-// that selected it.
+// own for a direct call). Flag is the use list's flag that selected it.
 type Hint struct {
 	tpm.Hint
-	Maybe   bool
 	Module  string
 	Pos     int
 	Package string
@@ -131,7 +129,8 @@ func pragmaHint(u use) (h Hint, why string) {
 }
 
 // hintsOf resolves a module's tags against a use list: names where literal. seen are the modules whose import is
-// already being resolved, so an import that calls back into one of them is perl's endless recursion and a gap.
+// already being resolved, so an import that calls back into one of them is perl's endless recursion and a gap. A hint
+// call that may not be made is a gap too, its hints absent.
 func (s *session) hintsOf(module string, t tags, names []string, literal bool, seen []string) (hs []Hint, gaps []string, lex []lexExport) {
 	selected := func(flag, what string) bool {
 		switch {
@@ -142,6 +141,9 @@ func (s *session) hintsOf(module string, t tags, names []string, literal bool, s
 			return false
 		}
 		return slices.Contains(names, flag)
+	}
+	unsure := func(c call) string {
+		return fmt.Sprintf("%s's import calls %s->%s at a statement that reads more than one way", module, c.class, c.method)
 	}
 	for _, g := range t.gaps {
 		if selected(g.flag, "a hint call") {
@@ -160,12 +162,14 @@ func (s *session) hintsOf(module string, t tags, names []string, literal bool, s
 		if tpm.Pragmas[c.class] {
 			h, why := pragmaHint(use{module: c.class, method: c.method, list: c.list, listGiven: c.listGiven})
 			switch {
+			case c.maybe:
+				gaps = append(gaps, unsure(c))
 			case c.args:
 				gaps = append(gaps, fmt.Sprintf("%s's import passes a computed list to %s->%s", module, c.class, c.method))
 			case why != "":
 				gaps = append(gaps, why)
 			default:
-				h.Maybe, h.Flag = c.maybe, c.flag
+				h.Flag = c.flag
 				hs = append(hs, h)
 			}
 			continue
@@ -185,8 +189,8 @@ func (s *session) hintsOf(module string, t tags, names []string, literal bool, s
 				lit = lit && !c.args
 			}
 			h, g, x := s.hintsOf(c.class, e.facts.tags, sub, lit, append(seen, module))
-			for i := range h {
-				h[i].Maybe = h[i].Maybe || c.maybe
+			if c.maybe && len(h) > 0 {
+				h, gaps = nil, append(gaps, unsure(c))
 			}
 			for i := range x {
 				x[i].maybe = x[i].maybe || c.maybe
