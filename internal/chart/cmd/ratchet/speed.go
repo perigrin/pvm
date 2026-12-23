@@ -269,10 +269,10 @@ func measureStages[L, C any](p Protocol, agg []string, tokens int, lexOf func(pa
 	fmt.Fprintf(p.Stderr, "chart-ratchet: speed-stage sum lex+recognize+forest %.4f\n", sum)
 }
 
-// narrowedLattice is src's token stream and the lattice forest.Narrow narrows it to under scope, which is what
-// forest.ParseWith recognizes; recognition's timed lattices and the stages' forests are both made here.
+// narrowedLattice is src's token stream, lexed as forest.Parse lexes it (lexOnDemand), and the lattice forest.Narrow
+// narrows it to under scope, which is what forest.ParseWith recognizes; recognition's timed lattices and the stages' forests are both made here.
 func narrowedLattice(tab *grammar.Tables, src []byte, scope forest.Scope) (*lex.Stream, *lex.Lattice[lex.None]) {
-	s, _ := lex.Lex(src, tab.Tokens)
+	s := lexOnDemand(src, tab.Tokens)
 	return s, forest.Narrow(tab, s, src, scope)
 }
 
