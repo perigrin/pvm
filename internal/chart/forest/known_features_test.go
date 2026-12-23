@@ -4,6 +4,7 @@
 package forest_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,14 +14,20 @@ import (
 // featureModules turn features on and off for their user: V36 the 5.36 bundle, whose unimport turns say off, SayIsaOff
 // both words the token table classes by a feature; Quiet none, and Comp by a computed list. On_<name>, which the test
 // writes for each feature, turns that one on, and its unimport off. All turns on every feature, and Con exports a
-// constant, after which a / divides.
+// constant, after which a / divides. Base, a class, declares two and lst; ClassTwice loads it by :isa and AttrTwice gives
+// a sub an attribute with a handler, each in a file the loader reads twice, and ClassOnce and AttrOnce in one read once.
 var featureModules = map[string]string{
-	"V36.pm":       "package V36;\nsub import { require feature; feature->import(':5.36') }\nsub unimport { require feature; feature->unimport('say') }\n1;\n",
-	"SayIsaOff.pm": "package SayIsaOff;\nsub import { require feature; feature->unimport('say', 'isa') }\n1;\n",
-	"All.pm":       "package All;\nsub import { require feature; feature->import(':all') }\nsub unimport { require feature; feature->unimport(':all') }\n1;\n",
-	"Con.pm":       "package Con;\nuse Exporter 'import';\nour @EXPORT = qw(FOO);\nsub FOO () { 3 }\n1;\n",
-	"Quiet.pm":     "package Quiet;\nsub import {}\n1;\n",
-	"Comp.pm":      "package Comp;\nsub import { my @f = ('say'); require feature; feature->import(@f) }\n1;\n",
+	"V36.pm":        "package V36;\nsub import { require feature; feature->import(':5.36') }\nsub unimport { require feature; feature->unimport('say') }\n1;\n",
+	"SayIsaOff.pm":  "package SayIsaOff;\nsub import { require feature; feature->unimport('say', 'isa') }\n1;\n",
+	"All.pm":        "package All;\nsub import { require feature; feature->import(':all') }\nsub unimport { require feature; feature->unimport(':all') }\n1;\n",
+	"Con.pm":        "package Con;\nuse Exporter 'import';\nour @EXPORT = qw(FOO);\nsub FOO () { 3 }\n1;\n",
+	"Base.pm":       "package Base;\nuse feature 'class';\nno warnings;\nclass Base;\nsub main::two ($$) { 1 }\nsub main::lst { 1 }\n1;\n",
+	"ClassTwice.pm": "package ClassTwice;\nuse feature 'class';\nno warnings;\nuse On_isa;\nclass ClassTwice::In :isa(Base) { }\nno On_isa;\nsub g { isa(1) }\n1;\n",
+	"ClassOnce.pm":  "package ClassOnce;\nuse feature 'class';\nno warnings;\nuse On_isa;\nclass ClassOnce::In :isa(Base) { }\nno On_isa;\nsub g { 1 }\n1;\n",
+	"AttrTwice.pm":  "package AttrTwice;\nuse On_isa;\nsub MODIFY_CODE_ATTRIBUTES { () }\nsub f :Bar { 1 }\nno On_isa;\nsub g { isa(1) }\n1;\n",
+	"AttrOnce.pm":   "package AttrOnce;\nuse On_isa;\nsub MODIFY_CODE_ATTRIBUTES { () }\nsub f :Bar { 1 }\nno On_isa;\nsub g { 1 }\n1;\n",
+	"Quiet.pm":      "package Quiet;\nsub import {}\n1;\n",
+	"Comp.pm":       "package Comp;\nsub import { my @f = ('say'); require feature; feature->import(@f) }\n1;\n",
 }
 
 // TestFeatureKnownAtGatedConstruct: perigrin: "Nothing should be maybe on, we should know what pragmas are in effect by
@@ -179,6 +186,49 @@ func TestFeatureKnownAtGatedConstruct(t *testing.T) {
 		// perl 5.42.0's -MO=Deparse prints `say $x` back under the feature, and `$x->say` without it
 		wantReadings(t, dir, `use V36; use Con; my $q = FOO / 2; my $x; say $x;`, "say", 0, "LSTOP")
 		wantReadings(t, dir, `use Quiet; use Con; my $q = FOO / 2; my $x; say $x;`, "say", 0, "METHCALL0")
+	})
+	t.Run("a declaration in a file read twice", func(t *testing.T) {
+		// isa(1) is refused until the no before it is resolved, so the file is read again, and what perl loads or calls
+		// for a declaration before it is taken all the same
+		settledVerdicts(t, dir, map[string]bool{
+			`use All; class Foo :isa(Base) { } no On_isa; isa(1); my $z = [two 1, 2];`:               true,
+			`use All; class Foo { } no On_isa; isa(1); my $z = [two 1, 2];`:                          false,
+			`use feature "class"; use On_isa; class Foo :isa(Base) { } no On_isa; isa(1); two 1, 2;`: true,
+			// a class with no block is the package from there on, and two is main's
+			`use All; class Foo :isa(Base); no On_isa; isa(1); my $z = [main::two 1, 2];`: true,
+			`use All; class Foo :isa(Base); no On_isa; isa(1); my $z = [two 1, 2];`:       false,
+			`sub f { use All; class Foo :isa(Base) { } no On_isa; isa(1); two 1, 2; }`:    true,
+			`use ClassTwice; my $z = [two 1, 2];`:                                         true,
+			`use ClassOnce; my $z = [two 1, 2];`:                                          true,
+			`use AttrTwice; my $z = [two 1, 2];`:                                          false,
+		})
+		for _, src := range []string{
+			`use ClassTwice; my $x; lst $x;`, `use ClassOnce; my $x; lst $x;`,
+			`use All; class Foo :isa(Base) { } no On_isa; isa(1); my $x; lst $x;`,
+			`use Con; use feature "class"; class Foo :isa(Base) { } use V36; my $q = FOO / 2; my $x; lst $x;`,
+		} {
+			wantReadings(t, dir, src, "lst", 0, "NOAMP")
+		}
+		wantReadings(t, dir, `use AttrTwice; my $x; lst $x;`, "lst", 0, "METHCALL0")
+		// what the declaration leaves unread is told the same however often the file is read; asi is no word perl knows
+		pairs := [][2]string{{`use  AttrOnce; 1;`, `use AttrTwice; 1;`}}
+		for _, head := range []string{
+			`sub MODIFY_CODE_ATTRIBUTES { () } use On_isa; sub f :Bar { 1 } sub BEGIN { 1 } `,
+			`sub MODIFY_SCALAR_ATTRIBUTES { () } use On_isa; our $y :Bar = 1; `,
+			`sub MODIFY_SCALAR_ATTRIBUTES { () } use On_isa; our ($y, $q) :Bar; `,
+			`use feature "class"; use On_isa; class Foo { sub MODIFY_CODE_ATTRIBUTES { () } method m :Bar { 1 } } `,
+			`use All; class Foo :isa(NoSuch) { } `,
+		} {
+			pairs = append(pairs, [2]string{head + `no On_isa; asi(1);`, head + `no On_isa; isa(1);`})
+		}
+		for _, p := range pairs {
+			_, _, once := loaded(t, p[0], dir)
+			_, _, twice := loaded(t, p[1], dir)
+			got, want := fmt.Sprintf("%+v %+v", twice.Unread, twice.Skipped), fmt.Sprintf("%+v %+v", once.Unread, once.Skipped)
+			if len(once.Unread) < 2 || strings.ReplaceAll(got, "Twice", "Once") != want {
+				t.Errorf("%q: unread %s, want %s", p[1], got, want)
+			}
+		}
 	})
 	t.Run("a module's own body", func(t *testing.T) {
 		// a module that uses a feature its own use turned on is read, so what it exports is declared

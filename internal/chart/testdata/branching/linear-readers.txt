@@ -58,7 +58,7 @@ forest/forest.go:ParseWithOptions	unreachable: reads the forest, stream or spans
 forest/forest.go:builtFrom	unreachable: recognizes and builds the linear lattice of one stream: the path the fix-up decided, or the plain lex with Linear on; nothing builds a branching lattice's forest
 forest/forest.go:builtStream	unreachable: lexes the file itself (builtStreamAs) into one stream's linear lattice; its callers, the forest-equality differential, pass it source, never a lattice
 forest/forest.go:builtStreamAs	unreachable: lexes the file itself with lex.Lex or LexDecoded into one stream's linear lattice; its callers pass it source, never a lattice
-forest/forest.go:diedAt	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/forest.go:DiedAt	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
 forest/forest.go:parseStream	unreachable: parseStreamAs over source, which lexes the file itself into one stream's linear lattice; it is passed no lattice
 forest/forest.go:parseStreamAs	unreachable: lexes the file itself (builtStreamAs) into one stream's linear lattice; ParseWithOptions with Linear on passes it source, never a lattice
 forest/forest.go:resolved	unreachable: resolves the forest of the linear lattice of one stream: the path the fix-up decided, or the plain lex with Linear on; nothing builds a branching lattice's forest

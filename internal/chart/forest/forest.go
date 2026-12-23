@@ -282,7 +282,7 @@ func builtFrom(tab *grammar.Tables, r *recognize.Recognizer, s *lex.Stream, unma
 // narrowed and the narrowed rerun dies, scope at its byte; else precedence, at the byte where c died. A chart that
 // judges nothing is its own no-precedence run, and an un-narrowed one its own un-narrowed run.
 func ChartRefusal(tab *grammar.Tables, r *recognize.Recognizer, c *recognize.Chart, s *lex.Stream, l *lex.Lattice[lex.None], size, unmapped int, narrowed bool) Refusal {
-	at := diedAt(c, s, size)
+	at := DiedAt(c, s, size)
 	if at == unmapped { // every run dies at the first unmapped token, and none before c does
 		return Refusal{Byte: at, Reason: "lex-unmapped"}
 	}
@@ -296,7 +296,7 @@ func ChartRefusal(tab *grammar.Tables, r *recognize.Recognizer, c *recognize.Cha
 		if err != nil || rc.Accepted() {
 			return -1, err
 		}
-		return diedAt(rc, s, size), nil
+		return DiedAt(rc, s, size), nil
 	}
 	b, err := rerun(lex.Linear(s))
 	if err != nil {
@@ -325,9 +325,9 @@ func ChartRefusal(tab *grammar.Tables, r *recognize.Recognizer, c *recognize.Cha
 // reruns counts ChartRefusal's reruns, for the test that a lex-unmapped refusal makes none.
 var reruns atomic.Int64
 
-// diedAt is the byte where c, a refused chart of s, died: the token whose set is empty, or size, the end of the file,
+// DiedAt is the byte where c, a refused chart of s, died: the token whose set is empty, or size, the end of the file,
 // where every set survived and the file ends too soon.
-func diedAt(c *recognize.Chart, s *lex.Stream, size int) int {
+func DiedAt(c *recognize.Chart, s *lex.Stream, size int) int {
 	if d := slices.Index(c.Sets, nil); d > 0 {
 		return s.Raw[s.Tokens[d-1].Index].Start
 	}

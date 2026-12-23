@@ -14,11 +14,20 @@ import (
 // Prefix is the forest of what l, whose chart c by r is refused, holds before the token it dies at: every reading of the
 // tokens up to there, a block or sub still open included. Those tokens are recognized again as if the file ended there,
 // since the token it dies at is one that nothing it follows expects, and so may keep the statement just before it from
-// completing (`no M; isa(1);`, where isa is an operator until the no is read). The root and the nodes above an open
-// construct are of no rule: each has an Alt for each way to stand there, whose Right is what the construct holds so far
-// and whose Left is the construct it stands in. nil where Build is, or where r cannot recognize.
+// completing (`no M; isa(1);`, where isa is an operator until the no is read). Where the file cannot end after a token
+// (`for my $x`), it is left out too, and so on back to one it can end after, so the statements before it stand. The root
+// and the nodes above an open construct are of no rule: each has an Alt for each way to stand there, whose Right is what
+// the construct holds so far and whose Left is the construct it stands in. nil where Build is, or where r cannot
+// recognize.
 func Prefix(tab *grammar.Tables, r *recognize.Recognizer, c *recognize.Chart, l *lex.Lattice[lex.None]) *Forest {
-	if d := slices.Index(c.Sets, nil); d > 0 {
+	for {
+		d := slices.Index(c.Sets, nil)
+		if d < 0 {
+			f := buildAt(tab, c, l, 0, true)
+			if d = len(l.Nodes) - 1; f == nil || f.Nodes[f.Root].Alt != 0 || d == 0 {
+				return f
+			}
+		}
 		end := slices.IndexFunc(l.Edges, func(e lex.Edge) bool { return e.To >= d })
 		l = &lex.Lattice[lex.None]{Nodes: l.Nodes[:d], Edges: l.Edges[:end]}
 		var err error
@@ -26,7 +35,6 @@ func Prefix(tab *grammar.Tables, r *recognize.Recognizer, c *recognize.Chart, l 
 			return nil
 		}
 	}
-	return buildAt(tab, c, l, 0, true)
 }
 
 // open is the node of what stands before node at where sym may begin, or, where sym is -1, of all that stands there: an

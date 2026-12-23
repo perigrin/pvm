@@ -35,6 +35,7 @@ type File struct {
 	Pos []int32
 	// prefix is what stands before the token the chart refuses the file at (forest.Prefix), nil where Forest is not
 	prefix *forest.Forest
+	died   int // the byte of the decoded text that token starts at
 	src    []byte
 	tab    *grammar.Tables
 }
@@ -91,7 +92,7 @@ func buildAs(tab *grammar.Tables, src []byte, p lex.Path, narrowed bool) *File {
 		out.Refusal = forest.Refusal{Reason: err.Error()}
 	case !c.Accepted():
 		out.Refusal = forest.ChartRefusal(tab, r, c, s, l, len(src), unmapped, narrowed)
-		out.prefix = forest.Prefix(tab, r, c, l)
+		out.prefix, out.died = forest.Prefix(tab, r, c, l), forest.DiedAt(c, s, len(src))
 	default:
 		out.Forest = forest.Build(tab, c, l)
 	}
@@ -453,18 +454,29 @@ func (b *File) statements(f *file, loaded bool) *statements {
 	}
 	if b.Forest == nil {
 		for _, blk := range f.rawBegins() {
-			if !slices.ContainsFunc(st.begins, func(held beginBlock) bool { return held.start == blk.start }) {
+			if !slices.ContainsFunc(st.begins, func(held beginBlock) bool { return held.end == blk.end }) { // `sub BEGIN {` starts at its sub
 				blk.refused = refusedWhy(b.Refusal)
 				st.begins = append(st.begins, blk)
 			}
 		}
-		return st
-	}
-	if loaded {
+	} else if loaded { // no module the chart refuses is read, so its top level is not
 		st.top, st.topSkip = sr.read(fo.Root, false)
 	}
-	st.begins = append(st.begins, f.declarations(pkgs)...)
+	for _, blk := range f.declarations(pkgs) {
+		if b.Forest == nil && !f.follows(blk.end, b.died) {
+			blk.effects, blk.skip = nil, []string{refusedWhy(b.Refusal)}
+		}
+		st.begins = append(st.begins, blk)
+	}
 	return st
+}
+
+// follows is whether a token, or the end of the file, stands between end and the byte the chart dies at. perl acts on a
+// declaration's attributes only once it has read what follows them: on 5.42.0, `class Foo :isa(M) +;` is a syntax error
+// before M is looked for.
+func (f *file) follows(end, died int) bool {
+	i := slices.IndexFunc(f.toks, func(t tok) bool { return t.start >= end })
+	return i < 0 && end <= died || i >= 0 && f.toks[i].start < died
 }
 
 // versionGap says why a load with a version is a gap: perl checks the version by calling the class's VERSION, which a
@@ -1496,6 +1508,9 @@ func interpolationRuns(text string) bool {
 // path, the statements it holds before the byte it dies at are resolved all the same, as perl compiles each before it
 // reads on, and where one turns a feature on or off the path is mapped and read again. Each reading comes after at
 // least one more statement is resolved, so the readings end.
+//
+// shortcut: each reading is of the whole file, so its cost is the square of the statements that turn a feature on or off
+// where a later word reads otherwise; upgrade when the recognizer can resume at the first token a hint changes.
 type compiler struct {
 	s        *session
 	module   string // "" for the file Load reads
