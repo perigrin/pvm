@@ -41,12 +41,13 @@ var (
 // Constrain), and readings-total (perigrin, 2026-12-05, "Add a reported key
 // (Recommended)"), and M1a's scope figures before oracle-wrong, oracle-exact-chart-rdscope (oracle-exact-chart-ownscope's
 // slot until the scope swap made oracle-exact-chart the own scope's figure), oracle-bar-lost and
-// loader-refused-unlisted (M1a design §8: "How the ratchet reports the two scope figures" is the builder's; D4, D6);
+// loader-refused-unlisted (M1a design §8: "How the ratchet reports the two scope figures" is the builder's; D4, D6),
+// and lex-overhead-ondemand, reported with no limit (perigrin, 2026-12-23, "Report only for now (Recommended)");
 // std5k's cold speed ratio is retired (perigrin, 2026-11-14).
 var keys = []string{
 	"tables-drift", "leo-disagree", "ledger-gaps", "rd-accepted-chart-refused", "chart-accepted-both-refused",
 	"lex-unmapped", "tdt-aligned", "tdt-mismatch", "tdt-unseen", "terminals-per-token",
-	"tdt-unseen-unlisted", "tdt-unaligned-unlisted", "lex-overhead", "lex-overhead-std5k", "lex-overhead-aggregate",
+	"tdt-unseen-unlisted", "tdt-unaligned-unlisted", "lex-overhead", "lex-overhead-std5k", "lex-overhead-aggregate", "lex-overhead-ondemand",
 	"speed-ratio-std5k-longlived", "speed-ratio-aggregate-longlived", "speed-ratio-aggregate-perfile",
 	"speed-stage-lex-aggregate-longlived", "speed-stage-recognize-aggregate-longlived", "speed-stage-forest-aggregate-longlived",
 	"speed-stage-resolve-aggregate-longlived", "speed-stage-readings-aggregate-longlived",

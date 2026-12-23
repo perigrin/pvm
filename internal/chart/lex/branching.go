@@ -71,11 +71,7 @@ var onDemand = (*lexer.Cursor).OnDemand
 
 // linearChart is s, whose first unmapped token is at byte unmapped, as a chart: Linear's lattice and one path.
 func linearChart(s *Stream, unmapped int) (*Lattice[None], []lexer.Token, []Path) {
-	p := Path{Stream: s, Edges: make([]int, len(s.Tokens)), Unmapped: unmapped}
-	for k := range p.Edges {
-		p.Edges[k] = k
-	}
-	return Linear(s), s.Raw, []Path{p}
+	return Linear(s), s.Raw, []Path{linearPath(s, unmapped)}
 }
 
 // shifted is a copy of ts n bytes on.
@@ -254,7 +250,7 @@ func (c *Choices) Path(dec map[int]lexer.Reading, hints ...Hint) (Path, []Point)
 		p := linearPath(Map(c.src, shifted(c.plain, c.bom), c.tt, hints...))
 		return p, nil
 	}
-	var toks []lexer.Token
+	toks := make([]lexer.Token, 0, len(c.g.Plain))
 	var pts []Point
 	for n := 0; len(c.g.Nodes[n].Out) > 0; {
 		e := c.edge(n, dec[n])
@@ -264,7 +260,10 @@ func (c *Choices) Path(dec map[int]lexer.Reading, hints ...Hint) (Path, []Point)
 		toks = append(toks, c.g.Edges[e].Toks...)
 		n = c.g.Edges[e].To
 	}
-	return linearPath(Map(c.src, shifted(toks, c.bom), c.tt, hints...)), pts
+	if c.bom != 0 {
+		toks = shifted(toks, c.bom)
+	}
+	return linearPath(Map(c.src, toks, c.tt, hints...)), pts
 }
 
 // Changes reports whether deciding r at point n takes another edge from n than its own step.
@@ -306,8 +305,11 @@ func (c *Choices) diverge(e int) bool {
 
 // linearPath is s, whose first unmapped token is at byte unmapped, as one path: edge k its token k.
 func linearPath(s *Stream, unmapped int) Path {
-	_, _, ps := linearChart(s, unmapped)
-	return ps[0]
+	p := Path{Stream: s, Edges: make([]int, len(s.Tokens)), Unmapped: unmapped}
+	for k := range p.Edges {
+		p.Edges[k] = k
+	}
+	return p
 }
 
 func boolInt(b bool) int {

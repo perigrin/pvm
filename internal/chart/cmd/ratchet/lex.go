@@ -98,6 +98,18 @@ func lexSides(srcs map[string][]byte, tt *grammar.TokenTable, tokenize func([]by
 	return chart, ref
 }
 
+// lexOnDemand is the lexing forest.Parse runs on a file: lex.LexChoices, then its path with nothing decided, on which
+// the fix-up starts. Where a decision changes the path, Parse takes another, which this leaves out. Tests record its calls.
+var lexOnDemand = func(src []byte, tt *grammar.TokenTable, hints ...lex.Hint) *lex.Stream {
+	p, _ := lex.LexChoices(src, false, tt).Path(nil, hints...)
+	return p.Stream
+}
+
+// onDemandSide is lexOnDemand as lex-overhead-ondemand's chart side over srcs.
+func onDemandSide(srcs map[string][]byte, tt *grammar.TokenTable) Side {
+	return func() Runner { return func(p string) { lexOnDemand(srcs[p], tt) } }
+}
+
 // aggregateFiles is the aggregate of the superset population over files, the
 // one set that lex-overhead-aggregate and the speed ratios all time.
 func aggregateFiles(p Protocol, rd Side, files []File, in verdictInputs) ([]string, error) {
@@ -185,14 +197,15 @@ func lexUnmapped(tt *grammar.TokenTable, files []File, srcs map[string][]byte) [
 var measureProtocol = productionProtocol
 
 // measureLex adds lex-unmapped over files, lex-overhead over the LSP buffers,
-// lex-overhead-std5k, lex-overhead-aggregate, the speed keys (measureSpeed) and the stage and GC-share keys (chartStages) to measured.
+// lex-overhead-std5k, lex-overhead-aggregate, lex-overhead-ondemand, the speed keys (measureSpeed) and the stage and GC-share keys (chartStages) to measured.
 // It returns lex-unmapped's files as "<path> <byte>" pairs.
 func measureLex(tab *grammar.Tables, files []File, in verdictInputs, srcs map[string][]byte, measured map[string]string) ([]string, error) {
 	tt := tab.Tokens
 	unmapped := lexUnmapped(tt, files, srcs)
 	measured["lex-unmapped"] = strconv.Itoa(len(unmapped))
 
-	p := measureProtocol(lexSides(srcs, tt, lex.Tokenize))
+	plain, tokenize := lexSides(srcs, tt, lex.Tokenize)
+	p := measureProtocol(plain, tokenize)
 	rd := rdRunner(srcs)
 	agg, err := aggregateFiles(p, rd, files, in)
 	if err != nil {
@@ -201,6 +214,8 @@ func measureLex(tab *grammar.Tables, files []File, in verdictInputs, srcs map[st
 	if err := lexOverheadKeys(p, agg, measured); err != nil {
 		return nil, err
 	}
+	onDemand := measureProtocol(onDemandSide(srcs, tt), tokenize)
+	measured["lex-overhead-ondemand"] = fmt.Sprintf("%.3f", onDemand.Ratio("lex-overhead-ondemand", agg, false))
 	p.Chart, p.Ref = pipelineSide(tab, files, in, srcs), rd
 	tokens := 0 // the allocation keys' denominator
 	for _, f := range agg {

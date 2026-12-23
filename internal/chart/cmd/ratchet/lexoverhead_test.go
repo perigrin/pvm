@@ -189,6 +189,13 @@ func TestLexOverheadExcludesPipeline(t *testing.T) {
 		return Protocol{Chart: charged(chart), Ref: charged(ref), Now: func() time.Duration { return now }, GC: runtime.GC,
 			Stderr: io.Discard, LoadPath: loadFile(t, "0.00 0.00 0.00 1/1 1"), LoadLimit: 4}
 	}
+	lexed := 0
+	oldOnDemand := lexOnDemand
+	t.Cleanup(func() { lexOnDemand = oldOnDemand })
+	lexOnDemand = func(src []byte, tt *grammar.TokenTable, hints ...lex.Hint) *lex.Stream {
+		lexed++
+		return oldOnDemand(src, tt, hints...)
+	}
 	srcs := map[string][]byte{std5k: []byte("$x = 1;"), edit5k: []byte("$y;")}
 	files := []File{{std5k, "std5k"}, {edit5k, "edit5k"}}
 	for i := range 10 { // ten more, so none is above 10% of recursive descent's time
@@ -205,8 +212,12 @@ func TestLexOverheadExcludesPipeline(t *testing.T) {
 	if _, err := measureLex(committedTables(t), files, in, srcs, m); err != nil {
 		t.Fatal(err)
 	}
+	// 10 aggregate files a pass: lex-overhead-ondemand's and the lex stage's passes, and at least one to prepare the stages.
+	if want := 10 * (2*measurements*(warmupPairs+timedPairs) + 1); lexed < want {
+		t.Errorf("lexOnDemand ran %d times, want at least %d: lex-overhead-ondemand and the lex stage both time it", lexed, want)
+	}
 	for k, want := range map[string]string{
-		"lex-overhead": "1.000", "lex-overhead-std5k": "1.000", "lex-overhead-aggregate": "1.000",
+		"lex-overhead": "1.000", "lex-overhead-std5k": "1.000", "lex-overhead-aggregate": "1.000", "lex-overhead-ondemand": "1.000",
 		"speed-ratio-std5k-longlived": "1.5000", "speed-ratio-aggregate-longlived": "1.5000", "speed-ratio-aggregate-perfile": "1.5000",
 	} {
 		if m[k] != want {
