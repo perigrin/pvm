@@ -21,6 +21,7 @@ var featureModules = map[string]string{
 	"SayIsaOff.pm":  "package SayIsaOff;\nsub import { require feature; feature->unimport('say', 'isa') }\n1;\n",
 	"All.pm":        "package All;\nsub import { require feature; feature->import(':all') }\nsub unimport { require feature; feature->unimport(':all') }\n1;\n",
 	"Con.pm":        "package Con;\nuse Exporter 'import';\nour @EXPORT = qw(FOO);\nsub FOO () { 3 }\n1;\n",
+	"Hd.pm":         "package Hd;\nuse Exporter 'import';\nour @EXPORT = qw(hd);\nsub hd { 1 }\n1;\n",
 	"Base.pm":       "package Base;\nuse feature 'class';\nno warnings;\nclass Base;\nsub main::two ($$) { 1 }\nsub main::lst { 1 }\n1;\n",
 	"ClassTwice.pm": "package ClassTwice;\nuse feature 'class';\nno warnings;\nuse On_isa;\nclass ClassTwice::In :isa(Base) { }\nno On_isa;\nsub g { isa(1) }\n1;\n",
 	"ClassOnce.pm":  "package ClassOnce;\nuse feature 'class';\nno warnings;\nuse On_isa;\nclass ClassOnce::In :isa(Base) { }\nno On_isa;\nsub g { 1 }\n1;\n",
@@ -229,6 +230,30 @@ func TestFeatureKnownAtGatedConstruct(t *testing.T) {
 				t.Errorf("%q: unread %s, want %s", p[1], got, want)
 			}
 		}
+	})
+	t.Run("a point decided before the feature it reads under is off", func(t *testing.T) {
+		// the / after hd is decided while isa(1) is still refused, by the package in force there: P's hd is a list
+		// operator, so a pattern follows it, and main's is none, so it divides
+		const term, div = `my @z = (hd / 25; # /, 1); `, `my $z = hd / 25; my $q = 1 / 2; `
+		const off = `no On_isa; isa(1); `
+		settledVerdicts(t, dir, map[string]bool{
+			`use On_isa; package P; use Hd; ` + term + off:                                     true,
+			`use On_isa; package P; use Hd; ` + div + off:                                      false,
+			`use On_isa; package P { use Hd; ` + term + `} ` + off:                             true,
+			`use On_isa; package P { use Hd; ` + term + off + `}`:                              true,
+			`use On_isa; package P { use Hd; ` + div + off + `}`:                               false,
+			`use On_isa; package P 1.2 { sub f { use Hd; ` + term + off + `} }`:                true,
+			`use On_isa; package P { { package Q; use Hd; ` + term + off + `} }`:               true,
+			`use On_isa; package P { { package Q; use Hd; } ` + div + off + `}`:                true,
+			`use On_isa; package P { use Hd; } ` + div + off:                                   true,
+			`use On_isa; package P; { package Q; use Hd; } ` + div + off:                       true,
+			`use feature "class"; use On_isa; class P { use Hd; ` + term + off + `}`:           true,
+			`use feature "class"; use On_isa; class P { use Hd; ` + div + off + `}`:            false,
+			`use feature "class"; use On_isa; class P; use Hd; ` + term + off:                  true,
+			`use On_isa; package P { use Hd; } package R { ` + div + off + `}`:                 true,
+			`use On_isa; package P { use Hd; my %h = (a => sub { ` + term + off + `}); }`:      true,
+			`use On_isa; package P { use Hd; if (1) { for my $x (1) { ` + term + off + `} } }`: true,
+		})
 	})
 	t.Run("a module's own body", func(t *testing.T) {
 		// a module that uses a feature its own use turned on is read, so what it exports is declared

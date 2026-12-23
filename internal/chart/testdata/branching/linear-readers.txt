@@ -50,7 +50,8 @@ forest/facts.go:subjectFacts.sortHedge	unreachable: reads the forest, stream or 
 forest/facts.go:subjectFacts.text	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
 forest/facts.go:subjectFacts.walk	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
 forest/facts.go:subjectSites	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
-forest/fixup.go:fixupResolver	forest:TestFixupNoForestPackageKnownLimit
+forest/fixup.go:fixupResolver	forest:TestFixupNoForestPackage
+forest/fixup.go:partFrom	forest:TestFixupNoForestPackage
 forest/fixup.go:parseDecided	unreachable: parses the one path the fix-up decided, lexed once on demand (lex.LexChoices) and mapped as one linear stream (forest:TestFixupDecidedPointKeepsOneBranch); it is passed no lattice
 forest/fixup.go:wordToken	forest:TestFixupNestedPoints
 forest/forest.go:ChartRefusal	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice

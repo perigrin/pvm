@@ -339,6 +339,21 @@ func (r *resolver) declarations(f *Forest) {
 	var pkgs []region
 	for _, nd := range f.Nodes[1:] {
 		from, to, s := int(nd.From), int(nd.To), int(nd.Sym)
+		if s < 0 && nd.Rule >= 0 { // a rule's first symbols: Prefix's of a block still open, which runs to its brace
+			if lhs := r.tab.Rules[nd.Rule].LHS; lhs == r.g.pkgBlock || lhs == r.g.classBlock {
+				brace := from
+				for brace < to && !r.is(brace, "{") {
+					brace++
+				}
+				if brace == to {
+					continue
+				}
+				s, to = lhs, r.n
+				if m := r.match[brace]; m >= 0 {
+					to = m + 1
+				}
+			}
+		}
 		class := false
 		if s == r.g.classStmt || s == r.g.classBlock {
 			fs := r.features(from)
