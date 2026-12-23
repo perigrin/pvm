@@ -331,8 +331,9 @@ func TestPrecedenceRefereeAllSentencesAgree(t *testing.T) {
 }
 
 // TestRefereeSingletonSetIdsOutsideCommittedTables: narrowing every kept sentence's lattice to its own terminals
-// gives the 19 singleton sets the committed tables lack ids past recognize.NarrowedBase, and the tables still hold
-// their 1878 sets, each as it was.
+// gives the 17 singleton sets the committed tables lack ids past recognize.NarrowedBase, and the tables still hold
+// their 1880 sets (1878 until a + or - after a scalar came to read by PL_expect), each as it was. That change gave
+// {PERLY_MINUS} and {PERLY_PLUS} committed ids, so they left the 19 singletons outside.
 func TestRefereeSingletonSetIdsOutsideCommittedTables(t *testing.T) {
 	r := committedReferee(t)
 	sentences, err := readSentences(precedenceDir)
@@ -356,11 +357,11 @@ func TestRefereeSingletonSetIdsOutsideCommittedTables(t *testing.T) {
 		}
 	}
 	t.Logf("singleton sets outside the committed tables: %d", len(outside))
-	if len(outside) != 19 {
-		t.Errorf("%d singleton sets outside the committed tables, want 19", len(outside))
+	if len(outside) != 17 {
+		t.Errorf("%d singleton sets outside the committed tables, want 17", len(outside))
 	}
-	if len(r.tab.TerminalSets) != 1878 || !slices.EqualFunc(r.tab.TerminalSets, before, slices.Equal) {
-		t.Errorf("the committed tables hold %d sets after narrowing, or one changed; want the 1878 as they were", len(r.tab.TerminalSets))
+	if len(r.tab.TerminalSets) != 1880 || !slices.EqualFunc(r.tab.TerminalSets, before, slices.Equal) {
+		t.Errorf("the committed tables hold %d sets after narrowing, or one changed; want the 1880 as they were", len(r.tab.TerminalSets))
 	}
 }
 

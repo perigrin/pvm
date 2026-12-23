@@ -31,6 +31,10 @@ import (
 // Word and LSTOP "say" when a known-off say came to read as a plain word, as perl 5.42.0 does, its handle mark dropped.
 // Every one moved, and other claims were drawn, when each feature came to be on or off at every token (01a29ff4): the
 // hash no longer holds a Maybe, isa and say take one reading, and the maybe words' claims left the list.
+// "committed" moved again when a + or - after a scalar came to read by PL_expect, as toke.c does: ADDOP alone after an
+// unmarked scalar, the unary terminal alone after a marked one right after a handle taker's word. A plain say keeps its
+// handle mark since. The METHCALL0 key over a marked scalar became seen then and left the ledger, which moved the
+// every-16th draw on by one: METHCALL0 "all" is drawn in "when"'s place.
 var mapHashes = map[string]string{
 	"ASSIGNOP Word \"x=\"":            "8acbd995361d4a96",
 	"ATTRLIST Word":                   "22662b9fc113e453",
@@ -89,12 +93,12 @@ var mapHashes = map[string]string{
 	"METHCALL Word \"x\"":             "d8da22e4e51bd2b4",
 	"METHCALL0 Word \"INIT\"":         "d8da22e4e51bd2b4",
 	"METHCALL0 Word \"__SUB__\"":      "d8da22e4e51bd2b4",
+	"METHCALL0 Word \"all\"":          "d8da22e4e51bd2b4",
 	"METHCALL0 Word \"class\"":        "d8da22e4e51bd2b4",
 	"METHCALL0 Word \"field\"":        "d8da22e4e51bd2b4",
 	"METHCALL0 Word \"m\"":            "d8da22e4e51bd2b4",
 	"METHCALL0 Word \"qq\"":           "d8da22e4e51bd2b4",
 	"METHCALL0 Word \"try\"":          "d8da22e4e51bd2b4",
-	"METHCALL0 Word \"when\"":         "d8da22e4e51bd2b4",
 	"METHCALL0 Word \"x\"":            "d8da22e4e51bd2b4",
 	"MULOP Word \"x\"":                "45a7d353f9f85791",
 	"NOAMP Word \"q\"":                "d8da22e4e51bd2b4",
@@ -109,7 +113,7 @@ var mapHashes = map[string]string{
 	"UNIOP Word \"quotemeta\"":        "d8da22e4e51bd2b4",
 	"UNIOP Word \"readdir\"":          "7b2f9d979185301c",
 	"UNIOP Word \"sqrt\"":             "d8da22e4e51bd2b4",
-	"committed":                       "f5d8f3148b24fcb8",
+	"committed":                       "94871e143f92539e",
 }
 
 // mapHash hashes everything Map returns for each file in order: the int, and each token's index, set, kind and offsets,
