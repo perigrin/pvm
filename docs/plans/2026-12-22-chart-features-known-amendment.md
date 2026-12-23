@@ -1,10 +1,10 @@
 # Consumer-API amendment: every feature is known before a gated word is read
 
-**Status:** proposed, 2026-12-22.
+**Status:** accepted, 2026-12-23, by perigrin directly ("Accept it (Recommended)", offered beside a crochet:assess run), on `8e1d9690`. Before acceptance: proposed, 2026-12-22.
 
 **Amends:** `2026-12-13-chart-consumer-api-design.md`, accepted at `d261df6d`. The sentences of §5.2a, §5.3, §8 and §9 listed in §4 below change; nothing else does. `2026-12-14-chart-compile-time-state-amendment.md` and `2026-12-21-chart-m1a-fixup-compile-order-amendment.md` stand as they are.
 
-**Rulings.** perigrin's, recorded in `docs/assessments/chart-precedence-v2/rulings.md` (perigrin/pvm#851 adds the three of 2026-12-22):
+**Rulings.** perigrin's, recorded in `docs/assessments/chart-precedence-v2/rulings.md`:
 - 2026-12-22, on issue 01a29c69-c161: "Nothing should be maybe on, we should know what pragmas are in effect by the time we see a say or any other gated construct".
 - 2026-12-22, on this issue, 01a29ff4, on signatures a module turns on: "Allow a lexer hook (Recommended)".
 - 2026-12-22, on this issue, on keywords a compiled plugin adds: "Refuse now this should be signaled via a TypeLibrary or something".
