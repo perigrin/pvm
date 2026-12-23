@@ -24,28 +24,24 @@ type Scope struct {
 	// switching them off, each from its Pos to the end of the scope enclosing it (scopeEnds), as perl's %^H is (K12).
 	LibraryOperators []LibraryOperator
 	// Loaded is what the loader read beyond the imports, by which resolve settles what the file's tokens leave open;
-	// nil where no loader gave the scope (RD's, or none), and there every maybe feature, every qualified name nothing
-	// imports and every sub's name keep all their readings.
+	// nil where no loader gave the scope (RD's, or none), and there every qualified name nothing imports and every sub's
+	// name keep all their readings.
 	Loaded *Loaded
+	// Hints are the feature calls the loader read behind the file's use statements and BEGIN blocks, in Pos order, which
+	// lex.Map applies as it classes the tokens: a stream resolved under a scope is mapped with its hints.
+	Hints []Hint
 }
 
 // Loaded is a loader's scope's own facts. Imports then holds every sub the loader records, each in its package from
 // its Pos: the exports, and every sub a loaded module defines in any package (load.Result.Defined).
 type Loaded struct {
-	// Hints are the feature calls the file's use statements and BEGIN blocks make on its compiling scope, which the
-	// lexer cannot read, each from its Pos to the end of the scope enclosing it.
-	Hints []Hint
 	// Opened is the byte from which every package is open, the end of the file's statement that led to the first load
 	// of a module from its .tpm, a qualified name read after it that nothing records a gap there; 0 for none.
 	Opened int
 }
 
-// Hint is feature->import(Features...) (On) or feature->unimport(Features...) in force from byte Pos.
-type Hint struct {
-	On       bool
-	Features []string
-	Pos      int
-}
+// Hint is a feature call in force from a byte.
+type Hint = lex.Hint
 
 // Gap is a loader gap resolve gives: a qualified Name read from an open package that nothing records, at byte Pos.
 type Gap struct {
@@ -242,10 +238,6 @@ type resolver struct {
 	dead        map[[2]int]bool  // (token, terminal) readings resolve drops
 	// named is the tokens toke.c forces to a name, a method's class or a glob's, which are no scope-decided words
 	named []bool
-	// local is set while word decides a feature-gated keyword whose feature may be on, which leaves its neighbours alone
-	local bool
-	// fs is the features in force at each token, every maybe settled where the scope is the loader's (settle)
-	fs []lex.Features
 	// gaps are the loader gaps lookup gives, each once
 	gaps map[Gap]bool
 }
@@ -265,7 +257,7 @@ func resolve(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Sc
 		set := tab.TerminalSets[t.TerminalSet]
 		r.attrArg(k, set)
 		r.subName(k, set)
-		if !r.named[k] && !r.s.Raw[t.Index].AttrName && !r.maybeWord(k, set) && !r.feature(k, set) && slices.Contains(set, r.g.noamp) {
+		if !r.named[k] && !r.s.Raw[t.Index].AttrName && !r.feature(k, set) && slices.Contains(set, r.g.noamp) {
 			r.word(k)
 		}
 	}
@@ -299,49 +291,13 @@ func newResolver(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scop
 		}
 	}
 	r.braces()
-	r.settle()
 	r.declarations(f)
 	return r
 }
 
-// settle sets fs, the features in force at each token: the lexer's, unless the scope is the loader's, and then with
-// every maybe settled by the loader's hint calls: a maybe
-// feature keeps the value it had before the import or BEGIN block that made it maybe, changed by each hint call made
-// from a Pos at or before the token in a scope still open there, as perl's $^H and %^H are; a feature the lexer reads
-// is the lexer's. What no hint call names is taken as absent, its gap at the use.
-func (r *resolver) settle() {
-	r.fs = make([]lex.Features, r.n)
-	if r.scope.Loaded == nil {
-		for k := range r.n {
-			r.fs[k] = r.s.FeaturesAt(k)
-		}
-		return
-	}
-	hints := slices.SortedStableFunc(slices.Values(r.scope.Loaded.Hints), func(a, b Hint) int { return a.Pos - b.Pos })
-	cur, h := r.s.FeaturesAt(0).On, 0
-	var open []lex.Feature // the features in force at each { still open, which its } restores
-	for k := range r.n {
-		for at := r.byte(k); h < len(hints) && hints[h].Pos <= at; h++ {
-			cur = lex.Features{On: cur}.Call(hints[h].On, hints[h].Features).On
-		}
-		switch t := r.s.Raw[r.s.Tokens[k].Index]; {
-		case t.Kind == lexer.Operator && r.is(k, "{"):
-			open = append(open, cur)
-		case t.Kind == lexer.CloseBracket && r.is(k, "}") && len(open) > 0:
-			cur, open = open[len(open)-1], open[:len(open)-1]
-		}
-		fs := r.s.FeaturesAt(k)
-		cur = cur&fs.Maybe | fs.On
-		// signatures stays the lexer's maybe: where it is, the lexer has already read a sub's parens as one
-		// PROTOTYPE token, which no settled reading can split (the branching lattice's to give both segmentations)
-		sig := fs.Maybe & lex.FeatureSignatures
-		r.fs[k] = lex.Features{On: cur&^sig | fs.On&sig, Maybe: sig}
-	}
-}
-
-// features is the features in force at token k: settled where the scope is the loader's, else the lexer's.
+// features is the features in force at token k, under the hints the stream was mapped with.
 func (r *resolver) features(k int) lex.Features {
-	return r.fs[k]
+	return r.s.FeaturesAt(k)
 }
 
 // braces matches the file's braces.
@@ -386,7 +342,7 @@ func (r *resolver) declarations(f *Forest) {
 		class := false
 		if s == r.g.classStmt || s == r.g.classBlock {
 			fs := r.features(from)
-			class = (fs.On|fs.Maybe)&lex.FeatureClass != 0
+			class = fs.On&lex.FeatureClass != 0
 		}
 		if !class && s != r.g.pkgStmt && s != r.g.pkgBlock {
 			continue
@@ -585,9 +541,7 @@ func latest(ds []sub, k int) (sub, bool) {
 // whether it is a feature-gated keyword with its feature on: a keyword then, which no scope decides. Such a keyword
 // keeps its own readings only with its feature on and a plain word's only with it off (keywords.c, yyl_just_a_word);
 // field, method and ADJUST with it on keep none outside a class (croak_kw_unless_class); and sub keeps its signature
-// readings only with the signatures feature on, its prototype's only with it off (yyl_sub's is_sigsub). Where an
-// import or a BEGIN block may have turned the feature on (lex.Features.Maybe), a keyword keeps what either gives it,
-// and sub both its readings.
+// readings only with the signatures feature on, its prototype's only with it off (yyl_sub's is_sigsub).
 func (r *resolver) feature(k int, set []int) bool {
 	g := r.g
 	has := func(of []bool) bool { return slices.ContainsFunc(set, func(x int) bool { return of[x] }) }
@@ -599,22 +553,24 @@ func (r *resolver) feature(k int, set []int) bool {
 	keyword, w := false, r.text(k)
 	fs := r.features(k)
 	switch f, ok := featureOf[w]; {
-	case sig && fs.Maybe&lex.FeatureSignatures != 0:
-		return false
 	case sig:
+		// shortcut: internal/lexer reads a sub's parentheses as a prototype or a signature by the file's own `use VERSION`
+		// and feature names, for the whole file, so where a module's hint or a block's end says otherwise the reading that
+		// fits its token stands, but for a prototype no signature spells; upgrade when the lexer can be told of signatures
+		// at a byte.
 		on := fs.On&lex.FeatureSignatures != 0
+		p := k + 1
+		if r.isWord(p) {
+			p++
+		}
+		if p < r.n && r.s.Raw[r.s.Tokens[p].Index].Kind == lexer.Prototype {
+			on = on && prototypeOnly(r.text(p))
+		} else if r.is(p, "(") {
+			on = true
+		}
 		drop = func(x int) bool { return on && g.plainSub[x] || !on && g.sig[x] }
 	case !ok:
 		return false
-	case fs.Maybe&f != 0:
-		// both: its keyword readings stand, and a plain word's are decided as any word's, at its own token only,
-		// since what toke.c would expect after the word is no constraint on the keyword's reading
-		if slices.Contains(set, g.noamp) {
-			r.local = true
-			r.word(k)
-			r.local = false
-		}
-		return true
 	case fs.On&f == 0:
 		drop = func(x int) bool { return g.keyword[x] }
 	case !slices.Contains(set, g.noamp) && (!slices.Contains(set, g.privateref) || slices.Contains(set, g.bareword)):
@@ -634,30 +590,11 @@ func (r *resolver) feature(k int, set []int) bool {
 	return keyword
 }
 
-// maybeWord settles isa or say at token k where the lexer gave it both readings, its feature maybe, and the loader's
-// scope has settled that feature, where scope decides the word (its token admits NOAMP): the plain word's readings
-// are dropped with the feature on, and the keyword's with it off, after which word decides it as any word, and it
-// reports whether the keyword stands. say keeps its keyword's either way: internal/lexer marks the scalar after it as a
-// filehandle (TermFollows), one mark both readings share, which only a say the lexer reads as known off drops
-// (TestResolveSettledOffSayKeepsKeywordKnownLimit pins it).
-func (r *resolver) maybeWord(k int, set []int) bool {
-	var f lex.Feature
-	switch r.text(k) {
-	case "isa":
-		f = lex.FeatureIsa
-	case "say":
-		f = lex.FeatureSay
-	}
-	if r.scope.Loaded == nil || f == 0 || r.s.FeaturesAt(k).Maybe&f == 0 || !slices.Contains(set, r.g.noamp) {
-		return false
-	}
-	keyword := f == lex.FeatureSay || r.fs[k].On&f != 0
-	for _, x := range set {
-		if r.g.decided[x] == keyword {
-			r.dead[[2]int{k, x}] = true
-		}
-	}
-	return keyword
+// prototypeOnly is whether a Prototype token's text is one no signature spells: all prototype characters, and more than
+// one sigil (perl 5.42.0 refuses each of (&), ($$), (;$), (_) and (\@) under signatures, and takes () and ($)).
+func prototypeOnly(text string) bool {
+	p := strings.Trim(text, "() \t\r\n")
+	return strings.Trim(p, "$@%&*+;\\_[] \t\r\n") == "" && !slices.Contains([]string{"", "$", "@", "%"}, p)
 }
 
 // subName keeps one of BAREWORD and PRIVATEREF for a sub's name at token k, as perl reads it: toke.c gives PRIVATEREF
@@ -758,11 +695,9 @@ func (r *resolver) word(k int) {
 		fallthrough // intuit_method takes a declared sub for a method where the word after it names a package
 	case st == undeclared && cls == isClass:
 		keep = []int{g.methcall0, g.methcall} // a method: its class is forced, and the token after that is a term's
-		if !r.local {
-			r.named[k+1] = true
-			r.drop(k+1, []int{g.bareword})
-			r.xterm(k + 2)
-		}
+		r.named[k+1] = true
+		r.drop(k+1, []int{g.bareword})
+		r.xterm(k + 2)
 	case st == declared:
 		keep = r.called(k, d.proto)
 		if cls == isClass || cls == maybeClass {
@@ -851,7 +786,7 @@ func (r *resolver) fileSlot(k int) bool {
 // xterm marks token p as lexed with PL_expect at XTERM: where it can begin a
 // term, toke.c reads it as one, so its other readings are dropped.
 func (r *resolver) xterm(p int) {
-	if p <= 0 || p >= r.n || r.local {
+	if p <= 0 || p >= r.n {
 		return
 	}
 	set := r.tab.TerminalSets[r.s.Tokens[p].TerminalSet]

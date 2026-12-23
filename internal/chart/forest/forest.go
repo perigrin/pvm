@@ -138,11 +138,12 @@ func decodeInput(src []byte, scope Scope) (dec []byte, pos []int32, sc Scope, re
 	for k := range sc.LibraryOperators {
 		sc.LibraryOperators[k].Pos = lex.Forward(pos, sc.LibraryOperators[k].Pos)
 	}
+	sc.Hints = slices.Clone(scope.Hints)
+	for k := range sc.Hints {
+		sc.Hints[k].Pos = lex.Forward(pos, sc.Hints[k].Pos)
+	}
 	if l := scope.Loaded; l != nil {
-		sc.Loaded = &Loaded{Hints: slices.Clone(l.Hints)}
-		for k := range sc.Loaded.Hints {
-			sc.Loaded.Hints[k].Pos = lex.Forward(pos, sc.Loaded.Hints[k].Pos)
-		}
+		sc.Loaded = &Loaded{}
 		if l.Opened > 0 {
 			sc.Loaded.Opened = lex.Forward(pos, l.Opened)
 		}
@@ -249,7 +250,7 @@ func builtStreamAs(tab *grammar.Tables, r *recognize.Recognizer, src []byte, sco
 	if decoded {
 		lexFile = lex.LexDecoded
 	}
-	s, unmapped := lexFile(src, tab.Tokens)
+	s, unmapped := lexFile(src, tab.Tokens, scope.Hints...)
 	f, ref := builtFrom(tab, r, s, unmapped, src, scope)
 	return f, s, ref
 }

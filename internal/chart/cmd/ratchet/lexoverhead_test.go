@@ -174,7 +174,7 @@ func TestLexOverheadExcludesPipeline(t *testing.T) {
 	mapped := false
 	oldMap := lexMap
 	t.Cleanup(func() { lexMap = oldMap })
-	lexMap = func(src []byte, raw []lexer.Token, tt *grammar.TokenTable) (*lex.Stream, int) {
+	lexMap = func(src []byte, raw []lexer.Token, tt *grammar.TokenTable, _ ...lex.Hint) (*lex.Stream, int) {
 		mapped = true
 		return oldMap(src, raw, tt)
 	}

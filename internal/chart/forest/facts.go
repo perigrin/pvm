@@ -545,7 +545,7 @@ func (sf *subjectFacts) hashSite(n int32, a Alt) (unsure, ok bool) {
 }
 
 // named is whether the named hash at token k builds an rv2hv: none for a lexical, one for a package hash (our's
-// alias included, whose declaration is rv2hv vK/OURINTR), unsure where a feature that may be off declares it.
+// alias included, whose declaration is rv2hv vK/OURINTR), unsure where the file names export_lexically (hashScopes.at).
 func (sf *subjectFacts) named(k int) (unsure, ok bool) {
 	switch sf.hashes.at(sf.text(k), k) {
 	case hashLexical:
@@ -588,8 +588,8 @@ func (sf *subjectFacts) elementSite(a Alt) (unsure, ok bool) {
 	return maybe, true
 }
 
-// through is whether element level a reads a hash through a reference or a package hash, and maybe where a feature
-// that may be off declares its name.
+// through is whether element level a reads a hash through a reference or a package hash, and maybe where
+// its name's hash is unsure (named).
 func (sf *subjectFacts) through(a Alt) (yes, maybe bool) {
 	sh := sf.g.level[a.Rule]
 	if !sh.brace {
@@ -1191,8 +1191,8 @@ func intersect(x, y []int) []int {
 	return out
 }
 
-// What a hash name is at a token: a package hash (the default, and our's alias of one), a lexical, or one a feature
-// that may be off declares.
+// What a hash name is at a token: a package hash (the default, and our's alias of one), a lexical, or one an
+// export_lexically call may have made lexical.
 const (
 	hashPackage = iota
 	hashLexical
@@ -1237,13 +1237,7 @@ func (h *hashScopes) at(text string, k int) int {
 func (r *resolver) hashScopes() *hashScopes {
 	h := &hashScopes{decls: map[string][]hashDecl{}, declared: map[int]int{}, exports: strings.Contains(string(r.src), "export_lexically")}
 	feature := func(k int, f lex.Feature) (int, bool) {
-		switch fs := r.features(k); {
-		case fs.On&f != 0:
-			return hashLexical, true
-		case fs.Maybe&f != 0:
-			return hashUnknown, true
-		}
-		return 0, false
+		return hashLexical, r.features(k).On&f != 0
 	}
 	for k := range r.n {
 		var kind int

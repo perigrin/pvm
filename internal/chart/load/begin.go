@@ -1485,6 +1485,10 @@ type compiler struct {
 	uses    []use
 	begins  []beginBlock
 	skipped []skippedAt
+	// refused is the path's build under the hints so far where the chart refuses it and b, its build before the last of
+	// them, stands; nil where b is the path's
+	refused   *File
+	refusedAt int // the byte of src refused dies at
 	// decisions are the fix-up's, in byte order
 	decisions []forest.Decision
 }
@@ -1508,7 +1512,16 @@ func (s *session) compile(tab *grammar.Tables, src []byte, pos []int32, narrowed
 		c.read(p)
 	}
 	c.resolve(math.MaxInt)
+	c.settle()
 	return c
+}
+
+// settle takes the refused build, if one is kept: the statements before the byte it dies at are resolved, and perl
+// compiles none after it.
+func (c *compiler) settle() {
+	if b := c.refused; b != nil {
+		c.take(b)
+	}
 }
 
 // at is the fix-up's question at a point at byte at of path p: every statement ending at or before it resolved, from
@@ -1526,19 +1539,32 @@ func (c *compiler) at(at int, p lex.Path, _ *forest.Forest) forest.Scope {
 
 // read reads p, parsed as the file's is, where it is not the path read already.
 func (c *compiler) read(p lex.Path) {
-	if c.b != nil && c.b.Stream == p.Stream {
+	if c.b != nil && c.refused == nil && c.b.Stream == p.Stream {
 		return
 	}
+	if c.b != nil && slices.Equal(c.b.Stream.Raw, p.Stream.Raw) && slices.Equal(c.b.Stream.Tokens, p.Stream.Tokens) {
+		b := *c.b // the same tokens under other features: the forest and its statements stand
+		b.Stream = p.Stream
+		c.b, c.refused = &b, nil
+		return
+	}
+	b, _ := c.build(p)
+	c.take(b)
+}
+
+// build is p's build, and the byte of src the chart dies at where it refuses it.
+func (c *compiler) build(p lex.Path) (*File, int) {
 	b := buildAs(c.tab, c.src, p, c.narrowed)
+	at := b.Refusal.Byte
 	if c.module == "" {
 		b.Pos, b.Refusal = c.pos, b.Refusal.Mapped(c.pos) // the file Load reads reports the file's bytes, as Build's does
 	}
-	c.take(b)
+	return b, at
 }
 
 // take reads b, a path's build: its scan and statements, and those of them still to resolve, ending after done.
 func (c *compiler) take(b *File) {
-	c.b = b
+	c.b, c.refused = b, nil
 	c.f = scanAs(c.src, b.Stream.Raw, c.pos != nil)
 	c.f.pos = c.pos
 	if c.module != "" {
@@ -1564,18 +1590,53 @@ func (c *compiler) take(b *File) {
 func (c *compiler) resolve(limit int) {
 	for c.s.res.Error == nil {
 		u := len(c.uses) > 0 && (len(c.begins) == 0 || c.uses[0].end < c.begins[0].end)
+		if c.refused != nil && (u && c.uses[0].end > c.refusedAt || !u && len(c.begins) > 0 && c.begins[0].end > c.refusedAt) {
+			c.settle()
+			continue
+		}
 		switch {
 		case u && c.uses[0].end <= limit:
-			c.use(c.uses[0])
-			c.uses = c.uses[1:]
+			x, n := c.uses[0], len(featureHints(c.sc.hints))
+			c.uses, c.done = c.uses[1:], max(c.done, x.end)
+			c.use(x)
+			c.remap(n)
 		case !u && len(c.begins) > 0 && c.begins[0].end <= limit:
-			c.begin(c.begins[0])
-			c.begins = c.begins[1:]
+			x, n := c.begins[0], len(featureHints(c.sc.hints))
+			c.begins, c.done = c.begins[1:], max(c.done, x.end)
+			c.begin(x)
+			c.remap(n)
 		default:
 			c.done = max(c.done, limit)
 			return
 		}
 	}
+}
+
+// remap maps the path again where resolving a statement has added to the n hints before it, and re-reads it where a
+// token's terminals change: only isa and say are classed by a feature, so most hints re-read nothing. Where the chart
+// refuses the path under them, the statements read before stand up to the byte it dies at, since perl compiles each, and
+// one may turn the feature off again (on 5.42.0, `use M; no M; isa(1);` compiles where M turns isa on and off).
+//
+// shortcut: a file refused from its first parse, before any of its statements is read, has none to read, so one that
+// would turn a feature on or off is a gap though perl compiles it: `use M; class Foo; my Foo $x;` where M turns class
+// on, and isa(1) after a BEGIN block that ends the file's own `use feature "isa"`; upgrade when the chart gives the
+// statements before the byte it dies at.
+func (c *compiler) remap(n int) {
+	hs := featureHints(c.sc.hints)
+	if len(hs) == n {
+		return
+	}
+	s, unmapped := lex.Map(c.src, c.b.Stream.Raw, c.tab.Tokens, hs...)
+	p := lex.Path{Stream: s, Unmapped: unmapped}
+	if c.st != nil && !slices.Equal(c.b.Stream.Tokens, s.Tokens) {
+		if b, at := c.build(p); b.Forest == nil {
+			c.refused, c.refusedAt = b, at
+		} else {
+			c.take(b)
+		}
+		return
+	}
+	c.read(p)
 }
 
 // use resolves one use statement; where the chart refuses the path, it is unread at its end.

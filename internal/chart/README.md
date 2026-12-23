@@ -436,8 +436,9 @@ The shared packed forest and everything after recognition.
   exception, and known too, but `internal/lexer` has by then read a sub's
   parentheses as a `PROTOTYPE` token or as a signature's `(`, by what the
   file's own statements say anywhere in it, and no hint reaches it; the
-  reading that fits its token stands. So `use M; sub f ($x) {}`, `M` turning
-  signatures on, is accepted with a prototype in its tree. A sub the loader
+  reading that fits its token stands, but for a prototype no signature
+  spells, as `(&)`. So `use M; sub f ($x) {}`, `M` turning signatures on, is
+  accepted with a prototype in its tree. A sub the loader
   records (an export, or any sub a loaded
   module defines, in any package, `Result.Defined`) is a sub in its package
   from the end of the `use` that brings it, so a word naming it there,
@@ -601,7 +602,8 @@ far, and the loader re-parses it only where that changes a token's terminals,
 which only a later `isa` or `say` can. Where the chart refuses the re-parse,
 the statements that end before the byte it dies at are still resolved, since
 one may turn the feature off again: on 5.42.0, `use M; no M; isa(1);`
-compiles where `M` turns `isa` on and off. So a `use`, a `sub`
+compiles where `M` turns `isa` on and off. A file refused from its first
+parse has no statements to read, so each `use` there is a gap. So a `use`, a `sub`
 or a pragma on a discarded branch does not apply, and a module named only
 there is not loaded: on 5.42.0, `foo / 25; use M; 1 / 2;` with `foo`
 undeclared compiles `use M` and fails `Can't locate M.pm`, while with `foo`
