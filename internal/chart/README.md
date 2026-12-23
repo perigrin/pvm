@@ -160,7 +160,8 @@ and make no nodes between them, since no path can merge there
 (`TestOnDemandRunIsOneEdge`). A node is kept per byte and key, and two
 paths whose keys agree at one byte are one node from there on, so a reading
 that rejoins the plain lex stops being lexed apart. The key is the byte, the
-state (the declared-subs set included) and the window the scanners read
+state (the declared-subs set included; of the open brackets only the
+innermost and their number, below) and the window the scanners read
 behind the cursor: the last four significant tokens and the trivia among and
 after them, extended back over a run of `x` words and the token before it,
 and in typed mode, where `containerTypeSigil` walks back over brackets
@@ -171,11 +172,29 @@ reading has readings of its own, followed by the same rule within that
 reading: perl 5.42.0 reads `foo / bar / 2; #/` as `('foo' / 'bar') / 2`,
 which needs `bar` read as a value on `foo`'s operator reading
 (`TestOnDemandForksInsideReadings`). A reading that never rejoins is lexed
-on to the end of input. `Lattice.InReading` counts the words off the plain
+on to the end of input.
+
+A word's readings open its `{` as three kinds of bracket, so paths kept apart
+by every bracket open on them triple at each nested `foo {`. No scanner reads
+a bracket below the innermost until the innermost closes, so paths that
+differ only there are one node, which holds what may be open below as a
+shared stack, and the step that closes a bracket has an edge for each kind it
+may show. A path is followed as a `lexer.Place`, a node and the brackets
+open on that path: `Place`s, not nodes, are what `Points`, `InReading`,
+`Chart` and `Choices` stand at, so no path takes a closer's edge that is
+another's. `TestNestedUndeclaredBlocksStayLinear` holds the nodes to a
+multiple of the source's length for undeclared words' blocks up to 40 deep,
+and `TestNestedReadingsMatchForks` holds the paths and points of random nests
+to a cursor forked at each decided word, which merges nothing. Two limits:
+where every level also lexes otherwise to the end of input, as `foo / {`
+nested does, the nodes grow with the square of the depth; and
+`Lattice.Places`, which the census and `Chart` ask for every place, still
+multiplies with depth, as their output is a path per reading.
+`Lattice.InReading` counts the words off the plain
 path whose readings lex otherwise, which the census records per corpus.
 `Lattice.Points` reads `Cursor.Branch`'s points back
-off the lattice, at plain nodes only: each reading from a plain node, up to where it reaches a
-plain node or `BranchBound` significant tokens, kept where it never rejoins
+off the lattice, on the plain path only: each reading from a plain place, up
+to where it reaches a plain place or `BranchBound` significant tokens, kept where it never rejoins
 or lexes tokens of its own. `TestOnDemandAgreesWithForkRejoin` holds them to
 `Cursor.Branch`'s over T1, perl.git `t/` and chalk and on the `x`-run case;
 three points rejoin on demand later than fork-and-rejoin's bound reaches
@@ -341,7 +360,7 @@ the reason.
   plain lex, then the readings and steps that first reach it) then that
   reading's own tokens on, is mapped by `Map` as a stream of its own
   (`Path`), and the chart's nodes are the paths' token boundaries keyed by
-  the on-demand node after the token and the byte the token ends: two
+  the on-demand lattice's `Place` after the token and the byte the token ends: two
   readings that end a token at different bytes never share the node after
   it. Every path ends on one final node. The lattice holds perl's
   segmentation at each census point (`TestChartLatticeHoldsPerlSegmentation`)
