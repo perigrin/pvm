@@ -594,7 +594,10 @@ force there.
   before the byte it dies at are read, as perl compiles each before it reads
   on; each later `use` and `no` the scanner finds, and not yet resolved, is a
   loader gap at its end and each later `BEGIN` block a skipped block, since
-  nothing says what they would bring.
+  nothing says what they would bring. A `class NAME :isa(BASE)` or a
+  declaration with an attribute of the file's own is read or a gap the same
+  way, once a token stands after it: perl reads what follows an attribute
+  before it acts on it.
   A module whose decided path the chart refuses is not read.
 
 The loader decides each branch point (below, "Branch points") as perl's
@@ -615,10 +618,14 @@ before the byte it dies at are still resolved, inside a block or sub still
 open there too, and the path is mapped and read again under what they turn on
 or off: on 5.42.0, `use M; class Foo; my Foo $x;` compiles where `M` turns
 `class` on, and `use M; no M; isa(1);` where `M` turns `isa` on and off. Each
-reading follows at least one more resolved statement, so the readings end.
+reading follows at least one more resolved statement, so the readings end, but
+each reads the whole file: a file with many statements that each turn a
+feature on or off, words between them reading otherwise, costs the square of
+their number (200 blocks that each turn `isa` on and off, 11 KB, take seconds).
 `forest.Prefix` gives those statements: it recognizes the tokens before that
-byte as if the file ended there, and builds the forest of what stands open at
-the last of them. So a `use`, a `sub`
+byte as if the file ended there, leaving out the last ones where the file
+cannot end after them (`for my $x`), and builds the forest of what stands open
+at the last of them. So a `use`, a `sub`
 or a pragma on a discarded branch does not apply, and a module named only
 there is not loaded: on 5.42.0, `foo / 25; use M; 1 / 2;` with `foo`
 undeclared compiles `use M` and fails `Can't locate M.pm`, while with `foo`
