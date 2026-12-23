@@ -6,9 +6,13 @@ package docs
 import (
 	"bytes"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+
+	"tamarou.com/pvm/internal/config"
 )
 
 func TestNewDocumentManager_Embed(t *testing.T) {
@@ -21,20 +25,26 @@ func TestNewDocumentManager_Embed(t *testing.T) {
 	if manager == nil {
 		t.Fatal("Expected non-nil document manager")
 	}
+}
 
-	// The actual type depends on build tags, so just test the interface
-	available := manager.IsAvailable()
-	t.Logf("Documentation available: %v", available)
+func TestExternalDocumentManagerListsFromGitHub(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"name":"install.md","path":"docs/install.md","type":"file"}]`))
+	}))
+	defer srv.Close()
+	manager := NewExternalDocumentManager(&config.DocsConfig{CacheDir: t.TempDir(), CacheTTL: 1}, nil)
+	manager.githubClient.baseURL = srv.URL
 
-	// Test basic functionality regardless of availability
-	categories := manager.GetCategories()
-	t.Logf("Available categories: %v", categories)
-
-	docs, err := manager.ListDocuments()
-	if err != nil && available {
-		t.Errorf("Failed to list documents when available: %v", err)
+	if !manager.IsAvailable() {
+		t.Fatal("Expected external documentation to be available")
 	}
-	t.Logf("Available documents: %d", len(docs))
+	if got := manager.GetCategories(); len(got) != 1 || got[0] != "Getting Started" {
+		t.Errorf("GetCategories() = %v, want [Getting Started]", got)
+	}
+	docs, err := manager.ListDocuments()
+	if err != nil || len(docs) != 1 || docs[0].Name != "install" {
+		t.Errorf("ListDocuments() = %v, %v, want install alone", docs, err)
+	}
 }
 
 func TestIsEmbedded(t *testing.T) {
