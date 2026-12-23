@@ -5,7 +5,6 @@ package lexer
 
 import (
 	"bytes"
-	"container/heap"
 	"maps"
 	"reflect"
 	"slices"
@@ -53,39 +52,44 @@ func (c *Cursor) OnDemand() *Lattice {
 	g := &Lattice{}
 	root := c.l
 	root.toks = slices.Clone(c.l.toks)
-	pending := map[int][]int{}
-	h := &posHeap{}
+	// waiting are the nodes awaiting their step, the next to take last: the lowest byte's, and there the plain node
+	// first, so a path that merges with it has rejoined the plain path, then in the order they were made.
+	var waiting []int
 	add := func(n LatticeNode) int {
 		id := len(g.Nodes)
 		n.rep = id
 		g.Nodes = append(g.Nodes, n)
-		if len(pending[n.Pos]) == 0 {
-			heap.Push(h, n.Pos)
+		// shortcut: an insertion, linear in the paths alive, which are few; a heap if many readings never rejoin.
+		waiting = append(waiting, id)
+		for i := len(waiting) - 1; i > 0; i-- {
+			if o := &g.Nodes[waiting[i-1]]; o.Pos > n.Pos || o.Pos == n.Pos && n.Plain {
+				break
+			}
+			waiting[i-1], waiting[i] = waiting[i], waiting[i-1]
 		}
-		pending[n.Pos] = append(pending[n.Pos], id)
 		return id
 	}
+	var outs []int // the backing of the nodes' Out, each capped at the one edge most have
 	edge := func(from, to int, r Reading, toks []Token) {
-		g.Nodes[from].Out = append(g.Nodes[from].Out, len(g.Edges))
+		if n := &g.Nodes[from]; n.Out == nil {
+			if len(outs) == cap(outs) {
+				outs = make([]int, 0, max(16, 2*cap(outs)))
+			}
+			outs = append(outs, len(g.Edges))
+			n.Out = outs[len(outs)-1 : len(outs) : len(outs)]
+		} else {
+			n.Out = append(n.Out, len(g.Edges))
+		}
 		g.Edges = append(g.Edges, LatticeEdge{From: from, To: to, Reading: r, Toks: toks})
 	}
 	add(LatticeNode{Pos: root.pos, Plain: true, TokIndex: len(root.toks), l: &root})
-	for h.Len() > 0 {
-		p := heap.Pop(h).(int)
-		ids := pending[p]
-		delete(pending, p)
-		// The plain node first, so a path that merges with it has rejoined the plain path.
-		slices.SortStableFunc(ids, func(a, b int) int {
-			switch {
-			case g.Nodes[a].Plain == g.Nodes[b].Plain:
-				return 0
-			case g.Nodes[a].Plain:
-				return -1
-			}
-			return 1
-		})
-		var kept []int
-		for _, id := range ids {
+	var kept []int // the nodes at the byte taken that merged into no other
+	for len(waiting) > 0 {
+		p := g.Nodes[waiting[len(waiting)-1]].Pos
+		kept = kept[:0]
+		for len(waiting) > 0 && g.Nodes[waiting[len(waiting)-1]].Pos == p {
+			id := waiting[len(waiting)-1]
+			waiting = waiting[:len(waiting)-1]
 			n := &g.Nodes[id]
 			if k := slices.IndexFunc(kept, func(k int) bool { return sameKey(g.Nodes[k].l, n.l) }); k >= 0 {
 				n.rep, n.l = kept[k], nil
@@ -107,7 +111,7 @@ func (c *Cursor) OnDemand() *Lattice {
 			k := len(l.toks)
 			l.step(scanOne)
 			// With no other path awaiting a step none can merge with this one, so it needs no node until a word may fork it.
-			for pre == nil && n.Plain && len(kept) == 1 && h.Len() == 0 && l.pos < len(l.src) && !l.mayBeCandidate() {
+			for pre == nil && n.Plain && len(kept) == 1 && len(waiting) == 0 && l.pos < len(l.src) && !l.mayBeCandidate() {
 				l.step(scanOne)
 			}
 			toks := l.toks[k:len(l.toks):len(l.toks)]
@@ -352,20 +356,6 @@ func (l *lexer) mayBeCandidate() bool {
 		return true
 	}
 	return !perlKeywords[string(l.src[l.pos:e])] && string(l.src[l.pos:e]) != "x"
-}
-
-// posHeap is the bytes with nodes awaiting their step, lowest first.
-type posHeap []int
-
-func (h posHeap) Len() int           { return len(h) }
-func (h posHeap) Less(i, j int) bool { return h[i] < h[j] }
-func (h posHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
-func (h *posHeap) Push(x any)        { *h = append(*h, x.(int)) }
-func (h *posHeap) Pop() any {
-	o := *h
-	x := o[len(o)-1]
-	*h = o[:len(o)-1]
-	return x
 }
 
 // PlainUnlessCandidate lexes c's source plainly, as Tokenize does, and reports false at the first word OnDemand would
