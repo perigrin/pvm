@@ -1661,8 +1661,9 @@ func cutBeforeFatComma(classes []ClassDecl) []ClassDecl {
 // handle (`print STDERR $x -1` is `print STDERR $x - 1`). A keyword read as a plain word (a feature-off or lexical
 // say) is another neighbour than the takers' words, so it keeps both too.
 // An operator only prefix (! ~ \) keeps its reading: toke.c lexes it so whatever PL_expect is (`print $x !1;`).
-// shortcut: a taker's word a sub overrides (`use subs "system"; sort system $x -1;`, and exec the same) still counts as a
-// taker, where perl 5.42.0 calls the sub and subtracts; upgrade when Map is told which keywords the file overrides.
+// shortcut: a system or exec directly after sort still counts as a taker where a sub overrides it (`use subs "system";
+// sort system $x -1;`, or *CORE::GLOBAL::system), though perl 5.42.0 takes the sub as sort's comparison and sorts the
+// list ($x - 1); upgrade when Map is told which keywords the file overrides.
 func expectAfterScalar(classes []ClassDecl) []ClassDecl {
 	prefix := map[string]bool{}
 	for _, b := range boundTerminals {

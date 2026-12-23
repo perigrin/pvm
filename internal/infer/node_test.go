@@ -141,8 +141,9 @@ func (m marked) Marks() cst.Marks {
 	return m.n.Marks()
 }
 
-// built is a node of a parse a test builds by hand: a node with two readings perl 5.42.0's grammar, with branch
-// points decided, no longer leaves at any line, so the tests of what the walk does there build theirs. A node two
+// built is a node of a parse a test builds by hand, for what the walk does at a node with two readings. A parse still
+// leaves one at `print($fh -1)`, but only through a reading perl 5.42.0 does not take (`-MO=Deparse,-p` gives
+// `print($fh (-1))`), a known limit of the chart, and a test resting on it would break when that is fixed. A node two
 // readings share is one *built.
 type built struct {
 	sym   string
@@ -175,7 +176,7 @@ func node(rule string, kids ...*built) *built {
 }
 
 // printFhMinusOne is `print $fh -1` followed by `, ` and tail where tail is not nil, at byte 0, with the two readings
-// perl's grammar gave it before branch points were decided: the list `$fh - 1` and the handle $fh with the list `-1`.
+// perl's grammar allows it: the list `$fh - 1`, which perl 5.42.0 does not take, and the handle $fh with the list `-1`.
 // tail is one node both readings hold.
 func printFhMinusOne(tail *built) *built {
 	lstop, one := leaf("LSTOP", 0, 5), node("term ::= THING", leaf("THING", 11, 12))

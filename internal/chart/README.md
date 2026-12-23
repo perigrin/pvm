@@ -1102,9 +1102,11 @@ else, because there the mark may not be perl's: perl subtracts in
 a lexical `say`, and `print STDERR $x -1`. The grammar decides, and where it
 allows both, as in `print($x -1)`, the reading perl does not take stays as an
 extra one. An operator that is only prefix (`!`, `~`, `\`) keeps its reading
-after either. **Known limit.** A handle taker's word that a sub overrides
-still counts as one: `use subs "system"; sort system $x -1;` reads `-1` as a
-term, and so does the `exec` form, where perl 5.42.0 calls the sub on `$x - 1`.
+after either. **Known limit.** Directly after `sort`, a `system` or `exec`
+that a sub overrides, by `use subs` or `*CORE::GLOBAL::system`, still counts
+as a handle taker: `use subs "system"; sort system $x -1;` reads `-1` as a
+term, where perl 5.42.0 takes the sub as `sort`'s comparison and sorts the
+list `($x - 1)`.
 
 ### Families
 
