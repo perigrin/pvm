@@ -24,11 +24,12 @@ branching.go:BranchLattice	.:TestBranchLatticeHoldsEachReading
 branching.go:sameEdge	.:TestBranchLatticeHoldsEachReading
 cmd/ratchet/leo.go:measureLeo	unreachable: leo-disagree recognizes lex.Linear of each corpus file's own plain lex; it is passed no lattice
 cmd/ratchet/lex.go:lexMap	unreachable: the lex key's map of each corpus file's own plain lex (lexSides); it is passed no lattice
+cmd/ratchet/lex.go:lexOnDemand	unreachable: takes from lex.LexChoices the one path with nothing decided, the plain lex's own linear stream; it returns no lattice and is passed none
 cmd/ratchet/lex.go:lexUnmapped	unreachable: the lex-unmapped key lexes each corpus file whole with lex.Lex; it is passed no lattice
 cmd/ratchet/oracle.go:runtimeRequireLines	unreachable: reads the loader's Result.File, the path forest.Decide decided point by point in compile order (cmd/ratchet:TestRuntimeRequireLinesReadDecidedPath), built as lex.Linear of that one stream, so a node's From is a token index of it; it is passed no lattice
 cmd/ratchet/speed.go:measureBench	unreachable: lexes the file with lex.Lex itself and recognizes lex.Linear of that stream; it calls no Parse and is passed no lattice
-cmd/ratchet/speed.go:narrowedLattice	unreachable: lexes the file with lex.Lex itself and narrows that one stream (forest.Narrow); it calls no Parse and is passed no lattice
-cmd/ratchet/speed.go:stageInput	unreachable: holds the stream and lattice narrowedLattice builds from the file's own lex.Lex; nothing gives it a Parse forest or a branching lattice
+cmd/ratchet/speed.go:narrowedLattice	unreachable: lexes the file with lexOnDemand, one linear stream, and narrows it (forest.Narrow); it calls no Parse and is passed no lattice
+cmd/ratchet/speed.go:stageInput	unreachable: holds the stream and lattice narrowedLattice builds from the file's one linear stream (lexOnDemand); nothing gives it a Parse forest or a branching lattice
 cmd/ratchet/tdt.go:tdtKeys	unreachable: maps each corpus file's own plain lex, whole and once per class, with lex.Map; it is passed no lattice, and its per-token reading is termSets' (TestTDTAlignmentOnBranchingLattice)
 cmd/ratchet/tdt.go:termSets	cmd/ratchet:TestTDTAlignmentOnBranchingLattice
 cmd/ratchet/verdicts.go:chartInputs	unreachable: counts the tokens of, and recognizes forest.Narrow of, the stream it lexes itself with lex.Lex; the forest.Parse verdict beside them reads no tokens or spans
