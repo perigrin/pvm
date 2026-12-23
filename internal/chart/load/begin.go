@@ -610,7 +610,7 @@ func (f *file) declarations(pkgs []string) []beginBlock {
 			if len(attrs) == 0 {
 				continue
 			}
-			end := toks[j-1].end
+			end := toks[min(j, len(toks))-1].end // an argument the file ends inside has no )
 			if t.text != "our" && text(j) == "{" {
 				// a sub's handler runs when its body has compiled
 				depth := 0

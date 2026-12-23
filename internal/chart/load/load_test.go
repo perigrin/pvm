@@ -797,3 +797,12 @@ func TestLoaderDecidedPathEqualsDefaultParse(t *testing.T) {
 		t.Fatalf("compared %d files, %d off the plain lex: the check cannot tell a linear Parse", compared, moved)
 	}
 }
+
+// TestLoaderAttributeCutOff: a file that ends inside an attribute's arguments, as an editor's unsaved text may, loads.
+func TestLoaderAttributeCutOff(t *testing.T) {
+	for _, src := range []string{"sub f :foo(", "our $x :foo(a", "use feature 'class'; class D 1.2 :isa("} {
+		if res := Load([]byte(src)); res.Error != nil {
+			t.Errorf("%q: %+v", src, res.Error)
+		}
+	}
+}
