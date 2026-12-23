@@ -665,7 +665,11 @@ off, the loader stops at that statement, and the file is lexed again from
 byte 0 with the change known, parsed and decided on from there. A module that
 turns on what is on already costs nothing more, and neither does a statement
 `Map` reads itself, as `use feature "signatures"` or `use experimental
-"class"`. Where the chart refuses a path,
+"class"`. Each other one costs a lex and a parse of the whole file: on 1,000
+lines, one adds about a sixth to the load and parse, and 80 take
+1.9 s where 80 that change nothing take 0.2 s. An import the loader cannot
+read, as Mojo::Base 9.55's and Modern::Perl 1.20250607's, is a gap and turns
+nothing on (`docs/plans/2026-12-23-chart-feature-hook-amendment.md`). Where the chart refuses a path,
 the first parse and a module's narrowed one included, the statements that end
 before the byte it dies at are still resolved, inside a block or sub still
 open there too, and the path is mapped and read again under what they turn on

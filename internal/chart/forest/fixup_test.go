@@ -589,3 +589,52 @@ func TestFixupIndirectObjectScalarParses(t *testing.T) {
 		t.Errorf("%q: Parse refuses it: %+v", src, got.ref)
 	}
 }
+
+// TestFixupLexesAgainDropsDecisions: a caller that gives a hint only after points past its byte are decided has the
+// file lexed again, and those decisions made again: HD, main's sub that takes a term while class P is no package, is then
+// a word nothing declares in P and an operator's left side; FOO in the block is then in a string, no point, and its decision goes to no other word. The
+// decision before the hint's byte is kept, and its scope not asked for again.
+func TestFixupLexesAgainDropsDecisions(t *testing.T) {
+	tab := committedTables(t)
+	r := recognize.New(tab, recognize.Options{})
+	foo := Import{Name: "FOO", Prototype: "()", PrototypeKnown: true, Package: "main"}
+	hd := Import{Name: "HD", Prototype: "($)", PrototypeKnown: true, Package: "main"}
+	for _, c := range []struct {
+		src, feature, late string // the hint, for the byte past use M;, comes with the first point past late
+		want               []string
+	}{
+		{"my $a = FOO / 3; use M; class P { my $z = HD / 25; my $q = 1 / 2; } my $b = FOO / 4;", "class", "HD / 25",
+			[]string{"FOO / 3 operator", "HD / 25 operator", "FOO / 4 operator"}},
+		{"my $a = FOO / 3; use M; sub f ($x = \"a) { FOO / 2 }\", $y = 1) { $x } my $b = FOO / 5;", "signatures", "FOO / 2",
+			[]string{"FOO / 3 operator", "FOO / 5 operator"}},
+	} {
+		src, late := []byte(c.src), strings.Index(c.src, c.late)
+		hint := Hint{On: true, Features: []string{c.feature}, Pos: strings.Index(c.src, "use M;") + len("use M;")}
+		told, seen, first := false, false, 0
+		p, _, _, ds := fixup(tab, r, lex.LexChoices(src, false, tab.Tokens), src, func(at int, _ lex.Path, _ *Forest) Scope {
+			told = told || at > late
+			seen = seen || at == late
+			if at == strings.Index(c.src, "FOO") {
+				first++
+			}
+			s := Scope{Imports: []Import{foo, hd}, Loaded: &Loaded{}}
+			if told {
+				s.Hints = []Hint{hint}
+			}
+			return s
+		})
+		if !seen || first != 1 {
+			t.Errorf("%q: the point at %q asked: %v, the first point asked %d times, want once", c.src, c.late, seen, first)
+		}
+		var got []string
+		for _, d := range ds {
+			got = append(got, c.src[d.Byte:d.Byte+len("FOO / 3")]+map[bool]string{true: " operator", false: " term"}[d.Reading == lexer.ReadOperator])
+			if wordToken(p.Stream, d.Byte) < 0 {
+				t.Errorf("%q: decided a word at %d the path does not hold", c.src, d.Byte)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%q: decided %q, want %q", c.src, got, c.want)
+		}
+	}
+}

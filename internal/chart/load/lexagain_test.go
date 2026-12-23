@@ -241,7 +241,7 @@ func againSource(r *rand.Rand) string {
 }
 
 // TestLexedAgainEnds: over random files the loader ends, each module and gap once, no more lexes than statements, on
-// the path Parse takes under the scope it found. perl 5.42.0 gave every one of 3,000 such files this verdict.
+// the path Parse takes under the scope it found. Parse's verdict was perl 5.42.0's on each of 3,000 such files.
 func TestLexedAgainEnds(t *testing.T) {
 	dir := againModules(t)
 	r := rand.New(rand.NewPCG(833, 0))
