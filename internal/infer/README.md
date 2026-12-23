@@ -60,32 +60,46 @@ and then rules readings out in two steps, the second over what the first
 leaves:
 
 1. **A declared fact the reading contradicts**, as perl has it at that byte in
-   compile order: a sub declared before the node makes its name a call and not
-   a filehandle (`sub bar {1} print bar "x"`), and a declared prototype says
-   how many arguments the call takes. A declaration after the node, or in
-   another package, does not count
-   (`TestRuleOutDeclaredFactsFirst`, `TestRuleOutLaterDeclarationDoesNotCount`,
-   `TestRuleOutOtherPackageDeclarationDoesNotCount`). A feature is a declared
-   fact too, but the chart knows every feature before it reads a construct one
-   gates, so no reading reaches the walk that a feature in force contradicts
-   (`TestRuleOutFeatureNotInForceAtSite`).
+   compile order (`TestRuleOutDeclaredFactsFirst`):
+   - a word the reading takes for a filehandle is a sub's call. The slot is
+     the grammar's, the `indirob` of a `listop`
+     (`TestHandleSlotIsEveryRulesIndirob`). The word is a call where `CORE.tpm`
+     gives the builtin no such slot (`die bar(1)`), where a sub of its name is
+     declared before it (`sub bar {1} print bar 1`), and where a `(` follows it
+     with no space (`print STDERR("x")`). In `sort`'s slot it names the
+     sub that compares. `testdata/handle_oracle.txt` records what perl 5.42.0
+     reads after every builtin (`TestHandleGridKeepsPerlsReading`);
+   - a call has more or fewer arguments than the declared prototype takes.
+
+   A sub is declared from the end of its body, or from a `sub f($$);` before
+   it. A declaration after the node, or in another package, does not count
+   (`TestRuleOutLaterDeclarationDoesNotCount`,
+   `TestRuleOutOtherPackageDeclarationDoesNotCount`), and of an import and a
+   sub of the file's own the later one does (`TestOwnSubAndImport`). A feature
+   is a declared fact too, but the chart knows every feature before it reads a
+   construct one gates, so the walk consults none.
 2. **A type error the reading has and another reading left lacks**
    (`TestRuleOutByTypeError`). Only a diagnostic of `Error` severity counts, so
    an option that adds a `Warning` never changes which readings are kept
    (`TestRuleOutOnlyErrorSeverity`, `TestWarningOptionDoesNotChangeCST`).
 
-`NodeAnalysis.Kept` is the readings left. One left is the node's reading, and
-its own type errors are reported
-(`TestRuleOutDeclaredFactLeavesOneThenReport`). Several left tie, as do all of
-them where a step would rule every one out: each one's errors are reported
-(`TestRuleOutNoneLeftReportsAll`), and the node's type, and what they leave a
-variable, are the join of theirs, since exactly one of them is perl's. What a
-ruled-out reading reports is dropped. A declared prototype that contradicts
-every reading is reported as perl's error, `Too many arguments for main::f` or
-`Not enough arguments for main::f`, with the code `call_arity`
-(`TestPrototypeContradictsEveryReading`). A subtree two readings share is
-walked under each, and what it reports is reported once
-(`TestNodeInferSharedSubtreeDiagnosedOnce`).
+`NodeAnalysis.Kept` is the readings left, at every node with several
+(`TestKeptHasEveryNodeOfTwoReadings`). One left is the node's reading, and its
+own type errors are reported (`TestRuleOutDeclaredFactLeavesOneThenReport`).
+Several left tie, and each one's errors are reported: the node's type, and what
+they leave a variable, are the join of theirs, since exactly one of them is
+perl's. All tie where the second step would rule every one out
+(`TestRuleOutNoneLeftReportsAll`). They tie too where every one contradicts a
+declared fact, and the second step is not taken, so a prototype no reading fits
+is always reported as perl's error, `Too many arguments for main::f` or `Not
+enough arguments for main::f`, with the code `call_arity`
+(`TestPrototypeContradictsEveryReading`).
+
+What a ruled-out reading reports is dropped, and so is what it finds of the
+nodes under it. A subtree two readings share is walked under each, each time
+afresh: what is found of it is what the readings kept find, whichever is walked
+first (`TestKeptFactsWhicheverReadingIsFirst`), and what it reports is reported
+once (`TestNodeInferSharedSubtreeDiagnosedOnce`).
 
 ## Strict errors
 
@@ -141,7 +155,8 @@ package's, and the package ends with its block. A call is typed from what
 the name means where it is written, as perl compiles it:
 
 - a lexical sub (`my sub`) in scope;
-- an import, as the loader declares it (`Options.Loaded`, the file's
+- an import later than any sub of that name in this file, as the loader
+  declares it (`Options.Loaded`, the file's
   `load.Result`): from the signatures its `.tpm` gives, else from the
   analysis of the module that exports it;
 - a sub this file defined before the call;
