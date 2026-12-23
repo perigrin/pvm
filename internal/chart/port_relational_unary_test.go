@@ -81,8 +81,7 @@ func TestPortRelationalAndUnaryRefusals(t *testing.T) {
 }
 
 // Known limits of the isa feature bit chart/lex tracks, pinned so they are noticed when they end: use v5 leaves the bit,
-// so the chart accepts what perl refuses, a lexer defect rather than a shortcut (see the row). An isa a BEGIN block or
-// a module may turn on is no longer one: chart/lex gives it both readings while the feature is maybe.
+// so the chart accepts what perl refuses, a lexer defect rather than a shortcut (see the row).
 func TestPortRelationalAndUnaryIsaLimits(t *testing.T) {
 	for src, accepted := range map[string]bool{
 		// perl clears the bit at use v5, but internal/lexer emits a bare v5 as a Word, no version (corpus-covers-t2 01a0dc72).
@@ -94,10 +93,10 @@ func TestPortRelationalAndUnaryIsaLimits(t *testing.T) {
 	}
 }
 
-// TestMaybeWordBeforeFatCommaAccepted: a maybe isa or say before => is a string (toke.c checks for => before it looks
-// a word up), so a hash or argument list naming one is accepted under a use the lexer cannot read; perl 5.42.0
+// TestGatedWordBeforeFatCommaAccepted: isa or say before => is a string (toke.c checks for => before it looks
+// a word up), so a hash or argument list naming one is accepted whatever the feature; perl 5.42.0
 // deparses the first as `my(%h) = ('a', 1, 'isa', 2, 'say', 3);`.
-func TestMaybeWordBeforeFatCommaAccepted(t *testing.T) {
+func TestGatedWordBeforeFatCommaAccepted(t *testing.T) {
 	for _, src := range []string{
 		"use Test::More; my %h = (a => 1, isa => 2, say => 3);",
 		"use Test::More; my $h = {isa => 1};",

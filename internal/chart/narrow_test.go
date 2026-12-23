@@ -80,7 +80,7 @@ func TestNarrowBeforeRecognition(t *testing.T) {
 
 // TestNarrowLeavesCommittedTerminalSetsUnmutated: two recognizers over the shared committed tables parse files that
 // keep different library operators at once, so each narrows to sets the tables lack; afterwards the tables still
-// hold their 1,982 sets, each as it was (1,980 until a + or - after a scalar came to read by PL_expect, which gave
+// hold their 1,880 sets, each as it was (1,878 until a + or - after a scalar came to read by PL_expect, which gave
 // {PERLY_MINUS} and {PERLY_PLUS} sets of their own). Run under -race, a write to what both read is a failure.
 func TestNarrowLeavesCommittedTerminalSetsUnmutated(t *testing.T) {
 	tab := narrowTables(t)
@@ -108,8 +108,8 @@ func TestNarrowLeavesCommittedTerminalSetsUnmutated(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if len(tab.TerminalSets) != 1982 || !slices.EqualFunc(tab.TerminalSets, before, slices.Equal) {
-		t.Errorf("the committed tables hold %d sets after narrowing, or one changed; want the 1982 as they were", len(tab.TerminalSets))
+	if len(tab.TerminalSets) != 1880 || !slices.EqualFunc(tab.TerminalSets, before, slices.Equal) {
+		t.Errorf("the committed tables hold %d sets after narrowing, or one changed; want the 1880 as they were", len(tab.TerminalSets))
 	}
 }
 

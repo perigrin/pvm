@@ -170,20 +170,20 @@ func TestLoaderInertBeginGivesNothing(t *testing.T) {
 }
 
 // TestLoaderSplitsBuildAndLoad: the file's use statements and BEGIN blocks are read from its own forest, built before
-// anything loads (residual A4): a file the chart refuses loads nothing, each use and BEGIN block in it a gap (perl may
-// compile it under them: on 5.42.0, `use subs qw(time); time(1, 2);` compiles); a require after an inner block, which a
+// anything loads (residual A4): of a file the chart refuses, those before the byte it is refused at load, as perl
+// compiles each before it reads on, and each later one is a gap (perigrin: "Follow perl (Recommended)"); a require after an inner block, which a
 // brace-counting pattern takes for run-time (residual F6), and a `sub BEGIN` block are each read as the tree holds
 // them. perl 5.42.0: `perl -MO=Deparse,-p -e 'sub BEGIN { require "./t.pl" } $x = foo / 25 ; # /; 1'` reads
 // `foo(/ 25 ; # /)`.
 func TestLoaderSplitsBuildAndLoad(t *testing.T) {
 	dir := modules(t, map[string]string{"t.pl": helper, "Mod.pm": fromSource})
-	refused := Build([]byte("use Mod;\nBEGIN { require './t.pl' }\n) foo (;\n"))
+	refused := Build([]byte("use Mod;\nBEGIN { require './t.pl' }\n) foo (;\nuse After;\nBEGIN { require './u.pl' }\n"))
 	if refused.Forest != nil || refused.Refusal.Reason == "" {
 		t.Fatalf("the refused file: forest %v, refusal %+v; want no forest and a refusal", refused.Forest != nil, refused.Refusal)
 	}
-	if res := refused.LoadINC(inDir(dir)); len(res.Loaded) != 0 || len(res.Decls) != 0 || len(unread(res, "Mod")) != 1 ||
-		len(res.Unread) != 1 || len(res.Skipped) != 1 || res.Skipped[0].Line != 2 {
-		t.Errorf("a refused file: loaded %v, decls %+v, unread %+v, skipped %+v; want nothing loaded, Mod a gap and the BEGIN block skipped",
+	if res := refused.LoadINC(inDir(dir)); !slices.Contains(res.Loaded, "Mod") || len(decls(res, "one")) != 1 || len(decls(res, "bar")) != 1 ||
+		len(res.Unread) != 1 || len(unread(res, "After")) != 1 || len(res.Skipped) != 1 || res.Skipped[0].Line != 5 {
+		t.Errorf("a refused file: loaded %v, decls %+v, unread %+v, skipped %+v; want Mod and ./t.pl loaded, After a gap and the BEGIN block after it skipped",
 			res.Loaded, res.Decls, res.Unread, res.Skipped)
 	}
 	b := Build([]byte("use Mod;\nBEGIN { if ($x) { $y = 1 } require './t.pl' }\nsub BEGIN { require './t.pl' }\n"))

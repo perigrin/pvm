@@ -302,13 +302,11 @@ func (g *GitHubDocsClient) doRequestWithRetry(req *http.Request) (*http.Response
 		// Update rate limit info from response headers
 		g.updateRateLimit(resp)
 
-		// Handle rate limit exceeded
-		if resp.StatusCode == http.StatusTooManyRequests {
-			resetTime := g.getRateLimitReset(resp)
-			if !resetTime.IsZero() && time.Until(resetTime) < 10*time.Minute {
+		// A refusal with the limit spent is the rate limit's, whichever status GitHub gives it
+		if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+			if err := g.checkRateLimit(); err != nil {
 				resp.Body.Close()
-				time.Sleep(time.Until(resetTime) + time.Second)
-				continue
+				return nil, err
 			}
 		}
 
@@ -330,14 +328,12 @@ func (g *GitHubDocsClient) doRequestWithRetry(req *http.Request) (*http.Response
 	return nil, errors.NewDocumentationError("003", "GitHub API request failed after retries", lastErr)
 }
 
-// checkRateLimit checks if we have remaining API calls
+// checkRateLimit returns an error naming the reset time if no API calls remain. It never waits for the reset, which can
+// be an hour away while a user waits on a help command.
 func (g *GitHubDocsClient) checkRateLimit() error {
 	if g.rateLimiter.remaining <= 0 && time.Now().Before(g.rateLimiter.reset) {
-		waitTime := time.Until(g.rateLimiter.reset)
-		if waitTime > 10*time.Minute {
-			return errors.NewDocumentationError("003", "GitHub API rate limit exceeded for extended period", nil)
-		}
-		time.Sleep(waitTime + time.Second)
+		return errors.NewDocumentationError("003", fmt.Sprintf("GitHub API rate limit exceeded; try again after %s",
+			g.rateLimiter.reset.Format("15:04 MST")), nil)
 	}
 	return nil
 }
@@ -361,16 +357,6 @@ func (g *GitHubDocsClient) updateRateLimit(resp *http.Response) {
 			g.rateLimiter.limit = l
 		}
 	}
-}
-
-// getRateLimitReset extracts rate limit reset time from response
-func (g *GitHubDocsClient) getRateLimitReset(resp *http.Response) time.Time {
-	if reset := resp.Header.Get("X-RateLimit-Reset"); reset != "" {
-		if r, err := strconv.ParseInt(reset, 10, 64); err == nil {
-			return time.Unix(r, 0)
-		}
-	}
-	return time.Time{}
 }
 
 // GetRateLimit returns current rate limit status

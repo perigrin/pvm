@@ -96,10 +96,7 @@ The chart's grammar and its LR(0) tables.
 - `input.go`, `lr0.go`, `first.go`, `expect.go`, `leo.go`: the generator's
   input types, the LR(0) automaton with nullable closure, FIRST and FOLLOW,
   each state's expected terminals and static Leo eligibility.
-- `tokens.go`: compiles the token classes into a sparse table. `isa` and
-  `say` with the `MaybeFeature` prefix (`MaybeWords`) admit their own classes
-  and a plain word's, so `chart/lex` gives them both readings where their
-  feature is maybe. A token's key
+- `tokens.go`: compiles the token classes into a sparse table. A token's key
   (its kind, text, flags, prefix, and the classes of the two tokens before it
   and the one after) yields a terminal-set id in constant time, without
   allocating and without a regexp.
@@ -154,7 +151,10 @@ nothing: it takes no declarations, and which reading stands is the fix-up's
 built from. It lexes the file into a lattice whose nodes are (byte, lexer
 state): it steps the plain lex, and at each word on the plain path that could
 be a branch point (`Cursor.Candidate`) it also steps the word as each reading,
-on a clone of the state before it. A node is kept per byte and key, and two
+on a clone of the state before it. While the plain path is the only one
+alive, its tokens up to the next word that may be a candidate are one edge
+and make no nodes between them, since no path can merge there
+(`TestOnDemandRunIsOneEdge`). A node is kept per byte and key, and two
 paths whose keys agree at one byte are one node from there on, so a reading
 that rejoins the plain lex stops being lexed apart. The key is the byte, the
 state (the declared-subs set included) and the window the scanners read
@@ -180,7 +180,13 @@ three points rejoin on demand later than fork-and-rejoin's bound reaches
 the test names them. A clone shares the declared-subs sets until one of the
 two writes them, so a set two forks still share compares as one map,
 without walking it, and the key costs no copy; sets written apart compare
-by content, as `reflect.DeepEqual` compares any two maps; a word is cloned for only where it can be a candidate.
+by content; a word is cloned for only where it can be a candidate. The
+states are compared field by field, by type. A field the comparison missed
+would merge paths that lex on differently, and nothing verifies a merge, so
+`TestSameKeyListsEveryLexerField` changes each field of the lexer's state in
+turn, those of the structs it holds included, and fails where the comparison
+does not see the change, unless the field is listed there as left out with
+the reason.
 
 - `lex.go`: `Lex`, `Map` (over tokens the caller already has) and `MapTyped`
   (over `.tpm` tokens). Every token gets a set; one no class admits gets set
@@ -189,26 +195,21 @@ by content, as `reflect.DeepEqual` compares any two maps; a word is cloned for o
   `isa`, `signatures`, `try`, `defer`, `class`, `state`, `switch`,
   `current_sub`, `fc`, `evalbytes`, `keyword_any`, `keyword_all`,
   `indirect`, `bareword_filehandles`, `say`, `smartmatch` and
-  `apostrophe_as_package_separator`, and the `utf8` pragma, each on, off or
-  maybe. A file starts with perl 5.42.0's default bundle on (`indirect`,
+  `apostrophe_as_package_separator`, and the `utf8` pragma, each on or
+  off. A file starts with perl 5.42.0's default bundle on (`indirect`,
   `bareword_filehandles`, `smartmatch`, `apostrophe_as_package_separator`).
   A `use` or `no` of `feature` or `experimental` with quoted names, `use
   VERSION` and `use utf8` or `no utf8` set what they name, to the end of the
-  enclosing block. A hint the lexer cannot read (a `use` of a module that is
-  no quiet pragma, a `BEGIN` block) marks every one of them maybe, whichever
-  way it was: "maybe" runs both ways, since an import may turn a feature off
-  as well as on. A maybe feature is neither on nor off (`On` and `Maybe` never
-  share a bit), and every `FeaturesAt` reader reads it so. With `isa` or
-  `say` known off, `Map` reads the word as a plain word alone, as toke.c does
+  enclosing block. What a module's import or a `BEGIN` block turns on or off
+  the lexer cannot read: the loader does, and its caller hands `Map` each such
+  call as a `Hint`, the feature names and the byte the call applies from, to
+  the end of the block that byte is in. So every feature is known when a token
+  it gates is classed, and what the loader could not read is taken as absent,
+  its gap at the `use`. A list item that is no quoted name (`use feature @f`)
+  ends the names `Map` reads, and is such a gap. With `isa` or
+  `say` off, `Map` reads the word as a plain word alone, as toke.c does
   (on perl 5.42.0 `no feature "say"; say Foo(1);` deparses as
-  `'Foo'->say(1)` and `say $x;` as `$x->say`). While a feature
-  is maybe, `Map` emits both readings of each token it decides by that
-  feature: `isa` and `say` take the `MaybeFeature` prefix, under which the
-  token table gives them their keyword's classes and a plain word's, except
-  before `=>`, where toke.c reads any word as a string before it looks the
-  word up, so there they take no prefix and read as `BAREWORD`; and a
-  `class` statement makes its package's stash for a typed `my`, as it does
-  with the feature on. `resolve` settles each maybe. `Lex` drops a
+  `'Foo'->say(1)` and `say $x;` as `$x->say`). `Lex` drops a
   UTF-8 byte order mark at byte 0 before lexing, as perl 5.42.0's toke.c
   does, and nothing else follows from it: `use utf8` stays off. `Tokenize`
   is that drop over the production lexer's tokens, and `lexer.Tokenize`
@@ -417,6 +418,8 @@ The shared packed forest and everything after recognition.
   shortcut: `Build` refuses a lattice with a `;` inserted at a node more than
   one edge leaves, since that `;` is followed only by its `}`; keep the `;`'s
   completions apart if the lexer ever forks there.
+- `prefix.go`: `Prefix`, a refused chart's forest up to the token it died at,
+  from which the loader reads the statements before it.
 - `resolve.go`: `Narrow`, `Resolve` and `LibraryOperators`. `Narrow` narrows
   each lattice edge by its own token, so two edges from one byte narrow
   apart. Resolve reads the decided path, one linear stream. A word whose token
@@ -438,17 +441,16 @@ The shared packed forest and everything after recognition.
   1,2` deparses to `&max`).
   A `Scope` the loader gives (`Scope.Loaded`) settles what the file's own
   tokens leave open, once per fact, so every site resting on one fact gets
-  the same answer. Each maybe feature is settled by the hint calls the
-  loader tagged on the `use` or `BEGIN` block that made it maybe, from the
-  end of that statement to the end of its enclosing block; a feature no tag
-  names keeps the value it had before, as if the import brought nothing,
-  since what the loader could not detect is taken as absent and its gap
-  already sits at the `use`. A feature keyword then keeps only its keyword's
-  readings or only a plain word's, `isa` and `say` where scope decides them
-  drop the other side's. The signatures feature alone stays maybe where the
-  lexer left it so: there the lexer has already read a sub's parentheses as
-  one `PROTOTYPE` token, which no settled reading can split, and only a
-  branching lattice giving both segmentations can. A sub the loader records (an export, or any sub a loaded
+  the same answer. The features are known already: `Parse` maps the file under
+  the loader's hint calls (`Scope.Hints`), so a feature keyword keeps only its
+  keyword's readings or only a plain word's. The signatures feature is the
+  exception, and known too, but `internal/lexer` has by then read a sub's
+  parentheses as a `PROTOTYPE` token or as a signature's `(`, by what the
+  file's own statements say anywhere in it, and no hint reaches it; the
+  reading that fits its token stands, but for a prototype no signature
+  spells, as `(&)`. So `use M; sub f ($x) {}`, `M` turning signatures on, is
+  accepted with a prototype in its tree. A sub the loader
+  records (an export, or any sub a loaded
   module defines, in any package, `Result.Defined`) is a sub in its package
   from the end of the `use` that brings it, so a word naming it there,
   unqualified or qualified, is a call (on 5.42.0, with `M` defining `sub
@@ -469,7 +471,7 @@ The shared packed forest and everything after recognition.
   name. `load.Result.Parse` parses under the loader's scope and adds each to
   the loader's `Unread`, so a consumer reads every loader gap there, the
   file refused or not. Under any other scope
-  (recursive descent's, or none) every maybe and every qualified name keeps
+  (recursive descent's, or none) every qualified name keeps
   all its readings, and a sub's name both.
 - `fixup.go`: the fix-up, which keeps one branch at each branch point.
   `Parse` lexes the file once on demand (`lex.LexChoices`), decides its
@@ -494,9 +496,9 @@ The shared packed forest and everything after recognition.
   The decision is resolve's own lookup (`resolver.lookup`) and the features
   in force (`resolver.features`) at the word, never a second port of
   `yyl_just_a_word`; a scope no loader gave is read as a loader's that
-  brought nothing, so what it cannot know is taken as absent: a maybe feature
-  keeps its value from before, a qualified name nothing declares is no sub,
-  and an import whose prototype is not known has none. The rule, as
+  brought nothing, so what it cannot know is taken as absent: a qualified name
+  nothing declares is no sub, and an import whose prototype is not known has
+  none. The rule, as
   `testdata/branching/constructs.txt` holds it against perl 5.42.0 and
   `chart.PerlReading` reads perl's report: a declared word by its prototype,
   the empty one an operator after it, one opening with `&` a block before
@@ -517,12 +519,9 @@ The shared packed forest and everything after recognition.
   them, is no branch point, so nothing is decided there. The file's own `sub
   NAME` and `use constant` decide in the lexer, which knows them from their
   position on, so no point arises at a name the lexer holds.
-  **Known gap.** Where the current path has no derivation, the resolver reads
-  no statement, so every word reads as package main's: a point after
-  `package P;` is decided without P's declarations
-  (`TestFixupNoForestPackageKnownLimit`, issue 01a2997b-ae4c). No branched
-  file of T1, perl.git `t/` or chalk reaches it under the loader
-  (`TestLoaderDecidedPathEqualsParse`).
+  Where the current path has no derivation, as before a later `no` turns off
+  a feature, the packages and subs in force are read from what it holds before
+  the token it dies at (`prefix.go`; `TestFixupNoForestPackage`).
 - `precedence.go`: the precedence constraint. `Constrain` applies bison's
   resolutions to a built forest by state-free keys; `ConstrainReference` does
   the same by parser state. Neither runs in `Parse`: they are the tests'
@@ -588,12 +587,14 @@ force there.
   order, each at most once per call, with no cache. What is not read is
   recorded unread with its reason, never guessed; refused modules and skipped
   `BEGIN` blocks are recorded too. Where the chart refuses the path decided
-  so far (the top-level file's parse un-narrowed), its statements are not
-  read: each `use` and `no` the scanner finds on it, and not yet resolved, is
-  a loader gap at its end and each such `BEGIN` block a skipped block, since
-  perl may compile the file under what they bring (on 5.42.0, `use subs
-  qw(time); time(1, 2);` compiles, and so does `use T; time(1, 2);` where `T`
-  exports a `time`, while the chart refuses `time(1, 2)` with no such sub).
+  so far (the top-level file's parse un-narrowed), the statements that end
+  before the byte it dies at are read, as perl compiles each before it reads
+  on; each later `use` and `no` the scanner finds, and not yet resolved, is a
+  loader gap at its end and each later `BEGIN` block a skipped block, since
+  nothing says what they would bring. A `class NAME :isa(BASE)` or a
+  declaration with an attribute of the file's own is read or a gap the same
+  way, once a token stands after it: perl reads what follows an attribute
+  before it acts on it.
   A module whose decided path the chart refuses is not read.
 
 The loader decides each branch point (below, "Branch points") as perl's
@@ -605,7 +606,23 @@ byte: for the top-level file `Result.Scope`'s form, each fact from its
 position; for a module what it has brought in so far. Where the decision
 changes the token stream, the loader re-parses the decided path and reads
 the statements that end after the point from the new parse; nothing is
-reloaded or re-lexed, and what it has resolved is kept. So a `use`, a `sub`
+reloaded or re-lexed, and what it has resolved is kept. A statement that
+turns a feature on or off maps the path's tokens again under the hints so
+far, and the loader re-parses it only where that changes a token's terminals,
+which only a later `isa` or `say` can. Where the chart refuses a path,
+the first parse and a module's narrowed one included, the statements that end
+before the byte it dies at are still resolved, inside a block or sub still
+open there too, and the path is mapped and read again under what they turn on
+or off: on 5.42.0, `use M; class Foo; my Foo $x;` compiles where `M` turns
+`class` on, and `use M; no M; isa(1);` where `M` turns `isa` on and off. Each
+reading follows at least one more resolved statement, so the readings end, but
+each reads the whole file: a file with many statements that each turn a
+feature on or off, words between them reading otherwise, costs the square of
+their number (200 blocks that each turn `isa` on and off, 11 KB, take seconds).
+`forest.Prefix` gives those statements: it recognizes the tokens before that
+byte as if the file ended there, leaving out the last ones where the file
+cannot end after them (`for my $x`), and builds the forest of what stands open
+at the last of them. So a `use`, a `sub`
 or a pragma on a discarded branch does not apply, and a module named only
 there is not loaded: on 5.42.0, `foo / 25; use M; 1 / 2;` with `foo`
 undeclared compiles `use M` and fails `Can't locate M.pm`, while with `foo`
@@ -640,8 +657,8 @@ ending the helper alone; and
 `builtin::export_lexically`, a lexical export (a declaration with `Lexical`
 set). A `warnings` tag carries the categories as the call names them, which
 are what perl keeps in `${^WARNING_BITS}`. A call in only some readings of the
-module's forest is tagged `Maybe`. `use M ()` calls no `import` and a run-time
-`require` brings no hints. A `BEGIN { X->import }` in a file applies X's tags
+module's forest is a gap at the `use` and brings no hint. `use M ()` calls no
+`import` and a run-time `require` brings no hints. A `BEGIN { X->import }` in a file applies X's tags
 to that file's own scope from the block's end, as a `BEGIN` block's
 `feature->import` does; a module's `BEGIN` blocks set hints in its own scope
 only, while its top level, read as its `import` is, reaches the scope that
@@ -742,7 +759,7 @@ facts then read from the package of that name in the same file as perl has
 compiled it by then; when its `.pm` is found on `@INC`; or when a `.tpm`
 declares it. The file's own forest is not narrowed as a module's is, so a hint
 call that package's `import` makes in only some of its readings is a hint gap
-at the `use`, never a `Maybe` hint. `strict`, `warnings`, `feature`, `lib`
+at the `use` too. `strict`, `warnings`, `feature`, `lib`
 and `subs`, which the loader reads natively, are located with no `.pm` found
 while the whole `@INC` is not known; where it is known, each must be found on
 it as any module must: on 5.42.0, `BEGIN { @INC = () } use subs qw(foo);` is
@@ -1425,10 +1442,11 @@ lists (below).
 | `lex-overhead` | chart/lex time over `lex.Tokenize` time (`lexer.Tokenize` on a file with no byte order mark), long-lived, the larger of the `std5k.pl` and `edit5k.pl` figures, each pass lexing its buffer 25 times | timing; ≤ 1.3 absolutely |
 | `lex-overhead-std5k` | the same on `std5k.pl` alone | timing |
 | `lex-overhead-aggregate` | the same over the aggregate | timing |
+| `lex-overhead-ondemand` | the lexing `forest.Parse` runs (`lex.LexChoices`, then `Path` with nothing decided) over `lex.Tokenize`, over the aggregate | timing |
 | `speed-ratio-std5k-longlived` | the chart's pipeline over RD on `std5k.pl`, long-lived | timing |
 | `speed-ratio-aggregate-longlived` | the same over the aggregate | timing |
 | `speed-ratio-aggregate-perfile` | the same with a fresh recognizer per file, over tables already loaded | timing |
-| `speed-stage-lex-aggregate-longlived` | chart/lex and narrowing alone over RD, over the aggregate | timing |
+| `speed-stage-lex-aggregate-longlived` | the lexing `forest.Parse` runs (as `lex-overhead-ondemand`'s) and narrowing alone over RD, over the aggregate | timing |
 | `speed-stage-recognize-aggregate-longlived` | recognition alone, on lattices prepared outside the timed span | timing |
 | `speed-stage-forest-aggregate-longlived` | `forest.Build` alone, from charts prepared outside the span | timing |
 | `speed-stage-resolve-aggregate-longlived` | `forest.Resolve` alone, on a fresh copy per pass of each file's forest | timing |

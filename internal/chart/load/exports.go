@@ -360,7 +360,7 @@ func (sc *fileScope) scope() forest.Scope {
 		index[key] = len(imports)
 		imports = append(imports, im)
 	}
-	return forest.Scope{Imports: imports}
+	return forest.Scope{Imports: imports, Hints: featureHints(sc.hints)}
 }
 
 // use applies one `use` statement.
@@ -454,6 +454,12 @@ func (s *session) use(sc *fileScope, u use) {
 			unread("", why)
 		} else {
 			sc.hints = append(sc.hints, h)
+		}
+	}
+	if u.module == "feature" && u.method == "" && !isEmptyList(u.list, u.listGiven) {
+		// Map reads the quoted names itself (lex's featuresAfter)
+		if _, ok := literalNames(u.list); !ok && u.listGiven {
+			unread("", "feature's list is computed")
 		}
 	}
 	e := s.locate(u)
@@ -903,4 +909,14 @@ func libraryLevel(levels []tpm.Level, op tpm.Operator) (grammar.LibraryLevel, er
 		}
 	}
 	return l, nil
+}
+
+// featureHints are the feature calls among hints, in the order they were made, which is their Pos order.
+func featureHints(hints []Hint) (hs []forest.Hint) {
+	for _, h := range hints {
+		if h.Pragma == "feature" {
+			hs = append(hs, forest.Hint{On: h.On, Features: h.Args, Pos: h.Pos})
+		}
+	}
+	return hs
 }

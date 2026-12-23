@@ -70,7 +70,7 @@ func pathTokens(s *lex.Stream) [][3]int {
 // compile order is the fix-up's under the loader's final scope given at every point, with the same decisions (that
 // forest.Parse reads the same path is TestLoaderDecidedPathEqualsDefaultParse's). A file
 // the loader stops at a compile error, or a UTF-16 one, is counted apart. No decision the loader takes there is made
-// without a forest, the fix-up's known gap (issue 01a2997b-ae4c).
+// on a path with no derivation.
 func TestLoaderDecidedPathEqualsParse(t *testing.T) {
 	tab, err := recognize.Embedded()
 	if err != nil {

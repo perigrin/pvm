@@ -49,3 +49,22 @@ func TestOnDemandForksInsideReadings(t *testing.T) {
 		t.Errorf("Points are not the one point at `foo`: %+v", pts)
 	}
 }
+
+// TestOnDemandRunIsOneEdge: while the plain path is the only one, its tokens between words that may be candidates are
+// one edge; until `foo`'s readings have merged back, it keeps a node at every step, for them to merge at.
+func TestOnDemandRunIsOneEdge(t *testing.T) {
+	src := []byte("$a = 1; foo $x; $b = 2; $c = 3;")
+	g := NewCursor(src, StartState()).OnDemand()
+	var plain []string
+	for n := 0; len(g.Nodes[n].Out) > 0; {
+		e := g.Edges[g.Nodes[n].Out[0]]
+		plain = append(plain, string(src[e.Toks[0].Start:e.Toks[len(e.Toks)-1].End]))
+		n = e.To
+	}
+	if want := []string{"$a = 1; ", "foo", " ", "$x", "; $b = 2; $c = 3;"}; !slices.Equal(plain, want) {
+		t.Errorf("the plain path's edges are %q, want %q", plain, want)
+	}
+	if got := g.Nodes[len(g.Nodes)-1].TokIndex; got != len(g.Plain) {
+		t.Errorf("the last node stands after %d plain tokens, want all %d", got, len(g.Plain))
+	}
+}

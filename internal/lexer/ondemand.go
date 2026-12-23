@@ -4,14 +4,15 @@
 package lexer
 
 import (
-	"container/heap"
+	"bytes"
 	"maps"
 	"reflect"
 	"slices"
 )
 
 // Lattice is Cursor.OnDemand's token lattice. A node is a step boundary and the lexer state there; an edge is one
-// step's tokens. Every node is lexed once in its own state, and a node where a word is read by its declaration also
+// step's tokens, or, on the plain path while it is the only path, those of every step up to the next word that may be
+// a candidate. Every node is lexed once in its own state, and a node where a word is read by its declaration also
 // once in each other reading's state: on the plain path as Branch reads the words of the plain lex, and off it the
 // same way within a reading. Edges run forward and every path from node 0 ends at the end of input.
 type Lattice struct {
@@ -34,7 +35,8 @@ type LatticeNode struct {
 	l   *lexer // the state awaiting its step
 }
 
-// LatticeEdge is one step from node From to node To: the word read as Reading, ReadDefault for the node's own step.
+// LatticeEdge is the step or steps (Lattice) from node From to node To: the word read as Reading, ReadDefault for the
+// node's own step.
 type LatticeEdge struct {
 	From, To int
 	Reading  Reading
@@ -50,39 +52,44 @@ func (c *Cursor) OnDemand() *Lattice {
 	g := &Lattice{}
 	root := c.l
 	root.toks = slices.Clone(c.l.toks)
-	pending := map[int][]int{}
-	h := &posHeap{}
+	// waiting are the nodes awaiting their step, the next to take last: the lowest byte's, and there the plain node
+	// first, so a path that merges with it has rejoined the plain path, then in the order they were made.
+	var waiting []int
 	add := func(n LatticeNode) int {
 		id := len(g.Nodes)
 		n.rep = id
 		g.Nodes = append(g.Nodes, n)
-		if len(pending[n.Pos]) == 0 {
-			heap.Push(h, n.Pos)
+		// shortcut: an insertion, linear in the paths alive, which are few; a heap if many readings never rejoin.
+		waiting = append(waiting, id)
+		for i := len(waiting) - 1; i > 0; i-- {
+			if o := &g.Nodes[waiting[i-1]]; o.Pos > n.Pos || o.Pos == n.Pos && n.Plain {
+				break
+			}
+			waiting[i-1], waiting[i] = waiting[i], waiting[i-1]
 		}
-		pending[n.Pos] = append(pending[n.Pos], id)
 		return id
 	}
+	var outs []int // the backing of the nodes' Out, each capped at the one edge most have
 	edge := func(from, to int, r Reading, toks []Token) {
-		g.Nodes[from].Out = append(g.Nodes[from].Out, len(g.Edges))
+		if n := &g.Nodes[from]; n.Out == nil {
+			if len(outs) == cap(outs) {
+				outs = make([]int, 0, max(16, 2*cap(outs)))
+			}
+			outs = append(outs, len(g.Edges))
+			n.Out = outs[len(outs)-1 : len(outs) : len(outs)]
+		} else {
+			n.Out = append(n.Out, len(g.Edges))
+		}
 		g.Edges = append(g.Edges, LatticeEdge{From: from, To: to, Reading: r, Toks: toks})
 	}
 	add(LatticeNode{Pos: root.pos, Plain: true, TokIndex: len(root.toks), l: &root})
-	for h.Len() > 0 {
-		p := heap.Pop(h).(int)
-		ids := pending[p]
-		delete(pending, p)
-		// The plain node first, so a path that merges with it has rejoined the plain path.
-		slices.SortStableFunc(ids, func(a, b int) int {
-			switch {
-			case g.Nodes[a].Plain == g.Nodes[b].Plain:
-				return 0
-			case g.Nodes[a].Plain:
-				return -1
-			}
-			return 1
-		})
-		var kept []int
-		for _, id := range ids {
+	var kept []int // the nodes at the byte taken that merged into no other
+	for len(waiting) > 0 {
+		p := g.Nodes[waiting[len(waiting)-1]].Pos
+		kept = kept[:0]
+		for len(waiting) > 0 && g.Nodes[waiting[len(waiting)-1]].Pos == p {
+			id := waiting[len(waiting)-1]
+			waiting = waiting[:len(waiting)-1]
 			n := &g.Nodes[id]
 			if k := slices.IndexFunc(kept, func(k int) bool { return sameKey(g.Nodes[k].l, n.l) }); k >= 0 {
 				n.rep, n.l = kept[k], nil
@@ -103,6 +110,10 @@ func (c *Cursor) OnDemand() *Lattice {
 			}
 			k := len(l.toks)
 			l.step(scanOne)
+			// With no other path awaiting a step none can merge with this one, so it needs no node until a word may fork it.
+			for pre == nil && n.Plain && len(kept) == 1 && len(waiting) == 0 && l.pos < len(l.src) && !l.mayBeCandidate() {
+				l.step(scanOne)
+			}
 			toks := l.toks[k:len(l.toks):len(l.toks)]
 			edge(id, add(LatticeNode{Pos: l.pos, Plain: n.Plain, TokIndex: len(l.toks), l: l}), ReadDefault, toks)
 			if pre == nil || !(&Cursor{*pre}).Candidate(toks[0]) {
@@ -251,38 +262,37 @@ func (l *lexer) isX(i int) bool {
 	return t.Kind == Word && t.End-t.Start == 1 && l.src[t.Start] == 'x'
 }
 
-// sameKey reports whether a and b, at one byte, lex forward alike: equal windows and equal States.
+// sameKey reports whether a and b, at one byte, lex forward alike: equal windows and equal States, an empty collection
+// equal to a missing one, as State.Equal compares them, but by type, with nothing copied or boxed.
+// TestSameKeyListsEveryLexerField fails on a field it neither compares nor is said there to leave out.
 func sameKey(a, b *lexer) bool {
-	return slices.Equal(a.keyWindow(), b.keyWindow()) && reflect.DeepEqual(a.keyState(), b.keyState())
+	return a.expect == b.expect && a.utf8Pragma == b.utf8Pragma && a.utf8Always == b.utf8Always &&
+		a.bytesPragma == b.bytesPragma && a.utf8Scoped == b.utf8Scoped && a.openSquares == b.openSquares &&
+		a.closedBlock == b.closedBlock && a.closedTermBlock == b.closedTermBlock && a.openedBlock == b.openedBlock &&
+		a.listOpParen == b.listOpParen && a.listOpEmptyHash == b.listOpEmptyHash && a.xrefBlock == b.xrefBlock &&
+		a.listOpXref == b.listOpXref && a.sawSubWord == b.sawSubWord && a.expectPrototype == b.expectPrototype &&
+		a.anonHead == b.anonHead && a.methodHead == b.methodHead && a.sigPending == b.sigPending &&
+		a.sigDepth == b.sigDepth && a.globStar == b.globStar && a.sawPackageWord == b.sawPackageWord &&
+		a.classSyntax == b.classSyntax && a.classFeature == b.classFeature && a.sawPackageName == b.sawPackageName &&
+		a.inSubAttrs == b.inSubAttrs && a.sawAttrColon == b.sawAttrColon && a.attrArgDepth == b.attrArgDepth &&
+		a.sawLabelWord == b.sawLabelWord && a.useHead == b.useHead && a.signatures == b.signatures &&
+		a.noApostropheSeparator == b.noApostropheSeparator && a.typed == b.typed &&
+		a.pendingVersionMajor == b.pendingVersionMajor && a.pendingPragma == b.pendingPragma &&
+		a.sawFormatWord == b.sawFormatWord && a.pendingFormat == b.pendingFormat && a.inFormat == b.inFormat &&
+		a.constState == b.constState && a.constDepth == b.constDepth && a.constKey == b.constKey &&
+		a.constLexical == b.constLexical && a.branch == b.branch && a.listSlot == b.listSlot &&
+		slices.Equal(a.barewordOps, b.barewordOps) && slices.Equal(a.pragmaScopes, b.pragmaScopes) &&
+		slices.Equal(a.brackets, b.brackets) && slices.Equal(a.lexSubs, b.lexSubs) &&
+		slices.Equal(a.lexSubBodies, b.lexSubBodies) && slices.Equal(a.packages, b.packages) &&
+		slices.EqualFunc(a.pending, b.pending, func(x, y pendingHeredoc) bool {
+			return bytes.Equal(x.term, y.term) && x.indent == y.indent && x.openPos == y.openPos
+		}) &&
+		slices.Equal(a.keyWindow(), b.keyWindow()) && sameDecls(a.constSubs, b.constSubs) && sameDecls(a.subs, b.subs)
 }
 
-// keyState is l as State.Equal compares it, with nothing copied: the cursor, the output and the sharing mark cleared,
-// and every empty collection nil. A declared-subs set two forks still share is one map, which DeepEqual
-// compares without walking it; sets written apart compare by content.
-func (l *lexer) keyState() lexer {
-	c := *l
-	c.src, c.pos, c.toks, c.peekEnd, c.declsShared = nil, 0, nil, 0, false
-	c.barewordOps = nilIfEmpty(c.barewordOps)
-	c.brackets = nilIfEmpty(c.brackets)
-	c.lexSubs = nilIfEmpty(c.lexSubs)
-	c.packages = nilIfEmpty(c.packages)
-	c.pragmaScopes = nilIfEmpty(c.pragmaScopes)
-	c.lexSubBodies = nilIfEmpty(c.lexSubBodies)
-	c.pending = nilIfEmpty(c.pending)
-	if len(c.constSubs) == 0 {
-		c.constSubs = nil
-	}
-	if len(c.subs) == 0 {
-		c.subs = nil
-	}
-	return c
-}
-
-func nilIfEmpty[T any](s []T) []T {
-	if len(s) == 0 {
-		return nil
-	}
-	return s
+// sameDecls compares two declared-subs sets by content, without walking one two forks still share.
+func sameDecls(a, b map[string]bool) bool {
+	return reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer() || maps.Equal(a, b)
 }
 
 // fork is a copy of l to step apart from it, with the tail of its history that the scanners and keyWindow read, and
@@ -346,20 +356,6 @@ func (l *lexer) mayBeCandidate() bool {
 		return true
 	}
 	return !perlKeywords[string(l.src[l.pos:e])] && string(l.src[l.pos:e]) != "x"
-}
-
-// posHeap is the bytes with nodes awaiting their step, lowest first.
-type posHeap []int
-
-func (h posHeap) Len() int           { return len(h) }
-func (h posHeap) Less(i, j int) bool { return h[i] < h[j] }
-func (h posHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
-func (h *posHeap) Push(x any)        { *h = append(*h, x.(int)) }
-func (h *posHeap) Pop() any {
-	o := *h
-	x := o[len(o)-1]
-	*h = o[:len(o)-1]
-	return x
 }
 
 // PlainUnlessCandidate lexes c's source plainly, as Tokenize does, and reports false at the first word OnDemand would

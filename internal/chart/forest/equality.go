@@ -176,7 +176,7 @@ var (
 // perly.y's precedence (the V2 design's §5). Where it refuses, the forest is nil and the Refusal names the stage
 // that refused (grammar, scope or precedence) with Byte 0: the differential compares verdicts, not bytes.
 func V1Forest(tab *grammar.Tables, src []byte, scope Scope) (*Forest, Refusal) {
-	s, _ := lex.Lex(src, tab.Tokens)
+	s, _ := lex.Lex(src, tab.Tokens, scope.Hints...)
 	l := lex.Linear(s)
 	c, err := recognize.Recognize(V1Recognizer(tab), l)
 	if err != nil {
