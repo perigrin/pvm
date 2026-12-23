@@ -35,7 +35,8 @@ func TestWordsShareNoWrittenSlice(t *testing.T) {
 		var hist [][]Token
 		edges := map[edge]given{}
 		met := func() {
-			for _, n := range w.nodes[len(states):] {
+			for len(states) < len(w.nodes) {
+				n := w.nodes[len(states)]
 				states, hist = append(states, State{*n.pre}.Clone()), append(hist, slices.Clone(n.pre.toks))
 			}
 		}
@@ -67,5 +68,65 @@ func TestWordsShareNoWrittenSlice(t *testing.T) {
 	}
 	if asked < 20000 {
 		t.Errorf("%d readings were asked, want 20000 or more: the check checked little", asked)
+	}
+}
+
+// TestWordsKeepOnePath: Keep leaves a path's nodes their numbers, bytes and readings, however often it is called, and a
+// path walked after it is the one a lattice that keeps all gives. A node it let go panics wherever it is asked for, and
+// its number is not given again.
+func TestWordsKeepOnePath(t *testing.T) {
+	src := []byte("foo { bar / 2; } baz { foo => 1, bar { 2 } } / 3; #/\nfoo { bar { baz / 4 } }; bar $x, { foo <<A }\nq / 2\nA\n;")
+	r := rand.New(rand.NewPCG(43, 0))
+	w, all := NewCursor(src, StartState()).Words(), NewCursor(src, StartState()).Words()
+	gone := map[int]bool{}
+	for range 200 {
+		path := map[int]Reading{}
+		n, toks := w.Start()
+		m, want := all.Start()
+		for n != End && m != End && slices.Equal(toks, want) && w.Pos(n) == all.Pos(m) {
+			if gone[n] {
+				t.Fatalf("node %d is on a path again after it was let go", n)
+			}
+			rd := Reading(r.IntN(4))
+			if w.Diverges(n, rd) != all.Diverges(m, rd) {
+				t.Fatalf("reading %d of the word at %d diverges in one lattice only", rd, w.Pos(n))
+			}
+			if !all.Diverges(m, rd) {
+				rd = ReadDefault
+			}
+			path[n] = rd
+			n, toks = w.Edge(n, rd)
+			m, want = all.Edge(m, rd)
+		}
+		if n != End || m != End || !slices.Equal(toks, want) {
+			t.Fatalf("a path is not what it is in a lattice that keeps all")
+		}
+		pos := map[int]int{}
+		for n := range w.nodes {
+			pos[n] = w.Pos(n)
+		}
+		w.Keep(path)
+		for n, at := range pos {
+			if _, on := path[n]; on {
+				if w.Pos(n) != at {
+					t.Fatalf("node %d is at byte %d, and was at %d", n, w.Pos(n), at)
+				}
+				continue
+			}
+			gone[n] = true
+			for name, use := range map[string]func(){"Pos": func() { w.Pos(n) }, "Edge": func() { w.Edge(n, ReadDefault) }, "Diverges": func() { w.Diverges(n, ReadList) }} {
+				func() {
+					defer func() {
+						if recover() == nil {
+							t.Fatalf("%s answers for node %d, which was let go", name, n)
+						}
+					}()
+					use()
+				}()
+			}
+		}
+	}
+	if len(gone) < 200 {
+		t.Errorf("%d nodes were let go, want 200 or more: the check checked little", len(gone))
 	}
 }

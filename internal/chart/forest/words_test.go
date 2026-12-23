@@ -6,6 +6,7 @@ package forest
 import (
 	"fmt"
 	"math/rand/v2"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -126,5 +127,47 @@ func TestNestedUndeclaredBlocksStayLinear(t *testing.T) {
 		{name: "new Foo", unit: "new Foo { child => ", close: "}", nodes: 3, toks: 43, nodesSquare: 3, toksSquare: 12},
 	} {
 		lexesInProportion(t, s)
+	}
+}
+
+// TestAbandonedPathsAreFreed: what the lattice holds after the fix-up is in proportion to the path it decided, not to
+// the paths it took: no more than twice what one walk down that path holds.
+func TestAbandonedPathsAreFreed(t *testing.T) {
+	tab := committedTables(t)
+	r := recognize.New(tab, recognize.Options{})
+	live := func() int {
+		runtime.GC()
+		runtime.GC() // the second ends the first's sweep, and empties the pools
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return int(m.HeapAlloc)
+	}
+	for _, s := range []repeated{
+		{name: "sub", pre: "use Math::Trig;\n", unit: "sub N { my ($r) = @_; return $r * pi / 180; }\n"},
+		{name: "hash config", unit: "node { name => 'n', child => ", close: "}"},
+	} {
+		src := s.source(40)
+		fixup(tab, r, lex.LexChoices(src, false, tab.Tokens), src, func(int, lex.Path, *Forest) Scope { return Scope{} })
+		before := live()
+		c := lex.LexChoices(src, false, tab.Tokens)
+		paths := fixupParses.Load()
+		_, _, _, ds := fixup(tab, r, c, src, func(int, lex.Path, *Forest) Scope { return Scope{} })
+		paths = fixupParses.Load() - paths
+		held := live() - before
+		dec := map[int]lexer.Reading{}
+		for _, d := range ds {
+			dec[d.Byte] = d.Reading
+		}
+		one := lex.LexChoices(src, false, tab.Tokens)
+		before = live()
+		one = lex.LexChoices(src, false, tab.Tokens)
+		one.Path(dec)
+		want := 2 * (live() - before)
+		runtime.KeepAlive(c)
+		runtime.KeepAlive(one)
+		t.Logf("%s: %d bytes held after %d paths, one path's %d", s.name, held, paths, want/2)
+		if paths < 40 || want < 10000 || held > want {
+			t.Errorf("%s: the lattice holds %d bytes after %d paths, want at most %d after 40 or more", s.name, held, paths, want)
+		}
 	}
 }

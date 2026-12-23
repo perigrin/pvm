@@ -250,6 +250,8 @@ func (c *Choices) Under(hints ...Hint) *Choices { return LexChoices(c.file, c.de
 // Path is the path from the lattice's first node that takes, at each word dec decides, by its byte, the edge of its
 // reading where that lexes otherwise than the node's own step, and the node's own step everywhere else, mapped as a stream;
 // and the points on it, in byte order. With dec empty it is the plain lex's path.
+// A path with a decision lets go of what c holds beside it (lexer.Words.Keep), so ask Changes only of the last path's
+// points, and what an earlier path lexed is lexed again if one returns to it.
 // hints are those c was lexed under and any since that turn neither signatures nor class on or off (Retold).
 func (c *Choices) Path(dec map[int]lexer.Reading, hints ...Hint) (Path, []Point) {
 	if c.words == nil {
@@ -259,6 +261,7 @@ func (c *Choices) Path(dec map[int]lexer.Reading, hints ...Hint) (Path, []Point)
 	n, ts := c.words.Start()
 	toks := slices.Clone(ts)
 	var pts []Point
+	on := map[int]lexer.Reading{}
 	for n != lexer.End {
 		var rs []lexer.Reading
 		r, at := lexer.ReadDefault, c.words.Pos(n)+c.bom
@@ -273,8 +276,12 @@ func (c *Choices) Path(dec map[int]lexer.Reading, hints ...Hint) (Path, []Point)
 		if len(rs) > 0 {
 			pts = append(pts, Point{Node: n, Byte: at, Readings: rs})
 		}
+		on[n] = r
 		n, ts = c.words.Edge(n, r)
 		toks = append(toks, ts...)
+	}
+	if len(dec) > 0 { // the plain path comes first, and leaves nothing behind
+		c.words.Keep(on)
 	}
 	if c.bom != 0 {
 		toks = shifted(toks, c.bom)

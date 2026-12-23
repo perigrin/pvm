@@ -9,17 +9,20 @@ import "slices"
 // (Candidate) in the lexer state it is met in; its edges are the word's readings, each with the tokens from the word
 // up to the next node. Two paths that meet a word in one state (sameKey) are one node from there on. An edge is
 // lexed when it is first asked for, and kept, so a Words is for one goroutine; the same text is lexed again in each
-// state it is reached in. The caller must not change the tokens it gives.
+// state it is reached in, and again where a path returns to what Keep let go. The caller must not change the tokens it
+// gives.
 type Words struct {
 	start wordEdge
-	nodes []wordNode
-	at    map[wordKey]int // the last node made at each key, counted from 1
+	nodes map[int]*wordNode // those held: another's number finds nil, which every use of it panics on
+	at    map[wordKey]int   // the last node made at each key, counted from 1
+
+	met, lexed int // Size
 }
 
 type wordNode struct {
 	next int    // the node made at this key before it, -1 if none
 	pre  *lexer // the state before the word, only ever forked
-	own  *lexer // the state after it as Tokenize reads it, until that edge is lexed
+	own  *lexer // the state after it as Tokenize reads it, until that edge is lexed; nil since
 	from int    // the word's index in own's tokens
 	mid  *lexer // the state on its own step's edge after the significant token that follows, compared only
 	out  [ReadBlock + 1]wordEdge
@@ -55,7 +58,7 @@ const End = -1
 
 // Words is c's source's lattice of words. c has lexed none of it yet.
 func (c *Cursor) Words() *Words {
-	w := &Words{at: map[wordKey]int{}}
+	w := &Words{nodes: map[int]*wordNode{}, at: map[wordKey]int{}}
 	l := c.l
 	w.start = w.lex(&l, 0)
 	return w
@@ -79,9 +82,11 @@ func (w *Words) lex(l *lexer, k int) wordEdge {
 		if !(&Cursor{*pre}).Candidate(l.toks[i]) {
 			continue
 		}
-		w.nodes = append(w.nodes, wordNode{pre: pre, own: l, from: i, next: w.at[key] - 1})
-		w.at[key] = len(w.nodes)
-		return wordEdge{true, len(w.nodes) - 1, l.toks[k:i:i]}
+		n := w.met
+		w.met++
+		w.nodes[n] = &wordNode{pre: pre, own: l, from: i, next: w.at[key] - 1}
+		w.at[key] = n + 1
+		return wordEdge{true, n, l.toks[k:i:i]}
 	}
 	return wordEdge{true, End, l.toks[k:len(l.toks):len(l.toks)]}
 }
@@ -92,30 +97,45 @@ func (w *Words) Start() (int, []Token) { return w.start.to, w.start.toks }
 // Pos is the byte node n's word starts at.
 func (w *Words) Pos(n int) int { return w.nodes[n].pre.pos }
 
-// Size is how many nodes have been met, and how many tokens their edges asked for hold.
-func (w *Words) Size() (nodes, toks int) {
-	for _, n := range w.nodes {
-		for _, e := range n.out {
-			toks += len(e.toks)
-		}
+// Size is how many nodes have been met, and how many tokens were lexed for the edges asked for, held still or not.
+func (w *Words) Size() (nodes, toks int) { return w.met, w.lexed + len(w.start.toks) }
+
+// Keep lets go of all but one path: the nodes that are not in path, and the edges of those that are but for the reading
+// path gives. A node let go is no node to ask for any more. An edge let go is lexed again if it is asked for, to new
+// nodes, and what Diverges has said of a node stays said.
+func (w *Words) Keep(path map[int]Reading) {
+	nodes := make(map[int]*wordNode, len(path))
+	clear(w.at)
+	for n, r := range path {
+		x := w.nodes[n]
+		e, key := x.out[r], x.pre.wordKey()
+		x.out = [ReadBlock + 1]wordEdge{}
+		x.out[r] = e
+		x.next = w.at[key] - 1
+		nodes[n], w.at[key] = x, n+1
 	}
-	return len(w.nodes), toks + len(w.start.toks)
+	w.nodes = nodes
 }
 
 // Edge is the tokens from node n's word, read as r, up to the next node, and that node.
 func (w *Words) Edge(n int, r Reading) (int, []Token) {
-	if !w.nodes[n].out[r].done {
-		e := w.edge(n, r) // which may grow nodes
-		w.nodes[n].out[r] = e
-	}
 	e := &w.nodes[n].out[r]
+	if !e.done {
+		*e = w.edge(n, r)
+		w.lexed += len(e.toks)
+	}
 	return e.to, e.toks
 }
 
 func (w *Words) edge(n int, r Reading) wordEdge {
-	x := &w.nodes[n]
+	x := w.nodes[n]
 	if r == ReadDefault {
 		l, k := x.own, x.from
+		if l == nil { // Keep let the edge go
+			l = x.pre.fork()
+			k = len(l.toks)
+			l.step(scanOne)
+		}
 		x.own = nil
 		if w.toMid(l, nil) {
 			x.mid = l.fork()
@@ -123,7 +143,6 @@ func (w *Words) edge(n int, r Reading) wordEdge {
 		return w.lex(l, k)
 	}
 	w.Edge(n, ReadDefault)
-	x = &w.nodes[n]
 	l := x.pre.fork()
 	l.branch = branch{at: l.pos, as: r}
 	k := len(l.toks)
