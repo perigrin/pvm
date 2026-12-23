@@ -1,15 +1,15 @@
-----xc-c xxxxccxc xxxxxxxx xxxxccxc xxxxccxc ----xc-c ----xc-c | all any break catch isa method x
-hhchhccc cccccccc xxxxxxxx cccccccc cccccccc hhchhccc hhchhccc | print printf say exec system
-hhhhhchc hhhhhchc hhhhhxhx hhhhhchc hhhhhchc hhhhhchc hhhhhchc | sort
-x-ccxccc cccccccc xxxxxxxx cccccccc cccccccc x-ccxccc x-ccxccc | bless chmod chown die eval evalbytes formline join kill mkdir not pack prototype return reverse scalar setpgrp split sprintf syscall unlink unpack utime warn grep map
-x-ccxccx cccccccx xxxxxxxx cccccccx cccccccx x-ccxccx x-ccxccx | abs alarm caller chdir chr chroot cos defined exit exp fc getgrgid getgrnam gethostbyname getnetbyname getpgrp getprotobyname getpwnam getpwuid gmtime hex int lc lcfirst length localtime log oct ord quotemeta rand readlink readpipe ref reset rmdir sethostent setnetent setprotoent setservent sin sleep sqrt srand study uc ucfirst umask
-x-ccxcxx ccccccxx xxxxxxxx ccccccxx ccccccxx x-ccxcxx x-ccxcxx | getprotobynumber glob
-x-cxxccc cccccccc xxxxxxxx cccccccc cccccccc x-cxxccc x-cxxccc | close closedir eof fileno getc getpeername getsockname lstat readdir readline rewinddir stat tell telldir write
-x-xxxcxc x-xxccxc x-xxxxxx x-xxccxc x-xxccxc x-xxxcxc x-xxxcxc | goto
-x-xxxcxx ccxxccxx xxxxxxxx ccxxccxx ccxxccxx x-xxxcxx x-xxxcxx | do
-xxccxccx xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx xxccxccx xxccxccx | chomp chop lock pos tied undef untie
-xxcxxccc cccccccc xxxxxxxx cccccccc cccccccc xxcxxccc xxcxxccc | binmode open
-xxcxxcxx ccccccxx xxxxxxxx ccccccxx ccccccxx xxcxxcxx xxcxxcxx | select
-xxxxxxcc xxxxxxcc xxxxxxxx xxxxxxcc xxxxxxcc xxxxxxcc xxxxxxcc | accept atan2 bind connect crypt flock gethostbyaddr getnetbyaddr getpriority getservbyname getservbyport index link listen msgget opendir pipe rename rindex seekdir semop shutdown substr symlink syswrite truncate waitpid
-xxxxxxcc xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxcc xxxxxxcc | tie
-xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx | continue dbmclose dbmopen delete dump each endgrent endhostent endnetent endprotoent endpwent endservent exists fcntl fork getgrent gethostent getlogin getnetent getppid getprotoent getpwent getservent getsockopt ioctl keys msgctl msgrcv msgsnd pop push read recv seek semctl semget send setgrent setpriority setpwent setsockopt shift shmctl shmget shmread shmwrite socket socketpair splice sysopen sysread sysseek time times unshift values vec wait wantarray eq ne lt gt le ge cmp and or xor
+----xc-c-c- xxxxccxcxcx xxxxxxxxxxx xxxxccxcxcx xxxxccxcxcx ----xc-c-c- ----xc-c-c- | all any break catch isa method x
+hhchhccchhc ccccccccccc xxxxxxxxxxx ccccccccccc ccccccccccc hhchhccchhc hhchhccchhc | print printf say exec system
+hhhhhchchhh hhhhhchchhh hhhhhxhxhhh hhhhhchchhh hhhhhchchhh hhhhhchchhh hhhhhchchhh | sort
+x-ccxcccccc ccccccccccc xxxxxxxxxxx ccccccccccc ccccccccccc x-ccxcccccc x-ccxcccccc | bless chmod chown die eval evalbytes formline join kill mkdir not pack prototype return reverse scalar setpgrp split sprintf syscall unlink unpack utime warn grep map
+x-ccxccxccc cccccccxccc xxxxxxxxxxx cccccccxccc cccccccxccc x-ccxccxccc x-ccxccxccc | abs alarm caller chdir chr chroot cos defined exit exp fc getgrgid getgrnam gethostbyname getnetbyname getpgrp getprotobyname getpwnam getpwuid gmtime hex int lc lcfirst length localtime log oct ord quotemeta rand readlink readpipe ref reset rmdir sethostent setnetent setprotoent setservent sin sleep sqrt srand study uc ucfirst umask
+x-ccxcxxccc ccccccxxccc xxxxxxxxxxx ccccccxxccc ccccccxxccc x-ccxcxxccc x-ccxcxxccc | getprotobynumber glob
+x-cxxcccxxc ccccccccccc xxxxxxxxxxx ccccccccccc ccccccccccc x-cxxcccxxc x-cxxcccxxc | close closedir eof fileno getc getpeername getsockname lstat readdir readline rewinddir stat tell telldir write
+x-xxxcxcxcx x-xxccxcxcx x-xxxxxxxxx x-xxccxcxcx x-xxccxcxcx x-xxxcxcxcx x-xxxcxcxcx | goto
+x-xxxcxxxcx ccxxccxxxcx xxxxxxxxxxx ccxxccxxxcx ccxxccxxxcx x-xxxcxxxcx x-xxxcxxxcx | do
+xxccxccxccc xxxxxxxxxxx xxxxxxxxxxx xxxxxxxxxxx xxxxxxxxxxx xxccxccxccc xxccxccxccc | chomp chop lock pos tied undef untie
+xxcxxcccxxc ccccccccccc xxxxxxxxxxx ccccccccccc ccccccccccc xxcxxcccxxc xxcxxcccxxc | binmode open
+xxcxxcxxxxc ccccccxxccc xxxxxxxxxxx ccccccxxccc ccccccxxccc xxcxxcxxxxc xxcxxcxxxxc | select
+xxxxxxccxxx xxxxxxccxxx xxxxxxxxxxx xxxxxxccxxx xxxxxxccxxx xxxxxxccxxx xxxxxxccxxx | accept atan2 bind connect crypt flock gethostbyaddr getnetbyaddr getpriority getservbyname getservbyport index link listen msgget opendir pipe rename rindex seekdir semop shutdown substr symlink syswrite truncate waitpid
+xxxxxxccxxx xxxxxxxxxxx xxxxxxxxxxx xxxxxxxxxxx xxxxxxxxxxx xxxxxxccxxx xxxxxxccxxx | tie
+xxxxxxxxxxx xxxxxxxxxxx xxxxxxxxxxx xxxxxxxxxxx xxxxxxxxxxx xxxxxxxxxxx xxxxxxxxxxx | continue dbmclose dbmopen delete dump each endgrent endhostent endnetent endprotoent endpwent endservent exists fcntl fork getgrent gethostent getlogin getnetent getppid getprotoent getpwent getservent getsockopt ioctl keys msgctl msgrcv msgsnd pop push read recv seek semctl semget send setgrent setpriority setpwent setsockopt shift shmctl shmget shmread shmwrite socket socketpair splice sysopen sysread sysseek time times unshift values vec wait wantarray eq ne lt gt le ge cmp and or xor

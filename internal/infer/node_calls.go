@@ -290,7 +290,8 @@ func (w *nodeWalk[N]) branchesReturn(then, els N) (types.Type, bool) {
 
 // subDecl defines a named sub, by its qualified name in the package in force, or a lexical one (`my sub`) in the
 // scope it is written in, and walks its body as code, its return type the join of what its returns and its last
-// statement give where every one is known. A phaser and `sub f;` define nothing that is called by name.
+// statement give where every one is known. A phaser and `sub f;` define nothing that is called by name; `my sub f;`
+// declares the lexical name.
 func (w *nodeWalk[N]) subDecl(n N, r int) {
 	var name, proto, attr string
 	var body N
@@ -312,7 +313,7 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 				}
 			}
 		case "subname":
-			name = w.text(c)
+			name = colons(w.text(c))
 		case "proto":
 			proto = w.text(c)
 		case "subattrlist":
@@ -328,10 +329,10 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 	if name != "" && (!lexical || our) {
 		// `our sub f` is the package's f, by a lexical name too.
 		q := qualify(name, w.pkg)
-		w.subs[q] = append(w.subs[q], declared{proto: proto, name: q, pos: n.Span().End})
+		w.subs[q] = append(w.subs[q], declared{proto: proto, name: q, pos: n.Span().End, body: hasBody})
 	}
 	key := ""
-	if name != "" && hasBody {
+	if name != "" && (hasBody || lexical && !our) {
 		sp := n.Span()
 		sym := Symbol{Type: types.Code, Kind: SymSubroutine, StartByte: uint32(sp.Start), EndByte: uint32(sp.End), decl: n.ID(),
 			proto: proto}
@@ -511,6 +512,7 @@ func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 	if name == "" {
 		return callee{}, false
 	}
+	name = colons(name)
 	qualified := strings.Contains(name, "::")
 	if !qualified {
 		if sym, ok := w.st.Lookup("&" + name); ok {

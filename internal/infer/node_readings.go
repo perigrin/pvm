@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/cst"
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -27,10 +28,17 @@ type readingFrame struct {
 	diags       []Diagnostic
 	seen        map[Diagnostic]bool
 	contradicts bool
+	// undecided is whether perl takes this reading or another by a declaration the loader could not see, so that no
+	// type error rules it out.
+	undecided bool
+	// unsure is the errors of seen that only some readings of an undecided node under this one have. perl may take
+	// one of the others, so they rule out nothing here either.
+	unsure map[Diagnostic]bool
 }
 
 // hold keeps d with the reading, once.
 func (f *readingFrame) hold(d Diagnostic) {
+	delete(f.unsure, d)
 	if f.seen[d] {
 		return
 	}
@@ -79,7 +87,11 @@ func (w *nodeWalk[N]) readings(n N, k int) types.Type {
 		contradicted = contradicted && frames[r].contradicts
 		keptFacts = append(keptFacts, facts[r])
 		for _, d := range frames[r].diags {
-			w.report(d)
+			unsure := frames[r].unsure[d]
+			for _, s := range kept {
+				unsure = unsure || frames[r].undecided && !frames[s].seen[d]
+			}
+			w.reportUnder(d, unsure)
 		}
 		if w.returns != nil {
 			if i == 0 {
@@ -126,8 +138,8 @@ func newNodeFacts() nodeFacts {
 // take puts in f what the readings kept, whose facts are from, find of the nodes under them. Where two differ on a
 // node, its types are joined and what either keeps is kept; whichever comes first, the result is the same.
 func (f *nodeFacts) take(from []nodeFacts) {
-	takeMap(f.types, from, func(g nodeFacts) map[cst.ID]types.Type { return g.types }, types.Join)
-	takeMap(f.readingTypes, from, func(g nodeFacts) map[cst.ID][]types.Type { return g.readingTypes },
+	takeMap(&f.types, from, func(g nodeFacts) map[cst.ID]types.Type { return g.types }, types.Join)
+	takeMap(&f.readingTypes, from, func(g nodeFacts) map[cst.ID][]types.Type { return g.readingTypes },
 		func(a, b []types.Type) []types.Type {
 			out := make([]types.Type, len(a))
 			for i := range a {
@@ -135,17 +147,17 @@ func (f *nodeFacts) take(from []nodeFacts) {
 			}
 			return out
 		})
-	takeMap(f.kept, from, func(g nodeFacts) map[cst.ID][]int { return g.kept }, func(a, b []int) []int {
+	takeMap(&f.kept, from, func(g nodeFacts) map[cst.ID][]int { return g.kept }, func(a, b []int) []int {
 		out := append(slices.Clone(a), b...)
 		slices.Sort(out)
 		return slices.Compact(out)
 	})
 	either := func(a, b bool) bool { return a || b }
-	takeMap(f.parens, from, func(g nodeFacts) map[cst.ID]bool { return g.parens }, either)
-	takeMap(f.possibleUndef, from, func(g nodeFacts) map[cst.ID]bool { return g.possibleUndef }, either)
-	takeMap(f.ctx, from, func(g nodeFacts) map[cst.ID]types.Context { return g.ctx },
+	takeMap(&f.parens, from, func(g nodeFacts) map[cst.ID]bool { return g.parens }, either)
+	takeMap(&f.possibleUndef, from, func(g nodeFacts) map[cst.ID]bool { return g.possibleUndef }, either)
+	takeMap(&f.ctx, from, func(g nodeFacts) map[cst.ID]types.Context { return g.ctx },
 		func(a, b types.Context) types.Context { return min(a, b) })
-	takeMap(f.class, from, func(g nodeFacts) map[cst.ID]string { return g.class }, func(a, b string) string {
+	takeMap(&f.class, from, func(g nodeFacts) map[cst.ID]string { return g.class }, func(a, b string) string {
 		if a != b {
 			return ""
 		}
@@ -153,18 +165,28 @@ func (f *nodeFacts) take(from []nodeFacts) {
 	})
 }
 
-// takeMap sets in to, for each node one of from's maps holds, what they hold for it, merged where several do.
-func takeMap[V any](to map[cst.ID]V, from []nodeFacts, of func(nodeFacts) map[cst.ID]V, merge func(a, b V) V) {
-	merged := map[cst.ID]V{}
-	for _, f := range from {
+// takeMap sets in *to, for each node one of from's maps holds, what they hold for it, merged where several do. It uses
+// up from's maps: the larger of them and *to takes in the smaller, so a node nested in many readings is not copied at each.
+func takeMap[V any](to *map[cst.ID]V, from []nodeFacts, of func(nodeFacts) map[cst.ID]V, merge func(a, b V) V) {
+	found := of(from[0])
+	for _, f := range from[1:] {
 		for id, v := range of(f) {
-			if was, ok := merged[id]; ok {
+			if was, ok := found[id]; ok {
 				v = merge(was, v)
 			}
-			merged[id] = v
+			found[id] = v
 		}
 	}
-	maps.Copy(to, merged)
+	if len(*to) > len(found) {
+		maps.Copy(*to, found)
+		return
+	}
+	for id, v := range *to {
+		if _, ok := found[id]; !ok {
+			found[id] = v
+		}
+	}
+	*to = found
 }
 
 // allReadings is the indices of k readings.
@@ -176,9 +198,24 @@ func allReadings(k int) []int {
 	return out
 }
 
+// reportUnder reports d, found by a reading kept at a node under the walk, to the reading around that node, if any.
+func (w *nodeWalk[N]) reportUnder(d Diagnostic, unsure bool) {
+	k := len(w.weighing)
+	if k == 0 || !unsure || w.weighing[k-1].seen[d] {
+		w.report(d)
+		return
+	}
+	w.report(d)
+	f := w.weighing[k-1]
+	if f.unsure == nil {
+		f.unsure = map[Diagnostic]bool{}
+	}
+	f.unsure[d] = true
+}
+
 // ruleOut is the readings, by index, left at a node whose readings walked as frames says: those no declared fact
-// contradicts and, of those, the ones with no type error that another of them lacks, or all of them where every one
-// has such an error. Where every reading is contradicted, all are left, so that the error of the contradiction is
+// contradicts and, of those, the undecided ones and the ones with no type error that another of them lacks, or all of
+// them where that leaves none. Where every reading is contradicted, all are left, so that the error of the contradiction is
 // reported whichever holds it. The readings left tie.
 func ruleOut(frames []*readingFrame) []int {
 	var consistent []int
@@ -195,10 +232,10 @@ func ruleOut(frames []*readingFrame) []int {
 		own := false
 		for _, d := range frames[r].diags {
 			for _, s := range consistent {
-				own = own || typeError(d) && !frames[s].seen[d]
+				own = own || typeError(d) && !frames[r].unsure[d] && !frames[s].seen[d]
 			}
 		}
-		if !own {
+		if !own || frames[r].undecided {
 			clean = append(clean, r)
 		}
 	}
@@ -208,7 +245,8 @@ func ruleOut(frames []*readingFrame) []int {
 	return clean
 }
 
-// typeError is whether d may rule a reading out: an Error, and neither a strict error, which never does, nor a declared fact's contradiction, which rules out before any type error is weighed.
+// typeError is whether d may rule a reading out: an Error, and neither a strict error, which never does, nor a declared
+// fact's contradiction, which rules out before any type error is weighed.
 // A Warning an option turns on rules nothing out, so no option changes which readings are kept.
 func typeError(d Diagnostic) bool {
 	return d.Severity == Error && d.Code != CodeCallArity && !strictError(d)
@@ -227,115 +265,190 @@ func (w *nodeWalk[N]) contradict() {
 }
 
 // declared is a declaration of a sub: its prototype, parens included, "" where it has none or it is not known, its
-// name as perl's errors give it, and the byte it is in force from.
+// name as perl's errors give it, the byte it is in force from, whether it gives the sub a body, as a definition and an
+// import do, and whether it is lexical.
 type declared struct {
-	proto, name string
-	pos         int
+	proto, name   string
+	pos           int
+	body, lexical bool
 }
 
+// ownImports are the modules whose subs are made in the package that uses them; another module exports its own. A
+// BEGIN block is the loader's name for one too.
+var ownImports = map[string]bool{"constant": true, "subs": true, "BEGIN": true}
+
 // declaredSub is the declaration in force at byte pos of the sub name, as perl has it there: a lexical sub in scope,
-// else the latest of an import the loader declares in the package in force, a sub this file declares in it, with a
-// body or without, and a sub a loaded module defines by that qualified name. A sub is declared from the end of its
-// body, so its own prototype does not hold inside it: perl 5.42.0 compiles `sub f($$) { f(1) }` unless a `sub f($$);`
-// comes before it.
+// else the latest of an import the loader declares in the package in force, a sub this file declares in it, and a sub a
+// loaded module defines by that qualified name. One without a body, `sub f($$);`, changes nothing where the sub has a
+// body: perl 5.42.0 only warns "Prototype mismatch". A sub is declared from the end of its body, so its own prototype
+// does not hold inside it: perl 5.42.0 compiles `sub f($$) { f(1) }` unless a `sub f($$);` comes before it.
 func (w *nodeWalk[N]) declaredSub(name string, pos int) (d declared, ok bool) {
 	if name == "" {
 		return d, false
 	}
-	latest := func(c declared) {
-		if c.pos <= pos && (!ok || c.pos >= d.pos) {
-			d, ok = c, true
-		}
-	}
+	name = colons(name)
 	q := qualify(name, w.pkg)
+	var all []declared
 	if !strings.Contains(name, "::") {
 		if sym, found := w.st.Lookup("&" + name); found && int(sym.EndByte) <= pos {
-			return declared{sym.proto, name, int(sym.EndByte)}, true
+			for _, s := range w.subs[q] {
+				if s.pos == int(sym.EndByte) {
+					return s, true // an `our sub` is the package's
+				}
+			}
+			return declared{proto: sym.proto, name: name, pos: int(sym.EndByte), lexical: true}, true
 		}
 		if i, found := w.imported(name, pos); found {
-			// `use constant` and `use subs` make the sub in the package that says so; another module exports its own.
 			full := q
-			if i.Module != "constant" && i.Module != "subs" {
+			if !ownImports[i.Module] {
 				full = qualify(name, i.Module)
 			}
-			latest(declared{i.Prototype, full, i.Pos})
+			all = append(all, declared{proto: i.Prototype, name: full, pos: i.Pos, body: i.Module != "subs"})
 		}
 	}
-	for _, s := range w.subs[q] {
-		latest(s)
-	}
+	all = append(all, w.subs[q]...)
 	if w.opts.Loaded != nil {
 		for _, s := range w.opts.Loaded.Defined {
 			if s.Name == q {
-				latest(declared{s.Prototype, q, s.Pos})
+				all = append(all, declared{proto: s.Prototype, name: q, pos: s.Pos, body: true})
 			}
+		}
+	}
+	slices.SortStableFunc(all, func(a, b declared) int { return a.pos - b.pos })
+	for _, c := range all {
+		if c.pos <= pos && (c.body || !d.body) {
+			d, ok = c, true
 		}
 	}
 	return d, ok
 }
 
-// checkHandle contradicts reading r of n where it takes for a filehandle, or for the object of `new Foo`, a word that
-// is a sub's call. The slot is the grammar's: an indirob that is a child of a listop; every other rule's indirob
-// follows a sigil, `$` or `&` (TestHandleSlotIsEveryRulesIndirob). The word is a call, on perl 5.42.0
-// (TestHandleGridKeepsPerlsReading):
-//   - after a builtin CORE.tpm gives no such slot (types.Signature.Invocant), `die bar(1)`;
-//   - where a sub of its name is declared before it, `sub bar {1} print bar 1`;
-//   - where a `(` follows it with no space, `print STDERR("x")`, but for an object.
-//
-// `sort` names the sub that compares in its slot, declared or not, so only `sort(bar(1))` is a call.
-func (w *nodeWalk[N]) checkHandle(n N, r int) {
-	if n.Symbol() != "listop" {
-		return
+// colons is name with perl's old package separator, `main'f`, written `main::f`.
+func colons(name string) string { return strings.ReplaceAll(name, "'", "::") }
+
+// gap is whether something the loader could not read, after byte from and no later than pos, may have declared the sub
+// name or changed it: an import, a BEGIN block, a use perl refuses; or, for a sub of another package, a loaded module,
+// since the loader lists no gap in what one defines. The loader does not tell an import whose names are unread from
+// one whose hints alone are, `use Test::More`, so either is a gap.
+func (w *nodeWalk[N]) gap(name string, from, pos int) bool {
+	l := w.opts.Loaded
+	if l == nil {
+		return from < 0
 	}
-	i := 1
-	for i < n.Children(r) && n.Child(r, i).Symbol() != "indirob" {
-		i++
+	if from < 0 && strings.Contains(strings.TrimSuffix(name, "::"), "::") && len(l.Loaded) > 0 {
+		return true
 	}
-	if i >= n.Children(r) {
-		return
+	if e := l.Error; e != nil && from < e.Pos && e.Pos <= pos {
+		return true
 	}
-	h, rule := w.unwrap(n.Child(r, i))
-	if rule != "indirob ::= BAREWORD" && rule != "indirob ::= PRIVATEREF" {
-		return
-	}
-	op := n.Child(r, 0)
-	name := strings.TrimPrefix(w.text(op), "CORE::")
-	_, isSub := w.declaredSub(w.text(h), h.Span().Start)
-	if !strings.HasPrefix(op.Symbol(), "METHCALL") {
-		sigs := w.core.builtin(name)
-		slot := len(sigs) == 0 || slices.ContainsFunc(sigs, func(s types.Signature) bool { return s.Invocant != nil })
-		opens := i+1 < n.Children(r) && opensAt(n.Child(r, i+1), h.Span().End)
-		if name == "sort" {
-			isSub, opens = false, opens && op.Symbol() == "FUNC"
-		}
-		isSub = isSub || opens || !slot
-	}
-	if isSub {
-		w.contradict()
-	}
+	bare := func(s string) string { return s[strings.LastIndex(s, ":")+1:] }
+	return slices.ContainsFunc(l.Unread, func(u load.Unread) bool {
+		return from < u.Pos && u.Pos <= pos && (u.Name == "" || bare(u.Name) == bare(name))
+	})
 }
 
-// opensAt is whether n begins with a `(` at byte pos.
-func opensAt[N cst.Node[N]](n N, pos int) bool {
-	if n.Span().Start != pos {
-		return false
-	}
-	if n.Readings() == 0 {
-		return n.Symbol() == "PERLY_PAREN_OPEN"
-	}
-	for r := range n.Readings() {
-		for i := range n.Children(r) {
-			c := n.Child(r, i)
-			if c.Span().End == c.Span().Start {
-				continue
+// slotAnswer is what perl reads a word in a handle slot as.
+type slotAnswer int
+
+const (
+	// slotUnknown: it turns on a declaration the loader could not see.
+	slotUnknown slotAnswer = iota
+	// slotCall: a sub's call, or another word that is no handle.
+	slotCall
+	// slotHandle: the filehandle, `sort`'s comparing sub, or the object of `new Foo`.
+	slotHandle
+)
+
+// slot is the word reading r of n takes for a handle, `STDERR` in `print STDERR 1`, with the operator before it and
+// what follows it. The slot is the grammar's: an indirob that is a child of a listop; every other rule's indirob
+// follows a sigil, `$` or `&` (TestHandleSlotIsEveryRulesIndirob). `new Foo (1)` meets its call reading one node up, so
+// a reading that is a listop alone is that listop's, where each of its readings takes the word so.
+func (w *nodeWalk[N]) slot(n N, r int) (op, word, next N, ok bool) {
+	if n.Symbol() != "listop" {
+		if n.Readings() < 2 || n.Children(r) != 1 || n.Child(r, 0).Symbol() != "listop" {
+			return op, word, next, false
+		}
+		l := n.Child(r, 0)
+		for s := range l.Readings() {
+			if op, word, next, ok = w.slot(l, s); !ok {
+				break
 			}
-			if opensAt(c, pos) {
-				return true
-			}
-			break
+		}
+		return op, word, next, ok
+	}
+	for i := 1; i+1 < n.Children(r); i++ {
+		if word = n.Child(r, i); word.Symbol() == "indirob" {
+			t := w.text(word)
+			return n.Child(r, 0), word, n.Child(r, i+1), t != "" && (t[0] == ':' || wordStart(t[0]))
 		}
 	}
-	return false
+	return op, word, next, false
+}
+
+// wordStart is whether c begins a perl identifier.
+func wordStart(c byte) bool {
+	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
+}
+
+// slotReads is what perl reads word as, after op and before next, as 5.42.0's toke.c decides it
+// (TestHandleGridKeepsPerlsReading):
+//   - a call after a builtin CORE.tpm gives no such slot (types.Signature.Invocant), `die bar (1)`;
+//   - a call where a sub of its name is declared before it, `sub bar {1} print bar 1`;
+//   - a call where a `(` follows it with no space, `print STDERR("x")`;
+//   - else the handle, `print STDERR ($x)`, unless the word after it may be a class, `print bar Foo 1`, or a gap in what
+//     the loader read may have declared it.
+//
+// `sort` names the sub that compares in its slot, declared or not, so only `sort(bar(1))` is a call. The object of
+// `new Foo (1)` is a call where Foo is a sub, and an object where it is a package, which is known only of a module the
+// loader read.
+func (w *nodeWalk[N]) slotReads(op, word, next N) slotAnswer {
+	sp, text := word.Span(), w.text(word)
+	_, isSub := w.declaredSub(text, sp.Start)
+	if strings.HasPrefix(op.Symbol(), "METHCALL") {
+		switch {
+		case isSub:
+			return slotCall
+		case w.opts.Loaded != nil && slices.Contains(w.opts.Loaded.Loaded, strings.TrimSuffix(text, "::")):
+			return slotHandle
+		}
+		return slotUnknown
+	}
+	name := strings.TrimPrefix(w.text(op), "CORE::")
+	sigs := w.core.builtin(name)
+	opens := w.src[sp.End] == '('
+	at := next.Span().Start
+	switch {
+	case len(sigs) > 0 && !slices.ContainsFunc(sigs, func(s types.Signature) bool { return s.Invocant != nil }):
+		return slotCall
+	case name == "sort" && !(opens && op.Symbol() == "FUNC"):
+		return slotHandle
+	case isSub || opens:
+		return slotCall
+	case at < len(w.src) && wordStart(w.src[at]), w.gap(text, -1, sp.Start):
+		return slotUnknown
+	}
+	return slotHandle
+}
+
+// checkSlot weighs reading r of n where a reading of n takes a word for a handle: it contradicts r where perl reads the
+// word otherwise, whichever of the two r is, and leaves r undecided where that is not known.
+func (w *nodeWalk[N]) checkSlot(n N, r int) {
+	_, _, _, handle := w.slot(n, r)
+	for s := range n.Readings() {
+		op, word, next, ok := w.slot(n, s)
+		if !ok {
+			continue
+		}
+		switch reads := w.slotReads(op, word, next); {
+		case reads == slotUnknown:
+			if n.Readings() > 1 {
+				w.weighing[len(w.weighing)-1].undecided = true
+			}
+		case (reads == slotHandle) != handle:
+			w.contradict()
+		}
+		return
+	}
 }
 
 // checkPrototype is whether the call n, written without `&`, of name with args fits the prototype declared for name
@@ -343,7 +456,8 @@ func opensAt[N cst.Node[N]](n N, pos int) bool {
 // main::f" or "Not enough arguments for main::f", reported with its refusal code.
 func (w *nodeWalk[N]) checkPrototype(name string, n N, args []N) bool {
 	d, _ := w.declaredSub(name, n.Span().Start)
-	if d.proto == "" {
+	if d.proto == "" || !d.lexical && w.gap(name, d.pos, n.Span().Start) {
+		// A BEGIN block the loader could not read may have undefined it, `BEGIN { undef *f }`.
 		return true
 	}
 	least, most := protoArity(d.proto)
@@ -470,6 +584,10 @@ func (w *nodeWalk[N]) useStrict(n N, r int) {
 			if len(v) > 1 && strings.ContainsRune("$@%", rune(v[0])) {
 				w.useVars[v[:1]+qualify(v[1:], w.pkg)] = true
 			}
+			if len(v) > 1 && v[0] == '&' {
+				q := qualify(v[1:], w.pkg)
+				w.subs[q] = append(w.subs[q], declared{name: q, pos: n.Span().End})
+			}
 		}
 	}
 	if w.opts.Loaded == nil || module == "strict" {
@@ -585,7 +703,7 @@ func (w *nodeWalk[N]) checkGlobal(n N, sigil, name string) {
 // objecting, and the variables that name an aggregate an element or slice is taken of. A word is quoted as a
 // method's invocant, as the one word of a hash subscript or slice, left of `=>`, after a unary minus, as a loop
 // label or a required module, as the class right of `isa`, as a file test's operand, as the name of a glob after a
-// named unary operator, and in a slot CORE.tpm gives a builtin's filehandle.
+// named unary operator, and in a slot CORE.tpm gives a builtin's filehandle. In the same pass it fills w.several.
 func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[cst.ID]string) {
 	quoted, aggregate = map[cst.ID]bool{}, map[cst.ID]string{}
 	quote := func(n N) {
@@ -601,6 +719,9 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 		aggregate[u.ID()] = sigil
 	}
 	w.each(root, func(n N) {
+		if k := n.Readings(); k > 1 {
+			w.several[n.ID()] = k
+		}
 		for r := range n.Readings() {
 			rule := ruleText(n.Rule(r))
 			kind := nodeRules[rule]

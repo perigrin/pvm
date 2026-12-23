@@ -112,6 +112,13 @@ func loaded(src string) infer.Options {
 	return infer.Options{Loaded: load.Load([]byte(src))}
 }
 
+// analyzeLoaded analyses src with what the loader reads of it, and returns the analysis and its root.
+func analyzeLoaded(t *testing.T, src string) (*infer.NodeAnalysis, cst.SPPFNode) {
+	t.Helper()
+	root := nodeSPPF(t, src).Root()
+	return nodeInfer(t, root, src, loaded(src)), root
+}
+
 // codes are the codes of ds, in order.
 func codes(ds []infer.Diagnostic) []string {
 	var out []string
@@ -196,6 +203,114 @@ func TestRuleOutDeclaredFactsFirst(t *testing.T) {
 	}
 }
 
+// handleWords are sources whose word perl 5.42.0 reads as the handle (`-MO=Deparse,-p`), with no sub of its name, or
+// one that does not count, and what follows it a type error only that reading has: the call it might have been takes
+// the same argument. Each is what is reported.
+var handleWords = []struct{ src, word, report string }{
+	{"my $u = undef; print STDERR ($u);", "STDERR", "call to print: argument 1 expects Str, got Undef"},
+	{"my $u = undef; open(OUT, '>x'); print OUT ($u);", "OUT", "call to print: argument 1 expects Str, got Undef"},
+	{"sub g { return undef } print OUT (g());", "OUT", "call to print: argument 1 expects Str, got Undef"},
+	{"print bar (undef); sub bar { 1 }", "bar", "call to print: argument 1 expects Str, got Undef"},
+	{"package P; sub bar { 1 } package main; print bar (undef);", "bar", "call to print: argument 1 expects Str, got Undef"},
+	{"print(bar (undef));", "bar", "call to print: argument 1 expects Str, got Undef"},
+	{"use feature 'say'; say STDERR (undef);", "STDERR", "call to say: argument 1 expects Str, got Undef"},
+	{"exec bar (undef);", "bar", "call to exec: argument 1 expects Str, got Undef"},
+}
+
+// TestRuleOutHandleByAbsentDeclaration: a word nothing declares is no call, so the call reading is ruled out before
+// type errors are weighed, though it is the handle reading that has one, and the error is reported.
+func TestRuleOutHandleByAbsentDeclaration(t *testing.T) {
+	for _, c := range handleWords {
+		src := c.src
+		res, root := analyzeLoaded(t, src)
+		if handle, other := keptHandle(res, root, src, c.word); !handle || other {
+			t.Errorf("%q: the handle reading is kept: %v, the call: %v; want the handle alone", src, handle, other)
+		}
+		var got []string
+		for _, d := range res.Diagnostics {
+			got = append(got, d.Message)
+		}
+		if !slices.Equal(got, []string{c.report}) {
+			t.Errorf("%q: %q, want %q", src, got, c.report)
+		}
+	}
+}
+
+// TestUnreadDeclarationLeavesBoth: where something the loader could not read before the print may have declared bar,
+// both readings are kept, and the handle's type error, which is reported, rules neither out, here or at a node around
+// them. After the print, or naming another sub, it is no gap.
+func TestUnreadDeclarationLeavesBoth(t *testing.T) {
+	for _, c := range []struct {
+		src   string
+		other bool
+	}{
+		{"BEGIN { foo() } print bar (undef);", true},
+		{"use subs @x; print bar (undef);", true},
+		{"use Test::More; print bar (undef);", true},
+		{"use List::Util; print P::bar (undef);", true},
+		{"print bar (undef); BEGIN { foo() }", false},
+		{"BEGIN { $x = 1 } print bar (undef);", false},
+		{"print P::bar (undef);", false},
+		{"BEGIN { foo() } print bar(undef);", true},
+	} {
+		word := "bar"
+		if strings.Contains(c.src, "P::bar") {
+			word = "P::bar"
+		}
+		res, root := analyzeLoaded(t, c.src)
+		handle, other := keptHandle(res, root, c.src, word)
+		if want := !strings.Contains(c.src, "bar("); handle != want || other != c.other {
+			t.Errorf("%q: the handle reading is kept: %v, the call: %v; want %v, %v", c.src, handle, other, want, c.other)
+		}
+		if handle && len(res.Diagnostics) != 1 {
+			t.Errorf("%q: %v, want the undef print is given", c.src, res.Diagnostics)
+		}
+	}
+
+	// `$u . "a"` beside the print's reading has an error too: the print's, which bar may not have, does not rule its
+	// reading out, and the sum's does.
+	const text = "print bar (undef)"
+	src := "BEGIN { foo() } my $u = undef; $u + 1; " + text + ";"
+	root := copied(nodeSPPF(t, src).Root(), 0)
+	outer := builtText(t, root, src, "term", text)
+	addReading(t, outer, node("term ::= scalar", builtText(t, root, src, "scalar", "$u")))
+	res := nodeInfer(t, root, src, loaded(src))
+	checkKept(t, res, outer, src, 0, 1)
+}
+
+// TestObjectSlotReads: `new Foo (1)` after a `sub new` is a method's call where Foo is a module the loader read, and
+// new(Foo(1)) where Foo is a sub, as perl 5.42.0 reads them. Of another word both readings stay, since the loader does
+// not list every package.
+func TestObjectSlotReads(t *testing.T) {
+	for _, c := range []struct {
+		src  string
+		kept int
+	}{
+		{"use List::Util; sub new { 2 } my $x = new List::Util (1);", 1},
+		{"sub new { 2 } my $x = new Foo (1);", 2},
+	} {
+		res, root := analyzeLoaded(t, c.src)
+		found := false
+		for _, n := range preorder(root) {
+			if n.Symbol() == "term" && n.Readings() == 2 && ruleOf(n, 0) == "term ::= listop" {
+				found = true
+				if k := res.Kept[n.ID()]; len(k) != c.kept || k[0] != 0 {
+					t.Errorf("%q: readings %v are kept, want %d, the method's among them", c.src, k, c.kept)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%q: no term has a method's reading and another, so this shows nothing", c.src)
+		}
+	}
+}
+
+// ruleOf is n's rule in reading r, without its perly.y line.
+func ruleOf(n cst.SPPFNode, r int) string {
+	rule, _, _ := strings.Cut(n.Rule(r), " #")
+	return strings.TrimSpace(rule)
+}
+
 // TestHandleSlotIsEveryRulesIndirob: in every rule of the committed grammar with an indirob, either the rule is a
 // listop's, and a word there that names a declared sub contradicts it, or the indirob follows a sigil, whose variable,
 // glob or sub it names.
@@ -252,12 +367,13 @@ func TestHandleSlotIsEveryRulesIndirob(t *testing.T) {
 	}
 }
 
-// TestRuleOutLaterDeclarationDoesNotCount: a sub declared after the print or imported after the print makes nothing of its bar; before it, it does.
+// TestRuleOutLaterDeclarationDoesNotCount: a sub declared or imported after the print makes no call of its bar, which
+// stays the handle it is with no sub at all; before it, it does.
 func TestRuleOutLaterDeclarationDoesNotCount(t *testing.T) {
 	for _, later := range []string{"sub bar { 1 }", "sub bar;", "use subs 'bar';"} {
 		src := "              ; print bar -1; " + later
 		root, print := printBar(t, src)
-		checkKept(t, nodeInfer(t, root, src, loaded(src)), print, src, 0, 1)
+		checkKept(t, nodeInfer(t, root, src, loaded(src)), print, src, 1)
 		src = "                          " + later + " print bar -1;"
 		root, print = printBar(t, src)
 		checkKept(t, nodeInfer(t, root, src, loaded(src)), print, src, 0)
@@ -274,7 +390,7 @@ func TestRuleOutLaterDeclarationDoesNotCount(t *testing.T) {
 func TestRuleOutOtherPackageDeclarationDoesNotCount(t *testing.T) {
 	src := "package P; sub bar { 1 } package main; print bar -1;"
 	root, print := printBar(t, src)
-	checkKept(t, nodeInfer(t, root, src, loaded(src)), print, src, 0, 1)
+	checkKept(t, nodeInfer(t, root, src, loaded(src)), print, src, 1)
 	src = "package P; sub bar { 1 } package Q; package P; print bar -1;"
 	root, print = printBar(t, src)
 	checkKept(t, nodeInfer(t, root, src, loaded(src)), print, src, 0)
@@ -361,8 +477,8 @@ func TestRuleOutDeclaredFactLeavesOneThenReport(t *testing.T) {
 
 // TestRuleOutFeatureNotInForceAtSite: signatures turned on after a sub, to the end of the file or of a block that has
 // closed, leave its `($$)` a prototype, so a call of one argument contradicts it; in force at the sub, they make its
-// list no prototype. perl 5.42.0
-// refuses the first two, "Not enough arguments for main::f", and compiles the third.
+// list no prototype. perl 5.42.0 refuses the first two, "Not enough arguments for main::f", and compiles the
+// third.
 func TestRuleOutFeatureNotInForceAtSite(t *testing.T) {
 	for _, src := range []string{
 		"sub f($$) { 1 } use feature 'signatures'; f(1);",
@@ -374,14 +490,15 @@ func TestRuleOutFeatureNotInForceAtSite(t *testing.T) {
 	src := "use feature 'signatures'; sub f($x, $y) { 1 } f(1);"
 	res, _ := analyzeNode(t, src)
 	checkCodes(t, res, src, nil, nil)
-	// The walk consults no feature, so these show only that it does not start to: the chart decides every feature
-	// before it builds a node, and leaves none whose readings a feature tells apart.
+	// The walk consults no feature, so these show only that it does not start to, bar being the handle it is with no
+	// feature: the chart decides every feature before it builds a node, and leaves none whose readings a feature tells
+	// apart.
 	for _, src := range []string{
 		"             ; print bar -1; use feature 'signatures';",
 		"{ use feature 'signatures'; } print bar -1;",
 	} {
 		root, print := printBar(t, src)
-		checkKept(t, nodeInfer(t, root, src, loaded(src)), print, src, 0, 1)
+		checkKept(t, nodeInfer(t, root, src, loaded(src)), print, src, 1)
 	}
 }
 
@@ -434,12 +551,30 @@ func TestPrototypeContradictsEveryReading(t *testing.T) {
 		{"{ our sub f($$) { 1 } } f(1);", true},
 		{"my sub f($$) { 1 } f(1);", true},
 		{"{ my sub f($$) { 1 } } f(1);", false},
+		{"my sub f($$); f(1);", true},
+		// One with no body changes nothing where the sub has a body, or an import.
+		{"sub f { 1 } sub f($$); f(1);", false},
+		{"sub f($) { 1 } sub f($$); f(1);", false},
+		{"sub f($$) { 1 } sub f; f(1);", true},
+		{"sub f($$) { 1 } { our sub f; f(1); }", true},
+		{"use constant f => 1; sub f; f(1);", true},
+		{"sub f($$); sub f; f(1);", false},
+		{"sub f; sub f($$); f(1);", true},
+		{"sub f($$); sub f { 1 } f(1);", false},
+		{"sub f($$) { 1 } sub f($) { 1 } f(1);", false},
+		// A BEGIN block may undefine it.
+		{"sub f($$) { 1 } BEGIN { undef *f } f(1);", false},
+		{"sub f($$) { 1 } BEGIN { undef &f } f(1);", false},
+		{"BEGIN { *f = sub ($$) { 1 } } f(1);", true},
+		{"sub main'f($$) { 1 } f(1);", true},
+		{"sub f($$) { 1 } main'f(1);", true},
+		{"sub f($$) { 1 } sub main'f($) { 1 } f(1);", false},
 	} {
 		var want []string
 		if c.refused {
 			want = []string{infer.CodeCallArity}
 		}
-		res, _ := analyzeNode(t, c.src)
+		res, _ := analyzeLoaded(t, c.src)
 		checkCodes(t, res, c.src, want, nil)
 	}
 }
@@ -526,17 +661,14 @@ func TestStrictSubsReportedNotRuledOut(t *testing.T) {
 		t.Errorf("%q: %v", src, res.Strict)
 	}
 
-	src = "use strict; print bar -1;"
-	root := copied(nodeSPPF(t, src).Root(), 0)
-	print := builtText(t, root, src, "listop", "print bar -1")
-	list := copied(printFhMinusOne(nil), len("use strict; "))
-	list.rules, list.kids = list.rules[:1], list.kids[:1]
-	for _, n := range preorder(list) {
+	// Only the list reading has the bare word: its `$fh` is made the word it would be with no sigil.
+	src, root, print := printFh(t, "use strict; my $fh; ")
+	for _, n := range preorder(print.kids[1][1]) {
 		if n.sym == "term" && n.rules[0] == "term ::= scalar" {
-			n.rules[0], n.kids[0] = "term ::= BAREWORD", []*built{leaf("BAREWORD", n.span.Start, n.span.End)}
+			n.rules[0], n.kids[0] = "term ::= BAREWORD", []*built{leaf("BAREWORD", n.span.Start+1, n.span.End)}
+			n.span.Start++
 		}
 	}
-	addReading(t, print, list)
 	res = nodeInfer(t, root, src, loaded(src))
 	checkKept(t, res, print, src, 0, 1)
 	checkCodes(t, res, src, nil, []string{infer.CodeStrictSubs})

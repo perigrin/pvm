@@ -62,14 +62,15 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 		},
 	}
 	w.assigned = w.assignedNames(root)
+	w.several = map[cst.ID]int{}
 	w.quoted, w.aggregate = w.wordPlaces(root)
 	w.walk(root)
 	w.res.Types, w.res.Readings, w.res.Kept, w.res.Parens = w.types, w.readingTypes, w.kept, w.parens
-	w.each(root, func(n N) {
-		if _, ok := w.kept[n.ID()]; !ok && n.Readings() > 1 {
-			w.kept[n.ID()] = allReadings(n.Readings())
+	for id, k := range w.several {
+		if _, ok := w.kept[id]; !ok {
+			w.kept[id] = allReadings(k)
 		}
-	})
+	}
 	w.res.Symbols = w.st
 	return w.res, nil
 }
@@ -92,6 +93,8 @@ type nodeWalk[N cst.Node[N]] struct {
 	strict strictness
 	// quoted marks a bare word in a place perl reads one without strict subs objecting, as wordPlaces finds them.
 	quoted map[cst.ID]bool
+	// several is every node with several readings, and how many it has.
+	several map[cst.ID]int
 	// aggregate is the sigil of the aggregate a variable node names where an element or slice is taken of it: the
 	// `$a` of `$a[0]` names @a.
 	aggregate map[cst.ID]string
@@ -204,7 +207,7 @@ func (w *nodeWalk[N]) reading(n N, r int) types.Type {
 		// nodeUnported; a rule in neither is walked as an unported one is.
 		kind = rUnported
 	}
-	w.checkHandle(n, r)
+	w.checkSlot(n, r)
 	return w.rule(kind, n, r)
 }
 

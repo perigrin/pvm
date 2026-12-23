@@ -5,7 +5,7 @@ use v5.36;
 
 # Usage: handle_oracle.pl CORE.tpm > handle_oracle.txt
 #
-# Each output line is a row of letters and the builtins that have it, a group of eight letters for each of @decls and a
+# Each output line is a row of letters and the builtins that have it, a group of eleven letters for each of @decls and a
 # letter for each of @forms: c a call, h a handle, x refused, - a source perl reads some other way.
 # handle_oracle_test.go has the same two lists.
 my @decls = (
@@ -18,7 +18,7 @@ my @decls = (
     '%s sub bar { return undef }',
 );
 my @forms = ( '%s bar 1;', '%s bar -1;', '%s bar(1);', '%s bar (1);', '%s(bar 1);', '%s(bar(1));',
-    '%s bar(1), 2;', '%s(bar(1), 2);' );
+    '%s bar(1), 2;', '%s(bar(1), 2);', '%s bar (undef);', '%s(bar (undef));', '%s bar(undef);' );
 
 open my $tpm, '<', $ARGV[0] or die "$ARGV[0]: $!";
 my %seen;
@@ -53,6 +53,6 @@ RUN
     $text =~ s/^sub bar\b.*?^\}//msg;
     $text =~ s/^use .*$//mg;
     return 'c' if $text =~ /\bbar\(/;
-    return 'h' if $text =~ /\bbar \(?-?1|\*bar\b/;
+    return 'h' if $text =~ /\bbar \(?(?:-?1|undef)|\*bar\b/;
     return '-';
 }

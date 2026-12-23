@@ -29,14 +29,19 @@ var (
 		"%s sub bar { return undef }",
 	}
 	handleForms = []string{"%s bar 1;", "%s bar -1;", "%s bar(1);", "%s bar (1);", "%s(bar 1);", "%s(bar(1));",
-		"%s bar(1), 2;", "%s(bar(1), 2);"}
+		"%s bar(1), 2;", "%s(bar(1), 2);",
+		"%s bar (undef);", "%s(bar (undef));", "%s bar(undef);"}
 )
 
 const arityDecl = "sub bar($$) { return undef } %s"
 
+// gridFloors is the least number of cells the grid compares of each reading perl takes, so that one the chart stops
+// building two readings for, or a table that loses a kind, is noticed: c a call, h a handle, x refused.
+var gridFloors = map[byte]int{'c': 1600, 'h': 50, 'x': 3000}
+
 // TestHandleGridKeepsPerlsReading: after every builtin of CORE.tpm, where a node has a reading that takes bar for a
-// handle and one that does not, the reading perl 5.42.0 takes is kept, and a handle reading is not where perl calls
-// bar. Where perl refuses the call by bar's prototype, that is reported.
+// handle and one that does not, the one perl 5.42.0 takes is kept alone, whichever of the two has a type error, as an
+// undef printed. Where perl refuses the call by bar's prototype, that is reported.
 func TestHandleGridKeepsPerlsReading(t *testing.T) {
 	table, err := os.ReadFile("testdata/handle_oracle.txt")
 	if err != nil {
@@ -47,6 +52,7 @@ func TestHandleGridKeepsPerlsReading(t *testing.T) {
 	})}, Known: true}
 	seen := map[string]bool{}
 	settled := map[byte]int{}
+	cells, refused, one := 0, 0, 0
 	for line := range strings.Lines(string(table)) {
 		row, names, ok := strings.Cut(strings.TrimSpace(line), " | ")
 		groups := strings.Fields(row)
@@ -57,15 +63,18 @@ func TestHandleGridKeepsPerlsReading(t *testing.T) {
 			seen[name] = true
 			for d, decl := range handleDecls {
 				for f, form := range handleForms {
+					cells++
 					src := "use feature qw(say state fc evalbytes); " + fmt.Sprintf(decl, fmt.Sprintf(form, name))
 					res := load.LoadINC([]byte(src), inc)
 					s, _, err := cst.Parse([]byte(src), res.Scope())
 					if err != nil || s == nil {
+						refused++
 						continue
 					}
 					a := nodeInfer(t, s.Root(), src, infer.Options{Loaded: res})
 					handle, other := keptHandle(a, s.Root(), src, "bar")
 					if !handle && !other {
+						one++
 						continue
 					}
 					perl := groups[d][f]
@@ -75,17 +84,20 @@ func TestHandleGridKeepsPerlsReading(t *testing.T) {
 						if !other || !slices.Contains(codes(a.Diagnostics), infer.CodeCallArity) {
 							t.Errorf("%q: the call is kept: %v, with %v; want it, and its arity error", src, other, a.Diagnostics)
 						}
-					case perl == 'c' && (handle || !other), perl == 'h' && !handle, perl == '-' && !other:
+					case perl == 'c' && (handle || !other), perl == 'h' && (!handle || other), perl == '-' && !other:
 						t.Errorf("%q: perl reads %c; the handle is kept: %v, the other: %v", src, perl, handle, other)
 					}
 				}
 			}
 		}
 	}
-	if settled['c'] == 0 {
-		t.Error("no source of the grid has a node perl reads as a call")
+	for perl, floor := range gridFloors {
+		if settled[perl] < floor {
+			t.Errorf("%d cells perl reads as %c are compared, want at least %d", settled[perl], perl, floor)
+		}
 	}
-	t.Logf("nodes with a handle reading, by perl's reading: c %d, h %d, x %d, - %d", settled['c'], settled['h'], settled['x'], settled['-'])
+	t.Logf("%d cells: the chart refuses %d, %d hold no node of both readings, and by perl's reading %d are compared of c, %d of h, %d of x, %d of -",
+		cells, refused, one, settled['c'], settled['h'], settled['x'], settled['-'])
 	core, err := os.ReadFile("../parse/declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
