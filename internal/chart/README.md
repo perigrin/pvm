@@ -16,8 +16,8 @@ chart except through `cst/`, the consumer API.
 
 `forest.Parse(tab, src, scope)` is the pipeline, in this order:
 
-1. **Lex.** `lex.LexChoices` lexes the file once on demand, holding each
-   reading a declaration could give a word, and the fix-up
+1. **Lex.** `lex.LexChoices` gives each reading a declaration could give a
+   word, lexed when it is first asked for, and the fix-up
    (`forest/fixup.go`) decides every branch point under the scope given, so
    `Parse` reads one path, the decided one. An undeclared word reads as perl
    5.42.0 reads it, not as the plain lex does: the plain lex reads a term
@@ -147,8 +147,41 @@ followed by the same rule, within its own bound. The mode emits and decides
 nothing: it takes no declarations, and which reading stands is the fix-up's
 (`forest/fixup.go`). Incremental reparse does not checkpoint a branching lex.
 
-`Cursor.OnDemand` is the mode's other form, the one the chart's lattice is
-built from. It lexes the file into a lattice whose nodes are (byte, lexer
+`Cursor.Words` is the form `forest.Parse` reads (`lex.Choices`). A node is a
+word that could be a branch point (`Cursor.Candidate`) in the lexer state it
+is met in, and each of its readings has the tokens from the word up to the
+next node. A node's reading is lexed when it is first asked for, and kept,
+and paths that meet a word in one state (`sameKey`, below) are one node from
+there on. One walk to the end of input asks for few of the readings a file
+could have, so it lexes in proportion to the source where the whole lattice
+below multiplies: in nested blocks of an undeclared word
+(`TestNestedUndeclaredBlocksStayLinear`), and where the pattern reading of a
+`/` runs over a `sub`, `package` or `use constant`, or a line chains heredocs
+(`TestImportedConstantsStayLinear`).
+
+"Kept" is per node and reading, not per byte: a path that reaches the same
+text in another state lexes it again. The fix-up walks on to the end of
+input after each decision that changes its path, so what it lexes in all
+grows with those decisions times the source, at most one walk for each path
+it parses (the same two tests), as its re-parse does. Known limits, timed on
+the whole fix-up:
+
+- where a word's readings lex alike up to the `}` that closes its block, as
+  in `node { name => 'n', child => ` or `new Foo { child => ` nested, telling
+  that takes both readings to that `}` from every level, so one walk is a
+  square of the depth. `new Foo` changes no path; the hash config changes one
+  a level, which makes a cube: 6 ms at 10 levels, 0.3 s at 40, and 1.7 s and
+  some 800 MB at 80;
+- `foo <<A, foo <<A, ...` chained on one line takes 0.4 s at 40 heredocs and
+  3 to 4 s at 80, nearly all of it in the recognizer, not the lexer.
+
+A reading nothing has asked for yet is still there to ask:
+`TestWordsMatchForks` holds the path of random decisions, and the points on
+it, to a cursor forked at each decided word, and to `OnDemand`'s lattice.
+
+`Cursor.OnDemand` lexes every reading up front, for the census, the tests
+and `lex.Chart`, and its nodes multiply on the sources above. It
+lexes the file into a lattice whose nodes are (byte, lexer
 state): it steps the plain lex, and at each word on the plain path that could
 be a branch point (`Cursor.Candidate`) it also steps the word as each reading,
 on a clone of the state before it. While the plain path is the only one
@@ -338,8 +371,9 @@ the reason.
   it. Every path ends on one final node. The lattice holds perl's
   segmentation at each census point (`TestChartLatticeHoldsPerlSegmentation`)
   and at a point inside a reading (`TestChartLatticeHoldsNestedReading`).
-  `LexChoices` lexes a file the same way, once, for the fix-up
-  (`forest/fixup.go`): `Choices.Path` is the one path that takes, at each
+  `LexChoices` is for the fix-up (`forest/fixup.go`), and lexes a file with a
+  candidate word as it is asked (`lexer.Words`), so a `Choices` is for one
+  goroutine: `Choices.Path` is the one path that takes, at each
   node a decision names, that reading's edge where it lexes otherwise than
   the node's own step, and the node's own step everywhere else, mapped as a
   linear stream, with the points on it in byte order, nested ones included
@@ -474,7 +508,7 @@ The shared packed forest and everything after recognition.
   (recursive descent's, or none) every qualified name keeps
   all its readings, and a sub's name both.
 - `fixup.go`: the fix-up, which keeps one branch at each branch point.
-  `Parse` lexes the file once on demand (`lex.LexChoices`), decides its
+  `Parse` lexes the file as it is asked (`lex.LexChoices`), decides its
   points in byte order and parses the one decided path as a linear stream,
   under the scope given. The loop starts from the plain path and takes each point on the
   current path in turn. At each it asks the caller for the scope in force at
@@ -599,7 +633,7 @@ force there.
 
 The loader decides each branch point (below, "Branch points") as perl's
 compile order reaches it (perigrin: "Incremental loader", then "Re-parse is
-fine (Recommended)"). The file is lexed once on demand (`forest.Decide`),
+fine (Recommended)"). The file is lexed as it is asked (`forest.Decide`),
 and before the loader resolves a statement that ends past the next point, it
 answers the fix-up with the scope its resolved statements hold at the word's
 byte: for the top-level file `Result.Scope`'s form, each fact from its

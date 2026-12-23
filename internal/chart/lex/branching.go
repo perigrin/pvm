@@ -208,15 +208,14 @@ func branchedChart(src []byte, bom int, tt *grammar.TokenTable, g *lexer.Lattice
 	return l, raw, paths
 }
 
-// Choices is src's lattice lexed on demand, as Chart lexes it with its option on, from which Path takes one path by
-// the reading decided at each branch point.
+// Choices is src's lattice of words (lexer.Words), lexed as Path and Changes ask for it, from which Path takes one path
+// by the reading decided at each branch point. It is for one goroutine.
 type Choices struct {
-	src      []byte
-	bom      int
-	tt       *grammar.TokenTable
-	g        *lexer.Lattice // nil for a file lexed in plain mode
-	plain    []lexer.Token  // plain mode's tokens, where g is nil
-	diverges map[int]bool   // g.Diverges, by edge
+	src   []byte
+	bom   int
+	tt    *grammar.TokenTable
+	words *lexer.Words  // nil for a file lexed in plain mode
+	plain []lexer.Token // plain mode's tokens, where words is nil
 }
 
 // Point is a branch point on a path: the lattice node where the word's readings part, the byte the word starts at,
@@ -226,19 +225,19 @@ type Point struct {
 	Readings   []lexer.Reading
 }
 
-// LexChoices lexes src as Chart does with its option on (decoded as Chart's), once: a file with no word a declaration
-// could read otherwise in plain mode, any other on demand.
+// LexChoices is src's Choices (decoded as Chart's): a file with no word a declaration could read otherwise is lexed in
+// plain mode, as Chart lexes it, and any other as it is asked.
 func LexChoices(src []byte, decoded bool, tt *grammar.TokenTable) *Choices {
 	start, bom := lexer.StartState(), BOM(src)
 	if decoded {
 		start, bom = lexer.StartStateUTF8(), 0
 	}
-	c := &Choices{src: src, bom: bom, tt: tt, diverges: map[int]bool{}}
+	c := &Choices{src: src, bom: bom, tt: tt}
 	if toks, plain := lexer.NewCursor(src[bom:], start).PlainUnlessCandidate(); plain {
 		c.plain = toks
 		return c
 	}
-	c.g = onDemand(lexer.NewCursor(src[bom:], start))
+	c.words = lexer.NewCursor(src[bom:], start).Words()
 	return c
 }
 
@@ -246,19 +245,29 @@ func LexChoices(src []byte, decoded bool, tt *grammar.TokenTable) *Choices {
 // that reading lexes otherwise than the node's own step, and the node's own step everywhere else, mapped as a stream;
 // and the points on it, in byte order. With dec empty it is the plain lex's path.
 func (c *Choices) Path(dec map[int]lexer.Reading, hints ...Hint) (Path, []Point) {
-	if c.g == nil {
+	if c.words == nil {
 		p := linearPath(Map(c.src, shifted(c.plain, c.bom), c.tt, hints...))
 		return p, nil
 	}
-	toks := make([]lexer.Token, 0, len(c.g.Plain))
+	n, ts := c.words.Start()
+	toks := slices.Clone(ts)
 	var pts []Point
-	for n := 0; len(c.g.Nodes[n].Out) > 0; {
-		e := c.edge(n, dec[n])
-		if rs := c.readings(n); len(rs) > 0 {
-			pts = append(pts, Point{Node: n, Byte: c.g.Nodes[n].Pos + c.bom, Readings: rs})
+	for n != lexer.End {
+		var rs []lexer.Reading
+		r := lexer.ReadDefault
+		for _, x := range []lexer.Reading{lexer.ReadOperator, lexer.ReadList, lexer.ReadBlock} {
+			if c.words.Diverges(n, x) {
+				rs = append(rs, x)
+				if x == dec[n] {
+					r = x
+				}
+			}
 		}
-		toks = append(toks, c.g.Edges[e].Toks...)
-		n = c.g.Edges[e].To
+		if len(rs) > 0 {
+			pts = append(pts, Point{Node: n, Byte: c.words.Pos(n) + c.bom, Readings: rs})
+		}
+		n, ts = c.words.Edge(n, r)
+		toks = append(toks, ts...)
 	}
 	if c.bom != 0 {
 		toks = shifted(toks, c.bom)
@@ -267,40 +276,14 @@ func (c *Choices) Path(dec map[int]lexer.Reading, hints ...Hint) (Path, []Point)
 }
 
 // Changes reports whether deciding r at point n takes another edge from n than its own step.
-func (c *Choices) Changes(n int, r lexer.Reading) bool {
-	return c.edge(n, r) != c.g.Nodes[n].Out[0]
-}
+func (c *Choices) Changes(n int, r lexer.Reading) bool { return c.words.Diverges(n, r) }
 
-// edge is the edge Path takes from node n where r is decided there: r's, where it lexes otherwise than n's own step,
-// else n's own step.
-func (c *Choices) edge(n int, r lexer.Reading) int {
-	out := c.g.Nodes[n].Out
-	for _, e := range out[1:] {
-		if c.g.Edges[e].Reading == r && c.diverge(e) {
-			return e
-		}
+// Size is how many nodes of the lattice have been met, and how many tokens the edges asked for hold (lexer.Words.Size).
+func (c *Choices) Size() (nodes, toks int) {
+	if c.words == nil {
+		return 0, len(c.plain)
 	}
-	return out[0]
-}
-
-// readings are the readings of the word at node n that lex otherwise than its own step.
-func (c *Choices) readings(n int) []lexer.Reading {
-	var rs []lexer.Reading
-	for _, e := range c.g.Nodes[n].Out[1:] {
-		if c.diverge(e) {
-			rs = append(rs, c.g.Edges[e].Reading)
-		}
-	}
-	return rs
-}
-
-func (c *Choices) diverge(e int) bool {
-	d, ok := c.diverges[e]
-	if !ok {
-		d = c.g.Diverges(e)
-		c.diverges[e] = d
-	}
-	return d
+	return c.words.Size()
 }
 
 // linearPath is s, whose first unmapped token is at byte unmapped, as one path: edge k its token k.
