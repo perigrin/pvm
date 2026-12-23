@@ -335,6 +335,7 @@ func (r *resolver) declarations(f *Forest) {
 	type region struct {
 		from, to int
 		name     string
+		at       int // the token its statement starts at
 	}
 	var pkgs []region
 	for _, nd := range f.Nodes[1:] {
@@ -370,17 +371,18 @@ func (r *resolver) declarations(f *Forest) {
 			r.classes[name] = from
 		}
 		if s == r.g.pkgStmt || s == r.g.classStmt {
-			pkgs = append(pkgs, region{to, r.blockEnd(from), name})
+			pkgs = append(pkgs, region{to, r.blockEnd(from), name, from})
 		} else {
-			pkgs = append(pkgs, region{from, to, name})
+			pkgs = append(pkgs, region{from, to, name, from})
 		}
 	}
-	slices.SortStableFunc(pkgs, func(x, y region) int { return x.from - y.from })
+	// by statement, not region: `package P; package D {` starts both regions at D's statement
+	slices.SortStableFunc(pkgs, func(x, y region) int { return x.at - y.at })
 	r.pkg = make([]string, r.n)
 	for k := range r.pkg {
 		r.pkg[k] = "main"
 	}
-	for _, p := range pkgs { // a later start is the inner or the later package
+	for _, p := range pkgs { // a later statement is the inner or the later package
 		for k := p.from; k < p.to; k++ {
 			r.pkg[k] = p.name
 		}
