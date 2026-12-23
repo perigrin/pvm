@@ -402,7 +402,7 @@ func (s *session) checked() string {
 func (st *statements) importFacts(pkg string, pos int) *Facts {
 	facts := st.packageFacts(pkg, pos)
 	if slices.ContainsFunc(st.subs, func(sub fileSub) bool { return sub.name == pkg+"::import" && sub.at < pos }) {
-		tagImport(st, pkg, facts)
+		tagImport(st, pkg, st.sure(), facts)
 	}
 	if st.analysed {
 		// the analysed file's forest is not narrowed as a module's is, so a hint call only some readings make is a
