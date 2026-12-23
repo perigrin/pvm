@@ -285,7 +285,7 @@ var lookupCases = []lookupCase{
 // TestFixupUsesResolveLookup: the fix-up's decision at every census point it decides (points/ over T1, perl.git t/ and
 // chalk, each file under the empty scope) and at every point of the hand cases equals what resolve's lookup and
 // features give the word at the same byte of the decided path, read by the rule. A decision taken where the path
-// decided so far had no derivation is counted apart (TestFixupNoForestPackageKnownLimit).
+// decided so far had no derivation is counted apart (TestFixupNoForestReadsPackageInForce).
 func TestFixupUsesResolveLookup(t *testing.T) {
 	tab := committedTables(t)
 	r := recognize.New(tab, recognize.Options{})
@@ -469,10 +469,10 @@ func TestFixupDecidedPointKeepsOneBranch(t *testing.T) {
 	}
 }
 
-// TestFixupNoForestPackage: `package P; foo / 25; use M; 1 / 2;` with foo imported into P: its plain path, reading foo's
-// / as a pattern's up to `1 /`, has no derivation, so the package is read from what it holds before the token it dies
-// at. Perl 5.42.0 reads foo as P's sub, a term after it.
-func TestFixupNoForestPackage(t *testing.T) {
+// TestFixupNoForestReadsPackageInForce: `package P; foo / 25; use M; 1 / 2;` with foo imported into P: its plain path,
+// reading foo's / as a pattern's up to `1 /`, has no derivation, so the package is read from what it holds before the
+// token it dies at. Perl 5.42.0 reads foo as P's sub, a term after it.
+func TestFixupNoForestReadsPackageInForce(t *testing.T) {
 	src := "package P; foo / 25; use M; 1 / 2;\n"
 	at := strings.Index(src, "foo")
 	got := decideSrc(t, src, Scope{Imports: []Import{{Name: "foo", PrototypeKnown: true, Package: "P", Pos: 10}}})
