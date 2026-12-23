@@ -37,7 +37,9 @@ func (w *nodeWalk[N]) callRule(kind nodeRule, n N, r int) (types.Type, bool) {
 		w.packageStmt(n, r)
 		return types.Any, true
 	case rField:
-		// The field is declared before its initialiser is walked, so its own name is not a global.
+		// The walk meets the field's own name as a child, so it is declared first, and is no undeclared global. perl
+		// 5.42.0 has it in force only after the initialiser and refuses `field $x = $x` under strict vars, which is
+		// not found here.
 		w.declare(n.Child(r, 1))
 		w.children(n, r)
 		return types.Any, true
@@ -290,20 +292,20 @@ func (w *nodeWalk[N]) branchesReturn(then, els N) (types.Type, bool) {
 // scope it is written in, and walks its body as code, its return type the join of what its returns and its last
 // statement give where every one is known. A phaser and `sub f;` define nothing that is called by name.
 func (w *nodeWalk[N]) subDecl(n N, r int) {
-	var name, proto string
+	var name, proto, attr string
 	var body N
-	lexical, method, hasBody := false, false, false
+	lexical, our, method, hasBody := false, false, false, false
 	for i := range n.Children(r) {
 		c := n.Child(r, i)
 		switch c.Symbol() {
 		case "KW_MY":
-			lexical = true
+			lexical, our = true, w.text(c) == "our"
 		case "sigsub_or_method_named":
 			if c.Readings() == 1 {
 				for j := range c.Children(0) {
 					switch c.Child(0, j).Symbol() {
 					case "KW_MY":
-						lexical = true
+						lexical, our = true, w.text(c.Child(0, j)) == "our"
 					case "KW_METHOD_named":
 						method = true
 					}
@@ -313,18 +315,26 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 			name = w.text(c)
 		case "proto":
 			proto = w.text(c)
+		case "subattrlist":
+			attr = w.attrProto(c)
 		case "optsubbody", "optsigsubbody":
 			body, hasBody = c, c.Readings() != 1 || !strings.HasSuffix(ruleText(c.Rule(0)), "PERLY_SEMICOLON")
 		}
 	}
-	if name != "" && !hasBody && !lexical {
-		w.forward[qualify(name, w.pkg)] = proto
+	if attr != "" {
+		// perl 5.42.0 takes the attribute over a prototype in parentheses.
+		proto = attr
+	}
+	if name != "" && (!lexical || our) {
+		// `our sub f` is the package's f, by a lexical name too.
+		q := qualify(name, w.pkg)
+		w.subs[q] = append(w.subs[q], declared{proto: proto, name: q, pos: n.Span().End})
 	}
 	key := ""
 	if name != "" && hasBody {
 		sp := n.Span()
 		sym := Symbol{Type: types.Code, Kind: SymSubroutine, StartByte: uint32(sp.Start), EndByte: uint32(sp.End), decl: n.ID(),
-			proto: proto, hasProto: proto != ""}
+			proto: proto}
 		if lexical {
 			key = "&" + name
 			sym.Name = key
@@ -355,6 +365,19 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 	if ret := types.Join(rs.t, implicit); ret != types.Unknown {
 		w.st.UpdateReturnType(key, ret)
 	}
+}
+
+// attrProto is the prototype a sub's attribute list n gives it, `($$)` for `:prototype($$)`, "" where it gives none.
+func (w *nodeWalk[N]) attrProto(n N) string {
+	proto := ""
+	w.each(n, func(a N) {
+		for r := range a.Readings() {
+			if ruleText(a.Rule(r)) == "attr ::= ATTRLIST PROTOTYPE" && w.text(a.Child(r, 0)) == "prototype" {
+				proto = w.text(a.Child(r, 1))
+			}
+		}
+	})
+	return proto
 }
 
 // declareSigVar defines the variable a signature's element names, `$x`, `$y = 1` or `@rest`, at its sigil's type;
@@ -425,7 +448,7 @@ func (w *nodeWalk[N]) call(n N, r int) types.Type {
 	for i := range n.Children(r) {
 		if c := n.Child(r, i); c.Symbol() == "block" {
 			w.code(c, func() { w.walk(c) })
-			w.res.Types[c.ID()] = types.CodeRef
+			w.types[c.ID()] = types.CodeRef
 		} else {
 			w.walk(c)
 		}
@@ -480,10 +503,10 @@ func (w *nodeWalk[N]) amperName(n N) string {
 	return ""
 }
 
-// callee is what the sub name, called at byte pos, is as perl compiles the call: a lexical sub in scope; an import
-// the loader declares there, typed by its .tpm or the analysis of the module exporting it; a sub this file defined
-// before the call; a sub a loaded module defines, by its qualified name; or, for a qualified name, the sub of the
-// module of its package the index finds. A name the loader could not read is none of these, so it is not typed.
+// callee is what the sub name, called at byte pos, is as perl compiles the call: a lexical sub in scope; the later of
+// an import the loader declares there, typed by its .tpm or the analysis of the module exporting it, and a sub this
+// file defined before the call; a sub a loaded module defines, by its qualified name; or, for a qualified name, the sub
+// of the module of its package the index finds. A name the loader could not read is none of these, so it is not typed.
 func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 	if name == "" {
 		return callee{}, false
@@ -493,7 +516,8 @@ func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 		if sym, ok := w.st.Lookup("&" + name); ok {
 			return callee{ret: sym.ReturnType}, sym.ReturnType != types.Unknown
 		}
-		if d, ok := w.imported(name, pos); ok {
+		own, defined := w.st.Lookup(qualify(name, w.pkg))
+		if d, ok := w.imported(name, pos); ok && !(defined && own.Kind == SymSubroutine && int(own.StartByte) >= d.Pos) {
 			if len(d.Signatures) > 0 {
 				return callee{sigs: d.Signatures, proto: d.Prototype}, true
 			}

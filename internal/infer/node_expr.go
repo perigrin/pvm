@@ -26,7 +26,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		w.children(n, r)
 		return types.Unknown
 	case rParens:
-		w.res.Parens[n.ID()] = true
+		w.parens[n.ID()] = true
 		if n.Children(r) == 3 {
 			inner := n.Child(r, 1)
 			w.ctx[inner.ID()] = w.ctx[n.ID()]
@@ -332,7 +332,6 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	} else {
 		w.children(n, r)
 	}
-	w.checkHandleWord(n, r)
 	if strings.TrimPrefix(name, "CORE::") == "return" {
 		w.returned(args)
 	}

@@ -5,12 +5,15 @@ package infer_test
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/cst"
+	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/infer"
+	ptypes "tamarou.com/pvm/internal/types"
 )
 
 // copied is the parse under n as built nodes, off bytes further on, so a test can give one of its nodes a second
@@ -137,12 +140,116 @@ func checkCodes(t *testing.T, res *infer.NodeAnalysis, src string, reported, str
 	}
 }
 
+// keptHandle is what is kept at the one node of res's parse with a reading that takes the word text for a handle and
+// one that does not: whether a reading of each kind is. It is false, false where the parse holds no such node.
+func keptHandle[N cst.Node[N]](res *infer.NodeAnalysis, root N, src, text string) (handle, other bool) {
+	for _, n := range preorder(root) {
+		if n.Readings() < 2 {
+			continue
+		}
+		takes := make([]bool, n.Readings())
+		for r := range n.Readings() {
+			for i := range n.Children(r) {
+				sp := n.Child(r, i).Span()
+				takes[r] = takes[r] || n.Child(r, i).Symbol() == "indirob" && src[sp.Start:sp.End] == text
+			}
+		}
+		if !slices.Contains(takes, true) || !slices.Contains(takes, false) {
+			continue
+		}
+		for _, r := range res.Kept[n.ID()] {
+			handle, other = handle || takes[r], other || !takes[r]
+		}
+		return handle, other
+	}
+	return false, false
+}
+
+// calledWords are sources whose bar is a declared sub perl 5.42.0 calls (`-MO=Deparse,-p`), which has a type error or
+// an arity error only the call has, and what is reported of them.
+var calledWords = []struct{ src, report string }{
+	{"sub bar { return undef } print(bar(1));", "call to print: argument 1 expects Str, got Undef"},
+	{"sub bar { return undef } print bar(1);", "call to print: argument 1 expects Str, got Undef"},
+	{"sub bar { return undef } printf(bar(1));", ""},
+	{"sub bar { return undef } die bar(1);", "call to die: argument 1 expects Boolean|Str|DualVar|Ref, got Undef"},
+	{"sub bar { return undef } join(bar(1), 2);", "call to join: argument 1 expects Str, got Undef"},
+	{"sub bar($$) { 1 } sub h { return bar(1) }", "Not enough arguments for main::bar"},
+	{"sub bar($$) { 1 } die bar(1);", "Not enough arguments for main::bar"},
+	{"sub bar($$) { 1 } warn(bar(1));", "Not enough arguments for main::bar"},
+	{"sub bar($$) { 1 } reverse bar(1);", "Not enough arguments for main::bar"},
+	{"sub bar($$) { 1 } print(bar(1));", "Not enough arguments for main::bar"},
+}
+
 // TestRuleOutDeclaredFactsFirst: bar is declared before the print, so its handle reading is ruled out, though it is
-// the call reading that has a type error, an undef printed. perl 5.42.0 takes the call.
+// the call reading that has a type error, an undef printed. perl 5.42.0 takes the call, after every builtin.
 func TestRuleOutDeclaredFactsFirst(t *testing.T) {
 	src := "sub bar { return undef } print bar -1;"
 	root, print := printBar(t, src)
 	checkKept(t, nodeInfer(t, root, src, loaded(src)), print, src, 0)
+	for _, c := range calledWords {
+		res, root := analyzeNode(t, c.src)
+		// Where bar's prototype refuses the call as well, no reading is left alone.
+		tie := strings.HasPrefix(c.report, "Not enough")
+		if handle, other := keptHandle(res, root, c.src, "bar"); handle != tie || !other {
+			t.Errorf("%q: the handle reading is kept: %v, the call: %v; want %v, true", c.src, handle, other, tie)
+		}
+	}
+}
+
+// TestHandleSlotIsEveryRulesIndirob: in every rule of the committed grammar with an indirob, either the rule is a
+// listop's, and a word there that names a declared sub contradicts it, or the indirob follows a sigil, whose variable,
+// glob or sub it names.
+func TestHandleSlotIsEveryRulesIndirob(t *testing.T) {
+	g, err := committedGrammar()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sigils := []string{"CAST_DOLLAR", "CAST_SNAIL", "CAST_PERCENT_SIGN", "CAST_DOLSHARP", "PERLY_STAR", "PERLY_AMPERSAND"}
+	slots := 0
+	seen := map[string]bool{}
+	for _, name := range grammar.RuleKeys(g) {
+		rule, _, _ := strings.Cut(name, " #")
+		rule = strings.TrimSpace(rule)
+		lhs, rhs, _ := strings.Cut(rule, " ::=")
+		syms := strings.Fields(rhs)
+		at := slices.Index(syms, "indirob")
+		if at < 0 || seen[rule] {
+			continue
+		}
+		seen[rule] = true
+		if lhs != "listop" {
+			if at != 1 || !slices.Contains(sigils, syms[0]) {
+				t.Errorf("%s: its indirob is no listop's and follows no sigil", rule)
+			}
+			continue
+		}
+		slots++
+		// Each symbol of the rule is one word of src; the word in the slot is bar.
+		src := "sub bar { 1 }"
+		root := copied(nodeSPPF(t, src).Root(), 0)
+		var kids []*built
+		for i, sym := range syms {
+			word := "x" + strconv.Itoa(i)
+			if sym == "indirob" {
+				word = "bar"
+			}
+			start := len(src) + 1
+			src += " " + word
+			kid := leaf(sym, start, len(src))
+			if sym == "indirob" {
+				kid = node("indirob ::= BAREWORD", leaf("BAREWORD", start, len(src)))
+			}
+			kids = append(kids, kid)
+		}
+		n := node(rule, kids...)
+		addReading(t, n, node("listop ::= LSTOP optlistexpr", leaf("LSTOP", n.span.Start, n.span.Start+2),
+			leaf("optlistexpr", n.span.Start+3, n.span.End)))
+		res := nodeInfer(t, node("grammar ::= remember stmtseq", root, n), src, infer.Options{})
+		checkKept(t, res, n, rule, 1)
+	}
+	if slots == 0 {
+		t.Error("no listop rule has an indirob")
+	}
 }
 
 // TestRuleOutLaterDeclarationDoesNotCount: a sub declared after the print or imported after the print makes nothing of its bar; before it, it does.
@@ -241,6 +348,15 @@ func TestRuleOutDeclaredFactLeavesOneThenReport(t *testing.T) {
 	if len(res.Diagnostics) != 1 || res.Diagnostics[0].Message != "call to print: argument 1 expects Str, got Undef" {
 		t.Errorf("%q: %v, want the undef print is given", src, res.Diagnostics)
 	}
+	for _, c := range calledWords {
+		res, _ := analyzeNode(t, c.src)
+		if c.report == "" && len(res.Diagnostics) == 0 {
+			continue
+		}
+		if len(res.Diagnostics) != 1 || res.Diagnostics[0].Message != c.report {
+			t.Errorf("%q: %v, want %q", c.src, res.Diagnostics, c.report)
+		}
+	}
 }
 
 // TestRuleOutFeatureNotInForceAtSite: signatures turned on after a sub, to the end of the file or of a block that has
@@ -258,7 +374,8 @@ func TestRuleOutFeatureNotInForceAtSite(t *testing.T) {
 	src := "use feature 'signatures'; sub f($x, $y) { 1 } f(1);"
 	res, _ := analyzeNode(t, src)
 	checkCodes(t, res, src, nil, nil)
-	// Neither feature rules a reading out of a node that holds two.
+	// The walk consults no feature, so these show only that it does not start to: the chart decides every feature
+	// before it builds a node, and leaves none whose readings a feature tells apart.
 	for _, src := range []string{
 		"             ; print bar -1; use feature 'signatures';",
 		"{ use feature 'signatures'; } print bar -1;",
@@ -280,6 +397,20 @@ func TestPrototypeContradictsEveryReading(t *testing.T) {
 	if len(res.Diagnostics) == 1 && res.Diagnostics[0].Message != "Not enough arguments for main::bar" {
 		t.Errorf("%q: %v", src, res.Diagnostics)
 	}
+	// A type error only the call has does not lose the arity error with it: here the call's list is given a `$y + 1`,
+	// of an undef, that the handle's lacks.
+	src = "my $y = undef; $y + 1; sub bar ($$) { 1 } print bar -1;"
+	root, print = printBar(t, src)
+	list := print.kids[0][1]
+	more := node("listexpr ::= listexpr PERLY_COMMA term", list.kids[0][0], leaf("PERLY_COMMA", len(src)-1, len(src)),
+		builtText(t, root, src, "term", "$y + 1"))
+	more.span = cst.Span{Start: list.span.Start, End: len(src)}
+	list.kids[0][0] = more
+	res = nodeInfer(t, root, src, loaded(src))
+	checkKept(t, res, print, src, 0, 1)
+	if !slices.Contains(codes(res.Diagnostics), infer.CodeCallArity) {
+		t.Errorf("%q: %v, want the arity error", src, res.Diagnostics)
+	}
 	// Each checked with perl 5.42.0 -c.
 	for _, c := range []struct {
 		src     string
@@ -294,6 +425,15 @@ func TestPrototypeContradictsEveryReading(t *testing.T) {
 		{"sub f($$) { 1 } f(1, qw(a b));", false},
 		{"sub f(&@) { 1 } f { 1 } 2, 3; f { 1 }; f(sub { 1 }, 2);", false},
 		{"sub f($$) { 1 } &f(1); my @l = sort f 1, 2, 3; main->f;", false},
+		// A prototype is in force from the end of its sub, or from a declaration before it.
+		{"sub f($$) { my ($x, $y) = @_; return $x > $y ? $x : f($y) }", false},
+		{"my sub f($$) { f(1) }", false},
+		{"sub f($$); sub f($$) { f(1) }", true},
+		{"sub f :prototype($$) { 1 } f(1);", true},
+		{"sub f($) :prototype($$) { 1 } f(1);", true},
+		{"{ our sub f($$) { 1 } } f(1);", true},
+		{"my sub f($$) { 1 } f(1);", true},
+		{"{ my sub f($$) { 1 } } f(1);", false},
 	} {
 		var want []string
 		if c.refused {
@@ -301,6 +441,77 @@ func TestPrototypeContradictsEveryReading(t *testing.T) {
 		}
 		res, _ := analyzeNode(t, c.src)
 		checkCodes(t, res, c.src, want, nil)
+	}
+}
+
+// TestOwnSubAndImport: of an import and a sub of the file's own by one name the later is what a call means, and the
+// error of an import's prototype names the module's sub. The first two compile on perl 5.42.0 and the last two give
+// "Not enough arguments for Exports::two".
+func TestOwnSubAndImport(t *testing.T) {
+	lib := writeFiles(t, t.TempDir(), map[string]string{"Exports.pm": exportsPM})
+	for _, c := range []struct{ src, want string }{
+		{"use Exports 'two'; sub two { 1 } two(1);", ""},
+		{"use Exports 'typed'; sub typed { 1 } typed();", ""},
+		{"use Exports 'two'; two(1);", "Not enough arguments for Exports::two"},
+		{"sub two { 1 } use Exports 'two'; two(1);", "Not enough arguments for Exports::two"},
+	} {
+		_, res, _ := indexed(t, load.INC{Default: []string{lib}, Known: true}, c.src)
+		var got []string
+		for _, d := range res.Diagnostics {
+			got = append(got, d.Message)
+		}
+		if strings.Join(got, "; ") != c.want {
+			t.Errorf("%q: %q, want %q", c.src, got, c.want)
+		}
+	}
+}
+
+// exportsPM is a module exporting bar by default, and two and typed, each with a prototype.
+const exportsPM = "package Exports; use Exporter 'import'; our @EXPORT = 'bar'; our @EXPORT_OK = ('two', 'typed');\n" +
+	"sub bar { return undef }\nsub two($$) { 1 }\nsub typed($) { 1 }\n1;\n"
+
+// TestKeptFactsWhicheverReadingIsFirst: what is found of a subtree two readings share is what the reading kept finds
+// of it, whichever of the two is walked first. Both hold `print $fh -1`, itself of two readings. The one kept makes
+// $fh undef before it, so its list reading is ruled out; the other leaves $fh 3, which rules neither out, and is
+// itself ruled out by a type error.
+func TestKeptFactsWhicheverReadingIsFirst(t *testing.T) {
+	const text = "$fh = undef, print $fh -1"
+	for _, first := range []int{0, 1} {
+		src, root, print := printFh(t, "my $u = undef; $u + 1; my $fh = 3; $fh = undef, ")
+		outer := builtText(t, root, src, "listexpr", text)
+		addReading(t, outer, node("listexpr ::= listexpr PERLY_COMMA term",
+			node("listexpr ::= term", builtText(t, root, src, "term", "$u + 1")), outer.kids[0][1], outer.kids[0][2]))
+		if first == 1 {
+			slices.Reverse(outer.rules)
+			slices.Reverse(outer.kids)
+		}
+		res := nodeInfer(t, root, src, infer.Options{})
+		checkKept(t, res, outer, src, first)
+		checkKept(t, res, print, src, 0)
+		fh := cst.Span{Start: print.span.Start + 6, End: print.span.Start + 9}
+		for _, n := range preorder(print) {
+			if n.sym == "scalar" && n.span == fh && res.Types[n.ID()] != ptypes.Undef {
+				t.Errorf("reading %d first: the print's $fh is %v, want Undef", first, res.Types[n.ID()])
+			}
+		}
+	}
+}
+
+// TestKeptHasEveryNodeOfTwoReadings: Kept has the readings of a node the walk reads only the name of.
+func TestKeptHasEveryNodeOfTwoReadings(t *testing.T) {
+	src := "my sub f { 1 } &f(1); print(f(1));"
+	res, root := analyzeNode(t, src)
+	two := 0
+	for _, n := range preorder(root) {
+		if n.Readings() > 1 {
+			two++
+			if len(res.Kept[n.ID()]) == 0 {
+				t.Errorf("%q: %s at %v keeps no reading", src, n.Symbol(), n.Span())
+			}
+		}
+	}
+	if two == 0 {
+		t.Errorf("%q: no node has two readings, so this shows nothing", src)
 	}
 }
 
@@ -359,10 +570,16 @@ func TestStrictVarsRefsReportedNotRuledOut(t *testing.T) {
 		"use strict; { no strict 'vars'; $y = 1 }",
 		"{ use strict; } $y = 1;",
 		"no strict 'vars'; use v5.12; $y = 1;",
+		// What use vars declares is no lexical: it is not narrowed, and P's $x is not main's.
+		"use strict; use vars qw(@All); @All = grep { $_ } @All; my @x = map { $_ } @All;",
+		"use strict; use vars '$x'; package P; use vars '$x'; $x = undef; package main; my $y = $x + 1;",
 	} {
 		res, _ := analyzeNode(t, src)
 		checkCodes(t, res, src, nil, nil)
 	}
+	src = "use strict; use vars '$x'; package P; $x = 1;"
+	res, _ = analyzeNode(t, src)
+	checkCodes(t, res, src, nil, []string{infer.CodeStrictVars})
 }
 
 // TestConstantKeepsBarewordReading: a constant, a sub of prototype `()` and builtin's true keep both the readings the
