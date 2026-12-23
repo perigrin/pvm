@@ -79,6 +79,9 @@ func TestHandleSlotFollowsToke(t *testing.T) {
 		{"all $x -1;", true, false},           // $x->all(-1);
 		{"print $x #c\n -1;", true, true},     // print $x -1;
 		{"print $x#c\n -1;", false, true},     // print $x - 1;
+		// a say with its feature off, or the feature-off isa, inside a print: the scalar's list operator is the word's
+		{"use Carp; print say $x -1;", false, true}, // print say $x - 1;
+		{"use Carp; print isa $x -1;", false, true}, // print isa $x - 1;
 	} {
 		at := strings.LastIndexAny(tc.src, "+-")
 		binary, unary := plusMinusReadings(t, tc.src, at)

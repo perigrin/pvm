@@ -521,7 +521,7 @@ The shared packed forest and everything after recognition.
   position on, so no point arises at a name the lexer holds.
   Where the current path has no derivation, as before a later `no` turns off
   a feature, the packages and subs in force are read from what it holds before
-  the token it dies at (`prefix.go`; `TestFixupNoForestPackage`).
+  the token it dies at (`prefix.go`; `TestFixupNoForestReadsPackageInForce`).
 - `precedence.go`: the precedence constraint. `Constrain` applies bison's
   resolutions to a built forest by state-free keys; `ConstrainReference` does
   the same by parser state. Neither runs in `Parse`: they are the tests'
@@ -1102,7 +1102,9 @@ else, because there the mark may not be perl's: perl subtracts in
 a lexical `say`, and `print STDERR $x -1`. The grammar decides, and where it
 allows both, as in `print($x -1)`, the reading perl does not take stays as an
 extra one. An operator that is only prefix (`!`, `~`, `\`) keeps its reading
-after either.
+after either. **Known limit.** A handle taker's word that a sub overrides
+still counts as one: `use subs "system"; sort system $x -1;` reads `-1` as a
+term, and so does the `exec` form, where perl 5.42.0 calls the sub on `$x - 1`.
 
 ### Families
 
