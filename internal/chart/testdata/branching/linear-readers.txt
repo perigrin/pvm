@@ -138,4 +138,6 @@ tpm/facts.go:reader.touchesWord	unreachable: reads a .tpm file's stream, which n
 tpm/grammar.go:File	unreachable: a .tpm file's stream, which nothing forks: the census and the branching mode read Perl source only
 tpm/grammar.go:tpmGrammar.read	unreachable: reads a .tpm file's stream, which nothing forks: the census and the branching mode read Perl source only
 tpm/grammar.go:tpmGrammar.statement	unreachable: reads a .tpm file's stream, which nothing forks: the census and the branching mode read Perl source only
+load/scan.go:classes	unreachable: the loader reads only the path forest.Decide decided, point by point in compile order (load:TestLoaderDecidedPathEqualsParse), lexed as one stream and built as lex.Linear (or forest.Narrow) of it, never a lattice
+load/scan.go:file.reclassed	unreachable: the loader reads only the path forest.Decide decided, point by point in compile order (load:TestLoaderDecidedPathEqualsParse), lexed as one stream and built as lex.Linear (or forest.Narrow) of it, never a lattice
 load/scan.go:scanAs	unreachable: the loader reads only the path forest.Decide decided, point by point in compile order (load:TestLoaderDecidedPathEqualsParse), lexed as one stream and built as lex.Linear (or forest.Narrow) of it, never a lattice

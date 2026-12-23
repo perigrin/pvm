@@ -1577,10 +1577,12 @@ func (c *compiler) read(p lex.Path) {
 	if c.b != nil && (c.b.Stream == p.Stream || slices.Equal(c.b.Stream.Raw, p.Stream.Raw) && slices.Equal(c.b.Stream.Tokens, p.Stream.Tokens)) {
 		b := *c.b // the same tokens, under other features at most: the forest stands
 		b.Stream = p.Stream
-		if slices.Equal(c.b.Stream.Features, p.Stream.Features) {
-			c.b = &b
+		if !slices.Equal(c.b.Stream.Features, p.Stream.Features) && c.f.reclassed(p.Stream) {
+			// a class is a package only with its feature on
+			// shortcut: re-reads every statement, narrow it if files switch the class feature many times
+			c.take(&b)
 		} else {
-			c.take(&b) // a class is a package only with its feature on
+			c.b = &b
 		}
 		return
 	}

@@ -62,15 +62,11 @@ func scan(src []byte) *file { return scanAs(src, &lex.Stream{Raw: lex.Tokenize(s
 // is whether src is a decoded UTF-16 source.
 func scanAs(src []byte, s *lex.Stream, decoded bool) *file {
 	f := &file{src: src, decoded: decoded}
-	k := 0 // the first of s.Tokens at or after a token: Map drops a typed my's class name
-	for i, t := range s.Raw {
+	f.class = classes(s)
+	for _, t := range s.Raw {
 		if lexer.IsTrivia(t.Kind) || t.Kind == lexer.HeredocBody {
 			continue
 		}
-		for k < len(s.Tokens) && s.Tokens[k].Index < i {
-			k++
-		}
-		f.class = append(f.class, s.FeaturesAt(k).On&lex.FeatureClass != 0)
 		f.toks = append(f.toks, tok{t.Kind, string(src[t.Start:t.End]), t.Start, t.End})
 	}
 	pkgs := f.packages()
@@ -156,6 +152,32 @@ func (f *file) version(pkg string) string {
 		return ""
 	}
 	return ""
+}
+
+// classes is whether the class feature is in force at each significant token of s.
+func classes(s *lex.Stream) []bool {
+	var out []bool
+	k := 0 // the first of s.Tokens at or after a token: Map drops a typed my's class name
+	for i, t := range s.Raw {
+		if lexer.IsTrivia(t.Kind) || t.Kind == lexer.HeredocBody {
+			continue
+		}
+		for k < len(s.Tokens) && s.Tokens[k].Index < i {
+			k++
+		}
+		out = append(out, s.FeaturesAt(k).On&lex.FeatureClass != 0)
+	}
+	return out
+}
+
+// reclassed is whether s, f's tokens under other features, changes the class feature at a word it gates.
+func (f *file) reclassed(s *lex.Stream) bool {
+	for k, on := range classes(s) {
+		if t := f.toks[k]; on != f.class[k] && t.kind == lexer.Word && (t.text == "class" || t.text == "field" || t.text == "method") {
+			return true
+		}
+	}
+	return false
 }
 
 // packages is the package in force at each token: `package NAME;` to the end of its block, `package NAME {` for its
