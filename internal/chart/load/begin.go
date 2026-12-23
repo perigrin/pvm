@@ -546,17 +546,22 @@ func (f *file) declarations(pkgs []string) []beginBlock {
 		}
 		switch t.text {
 		case "class":
-			if k+3 >= len(toks) || toks[k+1].kind != lexer.Word || text(k+2) != ":" || text(k+3) != "isa" || text(k+4) != "(" {
+			isa := k + 2
+			if isa < len(toks) && (toks[isa].kind == lexer.Number || toks[isa].kind == lexer.Quote && isVString(text(isa))) {
+				isa++ // the class's own version
+			}
+			if isa >= len(toks) || toks[k+1].kind != lexer.Word || text(isa) != ":" || text(isa+1) != "isa" || text(isa+2) != "(" {
 				continue
 			}
-			j := k + 5
+			name := isa + 3
+			j := name
 			for j < len(toks) && text(j) != ")" {
 				j++
 			}
-			if j >= len(toks) || j == k+5 || toks[k+5].kind != lexer.Word {
+			if j >= len(toks) || j == name || toks[name].kind != lexer.Word {
 				continue
 			}
-			base := toks[k+5].text
+			base := toks[name].text
 			blk := beginBlock{at: k, end: toks[j].end, line: line(k), pkg: pkgs[k], what: "class"}
 			declared := false
 			for i := 0; i+1 < k; i++ {
@@ -566,8 +571,8 @@ func (f *file) declarations(pkgs []string) []beginBlock {
 				continue
 			}
 			e := effect{kind: loadEffect, class: base, end: blk.end}
-			if j > k+6 {
-				e.version = toks[k+6].text
+			if j > name+1 {
+				e.version = toks[name+1].text
 			}
 			blk.effects = []effect{e}
 			out = append(out, blk)
@@ -1570,9 +1575,13 @@ func (c *compiler) at(at int, p lex.Path, _ *forest.Forest) forest.Scope {
 // read reads p, parsed as the file's is, where it is not the path read already.
 func (c *compiler) read(p lex.Path) {
 	if c.b != nil && (c.b.Stream == p.Stream || slices.Equal(c.b.Stream.Raw, p.Stream.Raw) && slices.Equal(c.b.Stream.Tokens, p.Stream.Tokens)) {
-		b := *c.b // the same tokens, under other features at most: the forest and its statements stand
+		b := *c.b // the same tokens, under other features at most: the forest stands
 		b.Stream = p.Stream
-		c.b = &b
+		if slices.Equal(c.b.Stream.Features, p.Stream.Features) {
+			c.b = &b
+		} else {
+			c.take(&b) // a class is a package only with its feature on
+		}
 		return
 	}
 	b := buildAs(c.tab, c.src, p, c.narrowed)
@@ -1585,7 +1594,7 @@ func (c *compiler) read(p lex.Path) {
 // take reads b, a path's build: its scan and statements, and those of them still to resolve, ending after done.
 func (c *compiler) take(b *File) {
 	c.b = b
-	c.f = scanAs(c.src, b.Stream.Raw, c.pos != nil)
+	c.f = scanAs(c.src, b.Stream, c.pos != nil)
 	c.f.pos = c.pos
 	if c.module != "" {
 		e := c.s.read[c.module]

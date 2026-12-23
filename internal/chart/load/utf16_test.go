@@ -174,7 +174,7 @@ func TestLoadUTF16Identifiers(t *testing.T) {
 			t.Errorf("%s: load gives error %+v, unread %+v", path, res.Error, res.Unread)
 		}
 		dec, _, _ := lex.Decode(src)
-		f := scanAs(dec, lexer.TokenizeUTF8(dec), true)
+		f := scanAs(dec, &lex.Stream{Raw: lexer.TokenizeUTF8(dec)}, true)
 		if pk := f.packages(); len(pk) == 0 || pk[len(pk)-1] != "Cœur" {
 			t.Errorf("%s: the package in force at the end is %q, want Cœur", path, pk[len(pk)-1])
 		}

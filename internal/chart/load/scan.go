@@ -26,8 +26,8 @@ type file struct {
 	pos  []int32
 	toks []tok
 	uses []use
-	// class is whether the class feature is in force at each token, once a `use feature` or `use experimental` has
-	// named it: without it, class, field and method are sub calls
+	// class is whether the class feature is in force at each token, as lex.Map finds it, an import's hints included:
+	// without it, class, field and method are sub calls
 	class []bool
 }
 
@@ -53,21 +53,26 @@ type use struct {
 	refused string
 }
 
-// scan lexes src plainly and finds its `use` and `no` statements (scanAs), for a file the loader has no path of.
-func scan(src []byte) *file { return scanAs(src, lex.Tokenize(src), false) }
+// scan lexes src plainly and finds its `use` and `no` statements (scanAs), for a file the loader has no path of, under
+// the default features.
+func scan(src []byte) *file { return scanAs(src, &lex.Stream{Raw: lex.Tokenize(src)}, false) }
 
-// scanAs finds the `use` and `no` statements among raw, the tokens of a path of src (the path the loader decided, its
-// stream's Raw): the word `use` or `no` followed by a module name, a version or a v-string, as RD's parseUse and
-// lex.Map read one. decoded is whether src is a decoded UTF-16 source.
-func scanAs(src []byte, raw []lexer.Token, decoded bool) *file {
+// scanAs finds the `use` and `no` statements among the tokens of s, a path of src (the path the loader decided): the
+// word `use` or `no` followed by a module name, a version or a v-string, as RD's parseUse and lex.Map read one. decoded
+// is whether src is a decoded UTF-16 source.
+func scanAs(src []byte, s *lex.Stream, decoded bool) *file {
 	f := &file{src: src, decoded: decoded}
-	for _, t := range raw {
+	k := 0 // the first of s.Tokens at or after a token: Map drops a typed my's class name
+	for i, t := range s.Raw {
 		if lexer.IsTrivia(t.Kind) || t.Kind == lexer.HeredocBody {
 			continue
 		}
+		for k < len(s.Tokens) && s.Tokens[k].Index < i {
+			k++
+		}
+		f.class = append(f.class, s.FeaturesAt(k).On&lex.FeatureClass != 0)
 		f.toks = append(f.toks, tok{t.Kind, string(src[t.Start:t.End]), t.Start, t.End})
 	}
-	f.class = f.classFeature()
 	pkgs := f.packages()
 	for k, t := range f.toks {
 		if t.kind != lexer.Word || t.text != "use" && t.text != "no" || k+1 >= len(f.toks) {
@@ -153,46 +158,8 @@ func (f *file) version(pkg string) string {
 	return ""
 }
 
-// classFeature is whether the class feature is in force at each token, lexically as perl scopes it: `use feature` or
-// `use experimental` naming class (or `:all`) turns it on to the end of the enclosing block, and `no feature` or `no
-// experimental` naming it, a bare `no feature`, or a `use VERSION`, whose bundle holds no class, turns it off.
-func (f *file) classFeature() []bool {
-	out := make([]bool, len(f.toks))
-	on, scopes := false, []bool{}
-	for k, t := range f.toks {
-		out[k] = on
-		switch {
-		case t.kind == lexer.Operator && t.text == "{":
-			scopes = append(scopes, on)
-		case t.kind == lexer.CloseBracket && t.text == "}":
-			if n := len(scopes); n > 0 {
-				on, scopes = scopes[n-1], scopes[:n-1]
-			}
-		case k > 0 && f.toks[k-1].text == "use" && (t.kind == lexer.Number || t.kind == lexer.Quote && isVString(t.text)):
-			on = false
-		case k == 0 || t.kind != lexer.Word || f.toks[k-1].text != "use" && f.toks[k-1].text != "no":
-		case t.text == "feature" || t.text == "experimental":
-			names := false
-			end := k + 1
-			for ; end < len(f.toks) && f.toks[end].kind != lexer.Semicolon; end++ {
-				if f.toks[end].kind == lexer.Quote {
-					body := " " + quoteBody(f.toks[end].text) + " "
-					names = names || strings.Contains(body, " class ") || strings.Contains(body, " :all ")
-				}
-			}
-			switch use := f.toks[k-1].text == "use"; {
-			case use && names:
-				on = true
-			case !use && (names || t.text == "feature" && end == k+1):
-				on = false
-			}
-		}
-	}
-	return out
-}
-
 // packages is the package in force at each token: `package NAME;` to the end of its block, `package NAME {` for its
-// block, and `class` the same once a `use feature` or `use experimental` has named it.
+// block, and `class` the same where its feature is on.
 func (f *file) packages() []string {
 	return f.packagesFrom("main")
 }
@@ -217,9 +184,13 @@ func (f *file) packagesFrom(def string) []string {
 		case t.kind == lexer.Word && (t.text == "package" || t.text == "class" && f.class[k]) && f.statementStart(k) &&
 			k+1 < len(f.toks) && f.toks[k+1].kind == lexer.Word:
 			name, j := f.toks[k+1].text, k+2
-			for j < len(f.toks) && (f.toks[j].kind == lexer.Number || f.toks[j].kind == lexer.Quote && isVString(f.toks[j].text) ||
-				f.toks[j].text == ":" || f.toks[j].kind == lexer.Word && f.toks[j-1].text == ":") {
-				j++
+			for args := false; j < len(f.toks); j++ { // a version and attributes, each with its arguments (`:isa(BASE)`)
+				h := f.toks[j]
+				if !args && h.kind != lexer.Number && !(h.kind == lexer.Quote && isVString(h.text)) && h.text != ":" &&
+					!(h.kind == lexer.Word && f.toks[j-1].text == ":") && !(h.text == "(" && f.toks[j-2].text == ":") {
+					break
+				}
+				args = h.text == "(" || args && h.text != ")"
 			}
 			switch {
 			case j < len(f.toks) && f.toks[j].kind == lexer.Semicolon:
