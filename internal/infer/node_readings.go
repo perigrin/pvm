@@ -289,22 +289,18 @@ func (w *nodeWalk[N]) declaredSub(name string, pos int) (d declared, ok bool) {
 	name = colons(name)
 	q := qualify(name, w.pkg)
 	var all []declared
-	if !strings.Contains(name, "::") {
-		if sym, found := w.st.Lookup("&" + name); found && int(sym.EndByte) <= pos {
-			for _, s := range w.subs[q] {
-				if s.pos == int(sym.EndByte) {
-					return s, true // an `our sub` is the package's
-				}
-			}
+	if sym, found := w.st.Lookup("&" + name); found && int(sym.EndByte) <= pos {
+		if sym.our == "" {
 			return declared{proto: sym.proto, name: name, pos: int(sym.EndByte), lexical: true}, true
 		}
-		if i, found := w.imported(name, pos); found {
-			full := q
-			if !ownImports[i.Module] {
-				full = qualify(name, i.Module)
-			}
-			all = append(all, declared{proto: i.Prototype, name: full, pos: i.Pos, body: i.Module != "subs"})
+		name, q = sym.our, sym.our
+	}
+	if i, found := w.imported(name, pos); found {
+		full := q
+		if !ownImports[i.Module] {
+			full = qualify(bareName(q), i.Module)
 		}
+		all = append(all, declared{proto: i.Prototype, name: full, pos: i.Pos, body: i.Module != "subs"})
 	}
 	all = append(all, w.subs[q]...)
 	if w.opts.Loaded != nil {
@@ -341,9 +337,8 @@ func (w *nodeWalk[N]) gap(name string, from, pos int) bool {
 	if e := l.Error; e != nil && from < e.Pos && e.Pos <= pos {
 		return true
 	}
-	bare := func(s string) string { return s[strings.LastIndex(s, ":")+1:] }
 	return slices.ContainsFunc(l.Unread, func(u load.Unread) bool {
-		return from < u.Pos && u.Pos <= pos && (u.Name == "" || bare(u.Name) == bare(name))
+		return from < u.Pos && u.Pos <= pos && (u.Name == "" || bareName(u.Name) == bareName(name))
 	})
 }
 
