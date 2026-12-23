@@ -317,3 +317,70 @@ func TestFeatureKnownAtGatedConstruct(t *testing.T) {
 		}
 	})
 }
+
+// TestClassBlockImportsReachTheClass: a use inside a class block, or after a class statement, imports into the class,
+// whatever version and attributes the class has and whatever turned the class feature on; one after the block's }
+// imports where the block stands. term is a syntax error unless hd is a sub of the package in force there, and div is
+// one if it is. A package block is the control.
+func TestClassBlockImportsReachTheClass(t *testing.T) {
+	const term, div = `my @z = (hd / 25; # /, 1); `, `my $z = hd / 25; my $q = 1 / 2; `
+	dir := t.TempDir()
+	for name, src := range map[string]string{
+		"M.pm": featureModules["All.pm"], "Hd.pm": featureModules["Hd.pm"], "Base.pm": featureModules["Base.pm"],
+		"Bare.pm": "use feature 'class';\nno warnings;\nclass Bare 1.5;\n1;\n",
+	} {
+		src = strings.Replace(src, "package All;", "package M;", 1)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const feature = `use feature "class"; `
+	settledVerdicts(t, dir, map[string]bool{
+		feature + `class D :isa(Bare) { use Hd; } my $z = hd / 25; my $q = 1 / 2;`:                        true,
+		feature + `class D :isa(Bare) { use Hd; } my $b = Zed / 25; my $q = 1 / 2; my $z = hd / 25; # /;`: true,
+		"use M; class P { use Hd; my $z = hd / 25; # /;\n}":                                               true,
+		`use M; class P { use Hd; my $z = hd / 25; my $q = 1 / 2; }`:                                      false,
+	})
+	// perl 5.42.0's -MO=Deparse prints `$x->hd`, and main's hd / 25 as the constant 0.0
+	wantReadings(t, dir, feature+`class D :isa(Bare) { use Hd; } my $x; hd $x;`, "hd", 0, "METHCALL0")
+	wantReadings(t, dir, feature+`class D :isa(Bare) { use Hd; } my $b = Zed / 25; my $q = 1 / 2; my $z = hd / 25; # /;`, "/ 25; # /", 0, "MULOP")
+
+	rows := map[string]bool{}
+	for _, on := range []string{feature, `use M; `, `use experimental "class"; `} {
+		for _, head := range []string{`class D`, `class D 1.2`, `class D :isa(Bare)`, `class D 1.2 :isa(Bare)`, `class D : isa( Bare )`,
+			`class D::E :isa(Bare)`, `package D`, `package D 1.2`} {
+			for body, in := range map[string]bool{term: true, div: false} {
+				rows[on+head+` { use Hd; `+body+`}`] = in
+				rows[on+head+` { use Hd; } `+body] = !in
+				rows[on+head+`; use Hd; `+body] = in
+				rows[on+head+`; use Hd; package main; `+body] = !in
+				rows[on+head+` { package Q { use Hd; `+body+`} }`] = in
+				rows[on+head+` { package Q { use Hd; } `+body+`}`] = !in
+				rows[on+`package Q { `+head+` { use Hd; } `+body+`}`] = !in
+				rows[on+`BEGIN { `+head+` { use Hd; `+body+`} }`] = in
+				rows[on+`BEGIN { `+head+` { use Hd; } } `+body] = !in
+			}
+		}
+	}
+	// a block right after a package or class statement is the inner of the two
+	for _, first := range []string{`package P`, `class P`, `class P :isa(Bare)`} {
+		for _, head := range []string{`package D`, `class D`, `class D :isa(Bare)`} {
+			rows[feature+first+`; `+head+` { use Hd; `+term+`}`] = true
+			rows[feature+first+`; `+head+` { use Hd; `+div+`}`] = false
+			rows[feature+first+`; `+head+` { use Hd; } `+div] = true
+		}
+	}
+	settledVerdicts(t, dir, rows)
+	// the base is loaded where the class has a version too: Base declares main::two with the prototype ($$)
+	settledVerdicts(t, dir, map[string]bool{
+		feature + `class D 1.2 :isa(Base) { } my $z = [two 1, 2];`: true,
+		feature + `class D 1.2 { } my $z = [two 1, 2];`:            false,
+	})
+	// perl 5.42.0 accepts these headers, which the grammar has no rule for yet (issue 01a2a309)
+	for _, head := range []string{`class D :isa(Bare 1.2)`, `class D 1.2 :isa(Bare 1.2)`, `class D v1.2.3`, `package D v1.2.3`,
+		`class D 1.2:isa(Bare)`} {
+		if f, _, _ := loaded(t, feature+head+` { }`, dir); f != nil {
+			t.Errorf("%s is accepted: move it to the rows above", head)
+		}
+	}
+}
