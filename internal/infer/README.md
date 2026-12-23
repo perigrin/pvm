@@ -105,7 +105,8 @@ import of a module the loader read turned it on, to the end of the block or
 file. An import the loader could not read turns nothing on
 (`TestNoStrictSubsAfterUnreadImport`). A constant and a call of a sub declared
 before it are not bare words (`TestConstantKeepsBarewordReading`), and neither
-is a word where perl takes a name: a method's class, a hash key, a filehandle.
+is a word where perl takes a name: a method's class, a hash key, a filehandle,
+a glob after a named unary operator (`TestStrictSubsWordPlaces`).
 
 ## Trivia, parentheses and damage
 

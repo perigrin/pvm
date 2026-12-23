@@ -1,0 +1,547 @@
+// ABOUTME: AnalyzeNode at a node with several readings: each reading is typed, and readings are ruled out by a
+// ABOUTME: declared fact in force at the node, then by a type error another lacks; and the strict pragma's errors.
+
+package infer
+
+import (
+	"strconv"
+	"strings"
+
+	"tamarou.com/pvm/internal/chart/cst"
+	"tamarou.com/pvm/internal/types"
+)
+
+// The codes of the errors this file finds. A strict error is perl's own compile error, listed in NodeAnalysis.Strict
+// and never used to rule a reading out; call_arity is the refusal code of a call its declared prototype does not take.
+const (
+	CodeStrictSubs = "strict-subs"
+	CodeStrictVars = "strict-vars"
+	CodeCallArity  = "call_arity"
+)
+
+// readingFrame is one reading of a node with several readings while it is walked: what it reports, each once, in
+// order, and whether a declared fact in force at the node contradicts it.
+type readingFrame struct {
+	diags       []Diagnostic
+	seen        map[Diagnostic]bool
+	contradicts bool
+}
+
+// hold keeps d with the reading, once.
+func (f *readingFrame) hold(d Diagnostic) {
+	if f.seen[d] {
+		return
+	}
+	f.seen[d] = true
+	f.diags = append(f.diags, d)
+}
+
+// readings types each of n's k readings, each from the symbol table as it stands at n, and keeps those ruleOut
+// leaves. What a kept reading reports is reported, and what a ruled-out one reports is not; what the kept readings
+// leave a variable, and what they give the returns of the sub around them, is joined, and so is their type, which is
+// n's. Where every kept reading contradicts a declared fact, the reading around n does too.
+func (w *nodeWalk[N]) readings(n N, k int) types.Type {
+	id := n.ID()
+	ts := make([]types.Type, k)
+	frames := make([]*readingFrame, k)
+	var start subReturns
+	ends := make([]subReturns, k)
+	if w.returns != nil {
+		start = *w.returns
+	}
+	var kept []int
+	w.arms(k, true, func(r int) bool {
+		frames[r] = &readingFrame{seen: map[Diagnostic]bool{}}
+		w.weighing = append(w.weighing, frames[r])
+		ts[r] = w.reading(n, r)
+		w.weighing = w.weighing[:len(w.weighing)-1]
+		if w.returns != nil {
+			ends[r] = *w.returns
+			*w.returns = start
+		}
+		return false
+	}, func() []int {
+		kept = ruleOut(frames)
+		return kept
+	})
+	var kts []types.Type
+	contradicted := true
+	for i, r := range kept {
+		kts = append(kts, ts[r])
+		contradicted = contradicted && frames[r].contradicts
+		for _, d := range frames[r].diags {
+			w.report(d)
+		}
+		if w.returns != nil {
+			if i == 0 {
+				*w.returns = ends[r]
+			} else {
+				w.returns.t = types.Join(w.returns.t, ends[r].t)
+				w.returns.known = w.returns.known && ends[r].known
+			}
+		}
+	}
+	if contradicted {
+		w.contradict()
+	}
+	w.res.Readings[id] = ts
+	w.res.Kept[id] = kept
+	return types.JoinAll(kts...)
+}
+
+// ruleOut is the readings, by index, left at a node whose readings walked as frames says: those no declared fact
+// contradicts, or all where every one is contradicted; then, of those, the ones with no type error that another of
+// them lacks, or all of them where every one has such an error. The readings left tie.
+func ruleOut(frames []*readingFrame) []int {
+	var all, consistent []int
+	for r, f := range frames {
+		all = append(all, r)
+		if !f.contradicts {
+			consistent = append(consistent, r)
+		}
+	}
+	if len(consistent) == 0 {
+		consistent = all
+	}
+	errs := make([]map[Diagnostic]bool, len(frames))
+	for _, r := range consistent {
+		errs[r] = map[Diagnostic]bool{}
+		for _, d := range frames[r].diags {
+			if typeError(d) {
+				errs[r][d] = true
+			}
+		}
+	}
+	var clean []int
+	for _, r := range consistent {
+		own := false
+		for d := range errs[r] {
+			for _, s := range consistent {
+				own = own || !errs[s][d]
+			}
+		}
+		if !own {
+			clean = append(clean, r)
+		}
+	}
+	if len(clean) == 0 {
+		return consistent
+	}
+	return clean
+}
+
+// typeError is whether d may rule a reading out: an Error, and neither a strict error, which never does, nor a declared fact's contradiction, which rules out before any type error is weighed.
+// A Warning an option turns on rules nothing out, so no option changes which readings are kept.
+func typeError(d Diagnostic) bool {
+	return d.Severity == Error && d.Code != CodeCallArity && !strictError(d)
+}
+
+// strictError is whether d is an error of the strict pragma.
+func strictError(d Diagnostic) bool {
+	return d.Code == CodeStrictSubs || d.Code == CodeStrictVars
+}
+
+// contradict marks the reading being weighed as contradicting a declared fact in force where the walk is.
+func (w *nodeWalk[N]) contradict() {
+	if k := len(w.weighing); k > 0 {
+		w.weighing[k-1].contradicts = true
+	}
+}
+
+// declaredSub is whether name, read at byte pos, is a sub declared before pos as perl has it there: a lexical sub in
+// scope, an import the loader declares in the package in force, a sub this file defined, or declared with no body,
+// earlier in that package, or a sub a loaded module defines by that qualified name. proto is its prototype where one is declared.
+func (w *nodeWalk[N]) declaredSub(name string, pos int) (proto string, hasProto, ok bool) {
+	if name == "" {
+		return "", false, false
+	}
+	if !strings.Contains(name, "::") {
+		if sym, found := w.st.Lookup("&" + name); found {
+			return sym.proto, sym.hasProto, true
+		}
+		if d, found := w.imported(name, pos); found {
+			return d.Prototype, d.PrototypeKnown && d.Prototype != "", true
+		}
+	}
+	q := qualify(name, w.pkg)
+	if sym, found := w.st.Lookup(q); found && sym.Kind == SymSubroutine {
+		return sym.proto, sym.hasProto, true
+	}
+	if p, found := w.forward[q]; found {
+		return p, p != "", true
+	}
+	if w.opts.Loaded != nil {
+		for _, d := range w.opts.Loaded.Defined {
+			if d.Name == q && d.Pos <= pos {
+				proto, hasProto, ok = d.Prototype, d.PrototypeKnown && d.Prototype != "", true
+			}
+		}
+	}
+	return proto, hasProto, ok
+}
+
+// checkHandleWord contradicts reading r of n, a print, printf or say with a filehandle, where the handle is a word
+// naming a sub declared before it: perl 5.42.0 reads `sub bar {1} print bar "x"` as `print bar('x')`.
+func (w *nodeWalk[N]) checkHandleWord(n N, r int) {
+	if ruleText(n.Rule(r)) != "listop ::= LSTOP indirob listexpr" {
+		return
+	}
+	switch strings.TrimPrefix(w.text(n.Child(r, 0)), "CORE::") {
+	case "print", "printf", "say":
+	default:
+		return
+	}
+	h, rule := w.unwrap(n.Child(r, 1))
+	if rule != "indirob ::= BAREWORD" && rule != "indirob ::= PRIVATEREF" {
+		return
+	}
+	if _, _, ok := w.declaredSub(w.text(h), h.Span().Start); ok {
+		w.contradict()
+	}
+}
+
+// checkPrototype is whether the call n, written without `&`, of name with args fits the prototype declared for name
+// before it. One that does not contradicts the reading, and is perl 5.42.0's compile error, "Too many arguments for
+// main::f" or "Not enough arguments for main::f", reported with its refusal code.
+func (w *nodeWalk[N]) checkPrototype(name string, n N, args []N) bool {
+	proto, ok, _ := w.declaredSub(name, n.Span().Start)
+	if !ok {
+		return true
+	}
+	least, most := protoArity(proto)
+	msg := ""
+	switch {
+	case len(args) < least:
+		msg = "Not enough arguments for "
+	case most >= 0 && len(args) > most:
+		msg = "Too many arguments for "
+	default:
+		return true
+	}
+	w.contradict()
+	sp := n.Span()
+	w.report(Diagnostic{
+		StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Error, Code: CodeCallArity,
+		Message: msg + qualify(name, w.pkg),
+	})
+	return false
+}
+
+// protoArity is the least and most arguments the prototype proto, parens included, takes; most is -1 where a `@` or
+// `%` takes the rest. A slot is `$`, `_`, `*`, `+`, `&` or a `\` reference, and those after `;` are optional; on
+// 5.42.0 `_` may be left out, as `sub f(_) {} f()` compiles.
+func protoArity(proto string) (least, most int) {
+	p := strings.Trim(strings.Join(strings.Fields(proto), ""), "()")
+	optional := false
+	for i := 0; i < len(p); i++ {
+		switch c := p[i]; c {
+		case ';':
+			optional = true
+		case '@', '%':
+			return least, -1
+		case '\\':
+			if i+1 < len(p) && p[i+1] == '[' {
+				if j := strings.IndexByte(p[i:], ']'); j > 0 {
+					i += j
+				}
+			} else {
+				i++
+			}
+			fallthrough
+		default:
+			most++
+			if !optional && c != '_' {
+				least++
+			}
+			if c == '_' {
+				optional = true
+			}
+		}
+	}
+	return least, most
+}
+
+// strictness is the strict pragma in force: for subs, vars and refs, whether each is on and whether a `use strict`
+// or `no strict` named it, which a `use VERSION` then leaves alone.
+type strictness struct {
+	on, explicit [3]bool
+}
+
+// The strict categories, as strictness indexes them.
+const (
+	strictSubs = iota
+	strictVars
+	strictRefs
+)
+
+// strictCategory is the index of a strict category by name.
+var strictCategory = map[string]int{"subs": strictSubs, "vars": strictVars, "refs": strictRefs}
+
+// set turns the categories cats names on or off, every one where cats is empty, as `use strict LIST` and `no strict
+// LIST` do.
+func (s *strictness) set(on bool, cats []string) {
+	if len(cats) == 0 {
+		cats = []string{"subs", "vars", "refs"}
+	}
+	for _, c := range cats {
+		if i, ok := strictCategory[c]; ok {
+			s.on[i], s.explicit[i] = on, true
+		}
+	}
+}
+
+// useStrict applies what the use or no statement n, reading r, does to the strict pragma: `use strict LIST`, `no
+// strict LIST`, a `use VERSION` of 5.11 or later, which on 5.42.0 turns on every category no `use strict` or `no
+// strict` named, and the strict hints the loader read in the module a use imports. A list it cannot read as words
+// changes nothing, and an import the loader could not read makes no hint.
+func (w *nodeWalk[N]) useStrict(n N, r int) {
+	var module string
+	var list N
+	hasList := false
+	for i := range n.Children(r) {
+		c := n.Child(r, i)
+		switch c.Symbol() {
+		case "BAREWORD":
+			if module == "" {
+				module = w.text(c)
+			}
+		case "optlistexpr":
+			list, hasList = c, true
+		}
+	}
+	use := w.text(n.Child(r, 0)) == "use"
+	switch {
+	case module == "strict":
+		var cats []string
+		if hasList {
+			var ok bool
+			if cats, ok = w.words(list); !ok {
+				return
+			}
+		}
+		w.strict.set(use, cats)
+	case use && perlVersionAtLeast511(module):
+		for i := range w.strict.on {
+			if !w.strict.explicit[i] {
+				w.strict.on[i] = true
+			}
+		}
+	case module == "vars" && use && hasList:
+		names, _ := w.words(list)
+		for _, v := range names {
+			if len(v) > 1 && strings.ContainsRune("$@%", rune(v[0])) {
+				w.st.put(scopedName{w.st.root, v}, Symbol{Name: v, Type: sigilTypes[v[:1]], Kind: SymVariable})
+			}
+		}
+	}
+	if w.opts.Loaded == nil || module == "strict" {
+		return
+	}
+	end := n.Span().End
+	for _, h := range w.opts.Loaded.Hints {
+		if h.Pragma == "strict" && h.Pos == end {
+			w.strict.set(h.On, h.Args)
+		}
+	}
+}
+
+// words is the words of a use list: `qw(...)` lists and string literals that interpolate nothing, joined by commas.
+func (w *nodeWalk[N]) words(list N) ([]string, bool) {
+	var out []string
+	for _, it := range w.items(list) {
+		u, rule := w.unwrap(it)
+		switch {
+		case rule == "term ::= QWLIST":
+			t := strings.TrimSpace(strings.TrimPrefix(w.text(u), "qw"))
+			if len(t) < 2 {
+				return nil, false
+			}
+			out = append(out, strings.Fields(t[1:len(t)-1])...)
+		default:
+			s, ok := w.literalContent(it)
+			if !ok {
+				return nil, false
+			}
+			out = append(out, s)
+		}
+	}
+	return out, true
+}
+
+// perlVersionAtLeast511 is whether v, the word after `use`, is a perl version of 5.11 or later: `v5.36`, `5.012`,
+// `5.12.0`.
+func perlVersionAtLeast511(v string) bool {
+	if v == "" || !(v[0] == 'v' || v[0] >= '0' && v[0] <= '9') {
+		return false
+	}
+	dotted := v[0] == 'v' || strings.Count(v, ".") > 1
+	parts := strings.Split(strings.TrimPrefix(strings.ReplaceAll(v, "_", ""), "v"), ".")
+	major, err := strconv.Atoi(parts[0])
+	if err != nil {
+		return false
+	}
+	minor := 0
+	if len(parts) > 1 {
+		frac := parts[1]
+		if !dotted {
+			frac = (frac + "000")[:3]
+		}
+		if minor, err = strconv.Atoi(frac); err != nil {
+			return false
+		}
+	}
+	return major > 5 || major == 5 && minor >= 11
+}
+
+// checkBareword finds the bare word n, a `term ::= BAREWORD`, where strict subs is in force, as perl 5.42.0 does:
+// `Bareword "foo" not allowed while "strict subs" in use`. A word in a place perl quotes it (wordPlaces), a
+// package name ending in `::`, and a word naming a sub declared before it (a constant's value among them) are not
+// bare.
+func (w *nodeWalk[N]) checkBareword(n N) {
+	if !w.strict.on[strictSubs] || w.quoted[n.ID()] {
+		return
+	}
+	word := w.text(n)
+	if word == "" || strings.HasSuffix(word, "::") || !(word[0] == '_' || word[0] >= 'a' && word[0] <= 'z' || word[0] >= 'A' && word[0] <= 'Z') {
+		return
+	}
+	sp := n.Span()
+	if _, _, ok := w.declaredSub(word, sp.Start); ok {
+		return
+	}
+	w.report(Diagnostic{
+		StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Error, Code: CodeStrictSubs,
+		Message: "Bareword \"" + word + "\" not allowed while \"strict subs\" in use",
+	})
+}
+
+// forcedMain are the names perl 5.42.0 keeps in main:: and strict vars lets through unqualified.
+var forcedMain = map[string]bool{"ENV": true, "INC": true, "ARGV": true, "ARGVOUT": true, "SIG": true,
+	"STDIN": true, "STDOUT": true, "STDERR": true, "_": true}
+
+// checkGlobal finds the variable n, sigil and name, where strict vars is in force and nothing declares it, as perl
+// 5.42.0 does: `Global symbol "$y" requires explicit package name (did you forget to declare "my $y"?)`. A qualified
+// name, a punctuation, digit or caret name, one perl keeps in main::, and `$a` and `$b` need no declaration.
+func (w *nodeWalk[N]) checkGlobal(n N, sigil, name string) {
+	if !w.strict.on[strictVars] || name == "" || strings.Contains(name, "::") || strings.Contains(name, "'") {
+		return
+	}
+	if c := name[0]; !(c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') || forcedMain[name] {
+		return
+	}
+	if sigil == "$" && (name == "a" || name == "b") {
+		return
+	}
+	if _, ok := w.st.Lookup(sigil + name); ok {
+		return
+	}
+	sp := n.Span()
+	v := sigil + name
+	w.report(Diagnostic{
+		StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Error, Code: CodeStrictVars,
+		Message: "Global symbol \"" + v + "\" requires explicit package name (did you forget to declare \"my " + v + "\"?)",
+	})
+}
+
+// wordPlaces finds, under root through every reading, the bare words perl reads as strings without strict subs
+// objecting, and the variables that name an aggregate an element or slice is taken of. A word is quoted as a
+// method's invocant, as the one word of a hash subscript or slice, left of `=>`, after a unary minus, as a loop
+// label or a required module, as the class right of `isa`, as a file test's operand, as the name of a glob after a
+// named unary operator, and in a slot CORE.tpm gives a builtin's filehandle.
+func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[cst.ID]string) {
+	quoted, aggregate = map[cst.ID]bool{}, map[cst.ID]string{}
+	quote := func(n N) {
+		if u, rule := w.unwrap(n); rule == "term ::= BAREWORD" {
+			quoted[u.ID()] = true
+		}
+	}
+	names := func(n N, sigil string) {
+		u, _ := w.unwrap(n)
+		if u.Readings() == 1 && u.Children(0) == 1 && (u.Symbol() == "sliceme" || u.Symbol() == "kvslice") {
+			u, _ = w.unwrap(u.Child(0, 0))
+		}
+		aggregate[u.ID()] = sigil
+	}
+	w.each(root, func(n N) {
+		for r := range n.Readings() {
+			rule := ruleText(n.Rule(r))
+			kind := nodeRules[rule]
+			switch {
+			case kind == rMethod && n.Children(r) > 0 && n.Child(r, 0).Symbol() == "term":
+				quote(n.Child(r, 0))
+			case kind == rSubscript || kind == rSlice:
+				brace := strings.Contains(rule, "PERLY_BRACE_OPEN expr")
+				for i := range n.Children(r) {
+					if c := n.Child(r, i); c.Symbol() == "expr" && brace {
+						if items := w.items(c); len(items) == 1 {
+							quote(items[0])
+						}
+					}
+				}
+				if base := n.Child(r, 0); base.Symbol() == "scalar" || base.Symbol() == "sliceme" || base.Symbol() == "kvslice" {
+					sigil := "@"
+					if brace {
+						sigil = "%"
+					}
+					names(base, sigil)
+				}
+			case rule == "listexpr ::= listexpr PERLY_COMMA term" && w.text(n.Child(r, 1)) == "=>":
+				if items := w.items(n.Child(r, 0)); len(items) > 0 {
+					quote(items[len(items)-1])
+				}
+			case rule == "termunop ::= PERLY_MINUS term", rule == "term ::= LOOPEX term", rule == "term ::= KW_REQUIRE term":
+				quote(n.Child(r, 1))
+			case rule == "termrelop ::= term NCRELOP term" && w.text(n.Child(r, 1)) == "isa":
+				quote(n.Child(r, 2))
+			case rule == "termbinop ::= term MULOP term" && w.text(n.Child(r, 1)) == "*" && w.bareUnary(n.Child(r, 0)):
+				quote(n.Child(r, 2))
+			case rule == "term ::= UNIOP term" && fileTest(w.text(n.Child(r, 0))):
+				quote(n.Child(r, 1))
+			case kind == rBuiltin:
+				w.quoteHandles(n, r, quote)
+			}
+		}
+	})
+	return quoted, aggregate
+}
+
+// bareUnary is whether n is a named unary operator or sub written with no argument. perl 5.42.0 reads a `*` after one
+// as a glob's, `untie *STDIN` as `untie(*STDIN)`, though the parse also holds the product.
+func (w *nodeWalk[N]) bareUnary(n N) bool {
+	if n.Readings() != 1 {
+		return false
+	}
+	rule := ruleText(n.Rule(0))
+	return rule == "term ::= UNIOP" || rule == "term ::= UNIOPSUB"
+}
+
+// fileTest is whether op is a file test, `-e` or `-t`, which takes a filehandle: `-t STDIN`, `-l _`.
+func fileTest(op string) bool {
+	return len(op) == 2 && op[0] == '-' && strings.IndexByte("rwxoRWXOezsfdlpSbcugktTBAMC", op[1]) >= 0
+}
+
+// quoteHandles quotes each argument of the builtin call n, reading r, that CORE.tpm gives a filehandle slot, `Glob
+// *fh`: `open(FH, ...)`, `binmode STDOUT`, `select(STDERR)`.
+func (w *nodeWalk[N]) quoteHandles(n N, r int, quote func(N)) {
+	if n.Children(r) == 0 {
+		return
+	}
+	sigs := w.core.builtin(w.text(n.Child(r, 0)))
+	if len(sigs) == 0 {
+		return
+	}
+	var args []N
+	for i := 1; i < n.Children(r); i++ {
+		switch c := n.Child(r, i); c.Symbol() {
+		case "expr", "optexpr", "listexpr", "optlistexpr", "term":
+			args = append(args, w.items(c)...)
+		}
+	}
+	for i, a := range args {
+		for _, s := range sigs {
+			if i < len(s.Params) && s.Params[i].Sigil == '*' {
+				quote(a)
+			}
+		}
+	}
+}

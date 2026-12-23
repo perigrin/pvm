@@ -37,11 +37,14 @@ func (w *nodeWalk[N]) callRule(kind nodeRule, n N, r int) (types.Type, bool) {
 		w.packageStmt(n, r)
 		return types.Any, true
 	case rField:
-		w.children(n, r)
+		// The field is declared before its initialiser is walked, so its own name is not a global.
 		w.declare(n.Child(r, 1))
+		w.children(n, r)
 		return types.Any, true
 	case rUse:
-		// What a use brings is the loader's, read before the parse; its list is not run here.
+		// What a use brings is the loader's, read before the parse; its list is not run here. The strict pragma
+		// it sets is read here, since strict decides no reading of the parse.
+		w.useStrict(n, r)
 		return types.Any, true
 	}
 	return types.Unknown, false
@@ -52,7 +55,7 @@ func (w *nodeWalk[N]) callRule(kind nodeRule, n N, r int) (types.Type, bool) {
 // written. Its own variables keep the types it gives them. It reads a variable from around it as widenWritten says,
 // and what it does to one is not kept, except that one it writes is widened after it. It is what f's returns give.
 func (w *nodeWalk[N]) code(body N, f func()) subReturns {
-	saved, pkg := w.returns, w.pkg
+	saved, pkg, strict := w.returns, w.pkg, w.strict
 	w.returns = &subReturns{known: true}
 	w.st.PushFrame()
 	w.st.EnterScope("sub")
@@ -62,7 +65,7 @@ func (w *nodeWalk[N]) code(body N, f func()) subReturns {
 	w.st.ExitScope()
 	w.st.UndoFrameIn(scope)
 	rs := *w.returns
-	w.returns, w.pkg = saved, pkg
+	w.returns, w.pkg, w.strict = saved, pkg, strict
 	// After the code a variable it writes holds what it held or what the code wrote, as it has run or not: perl
 	// 5.42.0 -w prints 6 for `my $p = undef; sub w { $p = 5 } w(); print $p + 1`.
 	// shortcut: flow-insensitive, as infer.go's decl is; reading the writes of the subs a call reaches would keep the
@@ -287,7 +290,7 @@ func (w *nodeWalk[N]) branchesReturn(then, els N) (types.Type, bool) {
 // scope it is written in, and walks its body as code, its return type the join of what its returns and its last
 // statement give where every one is known. A phaser and `sub f;` define nothing that is called by name.
 func (w *nodeWalk[N]) subDecl(n N, r int) {
-	var name string
+	var name, proto string
 	var body N
 	lexical, method, hasBody := false, false, false
 	for i := range n.Children(r) {
@@ -308,14 +311,20 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 			}
 		case "subname":
 			name = w.text(c)
+		case "proto":
+			proto = w.text(c)
 		case "optsubbody", "optsigsubbody":
 			body, hasBody = c, c.Readings() != 1 || !strings.HasSuffix(ruleText(c.Rule(0)), "PERLY_SEMICOLON")
 		}
 	}
+	if name != "" && !hasBody && !lexical {
+		w.forward[qualify(name, w.pkg)] = proto
+	}
 	key := ""
 	if name != "" && hasBody {
 		sp := n.Span()
-		sym := Symbol{Type: types.Code, Kind: SymSubroutine, StartByte: uint32(sp.Start), EndByte: uint32(sp.End), decl: n.ID()}
+		sym := Symbol{Type: types.Code, Kind: SymSubroutine, StartByte: uint32(sp.Start), EndByte: uint32(sp.End), decl: n.ID(),
+			proto: proto, hasProto: proto != ""}
 		if lexical {
 			key = "&" + name
 			sym.Name = key
@@ -382,12 +391,12 @@ func (w *nodeWalk[N]) packageStmt(n N, r int) {
 		w.pkg = name
 		return
 	}
-	saved := w.pkg
+	saved, strict := w.pkg, w.strict
 	w.pkg = name
 	w.st.EnterScope("block")
 	w.children(n, r)
 	w.st.ExitScope()
-	w.pkg = saved
+	w.pkg, w.strict = saved, strict
 }
 
 // call types a call of a sub by name: `f(...)`, `f LIST`, `&f(...)`, `&f`, a named unary or nullary sub, and a list
@@ -421,6 +430,11 @@ func (w *nodeWalk[N]) call(n N, r int) types.Type {
 			w.walk(c)
 		}
 	}
+	if !strings.HasPrefix(rule, "term ::= amper") || !w.amperWritten(n.Child(r, 0)) {
+		if !w.checkPrototype(name, n, args) {
+			return types.Unknown
+		}
+	}
 	c, ok := w.callee(name, n.Span().Start)
 	if !ok {
 		return types.Unknown
@@ -429,6 +443,13 @@ func (w *nodeWalk[N]) call(n N, r int) types.Type {
 		return w.declaredCall(name, c.proto, c.sigs, n, args)
 	}
 	return c.ret
+}
+
+// amperWritten is whether the amper n is written with `&`, `&f`, which calls f past its prototype; `f(...)` is an
+// amper written without one.
+func (w *nodeWalk[N]) amperWritten(n N) bool {
+	_, rule := w.unwrap(n)
+	return rule == "amper ::= PERLY_AMPERSAND indirob"
 }
 
 // calleeReturns is the type of the method call n of c with args: the return of the candidate its arguments' types,
