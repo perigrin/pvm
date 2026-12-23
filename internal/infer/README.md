@@ -108,14 +108,29 @@ is always reported as perl's error, `Too many arguments for main::f` or `Not
 enough arguments for main::f`, with the code `call_arity`
 (`TestPrototypeContradictsEveryReading`).
 
-Known misses, each of which reports nothing or names the sub wrongly, and none
-of which makes a false error:
+Known limits. The first three can keep the wrong reading or make a false
+error; the rest report nothing or name the sub's package wrongly:
 
+- a sub assigned to a qualified glob in a `BEGIN` block is not matched with a
+  word: after `BEGIN { *main::bar = sub {1} }`, `print bar (1)` keeps the
+  handle alone, where perl calls `bar`, and a prototype set so is not seen;
+- a `sub f` in the scope of an `our sub f` of another package declares that
+  package's `f` again, and the walk takes it for its own package's: `package P;
+  our sub f($$) {1} package main; sub f($) {1} f(1)` is reported, and perl
+  compiles it;
+- `use constant $n => 1` leaves no gap, since the loader records none for a
+  name it cannot read, so `print bar (1)` after it keeps the handle alone where
+  `$n` is `bar`;
 - a prototype before an import whose hints the loader does not read (`use
-  Test::More`), which it does not tell from one whose names it does not read;
+  Test::More`) is not checked, since the loader does not tell it from one whose
+  names it does not read;
 - `my sub f; sub f($$) {1} f(1)`, and `sub f($$); use subs 'f'; f(1)`;
 - the package in the message is the exporting module's, where perl gives
   `main::O_RDONLY` for a constant and `builtin::blessed` for an alias.
+
+Weighing the readings costs about 2 to 4 times what walking them all without it
+did on nested ambiguity: at depth 16, `print bar (` takes 0.83 s where it took
+0.38 s, and `new Foo (` 1.12 s where it took 0.28 s.
 
 What a ruled-out reading reports is dropped, and so is what it finds of the
 nodes under it. A subtree two readings share is walked under each, each time
