@@ -4,6 +4,7 @@
 package lexer
 
 import (
+	"bytes"
 	"container/heap"
 	"maps"
 	"reflect"
@@ -251,38 +252,37 @@ func (l *lexer) isX(i int) bool {
 	return t.Kind == Word && t.End-t.Start == 1 && l.src[t.Start] == 'x'
 }
 
-// sameKey reports whether a and b, at one byte, lex forward alike: equal windows and equal States.
+// sameKey reports whether a and b, at one byte, lex forward alike: equal windows and equal States, an empty collection
+// equal to a missing one, as State.Equal compares them, but by type, with nothing copied or boxed.
+// TestSameKeyListsEveryLexerField fails on a field it neither compares nor is said there to leave out.
 func sameKey(a, b *lexer) bool {
-	return slices.Equal(a.keyWindow(), b.keyWindow()) && reflect.DeepEqual(a.keyState(), b.keyState())
+	return a.expect == b.expect && a.utf8Pragma == b.utf8Pragma && a.utf8Always == b.utf8Always &&
+		a.bytesPragma == b.bytesPragma && a.utf8Scoped == b.utf8Scoped && a.openSquares == b.openSquares &&
+		a.closedBlock == b.closedBlock && a.closedTermBlock == b.closedTermBlock && a.openedBlock == b.openedBlock &&
+		a.listOpParen == b.listOpParen && a.listOpEmptyHash == b.listOpEmptyHash && a.xrefBlock == b.xrefBlock &&
+		a.listOpXref == b.listOpXref && a.sawSubWord == b.sawSubWord && a.expectPrototype == b.expectPrototype &&
+		a.anonHead == b.anonHead && a.methodHead == b.methodHead && a.sigPending == b.sigPending &&
+		a.sigDepth == b.sigDepth && a.globStar == b.globStar && a.sawPackageWord == b.sawPackageWord &&
+		a.classSyntax == b.classSyntax && a.classFeature == b.classFeature && a.sawPackageName == b.sawPackageName &&
+		a.inSubAttrs == b.inSubAttrs && a.sawAttrColon == b.sawAttrColon && a.attrArgDepth == b.attrArgDepth &&
+		a.sawLabelWord == b.sawLabelWord && a.useHead == b.useHead && a.signatures == b.signatures &&
+		a.noApostropheSeparator == b.noApostropheSeparator && a.typed == b.typed &&
+		a.pendingVersionMajor == b.pendingVersionMajor && a.pendingPragma == b.pendingPragma &&
+		a.sawFormatWord == b.sawFormatWord && a.pendingFormat == b.pendingFormat && a.inFormat == b.inFormat &&
+		a.constState == b.constState && a.constDepth == b.constDepth && a.constKey == b.constKey &&
+		a.constLexical == b.constLexical && a.branch == b.branch && a.listSlot == b.listSlot &&
+		slices.Equal(a.barewordOps, b.barewordOps) && slices.Equal(a.pragmaScopes, b.pragmaScopes) &&
+		slices.Equal(a.brackets, b.brackets) && slices.Equal(a.lexSubs, b.lexSubs) &&
+		slices.Equal(a.lexSubBodies, b.lexSubBodies) && slices.Equal(a.packages, b.packages) &&
+		slices.EqualFunc(a.pending, b.pending, func(x, y pendingHeredoc) bool {
+			return bytes.Equal(x.term, y.term) && x.indent == y.indent && x.openPos == y.openPos
+		}) &&
+		slices.Equal(a.keyWindow(), b.keyWindow()) && sameDecls(a.constSubs, b.constSubs) && sameDecls(a.subs, b.subs)
 }
 
-// keyState is l as State.Equal compares it, with nothing copied: the cursor, the output and the sharing mark cleared,
-// and every empty collection nil. A declared-subs set two forks still share is one map, which DeepEqual
-// compares without walking it; sets written apart compare by content.
-func (l *lexer) keyState() lexer {
-	c := *l
-	c.src, c.pos, c.toks, c.peekEnd, c.declsShared = nil, 0, nil, 0, false
-	c.barewordOps = nilIfEmpty(c.barewordOps)
-	c.brackets = nilIfEmpty(c.brackets)
-	c.lexSubs = nilIfEmpty(c.lexSubs)
-	c.packages = nilIfEmpty(c.packages)
-	c.pragmaScopes = nilIfEmpty(c.pragmaScopes)
-	c.lexSubBodies = nilIfEmpty(c.lexSubBodies)
-	c.pending = nilIfEmpty(c.pending)
-	if len(c.constSubs) == 0 {
-		c.constSubs = nil
-	}
-	if len(c.subs) == 0 {
-		c.subs = nil
-	}
-	return c
-}
-
-func nilIfEmpty[T any](s []T) []T {
-	if len(s) == 0 {
-		return nil
-	}
-	return s
+// sameDecls compares two declared-subs sets by content, without walking one two forks still share.
+func sameDecls(a, b map[string]bool) bool {
+	return reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer() || maps.Equal(a, b)
 }
 
 // fork is a copy of l to step apart from it, with the tail of its history that the scanners and keyWindow read, and
