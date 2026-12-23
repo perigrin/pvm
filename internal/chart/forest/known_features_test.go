@@ -376,8 +376,9 @@ func TestClassBlockImportsReachTheClass(t *testing.T) {
 		feature + `class D 1.2 :isa(Base) { } my $z = [two 1, 2];`: true,
 		feature + `class D 1.2 { } my $z = [two 1, 2];`:            false,
 	})
-	// perl 5.42.0 accepts a base's version and a v-string version, which the grammar has no rule for yet
-	for _, head := range []string{`class D :isa(Bare 1.2)`, `class D 1.2 :isa(Bare 1.2)`, `class D v1.2.3`, `package D v1.2.3`} {
+	// perl 5.42.0 accepts these headers, which the grammar has no rule for yet (issue 01a2a309)
+	for _, head := range []string{`class D :isa(Bare 1.2)`, `class D 1.2 :isa(Bare 1.2)`, `class D v1.2.3`, `package D v1.2.3`,
+		`class D 1.2:isa(Bare)`} {
 		if f, _, _ := loaded(t, feature+head+` { }`, dir); f != nil {
 			t.Errorf("%s is accepted: move it to the rows above", head)
 		}
