@@ -61,23 +61,36 @@ leaves:
 
 1. **A declared fact the reading contradicts**, as perl has it at that byte in
    compile order (`TestRuleOutDeclaredFactsFirst`):
-   - a word the reading takes for a filehandle is a sub's call. The slot is
-     the grammar's, the `indirob` of a `listop`
-     (`TestHandleSlotIsEveryRulesIndirob`). The word is a call where `CORE.tpm`
-     gives the builtin no such slot (`die bar(1)`), where a sub of its name is
-     declared before it (`sub bar {1} print bar 1`), and where a `(` follows it
-     with no space (`print STDERR("x")`). In `sort`'s slot it names the
-     sub that compares. `testdata/handle_oracle.txt` records what perl 5.42.0
-     reads after every builtin (`TestHandleGridKeepsPerlsReading`);
+   - the reading takes a word in a handle slot otherwise than perl does. The
+     slot is the grammar's, the `indirob` of a `listop`
+     (`TestHandleSlotIsEveryRulesIndirob`). perl's answer is one of three, and
+     each reading that disagrees with it is contradicted, whether it is the
+     call or the handle. The word is **a call** where `CORE.tpm` gives the
+     builtin no such slot (`die bar (1)`), where a sub of its name is declared
+     before it (`sub bar {1} print bar 1`), and where a `(` follows it with no
+     space (`print STDERR("x")`). Else it is **the handle**
+     (`print STDERR ($x)`, `TestRuleOutHandleByAbsentDeclaration`). It is
+     **unknown** where something the loader could not read before it, an
+     import or a `BEGIN` block, may have declared it: every reading then stays,
+     and type errors do not choose (`TestUnreadDeclarationLeavesBoth`). In
+     `sort`'s slot the word names the sub that compares.
+     `testdata/handle_oracle.txt` records what perl 5.42.0 reads after every
+     builtin (`TestHandleGridKeepsPerlsReading`). The object of `new Foo (1)`
+     is a call where `Foo` is a sub, an object where it is a module the loader
+     read, and else unknown (`TestObjectSlotReads`);
    - a call has more or fewer arguments than the declared prototype takes.
 
    A sub is declared from the end of its body, or from a `sub f($$);` before
    it. A declaration after the node, or in another package, does not count
    (`TestRuleOutLaterDeclarationDoesNotCount`,
    `TestRuleOutOtherPackageDeclarationDoesNotCount`), and of an import and a
-   sub of the file's own the later one does (`TestOwnSubAndImport`). A feature
-   is a declared fact too, but the chart knows every feature before it reads a
-   construct one gates, so the walk consults none.
+   sub of the file's own the later one does (`TestOwnSubAndImport`). A
+   `sub f($$);` changes nothing where `f` already has a body: perl only warns
+   "Prototype mismatch". A prototype is not used after something unread that may
+   have changed it, `BEGIN { undef *f }`
+   (`TestPrototypeContradictsEveryReading`). A feature is a declared fact too,
+   but the chart knows every feature before it reads a construct one gates, so
+   the walk consults none.
 2. **A type error the reading has and another reading left lacks**
    (`TestRuleOutByTypeError`). Only a diagnostic of `Error` severity counts, so
    an option that adds a `Warning` never changes which readings are kept
@@ -94,6 +107,15 @@ declared fact, and the second step is not taken, so a prototype no reading fits
 is always reported as perl's error, `Too many arguments for main::f` or `Not
 enough arguments for main::f`, with the code `call_arity`
 (`TestPrototypeContradictsEveryReading`).
+
+Known misses, each of which reports nothing or names the sub wrongly, and none
+of which makes a false error:
+
+- a prototype before an import whose hints the loader does not read (`use
+  Test::More`), which it does not tell from one whose names it does not read;
+- `my sub f; sub f($$) {1} f(1)`, and `sub f($$); use subs 'f'; f(1)`;
+- the package in the message is the exporting module's, where perl gives
+  `main::O_RDONLY` for a constant and `builtin::blessed` for an alias.
 
 What a ruled-out reading reports is dropped, and so is what it finds of the
 nodes under it. A subtree two readings share is walked under each, each time
