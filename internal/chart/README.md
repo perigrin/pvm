@@ -418,6 +418,8 @@ The shared packed forest and everything after recognition.
   shortcut: `Build` refuses a lattice with a `;` inserted at a node more than
   one edge leaves, since that `;` is followed only by its `}`; keep the `;`'s
   completions apart if the lexer ever forks there.
+- `prefix.go`: `Prefix`, a refused chart's forest up to the token it died at,
+  from which the loader reads the statements before it.
 - `resolve.go`: `Narrow`, `Resolve` and `LibraryOperators`. `Narrow` narrows
   each lattice edge by its own token, so two edges from one byte narrow
   apart. Resolve reads the decided path, one linear stream. A word whose token
@@ -588,12 +590,11 @@ force there.
   order, each at most once per call, with no cache. What is not read is
   recorded unread with its reason, never guessed; refused modules and skipped
   `BEGIN` blocks are recorded too. Where the chart refuses the path decided
-  so far (the top-level file's parse un-narrowed), its statements are not
-  read: each `use` and `no` the scanner finds on it, and not yet resolved, is
-  a loader gap at its end and each such `BEGIN` block a skipped block, since
-  perl may compile the file under what they bring (on 5.42.0, `use subs
-  qw(time); time(1, 2);` compiles, and so does `use T; time(1, 2);` where `T`
-  exports a `time`, while the chart refuses `time(1, 2)` with no such sub).
+  so far (the top-level file's parse un-narrowed), the statements that end
+  before the byte it dies at are read, as perl compiles each before it reads
+  on; each later `use` and `no` the scanner finds, and not yet resolved, is a
+  loader gap at its end and each later `BEGIN` block a skipped block, since
+  nothing says what they would bring.
   A module whose decided path the chart refuses is not read.
 
 The loader decides each branch point (below, "Branch points") as perl's
@@ -608,11 +609,16 @@ the statements that end after the point from the new parse; nothing is
 reloaded or re-lexed, and what it has resolved is kept. A statement that
 turns a feature on or off maps the path's tokens again under the hints so
 far, and the loader re-parses it only where that changes a token's terminals,
-which only a later `isa` or `say` can. Where the chart refuses the re-parse,
-the statements that end before the byte it dies at are still resolved, since
-one may turn the feature off again: on 5.42.0, `use M; no M; isa(1);`
-compiles where `M` turns `isa` on and off. A file refused from its first
-parse has no statements to read, so each `use` there is a gap. So a `use`, a `sub`
+which only a later `isa` or `say` can. Where the chart refuses a path,
+the first parse and a module's narrowed one included, the statements that end
+before the byte it dies at are still resolved, inside a block or sub still
+open there too, and the path is mapped and read again under what they turn on
+or off: on 5.42.0, `use M; class Foo; my Foo $x;` compiles where `M` turns
+`class` on, and `use M; no M; isa(1);` where `M` turns `isa` on and off. Each
+reading follows at least one more resolved statement, so the readings end.
+`forest.Prefix` gives those statements: it recognizes the tokens before that
+byte as if the file ended there, and builds the forest of what stands open at
+the last of them. So a `use`, a `sub`
 or a pragma on a discarded branch does not apply, and a module named only
 there is not loaded: on 5.42.0, `foo / 25; use M; 1 / 2;` with `foo`
 undeclared compiles `use M` and fails `Can't locate M.pm`, while with `foo`
