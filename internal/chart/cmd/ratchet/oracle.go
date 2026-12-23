@@ -180,8 +180,9 @@ func defaultSubjects(tab *grammar.Tables) []oracleSubject {
 			}
 			return forest.SubjectFacts(tab, src, path, sc)
 		}},
-		{name: "chart-rdscope", facts: func(path string, src []byte, rd *parse.Node, _ load.INC) parseoracle.SubjectFacts {
-			return forest.SubjectFacts(tab, src, path, rdScope(tab, src, rd))
+		{name: "chart-rdscope", facts: func(path string, src []byte, rd *parse.Node, inc load.INC) parseoracle.SubjectFacts {
+			sc, _ := chartScope(src, inc)
+			return forest.SubjectFacts(tab, src, path, rdScope(tab, src, rd, sc.Hints...))
 		}},
 		{name: "rd", facts: func(path string, src []byte, rd *parse.Node, _ load.INC) parseoracle.SubjectFacts {
 			return rdFacts(path, src, rd)

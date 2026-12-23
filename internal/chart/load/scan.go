@@ -49,6 +49,8 @@ type use struct {
 	top bool
 	// no is a `no` statement: it loads the module as `use` does and calls its unimport, importing nothing
 	no bool
+	// refused is why the chart refuses the file before the statement ends, "" where it holds it
+	refused string
 }
 
 // scan lexes src plainly and finds its `use` and `no` statements (scanAs), for a file the loader has no path of.
@@ -311,6 +313,9 @@ func items(ts []tok) []item {
 
 // oneItem reads one element's tokens.
 func oneItem(ts []tok) item {
+	if len(ts) > 1 && ts[0].kind == lexer.Operator && ts[0].text == "+" {
+		return oneItem(ts[1:]) // a unary + changes nothing: `use feature +'say'`
+	}
 	if len(ts) == 1 {
 		t := ts[0]
 		switch t.kind {

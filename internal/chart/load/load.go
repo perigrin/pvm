@@ -671,10 +671,6 @@ func (r *Result) Scope() forest.Scope {
 	for _, op := range r.Operators {
 		sc.LibraryOperators = append(sc.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level, Pos: op.Pos, Off: op.Off})
 	}
-	for _, h := range r.Hints {
-		if h.Pragma == "feature" {
-			sc.Loaded.Hints = append(sc.Loaded.Hints, forest.Hint{On: h.On, Features: h.Args, Pos: h.Pos})
-		}
-	}
+	sc.Hints = featureHints(r.Hints)
 	return sc
 }

@@ -1,4 +1,4 @@
-// ABOUTME: resolve under the loader's scope settles each maybe feature, qualified name and sub's name to one reading.
+// ABOUTME: resolve under the loader's scope settles each feature-gated word, qualified name and sub's name to one reading.
 // ABOUTME: Modules are written per test; each verdict and reading beside it is the one perl gives, its version named.
 
 package forest_test
@@ -115,13 +115,13 @@ func wantReadings(t *testing.T, dir, src, word string, skip int, want ...string)
 	}
 }
 
-// TestResolveSettlesMaybeFromTags: a use of a module that is no quiet pragma leaves every feature maybe, and the
-// module's tags settle each on or off from the end of the use; one no tag names keeps its value. On 5.42.0, with the
+// TestResolveSettlesFromTags: a module's tags turn each feature they name on or off from the end of the use; one no tag
+// names keeps its value. On 5.42.0, with the
 // modules above on -I: `use Try; try {...} catch ($e) {...}` compiles and `use Quiet;` before it does not; `use
 // v5.40; use NoTry;` before it does not and `use v5.40; use Quiet;` does; `use Isa; my $x; $x isa Foo;` compiles and
 // `use Quiet;` before it does not; and -MO=Deparse prints `use St; state $x;` back as `state $x;` and `use Quiet;
 // state $x;` as `$x->state;`.
-func TestResolveSettlesMaybeFromTags(t *testing.T) {
+func TestResolveSettlesFromTags(t *testing.T) {
 	dir := settleDir(t)
 	settledVerdicts(t, dir, map[string]bool{
 		"use Try; try { 1 } catch ($e) { 2 }":              true,
@@ -131,7 +131,6 @@ func TestResolveSettlesMaybeFromTags(t *testing.T) {
 		"use Isa; my $x; $x isa Foo;":                      true,
 		"use Quiet; my $x; $x isa Foo;":                    false,
 	})
-	// the lexer gives isa both readings while its feature is maybe; settled, it keeps one side's
 	wantReadings(t, dir, "use Isa; my $x; $x isa Foo;", "isa", 4, "NCRELOP")
 	wantReadings(t, dir, "use St; state $x;", "state", 0, "KW_MY")
 	wantReadings(t, dir, "use Quiet; state $x;", "state", 0, "METHCALL0")
@@ -172,16 +171,16 @@ func TestResolveUndetectedFactAbsent(t *testing.T) {
 }
 
 // TestResolveGapFactKeepsOneReading: a site resting on a fact the loader could not detect keeps one reading, never
-// both: after `use Comp`, `state $x;` reads as a method call only (perl 5.42.0's reading has it a declaration),
-// where without the loader's scope it keeps the declaration's reading too.
+// both: after `use Comp`, `state $x;` reads as a method call only (perl 5.42.0's reading has it a declaration), as it
+// does where no loader gave the scope.
 func TestResolveGapFactKeepsOneReading(t *testing.T) {
 	dir := settleDir(t)
 	const src = "use Comp; state $x;"
 	wantReadings(t, dir, src, "state", 0, "METHCALL0")
 	if f, _ := forest.Parse(committed(t), []byte(src), forest.Scope{}); f == nil {
 		t.Fatalf("%q is refused with no scope", src)
-	} else if got := tokenReadings(t, committed(t), f, 10); len(got) < 2 {
-		t.Errorf("%q with no scope reads state as %q, one reading, so the row above pins nothing", src, got)
+	} else if got := tokenReadings(t, committed(t), f, 10); !slices.Equal(got, []string{"METHCALL0"}) {
+		t.Errorf("%q with no scope reads state as %q, want METHCALL0", src, got)
 	}
 }
 
@@ -348,18 +347,5 @@ func TestResolveQuietPragmaSubsRecorded(t *testing.T) {
 		"BEGIN { overload::constant qr => sub { $_[1] } }":               false,
 		`use warnings; my $x = warnings::enabled "void";`:                true,
 		`my $x = warnings::enabled "void";`:                              false,
-	})
-}
-
-// TestResolveSettledOffSayKeepsKeywordKnownLimit pins a known limit so it is noticed when it ends: a say that the
-// loader's scope settles off keeps its keyword reading, where perl 5.42.0 reads a plain word (`use Quiet; say 1;` is
-// a syntax error there, "Number found where operator expected"). internal/lexer marks the scalar after say as its
-// filehandle, and a maybe say's two readings share that one mark, so dropping the keyword would leave a plain word
-// whose successor reads as a handle's, and refuse `use Test::More; say $fh 'x';`, which perl reads as `$fh->say('x')`.
-func TestResolveSettledOffSayKeepsKeywordKnownLimit(t *testing.T) {
-	settledVerdicts(t, settleDir(t), map[string]bool{
-		"use Quiet; say 1;":               true,
-		"use Quiet; my $fh; say $fh 'x';": true,
-		"use v5.10; use Quiet; say 1;":    true,
 	})
 }

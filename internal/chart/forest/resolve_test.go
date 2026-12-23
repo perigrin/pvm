@@ -225,11 +225,6 @@ func TestResolveKnownLimits(t *testing.T) {
 		// shortcut (noteBeginEffects): only local *X = V is read as localized, so a glob localized by its own
 		// statement and assigned after it is recorded; perl restores it when BEGIN ends and refuses the call.
 		{`BEGIN { local *X; *X = sub {1} } X 1;`, true},
-		// a BEGIN block or a use of a module that is no quiet pragma leaves every feature maybe-on, so the keyword
-		// readings stand where perl, with the feature off, refuses each; recursive descent accepts them too.
-		{`BEGIN { 1 } try { 1 } catch ($e) { 2 }`, true},
-		{`use POSIX (); try { 1 } catch ($e) { 2 }`, true},
-		{`use Data::Dumper; class Foo { field $x; }`, true},
 		// shortcut (classOnly): __CLASS__ is refused only outside a method or a field's initializer, which resolve
 		// does not read; perl refuses it ("Cannot use __CLASS__ outside of a method or field initializer expression").
 		{"use feature 'class'; no warnings; my $x = __CLASS__;", true},
@@ -658,16 +653,12 @@ func TestResolveFeatures(t *testing.T) {
 		{"sub f :prototype ($x) {}", false},
 		{"sub f :prototype($) {}", true},
 		{"my $s = sub :prototype($) {1};", true},
-		// an import, a list not all quoted names, or a BEGIN block may turn a feature on, so its keywords keep every
-		// reading after one; quiet pragmas turn none on
-		{"use if 1, feature => 'try'; try { 1 } catch ($e) { 2 }", true},
-		{"use if $] >= 5.036, feature => 'signatures'; sub f :lvalue ($x) {}", true},
-		{"use if 1, experimental => 'class'; class Foo { method m { 1 } }", true},
-		{"my @f; BEGIN { @f = ('try') } use feature @f; try { 1 } catch ($e) { 2 }", true},
-		{"BEGIN { require feature; feature->import('try') } try { 1 } catch ($e) { 2 }", true},
+		// a use or a BEGIN block that turns no feature on leaves each as it was, so its keywords read as words; one that
+		// turns some on needs the loader (TestFeatureKnownAtGatedConstruct)
+		{"BEGIN { 1 } try { 1 } catch ($e) { 2 }", false},
+		{"use POSIX (); try { 1 } catch ($e) { 2 }", false},
+		{"use Data::Dumper; class Foo { field $x; }", false},
 		{"use strict; use warnings; use constant X => 1; try 1;", false},
-		// where a feature may be on, a keyword keeps what either state gives it: the keyword's readings, and the
-		// word's as any word's
 		{"use Carp; try 1;", false},
 		{"use Carp; sub try {} try 1;", true},
 		{"use POSIX; state 1;", false},
@@ -683,24 +674,6 @@ func TestResolveFeatures(t *testing.T) {
 	})
 }
 
-// TestResolveFeaturesMayBeOn: a module may turn a feature on, so after its use a feature-gated keyword keeps its
-// keyword readings. The pinned perl lacks these modules; recursive descent accepts each, and so must forest.Parse.
-func TestResolveFeaturesMayBeOn(t *testing.T) {
-	tab := committedTables(t)
-	for _, src := range []string{
-		"use Object::Pad; class Foo { method m { 1 } }",
-		"use Syntax::Keyword::Try; try { 1 } catch ($e) { 2 }",
-		"use Mojo::Base -signatures; sub f :lvalue ($x) {}",
-	} {
-		if refusedAnywhere(parse.ParseWithLoader([]byte(src), func(string) ([]byte, bool) { return nil, false })) {
-			t.Errorf("%q: recursive descent refuses it, so the row pins nothing", src)
-		}
-		if f, ref := Parse(tab, []byte(src), scopeOf(src)); f == nil {
-			t.Errorf("%q is refused (%+v); recursive descent accepts it", src, ref)
-		}
-	}
-}
-
 // TestResolveFeaturesOpaqueImportLimit pins a limit: perl.git's Test-Simple t/regression/10-set_and_dne.t calls
 // `field first => 42;`, field a sub Test2::Bundle::Extended exports through an import list parse.Imports cannot read,
 // so resolve takes field's word reading for an undeclared word, which refuses it there, where perl accepts the file.
@@ -710,7 +683,7 @@ func TestResolveFeaturesOpaqueImportLimit(t *testing.T) {
 		t.Skip(err)
 	}
 	if f, _ := Parse(committedTables(t), src, Scope{Imports: rdImports(parse.Imports(parse.ParseWithLoader(src, parse.DirLoader())))}); f != nil {
-		t.Error("10-set_and_dne.t is accepted; the limit is gone, so move it to TestResolveFeaturesMayBeOn")
+		t.Error("10-set_and_dne.t is accepted; the limit is gone, so drop this test")
 	}
 }
 

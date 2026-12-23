@@ -71,7 +71,7 @@ func TestExpectedKeepsAllowedContinuations(t *testing.T) {
 // TestExpectedEmptyWhenPrecedenceForbidsAll: with T nonassoc, after A T A the only candidate is T: completing
 // E T E before it is refused, and the inner E . T E's shift of it is refused under the right operand's top. So the
 // chart dies at the second T, and Expected at the node before it is empty, without error, where the no-precedence
-// recognizer offers T. The refusal byte is asserted where diedAt produces it (forest's TestRefusalByteWhereExpectedEmpty).
+// recognizer offers T. The refusal byte is asserted where DiedAt produces it (forest's TestRefusalByteWhereExpectedEmpty).
 func TestExpectedEmptyWhenPrecedenceForbidsAll(t *testing.T) {
 	tab, p := precToy(t, []grammar.Level{{N: 1, Assoc: "nonassoc", Tokens: []string{"T"}}}, nil, nil,
 		"S ::= E", "E ::= E T E | A")

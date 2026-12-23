@@ -55,3 +55,33 @@ func TestRefusalProbeChartVerdicts(t *testing.T) {
 		t.Error("the probe has no input to run")
 	}
 }
+
+// TestChartAcceptsStarAfterBarewordAsPerl: forest.Parse gives a * after a bareword, before a string or a variable, the
+// verdict perl 5.42.0's -c gives (issue 01a27f4d-6c8f). With A undeclared -MO=Deparse reads each as a product; after
+// `sub A {}` A takes a term, so `*"` and `*'` are globs and the quote after x is left open.
+func TestChartAcceptsStarAfterBarewordAsPerl(t *testing.T) {
+	tab, err := recognize.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		src     string
+		accepts bool
+	}{
+		{`A*"x";`, true},            // 'A' * 'x';
+		{`A*'x';`, true},            // 'A' * 'x';
+		{`A* "x";`, true},           // 'A' * 'x';
+		{`A*$x;`, true},             // 'A' * $x;
+		{`A*@x;`, true},             // 'A' * @x;
+		{`sub A {} A*"x";`, false},  // Can't find string terminator '"' anywhere before EOF
+		{`sub A {} A*'x';`, false},  // Can't find string terminator "'" anywhere before EOF
+		{`sub A {} A* "x";`, false}, // Can't find string terminator '"' anywhere before EOF
+		{`sub A {} A*$x;`, true},    // A *$x;
+		{`sub A {} A*@x;`, false},   // syntax error, near "x;"
+	} {
+		_, ref := forest.Parse(tab, []byte(c.src+"\n"), forest.Scope{})
+		if got := ref.Reason == ""; got != c.accepts {
+			t.Errorf("%q: accepts %v (refusal %q at byte %d); perl accepts %v", c.src, got, ref.Reason, ref.Byte, c.accepts)
+		}
+	}
+}

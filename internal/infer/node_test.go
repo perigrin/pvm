@@ -9,6 +9,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"hash/fnv"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -140,26 +141,76 @@ func (m marked) Marks() cst.Marks {
 	return m.n.Marks()
 }
 
-// TestNodeInferTypesEachReading: at a node with two readings, each is typed. perl's grammar leaves `print $fh -1`
-// two ways, a list `$fh - 1` or the handle $fh and `-1`, and the walk types the subtraction only the first holds and
-// the negation only the second holds.
+// built is a node of a parse a test builds by hand, for what the walk does at a node with two readings. A parse still
+// leaves one at `print($fh -1)`, but only through a reading perl 5.42.0 does not take (`-MO=Deparse,-p` gives
+// `print($fh (-1))`), a known limit of the chart, and a test resting on it would break when that is fixed. A node two
+// readings share is one *built.
+type built struct {
+	sym   string
+	span  cst.Span
+	rules []string
+	kids  [][]*built
+}
+
+func (b *built) Symbol() string { return b.sym }
+func (b *built) Span() cst.Span { return b.span }
+func (b *built) ID() cst.ID {
+	h := fnv.New32a()
+	h.Write([]byte(b.sym))
+	return cst.ID{Sym: int32(h.Sum32() >> 1), Start: int32(b.span.Start), End: int32(b.span.End)}
+}
+func (b *built) Marks() cst.Marks      { return 0 }
+func (b *built) Readings() int         { return len(b.rules) }
+func (b *built) Rule(r int) string     { return b.rules[r] }
+func (b *built) Children(r int) int    { return len(b.kids[r]) }
+func (b *built) Child(r, i int) *built { return b.kids[r][i] }
+func leaf(sym string, start, end int) *built {
+	return &built{sym: sym, span: cst.Span{Start: start, End: end}}
+}
+
+// node is a node of one reading, by rule, over its children's bytes.
+func node(rule string, kids ...*built) *built {
+	lhs, _, _ := strings.Cut(rule, " ::=")
+	return &built{sym: lhs, span: cst.Span{Start: kids[0].span.Start, End: kids[len(kids)-1].span.End},
+		rules: []string{rule}, kids: [][]*built{kids}}
+}
+
+// printFhMinusOne is `print $fh -1` followed by `, ` and tail where tail is not nil, at byte 0, with the two readings
+// perl's grammar allows it: the list `$fh - 1`, which perl 5.42.0 does not take, and the handle $fh with the list `-1`.
+// tail is one node both readings hold.
+func printFhMinusOne(tail *built) *built {
+	lstop, one := leaf("LSTOP", 0, 5), node("term ::= THING", leaf("THING", 11, 12))
+	scalar := node("scalar ::= PERLY_DOLLAR", leaf("PERLY_DOLLAR", 6, 9))
+	minus := node("listexpr ::= term", node("term ::= termbinop",
+		node("termbinop ::= term ADDOP term", node("term ::= scalar", scalar), leaf("ADDOP", 10, 11), one)))
+	negate := node("listexpr ::= term", node("term ::= termunop",
+		node("termunop ::= PERLY_MINUS term", leaf("PERLY_MINUS", 10, 11), one)))
+	if tail != nil {
+		comma := leaf("PERLY_COMMA", 12, 13)
+		minus = node("listexpr ::= listexpr PERLY_COMMA term", minus, comma, tail)
+		negate = node("listexpr ::= listexpr PERLY_COMMA term", negate, comma, tail)
+	}
+	list := node("listop ::= LSTOP optlistexpr", lstop, node("optlistexpr ::= listexpr", minus))
+	handle := node("listop ::= LSTOP indirob listexpr", lstop, node("indirob ::= scalar", scalar), negate)
+	list.rules = append(list.rules, handle.rules...)
+	list.kids = append(list.kids, handle.kids...)
+	return list
+}
+
+// TestNodeInferTypesEachReading: at a node with two readings, each is typed. `print $fh -1`, built with the list
+// `$fh - 1` and the handle $fh with `-1` as its readings, has its subtraction typed in the first and its negation in
+// the second.
 func TestNodeInferTypesEachReading(t *testing.T) {
-	src := "print $fh -1;\n"
-	res, root := analyzeNode(t, src)
-	call := nodeText(t, root, src, "print $fh -1")
-	for call.Readings() == 1 {
-		call = call.Child(0, 0)
-	}
-	if call.Readings() != 2 {
-		t.Fatalf("%q: %s has %d readings, want 2", src, call.Symbol(), call.Readings())
-	}
+	src := "print $fh -1"
+	call := printFhMinusOne(nil)
+	res := nodeInfer(t, call, src, infer.Options{})
 	if got := res.Readings[call.ID()]; len(got) != 2 || slices.Contains(got, ptypes.Unknown) {
 		t.Errorf("%q: the readings' types are %v, want one known type per reading", src, got)
 	}
-	if got := typeText(t, res, root, src, "$fh -1"); got != ptypes.Num|ptypes.Inf {
+	if got := res.Types[nodeText(t, call, src, "$fh -1").ID()]; got != ptypes.Num|ptypes.Inf {
 		t.Errorf("%q: the first reading's `$fh -1` is %v, want %v", src, got, ptypes.Num|ptypes.Inf)
 	}
-	if got := typeText(t, res, root, src, "-1"); got != ptypes.Int {
+	if got := res.Types[nodeText(t, call, src, "-1").ID()]; got != ptypes.Int {
 		t.Errorf("%q: the second reading's `-1` is %v, want Int", src, got)
 	}
 }
@@ -458,24 +509,19 @@ func TestNodeInferCoversEveryGrammarRule(t *testing.T) {
 	}
 }
 
-// TestNodeInferSharedSubtreeDiagnosedOnce: `"abc" + 1` is one node both readings of the print hold, and what it
-// reports is reported once.
+// TestNodeInferSharedSubtreeDiagnosedOnce: `"abc" + 1` is one node both readings of the built print hold, and what
+// it reports is reported once.
 func TestNodeInferSharedSubtreeDiagnosedOnce(t *testing.T) {
-	src := "print $fh -1, \"abc\" + 1;\n"
-	res, root := analyzeNode(t, src)
-	call := nodeText(t, root, src, "print $fh -1, \"abc\" + 1")
-	for call.Readings() == 1 {
-		call = call.Child(0, 0)
-	}
-	if call.Readings() != 2 {
-		t.Fatalf("%q: %s has %d readings, want 2", src, call.Symbol(), call.Readings())
-	}
-	shared := nodeText(t, root, src, "\"abc\" + 1").ID()
+	src := "print $fh -1, \"abc\" + 1"
+	shared := node("term ::= termbinop", node("termbinop ::= term ADDOP term",
+		node("term ::= THING", leaf("THING", 14, 19)), leaf("ADDOP", 20, 21), node("term ::= THING", leaf("THING", 22, 23))))
+	call := printFhMinusOne(shared)
+	res := nodeInfer(t, call, src, infer.Options{})
 	for r := range 2 {
 		holds := false
 		for i := range call.Children(r) {
 			for _, n := range preorder(call.Child(r, i)) {
-				holds = holds || n.ID() == shared
+				holds = holds || n == shared
 			}
 		}
 		if !holds {

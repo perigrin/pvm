@@ -415,9 +415,9 @@ func terminalLevel(p *prectab.Precedence, name string) (int, error) {
 
 // The post-narrowing terminal-set counter (design §5, feasibility.md's static check): a terminal set, with ; added
 // beside }, is mixed where some rule gets different reduce verdicts before two of its terminals that are both in
-// FOLLOW(LHS). Un-narrowed, 63 of perly.y's 1,980 sets are mixed, all through PLUGIN_* readings; narrowed to at most
-// one PLUGIN_* reading, whichever is kept, exactly one is: set 1624 (1626 when the set-1626 observers were named, 1674
-// when grammar.MaybeWords gave isa its maybe reading, 1720 when it gave say one), {HASHBRACK, PERLY_BRACE_OPEN}, for
+// FOLLOW(LHS). Un-narrowed, 63 of perly.y's 1,880 sets (1,878 until a + or - after a scalar
+// came to read by PL_expect, which added {PERLY_MINUS} and {PERLY_PLUS}, neither mixed) are mixed, all through PLUGIN_* readings; narrowed to at most
+// one PLUGIN_* reading, whichever is kept, exactly one is: set 1624 (1626 when the set-1626 observers were named), {HASHBRACK, PERLY_BRACE_OPEN}, for
 // indirob ::= scalar, which the recognizer cannot judge by one verdict (design §4.1). The set is named by its members
 // and rule, so a renumbered table cannot pass by coincidence.
 func TestFeasibilityNarrowedMixedSets(t *testing.T) {
@@ -427,8 +427,8 @@ func TestFeasibilityNarrowedMixedSets(t *testing.T) {
 	for _, m := range narrowed {
 		t.Logf("narrowed mixed: set %d %s after %s", m.set, setText(tab, tab.TerminalSets[m.set]), ruleText(tab, m.rule))
 	}
-	if len(tab.TerminalSets) != 1980 || len(un) != 63 {
-		t.Errorf("%d sets, %d mixed un-narrowed; want 1980 and 63", len(tab.TerminalSets), len(un))
+	if len(tab.TerminalSets) != 1880 || len(un) != 63 {
+		t.Errorf("%d sets, %d mixed un-narrowed; want 1880 and 63", len(tab.TerminalSets), len(un))
 	}
 	if len(narrowed) != 1 || setText(tab, tab.TerminalSets[narrowed[0].set]) != "HASHBRACK PERLY_BRACE_OPEN" ||
 		ruleText(tab, narrowed[0].rule) != "indirob ::= scalar" {
@@ -672,7 +672,8 @@ func TestLookaheadUnionAtForkSafe(t *testing.T) {
 
 	// foo Bar's readings differ only in LexSub, a lexer mark lex.Map does not map, and foo $x's only in the scalar's
 	// TermFollows, which the word's METHCALL0 classes read either way (perl 5.42.0: `STDOUT $foo bar();` is
-	// `$foo->STDOUT(bar())`), so the plain path already carries every reading; every other construct forks.
+	// `$foo->STDOUT(bar())`) and which lex.Map itself sets where a + or - against a term follows (lopScalar), so the
+	// plain path already carries every reading; every other construct forks.
 	if !slices.Equal(unforked, []string{"foo $x", "foo Bar"}) {
 		t.Errorf("constructs that do not fork: %q, want exactly foo $x's and foo Bar's", unforked)
 	}

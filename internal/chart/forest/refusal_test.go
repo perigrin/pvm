@@ -29,7 +29,7 @@ func narrowedDeath(t *testing.T, src string) (int, bool) {
 	if c.Accepted() {
 		return -1, narrowed
 	}
-	return diedAt(c, s, len(src)), narrowed
+	return DiedAt(c, s, len(src)), narrowed
 }
 
 // refusalRow is a source, its refusal under an empty scope, and where its narrowed chart dies.
@@ -164,7 +164,7 @@ func judgedDeath(t *testing.T, src string) int {
 	if c.Accepted() {
 		return -1
 	}
-	return diedAt(c, s, len(src))
+	return DiedAt(c, s, len(src))
 }
 
 // TestPrecedenceRefusalByteWhereChartDied: each constructed precedence fixture, which only precedence refuses, is
@@ -229,7 +229,7 @@ func TestRefusalRerunPrecedenceThenUnmappedIsLexUnmapped(t *testing.T) {
 
 // TestRefusalByteWhereExpectedEmpty: recognize's TestExpectedEmptyWhenPrecedenceForbidsAll toy, T nonassoc, on the
 // source "A T A T A", one byte a token two apart: precedence forbids every candidate after A T A, so the judged chart
-// dies at the second T with Expected empty there, and the refusal byte diedAt produces is that T's, byte 6.
+// dies at the second T with Expected empty there, and the refusal byte DiedAt produces is that T's, byte 6.
 func TestRefusalByteWhereExpectedEmpty(t *testing.T) {
 	tab := toyTables(t, "S ::= E", "E ::= E T E | A")
 	p, err := prectab.NewPrecedence(tab, []grammar.Level{{N: 1, Assoc: "nonassoc", Tokens: []string{"T"}}}, make([]string, len(tab.Rules)), nil)
@@ -253,7 +253,7 @@ func TestRefusalByteWhereExpectedEmpty(t *testing.T) {
 		s.Raw = append(s.Raw, lexer.Token{Start: 2 * i, End: 2*i + 1})
 		s.Tokens = append(s.Tokens, lex.Token{Index: i})
 	}
-	if at := diedAt(c, s, 2*len(words)-1); at != 6 {
+	if at := DiedAt(c, s, 2*len(words)-1); at != 6 {
 		t.Errorf("the refusal byte is %d; want 6, the second T's", at)
 	}
 }
