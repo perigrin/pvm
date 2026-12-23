@@ -1,8 +1,8 @@
 # M1a amendment: a segmentation is lexed when it is asked for
 
-**Status:** accepted, 2026-12-23, by perigrin directly ("Lazy, drop #857 (Recommended)"), with the replacement sentence in §2. Row C's matching change in §2 is the orchestrator's extension of that sentence.
+**Status:** accepted, 2026-12-23, by perigrin directly ("Lazy, drop #857 (Recommended)"), with the replacement sentence in §2. The matching changes in §2 to row C and to §1 item 3 of M1a are the orchestrator's extensions of that sentence.
 
-**Amends:** `2026-12-21-chart-m1a-fixup-compile-order-amendment.md`, accepted at `847c843b`: the first sentence of §2, and in §5 the first sentence of row C's cell as it now reads in `2026-12-06-chart-m1a-declarations-design.md` §4.2. §2 below gives each replaced text and its replacement. Nothing else in either changes: when a point is decided, by what, and that one branch is kept are as they were.
+**Amends:** `2026-12-21-chart-m1a-fixup-compile-order-amendment.md`, accepted at `847c843b`: the first sentence of §2, and in §5 the first sentence of row C's cell as it now reads in `2026-12-06-chart-m1a-declarations-design.md` §4.2. It also changes that design's §1 item 3, in what it says the lexer emits. §2 below gives each replaced text and its replacement. Nothing else in either document changes: when a point is decided, by what, and that one branch is kept are as they were.
 
 **Rulings.** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` (chart-consumer-api-a, issues 01a2a11f-7aa1 and 01a2a322, 2026-12-23): "Lazy, drop #857 (Recommended)", which replaces "Shared brackets (Recommended)" of the same day.
 
@@ -18,6 +18,7 @@ The fix-up walks one path at a time and changes it only where a decision does, s
 
 - **`2026-12-21-chart-m1a-fixup-compile-order-amendment.md` §2, first sentence.** Was: "The lexer still emits every segmentation." Now, in the words perigrin approved: "The lexer can give every segmentation, and lexes each one when it is first asked for."
 - **Row C's cell, first sentence** (that amendment's §5). Was: "At each point where toke.c's choice depends on what a name is, the chart's lexer emits every segmentation." Now, the orchestrator's: "At each point where toke.c's choice depends on what a name is, the chart's lexer can give every segmentation, and lexes each one when it is first asked for."
+- **`2026-12-06-chart-m1a-declarations-design.md` §1 item 3.** Was: "…and the chart's lexer emits every segmentation a name's declaration could decide, …" Now, the orchestrator's extension of the approved sentence: "…and the chart's lexer can give every segmentation a name's declaration could decide, and lexes each one when it is first asked for, …" The rest of the item stands as the 2026-12-21 amendment left it.
 
 ## 3. What it costs
 
