@@ -173,6 +173,11 @@ func TestGapsOnceWhereLexedAgain(t *testing.T) {
 	}
 }
 
+// args is a random list of a use's arguments, none half the time, the brackets and semicolons in them no end of it.
+func args(r *rand.Rand) string {
+	return []string{"", "", "", "", " { a => 1 }", " sub { 1; 2; }, [ {} ]", " do { use Quiet { b => 1 }; 1; }", " qw{;}, { c => { d => '}' } }"}[r.IntN(8)]
+}
+
 // againSource is a random file of statements that turn signatures and class on and off, blocks they stand in, and
 // subs, classes and words that read otherwise by them, mostly as the features in force have them compile.
 func againSource(r *rand.Rand) string {
@@ -186,13 +191,13 @@ func againSource(r *rand.Rand) string {
 			odd := r.IntN(8) == 0 // what the features in force most likely refuse
 			switch k := r.IntN(17); {
 			case k < 3:
-				out.WriteString([]string{"use Sg; ", `use feature "signatures"; `, "BEGIN { require Sg; Sg->import } "}[k])
+				out.WriteString([]string{"use Sg" + args(r) + "; ", `use feature "signatures"; `, "BEGIN { require Sg; Sg->import } "}[k])
 				st.sig = true
 			case k < 5:
-				out.WriteString([]string{"no Sg; ", `no feature "signatures"; `}[k-3])
+				out.WriteString([]string{"no Sg" + args(r) + "; ", `no feature "signatures"; `}[k-3])
 				st.sig = false
 			case k == 5:
-				out.WriteString("use Cls; ")
+				out.WriteString("use Cls" + args(r) + "; ")
 				st.cls = true
 			case k == 6:
 				out.WriteString("no Cls; ")
@@ -256,5 +261,84 @@ func TestLexedAgainEnds(t *testing.T) {
 	}
 	if again < files/2 || accepted < files/4 {
 		t.Errorf("%d files, lexed again %d times and %d accepted: too few to test the loop", files, again, accepted)
+	}
+}
+
+// useEndRows are statements whose arguments hold brackets and semicolons, with perl 5.42.0's verdict: a use or no ends
+// at the ; of the block it stands in, or that block's }, whatever its arguments hold. sig is a signature and proto a
+// prototype, each refused as the other.
+func useEndRows() []struct {
+	src   string
+	again int
+	ok    bool
+} {
+	const sig, proto = `sub f ($x, $y = "a)b") { $x } `, `sub f ($$) { 1 } `
+	const method = `class P { method m ($x, $y = "a)b") { $x } }`
+	return []struct {
+		src   string
+		again int
+		ok    bool
+	}{
+		{`use Sg { a => 1 }; ` + sig, 1, true},
+		{`use Sg { a => 1 }; ` + proto, 1, false},
+		{`use Sg {}; ` + sig, 1, true},
+		{`use Sg { a => { b => [ { c => 1 } ] } }; ` + sig, 1, true},
+		{`use Sg [ { a => 1 }, { b => 2 } ], { c => 3 }; ` + sig, 1, true},
+		{`use Sg ({ a => 1 }); ` + sig, 1, true},
+		{`use Sg sub { 1 }; ` + sig, 1, true},
+		{`use Sg sub { my $x = 1; { 2; } $x; }, 3; ` + sig, 1, true},
+		{`use Sg do { 1; 2; }; ` + sig, 1, true},
+		{`use Sg do { my $h = { a => 1 }; %$h }, map { ; $_ => 1 } 1, 2; ` + sig, 1, true},
+		{`use Sg do { use strict; 1; }; ` + sig, 1, true},
+		{`use Sg do { use Quiet { a => 1 }; no strict; 1 }; ` + sig, 1, true},
+		{`use Quiet do { use Sg { a => 1 }; ` + sig + `1 }; ` + proto, 1, true},
+		{`use Quiet do { use Sg; 1 }; ` + proto, 1, true},
+		{`use Sg qw{ a b }; ` + sig, 1, true},
+		{`use Sg map { $_ } 1; ` + sig, 1, true},
+		{`use Sg @{[1]}; ` + sig, 1, true},
+		{`use Sg $ENV{a}; ` + sig, 1, true},
+		{`use if 1, Sg => {}; ` + sig, 1, true},
+		{`use Sg sub { no strict; 1 }; ` + sig, 1, true},
+		{`use Sg do { no strict; 1 }; ` + sig, 1, true},
+		{`use Sg (no => { use => 1 }); ` + sig, 1, true},
+		{`use Sg no => 1, use => { no => 2 }; ` + sig, 1, true},
+		{`use Sg main->can("use"), \&no, $h{use}, $h{no}{use}; ` + sig, 1, true},
+		{`use Quiet; use Sg Quiet->can("x"), { a => 1 }; ` + sig, 1, true},
+		{`use feature "signatures", do { no strict; () }; sub f ($x) { $x }`, 0, true},
+		{`use Con; use Sg { a => FOO / 2, b => sub { FOO / 3; } }; ` + sig + `my $q = FOO / 5;`, 1, true},
+		{`use Sg q{;}, "}", '{'; ` + sig, 1, true},
+		{"use Sg { a => <<E };\n};{\nE\n" + sig, 1, true},
+		{"use Sg <<E, { b => 1 };\n;\nE\n" + sig, 1, true},
+		{`use Sg 1.2 { a => 1 }; ` + sig, 1, true},
+		{`use Sg 1.2, { a => 1 }; ` + sig, 1, true},
+		{`{ use Sg { a => 1 } } ` + proto, 1, true},
+		{`{ use Sg { a => 1 } } ` + sig, 1, false},
+		{`{ use Sg } ` + proto, 1, true},
+		{`{ use Sg { a => 1 }; ` + sig + `} ` + proto, 1, true},
+		{`package P { use Sg { a => 1 }; ` + sig + `} ` + proto, 1, true},
+		{`package P { use Sg { a => 1 }; } ` + proto, 1, true},
+		{`sub g { use Sg { a => 1 }; my $f = sub ($x, $y = "a)b") { $x } } ` + proto, 1, true},
+		{`BEGIN { use Sg { a => 1 }; ` + sig + `} sub g ($$) { 1 }`, 1, true},
+		{`use Sg { a => 1 }; no Sg { a => 1 }; ` + proto, 2, true},
+		{`use v5.36; no Sg { a => 1 }; ` + proto, 1, true},
+		{`use v5.36; no Sg { a => 1 }; ` + sig, 1, false},
+		{`use v5.36; { no Sg { a => 1 }; ` + proto + `} sub g ($x, $y = "a)b") { $x }`, 1, true},
+		{`use Cls { a => 1 }; use feature "signatures"; ` + method, 1, true},
+		{`use Cls { a => 1 }; ` + method, 1, true},
+		{`no Cls { a => 1 }; ` + method, 0, false},
+		{`use Cls sub { 1; }; class P { sub hd {1} } my $z = hd / 25; my $q = 1 / 2;`, 1, true},
+		{`sub use { 1 } sub no { 2 } use Sg { a => 1 }; ` + sig, 1, true},
+		{`my %h = (use => { no => 1 }); $h{use}{no}; main->can("x"); use Sg { a => 1 }; ` + sig, 1, true},
+	}
+}
+
+// TestUseEndsAtItsOwnSemicolon: useEndRows' verdicts and how often each is lexed again.
+func TestUseEndsAtItsOwnSemicolon(t *testing.T) {
+	dir := againModules(t)
+	for _, c := range useEndRows() {
+		again, res, ok := lexedAgain(t, dir, c.src)
+		if ok != c.ok || again != c.again {
+			t.Errorf("%q: accepted %v, lexed again %d times; want %v, %d (refused at %d: %s)", c.src, ok, again, c.ok, c.again, res.File.Refusal.Byte, res.File.Refusal.Reason)
+		}
 	}
 }

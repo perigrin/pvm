@@ -452,12 +452,12 @@ type lexer struct {
 	// turn it off; see noteSignatures. File-level, like signatures.
 	noApostropheSeparator bool
 	// hook is what a caller that opts in answers of signatures and class (State.WithFeatures), nil in Tokenize; told is
-	// its last answer, toldScopes what to restore where a block ends, and useStart one past the byte of the last use or
-	// no whose statement is open. See noteFeatures.
+	// its last answer, toldScopes what to restore where a block ends, and openUses each use or no whose statement is
+	// open, one in the arguments of another after it. See noteFeatures.
 	hook       FeatureHook
 	told       Features
 	toldScopes []featureScope
-	useStart   int
+	openUses   []openUse
 	// typed is set for typed Perl, a `.tpm` declaration file, where a
 	// container type may stand before a hash parameter: `List[Str] %h`
 	// (see containerTypeSigil), and where `sub +` names an operator (see

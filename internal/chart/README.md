@@ -235,7 +235,8 @@ the reason.
 - `hook.go`: what the chart tells `internal/lexer` of signatures and class, the
   two features it reads by: whether `sub f (...)` holds a signature or a
   prototype, and whether `class NAME` opens a package. The lexer asks at the
-  end of each `use` or `no` statement and at each `}`
+  end of each `use` or `no` statement (the `;` of the bracket depth it began
+  at, whatever its arguments hold) and at each `}`
   (`lexer.State.WithFeatures`), and ends what it is told with the enclosing
   block, on every path of the lattice. The answer is the file's own statement
   as `Map` reads it, then the loader's hints for that byte. Recursive descent
@@ -674,12 +675,16 @@ off, the loader stops at that statement, and the file is lexed again from
 byte 0 with the change known, parsed and decided on from there. A module that
 turns on what is on already costs nothing more, and neither does a statement
 `Map` reads itself, as `use feature "signatures"` or `use experimental
-"class"`. Each other one costs a lex and a parse of the whole file: on 1,000
-lines, one adds about a sixth to the load and parse, and 80 take
-1.9 s where 80 that change nothing take 0.2 s
-(`docs/plans/2026-12-23-chart-feature-hook-amendment.md`). An import the
+"class"`. Each other one costs a lex and a parse of the whole file. What
+share that is depends on the file: of two of about 1,000 lines, one went from
+97 to 116 ms and the other from 60 to 93 ms and 50 to 79 MB. The cost grows
+with the number of such statements: 80 take 1.7 s where 80 that change nothing
+take 0.1 s (`docs/plans/2026-12-23-chart-feature-hook-amendment.md`). An import the
 loader cannot read, as Mojo::Base 9.55's and Modern::Perl 1.20250607's, is a
-gap and turns nothing on. Where the chart refuses a path,
+gap and turns nothing on. So is a computed list of the pragma's own, as
+`use feature @{["signatures"]};`, so a signature after it that reads otherwise
+as a prototype, as `($x, $y = "a)b")`, is refused where perl takes it. Where
+the chart refuses a path,
 the first parse and a module's narrowed one included, the statements that end
 before the byte it dies at are still resolved, inside a block or sub still
 open there too, and the path is mapped and read again under what they turn on
