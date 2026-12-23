@@ -469,20 +469,18 @@ func TestFixupDecidedPointKeepsOneBranch(t *testing.T) {
 	}
 }
 
-// TestFixupNoForestPackageKnownLimit pins a known limit, issue 01a2997b-ae4c (perigrin: "Known gap, test + issue
-// (Recommended)"). `package P; foo / 25; use M; 1 / 2;` with foo imported into P: its plain path, reading foo's / as a
-// pattern's up to `1 /`, has no derivation, so the decision reads no package statement and takes foo as main's,
-// undeclared there, and keeps the operator reading. Perl 5.42.0 reads foo as P's sub, a term after it. When the issue
-// is fixed this test fails, and is turned to assert the term reading.
-func TestFixupNoForestPackageKnownLimit(t *testing.T) {
+// TestFixupNoForestPackage: `package P; foo / 25; use M; 1 / 2;` with foo imported into P: its plain path, reading foo's
+// / as a pattern's up to `1 /`, has no derivation, so the package is read from what it holds before the token it dies
+// at. Perl 5.42.0 reads foo as P's sub, a term after it.
+func TestFixupNoForestPackage(t *testing.T) {
 	src := "package P; foo / 25; use M; 1 / 2;\n"
 	at := strings.Index(src, "foo")
 	got := decideSrc(t, src, Scope{Imports: []Import{{Name: "foo", PrototypeKnown: true, Package: "P", Pos: 10}}})
 	d, ok := got.at(at)
-	if !ok || d.Forest || d.Reading != lexer.ReadOperator {
-		t.Errorf("decided %+v (point %v); the known limit is the operator reading, decided without a forest", d, ok)
+	if !ok || d.Forest || d.Reading != lexer.ReadList {
+		t.Errorf("decided %+v (point %v); want the term reading, decided without a derivation", d, ok)
 	}
-	// with a derivation the same import decides the term reading: the limit is the missing forest, not the lookup
+	// as with a derivation
 	got = decideSrc(t, "package P; foo / 25; #/\n", Scope{Imports: []Import{{Name: "foo", PrototypeKnown: true, Package: "P", Pos: 10}}})
 	if d, ok := got.at(at); !ok || !d.Forest || d.Reading != lexer.ReadList {
 		t.Errorf("with a forest: decided %+v (point %v), want the term reading", d, ok)

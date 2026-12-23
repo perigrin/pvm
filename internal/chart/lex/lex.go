@@ -21,14 +21,14 @@ import (
 )
 
 // Lex is Map over Tokenize's tokens of src.
-func Lex(src []byte, tt *grammar.TokenTable) (*Stream, int) {
-	return Map(src, Tokenize(src), tt)
+func Lex(src []byte, tt *grammar.TokenTable, hints ...Hint) (*Stream, int) {
+	return Map(src, Tokenize(src), tt, hints...)
 }
 
 // LexDecoded is Lex for a source decoded from UTF-16 (Decode), which perl lexes with `use utf8` on from byte 0: Map
 // over lexer.TokenizeUTF8's tokens. Its offsets are into src, the decoded text.
-func LexDecoded(src []byte, tt *grammar.TokenTable) (*Stream, int) {
-	return Map(src, lexer.TokenizeUTF8(src), tt)
+func LexDecoded(src []byte, tt *grammar.TokenTable, hints ...Hint) (*Stream, int) {
+	return Map(src, lexer.TokenizeUTF8(src), tt, hints...)
 }
 
 // Tokenize is lexer.Tokenize's tokens of src, a whole file, after a UTF-8 byte order mark at byte 0, which is dropped
@@ -58,8 +58,10 @@ func BOM(src []byte) int {
 // shares raw rather than copying it, and the byte of the first token no class
 // admits, or -1. Trivia attaches to the next significant token, and each
 // heredoc body to the waiting opener whose tag its terminator line spells.
-func Map(src []byte, raw []lexer.Token, tt *grammar.TokenTable) (*Stream, int) {
-	return mapTokens(src, raw, tt, nil, false)
+// hints are the feature calls the loader read behind the file's use statements and BEGIN blocks, in Pos order: each
+// applies from the first token at or after its Pos to the end of the block that token is in.
+func Map(src []byte, raw []lexer.Token, tt *grammar.TokenTable, hints ...Hint) (*Stream, int) {
+	return mapTokens(src, raw, tt, nil, false, hints)
 }
 
 // MapTyped is Map for typed Perl, a .tpm declaration file's tokens (lexer.TokenizeTyped), adjusted for what a
@@ -67,7 +69,7 @@ func Map(src []byte, raw []lexer.Token, tt *grammar.TokenTable) (*Stream, int) {
 // my, our or state is kept, since there it is a type (`our IO::Handle $x`), never a typed my's class name that toke.c
 // consumes. Map's callers never take it, so a .pl file's tokens are unchanged.
 func MapTyped(src []byte, raw []lexer.Token, tt *grammar.TokenTable) (*Stream, int) {
-	return mapTokens(src, raw, tt, nil, true)
+	return mapTokens(src, raw, tt, nil, true, nil)
 }
 
 // Trace is what Map read and decided of each significant token of a file under one table: the view it interned, the
@@ -85,7 +87,7 @@ type Trace struct {
 // NewTrace is Map over raw, src's tokens, under tt, and its trace, whose tokens are the stream's.
 func NewTrace(src []byte, raw []lexer.Token, tt *grammar.TokenTable) (*Stream, *Trace) {
 	tr := &Trace{opened: map[int]bool{}}
-	s, _ := mapTokens(src, raw, tt, tr, false)
+	s, _ := mapTokens(src, raw, tt, tr, false, nil)
 	return s, tr
 }
 
@@ -135,7 +137,7 @@ func (tr *Trace) Set(tt *grammar.TokenTable, k int) int {
 }
 
 // mapTokens is Map, recording into tr when it is not nil; typed is MapTyped's.
-func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace, typed bool) (*Stream, int) {
+func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace, typed bool, hints []Hint) (*Stream, int) {
 	// text views src without copying it; nothing Map returns holds a string, so
 	// the view lives only as long as this call, during which src is not written.
 	text := unsafe.String(unsafe.SliceData(src), len(src))
@@ -166,10 +168,9 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 	}
 	var opens []int // heredoc openers whose bodies have not come yet
 	// on is the features in force, from the default bundle: toke.c reads isa and say as keywords only with their
-	// feature on (keywords.c), and Map gives them a plain word's reading with it off and both readings while it is maybe
-	// (featureReading). A use or no statement sets them (featuresAfter), and a BEGIN block may change any (mayChange),
-	// for the rest of its block, and the block's } restores them from scopes; each change is recorded for resolve
-	// (Stream.Features).
+	// feature on (keywords.c), and Map gives them a plain word's reading with it off (featureReading). A use or no
+	// statement sets them (featuresAfter), and a hint call from its Pos, for the rest of its block, and the block's }
+	// restores them from scopes; each change is recorded for resolve (Stream.Features).
 	on := Features{On: defaultBundle}
 	if typed {
 		on.On |= FeatureSignatures
@@ -201,6 +202,10 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 			s.Bodies = append(s.Bodies, Body{o, t})
 			continue
 		}
+		for ; len(hints) > 0 && hints[0].Pos <= t.Start; hints = hints[1:] {
+			on = on.Call(hints[0].On, hints[0].Features)
+			s.Features = append(s.Features, FeatureChange{len(s.Tokens), on}) // in force at this token, not after it
+		}
 		word := t.Kind == lexer.Word
 		if word && !typed && st.prev != "" && st.typedClass(t, text, on) {
 			continue // toke.c consumes a typed my's class name (KEY_my's PL_in_my_stash) and emits no token for it
@@ -224,17 +229,10 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 			switch w := text[t.Start:t.End]; {
 			case n == 3 && w == "use" || n == 2 && w == "no":
 				on = featuresAfter(raw, i, text, on)
-			case n == 5 && w == "BEGIN" && beginBlock(raw, i, text, s):
-				on = on.mayChange() // `BEGIN { require feature; feature->import('try') }`
 			case n == 3 && w == "isa":
 				reading = featureReading(on, FeatureIsa)
 			case n == 3 && w == "say":
 				reading = featureReading(on, FeatureSay)
-			}
-			// toke.c reads a word before => as a string before it looks the word up (yyl_keylookup), whatever the
-			// feature, so a maybe word there has one reading, the word's, as a keyword's has.
-			if reading == grammar.MaybeFeature && is(raw, significant(raw, i), text, lexer.Operator, "=>") {
-				reading = 0
 			}
 		}
 		if plainSay {
@@ -310,14 +308,14 @@ var startStashes = map[string]bool{"main": true, "UNIVERSAL": true, "CORE": true
 	"IO::Seekable": true, "IO::Handle": true, "Tie": true, "Tie::Hash": true, "Tie::Hash::NamedCapture": true,
 	"mro": true, "builtin": true}
 
-// typedClass is whether t is a typed my's class name: a word after my, our or state (its feature maybe on) other than
+// typedClass is whether t is a typed my's class name: a word after my, our or state (its feature on) other than
 // sub or method, naming a stash that exists. toke.c croaks "No such class" for any other, so that word is kept and,
 // with no reading the grammar takes there, refuses.
 // shortcut: a stash made other than by package, class, use, no, require or a symbol's qualified name in code before it
 // (a string eval, an interpolated "$Foo::x", an s///e replacement, a print's filehandle `print Foo::x "a"`, a module
 // that makes another package) is not seen, so that typed my is refused; upgrade when a corpus shows one.
 func (st *stashes) typedClass(t lexer.Token, text string, on Features) bool {
-	if t.Kind != lexer.Word || st.prev != "my" && st.prev != "our" && (st.prev != "state" || (on.On|on.Maybe)&FeatureState == 0) {
+	if t.Kind != lexer.Word || st.prev != "my" && st.prev != "our" && (st.prev != "state" || on.On&FeatureState == 0) {
 		return false
 	}
 	w := text[t.Start:t.End]
@@ -368,8 +366,7 @@ func sigilled(pred *grammar.Neighbour) bool {
 }
 
 // note records the stashes raw[i], a word or a variable, makes, each with every stash it is nested in: the name after
-// package, class (its feature on, or maybe: N11's "both readings" of class is this stash, made unconditionally, so a
-// typed my naming it reads as toke.c reads it with the feature on), use, no or require, and each
+// package, class (its feature on), use, no or require, and each
 // package a qualified name passes through where perl makes a symbol of it -- a variable (`$Foo::x`, `$ Foo::x`), a
 // word after a sigil (`&Foo::bar`, a glob's `*Foo::x`), a word alone in the braces after a sigil or cast
 // (`@{Foo::x}`, `*{ Foo::x }`), a word called with ( (`Foo::bar()`), a word before -> that no method name follows
@@ -385,7 +382,7 @@ func (st *stashes) note(raw []lexer.Token, i int, text string, on Features, pred
 		st.prev = strings.TrimPrefix(tx, "CORE::") // toke.c reads CORE::kw as kw
 	}
 	if t.Kind == lexer.Word && (prev == "package" || prev == "use" || prev == "no" || prev == "require" ||
-		prev == "class" && (on.On|on.Maybe)&FeatureClass != 0) &&
+		prev == "class" && on.On&FeatureClass != 0) &&
 		!(prev != "package" && prev != "class" && len(tx) > 1 && tx[0] == 'v' && tx[1] >= '0' && tx[1] <= '9' &&
 			strings.Trim(tx[1:], "0123456789_") == "" && versionEnds(text, t.End)) {
 		// a v-string after use, no or require is a version, not a module
@@ -459,12 +456,9 @@ func terminator(body string) string {
 const plainReading = 'p'
 
 // featureReading is the reading of a word toke.c decides by feature f, under on: plainReading with f off, 0 (its
-// keyword's) with f on, and grammar.MaybeFeature (both) with f maybe, which is read first.
+// keyword's) with f on.
 func featureReading(on Features, f Feature) byte {
-	switch {
-	case on.Maybe&f != 0:
-		return grammar.MaybeFeature
-	case on.On&f == 0:
+	if on.On&f == 0 {
 		return plainReading
 	}
 	return 0
@@ -485,14 +479,12 @@ func intern(tt *grammar.TokenTable, text string, t lexer.Token, lc, bl bool, rea
 		next = text[t.End]
 	}
 	// v is written field by field: a literal is built aside and copied with wide loads, which stall on its narrow stores.
-	p, g := prefix(t.Kind, tx, next), (lc || t.Kind == lexer.Variable) && global(t.Kind, tx)
+	p, g := prefix(t.Kind, tx, next), (lc || t.Kind == lexer.Variable) && global(t.Kind, text[t.Start:t.End])
 	if t.Kind == lexer.Number && pred.Kind == lexer.Operator && pred.Text == "*" && globDigits(tx) {
 		p = grammar.GlobDigits // a glob's name if the * is a glob's sigil, which the table decides
 	}
 	if p == grammar.CoreQualified {
 		tx = tx[6:] // toke.c's yyl_key_core reads CORE::kw as kw; decided before v is written, which reading v back would stall
-	} else if reading == grammar.MaybeFeature && !t.LexSub {
-		p = grammar.MaybeFeature // both readings: the keyword's and a plain word's (grammar.MaybeWords)
 	}
 	v.Kind, v.Text, v.OpensBlock, v.TermFollows, v.Prefix = t.Kind, tx, t.OpensBlock, t.TermFollows, p
 	v.Global, v.LineColon, v.Blanks = g, lc, bl
@@ -523,30 +515,14 @@ const (
 	FeatureApostrophe // apostrophe_as_package_separator
 	FeatureUTF8
 	featureAll = FeatureApostrophe<<1 - 1 // every feature, as :all names them; utf8 is none
-	hintAll    = featureAll | FeatureUTF8
 	// defaultBundle is perl 5.42.0's default feature bundle, of the features the chart reads: on before any use
 	// VERSION, after a bare `no feature`, and after a use VERSION below 5.9.5.
 	defaultBundle = FeatureIndirect | FeatureBarewordFilehandles | FeatureSmartmatch | FeatureApostrophe
 )
 
-// Features is the features known on at a byte (On), and those an import or a BEGIN block may have turned on or off
-// there (Maybe), which no statement the chart reads has set since. A feature is in one of them at most (N10): a maybe
-// feature is neither on nor off, so a reader that tests On alone reads it as not on, and must test Maybe to tell it
-// from off.
-type Features struct{ On, Maybe Feature }
-
-// mayChange is f after an import the chart does not run: each feature, and utf8, may be on or off, whichever it was
-// ("maybe" runs both ways): `use if 1, feature => 'try'`, `use Mojo::Base -signatures`, and an import that calls
-// feature->unimport.
-func (Features) mayChange() Features {
-	return Features{Maybe: hintAll}
-}
-
-// quietPragmas are the core pragmas whose import turns no feature on: internal/parse's list of them, and constant
-// and subs, which it leaves out only because they declare subs.
-var quietPragmas = map[string]bool{"strict": true, "warnings": true, "utf8": true, "open": true, "vars": true,
-	"lib": true, "integer": true, "bytes": true, "less": true, "sort": true, "overload": true, "parent": true,
-	"base": true, "mro": true, "locale": true, "constant": true, "subs": true}
+// Features is the features on at a byte: every other is off. What the loader could not read of an import is taken as
+// absent, its gap at the use, so none is in doubt.
+type Features struct{ On Feature }
 
 // featureNames are the features by the names feature.pm and experimental.pm take.
 var featureNames = map[string]Feature{"isa": FeatureIsa, "signatures": FeatureSignatures, "try": FeatureTry,
@@ -591,7 +567,8 @@ func bundle(v int) Feature {
 // and experimental.pm set them: a feature or experimental statement turns on (use) or off (no) each feature it names,
 // and each of a bundle's (:all, :5.36); a bare `no feature` returns to the default bundle; use VERSION replaces them
 // with its version's bundle; and use utf8 and no utf8 turn the pragma on and off, which none of the others touches.
-// A list not all quoted names, or a use of a module that is no quiet pragma, may turn any on or off (mayChange).
+// What any other module's import, a BEGIN block or a list item that is no quoted name changes is the loader's to read
+// (Map's hints), or a gap there.
 // shortcut: a feature turned on in a string eval is not seen; upgrade if a corpus file needs one.
 func featuresAfter(raw []lexer.Token, i int, text string, on Features) Features {
 	use := text[raw[i].Start] == 'u'
@@ -605,20 +582,27 @@ func featuresAfter(raw []lexer.Token, i int, text string, on Features) Features 
 	w := text[raw[j].Start:raw[j].End]
 	switch k := raw[j].Kind; {
 	case k == lexer.Word && (w == "feature" || w == "experimental"):
-		named := false
-		for j++; j < len(raw) && raw[j].Kind != lexer.Semicolon; j++ {
+		given := false // a list, () and qw() included, which calls no import where it is empty
+		after := false // after a value, where a + is addition; before one it changes nothing (`+'say'`)
+		for j++; j < len(raw) && raw[j].Kind != lexer.Semicolon && !is(raw, j, text, lexer.CloseBracket, "}"); j++ {
 			switch k := raw[j].Kind; {
-			case lexer.IsTrivia(k) || k == lexer.Operator && (text[raw[j].Start:raw[j].End] == "," || text[raw[j].Start:raw[j].End] == "=>"):
+			case lexer.IsTrivia(k) || k == lexer.Number: // a version: `use feature 1.89 'say'`
+				continue
+			case is(raw, j, text, lexer.Operator, "+") && !after:
+				continue
+			case is(raw, j, text, lexer.Operator, ",") || is(raw, j, text, lexer.Operator, "=>") ||
+				is(raw, j, text, lexer.Operator, "(") || is(raw, j, text, lexer.CloseBracket, ")"):
+				given, after = true, is(raw, j, text, lexer.CloseBracket, ")")
 				continue
 			case k != lexer.Quote:
-				return on.mayChange() // `use feature @f`
+				return on // `use feature @f`, whose gap is the loader's
 			}
+			given, after = true, true
 			for _, f := range strings.FieldsFunc(quoted(text[raw[j].Start:raw[j].End]), notName) {
-				named = true
 				on = on.named(use, f)
 			}
 		}
-		if !named && !use && w == "feature" {
+		if !given && !use && w == "feature" {
 			return utf8Of(on, Features{On: defaultBundle}) // `no feature` returns to the default bundle
 		}
 	case k == lexer.Word && w == "utf8":
@@ -630,34 +614,16 @@ func featuresAfter(raw []lexer.Token, i int, text string, on Features) Features 
 		} else {
 			on.On &^= FeatureUTF8
 		}
-		on.Maybe &^= FeatureUTF8
 	case use && (k == lexer.Number || k == lexer.Quote && (w[0] == 'v' || '0' <= w[0] && w[0] <= '9')):
 		on = utf8Of(on, Features{On: bundle(version(w))})
-	case use && k == lexer.Word && !quietPragmas[w]:
-		on = on.mayChange()
 	}
 	return on
 }
 
 // utf8Of is f with utf8 as it is in on.
 func utf8Of(on, f Features) Features {
-	f.On, f.Maybe = f.On&^FeatureUTF8|on.On&FeatureUTF8, f.Maybe&^FeatureUTF8|on.Maybe&FeatureUTF8
+	f.On = f.On&^FeatureUTF8 | on.On&FeatureUTF8
 	return f
-}
-
-// beginBlock is whether the BEGIN at raw[i] opens a block: a { follows it, and no -> is before it (s's last token).
-func beginBlock(raw []lexer.Token, i int, text string, s *Stream) bool {
-	if n := len(s.Tokens); n > 0 {
-		if p := raw[s.Tokens[n-1].Index]; text[p.Start:p.End] == "->" {
-			return false
-		}
-	}
-	for j := i + 1; j < len(raw); j++ {
-		if !lexer.IsTrivia(raw[j].Kind) {
-			return text[raw[j].Start:raw[j].End] == "{"
-		}
-	}
-	return false
 }
 
 // quoted is a quote-like's contents: its text without the operator's letters and the delimiters.

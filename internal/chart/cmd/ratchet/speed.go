@@ -270,9 +270,10 @@ func measureStages[L, C any](p Protocol, agg []string, tokens int, lexOf func(pa
 }
 
 // narrowedLattice is src's token stream, lexed as forest.Parse lexes it (lexOnDemand), and the lattice forest.Narrow
-// narrows it to under scope, which is what forest.ParseWith recognizes; recognition's timed lattices and the stages' forests are both made here.
+// narrows it to under scope, which is what forest.ParseWith recognizes; recognition's timed lattices and the stages'
+// forests are both made here.
 func narrowedLattice(tab *grammar.Tables, src []byte, scope forest.Scope) (*lex.Stream, *lex.Lattice[lex.None]) {
-	s := lexOnDemand(src, tab.Tokens)
+	s := lexOnDemand(src, tab.Tokens, scope.Hints...)
 	return s, forest.Narrow(tab, s, src, scope)
 }
 

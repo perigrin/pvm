@@ -10,16 +10,13 @@ import (
 	"testing"
 )
 
-// hintText is one hint as `Module: [no ]pragma args [flag] [maybe] @pos`.
+// hintText is one hint as `Module: [no ]pragma args [flag] @pos`.
 func hintText(h Hint) string {
 	s := h.Module + ": "
 	if !h.On {
 		s += "no "
 	}
 	s += strings.TrimSpace(h.Pragma + " " + strings.Join(h.Args, " "))
-	if h.Maybe {
-		s += " maybe"
-	}
 	return s + " @" + fmt.Sprint(h.Pos)
 }
 
@@ -123,16 +120,15 @@ func TestLoaderTagsFlagArgument(t *testing.T) {
 
 // TestLoaderTagsTransitiveImport: a hint set by another module's import called from this one's is tagged, the list it
 // passes selecting that module's flags. On 5.42.0, `use Outer; sub f ($x) {} say 1` compiles with the files below.
-// `Mojo::Base->import` is a qualified name, which the chart reads two ways until resolve settles it, so its hints are
-// maybe (TestLoaderTagsMaybeInSomeReadings).
+// Mojo is mojoBase under an unqualified name: a qualified one is a gap (TestLoaderHintInSomeReadingsIsGap).
 func TestLoaderTagsTransitiveImport(t *testing.T) {
 	dir := modules(t, map[string]string{
-		"Mojo/Base.pm": mojoBase,
-		"Inner.pm":     "package Inner;\nrequire feature;\nsub import { feature->import('say') }\n1;\n",
-		"Outer.pm":     "package Outer;\nuse Inner ();\nuse Mojo::Base ();\nsub import { Inner->import; Mojo::Base->import('-signatures') }\n1;\n",
+		"Mojo.pm":  strings.Replace(mojoBase, "package Mojo::Base", "package Mojo", 1),
+		"Inner.pm": "package Inner;\nrequire feature;\nsub import { feature->import('say') }\n1;\n",
+		"Outer.pm": "package Outer;\nuse Inner ();\nuse Mojo ();\nsub import { Inner->import; Mojo->import('-signatures') }\n1;\n",
 	})
 	res := Load([]byte("use Outer;\n"), dir)
-	wantHints(t, res, "Outer: feature say @10", "Outer: feature signatures maybe @10")
+	wantHints(t, res, "Outer: feature say @10", "Outer: feature signatures @10")
 }
 
 // TestLoaderTagsBeginImport: `BEGIN { X->import }` applies X's tags at the block's end, and a BEGIN block's own
@@ -175,19 +171,47 @@ func TestLoaderTagsExportLexically(t *testing.T) {
 	wantGap(t, res, "Lex", "exports bar lexically")
 }
 
-// TestLoaderTagsMaybeInSomeReadings: a hint call in only some readings of the module's forest is tagged maybe.
-// `Inner::Mod->import` reads as Inner::Mod's import called and as the import of whatever a sub Inner::Mod returns,
-// since the chart keeps both readings of a qualified name (resolve's shortcut, until a sub of that name is known), so
-// Inner::Mod's say is made in only one reading; feature's call reads one way and is not maybe. On 5.42.0, with no sub
-// Inner::Mod, `use Amb; say 1` compiles.
-func TestLoaderTagsMaybeInSomeReadings(t *testing.T) {
+// TestLoaderHintInSomeReadingsIsGap: a hint call in only some readings of the module's forest is taken as absent, its
+// gap at the use. `Inner::Mod->import` reads as Inner::Mod's import called and as the import of whatever a sub
+// Inner::Mod returns, since a module's forest keeps both readings of a qualified name (resolve's shortcut, until a sub
+// of that name is known), so Inner::Mod's say is not read; feature's call reads one way and is. On 5.42.0, with no sub
+// Inner::Mod, `use Amb; say 1` compiles, which the chart refuses.
+func TestLoaderHintInSomeReadingsIsGap(t *testing.T) {
 	dir := modules(t, map[string]string{
 		"Inner/Mod.pm": "package Inner::Mod;\nrequire feature;\nsub import { feature->import('say') }\n1;\n",
 		"Amb.pm": "package Amb;\nuse Inner::Mod ();\nrequire feature;\n" +
 			"sub import {\n  feature->unimport('indirect');\n  Inner::Mod->import;\n}\n1;\n",
 	})
 	res := Load([]byte("use Amb;\n"), dir)
-	wantHints(t, res, "Amb: no feature indirect @8", "Amb: feature say maybe @8")
+	wantHints(t, res, "Amb: no feature indirect @8")
+	wantGap(t, res, "Amb", "calls Inner::Mod->import at a statement that reads more than one way")
+}
+
+// TestLoaderComputedFeatureListIsGap: `use feature @f` and `no feature @f` turn on and off what the loader does not
+// read, so each is a gap at the use; a quoted list, an empty one and a version are read whole and are none. On 5.42.0,
+// `my @f; BEGIN { @f = ("say") } use feature @f; say 1` prints 1.
+func TestLoaderComputedFeatureListIsGap(t *testing.T) {
+	for src, gap := range map[string]bool{
+		"use feature @f;":           true,
+		"no feature @f;":            true,
+		"use feature 'say', $x;":    true,
+		"use feature 'say';":        false,
+		"use feature qw(say isa);":  false,
+		"use feature ('say');":      false,
+		"no feature;":               false,
+		"no feature ();":            false,
+		"use feature 'say', 'isa';": false,
+	} {
+		res := Load([]byte(src))
+		if !gap {
+			noGaps(t, res)
+			continue
+		}
+		wantGap(t, res, "feature", "feature's list is computed")
+		if len(res.Unread) > 0 && res.Unread[0].Pos != len(src) {
+			t.Errorf("%q: gap %+v, want it at the statement's end", src, res.Unread[0])
+		}
+	}
 }
 
 // TestLoaderTagsWarningBits: warnings tags carry the categories as the call names them, FATAL included, which are what

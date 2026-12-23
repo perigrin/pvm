@@ -28,9 +28,10 @@ var chartScope = func(src []byte, inc load.INC) (forest.Scope, []string) {
 
 // rdScope is recursive descent's scope facts over root, src's tree, in forest.Scope's types, as RD's scope is: its
 // imports file-wide (rdImports) and its library operators from the end of the statement bringing each in
-// (rdOperators). It feeds only the oracle's chart-rdscope subject, the bar's comparison.
-func rdScope(tab *grammar.Tables, src []byte, root *parse.Node) forest.Scope {
-	return forest.Scope{Imports: rdImports(parse.Imports(root)), LibraryOperators: rdOperators(tab, src, root)}
+// (rdOperators). hints are the loader's feature hints: recursive descent reads each feature keyword by its shape, so its
+// scope holds none, and the chart would take a feature a module turns on as off. It feeds only the oracle's chart-rdscope subject, the bar's comparison.
+func rdScope(tab *grammar.Tables, src []byte, root *parse.Node, hints ...forest.Hint) forest.Scope {
+	return forest.Scope{Imports: rdImports(parse.Imports(root)), LibraryOperators: rdOperators(tab, src, root), Hints: hints}
 }
 
 // rdImports are parse.Imports' entries in forest.Import, file-wide: each at position 0, keyed by name as RD keys it

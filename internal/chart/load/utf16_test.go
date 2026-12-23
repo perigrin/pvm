@@ -206,18 +206,23 @@ func TestLoadUTF16ModuleRefusedByte(t *testing.T) {
 	}
 }
 
-// TestLoadUTF16RefusedFile: a file the chart refuses has its use statements read from its tokens as gaps (Result.Unread),
-// and for a UTF-16 file those are decoded and their positions the file's bytes, as the plain text's are in its own.
+// TestLoadUTF16RefusedFile: a file the chart refuses has its use statements before the refused byte read and those after
+// it as gaps (Result.Unread), and for a UTF-16 file each is decoded and its position the file's bytes, as the plain
+// text's is in its own.
 func TestLoadUTF16RefusedFile(t *testing.T) {
-	const plain = "use List::Util qw(max);\nmy $x = 1 +;\n"
-	want := Load([]byte(plain))
-	if len(want.Unread) != 1 || want.Unread[0].Module != "List::Util" {
-		t.Fatalf("the plain text's unread imports: %+v", want.Unread)
+	const plain = "use Decls;\nmy $x = 1 +;\nuse List::Util qw(max);\n"
+	dir := modules(t, map[string]string{"Decls.pm": "package Decls;\nuse Exporter 'import';\nour @EXPORT = qw(one);\nsub one ($$) { 1 }\n1;\n"})
+	want := Load([]byte(plain), dir)
+	if len(want.Unread) != 1 || want.Unread[0].Module != "List::Util" || len(want.Decls) != 1 || want.Decls[0].Name != "one" {
+		t.Fatalf("the plain text's imports: %+v, unread %+v", want.Decls, want.Unread)
 	}
 	for _, c := range forms {
-		got := Load(utf16Bytes(plain, c.big, c.bom))
+		got := Load(utf16Bytes(plain, c.big, c.bom), dir)
 		if len(got.Unread) != 1 || got.Unread[0].Module != "List::Util" || got.Unread[0].Pos != c.skip+2*want.Unread[0].Pos {
 			t.Errorf("%s: unread %+v, want List::Util at byte %d", c.name, got.Unread, c.skip+2*want.Unread[0].Pos)
+		}
+		if len(got.Decls) != 1 || got.Decls[0].Name != "one" || got.Decls[0].Pos != c.skip+2*want.Decls[0].Pos {
+			t.Errorf("%s: declared %+v, want one at byte %d", c.name, got.Decls, c.skip+2*want.Decls[0].Pos)
 		}
 	}
 }

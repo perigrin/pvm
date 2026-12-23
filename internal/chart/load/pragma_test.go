@@ -9,6 +9,7 @@ import "testing"
 // main::foo with an empty prototype, and T exports a sub named time. nd/M.pm uses strict and V.pm uses subs 99, each
 // exporting one sub with a prototype.
 var pragmaFiles = map[string]string{
+	"Dies.pm": "package Dies;\nsub import { die \"no thanks\\n\" }\n1;\n",
 	"T3.pm":   "package T3; package main; use subs qw(foo); 1;\n",
 	"T4.pm":   "package T4; package main; sub foo {} 1;\n",
 	"T9.pm":   "package T9; sub main::foo() {1} 1;\n",
@@ -65,9 +66,38 @@ func TestLoaderPragmaFollowsPerl(t *testing.T) {
 		// 4. use subs keeps the prototype a loaded module gave the sub
 		{name: "use subs after a module's main::foo()", src: "use T9; use subs qw(foo); foo 1;", inc: modulesOnly,
 			decl: "foo", mod: "subs", proto: "()"},
-		// 5. a file the chart refuses has its uses as gaps
-		{name: "use subs time", src: "use subs qw(time); time(1, 2);", inc: modulesOnly, gap: "subs"},
-		{name: "exported time", src: "use T; time(1,2);", inc: modulesOnly, gap: "T"},
+		// 5. a file the chart refuses has its uses before the refused byte read, and perl's error at one of them, and
+		// each later use as a gap; perl compiles the first two, and reports the last one's syntax error
+		{name: "use subs time", src: "use subs qw(time); time(1, 2);", inc: modulesOnly, decl: "time", mod: "subs"},
+		{name: "exported time", src: "use T; time(1,2);", inc: modulesOnly, decl: "time", mod: "T"},
+		{name: "missing before a syntax error", src: "use Missing; my $x = 1 +;", inc: known(perlLib),
+			err: "Can't locate Missing.pm in @INC (you may need to install the Missing module) (@INC entries checked: " + perlLib + ")"},
+		{name: "missing in a sub open at a syntax error", src: "sub f { use Missing; my $x = 1 +; }", inc: known(perlLib),
+			err: "Can't locate Missing.pm in @INC (you may need to install the Missing module) (@INC entries checked: " + perlLib + ")"},
+		{name: "missing in a BEGIN block before a syntax error", src: "BEGIN { require Missing; } my $x = 1 +;", inc: known(perlLib),
+			err: "Can't locate Missing.pm in @INC (you may need to install the Missing module) (@INC entries checked: " + perlLib + ")"},
+		{name: "strict version too high before a syntax error", src: "use strict 99; my $x = 1 +;", inc: pragmasKnown,
+			err: "strict version 99 required--this is only version 1.14"},
+		{name: "a missing base class before a syntax error", src: "use feature \"class\"; no warnings; class Foo :isa(Missing) { } my $x = 1 +;", inc: known(perlLib),
+			err: "Can't locate Missing.pm in @INC (you may need to install the Missing module) (@INC entries checked: " + perlLib + ")"},
+		{name: "a missing base class of a class open at a syntax error", src: "use feature \"class\"; no warnings; class Foo :isa(Missing) { my $x = 1 +; }", inc: known(perlLib),
+			err: "Can't locate Missing.pm in @INC (you may need to install the Missing module) (@INC entries checked: " + perlLib + ")"},
+		{name: "a missing base class in a file read twice", src: "use feature \"class\"; no warnings; use feature \"isa\"; class Foo :isa(Missing) { } BEGIN { require feature; feature->unimport(\"isa\") } isa(1);", inc: known(perlLib),
+			err: "Can't locate Missing.pm in @INC (you may need to install the Missing module) (@INC entries checked: " + perlLib + ")"},
+		{name: "missing before a for my the file dies in", src: "use Missing; for my $x 1 { }", inc: known(perlLib),
+			err: "Can't locate Missing.pm in @INC (you may need to install the Missing module) (@INC entries checked: " + perlLib + ")"},
+		{name: "missing before a foreach my the file dies in", src: "use Missing; foreach my $x foo { }", inc: known(perlLib),
+			err: "Can't locate Missing.pm in @INC (you may need to install the Missing module) (@INC entries checked: " + perlLib + ")"},
+		{name: "missing before a for my in a sub", src: "sub f { use Missing; for my ($x, $y) 1 { } }", inc: known(perlLib),
+			err: "Can't locate Missing.pm in @INC (you may need to install the Missing module) (@INC entries checked: " + perlLib + ")"},
+		{name: "missing before a format the file dies in", src: "use Missing; format STDOUT 1;", inc: known(perlLib),
+			err: "Can't locate Missing.pm in @INC (you may need to install the Missing module) (@INC entries checked: " + perlLib + ")"},
+		// perl reads what follows the attribute before it looks for the class
+		{name: "a base class at the syntax error", src: "use feature \"class\"; no warnings; class Foo :isa(Missing) +;", inc: known(perlLib), gap: "class"},
+		{name: "a base class after a syntax error", src: "use feature \"class\"; no warnings; my $x = 1 +; class Foo :isa(Missing) { }", inc: known(perlLib), gap: "class"},
+		{name: "missing after a syntax error", src: "my $x = 1 +; use Missing;", inc: known(perlLib), gap: "Missing"},
+		// perl dies in the import, which the loader does not run
+		{name: "an import that dies before a syntax error", src: "use Dies; my $x = 1 +;", inc: modulesOnly, gap: "Dies"},
 	}
 	for _, row := range rows {
 		res := LoadINC([]byte(row.src), row.inc)
