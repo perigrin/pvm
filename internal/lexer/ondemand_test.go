@@ -56,15 +56,17 @@ func TestOnDemandRunIsOneEdge(t *testing.T) {
 	src := []byte("$a = 1; foo $x; $b = 2; $c = 3;")
 	g := NewCursor(src, StartState()).OnDemand()
 	var plain []string
+	toks := 0
 	for n := 0; len(g.Nodes[n].Out) > 0; {
 		e := g.Edges[g.Nodes[n].Out[0]]
 		plain = append(plain, string(src[e.Toks[0].Start:e.Toks[len(e.Toks)-1].End]))
+		toks += len(e.Toks)
 		n = e.To
 	}
 	if want := []string{"$a = 1; ", "foo", " ", "$x", "; $b = 2; $c = 3;"}; !slices.Equal(plain, want) {
 		t.Errorf("the plain path's edges are %q, want %q", plain, want)
 	}
-	if got := g.Nodes[len(g.Nodes)-1].TokIndex; got != len(g.Plain) {
-		t.Errorf("the last node stands after %d plain tokens, want all %d", got, len(g.Plain))
+	if toks != len(g.Plain) {
+		t.Errorf("the plain path's edges hold %d tokens, want all %d", toks, len(g.Plain))
 	}
 }

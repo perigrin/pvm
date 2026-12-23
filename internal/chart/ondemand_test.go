@@ -165,7 +165,7 @@ func pointsDiff(src []byte, want, got []lexer.Point) string {
 func plainCheck(src []byte) (string, bool) {
 	toks, plain := lexer.NewCursor(src, lexer.StartState()).PlainUnlessCandidate()
 	g := lexer.NewCursor(src, lexer.StartState()).OnDemand()
-	reads := slices.ContainsFunc(g.Nodes, func(n lexer.LatticeNode) bool { return n.Plain && len(n.Out) > 1 })
+	reads := slices.ContainsFunc(g.Places(), func(s lexer.Step) bool { return g.Nodes[s.Node].Plain && len(g.Readings(s.Node)) > 0 })
 	switch {
 	case plain == reads:
 		return fmt.Sprintf("plain %v, but the on-demand lex asks readings %v", plain, reads), plain

@@ -52,19 +52,23 @@ func Chart(src []byte, decoded bool, tt *grammar.TokenTable, opt Options) (*Latt
 		return linearChart(Map(src, shifted(toks, bom), tt)) // plain mode: no word a declaration could read otherwise
 	}
 	g := onDemand(lexer.NewCursor(src[bom:], start))
-	var forks []int
-	for _, n := range g.Nodes {
-		for _, e := range n.Out[min(1, len(n.Out)):] {
-			if g.Diverges(e) {
-				forks = append(forks, e)
+	var forks []fork
+	places := g.Places()
+	for i, p := range places {
+		for _, e := range g.Readings(p.Node) {
+			if g.Diverges(p.Place, e) {
+				forks = append(forks, fork{i, e})
 			}
 		}
 	}
 	if len(forks) == 0 {
 		return linearChart(Map(src, shifted(g.Plain, bom), tt))
 	}
-	return branchedChart(src, bom, tt, g, forks)
+	return branchedChart(src, bom, tt, g, places, forks)
 }
+
+// fork is an edge from a place, by the place's index.
+type fork struct{ place, edge int }
 
 // onDemand is the on-demand lex Chart runs on a file with a candidate word; a variable so a test can see it is not run.
 var onDemand = (*lexer.Cursor).OnDemand
@@ -85,41 +89,41 @@ func shifted(ts []lexer.Token, n int) []lexer.Token {
 
 // branchedChart is the chart of g, src's lattice lexed on demand bom bytes into src, whose readings forks lex otherwise
 // than their nodes' own steps (Chart).
-func branchedChart(src []byte, bom int, tt *grammar.TokenTable, g *lexer.Lattice, forks []int) (*Lattice[None], []lexer.Token, []Path) {
-	own := func(n int) (es []int) {
-		for ; len(g.Nodes[n].Out) > 0; n = g.Edges[g.Nodes[n].Out[0]].To {
-			es = append(es, g.Nodes[n].Out[0])
+func branchedChart(src []byte, bom int, tt *grammar.TokenTable, g *lexer.Lattice, places []lexer.Step, forks []fork) (*Lattice[None], []lexer.Token, []Path) {
+	num := make(map[lexer.Place]int, len(places)) // a place's index
+	for i, p := range places {
+		num[p.Place] = i
+	}
+	own := func(i int) (es []fork) {
+		for p := places[i].Place; len(g.Nodes[p.Node].Out) > 0; {
+			e := g.Own(p)
+			es = append(es, fork{num[p], e})
+			p = g.Follow(p, e)
 		}
 		return es
 	}
 	plain := own(0)
-	step := map[int]int{} // a plain node's step's index in plain
-	for k, e := range plain {
-		step[g.Edges[e].From] = k
+	step := map[int]int{} // a plain place's step's index in plain
+	for k, f := range plain {
+		step[f.place] = k
 	}
-	parent := map[int]int{} // a node off the plain path's first edge in, in creation order
-	for e := len(g.Edges) - 1; e >= 0; e-- {
-		if to := g.Edges[e].To; !g.Nodes[to].Plain {
-			parent[to] = e
+	// route is the edges to place i: the plain lex to a plain place, else the route to the one it was first met from,
+	// then the edge from there.
+	var route func(i int) []fork
+	route = func(i int) []fork {
+		if k, ok := step[i]; ok {
+			return slices.Clone(plain[:k])
 		}
+		return append(route(places[i].From), fork{places[i].From, places[i].Edge})
 	}
-	// route is the edges from node 0 to n: the plain lex to a plain node, else the route to its first edge in, then it.
-	var route func(n int) []int
-	route = func(n int) []int {
-		if g.Nodes[n].Plain {
-			return slices.Clone(plain[:step[n]])
-		}
-		e := parent[n]
-		return append(route(g.Edges[e].From), e)
-	}
-	walks := [][]int{plain}
-	for _, e := range forks {
-		walks = append(walks, append(append(route(g.Edges[e].From), e), own(g.Edges[e].To)...))
+	walks := [][]fork{plain}
+	for _, f := range forks {
+		walks = append(walks, append(append(route(f.place), f), own(num[g.Follow(places[f.place].Place, f.edge)])...))
 	}
 
 	var raw []lexer.Token
-	base := map[int]int{} // a lattice edge's first token's index in raw
-	// A node's key is the lattice node after its token's step, or len(g.Nodes) and its token's index in raw where
+	base := map[fork]int{} // an edge's first token's index in raw, by the place it is taken from
+	// A node's key is the place after its token's step, or len(places) and its token's index in raw where
 	// another significant token follows in the step, or final after a path's last token; and its offset, which is
 	// that token's end. The last node's offset is the furthest a path's last token ends.
 	const final = -1
@@ -147,7 +151,7 @@ func branchedChart(src []byte, bom int, tt *grammar.TokenTable, g *lexer.Lattice
 		var toks []lexer.Token
 		var index, key []int // each token's index in raw, and the key of the node after it
 		for _, e := range walk {
-			ts := g.Edges[e].Toks
+			ts := g.Edges[e.edge].Toks
 			b, ok := base[e]
 			if !ok {
 				b = len(raw)
@@ -160,9 +164,9 @@ func branchedChart(src []byte, bom int, tt *grammar.TokenTable, g *lexer.Lattice
 			}
 			for j := range ts {
 				toks, index = append(toks, raw[b+j]), append(index, b+j)
-				key = append(key, len(g.Nodes)+b+j)
+				key = append(key, len(places)+b+j)
 				if j == last {
-					key[len(key)-1] = g.Edges[e].To
+					key[len(key)-1] = num[g.Follow(places[e.place].Place, e.edge)]
 				}
 			}
 		}
@@ -216,7 +220,14 @@ type Choices struct {
 	tt       *grammar.TokenTable
 	g        *lexer.Lattice // nil for a file lexed in plain mode
 	plain    []lexer.Token  // plain mode's tokens, where g is nil
-	diverges map[int]bool   // g.Diverges, by edge
+	diverges map[openEdge]bool
+	points   map[int]lexer.Place // the places of the points on the path last taken, by node
+}
+
+// openEdge is a reading's edge from a place.
+type openEdge struct {
+	from lexer.Place
+	edge int
 }
 
 // Point is a branch point on a path: the lattice node where the word's readings part, the byte the word starts at,
@@ -233,7 +244,7 @@ func LexChoices(src []byte, decoded bool, tt *grammar.TokenTable) *Choices {
 	if decoded {
 		start, bom = lexer.StartStateUTF8(), 0
 	}
-	c := &Choices{src: src, bom: bom, tt: tt, diverges: map[int]bool{}}
+	c := &Choices{src: src, bom: bom, tt: tt, diverges: map[openEdge]bool{}, points: map[int]lexer.Place{}}
 	if toks, plain := lexer.NewCursor(src[bom:], start).PlainUnlessCandidate(); plain {
 		c.plain = toks
 		return c
@@ -252,13 +263,14 @@ func (c *Choices) Path(dec map[int]lexer.Reading) (Path, []Point) {
 	}
 	toks := make([]lexer.Token, 0, len(c.g.Plain))
 	var pts []Point
-	for n := 0; len(c.g.Nodes[n].Out) > 0; {
-		e := c.edge(n, dec[n])
-		if rs := c.readings(n); len(rs) > 0 {
-			pts = append(pts, Point{Node: n, Byte: c.g.Nodes[n].Pos + c.bom, Readings: rs})
+	for p := c.g.Start(); len(c.g.Nodes[p.Node].Out) > 0; {
+		e := c.edge(p, dec[p.Node])
+		if rs := c.readings(p); len(rs) > 0 {
+			c.points[p.Node] = p
+			pts = append(pts, Point{Node: p.Node, Byte: c.g.Nodes[p.Node].Pos + c.bom, Readings: rs})
 		}
 		toks = append(toks, c.g.Edges[e].Toks...)
-		n = c.g.Edges[e].To
+		p = c.g.Follow(p, e)
 	}
 	if c.bom != 0 {
 		toks = shifted(toks, c.bom)
@@ -266,39 +278,40 @@ func (c *Choices) Path(dec map[int]lexer.Reading) (Path, []Point) {
 	return linearPath(Map(c.src, toks, c.tt)), pts
 }
 
-// Changes reports whether deciding r at point n takes another edge from n than its own step.
+// Changes reports whether deciding r at point n, on the path last taken, takes another edge from n than its own step.
 func (c *Choices) Changes(n int, r lexer.Reading) bool {
-	return c.edge(n, r) != c.g.Nodes[n].Out[0]
+	p := c.points[n]
+	return c.edge(p, r) != c.g.Own(p)
 }
 
-// edge is the edge Path takes from node n where r is decided there: r's, where it lexes otherwise than n's own step,
-// else n's own step.
-func (c *Choices) edge(n int, r lexer.Reading) int {
-	out := c.g.Nodes[n].Out
-	for _, e := range out[1:] {
-		if c.g.Edges[e].Reading == r && c.diverge(e) {
+// edge is the edge Path takes from p where r is decided there: r's, where it lexes otherwise than p's own step, else
+// p's own step.
+func (c *Choices) edge(p lexer.Place, r lexer.Reading) int {
+	for _, e := range c.g.Readings(p.Node) {
+		if c.g.Edges[e].Reading == r && c.diverge(p, e) {
 			return e
 		}
 	}
-	return out[0]
+	return c.g.Own(p)
 }
 
-// readings are the readings of the word at node n that lex otherwise than its own step.
-func (c *Choices) readings(n int) []lexer.Reading {
+// readings are the readings of the word at p that lex otherwise than its own step.
+func (c *Choices) readings(p lexer.Place) []lexer.Reading {
 	var rs []lexer.Reading
-	for _, e := range c.g.Nodes[n].Out[1:] {
-		if c.diverge(e) {
+	for _, e := range c.g.Readings(p.Node) {
+		if c.diverge(p, e) {
 			rs = append(rs, c.g.Edges[e].Reading)
 		}
 	}
 	return rs
 }
 
-func (c *Choices) diverge(e int) bool {
-	d, ok := c.diverges[e]
+func (c *Choices) diverge(p lexer.Place, e int) bool {
+	k := openEdge{p, e}
+	d, ok := c.diverges[k]
 	if !ok {
-		d = c.g.Diverges(e)
-		c.diverges[e] = d
+		d = c.g.Diverges(p, e)
+		c.diverges[k] = d
 	}
 	return d
 }
