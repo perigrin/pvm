@@ -12,7 +12,8 @@ import (
 )
 
 // Lattice is Cursor.OnDemand's token lattice. A node is a step boundary and the lexer state there; an edge is one
-// step's tokens. Every node is lexed once in its own state, and a node where a word is read by its declaration also
+// step's tokens, or, on the plain path while it is the only path, those of every step up to the next word that may be
+// a candidate. Every node is lexed once in its own state, and a node where a word is read by its declaration also
 // once in each other reading's state: on the plain path as Branch reads the words of the plain lex, and off it the
 // same way within a reading. Edges run forward and every path from node 0 ends at the end of input.
 type Lattice struct {
@@ -35,7 +36,8 @@ type LatticeNode struct {
 	l   *lexer // the state awaiting its step
 }
 
-// LatticeEdge is one step from node From to node To: the word read as Reading, ReadDefault for the node's own step.
+// LatticeEdge is the step or steps (Lattice) from node From to node To: the word read as Reading, ReadDefault for the
+// node's own step.
 type LatticeEdge struct {
 	From, To int
 	Reading  Reading
@@ -104,6 +106,10 @@ func (c *Cursor) OnDemand() *Lattice {
 			}
 			k := len(l.toks)
 			l.step(scanOne)
+			// With no other path awaiting a step none can merge with this one, so it needs no node until a word may fork it.
+			for pre == nil && n.Plain && len(kept) == 1 && h.Len() == 0 && l.pos < len(l.src) && !l.mayBeCandidate() {
+				l.step(scanOne)
+			}
 			toks := l.toks[k:len(l.toks):len(l.toks)]
 			edge(id, add(LatticeNode{Pos: l.pos, Plain: n.Plain, TokIndex: len(l.toks), l: l}), ReadDefault, toks)
 			if pre == nil || !(&Cursor{*pre}).Candidate(toks[0]) {
