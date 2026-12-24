@@ -1529,13 +1529,18 @@ type compiler struct {
 	b  *File
 	f  *file
 	st *statements
-	// done is the byte every statement resolved ends at or before; uses and begins are those still to resolve
+	// done is the byte every statement resolved ends at or before; todo is those still to resolve, in the order they end
 	done    int
-	uses    []use
-	begins  []beginBlock
+	todo    []pending
 	skipped []skippedAt
 	// decisions are the fix-up's, in byte order
 	decisions []forest.Decision
+}
+
+// pending is a use statement or a BEGIN block still to resolve: the byte it ends at, and what resolves it.
+type pending struct {
+	end     int
+	resolve func()
 }
 
 // skippedAt is a skipped BEGIN block of the file Load reads, with the byte it starts at, by which Skipped is ordered.
@@ -1610,10 +1615,16 @@ func (c *compiler) take(b *File) {
 	}
 	c.st = b.statements(c.f, c.module != "")
 	c.sc.st = c.st
-	later := func(end int) bool { return end > c.done }
-	c.uses = slices.DeleteFunc(slices.Clone(c.f.uses), func(u use) bool { return !later(u.end) })
-	c.begins = slices.SortedStableFunc(slices.Values(slices.DeleteFunc(slices.Clone(c.st.begins), func(b beginBlock) bool { return !later(b.end) })),
-		func(a, b beginBlock) int { return a.end - b.end })
+	// perl runs each as it reaches its end, so one in another's arguments or block before it: one order for them all
+	c.todo = nil
+	for _, blk := range c.st.begins {
+		c.todo = append(c.todo, pending{blk.end, func() { c.begin(blk) }})
+	}
+	for _, u := range c.f.uses {
+		c.todo = append(c.todo, pending{u.end, func() { c.use(u) }})
+	}
+	c.todo = slices.DeleteFunc(c.todo, func(p pending) bool { return p.end <= c.done })
+	slices.SortStableFunc(c.todo, func(a, b pending) int { return a.end - b.end })
 }
 
 // resolve resolves every statement still to resolve that ends at or before limit, in the order they end, and stops
@@ -1621,24 +1632,14 @@ func (c *compiler) take(b *File) {
 // once a statement.
 func (c *compiler) resolve(limit int) {
 	for c.s.res.Error == nil {
-		u := len(c.uses) > 0 && (len(c.begins) == 0 || c.uses[0].end < c.begins[0].end)
-		switch {
-		case u && c.uses[0].end <= limit:
-			x, n := c.uses[0], len(featureHints(c.sc.hints))
-			c.uses, c.done = c.uses[1:], max(c.done, x.end)
-			c.use(x)
-			if c.remap(n) {
-				return
-			}
-		case !u && len(c.begins) > 0 && c.begins[0].end <= limit:
-			x, n := c.begins[0], len(featureHints(c.sc.hints))
-			c.begins, c.done = c.begins[1:], max(c.done, x.end)
-			c.begin(x)
-			if c.remap(n) {
-				return
-			}
-		default:
+		if len(c.todo) == 0 || c.todo[0].end > limit {
 			c.done = max(c.done, limit)
+			return
+		}
+		x, n := c.todo[0], len(featureHints(c.sc.hints))
+		c.todo, c.done = c.todo[1:], x.end
+		x.resolve()
+		if c.remap(n) {
 			return
 		}
 	}

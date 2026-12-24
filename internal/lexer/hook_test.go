@@ -67,6 +67,20 @@ func TestFeatureHook(t *testing.T) {
 		{"if (1) { ($x, [do { use M;" + p + " }]);" + p + " }" + p, "use M;", "", "SPP", nil},
 		{"my %h = (use => 1); 1; use M;" + p, "use M;", "", "S", nil},
 		{"$x{use}; use M;" + p, "use M;", "", "S", nil},
+		// a statement ends at the ; of the depth it began at, whatever its arguments hold
+		{"use M { a => 1 };" + p, "use M { a => 1 };", "", "S", []string{"}", "use M { a => 1 };", "}"}},
+		{"use M { a => { b => 1 } }, sub { 1; 2; };" + p, "2; };", "", "S",
+			[]string{"}", "}", "}", "use M { a => { b => 1 } }, sub { 1; 2; };", "}"}},
+		{"use N do { use M { a => 1 }; 1; };" + p, "use M { a => 1 };", "", "P",
+			[]string{"}", "use M { a => 1 };", "}", "use N do { use M { a => 1 }; 1; };", "}"}},
+		{"use M (qw{;}, [1, {}]);" + p, "{}]);", "", "S", []string{"}", "use M (qw{;}, [1, {}]);", "}"}},
+		{"{ use N { a => 1 } } 1; use M;" + p, "use M;", "", "S", []string{"}", "}", "use M;", "}"}},
+		// a word spelled so begins nothing
+		{"use M no => 1, use => { no => {}, use => 2 }, X->use, X->no(1), \\&no;" + p, "\\&no;", "", "S",
+			[]string{"}", "}", "use M no => 1, use => { no => {}, use => 2 }, X->use, X->no(1), \\&no;", "}"}},
+		{"use M $h{use}, $h{ no }, do { no N; 1 };" + p, "1 };", "", "S",
+			[]string{"}", "}", "no N;", "}", "use M $h{use}, $h{ no }, do { no N; 1 };", "}"}},
+		{"sub no { 1 } use M { a => 1 };" + p, "use M { a => 1 };", "", "S", []string{"}", "}", "use M { a => 1 };", "}"}},
 		{"BEGIN { 1 }" + p, "BEGIN { 1 }", "", "S", nil},
 	} {
 		h := &told{at: map[int]Features{}, src: c.src}

@@ -17,12 +17,12 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		w.children(n, r)
 		return types.Unknown
 	case rBlock:
-		// A package statement in the block is in force to its end.
-		pkg := w.pkg
+		// A package statement in the block, and the strict pragma a use in it sets, are in force to its end.
+		pkg, strict := w.pkg, w.strict
 		w.st.EnterScope("block")
 		w.children(n, r)
 		w.st.ExitScope()
-		w.pkg = pkg
+		w.pkg, w.strict = pkg, strict
 	case rIf:
 		w.st.EnterScope("if")
 		cond, then, els := n.Child(r, 3), n.Child(r, 5), n.Child(r, 6)
