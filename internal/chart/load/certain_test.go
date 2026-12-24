@@ -15,6 +15,8 @@ import (
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/forest"
+	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/recognize"
 )
 
 // certainReference is certain by its definition alone: every node's set made, in a map by node.
@@ -130,4 +132,63 @@ func TestCertainMatchesReference(t *testing.T) {
 		t.Fatalf("%d forests with several readings, %d spans held: the check compared nothing", several.Load(), held.Load())
 	}
 	t.Logf("%d sources, %d forests, %d with several readings, %d questions, %d spans", len(sources), forests.Load(), several.Load(), asked.Load(), held.Load())
+}
+
+// selfDeriving are the symbols of tab that derive themselves alone, by rules whose other symbols can all be empty. A
+// forest under such a symbol may hold a node inside itself, which certain does not read.
+func selfDeriving(tab *grammar.Tables) []string {
+	empty := map[int]bool{}
+	allEmpty := func(rhs []int) bool { return !slices.ContainsFunc(rhs, func(s int) bool { return !empty[s] }) }
+	for n := -1; n != len(empty); {
+		n = len(empty)
+		for _, r := range tab.Rules {
+			if allEmpty(r.RHS) {
+				empty[r.LHS] = true
+			}
+		}
+	}
+	alone := map[int][]int{}
+	for _, r := range tab.Rules {
+		for i, s := range r.RHS {
+			if allEmpty(r.RHS[:i]) && allEmpty(r.RHS[i+1:]) {
+				alone[r.LHS] = append(alone[r.LHS], s)
+			}
+		}
+	}
+	var out []string
+	for sym := range tab.Symbols {
+		seen := map[int]bool{}
+		for work := slices.Clone(alone[sym]); len(work) > 0; {
+			s := work[len(work)-1]
+			work = work[:len(work)-1]
+			if !seen[s] {
+				seen[s] = true
+				work = append(work, alone[s]...)
+			}
+		}
+		if seen[sym] {
+			out = append(out, tab.Symbols[sym].Name)
+		}
+	}
+	return out
+}
+
+// TestCertainGrammarHasNoCycle: no symbol of the grammar derives itself, so no forest holds a node inside itself, as
+// certain relies on. A grammar where two do, through a symbol that can be empty, is caught.
+func TestCertainGrammarHasNoCycle(t *testing.T) {
+	tab, err := recognize.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := selfDeriving(tab); len(got) > 0 {
+		t.Errorf("%v derive themselves: certain may answer wrongly on a forest with a cycle", got)
+	}
+	// a ::= b none | 'x'; b ::= a; none ::=
+	cyclic := &grammar.Tables{
+		Symbols: []grammar.TableSymbol{{Name: "a"}, {Name: "b"}, {Name: "none"}, {Name: "x"}},
+		Rules:   []grammar.BNFRule{{LHS: 0, RHS: []int{1, 2}}, {LHS: 0, RHS: []int{3}}, {LHS: 1, RHS: []int{0}}, {LHS: 2}},
+	}
+	if got := selfDeriving(cyclic); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("a cyclic grammar: %v derive themselves, want a and b", got)
+	}
 }

@@ -2103,7 +2103,7 @@ func span(fo *forest.Forest, n int32) int64 {
 // its own span where kept, with the intersection over its alternatives of the union of its children's sets. Unlike
 // mandatory, it holds a statement every reading has though readings divide the statements before it differently. Down
 // from the root through nodes of one alternative every reading holds each node, so sets are made only under a node of
-// several.
+// several. It relies on the forest having no cycles, which holds because no symbol in the grammar derives itself.
 func certain(fo *forest.Forest, root int32, keep func(int32) bool) map[int64]bool {
 	h := heldPool.Get().(*held)
 	defer h.free()
