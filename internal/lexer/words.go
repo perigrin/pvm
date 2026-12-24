@@ -101,8 +101,8 @@ func (w *Words) Pos(n int) int { return w.nodes[n].pre.pos }
 func (w *Words) Size() (nodes, toks int) { return w.met, w.lexed + len(w.start.toks) }
 
 // Keep lets go of all but one path: the nodes that are not in path, and the edges of those that are but for the reading
-// path gives. A node let go is no node to ask for any more. An edge let go is lexed again if it is asked for, to new
-// nodes, and what Diverges has said of a node stays said.
+// path gives. A node let go is no node to ask for any more. An edge let go is lexed again if it is asked for, to a
+// kept node where it meets one, and what Diverges has said of a node stays said.
 func (w *Words) Keep(path map[int]Reading) {
 	nodes := make(map[int]*wordNode, len(path))
 	clear(w.at)

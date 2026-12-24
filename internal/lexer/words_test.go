@@ -130,3 +130,37 @@ func TestWordsKeepOnePath(t *testing.T) {
 		t.Errorf("%d nodes were let go, want 200 or more: the check checked little", len(gone))
 	}
 }
+
+// TestWordsKeepLexesNoMoreThanItMust: the tokens of the path Keep leaves are not lexed again, and a reading beside it is
+// lexed only up to the first word it meets that path at in one state. Neither changes a result, only what it costs.
+func TestWordsKeepLexesNoMoreThanItMust(t *testing.T) {
+	w := NewCursor([]byte("foo / 2; #/;\nbar 1; baz 2; bar 3; baz 4;"), StartState()).Words()
+	walk := func(first Reading) (path []int) {
+		n, _ := w.Start()
+		for r := first; n != End; r = ReadDefault {
+			path = append(path, n)
+			n, _ = w.Edge(n, r)
+		}
+		return path
+	}
+	kept, on := walk(ReadDefault), map[int]Reading{}
+	for _, n := range kept {
+		on[n] = ReadDefault
+	}
+	w.Keep(on)
+	nodes, toks := w.Size()
+	if walk(ReadDefault); len(kept) != 5 {
+		t.Fatalf("the path has %d nodes, want 5", len(kept))
+	}
+	if n, k := w.Size(); n != nodes || k != toks {
+		t.Errorf("the kept path is lexed again: %d nodes and %d tokens, %d and %d before", n, k, nodes, toks)
+	}
+	if !w.Diverges(kept[0], ReadOperator) && !w.Diverges(kept[0], ReadList) {
+		t.Fatal("no reading of the first word lexes otherwise")
+	}
+	for _, r := range []Reading{ReadOperator, ReadList} {
+		if got := walk(r); got[len(got)-1] != kept[len(kept)-1] {
+			t.Errorf("reading %d goes by nodes %v, and never back to the kept path's, %v", r, got, kept)
+		}
+	}
+}

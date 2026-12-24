@@ -280,7 +280,7 @@ func (c *Choices) Path(dec map[int]lexer.Reading, hints ...Hint) (Path, []Point)
 		n, ts = c.words.Edge(n, r)
 		toks = append(toks, ts...)
 	}
-	if len(dec) > 0 { // the plain path comes first, and leaves nothing behind
+	if len(dec) > 0 { // the plain path's side readings are held until a decision, no more than one walk's
 		c.words.Keep(on)
 	}
 	if c.bom != 0 {

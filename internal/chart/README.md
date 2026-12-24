@@ -169,7 +169,8 @@ re-parse takes most of the time.
 What it holds does not grow with the decisions. Once a path is walked under
 one, the nodes and readings beside it are let go (`Words.Keep`), and
 `TestAbandonedPathsAreFreed` holds what is left to twice what one walk down
-the decided path holds. A path that comes back to text let go lexes it again.
+the decided path holds. A path that comes back to text let go lexes it again,
+and no more than that (`TestWordsKeepLexesNoMoreThanItMust`).
 A node's number stays its own: one that was let go panics if it is used.
 
 Known limits, timed on the whole of `forest.Parse` unless said otherwise:
@@ -179,12 +180,18 @@ Known limits, timed on the whole of `forest.Parse` unless said otherwise:
 - the size of the file counts as much as the number of subs: a 100 KB file
   of 14-line subs, each dividing once by an imported constant, takes 15 s
   in the fix-up, and one of 8-line subs 33 s, both in about 100 MB of heap;
+- straight-line code, where a new path soon meets an old one, is lexed again
+  too, since the old one was let go, so the tokens lexed are a square of the
+  decisions there as well: 400 lines of
+  `is($x * WIDTH / 2, 10, 'half the width');` take 2.5 s in the fix-up, where
+  keeping every path took 1.8 s;
 - where a word's readings lex alike up to the `}` that closes its block, as
   in `node { name => 'n', child => ` or `new Foo { child => ` nested, telling
   that takes both readings to that `}` from every level, so one walk is a
   square of the depth. `new Foo` changes no path; the hash config changes one
   a level, which makes a cube: 6 ms at 10 levels, 0.2 s at 40, and 1.2 s and
-  130 MB at 80, most of it in the lexer. It is not only hash configs:
+  130 MB at 80, most of it in the lexer. The memory is one walk's, a square
+  of the depth: 408 MB of heap at 160. It is not only hash configs:
   `foo { a => ` nested, `foo` imported with the prototype `&@`, is a cube
   too, 1.0 s in the fix-up at 80;
 - `foo <<A, foo <<A, ...` chained on one line takes 0.4 s at 40 heredocs and
