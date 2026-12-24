@@ -193,8 +193,9 @@ func (s *session) readSource(module string, src []byte, pos []int32) (*Facts, st
 		facts.Dynamic = true
 		s.unknown(module + "'s top level writes what the loader does not read: " + st.topSkip[0])
 	}
-	tagImport(st, module, facts)
-	tagTop(st, module, facts)
+	sure := st.sure()
+	tagImport(st, module, sure, facts)
+	tagTop(st, module, sure, facts)
 	top := s.topLevel(facts, st, s.read[module], module)
 	if facts.uncertain == "" {
 		s.definitions(facts, st, sc, top)

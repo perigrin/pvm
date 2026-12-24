@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
@@ -2100,44 +2101,102 @@ func span(fo *forest.Forest, n int32) int64 {
 
 // certain is the spans of the nodes keep marks that are in every reading of the forest under root: a node's set is
 // its own span where kept, with the intersection over its alternatives of the union of its children's sets. Unlike
-// mandatory, it holds a statement every reading has though readings divide the statements before it differently.
+// mandatory, it holds a statement every reading has though readings divide the statements before it differently. Down
+// from the root through nodes of one alternative every reading holds each node, so sets are made only under a node of
+// several. It relies on the forest having no cycles, which holds because no symbol in the grammar derives itself.
 func certain(fo *forest.Forest, root int32, keep func(int32) bool) map[int64]bool {
-	memo := map[int32][]int64{}
-	done := map[int32]bool{}
-	var sets func(n int32) []int64
-	sets = func(n int32) []int64 {
-		if done[n] {
-			return memo[n]
-		}
-		done[n] = true
-		var out []int64
-		first := true
-		for x := fo.Nodes[n].Alt; x != 0; x = fo.Alts[x].Next {
-			var u []int64
-			for _, k := range [2]int32{fo.Alts[x].Left, fo.Alts[x].Right} {
-				if k != 0 {
-					u = append(u, sets(k)...)
-				}
-			}
-			slices.Sort(u)
-			u = slices.Compact(u)
-			if first {
-				out, first = u, false
-				continue
-			}
-			out = slices.DeleteFunc(out, func(v int64) bool { _, ok := slices.BinarySearch(u, v); return !ok })
-		}
-		if keep(n) {
-			if i, ok := slices.BinarySearch(out, span(fo, n)); !ok {
-				out = slices.Insert(slices.Clone(out), i, span(fo, n))
-			}
-		}
-		memo[n] = out
-		return out
+	h := heldPool.Get().(*held)
+	defer h.free()
+	if n := len(fo.Nodes); len(h.sets) < n {
+		h.sets, h.seen = make([][]int64, n), make([]uint8, n)
 	}
 	got := map[int64]bool{}
-	for _, v := range sets(root) {
-		got[v] = true
+	for work := []int32{root}; len(work) > 0; {
+		n := work[len(work)-1]
+		work = work[:len(work)-1]
+		if n == 0 || !h.first(n, heldWalked) {
+			continue
+		}
+		x := fo.Nodes[n].Alt
+		if x != 0 && fo.Alts[x].Next != 0 {
+			for _, v := range h.under(fo, n, keep) {
+				got[v] = true
+			}
+			continue
+		}
+		if keep(n) {
+			got[span(fo, n)] = true
+		}
+		if x != 0 {
+			work = append(work, fo.Alts[x].Left, fo.Alts[x].Right)
+		}
 	}
 	return got
+}
+
+// held is certain's working state by node, kept from call to call so that asking about one BEGIN block of a file does
+// not cost the file's size: the sets made, what has been seen of each node, and the nodes to clear.
+type held struct {
+	sets    [][]int64
+	seen    []uint8
+	touched []int32
+}
+
+var heldPool = sync.Pool{New: func() any { return new(held) }}
+
+const (
+	heldWalked = 1 << iota // certain has walked it
+	heldSet                // its set is made
+)
+
+// first is whether node n is not yet seen as mark, and marks it.
+func (h *held) first(n int32, mark uint8) bool {
+	if h.seen[n]&mark != 0 {
+		return false
+	}
+	if h.seen[n] == 0 {
+		h.touched = append(h.touched, n)
+	}
+	h.seen[n] |= mark
+	return true
+}
+
+// free clears h and gives it back to the pool.
+func (h *held) free() {
+	for _, n := range h.touched {
+		h.sets[n], h.seen[n] = nil, 0
+	}
+	h.touched = h.touched[:0]
+	heldPool.Put(h)
+}
+
+// under is node n's set, as certain defines it, sorted. Nodes share a set, so none is written once made.
+func (h *held) under(fo *forest.Forest, n int32, keep func(int32) bool) []int64 {
+	if n == 0 || !h.first(n, heldSet) {
+		return h.sets[n]
+	}
+	var out []int64
+	for x := fo.Nodes[n].Alt; x != 0; x = fo.Alts[x].Next {
+		u, r := h.under(fo, fo.Alts[x].Left, keep), h.under(fo, fo.Alts[x].Right, keep)
+		switch {
+		case len(u) == 0:
+			u = r
+		case len(r) > 0:
+			u = slices.Concat(u, r)
+			slices.Sort(u)
+			u = slices.Compact(u)
+		}
+		if x == fo.Nodes[n].Alt {
+			out = u
+			continue
+		}
+		out = slices.DeleteFunc(slices.Clone(out), func(v int64) bool { _, ok := slices.BinarySearch(u, v); return !ok })
+	}
+	if keep(n) {
+		if i, ok := slices.BinarySearch(out, span(fo, n)); !ok {
+			out = slices.Insert(slices.Clone(out), i, span(fo, n))
+		}
+	}
+	h.sets[n] = out
+	return out
 }
