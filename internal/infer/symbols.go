@@ -60,6 +60,8 @@ type Symbol struct {
 	body  bool
 	// our is the qualified name of the package's sub an `our sub` names, "" for any other symbol.
 	our string
+	// was is the declaration of the same lexical sub this one completes, which holds until its body ends.
+	was *Symbol
 
 	// PossibleUndef carries a declared call's own possible-undef mark
 	// (markPossibleUndef, calls.go) onto the variable its result was

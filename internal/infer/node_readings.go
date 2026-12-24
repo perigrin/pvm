@@ -289,7 +289,7 @@ func (w *nodeWalk[N]) declaredSub(name string, pos int) (d declared, ok bool) {
 	name = colons(name)
 	q := qualify(name, w.pkg)
 	var all []declared
-	if sym, found := w.st.Lookup("&" + name); found && int(sym.EndByte) <= pos {
+	if sym, found := w.lexicalSub(name, pos); found {
 		if sym.our == "" {
 			return declared{proto: sym.proto, name: name, pos: int(sym.EndByte), lexical: true}, true
 		}

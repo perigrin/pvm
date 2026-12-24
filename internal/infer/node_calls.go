@@ -329,12 +329,11 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 	sp := n.Span()
 	sym := Symbol{Name: "&" + name, Type: types.Code, Kind: SymSubroutine, StartByte: uint32(sp.Start), EndByte: uint32(sp.End),
 		decl: n.ID(), proto: proto, body: hasBody}
-	q, scope := qualify(name, w.pkg), w.st.current
+	q, scope, key := qualify(name, w.pkg), w.st.current, sym.Name
 	switch {
 	case our:
 		// `our sub f` is the package's f, by a lexical name too.
 		lexical, sym.our = false, q
-		w.st.Define(sym)
 	case !lexical && !method:
 		// `sub f` in the scope of a lexical f is that one, the package's an `our sub` names or a `my sub`.
 		if s := w.st.scopeOf(sym.Name); s != nil {
@@ -343,32 +342,42 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 			if lexical && !hasBody && (was.body || proto == "") {
 				return // perl 5.42.0 keeps the prototype the `my sub` has
 			}
+			sym.was = &was
+			if was.EndByte == sym.EndByte {
+				sym.was = was.was // another reading of a node around it walked it already
+			}
 		}
 	}
-	key := ""
 	if name != "" && !lexical {
 		w.subs[q] = append(w.subs[q], declared{proto: proto, name: q, pos: sp.End, body: hasBody})
-		sym.Name, sym.our, scope = q, "", w.st.root
+		if hasBody {
+			own := sym
+			own.Name, own.our, key = q, "", q
+			w.st.put(scopedName{w.st.root, q}, own)
+		}
 	}
-	if name != "" && (hasBody || lexical) {
-		key = sym.Name
-		w.st.put(scopedName{scope, key}, sym)
+	var rs subReturns
+	if hasBody {
+		pkg := w.pkg
+		rs = w.code(body, func() {
+			if method {
+				w.st.Define(Symbol{Name: "$self", Type: types.Object, ClassType: pkg, Kind: SymVariable})
+			}
+			w.walk(body)
+		})
 	}
-	if !hasBody {
+	if lexical || our {
+		// Until the body ends, perl 5.42.0 has the name as it was declared before, if it was.
+		w.st.put(scopedName{scope, sym.Name}, sym)
+	}
+	if !hasBody || name == "" {
 		return
 	}
-	pkg := w.pkg
-	rs := w.code(body, func() {
-		if method {
-			w.st.Define(Symbol{Name: "$self", Type: types.Object, ClassType: pkg, Kind: SymVariable})
-		}
-		w.walk(body)
-	})
-	if key != "" && !lexical {
+	if !lexical {
 		w.recordParams(key, body)
 	}
 	implicit, known := w.implicitReturn(body)
-	if key == "" || !rs.known || !known {
+	if !rs.known || !known {
 		return
 	}
 	if ret := types.Join(rs.t, implicit); ret != types.Unknown {
@@ -523,7 +532,7 @@ func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 	name = colons(name)
 	qualified := strings.Contains(name, "::")
 	q := qualify(name, w.pkg)
-	if sym, ok := w.st.Lookup("&" + name); ok {
+	if sym, ok := w.lexicalSub(name, pos); ok {
 		if sym.our == "" {
 			return callee{ret: sym.ReturnType}, sym.ReturnType != types.Unknown
 		}
@@ -573,15 +582,32 @@ func (w *nodeWalk[N]) imported(name string, pos int) (load.Decl, bool) {
 	return found, ok
 }
 
-// qualify is name in package pkg: `f` is `pkg::f`, `::f` is `main::f`, and a qualified name is itself.
-func qualify(name, pkg string) string {
-	switch {
-	case strings.HasPrefix(name, "::"):
-		return "main" + name
-	case strings.Contains(name, "::"):
-		return name
+// lexicalSub is the lexical sub name names at byte pos, as it was last declared before it.
+func (w *nodeWalk[N]) lexicalSub(name string, pos int) (Symbol, bool) {
+	sym, ok := w.st.Lookup("&" + name)
+	for ok && int(sym.EndByte) > pos {
+		if sym.was == nil {
+			return Symbol{}, false
+		}
+		sym = *sym.was
 	}
-	return pkg + "::" + name
+	return sym, ok
+}
+
+// qualify is name in package pkg, spelled one way: `f` is `pkg::f`, `::f` is `main::f`, and `main::A::f` and `::A::f`
+// are `A::f`, since main's stash holds every other.
+func qualify(name, pkg string) string {
+	if !strings.Contains(name, "::") {
+		name = pkg + "::" + name
+	}
+	name = strings.TrimPrefix(name, "::")
+	for strings.HasPrefix(name, "main::") {
+		name = name[len("main::"):]
+	}
+	if !strings.Contains(name, "::") {
+		name = "main::" + name
+	}
+	return name
 }
 
 // bareName is a sub's name without its package.
