@@ -87,7 +87,9 @@ leaves:
    sub of the file's own the later one does (`TestOwnSubAndImport`). Subs match by
    qualified name: `BEGIN { *main::f = sub ($$) {1} }` declares main's `f`
    whatever package it is in, and a `sub f` in the scope of an `our sub f` or a
-   `my sub f` declares that one (`TestQualifiedGlobDeclares`). A
+   `my sub f` declares that one. Inside its body, the name is still what was
+   declared before it, as in perl: `my sub f; sub f($$) { f(1) }` compiles.
+   `main::A::f` and `::A::f` are `A::f` (`TestQualifiedGlobDeclares`). A
    `sub f($$);` changes nothing where `f` already has a body: perl only warns
    "Prototype mismatch". A prototype is not used after something unread that may
    have changed it, `BEGIN { undef *f }`
@@ -125,7 +127,11 @@ the rest report nothing or name the sub's package wrongly:
   names it does not read;
 - `sub f($$); use subs 'f'; f(1)`;
 - the package in the message is the exporting module's, where perl gives
-  `main::O_RDONLY` for a constant and `builtin::blessed` for an alias.
+  `main::O_RDONLY` for a constant and `builtin::blessed` for an alias. After
+  `BEGIN { *main::f = \&g }` it is `main::f`, where perl gives `main::g`; a
+  `sub blessed` after `use builtin 'blessed'` is `main::blessed`, where perl
+  gives `blessed`; and `sub main::A::f` is `A::f`, where perl gives
+  `main::A::f`.
 
 Weighing the readings costs about 2 to 4 times what walking them all without it
 did on nested ambiguity: at depth 16, `print bar (` takes 0.83 s where it took
