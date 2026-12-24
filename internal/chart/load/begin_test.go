@@ -309,6 +309,40 @@ func TestLoaderLoadedModuleSubBodyRequireGivesNothing(t *testing.T) {
 // listed with line 0.
 const skippedBeginFile = "../testdata/m1a/skipped-begin.txt"
 
+// oracleFile is one oracle corpus file: the key its list names it by, and its path.
+type oracleFile struct{ key, path string }
+
+// oracleFiles are the files the oracle corpora's lists name: the in-tree ones, T1's under t1 and perl.git's under
+// perl5, each of the last two left out where its root is "".
+func oracleFiles(t *testing.T, t1, perl5 string) []oracleFile {
+	t.Helper()
+	root := filepath.Join("..", "..", "..")
+	var files []oracleFile
+	for _, c := range []struct{ list, prefix, base string }{
+		{"in-tree.txt", "", root},
+		{"t1.txt", "T1/", t1},
+		{"perlgit.txt", "perlgit/", filepath.Join(perl5, "t")},
+	} {
+		if c.prefix == "T1/" && t1 == "" || c.prefix == "perlgit/" && perl5 == "" {
+			continue
+		}
+		f, err := os.Open(filepath.Join(root, "internal", "chart", "testdata", "oracle", c.list))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sc := bufio.NewScanner(f)
+		sc.Buffer(nil, 1<<24)
+		for sc.Scan() {
+			if line := sc.Text(); line != "" && !strings.HasPrefix(line, "#") {
+				key, _, _ := strings.Cut(line, "\t")
+				files = append(files, oracleFile{key, filepath.Join(c.base, strings.TrimPrefix(key, c.prefix))})
+			}
+		}
+		f.Close()
+	}
+	return files
+}
+
 // TestLoaderSkippedBeginListed: every BEGIN block the loader skips over the three oracle corpora, read from each
 // file's own forest, is listed in skipped-begin.txt with its reason, and the list is exactly the run's.
 func TestLoaderSkippedBeginListed(t *testing.T) {
@@ -320,28 +354,7 @@ func TestLoaderSkippedBeginListed(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(perl5, "t", "test.pl")); err != nil {
 		t.Skip("no perl.git corpus at " + perl5)
 	}
-	root := filepath.Join("..", "..", "..")
-	type file struct{ key, path string }
-	var files []file
-	for _, c := range []struct{ list, prefix, base string }{
-		{"in-tree.txt", "", root},
-		{"t1.txt", "T1/", t1},
-		{"perlgit.txt", "perlgit/", filepath.Join(perl5, "t")},
-	} {
-		f, err := os.Open(filepath.Join(root, "internal", "chart", "testdata", "oracle", c.list))
-		if err != nil {
-			t.Fatal(err)
-		}
-		sc := bufio.NewScanner(f)
-		sc.Buffer(nil, 1<<24)
-		for sc.Scan() {
-			if line := sc.Text(); line != "" && !strings.HasPrefix(line, "#") {
-				key, _, _ := strings.Cut(line, "\t")
-				files = append(files, file{key, filepath.Join(c.base, strings.TrimPrefix(key, c.prefix))})
-			}
-		}
-		f.Close()
-	}
+	files := oracleFiles(t, t1, perl5)
 	got := make([][]string, len(files))
 	var wg sync.WaitGroup
 	next := make(chan int)

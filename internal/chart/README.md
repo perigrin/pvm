@@ -164,23 +164,36 @@ text in another state lexes it again. The fix-up walks on to the end of
 input after each decision that changes its path, so what it lexes in all
 grows with those decisions times the source, at most one walk for each path
 it parses (the same two tests), as its re-parse does, and on flat code the
-re-parse takes most of the time. Known limits, timed on the whole of
-`forest.Parse` unless said otherwise:
+re-parse takes most of the time.
 
-- 80 subs of `return $r * pi / 180`, `pi` not declared, take 0.2 s and 82 MB,
-  and 320 take 3.3 s and 1.2 GB, a third of the time or less in the lexer;
+What it holds does not grow with the decisions. Once a path is walked under
+one, the nodes and readings beside it are let go (`Words.Keep`), and
+`TestAbandonedPathsAreFreed` holds what is left to twice what one walk down
+the decided path holds. A path that comes back to text let go lexes it again,
+and no more than that (`TestWordsKeepLexesNoMoreThanItMust`).
+A node's number stays its own: one that was let go panics if it is used.
+
+Known limits, timed on the whole of `forest.Parse` unless said otherwise:
+
+- 80 subs of `return $r * pi / 180`, `pi` not declared, take 0.25 s and 46 MB,
+  and 320 take 3.4 s and 61 MB, a third of the time or less in the lexer;
 - the size of the file counts as much as the number of subs: a 100 KB file
-  of 14-line subs, each dividing once by an imported constant, takes 3.6 GB
-  of heap and 13 s in the fix-up, and one of 8-line subs needs more than
-  6 GB;
+  of 14-line subs, each dividing once by an imported constant, takes 15 s
+  in the fix-up, and one of 8-line subs 33 s, both in about 100 MB of heap;
+- straight-line code, where a new path soon meets an old one, is lexed again
+  too, since the old one was let go, so the tokens lexed are a square of the
+  decisions there as well: 400 lines of
+  `is($x * WIDTH / 2, 10, 'half the width');` take 2.5 s in the fix-up, where
+  keeping every path took 1.8 s;
 - where a word's readings lex alike up to the `}` that closes its block, as
   in `node { name => 'n', child => ` or `new Foo { child => ` nested, telling
   that takes both readings to that `}` from every level, so one walk is a
   square of the depth. `new Foo` changes no path; the hash config changes one
-  a level, which makes a cube: 6 ms at 10 levels, 0.2 s at 40, and 1.6 s and
-  1.2 GB at 80, most of it in the lexer. It is not only hash configs:
+  a level, which makes a cube: 6 ms at 10 levels, 0.2 s at 40, and 1.2 s and
+  130 MB at 80, most of it in the lexer. The memory is one walk's, a square
+  of the depth: 408 MB of heap at 160. It is not only hash configs:
   `foo { a => ` nested, `foo` imported with the prototype `&@`, is a cube
-  too, 1.2 s in the fix-up at 80;
+  too, 1.0 s in the fix-up at 80;
 - `foo <<A, foo <<A, ...` chained on one line takes 0.4 s at 40 heredocs and
   3.1 s at 80, nearly all of it in the recognizer, not the lexer.
 

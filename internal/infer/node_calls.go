@@ -326,41 +326,58 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 		// perl 5.42.0 takes the attribute over a prototype in parentheses.
 		proto = attr
 	}
-	if name != "" && (!lexical || our) {
+	sp := n.Span()
+	sym := Symbol{Name: "&" + name, Type: types.Code, Kind: SymSubroutine, StartByte: uint32(sp.Start), EndByte: uint32(sp.End),
+		decl: n.ID(), proto: proto, body: hasBody}
+	q, scope, key := qualify(name, w.pkg), w.st.current, sym.Name
+	switch {
+	case our:
 		// `our sub f` is the package's f, by a lexical name too.
-		q := qualify(name, w.pkg)
-		w.subs[q] = append(w.subs[q], declared{proto: proto, name: q, pos: n.Span().End, body: hasBody})
-	}
-	key := ""
-	if name != "" && (hasBody || lexical && !our) {
-		sp := n.Span()
-		sym := Symbol{Type: types.Code, Kind: SymSubroutine, StartByte: uint32(sp.Start), EndByte: uint32(sp.End), decl: n.ID(),
-			proto: proto}
-		if lexical {
-			key = "&" + name
-			sym.Name = key
-			w.st.Define(sym)
-		} else {
-			key = qualify(name, w.pkg)
-			sym.Name = key
-			w.st.put(scopedName{w.st.root, key}, sym)
+		lexical, sym.our = false, q
+	case !lexical && !method:
+		// `sub f` in the scope of a lexical f is that one, the package's an `our sub` names or a `my sub`.
+		if s := w.st.scopeOf(sym.Name); s != nil {
+			was := s.symbols[sym.Name]
+			lexical, q, scope = was.our == "", was.our, s
+			if lexical && !hasBody && (was.body || proto == "") {
+				return // perl 5.42.0 keeps the prototype the `my sub` has
+			}
+			sym.was = &was
+			if was.EndByte == sym.EndByte {
+				sym.was = was.was // another reading of a node around it walked it already
+			}
 		}
 	}
-	if !hasBody {
+	if name != "" && !lexical {
+		w.subs[q] = append(w.subs[q], declared{proto: proto, name: q, pos: sp.End, body: hasBody})
+		if hasBody {
+			own := sym
+			own.Name, own.our, key = q, "", q
+			w.st.put(scopedName{w.st.root, q}, own)
+		}
+	}
+	var rs subReturns
+	if hasBody {
+		pkg := w.pkg
+		rs = w.code(body, func() {
+			if method {
+				w.st.Define(Symbol{Name: "$self", Type: types.Object, ClassType: pkg, Kind: SymVariable})
+			}
+			w.walk(body)
+		})
+	}
+	if lexical || our {
+		// Until the body ends, perl 5.42.0 has the name as it was declared before, if it was.
+		w.st.put(scopedName{scope, sym.Name}, sym)
+	}
+	if !hasBody || name == "" {
 		return
 	}
-	pkg := w.pkg
-	rs := w.code(body, func() {
-		if method {
-			w.st.Define(Symbol{Name: "$self", Type: types.Object, ClassType: pkg, Kind: SymVariable})
-		}
-		w.walk(body)
-	})
-	if key != "" && !lexical {
+	if !lexical {
 		w.recordParams(key, body)
 	}
 	implicit, known := w.implicitReturn(body)
-	if key == "" || !rs.known || !known {
+	if !rs.known || !known {
 		return
 	}
 	if ret := types.Join(rs.t, implicit); ret != types.Unknown {
@@ -514,21 +531,22 @@ func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 	}
 	name = colons(name)
 	qualified := strings.Contains(name, "::")
-	if !qualified {
-		if sym, ok := w.st.Lookup("&" + name); ok {
+	q := qualify(name, w.pkg)
+	if sym, ok := w.lexicalSub(name, pos); ok {
+		if sym.our == "" {
 			return callee{ret: sym.ReturnType}, sym.ReturnType != types.Unknown
 		}
-		own, defined := w.st.Lookup(qualify(name, w.pkg))
-		if d, ok := w.imported(name, pos); ok && !(defined && own.Kind == SymSubroutine && int(own.StartByte) >= d.Pos) {
-			if len(d.Signatures) > 0 {
-				return callee{sigs: d.Signatures, proto: d.Prototype}, true
-			}
-			return w.opts.Index.sub(d.Module, qualify(name, d.Module))
-		}
+		name, q = sym.our, sym.our
 	}
-	q := qualify(name, w.pkg)
-	if sym, ok := w.st.Lookup(q); ok && sym.Kind == SymSubroutine {
-		return callee{ret: sym.ReturnType}, sym.ReturnType != types.Unknown
+	own, defined := w.st.Lookup(q)
+	if d, ok := w.imported(name, pos); ok && !(defined && own.Kind == SymSubroutine && int(own.StartByte) >= d.Pos) {
+		if len(d.Signatures) > 0 {
+			return callee{sigs: d.Signatures, proto: d.Prototype}, true
+		}
+		return w.opts.Index.sub(d.Module, qualify(bareName(q), d.Module))
+	}
+	if defined && own.Kind == SymSubroutine {
+		return callee{ret: own.ReturnType}, own.ReturnType != types.Unknown
 	}
 	module := ""
 	if w.opts.Loaded != nil {
@@ -547,31 +565,53 @@ func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 	return w.opts.Index.sub(module, q)
 }
 
-// imported is the latest declaration the loader gives name before pos in the package in force, or lexically.
+// imported is the latest declaration the loader gives name before pos: of the package's sub it names, whichever package
+// the import or the BEGIN block is in, as `*main::f` is main's f, or lexically.
 func (w *nodeWalk[N]) imported(name string, pos int) (load.Decl, bool) {
 	var found load.Decl
 	ok := false
 	if w.opts.Loaded == nil {
 		return found, false
 	}
+	q := qualify(name, w.pkg)
 	for _, d := range w.opts.Loaded.Decls {
-		if d.Name == name && d.Pos <= pos && (d.Lexical || d.Package == w.pkg) {
+		if d.Pos <= pos && (d.Lexical && d.Name == name || !d.Lexical && qualify(colons(d.Name), d.Package) == q) {
 			found, ok = d, true
 		}
 	}
 	return found, ok
 }
 
-// qualify is name in package pkg: `f` is `pkg::f`, `::f` is `main::f`, and a qualified name is itself.
-func qualify(name, pkg string) string {
-	switch {
-	case strings.HasPrefix(name, "::"):
-		return "main" + name
-	case strings.Contains(name, "::"):
-		return name
+// lexicalSub is the lexical sub name names at byte pos, as it was last declared before it.
+func (w *nodeWalk[N]) lexicalSub(name string, pos int) (Symbol, bool) {
+	sym, ok := w.st.Lookup("&" + name)
+	for ok && int(sym.EndByte) > pos {
+		if sym.was == nil {
+			return Symbol{}, false
+		}
+		sym = *sym.was
 	}
-	return pkg + "::" + name
+	return sym, ok
 }
+
+// qualify is name in package pkg, spelled one way: `f` is `pkg::f`, `::f` is `main::f`, and `main::A::f` and `::A::f`
+// are `A::f`, since main's stash holds every other.
+func qualify(name, pkg string) string {
+	if !strings.Contains(name, "::") {
+		name = pkg + "::" + name
+	}
+	name = strings.TrimPrefix(name, "::")
+	for strings.HasPrefix(name, "main::") {
+		name = name[len("main::"):]
+	}
+	if !strings.Contains(name, "::") {
+		name = "main::" + name
+	}
+	return name
+}
+
+// bareName is a sub's name without its package.
+func bareName(name string) string { return name[strings.LastIndex(name, ":")+1:] }
 
 // method types a method call, `INVOCANT->name(...)` or `name INVOCANT (...)`: `Class->new` is a blessed reference of
 // Class, and a method of a class named, or of the class a variable's object was made by, is typed as the call of

@@ -248,11 +248,16 @@ type context struct {
 	loop              bool
 }
 
-// newTagger is a tagger for module's forest, args the arrays holding its arguments.
-func newTagger(st *statements, module string, args ...string) *tagger {
+// sure are the spans of the file's statements in every reading of its forest as it stands, for newTagger.
+func (st *statements) sure() map[int64]bool {
 	fo := st.sr.r.f
-	tg := &tagger{st: st, module: module, visited: map[string]bool{}, args: map[string]bool{},
-		sure: certain(fo, fo.Root, func(n int32) bool { return fo.Nodes[n].Sym == st.sr.barestmt })}
+	return certain(fo, fo.Root, func(n int32) bool { return fo.Nodes[n].Sym == st.sr.barestmt })
+}
+
+// newTagger is a tagger for module's forest, whose statements every reading holds are sure, args the arrays holding
+// its arguments.
+func newTagger(st *statements, module string, sure map[int64]bool, args ...string) *tagger {
+	tg := &tagger{st: st, module: module, visited: map[string]bool{}, args: map[string]bool{}, sure: sure}
 	for _, a := range args {
 		tg.args[a] = true
 	}
@@ -271,7 +276,7 @@ func callsFilterAdd(toks []tok) bool {
 
 // tagImport reads module's `sub import` from its forest into facts' tags: each hint call it makes, directly or through
 // a sub of the module it calls, with the flag a test selects it by. Nothing is run.
-func tagImport(st *statements, module string, facts *Facts) {
+func tagImport(st *statements, module string, sure map[int64]bool, facts *Facts) {
 	defer func() {
 		// a source filter rewrites the source after the use, which the loader does not read: Filter::Simple's
 		// generated import installs one, and filter_add does
@@ -287,7 +292,7 @@ func tagImport(st *statements, module string, facts *Facts) {
 		if !slices.ContainsFunc(st.subs, func(s fileSub) bool { return s.name == module+"::"+m.name }) {
 			continue
 		}
-		tg := newTagger(st, module, "@_")
+		tg := newTagger(st, module, sure, "@_")
 		tg.sub(module+"::"+m.name, context{})
 		*m.t = tg.t
 	}
@@ -295,8 +300,8 @@ func tagImport(st *statements, module string, facts *Facts) {
 
 // tagTop reads module's top level into facts' load tags, as tagImport reads its import: what it does to the scope
 // that first loads it. A sub's body, a use and a BEGIN block are not its run.
-func tagTop(st *statements, module string, facts *Facts) {
-	tg := newTagger(st, module)
+func tagTop(st *statements, module string, sure map[int64]bool, facts *Facts) {
+	tg := newTagger(st, module, sure)
 	tg.depth = 1
 	tg.block(st.sr.stmts(st.sr.r.f.Root), context{})
 	facts.loadTags = tg.t

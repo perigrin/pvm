@@ -84,7 +84,12 @@ leaves:
    it. A declaration after the node, or in another package, does not count
    (`TestRuleOutLaterDeclarationDoesNotCount`,
    `TestRuleOutOtherPackageDeclarationDoesNotCount`), and of an import and a
-   sub of the file's own the later one does (`TestOwnSubAndImport`). A
+   sub of the file's own the later one does (`TestOwnSubAndImport`). Subs match by
+   qualified name: `BEGIN { *main::f = sub ($$) {1} }` declares main's `f`
+   whatever package it is in, and a `sub f` in the scope of an `our sub f` or a
+   `my sub f` declares that one. Inside its body, the name is still what was
+   declared before it, as in perl: `my sub f; sub f($$) { f(1) }` compiles.
+   `main::A::f` and `::A::f` are `A::f` (`TestQualifiedGlobDeclares`). A
    `sub f($$);` changes nothing where `f` already has a body: perl only warns
    "Prototype mismatch". A prototype is not used after something unread that may
    have changed it, `BEGIN { undef *f }`
@@ -108,25 +113,25 @@ is always reported as perl's error, `Too many arguments for main::f` or `Not
 enough arguments for main::f`, with the code `call_arity`
 (`TestPrototypeContradictsEveryReading`).
 
-Known limits. The first three can keep the wrong reading or make a false
-error; the rest report nothing or name the sub's package wrongly:
+Known limits. The first two can keep the wrong reading or make a false error;
+the rest report nothing or name the sub's package wrongly:
 
-- a sub assigned to a qualified glob in a `BEGIN` block is not matched with a
-  word: after `BEGIN { *main::bar = sub {1} }`, `print bar (1)` keeps the
-  handle alone, where perl calls `bar`, and a prototype set so is not seen;
-- a `sub f` in the scope of an `our sub f` of another package declares that
-  package's `f` again, and the walk takes it for its own package's: `package P;
-  our sub f($$) {1} package main; sub f($) {1} f(1)` is reported, and perl
-  compiles it;
+- the loader takes a glob a `BEGIN` block sets after its own `package P;` for
+  the package around the block: `BEGIN { package P; *f = sub ($$) {1} } f(1)`
+  is reported, and perl compiles it (issue 01a2a42d);
 - `use constant $n => 1` leaves no gap, since the loader records none for a
   name it cannot read, so `print bar (1)` after it keeps the handle alone where
   `$n` is `bar`;
 - a prototype before an import whose hints the loader does not read (`use
   Test::More`) is not checked, since the loader does not tell it from one whose
   names it does not read;
-- `my sub f; sub f($$) {1} f(1)`, and `sub f($$); use subs 'f'; f(1)`;
+- `sub f($$); use subs 'f'; f(1)`;
 - the package in the message is the exporting module's, where perl gives
-  `main::O_RDONLY` for a constant and `builtin::blessed` for an alias.
+  `main::O_RDONLY` for a constant and `builtin::blessed` for an alias. After
+  `BEGIN { *main::f = \&g }` it is `main::f`, where perl gives `main::g`; a
+  `sub blessed` after `use builtin 'blessed'` is `main::blessed`, where perl
+  gives `blessed`; and `sub main::A::f` is `A::f`, where perl gives
+  `main::A::f`.
 
 Weighing the readings costs about 2 to 4 times what walking them all without it
 did on nested ambiguity: at depth 16, `print bar (` takes 0.83 s where it took
