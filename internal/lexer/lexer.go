@@ -451,6 +451,13 @@ type lexer struct {
 	// default: `'` joins a package name. The 5.41 bundle and `no feature`
 	// turn it off; see noteSignatures. File-level, like signatures.
 	noApostropheSeparator bool
+	// hook is what a caller that opts in answers of signatures and class (State.WithFeatures), nil in Tokenize; told is
+	// its last answer, toldScopes what to restore where a block ends, and openUses each use or no whose statement is
+	// open, one in the arguments of another after it. See noteFeatures.
+	hook       FeatureHook
+	told       Features
+	toldScopes []featureScope
+	openUses   []openUse
 	// typed is set for typed Perl, a `.tpm` declaration file, where a
 	// container type may stand before a hash parameter: `List[Str] %h`
 	// (see containerTypeSigil), and where `sub +` names an operator (see
@@ -662,6 +669,9 @@ func (l *lexer) emit(k Kind, start int) {
 	// one token after the `use` that set pendingPragma, and noteSubName does
 	// not touch that state.
 	l.noteSignatures(k, start)
+	if l.hook != nil {
+		l.noteFeatures(k, start)
+	}
 	l.noteSignatureParens(k, start)
 	afterDeclName := l.noteSubName(k, start)
 	l.toks[len(l.toks)-1].LexSub = k == Word && !afterDeclName && l.lexSubCall(start)

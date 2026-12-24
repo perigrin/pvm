@@ -4,6 +4,8 @@
 package forest
 
 import (
+	"maps"
+	"math"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -22,50 +24,78 @@ type Decision struct {
 	Forest  bool
 }
 
-// ScopeAt is the scope in force at byte at, given the path decided so far, p, and its forest f, nil where the path has
-// no derivation.
+// ScopeAt is the scope in force at byte at (math.MaxInt for the end of the file, where only its hints are read), given
+// the path decided so far, p, and its forest f, nil where the path has no derivation.
 type ScopeAt func(at int, p lex.Path, f *Forest) Scope
 
-// fixup decides each branch point of c, src's lattice lexed once, in byte order: it starts from the plain path and
-// takes each point on the current path in turn. At each it asks at for the scope in force at the word's byte, builds a
-// resolver over the current path as newResolver does, and keeps the reading its rule gives (resolver.decide). Where
-// that reading takes another edge, the path is re-lexed from the lattice and re-parsed, and its points are taken on
-// from there. Each path's forest is built, unresolved as resolve reads it, under the scope at last gave (at byte 0
-// before the first point), and mapped under the hints so far: first hints, then those of the scope at gives, which only
-// adds to them. Where the path has no derivation, as before a later statement turns a feature off, the packages and subs
+// fixup decides each branch point of c, src's lattice, in byte order: it starts from the plain path and takes each point
+// on the current path in turn. At each it asks at for the scope in force at the word's byte, builds a resolver over the
+// current path as newResolver does, and keeps the reading its rule gives (resolver.decide). Where that reading takes
+// another edge, the path is taken again from the lattice and re-parsed, and its points are taken on from there. Each
+// path's forest is built, unresolved as resolve reads it, under the scope at last gave (at byte 0 before the first
+// point), and mapped under the hints so far: first hints, then those of the scope at gives, which only adds to them.
+// Where one of those turns signatures or class on or off, the file is lexed again under them: the decisions before its
+// byte are kept, by the word's byte, since nothing before it lexes otherwise, those after it are dropped, and at is
+// asked again. Once the points are decided at is asked at math.MaxInt, for the hints of the statements after them. Each
+// time the file is lexed again at has given more hints, so an at that gives a bounded number ends it.
+// Where the path has no derivation, as before a later statement turns a feature off, the packages and subs
 // are read from what it holds before the token it dies at (Prefix). It returns the decided path, one linear path, its
 // built forest or refusal under that scope (none where the path has no point, and nothing was built), and the decisions
 // in byte order.
 func fixup(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src []byte, at ScopeAt, hints ...Hint) (lex.Path, *Forest, Refusal, []Decision) {
 	dec := map[int]lexer.Reading{}
 	path, points := c.Path(dec, hints...)
-	if len(points) == 0 {
-		return path, nil, Refusal{}, nil
-	}
-	scope := at(0, path, nil)
 	n := len(hints)
-	f, ref := builtFrom(tab, r, path.Stream, path.Unmapped, src, scope)
-	fixupParses.Add(1)
-	var part *Forest // the refused path's, made where a point is decided on one
-	var out []Decision
-	for i := 0; i < len(points); i++ {
-		p := points[i]
-		if _, done := dec[p.Node]; done {
-			continue
+	var scope Scope
+	var f, part *Forest // part is the refused path's, made where a point is decided on one
+	var ref Refusal
+	build := func() {
+		part = nil
+		if f, ref = nil, (Refusal{}); len(points) > 0 {
+			f, ref = builtFrom(tab, r, path.Stream, path.Unmapped, src, scope)
+			fixupParses.Add(1)
 		}
-		scope = at(p.Byte, path, f)
-		if len(scope.Hints) > n {
-			n = len(scope.Hints)
-			q, _ := c.Path(dec, scope.Hints...)
-			same := slices.Equal(q.Stream.Tokens, path.Stream.Tokens)
-			path = q
-			if !same {
-				f, ref = builtFrom(tab, r, path.Stream, path.Unmapped, src, scope)
-				part = nil
-				fixupParses.Add(1)
+	}
+	if len(points) > 0 {
+		scope = at(0, path, nil)
+		build()
+	}
+	var out []Decision
+	for i := 0; ; i++ {
+		last := i >= len(points)
+		where := math.MaxInt
+		if !last {
+			where = points[i].Byte
+			if _, done := dec[where]; done {
+				continue
 			}
 		}
-		k := wordToken(path.Stream, p.Byte)
+		scope = at(where, path, f)
+		if m := len(scope.Hints); m > n {
+			from := path.Stream.Retold(scope.Hints[n:])
+			n = m
+			if from >= 0 {
+				c = c.Under(scope.Hints...)
+				maps.DeleteFunc(dec, func(b int, _ lexer.Reading) bool { return b >= from })
+				out = slices.DeleteFunc(out, func(d Decision) bool { return d.Byte >= from })
+				path, points = c.Path(dec, scope.Hints...)
+				build()
+				i = -1
+				continue
+			}
+			if !last {
+				q, _ := c.Path(dec, scope.Hints...)
+				same := slices.Equal(q.Stream.Tokens, path.Stream.Tokens)
+				path = q
+				if !same {
+					build()
+				}
+			}
+		}
+		if last {
+			return path, f, ref, out
+		}
+		k := wordToken(path.Stream, where)
 		held := f
 		if held == nil {
 			if part == nil {
@@ -74,17 +104,14 @@ func fixup(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src []b
 			held = part
 		}
 		rd := fixupResolver(tab, held, path.Stream, src, scope).decide(k)
-		dec[p.Node] = rd
-		out = append(out, Decision{Byte: p.Byte, Reading: rd, Forest: f != nil})
-		if c.Changes(p.Node, rd) {
+		dec[where] = rd
+		out = append(out, Decision{Byte: where, Reading: rd, Forest: f != nil})
+		if c.Changes(points[i].Node, rd) {
 			path, points = c.Path(dec, scope.Hints...)
-			f, ref = builtFrom(tab, r, path.Stream, path.Unmapped, src, scope)
-			part = nil
-			fixupParses.Add(1)
-			i = -1 // every point before this one is decided, and keeps its node
+			build()
+			i = -1 // every point before this one is decided, and keeps its byte
 		}
 	}
-	return path, f, ref, out
 }
 
 // partFrom is what s, src's stream the chart refuses, holds before the token it dies at (Prefix).
@@ -213,7 +240,7 @@ func parseDecided(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scop
 	if err := r.Err(); err != nil {
 		return nil, nil, Refusal{Reason: err.Error()}
 	}
-	c := lex.LexChoices(src, decoded, tab.Tokens)
+	c := lex.LexChoices(src, decoded, tab.Tokens, scope.Hints...)
 	p, f, ref, ds := fixup(tab, r, c, src, func(int, lex.Path, *Forest) Scope { return scope }, scope.Hints...)
 	if ds == nil {
 		f, ref = builtFrom(tab, r, p.Stream, p.Unmapped, src, scope)
@@ -221,10 +248,11 @@ func parseDecided(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scop
 	return resolved(tab, f, p.Stream, ref, src, scope)
 }
 
-// Decide is the fix-up of src, lexed once on demand (lex.LexChoices; decoded as Chart's), for a caller that gives the
+// Decide is the fix-up of src, lexed on demand (lex.LexChoices; decoded as Chart's), for a caller that gives the
 // scope point by point and parses the decided path itself: the loader, which answers at in compile order, having
-// resolved every statement that ends at or before the point's byte. It returns the decided path, the plain lex's where
-// src has no point (and at is never asked), and the decisions in byte order.
+// resolved every statement that ends at or before the point's byte, up to the first whose hint has the file lexed again
+// (lex.Stream.Retold). It returns the decided path, the plain lex's where src has no point, and the decisions in byte
+// order.
 func Decide(tab *grammar.Tables, src []byte, decoded bool, at ScopeAt) (lex.Path, []Decision) {
 	c := lex.LexChoices(src, decoded, tab.Tokens)
 	r := recognize.New(tab, recognize.Options{})

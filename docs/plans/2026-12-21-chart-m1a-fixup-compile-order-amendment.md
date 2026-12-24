@@ -4,7 +4,7 @@
 
 **Amends:** `2026-12-06-chart-m1a-declarations-design.md`, accepted at revision 4, commit `64420d21`. It changes the text that describes when and how a branch point is decided: §1 item 3, §4.2's heading, row C's cell, bullets 1, 2 (its second sentence) and 4 under §4.2's "What follows", and §8's third and fourth bullets. §5 gives each replaced text and its replacement. The choice of C over A and B, the branching lexer, and what the spike measured are unchanged. So are the other sections and the amendments already made by `2026-12-08-chart-m1a-tpm-grammar-amendment.md` and `2026-12-08-chart-m1a-isa-nonchaining-amendment.md`.
 
-**Amended by:** `2026-12-23-chart-lazy-lattice-amendment.md` (accepted 2026-12-23; the first sentence of §2 and, in §5, of row C's cell: a segmentation is lexed when it is first asked for).
+**Amended by:** `2026-12-23-chart-lazy-lattice-amendment.md` (accepted 2026-12-23; the first sentence of §2 and, in §5, of row C's cell: a segmentation is lexed when it is first asked for). `2026-12-23-chart-feature-hook-amendment.md` (accepted 2026-12-23; the last sentence of §2's first bullet: the file is lexed again where a module turns signatures or class on or off).
 
 **Rulings.** perigrin's, recorded verbatim in `docs/assessments/chart-precedence-v2/rulings.md` (chart-consumer-api-a, issue 01a24d84-bed5, 2026-12-21):
 - "The loader loop after the re-loading spike": perigrin, "Incremental loader".

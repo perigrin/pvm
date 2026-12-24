@@ -704,3 +704,87 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 		l.constState = constNone
 	}
 }
+
+// Features are the two features the lexer reads by: whether `sub f (...)` holds a signature, and whether `class NAME`
+// opens a package and `method` declares.
+type Features struct{ Signatures, Class bool }
+
+// FeatureHook answers a lex that opts in (State.WithFeatures) which of Features are on from byte end, just past the `;`
+// or `}` ending toks, given those on before it. use is the index in toks of the use or no whose statement the `;` ends,
+// -1 where it ends none. The answer holds to the end of the enclosing block. It must depend on nothing else: a lattice
+// asks it once for each state it reaches a byte in.
+type FeatureHook interface {
+	After(toks []Token, use, end int, on Features) Features
+}
+
+// featureScope is the features in force before the first change made at bracket depth depth.
+type featureScope struct {
+	depth int
+	on    Features
+}
+
+// openUse is a use or no at byte start whose statement, at bracket depth depth, has not ended.
+type openUse struct{ depth, start int }
+
+// WithFeatures is s for a lex that asks h which of Features are on, in place of reading them from the file's own words
+// for the whole file as Tokenize does. Neither is on at byte 0.
+func (s State) WithFeatures(h FeatureHook) State {
+	s.l.hook = h
+	return s
+}
+
+// opensUse is whether the word just emitted, a use or no, is the keyword: not a hash key, a method's or a sub's name.
+func (l *lexer) opensUse() bool {
+	if next := l.src[skipSpaceFrom(l.src, l.pos):]; bytes.HasPrefix(next, []byte("=>")) || bytes.HasPrefix(next, []byte("}")) {
+		return false
+	}
+	if i := l.significantBefore(len(l.toks) - 1); i >= 0 {
+		switch string(l.src[l.toks[i].Start:l.toks[i].End]) {
+		case "->", "&", "sub", "method":
+			return false
+		}
+	}
+	return true
+}
+
+// noteFeatures asks the hook, where one is set, at each `;` that ends a use or no and at each `}`, a block's changes
+// undone first, and sets what the token just emitted leaves in force. A use ends at the `;` of the bracket depth it
+// began at, whatever its arguments hold, or with the block it stands in.
+// shortcut: in a fork of the lattice a use more than historyTail behind its `;` is not found, so its names are not
+// read, though the hook's answer for the byte is; upgrade if a use lists a user word among so many names.
+func (l *lexer) noteFeatures(k Kind, start int) {
+	for n := len(l.toldScopes); n > 0 && l.toldScopes[n-1].depth > len(l.brackets); n-- {
+		l.told, l.toldScopes = l.toldScopes[n-1].on, l.toldScopes[:n-1]
+	}
+	open := len(l.openUses)
+	for open > 0 && l.openUses[open-1].depth > len(l.brackets) {
+		open--
+	}
+	l.openUses = l.openUses[:open]
+	atDepth := open > 0 && l.openUses[open-1].depth == len(l.brackets)
+	use, text := -1, l.src[start:l.pos]
+	switch {
+	case k == Word && (string(text) == "use" || string(text) == "no") && l.opensUse():
+		if atDepth { // a statement no `;` ended, which perl refuses
+			l.openUses = l.openUses[:open-1]
+		}
+		l.openUses = append(l.openUses, openUse{len(l.brackets), start})
+	case k == Semicolon && atDepth:
+		began := l.openUses[open-1].start
+		l.openUses = l.openUses[:open-1]
+		for i := len(l.toks) - 1; i >= 0 && l.toks[i].Start >= began; i-- {
+			if l.toks[i].Start == began {
+				use = i
+			}
+		}
+		fallthrough
+	case k == CloseBracket && text[0] == '}':
+		if on := l.hook.After(l.toks, use, l.pos, l.told); on != l.told {
+			if n := len(l.toldScopes); n == 0 || l.toldScopes[n-1].depth != len(l.brackets) {
+				l.toldScopes = append(l.toldScopes, featureScope{len(l.brackets), l.told})
+			}
+			l.told = on
+		}
+	}
+	l.signatures, l.classFeature, l.classSyntax = l.told.Signatures, l.told.Class, l.told.Class
+}

@@ -1,0 +1,79 @@
+// ABOUTME: What the chart tells internal/lexer of signatures and class, the two features the lexer reads a file by.
+// ABOUTME: The answer at a byte is the file's own use or no as Map reads it, then the loader's hints for that byte.
+
+package lex
+
+import (
+	"slices"
+	"sync"
+	"unsafe"
+
+	"tamarou.com/pvm/internal/lexer"
+)
+
+// lexed are the features the lexer reads by, which change a file's tokens and not only their classes.
+const lexed = FeatureSignatures | FeatureClass
+
+// hook is the lexer.FeatureHook of a lex of src under hints, whose byte 0 is the file's byte bom.
+type hook struct {
+	src   []byte
+	bom   int
+	hints []Hint
+}
+
+// After is lexer.FeatureHook's answer: featuresAfter's at the use or no the byte ends, then each hint's that applies
+// from the byte, which is where a use, a no or a BEGIN block ends.
+func (h *hook) After(toks []lexer.Token, use, end int, on lexer.Features) lexer.Features {
+	if use < 0 && len(h.hints) == 0 {
+		return on
+	}
+	var f Features
+	if on.Signatures {
+		f.On |= FeatureSignatures
+	}
+	if on.Class {
+		f.On |= FeatureClass
+	}
+	if use >= 0 {
+		// a view of src, which featuresAfter does not keep, as mapTokens takes one
+		f = featuresAfter(toks, use, unsafe.String(unsafe.SliceData(h.src), len(h.src)), f)
+	}
+	at := end + h.bom
+	i, _ := slices.BinarySearchFunc(h.hints, at, func(x Hint, at int) int { return x.Pos - at })
+	for ; i < len(h.hints) && h.hints[i].Pos == at; i++ {
+		f = f.Call(h.hints[i].On, h.hints[i].Features)
+	}
+	return lexer.Features{Signatures: f.On&FeatureSignatures != 0, Class: f.On&FeatureClass != 0}
+}
+
+var hooks = sync.Pool{New: func() any { return new(hook) }}
+
+// tokenize is src's tokens lexed from start under hints, after the byte order mark's bom bytes.
+func tokenize(src []byte, bom int, start lexer.State, hints []Hint) []lexer.Token {
+	h := hooks.Get().(*hook)
+	*h = hook{src[bom:], bom, hints}
+	raw := lexer.Resume(h.src, lexer.Checkpoint{State: start.WithFeatures(h)})
+	*h = hook{}
+	hooks.Put(h)
+	if bom > 0 { // no pass over the tokens of a file without a mark, so it is timed as the lexer is
+		for i := range raw {
+			raw[i].Start, raw[i].End = raw[i].Start+bom, raw[i].End+bom
+		}
+	}
+	return raw
+}
+
+// Retold is the byte the first of hints that turns signatures or class on or off applies from, given that s was mapped
+// under the hints before them; -1 where none does. From there on s's tokens are not the file's.
+func (s *Stream) Retold(hints []Hint) int {
+	for _, h := range hints {
+		k, _ := slices.BinarySearchFunc(s.Tokens, h.Pos, func(t Token, at int) int { return s.Raw[t.Index].Start - at })
+		if k == len(s.Tokens) {
+			continue // nothing stands after it
+		}
+		if on := s.FeaturesAt(k); on.Call(h.On, h.Features).On&lexed != on.On&lexed {
+			return h.Pos
+		}
+	}
+	return -1
+}

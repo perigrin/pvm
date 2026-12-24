@@ -4,6 +4,8 @@
 
 **Amends:** `2026-12-13-chart-consumer-api-design.md`, accepted at `d261df6d`. The sentences of §5.2a, §5.3, §8 and §9 listed in §4 below change; nothing else does. `2026-12-14-chart-compile-time-state-amendment.md` and `2026-12-21-chart-m1a-fixup-compile-order-amendment.md` stand as they are.
 
+**Amended by:** `2026-12-23-chart-feature-hook-amendment.md` (accepted 2026-12-23; the last sentence of §2's second bullet and, in §4, the last two of the first replacement text: the file is lexed again where a module turns signatures or class on or off).
+
 **Rulings.** perigrin's, recorded in `docs/assessments/chart-precedence-v2/rulings.md`:
 - 2026-12-22, on issue 01a29c69-c161: "Nothing should be maybe on, we should know what pragmas are in effect by the time we see a say or any other gated construct".
 - 2026-12-22, on this issue, 01a29ff4, on signatures a module turns on: "Allow a lexer hook (Recommended)".
