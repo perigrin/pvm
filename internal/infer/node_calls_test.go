@@ -296,6 +296,9 @@ func TestNodeInferPortPackages(t *testing.T) {
 		{"{ package Bar; sub g { return 1 } }\nmy $d = Bar::g();\n", "Bar::g()", ptypes.Int},
 		{"package Baz { sub h { return \"s\" } }\nmy $e = Baz::h();\n", "Baz::h()", ptypes.Str},
 		{"package Baz { sub h { return \"s\" } }\nmy $f = h();\n", "h()", ptypes.Unknown},
+		{"package P;\nour sub f { return 1 }\npackage main;\nmy $g = f();\n", "f()", ptypes.Int},
+		{"package P;\nour sub f { return 1 }\npackage main;\nmy $h = P::f();\n", "P::f()", ptypes.Int},
+		{"package P;\nour sub f;\npackage main;\nsub f { return 1 }\nmy $i = f();\n", "f()", ptypes.Int},
 	})
 }
 

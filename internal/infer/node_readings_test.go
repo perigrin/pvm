@@ -773,3 +773,110 @@ func TestStrictSubsWordPlaces(t *testing.T) {
 	res, _ = analyzeNode(t, src)
 	checkCodes(t, res, src, nil, []string{infer.CodeStrictSubs})
 }
+
+// TestQualifiedGlobDeclares: a sub assigned to a glob in a BEGIN block is that glob's package's, whichever package the
+// block is in and however the call names it; and a `sub f` in the scope of a lexical f gives that f its body, an `our
+// sub` being its own package's. Each row is what perl 5.42.0 does (`-c`, `-MO=Deparse`), except
+// that it spells the package in an error as the sub's declaration did, `main::A::f`.
+func TestQualifiedGlobDeclares(t *testing.T) {
+	for _, c := range []struct {
+		src, word string
+		call      bool
+	}{
+		{"BEGIN { *main::bar = sub {1} } print bar (undef);", "bar", true},
+		{"BEGIN { *::bar = sub {1} } print bar (undef);", "bar", true},
+		{"package P; BEGIN { *main::bar = sub {1} } package main; print bar (undef);", "bar", true},
+		{"BEGIN { *P::bar = sub {1} } package P; print bar (undef);", "bar", true},
+		{"BEGIN { *P::bar = sub {1} } print P::bar (undef);", "P::bar", true},
+		{"BEGIN { *bar = sub {1} } print main::bar (undef);", "main::bar", true},
+		{"package P; our sub bar {1} package main; print bar (undef);", "bar", true},
+		{"package P; our sub bar; package main; sub bar {1} print bar (undef);", "bar", true},
+		{"package P; BEGIN { *main::bar = sub {1} } print bar (undef);", "bar", false},
+		{"package P; BEGIN { *bar = sub {1} } package main; print bar (undef);", "bar", false},
+		{"BEGIN { *P::bar = sub {1} } print bar (undef);", "bar", false},
+		{"print bar (undef); BEGIN { *main::bar = sub {1} }", "bar", false},
+		// In the body of a sub that completes a lexical one, the name is the one declared before it.
+		{"my sub bar; sub bar { print bar (undef); }", "bar", true},
+		{"my sub bar; { sub bar { print bar (undef); } }", "bar", true},
+		{"my sub bar; sub bar { my $c = sub { print bar (undef); }; }", "bar", true},
+		{"use feature 'state'; state sub bar; sub bar { print bar (undef); }", "bar", true},
+		{"my sub bar; my $x = new Foo (do { sub bar { print bar (undef); } 1 });", "bar", true},
+		{"my sub bar { print bar (undef); }", "bar", false},
+		{"sub bar { print bar (undef); }", "bar", false},
+		{"our sub bar { print bar (undef); }", "bar", false},
+		{"BEGIN { *::A::bar = sub {1} } print A::bar (undef);", "A::bar", true},
+	} {
+		res, root := analyzeLoaded(t, c.src)
+		if handle, other := keptHandle(res, root, c.src, c.word); handle == c.call || other != c.call {
+			t.Errorf("%q: the handle reading is kept: %v, the call: %v; want %v, %v", c.src, handle, other, !c.call, c.call)
+		}
+	}
+	for _, c := range []struct{ src, report string }{
+		{"sub f($$) {1} BEGIN { *main::f = sub ($) {1} } f(1);", ""},
+		{"BEGIN { *main::f = sub ($$) {1} } f(1);", "Not enough arguments for main::f"},
+		{"BEGIN { *main::f = sub ($$) {1} } main::f(1);", "Not enough arguments for main::f"},
+		{"BEGIN { *f = sub ($$) {1} } main::f(1);", "Not enough arguments for main::f"},
+		{"BEGIN { *P::f = sub ($$) {1} } P::f(1);", "Not enough arguments for P::f"},
+		{"BEGIN { *P::f = sub ($$) {1} } f(1);", ""},
+		{"BEGIN { *main::f = sub ($$) {1} } sub f($) {1} f(1);", ""},
+		{"use constant X => 1; main::X(1);", "Too many arguments for main::X"},
+		{"package P; our sub f($$) {1} package main; sub f($) {1} f(1);", ""},
+		{"package P; our sub f($) {1} package main; sub f($$) {1} f(1);", "Not enough arguments for P::f"},
+		{"package P; our sub f($$) {1} package main; f(1);", "Not enough arguments for P::f"},
+		{"package P; our sub f($$) {1} package main; sub main::f($) {1} f(1);", "Not enough arguments for P::f"},
+		{"package P; our sub f($$) {1} package main; sub f($) {1} P::f(1);", ""},
+		{"package P; { our sub f($) {1} } package main; sub f($$) {1} f(1);", "Not enough arguments for main::f"},
+		{"our sub f($$) {1} sub f($) {1} f(1);", ""},
+		{"our sub f($$) {1} BEGIN { *main::f = sub ($) {1} } f(1);", ""},
+		{"our sub f($) {1} BEGIN { *main::f = sub ($$) {1} } f(1);", "Not enough arguments for main::f"},
+		{"my sub f; sub f($$) {1} f(1);", "Not enough arguments for f"},
+		{"my sub f; { sub f($$) {1} } f(1);", "Not enough arguments for f"},
+		{"my sub f($$); sub f($) {1} f(1);", ""},
+		{"my sub f; sub f($$) {1} main::f(1);", ""},
+		{"my sub f($) {1} sub f($$); f(1);", ""},
+		{"my sub f($$); sub f($); f(1);", ""},
+		{"my sub f; sub f($$); f(1);", "Not enough arguments for f"},
+		{"my sub f($$); sub f; f(1);", "Not enough arguments for f"},
+		// A sub's prototype holds from the end of its body; what was declared before it holds inside.
+		{"sub f($) {1} my sub f($$); sub f($$) { f(1,2) }", ""},
+		{"my sub f($$); sub f($$) { f(1) }", "Not enough arguments for f"},
+		{"my sub f($$); sub f($) { f(1) }", "Not enough arguments for f"},
+		{"my sub f($$); sub f($$) { { { f(1) } } }", "Not enough arguments for f"},
+		{"my sub f($$); sub f($$) { my $c = sub { f(1) } }", "Not enough arguments for f"},
+		{"use feature 'state'; state sub f($$); sub f($$) { f(1) }", "Not enough arguments for f"},
+		{"my sub f($$); my $x = new Foo (do { sub f($$) { f(1) } 1 });", "Not enough arguments for f"},
+		{"sub f($$) {1} my sub f; sub f($) { f(1) }", ""},
+		{"my sub f; sub f($$) { f(1) }", ""},
+		{"my sub f; sub f($$) { my $c = sub { f(1) } }", ""},
+		{"my sub f; sub f($$) { f(1) } f(1);", "Not enough arguments for f"},
+		{"sub f($$) {1} my sub f($) { f(1) }", "Not enough arguments for main::f"},
+		{"sub f($) {1} my sub f($$) { f(1) }", ""},
+		{"my sub f($$) {1} { my sub f($) { f(1) } }", "Not enough arguments for f"},
+		{"my sub f($) {1} { my sub f($$) { f(1) } }", ""},
+		{"my sub f; sub f($$) { my sub f($) {1} f(1) }", ""},
+		{"sub f($$) { f(1) }", ""},
+		{"sub f($$); sub f($$) { f(1) }", "Not enough arguments for main::f"},
+		{"sub f($$) {1} sub f($) { f(1) }", "Not enough arguments for main::f"},
+		{"our sub f($$) { f(1) }", ""},
+		{"package P; our sub f($$) {1} package main; our sub f($) { f(1) }", "Not enough arguments for P::f"},
+		{"package P; our sub f($) {1} package main; our sub f($$) { f(1) }", ""},
+		{"package P; our sub f($$) {1} package main; sub f($) { f(1) }", "Not enough arguments for P::f"},
+		// `main::` and `::` before another package name that package.
+		{"sub main::A::f($$) {1} A::f(1);", "Not enough arguments for A::f"},
+		{"BEGIN { *::A::f = sub ($$) {1} } A::f(1);", "Not enough arguments for A::f"},
+		{"sub A::f($$) {1} ::A::f(1);", "Not enough arguments for A::f"},
+		{"sub f($$) {1} main::main::f(1);", "Not enough arguments for main::f"},
+		{"package main::P; sub f($$) {1} package P; f(1);", "Not enough arguments for P::f"},
+		{"sub A::main::f($$) {1} A::main::f(1);", "Not enough arguments for A::main::f"},
+		{"my sub f($$) {1} BEGIN { *main::f = sub ($) {1} } f(1);", "Not enough arguments for f"},
+	} {
+		res, _ := analyzeLoaded(t, c.src)
+		got := ""
+		for _, d := range res.Diagnostics {
+			got += d.Message
+		}
+		if got != c.report {
+			t.Errorf("%q: reported %q, want %q", c.src, got, c.report)
+		}
+	}
+}
