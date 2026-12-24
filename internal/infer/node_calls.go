@@ -37,11 +37,16 @@ func (w *nodeWalk[N]) callRule(kind nodeRule, n N, r int) (types.Type, bool) {
 		w.packageStmt(n, r)
 		return types.Any, true
 	case rField:
-		w.children(n, r)
+		// The walk meets the field's own name as a child, so it is declared first, and is no undeclared global. perl
+		// 5.42.0 has it in force only after the initialiser and refuses `field $x = $x` under strict vars, which is
+		// not found here.
 		w.declare(n.Child(r, 1))
+		w.children(n, r)
 		return types.Any, true
 	case rUse:
-		// What a use brings is the loader's, read before the parse; its list is not run here.
+		// What a use brings is the loader's, read before the parse; its list is not run here. The strict pragma
+		// it sets is read here, since strict decides no reading of the parse.
+		w.useStrict(n, r)
 		return types.Any, true
 	}
 	return types.Unknown, false
@@ -52,7 +57,7 @@ func (w *nodeWalk[N]) callRule(kind nodeRule, n N, r int) (types.Type, bool) {
 // written. Its own variables keep the types it gives them. It reads a variable from around it as widenWritten says,
 // and what it does to one is not kept, except that one it writes is widened after it. It is what f's returns give.
 func (w *nodeWalk[N]) code(body N, f func()) subReturns {
-	saved, pkg := w.returns, w.pkg
+	saved, pkg, strict := w.returns, w.pkg, w.strict
 	w.returns = &subReturns{known: true}
 	w.st.PushFrame()
 	w.st.EnterScope("sub")
@@ -62,7 +67,7 @@ func (w *nodeWalk[N]) code(body N, f func()) subReturns {
 	w.st.ExitScope()
 	w.st.UndoFrameIn(scope)
 	rs := *w.returns
-	w.returns, w.pkg = saved, pkg
+	w.returns, w.pkg, w.strict = saved, pkg, strict
 	// After the code a variable it writes holds what it held or what the code wrote, as it has run or not: perl
 	// 5.42.0 -w prints 6 for `my $p = undef; sub w { $p = 5 } w(); print $p + 1`.
 	// shortcut: flow-insensitive, as infer.go's decl is; reading the writes of the subs a call reaches would keep the
@@ -285,37 +290,52 @@ func (w *nodeWalk[N]) branchesReturn(then, els N) (types.Type, bool) {
 
 // subDecl defines a named sub, by its qualified name in the package in force, or a lexical one (`my sub`) in the
 // scope it is written in, and walks its body as code, its return type the join of what its returns and its last
-// statement give where every one is known. A phaser and `sub f;` define nothing that is called by name.
+// statement give where every one is known. A phaser and `sub f;` define nothing that is called by name; `my sub f;`
+// declares the lexical name.
 func (w *nodeWalk[N]) subDecl(n N, r int) {
-	var name string
+	var name, proto, attr string
 	var body N
-	lexical, method, hasBody := false, false, false
+	lexical, our, method, hasBody := false, false, false, false
 	for i := range n.Children(r) {
 		c := n.Child(r, i)
 		switch c.Symbol() {
 		case "KW_MY":
-			lexical = true
+			lexical, our = true, w.text(c) == "our"
 		case "sigsub_or_method_named":
 			if c.Readings() == 1 {
 				for j := range c.Children(0) {
 					switch c.Child(0, j).Symbol() {
 					case "KW_MY":
-						lexical = true
+						lexical, our = true, w.text(c.Child(0, j)) == "our"
 					case "KW_METHOD_named":
 						method = true
 					}
 				}
 			}
 		case "subname":
-			name = w.text(c)
+			name = colons(w.text(c))
+		case "proto":
+			proto = w.text(c)
+		case "subattrlist":
+			attr = w.attrProto(c)
 		case "optsubbody", "optsigsubbody":
 			body, hasBody = c, c.Readings() != 1 || !strings.HasSuffix(ruleText(c.Rule(0)), "PERLY_SEMICOLON")
 		}
 	}
+	if attr != "" {
+		// perl 5.42.0 takes the attribute over a prototype in parentheses.
+		proto = attr
+	}
+	if name != "" && (!lexical || our) {
+		// `our sub f` is the package's f, by a lexical name too.
+		q := qualify(name, w.pkg)
+		w.subs[q] = append(w.subs[q], declared{proto: proto, name: q, pos: n.Span().End, body: hasBody})
+	}
 	key := ""
-	if name != "" && hasBody {
+	if name != "" && (hasBody || lexical && !our) {
 		sp := n.Span()
-		sym := Symbol{Type: types.Code, Kind: SymSubroutine, StartByte: uint32(sp.Start), EndByte: uint32(sp.End), decl: n.ID()}
+		sym := Symbol{Type: types.Code, Kind: SymSubroutine, StartByte: uint32(sp.Start), EndByte: uint32(sp.End), decl: n.ID(),
+			proto: proto}
 		if lexical {
 			key = "&" + name
 			sym.Name = key
@@ -346,6 +366,19 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 	if ret := types.Join(rs.t, implicit); ret != types.Unknown {
 		w.st.UpdateReturnType(key, ret)
 	}
+}
+
+// attrProto is the prototype a sub's attribute list n gives it, `($$)` for `:prototype($$)`, "" where it gives none.
+func (w *nodeWalk[N]) attrProto(n N) string {
+	proto := ""
+	w.each(n, func(a N) {
+		for r := range a.Readings() {
+			if ruleText(a.Rule(r)) == "attr ::= ATTRLIST PROTOTYPE" && w.text(a.Child(r, 0)) == "prototype" {
+				proto = w.text(a.Child(r, 1))
+			}
+		}
+	})
+	return proto
 }
 
 // declareSigVar defines the variable a signature's element names, `$x`, `$y = 1` or `@rest`, at its sigil's type;
@@ -382,12 +415,12 @@ func (w *nodeWalk[N]) packageStmt(n N, r int) {
 		w.pkg = name
 		return
 	}
-	saved := w.pkg
+	saved, strict := w.pkg, w.strict
 	w.pkg = name
 	w.st.EnterScope("block")
 	w.children(n, r)
 	w.st.ExitScope()
-	w.pkg = saved
+	w.pkg, w.strict = saved, strict
 }
 
 // call types a call of a sub by name: `f(...)`, `f LIST`, `&f(...)`, `&f`, a named unary or nullary sub, and a list
@@ -416,9 +449,14 @@ func (w *nodeWalk[N]) call(n N, r int) types.Type {
 	for i := range n.Children(r) {
 		if c := n.Child(r, i); c.Symbol() == "block" {
 			w.code(c, func() { w.walk(c) })
-			w.res.Types[c.ID()] = types.CodeRef
+			w.types[c.ID()] = types.CodeRef
 		} else {
 			w.walk(c)
+		}
+	}
+	if !strings.HasPrefix(rule, "term ::= amper") || !w.amperWritten(n.Child(r, 0)) {
+		if !w.checkPrototype(name, n, args) {
+			return types.Unknown
 		}
 	}
 	c, ok := w.callee(name, n.Span().Start)
@@ -429,6 +467,13 @@ func (w *nodeWalk[N]) call(n N, r int) types.Type {
 		return w.declaredCall(name, c.proto, c.sigs, n, args)
 	}
 	return c.ret
+}
+
+// amperWritten is whether the amper n is written with `&`, `&f`, which calls f past its prototype; `f(...)` is an
+// amper written without one.
+func (w *nodeWalk[N]) amperWritten(n N) bool {
+	_, rule := w.unwrap(n)
+	return rule == "amper ::= PERLY_AMPERSAND indirob"
 }
 
 // calleeReturns is the type of the method call n of c with args: the return of the candidate its arguments' types,
@@ -459,20 +504,22 @@ func (w *nodeWalk[N]) amperName(n N) string {
 	return ""
 }
 
-// callee is what the sub name, called at byte pos, is as perl compiles the call: a lexical sub in scope; an import
-// the loader declares there, typed by its .tpm or the analysis of the module exporting it; a sub this file defined
-// before the call; a sub a loaded module defines, by its qualified name; or, for a qualified name, the sub of the
-// module of its package the index finds. A name the loader could not read is none of these, so it is not typed.
+// callee is what the sub name, called at byte pos, is as perl compiles the call: a lexical sub in scope; the later of
+// an import the loader declares there, typed by its .tpm or the analysis of the module exporting it, and a sub this
+// file defined before the call; a sub a loaded module defines, by its qualified name; or, for a qualified name, the sub
+// of the module of its package the index finds. A name the loader could not read is none of these, so it is not typed.
 func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 	if name == "" {
 		return callee{}, false
 	}
+	name = colons(name)
 	qualified := strings.Contains(name, "::")
 	if !qualified {
 		if sym, ok := w.st.Lookup("&" + name); ok {
 			return callee{ret: sym.ReturnType}, sym.ReturnType != types.Unknown
 		}
-		if d, ok := w.imported(name, pos); ok {
+		own, defined := w.st.Lookup(qualify(name, w.pkg))
+		if d, ok := w.imported(name, pos); ok && !(defined && own.Kind == SymSubroutine && int(own.StartByte) >= d.Pos) {
 			if len(d.Signatures) > 0 {
 				return callee{sigs: d.Signatures, proto: d.Prototype}, true
 			}
