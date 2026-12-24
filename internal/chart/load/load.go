@@ -82,7 +82,9 @@ type Result struct {
 	// through other modules, from which every package is open; 0 for none.
 	Opened int
 	// File is the file as the loader read it: the build of its decided path, every branch point decided in compile
-	// order, which a reader of the file's forest reads, since Build alone has no scope to decide with.
+	// order. Its forest is not resolved, so it holds readings Scope rules out, and stands for some files perl refuses:
+	// a reader of the program calls Parse. The loader's own reading of the statements in it is safe, since resolve only
+	// drops readings: a statement not in every reading is a gap, and a module's facts are read once it is resolved.
 	File *File
 	// decisions are the fix-up's at the file's branch points, in byte order.
 	decisions []forest.Decision

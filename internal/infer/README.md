@@ -1,5 +1,5 @@
 <!-- ABOUTME: Orientation for internal/infer's walk over the chart's consumer API, AnalyzeNode: what it reads, its -->
-<!-- ABOUTME: rules, readings, trivia, parentheses, damage, CORE.tpm, calls, subs, packages and NodeProjectIndex. -->
+<!-- ABOUTME: rules, readings, strict errors, trivia, parentheses, damage, CORE.tpm, calls, subs, packages and NodeProjectIndex. -->
 
 # internal/infer
 
@@ -24,8 +24,8 @@ node reads as nothing, so the walk learns a construct from the parse and never
 from the bytes around it (`TestNodeInferTextReadsOneToken`).
 
 It returns a `NodeAnalysis`, keyed by each node's `cst.ID`: each node's type,
-each reading's type where a node has several, the parentheses fact, the
-diagnostics and the symbol table.
+each reading's type and the readings kept where a node has several, the
+parentheses fact, the diagnostics, the strict errors and the symbol table.
 
 ## Rules
 
@@ -41,6 +41,7 @@ one of the two (`TestNodeInferCoversEveryGrammarRule`).
   helpers that read a node's bytes, its variable and its list items.
 - `node_expr.go`: literals, variables, elements, operators, assignment,
   declarations, builtins, and what a condition proves.
+- `node_readings.go`: ruling readings out, and the strict pragma's errors.
 - `node_flow.go`: blocks, `if` and `unless`, loops and statement modifiers.
 - `node_calls.go`: calls of subs and methods, subs and their signatures,
   packages, classes and `use`.
@@ -54,11 +55,109 @@ one of the two (`TestNodeInferCoversEveryGrammarRule`).
 ## Readings
 
 A node of the SPPF can hold several readings. The walk types each one, from
-the symbol table as it stands at the node, and the node's type is their join
-(`TestNodeInferTypesEachReading`). What each reading leaves a variable is
-joined the same way, since exactly one of them is perl's. A subtree two
-readings share is walked under each, and what it reports is reported once
-(`TestNodeInferSharedSubtreeDiagnosedOnce`).
+the symbol table as it stands at the node (`TestNodeInferTypesEachReading`),
+and then rules readings out in two steps, the second over what the first
+leaves:
+
+1. **A declared fact the reading contradicts**, as perl has it at that byte in
+   compile order (`TestRuleOutDeclaredFactsFirst`):
+   - the reading takes a word in a handle slot otherwise than perl does. The
+     slot is the grammar's, the `indirob` of a `listop`
+     (`TestHandleSlotIsEveryRulesIndirob`). perl's answer is one of three, and
+     each reading that disagrees with it is contradicted, whether it is the
+     call or the handle. The word is **a call** where `CORE.tpm` gives the
+     builtin no such slot (`die bar (1)`), where a sub of its name is declared
+     before it (`sub bar {1} print bar 1`), and where a `(` follows it with no
+     space (`print STDERR("x")`). Else it is **the handle**
+     (`print STDERR ($x)`, `TestRuleOutHandleByAbsentDeclaration`). It is
+     **unknown** where something the loader could not read before it, an
+     import or a `BEGIN` block, may have declared it: every reading then stays,
+     and type errors do not choose (`TestUnreadDeclarationLeavesBoth`). In
+     `sort`'s slot the word names the sub that compares.
+     `testdata/handle_oracle.txt` records what perl 5.42.0 reads after every
+     builtin (`TestHandleGridKeepsPerlsReading`). The object of `new Foo (1)`
+     is a call where `Foo` is a sub, an object where it is a module the loader
+     read, and else unknown (`TestObjectSlotReads`);
+   - a call has more or fewer arguments than the declared prototype takes.
+
+   A sub is declared from the end of its body, or from a `sub f($$);` before
+   it. A declaration after the node, or in another package, does not count
+   (`TestRuleOutLaterDeclarationDoesNotCount`,
+   `TestRuleOutOtherPackageDeclarationDoesNotCount`), and of an import and a
+   sub of the file's own the later one does (`TestOwnSubAndImport`). A
+   `sub f($$);` changes nothing where `f` already has a body: perl only warns
+   "Prototype mismatch". A prototype is not used after something unread that may
+   have changed it, `BEGIN { undef *f }`
+   (`TestPrototypeContradictsEveryReading`). A feature is a declared fact too,
+   but the chart knows every feature before it reads a construct one gates, so
+   the walk consults none.
+2. **A type error the reading has and another reading left lacks**
+   (`TestRuleOutByTypeError`). Only a diagnostic of `Error` severity counts, so
+   an option that adds a `Warning` never changes which readings are kept
+   (`TestRuleOutOnlyErrorSeverity`, `TestWarningOptionDoesNotChangeCST`).
+
+`NodeAnalysis.Kept` is the readings left, at every node with several
+(`TestKeptHasEveryNodeOfTwoReadings`). One left is the node's reading, and its
+own type errors are reported (`TestRuleOutDeclaredFactLeavesOneThenReport`).
+Several left tie, and each one's errors are reported: the node's type, and what
+they leave a variable, are the join of theirs, since exactly one of them is
+perl's. All tie where the second step would rule every one out
+(`TestRuleOutNoneLeftReportsAll`). They tie too where every one contradicts a
+declared fact, and the second step is not taken, so a prototype no reading fits
+is always reported as perl's error, `Too many arguments for main::f` or `Not
+enough arguments for main::f`, with the code `call_arity`
+(`TestPrototypeContradictsEveryReading`).
+
+Known limits. The first three can keep the wrong reading or make a false
+error; the rest report nothing or name the sub's package wrongly:
+
+- a sub assigned to a qualified glob in a `BEGIN` block is not matched with a
+  word: after `BEGIN { *main::bar = sub {1} }`, `print bar (1)` keeps the
+  handle alone, where perl calls `bar`, and a prototype set so is not seen;
+- a `sub f` in the scope of an `our sub f` of another package declares that
+  package's `f` again, and the walk takes it for its own package's: `package P;
+  our sub f($$) {1} package main; sub f($) {1} f(1)` is reported, and perl
+  compiles it;
+- `use constant $n => 1` leaves no gap, since the loader records none for a
+  name it cannot read, so `print bar (1)` after it keeps the handle alone where
+  `$n` is `bar`;
+- a prototype before an import whose hints the loader does not read (`use
+  Test::More`) is not checked, since the loader does not tell it from one whose
+  names it does not read;
+- `my sub f; sub f($$) {1} f(1)`, and `sub f($$); use subs 'f'; f(1)`;
+- the package in the message is the exporting module's, where perl gives
+  `main::O_RDONLY` for a constant and `builtin::blessed` for an alias.
+
+Weighing the readings costs about 2 to 4 times what walking them all without it
+did on nested ambiguity: at depth 16, `print bar (` takes 0.83 s where it took
+0.38 s, and `new Foo (` 1.12 s where it took 0.28 s.
+
+What a ruled-out reading reports is dropped, and so is what it finds of the
+nodes under it. A subtree two readings share is walked under each, each time
+afresh: what is found of it is what the readings kept find, whichever is walked
+first (`TestKeptFactsWhicheverReadingIsFirst`), and what it reports is reported
+once (`TestNodeInferSharedSubtreeDiagnosedOnce`).
+
+## Strict errors
+
+Under `use strict`, a bare word (`Bareword "foo" not allowed`) and an
+undeclared variable (`Global symbol "$y" requires explicit package name`) are
+perl's compile errors. The walk finds both and never rules a reading out by
+one (`TestStrictSubsReportedNotRuledOut`,
+`TestStrictVarsRefsReportedNotRuledOut`). It does not report them as
+diagnostics either: it lists them in `NodeAnalysis.Strict`. An export the
+loader misses reads as a bare word or an undeclared variable, so on perl
+5.42.0's own modules most of what it finds is false until those modules have
+`.tpm` libraries (issue 01a29c69-c17a). perl 5.42.0 has no compile error for
+strict refs, so there is none to find.
+
+Strict is on where a `use strict`, a `use VERSION` of 5.11 or later, or the
+import of a module the loader read turned it on, to the end of the block or
+file. An import the loader could not read turns nothing on
+(`TestNoStrictSubsAfterUnreadImport`). A constant and a call of a sub declared
+before it are not bare words (`TestConstantKeepsBarewordReading`), and neither
+is a word where perl takes a name: a method's class, a hash key, a filehandle,
+a glob after a named unary operator (`TestStrictSubsWordPlaces`).
 
 ## Trivia, parentheses and damage
 
@@ -93,7 +192,8 @@ package's, and the package ends with its block. A call is typed from what
 the name means where it is written, as perl compiles it:
 
 - a lexical sub (`my sub`) in scope;
-- an import, as the loader declares it (`Options.Loaded`, the file's
+- an import later than any sub of that name in this file, as the loader
+  declares it (`Options.Loaded`, the file's
   `load.Result`): from the signatures its `.tpm` gives, else from the
   analysis of the module that exports it;
 - a sub this file defined before the call;

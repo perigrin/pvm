@@ -17,6 +17,15 @@ type NodeAnalysis struct {
 	Types map[cst.ID]types.Type
 	// Readings is, at a node with several readings, each reading's type, by reading.
 	Readings map[cst.ID][]types.Type
+	// Kept is, at every node with several readings, the readings left once those a declared fact or a type error
+	// rules out are gone, by index in order: one where that settles the node, more where they tie. It is every reading
+	// of a node the walk weighs none of: a name it only reads, as `my sub f`'s, or one only a ruled-out reading holds.
+	// Where two readings kept around a node leave it differently, it is what either keeps.
+	Kept map[cst.ID][]int
+	// Strict is the errors perl's strict pragma makes, in order: a bare word, an undeclared variable. They are not in
+	// Diagnostics: an export the loader misses makes a false one, so they are held until the core modules have .tpm
+	// libraries (issue 01a29c69-c17a).
+	Strict []Diagnostic
 	// Parens marks a term written in parentheses, `(EXPR)` or `()`: perl reads an assignment to one as a list
 	// assignment, and an operand in one as a list.
 	Parens map[cst.ID]bool
@@ -27,9 +36,11 @@ type NodeAnalysis struct {
 }
 
 // AnalyzeNode types the parse whose root is root, over src, the source it spans. It reads the parse only through
-// cst.Node, so it types an SPPF and a CST alike. At a node with several readings it types each one, and the node's
-// type is their join; what each reading leaves a variable is joined the same way, since exactly one of them is
-// perl's. A damaged node is opaque: it is typed Any and nothing inside it is read, so nothing inside it is reported.
+// cst.Node, so it types an SPPF and a CST alike. At a node with several readings it types each one and rules out,
+// first, those a declared fact in force at the node contradicts, then those with a type error another reading lacks;
+// the node's type is the join of the readings left, and what they leave a variable is joined the same way, since
+// exactly one of them is perl's. A damaged node is opaque: it is typed Any and nothing inside it is read, so nothing
+// inside it is reported.
 // opts is as Analyze takes it. The error is CORE.tpm's, read once per process, when it cannot be read.
 func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis, error) {
 	core, err := coreTables()
@@ -37,24 +48,29 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 		return nil, err
 	}
 	w := &nodeWalk[N]{
-		src:           src,
-		opts:          opts,
-		core:          core,
-		st:            NewSymbolTable(),
-		ctx:           map[cst.ID]types.Context{},
-		said:          map[Diagnostic]bool{},
-		pkg:           "main",
-		class:         map[cst.ID]string{},
-		possibleUndef: map[cst.ID]bool{},
+		src:       src,
+		opts:      opts,
+		core:      core,
+		st:        NewSymbolTable(),
+		nodeFacts: newNodeFacts(),
+		subs:      map[string][]declared{},
+		useVars:   map[string]bool{},
+		said:      map[Diagnostic]bool{},
+		pkg:       "main",
 		res: &NodeAnalysis{
-			Types:       map[cst.ID]types.Type{},
-			Readings:    map[cst.ID][]types.Type{},
-			Parens:      map[cst.ID]bool{},
 			Diagnostics: []Diagnostic{},
 		},
 	}
 	w.assigned = w.assignedNames(root)
+	w.several = map[cst.ID]int{}
+	w.quoted, w.aggregate = w.wordPlaces(root)
 	w.walk(root)
+	w.res.Types, w.res.Readings, w.res.Kept, w.res.Parens = w.types, w.readingTypes, w.kept, w.parens
+	for id, k := range w.several {
+		if _, ok := w.kept[id]; !ok {
+			w.kept[id] = allReadings(k)
+		}
+	}
 	w.res.Symbols = w.st
 	return w.res, nil
 }
@@ -66,28 +82,40 @@ type nodeWalk[N cst.Node[N]] struct {
 	core *coreTypes
 	st   *SymbolTable
 	res  *NodeAnalysis
-	// ctx is the context the expression around a node evaluates it in, set before the node is walked. An absent
-	// node's is UnknownCtx.
-	ctx map[cst.ID]types.Context
+	// nodeFacts is what the walk has found of each node.
+	nodeFacts
 	// said is every diagnostic reported, so one a second reading reaches again is not reported twice.
 	said map[Diagnostic]bool
+	// weighing is, innermost last, the readings being walked at the nodes of several readings around the walk, each
+	// holding what its reading reports until the readings are weighed.
+	weighing []*readingFrame
+	// strict is the strict pragma in force where the walk is.
+	strict strictness
+	// quoted marks a bare word in a place perl reads one without strict subs objecting, as wordPlaces finds them.
+	quoted map[cst.ID]bool
+	// several is every node with several readings, and how many it has.
+	several map[cst.ID]int
+	// aggregate is the sigil of the aggregate a variable node names where an element or slice is taken of it: the
+	// `$a` of `$a[0]` names @a.
+	aggregate map[cst.ID]string
+	// subs is each declaration of a package sub this file makes, with a body or without, by its qualified name.
+	subs map[string][]declared
+	// useVars is the variables `use vars` declares, `$main::x`. Only checkGlobal reads them: they are no lexicals, so
+	// the symbol table does not hold them.
+	useVars map[string]bool
 	// pkg is the package in force where the walk is.
 	pkg string
 	// returns is what the returns of the sub being walked give; nil outside a sub.
 	returns *subReturns
-	// class is the class a constructor call makes an object of, by the call's node: `Foo->new` is a Foo.
-	class map[cst.ID]string
 	// assigned is every variable an assignment anywhere in the file writes, by name, as assignedNames says.
 	assigned map[string]bool
-	// possibleUndef marks a declared call whose Undef is possible rather than certain, as declaredCall says.
-	possibleUndef map[cst.ID]bool
 }
 
 // walk types n and records its type under its identity.
 func (w *nodeWalk[N]) walk(n N) types.Type {
 	id := n.ID()
 	if n.Marks()&cst.Damaged != 0 {
-		w.res.Types[id] = types.Any
+		w.types[id] = types.Any
 		return types.Any
 	}
 	var t types.Type
@@ -97,16 +125,10 @@ func (w *nodeWalk[N]) walk(n N) types.Type {
 	case 1:
 		t = w.reading(n, 0)
 	default:
-		ts := make([]types.Type, k)
-		w.alternatives(k, true, func(r int) bool {
-			ts[r] = w.reading(n, r)
-			return false
-		})
-		w.res.Readings[id] = ts
-		t = types.JoinAll(ts...)
+		t = w.readings(n, k)
 	}
 	if t != types.Unknown {
-		w.res.Types[id] = t
+		w.types[id] = t
 	}
 	return t
 }
@@ -114,10 +136,15 @@ func (w *nodeWalk[N]) walk(n N) types.Type {
 // alternatives runs arm(0) to arm(k-1), each from the symbol table as it is now, and leaves each variable an arm
 // touched at the join of what the arms that reach their end left it. Unless exhaustive says one arm always runs, what
 // the variable held before is joined in too. arm reports whether it always exits, as a branch ending in `return` does;
-// an arm that exits joins nothing. The readings of a node are exhaustive arms: exactly one is perl's.
+// an arm that exits joins nothing.
 func (w *nodeWalk[N]) alternatives(k int, exhaustive bool, arm func(int) bool) {
+	w.arms(k, exhaustive, arm, nil)
+}
+
+// arms is alternatives, joining only the arms keep names once every arm has run; a nil keep keeps them all.
+func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func() []int) {
 	before := map[scopedName]Symbol{}
-	var ends []map[scopedName]Symbol
+	all := make([]map[scopedName]Symbol, k)
 	for i := range k {
 		w.st.PushFrame()
 		exits := arm(i)
@@ -130,7 +157,21 @@ func (w *nodeWalk[N]) alternatives(k int, exhaustive bool, arm func(int) bool) {
 		}
 		w.st.UndoFrame()
 		if !exits {
-			ends = append(ends, end)
+			all[i] = end
+		}
+	}
+	kept := make([]int, 0, k)
+	if keep == nil {
+		for i := range k {
+			kept = append(kept, i)
+		}
+	} else {
+		kept = keep()
+	}
+	var ends []map[scopedName]Symbol
+	for _, i := range kept {
+		if all[i] != nil {
+			ends = append(ends, all[i])
 		}
 	}
 	for v, was := range before {
@@ -166,6 +207,7 @@ func (w *nodeWalk[N]) reading(n N, r int) types.Type {
 		// nodeUnported; a rule in neither is walked as an unported one is.
 		kind = rUnported
 	}
+	w.checkSlot(n, r)
 	return w.rule(kind, n, r)
 }
 
@@ -196,7 +238,7 @@ func (w *nodeWalk[N]) children(n N, r int) {
 
 // typeOf is the type the walk recorded for n.
 func (w *nodeWalk[N]) typeOf(n N) types.Type {
-	return w.res.Types[n.ID()]
+	return w.types[n.ID()]
 }
 
 // valueOf is n's type as the context around it reads it: an aggregate in scalar context is its count.
@@ -213,12 +255,21 @@ func (w *nodeWalk[N]) valueOf(n N) types.Type {
 	return t
 }
 
-// report records d once.
+// report records d once. Inside a reading being weighed it is held with that reading, and reported only if the
+// reading is kept.
 func (w *nodeWalk[N]) report(d Diagnostic) {
+	if k := len(w.weighing); k > 0 {
+		w.weighing[k-1].hold(d)
+		return
+	}
 	if w.said[d] {
 		return
 	}
 	w.said[d] = true
+	if strictError(d) {
+		w.res.Strict = append(w.res.Strict, d)
+		return
+	}
 	w.res.Diagnostics = append(w.res.Diagnostics, d)
 }
 
