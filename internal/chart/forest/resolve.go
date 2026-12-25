@@ -690,6 +690,9 @@ func (r *resolver) attrArg(k int, set []int) {
 	arg, name, x := k-1, k-2, r.g.attrlist
 	if r.s.Raw[r.s.Tokens[k].Index].Kind == lexer.Prototype {
 		arg, name, x = k, k-1, r.g.prototype
+		if name >= 0 && !r.s.Raw[r.s.Tokens[name].Index].AttrName {
+			return // a sub's own, `$x ? sub () {1} : sub () {0}`, though its : could begin an attribute
+		}
 	} else if !r.is(k-1, "(") {
 		return
 	}

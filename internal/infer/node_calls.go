@@ -45,8 +45,17 @@ func (w *nodeWalk[N]) callRule(kind nodeRule, n N, r int) (types.Type, bool) {
 		return types.Any, true
 	case rUse:
 		// What a use brings is the loader's, read before the parse; its list is not run here. The strict pragma
-		// it sets is read here, since strict decides no reading of the parse.
+		// it sets is read here, since strict decides no reading of the parse. The CST has the list, so it is walked for
+		// its readings, and what the walk reports of it is dropped, as is all it does but declare a sub.
 		w.useStrict(n, r)
+		returns := w.returns
+		w.returns = nil
+		w.weighing = append(w.weighing, &readingFrame{seen: map[Diagnostic]bool{}})
+		w.st.PushFrame()
+		w.children(n, r)
+		w.st.UndoFrameButSubs()
+		w.weighing = w.weighing[:len(w.weighing)-1]
+		w.returns = returns
 		return types.Any, true
 	}
 	return types.Unknown, false
@@ -293,39 +302,8 @@ func (w *nodeWalk[N]) branchesReturn(then, els N) (types.Type, bool) {
 // statement give where every one is known. A phaser and `sub f;` define nothing that is called by name; `my sub f;`
 // declares the lexical name.
 func (w *nodeWalk[N]) subDecl(n N, r int) {
-	var name, proto, attr string
-	var body N
-	lexical, our, method, hasBody := false, false, false, false
-	for i := range n.Children(r) {
-		c := n.Child(r, i)
-		switch c.Symbol() {
-		case "KW_MY":
-			lexical, our = true, w.text(c) == "our"
-		case "sigsub_or_method_named":
-			if c.Readings() == 1 {
-				for j := range c.Children(0) {
-					switch c.Child(0, j).Symbol() {
-					case "KW_MY":
-						lexical, our = true, w.text(c.Child(0, j)) == "our"
-					case "KW_METHOD_named":
-						method = true
-					}
-				}
-			}
-		case "subname":
-			name = colons(w.text(c))
-		case "proto":
-			proto = w.text(c)
-		case "subattrlist":
-			attr = w.attrProto(c)
-		case "optsubbody", "optsigsubbody":
-			body, hasBody = c, c.Readings() != 1 || !strings.HasSuffix(ruleText(c.Rule(0)), "PERLY_SEMICOLON")
-		}
-	}
-	if attr != "" {
-		// perl 5.42.0 takes the attribute over a prototype in parentheses.
-		proto = attr
-	}
+	h := w.subHead(n, r)
+	name, proto, body, lexical, our, method, hasBody := h.name, h.proto, h.body, h.lexical, h.our, h.method, h.hasBody
 	sp := n.Span()
 	sym := Symbol{Name: "&" + name, Type: types.Code, Kind: SymSubroutine, StartByte: uint32(sp.Start), EndByte: uint32(sp.End),
 		decl: n.ID(), proto: proto, body: hasBody}
@@ -349,7 +327,7 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 		}
 	}
 	if name != "" && !lexical {
-		w.subs[q] = append(w.subs[q], declared{proto: proto, name: q, pos: sp.End, body: hasBody})
+		w.declareSub(declared{proto: proto, name: q, pos: sp.End, body: hasBody})
 		if hasBody {
 			own := sym
 			own.Name, own.our, key = q, "", q
@@ -383,6 +361,50 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 	if ret := types.Join(rs.t, implicit); ret != types.Unknown {
 		w.st.UpdateReturnType(key, ret)
 	}
+}
+
+// subHead is what a sub declaration says before its body.
+type subHead[N any] struct {
+	name, proto string
+	body        N
+	// lexical is whether it is a `my`, `state` or `our sub`, and our the last.
+	lexical, our, method, hasBody bool
+}
+
+// subHead reads reading r of n, a sub declaration.
+func (w *nodeWalk[N]) subHead(n N, r int) (h subHead[N]) {
+	var attr string
+	for i := range n.Children(r) {
+		c := n.Child(r, i)
+		switch c.Symbol() {
+		case "KW_MY":
+			h.lexical, h.our = true, w.text(c) == "our"
+		case "sigsub_or_method_named":
+			if c.Readings() == 1 {
+				for j := range c.Children(0) {
+					switch c.Child(0, j).Symbol() {
+					case "KW_MY":
+						h.lexical, h.our = true, w.text(c.Child(0, j)) == "our"
+					case "KW_METHOD_named":
+						h.method = true
+					}
+				}
+			}
+		case "subname":
+			h.name = colons(w.text(c))
+		case "proto":
+			h.proto = w.text(c)
+		case "subattrlist":
+			attr = w.attrProto(c)
+		case "optsubbody", "optsigsubbody":
+			h.body, h.hasBody = c, c.Readings() != 1 || !strings.HasSuffix(ruleText(c.Rule(0)), "PERLY_SEMICOLON")
+		}
+	}
+	if attr != "" {
+		// perl 5.42.0 takes the attribute over a prototype in parentheses.
+		h.proto = attr
+	}
+	return h
 }
 
 // attrProto is the prototype a sub's attribute list n gives it, `($$)` for `:prototype($$)`, "" where it gives none.
@@ -663,9 +685,10 @@ func (w *nodeWalk[N]) method(n N, r int) types.Type {
 // classOf is the class an invocant is: a class named by a bareword, and true; or the class the object a scalar holds
 // was made by, "" where it is not known.
 func (w *nodeWalk[N]) classOf(inv N) (string, bool) {
-	u, rule := w.unwrap(inv)
-	switch rule {
-	case "term ::= BAREWORD", "indirob ::= BAREWORD":
+	if word := w.text(inv); inv.Symbol() == "indirob" && word != "" && wordStart(word[0]) {
+		return strings.TrimSuffix(word, "::"), true
+	}
+	if u, rule := w.unwrap(inv); rule == "term ::= BAREWORD" {
 		return strings.TrimSuffix(w.text(u), "::"), true
 	}
 	if sigil, name, ok := w.variable(inv); ok && sigil == "$" {
