@@ -3378,6 +3378,34 @@ After a sub whose prototype wants a scalar, a `{` starts a term, so perl's own l
 
 - [ ] A table of prototypes against `f {1};`, `f {a => 1};` and `f {};` agrees with perl 5.42.0 (`go test ./internal/chart/... -run TestBraceAfterPrototypedSub -v | grep -q -- "--- PASS: TestBraceAfterPrototypedSub"`)
 
+<!-- zhi:issue 01a2ab5e-9996-73fc-af87-7f64fb6e84e2 -->
+## Read what follows an overridden builtin by the sub's own prototype
+
+```yaml
+title: Read what follows an overridden builtin by the sub's own prototype
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+blocks:
+- 01a27252-ec46-76bb-8dd2-399184d82f82
+created: 2026-12-25T04:03:53.366183006Z
+updated: 2026-12-25T04:03:54.371491572Z
+```
+
+## Why
+
+    use subs 'hex'; sub hex () {5} sub foo {1} $_ = hex * foo 3, 4;
+
+perl 5.42.0 compiles this and `psc check` on RD accepts it; the chart refuses it. With `sub foo ($)`, `hex * foo - 2` is accepted but read as a subtraction, where perl negates the 2. And `hex & 3` with an overridden `hex` is read as a call to `&3`. All three are on pu, and `chart/repeat-words` does not change them. Found in its review.
+
+## What
+
+A sub that takes a builtin's place brings its own prototype, and what may follow the word comes from that prototype, as for any other sub: after `()` an operator stands. Cover what the README lists as the limit on what follows an overridden builtin: `/`, `%`, `x`, `&`, `*{$y}` and `* foo`. Overrides by `use subs`, by an import, by `CORE::GLOBAL`, and a sub named `lock`. Which words can be overridden comes from the `:strong` marks, not from a list in Go.
+
+## Acceptance criteria
+
+- [ ] Each operator after each kind of override reads as perl 5.42.0 reads it (`go test ./internal/chart/... -run TestOperatorAfterOverride -v | grep -q -- "--- PASS: TestOperatorAfterOverride"`)
+
 <!-- zhi:issue 01a27252-ec46-76bb-8dd2-399184d82f82 -->
 ## Move psc check, analyze and parse onto the chart and the new infer, and the e2e harness off lower
 
@@ -3396,13 +3424,14 @@ blocked_by:
 - 01a2a947-17e1-7d3d-89dd-808ce38a093b
 - 01a2aae4-d9fc-7cfb-91a4-38c35bc20369
 - 01a2ab3e-884f-7c53-824e-ab8304bf9f23
+- 01a2ab5e-9996-73fc-af87-7f64fb6e84e2
 blocks:
 - 01a27252-ec5a-706d-a4a2-21b1fb6ac5ba
 - 01a27252-ec93-760c-b9fb-33e612619b81
 - 01a27252-ecb7-7d24-b556-c7dfdf954cbb
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
 created: 2026-12-14T02:12:46.789981881Z
-updated: 2026-12-25T03:28:52.998005788Z
+updated: 2026-12-25T04:03:54.369558001Z
 ```
 
 ## Prerequisites
