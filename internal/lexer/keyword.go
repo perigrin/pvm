@@ -104,7 +104,16 @@ func isUnidor(word string) bool {
 //
 // at 94e50866, mapped back to each statement's KEY_ labels: 150 words. The
 // UNIDOR words reach the same answer from XTERMORDORDOR; see isUnidor.
+//
+// So do the operators and statement modifiers spelled as words, by OPERATOR,
+// Mop, ChEop, NCEop and ChRop: `shift or {}` is `shift || {}`. isa is left
+// out: it is one only under its feature, which the lexer does not track.
 var xterm = map[string]bool{
+	"and": true, "or": true, "xor": true, "not": true, "x": true,
+	"cmp": true, "eq": true, "ne": true, "lt": true, "gt": true, "le": true,
+	"ge": true, "if": true, "unless": true, "while": true, "until": true,
+	"for": true, "foreach": true,
+
 	"abs": true, "accept": true, "alarm": true, "atan2": true, "bind": true,
 	"binmode": true, "bless": true, "caller": true, "chdir": true,
 	"chmod": true, "chomp": true, "chop": true, "chown": true, "chr": true,

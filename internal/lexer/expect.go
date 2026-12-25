@@ -219,9 +219,9 @@ func (e Expect) after(k Kind, t transition) Expect {
 		// A heredoc opener is a term as a string is: measured on 5.42.0,
 		// `print <<E*y;` is "Transliteration replacement not terminated",
 		// the `*` a multiplication.
-		// A package's version is the one Number a block may follow:
-		// `package Foo 1.0 { }`. See noteSubName.
-		if k == Number && t.afterDeclName {
+		// A package's version is the one Number or Quote a block may follow:
+		// `package Foo 1.0 { }`, `package Foo v1.0.0 { }`. See noteSubName.
+		if (k == Number || k == Quote) && t.afterDeclName {
 			return XBlock
 		}
 		return XOperator

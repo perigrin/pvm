@@ -275,6 +275,7 @@ attr: ATTRLIST # perly.y:1070, fitted: the attribute words and their arguments, 
 attr: ATTRLIST PROTOTYPE # perly.y:1070, fitted: pvm emits the argument of the prototype attribute as one Prototype token, as toke.c's opaque argument
 attr: ATTRLIST PERLY_PAREN_OPEN PERLY_PAREN_CLOSE # perly.y:1070, fitted: the attribute words and their arguments, which toke.c delivers as one ATTRLIST
 attr: ATTRLIST PERLY_PAREN_OPEN ATTRLIST PERLY_PAREN_CLOSE # perly.y:1070, fitted: the attribute words and their arguments, which toke.c delivers as one ATTRLIST
+attr: ATTRLIST PERLY_PAREN_OPEN ATTRLIST ATTRLIST PERLY_PAREN_CLOSE # perly.y:1070, fitted: a class and its version, isa(Base 1.2), in the argument toke.c delivers as one ATTRLIST
 attrs: empty # perly.y:1070, fitted: the attribute words and their arguments, which toke.c delivers as one ATTRLIST
 attrs: attrs COLONATTR attr # perly.y:1070, fitted: the attribute words and their arguments, which toke.c delivers as one ATTRLIST
 attrs: attrs attr # perly.y:1070, fitted: the attribute words and their arguments, which toke.c delivers as one ATTRLIST
@@ -1166,6 +1167,9 @@ var perlyClasses = []ClassDecl{
 	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Number), Prev1: &Neighbour{Kind: lexer.Operator, Text: "("}}},
 	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Quote), Prev1: &Neighbour{Kind: lexer.Operator, Text: "("}}},
 	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Variable), Prev1: &Neighbour{Kind: lexer.Operator, Text: "("}}},
+	// A version after the argument's word, `:isa(Base 1.2)`.
+	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Number), Prev1: &Neighbour{Kind: lexer.Word, Text: OtherWord}, Prev2: &Neighbour{Kind: lexer.Operator, Text: "("}}},
+	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Quote), Prefix: ptr(byte('v')), Prev1: &Neighbour{Kind: lexer.Word, Text: OtherWord}, Prev2: &Neighbour{Kind: lexer.Operator, Text: "("}}},
 	// The same after the ( of an attribute named sort, which carries SortParen as sort's own ( does.
 	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Word), Prev1: &sortParen}},
 	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Number), Prev1: &sortParen}},

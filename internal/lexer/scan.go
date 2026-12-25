@@ -5,6 +5,7 @@ package lexer
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -649,7 +650,10 @@ func scanVString(l *lexer) bool {
 	if l.src[l.pos] != 'v' {
 		return false
 	}
-	if !l.expect.wantsTerm() {
+	if l.sawPackageName && l.attrArgDepth == 0 {
+		return scanStrictVString(l)
+	}
+	if !l.expect.wantsTerm() && l.attrArgDepth == 0 {
 		return false
 	}
 	start := l.pos
@@ -669,6 +673,24 @@ func scanVString(l *lexer) bool {
 		l.pos = start
 		return false
 	}
+	l.emit(Quote, start)
+	return true
+}
+
+// strictVString is a dotted version as prescan_version (vutil.c) reads one
+// strictly.
+var strictVString = regexp.MustCompile(`^v(0|[1-9][0-9]*)(\.[0-9]{1,3}){2,}([\s;:{}]|$)`)
+
+// scanStrictVString lexes the version after a package or class name, which
+// toke.c's force_strict_version forces: `package Foo v1.2.3;`. One it refuses
+// is left to the scanners after it.
+func scanStrictVString(l *lexer) bool {
+	m := strictVString.FindSubmatchIndex(l.src[l.pos:])
+	if m == nil {
+		return false
+	}
+	start := l.pos
+	l.pos += m[6] // up to the byte after it
 	l.emit(Quote, start)
 	return true
 }

@@ -361,7 +361,12 @@ func hasModifier(mods []byte, c byte) bool {
 // replacement itself has a line after the opener, which then holds the body.
 //
 // A sub-lexer over the replacement's bytes: it shares nothing with the outer
-// cursor, and only the pending queue crosses back.
+// cursor, and only the pending queue crosses back. It lexes the code, since a
+// `<<` after a term is a shift: `s{(.)}{ord($1)<<6}e` opens no heredoc.
+//
+// shortcut: a delimiter escaped in the code (`s/a/$x \/ f(<<E)/e`) is lexed
+// with its backslash, so an opener after it may be missed; upgrade by lexing
+// the unescaped text.
 func (l *lexer) queueHeredocsIn(start, end int) {
 	l.queueHeredocsWithin(start, end, end)
 }
@@ -374,34 +379,25 @@ func (l *lexer) queueHeredocsIn(start, end int) {
 // `E1\n` from the string, measured on 5.42.0.
 func (l *lexer) queueHeredocsWithin(start, blockEnd, constructEnd int) {
 	end := constructEnd
-	sub := &lexer{src: l.src[:end], pos: start, expect: XTerm, barewordOps: l.barewordOps}
-	for sub.pos < end {
-		if sub.pos >= blockEnd && len(sub.pending) == 0 {
-			break
-		}
-		before := sub.pos
-		if sub.pos < blockEnd && scanHeredocOpen(sub) {
-			continue
-		}
-		// A newline inside the replacement: the bodies queued so far are
-		// the replacement's own next lines. perl looks in the construct's
-		// buffer first and climbs to the parent's only when it has no
-		// newline (toke.c:11735).
-		if sub.src[sub.pos] == '\n' && len(sub.pending) > 0 {
-			pos := sub.pos + 1
-			for _, h := range sub.pending {
-				pos, _ = heredocBodyEnd(sub.src, pos, h)
-			}
-			sub.pending = nil
-			sub.pos = pos
-			continue
-		}
-		sub.pos++
-		if sub.pos <= before {
-			break
-		}
+	sub := l.sublexer(l.src[:end], start)
+	// A newline inside the code takes the bodies queued so far (scanOne), as
+	// the construct's own next lines.
+	for sub.pos < blockEnd {
+		scanOne(sub)
+	}
+	// So does one after it, in the rest of the construct. perl looks in the
+	// construct's buffer first and climbs to the parent's only when it has no
+	// newline (toke.c:11735).
+	if sub.pos < end && bytes.IndexByte(l.src[sub.pos:end], '\n') >= 0 {
+		return
 	}
 	l.pending = append(l.pending, sub.pending...)
+}
+
+// sublexer is a lexer over src from pos, a statement's start, under the
+// pragmas in force.
+func (l *lexer) sublexer(src []byte, pos int) *lexer {
+	return &lexer{src: src, pos: pos, expect: XState, utf8Pragma: l.utf8Pragma, utf8Always: l.utf8Always, bytesPragma: l.bytesPragma, utf8Scoped: l.utf8Scoped, noApostropheSeparator: l.noApostropheSeparator, barewordOps: l.barewordOps}
 }
 
 // skipToDelimiter advances past whitespace and comments to the delimiter,
