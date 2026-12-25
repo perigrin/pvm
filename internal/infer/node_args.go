@@ -76,7 +76,7 @@ func (w *nodeWalk[N]) mayOverride(name string, pos int) bool {
 	switch {
 	case strings.HasPrefix(name, "CORE::"):
 		return false
-	case l == nil || l.Error != nil && l.Error.Pos <= pos:
+	case l == nil:
 		return true
 	}
 	if _, ok := w.declaredSub(name, pos); ok {

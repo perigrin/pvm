@@ -805,7 +805,7 @@ func (w *nodeWalk[N]) argCount(arg N) (least, most int) {
 // prototype for certain unless everything before it that could have turned the signatures feature on was read.
 func (w *nodeWalk[N]) maybeSignature(d declared) bool {
 	l := w.opts.Loaded
-	return d.signature || d.parens && (l == nil || l.Error != nil && l.Error.Pos <= d.pos || load.MayBeSignature(l.Unread, d.pos))
+	return d.signature || d.parens && (l == nil || load.MayBeSignature(l.Unread, d.pos))
 }
 
 // refuse reports n as what perl refuses at compile time, by its refusal code, and the reading that has it as

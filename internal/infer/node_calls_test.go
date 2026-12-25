@@ -159,9 +159,10 @@ func TestNodeInferCallIntoMissingModule(t *testing.T) {
 }
 
 // TestNodeInferPastMissingModule: a file using a module missing from the whole @INC is analysed, with perl's error in
-// its Loaded.Errors: what does not hang on the module is typed and checked.
+// its Loaded.Errors: what does not hang on the module is typed and checked. After a pragma of too low a version, which is
+// no gap, that is a prototype in parentheses too, which the missing module may have made a signature.
 func TestNodeInferPastMissingModule(t *testing.T) {
-	src := "use Missing;\nsub f ($$) { return 1 }\nmy $x = f(1, 2);\nf(1);\n"
+	src := "use Missing;\nsub f :prototype($$) { return 1 }\nmy $x = f(1, 2);\nf(1);\n"
 	_, res, root := indexed(t, load.INC{Default: []string{t.TempDir()}, Known: true}, src)
 	if errs := res.Loaded.Errors; len(errs) != 1 || errs[0].Module != "Missing" || errs[0].Line != 1 {
 		t.Errorf("errors %+v, want Missing's at line 1", errs)
@@ -171,6 +172,19 @@ func TestNodeInferPastMissingModule(t *testing.T) {
 	}
 	if len(res.Diagnostics) != 1 || res.Diagnostics[0].Code != infer.CodeCallArity {
 		t.Errorf("diagnostics %+v, want f(1)'s call_arity alone", res.Diagnostics)
+	}
+	lib := writeFiles(t, t.TempDir(), map[string]string{"strict.pm": "package strict;\nour $VERSION = '1.13';\n1;\n"})
+	for src, want := range map[string]int{"use Missing;\nsub f ($$) { 1 }\nf(1);\nrename 1;\n": 0, "use strict 99;\nsub f ($$) { 1 }\nf(1);\nrename 1;\n": 2} {
+		_, res, _ := indexed(t, load.INC{Default: []string{lib}, Known: true}, src)
+		got := 0
+		for _, d := range res.Diagnostics {
+			if d.Code == infer.CodeCallArity {
+				got++
+			}
+		}
+		if len(res.Loaded.Errors) != 1 || got != want {
+			t.Errorf("%q: errors %+v, diagnostics %+v, want one and %d call_arity", src, res.Loaded.Errors, res.Diagnostics, want)
+		}
 	}
 }
 
