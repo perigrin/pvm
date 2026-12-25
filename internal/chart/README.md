@@ -1007,6 +1007,14 @@ each statement is one of three things.
   `use`, the rest of the file read as written. Any other unknown write is
   unbounded.
 
+**The kind of gap.** `Unread.Hints` says that only the hints an import sets are
+not read: a `.tpm` declares the module's names, so none is hidden, `use
+Test::More`. A consumer that asks only whether a name may have been brought in
+reads past it. A gap in a module read from its source is never one, even where a
+hint call is what is not read (`TestUnreadHintsHideNoName`). `Unread.Conditional` says that perl
+may not run the import at all, a `use if` whose condition is not known true
+(`TestUnreadConditional`).
+
 **The loader gap.** What the loader fails to detect that perl would is taken
 as absent (perigrin: "Build it as if Unread brings nothing"): names already
 recorded keep their facts, the hints in force stay, `@INC` and `%INC` keep

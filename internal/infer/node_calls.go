@@ -4,6 +4,7 @@
 package infer
 
 import (
+	"slices"
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/cst"
@@ -295,7 +296,7 @@ func (w *nodeWalk[N]) branchesReturn(then, els N) (types.Type, bool) {
 func (w *nodeWalk[N]) subDecl(n N, r int) {
 	var name, proto, attr string
 	var body N
-	lexical, our, method, hasBody := false, false, false, false
+	lexical, our, method, hasBody, lvalue := false, false, false, false, false
 	for i := range n.Children(r) {
 		c := n.Child(r, i)
 		switch c.Symbol() {
@@ -317,7 +318,7 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 		case "proto":
 			proto = w.text(c)
 		case "subattrlist":
-			attr = w.attrProto(c)
+			attr, lvalue = w.attrs(c)
 		case "optsubbody", "optsigsubbody":
 			body, hasBody = c, c.Readings() != 1 || !strings.HasSuffix(ruleText(c.Rule(0)), "PERLY_SEMICOLON")
 		}
@@ -349,7 +350,9 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 		}
 	}
 	if name != "" && !lexical {
-		w.subs[q] = append(w.subs[q], declared{proto: proto, name: q, pos: sp.End, body: hasBody})
+		w.subs[q] = append(w.subs[q], declared{proto: proto, name: q, pos: sp.End, body: hasBody, parens: attr == "",
+			// perl keeps the attribute of an earlier `sub f :lvalue;`.
+			rvalue: !lvalue && !slices.ContainsFunc(w.subs[q], func(d declared) bool { return !d.rvalue })})
 		if hasBody {
 			own := sym
 			own.Name, own.our, key = q, "", q
@@ -385,17 +388,25 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 	}
 }
 
-// attrProto is the prototype a sub's attribute list n gives it, `($$)` for `:prototype($$)`, "" where it gives none.
-func (w *nodeWalk[N]) attrProto(n N) string {
-	proto := ""
+// attrs is what a sub's attribute list n says of it: its prototype, `($$)` for `:prototype($$)`, "" where it gives none,
+// and whether it is `:lvalue`.
+func (w *nodeWalk[N]) attrs(n N) (proto string, lvalue bool) {
 	w.each(n, func(a N) {
 		for r := range a.Readings() {
-			if ruleText(a.Rule(r)) == "attr ::= ATTRLIST PROTOTYPE" && w.text(a.Child(r, 0)) == "prototype" {
-				proto = w.text(a.Child(r, 1))
+			if !strings.HasPrefix(ruleText(a.Rule(r)), "attr ::= ATTRLIST") {
+				continue
+			}
+			switch w.text(a.Child(r, 0)) {
+			case "prototype":
+				if a.Children(r) == 2 {
+					proto = w.text(a.Child(r, 1))
+				}
+			case "lvalue":
+				lvalue = true
 			}
 		}
 	})
-	return proto
+	return proto, lvalue
 }
 
 // declareSigVar defines the variable a signature's element names, `$x`, `$y = 1` or `@rest`, at its sigil's type;
@@ -471,17 +482,25 @@ func (w *nodeWalk[N]) call(n N, r int) types.Type {
 			w.walk(c)
 		}
 	}
-	if !strings.HasPrefix(rule, "term ::= amper") || !w.amperWritten(n.Child(r, 0)) {
-		if !w.checkPrototype(name, n, args) {
-			return types.Unknown
-		}
+	amper := strings.HasPrefix(rule, "term ::= amper") && w.amperWritten(n.Child(r, 0))
+	if !amper && !w.checkPrototype(name, n, args) {
+		return types.Unknown
 	}
+	return w.called(name, n, args, amper, amper && n.Children(r) == 1)
+}
+
+// called is the type of the call n of the sub name with args, checked against the signatures declared for it. With
+// amper it is written with `&`, past its prototype, and with bare without parentheses too.
+func (w *nodeWalk[N]) called(name string, n N, args []N, amper, bare bool) types.Type {
 	c, ok := w.callee(name, n.Span().Start)
 	if !ok {
 		return types.Unknown
 	}
+	if amper {
+		c.proto = ""
+	}
 	if len(c.sigs) > 0 {
-		return w.declaredCall(name, c.proto, c.sigs, n, args)
+		return w.declaredCall(name, c.proto, c.sigs, n, args, bare)
 	}
 	return c.ret
 }

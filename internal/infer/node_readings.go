@@ -4,6 +4,7 @@
 package infer
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -20,6 +21,8 @@ const (
 	CodeStrictSubs = "strict-subs"
 	CodeStrictVars = "strict-vars"
 	CodeCallArity  = "call_arity"
+	// CodeRefScalarSlot is the refusal code of an operand that is no scalar lvalue where perl takes a reference to one.
+	CodeRefScalarSlot = "ref_scalar_slot"
 )
 
 // readingFrame is one reading of a node with several readings while it is walked: what it reports, each once, in
@@ -266,11 +269,12 @@ func (w *nodeWalk[N]) contradict() {
 
 // declared is a declaration of a sub: its prototype, parens included, "" where it has none or it is not known, its
 // name as perl's errors give it, the byte it is in force from, whether it gives the sub a body, as a definition and an
-// import do, and whether it is lexical.
+// import do, whether it is lexical, whether its prototype is written in parentheses after its name, which the signatures
+// feature makes a signature, and whether this file declares it without `:lvalue`, so that its call is no lvalue.
 type declared struct {
-	proto, name   string
-	pos           int
-	body, lexical bool
+	proto, name                   string
+	pos                           int
+	body, lexical, parens, rvalue bool
 }
 
 // ownImports are the modules whose subs are made in the package that uses them; another module exports its own. A
@@ -278,8 +282,8 @@ type declared struct {
 var ownImports = map[string]bool{"constant": true, "subs": true, "BEGIN": true}
 
 // declaredSub is the declaration in force at byte pos of the sub name, as perl has it there: a lexical sub in scope,
-// else the latest of an import the loader declares in the package in force, a sub this file declares in it, and a sub a
-// loaded module defines by that qualified name. One without a body, `sub f($$);`, changes nothing where the sub has a
+// else the latest of an import the loader declares in the package in force, a sub this file declares in it, a sub a
+// loaded module defines by that qualified name, and a function of perl's own builtin::. One without a body, `sub f($$);`, changes nothing where the sub has a
 // body: perl 5.42.0 only warns "Prototype mismatch". A sub is declared from the end of its body, so its own prototype
 // does not hold inside it: perl 5.42.0 compiles `sub f($$) { f(1) }` unless a `sub f($$);` comes before it.
 func (w *nodeWalk[N]) declaredSub(name string, pos int) (d declared, ok bool) {
@@ -291,7 +295,7 @@ func (w *nodeWalk[N]) declaredSub(name string, pos int) (d declared, ok bool) {
 	var all []declared
 	if sym, found := w.lexicalSub(name, pos); found {
 		if sym.our == "" {
-			return declared{proto: sym.proto, name: name, pos: int(sym.EndByte), lexical: true}, true
+			return declared{proto: sym.proto, name: name, pos: int(sym.EndByte), lexical: true, parens: true}, true
 		}
 		name, q = sym.our, sym.our
 	}
@@ -303,6 +307,11 @@ func (w *nodeWalk[N]) declaredSub(name string, pos int) (d declared, ok bool) {
 		all = append(all, declared{proto: i.Prototype, name: full, pos: i.Pos, body: i.Module != "subs"})
 	}
 	all = append(all, w.subs[q]...)
+	if strings.HasPrefix(q, "builtin::") {
+		if proto, found := load.Builtins()[q]; found {
+			all = append(all, declared{proto: proto, name: q, body: true})
+		}
+	}
 	if w.opts.Loaded != nil {
 		for _, s := range w.opts.Loaded.Defined {
 			if s.Name == q {
@@ -324,8 +333,7 @@ func colons(name string) string { return strings.ReplaceAll(name, "'", "::") }
 
 // gap is whether something the loader could not read, after byte from and no later than pos, may have declared the sub
 // name or changed it: an import, a BEGIN block, a use perl refuses; or, for a sub of another package, a loaded module,
-// since the loader lists no gap in what one defines. The loader does not tell an import whose names are unread from
-// one whose hints alone are, `use Test::More`, so either is a gap.
+// since the loader lists no gap in what one defines. An import whose hints alone are unread, `use Test::More`, is none.
 func (w *nodeWalk[N]) gap(name string, from, pos int) bool {
 	l := w.opts.Loaded
 	if l == nil {
@@ -338,7 +346,7 @@ func (w *nodeWalk[N]) gap(name string, from, pos int) bool {
 		return true
 	}
 	return slices.ContainsFunc(l.Unread, func(u load.Unread) bool {
-		return from < u.Pos && u.Pos <= pos && (u.Name == "" || bareName(u.Name) == bareName(name))
+		return !u.Hints && from < u.Pos && u.Pos <= pos && (u.Name == "" || bareName(u.Name) == bareName(name))
 	})
 }
 
@@ -448,30 +456,155 @@ func (w *nodeWalk[N]) checkSlot(n N, r int) {
 
 // checkPrototype is whether the call n, written without `&`, of name with args fits the prototype declared for name
 // before it. One that does not contradicts the reading, and is perl 5.42.0's compile error, "Too many arguments for
-// main::f" or "Not enough arguments for main::f", reported with its refusal code.
+// main::f" or "Not enough arguments for main::f", reported with its refusal code. An argument in a `\$` slot that certainly is no
+// scalar lvalue is another, "Type of arg 1 to main::f must be scalar (not constant item)".
 func (w *nodeWalk[N]) checkPrototype(name string, n N, args []N) bool {
 	d, _ := w.declaredSub(name, n.Span().Start)
-	if d.proto == "" || !d.lexical && w.gap(name, d.pos, n.Span().Start) {
-		// A BEGIN block the loader could not read may have undefined it, `BEGIN { undef *f }`.
+	if d.proto == "" {
 		return true
 	}
+	// A BEGIN block the loader could not read may have undefined it, `BEGIN { undef *f }`.
+	held := !d.lexical && w.gap(name, d.pos, n.Span().Start) || w.maybeSignature(d)
 	least, most := protoArity(d.proto)
+	lo, hi := 0, 0
+	for _, a := range args {
+		l, h := w.argCount(a)
+		lo, hi = lo+l, hi+h
+	}
 	msg := ""
 	switch {
-	case len(args) < least:
+	case hi < least:
 		msg = "Not enough arguments for "
-	case most >= 0 && len(args) > most:
+	case most >= 0 && lo > most:
 		msg = "Too many arguments for "
-	default:
-		return true
+	case lo == len(args) && hi == lo:
+		for i, slot := range protoSlots(d.proto) {
+			if slot != `\$` || i >= len(args) {
+				continue
+			}
+			if what, unread := w.notScalarLvalue(args[i]); what != "" &&
+				w.refuse(n, CodeRefScalarSlot, fmt.Sprintf("Type of arg %d to %s must be scalar (not %s)", i+1, d.name, what), held || unread) {
+				return false
+			}
+		}
+	}
+	return msg == "" || !w.refuse(n, CodeCallArity, msg+d.name, held)
+}
+
+// argCount is the least and most arguments the item arg of a call's list is: one, unless it is a comma list of several
+// readings, `new Foo (1), 2`, which one reading splits and another gives whole to `new`.
+func (w *nodeWalk[N]) argCount(arg N) (least, most int) {
+	kept := w.kept[arg.ID()]
+	if len(kept) == 0 {
+		kept = allReadings(arg.Readings())
+	}
+	least = -1
+	for _, r := range kept {
+		lo, hi := 1, 1
+		switch rule := ruleText(arg.Rule(r)); rule {
+		case "listexpr ::= listexpr PERLY_COMMA term":
+			lo, hi = w.argCount(arg.Child(r, 0))
+			lo, hi = lo+1, hi+1
+		case "listexpr ::= listexpr PERLY_COMMA":
+			lo, hi = w.argCount(arg.Child(r, 0))
+		default:
+			if c, ok := w.only(arg, r); ok && nodeRules[rule] == rPass && (c.Symbol() == "listexpr" || c.Symbol() == "expr") {
+				lo, hi = w.argCount(c)
+			}
+		}
+		if least < 0 || lo < least {
+			least = lo
+		}
+		most = max(most, hi)
+	}
+	return least, most
+}
+
+// maybeSignature is whether the prototype d writes may be a signature instead: an import before it whose hints are unread
+// may turn the signatures feature on. perl 5.42.0 then compiles `sub f ($) {1} f(1, 2)`, and dies when it runs. Only these
+// four are both; it refuses `($$)` as a signature.
+func (w *nodeWalk[N]) maybeSignature(d declared) bool {
+	switch strings.Join(strings.Fields(d.proto), "") {
+	case "()", "($)", "(@)", "(%)":
+		return d.parens && w.opts.Loaded != nil &&
+			slices.ContainsFunc(w.opts.Loaded.Unread, func(u load.Unread) bool { return u.Hints && u.Pos < d.pos })
+	}
+	return false
+}
+
+// refuse reports n as what perl refuses at compile time, by its refusal code, and the reading that has it as
+// contradicting a declared fact: perl compiles no such reading. A finding that rests on something unread is held, since
+// it is not certain: nothing is reported and no reading is contradicted. It is whether n is reported.
+func (w *nodeWalk[N]) refuse(n N, code, msg string, held bool) bool {
+	if held {
+		return false
 	}
 	w.contradict()
 	sp := n.Span()
-	w.report(Diagnostic{
-		StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Error, Code: CodeCallArity,
-		Message: msg + d.name,
-	})
-	return false
+	w.report(Diagnostic{StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Error, Code: code, Message: msg})
+	return true
+}
+
+// checkAliased is whether operand may be the left operand of n's operator op of the given fixity, `++`, `+=`, where
+// CORE.tpm declares that an aliased scalar: perl 5.42.0 refuses there what a `\$` slot refuses, "Can't modify constant
+// item in preincrement (++)".
+func (w *nodeWalk[N]) checkAliased(n, operand N, op, fixity string) bool {
+	if !slices.ContainsFunc(w.core.operator(op, fixity), func(s types.Signature) bool {
+		return len(s.Params) > 0 && s.Params[0].Alias && s.Params[0].Sigil == '$'
+	}) {
+		return true
+	}
+	what, unread := w.notScalarLvalue(operand)
+	return what == "" || !w.refuse(n, CodeRefScalarSlot, "Can't modify "+what+" in "+op, unread)
+}
+
+// notScalarLvalue is what arg is where it certainly is no scalar lvalue, as perl's errors name it, and else "": a
+// literal, a whole array or hash, a `!`, or a call of a sub this file declares before it without `:lvalue`. unread is
+// whether that rests on something the loader did not read. perl 5.42.0 does not refuse the call of a lexical sub, or of
+// one it has not seen yet, `sref(g()); sub g {}`; one of an imported sub is not judged, since the loader does not say
+// whether it is `:lvalue`.
+func (w *nodeWalk[N]) notScalarLvalue(arg N) (what string, unread bool) {
+	u, rule := w.unwrap(arg)
+	switch nodeRules[rule] {
+	case rThing:
+		if text := w.text(u); text[0] != '<' || strings.HasPrefix(text, "<<") && w.thing(text) != types.Unknown {
+			return "constant item", false
+		}
+	case rBuiltin:
+		if u.Children(0) == 1 && u.Child(0, 0).Symbol() == "FUNC" && w.typeOf(u) == types.Str {
+			return "string", false
+		}
+	case rWord:
+		if rule == "term ::= QWLIST" {
+			return "constant item", false
+		}
+	case rVariable, rCast:
+		switch {
+		case strings.HasPrefix(rule, "ary ::="), rule == "term ::= term ARROW CAST_SNAIL":
+			return "array", false
+		case strings.HasPrefix(rule, "hsh ::="), rule == "term ::= term ARROW CAST_PERCENT_SIGN":
+			return "hash", false
+		}
+	case rMy:
+		if u.Children(0) == 2 {
+			return w.notScalarLvalue(u.Child(0, 1))
+		}
+	case rPrefix:
+		if w.text(u.Child(0, 0)) == "!" {
+			return "not", false
+		}
+	case rCall:
+		name := ""
+		if strings.HasPrefix(rule, "term ::= amper") {
+			name = w.amperName(u.Child(0, 0))
+		} else if !strings.HasPrefix(rule, "subscripted ::=") {
+			name = w.text(u.Child(0, 0))
+		}
+		if d, _ := w.declaredSub(name, u.Span().Start); d.rvalue {
+			return "subroutine entry", w.gap(name, d.pos, u.Span().Start)
+		}
+	}
+	return "", false
 }
 
 // protoArity is the least and most arguments the prototype proto, parens included, takes; most is -1 where a `@` or

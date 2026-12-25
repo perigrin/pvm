@@ -15,8 +15,10 @@ import (
 // spelling and fixity, with the class CORE.tpm puts it in.
 type coreTypes struct {
 	builtins map[string][]types.Signature
-	ops      map[[2]string][]types.Signature
-	class    map[[2]string]string
+	// protos are each builtin's prototype in parentheses, "" for one CORE.tpm gives none.
+	protos map[string]string
+	ops    map[[2]string][]types.Signature
+	class  map[[2]string]string
 	// failureUndef are the builtins CORE.tpm writes a Maybe[T] return for: their Undef is only a failed call's.
 	failureUndef map[string]bool
 	// uncounted are the builtins CORE.tpm writes a Maybe[T] parameter for: an aggregate there is not its count.
@@ -29,7 +31,7 @@ var coreTables = sync.OnceValues(func() (*coreTypes, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &coreTypes{builtins: core.Signatures, ops: map[[2]string][]types.Signature{}, class: map[[2]string]string{},
+	c := &coreTypes{builtins: core.Signatures, protos: core.Protos, ops: map[[2]string][]types.Signature{}, class: map[[2]string]string{},
 		failureUndef: core.FailureUndef, uncounted: core.Uncounted}
 	for _, op := range core.Operators {
 		key := [2]string{op.Name, op.Fixity}
@@ -42,6 +44,32 @@ var coreTables = sync.OnceValues(func() (*coreTypes, error) {
 // builtin is the candidates of the builtin name, `CORE::name` too, and nil for a name CORE.tpm does not declare.
 func (c *coreTypes) builtin(name string) []types.Signature {
 	return c.builtins[strings.TrimPrefix(name, "CORE::")]
+}
+
+// accepts is whether the builtin name takes n arguments: whether one of its candidates does, or its prototype where
+// CORE.tpm declares no more, `lock`. known is false of a name it says neither of.
+func (c *coreTypes) accepts(name string, n int) (ok, known bool) {
+	if sigs := c.builtin(name); len(sigs) > 0 {
+		return types.Accepts(sigs, n), true
+	}
+	proto := c.protos[name]
+	if proto == "" {
+		return false, false
+	}
+	least, most := protoArity(proto)
+	return n >= least && (most < 0 || n <= most), true
+}
+
+// takesExtra is whether perl 5.42.0 compiles a call of the builtin name with more arguments than it takes, `close($x,
+// $x)`: one whose only slot is a handle, `*`, or a reference to what it is given, `\[$@%*]`, and six more
+// (TestBuiltinArityIsPerls).
+func (c *coreTypes) takesExtra(name string) bool {
+	switch name {
+	case "eval", "evalbytes", "goto", "not", "prototype", "scalar":
+		return true
+	}
+	proto := strings.Trim(c.protos[name], "()")
+	return proto == "*" || proto == ";*" || strings.HasPrefix(proto, `\[`) && strings.IndexByte(proto, ']') == len(proto)-1
 }
 
 // operator is the candidates of the operator spelled op of the given fixity, "infix" or "prefix".

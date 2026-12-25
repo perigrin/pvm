@@ -83,7 +83,7 @@ func (s *session) useHints(sc *fileScope, u use, facts *Facts) {
 		return
 	}
 	names, literal := flagNames(u.list, u.listGiven)
-	s.applyTags(sc, u, facts.tags, names, literal)
+	s.applyTags(sc, u, facts.tags, names, literal, facts.Declared)
 }
 
 // loaded applies the load tags of the module e holds at u, the first time it is loaded: perl 5.42.0 runs a module's
@@ -91,19 +91,20 @@ func (s *session) useHints(sc *fileScope, u use, facts *Facts) {
 func (s *session) loaded(sc *fileScope, e *entry, u use) {
 	if !e.loaded {
 		e.loaded = true
-		s.applyTags(sc, u, e.facts.loadTags, nil, true)
+		s.applyTags(sc, u, e.facts.loadTags, nil, true, false)
 	}
 }
 
-// applyTags applies t to the scope at u, as hintsOf resolves them against the use list's names.
-func (s *session) applyTags(sc *fileScope, u use, t tags, names []string, literal bool) {
+// applyTags applies t to the scope at u, as hintsOf resolves them against the use list's names;
+// declared is whether a `.tpm` declares the names of the module's import, so that a gap is one of hints alone.
+func (s *session) applyTags(sc *fileScope, u use, t tags, names []string, literal, declared bool) {
 	hs, gaps, lex := s.hintsOf(u.module, t, names, literal, nil)
 	for _, h := range hs {
 		h.Module, h.Pos, h.Package = u.module, u.end, u.pkg
 		sc.hints = append(sc.hints, h)
 	}
 	for _, why := range gaps {
-		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why})
+		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why, Hints: declared})
 	}
 	for _, x := range lex {
 		sc.decls = append(sc.decls, Decl{Name: x.name, Prototype: x.proto, PrototypeKnown: x.known, Lexical: true, Module: u.module, Pos: u.end, Package: u.pkg})

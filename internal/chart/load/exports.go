@@ -520,7 +520,7 @@ func (s *session) use(sc *fileScope, u use) {
 			}
 		}
 		names, literal := flagNames(u.list, u.listGiven)
-		s.applyTags(sc, u, facts.untags, names, literal)
+		s.applyTags(sc, u, facts.untags, names, literal, false)
 		return
 	}
 	if !tpm.Pragmas[u.module] && !u.top {

@@ -1917,14 +1917,15 @@ func (s *session) useIf(sc *fileScope, u use) {
 	if len(its) < 2 {
 		return
 	}
-	target, ok := constantName(its[1])
-	if !ok {
-		sc.unread = append(sc.unread, Unread{Module: "if", Pos: u.end, Package: u.pkg, Reason: "use if's module is computed"})
-		return
-	}
 	cond := truth(its[0])
 	if cond == "" {
 		cond = versionTruth(its[0], s.inc.Version)
+	}
+	target, ok := constantName(its[1])
+	if !ok {
+		sc.unread = append(sc.unread, Unread{Module: "if", Pos: u.end, Package: u.pkg, Reason: "use if's module is computed",
+			Conditional: cond != "true"})
+		return
 	}
 	switch cond {
 	case "false":
@@ -1942,7 +1943,8 @@ func (s *session) useIf(sc *fileScope, u use) {
 		}
 		s.use(sc, use{module: target, list: rest, listGiven: len(rest) > 0, method: method, end: u.end, pkg: u.pkg, at: u.at, no: u.no})
 	default:
-		sc.unread = append(sc.unread, Unread{Module: target, Pos: u.end, Package: u.pkg, Reason: "use if's condition is not known statically"})
+		sc.unread = append(sc.unread, Unread{Module: target, Pos: u.end, Package: u.pkg, Reason: "use if's condition is not known statically",
+			Conditional: true})
 	}
 }
 

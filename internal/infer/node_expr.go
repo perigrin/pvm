@@ -41,7 +41,21 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return types.Unknown
 	case rThing:
 		return w.thing(w.text(n.Child(r, 0)))
-	case rWord, rGlob, rIncDec, rLoopex, rSlice, rDo:
+	case rDo:
+		w.children(n, r)
+		if items, ok := w.parenthesized(n.Child(r, 1)); ok {
+			w.checkBuiltinArity("do", n, items) // `do($x, $x)`; a block is none
+		}
+		return types.Unknown
+	case rIncDec:
+		w.children(n, r)
+		if first := n.Child(r, 0); first.Symbol() == "PREINC" || first.Symbol() == "PREDEC" {
+			w.checkAliased(n, n.Child(r, 1), w.text(first), "prefix")
+		} else {
+			w.checkAliased(n, first, w.text(n.Child(r, 1)), "postfix")
+		}
+		return types.Unknown
+	case rWord, rGlob, rLoopex, rSlice:
 		// None of these is typed: a word is a name, qw's value is its context's, and the rest are not read.
 		w.children(n, r)
 		if ruleText(n.Rule(r)) == "term ::= BAREWORD" {
@@ -137,7 +151,7 @@ func (w *nodeWalk[N]) thing(t string) types.Type {
 			return types.Int
 		}
 		return types.Num
-	case c == '`', strings.HasPrefix(t, "qx"):
+	case c == '`', strings.HasPrefix(t, "qx"), strings.HasPrefix(t, "<<`"), strings.HasPrefix(t, "<<~`"):
 		return types.Unknown
 	case c == '\'', c == '"', c == 'v', strings.HasPrefix(t, "<<"), strings.HasPrefix(t, "q"):
 		return types.Str
@@ -313,6 +327,14 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 			args = append(args, w.items(c)...)
 		}
 	}
+	if _, ok := w.imported(name, n.Span().Start); ok {
+		// The import overrides the builtin.
+		w.children(n, r)
+		if !w.checkPrototype(name, n, args) {
+			return types.Unknown
+		}
+		return w.called(name, n, args, false, false)
+	}
 	sigs := w.core.builtin(name)
 	// A `$` slot leaves its argument's context unknown, so an aggregate there reaches checkArg as itself, a ternary's
 	// arm too: perl 5.42.0 -w warns "length() used on @a" on `length(1 ? @a : "x")`. A slurpy slot is list context.
@@ -332,6 +354,9 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	} else {
 		w.children(n, r)
 	}
+	if !w.checkBuiltinArity(name, n, args) {
+		return types.Unknown
+	}
 	if strings.TrimPrefix(name, "CORE::") == "return" {
 		w.returned(args)
 	}
@@ -342,7 +367,7 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 		return types.Unknown
 	}
 	if base := strings.TrimPrefix(name, "CORE::"); base != "return" {
-		w.checkBuiltin(base, sigs, n, args)
+		w.checkBuiltin(base, sigs, args)
 	}
 	if len(args) == 1 {
 		if base := strings.TrimPrefix(name, "CORE::"); base == "pop" || base == "shift" {
@@ -390,6 +415,9 @@ func (w *nodeWalk[N]) assign(n N, r int) types.Type {
 	}
 	t := w.walk(rt)
 	w.walk(l)
+	if !w.checkAliased(n, l, op, "infix") {
+		return types.Unknown
+	}
 	if listAssign {
 		if !declared {
 			for _, item := range items {

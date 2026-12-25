@@ -143,6 +143,43 @@ afresh: what is found of it is what the readings kept find, whichever is walked
 first (`TestKeptFactsWhicheverReadingIsFirst`), and what it reports is reported
 once (`TestNodeInferSharedSubtreeDiagnosedOnce`).
 
+## Refusal codes
+
+A call or an operand perl 5.42.0 refuses at compile time, and the chart accepts,
+is an `Error` diagnostic here, whose code is the
+code the refusal has in `internal/parse`. A reading perl refuses contradicts a
+declared fact, so another reading perl compiles is kept in its place.
+
+- `call_arity`: a sub's call with a count of arguments its prototype does not
+  take (above), and a builtin's with one no candidate of `CORE.tpm` takes, or
+  its prototype where that is all `CORE.tpm` says: `each()`, `localtime(1, 2)`,
+  `select(1, 2)`. perl 5.42.0 compiles some builtins with more arguments than
+  they use, `close($x, $x)`, and `not()` and `do()` with none.
+  `testdata/builtin_arity.txt` records perl's verdict on every builtin with
+  none to six (`TestBuiltinArityIsPerls`).
+
+Only what is certain is an error. A call that some import overrides, `use subs
+'each'`, is that sub's call; and one after an import or a `BEGIN` block that
+may bring a name the loader did not read is held, since that may have overridden
+the builtin: nothing is reported and no reading is ruled out. `use Test::More`,
+whose names are read and whose hints are not, overrides nothing; only `fc`,
+`any` and `all`, which a feature makes builtins, are held after it. `CORE::each()`
+is always the builtin (`TestBuiltinArityOverridden`). A call with a parenthesized list among its
+arguments is not judged either, since perl counts `pipe(my ($r, $w))` as two
+and `localtime((1, 2))` as one: `localtime((1, 2))` is an error the walk misses.
+
+`testdata/refusal_codes.txt` records what perl 5.42.0 says of 204 sources, both
+those it refuses and near ones it compiles, which raise no error
+(`TestRefusalCodesNotOnValidInput`). A call the signatures of a declaration
+file refuse is another matter: perl compiles `floor(1, 2)`, which dies when it
+runs, and its code is `arity-mismatch`.
+
+That count is of values, so an argument that may be other than one makes it a
+least count: `floor(@a)`, `floor(<STDIN>)`. A form is one value only where it
+certainly is (`flattens`). `&is(...)` passes its prototype by, and a bare
+`&is` passes on the caller's `@_`, or calls nothing in `\&is` and `defined &is`,
+so it is not counted (`TestAmperCallCountsOneValue`, `TestBareAmperIsNotCounted`).
+
 ## Strict errors
 
 Under `use strict`, a bare word (`Bareword "foo" not allowed`) and an
@@ -185,7 +222,9 @@ Builtins and operators are typed from `CORE.tpm` as `tpm.CORE` reads it: a
 builtin's candidates by its name, an operator's by its spelling and fixity,
 and whether an operator yields an operand (`||`, `and`) by the class
 `CORE.tpm` puts it in. No file of the walk keeps a table of builtins or
-operators beside it (`TestNodeInferCoreTablesFromTpm`).
+operators beside it (`TestNodeInferCoreTablesFromTpm`), save the names of the
+six builtins, not said by their declaration, that perl compiles with extra
+arguments and the two that take none (`takesExtra`, `checkBuiltinArity`).
 
 ## Calls, subs and packages
 

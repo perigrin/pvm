@@ -8,21 +8,14 @@ import (
 	"strconv"
 	"strings"
 
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/types"
 )
 
-// checkBuiltin checks the builtin call n of name, whose CORE.tpm candidates are sigs, with args: fewer arguments
-// than every candidate takes is an arity mismatch, and an argument that fits its slot no way perl reads it is a type
-// mismatch. open's first argument may be a string naming the handle it opens, which then holds a Scalar.
-func (w *nodeWalk[N]) checkBuiltin(name string, sigs []types.Signature, n N, args []N) {
-	if least := builtinMinArity(sigs); len(args) < least {
-		sp := n.Span()
-		w.report(Diagnostic{
-			StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Error,
-			Code: CodeArityMismatch, Message: arityMessage(name, least, len(args)),
-		})
-		return
-	}
+// checkBuiltin checks the builtin call n of name, whose CORE.tpm candidates are sigs, with args: an argument that fits
+// its slot no way perl reads it is a type mismatch. open's first argument may be a string naming the handle it opens,
+// which then holds a Scalar.
+func (w *nodeWalk[N]) checkBuiltin(name string, sigs []types.Signature, args []N) {
 	opened := ""
 	if name == "open" && len(args) > 0 {
 		if sigil, v, ok := w.variable(args[0]); ok && sigil == "$" {
@@ -40,11 +33,67 @@ func (w *nodeWalk[N]) checkBuiltin(name string, sigs []types.Signature, n N, arg
 	}
 }
 
+// checkBuiltinArity is whether the call n of the builtin written has a number of arguments perl compiles it with, as far
+// as is certain. One that does not contradicts the reading, and is perl 5.42.0's compile error, "Not enough arguments for each"
+// or "Too many arguments for localtime", reported with its refusal code as checkPrototype reports a sub's. The name is
+// the builtin's, where perl says "select system call" and "defined operator".
+func (w *nodeWalk[N]) checkBuiltinArity(written string, n N, args []N) bool {
+	name, k := strings.TrimPrefix(written, "CORE::"), len(args)
+	ok, known := w.core.accepts(name, k)
+	if ok || !known || k == 0 && (name == "not" || name == "do") || slices.ContainsFunc(args, func(a N) bool { return !w.counted(a) }) {
+		return true
+	}
+	// No builtin that needs a count of arguments needs more than msgrcv's five.
+	for more := k + 1; more <= 5; more++ {
+		if fits, _ := w.core.accepts(name, more); fits {
+			return !w.refuse(n, CodeCallArity, "Not enough arguments for "+name, w.mayOverride(written, n.Span().Start))
+		}
+	}
+	if w.core.takesExtra(name) {
+		return true
+	}
+	return !w.refuse(n, CodeCallArity, "Too many arguments for "+name, w.mayOverride(written, n.Span().Start))
+}
+
+// counted is whether arg is one argument of the builtin call it is in. perl takes a parenthesized list that is the whole
+// list of some as its items, `pipe(my ($r, $w))`, and of others as one, `localtime((1, 2))`; and a comma list of several
+// readings is not split.
+func (w *nodeWalk[N]) counted(arg N) bool {
+	u, rule := w.unwrap(arg)
+	if u.Readings() > 1 {
+		return u.Symbol() != "listexpr" && u.Symbol() != "expr"
+	}
+	if strings.HasPrefix(rule, "myattrterm ::= KW_MY") {
+		u = u.Child(0, 1)
+	}
+	items, ok := w.parenthesized(u)
+	return !ok || len(items) == 1 && w.counted(items[0])
+}
+
+// mayOverride is whether something the loader did not read may make the word name at byte pos another sub's than the
+// builtin's. An import whose hints alone are unread, `use Test::More`, overrides nothing, but may turn off the feature
+// that makes fc, any or all a builtin: perl 5.42.0 then compiles `sub fc {1} fc(1, 2)`. `CORE::name` is always the
+// builtin.
+func (w *nodeWalk[N]) mayOverride(name string, pos int) bool {
+	l := w.opts.Loaded
+	switch {
+	case strings.HasPrefix(name, "CORE::"):
+		return false
+	case l == nil || l.Error != nil && l.Error.Pos <= pos:
+		return true
+	}
+	gated := name == "fc" || name == "any" || name == "all"
+	return slices.ContainsFunc(l.Unread, func(u load.Unread) bool {
+		return u.Pos <= pos && (u.Name == "" || bareName(u.Name) == name) && (!u.Hints || gated)
+	})
+}
+
 // declaredCall types the call n, with args, of a sub whose declared candidates are sigs and whose prototype is proto,
 // as calls.go's declaredCall does: the candidate the arguments select gives its return, and a call no candidate takes
 // is an arity mismatch. An argument that flattens, as flattens says, hands the call any number of values unless the
-// prototype gives it a slot of its own, so the call has at least its other arguments.
-func (w *nodeWalk[N]) declaredCall(name, proto string, sigs []types.Signature, n N, args []N) types.Type {
+// prototype gives it a slot of its own, so the call has at least its other arguments. With bare it is `&f`, which passes on
+// the caller's @_, or calls nothing in `\&f` and `defined &f`: its count of arguments is not known.
+func (w *nodeWalk[N]) declaredCall(name, proto string, sigs []types.Signature, n N, args []N, bare bool) types.Type {
 	argTypes := make([]types.Type, len(args))
 	fixed, placed := 0, len(args)
 	for i, arg := range args {
@@ -56,7 +105,7 @@ func (w *nodeWalk[N]) declaredCall(name, proto string, sigs []types.Signature, n
 		}
 	}
 	ctx := w.ctx[n.ID()]
-	flat := fixed < len(args)
+	flat := fixed < len(args) || bare
 	var sel types.Selection
 	if flat {
 		sel = flattenedSelect(sigs, fixed, ctx)
@@ -98,10 +147,15 @@ func (w *nodeWalk[N]) declaredCall(name, proto string, sigs []types.Signature, n
 // takes the rest of the list: an array or a hash there is one argument. Measured on 5.42.0, `sub f (\[@%]) {}` passes
 // `f(@x)` one reference, and a `$`, `_`, `*`, `+` or `;$` slot passes `@x` as one argument; `sub f {}`, with no
 // prototype, passes its elements.
-func protoSlotAt(proto string, i int) bool {
+func protoSlotAt(proto string, i int) bool { return i < len(protoSlots(proto)) }
+
+// protoSlots are the slots of proto, parens included, that take one argument each, as it writes them: `$`, `\@`,
+// `\[$@%]`.
+func protoSlots(proto string) []string {
 	inner := strings.TrimSuffix(strings.TrimPrefix(proto, "("), ")")
-	slots := 0
+	var slots []string
 	for k := 0; k < len(inner); k++ {
+		start := k
 		switch inner[k] {
 		case '\\':
 			k++
@@ -110,14 +164,14 @@ func protoSlotAt(proto string, i int) bool {
 					k++
 				}
 			}
-			slots++
+			slots = append(slots, inner[start:min(k+1, len(inner))])
 		case '@', '%':
-			return i < slots
+			return slots
 		case '$', '&', '*', '+', '_':
-			slots++
+			slots = append(slots, inner[k:k+1])
 		}
 	}
-	return i < slots
+	return slots
 }
 
 // checkArg is calls.go's checkArg over cst.Node, which documents each second chance an argument has to fit its slot.
@@ -188,29 +242,49 @@ func (w *nodeWalk[N]) flattened(arg N, actual types.Type) types.Type {
 	return actual&^(types.Array|types.Hash|types.Void) | elem
 }
 
-// flattens is calls.go's flattensArgument over cst.Node: whether arg's own form may hand a call other than exactly one
-// value. An array, a hash, a dereference of either or of code, a slice, a call that may return a list, a do, a range
-// and a qw of other than one word do; so does a parenthesized list of other than one item, and a ternary or a logical
-// operator's right where an arm does.
+// flattens is whether arg's own form may hand a call other than exactly one value: false only of a form that certainly is
+// one, as perl 5.42.0's `sub cnt { scalar @_ } &cnt(ARG)` counts it.
 func (w *nodeWalk[N]) flattens(arg N) bool {
 	if items, ok := w.parenthesized(arg); ok {
 		return len(items) != 1 || w.flattens(items[0])
 	}
 	u, rule := w.unwrap(arg)
 	switch nodeRules[rule] {
+	case rSubscript:
+		// `(1, 2)[0, 1]` and `qw(a b)[0, 1]` are slices of a list.
+		return strings.HasPrefix(rule, "subscripted ::= PERLY_PAREN_OPEN") || strings.HasPrefix(rule, "subscripted ::= QWLIST")
+	case rArylen, rGlob, rPrefix, rIncDec, rAnonArray, rAnonHash, rAnonSub:
+		return false
 	case rVariable:
-		sigil, _, _ := w.variable(arg)
-		return sigil == "@" || sigil == "%"
+		return !strings.HasPrefix(rule, "scalar ::=")
+	case rThing:
+		text := w.text(u)
+		return strings.HasPrefix(text, "<") && (!strings.HasPrefix(text, "<<") || text == "<<>>")
 	case rCast:
-		return w.typeOf(u)&(types.Array|types.Hash) != 0 || strings.HasSuffix(rule, "PERLY_AMPERSAND")
-	case rSlice, rCall, rMethod, rDo:
-		return true
+		return !strings.HasPrefix(rule, "gelem ::=") && !strings.HasSuffix(rule, "CAST_STAR")
 	case rWord:
 		if rule != "term ::= QWLIST" {
-			return false
+			return w.gap(w.text(u), -1, u.Span().Start) // it may be a sub
 		}
 		words := strings.TrimSpace(strings.TrimPrefix(w.text(u), "qw"))
 		return len(words) < 2 || len(strings.Fields(words[1:len(words)-1])) != 1
+	case rMy, rLocal:
+		return u.Children(0) != 2 || w.flattens(u.Child(0, 1))
+	case rAssign:
+		return w.flattens(u.Child(0, 0))
+	case rRefgen:
+		// `\(@a)` is a reference to each, and `\@a`, `\my @a` and `\&f` one.
+		op := u.Child(0, 1)
+		v, rule := w.unwrap(op)
+		if nodeRules[rule] == rMy && v.Children(0) == 2 {
+			_, list := w.parenthesized(v.Child(0, 1))
+			return list
+		}
+		return nodeRules[rule] != rVariable && (rule != "term ::= amper" || !w.amperWritten(v.Child(0, 0))) && w.flattens(op)
+	case rPattern:
+		text := w.text(u)
+		return !strings.HasPrefix(text, "s") && !strings.HasPrefix(text, "y") && !strings.HasPrefix(text, "tr") &&
+			!strings.HasPrefix(text, "qr")
 	case rTernary:
 		return w.flattens(u.Child(0, 2)) || w.flattens(u.Child(0, 4))
 	case rBinop:
@@ -219,19 +293,34 @@ func (w *nodeWalk[N]) flattens(arg N) bool {
 			return true
 		case "||", "//", "&&", "or", "and":
 			return w.flattens(u.Child(0, 2))
+		case "=~":
+			// A match gives its groups, by qr// or a string too: `"ab" =~ "(.)(.)"` is two.
+			rt, rule := w.unwrap(u.Child(0, 2))
+			return nodeRules[rule] != rPattern || strings.HasPrefix(w.text(rt), "qr") || w.flattens(rt)
+		case "x":
+			_, isList := w.parenthesized(u.Child(0, 0))
+			_, left := w.unwrap(u.Child(0, 0))
+			return isList || left == "term ::= QWLIST"
 		}
+		return false
 	case rBuiltin:
+		if u.Children(0) == 1 && u.Child(0, 0).Symbol() == "FUNC" {
+			return w.typeOf(u) != types.Str // a string that interpolates, or a command
+		}
 		return w.returnsList(arg)
 	}
-	return false
+	return true
 }
 
 // returnsList is calls.go's callReturnsList for a builtin: one of its candidates answers a list, which undef's does
 // not.
 func (w *nodeWalk[N]) returnsList(n N) bool {
 	name, _, _ := w.builtinCall(n)
-	if name == "undef" {
+	switch name {
+	case "undef":
 		return false
+	case "eval", "evalbytes":
+		return true
 	}
 	sigs := w.core.builtin(name)
 	return len(sigs) == 0 || slices.ContainsFunc(sigs, func(s types.Signature) bool {
