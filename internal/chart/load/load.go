@@ -358,13 +358,15 @@ func (s *session) coreOperators() ([]tpm.Operator, error) {
 }
 
 // maxAgain is how many readings again one load makes: without a limit, n modules that each load all the others in evals
-// that may die are read some n! times. It is counted over all modules, as their counts multiply. The count
-// over the library and the corpora is still to be taken.
+// that may die are read some n! times. It is counted over all modules, as their counts multiply. No load of
+// perl 5.42.0's 764 library files makes any, and none of 2,972 corpus files (perl.git's t/ among them) more than 2, so 200
+// is 100 times the most seen.
 const maxAgain = 200
 
 // cut makes e, stale and read no more, stand for a module not fully read: whatever a module read so far defines it may
 // define, prototype unknown where two of them differ, so that no error rests on a sub its last reading lacks or has
-// otherwise.
+// otherwise. A prototype they agree on stays known, the one thing an error may still rest on: whichever of them perl ran,
+// a sub it has there has that prototype, and an unknown one refuses programs perl accepts (`f { 2; 3 }` where f is `(&)`).
 func (s *session) cut(name string, e *entry) {
 	facts := &Facts{}
 	if e.facts != nil {
