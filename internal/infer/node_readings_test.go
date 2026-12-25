@@ -236,8 +236,8 @@ func TestRuleOutHandleByAbsentDeclaration(t *testing.T) {
 }
 
 // TestUnreadDeclarationLeavesBoth: where something the loader could not read before the print may have declared bar,
-// both readings are kept, and the handle's type error, which is reported, rules neither out, here or at a node around
-// them. After the print, or naming another sub, it is no gap.
+// both readings are kept, and the handle's type error, which is not certain and not reported, rules neither out, here or
+// at a node around them. After the print, or naming another sub, it is no gap.
 func TestUnreadDeclarationLeavesBoth(t *testing.T) {
 	for _, c := range []struct {
 		src   string
@@ -245,7 +245,7 @@ func TestUnreadDeclarationLeavesBoth(t *testing.T) {
 	}{
 		{"BEGIN { foo() } print bar (undef);", true},
 		{"use subs @x; print bar (undef);", true},
-		{"use Test::More; print bar (undef);", true},
+		{"use Test::More; print bar (undef);", false}, // its hints alone are unread, and bar is none of its names
 		{"use List::Util; print P::bar (undef);", true},
 		{"print bar (undef); BEGIN { foo() }", false},
 		{"BEGIN { $x = 1 } print bar (undef);", false},
@@ -264,7 +264,7 @@ func TestUnreadDeclarationLeavesBoth(t *testing.T) {
 		// Only the handle is given it, so where both readings are left they differ, and the word gets a G8.
 		want := []string{infer.CodeTypeMismatch}
 		if handle && other {
-			want = append(want, infer.CodeAmbiguous)
+			want = []string{infer.CodeAmbiguous} // the call, which perl may take, has no such error
 		}
 		if handle && !slices.Equal(codes(res.Diagnostics), want) {
 			t.Errorf("%q: %v, want codes %v", c.src, res.Diagnostics, want)
@@ -386,7 +386,7 @@ func TestRuleOutLaterDeclarationDoesNotCount(t *testing.T) {
 	late, early := "f(1); sub f() { 1 }", "sub f() { 1 } f(1);"
 	res, _ := analyzeNode(t, late)
 	checkCodes(t, res, late, nil, nil)
-	res, _ = analyzeNode(t, early)
+	res, _ = analyzeLoaded(t, early)
 	checkCodes(t, res, early, []string{infer.CodeCallArity}, nil)
 }
 
@@ -481,7 +481,7 @@ func TestRuleOutDeclaredFactLeavesOneThenReport(t *testing.T) {
 		t.Errorf("%q: %v, want the undef print is given", src, res.Diagnostics)
 	}
 	for _, c := range calledWords {
-		res, _ := analyzeNode(t, c.src)
+		res, _ := analyzeLoaded(t, c.src)
 		if c.report == "" && len(res.Diagnostics) == 0 {
 			continue
 		}
@@ -500,7 +500,7 @@ func TestRuleOutFeatureNotInForceAtSite(t *testing.T) {
 		"sub f($$) { 1 } use feature 'signatures'; f(1);",
 		"sub f($$) { 1 } { use feature 'signatures'; } f(1);",
 	} {
-		res, _ := analyzeNode(t, src)
+		res, _ := analyzeLoaded(t, src)
 		checkCodes(t, res, src, []string{infer.CodeCallArity}, nil)
 	}
 	src := "use feature 'signatures'; sub f($x, $y) { 1 } f(1);"

@@ -200,10 +200,10 @@ func (w *nodeWalk[N]) builtinCall(n N) (string, []N, bool) {
 // succeeded is actual, the type of n, as a slot judges it where n is a call of a builtin: without the Undef CORE.tpm
 // says it gives only when it fails (its Maybe[T] return), as calls.go's succeeded judges it. `scalar` hands on its
 // argument's result, and a type that is only Undef is kept.
-//
-// shortcut: a call of a sub of this file whose every return is such a result is not judged so, as calls.go's
-// returnsBuiltinResult judges it; port that when a sub wrapping fileno or the like turns up reported.
 func (w *nodeWalk[N]) succeeded(n N, actual types.Type) types.Type {
+	if items, ok := w.parenthesized(n); ok && len(items) == 1 {
+		return w.succeeded(items[0], actual)
+	}
 	name, args, ok := w.builtinCall(n)
 	if !ok {
 		return actual

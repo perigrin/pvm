@@ -205,3 +205,16 @@ func TestLoaderTriedRequire(t *testing.T) {
 		}
 	}
 }
+
+// TestSubDefAnd: two prototypes that differ give none known, and the mark of a possible signature is kept from either and
+// makes no difference between them.
+func TestSubDefAnd(t *testing.T) {
+	plain, marked, other := subDef{"()", true, false}, subDef{"()", true, true}, subDef{"($)", true, false}
+	for _, c := range []struct{ a, b, want subDef }{
+		{plain, plain, plain}, {plain, marked, marked}, {marked, plain, marked}, {plain, other, subDef{}}, {marked, subDef{}, subDef{}},
+	} {
+		if got := c.a.and(c.b); got != c.want {
+			t.Errorf("%+v and %+v is %+v, want %+v", c.a, c.b, got, c.want)
+		}
+	}
+}

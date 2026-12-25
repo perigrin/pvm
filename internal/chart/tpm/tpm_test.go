@@ -36,12 +36,12 @@ func shipped(t *testing.T) map[string][]byte {
 	return files
 }
 
-// TestTPMRecognisesShippedFiles: decision §4.1 and §5.1, every one of the 55 shipped files is recognized on the
+// TestTPMRecognisesShippedFiles: decision §4.1 and §5.1, every one of the 56 shipped files is recognized on the
 // chart's engine and its forest built.
 func TestTPMRecognisesShippedFiles(t *testing.T) {
 	files := shipped(t)
-	if len(files) != 55 {
-		t.Fatalf("%d shipped .tpm files, want 55", len(files))
+	if len(files) != 56 {
+		t.Fatalf("%d shipped .tpm files, want 56", len(files))
 	}
 	for name, src := range files {
 		f, err := Read(src)
@@ -56,7 +56,9 @@ func TestTPMRecognisesShippedFiles(t *testing.T) {
 
 // TestTPMStatementCounts: decision §4.1 counts the four forms over the 55 files: sub 2,920, multi sub 381, package
 // 55, our 27. CORE.tpm's 27 file tests, `sub -e :prefix ...`, take sub to 2,947, its `->` line to 2,948, and
-// Moose/Role.tpm's `sub import;` (Moose::Exporter's import, a hint gap until RD retires) to 2,949.
+// Moose/Role.tpm's `sub import;` (Moose::Exporter's import, a hint gap until RD retires) to 2,949. The six-argument
+// sockaddr_in of Socket.tpm and IO/Socket.tpm takes multi sub to 383. builtin.tpm, with
+// blessed, reftype of two forms and is_bool, takes sub to 2951, multi sub to 385 and package to 56.
 func TestTPMStatementCounts(t *testing.T) {
 	got := map[string]int{}
 	for name, src := range shipped(t) {
@@ -68,7 +70,7 @@ func TestTPMStatementCounts(t *testing.T) {
 			got[s.Form]++
 		}
 	}
-	want := map[string]int{"sub": 2949, "multi sub": 381, "package": 55, "our": 27}
+	want := map[string]int{"sub": 2951, "multi sub": 385, "package": 56, "our": 27}
 	if !maps.Equal(got, want) {
 		t.Errorf("statement counts %v, want %v", got, want)
 	}
