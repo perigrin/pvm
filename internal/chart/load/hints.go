@@ -809,7 +809,7 @@ func (tg *tagger) statement(m int32, ctx context) {
 	case "bare_statement_expression":
 		// `&name` alone is one call of name, however its tokens group
 		alone := sr.r.text(from) == "&" && sr.r.text(to-1) == ";" && to-from == 3 || sr.r.text(from) == "&" && to-from == 2
-		tg.expression(from, to, !tg.sure[span(fo, m)] || !alone && ambiguous(fo, m), ctx, line)
+		tg.expression(from, to, !tg.sure[span(fo, m)] || !alone && ambiguous(fo, m, tg.settled(from, to)), ctx, line)
 	case "bare_statement_sub_traditional", "bare_statement_sub_signature", "bare_statement_utilize", "bare_statement_null",
 		"bare_statement_package_declaration", "bare_statement_phaser", "bare_statement_format", "bare_statement_yadayada",
 		"bare_statement_class_declaration", "bare_statement_field_declaration":
@@ -878,7 +878,7 @@ func (tg *tagger) expression(from, to int, maybe bool, ctx context, line string)
 		}
 		e, why, _ := tg.st.sr.expression(from, to, true, line)
 		for _, topic := range topics {
-			tg.call(ctx, line, maybe, e, why, topic)
+			tg.call(ctx, line, maybe || tg.isSub(head), e, why, topic)
 		}
 		tg.scan(from+3, to, ctx, line)
 	case head == "$_" && r.text(from+1) == "->" && importMethods[r.text(from+2)] != "" && body == from+3 && (guarded == "for" || guarded == "foreach") && tg.words(body+1, to) != nil:
@@ -1412,14 +1412,32 @@ func assigns(op string) bool {
 	return op == "++" || op == "--" || strings.HasSuffix(op, "=")
 }
 
-// ambiguous is whether the subtree under node n reads more than one way.
-func ambiguous(fo *forest.Forest, n int32) bool {
+// settled is the token after a statement's `CLASS` in `CLASS->method`, where the file loads CLASS by a use and no sub of
+// that name is known: perl then reads the name as the class. It is from for any other statement.
+func (tg *tagger) settled(from, to int) int {
+	r := tg.st.sr.r
+	class := r.text(from)
+	if from+2 < to && r.tokIs(from, lexer.Word) && r.text(from+1) == "->" && !tg.isSub(class) &&
+		slices.ContainsFunc(tg.st.f.uses, func(u use) bool { return u.module == class }) {
+		return from + 1
+	}
+	return from
+}
+
+// isSub is whether a sub of name is known, the file's own or one it loads: `name->method` then calls it.
+func (tg *tagger) isSub(name string) bool {
+	named := func(d Decl) bool { return d.Name == name }
+	return tg.st.lastSub(qualified(tg.module, name)) >= 0 || slices.ContainsFunc(tg.st.sc.defined, named) || slices.ContainsFunc(tg.st.sc.decls, named)
+}
+
+// ambiguous is whether the subtree under node n reads more than one way, from token from on.
+func ambiguous(fo *forest.Forest, n int32, from int) bool {
 	seen := map[int32]bool{}
 	work := []int32{n}
 	for len(work) > 0 {
 		m := work[len(work)-1]
 		work = work[:len(work)-1]
-		if seen[m] {
+		if seen[m] || int(fo.Nodes[m].To) <= from {
 			continue
 		}
 		seen[m] = true

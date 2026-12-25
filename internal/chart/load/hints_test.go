@@ -167,9 +167,9 @@ func TestLoaderExportLexicallyIsGap(t *testing.T) {
 
 // TestLoaderHintInSomeReadingsIsGap: a hint call in only some readings of the module's forest is taken as absent, its
 // gap at the use. `Inner::Mod->import` reads as Inner::Mod's import called and as the import of whatever a sub
-// Inner::Mod returns, since a module's forest keeps both readings of a qualified name (resolve's shortcut, until a sub
-// of that name is known), so Inner::Mod's say is not read; feature's call reads one way and is. On 5.42.0, with no sub
-// Inner::Mod, `use Amb; say 1` compiles, which the chart refuses.
+// Inner::Mod returns, since a module's forest keeps both readings of a qualified name (resolve's shortcut), so
+// Inner::Mod's say is not read where the file has such a sub or does not load Inner::Mod itself; feature's call reads
+// one way and is. On 5.42.0 `use Amb; say 1` compiles with no sub Inner::Mod, and is refused with the one below.
 func TestLoaderHintInSomeReadingsIsGap(t *testing.T) {
 	dir := modules(t, map[string]string{
 		"Inner/Mod.pm": "package Inner::Mod;\nrequire feature;\nsub import { feature->import('say') }\n1;\n",
@@ -177,8 +177,23 @@ func TestLoaderHintInSomeReadingsIsGap(t *testing.T) {
 			"sub import {\n  feature->unimport('indirect');\n  Inner::Mod->import;\n}\n1;\n",
 	})
 	res := Load([]byte("use Amb;\n"), dir)
-	wantHints(t, res, "Amb: no feature indirect @8")
-	wantGap(t, res, "Amb", "calls Inner::Mod->import at a statement that reads more than one way")
+	wantHints(t, res, "Amb: no feature indirect @8", "Amb: feature say @8")
+	noGaps(t, res)
+	for name, head := range map[string]string{
+		"a sub of its name": "use Inner::Mod ();\nsub Inner::Mod { 'x' }\n",
+		"not loaded here":   "BEGIN { eval { require Inner::Mod } }\n",
+	} {
+		dir := modules(t, map[string]string{
+			"Inner/Mod.pm": "package Inner::Mod;\nrequire feature;\nsub import { feature->import('say') }\n1;\n",
+			"Amb.pm": "package Amb;\nrequire feature;\n" + head +
+				"sub import {\n  feature->unimport('indirect');\n  Inner::Mod->import;\n}\n1;\n",
+		})
+		res := Load([]byte("use Amb;\n"), dir)
+		if len(res.Hints) != 1 || res.Hints[0].Args[0] != "indirect" {
+			t.Errorf("%s: hints %+v, want no feature indirect", name, res.Hints)
+		}
+		wantGap(t, res, "Amb", "calls Inner::Mod->import at a statement that reads more than one way")
+	}
 }
 
 // TestLoaderComputedFeatureListIsGap: `use feature @f` and `no feature @f` turn on and off what the loader does not
