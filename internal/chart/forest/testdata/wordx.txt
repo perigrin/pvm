@@ -614,8 +614,8 @@ $z = foo::bar ~x %h;	MULOP	($z = ('foo::bar' x %h));
 CORE::class ~x; $z = 1;	BAREWORD	package x; ($z = 1);
 use feature 'class'; no warnings; CORE::class Foo {CORE::method ~x {1}}	BAREWORD	{ (); package Foo; method x { 1; } }
 $z = CORE::fc ~x $y;	METHCALL0	($z = CORE::fc($y->x));
-$z = CORE::fc ~x / 2;	REFUSED	($z = CORE::fc(('x' / 2)));
-$z = CORE::lc ~x / 2;	REFUSED	($z = lc(('x' / 2)));
+$z = CORE::fc ~x / 2;	BAREWORD	($z = CORE::fc(('x' / 2)));
+$z = CORE::lc ~x / 2;	BAREWORD	($z = lc(('x' / 2)));
 $z = CORE::time ~x %h;	MULOP	($z = (time x %h));
 $z = CORE::evalbytes ~x;	BAREWORD	($z = CORE::evalbytes('x'));
 use constant x => 5; $z = sub {1} ~x %y;	MULOP	($z = (sub { 1; } x %y));
@@ -626,3 +626,52 @@ print fc ~x %h;	BAREWORD	print(fc ('x' % 'h'));
 no warnings; sub any {1} $z = any ~x / 2;	BAREWORD	sub any { 1; } ($z = any(0.0));
 sub fc () {1} $z = fc ~x %h;	MULOP	sub fc () { 1; } ($z = (1 x %h));
 use feature 'switch'; no warnings; for (1) { when (1) { print break ~x %h } }	MULOP	foreach $_ (1) { when (1) { print(((break) x %h)); } }
+print continue ~x %h;	MULOP	print(((continue) x %h));
+*CORE::fc ~x %h;	MULOP	(*CORE::fc x %h);
+*CORE::fc ~x $y;	MULOP	(*CORE::fc x $y);
+*CORE::lc ~x %h;	MULOP	(*CORE::lc x %h);
+*CORE::lc ~x $y;	MULOP	(*CORE::lc x $y);
+$o->CORE::fc ~x %h;	MULOP	($o->CORE::fc x %h);
+$o->CORE::fc ~x $y;	MULOP	($o->CORE::fc x $y);
+$o->CORE::lc ~x %h;	MULOP	($o->CORE::lc x %h);
+$o->CORE::lc ~x $y;	MULOP	($o->CORE::lc x $y);
+&CORE::fc ~x %h;	MULOP	(&CORE::fc x %h);
+&CORE::fc ~x $y;	MULOP	(&CORE::fc x $y);
+&CORE::lc ~x %h;	MULOP	(&CORE::lc x %h);
+&CORE::lc ~x $y;	MULOP	(&CORE::lc x $y);
+use constant x => 5; print CORE::time ~x %h;	MULOP	print((time x %h));
+use constant x => 5; print __CLASS__ ~x %h;	REFUSED	print(__CLASS__ (5 % 'h'));
+use constant x => 5; print __SUB__ ~x %h;	REFUSED	print(__SUB__ (5 % 'h'));
+use constant x => 5; print continue ~x %h;	MULOP	print(((continue) x %h));
+use constant x => 5; print method ~x %h;	REFUSED	print(method (5 % 'h'));
+use constant x => 5; *CORE::fc ~x %h;	MULOP	(*CORE::fc x %h);
+use constant x => 5; *CORE::fc ~x $y;	MULOP	(*CORE::fc x $y);
+use constant x => 5; *CORE::lc ~x %h;	MULOP	(*CORE::lc x %h);
+use constant x => 5; *CORE::lc ~x $y;	MULOP	(*CORE::lc x $y);
+use constant x => 5; $o->CORE::fc ~x %h;	MULOP	($o->CORE::fc x %h);
+use constant x => 5; $o->CORE::fc ~x $y;	MULOP	($o->CORE::fc x $y);
+use constant x => 5; $o->CORE::lc ~x %h;	MULOP	($o->CORE::lc x %h);
+use constant x => 5; $o->CORE::lc ~x $y;	MULOP	($o->CORE::lc x $y);
+use constant x => 5; &CORE::fc ~x %h;	MULOP	(&CORE::fc x %h);
+use constant x => 5; &CORE::fc ~x $y;	MULOP	(&CORE::fc x $y);
+use constant x => 5; &CORE::lc ~x %h;	MULOP	(&CORE::lc x %h);
+use constant x => 5; &CORE::lc ~x $y;	MULOP	(&CORE::lc x $y);
+print method ~x %h;	REFUSED	print(method ('x' % 'h'));
+print __SUB__ ~x %h;	REFUSED	print(__SUB__ ('x' % 'h'));
+use constant x => 3; sub area { ~x / 2 }	BAREWORD|FUNC0SUB	sub area { 1.5; }
+use constant x => 3; @l = map { ~x / $_ } @m;	BAREWORD|FUNC0SUB	(@l = map({(3 / $_);} @m));
+use constant x => 3; sub area { ~x & 3 }	BAREWORD|FUNC0SUB	sub area { 3; }
+use constant x => 3; sub area { ~x % 3 }	BAREWORD|FUNC0SUB	sub area { 0; }
+use constant x => 3; if ($a) { ~x / 2 }	BAREWORD|FUNC0SUB	if ($a) { '???'; }
+print foo x ~x & 3;	MULOP	print(foo ('x' x &3));
+print foo ~x x & 3;	BAREWORD	print(foo ('x' x &3));
+print continue ~x % 3;	MULOP	print(((continue) x %3));
+$z = continue ~x % 3;	MULOP	($z = ((continue) x %3));
+package Q; use constant OUT => 1; package main; use constant x => 7; print OUT ~x & 3;	REFUSED	package Q; package main; print(OUT 3);
+print foo x ~x % 3;	MULOP	print(foo ('x' x %3));
+print break ~x / 2;	BAREWORD	print(break ('x' / 2));
+print continue ~x / 2;	REFUSED	refused: Search pattern not terminated at -e line 1.
+use constant x => 5; print BEGIN ~x %h;	BAREWORD	print(BEGIN (5 % 'h'));
+use constant x => 5; print BEGIN ~x .3;	BAREWORD	print(BEGIN '53');
+sub foo ($) {1} $z = &foo ~x 3;	MULOP	sub foo ($) { 1; } ($z = (&foo x 3));
+sub foo ($) {1} $z = &foo ~x & 3;	MULOP	sub foo ($) { 1; } ($z = (&foo x &3));

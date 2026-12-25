@@ -222,9 +222,11 @@ func (r *resolver) decide(k int) lexer.Reading {
 		}
 		// shortcut: which x of a run after a block's } is the word turns on whether the } ended a statement, so each is
 		// taken as the operator; upgrade when the lexer marks what a } closes.
-		// Any other x is the operator (repeats) unless the word before it, no feature keyword in force, wants a term itself.
-		if r.s.Raw[r.s.Tokens[run].Index].OpensBlock || r.repeats(k, r.tab.TerminalSets[r.s.Tokens[k].TerminalSet]) &&
-			(!r.isWord(p) || r.feature(p, r.tab.TerminalSets[r.s.Tokens[p].TerminalSet]) || r.decide(p) == lexer.ReadOperator) {
+		// Any other x is the operator (repeats) unless the word before it, a plain word there and no feature keyword in
+		// force, wants a term itself.
+		before := r.tab.TerminalSets[r.s.Tokens[p].TerminalSet]
+		if r.s.Raw[r.s.Tokens[run].Index].OpensBlock && r.is(run, "}") || r.repeats(k, r.tab.TerminalSets[r.s.Tokens[k].TerminalSet]) &&
+			(!slices.Contains(before, r.g.bareword) || r.feature(p, before) || r.decide(p) == lexer.ReadOperator) {
 			return lexer.ReadList
 		}
 	}
@@ -281,10 +283,10 @@ func (r *resolver) handleSlot(k int) bool {
 // because nothing declares it, so toke.c takes the word at k as its class and reads what follows as a term (perl
 // 5.42.0: `new Foo { a => 1 };` is `'Foo'->new({'a', 1})`). intuit_method consumes the class word, so the word after a
 // class is no class: `foo bar baz / 2` is `'bar'->foo('baz' / 2)`, and in a longer chain the slots alternate. The
-// caller checks the indirect feature, without which intuit_method reads no method.
+// caller checks the indirect feature, without which intuit_method reads no method. An x is no class: a keyword names it.
 func (r *resolver) classSlot(k int) bool {
 	p := k - 1
-	if !r.isWord(p) || lexer.IsKeyword(r.text(p)) || r.is(p-1, "->") || r.features(p).On&lex.FeatureIndirect == 0 {
+	if r.is(k, "x") || !r.isWord(p) || lexer.IsKeyword(r.text(p)) || r.is(p-1, "->") || r.features(p).On&lex.FeatureIndirect == 0 {
 		return false
 	}
 	if stdHandles[qualify(r.pkg[p], r.text(p))] {
