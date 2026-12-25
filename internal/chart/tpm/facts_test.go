@@ -769,7 +769,7 @@ func TestTPMNamedUnaryLevelNotKeyedOnOneName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const line = "sub defined :unary (Maybe[Scalar] $thing = $_) Boolean;\n"
+	const line = "sub defined :unary :strong (Maybe[Scalar] $thing = $_) Boolean;\n"
 	if !strings.Contains(string(src), line) {
 		t.Fatalf("CORE.tpm has no line %q", line)
 	}

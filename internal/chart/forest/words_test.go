@@ -143,9 +143,9 @@ func TestAbandonedPathsAreFreed(t *testing.T) {
 		return int(m.HeapAlloc)
 	}
 	for _, s := range []repeated{
-		{name: "sub", pre: "use Math::Trig;\n", unit: "sub N { my ($r) = @_; return $r * pi / 180; }\n"},
-		{name: "hash config", unit: "node { name => 'n', child => ", close: "}"},
-	} {
+		{name: "sub", pre: "use Math::Trig;\n", unit: "sub N { my ($r) = @_; return $r * cN / 180; }\n"},
+		{name: "hash config", unit: "cN { name => 'n', child => ", close: "}"},
+	} { // a word of its own at each repeat, so none starts as another was decided
 		src := s.source(40)
 		fixup(tab, r, lex.LexChoices(src, false, tab.Tokens), src, func(int, lex.Path, *Forest) Scope { return Scope{} })
 		before := live()
@@ -168,6 +168,92 @@ func TestAbandonedPathsAreFreed(t *testing.T) {
 		t.Logf("%s: %d bytes held after %d paths, one path's %d", s.name, held, paths, want/2)
 		if paths < 40 || want < 10000 || held > want {
 			t.Errorf("%s: the lattice holds %d bytes after %d paths, want at most %d after 40 or more", s.name, held, paths, want)
+		}
+	}
+}
+
+// repeatedPaths is how many paths the fix-up of src under scope takes, how many decisions it makes, and how the decided
+// path reads each foo with a / or a { after it: o an operator there, l a term, b a block.
+func repeatedPaths(t *testing.T, src string, scope Scope) (paths, decisions int, foos string) {
+	tab := committedTables(t)
+	before := fixupParses.Load()
+	p, _, _, ds := fixup(tab, recognize.New(tab, recognize.Options{}), lex.LexChoices([]byte(src), false, tab.Tokens), []byte(src), func(int, lex.Path, *Forest) Scope { return scope })
+	for k, x := range p.Stream.Tokens[:max(len(p.Stream.Tokens)-1, 0)] {
+		w, next := p.Stream.Raw[x.Index], p.Stream.Raw[p.Stream.Tokens[k+1].Index]
+		switch {
+		case src[w.Start:w.End] != "foo":
+		case next.OpensBlock:
+			foos += "b"
+		case src[next.Start:next.End] == "/", src[next.Start:next.End] == "{":
+			foos += "o"
+		case src[next.Start] == '/':
+			foos += "l"
+		}
+	}
+	return int(fixupParses.Load() - before), len(ds), foos
+}
+
+// TestRepeatedWordTakesOnePath: a word used over and over costs the fix-up a path for its first use and none for the
+// others, however many there are, and one whose reading changes half-way no more than one again.
+func TestRepeatedWordTakesOnePath(t *testing.T) {
+	const n = 40
+	half := strings.Repeat("foo / 2; #/;\n", n)
+	main := func(name, proto string, pos int) Import {
+		return Import{Name: name, Prototype: proto, PrototypeKnown: true, Pos: pos, Package: "main"}
+	}
+	is := Scope{Imports: []Import{main("is", "", 0), main("WIDTH", "()", 0)}}
+	for _, c := range []struct {
+		src   string
+		scope Scope
+		want  int
+	}{
+		{strings.Repeat("sub { my ($r) = @_; return $r * pi / 180; };\n", n), Scope{}, 2},
+		{strings.Repeat("is($x * WIDTH / 2, 10, 'half the width');\n", n), is, 2},
+		{strings.Repeat("$y = WIDTH & $x;\n", n), is, 2},
+		{strings.Repeat("$y = WIDTH / 2;\n$z = pi / 3;\n", n), is, 3},
+		{strings.Repeat("node { name => 'n', child => ", n) + "1" + strings.Repeat("}", n), Scope{}, 2},
+		// a use read otherwise costs its own path, and one more as the last use starts as it was read, and no later ones
+		{"print foo / 2; #/;\n$x = foo / 2; #/;\nprint foo / 2; #/;\n" + half, Scope{}, 4},
+		{"print foo / 2; #/;\n" + strings.Repeat(half+"print foo / 2; #/;\n", 3), Scope{}, 1 + 3*2},
+		{half + "use M;\n" + half, Scope{Imports: []Import{main("foo", "", len(half)+6)}}, 3},
+	} {
+		if got, ds, _ := repeatedPaths(t, c.src, c.scope); got != c.want || ds < n {
+			t.Errorf("%.50q...: %d paths for %d decisions, want %d for %d or more", c.src, got, ds, c.want, n)
+		}
+	}
+}
+
+// TestRepeatedWordStillChecked: a word that starts with the reading it had before is decided by what is in force where
+// it stands, as perl 5.42.0 deparses each row (M's import written as `sub foo;` or `sub foo();`), but the uses under
+// `no feature "indirect"`, which it calls a syntax error (TestFixupIndirectFeature). A use that keeps changing costs at
+// most two paths more than if none were guessed.
+func TestRepeatedWordStillChecked(t *testing.T) {
+	const use = "foo / 2; #/;\n"
+	in := func(pkg, proto string, pos int) Import {
+		return Import{Name: "foo", Prototype: proto, PrototypeKnown: true, Pos: pos, Package: pkg}
+	}
+	for _, c := range []struct {
+		name, src string
+		imports   []Import
+		want      string
+		paths     int // at most
+	}{
+		{"imported after two uses", use + use + "use M;\n" + use + use, []Import{in("main", "", 2*len(use)+6)}, "ooll", 3},
+		{"a constant", "use M;\n" + use + use, []Import{in("main", "()", 6)}, "oo", 2},
+		{"declared after two uses", use + use + "sub foo;\n" + use + use, nil, "ooll", 3},
+		{"redeclared by a second import", "use M;\n" + use + use + "use M;\n" + use + use, []Import{in("main", "()", 6), in("main", "($)", 6+2*len(use)+7)}, "ooll", 3},
+		{"another package", "use M;\n" + use + "package P;\n" + use + use + "package main;\n" + use, []Import{in("main", "", 6)}, "lool", 3},
+		{"shadowed by a lexical sub", use + "{ my sub foo;\n" + use + "}\n" + use, nil, "olo", 3},
+		{"a handle and a hash key", use + "print " + use + use + "$h{foo} / 5; #/;\n%h = (foo => 1); " + use, nil, "oloo", 5},
+		{"a feature off and on", "foo { 1 };\nno feature 'indirect'; foo { 1 };\nuse feature 'indirect'; foo { 1 };\n", nil, "bob", 5},
+		{"changing each time", strings.Repeat("package P; "+use+"package main; "+use, 20), []Import{in("P", "", 0)}, strings.Repeat("lo", 20), 1 + 20 + 2},
+	} {
+		got, _, foos := repeatedPaths(t, c.src, Scope{Imports: c.imports})
+		if foos != c.want {
+			t.Errorf("%s: read as %q, want %q", c.name, foos, c.want)
+		}
+		if got > c.paths {
+			t.Errorf("%s: %d paths, want at most %d", c.name, got, c.paths)
 		}
 	}
 }

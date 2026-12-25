@@ -54,6 +54,8 @@ type Package struct {
 	Uncounted map[string]bool
 	// ExtraArgs are the subs marked `:extra_args`: perl compiles a call of one with more arguments than it takes.
 	ExtraArgs map[string]bool
+	// Strong are the subs marked `:strong`: each parses as itself whatever sub of its name there is.
+	Strong map[string]bool
 }
 
 // Hint is one hint call an import makes on its caller's compiling scope (design §5.2a): Pragma (feature, strict or
@@ -316,7 +318,7 @@ var subAttrs = map[string]bool{
 	"export": true, "export_ok": true, "unary": true, "listop": true, "context": true,
 	"infix": true, "prefix": true, "postfix": true,
 	"tighter": true, "looser": true, "equiv": true, "assoc": true,
-	"keyword": true, "statement": true, "sublike": true, "hint": true, "extra_args": true,
+	"keyword": true, "statement": true, "sublike": true, "hint": true, "extra_args": true, "strong": true,
 }
 
 // arity is how many operands each fixity takes.
@@ -457,6 +459,12 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 			p.ExtraArgs = map[string]bool{}
 		}
 		p.ExtraArgs[name] = true
+	}
+	if _, ok := attrNamed(attrs, "strong"); ok {
+		if p.Strong == nil {
+			p.Strong = map[string]bool{}
+		}
+		p.Strong[name] = true
 	}
 	if sig == nil {
 		return

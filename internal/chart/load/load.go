@@ -42,9 +42,9 @@ type Decl struct {
 // Unread is an import whose exports or hints were not read, so a word after Pos cannot be known: the module, the name
 // where one name's prototype alone is unknown ("" for the whole import, or a hint call it may make), the position and
 // package, and why. Hints is whether only hints are unread, the names being all known: the module's `.tpm` declares
-// them. A hint gap in a module read from its source is not one, since what is not read there may bring a name too,
-// as an unread export_lexically does. Conditional is whether perl may not run the import at all, a `use if` whose
-// condition is not known true. What is unread is taken as absent.
+// them, or it is feature or experimental, which bring none. A hint gap in a module read from its source is not one,
+// since what is not read there may bring a name too, as an unread export_lexically does. Conditional is whether perl may
+// not run the import at all, a `use if` whose condition is not known true. What is unread is taken as absent.
 type Unread struct {
 	Module, Name string
 	Pos          int
@@ -166,6 +166,10 @@ type session struct {
 	coreOK  bool
 	read    map[string]*entry
 	res     *Result
+	// behind is the session that reads the sources behind .tpm files with no :hint, nil until one is asked for, and
+	// sourced what it has read of them, by module.
+	behind  *session
+	sourced map[string]sourceHints
 }
 
 // entry is one module: its facts once read (nil if not), why not, and, while it compiles, the file and the first
@@ -420,16 +424,10 @@ func (st *statements) importFacts(pkg string, pos int) *Facts {
 		for sub, t := range map[string]*tags{"import": &facts.tags, "unimport": &facts.untags} {
 			for _, c := range t.calls {
 				if c.maybe {
-					t.gaps = append(t.gaps, gap{why: pkg + "'s " + sub + " calls " + c.class + "->" + c.method + " at a statement that reads more than one way", flag: c.flag})
+					t.gaps = append(t.gaps, gap{why: pkg + "'s " + sub + " calls " + c.class + "->" + c.method + " at a statement that reads more than one way", when: c.when})
 				}
 			}
 			t.calls = slices.DeleteFunc(t.calls, func(c call) bool { return c.maybe })
-			for _, x := range t.lexical {
-				if x.maybe {
-					t.gaps = append(t.gaps, gap{why: pkg + "'s " + sub + " exports " + x.name + " lexically at a statement that reads more than one way", flag: x.flag})
-				}
-			}
-			t.lexical = slices.DeleteFunc(t.lexical, func(x lexExport) bool { return x.maybe })
 		}
 	}
 	return facts

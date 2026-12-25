@@ -21,10 +21,11 @@ import (
 )
 
 // decided is src's fix-up under scope, given at every point: the decided path's significant tokens' texts, its
-// decisions, and its forest and refusal from Parse.
+// decisions, by byte whether the path had a derivation when the point was decided, and its forest and refusal from Parse.
 type decided struct {
 	toks []string
 	ds   []Decision
+	held map[int]bool
 	f    *Forest
 	ref  Refusal
 	path lex.Path
@@ -35,8 +36,12 @@ func decideSrc(t *testing.T, src string, scope Scope) decided {
 	tab := committedTables(t)
 	r := recognize.New(tab, recognize.Options{})
 	b := []byte(src)
-	p, _, _, ds := fixup(tab, r, lex.LexChoices(b, false, tab.Tokens), b, func(int, lex.Path, *Forest) Scope { return scope })
-	out := decided{ds: ds, path: p}
+	held := map[int]bool{}
+	p, _, _, ds := fixup(tab, r, lex.LexChoices(b, false, tab.Tokens), b, func(at int, _ lex.Path, f *Forest) Scope {
+		held[at] = f != nil
+		return scope
+	})
+	out := decided{ds: ds, held: held, path: p}
 	for _, tk := range p.Stream.Tokens {
 		x := p.Stream.Raw[tk.Index]
 		out.toks = append(out.toks, src[x.Start:x.End])
@@ -242,9 +247,12 @@ func TestFixupImportedConstantBitAnd(t *testing.T) {
 // point nested in foo's span on the plain path, decided there.
 func TestFixupNestedPoints(t *testing.T) {
 	got := decideSrc(t, "foo / bar / 2; #/\n", Scope{})
-	want := []Decision{{0, lexer.ReadOperator, false}, {6, lexer.ReadOperator, true}}
+	want := []Decision{{0, lexer.ReadOperator}, {6, lexer.ReadOperator}}
 	if !slices.Equal(got.ds, want) {
 		t.Errorf("decisions %+v, want %+v", got.ds, want)
+	}
+	if got.held[0] || !got.held[6] {
+		t.Errorf("a derivation held at %v, want one at bar alone", got.held)
 	}
 	if w := []string{"foo", "/", "bar", "/", "2", ";"}; !slices.Equal(got.toks, w) {
 		t.Errorf("decided path %q, want %q", got.toks, w)
@@ -255,9 +263,12 @@ func TestFixupNestedPoints(t *testing.T) {
 
 	src := "foo { bar / 2; #/\n};\n"
 	got = decideSrc(t, src, Scope{})
-	want = []Decision{{0, lexer.ReadBlock, true}, {6, lexer.ReadOperator, true}}
+	want = []Decision{{0, lexer.ReadBlock}, {6, lexer.ReadOperator}}
 	if !slices.Equal(got.ds, want) {
 		t.Errorf("%q: decisions %+v, want %+v", src, got.ds, want)
+	}
+	if !got.held[0] || !got.held[6] {
+		t.Errorf("%q: a derivation held at %v, want one at both points", src, got.held)
 	}
 	if w := []string{"foo", "{", "bar", "/", "2", ";", "}", ";"}; !slices.Equal(got.toks, w) {
 		t.Errorf("%q: decided path %q, want %q", src, got.toks, w)
@@ -292,10 +303,14 @@ func TestFixupUsesResolveLookup(t *testing.T) {
 	checked, noForest := 0, 0
 	check := func(name, src string, scope Scope) {
 		b := []byte(src)
-		p, f, _, ds := fixup(tab, r, lex.LexChoices(b, false, tab.Tokens), b, func(int, lex.Path, *Forest) Scope { return scope })
+		held := map[int]bool{}
+		p, f, _, ds := fixup(tab, r, lex.LexChoices(b, false, tab.Tokens), b, func(at int, _ lex.Path, f *Forest) Scope {
+			held[at] = f != nil
+			return scope
+		})
 		res := fixupResolver(tab, f, p.Stream, b, scope)
 		for _, d := range ds {
-			if !d.Forest || f == nil {
+			if !held[d.Byte] || f == nil {
 				noForest++
 				continue
 			}
@@ -384,7 +399,7 @@ func TestFixupLaterDeclarationDoesNotApply(t *testing.T) {
 	} {
 		got := decideSrc(t, c.src, c.scope)
 		for at, want := range c.want {
-			if d, ok := got.at(at); !ok || d.Reading != want || !d.Forest {
+			if d, ok := got.at(at); !ok || d.Reading != want || !got.held[at] {
 				t.Errorf("%s: byte %d decided %+v (point %v), want %v with a forest", c.name, at, d, ok, want)
 			}
 		}
@@ -477,12 +492,12 @@ func TestFixupNoForestReadsPackageInForce(t *testing.T) {
 	at := strings.Index(src, "foo")
 	got := decideSrc(t, src, Scope{Imports: []Import{{Name: "foo", PrototypeKnown: true, Package: "P", Pos: 10}}})
 	d, ok := got.at(at)
-	if !ok || d.Forest || d.Reading != lexer.ReadList {
+	if !ok || got.held[at] || d.Reading != lexer.ReadList {
 		t.Errorf("decided %+v (point %v); want the term reading, decided without a derivation", d, ok)
 	}
 	// as with a derivation
 	got = decideSrc(t, "package P; foo / 25; #/\n", Scope{Imports: []Import{{Name: "foo", PrototypeKnown: true, Package: "P", Pos: 10}}})
-	if d, ok := got.at(at); !ok || !d.Forest || d.Reading != lexer.ReadList {
+	if d, ok := got.at(at); !ok || !got.held[at] || d.Reading != lexer.ReadList {
 		t.Errorf("with a forest: decided %+v (point %v), want the term reading", d, ok)
 	}
 }
