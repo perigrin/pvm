@@ -530,10 +530,18 @@ func (w *nodeWalk[N]) call(n N, r int) types.Type {
 		}
 	}
 	amper := strings.HasPrefix(rule, "term ::= amper") && w.amperWritten(n.Child(r, 0))
+	if d, ok := w.declaredSub(name, n.Span().Start); name != "" && (!ok || !amper && d.proto == "" && w.protoUnread(name, n.Span().Start)) {
+		w.undeclared(n, name)
+	}
 	if !amper && !w.checkPrototype(name, n, args) {
 		return types.Unknown
 	}
 	return w.called(name, n, args, amper, amper && n.Children(r) == 1)
+}
+
+// protoUnread is whether the loader read that an import before byte pos brings the sub name, and not its prototype.
+func (w *nodeWalk[N]) protoUnread(name string, pos int) bool {
+	return w.opts.Loaded != nil && slices.ContainsFunc(w.unread(name, -1, pos), func(u load.Unread) bool { return u.Name != "" && !u.Supplied })
 }
 
 // called is the type of the call n of the sub name with args, checked against the signatures declared for it. With

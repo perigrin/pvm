@@ -137,6 +137,10 @@ var cacheCases = []cacheCase{
 		{"M.pm": "package M;\nuse P @l;\nmy Any $x;\nsub m ($) { 1 }\n1;\n", "P.pm": exports("P", "p", "($)"),
 			"N.pm": "package N;\nBEGIN { chk() }\nmy Any $x;\nsub n ($) { 1 }\n1;\n"},
 		{}}},
+	{"a BEGIN block's alias of a sub whose prototype may be a signature", "use M;\nt 1;\n", []map[string]string{
+		{"M.pm": "package M;\nuse P @l;\nuse Exporter 'import';\nour @EXPORT = qw(t);\nsub m ($) { 1 }\nBEGIN { *t = \\&m }\n1;\n", "P.pm": exports("P", "p", "()")},
+		{},
+		{"P.pm": exports("P", "p", "($)")}}},
 	{"a use perl dies at", "use M;\nuse N;\n", []map[string]string{
 		{"M.pm": "package M;\nuse P;\n1;\n", "P.pm": exports("P", "p", "()")},
 		{"N.pm": exports("N", "n", "()")},

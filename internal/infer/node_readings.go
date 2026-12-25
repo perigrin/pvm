@@ -1094,7 +1094,7 @@ func perlVersionAtLeast(v string, minor int) bool {
 // package name ending in `::`, and a word naming a sub declared before it (a constant's value among them) are not
 // bare.
 func (w *nodeWalk[N]) checkBareword(n N) {
-	if !w.strict.on[strictSubs] || w.quoted[n.ID()] {
+	if w.quoted[n.ID()] {
 		return
 	}
 	word := w.text(n)
@@ -1103,6 +1103,10 @@ func (w *nodeWalk[N]) checkBareword(n N) {
 	}
 	sp := n.Span()
 	if _, ok := w.declaredSub(word, sp.Start); ok {
+		return
+	}
+	w.undeclared(n, word)
+	if !w.strict.on[strictSubs] {
 		return
 	}
 	w.report(Diagnostic{
@@ -1133,6 +1137,7 @@ func (w *nodeWalk[N]) checkGlobal(n N, sigil, name string) {
 	}
 	sp := n.Span()
 	v := sigil + name
+	w.undeclared(n, v)
 	w.report(Diagnostic{
 		StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Error, Code: CodeStrictVars,
 		Message: "Global symbol \"" + v + "\" requires explicit package name (did you forget to declare \"my " + v + "\"?)",

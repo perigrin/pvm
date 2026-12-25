@@ -74,7 +74,7 @@ func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, er
 	case err != nil:
 		return nil, err
 	}
-	diags := append(loaderDiagnostics(res.Loaded), res.Diagnostics...)
+	diags := append(loaderDiagnostics(res), res.Diagnostics...)
 	slices.SortStableFunc(diags, func(a, b infer.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
 	return diags, nil
 }
@@ -98,28 +98,57 @@ func refusal(r *infer.NodeRefusal) infer.Diagnostic {
 	return d
 }
 
-// loaderDiagnostics are perl's compile errors at the file's imports, and a note for each import not read in full.
-func loaderDiagnostics(l *load.Result) []infer.Diagnostic {
+// loaderDiagnostics are perl's compile errors at the file's imports, and a note at a name the file uses and nothing read
+// declares, where an import not read in full may bring it: one for all the names the same imports may bring. An import
+// not read that nothing in the file turns on gets none.
+func loaderDiagnostics(res *infer.NodeFileAnalysis) []infer.Diagnostic {
 	var out []infer.Diagnostic
 	failed := map[int]bool{}
-	for _, e := range l.Errors {
+	for _, e := range res.Loaded.Errors {
 		failed[e.Pos] = true
 		out = append(out, infer.Diagnostic{StartByte: uint32(e.Pos - 1), EndByte: uint32(e.Pos), Severity: infer.Error,
 			Code: CodeMissingModule, Message: e.Message})
 	}
-	type place struct {
-		pos    int
-		module string
+	note := func(at int, name, msg string) {
+		out = append(out, infer.Diagnostic{StartByte: uint32(at), EndByte: uint32(at + len(name)), Severity: infer.Info,
+			Code: CodeUnreadImport, Message: msg})
 	}
-	noted := map[place]bool{}
-	for _, u := range l.Unread {
-		at := place{u.Pos, u.Module}
-		if failed[u.Pos] || noted[at] {
+	type group struct {
+		first infer.Undeclared
+		names map[string]bool
+	}
+	groups, order := map[string]*group{}, []*group{}
+	explained := map[int]bool{} // where a name of a group is
+	for _, u := range res.Undeclared {
+		if len(u.From) == 0 || slices.ContainsFunc(u.From, func(g load.Unread) bool { return failed[g.Pos] }) {
 			continue
 		}
-		noted[at] = true
-		out = append(out, infer.Diagnostic{StartByte: uint32(max(u.Pos-1, 0)), EndByte: uint32(u.Pos), Severity: infer.Info,
-			Code: CodeUnreadImport, Message: fmt.Sprintf("what %s brings here is not known in full: %s", u.Module, u.Reason)})
+		explained[u.Byte] = true
+		key := fmt.Sprint(u.From)
+		if groups[key] == nil {
+			groups[key] = &group{u, map[string]bool{}}
+			order = append(order, groups[key])
+		}
+		groups[key].names[u.Name] = true
+	}
+	for _, g := range order {
+		msg := fmt.Sprintf("nothing psc read declares `%s`", g.first.Name)
+		if n := len(g.names) - 1; n > 0 {
+			msg += fmt.Sprintf(" (or %d more after it)", n)
+		}
+		var mods []string
+		for _, m := range g.first.From {
+			if !slices.Contains(mods, m.Module) {
+				mods = append(mods, m.Module)
+			}
+		}
+		note(g.first.Byte, g.first.Name, fmt.Sprintf("%s; it may come from %s, not read in full: %s", msg,
+			strings.Join(mods, " or "), g.first.From[0].Reason))
+	}
+	for _, u := range res.Loaded.Unread {
+		if u.Supplied && !explained[u.Pos] {
+			note(u.Pos, u.Name, u.Reason)
+		}
 	}
 	return out
 }

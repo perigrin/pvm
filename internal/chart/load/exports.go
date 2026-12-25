@@ -260,13 +260,7 @@ func MayBeSignature(unread []Unread, at int) bool {
 
 // def is what the file's sub is to a file that loads it.
 func (st *statements) def(sub fileSub) subDef {
-	d := subDef{proto: sub.proto, known: true}
-	if sub.proto != "" && MayBeSignature(st.sc.unread, sub.at) {
-		// where it stands in parentheses after the name, not in a `:prototype`
-		r, k := st.sr.r, int(st.sr.r.f.Nodes[sub.node].From)+2
-		d.maybeSignature = r.text(k) == sub.proto || r.text(k-2) == "our" && r.text(k+1) == sub.proto
-	}
-	return d
+	return subDef{sub.proto, true, sub.proto != "" && sub.parens && MayBeSignature(st.sc.unread, sub.at)}
 }
 
 // anonDef is `sub PROTO {...}` in a statement ending at byte at, after unread.

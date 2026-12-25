@@ -136,7 +136,7 @@ func (s *session) loadFile(b *File) *Result {
 		// a typed my after it may name any package, so one that perl refuses is accepted
 		if h.Pragma == stashPragma && slices.Contains(h.Args, lex.AnyStash) &&
 			!slices.ContainsFunc(s.res.Unread, func(u Unread) bool { return u.Name == "" && u.Pos == h.Pos }) {
-			s.res.Unread = append(s.res.Unread, Unread{Module: h.Module, Pos: h.Pos, Package: h.Package,
+			s.res.Unread = append(s.res.Unread, Unread{Module: h.Module, Pos: h.Pos, Package: h.Package, Packages: true,
 				Reason: "not read in full, so a typed my after it may name any package"})
 		}
 	}
@@ -390,6 +390,8 @@ type fileSub struct {
 	node        int32
 	// deflt is a sub under no package statement, which perl defines in the package that loads the file
 	deflt bool
+	// parens is whether the prototype stands in parentheses after the name, not in a `:prototype`
+	parens bool
 }
 
 // withBody is sub's node where its statement ends in its block, and 0 where in the `;` of a forward declaration.
@@ -460,7 +462,7 @@ func (b *File) statements(f *file, loaded bool) *statements {
 		case subStmt, sigStmt:
 			if r.text(int(nd.From)) == "method" && r.classOn(int(nd.From)) && r.tok(int(nd.From)+1).Kind == lexer.Word {
 				// a named method is its class's sub from where it compiles: on 5.42.0, `defined &C::m` after `use C`
-				st.subs = append(st.subs, fileSub{pkgAt(int(nd.From)) + "::" + r.text(int(nd.From)+1), "", r.tok(int(nd.From)).Start, n, false})
+				st.subs = append(st.subs, fileSub{pkgAt(int(nd.From)) + "::" + r.text(int(nd.From)+1), "", r.tok(int(nd.From)).Start, n, false, false})
 			} else if r.isPhaser(int(nd.From), "BEGIN") {
 				begins = append(begins, n)
 			} else if slices.ContainsFunc(laterPhasers, func(w string) bool { return r.isPhaser(int(nd.From), w) }) {
@@ -470,7 +472,9 @@ func (b *File) statements(f *file, loaded bool) *statements {
 				if !strings.Contains(name, "::") {
 					name = pkgAt(int(nd.From)) + "::" + name
 				}
-				st.subs = append(st.subs, fileSub{name, proto, r.tok(int(nd.From)).Start, n, d})
+				k := int(nd.From) + 2
+				parens := r.text(k) == proto || r.text(k-2) == "our" && r.text(k+1) == proto
+				st.subs = append(st.subs, fileSub{name, proto, r.tok(int(nd.From)).Start, n, d, parens})
 			}
 		}
 		for x := fo.Nodes[n].Alt; x != 0; x = fo.Alts[x].Next {
@@ -590,7 +594,7 @@ func (f *file) accessors(pkgs []string) []fileSub {
 				j += 3
 			}
 			if name != "" {
-				out = append(out, fileSub{pkgs[k] + "::" + name, "", toks[k].start, 0, false})
+				out = append(out, fileSub{pkgs[k] + "::" + name, "", toks[k].start, 0, false, false})
 			}
 		}
 	}

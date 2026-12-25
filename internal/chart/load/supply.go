@@ -62,7 +62,7 @@ func (r *Result) supply(tab *grammar.Tables, src []byte, ref forest.Refusal) (*f
 					continue
 				}
 				taken[key] = true
-				gap := Unread{Module: u.Module, Pos: w.Byte, Package: w.Package}
+				gap := Unread{Module: u.Module, Pos: w.Byte, Package: w.Package, Supplied: true}
 				if gated {
 					h := Hint{Module: u.Module, Pos: u.Pos, Package: u.Package}
 					h.Pragma, h.On, h.Args = "feature", true, []string{feature}

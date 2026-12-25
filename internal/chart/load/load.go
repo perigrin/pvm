@@ -57,6 +57,10 @@ type Unread struct {
 	Reason       string
 	Hints        bool
 	Conditional  bool
+	// Supplied is whether the file is read only as if the import brought this: the word or the feature at Pos.
+	Supplied bool
+	// Packages is whether every sub the import brings is known, and only what packages there are after it is not.
+	Packages bool
 }
 
 // Operator is an infix operator a `.tpm` brings into scope at Pos, with its level in the chart's order, placed among

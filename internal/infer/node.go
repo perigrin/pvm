@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/cst"
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -33,6 +35,10 @@ type NodeAnalysis struct {
 	// Diagnostics: an export the loader misses makes a false one, so they are held until the core modules have .tpm
 	// libraries (issue 01a29c69-c17a).
 	Strict []Diagnostic
+	// Undeclared is each name the file uses that nothing read declares, in order: a sub it calls and never declares, or
+	// whose prototype was not read, a bare word, and a variable strict vars refuses. What an import not read brings
+	// matters to the file only where it is one of these.
+	Undeclared []Undeclared
 	// Parens marks a term written in parentheses, `(EXPR)` or `()`: perl reads an assignment to one as a list
 	// assignment, and an operand in one as a list.
 	Parens map[cst.ID]bool
@@ -86,8 +92,58 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	}
 	maps.DeleteFunc(w.settled, func(_ cst.ID, r int) bool { return r == unsettled })
 	w.res.Settled = w.settled
+	w.res.Undeclared = slices.DeleteFunc(w.res.Undeclared, func(u Undeclared) bool {
+		return len(w.subs[qualify(colons(u.Name), u.Package)]) > 0 // declared after the call
+	})
+	for i := range w.res.Undeclared {
+		w.res.Undeclared[i].From = w.mayBring(w.res.Undeclared[i])
+	}
 	w.res.Symbols = w.st
 	return w.res, nil
+}
+
+// Undeclared is a use, at byte Byte, of a name nothing read declares: Name as the file writes it, with a variable's
+// sigil, and Package, the package it is in. From is what the loader could not read before it that may bring it: those
+// whose import list names it, or, where none does, each.
+type Undeclared struct {
+	Name, Package string
+	Byte          int
+	From          []load.Unread
+}
+
+// undeclaredCode marks what report puts in Undeclared, whose Message is the package and the name.
+const undeclaredCode = "undeclared"
+
+// undeclared notes that n uses name, which nothing read declares. It goes through report, so that a reading ruled out
+// notes nothing.
+func (w *nodeWalk[N]) undeclared(n N, name string) {
+	sp := n.Span()
+	w.report(Diagnostic{StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Info, Code: undeclaredCode,
+		Message: w.pkg + " " + name})
+}
+
+// mayBring is u's From: an import brings names into the package it is in, and its module's own subs are there too.
+func (w *nodeWalk[N]) mayBring(u Undeclared) []load.Unread {
+	if w.opts.Loaded == nil {
+		return nil
+	}
+	sigil := u.Name[:len(u.Name)-len(strings.TrimLeft(u.Name, "$@%"))]
+	q := qualify(colons(u.Name[len(sigil):]), u.Package)
+	pkg, name := q[:strings.LastIndex(q, "::")], bareName(q)
+	var all, named []load.Unread
+	for _, g := range w.opts.Loaded.Unread {
+		if g.Pos > u.Byte || g.Hints || g.Supplied || g.Packages || g.Package != pkg && g.Module != pkg || g.Name != "" && bareName(g.Name) != name {
+			continue
+		}
+		all = append(all, g)
+		if g.Name != "" || slices.Contains(w.brings[g.Pos], sigil+name) {
+			named = append(named, g)
+		}
+	}
+	if len(named) > 0 {
+		return named
+	}
+	return all
 }
 
 // nodeWalk is one walk's state.
@@ -379,6 +435,11 @@ func (w *nodeWalk[N]) report(d Diagnostic) {
 		return
 	}
 	w.said[d] = true
+	if d.Code == undeclaredCode {
+		pkg, name, _ := strings.Cut(d.Message, " ")
+		w.res.Undeclared = append(w.res.Undeclared, Undeclared{Name: name, Package: pkg, Byte: int(d.StartByte)})
+		return
+	}
 	if strictError(d) {
 		w.res.Strict = append(w.res.Strict, d)
 		return
