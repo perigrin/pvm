@@ -233,3 +233,110 @@ func TestSocketCallsPerlRuns(t *testing.T) {
 		}
 	}
 }
+
+// TestRefusalCodeDiagnosticsAreErrors: every diagnostic of a refusal's code is an Error, as perl's is.
+func TestRefusalCodeDiagnosticsAreErrors(t *testing.T) {
+	seen := map[string]bool{}
+	for _, s := range refusalSources(t) {
+		res, _ := analyzeLoaded(t, s.src)
+		for _, d := range res.Diagnostics {
+			if d.Code != infer.CodeCallArity && d.Code != infer.CodeRefScalarSlot {
+				continue
+			}
+			seen[d.Code] = true
+			if d.Severity != infer.Error {
+				t.Errorf("%q: %s has severity %v", s.src, d.Code, d.Severity)
+			}
+		}
+	}
+	if len(seen) != 2 {
+		t.Errorf("codes reported: %v, want both", seen)
+	}
+}
+
+// wantCodes reports each source whose errors are not of the one code given, or not none where that is "".
+func wantCodes(t *testing.T, sources map[string]string) {
+	t.Helper()
+	for src, code := range sources {
+		var want []string
+		if code != "" {
+			want = []string{code}
+		}
+		if got := codes(errorsIn(t, src)); !slices.Equal(got, want) {
+			t.Errorf("%q: %v, want %v", src, got, want)
+		}
+	}
+}
+
+// TestCallArityOnlyWhenEveryReadingContradicts: `new Foo (1), 2` is two arguments, or one where `new` takes the 2, so
+// only a prototype that takes neither count is an error. perl 5.42.0 compiles those with none, but for the last, which
+// it refuses and the walk misses, since it does not know which reading is perl's.
+func TestCallArityOnlyWhenEveryReadingContradicts(t *testing.T) {
+	wantCodes(t, map[string]string{
+		"sub f($$) {} f(new Foo (1), 2);\n":               "",
+		"sub f($$$) {} f(1, new Foo (1), 2);\n":           "",
+		"sub f($$$) {} f(new Foo (1), new Bar (2), 3);\n": "",
+		"sub f(\\$$) {} f(new Foo (1), 2);\n":             "",
+		"sub f($$$) {} f(new Foo (1), 2);\n":              infer.CodeCallArity,
+		"sub f($$) {} f(new Foo 1, 2);\n":                 infer.CodeCallArity,
+		"sub f($) {} f(new Foo 1, 2);\n":                  "",
+		"sub f($$) {} f(new Foo (1), 2, 3);\n":            "",
+	})
+}
+
+// TestPrototypeAfterUnreadHints: an import whose hints alone are unread brings no sub, so a prototype holds after it. It
+// may turn signatures on, so one that is a signature too is not judged. perl 5.42.0 refuses all but the last, whose
+// signatures the source turns on.
+func TestPrototypeAfterUnreadHints(t *testing.T) {
+	wantCodes(t, map[string]string{
+		"use Test::More; sub f ($$) {1} f(1);\n":              infer.CodeCallArity,
+		"sub f ($$) {1} use Test::More; f(1);\n":              infer.CodeCallArity,
+		"sub f ($) {1} use Test::More; f(1, 2);\n":            infer.CodeCallArity,
+		"use Test::More; sub f :prototype($) {1} f(1, 2);\n":  infer.CodeCallArity,
+		"use Test::More; sub f (\\$) {1} f(1);\n":             infer.CodeRefScalarSlot,
+		"use Test::More; sub f ($) {1} f(1, 2);\n":            "",
+		"use feature 'signatures'; sub f ($x) {1} f(1, 2);\n": "",
+	})
+}
+
+// TestRefScalarSlot: what perl 5.42.0 refuses as no scalar lvalue, and what it takes.
+func TestRefScalarSlot(t *testing.T) {
+	const no = infer.CodeRefScalarSlot
+	wantCodes(t, map[string]string{
+		"sub f (\\$); my $x; f(\"a$x\");\n":                                   no,
+		"sub f (\\$); f(<<\"X\");\na\nX\n":                                    no,
+		"sub f (\\$); my $r; f($r->@*);\n":                                    no,
+		"sub f (\\$); my $r; f($r->%*);\n":                                    no,
+		"sub f (\\$); my $r; f($r->$*);\n":                                    "",
+		"sub f (\\$); my $r; f($#$r);\n":                                      "",
+		"sub f (\\$); f(undef);\n":                                            "",
+		"sub f (\\$); f(my ($q));\n":                                          "",
+		"sub f ($;\\$) {} f(1, 2);\n":                                         no,
+		"sub f ($;\\$) {} my $x; f(1, $x);\n":                                 "",
+		"my @a; @a ||= 1;\n":                                                  no,
+		"my @a; my $x = @a++;\n":                                              no,
+		"my $x; !$x += 1;\n":                                                  no,
+		"my $x = 1; -$x++;\n":                                                 "",
+		"my ($x, $y); ($x ? $x : $y)++;\n":                                    "",
+		"my $h = {}; $h->{x} //= 1; $$h{y}++;\n":                              "",
+		"sub g; ++g();\n":                                                     no,
+		"sub g {} sub g :lvalue; ++g();\n":                                    no,
+		"sub g :lvalue; sub g {} ++g();\n":                                    "",
+		"sub g :method :lvalue {my $x} ++g();\n":                              "",
+		"BEGIN { *g = sub :lvalue { my $x } } sub g; ++g();\n":                "",
+		"sub g {} BEGIN { undef *g; *g = sub :lvalue { my $x } } ++g();\n":    "",
+		"sub g {} BEGIN { *{\"g$ENV{N}\"} = sub :lvalue { my $x } } ++g();\n": "",
+	})
+}
+
+// TestRefScalarSlotMissed: perl 5.42.0 refuses each of these as no scalar lvalue, and the walk reports none.
+func TestRefScalarSlotMissed(t *testing.T) {
+	wantCodes(t, map[string]string{
+		"(1)++;\n":                      "",
+		"sub f (\\$); f((1));\n":        "",
+		"sub f (\\$); f(<STDIN>);\n":    "",
+		"sub f (\\$); f(`ls`);\n":       "",
+		"use constant PI => 3; ++PI;\n": "",
+		"use vars qw(&g); ++g();\n":     "",
+	})
+}

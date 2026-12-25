@@ -122,9 +122,10 @@ the rest report nothing or name the sub's package wrongly:
 - `use constant $n => 1` leaves no gap, since the loader records none for a
   name it cannot read, so `print bar (1)` after it keeps the handle alone where
   `$n` is `bar`;
-- a prototype before an import whose hints the loader does not read (`use
-  Test::More`) is not checked, since the loader does not tell it from one whose
-  names it does not read;
+- a `($)`, `()`, `(@)` or `(%)` after an import whose hints the loader does not
+  read (`use Test::More`) is not checked, since that may have turned signatures
+  on, and `sub f ($) {1} f(1, 2)` then compiles
+  (`TestPrototypeAfterUnreadHints`);
 - `sub f($$); use subs 'f'; f(1)`;
 - the package in the message is the exporting module's, where perl gives
   `main::O_RDONLY` for a constant and `builtin::blessed` for an alias. After
@@ -146,8 +147,8 @@ once (`TestNodeInferSharedSubtreeDiagnosedOnce`).
 ## Refusal codes
 
 A call or an operand perl 5.42.0 refuses at compile time, and the chart accepts,
-is an `Error` diagnostic here, whose code is the
-code the refusal has in `internal/parse`. A reading perl refuses contradicts a
+is an `Error` diagnostic here, whose code is the code the refusal has in
+`internal/parse` (`TestRefusalCodesAsInferDiagnostics`). A reading perl refuses contradicts a
 declared fact, so another reading perl compiles is kept in its place.
 
 - `call_arity`: a sub's call with a count of arguments its prototype does not
@@ -156,7 +157,18 @@ declared fact, so another reading perl compiles is kept in its place.
   `select(1, 2)`. perl 5.42.0 compiles some builtins with more arguments than
   they use, `close($x, $x)`, and `not()` and `do()` with none.
   `testdata/builtin_arity.txt` records perl's verdict on every builtin with
-  none to six (`TestBuiltinArityIsPerls`).
+  none to six (`TestBuiltinArityIsPerls`). Where the readings of the arguments
+  count differently, `f(new Foo (1), 2)`, only a count none of them has right is
+  an error (`TestCallArityOnlyWhenEveryReadingContradicts`).
+- `ref_scalar_slot`: an operand that is no scalar lvalue where perl takes a
+  reference to one, which is an argument in a `\$` slot of a prototype, and the
+  operand of `++`, `--` and of an assignment operator whose first parameter
+  `CORE.tpm` declares `\$`: `sref(1)`, `++1`, `@a += 1`. Only these are: a
+  literal, a whole array or hash, `!$x`, and a call of a sub this file declares
+  before it without `:lvalue` (`notScalarLvalue`). perl 5.42.0 also refuses the
+  following, which the walk misses (`TestRefScalarSlotMissed`): a list in
+  parentheses, `(1)++`; a command and a `<STDIN>`; and a constant or an imported
+  sub, since the loader does not say whether that is `:lvalue`.
 
 Only what is certain is an error. A call that some import overrides, `use subs
 'each'`, is that sub's call; and one after an import or a `BEGIN` block that

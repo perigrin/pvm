@@ -567,7 +567,7 @@ func (w *nodeWalk[N]) notScalarLvalue(arg N) (what string, unread bool) {
 	u, rule := w.unwrap(arg)
 	switch nodeRules[rule] {
 	case rThing:
-		if text := w.text(u); text[0] != '<' || strings.HasPrefix(text, "<<") && w.thing(text) != types.Unknown {
+		if text := w.text(u); text != "" && text[0] != '<' || strings.HasPrefix(text, "<<") && w.thing(text) != types.Unknown {
 			return "constant item", false
 		}
 	case rBuiltin:
