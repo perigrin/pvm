@@ -918,12 +918,12 @@ func (l *lexer) scanNumberRun() int {
 					continue
 				}
 			}
-			// An octal or binary literal takes only its digits, `_`, the
-			// `p` of a float and its prefix letter, so `07x3` is `07 x 3`:
-			// perl 5.44.0 prints 777 for it, 777 for `0_7x3` and 111 for
-			// `0b1x3`.
-			if radix && !hex && !isDigit(c) && c != '_' && c != 'p' && c != 'P' &&
-				!(l.pos == start+1 && byteIn(c, "bBoO")) {
+			// A radix literal takes only its digits, `_`, the `p` of a
+			// float and its prefix letter, so `07x3` is `07 x 3`: perl
+			// 5.44.0 prints 777 for it, 777 for `0_7x3` and 111 for
+			// `0b1x3`, and 5.42.0 prints 11111 for `0x1x5.6`.
+			if radix && !isDigit(c) && !(hex && byteIn(c, "abcdefABCDEF")) && c != '_' && c != 'p' && c != 'P' &&
+				!(l.pos == start+1 && byteIn(c, "xXbBoO")) {
 				return dots
 			}
 			// A DECIMAL takes no other letter (toke.c:13142-13144), so

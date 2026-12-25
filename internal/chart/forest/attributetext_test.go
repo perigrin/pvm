@@ -157,6 +157,7 @@ func TestAttributeText(t *testing.T) {
 		{`my $x :Foo(\`, false},
 		{`sub t :Foo(`, false},
 		{`use feature 'class'; no warnings; class A { field $x :param //= 1; } 1;`, true},
+		{`my $x :Foo (1); 1;`, false},
 		{`sub t :prototype(&@) :Foo($) {} t { 1 } 2; 1;`, true},
 		{`sub t :Foo($) :prototype(&@) {} t { 1 } 2; 1;`, true},
 		{`my sub t :prototype(&@) :Foo($) {} t { 1 } 2; 1;`, true},
@@ -309,6 +310,7 @@ func TestNumberBeforeConcat(t *testing.T) {
 		{`017.1`, "017", "151"},
 		{`0b1.1p1`, "0b1.1p1", "3"},
 		{`0x1.f`, "0x1", "1f"},
+		{`0x1x5.6`, "0x1", "11111"},
 	} {
 		raw := lexer.Tokenize([]byte(c.src))
 		if got := c.src[raw[0].Start:raw[0].End]; got != c.number {
@@ -355,6 +357,7 @@ func TestAttributeArgumentIsNoEmptyPrototype(t *testing.T) {
 		{`sub t :Foo() { 1 } my @l = (t <STDIN>, 1);`, true},
 		{`sub t :Bar() :Foo(1) { 1 } my @l = (t /a/, 1);`, true},
 		{`sub t :Foo( ) { 1 } my @l = (t /a/, 1);`, true},
+		{`use v5.36; sub t :Foo() ($x) { $x } my @l = (t /a/, 1);`, true},
 		{`sub t :Foo() { 1 } my $x = t / 2; 1;`, false},
 		{`sub t :Foo(1) :prototype() { 1 } my $x = t / 2; my $y = 1 / 2;`, true},
 		{`sub t :Foo() :prototype() { 1 } my $x = t / 2; my $y = 1 / 2;`, true},
@@ -377,4 +380,14 @@ func TestAttributeArgumentIsNoEmptyPrototype(t *testing.T) {
 	}, map[string]string{
 		`sub t($) :prototype() { 1 } my $x = t / 2; my $y = 1 / 2;`: "noteConstSub reads the first prototype",
 	})
+	// perl passes t the hash or the call: (t %h, 1) is t(%h, 1), no modulus.
+	for _, operand := range []string{"%h", "&t"} {
+		src := []byte("sub t :Foo() { 1 } my %h; my @l = (t " + operand + ", 1);")
+		at := strings.LastIndex(string(src), operand)
+		for _, tok := range lex.Tokenize(src) {
+			if tok.Start == at && tok.Kind == lexer.Operator {
+				t.Errorf("%s: %s is an operator after t", src, operand[:1])
+			}
+		}
+	}
 }

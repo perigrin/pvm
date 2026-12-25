@@ -343,7 +343,7 @@ func (l *lexer) historyTail() int {
 // only where a word may be read by its declaration: a word starts at pos where a term may stand, and it is no keyword
 // and no `x` unless it may run on past the word bytes (`::`, `'`, or a UTF-8 identifier byte).
 func (l *lexer) mayBeCandidate() bool {
-	if l.pos >= len(l.src) || l.expect == XOperator || l.expect == XPostDeref || l.globStar || l.sawAttrColon || l.attrArgDepth > 0 {
+	if l.pos >= len(l.src) || l.expect == XOperator || l.expect == XPostDeref || l.globStar || l.sawAttrColon || l.attrArgDepth > 0 || l.decl == declAttrs {
 		return false
 	}
 	if c := l.src[l.pos]; !(c == '_' || isAsciiLetter(c) || c == ':' || c >= 0x80) {
