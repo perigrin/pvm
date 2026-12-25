@@ -1,0 +1,416 @@
+# What the x (or word) at ~ reads as: the source, the terminals the chart keeps for that token (REFUSED where it refuses the
+# file), and what perl 5.42.0 makes of the source (perl -MO=Deparse,-p, its pragma lines left out, or its first error).
+# Read by TestWordXAsTerm.
+$z = ~x $y;	METHCALL0	($z = $y->x);
+foo(~x $y);	METHCALL0	foo($y->x);
+!~x $y;	METHCALL0	not($y->x);
+abs(~x $y);	METHCALL0	abs($y->x);
+binmode ~x $y;	METHCALL0	binmode($y->x);
+$a ~x $b;	MULOP	($a x $b);
+(1) ~x 3;	MULOP	((1) x 3);
+~x => 1;	BAREWORD	('???', '???');
+$a ~x= 3;	ASSIGNOP	($a x= 3);
+defined ~x $y;	METHCALL0	defined($y->x);
+defined ~x foo;	METHCALL0	defined('foo'->x);
+defined ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+defined ~x (3);	PRIVATEREF	defined(x(3));
+defined ~x => 1;	BAREWORD	(defined('x'), '???');
+defined ~x = 3;	BAREWORD	refused: Can't modify defined operator in scalar assignment at -e line 1, near "3;"
+delete ~x $y;	METHCALL0	refused: delete argument is not a HASH or ARRAY element or slice at -e line 1.
+delete ~x foo;	METHCALL0	refused: delete argument is not a HASH or ARRAY element or slice at -e line 1.
+delete ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+delete ~x (3);	PRIVATEREF	refused: delete argument is not a HASH or ARRAY element or slice at -e line 1.
+delete ~x => 1;	BAREWORD	refused: delete argument is not a HASH or ARRAY element or slice at -e line 1.
+delete ~x = 3;	BAREWORD	refused: delete argument is not a HASH or ARRAY element or slice at -e line 1.
+eval ~x $y;	METHCALL0	eval($y->x);
+eval ~x foo;	METHCALL0	eval('foo'->x);
+eval ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+eval ~x (3);	PRIVATEREF	eval(x(3));
+eval ~x => 1;	BAREWORD	(eval('x'), '???');
+eval ~x = 3;	BAREWORD	refused: Can't modify eval "string" in scalar assignment at -e line 1, near "3;"
+exists ~x $y;	METHCALL0	refused: exists argument is not a subroutine name at -e line 1.
+exists ~x foo;	METHCALL0	refused: exists argument is not a subroutine name at -e line 1.
+exists ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+exists ~x (3);	PRIVATEREF	refused: exists argument is not a subroutine name at -e line 1.
+exists ~x => 1;	BAREWORD	refused: exists argument is not a HASH or ARRAY element or a subroutine at -e line 1.
+exists ~x = 3;	BAREWORD	refused: exists argument is not a HASH or ARRAY element or a subroutine at -e line 1.
+glob ~x $y;	BAREWORD|METHCALL0	glob($y->x);
+glob ~x foo;	METHCALL0	glob('foo'->x);
+glob ~x 3;	BAREWORD	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+glob ~x (3);	BAREWORD|PRIVATEREF	glob(x(3));
+glob ~x => 1;	BAREWORD	refused: Too many arguments for glob at -e line 1, near "1;"
+glob ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+goto ~x $y;	METHCALL0	(goto $y->x);
+goto ~x foo;	METHCALL0	(goto 'foo'->x);
+goto ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+goto ~x (3);	PRIVATEREF	(goto (x(3)));
+goto ~x => 1;	BAREWORD	((goto x), '???');
+goto ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+grep ~x $y;	BAREWORD|METHCALL0	grep($y->x);
+grep ~x foo;	METHCALL0	grep('foo'->x);
+grep ~x 3;	BAREWORD	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+grep ~x (3);	BAREWORD|PRIVATEREF	grep(x(3));
+grep ~x => 1;	BAREWORD	grep('x', 1);
+grep ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+map ~x $y;	BAREWORD|METHCALL0	map($y->x);
+map ~x foo;	METHCALL0	map('foo'->x);
+map ~x 3;	BAREWORD	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+map ~x (3);	BAREWORD|PRIVATEREF	map(x(3));
+map ~x => 1;	BAREWORD	map('x', 1);
+map ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+pos ~x $y;	METHCALL0	pos($y->x);
+pos ~x foo;	METHCALL0	pos('foo'->x);
+pos ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+pos ~x (3);	PRIVATEREF	pos(x(3));
+pos ~x => 1;	BAREWORD	refused: Can't modify constant item in match position at -e line 1, near "x =>"
+pos ~x = 3;	BAREWORD	refused: Can't modify constant item in match position at -e line 1, near "x ="
+print ~x $y;	BAREWORD	print(x $y);
+print ~x foo;	METHCALL0	print('foo'->x);
+print ~x 3;	BAREWORD	print(x 3);
+print ~x (3);	BAREWORD|PRIVATEREF	print(x 3);
+print ~x => 1;	BAREWORD	print('x', 1);
+print ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+printf ~x $y;	METHCALL0	printf($y->x);
+printf ~x foo;	METHCALL0	printf('foo'->x);
+printf ~x 3;	BAREWORD	printf(x 3);
+printf ~x (3);	BAREWORD|PRIVATEREF	printf(x 3);
+printf ~x => 1;	BAREWORD	printf('x', 1);
+printf ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+prototype ~x $y;	METHCALL0	prototype($y->x);
+prototype ~x foo;	METHCALL0	prototype('foo'->x);
+prototype ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+prototype ~x (3);	PRIVATEREF	prototype(x(3));
+prototype ~x => 1;	BAREWORD	(prototype('x'), '???');
+prototype ~x = 3;	BAREWORD	refused: Can't modify subroutine prototype in scalar assignment at -e line 1, near "3;"
+return ~x $y;	BAREWORD|METHCALL0	(return $y->x);
+return ~x foo;	METHCALL0	(return 'foo'->x);
+return ~x 3;	BAREWORD	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+return ~x (3);	BAREWORD|PRIVATEREF	(return x(3));
+return ~x => 1;	BAREWORD	(return 'x', 1);
+return ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+use feature 'say'; say ~x $y;	BAREWORD	say(x $y);
+use feature 'say'; say ~x foo;	METHCALL0	say('foo'->x);
+use feature 'say'; say ~x 3;	BAREWORD	say(x 3);
+use feature 'say'; say ~x (3);	BAREWORD|PRIVATEREF	say(x 3);
+use feature 'say'; say ~x => 1;	BAREWORD	say('x', 1);
+use feature 'say'; say ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+scalar ~x $y;	METHCALL0	scalar($y->x);
+scalar ~x foo;	METHCALL0	scalar('foo'->x);
+scalar ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+scalar ~x (3);	PRIVATEREF	scalar(x(3));
+scalar ~x => 1;	BAREWORD	(scalar('x'), '???');
+scalar ~x = 3;	BAREWORD	refused: Can't modify scalar in scalar assignment at -e line 1, near "3;"
+sort ~x $y;	BAREWORD|METHCALL0	sort($y->x);
+sort ~x foo;	BAREWORD|METHCALL0	sort('foo'->x);
+sort ~x 3;	BAREWORD	sort x 3;
+sort ~x (3);	BAREWORD	sort x 3;
+sort ~x => 1;	BAREWORD	sort('x', 1);
+sort ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+split ~x $y;	BAREWORD|METHCALL0	split($y->x, $_, 0);
+split ~x foo;	METHCALL0	split('foo'->x, $_, 0);
+split ~x 3;	BAREWORD	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+split ~x (3);	BAREWORD|PRIVATEREF	split(x(3), $_, 0);
+split ~x => 1;	BAREWORD	split(/x/, 1, 0);
+split ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+study ~x $y;	METHCALL0	study($y->x);
+study ~x foo;	METHCALL0	study('foo'->x);
+study ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+study ~x (3);	PRIVATEREF	study(x(3));
+study ~x => 1;	BAREWORD	(study('x'), '???');
+study ~x = 3;	BAREWORD	refused: Can't modify study in scalar assignment at -e line 1, near "3;"
+undef ~x $y;	METHCALL0	undef($y->x);
+undef ~x foo;	METHCALL0	undef('foo'->x);
+undef ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+undef ~x (3);	PRIVATEREF	undef(x(3));
+undef ~x => 1;	BAREWORD	refused: Can't modify constant item in undef operator at -e line 1, near "x =>"
+undef ~x = 3;	BAREWORD	refused: Can't modify constant item in undef operator at -e line 1, near "x ="
+1 + ~x $y;	METHCALL0	(1 + $y->x);
+1 + ~x foo;	METHCALL0	(1 + 'foo'->x);
+1 + ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+1 + ~x (3);	PRIVATEREF	(1 + x(3));
+1 + ~x => 1;	BAREWORD	((1 + 'x'), '???');
+1 + ~x = 3;	BAREWORD	refused: Can't modify addition (+) in scalar assignment at -e line 1, near "3;"
+1 . ~x $y;	METHCALL0	('1' . $y->x);
+1 . ~x foo;	METHCALL0	('1' . 'foo'->x);
+1 . ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+1 . ~x (3);	PRIVATEREF	('1' . x(3));
+1 . ~x => 1;	BAREWORD	('???', '???');
+1 . ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+1 && ~x $y;	METHCALL0	$y->x;
+1 && ~x foo;	METHCALL0	'foo'->x;
+1 && ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+1 && ~x (3);	PRIVATEREF	x(3);
+1 && ~x => 1;	BAREWORD	('???', '???');
+1 && ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+1 =~ ~x $y;	NOTOK	refused: Can't modify constant item in scalar assignment at -e line 1, near "$y;"
+1 =~ ~x foo;	NOTOK	refused: Can't modify constant item in scalar assignment at -e line 1, near "x foo;"
+1 =~ ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+1 =~ ~x (3);	NOTOK	refused: Can't modify constant item in scalar assignment at -e line 1, near ");"
+1 =~ ~x => 1;	NOTOK	refused: Can't modify constant item in scalar assignment at -e line 1, near "x =>"
+1 =~ ~x = 3;	NOTOK	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+$z = ~x foo;	METHCALL0	($z = 'foo'->x);
+$z = ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+$z = ~x (3);	PRIVATEREF	($z = x(3));
+$z = ~x => 1;	BAREWORD	(($z = 'x'), '???');
+$z = ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+! ~x $y;	METHCALL0	not($y->x);
+! ~x foo;	METHCALL0	not('foo'->x);
+! ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+! ~x (3);	PRIVATEREF	not(x(3));
+! ~x => 1;	BAREWORD	('???', '???');
+! ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+- ~x $y;	METHCALL0	(-$y->x);
+- ~x foo;	METHCALL0	(-'foo'->x);
+- ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+- ~x (3);	PRIVATEREF	(-(x(3)));
+- ~x => 1;	BAREWORD	('???', '???');
+- ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+\ ~x $y;	METHCALL0	\($y->x);
+\ ~x foo;	METHCALL0	\('foo'->x);
+\ ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+\ ~x (3);	PRIVATEREF	\(x(3));
+\ ~x => 1;	BAREWORD	('???', '???');
+\ ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+1, ~x $y;	METHCALL0	('???', $y->x);
+1, ~x foo;	METHCALL0	('???', 'foo'->x);
+1, ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+1, ~x (3);	PRIVATEREF	('???', x(3));
+1, ~x => 1;	BAREWORD	('???', '???', '???');
+1, ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+1 => ~x $y;	METHCALL0	('???', $y->x);
+1 => ~x foo;	METHCALL0	('???', 'foo'->x);
+1 => ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+1 => ~x (3);	PRIVATEREF	('???', x(3));
+1 => ~x => 1;	BAREWORD	('???', '???', '???');
+1 => ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+(~x $y);	METHCALL0	$y->x;
+(~x foo);	METHCALL0	'foo'->x;
+(~x 3);	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+(~x (3));	PRIVATEREF	x(3);
+(~x => 1);	BAREWORD	('???', '???');
+(~x = 3);	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3)"
+[~x $y];	METHCALL0	[$y->x];
+[~x foo];	METHCALL0	['foo'->x];
+[~x 3];	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+[~x (3)];	PRIVATEREF	[x(3)];
+[~x => 1];	BAREWORD	['x', 1];
+[~x = 3];	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3]"
+{ ~x $y };	METHCALL0	{ $y->x; }
+{ ~x foo };	METHCALL0	{ 'foo'->x; }
+{ ~x 3 };	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+{ ~x (3) };	PRIVATEREF	{ x(3); }
+{ ~x => 1 };	BAREWORD	+{'x', 1};
+{ ~x = 3 };	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3 }"
+$h{~x $y};	METHCALL0	$h{$y->x};
+$h{~x foo};	METHCALL0	$h{'foo'->x};
+$h{~x 3};	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+$h{~x (3)};	PRIVATEREF	$h{x(3)};
+$h{~x => 1};	BAREWORD	$h{join($;, 'x', 1)};
+$h{~x = 3};	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3}"
+1 ? 1 : ~x $y;	METHCALL0	'???';
+1 ? 1 : ~x foo;	METHCALL0	'???';
+1 ? 1 : ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+1 ? 1 : ~x (3);	PRIVATEREF	'???';
+1 ? 1 : ~x => 1;	BAREWORD	('???', '???');
+1 ? 1 : ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+push @a, ~x $y;	METHCALL0	push(@a, $y->x);
+push @a, ~x foo;	METHCALL0	push(@a, 'foo'->x);
+push @a, ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+push @a, ~x (3);	PRIVATEREF	push(@a, x(3));
+push @a, ~x => 1;	BAREWORD	push(@a, 'x', 1);
+push @a, ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+-e ~x $y;	METHCALL0	(-e $y->x);
+-e ~x foo;	METHCALL0	(-e 'foo'->x);
+-e ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+-e ~x (3);	PRIVATEREF	refused: syntax error at -e line 1, near "x ("
+-e ~x => 1;	BAREWORD	(-e(x), '???');
+-e ~x = 3;	BAREWORD	refused: Can't modify -e in scalar assignment at -e line 1, near "3;"
+1 if ~x $y;	METHCALL0	($y->x and '???');
+1 if ~x foo;	METHCALL0	('foo'->x and '???');
+1 if ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+1 if ~x (3);	PRIVATEREF	(x(3) and '???');
+1 if ~x => 1;	BAREWORD	(('???', 1) and '???');
+1 if ~x = 3;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+sub x {1} defined ~x $y;	NOAMP	sub x { 1; } defined(x($y));
+sub x {1} defined ~x 3;	NOAMP	sub x { 1; } defined(x(3));
+sub x {1} defined ~x foo;	METHCALL0|NOAMP	sub x { 1; } defined(x('foo'));
+sub x {1} delete ~x $y;	NOAMP	refused: delete argument is not a HASH or ARRAY element or slice at -e line 1.
+sub x {1} delete ~x 3;	NOAMP	refused: delete argument is not a HASH or ARRAY element or slice at -e line 1.
+sub x {1} delete ~x foo;	METHCALL0|NOAMP	refused: delete argument is not a HASH or ARRAY element or slice at -e line 1.
+sub x {1} eval ~x $y;	NOAMP	sub x { 1; } eval(x($y));
+sub x {1} eval ~x 3;	NOAMP	sub x { 1; } eval(x(3));
+sub x {1} eval ~x foo;	METHCALL0|NOAMP	sub x { 1; } eval(x('foo'));
+sub x {1} exists ~x $y;	NOAMP	refused: exists argument is not a subroutine name at -e line 1.
+sub x {1} exists ~x 3;	NOAMP	refused: exists argument is not a subroutine name at -e line 1.
+sub x {1} exists ~x foo;	METHCALL0|NOAMP	refused: exists argument is not a subroutine name at -e line 1.
+sub x {1} glob ~x $y;	NOAMP	sub x { 1; } glob(x($y));
+sub x {1} glob ~x 3;	NOAMP	sub x { 1; } glob(x(3));
+sub x {1} glob ~x foo;	METHCALL0|NOAMP	sub x { 1; } glob(x('foo'));
+sub x {1} goto ~x $y;	METHCALL0	sub x { 1; } (goto (x($y)));
+sub x {1} goto ~x 3;	REFUSED	sub x { 1; } (goto (x(3)));
+sub x {1} goto ~x foo;	METHCALL0	sub x { 1; } (goto (x('foo')));
+sub x {1} grep ~x $y;	NOAMP	sub x { 1; } grep(x($y));
+sub x {1} grep ~x 3;	NOAMP	sub x { 1; } grep(x(3));
+sub x {1} grep ~x foo;	METHCALL0|NOAMP	sub x { 1; } grep(x('foo'));
+sub x {1} map ~x $y;	NOAMP	sub x { 1; } map(x($y));
+sub x {1} map ~x 3;	NOAMP	sub x { 1; } map(x(3));
+sub x {1} map ~x foo;	METHCALL0|NOAMP	sub x { 1; } map(x('foo'));
+sub x {1} pos ~x $y;	NOAMP	refused: Can't modify non-lvalue subroutine call of &main::x in match position at -e line 1, near "$y;"
+sub x {1} pos ~x 3;	NOAMP	refused: Can't modify non-lvalue subroutine call of &main::x in match position at -e line 1, near "3;"
+sub x {1} pos ~x foo;	METHCALL0|NOAMP	refused: Can't modify non-lvalue subroutine call of &main::x in match position at -e line 1, near "foo;"
+sub x {1} print ~x $y;	NOAMP	sub x { 1; } print(x($y));
+sub x {1} print ~x 3;	NOAMP	sub x { 1; } print(x(3));
+sub x {1} print ~x foo;	METHCALL0|NOAMP	sub x { 1; } print(x('foo'));
+sub x {1} printf ~x $y;	NOAMP	sub x { 1; } printf(x($y));
+sub x {1} printf ~x 3;	NOAMP	sub x { 1; } printf(x(3));
+sub x {1} printf ~x foo;	METHCALL0|NOAMP	sub x { 1; } printf(x('foo'));
+sub x {1} prototype ~x $y;	NOAMP	sub x { 1; } prototype(x($y));
+sub x {1} prototype ~x 3;	NOAMP	sub x { 1; } prototype(x(3));
+sub x {1} prototype ~x foo;	METHCALL0|NOAMP	sub x { 1; } prototype(x('foo'));
+sub x {1} return ~x $y;	NOAMP	sub x { 1; } (return x($y));
+sub x {1} return ~x 3;	NOAMP	sub x { 1; } (return x(3));
+sub x {1} return ~x foo;	METHCALL0|NOAMP	sub x { 1; } (return x('foo'));
+sub x {1} use feature 'say'; say ~x $y;	NOAMP	sub x { 1; } say(x($y));
+sub x {1} use feature 'say'; say ~x 3;	NOAMP	sub x { 1; } say(x(3));
+sub x {1} use feature 'say'; say ~x foo;	METHCALL0|NOAMP	sub x { 1; } say(x('foo'));
+sub x {1} scalar ~x $y;	NOAMP	sub x { 1; } scalar(x($y));
+sub x {1} scalar ~x 3;	NOAMP	sub x { 1; } scalar(x(3));
+sub x {1} scalar ~x foo;	METHCALL0|NOAMP	sub x { 1; } scalar(x('foo'));
+sub x {1} sort ~x $y;	BAREWORD|METHCALL0	sub x { 1; } sort x $y;
+sub x {1} sort ~x 3;	BAREWORD	sub x { 1; } sort x 3;
+sub x {1} sort ~x foo;	BAREWORD|METHCALL0	sub x { 1; } sort x 'foo';
+sub x {1} split ~x $y;	NOAMP	sub x { 1; } split(x($y), $_, 0);
+sub x {1} split ~x 3;	NOAMP	sub x { 1; } split(x(3), $_, 0);
+sub x {1} split ~x foo;	METHCALL0|NOAMP	sub x { 1; } split(x('foo'), $_, 0);
+sub x {1} study ~x $y;	NOAMP	sub x { 1; } study(x($y));
+sub x {1} study ~x 3;	NOAMP	sub x { 1; } study(x(3));
+sub x {1} study ~x foo;	METHCALL0|NOAMP	sub x { 1; } study(x('foo'));
+sub x {1} undef ~x $y;	NOAMP	refused: Can't modify non-lvalue subroutine call of &main::x in undef operator at -e line 1, near "$y;"
+sub x {1} undef ~x 3;	NOAMP	refused: Can't modify non-lvalue subroutine call of &main::x in undef operator at -e line 1, near "3;"
+sub x {1} undef ~x foo;	METHCALL0|NOAMP	refused: Can't modify non-lvalue subroutine call of &main::x in undef operator at -e line 1, near "foo;"
+sub x {1} 1 + ~x $y;	NOAMP	sub x { 1; } (1 + x($y));
+sub x {1} 1 + ~x 3;	NOAMP	sub x { 1; } (1 + x(3));
+sub x {1} 1 + ~x foo;	METHCALL0|NOAMP	sub x { 1; } (1 + x('foo'));
+sub x {1} 1 =~ ~x $y;	NOTOK	refused: Can't modify constant item in scalar assignment at -e line 1, near "$y;"
+sub x {1} 1 =~ ~x 3;	NOTOK	refused: Can't modify constant item in scalar assignment at -e line 1, near "3;"
+sub x {1} 1 =~ ~x foo;	NOTOK	refused: Can't modify constant item in scalar assignment at -e line 1, near "foo;"
+sub x {1} $z = ~x $y;	NOAMP	sub x { 1; } ($z = x($y));
+sub x {1} $z = ~x 3;	NOAMP	sub x { 1; } ($z = x(3));
+sub x {1} $z = ~x foo;	METHCALL0|NOAMP	sub x { 1; } ($z = x('foo'));
+sub x {1} ! ~x $y;	NOAMP	sub x { 1; } not(x($y));
+sub x {1} ! ~x 3;	NOAMP	sub x { 1; } not(x(3));
+sub x {1} ! ~x foo;	METHCALL0|NOAMP	sub x { 1; } not(x('foo'));
+sub x {1} - ~x $y;	NOAMP	sub x { 1; } (-(x($y)));
+sub x {1} - ~x 3;	NOAMP	sub x { 1; } (-(x(3)));
+sub x {1} - ~x foo;	METHCALL0|NOAMP	sub x { 1; } (-(x('foo')));
+sub x {1} \ ~x $y;	NOAMP	sub x { 1; } \(x($y));
+sub x {1} \ ~x 3;	NOAMP	sub x { 1; } \(x(3));
+sub x {1} \ ~x foo;	METHCALL0|NOAMP	sub x { 1; } \(x('foo'));
+sub x {1} 1, ~x $y;	NOAMP	sub x { 1; } ('???', x($y));
+sub x {1} 1, ~x 3;	NOAMP	sub x { 1; } ('???', x(3));
+sub x {1} 1, ~x foo;	METHCALL0|NOAMP	sub x { 1; } ('???', x('foo'));
+sub x {1} 1 => ~x $y;	NOAMP	sub x { 1; } ('???', x($y));
+sub x {1} 1 => ~x 3;	NOAMP	sub x { 1; } ('???', x(3));
+sub x {1} 1 => ~x foo;	METHCALL0|NOAMP	sub x { 1; } ('???', x('foo'));
+sub x {1} (~x $y);	NOAMP	sub x { 1; } x($y);
+sub x {1} (~x 3);	NOAMP	sub x { 1; } x(3);
+sub x {1} (~x foo);	METHCALL0|NOAMP	sub x { 1; } x('foo');
+sub x {1} { ~x $y };	NOAMP	sub x { 1; } { x($y); }
+sub x {1} { ~x 3 };	NOAMP	sub x { 1; } { x(3); }
+sub x {1} { ~x foo };	METHCALL0|NOAMP	sub x { 1; } { x('foo'); }
+sub x {1} $h{~x $y};	NOAMP	sub x { 1; } $h{x($y)};
+sub x {1} $h{~x 3};	NOAMP	sub x { 1; } $h{x(3)};
+sub x {1} $h{~x foo};	METHCALL0|NOAMP	sub x { 1; } $h{x('foo')};
+sub x {1} 1 ? 1 : ~x $y;	NOAMP	sub x { 1; } '???';
+sub x {1} 1 ? 1 : ~x 3;	NOAMP	sub x { 1; } '???';
+sub x {1} 1 ? 1 : ~x foo;	METHCALL0|NOAMP	sub x { 1; } '???';
+sub x {1} push @a, ~x $y;	NOAMP	sub x { 1; } push(@a, x($y));
+sub x {1} push @a, ~x 3;	NOAMP	sub x { 1; } push(@a, x(3));
+sub x {1} push @a, ~x foo;	METHCALL0|NOAMP	sub x { 1; } push(@a, x('foo'));
+sub x {1} -e ~x $y;	NOAMP	sub x { 1; } (-e x($y));
+sub x {1} -e ~x 3;	NOAMP	sub x { 1; } (-e x(3));
+sub x {1} -e ~x foo;	METHCALL0|NOAMP	sub x { 1; } (-e x('foo'));
+sub x {1} 1 if ~x $y;	NOAMP	sub x { 1; } (x($y) and '???');
+sub x {1} 1 if ~x 3;	NOAMP	sub x { 1; } (x(3) and '???');
+sub x {1} 1 if ~x foo;	METHCALL0|NOAMP	sub x { 1; } (x('foo') and '???');
+$a ~x $y;	MULOP	($a x $y);
+$a ~x 3;	MULOP	($a x 3);
+$a ~x (3);	MULOP	($a x 3);
+$a ~x = 3;	REFUSED	refused: syntax error at -e line 1, near "x ="
+@a ~x $y;	MULOP	(@a x $y);
+@a ~x 3;	MULOP	(@a x 3);
+@a ~x (3);	MULOP	(@a x 3);
+@a ~x = 3;	REFUSED	refused: syntax error at -e line 1, near "x ="
+(1) ~x $y;	MULOP	((1) x $y);
+(1) ~x (3);	MULOP	((1) x 3);
+(1) ~x = 3;	REFUSED	refused: syntax error at -e line 1, near "x ="
+$h{1} ~x $y;	MULOP	($h{'1'} x $y);
+$h{1} ~x 3;	MULOP	($h{'1'} x 3);
+$h{1} ~x (3);	MULOP	($h{'1'} x 3);
+$h{1} ~x = 3;	REFUSED	refused: syntax error at -e line 1, near "x ="
+$a[1] ~x $y;	MULOP	($a[1] x $y);
+$a[1] ~x 3;	MULOP	($a[1] x 3);
+$a[1] ~x (3);	MULOP	($a[1] x 3);
+$a[1] ~x = 3;	REFUSED	refused: syntax error at -e line 1, near "x ="
+3 ~x $y;	MULOP	(3 x $y);
+3 ~x 3;	MULOP	'???';
+3 ~x (3);	MULOP	'???';
+3 ~x = 3;	REFUSED	refused: syntax error at -e line 1, near "x ="
+"a" ~x $y;	MULOP	('a' x $y);
+"a" ~x 3;	MULOP	'???';
+"a" ~x (3);	MULOP	'???';
+"a" ~x = 3;	REFUSED	refused: syntax error at -e line 1, near "x ="
+qw(a b) ~x $y;	MULOP	((('a', 'b')) x $y);
+qw(a b) ~x 3;	MULOP	((('a', 'b')) x 3);
+qw(a b) ~x (3);	MULOP	((('a', 'b')) x 3);
+qw(a b) ~x = 3;	REFUSED	refused: syntax error at -e line 1, near "x ="
+$a++ ~x $y;	MULOP	(($a++) x $y);
+$a++ ~x 3;	MULOP	(($a++) x 3);
+$a++ ~x (3);	MULOP	(($a++) x 3);
+$a++ ~x = 3;	REFUSED	refused: syntax error at -e line 1, near "x ="
+time ~x $y;	MULOP	(time x $y);
+time ~x 3;	MULOP	(time x 3);
+time ~x (3);	MULOP	(time x 3);
+time ~x = 3;	REFUSED	refused: syntax error at -e line 1, near "x ="
+$o->m ~x $y;	MULOP	($o->m x $y);
+$o->m ~x 3;	MULOP	($o->m x 3);
+$o->m ~x (3);	MULOP	($o->m x 3);
+$o->m ~x = 3;	REFUSED	refused: syntax error at -e line 1, near "x ="
+&foo ~x $y;	MULOP	(&foo x $y);
+&foo ~x 3;	MULOP	(&foo x 3);
+&foo ~x (3);	MULOP	(&foo x 3);
+&foo ~x = 3;	REFUSED	refused: syntax error at -e line 1, near "x ="
+~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+x ~x 3;	MULOP	'???';
+1 x ~x;	BAREWORD	(1 x 'x');
+1 x ~x x 3;	BAREWORD	((1 x 'x') x 3);
+1 x x ~x 3;	MULOP	((1 x 'x') x 3);
+$z = ~x / 2;	BAREWORD	($z = ('x' / 2));
+sub x () {1} $z = ~x / 2;	BAREWORD|FUNC0SUB	sub x () { 1; } ($z = 0.5);
+sub x () {1} $z = ~x x 3;	BAREWORD|FUNC0SUB	sub x () { 1; } ($z = '111');
+sub x () {1} $z = x ~x 3;	MULOP	sub x () { 1; } ($z = '111');
+sub x ($) {1} $z = ~x 3, 4;	UNIOPSUB	sub x ($) { 1; } (($z = x(3)), '???');
+sub x (&@) {1} $z = ~x {1} 2;	LSTOPSUB	sub x (&@) { 1; } ($z = &x(sub { 1; } , 2));
+$z = ~x { 1 };	METHCALL0	($z = (x { 1 } ));
+$z = ~x + 1;	BAREWORD	($z = ('x' + 1));
+$z = ~x;	BAREWORD	($z = 'x');
+$z = &~x;	BAREWORD|PRIVATEREF	($z = &x);
+$z = $o->~x;	METHCALL0	($z = $o->x);
+sort foo ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+sort(foo ~x 3);	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+sort (foo ~x 3);	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+sub x {1} sort foo ~x 3;	NOAMP	sub x { 1; } sort foo x(3);
+last ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+require ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+print FH ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+use constant FH => 1; print FH ~x 3;	MULOP	print('111');
+sub x {} print FH ~x 3;	NOAMP	sub x { } print(FH x(3));
+print ~x x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+print x ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+$z = do { 1 } ~x 3;	MULOP	($z = (do { 1 } x 3));
+printf ~Foo $y;	BAREWORD	printf(Foo $y);
+printf ~foo $y;	METHCALL0	printf($y->foo);
+exec ~foo $y;	METHCALL0	exec($y->foo);
+binmode(~foo $y);	METHCALL0	binmode($y->foo);
+CORE::print ~foo $y;	BAREWORD	print(foo $y);
+sub foo {1} printf ~foo $y;	NOAMP	sub foo { 1; } printf(foo($y));

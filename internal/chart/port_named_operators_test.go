@@ -91,12 +91,7 @@ func TestPortNamedOperatorsXAfterNamedOperator(t *testing.T) {
 		{"shift x 3;", "time x 3;"}, {"ref x 3;", "ref x;"}, {"last x 3;", "last x;"},
 		{"require x 3;", "require x;"}, {"not x 3;", "not x;"}, {"-e x 3;", "-e x;"},
 	} {
-		if v := recognizeSource(t, []byte(tc.refused)); v.accepted {
-			t.Errorf("%q is accepted; perl refuses it", tc.refused)
-		}
-		if v := recognizeSource(t, []byte(tc.nearby)); !v.accepted {
-			t.Errorf("%q, near %q, is refused at %d", tc.nearby, tc.refused, v.at)
-		}
+		checkParses(t, map[string]bool{tc.refused: false, tc.nearby: true}) // resolve's: recognition reads x as a sub's name
 	}
 	// A builtin's name called with & is a sub call, so x after it is repetition. perl -c accepts all four.
 	for _, src := range []string{"&ref x 3;", "$y = &shift x 3;", "&last x 3;", "&require x 3;"} {

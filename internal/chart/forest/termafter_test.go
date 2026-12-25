@@ -1,4 +1,4 @@
-// ABOUTME: Tests the reading of the token after a named operator or a comma, one row of testdata/termafter.txt each.
+// ABOUTME: Tests the reading of the token after a named operator or a comma, and how x reads: a row of testdata/termafter.txt or wordx.txt each.
 // ABOUTME: An external test package, so the loader gives each row's scope; the rows record perl 5.42.0's own reading.
 
 package forest_test
@@ -18,12 +18,20 @@ import (
 
 // TestTermAfterNamedOperator: the token at each row's ~ keeps the terminals the row lists, over every derivation the
 // forest holds. Perl reads one of them; a row that lists two is one resolve is not sure of (resolver.override).
-func TestTermAfterNamedOperator(t *testing.T) {
+func TestTermAfterNamedOperator(t *testing.T) { checkReadings(t, "termafter.txt") }
+
+// TestWordXAsTerm: x is a word wherever perl expects a term and the repetition operator elsewhere (toke.c's KEY_x). A row
+// whose terminals are not perl's reading is one the chart gets wrong for any word in x's place.
+func TestWordXAsTerm(t *testing.T) { checkReadings(t, "wordx.txt") }
+
+// checkReadings holds the token at the ~ of each row of testdata/name to the terminals the row lists.
+func checkReadings(t *testing.T, name string) {
+	t.Helper()
 	tab, err := recognize.Embedded()
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join("testdata", "termafter.txt"))
+	b, err := os.ReadFile(filepath.Join("testdata", name))
 	if err != nil {
 		t.Fatal(err)
 	}

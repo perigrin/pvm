@@ -225,7 +225,7 @@ func (c *Cursor) Fork(at int, r Reading) *Cursor {
 func (c *Cursor) Candidate(word Token) bool {
 	l := &c.l
 	w := string(l.src[word.Start:word.End])
-	if word.Kind != Word || perlKeywords[w] || w == "x" || strings.HasPrefix(w, "CORE::") ||
+	if word.Kind != Word || perlKeywords[w] && w != "x" || strings.HasPrefix(w, "CORE::") ||
 		l.expect == XOperator || l.expect == XPostDeref || l.globStar || l.sawAttrColon || l.attrArgDepth > 0 {
 		return false
 	}
@@ -235,6 +235,9 @@ func (c *Cursor) Candidate(word Token) bool {
 	j := l.significantBefore(len(l.toks))
 	if j < 0 {
 		return true
+	}
+	if w == "x" && l.endsTerm(j) {
+		return false // the repetition operator (toke.c's KEY_x)
 	}
 	if l.toks[j].Kind == FuncSigil {
 		return false

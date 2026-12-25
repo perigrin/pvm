@@ -96,7 +96,8 @@ func TestResolveScopeDecidedWords(t *testing.T) {
 		{"sub FH () {1} print(FH x 3);", true},
 		{"sub STDOUT () {1} print STDOUT x 3;", true},
 		{"sub FH {} print FH x 3;", false}, // NOAMP leaves PL_expect at XTERM
-		{"sub x {} print FH x 3;", true},   // x is then a call (see TestResolveKnownLimits)
+		{"sub x {} print FH x 3;", true},   // x is then a call
+		{"print x x 3;", false},            // the first x is the handle, the second a call
 		// intuit_method: an undeclared word before a word that is no keyword and no declared sub is a method, its
 		// class forced, and PL_expect XTERM after the class.
 		{"new Foo x 3;", false},
@@ -169,19 +170,7 @@ func TestResolveScopeDecidedWords(t *testing.T) {
 // TestResolveKnownLimits pins resolve's limits, each beside the pinned perl's verdict, which it does not give.
 func TestResolveKnownLimits(t *testing.T) {
 	tab := committedTables(t)
-	// shortcut (xterm): after a filehandle toke.c reads a declared x as a call, which the token table gives no call
-	// reading after a word (README "Scope-decided words", addStatementX), so the x operator stands and the chart
-	// accepts it as print(FH x 3): perl's verdict, not perl's grouping.
-	src := "sub x {} print FH x 3;"
-	if f, _ := Parse(tab, []byte(src), Scope{}); f == nil {
-		t.Errorf("%q is refused; perl accepts it", src)
-	} else if countSym(t, tab, f, "MULOP") == 0 {
-		t.Errorf("%q has no x operator left; the shortcut is gone, so drop this row", src)
-	}
 	for _, c := range []verdict{
-		// x right after print carries no scope-decided reading in the token table, so resolve cannot read it as a
-		// filehandle; perl refuses it.
-		{"print x x 3;", true},
 		// shortcut (lookup): a qualified name neither the file nor its imports declare keeps every reading; perl
 		// refuses both.
 		{"Foo::bar 1;", true},

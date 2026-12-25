@@ -1272,9 +1272,10 @@ file's own sub once it is imported (`use subs 'hex'; sub hex ()
   adds.
 - The table has no reading for a term perl takes in `fc *{$y}` under its
   feature, so it is refused; it was read as a product.
-- `x` before a variable is a method's name, `$y->x`, only where a statement
-  starts (`addStatementX`), so `$z = x $y` is refused. So is `foo(abs x $y)`,
-  after any unary operator; it was read as a repetition.
+- `x` is a word wherever perl expects a term (`addWordX`), so `$z = x $y` is
+  `$y->x`. After a word scope cannot decide it keeps both readings, and after
+  a block's `}` or a declared sub `internal/lexer` still opens a pattern at the
+  `/` of `x / 2`, which is refused.
 
 ### Families
 
