@@ -531,3 +531,44 @@ sub foo {1} $z = foo ~x / 2;	BAREWORD	sub foo { 1; } ($z = foo(('x' / 2)));
 print STDERR ~x / 2;	BAREWORD	print(STDERR ('x' / 2));
 print STDERR ~x & 3;	BAREWORD	print(STDERR ('x' & 3));
 print STDERR ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+sub x () {7} x ~x x == 3;	MULOP	sub x () { 7; } '???';
+$z = sub {1} ~x %y;	MULOP	($z = (sub { 1; } x %y));
+sub x () {7} $a++ ~x %y;	MULOP	sub x () { 7; } (($a++) x %y);
+sub x () {7} sort ~x &y;	BAREWORD	sub x () { 7; } sort x &y;
+sub x () {7} CORE::x ~x & 3;	MULOP	sub x () { 7; } (7 x &3);
+use constant x => 5; use constant foo => 2; print foo ~x %y;	MULOP	print((2 x %y));
+use constant x => 5; sub P::foo () {2} print P::foo ~x %y;	MULOP	print((2 x %y)); sub P::foo () { 2 }
+use List::Util; $z = $y ~x 3;	MULOP	($z = ($y x 3));
+use List::Util; $z = $y ~x (3);	MULOP	($z = ($y x 3));
+use List::Util; $z = time ~x 3;	MULOP	($z = (time x 3));
+use List::Util; $z = foo ~x 3;	MULOP	($z = 'foofoofoo');
+use List::Util; $z = foo x ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+use List::Util; $z = $y x ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+BEGIN { *x = sub () {1} } x ~x <A>;	REFUSED	sub BEGIN { (*x = sub () { 1 } ); } (1 x readline(A));
+use v5.38; use experimental 'class'; class Foo { field $x; method ~x { return $x; } }	BAREWORD	sub BEGIN { (require v5.38); () } { package Foo; ; method x { (return $x); } }
+use v5.38; use experimental 'class'; class Foo { method ~x($y) { 1 } method m { $_[0]->x x 3 } }	BAREWORD	sub BEGIN { (require v5.38); () } { (); package Foo; method x ($y) { 1; } method m { ($_[0]->x x 3); } }
+use v5.38; use experimental 'class'; class Foo { method m { __CLASS__ ~x 3 } }	MULOP	sub BEGIN { (require v5.38); () } { (); package Foo; method m { (XXX x 3); } }
+use v5.38; use experimental 'class'; class ~x { method m { 1 } }	BAREWORD	sub BEGIN { (require v5.38); () } { (); package x; method m { 1; } }
+use v5.38; use experimental 'class'; class ~x; method m { 1 }	BAREWORD	sub BEGIN { (require v5.38); () } package x; method m { 1; }
+use v5.38; use experimental 'class'; class Foo { method ~x; method x { 1 } }	BAREWORD	sub BEGIN { (require v5.38); () } { (); package Foo; method x { 1; } }
+use v5.42; use experimental 'class'; class Foo { my method ~x { 1 } }	BAREWORD	sub BEGIN { (require v5.42); () } { (); my method x { package Foo; 1; } package Foo; ; }
+use feature 'fc'; $z = fc ~x;	BAREWORD	($z = 'x');
+use feature 'fc'; $z = fc ~x $y;	METHCALL0	($z = fc($y->x));
+use feature 'evalbytes'; $z = evalbytes ~x $y;	METHCALL0	($z = evalbytes($y->x));
+$z = method ~x 3;	MULOP	($z = 'methodmethodmethod');
+$z = class ~x 3;	MULOP	($z = 'classclassclass');
+use constant x => 5; $z = main::foo ~x 3;	MULOP	($z = 'main::foomain::foomain::foo');
+use constant x => 5; use constant foo => 2; print main::foo ~x %y;	MULOP	print((2 x %y));
+use constant x => 5; my sub foo () {2} print foo ~x %y;	MULOP	my sub foo () { 2 } print((2 x %y));
+$z = P::foo ~x 3;	MULOP	($z = 'P::fooP::fooP::foo');
+$z = P::foo ~x $y;	MULOP	($z = ('P::foo' x $y));
+$z = $P::y ~x 3;	MULOP	($z = ($P::y x 3));
+$z = $P::y ~x $y;	MULOP	($z = ($P::y x $y));
+$z = CORE::time ~x 3;	MULOP	($z = (time x 3));
+$z = CORE::time ~x $y;	MULOP	($z = (time x $y));
+use feature 'current_sub'; $z = __SUB__ ~x 3;	MULOP	($z = (undef x 3));
+use feature 'current_sub'; $z = __SUB__ ~x $y;	MULOP	($z = (undef x $y));
+$z = fc ~x $y;	MULOP	($z = ('fc' x $y));
+$z = __SUB__ ~x 3;	MULOP	($z = '__SUB____SUB____SUB__');
+use feature 'fc'; $z = fc ~x + 1;	BAREWORD	($z = fc(('x' + 1)));
+use feature 'fc'; use constant x => 5; $z = fc ~x;	BAREWORD|FUNC0SUB	($z = '5');

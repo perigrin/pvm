@@ -1601,7 +1601,8 @@ func addStatementWords(classes []ClassDecl) []ClassDecl {
 // before it does not complete a term: no operator is expected there, so KEY_x falls through to a word
 // (toke.c:9209-9219) that scope may make a declared sub, as any word. x has BAREWORD and PRIVATEREF classes of its own.
 // After a word no class names, which scope may make a sub that takes arguments, and after another x, it carries these
-// beside MULOP, and resolve or the grammar decides. So it does after a block's }, which may start a statement.
+// beside MULOP, and resolve or the grammar decides. So it does after a block's }, which may start a statement, and after a
+// feature keyword that is no term, a plain word with its feature off.
 // shortcut: a } that closes a do, eval or anonymous sub's block completes a term, where perl reads x as the operator
 // alone (01a1a422); no verdict changes, as the grammar never sets two terms side by side (TestXAfterBlockBraceKnownLimit);
 // upgrade when the lexer marks what a } closes.
@@ -1609,7 +1610,8 @@ func addWordX(classes []ClassDecl) []ClassDecl {
 	ends := []Neighbour{}
 	for _, d := range classes {
 		n, ok := d.Key.CompletedBy()
-		if ok && n != blockClose && (n.Kind != lexer.Word || n.Text != OtherWord && n.Text != "x") && !slices.Contains(ends, n) {
+		if ok && n != blockClose && (n.Kind != lexer.Word || n.Text != OtherWord && n.Text != "x" && !(IsFeatureKeyword(n.Text) && n.Text != "__CLASS__" && n.Text != "__SUB__")) &&
+			!slices.Contains(ends, n) {
 			ends = append(ends, n)
 		}
 	}

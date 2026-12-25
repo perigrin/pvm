@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/load"
@@ -23,6 +24,27 @@ func TestTermAfterNamedOperator(t *testing.T) { checkReadings(t, "termafter.txt"
 // TestWordXAsTerm: x is a word wherever perl expects a term and the repetition operator elsewhere (toke.c's KEY_x). A row
 // whose terminals are not perl's reading is one the chart gets wrong for any word in x's place.
 func TestWordXAsTerm(t *testing.T) { checkReadings(t, "wordx.txt") }
+
+// TestWordXAfterUnreadSub: x after a sub whose prototype no one could read may start its argument or repeat its value.
+func TestWordXAfterUnreadSub(t *testing.T) {
+	tab, err := recognize.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		src    string
+		unread bool
+		want   bool
+	}{{"foo x;", true, true}, {"foo x 3;", true, true}, {"foo x;", false, false}, {"foo x 3;", false, true}} {
+		var scope forest.Scope
+		if c.unread {
+			scope.Imports = []forest.Import{{Name: "foo", Package: "main"}}
+		}
+		if f, r := forest.Parse(tab, []byte(c.src), scope); (f != nil) != c.want {
+			t.Errorf("%q, foo imported %v: accepted %v, want %v (%v)", c.src, c.unread, f != nil, c.want, r)
+		}
+	}
+}
 
 // checkReadings holds the token at the ~ of each row of testdata/name to the terminals the row lists.
 func checkReadings(t *testing.T, name string) {

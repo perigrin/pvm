@@ -984,8 +984,7 @@ func (l *lexer) niladicSub(i int) bool {
 func (l *lexer) repeatsAt(i int) bool {
 	p := l.significantBefore(i)
 	if p >= 0 && l.toks[p].Kind == Word && l.wordTakesTerm(i) {
-		w := string(l.src[l.toks[p].Start:l.toks[p].End])
-		return l.constSubs[w] || l.subs[l.qualify(w)]
+		return l.subs[l.qualify(string(l.src[l.toks[p].Start:l.toks[p].End]))]
 	}
 	return l.endsTerm(p)
 }

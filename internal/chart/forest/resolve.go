@@ -884,11 +884,15 @@ func (r *resolver) repeats(k int, set []int) bool {
 	if !r.is(k, "x") || !slices.Contains(set, r.g.mulop) || r.dead[[2]int{k, r.g.mulop}] {
 		return false
 	}
+	if p := k - 1; !r.is(p, "__CLASS__") && !r.is(p, "__SUB__") && r.feature(p, r.tab.TerminalSets[r.s.Tokens[p].TerminalSet]) {
+		r.dead[[2]int{k, r.g.mulop}] = true // after any other keyword whose feature is on, x is a name or starts a term: `method x {1}`
+		return false
+	}
 	if r.s.Raw[r.s.Tokens[k-1].Index].OpensBlock || r.afterX == k {
 		r.afterX = k + 1
 		return false
 	}
-	if _, st := r.lookup(r.text(k-1), k-1); st != unknown || !r.isWord(k-1) || lexer.IsKeyword(r.text(k-1)) {
+	if _, st := r.lookup(r.text(k-1), k-1); st != unknown {
 		r.drop(k, nil) // else the word before may be a call, whose argument x is
 		if r.is(k+1, "x") {
 			r.xterm(k + 1)
