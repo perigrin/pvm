@@ -84,12 +84,13 @@ type embeddedTables struct {
 
 // tokensData is a TokenTable as embedded: what index does not rebuild, its sets being the tables' TerminalSets.
 type tokensData struct {
-	Texts []string
-	Nbs   []Neighbour
-	Done  []Neighbour // sorted as nbs are, so the encoding is the same every time
-	Name  []bool
-	Top   uint16
-	Nodes []nodeData
+	Texts  []string
+	Nbs    []Neighbour
+	Done   []Neighbour // sorted as nbs are, so the encoding is the same every time
+	Strong []string    // sorted
+	Name   []bool
+	Top    uint16
+	Nodes  []nodeData
 }
 
 // nodeData is a laid-out node as embedded: its kids are its default but at the values At, whose refs are To, so the
@@ -111,6 +112,7 @@ func EncodeTables(t *Tables) ([]byte, error) {
 	c.Tokens = nil
 	d := tokensData{Texts: tt.texts, Nbs: tt.nbs, Name: tt.name, Top: tt.top}
 	d.Done = slices.SortedFunc(maps.Keys(tt.done), func(a, b Neighbour) int { return cmp.Compare(fmt.Sprintf("%+v", a), fmt.Sprintf("%+v", b)) })
+	d.Strong = slices.Sorted(maps.Keys(tt.strong))
 	for i, n := range tt.nodes {
 		if i > 0 && n.off != tt.nodes[i-1].off+uint32(tt.nodes[i-1].n) {
 			return nil, fmt.Errorf("token table node %d's kids are not laid out after its predecessor's", i)
@@ -137,10 +139,13 @@ func DecodeTables(name string, data []byte) (*Tables, error) {
 	if t == nil || len(t.TerminalSets) == 0 {
 		return nil, fmt.Errorf("the embedded %s holds no terminal sets (run make chart-tables)", name)
 	}
-	tt := &TokenTable{Sets: t.TerminalSets, texts: d.Texts, nbs: d.Nbs, name: d.Name, top: d.Top, done: map[Neighbour]bool{}}
+	tt := &TokenTable{Sets: t.TerminalSets, texts: d.Texts, nbs: d.Nbs, name: d.Name, top: d.Top, done: map[Neighbour]bool{}, strong: map[string]bool{}}
 	tt.index()
 	for _, n := range d.Done {
 		tt.done[n] = true
+	}
+	for _, w := range d.Strong {
+		tt.strong[w] = true
 	}
 	for _, n := range d.Nodes {
 		if len(n.At) != len(n.To) {

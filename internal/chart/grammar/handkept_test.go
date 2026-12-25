@@ -4,10 +4,14 @@
 package grammar_test
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/chart/tpm"
 )
 
@@ -138,5 +142,59 @@ func TestFeatureReadingsFromCommittedDerivation(t *testing.T) {
 	}
 	if slices.Sort(got); !slices.Equal(got, want) {
 		t.Errorf("FeatureReading holds %q, want %q", got, want)
+	}
+}
+
+// TestStrongWordsArePerls: the grammar marks Strong the named operators perl 5.42.0 parses as themselves beside a sub
+// of their name, as testdata/strong.txt records it for each, and no other word; the mark is CORE.tpm's where it declares
+// the word and perly.go's where it does not; and the embedded token table holds the same words.
+func TestStrongWordsArePerls(t *testing.T) {
+	g, _, err := grammar.Committed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tab, err := recognize.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join("testdata", "strong.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	perl := map[string]bool{}
+	for line := range strings.Lines(string(b)) {
+		if f := strings.Split(line, "\t"); !strings.HasPrefix(line, "#") {
+			perl[f[0]] = f[1] == "strong"
+		}
+	}
+	marked := map[string]bool{}
+	for _, d := range g.Classes {
+		if d.Key.Text == nil {
+			continue
+		}
+		w := *d.Key.Text
+		if d.Key.Strong {
+			marked[w] = true
+		}
+		named := slices.Contains([]string{"UNIOP", "LSTOP", "LOOPEX", "KW_REQUIRE"}, d.Terminal) && !strings.HasPrefix(w, "-")
+		if _, ok := perl[w]; named && !ok {
+			t.Errorf("%s is a named operator testdata/strong.txt does not ask perl about", w)
+		}
+	}
+	for w, strong := range perl {
+		if marked[w] != strong || tab.Tokens.Strong(w) != strong {
+			t.Errorf("%s: strong in the grammar %v and in the tables %v, in perl %v", w, marked[w], tab.Tokens.Strong(w), strong)
+		}
+	}
+	names := coreNames(t)
+	for w := range marked {
+		if _, ok := perl[w]; !ok {
+			t.Errorf("%s is marked strong and is no named operator", w)
+		}
+	}
+	for _, d := range grammar.PerlyClasses() {
+		if d.Key.Strong && names[*d.Key.Text] {
+			t.Errorf("perly.go marks %s strong, which CORE.tpm declares and marks itself", *d.Key.Text)
+		}
 	}
 }

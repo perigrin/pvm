@@ -218,13 +218,16 @@ type Choices struct {
 	tt      *grammar.TokenTable
 	words   *lexer.Words  // nil for a file lexed in plain mode
 	plain   []lexer.Token // plain mode's tokens, where words is nil
+
+	Guess func(at int) lexer.Reading // the reading Path starts the word at byte at with while it is not decided, if set
 }
 
 // Point is a branch point on a path: the lattice node where the word's readings part, the byte the word starts at,
-// and the readings that lex otherwise than the node's own step.
+// the readings that lex otherwise than the node's own step, and the one of them the path takes, ReadDefault for that step.
 type Point struct {
 	Node, Byte int
 	Readings   []lexer.Reading
+	Taken      lexer.Reading
 }
 
 // LexChoices is src's Choices (decoded as Chart's) under hints: a file with no word a declaration could read otherwise
@@ -268,13 +271,17 @@ func (c *Choices) Path(dec map[int]lexer.Reading, hints ...Hint) (Path, []Point)
 		for _, x := range []lexer.Reading{lexer.ReadOperator, lexer.ReadList, lexer.ReadBlock} {
 			if c.words.Diverges(n, x) {
 				rs = append(rs, x)
-				if x == dec[at] {
-					r = x
-				}
 			}
 		}
 		if len(rs) > 0 {
-			pts = append(pts, Point{Node: n, Byte: at, Readings: rs})
+			want, decided := dec[at]
+			if !decided && c.Guess != nil {
+				want = c.Guess(at)
+			}
+			if slices.Contains(rs, want) {
+				r = want
+			}
+			pts = append(pts, Point{n, at, rs, r})
 		}
 		on[n] = r
 		n, ts = c.words.Edge(n, r)
