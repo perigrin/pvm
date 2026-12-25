@@ -3677,7 +3677,7 @@ milestone: chart-consumer-api-a
 blocks:
 - 01a27252-ecb7-7d24-b556-c7dfdf954cbb
 created: 2026-12-25T01:57:40.661491313Z
-updated: 2026-12-25T01:57:43.005240101Z
+updated: 2026-12-25T02:10:35.475011811Z
 ```
 
 ## Why
@@ -3687,6 +3687,8 @@ perigrin, 2026-12-25, on six builtins that the new inference listed by hand: "It
 - `internal/lexer/keyword.go` and `lexer.go`: which builtins take no argument, one or a list, and which take a handle
 - `internal/chart/forest/resolve.go` (`fileOps`) and `facts.go` (the cases over `keys`, `push`, `print` and others)
 - `internal/chart/grammar/perly.go` (`xrefListOperators` and the list beside it)
+- `internal/infer/node_expr.go`: `eval` with `sort`, and `pop` with `shift`; `TestNodeInferCoreTablesFromTpm` names these two and fails when one goes
+- the chart's `featureOf`: which feature turns on `fc`, `any`, `all` and others; `CORE.tpm` has no way to say it yet
 - `internal/chart/load/builtins.go`: the prototypes of `builtin::`, a copy perigrin allowed until RD goes
 
 `internal/infer/calls.go` has more, but it is part of the old inference and is deleted with it.
