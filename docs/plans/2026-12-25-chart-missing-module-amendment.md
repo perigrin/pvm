@@ -1,6 +1,6 @@
 # Consumer-API amendment: a missing module does not end the reading
 
-**Status:** proposed, 2026-12-25. The rule is perigrin's; the wording below is not.
+**Status:** accepted, 2026-12-25, by perigrin directly ("Yes", asked "Do you approve that wording?"), on `7bf128af6`. Before acceptance: proposed, 2026-12-25.
 
 **Amends:** `2026-12-13-chart-consumer-api-design.md`, §5.2a: the sentence quoted in §1.
 
@@ -12,11 +12,11 @@
 
 ## 2. What it becomes
 
-- The loader reports perl's error at the statement, one for each statement that names a module or file it cannot locate, and the check still fails.
+- The loader reports perl's error at the statement, one for each module or file a statement cannot locate (`use parent 'Nope', 'Gone'` has two), and the check still fails.
 - The rest of the file is read as after any import that is not followed. What the module would have brought is a gap at the statement.
-- Which `@INC` is searched, that a `.tpm` locates a module, and that a miss is an error only where the whole `@INC` is known, stand.
+- Which `@INC` is searched and that a `.tpm` locates a module stand. So does when a miss is an error: only where the whole `@INC` is known, except that a `./` or `../` file the working directory does not hold is one whatever `@INC` holds.
 
-The same holds for the loader's other two compile errors at an import, a pragma's version that is too low and a list `use autouse` refuses.
+The loader's other two compile errors at an import, a pragma's version that is too low and a list `use autouse` refuses, are reported in the same way, and the rest of the file is read. The refused list is a gap too. The pragma's version is not: the pragma is applied as if its version were enough, so `use strict 99;` turns strict on.
 
 ## 3. What stays open
 
