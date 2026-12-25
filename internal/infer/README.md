@@ -337,7 +337,21 @@ file. An import the loader could not read turns nothing on
 (`TestNoStrictSubsAfterUnreadImport`). A constant and a call of a sub declared
 before it are not bare words (`TestConstantKeepsBarewordReading`), and neither
 is a word where perl takes a name: a method's class, a hash key, a filehandle,
-a glob after a named unary operator (`TestStrictSubsWordPlaces`).
+a glob after a named unary operator, the handle `open(my $f, ">&", STDOUT)`
+duplicates (`TestStrictSubsWordPlaces`). A variable an import declares, as
+`use Config` does `%Config`, is declared, and so is an `our` variable in the rest
+of its own statement.
+
+`NodeAnalysis.Undeclared` lists, strict or not, each name the file uses that
+nothing read declares: a sub it calls, a bare word, and a variable strict vars
+refuses. Each has the unread imports that may bring it: those whose list names
+it, or else all of them. A sub of a package the file loads C code for
+(`XSLoader::load`, `bootstrap`) is not listed, since that code may define it,
+and neither is one only asked for, `defined &f`. An import that is on no name's list changes nothing in
+the file, so `psc check` gives a note for the others only
+(`TestUnreadImportNote` in `internal/psc`). One limit: a bare word as the separator
+of a join of one value, `join FH, 1`, is listed, though perl 5.42.0 drops the
+separator there and accepts it.
 
 ## Trivia, parentheses and damage
 

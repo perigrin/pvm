@@ -153,3 +153,51 @@ func wordAt(src []byte, at int) string {
 	}
 	return string(src[min(at, len(src)):end])
 }
+
+// MayNeed is whether src, the file r loaded, may be refused at byte at for want of what the import u was not read to
+// bring: u installs a source filter, or a word between the two is one u may give a meaning. That is a word that is no
+// keyword perl always has, no name in a place perl only reads one, and no sub whose prototype is known; where u may only
+// set hints, a feature's word alone.
+// shortcut: a module perl cannot locate may install a filter too, and an import may bring an operator that is no word;
+// neither is looked for. Ask of the module's name if one turns up.
+func (r *Result) MayNeed(src []byte, u Unread, at int) bool {
+	if strings.Contains(u.Reason, filters) {
+		return true
+	}
+	dec, back, bad := lex.Decode(src)
+	if bad >= 0 {
+		return true
+	}
+	from := u.Pos
+	if back != nil {
+		from, at = lex.Forward(back, from), lex.Forward(back, at)
+	}
+	toks := scan(dec).toks
+	declared := map[string]bool{}
+	for _, d := range r.Decls {
+		declared[d.Name] = d.PrototypeKnown
+	}
+	for k, t := range toks {
+		if t.start > at {
+			break
+		}
+		if t.kind != lexer.Word {
+			continue
+		}
+		prev, next := "", ""
+		if k > 0 {
+			prev = toks[k-1].text
+		}
+		if k+1 < len(toks) {
+			next = toks[k+1].text
+		}
+		if prev == "sub" {
+			declared[t.text] = true
+		}
+		name := slices.Contains([]string{"->", "sub", "package", "use", "no", "require"}, prev) || slices.Contains([]string{"->", "=>"}, next) || prev == "{" && next == "}"
+		if t.start >= from && !name && (FeatureGated(t.text) || !u.Hints && !declared[t.text] && !lexer.IsKeyword(t.text)) {
+			return true
+		}
+	}
+	return false
+}

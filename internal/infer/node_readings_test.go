@@ -851,6 +851,8 @@ func TestStrictSubsWordPlaces(t *testing.T) {
 		"Foo->new", "$h{foo}", "$h{foo}{bar}", "@h{foo}", "my %g = (foo => 1)", "my $m = -foo", "my $p = Foo::",
 		"my $i = $o isa Foo", "print STDOUT 1", "open(FH, 'x')", "binmode STDOUT", "close FH", "my $t = -t STDIN",
 		"my $l = -l _", "untie *STDIN", "close *AutoSplit::IN if defined *AutoSplit::IN{IO}", "next L if 0",
+		"select FH", "select(FH)", "chdir DH", "truncate FH, 0",
+		"open(my $dup, '>&', STDOUT)", "open(FH, '<&=', DH)", "our $late = 1 unless defined $late", "our ($p1, $p2) = (1, $p1)",
 	}, "; ") + ";"
 	src = "use feature 'isa'; L: { " + src + " }"
 	res, _ := analyzeNode(t, src)
@@ -860,6 +862,16 @@ func TestStrictSubsWordPlaces(t *testing.T) {
 	src = "use strict; my $x = time * STDIN;"
 	res, _ = analyzeNode(t, src)
 	checkCodes(t, res, src, nil, []string{infer.CodeStrictSubs})
+	for src, code := range map[string]string{
+		"my $x = defined FH":            infer.CodeStrictSubs, // no handle's slot
+		"open(my $f, '>', FH)":          infer.CodeStrictSubs,
+		"our $n = sub { $n }":           infer.CodeStrictVars,
+		"my $y = $n; our $n; my $z; $n": infer.CodeStrictVars,
+	} {
+		src = "use strict; " + src + ";"
+		res, _ = analyzeNode(t, src)
+		checkCodes(t, res, src, nil, []string{code})
+	}
 }
 
 // TestQualifiedGlobDeclares: a sub assigned to a glob in a BEGIN block is that glob's package's, whichever package the

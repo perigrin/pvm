@@ -64,13 +64,13 @@ func (c *chartChecker) analyze(path string, source []byte) (*infer.NodeFileAnaly
 }
 
 // check is what psc check reports of the file at path, in source order. A file the chart refuses gives its refusal
-// and nothing else.
+// and nothing else, but for perl's errors at the imports before it, which perl gives first.
 func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, error) {
 	res, err := c.analyze(path, source)
 	var refused *infer.NodeRefusal
 	switch {
 	case errors.As(err, &refused):
-		return []infer.Diagnostic{refusal(refused)}, nil
+		return append(slices.DeleteFunc(importErrors(refused.Loaded), func(d infer.Diagnostic) bool { return int(d.StartByte) > refused.Byte }), refusal(refused, source)), nil
 	case err != nil:
 		return nil, err
 	}
@@ -79,17 +79,17 @@ func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, er
 	return diags, nil
 }
 
-// refusal is the diagnostic for a file the chart refuses. After an import that was not read it is a note, since what
-// that import brings may be why (perigrin, 2026-12-24: "accepted with a note unless we know exactly why perl would
+// refusal is the diagnostic for a file the chart refuses. After an import that was not read, or not in full, it is a
+// note where that import may bring what the file is refused for want of (perigrin, 2026-12-24: "accepted with a note unless we know exactly why perl would
 // reject something").
-func refusal(r *infer.NodeRefusal) infer.Diagnostic {
+func refusal(r *infer.NodeRefusal, src []byte) infer.Diagnostic {
 	d := infer.Diagnostic{StartByte: uint32(r.Byte), EndByte: uint32(r.Byte + 1), Severity: infer.Error, Code: CodeSyntax,
 		Message: "syntax error: perl's grammar allows nothing here that starts like this"}
 	if len(r.Undeclared) > 0 {
 		d.Message = fmt.Sprintf("syntax error: nothing declares `%s` before it is used here", r.Undeclared[0])
 	}
 	for _, u := range r.Loaded.Unread {
-		if u.Pos <= r.Byte && u.Module != "" {
+		if u.Pos <= r.Byte && u.Module != "" && r.Loaded.MayNeed(src, u, r.Byte) {
 			d.Severity = infer.Info
 			d.Message = fmt.Sprintf("psc cannot read the file past this point; %s was not read (%s) and may bring what is missing", u.Module, u.Reason)
 		}
@@ -98,16 +98,24 @@ func refusal(r *infer.NodeRefusal) infer.Diagnostic {
 	return d
 }
 
+// importErrors are perl's compile errors at the file's imports.
+func importErrors(l *load.Result) []infer.Diagnostic {
+	var out []infer.Diagnostic
+	for _, e := range l.Errors {
+		out = append(out, infer.Diagnostic{StartByte: uint32(e.Pos - 1), EndByte: uint32(e.Pos), Severity: infer.Error,
+			Code: CodeMissingModule, Message: e.Message})
+	}
+	return out
+}
+
 // loaderDiagnostics are perl's compile errors at the file's imports, and a note at a name the file uses and nothing read
 // declares, where an import not read in full may bring it: one for all the names the same imports may bring. An import
 // not read that nothing in the file turns on gets none.
 func loaderDiagnostics(res *infer.NodeFileAnalysis) []infer.Diagnostic {
-	var out []infer.Diagnostic
+	out := importErrors(res.Loaded)
 	failed := map[int]bool{}
 	for _, e := range res.Loaded.Errors {
 		failed[e.Pos] = true
-		out = append(out, infer.Diagnostic{StartByte: uint32(e.Pos - 1), EndByte: uint32(e.Pos), Severity: infer.Error,
-			Code: CodeMissingModule, Message: e.Message})
 	}
 	note := func(at int, name, msg string) {
 		out = append(out, infer.Diagnostic{StartByte: uint32(at), EndByte: uint32(at + len(name)), Severity: infer.Info,
@@ -120,10 +128,13 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis) []infer.Diagnostic {
 	groups, order := map[string]*group{}, []*group{}
 	explained := map[int]bool{} // where a name of a group is
 	for _, u := range res.Undeclared {
-		if len(u.From) == 0 || slices.ContainsFunc(u.From, func(g load.Unread) bool { return failed[g.Pos] }) {
+		if len(u.From) == 0 {
 			continue
 		}
 		explained[u.Byte] = true
+		if slices.ContainsFunc(u.From, func(g load.Unread) bool { return failed[g.Pos] }) {
+			continue // perl's error at the import says it
+		}
 		key := fmt.Sprint(u.From)
 		if groups[key] == nil {
 			groups[key] = &group{u, map[string]bool{}}
