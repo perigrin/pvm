@@ -2907,14 +2907,26 @@ The copy of this issue was lost with a machine on 2026-12-25. This is its full t
 
 ```yaml
 title: Report a missing module as an error and still read the rest of the file
-state: pending
+state: in-progress
 urgency: normal
 milestone: chart-consumer-api-a
 blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 - 01a2a8f4-8643-7cce-8758-de1240a0b8d1
 created: 2026-12-24T18:16:00Z
-updated: 2026-12-25T01:23:01.539313954Z
+updated: 2026-12-25T17:40:05.044581597Z
+sessions:
+- start_sha: fb92a03c73eede02134b47487658666e57af9b7a
+  end_sha: ""
+  commits: 0
+  started_at: 2026-12-25T17:40:05.044581597Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-171
+  timestamp: 2026-12-25T17:40:05.044581597Z
+labels:
+- model:opus
+assigned: agent:83bb085ccd05-171
 ```
 
 ## Why
@@ -3500,6 +3512,68 @@ Read `x` as a word wherever perl's lexer expects a term (`KEY_x` in toke.c falls
 
 - [ ] The forms above except `binmode x $y`, and `$a x $b`, `(1) x 3` and `x => 1`, agree with perl 5.42.0 (`go test ./internal/chart/... -run TestWordXAsTerm -v | grep -q -- "--- PASS: TestWordXAsTerm"`)
 
+<!-- zhi:issue 01a2ae49-8501-786f-8ef0-da72471a4806 -->
+## Explain the growth of the chart's allocations and resolve time
+
+```yaml
+title: Explain the growth of the chart's allocations and resolve time
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+blocks:
+- 01a27252-ecde-73cd-8f79-4d6c80951801
+created: 2026-12-25T17:39:43.489497899Z
+updated: 2026-12-25T17:39:47.942929753Z
+```
+
+## Why
+
+Two of the ratchet's figures grew over several merges without failing it, and nobody has explained them. The orchestrator wants the cause known before a release candidate.
+
+- `alloc-per-token-chart`: baseline 6.753, 8.896 at perigrin/pvm#867, 9.436 at perigrin/pvm#868. It does not depend on the load of the machine.
+- The resolve stage's speed: baseline 0.18, 0.83 at perigrin/pvm#867, 0.90 at perigrin/pvm#868.
+
+## What
+
+Measure both at the merges since the baseline was taken, name the merges that raised them and why, and fix what is waste. A baseline goes up only with perigrin's word.
+
+## Acceptance criteria
+
+- [ ] An assessment names the merge and the cause for each figure (`grep -rlq "alloc-per-token-chart" docs/assessments/chart-consumer-api/`)
+
+<!-- zhi:issue 01a2ae4b-a73c-77ab-b3b2-32135f7909cc -->
+## Read attribute arguments as text, and numbers before a concatenation
+
+```yaml
+title: Read attribute arguments as text, and numbers before a concatenation
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+blocks:
+- 01a27252-ec46-76bb-8dd2-399184d82f82
+created: 2026-12-25T17:42:03.32469448Z
+updated: 2026-12-25T17:42:06.3344094Z
+```
+
+## Why
+
+`psc check` on RD and perl 5.42.0 accept these, and the chart refuses them. Found by the count over 9,392 files for `chart/unread-word`, 2026-12-25. They are ordinary code, so the orchestrator placed them before the switch (01a27252-ec46).
+
+- Attribute arguments that hold a comma or other text: `my $x :Foo(1,2);`, `sub t :Test(startup => 1) { }` (Test::Class), `sub Demo :ATTR(CODE,BEGIN) { }`. perl takes everything between the brackets as text, whatever it holds. RD refuses `:Regex(^foo$)`; perl accepts it.
+- A hex, binary or octal number followed by the concatenation operator: `$x = 0x30."";`
+- A version literal followed by the operator at the end of a line: `my $x = 1.2.3.`, a newline, `4;`
+
+`<<` as an operator in code inside quotes (`s/a/1<<6/e`, `"@{[ 1<<6 ]}"`, `(?{ 1<<6 })`) belongs here too as far as `chart/ternary-sub` has not fixed it.
+
+## What
+
+An attribute's argument is one piece of text to its closing bracket, as perl's lexer scans it. The arguments perl itself reads, such as `:isa(A 1.0)` and `:prototype($$)`, keep their own reading.
+
+## Acceptance criteria
+
+- [ ] The forms above and their neighbours agree with perl 5.42.0 (`go test ./internal/chart/... -run TestAttributeText -v | grep -q -- "--- PASS: TestAttributeText"`)
+- [ ] The numbers before `.` agree with perl 5.42.0 (`go test ./internal/chart/... -run TestNumberBeforeConcat -v | grep -q -- "--- PASS: TestNumberBeforeConcat"`)
+
 <!-- zhi:issue 01a27252-ec46-76bb-8dd2-399184d82f82 -->
 ## Move psc check, analyze and parse onto the chart and the new infer, and the e2e harness off lower
 
@@ -3515,13 +3589,14 @@ blocked_by:
 - 01a2abc1-9bae-763f-9f8e-a5a03e47f728
 - 01a2aabe-b9ce-716b-bd3f-b6ef53dab030
 - 01a2a8f4-8643-7cce-8758-de1240a0b8d1
+- 01a2ae4b-a73c-77ab-b3b2-32135f7909cc
 blocks:
 - 01a27252-ec5a-706d-a4a2-21b1fb6ac5ba
 - 01a27252-ec93-760c-b9fb-33e612619b81
 - 01a27252-ecb7-7d24-b556-c7dfdf954cbb
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
 created: 2026-12-14T02:12:46.789981881Z
-updated: 2026-12-25T12:10:00.343590774Z
+updated: 2026-12-25T17:42:06.323209318Z
 ```
 
 ## Prerequisites
@@ -4053,35 +4128,6 @@ perigrin, 2026-12-24, asked: "Do we have a detailed architecture document for th
 ## Restored
 
 The copy of this issue was lost with a machine on 2026-12-25. This is its full text, from the session that filed it.
-
-<!-- zhi:issue 01a2ae49-8501-786f-8ef0-da72471a4806 -->
-## Explain the growth of the chart's allocations and resolve time
-
-```yaml
-title: Explain the growth of the chart's allocations and resolve time
-state: pending
-urgency: normal
-milestone: chart-consumer-api-a
-blocks:
-- 01a27252-ecde-73cd-8f79-4d6c80951801
-created: 2026-12-25T17:39:43.489497899Z
-updated: 2026-12-25T17:39:47.942929753Z
-```
-
-## Why
-
-Two of the ratchet's figures grew over several merges without failing it, and nobody has explained them. The orchestrator wants the cause known before a release candidate.
-
-- `alloc-per-token-chart`: baseline 6.753, 8.896 at perigrin/pvm#867, 9.436 at perigrin/pvm#868. It does not depend on the load of the machine.
-- The resolve stage's speed: baseline 0.18, 0.83 at perigrin/pvm#867, 0.90 at perigrin/pvm#868.
-
-## What
-
-Measure both at the merges since the baseline was taken, name the merges that raised them and why, and fix what is waste. A baseline goes up only with perigrin's word.
-
-## Acceptance criteria
-
-- [ ] An assessment names the merge and the cause for each figure (`grep -rlq "alloc-per-token-chart" docs/assessments/chart-consumer-api/`)
 
 <!-- zhi:issue 01a27252-ecde-73cd-8f79-4d6c80951801 -->
 ## Close chart-consumer-api-a: run every milestone criterion and the resolution, and leave it ready for postmortem
