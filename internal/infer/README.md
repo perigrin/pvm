@@ -203,9 +203,6 @@ the rest report nothing or name the sub's package wrongly:
   differ, though perl has one reading. `new Foo::Bar (1)` does so after a pragma
   too, since the loader lists no gap in what a loaded module defines, which may
   be a sub `Foo::Bar`;
-- `no strict X;` after `sub X();` gets a G8: the chart also reads the `X` as a
-  version, and then strict goes off whole, where the call may give any list.
-  perl reads only the call;
 - in `new Foo (1)` with a sub `new`, the package `Foo` is not found where only a
   here-document's body, the code of an `s///e`, or a module the file loads, in
   another package's code, names it; and `sort Foo::x 1, 2` is taken to name it;

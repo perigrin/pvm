@@ -5,6 +5,7 @@ package forest
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -293,25 +294,27 @@ func resolve(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Sc
 	return -1
 }
 
-// useVersions leaves a use or no statement whose version stands after its module only its version readings, where it has
-// one: S_force_version takes the number or v-string there, so it never opens the import list. The version is the
-// BAREWORD a term can be too, so dead, which knows a token by its terminal, cannot tell the two apart.
+// forcedVersion is what toke.c's S_force_version takes for a version: digits, _ and . after a digit or a v and a digit,
+// up to an isSPACE_A byte, ;, {, } or the end of the source. The lexer can have `v1` for a word.
+var forcedVersion = regexp.MustCompile(`^v?[0-9][0-9_.]*(?:[ \t-\r;{}]|\z)`)
+
+// useVersions settles, in each use or no statement read both ways, whether what stands after the module is its version
+// or opens its import list. The version is the BAREWORD a term can be too, so dead, which knows a token by its
+// terminal, cannot tell the two readings apart.
 func (r *resolver) useVersions(f *Forest) {
 	for i, nd := range f.Nodes {
-		if int(nd.Sym) != r.g.utilize || nd.Alt == 0 || int(nd.From)+2 >= r.n {
+		if int(nd.Sym) != r.g.utilize || int(nd.From)+2 >= r.n {
 			continue
 		}
-		if k := r.s.Raw[r.s.Tokens[nd.From+2].Index].Kind; k != lexer.Number && k != lexer.Quote {
-			continue // a word, which is no version
-		}
+		version := forcedVersion.Match(r.src[r.s.Raw[r.s.Tokens[nd.From+2].Index].Start:])
 		var kept []int32
 		for x := nd.Alt; x != 0; x = f.Alts[x].Next {
-			if r.g.versioned[f.Alts[x].Rule] {
+			if r.g.versioned[f.Alts[x].Rule] == version {
 				kept = append(kept, x)
 			}
 		}
 		if len(kept) == 0 {
-			continue
+			continue // read one way
 		}
 		f.Nodes[i].Alt = kept[0]
 		for j, x := range kept {

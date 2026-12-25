@@ -500,7 +500,11 @@ The shared packed forest and everything after recognition.
   admits a call reading is scope's: resolve keeps the readings toke.c's
   `yyl_just_a_word` and `intuit_method` give it under the declarations in
   scope at its byte, then drops from the next token the readings toke.c's
-  expectation there rules out. Declared subs, packages, classes and features
+  expectation there rules out. In a `use` or `no` statement with two readings,
+  what stands after the module is its version or opens its import list; resolve
+  keeps the one toke.c's `S_force_version` has, a version where the bytes are
+  digits, `_` and `.`, after a `v` or not, up to a space, `;`, `{`, `}` or the
+  end of the file (`TestResolveUseVersion`). Declared subs, packages, classes and features
   come from the file's own forest; imports and library operators from the
   caller's `Scope`, each from its position. A hint (`$^H`, `%^H`: features,
   `strict`, `warnings`), a lexical export (`use builtin`, the builtin bundle
@@ -1511,7 +1515,11 @@ refused, `<snippet> <table|grammar> <byte>`.
   attribute may hold one.
 - **Version tokens after `package`, `use` and `no`.** `grammar/versions.go`
   gives pvm's number or v-string the class toke.c forces it into, by its
-  shape, strict or lax. The lexer makes a v-string after a package or class
+  shape, strict or lax. It is the same `BAREWORD` a term can be, so a statement
+  can be left with both readings, and resolve keeps one. `use Foo 1 %a;` and
+  `use Foo 1 &a;` have only the operator's, where perl has the version and
+  then a term; `use Foo 1 <a>;`, `use Foo 1 /2/;` and `use Foo v1 'a';` are
+  refused, and perl takes them. The lexer makes a v-string after a package or class
   name only of a strict one, as `force_strict_version` does.
 - **The repetition operator `x`.** `x` is the operator exactly where a token
   that completes a term precedes it (a class marked `Completes`), and a word
