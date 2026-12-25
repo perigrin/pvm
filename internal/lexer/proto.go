@@ -84,6 +84,112 @@ func scanPrototype(l *lexer) bool {
 	return false
 }
 
+// scanAttrArg takes an attribute's argument, the balanced `(...)` touching its name, as one Prototype token: toke.c's
+// yyl_colon reads it with scan_str, as it does a prototype, so its text is no Perl. It is for a caller with a hook,
+// the chart; the parser reads the argument's tokens. A class's `:isa(Base 1.2)` keeps its tokens, since it loads Base.
+func scanAttrArg(l *lexer) bool {
+	n := len(l.toks)
+	if l.hook == nil || l.src[l.pos] != '(' || n == 0 || !l.toks[n-1].AttrName || l.toks[n-1].End != l.pos ||
+		l.decl == declClass && string(l.src[l.toks[n-1].Start:l.pos]) == "isa" {
+		return false
+	}
+	start, depth := l.pos, 0
+	for ; l.pos < len(l.src); l.pos++ {
+		switch l.src[l.pos] {
+		case '\\':
+			l.pos++
+		case '(':
+			depth++
+		case ')':
+			if depth--; depth == 0 {
+				l.pos++
+				l.emit(Prototype, start)
+				return true
+			}
+		}
+	}
+	l.peekEnd = len(l.src)
+	l.pos = start
+	return false
+}
+
+// declState is where a my, our, state, field or class declaration stands, for the attributes that may follow.
+type declState uint8
+
+const (
+	declNone  declState = iota
+	declWord            // after the word, or the class name after it
+	declList            // in its (...)
+	declVars            // after its variables, where a : begins attributes
+	declAttrs           // in its attributes
+	declClass           // in a class's head
+)
+
+// noteDecl moves decl past the token just emitted. toke.c takes any : that a name follows, where an operator may stand
+// after `my $x`, for an attribute's (yyl_colon, under PL_in_my): `$c ? my $x : f(1)` is an error.
+func (l *lexer) noteDecl(k Kind, start int) {
+	was, text := l.decl, string(l.src[start:l.pos])
+	l.decl = declNone
+	switch {
+	case was == declList:
+		if l.decl = declList; k == CloseBracket && text == ")" {
+			l.decl = declVars
+		}
+	case was == declClass && k != Semicolon && text != "{":
+		l.decl = declClass
+	case was == declVars && text == ":":
+		l.decl = declAttrs
+	case was == declAttrs && (k == Prototype || text == ":"):
+		l.decl = declAttrs
+		if k == Prototype {
+			l.expect = XOperator
+		}
+	case was == declAttrs && k == Word && !endsAttributes(text):
+		l.decl, l.expect = declAttrs, XOperator
+		l.toks[len(l.toks)-1].AttrName = true
+	case was == declWord && k == Variable:
+		l.decl = declVars
+	case was == declWord && k == Operator && text == "(":
+		l.decl = declList
+	case was == declWord && (k == Word && text != "sub" && text != "method" || text == "\\"):
+		l.decl = declWord
+	case k == Word && l.declares(text):
+		if l.decl = declWord; text == "class" {
+			l.decl = declClass
+		}
+	}
+}
+
+// declares is whether word, just emitted, begins a declaration of variables or of a class.
+func (l *lexer) declares(word string) bool {
+	switch word {
+	case "my", "our":
+	case "state":
+		if !l.told.State {
+			return false
+		}
+	case "field", "class":
+		if !l.told.Class {
+			return false
+		}
+	default:
+		return false
+	}
+	i := l.significantBefore(len(l.toks) - 1)
+	return !l.afterArrow(l.toks[len(l.toks)-1].Start) && !l.toks[len(l.toks)-1].AttrName &&
+		(i < 0 || l.toks[i].Kind != FuncSigil && string(l.src[l.toks[i].Start:l.toks[i].End]) != "sub")
+}
+
+// endsAttributes is whether word, where an attribute's name may stand, is an operator or a statement modifier that
+// ends the list, as toke.c's yyl_colon has it: `my $x :Foo if 1`.
+func endsAttributes(word string) bool {
+	switch word {
+	case "or", "and", "for", "foreach", "unless", "if", "while", "until":
+		return true
+	}
+	return false
+}
+
 // atPrototypeAttribute reports whether the `(` at l.pos is the argument of
 // a `:prototype` attribute: the word `prototype` touches it, after a `:`
 // (`sub f : prototype($;$)` is the same attribute, measured on 5.42.0).
@@ -705,9 +811,9 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 	}
 }
 
-// Features are the two features the lexer reads by: whether `sub f (...)` holds a signature, and whether `class NAME`
-// opens a package and `method` declares.
-type Features struct{ Signatures, Class bool }
+// Features are the features the lexer reads by: whether `sub f (...)` holds a signature, whether `class NAME` opens a
+// package and `method` declares, and whether `state` declares.
+type Features struct{ Signatures, Class, State bool }
 
 // FeatureHook answers a lex that opts in (State.WithFeatures) which of Features are on from byte end, just past the `;`
 // or `}` ending toks, given those on before it. use is the index in toks of the use or no whose statement the `;` ends,

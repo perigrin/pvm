@@ -66,10 +66,9 @@ func TestPortClassesRefusals(t *testing.T) {
 func TestPortClassesKnownLimits(t *testing.T) {
 	const feature = "use feature 'class'; no warnings 'experimental::class'; "
 	for src, accepted := range map[string]bool{
-		"class Foo { field $x :param //= 1; }":                         false, // 01a1aa23-746a: the lexer scans // after an attribute as a pattern
-		"class Foo { method m :lvalue ($$) { 1 } }":                    true,  // 01a19fb5: tokens ( Variable:$$ ), the same with or without the space
-		"class Foo { method m :lvalue (1) { 1 } }":                     true,  // 01a19fb5: tokens ( Number ), as a signature perl refuses
-		"class Foo { method m { my $c = method :lvalue (1) { 1 }; } }": true,  // 01a19fb5, likewise
+		"class Foo { method m :lvalue ($$) { 1 } }":                    true, // 01a19fb5: tokens ( Variable:$$ ), the same with or without the space
+		"class Foo { method m :lvalue (1) { 1 } }":                     true, // 01a19fb5: tokens ( Number ), as a signature perl refuses
+		"class Foo { method m { my $c = method :lvalue (1) { 1 }; } }": true, // 01a19fb5, likewise
 		"field $x;":                         true, // outside a class: resolve refuses it (TestWaypoint2Refusals)
 		"method m { 1 }":                    true, // likewise
 		"my $c = method { 1 };":             true, // likewise

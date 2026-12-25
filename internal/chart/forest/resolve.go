@@ -425,7 +425,8 @@ func (r *resolver) declare(f *Forest, nd Node) {
 	d := sub{from: int(nd.To), to: r.n}
 	r.own[name] = true
 	for j := k + 2; j < body; j++ {
-		if slices.Contains(r.tab.TerminalSets[r.s.Tokens[j].TerminalSet], r.g.prototype) {
+		if slices.Contains(r.tab.TerminalSets[r.s.Tokens[j].TerminalSet], r.g.prototype) &&
+			(!r.s.Raw[r.s.Tokens[j-1].Index].AttrName || r.text(j-1) == "prototype") {
 			d.proto = r.text(j)
 		}
 	}

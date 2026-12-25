@@ -246,8 +246,8 @@ turn, those of the structs it holds included, and fails where the comparison
 does not see the change, unless the field is listed there as left out with
 the reason.
 
-- `hook.go`: what the chart tells `internal/lexer` of signatures and class, the
-  two features it reads by: whether `sub f (...)` holds a signature or a
+- `hook.go`: what the chart tells `internal/lexer` of signatures, class and state, the
+  features it reads by: whether `sub f (...)` holds a signature or a
   prototype, and whether `class NAME` opens a package. The lexer asks at the
   end of each `use` or `no` statement (the `;` of the bracket depth it began
   at, whatever its arguments hold) and at each `}`
@@ -556,7 +556,7 @@ The shared packed forest and everything after recognition.
   the new path, nested ones inside the kept reading included, are taken on
   from there: perl 5.42.0 reads `foo / bar / 2; #/` as `('foo' / 'bar') / 2`,
   `bar` decided inside `foo`'s operator reading. Where the caller's answer
-  brings a hint that turns signatures or class on or off on the path, the file
+  brings a hint that turns signatures, class or state on or off on the path, the file
   is lexed again with it: the decisions before the hint's byte are kept, by
   their word's byte, those after it are dropped, and the caller is asked again
   (`TestLexedAgainWhereAModuleSpeaks` in `load/` counts the lexes). Each decision that changes
@@ -1505,10 +1505,14 @@ Each family has a `port_*_test.go` and a pair of snippet directories under
 refused, `<snippet> <table|grammar> <byte>`.
 
 - **Attribute lists.** `internal/lexer` emits an attribute's name and its
-  parenthesised argument as tokens where toke.c emits one `ATTRLIST`, so the
-  attribute rules are fitted to the lexer's tokens. The argument may be a word
-  and a version, as `:isa(Base 1.2)`; the names are not checked, so any
-  attribute may hold one.
+  argument as tokens where toke.c emits one `ATTRLIST`, so the attribute rules
+  are fitted to the lexer's tokens. For the chart the argument is one
+  `Prototype` token, text to its closing bracket as toke.c's `scan_str` reads
+  it, so `:Foo(1,2)` and `:Regex(^foo$)` need be no Perl. Only a class's
+  `:isa(Base 1.2)` keeps its tokens, since it loads `Base`. The lexer tells the
+  colon of `my $x :Foo(...)`, `our`, `state` and `field` from a ternary's as
+  `PL_in_my` does. The names, and what stands directly after an attribute
+  (`:Foo(1)x`), are not checked.
 - **Version tokens after `package`, `use` and `no`.** `grammar/versions.go`
   gives pvm's number or v-string the class toke.c forces it into, by its
   shape, strict or lax. The lexer makes a v-string after a package or class

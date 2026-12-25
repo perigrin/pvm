@@ -32,6 +32,7 @@
 {"Terminal":"ATTRLIST","Key":{"Kind":3,"Prev1":{"Kind":8,"Text":"("}}},
 {"Terminal":"ATTRLIST","Key":{"Kind":5,"Prev1":{"Kind":8,"Text":"(","SortParen":true}}},
 {"Terminal":"ATTRLIST","Key":{"Kind":5,"Prev1":{"Kind":8,"Text":"("}}},
+{"Terminal":"ATTRLIST","Key":{"Kind":6,"Prev1":{"Kind":13}}},
 {"Terminal":"ATTRLIST","Key":{"Kind":6,"Prev1":{"Kind":14,"Text":")"}}},
 {"Terminal":"ATTRLIST","Key":{"Kind":6,"Prev1":{"Kind":6,"Text":"\u0000other-word"}}},
 {"Terminal":"ATTRLIST","Key":{"Kind":6,"Prev1":{"Kind":8,"Text":"(","SortParen":true}}},
