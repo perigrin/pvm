@@ -191,7 +191,9 @@ func TestResolveUseVersion(t *testing.T) {
 		// a space ends the version, so the list opens after it, with a sign or a glob
 		{"use Foo 1 -base;", version}, {"use Foo 1 - 3;", version}, {"use Foo 1 +3;", version}, {"use Foo 1 *a;", version},
 		{"use Foo 1.2 qw(a);", version}, {"use strict 1 'refs';", version}, {"use List::Util 1.4 'first';", version},
-		{"use Foo v1.2 'a';", version}, {"use Foo 1 (2);", version}, {"use Foo 1 {a=>1};", version}, {"use Foo 1 [3];", version},
+		{"use Foo v1.2 'a';", version},
+		{"use Foo v1 'a';", version}, {"use Foo v1 qw(a);", version}, {"no Foo v1_0 'a';", version}, {"use Foo v1 @a;", version},
+		{"use Foo v1 1;", version}, {"use Foo v1 -base;", version}, {"use Foo v1 $x;", version}, {"use Foo 1 (2);", version}, {"use Foo 1 {a=>1};", version}, {"use Foo 1 [3];", version},
 		{"use Foo 1 isa => 3;", version},
 		// any other byte after it leaves a term
 		{"use Foo 1, 2;", list}, {"use strict 1, 'refs';", list}, {"use Foo 1-base;", list}, {"use strict 1# c", list},
@@ -204,7 +206,6 @@ func TestResolveUseVersion(t *testing.T) {
 		{"use lib v1_x;", list}, {"sub X(); no strict X;", list}, {"sub X(); use lib X;", list}, {"use lib shift;", list},
 		// limits: perl takes a version in each of these
 		{"use Foo 1 %a;", list}, {"use Foo 1 &a;", list}, {"use Foo 1 <a>;", refused}, {"use Foo 1 /2/;", refused},
-		{"use Foo v1 'a';", refused},
 	} {
 		got := refused
 		if f, _ := Parse(tab, []byte(c.src), Scope{}); f != nil {

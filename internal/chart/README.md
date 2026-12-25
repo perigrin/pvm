@@ -1518,8 +1518,8 @@ refused, `<snippet> <table|grammar> <byte>`.
   shape, strict or lax. It is the same `BAREWORD` a term can be, so a statement
   can be left with both readings, and resolve keeps one. `use Foo 1 %a;` and
   `use Foo 1 &a;` have only the operator's, where perl has the version and
-  then a term; `use Foo 1 <a>;`, `use Foo 1 /2/;` and `use Foo v1 'a';` are
-  refused, and perl takes them. The lexer makes a v-string after a package or class
+  then a term; `use Foo 1 <a>;` and `use Foo 1 /2/;` are refused, and perl takes
+  them. The lexer makes a v-string after a package or class
   name only of a strict one, as `force_strict_version` does.
 - **The repetition operator `x`.** `x` is the operator exactly where a token
   that completes a term precedes it (a class marked `Completes`), and a word
