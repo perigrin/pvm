@@ -54,7 +54,6 @@
 01a2ab5e-9996-73fc-af87-7f64fb6e84e2 model:opus
 01a2abc1-9bae-763f-9f8e-a5a03e47f728 model:opus
 01a2ae49-8501-786f-8ef0-da72471a4806 model:opus
-01a27252-ec34-7872-8ea7-1ee72bf8ea89 model:opus
 01a27252-ec46-76bb-8dd2-399184d82f82 model:opus
 01a27252-ec5a-706d-a4a2-21b1fb6ac5ba model:opus
 01a27252-ec93-760c-b9fb-33e612619b81 model:opus

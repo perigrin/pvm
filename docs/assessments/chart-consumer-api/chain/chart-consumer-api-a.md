@@ -3678,7 +3678,10 @@ blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 - 01a27252-eca6-7cdb-8c8c-015a74d7a787
 created: 2026-12-14T02:12:46.772461107Z
-updated: 2026-12-25T18:30:35.927725321Z
+updated: 2026-12-25T21:57:11.724729958Z
+labels:
+- model:opus
+assigned: agent:83bb085ccd05-180
 ```
 
 ## Prerequisites
@@ -3808,7 +3811,7 @@ blocks:
 - 01a27252-ecb7-7d24-b556-c7dfdf954cbb
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
 created: 2026-12-14T02:12:46.789981881Z
-updated: 2026-12-25T21:48:48.35280605Z
+updated: 2026-12-25T21:57:12.330774041Z
 ```
 
 ## Prerequisites
@@ -3865,7 +3868,9 @@ perigrin: "Move psc at A". `psc check`, `analyze` and `parse` run on the chart (
 
 ## Restored
 
-The copy of this issue was lost with a machine on 2026-12-25. This is the text of 15 December 2026 (`docs/assessments/chart-consumer-api/chain/issues.json`); the changes of 24 December are in it; any others are lost.Names in the symbol table (review of the narrowing, 2026-12-25): the new infer records a sub of a package as `Foo::f` and a lexical sub as `&lex`, where the old one has `f` and `lex`. Every lookup by the written name in psc must allow for that.
+The copy of this issue was lost with a machine on 2026-12-25. This is the text of 15 December 2026 (`docs/assessments/chart-consumer-api/chain/issues.json`); the changes of 24 December are in it; any others are lost.
+
+Names in the symbol table (review of the narrowing, 2026-12-25): the new infer records a sub of a package as `Foo::f` and a lexical sub as `&lex`, where the old one has `f` and `lex`. Every lookup by the written name in psc must allow for that.
 
 <!-- zhi:issue 01a27252-ec5a-706d-a4a2-21b1fb6ac5ba -->
 ## Move psc's editor onto the chart and the new infer, keeping the last parsed analysis on a broken buffer until B
