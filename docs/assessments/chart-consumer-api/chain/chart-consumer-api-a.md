@@ -2505,7 +2505,7 @@ The copy of this issue was lost with a machine on 2026-12-25. This is the text o
 
 ```yaml
 title: Report survivors that disagree as G8 diagnostics, bound infer's branching, and build the CST from infer's choices
-state: in-progress
+state: done
 urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
@@ -2516,19 +2516,20 @@ blocks:
 - 01a27252-ec34-7872-8ea7-1ee72bf8ea89
 - 01a2a934-bc3f-7755-9f30-3c5e101dfcd9
 created: 2026-12-14T02:12:46.715640481Z
-updated: 2026-12-25T18:36:24.824440304Z
+updated: 2026-12-25T18:49:45.559032621Z
 sessions:
 - start_sha: d47bb73ca6d9214aedb8410346549d1fe031497c
-  end_sha: ""
+  end_sha: d47bb73ca6d9214aedb8410346549d1fe031497c
   commits: 0
   started_at: 2026-12-25T18:36:24.824440304Z
+  ended_at: 2026-12-25T18:49:17.162404125Z
 transitions:
 - state: in-progress
   actor: agent:83bb085ccd05-176
   timestamp: 2026-12-25T18:36:24.824440304Z
-labels:
-- model:opus
-assigned: agent:83bb085ccd05-176
+- state: done
+  actor: agent:83bb085ccd05-176
+  timestamp: 2026-12-25T18:49:17.162404125Z
 ```
 
 ## Prerequisites
