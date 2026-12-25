@@ -55,6 +55,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	}
 	w := &nodeWalk[N]{
 		src:       src,
+		root:      root,
 		opts:      opts,
 		core:      core,
 		st:        NewSymbolTable(),
@@ -89,6 +90,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 // nodeWalk is one walk's state.
 type nodeWalk[N cst.Node[N]] struct {
 	src  []byte
+	root N
 	opts Options
 	core *coreTypes
 	st   *SymbolTable
@@ -126,6 +128,8 @@ type nodeWalk[N cst.Node[N]] struct {
 	returns *subReturns
 	// assigned is every variable an assignment anywhere in the file writes, by name, as assignedNames says.
 	assigned map[string]bool
+	// topSubs is what fileSubs found, nil until it is asked.
+	topSubs map[string]N
 }
 
 // walk types n and records its type under its identity.

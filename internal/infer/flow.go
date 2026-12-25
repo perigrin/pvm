@@ -1342,18 +1342,6 @@ func subReturnExpr(body lower.Node) lower.Node {
 	return nil
 }
 
-// guardsOnly reports whether every leaf of g guards name. A side of a
-// compound guard that is no guard says nothing of any variable.
-func guardsOnly(g *guardResult, name string) bool {
-	if g == nil {
-		return true
-	}
-	if g.Compound != nil {
-		return guardsOnly(g.Compound.Left, name) && guardsOnly(g.Compound.Right, name)
-	}
-	return g.VarName == name
-}
-
 // guardVarName is the name a guard narrows: $x for a scalar, and the text
 // of an element read with a literal index, `$arr[0]`. $_[0] is this
 // shape too, which is how a user guard's parameter matches it; any other
@@ -1384,34 +1372,6 @@ func className(n lower.Node) string {
 		return n.Name
 	}
 	return ""
-}
-
-// compound is a compound guard, or nil when neither side is a guard. A
-// side that is not a guard is a nil side, which says nothing, and the
-// operator is kept: `defined $x && $y` failing may be $y failing.
-func compound(op string, l, r *guardResult) *guardResult {
-	if l == nil && r == nil {
-		return nil
-	}
-	return &guardResult{Compound: &compoundGuard{Op: op, Left: l, Right: r}}
-}
-
-// negateGuard is a guard's negation: a simple guard
-// flips, and a compound one goes through De Morgan at every level.
-func negateGuard(g *guardResult) *guardResult {
-	if g == nil {
-		return nil
-	}
-	if g.Compound == nil {
-		n := *g
-		n.Negated = !n.Negated
-		return &n
-	}
-	op := "||"
-	if g.Compound.Op == "||" {
-		op = "&&"
-	}
-	return &guardResult{Compound: &compoundGuard{Op: op, Left: negateGuard(g.Compound.Left), Right: negateGuard(g.Compound.Right)}}
 }
 
 // explicitReturns is the join of the value of every return of the sub

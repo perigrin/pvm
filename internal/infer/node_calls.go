@@ -272,9 +272,10 @@ func (w *nodeWalk[N]) statements(body N) []N {
 	var out []N
 	for ok && n.Readings() == 1 && ruleText(n.Rule(0)) == "stmtseq ::= stmtseq fullstmt" {
 		x, _ := w.expression(n.Child(0, 1))
-		out = append([]N{x}, out...)
+		out = append(out, x)
 		n = n.Child(0, 0)
 	}
+	slices.Reverse(out)
 	return out
 }
 
@@ -482,14 +483,9 @@ func (w *nodeWalk[N]) packageStmt(n N, r int) {
 	w.pkg, w.strict = saved, strict
 }
 
-// call types a call of a sub by name: `f(...)`, `f LIST`, `&f(...)`, `&f`, a named unary or nullary sub, and a list
-// operator taking a block, whose block is code the sub runs. A call through a code reference names no sub and has no
-// type, nor has a name no rule types.
-func (w *nodeWalk[N]) call(n N, r int) types.Type {
-	rule := ruleText(n.Rule(r))
-	name := ""
-	var args []N
-	switch {
+// callParts is the sub the call reading r of n names, "" for a call through a code reference, and its arguments.
+func (w *nodeWalk[N]) callParts(n N, r int) (name string, args []N) {
+	switch rule := ruleText(n.Rule(r)); {
 	case strings.HasPrefix(rule, "subscripted ::="):
 	case strings.HasPrefix(rule, "term ::= amper"):
 		name = w.amperName(n.Child(r, 0))
@@ -505,6 +501,15 @@ func (w *nodeWalk[N]) call(n N, r int) types.Type {
 			args = w.items(n.Child(r, 1))
 		}
 	}
+	return name, args
+}
+
+// call types a call of a sub by name: `f(...)`, `f LIST`, `&f(...)`, `&f`, a named unary or nullary sub, and a list
+// operator taking a block, whose block is code the sub runs. A call through a code reference names no sub and has no
+// type, nor has a name no rule types.
+func (w *nodeWalk[N]) call(n N, r int) types.Type {
+	rule := ruleText(n.Rule(r))
+	name, args := w.callParts(n, r)
 	for i := range n.Children(r) {
 		if c := n.Child(r, i); c.Symbol() == "block" {
 			w.code(c, func() { w.walk(c) })

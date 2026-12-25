@@ -4,6 +4,7 @@
 package infer
 
 import (
+	"slices"
 	"strings"
 
 	"tamarou.com/pvm/internal/types"
@@ -74,7 +75,9 @@ func (w *nodeWalk[N]) ifChain(cond N, positive bool, then, els N) {
 	case "else ::= KW_ELSIF PERLY_PAREN_OPEN mexpr PERLY_PAREN_CLOSE mblock else":
 		exhaustive = true
 		arms = append(arms, func() bool {
-			w.narrowBy(cond, !positive)
+			// Only a guard this failure proves to hold is carried on: a chain that tests one variable again, `if
+			// (defined $x) {...} elsif (ref $x) {...}`, says there what the later test does.
+			w.applyGuards(slices.DeleteFunc(w.guards(cond, !positive), func(g *guardResult) bool { return g.Negated }))
 			next := els.Child(0, 2)
 			w.walk(next)
 			w.ifChain(next, true, els.Child(0, 4), els.Child(0, 5))
@@ -83,7 +86,10 @@ func (w *nodeWalk[N]) ifChain(cond N, positive bool, then, els N) {
 	}
 	w.alternatives(len(arms), exhaustive, func(i int) bool { return arms[i]() })
 	if !exhaustive && w.exits(then) {
-		w.narrowBy(cond, !positive)
+		// Only one test's failure is carried past the branch, as flow.go's ifStmt carries it.
+		if g := w.guard(cond, true); g != nil && g.Compound == nil {
+			w.narrowBy(cond, !positive)
+		}
 	}
 }
 

@@ -60,3 +60,43 @@ func TestNodeInferDoBlockModifier(t *testing.T) {
 		}
 	}
 }
+
+// TestNodeInferGuards: what a condition proves of $x where it holds and where it fails, as the types its branches give
+// it. A condition that proves nothing leaves the variable's own symbol alone.
+func TestNodeInferGuards(t *testing.T) {
+	const defined, ref = "Boolean|Str|DualVar|Ref", "Ref"
+	for _, tc := range []struct {
+		subs, cond string
+		want       []string
+	}{
+		{"", "defined $x && ref $x", []string{ref, defined}},
+		{"", "defined $x and 1", []string{defined, defined}},
+		{"", "defined $x || ref $x", []string{"Undef"}},
+		{"", "defined $x xor ref $x", nil},
+		{"", "builtin::blessed($x)", []string{"BlessedRef"}},
+		{"sub is_def { my $v = shift; return defined $v }", "is_def($x)", []string{defined}},
+		{"sub missing { my $v = shift; !defined $v }", "missing($x)", []string{"Undef"}},
+		// Each of these calls says nothing of $x: the sub returns another variable's test, writes its parameter, has two
+		// returns, or is the file's own of a guard function's name.
+		{"sub f { my $v = shift; my $w; defined $w }", "f($x)", nil},
+		{"sub f { my $v = shift; $v = 1; defined $v }", "f($x)", nil},
+		{"sub f { my $v = shift; return 1 if $v; return defined $v }", "f($x)", nil},
+		{"sub blessed { 1 }", "blessed($x)", nil},
+		{"package Other; sub f { my $v = shift; defined $v } package main;", "f($x)", nil},
+	} {
+		src := tc.subs + "\nmy $x;\nif (" + tc.cond + ") { 1; }\n"
+		res, _ := analyzeNode(t, src)
+		var got []string
+		for _, s := range res.Symbols.AllSymbols() {
+			if s.Name == "$x" {
+				got = append(got, s.Type.String())
+			}
+		}
+		want := append([]string{"Scalar"}, tc.want...)
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%q: $x %q, want %q", src, got, want)
+		}
+	}
+}
