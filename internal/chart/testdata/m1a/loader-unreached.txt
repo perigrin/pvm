@@ -64,7 +64,7 @@ skipped-begin	perlgit/class/field.t	3	line 6: a call to set_up_inc
 skipped-begin	perlgit/class/gh22169.t	3	line 6: a call to set_up_inc
 skipped-begin	perlgit/class/gh22169.t	25	line 27: a string eval; line 41: a call to ok
 skipped-begin	perlgit/class/gh23511.t	3	line 6: a call to set_up_inc
-skipped-begin	perlgit/class/inherit.t	0	the chart refuses the file, so no BEGIN block is read
+skipped-begin	perlgit/class/inherit.t	3	line 6: a call to set_up_inc
 skipped-begin	perlgit/class/method.t	3	line 6: a call to set_up_inc
 skipped-begin	perlgit/class/phasers.t	3	line 6: a call to set_up_inc
 skipped-begin	perlgit/class/threads.t	3	line 6: a call to set_up_inc; line 9: a call to skip_all_without_config; line 10: a call to skip_all_if_miniperl
@@ -201,7 +201,7 @@ skipped-begin	perlgit/op/crypt.t	3	line 6: a call to set_up_inc
 skipped-begin	perlgit/op/current_sub.t	3	line 6: a call to set_up_inc; line 7: a call to plan
 skipped-begin	perlgit/op/current_sub.t	40	line 42: a call to is
 skipped-begin	perlgit/op/current_sub.t	44	line 46: a call to is
-skipped-begin	perlgit/op/dbm.t	3	line 6: a call to set_up_inc; line 8: a require not its statement's own; line 9: a call to skip_all
+skipped-begin	perlgit/op/dbm.t	3	line 6: a call to set_up_inc; line 9: a call to skip_all
 skipped-begin	perlgit/op/debug.t	6	line 9: a call to set_up_inc
 skipped-begin	perlgit/op/decl-refs.t	1	line 4: a call to set_up_inc
 skipped-begin	perlgit/op/defer.t	3	line 6: a call to set_up_inc
@@ -366,7 +366,7 @@ skipped-begin	perlgit/op/symbolcache.t	42	line 42: a write to $main::
 skipped-begin	perlgit/op/sysio.t	3	line 6: a call to set_up_inc
 skipped-begin	perlgit/op/taint.t	10	line 13: a call to set_up_inc
 skipped-begin	perlgit/op/taint.t	35	line 43: a require not its statement's own under if
-skipped-begin	perlgit/op/taint.t	1679	line 1680: a require not its statement's own
+skipped-begin	perlgit/op/taint.t	1679	line 1680: an import not its statement's own in an eval
 skipped-begin	perlgit/op/taint.t	2474	line 2474: a computed glob
 skipped-begin	perlgit/op/threads-dirh.t	5	line 12: a call to skip_all_without_config; line 13: a call to skip_all_if_miniperl; line 14: a call to skip_all; line 16: a call to plan
 skipped-begin	perlgit/op/threads.t	3	line 6: a call to set_up_inc; line 9: a call to skip_all_without_config; line 10: a call to skip_all_if_miniperl; line 12: a call to plan
@@ -452,7 +452,7 @@ skipped-begin	perlgit/re/reg_nocapture.t	3	line 6: a call to set_up_inc
 skipped-begin	perlgit/re/reg_pmod.t	3	line 6: a call to set_up_inc
 skipped-begin	perlgit/re/reg_posixcc.t	3	line 6: a call to set_up_inc
 skipped-begin	perlgit/re/regex_sets.t	8	line 11: a call to set_up_inc
-skipped-begin	perlgit/re/regexp.t	59	line 64: a call to TESTS under if; line 70: a string eval under if; line 77: a require not its statement's own
+skipped-begin	perlgit/re/regexp.t	59	line 64: a call to TESTS under if; line 70: a string eval under if; line 77: an import not its statement's own in an eval
 skipped-begin	perlgit/re/regexp_unicode_prop.t	19	line 22: a call to skip_all_if_miniperl
 skipped-begin	perlgit/re/rt122747.t	8	line 11: a call to set_up_inc
 skipped-begin	perlgit/re/rxcode.t	3	line 6: a call to set_up_inc
@@ -463,7 +463,7 @@ skipped-begin	perlgit/re/subst.t	3	line 6: a call to set_up_inc
 skipped-begin	perlgit/re/subst_amp.t	3	line 6: a call to set_up_inc
 skipped-begin	perlgit/run/cloexec.t	35	line 39: a call to skip_all_without_config
 skipped-begin	perlgit/run/dtrace.t	6	line 11: a call to skip_all_without_config; line 15: a call to which_perl; line 17: a call to skip_all; line 20: a call to skip_all
-skipped-begin	perlgit/run/locale.t	17	line 18: a require not its statement's own; line 19: a call to skip_all under if
+skipped-begin	perlgit/run/locale.t	17	line 18: an import not its statement's own in an eval; line 19: a call to skip_all under if
 skipped-begin	perlgit/run/noswitch.t	3	line 8: a call to plan
 skipped-begin	perlgit/run/runenv.t	7	line 12: a call to skip_all_without_config
 skipped-begin	perlgit/run/script.t	3	line 7: a call to plan

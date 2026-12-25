@@ -138,6 +138,23 @@ about which site declines and keeps skipping as before, which is what the
 files written before this rule do. A code is an additional promise, not a
 new requirement.
 
+**Some codes are errors of `infer`, not refusals of the chart.** The codes
+above are those of `internal/parse`, which the chart parser replaces. perl
+5.42.0 also refuses programs whose grammar is right, by what a sub or a
+builtin declares. The chart accepts those, and `infer.AnalyzeNode` reports
+each as an `Error` diagnostic with the same code:
+
+- `call_arity`: a call with a count of arguments its prototype, or the
+  builtin, does not take, as `each()`;
+- `ref_scalar_slot`: an operand that is no scalar lvalue where perl takes a
+  reference to one, as `++1`.
+
+Every other code perl agrees with is a refusal of the chart, under the
+chart's own reason. `internal/conformance/testdata/refusal-probe.txt` has each code
+and which of the two reports it, and `TestPerlRefusedInputsStillDiagnosed`
+holds every recorded input that both `internal/parse` and perl refuse to an
+error from one or the other.
+
 ## Three questions this format settles
 
 **Trailing newlines: exactly one is stripped from `--- expect output`,

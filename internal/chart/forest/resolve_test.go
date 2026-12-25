@@ -146,6 +146,17 @@ func TestResolveScopeDecidedWords(t *testing.T) {
 		{"use builtin qw(indexed); my @a; for my ($i, $v) (indexed @a) {}", true}, // perl.git t/perf/opcount.t
 		// a glob after a call: its name is no word of scope's, and the { after its * a block or a subscript
 		{"sub is {} is *_{ARRAY}, undef;", true},
+		// digits name a glob, or a hash past spaces, wherever a term is expected (*2, %2), and are a factor elsewhere
+		{"new Foo * 2;", true},
+		{"sub foo {} foo * 2;", true},
+		{"print STDOUT * 2;", true},
+		{"sub foo {} foo % 2;", true},
+		{"my $x = foo * 2 / 3;", true},
+		{"sub foo () {1} my $x = foo * 2 % 3;", true},
+		{"sub foo {} foo * 02;", false},
+		{"sub foo {} foo *2 x 1;", true},
+		{"sub foo {} foo *| x 1;", true},
+		{"sub foo () {1} foo *| x 1;", false},
 		// & after a term is the bitwise and (yyl_ampersand, PL_expect XOPERATOR), and a sub's sigil where a term is
 		// expected; T1/fcntl_accmode.t's form is the first
 		{"use Fcntl qw(O_RDONLY O_ACCMODE); my $x = O_RDONLY & O_ACCMODE;", true},
@@ -198,12 +209,6 @@ func TestResolveKnownLimits(t *testing.T) {
 		{"sub foo ($) {} foo ? 1 : 2;", true},
 		{"sub foo {} foo/a/b/e;", true},
 		{"my sub s { 1 } s/a/b/e;", true},
-		// toke.c reads * before a Number as a glob wherever it expects a term (*2), where the token table reads a *
-		// after a word as a multiplication, so the 2 after it has no glob name's reading (only *{ has one), and
-		// resolve, which makes the word a call or a filehandle, leaves the * no reading; perl accepts all three.
-		{"new Foo * 2;", false},
-		{"sub foo {} foo * 2;", false},
-		{"print STDOUT * 2;", false},
 		// shortcut (lookup): RD's scope reports only a file-scope use builtin, so under it a name one imports inside a
 		// block is undeclared there too (resolve applies one from its position where the scope gives it,
 		// TestResolveImportsArePositional); perl accepts it.
@@ -228,9 +233,6 @@ func TestResolveKnownLimits(t *testing.T) {
 		// shortcut (classOnly): __CLASS__ is refused only outside a method or a field's initializer, which resolve
 		// does not read; perl refuses it ("Cannot use __CLASS__ outside of a method or field initializer expression").
 		{"use feature 'class'; no warnings; my $x = __CLASS__;", true},
-		// the lexer scans no v-string after a name (Word:v1 Operator:. Number:2.3, 01a1a481-ebef), so class's keyword
-		// reading, the only one the class feature leaves, fails; perl accepts it.
-		{"use feature 'class'; no warnings; class Foo v1.2.3;", false},
 		// internal/lexer opens a block at a { after a word and a bareword (an indirect object or a filehandle), empty or
 		// not unless its first item is followed by , or => (01a1e9a2), where toke.c reads an anonymous hash, so the
 		// forest holds no method-call reading of it; resolve finds the word undeclared (method's keyword reading needs
@@ -635,6 +637,7 @@ func TestResolveFeatures(t *testing.T) {
 		{"use feature 'class'; no warnings; my $c = method { 1 };", false},
 		{"use feature 'class'; no warnings; ADJUST { 1 }", false},
 		{"use feature 'class'; no warnings; class Foo { field $x; }", true},
+		{"use feature 'class'; no warnings; class Foo v1.2.3;", true},
 		{"use feature 'class'; no warnings; class Foo { method m { 1 } }", true},
 		{"use feature 'class'; no warnings; class Foo { method m { my $c = method { 1 }; } }", true},
 		{"use feature 'class'; no warnings; class Foo { ADJUST { 1 } }", true},
@@ -650,6 +653,12 @@ func TestResolveFeatures(t *testing.T) {
 		{"sub f :Foo (bar) {}", false},
 		{"my $x :shared ($y);", false},
 		{"sub f :prototype ($) {}", false},
+		{"sub f :lvalue prototype ($) {}", false},
+		// the sub after a conditional's : is no attribute's name, so its ( may stand off: Carp, File::Path, Tie::RefHash
+		{"my $u; *X = $u ? sub () { 1 } : sub () { 0 };", true},
+		{"my $u; my $x = $u ? 1 : $u ? sub ($) { 1 } : sub ($$) { 0 };", true},
+		{"use v5.36; my $u; my $x = $u ? 1 : sub ($x) { 0 };", true},
+		{"my $u; my $x = $u ? 1 : sub :lvalue ($) { 0 };", false},
 		{"sub f :prototype ($x) {}", false},
 		{"sub f :prototype($) {}", true},
 		{"my $s = sub :prototype($) {1};", true},

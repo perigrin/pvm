@@ -90,14 +90,14 @@ func scanAs(src []byte, s *lex.Stream, decoded bool) *file {
 func (f *file) use(k int, pkgs []string) use {
 	u := use{at: k, no: f.toks[k].text == "no"}
 	j := k + 1
-	if t := f.toks[j]; t.kind == lexer.Word {
+	if t := f.toks[j]; t.kind == lexer.Word && !isVWord(t.text) {
 		// `'` is the old package separator: perl 5.42.0 locates `use Q'R` as Q/R.pm, the Q::R module
 		u.module = strings.ReplaceAll(t.text, "'", "::")
 		j++
 		// `use MODULE VERSION LIST`: a bare number or v-string not followed by a comma (RD's parseUse).
 		if u.module != "if" && j < len(f.toks) {
 			// a one-part v-string lexes as a word: on 5.42.0, `use strict v99;` requires strict v99.0.0
-			if v := f.toks[j]; (v.kind == lexer.Number && isVersionNumber(v.text) || (v.kind == lexer.Quote || v.kind == lexer.Word) && isVString(v.text)) &&
+			if v := f.toks[j]; (v.kind == lexer.Number && isVersionNumber(v.text) || v.kind == lexer.Quote && isVString(v.text) || v.kind == lexer.Word && isVWord(v.text)) &&
 				(j+1 >= len(f.toks) || f.toks[j+1].text != ",") {
 				u.version = v.text
 				j++
@@ -225,6 +225,57 @@ func (f *file) packagesFrom(def string) []string {
 	return out
 }
 
+// typedMy is whether the file writes a typed my, our or state (`my Foo $x`).
+func (f *file) typedMy() bool {
+	for k, t := range f.toks[:max(0, len(f.toks)-1)] {
+		if t.kind == lexer.Word && (t.text == "my" || t.text == "our" || t.text == "state") && f.toks[k+1].kind == lexer.Word &&
+			f.toks[k+1].text != "sub" && f.toks[k+1].text != "method" {
+			return true
+		}
+	}
+	return false
+}
+
+// mayDie is whether loading the file may die by code of its own the loader reads as quiet: a die or an exit outside a
+// sub's body, or a perl version it requires above 5.42.
+func (f *file) mayDie() bool {
+	for k := 0; k < len(f.toks); k++ {
+		t := f.toks[k]
+		if t.kind != lexer.Word || k > 0 && f.toks[k-1].text == "->" || k+1 < len(f.toks) && f.toks[k+1].text == "=>" {
+			continue
+		}
+		switch t.text {
+		case "sub", "method":
+			for k < len(f.toks) && f.toks[k].text != "{" && f.toks[k].text != ";" {
+				k++
+			}
+			for depth := 0; k < len(f.toks); k++ {
+				if f.toks[k].kind == lexer.Operator && f.toks[k].text == "{" {
+					depth++
+				} else if f.toks[k].kind == lexer.CloseBracket && f.toks[k].text == "}" {
+					depth--
+				}
+				if depth == 0 {
+					break
+				}
+			}
+		case "die", "exit":
+			return true
+		case "require", "use":
+			if k+1 < len(f.toks) {
+				version := f.toks[k+1].text
+				if !strings.Contains(version, ".") {
+					version += ".0" // `use 7;`
+				}
+				if major, minor, ok := perlVersion(version); ok && (major > 5 || major == 5 && minor > 42) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // statementStart is whether token k begins a statement: the file's first, or after a `;`, a `{` or a `}`, or after the
 // label of one (`L: package P;`).
 func (f *file) statementStart(k int) bool {
@@ -251,6 +302,12 @@ func isVString(text string) bool {
 		return true
 	}
 	return strings.Count(text, ".") >= 2 && text[0] >= '0' && text[0] <= '9'
+}
+
+// isVWord is whether a word is a v-string of one part, which lexes as a word: on 5.42.0 `use v5;`, `no v7;` and `use
+// v5_;` check perl's version, where `use v5x;` and `use v5::x;` are "Can't locate". `package Foo v5;` is no version.
+func isVWord(text string) bool {
+	return len(text) > 1 && text[0] == 'v' && text[1] >= '0' && text[1] <= '9' && strings.Trim(text[1:], "0123456789_") == ""
 }
 
 // item is one element of an import list as RD's listItems reads it: a word, a quoted string (str), a qw list

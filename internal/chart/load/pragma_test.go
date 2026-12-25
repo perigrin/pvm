@@ -133,6 +133,17 @@ func TestLoaderPragmaFollowsPerl(t *testing.T) {
 	}
 }
 
+// TestLoaderAutouseSubs: loading autouse defines its own subs and those of the warnings it loads.
+func TestLoaderAutouseSubs(t *testing.T) {
+	res := Load([]byte("use autouse Nope => 'f';\n"))
+	for name, proto := range map[string]string{"autouse::croak": "", "autouse::vet_import": "($)", "warnings::enabled": "",
+		"warnings::fatal_enabled": "", "warnings::fatal_enabled_at_level": ""} {
+		if ds := definedAs(res, name); len(ds) != 1 || !ds[0].PrototypeKnown || ds[0].Prototype != proto {
+			t.Errorf("%s: %+v, want it defined with prototype %q", name, ds, proto)
+		}
+	}
+}
+
 // TestLoaderPragmaLocatedWhenINCUnknown: where the whole @INC is not known, strict is located with no strict.pm found,
 // as before: no perl resolved, or a perl resolved and an @INC entry computed.
 func TestLoaderPragmaLocatedWhenINCUnknown(t *testing.T) {
@@ -161,6 +172,7 @@ func TestLoaderVersionNumberAsPerl(t *testing.T) {
 		"use strict 00.5;": "",
 		"use strict 0.5;":  "0.5", "use strict 1.14_01;": "1.14_01", "use strict 99;": "99",
 		"use strict 01;": "01", "use strict 00;": "00", "use strict 0_1;": "0_1", "use strict 007;": "007",
+		"use strict v0;": "v0", "use strict v1x;": "",
 	} {
 		if u := scan([]byte(src)).uses; len(u) != 1 || u[0].version != want {
 			t.Errorf("%q: uses %+v, want version %q", src, u, want)

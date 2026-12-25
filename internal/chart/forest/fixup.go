@@ -108,6 +108,16 @@ func fixup(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src []b
 			return path, f, ref, out
 		}
 		k := wordToken(path.Stream, where)
+		if k < 0 {
+			// the class name of a typed my, which the token map drops: a variable follows it (`my Foo %s`)
+			dec[where] = lexer.ReadList
+			if c.Changes(points[i].Node, lexer.ReadList) {
+				path, points = c.Path(dec, scope.Hints...)
+				build()
+				i = -1
+			}
+			continue
+		}
 		held := f
 		if held == nil {
 			if part == nil {
@@ -188,14 +198,14 @@ func fixupResolver(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, sc
 	return newResolver(tab, f, s, src, scope)
 }
 
-// wordToken is the index of s's token starting at byte at.
+// wordToken is the index of s's token starting at byte at, -1 where the token map gives it none.
 func wordToken(s *lex.Stream, at int) int {
 	for k, t := range s.Tokens {
 		if s.Raw[t.Index].Start == at {
 			return k
 		}
 	}
-	panic("forest: a branch point's word is not on its path")
+	return -1
 }
 
 // decide is the reading toke.c gives the branch point's word at token k, by what resolve's lookup finds it names

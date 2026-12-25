@@ -90,6 +90,17 @@ func TestLoaderRequireInSubOrEvalGivesNothing(t *testing.T) {
 	}
 }
 
+// TestLoaderEvalRequiresPath: a required file's subs are there after an eval that holds the require alone, in a file that
+// cannot die. perl 5.42.0 compiles `my $x = pl1 3;` after it.
+func TestLoaderEvalRequiresPath(t *testing.T) {
+	dir := modules(t, map[string]string{"x.pl": "sub pl1 ($) {1}\n1;\n"})
+	res := LoadINC([]byte("BEGIN { eval { require './x.pl' } }\nmy $x = pl1 3;\n"), INC{Cwd: dir})
+	wantProto(t, res, "pl1", "($)")
+	if len(res.Unread) != 0 {
+		t.Errorf("unread %+v; want nothing", res.Unread)
+	}
+}
+
 // TestLoaderGuardedBeginRequireIsUnknown: a require guarded in a BEGIN block, by a modifier, a block or an eval, is
 // not read: the block is skipped with the reason and unread from its end, so a word after it cannot be known (residual
 // G3). perl 5.42.0: `perl -MO=Deparse,-p -e 'BEGIN { require "./t.pl" if $ENV{NOPE} } $x = foo / 25 ; # /; 1'` reads
@@ -158,14 +169,18 @@ func TestLoaderGlobAliasInBegin(t *testing.T) {
 	}
 }
 
-// TestLoaderInertBeginGivesNothing: a BEGIN block that neither requires nor imports gives nothing and is not skipped.
+// TestLoaderInertBeginGivesNothing: a BEGIN block that neither requires nor imports gives nothing and is not skipped;
+// strict, required from an @INC without it, is perl's Can't locate and a gap, and no more.
 // perl 5.42.0: `perl -MO=Deparse,-p -e 'BEGIN { $x = 1 } $y = foo / 25 ; # /; 1'` reads `($y = ('foo' / 25))`. `@INC =
 // LIST` is evaluated; a chdir, which moves what a relative @INC entry names, is not on the allow-list and is an unknown
 // write (amendment §3.1), so it left this test when the loader came to follow perl's compile-time state.
 func TestLoaderInertBeginGivesNothing(t *testing.T) {
 	res := Load([]byte("BEGIN { $x = 1 }\nBEGIN { @INC = ('../lib'); }\nBEGIN { require strict; }\n"))
-	if len(res.Decls) != 0 || len(res.Unread) != 0 || len(res.Skipped) != 0 {
-		t.Errorf("decls %+v, unread %+v, skipped %+v; want nothing", res.Decls, res.Unread, res.Skipped)
+	if len(res.Decls) != 0 || len(res.Skipped) != 0 {
+		t.Errorf("decls %+v, skipped %+v; want nothing", res.Decls, res.Skipped)
+	}
+	if len(res.Errors) != 1 || res.Error.Module != "strict" || len(res.Unread) != 1 || res.Unread[0].Module != "strict" {
+		t.Errorf("errors %+v, unread %+v; want strict's alone", res.Errors, res.Unread)
 	}
 }
 
@@ -906,6 +921,12 @@ func TestLoaderBeginPackage(t *testing.T) {
 		{"BEGIN { package P; require './h.pl' }", []string{"P"}},
 		{"BEGIN { package P; if (-e './h.pl') { require './h.pl' } }", []string{"P"}},
 		{"L: package P; BEGIN { *f = sub ($$) { 1 } }", []string{"P"}},
+		{"BEGIN { package P; if (@ARGV) { *f = sub ($$) { 1 } } else { *f = sub ($$) { 2 } } }", []string{"P"}},
+		{"BEGIN { package P { if (@ARGV) { *f = sub ($$) { 1 } } else { *f = sub ($$) { 2 } } } }", []string{"P"}},
+		{"BEGIN { package P; if (@ARGV) { *main::f = sub ($$) { 1 } } else { *main::f = sub ($$) { 2 } } }", []string{"main"}},
+		{"BEGIN { package P; *f = sub ($$) { 1 } unless defined &f }", []string{"P"}},
+		{"sub f ($$) { 1 } BEGIN { package P; *f = sub ($$) { 1 } unless defined &f }", []string{"P"}},
+		{"BEGIN { package P; eval { require './h.pl' }; }", []string{"P"}},
 		{"L: M: package P; use Ex;", []string{"P"}},
 	} {
 		res := LoadINC([]byte(c.src+"\n1;\n"), inDir(dir))

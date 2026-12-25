@@ -50,6 +50,32 @@
 # HASH or ARRAY element", where ref(@a) and not(@a) take the count silently.
 # Maybe[Scalar] is Scalar, so the slot's type is unchanged.
 #
+# :extra_args marks a builtin perl compiles a call of with more arguments
+# than its signature takes. On 5.42.0
+#
+#   perl -ce 'my $x; CORE::KW($x, $x)'
+#
+# is "syntax OK" for the six marked, eval, evalbytes, goto, not, prototype
+# and scalar, where lc and localtime are "Too many arguments for lc". The
+# signature says what the builtin takes. A builtin whose one slot is a
+# handle, `close($x, $x)`, or a reference to what it is given compiles so
+# too, and has no mark, since its prototype says it.
+#
+# :elements(...) says what the elements of the list a builtin gives are:
+# `container`, those of its first argument, an array or a hash; `list`, those
+# of its list, after a block or an expression; `result`, what its block gives
+# for each; and `keys`, a hash's keys or an array's indexes. On 5.42.0, with
+# @n = (3, 1) and %h = (k => 7), values(%h) is (7), splice(@n, 0, 1, "x") is
+# (3), reverse(@n) and sort(@n) are (1, 3), grep({ $_ > 1 } @n) is (3),
+# map({ "v$_" } @n) is ("v3", "v1") and keys(%h) is ("k"). A builtin that
+# makes a list of its own, as split does, has no mark.
+#
+# :writes(...) names the parameters a builtin puts something in: a handle in a
+# slot that holds undef, for the builtins op.c's S_is_handle_constructor
+# lists, and what it read in a buffer; delete empties its. On 5.42.0, under strict and -w,
+# `my %h = (n => 1); open($h{fh}, "<", "/dev/null"); close $h{fh}` is silent,
+# and with (fh => 0) it dies, since open takes 0 for a handle's name.
+#
 # :strong marks a builtin that parses as itself whatever sub of its name is
 # imported or in CORE::GLOBAL: regen/keywords.pl writes it with a `+`, and
 # toke.c looks up a sub of the name for the others only. glob and require
@@ -118,7 +144,7 @@ sub abs (Num $number = $_) Num;
 # address, a string, or undef on failure (measured: accepting on a
 # closed handle is undef). A `*` slot is `Glob *`, here and in the socket
 # builtins below.
-sub accept (Glob *new, Glob *socket) Maybe[Str];
+sub accept :writes(new) (Glob *new, Glob *socket) Maybe[Str];
 # alarm schedules a SIGALRM in whole seconds, `$_` with none (measured:
 # `$_ = 3; alarm` sets 3, alarm(2.9) sets 2), and yields the seconds left
 # of the one before, 0 if none: undef for a negative time, with a warning.
@@ -239,7 +265,7 @@ sub defined :unary :strong (Maybe[Scalar] $thing = $_) Boolean;
 # is (1, 2) and `delete %h{qw(a b)}` (a, 1, b, 2). In scalar context it is
 # the last of them, so context does not fork it (measured).
 multi sub delete :unary :strong (List @slice = die) List;
-multi sub delete :unary :strong (Maybe[Scalar] $element) Scalar;
+multi sub delete :unary :strong :writes(element) (Maybe[Scalar] $element) Scalar;
 # die and warn take a LIST of strings, which may be empty: `die()` and
 # `warn()` compile (measured). die never returns; warn returns true.
 # die throws any defined scalar: `eval { die E->new }` leaves the object in
@@ -298,11 +324,11 @@ sub endservent () Boolean;
 # ARGV files, which a signature cannot tell from `eof`. eof yields a
 # boolean; tell the position, -1 for a closed handle.
 sub eof (Glob *fh = ${^LAST_FH}) Boolean;
-sub eval :unary :strong (Str $code = $_) Any;
+sub eval :unary :strong :extra_args (Str $code = $_) Any;
 # evalbytes runs a string of bytes, `$_` with none (measured: `$_ =
 # "4*2"; evalbytes()` is 8), and yields what eval does, its last value:
 # evalbytes("(1,2)") is (1, 2), and the empty list on a syntax error.
-sub evalbytes (Str $code = $_) Any;
+sub evalbytes :extra_args (Str $code = $_) Any;
 sub exists :unary :strong (Maybe[Scalar] $element) Boolean;
 # exit never returns. Its status is 0 with none, as with exit(0) or
 # exit(undef), and truncated to an integer: exit 3.7 exits 3 (measured).
@@ -318,7 +344,7 @@ sub fc (Str $string = $_) Str;
 # and undef on error (measured: F_GETFD of a close-on-exec handle is 1 as
 # an IV, of another "0 but true" as a PV, of a closed handle undef). The
 # third argument is the call's integer or a buffer it writes into.
-sub fcntl (Glob *fh, Int $function, Scalar $argument) Maybe[Str];
+sub fcntl :writes(argument) (Glob *fh, Int $function, Scalar $argument) Maybe[Str];
 # fileno yields the descriptor, -1 for an in-memory handle, and undef for
 # a closed one (measured).
 sub fileno (Glob *fh) Maybe[Int];
@@ -456,7 +482,7 @@ multi sub gmtime (Int $time = time) List[Int];
 # `goto $x = 1` being `goto ($x = 1)`, as perlop puts it, so the line states
 # `:equiv(=)` where a named unary's shape would place it tighter than `<`
 # (RFC 0001, "Precedence is a relation between operators").
-sub goto :unary :equiv(=) :strong (Str|Code $label = "") None;
+sub goto :unary :equiv(=) :strong :extra_args (Str|Code $label = "") None;
 # hex and oct read a string of digits, `$_` with none, and yield its
 # integer: hex("ff") is 255 as an IV, hex("zz") 0, oct("755") 493. oct
 # reads a 0x, 0b or 0o prefix, hex only 0x. Past an IV the integer is
@@ -473,7 +499,7 @@ sub index (Str $string, Str $substring, Int $position = 0) Int;
 # Measured as abs, above.
 sub int (Num $number = $_) Int;
 # Measured as fcntl, above.
-sub ioctl (Glob *fh, Int $function, Scalar $argument) Maybe[Str];
+sub ioctl :writes(argument) (Glob *fh, Int $function, Scalar $argument) Maybe[Str];
 # isa is the infix operator, typed by its `:infix(ISA)` declaration below
 # (perigrin, 2026-10-07); no call reaches it as a function (`CORE::isa()`
 # is a syntax error). The line holds CORE.tpm to prototype("CORE::isa").
@@ -494,8 +520,8 @@ sub join (Str $separator, List @list) Str;
 # is 3, each IOK only -- which is not one of the list-context values.
 multi sub keys (Hash \%h) Int;
 multi sub keys (Array \@a) Int;
-multi sub keys (Hash \%h) List;
-multi sub keys (Array \@a) List;
+multi sub keys :elements(keys) (Hash \%h) List;
+multi sub keys :elements(keys) (Array \@a) List;
 # kill takes a LIST, the signal and then the processes, which may be
 # empty: `kill()` compiles (measured). It yields how many processes it
 # signalled, as an IV: kill(0, $$) is 1, kill(0, 999999) 0.
@@ -552,7 +578,7 @@ sub msgsnd (Int $id, Str $msg, Int $flags) Int;
 # `not @a` is false) and yields a boolean. perl's `$;` is its own parse,
 # which takes nothing too: `not()` compiles and is true. `$;` keeps its
 # `;`, which no type states.
-sub not :prototype($;) (Scalar $x) Boolean;
+sub not :prototype($;) :extra_args (Scalar $x) Boolean;
 # Measured as hex, above.
 sub oct (Str $string = $_) Int|Inf;
 # open takes a handle and then a mode and a LIST: a mode with the file
@@ -561,10 +587,10 @@ sub oct (Str $string = $_) Int|Inf;
 # package scalar of the handle's name, ${*$fh} (measured: `our $OF = "f";
 # open(OF)` opens f). It yields 1, a piped open the child's pid, and undef
 # on failure (measured).
-sub open (Glob *fh, Str $mode = ${*$fh}, List @list) Maybe[Int];
+sub open :writes(fh) (Glob *fh, Str $mode = ${*$fh}, List @list) Maybe[Int];
 # opendir yields true, or undef on failure (measured: opening a missing
 # directory is undef).
-sub opendir (Glob *dh, Str $dir) Maybe[Boolean];
+sub opendir :writes(dh) (Glob *dh, Str $dir) Maybe[Boolean];
 sub ord (Str $string = $_) Int;
 # pack takes a template and then the LIST of values it packs into one
 # string: `pack()` is "Not enough arguments", `pack("A")` compiles.
@@ -572,7 +598,7 @@ sub pack (Str $template, List @list) Str;
 # pipe opens a read and a write handle, both required (`pipe(R)` is "Not
 # enough arguments"), and yields true, or undef when it cannot (measured
 # under `prlimit --nofile=8`, "Too many open files").
-sub pipe (Glob *read, Glob *write) Maybe[Boolean];
+sub pipe :writes(read, write) (Glob *read, Glob *write) Maybe[Boolean];
 # pop and shift take the array whole, defaulting to `@_` in a sub and to
 # `@ARGV` outside one (measured: `perl -e 'print pop' x y` prints y).
 sub pop (Array \@array = @_) Scalar;
@@ -581,7 +607,7 @@ sub pos :prototype(;\[$*]) :strong;
 # (measured: `$_ = "CORE::push"; prototype` is "\@@", prototype(\&CORE::push)
 # the same), and yields the prototype, or undef for a sub with none or a
 # builtin whose parse is its own (prototype("CORE::print") is undef).
-sub prototype :strong (Str|Code $function = $_) Str|Undef;
+sub prototype :strong :extra_args (Str|Code $function = $_) Str|Undef;
 # push, unshift and splice take a LIST, not Any. Everything flattens into
 # it -- measured, scalars, arrays, hashes and refs all append -- so List
 # accepts every value Any did, while still excluding Code and Glob. Any is
@@ -604,7 +630,7 @@ sub rand (Num $max = 1) Num;
 # its start, as offset 0 does (measured: both leave "XYZWVU" as "ab").
 # A `*` slot is `Glob *`: a bareword handle or any scalar (RFC 0001, "A
 # typed signature and a prototype say the same thing"), here and below.
-sub read (Glob *fh, Scalar \$buffer, Int $length, Int $offset = 0) Maybe[Int];
+sub read :writes(buffer) (Glob *fh, Scalar \$buffer, Int $length, Int $offset = 0) Maybe[Int];
 # readdir yields every remaining entry in list context and the next one in
 # scalar context, undef past the last -- one of the list's values, so
 # List covers both. A closed dirhandle is undef (measured).
@@ -632,7 +658,7 @@ multi sub readpipe (Str $command = $_) List[Str];
 # "hello" leave "zz" as "hel"), and yields the sender's packed address, the
 # empty string for a stream socket, and undef on failure (measured: a
 # datagram's sender is a 16-byte sockaddr_in, a closed handle undef).
-sub recv (Glob *socket, Scalar \$buffer, Int $length, Int $flags) Maybe[Str];
+sub recv :writes(buffer) (Glob *socket, Scalar \$buffer, Int $length, Int $flags) Maybe[Str];
 sub ref (Scalar $thing = $_) Str;
 # Measured as chroot, above: rename("nope", "x") is 0 as an IV.
 sub rename (Str $old, Str $new) Int;
@@ -656,7 +682,7 @@ sub return :strong (List[Any] @values) Any;
 # `reverse()`, `reverse(@empty)` and `reverse(())` are all "zyx"; in list
 # context each is the empty list, so only the scalar candidate defaults.
 multi sub reverse :prototype(@) (List @list = ($_)) Str;
-multi sub reverse :prototype(@) (List @list) List;
+multi sub reverse :prototype(@) :elements(list) (List @list) List;
 # Measured as closedir, above.
 sub rewinddir (Glob *dh) Maybe[Boolean];
 # Measured as index, above.
@@ -668,7 +694,7 @@ sub rmdir (Str $dir = $_) Int;
 # `scalar(@a)` is 3). The return type depends on the argument and is
 # inference's to compute -- a signature can only name one type, and this
 # builtin's answer is "whatever the argument becomes".
-sub scalar :strong (Scalar $expr) Scalar;
+sub scalar :strong :extra_args (Scalar $expr) Scalar;
 # seek yields true, or false for a closed handle (measured).
 sub seek (Glob *fh, Int $position, Int $whence) Boolean;
 # Measured as closedir, above.
@@ -682,7 +708,7 @@ sub seekdir (Glob *dh, Int $position) Maybe[Boolean];
 # `select(undef, undef, undef, 0)` is (0, 0). In scalar context it is
 # nfound, the first of them, so context does not fork it (measured).
 multi sub select () Str;
-multi sub select (FileHandle $fh) Str;
+multi sub select :writes(fh) (FileHandle $fh) Str;
 # The timeout may be undef, which blocks until a descriptor is ready:
 # `select($rout = $rin, undef, undef, undef)` (Net::FTP) is silent under
 # -w, while a timeout of "abc" warns it isn't numeric (measured).
@@ -746,14 +772,14 @@ sub sin (Num $number = $_) Num;
 # default.
 sub sleep (Optional[Int] $seconds) Int;
 # Measured as bind, above: an unknown domain is undef.
-sub socket (Glob *socket, Int $domain, Int $type, Int $protocol) Maybe[Boolean];
+sub socket :writes(socket) (Glob *socket, Int $domain, Int $type, Int $protocol) Maybe[Boolean];
 # Measured as bind, above: an unknown domain is undef.
-sub socketpair (Glob *socket1, Glob *socket2, Int $domain, Int $type, Int $protocol) Maybe[Boolean];
+sub socketpair :writes(socket1, socket2) (Glob *socket1, Glob *socket2, Int $domain, Int $type, Int $protocol) Maybe[Boolean];
 # splice takes the array whole, then a LIST as push does. With no length
 # it removes to the end, as `scalar(@array)` does, a length past the end
 # being clipped (measured: `splice(@a, 1)` and `splice(@a, 1, scalar(@a))`
 # remove the same elements, from either end of the offset).
-sub splice (Array \@array, Int $offset = 0, Int $length = scalar(@array), List @list) List;
+sub splice :elements(container) (Array \@array, Int $offset = 0, Int $length = scalar(@array), List @list) List;
 # split has no prototype and is a list operator, yet its parameters are
 # typed and positional, so it is `:listop` (RFC 0001, "Builtins with no
 # prototype") and its types derive no prototype. The pattern is a compiled
@@ -810,9 +836,9 @@ sub syscall (Int $number, List @args) Int;
 # sysopen takes a handle, a path and the O_ flags, and permissions, 0666
 # with none (measured under umask 0: a file it creates is 0666). It yields
 # true, or undef on failure.
-sub sysopen (Glob *fh, Str $path, Int $mode, Int $perms = 0666) Maybe[Boolean];
+sub sysopen :writes(fh) (Glob *fh, Str $path, Int $mode, Int $perms = 0666) Maybe[Boolean];
 # Measured as read, above.
-sub sysread (Glob *fh, Scalar \$buffer, Int $length, Int $offset = 0) Maybe[Int];
+sub sysread :writes(buffer) (Glob *fh, Scalar \$buffer, Int $length, Int $offset = 0) Maybe[Int];
 # sysseek yields the new position, a position of 0 being the string
 # "0 but true", and undef on error (measured: sysseek($fh, 3, 0) is 3 as
 # an IV, sysseek($fh, 0, 0) "0 but true" as a PV, a closed handle undef).
@@ -878,8 +904,8 @@ sub utime :prototype(@) (List @list) Int;
 # Measured as keys, above.
 multi sub values (Hash \%h) Int;
 multi sub values (Array \@a) Int;
-multi sub values (Hash \%h) List;
-multi sub values (Array \@a) List;
+multi sub values :elements(container) (Hash \%h) List;
+multi sub values :elements(container) (Array \@a) List;
 # vec reads the unsigned integer of a width of bits at an offset in a
 # string, all three required (`vec("a", 0)` does not compile): vec("abc",
 # 0, 8) is 97 as an IV, and past the string's end 0 (measured).
@@ -943,10 +969,10 @@ sub system (Str $program = $args[0]: List[Str] @args) Int;
 # expression it may be left out: `grep(1)` and `map(1)` compile. `grep()`
 # is "Not enough arguments for grep". In scalar context each yields a
 # count, `my $n = grep { 1 } 1, 2, 3` is 3.
-multi sub grep :strong (Code &block, List @list = die) List;
-multi sub grep :strong (Scalar $expr, List @list) List;
-multi sub map :strong (Code &block, List @list = die) List;
-multi sub map :strong (Scalar $expr, List @list) List;
+multi sub grep :strong :elements(list) (Code &block, List @list = die) List;
+multi sub grep :strong :elements(list) (Scalar $expr, List @list) List;
+multi sub map :strong :elements(result) (Code &block, List @list = die) List;
+multi sub map :strong :elements(result) (Scalar $expr, List @list) List;
 # sort: a block, `sort { $b cmp $a } @x`; a plain list; or a comparison
 # routine in the leading slot, named or held in a scalar, `sort byname @x`
 # and `sort $n @x` with `$n = "byname"`. With a comma the string is data:
@@ -960,9 +986,9 @@ multi sub map :strong (Scalar $expr, List @list) List;
 # `sort { $a <=> $b } @a`, `sort by @a` and `sort $n @a`, each warning
 # "Useless use of sort in scalar context", and `if (sort @a)` is false
 # (measured). So each form has a scalar candidate returning Undef.
-multi sub sort :strong (Code &block, List @list = die) List;
-multi sub sort :strong (List @list = die) List;
-multi sub sort :strong (Code|Str $by: List @list = die) List;
+multi sub sort :strong :elements(list) (Code &block, List @list = die) List;
+multi sub sort :strong :elements(list) (List @list = die) List;
+multi sub sort :strong :elements(list) (Code|Str $by: List @list = die) List;
 multi sub sort :strong (Code &block, List @list = die) Undef;
 multi sub sort :strong (List @list = die) Undef;
 multi sub sort :strong (Code|Str $by: List @list = die) Undef;

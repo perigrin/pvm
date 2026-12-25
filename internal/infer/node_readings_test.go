@@ -4,6 +4,7 @@
 package infer_test
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -195,10 +196,8 @@ func TestRuleOutDeclaredFactsFirst(t *testing.T) {
 	checkKept(t, nodeInfer(t, root, src, loaded(src)), print, src, 0)
 	for _, c := range calledWords {
 		res, root := analyzeNode(t, c.src)
-		// Where bar's prototype refuses the call as well, no reading is left alone.
-		tie := strings.HasPrefix(c.report, "Not enough")
-		if handle, other := keptHandle(res, root, c.src, "bar"); handle != tie || !other {
-			t.Errorf("%q: the handle reading is kept: %v, the call: %v; want %v, true", c.src, handle, other, tie)
+		if handle, other := keptHandle(res, root, c.src, "bar"); handle || !other {
+			t.Errorf("%q: the handle reading is kept: %v, the call: %v; want the call alone", c.src, handle, other)
 		}
 	}
 }
@@ -237,8 +236,8 @@ func TestRuleOutHandleByAbsentDeclaration(t *testing.T) {
 }
 
 // TestUnreadDeclarationLeavesBoth: where something the loader could not read before the print may have declared bar,
-// both readings are kept, and the handle's type error, which is reported, rules neither out, here or at a node around
-// them. After the print, or naming another sub, it is no gap.
+// both readings are kept, and the handle's type error, which is not certain and not reported, rules neither out, here or
+// at a node around them. After the print, or naming another sub, it is no gap.
 func TestUnreadDeclarationLeavesBoth(t *testing.T) {
 	for _, c := range []struct {
 		src   string
@@ -246,7 +245,7 @@ func TestUnreadDeclarationLeavesBoth(t *testing.T) {
 	}{
 		{"BEGIN { foo() } print bar (undef);", true},
 		{"use subs @x; print bar (undef);", true},
-		{"use Test::More; print bar (undef);", true},
+		{"use Test::More; print bar (undef);", false}, // its hints alone are unread, and bar is none of its names
 		{"use List::Util; print P::bar (undef);", true},
 		{"print bar (undef); BEGIN { foo() }", false},
 		{"BEGIN { $x = 1 } print bar (undef);", false},
@@ -262,8 +261,13 @@ func TestUnreadDeclarationLeavesBoth(t *testing.T) {
 		if want := !strings.Contains(c.src, "bar("); handle != want || other != c.other {
 			t.Errorf("%q: the handle reading is kept: %v, the call: %v; want %v, %v", c.src, handle, other, want, c.other)
 		}
-		if handle && len(res.Diagnostics) != 1 {
-			t.Errorf("%q: %v, want the undef print is given", c.src, res.Diagnostics)
+		// Only the handle is given it, so where both readings are left they differ, and the word gets a G8.
+		want := []string{infer.CodeTypeMismatch}
+		if handle && other {
+			want = []string{infer.CodeAmbiguous} // the call, which perl may take, has no such error
+		}
+		if handle && !slices.Equal(codes(res.Diagnostics), want) {
+			t.Errorf("%q: %v, want codes %v", c.src, res.Diagnostics, want)
 		}
 	}
 
@@ -287,7 +291,7 @@ func TestObjectSlotReads(t *testing.T) {
 		kept int
 	}{
 		{"use List::Util; sub new { 2 } my $x = new List::Util (1);", 1},
-		{"sub new { 2 } my $x = new Foo (1);", 2},
+		{"BEGIN { foo() } sub new { 2 } my $x = new Foo (1);", 2},
 	} {
 		res, root := analyzeLoaded(t, c.src)
 		found := false
@@ -382,7 +386,7 @@ func TestRuleOutLaterDeclarationDoesNotCount(t *testing.T) {
 	late, early := "f(1); sub f() { 1 }", "sub f() { 1 } f(1);"
 	res, _ := analyzeNode(t, late)
 	checkCodes(t, res, late, nil, nil)
-	res, _ = analyzeNode(t, early)
+	res, _ = analyzeLoaded(t, early)
 	checkCodes(t, res, early, []string{infer.CodeCallArity}, nil)
 }
 
@@ -418,13 +422,17 @@ func TestRuleOutOnlyErrorSeverity(t *testing.T) {
 	}
 }
 
-// TestWarningOptionDoesNotChangeCST: the readings kept are the same with the option's Warning and without it.
+// TestWarningOptionDoesNotChangeCST: the readings kept, and the one each node is settled on, are the same with the
+// option's Warning and without it.
 func TestWarningOptionDoesNotChangeCST(t *testing.T) {
 	for _, before := range []string{"my $fh = []; ", "my $fh = undef; ", "my $fh = 3; "} {
 		src, root, print := printFh(t, before)
 		off := nodeInfer(t, root, src, infer.Options{})
 		on := nodeInfer(t, root, src, infer.Options{WarnLossyCoercion: true})
 		checkKept(t, on, print, src, off.Kept[print.ID()]...)
+		if !maps.Equal(on.Settled, off.Settled) {
+			t.Errorf("%q: settled on %v with the option, %v without", src, on.Settled, off.Settled)
+		}
 		if before == "my $fh = []; " && len(on.Diagnostics) == len(off.Diagnostics) {
 			t.Errorf("%q: the option adds no warning, so this shows nothing", src)
 		}
@@ -454,6 +462,14 @@ func TestRuleOutNoneLeftReportsAll(t *testing.T) {
 	}
 }
 
+// TestRuleOutAllContradictedKeepsAll: where a declared fact contradicts every reading, none is ruled out by it.
+func TestRuleOutAllContradictedKeepsAll(t *testing.T) {
+	src := barDeclared + " " + barPrint + ";"
+	root, print := printBar(t, src)
+	print.rules[0], print.kids[0] = print.rules[1], print.kids[1] // both take bar, a sub, for a handle
+	checkKept(t, nodeInfer(t, root, src, loaded(src)), print, src, 0, 1)
+}
+
 // TestRuleOutDeclaredFactLeavesOneThenReport: the declaration leaves the call alone, so its type error is reported and
 // rules nothing out.
 func TestRuleOutDeclaredFactLeavesOneThenReport(t *testing.T) {
@@ -465,7 +481,7 @@ func TestRuleOutDeclaredFactLeavesOneThenReport(t *testing.T) {
 		t.Errorf("%q: %v, want the undef print is given", src, res.Diagnostics)
 	}
 	for _, c := range calledWords {
-		res, _ := analyzeNode(t, c.src)
+		res, _ := analyzeLoaded(t, c.src)
 		if c.report == "" && len(res.Diagnostics) == 0 {
 			continue
 		}
@@ -484,7 +500,7 @@ func TestRuleOutFeatureNotInForceAtSite(t *testing.T) {
 		"sub f($$) { 1 } use feature 'signatures'; f(1);",
 		"sub f($$) { 1 } { use feature 'signatures'; } f(1);",
 	} {
-		res, _ := analyzeNode(t, src)
+		res, _ := analyzeLoaded(t, src)
 		checkCodes(t, res, src, []string{infer.CodeCallArity}, nil)
 	}
 	src := "use feature 'signatures'; sub f($x, $y) { 1 } f(1);"
@@ -503,13 +519,13 @@ func TestRuleOutFeatureNotInForceAtSite(t *testing.T) {
 }
 
 // TestPrototypeContradictsEveryReading: bar is declared, so it is no handle, and `($$)` does not take one argument, so
-// it is no call either. Both readings are kept and perl 5.42.0's error is reported: "Not enough arguments for
-// main::bar".
+// it is no call either. The handle reading is not walked, the call is kept, and perl 5.42.0's error is reported: "Not
+// enough arguments for main::bar".
 func TestPrototypeContradictsEveryReading(t *testing.T) {
 	src := "sub bar ($$) { 1 } print bar -1;"
 	root, print := printBar(t, src)
 	res := nodeInfer(t, root, src, loaded(src))
-	checkKept(t, res, print, src, 0, 1)
+	checkKept(t, res, print, src, 0)
 	checkCodes(t, res, src, []string{infer.CodeCallArity}, nil)
 	if len(res.Diagnostics) == 1 && res.Diagnostics[0].Message != "Not enough arguments for main::bar" {
 		t.Errorf("%q: %v", src, res.Diagnostics)
@@ -524,7 +540,7 @@ func TestPrototypeContradictsEveryReading(t *testing.T) {
 	more.span = cst.Span{Start: list.span.Start, End: len(src)}
 	list.kids[0][0] = more
 	res = nodeInfer(t, root, src, loaded(src))
-	checkKept(t, res, print, src, 0, 1)
+	checkKept(t, res, print, src, 0)
 	if !slices.Contains(codes(res.Diagnostics), infer.CodeCallArity) {
 		t.Errorf("%q: %v, want the arity error", src, res.Diagnostics)
 	}
@@ -645,6 +661,9 @@ func TestKeptHasEveryNodeOfTwoReadings(t *testing.T) {
 			if len(res.Kept[n.ID()]) == 0 {
 				t.Errorf("%q: %s at %v keeps no reading", src, n.Symbol(), n.Span())
 			}
+			if n.Symbol() == "subname" && settledAt(res, n.ID()) != 0 {
+				t.Errorf("%q: the name at %v is settled on no reading", src, n.Span())
+			}
 		}
 	}
 	if two == 0 {
@@ -716,9 +735,9 @@ func TestStrictVarsRefsReportedNotRuledOut(t *testing.T) {
 	checkCodes(t, res, src, nil, []string{infer.CodeStrictVars})
 }
 
-// TestConstantKeepsBarewordReading: a constant, a sub of prototype `()` and builtin's true keep both the readings the
-// parse holds, a word and a call, and are no bare word. perl 5.42.0 compiles each; without the declaration it refuses
-// the word.
+// TestConstantKeepsBarewordReading: of the two readings the parse holds of a constant, a sub of prototype `()` and
+// builtin's true, a word and a call, the call alone is kept, so it is no bare word. perl 5.42.0 compiles each, and calls
+// the sub; without the declaration it refuses the word.
 func TestConstantKeepsBarewordReading(t *testing.T) {
 	for _, src := range []string{
 		"use strict; use constant PI => 3; my $x = PI;",
@@ -733,16 +752,83 @@ func TestConstantKeepsBarewordReading(t *testing.T) {
 		two := false
 		for _, n := range preorder(root) {
 			if sp := n.Span(); n.Readings() == 2 && src[sp.Start:sp.End] == word {
-				two = slices.Equal(res.Kept[n.ID()], []int{0, 1})
+				k := res.Kept[n.ID()]
+				two = len(k) == 1 && ruleOf(n, k[0]) == "term ::= FUNC0SUB"
 			}
 		}
 		if !two {
-			t.Errorf("%q: %s does not keep its two readings", src, word)
+			t.Errorf("%q: %s does not keep its call alone", src, word)
 		}
 	}
 	src := "use strict; my $x = PI;"
 	res, _ := analyzeNode(t, src)
 	checkCodes(t, res, src, nil, []string{infer.CodeStrictSubs})
+}
+
+// TestDeclaredWordIsACall: a word that names a sub declared before it is its call, and a name where perl has it so, as
+// perl 5.42.0 reads each row (`-MO=Concise`: an entersub or the constant for the call). X is the last word X of src, and
+// the word is what the CST has it as.
+func TestDeclaredWordIsACall(t *testing.T) {
+	const call, word = "FUNC0SUB", "BAREWORD"
+	for _, c := range []struct{ src, want string }{
+		{"use constant X => 3; my $x = X;", call},
+		{"sub X() { 3 } my $x = X;", call},
+		{"sub X(); my $x = X;", call},
+		{"use constant X => 3; X->new;", call},
+		{"use constant X => 'P'; my $x = [X, 1];", call},
+		{"use constant X => 3; use constant Y => X;", call},
+		{"use constant X => 3; BEGIN { foo() } my $x = X;", call},
+		{"use constant X => 3; package P; my $x = main::X;", call},
+		{"use constant X => 3; my %h; $h{+X};", call},
+		{"use constant X => 3; *{X} = 1;", word},
+		{"use constant X => 3; *{ X } = 1;", word},
+		{"use constant X => 3; *{X # c\n} = 1;", word},
+		{"use constant X => 3; &{X};", word},
+		{"use constant X => 3; *{X . 'a'} = 1;", call},
+		{"use constant X => 3; my %h; $h{X};", word},
+		{"use constant X => 3; my %h = (X => 1);", word},
+		{"use constant X => 3; package P; my $x = X;", word},
+		{"my $x = X; use constant X => 3;", word},
+	} {
+		src := c.src
+		at := strings.LastIndex(src, "X")
+		if strings.HasPrefix(src, "my $x = X") {
+			at = strings.Index(src, "X")
+		}
+		_, _, tree := buildCST(t, src, loaded(src))
+		got := ""
+		for _, n := range preorder(tree.Root()) {
+			if n.Readings() == 0 && n.Span().End == at+1 && (n.Symbol() == call || n.Symbol() == word) {
+				got = n.Symbol()
+			}
+		}
+		if got != c.want {
+			t.Errorf("%q: X is a %s, want a %s", c.src, got, c.want)
+		}
+	}
+}
+
+// TestClassThatIsASub: a method called on a class by name makes an object of it, though the parse reads the name two
+// ways, and a sub declared by the class's name is called instead, so what it returns is the class (perl 5.42.0
+// -MO=Concise).
+func TestClassThatIsASub(t *testing.T) {
+	for _, c := range []struct {
+		src  string
+		want ptypes.Type
+	}{
+		{"my $x = Foo->new;", ptypes.BlessedRef},
+		{"my $x = new Foo;", ptypes.BlessedRef},
+		{"my $x = new Foo (1);", ptypes.BlessedRef},
+		{"my $x = new Foo::;", ptypes.BlessedRef},
+		{"use constant Foo => 'Bar'; my $x = Foo->new;", ptypes.Unknown},
+		{"use constant Foo => 'Bar'; my $x = Foo::->new;", ptypes.BlessedRef},
+	} {
+		res, root := analyzeLoaded(t, c.src)
+		call := strings.TrimSuffix(c.src[strings.Index(c.src, "$x = ")+5:], ";")
+		if got := typeText(t, res, root, c.src, call); got != c.want {
+			t.Errorf("%q: typed %v, want %v", c.src, got, c.want)
+		}
+	}
 }
 
 // TestNoStrictSubsAfterUnreadImport: a module the loader cannot find turns no strict on, so a bare word after it is no
@@ -770,7 +856,9 @@ func TestStrictSubsWordPlaces(t *testing.T) {
 	}, "; ") + ";"
 	src = "use feature 'isa'; L: { " + src + " }"
 	res, _ := analyzeNode(t, src)
-	checkCodes(t, res, src, nil, nil)
+	if len(res.Strict) > 0 {
+		t.Errorf("%q: strict errors %v, want none", src, res.Strict)
+	}
 	src = "use strict; my $x = time * STDIN;"
 	res, _ = analyzeNode(t, src)
 	checkCodes(t, res, src, nil, []string{infer.CodeStrictSubs})

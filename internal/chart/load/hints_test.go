@@ -499,7 +499,7 @@ func TestLoaderSourceFilterIsGap(t *testing.T) {
 // import{feature->import("say")} package main; use Foo; say 1'` prints 1.
 func TestLoaderSameFileINCPackageHints(t *testing.T) {
 	src := "BEGIN{$INC{'Foo.pm'}=1}\npackage Foo;\nBEGIN{require feature}\nsub import{feature->import('say')}\npackage main;\nuse Foo;\nsay 1;\n"
-	res := LoadINC([]byte(src), known(t.TempDir()))
+	res := LoadINC([]byte(src), known(modules(t, map[string]string{"feature.pm": "package feature;\n1;\n"})))
 	// the analysed file's forest is read un-narrowed, where `feature->import` reads more than one way: a hint gap at
 	// the use rather than a hint holding both readings
 	wantHints(t, res)
@@ -511,5 +511,37 @@ func TestLoaderSameFileINCPackageHints(t *testing.T) {
 	src = "BEGIN{$INC{'Foo.pm'}=1}\npackage main;\nuse Foo;\npackage Foo;\nsub import{feature->import('say')}\n"
 	if res := LoadINC([]byte(src), known(t.TempDir())); len(res.Hints) != 0 {
 		t.Errorf("import after the use: hints %+v, want none", res.Hints)
+	}
+}
+
+// TestUnreadHintsHideNoName: the gap of an import whose .tpm declares its names is one of hints alone, and any other
+// may hide a name: a module not found, a hint call its source makes that is not read, a BEGIN block's unknown write.
+func TestUnreadHintsHideNoName(t *testing.T) {
+	dir := modules(t, map[string]string{"H.pm": "package H;\nsub import { feature->import($_[1]) }\n1;\n"})
+	for src, hints := range map[string]bool{
+		"use Test::More;\n":                  true,
+		"use NoSuchModule;\n":                false,
+		"use H 'say';\n":                     false,
+		"BEGIN { *{$ENV{N}} = sub { 1 } }\n": false,
+	} {
+		if res := Load([]byte(src), dir); len(res.Unread) == 0 || slices.ContainsFunc(res.Unread, func(u Unread) bool { return u.Hints != hints }) {
+			t.Errorf("%q: unread %+v, want gaps, each with Hints %v", src, res.Unread, hints)
+		}
+	}
+}
+
+// TestUnreadConditional: the gap of a use if perl may not run is conditional, whether its module is known or computed,
+// and that of an import perl runs is not.
+func TestUnreadConditional(t *testing.T) {
+	for src, conditional := range map[string]bool{
+		"use if $ENV{X}, NoSuchModule => 'f';\n": true,
+		"use if $ENV{X}, $ENV{M} => 'f';\n":      true,
+		"use if 1, $ENV{M} => 'f';\n":            false,
+		"use if 1, NoSuchModule => 'f';\n":       false,
+		"use NoSuchModule 'f';\n":                false,
+	} {
+		if res := Load([]byte(src)); len(res.Unread) != 1 || res.Unread[0].Conditional != conditional {
+			t.Errorf("%q: unread %+v, want one with Conditional %v", src, res.Unread, conditional)
+		}
 	}
 }

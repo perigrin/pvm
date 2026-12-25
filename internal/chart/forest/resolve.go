@@ -122,6 +122,23 @@ func scopeEnds(raw []lexer.Token, src []byte, pos []int) []int {
 	return ends
 }
 
+// ScopeEnds is, for each byte of src in pos, the byte of src where a hint set there stops applying (scopeEnds).
+func ScopeEnds(src []byte, pos []int) []int {
+	dec, back, bad := lex.Decode(src)
+	if back == nil || bad >= 0 {
+		return scopeEnds(lex.Tokenize(src), src, pos)
+	}
+	in := make([]int, len(pos))
+	for i, p := range pos {
+		in[i] = lex.Forward(back, p)
+	}
+	ends := scopeEnds(lex.Tokenize(dec), dec, in)
+	for i, e := range ends {
+		ends[i] = int(back[e])
+	}
+	return ends
+}
+
 // operatorEnds are scopeEnds of ops' Pos.
 func operatorEnds(raw []lexer.Token, src []byte, ops []LibraryOperator) []int {
 	pos := make([]int, len(ops))
@@ -137,7 +154,7 @@ type scopeGrammar struct {
 	ok bool
 	// the readings scope decides
 	noamp, func0sub, uniopsub, lstopsub, methcall0, methcall, bareword int
-	lstop, fn, prototype, privateref, attrlist                         int
+	lstop, fn, prototype, privateref, attrlist, my                     int
 	subStmt, sigStmt, pkgStmt, pkgBlock, classStmt, classBlock         int
 	comma, uniop, loopex, require                                      int
 	// decided is the readings above, term the terminals that begin a term, keyword the readings a feature keyword's
@@ -153,14 +170,14 @@ func buildScopeGrammar(tab *grammar.Tables) *scopeGrammar {
 	}
 	g := &scopeGrammar{noamp: id("NOAMP"), func0sub: id("FUNC0SUB"), uniopsub: id("UNIOPSUB"), lstopsub: id("LSTOPSUB"),
 		methcall0: id("METHCALL0"), methcall: id("METHCALL"), bareword: id("BAREWORD"), lstop: id("LSTOP"), fn: id("FUNC"),
-		prototype: id("PROTOTYPE"), privateref: id("PRIVATEREF"), attrlist: id("ATTRLIST"), subStmt: id("bare_statement_sub_traditional"),
+		prototype: id("PROTOTYPE"), privateref: id("PRIVATEREF"), attrlist: id("ATTRLIST"), my: id("KW_MY"), subStmt: id("bare_statement_sub_traditional"),
 		sigStmt: id("bare_statement_sub_signature"), pkgStmt: id("bare_statement_package_declaration"),
 		pkgBlock: id("bare_statement_package_definition"), classStmt: id("bare_statement_class_declaration"),
 		classBlock: id("bare_statement_class_definition"),
 		comma:      id("PERLY_COMMA"), uniop: id("UNIOP"), loopex: id("LOOPEX"), require: id("KW_REQUIRE")}
 	t, subs := id("term"), []int{id("KW_SUB_named"), id("KW_SUB_anon"), id("KW_SUB_named_sig"), id("KW_SUB_anon_sig")}
 	g.ok = !slices.Contains(append([]int{g.noamp, g.func0sub, g.uniopsub, g.lstopsub, g.methcall0, g.methcall, g.bareword,
-		g.lstop, g.fn, g.prototype, g.privateref, g.attrlist, g.subStmt, g.sigStmt, g.pkgStmt, g.pkgBlock, g.classStmt, g.classBlock,
+		g.lstop, g.fn, g.prototype, g.privateref, g.attrlist, g.my, g.subStmt, g.sigStmt, g.pkgStmt, g.pkgBlock, g.classStmt, g.classBlock,
 		g.comma, g.uniop, g.loopex, g.require, t}, subs...), -1)
 	if g.ok {
 		n := len(tab.Symbols)
@@ -201,6 +218,12 @@ var featureOf = map[string]lex.Feature{"try": lex.FeatureTry, "catch": lex.Featu
 	"break": lex.FeatureSwitch, "state": lex.FeatureState, "__SUB__": lex.FeatureCurrentSub, "field": lex.FeatureClass,
 	"method": lex.FeatureClass, "class": lex.FeatureClass, "ADJUST": lex.FeatureClass, "__CLASS__": lex.FeatureClass,
 	"any": lex.FeatureKeywordAny, "all": lex.FeatureKeywordAll, "fc": lex.FeatureFc, "evalbytes": lex.FeatureEvalbytes}
+
+// FeatureGated is whether word is a keyword only where a feature is on.
+func FeatureGated(word string) bool {
+	_, ok := featureOf[word]
+	return ok
+}
 
 // shortcut: the indirect feature is not read, so a word before a variable stays a method where a bundle turns it off
 // (`use v5.36; no feature "state"; state $x = 1;`, refused by perl); upgrade when lex.Features carries indirect.
@@ -253,6 +276,9 @@ type resolver struct {
 	gaps map[Gap]bool
 	// global is what globals gives, nil until it is asked
 	global map[string]int
+	// absent is the words that word finds undeclared, and wants the refusal's Wants, which prune gives
+	absent map[int]bool
+	wants  []Want
 }
 
 // resolve drops from f each reading toke.c would not give a scope-decided
@@ -262,13 +288,20 @@ type resolver struct {
 // derivation. It returns the byte of the first dropped reading on the way to
 // the root where f has no derivation left, else -1.
 func resolve(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope) int {
+	at, _ := resolveWants(tab, f, s, src, scope)
+	return at
+}
+
+// resolveWants is resolve, with the refusal's Wants.
+func resolveWants(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope) (int, []Want) {
 	r := newResolver(tab, f, s, src, scope)
 	if r == nil {
-		return -1
+		return -1, nil
 	}
 	for k, t := range s.Tokens {
 		set := tab.TerminalSets[t.TerminalSet]
 		r.attrArg(k, set)
+		r.typedMy(k, set)
 		r.subName(k, set)
 		if !r.named[k] && !r.s.Raw[t.Index].AttrName && !r.feature(k, set) && slices.Contains(set, r.g.noamp) {
 			r.word(k)
@@ -280,9 +313,9 @@ func resolve(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Sc
 	}
 	slices.SortFunc(f.Gaps, func(a, b Gap) int { return cmp.Or(a.Pos-b.Pos, strings.Compare(a.Name, b.Name)) })
 	if len(r.dead) == 0 {
-		return -1
+		return -1, nil
 	}
-	return r.prune(f)
+	return r.prune(f), r.wants
 }
 
 // newResolver is f's resolver, its braces matched and its declarations read; nil for a grammar resolve leaves alone.
@@ -293,7 +326,7 @@ func newResolver(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scop
 	}
 	r := &resolver{tab: tab, g: g, s: s, src: src, scope: scope, n: len(s.Tokens), subs: map[string][]sub{},
 		lexical: map[string][]sub{}, own: map[string]bool{}, packages: map[string]int{}, classes: map[string]int{},
-		dead: map[[2]int]bool{}, named: make([]bool, len(s.Tokens)+1), gaps: map[Gap]bool{}}
+		dead: map[[2]int]bool{}, named: make([]bool, len(s.Tokens)+1), gaps: map[Gap]bool{}, absent: map[int]bool{}}
 	pos := make([]int, len(scope.Imports))
 	for i, im := range scope.Imports {
 		pos[i] = im.Pos
@@ -636,6 +669,25 @@ func (r *resolver) subName(k int, set []int) {
 	r.dead[[2]int{k, drop}] = true
 }
 
+// typedMy drops token k's reading as a my, our or state whose class name the token map has dropped (lex.Map) where a
+// dereference follows it, alone or in its list: perl 5.42.0 refuses `my N::Sig %$s` ("Can't declare hash dereference").
+// shortcut: with no class, `my %$s`, which perl refuses the same way, is accepted; drop the class test to refuse it too.
+func (r *resolver) typedMy(k int, set []int) {
+	raw := r.s.Raw
+	if !slices.Contains(set, r.g.my) || k+1 >= r.n ||
+		!slices.ContainsFunc(raw[r.s.Tokens[k].Index+1:r.s.Tokens[k+1].Index], func(t lexer.Token) bool { return t.Kind == lexer.Word }) {
+		return
+	}
+	for j := k + 1; j < r.n && !r.is(j, ")"); j++ {
+		if raw[r.s.Tokens[j].Index].Kind == lexer.DerefSigil && (j == k+1 || r.is(j-1, "(") || r.is(j-1, ",")) {
+			r.dead[[2]int{k, r.g.my}] = true
+		}
+		if j == k+1 && !r.is(j, "(") {
+			return
+		}
+	}
+}
+
 // attrArg drops token k's reading as an attribute's argument where a gap parts it from the attribute's name: toke.c
 // reads an argument only where ( follows the name directly (yyl_colon's scan_str), so `sub f :lvalue ($x)` and
 // `sub f :prototype ($)` have none, which the token table, reading no gaps, cannot tell. The argument is the ATTRLIST
@@ -644,6 +696,9 @@ func (r *resolver) attrArg(k int, set []int) {
 	arg, name, x := k-1, k-2, r.g.attrlist
 	if r.s.Raw[r.s.Tokens[k].Index].Kind == lexer.Prototype {
 		arg, name, x = k, k-1, r.g.prototype
+		if name >= 0 && !r.s.Raw[r.s.Tokens[name].Index].AttrName {
+			return // a sub's own, `$x ? sub () {1} : sub () {0}`, though its : could begin an attribute
+		}
 	} else if !r.is(k-1, "(") {
 		return
 	}
@@ -679,6 +734,7 @@ const (
 func (r *resolver) word(k int) {
 	g := r.g
 	d, st := r.lookup(r.text(k), k)
+	r.absent[k] = st == undeclared
 	if st == unknown {
 		if r.fileSlot(k) && !r.isWord(k+1) {
 			// toke.c reads a filehandle slot's word before a non-word as a bareword or, were it a sub, a call: never a method
@@ -1034,7 +1090,7 @@ func StatementEnd(tab *grammar.Tables, src []byte, at int) int {
 
 // prune unlinks every alternative a dropped reading leaves without a
 // derivation. It returns -1 where the root keeps one, else the byte of the
-// first dropped reading reached from the root through nodes left without one.
+// first dropped reading reached from the root through nodes left without one, and sets r.wants from those reached so.
 func (r *resolver) prune(f *Forest) int {
 	const (
 		onPath = 1 + iota
@@ -1092,7 +1148,13 @@ func (r *resolver) prune(f *Forest) int {
 		}
 		seen[n] = true
 		if nd := f.Nodes[n]; nd.Alt == 0 {
-			at = min(at, int(nd.From))
+			k, x := int(nd.From), int(nd.Sym)
+			at = min(at, k)
+			if r.g != nil { // libraryOperators' prune reads no words
+				if r.g.keyword[x] || x == r.g.noamp && r.absent[k] {
+					r.wants = append(r.wants, Want{r.byte(k), r.text(k), r.pkg[k]})
+				}
+			}
 			return
 		}
 		for x := f.Nodes[n].Alt; x != 0; x = f.Alts[x].Next {
@@ -1101,6 +1163,7 @@ func (r *resolver) prune(f *Forest) int {
 		}
 	}
 	walk(f.Root)
+	slices.SortFunc(r.wants, func(a, b Want) int { return a.Byte - b.Byte })
 	if at == r.n {
 		return len(r.src)
 	}

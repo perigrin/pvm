@@ -24,8 +24,8 @@ node reads as nothing, so the walk learns a construct from the parse and never
 from the bytes around it (`TestNodeInferTextReadsOneToken`).
 
 It returns a `NodeAnalysis`, keyed by each node's `cst.ID`: each node's type,
-each reading's type and the readings kept where a node has several, the
-parentheses fact, the diagnostics, the strict errors and the symbol table.
+each reading's type, the readings kept and the one settled on where a node has
+several, the parentheses fact, the diagnostics, the strict errors and the symbol table.
 
 ## Rules
 
@@ -39,9 +39,12 @@ one of the two (`TestNodeInferCoversEveryGrammarRule`).
 
 - `node.go`: the walk, the frames readings and branches run in, and the
   helpers that read a node's bytes, its variable and its list items.
-- `node_expr.go`: literals, variables, elements, operators, assignment,
+- `node_elem.go`: elements, slices, what fills an aggregate, a map block, captures.
+- `node_expr.go`: literals, variables, operators, assignment,
   declarations, builtins, and what a condition proves.
 - `node_readings.go`: ruling readings out, and the strict pragma's errors.
+- `node_agree.go`: whether the readings left agree, the warning where they do
+  not, the bound on nested readings, and the CST.
 - `node_flow.go`: blocks, `if` and `unless`, loops and statement modifiers.
 - `node_calls.go`: calls of subs and methods, subs and their signatures,
   packages, classes and `use`.
@@ -76,8 +79,23 @@ leaves:
      `sort`'s slot the word names the sub that compares.
      `testdata/handle_oracle.txt` records what perl 5.42.0 reads after every
      builtin (`TestHandleGridKeepsPerlsReading`). The object of `new Foo (1)`
-     is a call where `Foo` is a sub, an object where it is a module the loader
-     read, and else unknown (`TestObjectSlotReads`);
+     is a call where `Foo` is a sub (`TestObjectSlotReads`). Else it is an
+     object where `new` is no sub, or where something before it names a package
+     or a handle `Foo`: a statement, a variable or a sub in the package, one in
+     a string that interpolates, or a module a `use` loads. A string that only
+     holds `Foo::x`, and `$Bar::Foo::x`, name none, and then it is `new(Foo(1))`
+     (`TestNewReadsByPackage`). perl starts with some packages, `IO::File` one
+     (`TestStartPackages`). It is unknown after something unread too, and where
+     a loaded module may have the package (`TestLoadedModuleMayHavePackage`);
+   - the reading takes a word for a bare word where a sub of its name is
+     declared before it, a constant or an import or `sub X();` too: perl calls
+     it, `X->new` included. Where the parse keeps both readings perl has the
+     bare word only as the name in `*{X}` and `&{X}`; before `=>`, alone in a
+     hash subscript, ending in `::`, or as a label, the parse has no call. The
+     list of a `use` is read this way too, though nothing is reported of it
+     (`TestDeclaredWordIsACall`), and of what it does only the subs it declares
+     are kept: no variable's type, package or strict
+     (`TestUseListLeavesNoState`);
    - a call has more or fewer arguments than the declared prototype takes.
 
    A sub is declared from the end of its body, or from a `sub f($$);` before
@@ -104,40 +122,198 @@ leaves:
 `NodeAnalysis.Kept` is the readings left, at every node with several
 (`TestKeptHasEveryNodeOfTwoReadings`). One left is the node's reading, and its
 own type errors are reported (`TestRuleOutDeclaredFactLeavesOneThenReport`).
-Several left tie, and each one's errors are reported: the node's type, and what
-they leave a variable, are the join of theirs, since exactly one of them is
+Several left tie, and each one's errors are reported where every one has an
+error. Where one has none, perl may take it, so no error is certain and none is
+reported (`TestUnreadDeclarationLeavesBoth`). The node's type, and what they
+leave a variable, are the join of theirs, since exactly one of them is
 perl's. All tie where the second step would rule every one out
-(`TestRuleOutNoneLeftReportsAll`). They tie too where every one contradicts a
-declared fact, and the second step is not taken, so a prototype no reading fits
-is always reported as perl's error, `Too many arguments for main::f` or `Not
-enough arguments for main::f`, with the code `call_arity`
-(`TestPrototypeContradictsEveryReading`).
+(`TestRuleOutNoneLeftReportsAll`). A reading that takes a word in a handle slot
+otherwise than perl does is ruled out before any is walked, unless every one
+does (`TestRuleOutAllContradictedKeepsAll`). Of the rest, all tie where every
+one contradicts a declared fact, and the second step is not taken, so a
+prototype no reading fits is reported as perl's error, `Too many
+arguments for main::f` or `Not enough arguments for main::f`, with the code
+`call_arity` (`TestPrototypeContradictsEveryReading`).
 
-Known limits. The first can keep the wrong reading; the rest report nothing or name the sub's package wrongly:
+## Readings that tie
 
-- `use constant $n => 1` leaves no gap, since the loader records none for a
-  name it cannot read, so `print bar (1)` after it keeps the handle alone where
-  `$n` is `bar`;
-- a prototype before an import whose hints the loader does not read (`use
-  Test::More`) is not checked, since the loader does not tell it from one whose
-  names it does not read;
+Several readings left are compared on all the analysis records by each: the
+node's type and the types of the nodes under it both hold, their errors, what
+they leave each variable, what they give the returns of the sub around them, and
+what they declare, a variable or a sub with its prototype
+(`TestG8DisagreeOnSymbolTableEffect`). A field `Symbol` or `walkState` gains is
+compared without being named (`TestReadingsComparedOnEveryField`). A prototype,
+or a sub, that only some of the readings left have is one perl may not have, so
+it rules on nothing after the node, and what a variable that only some declare
+holds is not known. What one reading declares is not there for another, and what
+a ruled-out one declares is not declared (`TestReadingsWalkedApart`). Strict
+errors are left out, and so are warnings, so that no option changes the CST.
+There are three outcomes:
+
+- **They agree.** The node is settled, always on the same reading for the same
+  source, and nothing is reported (`TestG8SurvivorsAgreeNoDiagnostic`). It is
+  settled on the one that needs nothing from an import the loader did not read:
+  the handle in `print STDERR (1)`. A word the import's list names is taken as
+  the sub it brings: `use Dyn qw(bar); print bar (1)` has the call, also from an
+  `import` in a `BEGIN` block, but not after `!bar`, nor for a name a tag or a
+  pattern may bring (`TestSettledAsIfUnreadBringsNothing`). Where perl may not
+  run that import, `use if $x, 'Dyn', 'bar'` or one under an `if` in a `BEGIN`
+  block, the node stays unsettled, and nothing is reported
+  (`TestImportPerlMayNotRunIsUnsettled`).
+  That import may do otherwise, so this rules no reading out. Where that leaves
+  several, or none, the first is taken. A node under two of the readings has
+  the choice made in the one settled on (`TestSettledChoicesGoTogether`), and
+  an ambiguity under another is not reported (`TestG8OnlyOfWhatIsSettled`).
+- **They differ only where one has no type, or none has one.** A type the walk
+  does not know is no evidence either way. The node is typed as the join and
+  stays unsettled, and nothing is reported
+  (`TestG8UnknownIsSilentAndUnsettled`, `TestG8BothUnknownIsUnsettled`). A name,
+  as the `Foo` of `new Foo`, has no type to know, and settles. A type unknown
+  under the node counts at the node it is unknown at, not again around it.
+- **They disagree.** The node is typed as the join, stays unsettled, and gets a
+  warning with the code `ambiguous`, which is G8. It says what they disagree
+  on. Where one module's `.tpm` would decide the site, the hint names it: a
+  module with no `.tpm`, used with a literal list in the site's package, whose
+  import is all that is unread there
+  (`TestG8NamesDecidingDeclaration`). There is one for each stretch of source,
+  however many nodes span it and however many readings around it reach it
+  (`TestG8NestedSitesOneDiagnosticEach`).
+
+A node inside a reading of another is walked once for each combination of the
+readings around it, so nesting multiplies. The walk bounds the product at
+`maxCombinations`, 64. A node past it is not walked: it is typed `Any`, the
+variables it names are widened to their sigils' types, the subs declared in it
+are declared after it (`TestG8SubDeclaredInCutNode`) and return what is not
+known (`TestG8CutForgetsWhatItMayChange`), and it is unsettled and gets the same
+warning, never a silent pick (`TestG8BranchingBoundCut`,
+`TestG8BoundCutIsUnsettled`).
+
+`NodeAnalysis.CST` builds the `cst.CST` from these choices: the reading settled
+on at each node of several, and an unsettled node, opaque to a walk, where
+there is none (`TestInferBuildsCST`).
+
+Known limits. They can give a G8 where perl has one reading, keep the wrong
+reading, report nothing or name the sub's package wrongly:
+
+- `new Foo (1)` with a sub `new` keeps both readings after a module other than a
+  pragma is loaded, unless something before it names `Foo` or a module loaded
+  before it defines a sub there (`TestLoadedAfterTheWord`): the loader does not
+  list each package a module names, and a file need not have the package it is
+  named for (`TestLoadedFileNeedNotHavePackage`). It gets a G8 where they
+  differ, though perl has one reading. `new Foo::Bar (1)` does so after a pragma
+  too, since the loader lists no gap in what a loaded module defines, which may
+  be a sub `Foo::Bar`;
+- `no strict X;` after `sub X();` gets a G8: the chart also reads the `X` as a
+  version, and then strict goes off whole, where the call may give any list.
+  perl reads only the call;
+- in `new Foo (1)` with a sub `new`, the package `Foo` is not found where only a
+  here-document's body, the code of an `s///e`, or a module the file loads, in
+  another package's code, names it; and `sort Foo::x 1, 2` is taken to name it;
+- a prototype in parentheses after anything unread, the hints of `use Test::More`
+  too, is not checked, since that may have turned signatures on, and
+  `sub f ($) {1} f(1, 2)` then compiles
+  (`TestParenthesizedPrototypeMayBeSignature`); nor is that of a module's sub or
+  a required file's after anything unread there, or of another name for such a
+  sub (`TestModulePrototypeMayBeSignature`);
 - `sub f($$); use subs 'f'; f(1)`;
+- a `my sub` in a node past the bound is not declared after it, and a sub under
+  a node with a `package` statement in it, past the bound too, has no known
+  prototype;
+- a sub removed at compile time, `sub X() {3} BEGIN { undef *X } X`, is still
+  read as a call, where perl has a bare word: the loader says that it did not
+  read the block, not that the block removes a sub;
 - the package in the message is the exporting module's, where perl gives
-  `main::O_RDONLY` for a constant and `builtin::blessed` for an alias. After
+  `main::O_RDONLY` for a constant, `builtin::blessed` for an alias, and the
+  module a sub comes from where another exports it again. After
   `BEGIN { *main::f = \&g }` it is `main::f`, where perl gives `main::g`; a
   `sub blessed` after `use builtin 'blessed'` is `main::blessed`, where perl
-  gives `blessed`; and `sub main::A::f` is `A::f`, where perl gives
-  `main::A::f`.
+  gives `blessed`; `sub main::A::f` is `A::f`, where perl gives
+  `main::A::f`; and a `sub f` after `package main::;` is `::f`, where perl
+  gives `main::::f`;
+- some of perl 5.42.0's arity errors are missed: a call after `f(1,2);
+  sub f($$); sub f;`, a call of a builtin after an import into `CORE::GLOBAL`,
+  whose sub's prototype is not looked up, and a builtin's count where an argument
+  may be a list (below, "Refusal codes").
 
-Weighing the readings costs about 2 to 4 times what walking them all without it
-did on nested ambiguity: at depth 16, `print bar (` takes 0.83 s where it took
-0.38 s, and `new Foo (` 1.12 s where it took 0.28 s.
+Nesting costs little: a hundred `print bar (`, or a hundred `new Foo (`, take
+about 0.03 s, since a reading perl does not take is not walked and the rest are
+bounded as above.
 
 What a ruled-out reading reports is dropped, and so is what it finds of the
 nodes under it. A subtree two readings share is walked under each, each time
 afresh: what is found of it is what the readings kept find, whichever is walked
 first (`TestKeptFactsWhicheverReadingIsFirst`), and what it reports is reported
 once (`TestNodeInferSharedSubtreeDiagnosedOnce`).
+
+## Refusal codes
+
+A call or an operand perl 5.42.0 refuses at compile time, and the chart accepts,
+is an `Error` diagnostic here, whose code is the code the refusal has in
+`internal/parse` (`TestRefusalCodesAsInferDiagnostics`). A reading perl refuses
+contradicts a declared fact, so another reading perl compiles is kept in its
+place.
+
+- `call_arity`: a sub's call with a count of arguments its prototype does not
+  take (above), and a builtin's with one no candidate of `CORE.tpm` takes, or
+  its prototype where that is all `CORE.tpm` says: `each()`, `localtime(1, 2)`,
+  `select(1, 2)`. perl 5.42.0 compiles some builtins with more arguments than
+  they use, `close($x, $x)`, and `not()` and `do()` with none.
+  `testdata/builtin_arity.txt` records perl's verdict on every builtin with none
+  to six (`TestBuiltinArityIsPerls`). An argument of a builtin counts as one
+  only where it certainly is one: a variable, or a form that gives one value.
+  perl takes a list as its items for some, `rename qw(a b)`, and as one for
+  others, so a call with any other argument, `rename(f())`, is not judged. Where
+  the readings of the arguments count differently, `f(new Foo (1), 2)`, only a
+  count none of them has right is an error
+  (`TestCallArityOnlyWhenEveryReadingContradicts`).
+- `ref_scalar_slot`: an operand that is no scalar lvalue where perl takes a
+  reference to one, which is an argument in a `\$` slot of a prototype, and the
+  operand of `++`, `--` and of an assignment operator whose first parameter
+  `CORE.tpm` declares `\$`: `sref(1)`, `++1`, `@a += 1`. Only these are: a
+  literal, a whole array or hash, `!$x`, and a call of a sub this file declares
+  before it without `:lvalue` (`notScalarLvalue`). perl 5.42.0 also refuses the
+  following, which the walk misses (`TestRefScalarSlotMissed`): a list in
+  parentheses, `(1)++`, `(@a) x= 3`; a command and a `<STDIN>`; the value of
+  another operator, `($x++)++`, of a reference, `sref(\$x)`, or of a block,
+  `sref(do { $x })`; `__LINE__++`; a glob, `*x .= 1`; a slice of keys and
+  values, `%a[0]++`; and a constant or an imported sub, since the loader does
+  not say whether that is `:lvalue`. One error is false: perl compiles `@a ^^=
+  1` and dies when it runs, but `CORE.tpm` declares the left of `^^=` `\$`
+  (issue 01a2aaeb-0cb5).
+
+Only what is certain is an error. A call that some import overrides, `use subs
+'each'`, is that sub's call; and one after an import or a `BEGIN` block that may
+bring a name the loader did not read is held, since that may have overridden the
+builtin: nothing is reported and no reading is ruled out. The same holds after
+any import into `CORE::GLOBAL`, and where the file declares a sub by the
+builtin's name before the call: perl calls it in place of `lock`, and of no
+other builtin, which `CORE.tpm` does not say. An import `use builtin` makes is
+lexical and ends with its block (`ended`). `use Test::More`, whose names are
+read and whose hints are not, overrides nothing; only a word that is a keyword
+under a feature, as `fc` is, is held after it, and the chart says which those
+are (`load.FeatureGated`). `CORE::each()` is always the builtin
+(`TestBuiltinArityOverridden`).
+
+What is written in parentheses after a sub's name is a prototype only where
+signatures are certainly off. After anything unread that may have turned them
+on, the hints of `use Test::More` too, it says nothing of the sub's arguments;
+`:prototype($$)` always does (`TestParenthesizedPrototypeMayBeSignature`).
+
+`testdata/compiled_calls.txt` has a call that perl 5.42.0 compiles for each way
+to write the arguments and each count a builtin or a prototype takes, and none
+has an error (`TestNoRefusalOfCompiledCalls`).
+
+`testdata/refusal_codes.txt` records what perl 5.42.0 says of 204 sources, both
+those it refuses and near ones it compiles, which raise no error
+(`TestRefusalCodesNotOnValidInput`). A call the signatures of a declaration file
+refuse is another matter: perl compiles `floor(1, 2)`, which dies when it runs,
+and its code is `arity-mismatch`.
+
+That count is of values, so an argument that may be other than one makes it a
+least count: `floor(@a)`, `floor(<STDIN>)`. A form is one value only where it
+certainly is (`flattens`). `&is(...)` passes its prototype by, and a bare `&is`
+passes on the caller's `@_`, or calls nothing in `\&is` and `defined &is`, so it
+is not counted (`TestAmpersandNameArity`).
 
 ## Strict errors
 
@@ -181,7 +357,94 @@ Builtins and operators are typed from `CORE.tpm` as `tpm.CORE` reads it: a
 builtin's candidates by its name, an operator's by its spelling and fixity,
 and whether an operator yields an operand (`||`, `and`) by the class
 `CORE.tpm` puts it in. No file of the walk keeps a table of builtins or
-operators beside it (`TestNodeInferCoreTablesFromTpm`).
+operators beside it (`TestNodeInferCoreTablesFromTpm`). The builtins perl
+compiles with extra arguments are those `CORE.tpm` marks `:extra_args`, and
+those whose prototype is one handle or one reference (`takesExtra`).
+An operand may be an empty list, so `not()`, whose `not` `CORE.tpm` also
+declares a prefix operator, and `do()` have one (`TestEmptyListIsAnOperand`).
+Two conditions still list builtins by name, and
+`TestNodeInferCoreTablesFromTpm` allows no other: `eval` and `sort`, whose
+block a `return` leaves; and `pop` and `shift`, which give one element. What
+the elements of a builtin's list are is `CORE.tpm`'s `:elements(...)`, and its
+signatures say the rest: `map`, `grep` and `sort` take a block in their first
+slot (`blockFirst`), and `push`, `unshift` and `splice` take an array by
+reference and a list, which goes into it (`fills`).
+
+What a true call of a sub proves of its argument, `blessed $x`, is its
+module's `.tpm`'s `:guard(...)`, and counts only where the call resolves to
+that sub (`callee`); the same test refuses a table of any module's subs.
+
+## Where paths part and meet
+
+A condition narrows what it tests where it holds, and what follows a branch that
+always leaves (`node_guard.go`, `node_flow.go`). Five rules bound that, each held
+to perl in `TestNodeInferFlowIsPerls`:
+
+- A write under a test of the variable itself, `$x = 5 unless defined $x`,
+  joins what the variable was where the write did not run, not what it was
+  before.
+- A loop may run no times. An undef its body replaces is only possible past it,
+  so it is silent unless `WarnPossibleUndef` is set, and so is an undef only a
+  `catch` gives. A body that cannot reach the write, `while (defined $x) { $x = 5 }`
+  of an undef `$x`, replaces nothing.
+- A die an `eval` or a `try` catches proves nothing past it, except where the
+  `eval` is itself tested and is true.
+- A condition that writes a variable after testing it proves nothing of it, and
+  a sub that may write its parameter is no guard: one that writes it, takes a
+  reference to it, or passes `@_` on. A call given the parameter has a copy.
+- `defined prototype($n)` proves the same call defined where the condition holds,
+  as long as nothing there writes `$n`. Another builtin may give something else
+  the second time, as `pos` and `glob` do.
+- `no warnings` is read as `warnings.pm` reads it. A list that is not literal
+  turns both categories off, since which it names is not known.
+
+## Elements and captures
+
+The symbol table holds the type of an aggregate's elements, a constant hash
+key's own where one is written, and those of the anonymous array or hash a
+scalar was given (`node_elem.go`, `TestElementTypeOfListBuiltins`). What fills an array gives
+it elements, not its count: `my @k = keys %h` holds strings. A subscript, a
+slice, a `foreach` and a parenthesized declaration read them. An assignment
+replaces them, and a write to an element, `push`, `unshift`, `splice` and a
+`foreach` whose body writes its variable add to them. An element of no known
+type is a `Scalar`, and so is one whose list has an item of no known type.
+
+An element's `undef` is not relied on, since what fills `{ name => undef }` is
+mostly a sub handed the reference (`TestElementsReported`). What an aggregate
+holds is not known once code out of sight may write it: after a reference is
+taken to it or to an element, a call of a sub that no `.tpm` declares is given
+it, a loop, `map` or `grep` writes it through its variable, or a sub writes it
+by name (`TestNodeInferEscapedElements`). A copy of a reference is not followed:
+after `my $r = [1]; my $q = $r; $q->[0] = []`, `$r->[0]` is still an `Int`.
+
+A builtin may write an argument, `open($h{fh}, ...)`, `read(F, $b, 3)`,
+`delete $h{fh}`, as `CORE.tpm`'s `:writes(...)` says. That slot may hold `undef`
+before the call, and a hash key no type is known for is taken as empty; after
+it is a `Scalar` (`TestWrittenSlots`). A key known to hold `0`, `''` or a
+reference is reported, since `open` takes a string for a handle's name, which
+strict refs refuse. Which element of an array holds one, or which key a variable
+names, is not known, so nothing is reported there, though perl may die. After a
+`delete` the slot is unknown, not empty: `delete $h{a}; close $h{a}` is not
+reported.
+
+Four kinds of true report the old walk gives are not given here, by the
+orchestrator's call of 2026-12-25, not a ruling of perigrin's:
+
+- a write to an element of an array or under a key a variable names, as above:
+  `my @h = (5); open($h[0], '<', $f)`;
+- an `undef` a list assignment gives, `($x) = (undef)`;
+- a string where a handle is read, `my $h = "nope"; seek $h, 0, 0`, since no
+  type says whether a handle of that name is open. A slot the builtin puts a
+  handle in is still reported, `opendir` and `pipe`, as perl dies there under
+  strict refs. `my $h = "3"; close $h` is a string too, though perl warns;
+- contents forgotten once a reference is taken or a sub gets the container,
+  `my @a = (5); f(@a); close $a[0]`, also where nothing writes them.
+
+`$1` and the like are the groups of the last match or substitution before them
+in the same block or one around it: a `Str`, and an `Int` where the group can
+match digits alone. They are a `Str` where the pattern is not a literal, or has
+a variable, a comment or a named group, which may change the count; and where
+the readings around them leave different matches.
 
 ## Calls, subs and packages
 

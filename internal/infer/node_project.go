@@ -51,7 +51,7 @@ func NewNodeProjectIndex(inc load.INC) *NodeProjectIndex {
 // AnalyzeFile loads the file at path through the chart's loader on the index's @INC, parses it under the scope the
 // loader gives, and analyses it with AnalyzeNode over this index. A file is analysed once; asked again, or while its
 // analysis is under way, it is the analysis made, which a call back into it reads before its subs are known. A file
-// the loader refuses with perl's compile error, or the chart refuses, is an error.
+// the chart refuses is an error; perl's compile errors at its imports are the analysis's Loaded.Errors.
 func (idx *NodeProjectIndex) AnalyzeFile(path string) (*NodeFileAnalysis, error) {
 	if a, ok := idx.files[path]; ok {
 		return a, nil
@@ -63,12 +63,19 @@ func (idx *NodeProjectIndex) AnalyzeFile(path string) (*NodeFileAnalysis, error)
 		return nil, err
 	}
 	loaded := load.LoadINC(src, idx.inc)
-	if loaded.Error != nil {
-		return nil, fmt.Errorf("%s: %s", path, loaded.Error.Message)
-	}
 	s, ref, err := cst.Parse(src, loaded.Scope())
 	if err != nil {
 		return nil, err
+	}
+	if s == nil {
+		// what an import not read may have brought is in the scope once the loader's own parse has accepted the file
+		if ok, err := loaded.Accepts(src); err != nil {
+			return nil, err
+		} else if ok {
+			if s, ref, err = cst.Parse(src, loaded.Scope()); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if s == nil {
 		return nil, fmt.Errorf("%s: the chart refuses it at byte %d: %s", path, ref.Byte, ref.Reason)
@@ -139,7 +146,26 @@ type callee struct {
 	sigs  []types.Signature
 	proto string
 	ret   types.Type
+	// possible is whether the Undef in ret is only possible, as subReturns says.
+	possible bool
+	// module is the module the sub comes from, "" for one of the file's own or one nothing finds.
+	module string
 }
+
+// guard is what module's .tpm says a true return of its sub name proves of the argument, `:guard(...)`.
+func (idx *NodeProjectIndex) guard(module, name string) (types.GuardPattern, bool) {
+	if idx == nil || module == "" {
+		return types.GuardPattern{}, false
+	}
+	if m := idx.module(module); m.facts != nil {
+		kind, ok := guardKinds[m.facts.Guards[name]]
+		return types.GuardPattern{Kind: kind}, ok
+	}
+	return types.GuardPattern{}, false
+}
+
+// guardKinds is each kind `:guard(...)` names.
+var guardKinds = map[string]types.GuardKind{"object": types.GuardIsa, "ref": types.GuardRef, "bool": types.GuardBool}
 
 // sub is the sub sub, by its qualified name, as module declares it: from its .tpm's signatures where it has one,
 // else from its analysis. false where neither types it.
@@ -162,5 +188,5 @@ func (idx *NodeProjectIndex) sub(module, sub string) (callee, bool) {
 	if !ok || sym.Kind != SymSubroutine || sym.ReturnType == types.Unknown {
 		return callee{}, false
 	}
-	return callee{ret: sym.ReturnType}, true
+	return callee{ret: sym.ReturnType, possible: true}, true // which of its returns a call takes, its arguments say
 }
