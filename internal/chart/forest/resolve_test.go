@@ -99,6 +99,11 @@ func TestResolveScopeDecidedWords(t *testing.T) {
 		{"sub x {} print FH x 3;", true},   // x is then a call
 		{"print x x 3;", false},            // the first x is the handle, the second a call
 		{"sub x {} x {1};", true},          // a call, its { an anonymous hash
+		{"use x;", true},                   // a module named x, and an import list that starts with x
+		{"no x;", true},
+		{"use x x;", true},
+		{"use Foo x x 3;", true},
+		{"use Foo x 3;", false},
 		// intuit_method: an undeclared word before a word that is no keyword and no declared sub is a method, its
 		// class forced, and PL_expect XTERM after the class.
 		{"new Foo x 3;", false},

@@ -677,3 +677,52 @@ sub foo ($) {1} $z = &foo ~x 3;	MULOP	sub foo ($) { 1; } ($z = (&foo x 3));
 sub foo ($) {1} $z = &foo ~x & 3;	MULOP	sub foo ($) { 1; } ($z = (&foo x &3));
 sub x {} ~x {1};	NOAMP	sub x { } x({1});
 sub x {} ~x {a => 1};	NOAMP	sub x { } x({'a', 1});
+use lib ~x;	BAREWORD	use lib ('x');
+use lib ~x, 2;	BAREWORD	use lib ('x', 2);
+use lib ~x => 1;	BAREWORD	use lib ('x', 1);
+use lib ~x x 3;	BAREWORD	use lib ('xxx');
+use lib x ~x 3;	MULOP	use lib ('xxx');
+use lib ~x . 1;	BAREWORD	use lib ('x1');
+use lib ~x+1;	BAREWORD	use lib (('x' + 1));
+use lib ~x / 2;	BAREWORD	use lib (('x' / 2));
+use lib ~x qw(a);	REFUSED	refused: syntax error at -e line 1, near "x qw(a)"
+use lib ~x, qw(a);	BAREWORD	use lib ('x', 'a');
+use lib qw(a) ~x 2;	MULOP	use lib ((('a') x 2));
+use lib (1) ~x 2;	MULOP	use lib (((1) x 2));
+use lib "a" ~x 2;	MULOP	use lib ('aa');
+use lib ~x "a";	REFUSED	refused: String found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x "a""
+use lib ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+use lib 'a', ~x;	BAREWORD	use lib ('a', 'x');
+no lib ~x;	BAREWORD	no lib ('x');
+no lib ~x x 2;	BAREWORD	no lib ('xx');
+{ use lib ~x }	BAREWORD	{ (); use lib ('x'); }
+use if ~x, 'lib', 'a';	BAREWORD	use if ('x', 'lib', 'a');
+use if ~x eq 'x', 'lib', 'a';	BAREWORD	use if ((!0), 'lib', 'a');
+use if ~x x 0, 'lib', 'a';	BAREWORD	use if ('', 'lib', 'a');
+use lib 0 ~x;	REFUSED	use lib 0 ('x');
+use lib 0 ~x x 3;	REFUSED	use lib 0 ('xxx');
+use lib 0 ~x, 1;	REFUSED	use lib 0 ('x', 1);
+sub x {7} use lib ~x 3;	REFUSED	sub x { 7; } use lib (x(3));
+sub x {7} use lib ~x;	BAREWORD	sub x { 7; } use lib (x());
+sub x () {7} use lib ~x / 2;	BAREWORD	sub x () { 7; } use lib (3.5);
+sub x () {7} use lib ~x x 3;	BAREWORD	sub x () { 7; } use lib ('777');
+sub x () {7} use lib ~x & 3;	BAREWORD	sub x () { 7; } use lib (3);
+sub zap {7} use lib ~zap 3;	REFUSED	sub zap { 7; } use lib (zap(3));
+sub zap () {7} use lib ~zap / 2;	BAREWORD	sub zap () { 7; } use lib (3.5);
+use lib ~zap / 2;	REFUSED	use lib (('zap' / 2));
+use lib 0 ~zap;	BAREWORD	use lib 0 ('zap');
+$o->use(foo ~x 3);	MULOP	$o->use('foofoofoo');
+$z = $h{use} ~x 3;	MULOP	($z = ($h{'use'} x 3));
+use lib v0 ~x;	BAREWORD	use lib v0 ('x');
+use lib v0.1.2 ~x, 2;	REFUSED	use lib v0.1.2 ('x', 2);
+use lib v0 ~x x 3;	BAREWORD	use lib v0 ('xxx');
+use lib v0 x ~x 3;	MULOP	use lib v0 ('xxx');
+use lib v0 ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+use lib v0 ~x => 1;	BAREWORD	use lib v0 ('x', 1);
+use lib v0, ~x;	BAREWORD	use lib (v0, 'x');
+use lib v0 . 1 ~x 3;	MULOP	refused: syntax error at -e line 1, near "use lib v0 ."
+use lib v1x ~x 3;	MULOP	use lib ('v1xv1xv1x');
+use lib v ~x 3;	MULOP	use lib ('vvv');
+no lib v0 ~x;	BAREWORD	no lib v0 ('x');
+sub x () {7} use lib v0 ~x / 2;	BAREWORD|FUNC0SUB	sub x () { 7; } use lib v0 (3.5);
+$z = v1.2 ~x 3;	MULOP	($z = "\cA\cB\cA\cB\cA\cB");

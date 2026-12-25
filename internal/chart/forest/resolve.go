@@ -156,7 +156,7 @@ type scopeGrammar struct {
 	noamp, func0sub, uniopsub, lstopsub, methcall0, methcall, bareword int
 	lstop, fn, prototype, privateref, attrlist, my                     int
 	subStmt, sigStmt, pkgStmt, pkgBlock, classStmt, classBlock         int
-	comma, uniop, loopex, require, mulop, func0, func0op               int
+	comma, uniop, loopex, require, mulop, func0, func0op, use          int
 	// decided is the readings above, term the terminals that begin a term, keyword the readings a feature keyword's
 	// own classes give it (grammar.FeatureReading), and sig and plainSub a sub's with signatures on and off, by symbol id
 	decided, term, keyword, sig, plainSub []bool
@@ -175,11 +175,11 @@ func buildScopeGrammar(tab *grammar.Tables) *scopeGrammar {
 		pkgBlock: id("bare_statement_package_definition"), classStmt: id("bare_statement_class_declaration"),
 		classBlock: id("bare_statement_class_definition"),
 		comma:      id("PERLY_COMMA"), uniop: id("UNIOP"), loopex: id("LOOPEX"), require: id("KW_REQUIRE"), mulop: id("MULOP"),
-		func0: id("FUNC0"), func0op: id("FUNC0OP")}
+		func0: id("FUNC0"), func0op: id("FUNC0OP"), use: id("KW_USE_or_NO")}
 	t, subs := id("term"), []int{id("KW_SUB_named"), id("KW_SUB_anon"), id("KW_SUB_named_sig"), id("KW_SUB_anon_sig")}
 	g.ok = !slices.Contains(append([]int{g.noamp, g.func0sub, g.uniopsub, g.lstopsub, g.methcall0, g.methcall, g.bareword,
 		g.lstop, g.fn, g.prototype, g.privateref, g.attrlist, g.my, g.subStmt, g.sigStmt, g.pkgStmt, g.pkgBlock, g.classStmt, g.classBlock,
-		g.comma, g.uniop, g.loopex, g.require, g.mulop, g.func0, g.func0op, t}, subs...), -1)
+		g.comma, g.uniop, g.loopex, g.require, g.mulop, g.func0, g.func0op, g.use, t}, subs...), -1)
 	if g.ok {
 		n := len(tab.Symbols)
 		g.decided, g.term, g.keyword, g.sig, g.plainSub = make([]bool, n), make([]bool, n), make([]bool, n), make([]bool, n), make([]bool, n)
@@ -942,6 +942,14 @@ func (r *resolver) xterm(p int) {
 // statement, so x after one is decided as a word is, and keeps MULOP; so is an x after such an x (`do {1} x x`).
 func (r *resolver) repeats(k int, set []int) bool {
 	if !r.is(k, "x") || !slices.Contains(set, r.g.mulop) || r.dead[[2]int{k, r.g.mulop}] {
+		return false
+	}
+	m := k - 1 // a use's module, where x starts the import list
+	if v := strings.TrimPrefix(r.text(m), "v"); m > 1 && v != "" && strings.Trim(v, "0123456789._") == "" {
+		m-- // or the module's version is between: `use M v1.2 x`
+	}
+	if m > 0 && slices.Contains(r.tab.TerminalSets[r.s.Tokens[m-1].TerminalSet], r.g.use) {
+		r.dead[[2]int{k, r.g.mulop}] = true
 		return false
 	}
 	before := r.tab.TerminalSets[r.s.Tokens[k-1].TerminalSet]
