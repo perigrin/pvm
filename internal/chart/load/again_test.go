@@ -60,7 +60,11 @@ func TestLoaderReadAgain(t *testing.T) {
 		n = 300
 	}
 	failed := 0
+	seeds := []int{809, 1611, 2230} // each tells a rule with one of its asks left out, as no graph of the first 300 does
 	for seed := range n {
+		seeds = append(seeds, seed)
+	}
+	for _, seed := range seeds {
 		dir := t.TempDir()
 		src := graph(t, rand.New(rand.NewSource(int64(seed))), dir)
 		load := func(afresh bool) *Result {

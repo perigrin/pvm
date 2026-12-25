@@ -826,7 +826,7 @@ func (s *session) autouse(sc *fileScope, u use) {
 	}
 	module, names := names[0], names[1:]
 	e := s.read[module]
-	loaded := s.ask(ask{module: module}) != notRun
+	loaded := s.answer(ask{module: module}) != notRun
 	if !loaded && s.ask(ask{what: aHold, module: module}) != notRun {
 		why := "whether " + module + " is loaded already is not known, so what autouse declares is not read"
 		if len(names) == 0 {

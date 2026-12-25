@@ -687,7 +687,11 @@ force there.
   since what is not read may load a module. Two gaps do not: a sub of the
   file's own assigned by path with prototypes that differ, and the `import` a
   module writes out itself, where its body calls nothing and writes no state a
-  parse reads. A choice inside a module still opens the class: `use M; my
+  parse reads. A body that makes a package through a name held in a string
+  counts as such an `import`, though perl then has the package: with Q.pm
+  `package Q; sub import { my $r = \&{"Foo::x"}; } 1;`, `use Q; my Foo $z;`
+  is refused and compiles on 5.42.0. `*{"Foo::x"}`, `@{"Foo::ISA"}` and a file
+  handle named by a string are the same. A choice inside a module still opens the class: `use M; my
   N::Bar $s;`, which perl refuses, is accepted with a gap there. So does the end of a
   `use`, a `BEGIN` block's `require` (in an `eval` too, known missing or not),
   a `use base` or a `use parent` of that module; of a `require` in compile-time
@@ -804,7 +808,12 @@ into its packages, so a module it loads gives its definitions too (on 5.42.0,
 `M::nf()->new` after `use M` where `M` imports `nf` from `N`). A `.tpm` gives each sub its packages declare, and
 an `.xs` each sub it implements. Each is
 recorded by its qualified name with its prototype, from the end of the `use`
-that first loads the module. perl runs a module's body on its first load only,
+that first loads the module. What the loader read of a module is used again
+only while everything that reading asked of other modules (whether each has
+run, is being compiled or neither) has the answer it had; otherwise the module
+is read again (`ask` in `load.go`), so one first read in an `eval` that may
+die, or in a circle of modules, defines what it would if it had not been read.
+perl runs a module's body on its first load only,
 and under `use M ()` as well, so its definitions are given once: `use M ()`
 gives them and no export, and a later `use M qw(b)` gives `b` alone, since
 `import` runs on every `use`. A glob assigned inside a sub is not defined
@@ -1044,8 +1053,9 @@ each statement is one of three things.
     still edited as perl edits them: on 5.42.0, `perl -Ia -e 'BEGIN { shift
     @INC } use IM;'` dies Can't locate with `a` gone, and here `IM` is a gap,
     never read from `a`. An entry not computed leaves `@INC` unknown.
-    An edit in a module stands once the module is read, even where its load
-    may have died, in an `eval` say, and what it defines is dropped.
+    An edit in a module, of `@INC`, of `%INC` or by `chdir`, stands once the
+    module is read, even where its load may have died, in an `eval` say, and
+    what it defines is dropped; one read again makes its edits again.
   - `chdir 'DIR'`, `chdir('DIR')` or `chdir 'DIR' or die ...`, under no
     modifier or `if`/`unless` a `-d`, `-e` or `-f` test on a literal, which
     moves the working directory against the filesystem as perl's does: perl's

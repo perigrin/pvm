@@ -373,7 +373,7 @@ func (s *session) module(name string) *entry {
 		}
 		return e
 	default:
-		*e = entry{loaded: e.loaded}
+		*e = entry{}
 	}
 	refused := func(reason string) *entry {
 		e.reason = reason

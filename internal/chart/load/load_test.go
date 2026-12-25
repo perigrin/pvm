@@ -320,6 +320,10 @@ func TestLoaderSelfUseTerminates(t *testing.T) {
 	if slices.ContainsFunc(sc.decls, func(d Decl) bool { return d.Module == "Self" }) || len(otherUnread(sc.unread)) != 0 {
 		t.Errorf("Self's use of itself: %+v, unread %+v; want nothing from Self", sc.decls, sc.unread)
 	}
+	s = newSession(INC{Include: []string{dir}}, parse.DeclarationFile)
+	if s.stale(s.module("Self")) {
+		t.Error("Self is to be read again at each load, for having asked of itself")
+	}
 }
 
 // TestLoaderRecordsPositionAndPackage: each declaration carries the byte its statement ends at, its `;` (or its last

@@ -113,6 +113,35 @@ func TestLoaderLoadedByUnusedRead(t *testing.T) {
 	}
 }
 
+// TestLoaderMayDieNoMore: a module that may die only while another has not run does not once it has, and neither does a
+// module that loads it in an eval, whether that one read it first or found it read.
+func TestLoaderMayDieNoMore(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"C.pm": "package C;\ndie if $x;\n1;\n", "D.pm": "package D;\nrequire C;\nsub d ($) {1}\n1;\n",
+		"M.pm": "package M;\nBEGIN { eval { require D } }\n1;\n",
+	})
+	for _, src := range []string{"BEGIN { eval { require M } } use C; use M;", "BEGIN { eval { require D } } BEGIN { eval { require M } } use C; use M;"} {
+		if res := Load([]byte(src+"\n"), dir); len(definedAs(res, "D::d")) == 0 {
+			t.Errorf("%s: D::d is not defined, unread %+v", src, res.Unread)
+		}
+	}
+}
+
+// TestLoaderTopLevelHintsOnce: the feature a module's top level turns on reaches the file that first runs it, and a file
+// that only read it has not. perl 5.42.0 compiles `say 1;` after the first and the third alone.
+func TestLoaderTopLevelHintsOnce(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"S.pm": "package S;\nrequire feature;\nfeature->import('say');\n1;\n", "N.pm": "package N;\nuse S;\nsub f {1}\n1;\n",
+		"X.pm": "package X;\neval 'use E';\n1;\n",
+	})
+	for src, want := range map[string]bool{"use S;": true, "use N; use S;": false, "use X; use autouse N => 'f'; use S;": true, "use N;": false} {
+		res := Load([]byte(src+"\n"), dir)
+		if got := slices.ContainsFunc(res.Hints, func(h Hint) bool { return h.Pragma == "feature" }); got != want {
+			t.Errorf("%s: hints %+v; want say turned on %v", src, res.Hints, want)
+		}
+	}
+}
+
 // TestLoaderRequireCompiling: a require of a module still compiling does nothing, as perl's %INC holds it already, and
 // leaves no gap.
 func TestLoaderRequireCompiling(t *testing.T) {
