@@ -1194,6 +1194,38 @@ as a handle taker: `use subs "system"; sort system $x -1;` reads `-1` as a
 term, where perl 5.42.0 takes the sub as `sort`'s comparison and sorts the
 list `($x - 1)`.
 
+After a named operator (`UNIOP`, `LSTOP`, `LOOPEX`, `require`) toke.c leaves a
+term expected, and after a comma too, where the token table, which reads no
+operator's arguments, gives `-`, `+` and `*` an infix reading beside a term's.
+Resolve keeps the term's (`resolver.termAfter`): `ref - 1`, `return -1` and
+`push @a, -1` negate, and `defined *x` names a glob. After a comma only an
+infix reading goes, and only where the token can also begin a term, since a
+list may end in a comma: perl 5.42.0 compiles `substr $x, 0, 1, = 1`.
+`forest/testdata/termafter.txt` records each form with perl's reading of it
+(`TestTermAfterNamedOperator`).
+
+A sub may take a named operator's place, and one of prototype `()` leaves an
+operator expected (`resolver.override`). As perl does, resolve asks for one
+only where `regen/keywords.pl` marks the word `-`, never after `CORE::`, and
+takes the file's own sub once it is imported (`use subs 'hex'; sub hex ()
+{5}`), and for `lock` any sub of the name. **Known limits.**
+
+- An import of prototype `()` with no sub of the file's own keeps both
+  readings, since the `Scope` does not say whether perl marks it imported:
+  `use constant hex => 5; hex - $y` negates on perl 5.42.0.
+- So does `*CORE::GLOBAL::hex = sub ()` before the word. Any other way of
+  putting a sub there is not seen, and the term stays.
+- `internal/lexer` reads what follows a builtin as if nothing overrode it, so
+  after such a sub `hex / 3`, `hex % 3` and `hex x 3` are refused, `hex & 3`
+  is a call, and `hex *{$y}` is refused, its `{` being a glob's.
+- A word of no arguments (`time`) overridden by a sub that takes some keeps
+  the operator in `time - $y`, where perl reads a term.
+- `use constant lock => 5; sub lock ($); lock + $y` keeps the term, where perl
+  adds.
+- The table has no reading for a term perl takes in `fc *{$y}` under its
+  feature, nor for `x` as a word after a unary operator, as in `foo(-M x $y)`,
+  so these are refused; they were read as a product and a repetition.
+
 ### Families
 
 Each family has a `port_*_test.go` and a pair of snippet directories under
