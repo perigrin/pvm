@@ -3234,14 +3234,27 @@ This replaces issue `01a2a4cb-924d`, whose text was lost with a machine on 2026-
 
 ```yaml
 title: "Accept the core library modules the chart refuses: BEGIN, autouse and typed my"
-state: pending
+state: done
 urgency: normal
 milestone: chart-consumer-api-a
 blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 - 01a2aabe-b9ce-716b-bd3f-b6ef53dab030
 created: 2026-12-25T01:09:14.14763176Z
-updated: 2026-12-25T01:23:02.438361691Z
+updated: 2026-12-25T13:24:27.735020285Z
+sessions:
+- start_sha: 633e0220b1a9fb5fdad00eee6448e1f03566717f
+  end_sha: 633e0220b1a9fb5fdad00eee6448e1f03566717f
+  commits: 0
+  started_at: 2026-12-25T13:15:34.083438622Z
+  ended_at: 2026-12-25T13:23:23.935318438Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-170
+  timestamp: 2026-12-25T13:15:34.083438622Z
+- state: done
+  actor: agent:83bb085ccd05-170
+  timestamp: 2026-12-25T13:23:23.935318438Z
 ```
 
 The first of two pull requests for perigrin's "those 12 and the 17 neither accept". An `if` or `eval` in BEGIN, `use autouse` by name, and `my Dog $spot` after a load that could not be followed. Branch `chart/core-files`.
