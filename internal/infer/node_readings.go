@@ -147,8 +147,7 @@ func (w *nodeWalk[N]) readings(n N, k int) types.Type {
 			if i == 0 {
 				*w.returns = at.returns
 			} else {
-				w.returns.t = types.Join(w.returns.t, at.returns.t)
-				w.returns.known = w.returns.known && at.returns.known
+				*w.returns = w.returns.join(at.returns)
 			}
 		}
 	}

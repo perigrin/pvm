@@ -129,6 +129,32 @@ func TestNodeInferDeclaredMethodPossibleUndef(t *testing.T) {
 	}
 }
 
+// TestNodeInferPossibleUndefThroughReturn: the undef of a value a .tpm file declares Str|Undef stays only possible
+// through a return of the file's own sub, from a variable and a ternary too, and one the sub gives itself, by `return
+// undef` or a bare return, is reported. perl 5.42.0 -w is silent on the first five and says "Use of uninitialized
+// value" of the rest.
+func TestNodeInferPossibleUndefThroughReturn(t *testing.T) {
+	for _, tc := range []struct {
+		body   string
+		report bool
+	}{
+		{"return File::Spec->catfile('a', 'b')", false},
+		{"my $x = File::Spec->catfile('a', 'b'); return $x", false},
+		{"my $x = File::Spec->catfile('a', 'b'); $x", false},
+		{"my $x = File::Spec->catfile('a', 'b'); return $_[0] ? $x : 'b'", false},
+		{"if ($_[0]) { File::Spec->catfile('a', 'b') } else { 'b' }", false},
+		{"return File::Spec->catfile('a', 'b') if $_[0]; return undef", true},
+		{"return File::Spec->catfile('a', 'b') if $_[0]; return", true},
+		{"return $_[0] ? File::Spec->catfile('a', 'b') : undef", true},
+	} {
+		src := "use File::Spec;\nsub p { " + tc.body + " }\nsub q2 { return p(@_) }\nprint 'in ' . p(0);\nprint 'in ' . q2(0);\n"
+		_, res, _ := indexed(t, load.INC{}, src)
+		if want := map[bool]int{true: 2}[tc.report]; len(res.Diagnostics) != want {
+			t.Errorf("%s\n%v, want %d", src, res.Diagnostics, want)
+		}
+	}
+}
+
 // TestNodeInferDeclaredSubNeverReturns: Carp.tpm declares croak to return nothing, so what follows a croak runs only
 // where its condition went the other way.
 func TestNodeInferDeclaredSubNeverReturns(t *testing.T) {

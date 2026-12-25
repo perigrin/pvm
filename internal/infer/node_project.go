@@ -136,6 +136,8 @@ type callee struct {
 	sigs  []types.Signature
 	proto string
 	ret   types.Type
+	// possible is whether the Undef in ret is only possible, as subReturns says.
+	possible bool
 }
 
 // sub is the sub sub, by its qualified name, as module declares it: from its .tpm's signatures where it has one,
@@ -159,5 +161,5 @@ func (idx *NodeProjectIndex) sub(module, sub string) (callee, bool) {
 	if !ok || sym.Kind != SymSubroutine || sym.ReturnType == types.Unknown {
 		return callee{}, false
 	}
-	return callee{ret: sym.ReturnType}, true
+	return callee{ret: sym.ReturnType, possible: sym.PossibleUndef}, true
 }

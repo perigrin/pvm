@@ -12,11 +12,17 @@ import (
 	"tamarou.com/pvm/internal/types"
 )
 
-// subReturns is what the returns of the sub being walked give: the join of their values, and whether every one is
-// known.
+// subReturns is what the returns of the sub being walked give: the join of their values, whether every one is known,
+// and whether one gives an undef that is not only possible: `return undef` and a bare `return` do, and the value of a
+// call of a sub a .tpm file declares Str|Undef does not, returned as it is or from a variable or a ternary.
 type subReturns struct {
-	t     types.Type
-	known bool
+	t            types.Type
+	known, undef bool
+}
+
+// join is what two returns, or the returns of two paths, give together.
+func (a subReturns) join(b subReturns) subReturns {
+	return subReturns{t: types.Join(a.t, b.t), known: a.known && b.known, undef: a.undef || b.undef}
 }
 
 // callRule types reading r of n where its kind is one of the call, sub, package and use rules, and reports whether it
@@ -180,39 +186,38 @@ func (w *nodeWalk[N]) returned(args []N) {
 	if w.returns == nil {
 		return
 	}
-	t := types.Undef
+	rs := subReturns{t: types.Undef, known: true, undef: true}
 	if len(args) > 0 {
-		t = w.lastValue(args[len(args)-1])
+		rs = w.lastValue(args[len(args)-1])
 	}
-	w.returns.t = types.Join(w.returns.t, t)
-	w.returns.known = w.returns.known && t != types.Unknown
+	*w.returns = w.returns.join(rs)
 }
 
-// lastValue is the type of the last value n gives: the last item of a parenthesized list, undef for `()`.
-func (w *nodeWalk[N]) lastValue(n N) types.Type {
+// lastValue is what the last value n gives is as a return: the last item of a parenthesized list, undef for `()`.
+func (w *nodeWalk[N]) lastValue(n N) subReturns {
 	if items, ok := w.parenthesized(n); ok {
 		if len(items) == 0 {
-			return types.Undef
+			return subReturns{t: types.Undef, known: true, undef: true}
 		}
 		n = items[len(items)-1]
 	}
-	return w.typeOf(n)
+	t := w.typeOf(n)
+	return subReturns{t: t, known: t != types.Unknown, undef: t&types.Undef != 0 && !w.markedPossibleUndef(n)}
 }
 
-// implicitReturn is the type of what the sub whose body is body gives when it falls off its end, and whether it is
-// known: its last statement's value where that is an expression, or what a closing if or unless gives, as
+// implicitReturn is what the sub whose body is body gives when it falls off its end, and whether it is known: its last statement's value where that is an expression, or what a closing if or unless gives, as
 // branchesReturn says. A body that always exits falls off nothing, so adds
 // nothing, and that is known; any other last statement, and an empty body, is not known.
-func (w *nodeWalk[N]) implicitReturn(body N) (types.Type, bool) {
+func (w *nodeWalk[N]) implicitReturn(body N) subReturns {
 	n, ok := w.stmtseq(body)
 	if !ok {
-		return types.Unknown, false
+		return subReturns{}
 	}
 	if w.exits(n) {
-		return types.Unknown, true
+		return subReturns{known: true}
 	}
 	if n.Readings() != 1 || ruleText(n.Rule(0)) != "stmtseq ::= stmtseq fullstmt" {
-		return types.Unknown, false
+		return subReturns{}
 	}
 	s := n.Child(0, 1)
 	if s.Readings() == 1 && ruleText(s.Rule(0)) == "fullstmt ::= barestmt" {
@@ -224,14 +229,13 @@ func (w *nodeWalk[N]) implicitReturn(body N) (types.Type, bool) {
 	}
 	x, ok := w.expression(s)
 	if !ok {
-		return types.Unknown, false
+		return subReturns{}
 	}
 	items := w.items(x)
 	if len(items) == 0 {
-		return types.Unknown, false
+		return subReturns{}
 	}
-	t := w.lastValue(items[len(items)-1])
-	return t, t != types.Unknown
+	return w.lastValue(items[len(items)-1])
 }
 
 // stmtseq is the statement sequence of body, a sub's body or a block, past its braces and signature.
@@ -283,22 +287,18 @@ func (w *nodeWalk[N]) statements(body N) []N {
 // branchesReturn is what a closing if or unless, whose first branch is then and the rest els, gives when a sub falls
 // off it: the join of what each branch's last statement gives, known where every one is and an else ends the chain.
 // With no else, perl gives the condition's value, which is not known.
-func (w *nodeWalk[N]) branchesReturn(then, els N) (types.Type, bool) {
-	tt, tk := w.implicitReturn(then)
+func (w *nodeWalk[N]) branchesReturn(then, els N) subReturns {
+	rs := w.implicitReturn(then)
 	if els.Readings() != 1 {
-		return types.Unknown, false
+		return subReturns{}
 	}
-	var et types.Type
-	var ek bool
 	switch ruleText(els.Rule(0)) {
 	case "else ::= KW_ELSE mblock":
-		et, ek = w.implicitReturn(els.Child(0, 1))
+		return rs.join(w.implicitReturn(els.Child(0, 1)))
 	case "else ::= KW_ELSIF PERLY_PAREN_OPEN mexpr PERLY_PAREN_CLOSE mblock else":
-		et, ek = w.branchesReturn(els.Child(0, 4), els.Child(0, 5))
-	default:
-		return types.Unknown, false
+		return rs.join(w.branchesReturn(els.Child(0, 4), els.Child(0, 5)))
 	}
-	return types.Join(tt, et), tk && ek
+	return subReturns{}
 }
 
 // subDecl defines a named sub, by its qualified name in the package in force, or a lexical one (`my sub`) in the
@@ -360,12 +360,9 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 	if !lexical {
 		w.recordParams(key, body)
 	}
-	implicit, known := w.implicitReturn(body)
-	if !rs.known || !known {
-		return
-	}
-	if ret := types.Join(rs.t, implicit); ret != types.Unknown {
-		w.st.UpdateReturnType(key, ret)
+	if rs = rs.join(w.implicitReturn(body)); rs.known && rs.t != types.Unknown {
+		w.st.UpdateReturnType(key, rs.t)
+		w.st.UpdatePossibleUndef(key, rs.t&types.Undef != 0 && !rs.undef)
 	}
 }
 
@@ -540,6 +537,9 @@ func (w *nodeWalk[N]) called(name string, n N, args []N, amper, bare bool) types
 	if len(c.sigs) > 0 {
 		return w.declaredCall(name, c.proto, c.sigs, n, args, bare)
 	}
+	if c.possible {
+		w.markPossibleUndef(n, c.ret)
+	}
 	return c.ret
 }
 
@@ -594,7 +594,7 @@ func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 	q := qualify(name, w.pkg)
 	if sym, ok := w.lexicalSub(name, pos); ok {
 		if sym.our == "" {
-			return callee{ret: sym.ReturnType}, sym.ReturnType != types.Unknown
+			return callee{ret: sym.ReturnType, possible: sym.PossibleUndef}, sym.ReturnType != types.Unknown
 		}
 		name, q = sym.our, sym.our
 	}
@@ -606,7 +606,7 @@ func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 		return w.opts.Index.sub(d.Module, qualify(bareName(q), d.Module))
 	}
 	if defined && own.Kind == SymSubroutine {
-		return callee{ret: own.ReturnType}, own.ReturnType != types.Unknown
+		return callee{ret: own.ReturnType, possible: own.PossibleUndef}, own.ReturnType != types.Unknown
 	}
 	module := ""
 	if w.opts.Loaded != nil {
