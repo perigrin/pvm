@@ -28,6 +28,8 @@ type coreTypes struct {
 	extraArgs map[string]bool
 	// elements is what CORE.tpm says, `:elements(...)`, the elements of the list a builtin gives are.
 	elements map[string]string
+	// writes is the slots each builtin puts something in, from CORE.tpm's `:writes(...)`.
+	writes map[string][]int
 }
 
 // coreTables is tpm.CORE's package indexed, once per process.
@@ -37,7 +39,7 @@ var coreTables = sync.OnceValues(func() (*coreTypes, error) {
 		return nil, err
 	}
 	c := &coreTypes{builtins: core.Signatures, protos: core.Protos, ops: map[[2]string][]types.Signature{}, class: map[[2]string]string{},
-		failureUndef: core.FailureUndef, uncounted: core.Uncounted, extraArgs: core.ExtraArgs, elements: core.Elements}
+		failureUndef: core.FailureUndef, uncounted: core.Uncounted, extraArgs: core.ExtraArgs, elements: core.Elements, writes: core.Writes}
 	for _, op := range core.Operators {
 		key := [2]string{op.Name, op.Fixity}
 		c.ops[key] = append(c.ops[key], op.Sig)

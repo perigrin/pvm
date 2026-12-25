@@ -91,6 +91,50 @@ func TestElementTypes(t *testing.T) {
 	}
 }
 
+// TestWrittenSlots: a slot CORE.tpm says a builtin writes may hold undef or nothing before the call, and holds what the
+// builtin put there after. perl 5.42.0 -w runs each row in silence but those reported, which die under strict refs, 0 and
+// ” being a handle's name. `my @a = (0); open($a[0], ...)` dies too, and is not reported: where in an array a value is
+// is not known.
+func TestWrittenSlots(t *testing.T) {
+	const null, sock = "'<', '/dev/null'", "PF_INET, SOCK_STREAM, 0"
+	for _, c := range []struct {
+		src      string
+		reported bool
+	}{
+		{"my $f = undef; open($f, " + null + "); close $f;", false},
+		{"my $f = undef; open($f, " + null + "); close $f; $f = undef; open($f, " + null + "); close $f;", false},
+		{"my $o = {n => 1}; open($o->{fh}, " + null + "); close $o->{fh}; open($o->{fh}, " + null + "); close $o->{fh};", false},
+		{"my $o = {n => 1, fh => undef}; open($o->{fh}, '>', '/dev/null'); print { $o->{fh} } 'x'; close $o->{fh}; print $o->{n} + 1;", false},
+		{"my $o = {n => 1}; my $k = 'fh'; open($o->{$k}, " + null + "); close $o->{$k};", false},
+		{"my %h = (n => 1); open($h{fh}, " + null + "); close $h{fh}; $h{fh} = undef; open($h{fh}, " + null + "); close $h{fh};", false},
+		{"my @a = (1); open($a[1], " + null + "); close $a[1];", false},
+		{"my @a = ('x', undef); open($a[1], " + null + "); close $a[1];", false},
+		{"my $r; open($r = undef, " + null + "); close $r;", false},
+		{"open(my $r = undef, " + null + "); close $r;", false},
+		{"my $d = undef; opendir($d, '/'); my @e = readdir($d); closedir $d;", false},
+		{"my $o = {n => 1}; opendir($o->{d}, '/'); closedir $o->{d};", false},
+		{"use Fcntl; my $f = undef; sysopen($f, '/dev/null', O_RDONLY); close $f;", false},
+		{"use Socket; my $s = undef; socket($s, " + sock + "); close $s;", false},
+		{"use Socket; my $o = {n => 1}; socket($o->{l}, " + sock + "); listen($o->{l}, 1); if (0) { accept($o->{c}, $o->{l}); close $o->{c} }", false},
+		{"use Socket; my @p = (1); socketpair($p[1], $p[2], AF_UNIX, SOCK_STREAM, 0); close $p[1]; close $p[2];", false},
+		{"my ($r, $w) = (undef, undef); pipe($r, $w); close $w; close $r;", false},
+		{"my $o = {n => 1}; pipe($o->{r}, $o->{w}); print { $o->{w} } 'x'; close $o->{w}; close $o->{r};", false},
+		{"open(F, '<', '/etc/passwd'); my $b = undef; read(F, $b, 3); print $b . 'x'; $b = undef; sysread(F, $b, 3); print $b . 'x';", false},
+		{"my $o = {fh => 0}; open($o->{fh}, " + null + ");", true},
+		{"my $o = {fh => ''}; open($o->{fh}, " + null + ");", true},
+		{"my %h = (fh => []); open($h{fh}, " + null + ");", true}, // perl dies "Not a GLOB reference"
+		{"my $f = []; open($f, " + null + ");", true},             // so here
+		{"my $f = undef; close $f;", true},                        // and "Can't use an undefined value as a symbol reference"
+		{"my %h = (n => 1); $h{fh} = 5; close $h{fh};", true},
+	} {
+		src := "use strict; " + c.src
+		res := nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: load.Load([]byte(src))})
+		if got := len(res.Diagnostics) > 0; got != c.reported {
+			t.Errorf("%q: reported %v, want %v: %v", c.src, got, c.reported, res.Diagnostics)
+		}
+	}
+}
+
 // TestElementsReported: an element is judged by what the aggregate holds, and what perl 5.42.0 -w runs in silence is not
 // reported.
 func TestElementsReported(t *testing.T) {

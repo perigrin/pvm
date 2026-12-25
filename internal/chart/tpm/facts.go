@@ -58,6 +58,8 @@ type Package struct {
 	Elements map[string]string
 	// Guards is what a true return of a sub proves of its argument, from `:guard(...)`, one of guardKinds.
 	Guards map[string]string
+	// Writes is the slots a sub writes, from the parameters `:writes(...)` names.
+	Writes map[string][]int
 	// Strong are the subs marked `:strong`: each parses as itself whatever sub of its name there is.
 	Strong map[string]bool
 }
@@ -323,7 +325,7 @@ var subAttrs = map[string]bool{
 	"infix": true, "prefix": true, "postfix": true,
 	"tighter": true, "looser": true, "equiv": true, "assoc": true,
 	"keyword": true, "statement": true, "sublike": true, "hint": true, "extra_args": true, "strong": true,
-	"elements": true, "guard": true,
+	"elements": true, "guard": true, "writes": true,
 }
 
 // guardKinds are what `:guard(...)` may say a true return proves of the sub's one argument: that it is a blessed
@@ -492,6 +494,24 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 			p.Guards = map[string]string{}
 		}
 		p.Guards[name] = a.args
+	}
+	if a, ok := attrNamed(attrs, "writes"); ok {
+		var slots []int
+		for _, param := range strings.Split(a.args, ",") {
+			i := -1
+			if sig != nil {
+				i = slices.IndexFunc(sig.Params, func(q types.Param) bool { return q.Name == strings.TrimSpace(param) })
+			}
+			if i < 0 {
+				r.errorf("sub %s: :writes(%s) names no parameter %q", name, a.args, strings.TrimSpace(param))
+				return
+			}
+			slots = append(slots, i)
+		}
+		if p.Writes == nil {
+			p.Writes = map[string][]int{}
+		}
+		p.Writes[name] = slots
 	}
 	if _, ok := attrNamed(attrs, "strong"); ok {
 		if p.Strong == nil {

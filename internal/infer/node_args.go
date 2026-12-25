@@ -12,29 +12,55 @@ import (
 	"tamarou.com/pvm/internal/types"
 )
 
-// checkBuiltin checks a call of the builtin name, whose CORE.tpm candidates are sigs, with args from the slot first: an argument that fits
-// its slot no way perl reads it is a type mismatch. open's first argument may be a string naming the handle it opens,
-// which then holds a Scalar.
+// checkBuiltin checks a call of the builtin name, whose CORE.tpm candidates are sigs, with args from the slot first: an
+// argument that fits its slot no way perl reads it is a type mismatch. One the builtin writes may hold undef, or what is
+// not known, and open's first a string naming the handle it opens; each is a Scalar after.
 func (w *nodeWalk[N]) checkBuiltin(name string, sigs []types.Signature, first int, args []N) {
-	opened := ""
-	if name == "open" && len(args) > 0 {
-		if sigil, v, ok := w.variable(args[0]); ok && sigil == "$" {
-			opened = v
-		}
-	}
+	writes := w.core.writes[name]
 	_, orExpr := w.core.blockFirst(name)
 	for i, arg := range args {
 		if first+i == 0 && orExpr {
 			continue // `map EXPR, LIST` runs EXPR for each element, in list context: it is no argument of one value
 		}
-		if i == 0 && opened != "" && types.IsSubtype(w.typeOf(arg), types.Str) {
+		if slices.Contains(writes, first+i) && w.unset(arg) {
+			continue
+		}
+		if sigil, _, ok := w.variable(arg); i == 0 && name == "open" && ok && sigil == "$" && types.IsSubtype(w.typeOf(arg), types.Str) {
 			continue
 		}
 		w.checkArg(name, first+i, arg, builtinArgType(sigs, first+i), slotContext(sigs, first+i) == types.ListCtx, CodeTypeMismatch)
 	}
-	if opened != "" {
-		w.st.UpdateType("$"+opened, types.Scalar)
+	for i, arg := range args {
+		if !slices.Contains(writes, first+i) {
+			continue
+		}
+		if u, rule := w.unwrap(arg); nodeRules[rule] == rAssign {
+			arg, _ = w.declared(u.Child(0, 0)) // `open($r = undef, ...)` writes $r
+		}
+		if sigil, v, ok := w.variable(arg); ok && sigil == "$" {
+			w.forgetElements("$" + v)
+			w.st.UpdateType("$"+v, types.Scalar)
+		} else {
+			w.writeElement(arg, types.Scalar)
+		}
 	}
+}
+
+// unset is whether arg holds undef, or is an element of which only what the others hold is known: `$h{fh}` of
+// `my %h = (n => 1)` is empty, and so may any element of an array be.
+func (w *nodeWalk[N]) unset(arg N) bool {
+	if w.typeOf(arg) == types.Undef {
+		return true
+	}
+	u, rule := w.unwrap(arg)
+	if nodeRules[rule] != rSubscript || listSlice(rule) {
+		return false
+	}
+	holder, sigil := w.elementOf(u, 0)
+	k, ok := w.constKey(u.Child(0, u.Children(0)-2))
+	sym, _ := w.st.Lookup(holder)
+	_, known := sym.KeyTypes[k]
+	return sigil != "%" || !ok || !known
 }
 
 // checkBuiltinArity is whether the call n of the builtin written has a number of arguments perl compiles it with, as far

@@ -70,6 +70,12 @@
 # map({ "v$_" } @n) is ("v3", "v1") and keys(%h) is ("k"). A builtin that
 # makes a list of its own, as split does, has no mark.
 #
+# :writes(...) names the parameters a builtin puts something in: a handle in a
+# slot that holds undef, for the builtins op.c's S_is_handle_constructor
+# lists, and what it read in a buffer. On 5.42.0, under strict and -w,
+# `my %h = (n => 1); open($h{fh}, "<", "/dev/null"); close $h{fh}` is silent,
+# and with (fh => 0) it dies, since open takes 0 for a handle's name.
+#
 # :strong marks a builtin that parses as itself whatever sub of its name is
 # imported or in CORE::GLOBAL: regen/keywords.pl writes it with a `+`, and
 # toke.c looks up a sub of the name for the others only. glob and require
@@ -138,7 +144,7 @@ sub abs (Num $number = $_) Num;
 # address, a string, or undef on failure (measured: accepting on a
 # closed handle is undef). A `*` slot is `Glob *`, here and in the socket
 # builtins below.
-sub accept (Glob *new, Glob *socket) Maybe[Str];
+sub accept :writes(new) (Glob *new, Glob *socket) Maybe[Str];
 # alarm schedules a SIGALRM in whole seconds, `$_` with none (measured:
 # `$_ = 3; alarm` sets 3, alarm(2.9) sets 2), and yields the seconds left
 # of the one before, 0 if none: undef for a negative time, with a warning.
@@ -338,7 +344,7 @@ sub fc (Str $string = $_) Str;
 # and undef on error (measured: F_GETFD of a close-on-exec handle is 1 as
 # an IV, of another "0 but true" as a PV, of a closed handle undef). The
 # third argument is the call's integer or a buffer it writes into.
-sub fcntl (Glob *fh, Int $function, Scalar $argument) Maybe[Str];
+sub fcntl :writes(argument) (Glob *fh, Int $function, Scalar $argument) Maybe[Str];
 # fileno yields the descriptor, -1 for an in-memory handle, and undef for
 # a closed one (measured).
 sub fileno (Glob *fh) Maybe[Int];
@@ -493,7 +499,7 @@ sub index (Str $string, Str $substring, Int $position = 0) Int;
 # Measured as abs, above.
 sub int (Num $number = $_) Int;
 # Measured as fcntl, above.
-sub ioctl (Glob *fh, Int $function, Scalar $argument) Maybe[Str];
+sub ioctl :writes(argument) (Glob *fh, Int $function, Scalar $argument) Maybe[Str];
 # isa is the infix operator, typed by its `:infix(ISA)` declaration below
 # (perigrin, 2026-10-07); no call reaches it as a function (`CORE::isa()`
 # is a syntax error). The line holds CORE.tpm to prototype("CORE::isa").
@@ -581,10 +587,10 @@ sub oct (Str $string = $_) Int|Inf;
 # package scalar of the handle's name, ${*$fh} (measured: `our $OF = "f";
 # open(OF)` opens f). It yields 1, a piped open the child's pid, and undef
 # on failure (measured).
-sub open (Glob *fh, Str $mode = ${*$fh}, List @list) Maybe[Int];
+sub open :writes(fh) (Glob *fh, Str $mode = ${*$fh}, List @list) Maybe[Int];
 # opendir yields true, or undef on failure (measured: opening a missing
 # directory is undef).
-sub opendir (Glob *dh, Str $dir) Maybe[Boolean];
+sub opendir :writes(dh) (Glob *dh, Str $dir) Maybe[Boolean];
 sub ord (Str $string = $_) Int;
 # pack takes a template and then the LIST of values it packs into one
 # string: `pack()` is "Not enough arguments", `pack("A")` compiles.
@@ -592,7 +598,7 @@ sub pack (Str $template, List @list) Str;
 # pipe opens a read and a write handle, both required (`pipe(R)` is "Not
 # enough arguments"), and yields true, or undef when it cannot (measured
 # under `prlimit --nofile=8`, "Too many open files").
-sub pipe (Glob *read, Glob *write) Maybe[Boolean];
+sub pipe :writes(read, write) (Glob *read, Glob *write) Maybe[Boolean];
 # pop and shift take the array whole, defaulting to `@_` in a sub and to
 # `@ARGV` outside one (measured: `perl -e 'print pop' x y` prints y).
 sub pop (Array \@array = @_) Scalar;
@@ -624,7 +630,7 @@ sub rand (Num $max = 1) Num;
 # its start, as offset 0 does (measured: both leave "XYZWVU" as "ab").
 # A `*` slot is `Glob *`: a bareword handle or any scalar (RFC 0001, "A
 # typed signature and a prototype say the same thing"), here and below.
-sub read (Glob *fh, Scalar \$buffer, Int $length, Int $offset = 0) Maybe[Int];
+sub read :writes(buffer) (Glob *fh, Scalar \$buffer, Int $length, Int $offset = 0) Maybe[Int];
 # readdir yields every remaining entry in list context and the next one in
 # scalar context, undef past the last -- one of the list's values, so
 # List covers both. A closed dirhandle is undef (measured).
@@ -652,7 +658,7 @@ multi sub readpipe (Str $command = $_) List[Str];
 # "hello" leave "zz" as "hel"), and yields the sender's packed address, the
 # empty string for a stream socket, and undef on failure (measured: a
 # datagram's sender is a 16-byte sockaddr_in, a closed handle undef).
-sub recv (Glob *socket, Scalar \$buffer, Int $length, Int $flags) Maybe[Str];
+sub recv :writes(buffer) (Glob *socket, Scalar \$buffer, Int $length, Int $flags) Maybe[Str];
 sub ref (Scalar $thing = $_) Str;
 # Measured as chroot, above: rename("nope", "x") is 0 as an IV.
 sub rename (Str $old, Str $new) Int;
@@ -702,7 +708,7 @@ sub seekdir (Glob *dh, Int $position) Maybe[Boolean];
 # `select(undef, undef, undef, 0)` is (0, 0). In scalar context it is
 # nfound, the first of them, so context does not fork it (measured).
 multi sub select () Str;
-multi sub select (FileHandle $fh) Str;
+multi sub select :writes(fh) (FileHandle $fh) Str;
 # The timeout may be undef, which blocks until a descriptor is ready:
 # `select($rout = $rin, undef, undef, undef)` (Net::FTP) is silent under
 # -w, while a timeout of "abc" warns it isn't numeric (measured).
@@ -766,9 +772,9 @@ sub sin (Num $number = $_) Num;
 # default.
 sub sleep (Optional[Int] $seconds) Int;
 # Measured as bind, above: an unknown domain is undef.
-sub socket (Glob *socket, Int $domain, Int $type, Int $protocol) Maybe[Boolean];
+sub socket :writes(socket) (Glob *socket, Int $domain, Int $type, Int $protocol) Maybe[Boolean];
 # Measured as bind, above: an unknown domain is undef.
-sub socketpair (Glob *socket1, Glob *socket2, Int $domain, Int $type, Int $protocol) Maybe[Boolean];
+sub socketpair :writes(socket1, socket2) (Glob *socket1, Glob *socket2, Int $domain, Int $type, Int $protocol) Maybe[Boolean];
 # splice takes the array whole, then a LIST as push does. With no length
 # it removes to the end, as `scalar(@array)` does, a length past the end
 # being clipped (measured: `splice(@a, 1)` and `splice(@a, 1, scalar(@a))`
@@ -830,9 +836,9 @@ sub syscall (Int $number, List @args) Int;
 # sysopen takes a handle, a path and the O_ flags, and permissions, 0666
 # with none (measured under umask 0: a file it creates is 0666). It yields
 # true, or undef on failure.
-sub sysopen (Glob *fh, Str $path, Int $mode, Int $perms = 0666) Maybe[Boolean];
+sub sysopen :writes(fh) (Glob *fh, Str $path, Int $mode, Int $perms = 0666) Maybe[Boolean];
 # Measured as read, above.
-sub sysread (Glob *fh, Scalar \$buffer, Int $length, Int $offset = 0) Maybe[Int];
+sub sysread :writes(buffer) (Glob *fh, Scalar \$buffer, Int $length, Int $offset = 0) Maybe[Int];
 # sysseek yields the new position, a position of 0 being the string
 # "0 but true", and undef on error (measured: sysseek($fh, 3, 0) is 3 as
 # an IV, sysseek($fh, 0, 0) "0 but true" as a PV, a closed handle undef).
