@@ -43,7 +43,6 @@ const handlers = "sub MODIFY_CODE_ATTRIBUTES {()} sub MODIFY_SCALAR_ATTRIBUTES {
 
 // TestAttributeText: an attribute's argument is one text to its closing bracket.
 func TestAttributeText(t *testing.T) {
-	const separator = "the character after an attribute is not checked"
 	agree(t, handlers, []perlRow{
 		{`my $x :Foo(1,2); 1;`, true},
 		{`my $x :Foo(1, 2) = 3; 1;`, true},
@@ -163,8 +162,6 @@ func TestAttributeText(t *testing.T) {
 		{`my sub t :prototype(&@) :Foo($) {} t { 1 } 2; 1;`, true},
 		{`sub t :Foo(&@) {} t { 1 } 2; 1;`, false},
 	}, map[string]string{
-		`sub t :Foo(1,2)x { } 1;`:     separator,
-		`my $x :Foo(1,2)Bar(3,4); 1;`: separator,
 		`use feature 'class'; no warnings; class A { method m :Foo(1,2) { } } 1;`: "attribute names are not checked",
 		"my $x :\n\n=pod\n\nx\n\n=cut\n\nFoo(1,2) = 3; 1;":                        "pod where perl reads an operator",
 	})

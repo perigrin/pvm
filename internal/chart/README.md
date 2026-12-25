@@ -1511,8 +1511,8 @@ refused, `<snippet> <table|grammar> <byte>`.
   it, so `:Foo(1,2)` and `:Regex(^foo$)` need be no Perl. Only a class's
   `:isa(Base 1.2)` keeps its tokens, since it loads `Base`. The lexer tells the
   colon of `my $x :Foo(...)`, `our`, `state` and `field` from a ternary's as
-  `PL_in_my` does. The names, and what stands directly after an attribute
-  (`:Foo(1)x`), are not checked.
+  `PL_in_my` does. The names are not checked: whether a package takes an
+  attribute is its `MODIFY_*_ATTRIBUTES` handler's to say.
 - **Version tokens after `package`, `use` and `no`.** `grammar/versions.go`
   gives pvm's number or v-string the class toke.c forces it into, by its
   shape, strict or lax. The lexer makes a v-string after a package or class
