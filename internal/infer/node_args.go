@@ -73,8 +73,8 @@ func (w *nodeWalk[N]) counted(arg N) bool {
 
 // mayOverride is whether something the loader did not read may make the word name at byte pos another sub's than the
 // builtin's. An import whose hints alone are unread, `use Test::More`, overrides nothing, but may turn off the feature
-// that makes fc, any or all a builtin: perl 5.42.0 then compiles `sub fc {1} fc(1, 2)`. `CORE::name` is always the
-// builtin.
+// that makes the word a builtin (load.FeatureGated): perl 5.42.0 then compiles `sub fc {1} fc(1, 2)`. `CORE::name` is
+// always the builtin.
 func (w *nodeWalk[N]) mayOverride(name string, pos int) bool {
 	l := w.opts.Loaded
 	switch {
@@ -83,9 +83,8 @@ func (w *nodeWalk[N]) mayOverride(name string, pos int) bool {
 	case l == nil || l.Error != nil && l.Error.Pos <= pos:
 		return true
 	}
-	gated := name == "fc" || name == "any" || name == "all"
 	return slices.ContainsFunc(l.Unread, func(u load.Unread) bool {
-		return u.Pos <= pos && (u.Name == "" || bareName(u.Name) == name) && (!u.Hints || gated)
+		return u.Pos <= pos && (u.Name == "" || bareName(u.Name) == name) && (!u.Hints || load.FeatureGated(name))
 	})
 }
 

@@ -115,6 +115,9 @@ type INC struct {
 	Cwd                        string
 }
 
+// FeatureGated is whether word is a keyword only where a feature is on, so that unread hints may make it a sub's name.
+func FeatureGated(word string) bool { return forest.FeatureGated(word) }
+
 // Load builds src's forest and resolves its `use` statements and BEGIN blocks, read from it, with dirs as -I and no
 // perl resolved: Build(src).Load(dirs...).
 func Load(src []byte, dirs ...string) *Result {

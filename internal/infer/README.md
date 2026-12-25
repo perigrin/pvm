@@ -258,9 +258,9 @@ Only what is certain is an error. A call that some import overrides, `use subs
 'each'`, is that sub's call; and one after an import or a `BEGIN` block that
 may bring a name the loader did not read is held, since that may have overridden
 the builtin: nothing is reported and no reading is ruled out. `use Test::More`,
-whose names are read and whose hints are not, overrides nothing; only `fc`,
-`any` and `all`, which a feature makes builtins, are held after it. `CORE::each()`
-is always the builtin (`TestBuiltinArityOverridden`). A call with a parenthesized list among its
+whose names are read and whose hints are not, overrides nothing; only a word that is
+a keyword under a feature, as `fc` is, is held after it, and the chart says
+which those are (`load.FeatureGated`). `CORE::each()` is always the builtin (`TestBuiltinArityOverridden`). A call with a parenthesized list among its
 arguments is not judged either, since perl counts `pipe(my ($r, $w))` as two
 and `localtime((1, 2))` as one: `localtime((1, 2))` is an error the walk misses.
 
@@ -323,10 +323,9 @@ compiles with extra arguments are those `CORE.tpm` marks `:extra_args`, and
 those whose prototype is one handle or one reference (`takesExtra`).
 An operand may be an empty list, so `not()`, whose `not` `CORE.tpm` also
 declares a prefix operator, and `do()` have one (`TestEmptyListIsAnOperand`).
-Three conditions still list builtins by name, and
-`TestNodeInferCoreTablesFromTpm` allows no other: `fc`, `any` and `all`, which a feature turns on (`mayOverride`);
-`eval` and `sort`, whose block a `return` leaves; and `pop` and `shift`, which
-give one element.
+Two conditions still list builtins by name, and
+`TestNodeInferCoreTablesFromTpm` allows no other: `eval` and `sort`, whose
+block a `return` leaves; and `pop` and `shift`, which give one element.
 
 ## Calls, subs and packages
 
