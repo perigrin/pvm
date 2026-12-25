@@ -351,6 +351,8 @@ type declared struct {
 	proto, name                          string
 	pos                                  int
 	body, lexical, parens, rvalue, maybe bool
+	// signature is whether the loader marks the prototype as one that may be a signature.
+	signature bool
 }
 
 // ownImports are the modules whose subs are made in the package that uses them; another module exports its own. A
@@ -381,7 +383,7 @@ func (w *nodeWalk[N]) declaredSub(name string, pos int) (d declared, ok bool) {
 		if !ownImports[i.Module] && !strings.HasSuffix(i.Module, ".pl") {
 			full = qualify(bareName(q), i.Module)
 		}
-		all = append(all, declared{proto: i.Prototype, name: full, pos: i.Pos, body: i.Module != "subs"})
+		all = append(all, declared{proto: i.Prototype, name: full, pos: i.Pos, body: i.Module != "subs", signature: i.MaybeSignature})
 	}
 	all = append(all, w.subs[q]...)
 	if strings.HasPrefix(q, "builtin::") {
@@ -392,7 +394,7 @@ func (w *nodeWalk[N]) declaredSub(name string, pos int) (d declared, ok bool) {
 	if w.opts.Loaded != nil {
 		for _, s := range w.opts.Loaded.Defined {
 			if s.Name == q {
-				all = append(all, declared{proto: s.Prototype, name: q, pos: s.Pos, body: true})
+				all = append(all, declared{proto: s.Prototype, name: q, pos: s.Pos, body: true, signature: s.MaybeSignature})
 			}
 		}
 	}
@@ -803,7 +805,7 @@ func (w *nodeWalk[N]) argCount(arg N) (least, most int) {
 // prototype for certain unless everything before it that could have turned the signatures feature on was read.
 func (w *nodeWalk[N]) maybeSignature(d declared) bool {
 	l := w.opts.Loaded
-	return d.parens && (l == nil || l.Error != nil && l.Error.Pos <= d.pos || load.MayBeSignature(l.Unread, d.pos))
+	return d.signature || d.parens && (l == nil || l.Error != nil && l.Error.Pos <= d.pos || load.MayBeSignature(l.Unread, d.pos))
 }
 
 // refuse reports n as what perl refuses at compile time, by its refusal code, and the reading that has it as

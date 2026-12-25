@@ -1432,14 +1432,14 @@ func (tg *tagger) exports(from, to int, ctx context, line string) bool {
 		if strings.ContainsAny(name[:1], "$@%") {
 			continue
 		}
-		d := &Decl{Name: strings.TrimPrefix(name, "&"), Lexical: true}
+		d := Decl{Name: strings.TrimPrefix(name, "&"), Lexical: true}
 		if ts := its[i+1].toks; len(ts) == 3 && ts[0].text == `\` && ts[1].text == "&" && ts[2].kind == lexer.Word {
 			sub := qualified(tg.module, ts[2].text)
 			if k := tg.st.lastSub(sub); k >= 0 {
-				d.Prototype, d.PrototypeKnown = tg.st.subs[k].proto, true
+				d = d.with(tg.st.def(tg.st.subs[k]))
 			}
 		}
-		decls = append(decls, d)
+		decls = append(decls, &d)
 	}
 	if len(its)%2 != 0 {
 		return false

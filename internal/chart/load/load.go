@@ -27,11 +27,13 @@ import (
 
 // Decl is one name a `use` declares in its caller: its prototype in parentheses ("" for none) where PrototypeKnown,
 // the typed signatures a `.tpm` gives it, the byte where the statement bringing it in ends and the package in force
-// there. Lexical marks a `use builtin` import, in scope whatever package follows.
+// there. Lexical marks a `use builtin` import, in scope whatever package follows. MaybeSignature is whether the
+// prototype may be a signature instead, as MayBeSignature says: the parse reads it as a prototype all the same.
 type Decl struct {
 	Name           string
 	Prototype      string
 	PrototypeKnown bool
+	MaybeSignature bool
 	Signatures     []types.Signature
 	Lexical        bool
 	Module         string

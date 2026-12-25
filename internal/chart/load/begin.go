@@ -1840,9 +1840,9 @@ func (s *session) require(sc *fileScope, path, method string, pos int, pkg strin
 				unread(name, fmt.Sprintf("%s defines %s, whose prototype is not read", path, name))
 			}
 			if own, ok := strings.CutPrefix(name, requirer+"::"); ok {
-				sc.decls = append(sc.decls, Decl{Name: own, Prototype: d.proto, PrototypeKnown: d.known, Module: path, Pos: pos, Package: pkg})
+				sc.decls = append(sc.decls, Decl{Name: own, Module: path, Pos: pos, Package: pkg}.with(d))
 			} else {
-				sc.defined = append(sc.defined, Decl{Name: name, Prototype: d.proto, PrototypeKnown: d.known, Module: path, Pos: pos, Package: pkg})
+				sc.defined = append(sc.defined, Decl{Name: name, Module: path, Pos: pos, Package: pkg}.with(d))
 			}
 		}
 	} else {
@@ -1869,9 +1869,9 @@ func (s *session) glob(sc *fileScope, st *statements, e effect, blk beginBlock) 
 	}
 	d := Decl{Name: e.name, Module: "BEGIN", Pos: blk.end, Package: blk.pkg}
 	if e.target == anonSub {
-		d.Prototype, d.PrototypeKnown = e.proto, true
+		d = d.with(anonDef(e.proto, sc.unread, blk.end))
 	} else if e.target != "" {
-		d.Prototype, d.PrototypeKnown = s.prototypeOf(sc, st, e.target, blk)
+		d = d.with(s.prototypeOf(sc, st, e.target, blk))
 	}
 	sc.decls = append(sc.decls, d)
 	if !d.PrototypeKnown {
@@ -1882,13 +1882,13 @@ func (s *session) glob(sc *fileScope, st *statements, e effect, blk beginBlock) 
 
 // prototypeOf is a glob alias target's prototype, as RD's aliasTarget finds it: CORE's, an import in scope at the
 // block, or a sub the file declares before it.
-func (s *session) prototypeOf(sc *fileScope, st *statements, target string, blk beginBlock) (string, bool) {
+func (s *session) prototypeOf(sc *fileScope, st *statements, target string, blk beginBlock) subDef {
 	if name, ok := strings.CutPrefix(target, "CORE::"); ok {
 		if core := s.coreProtos(); core != nil {
 			proto, known := core[name]
-			return proto, known
+			return subDef{proto: proto, known: known}
 		}
-		return "", false
+		return subDef{}
 	}
 	qualified := target
 	if !strings.Contains(target, "::") {
@@ -1901,15 +1901,15 @@ func (s *session) prototypeOf(sc *fileScope, st *statements, target string, blk 
 			key = d.Package + "::" + key
 		}
 		if d.Lexical && d.Name == target || key == qualified {
-			return d.Prototype, d.PrototypeKnown
+			return d.def()
 		}
 	}
 	for i := len(st.subs) - 1; i >= 0; i-- {
 		if sub := st.subs[i]; sub.at < blk.end && sub.name == qualified {
-			return sub.proto, true
+			return st.def(sub)
 		}
 	}
-	return "", false
+	return subDef{}
 }
 
 // coreProtos are CORE.tpm's prototypes, nil where it is not read.

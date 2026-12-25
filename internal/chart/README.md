@@ -924,6 +924,18 @@ gives none (on 5.42.0, an imported `frob` with no prototype makes `frob
 `FOO + 1` read as `FOO() + 1`). A prototype the loader cannot read leaves the
 export unread.
 
+What a sub writes in parentheses after its name is read as a prototype, though
+it may be a signature where something before it, not read, may have turned
+signatures on. The declaration then carries `Decl.MaybeSignature`
+(`MayBeSignature`), through an export, `builtin::export_lexically` and
+`*g = \&f` too, and `internal/infer` reports no `call_arity` from it.
+
+**Known gap.** The parse does not ask for that mark, so it can refuse a file
+perl compiles. With `D.pm` holding `BEGIN { my $f = "signatures"; require
+feature; feature->import($f) }` and then an exported `sub none () {0}`, perl
+5.42.0 compiles `use D; my $x = none 1;` as `none(1)`, and dies of one argument
+too many only where the call runs; the chart refuses the file at `1`.
+
 `use subs LIST` is read natively, with no `subs.pm` found and no perl
 resolved, as perl 5.42.0's `subs.pm` 1.04 does it: each name is assigned
 `*{"${callpack}::$sym"} = \&{"${callpack}::$sym"}`, so it is an imported sub
