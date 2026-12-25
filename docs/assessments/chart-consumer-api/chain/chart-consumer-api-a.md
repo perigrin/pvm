@@ -2692,81 +2692,6 @@ A new ratchet key follows `main.go`'s convention: put the set to perigrin once (
 
 The copy of this issue was lost with a machine on 2026-12-25. This is the text of 15 December 2026 (`docs/assessments/chart-consumer-api/chain/issues.json`); later changes to it are lost, except where it says so.
 
-<!-- zhi:issue 01a27252-ec34-7872-8ea7-1ee72bf8ea89 -->
-## Govern the perl-recorded infer goldens by a known-miss list, and run the infer golden ratchet on the new infer
-
-```yaml
-title: Govern the perl-recorded infer goldens by a known-miss list, and run the infer golden ratchet on the new infer
-state: pending
-urgency: normal
-milestone: chart-consumer-api-a
-blocked_by:
-- 01a27252-ebfb-7a7a-834b-c37132fc43e2
-- 01a27252-eaed-7ca4-be91-28b332b636a4
-blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
-- 01a27252-eca6-7cdb-8c8c-015a74d7a787
-created: 2026-12-14T02:12:46.772461107Z
-updated: 2026-12-25T01:23:01.399373681Z
-```
-
-## Prerequisites
-
-- [ ] Report survivors that disagree as G8 diagnostics, bound infer's branching, and build the CST from infer's choices
-- [ ] Give psc a repeatable -I in perl's order, drop the file's directory and project lib from its roots, and pass -I in every fixture that relied on them
-
-## Context
-
-- paths: `internal/infer/golden_test.go` (`TestLoweredGoldenRatchet`), `internal/infer/precision_test.go` (`TestInferencePrecision`), `internal/infer/testdata/lowered/matching.txt`, the known-miss list (new; home and format the builder's), a checksum manifest of the goldens (new), the milestone body (G5's two golden lines)
-- commands: `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1`, `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make test`
-- entrypoints: `internal/infer/golden_test.go`, `internal/infer/testdata/lowered/`
-
-G5. The goldens under `internal/infer/testdata/lowered` are written from what perl does. A G1a miss never edits one: the fixture leaves `matching.txt` and enters the known-miss list with its reason, the one way the list may shrink. The list governs every reader of those goldens: each skips a listed miss and fails if it starts matching. This issue builds the list, runs the infer ratchet on the new `infer` under it, and gives `psc`'s readers the shared check they adopt when `psc` moves.
-
-- R12a / H-R8 / I-R5 / J-R9 / G7-R1: the list's home, format and two-way check (a listed miss that matches fails; a mismatch not listed fails); never-matched fixtures are kept apart from misses.
-- P19 / F15 / J-R10 / F16: each entry records the node, the rule that picked, the reading kept and perl's.
-- R8: a lowered fixture that gains a G8 diagnostic is a known miss with its reason, unless perl's reading is among agreeing survivors.
-- R12b (count): settle 227 fixtures and 227 `matching.txt` lines on `4413be47` against the 229 cited; record which is right.
-- J-R11: the ratchet's comment no longer says `matching.txt` only grows.
-- F18: `TestInferencePrecision`'s perl floor gets the known-miss route.
-- No perl-recorded golden is edited: a committed checksum manifest of every `.golden` at `4413be47`, and a test that every golden still matches it, wherever the directory later moves.
-
-**Conventions** (milestone Context, "Conventions that bind every issue"): `make test` at 100% before every non-docs commit, with `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit` set; README first; every claim about perl names its version (5.42.0 is installed); test and golden in one commit with the reason, and no perl-recorded golden edited to match `infer`; mutation proofs for pinned properties; citations name symbols, never `file:line`; no workarounds, and any remedy outside the decision is a stop to perigrin.
-
-## Steps
-
-- [ ] Write `TestKnownMissListTwoWay` (a listed miss that matches fails, and an unlisted mismatch fails). Run `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run '^TestKnownMissListTwoWay$'` and see it fail; implement; run it again and see it pass; commit.
-- [ ] Write `TestKnownMissEntriesComplete` (every entry names the node, the rule that picked, the reading kept and perl's, and a reason). Run `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run '^TestKnownMissEntriesComplete$'` and see it fail; implement; run it again and see it pass; commit.
-- [ ] Write `TestPerlRecordedGoldensUnedited` (every perl-recorded golden matches its checksum at `4413be47`). Run `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run '^TestPerlRecordedGoldensUnedited$'` and see it fail; implement; run it again and see it pass; commit.
-- [ ] Write `TestInferencePrecisionKnownMiss` (`TestInferencePrecision`'s perl floor counts a listed miss as listed, not as a regression). Run `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run '^TestInferencePrecisionKnownMiss$'` and see it fail; implement; run it again and see it pass; commit.
-- [ ] Point `TestLoweredGoldenRatchet` at the new `infer` under the list; enter each miss with its reason; commit the list and the ratchet change together.
-- [ ] In the same pull request, replace the milestone's two G5 golden lines ("The issue that builds the list names its test here." and the no-edit line) with runnable commands: the first over `TestKnownMissListTwoWay` (the `psc` batch issue, `01a27252-ec46`, extends that command with its own `psc` readers' test when it writes it; this issue does not name a test that does not yet exist), the second over `TestPerlRecordedGoldensUnedited`; through `git zhi milestone show` / `milestone edit --body -`; check the stored body.
-- [ ] **Mutation proof:** edit one golden byte; show `TestPerlRecordedGoldensUnedited` red; revert.
-- [ ] **Docs (technical writer).** The known-miss list opens with a header saying what a listed miss is (a G1a miss, with its reason), which tests read it and skip a listed fixture, that a listed fixture which starts matching fails, and that moving a fixture from `matching.txt` to this list is the only way `matching.txt` shrinks.
-- [ ] Close: run `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make test` (100% pass), then `git checkout -- test/e2e/.perl-version`.
-
-## Acceptance Criteria
-
-### Positive Scenarios
-- [ ] A listed miss that matches fails, and an unlisted mismatch fails (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestKnownMissListTwoWay$" -v 2>&1 | grep -q -- "--- PASS: TestKnownMissListTwoWay ("'`)
-- [ ] Every entry names the node, the rule that picked, the reading kept and perl's, and a reason (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestKnownMissEntriesComplete$" -v 2>&1 | grep -q -- "--- PASS: TestKnownMissEntriesComplete ("'`)
-- [ ] Every perl-recorded golden matches its checksum at `4413be47` (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestPerlRecordedGoldensUnedited$" -v 2>&1 | grep -q -- "--- PASS: TestPerlRecordedGoldensUnedited ("'`)
-- [ ] `TestInferencePrecision`'s perl floor counts a listed miss as listed, not as a regression (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestInferencePrecisionKnownMiss$" -v 2>&1 | grep -q -- "--- PASS: TestInferencePrecisionKnownMiss ("'`)
-- [ ] The infer golden ratchet passes on the new `infer` under the known-miss list (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestLoweredGoldenRatchet$" -v 2>&1 | grep -q -- "--- PASS: TestLoweredGoldenRatchet ("'`)
-
-### Negative Scenarios
-- [ ] Every golden has a manifest line and every manifest line a golden: an added or removed golden fails (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestPerlRecordedGoldensManifestComplete$" -v 2>&1 | grep -q -- "--- PASS: TestPerlRecordedGoldensManifestComplete ("'`)
-- [ ] Every fixture is in exactly one of `matching.txt`, the known-miss list and the never-matched list (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestLoweredFixturesPartitioned$" -v 2>&1 | grep -q -- "--- PASS: TestLoweredFixturesPartitioned ("'`)
-- [ ] A known-miss entry naming a fixture that does not exist fails (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestKnownMissEntryForMissingFixtureFails$" -v 2>&1 | grep -q -- "--- PASS: TestKnownMissEntryForMissingFixtureFails ("'`)
-- [ ] A fixture listed twice in the known-miss list fails (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestKnownMissDuplicateEntryFails$" -v 2>&1 | grep -q -- "--- PASS: TestKnownMissDuplicateEntryFails ("'`)
-- [ ] A fixture that gains a G8 diagnostic is a listed miss, unless perl's reading is among agreeing survivors (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestKnownMissG8FixtureListed$" -v 2>&1 | grep -q -- "--- PASS: TestKnownMissG8FixtureListed ("'`)
-- [ ] The milestone's G5 golden lines are no longer prose: they name the no-edit test (`sh -c 'git zhi milestone show chart-consumer-api-a | grep -q "TestPerlRecordedGoldensUnedited"'`)
-- [ ] The milestone's G5 known-miss line is no longer prose: it names the two-way list test (`sh -c 'git zhi milestone show chart-consumer-api-a | grep -q "TestKnownMissListTwoWay"'`)
-
-## Restored
-
-The copy of this issue was lost with a machine on 2026-12-25. This is the text of 15 December 2026 (`docs/assessments/chart-consumer-api/chain/issues.json`); later changes to it are lost, except where it says so.
-
 <!-- zhi:issue 01a27252-ec80-7992-96c2-26e4cf2b8af8 -->
 ## Report each refusal perl makes and the chart accepts as an infer diagnostic with its code
 
@@ -3625,6 +3550,167 @@ assigned: agent:83bb085ccd05-173
 ## Acceptance criteria
 
 - [ ] The forms above agree with perl 5.42.0 (`go test ./internal/infer/... -run TestAmpersandNameArity -v | grep -q -- "--- PASS: TestAmpersandNameArity"`)
+
+<!-- zhi:issue 01a2ae78-0998-7e7b-9b9e-54e20ffdc57f -->
+## Record narrowed variables and main's subs in the symbol table as before
+
+```yaml
+title: Record narrowed variables and main's subs in the symbol table as before
+state: in-progress
+urgency: normal
+milestone: chart-consumer-api-a
+blocks:
+- 01a27252-ec34-7872-8ea7-1ee72bf8ea89
+created: 2026-12-25T18:30:32.088276094Z
+updated: 2026-12-25T18:30:33.941006276Z
+sessions:
+- start_sha: 92b71f09baefdc7dae73dabe1d05403cb79a586c
+  end_sha: ""
+  commits: 0
+  started_at: 2026-12-25T18:30:33.941006276Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-174
+  timestamp: 2026-12-25T18:30:33.941006276Z
+labels:
+- model:opus
+assigned: agent:83bb085ccd05-174
+```
+
+## Why
+
+On dff9248a1 the new infer matches 121 of the 227 perl-recorded goldens in internal/infer/testdata/lowered. 63 of the 106 misses are in its symbol table, not in a type (measured by the author of 01a27252-ec34, 2026-12-25):
+
+- 52 lack a symbol for a narrowed variable: in `if (defined $x) { ... }` the old infer also lists `$x` with its type inside the branch; the new one lists only the declaration.
+- 11 differ in a name only: the new infer writes `main::foo`, the goldens `foo`.
+
+psc's editor looks a symbol up by its name for hover, so both would show to a person. G5 forbids editing the goldens for this, and the known-miss list is only for a reading infer picks and perl does not have. So infer records both as the old one does; the test does not hide them.
+
+## Acceptance criteria
+
+- [ ] A narrowed variable has its symbol inside the branch, and a sub of main its plain name (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestSymbolsLikeGoldens$" -v 2>&1 | grep -q -- "--- PASS: TestSymbolsLikeGoldens ("'`)
+
+<!-- zhi:issue 01a2ae78-12e0-785b-9beb-7609024a2c28 -->
+## Give the new infer the types the perl-recorded goldens hold
+
+```yaml
+title: Give the new infer the types the perl-recorded goldens hold
+state: in-progress
+urgency: normal
+milestone: chart-consumer-api-a
+blocks:
+- 01a27252-ec34-7872-8ea7-1ee72bf8ea89
+created: 2026-12-25T18:30:34.464667252Z
+updated: 2026-12-25T18:30:36.046175337Z
+sessions:
+- start_sha: 92b71f09baefdc7dae73dabe1d05403cb79a586c
+  end_sha: ""
+  commits: 0
+  started_at: 2026-12-25T18:30:36.046175337Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-175
+  timestamp: 2026-12-25T18:30:36.046175337Z
+labels:
+- model:opus
+assigned: agent:83bb085ccd05-175
+```
+
+## Why
+
+On dff9248a1 the new infer matches 121 of the 227 perl-recorded goldens in internal/infer/testdata/lowered. 43 of the 106 misses are types, symbols of another kind, or a diagnostic (measured by the author of 01a27252-ec34, 2026-12-25):
+
+- Most are wider than perl's answer: `$1` after a match, `$r->[0]`, slices, `\&f` and `sprintf("%d")` are Scalar or Str where the golden is exact.
+- Some are false: an element of `keys %h`, `sort @n` or `map { "x$_" } @n` is typed Int, because `elemType` falls back to the type of the whole expression, which there is a count.
+- One diagnostic is missing: `$a[$x]` with `$x` an array reference (vars/index_ref.pl).
+
+G5 forbids editing the goldens for this, and the known-miss list is only for a reading infer picks and perl does not have. So they are fixed in infer.
+
+## What
+
+False types first, then the diagnostic, then the wide ones. Where perl 5.42.0's own answer speaks against a golden, stop and bring it to the orchestrator with that answer; perigrin decides about the golden.
+
+## Acceptance criteria
+
+- [ ] No element of a list-returning builtin is typed by the builtin's count (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestElementTypeOfListBuiltins$" -v 2>&1 | grep -q -- "--- PASS: TestElementTypeOfListBuiltins ("'`)
+- [ ] Every golden the old infer matches is matched by the new one, or is named here with perigrin's ruling (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestNewInferOnLoweredGoldens$" -v 2>&1 | grep -q -- "--- PASS: TestNewInferOnLoweredGoldens ("'`)
+
+<!-- zhi:issue 01a27252-ec34-7872-8ea7-1ee72bf8ea89 -->
+## Govern the perl-recorded infer goldens by a known-miss list, and run the infer golden ratchet on the new infer
+
+```yaml
+title: Govern the perl-recorded infer goldens by a known-miss list, and run the infer golden ratchet on the new infer
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+blocked_by:
+- 01a27252-ebfb-7a7a-834b-c37132fc43e2
+- 01a27252-eaed-7ca4-be91-28b332b636a4
+- 01a2ae78-0998-7e7b-9b9e-54e20ffdc57f
+- 01a2ae78-12e0-785b-9beb-7609024a2c28
+blocks:
+- 01a27252-ec46-76bb-8dd2-399184d82f82
+- 01a27252-eca6-7cdb-8c8c-015a74d7a787
+created: 2026-12-14T02:12:46.772461107Z
+updated: 2026-12-25T18:30:35.927725321Z
+```
+
+## Prerequisites
+
+- [ ] Report survivors that disagree as G8 diagnostics, bound infer's branching, and build the CST from infer's choices
+- [ ] Give psc a repeatable -I in perl's order, drop the file's directory and project lib from its roots, and pass -I in every fixture that relied on them
+
+## Context
+
+- paths: `internal/infer/golden_test.go` (`TestLoweredGoldenRatchet`), `internal/infer/precision_test.go` (`TestInferencePrecision`), `internal/infer/testdata/lowered/matching.txt`, the known-miss list (new; home and format the builder's), a checksum manifest of the goldens (new), the milestone body (G5's two golden lines)
+- commands: `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1`, `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make test`
+- entrypoints: `internal/infer/golden_test.go`, `internal/infer/testdata/lowered/`
+
+G5. The goldens under `internal/infer/testdata/lowered` are written from what perl does. A G1a miss never edits one: the fixture leaves `matching.txt` and enters the known-miss list with its reason, the one way the list may shrink. The list governs every reader of those goldens: each skips a listed miss and fails if it starts matching. This issue builds the list, runs the infer ratchet on the new `infer` under it, and gives `psc`'s readers the shared check they adopt when `psc` moves.
+
+- R12a / H-R8 / I-R5 / J-R9 / G7-R1: the list's home, format and two-way check (a listed miss that matches fails; a mismatch not listed fails); never-matched fixtures are kept apart from misses.
+- P19 / F15 / J-R10 / F16: each entry records the node, the rule that picked, the reading kept and perl's.
+- R8: a lowered fixture that gains a G8 diagnostic is a known miss with its reason, unless perl's reading is among agreeing survivors.
+- R12b (count): settle 227 fixtures and 227 `matching.txt` lines on `4413be47` against the 229 cited; record which is right.
+- J-R11: the ratchet's comment no longer says `matching.txt` only grows.
+- F18: `TestInferencePrecision`'s perl floor gets the known-miss route.
+- No perl-recorded golden is edited: a committed checksum manifest of every `.golden` at `4413be47`, and a test that every golden still matches it, wherever the directory later moves.
+
+**Conventions** (milestone Context, "Conventions that bind every issue"): `make test` at 100% before every non-docs commit, with `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit` set; README first; every claim about perl names its version (5.42.0 is installed); test and golden in one commit with the reason, and no perl-recorded golden edited to match `infer`; mutation proofs for pinned properties; citations name symbols, never `file:line`; no workarounds, and any remedy outside the decision is a stop to perigrin.
+
+## Steps
+
+- [ ] Write `TestKnownMissListTwoWay` (a listed miss that matches fails, and an unlisted mismatch fails). Run `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run '^TestKnownMissListTwoWay$'` and see it fail; implement; run it again and see it pass; commit.
+- [ ] Write `TestKnownMissEntriesComplete` (every entry names the node, the rule that picked, the reading kept and perl's, and a reason). Run `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run '^TestKnownMissEntriesComplete$'` and see it fail; implement; run it again and see it pass; commit.
+- [ ] Write `TestPerlRecordedGoldensUnedited` (every perl-recorded golden matches its checksum at `4413be47`). Run `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run '^TestPerlRecordedGoldensUnedited$'` and see it fail; implement; run it again and see it pass; commit.
+- [ ] Write `TestInferencePrecisionKnownMiss` (`TestInferencePrecision`'s perl floor counts a listed miss as listed, not as a regression). Run `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run '^TestInferencePrecisionKnownMiss$'` and see it fail; implement; run it again and see it pass; commit.
+- [ ] Point `TestLoweredGoldenRatchet` at the new `infer` under the list; enter each miss with its reason; commit the list and the ratchet change together.
+- [ ] In the same pull request, replace the milestone's two G5 golden lines ("The issue that builds the list names its test here." and the no-edit line) with runnable commands: the first over `TestKnownMissListTwoWay` (the `psc` batch issue, `01a27252-ec46`, extends that command with its own `psc` readers' test when it writes it; this issue does not name a test that does not yet exist), the second over `TestPerlRecordedGoldensUnedited`; through `git zhi milestone show` / `milestone edit --body -`; check the stored body.
+- [ ] **Mutation proof:** edit one golden byte; show `TestPerlRecordedGoldensUnedited` red; revert.
+- [ ] **Docs (technical writer).** The known-miss list opens with a header saying what a listed miss is (a G1a miss, with its reason), which tests read it and skip a listed fixture, that a listed fixture which starts matching fails, and that moving a fixture from `matching.txt` to this list is the only way `matching.txt` shrinks.
+- [ ] Close: run `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make test` (100% pass), then `git checkout -- test/e2e/.perl-version`.
+
+## Acceptance Criteria
+
+### Positive Scenarios
+- [ ] A listed miss that matches fails, and an unlisted mismatch fails (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestKnownMissListTwoWay$" -v 2>&1 | grep -q -- "--- PASS: TestKnownMissListTwoWay ("'`)
+- [ ] Every entry names the node, the rule that picked, the reading kept and perl's, and a reason (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestKnownMissEntriesComplete$" -v 2>&1 | grep -q -- "--- PASS: TestKnownMissEntriesComplete ("'`)
+- [ ] Every perl-recorded golden matches its checksum at `4413be47` (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestPerlRecordedGoldensUnedited$" -v 2>&1 | grep -q -- "--- PASS: TestPerlRecordedGoldensUnedited ("'`)
+- [ ] `TestInferencePrecision`'s perl floor counts a listed miss as listed, not as a regression (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestInferencePrecisionKnownMiss$" -v 2>&1 | grep -q -- "--- PASS: TestInferencePrecisionKnownMiss ("'`)
+- [ ] The infer golden ratchet passes on the new `infer` under the known-miss list (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestLoweredGoldenRatchet$" -v 2>&1 | grep -q -- "--- PASS: TestLoweredGoldenRatchet ("'`)
+
+### Negative Scenarios
+- [ ] Every golden has a manifest line and every manifest line a golden: an added or removed golden fails (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestPerlRecordedGoldensManifestComplete$" -v 2>&1 | grep -q -- "--- PASS: TestPerlRecordedGoldensManifestComplete ("'`)
+- [ ] Every fixture is in exactly one of `matching.txt`, the known-miss list and the never-matched list (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestLoweredFixturesPartitioned$" -v 2>&1 | grep -q -- "--- PASS: TestLoweredFixturesPartitioned ("'`)
+- [ ] A known-miss entry naming a fixture that does not exist fails (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestKnownMissEntryForMissingFixtureFails$" -v 2>&1 | grep -q -- "--- PASS: TestKnownMissEntryForMissingFixtureFails ("'`)
+- [ ] A fixture listed twice in the known-miss list fails (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestKnownMissDuplicateEntryFails$" -v 2>&1 | grep -q -- "--- PASS: TestKnownMissDuplicateEntryFails ("'`)
+- [ ] A fixture that gains a G8 diagnostic is a listed miss, unless perl's reading is among agreeing survivors (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestKnownMissG8FixtureListed$" -v 2>&1 | grep -q -- "--- PASS: TestKnownMissG8FixtureListed ("'`)
+- [ ] The milestone's G5 golden lines are no longer prose: they name the no-edit test (`sh -c 'git zhi milestone show chart-consumer-api-a | grep -q "TestPerlRecordedGoldensUnedited"'`)
+- [ ] The milestone's G5 known-miss line is no longer prose: it names the two-way list test (`sh -c 'git zhi milestone show chart-consumer-api-a | grep -q "TestKnownMissListTwoWay"'`)
+
+## Restored
+
+The copy of this issue was lost with a machine on 2026-12-25. This is the text of 15 December 2026 (`docs/assessments/chart-consumer-api/chain/issues.json`); later changes to it are lost, except where it says so.
 
 <!-- zhi:issue 01a27252-ec46-76bb-8dd2-399184d82f82 -->
 ## Move psc check, analyze and parse onto the chart and the new infer, and the e2e harness off lower
