@@ -1,0 +1,126 @@
+# What the token at ~ reads as after a named operator or a comma: the source, the terminals the chart keeps for that token
+# (REFUSED where it refuses the file, NOTOK where the token is part of another), and what perl 5.42.0 makes of the source
+# (perl -MO=Deparse,-p, its pragma lines left out, or its first error). Read by TestTermAfterNamedOperator.
+use v5.36; sub f($x, ~%h) { 1 }	PERLY_PERCENT_SIGN	sub BEGIN { (require v5.36); () } sub f ($x, %h) { 1; }
+use v5.36; sub f($x, ~%) { 1 }	PERLY_PERCENT_SIGN	sub BEGIN { (require v5.36); () } sub f ($x, %) { 1; }
+use v5.36; sub f($, ~%) { 1 }	PERLY_PERCENT_SIGN	sub BEGIN { (require v5.36); () } sub f ($, %) { 1; }
+use v5.36; sub f($x, $y = 1, ~%) { 1 }	PERLY_PERCENT_SIGN	sub BEGIN { (require v5.36); () } sub f ($x, $y = 1, %) { 1; }
+use v5.36; sub f($x, $=, ~@) { 1 }	PERLY_SNAIL	sub BEGIN { (require v5.36); () } sub f ($x, $=, @) { 1; }
+use v5.36; sub f($x, $y = -1, $z = ~- 2) { 1 }	PERLY_MINUS	sub BEGIN { (require v5.36); () } sub f ($x, $y = (-1), $z = (-2)) { 1; }
+use v5.36; sub f($x, $y = ref ~- 2, $z=1) { 1 }	PERLY_MINUS	sub BEGIN { (require v5.36); () } sub f ($x, $y = ref((-2)), $z = 1) { 1; }
+use v5.36; my $f = sub ($x, ~%h) { 1 };	PERLY_PERCENT_SIGN	sub BEGIN { (require v5.36); () } (my($f) = sub ($x, %h) { 1; } );
+use v5.36; for my ($i, $j) (1, ~- 2) { 1 }	PERLY_MINUS	sub BEGIN { (require v5.36); () } foreach my ($i, $j) ((1, (-2))) { '???'; }
+sub f($$;~%) { 1 }	NOTOK	sub f ($$;%) { 1; }
+push @a, ~*shift - 1;	PERLY_STAR	push(@a, (*shift - 1));
+push @a, *shift ~- 1;	ADDOP	push(@a, (*shift - 1));
+push @a, * shift ~- 1;	ADDOP	push(@a, (*shift - 1));
+push @a, *{"x"} ~- 1;	ADDOP	push(@a, (*{'x';} - 1));
+push @a, *x{IO}, ~- 1;	PERLY_MINUS	push(@a, *x{'IO'}, (-1));
+@a = (x => 1, ~x => 2);	BAREWORD	(@a = ('x', 1, 'x', 2));
+@a = (1, ~x);	BAREWORD	(@a = (1, 'x'));
+sub x {1} @a = (1, ~x);	BAREWORD	sub x { 1; } (@a = (1, x()));
+sub x {1} @a = (1, ~x 3);	REFUSED	sub x { 1; } (@a = (1, x(3)));
+sub x {1} @a = (1, ~x => 3);	BAREWORD	sub x { 1; } (@a = (1, 'x', 3));
+@a = (y => 1, ~x=> 2);	BAREWORD	(@a = ('y', 1, 'x', 2));
+@a = (1,) ~x 3;	MULOP	(@a = ((1) x 3));
+@a = (1,2,) ~x $n;	MULOP	(@a = (((1, 2)) x $n));
+my @b = (0,) ~x @a;	MULOP	(my(@b) = ((0) x @a));
+@a = (qw(a b),) ~x 3;	MULOP	(@a = ((('a', 'b')) x 3));
+@a = ('a',) ~x 3, 1;	MULOP	((@a = (('a') x 3)), '???');
+%h = (a => ~-bar => 1);	PERLY_MINUS	(%h = ('a', '-bar', 1));
+%h = (-a => ~-1, -b => ~1);	PERLY_MINUS	(%h = ('-a', (-1), '-b', 18446744073709551614));
+@a = sort { $a <=> $b } 1, ~<$fh>;	THING	(@a = (sort {$a <=> $b} 1, readline($fh)));
+@a = (1, ~<<A, 2);	REFUSED	refused: Can't find string terminator "A" anywhere before EOF at -e line 1.
+print STDERR 1, ~- 1;	PERLY_MINUS	print(STDERR 1, (-1));
+print {$fh} 1, ~* x;	PERLY_STAR	print({$fh;} 1, *x);
+substr($x, 0, 1,) ~= 1;	ASSIGNOP	substr($x, 0, 1) = 1;
+substr $x, 0, 1, ~= 1;	ASSIGNOP	substr($x, 0, 1) = 1;
+substr $x, 0, 1, ~.= 1;	ASSIGNOP	(substr($x, 0, 1) .= '1');
+substr $x, 0, 1, ~=~ s/a/b/;	MATCHOP	(substr($x, 0, 1) =~ s/a/b/);
+substr $x, 0, 1, ~x= 2;	BAREWORD	refused: Can't modify constant item in scalar assignment at -e line 1, near "2;"
+substr $x, 0, 1, ~-= 2;	ASSIGNOP	refused: syntax error at -e line 1, near "-="
+substr $x, 0, 1, ~*= 2;	REFUSED	refused: Number found where operator expected (Missing operator before "2"?) at -e line 1, near "*= 2"
+substr $x, 0, 1, ~|| 2;	OROR	(substr($x, 0, 1) or '???');
+substr $x, 0, 1, ~. "a";	ADDOP	(substr($x, 0, 1) . 'a');
+substr $x, 0, 1, ~? 1 : 2;	PERLY_QUESTION_MARK	(substr($x, 0, 1) ? '???' : '???');
+substr $x, 0, 1, ~== 1;	CHEQOP	(substr($x, 0, 1) == 1);
+substr $x, 0, 1, ~<= 1;	CHRELOP	refused: Unterminated <> operator at -e line 1.
+substr $x, 0, 1, ~% 2;	REFUSED	substr($x, 0, 1, %2);
+substr $x, 0, 1, ~** 2;	REFUSED	refused: Number found where operator expected (Missing operator before "2"?) at -e line 1, near "** 2"
+my ($x, $y,) ~= @_;	ASSIGNOP	(my($x, $y) = @_);
+($x,) ~- 1;	ADDOP	($x - 1);
+@{$x}[1,] ~- 1;	ADDOP	(@{$x;}[1] - 1);
+$h{1,2,} ~- 1;	ADDOP	($h{join($;, 1, 2)} - 1);
+f(1,)->[0] ~- 1;	ADDOP	(f(1)->[0] - 1);
+local ($a, ~*FH);	PERLY_STAR	local($a, *FH);
+open(my $f, ~'<', 1);	THING	open(my $f, '<', 1);
+return 1, ~-1;	PERLY_MINUS	(return 1, (-1));
+$c ? (1, ~-1) : 2;	PERLY_MINUS	($c ? ('???', '???') : '???');
+unshift @a, ~&foo;	PERLY_AMPERSAND	unshift(@a, &foo);
+unshift @a, ~&$foo;	PERLY_AMPERSAND	unshift(@a, &$foo);
+unshift @a, ~& $foo;	PERLY_AMPERSAND	unshift(@a, &$foo);
+f(1, ~%$x, 2);	CAST_PERCENT_SIGN	f(1, %$x, 2);
+f(1, ~% $x, 2);	CAST_PERCENT_SIGN	f(1, %$x, 2);
+f 1, ~+(2) x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "f"?) at -e line 1, near "f 1"
+f 1, ~+{ %$x };	REFUSED	refused: Number found where operator expected (Do you need to predeclare "f"?) at -e line 1, near "f 1"
+f 1, ~-f $x;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "f"?) at -e line 1, near "f 1"
+f 1, ~-shift;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "f"?) at -e line 1, near "f 1"
+f 1, ~- shift;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "f"?) at -e line 1, near "f 1"
+if (defined ~*x) { 1 }	PERLY_STAR	if (defined(*x)) { '???'; }
+foo(map ~+{ a => 1 }, @x);	PERLY_PLUS	foo(map({'a', 1}, @x));
+f(return ~-1);	PERLY_MINUS	f((return (-1)));
+$x = $c ? 1 : ref ~*x;	PERLY_STAR	($x = ($c ? 1 : ref(*x)));
+sub lock () {1} $_ = lock ~** $y;	MULOP	sub lock () { 1; } ($_ = (1 ** $y));
+use subs 'hex'; sub hex () {5} $_ = hex ~** $y;	MULOP	sub hex () { 5; } ($_ = (5 ** $y));
+BEGIN { *CORE::GLOBAL::hex = sub () {1} } $_ = hex ~- $y;	ADDOP|PERLY_MINUS	sub BEGIN { (*CORE::GLOBAL::hex = sub () { 1 } ); } ($_ = (1 - $y));
+BEGIN { *CORE::GLOBAL::hex = sub () {1} } $_ = hex ~** $y;	MULOP	sub BEGIN { (*CORE::GLOBAL::hex = sub () { 1 } ); } ($_ = (1 ** $y));
+BEGIN { *CORE::GLOBAL::hex = sub ($) {1} } $_ = hex ~- $y;	PERLY_MINUS	sub BEGIN { (*CORE::GLOBAL::hex = sub ($) { 1; } ); } ($_ = &CORE::GLOBAL::hex((-$y)));
+use feature 'fc'; $_ = fc ~*{$y};	REFUSED	($_ = fc(*{$y;}));
+my $x : shift ~- 1;	REFUSED	refused: Invalid separator character '-' in attribute list at -e line 1, near "$x : shift "
+use subs 'defined'; sub defined () {5} $_ = defined ~- $y;	PERLY_MINUS	($_ = defined((-$y)));
+use subs 'delete'; sub delete () {5} $_ = delete ~- $y;	PERLY_MINUS	refused: delete argument is not a HASH or ARRAY element or slice at -e line 1.
+use subs 'eval'; sub eval () {5} $_ = eval ~- $y;	PERLY_MINUS	($_ = eval((-$y)));
+use subs 'exists'; sub exists () {5} $_ = exists ~- $y;	PERLY_MINUS	refused: exists argument is not a HASH or ARRAY element or a subroutine at -e line 1.
+use subs 'glob'; sub glob () {5} $_ = glob ~- $y;	PERLY_MINUS	refused: Too many arguments for main::glob at -e line 1, near "$y;"
+use subs 'goto'; sub goto () {5} $_ = goto ~- $y;	PERLY_MINUS	($_ = (goto (-$y)));
+use subs 'grep'; sub grep () {5} $_ = grep ~- $y;	PERLY_MINUS	($_ = grep((-$y)));
+use subs 'last'; sub last () {5} $_ = last ~- $y;	PERLY_MINUS	($_ = (last (-$y)));
+use subs 'map'; sub map () {5} $_ = map ~- $y;	PERLY_MINUS	($_ = map((-$y)));
+use subs 'next'; sub next () {5} $_ = next ~- $y;	PERLY_MINUS	($_ = (next (-$y)));
+use subs 'pos'; sub pos () {5} $_ = pos ~- $y;	PERLY_MINUS	refused: Can't modify negation (-) in match position at -e line 1, near "$y;"
+use subs 'print'; sub print () {5} $_ = print ~- $y;	PERLY_MINUS	($_ = print((-$y)));
+use subs 'printf'; sub printf () {5} $_ = printf ~- $y;	PERLY_MINUS	($_ = printf((-$y)));
+use subs 'prototype'; sub prototype () {5} $_ = prototype ~- $y;	PERLY_MINUS	($_ = prototype((-$y)));
+use subs 'redo'; sub redo () {5} $_ = redo ~- $y;	PERLY_MINUS	($_ = (redo (-$y)));
+use subs 'require'; sub require () {5} $_ = require ~- $y;	PERLY_MINUS	refused: Too many arguments for main::require at -e line 1, near "$y;"
+use subs 'return'; sub return () {5} $_ = return ~- $y;	PERLY_MINUS	($_ = (return (-$y)));
+use subs 'scalar'; sub scalar () {5} $_ = scalar ~- $y;	PERLY_MINUS	($_ = scalar((-$y)));
+use subs 'sort'; sub sort () {5} $_ = sort ~- $y;	PERLY_MINUS	($_ = sort((-$y)));
+use subs 'split'; sub split () {5} $_ = split ~- $y;	PERLY_MINUS	($_ = split((-$y), $_, 0));
+use subs 'study'; sub study () {5} $_ = study ~- $y;	PERLY_MINUS	($_ = study((-$y)));
+use subs 'undef'; sub undef () {5} $_ = undef ~- $y;	PERLY_MINUS	refused: Can't modify negation (-) in undef operator at -e line 1, near "$y;"
+use feature 'say'; use subs 'say'; sub say () {5} $_ = say ~- $y;	PERLY_MINUS	($_ = say((-$y)));
+sub hex ($) {5} use constant hex => 5; $_ = hex ~- $y;	ADDOP|PERLY_MINUS	($_ = (5 - $y));
+use constant lock => 5; $_ = lock ~+ $y;	ADDOP	($_ = (5 + $y));
+use subs 'hex'; sub hex () {5} $_ = hex ~& $y;	PERLY_AMPERSAND	sub hex () { 5; } ($_ = (5 & $y));
+sub f {} BEGIN { f(*CORE::GLOBAL::hex, sub () {1}) } $_ = hex ~- $y;	PERLY_MINUS	sub f { } sub BEGIN { f(*CORE::GLOBAL::hex, sub () { 1 } ); } ($_ = hex((-$y)));
+&CORE::GLOBAL::hex = sub () {1}; $_ = hex ~- $y;	PERLY_MINUS	(&CORE::GLOBAL::hex = sub () { 1 } ); ($_ = hex((-$y)));
+BEGIN { *CORE::GLOBAL::hex = sub () {1} } $_ = hex ~- $y; BEGIN { *CORE::GLOBAL::hex = sub () {2} }	ADDOP|PERLY_MINUS	sub BEGIN { (*CORE::GLOBAL::hex = sub () { 1 } ); } ($_ = (1 - $y)); sub BEGIN { (*CORE::GLOBAL::hex = sub () { 2 } ); }
+BEGIN { *CORE::GLOBAL::hex = sub ( ) {1} } $_ = hex ~- $y;	ADDOP|PERLY_MINUS	sub BEGIN { (*CORE::GLOBAL::hex = sub ( ) { 1; } ); } ($_ = (&CORE::GLOBAL::hex() - $y));
+use subs 'hex'; sub hex ( ) {5} $_ = hex ~- $y;	ADDOP	sub hex ( ) { 5; } ($_ = (&main::hex() - $y));
+sub hex () {5} $_ = hex ~- $y;	PERLY_MINUS	($_ = CORE::hex((-$y))); sub hex () { 5 }
+sub lock () {5} $_ = lock ~- $y;	ADDOP	sub lock () { 5; } ($_ = (5 - $y));
+use subs 'hex'; sub hex () {5} $_ = hex ~- $y;	ADDOP	sub hex () { 5; } ($_ = (5 - $y));
+use subs 'hex'; sub hex () {5} $_ = CORE::hex ~- $y;	PERLY_MINUS	($_ = CORE::hex((-$y)));
+use subs 'hex'; sub hex ($) {5} $_ = hex ~- $y;	PERLY_MINUS	sub hex ($) { 5; } ($_ = &main::hex((-$y)));
+use constant hex => 5; $_ = hex ~- $y;	ADDOP|PERLY_MINUS	($_ = CORE::hex((-$y))); sub hex () { 5 }
+$_ = hex ~- $y; BEGIN { *CORE::GLOBAL::hex = sub () {1} }	PERLY_MINUS	($_ = hex((-$y))); sub BEGIN { (*CORE::GLOBAL::hex = sub () { 1 } ); }
+$_ = $o->shift ~- 1;	ADDOP	($_ = ($o->shift - 1));
+$_ = shift ~- 1;	PERLY_MINUS	refused: Type of arg 1 to shift must be array (not constant item) at -e line 1, near "1;"
+$_ = shift() ~- 1;	ADDOP	($_ = (shift(@ARGV) - 1));
+$_ = -e ~- $y;	PERLY_MINUS	($_ = (-e (-$y)));
+last ~- 1;	PERLY_MINUS	(last -1);
+print STDERR 1, ~* $y;	PERLY_STAR	print(STDERR 1, *$y);
+use feature 'fc'; $_ = fc ~- $y;	PERLY_MINUS	($_ = fc((-$y)));
+$_ = fc ~- $y;	ADDOP	($_ = ('fc' - $y));
+$_ = time ~- $y;	ADDOP	($_ = (time - $y));

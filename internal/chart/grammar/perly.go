@@ -1053,7 +1053,7 @@ var perlyClasses = []ClassDecl{
 
 	{"KW_DEFER", TokenClass{Kind: ptr(lexer.Word), Text: ptr("defer")}},
 
-	{"KW_REQUIRE", TokenClass{Kind: ptr(lexer.Word), Text: ptr("require")}},
+	{"KW_REQUIRE", TokenClass{Kind: ptr(lexer.Word), Text: ptr("require"), Strong: true}},
 
 	{"KW_DO", TokenClass{Kind: ptr(lexer.Word), Text: ptr("do")}},
 
@@ -1257,9 +1257,9 @@ var perlyClasses = []ClassDecl{
 
 	{"LOOPEX", TokenClass{Kind: ptr(lexer.Word), Text: ptr("dump")}},
 	{"LOOPEX", TokenClass{Kind: ptr(lexer.Word), Text: ptr("goto")}},
-	{"LOOPEX", TokenClass{Kind: ptr(lexer.Word), Text: ptr("last")}},
-	{"LOOPEX", TokenClass{Kind: ptr(lexer.Word), Text: ptr("next")}},
-	{"LOOPEX", TokenClass{Kind: ptr(lexer.Word), Text: ptr("redo")}},
+	{"LOOPEX", TokenClass{Kind: ptr(lexer.Word), Text: ptr("last"), Strong: true}},
+	{"LOOPEX", TokenClass{Kind: ptr(lexer.Word), Text: ptr("next"), Strong: true}},
+	{"LOOPEX", TokenClass{Kind: ptr(lexer.Word), Text: ptr("redo"), Strong: true}},
 
 	// DOTDOT
 
