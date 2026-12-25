@@ -328,7 +328,8 @@ type statements struct {
 	sc      *fileScope
 	version string
 	// hinting and globs are what hintSubs gives
-	hinting, globs map[string]bool
+	hinting map[string]bool
+	globs   map[string][]glob
 }
 
 // fileSub is a named sub the file declares: its qualified name, prototype, the byte its statement starts at and its

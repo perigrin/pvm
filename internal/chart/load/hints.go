@@ -4,9 +4,9 @@
 package load
 
 import (
-	"bytes"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -361,8 +361,9 @@ func (s *session) hintsOf(module string, t tags, names []string, literal bool, s
 	return hs, gaps
 }
 
-// hintWords are what a file that makes a hint call holds one of, whatever the chart reads of it.
-var hintWords = []string{"import", "export_lexically", "^H", "WARNING_BITS", "eval", "goto"}
+// hintWords are what a file that makes a hint call holds one of, whatever the chart reads of it. An `eval {` runs no
+// string.
+var hintWords = regexp.MustCompile(`import|export_lexically|\^H|WARNING_BITS|goto|eval\s*[^\s{]`)
 
 // mayHint is whether a call of module's sub, or its load for "", may make a hint call: one it makes itself or through a
 // sub of its own file, or one of a module not found, or refused with one of hintWords in it. A .tpm says it of an import alone.
@@ -372,7 +373,7 @@ func (s *session) mayHint(module, sub string) bool {
 	case e.facts == nil:
 		src, _ := s.find(module)
 		src, _, bad := lex.Decode(src)
-		return src == nil || bad >= 0 || slices.ContainsFunc(hintWords, func(w string) bool { return bytes.Contains(src, []byte(w)) })
+		return src == nil || bad >= 0 || hintWords.Match(src)
 	case sub != "":
 		return e.facts.hintSubs[sub]
 	}
@@ -512,8 +513,8 @@ func tagImport(st *statements, module string, sure map[int64]bool, facts *Facts)
 		own := st.lastSub(name) >= 0
 		facts.ownImport = facts.ownImport || own && m.name == "import"
 		_, globs := st.hintSubs()
-		switch hints, assigned := globs[name]; {
-		case assigned && (own || hints):
+		switch assigned := globs[name]; {
+		case own && len(assigned) > 0 || slices.ContainsFunc(assigned, func(g glob) bool { return g.hints }):
 			m.t.gaps = []gap{{why: module + " assigns *" + m.name + ", and the hints of what it assigns are not read"}}
 		case own:
 			tg := newTagger(st, module, sure)
@@ -552,9 +553,15 @@ func (st *statements) lastSub(name string) int {
 // dynamic stands, among the names hintSubs gives, for a call whose sub no name gives.
 const dynamic = "\x00"
 
+// glob is a literal glob assignment, `*name = ...`: the tokens of what is assigned, and whether it may make a hint call.
+type glob struct {
+	from, to int
+	hints    bool
+}
+
 // hintSubs are the unqualified names of the file's subs that may make a hint call, themselves or through another, and
-// the qualified names its literal glob assignments define, each with whether what is assigned may.
-func (st *statements) hintSubs() (subs, globs map[string]bool) {
+// its literal glob assignments by the qualified name each defines.
+func (st *statements) hintSubs() (subs map[string]bool, globs map[string][]glob) {
 	if st.hinting != nil {
 		return st.hinting, st.globs
 	}
@@ -564,12 +571,14 @@ func (st *statements) hintSubs() (subs, globs map[string]bool) {
 		from, to int
 	}
 	r := st.sr.r
-	st.hinting, st.globs = map[string]bool{}, map[string]bool{}
+	st.hinting, st.globs = map[string]bool{}, map[string][]glob{}
 	var bodies []body
 	for k := range r.s.Tokens {
 		switch {
 		case r.text(k) == "&" && r.text(k-1) == `\` && strings.HasSuffix(r.text(k+1), "::import") && r.text(k+1) != "Exporter::import":
 			st.hinting[dynamic] = true // a reference to an import, which any call of a reference may be of
+		case r.tokIs(k, lexer.Quote) && strings.Contains(r.text(k), "::import") && (r.text(k-2) != "*" || r.text(k+2) != "="):
+			st.hinting[dynamic] = true // an import's name, which may be called by it; not `*{"M::import"} = ...`
 		case r.tok(k).Kind == lexer.Word && r.text(k) == "sub" && r.text(k-1) != "->" && r.tokIs(k+1, lexer.Word) && r.text(k+1) != "=>":
 			if open := subBody(r, k+2); open > 0 {
 				bodies = append(bodies, body{name: base(r.text(k + 1)), from: open, to: closer(r, open)})
@@ -605,7 +614,7 @@ func (st *statements) hintSubs() (subs, globs map[string]bool) {
 	}
 	for _, b := range bodies {
 		if b.glob != "" {
-			st.globs[b.glob] = st.globs[b.glob] || reaches(b)
+			st.globs[b.glob] = append(st.globs[b.glob], glob{b.from, b.to, reaches(b)})
 		}
 	}
 	return st.hinting, st.globs
@@ -636,7 +645,7 @@ func subBody(r *forestReader, k int) int {
 }
 
 // called is the sub among hinting that token k may call: named as a word, in a string that is run or by can, or, where
-// a sub other than import is among them, one that only running the code names; "" for none.
+// a sub other than import is among them, one that only running the code names; "" for none. `\&$name` calls nothing.
 func called(r *forestReader, k int, hinting map[string]bool) string {
 	if k >= len(r.s.Tokens) || len(hinting) == 0 {
 		return ""
@@ -667,7 +676,7 @@ func called(r *forestReader, k int, hinting map[string]bool) string {
 				}
 			}
 		}
-	case hinting[dynamic] && (t == "->" && (next == "(" || strings.HasPrefix(next, "$")) || t == "&" && r.tok(k).Kind == lexer.FuncSigil && !r.tokIs(k+1, lexer.Word)):
+	case hinting[dynamic] && (t == "->" && (next == "(" || strings.HasPrefix(next, "$")) || t == "&" && before != `\` && r.tok(k).Kind == lexer.FuncSigil && !r.tokIs(k+1, lexer.Word)):
 		return "a sub no name gives"
 	}
 	return ""
@@ -719,9 +728,8 @@ const maxHelpers = 1000
 // alone.
 func (tg *tagger) sub(name string, ctx context, line string) {
 	_, globs := tg.st.hintSubs()
-	_, assigned := globs[name]
 	switch tg.reads++; {
-	case assigned:
+	case len(globs[name]) > 0:
 		tg.gap(ctx, "line "+line+" calls "+name+", which a glob assignment may replace")
 		return
 	case slices.Contains(tg.calling, name) || tg.reads > maxHelpers:
@@ -921,7 +929,10 @@ func (tg *tagger) exit(from, body, to int, guarded string, ctx context, line str
 	always := guarded == "" && ctx == context{}
 	class, imports := strings.CutSuffix(r.text(from+2), "::import")
 	switch {
-	case head == "goto" && r.text(from+1) == "&" && imports && body == from+3 && class != "Exporter":
+	case head == "goto" && r.text(from+1) == "&" && imports && body == from+3:
+		if class == "Exporter" {
+			break // it makes none
+		}
 		if guarded != "" {
 			tg.gap(ctx, "line "+line+": a goto guarded by "+guarded)
 			break
@@ -1002,7 +1013,8 @@ func (tg *tagger) scan(from, to int, ctx context, line string) {
 }
 
 // elsewhere records what the word at token k runs of another file by a name the code gives, itself or through subs of
-// this file, less those seen: `M::f(...)`, `M->f`, an imported sub, or `require M`.
+// this file and what its globs are assigned, less those whose first token is in seen: `M::f(...)`, `M->f`, an imported
+// sub, or `require M`.
 //
 // shortcut: a require of a computed name and a method of an object are not seen; Mojo::Base's import has the one and
 // most have the other, so a gap at each would say nothing.
@@ -1010,6 +1022,24 @@ func (tg *tagger) elsewhere(ctx context, line string, k int, seen map[int]bool) 
 	r := tg.st.sr.r
 	t, next := r.text(k), r.text(k+1)
 	i, own := strings.LastIndex(t, "::"), tg.st.lastSub(qualified(tg.module, t))
+	_, globs := tg.st.hintSubs()
+	bodies := globs[qualified(tg.module, t)]
+	assigned := len(bodies) > 0
+	if own >= 0 {
+		nd := r.f.Nodes[tg.st.subs[own].node]
+		bodies = append(slices.Clip(bodies), glob{from: int(nd.From), to: int(nd.To)})
+	}
+	for _, b := range bodies {
+		if seen[b.from] {
+			continue
+		}
+		seen[b.from] = true
+		for j := b.from; j < b.to; j++ {
+			if r.tokIs(j, lexer.Word) && r.text(j+1) != "=>" {
+				tg.elsewhere(ctx, line, j, seen)
+			}
+		}
+	}
 	module, sub := "", ""
 	switch {
 	case t == "require":
@@ -1017,21 +1047,13 @@ func (tg *tagger) elsewhere(ctx context, line string, k int, seen map[int]bool) 
 			module = next
 		}
 	case own >= 0:
-		if !seen[own] {
-			seen[own] = true
-			for j, end := int(r.f.Nodes[tg.st.subs[own].node].From), int(r.f.Nodes[tg.st.subs[own].node].To); j < end; j++ {
-				if r.tokIs(j, lexer.Word) && r.text(j+1) != "=>" {
-					tg.elsewhere(ctx, line, j, seen)
-				}
-			}
-		}
 	case t == "shift" || t == "pop" || strings.HasPrefix(t, "__") || strings.HasPrefix(t, "CORE::") || r.text(k-1) == "->":
 	case next == "->" && r.tokIs(k+2, lexer.Word) && tg.st.lastSub(t+"::"+r.text(k+2)) < 0:
 		module, sub = t, r.text(k+2)
 	case i > 0 && (next == "(" || r.text(k-1) == "&"):
 		module, sub = t[:i], t[i+2:]
 	default:
-		if d := slices.IndexFunc(tg.st.sc.decls, func(d Decl) bool { return d.Name == t && !d.Lexical }); d >= 0 {
+		if d := slices.IndexFunc(tg.st.sc.decls, func(d Decl) bool { return d.Name == t && !d.Lexical && (d.Module != "BEGIN" || !assigned) }); d >= 0 {
 			module, sub = tg.st.sc.decls[d].Module, t
 		}
 	}
@@ -1270,7 +1292,7 @@ func (tg *tagger) loop(stmts []int32, from, to int, ctx context, line string) {
 
 // hintAt is whether token k is where a hint call is made that no shape of the loader's reads: an import or unimport
 // (a base's through SUPER:: included), one called as a sub, as an indirect object's method or by can, an import_into,
-// $^H, %^H or ${^WARNING_BITS}, export_lexically, a goto to a sub no name gives, or code in a string that may hold
+// a write to $^H, %^H or ${^WARNING_BITS}, export_lexically, a goto to a sub no name gives, or code in a string that may hold
 // any of them: on 5.42.0, `eval "feature->import('say')"` in an import turns say on in its caller, and `eval "use
 // feature 'say'"` does not.
 func hintAt(r *forestReader, k int) bool {
@@ -1278,7 +1300,7 @@ func hintAt(r *forestReader, k int) bool {
 	switch r.tok(k).Kind {
 	case lexer.Word, lexer.Variable:
 	case lexer.Quote:
-		if !strings.Contains(t, "import") {
+		if !strings.Contains(t, "import") && !holdsHints(t) {
 			return false
 		}
 	default:
@@ -1294,10 +1316,10 @@ func hintAt(r *forestReader, k int) bool {
 	case t == "->":
 		return importMethods[next] != "" || next == "import_into" || imports(next) || pragmas[before] && strings.HasPrefix(next, "$")
 	case r.tokIs(k, lexer.Variable):
-		return strings.Contains(t, "^H") || strings.Contains(t, "^WARNING_BITS")
+		return holdsHints(t) && !readsHints(r, k)
 	case r.tokIs(k, lexer.Quote):
 		return importMethods[byCan(r, k)] != "" && r.text(k-4) != "Exporter" ||
-			(before == "eval" || r.text(k-2) == "eval" || runsCode(t)) && strings.Contains(t, "import")
+			before == "eval" || r.text(k-2) == "eval" || runsCode(t)
 	case !r.tokIs(k, lexer.Word) || before == "->" || next == "=>":
 		return false
 	case t == "import" || t == "unimport":
@@ -1308,6 +1330,29 @@ func hintAt(r *forestReader, k int) bool {
 		return r.tokIs(k+1, lexer.Variable) || next == "&" && !r.tokIs(k+2, lexer.Word) || r.text(k+2) == "->"
 	}
 	return strings.HasSuffix(t, "export_lexically") || computedEval(r, k)
+}
+
+// holdsHints is whether text t names $^H, %^H or ${^WARNING_BITS}.
+func holdsHints(t string) bool {
+	return strings.Contains(t, "^H") || strings.Contains(t, "^WARNING_BITS")
+}
+
+// readsHints is whether the hint variable at token k, or the one element of it named there, is only read: `$^H & BITS`,
+// `= $^H;` or `if ($^H{KEY})`. Any other use may write it: a sub changes what it is given through @_.
+func readsHints(r *forestReader, k int) bool {
+	before, end := r.text(k-1), k+1
+	if r.text(end) == "{" {
+		end = closer(r, end) + 1
+	}
+	switch r.text(end) {
+	case "&":
+		return slices.Contains([]string{"(", "=", "{", "return", "if", "unless"}, before)
+	case ";", "}":
+		return before == "="
+	case ")":
+		return before == "(" && slices.Contains([]string{"if", "unless", "elsif"}, r.text(k-2))
+	}
+	return false
 }
 
 // version is the truth of tokens from to to where they are a test `$] OP NUMBER`, in parentheses or not, on the

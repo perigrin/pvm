@@ -788,7 +788,10 @@ Code of another file that an `import` runs reaches the caller's scope too, and
 is not followed. It is a hint gap where the code names it, itself or through
 subs of its own file: a sub of another file named or called as `M::f`, `M->f`
 or by its imported name, when that sub may make a hint call or its module is
-not found, or refused with a word in it that a hint call needs, and `require M`, when `M`'s top level may make one and has not run.
+not found, or refused with a word in it that a hint call needs, and `require M`,
+when `M`'s top level may make one and has not run. A literal glob assignment
+in the file, in a `BEGIN` block too, is one of its own subs here, and what it is
+assigned is looked at as a sub's body is.
 
 So is an `import` that another module exports to `M` or defines as `sub
 M::import`, when it may make a hint call.
@@ -799,6 +802,10 @@ behind a `.tpm`, where it is a gap (issue 01a2a4ee). An `import` another
 module's code puts in `M` under a computed name leaves no record. A method called on an
 object or a class the code does not name, and a `require` of a computed name,
 are not marked: a gap there would be one at nearly every use of `Mojo::Base`.
+Taking a reference by a computed name (`\&$name`, `\&{...}`) calls nothing; a
+later call of a reference is a gap where the file has a sub that may make a
+hint call, a reference to an `import` or a string holding `::import`, and is
+silent otherwise.
 And one file is looked at, not what its subs call in a third.
 
 A `warnings` tag carries the categories as the call names them, which
@@ -814,7 +821,8 @@ the rules above do not decide, a computed list where a flag selects, a hint
 pragma other than these four named in a `.tpm`, a call through a variable or
 by `import_into`, an import called as a sub, a `goto` to a sub no name gives,
 `export_lexically`,
-a write to `$^H`, `%^H` or `${^WARNING_BITS}`, an import cycle perl never
+a write to `$^H`, `%^H` or `${^WARNING_BITS}` (any use but `$^H & BITS`,
+`= $^H;` and `if ($^H{KEY})`, or a string `eval` that names one), an import cycle perl never
 returns from) is a loader gap at the `use`, recorded unread and taken as
 absent, never tagged on (perigrin, 2026-12-24: "I can't tell so "off" is a
 fine default"). It changes nothing, so a feature already on stays on.
