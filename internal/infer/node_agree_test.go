@@ -215,6 +215,9 @@ func TestG8DisagreeOnSymbolTableEffect(t *testing.T) {
 			t.Errorf("%q: print is settled, though perl may have the sub", src)
 		}
 	}
+	src := "!do { sub X() { 3 } 1 }; my $x = X; !do { 2 };"
+	root, _ := twoTerms(t, src, "!do { sub X() { 3 } 1 }", "!do { 2 }")
+	checkKept(t, nodeInfer(t, root, src, loaded(src)), builtText(t, root, src, "term", "X"), src, 0, 1)
 	// Nor is what it gives, or what a variable only one declares holds.
 	for _, c := range []struct{ before, first, second, after string }{
 		{"", "!do { sub g { undef } 1 }", "!do { sub g { 1 } 1 }", "g() + 1;"},
@@ -230,7 +233,7 @@ func TestG8DisagreeOnSymbolTableEffect(t *testing.T) {
 		}
 	}
 	// What a reading that is ruled out declares, perl does not have.
-	src := "!2; (undef() + 1, my $q);"
+	src = "!2; (undef() + 1, my $q);"
 	_, n := twoTerms(t, src, "!2", "(undef() + 1, my $q)")
 	res := nodeInfer(t, node("grammar ::= remember stmtseq", leaf("remember", 0, 0), n), src, infer.Options{})
 	checkKept(t, res, n, src, 0)
@@ -260,12 +263,29 @@ func TestReadingsWalkedApart(t *testing.T) {
 		t.Errorf("%q: %v, want nothing, as the else has no undef $u", src, res.Diagnostics)
 	}
 
-	src = "my $c = 1; $c && !(my $q = 1); $q;"
-	want := nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{})
-	root, _ = twoTerms(t, src, "!(my $q = 1)", "!(my $q = 1)")
-	a, _ := want.Symbols.Lookup("$q")
-	if b, ok := nodeInfer(t, root, src, infer.Options{}).Symbols.Lookup("$q"); !ok || a.Type != b.Type || a.Kind != b.Kind {
-		t.Errorf("%q: $q is %v after two readings that declare it, want %v as after one", src, b, a)
+	// What both declare alike is there after them, as after one: g gives undef, also where they are in
+	// one branch, since perl declares it as it compiles, and the block's own $q stays in its scope.
+	for _, src := range []string{
+		"!do { my $q; sub g { undef } 1 }; g() + 1;",
+		"my $c = 1; $c || !do { my $q; sub g { undef } 1 }; g() + 1;",
+	} {
+		root, _ = twoTerms(t, src, "!do { my $q; sub g { undef } 1 }", "!do { my $q; sub g { undef } 1 }")
+		res := nodeInfer(t, root, src, infer.Options{})
+		if len(res.Diagnostics) != 1 || res.Diagnostics[0].Severity != infer.Error {
+			t.Errorf("%q: %v, want the error of g() + 1", src, res.Diagnostics)
+		}
+		if !slices.ContainsFunc(res.Symbols.AllSymbols(), func(s infer.Symbol) bool { return s.Name == "$q" }) {
+			t.Errorf("%q: the $q of the block is in no scope", src)
+		}
+	}
+
+	for _, c := range [][2]string{{"my $c = 1; $c && ", "!(my $q = 1)"}, {"my $c = 1; $c ? 2 : ", "!(my $q)"}} {
+		src := c[0] + c[1] + "; $q;"
+		a, _ := nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{}).Symbols.Lookup("$q")
+		root, _ = twoTerms(t, src, c[1], c[1])
+		if b, ok := nodeInfer(t, root, src, infer.Options{}).Symbols.Lookup("$q"); !ok || a.Name != b.Name || a.Type != b.Type {
+			t.Errorf("%q: $q is %v after two readings that declare it, want %v as after one", src, b, a)
+		}
 	}
 }
 
