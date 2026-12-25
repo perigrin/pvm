@@ -465,7 +465,8 @@ func (r *resolver) declare(f *Forest, nd Node) {
 	d := sub{from: int(nd.To), to: r.n}
 	r.own[name] = true
 	for j := k + 2; j < body; j++ {
-		if slices.Contains(r.tab.TerminalSets[r.s.Tokens[j].TerminalSet], r.g.prototype) {
+		if slices.Contains(r.tab.TerminalSets[r.s.Tokens[j].TerminalSet], r.g.prototype) &&
+			(!r.s.Raw[r.s.Tokens[j-1].Index].AttrName || r.text(j-1) == "prototype") {
 			d.proto = r.text(j)
 		}
 	}
@@ -700,7 +701,15 @@ func (r *resolver) typedMy(k int, set []int) {
 // reads an argument only where ( follows the name directly (yyl_colon's scan_str), so `sub f :lvalue ($x)` and
 // `sub f :prototype ($)` have none, which the token table, reading no gaps, cannot tell. The argument is the ATTRLIST
 // after a (, or a Prototype token the lexer scans whole.
+//
+// It also drops a word's reading as an attribute's name where the word touches the argument before it: toke.c wants
+// space or a : there ("Invalid separator character"), as in `sub f :Foo(1)x {}`.
 func (r *resolver) attrArg(k int, set []int) {
+	if k > 0 && r.s.Raw[r.s.Tokens[k].Index].AttrName {
+		if prev := r.s.Raw[r.s.Tokens[k-1].Index]; prev.Kind == lexer.Prototype && prev.End == r.s.Raw[r.s.Tokens[k].Index].Start {
+			r.dead[[2]int{k, r.g.attrlist}] = true
+		}
+	}
 	arg, name, x := k-1, k-2, r.g.attrlist
 	if r.s.Raw[r.s.Tokens[k].Index].Kind == lexer.Prototype {
 		arg, name, x = k, k-1, r.g.prototype

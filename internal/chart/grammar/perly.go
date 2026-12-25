@@ -1155,26 +1155,21 @@ var perlyClasses = []ClassDecl{
 
 	{"METHCALL", TokenClass{Kind: ptr(lexer.Word), NotText: lexer.Keywords(), Prefix: ptr(byte(0)), Next: &otherWord}},
 
-	// An attribute's name follows its colon, the attribute before it or its argument's parenthesis; its
-	// one-token argument, never a parenthesis, follows its own.
-	// shortcut: a colonless attribute after a word some class names (`:method lvalue`) or after a Prototype
-	// (`:prototype($) lvalue`) has no reading, though internal/lexer marks it AttrName; upgrade with the attrlist
-	// work (01a19fb5) by keying these classes on Token.AttrName.
+	// An attribute's name follows its colon, the attribute before it or its argument. Only a class's :isa(Base) has
+	// its argument as tokens; the word in it follows the parenthesis.
+	// shortcut: a colonless attribute after a word some class names (`:method lvalue`) has no reading, though
+	// internal/lexer marks it AttrName; upgrade with the attrlist work (01a19fb5) by keying these classes on
+	// Token.AttrName.
 	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Word), Prev1: &Neighbour{Kind: lexer.Operator, Text: ":"}}},
 	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Word), Prev1: &Neighbour{Kind: lexer.Word, Text: OtherWord}}},
 	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Word), Prev1: &Neighbour{Kind: lexer.CloseBracket, Text: ")"}}},
+	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Word), Prev1: &Neighbour{Kind: lexer.Prototype}}},
 	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Word), Prev1: &Neighbour{Kind: lexer.Operator, Text: "("}}},
-	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Number), Prev1: &Neighbour{Kind: lexer.Operator, Text: "("}}},
-	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Quote), Prev1: &Neighbour{Kind: lexer.Operator, Text: "("}}},
+	// shortcut: this reads `:isa($x)`, which perl refuses; drop it when the set digests are next allowed to change.
 	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Variable), Prev1: &Neighbour{Kind: lexer.Operator, Text: "("}}},
 	// A version after the argument's word, `:isa(Base 1.2)`.
 	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Number), Prev1: &Neighbour{Kind: lexer.Word, Text: OtherWord}, Prev2: &Neighbour{Kind: lexer.Operator, Text: "("}}},
 	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Quote), Prefix: ptr(byte('v')), Prev1: &Neighbour{Kind: lexer.Word, Text: OtherWord}, Prev2: &Neighbour{Kind: lexer.Operator, Text: "("}}},
-	// The same after the ( of an attribute named sort, which carries SortParen as sort's own ( does.
-	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Word), Prev1: &sortParen}},
-	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Number), Prev1: &sortParen}},
-	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Quote), Prev1: &sortParen}},
-	{"ATTRLIST", TokenClass{Kind: ptr(lexer.Variable), Prev1: &sortParen}},
 
 	// A number that toke.c reads as a version (a delimited one, see lex.versionShape) after `use MODULE` is
 	// that version and no term, so it is not a THING there.
