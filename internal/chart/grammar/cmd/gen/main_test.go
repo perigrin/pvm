@@ -47,13 +47,13 @@ func TestGenExitsNonZeroOnRefusal(t *testing.T) {
 	}
 }
 
-// TestInfixWordsAreCores: the lexer's table of word operators is what make chart-tables writes from CORE.tpm.
-func TestInfixWordsAreCores(t *testing.T) {
+// TestWordOperatorsAreCores: the lexer's table of word operators is what make chart-tables writes from CORE.tpm.
+func TestWordOperatorsAreCores(t *testing.T) {
 	core, err := os.ReadFile(corePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := infixWords(core)
+	want, err := wordOperators(core)
 	if err != nil {
 		t.Fatal(err)
 	}
