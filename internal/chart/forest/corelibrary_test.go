@@ -44,7 +44,7 @@ var coreLibraryModules = map[string]string{
 }
 
 // perlOnly matches a program that loads a module of perl's own library, which dir lacks.
-var perlOnly = regexp.MustCompile(`(use|require) (autouse|overload|strict|warnings|feature|Carp|utf8|builtin)\b`)
+var perlOnly = regexp.MustCompile(`(use|require) (autouse|overload|strict|warnings|feature|Carp|utf8|builtin|bytes)\b`)
 
 // TestCoreLibraryPrograms: the chart accepts each program perl accepts, but where refused says why it does not, and
 // refuses each perl refuses, or accepts it with a gap: what is not read is never the reason for a refusal of its own.
@@ -198,6 +198,7 @@ func TestCoreLibraryPrograms(t *testing.T) {
 		{`use Carp; my Nope $s;`, false, ""},
 		{`use strict; my Carp $s;`, true, ""},
 		{`my Carp $s; use strict;`, false, ""},
+		{`use bytes; my Carp $s;`, false, ""},
 		{`sub foo {} foo % 2;`, true, ""},
 		{`sub foo {} foo * 2;`, true, ""},
 		{`sub foo () {1} my $x = foo * 2 % 3;`, true, ""},

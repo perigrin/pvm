@@ -28,10 +28,16 @@ func TestLoaderAssignedByPath(t *testing.T) {
 		"unless (defined &t) { " + block + " }":                                                true,
 		"unless ($main::{t} && *{$main::{t}}{CODE}) { *main::t = sub (&) {1} }":                true,
 		"*main::t = sub (&) {1} unless defined &main::t":                                       true,
+		"if (defined &t) {} else { " + block + " }":                                            true,
+		"unless ($y > 1 && defined &t) { " + block + " }":                                      true,
+		"if ($x) { *t = \\$y; " + block + " } else { " + block + " }":                          true,
 		"eval { " + block + "; require Nope }":                                                 true,
 		"if ($x) { " + block + " } else { *t = sub ($) {1} }":                                  false,
 		"if ($x) { " + block + " } else { *t = \\&nosuch }":                                    false,
 		"if ($x) { " + block + " } else { *t = $y }":                                           false,
+		"if (defined &t) { " + block + " }":                                                    false,
+		"if ($x) { my $y = $^H = 1; " + block + " } else { " + block + " }":                    false,
+		"if ($x) { " + block + "; *t = \\$y } else { " + block + " }":                          false,
 		"if ($x) { " + block + " }":                                                            false,
 		"if ($x) { " + block + " } elsif ($y) { " + block + " }":                               false,
 		"if ($x) { " + block + "; *u = sub {1} } else { " + block + " }":                       false,
@@ -62,6 +68,26 @@ func TestLoaderAssignedByPath(t *testing.T) {
 				t.Errorf("%s: in the module %v: t %+v, unread %+v; want it declared (&) %v, or else a gap alone", src, where == used, ds, where.Unread, held)
 			}
 		}
+	}
+}
+
+// TestLoaderAssignedAfterPackage: after a package statement in its BEGIN block an assignment by path or in an eval is not
+// read. perl 5.42.0 defines Q::t in each and no main::t.
+func TestLoaderAssignedAfterPackage(t *testing.T) {
+	for _, src := range []string{"if ($x) { *t = sub (&) {1} } else { *t = sub (&) {1} }", "eval { *t = sub (&) {1}; require Nope }"} {
+		if res := Load([]byte("BEGIN { package Q; " + src + " }\n")); len(decls(res, "t")) != 0 || !moduleWide(res) {
+			t.Errorf("%s: t %+v, unread %+v; want a gap alone", src, decls(res, "t"), res.Unread)
+		}
+	}
+}
+
+// TestLoaderRequireCompiling: a require of a module still compiling does nothing, as perl's %INC holds it already, and
+// leaves no gap.
+func TestLoaderRequireCompiling(t *testing.T) {
+	dir := modules(t, map[string]string{"C1.pm": "package C1;\nBEGIN { require C2 }\nsub f ($) {1}\n1;\n",
+		"C2.pm": "package C2;\nBEGIN { require C1 }\nsub f ($) {1}\n1;\n"})
+	if res := Load([]byte("use C1;\n"), dir); len(res.Unread) != 0 || len(definedAs(res, "C1::f")) != 1 || len(definedAs(res, "C2::f")) != 1 {
+		t.Errorf("defined %+v, unread %+v; want C1::f and C2::f, no gap", res.Defined, res.Unread)
 	}
 }
 

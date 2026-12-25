@@ -635,7 +635,6 @@ func (r *resolver) typedMy(k int, set []int) {
 	for j := k + 1; j < r.n && !r.is(j, ")"); j++ {
 		if raw[r.s.Tokens[j].Index].Kind == lexer.DerefSigil && (j == k+1 || r.is(j-1, "(") || r.is(j-1, ",")) {
 			r.dead[[2]int{k, r.g.my}] = true
-			return
 		}
 		if j == k+1 && !r.is(j, "(") {
 			return

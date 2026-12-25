@@ -688,7 +688,7 @@ func TestLoaderAutouse(t *testing.T) {
 			t.Errorf("%s: decls %+v, error %+v; want neither", src, res.Decls, res.Error)
 		}
 	}
-	for _, src := range []string{"use autouse Nope => @x;", `use autouse Nope => "f($)";`} {
+	for _, src := range []string{"use autouse Nope => @x, 'g';", `use autouse Nope => "f($)", 'g';`, `use autouse Nope => +"f$x", 'g';`} {
 		if res := Load([]byte(src + "\n")); len(res.Decls) != 0 || len(unread(res, "autouse")) == 0 {
 			t.Errorf("%s: decls %+v, unread %+v; want a gap", src, res.Decls, res.Unread)
 		}
@@ -718,8 +718,11 @@ func TestLoaderAutouseLoaded(t *testing.T) {
 		"N4.pm": "package N4;\nsub import {2}\nrequire Exporter;\nmy $n = 'import';\n*$n = \\&Exporter::import;\n" + export + f,
 		"N5.pm": "package N5;\nuse Exporter 'import';\nsub f {1}\n{ package N5::I; sub f () {1} }\n" + export + "1;\n",
 		"N6.pm": "package N6;\nuse Exporter 'import';\nsub N6::import {3}\n" + export + f,
+		"N7.pm": "package N7;\nuse Exporter 'import';\n*f = $main::y;\n" + export + "1;\n",
+		"U5.pm": "package U5;\nsub import {}\n*g = sub {2};\n" + f,
 		"X.pm":  "package X;\neval 'use E1';\n1;\n",
 		"A1.pm": "package A1;\nuse autouse E1 => 'f(;$$)';\n1;\n",
+		"A2.pm": "package A2;\nuse U2 ();\nuse autouse U2 => 'f(;$$)';\n1;\n",
 	})
 	for _, tc := range []struct{ src, proto, err string }{
 		{"use E1 (); use autouse E1 => 'f(;$$)';", "($)", ""},
@@ -734,6 +737,7 @@ func TestLoaderAutouseLoaded(t *testing.T) {
 		{"use U2 (); use autouse U2 => 'f';", "", unique("U2")},
 		{"use U3 (); use autouse U3 => 'f';", "", ""},
 		{"use U4 (); use autouse U4 => 'f';", "", ""},
+		{"use U5 (); use autouse U5 => 'f';", "", unique("U5")},
 		{"use N1 (); use autouse N1 => 'f(;$$)';", "($)", ""},
 		{"use N2 (); use autouse N2 => 'f(;$$)';", "($)", ""},
 		{"use N3 (); use autouse N3 => 'f(;$$)';", "($)", ""},
@@ -742,7 +746,10 @@ func TestLoaderAutouseLoaded(t *testing.T) {
 		{"use X; use autouse N5 => 'f()';", "?", ""}, // on 5.42.0, `f 1` compiles after it where X loads N5
 		{"use X; use autouse E1 => 'f(;$$)';", "?", ""},
 		{"use X; use autouse E1 => 'f($)';", "($)", ""},
+		{"use X; use autouse N7 => 'f';", "?", ""}, // f's prototype is that of the sub in $main::y
+		{"BEGIN { $INC{'E1.pm'} = 1 } use autouse E1 => 'f(;$$)';", "?", ""},
 		{"use X; use A1;", "", ""},
+		{"use A2;", "", ""},
 		{"BEGIN { require './E1.pm' } use autouse E1 => 'f(;$$)';", "?", ""},
 		{"use X; use autouse 'E1';", "", ""},
 		{"use Data::Dumper; use autouse 'Carp' => 'f(;$$)';", "?", ""}, // known by its .tpm: perl's Data::Dumper loads Carp
@@ -761,14 +768,15 @@ func TestLoaderAutouseLoaded(t *testing.T) {
 				t.Errorf("%s: f %+v, unread %+v; want f not declared, a gap", tc.src, ds, res.Unread)
 			}
 		case tc.proto != "":
-			if len(ds) != 1 || !ds[0].PrototypeKnown || ds[0].Prototype != tc.proto {
-				t.Errorf("%s: f %+v, want %s", tc.src, ds, tc.proto)
+			if len(ds) != 1 || !ds[0].PrototypeKnown || ds[0].Prototype != tc.proto ||
+				slices.ContainsFunc(res.Unread, func(u Unread) bool { return u.Name == "f" }) {
+				t.Errorf("%s: f %+v, unread %+v; want %s", tc.src, ds, res.Unread, tc.proto)
 			}
 		case slices.ContainsFunc(ds, func(d Decl) bool { return d.PrototypeKnown }) || len(res.Unread) == 0:
 			t.Errorf("%s: f %+v, unread %+v; want a gap", tc.src, ds, res.Unread)
 		}
-		if ds := definedAs(res, "A1::f"); strings.Contains(tc.src, "A1") && len(ds) != 0 {
-			t.Errorf("%s: A1::f %+v, want it not defined", tc.src, ds)
+		if ds := append(definedAs(res, "A1::f"), definedAs(res, "A2::f")...); len(ds) != 0 {
+			t.Errorf("%s: %+v, want it not defined", tc.src, ds)
 		}
 	}
 }

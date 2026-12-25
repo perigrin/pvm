@@ -793,7 +793,7 @@ func (s *session) autouse(sc *fileScope, u use) {
 			gap("use autouse's list is computed, so the subs it declares are not read")
 			return
 		}
-		if it.kind == str && len(it.toks) == 1 && it.toks[0].text[0] == '"' && strings.ContainsAny(it.str, "$@") {
+		if last := it.toks[len(it.toks)-1].text; last[0] == '"' && strings.ContainsAny(last, "$@") {
 			gap("use autouse's list is computed, so the subs it declares are not read")
 			return
 		}
@@ -859,17 +859,15 @@ func (s *session) autouse(sc *fileScope, u use) {
 }
 
 // mayHold is whether perl may have module loaded where the loader has not: something unread in a file being compiled or
-// run may have loaded it, one known by its .tpm alone, which does not say what it loads, may have, one defines a sub in
-// its package, or it was read and refused, or failed.
+// run may have loaded it, one known by its .tpm alone, which does not say what it loads, may have, or it was read and
+// refused, or failed.
 func (s *session) mayHold(module string) bool {
 	for _, e := range s.read {
 		if e.facts != nil && e.facts.Declared {
 			return true
 		}
 	}
-	return s.read[module] != nil || slices.ContainsFunc(s.open, func(sc *fileScope) bool {
-		return sc.mayDefine() || slices.ContainsFunc(sc.defined, func(d Decl) bool { return strings.HasPrefix(d.Name, module+"::") })
-	})
+	return s.read[module] != nil || slices.ContainsFunc(s.open, (*fileScope).mayDefine)
 }
 
 // oneGroup is whether proto is one parenthesized group, as `sub (PROTO) {...}` takes.

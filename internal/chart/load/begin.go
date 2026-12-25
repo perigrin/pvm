@@ -900,7 +900,7 @@ func (sr *stmtReader) choices(m int32, begin bool) (e *effect, why string) {
 			continue
 		}
 		g, no, _ := sr.expression(a, b, begin, "")
-		if g == nil || no != "" || g.kind != globEffect || g.target == "" || g.target == "-" || g.whole {
+		if g == nil || no != "" || g.kind != globEffect || g.target == "" || g.whole {
 			return nil, ""
 		}
 		name := qualified(g.pkg, g.name)
@@ -967,7 +967,7 @@ func (sr *stmtReader) evaluated(m int32, begin bool) (e *effect, why string) {
 			e.inner, rest = append(e.inner, *g), b
 			continue
 		}
-		if g.kind == loadEffect || g.kind == requireEffect && g.method == "require" {
+		if g.kind == loadEffect || g.method == "require" {
 			g.eval = true
 			e.inner, rest = append(e.inner, *g), b
 		}
@@ -1015,7 +1015,7 @@ func (r *forestReader) heldTest(from, to int, pkg string) string {
 	for _, t := range r.toks(from, to) {
 		ts = append(ts, t.text)
 	}
-	if len(ts) == 5 && ts[0] == "defined" && ts[1] == "(" && ts[4] == ")" {
+	if len(ts) == 5 && ts[0] == "defined" && ts[1] == "(" {
 		ts = []string{ts[0], ts[2], ts[3]}
 	}
 	switch {
