@@ -3258,12 +3258,16 @@ state: pending
 urgency: normal
 milestone: chart-consumer-api-a
 created: 2026-12-25T01:09:21.384563478Z
-updated: 2026-12-25T01:23:02.597552986Z
+updated: 2026-12-25T02:47:57.185520632Z
 ```
 
 Seventeen or so small issues waited until after the cutover, and their texts are lost. What is still known of them: `indirect` (01a29a03), the features in force inside a here-document and a qualified import (01a2a11f), an inherited `import` (01a2a4ee), `break` and bare `continue` before `/ < % &` (01a25e59-df28), `print $x \1` accepted though perl refuses it.
 
 Run the chart and perl 5.42.0 over the corpora, the core library and the CPAN sets, group what differs by cause, and file an issue for each cause. Where the chart is worse than RD, it is fixed before the cutover.
+
+## Found since
+
+- A tab in an ordinary sub's empty prototype: `sub foo (<tab>) {5} $_ = foo - $y;` keeps only the negation where perl 5.42.0 subtracts. Four places in `internal/chart/forest` strip blanks only; `emptyProto`, from the `return -1` work, does it right.
 
 ## Acceptance criteria
 
