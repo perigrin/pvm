@@ -317,7 +317,7 @@ func (s *session) define(sc *fileScope, e *entry, u use, used bool) {
 	if e.facts == nil {
 		return
 	}
-	s.loads = append(s.loads, loadedToo{module: u.module, e: e, first: !e.ran})
+	s.ask(ask{module: u.module, loads: true})
 	if e.ran {
 		return
 	}
@@ -332,7 +332,7 @@ func (s *session) define(sc *fileScope, e *entry, u use, used bool) {
 		}
 		return
 	}
-	s.ranToo(sc, e, u)
+	s.ranToo(e)
 	for _, key := range slices.Sorted(maps.Keys(e.facts.Subs)) {
 		d, name := e.facts.Subs[key], key
 		if own, ok := strings.CutPrefix(key, requirer+"::"); ok {
@@ -350,27 +350,6 @@ func (s *session) define(sc *fileScope, e *entry, u use, used bool) {
 		why := fmt.Sprintf("%s may define a sub that is not read: %s", u.module, strings.Join(e.facts.subGaps, "; "))
 		sc.defGaps = append(sc.defGaps, why)
 		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why})
-	}
-}
-
-// ranToo marks what e loads as loaded, now that e has run at u. What a module loaded first while e was read defines is in
-// e's facts; one that had run before that, in a file whose own load may have failed, is defined here.
-func (s *session) ranToo(sc *fileScope, e *entry, u use) {
-	for _, l := range e.loads {
-		switch {
-		case l.e == nil && l.first:
-			s.loads = append(s.loads, loadedToo{module: l.module, first: !s.pragmas[l.module]})
-			s.pragmas[l.module] = true
-		case l.e == nil:
-			s.pragma(sc, l.module, u.end, u.pkg)
-		case l.first:
-			s.loads = append(s.loads, loadedToo{module: l.module, e: l.e, first: !l.e.ran})
-			l.e.ran, l.e.loaded = true, l.e.loaded || l.tags
-		case l.e.ran:
-			s.loads = append(s.loads, loadedToo{module: l.module, e: l.e})
-		default:
-			s.define(sc, l.e, use{module: l.module, end: u.end, pkg: u.pkg}, false)
-		}
 	}
 }
 
@@ -798,7 +777,7 @@ func (s *session) use(sc *fileScope, u use) {
 func (s *session) pragma(sc *fileScope, module string, pos int, pkg string) bool {
 	subs := pragmaSubs[module]
 	if subs != nil {
-		s.loads = append(s.loads, loadedToo{module: module, first: !s.pragmas[module]})
+		s.ask(ask{what: aPragma, module: module, loads: true})
 	}
 	if subs != nil && !s.pragmas[module] {
 		s.pragmas[module] = true
@@ -847,8 +826,8 @@ func (s *session) autouse(sc *fileScope, u use) {
 	}
 	module, names := names[0], names[1:]
 	e := s.read[module]
-	loaded := s.written[module] != nil || e != nil && (e.ran || e.compiling != nil)
-	if !loaded && s.mayHold(module) {
+	loaded := s.ask(ask{module: module}) != notRun
+	if !loaded && s.ask(ask{what: aHold, module: module}) != notRun {
 		why := "whether " + module + " is loaded already is not known, so what autouse declares is not read"
 		if len(names) == 0 {
 			gap(why)

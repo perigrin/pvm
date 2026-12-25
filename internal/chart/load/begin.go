@@ -2254,7 +2254,7 @@ func (s *session) require(sc *fileScope, path, method string, pos int, pkg strin
 		return
 	}
 	sc.makes(e.facts.stashes, path, pos, pkg)
-	s.ranToo(sc, e, use{module: path, end: pos, pkg: pkg})
+	s.ranToo(e)
 	if e.facts.Subs != nil {
 		// a required file compiles in the requiring package (on 5.42.0, `package Foo; BEGIN { require "./h.pl" }`
 		// defines Foo::helper), and a sub under its own package statement is that package's, main's included (with

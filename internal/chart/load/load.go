@@ -154,8 +154,10 @@ type session struct {
 	top int
 	// pragmas are the quiet pragmas loaded so far, whose subs (pragmaSubs) perl defines once, at the first load
 	pragmas map[string]bool
-	// loads are the modules and pragmas loaded by the files now being read, in order
-	loads []loadedToo
+	// asked is what the files now being read have asked, in order
+	asked []ask
+	// afresh is whether each module that has not run is read again at every load, for the test of ask's rule
+	afresh bool
 	// open are the scopes of the files compiled or run so far
 	open []*fileScope
 	// deaths counts what may have made perl die loading a file
@@ -190,17 +192,118 @@ type entry struct {
 	version string
 	// mayDie is whether loading it may die, by code of its own or of a module it loads
 	mayDie bool
-	// loads are the modules and pragmas that reading it loaded, in order, which have run once it has (ranToo).
-	loads []loadedToo
+	// asked is what reading it asked of other modules.
+	asked []ask
 }
 
-// loadedToo is one module, or a pragma where e is nil, that a file being read loads. first is whether that was its first
-// load, so that what it defines is in the reading file's own facts, and tags whether its top level's hint calls had then
-// reached a scope.
-type loadedToo struct {
-	module      string
-	e           *entry
-	first, tags bool
+// ask is what a file being read asked of a module it names, and the answer. The rule for what one read leaves for a later
+// load: reading a module runs nothing, so every mark it made is taken back when it ends, and made again only where the
+// module itself runs (ranToo); and what was read is used again only while everything asked for it has the answer it had,
+// and is otherwise read again (stale). So a module read inside an eval that may die, inside a circle or by an autouse that
+// only wants a prototype is later as if it had not been read.
+// shortcut: @INC, the working directory and %INC as a dropped read left them are not taken back; upgrade if a corpus
+// file edits one in a module whose load may fail.
+type ask struct {
+	what   question
+	module string
+	was    runState
+	// loads is whether the module is loaded, and tags whether its top level's hint calls had then reached a scope
+	loads, tags bool
+}
+
+// question is what an ask asks about.
+type question int
+
+const (
+	aModule question = iota // whether the module has run
+	aPragma                 // whether the pragma has
+	aHold                   // whether something unread may have loaded the module
+)
+
+// runState is what perl has done with a module: nothing yet, begun to compile it, or run it.
+type runState int
+
+const (
+	notRun runState = iota
+	compiling
+	hasRun
+)
+
+// answer is what q asks, now.
+func (s *session) answer(q ask) runState {
+	e := s.read[q.module]
+	switch {
+	case q.what == aPragma && s.pragmas[q.module], q.what == aHold && s.mayHold(q.module):
+		return hasRun
+	case q.what != aModule:
+	case s.written[q.module] != nil || e != nil && e.ran:
+		return hasRun
+	case e != nil && e.compiling != nil:
+		return compiling
+	}
+	return notRun
+}
+
+// ask answers what a file being read asks, and records it.
+func (s *session) ask(q ask) runState {
+	q.was = s.answer(q)
+	s.asked = append(s.asked, q)
+	return q.was
+}
+
+// stale is whether something asked while e was read has another answer now.
+func (s *session) stale(e *entry) bool {
+	return slices.ContainsFunc(e.asked, func(q ask) bool { return s.answer(q) != q.was })
+}
+
+// askedBy is asked less what module name asks of itself, once for each question: its first answer, as the later ones
+// follow from what name itself loads, and whether name loads it.
+func askedBy(name string, asked []ask) (out []ask) {
+	at := map[ask]int{}
+	for _, q := range asked {
+		key := ask{what: q.what, module: q.module}
+		if i, ok := at[key]; ok {
+			out[i].loads = out[i].loads || q.loads
+		} else if q.module != name {
+			at[key] = len(out)
+			out = append(out, q)
+		}
+	}
+	return out
+}
+
+// consult adds what was asked while e was read to what the file being read asked, whether or not e is then loaded.
+func (s *session) consult(e *entry) {
+	for _, q := range e.asked {
+		q.loads = false
+		s.asked = append(s.asked, q)
+	}
+}
+
+// ranToo marks what e loads as loaded, now that e has run.
+func (s *session) ranToo(e *entry) {
+	s.asked = append(s.asked, e.asked...)
+	s.mark(e.asked, true)
+}
+
+// mark makes, or takes back, the marks of the first loads among asked.
+func (s *session) mark(asked []ask, ran bool) {
+	for i, q := range asked {
+		if !q.loads || q.was != notRun {
+			continue
+		}
+		e := s.read[q.module]
+		switch {
+		case q.what == aPragma:
+			s.pragmas[q.module] = ran
+		case e == nil:
+		case ran:
+			e.ran, e.loaded = true, e.loaded || q.tags
+		default:
+			asked[i].tags = e.loaded
+			e.ran, e.loaded = false, false
+		}
+	}
 }
 
 func newSession(inc INC, decl func(string) ([]byte, bool)) *session {
@@ -252,73 +355,79 @@ func (s *session) coreOperators() ([]tpm.Operator, error) {
 	return s.core, nil
 }
 
-// module is the module's entry, read on first ask: its `.tpm` first, then its source in each directory in order.
+// module is the module's entry, read on first ask, and again where it has not run and is stale: its `.tpm` first, then its
+// source in each directory in order.
 func (s *session) module(name string) *entry {
-	if e, ok := s.read[name]; ok {
-		if e.mayDie && !e.ran {
-			s.deaths++
+	s.ask(ask{module: name})
+	e, ok := s.read[name]
+	switch {
+	case !ok:
+		e = &entry{}
+		s.read[name] = e
+	case e.ran || e.compiling != nil || !s.afresh && !s.stale(e):
+		if !e.ran {
+			s.consult(e)
+			if e.mayDie {
+				s.deaths++
+			}
+		}
+		return e
+	default:
+		*e = entry{loaded: e.loaded}
+	}
+	refused := func(reason string) *entry {
+		e.reason = reason
+		if r := (Refusal{name, reason}); !slices.Contains(s.res.Refused, r) {
+			s.res.Refused = append(s.res.Refused, r)
 		}
 		return e
 	}
-	e := &entry{}
-	s.read[name] = e
+	found := func() {
+		if !slices.Contains(s.res.Loaded, name) {
+			s.res.Loaded = append(s.res.Loaded, name)
+		}
+	}
 	if src, ok := s.decl(name); ok && !isRequiredPath(name) {
-		s.res.Loaded = append(s.res.Loaded, name)
+		found()
 		if s.res.Opened == 0 {
 			s.res.Opened = s.top
 		}
 		f, err := tpm.ReadFacts(src)
 		if err != nil {
-			e.reason = fmt.Sprintf("the chart refuses %s.tpm: %v", name, err)
-			s.res.Refused = append(s.res.Refused, Refusal{name, e.reason})
-			return e
+			return refused(fmt.Sprintf("the chart refuses %s.tpm: %v", name, err))
 		}
 		e.facts = declarationFacts(f)
 		e.facts.stashes = []string{lex.AnyStash} // it does not say which packages loading the module makes
 	} else {
 		src, reason := s.find(name)
 		if src == nil {
-			e.reason = reason
 			if reason != notFound {
-				s.res.Refused = append(s.res.Refused, Refusal{name, reason})
-			} else {
-				// perl records no failed require in %INC, so a later @INC is searched afresh
-				delete(s.read, name)
-				s.deaths++
+				return refused(reason)
 			}
+			// perl records no failed require in %INC, so a later @INC is searched afresh
+			delete(s.read, name)
+			s.deaths++
+			e.reason = reason
 			return e
 		}
-		s.res.Loaded = append(s.res.Loaded, name)
+		found()
 		src, pos, bad := lex.Decode(src) // perl decodes a UTF-16 module as it does the file
 		if bad >= 0 {
-			e.reason = fmt.Sprintf("the chart refuses %s: lex-unmapped at byte %d", name, bad)
-			s.res.Refused = append(s.res.Refused, Refusal{name, e.reason})
-			return e
+			return refused(fmt.Sprintf("the chart refuses %s: lex-unmapped at byte %d", name, bad))
 		}
 		s.nested++
-		deaths, loads := s.deaths, len(s.loads)
+		deaths, asked := s.deaths, len(s.asked)
 		facts, reason := s.readSource(name, src, pos)
-		// reading a module does not run it, nor what it loads: its definitions may never reach a scope
-		e.loads = slices.Clone(s.loads[loads:])
-		s.loads = s.loads[:loads]
-		for i, l := range e.loads {
-			switch {
-			case !l.first:
-			case l.e == nil:
-				s.pragmas[l.module] = false
-			default:
-				e.loads[i].tags = l.e.loaded
-				l.e.ran, l.e.loaded = false, false
-			}
-		}
+		e.asked = askedBy(name, s.asked[asked:])
+		s.asked = s.asked[:asked]
+		s.mark(e.asked, false)
+		s.consult(e)
 		// a BEGIN block not read may die before the subs after it compile
 		e.mayDie = s.deaths > deaths || e.beginUnread
 		s.nested--
 		e.compiling = nil
 		if facts == nil {
-			e.reason = reason
-			s.res.Refused = append(s.res.Refused, Refusal{name, reason})
-			return e
+			return refused(reason)
 		}
 		e.facts = facts
 	}
