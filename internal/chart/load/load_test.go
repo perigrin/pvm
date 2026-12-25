@@ -712,6 +712,12 @@ func TestLoaderAutouseLoaded(t *testing.T) {
 		"U2.pm": "package U2;\nuse Exporter ();\nsub import { goto &Exporter::import }\n" + export + f,
 		"U3.pm": "package U3;\nrequire U1;\nour @ISA = ('U1');\n" + f,
 		"U4.pm": "package U4;\nBEGIN { *import = sub {1} }\n" + f,
+		"N1.pm": "package N1;\nuse Exporter 'import';\n{ package N1::I; sub import {} }\n" + export + f,
+		"N2.pm": "package N2;\nuse Exporter 'import';\nsub import;\n" + export + f,
+		"N3.pm": "package N3;\nsub import {2}\nrequire Exporter;\n*import = \\&Exporter::import;\n" + export + f,
+		"N4.pm": "package N4;\nsub import {2}\nrequire Exporter;\nmy $n = 'import';\n*$n = \\&Exporter::import;\n" + export + f,
+		"N5.pm": "package N5;\nuse Exporter 'import';\nsub f {1}\n{ package N5::I; sub f () {1} }\n" + export + "1;\n",
+		"N6.pm": "package N6;\nuse Exporter 'import';\nsub N6::import {3}\n" + export + f,
 		"X.pm":  "package X;\neval 'use E1';\n1;\n",
 		"A1.pm": "package A1;\nuse autouse E1 => 'f(;$$)';\n1;\n",
 	})
@@ -728,6 +734,12 @@ func TestLoaderAutouseLoaded(t *testing.T) {
 		{"use U2 (); use autouse U2 => 'f';", "", unique("U2")},
 		{"use U3 (); use autouse U3 => 'f';", "", ""},
 		{"use U4 (); use autouse U4 => 'f';", "", ""},
+		{"use N1 (); use autouse N1 => 'f(;$$)';", "($)", ""},
+		{"use N2 (); use autouse N2 => 'f(;$$)';", "($)", ""},
+		{"use N3 (); use autouse N3 => 'f(;$$)';", "($)", ""},
+		{"use N4 (); use autouse N4 => 'f(;$$)';", "($)", ""},
+		{"use N6 (); use autouse N6 => 'f(;$$)';", "", unique("N6")},
+		{"use X; use autouse N5 => 'f()';", "?", ""}, // on 5.42.0, `f 1` compiles after it where X loads N5
 		{"use X; use autouse E1 => 'f(;$$)';", "?", ""},
 		{"use X; use autouse E1 => 'f($)';", "($)", ""},
 		{"use X; use A1;", "", ""},
@@ -909,6 +921,42 @@ func TestLoaderAttributeCutOff(t *testing.T) {
 	for _, src := range []string{"sub f :foo(", "our $x :foo(a", "use feature 'class'; class D 1.2 :isa("} {
 		if res := Load([]byte(src)); res.Error != nil {
 			t.Errorf("%q: %+v", src, res.Error)
+		}
+	}
+}
+
+// TestLoaderImportOverDefinition: a module's import puts its sub over one of that name the module's body defined in the
+// caller's package, and what runs later in one BEGIN block over what ran before it. A name exported and not defined in
+// the module is a stub with no prototype. Each row's reading compiles on perl 5.42.0 and the other does not: `f 1` where
+// f has no `()`, `f / 2` where it has.
+func TestLoaderImportOverDefinition(t *testing.T) {
+	const export = "use Exporter 'import';\nour @EXPORT = qw(f);\n"
+	dir := modules(t, map[string]string{
+		"Z1.pm": "package Z1;\nsub ::f ($) {1}\n1;\n",
+		"Z2.pm": "package Z2;\n" + export + "sub ::f ($) {1}\nsub f () {1}\n1;\n",
+		"Z3.pm": "package Z3;\n" + export + "sub Z4::f ($) {1}\nsub f () {1}\n1;\n",
+		"Z4.pm": "package Z4;\nuse Z3;\n" + export + "1;\n",
+		"Z5.pm": "package Z5;\n" + export + "BEGIN { eval { *::f = sub () {1} } }\n1;\n",
+		"Z6.pm": "package Z6;\n" + export + "BEGIN { eval { *::f = sub ($) {1} } }\n1;\n",
+	})
+	for src, want := range map[string]string{
+		"use Z2;":                          "()",
+		"use Z2 ();":                       "($)",
+		"use Z4;":                          "()",
+		"use Z5;":                          "",
+		"use Z5 ();":                       "()",
+		"use Z6;":                          "",
+		"BEGIN { require Z5; Z5->import }": "",
+		"BEGIN { eval { require Z5 }; Z5->import }": "",
+		"BEGIN { require Z1; *f = sub () {1} }":     "()",
+		"BEGIN { *f = sub () {1}; require Z1 }":     "($)",
+	} {
+		res := LoadINC([]byte(src+"\n"), INC{Include: []string{dir}, Cwd: dir})
+		ds := decls(res, "f")
+		if len(ds) == 0 || res.Error != nil {
+			t.Errorf("%s: f %+v, error %+v", src, ds, res.Error)
+		} else if d := ds[len(ds)-1]; !d.PrototypeKnown || d.Prototype != want {
+			t.Errorf("%s: f %+v, want prototype %q last", src, ds, want)
 		}
 	}
 }

@@ -154,15 +154,44 @@ func (s *session) loadFile(b *File) *Result {
 // into sets r's declarations, definitions, hints, operators and unread imports to sc's, as Load gives them: what a
 // module defines in the package in force at the use that loads it is also a declaration there.
 func (sc *fileScope) into(r *Result) {
-	decls := slices.Clone(sc.decls)
-	for _, d := range sc.defined {
-		if name, ok := strings.CutPrefix(d.Name, d.Package+"::"); ok && !strings.Contains(name, "::") {
+	var decls []Decl
+	for _, d := range sc.inOrder() {
+		if d.after >= 0 {
+			name, ok := strings.CutPrefix(d.Name, d.Package+"::")
+			if !ok || strings.Contains(name, "::") {
+				continue
+			}
 			d.Name = name
-			decls = append(decls, d)
 		}
+		d.after = 0
+		decls = append(decls, d)
 	}
 	slices.SortStableFunc(decls, func(a, c Decl) int { return a.Pos - c.Pos })
 	r.Decls, r.Defined, r.Hints, r.Operators, r.Unread = decls, sc.defined, sc.hints, sc.ops, sc.unread
+}
+
+// defines records a sub a module the scope loads defines.
+func (sc *fileScope) defines(d Decl) {
+	d.after = len(sc.decls)
+	sc.defined = append(sc.defined, d)
+}
+
+// inOrder are the scope's declarations, after -1, and what the modules it loads define, as they came: a module's
+// import runs after its body, and puts its subs over those the body defined in the same package.
+func (sc *fileScope) inOrder() []Decl {
+	var out []Decl
+	k := 0
+	for i := 0; i <= len(sc.decls); i++ {
+		for ; k < len(sc.defined) && sc.defined[k].after <= i; k++ {
+			out = append(out, sc.defined[k])
+		}
+		if i < len(sc.decls) {
+			d := sc.decls[i]
+			d.after = -1
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // fileOffsets maps every position of res, found in the decoded text, back to the file's bytes: a no-op where the
@@ -348,6 +377,16 @@ type fileSub struct {
 	node        int32
 	// deflt is a sub under no package statement, which perl defines in the package that loads the file
 	deflt bool
+}
+
+// hasBody is whether sub's statement ends in its block, and not in the `;` of a forward declaration.
+func (st *statements) hasBody(sub fileSub) bool {
+	if sub.node == 0 {
+		return false
+	}
+	s := st.b.Stream
+	t := s.Raw[s.Tokens[st.b.Forest.Nodes[sub.node].To-1].Index]
+	return string(st.b.src[t.Start:t.End]) == "}"
 }
 
 // statements reads f's use statements and BEGIN blocks from the forest: it keeps the scanner's uses that the forest
@@ -2212,7 +2251,7 @@ func (s *session) require(sc *fileScope, path, method string, pos int, pkg strin
 			if own, ok := strings.CutPrefix(name, requirer+"::"); ok {
 				sc.decls = append(sc.decls, Decl{Name: own, Prototype: d.proto, PrototypeKnown: d.known, Module: path, Pos: pos, Package: pkg})
 			} else {
-				sc.defined = append(sc.defined, Decl{Name: name, Prototype: d.proto, PrototypeKnown: d.known, Module: path, Pos: pos, Package: pkg})
+				sc.defines(Decl{Name: name, Prototype: d.proto, PrototypeKnown: d.known, Module: path, Pos: pos, Package: pkg})
 			}
 		}
 	} else {
@@ -2484,7 +2523,10 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 				// its definitions' gaps are the module's, not unread imports making it dynamic
 				ds := &fileScope{}
 				s.define(ds, m, use{module: eff.class, end: eff.end, pkg: pkg}, false)
-				sc.defined, sc.defGaps, sc.stashes = append(sc.defined, ds.defined...), append(sc.defGaps, ds.defGaps...), append(sc.stashes, ds.stashes...)
+				for _, d := range ds.defined {
+					sc.defines(d)
+				}
+				sc.defGaps, sc.stashes = append(sc.defGaps, ds.defGaps...), append(sc.stashes, ds.stashes...)
 			}
 		case chdirEffect:
 			s.chdir(eff)

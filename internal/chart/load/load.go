@@ -37,6 +37,9 @@ type Decl struct {
 	Module         string
 	Pos            int
 	Package        string
+
+	// after is, of one a loaded module defines, how many declarations its scope held before it (fileScope.defines)
+	after int
 }
 
 // Unread is an import whose exports or hints were not read, so a word after Pos cannot be known: the module, the name

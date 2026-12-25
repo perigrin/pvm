@@ -861,7 +861,8 @@ prototype its item ends in (`carp($)`), or none, and a name qualified by
 `MODULE` is a sub there. Where it is loaded, `MODULE->import` is called with
 the names less their prototypes, so each has the one `MODULE` gives it. A
 name qualified by another package where `MODULE` is not loaded, no
-`MODULE`, and a loaded `MODULE` with an `import` of its own are `autouse`'s
+`MODULE`, and a loaded `MODULE` whose source writes out the `import` it ends
+up with are `autouse`'s
 errors, which refuse the file as a module not located does. A list the
 loader cannot compute is a gap. Where something unread may have loaded
 `MODULE`, or a module known only by its `.tpm`, which does not say what it
@@ -1005,6 +1006,9 @@ each statement is one of three things.
     sub (&) {2} } } t {3};` compiles whatever `$x` holds, and with no `else`
     only where `$x` is true. Any other `if` that assigns a glob is a gap, and
     declares nothing: one with a `die`, a `return` or an `if` in an arm, say.
+    A sub so chosen stays declared where it is removed through a computed name
+    (`my $n = 'f'; undef *$n`) or by a later block (`BEGIN { undef *f }`), as
+    one of a plain `*f = sub ...` does.
   - `eval {...};`, up to its first `require`: the globs it assigns a sub
     before it, which cannot fail, and the `require`, which does nothing where
     the whole known `@INC` lacks the file (no error of the file's here). A

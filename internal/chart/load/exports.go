@@ -39,6 +39,8 @@ type Facts struct {
 	Operators, Relations []tpm.Operator
 	Errors, Warnings     []string
 	Subs                 map[string]subDef
+	// ownImport is whether the import perl finds in it, once it is loaded, is a sub its own source writes out
+	ownImport bool
 
 	// subGaps are why the module may define a sub the loader does not read, each a loader gap at the use loading it.
 	subGaps []string
@@ -214,7 +216,7 @@ func (s *session) readSource(module string, src []byte, pos []int32) (*Facts, st
 	slices.Sort(facts.stashes)
 	facts.stashes = slices.Compact(facts.stashes)
 	if facts.uncertain == "" {
-		s.definitions(facts, st, sc, top)
+		s.definitions(facts, module, st, sc, top)
 	}
 	return facts, ""
 }
@@ -224,37 +226,40 @@ func (s *session) readSource(module string, src []byte, pos []int32) (*Facts, st
 // statements and BEGIN blocks import or define (sc); then, as its top level runs, what its requires import or define
 // (top) and its literal glob assignments of a sub. A glob assigned under a computed name, under a condition or read
 // more than one way is a gap.
-func (s *session) definitions(facts *Facts, st *statements, sc, top *fileScope) {
+func (s *session) definitions(facts *Facts, module string, st *statements, sc, top *fileScope) {
 	subs := map[string]subDef{}
 	type def struct {
 		at   int
 		name string
 		d    subDef
+		own  bool // a sub statement with a body
 	}
 	var compiled []def
+	imp := qualified(module, "import")
 	for _, sub := range st.subs {
 		name := qualified("main", sub.name)
 		if sub.deflt {
 			name = requirer + "::" + name[strings.LastIndex(name, "::")+2:]
 		}
-		compiled = append(compiled, def{sub.at, name, subDef{sub.proto, true}})
+		compiled = append(compiled, def{sub.at, name, subDef{sub.proto, true}, st.hasBody(sub)})
 	}
-	for _, ds := range [][]Decl{sc.decls, sc.defined} {
-		for _, d := range ds {
-			if !d.Lexical {
-				compiled = append(compiled, def{d.Pos, qualified(d.Package, d.Name), subDef{d.Prototype, d.PrototypeKnown}})
-			}
+	for _, d := range sc.inOrder() {
+		if !d.Lexical {
+			compiled = append(compiled, def{d.Pos, qualified(d.Package, d.Name), subDef{d.Prototype, d.PrototypeKnown}, false})
 		}
 	}
 	slices.SortStableFunc(compiled, func(a, b def) int { return a.at - b.at })
 	for _, d := range compiled {
 		subs[d.name] = d.d
+		if d.name == imp {
+			facts.ownImport = d.own
+		}
 	}
-	for _, ds := range [][]Decl{top.decls, top.defined} {
-		for _, d := range ds {
-			if !d.Lexical {
-				subs[qualified(d.Package, d.Name)] = subDef{d.Prototype, d.PrototypeKnown}
-			}
+	for _, d := range top.inOrder() {
+		if !d.Lexical {
+			name := qualified(d.Package, d.Name)
+			subs[name] = subDef{d.Prototype, d.PrototypeKnown}
+			facts.ownImport = facts.ownImport && name != imp
 		}
 	}
 	target := func(e effect) (subDef, bool) {
@@ -271,6 +276,9 @@ func (s *session) definitions(facts *Facts, st *statements, sc, top *fileScope) 
 	facts.subGaps = slices.Clone(st.topSkip)
 	unread := len(st.topSkip) > 0 || sc.mayDefine() || top.mayDefine()
 	for _, e := range st.top {
+		if (e.kind == choiceEffect || e.kind == globEffect) && qualified(e.pkg, e.name) == imp {
+			facts.ownImport = false
+		}
 		if e.kind == choiceEffect {
 			d := e.decide(target, unread)
 			if !d.known {
@@ -292,6 +300,8 @@ func (s *session) definitions(facts *Facts, st *statements, sc, top *fileScope) 
 	}
 	facts.Subs = subs
 	facts.subGaps = append(facts.subGaps, slices.Concat(sc.defGaps, top.defGaps)...)
+	// what is not read may have put Exporter's in its place
+	facts.ownImport = facts.ownImport && len(facts.subGaps) == 0
 }
 
 // define gives the scope at u what a module defines and the gaps in it, once: perl runs a module's body on its first
@@ -320,7 +330,7 @@ func (s *session) define(sc *fileScope, e *entry, u use, used bool) {
 		if own, ok := strings.CutPrefix(key, requirer+"::"); ok {
 			name = qualified(u.pkg, own)
 		}
-		sc.defined = append(sc.defined, Decl{Name: name, Prototype: d.proto, PrototypeKnown: d.known, Module: u.module, Pos: u.end, Package: u.pkg})
+		sc.defines(Decl{Name: name, Prototype: d.proto, PrototypeKnown: d.known, Module: u.module, Pos: u.end, Package: u.pkg})
 		if !d.known {
 			sc.unread = append(sc.unread, Unread{Module: u.module, Name: name, Pos: u.end, Package: u.pkg,
 				Reason: fmt.Sprintf("%s defines %s, whose prototype is not read", u.module, name)})
@@ -725,7 +735,7 @@ func (s *session) pragma(sc *fileScope, module string, pos int, pkg string) bool
 	if subs != nil && !s.pragmas[module] {
 		s.pragmas[module] = true
 		for _, name := range slices.Sorted(maps.Keys(subs)) {
-			sc.defined = append(sc.defined, Decl{Name: name, Prototype: subs[name], PrototypeKnown: true, Module: module,
+			sc.defines(Decl{Name: name, Prototype: subs[name], PrototypeKnown: true, Module: module,
 				Pos: pos, Package: pkg})
 		}
 	}
@@ -784,7 +794,7 @@ func (s *session) autouse(sc *fileScope, u use) {
 			name, proto := cutProto(name)
 			d := Decl{Name: name, Prototype: proto, PrototypeKnown: true, Module: u.module, Pos: u.end, Package: u.pkg}
 			if facts != nil {
-				if have, known := facts.Protos[name]; known && have == proto {
+				if have := facts.Subs[module+"::"+name]; have.known && have.proto == proto {
 					sc.decls = append(sc.decls, d)
 					continue
 				}
@@ -794,11 +804,9 @@ func (s *session) autouse(sc *fileScope, u use) {
 		return
 	}
 	if loaded {
-		if e != nil && e.facts != nil && !e.facts.Declared {
-			if _, own := e.facts.Protos["import"]; own {
-				croak("autoused module " + module + " has unique import() method")
-				return
-			}
+		if e != nil && e.facts != nil && e.facts.ownImport {
+			croak("autoused module " + module + " has unique import() method")
+			return
 		}
 		list := item{kind: qw}
 		for _, name := range names {
@@ -897,8 +905,8 @@ func useSubs(sc *fileScope, u use) {
 // that name is declared.
 func (sc *fileScope) predeclared(q string, at int) (proto string, known bool) {
 	pos, known := -1, true
-	for _, d := range slices.Concat(sc.decls, sc.defined) {
-		if !d.Lexical && d.Pos > pos && qualified(d.Package, d.Name) == q {
+	for _, d := range sc.inOrder() {
+		if !d.Lexical && d.Pos >= pos && qualified(d.Package, d.Name) == q {
 			pos, proto, known = d.Pos, d.Prototype, d.PrototypeKnown
 		}
 	}
@@ -1023,9 +1031,13 @@ func importsFrom(facts *Facts, module string, list []string, listGiven bool) (ou
 			continue
 		}
 		proto, known := facts.Protos[name]
-		if d, ok := facts.Subs[qualified(module, name)]; ok {
+		d, ok := facts.Subs[qualified(module, name)]
+		if facts.Subs != nil {
+			// Protos holds the subs of every package of its file. One of another package is not what is imported:
+			// on 5.42.0, M exporting f and defining ::f alone gives its caller \&M::f, a stub with no prototype.
 			proto, known = d.proto, d.known
-		} else if !known && !facts.LoadsXS {
+		}
+		if !ok && !known && !facts.LoadsXS {
 			proto, known = "", true
 		}
 		out = append(out, imported{name: name, proto: proto, known: known})
