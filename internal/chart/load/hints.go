@@ -4,6 +4,7 @@
 package load
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"regexp"
@@ -29,6 +30,7 @@ type Hint struct {
 	Module  string
 	Pos     int
 	Package string
+	export  *Decl // for a lexical export, what it declares, and no hint
 }
 
 // bar is an exit the import takes where over holds flag: why is what a hint call after it is then.
@@ -48,12 +50,15 @@ type when struct {
 }
 
 // flags are the words that select w's flag in a use of module with names: over's elements up to the first perl holds
-// false, where `while (my $flag = shift @args)` stops.
+// false, where `while (my $flag = shift @args)` stops, or all of them for a `for`.
 func (w when) flags(module string, names []string) []string {
 	if w.over == nil {
 		return names
 	}
 	all := w.over.all(module, names)
+	if w.over.each {
+		return all
+	}
 	if i := slices.IndexFunc(all, func(f string) bool { return f == "" || f == "0" }); i >= 0 {
 		all = all[:i]
 	}
@@ -61,10 +66,12 @@ func (w when) flags(module string, names []string) []string {
 }
 
 // argv is what an array of the import's arguments holds: the words unshift put in front, then the class and the use
-// list less the first skip of them, which shift took.
+// list less the first skip of them, which shift took. each is whether the loop over it takes every element, as a `for`
+// does.
 type argv struct {
 	front []string
 	skip  int
+	each  bool
 }
 
 // shifted is a less its first element.
@@ -98,12 +105,14 @@ func (a argv) list(module string, names []string) []string {
 // call is one import call a module's import makes on the compiling scope: class's import or unimport with list (args
 // where the list is the caller's own or otherwise computed), when a use list reaches it, maybe where only some readings
 // of the module's forest make it or its statement reads more than one way. passes is the @_ a goto hands over, where
-// the loader can tell it; loop is the loop over the import's arguments that makes it, under flag, 0 for none.
+// the loader can tell it; loop is the loop over the import's arguments that makes it, under flag, 0 for none. export is
+// what a builtin::export_lexically declares, for a call that is one.
 type call struct {
 	class, method   string
 	list            []item
 	listGiven, args bool
 	passes          *argv
+	export          *Decl
 	when
 	maybe bool
 	loop  int
@@ -248,7 +257,16 @@ func (s *session) applyTags(sc *fileScope, u use, t tags, names []string, litera
 func (s *session) apply(sc *fileScope, u use, hs []Hint, gaps []string) {
 	for _, h := range hs {
 		h.Module, h.Pos, h.Package = u.module, u.end, u.pkg
-		sc.hints = append(sc.hints, h)
+		if h.export == nil {
+			sc.hints = append(sc.hints, h)
+			continue
+		}
+		d := *h.export
+		d.Module, d.Pos, d.Package = h.Module, h.Pos, h.Package
+		if sc.decls = append(sc.decls, d); !d.PrototypeKnown {
+			sc.unread = append(sc.unread, Unread{Module: u.module, Name: d.Name, Pos: u.end, Package: u.pkg,
+				Reason: fmt.Sprintf("%s's import exports %s lexically, and its prototype is not read", u.module, d.Name)})
+		}
 	}
 	for _, why := range gaps {
 		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why, hints: true})
@@ -309,6 +327,10 @@ func (s *session) hintsOf(module string, t tags, names []string, literal bool, s
 	}
 	for _, c := range inOrder(t.calls, module, names, literal) {
 		if !reached(c.when, c.class+"->"+c.method) {
+			continue
+		}
+		if c.export != nil {
+			hs = append(hs, Hint{export: c.export})
 			continue
 		}
 		if pragmas[c.class] {
@@ -448,7 +470,13 @@ type tagger struct {
 	// refuses the file at the exit, which leaves the hint calls an earlier pass of a loop made; left is whether any
 	// was more than a return. bars are the exits under a flag. stopped is an exit every use takes, after which nothing
 	// runs, and returned a return every run of the helper being read takes.
-	exited, dies      string
+	// hop is exited for a next or last that leaves a pass of the loop being read, looping, and nothing outside it.
+	// passed are the flags whose elements an earlier next has taken out of the pass, and bare counts the bare blocks
+	// open, which a next leaves instead.
+	exited, dies, hop string
+	looping           bool
+	passed            []string
+	bare              int
 	left              bool
 	bars              []bar
 	stopped, returned bool
@@ -707,18 +735,21 @@ func (tg *tagger) scoped(f func()) {
 }
 
 // leave records an exit, by word, that not every use takes: under a flag, for the use lists that hold it, and for any
-// use elsewhere.
-func (tg *tagger) leave(ctx context, line, word string) {
+// use elsewhere. labelled is whether it may leave more than the loop around it.
+func (tg *tagger) leave(ctx context, line, word string, labelled bool) {
 	why := "a hint call after line " + line + ", whose " + word + " not every use takes"
-	tg.left = tg.left || word != "return"
 	switch {
 	case ctx.flag != "" && ctx.why == "":
 		tg.bars = append(tg.bars, bar{ctx.flag, ctx.over, why})
+	case loopExits[word] && tg.looping && !labelled:
+		tg.hop, tg.argVar = why, ""
+		return
 	case deadly[word]:
 		tg.dies = why
 	default:
 		tg.exited, tg.argVar = why, "" // a next or last leaves an element of the arguments untested
 	}
+	tg.left = tg.left || word != "return"
 }
 
 // maxHelpers is how many calls of the module's own subs are read for one import.
@@ -736,15 +767,15 @@ func (tg *tagger) sub(name string, ctx context, line string) {
 		tg.gap(ctx, "line "+line+" calls "+name+", whose calls the loader does not follow to an end")
 		return
 	}
-	taken, class, argVar, exited, dies := tg.taken, tg.class, tg.argVar, tg.exited, tg.dies
-	tg.taken, tg.class, tg.argVar = map[string]argv{}, "", ""
+	taken, class, argVar, exited, dies, looping := tg.taken, tg.class, tg.argVar, tg.exited, tg.dies, tg.looping
+	tg.taken, tg.class, tg.argVar, tg.looping = map[string]argv{}, "", "", false
 	tg.calling = append(tg.calling, name)
 	tg.block(tg.st.sr.stmts(tg.st.subs[tg.st.lastSub(name)].node), ctx)
 	tg.calling = tg.calling[:len(tg.calling)-1]
 	if !tg.left {
 		tg.exited, tg.dies = exited, dies
 	}
-	tg.taken, tg.class, tg.argVar, tg.returned = taken, class, argVar, false
+	tg.taken, tg.class, tg.argVar, tg.looping, tg.returned = taken, class, argVar, looping, false
 }
 
 // block reads statements in order.
@@ -763,12 +794,19 @@ func changes(r *forestReader, v string, from, to int) bool {
 	for k := from; k < to; k++ {
 		t, next := r.text(k), r.text(k+1)
 		switch {
-		case t == v && !(reads[next] || next == "=~" && !substitutes(r.text(k+2)) || r.text(k-1) == "="),
+		case t == v && !(reads[next] || next == "=~" && !substitutes(r.text(k+2)) || r.text(k-1) == "=" || r.text(k-1) == "!"),
 			r.tokIs(k, lexer.Quote) && strings.Contains(t, v) && (runsCode(t) || r.text(k-1) == "eval" || r.text(k-2) == "eval"):
 			return true
 		}
 	}
 	return false
+}
+
+// spoil forgets the variable of the loop over the arguments where tokens from to to may change it.
+func (tg *tagger) spoil(from, to int) {
+	if tg.argVar != "" && changes(tg.st.sr.r, tg.argVar, from, to) {
+		tg.argVar = ""
+	}
 }
 
 // reads are the operators that read the variable before them and leave it as it is.
@@ -792,8 +830,10 @@ func (tg *tagger) may(ctx context, line string) string {
 		return ctx.why
 	case tg.dies != "":
 		return tg.dies
-	case tg.exited != "":
-		return tg.exited
+	case tg.exited != "" || tg.hop != "":
+		return cmp.Or(tg.exited, tg.hop)
+	case ctx.flag != "" && slices.Contains(tg.passed, ctx.flag):
+		return "a hint call at line " + line + " for " + ctx.flag + ", after a next for it"
 	case ctx.loop != 0 && ctx.flag == "":
 		return "a hint call at line " + line + " runs once per pass of a loop"
 	}
@@ -823,6 +863,7 @@ func (tg *tagger) statement(m int32, ctx context) {
 		"bare_statement_class_declaration", "bare_statement_field_declaration":
 		// a sub's body does not run, and a use or BEGIN block compiles with the module, not its caller
 	default:
+		tg.spoil(from, to)
 		tg.scan(from, to, ctx, line)
 	}
 }
@@ -831,7 +872,9 @@ func (tg *tagger) statement(m int32, ctx context) {
 // only what it leaves of @_ is known after it.
 func (tg *tagger) inner(f func()) {
 	before := maps.Clone(tg.taken)
+	tg.bare++
 	f()
+	tg.bare--
 	for a, v := range tg.taken {
 		if was, ok := before[a]; a != "@_" && (!ok || was.skip != v.skip || !slices.Equal(was.front, v.front)) {
 			delete(tg.taken, a)
@@ -897,6 +940,7 @@ func (tg *tagger) expression(from, to int, maybe bool, ctx context, line string)
 		for _, class := range tg.words(body+1, to) {
 			tg.call(ctx, line, maybe, &effect{class: class, method: importMethods[r.text(from+2)]}, "", "")
 		}
+	case name == "" && guarded == "" && base(head) == "export_lexically" && tg.exports(from+1, to, ctx, line):
 	case name != "" && tg.hinting()[base(name)]:
 		in := ctx
 		if guarded != "" {
@@ -931,6 +975,10 @@ func (tg *tagger) exit(from, body, to int, guarded string, ctx context, line str
 	r := tg.st.sr.r
 	head := r.text(from)
 	always := guarded == "" && ctx == context{}
+	if head == "next" && guarded == "" && body == from+1 && ctx.flag != "" && ctx.why == "" && tg.bare == 0 && len(tg.calling) == 0 {
+		tg.passed, tg.stopped = append(tg.passed, ctx.flag), true // the pass of an element that is the flag ends here
+		return
+	}
 	class, imports := strings.CutSuffix(r.text(from+2), "::import")
 	switch {
 	case head == "goto" && r.text(from+1) == "&" && imports && body == from+3:
@@ -962,7 +1010,7 @@ func (tg *tagger) exit(from, body, to int, guarded string, ctx context, line str
 	}
 	switch {
 	case !always || loopExits[head]:
-		tg.leave(ctx, line, head)
+		tg.leave(ctx, line, head, body != from+1)
 	case head == "return" && len(tg.calling) > 0:
 		tg.returned = true
 	default:
@@ -1010,7 +1058,7 @@ func (tg *tagger) scan(from, to int, ctx context, line string) {
 				sub = closer(r, open)
 			}
 		} else if embedded[t] {
-			tg.leave(ctx, line, t)
+			tg.leave(ctx, line, t, next != ";" && next != "}" && next != ")")
 		}
 	}
 	tg.forget(from, to, "")
@@ -1151,11 +1199,18 @@ func computedEval(r *forestReader, k int) bool {
 
 // arguments reads a statement over tokens from to to, which runs whenever the import reaches it, where it is one of
 // the shapes that take from the arrays of the import's arguments and leave the loader knowing what they hold: `my ... =
-// shift ...;`, each element of a list a shift or free of them, and `unshift ARRAY, WORDS`. false leaves the statement to
-// scan.
+// shift ...;`, each element of a list a shift or free of them, `my (...) = ARRAY`, `my @a = ARRAY`, a `shift` alone and
+// `unshift ARRAY, WORDS`. false leaves the statement to scan.
 func (tg *tagger) arguments(from, to int, ctx context, line string) bool {
 	r := tg.st.sr.r
 	switch r.text(from) {
+	case "shift":
+		a, end := shiftOperand(r, from, to)
+		v, ok := tg.taken[a]
+		if ok && end == to {
+			tg.taken[a] = v.shifted()
+		}
+		return ok && end == to
 	case "my":
 		eq := from + 2
 		if r.text(from+1) == "(" {
@@ -1169,6 +1224,22 @@ func (tg *tagger) arguments(from, to int, ctx context, line string) bool {
 			if r.tokIs(k, lexer.Variable) || r.text(k) == "undef" {
 				vars = append(vars, r.text(k))
 			}
+		}
+		if v, ok := tg.taken[r.text(eq+1)]; ok && eq+2 == to && len(vars) > 0 && (r.text(from+1) == "(" || strings.HasPrefix(vars[0], "@")) {
+			tg.forget(from, eq, "")
+			if ctx == (context{}) && v.skip == 0 && len(v.front) == 0 && strings.HasPrefix(vars[0], "$") {
+				tg.class = vars[0]
+			}
+			for _, name := range vars {
+				if strings.HasPrefix(name, "@") {
+					tg.taken[name] = v
+				}
+				if !strings.HasPrefix(name, "$") && name != "undef" {
+					break // an array or a hash takes the rest
+				}
+				v = v.shifted()
+			}
+			return true
 		}
 		// the operands of the list assigned, by their first token, and its end
 		starts, end := []int{eq + 1}, to
@@ -1255,43 +1326,91 @@ func shiftOperand(r *forestReader, k, to int) (string, int) {
 	return array, min(k, to)
 }
 
-// loop reads a loop over tokens from to to with the statements stmts: `while (my $flag = shift [@args])` ranges over
-// the import's arguments, where nothing in it changes the array but `push @args, $class`, and a hint call under a test
-// of $flag is made for each element that is the flag. Any other loop's body may run any number of times.
+// loop reads a loop over tokens from to to with the statements stmts: `while (my $flag = shift [@args])` and `for my
+// $flag (@args)` range over the import's arguments, where nothing in it changes the array but the while's `push @args,
+// $class`, and a hint call under a test of $flag is made for each element that is the flag. Any other loop's body may run
+// any number of times.
 func (tg *tagger) loop(stmts []int32, from, to int, ctx context, line string) {
 	r := tg.st.sr.r
 	open := closer(r, from+1)
-	array := ""
+	array, v, pushed, each := "", r.text(from+3), "", false
 	if r.text(from) == "while" && r.text(from+1) == "(" && r.text(from+2) == "my" && r.text(from+4) == "=" {
 		if a, end := shiftOperand(r, from+5, open); end == open {
-			array = a
+			array, pushed = a, a
 		}
 	}
+	if (r.text(from) == "for" || r.text(from) == "foreach") && r.text(from+1) == "my" && r.text(from+3) == "(" && open == from+5 {
+		array, v, each = r.text(from+4), r.text(from+2), true
+	}
 	over, known := tg.taken[array]
-	tg.forget(open+1, to, array)
+	over.each = each
+	tg.forget(open+1, to, pushed)
 	_, kept := tg.taken[array]
-	in, argVar, exited, calls, bars := ctx, tg.argVar, tg.exited, len(tg.t.calls), len(tg.bars)
+	tg.spoil(from, to)
+	in, argVar, exited, calls, bars, hop, looping := ctx, tg.argVar, tg.exited, len(tg.t.calls), len(tg.bars), tg.hop, tg.looping
 	if known && kept && ctx == (context{}) && r.text(closer(r, open+1)+1) != "continue" {
 		tg.loops++
-		in.loop, in.over, tg.argVar = tg.loops, &over, r.text(from+3)
+		in.loop, in.over, tg.argVar, tg.passed = tg.loops, &over, v, nil
 	} else {
 		in.why, tg.argVar = "a hint call in the loop at line "+line+", which may run any number of times", ""
 		tg.scan(from+1, open+1, ctx, line)
 	}
+	bare := tg.bare
+	tg.looping, tg.bare = true, 0
 	tg.scoped(func() { tg.block(stmts, in) })
-	delete(tg.taken, array)
-	tg.argVar = argVar
+	if !each || tg.argVar != v { // a while empties it, and the variable of a for is the element itself
+		delete(tg.taken, array)
+	}
+	tg.argVar, tg.looping, tg.bare = argVar, looping, bare
 	// an exit in one pass is before the hint calls of the next
 	for i := range tg.t.calls[calls:] {
 		c := &tg.t.calls[calls+i]
 		c.bars = slices.Concat(c.bars, tg.bars[bars:])
 	}
-	if exited == "" && tg.exited != "" {
+	if why := cmp.Or(tg.exited, tg.hop); exited == "" && hop == "" && why != "" {
 		for _, c := range tg.t.calls[calls:] {
-			tg.t.gaps = append(tg.t.gaps, gap{why: tg.module + ": " + tg.exited, when: c.when})
+			tg.t.gaps = append(tg.t.gaps, gap{why: tg.module + ": " + why, when: c.when})
 		}
 		tg.t.calls = tg.t.calls[:calls]
 	}
+	tg.hop = hop
+}
+
+// exports reads the list of a builtin::export_lexically, tokens from to to, NAME => \&sub pairs: each literal name of a
+// sub is declared with the prototype the file gives that sub, unknown where the value is anything else, and a variable
+// is nothing the parse reads. false is a list that is computed. The statement may read more than one way within `\&sub`,
+// which changes none of this.
+func (tg *tagger) exports(from, to int, ctx context, line string) bool {
+	its := items(trimmed(tg.st.sr.r.toks(from, to)))
+	var decls []*Decl
+	for i := 0; i+1 < len(its); i += 2 {
+		name, ok := constantName(its[i])
+		if !ok || name == "" {
+			return false
+		}
+		if strings.ContainsAny(name[:1], "$@%") {
+			continue
+		}
+		d := &Decl{Name: strings.TrimPrefix(name, "&"), Lexical: true}
+		if ts := its[i+1].toks; len(ts) == 3 && ts[0].text == `\` && ts[1].text == "&" && ts[2].kind == lexer.Word {
+			sub := qualified(tg.module, ts[2].text)
+			_, globs := tg.st.hintSubs()
+			if k := tg.st.lastSub(sub); k >= 0 && len(globs[sub]) == 0 {
+				d.Prototype, d.PrototypeKnown = tg.st.subs[k].proto, true
+			}
+		}
+		decls = append(decls, d)
+	}
+	if len(its)%2 != 0 {
+		return false
+	}
+	if slices.ContainsFunc(decls, func(d *Decl) bool { return !d.PrototypeKnown }) {
+		tg.scan(from, to, ctx, line) // a value that is computed runs
+	}
+	for _, d := range decls {
+		tg.record(ctx, line, false, call{class: "builtin", method: "export_lexically", export: d})
+	}
+	return true
 }
 
 // hintAt is whether token k is where a hint call is made that no shape of the loader's reads: an import or unimport
@@ -1549,8 +1668,10 @@ func (tg *tagger) cond(stmts []int32, from int, ctx context, line string) {
 		v, flag := "", ""
 		if word != "else" {
 			shut := closer(r, k+1)
-			if v, flag = flagTest(r, k+2); word == "unless" || shut != k+5 {
-				v, flag = "", ""
+			if v, flag = flagTest(r, k+2); flag == "" || word == "unless" || shut != k+5 {
+				if v, flag = "", ""; shut != k+3 {
+					tg.spoil(k+2, shut)
+				}
 				tg.scan(k+2, shut, ctx, line)
 			}
 			open = shut + 1
@@ -1595,12 +1716,17 @@ func closer(r *forestReader, open int) int {
 	return len(r.s.Tokens)
 }
 
-// flagTest is the variable and string of a condition `$var eq 'FLAG'` at tokens k to k+2, "" for any other.
+// flagTest is the variable and string of a condition `$var eq 'FLAG'` or `'FLAG' eq $var` at tokens k to k+2, "" for
+// any other.
 func flagTest(r *forestReader, k int) (v, flag string) {
-	if r.text(k+1) != "eq" || !r.tokIs(k, lexer.Variable) || !r.tokIs(k+2, lexer.Quote) {
+	at := k + 2
+	if r.tokIs(k, lexer.Quote) {
+		k, at = at, k
+	}
+	if r.text(min(k, at)+1) != "eq" || !r.tokIs(k, lexer.Variable) || !r.tokIs(at, lexer.Quote) {
 		return "", ""
 	}
-	if it := quoteItem(r.text(k + 2)); it.kind == str && !(r.text(k + 2)[0] == '"' && strings.ContainsAny(it.str, "$@\\")) {
+	if it := quoteItem(r.text(at)); it.kind == str && !(r.text(at)[0] == '"' && strings.ContainsAny(it.str, "$@\\")) {
 		return r.text(k), it.str
 	}
 	return "", ""

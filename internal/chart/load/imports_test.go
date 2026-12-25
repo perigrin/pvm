@@ -184,7 +184,8 @@ var shapeRows = []importRow{
 	{name: "$INC{shift()}", body: "sub import { my $c = shift; my $x = $INC{shift()}; return unless @_; feature->import('signatures'); }", src: "use M 'a';\n", gap: "not every use takes"},
 	{name: "zap(@a)", body: "sub zap (\\@) { @{$_[0]} = () }\nsub import { my ($c, @a) = @_; zap(@a); return unless @a; feature->import('signatures'); }", src: "use M 'a';\n", gap: "not every use takes"},
 	{name: "an inner my @f", body: "sub import { my ($c, @f) = @_; { my @f = @_; } return unless @f; feature->import('signatures'); }", src: "use M;\n", gap: "not every use takes"},
-	{name: "an inner my @f, shifted", body: "sub import { my ($c, @f) = @_; { my @f = @_; shift @f; } return unless @f; feature->import('signatures'); }", src: "use M;\n", gap: "not every use takes"},
+	{name: "an inner my @f, shifted", body: "sub import { my ($c, @f) = @_; { my @f = @_; shift @f; } return unless @f; feature->import('signatures'); }", src: "use M;\n"},
+	{name: "an inner my @f, shifted, an element", body: "sub import { my ($c, @f) = @_; { my @f = @_; shift @f; } return unless @f; feature->import('signatures'); }", src: "use M 'x';\n", want: []string{"feature signatures"}},
 	{name: "@_ or return", body: "sub import { my $c = shift; @_ or return; feature->import('signatures'); }", src: "use M;\n", gap: "whose return not every use takes"},
 	{name: "@_ && return", body: "sub import { my $c = shift; @_ && return; feature->import('signatures'); }", src: "use M 'a';\n", gap: "whose return not every use takes"},
 	{name: "do { return }", body: "sub import { my $c = shift; do { return } unless @_; feature->import('signatures'); }", src: "use M;\n", gap: "whose return not every use takes"},
@@ -236,7 +237,7 @@ var shapeRows = []importRow{
 	{name: "a glob import by reference", body: "sub on { feature->import('signatures'); }\n*import = \\&on;", src: "use M;\n", gap: "assigns *import"},
 	{name: "a while stops at 0", body: "sub import { my $c = shift; return unless my @a = @_; while (my $f = shift @a) { if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M 'a', '0', '-sig';\n"},
 	{name: "the first element left out", body: "sub import { my ($c, $n) = (shift, shift); while (my $o = shift) { if ($o eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n"},
-	{name: "a next in a loop before", body: "sub import { for my $x (1, 2) { next if $x == 1; 1 } feature->import('signatures') }", src: "use M;\n", gap: "whose next not every use takes"},
+	{name: "a next in a loop before", body: "sub import { for my $x (1, 2) { next if $x == 1; 1 } feature->import('signatures') }", src: "use M;\n", want: []string{"feature signatures"}},
 	{name: "last to an outer loop", body: "sub import { my $c = shift; L: for my $x (1) { while (my $f = shift) { if ($f eq '-stop') { last L } } } feature->import('signatures') }", src: "use M 'a';\n", gap: "whose last not every use takes"},
 	{name: "unshift of a constant", body: "use constant SIGFLAG => '-sig';\nsub import { my $c = shift; unshift @_, SIGFLAG(); while (my $f = shift) { if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M 'a';\n", gap: "not over the import's arguments"},
 	{name: "a loop in a loop", body: "sub import { for my $x (1, 2) { feature->import('signatures') } }", src: "use M;\n", gap: "may run any number of times"},
@@ -246,18 +247,49 @@ var shapeRows = []importRow{
 // TestLoaderReadsShapes: no shape around a hint call is read as another.
 func TestLoaderReadsShapes(t *testing.T) { checkImports(t, shapeRows) }
 
-// leftOutRows: shapes that a survey of modules on CPAN shows no hint call needs, a gap each. perl 5.42.0 turns
-// signatures on in every one.
+// argumentLoopRows: the ways an import commonly takes its arguments and goes over them, with those that only look so.
+var argumentLoopRows = []importRow{
+	{name: "a for over the arguments", body: "sub import { my $c = shift; for my $f (@_) { if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n", want: []string{"feature signatures"}},
+	{name: "a for passes a false element", body: "sub import { my $c = shift; for my $f (@_) { if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '0', '-sig';\n", want: []string{"feature signatures"}},
+	{name: "a for, the flag not given", body: "sub import { my ($c, @a) = @_; for my $f (@a) { if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-x';\n"},
+	{name: "two fors", body: "sub import { my ($c, @a) = @_; for my $f (@a) { if ($f eq '-x') { strict->import } } for my $f (@a) { if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n", want: []string{"feature signatures"}},
+	{name: "a for whose variable changes", body: "sub import { my ($c, @a) = @_; for my $f (@a) { $f =~ s/^-//; if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n", gap: "not over the import's arguments"},
+	{name: "a for that changes its array", body: "sub import { my ($c, @a) = @_; for my $f (@a) { $f = '-sig' } for my $f (@a) { if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-x';\n", gap: "not over the import's arguments"},
+	{name: "a for over an array since emptied", body: "sub import { my ($c, @a) = @_; @a = (); for my $f (@a) { if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n", gap: "not over the import's arguments"},
+	{name: "a for over $_", body: "sub import { my $c = shift; for (@_) { if ($_ eq '-sig') { feature->import('signatures') } } }", src: "use M '-sig';\n", gap: "not over the import's arguments"},
+	{name: "a list assignment of @_", body: "sub import { my ($c, @a) = @_; while (my $f = shift @a) { if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n", want: []string{"feature signatures"}},
+	{name: "a list assignment, more scalars", body: "sub import { my ($c, $x, @a) = @_; for my $f (@a) { if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n"},
+	{name: "a list assignment, more scalars, the second", body: "sub import { my ($c, undef, @a) = @_; for my $f (@a) { if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M 'x', '-sig';\n", want: []string{"feature signatures"}},
+	{name: "a list assignment, a hash first", body: "sub import { my ($c, %h, @a) = @_; for my $f (@a) { if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n", gap: "not over the import's arguments"},
+	{name: "an array of all of @_", body: "sub import { my @a = @_; for my $f (@a) { if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n", want: []string{"feature signatures"}},
+	{name: "a count is no class", body: "sub import { my $c = @_; while (my $f = shift) { if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n", gap: "not over the import's arguments"},
+	{name: "a shift alone", body: "sub import { shift; while (my $f = shift) { if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n", want: []string{"feature signatures"}},
+	{name: "two shifts alone", body: "sub import { shift; shift(@_); while (my $f = shift) { if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n"},
+	{name: "the string first", body: "sub import { my $c = shift; while (my $f = shift) { if ('-sig' eq $f) { feature->import('signatures'); } } }", src: "use M '-sig';\n", want: []string{"feature signatures"}},
+	{name: "a next at the end of a branch", body: "sub import { my ($c, @a) = @_; for my $f (@a) { if ($f eq '-sig') { feature->import('signatures'); next } die if $f eq 'z' } }", src: "use M '-sig';\n", want: []string{"feature signatures"}},
+	{name: "a next before the test", body: "sub import { my ($c, @a) = @_; for my $f (@a) { if ($f eq '-sig') { next } if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n", gap: "after a next for it"},
+	{name: "a next in a bare block", body: "sub import { my ($c, @a) = @_; for my $f (@a) { if ($f eq '-sig') { { next } feature->import('signatures') } } }", src: "use M '-sig';\n", gap: "whose next not every use takes"},
+	{name: "a last before the test", body: "sub import { my ($c, @a) = @_; for my $f (@a) { last; if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n", gap: "not over the import's arguments"},
+	{name: "a last under a flag", body: "sub import { my ($c, @a) = @_; for my $f (@a) { if ($f eq '-x') { last } if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-x', '-sig';\n", gap: "whose last not every use takes"},
+	{name: "a next in a loop's loop", body: "sub import { for my $x (1) { for my $y (1) { next if $y } next if $x } feature->import('signatures') }", src: "use M;\n", want: []string{"feature signatures"}},
+	{name: "a last of an outer loop", body: "sub import { L: for my $x (1) { for my $y (1) { last L if $y } } feature->import('signatures') }", src: "use M;\n", gap: "whose last not every use takes"},
+	{name: "the flag changed in a test", body: "sub import { my $c = shift; while (my $f = shift) { if ($f =~ s/^-//) { 1 } if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n", gap: "not over the import's arguments"},
+	{name: "the flag assigned in a test", body: "sub import { my $c = shift; while (my $f = shift) { if ($f = 'q') { 1 } if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n", gap: "not over the import's arguments"},
+	{name: "the flag changed in a loop", body: "sub import { my $c = shift; while (my $f = shift) { for (1) { $f = 'q' } if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n", gap: "not over the import's arguments"},
+	{name: "the flag tested alone", body: "sub import { my $c = shift; while (my $f = shift) { if ($f) { 1 } if (!$f) { 1 } if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n", want: []string{"feature signatures"}},
+}
+
+// TestLoaderReadsArgumentLoops: a list assignment of @_, a shift alone and a for over the arguments are read.
+func TestLoaderReadsArgumentLoops(t *testing.T) { checkImports(t, argumentLoopRows) }
+
+// leftOutRows: shapes that are not read, a gap each. perl 5.42.0 turns signatures on in every one.
 var leftOutRows = []importRow{
-	{name: "a for over the arguments", body: "sub import { my $c = shift; for my $f (@_) { if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n", gap: "not over the import's arguments"},
-	{name: "a list assignment of @_", body: "sub import { my ($c, @a) = @_; while (my $f = shift @a) { if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n", gap: "not over the import's arguments"},
-	{name: "a shift alone", body: "sub import { shift; while (my $f = shift) { if ($f eq '-sig') { feature->import('signatures'); } } }", src: "use M '-sig';\n", gap: "not over the import's arguments"},
 	{name: "a call if @a", body: "sub import { my $c = shift; feature->import('signatures') if @_ }", src: "use M 'a';\n", gap: "guarded by if"},
-	{name: "the string first", body: "sub import { my $c = shift; while (my $f = shift) { if ('-sig' eq $f) { feature->import('signatures'); } } }", src: "use M '-sig';\n", gap: "which the loader does not decide"},
 	{name: "a block under $]", body: "sub import { if ($] >= 5.010) { feature->import('signatures') } }", src: "use M;\n", gap: "which the loader does not decide"},
 }
 
-// TestLoaderLeavesOutUnneededShapes: a shape no surveyed module needs is a gap.
+// TestLoaderLeavesOutUnneededShapes: a call under a condition on the arguments or a block under one on the version is a
+// gap.
 func TestLoaderLeavesOutUnneededShapes(t *testing.T) { checkImports(t, leftOutRows) }
 
 // sourceRows are of TestLoaderKeepsSourceTags.
@@ -267,7 +299,14 @@ var sourceRows = []importRow{
 	{name: "an unimport guarded", body: "sub import { }\nsub unimport { strict->unimport if $ENV{NOPE} }", src: "no M;\n", gap: "guarded by if"},
 	{name: "top level", body: "sub import { }\nfeature->import('signatures');", src: "use M ();\n", want: []string{"feature signatures"}},
 	{name: "top level, twice", body: "sub import { }\nfeature->import('signatures');", src: "use M; no feature; use M;\n", want: []string{"feature signatures"}},
-	{name: "a lexical export", body: "sub foo ($) { 1 }\nsub import { builtin::export_lexically(foo => \\&foo) }", src: "use M;\n", gap: "makes a hint call the loader does not read"},
+	{name: "a lexical export", body: "sub foo ($) { 1 }\nsub import { builtin::export_lexically(foo => \\&foo) }", src: "use M;\n", want: []string{"lexical foo ($)"}},
+	{name: "a lexical export under a flag", body: "sub foo ($) { 1 }\nsub import { my $c = shift; for my $f (@_) { if ($f eq '-x') { builtin::export_lexically(foo => \\&foo) } } }", src: "use M '-x';\n", want: []string{"lexical foo ($)"}},
+	{name: "a lexical export, its flag not given", body: "sub foo ($) { 1 }\nsub import { my $c = shift; for my $f (@_) { if ($f eq '-x') { builtin::export_lexically(foo => \\&foo) } } }", src: "use M '-y';\n"},
+	{name: "a lexical export of a sub a glob replaces", body: "sub foo ($) { 1 }\nBEGIN { no warnings; *foo = sub ($$) { 1 } }\nsub import { builtin::export_lexically(foo => \\&foo) }", src: "use M;\n", want: []string{"lexical foo "}, gap: "its prototype is not read"},
+	{name: "a lexical export of a computed value", body: "sub foo ($) { 1 }\nsub import { builtin::export_lexically(foo => do { feature->import('signatures'); \\&foo }) }", src: "use M;\n", want: []string{"lexical foo "}, gap: "makes a hint call the loader does not read"},
+	{name: "a lexical export with no name", body: "sub foo ($) { 1 }\nsub import { builtin::export_lexically('' => \\&foo) }", src: "use M;\n", gap: "makes a hint call the loader does not read"},
+	{name: "a lexical export of a computed name", body: "sub foo ($) { 1 }\nmy $n = 'foo';\nsub import { builtin::export_lexically($n => \\&foo) }", src: "use M;\n", gap: "makes a hint call the loader does not read"},
+	{name: "a lexical export after an exit", body: "sub foo ($) { 1 }\nsub import { return if @_ > 1; builtin::export_lexically(foo => \\&foo) }", src: "use M;\n", gap: "whose return not every use takes"},
 }
 
 // TestLoaderKeepsSourceTags: behind a .tpm that declares an import and no :hint, the source's unimport, its top level
@@ -282,6 +321,11 @@ func TestLoaderKeepsSourceTags(t *testing.T) {
 		var got []string
 		for _, h := range res.Hints {
 			got = append(got, strings.TrimSpace(map[bool]string{false: "no "}[h.On]+h.Pragma+" "+strings.Join(h.Args, " ")))
+		}
+		for _, d := range res.Decls {
+			if d.Lexical {
+				got = append(got, "lexical "+d.Name+" "+d.Prototype)
+			}
 		}
 		if gaps := hintGaps(res); !slices.Equal(got, r.want) || (r.gap == "") != (len(gaps) == 0) || r.gap != "" && !strings.Contains(strings.Join(gaps, "\n"), r.gap) {
 			t.Errorf("%s: hints %q, want %q; gaps %q, want %q", r.name, got, r.want, gaps, r.gap)

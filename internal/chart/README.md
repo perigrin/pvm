@@ -750,24 +750,32 @@ on a hint call makes the call a gap:
 - a statement under `if` or `unless` on one `$] OP NUMBER`, where the perl is
   known. A block under one is a gap;
 - a call of a sub of the same file, a `return` in it ending it alone;
-- `my $class = shift;`, `my ($class, $caller) = (shift, caller);`, `my $x =
-  shift->new(...);` and `unshift @args, WORDS;`;
+- `my ($class, @args) = @_;`, with any number of scalars, `my @args = @_;`,
+  `shift;`, `my $class = shift;`, `my ($class, $caller) = (shift, caller);`,
+  `my $x = shift->new(...);` and `unshift @args, WORDS;`;
 - `return unless @args;` and `return unless my @args = @_;`, after which the
   use list holds an element;
 - `while (my $flag = shift @args)` (or `shift`) with branches `if ($flag eq
   '-x')`: a call in one is tagged with the flag that selects it and applied only
   where the `use` list names it before an element perl holds false, once for
-  each time it does. `push @args, $class` in the loop changes no flag;
+  each time it does. `push @args, $class` in the loop changes no flag. The
+  test may be written `'-x' eq $flag`;
+- `for my $flag (@args)` (or `@_`) with the same branches, which goes over every
+  element, a false one too. `next;` in a branch ends that element's pass;
+- `builtin::export_lexically(NAME => \&sub, ...);`: each sub is declared as a
+  lexical export, with the prototype the file gives it. It is a name gap where
+  the value is anything else, or a glob assignment may replace the sub;
 - `goto &X::import;`.
 
 An exit not every use takes (`return`, `die`, `croak`, `exit`, `next` and the
 like under any other condition) makes each hint call after it a gap: under a
-flag, for the uses that name the flag. A `die` or `croak` within an expression,
+flag, for the uses that name the flag, and after a `next` or `last` with no
+label only to the end of its loop. A `die` or `croak` within an expression,
 `eval "..." or die $@`, is let pass, since perl refuses the file there.
 
-Other ways to write the same (`for my $flag (@args)`, `my ($class, @args) =
-@_`, `CALL if @args`, `shift` alone, `'FLAG' eq $flag`) are gaps, since no
-surveyed module's hints need them.
+A flag's test counts only while nothing changes the variable: after `$flag =~
+s/^-//`, in a condition or an inner loop too, it is a gap. So are `CALL if
+@args`, and `for (@args)`, whose `$_` an `s///` or a sub may change unnamed.
 
 `goto &X::import` passes `X`'s `import` the `@_` it is reached with: the use's
 own arguments, less what `shift` took, after the literal words an `unshift @_`
@@ -825,8 +833,7 @@ measured on 5.42.0). What the loader cannot decide (a call under a condition
 the rules above do not decide, a computed list where a flag selects, a hint
 pragma other than these four named in a `.tpm`, a call through a variable or
 by `import_into`, an import called as a sub, a `goto` to a sub no name gives,
-`export_lexically`,
-a write to `$^H`, `%^H` or `${^WARNING_BITS}` (any use but `$^H & BITS`,
+an `export_lexically` of a computed name or under a condition, a write to `$^H`, `%^H` or `${^WARNING_BITS}` (any use but `$^H & BITS`,
 `= $^H;` and `if ($^H{KEY})`, or a string `eval` that names one), an import cycle perl never
 returns from) is a loader gap at the `use`, recorded unread and taken as
 absent, never tagged on (perigrin, 2026-12-24: "I can't tell so "off" is a
