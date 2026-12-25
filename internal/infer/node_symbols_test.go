@@ -142,6 +142,8 @@ func TestNodeInferNarrowing(t *testing.T) {
 		`my @r = ({}, \*STDOUT); if (ref($r[0]) eq 'HASH') { my $p = \$r[0]; $$p = \*STDOUT; close $r[0] }`,
 		`my @r = ({}, \*STDOUT); if (ref($r[0]) eq 'HASH') { } close $r[1]`,
 		`my @r = ({}, \*STDOUT); if (ref($r[0]) eq 'HASH') { splice @r, 0, 1; close $r[0] }`,
+		`sub l { my @l = @_; return @l if wantarray; return $l[0] } my $t = l("ab"); print length($t), $t =~ /b/ ? 1 : 0`,
+		`my $u = "a"; print chr $u =~ /[a-z]/`,
 		`my $x = $ENV{NO} ? 1 : undef; unless (defined $x) { print 1 } else { print $x + 1 }`,
 		`sub f { my $v = shift; defined $v } my $x = $ENV{NO} ? 1 : undef; print f($x) ? $x + 1 : 0`,
 	} {

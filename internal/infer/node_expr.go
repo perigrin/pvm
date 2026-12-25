@@ -514,6 +514,8 @@ func (w *nodeWalk[N]) narrow(sigil, name string, init N, t types.Type) types.Typ
 		if narrowed, ok := types.NarrowByContext(t, types.ScalarCtx); ok {
 			t = narrowed
 		}
+	} else if sigil == "$" {
+		t = scalarOf(t)
 	}
 	if sigil == "$" && w.isCountOf(init) {
 		w.st.UpdateType(full, types.Int)

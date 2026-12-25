@@ -213,14 +213,22 @@ func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, s
 	})
 }
 
-// scalarValue is calls.go's scalarValue: a call or an assignment in a `$` slot yields one scalar.
+// scalarOf is what a call or an operator typed t gives where one scalar is wanted: whatever makes t an array or a hash
+// is a scalar there. perl 5.42.0's Text::Tabs::expand returns `@l if wantarray` and `$l[0]` otherwise.
+func scalarOf(t types.Type) types.Type {
+	if t == types.Any || t&(types.Array|types.Hash) == 0 {
+		return t
+	}
+	return t&^(types.Array|types.Hash|types.Void) | types.Scalar
+}
+
+// scalarValue is calls.go's scalarValue: a call or an assignment in a `$` slot yields one scalar, and so does an
+// operator, as the match in `chr $u =~ /[a-z]/` does.
 func (w *nodeWalk[N]) scalarValue(arg N, actual types.Type) types.Type {
 	_, rule := w.unwrap(arg)
 	switch nodeRules[rule] {
-	case rBuiltin, rCall, rMethod, rAssign:
-		if actual&(types.Array|types.Hash) != 0 {
-			return actual&^(types.Array|types.Hash|types.Void) | types.Scalar
-		}
+	case rBuiltin, rCall, rMethod, rAssign, rBinop, rPattern:
+		return scalarOf(actual)
 	}
 	return actual
 }

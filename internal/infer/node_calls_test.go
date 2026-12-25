@@ -119,7 +119,7 @@ func TestNodeInferTypedSignaturesFromTpm(t *testing.T) {
 // TestNodeInferDeclaredMethodPossibleUndef: a method declared to return Str|Undef may give undef, so nothing is said where
 // its value is used as a string: File::Spec->catfile gives undef only without parts.
 func TestNodeInferDeclaredMethodPossibleUndef(t *testing.T) {
-	src := "use File::Spec;\nmy $p = File::Spec->catfile('a', 'b');\nopendir(my $d, $p);\n"
+	src := "use File::Spec;\nmy $p = File::Spec->catfile('a', 'b');\nopendir(my $d, $p);\nprint 'in ' . $p;\n"
 	_, res, root := indexed(t, load.INC{}, src)
 	if got := callType(t, res, root, src, "File::Spec->catfile('a', 'b')"); got != ptypes.Str|ptypes.Undef {
 		t.Errorf("the call is %v, want Str|Undef", got)

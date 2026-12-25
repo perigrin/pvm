@@ -4,6 +4,7 @@
 package infer
 
 import (
+	"fmt"
 	"maps"
 	"math"
 	"strings"
@@ -499,10 +500,13 @@ func (w *nodeWalk[N]) declare(t N) {
 func (w *nodeWalk[N]) checkOperand(n N, expected types.Type, op, side string) {
 	actual := w.typeOf(n)
 	if w.opts.satisfies(numified(finite(actual), expected), expected) ||
-		w.opts.satisfies(numified(finite(w.succeeded(n, actual)), expected), expected) || w.lossyCoercion(n, actual, expected) {
+		w.opts.satisfies(numified(finite(w.succeeded(n, actual)), expected), expected) || w.excusesMismatch(n, actual, expected) {
 		return
 	}
 	severity, message, ok := operandMismatch(w.opts, actual, expected, op, side)
+	if !ok && w.forcedUndef(n, actual, expected) {
+		severity, message, ok = Error, fmt.Sprintf("%s operand of %q: expected %s, got %s", side, op, expected, actual), true
+	}
 	if !ok || w.opts.silenced(w.warningsOff, actual, expected) {
 		return
 	}
