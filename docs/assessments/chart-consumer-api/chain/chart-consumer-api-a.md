@@ -3419,6 +3419,32 @@ A sub that takes a builtin's place brings its own prototype, and what may follow
 
 - [ ] Each operator after each kind of override reads as perl 5.42.0 reads it (`go test ./internal/chart/... -run TestOperatorAfterOverride -v | grep -q -- "--- PASS: TestOperatorAfterOverride"`)
 
+<!-- zhi:issue 01a2abc1-9bae-763f-9f8e-a5a03e47f728 -->
+## Read x as a word wherever perl expects a term
+
+```yaml
+title: Read x as a word wherever perl expects a term
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+blocks:
+- 01a27252-ec46-76bb-8dd2-399184d82f82
+created: 2026-12-25T05:52:01.96606567Z
+updated: 2026-12-25T05:52:06.678470793Z
+```
+
+## Why
+
+`$z = x $y;` is `$z = $y->x` to perl 5.42.0, and `foo(x $y)`, `!x $y` and `abs(x $y)` are read the same way. `psc check` on RD accepts the first two. The chart refuses them: it reads a word `x` as a method call before its object only where a statement starts (`addStatementX` in internal/chart/grammar/perly.go). After a named operator such as `abs`, a wrong reading as repetition hid this until `chart/repeat-words`; `binmode x $y` is accepted only because `x` is taken as a filehandle, which is also wrong. A false error that RD does not give, so it goes in before `psc` moves to the chart.
+
+## What
+
+Read `x` as a word wherever perl's lexer expects a term (`KEY_x` in toke.c falls through to a plain word there), not only where a statement starts. `x` where an operator is expected stays repetition.
+
+## Acceptance criteria
+
+- [ ] The forms above, and `$a x $b`, `(1) x 3` and `x => 1`, agree with perl 5.42.0 (`go test ./internal/chart/... -run TestWordXAsTerm -v | grep -q -- "--- PASS: TestWordXAsTerm"`)
+
 <!-- zhi:issue 01a27252-ec46-76bb-8dd2-399184d82f82 -->
 ## Move psc check, analyze and parse onto the chart and the new infer, and the e2e harness off lower
 
@@ -3438,13 +3464,14 @@ blocked_by:
 - 01a2aae4-d9fc-7cfb-91a4-38c35bc20369
 - 01a2ab3e-884f-7c53-824e-ab8304bf9f23
 - 01a2ab5e-9996-73fc-af87-7f64fb6e84e2
+- 01a2abc1-9bae-763f-9f8e-a5a03e47f728
 blocks:
 - 01a27252-ec5a-706d-a4a2-21b1fb6ac5ba
 - 01a27252-ec93-760c-b9fb-33e612619b81
 - 01a27252-ecb7-7d24-b556-c7dfdf954cbb
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
 created: 2026-12-14T02:12:46.789981881Z
-updated: 2026-12-25T04:03:54.369558001Z
+updated: 2026-12-25T05:52:06.677181486Z
 ```
 
 ## Prerequisites
