@@ -3677,7 +3677,7 @@ milestone: chart-consumer-api-a
 blocks:
 - 01a27252-ecb7-7d24-b556-c7dfdf954cbb
 created: 2026-12-25T01:57:40.661491313Z
-updated: 2026-12-25T02:10:35.475011811Z
+updated: 2026-12-25T02:18:05.0994864Z
 ```
 
 ## Why
@@ -3685,6 +3685,7 @@ updated: 2026-12-25T02:10:35.475011811Z
 perigrin, 2026-12-25, on six builtins that the new inference listed by hand: "It should have been put into core.tpm when we build core.tpm". The earlier rulings say the same: the tables come from `CORE.tpm`. Facts about builtins are still written by hand in code that stays after the RD parser is deleted:
 
 - `internal/lexer/keyword.go` and `lexer.go`: which builtins take no argument, one or a list, and which take a handle
+- `internal/lexer/keyword.go`, `statementModifiers`: `if`, `unless`, `while`, `until`, `for`, `foreach`, which are keywords and come from the grammar
 - `internal/chart/forest/resolve.go` (`fileOps`) and `facts.go` (the cases over `keys`, `push`, `print` and others)
 - `internal/chart/grammar/perly.go` (`xrefListOperators` and the list beside it)
 - `internal/infer/node_expr.go`: `eval` with `sort`, and `pop` with `shift`; `TestNodeInferCoreTablesFromTpm` names these two and fails when one goes
