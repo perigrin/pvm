@@ -573,7 +573,9 @@ The shared packed forest and everything after recognition.
   word's own step was right loses a parse, and one that proves right saves
   one; a word that has lost two more than it saved starts with its own step
   for the rest of the file, so guessing costs at most two parses for each
-  word.
+  word in one run of the fix-up. The loader and the parse after it each run
+  it, so the two together can cost more: up to five extra parses in the runs
+  measured.
   Whatever is guessed, the path, its points and the decisions belong
   together, and all three, the forest and what the loader reads are what a
   run with no guess gives (`TestGuessChangesNothing`, over generated
