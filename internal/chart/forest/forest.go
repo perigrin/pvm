@@ -100,6 +100,15 @@ type Refusal struct {
 	Byte   int
 	Reason string
 	Gaps   []Gap
+	// Wants are, where resolve refused the file, the words whose dropped readings leave a part of it no derivation.
+	Wants []Want
+}
+
+// Want is a word that a declaration of it, or its feature, would let resolve keep: undeclared where it is read as a call,
+// or a keyword whose feature is off. Package is the one in force at it.
+type Want struct {
+	Byte          int
+	Name, Package string
 }
 
 // Mapped is r with its byte mapped through pos, lex.Decode's map of a decoded source's bytes to the file's, where r
@@ -109,6 +118,12 @@ func (r Refusal) Mapped(pos []int32) Refusal {
 		r.Gaps = slices.Clone(r.Gaps)
 		for k := range r.Gaps {
 			r.Gaps[k].Pos = int(pos[r.Gaps[k].Pos])
+		}
+	}
+	if pos != nil && r.Wants != nil {
+		r.Wants = slices.Clone(r.Wants)
+		for k := range r.Wants {
+			r.Wants[k].Byte = int(pos[r.Wants[k].Byte])
 		}
 	}
 	switch r.Reason {
@@ -226,8 +241,8 @@ func resolved(tab *grammar.Tables, f *Forest, s *lex.Stream, ref Refusal, src []
 	if f == nil {
 		return nil, s, ref
 	}
-	if at := resolve(tab, f, s, src, scope); at >= 0 {
-		return nil, s, Refusal{Byte: at, Reason: "scope", Gaps: f.Gaps}
+	if at, wants := resolveWants(tab, f, s, src, scope); at >= 0 {
+		return nil, s, Refusal{Byte: at, Reason: "scope", Gaps: f.Gaps, Wants: wants}
 	}
 	f.Readings = f.CountReadings(tab)
 	return f, s, Refusal{}

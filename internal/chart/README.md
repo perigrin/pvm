@@ -1074,6 +1074,30 @@ the `use` that loads it, not an error. The ratchet counts a file with an error
 as it did when loading stopped there: its verdict is the parse under an empty
 scope (`loadCounted`).
 
+A file the chart refuses after an import that is not read is parsed again, with
+what that import may have brought (`supply` in `load/supply.go`, called by
+`Result.Parse`; perigrin, 2026-12-24: "accepted with a note unless we know
+exactly why perl would reject something"). `resolve` names the words whose
+dropped readings leave a part of the file no derivation (`Refusal.Wants`). Each
+that no feature gates is read as a sub of unknown prototype, from the last
+import before it that may bring it. A feature is turned on only when no such
+word is left, because a `try` or a `say` may be refused for a word inside or
+beside it. It comes from the last such import whose block is still open at the
+word, as a hint ends with its block; a sub stays after it. Where the grammar
+refuses the file before `resolve` can name a word, the word there (`$x isa
+Foo`), or else a `class` statement before it, wants its feature, at every place
+it is written so. A refused parse gives all the words it is refused for: 200
+undeclared words in statements of their own take one more parse, not 200. A word
+that is refused only once another is known (`foo bar 'x'`) takes a further one.
+A file gets ten more at most (`maxParses`), after which the first refusal
+stands. Signatures are never turned on: without them a sub's parentheses read as
+a prototype. If the file is then accepted, each is a gap at the word, naming the
+import; no sub is declared (`Result.Decls`). If not, the first refusal stands
+and nothing is recorded. A file the chart accepts is never parsed again, so its
+reading does not change. A word whose lexing led to the refusal before `resolve`
+(`foo /a b/;`) is not helped, nor is one that needs its prototype known (`array
+{ ... }`), nor a sub named as a feature's keyword (Spiffy's `field`).
+
 **Compile-time code.** perl runs code while it compiles a file, and parses the
 rest of the file against the state that code leaves: stashes, `%INC`, `@INC`,
 the hints and the lexical names. The loader reads that code and runs none of
