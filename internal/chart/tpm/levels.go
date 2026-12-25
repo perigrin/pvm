@@ -86,7 +86,7 @@ func subShape(core *Package, name string) parse.Shape {
 
 // GrammarBuiltins is each sub core declares, typed or by prototype alone (`sub tie :prototype(...)`), as the chart
 // grammar's generator takes it: its shape, and whether every signature of it takes the aliased block `Code \&block`
-// first.
+// first, and whether it is marked `:strong`.
 func GrammarBuiltins(core *Package) []grammar.COREBuiltin {
 	var out []grammar.COREBuiltin
 	names := slices.Collect(maps.Keys(core.Signatures))
@@ -101,7 +101,7 @@ func GrammarBuiltins(core *Package) []grammar.COREBuiltin {
 		block := len(cands) > 0 && !slices.ContainsFunc(cands, func(s types.Signature) bool {
 			return len(s.Params) == 0 || s.Params[0].Sigil != '&' || !s.Params[0].Alias
 		})
-		out = append(out, grammar.COREBuiltin{Name: name, Shape: subShape(core, name).String(), BlockFirst: block})
+		out = append(out, grammar.COREBuiltin{Name: name, Shape: subShape(core, name).String(), BlockFirst: block, Strong: core.Strong[name]})
 	}
 	return out
 }

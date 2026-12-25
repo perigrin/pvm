@@ -4,6 +4,7 @@
 package load
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"math"
@@ -132,6 +133,14 @@ func (s *session) loadFile(b *File) *Result {
 		s.res = &Result{Loaded: s.res.Loaded, Error: err}
 	} else {
 		c.sc.into(s.res)
+		for _, h := range c.sc.hints {
+			// a typed my after it may name any package, so one that perl refuses is accepted
+			if h.Pragma == stashPragma && slices.Contains(h.Args, lex.AnyStash) &&
+				!slices.ContainsFunc(s.res.Unread, func(u Unread) bool { return u.Name == "" && u.Pos == h.Pos }) {
+				s.res.Unread = append(s.res.Unread, Unread{Module: h.Module, Pos: h.Pos, Package: h.Package,
+					Reason: "not read in full, so a typed my after it may name any package"})
+			}
+		}
 		slices.SortStableFunc(c.skipped, func(a, c skippedAt) int { return a.start - c.start })
 		for _, sk := range c.skipped {
 			s.res.Skipped = append(s.res.Skipped, sk.Skipped)
@@ -145,15 +154,44 @@ func (s *session) loadFile(b *File) *Result {
 // into sets r's declarations, definitions, hints, operators and unread imports to sc's, as Load gives them: what a
 // module defines in the package in force at the use that loads it is also a declaration there.
 func (sc *fileScope) into(r *Result) {
-	decls := slices.Clone(sc.decls)
-	for _, d := range sc.defined {
-		if name, ok := strings.CutPrefix(d.Name, d.Package+"::"); ok && !strings.Contains(name, "::") {
+	var decls []Decl
+	for _, d := range sc.inOrder() {
+		if d.after >= 0 {
+			name, ok := strings.CutPrefix(d.Name, d.Package+"::")
+			if !ok || strings.Contains(name, "::") {
+				continue
+			}
 			d.Name = name
-			decls = append(decls, d)
 		}
+		d.after = 0
+		decls = append(decls, d)
 	}
 	slices.SortStableFunc(decls, func(a, c Decl) int { return a.Pos - c.Pos })
 	r.Decls, r.Defined, r.Hints, r.Operators, r.Unread = decls, sc.defined, sc.hints, sc.ops, sc.unread
+}
+
+// defines records a sub a module the scope loads defines.
+func (sc *fileScope) defines(d Decl) {
+	d.after = len(sc.decls)
+	sc.defined = append(sc.defined, d)
+}
+
+// inOrder are the scope's declarations, after -1, and what the modules it loads define, as they came: a module's
+// import runs after its body, and puts its subs over those the body defined in the same package.
+func (sc *fileScope) inOrder() []Decl {
+	var out []Decl
+	k := 0
+	for i := 0; i <= len(sc.decls); i++ {
+		for ; k < len(sc.defined) && sc.defined[k].after <= i; k++ {
+			out = append(out, sc.defined[k])
+		}
+		if i < len(sc.decls) {
+			d := sc.decls[i]
+			d.after = -1
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // fileOffsets maps every position of res, found in the decoded text, back to the file's bytes: a no-op where the
@@ -204,6 +242,15 @@ func (s *session) refused(b *File) {
 // refusedWhy is why a file the chart refuses with ref has its statements unread.
 func refusedWhy(ref forest.Refusal) string {
 	return fmt.Sprintf("the chart refuses the file (%s at byte %d), so its statements are not read", ref.Reason, ref.Byte)
+}
+
+// unheldWhy is why the forest of a file the chart refuses holds no statement where the tokens show one ending at end. It
+// names the byte the chart dies at only where that is before end, since the text after end does not decide it.
+func (b *File) unheldWhy(end int) string {
+	if end <= b.died {
+		return "the chart reads no such statement there"
+	}
+	return refusedWhy(b.Refusal)
 }
 
 // rawBegins are f's BEGIN blocks as its tokens alone show them, for a file the chart refuses: each `BEGIN {` to the
@@ -259,7 +306,10 @@ const (
 	setIncEffect                        // @INC = LIST
 	noLibEffect                         // no lib LIST
 	chdirEffect                         // chdir 'DIR' [if -d 'PATH'], or one not computed (why)
-	guardEffect                         // if (-d 'PATH') { ... }: inner, where the file test holds
+	guardEffect                         // if (-d 'PATH') { ... }: inner, where the file test holds; with no test, inner
+	choiceEffect                        // if (...) { *name = A } else { *name = B }: inner, name's assignment on each path
+	triedEffect                         // if (eval { require MODULE }) { ... }: nothing where MODULE is not found, and why where it may be
+	unreadEffect                        // eval { require MODULE } of one not found: nothing but what a typed my may name
 )
 
 // effect is one statement's effect: the file a require reads or a %INC write names, the class and list an import gives
@@ -283,7 +333,9 @@ type effect struct {
 	// a chdir's guard: a file test ("-d", "-e" or "-f") on testPath, unless negating it; "" for none
 	test, testPath string
 	unless         bool
-	inner          []effect // a guard's block's effects
+	inner          []effect // a guard's block's effects, or a choice's assignments
+	held           bool     // a choice's path that assigns nothing, its condition saying target is a sub already
+	eval           bool     // a require in an eval block, whose failure is not the file's
 }
 
 // anonSub is a glob assignment's target where it is `sub {...}`, a sub with no prototype.
@@ -324,6 +376,12 @@ type statements struct {
 	topSkip []string
 	// analysed is whether f is the file Load reads, whose forest is not narrowed
 	analysed bool
+	// sc is what the file's use statements and BEGIN blocks bring in, and version the resolved perl's `$]`, "" for none
+	sc      *fileScope
+	version string
+	// hinting and globs are what hintSubs gives
+	hinting map[string]bool
+	globs   map[string][]glob
 }
 
 // fileSub is a named sub the file declares: its qualified name, prototype, the byte its statement starts at and its
@@ -334,6 +392,24 @@ type fileSub struct {
 	node        int32
 	// deflt is a sub under no package statement, which perl defines in the package that loads the file
 	deflt bool
+}
+
+// withBody is sub's node where its statement ends in its block, and 0 where in the `;` of a forward declaration.
+func (st *statements) withBody(sub fileSub) int32 {
+	if sub.node != 0 && st.sr.r.text(int(st.b.Forest.Nodes[sub.node].To)-1) != "}" {
+		return 0
+	}
+	return sub.node
+}
+
+// quietBody is whether the block of the sub statement at node n is quiet.
+func (st *statements) quietBody(n int32) bool {
+	r, nd := st.sr.r, st.b.Forest.Nodes[n]
+	k := int(nd.From)
+	for k < int(nd.To) && r.text(k) != "{" {
+		k++
+	}
+	return r.quiet(k, int(nd.To)) == ""
 }
 
 // statements reads f's use statements and BEGIN blocks from the forest: it keeps the scanner's uses that the forest
@@ -413,7 +489,7 @@ func (b *File) statements(f *file, loaded bool) *statements {
 	}
 	for k, u := range f.uses {
 		if !uses[f.toks[u.at].start] {
-			f.uses[k].refused = refusedWhy(b.Refusal)
+			f.uses[k].refused = b.unheldWhy(u.end)
 		}
 	}
 	st.subs = append(st.subs, f.accessors(pkgs)...)
@@ -449,19 +525,19 @@ func (b *File) statements(f *file, loaded bool) *statements {
 		if !sure[span(fo, n)] {
 			blk.skip = []string{"the block reads more than one way"}
 		} else {
-			blk.effects, blk.skip = sr.read(n, true)
+			blk.effects, blk.skip = sr.readAll(n, true)
 		}
 		st.begins = append(st.begins, blk)
 	}
 	if b.Forest == nil {
 		for _, blk := range f.rawBegins() {
 			if !slices.ContainsFunc(st.begins, func(held beginBlock) bool { return held.end == blk.end }) { // `sub BEGIN {` starts at its sub
-				blk.refused = refusedWhy(b.Refusal)
+				blk.refused = b.unheldWhy(blk.end)
 				st.begins = append(st.begins, blk)
 			}
 		}
 	} else if loaded { // no module the chart refuses is read, so its top level is not
-		st.top, st.topSkip = sr.read(fo.Root, false)
+		st.top, st.topSkip = sr.readAll(fo.Root, false)
 	}
 	for _, blk := range f.declarations(pkgs) {
 		if b.Forest == nil && !f.follows(blk.end, b.died) {
@@ -670,6 +746,29 @@ type stmtReader struct {
 	barestmt int32
 	kinds    map[int32]string
 	pkgAt    func(k int) string
+	// left is whether a statement read may have left the code for good (return, goto), cut whether one may have left the
+	// block being read or made a glob in it local, and packaged whether a BEGIN block has changed its package: a
+	// choice or an eval after any of them is not read
+	left, cut, packaged bool
+	unread              [][2]int // the statements not read, by the tokens each stands on
+}
+
+// readAll is read of a BEGIN block's node or a loaded file's root. A name an if assigns and a statement not read after
+// it writes (`undef *f`, `delete $main::{f}`) may be gone, so it is not declared.
+func (sr *stmtReader) readAll(n int32, begin bool) (effects []effect, skip []string) {
+	sr.left, sr.cut, sr.packaged, sr.unread = false, false, false, nil
+	effects, skip = sr.read(n, begin)
+	return slices.DeleteFunc(effects, func(e effect) bool {
+		last := e.name[strings.LastIndex(e.name, ":")+1:]
+		if e.kind != choiceEffect || !slices.ContainsFunc(sr.unread, func(at [2]int) bool {
+			from := sr.r.tok(at[0]).Start
+			return from >= e.end && strings.Contains(string(sr.r.src[from:sr.r.tok(at[1]-1).End]), last)
+		}) {
+			return false
+		}
+		skip = append(skip, e.name+" is assigned by path, and a statement not read after it may undo that")
+		return true
+	}), skip
 }
 
 // read is the effects of the statements under node n, in source order, and why any were not read: in a BEGIN block
@@ -683,26 +782,295 @@ func (sr *stmtReader) read(n int32, begin bool) (effects []effect, skip []string
 		if inner >= 0 {
 			// shortcut: a bare block's statements are judged certain within the block, not within the whole; upgrade
 			// if a bare block in a BEGIN block is found read two ways.
+			cut, packaged := sr.cut, sr.packaged
+			sr.packaged = packaged || begin && fo.Nodes[inner].Sym != 0 && sr.kinds[fo.Nodes[inner].Sym] != "bare_statement_block"
 			es, ws := sr.read(inner, begin)
+			sr.cut, sr.packaged = cut, packaged
 			effects, skip = append(effects, es...), append(skip, ws...)
 			continue
 		}
+		sr.leaves(m, begin)
 		if why == "" && e != nil && !sure[span(fo, m)] {
 			why = "line " + strconv.Itoa(sr.r.line(int(fo.Nodes[m].From))) + " reads more than one way"
 			e = nil
 		}
 		if why != "" {
 			skip = append(skip, why)
+			sr.unread = append(sr.unread, [2]int{int(fo.Nodes[m].From), int(fo.Nodes[m].To)})
 			if sr.r.callsChdir(int(fo.Nodes[m].From), int(fo.Nodes[m].To)) {
 				// a chdir not computed leaves the working directory unknown
 				effects = append(effects, effect{kind: chdirEffect, why: why})
 			}
 		}
-		if e != nil {
+		switch {
+		case e == nil:
+		case e.kind == guardEffect && e.test == "":
+			effects = append(effects, e.inner...)
+		default:
 			effects = append(effects, *e)
 		}
 	}
 	return effects, skip
+}
+
+// leaves marks what statement m, read, does to those after it (left, cut, packaged). A last, next or redo in a loop, and
+// a return in an eval statement's block, leaves that alone.
+func (sr *stmtReader) leaves(m int32, begin bool) {
+	r, fo := sr.r, sr.r.f
+	from, to := int(fo.Nodes[m].From), int(fo.Nodes[m].To)
+	kind, _ := sr.kind(m)
+	loop := kind == "bare_statement_for" || kind == "bare_statement_while" || kind == "bare_statement_until"
+	sr.packaged = sr.packaged || begin && (kind == "bare_statement_package_declaration" || kind == "bare_statement_class_declaration")
+	for k := from; k < to; k++ {
+		k = r.skipSub(k, to)
+		if r.tok(k).Kind != lexer.Word || r.text(k-1) == "->" || r.text(k+1) == "=>" {
+			continue
+		}
+		switch strings.TrimPrefix(r.text(k), "CORE::") {
+		case "return":
+			sr.left = sr.left || r.text(from) != "eval"
+		case "goto":
+			sr.left = true
+		case "last", "next", "redo":
+			sr.cut = sr.cut || !loop
+		case "local":
+			sr.cut = sr.cut || r.text(k+1) == "*" || r.text(k+1) == "("
+		}
+	}
+}
+
+// choices reads the if or unless statement m, each of its paths assigning the same names' globs a sub, as a
+// choiceEffect for each name, those a guardEffect's inner, and why its conditions leave more unread; nil for any other.
+// A path is an arm, or the one no arm takes. An arm holds plain assignments, each `sub {...}` or `\&other`, a use or no,
+// and a my that calls nothing. A path that does not assign a name is read only where a condition it finds true says a
+// sub of that name is there (held).
+func (sr *stmtReader) choices(m int32, begin bool) (e *effect, why string) {
+	r, fo := sr.r, sr.r.f
+	from, to := int(fo.Nodes[m].From), int(fo.Nodes[m].To)
+	if sr.left || sr.cut || sr.packaged {
+		return nil, ""
+	}
+	type path struct {
+		open, shut int // its block's braces, 0 for the path no arm takes
+		holds      []string
+		assigned   map[string]effect
+	}
+	var paths []path
+	var passed []string // what the conditions an arm further on finds true say is there
+	rest := true        // whether a path takes no arm
+	for k := from; k < to; {
+		word, p := r.text(k), path{assigned: map[string]effect{}, holds: slices.Clone(passed)}
+		if word == "else" {
+			p.open, rest = k+1, false
+		} else {
+			shut := closer(r, k+1)
+			if r.text(k+1) != "(" {
+				return nil, ""
+			}
+			switch name := r.held(k+2, shut, sr.pkgAt(k)); {
+			case name != "" && word == "unless":
+				passed = append(passed, name)
+			case name != "":
+				p.holds = append(p.holds, name)
+			case why == "":
+				if why = r.unreadDefinition(k+2, shut, begin); why == "" {
+					why = r.quiet(k+2, shut)
+				}
+			}
+			p.open = shut + 1
+		}
+		if r.text(p.open) != "{" {
+			return nil, ""
+		}
+		p.shut = closer(r, p.open)
+		paths, k = append(paths, p), p.shut+1
+	}
+	if rest {
+		paths = append(paths, path{assigned: map[string]effect{}, holds: passed})
+	}
+	sure := certain(fo, m, func(n int32) bool { return fo.Nodes[n].Sym == sr.barestmt })
+	var order []effect
+	names, targets := map[string]bool{}, map[string]bool{}
+	i, at := 0, paths[0].open+1
+	for _, n := range sr.stmts(m) {
+		a, b := int(fo.Nodes[n].From), int(fo.Nodes[n].To)
+		for paths[i].open != 0 && a > paths[i].shut && at == paths[i].shut {
+			i, at = i+1, paths[i+1].open+1
+		}
+		if a <= paths[i].open {
+			continue // the block of a dereference in the arm's condition, `*{$Foo::{t}}{CODE}`
+		}
+		if a != at || !sure[span(fo, n)] {
+			return nil, ""
+		}
+		at = b
+		switch kind, _ := sr.kind(n); kind {
+		case "bare_statement_utilize", "bare_statement_null":
+			continue
+		case "bare_statement_expression":
+		default:
+			return nil, ""
+		}
+		if r.text(a) == "my" && len(r.assignedGlobs(a, b)) == 0 && r.unreadDefinition(a, b, begin) == "" && r.quiet(a, b) == "" {
+			continue
+		}
+		g, no, _ := sr.expression(a, b, begin, "")
+		if g == nil || no != "" || g.kind != globEffect || g.whole {
+			return nil, ""
+		}
+		name := qualified(g.pkg, g.name)
+		paths[i].assigned[name] = *g
+		if g.target != anonSub {
+			targets[qualified(g.pkg, g.target)] = true
+		}
+		if !names[name] {
+			names[name] = true
+			order = append(order, effect{kind: choiceEffect, name: g.name, pkg: g.pkg, end: r.tok(to - 1).End})
+		}
+	}
+	for j, c := range order {
+		name := qualified(c.pkg, c.name)
+		if targets[name] {
+			return nil, "" // which sub the alias finds depends on the path
+		}
+		for _, p := range paths {
+			g, ok := p.assigned[name]
+			switch {
+			case ok:
+			case slices.Contains(p.holds, name):
+				g = effect{kind: globEffect, target: name, pkg: c.pkg, held: true}
+			default:
+				return nil, ""
+			}
+			order[j].inner = append(order[j].inner, g)
+		}
+	}
+	if len(order) == 0 {
+		return nil, ""
+	}
+	if why != "" {
+		why = "line " + strconv.Itoa(r.line(from)) + ": " + why + " under " + r.text(from)
+	}
+	return &effect{kind: guardEffect, inner: order}, why
+}
+
+// evaluated reads the statement `eval {...};` at m up to its first require: the subs it assigns globs before that, which
+// cannot fail, and the require, as a guardEffect's inner. What follows may not run, so why says what in it may define
+// anything. nil for any other statement.
+func (sr *stmtReader) evaluated(m int32, begin bool) (e *effect, why string) {
+	r, fo := sr.r, sr.r.f
+	from, to := int(fo.Nodes[m].From), int(fo.Nodes[m].To)
+	if r.text(to-1) == ";" {
+		to--
+	}
+	if r.text(from) != "eval" || r.text(from+1) != "{" || closer(r, from+1) != to-1 || sr.left || sr.cut || sr.packaged {
+		return nil, ""
+	}
+	sure := certain(fo, m, func(n int32) bool { return fo.Nodes[n].Sym == sr.barestmt })
+	e = &effect{kind: guardEffect}
+	rest := from + 2
+	for _, n := range sr.stmts(m) {
+		a, b := int(fo.Nodes[n].From), int(fo.Nodes[n].To)
+		if kind, _ := sr.kind(n); a != rest || !sure[span(fo, n)] || kind != "bare_statement_expression" {
+			break
+		}
+		g, no, _ := sr.expression(a, b, begin, "")
+		if g == nil || no != "" {
+			break
+		}
+		if g.kind == globEffect && g.target != "" && g.target != "-" && !g.whole {
+			e.inner, rest = append(e.inner, *g), b
+			continue
+		}
+		if g.kind == loadEffect || g.method == "require" {
+			g.eval = true
+			e.inner, rest = append(e.inner, *g), b
+		}
+		break
+	}
+	if why = r.unreadDefinition(rest, to-1, begin); why == "" {
+		why = r.quiet(rest, to-1)
+	}
+	if why != "" {
+		why = "line " + strconv.Itoa(r.line(from)) + ": " + why + " in an eval"
+	}
+	return e, why
+}
+
+// held is the name a condition over tokens from to to says a sub of is there where it holds: one side of its &&s or ands
+// tests it (heldTest) and the others call nothing. "" for any other.
+func (r *forestReader) held(from, to int, pkg string) (name string) {
+	for r.text(from) == "(" && closer(r, from) == to-1 {
+		from, to = from+1, to-1
+	}
+	for k, start, depth := from, from, 0; k <= to; k++ {
+		switch t := r.text(k); {
+		case k == to || depth == 0 && (t == "&&" || t == "and"):
+			if n := r.heldTest(start, k, pkg); n != "" {
+				name = n
+			} else if r.quiet(start, k) != "" {
+				return ""
+			}
+			start = k + 1
+		case depth == 0 && slices.Contains([]string{"||", "//", "or", "xor", "?", "!", "not", ",", "="}, t):
+			return ""
+		case r.tok(k).Kind == lexer.Operator && (t == "(" || t == "[" || t == "{"):
+			depth++
+		case r.tok(k).Kind == lexer.CloseBracket:
+			depth--
+		}
+	}
+	return name
+}
+
+// heldTest is the qualified name tokens from to to test for a sub of: `defined &NAME`, `defined(&NAME)` or
+// `*{$PKG::{NAME}}{CODE}`; "" for any other.
+func (r *forestReader) heldTest(from, to int, pkg string) string {
+	var ts []string
+	for _, t := range r.toks(from, to) {
+		ts = append(ts, t.text)
+	}
+	if len(ts) == 5 && ts[0] == "defined" && ts[1] == "(" {
+		ts = []string{ts[0], ts[2], ts[3]}
+	}
+	switch {
+	case len(ts) == 3 && ts[0] == "defined" && ts[1] == "&" && r.tok(from+1).Kind != lexer.Variable:
+		return qualified(pkg, strings.ReplaceAll(ts[2], "'", "::"))
+	case len(ts) == 10 && ts[0]+ts[1] == "*{" && ts[3] == "{" && strings.Join(ts[5:], "") == "}}{CODE}":
+		if stash, ok := strings.CutPrefix(ts[2], "$"); ok && strings.HasSuffix(stash, "::") {
+			return qualified("main", stash+ts[4])
+		}
+	}
+	return ""
+}
+
+// tried is the module whose require decides the statement at tokens from to to, `if (eval { ...; require M; ... })
+// {...}` with no else: where M is not found, the eval has localized and taken entries off @INC at most, and the block does
+// not run. "" for any other statement.
+func (r *forestReader) tried(from, to int) string {
+	shut := closer(r, from+1)
+	if r.text(from) != "if" || r.text(from+1) != "(" || r.text(from+2) != "eval" || r.text(from+3) != "{" || closer(r, from+3) != shut-1 ||
+		r.text(shut+1) != "{" || closer(r, shut+1) != to-1 {
+		return ""
+	}
+	localized := false
+	for k := from + 4; k < shut-1; k++ {
+		start, text := k, ""
+		for ; k < shut-1 && r.text(k) != ";"; k++ {
+			text += r.text(k)
+		}
+		switch {
+		case r.text(start) == "require" && k == start+2 && r.tok(start+1).Kind == lexer.Word:
+			return r.text(start + 1)
+		case text == "local@INC=@INC":
+			localized = true
+		case text == "local$@" || text == "local$SIG{__DIE__}":
+		case localized && (text == "pop@INC" || strings.HasPrefix(text, "pop@INCif")) && r.quiet(start+2, k) == "":
+		default:
+			return ""
+		}
+	}
+	return ""
 }
 
 // stmts are the statement nodes under node n, not inside another, in source order; n itself is not one.
@@ -764,6 +1132,9 @@ func (sr *stmtReader) statement(m int32, begin bool) (e *effect, why string, inn
 		}
 		return nil, "", -1
 	case "bare_statement_expression":
+		if e, why := sr.evaluated(m, begin); e != nil {
+			return e, why, -1
+		}
 		return sr.expression(from, to, begin, line)
 	case "bare_statement_sub_traditional", "bare_statement_sub_signature":
 		if !begin && r.isPhaser(from, "UNITCHECK") {
@@ -779,6 +1150,13 @@ func (sr *stmtReader) statement(m int32, begin bool) (e *effect, why string, inn
 	if kind == "bare_statement_if" || kind == "bare_statement_unless" {
 		if e, why, ok := sr.guarded(from, to, child, begin); ok {
 			return e, why, -1
+		}
+		if e, why := sr.choices(m, begin); e != nil {
+			return e, why, -1
+		}
+		if class := r.tried(from, to); class != "" {
+			why := "a require of " + class + " in a condition, whose block is not read"
+			return &effect{kind: triedEffect, class: class, end: r.tok(to - 1).End, why: "line " + line + ": " + why}, "", -1
 		}
 	}
 	if why := r.unreadDefinition(from, to, begin); why != "" {
@@ -862,7 +1240,7 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 	if r.text(to-1) == ";" {
 		to--
 	}
-	guarded := ""
+	guarded, guard := "", to
 	for k, depth := from, 0; k < to; k++ {
 		switch t := r.text(k); {
 		case r.tok(k).Kind == lexer.Operator && (t == "(" || t == "[" || t == "{"):
@@ -870,7 +1248,7 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 		case r.tok(k).Kind == lexer.CloseBracket:
 			depth--
 		case depth == 0 && k > from && r.tok(k).Kind == lexer.Word && statementModifiers[t]:
-			guarded = t
+			guarded, guard = t, k
 		}
 	}
 	at := func(why string) string { return "line " + line + ": " + why }
@@ -889,11 +1267,11 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 			// require VERSION is a version check, which writes nothing
 			return nil, "", -1
 		case head == "require" && arg.Kind == lexer.Word:
-			if !tpm.Pragmas[r.text(from+1)] {
-				// require MODULE imports nothing, but loading it runs its top level, its hint calls and definitions
-				return &effect{kind: loadEffect, class: r.text(from + 1), end: end}, "", -1
+			if name := r.text(from + 1); lexer.IsKeyword(name) {
+				return nil, at("a require of " + name + ", which perl reads as its builtin"), -1
 			}
-			return nil, "", -1
+			// require MODULE imports nothing, but loading it runs its top level, its hint calls and definitions
+			return &effect{kind: loadEffect, class: r.text(from + 1), end: end}, "", -1
 		case arg.Kind == lexer.Quote:
 			it := quoteItem(r.text(from + 1))
 			if it.kind != str || r.text(from + 1)[0] == '"' && strings.ContainsAny(it.str, "$@") {
@@ -916,9 +1294,9 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 		switch {
 		case guarded != "":
 			return nil, at("an import guarded by " + guarded), -1
-		case method == "unimport" && !tpm.Pragmas[class]:
+		case method == "unimport" && !pragmas[class]:
 			return nil, at("an unimport"), -1
-		case into && !tpm.Pragmas[class]:
+		case into && !pragmas[class]:
 			// shortcut: Import::Into's target package is not read, so another module's import into it is not; upgrade
 			// once a corpus file's import::into of a module costs an oracle site.
 			return nil, at("an " + r.text(from+2) + " of a module"), -1
@@ -946,15 +1324,18 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 		}
 		return e, "", -1
 	case head == "*" && from+2 < to && r.tok(from+1).Kind == lexer.Word && r.text(from+2) == "=" && len(r.assignedGlobs(from, to)) == 1:
-		if guarded != "" {
+		name := strings.ReplaceAll(r.text(from+1), "'", "::")
+		if strings.HasPrefix(name, "::") {
+			name = "main" + name
+		}
+		if guarded != "" && (guarded != "unless" || sr.left || sr.cut || sr.packaged || r.held(guard+1, to, sr.pkgAt(from)) != qualified(sr.pkgAt(from), name)) {
 			return nil, at(globAssignment + " guarded by " + guarded), -1
 		}
-		name := strings.ReplaceAll(r.text(from+1), "'", "::")
 		if why := callsLater(qualified(sr.pkgAt(from), name)); why != "" {
 			return nil, at(globAssignment + " to " + why), -1
 		}
 		e := &effect{kind: globEffect, name: name, pkg: sr.pkgAt(from), end: end}
-		rhs := r.toks(from+3, to)
+		rhs := r.toks(from+3, guard)
 		switch {
 		case isVariableRef(rhs):
 			e.target = "-"
@@ -966,6 +1347,13 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 			e.target = rhs[2].text
 		case len(rhs) == 2 && rhs[0].text == "*" && rhs[1].kind == lexer.Word:
 			e.target, e.whole = rhs[1].text, true
+		}
+		if guarded != "" {
+			if e.target == "" || e.target == "-" || e.whole {
+				return nil, at(globAssignment + " guarded by " + guarded), -1
+			}
+			held := effect{kind: globEffect, target: e.name, pkg: e.pkg, held: true}
+			e = &effect{kind: choiceEffect, name: e.name, pkg: e.pkg, end: end, inner: []effect{*e, held}}
 		}
 		return e, "", -1
 	case head == "$INC" && r.text(from+1) == "{":
@@ -1144,18 +1532,50 @@ func (s *session) holds(e effect) bool {
 }
 
 // next takes the first of work, a guard's block's effects put in its place where it holds, answered once the effects
-// before it have applied; ok is false once none is left.
+// before it have applied; ok is false once none is left. A require in an eval that fails does nothing, and one whose
+// file may die is given why.
 func (s *session) next(work *[]effect) (e effect, ok bool) {
 	for len(*work) > 0 {
 		e, *work = (*work)[0], (*work)[1:]
-		if e.kind != guardEffect {
+		switch {
+		case e.kind == guardEffect:
+			if s.holds(e) {
+				*work = append(slices.Clone(e.inner), *work...)
+			}
+		case e.eval && s.fails(e):
+			return effect{kind: unreadEffect, class: cmp.Or(e.class, e.path), end: e.end}, true
+		default:
+			if name := cmp.Or(e.class, e.path); e.eval && s.written[name] == nil {
+				d := s.deaths
+				if m := s.module(name); m.mayDie && !m.ran {
+					e.why = "a require in an eval of " + name + ", which may die"
+				}
+				s.deaths = d // the eval's, not the file's
+			}
 			return e, true
-		}
-		if s.holds(e) {
-			*work = append(slices.Clone(e.inner), *work...)
 		}
 	}
 	return effect{}, false
+}
+
+// fails is whether perl dies at e, a require of a file it does not find: the whole of @INC known, or a path from a
+// working directory that is.
+func (s *session) fails(e effect) bool {
+	whole := s.whole && s.partial == ""
+	switch {
+	case e.kind == loadEffect && s.written[e.class] == nil:
+	case e.kind == requireEffect && e.method == "require":
+		if e.class = e.path; dotPath(e.path) {
+			whole = s.cwdUnknown == ""
+		}
+	default:
+		return false
+	}
+	if !whole {
+		return false
+	}
+	m := s.module(e.class)
+	return m.facts == nil && m.compiling == nil && m.reason == notFound
 }
 
 // incEdits are the words that edit @INC as a statement's head, by the effect each is.
@@ -1553,6 +1973,7 @@ type skippedAt struct {
 // its statements resolved, narrowed as a module's is where narrowed.
 func (s *session) compile(tab *grammar.Tables, src []byte, pos []int32, narrowed bool, module string, plain *File) *compiler {
 	c := &compiler{s: s, module: module, tab: tab, src: src, pos: pos, narrowed: narrowed, sc: &fileScope{}}
+	s.open = append(s.open, c.sc)
 	if plain != nil {
 		c.take(plain) // the plain lex's path, which every decision starts from
 	}
@@ -1614,7 +2035,7 @@ func (c *compiler) take(b *File) {
 		e.compiling, e.version = c.f, c.f.version(c.module)
 	}
 	c.st = b.statements(c.f, c.module != "")
-	c.sc.st = c.st
+	c.sc.st, c.sc.typed, c.st.sc, c.st.version = c.st, c.f.typedMy(), c.sc, c.s.inc.Version
 	// perl runs each as it reaches its end, so one in another's arguments or block before it: one order for them all
 	c.todo = nil
 	for _, blk := range c.st.begins {
@@ -1636,9 +2057,16 @@ func (c *compiler) resolve(limit int) {
 			c.done = max(c.done, limit)
 			return
 		}
-		x, n := c.todo[0], len(featureHints(c.sc.hints))
+		x, n, g, m := c.todo[0], len(featureHints(c.sc.hints)), len(c.sc.unread), c.sc.mayMake()
 		c.todo, c.done = c.todo[1:], x.end
 		x.resolve()
+		if c.sc.mayMake() > m {
+			u := Unread{Pos: x.end}
+			if i := slices.IndexFunc(c.sc.unread[g:], func(u Unread) bool { return u.Name == "" }); i >= 0 {
+				u = c.sc.unread[g+i]
+			}
+			c.sc.notRead(u.Module, u.Pos, u.Package) // what is not read may make any package
+		}
 		if c.remap(n) {
 			return
 		}
@@ -1690,7 +2118,7 @@ func (c *compiler) begin(blk beginBlock) {
 	}
 	switch {
 	case blk.refused == "":
-		c.s.begin(c.sc, c.st, blk, c.module)
+		c.s.begin(c.sc, c.st, &blk, c.module)
 		if c.module == "" && len(blk.skip) > 0 && blk.what == "" {
 			skip(strings.Join(blk.skip, "; "))
 		}
@@ -1703,11 +2131,19 @@ func (c *compiler) begin(blk beginBlock) {
 }
 
 // begin applies one BEGIN block's effects at its end, in the package in force there; a block not read in full is
-// unread from its end.
-func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module string) {
+// unread from its end, what applying them finds unread added to blk.skip.
+func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module string) {
+	skip := func(why string) { blk.skip = append(slices.Clip(blk.skip), why) }
+	paths := 0 // of blk.skip, those that are only a choice between subs
 	work := blk.effects
 	for e, ok := s.next(&work); ok; e, ok = s.next(&work) {
+		if e.eval && e.why != "" {
+			skip(e.why)
+			continue
+		}
 		switch e.kind {
+		case unreadEffect:
+			sc.notRead(e.class, blk.end, blk.pkg)
 		case requireEffect:
 			n, u := len(sc.decls), len(sc.unread)
 			s.require(sc, e.path, e.method, blk.end, blk.pkg)
@@ -1723,13 +2159,19 @@ func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module st
 		case importEffect:
 			s.use(sc, use{module: e.class, list: e.list, listGiven: e.listGiven, method: e.method, end: blk.end, pkg: blk.pkg, at: blk.at, importer: st})
 		case loadEffect:
+			if s.pragma(sc, e.class, blk.end, blk.pkg) && s.module(e.class).facts == nil && !(s.whole && s.partial == "") {
+				continue // perl has it, though the loader does not find it
+			}
 			// located as a use locates it: perl's Can't locate at the block, or the class declaration, where the
 			// whole of @INC is known
 			m := s.locate(use{module: e.class, end: blk.end, pkg: blk.pkg})
+			if !e.eval && m != nil && m.compiling != nil {
+				s.ask(ask{module: e.class, loads: true})
+			}
 			switch {
 			case m == nil:
 				return
-			case m.compiling != nil:
+			case m.compiling != nil || m.facts != nil && pragmas[e.class]: // a pragma's subs are recorded
 			case m.facts == nil:
 				// what it defines is not read: a gap in what a module requiring it defines, as a use's is, and in the
 				// file Load reads one from the block's end, where its definitions would begin
@@ -1763,12 +2205,26 @@ func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module st
 				s.edit(e.kind, e.list, where)
 			}
 		case globEffect:
-			s.glob(sc, st, e, blk)
+			s.glob(sc, st, e, *blk)
+		case choiceEffect:
+			if why := s.choice(sc, st, e, *blk); why != "" {
+				skip(why)
+				sc.closedGaps++
+				paths++
+			}
+		case triedEffect:
+			if !s.fails(effect{kind: loadEffect, class: e.class}) {
+				skip(e.why)
+			}
+			sc.notRead(e.class, blk.end, blk.pkg)
 		case chdirEffect:
 			s.chdir(e)
 		}
 	}
 	if len(blk.skip) > 0 {
+		if paths == len(blk.skip) {
+			sc.closedGaps++ // its one line in defGaps
+		}
 		// each unknown write is a gap at the block's end, where its effect would begin, and it may have reached @INC
 		// and %INC, so a module not located after it is a gap (amendment §3.3)
 		what := fmt.Sprintf("the %s at line %d", blk.name(), blk.line)
@@ -1815,6 +2271,8 @@ func (s *session) require(sc *fileScope, path, method string, pos int, pkg strin
 		unread("", path+" "+e.facts.uncertain)
 		return
 	}
+	sc.makes(e.facts.stashes, path, pos, pkg)
+	s.ranToo(e)
 	if e.facts.Subs != nil {
 		// a required file compiles in the requiring package (on 5.42.0, `package Foo; BEGIN { require "./h.pl" }`
 		// defines Foo::helper), and a sub under its own package statement is that package's, main's included (with
@@ -1827,7 +2285,7 @@ func (s *session) require(sc *fileScope, path, method string, pos int, pkg strin
 			if own, ok := strings.CutPrefix(name, requirer+"::"); ok {
 				sc.decls = append(sc.decls, Decl{Name: own, Prototype: d.proto, PrototypeKnown: d.known, Module: path, Pos: pos, Package: pkg})
 			} else {
-				sc.defined = append(sc.defined, Decl{Name: name, Prototype: d.proto, PrototypeKnown: d.known, Module: path, Pos: pos, Package: pkg})
+				sc.defines(Decl{Name: name, Prototype: d.proto, PrototypeKnown: d.known, Module: path, Pos: pos, Package: pkg})
 			}
 		}
 	} else {
@@ -1856,7 +2314,8 @@ func (s *session) glob(sc *fileScope, st *statements, e effect, blk beginBlock) 
 	if e.target == anonSub {
 		d.Prototype, d.PrototypeKnown = e.proto, true
 	} else if e.target != "" {
-		d.Prototype, d.PrototypeKnown = s.prototypeOf(sc, st, e.target, blk)
+		target, _ := s.subOf(sc, st, e.target, blk)
+		d.Prototype, d.PrototypeKnown = target.proto, target.known
 	}
 	sc.decls = append(sc.decls, d)
 	if !d.PrototypeKnown {
@@ -1865,36 +2324,63 @@ func (s *session) glob(sc *fileScope, st *statements, e effect, blk beginBlock) 
 	}
 }
 
-// prototypeOf is a glob alias target's prototype, as RD's aliasTarget finds it: CORE's, an import in scope at the
-// block, or a sub the file declares before it.
-func (s *session) prototypeOf(sc *fileScope, st *statements, target string, blk beginBlock) (string, bool) {
+// choice declares the name e's paths all assign where they share one prototype the loader read, and otherwise is why it
+// does not: a sub declared with none would refuse what a path's own prototype lets perl read (`A / 2`, A's ()).
+func (s *session) choice(sc *fileScope, st *statements, e effect, blk beginBlock) string {
+	d := e.decide(func(a effect) (subDef, bool) {
+		if a.target == anonSub {
+			return subDef{a.proto, true}, true
+		}
+		return s.subOf(sc, st, a.target, blk)
+	}, sc.mayDefine() || len(blk.skip) > 0)
+	if !d.known {
+		return fmt.Sprintf("line %d: %s is assigned a sub whose prototype differs by path, or is not read", blk.line, e.name)
+	}
+	sc.decls = append(sc.decls, Decl{Name: e.name, Prototype: d.proto, PrototypeKnown: true, Module: "BEGIN", Pos: blk.end, Package: blk.pkg})
+	return ""
+}
+
+// decide is the sub a choice's paths all define, its prototype known where they share one; of finds one assignment's,
+// false where there is no such sub. A held path whose sub is not there is not taken, or is there unknown where unread,
+// something that may define it.
+func (e effect) decide(of func(a effect) (subDef, bool), unread bool) subDef {
+	var all []subDef
+	for _, a := range e.inner {
+		p, there := of(a)
+		if a.held && !there && !unread {
+			continue
+		}
+		if all = append(all, p); !p.known || p != all[0] {
+			return subDef{}
+		}
+	}
+	return all[0]
+}
+
+// subOf is a glob alias target's sub, as RD's aliasTarget finds it: CORE's, an import in scope at the block, a sub the
+// file declares before it or one a loaded module defines; ok is false where there is none.
+func (s *session) subOf(sc *fileScope, st *statements, target string, blk beginBlock) (d subDef, ok bool) {
 	if name, ok := strings.CutPrefix(target, "CORE::"); ok {
-		if core := s.coreProtos(); core != nil {
-			proto, known := core[name]
-			return proto, known
-		}
-		return "", false
+		proto, known := s.coreProtos()[name]
+		return subDef{proto, known}, true
 	}
-	qualified := target
-	if !strings.Contains(target, "::") {
-		qualified = blk.pkg + "::" + target
-	}
+	name := qualified(blk.pkg, target)
 	for i := len(sc.decls) - 1; i >= 0; i-- {
-		d := sc.decls[i]
-		key := d.Name
-		if !strings.Contains(key, "::") {
-			key = d.Package + "::" + key
-		}
-		if d.Lexical && d.Name == target || key == qualified {
-			return d.Prototype, d.PrototypeKnown
+		if d := sc.decls[i]; d.Lexical && d.Name == target || qualified(d.Package, d.Name) == name {
+			return subDef{d.Prototype, d.PrototypeKnown}, true
 		}
 	}
 	for i := len(st.subs) - 1; i >= 0; i-- {
-		if sub := st.subs[i]; sub.at < blk.end && sub.name == qualified {
-			return sub.proto, true
+		if sub := st.subs[i]; sub.at < blk.end && qualified("main", sub.name) == name {
+			return subDef{sub.proto, true}, true
 		}
 	}
-	return "", false
+	for i := len(sc.defined) - 1; i >= 0; i-- {
+		if d := sc.defined[i]; d.Name == name {
+			return subDef{d.Prototype, d.PrototypeKnown}, true
+		}
+	}
+	return subDef{}, false
 }
 
 // coreProtos are CORE.tpm's prototypes, nil where it is not read.
@@ -1937,7 +2423,7 @@ func (s *session) useIf(sc *fileScope, u use) {
 		}
 		// a hint pragma's import or unimport, which the lexer cannot read behind if, is the loader's hint
 		method := ""
-		if tpm.Pragmas[target] {
+		if pragmas[target] {
 			method = map[bool]string{false: "import", true: "unimport"}[u.no]
 		}
 		s.use(sc, use{module: target, list: rest, listGiven: len(rest) > 0, method: method, end: u.end, pkg: u.pkg, at: u.at, no: u.no})
@@ -1985,6 +2471,9 @@ func truth(it item) string {
 func versionTruth(it item, version string) string {
 	if len(it.toks) != 3 || it.toks[0].text != "$]" || it.toks[2].kind != lexer.Number || version == "" {
 		return ""
+	}
+	if n := it.toks[2].text; len(n) > 1 && n[0] == '0' && n[1] != '.' {
+		return "" // octal, hexadecimal or binary: 05.010 is 5 . 8
 	}
 	v, err1 := strconv.ParseFloat(version, 64)
 	n, err2 := strconv.ParseFloat(strings.ReplaceAll(it.toks[2].text, "_", ""), 64)
@@ -2036,23 +2525,49 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 		facts.Dynamic = true
 	}
 	sc := &fileScope{}
+	s.open = append(s.open, sc)
+	unread := func(why string) {
+		s.unknown(pkg + "'s top level: " + why)
+		sc.defGaps = append(sc.defGaps, why)
+		facts.Dynamic = true
+	}
 	work := st.top
 	for eff, ok := s.next(&work); ok; eff, ok = s.next(&work) {
+		if eff.eval && eff.why != "" {
+			unread(eff.why)
+			continue
+		}
 		switch eff.kind {
+		case unreadEffect:
+			sc.notRead(eff.class, eff.end, pkg)
+		case triedEffect:
+			if !s.fails(effect{kind: loadEffect, class: eff.class}) {
+				unread(eff.why)
+			}
+			sc.notRead(eff.class, eff.end, pkg)
 		case requireEffect:
 			s.require(sc, eff.path, eff.method, eff.end, pkg)
 		case importEffect:
 			s.use(sc, use{module: eff.class, list: eff.list, listGiven: eff.listGiven, method: eff.method, end: eff.end, pkg: pkg, top: true})
 		case loadEffect:
-			switch m := s.module(eff.class); {
-			case m.compiling != nil:
+			known := s.pragma(sc, eff.class, eff.end, pkg)
+			m := s.module(eff.class)
+			if !eff.eval && m.compiling != nil {
+				s.ask(ask{module: eff.class, loads: true})
+			}
+			switch {
+			case m.compiling != nil || m.facts != nil && pragmas[eff.class]:
+			case m.facts == nil && known: // perl has it, though the loader does not find it
 			case m.facts == nil:
 				sc.defGaps = append(sc.defGaps, eff.class+" is not read: "+m.reason)
 			default:
 				// its definitions' gaps are the module's, not unread imports making it dynamic
 				ds := &fileScope{}
 				s.define(ds, m, use{module: eff.class, end: eff.end, pkg: pkg}, false)
-				sc.defined, sc.defGaps = append(sc.defined, ds.defined...), append(sc.defGaps, ds.defGaps...)
+				for _, d := range ds.defined {
+					sc.defines(d)
+				}
+				sc.defGaps, sc.stashes = append(sc.defGaps, ds.defGaps...), append(sc.stashes, ds.stashes...)
 			}
 		case chdirEffect:
 			s.chdir(eff)
@@ -2085,9 +2600,10 @@ func (st *statements) declaredAfter(d Decl) bool {
 }
 
 // hasEffectHead is whether the statement at token k begins as one with an effect does: `require`, `do`, `chdir`,
-// `CLASS->import`, `*name =`, `$INC{...}`, an @INC edit, or an `if` or `unless` whose block a file test guards.
+// `CLASS->import`, `*name =`, `$INC{...}`, an @INC edit, an `eval` block, or an `if` or `unless`.
 func (r *forestReader) hasEffectHead(k int) bool {
 	return r.text(k) == "require" || r.text(k) == "do" || r.text(k) == "chdir" || r.text(k) == "*" ||
+		r.text(k) == "eval" && r.text(k+1) == "{" ||
 		(r.text(k) == "if" || r.text(k) == "unless") && r.text(k+1) == "(" || incEdits[r.text(k)] != 0 || r.text(k) == "@INC" ||
 		r.text(k) == "$INC" && r.text(k+1) == "{" ||
 		r.tok(k).Kind == lexer.Word && r.text(k+1) == "->" && importMethods[r.text(k+2)] != ""

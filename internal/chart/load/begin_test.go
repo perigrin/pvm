@@ -90,6 +90,17 @@ func TestLoaderRequireInSubOrEvalGivesNothing(t *testing.T) {
 	}
 }
 
+// TestLoaderEvalRequiresPath: a required file's subs are there after an eval that holds the require alone, in a file that
+// cannot die. perl 5.42.0 compiles `my $x = pl1 3;` after it.
+func TestLoaderEvalRequiresPath(t *testing.T) {
+	dir := modules(t, map[string]string{"x.pl": "sub pl1 ($) {1}\n1;\n"})
+	res := LoadINC([]byte("BEGIN { eval { require './x.pl' } }\nmy $x = pl1 3;\n"), INC{Cwd: dir})
+	wantProto(t, res, "pl1", "($)")
+	if len(res.Unread) != 0 {
+		t.Errorf("unread %+v; want nothing", res.Unread)
+	}
+}
+
 // TestLoaderGuardedBeginRequireIsUnknown: a require guarded in a BEGIN block, by a modifier, a block or an eval, is
 // not read: the block is skipped with the reason and unread from its end, so a word after it cannot be known (residual
 // G3). perl 5.42.0: `perl -MO=Deparse,-p -e 'BEGIN { require "./t.pl" if $ENV{NOPE} } $x = foo / 25 ; # /; 1'` reads
@@ -185,6 +196,11 @@ func TestLoaderSplitsBuildAndLoad(t *testing.T) {
 		len(res.Unread) != 1 || len(unread(res, "After")) != 1 || len(res.Skipped) != 1 || res.Skipped[0].Line != 5 {
 		t.Errorf("a refused file: loaded %v, decls %+v, unread %+v, skipped %+v; want Mod and ./t.pl loaded, After a gap and the BEGIN block after it skipped",
 			res.Loaded, res.Decls, res.Unread, res.Skipped)
+	}
+	// a BEGIN inside an expression is no statement of the chart's, though the file is refused only after it; perl
+	// 5.42.0 -c dies at it: `syntax error at -e line 1, near "{ BEGIN "`
+	if res := Load([]byte("$h{ BEGIN {} } + ;")); len(res.Skipped) != 1 || res.Skipped[0].Reason != "the chart reads no such statement there" {
+		t.Errorf("a BEGIN in a hash subscript: skipped %+v, want it skipped as no statement", res.Skipped)
 	}
 	b := Build([]byte("use Mod;\nBEGIN { if ($x) { $y = 1 } require './t.pl' }\nsub BEGIN { require './t.pl' }\n"))
 	if b.Forest == nil {

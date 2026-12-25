@@ -142,7 +142,7 @@ func scanVariable(l *lexer) bool {
 
 	if name := l.nameAfterSpace(l.pos); name > l.pos {
 		l.pos = name
-		l.scanIdentRunes()
+		l.scanVarName()
 		l.emit(Variable, start)
 		return true
 	}
@@ -209,7 +209,7 @@ func (l *lexer) nameAfterSpace(i int) int {
 				return i
 			}
 			r, _ := utf8.DecodeRune(l.src[j:])
-			if identStart(r, l.utf8Pragma) {
+			if identStart(r, l.utf8Pragma) || c >= '0' && c <= '9' && l.sigDepth != 1 { // `% 2` is %2 on 5.42.0; a signature element takes no digits
 				return j
 			}
 			return i

@@ -29,9 +29,11 @@ type CORELevel struct {
 
 // COREBuiltin is one sub CORE.tpm declares, as plain data: its call's shape ("niladic", "unary", "list" or "block", as
 // parse.Shape names it) and whether every signature of it takes the aliased block `Code \&block` first.
+// Strong is TokenClass.Strong for its word.
 type COREBuiltin struct {
 	Name, Shape string
 	BlockFirst  bool
+	Strong      bool
 }
 
 // Binding names the CORE.tpm operator a perly.y terminal stands for where that terminal differs from its level-mates

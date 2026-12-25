@@ -171,20 +171,52 @@ func TestLoaderTagsExportLexically(t *testing.T) {
 	wantGap(t, res, "Lex", "exports bar lexically")
 }
 
-// TestLoaderHintInSomeReadingsIsGap: a hint call in only some readings of the module's forest is taken as absent, its
-// gap at the use. `Inner::Mod->import` reads as Inner::Mod's import called and as the import of whatever a sub
-// Inner::Mod returns, since a module's forest keeps both readings of a qualified name (resolve's shortcut, until a sub
-// of that name is known), so Inner::Mod's say is not read; feature's call reads one way and is. On 5.42.0, with no sub
-// Inner::Mod, `use Amb; say 1` compiles, which the chart refuses.
+// TestLoaderHintInSomeReadingsIsGap: `Inner::Mod->import` reads as Inner::Mod's import called and as the import of
+// whatever a sub Inner::Mod returns. It is the class where the file loads Inner::Mod and declares no such sub before it,
+// with a gap where what precedes it is not all read; elsewhere the call is taken as absent, its gap at the use.
+// feature's call reads one way and is. say is what perl 5.42.0 has on after `use Amb`, where Un.pm declares no sub.
 func TestLoaderHintInSomeReadingsIsGap(t *testing.T) {
-	dir := modules(t, map[string]string{
-		"Inner/Mod.pm": "package Inner::Mod;\nrequire feature;\nsub import { feature->import('say') }\n1;\n",
-		"Amb.pm": "package Amb;\nuse Inner::Mod ();\nrequire feature;\n" +
-			"sub import {\n  feature->unimport('indirect');\n  Inner::Mod->import;\n}\n1;\n",
-	})
-	res := Load([]byte("use Amb;\n"), dir)
-	wantHints(t, res, "Amb: no feature indirect @8")
-	wantGap(t, res, "Amb", "calls Inner::Mod->import at a statement that reads more than one way")
+	const unsure = "calls Inner::Mod->import at a statement that reads more than one way"
+	const returned = "calls the import of whatever the sub Inner::Mod returns"
+	const imports = "sub import {\n  feature->unimport('indirect');\n  Inner::Mod->import;\n}\n"
+	for _, c := range []struct {
+		name, body string
+		perl, read bool // whether say is on for perl, and for the loader
+		gap        string
+	}{
+		{"loaded, no sub", "use Inner::Mod ();\n" + imports, true, true, ""},
+		{"loaded after", imports + "use Inner::Mod ();\n", true, true, ""},
+		{"a sub before", "use Inner::Mod ();\nsub Inner::Mod { 'x' }\n" + imports, false, false, returned},
+		{"a forward declaration before", "use Inner::Mod ();\nsub Inner::Mod;\n" + imports, false, false, returned},
+		{"a sub after", "use Inner::Mod ();\n" + imports + "sub Inner::Mod { 'x' }\n", true, true, ""},
+		{"the class written Inner::Mod::", "use Inner::Mod ();\nsub Inner::Mod { 'x' }\n" + strings.Replace(imports, "Mod->", "Mod::->", 1), true, true, ""},
+		{"an unread load before", "use Un ();\nuse Inner::Mod ();\n" + imports, true, true, "reads Inner::Mod as the class, and what is not read before it may declare a sub of that name: Un"},
+		{"an unread load after", "use Inner::Mod ();\n" + imports + "use Un ();\n", true, true, ""},
+		{"a hint alone unread before", "use Inner::Mod ();\nuse feature $] > 5 ? 'fc' : 'fc';\n" + imports, true, true, ""},
+		{"not loaded here", "BEGIN { eval { require Inner::Mod } }\n" + imports, true, false, unsure},
+	} {
+		dir := modules(t, map[string]string{
+			"Inner/Mod.pm": "package Inner::Mod;\nrequire feature;\nsub import { feature->import('say') }\n1;\n",
+			"Un.pm":        "package Un;\nBEGIN { *{'Inner::Mod'} = sub { 'x' } if $ENV{SUBMOD} }\n1;\n",
+			"Amb.pm":       "package Amb;\nrequire feature;\n" + c.body + "1;\n",
+		})
+		res := Load([]byte("use Amb;\n"), dir)
+		want := []string{"Amb: no feature indirect @8"}
+		if c.read {
+			want = append(want, "Amb: feature say @8")
+		}
+		t.Run(c.name, func(t *testing.T) {
+			wantHints(t, res, want...)
+			// what Amb.pm defines is another gap
+			gaps := slices.DeleteFunc(hintGaps(res), func(g string) bool { return strings.HasPrefix(g, "Amb may define a sub") })
+			if (c.gap == "") != (len(gaps) == 0) || !strings.Contains(strings.Join(gaps, "\n"), c.gap) {
+				t.Errorf("gaps %q, want %q", gaps, c.gap)
+			}
+			if c.perl != c.read && c.gap == "" {
+				t.Errorf("say is %v for perl, and read as %v with no gap", c.perl, c.read)
+			}
+		})
+	}
 }
 
 // TestLoaderComputedFeatureListIsGap: `use feature @f` and `no feature @f` turn on and off what the loader does not
@@ -281,7 +313,7 @@ func TestLoaderConditionalHintIsGap(t *testing.T) {
 func TestLoaderComputedFlagArgumentIsGap(t *testing.T) {
 	dir := modules(t, map[string]string{
 		"Mojo/Base.pm": mojoBase,
-		"Both.pm":      "package Both;\nrequire feature;\nsub import { feature->import('say'); for (@_) { if ($_ eq '-s') { feature->import('state') } } }\n1;\n",
+		"Both.pm":      "package Both;\nrequire feature;\nsub import { feature->import('say'); for my $f (@_) { if ($f eq '-s') { feature->import('state') } } }\n1;\n",
 	})
 	res := Load([]byte("my $f;\nBEGIN { $f = '-signatures' }\nuse Mojo::Base $f;\n"), dir)
 	wantHints(t, res)
@@ -467,7 +499,7 @@ func TestLoaderSourceFilterIsGap(t *testing.T) {
 // import{feature->import("say")} package main; use Foo; say 1'` prints 1.
 func TestLoaderSameFileINCPackageHints(t *testing.T) {
 	src := "BEGIN{$INC{'Foo.pm'}=1}\npackage Foo;\nBEGIN{require feature}\nsub import{feature->import('say')}\npackage main;\nuse Foo;\nsay 1;\n"
-	res := LoadINC([]byte(src), known(t.TempDir()))
+	res := LoadINC([]byte(src), known(modules(t, map[string]string{"feature.pm": "package feature;\n1;\n"})))
 	// the analysed file's forest is read un-narrowed, where `feature->import` reads more than one way: a hint gap at
 	// the use rather than a hint holding both readings
 	wantHints(t, res)

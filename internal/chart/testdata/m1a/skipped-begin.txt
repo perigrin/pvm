@@ -198,7 +198,7 @@ perlgit/op/crypt.t	3	line 6: a call to set_up_inc
 perlgit/op/current_sub.t	3	line 6: a call to set_up_inc; line 7: a call to plan
 perlgit/op/current_sub.t	40	line 42: a call to is
 perlgit/op/current_sub.t	44	line 46: a call to is
-perlgit/op/dbm.t	3	line 6: a call to set_up_inc; line 8: a require not its statement's own; line 9: a call to skip_all
+perlgit/op/dbm.t	3	line 6: a call to set_up_inc; line 9: a call to skip_all
 perlgit/op/debug.t	6	line 9: a call to set_up_inc
 perlgit/op/decl-refs.t	1	line 4: a call to set_up_inc
 perlgit/op/defer.t	3	line 6: a call to set_up_inc
@@ -363,7 +363,7 @@ perlgit/op/symbolcache.t	42	line 42: a write to $main::
 perlgit/op/sysio.t	3	line 6: a call to set_up_inc
 perlgit/op/taint.t	10	line 13: a call to set_up_inc
 perlgit/op/taint.t	35	line 43: a require not its statement's own under if
-perlgit/op/taint.t	1679	line 1680: a require not its statement's own
+perlgit/op/taint.t	1679	line 1680: an import not its statement's own in an eval
 perlgit/op/taint.t	2474	line 2474: a computed glob
 perlgit/op/threads-dirh.t	5	line 12: a call to skip_all_without_config; line 13: a call to skip_all_if_miniperl; line 14: a call to skip_all; line 16: a call to plan
 perlgit/op/threads.t	3	line 6: a call to set_up_inc; line 9: a call to skip_all_without_config; line 10: a call to skip_all_if_miniperl; line 12: a call to plan
@@ -449,7 +449,7 @@ perlgit/re/reg_nocapture.t	3	line 6: a call to set_up_inc
 perlgit/re/reg_pmod.t	3	line 6: a call to set_up_inc
 perlgit/re/reg_posixcc.t	3	line 6: a call to set_up_inc
 perlgit/re/regex_sets.t	8	line 11: a call to set_up_inc
-perlgit/re/regexp.t	59	line 64: a call to TESTS under if; line 70: a string eval under if; line 77: a require not its statement's own
+perlgit/re/regexp.t	59	line 64: a call to TESTS under if; line 70: a string eval under if; line 77: an import not its statement's own in an eval
 perlgit/re/regexp_unicode_prop.t	19	line 22: a call to skip_all_if_miniperl
 perlgit/re/rt122747.t	8	line 11: a call to set_up_inc
 perlgit/re/rxcode.t	3	line 6: a call to set_up_inc
@@ -460,7 +460,7 @@ perlgit/re/subst.t	3	line 6: a call to set_up_inc
 perlgit/re/subst_amp.t	3	line 6: a call to set_up_inc
 perlgit/run/cloexec.t	35	line 39: a call to skip_all_without_config
 perlgit/run/dtrace.t	6	line 11: a call to skip_all_without_config; line 15: a call to which_perl; line 17: a call to skip_all; line 20: a call to skip_all
-perlgit/run/locale.t	17	line 18: a require not its statement's own; line 19: a call to skip_all under if
+perlgit/run/locale.t	17	line 18: an import not its statement's own in an eval; line 19: a call to skip_all under if
 perlgit/run/noswitch.t	3	line 8: a call to plan
 perlgit/run/runenv.t	7	line 12: a call to skip_all_without_config
 perlgit/run/script.t	3	line 7: a call to plan
