@@ -302,7 +302,7 @@ subscripts-refused/qwlist-empty.pl grammar 11
 subscripts-refused/unclosed-element.pl grammar 4
 terms-refused/array-two-terms.pl grammar 8
 terms-refused/colon-my-keyword.pl grammar 20
-terms-refused/colon-my-qw.pl grammar 18
+terms-refused/colon-my-qw.pl grammar 23
 terms-refused/colon-my-word-tight.pl grammar 23
 terms-refused/colon-my-word.pl grammar 24
 terms-refused/colon-our-word.pl grammar 25

@@ -173,10 +173,10 @@ accepted 458
 ../testdata/port/loops/given-when.pl 78a0cb8a5fb3ca8a459e0a7884bedc84ee8049ce0a4a621d72fd13ed82b3f3b6
 ../testdata/port/loops/given.pl c582a4196c25e29234f091d09b766db8f4aa2de30b632fde67e12df6b818c428
 ../testdata/port/my-attributes/assign.pl b1baf05fe4ca1f6f6bd8df78ab4bbea7731a7281a33388b8f615673257cc5794
-../testdata/port/my-attributes/attr-arg.pl 858b2709f6a5510dbd0676809bde83a22129b64d6812f17dabf8149b74c7e527
-../testdata/port/my-attributes/attr-args.pl 179118dd5d734b14ff3b3a457180c1bf9f24b607f77045697f2a4cb60c32c35d
+../testdata/port/my-attributes/attr-arg.pl a579f37375e057c98af711fffb0dcad9ff134ff8f54d4bb648e79036a88555cb
+../testdata/port/my-attributes/attr-args.pl 573ac7a2ad08b836bb0713cf9c0861677d6b7991a75c7200390a9244414b2967
 ../testdata/port/my-attributes/attr.pl 6d766e6ec899b9b404e5d3ae7774d0966e4c6f48b06a84cc6edd0025f985333f
-../testdata/port/my-attributes/attrs-space-args.pl e226cddc3be850b08cf4b3289533a1146ba784f577ec1ca7f8b674180761836e
+../testdata/port/my-attributes/attrs-space-args.pl d57f38ee0fd7593f70a3c85cf6341e38e5827cdd369773ce356336eec30e7674
 ../testdata/port/my-attributes/attrs-space-words.pl 0be81452427029c9b8ac99a2410c8208f79e25157739babe352a99046a81ffde
 ../testdata/port/my-attributes/attrs-space.pl 0be81452427029c9b8ac99a2410c8208f79e25157739babe352a99046a81ffde
 ../testdata/port/my-attributes/attrs.pl 5929be869353683fe3b572d009f10e1344f5fec36ae10c061a1d5f7e11b2a492
@@ -189,8 +189,8 @@ accepted 458
 ../testdata/port/my-attributes/refalias-attr.pl 1a3f350cfae3e2b70c5c69764bbd165ca9074122b1a914ffe1f3371282765341
 ../testdata/port/my-attributes/refalias.pl 91a1693faf3e9af8db5802caae7b865a911e64b99ece4b72d3bcb121146f2a9e
 ../testdata/port/my-attributes/scalar.pl 2c5eee4fdf515c54d87d4b4aca6797413543d1f14d9059d453660f3877d1e1e4
-../testdata/port/my-attributes/trailing-colon-arg.pl fd60d0d4c99222eabc98736e662431a8a1375c26beb0269e82e027b166c2f272
-../testdata/port/my-attributes/trailing-colon-attrs.pl c53626f9f75ef6ddc660198f1dbcbce5b5a3ee229bd74f04eab37b2e34e039d9
+../testdata/port/my-attributes/trailing-colon-arg.pl ba82b06978d844eb32d29433726e3169ed003b6f291f1d06ff255cb7bd96b33e
+../testdata/port/my-attributes/trailing-colon-attrs.pl 782531944f5a3bec96db525cc4b4829901a05241a8f586813134474fe71a4b4a
 ../testdata/port/my-attributes/trailing-colon-list.pl f5aaba6363772b59fdf683bdb6a5e673addeff0daba1a386574aa8d4ea5380d7
 ../testdata/port/my-attributes/trailing-colon-space.pl f8d576368b493461a5841f63ee1737f5a053c46f97f546ca331bbb061355b5bb
 ../testdata/port/my-attributes/trailing-colon.pl ab5ee8d46c8b768ad285129e55ec93c3ebd797ce88a15ccf632fbbf9a555f16b
@@ -349,7 +349,7 @@ accepted 458
 ../testdata/port/subs/anon-attr.pl 3b259c4ea2cada72b9f38967456a3914cdbf6321ecf0133ee97a79ec7f57d217
 ../testdata/port/subs/anon-nested.pl 11b0a3c65cdfc1f943bb0ba3b9e4a1fe7aa96122e8187057857f325fb7635b63
 ../testdata/port/subs/anon.pl 9fcaf7aa5b4e784a9a74847ec178f9e77221ffeb71919e56b4835ca04d49578b
-../testdata/port/subs/attr-arg.pl 460672d250f053a5f02fc8589dd1f4aa9cb93968d073fb99194ef307f94defbb
+../testdata/port/subs/attr-arg.pl 2e4ea13a7729b650214b0e7a7f6766719e2f3ad1d98ccef3169547306b50599f
 ../testdata/port/subs/attr-declaration.pl 45570d5422de4c801a9a9a826ab0aeecae70610b9d773749bef078caec969d1a
 ../testdata/port/subs/attr-prototype.pl 94e2d908bbe359a720da88ca5df000376a6eb1a23dfbf706e93cdcf40b760224
 ../testdata/port/subs/attr.pl c0a294336e87a74d24b3e8f554ba1be78de5955705299c1c2869f07b0a086642

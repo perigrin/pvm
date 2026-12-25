@@ -1,4 +1,4 @@
-// ABOUTME: Tests what the chart tells the lexer of signatures and class: the file's own statements, then the hints.
+// ABOUTME: Tests what the chart tells the lexer of signatures, class and state: the file's own statements, then the hints.
 // ABOUTME: And which hints have a file lexed again: those that turn either on or off where they apply.
 
 package lex_test
@@ -55,7 +55,7 @@ func TestTokenizeUnderHints(t *testing.T) {
 	}
 }
 
-// TestRetold: a file is lexed again from the first hint that turns signatures or class on or off where it applies, and
+// TestRetold: a file is lexed again from the first hint that turns signatures, class or state on or off where it applies, and
 // not for one that changes nothing there, that stands at the end, or that is of another feature.
 func TestRetold(t *testing.T) {
 	tab := embedded(t)

@@ -659,6 +659,16 @@ func TestLoaderClassDefinesMethodsAndAccessors(t *testing.T) {
 	}
 }
 
+// TestLoaderAttributeArgumentIsNoPrototype: a module's sub has the prototype its :prototype gives it, not the argument
+// of the attribute after it: perl 5.42.0 accepts `use M; t { 1 } 2;` with this M.pm.
+func TestLoaderAttributeArgumentIsNoPrototype(t *testing.T) {
+	dir := modules(t, map[string]string{"M.pm": "package M; use Exporter 'import'; our @EXPORT = ('t'); sub MODIFY_CODE_ATTRIBUTES {()} sub t :prototype(&@) :Foo($) { 1 } 1;\n"})
+	res := LoadINC([]byte("use M;\n"), INC{Default: []string{dir}, Known: true, Version: "5.042000"})
+	if len(res.Decls) != 1 || res.Decls[0].Prototype != "&@" && res.Decls[0].Prototype != "(&@)" {
+		t.Errorf("declares %+v, want t with the prototype (&@)", res.Decls)
+	}
+}
+
 // TestLoaderAutouse: `use autouse MODULE => LIST` declares each name from the end of the use, with the prototype its item
 // ends in, MODULE neither loaded nor looked for; a list autouse.pm refuses is the file's error, with perl 5.42.0's reason,
 // and one the loader cannot compute a gap.

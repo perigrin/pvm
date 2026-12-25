@@ -41,7 +41,8 @@ func TestPortSubs(t *testing.T) {
 	}
 	// An anonymous sub's body is a term's block, attribute words in its head or not (toke.c's XATTRTERM).
 	for _, src := range []string{"my $c = sub ($$) : lvalue { 1 } + 1;", "my $c = sub :lvalue : { 1 } / 2;", "my $c = sub ($) :lvalue : { 1 } / 2;",
-		"my $c = sub : lvalue method { 1 } / 2;", "my $c = sub :lvalue method { 1 } + 1;", "sub foo :lvalue method { } 1 / 2;"} {
+		"my $c = sub : lvalue method { 1 } / 2;", "my $c = sub :lvalue method { 1 } + 1;", "sub foo :lvalue method { } 1 / 2;",
+		"my $c = sub :prototype($) lvalue { 1 } / 2;", "sub foo :Foo(a, b) { 1 }"} {
 		if !pipelineSource(t, src) {
 			t.Errorf("%q is refused; perl accepts it", src)
 		}
@@ -63,19 +64,12 @@ func TestPortSubsRefusals(t *testing.T) {
 	if src := "BEGIN ($$) { 1 }"; recognizeSource(t, []byte(src)).accepted {
 		t.Errorf("%q is accepted; the known limit is gone, so move it to the accepted forms", src)
 	}
-	// Known limit: a colonless attribute after `method` or after `:prototype(...)` has no ATTRLIST reading in the
+	// Known limit: a colonless attribute after `method` has no ATTRLIST reading in the
 	// token table (shortcut in grammar/perly.go), so perl's `sub :method lvalue { 1 }` is refused until
 	// 01a19fb5-79d7-76c5-a8b1-25fd04ddfb4a. This fails when the limit goes; move them to the accepts then.
-	for _, src := range []string{"my $c = sub :method lvalue { 1 } / 2;", "my $c = sub :prototype($) lvalue { 1 } / 2;", "sub foo :method lvalue { 1 }"} {
+	for _, src := range []string{"my $c = sub :method lvalue { 1 } / 2;", "sub foo :method lvalue { 1 }"} {
 		if pipelineSource(t, src) {
 			t.Errorf("%q is accepted; the known limit is gone, so move it to the accepted forms", src)
-		}
-	}
-	// Forms perl refuses and the chart does too, for a reason of its own: a sub's attribute argument is
-	// one token until 01a19fb5-79d7-76c5-a8b1-25fd04ddfb4a, so perl's `:Foo(a, b)` is refused.
-	for _, src := range []string{"sub foo :Foo(a, b) { 1 }"} {
-		if v := recognizeSource(t, []byte(src)); v.accepted {
-			t.Errorf("%q is accepted; the chart refuses it as a known limit", src)
 		}
 	}
 }
