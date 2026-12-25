@@ -4,6 +4,7 @@
 package infer
 
 import (
+	"slices"
 	"strings"
 	"sync"
 
@@ -25,6 +26,8 @@ type coreTypes struct {
 	uncounted map[string]bool
 	// extraArgs are the builtins CORE.tpm marks `:extra_args`.
 	extraArgs map[string]bool
+	// elements is what CORE.tpm says, `:elements(...)`, the elements of the list a builtin gives are.
+	elements map[string]string
 }
 
 // coreTables is tpm.CORE's package indexed, once per process.
@@ -34,7 +37,7 @@ var coreTables = sync.OnceValues(func() (*coreTypes, error) {
 		return nil, err
 	}
 	c := &coreTypes{builtins: core.Signatures, protos: core.Protos, ops: map[[2]string][]types.Signature{}, class: map[[2]string]string{},
-		failureUndef: core.FailureUndef, uncounted: core.Uncounted, extraArgs: core.ExtraArgs}
+		failureUndef: core.FailureUndef, uncounted: core.Uncounted, extraArgs: core.ExtraArgs, elements: core.Elements}
 	for _, op := range core.Operators {
 		key := [2]string{op.Name, op.Fixity}
 		c.ops[key] = append(c.ops[key], op.Sig)
@@ -60,6 +63,29 @@ func (c *coreTypes) accepts(name string, n int) (ok, known bool) {
 	}
 	least, most := protoArity(proto)
 	return n >= least && (most < 0 || n <= most), true
+}
+
+// blockFirst is whether the first slot of the builtin name takes a block, as map's, grep's and sort's do; orExpr is
+// whether it takes an expression in its place, as map's and grep's do.
+func (c *coreTypes) blockFirst(name string) (block, orExpr bool) {
+	for _, s := range c.builtin(name) {
+		if len(s.Params) > 0 {
+			block = block || s.Params[0].Type == types.Code
+			orExpr = orExpr || s.Params[0].Sigil == '$' && len(s.Params) > 1 && s.Params[1].Slurpy()
+		}
+	}
+	return block, block && orExpr
+}
+
+// fills is the first argument of the builtin name that it puts in the array its first argument is, 1 for push and 3 for
+// splice: the list that follows an array taken by reference. 0 where it puts none.
+func (c *coreTypes) fills(name string) int {
+	for _, s := range c.builtin(name) {
+		if len(s.Params) > 0 && s.Params[0].Alias && s.Params[0].Sigil == '@' {
+			return max(0, slices.IndexFunc(s.Params, types.Param.Slurpy))
+		}
+	}
+	return 0
 }
 
 // widest is the most arguments the builtin name's candidates name, or the fewest its prototype needs: one that takes no

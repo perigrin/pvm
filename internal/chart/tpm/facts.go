@@ -54,6 +54,8 @@ type Package struct {
 	Uncounted map[string]bool
 	// ExtraArgs are the subs marked `:extra_args`: perl compiles a call of one with more arguments than it takes.
 	ExtraArgs map[string]bool
+	// Elements is what the elements of the list a sub gives are, from `:elements(...)`, one of elementKinds.
+	Elements map[string]string
 	// Strong are the subs marked `:strong`: each parses as itself whatever sub of its name there is.
 	Strong map[string]bool
 }
@@ -319,7 +321,12 @@ var subAttrs = map[string]bool{
 	"infix": true, "prefix": true, "postfix": true,
 	"tighter": true, "looser": true, "equiv": true, "assoc": true,
 	"keyword": true, "statement": true, "sublike": true, "hint": true, "extra_args": true, "strong": true,
+	"elements": true,
 }
+
+// elementKinds are what `:elements(...)` may say: the elements of the first argument, those of the list, what the block
+// gives for each, or keys.
+var elementKinds = map[string]bool{"container": true, "list": true, "block": true, "keys": true}
 
 // arity is how many operands each fixity takes.
 var arity = map[string]int{"infix": 2, "prefix": 1, "postfix": 1}
@@ -459,6 +466,16 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 			p.ExtraArgs = map[string]bool{}
 		}
 		p.ExtraArgs[name] = true
+	}
+	if a, ok := attrNamed(attrs, "elements"); ok {
+		if !elementKinds[a.args] {
+			r.errorf("sub %s: :elements(%s) is none of container, list, block and keys", name, a.args)
+			return
+		}
+		if p.Elements == nil {
+			p.Elements = map[string]string{}
+		}
+		p.Elements[name] = a.args
 	}
 	if _, ok := attrNamed(attrs, "strong"); ok {
 		if p.Strong == nil {

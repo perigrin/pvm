@@ -351,7 +351,7 @@ func TestNodeInferCoreTablesFromTpm(t *testing.T) {
 
 	// These conditions list builtins still. shortcut: CORE.tpm has no mark for what they ask; when it has, a condition
 	// that goes must go from here too.
-	left := []string{"[eval sort]", "[map grep]", "[pop shift]", "[push unshift splice]", "[values splice]", "[reverse sort]"}
+	left := []string{"[eval sort]", "[pop shift]"}
 	for _, table := range coreNameTables(t, core, newWalkFiles(t)) {
 		if i := slices.IndexFunc(left, func(names string) bool { return strings.HasSuffix(table, ": "+names) }); i >= 0 {
 			left = slices.Delete(left, i, i+1)

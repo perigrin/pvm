@@ -365,12 +365,13 @@ compiles with extra arguments are those `CORE.tpm` marks `:extra_args`, and
 those whose prototype is one handle or one reference (`takesExtra`).
 An operand may be an empty list, so `not()`, whose `not` `CORE.tpm` also
 declares a prefix operator, and `do()` have one (`TestEmptyListIsAnOperand`).
-Six conditions still list builtins by name, and
+Two conditions still list builtins by name, and
 `TestNodeInferCoreTablesFromTpm` allows no other: `eval` and `sort`, whose
-block a `return` leaves; `pop` and `shift`, which give one element; `push`,
-`unshift` and `splice`, which add some; `values` and `splice`, and `reverse`
-and `sort`, which give those of an argument; and `map` and `grep`, whose block
-fills the first slot and whose own value is not typed.
+block a `return` leaves; and `pop` and `shift`, which give one element. What
+the elements of a builtin's list are is `CORE.tpm`'s `:elements(...)`, and its
+signatures say the rest: `map`, `grep` and `sort` take a block in their first
+slot (`blockFirst`), and `push`, `unshift` and `splice` take an array by
+reference and a list, which goes into it (`fills`).
 
 ## Elements and captures
 

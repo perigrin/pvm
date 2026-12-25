@@ -303,30 +303,27 @@ func (w *nodeWalk[N]) sliceElems(u N, rule string) types.Type {
 	return elem
 }
 
-// builtinElems is elemType for a call n of a builtin that hands on elements of its arguments or makes a list of its own;
-// false for any other. grep and sort give elements of their list and map what its block gives.
+// builtinElems is elemType for a call n of a builtin CORE.tpm says, `:elements(...)`, the elements of; false for any
+// other.
 func (w *nodeWalk[N]) builtinElems(n N) (types.Type, bool) {
 	name, args, _ := w.builtinCall(n)
 	block, hasBlock := w.blockArg(n)
-	switch name {
+	switch w.core.elements[name] {
 	case "keys":
 		return types.Str, true
-	case "values", "splice":
-		if len(args) == 0 {
-			return types.Unknown, true
-		}
-		if sigil, v, ok := w.variable(args[0]); ok {
-			return w.elemOf(sigil + v), true
+	case "container":
+		if len(args) > 0 {
+			if sigil, v, ok := w.variable(args[0]); ok {
+				return w.elemOf(sigil + v), true
+			}
 		}
 		return types.Unknown, true
-	case "reverse", "sort":
-		return w.join(args), true
-	case "grep":
-		if !hasBlock && len(args) > 0 {
+	case "list":
+		if _, orExpr := w.core.blockFirst(name); orExpr && !hasBlock && len(args) > 0 {
 			args = args[1:]
 		}
 		return w.join(args), true
-	case "map":
+	case "block":
 		// `map EXPR, LIST` is not typed, and neither is a block that may give other than one value.
 		if hasBlock {
 			if e, ok := w.lastExpr(block); ok {

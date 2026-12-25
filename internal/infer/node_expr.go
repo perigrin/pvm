@@ -113,6 +113,13 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		if sigil, _, ok := w.variable(n.Child(r, 1)); ok {
 			return refTypes[sigil]
 		}
+		if items, ok := w.parenthesized(n.Child(r, 1)); ok && len(items) == 1 {
+			if _, _, ok := w.variable(items[0]); ok {
+				// `\(@a)` is a reference to each element, and in scalar context to the last: perl 5.42.0's ref says
+				// SCALAR of it, @a empty too.
+				return types.ScalarRef
+			}
+		}
 		switch u, rule := w.unwrap(n.Child(r, 1)); {
 		case nodeRules[rule] == rGlob:
 			return types.GlobRef
@@ -321,8 +328,9 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	// A `$` slot leaves its argument's context unknown, so an aggregate there reaches checkArg as itself, a ternary's
 	// arm too: perl 5.42.0 -w warns "length() used on @a" on `length(1 ? @a : "x")`. A slurpy slot is list context.
 	base, match := strings.TrimPrefix(name, "CORE::"), w.match
-	first, lists := 0, base == "map" || base == "grep"
-	if _, block := w.blockArg(n); block && lists {
+	takesBlock, lists := w.core.blockFirst(base)
+	first := 0
+	if _, block := w.blockArg(n); block && takesBlock {
 		first = 1 // the block fills the first slot
 	}
 	for i, a := range args {
@@ -365,6 +373,11 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	if base != "return" {
 		w.checkBuiltin(base, sigs, first, args)
 	}
+	if added := w.core.fills(base); added > 0 && len(args) > added {
+		if sigil, v, ok := w.variable(args[0]); ok && sigil == "@" {
+			w.addElements("@"+v, w.join(args[added:]))
+		}
+	}
 	if lists {
 		return types.Unknown // what either gives is not typed; elemType types what it gives an array
 	}
@@ -373,16 +386,6 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 		if len(args) == 1 {
 			if sigil, v, ok := w.variable(args[0]); ok && sigil == "@" && w.elemOf("@"+v) != types.Unknown {
 				return w.element("@" + v)
-			}
-		}
-	case "push", "unshift", "splice":
-		added := 1
-		if base == "splice" {
-			added = 3
-		}
-		if len(args) > added {
-			if sigil, v, ok := w.variable(args[0]); ok && sigil == "@" {
-				w.addElements("@"+v, w.join(args[added:]))
 			}
 		}
 	case "eval":

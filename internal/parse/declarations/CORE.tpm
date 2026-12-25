@@ -61,6 +61,15 @@
 # handle, `close($x, $x)`, or a reference to what it is given compiles so
 # too, and has no mark, since its prototype says it.
 #
+# :elements(...) says what the elements of the list a builtin gives are:
+# `container`, those of its first argument, an array or a hash; `list`, those
+# of its list, after a block or an expression; `block`, what its block gives
+# for each; and `keys`, a hash's keys or an array's indexes. On 5.42.0, with
+# @n = (3, 1) and %h = (k => 7), values(%h) is (7), splice(@n, 0, 1, "x") is
+# (3), reverse(@n) and sort(@n) are (1, 3), grep({ $_ > 1 } @n) is (3),
+# map({ "v$_" } @n) is ("v3", "v1") and keys(%h) is ("k"). A builtin that
+# makes a list of its own, as split does, has no mark.
+#
 # :strong marks a builtin that parses as itself whatever sub of its name is
 # imported or in CORE::GLOBAL: regen/keywords.pl writes it with a `+`, and
 # toke.c looks up a sub of the name for the others only. glob and require
@@ -505,8 +514,8 @@ sub join (Str $separator, List @list) Str;
 # is 3, each IOK only -- which is not one of the list-context values.
 multi sub keys (Hash \%h) Int;
 multi sub keys (Array \@a) Int;
-multi sub keys (Hash \%h) List;
-multi sub keys (Array \@a) List;
+multi sub keys :elements(keys) (Hash \%h) List;
+multi sub keys :elements(keys) (Array \@a) List;
 # kill takes a LIST, the signal and then the processes, which may be
 # empty: `kill()` compiles (measured). It yields how many processes it
 # signalled, as an IV: kill(0, $$) is 1, kill(0, 999999) 0.
@@ -667,7 +676,7 @@ sub return :strong (List[Any] @values) Any;
 # `reverse()`, `reverse(@empty)` and `reverse(())` are all "zyx"; in list
 # context each is the empty list, so only the scalar candidate defaults.
 multi sub reverse :prototype(@) (List @list = ($_)) Str;
-multi sub reverse :prototype(@) (List @list) List;
+multi sub reverse :prototype(@) :elements(list) (List @list) List;
 # Measured as closedir, above.
 sub rewinddir (Glob *dh) Maybe[Boolean];
 # Measured as index, above.
@@ -764,7 +773,7 @@ sub socketpair (Glob *socket1, Glob *socket2, Int $domain, Int $type, Int $proto
 # it removes to the end, as `scalar(@array)` does, a length past the end
 # being clipped (measured: `splice(@a, 1)` and `splice(@a, 1, scalar(@a))`
 # remove the same elements, from either end of the offset).
-sub splice (Array \@array, Int $offset = 0, Int $length = scalar(@array), List @list) List;
+sub splice :elements(container) (Array \@array, Int $offset = 0, Int $length = scalar(@array), List @list) List;
 # split has no prototype and is a list operator, yet its parameters are
 # typed and positional, so it is `:listop` (RFC 0001, "Builtins with no
 # prototype") and its types derive no prototype. The pattern is a compiled
@@ -889,8 +898,8 @@ sub utime :prototype(@) (List @list) Int;
 # Measured as keys, above.
 multi sub values (Hash \%h) Int;
 multi sub values (Array \@a) Int;
-multi sub values (Hash \%h) List;
-multi sub values (Array \@a) List;
+multi sub values :elements(container) (Hash \%h) List;
+multi sub values :elements(container) (Array \@a) List;
 # vec reads the unsigned integer of a width of bits at an offset in a
 # string, all three required (`vec("a", 0)` does not compile): vec("abc",
 # 0, 8) is 97 as an IV, and past the string's end 0 (measured).
@@ -954,10 +963,10 @@ sub system (Str $program = $args[0]: List[Str] @args) Int;
 # expression it may be left out: `grep(1)` and `map(1)` compile. `grep()`
 # is "Not enough arguments for grep". In scalar context each yields a
 # count, `my $n = grep { 1 } 1, 2, 3` is 3.
-multi sub grep :strong (Code &block, List @list = die) List;
-multi sub grep :strong (Scalar $expr, List @list) List;
-multi sub map :strong (Code &block, List @list = die) List;
-multi sub map :strong (Scalar $expr, List @list) List;
+multi sub grep :strong :elements(list) (Code &block, List @list = die) List;
+multi sub grep :strong :elements(list) (Scalar $expr, List @list) List;
+multi sub map :strong :elements(block) (Code &block, List @list = die) List;
+multi sub map :strong :elements(block) (Scalar $expr, List @list) List;
 # sort: a block, `sort { $b cmp $a } @x`; a plain list; or a comparison
 # routine in the leading slot, named or held in a scalar, `sort byname @x`
 # and `sort $n @x` with `$n = "byname"`. With a comma the string is data:
@@ -971,9 +980,9 @@ multi sub map :strong (Scalar $expr, List @list) List;
 # `sort { $a <=> $b } @a`, `sort by @a` and `sort $n @a`, each warning
 # "Useless use of sort in scalar context", and `if (sort @a)` is false
 # (measured). So each form has a scalar candidate returning Undef.
-multi sub sort :strong (Code &block, List @list = die) List;
-multi sub sort :strong (List @list = die) List;
-multi sub sort :strong (Code|Str $by: List @list = die) List;
+multi sub sort :strong :elements(list) (Code &block, List @list = die) List;
+multi sub sort :strong :elements(list) (List @list = die) List;
+multi sub sort :strong :elements(list) (Code|Str $by: List @list = die) List;
 multi sub sort :strong (Code &block, List @list = die) Undef;
 multi sub sort :strong (List @list = die) Undef;
 multi sub sort :strong (Code|Str $by: List @list = die) Undef;

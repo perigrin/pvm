@@ -908,6 +908,27 @@ func TestCOREUncounted(t *testing.T) {
 	}
 }
 
+// TestCOREElements: CORE.tpm marks `:elements(...)` the builtins that hand on elements or keys, or map them, and no
+// other; the mark changes no signature, and says one of four things.
+func TestCOREElements(t *testing.T) {
+	core, err := CORE()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{"keys": "keys", "values": "container", "splice": "container", "reverse": "list", "sort": "list",
+		"grep": "list", "map": "block"}; !maps.Equal(core.Elements, want) {
+		t.Errorf("Elements %v, want %v", core.Elements, want)
+	}
+	marked, errs := parse.DeclaredSignatures([]byte("package P;\nsub f :elements(list) (List @l) List;\n"))
+	plain, plainErrs := parse.DeclaredSignatures([]byte("package P;\nsub f (List @l) List;\n"))
+	if len(errs)+len(plainErrs) > 0 || len(plain) == 0 || !reflect.DeepEqual(marked, plain) {
+		t.Errorf("RD reads %v %v with the mark and %v %v without", marked, errs, plain, plainErrs)
+	}
+	if _, err := ReadFacts([]byte("package P;\nsub f :elements(lists) (List @l) List;\n")); err == nil {
+		t.Error(":elements(lists) is read without an error")
+	}
+}
+
 // TestCOREExtraArgs: CORE.tpm marks `:extra_args` the builtins perl 5.42.0 compiles with more arguments than their
 // signature takes, which nothing else in their declaration says; internal/infer's TestBuiltinArityIsPerls holds the
 // marks to perl. The mark changes nothing else: RD reads the same signature with it as without.

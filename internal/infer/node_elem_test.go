@@ -76,6 +76,9 @@ func TestElementTypes(t *testing.T) {
 		{`my ($d, $e) = ("x42" =~ /([a-z])(\d+)/);`, str},
 		{`my $e = \&CORE::length;`, ptypes.CodeRef},
 		{`my $e = \*STDOUT;`, ptypes.GlobRef},
+		{`my @a = (1, 2); my $e = \(@a);`, ptypes.ScalarRef},
+		{`my @a; my $e = \(@a);`, ptypes.ScalarRef},
+		{`my @a = (1, 2); my @r = \(@a); my $e = $r[0];`, ptypes.ScalarRef},
 		{`my $e = sprintf("%05d", 42);`, num},
 		{`my $e = sprintf("%-5d", 42);`, str},
 	} {
