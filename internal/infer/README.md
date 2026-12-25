@@ -321,8 +321,12 @@ and whether an operator yields an operand (`||`, `and`) by the class
 operators beside it (`TestNodeInferCoreTablesFromTpm`). The builtins perl
 compiles with extra arguments are those `CORE.tpm` marks `:extra_args`, and
 those whose prototype is one handle or one reference (`takesExtra`).
-`checkBuiltinArity` names the two that perl compiles with no argument though
-their declaration asks for one, `not` and `do`.
+An operand may be an empty list, so `not()`, whose `not` `CORE.tpm` also
+declares a prefix operator, and `do()` have one (`TestEmptyListIsAnOperand`).
+Three conditions still list builtins by name, and
+`TestNodeInferCoreTablesFromTpm` allows no other: `fc`, `any` and `all`, which a feature turns on (`mayOverride`);
+`eval` and `sort`, whose block a `return` leaves; and `pop` and `shift`, which
+give one element.
 
 ## Calls, subs and packages
 

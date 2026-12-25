@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/infer"
@@ -120,6 +121,34 @@ func TestBuiltinArityIsPerls(t *testing.T) {
 			if got != want {
 				t.Errorf("%q: %q, want %q", src, got, want)
 			}
+		}
+	}
+}
+
+// TestEmptyListIsAnOperand: `()` is an operand, an empty list, so perl 5.42.0 -c compiles `not()`, `!()` and `do()`,
+// where `each()` is "Not enough arguments for each" and `do($x, $x)` "Too many arguments for do "file"". A do block and
+// a file are operands too. With nothing written, `not;` and `do;` are syntax errors, which the chart refuses.
+func TestEmptyListIsAnOperand(t *testing.T) {
+	for src, want := range map[string][]string{
+		"not();\n":              nil,
+		"CORE::not();\n":        nil,
+		"!();\n":                nil,
+		"do();\n":               nil,
+		"CORE::do();\n":         nil,
+		"do {};\n":              nil,
+		"do \"f\";\n":           nil,
+		"my $x; not($x, $x);\n": nil,
+		"each();\n":             {infer.CodeCallArity},
+		"my $x; do($x, $x);\n":  {infer.CodeCallArity},
+		"getprotobynumber();\n": {infer.CodeCallArity},
+	} {
+		if got := codes(errorsIn(t, src)); !slices.Equal(got, want) {
+			t.Errorf("%q: %v, want %v", src, got, want)
+		}
+	}
+	for _, src := range []string{"not;\n", "do;\n"} {
+		if s, _, err := cst.Parse([]byte(src), load.Load([]byte(src)).Scope()); err != nil || s != nil {
+			t.Errorf("%q: the chart accepts it (%v); perl does not", src, err)
 		}
 	}
 }

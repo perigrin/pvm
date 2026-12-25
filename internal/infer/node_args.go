@@ -36,11 +36,12 @@ func (w *nodeWalk[N]) checkBuiltin(name string, sigs []types.Signature, args []N
 // checkBuiltinArity is whether the call n of the builtin written has a number of arguments perl compiles it with, as far
 // as is certain. One that does not contradicts the reading, and is perl 5.42.0's compile error, "Not enough arguments for each"
 // or "Too many arguments for localtime", reported with its refusal code as checkPrototype reports a sub's. The name is
-// the builtin's, where perl says "select system call" and "defined operator".
+// the builtin's, where perl says "select system call" and "defined operator". A builtin that is a prefix operator too,
+// `not`, takes an empty list as its operand, as each does: perl compiles `not()` and `!()`.
 func (w *nodeWalk[N]) checkBuiltinArity(written string, n N, args []N) bool {
 	name, k := strings.TrimPrefix(written, "CORE::"), len(args)
 	ok, known := w.core.accepts(name, k)
-	if ok || !known || k == 0 && (name == "not" || name == "do") || slices.ContainsFunc(args, func(a N) bool { return !w.counted(a) }) {
+	if ok || !known || k == 0 && len(w.core.operator(name, "prefix")) > 0 || slices.ContainsFunc(args, func(a N) bool { return !w.counted(a) }) {
 		return true
 	}
 	// No builtin that needs a count of arguments needs more than msgrcv's five.

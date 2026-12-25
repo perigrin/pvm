@@ -43,8 +43,8 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return w.thing(w.text(n.Child(r, 0)))
 	case rDo:
 		w.children(n, r)
-		if items, ok := w.parenthesized(n.Child(r, 1)); ok {
-			w.checkBuiltinArity("do", n, items) // `do($x, $x)`; a block is none
+		if items, ok := w.parenthesized(n.Child(r, 1)); ok && len(items) > 0 {
+			w.checkBuiltinArity("do", n, items) // `do($x, $x)`; a block is none, and `do()` is do of an empty list
 		}
 		return types.Unknown
 	case rIncDec:
