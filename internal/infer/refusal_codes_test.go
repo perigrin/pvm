@@ -268,9 +268,12 @@ func TestNoRefusalOfCompiledCalls(t *testing.T) {
 	}
 }
 
-// TestAmperCallCountsOneValue: `&is(ARG)` calls is past its prototype, so ARG is as many arguments as it has values.
-// The call is reported where ARG certainly is one, as testdata/flattened_args.pl recorded of perl 5.42.0, and no other.
-func TestAmperCallCountsOneValue(t *testing.T) {
+// TestAmpersandNameArity: `&is(ARG)` calls is past its prototype, so ARG is as many arguments as it has values. The call
+// is reported where ARG certainly is one, as testdata/flattened_args.pl recorded of perl 5.42.0, and no other. `&is` with
+// no parentheses passes on the caller's @_, as `goto &is` does, and calls nothing in `\&is`, `defined &is` and
+// `exists &is`; a command is as many arguments as it prints lines. perl compiles each row but f(1), and passes the
+// others reported a count their subs do not take.
+func TestAmpersandNameArity(t *testing.T) {
 	for _, f := range recorded(t, "testdata/flattened_args.txt", 2) {
 		src := "use Test::More;\nsub two { (1, 2) }\n&is(" + f[1] + ");\n"
 		want := 0
@@ -281,18 +284,23 @@ func TestAmperCallCountsOneValue(t *testing.T) {
 			t.Errorf("%q: %v, want %d arity-mismatch: perl passes %s", src, got, want, f[0])
 		}
 	}
-}
-
-// TestBareAmperIsNotCounted: `&is` with no parentheses passes on the caller's @_, and calls nothing in `\&is`,
-// `defined &is` and `exists &is`; a command is as many arguments as it prints lines. perl 5.42.0 compiles each, and
-// passes those reported a count their subs do not take.
-func TestBareAmperIsNotCounted(t *testing.T) {
 	for src, want := range map[string]int{
-		"use Test::More; my $r = \\&is;\n":                         0,
-		"use Test::More; my $r = defined &is;\n":                   0,
-		"use Test::More; my $r = exists &is;\n":                    0,
-		"use Test::More; my @r = (\\&is, \\&like);\n":              0,
-		"use Test::More; sub g { &is } g(1, 1);\n":                 0,
+		"use Test::More; my $r = \\&is;\n":              0,
+		"use Test::More; my $r = defined &is;\n":        0,
+		"use Test::More; my $r = exists &is;\n":         0,
+		"use Test::More; my @r = (\\&is, \\&like);\n":   0,
+		"use Test::More; sub g { &is } g(1, 1);\n":      0,
+		"use Test::More; sub g { goto &is } g(1, 1);\n": 0,
+		"use POSIX; my $r = defined &floor;\n":          0,
+		"use POSIX; my $r = defined(&POSIX::floor);\n":  0,
+		"use POSIX; my $r = exists &floor;\n":           0,
+		"use POSIX; my $r = \\&floor;\n":                0,
+		"use POSIX; sub g { goto &floor } g(1);\n":      0,
+		"use POSIX; sub g { &floor; } g(1);\n":          0,
+		"use POSIX; &floor();\n":                        1,
+		"sub f :prototype($$) {1} my $r = defined &f; $r = exists &f; $r = \\&f; &f; sub g { goto &f }\n": 0,
+		"sub f :prototype($$) {1} &f(1);\n":                        0,
+		"sub f :prototype($$) {1} f(1);\n":                         1,
 		"use Test::More; &is();\n":                                 1,
 		"use Test::More; my $x = 1; &is($x);\n":                    1,
 		"use Test::More; &is(<<\"X\");\na $x\nb\nX\n":              1,

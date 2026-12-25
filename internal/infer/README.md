@@ -315,7 +315,7 @@ That count is of values, so an argument that may be other than one makes it a
 least count: `floor(@a)`, `floor(<STDIN>)`. A form is one value only where it
 certainly is (`flattens`). `&is(...)` passes its prototype by, and a bare `&is`
 passes on the caller's `@_`, or calls nothing in `\&is` and `defined &is`, so it
-is not counted (`TestAmperCallCountsOneValue`, `TestBareAmperIsNotCounted`).
+is not counted (`TestAmpersandNameArity`).
 
 ## Strict errors
 
