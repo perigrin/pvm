@@ -129,9 +129,9 @@ perl's. All tie where the second step would rule every one out
 (`TestRuleOutNoneLeftReportsAll`). A reading that takes a word in a handle slot
 otherwise than perl does is ruled out before any is walked, unless every one
 does. Of the rest, all tie where every one contradicts a declared fact, and the
-second step is not taken, so a prototype no reading fits is always reported as
-perl's error, `Too many arguments for main::f` or `Not enough arguments for
-main::f`, with the code `call_arity` (`TestPrototypeContradictsEveryReading`).
+second step is not taken, so a prototype no reading fits is reported as perl's
+error, `Too many arguments for main::f` or `Not enough arguments for main::f`,
+with the code `call_arity` (`TestPrototypeContradictsEveryReading`).
 
 ## Readings that tie
 
@@ -197,10 +197,10 @@ the rest report nothing or name the sub's package wrongly:
 - in `new Foo (1)` with a sub `new`, the package `Foo` is not found where only a
   here-document's body, the code of an `s///e`, or a module the file loads, in
   another package's code, names it; and `sort Foo::x 1, 2` is taken to name it;
-- a `($)`, `()`, `(@)` or `(%)` after an import whose hints the loader does not
-  read (`use Test::More`) is not checked, since that may have turned signatures
-  on, and `sub f ($) {1} f(1, 2)` then compiles
-  (`TestPrototypeAfterUnreadHints`);
+- a prototype in parentheses after anything unread, the hints of `use Test::More`
+  too, is not checked, since that may have turned signatures on, and
+  `sub f ($) {1} f(1, 2)` then compiles
+  (`TestParenthesizedPrototypeMayBeSignature`);
 - `sub f($$); use subs 'f'; f(1)`;
 - a `my sub`, or a sub under a `package` statement, in a node past the bound is
   not declared after it;
@@ -215,8 +215,9 @@ the rest report nothing or name the sub's package wrongly:
   `main::A::f`; and a `sub f` after `package main::;` is `::f`, where perl
   gives `main::::f`;
 - some of perl 5.42.0's arity errors are missed: a call after `f(1,2);
-  sub f($$); sub f;`, a call of a builtin overridden through `CORE::GLOBAL`,
-  and a builtin given too many arguments, `CORE::length(1,2)`.
+  sub f($$); sub f;`, a call of a builtin after an import into `CORE::GLOBAL`,
+  whose sub's prototype is not looked up, and a builtin's count where an argument
+  may be a list (below, "Refusal codes").
 
 Nesting costs little: a hundred `print bar (`, or a hundred `new Foo (`, take
 about 0.03 s, since a reading perl does not take is not walked and the rest are
@@ -232,21 +233,23 @@ once (`TestNodeInferSharedSubtreeDiagnosedOnce`).
 
 A call or an operand perl 5.42.0 refuses at compile time, and the chart accepts,
 is an `Error` diagnostic here, whose code is the code the refusal has in
-`internal/parse` (`TestRefusalCodesAsInferDiagnostics`). A reading perl refuses contradicts a
-declared fact, so another reading perl compiles is kept in its place.
+`internal/parse` (`TestRefusalCodesAsInferDiagnostics`). A reading perl refuses
+contradicts a declared fact, so another reading perl compiles is kept in its
+place.
 
 - `call_arity`: a sub's call with a count of arguments its prototype does not
   take (above), and a builtin's with one no candidate of `CORE.tpm` takes, or
   its prototype where that is all `CORE.tpm` says: `each()`, `localtime(1, 2)`,
   `select(1, 2)`. perl 5.42.0 compiles some builtins with more arguments than
   they use, `close($x, $x)`, and `not()` and `do()` with none.
-  `testdata/builtin_arity.txt` records perl's verdict on every builtin with
-  none to six (`TestBuiltinArityIsPerls`). An argument of a builtin counts as
-  one only where it certainly is one: a variable, or a form that gives one value.
-  perl takes a list as its items for some, `rename qw(a b)`, and as one for others,
-  so a call with any other argument, `rename(f())`, is not judged. Where the readings of the arguments
-  count differently, `f(new Foo (1), 2)`, only a count none of them has right is
-  an error (`TestCallArityOnlyWhenEveryReadingContradicts`).
+  `testdata/builtin_arity.txt` records perl's verdict on every builtin with none
+  to six (`TestBuiltinArityIsPerls`). An argument of a builtin counts as one
+  only where it certainly is one: a variable, or a form that gives one value.
+  perl takes a list as its items for some, `rename qw(a b)`, and as one for
+  others, so a call with any other argument, `rename(f())`, is not judged. Where
+  the readings of the arguments count differently, `f(new Foo (1), 2)`, only a
+  count none of them has right is an error
+  (`TestCallArityOnlyWhenEveryReadingContradicts`).
 - `ref_scalar_slot`: an operand that is no scalar lvalue where perl takes a
   reference to one, which is an argument in a `\$` slot of a prototype, and the
   operand of `++`, `--` and of an assignment operator whose first parameter
@@ -256,44 +259,45 @@ declared fact, so another reading perl compiles is kept in its place.
   following, which the walk misses (`TestRefScalarSlotMissed`): a list in
   parentheses, `(1)++`, `(@a) x= 3`; a command and a `<STDIN>`; the value of
   another operator, `($x++)++`, of a reference, `sref(\$x)`, or of a block,
-  `sref(do { $x })`; `__LINE__++`; a glob, `*x .= 1`; a slice of keys and values,
-  `%a[0]++`; and a constant or an imported sub, since the loader does not say
-  whether that is `:lvalue`. One error is false: perl compiles `@a ^^= 1` and dies
-  when it runs, but `CORE.tpm` declares the left of `^^=` `\$` (issue
-  01a2aaeb-0cb5).
+  `sref(do { $x })`; `__LINE__++`; a glob, `*x .= 1`; a slice of keys and
+  values, `%a[0]++`; and a constant or an imported sub, since the loader does
+  not say whether that is `:lvalue`. One error is false: perl compiles `@a ^^=
+  1` and dies when it runs, but `CORE.tpm` declares the left of `^^=` `\$`
+  (issue 01a2aaeb-0cb5).
 
 Only what is certain is an error. A call that some import overrides, `use subs
-'each'`, is that sub's call; and one after an import or a `BEGIN` block that
-may bring a name the loader did not read is held, since that may have overridden
-the builtin: nothing is reported and no reading is ruled out. The same holds
-after any import into `CORE::GLOBAL`, and where the file declares a sub by the
-builtin's name before the call: perl calls it in place of `lock`, and of no other
-builtin, which `CORE.tpm` does not say. An import `use builtin` makes is lexical
-and ends with its block (`ended`). `use Test::More`,
-whose names are read and whose hints are not, overrides nothing; only a word that is
-a keyword under a feature, as `fc` is, is held after it, and the chart says
-which those are (`load.FeatureGated`). `CORE::each()` is always the builtin (`TestBuiltinArityOverridden`).
+'each'`, is that sub's call; and one after an import or a `BEGIN` block that may
+bring a name the loader did not read is held, since that may have overridden the
+builtin: nothing is reported and no reading is ruled out. The same holds after
+any import into `CORE::GLOBAL`, and where the file declares a sub by the
+builtin's name before the call: perl calls it in place of `lock`, and of no
+other builtin, which `CORE.tpm` does not say. An import `use builtin` makes is
+lexical and ends with its block (`ended`). `use Test::More`, whose names are
+read and whose hints are not, overrides nothing; only a word that is a keyword
+under a feature, as `fc` is, is held after it, and the chart says which those
+are (`load.FeatureGated`). `CORE::each()` is always the builtin
+(`TestBuiltinArityOverridden`).
 
 What is written in parentheses after a sub's name is a prototype only where
-signatures are certainly off. After anything unread that may have turned them on,
-the hints of `use Test::More` too, it says nothing of the sub's arguments;
+signatures are certainly off. After anything unread that may have turned them
+on, the hints of `use Test::More` too, it says nothing of the sub's arguments;
 `:prototype($$)` always does (`TestParenthesizedPrototypeMayBeSignature`).
 
 `testdata/compiled_calls.txt` has a call that perl 5.42.0 compiles for each way
-to write the arguments and each count a builtin or a prototype takes, and none has
-an error (`TestNoRefusalOfCompiledCalls`).
+to write the arguments and each count a builtin or a prototype takes, and none
+has an error (`TestNoRefusalOfCompiledCalls`).
 
 `testdata/refusal_codes.txt` records what perl 5.42.0 says of 204 sources, both
 those it refuses and near ones it compiles, which raise no error
-(`TestRefusalCodesNotOnValidInput`). A call the signatures of a declaration
-file refuse is another matter: perl compiles `floor(1, 2)`, which dies when it
-runs, and its code is `arity-mismatch`.
+(`TestRefusalCodesNotOnValidInput`). A call the signatures of a declaration file
+refuse is another matter: perl compiles `floor(1, 2)`, which dies when it runs,
+and its code is `arity-mismatch`.
 
 That count is of values, so an argument that may be other than one makes it a
 least count: `floor(@a)`, `floor(<STDIN>)`. A form is one value only where it
-certainly is (`flattens`). `&is(...)` passes its prototype by, and a bare
-`&is` passes on the caller's `@_`, or calls nothing in `\&is` and `defined &is`,
-so it is not counted (`TestAmperCallCountsOneValue`, `TestBareAmperIsNotCounted`).
+certainly is (`flattens`). `&is(...)` passes its prototype by, and a bare `&is`
+passes on the caller's `@_`, or calls nothing in `\&is` and `defined &is`, so it
+is not counted (`TestAmperCallCountsOneValue`, `TestBareAmperIsNotCounted`).
 
 ## Strict errors
 
