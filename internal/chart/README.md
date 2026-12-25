@@ -274,7 +274,10 @@ the reason.
   call as a `Hint`, the feature names and the byte the call applies from, to
   the end of the block that byte is in. So every feature is known when a token
   it gates is classed, and what the loader could not read is taken as absent,
-  its gap at the `use`. A list item that is no quoted name (`use feature @f`)
+  its gap at the `use`. A `Hint` also carries the packages a module makes as
+  it loads (`Stashes`): perl drops the class name of a typed `my Foo $x`, and
+  refuses one naming no package that exists, so from the end of the `use`
+  `Map` drops such a name too. A list item that is no quoted name (`use feature @f`)
   ends the names `Map` reads, and is such a gap. With `isa` or
   `say` off, `Map` reads the word as a plain word alone, as toke.c does
   (on perl 5.42.0 `no feature "say"; say Foo(1);` deparses as
@@ -670,6 +673,31 @@ force there.
   before it acts on it.
   A module whose decided path the chart refuses is not read.
 
+  Where the file writes a typed `my`, `our` or `state`, each module's
+  `package` and `class` statements, and those of the modules it loads in
+  turn, are packages from the end of the statement that loads it (a hint with
+  pragma `stash`): on perl 5.42.0, `use N; my N::Sig $s;` compiles where
+  `N.pm`, or a module it uses, holds `package N::Sig;`. So are the packages of
+  the qualified names it writes (`$N::Sig::x`, `sub N::Sig::f`), since perl
+  makes a package as it compiles one. What its XS makes is not seen, so a
+  module that loads XS counts as not read here.
+  Where a class could come from a module not found or not read, a typed `my`
+  may name any one package from there on, with a gap. Any gap at a statement
+  or block as a whole counts (a string `eval`, a call to a sub of the file's),
+  since what is not read may load a module. So does the end of a
+  `use`, a `BEGIN` block's `require` (in an `eval` too, known missing or not),
+  a `use base` or a `use parent` of that module; of a `require` in compile-time
+  code that the loader does not follow (`use if` on an unknown condition,
+  `require M if $x`); and of any of them for a file that was read and loads
+  such a module in turn. It is an exception to
+  "Build it as if Unread brings nothing" (perigrin: "this is a development tool
+  / language server not a compiler front end"). A misspelled class name after it
+  is not caught. Before it, and in a file whose modules were all read, perl's
+  "No such class" still refuses it. Only a plain variable or a list of them
+  may follow the class: `my N::Sig %$s` is perl's "Can't declare hash
+  dereference". A module known by its `.tpm` alone counts
+  as not read here, since a `.tpm` does not say which packages loading it makes.
+
 The loader decides each branch point (below, "Branch points") as perl's
 compile order reaches it (perigrin: "Incremental loader", then "Re-parse is
 fine (Recommended)"). The file is lexed as it is asked (`forest.Decide`),
@@ -825,6 +853,21 @@ does, inside `subs.pm`'s own scope whatever the caller's features: on 5.42.0,
 loader gap at the `use`, declaring nothing, and `no subs` declares nothing,
 since `subs` has no `unimport`.
 
+`use autouse 'MODULE' => LIST` is read natively too (perigrin: "Yes, model
+it (Recommended)"), as `autouse.pm` 1.11 on perl 5.42.0 runs it. Where
+`MODULE` is not loaded yet it is not loaded now, nor looked for: each name
+is a sub in the package in force from the end of the `use`, with the
+prototype its item ends in (`carp($)`), or none, and a name qualified by
+`MODULE` is a sub there. Where it is loaded, `MODULE->import` is called with
+the names less their prototypes, so each has the one `MODULE` gives it. A
+name qualified by another package where `MODULE` is not loaded, no
+`MODULE`, and a loaded `MODULE` with an `import` of its own are `autouse`'s
+errors, which refuse the file as a module not located does. A list the
+loader cannot compute is a gap. Where something unread may have loaded
+`MODULE`, or a module known only by its `.tpm`, which does not say what it
+loads, each name is a sub either way: it is declared where its item and
+`MODULE` give it one prototype, and is a gap at that name otherwise.
+
 A module's source is searched for on the invocation's `@INC` in perl's order
 and nowhere else (perigrin, 2026-12-14: "It should follow Perl"): `use lib`
 and `BEGIN { unshift @INC, ... }` earlier in compile order, the most recent
@@ -847,8 +890,8 @@ facts then read from the package of that name in the same file as perl has
 compiled it by then; when its `.pm` is found on `@INC`; or when a `.tpm`
 declares it. The file's own forest is not narrowed as a module's is, so a hint
 call that package's `import` makes in only some of its readings is a hint gap
-at the `use` too. `strict`, `warnings`, `feature`, `lib`
-and `subs`, which the loader reads natively, are located with no `.pm` found
+at the `use` too. `strict`, `warnings`, `feature`, `lib`,
+`subs` and `autouse`, which the loader reads natively, are located with no `.pm` found
 while the whole `@INC` is not known; where it is known, each must be found on
 it as any module must: on 5.42.0, `BEGIN { @INC = () } use subs qw(foo);` is
 `Can't locate subs.pm in @INC (you may need to install the subs module) (@INC
@@ -942,6 +985,41 @@ each statement is one of three things.
     `*name = \&other` or `*name = *other`, which defines the sub from the end
     of the `BEGIN` block, in the package in force or the one its name
     qualifies; `*name = \$var` defines none.
+  - An `if` or `unless` statement each path of which assigns the same names'
+    globs a sub: the name is defined, with the
+    prototype the paths share. Where they differ, or one is not read, nothing
+    is declared and the block is a gap: a sub whose prototype is not known may
+    not be why a file is refused, and on 5.42.0 `BEGIN { if ($x) { *t = sub
+    ($) {1} } else { *t = sub () {2} } } t / 2;` compiles where `$x` is false.
+    An arm holds those assignments (`*name = sub {...}` or
+    `*name = \&other`) and nothing else but a `use` or `no` and a `my` that
+    calls nothing.
+    An arm that does not assign it, or a missing `else`, is read only where its
+    condition says a sub of that name is there already, by `defined &name` or
+    `$PKG::{name} && *{$PKG::{name}}{CODE}`: that path's prototype is the one
+    the loader holds. Where it holds none the sub is taken as absent and the
+    path as not taken, unless something the file loaded or ran is unread and
+    may have defined it: then its prototype is not known.
+    `*name = sub {...} unless defined &name` is read
+    the same way. On 5.42.0, `BEGIN { if ($x) { *t = sub (&) {1} } else { *t =
+    sub (&) {2} } } t {3};` compiles whatever `$x` holds, and with no `else`
+    only where `$x` is true. Any other `if` that assigns a glob is a gap, and
+    declares nothing: one with a `die`, a `return` or an `if` in an arm, say.
+  - `eval {...};`, up to its first `require`: the globs it assigns a sub
+    before it, which cannot fail, and the `require`, which does nothing where
+    the whole known `@INC` lacks the file (no error of the file's here). A
+    module that may die as it loads (it, or one it loads, holds a `die` or an
+    `exit` outside its subs, or asks for a newer perl) is a gap instead. What
+    follows the `require`, or any other statement, may not run, so it is a gap
+    if it may define anything. An `eval` that opens with neither is a gap in
+    the same way. An `eval` whose value is used is still
+    an unknown write, but for one: `if (eval {...; require M; ...}) {...}`,
+    where only a `local` or an entry taken off a localized `@INC` stands
+    before the `require`, changes nothing where the whole known `@INC` lacks
+    `M`.
+  - Neither shape is read, and so is a gap, after a statement of the block that
+    may leave it (a `return`, `last`, `next`, `redo` or `goto`), or after a
+    `package` or `class` statement in a `BEGIN` block.
   - `$INC{'M.pm'} = ...`, which locates `M` in the file.
   - Each `@INC` edit, changing the loader's `@INC` as it changes perl's:
     `use lib` and `unshift @INC, ...` at the front, `push @INC, ...` at the
@@ -1010,7 +1088,9 @@ each statement is one of three things.
 **The loader gap.** What the loader fails to detect that perl would is taken
 as absent (perigrin: "Build it as if Unread brings nothing"): names already
 recorded keep their facts, the hints in force stay, `@INC` and `%INC` keep
-their entries, and the `use` gets a diagnostic naming the gap. Never "cannot be
+their entries, and the `use` gets a diagnostic naming the gap. One exception:
+after anything not read, a typed `my` may name any
+package (above, at the hint with pragma `stash`). Never "cannot be
 known", and never both readings kept. Where the diagnostic sits:
 
 - **One per unknown write in the file**, an `Unread` with module `BEGIN` at
@@ -1046,9 +1126,9 @@ strict` would load `strict.pm`, whose subs perl does not define at
 start-up); so `utf8::encode $x` is a call, and `utf8::nosuch` and
 `strict::bits` no subs. A pragma the loader models rather than reads (a
 quiet pragma such as `strict`, `warnings` or `overload`, and `constant`,
-`experimental`, `subs` and `if`) is in perl's own `@INC`, which the loader may not
-search, so its first `use` records the subs perl 5.42.0 defines when it
-loads it, its own and those of the modules it loads (`pragmaSubs`, measured
+`experimental`, `subs`, `autouse` and `if`) is in perl's own `@INC`, which the loader may not
+search, so its first `use`, or `require` in compile-time code, records the
+subs perl 5.42.0 defines when it loads it, its own and those of the modules it loads (`pragmaSubs`, measured
 the same way): on 5.42.0, `use overload; BEGIN { overload::constant qr =>
 sub {...} }` and `use constant X => 1; warnings::warnif "a", "b";` compile. A package a `.tpm` declares is open, and so is every
 package once a module is loaded from its `.tpm`: `Result.Opened` is the end

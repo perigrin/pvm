@@ -263,7 +263,11 @@ func (f *file) mayDie() bool {
 			return true
 		case "require", "use":
 			if k+1 < len(f.toks) {
-				if major, minor, ok := perlVersion(f.toks[k+1].text); ok && (major > 5 || major == 5 && minor > 42) {
+				version := f.toks[k+1].text
+				if !strings.Contains(version, ".") {
+					version += ".0" // `use 7;`
+				}
+				if major, minor, ok := perlVersion(version); ok && (major > 5 || major == 5 && minor > 42) {
 					return true
 				}
 			}

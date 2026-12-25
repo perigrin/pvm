@@ -655,6 +655,112 @@ func TestLoaderClassDefinesMethodsAndAccessors(t *testing.T) {
 	}
 }
 
+// TestLoaderAutouse: `use autouse MODULE => LIST` declares each name from the end of the use, with the prototype its item
+// ends in, MODULE neither loaded nor looked for; a list autouse.pm refuses is the file's error, with perl 5.42.0's reason,
+// and one the loader cannot compute a gap.
+func TestLoaderAutouse(t *testing.T) {
+	for _, tc := range []struct{ src, pkg, name, proto string }{
+		{"use autouse Nope => 'f($)';", "main", "f", "($)"},
+		{"use autouse 'Nope', qw(e f(&@));", "main", "f", "(&@)"},
+		{"use autouse Nope => 'f()';", "main", "f", "()"},
+		{"use autouse Nope => 'f';", "main", "f", ""},
+		{"package Foo; use autouse Nope => 'f($)';", "Foo", "f", "($)"},
+		{"use autouse 'N::M' => 'N::M::f($)';", "main", "N::M::f", "($)"},
+		{"use autouse 'N::M' => q<N'M'f($)>;", "main", "N::M::f", "($)"},
+	} {
+		res := Load([]byte(tc.src + "\n"))
+		if d := only(t, res, tc.name); d.Prototype != tc.proto || !d.PrototypeKnown || d.Package != tc.pkg || d.Pos != len(tc.src) || len(res.Unread) != 0 {
+			t.Errorf("%s: %+v, unread %+v; want %s in %s", tc.src, d, res.Unread, tc.proto, tc.pkg)
+		}
+	}
+	for src, want := range map[string]string{
+		"use autouse;":                    "usage: use autouse MODULE [,SUBS...]",
+		"use autouse Nope => 'Other::f';": "autouse into different package attempted",
+		"use autouse Nope => '';":         "Modification of a read-only value attempted",
+		"use autouse Nope => 'f($)($)';":  "syntax error in autouse's prototype ($)($)",
+	} {
+		if res := Load([]byte(src + "\n")); res.Error == nil || res.Error.Message != want {
+			t.Errorf("%s: error %+v, want %q", src, res.Error, want)
+		}
+	}
+	for _, src := range []string{"use autouse ();", "use autouse 'Nope';", "no autouse Nope => 'f';"} {
+		if res := Load([]byte(src + "\n")); len(res.Decls) != 0 || res.Error != nil {
+			t.Errorf("%s: decls %+v, error %+v; want neither", src, res.Decls, res.Error)
+		}
+	}
+	for _, src := range []string{"use autouse Nope => @x;", `use autouse Nope => "f($)";`} {
+		if res := Load([]byte(src + "\n")); len(res.Decls) != 0 || len(unread(res, "autouse")) == 0 {
+			t.Errorf("%s: decls %+v, unread %+v; want a gap", src, res.Decls, res.Unread)
+		}
+	}
+}
+
+// TestLoaderAutouseLoaded: a module known loaded is imported from where its import is Exporter's, and refused where it
+// has its own; one known not loaded gives the item's prototype, whatever the file declares in its package or requires at
+// run time; one that something unread may have loaded gives a sub where both ways give one prototype, and otherwise a gap; and one whose import the loader
+// cannot tell is a gap. perl 5.42.0 agrees on each row with a prototype or an error; U3's inherited import and U4's
+// glob, gaps here, it refuses.
+func TestLoaderAutouseLoaded(t *testing.T) {
+	const export, f = "our @EXPORT_OK = qw(f);\n", "sub f ($) {1}\n1;\n"
+	unique := func(m string) string { return "autoused module " + m + " has unique import() method" }
+	dir := modules(t, map[string]string{
+		"E1.pm": "package E1;\nuse Exporter 'import';\n" + export + f,
+		"E2.pm": "package E2;\nrequire Exporter;\nour @ISA = ('Exporter');\n" + export + f,
+		"E3.pm": "package E3;\nrequire Exporter;\n*import = \\&Exporter::import;\n" + export + f,
+		"R1.pm": "package R1;\nrequire E1;\n1;\n",
+		"U1.pm": "package U1;\nsub import { }\n" + f,
+		"U2.pm": "package U2;\nuse Exporter ();\nsub import { goto &Exporter::import }\n" + export + f,
+		"U3.pm": "package U3;\nrequire U1;\nour @ISA = ('U1');\n" + f,
+		"U4.pm": "package U4;\nBEGIN { *import = sub {1} }\n" + f,
+		"X.pm":  "package X;\neval 'use E1';\n1;\n",
+		"A1.pm": "package A1;\nuse autouse E1 => 'f(;$$)';\n1;\n",
+	})
+	for _, tc := range []struct{ src, proto, err string }{
+		{"use E1 (); use autouse E1 => 'f(;$$)';", "($)", ""},
+		{"use E2 (); use autouse E2 => 'f(;$$)';", "($)", ""},
+		{"use R1; use autouse E1 => 'f(;$$)';", "($)", ""},
+		{"BEGIN { require E1 } use autouse E1 => 'f(;$$)';", "($)", ""},
+		{"BEGIN { require 'E1.pm' } use autouse E1 => 'f(;$$)';", "($)", ""},
+		{"require E1; use autouse E1 => 'f(;$$)';", "(;$$)", ""},
+		{"package M { sub f ($) {1} } use autouse M => 'f(;$$)';", "(;$$)", ""},
+		{"use autouse E1 => 'f(;$$)'; use E1 ();", "(;$$)", ""},
+		{"use U1 (); use autouse U1 => 'f';", "", unique("U1")},
+		{"use U2 (); use autouse U2 => 'f';", "", unique("U2")},
+		{"use U3 (); use autouse U3 => 'f';", "", ""},
+		{"use U4 (); use autouse U4 => 'f';", "", ""},
+		{"use X; use autouse E1 => 'f(;$$)';", "?", ""},
+		{"use X; use autouse E1 => 'f($)';", "($)", ""},
+		{"use X; use A1;", "", ""},
+		{"BEGIN { require './E1.pm' } use autouse E1 => 'f(;$$)';", "?", ""},
+		{"use X; use autouse 'E1';", "", ""},
+		{"use Data::Dumper; use autouse 'Carp' => 'f(;$$)';", "?", ""}, // known by its .tpm: perl's Data::Dumper loads Carp
+	} {
+		res := LoadINC([]byte(tc.src+"\n"), INC{Include: []string{dir}, Cwd: dir})
+		ds := decls(res, "f")
+		switch {
+		case tc.err != "":
+			if res.Error == nil || res.Error.Message != tc.err {
+				t.Errorf("%s: error %+v, want %q", tc.src, res.Error, tc.err)
+			}
+		case res.Error != nil:
+			t.Errorf("%s: error %+v", tc.src, res.Error)
+		case tc.proto == "?":
+			if len(ds) != 0 || !slices.ContainsFunc(res.Unread, func(u Unread) bool { return u.Name == "f" }) {
+				t.Errorf("%s: f %+v, unread %+v; want f not declared, a gap", tc.src, ds, res.Unread)
+			}
+		case tc.proto != "":
+			if len(ds) != 1 || !ds[0].PrototypeKnown || ds[0].Prototype != tc.proto {
+				t.Errorf("%s: f %+v, want %s", tc.src, ds, tc.proto)
+			}
+		case slices.ContainsFunc(ds, func(d Decl) bool { return d.PrototypeKnown }) || len(res.Unread) == 0:
+			t.Errorf("%s: f %+v, unread %+v; want a gap", tc.src, ds, res.Unread)
+		}
+		if ds := definedAs(res, "A1::f"); strings.Contains(tc.src, "A1") && len(ds) != 0 {
+			t.Errorf("%s: A1::f %+v, want it not defined", tc.src, ds)
+		}
+	}
+}
+
 // TestLoaderUseSubs: `use subs LIST` declares each name a sub with no prototype in the package in force, from the end
 // of the use, as perl 5.42.0's subs.pm 1.04 assigns `*{"${callpack}::$sym"} = \&{"${callpack}::$sym"}`: `perl
 // -MO=Deparse -e 'use subs qw(foo); foo 1, 2;'` prints `foo(1, 2);`. A name a sub declared before it keeps its

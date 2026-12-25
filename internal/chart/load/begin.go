@@ -805,15 +805,15 @@ func (sr *stmtReader) choices(m int32, begin bool) (e *effect, why string) {
 			if r.text(k+1) != "(" {
 				return nil, ""
 			}
-			if why == "" {
+			switch name := r.held(k+2, shut, sr.pkgAt(k)); {
+			case name != "" && word == "unless":
+				passed = append(passed, name)
+			case name != "":
+				p.holds = append(p.holds, name)
+			case why == "":
 				if why = r.unreadDefinition(k+2, shut, begin); why == "" {
 					why = r.quiet(k+2, shut)
 				}
-			}
-			if name := r.held(k+2, shut, sr.pkgAt(k)); name != "" && word == "unless" {
-				passed = append(passed, name)
-			} else if name != "" {
-				p.holds = append(p.holds, name)
 			}
 			p.open = shut + 1
 		}
@@ -834,6 +834,9 @@ func (sr *stmtReader) choices(m int32, begin bool) (e *effect, why string) {
 		a, b := int(fo.Nodes[n].From), int(fo.Nodes[n].To)
 		for paths[i].open != 0 && a > paths[i].shut && at == paths[i].shut {
 			i, at = i+1, paths[i+1].open+1
+		}
+		if a <= paths[i].open {
+			continue // the block of a dereference in the arm's condition, `*{$Foo::{t}}{CODE}`
 		}
 		if a != at || !sure[span(fo, n)] {
 			return nil, ""
