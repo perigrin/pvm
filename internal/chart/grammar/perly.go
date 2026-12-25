@@ -805,12 +805,12 @@ var (
 	keywordsButX = slices.DeleteFunc(slices.Clone(lexer.Keywords()), func(s string) bool { return s == "x" })
 
 	// stateStarts are the tokens after which toke.c has PL_expect at XSTATE: a file's start, a `;`, a block's
-	// `{`, a block's `}` and a label's colon (the neighbour flags that colon, since a bare one may be an
+	// `{`, a block's `}`, a format's picture and a label's colon (the neighbour flags that colon, since a bare one may be an
 	// attribute list's: `my $y : for our ($x);` is legal).
 	// shortcut: a do, eval or anonymous-sub block's `}` reads as a statement start because the lexer does not mark
 	// what a `}` closes (01a1a422-9176-7153-8625-6535b483a4b4); upgrade when it does.
 	stateStarts = []Neighbour{Boundary, {Kind: lexer.Semicolon}, blockOpen, {Kind: lexer.CloseBracket, Text: "}", OpensBlock: true},
-		{Kind: lexer.Operator, Text: ":", Label: true}}
+		{Kind: lexer.Operator, Text: ":", Label: true}, {Kind: lexer.FormatBody}}
 
 	// subscriptBrace and notHashBrace mirror ClassOf's brace decision, and the three change together: after a
 	// variable, a closing bracket or `->` a `{` the lexer did not open as a block is a subscript's, and after a

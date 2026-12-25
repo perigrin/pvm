@@ -175,25 +175,24 @@ A node's number stays its own: one that was let go panics if it is used.
 
 Known limits, timed on the whole of `forest.Parse` unless said otherwise:
 
-- 80 subs of `return $r * pi / 180`, `pi` not declared, take 0.25 s and 46 MB,
-  and 320 take 3.4 s and 61 MB, a third of the time or less in the lexer;
-- the size of the file counts as much as the number of subs: a 100 KB file
-  of 14-line subs, each dividing once by an imported constant, takes 15 s
-  in the fix-up, and one of 8-line subs 33 s, both in about 100 MB of heap;
-- straight-line code, where a new path soon meets an old one, is lexed again
-  too, since the old one was let go, so the tokens lexed are a square of the
-  decisions there as well: 400 lines of
-  `is($x * WIDTH / 2, 10, 'half the width');` take 2.5 s in the fix-up, where
-  keeping every path took 1.8 s;
+- a word used again starts as it was last decided (`forest/`,
+  below), so what costs is the number of different words to decide, and of
+  uses that go against the last. 320 lines of `$r = $r * c1 / 180`, each
+  with a constant of its own name, take 1.8 s; with one name for all, as in
+  320 subs of `return $r * pi / 180`, 0.2 s. A word whose reading changes at
+  every use, as between two packages, costs a path a use again;
+- the size of the file still counts: a 100 KB file of 14-line subs, each
+  dividing once by the same imported constant, takes 1.3 s, and one of 8-line
+  subs 2.3 s, on two paths each;
 - where a word's readings lex alike up to the `}` that closes its block, as
   in `node { name => 'n', child => ` or `new Foo { child => ` nested, telling
   that takes both readings to that `}` from every level, so one walk is a
   square of the depth. `new Foo` changes no path; the hash config changes one
-  a level, which makes a cube: 6 ms at 10 levels, 0.2 s at 40, and 1.2 s and
-  130 MB at 80, most of it in the lexer. The memory is one walk's, a square
-  of the depth: 408 MB of heap at 160. It is not only hash configs:
-  `foo { a => ` nested, `foo` imported with the prototype `&@`, is a cube
-  too, 1.0 s in the fix-up at 80;
+  for each different word, so with one word for all levels it takes 0.03 s at
+  40 levels, 0.14 s at 80 and 0.7 s at 160, and with a word of its own for
+  each level it is a cube, 1.4 s at 80. The memory is one walk's, a square of
+  the depth: about 600 MB resident at 160. It is not only hash configs:
+  `foo { a => ` nested, `foo` imported with the prototype `&@`, does the same;
 - `foo <<A, foo <<A, ...` chained on one line takes 0.4 s at 40 heredocs and
   3.1 s at 80, nearly all of it in the recognizer, not the lexer.
 
@@ -561,7 +560,26 @@ The shared packed forest and everything after recognition.
   (`TestFixupDenseFileCost` times a dense one). A point's decision reads only
   what is in force at its byte, so a declaration later in the file, or in
   another package, decides nothing there, and a `my sub` stops at its
-  block's `}`. `Decide` is the same loop for a caller that gives the scope
+  block's `}`.
+  A word not decided yet starts with the reading it was last decided to
+  have, the word and the byte after it alike (`useAt`): the two things its
+  rule asks for that need no parse. Its package is left out, since a sub
+  imported into two mostly reads alike in both. That is only where the path
+  starts. Each use is decided in its turn by the same rule, and one decided
+  otherwise takes the path again as above, so a word used over and over
+  costs one parse, not one a use (`TestRepeatedWordTakesOnePath`), and one
+  whose reading changes part-way reads as it did
+  (`TestRepeatedWordStillChecked`). A start that proves wrong where the
+  word's own step was right loses a parse, and one that proves right saves
+  one; a word that has lost two more than it saved starts with its own step
+  for the rest of the file, so guessing costs at most two parses for each
+  word.
+  Whatever is guessed, the path, its points and the decisions belong
+  together, and all three, the forest and what the loader reads are what a
+  run with no guess gives (`TestGuessChangesNothing`, over generated
+  programs). That holds because a point is decided by the text before it
+  alone, so nothing the loader answers there may turn on the path after it.
+  `Decide` is the same loop for a caller that gives the scope
   point by point and parses the decided path itself: the loader, which
   answers each point in compile order (`load/`).
   The decision is resolve's own lookup (`resolver.lookup`) and the features
@@ -1216,7 +1234,8 @@ refused, `<snippet> <table|grammar> <byte>`.
   Each `sub` is both the signature and the traditional terminal of its pair,
   and resolve keeps one by the signatures feature in force.
 - **Formats.** A format's body is one `FormatBody` token, which the fitted
-  rule takes as a whole.
+  rule takes as a whole. A statement starts after it, so a `BEGIN` there is
+  the phaser alone (`stateStarts`).
 - **Quote-likes and heredocs.** A quote-like and its interior are one token
   where toke.c sublexes it, so the fitted rules take it as `THING`, `FUNC`,
   `PMFUNC` or `QWLIST`, as toke.c's `S_sublex_start` gives it. A constant

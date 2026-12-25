@@ -69,7 +69,7 @@ func pathTokens(s *lex.Stream) [][3]int {
 // TestLoaderDecidedPathEqualsParse: on every branched corpus file, the path the loader decided point by point in
 // compile order is the fix-up's under the loader's final scope given at every point, with the same decisions (that
 // forest.Parse reads the same path is TestLoaderDecidedPathEqualsDefaultParse's). A file
-// the loader stops at a compile error, or a UTF-16 one, is counted apart. No decision the loader takes there is made
+// the loader stops at a compile error, or a UTF-16 one, is counted apart. No decision the fix-up takes there is made
 // on a path with no derivation.
 func TestLoaderDecidedPathEqualsParse(t *testing.T) {
 	tab, err := recognize.Embedded()
@@ -92,7 +92,11 @@ func TestLoaderDecidedPathEqualsParse(t *testing.T) {
 			}
 			files++
 			scope := res.Scope()
-			want, ds := forest.Decide(tab, src, false, func(int, lex.Path, *forest.Forest) forest.Scope { return scope })
+			held := map[int]bool{} // by byte, whether the path had a derivation when the point was decided
+			want, ds := forest.Decide(tab, src, false, func(at int, _ lex.Path, f *forest.Forest) forest.Scope {
+				held[at] = f != nil
+				return scope
+			})
 			got := pathTokens(res.File.Stream)
 			if !slices.Equal(got, pathTokens(want.Stream)) {
 				t.Errorf("%s: the loader's decided path differs from the fix-up's under its scope", name)
@@ -102,7 +106,7 @@ func TestLoaderDecidedPathEqualsParse(t *testing.T) {
 			}
 			for _, d := range res.decisions {
 				decided++
-				if !d.Forest {
+				if !held[d.Byte] {
 					noForest++
 					t.Errorf("%s: byte %d decided without a forest", name, d.Byte)
 				}
