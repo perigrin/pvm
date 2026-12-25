@@ -379,6 +379,9 @@ func (s *session) use(sc *fileScope, u use) {
 	unread := func(name, reason string) {
 		sc.unread = append(sc.unread, Unread{Module: u.module, Name: name, Pos: u.end, Package: u.pkg, Reason: reason})
 	}
+	unreadHints := func(reason string) {
+		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: reason, hints: true})
+	}
 	if natives[u.module] && u.importer == nil && !u.top {
 		// perl requires a native pragma as any module, and checks its version, before its import runs
 		e := s.locate(u)
@@ -467,7 +470,7 @@ func (s *session) use(sc *fileScope, u use) {
 	if u.module == "feature" && u.method == "" && !isEmptyList(u.list, u.listGiven) {
 		// Map reads the quoted names itself (lex's featuresAfter)
 		if _, ok := literalNames(u.list); !ok && u.listGiven {
-			unread("", "feature's list is computed")
+			unreadHints("feature's list is computed")
 		}
 	}
 	e := s.locate(u)
@@ -508,11 +511,11 @@ func (s *session) use(sc *fileScope, u use) {
 		_, own := facts.Subs[u.module+"::unimport"]
 		switch {
 		case declared && facts.Declared && !facts.hintless && !quiet:
-			unread("", u.module+"'s .tpm declares an unimport, whose hints the loader does not read")
+			unreadHints(u.module + "'s .tpm declares an unimport, whose hints the loader does not read")
 			return
 		case !own && facts.Dynamic && !facts.Declared && !quiet:
 			// perl calls an unimport reached through @ISA, or one a computed glob defines (amendment §3.2)
-			unread("", u.module+" may inherit an unimport through @ISA or define one by a computed glob, whose hints the loader does not read")
+			unreadHints(u.module + " may inherit an unimport through @ISA or define one by a computed glob, whose hints the loader does not read")
 			return
 		}
 		if !isEmptyList(u.list, u.listGiven) {
@@ -530,7 +533,7 @@ func (s *session) use(sc *fileScope, u use) {
 		if facts.hintless {
 			src, got := s.source(u.module)
 			if got.why != "" {
-				unread("", "its .tpm declares an import with no :hint, and what its source's unimport sets is not read: "+got.why)
+				unreadHints("its .tpm declares an import with no :hint, and what its source's unimport sets is not read: " + got.why)
 				return
 			}
 			src.applyTags(sc, u, got.untags, names, literal)

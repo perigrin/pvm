@@ -810,7 +810,12 @@ And one file is looked at, not what its subs call in a third.
 
 A `warnings` tag carries the categories as the call names them, which
 are what perl keeps in `${^WARNING_BITS}`. A call in only some readings of the
-module's forest is a gap at the `use` and brings no hint. `use M ()` calls no
+module's forest is a gap at the `use` and brings no hint. `Foo::Bar->import`
+is the class's where the file loads `Foo::Bar` with a `use` and no sub of that
+name is known before the call, and `Foo::Bar::->import` always (both measured on
+5.42.0, where a sub declared after the call changes nothing). Where a load or
+`BEGIN` block before it is left unread and may declare names, the class is read
+and a gap says so. `use M ()` calls no
 `import` and a run-time `require` brings no hints. A `BEGIN { X->import }` in a file applies X's tags
 to that file's own scope from the block's end, as a `BEGIN` block's
 `feature->import` does; a module's `BEGIN` blocks set hints in its own scope

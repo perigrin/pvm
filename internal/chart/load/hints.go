@@ -251,7 +251,7 @@ func (s *session) apply(sc *fileScope, u use, hs []Hint, gaps []string) {
 		sc.hints = append(sc.hints, h)
 	}
 	for _, why := range gaps {
-		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why})
+		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why, hints: true})
 	}
 }
 
@@ -886,7 +886,11 @@ func (tg *tagger) expression(from, to int, maybe bool, ctx context, line string)
 		}
 		e, why, _ := tg.st.sr.expression(from, to, true, line)
 		for _, topic := range topics {
-			tg.call(ctx, line, maybe || tg.isSub(head), e, why, topic)
+			tg.call(ctx, line, maybe || tg.isSub(head, from), e, why, topic)
+		}
+		// an unqualified class, feature, is left alone: a sub would have to be the module's own
+		if before := tg.unreadBefore(from); before != "" && strings.Contains(head, "::") && !strings.HasSuffix(head, "::") && tg.settled(from, to) > from {
+			tg.gap(ctx, "line "+line+" reads "+head+" as the class, and what is not read before it may declare a sub of that name: "+before)
 		}
 		tg.scan(from+3, to, ctx, line)
 	case head == "$_" && r.text(from+1) == "->" && importMethods[r.text(from+2)] != "" && body == from+3 && (guarded == "for" || guarded == "foreach") && tg.words(body+1, to) != nil:
@@ -1457,22 +1461,38 @@ func assigns(op string) bool {
 	return op == "++" || op == "--" || strings.HasSuffix(op, "=")
 }
 
-// settled is the token after a statement's `CLASS` in `CLASS->method`, where the file loads CLASS by a use and no sub of
-// that name is known: perl then reads the name as the class. It is from for any other statement.
+// settled is the token after a statement's `CLASS` in `CLASS->method`, where the name is the class's: `CLASS::`, or one
+// the file loads by a use and that no sub before it is known to have. On 5.42.0 `Foo::Bar->import` calls a sub Foo::Bar
+// declared before it, and is Foo::Bar's import where the sub comes after. It is from for any other statement.
 func (tg *tagger) settled(from, to int) int {
 	r := tg.st.sr.r
 	class := r.text(from)
-	if from+2 < to && r.tokIs(from, lexer.Word) && r.text(from+1) == "->" && !tg.isSub(class) &&
-		slices.ContainsFunc(tg.st.f.uses, func(u use) bool { return u.module == class }) {
+	if from+2 < to && r.tokIs(from, lexer.Word) && r.text(from+1) == "->" && (strings.HasSuffix(class, "::") ||
+		!tg.isSub(class, from) && slices.ContainsFunc(tg.st.f.uses, func(u use) bool { return u.module == class })) {
 		return from + 1
 	}
 	return from
 }
 
-// isSub is whether a sub of name is known, the file's own or one it loads: `name->method` then calls it.
-func (tg *tagger) isSub(name string) bool {
-	named := func(d Decl) bool { return d.Name == name }
-	return tg.st.lastSub(qualified(tg.module, name)) >= 0 || slices.ContainsFunc(tg.st.sc.defined, named) || slices.ContainsFunc(tg.st.sc.decls, named)
+// isSub is whether a sub of name is declared before token k, by the file or what it loads: `name->method` then calls it.
+func (tg *tagger) isSub(name string, k int) bool {
+	at := tg.st.sr.r.tok(k).Start
+	name = qualified(tg.module, name)
+	named := func(d Decl) bool { return d.Pos <= at && qualified(d.Package, d.Name) == name }
+	return slices.ContainsFunc(tg.st.subs, func(s fileSub) bool { return s.at < at && s.name == name }) ||
+		slices.ContainsFunc(tg.st.sc.defined, named) || slices.ContainsFunc(tg.st.sc.decls, named)
+}
+
+// unreadBefore is why what the file loads or runs before token k may declare names the loader has not read, "" where it
+// is read whole. Hints alone unread declare none.
+func (tg *tagger) unreadBefore(k int) string {
+	at := tg.st.sr.r.tok(k).Start
+	for _, u := range tg.st.sc.unread {
+		if u.Pos <= at && u.Name == "" && !u.hints {
+			return u.Module + ": " + u.Reason
+		}
+	}
+	return ""
 }
 
 // ambiguous is whether the subtree under node n reads more than one way, from token from on.
