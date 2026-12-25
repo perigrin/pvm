@@ -217,8 +217,7 @@ func (w *nodeWalk[N]) infix(n N, op, shapes string, l, r N) types.Type {
 	if logical {
 		positive := !w.core.testsDefined(op)
 		w.alternatives(1, false, func(int) bool {
-			w.narrowBy(l, positive)
-			w.walk(r)
+			w.under(l, positive, func() { w.walk(r) })
 			return false
 		})
 	} else {
@@ -281,8 +280,7 @@ func (w *nodeWalk[N]) ternary(n N, r int) types.Type {
 	w.walk(cond)
 	w.alternatives(2, true, func(i int) bool {
 		if i == 0 {
-			w.narrowBy(cond, true)
-			w.walk(then)
+			w.under(cond, true, func() { w.walk(then) })
 		} else {
 			w.walk(els)
 		}
@@ -527,52 +525,4 @@ func (w *nodeWalk[N]) isCountOf(n N) bool {
 	}
 	items, ok := w.parenthesized(u.Child(0, 0))
 	return ok && len(items) == 0
-}
-
-// narrowBy narrows, where cond holds (or fails, where holds is false), the variable cond tests, as the walk over
-// lower's kinds' guards do: `$x` is true, `defined $x` and `ref $x` test $x, and `!C` and `not C` are C negated.
-// types.NarrowByGuard and types.NegateGuard say what each proves.
-func (w *nodeWalk[N]) narrowBy(cond N, holds bool) {
-	u, rule := w.unwrap(cond)
-	switch rule {
-	case "termunop ::= PERLY_EXCLAMATION_MARK term", "term ::= NOTOP listexpr":
-		w.narrowBy(u.Child(0, 1), !holds)
-		return
-	case "term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE":
-		w.narrowBy(u.Child(0, 1), holds)
-		return
-	}
-	v, guard := cond, types.GuardPattern{Kind: types.GuardTruthy}
-	if nodeRules[rule] == rBuiltin {
-		var args []N
-		for i := 1; i < u.Children(0); i++ {
-			if c := u.Child(0, i); c.Readings() > 0 {
-				args = append(args, w.items(c)...)
-			}
-		}
-		switch strings.TrimPrefix(w.text(u.Child(0, 0)), "CORE::") {
-		case "defined":
-			guard.Kind = types.GuardDefined
-		case "ref":
-			guard.Kind = types.GuardRef
-		default:
-			return
-		}
-		if len(args) != 1 {
-			return
-		}
-		v = args[0]
-	}
-	sigil, name, ok := w.variable(v)
-	if !ok || sigil != "$" {
-		return
-	}
-	t := w.lookupVar(sigil, name)
-	narrow := types.NarrowByGuard
-	if !holds {
-		narrow = types.NegateGuard
-	}
-	if narrowed, ok := narrow(t, guard); ok {
-		w.st.UpdateType(sigil+name, narrowed)
-	}
 }

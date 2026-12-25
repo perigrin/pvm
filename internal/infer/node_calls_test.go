@@ -421,7 +421,7 @@ func TestNodeInferPortSubLocals(t *testing.T) {
 func TestNodeInferPortForwardDecl(t *testing.T) {
 	res, _ := analyzeNode(t, "sub forward;\nsub answer { 42 }\n")
 	for _, s := range res.Symbols.AllSymbols() {
-		if s.Name == "main::forward" {
+		if s.Name == "forward" || s.Name == "main::forward" {
 			t.Errorf("sub forward; put %+v", s)
 		}
 	}

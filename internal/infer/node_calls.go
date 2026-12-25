@@ -272,9 +272,10 @@ func (w *nodeWalk[N]) statements(body N) []N {
 	var out []N
 	for ok && n.Readings() == 1 && ruleText(n.Rule(0)) == "stmtseq ::= stmtseq fullstmt" {
 		x, _ := w.expression(n.Child(0, 1))
-		out = append([]N{x}, out...)
+		out = append(out, x)
 		n = n.Child(0, 0)
 	}
+	slices.Reverse(out)
 	return out
 }
 
@@ -334,7 +335,7 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 			rvalue: !h.lvalue && !slices.ContainsFunc(w.subs[q], func(d declared) bool { return !d.rvalue })})
 		if hasBody {
 			own := sym
-			own.Name, own.our, key = q, "", q
+			own.Name, own.our, key = subSymbol(q), "", q
 			w.st.put(scopedName{w.st.root, q}, own)
 		}
 	}
@@ -461,6 +462,9 @@ func (w *nodeWalk[N]) declareSigVar(n N, r int) {
 // block, and `package NAME BLOCK` within its block only.
 func (w *nodeWalk[N]) packageStmt(n N, r int) {
 	name := w.text(n.Child(r, 1))
+	sp := n.Span()
+	w.st.put(scopedName{w.st.current, packageKey + name}, Symbol{Name: name, Type: types.Unknown, Kind: SymPackage,
+		StartByte: uint32(sp.Start), EndByte: uint32(sp.End), decl: n.ID()})
 	block := false
 	for i := range n.Children(r) {
 		block = block || n.Child(r, i).Symbol() == "stmtseq"
@@ -479,14 +483,9 @@ func (w *nodeWalk[N]) packageStmt(n N, r int) {
 	w.pkg, w.strict = saved, strict
 }
 
-// call types a call of a sub by name: `f(...)`, `f LIST`, `&f(...)`, `&f`, a named unary or nullary sub, and a list
-// operator taking a block, whose block is code the sub runs. A call through a code reference names no sub and has no
-// type, nor has a name no rule types.
-func (w *nodeWalk[N]) call(n N, r int) types.Type {
-	rule := ruleText(n.Rule(r))
-	name := ""
-	var args []N
-	switch {
+// callParts is the sub the call reading r of n names, "" for a call through a code reference, and its arguments.
+func (w *nodeWalk[N]) callParts(n N, r int) (name string, args []N) {
+	switch rule := ruleText(n.Rule(r)); {
 	case strings.HasPrefix(rule, "subscripted ::="):
 	case strings.HasPrefix(rule, "term ::= amper"):
 		name = w.amperName(n.Child(r, 0))
@@ -502,6 +501,15 @@ func (w *nodeWalk[N]) call(n N, r int) types.Type {
 			args = w.items(n.Child(r, 1))
 		}
 	}
+	return name, args
+}
+
+// call types a call of a sub by name: `f(...)`, `f LIST`, `&f(...)`, `&f`, a named unary or nullary sub, and a list
+// operator taking a block, whose block is code the sub runs. A call through a code reference names no sub and has no
+// type, nor has a name no rule types.
+func (w *nodeWalk[N]) call(n N, r int) types.Type {
+	rule := ruleText(n.Rule(r))
+	name, args := w.callParts(n, r)
 	for i := range n.Children(r) {
 		if c := n.Child(r, i); c.Symbol() == "block" {
 			w.code(c, func() { w.walk(c) })
@@ -650,6 +658,9 @@ func (w *nodeWalk[N]) lexicalSub(name string, pos int) (Symbol, bool) {
 	}
 	return sym, ok
 }
+
+// subSymbol is the name the symbol of the sub qualify spells q has: `foo` for main::foo.
+func subSymbol(q string) string { return strings.TrimPrefix(q, "main::") }
 
 // qualify is name in package pkg, spelled one way: `f` is `pkg::f`, `::f` is `main::f`, and `main::A::f` and `::A::f`
 // are `A::f`, since main's stash holds every other.

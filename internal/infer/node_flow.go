@@ -4,6 +4,7 @@
 package infer
 
 import (
+	"slices"
 	"strings"
 
 	"tamarou.com/pvm/internal/types"
@@ -36,10 +37,11 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		cond := n.Child(r, 3)
 		w.walk(cond)
 		w.alternatives(1, false, func(int) bool {
-			w.narrowBy(cond, n.Child(r, 0).Symbol() == "KW_WHILE")
-			for i := 5; i < n.Children(r); i++ {
-				w.walk(n.Child(r, i))
-			}
+			w.under(cond, n.Child(r, 0).Symbol() == "KW_WHILE", func() {
+				for i := 5; i < n.Children(r); i++ {
+					w.walk(n.Child(r, i))
+				}
+			})
 			return false
 		})
 		w.st.ExitScope()
@@ -59,8 +61,7 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 // else, leaves what follows knowing the condition went the other way.
 func (w *nodeWalk[N]) ifChain(cond N, positive bool, then, els N) {
 	arms := []func() bool{func() bool {
-		w.narrowBy(cond, positive)
-		w.walk(then)
+		w.under(cond, positive, func() { w.walk(then) })
 		return w.exits(then)
 	}}
 	exhaustive := false
@@ -68,15 +69,16 @@ func (w *nodeWalk[N]) ifChain(cond N, positive bool, then, els N) {
 	case "else ::= KW_ELSE mblock":
 		exhaustive = true
 		arms = append(arms, func() bool {
-			w.narrowBy(cond, !positive)
 			b := els.Child(0, 1)
-			w.walk(b)
+			w.under(cond, !positive, func() { w.walk(b) })
 			return w.exits(b)
 		})
 	case "else ::= KW_ELSIF PERLY_PAREN_OPEN mexpr PERLY_PAREN_CLOSE mblock else":
 		exhaustive = true
 		arms = append(arms, func() bool {
-			w.narrowBy(cond, !positive)
+			// Only a guard this failure proves to hold is carried on: a chain that tests one variable again, `if
+			// (defined $x) {...} elsif (ref $x) {...}`, says there what the later test does.
+			w.applyGuards(slices.DeleteFunc(w.guards(cond, !positive), func(g *guardResult) bool { return g.Negated }))
 			next := els.Child(0, 2)
 			w.walk(next)
 			w.ifChain(next, true, els.Child(0, 4), els.Child(0, 5))
@@ -85,7 +87,10 @@ func (w *nodeWalk[N]) ifChain(cond N, positive bool, then, els N) {
 	}
 	w.alternatives(len(arms), exhaustive, func(i int) bool { return arms[i]() })
 	if !exhaustive && w.exits(then) {
-		w.narrowBy(cond, !positive)
+		// Only one test's failure is carried past the branch, as flow.go's ifStmt carries it.
+		if g := w.guard(cond, true); g != nil && g.Compound == nil {
+			w.narrowBy(cond, !positive)
+		}
 	}
 }
 
@@ -138,11 +143,15 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 		}
 	}
 	w.alternatives(1, false, func(int) bool {
-		if cstyle {
-			w.narrowBy(n.Child(r, 5), true)
+		walk := func() {
+			for _, b := range body {
+				w.walk(b)
+			}
 		}
-		for _, b := range body {
-			w.walk(b)
+		if cstyle {
+			w.under(n.Child(r, 5), true, walk)
+		} else {
+			walk()
 		}
 		return false
 	})
@@ -172,17 +181,25 @@ func (w *nodeWalk[N]) declareLoopVars(n N) {
 
 // modifier walks `X if C`, `X unless C`, `X while C`, `X until C`, `X for L` and `X when C`: C first, then X, which
 // may not run, under what C proves where X does run. An X that always exits leaves what follows knowing C went the
-// other way: after `return unless defined $x`, $x is defined.
+// other way: after `return unless defined $x`, $x is defined. `do BLOCK while C` runs the block before C first, so C
+// proves nothing there: perl 5.42.0 -w prints 6 for `my $x = 5; do { print $x + 1; $x = 3 } until defined $x`.
 func (w *nodeWalk[N]) modifier(n N, r int) {
 	x, kw, cond := n.Child(r, 0), n.Child(r, 1).Symbol(), n.Child(r, 2)
 	w.walk(cond)
 	positive := kw != "KW_UNLESS" && kw != "KW_UNTIL"
-	guarded := kw != "KW_FOR"
+	_, rule := w.unwrap(x)
 	w.alternatives(1, false, func(int) bool {
-		if guarded {
+		switch {
+		case kw == "KW_FOR":
+			w.walk(x)
+		case kw != "KW_WHILE" && kw != "KW_UNTIL":
+			w.under(cond, positive, func() { w.walk(x) })
+		case rule == "termdo ::= KW_DO block":
+			w.walk(x)
+		default:
 			w.narrowBy(cond, positive)
+			w.walk(x)
 		}
-		w.walk(x)
 		return false
 	})
 	if (kw == "KW_IF" || kw == "KW_UNLESS") && w.exits(x) {

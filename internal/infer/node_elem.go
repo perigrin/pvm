@@ -177,6 +177,17 @@ func (w *nodeWalk[N]) writeElement(target N, t types.Type) {
 	}
 }
 
+// joinKeys is the type under each key two arms both know, and nothing of any other: the elements' own type covers it.
+func joinKeys(a, b map[string]types.Type) map[string]types.Type {
+	out := map[string]types.Type{}
+	for k, t := range a {
+		if u, ok := b[k]; ok {
+			out[k] = types.Join(t, u)
+		}
+	}
+	return out
+}
+
 // addElements records that name also holds elements of type t, a Scalar where t is Unknown, if what it holds is known.
 func (w *nodeWalk[N]) addElements(name string, t types.Type) {
 	if t == types.Unknown {

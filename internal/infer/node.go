@@ -55,6 +55,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	}
 	w := &nodeWalk[N]{
 		src:       src,
+		root:      root,
 		opts:      opts,
 		core:      core,
 		st:        NewSymbolTable(),
@@ -89,6 +90,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 // nodeWalk is one walk's state.
 type nodeWalk[N cst.Node[N]] struct {
 	src  []byte
+	root N
 	opts Options
 	core *coreTypes
 	st   *SymbolTable
@@ -126,6 +128,8 @@ type nodeWalk[N cst.Node[N]] struct {
 	returns *subReturns
 	// assigned is every variable an assignment anywhere in the file writes, by name, as assignedNames says.
 	assigned map[string]bool
+	// topSubs is what fileSubs found, nil until it is asked.
+	topSubs map[string]N
 }
 
 // walk types n and records its type under its identity.
@@ -176,19 +180,24 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 		}
 		exits := arm(i)
 		wrote := map[scopedName]entry{}
+		inner := map[scopedName]entry{} // what the arm left the variables of a block in it, which nothing after it reads
 		for v, was := range w.st.Touched() {
+			if !v.scope.open {
+				inner[v] = w.st.entry(v)
+				continue
+			}
 			wrote[v], updated[v] = entry{was, true}, was
 		}
 		if keep != nil {
 			log := w.st.EndLog()
 			maps.Copy(wrote, log)
 			all[i] = w.leaves(before, wrote)
-			w.st.UndoFrame()
+			w.undoArm(inner)
 			w.st.PutBack(log)
 			continue
 		}
 		end := w.leaves(before, wrote)
-		w.st.UndoFrame()
+		w.undoArm(inner)
 		if !exits {
 			all[i] = end
 		}
@@ -233,6 +242,7 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 			}
 			sym.Type = types.Join(sym.Type, s.Type)
 			sym.ElemType = types.Join(sym.ElemType, s.ElemType)
+			sym.KeyTypes = joinKeys(sym.KeyTypes, s.KeyTypes)
 			sym.PossibleUndef = sym.PossibleUndef || s.PossibleUndef
 		}
 		if missing { // perl may not have it, or has another of its name
@@ -246,6 +256,16 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 			w.st.set(v, sym)
 		} else {
 			w.st.put(v, sym)
+		}
+	}
+}
+
+// undoArm undoes what an arm did but to the variables of the blocks in it, inner: they keep the types it gave them.
+func (w *nodeWalk[N]) undoArm(inner map[scopedName]entry) {
+	w.st.UndoFrame()
+	for v, end := range inner {
+		if end.held {
+			w.st.put(v, end.Symbol)
 		}
 	}
 }

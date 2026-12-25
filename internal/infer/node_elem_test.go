@@ -54,6 +54,8 @@ func TestElementTypes(t *testing.T) {
 		{`my $r = { k => 1 }; $r = { k => "x" }; my $e = $r->{k};`, str},
 		{`my $r = [1]; $r = \@ARGV; my $e = $r->[0];`, scalar},
 		{`my %h = (k => 1); if (@ARGV == 0) { $h{k} = "x" } my $e = $h{k};`, str},
+		{`my %h = (k => "x"); if (@ARGV) { $h{k} = 1 } my $e = $h{k};`, str},
+		{`my %h = (k => "x"); if (@ARGV) { $h{l} = 1 } my $e = $h{l} // "x";`, str},
 		{`my @a = (1); push @a, "x"; my $e = $a[1];`, str},
 		{`my @a = (1); unshift @a, "x"; my $e = $a[0];`, str},
 		{`my @a = (1); splice(@a, 0, 1, "x"); my $e = $a[0];`, str},

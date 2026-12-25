@@ -392,7 +392,7 @@ func (w *nodeWalk[N]) declareUnder(n N) {
 		for q := range names {
 			d.name, d.maybe = q, len(names) > 1
 			w.declareSub(d)
-			w.st.put(scopedName{w.st.root, q}, Symbol{Name: q, Type: types.Code, Kind: SymSubroutine, StartByte: uint32(d.pos), EndByte: uint32(d.pos)})
+			w.st.put(scopedName{w.st.root, q}, Symbol{Name: subSymbol(q), Type: types.Code, Kind: SymSubroutine, StartByte: uint32(d.pos), EndByte: uint32(d.pos)})
 		}
 	}
 }
