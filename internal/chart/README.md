@@ -845,7 +845,10 @@ its own source, where it is installed (perigrin, 2026-12-23: "Read the source
 top level where it is first loaded, each with its gaps. The `.tpm` still says what else the module exports and
 defines, and what the source shows of that is not reported. A module not on
 `@INC`, one the chart refuses, or one whose source shows no `import` of its own
-is a gap at the `use`, as it was.
+is a gap at the `use`, as it was. perl's own `Exporter` sets none and is not
+read: on 5.42.0 neither `Exporter.pm` nor `Exporter/Heavy.pm` touches `$^H` or
+`%^H`. A file of that name in a directory perl searches before its default ones
+is read as any module's.
 
 Of two `sub import`s in a file the last is read, as perl keeps it. An `import`
 that a literal glob assignment in the file may replace is a gap.

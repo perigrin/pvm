@@ -192,7 +192,7 @@ func (s *session) importHints(module string, facts *Facts, names []string, liter
 func (s *session) source(module string) (*session, sourceHints) {
 	src := s.behind
 	if src == nil {
-		src = newSession(INC{Version: s.inc.Version}, s.decl)
+		src = newSession(INC{Version: s.inc.Version, Default: s.inc.Default}, s.decl)
 		src.behind, src.sourced, src.written = src, map[string]sourceHints{}, s.written
 		s.behind = src
 	}
@@ -206,8 +206,12 @@ func (s *session) source(module string) (*session, sourceHints) {
 	return src, got
 }
 
-// sourceHints reads module's source for its tags, whatever .tpm it has.
+// sourceHints reads module's source for its tags, whatever .tpm it has. perl's own Exporter makes no hint call: on
+// 5.42.0 neither Exporter.pm nor Exporter/Heavy.pm touches $^H or %^H.
 func (s *session) sourceHints(module string) sourceHints {
+	if module == "Exporter" && s.perls(module) {
+		return sourceHints{}
+	}
 	src, reason := s.find(module)
 	if src == nil {
 		return sourceHints{why: reason}
@@ -233,6 +237,16 @@ func (s *session) sourceHints(module string) sourceHints {
 		got.why = module + " declares no sub import of its own"
 	}
 	return got
+}
+
+// perls is whether module is perl's own: no directory perl searches before its default ones holds a file of that name.
+func (s *session) perls(module string) bool {
+	dirs := s.path()
+	if i := slices.IndexFunc(dirs, func(dir string) bool { return slices.Contains(s.inc.Default, dir) }); i >= 0 {
+		dirs = dirs[:i]
+	}
+	_, reason := (&session{front: dirs, cwd: s.cwd}).find(module)
+	return reason == notFound
 }
 
 // loaded applies the load tags of the module e holds at u, the first time it is loaded: perl 5.42.0 runs a module's

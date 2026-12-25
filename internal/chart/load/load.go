@@ -236,12 +236,14 @@ const (
 	aHold                   // whether something unread may have loaded the module
 )
 
-// runState is what perl has done with a module: nothing yet, begun to compile it, or run it.
+// runState is what perl has done with a module: nothing yet, begun to compile it, begun and run code of it on the way
+// (ranBefore), which leaves a use that re-enters it unread, or run it.
 type runState int
 
 const (
 	notRun runState = iota
 	compiling
+	compilingRan
 	hasRun
 )
 
@@ -254,6 +256,8 @@ func (s *session) answer(q ask) runState {
 	case q.what != aModule:
 	case s.written[q.module] != nil || e != nil && e.ran:
 		return hasRun
+	case e != nil && e.compiling != nil && e.compiling.ranBefore(e.at) != "":
+		return compilingRan
 	case e != nil && e.compiling != nil:
 		return compiling
 	}

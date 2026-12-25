@@ -479,6 +479,7 @@ func TestModulePrototypeMayBeSignature(t *testing.T) {
 		"K.pm":   "package K; sub tw () {1} BEGIN { *main::tw = \\&tw }",
 		"L.pm":   "package L; use C; " + exports,
 		"M.pm":   "package M; use G; " + exports,
+		"P.pm":   "package P; use Exporter 'import'; our @EXPORT = 'tw'; sub tw () {1}",
 		"N.pm":   "package N; " + bits + "if ($ENV{N}) { *g = sub () {1} } else { *g = sub () {2} }",
 		"O.pm":   "package O; if ($ENV{N}) { *g = sub () {1} } else { *g = sub () {2} }",
 		"Mojo/Base.pm": "package Mojo::Base; sub import { my ($class, @flags) = @_; require feature; " +
@@ -518,10 +519,12 @@ func TestModulePrototypeMayBeSignature(t *testing.T) {
 		"BEGIN { *g = sub () {1} } g(1);\n":               infer.CodeCallArity,
 		bits + "BEGIN { if ($ENV{N}) { *g = sub () {1} } else { *g = sub () {2} } } g(1);\n": "",
 		"BEGIN { if ($ENV{N}) { *g = sub () {1} } else { *g = sub () {2} } } g(1);\n":        infer.CodeCallArity,
-		"use N; N::g(1);\n":                         "",
-		"use O; O::g(1);\n":                         infer.CodeCallArity,
-		bits + "sub f () {1} use subs 'f'; f(1);\n": "",
-		"sub f () {1} use subs 'f'; f(1);\n":        infer.CodeCallArity,
+		"use P; tw(1);\n": infer.CodeCallArity,
+		"use Exporter 'import'; sub f () {1} f(1);\n": infer.CodeCallArity,
+		"use N; N::g(1);\n":                           "",
+		"use O; O::g(1);\n":                           infer.CodeCallArity,
+		bits + "sub f () {1} use subs 'f'; f(1);\n":   "",
+		"sub f () {1} use subs 'f'; f(1);\n":          infer.CodeCallArity,
 	} {
 		l := load.LoadINC([]byte(src), load.INC{Include: []string{dir}, Cwd: dir})
 		got := codes(nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: l}).Diagnostics)

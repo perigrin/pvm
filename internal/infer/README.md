@@ -216,9 +216,7 @@ the rest report nothing or name the sub's package wrongly:
   `sub f ($) {1} f(1, 2)` then compiles
   (`TestParenthesizedPrototypeMayBeSignature`); nor is that of a module's sub or
   a required file's after anything unread there, or of another name for such a
-  sub (`TestModulePrototypeMayBeSignature`). That is every sub
-  after a `use Exporter`, though not after a `require Exporter`: what Exporter's
-  `import` does to the hints is not read in full, with perl's own source too;
+  sub (`TestModulePrototypeMayBeSignature`);
 - `sub f($$); use subs 'f'; f(1)`;
 - a `my sub` in a node past the bound is not declared after it, and a sub under
   a node with a `package` statement in it, past the bound too, has no known

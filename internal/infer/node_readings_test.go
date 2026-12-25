@@ -597,10 +597,9 @@ func TestPrototypeContradictsEveryReading(t *testing.T) {
 
 // TestOwnSubAndImport: of an import and a sub of the file's own by one name the later is what a call means, and the
 // error of an import's prototype names the module's sub. The first two compile on perl 5.42.0 and the last two give
-// "Not enough arguments for Exports::two". The Exporter here is one whose import the loader
-// reads in full: after perl's own, two's ($$) may be a signature to it.
+// "Not enough arguments for Exports::two".
 func TestOwnSubAndImport(t *testing.T) {
-	lib := writeFiles(t, t.TempDir(), map[string]string{"Exports.pm": exportsPM, "Exporter.pm": "package Exporter; sub import { 1 }\n1;\n"})
+	lib := writeFiles(t, t.TempDir(), map[string]string{"Exports.pm": exportsPM})
 	for _, c := range []struct{ src, want string }{
 		{"use Exports 'two'; sub two { 1 } two(1);", ""},
 		{"use Exports 'typed'; sub typed { 1 } typed();", ""},
