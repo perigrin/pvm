@@ -34,8 +34,8 @@ type TokenView struct {
 	// forces a word to a string. A newline or a comment between, or a package part, clears it. Perigrin's
 	// ruling on the blanks bit, an extension of spec §7.
 	Blanks bool
-	// PunctName is set on a `*` whose next token internal/lexer lexed as a punctuation glob name (`*#`, `*;`). It makes
-	// the * a sigil after a word that may be a sub's call, which expects a term (mayCall).
+	// PunctName is set on a `*` whose next token internal/lexer lexed as a glob name no word is: punctuation (`*#`,
+	// `*;`) or digits (`* 2`). It makes the * a sigil after a word that may be a sub's call, which expects a term (mayCall).
 	PunctName bool
 }
 

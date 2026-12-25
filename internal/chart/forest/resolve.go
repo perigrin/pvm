@@ -137,7 +137,7 @@ type scopeGrammar struct {
 	ok bool
 	// the readings scope decides
 	noamp, func0sub, uniopsub, lstopsub, methcall0, methcall, bareword int
-	lstop, fn, prototype, privateref, attrlist                         int
+	lstop, fn, prototype, privateref, attrlist, my                     int
 	subStmt, sigStmt, pkgStmt, pkgBlock, classStmt, classBlock         int
 	comma, uniop, loopex, require                                      int
 	// decided is the readings above, term the terminals that begin a term, keyword the readings a feature keyword's
@@ -153,14 +153,14 @@ func buildScopeGrammar(tab *grammar.Tables) *scopeGrammar {
 	}
 	g := &scopeGrammar{noamp: id("NOAMP"), func0sub: id("FUNC0SUB"), uniopsub: id("UNIOPSUB"), lstopsub: id("LSTOPSUB"),
 		methcall0: id("METHCALL0"), methcall: id("METHCALL"), bareword: id("BAREWORD"), lstop: id("LSTOP"), fn: id("FUNC"),
-		prototype: id("PROTOTYPE"), privateref: id("PRIVATEREF"), attrlist: id("ATTRLIST"), subStmt: id("bare_statement_sub_traditional"),
+		prototype: id("PROTOTYPE"), privateref: id("PRIVATEREF"), attrlist: id("ATTRLIST"), my: id("KW_MY"), subStmt: id("bare_statement_sub_traditional"),
 		sigStmt: id("bare_statement_sub_signature"), pkgStmt: id("bare_statement_package_declaration"),
 		pkgBlock: id("bare_statement_package_definition"), classStmt: id("bare_statement_class_declaration"),
 		classBlock: id("bare_statement_class_definition"),
 		comma:      id("PERLY_COMMA"), uniop: id("UNIOP"), loopex: id("LOOPEX"), require: id("KW_REQUIRE")}
 	t, subs := id("term"), []int{id("KW_SUB_named"), id("KW_SUB_anon"), id("KW_SUB_named_sig"), id("KW_SUB_anon_sig")}
 	g.ok = !slices.Contains(append([]int{g.noamp, g.func0sub, g.uniopsub, g.lstopsub, g.methcall0, g.methcall, g.bareword,
-		g.lstop, g.fn, g.prototype, g.privateref, g.attrlist, g.subStmt, g.sigStmt, g.pkgStmt, g.pkgBlock, g.classStmt, g.classBlock,
+		g.lstop, g.fn, g.prototype, g.privateref, g.attrlist, g.my, g.subStmt, g.sigStmt, g.pkgStmt, g.pkgBlock, g.classStmt, g.classBlock,
 		g.comma, g.uniop, g.loopex, g.require, t}, subs...), -1)
 	if g.ok {
 		n := len(tab.Symbols)
@@ -269,6 +269,7 @@ func resolve(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Sc
 	for k, t := range s.Tokens {
 		set := tab.TerminalSets[t.TerminalSet]
 		r.attrArg(k, set)
+		r.typedMy(k, set)
 		r.subName(k, set)
 		if !r.named[k] && !r.s.Raw[t.Index].AttrName && !r.feature(k, set) && slices.Contains(set, r.g.noamp) {
 			r.word(k)
@@ -634,6 +635,25 @@ func (r *resolver) subName(k int, set []int) {
 		}
 	}
 	r.dead[[2]int{k, drop}] = true
+}
+
+// typedMy drops token k's reading as a my, our or state whose class name the token map has dropped (lex.Map) where a
+// dereference follows it, alone or in its list: perl 5.42.0 refuses `my N::Sig %$s` ("Can't declare hash dereference").
+// shortcut: with no class, `my %$s`, which perl refuses the same way, is accepted; drop the class test to refuse it too.
+func (r *resolver) typedMy(k int, set []int) {
+	raw := r.s.Raw
+	if !slices.Contains(set, r.g.my) || k+1 >= r.n ||
+		!slices.ContainsFunc(raw[r.s.Tokens[k].Index+1:r.s.Tokens[k+1].Index], func(t lexer.Token) bool { return t.Kind == lexer.Word }) {
+		return
+	}
+	for j := k + 1; j < r.n && !r.is(j, ")"); j++ {
+		if raw[r.s.Tokens[j].Index].Kind == lexer.DerefSigil && (j == k+1 || r.is(j-1, "(") || r.is(j-1, ",")) {
+			r.dead[[2]int{k, r.g.my}] = true
+		}
+		if j == k+1 && !r.is(j, "(") {
+			return
+		}
+	}
 }
 
 // attrArg drops token k's reading as an attribute's argument where a gap parts it from the attribute's name: toke.c

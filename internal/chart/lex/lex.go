@@ -191,12 +191,20 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 			continue
 		}
 		for ; len(hints) > 0 && hints[0].Pos <= t.Start; hints = hints[1:] {
+			if h := hints[0]; len(h.Stashes) > 0 {
+				for _, n := range h.Stashes {
+					st.any = st.any || n == AnyStash
+					st.add(n)
+				}
+				continue
+			}
 			on = on.Call(hints[0].On, hints[0].Features)
 			s.Features = append(s.Features, FeatureChange{len(s.Tokens), on}) // in force at this token, not after it
 		}
 		word := t.Kind == lexer.Word
 		if word && !typed && st.prev != "" && st.typedClass(t, text, on) {
-			continue // toke.c consumes a typed my's class name (KEY_my's PL_in_my_stash) and emits no token for it
+			st.prev = "" // one class name alone
+			continue     // toke.c consumes a typed my's class name (KEY_my's PL_in_my_stash) and emits no token for it
 		}
 		if word || t.Kind == lexer.Variable {
 			st.note(raw, i, text, on, pred)
@@ -264,6 +272,7 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 			first = b
 		}
 	}
+	s.Stashes = st.made
 	return s, first
 }
 
@@ -295,8 +304,12 @@ func lopScalar(raw []lexer.Token, i int, text string, before []Token) bool {
 // space is toke.c's isSPACE.
 func space(c byte) bool { return c == ' ' || c >= '\t' && c <= '\r' }
 
-// punctName is whether raw[n] is a glob's punctuation name: a Word of one punctuation byte, or a caret name (`^R`).
+// punctName is whether raw[n] is a glob's name no word is: one punctuation byte, a caret name (`^R`), or digits, which
+// internal/lexer emits as a Number.
 func punctName(raw []lexer.Token, n int, text string) bool {
+	if n < len(raw) && raw[n].Kind == lexer.Number {
+		return globDigits(text[raw[n].Start:raw[n].End])
+	}
 	if n >= len(raw) || raw[n].Kind != lexer.Word {
 		return false
 	}
@@ -308,6 +321,7 @@ func punctName(raw []lexer.Token, n int, text string) bool {
 // current token: what a typed my's class name needs (typedClass).
 type stashes struct {
 	made map[string]bool
+	any  bool   // something not read may have made any other (AnyStash)
 	prev string // the last significant token's text if it was a Word, else ""
 	// brace is whether the last significant token was a `{` right after a sigil or a cast (`$`, `@`, `%`, `&` or a
 	// glob's `*`), which opens a name where a word and its `}` are all it holds (`@{Foo::x}`, `&{Foo::bar}`).
@@ -325,8 +339,8 @@ var startStashes = map[string]bool{"main": true, "UNIVERSAL": true, "CORE": true
 // sub or method, naming a stash that exists. toke.c croaks "No such class" for any other, so that word is kept and,
 // with no reading the grammar takes there, refuses.
 // shortcut: a stash made other than by package, class, use, no, require or a symbol's qualified name in code before it
-// (a string eval, an interpolated "$Foo::x", an s///e replacement, a print's filehandle `print Foo::x "a"`, a module
-// that makes another package) is not seen, so that typed my is refused; upgrade when a corpus shows one.
+// (an interpolated "$Foo::x", an s///e replacement, a print's filehandle `print Foo::x "a"`) is not seen, so that typed
+// my is refused; upgrade when a corpus shows one. What the modules a file loads make, the loader's hints say.
 func (st *stashes) typedClass(t lexer.Token, text string, on Features) bool {
 	if t.Kind != lexer.Word || st.prev != "my" && st.prev != "our" && (st.prev != "state" || on.On&FeatureState == 0) {
 		return false
@@ -336,7 +350,7 @@ func (st *stashes) typedClass(t lexer.Token, text string, on Features) bool {
 		return false // perl reads `my ::Foo` as a syntax error
 	}
 	w = stashName(strings.TrimSuffix(w, "::")) // `my Foo::` is Foo, `my main::::` the stash named "" (main::::)
-	return w != "sub" && w != "method" && (w == "__PACKAGE__" || startStashes[w] || st.made[w])
+	return w != "sub" && w != "method" && (st.any || w == "__PACKAGE__" || startStashes[w] || st.made[w])
 }
 
 // versionEnds reports whether a v-string whose word ends at end is a version, as toke.c's S_force_version decides:
