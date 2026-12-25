@@ -228,9 +228,6 @@ func TestResolveKnownLimits(t *testing.T) {
 		// shortcut (classOnly): __CLASS__ is refused only outside a method or a field's initializer, which resolve
 		// does not read; perl refuses it ("Cannot use __CLASS__ outside of a method or field initializer expression").
 		{"use feature 'class'; no warnings; my $x = __CLASS__;", true},
-		// the lexer scans no v-string after a name (Word:v1 Operator:. Number:2.3, 01a1a481-ebef), so class's keyword
-		// reading, the only one the class feature leaves, fails; perl accepts it.
-		{"use feature 'class'; no warnings; class Foo v1.2.3;", false},
 		// internal/lexer opens a block at a { after a word and a bareword (an indirect object or a filehandle), empty or
 		// not unless its first item is followed by , or => (01a1e9a2), where toke.c reads an anonymous hash, so the
 		// forest holds no method-call reading of it; resolve finds the word undeclared (method's keyword reading needs
@@ -635,6 +632,7 @@ func TestResolveFeatures(t *testing.T) {
 		{"use feature 'class'; no warnings; my $c = method { 1 };", false},
 		{"use feature 'class'; no warnings; ADJUST { 1 }", false},
 		{"use feature 'class'; no warnings; class Foo { field $x; }", true},
+		{"use feature 'class'; no warnings; class Foo v1.2.3;", true},
 		{"use feature 'class'; no warnings; class Foo { method m { 1 } }", true},
 		{"use feature 'class'; no warnings; class Foo { method m { my $c = method { 1 }; } }", true},
 		{"use feature 'class'; no warnings; class Foo { ADJUST { 1 } }", true},
