@@ -670,7 +670,7 @@ func scanVString(l *lexer) bool {
 		l.pos--
 		dots--
 	}
-	if dots < 1 && !(oneVString.Match(l.src[start:]) && l.afterUseModule()) {
+	if dots < 1 && !(oneVString.Match(l.src[start:]) && l.afterUseModule(len(l.toks))) {
 		l.pos = start
 		return false
 	}
@@ -681,9 +681,9 @@ func scanVString(l *lexer) bool {
 // oneVString is a v-string of one part where toke.c's S_force_version takes it: `use Foo v1 'a';`, not `use Foo v1, 2;`.
 var oneVString = regexp.MustCompile(`^v[0-9][0-9_]*([\s\v;{}]|$)`)
 
-// afterUseModule reports whether the last significant token is the module name of a `use` or `no`.
-func (l *lexer) afterUseModule() bool {
-	name := l.significantBefore(len(l.toks))
+// afterUseModule reports whether the last significant token before toks[i] is the module name of a `use` or `no`.
+func (l *lexer) afterUseModule(i int) bool {
+	name := l.significantBefore(i)
 	if name < 1 || l.toks[name].Kind != Word {
 		return false
 	}

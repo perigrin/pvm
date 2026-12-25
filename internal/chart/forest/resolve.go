@@ -157,7 +157,7 @@ type scopeGrammar struct {
 	noamp, func0sub, uniopsub, lstopsub, methcall0, methcall, bareword int
 	lstop, fn, prototype, privateref, attrlist, my                     int
 	subStmt, sigStmt, pkgStmt, pkgBlock, classStmt, classBlock         int
-	comma, uniop, loopex, require, mulop, func0, func0op, utilize, use int
+	comma, uniop, loopex, require, mulop, func0, func0op, use          int
 	// decided is the readings above, term the terminals that begin a term, keyword the readings a feature keyword's
 	// own classes give it (grammar.FeatureReading), and sig and plainSub a sub's with signatures on and off, by symbol id
 	decided, term, keyword, sig, plainSub []bool
@@ -178,12 +178,11 @@ func buildScopeGrammar(tab *grammar.Tables) *scopeGrammar {
 		pkgBlock: id("bare_statement_package_definition"), classStmt: id("bare_statement_class_declaration"),
 		classBlock: id("bare_statement_class_definition"),
 		comma:      id("PERLY_COMMA"), uniop: id("UNIOP"), loopex: id("LOOPEX"), require: id("KW_REQUIRE"), mulop: id("MULOP"),
-		func0: id("FUNC0"), func0op: id("FUNC0OP"), utilize: id("bare_statement_utilize"),
-		use: id("KW_USE_or_NO")}
+		func0: id("FUNC0"), func0op: id("FUNC0OP"), use: id("bare_statement_utilize")}
 	t, subs := id("term"), []int{id("KW_SUB_named"), id("KW_SUB_anon"), id("KW_SUB_named_sig"), id("KW_SUB_anon_sig")}
 	g.ok = !slices.Contains(append([]int{g.noamp, g.func0sub, g.uniopsub, g.lstopsub, g.methcall0, g.methcall, g.bareword,
 		g.lstop, g.fn, g.prototype, g.privateref, g.attrlist, g.my, g.subStmt, g.sigStmt, g.pkgStmt, g.pkgBlock, g.classStmt, g.classBlock,
-		g.comma, g.uniop, g.loopex, g.require, g.mulop, g.func0, g.func0op, g.utilize, g.use, t}, subs...), -1)
+		g.comma, g.uniop, g.loopex, g.require, g.mulop, g.func0, g.func0op, g.use, t}, subs...), -1)
 	if g.ok {
 		n := len(tab.Symbols)
 		g.decided, g.term, g.keyword, g.sig, g.plainSub = make([]bool, n), make([]bool, n), make([]bool, n), make([]bool, n), make([]bool, n)
@@ -196,7 +195,7 @@ func buildScopeGrammar(tab *grammar.Tables) *scopeGrammar {
 		g.infix = make([]bool, n)
 		g.versioned = make([]bool, len(tab.Rules))
 		for i, rule := range tab.Rules {
-			g.versioned[i] = int(rule.LHS) == g.utilize && len(rule.RHS) > 3 && int(rule.RHS[3]) == g.bareword
+			g.versioned[i] = int(rule.LHS) == g.use && len(rule.RHS) > 3 && int(rule.RHS[3]) == g.bareword
 			if len(rule.RHS) > 2 && rule.RHS[0] == t && !g.term[rule.RHS[1]] {
 				g.infix[rule.RHS[1]] = true
 			}
@@ -279,6 +278,8 @@ type resolver struct {
 	dead        map[[2]int]bool  // (token, terminal) readings resolve drops
 	// named is the tokens toke.c forces to a name, a method's class or a glob's, which are no scope-decided words
 	named []bool
+	// lists is the tokens where the import list of a use or no starts
+	lists map[int]bool
 	// afterX is the token after the last x that stays both a word and the operator (repeats)
 	afterX int
 	// gaps are the loader gaps lookup gives, each once
@@ -340,7 +341,7 @@ var forcedVersion = regexp.MustCompile(`^v?[0-9][0-9_.]*(?:[ \t-\r;{}]|\z)`)
 // terminal, cannot tell the two readings apart.
 func (r *resolver) useVersions(f *Forest) {
 	for i, nd := range f.Nodes {
-		if int(nd.Sym) != r.g.utilize || int(nd.From)+2 >= r.n {
+		if int(nd.Sym) != r.g.use || int(nd.From)+2 >= r.n {
 			continue
 		}
 		version := forcedVersion.Match(r.src[r.s.Raw[r.s.Tokens[nd.From+2].Index].Start:])
@@ -371,7 +372,7 @@ func newResolver(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scop
 	}
 	r := &resolver{tab: tab, g: g, s: s, src: src, scope: scope, n: len(s.Tokens), subs: map[string][]sub{},
 		lexical: map[string][]sub{}, own: map[string]bool{}, packages: map[string]int{}, classes: map[string]int{},
-		dead: map[[2]int]bool{}, named: make([]bool, len(s.Tokens)+1), gaps: map[Gap]bool{}, absent: map[int]bool{}}
+		dead: map[[2]int]bool{}, named: make([]bool, len(s.Tokens)+1), lists: map[int]bool{}, gaps: map[Gap]bool{}, absent: map[int]bool{}}
 	pos := make([]int, len(scope.Imports))
 	for i, im := range scope.Imports {
 		pos[i] = im.Pos
@@ -433,7 +434,15 @@ func (r *resolver) declarations(f *Forest) {
 	for _, nd := range f.Nodes[1:] {
 		from, to, s := int(nd.From), int(nd.To), int(nd.Sym)
 		if s < 0 && nd.Rule >= 0 { // a rule's first symbols: Prefix's of a block still open, which runs to its brace
-			if lhs := r.tab.Rules[nd.Rule].LHS; lhs == r.g.pkgBlock || lhs == r.g.classBlock {
+			lhs := r.tab.Rules[nd.Rule].LHS
+			if lhs == r.g.use {
+				list := from + 2 // after the use and its module
+				if list < r.n && startsVersion(r.text(list)) {
+					list++
+				}
+				r.lists[list] = true
+			}
+			if lhs == r.g.pkgBlock || lhs == r.g.classBlock {
 				brace := from
 				for brace < to && !r.is(brace, "{") {
 					brace++
@@ -484,6 +493,12 @@ func (r *resolver) declarations(f *Forest) {
 			r.declare(f, nd)
 		}
 	}
+}
+
+// startsVersion is whether toke.c takes t, the token after a use's module, for the module's version (force_version).
+func startsVersion(t string) bool {
+	v := strings.TrimPrefix(t, "v")
+	return v != "" && v[0] >= '0' && v[0] <= '9' && strings.Trim(v, "0123456789._") == ""
 }
 
 // declare records the sub a declaration statement names, if it names one:
@@ -992,11 +1007,7 @@ func (r *resolver) repeats(k int, set []int) bool {
 	if !r.is(k, "x") || !slices.Contains(set, r.g.mulop) || r.dead[[2]int{k, r.g.mulop}] {
 		return false
 	}
-	m := k - 1 // a use's module, where x starts the import list
-	if v := strings.TrimPrefix(r.text(m), "v"); m > 1 && v != "" && strings.Trim(v, "0123456789._") == "" {
-		m-- // or the module's version is between: `use M v1.2 x`
-	}
-	if m > 0 && slices.Contains(r.tab.TerminalSets[r.s.Tokens[m-1].TerminalSet], r.g.use) {
+	if r.lists[k] {
 		r.dead[[2]int{k, r.g.mulop}] = true
 		return false
 	}

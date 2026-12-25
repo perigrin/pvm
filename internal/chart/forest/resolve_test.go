@@ -101,6 +101,7 @@ func TestResolveScopeDecidedWords(t *testing.T) {
 		{"sub x {} x {1};", true},          // a call, its { an anonymous hash
 		{"use x;", true},                   // a module named x, and an import list that starts with x
 		{"no x;", true},
+		{"use x", true}, // and nothing after it
 		{"use x x;", true},
 		{"use Foo x x 3;", true},
 		{"use Foo x 3;", false},
@@ -205,6 +206,8 @@ func TestResolveUseVersion(t *testing.T) {
 		// any of the bytes that end a version does
 		{"{ use Foo 1}", version}, {"{ use Foo v1}", version}, {"use Foo 1\v-base;", version}, {"use Foo 1\f-base;", version},
 		{"use Foo v1\v'a';", version}, {"use Foo v1\f'a';", version},
+		{"use Foo v1 %a;", version}, {"use Foo v1 &a;", version}, {"use Foo v1 <<A;\nx\nA\n", version}, {"use Foo v1 <a>;", version},
+		{"use Foo v1 /2/;", version}, {"use Foo v1 .5;", version},
 		// any other byte after it leaves a term
 		{"use Foo 1, 2;", list}, {"use strict 1, 'refs';", list}, {"use Foo 1-base;", list}, {"use strict 1# c", list},
 		{"use strict (1);", list}, {"use Foo .5;", list}, {"use Foo 1e3;", list}, {"use Foo 0x10;", list}, {"use lib v1, 2;", list},
@@ -216,8 +219,7 @@ func TestResolveUseVersion(t *testing.T) {
 		{"use lib v1_x;", list}, {"sub X(); no strict X;", list}, {"sub X(); use lib X;", list}, {"use lib shift;", list},
 		// limits: perl takes a version in each of these
 		{"use Foo 1 %a;", list}, {"use Foo 1 &a;", list}, {"use Foo 1 <a>;", refused}, {"use Foo 1 /2/;", refused},
-		{"use Foo 1 <<A;\nx\nA\n", list}, {"use Foo 1 .5;", refused}, {"use Foo v1 %a;", list}, {"use Foo v1 &a;", list},
-		{"use Foo v1 <<A;\nx\nA\n", list}, {"use Foo v1 <a>;", refused}, {"use Foo v1 /2/;", refused}, {"use Foo v1 .5;", refused},
+		{"use Foo 1 <<A;\nx\nA\n", list}, {"use Foo 1 .5;", refused},
 		// and an import list that opens with a v-string in these
 		{`use Foo 1.2.3."a";`, refused}, {"use Foo 1.2.3, 2;", refused},
 	} {
