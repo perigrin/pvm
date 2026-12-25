@@ -15,6 +15,7 @@ import (
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/recognize"
+	"tamarou.com/pvm/internal/parse"
 )
 
 // censusCorpora are the census corpora's roots and the files points/<corpus>.txt lists a branch point in; the test
@@ -66,10 +67,23 @@ func pathTokens(s *lex.Stream) [][3]int {
 	return out
 }
 
+// heldAt loads src again as session.compile does, watching what the fix-up asks the loader: by byte, whether the path
+// decided so far had a derivation when the point there was decided, and the decisions.
+func heldAt(src []byte, inc INC) (map[int]bool, []forest.Decision) {
+	b, held := Build(src), map[int]bool{}
+	c := &compiler{s: newSession(inc, parse.DeclarationFile), tab: b.tab, src: b.src, sc: &fileScope{}}
+	c.take(b)
+	_, ds := forest.Decide(b.tab, b.src, false, func(at int, p lex.Path, f *forest.Forest) forest.Scope {
+		held[at] = f != nil
+		return c.at(at, p, f)
+	})
+	return held, ds
+}
+
 // TestLoaderDecidedPathEqualsParse: on every branched corpus file, the path the loader decided point by point in
 // compile order is the fix-up's under the loader's final scope given at every point, with the same decisions (that
 // forest.Parse reads the same path is TestLoaderDecidedPathEqualsDefaultParse's). A file
-// the loader stops at a compile error, or a UTF-16 one, is counted apart. No decision the fix-up takes there is made
+// the loader stops at a compile error, or a UTF-16 one, is counted apart. No decision the loader takes there is made
 // on a path with no derivation.
 func TestLoaderDecidedPathEqualsParse(t *testing.T) {
 	tab, err := recognize.Embedded()
@@ -84,7 +98,8 @@ func TestLoaderDecidedPathEqualsParse(t *testing.T) {
 				t.Fatal(err)
 			}
 			name := corpus + "/" + filepath.Base(path)
-			res := Build(src).LoadINC(INC{Include: []string{filepath.Dir(path)}, Cwd: censusRoot[corpus]})
+			inc := INC{Include: []string{filepath.Dir(path)}, Cwd: censusRoot[corpus]}
+			res := Build(src).LoadINC(inc)
 			if res.Error != nil || res.File.Pos != nil || res.File.Stream == nil {
 				t.Logf("%s: apart: %+v", name, res.Error)
 				apart++
@@ -92,17 +107,17 @@ func TestLoaderDecidedPathEqualsParse(t *testing.T) {
 			}
 			files++
 			scope := res.Scope()
-			held := map[int]bool{} // by byte, whether the path had a derivation when the point was decided
-			want, ds := forest.Decide(tab, src, false, func(at int, _ lex.Path, f *forest.Forest) forest.Scope {
-				held[at] = f != nil
-				return scope
-			})
+			want, ds := forest.Decide(tab, src, false, func(int, lex.Path, *forest.Forest) forest.Scope { return scope })
 			got := pathTokens(res.File.Stream)
 			if !slices.Equal(got, pathTokens(want.Stream)) {
 				t.Errorf("%s: the loader's decided path differs from the fix-up's under its scope", name)
 			}
 			if !slices.Equal(res.decisions, ds) {
 				t.Errorf("%s: the loader decided %+v, the fix-up under its scope %+v", name, res.decisions, ds)
+			}
+			held, again := heldAt(src, inc)
+			if !slices.Equal(res.decisions, again) {
+				t.Errorf("%s: the loader decided %+v, and %+v watched", name, res.decisions, again)
 			}
 			for _, d := range res.decisions {
 				decided++
