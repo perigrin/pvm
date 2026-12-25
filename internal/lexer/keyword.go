@@ -143,10 +143,22 @@ var xterm = map[string]bool{
 	"waitpid": true, "warn": true, "write": true,
 }
 
-// leavesXTerm reports whether a `{` after this word is an anonymous hash.
-// CORE:: names the same builtin.
-func leavesXTerm(word string) bool {
-	return xterm[strings.TrimPrefix(word, "CORE::")]
+// leavesXTerm reports whether a `{` after this word, met where e is expected,
+// is an anonymous hash: after a builtin of xterm or an operator, `shift or {}` as
+// `shift || {}`. CORE:: names the same word. x and isa are operators only where
+// one is expected, and names elsewhere: `*x{NAME}`.
+func leavesXTerm(e Expect, word string) bool {
+	word = strings.TrimPrefix(word, "CORE::")
+	return xterm[word] ||
+		wordOperators[word] && (e == XOperator || word != "x" && word != "isa") ||
+		e == XOperator && statementModifiers[word]
+}
+
+// statementModifiers are the words that, where an operator is expected, take
+// the expression after them, `print 1 if {}`. CORE.tpm states no syntax words,
+// so these are kept by hand.
+var statementModifiers = map[string]bool{
+	"if": true, "unless": true, "while": true, "until": true, "for": true, "foreach": true,
 }
 
 // blockTaking is every builtin whose first argument may be a BLOCK rather

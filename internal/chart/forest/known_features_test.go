@@ -348,7 +348,8 @@ func TestClassBlockImportsReachTheClass(t *testing.T) {
 	rows := map[string]bool{}
 	for _, on := range []string{feature, `use M; `, `use experimental "class"; `} {
 		for _, head := range []string{`class D`, `class D 1.2`, `class D :isa(Bare)`, `class D 1.2 :isa(Bare)`, `class D : isa( Bare )`,
-			`class D::E :isa(Bare)`, `package D`, `package D 1.2`} {
+			`class D::E :isa(Bare)`, `class D :isa(Bare 1.2)`, `class D 1.2 :isa(Bare 1.2)`, `class D v1.2.3`,
+			`package D`, `package D 1.2`, `package D v1.2.3`} {
 			for body, in := range map[string]bool{term: true, div: false} {
 				rows[on+head+` { use Hd; `+body+`}`] = in
 				rows[on+head+` { use Hd; } `+body] = !in
@@ -376,11 +377,8 @@ func TestClassBlockImportsReachTheClass(t *testing.T) {
 		feature + `class D 1.2 :isa(Base) { } my $z = [two 1, 2];`: true,
 		feature + `class D 1.2 { } my $z = [two 1, 2];`:            false,
 	})
-	// perl 5.42.0 accepts these headers, which the grammar has no rule for yet (issue 01a2a309)
-	for _, head := range []string{`class D :isa(Bare 1.2)`, `class D 1.2 :isa(Bare 1.2)`, `class D v1.2.3`, `package D v1.2.3`,
-		`class D 1.2:isa(Bare)`} {
-		if f, _, _ := loaded(t, feature+head+` { }`, dir); f != nil {
-			t.Errorf("%s is accepted: move it to the rows above", head)
-		}
+	// perl 5.42.0 accepts this header, which the chart refuses
+	if f, _, _ := loaded(t, feature+`class D 1.2:isa(Bare) { }`, dir); f != nil {
+		t.Error("class D 1.2:isa(Bare) is accepted: move it to the rows above")
 	}
 }

@@ -16,13 +16,6 @@ T1/operator_overrides.t 5679 01a1ad1d-bc96
 T1/operator_overrides.t 5837 01a1ad1d-bc96
 T1/ref.t 534 01a0dc72-2609
 T1/string_interpolation.t 13008 01a1af25-7fc7
-internal/chart/testdata/guacamole/parses/Statements-PackageStatement-013.pl 33 01a1a481-ebef
-internal/chart/testdata/guacamole/parses/Statements-PackageStatement-013.pl 35 01a1a481-ebef
-internal/chart/testdata/guacamole/parses/Statements-PackageStatement-013.pl 36 01a1a481-ebef
-internal/chart/testdata/guacamole/parses/Statements-PackageStatement-015.pl 33 01a1a481-ebef
-internal/chart/testdata/guacamole/parses/Statements-PackageStatement-015.pl 35 01a1a481-ebef
-internal/chart/testdata/guacamole/parses/Statements-PackageStatement-015.pl 36 01a1a481-ebef
-internal/chart/testdata/guacamole/parses/Statements-PackageStatement-015.pl 40 01a1a481-ebef
 perlgit/base/lex.t 9590 01a0dc72-2609
 perlgit/base/lex.t 9728 01a0dc72-2609
 perlgit/base/lex.t 9734 01a0dc72-2609

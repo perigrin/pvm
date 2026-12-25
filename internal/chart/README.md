@@ -116,7 +116,9 @@ The chart's grammar and its LR(0) tables.
 
 The generator's entry point, run by `make chart-tables` from the repository
 root. It reads `CORE.tpm` with the committed derivation and writes the tables,
-the derivation and their embedded form into `grammar/testdata/tables/`. A
+the derivation and their embedded form into `grammar/testdata/tables/`, and
+the operators `CORE.tpm` spells as words into `internal/lexer/coreops.go`:
+the lexer cannot read `CORE.tpm` itself, since it is what `tpm` reads it with. A
 `CORE.tpm` it cannot read, or one whose derivation has not reached a fixed
 point, writes nothing and exits 1.
 
@@ -1504,10 +1506,13 @@ refused, `<snippet> <table|grammar> <byte>`.
 
 - **Attribute lists.** `internal/lexer` emits an attribute's name and its
   parenthesised argument as tokens where toke.c emits one `ATTRLIST`, so the
-  attribute rules are fitted to the lexer's tokens.
+  attribute rules are fitted to the lexer's tokens. The argument may be a word
+  and a version, as `:isa(Base 1.2)`; the names are not checked, so any
+  attribute may hold one.
 - **Version tokens after `package`, `use` and `no`.** `grammar/versions.go`
   gives pvm's number or v-string the class toke.c forces it into, by its
-  shape, strict or lax.
+  shape, strict or lax. The lexer makes a v-string after a package or class
+  name only of a strict one, as `force_strict_version` does.
 - **The repetition operator `x`.** `x` is the operator exactly where a token
   that completes a term precedes it (a class marked `Completes`), and a word
   elsewhere; after a statement-start token it takes every reading a plain
@@ -1519,7 +1524,8 @@ refused, `<snippet> <table|grammar> <byte>`.
 - **Formats.** A format's body is one `FormatBody` token, which the fitted
   rule takes as a whole. A statement starts after it, so a `BEGIN` there is
   the phaser alone (`stateStarts`).
-- **Quote-likes and heredocs.** A quote-like and its interior are one token
+- **Quote-likes and heredocs.** The lexer reads the code of an `s///e` for the
+  heredocs it opens, and no further: the code is not parsed. A quote-like and its interior are one token
   where toke.c sublexes it, so the fitted rules take it as `THING`, `FUNC`,
   `PMFUNC` or `QWLIST`, as toke.c's `S_sublex_start` gives it. A constant
   `"…"`, heredoc or readline admits `THING` only. Heredoc bodies are trivia
