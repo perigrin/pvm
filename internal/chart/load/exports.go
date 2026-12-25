@@ -519,10 +519,7 @@ func (s *session) use(sc *fileScope, u use) {
 	if natives[u.module] && u.importer == nil && !u.top {
 		// perl requires a native pragma as any module, and checks its version, before its import runs
 		e := s.locate(u)
-		if e == nil {
-			return
-		}
-		if s.nested > 0 && e.facts == nil && e.reason == notFound && s.whole && s.partial == "" {
+		if e.facts == nil && e.reason == notFound && s.whole && s.partial == "" {
 			// perl dies loading the module that uses it, as for any module a loaded module cannot locate: on 5.42.0,
 			// `BEGIN { @INC = ("nd") } use M;` with nd/M.pm using strict is "Can't locate strict.pm ... Compilation
 			// failed in require"
@@ -530,12 +527,10 @@ func (s *session) use(sc *fileScope, u use) {
 			sc.defGaps = append(sc.defGaps, u.module+" is not read: "+e.reason)
 			return
 		}
-		if why := s.pragmaVersion(u, e); why != "" || s.res.Error != nil {
-			if why != "" {
-				unread("", why)
-				// in a loaded module, a gap in what it defines, which reaches the use that loads it
-				sc.defGaps = append(sc.defGaps, why)
-			}
+		if why := s.pragmaVersion(u, e); why != "" {
+			unread("", why)
+			// in a loaded module, a gap in what it defines, which reaches the use that loads it
+			sc.defGaps = append(sc.defGaps, why)
 			return
 		}
 	}
@@ -617,9 +612,6 @@ func (s *session) use(sc *fileScope, u use) {
 		}
 	}
 	e := s.locate(u)
-	if e == nil {
-		return
-	}
 	quiet := quietPragmas[u.module]
 	if e.compiling != nil {
 		// A cycle: the module is still compiling, its run-time @EXPORT not yet assigned, so nothing is imported, as
@@ -861,12 +853,11 @@ func (s *session) autouse(sc *fileScope, u use) {
 		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why})
 	}
 	croak := func(why string) {
-		if s.nested > 0 { // perl dies loading the module that uses it
-			gap(why)
-			sc.defGaps = append(sc.defGaps, why)
-			return
+		gap(why)
+		sc.defGaps = append(sc.defGaps, why)
+		if s.nested == 0 { // else perl dies loading the module that uses it
+			s.fail(u.module, u.end, why)
 		}
-		s.res.Error = &CompileError{Module: u.module, Pos: u.end, Message: why}
 	}
 	if isEmptyList(u.list, u.listGiven) {
 		return // no import is called
@@ -1044,8 +1035,8 @@ func (s *session) pragmaVersion(u use, e *entry) string {
 	case s.nested > 0:
 		return fmt.Sprintf("%s version %s is required where %s's $VERSION is %s", u.module, u.version, u.module, e.version)
 	}
-	s.res.Error = &CompileError{Module: u.module, Pos: u.end, Message: fmt.Sprintf("%s version %s required--this is only version %s",
-		u.module, strconv.FormatFloat(want, 'f', -1, 64), e.version)}
+	s.fail(u.module, u.end, fmt.Sprintf("%s version %s required--this is only version %s",
+		u.module, strconv.FormatFloat(want, 'f', -1, 64), e.version))
 	return ""
 }
 

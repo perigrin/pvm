@@ -76,8 +76,9 @@ type Refusal struct{ Module, Reason string }
 
 // Result is what one Load found: the file's declarations, hints, operators and unread imports in statement order, every
 // module read (in the order first read), every module refused and every BEGIN block of the file skipped. Defined are
-// the subs each module defines, in any package, by qualified name, from the use that first loads it (§5.2a). Error is
-// perl's compile error refusing the file, nil for none; where it is set, it is the Result's only diagnostic.
+// the subs each module defines, in any package, by qualified name, from the use that first loads it (§5.2a). Errors are
+// the compile errors its statements give, in file order, and Error the first, the one perl stops at, nil for none. The
+// rest of the file is read past each, as past any import that is not followed.
 type Result struct {
 	Decls     []Decl
 	Defined   []Decl
@@ -88,6 +89,7 @@ type Result struct {
 	Refused   []Refusal
 	Skipped   []Skipped
 	Error     *CompileError
+	Errors    []*CompileError
 	// Opened is the end of the file's statement that led to the first load of a module from its .tpm, directly or
 	// through other modules, from which every package is open; 0 for none.
 	Opened int
@@ -572,9 +574,8 @@ var natives = map[string]bool{"strict": true, "warnings": true, "feature": true,
 // same file's package of that name, since perl then requires nothing; otherwise one read from its `.tpm` or found on
 // @INC. A BEGIN block's `CLASS->import` requires nothing either, so a class not found is the package of that name in
 // the file that imports it, where it has one. A native pragma is located while the whole @INC is not known. A module
-// not located at the top-level file's use, with the whole @INC known, is perl's Can't locate (a native pragma too, as
-// on 5.42.0 `BEGIN { @INC = () } use strict;`): recorded as the file's error, and nil returned. Otherwise it is a
-// loader gap.
+// not located is a loader gap, and at the top-level file's use, with the whole @INC known, perl's Can't locate too (a
+// native pragma's as well, as on 5.42.0 `BEGIN { @INC = () } use strict;`).
 func (s *session) locate(u use) *entry {
 	if st, ok := s.written[u.module]; ok {
 		return &entry{facts: st.importFacts(u.module, u.end)}
@@ -595,14 +596,18 @@ func (s *session) locate(u use) *entry {
 			// perl 5.42.0 gives no hint for a one-character name: `use Q;` against `use Ab;` and `use A::Q;`
 			hint = " (you may need to install the " + u.module + " module)"
 		}
-		s.res.Error = &CompileError{Module: u.module, Pos: u.end, Message: fmt.Sprintf(
-			"Can't locate %s.pm in @INC%s %s", path, hint, s.checked())}
-		return nil
+		s.fail(u.module, u.end, fmt.Sprintf("Can't locate %s.pm in @INC%s %s", path, hint, s.checked()))
 	}
 	if s.inc.Known && s.partial != "" {
 		return &entry{reason: notFound + "; @INC is not known in full: " + s.partial}
 	}
 	return e
+}
+
+// fail records a compile error of the top-level file at a statement ending at pos.
+func (s *session) fail(module string, pos int, message string) {
+	s.res.Errors = append(s.res.Errors, &CompileError{Module: module, Pos: pos, Message: message})
+	s.res.Error = s.res.Errors[0]
 }
 
 // checked is perl 5.42.0's list of the @INC entries a Can't locate searched: `(@INC entries checked: /a /b)`, and

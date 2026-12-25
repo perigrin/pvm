@@ -51,7 +51,7 @@ func NewNodeProjectIndex(inc load.INC) *NodeProjectIndex {
 // AnalyzeFile loads the file at path through the chart's loader on the index's @INC, parses it under the scope the
 // loader gives, and analyses it with AnalyzeNode over this index. A file is analysed once; asked again, or while its
 // analysis is under way, it is the analysis made, which a call back into it reads before its subs are known. A file
-// the loader refuses with perl's compile error, or the chart refuses, is an error.
+// the chart refuses is an error; perl's compile errors at its imports are the analysis's Loaded.Errors.
 func (idx *NodeProjectIndex) AnalyzeFile(path string) (*NodeFileAnalysis, error) {
 	if a, ok := idx.files[path]; ok {
 		return a, nil
@@ -63,9 +63,6 @@ func (idx *NodeProjectIndex) AnalyzeFile(path string) (*NodeFileAnalysis, error)
 		return nil, err
 	}
 	loaded := load.LoadINC(src, idx.inc)
-	if loaded.Error != nil {
-		return nil, fmt.Errorf("%s: %s", path, loaded.Error.Message)
-	}
 	s, ref, err := cst.Parse(src, loaded.Scope())
 	if err != nil {
 		return nil, err

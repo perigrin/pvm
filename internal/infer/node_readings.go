@@ -424,7 +424,7 @@ func (w *nodeWalk[N]) gap(name string, from, pos int) bool {
 	if from < 0 && strings.Contains(strings.TrimSuffix(name, "::"), "::") && len(l.Loaded) > 0 {
 		return true
 	}
-	if e := l.Error; e != nil && from < e.Pos && e.Pos <= pos {
+	if slices.ContainsFunc(l.Errors, func(e *load.CompileError) bool { return from < e.Pos && e.Pos <= pos }) {
 		return true
 	}
 	return len(w.unread(name, from, pos)) > 0

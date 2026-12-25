@@ -158,6 +158,22 @@ func TestNodeInferCallIntoMissingModule(t *testing.T) {
 	}
 }
 
+// TestNodeInferPastMissingModule: a file using a module missing from the whole @INC is analysed, with perl's error in
+// its Loaded.Errors: what does not hang on the module is typed and checked.
+func TestNodeInferPastMissingModule(t *testing.T) {
+	src := "use Missing;\nsub f ($$) { return 1 }\nmy $x = f(1, 2);\nf(1);\n"
+	_, res, root := indexed(t, load.INC{Default: []string{t.TempDir()}, Known: true}, src)
+	if errs := res.Loaded.Errors; len(errs) != 1 || errs[0].Module != "Missing" || errs[0].Line != 1 {
+		t.Errorf("errors %+v, want Missing's at line 1", errs)
+	}
+	if got := callType(t, res, root, src, "f(1, 2)"); got != ptypes.Int {
+		t.Errorf("f(1, 2) is %v, want Int", got)
+	}
+	if len(res.Diagnostics) != 1 || res.Diagnostics[0].Code != infer.CodeCallArity {
+		t.Errorf("diagnostics %+v, want f(1)'s call_arity alone", res.Diagnostics)
+	}
+}
+
 // TestNodeProjectIndexCycle: modules that use each other are each analysed once, and indexing ends. Cyc::A's a calls
 // into Cyc::B while A is being analysed, and B's b calls back into A, which is not yet known.
 func TestNodeProjectIndexCycle(t *testing.T) {
