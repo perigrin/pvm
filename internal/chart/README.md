@@ -687,11 +687,24 @@ force there.
   statements brought in or left unread. Another scope, or any of those
   different, has that part done again.
   A cache holds at most 160 MiB, drops the readings least recently used past
-  that, and holds none larger than a quarter of it. The count of a reading's
-  size is an estimate: over six sources of 200 and 400 lines it was 3% to 28%
-  under the heap in use. Not cached are the file loaded itself, a load that
+  that, and holds none larger than a quarter of it. A reading's size
+  is an estimate. Not cached are the file loaded itself, a load that
   perl's error ends, and a module with a `BEGIN` block that reads more of a
   path the fix-up then left than the subs it declares.
+
+  Measured with one cache in one process (perl 5.42.0's `@INC`), on every `.pm` of
+  chalk's `lib/` and then of perl 5.42.0's core library:
+
+  | | chalk, 224 files | core, 764 files |
+  |---|---|---|
+  | modules read from source | 2,798 | 7,764 |
+  | parse taken from the cache | 93% | 96% |
+  | facts taken from it too | 90% | 86% |
+  | time without a cache | 12.2 s | 58 s |
+  | time with it | 2.7 s | 12 s |
+
+  The heap in use after them was 9 MB and 10 MB without it, 114 MB and 120 MB with.
+  The core library's readings passed the limit, and 355 were dropped.
 
 The loader decides each branch point (below, "Branch points") as perl's
 compile order reaches it (perigrin: "Incremental loader", then "Re-parse is
