@@ -159,15 +159,37 @@ func TestEmptyListIsAnOperand(t *testing.T) {
 // any or all a builtin. CORE::each is always the builtin.
 func TestBuiltinArityOverridden(t *testing.T) {
 	for src, want := range map[string]int{
-		"each();\n":                                                    1,
-		"use subs 'each'; each();\n":                                   0,
-		"use subs 'each'; CORE::each();\n":                             1,
-		"each(); use subs 'each';\n":                                   1,
-		"use NoSuchModule; each();\n":                                  0,
-		"use NoSuchModule; CORE::each();\n":                            1,
-		"each(); use NoSuchModule;\n":                                  1,
-		"use Test::More; each();\n":                                    1,
-		"BEGIN { *{\"CORE::GLOBAL::$ENV{N}\"} = sub {1} } each();\n":   0,
+		"each();\n":                                                  1,
+		"use subs 'each'; each();\n":                                 0,
+		"use subs 'each'; CORE::each();\n":                           1,
+		"each(); use subs 'each';\n":                                 1,
+		"use NoSuchModule; each();\n":                                0,
+		"use NoSuchModule; CORE::each();\n":                          1,
+		"each(); use NoSuchModule;\n":                                1,
+		"use Test::More; each();\n":                                  1,
+		"BEGIN { *{\"CORE::GLOBAL::$ENV{N}\"} = sub {1} } each();\n": 0,
+		// lock is a weak keyword: any sub of its name is called in its place, and no other builtin's.
+		"lock();\n":                                                            1,
+		"sub lock {1} lock();\n":                                               0,
+		"sub lock; lock();\n":                                                  0,
+		"sub lock {1} CORE::lock();\n":                                         1,
+		"package Q; sub lock {1} lock();\n":                                    0,
+		"package Q; sub lock {1} package main; lock();\n":                      1,
+		"package CORE::GLOBAL; use subs 'lc'; package main; lc(1, 2);\n":       0,
+		"package CORE::GLOBAL; use subs 'lc'; package main; CORE::lc(1, 2);\n": 1,
+		"lc(1, 2); package CORE::GLOBAL; use subs 'lc';\n":                     1,
+		// A lexical import ends with its block.
+		"{ use builtin 'trim'; } trim(1, 2);\n":                 0,
+		"{ use builtin 'trim'; trim(1, 2); }\n":                 1,
+		"use builtin 'trim'; { 1 } { trim(1, 2); }\n":           1,
+		"new Foo (do { use builtin 'trim'; trim(1, 2) }), 2;\n": 1, // walked once for each reading
+		"sub g { use builtin 'trim'; 1 } trim(1, 2);\n":         0,
+		"package P { use builtin 'trim'; } trim(1, 2);\n":       0,
+		"BEGIN { builtin->import('trim') } trim(1, 2);\n":       1,
+		// perl has no error of count for these three, which a feature makes builtins too.
+		"use Test::More; sub evalbytes {1} evalbytes(1, 2);\n":         0,
+		"use Test::More; sub __SUB__ {1} __SUB__(1);\n":                0,
+		"use Test::More; sub __CLASS__ {1} __CLASS__(1);\n":            0,
 		"use feature 'fc'; my $x; fc($x, $x);\n":                       1,
 		"use feature 'fc'; use Test::More; my $x; fc($x, $x);\n":       0,
 		"use feature 'fc'; use Test::More; my $x; CORE::fc($x, $x);\n": 1,
@@ -182,8 +204,10 @@ func TestBuiltinArityOverridden(t *testing.T) {
 // before it is.
 func TestBuiltinArityAfterCompileError(t *testing.T) {
 	for src, want := range map[string]int{
-		"use NoSuchModule; each();\n": 0,
-		"each(); use NoSuchModule;\n": 1,
+		"use NoSuchModule; each();\n":                0,
+		"each(); use NoSuchModule;\n":                1,
+		"use NoSuchModule; sub f ($) {1} f(1, 2);\n": 0, // a prototype, or a signature
+		"sub f ($) {1} f(1, 2); use NoSuchModule;\n": 1,
 	} {
 		l := load.LoadINC([]byte(src), load.INC{Known: true})
 		if l.Error == nil {
@@ -196,14 +220,24 @@ func TestBuiltinArityAfterCompileError(t *testing.T) {
 	}
 }
 
-// TestBuiltinArityCountsArguments: perl 5.42.0 counts what a parenthesized list that is the whole list of some builtins
-// holds, `pipe(my ($r, $w))`, and as one that of others, `localtime((1, 2))`, which it refuses, so neither is judged;
-// a list of one item is that item.
+// TestBuiltinArityCountsArguments: only what certainly is one argument is counted. perl 5.42.0 takes a list as the items
+// it holds for some builtins, `pipe(my ($r, $w))`, and as one for others, `localtime((1, 2))`, which it refuses, so
+// neither is judged. An array is one argument as it is written, and a list of one item is that item.
 func TestBuiltinArityCountsArguments(t *testing.T) {
 	for src, want := range map[string]int{
 		"pipe(my ($r, $w));\n":       0,
 		"pipe my ($r, $w) or die;\n": 0,
 		"link((1, 2));\n":            0,
+		"rename qw(a b) or die;\n":   0,
+		"rename(qw(a b));\n":         0,
+		"symlink qw(a b);\n":         0,
+		"atan2(+(1, 2));\n":          0,
+		"pipe(local ($p, $q));\n":    0,
+		"atan2(1 ? (1, 2) : 3);\n":   0,
+		"rename(qw(a));\n":           1,
+		"my @a; atan2(@a);\n":        1,
+		"my $x; atan2(+$x);\n":       1,
+		"atan2(1 ? 2 : 3);\n":        1,
 		"localtime((1), 2);\n":       1,
 		"localtime((1, 2), 2);\n":    0,
 		"my $x; do($x, $x);\n":       1,
@@ -213,6 +247,22 @@ func TestBuiltinArityCountsArguments(t *testing.T) {
 	} {
 		if got := errorsIn(t, src); len(got) != want {
 			t.Errorf("%q: %v, want %d", src, got, want)
+		}
+	}
+}
+
+// TestNoRefusalOfCompiledCalls: a call of a builtin, or of a sub with a prototype, that perl 5.42.0 compiles has neither
+// refusal code, however its arguments are written. Those that end in `{1}`, a hash to perl, the chart may refuse.
+func TestNoRefusalOfCompiledCalls(t *testing.T) {
+	for _, f := range recorded(t, "testdata/compiled_calls.txt", 1) {
+		src := f[0] + "\n"
+		if s, _, err := cst.Parse([]byte(src), load.Load([]byte(src)).Scope()); (err != nil || s == nil) && strings.HasSuffix(src, "{1};\n") {
+			continue
+		}
+		for _, d := range errorsIn(t, src) {
+			if d.Code == infer.CodeCallArity || d.Code == infer.CodeRefScalarSlot {
+				t.Errorf("%q: %s %s; perl compiles it", src, d.Code, d.Message)
+			}
 		}
 	}
 }
@@ -325,18 +375,31 @@ func TestCallArityOnlyWhenEveryReadingContradicts(t *testing.T) {
 	})
 }
 
-// TestPrototypeAfterUnreadHints: an import whose hints alone are unread brings no sub, so a prototype holds after it. It
-// may turn signatures on, so one that is a signature too is not judged. perl 5.42.0 refuses all but the last, whose
-// signatures the source turns on.
-func TestPrototypeAfterUnreadHints(t *testing.T) {
+// TestParenthesizedPrototypeMayBeSignature: what is in parentheses after a sub's name says nothing of its arguments
+// where something before it that was not read may have turned signatures on: an import, a condition, a BEGIN block, a
+// module that is not there. perl 5.42.0 compiles each source with no error here where it does turn them on, and
+// refuses the others.
+func TestParenthesizedPrototypeMayBeSignature(t *testing.T) {
+	const no = infer.CodeCallArity
 	wantCodes(t, map[string]string{
-		"use Test::More; sub f ($$) {1} f(1);\n":              infer.CodeCallArity,
-		"sub f ($$) {1} use Test::More; f(1);\n":              infer.CodeCallArity,
-		"sub f ($) {1} use Test::More; f(1, 2);\n":            infer.CodeCallArity,
-		"use Test::More; sub f :prototype($) {1} f(1, 2);\n":  infer.CodeCallArity,
-		"use Test::More; sub f (\\$) {1} f(1);\n":             infer.CodeRefScalarSlot,
-		"use Test::More; sub f ($) {1} f(1, 2);\n":            "",
-		"use feature 'signatures'; sub f ($x) {1} f(1, 2);\n": "",
+		"sub f ($$) {1} f(1);\n":                                                                        no,
+		"sub f ($$) {1} use Test::More; f(1);\n":                                                        no,
+		"sub f ($) {1} use Test::More; f(1, 2);\n":                                                      no,
+		"use Test::More; sub f :prototype($) {1} f(1, 2);\n":                                            no,
+		"use Test::More; my sub f :prototype($) {1} f(1, 2);\n":                                         no,
+		"my sub f ($) {1} f(1, 2);\n":                                                                   no,
+		"use strict; use warnings; sub f ($) {1} f(1, 2);\n":                                            no,
+		"use Test::More; sub f ($) {1} f(1, 2);\n":                                                      "",
+		"use Test::More; sub f ($,$) {1} f(1);\n":                                                       "",
+		"use Test::More; sub f ($=) {1} f();\n":                                                         "",
+		"use Test::More; sub f ($,@) {1} f();\n":                                                        "",
+		"use Test::More; my sub f ($) {1} f(1, 2);\n":                                                   "",
+		"use Test::More; sub f (\\$) {1} f(1);\n":                                                       "",
+		"use NoSuchModule -signatures; sub f ($) {1} f(1, 2);\n":                                        "",
+		"use if $^X, feature => 'signatures'; sub f ($) {1} f(1, 2);\n":                                 "",
+		"BEGIN { my $x = 'signatures'; require feature; feature->import($x) } sub f ($) {1} f(1, 2);\n": "",
+		"BEGIN { $^H{feature_signatures} = 1; $^H |= 0x1c020000 } sub f ($) {1} f(1, 2);\n":             "",
+		"use feature 'signatures'; sub f ($x) {1} f(1, 2);\n":                                           "",
 	})
 }
 
@@ -373,11 +436,18 @@ func TestRefScalarSlot(t *testing.T) {
 // TestRefScalarSlotMissed: perl 5.42.0 refuses each of these as no scalar lvalue, and the walk reports none.
 func TestRefScalarSlotMissed(t *testing.T) {
 	wantCodes(t, map[string]string{
-		"(1)++;\n":                      "",
-		"sub f (\\$); f((1));\n":        "",
-		"sub f (\\$); f(<STDIN>);\n":    "",
-		"sub f (\\$); f(`ls`);\n":       "",
-		"use constant PI => 3; ++PI;\n": "",
-		"use vars qw(&g); ++g();\n":     "",
+		"(1)++;\n":                            "",
+		"my @a; (@a) x= 3;\n":                 "",
+		"my $x; ($x++)++;\n":                  "",
+		"__LINE__++;\n":                       "",
+		"*x .= 1;\n":                          "",
+		"my @a; %a[0]++;\n":                   "",
+		"sub f (\\$); my $x; f(\\$x);\n":      "",
+		"sub f (\\$); my $x; f(do { $x });\n": "",
+		"sub f (\\$); f((1));\n":              "",
+		"sub f (\\$); f(<STDIN>);\n":          "",
+		"sub f (\\$); f(`ls`);\n":             "",
+		"use constant PI => 3; ++PI;\n":       "",
+		"use vars qw(&g); ++g();\n":           "",
 	})
 }

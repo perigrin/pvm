@@ -55,9 +55,11 @@ type Symbol struct {
 	// rather than computing one; nil when it has no span. It is the id of
 	// whichever tree the walk read, so the table is bound to none.
 	decl any
-	// proto is a lexical sub's prototype, parens included, "" where it has none, and body whether it has its body yet.
-	proto string
-	body  bool
+	// proto is a lexical sub's prototype, parens included, "" where it has none, parens whether it is written in
+	// parentheses after the name, and body whether it has its body yet.
+	proto  string
+	parens bool
+	body   bool
 	// our is the qualified name of the package's sub an `our sub` names, "" for any other symbol.
 	our string
 	// was is the declaration of the same lexical sub this one completes, which holds until its body ends.

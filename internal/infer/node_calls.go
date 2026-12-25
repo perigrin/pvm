@@ -76,6 +76,7 @@ func (w *nodeWalk[N]) code(body N, f func()) subReturns {
 	f()
 	w.st.ExitScope()
 	w.st.UndoFrameIn(scope)
+	w.blocks[body.Span().Start] = body.Span().End
 	rs := *w.returns
 	w.returns, w.pkg, w.strict = saved, pkg, strict
 	// After the code a variable it writes holds what it held or what the code wrote, as it has run or not: perl
@@ -307,7 +308,7 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 	name, proto, body, lexical, our, method, hasBody := h.name, h.proto, h.body, h.lexical, h.our, h.method, h.hasBody
 	sp := n.Span()
 	sym := Symbol{Name: "&" + name, Type: types.Code, Kind: SymSubroutine, StartByte: uint32(sp.Start), EndByte: uint32(sp.End),
-		decl: n.ID(), proto: proto, body: hasBody}
+		decl: n.ID(), proto: proto, parens: h.parens, body: hasBody}
 	q, scope, key := qualify(name, w.pkg), w.st.current, sym.Name
 	switch {
 	case our:
@@ -474,6 +475,7 @@ func (w *nodeWalk[N]) packageStmt(n N, r int) {
 	w.st.EnterScope("block")
 	w.children(n, r)
 	w.st.ExitScope()
+	w.blocks[n.Span().Start] = n.Span().End
 	w.pkg, w.strict = saved, strict
 }
 
@@ -620,11 +622,21 @@ func (w *nodeWalk[N]) imported(name string, pos int) (load.Decl, bool) {
 	}
 	q := qualify(name, w.pkg)
 	for _, d := range w.opts.Loaded.Decls {
-		if d.Pos <= pos && (d.Lexical && d.Name == name || !d.Lexical && qualify(colons(d.Name), d.Package) == q) {
+		if d.Pos <= pos && (d.Lexical && d.Name == name && !w.ended(d.Pos, pos) || !d.Lexical && qualify(colons(d.Name), d.Package) == q) {
 			found, ok = d, true
 		}
 	}
 	return found, ok
+}
+
+// ended is whether a block around byte from ended before byte pos, and with it what is lexical there.
+func (w *nodeWalk[N]) ended(from, pos int) bool {
+	for start, end := range w.blocks {
+		if start < from && from < end && end <= pos {
+			return true
+		}
+	}
+	return false
 }
 
 // lexicalSub is the lexical sub name names at byte pos, as it was last declared before it.

@@ -62,6 +62,16 @@ func (c *coreTypes) accepts(name string, n int) (ok, known bool) {
 	return n >= least && (most < 0 || n <= most), true
 }
 
+// widest is the most arguments the builtin name's candidates name, or the fewest its prototype needs: one that takes no
+// count up to that takes none beyond it.
+func (c *coreTypes) widest(name string) int {
+	most, _ := protoArity(c.protos[name])
+	for _, s := range c.builtin(name) {
+		most = max(most, len(s.Params))
+	}
+	return most
+}
+
 // takesExtra is whether perl 5.42.0 compiles a call of the builtin name with more arguments than it takes, `close($x,
 // $x)`: one CORE.tpm marks `:extra_args`, or whose only slot is a handle, `*`, or a reference to what it is given,
 // `\[$@%*]` (TestBuiltinArityIsPerls).

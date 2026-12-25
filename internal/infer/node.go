@@ -60,6 +60,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 		nodeFacts: newNodeFacts(),
 		subs:      map[string][]declared{},
 		useVars:   map[string]bool{},
+		blocks:    map[int]int{},
 		said:      map[Diagnostic]bool{},
 		pkg:       "main",
 		product:   1,
@@ -120,6 +121,8 @@ type nodeWalk[N cst.Node[N]] struct {
 	aggregate map[cst.ID]string
 	// subs is each declaration of a package sub this file makes, with a body or without, by its qualified name.
 	subs map[string][]declared
+	// blocks is where each block walked so far ends, by where it starts.
+	blocks map[int]int
 	// useVars is the variables `use vars` declares, `$main::x`. Only checkGlobal reads them: they are no lexicals, so
 	// the symbol table does not hold them.
 	useVars map[string]bool

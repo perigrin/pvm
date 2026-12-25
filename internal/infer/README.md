@@ -241,7 +241,10 @@ declared fact, so another reading perl compiles is kept in its place.
   `select(1, 2)`. perl 5.42.0 compiles some builtins with more arguments than
   they use, `close($x, $x)`, and `not()` and `do()` with none.
   `testdata/builtin_arity.txt` records perl's verdict on every builtin with
-  none to six (`TestBuiltinArityIsPerls`). Where the readings of the arguments
+  none to six (`TestBuiltinArityIsPerls`). An argument of a builtin counts as
+  one only where it certainly is one: a variable, or a form that gives one value.
+  perl takes a list as its items for some, `rename qw(a b)`, and as one for others,
+  so a call with any other argument, `rename(f())`, is not judged. Where the readings of the arguments
   count differently, `f(new Foo (1), 2)`, only a count none of them has right is
   an error (`TestCallArityOnlyWhenEveryReadingContradicts`).
 - `ref_scalar_slot`: an operand that is no scalar lvalue where perl takes a
@@ -251,18 +254,34 @@ declared fact, so another reading perl compiles is kept in its place.
   literal, a whole array or hash, `!$x`, and a call of a sub this file declares
   before it without `:lvalue` (`notScalarLvalue`). perl 5.42.0 also refuses the
   following, which the walk misses (`TestRefScalarSlotMissed`): a list in
-  parentheses, `(1)++`; a command and a `<STDIN>`; and a constant or an imported
-  sub, since the loader does not say whether that is `:lvalue`.
+  parentheses, `(1)++`, `(@a) x= 3`; a command and a `<STDIN>`; the value of
+  another operator, `($x++)++`, of a reference, `sref(\$x)`, or of a block,
+  `sref(do { $x })`; `__LINE__++`; a glob, `*x .= 1`; a slice of keys and values,
+  `%a[0]++`; and a constant or an imported sub, since the loader does not say
+  whether that is `:lvalue`. One error is false: perl compiles `@a ^^= 1` and dies
+  when it runs, but `CORE.tpm` declares the left of `^^=` `\$` (issue
+  01a2aaeb-0cb5).
 
 Only what is certain is an error. A call that some import overrides, `use subs
 'each'`, is that sub's call; and one after an import or a `BEGIN` block that
 may bring a name the loader did not read is held, since that may have overridden
-the builtin: nothing is reported and no reading is ruled out. `use Test::More`,
+the builtin: nothing is reported and no reading is ruled out. The same holds
+after any import into `CORE::GLOBAL`, and where the file declares a sub by the
+builtin's name before the call: perl calls it in place of `lock`, and of no other
+builtin, which `CORE.tpm` does not say. An import `use builtin` makes is lexical
+and ends with its block (`ended`). `use Test::More`,
 whose names are read and whose hints are not, overrides nothing; only a word that is
 a keyword under a feature, as `fc` is, is held after it, and the chart says
-which those are (`load.FeatureGated`). `CORE::each()` is always the builtin (`TestBuiltinArityOverridden`). A call with a parenthesized list among its
-arguments is not judged either, since perl counts `pipe(my ($r, $w))` as two
-and `localtime((1, 2))` as one: `localtime((1, 2))` is an error the walk misses.
+which those are (`load.FeatureGated`). `CORE::each()` is always the builtin (`TestBuiltinArityOverridden`).
+
+What is written in parentheses after a sub's name is a prototype only where
+signatures are certainly off. After anything unread that may have turned them on,
+the hints of `use Test::More` too, it says nothing of the sub's arguments;
+`:prototype($$)` always does (`TestParenthesizedPrototypeMayBeSignature`).
+
+`testdata/compiled_calls.txt` has a call that perl 5.42.0 compiles for each way
+to write the arguments and each count a builtin or a prototype takes, and none has
+an error (`TestNoRefusalOfCompiledCalls`).
 
 `testdata/refusal_codes.txt` records what perl 5.42.0 says of 204 sources, both
 those it refuses and near ones it compiles, which raise no error

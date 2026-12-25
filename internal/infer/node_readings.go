@@ -362,7 +362,7 @@ func (w *nodeWalk[N]) declaredSub(name string, pos int) (d declared, ok bool) {
 	var all []declared
 	if sym, found := w.lexicalSub(name, pos); found {
 		if sym.our == "" {
-			return declared{proto: sym.proto, name: name, pos: int(sym.EndByte), lexical: true, parens: true}, true
+			return declared{proto: sym.proto, name: name, pos: int(sym.EndByte), lexical: true, parens: sym.parens}, true
 		}
 		name, q = sym.our, sym.our
 	}
@@ -760,16 +760,12 @@ func (w *nodeWalk[N]) argCount(arg N) (least, most int) {
 	return least, most
 }
 
-// maybeSignature is whether the prototype d writes may be a signature instead: an import before it whose hints are unread
-// may turn the signatures feature on. perl 5.42.0 then compiles `sub f ($) {1} f(1, 2)`, and dies when it runs. Only these
-// four are both; it refuses `($$)` as a signature.
+// maybeSignature is whether what d writes in parentheses after its name may be a signature, not a prototype: it is no
+// prototype for certain unless everything before it that could have turned the signatures feature on was read.
 func (w *nodeWalk[N]) maybeSignature(d declared) bool {
-	switch strings.Join(strings.Fields(d.proto), "") {
-	case "()", "($)", "(@)", "(%)":
-		return d.parens && w.opts.Loaded != nil &&
-			slices.ContainsFunc(w.opts.Loaded.Unread, func(u load.Unread) bool { return u.Hints && u.Pos < d.pos })
-	}
-	return false
+	l := w.opts.Loaded
+	return d.parens && (l == nil || l.Error != nil && l.Error.Pos <= d.pos ||
+		slices.ContainsFunc(l.Unread, func(u load.Unread) bool { return u.Pos <= d.pos }))
 }
 
 // refuse reports n as what perl refuses at compile time, by its refusal code, and the reading that has it as

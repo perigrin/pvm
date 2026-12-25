@@ -44,8 +44,7 @@ func (w *nodeWalk[N]) checkBuiltinArity(written string, n N, args []N) bool {
 	if ok || !known || k == 0 && len(w.core.operator(name, "prefix")) > 0 || slices.ContainsFunc(args, func(a N) bool { return !w.counted(a) }) {
 		return true
 	}
-	// No builtin that needs a count of arguments needs more than msgrcv's five.
-	for more := k + 1; more <= 5; more++ {
+	for more := k + 1; more <= w.core.widest(name); more++ {
 		if fits, _ := w.core.accepts(name, more); fits {
 			return !w.refuse(n, CodeCallArity, "Not enough arguments for "+name, w.mayOverride(written, n.Span().Start))
 		}
@@ -56,25 +55,22 @@ func (w *nodeWalk[N]) checkBuiltinArity(written string, n N, args []N) bool {
 	return !w.refuse(n, CodeCallArity, "Too many arguments for "+name, w.mayOverride(written, n.Span().Start))
 }
 
-// counted is whether arg is one argument of the builtin call it is in. perl takes a parenthesized list that is the whole
-// list of some as its items, `pipe(my ($r, $w))`, and of others as one, `localtime((1, 2))`; and a comma list of several
-// readings is not split.
+// counted is whether arg certainly is one argument of the builtin call it is in: a variable as it is written, an array
+// too, or a form that is one value. perl takes others as the items they hold, `rename qw(a b)`, `pipe(local ($r, $w))`,
+// or as one, `localtime((1, 2))`, by the builtin and the form.
 func (w *nodeWalk[N]) counted(arg N) bool {
-	u, rule := w.unwrap(arg)
-	if u.Readings() > 1 {
-		return u.Symbol() != "listexpr" && u.Symbol() != "expr"
-	}
-	if strings.HasPrefix(rule, "myattrterm ::= KW_MY") {
-		u = u.Child(0, 1)
-	}
-	items, ok := w.parenthesized(u)
-	return !ok || len(items) == 1 && w.counted(items[0])
+	_, rule := w.unwrap(arg)
+	return nodeRules[rule] == rVariable || !w.flattens(arg)
 }
 
 // mayOverride is whether something the loader did not read may make the word name at byte pos another sub's than the
 // builtin's. An import whose hints alone are unread, `use Test::More`, overrides nothing, but may turn off the feature
 // that makes the word a builtin (load.FeatureGated): perl 5.42.0 then compiles `sub fc {1} fc(1, 2)`. `CORE::name` is
 // always the builtin.
+//
+// A sub this file declares by the name holds it too, though perl calls that only in place of `lock` (perl 5.42.0's
+// toke.c, "any sub overrides weak keyword"): the chart reads the builtin there, and CORE.tpm does not say which are so.
+// So does any import into CORE::GLOBAL, where a glob or a list may name more than the loader says.
 func (w *nodeWalk[N]) mayOverride(name string, pos int) bool {
 	l := w.opts.Loaded
 	switch {
@@ -83,7 +79,12 @@ func (w *nodeWalk[N]) mayOverride(name string, pos int) bool {
 	case l == nil || l.Error != nil && l.Error.Pos <= pos:
 		return true
 	}
-	return slices.ContainsFunc(l.Unread, func(u load.Unread) bool {
+	if _, ok := w.declaredSub(name, pos); ok {
+		return true
+	}
+	return slices.ContainsFunc(l.Decls, func(d load.Decl) bool {
+		return d.Pos <= pos && strings.HasPrefix(qualify(colons(d.Name), d.Package), "CORE::GLOBAL::")
+	}) || slices.ContainsFunc(l.Unread, func(u load.Unread) bool {
 		return u.Pos <= pos && (u.Name == "" || bareName(u.Name) == name) && (!u.Hints || load.FeatureGated(name))
 	})
 }
@@ -253,7 +254,9 @@ func (w *nodeWalk[N]) flattens(arg N) bool {
 	case rSubscript:
 		// `(1, 2)[0, 1]` and `qw(a b)[0, 1]` are slices of a list.
 		return strings.HasPrefix(rule, "subscripted ::= PERLY_PAREN_OPEN") || strings.HasPrefix(rule, "subscripted ::= QWLIST")
-	case rArylen, rGlob, rPrefix, rIncDec, rAnonArray, rAnonHash, rAnonSub:
+	case rPrefix:
+		return w.text(u.Child(0, 0)) == "+" && w.flattens(u.Child(0, 1))
+	case rArylen, rGlob, rIncDec, rAnonArray, rAnonHash, rAnonSub:
 		return false
 	case rVariable:
 		return !strings.HasPrefix(rule, "scalar ::=")
