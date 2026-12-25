@@ -572,3 +572,7 @@ $z = fc ~x $y;	MULOP	($z = ('fc' x $y));
 $z = __SUB__ ~x 3;	MULOP	($z = '__SUB____SUB____SUB__');
 use feature 'fc'; $z = fc ~x + 1;	BAREWORD	($z = fc(('x' + 1)));
 use feature 'fc'; use constant x => 5; $z = fc ~x;	BAREWORD|FUNC0SUB	($z = '5');
+use feature 'switch'; no warnings; for (1) { when (1) { break ~x 3 } }	MULOP	foreach $_ (1) { when (1) { ((break) x 3); } }
+use feature 'switch'; no warnings; for (1) { when (1) { break ~x $y } }	MULOP	foreach $_ (1) { when (1) { ((break) x $y); } }
+use feature 'switch'; no warnings; for (1) { when (1) { break ~x; } }	REFUSED	refused: syntax error at -e line 1, near "x;"
+$z = break ~x 3;	MULOP	($z = 'breakbreakbreak');

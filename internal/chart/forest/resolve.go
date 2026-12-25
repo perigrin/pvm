@@ -139,7 +139,7 @@ type scopeGrammar struct {
 	noamp, func0sub, uniopsub, lstopsub, methcall0, methcall, bareword int
 	lstop, fn, prototype, privateref, attrlist, my                     int
 	subStmt, sigStmt, pkgStmt, pkgBlock, classStmt, classBlock         int
-	comma, uniop, loopex, require, mulop                               int
+	comma, uniop, loopex, require, mulop, func0, func0op               int
 	// decided is the readings above, term the terminals that begin a term, keyword the readings a feature keyword's
 	// own classes give it (grammar.FeatureReading), and sig and plainSub a sub's with signatures on and off, by symbol id
 	decided, term, keyword, sig, plainSub []bool
@@ -157,11 +157,12 @@ func buildScopeGrammar(tab *grammar.Tables) *scopeGrammar {
 		sigStmt: id("bare_statement_sub_signature"), pkgStmt: id("bare_statement_package_declaration"),
 		pkgBlock: id("bare_statement_package_definition"), classStmt: id("bare_statement_class_declaration"),
 		classBlock: id("bare_statement_class_definition"),
-		comma:      id("PERLY_COMMA"), uniop: id("UNIOP"), loopex: id("LOOPEX"), require: id("KW_REQUIRE"), mulop: id("MULOP")}
+		comma:      id("PERLY_COMMA"), uniop: id("UNIOP"), loopex: id("LOOPEX"), require: id("KW_REQUIRE"), mulop: id("MULOP"),
+		func0: id("FUNC0"), func0op: id("FUNC0OP")}
 	t, subs := id("term"), []int{id("KW_SUB_named"), id("KW_SUB_anon"), id("KW_SUB_named_sig"), id("KW_SUB_anon_sig")}
 	g.ok = !slices.Contains(append([]int{g.noamp, g.func0sub, g.uniopsub, g.lstopsub, g.methcall0, g.methcall, g.bareword,
 		g.lstop, g.fn, g.prototype, g.privateref, g.attrlist, g.my, g.subStmt, g.sigStmt, g.pkgStmt, g.pkgBlock, g.classStmt, g.classBlock,
-		g.comma, g.uniop, g.loopex, g.require, g.mulop, t}, subs...), -1)
+		g.comma, g.uniop, g.loopex, g.require, g.mulop, g.func0, g.func0op, t}, subs...), -1)
 	if g.ok {
 		n := len(tab.Symbols)
 		g.decided, g.term, g.keyword, g.sig, g.plainSub = make([]bool, n), make([]bool, n), make([]bool, n), make([]bool, n), make([]bool, n)
@@ -904,8 +905,9 @@ func (r *resolver) repeats(k int, set []int) bool {
 	if !r.is(k, "x") || !slices.Contains(set, r.g.mulop) || r.dead[[2]int{k, r.g.mulop}] {
 		return false
 	}
-	if p := k - 1; !r.is(p, "__CLASS__") && !r.is(p, "__SUB__") && r.feature(p, r.tab.TerminalSets[r.s.Tokens[p].TerminalSet]) {
-		r.dead[[2]int{k, r.g.mulop}] = true // after any other keyword whose feature is on, x is a name or starts a term: `method x {1}`
+	before := r.tab.TerminalSets[r.s.Tokens[k-1].TerminalSet]
+	if !slices.Contains(before, r.g.func0) && !slices.Contains(before, r.g.func0op) && r.feature(k-1, before) {
+		r.dead[[2]int{k, r.g.mulop}] = true // after a keyword that is no term, its feature on, x is a name or starts a term: `method x {1}`
 		return false
 	}
 	if r.s.Raw[r.s.Tokens[k-1].Index].OpensBlock || r.afterX == k {
