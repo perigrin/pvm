@@ -481,7 +481,6 @@ func TestSettledAsIfUnreadBringsNothing(t *testing.T) {
 		{"no Dyn qw(bar); print bar (1);", true},
 		{"{ package P; use Dyn qw(bar); } print bar (1);", true},
 		{"BEGIN { require Dyn; Dyn->import('!bar') } print bar (1);", true},
-		{"use if $x, 'Dyn', 'bar'; print bar (1);", false},
 		{"use Dyn; Dyn->import('bar'); print bar (1);", true},
 	} {
 		dir := dynINC(t)
@@ -514,6 +513,46 @@ func TestSettledAsIfUnreadBringsNothing(t *testing.T) {
 	_, _, tree := buildCST(t, src, infer.Options{Loaded: l})
 	if l.Error == nil || slices.ContainsFunc(preorder(tree.Root()), func(n cst.CSTNode) bool { return n.Symbol() == "indirob" }) {
 		t.Errorf("%q: error %v, want one, and the call", src, l.Error)
+	}
+}
+
+// TestImportPerlMayNotRunIsUnsettled: a word only the list of an import perl may run or not names is perl's call or its
+// handle, so the node is unsettled, silently. Another word is settled as if the import brings nothing.
+func TestImportPerlMayNotRunIsUnsettled(t *testing.T) {
+	for _, c := range []struct {
+		src  string
+		want int // the reading: 0 is the call, 1 the handle, -1 neither
+	}{
+		{"use if $x, 'Dyn', 'bar'; print bar (1);", -1},
+		{"use if $^O eq 'MSWin32', 'Dyn', 'bar'; print bar (1);", -1},
+		{"BEGIN { require Dyn; Dyn->import('bar') if $x } print bar (1);", -1},
+		{"BEGIN { eval { require Dyn; Dyn->import('bar') } } print bar (1);", -1},
+		{"use if 1, 'Dyn', 'bar'; print bar (1);", 0},
+		{"use if $] >= 5.010, 'Dyn', 'bar'; print bar (1);", 0},
+		{"use if $x, 'Dyn', 'bar'; use Dyn 'bar'; print bar (1);", 0},
+		{"use if 0, 'Dyn', 'bar'; print bar (1);", 1},
+		{"use if $x, 'Dyn', 'baz'; print bar (1);", 1},
+		{"use if $x, 'Dyn', 'bar'; print STDERR (1);", 1},
+	} {
+		inc := load.INC{Default: []string{dynINC(t)}, Known: true, Version: "5.042000"}
+		res, root, _ := buildCST(t, c.src, infer.Options{Loaded: load.LoadINC([]byte(c.src), inc)})
+		met := false
+		for _, n := range preorder(root) {
+			if n.Symbol() != "listop" || n.Readings() != 2 {
+				continue
+			}
+			met = true
+			got, ok := res.Settled[n.ID()]
+			if !ok {
+				got = -1
+			}
+			if got != c.want {
+				t.Errorf("%q: settled on reading %d, want %d", c.src, got, c.want)
+			}
+		}
+		if ds := ambiguous8(res); !met || len(ds) > 0 {
+			t.Errorf("%q: a print of two readings: %v; reported %v, want nothing", c.src, met, ds)
+		}
 	}
 }
 

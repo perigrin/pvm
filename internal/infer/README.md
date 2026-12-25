@@ -141,9 +141,12 @@ the CST. There are three outcomes:
   source, and nothing is reported (`TestG8SurvivorsAgreeNoDiagnostic`). It is
   settled on the one that needs nothing from an import the loader did not read:
   the handle in `print STDERR (1)`. A word the import's list names is taken as
-  the sub it brings: `use Dyn qw(bar); print bar (1)` has the call, also from a
-  `use if` or an `import` in a `BEGIN` block, but not after `!bar`, nor for a
-  name a tag or a pattern may bring (`TestSettledAsIfUnreadBringsNothing`).
+  the sub it brings: `use Dyn qw(bar); print bar (1)` has the call, also from an
+  `import` in a `BEGIN` block, but not after `!bar`, nor for a name a tag or a
+  pattern may bring (`TestSettledAsIfUnreadBringsNothing`). Where perl may not
+  run that import, `use if $x, 'Dyn', 'bar'` or one under an `if` in a `BEGIN`
+  block, the node stays unsettled, and nothing is reported
+  (`TestImportPerlMayNotRunIsUnsettled`).
   That import may do otherwise, so this rules no reading out. Where that leaves
   several, or none, the first is taken.
 - **They differ only where one has no type, or none has one.** A type the walk
@@ -182,6 +185,9 @@ the rest report nothing or name the sub's package wrongly:
 - `use constant $n => 1` leaves no gap, since the loader records none for a
   name it cannot read, so `print bar (1)` after it keeps the handle alone where
   `$n` is `bar`;
+- `new Foo::Bar (1)` with a sub `new` gets a G8 after any module is loaded,
+  `use strict` too, where perl has one reading: the loader lists no gap in what
+  a loaded module defines, so it may define a sub `Foo::Bar`;
 - in `new Foo (1)` with a sub `new`, the package `Foo` is not found where only a
   here-document's body, the code of an `s///e`, or a module the file loads, in
   another package's code, names it; and `sort Foo::x 1, 2` is taken to name it;

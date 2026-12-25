@@ -34,6 +34,8 @@ type readingFrame struct {
 	undecided bool
 	// unread is whether this reading is perl's only where an unread import declares the word it turns on.
 	unread bool
+	// either is whether an import perl may run or not names the word this turns on, so that no reading is settled on.
+	either bool
 	// unsure is the errors of seen that only some readings of an undecided node under this one have. perl may take
 	// one of the others, so they rule out nothing here either.
 	unsure map[Diagnostic]bool
@@ -108,6 +110,9 @@ func (w *nodeWalk[N]) readings(n N, k int) types.Type {
 		return nodeRules[ruleText(n.Rule(live[r]))] != rWord
 	}) {
 		agreed.full = false // they agree only in having no type; a name has none to know
+	}
+	if slices.ContainsFunc(kept, func(r int) bool { return frames[r].either }) {
+		agreed.full = false
 	}
 	// Of readings that agree, the one that needs nothing from an unread import, or else the first.
 	pick := max(0, slices.IndexFunc(kept, func(r int) bool { return !frames[r].unread }))
@@ -461,18 +466,22 @@ func wordStart(c byte) bool {
 // calls `new` if that is a sub, and has the object if not.
 //
 // With settle set, it is as if each unread import brings the subs its list names and nothing else, which rules no
-// reading out.
+// reading out; it is slotUnknown where perl may not run that import.
 func (w *nodeWalk[N]) slotReads(op, word, next N, settle bool) slotAnswer {
 	sp, text := word.Span(), w.text(word)
 	_, isSub := w.declaredSub(text, sp.Start)
+	brought := slotHandle
+	if settle {
+		brought = w.brought(text, sp.Start)
+	}
 	if strings.HasPrefix(op.Symbol(), "METHCALL") {
 		switch {
 		case isSub:
 			return slotCall
 		case w.opts.Loaded != nil && slices.Contains(w.opts.Loaded.Loaded, strings.TrimSuffix(text, "::")):
 			return slotHandle
-		case settle && w.brought(text, sp.Start):
-			return slotCall
+		case brought != slotHandle:
+			return brought
 		case !settle && w.gap(text, -1, sp.Start):
 			return slotUnknown
 		case w.namesPackage(text, sp.Start):
@@ -496,28 +505,43 @@ func (w *nodeWalk[N]) slotReads(op, word, next N, settle bool) slotAnswer {
 		return slotCall
 	case at < len(w.src) && wordStart(w.src[at]), !settle && w.gap(text, -1, sp.Start):
 		return slotUnknown
-	case settle && w.brought(text, sp.Start):
-		return slotCall
 	}
-	return slotHandle
+	return brought
 }
 
-// brought is whether the list of an import the loader could not read, before byte pos, names the sub name. A list that
-// names the module itself, as `use parent 'Foo'`, names no sub. A `use` perl dies at is one too, of the package in force.
-func (w *nodeWalk[N]) brought(name string, pos int) bool {
+// brought is what the lists of the imports the loader could not read, before byte pos, make of the word name:
+// slotCall where one names it, slotUnknown where only one that perl may not run does, by a condition or in a BEGIN block
+// the loader could not read, and slotHandle where none does. A list that names the module itself, as `use parent 'Foo'`,
+// names no sub. A `use` perl dies at is an import too, of the package in force.
+func (w *nodeWalk[N]) brought(name string, pos int) slotAnswer {
 	l := w.opts.Loaded
 	if l == nil {
-		return false
+		return slotHandle
 	}
 	unread := w.unread(name, -1, pos)
 	if e := l.Error; e != nil && e.Pos <= pos {
 		unread = append(unread, load.Unread{Module: e.Module, Pos: e.Pos, Package: w.pkg})
 	}
+	unsure := map[int]bool{} // by where the statement ends
+	for _, u := range unread {
+		unsure[u.Pos] = unsure[u.Pos] || u.Module == "BEGIN" || u.Reason == unknownCondition
+	}
 	q := qualify(colons(name), w.pkg)
-	return slices.ContainsFunc(unread, func(u load.Unread) bool {
-		return slices.ContainsFunc(w.brings[u.Pos], func(s string) bool { return s != u.Module && qualify(s, u.Package) == q })
-	})
+	answer := slotHandle
+	for _, u := range unread {
+		if !slices.ContainsFunc(w.brings[u.Pos], func(s string) bool { return s != u.Module && qualify(s, u.Package) == q }) {
+			continue
+		}
+		if !unsure[u.Pos] {
+			return slotCall
+		}
+		answer = slotUnknown
+	}
+	return answer
 }
+
+// unknownCondition is the loader's reason for a `use if` that perl may run or not.
+const unknownCondition = "use if's condition is not known statically"
 
 // startPackages are the packages and handles perl 5.42.0 has before it reads a file.
 var startPackages = map[string]bool{
@@ -612,6 +636,7 @@ func (w *nodeWalk[N]) checkSlot(n N, r int) {
 				f := w.weighing[len(w.weighing)-1]
 				f.undecided = true
 				alone := w.slotReads(op, word, next, true)
+				f.either = alone == slotUnknown && w.brought(w.text(word), word.Span().Start) == slotUnknown
 				f.unread = alone != slotUnknown && (alone == slotHandle) != handle
 			}
 		case (reads == slotHandle) != handle:
