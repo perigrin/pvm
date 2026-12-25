@@ -569,14 +569,7 @@ The shared packed forest and everything after recognition.
   `yyl_just_a_word`; a scope no loader gave is read as a loader's that
   brought nothing, so what it cannot know is taken as absent: a qualified name
   nothing declares is no sub, and an import whose prototype is not known has
-  none, unless the path is refused with that and the chart reads further with
-  the point's operator reading (before a `{`, its block reading), or with it
-  has a point left before the refusal: then it is a sub of no arguments (or
-  one taking a block) there, since a prototype not known may not be why a file
-  is refused (`use M; my $x = A / 2;`, `A` a constant whose name `M`
-  computes). `resolve` reads such a sub as one of no arguments wherever an
-  operator that opens no term follows it, and as one taking a block wherever a
-  `{ ... }` with a term right after it does. The rule, as
+  none. The rule, as
   `testdata/branching/constructs.txt` holds it against perl 5.42.0 and
   `chart.PerlReading` reads perl's report: a declared word by its prototype,
   the empty one an operator after it, one opening with `&` a block before
@@ -728,8 +721,7 @@ before it, so it applies there. A module's points are decided the same way,
 as its `use` compiles it. A fact the loader cannot read is taken as absent
 at the point, and its gap sits at its source, where
 `docs/plans/2026-12-14-chart-compile-time-state-amendment.md` places it: an
-import whose prototype is not read reads as one with none (but see "Branch
-points" for where that would refuse the file), and a module
+import whose prototype is not read reads as one with none, and a module
 that may define subs no list shows defines none there. A point is never
 marked and keeps one branch. Where the path decided so far has no forest,
 the statements before the point are not read (above), and the point is

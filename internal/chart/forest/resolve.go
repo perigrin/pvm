@@ -205,7 +205,6 @@ type sub struct {
 	from, to int
 	proto    string
 	our      bool // an our sub's alias, which is no lexical sub to perl's pad lookup
-	unsure   bool // the loader could not read its prototype
 }
 
 // What a name is at a token: no sub, a sub whose prototype is known, or
@@ -484,7 +483,7 @@ func (r *resolver) lookup(word string, k int) (sub, int) {
 	switch {
 	case ok && im.Local && r.own[word]: // RD's: the file's own sub, read above where it is declared
 	case ok && !im.PrototypeKnown && r.scope.Loaded != nil:
-		return sub{unsure: true}, declared // a prototype the loader could not read is taken as absent, the default; its gap is at the use
+		return sub{}, declared // a prototype the loader could not read is taken as absent, the default; its gap is at the use
 	case ok && !im.PrototypeKnown:
 		return sub{}, unknown
 	case ok:
@@ -673,12 +672,6 @@ func (r *resolver) word(k int) {
 		}
 		return
 	}
-	switch {
-	case d.unsure && r.infix(k+1):
-		d.proto = "()" // what follows it takes a term before it, so its prototype, not known, is this one
-	case d.unsure && r.is(k+1, "{") && (r.s.Raw[r.s.Tokens[k+1].Index].OpensBlock || r.onlyTerm(r.match[k+1]+1)):
-		d.proto = "(&@)" // a block, which a list follows
-	}
 	cls := notWord
 	if r.isWord(k + 1) {
 		next := r.text(k + 1)
@@ -724,29 +717,6 @@ func (r *resolver) word(k int) {
 		}
 	}
 	r.drop(k, keep)
-}
-
-// infix is whether token k is an operator that opens no term.
-func (r *resolver) infix(k int) bool {
-	if k >= r.n {
-		return false
-	}
-	switch r.s.Raw[r.s.Tokens[k].Index].Kind {
-	case lexer.Operator:
-		switch r.text(k) {
-		case "(", "[", "{", "+", "-", "++", "--", "!", "~", "~.", "\\", "*", ",", "=>", ";":
-			return false
-		}
-		return true
-	case lexer.Word:
-		return r.is(k, "x") || r.is(k, "x=")
-	}
-	return false
-}
-
-// onlyTerm is whether token k begins a term on every reading it has.
-func (r *resolver) onlyTerm(k int) bool {
-	return k < r.n && !slices.ContainsFunc(r.tab.TerminalSets[r.s.Tokens[k].TerminalSet], func(x int) bool { return !r.g.term[x] })
 }
 
 // drop drops token k's scope-decided readings other than keep.

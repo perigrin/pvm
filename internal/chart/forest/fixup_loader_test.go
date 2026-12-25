@@ -18,8 +18,7 @@ import (
 // fixupModules are the modules the loader-backed cases load, each in pure Perl: Foo exports foo with no prototype,
 // Bar exports blk with (&), Hsh exports blk with none, Xs exports xfoo from C (XSLoader, no .xs and no .tpm, so its
 // prototype is not read), Dyn computes its export list, and Pm and Pn hold a point of their own before a use of a
-// module that does not exist, Pn after importing foo; Cc exports C1, a constant whose name it computes, and Cp
-// one a string eval defines with (&;@); X exports foo as Foo does.
+// module that does not exist, Pn after importing foo; X exports foo as Foo does.
 var fixupModules = map[string]string{
 	"Foo.pm": "package Foo; use Exporter \"import\"; our @EXPORT = (\"foo\"); sub foo {} 1;\n",
 	"Bar.pm": "package Bar; use Exporter \"import\"; our @EXPORT = (\"blk\"); sub blk(&) {} 1;\n",
@@ -28,8 +27,6 @@ var fixupModules = map[string]string{
 	"Dyn.pm": "package Dyn; use Exporter \"import\"; our @EXPORT = map { \"dfoo\" } 1; sub dfoo {} 1;\n",
 	"Pm.pm":  "package Pm;\nfoo / 2; use NoSuchModule; #/;\n1;\n",
 	"Pn.pm":  "package Pn;\nuse Foo;\nfoo / 2; use NoSuchModule; #/;\n1;\n",
-	"Cc.pm":  "package Cc; use Exporter \"import\"; our @EXPORT = (\"C1\"); my $n; BEGIN { $n = \"C1\" } use constant $n => 1; 1;\n",
-	"Cp.pm":  "package Cp; use Exporter \"import\"; our @EXPORT = (\"C1\"); my $n = \"C1\"; eval \"sub $n (&;@) {1}\"; 1;\n",
 	"X.pm":   "package X; use Exporter \"import\"; our @EXPORT = (\"foo\"); sub foo {} 1;\n",
 }
 
@@ -199,40 +196,6 @@ func TestFixupImportedPrototypeDecidesBrace(t *testing.T) {
 		}
 		if got := s.Raw[s.Tokens[brace].Index].OpensBlock; got != block {
 			t.Errorf("%q: the { opens a block %v, want %v", src, got, block)
-		}
-	}
-}
-
-// TestFixupUnknownPrototypeRefusesNothing: an export whose prototype is not known is read as a list operator, and as a
-// sub of no arguments, or one taking a block, where the file is refused with that: on perl 5.42.0 each compiles but
-// `C1 /2/, 1;` and `C1 "a", 1;` with Cc, whose C1 takes no arguments, which the chart does not know.
-func TestFixupUnknownPrototypeRefusesNothing(t *testing.T) {
-	dir := fixupDir(t)
-	tab, err := recognize.Embedded()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for src, after := range map[string]string{
-		"use Cc; $y = C1 / 2; $w = 1 / 3;\n":                "/",
-		"use Cc; $y = C1 / 2; foo / 3; $z = C1 / C1 / 2;\n": "/",
-		"use Cc; $y = C1 < 2;\n":                            "<",
-		"use Cc; $y = C1 x 2;\n":                            "x",
-		"use Cc; $y = C1 /2/, 1;\n":                         "/2/",
-		"use Cc; $y = C1 \"a\", 1;\n":                       "\"a\"",
-		"use Cp; $y = C1 { $_ > 1 } @l;\n":                  "{",
-		"use Cp; C1 { $_ => 1 } 1;\n":                       "{",
-		"use Cp; C1 { $_ } sort { 1 } @l;\n":                "{",
-		"use Cp; C1 { $_ } -1;\n":                           "{",
-	} {
-		res := compiled(t, dir, src)
-		if toks := decidedTokens(res, src); toks[slices.Index(toks, "C1")+1] != after {
-			t.Errorf("%q: decided %q, want %s after C1", src, toks, after)
-		}
-		if f, ref := forest.Parse(tab, []byte(src), res.Scope()); f == nil {
-			t.Errorf("%q is refused: %+v", src, ref)
-		}
-		if !slices.ContainsFunc(res.Unread, func(u load.Unread) bool { return (u.Module == "Cc" || u.Module == "Cp") && u.Name == "C1" }) {
-			t.Errorf("%q: no gap for C1: %+v", src, res.Unread)
 		}
 	}
 }
