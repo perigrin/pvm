@@ -11,6 +11,7 @@ import (
 
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/lexer"
 )
 
@@ -22,7 +23,7 @@ var gatedBy = map[string]string{"say": "say", "state": "state", "try": "try", "c
 	"fc": "fc", "evalbytes": "evalbytes", "__SUB__": "current_sub"}
 
 // maxParses is how many more parses a refused file gets at most, so that an editor can ask at every change. One parse
-// gives all the words it is refused for, so a file needs few whatever it holds (TestSupplyTakesWordsTogether).
+// gives all the words it is refused for (TestSupplyTakesWordsTogether), but not one refused only once another is known.
 const maxParses = 10
 
 // supply parses src, which the chart refuses at ref, again with what an import not read may have brought (perigrin:
@@ -106,25 +107,40 @@ func (r *Result) unreadBefore(w forest.Want, feature bool, ends []int) (Unread, 
 }
 
 // gatedAt are the words of src that may want their feature where the grammar refuses it at byte at, before resolve names
-// any: the word there, as in `$x isa Foo`, and `class NAME` where such a statement is there or before. Each is taken at
-// every place it is written so, since the grammar gives only the first.
+// any: the word there, as in `$x isa Foo`, or else `class NAME` where such a statement is before. Each is taken at every
+// place it is written so, since the grammar gives only the first.
 func gatedAt(src []byte, at int) (wants []forest.Want) {
-	f, here, class := scan(src), wordAt(src, at), false
+	dec, back, bad := lex.Decode(src)
+	if bad >= 0 {
+		return nil
+	}
+	if back != nil {
+		at = lex.Forward(back, at)
+	}
+	f, here := scan(dec), wordAt(dec, at)
+	if gatedBy[here] == "" {
+		here = "class"
+	}
 	for k, t := range f.toks {
-		if t.kind != lexer.Word || k+1 == len(f.toks) {
+		if t.kind != lexer.Word || t.text != here || k+1 == len(f.toks) {
 			continue
 		}
-		switch next := f.toks[k+1]; {
-		case t.text == "class" && f.statementStart(k) && next.kind == lexer.Word:
-			class = class || t.start <= at
-			if class {
-				wants = append(wants, forest.Want{Byte: t.start, Name: t.text})
-			}
-		case t.start == at || k > 0 && t.start > at && t.text == here && f.toks[k-1].text != "->" && next.text != "(" && next.text != "=>":
-			if gatedBy[t.text] != "" {
-				wants = append(wants, forest.Want{Byte: t.start, Name: t.text})
+		next := f.toks[k+1]
+		if t.start != at { // the grammar did not refuse this one, so it may be a name
+			switch {
+			case here == "class":
+				if !f.statementStart(k) || next.kind != lexer.Word || len(wants) == 0 && t.start > at {
+					continue
+				}
+			case k == 0 || slices.Contains([]string{"->", "sub", "&", "*", "{"}, f.toks[k-1].text) || slices.Contains([]string{"(", "=>", "}", ","}, next.text):
+				continue
 			}
 		}
+		w := forest.Want{Byte: t.start, Name: here}
+		if back != nil {
+			w.Byte = int(back[t.start])
+		}
+		wants = append(wants, w)
 	}
 	return wants
 }

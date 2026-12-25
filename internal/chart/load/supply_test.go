@@ -103,14 +103,17 @@ func TestFeatureFromUnreadImport(t *testing.T) {
 	}
 	// each word's feature is from the last import not read whose block is open at it; Outer is the prelude's
 	for src, want := range map[string][]string{
-		"{ package Foo; use Inner; has x => 1; } say 'x';":              {"say Outer"},
-		"package Foo { use Inner; } say 'x';":                           {"say Outer"},
-		"sub f { use Inner; 1 } say 'x';":                               {"say Outer"},
-		"{ use Inner; say 'x'; } say 'y';":                              {"say Inner", "say Outer"},
-		"package A { use In1; say 'x' } package B { use In2; say 'y' }": {"say In1", "say In2"},
-		"sub f { use In1; say 'x' } sub g { use In2; say 'y' }":         {"say In1", "say In2"},
-		"class Foo; field $x; method m { $x } 1;":                       {"class Outer"},
-		"class Foo { method m ($y) { $y } } 1;":                         {"class Outer"},
+		"{ package Foo; use Inner; has x => 1; } say 'x';":                                                    {"say Outer"},
+		"package Foo { use Inner; } say 'x';":                                                                 {"say Outer"},
+		"sub f { use Inner; 1 } say 'x';":                                                                     {"say Outer"},
+		"{ use Inner; say 'x'; } say 'y';":                                                                    {"say Inner", "say Outer"},
+		"package A { use In1; say 'x' } package B { use In2; say 'y' }":                                       {"say In1", "say In2"},
+		"sub f { use In1; say 'x' } sub g { use In2; say 'y' }":                                               {"say In1", "say In2"},
+		"class Foo; field $x; method m { $x } 1;":                                                             {"class Outer"},
+		"sub class { 1 } class Foo => 1; $x isa Bar;":                                                         {"isa Outer"},
+		"class Foo->bar; $x isa Bar;":                                                                         {"isa Outer"},
+		"$x isa Foo; { use Inner; my @x = ($h{isa}, \\&isa, *isa, $x->isa('Foo'), isa => 1); } sub isa { 1 }": {"isa Outer"},
+		"class Foo { method m ($y) { $y } } 1;":                                                               {"class Outer"},
 	} {
 		_, tree, gaps := attempt(t, "use Outer;\n", src)
 		var got []string
@@ -123,14 +126,16 @@ func TestFeatureFromUnreadImport(t *testing.T) {
 			t.Errorf("%s: tree %v, features %q; want a tree and %q", src, tree, got, want)
 		}
 	}
-	src := utf16Bytes("use Outer;\n{ use Inner; '\u00e9' } say 'x';\n", true, true)
 	tab, err := recognize.Embedded()
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := Load(src)
-	if f, ref := res.Parse(tab, src); f == nil || !slices.ContainsFunc(res.Unread, func(u Unread) bool { return u.Module == "Outer" && u.hints }) {
-		t.Errorf("UTF-16: tree %v, refusal %+v, unread %+v; want a tree and say's feature from Outer", f != nil, ref, res.Unread)
+	for _, text := range []string{"say 'x';", "$x isa Foo;", "class Foo; field $x; method m { $x }"} {
+		src := utf16Bytes("use Outer;\n{ use Inner; '\u00e9' } "+text+"\n", true, true)
+		res := Load(src)
+		if f, ref := res.Parse(tab, src); f == nil || !slices.ContainsFunc(res.Unread, func(u Unread) bool { return u.Module == "Outer" && u.hints }) {
+			t.Errorf("UTF-16 %s: tree %v, refusal %+v, unread %+v; want a tree and the feature from Outer", text, f != nil, ref, res.Unread)
+		}
 	}
 	if _, tree, _ := attempt(t, "", "{ use Inner; 1 } say 'x';"); tree {
 		t.Errorf("a tree for a say after the only import's block, want the refusal")
