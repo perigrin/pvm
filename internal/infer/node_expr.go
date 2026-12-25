@@ -113,6 +113,9 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		w.children(n, r)
 		w.dropFacts(n) // it may be written through later
 		if sigil, _, ok := w.variable(n.Child(r, 1)); ok {
+			if sigil == "$" && w.typeOf(n.Child(r, 1)) == types.Glob {
+				return types.GlobRef
+			}
 			return refTypes[sigil]
 		}
 		if items, ok := w.parenthesized(n.Child(r, 1)); ok && len(items) == 1 {

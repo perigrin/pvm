@@ -555,6 +555,7 @@ func (w *nodeWalk[N]) amperWritten(n N) bool {
 // checked: its candidates are matched against them without its invocant.
 func (w *nodeWalk[N]) calleeReturns(c callee, n N, args []N) types.Type {
 	if len(c.sigs) == 0 {
+		w.markPossibleUndef(n, c.ret) // one path of the method gives it, and which one a call takes is not known
 		return c.ret
 	}
 	argTypes := make([]types.Type, len(args))

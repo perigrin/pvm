@@ -22,7 +22,11 @@ func (w *nodeWalk[N]) checkBuiltin(name string, sigs []types.Signature, first in
 			opened = v
 		}
 	}
+	_, orExpr := w.core.blockFirst(name)
 	for i, arg := range args {
+		if first+i == 0 && orExpr {
+			continue // `map EXPR, LIST` runs EXPR for each element, in list context: it is no argument of one value
+		}
 		if i == 0 && opened != "" && types.IsSubtype(w.typeOf(arg), types.Str) {
 			continue
 		}
