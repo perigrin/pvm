@@ -95,6 +95,20 @@ func isUnidor(word string) bool {
 	return unidor[strings.TrimPrefix(word, "CORE::")]
 }
 
+// xtermInfix are the infix operators and statement modifiers spelled as words,
+// after which toke.c expects a term as after a symbol, by OPERATOR, ChEop,
+// NCEop and ChRop: `shift or {}` is `shift || {}`. isa is left out: it is one
+// only under its feature, which the lexer does not track. So is x, a name in
+// `*x{NAME}`.
+// shortcut: the brace of `$n x {}` is read as a block's, upgrade if code
+// repeats by a hash.
+var xtermInfix = map[string]bool{
+	"and": true, "or": true, "xor": true,
+	"cmp": true, "eq": true, "ne": true, "lt": true, "gt": true, "le": true,
+	"ge": true, "if": true, "unless": true, "while": true, "until": true,
+	"for": true, "foreach": true,
+}
+
 // xterm is every builtin toke.c lexes with LOP(..., XTERM), UNI or OLDLOP,
 // each of which leaves PL_expect at XTERM. At XTERM yyl_leftcurly returns
 // HASHBRACK with no lookahead (toke.c:6650-6654), so the `{` after one of
@@ -105,14 +119,9 @@ func isUnidor(word string) bool {
 // at 94e50866, mapped back to each statement's KEY_ labels: 150 words. The
 // UNIDOR words reach the same answer from XTERMORDORDOR; see isUnidor.
 //
-// So do the operators and statement modifiers spelled as words, by OPERATOR,
-// Mop, ChEop, NCEop and ChRop: `shift or {}` is `shift || {}`. isa is left
-// out: it is one only under its feature, which the lexer does not track.
+// not is here too, by OPERATOR: `not {}` negates a hash.
 var xterm = map[string]bool{
-	"and": true, "or": true, "xor": true, "not": true, "x": true,
-	"cmp": true, "eq": true, "ne": true, "lt": true, "gt": true, "le": true,
-	"ge": true, "if": true, "unless": true, "while": true, "until": true,
-	"for": true, "foreach": true,
+	"not": true,
 
 	"abs": true, "accept": true, "alarm": true, "atan2": true, "bind": true,
 	"binmode": true, "bless": true, "caller": true, "chdir": true,
@@ -155,7 +164,8 @@ var xterm = map[string]bool{
 // leavesXTerm reports whether a `{` after this word is an anonymous hash.
 // CORE:: names the same builtin.
 func leavesXTerm(word string) bool {
-	return xterm[strings.TrimPrefix(word, "CORE::")]
+	word = strings.TrimPrefix(word, "CORE::")
+	return xterm[word] || xtermInfix[word]
 }
 
 // blockTaking is every builtin whose first argument may be a BLOCK rather

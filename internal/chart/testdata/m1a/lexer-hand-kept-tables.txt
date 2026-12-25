@@ -161,7 +161,6 @@ xterm - evalbytes
 xterm - getc
 xterm - glob
 xterm - goto
-xterm - not
 xterm - pop
 xterm - pos
 xterm - readline
