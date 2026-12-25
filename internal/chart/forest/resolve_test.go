@@ -221,6 +221,7 @@ func TestResolveUseVersion(t *testing.T) {
 		// limits: perl takes a version in each of these
 		{"use Foo 1 %a;", list}, {"use Foo 1 &a;", list}, {"use Foo 1 <a>;", refused}, {"use Foo 1 /2/;", refused},
 		{"use Foo 1 <<A;\nx\nA\n", list}, {"use Foo 1 .5;", refused},
+		{`use Foo v1 *{"g"};`, list}, {"use Foo 007.5;", list},
 		// and an import list that opens with a v-string in these
 		{`use Foo 1.2.3."a";`, refused}, {"use Foo 1.2.3, 2;", refused},
 	} {
