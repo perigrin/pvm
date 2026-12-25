@@ -240,8 +240,8 @@ func (l *lexer) noteSubName(k Kind, start int) bool {
 		default:
 			l.closeDeclHead()
 		}
-	case Number:
-		// `package Foo 1.0 { }`, `class Point 1.0 :isa(Shape) { }`: a
+	case Number, Quote:
+		// `package Foo 1.0 { }`, `class Point v1.0.0 :isa(Shape) { }`: a
 		// version after a package or class name is part of the head, and
 		// the block after it is still the body.
 		if l.sawPackageName {

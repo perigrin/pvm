@@ -35,6 +35,8 @@ import (
 // unmarked scalar, the unary terminal alone after a marked one right after a handle taker's word. A plain say keeps its
 // handle mark since. The METHCALL0 key over a marked scalar became seen then and left the ledger, which moved the
 // every-16th draw on by one: METHCALL0 "all" is drawn in "when"'s place.
+// "committed" moved again when a word and a number in parentheses came to be ones an attribute's argument may hold,
+// `:isa(Base 1.2)`: such a number also reads as ATTRLIST.
 var mapHashes = map[string]string{
 	"ASSIGNOP Word \"x=\"":            "8acbd995361d4a96",
 	"ATTRLIST Word":                   "22662b9fc113e453",
@@ -114,7 +116,7 @@ var mapHashes = map[string]string{
 	"UNIOP Word \"quotemeta\"":        "d8da22e4e51bd2b4",
 	"UNIOP Word \"readdir\"":          "7b2f9d979185301c",
 	"UNIOP Word \"sqrt\"":             "d8da22e4e51bd2b4",
-	"committed":                       "27c94e5e4c81c8f4",
+	"committed":                       "3e33ad5aa57ef452",
 }
 
 // mapHash hashes everything Map returns for each file in order: the int, and each token's index, set, kind and offsets,
