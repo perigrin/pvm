@@ -521,9 +521,10 @@ changed only under a ruling of perigrin's, named there. `TestInferencePrecision`
 reads the known misses too: a variable of its corpus listed there does not
 count against its floor. Both walks type 65 of its 76 variables exactly, but not
 the same 65: this one gains `$ss`, `$sorted_s[0]` after a string sort of words,
-and loses `$first`, `$sorted[0]` after `sort { $a <=> $b } @nums`, a `Scalar`
-where the old walk has an `Int`. Another reader of the goldens holds itself to
-the list with `internal/infer/knownmiss`.
+and loses `$first`, `$sorted[0]` after `sort { $a <=> $b } @nums`. That is a
+`Scalar` where the old walk has an `Int`, since a reference to `@nums` was taken
+before the sort and its contents are then forgotten. Another reader of the
+goldens holds itself to the list with `internal/infer/knownmiss`.
 
 A true report the old walk gives and this one does not (see "Elements and
 captures") is no known miss, since infer had no reading to pick there. Each
