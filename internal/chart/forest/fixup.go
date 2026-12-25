@@ -103,14 +103,39 @@ func fixup(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src []b
 			}
 			held = part
 		}
-		rd := fixupResolver(tab, held, path.Stream, src, scope).decide(k)
+		res := fixupResolver(tab, held, path.Stream, src, scope)
+		rd, had := res.decide(k), f != nil
+		d, _ := res.lookup(res.text(k), k)
 		dec[where] = rd
-		out = append(out, Decision{Byte: where, Reading: rd, Forest: f != nil})
 		if c.Changes(points[i].Node, rd) {
 			path, points = c.Path(dec, scope.Hints...)
 			build()
 			i = -1 // every point before this one is decided, and keeps its byte
 		}
+		if d.unsure && rd == lexer.ReadList && f == nil {
+			// a sub whose prototype is not known is read as a list operator, and as one of no arguments, or before a {
+			// one taking a block, where the file is refused with that and the chart then reads further, or has a point
+			// left before its refusal that may move it (`C1 / C1 / 2`)
+			open := func() bool {
+				return slices.ContainsFunc(points, func(p lex.Point) bool {
+					_, done := dec[p.Byte]
+					return !done && p.Byte > where && p.Byte < ref.Byte
+				})
+			}
+			g, ref0, i0, open0 := part, ref, i, open()
+			if rd = lexer.ReadOperator; res.is(k+1, "{") {
+				rd = lexer.ReadBlock
+			}
+			dec[where] = rd
+			path, points = c.Path(dec, scope.Hints...)
+			build()
+			if i = -1; f == nil && ref.Byte <= ref0.Byte && (open0 || !open()) {
+				rd, dec[where] = lexer.ReadList, lexer.ReadList
+				path, points = c.Path(dec, scope.Hints...)
+				part, ref, i = g, ref0, i0
+			}
+		}
+		out = append(out, Decision{Byte: where, Reading: rd, Forest: had})
 	}
 }
 

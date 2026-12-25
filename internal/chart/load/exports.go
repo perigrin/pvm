@@ -605,6 +605,8 @@ func (s *session) use(sc *fileScope, u use) {
 			case imp.known:
 			case defined:
 				unread(imp.name, fmt.Sprintf("%s defines %s, whose prototype is not read", u.module, imp.name))
+			case !facts.LoadsXS:
+				unread(imp.name, fmt.Sprintf("%s exports %s, which nothing read of it defines", u.module, imp.name))
 			default:
 				unread(imp.name, fmt.Sprintf("%s loads C and declares no prototype for %s", u.module, imp.name))
 			}
@@ -788,6 +790,8 @@ func constantNames(list []item) (names []string, ok bool) {
 		} else {
 			ok = false
 			switch t := kvs[0].toks; {
+			case kvs[0].kind == word:
+				return names, false // it may be a call, as below
 			case kvs[0].kind != other || strings.HasPrefix(t[0].text, "$"):
 				// one value, the key, its own value after it
 			case strings.HasPrefix(t[0].text, "%"):
@@ -802,11 +806,12 @@ func constantNames(list []item) (names []string, ok bool) {
 	return names, ok
 }
 
-// constantKey is constantName, but for a string that interpolates, which quoteItem reads as written: constant.pm takes
-// no name holding a `$` or an `@`.
+// constantKey is constantName, but for a string that interpolates or holds an escape, which quoteItem reads as written
+// (constant.pm takes no name holding a `$`, an `@` or a `\`), and a word no => follows, which a sub of its name makes a
+// call.
 func constantKey(it item) (string, bool) {
 	name, ok := constantName(it)
-	return name, ok && !strings.ContainsAny(name, "$@")
+	return name, ok && !strings.ContainsAny(name, `$@\`) && (it.kind != word || it.named)
 }
 
 // spread is flatten with each qw's words as items of their own.
@@ -862,7 +867,7 @@ func importsFrom(facts *Facts, module string, list []string, listGiven bool) (ou
 		proto, known := facts.Protos[name]
 		if d, ok := facts.Subs[qualified(module, name)]; ok {
 			proto, known = d.proto, d.known
-		} else if !known && !facts.LoadsXS {
+		} else if !known && !facts.LoadsXS && len(facts.subGaps) == 0 {
 			proto, known = "", true
 		}
 		out = append(out, imported{name: name, proto: proto, known: known})

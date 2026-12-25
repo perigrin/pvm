@@ -33,6 +33,11 @@ func TestComputedConstantNameIsAGap(t *testing.T) {
 		"use constant \"A$n\" => 1;":                             {nil, true},
 		"use constant 'A' . $n => 1;":                            {nil, true},
 		"use constant f() => 1;":                                 {nil, true},
+		"use constant \"\\x46OO\" => 1;":                         {nil, true}, // FOO
+		"sub ff {'A'} use constant ff, 1;":                       {nil, true}, // A
+		"sub ff {'A'} use constant (ff) => 1;":                   {nil, true}, // A
+		"sub ff {'A'} use constant ff => 1;":                     {[]string{"ff"}, false},
+		"use constant { \"\\x46\" => 1, B => 'C' };":             {[]string{"B"}, true},
 		"use constant @l;":                                       {nil, true},
 		"use constant (@l, 1);":                                  {nil, true},
 		"use constant $h;":                                       {nil, true},
@@ -40,6 +45,8 @@ func TestComputedConstantNameIsAGap(t *testing.T) {
 		"use constant { A => 1, $n => 2, B => 3 };":              {[]string{"A", "B"}, true},
 		"use constant { \"A$n\" => 1, B => 'C' };":               {[]string{"B"}, true},
 		"use constant { %h, A => 'B' };":                         {[]string{"A"}, true},
+		"sub gg {(B => 2)} use constant { A => 1, gg };":         {[]string{"A"}, true}, // A and B
+		"sub gg {(B => 2)} use constant { gg, C => 1 };":         {nil, true},           // B and C
 		"use constant { A => 1, map { $_ => 1 } 'B', 'C' };":     {[]string{"A"}, true},
 		"use constant A => 1; BEGIN { constant->import($n, 1) }": {[]string{"A"}, true},
 	} {
