@@ -327,7 +327,7 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 		}
 	}
 	if name != "" && !lexical {
-		w.subs[q] = append(w.subs[q], declared{proto: proto, name: q, pos: sp.End, body: hasBody})
+		w.declareSub(declared{proto: proto, name: q, pos: sp.End, body: hasBody})
 		if hasBody {
 			own := sym
 			own.Name, own.our, key = q, "", q

@@ -5,6 +5,7 @@ package infer
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,59 +25,169 @@ const maxCombinations = 64
 // unsettled stands in nodeFacts.settled for a node settled on no reading.
 const unsettled = -1
 
-// walkedReading is one reading as it was walked: its type, its frame, what it found of the nodes under it, and what it
-// left the returns of the sub around it.
+// walkState is what a walk changes that is neither in the symbol table nor found of a node. Two readings are compared on
+// all of it.
+type walkState struct {
+	// pkg is the package in force where the walk is.
+	pkg string
+	// strict is the strict pragma in force where the walk is.
+	strict strictness
+	// subs is each declaration of a package sub this file makes, with a body or without, by its qualified name.
+	subs map[string][]declared
+	// useVars is the variables `use vars` declares, `$main::x`. Only checkGlobal and namesPackage read them: they are no
+	// lexicals, so the symbol table does not hold them.
+	useVars map[string]bool
+}
+
+// clone is s for a walk that is to leave s as it is.
+func (s walkState) clone() walkState {
+	s.subs, s.useVars = maps.Clone(s.subs), maps.Clone(s.useVars)
+	return s
+}
+
+// declareSub adds d to the declarations of its sub.
+func (s *walkState) declareSub(d declared) {
+	s.subs[d.name] = append(slices.Clip(s.subs[d.name]), d)
+}
+
+// sameSubs is whether two lists of a sub's declarations say the same, wherever they are written.
+func sameSubs(a, b []declared) bool {
+	return slices.EqualFunc(a, b, func(x, y declared) bool {
+		x.pos, y.pos = 0, 0
+		return x == y
+	})
+}
+
+// same is whether two states say the same, wherever their subs are declared.
+func (s walkState) same(t walkState) bool {
+	subs := maps.EqualFunc(s.subs, t.subs, sameSubs)
+	s.subs, t.subs = nil, nil
+	return subs && reflect.DeepEqual(s, t)
+}
+
+// joinStates is the state after a node that ends at byte end, whose readings kept leave states: the first's, with what
+// any declares. A sub two leave differently is one perl may have or not from there.
+func (w *nodeWalk[N]) joinStates(states []walkState, end int) walkState {
+	out := states[0]
+	for _, s := range states[1:] {
+		maps.Copy(out.useVars, s.useVars)
+		names := maps.Clone(out.subs)
+		maps.Copy(names, s.subs)
+		for q := range names {
+			if !sameSubs(out.subs[q], s.subs[q]) {
+				out.declareSub(declared{name: q, pos: end, body: true, maybe: true})
+			}
+		}
+	}
+	return out
+}
+
+// joinRest is a with the fields one of two readings' symbols, a and b, may have otherwise than the other, but for the types
+// arms joins: unknown where they differ, since perl has one of the two.
+func joinRest(a, b Symbol) Symbol {
+	if a.ReturnType == types.Unknown || b.ReturnType == types.Unknown {
+		a.ReturnType = types.Unknown
+	} else {
+		a.ReturnType = types.Join(a.ReturnType, b.ReturnType)
+	}
+	if a.ClassType != b.ClassType {
+		a.ClassType = ""
+	}
+	if !maps.Equal(a.KeyTypes, b.KeyTypes) {
+		a.KeyTypes = nil
+	}
+	if a.proto != b.proto {
+		a.proto = ""
+	}
+	if !slices.Equal(a.ParamTypes, b.ParamTypes) || !slices.Equal(a.ParamNames, b.ParamNames) {
+		a.ParamTypes, a.ParamNames = nil, nil
+	}
+	return a
+}
+
+// walkedReading is one reading as it was walked: its type, its frame, what it found of the nodes under it, what it left
+// the returns of the sub around it, and the state it left.
 type walkedReading struct {
 	t       types.Type
 	frame   *readingFrame
 	facts   nodeFacts
 	returns subReturns
+	state   walkState
 }
 
 // agreement is how the readings kept of a node compare: full where they agree in all the walk finds, and what they
-// differ in, as a warning says it. Neither is where they differ only in a type one of them does not know.
+// differ in, as a warning says it. Neither is where they differ only in what one of them does not know.
 type agreement struct {
 	full   bool
 	differ []string
 }
 
-// agree compares the readings kept, by index in walked, whose ends are what each left the variables. An unknown type
+// comparison is what two readings of a node have been found to differ in.
+type comparison struct {
+	full                              bool
+	typ, errs, vars, returns, declare bool
+}
+
+// same compares a known thing of two readings, whose zero value is that it is not known: that differs from nothing, but
+// does not agree fully with what is known either.
+func same[T comparable](c *comparison, differ *bool, a, b T) {
+	var unknown T
+	if a != b {
+		c.full = false
+		*differ = *differ || a != unknown && b != unknown
+	}
+}
+
+// symbols compares what two readings leave a name. What the comparison takes as unknown, and what is no part of what a
+// name is, is evened out first, and then the two are compared whole, so a field Symbol gains is compared too.
+func (c *comparison) symbols(v scopedName, a, b entry) {
+	if a.held != b.held {
+		c.full, c.declare = false, true
+		return
+	}
+	same(c, &c.vars, knownOf(v, a.Type), knownOf(v, b.Type))
+	same(c, &c.vars, a.ElemType, b.ElemType)
+	same(c, &c.vars, a.ReturnType, b.ReturnType)
+	same(c, &c.vars, a.ClassType, b.ClassType)
+	for k := range a.KeyTypes {
+		same(c, &c.vars, a.KeyTypes[k], b.KeyTypes[k])
+	}
+	for k := range b.KeyTypes {
+		same(c, &c.vars, a.KeyTypes[k], b.KeyTypes[k])
+	}
+	b.Type, b.ElemType, b.ReturnType, b.ClassType, b.KeyTypes = a.Type, a.ElemType, a.ReturnType, a.ClassType, a.KeyTypes
+	// Where it is declared, what a `my sub` of its name was before, and the mark that only a warning reads.
+	b.StartByte, b.EndByte, b.decl, b.was, b.PossibleUndef = a.StartByte, a.EndByte, a.decl, a.was, a.PossibleUndef
+	if !reflect.DeepEqual(a.Symbol, b.Symbol) {
+		c.full, c.declare = false, true
+	}
+}
+
+// agree compares the readings kept, by index in walked, whose ends are what each left the names it wrote. An unknown type
 // differs from none, but does not agree fully with a known one either. One unknown of a node under them counts at that
 // node, not here. Strict errors and warnings are left out: the first are held, and an option turns the second on.
 func agree(kept []int, walked []walkedReading, ends armEnds) agreement {
-	full := true
-	var typ, errs, vars, returns bool // what two of them differ in
-	same := func(differ *bool, a, b types.Type) {
-		if a != b {
-			full = false
-			*differ = *differ || a != types.Unknown && b != types.Unknown
-		}
-	}
+	c := &comparison{full: true}
 	for i, r := range kept {
 		for _, s := range kept[:i] {
 			a, b := walked[s], walked[r]
-			same(&typ, a.t, b.t)
+			same(c, &c.typ, a.t, b.t)
 			for id, t := range a.facts.types {
 				if u := b.facts.types[id]; t != types.Unknown && u != types.Unknown {
-					same(&typ, t, u)
+					same(c, &c.typ, t, u)
 				}
 			}
-			errs = errs || !sameErrors(a.frame, b.frame)
+			c.errs = c.errs || !sameErrors(a.frame, b.frame)
 			for v, x := range ends[s] {
-				if y := ends[r][v]; v.scope.open {
-					same(&vars, knownOf(v, x.Type), knownOf(v, y.Type))
-					same(&vars, x.ElemType, y.ElemType)
-					same(&vars, x.ReturnType, y.ReturnType)
-					if x.ClassType != y.ClassType {
-						full = false
-						vars = vars || x.ClassType != "" && y.ClassType != ""
-					}
+				if v.scope.open {
+					c.symbols(v, x, ends[r][v])
 				}
 			}
+			c.declare = c.declare || !a.state.same(b.state)
 			if a.returns.known && b.returns.known {
-				same(&returns, a.returns.t, b.returns.t)
+				same(c, &c.returns, a.returns.t, b.returns.t)
 			} else if a.returns != b.returns {
-				full = false
+				c.full = false
 			}
 		}
 	}
@@ -84,12 +195,13 @@ func agree(kept []int, walked []walkedReading, ends armEnds) agreement {
 	for _, d := range []struct {
 		in   bool
 		what string
-	}{{typ, "type"}, {errs, "their errors"}, {vars, "what they leave a variable"}, {returns, "what the sub returns"}} {
+	}{{c.typ, "type"}, {c.errs, "their errors"}, {c.vars, "what they leave a variable"},
+		{c.returns, "what the sub returns"}, {c.declare, "what they declare"}} {
 		if d.in {
 			differ = append(differ, d.what)
 		}
 	}
-	return agreement{full: full && len(differ) == 0, differ: differ}
+	return agreement{full: c.full && len(differ) == 0, differ: differ}
 }
 
 // knownOf is t, the type of variable v, or Unknown where it is the sigil's: an assignment of what is not known leaves it so.
@@ -115,15 +227,25 @@ func sameErrors(a, b *readingFrame) bool {
 }
 
 // cut records n, of k readings, past maxCombinations: it is not walked. It is typed Any and settled on no reading,
-// with the warning; each variable assigned in it may hold anything of its sigil after it, a sub it returns from gives
-// what is not known, and each sub declared in it is declared after it.
+// with the warning. What it may change is not known after it: each variable it names, assigned, passed to a call or
+// declared, may hold anything of its sigil, a sub it returns from gives what is not known, and each sub declared in it is declared, of no known type.
 func (w *nodeWalk[N]) cut(n N, k int) types.Type {
 	id := n.ID()
 	w.readingTypes[id], w.kept[id], w.settled[id] = make([]types.Type, k), allReadings(k), unsettled
-	for name := range w.assignedNames(n) {
-		w.st.UpdateType(name, sigilTypes[name[:1]])
-		w.st.update(name, func(s *Symbol) { s.ElemType, s.KeyTypes, s.ClassType = types.Unknown, nil, "" })
-	}
+	w.each(n, func(c N) {
+		sigil, name, ok := w.variable(c)
+		if !ok {
+			return
+		}
+		if agg, ok := w.aggregate[c.ID()]; ok {
+			sigil = agg
+		}
+		typ := sigilTypes[sigil]
+		if !w.st.update(sigil+name, func(s *Symbol) { s.Type, s.ElemType, s.KeyTypes, s.ClassType = typ, types.Unknown, nil, "" }) &&
+			strings.HasPrefix(c.Symbol(), "my") {
+			w.st.Define(Symbol{Name: sigil + name, Type: typ, Kind: SymVariable})
+		}
+	})
 	if w.returns != nil {
 		w.returns.known = false
 	}
@@ -226,26 +348,33 @@ func (w *nodeWalk[N]) calls(n N, r int, name string) bool {
 	return false
 }
 
-// declareUnder declares each package sub declared under n, which is not walked, for the calls after it. Under a
-// package statement a sub's package is not known here, so none is declared.
+// declareUnder declares each package sub declared under n, which is not walked, for the calls after it. What one gives is
+// not known, nor is its package where a package statement is under n too: it may be in any of them.
 func (w *nodeWalk[N]) declareUnder(n N) {
+	pkgs := []string{w.pkg}
 	var subs []declared
-	packages := false
 	w.each(n, func(c N) {
 		for r := range c.Readings() {
 			switch nodeRules[ruleText(c.Rule(r))] {
 			case rPackage:
-				packages = true
+				pkgs = append(pkgs, w.text(c.Child(r, 1)))
 			case rSub:
 				if h := w.subHead(c, r); h.name != "" && !h.lexical && !h.method {
-					subs = append(subs, declared{proto: h.proto, name: qualify(h.name, w.pkg), pos: c.Span().End, body: h.hasBody})
+					subs = append(subs, declared{proto: h.proto, name: h.name, pos: c.Span().End, body: h.hasBody})
 				}
 			}
 		}
 	})
-	if !packages {
-		for _, d := range subs {
-			w.subs[d.name] = append(w.subs[d.name], d)
+	for _, d := range subs {
+		names := map[string]bool{}
+		for _, p := range pkgs {
+			names[qualify(d.name, p)] = true
+		}
+		w.st.update("&"+d.name, func(s *Symbol) { s.ReturnType, s.proto = types.Unknown, "" }) // a `my sub` it completes
+		for q := range names {
+			d.name, d.maybe = q, len(names) > 1
+			w.declareSub(d)
+			w.st.put(scopedName{w.st.root, q}, Symbol{Name: q, Type: types.Code, Kind: SymSubroutine, StartByte: uint32(d.pos), EndByte: uint32(d.pos)})
 		}
 	}
 }
@@ -259,13 +388,9 @@ func (w *nodeWalk[N]) ambiguous(n N, msg string) {
 	})
 }
 
-// ambiguousAt is whether the stretch of source d is about has a G8 already, where d would be reported.
+// ambiguousAt is whether the stretch of source d is about has a G8 reported already.
 func (w *nodeWalk[N]) ambiguousAt(d Diagnostic) bool {
-	seen := w.said
-	if k := len(w.weighing); k > 0 {
-		seen = w.weighing[k-1].seen
-	}
-	for s := range seen {
+	for s := range w.said {
 		if s.Code == CodeAmbiguous && s.StartByte == d.StartByte && s.EndByte == d.EndByte {
 			return true
 		}

@@ -126,17 +126,22 @@ they leave a variable, are the join of theirs, since exactly one of them is
 perl's. All tie where the second step would rule every one out
 (`TestRuleOutNoneLeftReportsAll`). A reading that takes a word in a handle slot
 otherwise than perl does is ruled out before any is walked, unless every one
-does. Of the rest, all tie where every one contradicts a declared fact, and the
-second step is not taken, so a prototype no reading fits is always reported as
-perl's error, `Too many arguments for main::f` or `Not enough arguments for
-main::f`, with the code `call_arity` (`TestPrototypeContradictsEveryReading`).
+does (`TestRuleOutAllContradictedKeepsAll`). Of the rest, all tie where every
+one contradicts a declared fact, and the second step is not taken, so a
+prototype no reading fits is always reported as perl's error, `Too many
+arguments for main::f` or `Not enough arguments for main::f`, with the code
+`call_arity` (`TestPrototypeContradictsEveryReading`).
 
 ## Readings that tie
 
-Several readings left are compared on what the analysis finds by each: the
+Several readings left are compared on all the analysis records by each: the
 node's type and the types of the nodes under it both hold, their errors, what
-they leave each variable, and what they give the returns of the sub around
-them. Strict errors are left out, and so are warnings, so that no option changes
+they leave each variable, what they give the returns of the sub around them,
+and what they declare, a variable or a sub with its prototype
+(`TestG8DisagreeOnSymbolTableEffect`). A field `Symbol` or `walkState` gains is
+compared without being named. A prototype, or a sub, that only some of the
+readings left have is one perl may not have, so it rules on nothing after the
+node, and what a ruled-out reading declares is not declared. Strict errors are left out, and so are warnings, so that no option changes
 the CST. There are three outcomes:
 
 - **They agree.** The node is settled, always on the same reading for the same
@@ -150,7 +155,9 @@ the CST. There are three outcomes:
   block, the node stays unsettled, and nothing is reported
   (`TestImportPerlMayNotRunIsUnsettled`).
   That import may do otherwise, so this rules no reading out. Where that leaves
-  several, or none, the first is taken.
+  several, or none, the first is taken. A node under two of the readings has
+  the choice made in the one settled on (`TestSettledChoicesGoTogether`), and
+  an ambiguity under another is not reported (`TestG8OnlyOfWhatIsSettled`).
 - **They differ only where one has no type, or none has one.** A type the walk
   does not know is no evidence either way. The node is typed as the join and
   stays unsettled, and nothing is reported
@@ -169,10 +176,11 @@ the CST. There are three outcomes:
 A node inside a reading of another is walked once for each combination of the
 readings around it, so nesting multiplies. The walk bounds the product at
 `maxCombinations`, 64. A node past it is not walked: it is typed `Any`, the
-variables assigned in it are widened to their sigils' types, the subs declared
-in it are declared after it (`TestG8SubDeclaredInCutNode`), and it is
-unsettled and gets the same warning, never a silent pick
-(`TestG8BranchingBoundCut`, `TestG8BoundCutIsUnsettled`).
+variables it names are widened to their sigils' types, the subs declared in it
+are declared after it (`TestG8SubDeclaredInCutNode`) and return what is not
+known (`TestG8CutForgetsWhatItMayChange`), and it is unsettled and gets the same
+warning, never a silent pick (`TestG8BranchingBoundCut`,
+`TestG8BoundCutIsUnsettled`).
 
 `NodeAnalysis.CST` builds the `cst.CST` from these choices: the reading settled
 on at each node of several, and an unsettled node, opaque to a walk, where
@@ -188,9 +196,10 @@ the rest report nothing or name the sub's package wrongly:
   name it cannot read, so `print bar (1)` after it keeps the handle alone where
   `$n` is `bar`;
 - `new Foo (1)` with a sub `new` keeps both readings after a module other than a
-  pragma is loaded, unless something names `Foo`: the loader does not list each
-  package a module names. It gets a G8 where they differ, though perl has one
-  reading. `new Foo::Bar (1)` does so after a pragma too, since the loader lists
+  pragma is loaded, unless something names `Foo` or a module defines a sub in
+  it: the loader does not list each package a module names, and a file need not
+  have the package it is named for (`TestLoadedFileNeedNotHavePackage`). It gets
+  a G8 where they differ, though perl has one reading. `new Foo::Bar (1)` does so after a pragma too, since the loader lists
   no gap in what a loaded module defines, which may be a sub `Foo::Bar`;
 - in `new Foo (1)` with a sub `new`, the package `Foo` is not found where only a
   here-document's body, the code of an `s///e`, or a module the file loads, in

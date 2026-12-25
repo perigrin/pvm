@@ -462,6 +462,14 @@ func TestRuleOutNoneLeftReportsAll(t *testing.T) {
 	}
 }
 
+// TestRuleOutAllContradictedKeepsAll: where a declared fact contradicts every reading, none is ruled out by it.
+func TestRuleOutAllContradictedKeepsAll(t *testing.T) {
+	src := barDeclared + " " + barPrint + ";"
+	root, print := printBar(t, src)
+	print.rules[0], print.kids[0] = print.rules[1], print.kids[1] // both take bar, a sub, for a handle
+	checkKept(t, nodeInfer(t, root, src, loaded(src)), print, src, 0, 1)
+}
+
 // TestRuleOutDeclaredFactLeavesOneThenReport: the declaration leaves the call alone, so its type error is reported and
 // rules nothing out.
 func TestRuleOutDeclaredFactLeavesOneThenReport(t *testing.T) {
@@ -771,6 +779,7 @@ func TestDeclaredWordIsACall(t *testing.T) {
 		{"use constant X => 3; *{ X } = 1;", word},
 		{"use constant X => 3; *{X # c\n} = 1;", word},
 		{"use constant X => 3; &{X};", word},
+		{"use constant X => 3; *{X . 'a'} = 1;", call},
 		{"use constant X => 3; my %h; $h{X};", word},
 		{"use constant X => 3; my %h = (X => 1);", word},
 		{"use constant X => 3; package P; my $x = X;", word},
