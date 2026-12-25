@@ -19,7 +19,8 @@ import (
 const CodeAmbiguous = "ambiguous"
 
 // maxCombinations is how many combinations of readings a node is walked in at most, over the nodes of several readings
-// around it and itself.
+// around it and itself. The most met in chalk's 1,217 files (b425f556) is 2, and in T1's 1,527 and the 764 modules of
+// perl 5.42.0's library 8, so nothing is cut in them.
 const maxCombinations = 64
 
 // unsettled stands in nodeFacts.settled for a node settled on no reading.

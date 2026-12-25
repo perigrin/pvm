@@ -186,21 +186,19 @@ warning, never a silent pick (`TestG8BranchingBoundCut`,
 on at each node of several, and an unsettled node, opaque to a walk, where
 there is none (`TestInferBuildsCST`).
 
-Known limits. The first three can keep the wrong reading or make a false error;
+Known limits. The first two can keep the wrong reading or make a false error;
 the rest report nothing or name the sub's package wrongly:
 
 - the loader takes a glob a `BEGIN` block sets after its own `package P;` for
   the package around the block: `BEGIN { package P; *f = sub ($$) {1} } f(1)`
   is reported, and perl compiles it (issue 01a2a42d);
-- `use constant $n => 1` leaves no gap, since the loader records none for a
-  name it cannot read, so `print bar (1)` after it keeps the handle alone where
-  `$n` is `bar`;
 - `new Foo (1)` with a sub `new` keeps both readings after a module other than a
   pragma is loaded, unless something names `Foo` or a module defines a sub in
   it: the loader does not list each package a module names, and a file need not
   have the package it is named for (`TestLoadedFileNeedNotHavePackage`). It gets
-  a G8 where they differ, though perl has one reading. `new Foo::Bar (1)` does so after a pragma too, since the loader lists
-  no gap in what a loaded module defines, which may be a sub `Foo::Bar`;
+  a G8 where they differ, though perl has one reading. `new Foo::Bar (1)` does
+  so after a pragma too, since the loader lists no gap in what a loaded module
+  defines, which may be a sub `Foo::Bar`;
 - in `new Foo (1)` with a sub `new`, the package `Foo` is not found where only a
   here-document's body, the code of an `s///e`, or a module the file loads, in
   another package's code, names it; and `sort Foo::x 1, 2` is taken to name it;
@@ -208,8 +206,9 @@ the rest report nothing or name the sub's package wrongly:
   Test::More`) is not checked, since the loader does not tell it from one whose
   names it does not read;
 - `sub f($$); use subs 'f'; f(1)`;
-- a `my sub`, or a sub under a `package` statement, in a node past the bound is
-  not declared after it;
+- a `my sub` in a node past the bound is not declared after it, and a sub under
+  a node with a `package` statement in it, past the bound too, has no known
+  prototype;
 - a sub removed at compile time, `sub X() {3} BEGIN { undef *X } X`, is still
   read as a call, where perl has a bare word: the loader says that it did not
   read the block, not that the block removes a sub;
