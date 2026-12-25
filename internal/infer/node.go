@@ -58,11 +58,9 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 		core:      core,
 		st:        NewSymbolTable(),
 		nodeFacts: newNodeFacts(),
-		subs:      map[string][]declared{},
-		useVars:   map[string]bool{},
+		walkState: walkState{pkg: "main", subs: map[string][]declared{}, useVars: map[string]bool{}},
 		blocks:    map[int]int{},
 		said:      map[Diagnostic]bool{},
-		pkg:       "main",
 		product:   1,
 		res: &NodeAnalysis{
 			Diagnostics: []Diagnostic{},
@@ -95,6 +93,7 @@ type nodeWalk[N cst.Node[N]] struct {
 	res  *NodeAnalysis
 	// nodeFacts is what the walk has found of each node.
 	nodeFacts
+	walkState
 	// said is every diagnostic reported, so one a second reading reaches again is not reported twice.
 	said map[Diagnostic]bool
 	// weighing is, innermost last, the readings being walked at the nodes of several readings around the walk, each
@@ -102,8 +101,6 @@ type nodeWalk[N cst.Node[N]] struct {
 	weighing []*readingFrame
 	// product is how many combinations of readings the nodes of several around the walk have, maxCombinations at most.
 	product int
-	// strict is the strict pragma in force where the walk is.
-	strict strictness
 	// quoted marks a bare word in a place perl reads one without strict subs objecting, as wordPlaces finds them.
 	quoted map[cst.ID]bool
 	// named marks the word alone in the braces of `*{X}` or `&{X}`: a name there, though a sub X is declared.
@@ -119,15 +116,8 @@ type nodeWalk[N cst.Node[N]] struct {
 	// aggregate is the sigil of the aggregate a variable node names where an element or slice is taken of it: the
 	// `$a` of `$a[0]` names @a.
 	aggregate map[cst.ID]string
-	// subs is each declaration of a package sub this file makes, with a body or without, by its qualified name.
-	subs map[string][]declared
 	// blocks is where each block walked so far ends, by where it starts.
 	blocks map[int]int
-	// useVars is the variables `use vars` declares, `$main::x`. Only checkGlobal reads them: they are no lexicals, so
-	// the symbol table does not hold them.
-	useVars map[string]bool
-	// pkg is the package in force where the walk is.
-	pkg string
 	// returns is what the returns of the sub being walked give; nil outside a sub.
 	returns *subReturns
 	// assigned is every variable an assignment anywhere in the file writes, by name, as assignedNames says.
@@ -165,24 +155,35 @@ func (w *nodeWalk[N]) alternatives(k int, exhaustive bool, arm func(int) bool) {
 	w.arms(k, exhaustive, arm, nil)
 }
 
-// armEnds is what each arm left each variable an arm touched, by arm; nil for one that exits.
-type armEnds []map[scopedName]Symbol
+// armEnds is what each arm left each name an arm wrote, by arm; nil for one that exits.
+type armEnds []map[scopedName]entry
 
 // arms is alternatives, joining only the arms keep names once every arm has run, given what each left; a nil keep
-// keeps them all.
+// keeps them all. With a keep the arms are readings, of which perl has one: what one declares is put back before the
+// next too, and is there after them only where a kept one leaves it.
 func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func(armEnds) []int) {
-	before := map[scopedName]Symbol{}
+	before := map[scopedName]entry{}
+	updated := map[scopedName]Symbol{} // what the span around the arms is told of: each name an arm updates, before it does
 	all := make(armEnds, k)
 	for i := range k {
 		w.st.PushFrame()
-		exits := arm(i)
-		end := map[scopedName]Symbol{}
-		for v, was := range w.st.Touched() {
-			if _, seen := before[v]; !seen {
-				before[v] = was
-			}
-			end[v] = v.scope.symbols[v.name]
+		if keep != nil {
+			w.st.StartLog()
 		}
+		exits := arm(i)
+		wrote := map[scopedName]entry{}
+		for v, was := range w.st.Touched() {
+			wrote[v], updated[v] = entry{was, true}, was
+		}
+		if keep != nil {
+			log := w.st.EndLog()
+			maps.Copy(wrote, log)
+			all[i] = w.leaves(before, wrote)
+			w.st.UndoFrame()
+			w.st.PutBack(log)
+			continue
+		}
+		end := w.leaves(before, wrote)
 		w.st.UndoFrame()
 		if !exits {
 			all[i] = end
@@ -190,44 +191,74 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 	}
 	for v, was := range before {
 		for _, end := range all {
-			if _, touched := end[v]; end != nil && !touched {
+			if _, wrote := end[v]; end != nil && !wrote {
 				end[v] = was
 			}
 		}
 	}
-	kept := make([]int, 0, k)
+	var kept []int
 	if keep == nil {
-		for i := range k {
-			kept = append(kept, i)
-		}
+		kept = allReadings(k)
 	} else {
 		kept = keep(all)
 	}
-	var ends []map[scopedName]Symbol
-	for _, i := range kept {
-		if all[i] != nil {
-			ends = append(ends, all[i])
-		}
-	}
 	for v, was := range before {
-		if !v.scope.open {
-			continue
-		}
 		var vals []Symbol
-		for _, end := range ends {
-			vals = append(vals, end[v])
+		reached, missing := false, false
+		for _, i := range kept {
+			if all[i] == nil {
+				continue
+			}
+			reached = true
+			if end := all[i][v]; end.held {
+				vals = append(vals, end.Symbol)
+			} else {
+				missing = true
+			}
 		}
-		if !exhaustive || len(vals) == 0 {
-			vals = append(vals, was)
+		if was.held && (!exhaustive || !reached) {
+			vals = append(vals, was.Symbol)
+		}
+		if len(vals) == 0 {
+			continue // no kept reading declares it
 		}
 		sym := vals[0]
 		for _, s := range vals[1:] {
+			if keep != nil {
+				sym = joinRest(sym, s)
+			}
 			sym.Type = types.Join(sym.Type, s.Type)
 			sym.ElemType = types.Join(sym.ElemType, s.ElemType)
 			sym.PossibleUndef = sym.PossibleUndef || s.PossibleUndef
 		}
-		w.st.set(v, sym)
+		if missing { // perl may not have it, or has another of its name
+			sym = joinRest(sym, Symbol{})
+			if t, ok := sigilTypes[v.name[:1]]; ok {
+				sym.Type, sym.ElemType = t, types.Unknown
+			}
+		}
+		if first, ok := updated[v]; ok {
+			w.st.put(v, first)
+			w.st.set(v, sym)
+		} else {
+			w.st.put(v, sym)
+		}
 	}
+}
+
+// leaves is what each name of wrote in a scope still open holds now, whose value before the arm it adds to before.
+func (w *nodeWalk[N]) leaves(before, wrote map[scopedName]entry) map[scopedName]entry {
+	end := map[scopedName]entry{}
+	for v, was := range wrote {
+		if !v.scope.open {
+			continue
+		}
+		if _, seen := before[v]; !seen {
+			before[v] = was
+		}
+		end[v] = w.st.entry(v)
+	}
+	return end
 }
 
 // reading types reading r of n by its rule's kind.
@@ -288,11 +319,11 @@ func (w *nodeWalk[N]) valueOf(n N) types.Type {
 // report records d once. Inside a reading being weighed it is held with that reading, and reported only if the
 // reading is kept.
 func (w *nodeWalk[N]) report(d Diagnostic) {
-	if d.Code == CodeAmbiguous && w.ambiguousAt(d) {
-		return
-	}
 	if k := len(w.weighing); k > 0 {
 		w.weighing[k-1].hold(d)
+		return
+	}
+	if d.Code == CodeAmbiguous && w.ambiguousAt(d) {
 		return
 	}
 	if w.said[d] {

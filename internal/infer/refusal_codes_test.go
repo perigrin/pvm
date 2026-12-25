@@ -4,6 +4,7 @@ package infer_test
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -400,7 +401,39 @@ func TestParenthesizedPrototypeMayBeSignature(t *testing.T) {
 		"BEGIN { my $x = 'signatures'; require feature; feature->import($x) } sub f ($) {1} f(1, 2);\n": "",
 		"BEGIN { $^H{feature_signatures} = 1; $^H |= 0x1c020000 } sub f ($) {1} f(1, 2);\n":             "",
 		"use feature 'signatures'; sub f ($x) {1} f(1, 2);\n":                                           "",
+		// a sub of a node past the bound, after a block that is not read
+		nestedPrints(7, "do { sub f :prototype($) {1} 1 }") + " f(1, 2);\n": no,
+		nestedPrints(7, "do { sub f ($) {1} 1 }") + " f(1, 2);\n":           "",
 	})
+}
+
+// TestArityOfRequiredFilesSub: the error names a sub of a required file in the package that requires the file, and an
+// imported sub in its module, as perl 5.42.0 has each row.
+func TestArityOfRequiredFilesSub(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"lib.pl": "sub tw ($) {1}\n1;\n",
+		"Nop.pm": "sub tw ($) {1}\n1;\n",
+		"Ex.pm":  "package Ex; require Exporter; our @ISA = 'Exporter'; our @EXPORT = 'tw'; sub tw ($) {1}\n1;\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for src, want := range map[string]string{
+		"BEGIN { require './lib.pl' } tw(1, 2);\n":            "main::tw",
+		"BEGIN { require 'lib.pl' } tw(1, 2);\n":              "main::tw",
+		"BEGIN { do './lib.pl' } tw(1, 2);\n":                 "main::tw",
+		"package X; BEGIN { require './lib.pl' } tw(1, 2);\n": "X::tw",
+		"package X; use Nop; tw(1, 2);\n":                     "X::tw",
+		"use Ex; tw(1, 2);\n":                                 "Ex::tw",
+	} {
+		l := load.LoadINC([]byte(src), load.INC{Include: []string{dir}, Cwd: dir})
+		got := nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: l}).Diagnostics
+		if len(got) != 1 || got[0].Message != "Too many arguments for "+want {
+			t.Errorf("%q: %v, want too many arguments for %s", src, got, want)
+		}
+	}
 }
 
 // TestRefScalarSlot: what perl 5.42.0 refuses as no scalar lvalue, and what it takes.

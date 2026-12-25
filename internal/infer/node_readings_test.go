@@ -386,7 +386,7 @@ func TestRuleOutLaterDeclarationDoesNotCount(t *testing.T) {
 	late, early := "f(1); sub f() { 1 }", "sub f() { 1 } f(1);"
 	res, _ := analyzeNode(t, late)
 	checkCodes(t, res, late, nil, nil)
-	res, _ = analyzeNode(t, early)
+	res, _ = analyzeLoaded(t, early)
 	checkCodes(t, res, early, []string{infer.CodeCallArity}, nil)
 }
 
@@ -462,6 +462,14 @@ func TestRuleOutNoneLeftReportsAll(t *testing.T) {
 	}
 }
 
+// TestRuleOutAllContradictedKeepsAll: where a declared fact contradicts every reading, none is ruled out by it.
+func TestRuleOutAllContradictedKeepsAll(t *testing.T) {
+	src := barDeclared + " " + barPrint + ";"
+	root, print := printBar(t, src)
+	print.rules[0], print.kids[0] = print.rules[1], print.kids[1] // both take bar, a sub, for a handle
+	checkKept(t, nodeInfer(t, root, src, loaded(src)), print, src, 0, 1)
+}
+
 // TestRuleOutDeclaredFactLeavesOneThenReport: the declaration leaves the call alone, so its type error is reported and
 // rules nothing out.
 func TestRuleOutDeclaredFactLeavesOneThenReport(t *testing.T) {
@@ -473,7 +481,7 @@ func TestRuleOutDeclaredFactLeavesOneThenReport(t *testing.T) {
 		t.Errorf("%q: %v, want the undef print is given", src, res.Diagnostics)
 	}
 	for _, c := range calledWords {
-		res, _ := analyzeNode(t, c.src)
+		res, _ := analyzeLoaded(t, c.src)
 		if c.report == "" && len(res.Diagnostics) == 0 {
 			continue
 		}
@@ -492,7 +500,7 @@ func TestRuleOutFeatureNotInForceAtSite(t *testing.T) {
 		"sub f($$) { 1 } use feature 'signatures'; f(1);",
 		"sub f($$) { 1 } { use feature 'signatures'; } f(1);",
 	} {
-		res, _ := analyzeNode(t, src)
+		res, _ := analyzeLoaded(t, src)
 		checkCodes(t, res, src, []string{infer.CodeCallArity}, nil)
 	}
 	src := "use feature 'signatures'; sub f($x, $y) { 1 } f(1);"
@@ -651,6 +659,9 @@ func TestKeptHasEveryNodeOfTwoReadings(t *testing.T) {
 			if len(res.Kept[n.ID()]) == 0 {
 				t.Errorf("%q: %s at %v keeps no reading", src, n.Symbol(), n.Span())
 			}
+			if n.Symbol() == "subname" && settledAt(res, n.ID()) != 0 {
+				t.Errorf("%q: the name at %v is settled on no reading", src, n.Span())
+			}
 		}
 	}
 	if two == 0 {
@@ -771,6 +782,7 @@ func TestDeclaredWordIsACall(t *testing.T) {
 		{"use constant X => 3; *{ X } = 1;", word},
 		{"use constant X => 3; *{X # c\n} = 1;", word},
 		{"use constant X => 3; &{X};", word},
+		{"use constant X => 3; *{X . 'a'} = 1;", call},
 		{"use constant X => 3; my %h; $h{X};", word},
 		{"use constant X => 3; my %h = (X => 1);", word},
 		{"use constant X => 3; package P; my $x = X;", word},

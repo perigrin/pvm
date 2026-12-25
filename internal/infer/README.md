@@ -128,18 +128,26 @@ leave a variable, are the join of theirs, since exactly one of them is
 perl's. All tie where the second step would rule every one out
 (`TestRuleOutNoneLeftReportsAll`). A reading that takes a word in a handle slot
 otherwise than perl does is ruled out before any is walked, unless every one
-does. Of the rest, all tie where every one contradicts a declared fact, and the
-second step is not taken, so a prototype no reading fits is reported as perl's
-error, `Too many arguments for main::f` or `Not enough arguments for main::f`,
-with the code `call_arity` (`TestPrototypeContradictsEveryReading`).
+does (`TestRuleOutAllContradictedKeepsAll`). Of the rest, all tie where every
+one contradicts a declared fact, and the second step is not taken, so a
+prototype no reading fits is reported as perl's error, `Too many
+arguments for main::f` or `Not enough arguments for main::f`, with the code
+`call_arity` (`TestPrototypeContradictsEveryReading`).
 
 ## Readings that tie
 
-Several readings left are compared on what the analysis finds by each: the
+Several readings left are compared on all the analysis records by each: the
 node's type and the types of the nodes under it both hold, their errors, what
-they leave each variable, and what they give the returns of the sub around
-them. Strict errors are left out, and so are warnings, so that no option changes
-the CST. There are three outcomes:
+they leave each variable, what they give the returns of the sub around them, and
+what they declare, a variable or a sub with its prototype
+(`TestG8DisagreeOnSymbolTableEffect`). A field `Symbol` or `walkState` gains is
+compared without being named (`TestReadingsComparedOnEveryField`). A prototype,
+or a sub, that only some of the readings left have is one perl may not have, so
+it rules on nothing after the node, and what a variable that only some declare
+holds is not known. What one reading declares is not there for another, and what
+a ruled-out one declares is not declared (`TestReadingsWalkedApart`). Strict
+errors are left out, and so are warnings, so that no option changes the CST.
+There are three outcomes:
 
 - **They agree.** The node is settled, always on the same reading for the same
   source, and nothing is reported (`TestG8SurvivorsAgreeNoDiagnostic`). It is
@@ -152,7 +160,9 @@ the CST. There are three outcomes:
   block, the node stays unsettled, and nothing is reported
   (`TestImportPerlMayNotRunIsUnsettled`).
   That import may do otherwise, so this rules no reading out. Where that leaves
-  several, or none, the first is taken.
+  several, or none, the first is taken. A node under two of the readings has
+  the choice made in the one settled on (`TestSettledChoicesGoTogether`), and
+  an ambiguity under another is not reported (`TestG8OnlyOfWhatIsSettled`).
 - **They differ only where one has no type, or none has one.** A type the walk
   does not know is no evidence either way. The node is typed as the join and
   stays unsettled, and nothing is reported
@@ -171,29 +181,29 @@ the CST. There are three outcomes:
 A node inside a reading of another is walked once for each combination of the
 readings around it, so nesting multiplies. The walk bounds the product at
 `maxCombinations`, 64. A node past it is not walked: it is typed `Any`, the
-variables assigned in it are widened to their sigils' types, the subs declared
-in it are declared after it (`TestG8SubDeclaredInCutNode`), and it is
-unsettled and gets the same warning, never a silent pick
-(`TestG8BranchingBoundCut`, `TestG8BoundCutIsUnsettled`).
+variables it names are widened to their sigils' types, the subs declared in it
+are declared after it (`TestG8SubDeclaredInCutNode`) and return what is not
+known (`TestG8CutForgetsWhatItMayChange`), and it is unsettled and gets the same
+warning, never a silent pick (`TestG8BranchingBoundCut`,
+`TestG8BoundCutIsUnsettled`).
 
 `NodeAnalysis.CST` builds the `cst.CST` from these choices: the reading settled
 on at each node of several, and an unsettled node, opaque to a walk, where
 there is none (`TestInferBuildsCST`).
 
-Known limits. The first three can keep the wrong reading or make a false error;
+Known limits. The first two can keep the wrong reading or make a false error;
 the rest report nothing or name the sub's package wrongly:
 
 - the loader takes a glob a `BEGIN` block sets after its own `package P;` for
   the package around the block: `BEGIN { package P; *f = sub ($$) {1} } f(1)`
   is reported, and perl compiles it (issue 01a2a42d);
-- `use constant $n => 1` leaves no gap, since the loader records none for a
-  name it cannot read, so `print bar (1)` after it keeps the handle alone where
-  `$n` is `bar`;
 - `new Foo (1)` with a sub `new` keeps both readings after a module other than a
-  pragma is loaded, unless something names `Foo`: the loader does not list each
-  package a module names. It gets a G8 where they differ, though perl has one
-  reading. `new Foo::Bar (1)` does so after a pragma too, since the loader lists
-  no gap in what a loaded module defines, which may be a sub `Foo::Bar`;
+  pragma is loaded, unless something names `Foo` or a module defines a sub in
+  it: the loader does not list each package a module names, and a file need not
+  have the package it is named for (`TestLoadedFileNeedNotHavePackage`). It gets
+  a G8 where they differ, though perl has one reading. `new Foo::Bar (1)` does
+  so after a pragma too, since the loader lists no gap in what a loaded module
+  defines, which may be a sub `Foo::Bar`;
 - in `new Foo (1)` with a sub `new`, the package `Foo` is not found where only a
   here-document's body, the code of an `s///e`, or a module the file loads, in
   another package's code, names it; and `sort Foo::x 1, 2` is taken to name it;
@@ -202,8 +212,9 @@ the rest report nothing or name the sub's package wrongly:
   `sub f ($) {1} f(1, 2)` then compiles
   (`TestParenthesizedPrototypeMayBeSignature`);
 - `sub f($$); use subs 'f'; f(1)`;
-- a `my sub`, or a sub under a `package` statement, in a node past the bound is
-  not declared after it;
+- a `my sub` in a node past the bound is not declared after it, and a sub under
+  a node with a `package` statement in it, past the bound too, has no known
+  prototype;
 - a sub removed at compile time, `sub X() {3} BEGIN { undef *X } X`, is still
   read as a call, where perl has a bare word: the loader says that it did not
   read the block, not that the block removes a sub;

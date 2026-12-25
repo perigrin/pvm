@@ -329,7 +329,7 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 		}
 	}
 	if name != "" && !lexical {
-		w.subs[q] = append(w.subs[q], declared{proto: proto, name: q, pos: sp.End, body: hasBody, parens: h.parens,
+		w.declareSub(declared{proto: proto, name: q, pos: sp.End, body: hasBody, parens: h.parens,
 			// perl keeps the attribute of an earlier `sub f :lvalue;`.
 			rvalue: !h.lvalue && !slices.ContainsFunc(w.subs[q], func(d declared) bool { return !d.rvalue })})
 		if hasBody {
