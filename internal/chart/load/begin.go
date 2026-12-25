@@ -206,6 +206,15 @@ func refusedWhy(ref forest.Refusal) string {
 	return fmt.Sprintf("the chart refuses the file (%s at byte %d), so its statements are not read", ref.Reason, ref.Byte)
 }
 
+// unheldWhy is why the forest of a file the chart refuses holds no statement where the tokens show one ending at end. It
+// names the byte the chart dies at only where that is before end, since the text after end does not decide it.
+func (b *File) unheldWhy(end int) string {
+	if end <= b.died {
+		return "the chart reads no such statement there"
+	}
+	return refusedWhy(b.Refusal)
+}
+
 // rawBegins are f's BEGIN blocks as its tokens alone show them, for a file the chart refuses: each `BEGIN {` to the
 // bracket closing it (the end of the file where none does), with its line and the package in force, in token order.
 func (f *file) rawBegins() []beginBlock {
@@ -413,7 +422,7 @@ func (b *File) statements(f *file, loaded bool) *statements {
 	}
 	for k, u := range f.uses {
 		if !uses[f.toks[u.at].start] {
-			f.uses[k].refused = refusedWhy(b.Refusal)
+			f.uses[k].refused = b.unheldWhy(u.end)
 		}
 	}
 	st.subs = append(st.subs, f.accessors(pkgs)...)
@@ -456,7 +465,7 @@ func (b *File) statements(f *file, loaded bool) *statements {
 	if b.Forest == nil {
 		for _, blk := range f.rawBegins() {
 			if !slices.ContainsFunc(st.begins, func(held beginBlock) bool { return held.end == blk.end }) { // `sub BEGIN {` starts at its sub
-				blk.refused = refusedWhy(b.Refusal)
+				blk.refused = b.unheldWhy(blk.end)
 				st.begins = append(st.begins, blk)
 			}
 		}
