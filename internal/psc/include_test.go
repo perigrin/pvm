@@ -31,7 +31,8 @@ func runPSCErr(t *testing.T, args ...string) (string, error) {
 // blockLibs is two library directories each holding a My::Block, the first
 // exporting block and the second not, and a file using it in a directory
 // of its own. A check of the file reports the mismatch in block's body,
-// t.pl:4, exactly when the exporting one is found first.
+// t.pl:4, when the exporting one is found first; with the other, perl and
+// psc check refuse the call.
 func blockLibs(t *testing.T) (exporting, hidden, file string) {
 	t.Helper()
 	exporting, hidden = t.TempDir(), t.TempDir()
@@ -51,8 +52,8 @@ func TestCheckTakesRepeatableInclude(t *testing.T) {
 	out, _ := runPSCErr(t, "check", "-I", exporting, "-I", hidden, file)
 	assert.Contains(t, out, "t.pl:4:", "the exporting My::Block, named first, is used:\n%s", out)
 	out, _ = runPSCErr(t, "check", "-I", hidden, "-I", exporting, file)
-	assert.NotContains(t, out, "t.pl:4:", "the hidden My::Block, named first, is used:\n%s", out)
-	assert.Contains(t, out, "t.pl:3:", "the file is checked")
+	assert.Contains(t, out, "t.pl:4:1: error: syntax error: nothing declares `block`", "the hidden My::Block, named first, is used:\n%s", out)
+	assert.NotContains(t, out, "t.pl:3:", "the file is refused, as perl refuses it")
 	out, _ = runPSCErr(t, "check", "-I"+exporting, file)
 	assert.Contains(t, out, "t.pl:4:", "-IDIR, as perl spells it")
 }
@@ -82,12 +83,13 @@ func TestCheckIncludeNonexistentDirectory(t *testing.T) {
 
 	out, _ := runPSCErr(t, "check", "-I", missing, file)
 	assert.Contains(t, out, "t.pl:3:", "the file is checked:\n%s", out)
-	assert.NotContains(t, out, "t.pl:4:", "nothing is found there")
+	assert.Contains(t, out, "it may come from My::Block, not read in full: not found", "nothing is found there")
 	assert.NotContains(t, out, "nonexistent", "and nothing is said about it")
 
 	// The control: a -I after it that holds the module still finds it.
 	out, _ = runPSCErr(t, "check", "-I", missing, "-I", exporting, file)
 	assert.Contains(t, out, "t.pl:4:")
+	assert.NotContains(t, out, "My::Block", "and it is read")
 }
 
 // TestAnalyzeAndParseTakeInclude: psc analyze and psc parse search -I as

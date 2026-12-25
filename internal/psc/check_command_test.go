@@ -381,21 +381,44 @@ func TestCheckCommandWithoutPerl(t *testing.T) {
 	isolatePerl(t)
 	out := runCheckOn(t, importSource)
 	assert.Contains(t, out, "t.pl:3:", "the file-level mismatch is reported")
-	assert.NotContains(t, out, "t.pl:4:", "the unresolved block call is a Hole")
+	assert.Contains(t, out, "t.pl:4:1: info: nothing psc read declares `block`; it may come from My::Block", "the module is not found")
+	assert.Contains(t, out, "t.pl:4:39: error: call to length", "block's body is checked without it")
 	assert.NotContains(t, out, "panic")
 }
 
 // TestCheckCommandOnBrokenFile verifies psc check on a file perl rejects
-// (`my $x = ;` is a syntax error) neither panics nor reports a type
-// diagnostic from the broken statement: its one diagnostic is the
-// missing_operand error on the operand's Missing node (R-g).
+// (`my $x = ;` is a syntax error) neither panics nor reports anything but
+// that error: what the chart refuses is not analysed.
 func TestCheckCommandOnBrokenFile(t *testing.T) {
 	isolatePerl(t)
 	var out string
 	require.NotPanics(t, func() { out = runCheckOn(t, "my $x = ;\nmy $u = undef;\nmy $y = $u + 1;\n") })
-	assert.Equal(t, 1, strings.Count(out, "t.pl:1:"), "one diagnostic for the broken statement:\n%s", out)
-	assert.Contains(t, out, "t.pl:1:8: error: perl refuses this: an operator whose right operand ran out [missing_operand]")
-	assert.Contains(t, out, "t.pl:3:", "the rest of the file is still checked")
+	assert.Equal(t, 1, strings.Count(out, "t.pl:"), "one diagnostic for the file:\n%s", out)
+	assert.Contains(t, out, "t.pl:1:9: error: syntax error: `;` cannot follow `=` here; nothing else in the file was checked [syntax]")
+}
+
+// TestSyntaxErrorNamesTheToken: a syntax error names the token perl stops at and what stands before it, and an open
+// bracket where the code ends or the bracket holds no statements. perl 5.42.0 refuses each source at the same token.
+func TestSyntaxErrorNamesTheToken(t *testing.T) {
+	isolatePerl(t)
+	for src, want := range map[string]string{
+		"my $x = ;\n":                              "1:9: error: syntax error: `;` cannot follow `=` here;",
+		"my $x = 1\nmy $y = 2;\n":                  "2:1: error: syntax error: `my` cannot follow `1` here;",
+		"sub f {\n  my $x = ;\n}\n":                "2:11: error: syntax error: `;` cannot follow `=` here;",
+		"my $x = (1 +);\n":                         "1:13: error: syntax error: `)` cannot follow `+` here;",
+		"my $x = f(1, 2;\nprint 1;\n":              "1:15: error: syntax error: `;` cannot follow `2` here, and the `(` opened on line 1 is still open;",
+		"my $x = 1 +":                              "1:12: error: syntax error: the code ends after `+`;",
+		"my $y;\nif ($y) {\n  1;\n":                "4:1: error: syntax error: the code ends after `;`, and the `{` opened on line 2 is still open;",
+		"my $x = 1;\n}\n":                          "2:1: error: syntax error: `}` closes nothing: no bracket is open here;",
+		"my @a = (1, 2];\n":                        "1:14: error: syntax error: `]` cannot close the `(` opened on line 1;",
+		"my $x = \"abc;\nprint 1;\n":               "1:9: error: syntax error: what starts with `\"abc;...` here has no end;",
+		"print <<E;\nabc\n":                        "1:7: error: syntax error: the here-document `<<E` has no end;",
+		"my \xc3\xa9 = 1;\n":                       "1:4: error: syntax error: perl knows no character \\xC3 here;",
+		"foo \"a\", 1;\n":                          "1:1: error: syntax error: nothing declares `foo` before it is used here;",
+		"5 \"" + strings.Repeat("x", 40) + "\";\n": "1:3: error: syntax error: `\"" + strings.Repeat("x", 29) + "...` cannot follow `5` here;",
+	} {
+		assert.Contains(t, runCheckOn(t, src), "t.pl:"+want, "%q", src)
+	}
 }
 
 // TestOperatorAtEOFInsideBracketReportedOnce: a bracket still open at end

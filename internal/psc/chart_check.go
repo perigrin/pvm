@@ -4,15 +4,18 @@
 package psc
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
 	"os"
 	"slices"
 	"strings"
+	"unicode"
 
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/infer"
+	"tamarou.com/pvm/internal/lexer"
 	"tamarou.com/pvm/internal/perl"
 )
 
@@ -84,7 +87,7 @@ func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, er
 // reject something").
 func refusal(r *infer.NodeRefusal, src []byte) infer.Diagnostic {
 	d := infer.Diagnostic{StartByte: uint32(r.Byte), EndByte: uint32(r.Byte + 1), Severity: infer.Error, Code: CodeSyntax,
-		Message: "syntax error: perl's grammar allows nothing here that starts like this"}
+		Message: "syntax error: " + refusedAt(r, src)}
 	if len(r.Undeclared) > 0 {
 		d.Message = fmt.Sprintf("syntax error: nothing declares `%s` before it is used here", r.Undeclared[0])
 	}
@@ -96,6 +99,78 @@ func refusal(r *infer.NodeRefusal, src []byte) infer.Diagnostic {
 	}
 	d.Message += "; nothing else in the file was checked"
 	return d
+}
+
+// refusedAt says which token of src the chart refused and what stands before it, from the tokens the loader read. An
+// open bracket is named where the code ends, or where it is no block's, which a statement inside does not end.
+func refusedAt(r *infer.NodeRefusal, src []byte) string {
+	const unknown = "perl's grammar does not allow what is here"
+	if r.Loaded.File == nil || r.Loaded.File.Stream == nil || r.Loaded.File.Pos != nil {
+		return unknown
+	}
+	raw := r.Loaded.File.Stream.Raw
+	var before, at *lexer.Token
+	var open []lexer.Token
+	for _, tok := range r.Loaded.File.Stream.Tokens {
+		t := &raw[tok.Index]
+		if t.Start >= r.Byte {
+			at = t
+			break
+		}
+		if t.Kind == lexer.CloseBracket && len(open) > 0 {
+			open = open[:len(open)-1]
+		} else if t.Kind == lexer.Operator && t.End == t.Start+1 && strings.IndexByte("([{", src[t.Start]) >= 0 {
+			open = append(open, *t)
+		}
+		before = t
+	}
+	show := func(t *lexer.Token) string {
+		line, _, more := strings.Cut(string(src[t.Start:t.End]), "\n")
+		text := []rune(strings.Map(func(c rune) rune {
+			if !unicode.IsPrint(c) {
+				return ' '
+			}
+			return c
+		}, line))
+		if len(text) > 30 {
+			text, more = text[:30], true
+		}
+		if more {
+			return "`" + string(text) + "...`"
+		}
+		return "`" + string(text) + "`"
+	}
+	opener, opened := byte(0), ""
+	if n := len(open); n > 0 {
+		o := open[n-1]
+		opener = src[o.Start]
+		opened = fmt.Sprintf("the `%c` opened on line %d", opener, 1+bytes.Count(src[:o.Start], []byte("\n")))
+	}
+	switch {
+	case at != nil && at.Start != r.Byte:
+		return unknown // the loader split the text otherwise
+	case at == nil && before == nil:
+		return "the code ends here"
+	case at == nil && opened != "":
+		return fmt.Sprintf("the code ends after %s, and %s is still open", show(before), opened)
+	case at == nil:
+		return "the code ends after " + show(before)
+	case at.Kind == lexer.Error:
+		return fmt.Sprintf("perl knows no character \\x%02X here", src[at.Start])
+	case at.Kind == lexer.UnknownRest:
+		return "what starts with " + show(at) + " here has no end"
+	case at.Kind == lexer.HeredocOpen && raw[len(raw)-1].Kind == lexer.UnknownRest:
+		return "the here-document " + show(at) + " has no end"
+	case at.Kind == lexer.CloseBracket && opened == "":
+		return show(at) + " closes nothing: no bracket is open here"
+	case at.Kind == lexer.CloseBracket && src[at.Start] != map[byte]byte{'(': ')', '[': ']', '{': '}'}[opener]:
+		return show(at) + " cannot close " + opened
+	case before == nil:
+		return "a file cannot start with " + show(at)
+	case at.Kind != lexer.CloseBracket && opened != "" && !open[len(open)-1].OpensBlock:
+		return fmt.Sprintf("%s cannot follow %s here, and %s is still open", show(at), show(before), opened)
+	}
+	return show(at) + " cannot follow " + show(before) + " here"
 }
 
 // importErrors are perl's compile errors at the file's imports.
