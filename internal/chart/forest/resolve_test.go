@@ -198,7 +198,7 @@ func TestResolveUseVersion(t *testing.T) {
 		// any other byte after it leaves a term
 		{"use Foo 1, 2;", list}, {"use strict 1, 'refs';", list}, {"use Foo 1-base;", list}, {"use strict 1# c", list},
 		{"use strict (1);", list}, {"use Foo .5;", list}, {"use Foo 1e3;", list}, {"use Foo 0x10;", list}, {"use lib v1, 2;", list},
-		{"use Foo 1 , 2;", refused}, {"use Foo 1 => 2;", refused}, {"use Foo 1 x 3;", refused},
+		{"use Foo 1 , 2;", refused}, {"use Foo 1 => 2;", refused}, {"use Foo 1 x 3;", refused}, {"use Foo 1.2.3.;", refused},
 		// a word is no version
 		{"use lib foo;", list}, {"use lib foo -1;", list}, {"use lib foo + 1;", list}, {"use lib foo, 3;", list},
 		{"use lib foo => 3;", list}, {"use lib foo bar;", list}, {"use lib foo (3);", list}, {"use lib foo x 3;", list},
@@ -206,6 +206,8 @@ func TestResolveUseVersion(t *testing.T) {
 		{"use lib v1_x;", list}, {"sub X(); no strict X;", list}, {"sub X(); use lib X;", list}, {"use lib shift;", list},
 		// limits: perl takes a version in each of these
 		{"use Foo 1 %a;", list}, {"use Foo 1 &a;", list}, {"use Foo 1 <a>;", refused}, {"use Foo 1 /2/;", refused},
+		// and an import list that opens with a v-string in these
+		{`use Foo 1.2.3."a";`, refused}, {"use Foo 1.2.3, 2;", refused},
 	} {
 		got := refused
 		if f, _ := Parse(tab, []byte(c.src), Scope{}); f != nil {
