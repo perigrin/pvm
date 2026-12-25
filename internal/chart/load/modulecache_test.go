@@ -251,11 +251,11 @@ func TestModuleCacheVersionInCycle(t *testing.T) {
 	dir := modules(t, map[string]string{"strict.pm": "package strict;\n$strict::VERSION = \"1.13\";\nuse M;\n1;\n", "M.pm": "package M;\nuse strict 1.20;\nsub m ($) { 1 }\n1;\n"})
 	cache := NewModuleCache()
 	for i := range 2 {
-		want := LoadINC([]byte("use strict;\n"), known(dir))
-		if want.Error == nil && len(want.Unread) == 0 {
-			t.Fatal("no version is compared")
+		want := LoadINC([]byte("use strict;\nuse M;\n"), known(dir))
+		if len(want.Unread) != 1 || !strings.Contains(want.Unread[0].Reason, "$VERSION is 1.13") {
+			t.Fatalf("unread %+v, want M's, for the $VERSION read by then", want.Unread)
 		}
-		sameResult(t, fmt.Sprintf("load %d", i+1), cache.LoadINC([]byte("use strict;\n"), known(dir)), want)
+		sameResult(t, fmt.Sprintf("load %d", i+1), cache.LoadINC([]byte("use strict;\nuse M;\n"), known(dir)), want)
 	}
 }
 
