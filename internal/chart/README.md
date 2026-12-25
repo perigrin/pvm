@@ -816,13 +816,15 @@ die, or in a circle of modules, defines what it would if it had not been read.
 One load reads modules again `maxAgain` times in all, as modules that each load
 all the others in evals would be read without end. After that a module that
 would be read again has a gap ("is not fully read"), and defines each sub that
-any module read so far does, its prototype unknown where two of them differ.
+its last reading or a module it loads for certain does, its prototype unknown
+where two of them differ.
 perl runs a module's body on its first load only,
 and under `use M ()` as well, so its definitions are given once: `use M ()`
 gives them and no export, and a later `use M qw(b)` gives `b` alone, since
 `import` runs on every `use`. A glob assigned inside a sub is not defined
 until the sub runs, so it is not recorded (on 5.42.0, `'Glob::three'->new`
-where only an uncalled sub assigns `*Glob::three`). A glob is one the
+where only an uncalled sub assigns `*Glob::three`). One after a `return` of the
+file itself, which perl never reaches, is taken as assigned. A glob is one the
 forest reads as a glob, so `$a * $b` is none. One assigned under a computed
 name (`*{"..."}`, `*$name`), under a condition or a loop, in a block inside a
 `BEGIN` block, two in one statement or as a list (`(*a, *b) = ...`), or read

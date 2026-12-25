@@ -574,6 +574,9 @@ func (s *session) use(sc *fileScope, u use) {
 	if e.compiling != nil {
 		// A cycle: the module is still compiling, its run-time @EXPORT not yet assigned, so nothing is imported, as
 		// perl 5.42.0's compile order answers it; its own import or a BEGIN block before this use may have run code.
+		if !u.top && u.importer == nil { // CLASS->import loads nothing
+			s.ask(ask{module: u.module, loads: true})
+		}
 		if why := e.compiling.ranBefore(e.at); why != "" && !quiet {
 			unread("", fmt.Sprintf("%s is still compiling, and %s before the use that re-enters it", u.module, why))
 		}

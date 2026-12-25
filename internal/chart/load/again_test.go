@@ -108,7 +108,7 @@ func ring(t *testing.T, n, out int, extra func(i int) string) string {
 // naming each not fully read, and no error rests on one; fewer ways reach no limit. perl 5.42.0 compiles all but the last
 // program, whose B7 it tries once and fails.
 func TestLoaderReadAgainLimit(t *testing.T) {
-	die := func(int) string { return "die if $ENV{NOPE};" }
+	die := func(int) string { return "use strict; die if $ENV{NOPE};" }
 	for _, test := range []struct {
 		n, out int
 		extra  func(i int) string
@@ -120,10 +120,9 @@ func TestLoaderReadAgainLimit(t *testing.T) {
 		{14, 3, die, "use B0; use B1; my $x = B1::f1 3;", true, "B1::f1($)"},
 		{4, 3, die, "use B0; use B1; my $x = B1::f1 3;", false, "B1::f1($)"},
 		// what another of them may have put in its place leaves its prototype open
-		{8, 7, func(i int) string { return die(i) + fmt.Sprintf("*B%d::f%d = sub ($$) {1};", (i+1)%8, (i+1)%8) },
-			"use B0; use B1; my $x = B1::f1(3, 4);", true, "B1::f1?"},
-		// a sub its own last reading lacks, since the module defining it was being compiled
-		{8, 7, func(i int) string { return die(i) + fmt.Sprintf(" use B%d; sub main::h%d ($) {1}", (i+1)%8, i) }, "use B0; use B1; my $x = h7 3;", true, "main::h7($)"},
+		{8, 7, func(i int) string {
+			return die(i) + fmt.Sprintf(" use B%d; *B%[1]d::f%[1]d = sub ($$) {1};", (i+1)%8)
+		}, "use B0; use B1; my $x = B4::f4(3, 4);", true, "B4::f4?"},
 		// one the chart refuses where B0 was being compiled: a gap, and no error
 		{8, 7, func(i int) string {
 			if i == 7 {
@@ -152,6 +151,39 @@ func TestLoaderReadAgainLimit(t *testing.T) {
 		}
 		if got != test.sub || res.Error != nil {
 			t.Errorf("%s: %q, error %v; want %q", test.src, got, res.Error, test.sub)
+		}
+	}
+	limited := func(first, src string, extra func(i int) string, op string) *Result {
+		dir := ring(t, 8, 7, func(i int) string {
+			if i == 0 {
+				return first + die(i) + extra(i)
+			}
+			return die(i) + extra(i)
+		})
+		if err := os.WriteFile(dir+"/Op.pm", []byte("package Op;\n"+op+"\nuse Not::There;\nsub main::h ($$) {1}\n1;\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s := newSession(INC{Include: []string{dir}, Cwd: dir}, parse.DeclarationFile)
+		res := s.load([]byte(src))
+		if s.again != maxAgain {
+			t.Errorf("%s, %s: read again %d times; want the limit reached", first, src, s.again)
+		}
+		return res
+	}
+	// a sub its own last reading lacks, since the module defining it was being compiled, by each way to load that one
+	for _, load := range []string{"use B%d;", "BEGIN { require B%d }", "require B%d;"} {
+		res := limited("", "use B0; use B1; my $x = h7 3;\n", func(i int) string { return fmt.Sprintf(" "+load+" sub main::h%d ($) {1}", (i+1)%8, i) }, "")
+		if len(definedAs(res, "main::h7")) == 0 {
+			t.Errorf("%s: main::h7 is not defined", load)
+		}
+	}
+	// what a module perl dropped would define is not there, though it was being compiled at a load: h is a method
+	for _, first := range []string{"BEGIN { eval { require Op } } ", "eval { require Op }; ", "BEGIN { Op->import } "} {
+		for _, op := range []string{"", "use B0;"} {
+			res := limited(first, "BEGIN { eval { require Op } } use B0; use B1; my $z = 'Fo'; my $o = h $z 1, 2;\n", func(int) string { return "" }, op)
+			if len(definedAs(res, "main::h")) != 0 {
+				t.Errorf("%s in B0, %q in Op: main::h is defined", first, op)
+			}
 		}
 	}
 	// a module that asked nothing of them is as it was read, though not run yet

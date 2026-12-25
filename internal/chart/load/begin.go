@@ -2150,6 +2150,9 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 			// located as a use locates it: perl's Can't locate at the block, or the class declaration, where the
 			// whole of @INC is known
 			m := s.locate(use{module: e.class, end: blk.end, pkg: blk.pkg})
+			if !e.eval && m != nil && m.compiling != nil {
+				s.ask(ask{module: e.class, loads: true})
+			}
 			switch {
 			case m == nil:
 				return
@@ -2530,7 +2533,11 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 			s.use(sc, use{module: eff.class, list: eff.list, listGiven: eff.listGiven, method: eff.method, end: eff.end, pkg: pkg, top: true})
 		case loadEffect:
 			known := s.pragma(sc, eff.class, eff.end, pkg)
-			switch m := s.module(eff.class); {
+			m := s.module(eff.class)
+			if !eff.eval && m.compiling != nil {
+				s.ask(ask{module: eff.class, loads: true})
+			}
+			switch {
 			case m.compiling != nil || m.facts != nil && tpm.Pragmas[eff.class]:
 			case m.facts == nil && known: // perl has it, though the loader does not find it
 			case m.facts == nil:
