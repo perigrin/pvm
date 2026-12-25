@@ -1261,7 +1261,7 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 			return nil, at("a " + head + " of a computed name"), -1
 		}
 		switch {
-		case head == "require" && (arg.Kind == lexer.Number || arg.Kind == lexer.Quote && isVString(r.text(from+1))):
+		case head == "require" && (arg.Kind == lexer.Number || arg.Kind == lexer.Quote && isVString(r.text(from+1)) || arg.Kind == lexer.Word && isVWord(r.text(from+1))):
 			// require VERSION is a version check, which writes nothing
 			return nil, "", -1
 		case head == "require" && arg.Kind == lexer.Word:

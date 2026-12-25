@@ -1062,8 +1062,9 @@ computed key. A `require` of a file not found is perl's compile error in the
 same state, `Can't locate FILE in @INC (@INC entries checked: ...)`, and a
 `./` or `../` file the working directory does not hold is `Can't locate
 ./FILE` whatever `@INC` holds; a `do` of either is no error. `Result.Errors`
-holds one such error for each statement, in file order, and `Result.Error` the
-first, the one perl stops at. The rest of the file is still read, and the
+holds one such error for each module or file a statement cannot locate (`use
+parent 'Nope', 'Gone'` has two), in file order, and `Result.Error` the first,
+the one perl stops at. The rest of the file is still read, and the
 module is also a loader gap, recorded unread with its reason, as every module
 not located is. An error after the first supposes that the missing module would
 not have changed `@INC`. A module that a loaded module cannot locate is a gap at

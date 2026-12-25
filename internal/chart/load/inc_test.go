@@ -572,3 +572,33 @@ func TestTwoMissingModules(t *testing.T) {
 		t.Errorf("errors %v, want %v", got, want)
 	}
 }
+
+// TestOnePartVersion: a one-part v-string is a version after use, no and require, and a longer word that starts like
+// one is a module. perl 5.42.0 compiles each of the first rows and dies of the others with Can't locate.
+func TestOnePartVersion(t *testing.T) {
+	inc := known(t.TempDir())
+	for _, src := range []string{
+		"use v5;", "no v7;", "use v5.36;", "use v5 ;", "use v5\n;", "use v5_;", "{ use v5 }", "BEGIN { require v5 }",
+		"BEGIN { require v5 or die }",
+	} {
+		if res := LoadINC([]byte(src+"\n1;\n"), inc); len(res.Errors) != 0 || len(res.Unread) != 0 || len(res.Skipped) != 0 {
+			t.Errorf("%s: errors %+v, unread %+v, skipped %+v; want none", src, res.Errors, res.Unread, res.Skipped)
+		}
+	}
+	for src, module := range map[string]string{
+		"use v5x;": "v5x", "use v5::x;": "v5::x", "use v_5;": "v_5", "BEGIN { require v5x }": "v5x",
+	} {
+		if res := LoadINC([]byte(src+"\n1;\n"), inc); len(res.Errors) != 1 || res.Error.Module != module {
+			t.Errorf("%s: errors %+v, want %s's alone", src, res.Errors, module)
+		}
+	}
+}
+
+// TestUseParentTwoMissing: one use parent of two missing modules has an error for each; perl 5.42.0 dies at Nope.
+func TestUseParentTwoMissing(t *testing.T) {
+	dir := modules(t, map[string]string{"parent.pm": "package parent;\nour $VERSION = '0.242';\n1;\n"})
+	res := LoadINC([]byte("use parent 'Nope', 'Gone';\n1;\n"), known(dir))
+	if len(res.Errors) != 2 || res.Error.Module != "Nope" || res.Errors[1].Module != "Gone" {
+		t.Errorf("errors %+v, want Nope's and Gone's", res.Errors)
+	}
+}
