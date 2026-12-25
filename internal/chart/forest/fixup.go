@@ -4,6 +4,7 @@
 package forest
 
 import (
+	"bytes"
 	"maps"
 	"math"
 	"slices"
@@ -16,12 +17,10 @@ import (
 	"tamarou.com/pvm/internal/lexer"
 )
 
-// Decision is the fix-up's decision at a branch point: the word's byte, the reading kept, and whether the path decided
-// so far had a forest to read the declarations from.
+// Decision is the fix-up's decision at a branch point: the word's byte and the reading kept.
 type Decision struct {
 	Byte    int
 	Reading lexer.Reading
-	Forest  bool
 }
 
 // ScopeAt is the scope in force at byte at (math.MaxInt for the end of the file, where only its hints are read), given
@@ -31,7 +30,10 @@ type ScopeAt func(at int, p lex.Path, f *Forest) Scope
 // fixup decides each branch point of c, src's lattice, in byte order: it starts from the plain path and takes each point
 // on the current path in turn. At each it asks at for the scope in force at the word's byte, builds a resolver over the
 // current path as newResolver does, and keeps the reading its rule gives (resolver.decide). Where that reading takes
-// another edge, the path is taken again from the lattice and re-parsed, and its points are taken on from there. Each
+// another edge than the path took, the path is taken again from the lattice and re-parsed, and its points are taken on
+// from there. A word not decided yet starts with the reading its like was last decided to have (guessed), and is decided
+// in its turn as any other: what is decided at a byte goes by the text before it alone, so what is guessed changes how
+// many paths are taken and not the one decided (TestGuessChangesNothing). Each
 // path's forest is built, unresolved as resolve reads it, under the scope at last gave (at byte 0 before the first
 // point), and mapped under the hints so far: first hints, then those of the scope at gives, which only adds to them.
 // Where one of those turns signatures or class on or off, the file is lexed again under them: the decisions before its
@@ -44,6 +46,14 @@ type ScopeAt func(at int, p lex.Path, f *Forest) Scope
 // in byte order.
 func fixup(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src []byte, at ScopeAt, hints ...Hint) (lex.Path, *Forest, Refusal, []Decision) {
 	dec := map[int]lexer.Reading{}
+	guess := map[string]guessed{}
+	start := func(at int) lexer.Reading {
+		if g := guess[useAt(src, at)]; g.lost < 2 && !unguessed {
+			return g.rd
+		}
+		return lexer.ReadDefault
+	}
+	c.Guess = start
 	path, points := c.Path(dec, hints...)
 	n := len(hints)
 	var scope Scope
@@ -76,6 +86,7 @@ func fixup(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src []b
 			n = m
 			if from >= 0 {
 				c = c.Under(scope.Hints...)
+				c.Guess = start
 				maps.DeleteFunc(dec, func(b int, _ lexer.Reading) bool { return b >= from })
 				out = slices.DeleteFunc(out, func(d Decision) bool { return d.Byte >= from })
 				path, points = c.Path(dec, scope.Hints...)
@@ -84,10 +95,11 @@ func fixup(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src []b
 				continue
 			}
 			if !last {
-				q, _ := c.Path(dec, scope.Hints...)
-				same := slices.Equal(q.Stream.Tokens, path.Stream.Tokens)
-				path = q
-				if !same {
+				old := path.Stream
+				// a word from where on may start otherwise than on the old path, its like decided since, so the points
+				// are taken with the path; those before where are decided, so this one is still the i-th
+				path, points = c.Path(dec, scope.Hints...)
+				if !slices.Equal(path.Stream.Tokens, old.Tokens) || !slices.Equal(path.Stream.Raw, old.Raw) {
 					build()
 				}
 			}
@@ -115,13 +127,48 @@ func fixup(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src []b
 		}
 		rd := fixupResolver(tab, held, path.Stream, src, scope).decide(k)
 		dec[where] = rd
-		out = append(out, Decision{Byte: where, Reading: rd, Forest: f != nil})
+		out = append(out, Decision{Byte: where, Reading: rd})
+		take, taken := lexer.ReadDefault, points[i].Taken
 		if c.Changes(points[i].Node, rd) {
+			take = rd
+		}
+		u := useAt(src, where)
+		g := guess[u]
+		if g.rd = rd; taken != lexer.ReadDefault {
+			switch take {
+			case taken:
+				g.lost--
+			case lexer.ReadDefault:
+				g.lost++
+			}
+		}
+		guess[u] = g
+		if take != taken {
 			path, points = c.Path(dec, scope.Hints...)
 			build()
 			i = -1 // every point before this one is decided, and keeps its byte
 		}
 	}
+}
+
+// guessed is the reading a use (useAt) was last decided to have, and how many parses starting with it has lost: one
+// where the word's own step was right, less one where the guess was, which saved one. At two the use starts with its own
+// step from there on, so a file pays at most two parses more for each use than if none were guessed.
+type guessed struct {
+	rd   lexer.Reading
+	lost int
+}
+
+// unguessed has every word start with its own step, for the tests that hold the fix-up to give what it gives so.
+var unguessed bool
+
+// useAt is what the decision of the word at byte at mostly goes by that needs no parse: the word, and the byte that
+// follows it past any blanks, which rule asks for. The package it stands in is left out: a sub imported into two mostly
+// reads alike in both, and a use that does not is decided so all the same.
+func useAt(src []byte, at int) string {
+	w := wordAt(src, at)
+	rest := bytes.TrimLeft(src[at+len(w):], " \t\r\n")
+	return w + " " + string(rest[:min(1, len(rest))])
 }
 
 // partFrom is what s, src's stream the chart refuses, holds before the token it dies at (Prefix).

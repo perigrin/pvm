@@ -220,6 +220,9 @@ type TokenClass struct {
 	// Blanks, and every other class of a word is cut off where all of them hold, so `$h{time}` is a string and
 	// `+{ time }` is a call. The cut is a copy of the class per part the Lone class names, with that part's value excluded.
 	Lone bool
+	// Strong marks the class of a word that parses as itself whatever sub of its name there is (a `+` in
+	// regen/keywords.pl): one CORE.tpm marks `:strong`, or a word of the grammar's it has no line for. The lookup ignores it; TokenTable.Strong gives it by the word.
+	Strong bool
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -278,6 +281,9 @@ func (tt *TokenTable) completes(pred *Neighbour) bool {
 	}
 	return tt.done[n]
 }
+
+// Strong is whether word parses as itself whatever sub of its name there is (TokenClass.Strong).
+func (tt *TokenTable) Strong(word string) bool { return tt.strong[word] }
 
 func ptrs(ns []Neighbour) []*Neighbour {
 	ps := make([]*Neighbour, len(ns))
@@ -339,6 +345,8 @@ type TokenTable struct {
 	// done holds the neighbours that complete a term (Completes classes), a word of no listed text as
 	// OtherWord.
 	done map[Neighbour]bool
+	// strong holds the words of the Strong classes.
+	strong map[string]bool
 	// emptyText is text[""], the text id of a class that carries no text.
 	emptyText int
 	// classes is the class ids by classKey, and short the ids of texts shortKey packs, so the two
@@ -527,8 +535,11 @@ func CompileTokens(classes []TokenClass) (*TokenTable, error) {
 		}
 	}
 	ident = append(ident, tt.anyWord, tt.identQuote)
-	tt.done = map[Neighbour]bool{}
+	tt.done, tt.strong = map[Neighbour]bool{}, map[string]bool{}
 	for _, c := range classes {
+		if c.Strong {
+			tt.strong[*c.Text] = true
+		}
 		if n, ok := c.CompletedBy(); ok && !(n.Kind == lexer.CloseBracket && n.Text == "}" && n.OpensBlock) {
 			tt.done[n] = true
 		}

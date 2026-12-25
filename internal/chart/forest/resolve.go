@@ -139,9 +139,12 @@ type scopeGrammar struct {
 	noamp, func0sub, uniopsub, lstopsub, methcall0, methcall, bareword int
 	lstop, fn, prototype, privateref, attrlist, my                     int
 	subStmt, sigStmt, pkgStmt, pkgBlock, classStmt, classBlock         int
+	comma, uniop, loopex, require                                      int
 	// decided is the readings above, term the terminals that begin a term, keyword the readings a feature keyword's
 	// own classes give it (grammar.FeatureReading), and sig and plainSub a sub's with signatures on and off, by symbol id
 	decided, term, keyword, sig, plainSub []bool
+	// infix is the terminals that stand between two terms and begin none, by symbol id
+	infix []bool
 }
 
 func buildScopeGrammar(tab *grammar.Tables) *scopeGrammar {
@@ -153,10 +156,12 @@ func buildScopeGrammar(tab *grammar.Tables) *scopeGrammar {
 		prototype: id("PROTOTYPE"), privateref: id("PRIVATEREF"), attrlist: id("ATTRLIST"), my: id("KW_MY"), subStmt: id("bare_statement_sub_traditional"),
 		sigStmt: id("bare_statement_sub_signature"), pkgStmt: id("bare_statement_package_declaration"),
 		pkgBlock: id("bare_statement_package_definition"), classStmt: id("bare_statement_class_declaration"),
-		classBlock: id("bare_statement_class_definition")}
+		classBlock: id("bare_statement_class_definition"),
+		comma:      id("PERLY_COMMA"), uniop: id("UNIOP"), loopex: id("LOOPEX"), require: id("KW_REQUIRE")}
 	t, subs := id("term"), []int{id("KW_SUB_named"), id("KW_SUB_anon"), id("KW_SUB_named_sig"), id("KW_SUB_anon_sig")}
 	g.ok = !slices.Contains(append([]int{g.noamp, g.func0sub, g.uniopsub, g.lstopsub, g.methcall0, g.methcall, g.bareword,
-		g.lstop, g.fn, g.prototype, g.privateref, g.attrlist, g.my, g.subStmt, g.sigStmt, g.pkgStmt, g.pkgBlock, g.classStmt, g.classBlock, t}, subs...), -1)
+		g.lstop, g.fn, g.prototype, g.privateref, g.attrlist, g.my, g.subStmt, g.sigStmt, g.pkgStmt, g.pkgBlock, g.classStmt, g.classBlock,
+		g.comma, g.uniop, g.loopex, g.require, t}, subs...), -1)
 	if g.ok {
 		n := len(tab.Symbols)
 		g.decided, g.term, g.keyword, g.sig, g.plainSub = make([]bool, n), make([]bool, n), make([]bool, n), make([]bool, n), make([]bool, n)
@@ -165,6 +170,12 @@ func buildScopeGrammar(tab *grammar.Tables) *scopeGrammar {
 		}
 		for _, x := range tab.First[t] {
 			g.term[x] = true
+		}
+		g.infix = make([]bool, n)
+		for _, rule := range tab.Rules {
+			if len(rule.RHS) > 2 && rule.RHS[0] == t && !g.term[rule.RHS[1]] {
+				g.infix[rule.RHS[1]] = true
+			}
 		}
 		for x, sym := range tab.Symbols {
 			g.keyword[x] = grammar.FeatureReading(sym.Name)
@@ -240,6 +251,8 @@ type resolver struct {
 	named []bool
 	// gaps are the loader gaps lookup gives, each once
 	gaps map[Gap]bool
+	// global is what globals gives, nil until it is asked
+	global map[string]int
 }
 
 // resolve drops from f each reading toke.c would not give a scope-decided
@@ -261,6 +274,7 @@ func resolve(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Sc
 		if !r.named[k] && !r.s.Raw[t.Index].AttrName && !r.feature(k, set) && slices.Contains(set, r.g.noamp) {
 			r.word(k)
 		}
+		r.termAfter(k, set)
 	}
 	for gap := range r.gaps {
 		f.Gaps = append(f.Gaps, gap)
@@ -800,14 +814,96 @@ func (r *resolver) fileSlot(k int) bool {
 	return slices.Contains(set, r.g.lstop) || slices.Contains(set, r.g.fn)
 }
 
+// termAfter reads the token after token k by the PL_expect k leaves, where the token table, which reads no operator's
+// arguments, gives it an infix reading beside a term's. After a named operator (toke.c's UNI, UNIDOR, LOP, OLDLOP and
+// LOOPX, and require) it is XTERM or a kin of it, so `ref - 1` and `return *x` read a term. After a comma it is XTERM
+// too: `push @a, -1`. There an operator that begins no term stands, since a list may end in a comma: perl 5.42.0
+// compiles `substr $x, 0, 1, = 1` as an assignment to the substr.
+// An attribute's name is read as the named operator it spells: perl 5.42.0 refuses `my $x : shift - 1` either way.
+func (r *resolver) termAfter(k int, set []int) {
+	g := r.g
+	if slices.Contains(set, g.comma) {
+		r.expect(k+1, func(x int) bool { return !g.infix[x] })
+		return
+	}
+	named := false
+	for _, x := range set {
+		switch {
+		case x == g.attrlist, r.dead[[2]int{k, x}]:
+		case x == g.uniop, x == g.lstop, x == g.loopex, x == g.require:
+			named = true
+		default:
+			return
+		}
+	}
+	if !named {
+		return
+	}
+	switch niladic, sure := r.override(k); {
+	case !niladic:
+		r.xterm(k + 1)
+	case sure:
+		r.expect(k+1, func(x int) bool { return g.infix[x] })
+	}
+}
+
+// override is whether a sub that takes the place of the named operator at token k has an empty prototype, so that an
+// operator follows it, and whether resolve is sure of that sub: perl takes one imported into the package, or one in
+// CORE::GLOBAL, and for lock any sub of the name, and none for a word that parses as itself (TokenTable.Strong).
+// shortcut: an import of prototype () is not sure, since the Scope does not say whether perl marks it imported
+// (GvIMPORTED_CV), nor is a CORE::GLOBAL sub, so both readings stand after either; upgrade when the loader records it.
+func (r *resolver) override(k int) (niladic, sure bool) {
+	w := r.text(k)
+	if r.tab.Tokens.Strong(w) {
+		return false, false
+	}
+	im, imported := r.imported(w, k)
+	if d, own := latest(r.subs[qualify(r.pkg[k], w)], k); own && (w == "lock" || imported) && (!imported || r.byte(d.from) >= im.Pos) {
+		return emptyProto(d.proto), true
+	}
+	if imported {
+		return emptyProto(im.Prototype), w == "lock"
+	}
+	at, ok := r.globals()[w]
+	return ok && at < k, false
+}
+
+// emptyProto is whether proto, as written, is an empty prototype: perl drops the white space inside one.
+func emptyProto(proto string) bool { return strings.Join(strings.Fields(proto), "") == "()" }
+
+// globals are the named operators the file gives a CORE::GLOBAL sub of prototype (), written `*CORE::GLOBAL::hex = sub ()`,
+// each by the first token it is given one at.
+// shortcut: no other way of writing it is seen, and a term is read after the operator; upgrade when the loader records
+// what CORE::GLOBAL holds.
+func (r *resolver) globals() map[string]int {
+	if r.global == nil {
+		r.global = map[string]int{}
+		for k := range r.n {
+			if w, ok := strings.CutPrefix(r.text(k), "CORE::GLOBAL::"); ok && r.is(k-1, "*") && r.is(k+1, "=") && k+3 < r.n && emptyProto(r.text(k+3)) {
+				if _, seen := r.global[w]; !seen {
+					r.global[w] = k
+				}
+			}
+		}
+	}
+	return r.global
+}
+
 // xterm marks token p as lexed with PL_expect at XTERM: where it can begin a
 // term, toke.c reads it as one, so its other readings are dropped.
 func (r *resolver) xterm(p int) {
+	r.expect(p, func(x int) bool { return r.g.term[x] })
+}
+
+// expect drops token p's readings but those keep holds, where p can begin a term and keep holds one of them.
+// A feature keyword's own readings stand, for feature decides them: toke.c reads `when` as the statement modifier after
+// `next` as after any term.
+func (r *resolver) expect(p int, keep func(x int) bool) {
 	if p <= 0 || p >= r.n {
 		return
 	}
 	set := r.tab.TerminalSets[r.s.Tokens[p].TerminalSet]
-	if !slices.ContainsFunc(set, func(x int) bool { return r.g.term[x] }) {
+	if !slices.ContainsFunc(set, func(x int) bool { return r.g.term[x] }) || !slices.ContainsFunc(set, keep) { // a term-only token stays: internal/lexer reads `hex & 3` as a call whatever hex is
 		return
 	}
 	if r.is(p, "x") {
@@ -819,7 +915,7 @@ func (r *resolver) xterm(p int) {
 		}
 	}
 	for _, x := range set {
-		if !r.g.term[x] {
+		if !keep(x) && !r.g.keyword[x] {
 			r.dead[[2]int{p, x}] = true
 		}
 	}

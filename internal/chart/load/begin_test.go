@@ -197,6 +197,11 @@ func TestLoaderSplitsBuildAndLoad(t *testing.T) {
 		t.Errorf("a refused file: loaded %v, decls %+v, unread %+v, skipped %+v; want Mod and ./t.pl loaded, After a gap and the BEGIN block after it skipped",
 			res.Loaded, res.Decls, res.Unread, res.Skipped)
 	}
+	// a BEGIN inside an expression is no statement of the chart's, though the file is refused only after it; perl
+	// 5.42.0 -c dies at it: `syntax error at -e line 1, near "{ BEGIN "`
+	if res := Load([]byte("$h{ BEGIN {} } + ;")); len(res.Skipped) != 1 || res.Skipped[0].Reason != "the chart reads no such statement there" {
+		t.Errorf("a BEGIN in a hash subscript: skipped %+v, want it skipped as no statement", res.Skipped)
+	}
 	b := Build([]byte("use Mod;\nBEGIN { if ($x) { $y = 1 } require './t.pl' }\nsub BEGIN { require './t.pl' }\n"))
 	if b.Forest == nil {
 		t.Fatalf("refused: %+v", b.Refusal)

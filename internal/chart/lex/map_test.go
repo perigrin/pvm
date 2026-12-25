@@ -69,6 +69,7 @@ var mapHashes = map[string]string{
 	"FUNC0 Word \"getprotoent\"":      "d8da22e4e51bd2b4",
 	"FUNC0SUB Word \"catch\"":         "d8da22e4e51bd2b4",
 	"FUNC0SUB Word \"qx\"":            "d8da22e4e51bd2b4",
+	"FUNC0SUB Word \"x\"":             "d8da22e4e51bd2b4",
 	"FUNC1 Word \"getpwuid\"":         "d8da22e4e51bd2b4",
 	"FUNC1 Word \"untie\"":            "d8da22e4e51bd2b4",
 	"KW_DEFAULT Word \"default\"":     "c87e785ffb08351d",

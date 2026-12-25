@@ -175,25 +175,24 @@ A node's number stays its own: one that was let go panics if it is used.
 
 Known limits, timed on the whole of `forest.Parse` unless said otherwise:
 
-- 80 subs of `return $r * pi / 180`, `pi` not declared, take 0.25 s and 46 MB,
-  and 320 take 3.4 s and 61 MB, a third of the time or less in the lexer;
-- the size of the file counts as much as the number of subs: a 100 KB file
-  of 14-line subs, each dividing once by an imported constant, takes 15 s
-  in the fix-up, and one of 8-line subs 33 s, both in about 100 MB of heap;
-- straight-line code, where a new path soon meets an old one, is lexed again
-  too, since the old one was let go, so the tokens lexed are a square of the
-  decisions there as well: 400 lines of
-  `is($x * WIDTH / 2, 10, 'half the width');` take 2.5 s in the fix-up, where
-  keeping every path took 1.8 s;
+- a word used again starts as it was last decided (`forest/`,
+  below), so what costs is the number of different words to decide, and of
+  uses that go against the last. 320 lines of `$r = $r * c1 / 180`, each
+  with a constant of its own name, take 1.9 s; with one name for all, as in
+  320 subs of `return $r * pi / 180`, 0.2 s. A word whose reading changes at
+  every use, as between two packages, costs a path a use again;
+- the size of the file still counts: a 100 KB file of 14-line subs, each
+  dividing once by the same imported constant, takes 0.6 s, and one of 8-line
+  subs 1.2 s, on two paths each;
 - where a word's readings lex alike up to the `}` that closes its block, as
   in `node { name => 'n', child => ` or `new Foo { child => ` nested, telling
   that takes both readings to that `}` from every level, so one walk is a
   square of the depth. `new Foo` changes no path; the hash config changes one
-  a level, which makes a cube: 6 ms at 10 levels, 0.2 s at 40, and 1.2 s and
-  130 MB at 80, most of it in the lexer. The memory is one walk's, a square
-  of the depth: 408 MB of heap at 160. It is not only hash configs:
-  `foo { a => ` nested, `foo` imported with the prototype `&@`, is a cube
-  too, 1.0 s in the fix-up at 80;
+  for each different word, so with one word for all levels it takes 0.04 s at
+  40 levels, 0.15 s at 80 and 0.6 s at 160, and with a word of its own for
+  each level it is a cube, 1.4 s at 80. The memory is one walk's, a square of
+  the depth: about 600 MB resident at 160. It is not only hash configs:
+  `foo { a => ` nested, `foo` imported with the prototype `&@`, does the same;
 - `foo <<A, foo <<A, ...` chained on one line takes 0.4 s at 40 heredocs and
   3.1 s at 80, nearly all of it in the recognizer, not the lexer.
 
@@ -564,7 +563,28 @@ The shared packed forest and everything after recognition.
   (`TestFixupDenseFileCost` times a dense one). A point's decision reads only
   what is in force at its byte, so a declaration later in the file, or in
   another package, decides nothing there, and a `my sub` stops at its
-  block's `}`. `Decide` is the same loop for a caller that gives the scope
+  block's `}`.
+  A word not decided yet starts with the reading it was last decided to
+  have, the word and the byte after it alike (`useAt`): the two things its
+  rule asks for that need no parse. Its package is left out, since a sub
+  imported into two mostly reads alike in both. That is only where the path
+  starts. Each use is decided in its turn by the same rule, and one decided
+  otherwise takes the path again as above, so a word used over and over
+  costs one parse, not one a use (`TestRepeatedWordTakesOnePath`), and one
+  whose reading changes part-way reads as it did
+  (`TestRepeatedWordStillChecked`). A start that proves wrong where the
+  word's own step was right loses a parse, and one that proves right saves
+  one; a word that has lost two more than it saved starts with its own step
+  for the rest of the file, so guessing costs at most two parses for each
+  word in one run of the fix-up. The loader and the parse after it each run
+  it, so the two together can cost more: up to five extra parses in the runs
+  measured.
+  Whatever is guessed, the path, its points and the decisions belong
+  together, and all three, the forest and what the loader reads are what a
+  run with no guess gives (`TestGuessChangesNothing`, over generated
+  programs). That holds because a point is decided by the text before it
+  alone, so nothing the loader answers there may turn on the path after it.
+  `Decide` is the same loop for a caller that gives the scope
   point by point and parses the decided path itself: the loader, which
   answers each point in compile order (`load/`).
   The decision is resolve's own lookup (`resolver.lookup`) and the features
@@ -1212,6 +1232,15 @@ words).
     `Uncounted`. CORE.tpm writes `Maybe[Scalar]`, which is `Scalar`, for the
     slot of `defined`, `exists` and `delete`, the builtins perl 5.42.0 -c
     refuses an aggregate in.
+
+  `:strong` marks a builtin that parses as itself whatever sub of its name
+  there is, the ones `regen/keywords.pl` writes with a `+`. The package lists
+  it in `Strong`, and `make chart-tables` puts it in the token table
+  (`TokenTable.Strong`), where resolve reads it. RD accepts the word and does
+  nothing with it. `last`, `next`, `redo` and `require` have no line in
+  CORE.tpm, being the grammar's, so `perly.go` marks their classes itself.
+  `grammar/testdata/strong.txt` holds perl's answer for every named operator
+  (`TestStrongWordsArePerls`).
 - `derive.go`: between a sub's prototype and its types, the table of
   `docs/rfcs/0001-type-libraries.md` read both ways.
 - `levels.go`: the precedence order from `:equiv`, `:tighter` and `:looser`,
@@ -1321,6 +1350,46 @@ as a handle taker: `use subs "system"; sort system $x -1;` reads `-1` as a
 term, where perl 5.42.0 takes the sub as `sort`'s comparison and sorts the
 list `($x - 1)`.
 
+After a named operator (`UNIOP`, `LSTOP`, `LOOPEX`, `require`) toke.c leaves a
+term expected, and after a comma too, where the token table, which reads no
+operator's arguments, gives `-`, `+` and `*` an infix reading beside a term's.
+Resolve keeps the term's (`resolver.termAfter`): `ref - 1`, `return -1` and
+`push @a, -1` negate, and `defined *x` names a glob. After a comma only an
+infix reading goes, and only where the token can also begin a term, since a
+list may end in a comma: perl 5.42.0 compiles `substr $x, 0, 1, = 1`.
+A feature keyword's own readings stand, so `next when 2` keeps the modifier.
+`forest/testdata/termafter.txt` records each form with perl's reading of it
+(`TestTermAfterNamedOperator`).
+
+A sub may take a named operator's place, and one of prototype `()` leaves an
+operator expected (`resolver.override`). As perl does, resolve asks for none
+where the word is strong (`tpm/`, above) or follows `CORE::`, and takes the
+file's own sub once it is imported (`use subs 'hex'; sub hex ()
+{5}`), and for `lock` any sub of the name. **Known limits.**
+
+- An import of prototype `()` with no sub of the file's own keeps both
+  readings, since the `Scope` does not say whether perl marks it imported:
+  `use constant hex => 5; hex - $y` negates on perl 5.42.0.
+- So does `*CORE::GLOBAL::hex = sub ()` before the word. Any other way of
+  putting a sub there is not seen, and the term stays.
+- `internal/lexer` reads what follows a builtin as if nothing overrode it, so
+  after such a sub `hex / 3`, `hex % 3` and `hex x 3` are refused, `hex & 3`
+  is a call, and `hex *{$y}` is refused, its `{` being a glob's. A sub
+  called after `*` is a glob's name too: `hex * foo 3, 4` is refused, and
+  with `sub foo ($)`, `hex * foo - 2` subtracts, where perl negates the 2.
+- After a declared sub `foo`, `foo when (2)` keeps a call to `when` beside the
+  modifier, since the word's classes there do not say whether perl looks it up
+  (`resolver.feature`); `foo when 2` keeps the modifier alone.
+- A word of no arguments (`time`) overridden by a sub that takes some keeps
+  the operator in `time - $y`, where perl reads a term.
+- `use constant lock => 5; sub lock ($); lock + $y` keeps the term, where perl
+  adds.
+- The table has no reading for a term perl takes in `fc *{$y}` under its
+  feature, so it is refused; it was read as a product.
+- `x` before a variable is a method's name, `$y->x`, only where a statement
+  starts (`addStatementX`), so `$z = x $y` is refused. So is `foo(abs x $y)`,
+  after any unary operator; it was read as a repetition.
+
 ### Families
 
 Each family has a `port_*_test.go` and a pair of snippet directories under
@@ -1343,7 +1412,8 @@ refused, `<snippet> <table|grammar> <byte>`.
   Each `sub` is both the signature and the traditional terminal of its pair,
   and resolve keeps one by the signatures feature in force.
 - **Formats.** A format's body is one `FormatBody` token, which the fitted
-  rule takes as a whole.
+  rule takes as a whole. A statement starts after it, so a `BEGIN` there is
+  the phaser alone (`stateStarts`).
 - **Quote-likes and heredocs.** A quote-like and its interior are one token
   where toke.c sublexes it, so the fitted rules take it as `THING`, `FUNC`,
   `PMFUNC` or `QWLIST`, as toke.c's `S_sublex_start` gives it. A constant
