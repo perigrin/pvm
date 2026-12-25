@@ -139,12 +139,14 @@ type scopeGrammar struct {
 	noamp, func0sub, uniopsub, lstopsub, methcall0, methcall, bareword int
 	lstop, fn, prototype, privateref, attrlist, my                     int
 	subStmt, sigStmt, pkgStmt, pkgBlock, classStmt, classBlock         int
-	comma, uniop, loopex, require                                      int
+	comma, uniop, loopex, require, utilize                             int
 	// decided is the readings above, term the terminals that begin a term, keyword the readings a feature keyword's
 	// own classes give it (grammar.FeatureReading), and sig and plainSub a sub's with signatures on and off, by symbol id
 	decided, term, keyword, sig, plainSub []bool
 	// infix is the terminals that stand between two terms and begin none, by symbol id
 	infix []bool
+	// versioned is the rules of a use statement with a version after its module, by rule
+	versioned []bool
 }
 
 func buildScopeGrammar(tab *grammar.Tables) *scopeGrammar {
@@ -157,11 +159,11 @@ func buildScopeGrammar(tab *grammar.Tables) *scopeGrammar {
 		sigStmt: id("bare_statement_sub_signature"), pkgStmt: id("bare_statement_package_declaration"),
 		pkgBlock: id("bare_statement_package_definition"), classStmt: id("bare_statement_class_declaration"),
 		classBlock: id("bare_statement_class_definition"),
-		comma:      id("PERLY_COMMA"), uniop: id("UNIOP"), loopex: id("LOOPEX"), require: id("KW_REQUIRE")}
+		comma:      id("PERLY_COMMA"), uniop: id("UNIOP"), loopex: id("LOOPEX"), require: id("KW_REQUIRE"), utilize: id("bare_statement_utilize")}
 	t, subs := id("term"), []int{id("KW_SUB_named"), id("KW_SUB_anon"), id("KW_SUB_named_sig"), id("KW_SUB_anon_sig")}
 	g.ok = !slices.Contains(append([]int{g.noamp, g.func0sub, g.uniopsub, g.lstopsub, g.methcall0, g.methcall, g.bareword,
 		g.lstop, g.fn, g.prototype, g.privateref, g.attrlist, g.my, g.subStmt, g.sigStmt, g.pkgStmt, g.pkgBlock, g.classStmt, g.classBlock,
-		g.comma, g.uniop, g.loopex, g.require, t}, subs...), -1)
+		g.comma, g.uniop, g.loopex, g.require, g.utilize, t}, subs...), -1)
 	if g.ok {
 		n := len(tab.Symbols)
 		g.decided, g.term, g.keyword, g.sig, g.plainSub = make([]bool, n), make([]bool, n), make([]bool, n), make([]bool, n), make([]bool, n)
@@ -172,7 +174,9 @@ func buildScopeGrammar(tab *grammar.Tables) *scopeGrammar {
 			g.term[x] = true
 		}
 		g.infix = make([]bool, n)
-		for _, rule := range tab.Rules {
+		g.versioned = make([]bool, len(tab.Rules))
+		for i, rule := range tab.Rules {
+			g.versioned[i] = int(rule.LHS) == g.utilize && len(rule.RHS) > 3 && int(rule.RHS[3]) == g.bareword
 			if len(rule.RHS) > 2 && rule.RHS[0] == t && !g.term[rule.RHS[1]] {
 				g.infix[rule.RHS[1]] = true
 			}
@@ -280,10 +284,43 @@ func resolve(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Sc
 		f.Gaps = append(f.Gaps, gap)
 	}
 	slices.SortFunc(f.Gaps, func(a, b Gap) int { return cmp.Or(a.Pos-b.Pos, strings.Compare(a.Name, b.Name)) })
-	if len(r.dead) == 0 {
-		return -1
+	if len(r.dead) > 0 {
+		if at := r.prune(f); at >= 0 {
+			return at
+		}
 	}
-	return r.prune(f)
+	r.useVersions(f)
+	return -1
+}
+
+// useVersions leaves a use or no statement whose version stands after its module only its version readings, where it has
+// one: S_force_version takes the number or v-string there, so it never opens the import list. The version is the
+// BAREWORD a term can be too, so dead, which knows a token by its terminal, cannot tell the two apart.
+func (r *resolver) useVersions(f *Forest) {
+	for i, nd := range f.Nodes {
+		if int(nd.Sym) != r.g.utilize || nd.Alt == 0 || int(nd.From)+2 >= r.n {
+			continue
+		}
+		if k := r.s.Raw[r.s.Tokens[nd.From+2].Index].Kind; k != lexer.Number && k != lexer.Quote {
+			continue // a word, which is no version
+		}
+		var kept []int32
+		for x := nd.Alt; x != 0; x = f.Alts[x].Next {
+			if r.g.versioned[f.Alts[x].Rule] {
+				kept = append(kept, x)
+			}
+		}
+		if len(kept) == 0 {
+			continue
+		}
+		f.Nodes[i].Alt = kept[0]
+		for j, x := range kept {
+			f.Alts[x].Next = 0
+			if j+1 < len(kept) {
+				f.Alts[x].Next = kept[j+1]
+			}
+		}
+	}
 }
 
 // newResolver is f's resolver, its braces matched and its declarations read; nil for a grammar resolve leaves alone.
