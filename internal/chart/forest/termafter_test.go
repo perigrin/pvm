@@ -1,0 +1,81 @@
+// ABOUTME: Tests the reading of the token after a named operator or a comma, one row of testdata/termafter.txt each.
+// ABOUTME: An external test package, so the loader gives each row's scope; the rows record perl 5.42.0's own reading.
+
+package forest_test
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/lex"
+	"tamarou.com/pvm/internal/chart/load"
+	"tamarou.com/pvm/internal/chart/recognize"
+)
+
+// TestTermAfterNamedOperator: the token at each row's ~ keeps the terminals the row lists, over every derivation the
+// forest holds. Perl reads one of them; a row that lists two is one resolve is not sure of (resolver.override).
+func TestTermAfterNamedOperator(t *testing.T) {
+	tab, err := recognize.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join("testdata", "termafter.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := 0
+	for line := range strings.Lines(string(b)) {
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		f := strings.Split(line, "\t")
+		at := strings.IndexByte(f[0], '~')
+		src := strings.Replace(f[0], "~", "", 1)
+		if got := terminalsAt(tab, src, at); got != f[1] {
+			t.Errorf("%s: %s, want %s; perl reads %s", f[0], got, f[1], strings.TrimSpace(f[2]))
+		}
+		rows++
+	}
+	if rows == 0 {
+		t.Fatal("no rows: the check checked nothing")
+	}
+}
+
+// terminalsAt is what the token of src at byte at reads as in the forest under the loader's scope: its terminals, sorted
+// and joined by |, REFUSED where the file is, or NOTOK where no token starts there.
+func terminalsAt(tab *grammar.Tables, src string, at int) string {
+	res := load.Load([]byte(src))
+	f, _ := res.Parse(tab, []byte(src))
+	if f == nil {
+		return "REFUSED"
+	}
+	s := res.File.Stream
+	k := slices.IndexFunc(s.Tokens, func(tk lex.Token) bool { return s.Raw[tk.Index].Start == at })
+	if k < 0 {
+		return "NOTOK"
+	}
+	var names []string
+	seen := make([]bool, len(f.Nodes))
+	var walk func(n int32)
+	walk = func(n int32) {
+		if n == 0 || seen[n] {
+			return
+		}
+		seen[n] = true
+		nd := f.Nodes[n]
+		if nd.Alt == 0 && int(nd.From) == k && int(nd.To) == k+1 && nd.Sym >= 0 {
+			names = append(names, tab.Symbols[nd.Sym].Name)
+		}
+		for x := nd.Alt; x != 0; x = f.Alts[x].Next {
+			walk(f.Alts[x].Left)
+			walk(f.Alts[x].Right)
+		}
+	}
+	walk(f.Root)
+	slices.Sort(names)
+	return strings.Join(slices.Compact(names), "|")
+}
