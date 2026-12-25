@@ -316,6 +316,8 @@ func TestSocketCallsPerlRuns(t *testing.T) {
 		"getaddrinfo(1, 2, {}, 4)":         1,
 		"sockaddr_in(2, 80, 127, 0, 0, 1)": 0,
 		"sockaddr_in(2, 80, 127, 0, 0)":    1,
+		// an eval gives a list
+		`pack_sockaddr_in(eval q{80, inet_aton("127.0.0.1")})`: 0,
 	} {
 		for _, module := range []string{"Socket", "IO::Socket"} {
 			src := "use " + module + " ':all';\nmy $x = " + call + ";\n"
@@ -401,6 +403,8 @@ func TestParenthesizedPrototypeMayBeSignature(t *testing.T) {
 		"BEGIN { my $x = 'signatures'; require feature; feature->import($x) } sub f ($) {1} f(1, 2);\n": "",
 		"BEGIN { $^H{feature_signatures} = 1; $^H |= 0x1c020000 } sub f ($) {1} f(1, 2);\n":             "",
 		"use feature 'signatures'; sub f ($x) {1} f(1, 2);\n":                                           "",
+		// a block that is not read cannot undefine a lexical sub
+		"my sub f ($) {1} BEGIN { foo() if 0 } f(1, 2);\n": no,
 		// a sub of a node past the bound, after a block that is not read
 		nestedPrints(7, "do { sub f :prototype($) {1} 1 }") + " f(1, 2);\n": no,
 		nestedPrints(7, "do { sub f ($) {1} 1 }") + " f(1, 2);\n":           "",
