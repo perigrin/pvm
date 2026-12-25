@@ -49,6 +49,11 @@ type Facts struct {
 	tags, loadTags tags
 	// untags are what its unimport does to the compiling scope, at a `no`
 	untags tags
+	// hintSubs are the unqualified names of its subs that may make a hint call; a .tpm's import alone is one
+	hintSubs map[string]bool
+	// ownImport is whether its source declares its import, and hintless whether its .tpm declares one with no :hint,
+	// so that its hints are read from its source.
+	ownImport, hintless bool
 }
 
 // requirer is the package Facts.Subs files a sub under no package statement in, standing for the package that loads
@@ -133,10 +138,11 @@ func declarationFacts(f *tpm.Facts) *Facts {
 	}
 	out.tags = declaredTags(hints)
 	if declaresImport && len(hints) == 0 {
-		// perigrin's ruling "Hints a shipped .tpm cannot yet carry" (2026-12-14): "Gap until RD retires". A .tpm that
+		// its hints are read from its source (perigrin, 2026-12-23: "Read the source (Recommended)"). A .tpm that
 		// declares no import keeps Exporter's, which sets none.
-		out.tags.gaps = []gap{{why: "its .tpm declares an import with no :hint, so what that import sets on the compiling scope is not read"}}
+		out.hintless = true
 	}
+	out.hintSubs = map[string]bool{"import": declaresImport}
 	return out
 }
 
@@ -196,6 +202,7 @@ func (s *session) readSource(module string, src []byte, pos []int32) (*Facts, st
 	sure := st.sure()
 	tagImport(st, module, sure, facts)
 	tagTop(st, module, sure, facts)
+	facts.hintSubs, _ = st.hintSubs()
 	top := s.topLevel(facts, st, s.read[module], module)
 	if facts.uncertain == "" {
 		s.definitions(facts, st, sc, top)
@@ -372,6 +379,9 @@ func (s *session) use(sc *fileScope, u use) {
 	unread := func(name, reason string) {
 		sc.unread = append(sc.unread, Unread{Module: u.module, Name: name, Pos: u.end, Package: u.pkg, Reason: reason})
 	}
+	unreadHints := func(reason string) {
+		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: reason, hints: true})
+	}
 	if natives[u.module] && u.importer == nil && !u.top {
 		// perl requires a native pragma as any module, and checks its version, before its import runs
 		e := s.locate(u)
@@ -465,7 +475,7 @@ func (s *session) use(sc *fileScope, u use) {
 	case u.module == "lib":
 		s.unshift(u.list, fmt.Sprintf("use lib ending at byte %d", u.end))
 	}
-	if tpm.Pragmas[u.module] && u.method != "" && !u.top {
+	if pragmas[u.module] && u.method != "" && !u.top {
 		if h, why := pragmaHint(u); why != "" {
 			unread("", why)
 		} else {
@@ -475,7 +485,7 @@ func (s *session) use(sc *fileScope, u use) {
 	if u.module == "feature" && u.method == "" && !isEmptyList(u.list, u.listGiven) {
 		// Map reads the quoted names itself (lex's featuresAfter)
 		if _, ok := literalNames(u.list); !ok && u.listGiven {
-			unread("", "feature's list is computed")
+			unreadHints("feature's list is computed")
 		}
 	}
 	e := s.locate(u)
@@ -505,7 +515,7 @@ func (s *session) use(sc *fileScope, u use) {
 	}
 	if u.no {
 		// `no M LIST` is `BEGIN { require M; M->unimport(LIST) }`: it loads M and imports nothing
-		if tpm.Pragmas[u.module] {
+		if pragmas[u.module] {
 			return
 		}
 		s.loaded(sc, e, u)
@@ -515,30 +525,40 @@ func (s *session) use(sc *fileScope, u use) {
 		// its own is M::unimport: Protos holds a same-file base's unimport under the bare name too
 		_, own := facts.Subs[u.module+"::unimport"]
 		switch {
-		case declared && facts.Declared && !quiet:
-			unread("", u.module+"'s .tpm declares an unimport, whose hints the loader does not read")
+		case declared && facts.Declared && !facts.hintless && !quiet:
+			unreadHints(u.module + "'s .tpm declares an unimport, whose hints the loader does not read")
 			return
 		case !own && facts.Dynamic && !facts.Declared && !quiet:
 			// perl calls an unimport reached through @ISA, or one a computed glob defines (amendment §3.2)
-			unread("", u.module+" may inherit an unimport through @ISA or define one by a computed glob, whose hints the loader does not read")
+			unreadHints(u.module + " may inherit an unimport through @ISA or define one by a computed glob, whose hints the loader does not read")
 			return
 		}
-		if !isEmptyList(u.list, u.listGiven) {
-			// its unimport switches its infix operators off from here, to the end of the scope enclosing the no
-			// shortcut: every one of M's infix operators is switched off whatever the list, where perl passes the list to
-			// M's unimport (on 5.42.0, `no NM qw(mul);` calls `NM->unimport("mul")`), which may switch off only those it
-			// names; upgrade when a .tpm tags what an unimport does per name.
-			for _, op := range facts.Operators {
-				if op.Fixity == "infix" {
-					sc.ops = append(sc.ops, Operator{Operator: op, Module: u.module, Pos: u.end, Package: u.pkg, Off: true})
-				}
+		if isEmptyList(u.list, u.listGiven) {
+			return // `no M ()` calls no unimport
+		}
+		// its unimport switches its infix operators off from here, to the end of the scope enclosing the no
+		// shortcut: every one of M's infix operators is switched off whatever the list, where perl passes the list to
+		// M's unimport (on 5.42.0, `no NM qw(mul);` calls `NM->unimport("mul")`), which may switch off only those it
+		// names; upgrade when a .tpm tags what an unimport does per name.
+		for _, op := range facts.Operators {
+			if op.Fixity == "infix" {
+				sc.ops = append(sc.ops, Operator{Operator: op, Module: u.module, Pos: u.end, Package: u.pkg, Off: true})
 			}
 		}
 		names, literal := flagNames(u.list, u.listGiven)
+		if facts.hintless {
+			src, got := s.source(u.module)
+			if got.why != "" {
+				unreadHints("its .tpm declares an import with no :hint, and what its source's unimport sets is not read: " + got.why)
+				return
+			}
+			src.applyTags(sc, u, got.untags, names, literal)
+			return
+		}
 		s.applyTags(sc, u, facts.untags, names, literal)
 		return
 	}
-	if !tpm.Pragmas[u.module] && !u.top {
+	if !pragmas[u.module] && !u.top {
 		s.loaded(sc, e, u)
 		s.useHints(sc, u, facts)
 		if u.importer == nil {

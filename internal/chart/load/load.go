@@ -47,6 +47,8 @@ type Unread struct {
 	Pos          int
 	Package      string
 	Reason       string
+	// hints is whether what is unread may only set hints, and declares no name
+	hints bool
 }
 
 // Operator is an infix operator a `.tpm` brings into scope at Pos, with its level in the chart's order, placed among
@@ -158,6 +160,10 @@ type session struct {
 	coreOK  bool
 	read    map[string]*entry
 	res     *Result
+	// behind is the session that reads the sources behind .tpm files with no :hint, nil until one is asked for, and
+	// sourced what it has read of them, by module.
+	behind  *session
+	sourced map[string]sourceHints
 }
 
 // entry is one module: its facts once read (nil if not), why not, and, while it compiles, the file and the first
@@ -412,16 +418,10 @@ func (st *statements) importFacts(pkg string, pos int) *Facts {
 		for sub, t := range map[string]*tags{"import": &facts.tags, "unimport": &facts.untags} {
 			for _, c := range t.calls {
 				if c.maybe {
-					t.gaps = append(t.gaps, gap{why: pkg + "'s " + sub + " calls " + c.class + "->" + c.method + " at a statement that reads more than one way", flag: c.flag})
+					t.gaps = append(t.gaps, gap{why: pkg + "'s " + sub + " calls " + c.class + "->" + c.method + " at a statement that reads more than one way", when: c.when})
 				}
 			}
 			t.calls = slices.DeleteFunc(t.calls, func(c call) bool { return c.maybe })
-			for _, x := range t.lexical {
-				if x.maybe {
-					t.gaps = append(t.gaps, gap{why: pkg + "'s " + sub + " exports " + x.name + " lexically at a statement that reads more than one way", flag: x.flag})
-				}
-			}
-			t.lexical = slices.DeleteFunc(t.lexical, func(x lexExport) bool { return x.maybe })
 		}
 	}
 	return facts
