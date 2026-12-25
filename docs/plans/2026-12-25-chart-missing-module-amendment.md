@@ -1,6 +1,6 @@
 # Consumer-API amendment: a missing module does not end the reading
 
-**Status:** proposed, 2026-12-25. The rule is perigrin's; the wording below is not.
+**Status:** accepted, 2026-12-25, by perigrin directly ("Yes", asked "Do you approve that wording?"), on `7bf128af6`. Before acceptance: proposed, 2026-12-25.
 
 **Amends:** `2026-12-13-chart-consumer-api-design.md`, §5.2a: the sentence quoted in §1.
 
