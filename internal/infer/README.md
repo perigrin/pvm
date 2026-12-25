@@ -412,12 +412,13 @@ another reference to the same aggregate, or in a sub it is passed to, is not
 seen: after `my $r = [1]; my $q = $r; $q->[0] = []`, `$r->[0]` is still an
 `Int`.
 
-A builtin may write an argument, `open($h{fh}, ...)`, `read(F, $b, 3)`, as
-`CORE.tpm`'s `:writes(...)` says. That slot may hold `undef` before the call, and
-a hash key or an array element no type is known for is taken as empty; after it
-is a `Scalar` (`TestWrittenSlots`). A key known to hold `0` or `''` is reported,
-since `open` takes that for a handle's name, which strict refs refuse. In an
-array, which element holds the `0` is not known, so nothing is reported.
+A builtin may write an argument, `open($h{fh}, ...)`, `read(F, $b, 3)`,
+`delete $h{fh}`, as `CORE.tpm`'s `:writes(...)` says. That slot may hold `undef`
+before the call, and a hash key no type is known for is taken as empty; after
+it is a `Scalar` (`TestWrittenSlots`). A key known to hold `0`, `''` or a
+reference is reported, since `open` takes a string for a handle's name, which
+strict refs refuse. Which element of an array holds one, or which key a variable
+names, is not known, so nothing is reported there, though perl may die.
 
 `$1` and the like are the groups of the last match or substitution before them
 in the same block or one around it: a `Str`, and an `Int` where the group can

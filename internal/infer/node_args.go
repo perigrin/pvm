@@ -34,33 +34,42 @@ func (w *nodeWalk[N]) checkBuiltin(name string, sigs []types.Signature, first in
 		if !slices.Contains(writes, first+i) {
 			continue
 		}
-		if u, rule := w.unwrap(arg); nodeRules[rule] == rAssign {
-			arg, _ = w.declared(u.Child(0, 0)) // `open($r = undef, ...)` writes $r
-		}
-		if sigil, v, ok := w.variable(arg); ok && sigil == "$" {
+		slot := w.writtenSlot(arg)
+		if sigil, v, ok := w.variable(slot); ok && sigil == "$" {
 			w.forgetElements("$" + v)
 			w.st.UpdateType("$"+v, types.Scalar)
 		} else {
-			w.writeElement(arg, types.Scalar)
+			w.writeElement(slot, types.Scalar)
 		}
 	}
 }
 
-// unset is whether arg holds undef, or is an element of which only what the others hold is known: `$h{fh}` of
-// `my %h = (n => 1)` is empty, and so may any element of an array be.
-func (w *nodeWalk[N]) unset(arg N) bool {
-	if w.typeOf(arg) == types.Undef {
-		return true
+// writtenSlot is what a builtin writes where arg is given for a slot it writes: arg, `($x)` without its parentheses, or what an
+// assignment there writes, `open($r = undef, ...)`.
+func (w *nodeWalk[N]) writtenSlot(arg N) N {
+	if items, ok := w.parenthesized(arg); ok && len(items) == 1 {
+		return w.writtenSlot(items[0])
 	}
-	u, rule := w.unwrap(arg)
+	if u, rule := w.unwrap(arg); nodeRules[rule] == rAssign {
+		arg, _ = w.declared(u.Child(0, 0))
+	}
+	return arg
+}
+
+// unset is whether arg is a variable or an element that holds undef, or is an element of which only what the others
+// hold is known: `$h{fh}` of `my %h = (n => 1)` is empty, and so may any element of an array be.
+func (w *nodeWalk[N]) unset(arg N) bool {
+	slot := w.writtenSlot(arg)
+	u, rule := w.unwrap(slot)
 	if nodeRules[rule] != rSubscript || listSlice(rule) {
-		return false
+		_, _, ok := w.variable(slot)
+		return ok && w.typeOf(arg) == types.Undef
 	}
 	holder, sigil := w.elementOf(u, 0)
 	k, ok := w.constKey(u.Child(0, u.Children(0)-2))
 	sym, _ := w.st.Lookup(holder)
-	_, known := sym.KeyTypes[k]
-	return sigil != "%" || !ok || !known
+	t, known := sym.KeyTypes[k]
+	return sigil != "%" || !ok || !known || t == types.Undef
 }
 
 // checkBuiltinArity is whether the call n of the builtin written has a number of arguments perl compiles it with, as far
