@@ -428,7 +428,27 @@ func TestLoaderMarksCallsElsewhere(t *testing.T) {
 			"Evals.pm":  "package Evals;\nsub on { eval $_[0]; 1 +* }\n1;\n",
 			"Top.pm":    "package Top;\nrequire feature;\nfeature->import('signatures');\n1;\n"}
 	}
+	for i := range mutantRows {
+		mutantRows[i].mods = elsewhereRows[0].mods
+	}
 	checkImports(t, elsewhereRows)
+	checkImports(t, mutantRows)
+}
+
+// mutantRows: each fails under a change to hints.go that no other row notices.
+var mutantRows = []importRow{
+	{name: "the string first, under unless", body: "sub import { my ($c, @a) = @_; for my $f (@a) { unless ('-say' eq $f) { feature->import('fc') } } }", src: "use M '-say';\n", gap: "which the loader does not decide"},
+	{name: "a flag's test after one of another variable", body: "sub import { my ($c, @a) = @_; for my $f (@a) { if ($f eq '-x') { 1 } elsif ($c eq 'M') { 1 } elsif ($f eq '-say') { feature->import('say') } } }", src: "use M '-say';\n", gap: "which the loader does not decide"},
+	{name: "a for over $_ that changes the array of a later one", body: "sub import { my @a = @_; local $_; for (@a) { s/^x/-/ } for my $f (@a) { if ($f eq '-say') { feature->import('say') } if ($f eq '-fc') { feature->import('fc') } } }", src: "use M 'xsay';\n", gap: "not over the import's arguments"},
+	{name: "an export_lexically of the module's own", body: "no warnings;\nsub q1 ($) { 1 }\nsub export_lexically { feature->import('say') }\nsub import { { use builtin 'export_lexically'; } export_lexically(q1 => \\&q1); }", src: "use M;\n", gap: "calls a sub in a statement that reads more than one way"},
+	{name: "a glob named alone", body: "no warnings;\nsub on { feature->import('say') }\nsub import { *on; }", src: "use M;\n"},
+	{name: "a write to ${^WARNING_BITS}", body: "sub import { ${^WARNING_BITS} = 'U' x 20; }", src: "use M;\n", gap: "makes a hint call the loader does not read"},
+	{name: "require of a call", body: "sub import { require join('', 'Top', '.pm'); }", src: "use M;\n", gap: "requires a file, whose top level"},
+	{name: "an export_lexically a glob gives", body: "sub q1 ($) { 1 }\nuse builtin ();\nBEGIN { no warnings; *export_lexically = \\&builtin::export_lexically }\nsub import { export_lexically(q1 => \\&q1); }", src: "use M;\n", gap: "makes a hint call the loader does not read"},
+	{name: "unshift with =>", body: "sub import { my ($c, @a) = @_; unshift @a => '-say'; for my $f (@a) { if ($f eq '-say') { feature->import('say') } } }", src: "use M;\n", gap: "not over the import's arguments"},
+	{name: "Exporter's import by can", body: "require Exporter;\nsub import { Exporter->can('import')->('feature'); }", src: "use M;\n"},
+	{name: "a pragma's other method", body: "sub import { strict->VERSION; }", src: "use M;\n"},
+	{name: "a method of what pop gives", body: "sub import { my $z = pop->can('on'); }", src: "use M;\n"},
 }
 
 // base is what the goto rows hand their @_ to: it reads its list's flags.
