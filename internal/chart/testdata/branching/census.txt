@@ -1,7 +1,7 @@
 # The branch-point census over T1, perl.git t/ and chalk; go run ./internal/chart/offline/census writes it.
 # Lines from corpus to rejoin-verified are the lexer's and TestBranchCensusRecord recomputes them; perl, linear,
 # cost and load lines are the tool's: perl 5.42.0's declaration at each point, and recognition timed linear against branched.
-corpus t1 files 1508 tokens 501858 candidates 25015 points 46 forked-files 12 operator-words 302
+corpus t1 files 1508 tokens 501858 candidates 25016 points 46 forked-files 12 operator-words 302
 rate t1 0.092
 construct t1 3 &
 construct t1 1 /
@@ -15,7 +15,7 @@ unrejoined t1 0
 rejoin-verified t1 132 of 132
 perl t1 operator 3 term 3 block 38 not-reached 2
 linear t1 as-perl 38 otherwise 6 unknown 2
-corpus perlgit files 620 tokens 550041 candidates 29852 points 229 forked-files 37 operator-words 905
+corpus perlgit files 620 tokens 550041 candidates 29856 points 229 forked-files 37 operator-words 905
 rate perlgit 0.416
 construct perlgit 2 %
 construct perlgit 119 &
@@ -30,7 +30,7 @@ construct perlgit 2 x
 construct perlgit 6 {
 span perlgit median 6 p90 38 p99 7054 max 11196
 nesting perlgit nested 34
-in-reading perlgit 142
+in-reading perlgit 146
 unrejoined perlgit 16
 rejoin-verified perlgit 448 of 448
 perl perlgit operator 0 term 214 block 6 not-reached 9

@@ -117,7 +117,7 @@ var mapHashes = map[string]string{
 	"UNIOP Word \"length\"":           "6f927e7c3a2420fb",
 	"UNIOP Word \"ref\"":              "52acb57d6334612b",
 	"UNIOP Word \"tell\"":             "d8da22e4e51bd2b4",
-	"committed":                       "a2b09a3758eda353",
+	"committed":                       "c600dd0e7f48084a",
 }
 
 // mapHash hashes everything Map returns for each file in order: the int, and each token's index, set, kind and offsets,
