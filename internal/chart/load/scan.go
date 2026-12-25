@@ -311,6 +311,7 @@ type item struct {
 	names []string
 	kids  []item
 	toks  []tok // the tokens it was read from
+	named bool  // a => follows it, which quotes a word before it
 }
 
 type itemKind int
@@ -347,7 +348,7 @@ func items(ts []tok) []item {
 		}
 		if k > start {
 			it := oneItem(ts[start:k])
-			it.toks = ts[start:k]
+			it.toks, it.named = ts[start:k], k < len(ts) && ts[k].text == "=>"
 			out = append(out, it)
 		}
 		start = k + 1

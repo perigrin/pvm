@@ -532,8 +532,23 @@ func (s *session) use(sc *fileScope, u use) {
 		}
 		return
 	case u.module == "constant":
-		for _, name := range constantNames(u.list) {
+		if u.no {
+			return // constant.pm has no unimport
+		}
+		names, ok := constantNames(u.list)
+		for _, name := range names {
+			if name = strings.ReplaceAll(name, "'", "::"); strings.Contains(name, "::") {
+				// constant.pm defines a qualified name, by :: or ', in its own package
+				sc.defines(at(qualified(u.pkg, name), "()", true))
+				continue
+			}
 			sc.decls = append(sc.decls, at(name, "()", true))
+		}
+		if !ok {
+			const why = "use constant computes a name, so a sub it declares is not read"
+			unread("", why)
+			// in a loaded module, a gap in what it defines, which reaches the use that loads it
+			sc.defGaps = append(sc.defGaps, why)
 		}
 		return
 	case u.module == "if":
@@ -710,6 +725,8 @@ func (s *session) use(sc *fileScope, u use) {
 			case imp.known:
 			case defined:
 				unread(imp.name, fmt.Sprintf("%s defines %s, whose prototype is not read", u.module, imp.name))
+			case !facts.LoadsXS:
+				unread(imp.name, fmt.Sprintf("%s exports %s, which nothing read of it defines", u.module, imp.name))
 			default:
 				unread(imp.name, fmt.Sprintf("%s loads C and declares no prototype for %s", u.module, imp.name))
 			}
@@ -1020,24 +1037,81 @@ func (s *session) bases(sc *fileScope, u use) {
 	}
 }
 
-// constantNames are the names a `use constant` list declares, RD's importConstants: its first element names one, or
-// a `{...}` names one per key.
-func constantNames(list []item) []string {
-	its := flatten(list)
+// constantNames are the names a `use constant` list declares: its first element names one, or a `{...}` names one per
+// key. ok is false where one is computed and so not among them.
+func constantNames(list []item) (names []string, ok bool) {
+	its := spread(list)
 	if len(its) == 0 {
-		return nil
+		return nil, true
 	}
-	var names []string
-	if first := its[0]; first.kind == hash {
-		for i, kv := range flatten(first.kids) {
-			if got, ok := constantName(kv); ok && i%2 == 0 {
-				names = append(names, got)
+	if its[0].kind != hash {
+		if name, ok := constantKey(its[0]); ok {
+			return []string{name}, true
+		}
+		return nil, false
+	}
+	ok = true
+	for kvs := spread(its[0].kids); len(kvs) > 0; {
+		if name, read := constantKey(kvs[0]); read {
+			names = append(names, name)
+		} else {
+			ok = false
+			switch t := kvs[0].toks; {
+			case kvs[0].kind == word:
+				return names, false // it may be a call, as below
+			case kvs[0].kind != other || oneScalar(t):
+				// one value, the key, its own value after it
+			case len(t) == 1 && t[0].kind == lexer.Variable && t[0].text[0] == '%',
+				len(t) == 2 && t[0].text == "%" && t[1].kind == lexer.Variable && t[1].text[0] == '$':
+				kvs = kvs[1:] // a hash is whole pairs, so a key follows it
+				continue
+			default:
+				return names, false // a call, an array or a conditional gives any number of values, so which that follow are keys is not known
 			}
 		}
-	} else if got, ok := constantName(first); ok {
-		names = append(names, got)
+		kvs = kvs[min(2, len(kvs)):]
 	}
-	return names
+	return names, ok
+}
+
+// oneScalar is whether tokens ts are a plain scalar or an element of one, `$n`, `$a[0]` or `$h->{q}[1]`: one value.
+func oneScalar(ts []tok) bool {
+	if ts[0].kind != lexer.Variable || ts[0].text[0] != '$' {
+		return false
+	}
+	for depth, k := 0, 1; k < len(ts); k++ {
+		switch t := ts[k].text; {
+		case t == "[" || t == "{":
+			depth++
+		case t == "]" || t == "}":
+			depth--
+		case depth == 0 && (t != "->" || k+1 == len(ts) || ts[k+1].text != "[" && ts[k+1].text != "{"):
+			return false
+		}
+	}
+	return true
+}
+
+// constantKey is constantName, but for a string that interpolates or holds an escape, which quoteItem reads as written
+// (constant.pm takes no name holding a `$`, an `@` or a `\`), and a word no => follows, which a sub of its name makes a
+// call.
+func constantKey(it item) (string, bool) {
+	name, ok := constantName(it)
+	return name, ok && !strings.ContainsAny(name, `$@\`) && (it.kind != word || it.named)
+}
+
+// spread is flatten with each qw's words as items of their own.
+func spread(list []item) (out []item) {
+	for _, it := range flatten(list) {
+		if it.kind != qw {
+			out = append(out, it)
+			continue
+		}
+		for _, w := range it.names {
+			out = append(out, item{kind: str, str: w})
+		}
+	}
+	return out
 }
 
 // imported is one name importsFrom gives: its prototype, and whether it is known.
@@ -1049,7 +1123,8 @@ type imported struct {
 // importsFrom is RD's: one use applied to a module's facts. A bare use imports @EXPORT; a list names :DEFAULT (that),
 // a tag (its names), a name, or a negation or pattern (nothing). A name exported is the sub of that name in module's
 // package, with the prototype the module gives it (Facts.Subs, a glob assignment's or an import's included); one
-// never declared has no prototype where the module loads no C, and an unknown one where it does. A name the module does not export is not imported,
+// never declared has an unknown prototype where the module loads C or anything it defines is a gap, and none otherwise.
+// A name the module does not export is not imported,
 // as Exporter refuses it (measured on 5.42.0, `"h" is not exported by the M module`), and is returned in refused,
 // never as a declaration; RD imports one from a source module with its sub's prototype or an unknown one.
 func importsFrom(facts *Facts, module string, list []string, listGiven bool) (out []imported, refused []string) {
@@ -1083,7 +1158,7 @@ func importsFrom(facts *Facts, module string, list []string, listGiven bool) (ou
 			// on 5.42.0, M exporting f and defining ::f alone gives its caller \&M::f, a stub with no prototype.
 			proto, known = d.proto, d.known
 		}
-		if !ok && !known && !facts.LoadsXS {
+		if !ok && !known && !facts.LoadsXS && len(facts.subGaps) == 0 {
 			proto, known = "", true
 		}
 		out = append(out, imported{name: name, proto: proto, known: known})
