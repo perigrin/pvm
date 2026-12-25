@@ -11,8 +11,8 @@ import (
 	ptypes "tamarou.com/pvm/internal/types"
 )
 
-// TestElementTypes: $e is what perl 5.42.0 gives it, whatever fills the aggregate it is read from.
-func TestElementTypes(t *testing.T) {
+// TestElementTypeOfListBuiltins: $e is what perl 5.42.0 gives it, whatever fills the aggregate it is read from.
+func TestElementTypeOfListBuiltins(t *testing.T) {
 	str, num, scalar := ptypes.Str, ptypes.Int, ptypes.Scalar
 	for _, c := range []struct {
 		src  string

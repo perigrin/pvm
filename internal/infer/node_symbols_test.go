@@ -5,16 +5,19 @@ package infer_test
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
+	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/infer"
 )
 
-// TestNodeInferSymbols: the table keeps what a condition narrows a variable to where it holds, one symbol for each such
+// TestSymbolsLikeGoldens: the table keeps what a condition narrows a variable to where it holds, one symbol for each such
 // place beside the variable's own, and what a branch gives a variable it declares.
-func TestNodeInferSymbols(t *testing.T) {
+func TestSymbolsLikeGoldens(t *testing.T) {
 	for src, want := range map[string][]string{
 		"my $x;\nif (defined($x)) { 1; } else { 2; }\n": {"$x Boolean|Str|DualVar|Ref", "$x Scalar", "$x Undef"},
 		"my $x;\n1 unless defined $x;\n":                {"$x Scalar", "$x Undef"},
@@ -114,10 +117,10 @@ func TestNodeInferGuards(t *testing.T) {
 	}
 }
 
-// TestNodeInferNarrowing holds programs perl 5.42.0 -w runs without a word, on which what a condition proves is what
+// TestNarrowingLikeOldInfer holds programs perl 5.42.0 -w runs without a word, on which what a condition proves is what
 // keeps the walk silent, and programs it dies on or warns about, where the proof is over: what it said was written
 // since, or never held there.
-func TestNodeInferNarrowing(t *testing.T) {
+func TestNarrowingLikeOldInfer(t *testing.T) {
 	for _, src := range []string{
 		`my $x = $ENV{NO} ? 1 : undef; my $y = !defined $x ? 0 : $x + 1; print $y`,
 		`my $x = $ENV{NO} ? [] : 5; my $y = ref $x ? 0 : $x + 1; print $y`,
@@ -177,6 +180,42 @@ func TestNodeInferNarrowing(t *testing.T) {
 	} {
 		if res, _ := analyzeNode(t, src); len(res.Diagnostics) == 0 {
 			t.Errorf("%s\nnothing, want a diagnostic", src)
+		}
+	}
+}
+
+// goldensPerlDisagreesWith are the goldens that say what perl 5.42.0 does not, and that perigrin ruled may change
+// (docs/assessments/chart-precedence-v2/rulings.md, "Three goldens perl disagrees with" and "A fourth golden").
+var goldensPerlDisagreesWith = []string{
+	"flow/blessed_bare.pl", "flow/elsif_exit_no_else.pl", "flow/user_signature.pl", "special/ref_paren.pl",
+}
+
+// TestNewInferOnLoweredGoldens: AnalyzeNode over the chart reports what the golden of each fixture holds, but for the
+// four that perl disagrees with. One of those that matches is no longer an exception and leaves the list.
+func TestNewInferOnLoweredGoldens(t *testing.T) {
+	fixtures := loweredFixtures(t)
+	if len(fixtures) == 0 {
+		t.Fatalf("no fixtures under %s", loweredDir)
+	}
+	for _, fx := range fixtures {
+		src, err := os.ReadFile(filepath.Join(loweredDir, filepath.FromSlash(fx)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := os.ReadFile(goldenPath(fx))
+		if err != nil {
+			t.Fatal(err)
+		}
+		loaded := load.Load(src, loweredInc)
+		sppf, refused, err := cst.Parse(src, loaded.Scope())
+		if err != nil || sppf == nil {
+			t.Errorf("%s: the chart refuses it: %+v, %v", fx, refused, err)
+			continue
+		}
+		res := nodeInfer(t, sppf.Root(), string(src), infer.Options{Loaded: loaded, Index: infer.NewNodeProjectIndex(load.INC{})})
+		got := goldenReport(res.Diagnostics, res.Symbols)
+		if excepted := slices.Contains(goldensPerlDisagreesWith, fx); (got == string(want)) == excepted {
+			t.Errorf("%s: matches its golden: %v\n--- golden\n%s--- node\n%s", fx, excepted, want, got)
 		}
 	}
 }

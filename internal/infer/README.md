@@ -405,7 +405,7 @@ to perl in `TestNodeInferFlowIsPerls`:
 
 The symbol table holds the type of an aggregate's elements, a constant hash
 key's own where one is written, and those of the anonymous array or hash a
-scalar was given (`node_elem.go`, `TestElementTypes`). What fills an array gives
+scalar was given (`node_elem.go`, `TestElementTypeOfListBuiltins`). What fills an array gives
 it elements, not its count: `my @k = keys %h` holds strings. A subscript, a
 slice, a `foreach` and a parenthesized declaration read them. An assignment
 replaces them, and a write to an element, `push`, `unshift`, `splice` and a
