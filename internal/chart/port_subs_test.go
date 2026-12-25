@@ -13,8 +13,8 @@ import (
 // subsLines are the perly.y alternatives this family ports or fits, and 1566 (term: anonymous) as
 // written. 1713 (term: listop) is written in the grammar for reachability and is list operators' line. 1541 (an anonymous sub with no body) refuses
 // unconditionally in its action: it is left to the issue that completes the port, which marks it
-// excluded refused-in-action and holds its refusal in TestLedgerRefusals. Attribute arguments and names carry the attrlist limits
-// (01a19fb5-79d7-76c5-a8b1-25fd04ddfb4a): an argument is one token, so `:Foo(a, b)` is refused.
+// excluded refused-in-action and holds its refusal in TestLedgerRefusals. Attribute names carry the attrlist limits
+// (01a19fb5-79d7-76c5-a8b1-25fd04ddfb4a).
 var subsLines = []int{574, 638, 893, 895, 1029, 1045, 1051, 1052, 1057, 1058, 1065, 1218, 1219, 1224, 1300, 1306,
 	1538, 1541, 1566}
 
