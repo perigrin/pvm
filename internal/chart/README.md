@@ -1374,6 +1374,14 @@ file's own sub once it is imported (`use subs 'hex'; sub hex ()
   `$y->x`. After a word scope cannot decide it keeps both readings, and after
   a block's `}` or a declared sub `internal/lexer` still opens a pattern at the
   `/` of `x / 2`, which is refused.
+- An undeclared word before a scalar in a filehandle's slot is the handle, so
+  `binmode x $y` is not perl's `binmode($y->x)`. toke.c's `intuit_method`
+  takes a name that starts with no capital for a method there, after any such
+  operator but `print` and `say`, unless a handle of that name exists
+  (`open(fh, "<x"); printf fh $y{a}, 1;`, and `stderr` always) or the
+  `indirect` feature is off (`use v5.36; my %y; printf out $y{a}, 1;`).
+  Resolve reads neither, and all of these stay accepted
+  (`forest/testdata/wordx.txt`).
 
 ### Families
 

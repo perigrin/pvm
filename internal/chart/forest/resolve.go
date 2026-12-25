@@ -720,8 +720,6 @@ func (r *resolver) word(k int) {
 	case r.is(k+1, "{") && !r.fileSlot(k):
 		keep = []int{g.methcall0} // a method whose indirect object is the block, after which a term is expected
 		r.xterm(r.match[k+1] + 1)
-	case r.fileSlot(k) && r.handleCalled(k):
-		keep = []int{g.methcall0, g.methcall}
 	default:
 		keep = []int{g.bareword}
 		fh := r.fileSlot(k)
@@ -794,18 +792,6 @@ func (r *resolver) fileSlot(k int) bool {
 	}
 	set := r.tab.TerminalSets[r.s.Tokens[p].TerminalSet]
 	return slices.Contains(set, r.g.lstop) || slices.Contains(set, r.g.fn)
-}
-
-// handleCalled is whether intuit_method takes the undeclared word at token k, in a filehandle's slot, for a method of the
-// scalar after it: `binmode x $y` is binmode($y->x). After print and say, and for a name in a capital, it is the handle.
-func (r *resolver) handleCalled(k int) bool {
-	p := k - 1
-	if r.is(p, "(") {
-		p--
-	}
-	op := strings.TrimPrefix(r.text(p), "CORE::")
-	w := r.text(k)
-	return op != "print" && op != "say" && (w[0] < 'A' || w[0] > 'Z') && strings.HasPrefix(r.text(k+1), "$")
 }
 
 // termAfter reads the token after token k by the PL_expect k leaves, where the token table, which reads no operator's

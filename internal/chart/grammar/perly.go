@@ -1427,11 +1427,7 @@ func finishClasses(classes []ClassDecl) []ClassDecl {
 		return true
 	})
 	classes = addStatementWords(classes) // before x: the words complete a term as any word does
-	// An x class has its neighbour either right before it (prev2 false) or two back.
-	type repeat struct {
-		n     Neighbour
-		prev2 bool
-	}
+	type repeat struct{ prev2, prev1 Neighbour }
 	seen := map[repeat]bool{}
 	// The words a library operator's word class leaves out: the keywords, and a word a class names that is no
 	// identifier, so cannot be a word plugin (x=, an operator internal/lexer lexes as a word). An identifier a class
@@ -1449,19 +1445,20 @@ func finishClasses(classes []ClassDecl) []ClassDecl {
 		if !c.Completes {
 			continue
 		}
-		x := TokenClass{Kind: ptr(lexer.Word), Text: ptr("x")}
+		own := c
+		own.Prev1 = nil
+		n, _ := own.CompletedBy()
+		x := TokenClass{Kind: ptr(lexer.Word), Text: ptr("x"), Prev1: &n}
+		key := repeat{prev1: n}
 		if c.Prev1 != nil {
-			x.Prev2 = c.Prev1 // the name is whatever word follows it
+			// The class's token is told by the one before it, which a bracket may follow as well as a name (`$p->[x]`), and
+			// any operator where the token is a variable (`(!x $y)`): x is a word there.
+			x.Prev2, key.prev2 = c.Prev1, *c.Prev1
+			if *c.Kind == lexer.Word {
+				x.Prev1, x.NotPrev1 = nil, []Neighbour{parenOpen, {Kind: lexer.Operator, Text: "["}, subscriptOpen, blockOpen, hashOpen}
+			}
 		} else {
-			n, _ := c.CompletedBy()
-			x.Prev1 = &n
 			x.NotPrev2 = c.NotPrev1 // where the class does not match, its token completes nothing
-		}
-		key := repeat{prev2: x.Prev1 == nil}
-		if key.prev2 {
-			key.n = *x.Prev2
-		} else {
-			key.n = *x.Prev1
 		}
 		// A restricted x is always added and never deduplicates: classes union, so another class's x for the
 		// same neighbour widens it rather than being dropped.
