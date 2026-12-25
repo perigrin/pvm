@@ -257,6 +257,18 @@ func TestReadingsWalkedApart(t *testing.T) {
 	addReading(t, n, builtText(t, root, src, "term", uses))
 	checkKept(t, nodeInfer(t, root, src, infer.Options{}), n, src, 0, 1)
 
+	// The mark of a value that may be undef, which keeps lc quiet, is there after them whichever has it.
+	const may, none = "!($x = blessed($r))", "!($x = 1)"
+	for _, order := range [][2]string{{may, none}, {none, may}} {
+		src := "use Scalar::Util 'blessed'; my ($x, $r) = (1, 1); " + order[0] + "; 0; lc($x); " + order[1] + ";"
+		root, n := twoTerms(t, src, order[0], order[1])
+		res := nodeInfer(t, root, src, loaded(src))
+		checkKept(t, res, n, src, 0, 1)
+		if len(res.Diagnostics) != len(ambiguous8(res)) {
+			t.Errorf("%q: %v, want nothing of lc", src, res.Diagnostics)
+		}
+	}
+
 	src = "my ($c, $u) = (1, 1); if ($c) { !($u = undef) } else { $u + 1 }"
 	root, _ = twoTerms(t, src, "!($u = undef)", "!($u = undef)")
 	if res := nodeInfer(t, root, src, infer.Options{}); len(res.Diagnostics) > 0 {
@@ -319,6 +331,10 @@ func TestG8SurvivorsDisagreeDiagnostic(t *testing.T) {
 
 	src = `sub f { return "a"; return foo(1); }`
 	root, n = twoTerms(t, src, `return "a"`, "return foo(1)")
+	checkSettled(t, src, nodeInfer(t, root, src, infer.Options{}), n.ID(), n.span, -1, false)
+
+	src = `sub f { return foo(1) if $c; return "a"; return []; }`
+	root, n = twoTerms(t, src, `return "a"`, "return []")
 	checkSettled(t, src, nodeInfer(t, root, src, infer.Options{}), n.ID(), n.span, -1, false)
 
 	src = `sub f { return "a"; return []; }`
@@ -396,9 +412,11 @@ func TestG8NestedSitesOneDiagnosticEach(t *testing.T) {
 // TestG8OnlyOfWhatIsSettled: of readings that agree, one the node is not settled on reports no ambiguity under it. Two
 // ambiguities that start at one byte and end at two are two.
 func TestG8OnlyOfWhatIsSettled(t *testing.T) {
-	src := "my $x; !2; ![defined *$x->{a}];"
-	for _, order := range [][2]string{{"!2", "![defined *$x->{a}]"}, {"![defined *$x->{a}]", "!2"}} {
-		_, n := twoTerms(t, src, order[0], order[1])
+	src := "!2; ![1]; [];"
+	for _, order := range [][2]string{{"!2", "![1]"}, {"![1]", "!2"}} {
+		root, _ := twoTerms(t, src, "1", "[]")
+		n := builtText(t, root, src, "term", order[0])
+		addReading(t, n, builtText(t, root, src, "term", order[1]))
 		res := nodeInfer(t, node("grammar ::= remember stmtseq", leaf("remember", 0, 0), n), src, infer.Options{})
 		if got, ok := res.Settled[n.ID()]; got != 0 || !ok {
 			t.Errorf("%q: settled on %d, %v, want 0", src, got, ok)
@@ -971,15 +989,74 @@ func TestLoadedFileNeedNotHavePackage(t *testing.T) {
 		{"use Has;", "sub new { 1 }", "Has", true},
 	} {
 		src := c.use + " " + c.new + " my @x = new " + c.name + " (1);"
-		_, _, tree := buildCST(t, src, infer.Options{Loaded: load.Load([]byte(src), dir)})
-		settled, object := true, false
-		for _, n := range preorder(tree.Root()) {
-			settled = settled && n.Marks()&cst.Unsettled == 0
-			object = object || n.Symbol() == "indirob"
-		}
+		settled, object := objectOf(t, src, dir)
 		if settled != c.settled || object != c.settled {
 			t.Errorf("%q: settled %v, an object %v, want %v", src, settled, object, c.settled)
 		}
+	}
+}
+
+// objectOf is whether every node of the CST of src, with dir as -I, is settled, and whether a word in it is an object
+// or a handle.
+func objectOf(t *testing.T, src, dir string) (settled, object bool) {
+	t.Helper()
+	_, _, tree := buildCST(t, src, infer.Options{Loaded: load.Load([]byte(src), dir)})
+	settled = true
+	for _, n := range preorder(tree.Root()) {
+		settled = settled && n.Marks()&cst.Unsettled == 0
+		object = object || n.Symbol() == "indirob"
+	}
+	return settled, object
+}
+
+// TestLoadedAfterTheWord: a module loaded after the word in a handle slot has no part in it, as perl 5.42.0 reads each
+// row (`-MO=Deparse,-p`). open is where the node is left unsettled, since the loader does not say which use loads Late.
+func TestLoadedAfterTheWord(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"Late": "package Late; use Exporter 'import'; our @EXPORT_OK = 'bar'; sub bar { 1 } 1;",
+		"Via":  "package Via; use Late; sub g { 1 } 1;",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name+".pm"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const obj = "sub new { bless {}, shift } "
+	for _, c := range []struct {
+		src          string
+		object, open bool
+	}{
+		{obj + "my $x = new Late (1); use Late;", false, false},
+		{obj + "my $x = new Late (1); no Late;", false, false},
+		{obj + "my $x = new Late (1); use Via;", false, false},
+		{obj + "my $x = new Late (1); BEGIN { require Late }", false, false},
+		{"use strict; use v5.36; " + obj + "my $x = new Late (1); use Late;", false, false},
+		{"use Via; " + obj + "my $x = new Late (1); use Late;", true, false},
+		{"use Late; " + obj + "my $x = new Late (1);", true, false},
+		{"use List::Util; " + obj + "my $x = new Late (1); use Late;", false, true},
+		{obj + "my $x = new Gone (1); use Gone;", false, false},
+		{"use Gone::Deep; " + obj + "my $x = new Gone (1);", true, false},
+		{"my $c; use if $c, 'Late'; " + obj + "my $x = new Late (1);", false, true},
+		{obj + "my $x = new Late (1); my $c; use if $c, 'Late';", false, false},
+		{"print bar (1); use Late 'bar';", true, false},
+		{"use Late 'bar'; print bar (1);", false, false},
+		{"printf bar (1); BEGIN { require Late; Late->import('bar') }", true, false},
+		{"print Late::bar (1); use Late;", true, false},
+		{"print Late::bar (1); use Via;", true, false},
+		{"use Via; print Late::bar (1);", false, false},
+		{"print bar (1); use constant bar => 1;", true, false},
+		{"print bar (1); use subs 'bar';", true, false},
+		{"print bar (1); sub bar { 1 }", true, false},
+	} {
+		settled, object := objectOf(t, c.src, dir)
+		if settled == c.open || object != c.object {
+			t.Errorf("%q: settled %v, a handle or an object %v, want %v, %v", c.src, settled, object, !c.open, c.object)
+		}
+	}
+	// A needless warning would show that the object is still in question.
+	src := "sub new { 1 } my @x = new Late (1); use Late;"
+	if res := nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: load.Load([]byte(src), dir)}); len(res.Diagnostics) > 0 {
+		t.Errorf("%q: %v, want nothing", src, res.Diagnostics)
 	}
 }
 

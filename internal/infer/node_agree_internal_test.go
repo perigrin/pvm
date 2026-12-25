@@ -66,14 +66,14 @@ func TestReadingsComparedOnEveryField(t *testing.T) {
 	states := map[string]func(*walkState){
 		"pkg":     func(s *walkState) { s.pkg = "P" },
 		"strict":  func(s *walkState) { s.strict.on[strictVars] = true },
-		"subs":    func(s *walkState) { s.declareSub(declared{name: "main::g"}) },
+		"subs":    func(s *walkState) { s.add(declared{name: "main::g"}) },
 		"useVars": func(s *walkState) { s.useVars["$main::v"] = true },
 	}
 	typ = reflect.TypeFor[walkState]()
 	for i := range typ.NumField() {
 		field := typ.Field(i).Name
 		a := walkState{subs: map[string][]declared{}, useVars: map[string]bool{}}
-		b := a.clone()
+		b := walkState{subs: map[string][]declared{}, useVars: map[string]bool{}}
 		if !a.same(b) {
 			t.Fatalf("two states of nothing differ")
 		}
