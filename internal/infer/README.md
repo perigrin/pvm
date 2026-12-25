@@ -39,7 +39,8 @@ one of the two (`TestNodeInferCoversEveryGrammarRule`).
 
 - `node.go`: the walk, the frames readings and branches run in, and the
   helpers that read a node's bytes, its variable and its list items.
-- `node_expr.go`: literals, variables, elements, operators, assignment,
+- `node_elem.go`: elements, slices, what fills an aggregate, a map block, captures.
+- `node_expr.go`: literals, variables, operators, assignment,
   declarations, builtins, and what a condition proves.
 - `node_readings.go`: ruling readings out, and the strict pragma's errors.
 - `node_agree.go`: whether the readings left agree, the warning where they do
@@ -315,7 +316,7 @@ That count is of values, so an argument that may be other than one makes it a
 least count: `floor(@a)`, `floor(<STDIN>)`. A form is one value only where it
 certainly is (`flattens`). `&is(...)` passes its prototype by, and a bare `&is`
 passes on the caller's `@_`, or calls nothing in `\&is` and `defined &is`, so it
-is not counted (`TestAmperCallCountsOneValue`, `TestBareAmperIsNotCounted`).
+is not counted (`TestAmpersandNameArity`).
 
 ## Strict errors
 
@@ -366,7 +367,34 @@ An operand may be an empty list, so `not()`, whose `not` `CORE.tpm` also
 declares a prefix operator, and `do()` have one (`TestEmptyListIsAnOperand`).
 Two conditions still list builtins by name, and
 `TestNodeInferCoreTablesFromTpm` allows no other: `eval` and `sort`, whose
-block a `return` leaves; and `pop` and `shift`, which give one element.
+block a `return` leaves; and `pop` and `shift`, which give one element. What
+the elements of a builtin's list are is `CORE.tpm`'s `:elements(...)`, and its
+signatures say the rest: `map`, `grep` and `sort` take a block in their first
+slot (`blockFirst`), and `push`, `unshift` and `splice` take an array by
+reference and a list, which goes into it (`fills`).
+
+## Elements and captures
+
+The symbol table holds the type of an aggregate's elements, a constant hash
+key's own where one is written, and those of the anonymous array or hash a
+scalar was given (`node_elem.go`, `TestElementTypes`). What fills an array gives
+it elements, not its count: `my @k = keys %h` holds strings. A subscript, a
+slice, a `foreach` and a parenthesized declaration read them. An assignment
+replaces them, and a write to an element, `push`, `unshift`, `splice` and a
+`foreach` whose body writes its variable add to them. An element of no known
+type is a `Scalar`, and so is one whose list has an item of no known type.
+
+An element's `undef` is not relied on, since what fills `{ name => undef }` is
+mostly a sub handed the reference (`TestElementsReported`). A write through
+another reference to the same aggregate, or in a sub it is passed to, is not
+seen: after `my $r = [1]; my $q = $r; $q->[0] = []`, `$r->[0]` is still an
+`Int`.
+
+`$1` and the like are the groups of the last match or substitution before them
+in the same block or one around it: a `Str`, and an `Int` where the group can
+match digits alone. They are a `Str` where the pattern is not a literal, or has
+a variable, a comment or a named group, which may change the count; and where
+the readings around them leave different matches.
 
 ## Calls, subs and packages
 

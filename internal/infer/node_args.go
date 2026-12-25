@@ -12,10 +12,10 @@ import (
 	"tamarou.com/pvm/internal/types"
 )
 
-// checkBuiltin checks the builtin call n of name, whose CORE.tpm candidates are sigs, with args: an argument that fits
+// checkBuiltin checks a call of the builtin name, whose CORE.tpm candidates are sigs, with args from the slot first: an argument that fits
 // its slot no way perl reads it is a type mismatch. open's first argument may be a string naming the handle it opens,
 // which then holds a Scalar.
-func (w *nodeWalk[N]) checkBuiltin(name string, sigs []types.Signature, args []N) {
+func (w *nodeWalk[N]) checkBuiltin(name string, sigs []types.Signature, first int, args []N) {
 	opened := ""
 	if name == "open" && len(args) > 0 {
 		if sigil, v, ok := w.variable(args[0]); ok && sigil == "$" {
@@ -26,7 +26,7 @@ func (w *nodeWalk[N]) checkBuiltin(name string, sigs []types.Signature, args []N
 		if i == 0 && opened != "" && types.IsSubtype(w.typeOf(arg), types.Str) {
 			continue
 		}
-		w.checkArg(name, i, arg, builtinArgType(sigs, i), slotContext(sigs, i) == types.ListCtx, CodeTypeMismatch)
+		w.checkArg(name, first+i, arg, builtinArgType(sigs, first+i), slotContext(sigs, first+i) == types.ListCtx, CodeTypeMismatch)
 	}
 	if opened != "" {
 		w.st.UpdateType("$"+opened, types.Scalar)

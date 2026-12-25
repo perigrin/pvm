@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/types"
@@ -723,4 +724,154 @@ func (o Options) silenced(off warningsOff, actual, expected types.Type) bool {
 		rest &^= types.Str&^types.Num | types.Glob
 	}
 	return rest == types.Unknown || o.satisfies(rest, expected) || o.handleSatisfies(rest, expected)
+}
+
+// quotePattern is the pattern inside a match, substitution or qr quote
+// token: `(\d+)` from `/(\d+)/`, `m{(\d+)}x` and `s/(\d+)/x/g` alike. A
+// bracketing delimiter nests, and a backslash escapes the character after
+// it. "" when tok is not such a token.
+func quotePattern(tok string) string {
+	body := []rune(strings.TrimLeft(strings.TrimLeft(tok, "mqrs"), " \t\n"))
+	if len(body) == 0 {
+		return ""
+	}
+	open := body[0]
+	closer := map[rune]rune{'(': ')', '[': ']', '{': '}', '<': '>'}[open]
+	if closer == 0 {
+		closer = open
+	}
+	depth := 0
+	for i := 1; i < len(body); i++ {
+		switch r := body[i]; {
+		case r == '\\':
+			i++
+		case r == open && closer != open:
+			depth++
+		case r == closer && depth > 0:
+			depth--
+		case r == closer:
+			return string(body[1:i])
+		}
+	}
+	return ""
+}
+
+// numericFormatType reports the type of a format string that consists of
+// exactly one numeric conversion and nothing else.
+func numericFormatType(format string) (types.Type, bool) {
+	if len(format) < 2 || format[0] != '%' {
+		return types.Unknown, false
+	}
+	body := format[1:]
+
+	// Flags that do not introduce non-numeric characters. "-" is excluded:
+	// left-justification pads with TRAILING SPACES, so the result is not a
+	// bare number even though it still numifies.
+	for len(body) > 0 && (body[0] == '0' || body[0] == '+' || body[0] == ' ') {
+		body = body[1:]
+	}
+	// Width and precision.
+	for len(body) > 0 && (body[0] >= '0' && body[0] <= '9' || body[0] == '.') {
+		body = body[1:]
+	}
+	if len(body) != 1 {
+		return types.Unknown, false
+	}
+
+	switch body[0] {
+	case 'd', 'i', 'u':
+		return types.Int, true
+	case 'f', 'e', 'g':
+		return types.Num, true
+	}
+	return types.Unknown, false
+}
+
+// captureGroups returns the body of each top-level capture group in a pattern,
+// in order. Non-capturing groups (?:...) and lookarounds are skipped, since
+// they do not consume a $N.
+func captureGroups(pattern string) []string {
+	var groups []string
+	depth := 0
+	var current []rune
+	capturing := []bool{}
+
+	runes := []rune(pattern)
+	for i := 0; i < len(runes); i++ {
+		c := runes[i]
+
+		if c == '\\' && i+1 < len(runes) {
+			if depth > 0 {
+				current = append(current, c, runes[i+1])
+			}
+			i++
+			continue
+		}
+
+		switch c {
+		case '(':
+			isCap := !(i+1 < len(runes) && runes[i+1] == '?')
+			capturing = append(capturing, isCap)
+			depth++
+			if depth == 1 && isCap {
+				current = nil
+			} else if depth > 1 {
+				current = append(current, c)
+			}
+		case ')':
+			if depth > 0 {
+				depth--
+				wasCap := capturing[len(capturing)-1]
+				capturing = capturing[:len(capturing)-1]
+				if depth == 0 && wasCap {
+					groups = append(groups, string(current))
+					current = nil
+				} else if depth > 0 {
+					current = append(current, c)
+				}
+			}
+		default:
+			if depth > 0 {
+				current = append(current, c)
+			}
+		}
+	}
+	return groups
+}
+
+// isNumericOnlyGroup reports whether a capture group's body can match nothing
+// but digits.
+//
+// Deliberately narrow: only \d and [0-9] with the usual quantifiers. Anything
+// it does not recognise stays Str, because a wrong Int here would claim a
+// capture is numeric when it can hold letters — and unlike the reverse, that
+// is a claim perl contradicts.
+func isNumericOnlyGroup(body string) bool {
+	if body == "" {
+		return false
+	}
+	rest := body
+	saw := false
+	for len(rest) > 0 {
+		switch {
+		case strings.HasPrefix(rest, `\d`):
+			rest = rest[2:]
+			saw = true
+		case strings.HasPrefix(rest, "[0-9]"):
+			rest = rest[5:]
+			saw = true
+		case strings.HasPrefix(rest, "+"), strings.HasPrefix(rest, "*"),
+			strings.HasPrefix(rest, "?"):
+			rest = rest[1:]
+		case strings.HasPrefix(rest, "{"):
+			end := strings.Index(rest, "}")
+			if end < 0 {
+				return false
+			}
+			rest = rest[end+1:]
+		default:
+			return false
+		}
+	}
+	return saw
 }

@@ -252,6 +252,7 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 			}
 			sym.Type = types.Join(sym.Type, s.Type)
 			sym.ElemType = types.Join(sym.ElemType, s.ElemType)
+			sym.KeyTypes = joinKeys(sym.KeyTypes, s.KeyTypes)
 			sym.PossibleUndef = sym.PossibleUndef || s.PossibleUndef
 			if s.ClassType != sym.ClassType {
 				sym.ClassType = ""
@@ -472,14 +473,6 @@ func (w *nodeWalk[N]) lookupVar(sigil, name string) types.Type {
 		return sym.Type
 	}
 	return fallback
-}
-
-// element is the type of one element of the aggregate named name.
-func (w *nodeWalk[N]) element(name string) types.Type {
-	if sym, ok := w.st.Lookup(name); ok {
-		return oneElement(sym.ElemType)
-	}
-	return oneElement(types.Unknown)
 }
 
 // declare defines each variable `my`, `our` or `state` declares in t, its myterm, at its sigil's type.

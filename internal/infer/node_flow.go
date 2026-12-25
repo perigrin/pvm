@@ -4,6 +4,7 @@
 package infer
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -18,13 +19,14 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		w.children(n, r)
 		return types.Unknown
 	case rBlock:
-		// A package statement in the block, and the strict pragma a use in it sets, are in force to its end.
-		pkg, strict, off := w.pkg, w.strict, w.warningsOff
+		// A package statement in the block, the strict pragma and the warnings a use in it sets, and the groups a match
+		// in it sets, are in force to its end.
+		pkg, strict, match, off := w.pkg, w.strict, w.match, w.warningsOff
 		w.st.EnterScope("block")
 		w.children(n, r)
 		w.st.ExitScope()
 		w.blocks[n.Span().Start] = n.Span().End
-		w.pkg, w.strict, w.warningsOff = pkg, strict, off
+		w.pkg, w.strict, w.match, w.warningsOff = pkg, strict, match, off
 	case rIf:
 		w.st.EnterScope("if")
 		cond, then, els := n.Child(r, 3), n.Child(r, 5), n.Child(r, 6)
@@ -113,6 +115,7 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 	var body []N
 	var list N
 	hasList := false
+	loopVar := ""
 	cstyle := n.Children(r) > 1 && n.Child(r, 1).Symbol() == "PERLY_PAREN_OPEN" && n.Children(r) == 11
 	for i := range n.Children(r) {
 		c := n.Child(r, i)
@@ -124,11 +127,17 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 			list, hasList = c, true
 		case "my_scalar", "my_var", "my_list_of_itervars":
 			w.declareLoopVars(c)
+			if sigil, name, ok := w.variable(c); ok && sigil == "$" {
+				loopVar = "$" + name
+			}
 		default:
 			// perl localises a foreach's variable even when the loop does not declare it, so what the loop
 			// gives it lives in the loop's scope and the variable outside is untouched.
 			if sigil, name, ok := w.variable(c); ok && !cstyle {
 				w.st.Define(Symbol{Name: sigil + name, Type: sigilTypes[sigil], Kind: SymVariable})
+				if sigil == "$" {
+					loopVar = "$" + name
+				}
 			}
 		}
 		if cstyle && i == 8 {
@@ -138,12 +147,13 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 		w.walk(c)
 	}
 	if hasList && !cstyle {
-		if elem := w.elemType(list); elem != types.Unknown {
-			for i := range n.Children(r) {
-				if sigil, name, ok := w.variable(n.Child(r, i)); ok && sigil == "$" {
-					w.st.UpdateType(sigil+name, oneElement(elem))
-				}
-			}
+		if sigil, _, ok := w.variable(list); ok && sigil == "$" && loopVar == "" {
+			// `foreach ($n)` runs once, with $_ another name of $n.
+			loopVar = "$_"
+			w.st.Define(Symbol{Name: loopVar, Type: types.Scalar, Kind: SymVariable})
+		}
+		if elem := w.elemType(list); elem != types.Unknown && loopVar != "" {
+			w.st.UpdateType(loopVar, oneElement(elem))
 		}
 	}
 	defer w.enterLoop()()
@@ -160,18 +170,14 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 		}
 		return false
 	})
-	if hasList && !cstyle {
-		alias := "$_"
-		for i := range n.Children(r) {
-			if sigil, name, ok := w.variable(n.Child(r, i)); ok {
-				alias = sigil + name
-			}
-		}
-		if w.writesAlias(n, alias) {
-			w.forgetElements(list)
-		}
+	if hasList && !cstyle && w.writesAlias(n, cmp.Or(loopVar, "$_")) {
+		w.dropFacts(list)
 	}
+	left, aliased := w.st.Lookup(loopVar)
 	w.st.ExitScope()
+	if aliased && loopVar != "" {
+		w.aliasWritten(list, left.Type)
+	}
 }
 
 // declareLoopVars defines each scalar a foreach declares with `my`.
@@ -213,7 +219,7 @@ func (w *nodeWalk[N]) modifier(n N, r int) {
 		return false
 	})
 	if kw == "KW_FOR" && w.writesAlias(x, "$_") {
-		w.forgetElements(cond)
+		w.dropFacts(cond)
 	}
 }
 

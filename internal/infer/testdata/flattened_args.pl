@@ -1,5 +1,5 @@
 # ABOUTME: Records how many values perl 5.42.0 passes for one argument written each way: `&cnt(FORM)`.
-# ABOUTME: Run as `perl flattened_args.pl > flattened_args.txt`; TestAmperCallCountsOneValue reads the result.
+# ABOUTME: Run as `perl flattened_args.pl > flattened_args.txt`; TestAmpersandNameArity reads the result.
 no strict;
 sub cnt { scalar @_ }
 our @a = (1, 2);

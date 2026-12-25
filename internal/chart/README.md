@@ -1367,6 +1367,13 @@ words).
   `evalbytes`, `goto`, `not`, `prototype` and `scalar`. RD accepts the word
   and does nothing with it.
 
+  `:elements(...)` says what the elements of the list a sub gives are:
+  `container`, those of its first argument; `list`, those of its list;
+  `block`, what its block gives for each; `keys`, keys. The package lists it in
+  `Elements`, and an argument that is none of these is an error. CORE.tpm writes
+  it on `values`, `splice`, `reverse`, `sort`, `grep`, `map` and `keys`. RD
+  accepts the word and does nothing with it.
+
   `:strong` marks a builtin that parses as itself whatever sub of its name
   there is, the ones `regen/keywords.pl` writes with a `+`. The package lists
   it in `Strong`, and `make chart-tables` puts it in the token table

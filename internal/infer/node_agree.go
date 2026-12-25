@@ -43,6 +43,9 @@ type walkState struct {
 	// useVars is the variables `use vars` declares, `$main::x`. Only checkGlobal and namesPackage read them: they are no
 	// lexicals, so the symbol table does not hold them.
 	useVars map[string]bool
+	// match is the pattern whose groups `$1` and on are, "" where it is not known. Readings that leave two agree: it is
+	// not known after them.
+	match string
 }
 
 // add adds d to the declarations of its sub.
@@ -84,6 +87,7 @@ func sameSubs(a, b []declared) bool {
 func (s walkState) same(t walkState) bool {
 	subs := sameMap(s.subs, t.subs) || maps.EqualFunc(s.subs, t.subs, sameSubs)
 	s.subs, t.subs = nil, nil
+	s.match, t.match = "", ""
 	return subs && reflect.DeepEqual(s, t)
 }
 
@@ -92,6 +96,9 @@ func (s walkState) same(t walkState) bool {
 func joinStates(states []walkState, end int) walkState {
 	out := states[0]
 	for _, s := range states[1:] {
+		if s.match != out.match {
+			out.match = ""
+		}
 		if !sameMap(out.useVars, s.useVars) {
 			out.useVars = maps.Clone(out.useVars)
 			maps.Copy(out.useVars, s.useVars)

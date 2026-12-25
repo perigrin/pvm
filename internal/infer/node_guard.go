@@ -241,9 +241,9 @@ func (w *nodeWalk[N]) guardedElement(n N, r int, t types.Type) types.Type {
 	return t
 }
 
-// forgetElements drops what is known of the elements a write to n may change: each of any array named in n, whole, by
+// dropFacts drops what is known of the elements a write to n may change: each of any array named in n, whole, by
 // an element or by a slice.
-func (w *nodeWalk[N]) forgetElements(n N) {
+func (w *nodeWalk[N]) dropFacts(n N) {
 	if len(w.elems) == 0 {
 		return
 	}
@@ -292,10 +292,10 @@ func (w *nodeWalk[N]) writesAlias(n N, name string) bool {
 	return writes
 }
 
-// forgetArgs is forgetElements for the arguments of a call.
-func (w *nodeWalk[N]) forgetArgs(args []N) {
+// dropArgFacts is dropFacts for the arguments of a call.
+func (w *nodeWalk[N]) dropArgFacts(args []N) {
 	for _, a := range args {
-		w.forgetElements(a)
+		w.dropFacts(a)
 	}
 }
 

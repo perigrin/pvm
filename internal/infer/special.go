@@ -4,8 +4,6 @@
 package infer
 
 import (
-	"strings"
-
 	"tamarou.com/pvm/internal/lower"
 	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
@@ -244,36 +242,6 @@ func (a *analysis) ownMatch(off int, stmt *lower.IfStmt) *lower.Match {
 		return nil
 	}
 	return g
-}
-
-// quotePattern is the pattern inside a match, substitution or qr quote
-// token: `(\d+)` from `/(\d+)/`, `m{(\d+)}x` and `s/(\d+)/x/g` alike. A
-// bracketing delimiter nests, and a backslash escapes the character after
-// it. "" when tok is not such a token.
-func quotePattern(tok string) string {
-	body := []rune(strings.TrimLeft(strings.TrimLeft(tok, "mqrs"), " \t\n"))
-	if len(body) == 0 {
-		return ""
-	}
-	open := body[0]
-	closer := map[rune]rune{'(': ')', '[': ']', '{': '}', '<': '>'}[open]
-	if closer == 0 {
-		closer = open
-	}
-	depth := 0
-	for i := 1; i < len(body); i++ {
-		switch r := body[i]; {
-		case r == '\\':
-			i++
-		case r == open && closer != open:
-			depth++
-		case r == closer && depth > 0:
-			depth--
-		case r == closer:
-			return string(body[1:i])
-		}
-	}
-	return ""
 }
 
 // logicalOps are the operators that return one of their operands rather than
