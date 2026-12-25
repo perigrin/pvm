@@ -1033,6 +1033,11 @@ known", and never both readings kept. Where the diagnostic sits:
 
 A string `eval` at run time brings nothing, as in perl, and gives no gap.
 
+A `use constant` declares each name it writes as a literal. One it computes
+(`$n => 1`, `@list`, `{ %h }`) is a gap at the `use`, as other names not read
+are; and past a call or an array among a hash's keys, no later key is read,
+since nothing says how many values it gives.
+
 A qualified name read from a package the loader has not closed is not the
 loader's to give a gap for: that read is settled in `resolve`. The subs perl
 5.42.0 defines before the file's first statement are recorded rather than

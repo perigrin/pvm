@@ -1,0 +1,70 @@
+// ABOUTME: Tests which names a use constant declares, and that one it computes is a gap at the use.
+// ABOUTME: Each literal row's names are those perl 5.42.0's constant.pm defines.
+
+package load
+
+import (
+	"slices"
+	"testing"
+)
+
+// TestComputedConstantNameIsAGap: a use constant declares each name that is a literal, and where one is computed it
+// leaves one gap at the use that says a name may be missing. On perl 5.42.0, `my $n; BEGIN { $n = "FOO" } use constant
+// $n => 1; print FOO (undef);` is "Too many arguments for main::FOO".
+func TestComputedConstantNameIsAGap(t *testing.T) {
+	for src, want := range map[string]struct {
+		names []string
+		gap   bool
+	}{
+		"use constant;":             {nil, false},
+		"use constant ();":          {nil, false},
+		"use constant 1.03;":        {nil, false},
+		"use constant {};":          {nil, false},
+		"use constant A => 1;":      {[]string{"A"}, false},
+		"use constant 'A', $x;":     {[]string{"A"}, false},
+		"use constant +A => f();":   {[]string{"A"}, false},
+		"use constant ('A', 1, 2);": {[]string{"A"}, false},
+		"use constant qw(A 1 2);":   {[]string{"A"}, false},
+		"use constant { A => 1, 'B' => $x, \"C\" => [1, 2] };":   {[]string{"A", "B", "C"}, false},
+		"use constant { qw(A 1 B 2) };":                          {[]string{"A", "B"}, false},
+		"no constant $n => 1;":                                   {nil, false},
+		"no constant A => 1;":                                    {nil, false},
+		"use constant $n => 1;":                                  {nil, true},
+		"use constant \"A$n\" => 1;":                             {nil, true},
+		"use constant 'A' . $n => 1;":                            {nil, true},
+		"use constant f() => 1;":                                 {nil, true},
+		"use constant @l;":                                       {nil, true},
+		"use constant (@l, 1);":                                  {nil, true},
+		"use constant $h;":                                       {nil, true},
+		"use constant { %h };":                                   {nil, true},
+		"use constant { A => 1, $n => 2, B => 3 };":              {[]string{"A", "B"}, true},
+		"use constant { \"A$n\" => 1, B => 'C' };":               {[]string{"B"}, true},
+		"use constant { %h, A => 'B' };":                         {[]string{"A"}, true},
+		"use constant { A => 1, map { $_ => 1 } 'B', 'C' };":     {[]string{"A"}, true},
+		"use constant A => 1; BEGIN { constant->import($n, 1) }": {[]string{"A"}, true},
+	} {
+		res := Load([]byte(src))
+		var names []string
+		for _, d := range res.Decls {
+			if d.Module == "constant" {
+				names = append(names, d.Name)
+			}
+		}
+		gaps := 0
+		for _, u := range res.Unread {
+			if u.Module == "constant" && u.Name == "" {
+				gaps++
+			}
+		}
+		if !slices.Equal(names, want.names) || gaps != map[bool]int{true: 1}[want.gap] {
+			t.Errorf("%s: declares %q with %d gaps (%+v), want %q and gap %v", src, names, gaps, res.Unread, want.names, want.gap)
+		}
+	}
+
+	// a loaded module's reaches the use that loads it, as the other gaps in what it defines do
+	dir := modules(t, map[string]string{"C.pm": "package C;\nmy $n; BEGIN { $n = 'FOO' }\nuse constant $n => 1;\n1;\n"})
+	res := LoadINC([]byte("use C;"), INC{Include: []string{dir}})
+	if !slices.ContainsFunc(res.Unread, func(u Unread) bool { return u.Module == "C" && u.Name == "" }) {
+		t.Errorf("use C, C.pm computing a constant's name: unread %+v, want a gap at C", res.Unread)
+	}
+}

@@ -426,8 +426,18 @@ func (s *session) use(sc *fileScope, u use) {
 		}
 		return
 	case u.module == "constant":
-		for _, name := range constantNames(u.list) {
+		if u.no {
+			return // constant.pm has no unimport
+		}
+		names, ok := constantNames(u.list)
+		for _, name := range names {
 			sc.decls = append(sc.decls, at(name, "()", true))
+		}
+		if !ok {
+			const why = "use constant computes a name, so a sub it declares is not read"
+			unread("", why)
+			// in a loaded module, a gap in what it defines, which reaches the use that loads it
+			sc.defGaps = append(sc.defGaps, why)
 		}
 		return
 	case u.module == "if":
@@ -758,24 +768,59 @@ func (s *session) bases(sc *fileScope, u use) {
 	}
 }
 
-// constantNames are the names a `use constant` list declares, RD's importConstants: its first element names one, or
-// a `{...}` names one per key.
-func constantNames(list []item) []string {
-	its := flatten(list)
+// constantNames are the names a `use constant` list declares: its first element names one, or a `{...}` names one per
+// key. ok is false where one is computed and so not among them.
+func constantNames(list []item) (names []string, ok bool) {
+	its := spread(list)
 	if len(its) == 0 {
-		return nil
+		return nil, true
 	}
-	var names []string
-	if first := its[0]; first.kind == hash {
-		for i, kv := range flatten(first.kids) {
-			if got, ok := constantName(kv); ok && i%2 == 0 {
-				names = append(names, got)
+	if its[0].kind != hash {
+		if name, ok := constantKey(its[0]); ok {
+			return []string{name}, true
+		}
+		return nil, false
+	}
+	ok = true
+	for kvs := spread(its[0].kids); len(kvs) > 0; {
+		if name, read := constantKey(kvs[0]); read {
+			names = append(names, name)
+		} else {
+			ok = false
+			switch t := kvs[0].toks; {
+			case kvs[0].kind != other || strings.HasPrefix(t[0].text, "$"):
+				// one value, the key, its own value after it
+			case strings.HasPrefix(t[0].text, "%"):
+				kvs = kvs[1:] // a hash is whole pairs, so a key follows it
+				continue
+			default:
+				return names, false // a call or an array gives any number of values, so which that follow are keys is not known
 			}
 		}
-	} else if got, ok := constantName(first); ok {
-		names = append(names, got)
+		kvs = kvs[min(2, len(kvs)):]
 	}
-	return names
+	return names, ok
+}
+
+// constantKey is constantName, but for a string that interpolates, which quoteItem reads as written: constant.pm takes
+// no name holding a `$` or an `@`.
+func constantKey(it item) (string, bool) {
+	name, ok := constantName(it)
+	return name, ok && !strings.ContainsAny(name, "$@")
+}
+
+// spread is flatten with each qw's words as items of their own.
+func spread(list []item) (out []item) {
+	for _, it := range flatten(list) {
+		if it.kind != qw {
+			out = append(out, it)
+			continue
+		}
+		for _, w := range it.names {
+			out = append(out, item{kind: str, str: w})
+		}
+	}
+	return out
 }
 
 // imported is one name importsFrom gives: its prototype, and whether it is known.
