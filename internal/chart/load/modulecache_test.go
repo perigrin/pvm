@@ -257,6 +257,19 @@ func TestModuleCacheVersionInCycle(t *testing.T) {
 	}
 }
 
+// TestModuleCacheVersionOfItsModule: one source that is two modules, each with its own $VERSION, is read again for the
+// second, whose version a module in a cycle with it asks for.
+func TestModuleCacheVersionOfItsModule(t *testing.T) {
+	src := "package SA;\n$SA::VERSION = '1.00';\npackage feature;\n$feature::VERSION = '1.13';\nuse X;\n1;\n"
+	dir, cache := modules(t, map[string]string{"SA.pm": src, "X.pm": "package X;\nuse feature 1.10 'say';\nsay 1;\n1;\n"}), NewModuleCache()
+	cache.LoadINC([]byte("use SA;\n"), known(dir))
+	if err := os.WriteFile(filepath.Join(dir, "feature.pm"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	file := []byte("use feature 'say';\n")
+	sameResult(t, "the second", cache.LoadINC(file, known(dir)), LoadINC(file, known(dir)))
+}
+
 // TestModuleCacheKeepsNoPathLeft: a reading one of whose statements read more of a path left behind than its subs is
 // not held, since only the last path is.
 func TestModuleCacheKeepsNoPathLeft(t *testing.T) {
