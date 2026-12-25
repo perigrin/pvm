@@ -92,9 +92,9 @@ func TestElementTypes(t *testing.T) {
 }
 
 // TestWrittenSlots: a slot CORE.tpm says a builtin writes may hold undef or nothing before the call, and holds what the
-// builtin put there after. perl 5.42.0 -w runs each row in silence but those reported, which die under strict refs, 0 and
-// ” being a handle's name. `my @a = (0); open($a[0], ...)` dies too, and is not reported: where in an array a value is
-// is not known.
+// builtin put there after. perl 5.42.0 -w runs each row in silence but those reported, which die under strict refs: 0 and
+// ” are a handle's name, and the others no handle. An array with one of those as an element, `my @a = (0);
+// open($a[0], ...)`, dies too and is not reported, since which element holds it is not known.
 func TestWrittenSlots(t *testing.T) {
 	const null, sock = "'<', '/dev/null'", "PF_INET, SOCK_STREAM, 0"
 	for _, c := range []struct {
@@ -120,6 +120,11 @@ func TestWrittenSlots(t *testing.T) {
 		{"my ($r, $w) = (undef, undef); pipe($r, $w); close $w; close $r;", false},
 		{"my $o = {n => 1}; pipe($o->{r}, $o->{w}); print { $o->{w} } 'x'; close $o->{w}; close $o->{r};", false},
 		{"open(F, '<', '/etc/passwd'); my $b = undef; read(F, $b, 3); print $b . 'x'; $b = undef; sysread(F, $b, 3); print $b . 'x';", false},
+		{"my $x = undef; open(($x), " + null + "); close $x;", false},
+		{"my %h = (n => 1); open(($h{fh}), " + null + "); close $h{fh};", false},
+		{"my %h = (fh => 'F'); delete $h{fh}; open($h{fh}, " + null + "); close $h{fh};", false},
+		{"my $o = {fh => 0}; delete $o->{fh}; open($o->{fh}, " + null + "); close $o->{fh};", false},
+		{"open(undef, " + null + ");", true}, // perl dies "Can't use an undefined value as a symbol reference"
 		{"my $o = {fh => 0}; open($o->{fh}, " + null + ");", true},
 		{"my $o = {fh => ''}; open($o->{fh}, " + null + ");", true},
 		{"my %h = (fh => []); open($h{fh}, " + null + ");", true}, // perl dies "Not a GLOB reference"

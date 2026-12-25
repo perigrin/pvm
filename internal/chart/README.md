@@ -1377,10 +1377,10 @@ words).
   accepts the word and does nothing with it.
 
   `:writes(...)` names the parameters a sub puts something in, a handle or
-  what it read. The package lists their slots in `Writes`, and a name that is no
+  what it read, or empties. The package lists their slots in `Writes`, and a name that is no
   parameter's is an error. CORE.tpm writes it on `open`, `opendir`, `sysopen`,
   `socket`, `socketpair`, `accept`, `pipe`, `select`, `read`, `sysread`, `recv`,
-  `ioctl` and `fcntl`. RD accepts the word and does nothing with it.
+  `ioctl`, `fcntl` and `delete`. RD accepts the word and does nothing with it.
 
   `:strong` marks a builtin that parses as itself whatever sub of its name
   there is, the ones `regen/keywords.pl` writes with a `+`. The package lists
