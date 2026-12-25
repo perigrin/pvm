@@ -486,6 +486,8 @@ func (w *nodeWalk[N]) slotReads(op, word, next N, settle bool) slotAnswer {
 			return slotUnknown
 		case w.namesPackage(text, sp.Start):
 			return slotHandle
+		case !settle && w.mayBePackage(text):
+			return slotUnknown
 		}
 		if _, isNew := w.declaredSub(w.text(op), sp.Start); isNew {
 			return slotCall
@@ -543,12 +545,44 @@ func (w *nodeWalk[N]) brought(name string, pos int) slotAnswer {
 // unknownCondition is the loader's reason for a `use if` that perl may run or not.
 const unknownCondition = "use if's condition is not known statically"
 
-// startPackages are the packages and handles perl 5.42.0 has before it reads a file.
+// startPackages are the packages and handles perl 5.42.0 has before it reads a file, each one in its symbol table.
 var startPackages = map[string]bool{
-	"CORE": true, "DB": true, "DynaLoader": true, "Exporter": true, "IO": true, "Internals": true, "PerlIO": true,
-	"Regexp": true, "Tie": true, "UNIVERSAL": true, "builtin": true, "constant": true, "main": true, "mro": true,
-	"re": true, "utf8": true, "version": true,
-	"ARGV": true, "STDERR": true, "STDIN": true, "STDOUT": true, "stderr": true, "stdin": true, "stdout": true,
+	"CORE": true, "CORE::GLOBAL": true, "DB": true, "DynaLoader": true, "Exporter": true, "IO": true,
+	"IO::File": true, "IO::Handle": true, "IO::Seekable": true, "Internals": true, "PerlIO": true,
+	"PerlIO::Layer": true, "Regexp": true, "Tie": true, "Tie::Hash": true, "Tie::Hash::NamedCapture": true,
+	"UNIVERSAL": true, "builtin": true, "constant": true, "main": true, "mro": true, "re": true, "utf8": true,
+	"version": true,
+	"ARGV":    true, "STDERR": true, "STDIN": true, "STDOUT": true,
+}
+
+// mainHandles are the handles perl 5.42.0 has at the start in main alone; it keeps STDERR's kind there from any package.
+var mainHandles = map[string]bool{"stderr": true, "stdin": true, "stdout": true}
+
+// pragmas are the modules that, on perl 5.42.0, bring no package but one of pragmas or pragmaPackages.
+var pragmas = map[string]bool{
+	"bytes": true, "constant": true, "feature": true, "integer": true, "lib": true, "strict": true, "subs": true,
+	"utf8": true, "vars": true, "warnings": true, "warnings::register": true,
+}
+
+// pragmaPackages are the packages a pragma's own code names.
+var pragmaPackages = map[string]bool{"Carp": true, "Config": true}
+
+// mayBePackage is whether a module a use loads may have the package name, though nothing read shows that it does: the
+// loader lists the subs a module defines, not each package it names. After a pragma alone the packages are known.
+func (w *nodeWalk[N]) mayBePackage(name string) bool {
+	l := w.opts.Loaded
+	if l == nil {
+		return true
+	}
+	loaded := slices.Clone(l.Loaded)
+	for _, d := range l.Defined {
+		if k := strings.LastIndex(d.Name, "::"); k >= 0 {
+			loaded = append(loaded, d.Name[:k])
+		}
+	}
+	name = strings.TrimSuffix(fromMain(name), "::")
+	return len(loaded) > 0 && (pragmas[name] || pragmaPackages[name] ||
+		slices.ContainsFunc(loaded, func(m string) bool { return !pragmas[m] }))
 }
 
 // namesPackage is whether perl has a package or a handle name at byte pos: it starts with it, the file names it before
@@ -556,7 +590,7 @@ var startPackages = map[string]bool{
 func (w *nodeWalk[N]) namesPackage(name string, pos int) bool {
 	name = strings.TrimSuffix(fromMain(name), "::")
 	under := func(s string) bool { return s == name || strings.HasPrefix(s, name+"::") }
-	if at, ok := w.packages[name]; ok && at < pos || startPackages[name] {
+	if at, ok := w.packages[name]; ok && at < pos || startPackages[name] || w.pkg == "main" && mainHandles[name] {
 		return true
 	}
 	for v := range w.useVars {

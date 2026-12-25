@@ -83,7 +83,9 @@ leaves:
      or a handle `Foo`: a statement, a variable or a sub in the package, one in
      a string that interpolates, or a module a `use` loads. A string that only
      holds `Foo::x`, and `$Bar::Foo::x`, name none, and then it is `new(Foo(1))`
-     (`TestNewReadsByPackage`). It is unknown after something unread too;
+     (`TestNewReadsByPackage`). perl starts with some packages, `IO::File` one
+     (`TestStartPackages`). It is unknown after something unread too, and where
+     a loaded module may have the package (`TestLoadedModuleMayHavePackage`);
    - the reading takes a word for a bare word where a sub of its name is
      declared before it, a constant or an import or `sub X();` too: perl calls
      it, `X->new` included. Where the parse keeps both readings perl has the
@@ -185,9 +187,11 @@ the rest report nothing or name the sub's package wrongly:
 - `use constant $n => 1` leaves no gap, since the loader records none for a
   name it cannot read, so `print bar (1)` after it keeps the handle alone where
   `$n` is `bar`;
-- `new Foo::Bar (1)` with a sub `new` gets a G8 after any module is loaded,
-  `use strict` too, where perl has one reading: the loader lists no gap in what
-  a loaded module defines, so it may define a sub `Foo::Bar`;
+- `new Foo (1)` with a sub `new` keeps both readings after a module other than a
+  pragma is loaded, unless something names `Foo`: the loader does not list each
+  package a module names. It gets a G8 where they differ, though perl has one
+  reading. `new Foo::Bar (1)` does so after a pragma too, since the loader lists
+  no gap in what a loaded module defines, which may be a sub `Foo::Bar`;
 - in `new Foo (1)` with a sub `new`, the package `Foo` is not found where only a
   here-document's body, the code of an `s///e`, or a module the file loads, in
   another package's code, names it; and `sort Foo::x 1, 2` is taken to name it;

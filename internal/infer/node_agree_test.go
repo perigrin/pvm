@@ -624,6 +624,57 @@ func TestNewReadsByPackage(t *testing.T) {
 	}
 }
 
+// TestStartPackages: perl 5.42.0 has these packages and handles before it reads a file, each found by walking %main:: in
+// a BEGIN block, so `new X` is X's object and the prototype of a sub new does not hold. It has none of the others.
+func TestStartPackages(t *testing.T) {
+	// CORE is one too, but the chart has the call alone for `new CORE`, so it is not among them here.
+	start := strings.Fields(`CORE::GLOBAL DB DynaLoader Exporter IO IO::File IO::Handle IO::Seekable Internals PerlIO
+		PerlIO::Layer Regexp Tie Tie::Hash Tie::Hash::NamedCapture UNIVERSAL builtin constant main mro re utf8 version
+		ARGV STDERR STDIN STDOUT`)
+	others := strings.Fields("Carp strict warnings Exporter::Heavy PerlIO::scalar ENV INC ARGVOUT")
+	check := func(pkg, name string, want bool) {
+		src := "package " + pkg + "; sub new ($$;$) {} my $fh = new " + name + ";"
+		res, _ := analyzeLoaded(t, src)
+		if object := len(res.Diagnostics) == 0; object != want {
+			t.Errorf("%q: an object %v, want %v: %v", src, object, want, res.Diagnostics)
+		}
+	}
+	for _, name := range start {
+		check("P", name, true)
+	}
+	for _, name := range others {
+		check("P", name, false)
+	}
+	for _, name := range []string{"stderr", "stdin", "stdout"} { // handles of main's alone
+		check("main", name, true)
+		check("P", name, false)
+	}
+}
+
+// TestLoadedModuleMayHavePackage: a module a use loads may name a package the loader does not list, so the arity of a sub
+// new is no certain error after one, unless it is a pragma, whose packages are known. perl 5.42.0 -c accepts each row
+// but those reported, and the one with Zip, which it refuses: that nothing in Foo or Bar names Zip is not known here.
+func TestLoadedModuleMayHavePackage(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{"Foo.pm": "package Foo; use Bar; 1;", "Bar.pm": "package Bar; our $z = 1; 1;"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const sub = "package P; sub new ($$;$) {} my $x = "
+	for src, reported := range map[string]bool{
+		"use Foo; " + sub + "new Bar (1);": false, "use Foo; " + sub + "new Bar;": false, "use Foo; " + sub + "new Zip (1);": false,
+		"use IO::Socket; " + sub + "new IO::Socket (1);": false, "use IO::Socket; " + sub + "new IO::Socket::INET (1);": false,
+		"use IO::Socket; " + sub + "new Socket (1);": false, "use strict; " + sub + "new Carp (1);": false,
+		sub + "new Zip (1);": true, "use strict; use warnings; use constant A => 1; " + sub + "new Zip (1);": true,
+	} {
+		res, _, _ := buildCST(t, src, infer.Options{Loaded: load.Load([]byte(src), dir)})
+		if got := len(res.Diagnostics) > 0; got != reported {
+			t.Errorf("%q: reported %v, want %v: %v", src, got, reported, res.Diagnostics)
+		}
+	}
+}
+
 // TestUseListLeavesNoState: what the list of a use does to a variable is as a BEGIN block's: the type after it is not
 // the list's alone. perl 5.42.0 -w runs each row without a warning.
 func TestUseListLeavesNoState(t *testing.T) {
