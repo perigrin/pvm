@@ -3577,6 +3577,131 @@ G5 / §5.2: `lower` is deleted, and the old `infer` with it, once nothing import
 
 The copy of this issue was lost with a machine on 2026-12-25. This is the text of 15 December 2026 (`docs/assessments/chart-consumer-api/chain/issues.json`); later changes to it are lost, except where it says so.
 
+<!-- zhi:issue 01a2a8eb-c808-7f29-b274-ee58d5da03f1 -->
+## Audit psc's notes over real code
+
+```yaml
+title: Audit psc's notes over real code
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+blocked_by:
+- 01a27252-ec46-76bb-8dd2-399184d82f82
+- 01a27252-ec5a-706d-a4a2-21b1fb6ac5ba
+- 01a2a8ea-e806-7e20-be8d-24d48ef21f49
+blocks:
+- 01a27252-ecde-73cd-8f79-4d6c80951801
+created: 2026-12-24T16:39:00Z
+updated: 2026-12-25T01:23:02.000202882Z
+```
+
+## Why
+
+perigrin, 2026-12-24: "File a ticket to do an audit of the notes when we are done". The notes are to follow perigrin's rule of the same day: "ambiguity is inherent in the process and we should guide people towards the right answers rather than rejecting them".
+
+## What
+
+(The orchestrator's proposal for the audit.) Once `psc check`, `analyze`, `parse` and the editor run on the chart, run `psc` over real code (the corpora, the CPAN sets, perl's library, and one project as its author would run it) and go through the notes:
+
+- **Every kind of note**, with its wording, a real example and its count, in one table.
+- **Does it say** what could not be told, why, and what would settle it?
+- **Does its advice work?** Follow it on the example: the module installed or `-I` passed, the type library written, the line rewritten. perl 5.42.0 must read a suggested rewrite as the note says it does.
+- **Is it worth showing?** Kinds that are mostly noise, that repeat one cause many times, or that nobody can act on: gather, reword or drop them.
+- **Is it in the right class?** A note that is certain should be an error; an error that rests on something unread should be a note.
+- **What is still silent?** A finding dropped with no note.
+
+The result is a report under `docs/assessments/` for perigrin to read, with a recommendation for each kind. The fixes are issues of their own.
+
+## Acceptance criteria
+
+- [ ] The report is there, with a row for every kind of note `psc` can give (`test -n "$(ls docs/assessments/*psc-notes*.md 2>/dev/null)"`)
+
+## Restored
+
+The copy of this issue was lost with a machine on 2026-12-25. This is its full text, from the session that filed it.
+
+<!-- zhi:issue 01a2a928-d1e1-7094-a1f2-7cb9481ea209 -->
+## Write the chart parser's architecture and a catalogue of Perl's quirks
+
+```yaml
+title: Write the chart parser's architecture and a catalogue of Perl's quirks
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+blocked_by:
+- 01a27252-eca6-7cdb-8c8c-015a74d7a787
+blocks:
+- 01a27252-ecde-73cd-8f79-4d6c80951801
+created: 2026-12-24T17:45:00Z
+updated: 2026-12-25T01:23:02.052321861Z
+```
+
+## Why
+
+perigrin, 2026-12-24, asked: "Do we have a detailed architecture document for the Chart Parser? Especially one that goes into the quirks required to parse Perl?" We do not. `internal/chart/README.md` is a reference by package; the designs under `docs/plans/` say why each decision was made, and later ones override earlier ones. perigrin agreed to this ticket.
+
+## What
+
+(The orchestrator's proposal.) Two linked documents, written after the cutover and before the release, describing the parser as it is then:
+
+1. **How the chart parser works.** From source text to diagnostics: lexing with more than one reading, recognition, precedence, the forest, the loader and the fix-up, what `infer` rules out, the CST. Why a chart and not recursive descent or tree-sitter. What happens when something cannot be read: accepted with a note. One worked example followed all the way through.
+2. **A catalogue of Perl's quirks.** One short entry each, which stands on its own and links to related ones: an example, what perl does (run on a named version), how the chart handles it, the symbol that does it, and the test that proves it. To cover at least: `/` and `?`, `{` as block or hash, `<` as less-than or readline, `%` and `&` and `*` as operator or sigil, `-bar` and `-e`, barewords and `=>`, `print bar (1)` and handles, `new Foo (1)`, prototypes and `&` blocks, words that depend on what was declared before them, `use` and `BEGIN` running before the next line is parsed, features and pragmas by scope, signatures against prototypes, heredocs, quote-like operators and interpolation, formats, `__END__` and POD, v-strings, source encodings and the BOM. Known limits are entries too.
+
+**The reader** is a Go developer who may know neither Perl nor parsing theory. perigrin, 2026-12-24: "Dont even assume Perl … remember this is a very large Go project". So:
+
+- The idea comes first, then the term, with diagrams where they help.
+- Each piece of Perl is explained where it first matters: sigils, context, `use` and `BEGIN`, prototypes, packages and globs. Where Go has a near equivalent, say what is the same and what is not.
+- A quirk's entry says what the example does in plain words before it says why it is hard to parse.
+- It names the Go packages, types and functions involved, and says where to start reading and how to run one example through the parser.
+- A short glossary covers the Perl and the parsing terms.
+ The README stays the reference; what both would say is said once, and linked. Each document declares the paths it covers if the repository has such a mechanism by then. No example is taken from memory: each is run.
+
+## Acceptance criteria
+
+- [ ] The architecture document is there (`test -n "$(git ls-files 'docs/*chart*architecture*.md')"`)
+- [ ] The catalogue is there (`test -n "$(git ls-files 'docs/*perl*quirks*.md')"`)
+- [ ] Every example in the catalogue is checked against the chart (`go test ./internal/chart/... -run TestQuirksCatalogue -v | grep -q -- "--- PASS: TestQuirksCatalogue"`)
+
+## Restored
+
+The copy of this issue was lost with a machine on 2026-12-25. This is its full text, from the session that filed it.
+
+<!-- zhi:issue 01a2aaeb-0cb5-720f-b5aa-c48ba073b50f -->
+## Take every fact about a builtin from CORE.tpm
+
+```yaml
+title: Take every fact about a builtin from CORE.tpm
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+blocks:
+- 01a27252-ecb7-7d24-b556-c7dfdf954cbb
+created: 2026-12-25T01:57:40.661491313Z
+updated: 2026-12-25T01:57:43.005240101Z
+```
+
+## Why
+
+perigrin, 2026-12-25, on six builtins that the new inference listed by hand: "It should have been put into core.tpm when we build core.tpm". The earlier rulings say the same: the tables come from `CORE.tpm`. Facts about builtins are still written by hand in code that stays after the RD parser is deleted:
+
+- `internal/lexer/keyword.go` and `lexer.go`: which builtins take no argument, one or a list, and which take a handle
+- `internal/chart/forest/resolve.go` (`fileOps`) and `facts.go` (the cases over `keys`, `push`, `print` and others)
+- `internal/chart/grammar/perly.go` (`xrefListOperators` and the list beside it)
+- `internal/chart/load/builtins.go`: the prototypes of `builtin::`, a copy perigrin allowed until RD goes
+
+`internal/infer/calls.go` has more, but it is part of the old inference and is deleted with it.
+
+## What
+
+List every hand-written table of builtins in the chart, the lexer and the new inference. For each, say whether `CORE.tpm` states the fact, could state it, or whether it belongs to the grammar (perigrin: keywords belong there). Read the first kind from `CORE.tpm`, add the second kind to it, and leave the third with one line saying why. `builtin::` gets a `.tpm` of its own. A test fails on any new list of builtins in Go, map or `case`, that is not on the short list of grammar tables.
+
+The list above comes from one search and is not complete.
+
+## Acceptance criteria
+
+- [ ] No hand-written builtin table is left outside the listed grammar tables, and the check fails when one is added (`go test ./internal/chart/... -run TestBuiltinTablesComeFromCore -v | grep -q -- "--- PASS: TestBuiltinTablesComeFromCore"`)
+- [ ] The lexer, chart and inference tests pass (`go test ./internal/lexer ./internal/chart/... ./internal/infer`)
+
 <!-- zhi:issue 01a27252-ecb7-7d24-b556-c7dfdf954cbb -->
 ## Re-time G7 after the loader's tags and branching, from chalk's root with -Ilib
 
@@ -3589,10 +3714,11 @@ blocked_by:
 - 01a27252-eb70-7b61-9d55-e220b1453152
 - 01a24d84-bed5-75d4-9287-0cfad16c6574
 - 01a27252-ec46-76bb-8dd2-399184d82f82
+- 01a2aaeb-0cb5-720f-b5aa-c48ba073b50f
 blocks:
 - 01a27252-ecca-7546-8a8c-568765606918
 created: 2026-12-14T02:12:46.903885273Z
-updated: 2026-12-25T01:23:01.8753384Z
+updated: 2026-12-25T01:57:42.999091999Z
 ```
 
 ## Prerequisites
@@ -3770,95 +3896,6 @@ The README is evergreen: it describes `internal/chart` as it is, in present tens
 ## Restored
 
 The copy of this issue was lost with a machine on 2026-12-25. This is the text of 15 December 2026 (`docs/assessments/chart-consumer-api/chain/issues.json`); later changes to it are lost, except where it says so. Blockers in finished milestones are left out: `01a24dbb-00a1-78ee`.
-
-<!-- zhi:issue 01a2a8eb-c808-7f29-b274-ee58d5da03f1 -->
-## Audit psc's notes over real code
-
-```yaml
-title: Audit psc's notes over real code
-state: pending
-urgency: normal
-milestone: chart-consumer-api-a
-blocked_by:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
-- 01a27252-ec5a-706d-a4a2-21b1fb6ac5ba
-- 01a2a8ea-e806-7e20-be8d-24d48ef21f49
-blocks:
-- 01a27252-ecde-73cd-8f79-4d6c80951801
-created: 2026-12-24T16:39:00Z
-updated: 2026-12-25T01:23:02.000202882Z
-```
-
-## Why
-
-perigrin, 2026-12-24: "File a ticket to do an audit of the notes when we are done". The notes are to follow perigrin's rule of the same day: "ambiguity is inherent in the process and we should guide people towards the right answers rather than rejecting them".
-
-## What
-
-(The orchestrator's proposal for the audit.) Once `psc check`, `analyze`, `parse` and the editor run on the chart, run `psc` over real code (the corpora, the CPAN sets, perl's library, and one project as its author would run it) and go through the notes:
-
-- **Every kind of note**, with its wording, a real example and its count, in one table.
-- **Does it say** what could not be told, why, and what would settle it?
-- **Does its advice work?** Follow it on the example: the module installed or `-I` passed, the type library written, the line rewritten. perl 5.42.0 must read a suggested rewrite as the note says it does.
-- **Is it worth showing?** Kinds that are mostly noise, that repeat one cause many times, or that nobody can act on: gather, reword or drop them.
-- **Is it in the right class?** A note that is certain should be an error; an error that rests on something unread should be a note.
-- **What is still silent?** A finding dropped with no note.
-
-The result is a report under `docs/assessments/` for perigrin to read, with a recommendation for each kind. The fixes are issues of their own.
-
-## Acceptance criteria
-
-- [ ] The report is there, with a row for every kind of note `psc` can give (`test -n "$(ls docs/assessments/*psc-notes*.md 2>/dev/null)"`)
-
-## Restored
-
-The copy of this issue was lost with a machine on 2026-12-25. This is its full text, from the session that filed it.
-
-<!-- zhi:issue 01a2a928-d1e1-7094-a1f2-7cb9481ea209 -->
-## Write the chart parser's architecture and a catalogue of Perl's quirks
-
-```yaml
-title: Write the chart parser's architecture and a catalogue of Perl's quirks
-state: pending
-urgency: normal
-milestone: chart-consumer-api-a
-blocked_by:
-- 01a27252-eca6-7cdb-8c8c-015a74d7a787
-blocks:
-- 01a27252-ecde-73cd-8f79-4d6c80951801
-created: 2026-12-24T17:45:00Z
-updated: 2026-12-25T01:23:02.052321861Z
-```
-
-## Why
-
-perigrin, 2026-12-24, asked: "Do we have a detailed architecture document for the Chart Parser? Especially one that goes into the quirks required to parse Perl?" We do not. `internal/chart/README.md` is a reference by package; the designs under `docs/plans/` say why each decision was made, and later ones override earlier ones. perigrin agreed to this ticket.
-
-## What
-
-(The orchestrator's proposal.) Two linked documents, written after the cutover and before the release, describing the parser as it is then:
-
-1. **How the chart parser works.** From source text to diagnostics: lexing with more than one reading, recognition, precedence, the forest, the loader and the fix-up, what `infer` rules out, the CST. Why a chart and not recursive descent or tree-sitter. What happens when something cannot be read: accepted with a note. One worked example followed all the way through.
-2. **A catalogue of Perl's quirks.** One short entry each, which stands on its own and links to related ones: an example, what perl does (run on a named version), how the chart handles it, the symbol that does it, and the test that proves it. To cover at least: `/` and `?`, `{` as block or hash, `<` as less-than or readline, `%` and `&` and `*` as operator or sigil, `-bar` and `-e`, barewords and `=>`, `print bar (1)` and handles, `new Foo (1)`, prototypes and `&` blocks, words that depend on what was declared before them, `use` and `BEGIN` running before the next line is parsed, features and pragmas by scope, signatures against prototypes, heredocs, quote-like operators and interpolation, formats, `__END__` and POD, v-strings, source encodings and the BOM. Known limits are entries too.
-
-**The reader** is a Go developer who may know neither Perl nor parsing theory. perigrin, 2026-12-24: "Dont even assume Perl … remember this is a very large Go project". So:
-
-- The idea comes first, then the term, with diagrams where they help.
-- Each piece of Perl is explained where it first matters: sigils, context, `use` and `BEGIN`, prototypes, packages and globs. Where Go has a near equivalent, say what is the same and what is not.
-- A quirk's entry says what the example does in plain words before it says why it is hard to parse.
-- It names the Go packages, types and functions involved, and says where to start reading and how to run one example through the parser.
-- A short glossary covers the Perl and the parsing terms.
- The README stays the reference; what both would say is said once, and linked. Each document declares the paths it covers if the repository has such a mechanism by then. No example is taken from memory: each is run.
-
-## Acceptance criteria
-
-- [ ] The architecture document is there (`test -n "$(git ls-files 'docs/*chart*architecture*.md')"`)
-- [ ] The catalogue is there (`test -n "$(git ls-files 'docs/*perl*quirks*.md')"`)
-- [ ] Every example in the catalogue is checked against the chart (`go test ./internal/chart/... -run TestQuirksCatalogue -v | grep -q -- "--- PASS: TestQuirksCatalogue"`)
-
-## Restored
-
-The copy of this issue was lost with a machine on 2026-12-25. This is its full text, from the session that filed it.
 
 <!-- zhi:issue 01a27252-ecde-73cd-8f79-4d6c80951801 -->
 ## Close chart-consumer-api-a: run every milestone criterion and the resolution, and leave it ready for postmortem
