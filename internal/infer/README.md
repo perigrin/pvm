@@ -430,6 +430,17 @@ names, is not known, so nothing is reported there, though perl may die. After a
 `delete` the slot is unknown, not empty: `delete $h{a}; close $h{a}` is not
 reported.
 
+Three kinds of true report the old walk gives are not given here, by the
+orchestrator's call of 2026-12-25, not a ruling of perigrin's:
+
+- a write to an element of an array or under a key a variable names, as above:
+  `my @h = (5); open($h[0], '<', $f)`;
+- an `undef` a list assignment gives, `($x) = (undef)`;
+- a string where a handle is read, `my $h = "nope"; seek $h, 0, 0`, since no
+  type says whether a handle of that name is open. A slot the builtin puts a
+  handle in is still reported, `opendir` and `pipe`, as perl dies there under
+  strict refs. `my $h = "3"; close $h` is a string too, though perl warns.
+
 `$1` and the like are the groups of the last match or substitution before them
 in the same block or one around it: a `Str`, and an `Int` where the group can
 match digits alone. They are a `Str` where the pattern is not a literal, or has
