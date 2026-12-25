@@ -711,9 +711,9 @@ force there.
   different, has that part done again.
   A cache holds at most 160 MiB, drops the readings least recently used past
   that, and holds none larger than a quarter of it. A reading's size
-  is an estimate. Not cached are the file loaded itself, a load that
-  perl's error ends, and a module with a `BEGIN` block that reads more of a
-  path the fix-up then left than the subs it declares.
+  is an estimate. Not cached are the file loaded itself and a module
+  with a `BEGIN` block that reads more of a path the fix-up then left than the
+  subs it declares.
 
   Measured with one cache in one process (perl 5.42.0's `@INC`), on every `.pm` of
   chalk's `lib/` and then of perl 5.42.0's core library:
@@ -1097,9 +1097,16 @@ argument is computed, no code reference is on `@INC` and no `%INC` write has a
 computed key. A `require` of a file not found is perl's compile error in the
 same state, `Can't locate FILE in @INC (@INC entries checked: ...)`, and a
 `./` or `../` file the working directory does not hold is `Can't locate
-./FILE` whatever `@INC` holds; a `do` of either is no error. The file is then refused (`Result.Error`), loading stops there,
-and that is the file's only diagnostic. Otherwise a module not located is a
-loader gap, recorded unread with its reason.
+./FILE` whatever `@INC` holds; a `do` of either is no error. `Result.Errors`
+holds one such error for each module or file a statement cannot locate (`use
+parent 'Nope', 'Gone'` has two), in file order, and `Result.Error` the first,
+the one perl stops at. The rest of the file is still read, and the
+module is also a loader gap, recorded unread with its reason, as every module
+not located is. An error after the first supposes that the missing module would
+not have changed `@INC`. A module that a loaded module cannot locate is a gap at
+the `use` that loads it, not an error. The ratchet counts a file with an error
+as it did when loading stopped there: its verdict is the parse under an empty
+scope (`loadCounted`).
 
 **Compile-time code.** perl runs code while it compiles a file, and parses the
 rest of the file against the state that code leaves: stashes, `%INC`, `@INC`,

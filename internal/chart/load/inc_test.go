@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"tamarou.com/pvm/internal/chart/recognize"
 )
 
 // exporter is M.pm exporting one sub named name.
@@ -125,19 +127,19 @@ func TestLoadRelativeIncludeAgainstCwd(t *testing.T) {
 }
 
 // TestLoadCantLocateWhenINCKnown: with the whole @INC known, a module neither found nor declared by a .tpm is perl's
-// Can't locate at the use, and loading stops there.
+// Can't locate at the use, and the rest of the file is read.
 func TestLoadCantLocateWhenINCKnown(t *testing.T) {
 	res := LoadINC([]byte("use List::Util qw(first);\nuse Nope::Nope;\nuse Scalar::Util qw(blessed);\n"), known(t.TempDir()))
 	if res.Error == nil || res.Error.Module != "Nope::Nope" || res.Error.Line != 2 {
 		t.Fatalf("error %+v, want Can't locate Nope::Nope at line 2", res.Error)
 	}
-	if len(res.Decls) != 0 || len(decls(res, "blessed")) != 0 {
-		t.Errorf("decls %+v; the file is refused", res.Decls)
+	if len(decls(res, "first")) != 1 || len(decls(res, "blessed")) != 1 {
+		t.Errorf("decls %+v, want first and blessed", res.Decls)
 	}
 }
 
 // TestLoadCantLocateMatchesPerlWording: the message is perl 5.42.0's, the module as a path and @INC as perl lists
-// it, at the line the use ends, and the file's only diagnostic. `perl -I/i -c f.pl`, f.pl's line 2 ending `use\n
+// it, at the line the use ends. `perl -I/i -c f.pl`, f.pl's line 2 ending `use\n
 // Foo::Bar\n  qw(a);` on line 4, says `Can't locate Foo/Bar.pm in @INC (you may need to install the Foo::Bar module)
 // (@INC entries checked: /i ...) at f.pl line 4.`
 func TestLoadCantLocateMatchesPerlWording(t *testing.T) {
@@ -146,10 +148,6 @@ func TestLoadCantLocateMatchesPerlWording(t *testing.T) {
 	want := "Can't locate Foo/Bar.pm in @INC (you may need to install the Foo::Bar module) (@INC entries checked: rel /i /p5 /d1 /d2 " + perlLib + ")"
 	if res.Error == nil || res.Error.Message != want || res.Error.Line != 5 {
 		t.Fatalf("error %+v, want %q at line 5", res.Error, want)
-	}
-	if len(res.Unread) != 0 || len(res.Skipped) != 0 || len(res.Refused) != 0 || len(res.Decls) != 0 {
-		t.Errorf("unread %+v, skipped %+v, refused %+v, decls %+v; Can't locate is the only diagnostic",
-			res.Unread, res.Skipped, res.Refused, res.Decls)
 	}
 }
 
@@ -525,5 +523,82 @@ func TestLoaderMissingRequiredFileCantLocate(t *testing.T) {
 		if res := LoadINC([]byte(src), known("/x")); res.Error != nil {
 			t.Errorf("%q: error %+v; want none", src, res.Error)
 		}
+	}
+}
+
+// TestMissingModuleKeepsTheTree: a module missing from a known @INC is perl's error at each statement that loads it,
+// and the rest of the file is read as after any import not followed: what comes later is declared, what the module would
+// declare is a gap at the statement, and the file has a tree. perl 5.42.0 dies at each of these with that message.
+func TestMissingModuleKeepsTheTree(t *testing.T) {
+	tab, err := recognize.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := modules(t, map[string]string{
+		"parent.pm":  "package parent;\nour $VERSION = '0.242';\n1;\n",
+		"feature.pm": "package feature;\nour $VERSION = '1.97';\n1;\n",
+	})
+	for _, src := range []string{
+		"use Nope;", "use Nope 'plan';", "no Nope;", "use parent 'Nope';", "BEGIN { require Nope }",
+		"BEGIN { require Nope; Nope->import('plan') }", "use feature 'class'; class K :isa(Nope) {}",
+	} {
+		full := src + "\nuse List::Util 'first';\nmy $x = first { $_ } 1, 2;\n"
+		res := LoadINC([]byte(full), known(dir))
+		if len(res.Errors) != 1 || res.Error != res.Errors[0] || res.Error.Module != "Nope" || res.Error.Line != 1 ||
+			!strings.HasPrefix(res.Error.Message, "Can't locate Nope.pm in @INC (you may need to install the Nope module) (@INC entries checked: ") {
+			t.Errorf("%s: errors %+v, want one Can't locate Nope.pm at line 1", src, res.Errors)
+		}
+		if len(decls(res, "first")) != 1 {
+			t.Errorf("%s: decls %+v, want first, imported after it", src, res.Decls)
+		}
+		if !slices.ContainsFunc(res.Unread, func(u Unread) bool { return u.Name == "" && strings.Contains(u.Reason, notFound) }) {
+			t.Errorf("%s: unread %+v, want a gap for what Nope would declare", src, res.Unread)
+		}
+		if f, ref := res.Parse(tab, []byte(full)); f == nil {
+			t.Errorf("%s: no tree: %+v", src, ref)
+		}
+	}
+}
+
+// TestTwoMissingModules: each statement that loads a missing module or file has its own error, in file order, and Error
+// is the first, the one perl gives.
+func TestTwoMissingModules(t *testing.T) {
+	res := LoadINC([]byte("use Nope;\nuse Gone::Too;\nBEGIN { require './gone.pl' }\n1;\n"), known(t.TempDir()))
+	var got []string
+	for _, e := range res.Errors {
+		got = append(got, fmt.Sprintf("%s:%d", e.Module, e.Line))
+	}
+	if want := []string{"Nope:1", "Gone::Too:2", "./gone.pl:3"}; !slices.Equal(got, want) || res.Error != res.Errors[0] {
+		t.Errorf("errors %v, want %v", got, want)
+	}
+}
+
+// TestOnePartVersion: a one-part v-string is a version after use, no and require, and a longer word that starts like
+// one is a module. perl 5.42.0 compiles each of the first rows and dies of the others with Can't locate.
+func TestOnePartVersion(t *testing.T) {
+	inc := known(t.TempDir())
+	for _, src := range []string{
+		"use v5;", "no v7;", "use v5.36;", "use v5 ;", "use v5\n;", "use v5_;", "{ use v5 }", "BEGIN { require v5 }",
+		"BEGIN { require v5 or die }",
+	} {
+		if res := LoadINC([]byte(src+"\n1;\n"), inc); len(res.Errors) != 0 || len(res.Unread) != 0 || len(res.Skipped) != 0 {
+			t.Errorf("%s: errors %+v, unread %+v, skipped %+v; want none", src, res.Errors, res.Unread, res.Skipped)
+		}
+	}
+	for src, module := range map[string]string{
+		"use v5x;": "v5x", "use v5::x;": "v5::x", "use v_5;": "v_5", "BEGIN { require v5x }": "v5x",
+	} {
+		if res := LoadINC([]byte(src+"\n1;\n"), inc); len(res.Errors) != 1 || res.Error.Module != module {
+			t.Errorf("%s: errors %+v, want %s's alone", src, res.Errors, module)
+		}
+	}
+}
+
+// TestUseParentTwoMissing: one use parent of two missing modules has an error for each; perl 5.42.0 dies at Nope.
+func TestUseParentTwoMissing(t *testing.T) {
+	dir := modules(t, map[string]string{"parent.pm": "package parent;\nour $VERSION = '0.242';\n1;\n"})
+	res := LoadINC([]byte("use parent 'Nope', 'Gone';\n1;\n"), known(dir))
+	if len(res.Errors) != 2 || res.Error.Module != "Nope" || res.Errors[1].Module != "Gone" {
+		t.Errorf("errors %+v, want Nope's and Gone's", res.Errors)
 	}
 }

@@ -223,6 +223,13 @@ func TestModuleCacheParsesOnce(t *testing.T) {
 	if changed := reads(); changed != 1 {
 		t.Errorf("a load after Pb.pm changes parses %d paths, want Pb's alone", changed)
 	}
+	// perl's error at a use before them ends no module's reading
+	cache = NewModuleCache()
+	missing := []byte("use Nope;\n" + c.src)
+	sameResult(t, "after an error", cache.LoadINC(missing, known(dir, perlLib)), LoadINC(missing, known(dir, perlLib)))
+	if after := reads(); after != 0 {
+		t.Errorf("a load after one with an error parses %d paths, want none", after)
+	}
 }
 
 // TestModuleCacheHoldsForestAsBuilt: the forest held is the one built, not resolved, so that a load under another scope

@@ -348,9 +348,6 @@ func (c *compiler) resume(limit, had int) {
 func (c *compiler) rerun(q asked) bool {
 	r := c.replay
 	r.asking(q.at)
-	if c.s.res.Error != nil {
-		return false
-	}
 	for _, x := range q.steps {
 		n := len(featureHints(c.sc.hints))
 		c.rerunStep(&x)
@@ -358,7 +355,7 @@ func (c *compiler) rerun(q asked) bool {
 		same := len(hs) == len(x.hints) && (len(hs) == 0 || reflect.DeepEqual(hs, x.hints))
 		x.hints = hs
 		r.steps = append(r.steps, x)
-		if !same || c.s.res.Error != nil {
+		if !same {
 			return false
 		}
 	}
@@ -474,10 +471,10 @@ func (f *Facts) copied() *Facts {
 	return &g
 }
 
-// store holds the reading c's load made, where it is not the one held. One of a load perl's error ended is not whole,
-// and one with a statement that read a path left behind cannot be run again, since only the last path is held.
+// store holds the reading c's load made, where it is not the one held. One with a statement that read a path
+// left behind cannot be run again, since only the last path is held.
 func (r *replay) store(c *compiler) {
-	if r == nil || c.s.res.Error != nil || r.same && r.made.settled == r.held.settled {
+	if r == nil || r.same && r.made.settled == r.held.settled {
 		return
 	}
 	if r.same {
