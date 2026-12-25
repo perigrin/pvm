@@ -39,7 +39,8 @@ one of the two (`TestNodeInferCoversEveryGrammarRule`).
 
 - `node.go`: the walk, the frames readings and branches run in, and the
   helpers that read a node's bytes, its variable and its list items.
-- `node_expr.go`: literals, variables, elements, operators, assignment,
+- `node_elem.go`: elements, slices, what fills an aggregate, a map block, captures.
+- `node_expr.go`: literals, variables, operators, assignment,
   declarations, builtins, and what a condition proves.
 - `node_readings.go`: ruling readings out, and the strict pragma's errors.
 - `node_agree.go`: whether the readings left agree, the warning where they do
@@ -364,9 +365,35 @@ compiles with extra arguments are those `CORE.tpm` marks `:extra_args`, and
 those whose prototype is one handle or one reference (`takesExtra`).
 An operand may be an empty list, so `not()`, whose `not` `CORE.tpm` also
 declares a prefix operator, and `do()` have one (`TestEmptyListIsAnOperand`).
-Two conditions still list builtins by name, and
+Six conditions still list builtins by name, and
 `TestNodeInferCoreTablesFromTpm` allows no other: `eval` and `sort`, whose
-block a `return` leaves; and `pop` and `shift`, which give one element.
+block a `return` leaves; `pop` and `shift`, which give one element; `push`,
+`unshift` and `splice`, which add some; `values` and `splice`, and `reverse`
+and `sort`, which give those of an argument; and `map` and `grep`, whose block
+fills the first slot and whose own value is not typed.
+
+## Elements and captures
+
+The symbol table holds the type of an aggregate's elements, a constant hash
+key's own where one is written, and those of the anonymous array or hash a
+scalar was given (`node_elem.go`, `TestElementTypes`). What fills an array gives
+it elements, not its count: `my @k = keys %h` holds strings. A subscript, a
+slice, a `foreach` and a parenthesized declaration read them. An assignment
+replaces them, and a write to an element, `push`, `unshift`, `splice` and a
+`foreach` whose body writes its variable add to them. An element of no known
+type is a `Scalar`, and so is one whose list has an item of no known type.
+
+An element's `undef` is not relied on, since what fills `{ name => undef }` is
+mostly a sub handed the reference (`TestElementsReported`). A write through
+another reference to the same aggregate, or in a sub it is passed to, is not
+seen: after `my $r = [1]; my $q = $r; $q->[0] = []`, `$r->[0]` is still an
+`Int`.
+
+`$1` and the like are the groups of the last match or substitution before them
+in the same block or one around it: a `Str`, and an `Int` where the group can
+match digits alone. They are a `Str` where the pattern is not a literal, or has
+a variable, a comment or a named group, which may change the count; and where
+the readings around them leave different matches.
 
 ## Calls, subs and packages
 

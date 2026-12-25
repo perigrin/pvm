@@ -67,8 +67,8 @@ func (w *nodeWalk[N]) callRule(kind nodeRule, n N, r int) (types.Type, bool) {
 // written. Its own variables keep the types it gives them. It reads a variable from around it as widenWritten says,
 // and what it does to one is not kept, except that one it writes is widened after it. It is what f's returns give.
 func (w *nodeWalk[N]) code(body N, f func()) subReturns {
-	saved, pkg, strict := w.returns, w.pkg, w.strict
-	w.returns = &subReturns{known: true}
+	saved, pkg, strict, match := w.returns, w.pkg, w.strict, w.match
+	w.returns, w.match = &subReturns{known: true}, ""
 	w.st.PushFrame()
 	w.st.EnterScope("sub")
 	scope := w.st.current
@@ -78,7 +78,7 @@ func (w *nodeWalk[N]) code(body N, f func()) subReturns {
 	w.st.UndoFrameIn(scope)
 	w.blocks[body.Span().Start] = body.Span().End
 	rs := *w.returns
-	w.returns, w.pkg, w.strict = saved, pkg, strict
+	w.returns, w.pkg, w.strict, w.match = saved, pkg, strict, match
 	// After the code a variable it writes holds what it held or what the code wrote, as it has run or not: perl
 	// 5.42.0 -w prints 6 for `my $p = undef; sub w { $p = 5 } w(); print $p + 1`.
 	// shortcut: flow-insensitive, as infer.go's decl is; reading the writes of the subs a call reaches would keep the

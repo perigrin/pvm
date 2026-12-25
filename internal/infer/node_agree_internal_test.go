@@ -68,6 +68,7 @@ func TestReadingsComparedOnEveryField(t *testing.T) {
 		"strict":  func(s *walkState) { s.strict.on[strictVars] = true },
 		"subs":    func(s *walkState) { s.add(declared{name: "main::g"}) },
 		"useVars": func(s *walkState) { s.useVars["$main::v"] = true },
+		"match":   func(s *walkState) { s.match = "/(a)/" },
 	}
 	typ = reflect.TypeFor[walkState]()
 	for i := range typ.NumField() {
@@ -79,8 +80,11 @@ func TestReadingsComparedOnEveryField(t *testing.T) {
 		}
 		if set, ok := states[field]; !ok {
 			t.Errorf("walkState.%s: set it here", field)
-		} else if set(&a); a.same(b) || b.same(a) {
-			t.Errorf("walkState.%s: two that differ in it are the same", field)
+		} else if set(&a); a.same(b) != (field == "match") || b.same(a) != (field == "match") {
+			t.Errorf("walkState.%s: two that differ in it are the same: %v", field, a.same(b))
+		}
+		if got := joinStates([]walkState{a, b}, 0).match; got != "" {
+			t.Errorf("walkState.%s: joined to the match %q, want it not known", field, got)
 		}
 	}
 }
