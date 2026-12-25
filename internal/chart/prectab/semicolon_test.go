@@ -38,8 +38,8 @@ func TestSlipperSemicolonReduceNeverForbidden(t *testing.T) {
 	}
 	t.Logf("semicolon reduces forbidden: %d of %d", forbidden, considered)
 	// Pinned exactly, as TestPrectabItemMapping pins its populations: a narrowed population is seen, not passed.
-	if considered != 350 {
-		t.Errorf("%d rules considered; want perly.y's 350", considered)
+	if considered != 351 {
+		t.Errorf("%d rules considered; want the grammar's 351", considered)
 	}
 }
 

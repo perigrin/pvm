@@ -64,7 +64,7 @@ skipped-begin	perlgit/class/field.t	3	line 6: a call to set_up_inc
 skipped-begin	perlgit/class/gh22169.t	3	line 6: a call to set_up_inc
 skipped-begin	perlgit/class/gh22169.t	25	line 27: a string eval; line 41: a call to ok
 skipped-begin	perlgit/class/gh23511.t	3	line 6: a call to set_up_inc
-skipped-begin	perlgit/class/inherit.t	0	the chart refuses the file, so no BEGIN block is read
+skipped-begin	perlgit/class/inherit.t	3	line 6: a call to set_up_inc
 skipped-begin	perlgit/class/method.t	3	line 6: a call to set_up_inc
 skipped-begin	perlgit/class/phasers.t	3	line 6: a call to set_up_inc
 skipped-begin	perlgit/class/threads.t	3	line 6: a call to set_up_inc; line 9: a call to skip_all_without_config; line 10: a call to skip_all_if_miniperl

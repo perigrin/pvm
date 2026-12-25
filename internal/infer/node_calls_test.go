@@ -240,6 +240,19 @@ func TestNodeInferPastMissingModule(t *testing.T) {
 	}
 }
 
+// TestNodeInferWordFromMissingModule: a file refused but for a word a missing module may have declared is analysed, with
+// a gap for the word.
+func TestNodeInferWordFromMissingModule(t *testing.T) {
+	src := "use Missing;\nhas name => (is => 'ro');\nsub f ($$) { return 1 }\nf(1);\n"
+	_, res, _ := indexed(t, load.INC{Default: []string{t.TempDir()}, Known: true}, src)
+	if !slices.ContainsFunc(res.Loaded.Unread, func(u load.Unread) bool { return u.Name == "has" && u.Module == "Missing" }) {
+		t.Errorf("unread %+v, want has from Missing", res.Loaded.Unread)
+	}
+	if len(res.Diagnostics) != 1 || res.Diagnostics[0].Code != infer.CodeCallArity {
+		t.Errorf("diagnostics %+v, want f(1)'s call_arity alone", res.Diagnostics)
+	}
+}
+
 // TestNodeProjectIndexCycle: modules that use each other are each analysed once, and indexing ends. Cyc::A's a calls
 // into Cyc::B while A is being analysed, and B's b calls back into A, which is not yet known.
 func TestNodeProjectIndexCycle(t *testing.T) {
