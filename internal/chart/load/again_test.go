@@ -186,11 +186,28 @@ func TestLoaderReadAgainLimit(t *testing.T) {
 			}
 		}
 	}
-	// a module that asked nothing of them is as it was read, though not run yet
-	dir := ring(t, 8, 7, die)
-	if err := os.WriteFile(dir+"/C.pm", []byte("package C;\nsub c ($) {1}\ndie if $ENV{NOPE};\n1;\n"), 0o644); err != nil {
-		t.Fatal(err)
+	// nor what one that was being compiled when another of them last asked for it, and died after, would define
+	circle := func(but int) (loads string) {
+		for i := range 7 {
+			if i != but {
+				loads += fmt.Sprintf("BEGIN { eval { require B%d } }\n", i)
+			}
+		}
+		return loads
 	}
+	files := map[string]string{
+		"X.pm": "package X;\n" + circle(-1) + "BEGIN { eval { require Y } }\nuse Not::There;\nsub main::h ($$) {1}\n1;\n",
+		"Y.pm": "package Y;\n" + circle(-1) + "use X;\n1;\n",
+		"C.pm": "package C;\nsub c ($) {1}\ndie if $ENV{NOPE};\n1;\n",
+	}
+	for i := range 7 {
+		files[fmt.Sprintf("B%d.pm", i)] = fmt.Sprintf("package B%d;\n%sBEGIN { eval { require Y } }\nBEGIN { eval { require X } }\ndie if $ENV{NOPE};\n1;\n", i, circle(i))
+	}
+	dir := modules(t, files)
+	if res := Load([]byte("BEGIN { eval { require X } } BEGIN { eval { require Y } } my $z = 'Fo'; my $o = h $z 1, 2;\n"), dir); len(definedAs(res, "main::h")) != 0 {
+		t.Error("main::h of X, which died, is defined by Y")
+	}
+	// a module that asked nothing of them is as it was read, though not run yet
 	if res := Load([]byte("BEGIN { eval { require C } } use B0; use B1; use C;\n"), dir); slices.ContainsFunc(res.Unread, func(u Unread) bool {
 		return strings.Contains(u.Reason, "C is not fully read")
 	}) {

@@ -817,7 +817,8 @@ One load reads modules again `maxAgain` times in all, as modules that each load
 all the others in evals would be read without end. After that a module that
 would be read again has a gap ("is not fully read"), and defines each sub that
 its last reading or a module it loads for certain does, its prototype unknown
-where two of them differ.
+where two of them differ. It counts as one that may die. A sub of a module that
+died while two others loaded each other may still be taken as defined there.
 perl runs a module's body on its first load only,
 and under `use M ()` as well, so its definitions are given once: `use M ()`
 gives them and no export, and a later `use M qw(b)` gives `b` alone, since

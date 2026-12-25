@@ -368,7 +368,10 @@ const maxAgain = 200
 // differ, so that no error rests on a sub its last reading lacks or has otherwise. What only a module loaded in an eval
 // that may die defines is left out, as below the limit: where perl dropped it, `h $z 1, 2` is a method call. A prototype
 // they agree on stays known, the one thing an error may still rest on: all of them have run where this one has, and an
-// unknown one refuses programs perl accepts (`f { 2; 3 }` where f is `(&)`).
+// unknown one refuses programs perl accepts (`f { 2; 3 }` where f is `(&)`). It may die, as one that was being compiled
+// at its last reading may have.
+// shortcut: that is said of e alone, where a module its last reading had from one it loads may have died too; upgrade if
+// a corpus file reaches maxAgain.
 func (s *session) cut(name string, e *entry) {
 	facts := &Facts{}
 	if e.facts != nil {
@@ -392,7 +395,7 @@ func (s *session) cut(name string, e *entry) {
 		}
 	}
 	facts.subGaps = []string{fmt.Sprintf("%s is not fully read: it and the modules it loads load each other in too many ways", name)}
-	e.facts = facts
+	e.facts, e.mayDie = facts, true
 }
 
 // module is the module's entry, read on first ask, and again where it has not run and is stale: its `.tpm` first, then its
