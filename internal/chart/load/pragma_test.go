@@ -172,6 +172,7 @@ func TestLoaderVersionNumberAsPerl(t *testing.T) {
 		"use strict 00.5;": "",
 		"use strict 0.5;":  "0.5", "use strict 1.14_01;": "1.14_01", "use strict 99;": "99",
 		"use strict 01;": "01", "use strict 00;": "00", "use strict 0_1;": "0_1", "use strict 007;": "007",
+		"use strict v0;": "v0", "use strict v1x;": "",
 	} {
 		if u := scan([]byte(src)).uses; len(u) != 1 || u[0].version != want {
 			t.Errorf("%q: uses %+v, want version %q", src, u, want)

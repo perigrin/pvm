@@ -128,23 +128,21 @@ func (s *session) loadFile(b *File) *Result {
 		return s.res
 	}
 	c := s.compile(b.tab, b.src, b.Pos, false, "", b)
-	if err := s.res.Error; err != nil {
+	for _, err := range s.res.Errors {
 		err.Line = 1 + strings.Count(string(b.src[:min(err.Pos, len(b.src))]), "\n")
-		s.res = &Result{Loaded: s.res.Loaded, Error: err}
-	} else {
-		c.sc.into(s.res)
-		for _, h := range c.sc.hints {
-			// a typed my after it may name any package, so one that perl refuses is accepted
-			if h.Pragma == stashPragma && slices.Contains(h.Args, lex.AnyStash) &&
-				!slices.ContainsFunc(s.res.Unread, func(u Unread) bool { return u.Name == "" && u.Pos == h.Pos }) {
-				s.res.Unread = append(s.res.Unread, Unread{Module: h.Module, Pos: h.Pos, Package: h.Package,
-					Reason: "not read in full, so a typed my after it may name any package"})
-			}
+	}
+	c.sc.into(s.res)
+	for _, h := range c.sc.hints {
+		// a typed my after it may name any package, so one that perl refuses is accepted
+		if h.Pragma == stashPragma && slices.Contains(h.Args, lex.AnyStash) &&
+			!slices.ContainsFunc(s.res.Unread, func(u Unread) bool { return u.Name == "" && u.Pos == h.Pos }) {
+			s.res.Unread = append(s.res.Unread, Unread{Module: h.Module, Pos: h.Pos, Package: h.Package,
+				Reason: "not read in full, so a typed my after it may name any package"})
 		}
-		slices.SortStableFunc(c.skipped, func(a, c skippedAt) int { return a.start - c.start })
-		for _, sk := range c.skipped {
-			s.res.Skipped = append(s.res.Skipped, sk.Skipped)
-		}
+	}
+	slices.SortStableFunc(c.skipped, func(a, c skippedAt) int { return a.start - c.start })
+	for _, sk := range c.skipped {
+		s.res.Skipped = append(s.res.Skipped, sk.Skipped)
 	}
 	s.res.File, s.res.decisions = c.b, c.decisions
 	b.fileOffsets(s.res)
@@ -218,8 +216,8 @@ func (b *File) fileOffsets(res *Result) {
 	for k := range res.Skipped {
 		at(&res.Skipped[k].Pos)
 	}
-	if res.Error != nil {
-		at(&res.Error.Pos)
+	for _, err := range res.Errors {
+		at(&err.Pos)
 	}
 	if res.Opened > 0 {
 		at(&res.Opened)
@@ -1263,7 +1261,7 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 			return nil, at("a " + head + " of a computed name"), -1
 		}
 		switch {
-		case head == "require" && (arg.Kind == lexer.Number || arg.Kind == lexer.Quote && isVString(r.text(from+1))):
+		case head == "require" && (arg.Kind == lexer.Number || arg.Kind == lexer.Quote && isVString(r.text(from+1)) || arg.Kind == lexer.Word && isVWord(r.text(from+1))):
 			// require VERSION is a version check, which writes nothing
 			return nil, "", -1
 		case head == "require" && arg.Kind == lexer.Word:
@@ -2052,7 +2050,7 @@ func (c *compiler) take(b *File) {
 // after one whose hint has the file lexed again. No statement is resolved twice (done), so a file is lexed again at most
 // once a statement.
 func (c *compiler) resolve(limit int) {
-	for c.s.res.Error == nil {
+	for {
 		if len(c.todo) == 0 || c.todo[0].end > limit {
 			c.done = max(c.done, limit)
 			return
@@ -2147,9 +2145,6 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 		case requireEffect:
 			n, u := len(sc.decls), len(sc.unread)
 			s.require(sc, e.path, e.method, blk.end, blk.pkg)
-			if s.res.Error != nil {
-				return
-			}
 			if module != "" {
 				// what a required file defines is the module's own, and what it leaves unread leaves the module dynamic
 				e := s.read[module]
@@ -2165,12 +2160,10 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 			// located as a use locates it: perl's Can't locate at the block, or the class declaration, where the
 			// whole of @INC is known
 			m := s.locate(use{module: e.class, end: blk.end, pkg: blk.pkg})
-			if !e.eval && m != nil && m.compiling != nil {
+			if !e.eval && m.compiling != nil {
 				s.ask(ask{module: e.class, loads: true})
 			}
 			switch {
-			case m == nil:
-				return
 			case m.compiling != nil || m.facts != nil && pragmas[e.class]: // a pragma's subs are recorded
 			case m.facts == nil:
 				// what it defines is not read: a gap in what a module requiring it defines, as a use's is, and in the
@@ -2259,10 +2252,12 @@ func (s *session) require(sc *fileScope, path, method string, pos int, pkg strin
 		return
 	case e.facts == nil && e.reason == notFound && dotPath(path) && method == "require" && s.nested == 0:
 		// perl searches no @INC for it, so a file not found is its compile error, as a module not located is
-		s.res.Error = &CompileError{Module: path, Pos: pos, Message: "Can't locate " + path}
+		s.fail(path, pos, "Can't locate "+path)
+		unread("", e.reason)
 		return
 	case e.facts == nil && e.reason == notFound && method == "require" && s.nested == 0 && s.partial == "" && s.whole:
-		s.res.Error = &CompileError{Module: path, Pos: pos, Message: fmt.Sprintf("Can't locate %s in @INC %s", path, s.checked())}
+		s.fail(path, pos, fmt.Sprintf("Can't locate %s in @INC %s", path, s.checked()))
+		unread("", e.reason)
 		return
 	case e.facts == nil:
 		unread("", e.reason)
