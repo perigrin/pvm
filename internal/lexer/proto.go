@@ -789,6 +789,8 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 		// {1} A *^R`, which perl refuses). Upgrade when a declaration's
 		// prototype and attributes are read whole.
 		switch {
+		case k == Prototype && len(l.toks) > 1 && l.toks[len(l.toks)-2].AttrName && !l.prevWordIs("prototype"):
+			return // another attribute's argument, `:Foo()`
 		case k == Prototype && strings.TrimSpace(text[1:len(text)-1]) == "":
 			declare(l.constKey)
 		// `:prototype(` across lines is no Prototype token but its parens.

@@ -345,3 +345,36 @@ func TestShiftInQuotedCode(t *testing.T) {
 		{"my $x = <<E; 1;\n@{[ 1<<6 ]}\nE\n", true},
 	}, nil)
 }
+
+// TestAttributeArgumentIsNoEmptyPrototype: `:Foo()` makes no constant of its sub, so an operand follows a call of it,
+// and `:prototype()` does wherever it stands in the list.
+func TestAttributeArgumentIsNoEmptyPrototype(t *testing.T) {
+	agree(t, handlers, []perlRow{
+		{`sub t :Foo() { 1 } my @l = (t /a/, 1);`, true},
+		{`sub t :Foo() { 1 } my @l = (t /a b'/, 1);`, true},
+		{`sub t :Foo() { 1 } my @l = (t <STDIN>, 1);`, true},
+		{`sub t :Bar() :Foo(1) { 1 } my @l = (t /a/, 1);`, true},
+		{`sub t :Foo( ) { 1 } my @l = (t /a/, 1);`, true},
+		{`sub t :Foo() { 1 } my $x = t / 2; 1;`, false},
+		{`sub t :Foo(1) :prototype() { 1 } my $x = t / 2; my $y = 1 / 2;`, true},
+		{`sub t :Foo() :prototype() { 1 } my $x = t / 2; my $y = 1 / 2;`, true},
+		{`sub t :Foo() :prototype($) { 1 } my @l = (t /a/, 1);`, true},
+		{`sub t :prototype() :Foo() { 1 } my $x = t / 2; my $y = 1 / 2;`, true},
+		{`sub t :prototype() :Foo(1) { 1 } my $x = t / 2; my $y = 1 / 2;`, true},
+		{`sub t :prototype($) :Foo() { 1 } my @l = (t /a/, 1);`, true},
+		{`sub t() :Foo(1) { 1 } my $x = t / 2; my $y = 1 / 2;`, true},
+		{`sub t($) :Foo() { 1 } my @l = (t /a/, 1);`, true},
+		{"sub t :Foo(1) :prototype(\n) { 1 } my $x = t / 2; my $y = 1 / 2;", true},
+		{`sub t :lvalue :Foo() { my $x } my @l = (t /a/, 1);`, true},
+		{`my sub t :Foo() { 1 } my @l = (t /a/, 1);`, true},
+		{`my sub t :Foo(1) :prototype() { 1 } my $x = t / 2; my $y = 1 / 2;`, true},
+		{`sub t :Foo() { 1 } my @l = (t { a => 1 }, 1);`, true},
+		{`sub t :Foo(); my @l = (t /a/, 1);`, true},
+		{`sub t :prototype() { 1 } sub u :Foo() { 1 } my $x = t / 2; my @l = (u /a/, 1);`, true},
+		{`sub t :Foo() Bar(1) { 1 } my @l = (t /a/, 1);`, true},
+		{`sub t :Foo() prototype() { 1 } my $x = t / 2; my $y = 1 / 2;`, true},
+		{`sub t($) :prototype() { 1 } my $x = t / 2; my $y = 1 / 2;`, true},
+	}, map[string]string{
+		`sub t($) :prototype() { 1 } my $x = t / 2; my $y = 1 / 2;`: "noteConstSub reads the first prototype",
+	})
+}
