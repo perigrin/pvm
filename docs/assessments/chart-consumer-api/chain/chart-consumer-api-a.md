@@ -3546,13 +3546,25 @@ Measure both at the merges since the baseline was taken, name the merges that ra
 
 ```yaml
 title: Read attribute arguments as text, and numbers before a concatenation
-state: pending
+state: in-progress
 urgency: normal
 milestone: chart-consumer-api-a
 blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-25T17:42:03.32469448Z
-updated: 2026-12-25T17:42:06.3344094Z
+updated: 2026-12-25T17:42:24.987012932Z
+sessions:
+- start_sha: 21567a261b11a5879c7cb33f377886749d909d10
+  end_sha: ""
+  commits: 0
+  started_at: 2026-12-25T17:42:24.987012932Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-172
+  timestamp: 2026-12-25T17:42:24.987012932Z
+labels:
+- model:opus
+assigned: agent:83bb085ccd05-172
 ```
 
 ## Why
