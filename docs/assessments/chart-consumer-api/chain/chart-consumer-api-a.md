@@ -2907,26 +2907,27 @@ The copy of this issue was lost with a machine on 2026-12-25. This is its full t
 
 ```yaml
 title: Report a missing module as an error and still read the rest of the file
-state: in-progress
+state: done
 urgency: normal
 milestone: chart-consumer-api-a
 blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 - 01a2a8f4-8643-7cce-8758-de1240a0b8d1
 created: 2026-12-24T18:16:00Z
-updated: 2026-12-25T17:40:05.044581597Z
+updated: 2026-12-25T17:48:40.163125891Z
 sessions:
 - start_sha: fb92a03c73eede02134b47487658666e57af9b7a
-  end_sha: ""
+  end_sha: fb92a03c73eede02134b47487658666e57af9b7a
   commits: 0
   started_at: 2026-12-25T17:40:05.044581597Z
+  ended_at: 2026-12-25T17:48:34.675138613Z
 transitions:
 - state: in-progress
   actor: agent:83bb085ccd05-171
   timestamp: 2026-12-25T17:40:05.044581597Z
-labels:
-- model:opus
-assigned: agent:83bb085ccd05-171
+- state: done
+  actor: agent:83bb085ccd05-171
+  timestamp: 2026-12-25T17:48:34.675138613Z
 ```
 
 ## Why
