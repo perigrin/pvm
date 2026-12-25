@@ -99,6 +99,13 @@ use subs 'sort'; sub sort () {5} $_ = sort ~- $y;	PERLY_MINUS	($_ = sort((-$y)))
 use subs 'split'; sub split () {5} $_ = split ~- $y;	PERLY_MINUS	($_ = split((-$y), $_, 0));
 use subs 'study'; sub study () {5} $_ = study ~- $y;	PERLY_MINUS	($_ = study((-$y)));
 use subs 'undef'; sub undef () {5} $_ = undef ~- $y;	PERLY_MINUS	refused: Can't modify negation (-) in undef operator at -e line 1, near "$y;"
+use feature 'say'; use subs 'say'; sub say () {5} $_ = say ~- $y;	PERLY_MINUS	($_ = say((-$y)));
+sub hex ($) {5} use constant hex => 5; $_ = hex ~- $y;	ADDOP|PERLY_MINUS	($_ = (5 - $y));
+use constant lock => 5; $_ = lock ~+ $y;	ADDOP	($_ = (5 + $y));
+use subs 'hex'; sub hex () {5} $_ = hex ~& $y;	PERLY_AMPERSAND	sub hex () { 5; } ($_ = (5 & $y));
+sub f {} BEGIN { f(*CORE::GLOBAL::hex, sub () {1}) } $_ = hex ~- $y;	PERLY_MINUS	sub f { } sub BEGIN { f(*CORE::GLOBAL::hex, sub () { 1 } ); } ($_ = hex((-$y)));
+&CORE::GLOBAL::hex = sub () {1}; $_ = hex ~- $y;	PERLY_MINUS	(&CORE::GLOBAL::hex = sub () { 1 } ); ($_ = hex((-$y)));
+BEGIN { *CORE::GLOBAL::hex = sub () {1} } $_ = hex ~- $y; BEGIN { *CORE::GLOBAL::hex = sub () {2} }	ADDOP|PERLY_MINUS	sub BEGIN { (*CORE::GLOBAL::hex = sub () { 1 } ); } ($_ = (1 - $y)); sub BEGIN { (*CORE::GLOBAL::hex = sub () { 2 } ); }
 BEGIN { *CORE::GLOBAL::hex = sub ( ) {1} } $_ = hex ~- $y;	ADDOP|PERLY_MINUS	sub BEGIN { (*CORE::GLOBAL::hex = sub ( ) { 1; } ); } ($_ = (&CORE::GLOBAL::hex() - $y));
 use subs 'hex'; sub hex ( ) {5} $_ = hex ~- $y;	ADDOP	sub hex ( ) { 5; } ($_ = (&main::hex() - $y));
 sub hex () {5} $_ = hex ~- $y;	PERLY_MINUS	($_ = CORE::hex((-$y))); sub hex () { 5 }

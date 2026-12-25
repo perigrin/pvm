@@ -139,7 +139,7 @@ type scopeGrammar struct {
 	noamp, func0sub, uniopsub, lstopsub, methcall0, methcall, bareword int
 	lstop, fn, prototype, privateref, attrlist                         int
 	subStmt, sigStmt, pkgStmt, pkgBlock, classStmt, classBlock         int
-	comma, star, uniop, loopex, require                                int
+	comma, uniop, loopex, require                                      int
 	// decided is the readings above, term the terminals that begin a term, keyword the readings a feature keyword's
 	// own classes give it (grammar.FeatureReading), and sig and plainSub a sub's with signatures on and off, by symbol id
 	decided, term, keyword, sig, plainSub []bool
@@ -157,11 +157,11 @@ func buildScopeGrammar(tab *grammar.Tables) *scopeGrammar {
 		sigStmt: id("bare_statement_sub_signature"), pkgStmt: id("bare_statement_package_declaration"),
 		pkgBlock: id("bare_statement_package_definition"), classStmt: id("bare_statement_class_declaration"),
 		classBlock: id("bare_statement_class_definition"),
-		comma:      id("PERLY_COMMA"), star: id("PERLY_STAR"), uniop: id("UNIOP"), loopex: id("LOOPEX"), require: id("KW_REQUIRE")}
+		comma:      id("PERLY_COMMA"), uniop: id("UNIOP"), loopex: id("LOOPEX"), require: id("KW_REQUIRE")}
 	t, subs := id("term"), []int{id("KW_SUB_named"), id("KW_SUB_anon"), id("KW_SUB_named_sig"), id("KW_SUB_anon_sig")}
 	g.ok = !slices.Contains(append([]int{g.noamp, g.func0sub, g.uniopsub, g.lstopsub, g.methcall0, g.methcall, g.bareword,
 		g.lstop, g.fn, g.prototype, g.privateref, g.attrlist, g.subStmt, g.sigStmt, g.pkgStmt, g.pkgBlock, g.classStmt, g.classBlock,
-		g.comma, g.star, g.uniop, g.loopex, g.require, t}, subs...), -1)
+		g.comma, g.uniop, g.loopex, g.require, t}, subs...), -1)
 	if g.ok {
 		n := len(tab.Symbols)
 		g.decided, g.term, g.keyword, g.sig, g.plainSub = make([]bool, n), make([]bool, n), make([]bool, n), make([]bool, n), make([]bool, n)
@@ -173,7 +173,7 @@ func buildScopeGrammar(tab *grammar.Tables) *scopeGrammar {
 		}
 		g.infix = make([]bool, n)
 		for _, rule := range tab.Rules {
-			if len(rule.RHS) > 2 && rule.RHS[0] == t && tab.Symbols[rule.RHS[1]].Terminal && !g.term[rule.RHS[1]] {
+			if len(rule.RHS) > 2 && rule.RHS[0] == t && !g.term[rule.RHS[1]] {
 				g.infix[rule.RHS[1]] = true
 			}
 		}
@@ -794,13 +794,6 @@ func (r *resolver) fileSlot(k int) bool {
 	return slices.Contains(set, r.g.lstop) || slices.Contains(set, r.g.fn)
 }
 
-// neverOverridden are the named operators no sub takes the place of: those regen/keywords.pl marks +, which
-// yyl_keylookup never looks up as a sub. It asks for an imported one of any other's name (yyl_secondclass_keyword).
-var neverOverridden = map[string]bool{"defined": true, "delete": true, "eval": true, "exists": true, "glob": true,
-	"goto": true, "grep": true, "last": true, "map": true, "next": true, "pos": true, "print": true, "printf": true, "prototype": true,
-	"redo": true, "require": true, "return": true, "say": true, "scalar": true, "sort": true, "split": true,
-	"study": true, "undef": true}
-
 // termAfter reads the token after token k by the PL_expect k leaves, where the token table, which reads no operator's
 // arguments, gives it an infix reading beside a term's. After a named operator (toke.c's UNI, UNIDOR, LOP, OLDLOP and
 // LOOPX, and require) it is XTERM or a kin of it, so `ref - 1` and `return *x` read a term. After a comma it is XTERM
@@ -823,7 +816,7 @@ func (r *resolver) termAfter(k int, set []int) {
 			return
 		}
 	}
-	if !named || r.named[k] {
+	if !named {
 		return
 	}
 	switch niladic, sure := r.override(k); {
@@ -836,12 +829,12 @@ func (r *resolver) termAfter(k int, set []int) {
 
 // override is whether a sub that takes the place of the named operator at token k has an empty prototype, so that an
 // operator follows it, and whether resolve is sure of that sub: perl takes one imported into the package, or one in
-// CORE::GLOBAL, and for lock any sub of the name.
+// CORE::GLOBAL, and for lock any sub of the name, and none for a word that parses as itself (TokenTable.Strong).
 // shortcut: an import of prototype () is not sure, since the Scope does not say whether perl marks it imported
 // (GvIMPORTED_CV), nor is a CORE::GLOBAL sub, so both readings stand after either; upgrade when the loader records it.
 func (r *resolver) override(k int) (niladic, sure bool) {
 	w := r.text(k)
-	if neverOverridden[w] || strings.HasPrefix(w, "CORE::") {
+	if r.tab.Tokens.Strong(w) {
 		return false, false
 	}
 	im, imported := r.imported(w, k)
@@ -849,7 +842,7 @@ func (r *resolver) override(k int) (niladic, sure bool) {
 		return emptyProto(d.proto), true
 	}
 	if imported {
-		return im.PrototypeKnown && emptyProto(im.Prototype), w == "lock"
+		return emptyProto(im.Prototype), w == "lock"
 	}
 	at, ok := r.globals()[w]
 	return ok && at < k, false
@@ -866,7 +859,7 @@ func (r *resolver) globals() map[string]int {
 	if r.global == nil {
 		r.global = map[string]int{}
 		for k := range r.n {
-			if w, ok := strings.CutPrefix(r.text(k), "CORE::GLOBAL::"); ok && r.is(k-1, "*") && r.is(k+1, "=") && r.is(k+2, "sub") && k+3 < r.n && emptyProto(r.text(k+3)) {
+			if w, ok := strings.CutPrefix(r.text(k), "CORE::GLOBAL::"); ok && r.is(k-1, "*") && r.is(k+1, "=") && k+3 < r.n && emptyProto(r.text(k+3)) {
 				if _, seen := r.global[w]; !seen {
 					r.global[w] = k
 				}
@@ -888,7 +881,7 @@ func (r *resolver) expect(p int, keep func(x int) bool) {
 		return
 	}
 	set := r.tab.TerminalSets[r.s.Tokens[p].TerminalSet]
-	if !slices.ContainsFunc(set, func(x int) bool { return r.g.term[x] }) || !slices.ContainsFunc(set, keep) {
+	if !slices.ContainsFunc(set, func(x int) bool { return r.g.term[x] }) || !slices.ContainsFunc(set, keep) { // a term-only token stays: internal/lexer reads `hex & 3` as a call whatever hex is
 		return
 	}
 	if r.is(p, "x") {
@@ -904,7 +897,7 @@ func (r *resolver) expect(p int, keep func(x int) bool) {
 			r.dead[[2]int{p, x}] = true
 		}
 	}
-	r.named[p+1] = r.is(p, "*") && !r.dead[[2]int{p, r.g.star}] // yyl_star's glob sigil: scan_ident takes the word after it as the glob's name
+	r.named[p+1] = r.is(p, "*") // yyl_star's glob sigil: scan_ident takes the word after it as the glob's name
 }
 
 // pluginGrammar is the PLUGIN_* terminals by symbol id and by name, and by terminal set id whether a set holds one.

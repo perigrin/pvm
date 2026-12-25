@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+
+	"tamarou.com/pvm/internal/lexer"
 )
 
 // DerivationFile is the committed derivation's name in the tables' directory (M1a amendment §2.2, row 2). The .json
@@ -310,5 +312,13 @@ func DeriveFromCORE(levels []CORELevel, builtins []COREBuiltin) (*Derivation, er
 	if err != nil {
 		return nil, err
 	}
-	return perlyDerivation(slices.Concat(others, classes), prec)
+	classes = slices.Concat(others, classes)
+	for _, b := range builtins {
+		for i, c := range classes {
+			if k := c.Key; b.Strong && k.Kind != nil && *k.Kind == lexer.Word && k.Text != nil && *k.Text == b.Name {
+				classes[i].Key.Strong = true // goto's class too, which is perly.go's own
+			}
+		}
+	}
+	return perlyDerivation(classes, prec)
 }

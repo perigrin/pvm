@@ -1085,6 +1085,15 @@ words).
     `Uncounted`. CORE.tpm writes `Maybe[Scalar]`, which is `Scalar`, for the
     slot of `defined`, `exists` and `delete`, the builtins perl 5.42.0 -c
     refuses an aggregate in.
+
+  `:strong` marks a builtin that parses as itself whatever sub of its name
+  there is, the ones `regen/keywords.pl` writes with a `+`. The package lists
+  it in `Strong`, and `make chart-tables` puts it in the token table
+  (`TokenTable.Strong`), where resolve reads it. RD accepts the word and does
+  nothing with it. `last`, `next`, `redo` and `require` have no line in
+  CORE.tpm, being the grammar's, so `perly.go` marks their classes itself.
+  `grammar/testdata/strong.txt` holds perl's answer for every named operator
+  (`TestStrongWordsArePerls`).
 - `derive.go`: between a sub's prototype and its types, the table of
   `docs/rfcs/0001-type-libraries.md` read both ways.
 - `levels.go`: the precedence order from `:equiv`, `:tighter` and `:looser`,
@@ -1205,9 +1214,9 @@ list may end in a comma: perl 5.42.0 compiles `substr $x, 0, 1, = 1`.
 (`TestTermAfterNamedOperator`).
 
 A sub may take a named operator's place, and one of prototype `()` leaves an
-operator expected (`resolver.override`). As perl does, resolve asks for one
-only where `regen/keywords.pl` marks the word `-`, never after `CORE::`, and
-takes the file's own sub once it is imported (`use subs 'hex'; sub hex ()
+operator expected (`resolver.override`). As perl does, resolve asks for none
+where the word is strong (`tpm/`, above) or follows `CORE::`, and takes the
+file's own sub once it is imported (`use subs 'hex'; sub hex ()
 {5}`), and for `lock` any sub of the name. **Known limits.**
 
 - An import of prototype `()` with no sub of the file's own keeps both
