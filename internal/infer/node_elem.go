@@ -323,7 +323,7 @@ func (w *nodeWalk[N]) builtinElems(n N) (types.Type, bool) {
 			args = args[1:]
 		}
 		return w.join(args), true
-	case "block":
+	case "result":
 		// `map EXPR, LIST` is not typed, and neither is a block that may give other than one value.
 		if hasBlock {
 			if e, ok := w.lastExpr(block); ok {

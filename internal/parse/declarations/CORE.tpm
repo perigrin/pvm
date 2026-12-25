@@ -63,7 +63,7 @@
 #
 # :elements(...) says what the elements of the list a builtin gives are:
 # `container`, those of its first argument, an array or a hash; `list`, those
-# of its list, after a block or an expression; `block`, what its block gives
+# of its list, after a block or an expression; `result`, what its block gives
 # for each; and `keys`, a hash's keys or an array's indexes. On 5.42.0, with
 # @n = (3, 1) and %h = (k => 7), values(%h) is (7), splice(@n, 0, 1, "x") is
 # (3), reverse(@n) and sort(@n) are (1, 3), grep({ $_ > 1 } @n) is (3),
@@ -965,8 +965,8 @@ sub system (Str $program = $args[0]: List[Str] @args) Int;
 # count, `my $n = grep { 1 } 1, 2, 3` is 3.
 multi sub grep :strong :elements(list) (Code &block, List @list = die) List;
 multi sub grep :strong :elements(list) (Scalar $expr, List @list) List;
-multi sub map :strong :elements(block) (Code &block, List @list = die) List;
-multi sub map :strong :elements(block) (Scalar $expr, List @list) List;
+multi sub map :strong :elements(result) (Code &block, List @list = die) List;
+multi sub map :strong :elements(result) (Scalar $expr, List @list) List;
 # sort: a block, `sort { $b cmp $a } @x`; a plain list; or a comparison
 # routine in the leading slot, named or held in a scalar, `sort byname @x`
 # and `sort $n @x` with `$n = "byname"`. With a comma the string is data:

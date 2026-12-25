@@ -916,7 +916,7 @@ func TestCOREElements(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := map[string]string{"keys": "keys", "values": "container", "splice": "container", "reverse": "list", "sort": "list",
-		"grep": "list", "map": "block"}; !maps.Equal(core.Elements, want) {
+		"grep": "list", "map": "result"}; !maps.Equal(core.Elements, want) {
 		t.Errorf("Elements %v, want %v", core.Elements, want)
 	}
 	marked, errs := parse.DeclaredSignatures([]byte("package P;\nsub f :elements(list) (List @l) List;\n"))
