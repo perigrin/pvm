@@ -87,6 +87,9 @@ func (w *nodeWalk[N]) code(body N, f func()) subReturns {
 	w.blocks[body.Span().Start] = body.Span().End
 	rs := *w.returns
 	w.returns, w.pkg, w.strict, w.match, w.warningsOff, w.elems, w.left = saved, pkg, strict, match, off, elems, left
+	for name := range w.writtenIn(body) {
+		w.forgetElements(name)
+	}
 	// After the code a variable it writes holds what it held or what the code wrote, as it has run or not: perl
 	// 5.42.0 -w prints 6 for `my $p = undef; sub w { $p = 5 } w(); print $p + 1`.
 	// shortcut: flow-insensitive, as infer.go's decl is; reading the writes of the subs a call reaches would keep the
@@ -509,7 +512,15 @@ func (w *nodeWalk[N]) callParts(n N, r int) (name string, args []N) {
 func (w *nodeWalk[N]) call(n N, r int) types.Type {
 	rule := ruleText(n.Rule(r))
 	name, args := w.callParts(n, r)
-	defer w.dropArgFacts(args) // the sub may write them through its @_
+	defer func() { // the sub may write them through its @_; one a .tpm declares is taken not to
+		if c, _ := w.callee(name, n.Span().Start); len(c.sigs) == 0 {
+			w.escape(args...)
+			return
+		}
+		for _, a := range args {
+			w.dropFacts(a)
+		}
+	}()
 	for i := range n.Children(r) {
 		if c := n.Child(r, i); c.Symbol() == "block" {
 			w.code(c, func() { w.walk(c) })
@@ -716,7 +727,7 @@ func (w *nodeWalk[N]) method(n N, r int) types.Type {
 	default:
 		return types.Unknown
 	}
-	defer w.dropArgFacts(args)
+	defer w.escape(args...)
 	if name == "" {
 		return types.Unknown
 	}

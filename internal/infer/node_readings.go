@@ -1047,6 +1047,12 @@ func (w *nodeWalk[N]) words(list N) ([]string, bool) {
 				return nil, false
 			}
 			out = append(out, strings.Fields(t[1:len(t)-1])...)
+		case rule == "termunop ::= PERLY_MINUS term": // `-uninitialized`
+			s, ok := w.constKey(u.Child(0, 1))
+			if !ok {
+				return nil, false
+			}
+			out = append(out, "-"+s)
 		default:
 			s, ok := w.constKey(it)
 			if !ok {

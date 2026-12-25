@@ -64,11 +64,15 @@ func TestReadingsComparedOnEveryField(t *testing.T) {
 	}
 
 	states := map[string]func(*walkState){
-		"pkg":     func(s *walkState) { s.pkg = "P" },
-		"strict":  func(s *walkState) { s.strict.on[strictVars] = true },
-		"subs":    func(s *walkState) { s.add(declared{name: "main::g"}) },
-		"useVars": func(s *walkState) { s.useVars["$main::v"] = true },
-		"match":   func(s *walkState) { s.match = "/(a)/" },
+		"pkg":         func(s *walkState) { s.pkg = "P" },
+		"strict":      func(s *walkState) { s.strict.on[strictVars] = true },
+		"subs":        func(s *walkState) { s.add(declared{name: "main::g"}) },
+		"useVars":     func(s *walkState) { s.useVars["$main::v"] = true },
+		"match":       func(s *walkState) { s.match = "/(a)/" },
+		"warningsOff": func(s *walkState) { s.warningsOff.numeric = true },
+		"elems": func(s *walkState) {
+			s.elems = map[scopedName]types.Type{{nil, "$a[0]"}: types.Str}
+		},
 	}
 	typ = reflect.TypeFor[walkState]()
 	for i := range typ.NumField() {
@@ -83,8 +87,9 @@ func TestReadingsComparedOnEveryField(t *testing.T) {
 		} else if set(&a); a.same(b) != (field == "match") || b.same(a) != (field == "match") {
 			t.Errorf("walkState.%s: two that differ in it are the same: %v", field, a.same(b))
 		}
-		if got := joinStates([]walkState{a, b}, 0).match; got != "" {
-			t.Errorf("walkState.%s: joined to the match %q, want it not known", field, got)
+		joined := joinStates([]walkState{a, b}, 0)
+		if joined.match != "" || len(joined.elems) != 0 {
+			t.Errorf("walkState.%s: joined to the match %q and the elements %v, want neither known", field, joined.match, joined.elems)
 		}
 	}
 }

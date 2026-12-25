@@ -387,14 +387,17 @@ to perl in `TestNodeInferFlowIsPerls`:
   joins what the variable was where the write did not run, not what it was
   before.
 - A loop may run no times. An undef its body replaces is only possible past it,
-  so it is silent unless `WarnPossibleUndef` is set.
+  so it is silent unless `WarnPossibleUndef` is set, and so is an undef only a
+  `catch` gives. A body that cannot reach the write, `while (defined $x) { $x = 5 }`
+  of an undef `$x`, replaces nothing.
 - A die an `eval` or a `try` catches proves nothing past it, except where the
   `eval` is itself tested and is true.
 - A condition that writes a variable after testing it proves nothing of it, and
-  a sub that may write its parameter is no guard.
+  a sub that may write its parameter is no guard: one that writes it, takes a
+  reference to it, or passes `@_` on. A call given the parameter has a copy.
 - `defined prototype($n)` proves the same call defined where the condition holds,
-  as long as nothing there writes `$n`. That goes for a builtin that takes a
-  string; one that reads a handle gives something else each time.
+  as long as nothing there writes `$n`. Another builtin may give something else
+  the second time, as `pos` and `glob` do.
 - `no warnings` is read as `warnings.pm` reads it. A list that is not literal
   turns both categories off, since which it names is not known.
 
@@ -410,10 +413,12 @@ replaces them, and a write to an element, `push`, `unshift`, `splice` and a
 type is a `Scalar`, and so is one whose list has an item of no known type.
 
 An element's `undef` is not relied on, since what fills `{ name => undef }` is
-mostly a sub handed the reference (`TestElementsReported`). A write through
-another reference to the same aggregate, or in a sub it is passed to, is not
-seen: after `my $r = [1]; my $q = $r; $q->[0] = []`, `$r->[0]` is still an
-`Int`.
+mostly a sub handed the reference (`TestElementsReported`). What an aggregate
+holds is not known once code out of sight may write it: after a reference is
+taken to it or to an element, a call of a sub that no `.tpm` declares is given
+it, a loop, `map` or `grep` writes it through its variable, or a sub writes it
+by name (`TestNodeInferEscapedElements`). A copy of a reference is not followed:
+after `my $r = [1]; my $q = $r; $q->[0] = []`, `$r->[0]` is still an `Int`.
 
 A builtin may write an argument, `open($h{fh}, ...)`, `read(F, $b, 3)`,
 `delete $h{fh}`, as `CORE.tpm`'s `:writes(...)` says. That slot may hold `undef`

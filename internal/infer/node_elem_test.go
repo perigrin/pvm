@@ -163,3 +163,28 @@ func TestElementsReported(t *testing.T) {
 		}
 	}
 }
+
+// TestNodeInferEscapedElements: what an array or a hash holds is not known once code out of sight may write it, through
+// a reference, the @_ of a sub given it, a loop's or a map's variable, or a sub that names it. perl 5.42.0 -w runs each
+// of the first without a word, and warns of the rest, where nothing has written the element.
+func TestNodeInferEscapedElements(t *testing.T) {
+	const fh = "open(my $fh, '<', '/dev/null') or die; "
+	for src, want := range map[string]int{
+		`my @l = ([]); my $r = \@l; @$r = ($fh); close $l[0];`:                   0,
+		`my @l = ([]); my $r = \$l[0]; $$r = $fh; close $l[0];`:                  0,
+		`my @l = ([]); sub c { $_[0] = $fh } c(@l); close $l[0];`:                0,
+		`my %o = (a => []); sub m4 { $_[0]{a} = $fh } m4(\%o); close $o{a};`:     0,
+		`my $o = {a => []}; sub m2 { $_[0]{a} = $fh } m2($o); close $o->{a};`:    0,
+		`my %o = (a => []); sub m5 { $o{a} = $fh } m5(); close $o{a};`:           0,
+		`my @l = ([]); for (@l) { $_ = $fh } close $l[0];`:                       0,
+		`my @h = (5); my @g = (6); for my $e (@h, @g) { $e = $fh } close $h[0];`: 0,
+		`my @h = (5); map { $_ = $fh } @h; close $h[0];`:                         0,
+		`my @l = ([]); close $l[0];`:                                             1,
+		`my @h = (5); my @s = map { $_ + 1 } @h; close $h[0];`:                   1,
+		`my %o = (a => []); sub m6 { return $o{a} } m6(); close $o{a};`:          1,
+	} {
+		if _, res, _ := indexed(t, load.INC{}, fh+src); len(res.Diagnostics) != want {
+			t.Errorf("%s\n%v, want %d", src, res.Diagnostics, want)
+		}
+	}
+}

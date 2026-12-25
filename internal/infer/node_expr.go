@@ -115,7 +115,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return w.ternary(n, r)
 	case rRefgen:
 		w.children(n, r)
-		w.dropFacts(n) // it may be written through later
+		w.escape(n.Child(r, 1)) // it may be written through later
 		if sigil, _, ok := w.variable(n.Child(r, 1)); ok {
 			if sigil == "$" && w.typeOf(n.Child(r, 1)) == types.Glob {
 				return types.GlobRef
@@ -241,6 +241,12 @@ func (w *nodeWalk[N]) infix(n N, op, shapes string, l, r N) types.Type {
 			return false
 		})
 	case logical:
+		if op == "&&" || op == "and" {
+			w.never[n.ID()] = slices.ContainsFunc(w.guards(l, true), func(g *guardResult) bool {
+				t, _ := g.narrow(w.guardedVar(g.VarName))
+				return t == types.None
+			})
+		}
 		w.guarded(l, !w.core.testsDefined(op), r)
 	default:
 		w.walk(r)
@@ -377,8 +383,8 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	if base == "split" {
 		w.match = match // split's pattern sets no groups
 	}
-	if w.writesAlias(n, "$_") { // a map or grep block writes the list's values through it
-		w.dropArgFacts(args)
+	if w.writesAlias(n, "$_", args...) { // a map or grep block writes the list's values through it
+		w.escape(args...)
 	}
 	for i, a := range args {
 		if aliasedSlot(sigs, first+i) {
@@ -392,7 +398,7 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 		w.returned(args)
 	}
 	if base == "undef" {
-		w.dropArgFacts(args)
+		w.escape(args...)
 		return types.Undef
 	}
 	if len(sigs) == 0 {

@@ -31,8 +31,8 @@ func (w *nodeWalk[N]) under(cond N, holds bool, x N, walk func()) {
 }
 
 // definedCalls is each call cond proves defined, as written, where it holds, or fails, as holds says: `prototype($f)` of
-// `defined prototype($f) && ...`. It is one of a builtin that takes a string, from a variable neither tested nor x
-// writes, so the same call gives the same again; a builtin that takes a handle, `getc($fh)`, reads on.
+// `defined prototype($f) && ...`, whose variable neither tested nor x writes. No other builtin's undef is known to be the
+// same again: `pos($s)` moves with a match, `glob($p)` steps on, `getc($fh)` reads on.
 func (w *nodeWalk[N]) definedCalls(cond N, holds bool, tested, x N) []string {
 	u, rule := w.unwrap(cond)
 	switch rule {
@@ -58,7 +58,7 @@ func (w *nodeWalk[N]) definedCalls(cond N, holds bool, tested, x N) []string {
 		return nil
 	}
 	name, args, _ = w.builtinCall(call)
-	if len(args) != 1 || !types.IsSubtype(types.Str, builtinArgType(w.core.builtin(name), 0)) || aliasedSlot(w.core.builtin(name), 0) {
+	if name != "prototype" || len(args) != 1 {
 		return nil
 	}
 	if sigil, v, ok := w.variable(args[0]); !ok || sigil != "$" || w.writtenIn(tested)["$"+v] || w.writtenIn(x)["$"+v] {
@@ -209,18 +209,33 @@ func (w *nodeWalk[N]) evalBlock(n N, walk func()) {
 }
 
 // tryCatch walks reading r of n, a try with its catch and finally: the catch's block runs from where a die left the
-// try's, and what follows runs past the end of either.
+// try's, and what follows runs past the end of either. An undef the catch alone gives a variable is only possible past
+// it: perl 5.42.0 -w is silent on `my $x = 5; try { 1 } catch ($e) { $x = undef } print $x + 1`.
 func (w *nodeWalk[N]) tryCatch(n N, r int) {
 	end, elems := w.enter(departures{eval: true, try: true}), w.elems
 	w.walk(n.Child(r, 1))
 	died, reached := end(), w.elems
+	var undone []scopedName
 	w.alternatives(1, false, func(int) bool {
 		w.rejoin(died)
 		w.elems = factsInBoth(elems, reached)
+		caught := map[scopedName]Symbol{}
+		for v := range died.held {
+			caught[v] = v.scope.symbols[v.name]
+		}
 		w.walk(n.Child(r, 4))
 		w.walk(n.Child(r, 5))
+		for v, before := range w.st.Touched() {
+			if sym, ok := caught[v]; ok {
+				before = sym
+			}
+			if v.scope.open && before.Type&types.Undef == 0 && v.scope.symbols[v.name].Type&types.Undef != 0 {
+				undone = append(undone, v)
+			}
+		}
 		return w.exits(n.Child(r, 5))
 	})
+	w.markPossible(undone)
 	w.walk(n.Child(r, 6))
 }
 
@@ -280,34 +295,50 @@ func (w *nodeWalk[N]) loopBody(cond N, holds bool, walk func()) {
 // undef; for (1 .. 3) { $x = $_ } print $x + 1`.
 func (w *nodeWalk[N]) repeated(narrow func() []string, walk func()) {
 	var replaced []scopedName
+	defer func(was func()) { w.bodyEnd = was }(w.bodyEnd)
 	w.alternatives(1, false, func(int) bool {
 		var names []string
 		if narrow != nil {
 			names = narrow()
 		}
 		was := map[scopedName]types.Type{}
+		runs := true
 		for _, name := range names {
 			if s := w.st.scopeOf(name); s != nil {
 				was[scopedName{s, name}] = s.symbols[name].Type
+				runs = runs && s.symbols[name].Type != types.None // `while ($x)` of an undef $x
+			}
+		}
+		ended := !runs
+		w.bodyEnd = func() {
+			if ended {
+				return
+			}
+			ended = true
+			for v, before := range w.st.Touched() {
+				if !v.scope.open || before.Type&types.Undef == 0 || types.IsSubtype(types.Scalar, before.Type) {
+					continue
+				}
+				now := v.scope.symbols[v.name].Type
+				if now == types.None && len(w.left) > 0 {
+					// No value reaches the body's end: `$x = 5; last if defined $x`. What it held where it left counts.
+					now = cmp.Or(w.left[len(w.left)-1].held[v].Type, types.None)
+				}
+				if t, narrowed := was[v]; now&types.Undef == 0 && now != types.None && !(narrowed && now == t) {
+					replaced = append(replaced, v)
+				}
 			}
 		}
 		walk()
-		for v, before := range w.st.Touched() {
-			if !v.scope.open || before.Type&types.Undef == 0 || types.IsSubtype(types.Scalar, before.Type) {
-				continue
-			}
-			now := v.scope.symbols[v.name].Type
-			if now == types.None && len(w.left) > 0 {
-				// No value reaches the body's end: `$x = 5; last if defined $x`. What it held where it left counts.
-				now = cmp.Or(w.left[len(w.left)-1].held[v].Type, types.None)
-			}
-			if t, narrowed := was[v]; now&types.Undef == 0 && now != types.None && !(narrowed && now == t) {
-				replaced = append(replaced, v)
-			}
-		}
+		w.bodyEnd()
 		return false
 	})
-	for _, v := range replaced {
+	w.markPossible(replaced)
+}
+
+// markPossible marks the undef each of vars may hold as only possible.
+func (w *nodeWalk[N]) markPossible(vars []scopedName) {
+	for _, v := range vars {
 		sym := v.scope.symbols[v.name]
 		sym.PossibleUndef = true
 		w.st.set(v, sym)
@@ -326,7 +357,11 @@ func (w *nodeWalk[N]) leaveLoop(cond N, holds bool) {
 			w.note(d, g.VarName)
 		}
 	}
-	w.narrowBy(cond, holds)
+	for _, name := range w.narrowBy(cond, holds) {
+		if w.guardedVar(name) == types.None && w.bodyEnd != nil {
+			w.bodyEnd() // `next unless defined $x` of an undef $x: the rest never runs, and replaces nothing
+		}
+	}
 }
 
 // leavesLoop reports whether n, a statement, an expression or a block, always ends in a next, last or redo.
@@ -490,10 +525,12 @@ func (w *nodeWalk[N]) dropFacts(n N) {
 	w.elems = kept
 }
 
-// writesAlias reports whether code under n may write the variable name, which aliases each value of a list: by an
+// writesAlias reports whether code under n may write the variable name, which aliases each value of the lists: by an
 // assignment, an increment, a reference taken to it, or a call given it, whose @_ aliases it.
-func (w *nodeWalk[N]) writesAlias(n N, name string) bool {
-	if len(w.elems) == 0 {
+func (w *nodeWalk[N]) writesAlias(n N, name string, lists ...N) bool {
+	if len(w.elems) == 0 && !slices.ContainsFunc(lists, func(l N) bool {
+		return slices.ContainsFunc(w.holders(l), func(h string) bool { return w.elemOf(h) != types.Unknown })
+	}) {
 		return false // no fact a write could change
 	}
 	names := func(n N) (found bool) {
@@ -517,11 +554,35 @@ func (w *nodeWalk[N]) writesAlias(n N, name string) bool {
 	return writes
 }
 
-// dropArgFacts is dropFacts for the arguments of a call.
-func (w *nodeWalk[N]) dropArgFacts(args []N) {
+// escape drops what is known of the elements of each of args, which code out of sight may write from here on: through a
+// reference taken to it, the @_ of a sub given it, or the variable of a loop over it.
+func (w *nodeWalk[N]) escape(args ...N) {
 	for _, a := range args {
 		w.dropFacts(a)
+		for _, h := range w.holders(a) {
+			w.forgetElements(h)
+		}
 	}
+}
+
+// holders is each variable whose elements n names: @l for `@l` and `$l[0]`, and $r, a reference to what holds them, for
+// `$r` and `$r->{k}`.
+func (w *nodeWalk[N]) holders(n N) []string {
+	if items, ok := w.parenthesized(n); ok {
+		var names []string
+		for _, i := range items {
+			names = append(names, w.holders(i)...)
+		}
+		return names
+	}
+	if sigil, name, ok := w.variable(n); ok {
+		return []string{sigil + name}
+	}
+	if u, rule := w.unwrap(n); nodeRules[rule] == rSubscript && !listSlice(rule) {
+		h, _ := w.elementOf(u, 0)
+		return []string{h}
+	}
+	return nil
 }
 
 // factsInBoth is the facts of elements a and b share.
@@ -558,6 +619,9 @@ func (w *nodeWalk[N]) guard(n N, user bool) *guardResult {
 	case "term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE":
 		return w.guard(u.Child(0, 1), user)
 	case "termbinop ::= term ANDAND term", "expr ::= expr ANDOP expr":
+		if w.never[u.ID()] {
+			return w.guard(u.Child(0, 0), user) // the right never ran, so nothing it writes undoes what the left says
+		}
 		return compound("&&", w.stillTrue(w.guard(u.Child(0, 0), user), u.Child(0, 2)), w.guard(u.Child(0, 2), user))
 	case "termbinop ::= term OROR term", "expr ::= expr OROP expr":
 		if op := w.text(u.Child(0, 1)); op == "||" || op == "or" { // not `xor`
@@ -737,12 +801,14 @@ func (w *nodeWalk[N]) userGuard(body N, arg string) *guardResult {
 	}
 	returns := 0
 	w.each(body, func(n N) {
-		if _, rule := w.unwrap(n); n.Readings() > 0 && ruleText(n.Rule(0)) == rule && nodeRules[rule] == rBuiltin && w.text(n.Child(0, 0)) == "return" {
-			returns++
+		if u, _ := w.unwrap(n); u.ID() == n.ID() {
+			if _, ok := w.returnList(n); ok {
+				returns++
+			}
 		}
 	})
 	value := stmts[len(stmts)-1]
-	if name, args, ok := w.builtinCall(value); ok && name == "return" && len(args) == 1 {
+	if args, ok := w.returnList(value); ok && len(args) == 1 {
 		value, returns = args[0], returns-1
 	}
 	if returns != 0 {
@@ -755,13 +821,30 @@ func (w *nodeWalk[N]) userGuard(body N, arg string) *guardResult {
 	return remapGuardVar(g, params[0], arg)
 }
 
+// returnList is what n returns where it is a return. The chart also reads `return f($x)` as it does `print FH ($x)`, but
+// perl looks for no handle after return: perl 5.42.0 -MO=Deparse gives `return f($x)`.
+func (w *nodeWalk[N]) returnList(n N) ([]N, bool) {
+	u, _ := w.unwrap(n)
+	for r := range u.Readings() {
+		if rule := ruleText(u.Rule(r)); nodeRules[rule] != rBuiltin || w.text(u.Child(r, 0)) != "return" || u.Children(r) > 2 {
+			continue
+		}
+		if u.Children(r) == 1 {
+			return nil, true
+		}
+		return w.items(u.Child(r, 1)), true
+	}
+	return nil, false
+}
+
 // mayWrite reports whether n, a statement of a sub whose parameter is param, may write it or the argument it was given:
-// a write of it or of @_, a reference taken to either, a foreach over it, or a call of a sub given it, whose @_ aliases
-// it. A goto may leave for another sub, or skip what the last statement would say.
+// a write of it or of @_, a reference taken to either, a foreach over it, a call given @_ or an element of it, or a call
+// of a sub of this file that writes its own @_, which may change param. Any other call is taken to change nothing: what
+// it is given is a copy of the argument. A goto may leave for another sub, or skip what the last statement would say.
 func (w *nodeWalk[N]) mayWrite(n N, param string) bool {
 	written := w.writtenIn(n)
 	found := written[param] || written["@_"]
-	named := func(n N) {
+	named := func(n N, param string) {
 		w.each(n, func(v N) {
 			sigil, name, ok := w.variable(v)
 			found = found || ok && (sigil+name == param || name == "_") // $_[0] names $_ and @_
@@ -770,11 +853,22 @@ func (w *nodeWalk[N]) mayWrite(n N, param string) bool {
 	w.each(n, func(c N) {
 		for r := range c.Readings() {
 			switch nodeRules[ruleText(c.Rule(r))] {
-			case rRefgen, rCall, rMethod, rFor:
-				named(c)
+			case rRefgen, rFor:
+				named(c, param)
+			case rMethod:
+				named(c, "")
+			case rCall:
+				name, _ := w.callParts(c, r)
+				if body, own := w.fileSubs()[qualify(colons(name), w.pkg)]; own && w.writtenIn(body)["@_"] {
+					named(c, param)
+				}
+				named(c, "")
+				if a := c.Child(r, 0); c.Children(r) == 1 && w.amperWritten(a) {
+					found = true // `&f;` hands f this sub's own @_
+				}
 			case rModifier:
 				if c.Child(r, 1).Symbol() == "KW_FOR" {
-					named(c.Child(r, 2))
+					named(c.Child(r, 2), param)
 				}
 			case rLoopex:
 				found = found || w.text(c.Child(r, 0)) == "goto"

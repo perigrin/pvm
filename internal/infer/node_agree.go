@@ -99,6 +99,7 @@ func joinStates(states []walkState, end int) walkState {
 		if s.match != out.match {
 			out.match = ""
 		}
+		out.elems = factsInBoth(out.elems, s.elems)
 		if !sameMap(out.useVars, s.useVars) {
 			out.useVars = maps.Clone(out.useVars)
 			maps.Copy(out.useVars, s.useVars)

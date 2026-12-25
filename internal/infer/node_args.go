@@ -26,8 +26,8 @@ func (w *nodeWalk[N]) checkBuiltin(name string, sigs []types.Signature, first in
 			continue
 		}
 		slot, t := builtinArgType(sigs, first+i), w.typeOf(arg)
-		if slot&types.Glob != 0 && types.IsSubtype(t, types.Str) && !types.IsSubtype(t, types.Num) {
-			continue // a handle's name: under strict and -w perl 5.42.0 is silent on `my $h = "STDIN"; binmode($h)`
+		if !slices.Contains(writes, first+i) && slot&types.Glob != 0 && types.IsSubtype(t, types.Str) && !types.IsSubtype(t, types.Num) {
+			continue // a handle's name: under strict and -w perl 5.42.0 is silent on `my $h = "STDIN"; binmode($h)`, and dies on open
 		}
 		if u, rule := w.unwrap(arg); rule == "term ::= amper" && w.amperWritten(u.Child(0, 0)) && t == types.Void {
 			continue // `defined &f` names f and does not call it

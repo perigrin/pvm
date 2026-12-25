@@ -72,6 +72,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	w.assigned = w.assignedNames(root)
 	w.several = map[cst.ID]int{}
 	w.named, w.uses = map[cst.ID]bool{}, map[int]string{}
+	w.never = map[cst.ID]bool{}
 	w.ranThrough = map[cst.ID]*guardResult{}
 	w.brings, w.packages = map[int][]string{}, map[string]int{}
 	w.firstLoad = math.MaxInt
@@ -128,8 +129,13 @@ type nodeWalk[N cst.Node[N]] struct {
 	blocks map[int]int
 	// left is, innermost last, what was noted of the statements that leave each loop, eval and try being walked.
 	left []departures
+	// bodyEnd notes, for the loop whose body is being walked, what the body has replaced where it is taken to end; nil in
+	// an arm of the body, whose end is not the body's.
+	bodyEnd func()
 	// defined is the calls a condition proves defined where the walk is, as written, as definedCalls says.
 	defined []string
+	// never is each `&&` or `and` walked whose left cannot hold, `defined $x && ...` of an undef $x.
+	never map[cst.ID]bool
 	// ranThrough is, for each eval of a block, what is known where it is true, as evalBlock says.
 	ranThrough map[cst.ID]*guardResult
 	// returns is what the returns of the sub being walked give; nil outside a sub.
@@ -178,6 +184,7 @@ type armEnds []map[scopedName]entry
 // keeps them all. With a keep the arms are readings, of which perl has one: what one declares is put back before the
 // next too, and is there after them only where a kept one leaves it.
 func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func(armEnds) []int) {
+	defer func(end func()) { w.bodyEnd = end }(w.bodyEnd)
 	elems := w.elems
 	left := elems // the element facts every arm leaves
 	before := map[scopedName]entry{}
@@ -188,7 +195,7 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 		if keep != nil {
 			w.st.StartLog()
 		}
-		w.elems = elems
+		w.elems, w.bodyEnd = elems, nil
 		exits := arm(i)
 		if !exits {
 			left = factsInBoth(left, w.elems)

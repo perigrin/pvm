@@ -52,8 +52,7 @@ func callType(t testing.TB, res *infer.NodeFileAnalysis, root cst.SPPFNode, src,
 
 // TestNodeInferModuleSubs: which return of another file's sub a call takes, its arguments say, so an undef there is only
 // possible; `defined &f` calls nothing; a method called as a sub is given its invocant first; and a
-// string names a handle. perl 5.42.0 -w is silent on those that want 0, warns of the 5 and dies on the last, whose call
-// lacks two arguments.
+// string names a handle. perl 5.42.0 -w is silent on those that want 0, warns of the 5 and dies on the other two.
 func TestNodeInferModuleSubs(t *testing.T) {
 	lib := load.INC{Include: []string{writeFiles(t, t.TempDir(), map[string]string{
 		"Foo.pm": "package Foo;\nsub hex2 { my $n = shift; return $n ? \"<$n>\" : undef }\nsub none { return; }\n1;\n",
@@ -63,6 +62,7 @@ func TestNodeInferModuleSubs(t *testing.T) {
 		"use Scalar::Util ();\nprint defined(&Scalar::Util::weaken) ? 1 : 0;\n":                            0,
 		"use IO::Handle;\nmy $io = IO::Handle->new;\nmy @a = (1, 'w');\nIO::Handle::fdopen($io, @a);\n":    0,
 		"use strict;\nfor my $h (qw(STDIN STDOUT)) { binmode($h, ':raw') }\nmy $n = 'STDIN';\nclose $n;\n": 0,
+		"use strict;\nmy $o = {fh => ''};\nopen($o->{fh}, '<', '/dev/null');\n":                            1,
 		"use strict;\nmy $n = 5;\nclose $n;\n":                                                             1,
 		"use IO::Handle;\nmy $io = IO::Handle->new;\nIO::Handle::fdopen($io);\n":                           1,
 	} {
