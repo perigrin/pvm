@@ -223,8 +223,8 @@ func (w *nodeWalk[N]) modifier(n N, r int) {
 	}
 }
 
-// exits reports whether n always leaves the code around it: its last statement is a return, or a call of a builtin
-// CORE.tpm declares to return nothing, as die and exit. A node of several readings exits where every reading does,
+// exits reports whether n always leaves the code around it: a statement of it is a return, or a call of a builtin or a
+// sub a .tpm file declares to return nothing, as CORE.tpm does die and exit, and Carp.tpm croak. A node of several readings exits where every reading does,
 // since exactly one of them is perl's.
 func (w *nodeWalk[N]) exits(n N) bool {
 	if n.Readings() == 0 {
@@ -238,12 +238,17 @@ func (w *nodeWalk[N]) exits(n N) bool {
 	return true
 }
 
+// neverReturns reports whether every one of sigs is declared to return nothing; false where there is none.
+func neverReturns(sigs []types.Signature) bool {
+	return len(sigs) > 0 && !slices.ContainsFunc(sigs, func(s types.Signature) bool { return s.Returns != types.None })
+}
+
 // exitsReading reports whether reading r of n always leaves the code around it, as exits says.
 func (w *nodeWalk[N]) exitsReading(n N, r int) bool {
 	rule := ruleText(n.Rule(r))
 	switch {
 	case rule == "stmtseq ::= stmtseq fullstmt":
-		return w.exits(n.Child(r, 1))
+		return w.exits(n.Child(r, 1)) || w.exits(n.Child(r, 0))
 	case strings.HasPrefix(rule, "block ::=") || strings.HasPrefix(rule, "mblock ::="):
 		return w.exits(n.Child(r, 2))
 	case nodeRules[rule] == rBuiltin:
@@ -251,13 +256,11 @@ func (w *nodeWalk[N]) exitsReading(n N, r int) bool {
 		if name == "return" {
 			return true
 		}
-		sigs := w.core.builtin(name)
-		for _, s := range sigs {
-			if s.Returns != types.None {
-				return false
-			}
-		}
-		return len(sigs) > 0
+		return neverReturns(w.core.builtin(name))
+	case nodeRules[rule] == rCall:
+		name, _ := w.callParts(n, r)
+		c, _ := w.callee(name, n.Span().Start)
+		return neverReturns(c.sigs)
 	}
 	c, ok := w.only(n, r)
 	return ok && w.exits(c)

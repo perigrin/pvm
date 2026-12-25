@@ -129,6 +129,19 @@ func TestNodeInferDeclaredMethodPossibleUndef(t *testing.T) {
 	}
 }
 
+// TestNodeInferDeclaredSubNeverReturns: Carp.tpm declares croak to return nothing, so what follows a croak runs only
+// where its condition went the other way.
+func TestNodeInferDeclaredSubNeverReturns(t *testing.T) {
+	for _, src := range []string{
+		"use Carp;\nmy $pid = fork;\ncroak 'no' unless defined $pid;\nwaitpid $pid, 0;\n",
+		"use Carp;\nmy $pid = fork;\nif (!defined $pid) { croak('no'); 1 }\nwaitpid $pid, 0;\n",
+	} {
+		if _, res, _ := indexed(t, load.INC{}, src); len(res.Diagnostics) != 0 {
+			t.Errorf("%s\n%v, want nothing", src, res.Diagnostics)
+		}
+	}
+}
+
 // TestNodeProjectIndexNoImplicitRoots: the index searches the invocation's @INC and nothing else, neither the file's
 // directory nor a lib beside it, as perl 5.42.0 does: in that directory `perl -e 'require Foo'` dies "Can't locate
 // Foo.pm in @INC", and `perl -Ilib -e 'require Foo; print Foo::bar()'` prints 1.
