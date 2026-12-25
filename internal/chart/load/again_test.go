@@ -186,6 +186,26 @@ func TestLoaderReadAgainLimit(t *testing.T) {
 			}
 		}
 	}
+	// modules that load each other for certain are followed once (a loader that follows them again never ends)
+	followed := map[string]string{}
+	for i, loads := range []string{"5231u64", "20u3u654", "351406", "125604", "u6250u31", "1630u42", "5102u3u4"} {
+		var b strings.Builder
+		fmt.Fprintf(&b, "package B%d;\n", i)
+		form := "BEGIN { eval { require B%c } }\n"
+		for _, c := range loads {
+			if c == 'u' {
+				form = "use B%c;\n"
+				continue
+			}
+			fmt.Fprintf(&b, form, c)
+			form = "BEGIN { eval { require B%c } }\n"
+		}
+		followed[fmt.Sprintf("B%d.pm", i)] = b.String() + map[bool]string{true: "die if $ENV{NOPE};\n"}[i == 1 || i == 4 || i == 5] + "1;\n"
+	}
+	s := newSession(INC{Include: []string{modules(t, followed)}}, parse.DeclarationFile)
+	if s.load([]byte("BEGIN { eval { require B5 } } BEGIN { eval { require B4 } } use B0;\n")); s.again != maxAgain {
+		t.Errorf("modules that load each other for certain: read again %d times; want the limit reached", s.again)
+	}
 	// nor what one that was being compiled when another of them last asked for it, and died after, would define
 	circle := func(but int) (loads string) {
 		for i := range 7 {

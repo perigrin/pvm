@@ -90,6 +90,17 @@ func TestLoaderRequireInSubOrEvalGivesNothing(t *testing.T) {
 	}
 }
 
+// TestLoaderEvalRequiresPath: a required file's subs are there after an eval that holds the require alone, in a file that
+// cannot die. perl 5.42.0 compiles `my $x = pl1 3;` after it.
+func TestLoaderEvalRequiresPath(t *testing.T) {
+	dir := modules(t, map[string]string{"x.pl": "sub pl1 ($) {1}\n1;\n"})
+	res := LoadINC([]byte("BEGIN { eval { require './x.pl' } }\nmy $x = pl1 3;\n"), INC{Cwd: dir})
+	wantProto(t, res, "pl1", "($)")
+	if len(res.Unread) != 0 {
+		t.Errorf("unread %+v; want nothing", res.Unread)
+	}
+}
+
 // TestLoaderGuardedBeginRequireIsUnknown: a require guarded in a BEGIN block, by a modifier, a block or an eval, is
 // not read: the block is skipped with the reason and unread from its end, so a word after it cannot be known (residual
 // G3). perl 5.42.0: `perl -MO=Deparse,-p -e 'BEGIN { require "./t.pl" if $ENV{NOPE} } $x = foo / 25 ; # /; 1'` reads
