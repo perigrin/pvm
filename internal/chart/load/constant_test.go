@@ -25,30 +25,41 @@ func TestComputedConstantNameIsAGap(t *testing.T) {
 		"use constant +A => f();":   {[]string{"A"}, false},
 		"use constant ('A', 1, 2);": {[]string{"A"}, false},
 		"use constant qw(A 1 2);":   {[]string{"A"}, false},
-		"use constant { A => 1, 'B' => $x, \"C\" => [1, 2] };":   {[]string{"A", "B", "C"}, false},
-		"use constant { qw(A 1 B 2) };":                          {[]string{"A", "B"}, false},
-		"no constant $n => 1;":                                   {nil, false},
-		"no constant A => 1;":                                    {nil, false},
-		"use constant $n => 1;":                                  {nil, true},
-		"use constant \"A$n\" => 1;":                             {nil, true},
-		"use constant 'A' . $n => 1;":                            {nil, true},
-		"use constant f() => 1;":                                 {nil, true},
-		"use constant \"\\x46OO\" => 1;":                         {nil, true}, // FOO
-		"sub ff {'A'} use constant ff, 1;":                       {nil, true}, // A
-		"sub ff {'A'} use constant (ff) => 1;":                   {nil, true}, // A
-		"sub ff {'A'} use constant ff => 1;":                     {[]string{"ff"}, false},
-		"use constant { \"\\x46\" => 1, B => 'C' };":             {[]string{"B"}, true},
-		"use constant @l;":                                       {nil, true},
-		"use constant (@l, 1);":                                  {nil, true},
-		"use constant $h;":                                       {nil, true},
-		"use constant { %h };":                                   {nil, true},
-		"use constant { A => 1, $n => 2, B => 3 };":              {[]string{"A", "B"}, true},
-		"use constant { \"A$n\" => 1, B => 'C' };":               {[]string{"B"}, true},
-		"use constant { %h, A => 'B' };":                         {[]string{"A"}, true},
-		"sub gg {(B => 2)} use constant { A => 1, gg };":         {[]string{"A"}, true}, // A and B
-		"sub gg {(B => 2)} use constant { gg, C => 1 };":         {nil, true},           // B and C
-		"use constant { A => 1, map { $_ => 1 } 'B', 'C' };":     {[]string{"A"}, true},
-		"use constant A => 1; BEGIN { constant->import($n, 1) }": {[]string{"A"}, true},
+		"use constant { A => 1, 'B' => $x, \"C\" => [1, 2] };": {[]string{"A", "B", "C"}, false},
+		"use constant { qw(A 1 B 2) };":                        {[]string{"A", "B"}, false},
+		"no constant $n => 1;":                                 {nil, false},
+		"no constant A => 1;":                                  {nil, false},
+		"use constant $n => 1;":                                {nil, true},
+		"use constant \"A$n\" => 1;":                           {nil, true},
+		"use constant 'A' . $n => 1;":                          {nil, true},
+		"use constant f() => 1;":                               {nil, true},
+		"use constant \"\\x46OO\" => 1;":                       {nil, true}, // FOO
+		"sub ff {'A'} use constant ff, 1;":                     {nil, true}, // A
+		"sub ff {'A'} use constant (ff) => 1;":                 {nil, true}, // A
+		"sub ff {'A'} use constant ff => 1;":                   {[]string{"ff"}, false},
+		"use constant { \"\\x46\" => 1, B => 'C' };":           {[]string{"B"}, true},
+		"use constant @l;":                                     {nil, true},
+		"use constant (@l, 1);":                                {nil, true},
+		"use constant $h;":                                     {nil, true},
+		"use constant { %h };":                                 {nil, true},
+		"use constant { A => 1, $n => 2, B => 3 };":            {[]string{"A", "B"}, true},
+		"use constant { \"A$n\" => 1, B => 'C' };":             {[]string{"B"}, true},
+		// on perl 5.42.0, $f->() giving (A => 1), these define A, B and D
+		"our $f; BEGIN { $f = sub { (A => 1) } } use constant { $f->(), B => 'C', D => 'E' };": {nil, true},
+		"use constant { $x ? (A => 1) : (), B => 'C' };":                                       {nil, true},
+		"use constant { $o->all, B => 'C' };":                                                  {nil, true},
+		"use constant { $h->%*, B => 'C' };":                                                   {nil, true},
+		"use constant { $n => 1, B => 'C' };":                                                  {[]string{"B"}, true},
+		"use constant { $h->{q}[0] => 1, B => 'C' };":                                          {[]string{"B"}, true},
+		"use constant { $a[0] => 1, B => 'C' };":                                               {[]string{"B"}, true},
+		"our %h; use constant { %h ? 'A' : 'Q', 'V', B => 'C' };":                              {nil, true}, // Q and B
+		"use constant { %h{'A'}, B => 'C' };":                                                  {nil, true},
+		"use constant { %$h, A => 'B' };":                                                      {[]string{"A"}, true},
+		"use constant { %h, A => 'B' };":                                                       {[]string{"A"}, true},
+		"sub gg {(B => 2)} use constant { A => 1, gg };":                                       {[]string{"A"}, true}, // A and B
+		"sub gg {(B => 2)} use constant { gg, C => 1 };":                                       {nil, true},           // B and C
+		"use constant { A => 1, map { $_ => 1 } 'B', 'C' };":                                   {[]string{"A"}, true},
+		"use constant A => 1; BEGIN { constant->import($n, 1) }":                               {[]string{"A"}, true},
 	} {
 		res := Load([]byte(src))
 		var names []string
@@ -65,6 +76,21 @@ func TestComputedConstantNameIsAGap(t *testing.T) {
 		}
 		if !slices.Equal(names, want.names) || gaps != map[bool]int{true: 1}[want.gap] {
 			t.Errorf("%s: declares %q with %d gaps (%+v), want %q and gap %v", src, names, gaps, res.Unread, want.names, want.gap)
+		}
+	}
+
+	// a qualified name is defined in its own package, as `defined &Z::A` shows on perl 5.42.0
+	for src, want := range map[string]string{
+		"use constant 'Z::A' => 1;":              "Z::A",
+		"use constant { Z::A => 1 };":            "Z::A",
+		"use constant \"Z'A\" => 1;":             "Z::A",
+		"package Z; use constant '::A' => 1;":    "main::A",
+		"package Z; use constant 'Y::A' => 1;":   "Y::A",
+		"package Z; use constant { 'Z::A', 1 };": "Z::A",
+	} {
+		res := Load([]byte(src))
+		if !slices.ContainsFunc(res.Defined, func(d Decl) bool { return d.Name == want && d.PrototypeKnown && d.Prototype == "()" }) {
+			t.Errorf("%s: defines %+v, want %s with the empty prototype", src, res.Defined, want)
 		}
 	}
 

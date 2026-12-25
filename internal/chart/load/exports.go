@@ -431,6 +431,11 @@ func (s *session) use(sc *fileScope, u use) {
 		}
 		names, ok := constantNames(u.list)
 		for _, name := range names {
+			if name = strings.ReplaceAll(name, "'", "::"); strings.Contains(name, "::") {
+				// constant.pm defines a qualified name, by :: or ', in its own package
+				sc.defined = append(sc.defined, at(qualified(u.pkg, name), "()", true))
+				continue
+			}
 			sc.decls = append(sc.decls, at(name, "()", true))
 		}
 		if !ok {
@@ -792,18 +797,37 @@ func constantNames(list []item) (names []string, ok bool) {
 			switch t := kvs[0].toks; {
 			case kvs[0].kind == word:
 				return names, false // it may be a call, as below
-			case kvs[0].kind != other || strings.HasPrefix(t[0].text, "$"):
+			case kvs[0].kind != other || oneScalar(t):
 				// one value, the key, its own value after it
-			case strings.HasPrefix(t[0].text, "%"):
+			case len(t) == 1 && t[0].kind == lexer.Variable && t[0].text[0] == '%',
+				len(t) == 2 && t[0].text == "%" && t[1].kind == lexer.Variable && t[1].text[0] == '$':
 				kvs = kvs[1:] // a hash is whole pairs, so a key follows it
 				continue
 			default:
-				return names, false // a call or an array gives any number of values, so which that follow are keys is not known
+				return names, false // a call, an array or a conditional gives any number of values, so which that follow are keys is not known
 			}
 		}
 		kvs = kvs[min(2, len(kvs)):]
 	}
 	return names, ok
+}
+
+// oneScalar is whether tokens ts are a plain scalar or an element of one, `$n`, `$a[0]` or `$h->{q}[1]`: one value.
+func oneScalar(ts []tok) bool {
+	if ts[0].kind != lexer.Variable || ts[0].text[0] != '$' {
+		return false
+	}
+	for depth, k := 0, 1; k < len(ts); k++ {
+		switch t := ts[k].text; {
+		case t == "[" || t == "{":
+			depth++
+		case t == "]" || t == "}":
+			depth--
+		case depth == 0 && (t != "->" || k+1 == len(ts) || ts[k+1].text != "[" && ts[k+1].text != "{"):
+			return false
+		}
+	}
+	return true
 }
 
 // constantKey is constantName, but for a string that interpolates or holds an escape, which quoteItem reads as written
@@ -837,7 +861,8 @@ type imported struct {
 // importsFrom is RD's: one use applied to a module's facts. A bare use imports @EXPORT; a list names :DEFAULT (that),
 // a tag (its names), a name, or a negation or pattern (nothing). A name exported is the sub of that name in module's
 // package, with the prototype the module gives it (Facts.Subs, a glob assignment's or an import's included); one
-// never declared has no prototype where the module loads no C, and an unknown one where it does. A name the module does not export is not imported,
+// never declared has an unknown prototype where the module loads C or anything it defines is a gap, and none otherwise.
+// A name the module does not export is not imported,
 // as Exporter refuses it (measured on 5.42.0, `"h" is not exported by the M module`), and is returned in refused,
 // never as a declaration; RD imports one from a source module with its sub's prototype or an unknown one.
 func importsFrom(facts *Facts, module string, list []string, listGiven bool) (out []imported, refused []string) {
