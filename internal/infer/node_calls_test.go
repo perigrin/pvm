@@ -4,6 +4,7 @@
 package infer_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -154,6 +155,46 @@ func TestNodeInferPossibleUndefThroughReturn(t *testing.T) {
 		_, res, _ := indexed(t, load.INC{}, src)
 		if want := map[bool]int{true: 2}[tc.report]; len(res.Diagnostics) != want {
 			t.Errorf("%s\n%v, want %d", src, res.Diagnostics, want)
+		}
+	}
+}
+
+// TestNodeInferWarnPossibleUndefPaths: what the possible-undef mark silences, WarnPossibleUndef reports, by each way the
+// value takes to an operand or an argument: the call itself, a sub's return, a variable, a ternary and scalar(). perl
+// 5.42.0 -w is silent on each with STDIN open and says "Use of uninitialized value" of each with it closed.
+func TestNodeInferWarnPossibleUndefPaths(t *testing.T) {
+	for _, call := range []string{"fileno(STDIN)", "sysread(STDIN, my $buf, 1)"} {
+		for path, src := range map[string]string{
+			"direct":            "print 'a' if %s == 0;\n",
+			"scalar":            "print 'a' if scalar(%s) == 0;\n",
+			"parentheses":       "print 'a' if (%s) == 0;\n",
+			"variable":          "my $n = %s;\nprint 'a' if $n == 0;\n",
+			"my operand":        "print 'a' if (my $n = %s) == 0;\n",
+			"assigned operand":  "my $n;\nprint 'a' if ($n = %s) == 0;\n",
+			"copied":            "my $n = %s;\nmy $m = $n;\nprint 'a' if $m == 0;\n",
+			"assigned":          "my $n;\n$n = %s;\nprint 'a' if $n == 0;\n",
+			"ternary":           "print 'a' if (@ARGV ? %s : 1) == 0;\n",
+			"return":            "sub f { return %s }\nprint 'a' if f() == 0;\n",
+			"last value":        "sub f { %s }\nprint 'a' if f() == 0;\n",
+			"variable returned": "sub f { my $n = %s; return $n }\nprint 'a' if f() == 0;\n",
+			"return kept":       "sub f { return %s }\nmy $n = f();\nprint 'a' if $n == 0;\n",
+			"direct argument":   "print chr(%s);\n",
+			"variable argument": "my $n = %s;\nprint chr($n);\n",
+			"return argument":   "sub f { return %s }\nprint chr(f());\n",
+			"ternary argument":  "print chr(@ARGV ? %s : 1);\n",
+		} {
+			src = fmt.Sprintf(src, call)
+			for on, want := range map[bool]int{false: 0, true: 1} {
+				idx := infer.NewNodeProjectIndex(load.INC{})
+				idx.Options = infer.Options{WarnPossibleUndef: on}
+				res, err := idx.AnalyzeFile(filepath.Join(writeFiles(t, t.TempDir(), map[string]string{"main.pl": src}), "main.pl"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := messages(res.Diagnostics); len(got) != want {
+					t.Errorf("%s, WarnPossibleUndef %v: %q reports %q, want %d", path, on, src, got, want)
+				}
+			}
 		}
 	}
 }

@@ -201,6 +201,9 @@ func (w *nodeWalk[N]) builtinCall(n N) (string, []N, bool) {
 // says it gives only when it fails (its Maybe[T] return), as calls.go's succeeded judges it. `scalar` hands on its
 // argument's result, and a type that is only Undef is kept.
 func (w *nodeWalk[N]) succeeded(n N, actual types.Type) types.Type {
+	if items, ok := w.parenthesized(n); ok && len(items) == 1 {
+		return w.succeeded(items[0], actual)
+	}
 	name, args, ok := w.builtinCall(n)
 	if !ok {
 		return actual
