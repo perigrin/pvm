@@ -11,7 +11,6 @@ import (
 
 	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/chart/load"
-	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -70,9 +69,9 @@ func (idx *NodeProjectIndex) AnalyzeFile(path string) (*NodeFileAnalysis, error)
 	}
 	if s == nil {
 		// what an import not read may have brought is in the scope once the loader's own parse has accepted the file
-		if tab, err := recognize.Embedded(); err != nil {
+		if ok, err := loaded.Accepts(src); err != nil {
 			return nil, err
-		} else if f, _ := loaded.Parse(tab, src); f != nil {
+		} else if ok {
 			if s, ref, err = cst.Parse(src, loaded.Scope()); err != nil {
 				return nil, err
 			}

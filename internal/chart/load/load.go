@@ -836,6 +836,17 @@ var startup = map[string]string{
 	"version::vcmp":                     ``,
 }
 
+// Accepts reports whether the chart accepts src, the file r loaded, as Parse reads it with the embedded tables: where it
+// does, r's scope then holds what an import not read may have brought, for a caller that parses through cst.
+func (r *Result) Accepts(src []byte) (bool, error) {
+	tab, err := recognize.Embedded()
+	if err != nil {
+		return false, err
+	}
+	f, _ := r.Parse(tab, src)
+	return f != nil, nil
+}
+
 // Parse is forest.Parse of src, the file r loaded, under r's scope, with each loader gap resolve gives added to
 // r.Unread at its statement's end, whether the chart accepts src or refuses it, so a consumer reads every loader gap
 // from Unread (perigrin: "Refusal.Gaps + loader channel (Recommended)").
