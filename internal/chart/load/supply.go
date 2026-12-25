@@ -11,6 +11,7 @@ import (
 
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/lexer"
 )
 
 // gatedBy is the feature whose being off may have a word refused. any and all are left out: a module's subs of those
@@ -24,15 +25,26 @@ var gatedBy = map[string]string{"say": "say", "state": "state", "try": "try", "c
 // "accepted with a note unless we know exactly why perl would reject something"): each word resolve wants that no
 // feature gates is a sub of unknown prototype from the last such import before it, and again for what that second
 // reading wants. A wanted word may be refused only for another inside it, so a feature is turned on once no such word is
-// left. Where the file is accepted each is a gap at its first such word; else ref stands, and r is as it was.
+// left, from the last such import whose block is still open at the word. Each round takes a word in a package or a
+// feature from an import that no round took, so there are no more rounds than those. Where the file is accepted each is a gap at its first such word; else ref stands, and r is as it was.
 // shortcut: only a refusal by scope names its words, so one that an undeclared word's lexing led to (`foo /a b/;`)
 // stands; upgrade if such files turn up.
 func (r *Result) supply(tab *grammar.Tables, src []byte, ref forest.Refusal) (*forest.Forest, forest.Refusal) {
 	hints, words, unread, taken := r.Hints, r.words, slices.Clone(r.Unread), map[string]bool{}
+	pos := make([]int, len(r.Unread))
+	for i, u := range r.Unread {
+		pos[i] = u.Pos
+	}
+	ends := forest.ScopeEnds(src, pos)
 	for next := ref; ; {
 		n := len(taken)
-		if w := wordAt(src, next.Byte); len(next.Wants) == 0 && gatedBy[w] != "" { // refused before resolve, as `$x isa Foo` is
-			next.Wants = []forest.Want{{Byte: next.Byte, Name: w}}
+		if len(next.Wants) == 0 { // refused before resolve, as `$x isa Foo` is, or inside or after a class
+			if w := wordAt(src, next.Byte); gatedBy[w] != "" {
+				next.Wants = append(next.Wants, forest.Want{Byte: next.Byte, Name: w})
+			}
+			if at := classBefore(src, next.Byte); at >= 0 {
+				next.Wants = append(next.Wants, forest.Want{Byte: at, Name: "class"})
+			}
 		}
 		for _, gated := range []bool{false, true} {
 			if len(taken) > n {
@@ -43,10 +55,10 @@ func (r *Result) supply(tab *grammar.Tables, src []byte, ref forest.Refusal) (*f
 				if gated != (feature != "") {
 					continue
 				}
+				u, ok := r.unreadBefore(w, gated, ends)
 				if gated {
-					key = "feature " + feature
+					key = fmt.Sprintf("feature %s %d", feature, u.Pos)
 				}
-				u, ok := r.unreadBefore(w, gated)
 				if !ok || taken[key] {
 					continue
 				}
@@ -82,16 +94,28 @@ func (r *Result) supply(tab *grammar.Tables, src []byte, ref forest.Refusal) (*f
 }
 
 // unreadBefore is the last import not read as a whole before w that may bring it: one that may only set hints brings no
-// sub, and a name that spells its package may come from an import into any.
-func (r *Result) unreadBefore(w forest.Want, feature bool) (Unread, bool) {
+// sub, and a name that spells its package may come from an import into any. A sub stays once its import's block ends; a
+// feature does not, and ends is where each of r.Unread's does.
+func (r *Result) unreadBefore(w forest.Want, feature bool, ends []int) (Unread, bool) {
 	var best Unread
 	found := false
-	for _, u := range r.Unread {
-		if u.Name == "" && u.Pos <= w.Byte && (feature || !u.hints && (u.Package == w.Package || strings.Contains(w.Name, "::"))) && (!found || u.Pos >= best.Pos) {
+	for i, u := range r.Unread {
+		if u.Name == "" && u.Pos <= w.Byte && (feature && w.Byte < ends[i] || !feature && !u.hints && (u.Package == w.Package || strings.Contains(w.Name, "::"))) && (!found || u.Pos >= best.Pos) {
 			best, found = u, true
 		}
 	}
 	return best, found
+}
+
+// classBefore is the byte of the last `class NAME` statement at or before byte at, -1 for none.
+func classBefore(src []byte, at int) int {
+	f, last := scan(src), -1
+	for k, t := range f.toks {
+		if t.start <= at && t.kind == lexer.Word && t.text == "class" && f.statementStart(k) && k+1 < len(f.toks) && f.toks[k+1].kind == lexer.Word {
+			last = t.start
+		}
+	}
+	return last
 }
 
 // wordAt is the word src holds at byte at, "" for none.

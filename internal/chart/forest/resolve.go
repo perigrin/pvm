@@ -122,6 +122,23 @@ func scopeEnds(raw []lexer.Token, src []byte, pos []int) []int {
 	return ends
 }
 
+// ScopeEnds is, for each byte of src in pos, the byte of src where a hint set there stops applying (scopeEnds).
+func ScopeEnds(src []byte, pos []int) []int {
+	dec, back, bad := lex.Decode(src)
+	if back == nil || bad >= 0 {
+		return scopeEnds(lex.Tokenize(src), src, pos)
+	}
+	in := make([]int, len(pos))
+	for i, p := range pos {
+		in[i] = lex.Forward(back, p)
+	}
+	ends := scopeEnds(lex.Tokenize(dec), dec, in)
+	for i, e := range ends {
+		ends[i] = int(back[e])
+	}
+	return ends
+}
+
 // operatorEnds are scopeEnds of ops' Pos.
 func operatorEnds(raw []lexer.Token, src []byte, ops []LibraryOperator) []int {
 	pos := make([]int, len(ops))

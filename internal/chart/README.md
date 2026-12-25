@@ -1080,8 +1080,14 @@ dropped readings leave a part of the file no derivation (`Refusal.Wants`). Each
 that no feature gates is read as a sub of unknown prototype, from the last
 import before it that may bring it. A feature is turned on only when no such
 word is left, because a `try` or a `say` may be refused for a word inside or
-beside it. Signatures are never turned on: without them a sub's parentheses read
-as a prototype. If the file is then accepted, each is a gap at the word, naming the import; no sub is declared
+beside it. It comes from the last such import whose block is still open at the
+word, as a hint ends with its block; a sub stays after it. A `class` statement
+at or before a refusal by the grammar counts as a word that wants its feature.
+Each parse takes a word in a package, or a feature from an import, that no
+earlier one took, and the first that has none to take is the last, so there are
+at most as many parses as the file has such pairs. Signatures are never turned
+on: without them a sub's parentheses read as a prototype. If the file is then
+accepted, each is a gap at the word, naming the import; no sub is declared
 (`Result.Decls`). If not, the first refusal stands and nothing is recorded. A
 file the chart accepts is never parsed again, so its reading does not change. A
 word whose lexing led to the refusal before `resolve` (`foo /a b/;`) is not
