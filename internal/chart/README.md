@@ -816,11 +816,17 @@ Some ways remain silent. An `import` a module inherits is not read, and the
 use has only the record that the module may define subs in its caller, except
 behind a `.tpm`, where it is a gap (issue 01a2a4ee). An `import` another
 module's code puts in `M` under a computed name leaves no record. A method called on an
-object or a class the code does not name, a `require` of a computed name, `do
+object or a class the code does not name, a `require` of a name with a variable
+in it (any other argument than a plain word is a gap), `do
 'FILE'` and a string `eval` that holds only a `require` are not marked: a gap at
 the first would be one at nearly every use of `Mojo::Base`. Nor is a call into
 another file at a module's top level, which has the record that the module may
-define a sub, nor `$^H` written under another name (`*^H`, `${"\cH"}`).
+define a sub, nor `$^H` written under another name (`*^H`, `${"\cH"}`), nor an
+array of the arguments emptied as `@{_}` or `@{a}`, nor a `next` or `last` that a
+helper sub or a string `eval` runs out of the import's loop. A lexical export is
+given the prototype of the package's sub where a `my sub` of the name hides it,
+and of the sub in `M` where a `sub M::import` written in another package means
+its own.
 Taking a reference by a computed name (`\&$name`, `\&{...}`) calls nothing; a
 later call of a reference is a gap where the file has a sub that may make a
 hint call, a reference to an `import` or a string holding `::import`, and is

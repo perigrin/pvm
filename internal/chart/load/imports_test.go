@@ -334,6 +334,8 @@ var sourceRows = []importRow{
 	{name: "top level", body: "sub import { }\nfeature->import('signatures');", src: "use M ();\n", want: []string{"feature signatures"}},
 	{name: "top level, twice", body: "sub import { }\nfeature->import('signatures');", src: "use M; no feature; use M;\n", want: []string{"feature signatures"}},
 	{name: "a lexical export", body: "sub foo ($) { 1 }\nsub import { builtin::export_lexically(foo => \\&foo) }", src: "use M;\n", want: []string{"lexical foo ($)"}},
+	{name: "another module's export_lexically", body: "sub foo ($) { 1 }\nBEGIN { package Oth; sub export_lexically { 1 } }\nsub import { Oth::export_lexically(foo => \\&foo) }", src: "use M;\n", gap: "makes a hint call the loader does not read"},
+	{name: "a lexical export by the builtin's bare name", body: "use builtin 'export_lexically';\nno warnings;\nsub foo ($) { 1 }\nsub import { export_lexically(foo => \\&foo) }", src: "use M;\n", want: []string{"lexical foo ($)"}},
 	{name: "a lexical export under a flag", body: "sub foo ($) { 1 }\nsub import { my $c = shift; for my $f (@_) { if ($f eq '-x') { builtin::export_lexically(foo => \\&foo) } } }", src: "use M '-x';\n", want: []string{"lexical foo ($)"}},
 	{name: "a lexical export, its flag not given", body: "sub foo ($) { 1 }\nsub import { my $c = shift; for my $f (@_) { if ($f eq '-x') { builtin::export_lexically(foo => \\&foo) } } }", src: "use M '-y';\n"},
 	{name: "a lexical export of a sub a glob replaces", body: "sub foo ($) { 1 }\nBEGIN { no warnings; *foo = sub ($$) { 1 } }\nsub import { builtin::export_lexically(foo => \\&foo) }", src: "use M;\n", want: []string{"lexical foo "}, gap: "its prototype is not read"},
@@ -397,11 +399,17 @@ var elsewhereRows = []importRow{
 	{name: "subs that make none", body: "use On 'off';\nsub import { off(); On::off(); On->off; require On; require strict; feature->import('say') }", src: "use M;\n", want: []string{"feature say"}},
 	{name: "a glob named by a string over import", body: "BEGIN { no strict 'refs'; *{'import'} = sub { feature->import('signatures') } }", src: "use M;\n", gap: "assigns *import"},
 	{name: "a glob named by a string over a helper", body: "require On;\nBEGIN { require On; no strict 'refs'; *{'setup'} = \\&On::on }\nsub import { setup() }", src: "use M;\n", gap: "On's on, which may"},
-	{name: "require of a file", body: "sub import { require 'Top.pm' }", src: "use M;\n", gap: "requires Top, which may"},
+	{name: "require of a file", body: "sub import { require 'Top.pm' }", src: "use M;\n", gap: "requires a file, whose top level"},
 	{name: "an unqualified class a sub shadows", body: "use Base ();\nsub Base { 'strict' }\nsub import { Base->import }", src: "use M;\n", gap: "whatever the sub Base returns"},
 	{name: "an unqualified class a lexical sub shadows", body: "use Base ();\nmy sub Base { 'strict' }\nsub import { Base->import }", src: "use M;\n", gap: "whatever the sub Base returns"},
 	{name: "an unqualified class a glob shadows", body: "use Base ();\nBEGIN { no strict 'refs'; *{'M::Base'} = sub { 'strict' } }\nsub import { Base->import }", src: "use M;\n", gap: "whatever the sub Base returns"},
 	{name: "an unqualified class after an unread load", body: "BEGIN { my $n = 'M::Base'; no strict 'refs'; *$n = sub { 'strict' } }\nuse Base ();\nsub import { Base->import }", src: "use M;\n", gap: "reads Base as the class"},
+	{name: "require of a file, in parentheses", body: "sub import { require('Top.pm') }", src: "use M;\n", gap: "requires a file, whose top level"},
+	{name: "require of a word in parentheses", body: "sub import { require(Top) }", src: "use M;\n", gap: "requires a file, whose top level"},
+	{name: "require of a file, more after it", body: "sub import { require(\"Top.pm\") || 1 }", src: "use M;\n", gap: "requires a file, whose top level"},
+	{name: "require of a name put together", body: "sub import { require 'T'.'op.pm' }", src: "use M;\n", gap: "requires a file, whose top level"},
+	{name: "CORE::require", body: "sub import { CORE::require Top }", src: "use M;\n", gap: "requires Top, which may"},
+	{name: "a class written ::feature", body: "sub import { ::feature->import('signatures') }", src: "use M;\n", gap: "reads more than one way"},
 }
 
 // TestLoaderMarksCallsElsewhere: a hint call in another file is not followed, and is a gap where the code names it. Bad

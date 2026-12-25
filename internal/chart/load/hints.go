@@ -1004,7 +1004,9 @@ func (tg *tagger) expression(from, to int, maybe bool, ctx context, line string)
 		for _, class := range tg.words(body+1, to) {
 			tg.call(ctx, line, maybe, &effect{class: class, method: importMethods[r.text(from+2)]}, "", "")
 		}
-	case name == "" && guarded == "" && base(head) == "export_lexically" && tg.exports(from+1, to, ctx, line):
+	case name == "" && guarded == "" && (head == "builtin::export_lexically" || slices.ContainsFunc(tg.st.sc.decls, func(d Decl) bool {
+		return d.Module == "builtin" && d.Name == head && head == "export_lexically"
+	})) && tg.exports(from+1, to, ctx, line):
 	case name != "" && tg.hinting()[base(name)]:
 		in := ctx
 		if guarded != "" {
@@ -1158,15 +1160,23 @@ func (tg *tagger) elsewhere(ctx context, line string, k int, seen map[int]bool) 
 	}
 	module, sub := "", ""
 	switch {
-	case t == "require":
-		if r.tokIs(k+1, lexer.Quote) {
-			file, pm := strings.CutSuffix(quoteItem(next).str, ".pm")
-			if next = ""; pm {
-				next = strings.ReplaceAll(file, "/", "::")
-			}
-		}
-		if (r.tokIs(k+1, lexer.Word) || r.tokIs(k+1, lexer.Quote)) && !pragmas[next] {
+	case t == "require" || t == "CORE::require":
+		if r.tokIs(k+1, lexer.Word) && r.text(k+2) != "(" {
 			module = next
+			break
+		}
+		literal := !r.tokIs(k+1, lexer.Number) // a version; else a file, by a name no variable is part of
+		for j, depth := k+1, 0; literal && depth >= 0 && r.text(j) != ";" && r.text(j) != "" && !statementModifiers[r.text(j)]; j++ {
+			switch r.text(j) {
+			case "(":
+				depth++
+			case ")", "}":
+				depth--
+			}
+			literal = !strings.ContainsAny(r.text(j), "$@")
+		}
+		if literal {
+			tg.gap(ctx, "line "+line+" requires a file, whose top level may make a hint call")
 		}
 	case own >= 0:
 	case t == "shift" || t == "pop" || strings.HasPrefix(t, "__") || strings.HasPrefix(t, "CORE::") || r.text(k-1) == "->":
@@ -1179,7 +1189,7 @@ func (tg *tagger) elsewhere(ctx context, line string, k int, seen map[int]bool) 
 			module, sub = tg.st.sc.decls[d].Module, t
 		}
 	}
-	if module != "" {
+	if module != "" && !pragmas[module] {
 		what := "requires " + module
 		if sub != "" {
 			what = "names or calls " + module + "'s " + sub
@@ -1598,7 +1608,7 @@ func (tg *tagger) call(ctx context, line string, maybe bool, e *effect, why, top
 		tg.gap(ctx, why)
 		return
 	}
-	c := call{class: e.class, method: e.method, list: tg.chosen(e.list), listGiven: e.listGiven}
+	c := call{class: strings.TrimPrefix(e.class, "::"), method: e.method, list: tg.chosen(e.list), listGiven: e.listGiven}
 	for i, it := range c.list {
 		if topic != "" && len(it.toks) == 1 && it.toks[0].text == "$_" {
 			c.list[i] = item{kind: str, str: topic}
