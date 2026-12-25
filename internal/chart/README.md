@@ -1524,9 +1524,10 @@ file's own sub once it is imported (`use subs 'hex'; sub hex ()
   `sub x () {7} x x & 3` as a sub's sigil, as perl does, but in
   `do {1} x x & 3` too, where perl reads an operator.
   Two forms are refused where `x` is a constant: after a handle that has the
-  name of another package's constant (`print OUT x & 3`), which the lexer
-  takes for that constant, and after a feature keyword as a handle, its
-  feature off (`print method x %h`), where the table gives `x` no call.
+  name of another package's constant, or of a lexical one out of scope
+  (`print OUT x & 3`), which the lexer takes for that constant, and after a
+  feature keyword as a handle, its feature off (`print method x %h`), where
+  the table gives `x` no call.
 - An undeclared word before a scalar in a filehandle's slot is the handle, so
   `binmode x $y` is not perl's `binmode($y->x)`. toke.c's `intuit_method`
   takes a name that starts with no capital for a method there, after any such
