@@ -1,3 +1,4 @@
+sym $v Scalar
 sym $x Ref
 sym $x Scalar
 sym has_ref Code

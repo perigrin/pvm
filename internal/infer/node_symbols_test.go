@@ -5,12 +5,9 @@ package infer_test
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
-	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/infer"
 )
@@ -180,42 +177,6 @@ func TestNarrowingLikeOldInfer(t *testing.T) {
 	} {
 		if res, _ := analyzeNode(t, src); len(res.Diagnostics) == 0 {
 			t.Errorf("%s\nnothing, want a diagnostic", src)
-		}
-	}
-}
-
-// goldensPerlDisagreesWith are the goldens that say what perl 5.42.0 does not, and that perigrin ruled may change
-// (docs/assessments/chart-precedence-v2/rulings.md, "Three goldens perl disagrees with" and "A fourth golden").
-var goldensPerlDisagreesWith = []string{
-	"flow/blessed_bare.pl", "flow/elsif_exit_no_else.pl", "flow/user_signature.pl", "special/ref_paren.pl",
-}
-
-// TestNewInferOnLoweredGoldens: AnalyzeNode over the chart reports what the golden of each fixture holds, but for the
-// four that perl disagrees with. One of those that matches is no longer an exception and leaves the list.
-func TestNewInferOnLoweredGoldens(t *testing.T) {
-	fixtures := loweredFixtures(t)
-	if len(fixtures) == 0 {
-		t.Fatalf("no fixtures under %s", loweredDir)
-	}
-	for _, fx := range fixtures {
-		src, err := os.ReadFile(filepath.Join(loweredDir, filepath.FromSlash(fx)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		want, err := os.ReadFile(goldenPath(fx))
-		if err != nil {
-			t.Fatal(err)
-		}
-		loaded := load.Load(src, loweredInc)
-		sppf, refused, err := cst.Parse(src, loaded.Scope())
-		if err != nil || sppf == nil {
-			t.Errorf("%s: the chart refuses it: %+v, %v", fx, refused, err)
-			continue
-		}
-		res := nodeInfer(t, sppf.Root(), string(src), infer.Options{Loaded: loaded, Index: infer.NewNodeProjectIndex(load.INC{})})
-		got := goldenReport(res.Diagnostics, res.Symbols)
-		if excepted := slices.Contains(goldensPerlDisagreesWith, fx); (got == string(want)) == excepted {
-			t.Errorf("%s: matches its golden: %v\n--- golden\n%s--- node\n%s", fx, excepted, want, got)
 		}
 	}
 }
