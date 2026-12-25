@@ -49,6 +49,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return types.Unknown
 	case rIncDec:
 		w.children(n, r)
+		w.forgetElements(n)
 		if first := n.Child(r, 0); first.Symbol() == "PREINC" || first.Symbol() == "PREDEC" {
 			w.checkAliased(n, n.Child(r, 1), w.text(first), "prefix")
 		} else {
@@ -80,7 +81,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 	case rCast:
 		return w.cast(n, r)
 	case rSubscript:
-		return w.subscript(n, r)
+		return w.guardedElement(n, r, w.subscript(n, r))
 	case rMy:
 		w.declare(n.Child(r, 1))
 		w.children(n, r)
@@ -106,6 +107,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return w.ternary(n, r)
 	case rRefgen:
 		w.children(n, r)
+		w.forgetElements(n) // it may be written through later
 		if sigil, _, ok := w.variable(n.Child(r, 1)); ok {
 			return refTypes[sigil]
 		}
@@ -236,13 +238,15 @@ func (w *nodeWalk[N]) infix(n N, op, shapes string, l, r N) types.Type {
 		}
 	}
 	w.walk(l)
-	if logical {
-		positive := !w.core.testsDefined(op)
+	switch {
+	case op == "//":
 		w.alternatives(1, false, func(int) bool {
-			w.under(l, positive, func() { w.walk(r) })
+			w.under(l, false, func() { w.walk(r) })
 			return false
 		})
-	} else {
+	case logical:
+		w.guarded(l, !w.core.testsDefined(op), r)
+	default:
 		w.walk(r)
 	}
 	if len(sigs) == 0 {
@@ -298,7 +302,7 @@ func (w *nodeWalk[N]) ternary(n N, r int) types.Type {
 		if i == 0 {
 			w.under(cond, true, func() { w.walk(then) })
 		} else {
-			w.walk(els)
+			w.under(cond, false, func() { w.walk(els) })
 		}
 		return false
 	})
@@ -352,6 +356,14 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	} else {
 		w.children(n, r)
 	}
+	if w.writesAlias(n, "$_") { // a map or grep block writes the list's values through it
+		w.forgetArgs(args)
+	}
+	for i, a := range args {
+		if aliasedSlot(sigs, i) {
+			w.forgetElements(a)
+		}
+	}
 	if !w.checkBuiltinArity(name, n, args) {
 		return types.Unknown
 	}
@@ -359,6 +371,7 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 		w.returned(args)
 	}
 	if strings.TrimPrefix(name, "CORE::") == "undef" {
+		w.forgetArgs(args)
 		return types.Undef
 	}
 	if len(sigs) == 0 {
@@ -413,6 +426,7 @@ func (w *nodeWalk[N]) assign(n N, r int) types.Type {
 	}
 	t := w.walk(rt)
 	w.walk(l)
+	w.forgetElements(l)
 	if !w.checkAliased(n, l, op, "infix") {
 		return types.Unknown
 	}

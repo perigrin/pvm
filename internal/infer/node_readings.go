@@ -948,7 +948,8 @@ func (s *strictness) set(on bool, cats []string) {
 
 // useStrict applies what the use or no statement n, reading r, does to the strict pragma: `use strict LIST`, `no
 // strict LIST`, a `use VERSION` of 5.11 or later, which on 5.42.0 turns on every category no `use strict` or `no
-// strict` named, and the strict hints the loader read in the module a use imports. A list it cannot read as words
+// strict` named, and the strict hints the loader read in the module a use imports; and what `use warnings` and `no
+// warnings` do to warningsOff. A list it cannot read as words
 // changes nothing, and an import the loader could not read makes no hint.
 func (w *nodeWalk[N]) useStrict(n N, r int) {
 	var module string
@@ -976,6 +977,15 @@ func (w *nodeWalk[N]) useStrict(n N, r int) {
 			}
 		}
 		w.strict.set(use, cats)
+	case module == "warnings":
+		var cats []string
+		if hasList {
+			cats, _ = w.words(list)
+			if len(cats) == 0 {
+				return
+			}
+		}
+		w.warningsOff.set(!use, cats)
 	case use && perlVersionAtLeast511(module):
 		for i := range w.strict.on {
 			if !w.strict.explicit[i] {

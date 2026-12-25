@@ -67,7 +67,8 @@ func (w *nodeWalk[N]) callRule(kind nodeRule, n N, r int) (types.Type, bool) {
 // written. Its own variables keep the types it gives them. It reads a variable from around it as widenWritten says,
 // and what it does to one is not kept, except that one it writes is widened after it. It is what f's returns give.
 func (w *nodeWalk[N]) code(body N, f func()) subReturns {
-	saved, pkg, strict := w.returns, w.pkg, w.strict
+	saved, pkg, strict, off, elems, loops := w.returns, w.pkg, w.strict, w.warningsOff, w.elems, w.loops
+	w.elems, w.loops = nil, nil // the elements may be written, and the loops over, when it is called
 	w.returns = &subReturns{known: true}
 	w.st.PushFrame()
 	w.st.EnterScope("sub")
@@ -78,7 +79,7 @@ func (w *nodeWalk[N]) code(body N, f func()) subReturns {
 	w.st.UndoFrameIn(scope)
 	w.blocks[body.Span().Start] = body.Span().End
 	rs := *w.returns
-	w.returns, w.pkg, w.strict = saved, pkg, strict
+	w.returns, w.pkg, w.strict, w.warningsOff, w.elems, w.loops = saved, pkg, strict, off, elems, loops
 	// After the code a variable it writes holds what it held or what the code wrote, as it has run or not: perl
 	// 5.42.0 -w prints 6 for `my $p = undef; sub w { $p = 5 } w(); print $p + 1`.
 	// shortcut: flow-insensitive, as infer.go's decl is; reading the writes of the subs a call reaches would keep the
@@ -474,13 +475,13 @@ func (w *nodeWalk[N]) packageStmt(n N, r int) {
 		w.pkg = name
 		return
 	}
-	saved, strict := w.pkg, w.strict
+	saved, strict, off := w.pkg, w.strict, w.warningsOff
 	w.pkg = name
 	w.st.EnterScope("block")
 	w.children(n, r)
 	w.st.ExitScope()
 	w.blocks[n.Span().Start] = n.Span().End
-	w.pkg, w.strict = saved, strict
+	w.pkg, w.strict, w.warningsOff = saved, strict, off
 }
 
 // callParts is the sub the call reading r of n names, "" for a call through a code reference, and its arguments.
@@ -510,6 +511,7 @@ func (w *nodeWalk[N]) callParts(n N, r int) (name string, args []N) {
 func (w *nodeWalk[N]) call(n N, r int) types.Type {
 	rule := ruleText(n.Rule(r))
 	name, args := w.callParts(n, r)
+	defer w.forgetArgs(args) // the sub may write them through its @_
 	for i := range n.Children(r) {
 		if c := n.Child(r, i); c.Symbol() == "block" {
 			w.code(c, func() { w.walk(c) })
@@ -706,6 +708,7 @@ func (w *nodeWalk[N]) method(n N, r int) types.Type {
 	default:
 		return types.Unknown
 	}
+	defer w.forgetArgs(args)
 	if name == "" {
 		return types.Unknown
 	}

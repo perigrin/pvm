@@ -100,3 +100,62 @@ func TestNodeInferGuards(t *testing.T) {
 		}
 	}
 }
+
+// TestNodeInferNarrowing holds programs perl 5.42.0 -w runs without a word, on which what a condition proves is what
+// keeps the walk silent, and programs it dies on or warns about, where the proof is over: what it said was written
+// since, or never held there.
+func TestNodeInferNarrowing(t *testing.T) {
+	for _, src := range []string{
+		`my $x = $ENV{NO} ? 1 : undef; my $y = !defined $x ? 0 : $x + 1; print $y`,
+		`my $x = $ENV{NO} ? [] : 5; my $y = ref $x ? 0 : $x + 1; print $y`,
+		`my $x; sub g { return } if (defined($x = $ENV{NO} ? 1 : undef)) { print $x + 1 }`,
+		`if (my $x = $ENV{NO} ? 1 : undef) { print $x + 1 }`,
+		`my @a = (1, undef); while (defined(my $x = shift @a)) { print $x + 1 }`,
+		`my $x = $ENV{NO} ? [1] : undef; if (ref($x) eq 'ARRAY') { print scalar @$x; bless $x, 'Foo' }`,
+		`my $x = \*STDOUT; my $v = *STDOUT; if (ref \$v eq 'GLOB') { close $v }`,
+		`use feature 'isa'; package Foo { sub new { bless {}, shift } sub n { 1 } } my $x = $ENV{NO} ? Foo->new : undef; if ($x isa Foo) { print $x->n + 1 }`,
+		`my @a = ($ENV{NO} ? 1 : undef); if (defined $a[0]) { print $a[0] + 1 }`,
+		`my @a = (undef, 1); if (defined $a[1]) { shift @a; shift @a; print defined $a[1] ? 1 : 0 }`,
+		`my @a = grep { defined($_) && $_ + 1 } (1, undef); print "@a"`,
+		`for my $i (1, 2) { my $x = $i == 1 ? undef : 3; next unless defined $x; print $x + 1 }`,
+		`for my $i (1, 2) { my $x = $i == 1 ? undef : 3; if (!defined $x) { next } print $x + 1 }`,
+		`for my $i (1, 2) { my $x = $i == 1 ? undef : 3; defined $x or next; print $x + 1 }`,
+		`my $x = $ENV{HOME} ? 1 : undef; defined $x or die "no"; print $x + 1`,
+		`my $x = $ENV{HOME} ? 1 : undef; !defined $x and exit; print $x + 1`,
+		`my $y = {}; eval { die "x"; $y = undef; }; bless $y, 'Foo'; print ref $y`,
+		`my $y = 1; sub t { return 1; $y = undef } print $y + 1`,
+		`my $x = undef; $x->{k} = 1; bless $x, 'Foo'; print ref $x`,
+		`my $x = undef; push @{ $x->[0] }, 1; bless $x, 'Foo'; print ref $x`,
+		`my $x = undef; { no warnings 'uninitialized'; print $x + 1 }`,
+		`no warnings 'numeric'; print "abc" + 1`,
+		`my $x = $ENV{NO} ? 1 : undef; defined $x or $x = 2; print $x + 1`,
+		`my $x = undef; $x ||= 2; print $x + 1`,
+		`my $x = undef; $x //= 2; print $x + 1`,
+		`my $x = $ENV{NO} ? 1 : undef; unless (defined $x) { print 1 } else { print $x + 1 }`,
+		`sub f { my $v = shift; defined $v } my $x = $ENV{NO} ? 1 : undef; print f($x) ? $x + 1 : 0`,
+	} {
+		if res, _ := analyzeNode(t, src); len(res.Diagnostics) > 0 {
+			t.Errorf("%s\n%v, want nothing", src, res.Diagnostics)
+		}
+	}
+	for _, src := range []string{
+		`my @r = ({}, undef); if (ref $r[0]) { shift @r; bless $r[0], 'Foo' }`,
+		`my @r = ({}, undef); if (ref $r[0]) { $r[0]++; bless $r[0], 'Foo' }`,
+		`my @r = ({}, undef); if (ref $r[0]) { undef $r[0]; bless $r[0], 'Foo' }`,
+		`my @r = ({}, undef); if (ref $r[0]) { $_ = undef for @r; bless $r[0], 'Foo' }`,
+		`my @r = ({}, undef); if (ref $r[0]) { for my $e (@r) { $e = undef } bless $r[0], 'Foo' }`,
+		`my @r = ({}, undef); if (ref $r[0]) { my @s = map { $_ = undef } @r; bless $r[0], 'Foo' }`,
+		`sub s1 { $_[0] = undef } my @r = ({}, undef); if (ref $r[0]) { s1($r[0]); bless $r[0], 'Foo' }`,
+		`my @r = ({}, undef); if (ref $r[0]) { my $i = 0; $r[$i] = undef; bless $r[0], 'Foo' }`,
+		`my @r = ({}, undef); if (ref $r[0]) { } bless $r[1], 'Foo'`,
+		`my $x = 1; for my $i (1, 2) { $x = undef; next unless defined $x; } print $x + 1`,
+		`my $x = undef; { no warnings 'uninitialized'; } print $x + 1`,
+		`my $x = undef; { no warnings 'numeric'; print $x + 1 }`,
+		`my $x = $ENV{NO} ? 1 : undef; defined $x or print 'no'; print $x + 1`,
+		`my $x = $ENV{NO} ? 1 : undef; my $y = defined $x ? 0 : $x + 1`,
+	} {
+		if res, _ := analyzeNode(t, src); len(res.Diagnostics) == 0 {
+			t.Errorf("%s\nnothing, want a diagnostic", src)
+		}
+	}
+}

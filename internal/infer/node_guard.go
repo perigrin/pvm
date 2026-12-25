@@ -4,6 +4,8 @@
 package infer
 
 import (
+	"maps"
+	"slices"
 	"strings"
 
 	"tamarou.com/pvm/internal/types"
@@ -21,8 +23,112 @@ func (w *nodeWalk[N]) under(cond N, holds bool, walk func()) {
 	names := w.narrowBy(cond, holds)
 	walk()
 	for _, name := range names {
-		w.st.Shadow(name)
+		w.shadow(name)
 	}
+}
+
+// shadow records what name, a variable or an element of one, holds now, as SymbolTable.Shadow does.
+func (w *nodeWalk[N]) shadow(name string) {
+	if t, ok := w.elems[w.elemKey(name)]; ok {
+		w.st.shadow(Symbol{Name: name, Type: t, Kind: SymVariable})
+		return
+	}
+	w.st.Shadow(name)
+}
+
+// guarded walks x, which runs only where cond, walked before it, holds, or fails, as holds says: the right of `&&` or
+// `||`, or a statement with an if or unless modifier. Where x always exits, what follows runs only where cond went the
+// other way, and where it leaves a loop, as leaveLoop says. A variable cond tests and x writes holds, past them, what x
+// left it or what it was where cond went the other way: `defined $x or $x = 1` leaves $x defined.
+func (w *nodeWalk[N]) guarded(cond N, holds bool, x N) {
+	skipped := map[string]types.Type{}
+	for _, g := range w.guards(cond, !holds) {
+		t, seen := skipped[g.VarName]
+		if !seen {
+			t = w.guardedVar(g.VarName)
+		}
+		skipped[g.VarName], _ = g.narrow(t)
+	}
+	wrote := map[string]types.Type{}
+	w.alternatives(1, false, func(int) bool {
+		names := w.narrowBy(cond, holds)
+		was := map[string]types.Type{}
+		for _, name := range names {
+			was[name] = w.guardedVar(name)
+		}
+		w.walk(x)
+		for _, name := range names {
+			w.shadow(name)
+			if t := w.guardedVar(name); t != was[name] {
+				wrote[name] = t
+			}
+		}
+		return w.exits(x)
+	})
+	switch {
+	case w.exits(x):
+		w.narrowBy(cond, !holds)
+	case w.leavesLoop(x):
+		w.leaveLoop(cond, !holds)
+	default:
+		for name, t := range wrote {
+			if other, ok := skipped[name]; ok {
+				w.st.UpdateType(name, types.Join(other, t))
+			}
+		}
+	}
+}
+
+// enterLoop starts a loop, and the func it returns ends it: past the loop each variable a next, last or redo in it
+// narrowed holds also what it held where that left, since what follows runs on that path too.
+func (w *nodeWalk[N]) enterLoop() func() {
+	w.loops = append(w.loops, map[scopedName]types.Type{})
+	return func() {
+		left := w.loops[len(w.loops)-1]
+		w.loops = w.loops[:len(w.loops)-1]
+		for v, t := range left {
+			if sym, held := v.scope.symbols[v.name]; held && v.scope.open {
+				sym.Type = types.Join(sym.Type, t)
+				w.st.set(v, sym)
+			}
+		}
+	}
+}
+
+// leaveLoop narrows what follows a next, last or redo that runs only where cond went the other way than holds says: the
+// rest of the loop runs only where cond holds, or fails. What the variables held before is noted for each loop around
+// it, as a label may leave any of them. perl 5.42.0 -w is silent on `next unless defined $x; print $x + 1`.
+func (w *nodeWalk[N]) leaveLoop(cond N, holds bool) {
+	if len(w.loops) == 0 {
+		return
+	}
+	for _, g := range w.guards(cond, holds) {
+		if s := w.st.scopeOf(g.VarName); s != nil {
+			v := scopedName{s, g.VarName}
+			for _, left := range w.loops {
+				left[v] = types.Join(left[v], s.symbols[g.VarName].Type)
+			}
+		}
+	}
+	w.narrowBy(cond, holds)
+}
+
+// leavesLoop reports whether n, a statement, an expression or a block, always ends in a next, last or redo.
+func (w *nodeWalk[N]) leavesLoop(n N) bool {
+	if n.Readings() != 1 {
+		return false
+	}
+	switch rule := ruleText(n.Rule(0)); {
+	case rule == "stmtseq ::= stmtseq fullstmt":
+		return w.leavesLoop(n.Child(0, 1))
+	case strings.HasPrefix(rule, "block ::=") || strings.HasPrefix(rule, "mblock ::="):
+		return w.leavesLoop(n.Child(0, 2))
+	case nodeRules[rule] == rLoopex:
+		op := w.text(n.Child(0, 0))
+		return op == "next" || op == "last" || op == "redo"
+	}
+	c, ok := w.only(n, 0)
+	return ok && w.leavesLoop(c)
 }
 
 // guards is each guard on one variable known where cond holds, or where it fails, as flow.go's flatten gives them.
@@ -42,15 +148,169 @@ func (w *nodeWalk[N]) guards(cond N, holds bool) []*guardResult {
 
 // applyGuards narrows the variables guards are on, and returns the names of those it narrowed, in guards' order.
 func (w *nodeWalk[N]) applyGuards(guards []*guardResult) []string {
-	shadows, _ := guardShadows(guards, w.st)
 	var names []string
 	for _, g := range guards {
-		if t, ok := shadows[g.VarName]; ok && w.st.UpdateType(g.VarName, t) {
+		t, ok := g.narrow(w.guardedVar(g.VarName))
+		if !ok {
+			continue
+		}
+		if strings.HasSuffix(g.VarName, "]") {
+			w.elems = maps.Clone(w.elems)
+			if w.elems == nil {
+				w.elems = map[scopedName]types.Type{}
+			}
+			w.elems[w.elemKey(g.VarName)] = t
+		} else if !w.st.UpdateType(g.VarName, t) {
+			continue
+		}
+		if g.ClassName != "" && !g.Negated {
+			w.st.UpdateClassType(g.VarName, g.ClassName)
+		}
+		if !slices.Contains(names, g.VarName) {
 			names = append(names, g.VarName)
-			delete(shadows, g.VarName)
 		}
 	}
 	return names
+}
+
+// narrow is the type a value of type t has where g holds, and whether g says anything of it.
+func (g *guardResult) narrow(t types.Type) (types.Type, bool) {
+	if g.Negated {
+		return types.NegateGuard(guardedType(t), g.Guard)
+	}
+	return types.NarrowByGuard(guardedType(t), g.Guard)
+}
+
+// guardedVar is the type of the variable or element a guard names.
+func (w *nodeWalk[N]) guardedVar(name string) types.Type {
+	if array, _, ok := strings.Cut(name, "["); ok {
+		if t, ok := w.elems[w.elemKey(name)]; ok {
+			return t
+		}
+		return w.element("@" + array[1:])
+	}
+	return w.lookupVar(name[:1], name[1:])
+}
+
+// elemKey is where elems holds what is known of the element name, `$a[0]`.
+func (w *nodeWalk[N]) elemKey(name string) scopedName {
+	array, _, _ := strings.Cut(name, "[")
+	return scopedName{w.st.scopeOf("@" + strings.TrimPrefix(array, "$")), name}
+}
+
+// elemName is the array n takes an element of by an index in brackets, and the element's name where the index is a
+// literal number: `a` and `$a[0]` for `$a[0]`, `a` and "" for `$a[$i]`. An element through a reference has neither.
+func (w *nodeWalk[N]) elemName(n N) (array, name string) {
+	u, rule := w.unwrap(n)
+	if nodeRules[rule] != rSubscript || u.Child(0, 1).Symbol() != "PERLY_BRACKET_OPEN" {
+		return "", ""
+	}
+	sigil, array, ok := w.variable(u.Child(0, 0))
+	if !ok || sigil != "$" {
+		return "", ""
+	}
+	if i, irule := w.unwrap(u.Child(0, 2)); nodeRules[irule] == rThing {
+		if t := w.text(i); strings.Trim(t, "0123456789") == "" {
+			name = "$" + array + "[" + t + "]"
+		}
+	}
+	return array, name
+}
+
+// guardedElement is the type of the element n, reading r, which its own rule types t: what a condition proves of it
+// where it is one of a named array's. An element reached through a scalar, `$x->{k}`, leaves the scalar a reference to
+// what holds it: perl 5.42.0 makes one of an undef $x, and under strict refs dies on any other value.
+func (w *nodeWalk[N]) guardedElement(n N, r int, t types.Type) types.Type {
+	if _, name := w.elemName(n); name != "" {
+		if known, ok := w.elems[w.elemKey(name)]; ok {
+			return known
+		}
+		return t
+	}
+	if n.Child(r, 1).Symbol() != "ARROW" {
+		return t
+	}
+	ref := types.HashRef
+	if n.Child(r, 2).Symbol() == "PERLY_BRACKET_OPEN" {
+		ref = types.ArrayRef
+	}
+	if sigil, name, ok := w.variable(n.Child(r, 0)); ok && sigil == "$" {
+		held := w.lookupVar(sigil, name)
+		w.st.UpdateType("$"+name, held&(types.BlessedRef&^(types.Object|types.Regex))|ref)
+	}
+	return t
+}
+
+// forgetElements drops what is known of the elements a write to n may change: each of any array named in n, whole, by
+// an element or by a slice.
+func (w *nodeWalk[N]) forgetElements(n N) {
+	if len(w.elems) == 0 {
+		return
+	}
+	arrays := map[string]bool{}
+	w.each(n, func(c N) {
+		if sigil, name, ok := w.variable(c); ok {
+			if agg, held := w.aggregate[c.ID()]; held {
+				sigil = agg
+			}
+			arrays[name] = arrays[name] || sigil == "@"
+		}
+	})
+	kept := map[scopedName]types.Type{}
+	for v, t := range w.elems {
+		if array, _, _ := strings.Cut(v.name[1:], "["); !arrays[array] {
+			kept[v] = t
+		}
+	}
+	w.elems = kept
+}
+
+// writesAlias reports whether code under n may write the variable name, which aliases each value of a list: by an
+// assignment, an increment, a reference taken to it, or a call given it, whose @_ aliases it.
+func (w *nodeWalk[N]) writesAlias(n N, name string) bool {
+	if len(w.elems) == 0 {
+		return false // no fact a write could change
+	}
+	names := func(n N) (found bool) {
+		w.each(n, func(c N) {
+			sigil, v, ok := w.variable(c)
+			found = found || ok && sigil+v == name
+		})
+		return found
+	}
+	writes := false
+	w.each(n, func(c N) {
+		for r := range c.Readings() {
+			switch nodeRules[ruleText(c.Rule(r))] {
+			case rAssign:
+				writes = writes || names(c.Child(r, 0))
+			case rIncDec, rRefgen, rCall, rMethod:
+				writes = writes || names(c)
+			}
+		}
+	})
+	return writes
+}
+
+// forgetArgs is forgetElements for the arguments of a call.
+func (w *nodeWalk[N]) forgetArgs(args []N) {
+	for _, a := range args {
+		w.forgetElements(a)
+	}
+}
+
+// factsInBoth is the facts of elements a and b share.
+func factsInBoth(a, b map[scopedName]types.Type) map[scopedName]types.Type {
+	if len(a) == 0 || sameMap(a, b) {
+		return a
+	}
+	both := map[scopedName]types.Type{}
+	for v, t := range a {
+		if u, ok := b[v]; ok && u == t {
+			both[v] = t
+		}
+	}
+	return both
 }
 
 // guard is the guard the condition n states, nil for none: a scalar's truth, `defined`, `ref`, `isa`, a function
@@ -58,8 +318,9 @@ func (w *nodeWalk[N]) applyGuards(guards []*guardResult) []string {
 // result is itself such a guard on its parameter is one on its argument.
 func (w *nodeWalk[N]) guard(n N, user bool) *guardResult {
 	on := func(v N, g types.GuardPattern) *guardResult {
-		if w.isArg0(v) {
-			return &guardResult{VarName: "$_[0]", Guard: g}
+		v = w.assignedVar(v)
+		if _, name := w.elemName(v); name != "" {
+			return &guardResult{VarName: name, Guard: g}
 		}
 		if sigil, name, ok := w.variable(v); ok && sigil == "$" {
 			return &guardResult{VarName: "$" + name, Guard: g}
@@ -81,7 +342,19 @@ func (w *nodeWalk[N]) guard(n N, user bool) *guardResult {
 		return nil
 	case "termrelop ::= term NCRELOP term":
 		if w.text(u.Child(0, 1)) == "isa" {
-			return on(u.Child(0, 0), types.GuardPattern{Kind: types.GuardIsa})
+			g := on(u.Child(0, 0), types.GuardPattern{Kind: types.GuardIsa})
+			if _, crule := w.unwrap(u.Child(0, 2)); g != nil && crule == "term ::= BAREWORD" {
+				g.ClassName = w.text(u.Child(0, 2))
+			}
+			return g
+		}
+		return nil
+	case "eqopchain ::= term CHEQOP term":
+		if w.text(u.Child(0, 1)) == "eq" {
+			if g := w.refEqGuard(u.Child(0, 0), u.Child(0, 2), on); g != nil {
+				return g
+			}
+			return w.refEqGuard(u.Child(0, 2), u.Child(0, 0), on)
 		}
 		return nil
 	}
@@ -116,6 +389,40 @@ func (w *nodeWalk[N]) guard(n N, user bool) *guardResult {
 		return nil
 	}
 	return on(n, types.GuardPattern{Kind: types.GuardTruthy})
+}
+
+// refEqGuard is the guard `ref($v) eq 'TYPE'` states on $v, that it is such a reference, or `ref(\$v) eq 'TYPE'`, of
+// what $v itself holds, with call the `ref` and lit the literal; nil for anything else.
+func (w *nodeWalk[N]) refEqGuard(call, lit N, on func(N, types.GuardPattern) *guardResult) *guardResult {
+	name, args, ok := w.builtinCall(call)
+	content, known := w.literalContent(lit)
+	if !ok || name != "ref" || len(args) != 1 || !known || content == "" {
+		return nil
+	}
+	if u, rule := w.unwrap(args[0]); nodeRules[rule] == rRefgen {
+		return on(u.Child(0, 1), types.GuardPattern{Kind: types.GuardReferent, RefType: content})
+	}
+	return on(args[0], types.GuardPattern{Kind: types.GuardRef, RefType: content})
+}
+
+// assignedVar is the scalar n assigns where n is a scalar assignment, `$x = EXPR` or `my $x = EXPR`, which is what a
+// condition on n tests: perl 5.42.0 -w is silent on `if (my $pid = fork) { waitpid($pid, 0) }`. The value of a list
+// assignment is a count. Anything else is n.
+func (w *nodeWalk[N]) assignedVar(n N) N {
+	if items, ok := w.parenthesized(n); ok && len(items) == 1 {
+		n = items[0]
+	}
+	l, _, ok := w.assignment(n)
+	if !ok {
+		return n
+	}
+	if u, rule := w.unwrap(l); strings.HasPrefix(rule, "myattrterm ::= KW_MY myterm") {
+		l = u.Child(0, 1)
+	}
+	if _, list := w.parenthesized(l); list {
+		return n
+	}
+	return l
 }
 
 // userGuard is the guard on arg a call of the sub whose body is body states: the sub takes one parameter, which only

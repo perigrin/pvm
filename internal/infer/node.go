@@ -124,6 +124,9 @@ type nodeWalk[N cst.Node[N]] struct {
 	aggregate map[cst.ID]string
 	// blocks is where each block walked so far ends, by where it starts.
 	blocks map[int]int
+	// loops is, innermost last, for each loop being walked, the types a variable had where a next, last or redo left it
+	// that the walk narrowed past it, as leaveLoop says.
+	loops []map[scopedName]types.Type
 	// returns is what the returns of the sub being walked give; nil outside a sub.
 	returns *subReturns
 	// assigned is every variable an assignment anywhere in the file writes, by name, as assignedNames says.
@@ -170,6 +173,8 @@ type armEnds []map[scopedName]entry
 // keeps them all. With a keep the arms are readings, of which perl has one: what one declares is put back before the
 // next too, and is there after them only where a kept one leaves it.
 func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func(armEnds) []int) {
+	elems := w.elems
+	left := elems // the element facts every arm leaves
 	before := map[scopedName]entry{}
 	updated := map[scopedName]Symbol{} // what the span around the arms is told of: each name an arm updates, before it does
 	all := make(armEnds, k)
@@ -178,7 +183,11 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 		if keep != nil {
 			w.st.StartLog()
 		}
+		w.elems = elems
 		exits := arm(i)
+		if !exits {
+			left = factsInBoth(left, w.elems)
+		}
 		wrote := map[scopedName]entry{}
 		inner := map[scopedName]entry{} // what the arm left the variables of a block in it, which nothing after it reads
 		for v, was := range w.st.Touched() {
@@ -209,6 +218,7 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 			}
 		}
 	}
+	w.elems = left
 	var kept []int
 	if keep == nil {
 		kept = allReadings(k)
@@ -243,6 +253,9 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 			sym.Type = types.Join(sym.Type, s.Type)
 			sym.ElemType = types.Join(sym.ElemType, s.ElemType)
 			sym.PossibleUndef = sym.PossibleUndef || s.PossibleUndef
+			if s.ClassType != sym.ClassType {
+				sym.ClassType = ""
+			}
 		}
 		if missing { // perl may not have it, or has another of its name
 			sym = joinRest(sym, Symbol{})
@@ -497,7 +510,7 @@ func (w *nodeWalk[N]) checkOperand(n N, expected types.Type, op, side string) {
 		return
 	}
 	severity, message, ok := operandMismatch(w.opts, actual, expected, op, side)
-	if !ok {
+	if !ok || w.opts.silenced(w.warningsOff, actual, expected) {
 		return
 	}
 	sp := n.Span()

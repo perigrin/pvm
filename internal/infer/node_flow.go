@@ -19,12 +19,12 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		return types.Unknown
 	case rBlock:
 		// A package statement in the block, and the strict pragma a use in it sets, are in force to its end.
-		pkg, strict := w.pkg, w.strict
+		pkg, strict, off := w.pkg, w.strict, w.warningsOff
 		w.st.EnterScope("block")
 		w.children(n, r)
 		w.st.ExitScope()
 		w.blocks[n.Span().Start] = n.Span().End
-		w.pkg, w.strict = pkg, strict
+		w.pkg, w.strict, w.warningsOff = pkg, strict, off
 	case rIf:
 		w.st.EnterScope("if")
 		cond, then, els := n.Child(r, 3), n.Child(r, 5), n.Child(r, 6)
@@ -35,6 +35,7 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		w.st.EnterScope("loop")
 		cond := n.Child(r, 3)
 		w.walk(cond)
+		defer w.enterLoop()()
 		w.alternatives(1, false, func(int) bool {
 			w.under(cond, n.Child(r, 0).Symbol() == "KW_WHILE", func() {
 				for i := 5; i < n.Children(r); i++ {
@@ -49,7 +50,17 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 	case rModifier:
 		w.modifier(n, r)
 	default:
+		if n.Symbol() == "bare_statement_block" { // a loop that runs once
+			defer w.enterLoop()()
+		}
 		w.children(n, r)
+		// What follows a statement that always exits never runs, so what it does is undone where the scope ends. A
+		// reading weighed against others is walked in frames of its own, which that would cross.
+		if n.Symbol() == "fullstmt" && len(w.weighing) == 0 {
+			if x, ok := w.expression(n); ok && w.exits(x) {
+				w.st.Unreached()
+			}
+		}
 	}
 	return types.Any
 }
@@ -90,6 +101,8 @@ func (w *nodeWalk[N]) ifChain(cond N, positive bool, then, els N) {
 		if g := w.guard(cond, true); g != nil && g.Compound == nil {
 			w.narrowBy(cond, !positive)
 		}
+	} else if !exhaustive && w.leavesLoop(then) {
+		w.leaveLoop(cond, !positive)
 	}
 }
 
@@ -133,6 +146,7 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 			}
 		}
 	}
+	defer w.enterLoop()()
 	w.alternatives(1, false, func(int) bool {
 		walk := func() {
 			for _, b := range body {
@@ -146,6 +160,17 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 		}
 		return false
 	})
+	if hasList && !cstyle {
+		alias := "$_"
+		for i := range n.Children(r) {
+			if sigil, name, ok := w.variable(n.Child(r, i)); ok {
+				alias = sigil + name
+			}
+		}
+		if w.writesAlias(n, alias) {
+			w.forgetElements(list)
+		}
+	}
 	w.st.ExitScope()
 }
 
@@ -174,23 +199,21 @@ func (w *nodeWalk[N]) modifier(n N, r int) {
 	x, kw, cond := n.Child(r, 0), n.Child(r, 1).Symbol(), n.Child(r, 2)
 	w.walk(cond)
 	positive := kw != "KW_UNLESS" && kw != "KW_UNTIL"
+	if kw != "KW_FOR" && kw != "KW_WHILE" && kw != "KW_UNTIL" {
+		w.guarded(cond, positive, x)
+		return
+	}
+	defer w.enterLoop()()
 	_, rule := w.unwrap(x)
 	w.alternatives(1, false, func(int) bool {
-		switch {
-		case kw == "KW_FOR":
-			w.walk(x)
-		case kw != "KW_WHILE" && kw != "KW_UNTIL":
-			w.under(cond, positive, func() { w.walk(x) })
-		case rule == "termdo ::= KW_DO block":
-			w.walk(x)
-		default:
+		if kw != "KW_FOR" && rule != "termdo ::= KW_DO block" {
 			w.narrowBy(cond, positive)
-			w.walk(x)
 		}
+		w.walk(x)
 		return false
 	})
-	if (kw == "KW_IF" || kw == "KW_UNLESS") && w.exits(x) {
-		w.narrowBy(cond, !positive)
+	if kw == "KW_FOR" && w.writesAlias(x, "$_") {
+		w.forgetElements(cond)
 	}
 }
 

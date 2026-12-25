@@ -375,9 +375,14 @@ func (st *SymbolTable) Define(sym Symbol) {
 // once the walk has put name back. No lookup made by the walk finds it. A name no scope holds, "" too, is a no-op.
 func (st *SymbolTable) Shadow(name string) {
 	if sym, ok := st.Lookup(name); ok {
-		st.current.children = append(st.current.children,
-			&Scope{Name: "guard", parent: st.current, symbols: map[string]Symbol{name: sym}})
+		st.shadow(sym)
 	}
+}
+
+// shadow records sym as Shadow does.
+func (st *SymbolTable) shadow(sym Symbol) {
+	st.current.children = append(st.current.children,
+		&Scope{Name: "guard", parent: st.current, symbols: map[string]Symbol{sym.Name: sym}})
 }
 
 // Lookup searches the current scope and each ancestor for name, returning the
