@@ -1489,9 +1489,8 @@ file's own sub once it is imported (`use subs 'hex'; sub hex ()
   a block's `}` `internal/lexer` cannot tell whether a statement ended: it
   opens a pattern at the `/` of `x / 2`, which is refused, and reads the `&` of
   `sub x () {7} x x & 3` as a sub's sigil, as perl does, but in
-  `do {1} x x & 3` too, where perl reads an operator. After a `CORE::` operator
-  that takes an argument, `CORE::lc x / 2` opens a pattern too and is refused.
-  Two more are refused where `x` is a constant: after a handle that has the
+  `do {1} x x & 3` too, where perl reads an operator.
+  Two forms are refused where `x` is a constant: after a handle that has the
   name of another package's constant (`print OUT x & 3`), which the lexer
   takes for that constant, and after a feature keyword as a handle, its
   feature off (`print method x %h`), where the table gives `x` no call.
