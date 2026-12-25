@@ -1043,6 +1043,8 @@ each statement is one of three things.
     still edited as perl edits them: on 5.42.0, `perl -Ia -e 'BEGIN { shift
     @INC } use IM;'` dies Can't locate with `a` gone, and here `IM` is a gap,
     never read from `a`. An entry not computed leaves `@INC` unknown.
+    An edit in a module stands once the module is read, even where its load
+    may have died, in an `eval` say, and what it defines is dropped.
   - `chdir 'DIR'`, `chdir('DIR')` or `chdir 'DIR' or die ...`, under no
     modifier or `if`/`unless` a `-d`, `-e` or `-f` test on a literal, which
     moves the working directory against the filesystem as perl's does: perl's
