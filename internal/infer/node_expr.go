@@ -204,14 +204,15 @@ func (w *nodeWalk[N]) cast(n N, r int) types.Type {
 	return derefTypes[sigil]
 }
 
-// constKey is a hash key written as a constant: a bare word, or a string literal that interpolates nothing.
+// constKey is a hash key written as a constant: a bare word, or a string literal that interpolates nothing. `{+FOO}`
+// is no bare word but what FOO gives.
 func (w *nodeWalk[N]) constKey(n N) (string, bool) {
 	if n.Readings() == 0 {
 		return "", false
 	}
 	u, rule := w.unwrap(n)
 	if rule == "term ::= BAREWORD" {
-		return w.text(u), true
+		return w.text(u), u.Span() == n.Span()
 	}
 	return w.literalContent(n)
 }
@@ -276,19 +277,10 @@ func (w *nodeWalk[N]) infix(n N, op, shapes string, l, r N) types.Type {
 	return result
 }
 
-// prefix types a prefix operator from its CORE.tpm candidates, except that minus and plus keep a numeric operand's own
-// type: -5 is an Int and -5.5 a Num. Plus is the identity, its operand's value.
+// prefix types a prefix operator from its CORE.tpm candidates, except that minus keeps a numeric operand's own type: -5
+// is an Int and -5.5 a Num.
 func (w *nodeWalk[N]) prefix(n N, r int) types.Type {
 	op, operand := w.text(n.Child(r, 0)), n.Child(r, 1)
-	if op == "+" {
-		ctx := w.ctx[n.ID()]
-		if ctx != types.ListCtx {
-			ctx = types.ScalarCtx
-		}
-		w.ctx[operand.ID()] = ctx
-		w.walk(operand)
-		return w.valueOf(operand)
-	}
 	t := w.walk(operand)
 	sigs := w.core.operator(op, "prefix")
 	if len(sigs) == 0 {

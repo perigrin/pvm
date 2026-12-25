@@ -1260,8 +1260,11 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 				brace := strings.Contains(rule, "PERLY_BRACE_OPEN expr")
 				for i := range n.Children(r) {
 					if c := n.Child(r, i); c.Symbol() == "expr" && brace {
+						// `{+foo}` is no string: perl 5.42.0 calls foo, or refuses the bareword.
 						if items := w.items(c); len(items) == 1 {
-							str(items[0])
+							if u, _ := w.unwrap(items[0]); u.Span() == items[0].Span() {
+								str(items[0])
+							}
 						}
 					}
 				}

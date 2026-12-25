@@ -318,9 +318,7 @@ func (w *nodeWalk[N]) flattens(arg N) bool {
 	case rSubscript:
 		// `(1, 2)[0, 1]` and `qw(a b)[0, 1]` are slices of a list.
 		return strings.HasPrefix(rule, "subscripted ::= PERLY_PAREN_OPEN") || strings.HasPrefix(rule, "subscripted ::= QWLIST")
-	case rPrefix:
-		return w.text(u.Child(0, 0)) == "+" && w.flattens(u.Child(0, 1))
-	case rArylen, rGlob, rIncDec, rAnonArray, rAnonHash, rAnonSub:
+	case rPrefix, rArylen, rGlob, rIncDec, rAnonArray, rAnonHash, rAnonSub:
 		return false
 	case rVariable:
 		return !strings.HasPrefix(rule, "scalar ::=")

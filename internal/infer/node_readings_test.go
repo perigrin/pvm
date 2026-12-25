@@ -853,6 +853,7 @@ func TestStrictSubsWordPlaces(t *testing.T) {
 		"my $l = -l _", "untie *STDIN", "close *AutoSplit::IN if defined *AutoSplit::IN{IO}", "next L if 0",
 		"select FH", "select(FH)", "chdir DH", "truncate FH, 0",
 		"open(my $dup, '>&', STDOUT)", "open(FH, '<&=', DH)", "our $late = 1 unless defined $late", "our ($p1, $p2) = (1, $p1)",
+		"my %p = (+foo => 1)", "my $q = -+foo", "close +FH", "my $s = $o isa +Foo",
 	}, "; ") + ";"
 	src = "use feature 'isa'; L: { " + src + " }"
 	res, _ := analyzeNode(t, src)
@@ -865,6 +866,7 @@ func TestStrictSubsWordPlaces(t *testing.T) {
 	for src, code := range map[string]string{
 		"my $x = defined FH":            infer.CodeStrictSubs, // no handle's slot
 		"open(my $f, '>', FH)":          infer.CodeStrictSubs,
+		"my %h; my $x = $h{+foo}":       infer.CodeStrictSubs,
 		"our $n = sub { $n }":           infer.CodeStrictVars,
 		"my $y = $n; our $n; my $z; $n": infer.CodeStrictVars,
 	} {
