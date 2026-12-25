@@ -4132,7 +4132,7 @@ False types first, then the diagnostic, then the wide ones. Where perl 5.42.0's 
 
 ```yaml
 title: Govern the perl-recorded infer goldens by a known-miss list, and run the infer golden ratchet on the new infer
-state: pending
+state: in-progress
 urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
@@ -4144,7 +4144,16 @@ blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 - 01a27252-eca6-7cdb-8c8c-015a74d7a787
 created: 2026-12-14T02:12:46.772461107Z
-updated: 2026-12-25T21:57:11.724729958Z
+updated: 2026-12-25T23:51:09.372870586Z
+sessions:
+- start_sha: d37ba6e3bf16ec3f822a2b33d072f6b00485f370
+  end_sha: ""
+  commits: 0
+  started_at: 2026-12-25T23:51:09.372870586Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-180
+  timestamp: 2026-12-25T23:51:09.372870586Z
 labels:
 - model:opus
 assigned: agent:83bb085ccd05-180
