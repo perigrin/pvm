@@ -178,18 +178,18 @@ Known limits, timed on the whole of `forest.Parse` unless said otherwise:
 - a word used again starts as it was last decided (`forest/`,
   below), so what costs is the number of different words to decide, and of
   uses that go against the last. 320 lines of `$r = $r * c1 / 180`, each
-  with a constant of its own name, take 1.8 s; with one name for all, as in
+  with a constant of its own name, take 1.9 s; with one name for all, as in
   320 subs of `return $r * pi / 180`, 0.2 s. A word whose reading changes at
   every use, as between two packages, costs a path a use again;
 - the size of the file still counts: a 100 KB file of 14-line subs, each
-  dividing once by the same imported constant, takes 1.3 s, and one of 8-line
-  subs 2.3 s, on two paths each;
+  dividing once by the same imported constant, takes 0.6 s, and one of 8-line
+  subs 1.2 s, on two paths each;
 - where a word's readings lex alike up to the `}` that closes its block, as
   in `node { name => 'n', child => ` or `new Foo { child => ` nested, telling
   that takes both readings to that `}` from every level, so one walk is a
   square of the depth. `new Foo` changes no path; the hash config changes one
-  for each different word, so with one word for all levels it takes 0.03 s at
-  40 levels, 0.14 s at 80 and 0.7 s at 160, and with a word of its own for
+  for each different word, so with one word for all levels it takes 0.04 s at
+  40 levels, 0.15 s at 80 and 0.6 s at 160, and with a word of its own for
   each level it is a cube, 1.4 s at 80. The memory is one walk's, a square of
   the depth: about 600 MB resident at 160. It is not only hash configs:
   `foo { a => ` nested, `foo` imported with the prototype `&@`, does the same;
@@ -1246,7 +1246,9 @@ file's own sub once it is imported (`use subs 'hex'; sub hex ()
   putting a sub there is not seen, and the term stays.
 - `internal/lexer` reads what follows a builtin as if nothing overrode it, so
   after such a sub `hex / 3`, `hex % 3` and `hex x 3` are refused, `hex & 3`
-  is a call, and `hex *{$y}` is refused, its `{` being a glob's.
+  is a call, and `hex *{$y}` is refused, its `{` being a glob's. A sub
+  called after `*` is a glob's name too: `hex * foo 3, 4` is refused, and
+  with `sub foo ($)`, `hex * foo - 2` subtracts, where perl negates the 2.
 - A word of no arguments (`time`) overridden by a sub that takes some keeps
   the operator in `time - $y`, where perl reads a term.
 - `use constant lock => 5; sub lock ($); lock + $y` keeps the term, where perl
