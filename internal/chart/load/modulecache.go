@@ -104,7 +104,7 @@ type reading struct {
 	module string
 	pos    []int32 // the map from a UTF-16 source's decoded bytes
 	// asked are the fix-up's questions in turn, and last what is asked at the end (endOfPath)
-	asked []question
+	asked []asked
 	last  build // the path decided, its forest as built
 	// settled is what last's forest gives resolved, nil where the chart refuses the path
 	settled *settled
@@ -113,22 +113,23 @@ type reading struct {
 // endOfPath is the byte of a reading's last question, after the fix-up's: the statements it left to resolve.
 const endOfPath = -1
 
-// question is a question of the fix-up's at a byte, the statements resolved for it, the byte they are resolved to, and
+// asked is a question of the fix-up's at a byte, the statements resolved for it, the byte they are resolved to, and
 // the answer.
-type question struct {
+type asked struct {
 	at    int
 	steps []step
 	done  int
 	scope forest.Scope
 }
 
-// step is a statement resolved, a use or a BEGIN block, and what it reads of the path it is on.
+// step is a statement resolved, a use or a BEGIN block, and what it and what follows it read of the path it is on.
 type step struct {
 	use       *use
 	begin     *beginBlock
 	subs      []fileSub
 	compiling *running
 	version   string
+	typed     bool
 	whole     *file         // the path, where the statement reads more of it than subs (readsPath), nil elsewhere
 	hints     []forest.Hint // the feature hints it added
 }
@@ -186,7 +187,7 @@ func (r *replay) asking(at int) {
 
 func (r *replay) answered(done int, scope forest.Scope) {
 	if r != nil {
-		r.made.asked = append(r.made.asked, question{r.at, r.steps, done, scope})
+		r.made.asked = append(r.made.asked, asked{r.at, r.steps, done, scope})
 	}
 }
 
@@ -196,7 +197,7 @@ func (r *replay) resolving(c *compiler, u *use, blk *beginBlock) {
 		return
 	}
 	e := c.s.read[c.module]
-	x := step{use: u, begin: blk, subs: c.st.subs, compiling: e.compiling, version: e.version}
+	x := step{use: u, begin: blk, subs: c.st.subs, compiling: e.compiling, version: e.version, typed: c.sc.typed}
 	if blk != nil && c.st.readsPath(blk.effects, blk.end) {
 		x.whole = c.f
 	}
@@ -257,7 +258,7 @@ func (r *replay) find(s *lex.Stream) (b build, ok bool) {
 }
 
 func samePath(a, b *lex.Stream) bool {
-	return slices.Equal(a.Raw, b.Raw) && slices.Equal(a.Tokens, b.Tokens) && slices.Equal(a.Features, b.Features)
+	return slices.Equal(a.Raw, b.Raw) && slices.Equal(a.Tokens, b.Tokens) && slices.Equal(a.Features, b.Features) && maps.Equal(a.Stashes, b.Stashes)
 }
 
 // keep notes that the load reads p.
@@ -344,7 +345,7 @@ func (c *compiler) resume(limit, had int) {
 }
 
 // rerun runs again the statements of q, and is whether each added the hints it did and the answer is q's.
-func (c *compiler) rerun(q question) bool {
+func (c *compiler) rerun(q asked) bool {
 	r := c.replay
 	r.asking(q.at)
 	if c.s.res.Error != nil {
@@ -374,16 +375,14 @@ func (c *compiler) rerunStep(x *step) {
 		c.took(c.replay.held.last)
 	case c.b == nil:
 		c.st = &statements{subs: x.subs, sc: c.sc, version: c.s.inc.Version}
-		c.sc.st = c.st
+		c.sc.st, c.sc.typed = c.st, x.typed
 	}
 	e.compiling, e.version = x.compiling, x.version
 	if x.use != nil {
-		c.done = x.use.end
-		c.use(*x.use)
+		c.run(pending{x.use.end, func() { c.use(*x.use) }})
 		return
 	}
-	c.done = x.begin.end
-	c.begin(*x.begin)
+	c.run(pending{x.begin.end, func() { c.begin(*x.begin) }})
 }
 
 // decided ends the questions of the reading made.
@@ -391,7 +390,7 @@ func (r *replay) decided(c *compiler) {
 	if r == nil || r.same {
 		return
 	}
-	r.made.asked = append(r.made.asked, question{at: endOfPath, steps: r.steps, done: c.done})
+	r.made.asked = append(r.made.asked, asked{at: endOfPath, steps: r.steps, done: c.done})
 	r.made.last.b = c.b // its features may be a later mapping's
 	if fo := c.b.Forest; fo != nil && (r.held == nil || c.f != r.held.last.f) {
 		fo.Nodes, fo.Alts = slices.Clone(fo.Nodes), slices.Clone(fo.Alts) // they were doubled as they filled

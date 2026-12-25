@@ -102,6 +102,9 @@ func (a argv) list(module string, names []string) []string {
 	return all[min(1, len(all)):]
 }
 
+// stashPragma is the Pragma of a Hint whose Args are packages perl has from its byte on (lex.Hint's Stashes).
+const stashPragma = "stash"
+
 // call is one import call a module's import makes on the compiling scope: class's import or unimport with list (args
 // where the list is the caller's own or otherwise computed), when a use list reaches it, maybe where only some readings
 // of the module's forest make it or its statement reads more than one way. passes is the @_ a goto hands over, where
@@ -227,7 +230,7 @@ func (s *session) sourceHints(module string) sourceHints {
 		return sourceHints{why: reason}
 	}
 	got := sourceHints{tags: facts.tags, untags: facts.untags, loadTags: facts.loadTags}
-	if !facts.ownImport {
+	if !facts.declaresImport {
 		got.why = module + " declares no sub import of its own"
 	}
 	return got
@@ -548,7 +551,7 @@ func tagImport(st *statements, module string, sure map[int64]bool, facts *Facts)
 	}{{"import", &facts.tags}, {"unimport", &facts.untags}} {
 		name := module + "::" + m.name
 		own := st.lastSub(name) >= 0
-		facts.ownImport = facts.ownImport || own && m.name == "import"
+		facts.declaresImport = facts.declaresImport || own && m.name == "import"
 		_, globs := st.hintSubs()
 		switch assigned := globs[name]; {
 		case own && len(assigned) > 0 || slices.ContainsFunc(assigned, func(g glob) bool { return g.hints }):

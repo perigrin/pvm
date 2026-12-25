@@ -128,6 +128,15 @@ var cacheCases = []cacheCase{
 		{"h.pl": "-"}}},
 	{"the module's source", "use M;\nm 1;\n", []map[string]string{
 		{"M.pm": exports("M", "m", "($)")}, {"M.pm": exports("M", "m", "()")}, {"M.pm": "package M;\nsub {;\n"}, {"M.pm": exports("M", "m", "($)")}}},
+	{"the packages a typed my may name", "use M;\nmy Extra $x;\nM::m 1;\n", []map[string]string{
+		{"M.pm": "package M;\nuse P;\nmy P::In $x;\nsub m ($) { 1 }\n1;\n", "P.pm": "package P;\n1;\npackage P::In;\npackage Extra;\n1;\n"},
+		{},
+		{"P.pm": "package P;\n1;\npackage P::In;\n1;\n"},
+		{"P.pm": "package P;\n1;\n"}}},
+	{"any package a statement not read may make", "use M;\nM::m 1;\nuse N;\nN::n 1;\n", []map[string]string{
+		{"M.pm": "package M;\nuse P @l;\nmy Any $x;\nsub m ($) { 1 }\n1;\n", "P.pm": exports("P", "p", "($)"),
+			"N.pm": "package N;\nBEGIN { chk() }\nmy Any $x;\nsub n ($) { 1 }\n1;\n"},
+		{}}},
 	{"a use perl dies at", "use M;\nuse N;\n", []map[string]string{
 		{"M.pm": "package M;\nuse P;\n1;\n", "P.pm": exports("P", "p", "()")},
 		{"N.pm": exports("N", "n", "()")},
