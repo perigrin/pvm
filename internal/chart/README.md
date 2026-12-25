@@ -1522,12 +1522,13 @@ refused, `<snippet> <table|grammar> <byte>`.
 - **Version tokens after `package`, `use` and `no`.** `grammar/versions.go`
   gives pvm's number or v-string the class toke.c forces it into, by its
   shape, strict or lax. It is the same `BAREWORD` a term can be, so a statement
-  can be left with both readings, and resolve keeps one. `use Foo 1 %a;` and
-  `use Foo 1 &a;` have only the operator's, where perl has the version and
-  then a term; `use Foo 1 <a>;` and `use Foo 1 /2/;` are refused, and perl takes
-  them. So is a list that opens with a v-string, `use Foo 1.2.3, 2;` or
-  `use Foo 1.2.3."a";`. The lexer makes a v-string after a package or class
-  name only of a strict one, as `force_strict_version` does.
+  can be left with both readings, and resolve keeps one. After `1`, or
+  the one-part v-string `v1`, `%a`, `&a` and `<<A` are read as an operator and
+  its operand only, where perl has the version and then a term; `<a>`, `/2/`
+  and `.5` there are refused, and perl takes them. So is a list that opens with
+  a v-string, `use Foo 1.2.3, 2;` or `use Foo 1.2.3."a";`. The lexer makes a
+  v-string after a package or class name only of a strict one, as
+  `force_strict_version` does.
 - **The repetition operator `x`.** `x` is the operator exactly where a token
   that completes a term precedes it (a class marked `Completes`), and a word
   elsewhere; after a statement-start token it takes every reading a plain
