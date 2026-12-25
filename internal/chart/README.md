@@ -684,8 +684,11 @@ force there.
   Where a class could come from a module not found or not read, a typed `my`
   may name any one package from there on, with a gap. Any gap at a statement
   or block as a whole counts (a string `eval`, a call to a sub of the file's),
-  since what is not read may load a module, but for a sub of the file's own
-  assigned by path with prototypes that differ, which can load none. So does the end of a
+  since what is not read may load a module. Two gaps do not: a sub of the
+  file's own assigned by path with prototypes that differ, and the `import` a
+  module writes out itself, where its body calls nothing and writes no state a
+  parse reads. A choice inside a module still opens the class: `use M; my
+  N::Bar $s;`, which perl refuses, is accepted with a gap there. So does the end of a
   `use`, a `BEGIN` block's `require` (in an `eval` too, known missing or not),
   a `use base` or a `use parent` of that module; of a `require` in compile-time
   code that the loader does not follow (`use if` on an unknown condition,

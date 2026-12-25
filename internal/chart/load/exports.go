@@ -41,6 +41,8 @@ type Facts struct {
 	Subs                 map[string]subDef
 	// ownImport is whether the import perl finds in it, once it is loaded, is a sub its own source writes out
 	ownImport bool
+	// quietImport is whether that import's body calls nothing and writes no state a parse reads (forestReader.quiet)
+	quietImport bool
 
 	// subGaps are why the module may define a sub the loader does not read, each a loader gap at the use loading it.
 	subGaps []string
@@ -232,27 +234,27 @@ func (s *session) definitions(facts *Facts, module string, st *statements, sc, t
 		at   int
 		name string
 		d    subDef
-		own  bool // a sub statement with a body
+		own  int32 // the node of a sub statement with a body
 	}
 	var compiled []def
-	imp := qualified(module, "import")
+	imp, body := qualified(module, "import"), int32(0)
 	for _, sub := range st.subs {
 		name := qualified("main", sub.name)
 		if sub.deflt {
 			name = requirer + "::" + name[strings.LastIndex(name, "::")+2:]
 		}
-		compiled = append(compiled, def{sub.at, name, subDef{sub.proto, true}, st.hasBody(sub)})
+		compiled = append(compiled, def{sub.at, name, subDef{sub.proto, true}, st.withBody(sub)})
 	}
 	for _, d := range sc.inOrder() {
 		if !d.Lexical {
-			compiled = append(compiled, def{d.Pos, qualified(d.Package, d.Name), subDef{d.Prototype, d.PrototypeKnown}, false})
+			compiled = append(compiled, def{d.Pos, qualified(d.Package, d.Name), subDef{d.Prototype, d.PrototypeKnown}, 0})
 		}
 	}
 	slices.SortStableFunc(compiled, func(a, b def) int { return a.at - b.at })
 	for _, d := range compiled {
 		subs[d.name] = d.d
 		if d.name == imp {
-			facts.ownImport = d.own
+			facts.ownImport, body = d.own != 0, d.own
 		}
 	}
 	for _, d := range top.inOrder() {
@@ -302,6 +304,7 @@ func (s *session) definitions(facts *Facts, module string, st *statements, sc, t
 	facts.subGaps = append(facts.subGaps, slices.Concat(sc.defGaps, top.defGaps)...)
 	// what is not read may have put Exporter's in its place
 	facts.ownImport = facts.ownImport && len(facts.subGaps) == 0
+	facts.quietImport = facts.ownImport && st.quietBody(body)
 }
 
 // define gives the scope at u what a module defines and the gaps in it, once: perl runs a module's body on its first
@@ -375,12 +378,13 @@ type fileScope struct {
 	defined []Decl
 	defGaps []string
 	unread  []Unread
-	// pathGaps is how many of defGaps and unread say only that a sub's prototype differs by path.
-	// shortcut: this file's own blocks alone, so a use of a module holding such a choice still lets a typed my name any
+	// closedGaps is how many of defGaps and unread leave no package open: they say that a sub's prototype differs by
+	// path, or that a module has an import of its own, whose body runs nothing that could load a module.
+	// shortcut: a choice of this file's own blocks alone, so a use of a module holding such a choice still lets a typed my name any
 	// package; upgrade once a module's facts say which of its gaps are of this kind
-	pathGaps int
-	ops      []Operator
-	hints    []Hint
+	closedGaps int
+	ops        []Operator
+	hints      []Hint
 	// st is the file's statements, whose own sub statements a use subs reads a prototype from; nil where none are
 	st *statements
 	// stashes are the packages the modules it loads make, and typed whether it writes a typed my, which reads them
@@ -396,9 +400,9 @@ func (sc *fileScope) mayDefine() bool {
 	return len(sc.defGaps) > 0 || slices.ContainsFunc(sc.unread, func(u Unread) bool { return u.Name == "" })
 }
 
-// mayMake is how many of the scope's gaps leave open which packages there are: those of mayDefine but for pathGaps.
+// mayMake is how many of the scope's gaps leave open which packages there are: those of mayDefine but for closedGaps.
 func (sc *fileScope) mayMake() int {
-	n := len(sc.defGaps) - sc.pathGaps
+	n := len(sc.defGaps) - sc.closedGaps
 	for _, u := range sc.unread {
 		if u.Name == "" {
 			n++
@@ -625,6 +629,9 @@ func (s *session) use(sc *fileScope, u use) {
 			unread("", reason)
 		case facts.Dynamic:
 			unread("", u.module+" may define subs in its caller that no list shows (its own import, a base's, or a computed glob)")
+			if facts.quietImport && !u.no {
+				sc.closedGaps++
+			}
 		}
 	}
 	empty := isEmptyList(u.list, u.listGiven)

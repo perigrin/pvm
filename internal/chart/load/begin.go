@@ -379,14 +379,22 @@ type fileSub struct {
 	deflt bool
 }
 
-// hasBody is whether sub's statement ends in its block, and not in the `;` of a forward declaration.
-func (st *statements) hasBody(sub fileSub) bool {
-	if sub.node == 0 {
-		return false
+// withBody is sub's node where its statement ends in its block, and 0 where in the `;` of a forward declaration.
+func (st *statements) withBody(sub fileSub) int32 {
+	if sub.node != 0 && st.sr.r.text(int(st.b.Forest.Nodes[sub.node].To)-1) != "}" {
+		return 0
 	}
-	s := st.b.Stream
-	t := s.Raw[s.Tokens[st.b.Forest.Nodes[sub.node].To-1].Index]
-	return string(st.b.src[t.Start:t.End]) == "}"
+	return sub.node
+}
+
+// quietBody is whether the block of the sub statement at node n is quiet.
+func (st *statements) quietBody(n int32) bool {
+	r, nd := st.sr.r, st.b.Forest.Nodes[n]
+	k := int(nd.From)
+	for k < int(nd.To) && r.text(k) != "{" {
+		k++
+	}
+	return r.quiet(k, int(nd.To)) == ""
 }
 
 // statements reads f's use statements and BEGIN blocks from the forest: it keeps the scanner's uses that the forest
@@ -2183,7 +2191,7 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 		case choiceEffect:
 			if why := s.choice(sc, st, e, *blk); why != "" {
 				skip(why)
-				sc.pathGaps++
+				sc.closedGaps++
 				paths++
 			}
 		case triedEffect:
@@ -2197,7 +2205,7 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 	}
 	if len(blk.skip) > 0 {
 		if paths == len(blk.skip) {
-			sc.pathGaps++ // its one line in defGaps
+			sc.closedGaps++ // its one line in defGaps
 		}
 		// each unknown write is a gap at the block's end, where its effect would begin, and it may have reached @INC
 		// and %INC, so a module not located after it is a gap (amendment §3.3)
