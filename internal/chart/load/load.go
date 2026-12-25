@@ -39,6 +39,9 @@ type Decl struct {
 	Module         string
 	Pos            int
 	Package        string
+
+	// after is, of one a loaded module defines, how many declarations its scope held before it (fileScope.defines)
+	after int
 }
 
 // Unread is an import whose exports or hints were not read, so a word after Pos cannot be known: the module, the name
@@ -161,13 +164,23 @@ type session struct {
 	top int
 	// pragmas are the quiet pragmas loaded so far, whose subs (pragmaSubs) perl defines once, at the first load
 	pragmas map[string]bool
-	decl    func(module string) ([]byte, bool)
-	tab     *grammar.Tables
-	tabErr  error
-	core    []tpm.Operator
-	coreOK  bool
-	read    map[string]*entry
-	res     *Result
+	// asked is what the files now being read have asked, in order
+	asked []ask
+	// afresh is whether each module that has not run is read again at every load, for the test of ask's rule
+	afresh bool
+	// again counts the readings again of this load, up to maxAgain
+	again int
+	// open are the scopes of the files compiled or run so far
+	open []*fileScope
+	// deaths counts what may have made perl die loading a file
+	deaths int
+	decl   func(module string) ([]byte, bool)
+	tab    *grammar.Tables
+	tabErr error
+	core   []tpm.Operator
+	coreOK bool
+	read   map[string]*entry
+	res    *Result
 	// behind is the session that reads the sources behind .tpm files with no :hint, nil until one is asked for, and
 	// sourced what it has read of them, by module.
 	behind  *session
@@ -193,6 +206,120 @@ type entry struct {
 	ran bool
 	// version is the literal $VERSION its source assigns, "" for none read.
 	version string
+	// mayDie is whether loading it may die, by code of its own or of a module it loads
+	mayDie bool
+	// asked is what reading it asked of other modules.
+	asked []ask
+}
+
+// ask is what a file being read asked of a module it names, and the answer. The rule for what one read leaves for a later
+// load: reading a module runs nothing, so every mark it made is taken back when it ends, and made again only where the
+// module itself runs (ranToo); and what was read is used again only while everything asked for it has the answer it had,
+// and is otherwise read again (stale). So a module read inside an eval that may die, inside a circle or by an autouse that
+// only wants a prototype is later as if it had not been read.
+// shortcut: @INC, the working directory and %INC as a dropped read left them are not taken back; upgrade if a corpus
+// file edits one in a module whose load may fail.
+type ask struct {
+	what   question
+	module string
+	was    runState
+	// loads is whether the module is loaded, and tags whether its top level's hint calls had then reached a scope
+	loads, tags bool
+}
+
+// question is what an ask asks about.
+type question int
+
+const (
+	aModule question = iota // whether the module has run
+	aPragma                 // whether the pragma has
+	aHold                   // whether something unread may have loaded the module
+)
+
+// runState is what perl has done with a module: nothing yet, begun to compile it, or run it.
+type runState int
+
+const (
+	notRun runState = iota
+	compiling
+	hasRun
+)
+
+// answer is what q asks, now.
+func (s *session) answer(q ask) runState {
+	e := s.read[q.module]
+	switch {
+	case q.what == aPragma && s.pragmas[q.module], q.what == aHold && s.mayHold(q.module):
+		return hasRun
+	case q.what != aModule:
+	case s.written[q.module] != nil || e != nil && e.ran:
+		return hasRun
+	case e != nil && e.compiling != nil:
+		return compiling
+	}
+	return notRun
+}
+
+// ask answers what a file being read asks, and records it.
+func (s *session) ask(q ask) runState {
+	q.was = s.answer(q)
+	s.asked = append(s.asked, q)
+	return q.was
+}
+
+// stale is whether something asked while e was read has another answer now.
+func (s *session) stale(e *entry) bool {
+	return slices.ContainsFunc(e.asked, func(q ask) bool { return s.answer(q) != q.was })
+}
+
+// askedBy is asked less what module name asks of itself, once for each question: its first answer, as the later ones
+// follow from what name itself loads, and whether name loads it.
+func askedBy(name string, asked []ask) (out []ask) {
+	at := map[ask]int{}
+	for _, q := range asked {
+		key := ask{what: q.what, module: q.module}
+		if i, ok := at[key]; ok {
+			out[i].loads = out[i].loads || q.loads
+		} else if q.module != name {
+			at[key] = len(out)
+			out = append(out, q)
+		}
+	}
+	return out
+}
+
+// consult adds what was asked while e was read to what the file being read asked, whether or not e is then loaded.
+func (s *session) consult(e *entry) {
+	for _, q := range e.asked {
+		q.loads = false
+		s.asked = append(s.asked, q)
+	}
+}
+
+// ranToo marks what e loads as loaded, now that e has run.
+func (s *session) ranToo(e *entry) {
+	s.asked = append(s.asked, e.asked...)
+	s.mark(e.asked, true)
+}
+
+// mark makes, or takes back, the marks of the first loads among asked.
+func (s *session) mark(asked []ask, ran bool) {
+	for i, q := range asked {
+		if !q.loads || q.was != notRun {
+			continue
+		}
+		e := s.read[q.module]
+		switch {
+		case q.what == aPragma:
+			s.pragmas[q.module] = ran
+		case e == nil:
+		case ran:
+			e.ran, e.loaded = true, e.loaded || q.tags
+		default:
+			asked[i].tags = e.loaded
+			e.ran, e.loaded = false, false
+		}
+	}
 }
 
 func newSession(inc INC, decl func(string) ([]byte, bool)) *session {
@@ -244,52 +371,124 @@ func (s *session) coreOperators() ([]tpm.Operator, error) {
 	return s.core, nil
 }
 
-// module is the module's entry, read on first ask: its `.tpm` first, then its source in each directory in order.
+// maxAgain is how many readings again one load makes: without a limit, n modules that each load all the others in evals
+// that may die are read some n! times. It is counted over all modules, as their counts multiply. No load of
+// perl 5.42.0's 764 library files makes any, and none of 2,972 corpus files (perl.git's t/ among them) more than 2, so 200
+// is 100 times the most seen.
+const maxAgain = 200
+
+// cut makes e, stale and read no more, stand for a module not fully read: it defines what its last reading does and what
+// each module it loads for certain does, those that were being compiled then too, prototype unknown where two of them
+// differ, so that no error rests on a sub its last reading lacks or has otherwise. What only a module loaded in an eval
+// that may die defines is left out, as below the limit: where perl dropped it, `h $z 1, 2` is a method call. A prototype
+// they agree on stays known, the one thing an error may still rest on: all of them have run where this one has, and an
+// unknown one refuses programs perl accepts (`f { 2; 3 }` where f is `(&)`). It may die, as one that was being compiled
+// at its last reading may have.
+// shortcut: that is said of e alone, where a module its last reading had from one it loads may have died too; upgrade if
+// a corpus file reaches maxAgain.
+func (s *session) cut(name string, e *entry) {
+	facts := &Facts{}
+	if e.facts != nil {
+		*facts = *e.facts
+	}
+	facts.Subs = map[string]subDef{}
+	reached := []*entry{e}
+	for i := 0; i < len(reached); i++ {
+		if m := reached[i]; m.facts != nil {
+			for sub, d := range m.facts.Subs {
+				if other, ok := facts.Subs[sub]; ok {
+					d = other.and(d)
+				}
+				facts.Subs[sub] = d
+			}
+		}
+		for _, q := range reached[i].asked {
+			if m := s.read[q.module]; q.loads && m != nil && !slices.Contains(reached, m) {
+				reached = append(reached, m)
+			}
+		}
+	}
+	facts.subGaps = []string{fmt.Sprintf("%s is not fully read: it and the modules it loads load each other in too many ways", name)}
+	e.facts, e.mayDie = facts, true
+}
+
+// module is the module's entry, read on first ask, and again where it has not run and is stale: its `.tpm` first, then its
+// source in each directory in order.
 func (s *session) module(name string) *entry {
-	if e, ok := s.read[name]; ok {
+	s.ask(ask{module: name})
+	e, ok := s.read[name]
+	switch {
+	case !ok:
+		e = &entry{}
+		s.read[name] = e
+	case e.ran || e.compiling != nil || !s.afresh && (s.again == maxAgain || !s.stale(e)):
+		if !e.ran && e.compiling == nil && s.stale(e) {
+			s.cut(name, e)
+		}
+		if !e.ran {
+			s.consult(e)
+			if e.mayDie {
+				s.deaths++
+			}
+		}
+		return e
+	default:
+		s.again++
+		*e = entry{}
+	}
+	refused := func(reason string) *entry {
+		e.reason = reason
+		if r := (Refusal{name, reason}); !slices.Contains(s.res.Refused, r) {
+			s.res.Refused = append(s.res.Refused, r)
+		}
 		return e
 	}
-	e := &entry{}
-	s.read[name] = e
+	found := func() {
+		if !slices.Contains(s.res.Loaded, name) {
+			s.res.Loaded = append(s.res.Loaded, name)
+		}
+	}
 	if src, ok := s.decl(name); ok && !isRequiredPath(name) {
-		s.res.Loaded = append(s.res.Loaded, name)
+		found()
 		if s.res.Opened == 0 {
 			s.res.Opened = s.top
 		}
 		f, err := tpm.ReadFacts(src)
 		if err != nil {
-			e.reason = fmt.Sprintf("the chart refuses %s.tpm: %v", name, err)
-			s.res.Refused = append(s.res.Refused, Refusal{name, e.reason})
-			return e
+			return refused(fmt.Sprintf("the chart refuses %s.tpm: %v", name, err))
 		}
 		e.facts = declarationFacts(f)
+		e.facts.stashes = []string{lex.AnyStash} // it does not say which packages loading the module makes
 	} else {
 		src, reason := s.find(name)
 		if src == nil {
-			e.reason = reason
 			if reason != notFound {
-				s.res.Refused = append(s.res.Refused, Refusal{name, reason})
-			} else {
-				// perl records no failed require in %INC, so a later @INC is searched afresh
-				delete(s.read, name)
+				return refused(reason)
 			}
+			// perl records no failed require in %INC, so a later @INC is searched afresh
+			delete(s.read, name)
+			s.deaths++
+			e.reason = reason
 			return e
 		}
-		s.res.Loaded = append(s.res.Loaded, name)
+		found()
 		src, pos, bad := lex.Decode(src) // perl decodes a UTF-16 module as it does the file
 		if bad >= 0 {
-			e.reason = fmt.Sprintf("the chart refuses %s: lex-unmapped at byte %d", name, bad)
-			s.res.Refused = append(s.res.Refused, Refusal{name, e.reason})
-			return e
+			return refused(fmt.Sprintf("the chart refuses %s: lex-unmapped at byte %d", name, bad))
 		}
 		s.nested++
+		deaths, asked := s.deaths, len(s.asked)
 		facts, reason := s.readSource(name, src, pos)
+		e.asked = askedBy(name, s.asked[asked:])
+		s.asked = s.asked[:asked]
+		s.mark(e.asked, false)
+		s.consult(e)
+		// a BEGIN block not read may die before the subs after it compile
+		e.mayDie = s.deaths > deaths || e.beginUnread
 		s.nested--
 		e.compiling = nil
 		if facts == nil {
-			e.reason = reason
-			s.res.Refused = append(s.res.Refused, Refusal{name, reason})
-			return e
+			return refused(reason)
 		}
 		e.facts = facts
 	}
@@ -362,8 +561,8 @@ func dotPath(name string) bool {
 func isRequiredPath(name string) bool { return strings.HasSuffix(name, ".pl") }
 
 // natives are the pragmas the loader reads itself, located with no .pm found while the whole @INC is not known:
-// strict, warnings and feature, which it detects natively (I-R11), lib, whose effect on @INC it reads, and subs.
-var natives = map[string]bool{"strict": true, "warnings": true, "feature": true, "lib": true, "subs": true}
+// strict, warnings and feature, which it detects natively (I-R11), lib, whose effect on @INC it reads, subs and autouse.
+var natives = map[string]bool{"strict": true, "warnings": true, "feature": true, "lib": true, "subs": true, "autouse": true}
 
 // locate is the entry a use finds for its module as perl 5.42.0 locates it: one a BEGIN block put in %INC, from the
 // same file's package of that name, since perl then requires nothing; otherwise one read from its `.tpm` or found on

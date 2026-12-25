@@ -85,6 +85,7 @@ forest/resolve.go:resolver.isWord	unreachable: reads the forest, stream or spans
 forest/resolve.go:resolver.prune	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
 forest/resolve.go:resolver.statementEnd	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
 forest/resolve.go:resolver.text	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
+forest/resolve.go:resolver.typedMy	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
 grammar/derivation.go:parseDerivation	unreachable: takes len of a precedence level's Tokens, the level's terminal names, not a stream's
 grammar/generate_core.go:deriveCORE	unreachable: ranges over a precedence level's Tokens, the level's terminal names, not a stream's
 lex/branching.go:Chart	lex:TestChartLatticeHoldsPerlSegmentation
