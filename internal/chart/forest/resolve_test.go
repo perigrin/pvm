@@ -229,6 +229,9 @@ func TestResolveKnownLimits(t *testing.T) {
 		// shortcut (classOnly): __CLASS__ is refused only outside a method or a field's initializer, which resolve
 		// does not read; perl refuses it ("Cannot use __CLASS__ outside of a method or field initializer expression").
 		{"use feature 'class'; no warnings; my $x = __CLASS__;", true},
+		// shortcut (startsVersion): a version with a comment directly after it is taken for the module's; perl takes
+		// it for a term, x for the operator, and accepts it.
+		{"use lib v0# c\nx 3;", false},
 		// internal/lexer opens a block at a { after a word and a bareword (an indirect object or a filehandle), empty or
 		// not unless its first item is followed by , or => (01a1e9a2), where toke.c reads an anonymous hash, so the
 		// forest holds no method-call reading of it; resolve finds the word undeclared (method's keyword reading needs
