@@ -104,11 +104,7 @@ func isUnidor(word string) bool {
 //
 // at 94e50866, mapped back to each statement's KEY_ labels: 150 words. The
 // UNIDOR words reach the same answer from XTERMORDORDOR; see isUnidor.
-//
-// not is here too, by OPERATOR: `not {}` negates a hash.
 var xterm = map[string]bool{
-	"not": true,
-
 	"abs": true, "accept": true, "alarm": true, "atan2": true, "bind": true,
 	"binmode": true, "bless": true, "caller": true, "chdir": true,
 	"chmod": true, "chomp": true, "chop": true, "chown": true, "chr": true,
@@ -148,12 +144,13 @@ var xterm = map[string]bool{
 }
 
 // leavesXTerm reports whether a `{` after this word, met where e is expected,
-// is an anonymous hash: after a builtin of xterm, whose CORE:: name is the
-// same, and after an infix operator, `shift or {}` as `shift || {}`. x and isa
-// are operators only where one is expected, and names elsewhere: `*x{NAME}`.
+// is an anonymous hash: after a builtin of xterm or an operator, `shift or {}` as
+// `shift || {}`. CORE:: names the same word. x and isa are operators only where
+// one is expected, and names elsewhere: `*x{NAME}`.
 func leavesXTerm(e Expect, word string) bool {
-	return xterm[strings.TrimPrefix(word, "CORE::")] ||
-		infixWords[word] && (e == XOperator || word != "x" && word != "isa") ||
+	word = strings.TrimPrefix(word, "CORE::")
+	return xterm[word] ||
+		wordOperators[word] && (e == XOperator || word != "x" && word != "isa") ||
 		e == XOperator && statementModifiers[word]
 }
 

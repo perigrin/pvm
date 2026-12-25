@@ -117,7 +117,7 @@ The chart's grammar and its LR(0) tables.
 The generator's entry point, run by `make chart-tables` from the repository
 root. It reads `CORE.tpm` with the committed derivation and writes the tables,
 the derivation and their embedded form into `grammar/testdata/tables/`, and
-the infix operators `CORE.tpm` spells as words into `internal/lexer/coreops.go`:
+the operators `CORE.tpm` spells as words into `internal/lexer/coreops.go`:
 the lexer cannot read `CORE.tpm` itself, since it is what `tpm` reads it with. A
 `CORE.tpm` it cannot read, or one whose derivation has not reached a fixed
 point, writes nothing and exits 1.
