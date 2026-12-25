@@ -225,6 +225,57 @@ func (f *file) packagesFrom(def string) []string {
 	return out
 }
 
+// typedMy is whether the file writes a typed my, our or state (`my Foo $x`).
+func (f *file) typedMy() bool {
+	for k, t := range f.toks[:max(0, len(f.toks)-1)] {
+		if t.kind == lexer.Word && (t.text == "my" || t.text == "our" || t.text == "state") && f.toks[k+1].kind == lexer.Word &&
+			f.toks[k+1].text != "sub" && f.toks[k+1].text != "method" {
+			return true
+		}
+	}
+	return false
+}
+
+// mayDie is whether loading the file may die by code of its own the loader reads as quiet: a die or an exit outside a
+// sub's body, or a perl version it requires above 5.42.
+func (f *file) mayDie() bool {
+	for k := 0; k < len(f.toks); k++ {
+		t := f.toks[k]
+		if t.kind != lexer.Word || k > 0 && f.toks[k-1].text == "->" || k+1 < len(f.toks) && f.toks[k+1].text == "=>" {
+			continue
+		}
+		switch t.text {
+		case "sub", "method":
+			for k < len(f.toks) && f.toks[k].text != "{" && f.toks[k].text != ";" {
+				k++
+			}
+			for depth := 0; k < len(f.toks); k++ {
+				if f.toks[k].kind == lexer.Operator && f.toks[k].text == "{" {
+					depth++
+				} else if f.toks[k].kind == lexer.CloseBracket && f.toks[k].text == "}" {
+					depth--
+				}
+				if depth == 0 {
+					break
+				}
+			}
+		case "die", "exit":
+			return true
+		case "require", "use":
+			if k+1 < len(f.toks) {
+				version := f.toks[k+1].text
+				if !strings.Contains(version, ".") {
+					version += ".0" // `use 7;`
+				}
+				if major, minor, ok := perlVersion(version); ok && (major > 5 || major == 5 && minor > 42) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // statementStart is whether token k begins a statement: the file's first, or after a `;`, a `{` or a `}`.
 func (f *file) statementStart(k int) bool {
 	if k == 0 {

@@ -45,7 +45,7 @@ substr $x, 0, 1, ~. "a";	ADDOP	(substr($x, 0, 1) . 'a');
 substr $x, 0, 1, ~? 1 : 2;	PERLY_QUESTION_MARK	(substr($x, 0, 1) ? '???' : '???');
 substr $x, 0, 1, ~== 1;	CHEQOP	(substr($x, 0, 1) == 1);
 substr $x, 0, 1, ~<= 1;	CHRELOP	refused: Unterminated <> operator at -e line 1.
-substr $x, 0, 1, ~% 2;	REFUSED	substr($x, 0, 1, %2);
+substr $x, 0, 1, ~% 2;	PERLY_PERCENT_SIGN	substr($x, 0, 1, %2);
 substr $x, 0, 1, ~** 2;	REFUSED	refused: Number found where operator expected (Missing operator before "2"?) at -e line 1, near "** 2"
 my ($x, $y,) ~= @_;	ASSIGNOP	(my($x, $y) = @_);
 ($x,) ~- 1;	ADDOP	($x - 1);
