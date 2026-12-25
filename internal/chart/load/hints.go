@@ -164,7 +164,7 @@ func (s *session) useHints(sc *fileScope, u use, facts *Facts) {
 	}
 	names, literal := flagNames(u.list, u.listGiven)
 	hs, gaps := s.importHints(u.module, facts, names, literal, nil)
-	s.apply(sc, u, hs, gaps)
+	s.apply(sc, u, hs, gaps, facts.Declared)
 }
 
 // sourceHints are the tags a module's source shows, read for a .tpm that states no :hint; why is why its import's are
@@ -192,7 +192,7 @@ func (s *session) importHints(module string, facts *Facts, names []string, liter
 func (s *session) source(module string) (*session, sourceHints) {
 	src := s.behind
 	if src == nil {
-		src = newSession(INC{Version: s.inc.Version}, s.decl)
+		src = newSession(INC{Version: s.inc.Version, Default: s.inc.Default}, s.decl)
 		src.behind, src.sourced, src.written = src, map[string]sourceHints{}, s.written
 		s.behind = src
 	}
@@ -206,8 +206,12 @@ func (s *session) source(module string) (*session, sourceHints) {
 	return src, got
 }
 
-// sourceHints reads module's source for its tags, whatever .tpm it has.
+// sourceHints reads module's source for its tags, whatever .tpm it has. perl's own Exporter makes no hint call: on
+// 5.42.0 neither Exporter.pm nor Exporter/Heavy.pm touches $^H or %^H.
 func (s *session) sourceHints(module string) sourceHints {
+	if module == "Exporter" && s.perls(module) {
+		return sourceHints{}
+	}
 	src, reason := s.find(module)
 	if src == nil {
 		return sourceHints{why: reason}
@@ -235,6 +239,16 @@ func (s *session) sourceHints(module string) sourceHints {
 	return got
 }
 
+// perls is whether module is perl's own: no directory perl searches before its default ones holds a file of that name.
+func (s *session) perls(module string) bool {
+	dirs := s.path()
+	if i := slices.IndexFunc(dirs, func(dir string) bool { return slices.Contains(s.inc.Default, dir) }); i >= 0 {
+		dirs = dirs[:i]
+	}
+	_, reason := (&session{front: dirs, cwd: s.cwd}).find(module)
+	return reason == notFound
+}
+
 // loaded applies the load tags of the module e holds at u, the first time it is loaded: perl 5.42.0 runs a module's
 // top level once, with the scope that first requires it compiling.
 func (s *session) loaded(sc *fileScope, e *entry, u use) {
@@ -244,20 +258,21 @@ func (s *session) loaded(sc *fileScope, e *entry, u use) {
 	e.loaded = true
 	if e.facts.hintless {
 		src, got := s.source(u.module)
-		src.applyTags(sc, u, got.loadTags, nil, true)
+		src.applyTags(sc, u, got.loadTags, nil, true, false)
 		return
 	}
-	s.applyTags(sc, u, e.facts.loadTags, nil, true)
+	s.applyTags(sc, u, e.facts.loadTags, nil, true, false)
 }
 
-// applyTags applies t to the scope at u, as hintsOf resolves them against the use list's names.
-func (s *session) applyTags(sc *fileScope, u use, t tags, names []string, literal bool) {
+// applyTags applies t to the scope at u, as hintsOf resolves them against the use list's names;
+// declared is whether a `.tpm` declares the names of the module's import, so that a gap is one of hints alone.
+func (s *session) applyTags(sc *fileScope, u use, t tags, names []string, literal, declared bool) {
 	hs, gaps := s.hintsOf(u.module, t, names, literal, nil)
-	s.apply(sc, u, hs, gaps)
+	s.apply(sc, u, hs, gaps, declared)
 }
 
-// apply puts hs in force at u, and gaps among what is unread there.
-func (s *session) apply(sc *fileScope, u use, hs []Hint, gaps []string) {
+// apply puts hs in force at u, and gaps among what is unread there, declared as applyTags says.
+func (s *session) apply(sc *fileScope, u use, hs []Hint, gaps []string, declared bool) {
 	for _, h := range hs {
 		h.Module, h.Pos, h.Package = u.module, u.end, u.pkg
 		if h.export == nil {
@@ -272,7 +287,7 @@ func (s *session) apply(sc *fileScope, u use, hs []Hint, gaps []string) {
 		}
 	}
 	for _, why := range gaps {
-		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why, hints: true})
+		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why, Hints: declared})
 	}
 }
 
@@ -1434,14 +1449,14 @@ func (tg *tagger) exports(from, to int, ctx context, line string) bool {
 		if strings.ContainsAny(name[:1], "$@%") {
 			continue
 		}
-		d := &Decl{Name: strings.TrimPrefix(name, "&"), Lexical: true}
+		d := Decl{Name: strings.TrimPrefix(name, "&"), Lexical: true}
 		if ts := its[i+1].toks; len(ts) == 3 && ts[0].text == `\` && ts[1].text == "&" && ts[2].kind == lexer.Word {
 			sub := qualified(tg.module, ts[2].text)
 			if k := tg.st.lastSub(sub); k >= 0 {
-				d.Prototype, d.PrototypeKnown = tg.st.subs[k].proto, true
+				d = d.with(tg.st.def(tg.st.subs[k]))
 			}
 		}
-		decls = append(decls, d)
+		decls = append(decls, &d)
 	}
 	if len(its)%2 != 0 {
 		return false
@@ -1650,7 +1665,7 @@ func (tg *tagger) isSub(name string, k int) bool {
 func (tg *tagger) unreadBefore(k int) string {
 	at := tg.st.sr.r.tok(k).Start
 	for _, u := range tg.st.sc.unread {
-		if u.Pos <= at && u.Name == "" && !u.hints {
+		if u.Pos <= at && u.Name == "" && !u.Hints {
 			return u.Module + ": " + u.Reason
 		}
 	}
@@ -1833,7 +1848,7 @@ func (s *session) experimental(sc *fileScope, u use) {
 	}
 	names, literal := literalNames(u.list)
 	hs, gaps := experimentalHints(names, literal, u.no)
-	s.apply(sc, u, hs, gaps)
+	s.apply(sc, u, hs, gaps, true) // it declares no name
 }
 
 // experimentalHints are the hints experimental.pm 0.035's import, or its unimport (no), sets on perl 5.42.0 given

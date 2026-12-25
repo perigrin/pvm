@@ -364,6 +364,29 @@ func TestLoaderKeepsSourceTags(t *testing.T) {
 	}
 }
 
+// TestLoaderExporterSetsNoHints: perl's own Exporter, found or not, leaves nothing unread; one found in a directory perl
+// searches before its default ones is read as any module is.
+func TestLoaderExporterSetsNoHints(t *testing.T) {
+	// what the loader does not read in full, as it does not perl's own
+	own := modules(t, map[string]string{"Exporter.pm": "package Exporter;\nsub import { my $f = shift; feature->import($f) }\n1;\n"})
+	for what, c := range map[string]struct {
+		inc INC
+		src string
+		gap bool
+	}{
+		"no perl":        {inc: INC{}},
+		"not found":      {inc: INC{Include: []string{t.TempDir()}, Default: []string{t.TempDir()}, Known: true}},
+		"perl's own":     {inc: INC{Default: []string{own}, Known: true}},
+		"under -I":       {inc: INC{Include: []string{own}, Known: true}, gap: true},
+		"under PERL5LIB": {inc: INC{PERL5LIB: []string{own}, Default: []string{t.TempDir()}, Known: true}, gap: true},
+		"under use lib":  {inc: INC{Default: []string{t.TempDir()}}, src: "use lib '" + own + "'; ", gap: true},
+	} {
+		if got := hintGaps(LoadINC([]byte(c.src+"use Exporter; use Exporter 'import';\n"), c.inc)); (len(got) > 0) != c.gap {
+			t.Errorf("%s: gaps %q, want some %v", what, got, c.gap)
+		}
+	}
+}
+
 // elsewhereRows: an import that runs another file's code by a name it gives, where perl 5.42.0 turns signatures on in
 // every row with a gap.
 var elsewhereRows = []importRow{

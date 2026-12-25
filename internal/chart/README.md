@@ -847,7 +847,10 @@ its own source, where it is installed (perigrin, 2026-12-23: "Read the source
 top level where it is first loaded, each with its gaps. The `.tpm` still says what else the module exports and
 defines, and what the source shows of that is not reported. A module not on
 `@INC`, one the chart refuses, or one whose source shows no `import` of its own
-is a gap at the `use`, as it was.
+is a gap at the `use`, as it was. perl's own `Exporter` sets none and is not
+read: on 5.42.0 neither `Exporter.pm` nor `Exporter/Heavy.pm` touches `$^H` or
+`%^H`. A file of that name in a directory perl searches before its default ones
+is read as any module's.
 
 Of two `sub import`s in a file the last is read, as perl keeps it. An `import`
 that a literal glob assignment in the file may replace is a gap.
@@ -973,6 +976,18 @@ gives none (on 5.42.0, an imported `frob` with no prototype makes `frob
 "bad", 2` read as `frob('bad', 2)`, and an imported `FOO` with `()` makes
 `FOO + 1` read as `FOO() + 1`). A prototype the loader cannot read leaves the
 export unread.
+
+What a sub writes in parentheses after its name is read as a prototype, though
+it may be a signature where something before it, not read, may have turned
+signatures on. The declaration then carries `Decl.MaybeSignature`
+(`MayBeSignature`), through an export, `builtin::export_lexically` and
+`*g = \&f` too, and `internal/infer` reports no `call_arity` from it.
+
+**Known gap.** The parse does not ask for that mark, so it can refuse a file
+perl compiles. With `D.pm` holding `BEGIN { my $f = "signatures"; require
+feature; feature->import($f) }` and then an exported `sub none () {0}`, perl
+5.42.0 compiles `use D; my $x = none 1;` as `none(1)`, and dies of one argument
+too many only where the call runs; the chart refuses the file at `1`.
 
 `use subs LIST` is read natively, with no `subs.pm` found and no perl
 resolved, as perl 5.42.0's `subs.pm` 1.04 does it: each name is assigned
@@ -1270,6 +1285,14 @@ each statement is one of three things.
   `use`, the rest of the file read as written. Any other unknown write is
   unbounded.
 
+**The kind of gap.** `Unread.Hints` says that only the hints an import sets are
+not read: a `.tpm` declares the module's names, so none is hidden, `use
+Test::More`. A consumer that asks only whether a name may have been brought in
+reads past it. A gap in a module read from its source is never one, even where a
+hint call is what is not read (`TestUnreadHintsHideNoName`). `Unread.Conditional` says that perl
+may not run the import at all, a `use if` whose condition is not known true
+(`TestUnreadConditional`).
+
 **The loader gap.** What the loader fails to detect that perl would is taken
 as absent (perigrin: "Build it as if Unread brings nothing"): names already
 recorded keep their facts, the hints in force stay, `@INC` and `%INC` keep
@@ -1363,6 +1386,31 @@ words).
     `Uncounted`. CORE.tpm writes `Maybe[Scalar]`, which is `Scalar`, for the
     slot of `defined`, `exists` and `delete`, the builtins perl 5.42.0 -c
     refuses an aggregate in.
+
+  `:extra_args` marks a sub that perl compiles a call of with more arguments
+  than its signature takes. The package lists it in `ExtraArgs`, and its
+  signature and prototype are unchanged. CORE.tpm writes it on `eval`,
+  `evalbytes`, `goto`, `not`, `prototype` and `scalar`. RD accepts the word
+  and does nothing with it.
+
+  `:elements(...)` says what the elements of the list a sub gives are:
+  `container`, those of its first argument; `list`, those of its list;
+  `result`, what its block gives for each; `keys`, keys. The package lists it in
+  `Elements`, and an argument that is none of these is an error. CORE.tpm writes
+  it on `values`, `splice`, `reverse`, `sort`, `grep`, `map` and `keys`. RD
+  accepts the word and does nothing with it.
+
+  `:guard(...)` says what a true return of a sub proves of its one argument:
+  `object`, a blessed reference; `ref`, a reference; `bool`, a Boolean. The
+  package lists it in `Guards`, and an argument that is none of these is an
+  error. Scalar::Util.tpm, builtin.tpm, Moose.tpm and Moose::Role.tpm write it.
+  RD accepts the word and does nothing with it.
+
+  `:writes(...)` names the parameters a sub puts something in, a handle or
+  what it read, or empties. The package lists their slots in `Writes`, and a name that is no
+  parameter's is an error. CORE.tpm writes it on `open`, `opendir`, `sysopen`,
+  `socket`, `socketpair`, `accept`, `pipe`, `select`, `read`, `sysread`, `recv`,
+  `ioctl`, `fcntl` and `delete`. RD accepts the word and does nothing with it.
 
   `:strong` marks a builtin that parses as itself whatever sub of its name
   there is, the ones `regen/keywords.pl` writes with a `+`. The package lists

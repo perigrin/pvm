@@ -4,6 +4,8 @@
 package infer
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 
 	"tamarou.com/pvm/internal/types"
@@ -17,12 +19,14 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		w.children(n, r)
 		return types.Unknown
 	case rBlock:
-		// A package statement in the block, and the strict pragma a use in it sets, are in force to its end.
-		pkg, strict := w.pkg, w.strict
+		// A package statement in the block, the strict pragma and the warnings a use in it sets, and the groups a match
+		// in it sets, are in force to its end.
+		pkg, strict, match, off := w.pkg, w.strict, w.match, w.warningsOff
 		w.st.EnterScope("block")
 		w.children(n, r)
 		w.st.ExitScope()
-		w.pkg, w.strict = pkg, strict
+		w.blocks[n.Span().Start] = n.Span().End
+		w.pkg, w.strict, w.match, w.warningsOff = pkg, strict, match, off
 	case rIf:
 		w.st.EnterScope("if")
 		cond, then, els := n.Child(r, 3), n.Child(r, 5), n.Child(r, 6)
@@ -33,12 +37,11 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		w.st.EnterScope("loop")
 		cond := n.Child(r, 3)
 		w.walk(cond)
-		w.alternatives(1, false, func(int) bool {
-			w.narrowBy(cond, n.Child(r, 0).Symbol() == "KW_WHILE")
+		defer w.enterLoop()()
+		w.loopBody(cond, n.Child(r, 0).Symbol() == "KW_WHILE", func() {
 			for i := 5; i < n.Children(r); i++ {
 				w.walk(n.Child(r, i))
 			}
-			return false
 		})
 		w.st.ExitScope()
 	case rFor:
@@ -46,7 +49,21 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 	case rModifier:
 		w.modifier(n, r)
 	default:
+		if n.Symbol() == "bare_statement_block" { // a loop that runs once
+			defer w.enterLoop()()
+		}
+		if n.Symbol() == "bare_statement_try_catch" {
+			w.tryCatch(n, r)
+			break
+		}
 		w.children(n, r)
+		// What follows a statement that always exits never runs, so what it does is undone where the scope ends. A
+		// reading weighed against others is walked in frames of its own, which that would cross.
+		if n.Symbol() == "fullstmt" && len(w.weighing) == 0 {
+			if x, ok := w.expression(n); ok && w.exits(x) {
+				w.st.Unreached()
+			}
+		}
 	}
 	return types.Any
 }
@@ -56,9 +73,9 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 // it, and what it held before where no else makes the branches exhaustive. A then branch that always exits, with no
 // else, leaves what follows knowing the condition went the other way.
 func (w *nodeWalk[N]) ifChain(cond N, positive bool, then, els N) {
+	var left map[string]types.Type
 	arms := []func() bool{func() bool {
-		w.narrowBy(cond, positive)
-		w.walk(then)
+		left = w.tested(cond, positive, then)
 		return w.exits(then)
 	}}
 	exhaustive := false
@@ -66,15 +83,16 @@ func (w *nodeWalk[N]) ifChain(cond N, positive bool, then, els N) {
 	case "else ::= KW_ELSE mblock":
 		exhaustive = true
 		arms = append(arms, func() bool {
-			w.narrowBy(cond, !positive)
 			b := els.Child(0, 1)
-			w.walk(b)
+			w.under(cond, !positive, b, func() { w.walk(b) })
 			return w.exits(b)
 		})
 	case "else ::= KW_ELSIF PERLY_PAREN_OPEN mexpr PERLY_PAREN_CLOSE mblock else":
 		exhaustive = true
 		arms = append(arms, func() bool {
-			w.narrowBy(cond, !positive)
+			// Only a guard this failure proves to hold is carried on: a chain that tests one variable again, `if
+			// (defined $x) {...} elsif (ref $x) {...}`, says there what the later test does.
+			w.applyGuards(slices.DeleteFunc(w.guards(cond, !positive), func(g *guardResult) bool { return g.Negated }))
 			next := els.Child(0, 2)
 			w.walk(next)
 			w.ifChain(next, true, els.Child(0, 4), els.Child(0, 5))
@@ -82,8 +100,12 @@ func (w *nodeWalk[N]) ifChain(cond N, positive bool, then, els N) {
 		})
 	}
 	w.alternatives(len(arms), exhaustive, func(i int) bool { return arms[i]() })
-	if !exhaustive && w.exits(then) {
-		w.narrowBy(cond, !positive)
+	if exhaustive {
+		return
+	}
+	// Only one test's failure is carried past a branch that exits, as flow.go's ifStmt carries it.
+	if g := w.guard(cond, true); !w.exits(then) || g != nil && g.Compound == nil {
+		w.past(cond, positive, then, left)
 	}
 }
 
@@ -94,6 +116,7 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 	var body []N
 	var list N
 	hasList := false
+	loopVar := ""
 	cstyle := n.Children(r) > 1 && n.Child(r, 1).Symbol() == "PERLY_PAREN_OPEN" && n.Children(r) == 11
 	for i := range n.Children(r) {
 		c := n.Child(r, i)
@@ -105,11 +128,17 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 			list, hasList = c, true
 		case "my_scalar", "my_var", "my_list_of_itervars":
 			w.declareLoopVars(c)
+			if sigil, name, ok := w.variable(c); ok && sigil == "$" {
+				loopVar = "$" + name
+			}
 		default:
 			// perl localises a foreach's variable even when the loop does not declare it, so what the loop
 			// gives it lives in the loop's scope and the variable outside is untouched.
 			if sigil, name, ok := w.variable(c); ok && !cstyle {
 				w.st.Define(Symbol{Name: sigil + name, Type: sigilTypes[sigil], Kind: SymVariable})
+				if sigil == "$" {
+					loopVar = "$" + name
+				}
 			}
 		}
 		if cstyle && i == 8 {
@@ -119,24 +148,38 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 		w.walk(c)
 	}
 	if hasList && !cstyle {
-		if elem := w.elemType(list); elem != types.Unknown {
-			for i := range n.Children(r) {
-				if sigil, name, ok := w.variable(n.Child(r, i)); ok && sigil == "$" {
-					w.st.UpdateType(sigil+name, oneElement(elem))
-				}
-			}
+		if sigil, _, ok := w.variable(list); ok && sigil == "$" && loopVar == "" {
+			// `foreach ($n)` runs once, with $_ another name of $n.
+			loopVar = "$_"
+			w.st.Define(Symbol{Name: loopVar, Type: types.Scalar, Kind: SymVariable})
+		}
+		if elem := w.elemType(list); elem != types.Unknown && loopVar != "" {
+			w.st.UpdateType(loopVar, oneElement(elem))
 		}
 	}
-	w.alternatives(1, false, func(int) bool {
-		if cstyle {
-			w.narrowBy(n.Child(r, 5), true)
-		}
+	defer w.enterLoop()()
+	walk := func() {
 		for _, b := range body {
 			w.walk(b)
 		}
-		return false
-	})
+	}
+	if cstyle {
+		w.loopBody(n.Child(r, 5), true, walk)
+	} else {
+		w.repeated(nil, walk)
+	}
+	if hasList && !cstyle && w.writesAlias(n, cmp.Or(loopVar, "$_"), w.items(list)...) {
+		if _, _, one := w.variable(list); one && loopVar != "" {
+			w.dropFacts(list) // aliasWritten says what the loop wrote
+		} else {
+			w.escape(w.items(list)...)
+		}
+	}
+	left, aliased := w.st.Lookup(loopVar)
 	w.st.ExitScope()
+	if aliased && loopVar != "" {
+		w.aliasWritten(list, left.Type)
+	}
 }
 
 // declareLoopVars defines each scalar a foreach declares with `my`.
@@ -158,26 +201,33 @@ func (w *nodeWalk[N]) declareLoopVars(n N) {
 
 // modifier walks `X if C`, `X unless C`, `X while C`, `X until C`, `X for L` and `X when C`: C first, then X, which
 // may not run, under what C proves where X does run. An X that always exits leaves what follows knowing C went the
-// other way: after `return unless defined $x`, $x is defined.
+// other way: after `return unless defined $x`, $x is defined. `do BLOCK while C` runs the block before C first, so C
+// proves nothing there: perl 5.42.0 -w prints 6 for `my $x = 5; do { print $x + 1; $x = 3 } until defined $x`.
 func (w *nodeWalk[N]) modifier(n N, r int) {
 	x, kw, cond := n.Child(r, 0), n.Child(r, 1).Symbol(), n.Child(r, 2)
 	w.walk(cond)
 	positive := kw != "KW_UNLESS" && kw != "KW_UNTIL"
-	guarded := kw != "KW_FOR"
-	w.alternatives(1, false, func(int) bool {
-		if guarded {
-			w.narrowBy(cond, positive)
-		}
-		w.walk(x)
-		return false
-	})
-	if (kw == "KW_IF" || kw == "KW_UNLESS") && w.exits(x) {
-		w.narrowBy(cond, !positive)
+	if kw != "KW_FOR" && kw != "KW_WHILE" && kw != "KW_UNTIL" {
+		w.guarded(cond, positive, x)
+		return
+	}
+	defer w.enterLoop()()
+	_, rule := w.unwrap(x)
+	switch {
+	case rule == "termdo ::= KW_DO block" && kw != "KW_FOR":
+		w.walk(x) // the block runs at least once
+	case kw == "KW_FOR":
+		w.repeated(nil, func() { w.walk(x) })
+	default:
+		w.repeated(func() []string { return w.narrowBy(cond, positive) }, func() { w.walk(x) })
+	}
+	if kw == "KW_FOR" && w.writesAlias(x, "$_", w.items(cond)...) {
+		w.escape(w.items(cond)...)
 	}
 }
 
-// exits reports whether n always leaves the code around it: its last statement is a return, or a call of a builtin
-// CORE.tpm declares to return nothing, as die and exit. A node of several readings exits where every reading does,
+// exits reports whether n always leaves the code around it: a statement of it is a return, or a call of a builtin or a
+// sub a .tpm file declares to return nothing, as CORE.tpm does die and exit, and Carp.tpm croak. A node of several readings exits where every reading does,
 // since exactly one of them is perl's.
 func (w *nodeWalk[N]) exits(n N) bool {
 	if n.Readings() == 0 {
@@ -191,12 +241,17 @@ func (w *nodeWalk[N]) exits(n N) bool {
 	return true
 }
 
+// neverReturns reports whether every one of sigs is declared to return nothing; false where there is none.
+func neverReturns(sigs []types.Signature) bool {
+	return len(sigs) > 0 && !slices.ContainsFunc(sigs, func(s types.Signature) bool { return s.Returns != types.None })
+}
+
 // exitsReading reports whether reading r of n always leaves the code around it, as exits says.
 func (w *nodeWalk[N]) exitsReading(n N, r int) bool {
 	rule := ruleText(n.Rule(r))
 	switch {
 	case rule == "stmtseq ::= stmtseq fullstmt":
-		return w.exits(n.Child(r, 1))
+		return w.exits(n.Child(r, 1)) || w.exits(n.Child(r, 0))
 	case strings.HasPrefix(rule, "block ::=") || strings.HasPrefix(rule, "mblock ::="):
 		return w.exits(n.Child(r, 2))
 	case nodeRules[rule] == rBuiltin:
@@ -204,13 +259,11 @@ func (w *nodeWalk[N]) exitsReading(n N, r int) bool {
 		if name == "return" {
 			return true
 		}
-		sigs := w.core.builtin(name)
-		for _, s := range sigs {
-			if s.Returns != types.None {
-				return false
-			}
-		}
-		return len(sigs) > 0
+		return neverReturns(w.core.builtin(name))
+	case nodeRules[rule] == rCall:
+		name, _ := w.callParts(n, r)
+		c, _ := w.callee(name, n.Span().Start)
+		return neverReturns(c.sigs)
 	}
 	c, ok := w.only(n, r)
 	return ok && w.exits(c)

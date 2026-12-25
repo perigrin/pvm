@@ -27,6 +27,7 @@ func TestReadingsComparedOnEveryField(t *testing.T) {
 		"KeyTypes":      {func(s *Symbol) { s.KeyTypes = map[string]types.Type{"a": types.Int} }, true},
 		"Kind":          {func(s *Symbol) { s.Kind = SymSubroutine }, true},
 		"proto":         {func(s *Symbol) { s.proto = "($)" }, true},
+		"parens":        {func(s *Symbol) { s.parens = true }, true},
 		"body":          {func(s *Symbol) { s.body = true }, true},
 		"our":           {func(s *Symbol) { s.our = "main::g" }, true},
 		"StartByte":     {func(s *Symbol) { s.StartByte = 1 }, false},
@@ -51,7 +52,7 @@ func TestReadingsComparedOnEveryField(t *testing.T) {
 			t.Errorf("Symbol.%s: two that differ in it agree: %v, want %v", field, c.full, !f.differ)
 		}
 		switch got := joinRest(a, b); field {
-		case "ReturnType", "ParamTypes", "ParamNames", "ClassType", "KeyTypes", "proto":
+		case "ReturnType", "ParamTypes", "ParamNames", "ClassType", "KeyTypes", "proto", "parens":
 			if !reflect.DeepEqual(got, b) {
 				t.Errorf("Symbol.%s: joined to %+v, want it not known", field, got)
 			}
@@ -63,10 +64,15 @@ func TestReadingsComparedOnEveryField(t *testing.T) {
 	}
 
 	states := map[string]func(*walkState){
-		"pkg":     func(s *walkState) { s.pkg = "P" },
-		"strict":  func(s *walkState) { s.strict.on[strictVars] = true },
-		"subs":    func(s *walkState) { s.add(declared{name: "main::g"}) },
-		"useVars": func(s *walkState) { s.useVars["$main::v"] = true },
+		"pkg":         func(s *walkState) { s.pkg = "P" },
+		"strict":      func(s *walkState) { s.strict.on[strictVars] = true },
+		"subs":        func(s *walkState) { s.add(declared{name: "main::g"}) },
+		"useVars":     func(s *walkState) { s.useVars["$main::v"] = true },
+		"match":       func(s *walkState) { s.match = "/(a)/" },
+		"warningsOff": func(s *walkState) { s.warningsOff.numeric = true },
+		"elems": func(s *walkState) {
+			s.elems = map[scopedName]types.Type{{nil, "$a[0]"}: types.Str}
+		},
 	}
 	typ = reflect.TypeFor[walkState]()
 	for i := range typ.NumField() {
@@ -78,8 +84,12 @@ func TestReadingsComparedOnEveryField(t *testing.T) {
 		}
 		if set, ok := states[field]; !ok {
 			t.Errorf("walkState.%s: set it here", field)
-		} else if set(&a); a.same(b) || b.same(a) {
-			t.Errorf("walkState.%s: two that differ in it are the same", field)
+		} else if set(&a); a.same(b) != (field == "match") || b.same(a) != (field == "match") {
+			t.Errorf("walkState.%s: two that differ in it are the same: %v", field, a.same(b))
+		}
+		joined := joinStates([]walkState{a, b}, 0)
+		if joined.match != "" || len(joined.elems) != 0 {
+			t.Errorf("walkState.%s: joined to the match %q and the elements %v, want neither known", field, joined.match, joined.elems)
 		}
 	}
 }
