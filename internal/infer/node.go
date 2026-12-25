@@ -5,6 +5,7 @@ package infer
 
 import (
 	"maps"
+	"math"
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/cst"
@@ -69,6 +70,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	w.several = map[cst.ID]int{}
 	w.named, w.uses = map[cst.ID]bool{}, map[int]string{}
 	w.brings, w.packages = map[int][]string{}, map[string]int{}
+	w.firstLoad = math.MaxInt
 	w.quoted, w.aggregate = w.wordPlaces(root)
 	w.walk(root)
 	w.res.Types, w.res.Readings, w.res.Kept, w.res.Parens = w.types, w.readingTypes, w.kept, w.parens
@@ -110,6 +112,8 @@ type nodeWalk[N cst.Node[N]] struct {
 	brings map[int][]string
 	// packages is where the file first names each package, by which perl has it.
 	packages map[string]int
+	// firstLoad is where the first statement that may load a module as perl compiles ends, one of a pragma aside.
+	firstLoad int
 	// several is every node with several readings, and how many it has.
 	several map[cst.ID]int
 	// aggregate is the sigil of the aggregate a variable node names where an element or slice is taken of it: the

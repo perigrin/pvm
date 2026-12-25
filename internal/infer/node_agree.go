@@ -40,15 +40,31 @@ type walkState struct {
 	useVars map[string]bool
 }
 
-// clone is s for a walk that is to leave s as it is.
-func (s walkState) clone() walkState {
-	s.subs, s.useVars = maps.Clone(s.subs), maps.Clone(s.useVars)
-	return s
+// add adds d to the declarations of its sub.
+func (s *walkState) add(d declared) {
+	s.subs[d.name] = append(slices.Clip(s.subs[d.name]), d)
 }
 
-// declareSub adds d to the declarations of its sub.
-func (s *walkState) declareSub(d declared) {
-	s.subs[d.name] = append(slices.Clip(s.subs[d.name]), d)
+// declareSub declares d. Inside a reading the maps of the state are those the other readings start from, so a new one is
+// made to write in; sameMap then tells at no cost that a reading wrote in none.
+func (w *nodeWalk[N]) declareSub(d declared) {
+	if len(w.weighing) > 0 {
+		w.subs = maps.Clone(w.subs)
+	}
+	w.add(d)
+}
+
+// declareVar declares v, `$main::x`, as `use vars` does.
+func (w *nodeWalk[N]) declareVar(v string) {
+	if len(w.weighing) > 0 {
+		w.useVars = maps.Clone(w.useVars)
+	}
+	w.useVars[v] = true
+}
+
+// sameMap is whether a and b are one map.
+func sameMap[V any](a, b map[string]V) bool {
+	return reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer()
 }
 
 // sameSubs is whether two lists of a sub's declarations say the same, wherever they are written.
@@ -61,22 +77,29 @@ func sameSubs(a, b []declared) bool {
 
 // same is whether two states say the same, wherever their subs are declared.
 func (s walkState) same(t walkState) bool {
-	subs := maps.EqualFunc(s.subs, t.subs, sameSubs)
+	subs := sameMap(s.subs, t.subs) || maps.EqualFunc(s.subs, t.subs, sameSubs)
 	s.subs, t.subs = nil, nil
 	return subs && reflect.DeepEqual(s, t)
 }
 
 // joinStates is the state after a node that ends at byte end, whose readings kept leave states: the first's, with what
 // any declares. A sub two leave differently is one perl may have or not from there.
-func (w *nodeWalk[N]) joinStates(states []walkState, end int) walkState {
+func joinStates(states []walkState, end int) walkState {
 	out := states[0]
 	for _, s := range states[1:] {
-		maps.Copy(out.useVars, s.useVars)
+		if !sameMap(out.useVars, s.useVars) {
+			out.useVars = maps.Clone(out.useVars)
+			maps.Copy(out.useVars, s.useVars)
+		}
+		if sameMap(out.subs, s.subs) {
+			continue
+		}
 		names := maps.Clone(out.subs)
 		maps.Copy(names, s.subs)
+		out.subs = maps.Clone(out.subs)
 		for q := range names {
 			if !sameSubs(out.subs[q], s.subs[q]) {
-				out.declareSub(declared{name: q, pos: end, body: true, maybe: true})
+				out.add(declared{name: q, pos: end, body: true, maybe: true})
 			}
 		}
 	}

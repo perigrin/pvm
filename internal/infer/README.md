@@ -196,12 +196,16 @@ the rest report nothing or name the sub's package wrongly:
   the package around the block: `BEGIN { package P; *f = sub ($$) {1} } f(1)`
   is reported, and perl compiles it (issue 01a2a42d);
 - `new Foo (1)` with a sub `new` keeps both readings after a module other than a
-  pragma is loaded, unless something names `Foo` or a module defines a sub in
-  it: the loader does not list each package a module names, and a file need not
-  have the package it is named for (`TestLoadedFileNeedNotHavePackage`). It gets
-  a G8 where they differ, though perl has one reading. `new Foo::Bar (1)` does
-  so after a pragma too, since the loader lists no gap in what a loaded module
-  defines, which may be a sub `Foo::Bar`;
+  pragma is loaded, unless something before it names `Foo` or a module loaded
+  before it defines a sub there (`TestLoadedAfterTheWord`): the loader does not
+  list each package a module names, and a file need not have the package it is
+  named for (`TestLoadedFileNeedNotHavePackage`). It gets a G8 where they
+  differ, though perl has one reading. `new Foo::Bar (1)` does so after a pragma
+  too, since the loader lists no gap in what a loaded module defines, which may
+  be a sub `Foo::Bar`;
+- `no strict X;` after `sub X();` gets a G8: the chart also reads the `X` as a
+  version, and then strict goes off whole, where the call may give any list.
+  perl reads only the call;
 - in `new Foo (1)` with a sub `new`, the package `Foo` is not found where only a
   here-document's body, the code of an `s///e`, or a module the file loads, in
   another package's code, names it; and `sort Foo::x 1, 2` is taken to name it;

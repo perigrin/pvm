@@ -91,7 +91,7 @@ func (w *nodeWalk[N]) readings(n N, k int) types.Type {
 	w.arms(len(live), true, func(i int) bool {
 		frames[i] = all[live[i]]
 		w.weighing = append(w.weighing, frames[i])
-		w.nodeFacts, w.walkState = newNodeFacts(), before.clone()
+		w.nodeFacts, w.walkState = newNodeFacts(), before
 		w.ctx[id] = around.ctx[id]
 		t := w.reading(n, live[i])
 		walked[i] = walkedReading{t: t, frame: frames[i], facts: w.nodeFacts, state: w.walkState}
@@ -149,7 +149,7 @@ func (w *nodeWalk[N]) readings(n N, k int) types.Type {
 	if contradicted {
 		w.contradict()
 	}
-	w.walkState = w.joinStates(states, n.Span().End)
+	w.walkState = joinStates(states, n.Span().End)
 	if agreed.full { // the settled reading's choices under it go with it
 		keptFacts[0], keptFacts[pick] = keptFacts[pick], keptFacts[0]
 	}
@@ -488,11 +488,11 @@ func (w *nodeWalk[N]) slotReads(op, word, next N, settle bool) slotAnswer {
 	}
 	if strings.HasPrefix(op.Symbol(), "METHCALL") {
 		_, isNew := w.declaredSub(w.text(op), sp.Start)
-		loaded := w.opts.Loaded != nil && slices.Contains(w.opts.Loaded.Loaded, strings.TrimSuffix(fromMain(text), "::"))
+		loaded := w.loads(text, sp.Start)
 		switch {
 		case isSub:
 			return slotCall
-		case loaded && (w.defines(text) || !isNew && !w.gap(w.text(op), -1, sp.Start)):
+		case loaded && (w.defines(text, sp.Start) || !isNew && !w.gap(w.text(op), -1, sp.Start)):
 			return slotHandle
 		case brought != slotHandle:
 			return brought
@@ -500,7 +500,7 @@ func (w *nodeWalk[N]) slotReads(op, word, next N, settle bool) slotAnswer {
 			return slotUnknown
 		case w.namesPackage(text, sp.Start):
 			return slotHandle
-		case loaded, !settle && w.mayBePackage(text):
+		case loaded, !settle && w.mayBePackage(text, sp.Start):
 			return slotUnknown // a file need not have the package it is named for
 		case isNew:
 			return slotCall
@@ -583,9 +583,10 @@ var pragmas = map[string]bool{
 // pragmaPackages are the packages a pragma's own code names.
 var pragmaPackages = map[string]bool{"Carp": true, "Config": true}
 
-// mayBePackage is whether a module a use loads may have the package name, though nothing read shows that it does: the
-// loader lists the subs a module defines, not each package it names. After a pragma alone the packages are known.
-func (w *nodeWalk[N]) mayBePackage(name string) bool {
+// mayBePackage is whether a module loaded before byte pos may have the package name, though nothing read shows that it
+// does: the loader lists the subs a module defines, not each package it names. After a pragma alone the packages are
+// known.
+func (w *nodeWalk[N]) mayBePackage(name string, pos int) bool {
 	l := w.opts.Loaded
 	if l == nil {
 		return true
@@ -598,18 +599,28 @@ func (w *nodeWalk[N]) mayBePackage(name string) bool {
 	}
 	name = strings.TrimSuffix(fromMain(name), "::")
 	return len(loaded) > 0 && (pragmas[name] || pragmaPackages[name] ||
-		slices.ContainsFunc(loaded, func(m string) bool { return !pragmas[m] }))
+		w.firstLoad <= pos && slices.ContainsFunc(loaded, func(m string) bool { return !pragmas[m] }))
 }
 
-// defines is whether a module a use loads defines a sub in the package name.
-func (w *nodeWalk[N]) defines(name string) bool {
+// loads is whether the file may load the module name before byte pos: the loader lists it, but not from what byte, or a
+// condition that is not known decides it.
+func (w *nodeWalk[N]) loads(name string, pos int) bool {
 	name = strings.TrimSuffix(fromMain(name), "::")
-	return slices.ContainsFunc(w.opts.Loaded.Defined, func(d load.Decl) bool { return strings.HasPrefix(d.Name, name+"::") })
+	l := w.opts.Loaded
+	return l != nil && (slices.Contains(l.Loaded, name) && (pragmas[name] || w.firstLoad <= pos) || slices.ContainsFunc(l.Unread, func(u load.Unread) bool {
+		return u.Pos <= pos && u.Module == name && u.Reason == unknownCondition
+	}))
+}
+
+// defines is whether a module loaded before byte pos defines a sub in the package name.
+func (w *nodeWalk[N]) defines(name string, pos int) bool {
+	name = strings.TrimSuffix(fromMain(name), "::")
+	return slices.ContainsFunc(w.opts.Loaded.Defined, func(d load.Decl) bool { return d.Pos <= pos && strings.HasPrefix(d.Name, name+"::") })
 }
 
 // namesPackage is whether perl has a package or a handle name at byte pos: it starts with it, the file names it before
-// pos, a module a use loads defines a sub in it, or it is a module, not read, that a use names. Of one that was read
-// what it defines tells.
+// pos, a module loaded before it defines a sub in it, or it is a module, not read, that a use before it loads. Of one
+// that was read what it defines tells.
 func (w *nodeWalk[N]) namesPackage(name string, pos int) bool {
 	name = strings.TrimSuffix(fromMain(name), "::")
 	under := func(s string) bool { return s == name || strings.HasPrefix(s, name+"::") }
@@ -622,8 +633,8 @@ func (w *nodeWalk[N]) namesPackage(name string, pos int) bool {
 		}
 	}
 	l := w.opts.Loaded
-	return l != nil && (w.defines(name) || slices.ContainsFunc(l.Unread, func(u load.Unread) bool {
-		return u.Pos <= pos && under(u.Module) && !slices.Contains(l.Loaded, u.Module)
+	return l != nil && (w.defines(name, pos) || slices.ContainsFunc(l.Unread, func(u load.Unread) bool {
+		return u.Pos <= pos && under(u.Module) && u.Reason != unknownCondition && !slices.Contains(l.Loaded, u.Module)
 	}))
 }
 
@@ -652,6 +663,9 @@ func (w *nodeWalk[N]) notePackage(name string, pos int, whole bool) {
 
 // interpolated is an escape, or a variable in a package, in a string that interpolates.
 var interpolated = regexp.MustCompile(`\\(?s:.)|[$@]#?\{?((?:\w*::)+\w*)`)
+
+// useVersion is the version of `use v5.42` or `use 5.042`, which loads pragmas alone.
+var useVersion = regexp.MustCompile(`^v?[0-9]`)
 
 // readsHandle is a readline of a handle by name, `<FH>`.
 var readsHandle = regexp.MustCompile(`^<([\w:]+)>$`)
@@ -834,7 +848,7 @@ func (w *nodeWalk[N]) useStrict(n N, r int) {
 		names, _ := w.words(list)
 		for _, v := range names {
 			if len(v) > 1 && strings.ContainsRune("$@%", rune(v[0])) {
-				w.useVars[v[:1]+qualify(v[1:], w.pkg)] = true
+				w.declareVar(v[:1] + qualify(v[1:], w.pkg))
 			}
 			if len(v) > 1 && v[0] == '&' {
 				q := qualify(v[1:], w.pkg)
@@ -1033,10 +1047,14 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 			switch {
 			case kind == rUse:
 				w.noteUse(n, r)
+				if m := w.text(n.Child(r, 2)); !pragmas[m] && !useVersion.MatchString(m) {
+					w.firstLoad = min(w.firstLoad, n.Span().End)
+				}
 			case kind == rPackage:
 				w.notePackage(w.text(n.Child(r, 1)), n.Child(r, 1).Span().Start, true)
 			case kind == rSub && w.text(n.Child(r, 0)) == "BEGIN":
 				w.noteBegin(n)
+				w.firstLoad = min(w.firstLoad, n.Span().End)
 			case kind == rMethod && n.Children(r) > 0 && n.Child(r, 0).Symbol() == "term":
 				quote(n.Child(r, 0))
 			case kind == rSubscript || kind == rSlice:
