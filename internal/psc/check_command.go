@@ -44,9 +44,7 @@ func newCheckCommand() *cobra.Command {
 			}
 
 			opts := infer.Options{Strict: strict, WarnLossyCoercion: warnLossy, WarnPossibleUndef: warnPossibleUndef, WarnPossibleMismatch: warnPossibleMismatch}
-			sess := parse.NewSession()
-			roots, why := incRoots(target, include)
-			perlPath, _ := targetPerl(target)
+			c, why := newChartChecker(target, include, opts)
 			if why != "" {
 				fmt.Fprintf(errW, "psc: note: %s; @INC is PERL5LIB alone\n", printable(why))
 			}
@@ -61,7 +59,7 @@ func newCheckCommand() *cobra.Command {
 						return nil
 					}
 					if isPerlFile(path) {
-						had, checkErr := checkFile(errW, sess, perlPath, roots, path, opts)
+						had, checkErr := checkFile(errW, c, path)
 						if checkErr != nil {
 							return checkErr
 						}
@@ -75,7 +73,7 @@ func newCheckCommand() *cobra.Command {
 					return walkErr
 				}
 			} else {
-				had, checkErr := checkFile(errW, sess, perlPath, roots, target, opts)
+				had, checkErr := checkFile(errW, c, target)
 				if checkErr != nil {
 					return checkErr
 				}
@@ -140,28 +138,23 @@ func targetPerl(target string) (perlPath, why string) {
 	return perl.StaticPerl(projectDir)
 }
 
-// checkFile parses path against its #! line's -I and roots, lowers and
-// type-checks it, printing any diagnostics to w. sess shares what each
-// module says about itself across the run's files. It returns true if any
-// diagnostics were found.
-func checkFile(w interface{ Write([]byte) (int, error) }, sess *parse.Session, perlPath string, roots []string, path string, opts infer.Options) (bool, error) {
+// checkFile analyses the file at path with c and prints its diagnostics to w. It returns true if any fails the check: a
+// note, whose severity is infer.Info, does not.
+func checkFile(w interface{ Write([]byte) (int, error) }, c *chartChecker, path string) (bool, error) {
 	source, err := parse.ReadSource(path)
 	if err != nil {
 		return false, fmt.Errorf("read %s: %w", path, err)
 	}
-
-	// Parsed from the bytes read above, so each diagnostic's line and
-	// column are found in the text its span was taken from.
-	root := sess.ParseSourceFrom(path, source, withShebang(source, perlPath, roots)...)
-
-	fa, _ := analyze(context.Background(), root, opts) // Background is never cancelled
-	diags := fa.Diagnostics
-
+	diags, err := c.check(path, source)
+	if err != nil {
+		return false, err
+	}
+	failed := false
 	for _, d := range diags {
 		fmt.Fprintln(w, infer.FormatDiagnostic(printable(path), source, d))
+		failed = failed || d.Severity != infer.Info
 	}
-
-	return len(diags) > 0, nil
+	return failed, nil
 }
 
 // withShebang is roots with the -I switches on src's #! line ahead of

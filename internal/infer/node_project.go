@@ -36,6 +36,22 @@ type NodeFileAnalysis struct {
 	Loaded *load.Result
 }
 
+// NodeRefusal is the error AnalyzeFile gives for a file the chart refuses: the byte it is refused at, the chart's
+// reason ("grammar", or "scope" where only the words Undeclared, which nothing declares, stand in its way), and what
+// the loader found for it, whose Unread may be why.
+type NodeRefusal struct {
+	Path       string
+	Byte       int
+	Reason     string
+	Undeclared []string
+	Loaded     *load.Result
+}
+
+// Error says where the chart refuses the file and why.
+func (r *NodeRefusal) Error() string {
+	return fmt.Sprintf("%s: the chart refuses it at byte %d: %s", r.Path, r.Byte, r.Reason)
+}
+
 // nodeModule is one module as the index knows it: its facts as the loader reads them, and its analysis where its
 // source, not a .tpm, declares it.
 type nodeModule struct {
@@ -62,6 +78,14 @@ func (idx *NodeProjectIndex) AnalyzeFile(path string) (*NodeFileAnalysis, error)
 	if err != nil {
 		return nil, err
 	}
+	return idx.AnalyzeSource(path, src)
+}
+
+// AnalyzeSource is AnalyzeFile of the file at path whose text is src, as the caller read it.
+func (idx *NodeProjectIndex) AnalyzeSource(path string, src []byte) (*NodeFileAnalysis, error) {
+	if a, ok := idx.files[path]; ok {
+		return a, nil
+	}
 	loaded := load.LoadINC(src, idx.inc)
 	s, ref, err := cst.Parse(src, loaded.Scope())
 	if err != nil {
@@ -78,7 +102,11 @@ func (idx *NodeProjectIndex) AnalyzeFile(path string) (*NodeFileAnalysis, error)
 		}
 	}
 	if s == nil {
-		return nil, fmt.Errorf("%s: the chart refuses it at byte %d: %s", path, ref.Byte, ref.Reason)
+		refused := &NodeRefusal{Path: path, Byte: ref.Byte, Reason: ref.Reason, Loaded: loaded}
+		for _, w := range ref.Wants {
+			refused.Undeclared = append(refused.Undeclared, w.Name)
+		}
+		return nil, refused
 	}
 	a := &NodeFileAnalysis{NodeAnalysis: &NodeAnalysis{Symbols: NewSymbolTable()}, SPPF: s, Loaded: loaded}
 	idx.files[path] = a
