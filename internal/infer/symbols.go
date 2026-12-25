@@ -230,6 +230,20 @@ func (st *SymbolTable) UndoFrame() {
 	}
 }
 
+// UndoFrameButSubs is UndoFrame, but for the subs the span declared, which it keeps and tells the span around it of.
+func (st *SymbolTable) UndoFrameButSubs() {
+	subs := map[scopedName]Symbol{}
+	for n := range st.Touched() {
+		if sym := n.scope.symbols[n.name]; sym.Kind == SymSubroutine {
+			subs[n] = sym
+		}
+	}
+	st.UndoFrame()
+	for n, sym := range subs {
+		st.set(n, sym)
+	}
+}
+
 // UndoFrameIn is UndoFrame for the touches outside inner: a name inner or a
 // scope under it holds keeps what the span gave it. A sub's body is walked in
 // a span of its own so that what it does to the variables around it is not

@@ -424,7 +424,7 @@ func TestG8NameOfTwoReadingsSettles(t *testing.T) {
 // TestG8BothUnknownIsUnsettled: readings that agree only in having no type settle nothing, silently. perl 5.42.0 reads
 // inv(Ops(1)), where the first reading is Ops->inv(1). A name has no type to know, so two readings of one settle.
 func TestG8BothUnknownIsUnsettled(t *testing.T) {
-	src := "sub inv { foo(1) } my $x = inv Ops(1);"
+	src := "BEGIN { foo() } sub inv { foo(1) } my $x = inv Ops(1);" // what is unread may declare Ops or name it
 	res, root := analyzeLoaded(t, src)
 	names := 0
 	for _, n := range preorder(root) {
@@ -443,23 +443,275 @@ func TestG8BothUnknownIsUnsettled(t *testing.T) {
 }
 
 // TestSettledAsIfUnreadBringsNothing: of readings that agree, the CST has the one that needs nothing from an import the
-// loader did not read, as perl 5.42.0 reads each row (`-MO=Concise`) where that import brings nothing.
+// loader did not read, but for a word the import's list names, as perl 5.42.0 reads each row where that import brings
+// what its list names (`-MO=Concise`).
 func TestSettledAsIfUnreadBringsNothing(t *testing.T) {
 	const unread = "BEGIN { foo() } "
+	const obj = "sub new { bless {}, shift } "
 	for _, c := range []struct {
 		src    string
 		handle bool // the slot's word is the handle or the object, not a call
 	}{
 		{unread + "print STDERR (1);", true},
+		{unread + "printf STDERR (1);", true},
+		{unread + "print FH (1);", true},
+		{unread + "print Foo::FH (1);", true},
 		{unread + "sub FH; print FH (1);", false},
 		{unread + "new Foo (1);", true},
-		{unread + "sub new { bless {}, shift } new Foo (1);", false},
+		{unread + obj + "new Foo (1);", false},
+		{unread + obj + "$Foo::x = 1; new Foo (1);", true},
+		{unread + obj + "sub Foo; package Foo; sub new; package main; new Foo (1);", false},
+		{"use Dyn qw(bar); print bar (1);", false},
+		{"use Dyn 'bar'; print bar (1);", false},
+		{"use Dyn 'baz', '&bar'; print bar (1);", false},
+		{"use Dyn qw(!bar bar); print bar (1);", false},
+		{"{ use Dyn qw(bar); } print bar (1);", false},
+		{"use constant Y => do { use Dyn qw(bar); 1 }; print bar (1);", false},
+		{"BEGIN { require Dyn; Dyn->import('bar') } print bar (1);", false},
+		{"use if 1, 'Dyn', 'bar'; print bar (1);", false},
+		{"use Dyn qw(Foo); " + obj + "new Foo (1);", false},
+		{"package P; use Dyn qw(bar); package main; print P::bar (1);", false},
+		{"use parent 'Foo'; " + obj + "new Foo (1);", true},
+		{"use Dyn; print bar (1);", true},
+		{"use Dyn qw(baz); print bar (1);", true},
+		{"use Dyn qw(!bar); print bar (1);", true},
+		{"use Dyn qw(bar !bar); print bar (1);", true},
+		{"use Dyn qw(bar !/^b/); print bar (1);", true},
+		{"use Dyn qw(-bar :bar /bar/ $bar); print bar (1);", true},
+		{"no Dyn qw(bar); print bar (1);", true},
+		{"{ package P; use Dyn qw(bar); } print bar (1);", true},
+		{"BEGIN { require Dyn; Dyn->import('!bar') } print bar (1);", true},
+		{"use Dyn; Dyn->import('bar'); print bar (1);", true},
 	} {
-		_, _, tree := buildCST(t, c.src, loaded(c.src))
-		got := slices.ContainsFunc(preorder(tree.Root()), func(n cst.CSTNode) bool { return n.Symbol() == "indirob" })
+		dir := dynINC(t)
+		opts := infer.Options{Loaded: load.Load([]byte(c.src), dir)}
+		res, root, tree := buildCST(t, c.src, opts)
+		tied, got := false, false
+		for _, n := range preorder(root) {
+			tied = tied || len(res.Kept[n.ID()]) > 1 && n.Symbol() != "indirob"
+		}
+		for _, n := range preorder(tree.Root()) {
+			got = got || n.Symbol() == "indirob"
+			if n.Marks()&cst.Unsettled != 0 {
+				t.Errorf("%q: %v is unsettled in the CST", c.src, n.Span())
+			}
+		}
 		if got != c.handle {
 			t.Errorf("%q: the slot is a handle: %v, want %v", c.src, got, c.handle)
 		}
+		if !tied && !strings.Contains(c.src, "sub F") {
+			t.Errorf("%q: one reading is left, so this shows nothing", c.src)
+		}
+		if ds := ambiguous8(res); len(ds) > 0 {
+			t.Errorf("%q: %v, want nothing reported", c.src, ds)
+		}
+	}
+	// perl dies at this use, but the list still names the word.
+	src := "use Dyn qw(bar); print bar (1);"
+	inc := load.INC{Default: []string{t.TempDir()}, Known: true, Version: "5.042000"}
+	l := load.LoadINC([]byte(src), inc)
+	_, _, tree := buildCST(t, src, infer.Options{Loaded: l})
+	if l.Error == nil || slices.ContainsFunc(preorder(tree.Root()), func(n cst.CSTNode) bool { return n.Symbol() == "indirob" }) {
+		t.Errorf("%q: error %v, want one, and the call", src, l.Error)
+	}
+}
+
+// TestImportPerlMayNotRunIsUnsettled: a word only the list of an import perl may run or not names is perl's call or its
+// handle, so the node is unsettled, silently. Another word is settled as if the import brings nothing.
+func TestImportPerlMayNotRunIsUnsettled(t *testing.T) {
+	for _, c := range []struct {
+		src  string
+		want int // the reading: 0 is the call, 1 the handle, -1 neither
+	}{
+		{"use if $x, 'Dyn', 'bar'; print bar (1);", -1},
+		{"use if $^O eq 'MSWin32', 'Dyn', 'bar'; print bar (1);", -1},
+		{"BEGIN { require Dyn; Dyn->import('bar') if $x } print bar (1);", -1},
+		{"BEGIN { eval { require Dyn; Dyn->import('bar') } } print bar (1);", -1},
+		{"use if 1, 'Dyn', 'bar'; print bar (1);", 0},
+		{"use if $] >= 5.010, 'Dyn', 'bar'; print bar (1);", 0},
+		{"use if $x, 'Dyn', 'bar'; use Dyn 'bar'; print bar (1);", 0},
+		{"use if 0, 'Dyn', 'bar'; print bar (1);", 1},
+		{"use if $x, 'Dyn', 'baz'; print bar (1);", 1},
+		{"use if $x, 'Dyn', 'bar'; print STDERR (1);", 1},
+	} {
+		inc := load.INC{Default: []string{dynINC(t)}, Known: true, Version: "5.042000"}
+		res, root, _ := buildCST(t, c.src, infer.Options{Loaded: load.LoadINC([]byte(c.src), inc)})
+		met := false
+		for _, n := range preorder(root) {
+			if n.Symbol() != "listop" || n.Readings() != 2 {
+				continue
+			}
+			met = true
+			got, ok := res.Settled[n.ID()]
+			if !ok {
+				got = -1
+			}
+			if got != c.want {
+				t.Errorf("%q: settled on reading %d, want %d", c.src, got, c.want)
+			}
+		}
+		if ds := ambiguous8(res); !met || len(ds) > 0 {
+			t.Errorf("%q: a print of two readings: %v; reported %v, want nothing", c.src, met, ds)
+		}
+	}
+}
+
+// TestNewReadsByPackage: with a sub new declared, perl 5.42.0 reads `new Foo (1)` as Foo->new(1) where something before
+// it names a package Foo or opens a handle Foo, and as new(Foo(1)) where nothing does. One reading is left, silently.
+func TestNewReadsByPackage(t *testing.T) {
+	for _, c := range []struct {
+		before string
+		object bool
+	}{
+		{"", false},
+		{"$Foo::x = 1;", true},
+		{"$main::Foo::x = 1;", true},
+		{"$::Foo::x = 1;", true},
+		{"@Foo::x = 1;", true},
+		{"$#Foo::x;", true},
+		{"%Foo::;", true},
+		{"*Foo::x = [];", true},
+		{"$Foo::{x};", true},
+		{"$Bar::Foo::x = 1;", false},
+		{"$MyFoo::x = 1;", false},
+		{"'Foo::x';", false},
+		{"'$Foo::x';", false},
+		{"q{$Foo::x};", false},
+		{"qw(Foo::x);", false},
+		{`"Foo::x";`, false},
+		{`"\$Foo::x";`, false},
+		{`"a $Foo::x";`, true},
+		{`"@{Foo::x}";`, true},
+		{"m/Foo::x/;", false},
+		{"m/$Foo::x/;", true},
+		{"# Foo::x\n", false},
+		{"Foo::x(1);", true},
+		{"\\&Foo::x;", true},
+		{"sub Foo::new { 3 }", true},
+		{"Foo::Bar->new;", true},
+		{"Foo->bar;", false},
+		{"$x->Foo::bar;", false},
+		{"my %h = (Foo::x => 1);", false},
+		{"my %h; $h{Foo::x};", false},
+		{"{ package Foo; }", true},
+		{"{ package Foo::Bar; }", true},
+		{"use vars '$Foo::x';", true},
+		{"close(Foo);", true},
+		{"print Foo (1);", false},
+	} {
+		src := "sub new { 2 } " + c.before + " new Foo (1);"
+		res, _, tree := buildCST(t, src, loaded(src))
+		at, got, met := strings.LastIndex(src, "new"), false, false
+		for _, n := range preorder(tree.Root()) {
+			if n.Span().Start == at && n.Symbol() == "term" {
+				met = met || n.Marks()&cst.Unsettled == 0
+			}
+			got = got || n.Symbol() == "indirob" && n.Span().Start > at
+		}
+		if !met || got != c.object || len(ambiguous8(res)) > 0 {
+			t.Errorf("%q: settled %v, an object %v, want %v; %v", src, met, got, c.object, ambiguous8(res))
+		}
+	}
+	for src, object := range map[string]bool{
+		"sub new { 2 } new STDERR (1);": true, "sub new { 2 } new UNIVERSAL (1);": true, "sub new { 2 } new ENV (1);": false,
+		"sub new { 2 } new Foo (1); $Foo::x = 1;": false, "$mainFoo::x = 1; sub new { 2 } new Foo (1);": false,
+	} {
+		_, _, tree := buildCST(t, src, loaded(src))
+		got := slices.ContainsFunc(preorder(tree.Root()), func(n cst.CSTNode) bool { return n.Symbol() == "indirob" })
+		if got != object {
+			t.Errorf("%q: an object %v, want %v", src, got, object)
+		}
+	}
+}
+
+// TestStartPackages: perl 5.42.0 has these packages and handles before it reads a file, each found by walking %main:: in
+// a BEGIN block, so `new X` is X's object and the prototype of a sub new does not hold. It has none of the others.
+func TestStartPackages(t *testing.T) {
+	// CORE is one too, but the chart has the call alone for `new CORE`, so it is not among them here.
+	start := strings.Fields(`CORE::GLOBAL DB DynaLoader Exporter IO IO::File IO::Handle IO::Seekable Internals PerlIO
+		PerlIO::Layer Regexp Tie Tie::Hash Tie::Hash::NamedCapture UNIVERSAL builtin constant main mro re utf8 version
+		ARGV STDERR STDIN STDOUT`)
+	others := strings.Fields("Carp strict warnings Exporter::Heavy PerlIO::scalar ENV INC ARGVOUT")
+	check := func(pkg, name string, want bool) {
+		src := "package " + pkg + "; sub new ($$;$) {} my $fh = new " + name + ";"
+		res, _ := analyzeLoaded(t, src)
+		if object := len(res.Diagnostics) == 0; object != want {
+			t.Errorf("%q: an object %v, want %v: %v", src, object, want, res.Diagnostics)
+		}
+	}
+	for _, name := range start {
+		check("P", name, true)
+	}
+	for _, name := range others {
+		check("P", name, false)
+	}
+	for _, name := range []string{"stderr", "stdin", "stdout"} { // handles of main's alone
+		check("main", name, true)
+		check("P", name, false)
+	}
+}
+
+// TestLoadedModuleMayHavePackage: a module a use loads may name a package the loader does not list, so the arity of a sub
+// new is no certain error after one, unless it is a pragma, whose packages are known. perl 5.42.0 -c accepts each row
+// but those reported, and the one with Zip, which it refuses: that nothing in Foo or Bar names Zip is not known here.
+func TestLoadedModuleMayHavePackage(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{"Foo.pm": "package Foo; use Bar; 1;", "Bar.pm": "package Bar; our $z = 1; 1;"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const sub = "package P; sub new ($$;$) {} my $x = "
+	for src, reported := range map[string]bool{
+		"use Foo; " + sub + "new Bar (1);": false, "use Foo; " + sub + "new Bar;": false, "use Foo; " + sub + "new Zip (1);": false,
+		"use IO::Socket; " + sub + "new IO::Socket (1);": false, "use IO::Socket; " + sub + "new IO::Socket::INET (1);": false,
+		"use IO::Socket; " + sub + "new Socket (1);": false, "use strict; " + sub + "new Carp (1);": false,
+		sub + "new Zip (1);": true, "use strict; use warnings; use constant A => 1; " + sub + "new Zip (1);": true,
+	} {
+		res, _, _ := buildCST(t, src, infer.Options{Loaded: load.Load([]byte(src), dir)})
+		if got := len(res.Diagnostics) > 0; got != reported {
+			t.Errorf("%q: reported %v, want %v: %v", src, got, reported, res.Diagnostics)
+		}
+	}
+}
+
+// TestUseListLeavesNoState: what the list of a use does to a variable is as a BEGIN block's: the type after it is not
+// the list's alone. perl 5.42.0 -w runs each row without a warning.
+func TestUseListLeavesNoState(t *testing.T) {
+	for _, src := range []string{
+		"my $u = 1; use constant Y => do { $u = undef; 1 }; $u + 1;",
+		"our $u = 1; use lib ($u = undef); $u + 1;",
+		"our $u = 1; use constant Y => do { local $u = undef; 1 }; $u + 1;",
+		"my $u; use constant Y => do { $u = 5; 1 }; $u + 1;",
+		"my @a = (1); use constant Y => do { @a = (undef); 1 }; $a[0] + 1;",
+		"my @a = (1); use constant Y => do { $a[0] = undef; 1 }; $a[0] + 1;",
+		"my %h = (k => 1); use constant Y => do { $h{k} = undef; 1 }; $h{k} + 1;",
+		"my $u = 1; no strict do { $u = undef; 'refs' }; $u + 1;",
+		"my $u = 1; use constant Y => do { use constant Z => do { $u = undef; 2 }; 1 }; $u + 1;",
+		"my $u = 1; use if do { $u = undef; 0 }, 'Dyn'; $u + 1;",
+		"my $u = 1; use constant Y => do { if (defined $u) { 1 } else { die } }; $u + 1;",
+		"sub f($$); use constant Y => do { package Q; 1 }; f(1, 2);",
+	} {
+		if res, _ := analyzeLoaded(t, src); len(res.Diagnostics) > 0 {
+			t.Errorf("%q: %v, want nothing", src, res.Diagnostics)
+		}
+	}
+	// A return in the list is not the sub's around it, and a package or strict set in it ends with it.
+	src := "sub f { use constant Y => do { return []; 1 }; return 1 } f();"
+	res, root := analyzeLoaded(t, src)
+	if got := typeText(t, res, root, src, "f()"); got != ptypes.Int {
+		t.Errorf("%q: f() is %v, want Int", src, got)
+	}
+	// A sub in it stays declared, with its type.
+	src = "use constant Y => do { sub g { [] } 1 }; g();"
+	res, root = analyzeLoaded(t, src)
+	if got := typeText(t, res, root, src, "g()"); got != ptypes.ArrayRef {
+		t.Errorf("%q: g() is %v, want ArrayRef", src, got)
+	}
+	src = "sub q2 { 1 } use constant Y => do { package Q; sub q2 { [] } use strict; 1 }; $zz = 1; q2();"
+	res, root = analyzeLoaded(t, src)
+	if got := typeText(t, res, root, src, "q2()"); got != ptypes.Int || len(res.Strict) > 0 {
+		t.Errorf("%q: q2() is %v, want main's Int; %v", src, got, res.Strict)
 	}
 }
 

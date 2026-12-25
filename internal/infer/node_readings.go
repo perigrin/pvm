@@ -37,6 +37,8 @@ type readingFrame struct {
 	undecided bool
 	// unread is whether this reading is perl's only where an unread import declares the word it turns on.
 	unread bool
+	// either is whether an import perl may run or not names the word this turns on, so that no reading is settled on.
+	either bool
 	// unsure is the errors of seen that only some readings of an undecided node under this one have. perl may take
 	// one of the others, so they rule out nothing here either.
 	unsure map[Diagnostic]bool
@@ -111,6 +113,9 @@ func (w *nodeWalk[N]) readings(n N, k int) types.Type {
 		return nodeRules[ruleText(n.Rule(live[r]))] != rWord
 	}) {
 		agreed.full = false // they agree only in having no type; a name has none to know
+	}
+	if slices.ContainsFunc(kept, func(r int) bool { return frames[r].either }) {
+		agreed.full = false
 	}
 	// Of readings that agree, the one that needs nothing from an unread import, or else the first.
 	pick := max(0, slices.IndexFunc(kept, func(r int) bool { return !frames[r].unread }))
@@ -474,28 +479,37 @@ func wordStart(c byte) bool {
 //     the loader read may have declared it.
 //
 // `sort` names the sub that compares in its slot, declared or not, so only `sort(bar(1))` is a call. The object of
-// `new Foo (1)` is a call where Foo is a sub, and an object where it is a package, which is known only of a module the
-// loader read.
+// `new Foo (1)` is a call where Foo is a sub, and an object where it is a package. Where it is neither, perl 5.42.0
+// calls `new` if that is a sub, and has the object if not.
 //
-// With settle set, it is as if each unread import brings nothing, which rules no reading out: a word no gap declares
-// is the handle, and Foo is the object where something names a package Foo before it. Where nothing does, perl 5.42.0
-// calls `new` if it is a sub; if it is none, the parse has no call.
+// With settle set, it is as if each unread import brings the subs its list names and nothing else, which rules no
+// reading out; it is slotUnknown where perl may not run that import.
 func (w *nodeWalk[N]) slotReads(op, word, next N, settle bool) slotAnswer {
 	sp, text := word.Span(), w.text(word)
 	_, isSub := w.declaredSub(text, sp.Start)
+	brought := slotHandle
+	if settle {
+		brought = w.brought(text, sp.Start)
+	}
 	if strings.HasPrefix(op.Symbol(), "METHCALL") {
 		switch {
 		case isSub:
 			return slotCall
 		case w.opts.Loaded != nil && slices.Contains(w.opts.Loaded.Loaded, strings.TrimSuffix(text, "::")):
 			return slotHandle
-		case !settle:
+		case brought != slotHandle:
+			return brought
+		case !settle && w.gap(text, -1, sp.Start):
+			return slotUnknown
+		case w.namesPackage(text, sp.Start):
+			return slotHandle
+		case !settle && w.mayBePackage(text):
 			return slotUnknown
 		}
-		if w.namesPackage(text, sp.Start) {
-			return slotHandle
+		if _, isNew := w.declaredSub(w.text(op), sp.Start); isNew {
+			return slotCall
 		}
-		return slotCall
+		return slotHandle
 	}
 	name := strings.TrimPrefix(w.text(op), "CORE::")
 	sigs := w.core.builtin(name)
@@ -511,17 +525,148 @@ func (w *nodeWalk[N]) slotReads(op, word, next N, settle bool) slotAnswer {
 	case at < len(w.src) && wordStart(w.src[at]), !settle && w.gap(text, -1, sp.Start):
 		return slotUnknown
 	}
-	return slotHandle
+	return brought
 }
 
-// namesPackage is whether the file names something in a package name, or uses it, before byte pos, by which perl has the
-// package. After a `package` statement the parse has the object alone.
+// brought is what the lists of the imports the loader could not read, before byte pos, make of the word name:
+// slotCall where one names it, slotUnknown where only one that perl may not run does, by a condition or in a BEGIN block
+// the loader could not read, and slotHandle where none does. A list that names the module itself, as `use parent 'Foo'`,
+// names no sub. A `use` perl dies at is an import too, of the package in force.
+func (w *nodeWalk[N]) brought(name string, pos int) slotAnswer {
+	l := w.opts.Loaded
+	if l == nil {
+		return slotHandle
+	}
+	unread := w.unread(name, -1, pos)
+	if e := l.Error; e != nil && e.Pos <= pos {
+		unread = append(unread, load.Unread{Module: e.Module, Pos: e.Pos, Package: w.pkg})
+	}
+	unsure := map[int]bool{} // by where the statement ends
+	for _, u := range unread {
+		unsure[u.Pos] = unsure[u.Pos] || u.Module == "BEGIN" || u.Conditional
+	}
+	q := qualify(colons(name), w.pkg)
+	answer := slotHandle
+	for _, u := range unread {
+		if !slices.ContainsFunc(w.brings[u.Pos], func(s string) bool { return s != u.Module && qualify(s, u.Package) == q }) {
+			continue
+		}
+		if !unsure[u.Pos] {
+			return slotCall
+		}
+		answer = slotUnknown
+	}
+	return answer
+}
+
+// startPackages are the packages and handles perl 5.42.0 has before it reads a file, each one in its symbol table.
+var startPackages = map[string]bool{
+	"CORE": true, "CORE::GLOBAL": true, "DB": true, "DynaLoader": true, "Exporter": true, "IO": true,
+	"IO::File": true, "IO::Handle": true, "IO::Seekable": true, "Internals": true, "PerlIO": true,
+	"PerlIO::Layer": true, "Regexp": true, "Tie": true, "Tie::Hash": true, "Tie::Hash::NamedCapture": true,
+	"UNIVERSAL": true, "builtin": true, "constant": true, "main": true, "mro": true, "re": true, "utf8": true,
+	"version": true,
+	"ARGV":    true, "STDERR": true, "STDIN": true, "STDOUT": true,
+}
+
+// mainHandles are the handles perl 5.42.0 has at the start in main alone; it keeps STDERR's kind there from any package.
+var mainHandles = map[string]bool{"stderr": true, "stdin": true, "stdout": true}
+
+// pragmas are the modules that, on perl 5.42.0, bring no package but one of pragmas or pragmaPackages.
+var pragmas = map[string]bool{
+	"bytes": true, "constant": true, "feature": true, "integer": true, "lib": true, "strict": true, "subs": true,
+	"utf8": true, "vars": true, "warnings": true, "warnings::register": true,
+}
+
+// pragmaPackages are the packages a pragma's own code names.
+var pragmaPackages = map[string]bool{"Carp": true, "Config": true}
+
+// mayBePackage is whether a module a use loads may have the package name, though nothing read shows that it does: the
+// loader lists the subs a module defines, not each package it names. After a pragma alone the packages are known.
+func (w *nodeWalk[N]) mayBePackage(name string) bool {
+	l := w.opts.Loaded
+	if l == nil {
+		return true
+	}
+	loaded := slices.Clone(l.Loaded)
+	for _, d := range l.Defined {
+		if k := strings.LastIndex(d.Name, "::"); k >= 0 {
+			loaded = append(loaded, d.Name[:k])
+		}
+	}
+	name = strings.TrimSuffix(fromMain(name), "::")
+	return len(loaded) > 0 && (pragmas[name] || pragmaPackages[name] ||
+		slices.ContainsFunc(loaded, func(m string) bool { return !pragmas[m] }))
+}
+
+// namesPackage is whether perl has a package or a handle name at byte pos: it starts with it, the file names it before
+// pos, or a module a use loads does.
 func (w *nodeWalk[N]) namesPackage(name string, pos int) bool {
-	name = strings.TrimSuffix(name, "::")
-	return regexp.MustCompile(`(^|\W)`+regexp.QuoteMeta(name)+`::`).Match(w.src[:pos]) ||
-		w.opts.Loaded != nil && slices.ContainsFunc(w.opts.Loaded.Unread, func(u load.Unread) bool {
-			return u.Module == name && u.Pos <= pos
-		})
+	name = strings.TrimSuffix(fromMain(name), "::")
+	under := func(s string) bool { return s == name || strings.HasPrefix(s, name+"::") }
+	if at, ok := w.packages[name]; ok && at < pos || startPackages[name] || w.pkg == "main" && mainHandles[name] {
+		return true
+	}
+	for v := range w.useVars {
+		if strings.HasPrefix(v[1:], name+"::") {
+			return true
+		}
+	}
+	l := w.opts.Loaded
+	return l != nil && (slices.ContainsFunc(l.Loaded, under) ||
+		slices.ContainsFunc(l.Defined, func(d load.Decl) bool { return d.Pos <= pos && strings.HasPrefix(d.Name, name+"::") }) ||
+		slices.ContainsFunc(l.Unread, func(u load.Unread) bool { return u.Pos <= pos && under(u.Module) }))
+}
+
+// fromMain is a qualified name without the main:: it may start with: `main::Foo::x` and `::Foo::x` are Foo::x.
+func fromMain(name string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(colons(name), "main::"), "::")
+}
+
+// notePackage notes in w.packages each package that name, at byte pos, is in, and with whole the one it is.
+func (w *nodeWalk[N]) notePackage(name string, pos int, whole bool) {
+	name = fromMain(name)
+	if whole && name != "" {
+		name += "::"
+	}
+	for i := 0; ; i += 2 {
+		k := strings.Index(name[i:], "::")
+		if k < 0 {
+			return
+		}
+		i += k
+		if at, ok := w.packages[name[:i]]; !ok || pos < at {
+			w.packages[name[:i]] = pos
+		}
+	}
+}
+
+// interpolated is an escape, or a variable in a package, in a string that interpolates.
+var interpolated = regexp.MustCompile(`\\(?s:.)|[$@]#?\{?((?:\w*::)+\w*)`)
+
+// readsHandle is a readline of a handle by name, `<FH>`.
+var readsHandle = regexp.MustCompile(`^<([\w:]+)>$`)
+
+// noteNamed notes in w.packages what leaf n names a package by: a variable, a sub, or a variable in a string.
+func (w *nodeWalk[N]) noteNamed(n N) {
+	text, pos := w.text(n), n.Span().Start
+	switch n.Symbol() {
+	case "PERLY_DOLLAR", "PERLY_SNAIL", "PERLY_PERCENT_SIGN", "DOLSHARP":
+		w.notePackage(strings.Trim(text, "$@%#{} \t\n"), pos, false)
+	case "PRIVATEREF", "BAREWORD":
+		w.notePackage(text, pos, false)
+	case "THING":
+		if m := readsHandle.FindStringSubmatch(text); m != nil {
+			w.notePackage(m[1], pos, true)
+		}
+	case "FUNC", "PMFUNC":
+		if !strings.Contains(text, "::") {
+			return
+		}
+		for _, m := range interpolated.FindAllStringSubmatch(text, -1) {
+			w.notePackage(m[1], pos, false)
+		}
+	}
 }
 
 // checkSlot weighs reading r of n where a reading of n takes a word for a handle: it contradicts r where perl reads the
@@ -539,6 +684,7 @@ func (w *nodeWalk[N]) checkSlot(n N, r int) {
 				f := w.weighing[len(w.weighing)-1]
 				f.undecided = true
 				alone := w.slotReads(op, word, next, true)
+				f.either = alone == slotUnknown && w.brought(w.text(word), word.Span().Start) == slotUnknown
 				f.unread = alone != slotUnknown && (alone == slotHandle) != handle
 			}
 		case (reads == slotHandle) != handle:
@@ -961,7 +1107,7 @@ func (w *nodeWalk[N]) nameAlone(n N) {
 // method's invocant, as the one word of a hash subscript or slice, left of `=>`, after a unary minus, as a loop
 // label or a required module, as the class right of `isa`, as a file test's operand, as the name of a glob after a
 // named unary operator, and in a slot CORE.tpm gives a builtin's filehandle. In the same pass it fills w.several
-// w.named and w.uses.
+// w.named, w.uses, w.brings and w.packages.
 func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[cst.ID]string) {
 	quoted, aggregate = map[cst.ID]bool{}, map[cst.ID]string{}
 	quote := func(n N) {
@@ -969,6 +1115,18 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 			quoted[u.ID()] = true
 		}
 	}
+	strs := map[cst.Span]bool{} // the words that are strings, which name no package
+	str := func(n N) {
+		quote(n)
+		strs[n.Span()] = true
+	}
+	handle := func(n N) { // a word that is a package's or a handle's name
+		quote(n)
+		if u, rule := w.unwrap(n); rule == "term ::= BAREWORD" {
+			w.notePackage(w.text(u), u.Span().Start, true)
+		}
+	}
+	var words []N
 	names := func(n N, sigil string) {
 		u, _ := w.unwrap(n)
 		if u.Readings() == 1 && u.Children(0) == 1 && (u.Symbol() == "sliceme" || u.Symbol() == "kvslice") {
@@ -977,6 +1135,11 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 		aggregate[u.ID()] = sigil
 	}
 	w.each(root, func(n N) {
+		if n.Symbol() == "BAREWORD" {
+			words = append(words, n)
+		} else if n.Readings() == 0 {
+			w.noteNamed(n)
+		}
 		if k := n.Readings(); k > 1 {
 			w.several[n.ID()] = k
 		}
@@ -986,6 +1149,11 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 			switch {
 			case kind == rUse:
 				w.noteUse(n, r)
+				w.notePackage(w.text(n.Child(r, 2)), n.Child(r, 2).Span().Start, true)
+			case kind == rPackage:
+				w.notePackage(w.text(n.Child(r, 1)), n.Child(r, 1).Span().Start, true)
+			case kind == rSub && w.text(n.Child(r, 0)) == "BEGIN":
+				w.noteBegin(n)
 			case kind == rMethod && n.Children(r) > 0 && n.Child(r, 0).Symbol() == "term":
 				quote(n.Child(r, 0))
 			case kind == rSubscript || kind == rSlice:
@@ -993,7 +1161,7 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 				for i := range n.Children(r) {
 					if c := n.Child(r, i); c.Symbol() == "expr" && brace {
 						if items := w.items(c); len(items) == 1 {
-							quote(items[0])
+							str(items[0])
 						}
 					}
 				}
@@ -1006,23 +1174,30 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 				}
 			case rule == "listexpr ::= listexpr PERLY_COMMA term" && w.text(n.Child(r, 1)) == "=>":
 				if items := w.items(n.Child(r, 0)); len(items) > 0 {
-					quote(items[len(items)-1])
+					str(items[len(items)-1])
 				}
-			case rule == "termunop ::= PERLY_MINUS term", rule == "term ::= LOOPEX term", rule == "term ::= KW_REQUIRE term":
-				quote(n.Child(r, 1))
+			case rule == "termunop ::= PERLY_MINUS term", rule == "term ::= LOOPEX term":
+				str(n.Child(r, 1))
+			case rule == "term ::= KW_REQUIRE term":
+				handle(n.Child(r, 1))
 			case rule == "termrelop ::= term NCRELOP term" && w.text(n.Child(r, 1)) == "isa":
 				quote(n.Child(r, 2))
 			case rule == "termbinop ::= term MULOP term" && w.text(n.Child(r, 1)) == "*" && w.bareUnary(n.Child(r, 0)):
 				quote(n.Child(r, 2))
 			case rule == "term ::= UNIOP term" && fileTest(w.text(n.Child(r, 0))):
-				quote(n.Child(r, 1))
+				handle(n.Child(r, 1))
 			case rule == "star ::= PERLY_STAR indirob", rule == "amper ::= PERLY_AMPERSAND indirob":
 				w.nameAlone(n.Child(r, 1))
 			case kind == rBuiltin:
-				w.quoteHandles(n, r, quote)
+				w.quoteHandles(n, r, handle)
 			}
 		}
 	})
+	for _, n := range words {
+		if !strs[n.Span()] {
+			w.noteNamed(n)
+		}
+	}
 	return quoted, aggregate
 }
 
