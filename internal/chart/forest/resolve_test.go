@@ -101,6 +101,7 @@ func TestResolveScopeDecidedWords(t *testing.T) {
 		{"sub x {} x {1};", true},          // a call, its { an anonymous hash
 		{"use x;", true},                   // a module named x, and an import list that starts with x
 		{"no x;", true},
+		{"use x", true}, // and nothing after it
 		{"use x x;", true},
 		{"use Foo x x 3;", true},
 		{"use Foo x 3;", false},
