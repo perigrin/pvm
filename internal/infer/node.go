@@ -80,6 +80,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	w.named, w.uses = map[cst.ID]bool{}, map[int]string{}
 	w.never = map[cst.ID]bool{}
 	w.ranThrough = map[cst.ID]*guardResult{}
+	w.evals = map[cst.ID]types.Type{}
 	w.brings, w.packages = map[int][]string{}, map[string]int{}
 	w.firstLoad = math.MaxInt
 	w.quoted, w.aggregate = w.wordPlaces(root)
@@ -194,6 +195,8 @@ type nodeWalk[N cst.Node[N]] struct {
 	never map[cst.ID]bool
 	// ranThrough is, for each eval of a block, what is known where it is true, as evalBlock says.
 	ranThrough map[cst.ID]*guardResult
+	// evals is, for each eval of a block that no return leaves, the type of the block's last value.
+	evals map[cst.ID]types.Type
 	// returns is what the returns of the sub being walked give; nil outside a sub.
 	returns *subReturns
 	// assigned is every variable an assignment anywhere in the file writes, by name, as assignedNames says.

@@ -365,6 +365,9 @@ compiles with extra arguments are those `CORE.tpm` marks `:extra_args`, and
 those whose prototype is one handle or one reference (`takesExtra`).
 An operand may be an empty list, so `not()`, whose `not` `CORE.tpm` also
 declares a prefix operator, and `do()` have one (`TestEmptyListIsAnOperand`).
+An operator that gives one of two operands, `?:` included, has a type only
+where both have one, so an undef in one says nothing of a value that may be
+the other's (`TestNodeInferUnknownOperand`).
 Two conditions still list builtins by name, and
 `TestNodeInferCoreTablesFromTpm` allows no other: `eval` and `sort`, whose
 block a `return` leaves; and `pop` and `shift`, which give one element. What
@@ -496,7 +499,11 @@ through the chart's loader (`load.LoadINC`), parsed under the scope the
 loader gives (`cst.Parse`) and analysed by `AnalyzeNode` with the same index
 (`TestNodeProjectIndexLoadsThroughLoader`). A module with a `.tpm` is typed
 from it, and its source is not analysed: the `.tpm` governs
-(`TestNodeInferTpmGovernsModuleParse`). Every load reads modules through the
+(`TestNodeInferTpmGovernsModuleParse`). One without is analysed only where
+the index's `FollowSource` is on. `psc check` leaves it off, since a module's
+source reaches many more: a call into such a module then has no type
+(`TestNodeProjectIndexFollowSourceOff`). What the loader reads of a module,
+its exports and their prototypes, does not depend on it. Every load reads modules through the
 index's `Cache`, a `load.ModuleCache`, which parses each once and changes no
 result; indexes on different `@INC`s may share one
 (`TestNodeProjectIndexSharedCache`). Each module is analysed once, and a

@@ -57,3 +57,40 @@ func TestUnreadImportNote(t *testing.T) {
 		}
 	}
 }
+
+// TestCheckReadsModulesNotTheirSource: psc check types no call from a module's source, so it does not see the undef perl
+// 5.42.0 -w warns of in the first file. What it reads of a module to load a file is checked all the same: perl refuses
+// the others, for a missing module or for "Not enough arguments". In the last, `($$)` may be a signature that the
+// missing module turned on, so its call is not counted.
+func TestCheckReadsModulesNotTheirSource(t *testing.T) {
+	lib := t.TempDir()
+	const mod = "package Mod;\nuse Exporter 'import';\nour @EXPORT_OK = 'two';\nsub two($$) { 2 }\nsub none { return undef }\n1;\n"
+	if err := os.WriteFile(filepath.Join(lib, "Mod.pm"), []byte(mod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ name, src, want string }{
+		{"a call into source", "use Mod;\nprint Mod::none() + 1;\n", ""},
+		{"a missing module", "use Missing;\n", CodeMissingModule},
+		{"an import's prototype", "use Mod 'two';\ntwo(1);\n", infer.CodeCallArity},
+		{"no possible signature", "use Mod;\nsub f ($$) { 1 }\nf(1);\n", infer.CodeCallArity},
+		{"a possible signature", "use Missing;\nsub f ($$) { 1 }\nf(1);\n", CodeMissingModule},
+	} {
+		k := &chartChecker{inc: load.INC{Default: []string{lib}, Known: true}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
+		diags, err := k.check(c.name, []byte(c.src))
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		var got []string
+		for _, d := range diags {
+			got = append(got, d.Code)
+		}
+		if strings.Join(got, " ") != c.want {
+			t.Errorf("%s: %+v, want %q", c.name, diags, c.want)
+		}
+		for _, idx := range k.indexes {
+			if _, ok := idx.Module("Mod"); ok {
+				t.Errorf("%s: Mod's source is analysed", c.name)
+			}
+		}
+	}
+}

@@ -37,6 +37,7 @@ func indexed(t testing.TB, inc load.INC, src string) (*infer.NodeProjectIndex, *
 	t.Helper()
 	path := filepath.Join(writeFiles(t, t.TempDir(), map[string]string{"main.pl": src}), "main.pl")
 	idx := infer.NewNodeProjectIndex(inc)
+	idx.FollowSource = true
 	res, err := idx.AnalyzeFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +58,7 @@ func TestNodeProjectIndexSharedCache(t *testing.T) {
 	incs := []load.INC{lib("sub f { 5 }"), lib("sub f { [] }")}
 	report := func(inc load.INC, cache *load.ModuleCache) string {
 		idx := infer.NewNodeProjectIndex(inc)
-		idx.Cache = cache
+		idx.Cache, idx.FollowSource = cache, true
 		res, err := idx.AnalyzeSource("main.pl", []byte(src))
 		if err != nil {
 			t.Fatal(err)
@@ -116,6 +117,89 @@ func TestNodeInferCallsThroughIndex(t *testing.T) {
 	}
 	if got := callType(t, res, root, src, "Foo->name"); got != ptypes.Str {
 		t.Errorf("Foo->name is %v, want Str", got)
+	}
+}
+
+// TestNodeProjectIndexFollowSourceOff: without FollowSource a call into a module that has no .tpm has no type and the
+// module is not analysed, one into a module that has a .tpm is typed from it, and an import's prototype still counts:
+// perl 5.42.0 refuses `two(1)` below, "Too many arguments for Foo::two".
+func TestNodeProjectIndexFollowSourceOff(t *testing.T) {
+	lib := load.INC{Include: []string{writeFiles(t, t.TempDir(), map[string]string{
+		"Foo.pm": "package Foo;\nuse Exporter 'import';\nour @EXPORT_OK = 'two';\nsub bar { return 42 }\nsub two() { 2 }\n1;\n",
+	})}}
+	src := "use Foo 'two';\nuse File::Basename;\nmy $n = Foo::bar();\nmy $b = basename('a/b');\ntwo(1);\n"
+	idx := infer.NewNodeProjectIndex(lib)
+	res, err := idx.AnalyzeFile(filepath.Join(writeFiles(t, t.TempDir(), map[string]string{"main.pl": src}), "main.pl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for text, want := range map[string]ptypes.Type{"Foo::bar()": ptypes.Unknown, "basename('a/b')": ptypes.Str} {
+		if got := callType(t, res, res.SPPF.Root(), src, text); got != want {
+			t.Errorf("%s is %v, want %v", text, got, want)
+		}
+	}
+	if _, ok := idx.Module("Foo"); ok {
+		t.Error("Foo is analysed")
+	}
+	if len(res.Diagnostics) != 1 || res.Diagnostics[0].Code != infer.CodeCallArity {
+		t.Errorf("diagnostics %+v, want two(1)'s call_arity alone", res.Diagnostics)
+	}
+}
+
+// TestNodeProjectIndexFollowSourceOffLeavesReadings: `make Foo ({...})` has a reading with its parentheses around the
+// arguments and one with them around a term. Foo's source types both alike, so one is settled on; without it nothing
+// tells whether they agree, so the node keeps both, settled on neither, and nothing is reported.
+func TestNodeProjectIndexFollowSourceOffLeavesReadings(t *testing.T) {
+	lib := load.INC{Include: []string{writeFiles(t, t.TempDir(), map[string]string{
+		"Foo.pm": "package Foo;\nsub make { my $c = shift; return bless {}, $c }\n1;\n",
+	})}}
+	src := "require Foo;\nmy $x = make Foo ({a => 1});\n"
+	for _, on := range []bool{true, false} {
+		idx := infer.NewNodeProjectIndex(lib)
+		idx.FollowSource = on
+		res, err := idx.AnalyzeSource("main.pl", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		call := nodeText(t, res.SPPF.Root(), src, "make Foo ({a => 1})")
+		for call.Readings() == 1 {
+			call = call.Child(0, 0)
+		}
+		if _, settled := res.Settled[call.ID()]; call.Readings() != 2 || settled != on || len(res.Diagnostics) != 0 {
+			t.Errorf("FollowSource %v: %d readings, settled %v, diagnostics %v; want 2, %v and none", on, call.Readings(), settled, res.Diagnostics, on)
+		}
+	}
+}
+
+// TestNodeInferUnknownOperand: `?:`, `||` and `//` have no type where one of the operands they may give has none, so
+// nothing is said of the other's. perl 5.42.0 -w is silent on those that want 0 and says "Use of uninitialized value"
+// of the rest.
+func TestNodeInferUnknownOperand(t *testing.T) {
+	lib := load.INC{Include: []string{writeFiles(t, t.TempDir(), map[string]string{
+		"Foo.pm": "package Foo;\nsub five { return 5 }\nsub fh { return \\*STDOUT }\nsub none { return }\n1;\n",
+	})}}
+	for body, want := range map[string]int{
+		"my $x = !@ARGV ? Foo::five() : undef; print $x + 1;":             0,
+		"my $x = @ARGV ? undef : Foo::five(); print $x + 1;":              0,
+		"my $x = Foo::five() // undef; print $x + 1;":                     0,
+		"my $x = Foo::five() || undef; print $x + 1;":                     0,
+		"my $x = !@ARGV ? Foo::fh() : 5; print fileno($x);":               0,
+		"my $x = eval { Foo::five() } // undef; print $x + 1;":            0,
+		"my $x = !@ARGV ? undef : 5; print $x + 1;":                       1,
+		"my $x = undef // undef; print $x + 1;":                           1,
+		"my $x = 0 || undef; print $x + 1;":                               1,
+		"my $x = !@ARGV ? Foo::five() : undef; $x = undef; print $x + 1;": 1,
+		"my $x = eval { 0 } || undef; print $x + 1;":                      1,
+		"my $x = !@ARGV ? 5 : 6; print fileno($x);":                       1,
+	} {
+		src := "use Foo;\n" + body + "\n"
+		res, err := infer.NewNodeProjectIndex(lib).AnalyzeSource("main.pl", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Diagnostics) != want {
+			t.Errorf("%s%v, want %d", src, res.Diagnostics, want)
+		}
 	}
 }
 
@@ -282,7 +366,9 @@ func TestNodeProjectIndexNoImplicitRoots(t *testing.T) {
 		{load.INC{}, ptypes.Unknown},
 		{load.INC{Include: []string{filepath.Join(dir, "lib")}}, ptypes.Int},
 	} {
-		res, err := infer.NewNodeProjectIndex(tc.inc).AnalyzeFile(filepath.Join(dir, "main.pl"))
+		idx := infer.NewNodeProjectIndex(tc.inc)
+		idx.FollowSource = true
+		res, err := idx.AnalyzeFile(filepath.Join(dir, "main.pl"))
 		if err != nil {
 			t.Fatal(err)
 		}
