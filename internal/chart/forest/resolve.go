@@ -1125,7 +1125,7 @@ func (r *resolver) prune(f *Forest) int {
 			k, x := int(nd.From), int(nd.Sym)
 			at = min(at, k)
 			if r.g != nil { // libraryOperators' prune reads no words
-				if r.g.keyword[x] || r.g.sig[x] || x == r.g.noamp && r.absent[k] {
+				if r.g.keyword[x] || x == r.g.noamp && r.absent[k] {
 					r.wants = append(r.wants, Want{r.byte(k), r.text(k), r.pkg[k]})
 				}
 			}

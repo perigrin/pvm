@@ -45,6 +45,7 @@ func TestWordFromUnreadImport(t *testing.T) {
 		{"around run => sub { my $x = shift; 1 };", []string{"around"}},
 		{"it 'works' => sub { is_deeply [1], [1]; };", []string{"it", "is_deeply"}},
 		{"package P; use Missing; foo 'a'; package Q; use Missing; foo 'b';", []string{"foo", "foo"}},
+		{"package P; ::ok 1, 'x'; Q::note 'y';", []string{"::ok", "Q::note"}},
 	} {
 		res, tree, gaps := attempt(t, "use Missing;\n", c.src)
 		var got []string
@@ -58,6 +59,17 @@ func TestWordFromUnreadImport(t *testing.T) {
 		}
 		if _, tree, _ := attempt(t, "", strings.ReplaceAll(c.src, "use Missing; ", "")); tree {
 			t.Errorf("%s: a tree with no use before it, want the refusal", c.src)
+		}
+	}
+	// a word missing inside a sub refuses the sub too, whose signature reading then is no feature to turn on
+	for src, hints := range map[string]int{
+		"sub f ($$) { plan 1, 2 }": 0, "sub f { ok 1, 'x' } my $s = sub { ok 2 };": 0, "sub f { plan 1; say 'x' }": 1,
+	} {
+		res, tree, gaps := attempt(t, "use Missing;\n", src)
+		if !tree || len(res.Hints) != hints || slices.ContainsFunc(gaps, func(u Unread) bool {
+			return u.Name == "sub" || strings.Contains(u.Reason, "signatures")
+		}) {
+			t.Errorf("%s: tree %v, hints %+v, gaps %+v; want a tree, %d hints and nothing taken for sub", src, tree, res.Hints, gaps, hints)
 		}
 	}
 	// a file the chart accepts is not read again, and an error that no word or feature explains stands

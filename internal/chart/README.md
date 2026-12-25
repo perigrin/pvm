@@ -1077,13 +1077,16 @@ what that import may have brought (`supply` in `load/supply.go`, called by
 `Result.Parse`; perigrin, 2026-12-24: "accepted with a note unless we know
 exactly why perl would reject something"). `resolve` names the words whose
 dropped readings leave a part of the file no derivation (`Refusal.Wants`). Each
-has the feature that gates it turned on, or is read as a sub of unknown
-prototype, from the last import before it that may bring it. If the file is
-then accepted, each is a gap at the word, naming the import; no sub is declared
+that no feature gates is read as a sub of unknown prototype, from the last
+import before it that may bring it. A feature is turned on only when no such
+word is left, because a `try` or a `say` may be refused for a word inside or
+beside it. Signatures are never turned on: without them a sub's parentheses read
+as a prototype. If the file is then accepted, each is a gap at the word, naming the import; no sub is declared
 (`Result.Decls`). If not, the first refusal stands and nothing is recorded. A
 file the chart accepts is never parsed again, so its reading does not change. A
 word whose lexing led to the refusal before `resolve` (`foo /a b/;`) is not
-helped.
+helped, nor is one that needs its prototype known (`array { ... }`), nor a sub
+named as a feature's keyword (Spiffy's `field`).
 
 **Compile-time code.** perl runs code while it compiles a file, and parses the
 rest of the file against the state that code leaves: stashes, `%INC`, `@INC`,
