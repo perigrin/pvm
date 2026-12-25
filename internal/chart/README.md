@@ -1033,6 +1033,19 @@ known", and never both readings kept. Where the diagnostic sits:
 
 A string `eval` at run time brings nothing, as in perl, and gives no gap.
 
+A `use constant` declares each name it writes as a literal, a qualified one
+(`'Z::A'`) in its own package. One it computes
+(`$n => 1`, `@list`, `{ %h }`, a string with an escape, a word no `=>`
+follows, which may be a call) is a gap at the `use`, as other names not read
+are. Where a module exports a name nothing read of it defines, and something
+in it is a gap, the name is imported with an unknown prototype: it reads as a
+list operator, so where a module exports such an `A`, `my $x = A / 2;` is still
+refused. Among a hash's keys only a plain scalar, an element of one or a plain
+hash (`%h`, `%$h`) is read past, as one value or whole pairs; past anything
+else no later key is read, since nothing says how many values it gives. A call
+as a value (`C => two(), D => 3`) is taken as one too, and gives no gap: a gap
+for every call would be noise.
+
 A qualified name read from a package the loader has not closed is not the
 loader's to give a gap for: that read is settled in `resolve`. The subs perl
 5.42.0 defines before the file's first statement are recorded rather than
