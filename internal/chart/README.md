@@ -1395,7 +1395,7 @@ words).
 
   `:elements(...)` says what the elements of the list a sub gives are:
   `container`, those of its first argument; `list`, those of its list;
-  `block`, what its block gives for each; `keys`, keys. The package lists it in
+  `result`, what its block gives for each; `keys`, keys. The package lists it in
   `Elements`, and an argument that is none of these is an error. CORE.tpm writes
   it on `values`, `splice`, `reverse`, `sort`, `grep`, `map` and `keys`. RD
   accepts the word and does nothing with it.

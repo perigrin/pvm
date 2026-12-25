@@ -326,7 +326,7 @@ var subAttrs = map[string]bool{
 
 // elementKinds are what `:elements(...)` may say: the elements of the first argument, those of the list, what the block
 // gives for each, or keys.
-var elementKinds = map[string]bool{"container": true, "list": true, "block": true, "keys": true}
+var elementKinds = map[string]bool{"container": true, "list": true, "result": true, "keys": true}
 
 // arity is how many operands each fixity takes.
 var arity = map[string]int{"infix": 2, "prefix": 1, "postfix": 1}

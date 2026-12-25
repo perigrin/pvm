@@ -916,7 +916,7 @@ func TestCOREElements(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := map[string]string{"keys": "keys", "values": "container", "splice": "container", "reverse": "list", "sort": "list",
-		"grep": "list", "map": "block"}; !maps.Equal(core.Elements, want) {
+		"grep": "list", "map": "result"}; !maps.Equal(core.Elements, want) {
 		t.Errorf("Elements %v, want %v", core.Elements, want)
 	}
 	marked, errs := parse.DeclaredSignatures([]byte("package P;\nsub f :elements(list) (List @l) List;\n"))
@@ -924,8 +924,12 @@ func TestCOREElements(t *testing.T) {
 	if len(errs)+len(plainErrs) > 0 || len(plain) == 0 || !reflect.DeepEqual(marked, plain) {
 		t.Errorf("RD reads %v %v with the mark and %v %v without", marked, errs, plain, plainErrs)
 	}
-	if _, err := ReadFacts([]byte("package P;\nsub f :elements(lists) (List @l) List;\n")); err == nil {
-		t.Error(":elements(lists) is read without an error")
+	bad, err := ReadFacts([]byte("package P;\nsub f :elements(lists) (List @l) List;\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bad.Errors) != 1 || len(bad.Packages["P"].Elements) != 0 {
+		t.Errorf(":elements(lists): errors %v, elements %v; want one error and none read", bad.Errors, bad.Packages["P"].Elements)
 	}
 }
 
