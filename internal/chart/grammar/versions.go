@@ -19,8 +19,8 @@ import (
 // The first token of `use VERSION` is a version only where perl accepts what follows: `;`, `}` or the end
 // of the file, else `use 5.036 1;` would read as a module list. A version after `use MODULE` is a version
 // wherever a number or v-string stands there, except before the tokens in notAfterVersion. After
-// `package NAME` only a strict Number is one. Its v-string, `package Foo v1.2.3`, lexes as Word(v1)
-// Operator(.) Number(2.3): a lexer defect (01a1a481-ebef), listed in lexer-defects.txt.
+// `package NAME` only a strict Number or v-string is one, and the lexer makes a v-string there of a strict
+// one alone (lexer.scanStrictVString).
 //
 // shortcut: `use VERSION MODULE` (`use 5.036 strict`) is refused: toke.c lexes that module as an
 // ordinary term, so taking it would also take `use 5.036 foo bar;`, which perl refuses as an
@@ -98,9 +98,13 @@ func addVersions(classes []ClassDecl) []ClassDecl {
 			}
 			add(c)
 		}
-		pkg := versions[0] // only a strict decimal: its v-string is a lexer defect, above
-		pkg.Prev2, pkg.NotPrev1 = &Neighbour{Kind: lexer.Word, Text: kw}, notVersion
-		add(pkg)
+		for _, pkg := range versions[:3] {
+			if pkg.Prefix != nil && *pkg.Prefix == byte(VersionLax) {
+				continue // only a strict one
+			}
+			pkg.Prev2, pkg.NotPrev1 = &Neighbour{Kind: lexer.Word, Text: kw}, notVersion
+			add(pkg)
+		}
 	}
 	for _, kw := range afterUse {
 		// The generic BAREWORD classes leave a word after use MODULE (NotPrev2), and these give it back as the

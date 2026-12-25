@@ -38,6 +38,8 @@ import (
 // "committed" and FUNC0SUB "x" moved when x came to be a word where a term is expected: x takes a word's readings there,
 // and a word after a sigil, an operator, an opening bracket or a named operator lost the library operators', which can
 // stand only after a term. No other hash moved under the old list; the list's new x keys then redrew the claims.
+// "committed" moved again when a word and a number in parentheses came to be ones an attribute's argument may hold,
+// `:isa(Base 1.2)`: such a number also reads as ATTRLIST.
 var mapHashes = map[string]string{
 	"ASSIGNOP Word \"x=\"":            "8acbd995361d4a96",
 	"ATTRLIST Number":                 "d8da22e4e51bd2b4",

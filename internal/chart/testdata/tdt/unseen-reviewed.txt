@@ -348,6 +348,7 @@ ATTRLIST Kind=Variable Prev1={Kind:Operator Text:( OpensBlock:false TermFollows:
 ATTRLIST Kind=Word Prev1={Kind:CloseBracket Text:) OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false}
 ATTRLIST Kind=Word Prev1={Kind:Operator Text:( OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false}
 ATTRLIST Kind=Word Prev1={Kind:Word Text:\x00other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false}
+ATTRLIST Kind=Number Prev2={Kind:Operator Text:( OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false} Prev1={Kind:Word Text:\x00other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false}
 
 reason: construct absent from the corpora, no corpus token matches the key: ATTRLIST in this slot
 ATTRLIST Kind=Number Prev1={Kind:Operator Text:( OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:true Repeat:false Array:false Forced:false}
@@ -3465,3 +3466,7 @@ FUNC0SUB Kind=Word Text="x" Prefix="\x00" NotPrev1=#74:3dfb788a1d7b NotPrev2=#2:
 METHCALL0 Kind=Word Text="x" Prefix="\x00" Next={Kind:Operator Text:{ OpensBlock:true TermFollows:false Brace:1 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false} NotPrev1=#56:c85de3033bf7 NotNext={Kind:Operator Text:=> OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false}
 NOAMP Kind=Word Text="x" Prefix="\x00" NotPrev1=#74:3dfb788a1d7b NotPrev2=#2:3b410b245c5e3 NotNext=#2:274afdf75a286
 UNIOPSUB Kind=Word Text="x" Prefix="\x00" NotPrev1=#74:3dfb788a1d7b NotPrev2=#2:3b410b245c5e3 NotNext=#2:274afdf75a286
+
+reason: construct absent from the corpora, no corpus token matches the key: a v-string after the class an attribute names (:isa(Base v1.2.3), which toke.c delivers as one ATTRLIST) or after a class's name (class Foo v1.2.3, toke.c's force_strict_version); no corpus file writes one
+ATTRLIST Kind=Quote Prefix="v" Prev2={Kind:Operator Text:( OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false} Prev1={Kind:Word Text:\x00other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false}
+BAREWORD Kind=Quote Prefix="v" Prev2={Kind:Word Text:class OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false} NotPrev1=#2:4ab5b97cc8258

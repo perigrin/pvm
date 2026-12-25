@@ -169,14 +169,18 @@ func TestLoaderGlobAliasInBegin(t *testing.T) {
 	}
 }
 
-// TestLoaderInertBeginGivesNothing: a BEGIN block that neither requires nor imports gives nothing and is not skipped.
+// TestLoaderInertBeginGivesNothing: a BEGIN block that neither requires nor imports gives nothing and is not skipped;
+// strict, required from an @INC without it, is perl's Can't locate and a gap, and no more.
 // perl 5.42.0: `perl -MO=Deparse,-p -e 'BEGIN { $x = 1 } $y = foo / 25 ; # /; 1'` reads `($y = ('foo' / 25))`. `@INC =
 // LIST` is evaluated; a chdir, which moves what a relative @INC entry names, is not on the allow-list and is an unknown
 // write (amendment §3.1), so it left this test when the loader came to follow perl's compile-time state.
 func TestLoaderInertBeginGivesNothing(t *testing.T) {
 	res := Load([]byte("BEGIN { $x = 1 }\nBEGIN { @INC = ('../lib'); }\nBEGIN { require strict; }\n"))
-	if len(res.Decls) != 0 || len(res.Unread) != 0 || len(res.Skipped) != 0 {
-		t.Errorf("decls %+v, unread %+v, skipped %+v; want nothing", res.Decls, res.Unread, res.Skipped)
+	if len(res.Decls) != 0 || len(res.Skipped) != 0 {
+		t.Errorf("decls %+v, skipped %+v; want nothing", res.Decls, res.Skipped)
+	}
+	if len(res.Errors) != 1 || res.Error.Module != "strict" || len(res.Unread) != 1 || res.Unread[0].Module != "strict" {
+		t.Errorf("errors %+v, unread %+v; want strict's alone", res.Errors, res.Unread)
 	}
 }
 
