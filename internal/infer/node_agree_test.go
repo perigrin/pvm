@@ -275,6 +275,20 @@ func TestReadingsWalkedApart(t *testing.T) {
 		t.Errorf("%q: %v, want nothing, as the else has no undef $u", src, res.Diagnostics)
 	}
 
+	// Nor is what only one reading of a node under the first declares: in the other, new is no sub and $v no global. The
+	// chart leaves P open only after a sub new, so that reading is from a source that has one.
+	const second, before = "!(new P (1), $v)", "sub new { 1 } "
+	src = "use strict; ![!do { 2 }]; " + second + "; !do { use vars '$v'; sub new { 1 } 1 };"
+	root, _ = twoTerms(t, src, "!do { 2 }", "!do { use vars '$v'; sub new { 1 } 1 }")
+	open := builtText(t, copied(nodeSPPF(t, before+second+";").Root(), 0), before+second+";", "term", second)
+	open = copied(open, strings.Index(src, second)-len(before))
+	addReading(t, builtText(t, root, src, "term", "![!do { 2 }]"), open)
+	res := nodeInfer(t, root, src, loaded(src))
+	checkKept(t, res, builtText(t, open, src, "term", "new P (1), $v"), src, 0) // its first reading has the object
+	if len(res.Strict) != 1 {
+		t.Errorf("%q: strict errors %v, want the one of $v", src, res.Strict)
+	}
+
 	// What both declare alike is there after them, as after one: g gives undef, also where they are in
 	// one branch, since perl declares it as it compiles, and the block's own $q stays in its scope.
 	for _, src := range []string{
@@ -970,7 +984,7 @@ func TestStartPackages(t *testing.T) {
 // is left open, and is no silent object.
 func TestLoadedFileNeedNotHavePackage(t *testing.T) {
 	dir := t.TempDir()
-	for name, text := range map[string]string{"No": "package Other; 1;", "Has": "package Has; sub f { 1 } 1;",
+	for name, text := range map[string]string{"No": "package Other; 1;", "ViaNo": "package ViaNo; use No; 1;", "Has": "package Has; sub f { 1 } 1;",
 		"Globs": `package Other; *{"Else::import"} = sub { }; 1;`} {
 		if err := os.WriteFile(filepath.Join(dir, name+".pm"), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
@@ -985,6 +999,7 @@ func TestLoadedFileNeedNotHavePackage(t *testing.T) {
 		{"no No;", "sub new { 1 }", "No", false},
 		{"use No;", "sub new { bless {}, shift }", "No", false},
 		{"use No; BEGIN { foo() }", "", "No", false},
+		{"BEGIN { require ViaNo }", "sub new { bless {}, shift }", "No", false},
 		{"use Globs;", "sub new { bless {}, shift }", "Globs", false},
 		{"use No;", "", "No", true},
 		{"use Has;", "sub new { 1 }", "Has", true},
@@ -1037,6 +1052,7 @@ func TestLoadedAfterTheWord(t *testing.T) {
 		{"use List::Util; " + obj + "my $x = new Late (1); use Late;", false, true},
 		{obj + "my $x = new Gone (1); use Gone;", false, false},
 		{"use Gone::Deep; " + obj + "my $x = new Gone (1);", true, false},
+		{"use parent 'Gone::Deep'; " + obj + "my $x = new Gone (1);", true, false},
 		{"my $c; use if $c, 'Late'; " + obj + "my $x = new Late (1);", false, true},
 		{obj + "my $x = new Late (1); my $c; use if $c, 'Late';", false, false},
 		{"print bar (1); use Late 'bar';", true, false},
