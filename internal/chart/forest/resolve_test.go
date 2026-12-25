@@ -98,6 +98,7 @@ func TestResolveScopeDecidedWords(t *testing.T) {
 		{"sub FH {} print FH x 3;", false}, // NOAMP leaves PL_expect at XTERM
 		{"sub x {} print FH x 3;", true},   // x is then a call
 		{"print x x 3;", false},            // the first x is the handle, the second a call
+		{"sub x {} x {1};", true},          // a call, its { an anonymous hash
 		// intuit_method: an undeclared word before a word that is no keyword and no declared sub is a method, its
 		// class forced, and PL_expect XTERM after the class.
 		{"new Foo x 3;", false},
@@ -233,7 +234,6 @@ func TestResolveKnownLimits(t *testing.T) {
 		// token table gives the { only PERLY_BRACE_OPEN and resolve, which keeps the call's reading, leaves no
 		// derivation. perl and recursive descent accept every row; a first item followed by , or => is an anonymous
 		// hash to the lexer and is accepted.
-		{"sub x {} x {1};", false},
 		{"sub foo; foo {};", false},
 		{"sub foo; my $x = foo {1};", false},
 		{"sub foo {} foo {1};", false},

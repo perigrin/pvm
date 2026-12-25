@@ -675,3 +675,5 @@ use constant x => 5; print BEGIN ~x %h;	BAREWORD	print(BEGIN (5 % 'h'));
 use constant x => 5; print BEGIN ~x .3;	BAREWORD	print(BEGIN '53');
 sub foo ($) {1} $z = &foo ~x 3;	MULOP	sub foo ($) { 1; } ($z = (&foo x 3));
 sub foo ($) {1} $z = &foo ~x & 3;	MULOP	sub foo ($) { 1; } ($z = (&foo x &3));
+sub x {} ~x {1};	NOAMP	sub x { } x({1});
+sub x {} ~x {a => 1};	NOAMP	sub x { } x({'a', 1});
