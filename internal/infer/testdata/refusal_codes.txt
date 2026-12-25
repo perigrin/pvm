@@ -1,0 +1,204 @@
+call_arity	"select(1, 2);\n"	Not enough arguments for select system call
+call_arity	"select(1, 2, 3);\n"	Not enough arguments for select system call
+call_arity	"select(1, 2, 3, 4, 5);\n"	Too many arguments for select system call
+call_arity	"localtime(1, 2);\n"	Too many arguments for localtime
+call_arity	"gmtime(1, 2);\n"	Too many arguments for gmtime
+call_arity	"each();\n"	Not enough arguments for each
+call_arity	"grep();\n"	Not enough arguments for grep
+call_arity	"map();\n"	Not enough arguments for map
+call_arity	"push();\n"	Not enough arguments for push
+-	"my ($x, @a); chomp();\n"	-
+-	"my ($x, @a); localtime();\n"	-
+-	"my ($x, @a); select();\n"	-
+-	"my ($x, @a); push(@a);\n"	-
+-	"my ($x, @a); grep { 1 } ();\n"	-
+-	"my ($x, @a); sort(());\n"	-
+-	"my ($x, @a); my @e; sort @e;\n"	-
+-	"my ($x, @a); not();\n"	-
+-	"my ($x, @a); CORE::not();\n"	-
+-	"my ($x, @a); system();\n"	-
+-	"my ($x, @a); system;\n"	-
+-	"my ($x, @a); exec();\n"	-
+-	"my ($x, @a); exec;\n"	-
+-	"my ($x, @a); do();\n"	-
+-	"my ($x, @a); eval($x, $x);\n"	-
+-	"my ($x, @a); scalar($x, $x);\n"	-
+-	"my ($x, @a); prototype($x, $x);\n"	-
+-	"my ($x, @a); write($x, $x);\n"	-
+-	"my ($x, @a); stat($x, $x);\n"	-
+-	"my ($x, @a); lstat($x, $x);\n"	-
+-	"my ($x, @a); readline($x, $x);\n"	-
+-	"my ($x, @a); tell($x, $x);\n"	-
+-	"my ($x, @a); telldir($x, $x);\n"	-
+-	"my ($x, @a); close($x, $x);\n"	-
+-	"my ($x, @a); closedir($x, $x);\n"	-
+-	"my ($x, @a); eof($x, $x);\n"	-
+-	"my ($x, @a); fileno($x, $x);\n"	-
+-	"my ($x, @a); getc($x, $x);\n"	-
+-	"my ($x, @a); getpeername($x, $x);\n"	-
+-	"my ($x, @a); getsockname($x, $x);\n"	-
+-	"my ($x, @a); readdir($x, $x);\n"	-
+-	"my ($x, @a); rewinddir($x, $x);\n"	-
+-	"my ($x, @a); fc($x, $x);\n"	-
+-	"my ($x, @a); evalbytes($x, $x);\n"	-
+-	"my ($x, @a); any();\n"	-
+-	"my ($x, @a); all();\n"	-
+-	"my ($x, @a); catch($x);\n"	-
+-	"my ($x, @a); method($x);\n"	-
+-	"my ($x, @a); isa($x);\n"	-
+-	"my ($x, @a); break($x);\n"	-
+-	"my ($x, @a); __CLASS__($x);\n"	-
+-	"my ($x, @a); __SUB__($x);\n"	-
+-	"my ($x, @a); CORE::dump($x);\n"	-
+-	"my %h; $h{sort} = 1; $h{values} = 2; $h{-each} = 3;\n"	-
+-	"my %h = (values => 1, -each => 2);\n"	-
+-	"my $r = bless { values => [10, 20] }, 'C';\n"	-
+-	"pipe(my ($r, $w));\n"	-
+-	"pipe my ($r, $w) or die;\n"	-
+-	"pipe((my $r, my $w));\n"	-
+-	"link((1, 2));\n"	-
+ref_scalar_slot	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref(1);\n"	Type of arg 1 to main::sref must be scalar (not constant item)
+call_arity	"sort();\n"	Not enough arguments for sort
+call_arity	"my @r = sort;\n"	Not enough arguments for sort
+-	"sort(());\n"	-
+-	"my @e; sort @e;\n"	-
+call_arity	"sub f ($$) {} f(1);\n"	Not enough arguments for main::f
+call_arity	"sub f ($$) {} f(1, 2, 3);\n"	Too many arguments for main::f
+call_arity	"sub f ($$); f(1);\n"	Not enough arguments for main::f
+call_arity	"sub f ($$) {} main::f(1);\n"	Not enough arguments for main::f
+call_arity	"sub f ($) {} f;\n"	Not enough arguments for main::f
+call_arity	"sub f (;$) {} f(1, 2);\n"	Too many arguments for main::f
+call_arity	"sub f ($;$) {} f(1, 2, 3);\n"	Too many arguments for main::f
+call_arity	"sub f () {} f(1);\n"	Too many arguments for main::f
+call_arity	"sub f (&@) {} f();\n"	Not enough arguments for main::f
+call_arity	"sub f (&) {} f(sub {1}, 2);\n"	Too many arguments for main::f
+call_arity	"sub f (\\[$@%]) {} f();\n"	Not enough arguments for main::f
+call_arity	"my @a; sub f (\\@) {} f(@a, 1);\n"	Too many arguments for main::f
+call_arity	"use constant PI => 3; PI(1);\n"	Too many arguments for main::PI
+call_arity	"builtin::true(1);\n"	Too many arguments for builtin::true
+-	"sub f (;$) {} f();\n"	-
+-	"sub f (_) {} f();\n"	-
+-	"sub f (&@) {} f { 1 } 2;\n"	-
+-	"my @a; sub f (@) {} f(@a, 1, 2);\n"	-
+-	"sub f ($$) {} &f(1);\n"	-
+call_arity	"sub f ($$) {} f((1, 2));\n"	Not enough arguments for main::f
+-	"sub f ($$) {} f(1, 2);\n"	-
+-	"package P; sub new ($$;$) {} my $fh = new IO::File;\n"	-
+-	"sub is ($$;$) {} package Time::Moment; package main; is Time::Moment->from_string(\"x\")->to_string, \"a\", \"b\";\n"	-
+call_arity	"my $x; scalar();\n"	Not enough arguments for scalar
+call_arity	"my $x; closedir();\n"	Not enough arguments for closedir
+call_arity	"my $x; fileno;\n"	Not enough arguments for fileno
+call_arity	"my $x; getpeername();\n"	Not enough arguments for getpeername
+call_arity	"my $x; getsockname();\n"	Not enough arguments for getsockname
+call_arity	"my $x; readdir();\n"	Not enough arguments for readdir
+call_arity	"my $x; rewinddir();\n"	Not enough arguments for rewinddir
+call_arity	"my $x; telldir();\n"	Not enough arguments for telldir
+call_arity	"my $x; do($x, $x);\n"	Too many arguments for do "file"
+-	"use Time::HiRes qw(alarm); alarm(1, 0.5);\n"	-
+-	"use Time::HiRes qw(sleep); sleep(1, 2);\n"	-
+-	"use POSIX qw(abs); abs(1, 2);\n"	-
+-	"use POSIX qw(localtime); localtime(1, 2);\n"	-
+-	"use subs qw(each); each();\n"	-
+-	"use subs \"localtime\"; localtime(1, 2);\n"	-
+call_arity	"use Time::HiRes qw(sleep); CORE::sleep(1, 2);\n"	Too many arguments for sleep
+call_arity	"use POSIX (); localtime(1, 2);\n"	Too many arguments for localtime
+call_arity	"use feature \"fc\"; my $x; fc($x, $x);\n"	Too many arguments for fc
+call_arity	"use v5.16; my $x; fc($x, $x);\n"	Too many arguments for fc
+call_arity	"my $x; CORE::fc($x, $x);\n"	Too many arguments for fc
+call_arity	"use feature \"keyword_any\"; no warnings; any();\n"	Not enough arguments for any
+call_arity	"no warnings; CORE::any();\n"	Not enough arguments for any
+call_arity	"use feature \"keyword_all\"; no warnings; all();\n"	Not enough arguments for all
+call_arity	"no warnings; CORE::all();\n"	Not enough arguments for all
+-	"my $x; fc($x, $x);\n"	-
+-	"any();\n"	-
+-	"all();\n"	-
+-	"my $x; evalbytes($x, $x);\n"	-
+-	"my $x; CORE::evalbytes($x, $x);\n"	-
+-	"use feature \"evalbytes\"; my $x; evalbytes($x, $x);\n"	-
+-	"CORE::not();\n"	-
+-	"CORE::dump(1);\n"	-
+-	"use v5.38; use experimental \"class\"; class C { method m { my $f = method { 1 }; } }\n"	-
+ref_scalar_slot	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref(\"s\");\n"	Type of arg 1 to main::sref must be scalar (not constant item)
+ref_scalar_slot	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref(f());\n"	Type of arg 1 to main::sref must be scalar (not subroutine entry)
+-	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref($x);\n"	-
+-	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref($h{k});\n"	-
+-	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref($x = 7);\n"	-
+ref_scalar_slot	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref(@a);\n"	Type of arg 1 to main::sref must be scalar (not private array)
+ref_scalar_slot	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref(%h);\n"	Type of arg 1 to main::sref must be scalar (not private hash)
+ref_scalar_slot	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref(@$r);\n"	Type of arg 1 to main::sref must be scalar (not array dereference)
+ref_scalar_slot	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref(%{$r});\n"	Type of arg 1 to main::sref must be scalar (not hash dereference)
+ref_scalar_slot	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref(my @q);\n"	Type of arg 1 to main::sref must be scalar (not private array)
+ref_scalar_slot	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref(our %q);\n"	Type of arg 1 to main::sref must be scalar (not hash dereference)
+call_arity	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref();\n"	Not enough arguments for main::sref
+call_arity	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref;\n"	Not enough arguments for main::sref
+call_arity	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref($x, $y);\n"	Too many arguments for main::sref
+-	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref(my $z);\n"	-
+-	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref(substr($x, 0, 1));\n"	-
+-	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref(@a[0]);\n"	-
+-	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref $x, $y;\n"	-
+-	"sub sopt (;\\$); my $x; sopt(); sopt($x);\n"	-
+-	"sub stwo (\\$$); my $x; stwo($x, 1);\n"	-
+-	"sub stwo (\\$$); my $i; stwo my $a = 'quidgley', $i++;\n"	-
+-	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref($a[0]);\n"	-
+-	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref(f()->[0]);\n"	-
+-	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref($x,);\n"	-
+-	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref(($x, $y));\n"	-
+-	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref(g()); sub g {};\n"	-
+-	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); my sub g {} sref(g());\n"	-
+-	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sub g :lvalue {} sref(g());\n"	-
+-	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sub g :method :lvalue {} sref(g());\n"	-
+-	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); sref(Foo::g());\n"	-
+-	"sub f {} sub sref (\\$); my ($x, $y, %h, @a, $r); &sref(1);\n"	-
+-	"sub g {} g(1);\n"	-
+-	"sub g ($) {} g(1);\n"	-
+-	"sub g {} g(@ARGV);\n"	-
+-	"package Foo; sub f {} package main; sub sref (\\$) {} sref(f());\n"	-
+-	"package Foo { sub f {} } sub sref (\\$) {} sref(f());\n"	-
+ref_scalar_slot	"package Foo; sub f {} sub sref (\\$) {} sref(f());\n"	Type of arg 1 to Foo::sref must be scalar (not subroutine entry)
+-	"package A; sub s2 (\\$) {} package B; s2(1);\n"	-
+-	"sub sref (\\$) {} package Foo; sref(1);\n"	-
+-	"package A; sub s2 (\\$) {} package B; ::s2(1);\n"	-
+-	"package A { sub s2 (\\$) {} } s2(1);\n"	-
+-	"package A; sub s2 (\\$) {} package main; s2(1);\n"	-
+-	"package Foo; sub sref (\\$) {} package main; my $x; Foo::sref($x);\n"	-
+ref_scalar_slot	"package A; sub s2 (\\$) {} package B; A::s2(1);\n"	Type of arg 1 to A::s2 must be scalar (not constant item)
+ref_scalar_slot	"package A { sub s2 (\\$) {} s2(1); }\n"	Type of arg 1 to A::s2 must be scalar (not constant item)
+ref_scalar_slot	"package A; sub s2 (\\$) {} package B; package A; s2(1);\n"	Type of arg 1 to A::s2 must be scalar (not constant item)
+ref_scalar_slot	"sub sref (\\$) {} package Foo; main::sref(1);\n"	Type of arg 1 to main::sref must be scalar (not constant item)
+ref_scalar_slot	"sub sref (\\$) {} package Foo; ::sref(1);\n"	Type of arg 1 to main::sref must be scalar (not constant item)
+ref_scalar_slot	"sub Foo::s2 (\\$) {} package Foo; s2(1);\n"	Type of arg 1 to Foo::s2 must be scalar (not constant item)
+ref_scalar_slot	"package A; sub s2 (\\$) {} { package B; } s2(1);\n"	Type of arg 1 to A::s2 must be scalar (not constant item)
+ref_scalar_slot	"use feature 'state'; my sub s2 (\\$) {} package B; s2(1);\n"	Type of arg 1 to s2 must be scalar (not constant item)
+ref_scalar_slot	"use feature 'state'; our sub s2 (\\$) {} package B; s2(1);\n"	Type of arg 1 to main::s2 must be scalar (not constant item)
+ref_scalar_slot	"use feature 'state'; state sub s2 (\\$) {} package B; s2(1);\n"	Type of arg 1 to s2 must be scalar (not constant item)
+-	"use builtin 'refaddr'; package P; my $x; my $a = refaddr $x, 1;\n"	-
+ref_scalar_slot	"sub ff (\\$) {} BEGIN { *bar::ff = *ff } package bar; ff(1);\n"	Type of arg 1 to main::ff must be scalar (not constant item)
+ref_scalar_slot	"sub ff (\\$) {} package bar { BEGIN { *ff = *main::ff } ff(1); }\n"	Type of arg 1 to main::ff must be scalar (not constant item)
+-	"use feature 'isa'; my $r = not(undef isa \"BaseClass\");\n"	-
+-	"use feature 'isa'; package C { sub isa {} } my $r = not(undef isa \"BaseClass\");\n"	-
+-	"package Bar; sub x {} package main; print FOO Bar \"x\";\n"	-
+-	"{ package Bar; sub create {} } print create Bar sub { 1 };\n"	-
+ref_scalar_slot	"++1;\n"	Can't modify constant item in preincrement (++)
+ref_scalar_slot	"1++;\n"	Can't modify constant item in postincrement (++)
+ref_scalar_slot	"--1;\n"	Can't modify constant item in predecrement (--)
+ref_scalar_slot	"1--;\n"	Can't modify constant item in postdecrement (--)
+ref_scalar_slot	"++\"a\";\n"	Can't modify constant item in preincrement (++)
+ref_scalar_slot	"sub f {} ++f();\n"	Can't modify non-lvalue subroutine call of &main::f in preincrement (++)
+ref_scalar_slot	"my @a; ++@a;\n"	Can't modify private array in preincrement (++)
+ref_scalar_slot	"my $y; --!$y;\n"	Can't modify not in predecrement (--)
+ref_scalar_slot	"my $y; ++!$y;\n"	Can't modify not in preincrement (++)
+ref_scalar_slot	"--!y=>0;\n"	Can't modify constant item in predecrement (--)
+-	"my $x; ++$x; $x++; --$x; $x--;\n"	-
+-	"my %h; $h{x}++;\n"	-
+-	"my $x; $x->[0]++;\n"	-
+-	"my $x; my $y = $x++ ** 2 + -$x--;\n"	-
+ref_scalar_slot	"1 += 2;\n"	Can't modify constant item in addition (+)
+ref_scalar_slot	"\"a\" .= \"b\";\n"	Can't modify constant item in concatenation (.) or string
+ref_scalar_slot	"1 ^^= 2;\n"	Can't modify constant item in logical xor
+ref_scalar_slot	"my @a; @a x= 3;\n"	Can't modify private array in repeat (x)
+ref_scalar_slot	"my %h; %h &&= 3;\n"	Can't modify private hash in logical and assignment (&&=)
+ref_scalar_slot	"sub f {} f() += 1;\n"	Can't modify non-lvalue subroutine call of &main::f in addition (+)
+-	"my @a; $a[0] += 1;\n"	-
+-	"my $x; $x ^^= 2; $x .= 'a'; $x //= 3;\n"	-
+-	"my ($x, $y); ($x, $y) += 1;\n"	-
+-	"my %h; $h{x} ||= 1;\n"	-

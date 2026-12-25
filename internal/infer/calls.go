@@ -489,7 +489,7 @@ func (a *analysis) checkArg(name string, i int, arg lower.Node, expected types.T
 		} else if a.argSatisfies(scalarValue(arg, actual), expected) || a.argSatisfies(counted(aggregateRefused[name], actual), expected) {
 			return
 		}
-		if a.silenced(actual, expected) || a.excusesMismatch(arg, actual, expected) {
+		if a.opts.silenced(a.warningsOff, actual, expected) || a.excusesMismatch(arg, actual, expected) {
 			return
 		}
 	}

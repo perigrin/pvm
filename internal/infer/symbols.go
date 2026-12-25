@@ -55,9 +55,11 @@ type Symbol struct {
 	// rather than computing one; nil when it has no span. It is the id of
 	// whichever tree the walk read, so the table is bound to none.
 	decl any
-	// proto is a lexical sub's prototype, parens included, "" where it has none, and body whether it has its body yet.
-	proto string
-	body  bool
+	// proto is a lexical sub's prototype, parens included, "" where it has none, parens whether it is written in
+	// parentheses after the name, and body whether it has its body yet.
+	proto  string
+	parens bool
+	body   bool
 	// our is the qualified name of the package's sub an `our sub` names, "" for any other symbol.
 	our string
 	// was is the declaration of the same lexical sub this one completes, which holds until its body ends.
@@ -74,6 +76,10 @@ type Symbol struct {
 	// loses a stale mark from an earlier one.
 	PossibleUndef bool
 }
+
+// packageKey starts the name a scope holds AnalyzeNode's symbol of a package by: `package Foo::f` and `sub Foo::f`, which
+// it holds by its qualified name, are two symbols.
+const packageKey = "package "
 
 // Scope is a single lexical scope that may refer back to its enclosing parent.
 // children holds every scope created by EnterScope while this scope was current,
@@ -365,6 +371,20 @@ func (st *SymbolTable) Define(sym Symbol) {
 	st.put(scopedName{st.current, sym.Name}, sym)
 }
 
+// Shadow records what name holds now in a scope of its own under the current one, already left, so AllSymbols has it
+// once the walk has put name back. No lookup made by the walk finds it. A name no scope holds, "" too, is a no-op.
+func (st *SymbolTable) Shadow(name string) {
+	if sym, ok := st.Lookup(name); ok {
+		st.shadow(sym)
+	}
+}
+
+// shadow records sym as Shadow does.
+func (st *SymbolTable) shadow(sym Symbol) {
+	st.current.children = append(st.current.children,
+		&Scope{Name: "guard", parent: st.current, symbols: map[string]Symbol{sym.Name: sym}})
+}
+
 // Lookup searches the current scope and each ancestor for name, returning the
 // first match found.  The inner-most definition wins (shadowing).
 func (st *SymbolTable) Lookup(name string) (Symbol, bool) {
@@ -536,7 +556,8 @@ func (st *SymbolTable) AllSymbols() []Symbol {
 // which only searches the current scope chain upward, LookupAll also finds
 // symbols defined in child scopes that are no longer current — for example,
 // symbols inside subroutine bodies after analysis has completed and current
-// has returned to root.
+// has returned to root. AnalyzeNode's symbols of a sub of main and of a package
+// are found by the name they show, `foo` and `Foo`.
 func (st *SymbolTable) LookupAll(name string) (Symbol, bool) {
 	var found Symbol
 	var ok bool
@@ -555,6 +576,12 @@ func (st *SymbolTable) LookupAll(name string) (Symbol, bool) {
 		}
 	}
 	walk(st.root)
+	for _, key := range []string{"main::" + name, packageKey + name} {
+		if !ok {
+			name = key
+			walk(st.root)
+		}
+	}
 	return found, ok
 }
 

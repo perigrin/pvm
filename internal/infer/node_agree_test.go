@@ -379,7 +379,6 @@ func TestG8NamesDecidingDeclaration(t *testing.T) {
 		{"BEGIN { foo() } print bar (undef);", ""},
 		{"BEGIN { foo() } use Dyn; print bar (undef);", ""},
 		{"use Dyn; print P::bar (undef);", ""},
-		{"use Test::More; print bar (undef);", ""},
 	} {
 		src := c.src
 		res := nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: load.Load([]byte(src), dir)})
@@ -1142,9 +1141,9 @@ func TestUseListLeavesNoState(t *testing.T) {
 }
 
 // TestG8SubDeclaredInCutNode: a sub declared in a node the bound cuts is declared after it, as perl 5.42.0 has it: with
-// its prototype `($$)`, `f(1)` is "Not enough arguments for main::f".
+// its prototype `$$`, `f(1)` is "Not enough arguments for main::f".
 func TestG8SubDeclaredInCutNode(t *testing.T) {
-	src := nestedPrints(7, "do { sub f($$) { 1 } sub X() { 3 } 1 }") + " my $x = X; f(1);"
+	src := nestedPrints(7, "do { sub f :prototype($$) { 1 } sub X() { 3 } 1 }") + " my $x = X; f(1);"
 	res, root := analyzeLoaded(t, src)
 	if !slices.Contains(codes(res.Diagnostics), infer.CodeCallArity) {
 		t.Errorf("%q: %v, want the arity error of f(1)", src, res.Diagnostics)

@@ -133,7 +133,7 @@ func TestFeatureFromUnreadImport(t *testing.T) {
 	for _, text := range []string{"say 'x';", "$x isa Foo;", "class Foo; field $x; method m { $x }"} {
 		src := utf16Bytes("use Outer;\n{ use Inner; '\u00e9' } "+text+"\n", true, true)
 		res := Load(src)
-		if f, ref := res.Parse(tab, src); f == nil || !slices.ContainsFunc(res.Unread, func(u Unread) bool { return u.Module == "Outer" && u.hints }) {
+		if f, ref := res.Parse(tab, src); f == nil || !slices.ContainsFunc(res.Unread, func(u Unread) bool { return u.Module == "Outer" && u.Hints }) {
 			t.Errorf("UTF-16 %s: tree %v, refusal %+v, unread %+v; want a tree and the feature from Outer", text, f != nil, ref, res.Unread)
 		}
 	}

@@ -1,0 +1,19 @@
+# ABOUTME: Declares the builtin:: functions a condition proves something by: blessed, reftype and is_bool.
+# ABOUTME: Measured on perl 5.42.0. `use builtin` imports them lexically, by the loader's own table, so none is exported here.
+
+package builtin;
+
+# Measured on 5.42.0: blessed({}), blessed(1) and blessed(undef) are undef,
+# and blessed(bless {}, "Foo") is "Foo". A true return proves the argument
+# a blessed reference; a false one proves nothing, since an object of class
+# "0" gives "0".
+sub blessed :guard(object) :prototype($) (Any $ref) Str|Undef;
+
+# Measured on 5.42.0: reftype(bless {}, "Foo") is "HASH" and reftype(3) is
+# undef, as Scalar::Util's.
+multi sub reftype :guard(ref) :prototype($) (Ref $ref) Str;
+multi sub reftype :guard(ref) :prototype($) (Any $ref) Str|Undef;
+
+# Measured on 5.42.0: is_bool(1 == 1) is true, and is_bool(1), is_bool(undef)
+# and is_bool([]) are false; each return is itself a boolean.
+sub is_bool :guard(bool) :prototype($) (Any $v) Boolean;

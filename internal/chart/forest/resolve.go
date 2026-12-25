@@ -219,6 +219,12 @@ var featureOf = map[string]lex.Feature{"try": lex.FeatureTry, "catch": lex.Featu
 	"method": lex.FeatureClass, "class": lex.FeatureClass, "ADJUST": lex.FeatureClass, "__CLASS__": lex.FeatureClass,
 	"any": lex.FeatureKeywordAny, "all": lex.FeatureKeywordAll, "fc": lex.FeatureFc, "evalbytes": lex.FeatureEvalbytes}
 
+// FeatureGated is whether word is a keyword only where a feature is on.
+func FeatureGated(word string) bool {
+	_, ok := featureOf[word]
+	return ok
+}
+
 // shortcut: the indirect feature is not read, so a word before a variable stays a method where a bundle turns it off
 // (`use v5.36; no feature "state"; state $x = 1;`, refused by perl); upgrade when lex.Features carries indirect.
 

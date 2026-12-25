@@ -68,7 +68,7 @@ func (r *Result) supply(tab *grammar.Tables, src []byte, ref forest.Refusal) (*f
 					h.Pragma, h.On, h.Args = "feature", true, []string{feature}
 					i, _ := slices.BinarySearchFunc(r.Hints, u.Pos+1, func(h Hint, pos int) int { return cmp.Compare(h.Pos, pos) })
 					r.Hints = slices.Insert(slices.Clone(r.Hints), i, h)
-					gap.hints, gap.Reason = true, fmt.Sprintf("%s is read with the %s feature on, which %s, not read, may have turned on", w.Name, feature, u.Module)
+					gap.Hints, gap.Reason = true, fmt.Sprintf("%s is read with the %s feature on, which %s, not read, may have turned on", w.Name, feature, u.Module)
 				} else {
 					pkg, name := w.Package, w.Name
 					if i := strings.LastIndex(name, "::"); i >= 0 { // `::is` is main's
@@ -99,7 +99,7 @@ func (r *Result) unreadBefore(w forest.Want, feature bool, ends []int) (Unread, 
 	var best Unread
 	found := false
 	for i, u := range r.Unread {
-		if u.Name == "" && u.Pos <= w.Byte && (feature && w.Byte < ends[i] || !feature && !u.hints && (u.Package == w.Package || strings.Contains(w.Name, "::"))) && (!found || u.Pos >= best.Pos) {
+		if u.Name == "" && u.Pos <= w.Byte && (feature && w.Byte < ends[i] || !feature && !u.Hints && (u.Package == w.Package || strings.Contains(w.Name, "::"))) && (!found || u.Pos >= best.Pos) {
 			best, found = u, true
 		}
 	}

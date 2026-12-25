@@ -2278,9 +2278,9 @@ func (s *session) require(sc *fileScope, path, method string, pos int, pkg strin
 				unread(name, fmt.Sprintf("%s defines %s, whose prototype is not read", path, name))
 			}
 			if own, ok := strings.CutPrefix(name, requirer+"::"); ok {
-				sc.decls = append(sc.decls, Decl{Name: own, Prototype: d.proto, PrototypeKnown: d.known, Module: path, Pos: pos, Package: pkg})
+				sc.decls = append(sc.decls, Decl{Name: own, Module: path, Pos: pos, Package: pkg}.with(d))
 			} else {
-				sc.defines(Decl{Name: name, Prototype: d.proto, PrototypeKnown: d.known, Module: path, Pos: pos, Package: pkg})
+				sc.defines(Decl{Name: name, Module: path, Pos: pos, Package: pkg}.with(d))
 			}
 		}
 	} else {
@@ -2307,10 +2307,10 @@ func (s *session) glob(sc *fileScope, st *statements, e effect, blk beginBlock) 
 	}
 	d := Decl{Name: e.name, Module: "BEGIN", Pos: blk.end, Package: blk.pkg}
 	if e.target == anonSub {
-		d.Prototype, d.PrototypeKnown = e.proto, true
+		d = d.with(anonDef(e.proto, sc.unread, blk.end))
 	} else if e.target != "" {
 		target, _ := s.subOf(sc, st, e.target, blk)
-		d.Prototype, d.PrototypeKnown = target.proto, target.known
+		d = d.with(target)
 	}
 	sc.decls = append(sc.decls, d)
 	if !d.PrototypeKnown {
@@ -2324,14 +2324,14 @@ func (s *session) glob(sc *fileScope, st *statements, e effect, blk beginBlock) 
 func (s *session) choice(sc *fileScope, st *statements, e effect, blk beginBlock) string {
 	d := e.decide(func(a effect) (subDef, bool) {
 		if a.target == anonSub {
-			return subDef{a.proto, true}, true
+			return anonDef(a.proto, sc.unread, blk.end), true
 		}
 		return s.subOf(sc, st, a.target, blk)
 	}, sc.mayDefine() || len(blk.skip) > 0)
 	if !d.known {
 		return fmt.Sprintf("line %d: %s is assigned a sub whose prototype differs by path, or is not read", blk.line, e.name)
 	}
-	sc.decls = append(sc.decls, Decl{Name: e.name, Prototype: d.proto, PrototypeKnown: true, Module: "BEGIN", Pos: blk.end, Package: blk.pkg})
+	sc.decls = append(sc.decls, Decl{Name: e.name, Module: "BEGIN", Pos: blk.end, Package: blk.pkg}.with(d))
 	return ""
 }
 
@@ -2345,7 +2345,8 @@ func (e effect) decide(of func(a effect) (subDef, bool), unread bool) subDef {
 		if a.held && !there && !unread {
 			continue
 		}
-		if all = append(all, p); !p.known || p != all[0] {
+		all = append(all, p)
+		if all[0] = all[0].and(p); !all[0].known {
 			return subDef{}
 		}
 	}
@@ -2357,22 +2358,22 @@ func (e effect) decide(of func(a effect) (subDef, bool), unread bool) subDef {
 func (s *session) subOf(sc *fileScope, st *statements, target string, blk beginBlock) (d subDef, ok bool) {
 	if name, ok := strings.CutPrefix(target, "CORE::"); ok {
 		proto, known := s.coreProtos()[name]
-		return subDef{proto, known}, true
+		return subDef{proto: proto, known: known}, true
 	}
 	name := qualified(blk.pkg, target)
 	for i := len(sc.decls) - 1; i >= 0; i-- {
 		if d := sc.decls[i]; d.Lexical && d.Name == target || qualified(d.Package, d.Name) == name {
-			return subDef{d.Prototype, d.PrototypeKnown}, true
+			return d.def(), true
 		}
 	}
 	for i := len(st.subs) - 1; i >= 0; i-- {
 		if sub := st.subs[i]; sub.at < blk.end && qualified("main", sub.name) == name {
-			return subDef{sub.proto, true}, true
+			return st.def(sub), true
 		}
 	}
 	for i := len(sc.defined) - 1; i >= 0; i-- {
 		if d := sc.defined[i]; d.Name == name {
-			return subDef{d.Prototype, d.PrototypeKnown}, true
+			return d.def(), true
 		}
 	}
 	return subDef{}, false
@@ -2398,14 +2399,15 @@ func (s *session) useIf(sc *fileScope, u use) {
 	if len(its) < 2 {
 		return
 	}
-	target, ok := constantName(its[1])
-	if !ok {
-		sc.unread = append(sc.unread, Unread{Module: "if", Pos: u.end, Package: u.pkg, Reason: "use if's module is computed"})
-		return
-	}
 	cond := truth(its[0])
 	if cond == "" {
 		cond = versionTruth(its[0], s.inc.Version)
+	}
+	target, ok := constantName(its[1])
+	if !ok {
+		sc.unread = append(sc.unread, Unread{Module: "if", Pos: u.end, Package: u.pkg, Reason: "use if's module is computed",
+			Conditional: cond != "true"})
+		return
 	}
 	switch cond {
 	case "false":
@@ -2423,7 +2425,8 @@ func (s *session) useIf(sc *fileScope, u use) {
 		}
 		s.use(sc, use{module: target, list: rest, listGiven: len(rest) > 0, method: method, end: u.end, pkg: u.pkg, at: u.at, no: u.no})
 	default:
-		sc.unread = append(sc.unread, Unread{Module: target, Pos: u.end, Package: u.pkg, Reason: "use if's condition is not known statically"})
+		sc.unread = append(sc.unread, Unread{Module: target, Pos: u.end, Package: u.pkg, Reason: "use if's condition is not known statically",
+			Conditional: true})
 	}
 }
 

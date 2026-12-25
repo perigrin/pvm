@@ -4,6 +4,7 @@
 package infer_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -47,6 +48,28 @@ func indexed(t testing.TB, inc load.INC, src string) (*infer.NodeProjectIndex, *
 func callType(t testing.TB, res *infer.NodeFileAnalysis, root cst.SPPFNode, src, text string) ptypes.Type {
 	t.Helper()
 	return typeText(t, res.NodeAnalysis, root, src, text)
+}
+
+// TestNodeInferModuleSubs: which return of another file's sub a call takes, its arguments say, so an undef there is only
+// possible; `defined &f` calls nothing; a method called as a sub is given its invocant first; and a
+// string names a handle. perl 5.42.0 -w is silent on those that want 0, warns of the 5 and dies on the other two.
+func TestNodeInferModuleSubs(t *testing.T) {
+	lib := load.INC{Include: []string{writeFiles(t, t.TempDir(), map[string]string{
+		"Foo.pm": "package Foo;\nsub hex2 { my $n = shift; return $n ? \"<$n>\" : undef }\nsub none { return; }\n1;\n",
+	})}}
+	for src, want := range map[string]int{
+		"use Foo;\nprint Foo::hex2(5) . 'x';\n":                                                            0,
+		"use Scalar::Util ();\nprint defined(&Scalar::Util::weaken) ? 1 : 0;\n":                            0,
+		"use IO::Handle;\nmy $io = IO::Handle->new;\nmy @a = (1, 'w');\nIO::Handle::fdopen($io, @a);\n":    0,
+		"use strict;\nfor my $h (qw(STDIN STDOUT)) { binmode($h, ':raw') }\nmy $n = 'STDIN';\nclose $n;\n": 0,
+		"use strict;\nmy $o = {fh => ''};\nopen($o->{fh}, '<', '/dev/null');\n":                            1,
+		"use strict;\nmy $n = 5;\nclose $n;\n":                                                             1,
+		"use IO::Handle;\nmy $io = IO::Handle->new;\nIO::Handle::fdopen($io);\n":                           1,
+	} {
+		if _, res, _ := indexed(t, lib, src); len(res.Diagnostics) != want {
+			t.Errorf("%s%v, want %d", src, res.Diagnostics, want)
+		}
+	}
 }
 
 // TestNodeInferCallsThroughIndex: a call to a sub of a module on @INC, by its qualified name or as a class method, is
@@ -116,6 +139,101 @@ func TestNodeInferTypedSignaturesFromTpm(t *testing.T) {
 	}
 }
 
+// TestNodeInferDeclaredMethodPossibleUndef: a method declared to return Str|Undef may give undef, so nothing is said where
+// its value is used as a string: File::Spec->catfile gives undef only without parts.
+func TestNodeInferDeclaredMethodPossibleUndef(t *testing.T) {
+	src := "use File::Spec;\nmy $p = File::Spec->catfile('a', 'b');\nopendir(my $d, $p);\nprint 'in ' . $p;\n"
+	_, res, root := indexed(t, load.INC{}, src)
+	if got := callType(t, res, root, src, "File::Spec->catfile('a', 'b')"); got != ptypes.Str|ptypes.Undef {
+		t.Errorf("the call is %v, want Str|Undef", got)
+	}
+	if len(res.Diagnostics) != 0 {
+		t.Errorf("diagnostics %v, want none", res.Diagnostics)
+	}
+}
+
+// TestNodeInferPossibleUndefThroughReturn: the undef of a value a .tpm file declares Str|Undef stays only possible
+// through a return of the file's own sub, from a variable and a ternary too, and one the sub gives itself, by `return
+// undef` or a bare return, is reported. perl 5.42.0 -w is silent on the first seven and says "Use of uninitialized
+// value" of the rest.
+func TestNodeInferPossibleUndefThroughReturn(t *testing.T) {
+	for _, tc := range []struct {
+		body   string
+		report bool
+	}{
+		{"return File::Spec->catfile('a', 'b')", false},
+		{"my $x = File::Spec->catfile('a', 'b'); return $x", false},
+		{"my $x = File::Spec->catfile('a', 'b'); $x", false},
+		{"my $x = File::Spec->catfile('a', 'b'); return $_[0] ? $x : 'b'", false},
+		{"if ($_[0]) { File::Spec->catfile('a', 'b') } else { 'b' }", false},
+		{"return fileno STDOUT", false},
+		{"return $1 if $_[0] =~ /(\\d)/; my $n = fileno STDOUT; return $_[0] ? $n : 7", false},
+		{"return File::Spec->catfile('a', 'b') if $_[0]; return undef", true},
+		{"return fileno STDOUT if $_[0]; return undef", true},
+		{"return File::Spec->catfile('a', 'b') if $_[0]; return", true},
+		{"return $_[0] ? File::Spec->catfile('a', 'b') : undef", true},
+	} {
+		src := "use File::Spec;\nsub p { " + tc.body + " }\nsub q2 { return p(@_) }\nprint 'in ' . p(0);\nprint 'in ' . q2(0);\n"
+		_, res, _ := indexed(t, load.INC{}, src)
+		if want := map[bool]int{true: 2}[tc.report]; len(res.Diagnostics) != want {
+			t.Errorf("%s\n%v, want %d", src, res.Diagnostics, want)
+		}
+	}
+}
+
+// TestNodeInferWarnPossibleUndefPaths: what the possible-undef mark silences, WarnPossibleUndef reports, by each way the
+// value takes to an operand or an argument: the call itself, a sub's return, a variable, a ternary and scalar(). perl
+// 5.42.0 -w is silent on each with STDIN open and says "Use of uninitialized value" of each with it closed.
+func TestNodeInferWarnPossibleUndefPaths(t *testing.T) {
+	for _, call := range []string{"fileno(STDIN)", "sysread(STDIN, my $buf, 1)"} {
+		for path, src := range map[string]string{
+			"direct":            "print 'a' if %s == 0;\n",
+			"scalar":            "print 'a' if scalar(%s) == 0;\n",
+			"parentheses":       "print 'a' if (%s) == 0;\n",
+			"variable":          "my $n = %s;\nprint 'a' if $n == 0;\n",
+			"my operand":        "print 'a' if (my $n = %s) == 0;\n",
+			"assigned operand":  "my $n;\nprint 'a' if ($n = %s) == 0;\n",
+			"copied":            "my $n = %s;\nmy $m = $n;\nprint 'a' if $m == 0;\n",
+			"assigned":          "my $n;\n$n = %s;\nprint 'a' if $n == 0;\n",
+			"ternary":           "print 'a' if (@ARGV ? %s : 1) == 0;\n",
+			"return":            "sub f { return %s }\nprint 'a' if f() == 0;\n",
+			"last value":        "sub f { %s }\nprint 'a' if f() == 0;\n",
+			"variable returned": "sub f { my $n = %s; return $n }\nprint 'a' if f() == 0;\n",
+			"return kept":       "sub f { return %s }\nmy $n = f();\nprint 'a' if $n == 0;\n",
+			"direct argument":   "print chr(%s);\n",
+			"variable argument": "my $n = %s;\nprint chr($n);\n",
+			"return argument":   "sub f { return %s }\nprint chr(f());\n",
+			"ternary argument":  "print chr(@ARGV ? %s : 1);\n",
+		} {
+			src = fmt.Sprintf(src, call)
+			for on, want := range map[bool]int{false: 0, true: 1} {
+				idx := infer.NewNodeProjectIndex(load.INC{})
+				idx.Options = infer.Options{WarnPossibleUndef: on}
+				res, err := idx.AnalyzeFile(filepath.Join(writeFiles(t, t.TempDir(), map[string]string{"main.pl": src}), "main.pl"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := messages(res.Diagnostics); len(got) != want {
+					t.Errorf("%s, WarnPossibleUndef %v: %q reports %q, want %d", path, on, src, got, want)
+				}
+			}
+		}
+	}
+}
+
+// TestNodeInferDeclaredSubNeverReturns: Carp.tpm declares croak to return nothing, so what follows a croak runs only
+// where its condition went the other way.
+func TestNodeInferDeclaredSubNeverReturns(t *testing.T) {
+	for _, src := range []string{
+		"use Carp;\nmy $pid = fork;\ncroak 'no' unless defined $pid;\nwaitpid $pid, 0;\n",
+		"use Carp;\nmy $pid = fork;\nif (!defined $pid) { croak('no'); 1 }\nwaitpid $pid, 0;\n",
+	} {
+		if _, res, _ := indexed(t, load.INC{}, src); len(res.Diagnostics) != 0 {
+			t.Errorf("%s\n%v, want nothing", src, res.Diagnostics)
+		}
+	}
+}
+
 // TestNodeProjectIndexNoImplicitRoots: the index searches the invocation's @INC and nothing else, neither the file's
 // directory nor a lib beside it, as perl 5.42.0 does: in that directory `perl -e 'require Foo'` dies "Can't locate
 // Foo.pm in @INC", and `perl -Ilib -e 'require Foo; print Foo::bar()'` prints 1.
@@ -159,9 +277,10 @@ func TestNodeInferCallIntoMissingModule(t *testing.T) {
 }
 
 // TestNodeInferPastMissingModule: a file using a module missing from the whole @INC is analysed, with perl's error in
-// its Loaded.Errors: what does not hang on the module is typed and checked.
+// its Loaded.Errors: what does not hang on the module is typed and checked. After a pragma of too low a version, which is
+// no gap, that is a prototype in parentheses too, which the missing module may have made a signature.
 func TestNodeInferPastMissingModule(t *testing.T) {
-	src := "use Missing;\nsub f ($$) { return 1 }\nmy $x = f(1, 2);\nf(1);\n"
+	src := "use Missing;\nsub f :prototype($$) { return 1 }\nmy $x = f(1, 2);\nf(1);\n"
 	_, res, root := indexed(t, load.INC{Default: []string{t.TempDir()}, Known: true}, src)
 	if errs := res.Loaded.Errors; len(errs) != 1 || errs[0].Module != "Missing" || errs[0].Line != 1 {
 		t.Errorf("errors %+v, want Missing's at line 1", errs)
@@ -172,12 +291,25 @@ func TestNodeInferPastMissingModule(t *testing.T) {
 	if len(res.Diagnostics) != 1 || res.Diagnostics[0].Code != infer.CodeCallArity {
 		t.Errorf("diagnostics %+v, want f(1)'s call_arity alone", res.Diagnostics)
 	}
+	lib := writeFiles(t, t.TempDir(), map[string]string{"strict.pm": "package strict;\nour $VERSION = '1.13';\n1;\n"})
+	for src, want := range map[string]int{"use Missing;\nsub f ($$) { 1 }\nf(1);\nrename 1;\n": 0, "use strict 99;\nsub f ($$) { 1 }\nf(1);\nrename 1;\n": 2} {
+		_, res, _ := indexed(t, load.INC{Default: []string{lib}, Known: true}, src)
+		got := 0
+		for _, d := range res.Diagnostics {
+			if d.Code == infer.CodeCallArity {
+				got++
+			}
+		}
+		if len(res.Loaded.Errors) != 1 || got != want {
+			t.Errorf("%q: errors %+v, diagnostics %+v, want one and %d call_arity", src, res.Loaded.Errors, res.Diagnostics, want)
+		}
+	}
 }
 
 // TestNodeInferWordFromMissingModule: a file refused but for a word a missing module may have declared is analysed, with
 // a gap for the word.
 func TestNodeInferWordFromMissingModule(t *testing.T) {
-	src := "use Missing;\nhas name => (is => 'ro');\nsub f ($$) { return 1 }\nf(1);\n"
+	src := "use Missing;\nhas name => (is => 'ro');\nsub f :prototype($$) { return 1 }\nf(1);\n"
 	_, res, _ := indexed(t, load.INC{Default: []string{t.TempDir()}, Known: true}, src)
 	if !slices.ContainsFunc(res.Loaded.Unread, func(u load.Unread) bool { return u.Name == "has" && u.Module == "Missing" }) {
 		t.Errorf("unread %+v, want has from Missing", res.Loaded.Unread)
@@ -420,7 +552,7 @@ func TestNodeInferPortSubLocals(t *testing.T) {
 func TestNodeInferPortForwardDecl(t *testing.T) {
 	res, _ := analyzeNode(t, "sub forward;\nsub answer { 42 }\n")
 	for _, s := range res.Symbols.AllSymbols() {
-		if s.Name == "main::forward" {
+		if s.Name == "forward" || s.Name == "main::forward" {
 			t.Errorf("sub forward; put %+v", s)
 		}
 	}
@@ -530,8 +662,8 @@ func TestNodeInferPortArgChecks(t *testing.T) {
 		{"my @a = (1, 2);\nmy $l = length(1 ? @a : \"x\");\n", []string{"type-mismatch call to length: argument 1 expects Undef|Str, got Str|Array"}},
 		{"my %h = (a => 1);\nmy $e = exists(%h);\n", []string{"type-mismatch call to exists: argument 1 expects Scalar, got Hash"}},
 		{"my @a = (1, 2);\nmy $d = defined(@a);\n", []string{"type-mismatch call to defined: argument 1 expects Scalar, got Array"}},
-		{"my $j = join();\n", []string{"arity-mismatch call to join: expected at least 1 argument(s), got 0"}},
-		{"my $s = substr(\"a\");\n", []string{"arity-mismatch call to substr: expected at least 2 argument(s), got 1"}},
+		{"my $j = join();\n", []string{"call_arity Not enough arguments for join"}},
+		{"my $s = substr(\"a\");\n", []string{"call_arity Not enough arguments for substr"}},
 		{"my @a = (1);\nmy $n = int(rand(@a));\n", nil},
 		{"my @a = (1);\nprint @a;\n", nil},
 		{"my $f = \"F\";\nopen($f, '<', 'x');\n", nil},
