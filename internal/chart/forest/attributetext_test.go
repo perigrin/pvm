@@ -87,6 +87,8 @@ func TestAttributeText(t *testing.T) {
 		{`use v5.36; sub t :Foo(1,2) ($x, $y) { } 1;`, true},
 		{`use feature 'class'; no warnings; class A 1.2 { } class B :isa(A 1.2) { } 1;`, true},
 		{`use feature 'class'; no warnings; class A 1.2 { } class B :isa( A  1.2 ) { } 1;`, true},
+		{`use feature 'class'; no warnings; class B :isa(1) { } 1;`, false},
+		{`use feature 'class'; no warnings; class B :isa("A") { } 1;`, false},
 		{`use feature 'class'; no warnings; class A { field $x :param(y); field $z :param; } 1;`, true},
 		{`use feature 'class'; no warnings; class A { field $x :param(a,b); } 1;`, true},
 		{`use feature 'class'; no warnings; class A { field $x :reader(zz) = 1; } 1;`, true},
