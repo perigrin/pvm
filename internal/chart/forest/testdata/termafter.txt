@@ -99,6 +99,8 @@ use subs 'sort'; sub sort () {5} $_ = sort ~- $y;	PERLY_MINUS	($_ = sort((-$y)))
 use subs 'split'; sub split () {5} $_ = split ~- $y;	PERLY_MINUS	($_ = split((-$y), $_, 0));
 use subs 'study'; sub study () {5} $_ = study ~- $y;	PERLY_MINUS	($_ = study((-$y)));
 use subs 'undef'; sub undef () {5} $_ = undef ~- $y;	PERLY_MINUS	refused: Can't modify negation (-) in undef operator at -e line 1, near "$y;"
+BEGIN { *CORE::GLOBAL::hex = sub ( ) {1} } $_ = hex ~- $y;	ADDOP|PERLY_MINUS	sub BEGIN { (*CORE::GLOBAL::hex = sub ( ) { 1; } ); } ($_ = (&CORE::GLOBAL::hex() - $y));
+use subs 'hex'; sub hex ( ) {5} $_ = hex ~- $y;	ADDOP	sub hex ( ) { 5; } ($_ = (&main::hex() - $y));
 sub hex () {5} $_ = hex ~- $y;	PERLY_MINUS	($_ = CORE::hex((-$y))); sub hex () { 5 }
 sub lock () {5} $_ = lock ~- $y;	ADDOP	sub lock () { 5; } ($_ = (5 - $y));
 use subs 'hex'; sub hex () {5} $_ = hex ~- $y;	ADDOP	sub hex () { 5; } ($_ = (5 - $y));

@@ -844,17 +844,19 @@ func (r *resolver) override(k int) (niladic, sure bool) {
 	if neverOverridden[w] || strings.HasPrefix(w, "CORE::") {
 		return false, false
 	}
-	empty := func(proto string) bool { return strings.ReplaceAll(proto, " ", "") == "()" }
 	im, imported := r.imported(w, k)
 	if d, own := latest(r.subs[qualify(r.pkg[k], w)], k); own && (w == "lock" || imported) && (!imported || r.byte(d.from) >= im.Pos) {
-		return empty(d.proto), true
+		return emptyProto(d.proto), true
 	}
 	if imported {
-		return im.PrototypeKnown && empty(im.Prototype), w == "lock"
+		return im.PrototypeKnown && emptyProto(im.Prototype), w == "lock"
 	}
 	at, ok := r.globals()[w]
 	return ok && at < k, false
 }
+
+// emptyProto is whether proto, as written, is an empty prototype: perl drops the white space inside one.
+func emptyProto(proto string) bool { return strings.Join(strings.Fields(proto), "") == "()" }
 
 // globals are the named operators the file gives a CORE::GLOBAL sub of prototype (), written `*CORE::GLOBAL::hex = sub ()`,
 // each by the first token it is given one at.
@@ -864,7 +866,7 @@ func (r *resolver) globals() map[string]int {
 	if r.global == nil {
 		r.global = map[string]int{}
 		for k := range r.n {
-			if w, ok := strings.CutPrefix(r.text(k), "CORE::GLOBAL::"); ok && r.is(k-1, "*") && r.is(k+1, "=") && r.is(k+2, "sub") && r.is(k+3, "()") {
+			if w, ok := strings.CutPrefix(r.text(k), "CORE::GLOBAL::"); ok && r.is(k-1, "*") && r.is(k+1, "=") && r.is(k+2, "sub") && k+3 < r.n && emptyProto(r.text(k+3)) {
 				if _, seen := r.global[w]; !seen {
 					r.global[w] = k
 				}
