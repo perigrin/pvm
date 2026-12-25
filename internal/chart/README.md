@@ -1513,6 +1513,8 @@ refused, `<snippet> <table|grammar> <byte>`.
   colon of `my $x :Foo(...)`, `our`, `state` and `field` from a ternary's as
   `PL_in_my` does. The names are not checked: whether a package takes an
   attribute is its `MODIFY_*_ATTRIBUTES` handler's to say.
+  **Known limit.** Pod between the colon and the name is skipped, as
+  `internal/lexer` skips it anywhere, where perl refuses the file.
 - **Version tokens after `package`, `use` and `no`.** `grammar/versions.go`
   gives pvm's number or v-string the class toke.c forces it into, by its
   shape, strict or lax. The lexer makes a v-string after a package or class
