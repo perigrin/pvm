@@ -2957,7 +2957,7 @@ blocked_by:
 blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-24T16:48:00Z
-updated: 2026-12-25T01:23:01.582981341Z
+updated: 2026-12-25T03:46:22.196832029Z
 ```
 
 ## Why
@@ -2980,6 +2980,8 @@ In a run over 5,510 library and CPAN files, 395 are refused for a scope reason a
 3. A file accepted today keeps its reading, its forest and its diagnostics.
 4. With no such import before it, the refusal stands: `foo "a";` alone is an error whose reason we know.
 5. No sub is declared: `defined &has`, strict subs and exports see nothing new.
+
+6. **A sub whose prototype hangs on an import that may not have happened.** `package U; use Exporter 'import'; our @EXPORT=qw(f); M4->import; *::f = sub ($) {1}; 1;`, where `M4.pm` exports `sub f () {1}` and nothing loaded it: perl 5.42.0 compiles `use U; f 1, 2;`, and the chart refuses it once `chart/core-files` is in. The loader cannot know that `M4` was not loaded, so the prototype of `f` is one we do not know. Read it as in 1, with a gap.
 
 Measure on the 5,510 files and the corpora: how many of the 395 are accepted, that no accepted file changed, and the cost in time and memory of the second attempt. Report what is still refused after a gap, by cause.
 
