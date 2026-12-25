@@ -46,14 +46,16 @@ func (w *nodeWalk[N]) callRule(kind nodeRule, n N, r int) (types.Type, bool) {
 	case rUse:
 		// What a use brings is the loader's, read before the parse; its list is not run here. The strict pragma
 		// it sets is read here, since strict decides no reading of the parse. The CST has the list, so it is walked for
-		// its readings, and what the walk reports of it is dropped.
+		// its readings, and what the walk reports of it is dropped, as is all it does but declare a sub.
 		w.useStrict(n, r)
-		saved := w.returns
+		returns := w.returns
 		w.returns = nil
 		w.weighing = append(w.weighing, &readingFrame{seen: map[Diagnostic]bool{}})
+		w.st.PushFrame()
 		w.children(n, r)
+		w.st.UndoFrameButSubs()
 		w.weighing = w.weighing[:len(w.weighing)-1]
-		w.returns = saved
+		w.returns = returns
 		return types.Any, true
 	}
 	return types.Unknown, false

@@ -78,15 +78,21 @@ leaves:
      `sort`'s slot the word names the sub that compares.
      `testdata/handle_oracle.txt` records what perl 5.42.0 reads after every
      builtin (`TestHandleGridKeepsPerlsReading`). The object of `new Foo (1)`
-     is a call where `Foo` is a sub, an object where it is a module the loader
-     read, and else unknown (`TestObjectSlotReads`);
+     is a call where `Foo` is a sub (`TestObjectSlotReads`). Else it is an
+     object where `new` is no sub, or where something before it names a package
+     or a handle `Foo`: a statement, a variable or a sub in the package, one in
+     a string that interpolates, or a module a `use` loads. A string that only
+     holds `Foo::x`, and `$Bar::Foo::x`, name none, and then it is `new(Foo(1))`
+     (`TestNewReadsByPackage`). It is unknown after something unread too;
    - the reading takes a word for a bare word where a sub of its name is
      declared before it, a constant or an import or `sub X();` too: perl calls
      it, `X->new` included. Where the parse keeps both readings perl has the
      bare word only as the name in `*{X}` and `&{X}`; before `=>`, alone in a
      hash subscript, ending in `::`, or as a label, the parse has no call. The
      list of a `use` is read this way too, though nothing is reported of it
-     (`TestDeclaredWordIsACall`);
+     (`TestDeclaredWordIsACall`), and of what it does only the subs it declares
+     are kept: no variable's type, package or strict
+     (`TestUseListLeavesNoState`);
    - a call has more or fewer arguments than the declared prototype takes.
 
    A sub is declared from the end of its body, or from a `sub f($$);` before
@@ -134,11 +140,12 @@ the CST. There are three outcomes:
 - **They agree.** The node is settled, always on the same reading for the same
   source, and nothing is reported (`TestG8SurvivorsAgreeNoDiagnostic`). It is
   settled on the one that needs nothing from an import the loader did not read:
-  the handle in `print STDERR (1)`, the object in `new Foo (1)` unless `new` is
-  a sub and nothing before names a package `Foo`
-  (`TestSettledAsIfUnreadBringsNothing`). That import may declare a sub
-  `STDERR`, so this rules no reading out. Where that leaves several, or none,
-  the first is taken.
+  the handle in `print STDERR (1)`. A word the import's list names is taken as
+  the sub it brings: `use Dyn qw(bar); print bar (1)` has the call, also from a
+  `use if` or an `import` in a `BEGIN` block, but not after `!bar`, nor for a
+  name a tag or a pattern may bring (`TestSettledAsIfUnreadBringsNothing`).
+  That import may do otherwise, so this rules no reading out. Where that leaves
+  several, or none, the first is taken.
 - **They differ only where one has no type, or none has one.** A type the walk
   does not know is no evidence either way. The node is typed as the join and
   stays unsettled, and nothing is reported
@@ -166,7 +173,7 @@ unsettled and gets the same warning, never a silent pick
 on at each node of several, and an unsettled node, opaque to a walk, where
 there is none (`TestInferBuildsCST`).
 
-Known limits. The first two can keep the wrong reading or make a false error;
+Known limits. The first three can keep the wrong reading or make a false error;
 the rest report nothing or name the sub's package wrongly:
 
 - the loader takes a glob a `BEGIN` block sets after its own `package P;` for
@@ -175,6 +182,9 @@ the rest report nothing or name the sub's package wrongly:
 - `use constant $n => 1` leaves no gap, since the loader records none for a
   name it cannot read, so `print bar (1)` after it keeps the handle alone where
   `$n` is `bar`;
+- in `new Foo (1)` with a sub `new`, the package `Foo` is not found where only a
+  here-document's body, the code of an `s///e`, or a module the file loads, in
+  another package's code, names it; and `sort Foo::x 1, 2` is taken to name it;
 - a prototype before an import whose hints the loader does not read (`use
   Test::More`) is not checked, since the loader does not tell it from one whose
   names it does not read;

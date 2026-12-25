@@ -70,6 +70,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	w.assigned = w.assignedNames(root)
 	w.several = map[cst.ID]int{}
 	w.named, w.uses = map[cst.ID]bool{}, map[int]string{}
+	w.brings, w.packages = map[int][]string{}, map[string]int{}
 	w.quoted, w.aggregate = w.wordPlaces(root)
 	w.walk(root)
 	w.res.Types, w.res.Readings, w.res.Kept, w.res.Parens = w.types, w.readingTypes, w.kept, w.parens
@@ -108,6 +109,10 @@ type nodeWalk[N cst.Node[N]] struct {
 	named map[cst.ID]bool
 	// uses is the module of each `use` whose list is literal, by where the statement ends.
 	uses map[int]string
+	// brings is the words the literal lists of a `use`, or of the imports in a BEGIN block, name, by where it ends.
+	brings map[int][]string
+	// packages is where the file first names each package, by which perl has it.
+	packages map[string]int
 	// several is every node with several readings, and how many it has.
 	several map[cst.ID]int
 	// aggregate is the sigil of the aggregate a variable node names where an element or slice is taken of it: the

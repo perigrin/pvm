@@ -5,6 +5,7 @@ package infer
 
 import (
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -165,7 +166,9 @@ func (w *nodeWalk[N]) noteUse(n N, r int) {
 	if w.text(n.Child(r, 0)) != "use" {
 		return
 	}
-	for _, item := range w.items(n.Child(r, n.Children(r)-2)) {
+	list := n.Child(r, n.Children(r)-2)
+	w.brings[n.Span().End] = append(w.brings[n.Span().End], w.importNames(list)...)
+	for _, item := range w.items(list) {
 		if _, rule := w.unwrap(item); rule != "term ::= QWLIST" && rule != "term ::= THING" {
 			return
 		}
@@ -175,6 +178,52 @@ func (w *nodeWalk[N]) noteUse(n N, r int) {
 			w.uses[n.Span().End] = w.text(c)
 		}
 	}
+}
+
+// importNames is the subs the literal words of the import list n name, as Exporter reads it on perl 5.42.0: `!bar` takes
+// bar back, and so may a negated tag or pattern. What a tag or a pattern brings is not known here.
+func (w *nodeWalk[N]) importNames(n N) []string {
+	var out []string
+	for _, item := range w.items(n) {
+		words, _ := w.words(item)
+		for _, word := range words {
+			not, negated := strings.CutPrefix(word, "!")
+			switch name := strings.TrimPrefix(word, "&"); {
+			case negated && not != "" && wordStart(not[0]):
+				out = slices.DeleteFunc(out, func(s string) bool { return s == not })
+			case negated:
+				out = nil
+			case name != "" && wordStart(name[0]):
+				out = append(out, name)
+			}
+		}
+	}
+	return out
+}
+
+// noteBegin notes in w.brings what the `X->import(LIST)` calls in n, a BEGIN block, name.
+func (w *nodeWalk[N]) noteBegin(n N) {
+	end := n.Span().End
+	w.each(n, func(c N) {
+		for r := range c.Readings() {
+			if nodeRules[ruleText(c.Rule(r))] != rMethod || !w.calls(c, r, "import") {
+				continue
+			}
+			for i := 1; i < c.Children(r); i++ {
+				w.brings[end] = append(w.brings[end], w.importNames(c.Child(r, i))...)
+			}
+		}
+	})
+}
+
+// calls is whether reading r of n, a method call, names the method name.
+func (w *nodeWalk[N]) calls(n N, r int, name string) bool {
+	for i := 1; i < n.Children(r); i++ {
+		if w.text(n.Child(r, i)) == name {
+			return true
+		}
+	}
+	return false
 }
 
 // declareUnder declares each package sub declared under n, which is not walked, for the calls after it. Under a

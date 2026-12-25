@@ -291,7 +291,7 @@ func TestObjectSlotReads(t *testing.T) {
 		kept int
 	}{
 		{"use List::Util; sub new { 2 } my $x = new List::Util (1);", 1},
-		{"sub new { 2 } my $x = new Foo (1);", 2},
+		{"BEGIN { foo() } sub new { 2 } my $x = new Foo (1);", 2},
 	} {
 		res, root := analyzeLoaded(t, c.src)
 		found := false
