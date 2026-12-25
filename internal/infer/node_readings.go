@@ -5,6 +5,7 @@ package infer
 
 import (
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,6 +32,8 @@ type readingFrame struct {
 	// undecided is whether perl takes this reading or another by a declaration the loader could not see, so that no
 	// type error rules it out.
 	undecided bool
+	// unread is whether this reading is perl's only where an unread import declares the word it turns on.
+	unread bool
 	// unsure is the errors of seen that only some readings of an undecided node under this one have. perl may take
 	// one of the others, so they rule out nothing here either.
 	unsure map[Diagnostic]bool
@@ -46,59 +49,92 @@ func (f *readingFrame) hold(d Diagnostic) {
 	f.diags = append(f.diags, d)
 }
 
-// readings types each of n's k readings, each from the symbol table as it stands at n, and keeps those ruleOut
-// leaves. What a kept reading reports is reported, and what a ruled-out one reports is not; what the kept readings
-// leave a variable, what they find of the nodes under them, and what they give the returns of the sub around them, is
-// joined, and so is their type, which is n's. Where every kept reading contradicts a declared fact, the reading around
-// n does too.
+// readings types n's k readings, each from the symbol table as it stands at n, and keeps those ruleOut leaves. One that
+// takes a word otherwise than perl does is not walked, unless every one does. What a kept reading reports is reported,
+// and what a ruled-out one reports is not; what the kept readings leave a variable, what they find of the nodes under
+// them, and what they give the returns of the sub around them, is joined, and so is their type, which is n's. Where
+// every kept reading contradicts a declared fact, the reading around n does too. Kept readings that agree settle n.
 func (w *nodeWalk[N]) readings(n N, k int) types.Type {
 	id := n.ID()
-	ts := make([]types.Type, k)
-	frames := make([]*readingFrame, k)
+	all := make([]*readingFrame, k)
+	var live []int
+	for r := range k {
+		all[r] = &readingFrame{seen: map[Diagnostic]bool{}}
+		w.weighing = append(w.weighing, all[r])
+		w.checkSlot(n, r)
+		w.checkWord(n, r)
+		w.weighing = w.weighing[:len(w.weighing)-1]
+		if !all[r].contradicts {
+			live = append(live, r)
+		}
+	}
+	if len(live) == 0 {
+		live = allReadings(k)
+	}
+	if len(live) > 1 && w.product*len(live) > maxCombinations {
+		return w.cut(n, k)
+	}
+	w.product *= len(live)
+	walked := make([]walkedReading, len(live))
+	frames := make([]*readingFrame, len(live))
 	var start subReturns
-	ends := make([]subReturns, k)
 	if w.returns != nil {
 		start = *w.returns
 	}
-	around, facts := w.nodeFacts, make([]nodeFacts, k)
+	around := w.nodeFacts
 	var kept []int
-	w.arms(k, true, func(r int) bool {
-		frames[r] = &readingFrame{seen: map[Diagnostic]bool{}}
-		w.weighing = append(w.weighing, frames[r])
+	var agreed agreement
+	w.arms(len(live), true, func(i int) bool {
+		frames[i] = all[live[i]]
+		w.weighing = append(w.weighing, frames[i])
 		w.nodeFacts = newNodeFacts()
 		w.ctx[id] = around.ctx[id]
-		ts[r] = w.reading(n, r)
-		facts[r], w.nodeFacts = w.nodeFacts, around
+		t := w.reading(n, live[i])
+		walked[i] = walkedReading{t: t, frame: frames[i], facts: w.nodeFacts}
+		w.nodeFacts = around
 		w.weighing = w.weighing[:len(w.weighing)-1]
 		if w.returns != nil {
-			ends[r] = *w.returns
+			walked[i].returns = *w.returns
 			*w.returns = start
 		}
 		return false
-	}, func() []int {
+	}, func(ends armEnds) []int {
 		kept = ruleOut(frames)
+		agreed = agree(kept, walked, ends)
 		return kept
 	})
+	w.product /= len(live)
+	if len(kept) > 1 && walked[kept[0]].t == types.Unknown && slices.ContainsFunc(kept, func(r int) bool {
+		return nodeRules[ruleText(n.Rule(live[r]))] != rWord
+	}) {
+		agreed.full = false // they agree only in having no type; a name has none to know
+	}
+	// Of readings that agree, the one that needs nothing from an unread import, or else the first.
+	pick := max(0, slices.IndexFunc(kept, func(r int) bool { return !frames[r].unread }))
 	var kts []types.Type
 	var keptFacts []nodeFacts
 	contradicted := true
 	for i, r := range kept {
-		kts = append(kts, ts[r])
-		contradicted = contradicted && frames[r].contradicts
-		keptFacts = append(keptFacts, facts[r])
-		for _, d := range frames[r].diags {
-			unsure := frames[r].unsure[d]
+		at := walked[r]
+		kts = append(kts, at.t)
+		contradicted = contradicted && at.frame.contradicts
+		keptFacts = append(keptFacts, at.facts)
+		for _, d := range at.frame.diags {
+			if d.Code == CodeAmbiguous && agreed.full && i != pick {
+				continue // n is settled on another, which does not have it
+			}
+			unsure := at.frame.unsure[d]
 			for _, s := range kept {
-				unsure = unsure || frames[r].undecided && !frames[s].seen[d]
+				unsure = unsure || at.frame.undecided && !frames[s].seen[d]
 			}
 			w.reportUnder(d, unsure)
 		}
 		if w.returns != nil {
 			if i == 0 {
-				*w.returns = ends[r]
+				*w.returns = at.returns
 			} else {
-				w.returns.t = types.Join(w.returns.t, ends[r].t)
-				w.returns.known = w.returns.known && ends[r].known
+				w.returns.t = types.Join(w.returns.t, at.returns.t)
+				w.returns.known = w.returns.known && at.returns.known
 			}
 		}
 	}
@@ -106,8 +142,20 @@ func (w *nodeWalk[N]) readings(n N, k int) types.Type {
 		w.contradict()
 	}
 	w.nodeFacts.take(keptFacts)
-	w.readingTypes[id] = ts
-	w.kept[id] = kept
+	ts := make([]types.Type, k)
+	for i, r := range live {
+		ts[r] = walked[i].t
+	}
+	for i := range kept {
+		kept[i] = live[kept[i]]
+	}
+	w.readingTypes[id], w.kept[id], w.settled[id] = ts, kept, unsettled
+	switch {
+	case agreed.full:
+		w.settled[id] = kept[pick]
+	case len(agreed.differ) > 0:
+		w.ambiguous(n, "this has "+strconv.Itoa(len(kept))+" readings left, and they differ in "+strings.Join(agreed.differ, " and in "))
+	}
 	return types.JoinAll(kts...)
 }
 
@@ -117,7 +165,9 @@ type nodeFacts struct {
 	types        map[cst.ID]types.Type
 	readingTypes map[cst.ID][]types.Type
 	kept         map[cst.ID][]int
-	parens       map[cst.ID]bool
+	// settled is NodeAnalysis.Settled, and unsettled where that has no entry.
+	settled map[cst.ID]int
+	parens  map[cst.ID]bool
 	// ctx is the context the expression around a node evaluates it in, set before the node is walked. An absent node's
 	// is UnknownCtx.
 	ctx map[cst.ID]types.Context
@@ -130,13 +180,15 @@ type nodeFacts struct {
 func newNodeFacts() nodeFacts {
 	return nodeFacts{
 		types: map[cst.ID]types.Type{}, readingTypes: map[cst.ID][]types.Type{}, kept: map[cst.ID][]int{},
-		parens: map[cst.ID]bool{}, ctx: map[cst.ID]types.Context{}, class: map[cst.ID]string{},
+		settled: map[cst.ID]int{},
+		parens:  map[cst.ID]bool{}, ctx: map[cst.ID]types.Context{}, class: map[cst.ID]string{},
 		possibleUndef: map[cst.ID]bool{},
 	}
 }
 
 // take puts in f what the readings kept, whose facts are from, find of the nodes under them. Where two differ on a
-// node, its types are joined and what either keeps is kept; whichever comes first, the result is the same.
+// node, its types are joined and what either keeps is kept; whichever comes first, the result is the same, but for
+// the reading a node is settled on, which is the first's.
 func (f *nodeFacts) take(from []nodeFacts) {
 	takeMap(&f.types, from, func(g nodeFacts) map[cst.ID]types.Type { return g.types }, types.Join)
 	takeMap(&f.readingTypes, from, func(g nodeFacts) map[cst.ID][]types.Type { return g.readingTypes },
@@ -152,6 +204,8 @@ func (f *nodeFacts) take(from []nodeFacts) {
 		slices.Sort(out)
 		return slices.Compact(out)
 	})
+	takeMap(&f.settled, from, func(g nodeFacts) map[cst.ID]int { return g.settled },
+		func(a, _ int) int { return a })
 	either := func(a, b bool) bool { return a || b }
 	takeMap(&f.parens, from, func(g nodeFacts) map[cst.ID]bool { return g.parens }, either)
 	takeMap(&f.possibleUndef, from, func(g nodeFacts) map[cst.ID]bool { return g.possibleUndef }, either)
@@ -337,9 +391,18 @@ func (w *nodeWalk[N]) gap(name string, from, pos int) bool {
 	if e := l.Error; e != nil && from < e.Pos && e.Pos <= pos {
 		return true
 	}
-	return slices.ContainsFunc(l.Unread, func(u load.Unread) bool {
-		return from < u.Pos && u.Pos <= pos && (u.Name == "" || bareName(u.Name) == bareName(name))
-	})
+	return len(w.unread(name, from, pos)) > 0
+}
+
+// unread is what the loader could not read, after byte from and no later than pos, that may declare the sub name.
+func (w *nodeWalk[N]) unread(name string, from, pos int) []load.Unread {
+	var out []load.Unread
+	for _, u := range w.opts.Loaded.Unread {
+		if from < u.Pos && u.Pos <= pos && (u.Name == "" || bareName(u.Name) == bareName(name)) {
+			out = append(out, u)
+		}
+	}
+	return out
 }
 
 // slotAnswer is what perl reads a word in a handle slot as.
@@ -396,7 +459,11 @@ func wordStart(c byte) bool {
 // `sort` names the sub that compares in its slot, declared or not, so only `sort(bar(1))` is a call. The object of
 // `new Foo (1)` is a call where Foo is a sub, and an object where it is a package, which is known only of a module the
 // loader read.
-func (w *nodeWalk[N]) slotReads(op, word, next N) slotAnswer {
+//
+// With settle set, it is as if each unread import brings nothing, which rules no reading out: a word no gap declares
+// is the handle, and Foo is the object where something names a package Foo before it. Where nothing does, perl 5.42.0
+// calls `new` if it is a sub; if it is none, the parse has no call.
+func (w *nodeWalk[N]) slotReads(op, word, next N, settle bool) slotAnswer {
 	sp, text := word.Span(), w.text(word)
 	_, isSub := w.declaredSub(text, sp.Start)
 	if strings.HasPrefix(op.Symbol(), "METHCALL") {
@@ -405,8 +472,13 @@ func (w *nodeWalk[N]) slotReads(op, word, next N) slotAnswer {
 			return slotCall
 		case w.opts.Loaded != nil && slices.Contains(w.opts.Loaded.Loaded, strings.TrimSuffix(text, "::")):
 			return slotHandle
+		case !settle:
+			return slotUnknown
 		}
-		return slotUnknown
+		if w.namesPackage(text, sp.Start) {
+			return slotHandle
+		}
+		return slotCall
 	}
 	name := strings.TrimPrefix(w.text(op), "CORE::")
 	sigs := w.core.builtin(name)
@@ -419,10 +491,20 @@ func (w *nodeWalk[N]) slotReads(op, word, next N) slotAnswer {
 		return slotHandle
 	case isSub || opens:
 		return slotCall
-	case at < len(w.src) && wordStart(w.src[at]), w.gap(text, -1, sp.Start):
+	case at < len(w.src) && wordStart(w.src[at]), !settle && w.gap(text, -1, sp.Start):
 		return slotUnknown
 	}
 	return slotHandle
+}
+
+// namesPackage is whether the file names something in a package name, or uses it, before byte pos, by which perl has the
+// package. After a `package` statement the parse has the object alone.
+func (w *nodeWalk[N]) namesPackage(name string, pos int) bool {
+	name = strings.TrimSuffix(name, "::")
+	return regexp.MustCompile(`(^|\W)`+regexp.QuoteMeta(name)+`::`).Match(w.src[:pos]) ||
+		w.opts.Loaded != nil && slices.ContainsFunc(w.opts.Loaded.Unread, func(u load.Unread) bool {
+			return u.Module == name && u.Pos <= pos
+		})
 }
 
 // checkSlot weighs reading r of n where a reading of n takes a word for a handle: it contradicts r where perl reads the
@@ -434,10 +516,13 @@ func (w *nodeWalk[N]) checkSlot(n N, r int) {
 		if !ok {
 			continue
 		}
-		switch reads := w.slotReads(op, word, next); {
+		switch reads := w.slotReads(op, word, next, false); {
 		case reads == slotUnknown:
 			if n.Readings() > 1 {
-				w.weighing[len(w.weighing)-1].undecided = true
+				f := w.weighing[len(w.weighing)-1]
+				f.undecided = true
+				alone := w.slotReads(op, word, next, true)
+				f.unread = alone != slotUnknown && (alone == slotHandle) != handle
 			}
 		case (reads == slotHandle) != handle:
 			w.contradict()
@@ -694,11 +779,47 @@ func (w *nodeWalk[N]) checkGlobal(n N, sigil, name string) {
 	})
 }
 
+// checkWord weighs reading r of n where the parse has n both a bare word and a call: perl 5.42.0 calls a sub declared
+// before the word, and reads a name in `*{X}` and `&{X}` whatever is declared. What the loader could not read since may
+// declare the sub again, which is still a call; that it removes the sub, `BEGIN { undef *X }`, is not looked for.
+func (w *nodeWalk[N]) checkWord(n N, r int) {
+	named := w.named[n.ID()]
+	switch ruleText(n.Rule(r)) {
+	case "term ::= BAREWORD":
+		if _, sub := w.declaredSub(w.text(n), n.Span().Start); sub && !named {
+			w.contradict()
+		}
+	case "term ::= FUNC0SUB":
+		if named {
+			w.contradict()
+		}
+	}
+}
+
+// nameAlone marks in w.named the word that is all the braces of indirob n hold; a comment may stand beside it.
+func (w *nodeWalk[N]) nameAlone(n N) {
+	var word N
+	found := false
+	tokens := map[cst.Span]bool{}
+	w.each(n, func(c N) {
+		if c.Readings() == 0 && c.Span().End > c.Span().Start {
+			tokens[c.Span()] = true
+		}
+		if c.Readings() > 1 && c.Symbol() == "term" {
+			word, found = c, true
+		}
+	})
+	if found && len(tokens) == 3 {
+		w.named[word.ID()] = true
+	}
+}
+
 // wordPlaces finds, under root through every reading, the bare words perl reads as strings without strict subs
 // objecting, and the variables that name an aggregate an element or slice is taken of. A word is quoted as a
 // method's invocant, as the one word of a hash subscript or slice, left of `=>`, after a unary minus, as a loop
 // label or a required module, as the class right of `isa`, as a file test's operand, as the name of a glob after a
-// named unary operator, and in a slot CORE.tpm gives a builtin's filehandle. In the same pass it fills w.several.
+// named unary operator, and in a slot CORE.tpm gives a builtin's filehandle. In the same pass it fills w.several
+// w.named and w.uses.
 func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[cst.ID]string) {
 	quoted, aggregate = map[cst.ID]bool{}, map[cst.ID]string{}
 	quote := func(n N) {
@@ -721,6 +842,8 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 			rule := ruleText(n.Rule(r))
 			kind := nodeRules[rule]
 			switch {
+			case kind == rUse:
+				w.noteUse(n, r)
 			case kind == rMethod && n.Children(r) > 0 && n.Child(r, 0).Symbol() == "term":
 				quote(n.Child(r, 0))
 			case kind == rSubscript || kind == rSlice:
@@ -751,6 +874,8 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 				quote(n.Child(r, 2))
 			case rule == "term ::= UNIOP term" && fileTest(w.text(n.Child(r, 0))):
 				quote(n.Child(r, 1))
+			case rule == "star ::= PERLY_STAR indirob", rule == "amper ::= PERLY_AMPERSAND indirob":
+				w.nameAlone(n.Child(r, 1))
 			case kind == rBuiltin:
 				w.quoteHandles(n, r, quote)
 			}

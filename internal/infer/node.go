@@ -4,6 +4,7 @@
 package infer
 
 import (
+	"maps"
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/cst"
@@ -22,6 +23,10 @@ type NodeAnalysis struct {
 	// of a node the walk weighs none of: a name it only reads, as `my sub f`'s, or one only a ruled-out reading holds.
 	// Where two readings kept around a node leave it differently, it is what either keeps.
 	Kept map[cst.ID][]int
+	// Settled is the reading, by index, each node with several readings is settled on: the one left, or one of those left
+	// where they agree. A node with no entry is unsettled: they disagree, or nothing known tells whether they do. It is
+	// the first of a node the walk weighs none of.
+	Settled map[cst.ID]int
 	// Strict is the errors perl's strict pragma makes, in order: a bare word, an undeclared variable. They are not in
 	// Diagnostics: an export the loader misses makes a false one, so they are held until the core modules have .tpm
 	// libraries (issue 01a29c69-c17a).
@@ -57,20 +62,24 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 		useVars:   map[string]bool{},
 		said:      map[Diagnostic]bool{},
 		pkg:       "main",
+		product:   1,
 		res: &NodeAnalysis{
 			Diagnostics: []Diagnostic{},
 		},
 	}
 	w.assigned = w.assignedNames(root)
 	w.several = map[cst.ID]int{}
+	w.named, w.uses = map[cst.ID]bool{}, map[int]string{}
 	w.quoted, w.aggregate = w.wordPlaces(root)
 	w.walk(root)
 	w.res.Types, w.res.Readings, w.res.Kept, w.res.Parens = w.types, w.readingTypes, w.kept, w.parens
 	for id, k := range w.several {
 		if _, ok := w.kept[id]; !ok {
-			w.kept[id] = allReadings(k)
+			w.kept[id], w.settled[id] = allReadings(k), 0
 		}
 	}
+	maps.DeleteFunc(w.settled, func(_ cst.ID, r int) bool { return r == unsettled })
+	w.res.Settled = w.settled
 	w.res.Symbols = w.st
 	return w.res, nil
 }
@@ -89,10 +98,16 @@ type nodeWalk[N cst.Node[N]] struct {
 	// weighing is, innermost last, the readings being walked at the nodes of several readings around the walk, each
 	// holding what its reading reports until the readings are weighed.
 	weighing []*readingFrame
+	// product is how many combinations of readings the nodes of several around the walk have, maxCombinations at most.
+	product int
 	// strict is the strict pragma in force where the walk is.
 	strict strictness
 	// quoted marks a bare word in a place perl reads one without strict subs objecting, as wordPlaces finds them.
 	quoted map[cst.ID]bool
+	// named marks the word alone in the braces of `*{X}` or `&{X}`: a name there, though a sub X is declared.
+	named map[cst.ID]bool
+	// uses is the module of each `use` whose list is literal, by where the statement ends.
+	uses map[int]string
 	// several is every node with several readings, and how many it has.
 	several map[cst.ID]int
 	// aggregate is the sigil of the aggregate a variable node names where an element or slice is taken of it: the
@@ -123,6 +138,7 @@ func (w *nodeWalk[N]) walk(n N) types.Type {
 	case 0:
 		return types.Unknown
 	case 1:
+		w.checkSlot(n, 0)
 		t = w.reading(n, 0)
 	default:
 		t = w.readings(n, k)
@@ -141,10 +157,14 @@ func (w *nodeWalk[N]) alternatives(k int, exhaustive bool, arm func(int) bool) {
 	w.arms(k, exhaustive, arm, nil)
 }
 
-// arms is alternatives, joining only the arms keep names once every arm has run; a nil keep keeps them all.
-func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func() []int) {
+// armEnds is what each arm left each variable an arm touched, by arm; nil for one that exits.
+type armEnds []map[scopedName]Symbol
+
+// arms is alternatives, joining only the arms keep names once every arm has run, given what each left; a nil keep
+// keeps them all.
+func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func(armEnds) []int) {
 	before := map[scopedName]Symbol{}
-	all := make([]map[scopedName]Symbol, k)
+	all := make(armEnds, k)
 	for i := range k {
 		w.st.PushFrame()
 		exits := arm(i)
@@ -160,13 +180,20 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 			all[i] = end
 		}
 	}
+	for v, was := range before {
+		for _, end := range all {
+			if _, touched := end[v]; end != nil && !touched {
+				end[v] = was
+			}
+		}
+	}
 	kept := make([]int, 0, k)
 	if keep == nil {
 		for i := range k {
 			kept = append(kept, i)
 		}
 	} else {
-		kept = keep()
+		kept = keep(all)
 	}
 	var ends []map[scopedName]Symbol
 	for _, i := range kept {
@@ -180,11 +207,7 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 		}
 		var vals []Symbol
 		for _, end := range ends {
-			if s, ok := end[v]; ok {
-				vals = append(vals, s)
-			} else {
-				vals = append(vals, was)
-			}
+			vals = append(vals, end[v])
 		}
 		if !exhaustive || len(vals) == 0 {
 			vals = append(vals, was)
@@ -207,7 +230,6 @@ func (w *nodeWalk[N]) reading(n N, r int) types.Type {
 		// nodeUnported; a rule in neither is walked as an unported one is.
 		kind = rUnported
 	}
-	w.checkSlot(n, r)
 	return w.rule(kind, n, r)
 }
 
@@ -258,6 +280,9 @@ func (w *nodeWalk[N]) valueOf(n N) types.Type {
 // report records d once. Inside a reading being weighed it is held with that reading, and reported only if the
 // reading is kept.
 func (w *nodeWalk[N]) report(d Diagnostic) {
+	if d.Code == CodeAmbiguous && w.ambiguousAt(d) {
+		return
+	}
 	if k := len(w.weighing); k > 0 {
 		w.weighing[k-1].hold(d)
 		return
