@@ -23,5 +23,5 @@ sub super :export;
 sub inner :export;
 sub augment :export;
 sub confess :export;
-sub blessed :export :prototype($);
+sub blessed :export :guard(object) :prototype($);
 sub meta :export;

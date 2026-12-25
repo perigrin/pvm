@@ -400,7 +400,7 @@ func (a *analysis) checkOperand(n lower.Node, expected types.Type, op, side stri
 	if !ok && a.forcedUndef(n, actual, expected) {
 		severity, message, ok = Error, fmt.Sprintf("%s operand of %q: expected %s, got %s", side, op, expected, actual), true
 	}
-	if !ok || a.silenced(actual, expected) {
+	if !ok || a.opts.silenced(a.warningsOff, actual, expected) {
 		return
 	}
 	start, end, _ := a.pos.Span(n.Meta().ID)

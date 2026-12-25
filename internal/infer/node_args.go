@@ -12,25 +12,71 @@ import (
 	"tamarou.com/pvm/internal/types"
 )
 
-// checkBuiltin checks the builtin call n of name, whose CORE.tpm candidates are sigs, with args: an argument that fits
-// its slot no way perl reads it is a type mismatch. open's first argument may be a string naming the handle it opens,
-// which then holds a Scalar.
-func (w *nodeWalk[N]) checkBuiltin(name string, sigs []types.Signature, args []N) {
-	opened := ""
-	if name == "open" && len(args) > 0 {
-		if sigil, v, ok := w.variable(args[0]); ok && sigil == "$" {
-			opened = v
-		}
-	}
+// checkBuiltin checks a call of the builtin name, whose CORE.tpm candidates are sigs, with args from the slot first: an
+// argument that fits its slot no way perl reads it is a type mismatch. One the builtin writes may hold undef, or what is
+// not known, and open's first a string naming the handle it opens; each is a Scalar after.
+func (w *nodeWalk[N]) checkBuiltin(name string, sigs []types.Signature, first int, args []N) {
+	writes := w.core.writes[name]
+	_, orExpr := w.core.blockFirst(name)
 	for i, arg := range args {
-		if i == 0 && opened != "" && types.IsSubtype(w.typeOf(arg), types.Str) {
+		if first+i == 0 && orExpr {
+			continue // `map EXPR, LIST` runs EXPR for each element, in list context: it is no argument of one value
+		}
+		if slices.Contains(writes, first+i) && w.unset(arg) {
 			continue
 		}
-		w.checkArg(name, i, arg, builtinArgType(sigs, i), slotContext(sigs, i) == types.ListCtx, CodeTypeMismatch)
+		slot, t := builtinArgType(sigs, first+i), w.typeOf(arg)
+		if !slices.Contains(writes, first+i) && slot&types.Glob != 0 && types.IsSubtype(t, types.Str) && !types.IsSubtype(t, types.Num) {
+			continue // a handle's name: under strict and -w perl 5.42.0 is silent on `my $h = "STDIN"; binmode($h)`, and dies on open
+		}
+		if u, rule := w.unwrap(arg); rule == "term ::= amper" && w.amperWritten(u.Child(0, 0)) && t == types.Void {
+			continue // `defined &f` names f and does not call it
+		}
+		if sigil, _, ok := w.variable(arg); i == 0 && name == "open" && ok && sigil == "$" && types.IsSubtype(w.typeOf(arg), types.Str) {
+			continue
+		}
+		w.checkArg(name, first+i, arg, slot, slotContext(sigs, first+i) == types.ListCtx, CodeTypeMismatch)
 	}
-	if opened != "" {
-		w.st.UpdateType("$"+opened, types.Scalar)
+	for i, arg := range args {
+		if !slices.Contains(writes, first+i) {
+			continue
+		}
+		slot := w.writtenSlot(arg)
+		if sigil, v, ok := w.variable(slot); ok && sigil == "$" {
+			w.forgetElements("$" + v)
+			w.st.UpdateType("$"+v, types.Scalar)
+		} else {
+			w.writeElement(slot, types.Scalar)
+		}
 	}
+}
+
+// writtenSlot is what a builtin writes where arg is given for a slot it writes: arg, `($x)` without its parentheses, or what an
+// assignment there writes, `open($r = undef, ...)`.
+func (w *nodeWalk[N]) writtenSlot(arg N) N {
+	if items, ok := w.parenthesized(arg); ok && len(items) == 1 {
+		return w.writtenSlot(items[0])
+	}
+	if u, rule := w.unwrap(arg); nodeRules[rule] == rAssign {
+		arg, _ = w.declared(u.Child(0, 0))
+	}
+	return arg
+}
+
+// unset is whether arg is a variable or an element that holds undef, or is an element of which only what the others
+// hold is known: `$h{fh}` of `my %h = (n => 1)` is empty, and so may any element of an array be.
+func (w *nodeWalk[N]) unset(arg N) bool {
+	slot := w.writtenSlot(arg)
+	u, rule := w.unwrap(slot)
+	if nodeRules[rule] != rSubscript || listSlice(rule) {
+		_, _, ok := w.variable(slot)
+		return ok && w.typeOf(arg) == types.Undef
+	}
+	holder, sigil := w.elementOf(u, 0)
+	k, ok := w.constKey(u.Child(0, u.Children(0)-2))
+	sym, _ := w.st.Lookup(holder)
+	t, known := sym.KeyTypes[k]
+	return sigil != "%" || !ok || !known || t == types.Undef
 }
 
 // checkBuiltinArity is whether the call n of the builtin written has a number of arguments perl compiles it with, as far
@@ -93,8 +139,15 @@ func (w *nodeWalk[N]) mayOverride(name string, pos int) bool {
 // as calls.go's declaredCall does: the candidate the arguments select gives its return, and a call no candidate takes
 // is an arity mismatch. An argument that flattens, as flattens says, hands the call any number of values unless the
 // prototype gives it a slot of its own, so the call has at least its other arguments. With bare it is `&f`, which passes on
-// the caller's @_, or calls nothing in `\&f` and `defined &f`: its count of arguments is not known.
+// the caller's @_, or calls nothing in `\&f` and `defined &f`: its count of arguments is not known. A method called as a
+// sub, `IO::Handle::fdopen($io, 1, "r")`, is given its invocant first.
 func (w *nodeWalk[N]) declaredCall(name, proto string, sigs []types.Signature, n N, args []N, bare bool) types.Type {
+	sigs = slices.Clone(sigs)
+	for i, s := range sigs {
+		if s.Invocant != nil {
+			sigs[i].Params, sigs[i].Invocant = append([]types.Param{*s.Invocant}, s.Params...), nil
+		}
+	}
 	argTypes := make([]types.Type, len(args))
 	fixed, placed := 0, len(args)
 	for i, arg := range args {
@@ -136,12 +189,16 @@ func (w *nodeWalk[N]) declaredCall(name, proto string, sigs []types.Signature, n
 			check(sigs[c:c+1], args[:placed])
 		}
 	}
-	// A declared Undef beside another type is possible, not certain, unless the selection is Undef alone: calls.go's
-	// markPossibleUndef.
-	if sel.Returns&types.Undef != 0 && sel.Returns != types.Undef {
+	w.markPossibleUndef(n, sel.Returns)
+	return sel.Returns
+}
+
+// markPossibleUndef is calls.go's markPossibleUndef for the call n of a declared sub or method, which returns t: an
+// Undef beside another type is possible, not certain.
+func (w *nodeWalk[N]) markPossibleUndef(n N, t types.Type) {
+	if t&types.Undef != 0 && t != types.Undef {
 		w.possibleUndef[n.ID()] = true
 	}
-	return sel.Returns
 }
 
 // protoSlotAt reports whether proto, parens included, gives the i-th argument a slot of its own, before any `@` or `%`
@@ -176,7 +233,6 @@ func protoSlots(proto string) []string {
 }
 
 // checkArg is calls.go's checkArg over cst.Node, which documents each second chance an argument has to fit its slot.
-// A `no warnings` is not read here.
 func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, slurpy bool, code string) {
 	actual := builtinArgActual(name, w.typeOf(arg))
 	listed := slurpy && actual&(types.Array|types.Hash) != 0 && types.IsSubtype(actual, types.List)
@@ -192,7 +248,7 @@ func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, s
 		} else if w.opts.argSatisfies(w.scalarValue(arg, actual), expected) || w.opts.argSatisfies(counted(w.uncounted(name), actual), expected) {
 			return
 		}
-		if w.excusesMismatch(arg, actual, expected) {
+		if w.opts.silenced(w.warningsOff, actual, expected) || w.excusesMismatch(arg, actual, expected) {
 			return
 		}
 	}
@@ -210,14 +266,22 @@ func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, s
 	})
 }
 
-// scalarValue is calls.go's scalarValue: a call or an assignment in a `$` slot yields one scalar.
+// scalarOf is what a call or an operator typed t gives where one scalar is wanted: whatever makes t an array or a hash
+// is a scalar there. perl 5.42.0's Text::Tabs::expand returns `@l if wantarray` and `$l[0]` otherwise.
+func scalarOf(t types.Type) types.Type {
+	if t == types.Any || t&(types.Array|types.Hash) == 0 {
+		return t
+	}
+	return t&^(types.Array|types.Hash|types.Void) | types.Scalar
+}
+
+// scalarValue is calls.go's scalarValue: a call or an assignment in a `$` slot yields one scalar, and so does an
+// operator, as the match in `chr $u =~ /[a-z]/` does.
 func (w *nodeWalk[N]) scalarValue(arg N, actual types.Type) types.Type {
 	_, rule := w.unwrap(arg)
 	switch nodeRules[rule] {
-	case rBuiltin, rCall, rMethod, rAssign:
-		if actual&(types.Array|types.Hash) != 0 {
-			return actual&^(types.Array|types.Hash|types.Void) | types.Scalar
-		}
+	case rBuiltin, rCall, rMethod, rAssign, rBinop, rPattern:
+		return scalarOf(actual)
 	}
 	return actual
 }
@@ -329,13 +393,18 @@ func (w *nodeWalk[N]) returnsList(n N) bool {
 }
 
 // markedPossibleUndef is calls.go's markedPossibleUndef: n is a declared call whose Undef is possible, a variable last
-// given one, or a ternary each of whose arms that may be Undef is marked so.
+// given one, an assignment to such a variable, or a ternary each of whose arms that may be Undef is marked so. A
+// builtin's Undef that only a failed call gives, as succeeded says, is possible too, so it stays so in a variable and
+// through a sub's return.
 func (w *nodeWalk[N]) markedPossibleUndef(n N) bool {
+	if items, ok := w.parenthesized(n); ok && len(items) == 1 {
+		return w.markedPossibleUndef(items[0])
+	}
 	u, rule := w.unwrap(n)
-	if w.possibleUndef[u.ID()] || w.possibleUndef[n.ID()] {
+	if w.possibleUndef[u.ID()] || w.possibleUndef[n.ID()] || w.succeeded(n, types.Any|types.Undef)&types.Undef == 0 {
 		return true
 	}
-	if sigil, v, ok := w.variable(n); ok && sigil == "$" {
+	if sigil, v, ok := w.variable(w.assignedVar(n)); ok && sigil == "$" {
 		sym, ok := w.st.Lookup("$" + v)
 		return ok && sym.PossibleUndef
 	}

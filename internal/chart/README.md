@@ -1397,6 +1397,25 @@ words).
   `evalbytes`, `goto`, `not`, `prototype` and `scalar`. RD accepts the word
   and does nothing with it.
 
+  `:elements(...)` says what the elements of the list a sub gives are:
+  `container`, those of its first argument; `list`, those of its list;
+  `result`, what its block gives for each; `keys`, keys. The package lists it in
+  `Elements`, and an argument that is none of these is an error. CORE.tpm writes
+  it on `values`, `splice`, `reverse`, `sort`, `grep`, `map` and `keys`. RD
+  accepts the word and does nothing with it.
+
+  `:guard(...)` says what a true return of a sub proves of its one argument:
+  `object`, a blessed reference; `ref`, a reference; `bool`, a Boolean. The
+  package lists it in `Guards`, and an argument that is none of these is an
+  error. Scalar::Util.tpm, builtin.tpm, Moose.tpm and Moose::Role.tpm write it.
+  RD accepts the word and does nothing with it.
+
+  `:writes(...)` names the parameters a sub puts something in, a handle or
+  what it read, or empties. The package lists their slots in `Writes`, and a name that is no
+  parameter's is an error. CORE.tpm writes it on `open`, `opendir`, `sysopen`,
+  `socket`, `socketpair`, `accept`, `pipe`, `select`, `read`, `sysread`, `recv`,
+  `ioctl`, `fcntl` and `delete`. RD accepts the word and does nothing with it.
+
   `:strong` marks a builtin that parses as itself whatever sub of its name
   there is, the ones `regen/keywords.pl` writes with a `+`. The package lists
   it in `Strong`, and `make chart-tables` puts it in the token table

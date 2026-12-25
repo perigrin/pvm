@@ -54,6 +54,12 @@ type Package struct {
 	Uncounted map[string]bool
 	// ExtraArgs are the subs marked `:extra_args`: perl compiles a call of one with more arguments than it takes.
 	ExtraArgs map[string]bool
+	// Elements is what the elements of the list a sub gives are, from `:elements(...)`, one of elementKinds.
+	Elements map[string]string
+	// Guards is what a true return of a sub proves of its argument, from `:guard(...)`, one of guardKinds.
+	Guards map[string]string
+	// Writes is the slots a sub writes, from the parameters `:writes(...)` names.
+	Writes map[string][]int
 	// Strong are the subs marked `:strong`: each parses as itself whatever sub of its name there is.
 	Strong map[string]bool
 }
@@ -319,7 +325,16 @@ var subAttrs = map[string]bool{
 	"infix": true, "prefix": true, "postfix": true,
 	"tighter": true, "looser": true, "equiv": true, "assoc": true,
 	"keyword": true, "statement": true, "sublike": true, "hint": true, "extra_args": true, "strong": true,
+	"elements": true, "guard": true, "writes": true,
 }
+
+// guardKinds are what `:guard(...)` may say a true return proves of the sub's one argument: that it is a blessed
+// reference, a reference, or a Boolean.
+var guardKinds = map[string]bool{"object": true, "ref": true, "bool": true}
+
+// elementKinds are what `:elements(...)` may say: the elements of the first argument, those of the list, what the block
+// gives for each, or keys.
+var elementKinds = map[string]bool{"container": true, "list": true, "result": true, "keys": true}
 
 // arity is how many operands each fixity takes.
 var arity = map[string]int{"infix": 2, "prefix": 1, "postfix": 1}
@@ -459,6 +474,44 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 			p.ExtraArgs = map[string]bool{}
 		}
 		p.ExtraArgs[name] = true
+	}
+	if a, ok := attrNamed(attrs, "elements"); ok {
+		if !elementKinds[a.args] {
+			r.errorf("sub %s: :elements(%s) is none of container, list, result and keys", name, a.args)
+			return
+		}
+		if p.Elements == nil {
+			p.Elements = map[string]string{}
+		}
+		p.Elements[name] = a.args
+	}
+	if a, ok := attrNamed(attrs, "guard"); ok {
+		if !guardKinds[a.args] {
+			r.errorf("sub %s: :guard(%s) is none of object, ref and bool", name, a.args)
+			return
+		}
+		if p.Guards == nil {
+			p.Guards = map[string]string{}
+		}
+		p.Guards[name] = a.args
+	}
+	if a, ok := attrNamed(attrs, "writes"); ok {
+		var slots []int
+		for _, param := range strings.Split(a.args, ",") {
+			i := -1
+			if sig != nil {
+				i = slices.IndexFunc(sig.Params, func(q types.Param) bool { return q.Name == strings.TrimSpace(param) })
+			}
+			if i < 0 {
+				r.errorf("sub %s: :writes(%s) names no parameter %q", name, a.args, strings.TrimSpace(param))
+				return
+			}
+			slots = append(slots, i)
+		}
+		if p.Writes == nil {
+			p.Writes = map[string][]int{}
+		}
+		p.Writes[name] = slots
 	}
 	if _, ok := attrNamed(attrs, "strong"); ok {
 		if p.Strong == nil {

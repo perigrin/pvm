@@ -33,11 +33,19 @@ type walkState struct {
 	pkg string
 	// strict is the strict pragma in force where the walk is.
 	strict strictness
+	// warningsOff is the warning categories a `no warnings` has turned off where the walk is.
+	warningsOff warningsOff
+	// elems is what a condition proves here of an element of a named array read by a literal index, `$a[0]`, by that name
+	// in the scope that holds the array. It is replaced, never written in.
+	elems map[scopedName]types.Type
 	// subs is each declaration of a package sub this file makes, with a body or without, by its qualified name.
 	subs map[string][]declared
 	// useVars is the variables `use vars` declares, `$main::x`. Only checkGlobal and namesPackage read them: they are no
 	// lexicals, so the symbol table does not hold them.
 	useVars map[string]bool
+	// match is the pattern whose groups `$1` and on are, "" where it is not known. Readings that leave two agree: it is
+	// not known after them.
+	match string
 }
 
 // add adds d to the declarations of its sub.
@@ -63,7 +71,7 @@ func (w *nodeWalk[N]) declareVar(v string) {
 }
 
 // sameMap is whether a and b are one map.
-func sameMap[V any](a, b map[string]V) bool {
+func sameMap[K comparable, V any](a, b map[K]V) bool {
 	return reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer()
 }
 
@@ -79,6 +87,7 @@ func sameSubs(a, b []declared) bool {
 func (s walkState) same(t walkState) bool {
 	subs := sameMap(s.subs, t.subs) || maps.EqualFunc(s.subs, t.subs, sameSubs)
 	s.subs, t.subs = nil, nil
+	s.match, t.match = "", ""
 	return subs && reflect.DeepEqual(s, t)
 }
 
@@ -87,6 +96,10 @@ func (s walkState) same(t walkState) bool {
 func joinStates(states []walkState, end int) walkState {
 	out := states[0]
 	for _, s := range states[1:] {
+		if s.match != out.match {
+			out.match = ""
+		}
+		out.elems = factsInBoth(out.elems, s.elems)
 		if !sameMap(out.useVars, s.useVars) {
 			out.useVars = maps.Clone(out.useVars)
 			maps.Copy(out.useVars, s.useVars)
@@ -383,7 +396,7 @@ func (w *nodeWalk[N]) declareUnder(n N) {
 		for q := range names {
 			d.name, d.maybe = q, len(names) > 1
 			w.declareSub(d)
-			w.st.put(scopedName{w.st.root, q}, Symbol{Name: q, Type: types.Code, Kind: SymSubroutine, StartByte: uint32(d.pos), EndByte: uint32(d.pos)})
+			w.st.put(scopedName{w.st.root, q}, Symbol{Name: subSymbol(q), Type: types.Code, Kind: SymSubroutine, StartByte: uint32(d.pos), EndByte: uint32(d.pos)})
 		}
 	}
 }
