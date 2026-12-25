@@ -125,6 +125,9 @@ func refCore(k lexer.Kind, tx string) (string, bool) {
 // refGlobDigits is a glob's name of digits: decimal, no leading 0 but a lone one.
 var refGlobDigits = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
 
+// refStarDigits is a glob's name of digits after its `*`: a sigil after a word that may be a sub's call (yyl_star).
+var refStarDigits = regexp.MustCompile(`^(\s|\s#.*\n)*(0|[1-9][0-9]*)([^0-9A-Za-z_.]|\.\.|\z)`)
+
 func refPrefix(k lexer.Kind, tx string, src []byte, end int) byte {
 	if k == lexer.Word {
 		if refPackageName.MatchString(tx) {
@@ -360,7 +363,9 @@ func refIDs(tb testing.TB, src []byte, tt *grammar.TokenTable, classes []grammar
 		prev := pred
 		pred = refClassOf(v, prev)
 		if t.Kind == lexer.Operator && tx == "*" {
-			pred.Glob = !completes(prev)
+			call := prev.Kind == lexer.Word && !prev.Name && !prev.Forced && prev.Text != grammar.PlainIsa &&
+				!strings.HasPrefix(prev.Text, "CORE::") && !slices.Contains(lexer.Keywords(), prev.Text)
+			pred.Glob = !completes(prev) || call && refStarDigits.Match(src[t.End:])
 		}
 		pred.Repeat = t.Kind == lexer.Word && v.Text == "x" && completes(prev)
 		toks = append(toks, tok{v, pred, t.Start, t.End})

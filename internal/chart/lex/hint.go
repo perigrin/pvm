@@ -1,16 +1,21 @@
-// ABOUTME: A feature call a module's import or a BEGIN block makes, as Map applies it to the features in force.
+// ABOUTME: A feature call a module's import or a BEGIN block makes, or packages it makes, as Map applies them.
 // ABOUTME: It reads names as featuresAfter reads a use or no feature statement's, from the same tables.
 
 package lex
 
 import "strings"
 
-// Hint is feature->import(Features...) (On) or feature->unimport(Features...) in force from byte Pos.
+// Hint is feature->import(Features...) (On) or feature->unimport(Features...) in force from byte Pos, or, with none of
+// either (On), Stashes: the packages perl has from there on, which a typed my may name.
 type Hint struct {
 	On       bool
 	Features []string
 	Pos      int
+	Stashes  []string
 }
+
+// AnyStash among a Hint's Stashes says something not read may have made any package.
+const AnyStash = "*"
 
 // Call is f after feature->import(names...) (on) or feature->unimport(names...), as a use or no feature statement
 // naming them sets them (featuresAfter): each named feature, or each of a bundle's (:all, :5.36), turned on or

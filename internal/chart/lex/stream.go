@@ -30,6 +30,8 @@ type Stream struct {
 	Bodies []Body
 	// Features is each change in the features in force, in token order (Map's use statements and block ends).
 	Features []FeatureChange
+	// Stashes are the packages the file's tokens make, and those the hints it is mapped under say.
+	Stashes map[string]bool
 }
 
 // FeatureChange is the features in force from token At on.

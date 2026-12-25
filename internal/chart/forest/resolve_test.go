@@ -146,6 +146,17 @@ func TestResolveScopeDecidedWords(t *testing.T) {
 		{"use builtin qw(indexed); my @a; for my ($i, $v) (indexed @a) {}", true}, // perl.git t/perf/opcount.t
 		// a glob after a call: its name is no word of scope's, and the { after its * a block or a subscript
 		{"sub is {} is *_{ARRAY}, undef;", true},
+		// digits name a glob, or a hash past spaces, wherever a term is expected (*2, %2), and are a factor elsewhere
+		{"new Foo * 2;", true},
+		{"sub foo {} foo * 2;", true},
+		{"print STDOUT * 2;", true},
+		{"sub foo {} foo % 2;", true},
+		{"my $x = foo * 2 / 3;", true},
+		{"sub foo () {1} my $x = foo * 2 % 3;", true},
+		{"sub foo {} foo * 02;", false},
+		{"sub foo {} foo *2 x 1;", true},
+		{"sub foo {} foo *| x 1;", true},
+		{"sub foo () {1} foo *| x 1;", false},
 		// & after a term is the bitwise and (yyl_ampersand, PL_expect XOPERATOR), and a sub's sigil where a term is
 		// expected; T1/fcntl_accmode.t's form is the first
 		{"use Fcntl qw(O_RDONLY O_ACCMODE); my $x = O_RDONLY & O_ACCMODE;", true},
@@ -198,12 +209,6 @@ func TestResolveKnownLimits(t *testing.T) {
 		{"sub foo ($) {} foo ? 1 : 2;", true},
 		{"sub foo {} foo/a/b/e;", true},
 		{"my sub s { 1 } s/a/b/e;", true},
-		// toke.c reads * before a Number as a glob wherever it expects a term (*2), where the token table reads a *
-		// after a word as a multiplication, so the 2 after it has no glob name's reading (only *{ has one), and
-		// resolve, which makes the word a call or a filehandle, leaves the * no reading; perl accepts all three.
-		{"new Foo * 2;", false},
-		{"sub foo {} foo * 2;", false},
-		{"print STDOUT * 2;", false},
 		// shortcut (lookup): RD's scope reports only a file-scope use builtin, so under it a name one imports inside a
 		// block is undeclared there too (resolve applies one from its position where the scope gives it,
 		// TestResolveImportsArePositional); perl accepts it.

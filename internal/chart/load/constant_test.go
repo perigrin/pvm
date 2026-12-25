@@ -37,6 +37,8 @@ func TestComputedConstantNameIsAGap(t *testing.T) {
 		"sub ff {'A'} use constant ff, 1;":                     {nil, true}, // A
 		"sub ff {'A'} use constant (ff) => 1;":                 {nil, true}, // A
 		"sub ff {'A'} use constant ff => 1;":                   {[]string{"ff"}, false},
+		"use constant \"A@l\" => 1;":                           {nil, true}, // A
+		"sub gg {(B => 2)} use constant { gg, B => 'C' };":     {nil, true}, // B
 		"use constant { \"\\x46\" => 1, B => 'C' };":           {[]string{"B"}, true},
 		"use constant @l;":                                     {nil, true},
 		"use constant (@l, 1);":                                {nil, true},
@@ -95,9 +97,23 @@ func TestComputedConstantNameIsAGap(t *testing.T) {
 	}
 
 	// a loaded module's reaches the use that loads it, as the other gaps in what it defines do
-	dir := modules(t, map[string]string{"C.pm": "package C;\nmy $n; BEGIN { $n = 'FOO' }\nuse constant $n => 1;\n1;\n"})
+	const export = "use Exporter 'import';\n"
+	dir := modules(t, map[string]string{
+		"C.pm": "package C;\n" + export + "our @EXPORT = qw(FOO);\nmy $n; BEGIN { $n = 'FOO' }\nuse constant $n => 1;\n1;\n",
+		"E.pm": "package E;\n" + export + "our @EXPORT = qw(f);\nsub f ($) {1}\n1;\n",
+		"K.pm": "package K;\n" + export + "our @EXPORT = qw(f);\nuse constant;\nBEGIN { require E; E->import; constant->import('K::f', 1) }\n1;\n",
+	})
 	res := LoadINC([]byte("use C;"), INC{Include: []string{dir}})
 	if !slices.ContainsFunc(res.Unread, func(u Unread) bool { return u.Module == "C" && u.Name == "" }) {
 		t.Errorf("use C, C.pm computing a constant's name: unread %+v, want a gap at C", res.Unread)
 	}
+	// and the name it exports, which that constant may define, has an unknown prototype
+	if !slices.ContainsFunc(res.Unread, func(u Unread) bool {
+		return u.Name == "FOO" && u.Reason == "C exports FOO, which nothing read of it defines"
+	}) || slices.ContainsFunc(decls(res, "FOO"), func(d Decl) bool { return d.PrototypeKnown }) {
+		t.Errorf("use C, C.pm exporting FOO: FOO %+v, unread %+v; want its prototype not known", decls(res, "FOO"), res.Unread)
+	}
+
+	// a qualified constant replaces the sub of its name an import before it gave the package, as on perl 5.42.0
+	wantProto(t, LoadINC([]byte("use K;"), INC{Include: []string{dir}}), "f", "()")
 }
