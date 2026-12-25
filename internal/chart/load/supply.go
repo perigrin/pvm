@@ -21,12 +21,15 @@ var gatedBy = map[string]string{"say": "say", "state": "state", "try": "try", "c
 	"method": "class", "ADJUST": "class", "__CLASS__": "class", "isa": "isa",
 	"fc": "fc", "evalbytes": "evalbytes", "__SUB__": "current_sub"}
 
+// maxParses is how many more parses a refused file gets at most, so that an editor can ask at every change. One parse
+// gives all the words it is refused for, so a file needs few whatever it holds (TestSupplyTakesWordsTogether).
+const maxParses = 10
+
 // supply parses src, which the chart refuses at ref, again with what an import not read may have brought (perigrin:
 // "accepted with a note unless we know exactly why perl would reject something"): each word resolve wants that no
 // feature gates is a sub of unknown prototype from the last such import before it, and again for what that second
 // reading wants. A wanted word may be refused only for another inside it, so a feature is turned on once no such word is
-// left, from the last such import whose block is still open at the word. Each round takes a word in a package or a
-// feature from an import that no round took, so there are no more rounds than those. Where the file is accepted each is a gap at its first such word; else ref stands, and r is as it was.
+// left, from the last such import whose block is still open at the word. Where the file is accepted each is a gap at its first such word; else ref stands, and r is as it was.
 // shortcut: only a refusal by scope names its words, so one that an undeclared word's lexing led to (`foo /a b/;`)
 // stands; upgrade if such files turn up.
 func (r *Result) supply(tab *grammar.Tables, src []byte, ref forest.Refusal) (*forest.Forest, forest.Refusal) {
@@ -36,15 +39,10 @@ func (r *Result) supply(tab *grammar.Tables, src []byte, ref forest.Refusal) (*f
 		pos[i] = u.Pos
 	}
 	ends := forest.ScopeEnds(src, pos)
-	for next := ref; ; {
+	for next, parses := ref, 0; ; parses++ {
 		n := len(taken)
-		if len(next.Wants) == 0 { // refused before resolve, as `$x isa Foo` is, or inside or after a class
-			if w := wordAt(src, next.Byte); gatedBy[w] != "" {
-				next.Wants = append(next.Wants, forest.Want{Byte: next.Byte, Name: w})
-			}
-			if at := classBefore(src, next.Byte); at >= 0 {
-				next.Wants = append(next.Wants, forest.Want{Byte: at, Name: "class"})
-			}
+		if len(next.Wants) == 0 {
+			next.Wants = gatedAt(src, next.Byte)
 		}
 		for _, gated := range []bool{false, true} {
 			if len(taken) > n {
@@ -81,7 +79,7 @@ func (r *Result) supply(tab *grammar.Tables, src []byte, ref forest.Refusal) (*f
 				unread = append(unread, gap)
 			}
 		}
-		if len(taken) == n {
+		if len(taken) == n || parses == maxParses {
 			r.Hints, r.words = hints, words
 			return nil, ref
 		}
@@ -107,15 +105,28 @@ func (r *Result) unreadBefore(w forest.Want, feature bool, ends []int) (Unread, 
 	return best, found
 }
 
-// classBefore is the byte of the last `class NAME` statement at or before byte at, -1 for none.
-func classBefore(src []byte, at int) int {
-	f, last := scan(src), -1
+// gatedAt are the words of src that may want their feature where the grammar refuses it at byte at, before resolve names
+// any: the word there, as in `$x isa Foo`, and `class NAME` where such a statement is there or before. Each is taken at
+// every place it is written so, since the grammar gives only the first.
+func gatedAt(src []byte, at int) (wants []forest.Want) {
+	f, here, class := scan(src), wordAt(src, at), false
 	for k, t := range f.toks {
-		if t.start <= at && t.kind == lexer.Word && t.text == "class" && f.statementStart(k) && k+1 < len(f.toks) && f.toks[k+1].kind == lexer.Word {
-			last = t.start
+		if t.kind != lexer.Word || k+1 == len(f.toks) {
+			continue
+		}
+		switch next := f.toks[k+1]; {
+		case t.text == "class" && f.statementStart(k) && next.kind == lexer.Word:
+			class = class || t.start <= at
+			if class {
+				wants = append(wants, forest.Want{Byte: t.start, Name: t.text})
+			}
+		case t.start == at || k > 0 && t.start > at && t.text == here && f.toks[k-1].text != "->" && next.text != "(" && next.text != "=>":
+			if gatedBy[t.text] != "" {
+				wants = append(wants, forest.Want{Byte: t.start, Name: t.text})
+			}
 		}
 	}
-	return last
+	return wants
 }
 
 // wordAt is the word src holds at byte at, "" for none.

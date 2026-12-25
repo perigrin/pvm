@@ -1081,18 +1081,19 @@ that no feature gates is read as a sub of unknown prototype, from the last
 import before it that may bring it. A feature is turned on only when no such
 word is left, because a `try` or a `say` may be refused for a word inside or
 beside it. It comes from the last such import whose block is still open at the
-word, as a hint ends with its block; a sub stays after it. A `class` statement
-at or before a refusal by the grammar counts as a word that wants its feature.
-Each parse takes a word in a package, or a feature from an import, that no
-earlier one took, and the first that has none to take is the last, so there are
-at most as many parses as the file has such pairs. Signatures are never turned
-on: without them a sub's parentheses read as a prototype. If the file is then
-accepted, each is a gap at the word, naming the import; no sub is declared
-(`Result.Decls`). If not, the first refusal stands and nothing is recorded. A
-file the chart accepts is never parsed again, so its reading does not change. A
-word whose lexing led to the refusal before `resolve` (`foo /a b/;`) is not
-helped, nor is one that needs its prototype known (`array { ... }`), nor a sub
-named as a feature's keyword (Spiffy's `field`).
+word, as a hint ends with its block; a sub stays after it. Where the grammar
+refuses the file before `resolve` can name a word, the word there (`$x isa
+Foo`), or a `class` statement there or before, wants its feature, at every place
+it is written so. A refused parse so gives all its words at once: 200 undeclared
+words take one more parse, not 200. A file gets ten more at most (`maxParses`),
+after which the first refusal stands. Signatures are never turned on: without
+them a sub's parentheses read as a prototype. If the file is then accepted, each
+is a gap at the word, naming the import; no sub is declared (`Result.Decls`). If
+not, the first refusal stands and nothing is recorded. A file the chart accepts
+is never parsed again, so its reading does not change. A word whose lexing led
+to the refusal before `resolve` (`foo /a b/;`) is not helped, nor is one that
+needs its prototype known (`array { ... }`), nor a sub named as a feature's
+keyword (Spiffy's `field`).
 
 **Compile-time code.** perl runs code while it compiles a file, and parses the
 rest of the file against the state that code leaves: stashes, `%INC`, `@INC`,

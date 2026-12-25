@@ -5,6 +5,7 @@ package load
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -137,6 +138,23 @@ func TestFeatureFromUnreadImport(t *testing.T) {
 	for _, src := range []string{"say(1);", "sub f ($$) { 1 }", "sub f ($x, $y = 1) { $x }", "state $n = 0;"} {
 		if _, tree, gaps := attempt(t, "use Missing;\n", src); !tree || len(gaps) != 0 {
 			t.Errorf("%s: tree %v, gaps %+v; want the reading with the feature off", src, tree, gaps)
+		}
+	}
+}
+
+// TestSupplyTakesWordsTogether: more words or features than maxParses, each of which refuses the file alone, are
+// supplied, as one parse gives them all; the grammar refuses `isa` and a class's fields one at a time.
+func TestSupplyTakesWordsTogether(t *testing.T) {
+	for _, form := range []string{
+		"w%d 'x';", "sub s%d { w 'x' }", "{ use F%d; say 'x' }", "{ use F%d; $z = $x isa Foo }",
+		"package Q%d { use F; class C; field $x; method m { $x } }",
+	} {
+		var src strings.Builder
+		for i := range 3 * maxParses {
+			src.WriteString(strings.ReplaceAll(form, "%d", strconv.Itoa(i)) + "\n")
+		}
+		if _, tree, _ := attempt(t, "use Missing;\n", src.String()); !tree {
+			t.Errorf("%d times %s: no tree", 3*maxParses, form)
 		}
 	}
 }
