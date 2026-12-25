@@ -743,9 +743,10 @@ indirob: PRIVATEREF # perly.y:1895
 // parenOpen and blockOpen are the next tokens that tell toke.c's FUNC1 from UNIOP and KW_CONTINUE from FUNC0;
 // fatComma turns a word before it into a bareword (yyl_keylookup checks for => before any keyword).
 var (
-	fatComma  = Neighbour{Kind: lexer.Operator, Text: "=>"}
-	parenOpen = Neighbour{Kind: lexer.Operator, Text: "("}
-	blockOpen = Neighbour{Kind: lexer.Operator, Text: "{", OpensBlock: true, Brace: BraceBlock}
+	fatComma   = Neighbour{Kind: lexer.Operator, Text: "=>"}
+	parenOpen  = Neighbour{Kind: lexer.Operator, Text: "("}
+	blockOpen  = Neighbour{Kind: lexer.Operator, Text: "{", OpensBlock: true, Brace: BraceBlock}
+	blockClose = Neighbour{Kind: lexer.CloseBracket, Text: "}", OpensBlock: true}
 	// hashOpen is a { the lexer took for an anonymous hash's.
 	hashOpen = Neighbour{Kind: lexer.Operator, Text: "{", Brace: BraceHash}
 
@@ -809,7 +810,7 @@ var (
 	// attribute list's: `my $y : for our ($x);` is legal).
 	// shortcut: a do, eval or anonymous-sub block's `}` reads as a statement start because the lexer does not mark
 	// what a `}` closes (01a1a422-9176-7153-8625-6535b483a4b4); upgrade when it does.
-	stateStarts = []Neighbour{Boundary, {Kind: lexer.Semicolon}, blockOpen, {Kind: lexer.CloseBracket, Text: "}", OpensBlock: true},
+	stateStarts = []Neighbour{Boundary, {Kind: lexer.Semicolon}, blockOpen, blockClose,
 		{Kind: lexer.Operator, Text: ":", Label: true}, {Kind: lexer.FormatBody}}
 
 	// subscriptBrace and notHashBrace mirror ClassOf's brace decision, and the three change together: after a
@@ -1236,9 +1237,7 @@ var perlyClasses = []ClassDecl{
 	// A word no neighbour decides may be a declared sub, which resolve decides, so it is each reading
 	// yyl_subproto gives one (toke.c:6590-6636) beside BAREWORD and NOAMP: FUNC0SUB for an empty prototype, which
 	// completes a term (TERM), UNIOPSUB for a one-argument one, and LSTOPSUB for one opening with & before a {.
-	// shortcut: a declared sub named x carries these only after a statement-start token (addStatementX; stateStarts, which
-	// includes every block's }), so `$y = x { 1 };` is refused where perl accepts it; upgrade by giving x them wherever no
-	// operator is expected, if a corpus file calls one so.
+	// x carries them where no operator is expected (addWordX).
 	// shortcut: a word two after use or no carries none of them, as the version classes own it; upgrade with the version family. After package or class the version slot is a BAREWORD alone, and no rule takes these terminals there.
 	{"FUNC0SUB", TokenClass{Kind: ptr(lexer.Word), NotText: lexer.Keywords(), Prefix: ptr(byte(0)), NotPrev1: forcedWord, NotPrev2: afterUse, NotNext: nextUndecided, Completes: true}},
 
@@ -1511,7 +1510,7 @@ func finishClasses(classes []ClassDecl) []ClassDecl {
 	for _, l := range plugopLevels {
 		classes = append(classes, ClassDecl{l.terminal, TokenClass{Kind: ptr(lexer.Operator), NotText: core}})
 	}
-	classes = addStatementX(classes) // after x's MULOP: these complete a term the word x's BAREWORD already completes
+	classes = addWordX(classes) // after x's MULOP: these complete a term the word x's BAREWORD already completes
 	limitBlockBrace(classes)
 	classes = expectAfterScalar(classes)
 	classes = cutBeforeFatComma(classes)
@@ -1601,30 +1600,35 @@ func addStatementWords(classes []ClassDecl) []ClassDecl {
 	return classes
 }
 
-// addStatementX gives x, where a statement starts, every class of a word that no class names and no neighbour before it
-// decides: no operator is expected there, so KEY_x falls through to a word (toke.c:9209-9219) that scope may make a
-// declared sub, as any word. x has BAREWORD and PRIVATEREF classes of its own. stateStarts holds every block's }, so
-// the readings also follow the } of a do, eval or anonymous sub, where perl expects an operator (the 01a1a422
-// shortcut); no verdict changes, as the grammar never sets two terms side by side (TestXAfterBlockBraceKnownLimit).
-func addStatementX(classes []ClassDecl) []ClassDecl {
+// addWordX gives x every class of a word that no class names and no neighbour before it decides, wherever the token
+// before it does not complete a term: no operator is expected there, so KEY_x falls through to a word
+// (toke.c:9209-9219) that scope may make a declared sub, as any word. x has BAREWORD and PRIVATEREF classes of its own.
+// After a word no class names, which scope may make a sub that takes arguments, and after another x, it carries these
+// beside MULOP, and resolve or the grammar decides. So it does after a block's }, which may start a statement.
+// shortcut: a } that closes a do, eval or anonymous sub's block completes a term, where perl reads x as the operator
+// alone (01a1a422); no verdict changes, as the grammar never sets two terms side by side (TestXAfterBlockBraceKnownLimit);
+// upgrade when the lexer marks what a } closes.
+func addWordX(classes []ClassDecl) []ClassDecl {
+	ends := []Neighbour{}
+	for _, d := range classes {
+		n, ok := d.Key.CompletedBy()
+		if ok && n != blockClose && (n.Kind != lexer.Word || n.Text != OtherWord && n.Text != "x") && !slices.Contains(ends, n) {
+			ends = append(ends, n)
+		}
+	}
 	keywords := lexer.Keywords()
 	for _, d := range classes {
 		if !slices.Equal(d.Key.NotText, keywords) || d.Key.Prev1 != nil || d.Key.Prev2 != nil ||
 			d.Terminal == "BAREWORD" || d.Terminal == "PRIVATEREF" {
 			continue
 		}
-		for _, s := range stateStarts {
-			c := d.Key
-			c.Text, c.NotText, c.Prev1 = ptr("x"), nil, &s
-			classes = append(classes, ClassDecl{d.Terminal, c})
-		}
+		c := d.Key
+		c.Text, c.NotText, c.NotPrev1 = ptr("x"), nil, slices.Concat(c.NotPrev1, ends)
+		classes = append(classes, ClassDecl{d.Terminal, c})
 	}
 	// The { after it is a block whatever the lexer decided, as after any word no class names (METHCALL0's XBLOCKTERM).
-	for _, s := range stateStarts {
-		classes = append(classes, ClassDecl{"PERLY_BRACE_OPEN", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("{"),
-			OpensBlock: ptr(false), Prev2: &s, Prev1: &Neighbour{Kind: lexer.Word, Text: "x"}}})
-	}
-	return classes
+	return append(classes, ClassDecl{"PERLY_BRACE_OPEN", TokenClass{Kind: ptr(lexer.Operator), Text: ptr("{"),
+		OpensBlock: ptr(false), NotPrev2: ends, Prev1: &Neighbour{Kind: lexer.Word, Text: "x"}}})
 }
 
 // cutBeforeFatComma takes every class keyed on a word's text that finishClasses has made so far away before =>, x's above
