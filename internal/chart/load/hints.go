@@ -555,8 +555,7 @@ func tagImport(st *statements, module string, sure map[int64]bool, facts *Facts)
 		case own:
 			tg := newTagger(st, module, sure)
 			tg.taken["@_"] = argv{}
-			i := st.lastSub(name)
-			tg.body(i, context{}, strconv.Itoa(st.sr.r.line(int(st.sr.r.f.Nodes[st.subs[i].node].From))))
+			tg.block(st.sr.stmts(st.subs[st.lastSub(name)].node), context{})
 			*m.t = tg.t
 		default:
 			for _, d := range slices.Concat(st.sc.decls, st.sc.defined) {
@@ -593,16 +592,6 @@ func (st *statements) lastSub(name string) int {
 	return declared
 }
 
-// body reads the i'th sub's body in ctx, after the default values of its signature, which may do anything.
-func (tg *tagger) body(i int, ctx context, line string) {
-	r, node := tg.st.sr.r, tg.st.subs[i].node
-	from := int(r.f.Nodes[node].From) + 2
-	if open := subBody(r, from); open > 0 {
-		tg.scan(from, open, ctx, line)
-	}
-	tg.block(tg.st.sr.stmts(node), ctx)
-}
-
 // dynamic stands, among the names hintSubs gives, for a call whose sub no name gives.
 const dynamic = "\x00"
 
@@ -636,12 +625,8 @@ func (st *statements) hintSubs() (subs map[string]bool, globs map[string][]glob)
 			if open := subBody(r, k+2); open > 0 {
 				bodies = append(bodies, body{name: base(r.text(k + 1)), from: open, to: closer(r, open)})
 			}
-		case globbed(r, k) != "":
-			name, end := globbed(r, k), k+3
-			if r.text(k+1) == "{" {
-				end = k + 5
-			}
-			start := end
+		case r.text(k) == "*" && r.tokIs(k+1, lexer.Word) && r.text(k+2) == "=":
+			name, start, end := strings.ReplaceAll(r.text(k+1), "'", "::"), k+3, k+3
 			for ; end < len(r.s.Tokens) && r.text(end) != ";"; end++ {
 				if t := r.text(end); r.tok(end).Kind == lexer.Operator && (t == "(" || t == "[" || t == "{") {
 					end = closer(r, end)
@@ -677,32 +662,6 @@ func (st *statements) hintSubs() (subs map[string]bool, globs map[string][]glob)
 	return st.hinting, st.globs
 }
 
-// globbed is the name a glob assignment `*name =` or `*{'name'} =` at token k assigns, "" for any other token.
-func globbed(r *forestReader, k int) string {
-	if r.text(k) != "*" {
-		return ""
-	}
-	if r.tokIs(k+1, lexer.Word) && r.text(k+2) == "=" {
-		return strings.ReplaceAll(r.text(k+1), "'", "::")
-	}
-	if r.text(k+1) == "{" && r.tokIs(k+2, lexer.Quote) && r.text(k+3) == "}" && r.text(k+4) == "=" {
-		if it := items(r.toks(k+2, k+3))[0]; it.kind == str && plain(it) {
-			return it.str
-		}
-	}
-	return ""
-}
-
-// quoted is the text that quote k holds, a heredoc's body for its opener.
-func (r *forestReader) quoted(k int) string {
-	if r.tokIs(k, lexer.HeredocOpen) {
-		for _, b := range r.s.Body(k) {
-			return r.raw(b)
-		}
-	}
-	return r.text(k)
-}
-
 // tokIs is whether there is a token k, of kind.
 func (r *forestReader) tokIs(k int, kind lexer.Kind) bool {
 	return k >= 0 && k < len(r.s.Tokens) && r.tok(k).Kind == kind
@@ -734,11 +693,11 @@ func called(r *forestReader, k int, hinting map[string]bool) string {
 		return ""
 	}
 	switch r.tok(k).Kind {
-	case lexer.Word, lexer.Quote, lexer.HeredocOpen, lexer.Operator, lexer.FuncSigil:
+	case lexer.Word, lexer.Quote, lexer.Operator, lexer.FuncSigil:
 	default:
 		return ""
 	}
-	t := r.quoted(k)
+	t := r.text(k)
 	if r.tok(k).Kind == lexer.Operator && t != "->" {
 		return ""
 	}
@@ -748,7 +707,7 @@ func called(r *forestReader, k int, hinting map[string]bool) string {
 		if name := base(t); hinting[name] && name != "import" && name != "unimport" && next != "=>" && before != "sub" && before != "*" {
 			return name // an import's call is hintAt's
 		}
-	case r.tokIs(k, lexer.Quote) || r.tokIs(k, lexer.HeredocOpen):
+	case r.tokIs(k, lexer.Quote):
 		if name := byCan(r, k); hinting[name] {
 			return name
 		}
@@ -825,7 +784,7 @@ func (tg *tagger) sub(name string, ctx context, line string) {
 	taken, class, argVar, exited, dies, looping := tg.taken, tg.class, tg.argVar, tg.exited, tg.dies, tg.looping
 	tg.taken, tg.class, tg.argVar, tg.looping = map[string]argv{}, "", "", false
 	tg.calling = append(tg.calling, name)
-	tg.body(tg.st.lastSub(name), ctx, line)
+	tg.block(tg.st.sr.stmts(tg.st.subs[tg.st.lastSub(name)].node), ctx)
 	tg.calling = tg.calling[:len(tg.calling)-1]
 	if !tg.left {
 		tg.exited, tg.dies = exited, dies
@@ -1288,7 +1247,7 @@ func computedEval(r *forestReader, k int) bool {
 func (tg *tagger) arguments(from, to int, ctx context, line string) bool {
 	r := tg.st.sr.r
 	switch r.text(from) {
-	case "shift", "CORE::shift":
+	case "shift":
 		a, end := shiftOperand(r, from, to)
 		v, ok := tg.taken[a]
 		if ok && end == to {
@@ -1372,16 +1331,13 @@ func (tg *tagger) arguments(from, to int, ctx context, line string) bool {
 		}
 		return true
 	case "unshift":
-		k, end := from+1, to
-		if r.text(k) == "(" && closer(r, k) == to-1 {
-			k, end = k+1, to-1
-		}
-		v, ok := tg.taken[r.text(k)]
-		words := tg.words(k+2, end)
-		if !ok || r.text(k+1) != "," || words == nil {
+		array := r.text(from + 1)
+		v, ok := tg.taken[array]
+		words := tg.words(from+3, to)
+		if !ok || r.text(from+2) != "," || words == nil {
 			return false
 		}
-		tg.taken[r.text(k)] = argv{front: slices.Concat(words, v.front), skip: v.skip}
+		tg.taken[array] = argv{front: slices.Concat(words, v.front), skip: v.skip}
 		return true
 	}
 	return false
@@ -1390,7 +1346,7 @@ func (tg *tagger) arguments(from, to int, ctx context, line string) bool {
 // shiftOperand is the array a `shift` at token k takes from, `shift`, `shift()`, `shift @a` or `shift(@a)`, and the
 // token after it, no further than to; "" for any other token.
 func shiftOperand(r *forestReader, k, to int) (string, int) {
-	if k >= to || strings.TrimPrefix(r.text(k), "CORE::") != "shift" || !r.tokIs(k, lexer.Word) || r.text(k+1) == "=>" {
+	if k >= to || r.text(k) != "shift" || !r.tokIs(k, lexer.Word) || r.text(k+1) == "=>" {
 		return "", k
 	}
 	open := r.text(k+1) == "("
@@ -1478,8 +1434,7 @@ func (tg *tagger) exports(from, to int, ctx context, line string) bool {
 		d := &Decl{Name: strings.TrimPrefix(name, "&"), Lexical: true}
 		if ts := its[i+1].toks; len(ts) == 3 && ts[0].text == `\` && ts[1].text == "&" && ts[2].kind == lexer.Word {
 			sub := qualified(tg.module, ts[2].text)
-			_, globs := tg.st.hintSubs()
-			if k := tg.st.lastSub(sub); k >= 0 && len(globs[sub]) == 0 {
+			if k := tg.st.lastSub(sub); k >= 0 {
 				d.Prototype, d.PrototypeKnown = tg.st.subs[k].proto, true
 			}
 		}
@@ -1487,9 +1442,6 @@ func (tg *tagger) exports(from, to int, ctx context, line string) bool {
 	}
 	if len(its)%2 != 0 {
 		return false
-	}
-	if slices.ContainsFunc(decls, func(d *Decl) bool { return !d.PrototypeKnown }) {
-		tg.scan(from, to, ctx, line) // a value that is computed runs
 	}
 	for _, d := range decls {
 		tg.record(ctx, line, false, call{class: "builtin", method: "export_lexically", export: d})
@@ -1503,10 +1455,10 @@ func (tg *tagger) exports(from, to int, ctx context, line string) bool {
 // any of them: on 5.42.0, `eval "feature->import('say')"` in an import turns say on in its caller, and `eval "use
 // feature 'say'"` does not.
 func hintAt(r *forestReader, k int) bool {
-	t := r.quoted(k)
+	t := r.text(k)
 	switch r.tok(k).Kind {
 	case lexer.Word, lexer.Variable:
-	case lexer.Quote, lexer.HeredocOpen:
+	case lexer.Quote:
 		if !strings.Contains(t, "import") && !holdsHints(t) {
 			return false
 		}
@@ -1524,7 +1476,7 @@ func hintAt(r *forestReader, k int) bool {
 		return importMethods[next] != "" || next == "import_into" || imports(next) || pragmas[before] && strings.HasPrefix(next, "$")
 	case r.tokIs(k, lexer.Variable):
 		return holdsHints(t) && !readsHints(r, k)
-	case r.tokIs(k, lexer.Quote) || r.tokIs(k, lexer.HeredocOpen):
+	case r.tokIs(k, lexer.Quote):
 		return importMethods[byCan(r, k)] != "" && r.text(k-4) != "Exporter" ||
 			before == "eval" || r.text(k-2) == "eval" || runsCode(t)
 	case !r.tokIs(k, lexer.Word) || before == "->" || next == "=>":
@@ -1677,18 +1629,12 @@ func (tg *tagger) settled(from, to int) int {
 	return from
 }
 
-// isSub is whether a sub of name is declared before token k, by the file, a lexical one included, or what it loads, or
-// a glob assignment in the file may define it: `name->method` then calls it.
+// isSub is whether a sub of name is declared before token k, by the file or what it loads, or a glob assignment in the
+// file may define it: `name->method` then calls it.
 func (tg *tagger) isSub(name string, k int) bool {
-	r := tg.st.sr.r
-	at := r.tok(k).Start
+	at := tg.st.sr.r.tok(k).Start
 	if _, globs := tg.st.hintSubs(); len(globs[qualified(tg.module, name)]) > 0 {
 		return true
-	}
-	for j := range k {
-		if r.text(j) == "sub" && r.text(j+1) == name && (r.text(j-1) == "my" || r.text(j-1) == "state") {
-			return true
-		}
 	}
 	name = qualified(tg.module, name)
 	named := func(d Decl) bool { return d.Pos <= at && qualified(d.Package, d.Name) == name }

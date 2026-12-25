@@ -766,7 +766,7 @@ on a hint call makes the call a gap:
   element, a false one too. `next;` in a branch ends that element's pass;
 - `builtin::export_lexically(NAME => \&sub, ...);`: each sub is declared as a
   lexical export, with the prototype the file gives it. It is a name gap where
-  the value is anything else, or a glob assignment may replace the sub;
+  the value is anything else;
 - `goto &X::import;`.
 
 An exit not every use takes (`return`, `die`, `croak`, `exit`, `next` and the
@@ -806,8 +806,8 @@ assigned is looked at as a sub's body is.
 So is an `import` that another module exports to `M` or defines as `sub
 M::import`, when it may make a hint call.
 
-A sub returning a class name hides a class: where a sub, a lexical one or a glob
-of the name comes before `Base->import`, that is a gap, and where something
+A sub returning a class name hides a class: where a sub or a glob of the name
+comes before `Base->import`, that is a gap, and where something
 unread comes before it, the class is read and a gap says so. A hint pragma's
 own name is not doubted so for what is unread, since a gap there would be one
 at every module that loads something the loader does not read.
@@ -823,10 +823,12 @@ the first would be one at nearly every use of `Mojo::Base`. Nor is a call into
 another file at a module's top level, which has the record that the module may
 define a sub, nor `$^H` written under another name (`*^H`, `${"\cH"}`), nor an
 array of the arguments emptied as `@{_}` or `@{a}`, nor a `next` or `last` that a
-helper sub or a string `eval` runs out of the import's loop. A lexical export is
-given the prototype of the package's sub where a `my sub` of the name hides it,
-and of the sub in `M` where a `sub M::import` written in another package means
-its own.
+helper sub or a string `eval` runs out of the import's loop. A hint call in the
+body of a heredoc or in a signature's default value is not marked, nor a class
+that a `my sub` or `state sub` of its name hides. A lexical export is given the
+prototype of the package's sub where a `my sub` of the name hides it or a glob
+assignment replaces it, and of the sub in `M` where a `sub M::import` written in
+another package means its own.
 Taking a reference by a computed name (`\&$name`, `\&{...}`) calls nothing; a
 later call of a reference is a gap where the file has a sub that may make a
 hint call, a reference to an `import` or a string holding `::import`, and is
