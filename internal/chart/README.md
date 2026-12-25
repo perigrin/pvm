@@ -657,7 +657,7 @@ force there.
 - `builtins.go`: `use builtin`, its version bundles and `use VERSION` from
   5.39 importing `builtin::` functions lexically.
 - `load.go`: `Load`, `LoadINC` and `ModuleFacts`. Modules load in `use`
-  order, each at most once per call, with no cache. What is not read is
+  order, each at most once per call. What is not read is
   recorded unread with its reason, never guessed; refused modules and skipped
   `BEGIN` blocks are recorded too. Where the chart refuses the path decided
   so far (the top-level file's parse un-narrowed), the statements that end
@@ -669,6 +669,29 @@ force there.
   way, once a token stands after it: perl reads what follows an attribute
   before it acts on it.
   A module whose decided path the chart refuses is not read.
+- `modulecache.go`: `ModuleCache`, which keeps what loads read of modules for
+  the loads after them. `ModuleCache.LoadINC` gives what `LoadINC` gives
+  (`TestModuleCacheMatchesUncached`), and is safe for loads at the same time.
+  What a module's source means depends on the `@INC`, the perl version and
+  every module it loads, so a source that has not changed is not enough to
+  take its reading from the cache. The key is the source (decoded, with
+  whether it was UTF-16, and whether it is read as a `.tpm`). What is held is
+  the parse of the path the fix-up decided, its forest as built, with each
+  question the fix-up asked, the `use`s and `BEGIN` blocks resolved for it, the
+  hints they added and the answer. A load runs those statements again, in turn. Where each
+  adds the hints and gives the answer it did, the path is the one held and
+  nothing is parsed; from the first that does not, the fix-up is asked again,
+  given the answers before it, and goes on.
+  The forest resolved is kept with the scope it was resolved under, and the
+  facts read from it with the module's name, the perl version and everything its own
+  statements brought in or left unread. Another scope, or any of those
+  different, has that part done again.
+  A cache holds at most 160 MiB, drops the readings least recently used past
+  that, and holds none larger than a quarter of it. The count of a reading's
+  size is an estimate: over six sources of 200 and 400 lines it was 3% to 28%
+  under the heap in use. Not cached are the file loaded itself, a load that
+  perl's error ends, and a module with a `BEGIN` block that reads more of a
+  path the fix-up then left than the subs it declares.
 
 The loader decides each branch point (below, "Branch points") as perl's
 compile order reaches it (perigrin: "Incremental loader", then "Re-parse is
