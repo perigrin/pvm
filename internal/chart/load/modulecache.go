@@ -143,21 +143,12 @@ type settled struct {
 	tag    tag
 }
 
-// tag is what a module's facts are read under beside its forest: its name, the perl version, and the subs its own
-// statements bring in, each with the module it is from.
+// tag is what a module's facts are read under beside its forest: its name, the perl version, and what its own statements
+// bring in or leave unread, which the tagger reads by name, module, package and position.
 type tag struct {
 	module, version string
-	defined         []broughtIn
-}
-
-// broughtIn is a sub a module's statements bring in, as the tagger reads one.
-type broughtIn struct {
-	name, module     string
-	lexical, defined bool
-}
-
-func (t tag) is(now tag) bool {
-	return t.module == now.module && t.version == now.version && slices.Equal(t.defined, now.defined)
+	decls, defined  []Decl
+	unread          []Unread
 }
 
 // replay is one load's reading of a module: the one held, nil for none, and the one it makes. A nil replay, of a load
@@ -436,13 +427,8 @@ func (c *compiler) settle() (facts *Facts, at int) {
 	if c.st.hinting != nil {
 		return c.facts(), -1 // read before the forest was resolved, which another load may not do
 	}
-	now := tag{module: c.module, version: c.st.version}
-	for _, ds := range [][]Decl{c.sc.decls, c.sc.defined} {
-		for _, d := range ds {
-			now.defined = append(now.defined, broughtIn{d.Name, d.Module, d.Lexical, len(now.defined) >= len(c.sc.decls)})
-		}
-	}
-	if h.facts == nil || !h.tag.is(now) {
+	now := tag{c.module, c.st.version, slices.Clone(c.sc.decls), slices.Clone(c.sc.defined), slices.Clone(c.sc.unread)}
+	if h.facts == nil || !reflect.DeepEqual(h.tag, now) {
 		h = &settled{scope: h.scope, forest: h.forest, at: -1, facts: c.facts(), tag: now}
 		r.made.settled = h
 	}
