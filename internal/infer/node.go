@@ -128,6 +128,8 @@ type nodeWalk[N cst.Node[N]] struct {
 	blocks map[int]int
 	// left is, innermost last, what was noted of the statements that leave each loop, eval and try being walked.
 	left []departures
+	// defined is the calls a condition proves defined where the walk is, as written, as definedCalls says.
+	defined []string
 	// ranThrough is, for each eval of a block, what is known where it is true, as evalBlock says.
 	ranThrough map[cst.ID]*guardResult
 	// returns is what the returns of the sub being walked give; nil outside a sub.

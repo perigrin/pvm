@@ -188,5 +188,5 @@ func (idx *NodeProjectIndex) sub(module, sub string) (callee, bool) {
 	if !ok || sym.Kind != SymSubroutine || sym.ReturnType == types.Unknown {
 		return callee{}, false
 	}
-	return callee{ret: sym.ReturnType, possible: sym.PossibleUndef}, true
+	return callee{ret: sym.ReturnType, possible: true}, true // which of its returns a call takes, its arguments say
 }

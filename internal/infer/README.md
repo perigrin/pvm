@@ -392,6 +392,9 @@ to perl in `TestNodeInferFlowIsPerls`:
   `eval` is itself tested and is true.
 - A condition that writes a variable after testing it proves nothing of it, and
   a sub that may write its parameter is no guard.
+- `defined prototype($n)` proves the same call defined where the condition holds,
+  as long as nothing there writes `$n`. That goes for a builtin that takes a
+  string; one that reads a handle gives something else each time.
 - `no warnings` is read as `warnings.pm` reads it. A list that is not literal
   turns both categories off, since which it names is not known.
 

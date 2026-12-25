@@ -4,6 +4,7 @@
 package infer
 
 import (
+	"slices"
 	"strings"
 
 	"tamarou.com/pvm/internal/types"
@@ -146,7 +147,11 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		w.code(n, func() { w.children(n, r) })
 		return types.CodeRef
 	case rBuiltin:
-		return w.builtin(n, r)
+		t := w.builtin(n, r)
+		if slices.Contains(w.defined, w.text(n)) && t != types.Undef {
+			t &^= types.Undef
+		}
+		return t
 	case rPattern:
 		w.children(n, r)
 		return w.pattern(n)
@@ -232,7 +237,7 @@ func (w *nodeWalk[N]) infix(n N, op, shapes string, l, r N) types.Type {
 	switch {
 	case op == "//":
 		w.alternatives(1, false, func(int) bool {
-			w.under(l, false, func() { w.walk(r) })
+			w.under(l, false, r, func() { w.walk(r) })
 			return false
 		})
 	case logical:
@@ -297,9 +302,9 @@ func (w *nodeWalk[N]) ternary(n N, r int) types.Type {
 	w.walk(cond)
 	w.alternatives(2, true, func(i int) bool {
 		if i == 0 {
-			w.under(cond, true, func() { w.walk(then) })
+			w.under(cond, true, then, func() { w.walk(then) })
 		} else {
-			w.under(cond, false, func() { w.walk(els) })
+			w.under(cond, false, els, func() { w.walk(els) })
 		}
 		return false
 	})

@@ -18,14 +18,53 @@ func (w *nodeWalk[N]) narrowBy(cond N, holds bool) []string {
 	return w.applyGuards(w.guards(cond, holds))
 }
 
-// under runs walk where cond holds, or fails, as narrowBy says, and records what each variable it narrows holds there:
+// under runs walk, the walk of x, where cond holds, or fails, as narrowBy says, and records what each variable it narrows holds there:
 // the walk puts the variable back where the branches meet, and a reader of the table still finds what it was inside.
-func (w *nodeWalk[N]) under(cond N, holds bool, walk func()) {
+func (w *nodeWalk[N]) under(cond N, holds bool, x N, walk func()) {
+	defer func(was []string) { w.defined = was }(w.defined)
+	w.defined = append(slices.Clip(w.defined), w.definedCalls(cond, holds, cond, x)...)
 	names := w.narrowBy(cond, holds)
 	walk()
 	for _, name := range names {
 		w.shadow(name)
 	}
+}
+
+// definedCalls is each call cond proves defined, as written, where it holds, or fails, as holds says: `prototype($f)` of
+// `defined prototype($f) && ...`. It is one of a builtin that takes a string, from a variable neither tested nor x
+// writes, so the same call gives the same again; a builtin that takes a handle, `getc($fh)`, reads on.
+func (w *nodeWalk[N]) definedCalls(cond N, holds bool, tested, x N) []string {
+	u, rule := w.unwrap(cond)
+	switch rule {
+	case "termunop ::= PERLY_EXCLAMATION_MARK term", "term ::= NOTOP listexpr":
+		return w.definedCalls(u.Child(0, 1), !holds, tested, x)
+	case "term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE":
+		return w.definedCalls(u.Child(0, 1), holds, tested, x)
+	case "termbinop ::= term ANDAND term", "expr ::= expr ANDOP expr":
+		if holds {
+			return append(w.definedCalls(u.Child(0, 0), true, tested, x), w.definedCalls(u.Child(0, 2), true, tested, x)...)
+		}
+		return nil
+	}
+	if nodeRules[rule] != rBuiltin || !holds {
+		return nil
+	}
+	name, args, _ := w.builtinCall(u)
+	if name != "defined" || len(args) != 1 {
+		return nil
+	}
+	call, crule := w.unwrap(args[0])
+	if nodeRules[crule] != rBuiltin {
+		return nil
+	}
+	name, args, _ = w.builtinCall(call)
+	if len(args) != 1 || !types.IsSubtype(types.Str, builtinArgType(w.core.builtin(name), 0)) || aliasedSlot(w.core.builtin(name), 0) {
+		return nil
+	}
+	if sigil, v, ok := w.variable(args[0]); !ok || sigil != "$" || w.writtenIn(tested)["$"+v] || w.writtenIn(x)["$"+v] {
+		return nil
+	}
+	return []string{w.text(call)}
 }
 
 // shadow records what name, a variable or an element of one, holds now, as SymbolTable.Shadow does.
@@ -50,7 +89,7 @@ func (w *nodeWalk[N]) tested(cond N, holds bool, x N) map[string]types.Type {
 		skipped[g.VarName], _ = g.narrow(t)
 	}
 	left := map[string]types.Type{}
-	w.under(cond, holds, func() {
+	w.under(cond, holds, x, func() {
 		was := map[string]types.Type{}
 		for name := range skipped {
 			was[name] = w.guardedVar(name)
@@ -636,7 +675,7 @@ func (w *nodeWalk[N]) writtenIn(n N) map[string]bool {
 				name, args, _ := w.builtinCall(c)
 				sigs := w.core.builtin(name)
 				for i, a := range args {
-					if name == "undef" || aliasedSlot(sigs, i) {
+					if name == "undef" || aliasedSlot(sigs, i) || slices.Contains(w.core.writes[name], i) {
 						add(a)
 					}
 				}

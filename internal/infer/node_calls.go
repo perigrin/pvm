@@ -74,7 +74,8 @@ func (w *nodeWalk[N]) callRule(kind nodeRule, n N, r int) (types.Type, bool) {
 // and what it does to one is not kept, except that one it writes is widened after it. It is what f's returns give.
 func (w *nodeWalk[N]) code(body N, f func()) subReturns {
 	saved, pkg, strict, match, off, elems, left := w.returns, w.pkg, w.strict, w.match, w.warningsOff, w.elems, w.left
-	w.elems, w.left = nil, nil // the elements may be written, and the loops and evals over, when it is called
+	defer func(was []string) { w.defined = was }(w.defined)
+	w.elems, w.left, w.defined = nil, nil, nil // the elements may be written, and the loops and evals over, when it is called
 	w.returns, w.match = &subReturns{known: true}, ""
 	w.st.PushFrame()
 	w.st.EnterScope("sub")

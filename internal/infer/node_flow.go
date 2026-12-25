@@ -84,7 +84,7 @@ func (w *nodeWalk[N]) ifChain(cond N, positive bool, then, els N) {
 		exhaustive = true
 		arms = append(arms, func() bool {
 			b := els.Child(0, 1)
-			w.under(cond, !positive, func() { w.walk(b) })
+			w.under(cond, !positive, b, func() { w.walk(b) })
 			return w.exits(b)
 		})
 	case "else ::= KW_ELSIF PERLY_PAREN_OPEN mexpr PERLY_PAREN_CLOSE mblock else":

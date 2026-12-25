@@ -25,10 +25,17 @@ func (w *nodeWalk[N]) checkBuiltin(name string, sigs []types.Signature, first in
 		if slices.Contains(writes, first+i) && w.unset(arg) {
 			continue
 		}
+		slot, t := builtinArgType(sigs, first+i), w.typeOf(arg)
+		if slot&types.Glob != 0 && types.IsSubtype(t, types.Str) && !types.IsSubtype(t, types.Num) {
+			continue // a handle's name: under strict and -w perl 5.42.0 is silent on `my $h = "STDIN"; binmode($h)`
+		}
+		if u, rule := w.unwrap(arg); rule == "term ::= amper" && w.amperWritten(u.Child(0, 0)) && t == types.Void {
+			continue // `defined &f` names f and does not call it
+		}
 		if sigil, _, ok := w.variable(arg); i == 0 && name == "open" && ok && sigil == "$" && types.IsSubtype(w.typeOf(arg), types.Str) {
 			continue
 		}
-		w.checkArg(name, first+i, arg, builtinArgType(sigs, first+i), slotContext(sigs, first+i) == types.ListCtx, CodeTypeMismatch)
+		w.checkArg(name, first+i, arg, slot, slotContext(sigs, first+i) == types.ListCtx, CodeTypeMismatch)
 	}
 	for i, arg := range args {
 		if !slices.Contains(writes, first+i) {
@@ -132,8 +139,15 @@ func (w *nodeWalk[N]) mayOverride(name string, pos int) bool {
 // as calls.go's declaredCall does: the candidate the arguments select gives its return, and a call no candidate takes
 // is an arity mismatch. An argument that flattens, as flattens says, hands the call any number of values unless the
 // prototype gives it a slot of its own, so the call has at least its other arguments. With bare it is `&f`, which passes on
-// the caller's @_, or calls nothing in `\&f` and `defined &f`: its count of arguments is not known.
+// the caller's @_, or calls nothing in `\&f` and `defined &f`: its count of arguments is not known. A method called as a
+// sub, `IO::Handle::fdopen($io, 1, "r")`, is given its invocant first.
 func (w *nodeWalk[N]) declaredCall(name, proto string, sigs []types.Signature, n N, args []N, bare bool) types.Type {
+	sigs = slices.Clone(sigs)
+	for i, s := range sigs {
+		if s.Invocant != nil {
+			sigs[i].Params, sigs[i].Invocant = append([]types.Param{*s.Invocant}, s.Params...), nil
+		}
+	}
 	argTypes := make([]types.Type, len(args))
 	fixed, placed := 0, len(args)
 	for i, arg := range args {

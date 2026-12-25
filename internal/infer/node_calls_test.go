@@ -50,6 +50,28 @@ func callType(t testing.TB, res *infer.NodeFileAnalysis, root cst.SPPFNode, src,
 	return typeText(t, res.NodeAnalysis, root, src, text)
 }
 
+// TestNodeInferModuleSubs: which return of another file's sub a call takes, its arguments say, so an undef there is only
+// possible; `defined &f` calls nothing; a method called as a sub is given its invocant first; and a
+// string names a handle. perl 5.42.0 -w is silent on those that want 0, warns of the 5 and dies on the last, whose call
+// lacks two arguments.
+func TestNodeInferModuleSubs(t *testing.T) {
+	lib := load.INC{Include: []string{writeFiles(t, t.TempDir(), map[string]string{
+		"Foo.pm": "package Foo;\nsub hex2 { my $n = shift; return $n ? \"<$n>\" : undef }\nsub none { return; }\n1;\n",
+	})}}
+	for src, want := range map[string]int{
+		"use Foo;\nprint Foo::hex2(5) . 'x';\n":                                                            0,
+		"use Scalar::Util ();\nprint defined(&Scalar::Util::weaken) ? 1 : 0;\n":                            0,
+		"use IO::Handle;\nmy $io = IO::Handle->new;\nmy @a = (1, 'w');\nIO::Handle::fdopen($io, @a);\n":    0,
+		"use strict;\nfor my $h (qw(STDIN STDOUT)) { binmode($h, ':raw') }\nmy $n = 'STDIN';\nclose $n;\n": 0,
+		"use strict;\nmy $n = 5;\nclose $n;\n":                                                             1,
+		"use IO::Handle;\nmy $io = IO::Handle->new;\nIO::Handle::fdopen($io);\n":                           1,
+	} {
+		if _, res, _ := indexed(t, lib, src); len(res.Diagnostics) != want {
+			t.Errorf("%s%v, want %d", src, res.Diagnostics, want)
+		}
+	}
+}
+
 // TestNodeInferCallsThroughIndex: a call to a sub of a module on @INC, by its qualified name or as a class method, is
 // typed from the index's analysis of the module. perl 5.42.0 prints 42 and x for the module below.
 func TestNodeInferCallsThroughIndex(t *testing.T) {

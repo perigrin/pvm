@@ -101,6 +101,12 @@ func TestNodeInferFlowIsPerls(t *testing.T) {
 		`sub ok { my ($v) = @_; s/a/b/ for $v; return defined $v } my $x = 5; if (ok($x)) { print $x + 1 }`,
 		`sub ok { my ($v) = @_; return defined $v } my $x = 5; if (ok($x)) { print $x + 1 }`,
 		`sub ok { my ($v) = @_; return defined $v } my $x = @ARGV ? 5 : undef; if (ok($x)) { print $x + 1 }`,
+		`my ($x) = @ARGV ? 5 : undef; if (!defined $x && open($x, '<', '/dev/null')) { print fileno($x) + 1 }`,
+		`my $b = undef; if (!defined $b && read(STDIN, $b, 0) == 0) { print length($b) + 1 }`,
+		// a builtin's call that a condition proves defined, made again
+		`my $n = "CORE::push"; if (defined prototype($n) && $n ne "x" && prototype($n) =~ /^;?\*/) { print 1 }`,
+		`my $n = "CORE::push"; if (!defined prototype($n)) { print 1 } else { print prototype($n) . "x" }`,
+		`my $n = "CORE::push"; print defined(prototype($n)) ? prototype($n) . "x" : 0`,
 		// a loop, which may run no times
 		`my $x = undef; while (!defined $x) { $x = 5 } print $x + 1;`,
 		`my $x = undef; while (not defined $x) { $x = 5 } print $x + 1;`,
@@ -213,6 +219,11 @@ func TestNodeInferFlowIsPerls(t *testing.T) {
 		`sub set { $_[0] = 1 } sub ok { my ($v) = @_; set($v); return defined $v } my $x = undef; if (ok($x)) { print $x + 1 }`,
 		`sub ok { my ($v) = @_; return defined $v } no warnings; *ok = sub { 1 }; use warnings; my $x = undef; if (ok($x)) { print $x + 1 }`,
 		`sub ok { my ($v) = @_; defined($v = 1) } my $x = undef; if (ok($x)) { print $x + 1 }`,
+		// a builtin's call that may give undef where it is made again
+		`my $n = "CORE::push"; if (defined prototype($n)) { $n = sub {}; print prototype($n) . "x" }`,
+		`my $n = "CORE::push"; if (defined prototype($n) && ($n = "CORE::print")) { print prototype($n) . "x" }`,
+		`my $n = sub {}; print prototype($n) . "x" if !defined prototype($n)`,
+		`open(my $f, "<", \"a") or die; if (defined getc($f)) { print getc($f) . "x" }`,
 		// a loop, which may run no times
 		`my $x = undef; for (1) { if (0) { $x = 5 } } print $x + 1;`,
 		`my $x = undef; while (!$x) { last } print $x + 1;`,
