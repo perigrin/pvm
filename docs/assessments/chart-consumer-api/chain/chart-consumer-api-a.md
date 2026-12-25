@@ -3587,6 +3587,44 @@ An attribute's argument is one piece of text to its closing bracket, as perl's l
 - [ ] The forms above and their neighbours agree with perl 5.42.0 (`go test ./internal/chart/... -run TestAttributeText -v | grep -q -- "--- PASS: TestAttributeText"`)
 - [ ] The numbers before `.` agree with perl 5.42.0 (`go test ./internal/chart/... -run TestNumberBeforeConcat -v | grep -q -- "--- PASS: TestNumberBeforeConcat"`)
 
+<!-- zhi:issue 01a2ae74-6cf8-76c4-ad3f-99678dca2a10 -->
+## Do not count arguments for an ampersand name without brackets
+
+```yaml
+title: Do not count arguments for an ampersand name without brackets
+state: in-progress
+urgency: normal
+milestone: chart-consumer-api-a
+blocks:
+- 01a27252-ec46-76bb-8dd2-399184d82f82
+created: 2026-12-25T18:26:35.384195482Z
+updated: 2026-12-25T18:26:38.174143215Z
+sessions:
+- start_sha: fef9a3a5a72594234c9fa82ef51085b57a051cda
+  end_sha: ""
+  commits: 0
+  started_at: 2026-12-25T18:26:38.174143215Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-173
+  timestamp: 2026-12-25T18:26:38.174143215Z
+labels:
+- model:opus
+assigned: agent:83bb085ccd05-173
+```
+
+## Why
+
+`defined &floor` gives the new infer's error that `floor` is called without its argument. perl 5.42.0 calls nothing there: `defined &NAME` asks whether the sub exists. Seen on pu fb92a03c7 in T1's cpan_tooling_posix_yaml_syck.t, found by the author of perigrin/pvm#869, 2026-12-25. `defined &name` is ordinary code, so the orchestrator placed this before the switch (01a27252-ec46).
+
+## What
+
+`&name` without brackets is never checked against the sub's prototype or signature: not in `defined &name`, `exists &name`, `\&name`, `goto &name`, nor in `&name;`, which passes the caller's @_. `&name(...)` ignores the prototype too; a signature still counts the arguments.
+
+## Acceptance criteria
+
+- [ ] The forms above agree with perl 5.42.0 (`go test ./internal/infer/... -run TestAmpersandNameArity -v | grep -q -- "--- PASS: TestAmpersandNameArity"`)
+
 <!-- zhi:issue 01a27252-ec46-76bb-8dd2-399184d82f82 -->
 ## Move psc check, analyze and parse onto the chart and the new infer, and the e2e harness off lower
 
@@ -3603,13 +3641,14 @@ blocked_by:
 - 01a2aabe-b9ce-716b-bd3f-b6ef53dab030
 - 01a2a8f4-8643-7cce-8758-de1240a0b8d1
 - 01a2ae4b-a73c-77ab-b3b2-32135f7909cc
+- 01a2ae74-6cf8-76c4-ad3f-99678dca2a10
 blocks:
 - 01a27252-ec5a-706d-a4a2-21b1fb6ac5ba
 - 01a27252-ec93-760c-b9fb-33e612619b81
 - 01a27252-ecb7-7d24-b556-c7dfdf954cbb
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
 created: 2026-12-14T02:12:46.789981881Z
-updated: 2026-12-25T17:42:06.323209318Z
+updated: 2026-12-25T18:26:37.391923596Z
 ```
 
 ## Prerequisites
