@@ -451,3 +451,17 @@ func TestOwnScopeOracleKeys(t *testing.T) {
 		t.Errorf("with both listed: bar-lost %q, refused-unlisted %q, want 0 and 0", measured["oracle-bar-lost"], measured["loader-refused-unlisted"])
 	}
 }
+
+// TestLoadCountedStopsAtAnError: a file with a module missing from a known @INC counts under an empty scope, whatever
+// the loader reads past the error; without the missing module its imports count.
+func TestLoadCountedStopsAtAnError(t *testing.T) {
+	inc := load.INC{Default: []string{t.TempDir()}, Known: true}
+	const rest = "use List::Util 'first';\nmy $x = first { $_ } 1, 2;\n"
+	if res := loadCounted([]byte(rest), inc); len(res.Decls) == 0 {
+		t.Fatalf("without the error: %+v, want first declared", res)
+	}
+	res := loadCounted([]byte("use Nope;\n"+rest), inc)
+	if res.Error == nil || res.Error.Module != "Nope" || len(res.Decls) != 0 || len(res.Unread) != 0 {
+		t.Errorf("error %+v, decls %+v, unread %+v; want Nope's error alone", res.Error, res.Decls, res.Unread)
+	}
+}
