@@ -70,3 +70,4 @@
 01a2ab43-480c-76ab-8e60-513fb32f3b91 model:opus
 01a2ab46-8817-7da5-8297-f8083e633032 model:sonnet
 01a2ab92-b5e9-78d7-b35c-42625d5ecd77 model:sonnet
+01a2acf2-3a95-78cb-86b3-8b653438968a model:opus

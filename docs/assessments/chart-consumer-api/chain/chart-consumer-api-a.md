@@ -3029,13 +3029,26 @@ The copy of this issue was lost with a machine on 2026-12-25. This is its full t
 
 ```yaml
 title: Do not read an operator after return, an opening parenthesis, a colon or a list comma
-state: pending
+state: done
 urgency: normal
 milestone: chart-consumer-api-a
 blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-25T01:09:01.772574656Z
-updated: 2026-12-25T01:23:02.170933328Z
+updated: 2026-12-25T11:24:45.476858663Z
+sessions:
+- start_sha: 50a42cc67c3672b76bc4f4c8f22089892fea4ed4
+  end_sha: 50a42cc67c3672b76bc4f4c8f22089892fea4ed4
+  commits: 0
+  started_at: 2026-12-25T11:17:32.356446674Z
+  ended_at: 2026-12-25T11:17:32.713708732Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-168
+  timestamp: 2026-12-25T11:17:32.356446674Z
+- state: done
+  actor: agent:83bb085ccd05-168
+  timestamp: 2026-12-25T11:17:32.713708732Z
 ```
 
 `return -1` and `push @a, -1` have only the term reading in perl. The chart kept an operator reading of the next token as well. Branch `chart/term-after-operator`.
@@ -3055,13 +3068,26 @@ This replaces issue `01a2a5c1`, whose text was lost with a machine on 2026-12-25
 
 ```yaml
 title: Start a repeated word with the reading it was last decided to have
-state: pending
+state: done
 urgency: normal
 milestone: chart-consumer-api-a
 blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-25T01:09:03.618787449Z
-updated: 2026-12-25T01:23:02.219970047Z
+updated: 2026-12-25T11:17:32.280151089Z
+sessions:
+- start_sha: 50a42cc67c3672b76bc4f4c8f22089892fea4ed4
+  end_sha: 50a42cc67c3672b76bc4f4c8f22089892fea4ed4
+  commits: 0
+  started_at: 2026-12-25T11:17:17.445444372Z
+  ended_at: 2026-12-25T11:17:17.735117287Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-167
+  timestamp: 2026-12-25T11:17:17.445444372Z
+- state: done
+  actor: agent:83bb085ccd05-167
+  timestamp: 2026-12-25T11:17:17.735117287Z
 ```
 
 Many divisions or repeated words in one file made the fix-up take a new path for each: 2,000 lines with 50 divisions took 3.7 s. Branch `chart/repeat-words`; it merges in one pull request with the issue that replaces 01a2a5c1.
