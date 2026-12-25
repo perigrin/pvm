@@ -4054,6 +4054,35 @@ perigrin, 2026-12-24, asked: "Do we have a detailed architecture document for th
 
 The copy of this issue was lost with a machine on 2026-12-25. This is its full text, from the session that filed it.
 
+<!-- zhi:issue 01a2ae49-8501-786f-8ef0-da72471a4806 -->
+## Explain the growth of the chart's allocations and resolve time
+
+```yaml
+title: Explain the growth of the chart's allocations and resolve time
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+blocks:
+- 01a27252-ecde-73cd-8f79-4d6c80951801
+created: 2026-12-25T17:39:43.489497899Z
+updated: 2026-12-25T17:39:47.942929753Z
+```
+
+## Why
+
+Two of the ratchet's figures grew over several merges without failing it, and nobody has explained them. The orchestrator wants the cause known before a release candidate.
+
+- `alloc-per-token-chart`: baseline 6.753, 8.896 at perigrin/pvm#867, 9.436 at perigrin/pvm#868. It does not depend on the load of the machine.
+- The resolve stage's speed: baseline 0.18, 0.83 at perigrin/pvm#867, 0.90 at perigrin/pvm#868.
+
+## What
+
+Measure both at the merges since the baseline was taken, name the merges that raised them and why, and fix what is waste. A baseline goes up only with perigrin's word.
+
+## Acceptance criteria
+
+- [ ] An assessment names the merge and the cause for each figure (`grep -rlq "alloc-per-token-chart" docs/assessments/chart-consumer-api/`)
+
 <!-- zhi:issue 01a27252-ecde-73cd-8f79-4d6c80951801 -->
 ## Close chart-consumer-api-a: run every milestone criterion and the resolution, and leave it ready for postmortem
 
@@ -4073,8 +4102,9 @@ blocked_by:
 - 01a2aae4-d9fc-7cfb-91a4-38c35bc20369
 - 01a2ab3e-884f-7c53-824e-ab8304bf9f23
 - 01a2ab5e-9996-73fc-af87-7f64fb6e84e2
+- 01a2ae49-8501-786f-8ef0-da72471a4806
 created: 2026-12-14T02:12:46.942358933Z
-updated: 2026-12-25T11:56:12.299036398Z
+updated: 2026-12-25T17:39:47.931387924Z
 ```
 
 ## Prerequisites
