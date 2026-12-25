@@ -3470,7 +3470,7 @@ milestone: chart-consumer-api-a
 blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-25T05:52:01.96606567Z
-updated: 2026-12-25T05:52:06.678470793Z
+updated: 2026-12-25T12:41:03.716609829Z
 ```
 
 ## Why
@@ -3481,9 +3481,11 @@ updated: 2026-12-25T05:52:06.678470793Z
 
 Read `x` as a word wherever perl's lexer expects a term (`KEY_x` in toke.c falls through to a plain word there), not only where a statement starts. `x` where an operator is expected stays repetition.
 
+**Left out: `binmode x $y`** (the orchestrator, 2026-12-25). Whether a lowercase word after a filehandle operator is the handle depends on the handle being open and on the `indirect` feature. A first attempt refused `open(fh, "<x"); printf fh $y{a}, 1;`, which perl accepts. It keeps pu's reading, as a filehandle, and is a known gap in the README.
+
 ## Acceptance criteria
 
-- [ ] The forms above, and `$a x $b`, `(1) x 3` and `x => 1`, agree with perl 5.42.0 (`go test ./internal/chart/... -run TestWordXAsTerm -v | grep -q -- "--- PASS: TestWordXAsTerm"`)
+- [ ] The forms above except `binmode x $y`, and `$a x $b`, `(1) x 3` and `x => 1`, agree with perl 5.42.0 (`go test ./internal/chart/... -run TestWordXAsTerm -v | grep -q -- "--- PASS: TestWordXAsTerm"`)
 
 <!-- zhi:issue 01a27252-ec46-76bb-8dd2-399184d82f82 -->
 ## Move psc check, analyze and parse onto the chart and the new infer, and the e2e harness off lower
