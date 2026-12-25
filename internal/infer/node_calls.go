@@ -530,7 +530,11 @@ func (w *nodeWalk[N]) call(n N, r int) types.Type {
 		}
 	}
 	amper := strings.HasPrefix(rule, "term ::= amper") && w.amperWritten(n.Child(r, 0))
-	if d, ok := w.declaredSub(name, n.Span().Start); name != "" && (!ok || !amper && d.proto == "" && w.protoUnread(name, n.Span().Start)) {
+	if xsLoaders[name] {
+		w.xs[w.pkg] = true
+	}
+	std := name == "STDIN" || name == "STDOUT" || name == "STDERR" // `print STDERR (1)`, a handle's
+	if d, ok := w.declaredSub(name, n.Span().Start); name != "" && !std && !w.quoted[n.ID()] && (!ok || !amper && d.proto == "" && w.protoUnread(name, n.Span().Start)) {
 		w.undeclared(n, name)
 	}
 	if !amper && !w.checkPrototype(name, n, args) {
@@ -538,6 +542,9 @@ func (w *nodeWalk[N]) call(n N, r int) types.Type {
 	}
 	return w.called(name, n, args, amper, amper && n.Children(r) == 1)
 }
+
+// xsLoaders are the subs and methods that load a package's C code.
+var xsLoaders = map[string]bool{"XSLoader::load": true, "DynaLoader::bootstrap": true, "bootstrap": true, "bootstrap_inherit": true}
 
 // protoUnread is whether the loader read that an import before byte pos brings the sub name, and not its prototype.
 func (w *nodeWalk[N]) protoUnread(name string, pos int) bool {
@@ -738,6 +745,9 @@ func (w *nodeWalk[N]) method(n N, r int) types.Type {
 	defer w.escape(args...)
 	if name == "" {
 		return types.Unknown
+	}
+	if xsLoaders[name] {
+		w.xs[w.pkg] = true
 	}
 	class, named := w.classOf(inv)
 	if named && name == "new" {

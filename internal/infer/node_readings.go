@@ -1119,6 +1119,20 @@ func (w *nodeWalk[N]) checkBareword(n N) {
 var forcedMain = map[string]bool{"ENV": true, "INC": true, "ARGV": true, "ARGVOUT": true, "SIG": true,
 	"STDIN": true, "STDOUT": true, "STDERR": true, "_": true}
 
+// ourBefore is whether the statement around byte pos declares v with `our` before it: perl 5.42.0 compiles `our $x = 1
+// unless defined $x`, and refuses `our $x = sub { $x }`, whose second $x is in a statement of its own.
+func (w *nodeWalk[N]) ourBefore(v string, pos int) bool {
+	inner := func(at int) (sp cst.Span) {
+		for _, s := range w.simple {
+			if s.Start <= at && at < s.End && (sp.End == 0 || s.End-s.Start < sp.End-sp.Start) {
+				sp = s
+			}
+		}
+		return sp
+	}
+	return slices.ContainsFunc(w.ours[v], func(at int) bool { return at < pos && inner(at) == inner(pos) })
+}
+
 // checkGlobal finds the variable n, sigil and name, where strict vars is in force and nothing declares it, as perl
 // 5.42.0 does: `Global symbol "$y" requires explicit package name (did you forget to declare "my $y"?)`. A qualified
 // name, a punctuation, digit or caret name, one perl keeps in main::, and `$a` and `$b` need no declaration.
@@ -1137,6 +1151,9 @@ func (w *nodeWalk[N]) checkGlobal(n N, sigil, name string) {
 	}
 	sp := n.Span()
 	v := sigil + name
+	if _, ok := w.imported(v, sp.Start); ok || w.ourBefore(v, sp.Start) {
+		return
+	}
 	w.undeclared(n, v)
 	w.report(Diagnostic{
 		StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Error, Code: CodeStrictVars,
@@ -1184,7 +1201,7 @@ func (w *nodeWalk[N]) nameAlone(n N) {
 // method's invocant, as the one word of a hash subscript or slice, left of `=>`, after a unary minus, as a loop
 // label or a required module, as the class right of `isa`, as a file test's operand, as the name of a glob after a
 // named unary operator, and in a slot CORE.tpm gives a builtin's filehandle. In the same pass it fills w.several
-// w.named, w.uses, w.brings and w.packages.
+// w.named, w.uses, w.ours, w.simple, w.brings and w.packages.
 func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[cst.ID]string) {
 	quoted, aggregate = map[cst.ID]bool{}, map[cst.ID]string{}
 	quote := func(n N) {
@@ -1219,6 +1236,9 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 		}
 		if k := n.Readings(); k > 1 {
 			w.several[n.ID()] = k
+		}
+		if n.Symbol() == "sideff" {
+			w.simple = append(w.simple, n.Span())
 		}
 		for r := range n.Readings() {
 			rule := ruleText(n.Rule(r))
@@ -1268,8 +1288,21 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 				handle(n.Child(r, 1))
 			case rule == "star ::= PERLY_STAR indirob", rule == "amper ::= PERLY_AMPERSAND indirob":
 				w.nameAlone(n.Child(r, 1))
+			case kind == rMy && w.text(n.Child(r, 0)) == "our":
+				w.each(n.Child(r, 1), func(c N) {
+					if sigil, name, ok := w.variable(c); ok {
+						w.ours[sigil+name] = append(w.ours[sigil+name], c.Span().Start)
+					}
+				})
 			case kind == rBuiltin:
 				w.quoteHandles(n, r, handle)
+				if op := w.text(n.Child(r, 0)); op == "defined" || op == "exists" { // `defined &f` asks for f, and calls none
+					for _, a := range w.builtinArgs(n, r) {
+						if u, rule := w.unwrap(a); rule == "term ::= amper" {
+							quoted[u.ID()] = true
+						}
+					}
+				}
 			}
 		}
 	})
@@ -1296,6 +1329,21 @@ func fileTest(op string) bool {
 	return len(op) == 2 && op[0] == '-' && strings.IndexByte("rwxoRWXOezsfdlpSbcugktTBAMC", op[1]) >= 0
 }
 
+// dupMode is an open mode that takes a handle to duplicate: perl 5.42.0 reads the word after it as one, `open(my $f,
+// ">&", STDOUT)`.
+var dupMode = regexp.MustCompile(`^\s*(\+?[<>]|>>)&=?`)
+
+// builtinArgs are the arguments of the builtin call n, reading r.
+func (w *nodeWalk[N]) builtinArgs(n N, r int) (args []N) {
+	for i := 1; i < n.Children(r); i++ {
+		switch c := n.Child(r, i); c.Symbol() {
+		case "expr", "optexpr", "listexpr", "optlistexpr", "term":
+			args = append(args, w.items(c)...)
+		}
+	}
+	return args
+}
+
 // quoteHandles quotes each argument of the builtin call n, reading r, that CORE.tpm gives a filehandle slot, `Glob
 // *fh` or one whose type takes a FileHandle: `open(FH, ...)`, `binmode STDOUT`, `select(STDERR)`, `chdir DH`.
 func (w *nodeWalk[N]) quoteHandles(n N, r int, quote func(N)) {
@@ -1306,11 +1354,10 @@ func (w *nodeWalk[N]) quoteHandles(n N, r int, quote func(N)) {
 	if len(sigs) == 0 {
 		return
 	}
-	var args []N
-	for i := 1; i < n.Children(r); i++ {
-		switch c := n.Child(r, i); c.Symbol() {
-		case "expr", "optexpr", "listexpr", "optlistexpr", "term":
-			args = append(args, w.items(c)...)
+	args := w.builtinArgs(n, r)
+	if len(args) == 3 && w.text(n.Child(r, 0)) == "open" {
+		if mode, ok := w.literalContent(args[1]); ok && dupMode.MatchString(mode) {
+			quote(args[2])
 		}
 	}
 	for i, a := range args {

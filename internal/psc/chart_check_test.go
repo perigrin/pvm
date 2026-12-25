@@ -19,6 +19,7 @@ func TestUnreadImportNote(t *testing.T) {
 	lib := t.TempDir()
 	for name, src := range map[string]string{
 		"Open.pm":  "package Open;\nsub import { my $c = caller; no strict 'refs'; *{\"${c}::$_\"} = sub { 1 } for names() }\nsub names { 'a' }\n1;\n",
+		"Vars.pm":  "package Vars;\nuse Exporter 'import';\nour @EXPORT = qw($v @w);\nour ($v, @w);\n1;\n",
 		"Other.pm": "package Other;\nsub import { my $c = caller; no strict 'refs'; *{\"${c}::$_\"} = sub { 1 } for names() }\nsub names { 'b' }\n1;\n",
 	} {
 		if err := os.WriteFile(filepath.Join(lib, name), []byte(src), 0o644); err != nil {
@@ -34,6 +35,12 @@ func TestUnreadImportNote(t *testing.T) {
 		{"a word", both + "use strict;\nmy $x = FOO;\n", "4: nothing psc read declares `FOO`; it may come from Open or Other, not read in full: "},
 		{"a variable", both + "use strict;\n$main = 1;\n", "4: nothing psc read declares `$main`; it may come from Open or Other, not read in full: "},
 		{"one the list names", "use Open;\nuse Other qw(foo);\nfoo(1);\n", "3: nothing psc read declares `foo`; it may come from Other, not read in full: "},
+		{"variables imports bring", "use strict;\nuse Config;\nuse Vars;\n" + both + "my $x = \"$Config{a} $v @w\";\nmy $y = $Config{a} . $v . $w[0];\n", ""},
+		{"a sub of the file's C code", both + "require XSLoader;\nXSLoader::load('main');\nfoo(1);\n", ""},
+		{"another package's C code", "package P;\nXSLoader::load();\npackage main;\n" + both + "foo(1);\n",
+			"6: nothing psc read declares `foo`; it may come from Open or Other, not read in full: "},
+		{"a sub asked for", both + "my $x = defined &foo;\nexists &foo;\n", ""},
+		{"a standard handle", both + "print STDERR (1);\n", ""},
 		{"one before the import", "foo(1);\nuse Open;\n", ""},
 		{"another package's", "package P;\nuse Open;\npackage main;\nfoo(1);\n", ""},
 	} {

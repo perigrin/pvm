@@ -77,6 +77,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	}
 	w.assigned = w.assignedNames(root)
 	w.several = map[cst.ID]int{}
+	w.ours, w.xs = map[string][]int{}, map[string]bool{}
 	w.named, w.uses = map[cst.ID]bool{}, map[int]string{}
 	w.never = map[cst.ID]bool{}
 	w.ranThrough = map[cst.ID]*guardResult{}
@@ -93,7 +94,8 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	maps.DeleteFunc(w.settled, func(_ cst.ID, r int) bool { return r == unsettled })
 	w.res.Settled = w.settled
 	w.res.Undeclared = slices.DeleteFunc(w.res.Undeclared, func(u Undeclared) bool {
-		return len(w.subs[qualify(colons(u.Name), u.Package)]) > 0 // declared after the call
+		// declared after the call, or for all the file shows by its own C code
+		return len(w.subs[qualify(colons(u.Name), u.Package)]) > 0 || w.xs[u.Package] && !strings.ContainsAny(u.Name, "$@%:")
 	})
 	for i := range w.res.Undeclared {
 		w.res.Undeclared[i].From = w.mayBring(w.res.Undeclared[i])
@@ -166,6 +168,12 @@ type nodeWalk[N cst.Node[N]] struct {
 	product int
 	// quoted marks a bare word in a place perl reads one without strict subs objecting, as wordPlaces finds them.
 	quoted map[cst.ID]bool
+	// ours is where each `our` declares a name, by it, and simple the span of each simple statement, as wordPlaces
+	// finds them: perl knows the name in the rest of its own statement already.
+	ours   map[string][]int
+	simple []cst.Span
+	// xs is the packages the file loads C code for, whose subs no source shows.
+	xs map[string]bool
 	// named marks the word alone in the braces of `*{X}` or `&{X}`: a name there, though a sub X is declared.
 	named map[cst.ID]bool
 	// uses is the module of each `use` whose list is literal, by where the statement ends.
