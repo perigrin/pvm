@@ -1018,7 +1018,9 @@ sub {1} } uu 1, 2;` is a syntax error), and neither does a `my` or `state`
 declaration's attribute, whose handler runs at run time. In compile-time code
 each statement is one of three things.
 
-- **Evaluated**, its effect applied where perl applies it:
+- **Evaluated**, its effect applied where perl applies it, in the package in
+  force at the statement (on 5.42.0, `BEGIN { package P; *f = sub ($$) {1} }`
+  defines `P::f`, not `main::f`):
   - `require MODULE`, which loads the module and imports nothing; `require
     'FILE'` and `do 'FILE.pl'`, which declare what the file defines: in the
     requiring package, where perl compiles the file, and a sub under the
@@ -1058,8 +1060,8 @@ each statement is one of three things.
     is read as any other module is.
   - A glob assignment, `*name = sub {...}` with or without a prototype,
     `*name = \&other` or `*name = *other`, which defines the sub from the end
-    of the `BEGIN` block, in the package in force or the one its name
-    qualifies; `*name = \$var` defines none.
+    of the `BEGIN` block, in that package or the one its name qualifies;
+    `*name = \$var` defines none.
   - `$INC{'M.pm'} = ...`, which locates `M` in the file.
   - Each `@INC` edit, changing the loader's `@INC` as it changes perl's:
     `use lib` and `unshift @INC, ...` at the front, `push @INC, ...` at the

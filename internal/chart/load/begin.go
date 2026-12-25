@@ -4,6 +4,7 @@
 package load
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"math"
@@ -286,7 +287,7 @@ type effect struct {
 	name, target string
 	proto        string // an anonSub target's prototype, "" for none
 	whole        bool   // a glob assignment's target is a glob, `*name = *target`
-	pkg          string
+	pkg          string // the package in force at its statement, "" for the block's
 	end          int    // the byte its statement ends at, for a loaded file's top level
 	version      string // a load's version, which perl checks by calling the class's VERSION
 	// a chdir's guard: a file test ("-d", "-e" or "-f") on testPath, unless negating it; "" for none
@@ -714,6 +715,7 @@ func (sr *stmtReader) read(n int32, begin bool) (effects []effect, skip []string
 			}
 		}
 		if e != nil {
+			e.pkg = sr.pkgAt(int(fo.Nodes[m].From))
 			effects = append(effects, *e)
 		}
 	}
@@ -968,7 +970,7 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 		if why := callsLater(qualified(sr.pkgAt(from), name)); why != "" {
 			return nil, at(globAssignment + " to " + why), -1
 		}
-		e := &effect{kind: globEffect, name: name, pkg: sr.pkgAt(from), end: end}
+		e := &effect{kind: globEffect, name: name, end: end}
 		rhs := r.toks(from+3, to)
 		switch {
 		case isVariableRef(rhs):
@@ -1717,11 +1719,13 @@ func (c *compiler) begin(blk beginBlock) {
 	}
 }
 
-// begin applies one BEGIN block's effects at its end, in the package in force there; a block not read in full is
-// unread from its end.
+// begin applies one BEGIN block's effects at its end, each in the package in force at its statement; a block not read in
+// full is unread from its end.
 func (s *session) begin(sc *fileScope, st *statements, blk beginBlock, module string) {
 	work := blk.effects
 	for e, ok := s.next(&work); ok; e, ok = s.next(&work) {
+		blk := blk
+		blk.pkg = cmp.Or(e.pkg, blk.pkg) // the block's own `package P;`: on 5.42.0, `BEGIN { package P; *f = sub {} }` sets P::f
 		switch e.kind {
 		case requireEffect:
 			n, u := len(sc.decls), len(sc.unread)

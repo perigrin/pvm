@@ -113,12 +113,8 @@ is always reported as perl's error, `Too many arguments for main::f` or `Not
 enough arguments for main::f`, with the code `call_arity`
 (`TestPrototypeContradictsEveryReading`).
 
-Known limits. The first two can keep the wrong reading or make a false error;
-the rest report nothing or name the sub's package wrongly:
+Known limits. The first can keep the wrong reading; the rest report nothing or name the sub's package wrongly:
 
-- the loader takes a glob a `BEGIN` block sets after its own `package P;` for
-  the package around the block: `BEGIN { package P; *f = sub ($$) {1} } f(1)`
-  is reported, and perl compiles it (issue 01a2a42d);
 - `use constant $n => 1` leaves no gap, since the loader records none for a
   name it cannot read, so `print bar (1)` after it keeps the handle alone where
   `$n` is `bar`;

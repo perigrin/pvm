@@ -879,3 +879,48 @@ func TestLoaderInheritedUnimportIsGap(t *testing.T) {
 		}
 	}
 }
+
+// TestLoaderBeginPackage: what a statement of a BEGIN block sets goes to the package in force at that statement, not at
+// the block, and a label before `package` changes nothing. Each row's want is the packages `defined &{"${p}::f"}` finds
+// f in on perl 5.42.0, Ex.pm being an Exporter of f and h.pl a file of `sub f ($$)` with no package.
+func TestLoaderBeginPackage(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"Ex.pm": "package Ex;\nuse Exporter 'import';\nour @EXPORT = 'f';\nsub f ($$) { 1 }\n1;\n",
+		"h.pl":  "sub f ($$) { 1 }\n1;\n",
+	})
+	for _, c := range []struct {
+		src  string
+		want []string
+	}{
+		{"BEGIN { package P; *f = sub ($$) { 1 } }", []string{"P"}},
+		{"BEGIN { *f = sub ($$) { 1 }; package P; }", []string{"main"}},
+		{"BEGIN { package P; *main::f = sub ($$) { 1 } }", []string{"main"}},
+		{"package Q; BEGIN { package P; *f = sub ($$) { 1 } }", []string{"P"}},
+		{"BEGIN { package P { *f = sub ($$) { 1 } } }", []string{"P"}},
+		{"BEGIN { { package P; } *f = sub ($$) { 1 } }", []string{"main"}},
+		{"BEGIN { L: package P; *f = sub ($$) { 1 } }", []string{"P"}},
+		{"sub P::g ($$) { 1 } BEGIN { package P; *f = \\&g }", []string{"P"}},
+		{"BEGIN { package P; require Ex; Ex->import }", []string{"P"}},
+		{"BEGIN { require Ex; { package P; Ex->import } }", []string{"P"}},
+		{"BEGIN { require Ex; package P; Ex->import; package Q; *f = sub ($$) { 1 } }", []string{"P", "Q"}},
+		{"BEGIN { package P; require './h.pl' }", []string{"P"}},
+		{"BEGIN { package P; if (-e './h.pl') { require './h.pl' } }", []string{"P"}},
+		{"L: package P; BEGIN { *f = sub ($$) { 1 } }", []string{"P"}},
+		{"L: M: package P; use Ex;", []string{"P"}},
+	} {
+		res := LoadINC([]byte(c.src+"\n1;\n"), inDir(dir))
+		var got []string
+		for _, d := range res.Decls {
+			pkg, name := d.Package, d.Name
+			if i := strings.LastIndex(name, "::"); i >= 0 {
+				pkg, name = name[:i], name[i+2:]
+			}
+			if name == "f" && d.PrototypeKnown && d.Prototype == "($$)" {
+				got = append(got, pkg)
+			}
+		}
+		if slices.Sort(got); !slices.Equal(got, c.want) || len(res.Skipped) != 0 {
+			t.Errorf("%s: f in %v, skipped %+v; want %v", c.src, got, res.Skipped, c.want)
+		}
+	}
+}
