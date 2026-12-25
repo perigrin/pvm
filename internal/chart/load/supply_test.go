@@ -1,0 +1,96 @@
+// ABOUTME: Words and features an import the loader did not read may have brought: taken as brought where the chart refuses the file.
+// ABOUTME: Each comes with a gap at the word naming the import, and the refusal stands with no such import before it.
+
+package load
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"tamarou.com/pvm/internal/chart/recognize"
+)
+
+// attempt parses src, prelude before it, and gives whether it has a tree and the gaps at or after the prelude's end.
+func attempt(t *testing.T, prelude, src string) (*Result, bool, []Unread) {
+	t.Helper()
+	tab, err := recognize.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := prelude + src + "\n"
+	res := Load([]byte(full))
+	f, _ := res.Parse(tab, []byte(full))
+	var at []Unread
+	for _, u := range res.Unread {
+		if u.Pos >= len(prelude) {
+			at = append(at, u)
+		}
+	}
+	return res, f != nil, at
+}
+
+// TestWordFromUnreadImport: a file refused for an undeclared word is read again with the word a sub the import not read
+// before it may have declared, a gap at the word naming the import, and nothing declared. Without the import perl
+// 5.42.0 refuses each of them, and so does the chart.
+func TestWordFromUnreadImport(t *testing.T) {
+	for _, c := range []struct {
+		src   string
+		words []string
+	}{
+		{"has name => (is => 'ro');", []string{"has"}},
+		{"extends 'Foo'; with 'Bar'; has name => (is => 'ro', default => sub { 1 });", []string{"extends", "with", "has"}},
+		{"ok 1, 'x';", []string{"ok"}},
+		{"foo \"a\";", []string{"foo"}},
+		{"around run => sub { my $x = shift; 1 };", []string{"around"}},
+		{"it 'works' => sub { is_deeply [1], [1]; };", []string{"it", "is_deeply"}},
+		{"package P; use Missing; foo 'a'; package Q; use Missing; foo 'b';", []string{"foo", "foo"}},
+	} {
+		res, tree, gaps := attempt(t, "use Missing;\n", c.src)
+		var got []string
+		for _, u := range gaps {
+			if u.Name != "" && u.Module == "Missing" && strings.Contains(u.Reason, u.Name+" is read as a sub that Missing") {
+				got = append(got, u.Name)
+			}
+		}
+		if !tree || !slices.Equal(got, c.words) || len(res.Decls) != 0 {
+			t.Errorf("%s: tree %v, gaps %v, decls %+v; want a tree, gaps at %v and no decls", c.src, tree, got, res.Decls, c.words)
+		}
+		if _, tree, _ := attempt(t, "", strings.ReplaceAll(c.src, "use Missing; ", "")); tree {
+			t.Errorf("%s: a tree with no use before it, want the refusal", c.src)
+		}
+	}
+	// a file the chart accepts is not read again, and an error that no word or feature explains stands
+	if _, tree, gaps := attempt(t, "use Missing;\n", "foo(1); my $x = 1;"); !tree || len(gaps) != 0 {
+		t.Errorf("an accepted file: tree %v, gaps %+v; want a tree and none", tree, gaps)
+	}
+	for _, src := range []string{"my $x = ;", "sub f ($) { 1 } f 1, 2 3;", "if (1) { foo 'a';"} {
+		if _, tree, _ := attempt(t, "use Missing;\n", src); tree {
+			t.Errorf("%s: a tree, want the refusal", src)
+		}
+	}
+}
+
+// TestFeatureFromUnreadImport: a file refused for a form a feature gates is read again with that feature on from the
+// import not read before it, with a gap; one that parses with the feature off is read with it off. perl 5.42.0 refuses
+// each of the first with the feature off, and reads the last ones as a call or a method of the word.
+func TestFeatureFromUnreadImport(t *testing.T) {
+	for _, c := range []struct{ src, feature string }{
+		{"say 'x';", "say"}, {"try { 1 } catch ($e) { 2 }", "try"}, {"1 isa Foo;", "isa"},
+	} {
+		_, tree, gaps := attempt(t, "use Missing;\n", c.src)
+		if !tree || !slices.ContainsFunc(gaps, func(u Unread) bool {
+			return u.Name == "" && u.Module == "Missing" && strings.Contains(u.Reason, "the "+c.feature+" feature on")
+		}) {
+			t.Errorf("%s: tree %v, gaps %+v; want a tree and a gap for %s", c.src, tree, gaps, c.feature)
+		}
+		if _, tree, _ := attempt(t, "", c.src); tree {
+			t.Errorf("%s: a tree with no use before it, want the refusal", c.src)
+		}
+	}
+	for _, src := range []string{"say(1);", "sub f ($$) { 1 }", "sub f ($x, $y = 1) { $x }", "state $n = 0;"} {
+		if _, tree, gaps := attempt(t, "use Missing;\n", src); !tree || len(gaps) != 0 {
+			t.Errorf("%s: tree %v, gaps %+v; want the reading with the feature off", src, tree, gaps)
+		}
+	}
+}
