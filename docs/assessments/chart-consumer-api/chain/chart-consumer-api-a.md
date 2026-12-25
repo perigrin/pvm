@@ -2835,10 +2835,10 @@ milestone: chart-consumer-api-a
 blocked_by:
 - 01a27252-ec80-7992-96c2-26e4cf2b8af8
 blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
+- 01a27252-ecde-73cd-8f79-4d6c80951801
 created: 2026-12-24T16:38:00Z
-updated: 2026-12-25T01:23:01.471919854Z
+updated: 2026-12-25T11:56:10.153524609Z
 ```
 
 ## Why
@@ -2878,9 +2878,9 @@ milestone: chart-consumer-api-a
 blocked_by:
 - 01a27252-ebfb-7a7a-834b-c37132fc43e2
 blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
+- 01a27252-ecde-73cd-8f79-4d6c80951801
 created: 2026-12-24T17:58:00Z
-updated: 2026-12-25T01:23:01.508973627Z
+updated: 2026-12-25T11:56:10.898940284Z
 ```
 
 ## Why
@@ -2955,9 +2955,9 @@ milestone: chart-consumer-api-a
 blocked_by:
 - 01a2a945-45bf-7295-b5f8-77304eab1030
 blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
+- 01a27252-ecde-73cd-8f79-4d6c80951801
 created: 2026-12-24T16:48:00Z
-updated: 2026-12-25T03:46:22.196832029Z
+updated: 2026-12-25T11:56:10.527406304Z
 ```
 
 ## Why
@@ -3003,9 +3003,9 @@ state: pending
 urgency: normal
 milestone: chart-consumer-api-a
 blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
+- 01a27252-ecde-73cd-8f79-4d6c80951801
 created: 2026-12-24T18:18:00Z
-updated: 2026-12-25T01:23:01.614390321Z
+updated: 2026-12-25T11:56:11.2493049Z
 ```
 
 ## Why
@@ -3253,7 +3253,7 @@ blocked_by:
 blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-25T01:09:15.854548584Z
-updated: 2026-12-25T01:23:02.481766858Z
+updated: 2026-12-25T11:56:12.61538096Z
 ```
 
 CPAN::Shell, Pod::Man, Pod::ParseLink, Pod::Text, Pod::Text::Color, Pod::Text::Overstrike, Pod::Text::Termcap, and `or {}` in Type::Utils. Lexer fixes. Branch `chart/core-lexer`.
@@ -3327,9 +3327,9 @@ state: pending
 urgency: normal
 milestone: chart-consumer-api-a
 blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
+- 01a27252-ecde-73cd-8f79-4d6c80951801
 created: 2026-12-25T01:50:54.460509213Z
-updated: 2026-12-25T01:50:57.441168427Z
+updated: 2026-12-25T11:56:11.601637326Z
 ```
 
 ## Why
@@ -3400,9 +3400,9 @@ state: pending
 urgency: normal
 milestone: chart-consumer-api-a
 blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
+- 01a27252-ecde-73cd-8f79-4d6c80951801
 created: 2026-12-25T03:28:51.79159631Z
-updated: 2026-12-25T03:28:52.999878516Z
+updated: 2026-12-25T11:56:11.955877706Z
 ```
 
 ## Why
@@ -3426,9 +3426,9 @@ state: pending
 urgency: normal
 milestone: chart-consumer-api-a
 blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
+- 01a27252-ecde-73cd-8f79-4d6c80951801
 created: 2026-12-25T04:03:53.366183006Z
-updated: 2026-12-25T04:03:54.371491572Z
+updated: 2026-12-25T11:56:12.29997521Z
 ```
 
 ## Why
@@ -3482,22 +3482,16 @@ milestone: chart-consumer-api-a
 blocked_by:
 - 01a27252-ec34-7872-8ea7-1ee72bf8ea89
 - 01a27252-eaed-7ca4-be91-28b332b636a4
-- 01a2a8ea-e806-7e20-be8d-24d48ef21f49
 - 01a2a945-45bf-7295-b5f8-77304eab1030
-- 01a2a8f4-8643-7cce-8758-de1240a0b8d1
-- 01a2a934-bc3f-7755-9f30-3c5e101dfcd9
-- 01a2a947-17e1-7d3d-89dd-808ce38a093b
-- 01a2aae4-d9fc-7cfb-91a4-38c35bc20369
-- 01a2ab3e-884f-7c53-824e-ab8304bf9f23
-- 01a2ab5e-9996-73fc-af87-7f64fb6e84e2
 - 01a2abc1-9bae-763f-9f8e-a5a03e47f728
+- 01a2aabe-b9ce-716b-bd3f-b6ef53dab030
 blocks:
 - 01a27252-ec5a-706d-a4a2-21b1fb6ac5ba
 - 01a27252-ec93-760c-b9fb-33e612619b81
 - 01a27252-ecb7-7d24-b556-c7dfdf954cbb
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
 created: 2026-12-14T02:12:46.789981881Z
-updated: 2026-12-25T05:52:06.677181486Z
+updated: 2026-12-25T11:56:12.614162061Z
 ```
 
 ## Prerequisites
@@ -4042,8 +4036,15 @@ blocked_by:
 - 01a24d84-bf9a-750c-99ee-8635cd6e2cfb
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
 - 01a2a928-d1e1-7094-a1f2-7cb9481ea209
+- 01a2a8ea-e806-7e20-be8d-24d48ef21f49
+- 01a2a8f4-8643-7cce-8758-de1240a0b8d1
+- 01a2a934-bc3f-7755-9f30-3c5e101dfcd9
+- 01a2a947-17e1-7d3d-89dd-808ce38a093b
+- 01a2aae4-d9fc-7cfb-91a4-38c35bc20369
+- 01a2ab3e-884f-7c53-824e-ab8304bf9f23
+- 01a2ab5e-9996-73fc-af87-7f64fb6e84e2
 created: 2026-12-14T02:12:46.942358933Z
-updated: 2026-12-25T01:23:02.120987413Z
+updated: 2026-12-25T11:56:12.299036398Z
 ```
 
 ## Prerequisites
