@@ -947,9 +947,10 @@ func (s *strictness) set(on bool, cats []string) {
 
 // useStrict applies what the use or no statement n, reading r, does to the strict pragma: `use strict LIST`, `no
 // strict LIST`, a `use VERSION` of 5.11 or later, which on 5.42.0 turns on every category no `use strict` or `no
-// strict` named, and the strict hints the loader read in the module a use imports; and what `use warnings` and `no
-// warnings` do to warningsOff. A list it cannot read as words
-// changes nothing, and an import the loader could not read makes no hint.
+// strict` named, and the strict hints the loader read in the module a use imports; and what `use warnings`, `no
+// warnings`, a `use VERSION` of 5.35 or later and the warnings hints of such a module do to warningsOff. A strict list
+// it cannot read as words changes nothing, a `no warnings` with one turns both categories off, since which it names is
+// not known, and an import the loader could not read makes no hint.
 func (w *nodeWalk[N]) useStrict(n N, r int) {
 	var module string
 	var list N
@@ -962,38 +963,40 @@ func (w *nodeWalk[N]) useStrict(n N, r int) {
 				module = w.text(c)
 			}
 		case "optlistexpr":
-			list, hasList = c, true
+			list, hasList = c, c.Readings() != 1 || ruleText(c.Rule(0)) != "optlistexpr ::= empty"
 		}
 	}
 	use := w.text(n.Child(r, 0)) == "use"
+	var words []string
+	read := true
+	if u, rule := w.unwrap(list); hasList && (nodeRules[rule] == rThing || rule == "term ::= BAREWORD") && versionWord.MatchString(w.text(u)) {
+		hasList = false // `no warnings 1.0`: the version perl checks, which this reading has as a list
+	}
+	if hasList {
+		if words, read = w.words(list); read && len(words) == 0 && (module == "strict" || module == "warnings") {
+			return // `no warnings ()` calls no unimport
+		}
+	}
 	switch {
 	case module == "strict":
-		var cats []string
-		if hasList {
-			var ok bool
-			if cats, ok = w.words(list); !ok {
-				return
-			}
+		if read {
+			w.strict.set(use, words)
 		}
-		w.strict.set(use, cats)
 	case module == "warnings":
-		var cats []string
-		if hasList {
-			cats, _ = w.words(list)
-			if len(cats) == 0 {
-				return
-			}
+		if read || !use {
+			w.warningsOff.set(!use, words)
 		}
-		w.warningsOff.set(!use, cats)
-	case use && perlVersionAtLeast511(module):
+	case use && perlVersionAtLeast(module, 11):
 		for i := range w.strict.on {
 			if !w.strict.explicit[i] {
 				w.strict.on[i] = true
 			}
 		}
-	case module == "vars" && use && hasList:
-		names, _ := w.words(list)
-		for _, v := range names {
+		if perlVersionAtLeast(module, 35) {
+			w.warningsOff.set(false, nil)
+		}
+	case module == "vars" && use:
+		for _, v := range words {
 			if len(v) > 1 && strings.ContainsRune("$@%", rune(v[0])) {
 				w.declareVar(v[:1] + qualify(v[1:], w.pkg))
 			}
@@ -1003,21 +1006,39 @@ func (w *nodeWalk[N]) useStrict(n N, r int) {
 			}
 		}
 	}
-	if w.opts.Loaded == nil || module == "strict" {
+	if w.opts.Loaded == nil || module == "strict" || module == "warnings" {
 		return
 	}
 	end := n.Span().End
 	for _, h := range w.opts.Loaded.Hints {
-		if h.Pragma == "strict" && h.Pos == end {
+		switch {
+		case h.Pos != end:
+		case h.Pragma == "strict":
 			w.strict.set(h.On, h.Args)
+		case h.Pragma == "warnings":
+			w.warningsOff.set(!h.On, h.Args)
 		}
 	}
 }
 
-// words is the words of a use list: `qw(...)` lists and string literals that interpolate nothing, joined by commas.
+// versionWord is a version as `use Module VERSION` has one: `1.0`, `v5.36`.
+var versionWord = regexp.MustCompile(`^v?[0-9][0-9._]*$`)
+
+// words is the words of a use list: `qw(...)` lists, string literals that interpolate nothing and bare words, `FATAL
+// => 'all'`, joined by commas, in parentheses or not.
 func (w *nodeWalk[N]) words(list N) ([]string, bool) {
 	var out []string
 	for _, it := range w.items(list) {
+		if items, ok := w.parenthesized(it); ok {
+			for _, inner := range items {
+				words, ok := w.words(inner)
+				if !ok {
+					return nil, false
+				}
+				out = append(out, words...)
+			}
+			continue
+		}
 		u, rule := w.unwrap(it)
 		switch {
 		case rule == "term ::= QWLIST":
@@ -1027,7 +1048,7 @@ func (w *nodeWalk[N]) words(list N) ([]string, bool) {
 			}
 			out = append(out, strings.Fields(t[1:len(t)-1])...)
 		default:
-			s, ok := w.literalContent(it)
+			s, ok := w.constKey(it)
 			if !ok {
 				return nil, false
 			}
@@ -1037,9 +1058,9 @@ func (w *nodeWalk[N]) words(list N) ([]string, bool) {
 	return out, true
 }
 
-// perlVersionAtLeast511 is whether v, the word after `use`, is a perl version of 5.11 or later: `v5.36`, `5.012`,
+// perlVersionAtLeast is whether v, the word after `use`, is a perl version of 5.minor or later: `v5.36`, `5.012`,
 // `5.12.0`.
-func perlVersionAtLeast511(v string) bool {
+func perlVersionAtLeast(v string, minor int) bool {
 	if v == "" || !(v[0] == 'v' || v[0] >= '0' && v[0] <= '9') {
 		return false
 	}
@@ -1049,17 +1070,17 @@ func perlVersionAtLeast511(v string) bool {
 	if err != nil {
 		return false
 	}
-	minor := 0
+	have := 0
 	if len(parts) > 1 {
 		frac := parts[1]
 		if !dotted {
 			frac = (frac + "000")[:3]
 		}
-		if minor, err = strconv.Atoi(frac); err != nil {
+		if have, err = strconv.Atoi(frac); err != nil {
 			return false
 		}
 	}
-	return major > 5 || major == 5 && minor >= 11
+	return major > 5 || major == 5 && have >= minor
 }
 
 // checkBareword finds the bare word n, a `term ::= BAREWORD`, where strict subs is in force, as perl 5.42.0 does:

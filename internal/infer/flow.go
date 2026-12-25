@@ -1154,6 +1154,15 @@ func refEqGuard(call, lit lower.Node) *guardResult {
 	return &guardResult{VarName: name, Guard: types.GuardPattern{Kind: types.GuardRef, RefType: content}}
 }
 
+// guardFunctionTable maps known guard function base names to their guard patterns.
+// Both bare names and fully-qualified names are recognized — the package prefix
+// is stripped before lookup.
+var guardFunctionTable = map[string]types.GuardPattern{
+	"blessed": {Kind: types.GuardIsa},
+	"reftype": {Kind: types.GuardRef},
+	"is_bool": {Kind: types.GuardBool},
+}
+
 // callGuard is the guard a call states: defined or ref on a scalar or an
 // element, a guard function of the builtin table on a scalar, or a user
 // guard.

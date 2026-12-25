@@ -38,13 +38,10 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		cond := n.Child(r, 3)
 		w.walk(cond)
 		defer w.enterLoop()()
-		w.alternatives(1, false, func(int) bool {
-			w.under(cond, n.Child(r, 0).Symbol() == "KW_WHILE", func() {
-				for i := 5; i < n.Children(r); i++ {
-					w.walk(n.Child(r, i))
-				}
-			})
-			return false
+		w.loopBody(cond, n.Child(r, 0).Symbol() == "KW_WHILE", func() {
+			for i := 5; i < n.Children(r); i++ {
+				w.walk(n.Child(r, i))
+			}
 		})
 		w.st.ExitScope()
 	case rFor:
@@ -54,6 +51,10 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 	default:
 		if n.Symbol() == "bare_statement_block" { // a loop that runs once
 			defer w.enterLoop()()
+		}
+		if n.Symbol() == "bare_statement_try_catch" {
+			w.tryCatch(n, r)
+			break
 		}
 		w.children(n, r)
 		// What follows a statement that always exits never runs, so what it does is undone where the scope ends. A
@@ -72,8 +73,9 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 // it, and what it held before where no else makes the branches exhaustive. A then branch that always exits, with no
 // else, leaves what follows knowing the condition went the other way.
 func (w *nodeWalk[N]) ifChain(cond N, positive bool, then, els N) {
+	var left map[string]types.Type
 	arms := []func() bool{func() bool {
-		w.under(cond, positive, func() { w.walk(then) })
+		left = w.tested(cond, positive, then)
 		return w.exits(then)
 	}}
 	exhaustive := false
@@ -98,13 +100,12 @@ func (w *nodeWalk[N]) ifChain(cond N, positive bool, then, els N) {
 		})
 	}
 	w.alternatives(len(arms), exhaustive, func(i int) bool { return arms[i]() })
-	if !exhaustive && w.exits(then) {
-		// Only one test's failure is carried past the branch, as flow.go's ifStmt carries it.
-		if g := w.guard(cond, true); g != nil && g.Compound == nil {
-			w.narrowBy(cond, !positive)
-		}
-	} else if !exhaustive && w.leavesLoop(then) {
-		w.leaveLoop(cond, !positive)
+	if exhaustive {
+		return
+	}
+	// Only one test's failure is carried past a branch that exits, as flow.go's ifStmt carries it.
+	if g := w.guard(cond, true); !w.exits(then) || g != nil && g.Compound == nil {
+		w.past(cond, positive, then, left)
 	}
 }
 
@@ -157,19 +158,16 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 		}
 	}
 	defer w.enterLoop()()
-	w.alternatives(1, false, func(int) bool {
-		walk := func() {
-			for _, b := range body {
-				w.walk(b)
-			}
+	walk := func() {
+		for _, b := range body {
+			w.walk(b)
 		}
-		if cstyle {
-			w.under(n.Child(r, 5), true, walk)
-		} else {
-			walk()
-		}
-		return false
-	})
+	}
+	if cstyle {
+		w.loopBody(n.Child(r, 5), true, walk)
+	} else {
+		w.repeated(nil, walk)
+	}
 	if hasList && !cstyle && w.writesAlias(n, cmp.Or(loopVar, "$_")) {
 		w.dropFacts(list)
 	}
@@ -211,13 +209,14 @@ func (w *nodeWalk[N]) modifier(n N, r int) {
 	}
 	defer w.enterLoop()()
 	_, rule := w.unwrap(x)
-	w.alternatives(1, false, func(int) bool {
-		if kw != "KW_FOR" && rule != "termdo ::= KW_DO block" {
-			w.narrowBy(cond, positive)
-		}
-		w.walk(x)
-		return false
-	})
+	switch {
+	case rule == "termdo ::= KW_DO block" && kw != "KW_FOR":
+		w.walk(x) // the block runs at least once
+	case kw == "KW_FOR":
+		w.repeated(nil, func() { w.walk(x) })
+	default:
+		w.repeated(func() []string { return w.narrowBy(cond, positive) }, func() { w.walk(x) })
+	}
 	if kw == "KW_FOR" && w.writesAlias(x, "$_") {
 		w.dropFacts(cond)
 	}

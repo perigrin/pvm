@@ -933,6 +933,41 @@ func TestCOREElements(t *testing.T) {
 	}
 }
 
+// TestGuards: a .tpm marks `:guard(...)` the subs whose true return proves something of their argument; the mark changes
+// no signature, and says one of three things.
+func TestGuards(t *testing.T) {
+	for module, want := range map[string]map[string]string{
+		"Scalar::Util": {"blessed": "object", "reftype": "ref"},
+		"builtin":      {"blessed": "object", "reftype": "ref", "is_bool": "bool"},
+		"Moose":        {"blessed": "object"},
+		"Moose::Role":  {"blessed": "object"},
+	} {
+		src, ok := parse.DeclarationFile(module)
+		if !ok {
+			t.Fatalf("no .tpm of %s", module)
+		}
+		f, err := ReadFacts(src)
+		if err != nil || len(f.Errors) > 0 {
+			t.Fatal(err, f.Errors)
+		}
+		if got := f.Packages[module].Guards; !maps.Equal(got, want) {
+			t.Errorf("%s: Guards %v, want %v", module, got, want)
+		}
+	}
+	marked, errs := parse.DeclaredSignatures([]byte("package P;\nsub f :guard(ref) (Any $v) Int;\n"))
+	plain, plainErrs := parse.DeclaredSignatures([]byte("package P;\nsub f (Any $v) Int;\n"))
+	if len(errs)+len(plainErrs) > 0 || len(plain) == 0 || !reflect.DeepEqual(marked, plain) {
+		t.Errorf("RD reads %v %v with the mark and %v %v without", marked, errs, plain, plainErrs)
+	}
+	bad, err := ReadFacts([]byte("package P;\nsub f :guard(refs) (Any $v) Int;\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bad.Errors) != 1 || len(bad.Packages["P"].Guards) != 0 {
+		t.Errorf(":guard(refs): errors %v, guards %v; want one error and none read", bad.Errors, bad.Packages["P"].Guards)
+	}
+}
+
 // TestCOREExtraArgs: CORE.tpm marks `:extra_args` the builtins perl 5.42.0 compiles with more arguments than their
 // signature takes, which nothing else in their declaration says; internal/infer's TestBuiltinArityIsPerls holds the
 // marks to perl. The mark changes nothing else: RD reads the same signature with it as without.

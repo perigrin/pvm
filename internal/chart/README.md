@@ -1400,6 +1400,12 @@ words).
   it on `values`, `splice`, `reverse`, `sort`, `grep`, `map` and `keys`. RD
   accepts the word and does nothing with it.
 
+  `:guard(...)` says what a true return of a sub proves of its one argument:
+  `object`, a blessed reference; `ref`, a reference; `bool`, a Boolean. The
+  package lists it in `Guards`, and an argument that is none of these is an
+  error. Scalar::Util.tpm, builtin.tpm, Moose.tpm and Moose::Role.tpm write it.
+  RD accepts the word and does nothing with it.
+
   `:strong` marks a builtin that parses as itself whatever sub of its name
   there is, the ones `regen/keywords.pl` writes with a `+`. The package lists
   it in `Strong`, and `make chart-tables` puts it in the token table

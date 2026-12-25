@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/infer"
 )
 
@@ -74,6 +75,10 @@ func TestNodeInferGuards(t *testing.T) {
 		{"", "defined $x || ref $x", []string{"Undef"}},
 		{"", "defined $x xor ref $x", nil},
 		{"", "builtin::blessed($x)", []string{"BlessedRef"}},
+		{"use Scalar::Util 'blessed';", "blessed $x", []string{"BlessedRef"}},
+		{"use Scalar::Util;", "Scalar::Util::reftype($x)", []string{"Ref"}},
+		{"use v5.40;", "blessed $x", []string{"BlessedRef"}},
+		{"no warnings; use builtin 'is_bool';", "is_bool($x)", []string{"Boolean"}},
 		{"sub is_def { my $v = shift; return defined $v }", "is_def($x)", []string{defined}},
 		{"sub missing { my $v = shift; !defined $v }", "missing($x)", []string{"Undef"}},
 		// Each of these calls says nothing of $x: the sub returns another variable's test, writes its parameter, has two
@@ -82,10 +87,18 @@ func TestNodeInferGuards(t *testing.T) {
 		{"sub f { my $v = shift; $v = 1; defined $v }", "f($x)", nil},
 		{"sub f { my $v = shift; return 1 if $v; return defined $v }", "f($x)", nil},
 		{"sub blessed { 1 }", "blessed($x)", nil},
+		{"", "blessed($x)", nil},
+		{"use Scalar::Util 'blessed';", "Q::blessed($x)", nil},
+		{"sub f { my $v = shift; $v++; defined $v }", "f($x)", nil},
+		{"sub f { my $v = shift; my $r = \\$v; $$r = 1; defined $v }", "f($x)", nil},
+		{"sub f { my ($v) = @_; $_[0] = 1; defined $v }", "f($x)", nil},
+		{"sub f { my ($v) = @_; $_ = 1 for $v; defined $v }", "f($x)", nil},
+		{"sub g { 1 } sub f { my ($v) = @_; goto &g; defined $v }", "f($x)", nil},
+		{"sub f { my ($v) = @_; defined $v } *f = sub { 1 };", "f($x)", nil},
 		{"package Other; sub f { my $v = shift; defined $v } package main;", "f($x)", nil},
 	} {
 		src := tc.subs + "\nmy $x;\nif (" + tc.cond + ") { 1; }\n"
-		res, _ := analyzeNode(t, src)
+		_, res, _ := indexed(t, load.INC{}, src)
 		var got []string
 		for _, s := range res.Symbols.AllSymbols() {
 			if s.Name == "$x" {

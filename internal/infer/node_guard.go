@@ -4,6 +4,7 @@
 package infer
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -36,11 +37,10 @@ func (w *nodeWalk[N]) shadow(name string) {
 	w.st.Shadow(name)
 }
 
-// guarded walks x, which runs only where cond, walked before it, holds, or fails, as holds says: the right of `&&` or
-// `||`, or a statement with an if or unless modifier. Where x always exits, what follows runs only where cond went the
-// other way, and where it leaves a loop, as leaveLoop says. A variable cond tests and x writes holds, past them, what x
-// left it or what it was where cond went the other way: `defined $x or $x = 1` leaves $x defined.
-func (w *nodeWalk[N]) guarded(cond N, holds bool, x N) {
+// tested walks x where cond holds, or fails, as holds says, and gives, for each variable cond tests and x writes, the
+// join of what x left it and what it was where cond went the other way: `defined $x or $x = 1` leaves $x defined, since
+// it was where the right did not run.
+func (w *nodeWalk[N]) tested(cond N, holds bool, x N) map[string]types.Type {
 	skipped := map[string]types.Type{}
 	for _, g := range w.guards(cond, !holds) {
 		t, seen := skipped[g.VarName]
@@ -49,49 +49,229 @@ func (w *nodeWalk[N]) guarded(cond N, holds bool, x N) {
 		}
 		skipped[g.VarName], _ = g.narrow(t)
 	}
-	wrote := map[string]types.Type{}
-	w.alternatives(1, false, func(int) bool {
-		names := w.narrowBy(cond, holds)
+	left := map[string]types.Type{}
+	w.under(cond, holds, func() {
 		was := map[string]types.Type{}
-		for _, name := range names {
+		for name := range skipped {
 			was[name] = w.guardedVar(name)
 		}
 		w.walk(x)
-		for _, name := range names {
-			w.shadow(name)
-			if t := w.guardedVar(name); t != was[name] {
-				wrote[name] = t
+		for name, t := range was {
+			if now := w.guardedVar(name); now != t {
+				left[name] = types.Join(skipped[name], now)
 			}
 		}
+	})
+	return left
+}
+
+// guarded walks x, which runs only where cond, walked before it, holds, or fails, as holds says: the right of `&&` or
+// `||`, or a statement with an if or unless modifier.
+func (w *nodeWalk[N]) guarded(cond N, holds bool, x N) {
+	var left map[string]types.Type
+	w.alternatives(1, false, func(int) bool {
+		left = w.tested(cond, holds, x)
 		return w.exits(x)
 	})
+	w.past(cond, holds, x, left)
+}
+
+// past leaves what follows x, which tested walked and gave left for, and which runs only where cond holds, or fails, as
+// holds says, knowing what that proves. Where x always exits, what follows runs only where cond went the other way, and
+// where it leaves a loop, as leaveLoop says.
+func (w *nodeWalk[N]) past(cond N, holds bool, x N, left map[string]types.Type) {
 	switch {
 	case w.exits(x):
+		w.leaveEval(cond, !holds, x)
 		w.narrowBy(cond, !holds)
 	case w.leavesLoop(x):
 		w.leaveLoop(cond, !holds)
 	default:
-		for name, t := range wrote {
-			if other, ok := skipped[name]; ok {
-				w.st.UpdateType(name, types.Join(other, t))
-			}
+		for name, t := range left {
+			w.st.UpdateType(name, t)
 		}
 	}
 }
 
-// enterLoop starts a loop, and the func it returns ends it: past the loop each variable a next, last or redo in it
-// narrowed holds also what it held where that left, since what follows runs on that path too.
+// departures is, for each variable the walk narrowed past a statement that leaves the code around it, what the variable
+// may hold where that statement left; and whether the code is an eval's block or a try's, which a die leaves, or a
+// loop, which a next, last or redo does.
+type departures struct {
+	held      map[scopedName]Symbol
+	eval, try bool
+	// returned is the variables of held noted at a return, whose value may be true, as an eval that ends well is.
+	returned map[string]bool
+}
+
+// note adds what the variable name holds now to d.
+func (w *nodeWalk[N]) note(d departures, name string) {
+	s := w.st.scopeOf(name)
+	if s == nil {
+		return
+	}
+	v, now := scopedName{s, name}, s.symbols[name]
+	if was, ok := d.held[v]; ok {
+		now.Type = types.Join(was.Type, now.Type)
+		if was.ClassType != now.ClassType {
+			now.ClassType = ""
+		}
+	}
+	d.held[v] = now
+}
+
+// rejoin joins what d holds of each variable into what the variable holds now, since what follows runs on that path
+// too.
+func (w *nodeWalk[N]) rejoin(d departures) {
+	for v, was := range d.held {
+		if sym, held := v.scope.symbols[v.name]; held && v.scope.open {
+			sym.Type = types.Join(sym.Type, was.Type)
+			sym.PossibleUndef = sym.PossibleUndef || was.PossibleUndef
+			if sym.ClassType != was.ClassType {
+				sym.ClassType = ""
+			}
+			w.st.set(v, sym)
+		}
+	}
+}
+
+// enter starts code a statement in it may leave, a loop's, an eval's or a try's as d says, and the func it returns ends
+// it and gives what was noted of the statements that left it.
+func (w *nodeWalk[N]) enter(d departures) func() departures {
+	d.held, d.returned = map[scopedName]Symbol{}, map[string]bool{}
+	w.left = append(w.left, d)
+	return func() departures {
+		w.left = w.left[:len(w.left)-1]
+		return d
+	}
+}
+
+// enterLoop starts a loop, and the func it returns ends it.
 func (w *nodeWalk[N]) enterLoop() func() {
-	w.loops = append(w.loops, map[scopedName]types.Type{})
-	return func() {
-		left := w.loops[len(w.loops)-1]
-		w.loops = w.loops[:len(w.loops)-1]
-		for v, t := range left {
-			if sym, held := v.scope.symbols[v.name]; held && v.scope.open {
-				sym.Type = types.Join(sym.Type, t)
-				w.st.set(v, sym)
+	end := w.enter(departures{})
+	return func() { w.rejoin(end()) }
+}
+
+// evalBlock walks the block of n, an eval, by walk. A die or a return in it leaves it for what follows the eval: `eval {
+// die unless defined $x }` proves nothing of $x after it, but where the eval is true its block ran to its end, which
+// ranThrough keeps what that left each such variable for.
+func (w *nodeWalk[N]) evalBlock(n N, walk func()) {
+	end, elems := w.enter(departures{eval: true}), w.elems
+	walk()
+	left := end()
+	var ran *guardResult
+	for v := range left.held {
+		if sym, held := v.scope.symbols[v.name]; held && v.scope.open && !left.returned[v.name] {
+			ran = compound("&&", ran, &guardResult{VarName: v.name, Type: sym.Type})
+		}
+	}
+	w.ranThrough[n.ID()] = ran
+	w.rejoin(left)
+	w.elems = factsInBoth(elems, w.elems)
+}
+
+// tryCatch walks reading r of n, a try with its catch and finally: the catch's block runs from where a die left the
+// try's, and what follows runs past the end of either.
+func (w *nodeWalk[N]) tryCatch(n N, r int) {
+	end, elems := w.enter(departures{eval: true, try: true}), w.elems
+	w.walk(n.Child(r, 1))
+	died, reached := end(), w.elems
+	w.alternatives(1, false, func(int) bool {
+		w.rejoin(died)
+		w.elems = factsInBoth(elems, reached)
+		w.walk(n.Child(r, 4))
+		w.walk(n.Child(r, 5))
+		return w.exits(n.Child(r, 5))
+	})
+	w.walk(n.Child(r, 6))
+}
+
+// leaveEval notes, for the eval or try around x, which always exits and runs only where cond went the other way than
+// holds says, what each variable cond tests held where x left. A return leaves the sub around a try, not the try.
+func (w *nodeWalk[N]) leaveEval(cond N, holds bool, x N) {
+	d, ok := w.evalAround()
+	if !ok || d.try && w.returnsFrom(x) {
+		return
+	}
+	returns := w.returnsFrom(x)
+	for _, g := range w.guards(cond, holds) {
+		w.note(d, g.VarName)
+		d.returned[g.VarName] = d.returned[g.VarName] || returns
+	}
+}
+
+// evalAround is the innermost eval or try being walked.
+func (w *nodeWalk[N]) evalAround() (departures, bool) {
+	for _, d := range slices.Backward(w.left) {
+		if d.eval {
+			return d, true
+		}
+	}
+	return departures{}, false
+}
+
+// returnsFrom reports whether n, which always exits, has a return in it.
+func (w *nodeWalk[N]) returnsFrom(n N) (found bool) {
+	w.each(n, func(c N) {
+		if name, _, ok := w.builtinCall(c); ok && name == "return" {
+			found = true
+		}
+	})
+	return found
+}
+
+// loopBody is repeated for a loop whose body, a block, runs where cond holds, or fails, as holds says, and records what
+// each variable that narrows holds there, as under does. A statement with a while or until modifier has no block to
+// record it for, as the walk before it recorded none.
+func (w *nodeWalk[N]) loopBody(cond N, holds bool, walk func()) {
+	var names []string
+	w.repeated(func() []string {
+		names = w.narrowBy(cond, holds)
+		return names
+	}, func() {
+		walk()
+		for _, name := range names {
+			w.shadow(name)
+		}
+	})
+}
+
+// repeated walks a loop's body, walk, which may run no times, under what narrow, nil for nothing, narrows by the
+// loop's condition; narrow gives the names it narrowed. An undef a variable held before it, which the body
+// replaces, is only possible past the loop: whether the loop runs is not known, and perl 5.42.0 -w is silent on `my $x =
+// undef; for (1 .. 3) { $x = $_ } print $x + 1`.
+func (w *nodeWalk[N]) repeated(narrow func() []string, walk func()) {
+	var replaced []scopedName
+	w.alternatives(1, false, func(int) bool {
+		var names []string
+		if narrow != nil {
+			names = narrow()
+		}
+		was := map[scopedName]types.Type{}
+		for _, name := range names {
+			if s := w.st.scopeOf(name); s != nil {
+				was[scopedName{s, name}] = s.symbols[name].Type
 			}
 		}
+		walk()
+		for v, before := range w.st.Touched() {
+			if !v.scope.open || before.Type&types.Undef == 0 || types.IsSubtype(types.Scalar, before.Type) {
+				continue
+			}
+			now := v.scope.symbols[v.name].Type
+			if now == types.None && len(w.left) > 0 {
+				// No value reaches the body's end: `$x = 5; last if defined $x`. What it held where it left counts.
+				now = cmp.Or(w.left[len(w.left)-1].held[v].Type, types.None)
+			}
+			if t, narrowed := was[v]; now&types.Undef == 0 && now != types.None && !(narrowed && now == t) {
+				replaced = append(replaced, v)
+			}
+		}
+		return false
+	})
+	for _, v := range replaced {
+		sym := v.scope.symbols[v.name]
+		sym.PossibleUndef = true
+		w.st.set(v, sym)
 	}
 }
 
@@ -99,15 +279,12 @@ func (w *nodeWalk[N]) enterLoop() func() {
 // rest of the loop runs only where cond holds, or fails. What the variables held before is noted for each loop around
 // it, as a label may leave any of them. perl 5.42.0 -w is silent on `next unless defined $x; print $x + 1`.
 func (w *nodeWalk[N]) leaveLoop(cond N, holds bool) {
-	if len(w.loops) == 0 {
+	if len(w.left) == 0 {
 		return
 	}
 	for _, g := range w.guards(cond, holds) {
-		if s := w.st.scopeOf(g.VarName); s != nil {
-			v := scopedName{s, g.VarName}
-			for _, left := range w.loops {
-				left[v] = types.Join(left[v], s.symbols[g.VarName].Type)
-			}
+		for _, d := range w.left {
+			w.note(d, g.VarName)
 		}
 	}
 	w.narrowBy(cond, holds)
@@ -175,6 +352,12 @@ func (w *nodeWalk[N]) applyGuards(guards []*guardResult) []string {
 
 // narrow is the type a value of type t has where g holds, and whether g says anything of it.
 func (g *guardResult) narrow(t types.Type) (types.Type, bool) {
+	if g.Type != types.Unknown {
+		if g.Negated {
+			return t, false
+		}
+		return g.Type, true
+	}
 	if g.Negated {
 		return types.NegateGuard(guardedType(t), g.Guard)
 	}
@@ -236,6 +419,9 @@ func (w *nodeWalk[N]) guardedElement(n N, r int, t types.Type) types.Type {
 	}
 	if sigil, name, ok := w.variable(n.Child(r, 0)); ok && sigil == "$" {
 		held := w.lookupVar(sigil, name)
+		if d, ok := w.evalAround(); ok {
+			w.note(d, "$"+name)
+		}
 		w.st.UpdateType("$"+name, held&(types.BlessedRef&^(types.Object|types.Regex))|ref)
 	}
 	return t
@@ -313,8 +499,7 @@ func factsInBoth(a, b map[scopedName]types.Type) map[scopedName]types.Type {
 	return both
 }
 
-// guard is the guard the condition n states, nil for none: a scalar's truth, `defined`, `ref`, `isa`, a function
-// guardFunctionTable lists, and what `!`, `&&` and `||` make of them. With user a call of a sub of this file whose
+// guard is the guard the condition n states, nil for none: a scalar's truth, `defined`, `ref`, `isa`, a sub whose .tpm says `:guard(...)`, and what `!`, `&&` and `||` make of them. With user a call of a sub of this file whose
 // result is itself such a guard on its parameter is one on its argument.
 func (w *nodeWalk[N]) guard(n N, user bool) *guardResult {
 	on := func(v N, g types.GuardPattern) *guardResult {
@@ -334,10 +519,10 @@ func (w *nodeWalk[N]) guard(n N, user bool) *guardResult {
 	case "term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE":
 		return w.guard(u.Child(0, 1), user)
 	case "termbinop ::= term ANDAND term", "expr ::= expr ANDOP expr":
-		return compound("&&", w.guard(u.Child(0, 0), user), w.guard(u.Child(0, 2), user))
+		return compound("&&", w.stillTrue(w.guard(u.Child(0, 0), user), u.Child(0, 2)), w.guard(u.Child(0, 2), user))
 	case "termbinop ::= term OROR term", "expr ::= expr OROP expr":
 		if op := w.text(u.Child(0, 1)); op == "||" || op == "or" { // not `xor`
-			return compound("||", w.guard(u.Child(0, 0), user), w.guard(u.Child(0, 2), user))
+			return compound("||", w.stillTrue(w.guard(u.Child(0, 0), user), u.Child(0, 2)), w.guard(u.Child(0, 2), user))
 		}
 		return nil
 	case "termrelop ::= term NCRELOP term":
@@ -360,6 +545,9 @@ func (w *nodeWalk[N]) guard(n N, user bool) *guardResult {
 	}
 	switch nodeRules[rule] {
 	case rBuiltin:
+		if ran, ok := w.ranThrough[u.ID()]; ok {
+			return ran
+		}
 		name, args, _ := w.builtinCall(n)
 		if len(args) != 1 {
 			return nil
@@ -383,12 +571,79 @@ func (w *nodeWalk[N]) guard(n N, user bool) *guardResult {
 			}
 			return w.userGuard(body, arg.VarName)
 		}
-		if g, ok := guardFunctionTable[bareName(colons(name))]; ok {
+		c, _ := w.callee(name, u.Span().Start)
+		if g, ok := w.opts.Index.guard(c.module, bareName(colons(name))); ok {
 			return on(args[0], g)
 		}
 		return nil
 	}
 	return on(n, types.GuardPattern{Kind: types.GuardTruthy})
+}
+
+// stillTrue is g without its guards on the variables and arrays later, which runs after it, writes: `defined $x &&
+// !defined($x = shift)` says nothing by its left of what $x holds past it.
+func (w *nodeWalk[N]) stillTrue(g *guardResult, later N) *guardResult {
+	if g == nil {
+		return nil
+	}
+	return without(g, w.writtenIn(later))
+}
+
+// without is g without its guards on the variables, and on the elements of the arrays, written names.
+func without(g *guardResult, written map[string]bool) *guardResult {
+	switch array, _, element := strings.Cut(strings.TrimPrefix(g.VarName, "$"), "["); {
+	case g.Compound != nil:
+		var sides [2]*guardResult
+		for i, side := range []*guardResult{g.Compound.Left, g.Compound.Right} {
+			if side != nil {
+				sides[i] = without(side, written)
+			}
+		}
+		return compound(g.Compound.Op, sides[0], sides[1])
+	case element && written["@"+array], !element && written["$"+array]:
+		return nil
+	}
+	return g
+}
+
+// writtenIn is each variable n writes, by name: by an assignment, `++`, a substitution, or a builtin that writes its
+// argument, `chomp $x` or `undef $x`. A write to an element is one to the array or hash that holds it. What a sub n
+// calls writes through @_ is not found.
+func (w *nodeWalk[N]) writtenIn(n N) map[string]bool {
+	written := map[string]bool{}
+	add := func(t N) {
+		w.each(t, func(c N) {
+			if sigil, name, ok := w.variable(c); ok {
+				if agg, held := w.aggregate[c.ID()]; held {
+					sigil = agg
+				}
+				written[sigil+name] = true
+			}
+		})
+	}
+	w.each(n, func(c N) {
+		for r := range c.Readings() {
+			switch rule := ruleText(c.Rule(r)); nodeRules[rule] {
+			case rAssign:
+				add(c.Child(r, 0))
+			case rIncDec:
+				add(c)
+			case rBinop:
+				if p, prule := w.unwrap(c.Child(r, 2)); nodeRules[prule] == rPattern && slices.Contains([]string{"s", "tr", "y"}, quoteOp(w.text(p))) {
+					add(c.Child(r, 0))
+				}
+			case rBuiltin:
+				name, args, _ := w.builtinCall(c)
+				sigs := w.core.builtin(name)
+				for i, a := range args {
+					if name == "undef" || aliasedSlot(sigs, i) {
+						add(a)
+					}
+				}
+			}
+		}
+	})
+	return written
 }
 
 // refEqGuard is the guard `ref($v) eq 'TYPE'` states on $v, that it is such a reference, or `ref(\$v) eq 'TYPE'`, of
@@ -428,13 +683,18 @@ func (w *nodeWalk[N]) assignedVar(n N) N {
 // userGuard is the guard on arg a call of the sub whose body is body states: the sub takes one parameter, which only
 // its declaration writes, and what it returns, its one return or its last statement, is a guard on that alone.
 func (w *nodeWalk[N]) userGuard(body N, arg string) *guardResult {
-	params := w.subParams(body)
-	if len(params) != 1 || w.assignedNames(body)[params[0]] {
+	params, stmts := w.subParams(body), w.statements(body)
+	if len(params) != 1 || len(stmts) == 0 {
 		return nil
 	}
-	stmts := w.statements(body)
-	if len(stmts) == 0 {
-		return nil
+	rest := stmts
+	if len(w.unpacksArgs(stmts[0])) > 0 || w.shiftParam(stmts[0]) != "" {
+		rest = stmts[1:]
+	}
+	for _, s := range rest {
+		if w.mayWrite(s, params[0]) {
+			return nil
+		}
 	}
 	returns := 0
 	w.each(body, func(n N) {
@@ -454,6 +714,35 @@ func (w *nodeWalk[N]) userGuard(body N, arg string) *guardResult {
 		return nil
 	}
 	return remapGuardVar(g, params[0], arg)
+}
+
+// mayWrite reports whether n, a statement of a sub whose parameter is param, may write it or the argument it was given:
+// a write of it or of @_, a reference taken to either, a foreach over it, or a call of a sub given it, whose @_ aliases
+// it. A goto may leave for another sub, or skip what the last statement would say.
+func (w *nodeWalk[N]) mayWrite(n N, param string) bool {
+	written := w.writtenIn(n)
+	found := written[param] || written["@_"]
+	named := func(n N) {
+		w.each(n, func(v N) {
+			sigil, name, ok := w.variable(v)
+			found = found || ok && (sigil+name == param || name == "_") // $_[0] names $_ and @_
+		})
+	}
+	w.each(n, func(c N) {
+		for r := range c.Readings() {
+			switch nodeRules[ruleText(c.Rule(r))] {
+			case rRefgen, rCall, rMethod, rFor:
+				named(c)
+			case rModifier:
+				if c.Child(r, 1).Symbol() == "KW_FOR" {
+					named(c.Child(r, 2))
+				}
+			case rLoopex:
+				found = found || w.text(c.Child(r, 0)) == "goto"
+			}
+		}
+	})
+	return found
 }
 
 // fileSubs is the body of each package sub the file declares at its top level, by its qualified name, the last
@@ -480,6 +769,14 @@ func (w *nodeWalk[N]) fileSubs() map[string]N {
 			}
 		}
 	}
+	w.each(w.root, func(n N) {
+		if l, _, ok := w.assignment(n); ok {
+			if u, rule := w.unwrap(l); nodeRules[rule] == rGlob {
+				sp := u.Child(0, 1).Span()
+				delete(w.topSubs, qualify(colons(string(w.src[sp.Start:sp.End])), pkg)) // `*ok = sub {...}`
+			}
+		}
+	})
 	return w.topSubs
 }
 
@@ -491,7 +788,10 @@ type guardResult struct {
 	Guard     types.GuardPattern
 	Negated   bool
 	ClassName string // Set for GuardIsa guards: the class name on the RHS of "isa"
-	Compound  *compoundGuard
+	// Type is what the variable holds where the guard holds, in place of what Guard says: for an eval's block, see
+	// evalBlock. Unknown for any other guard.
+	Type     types.Type
+	Compound *compoundGuard
 }
 
 // compoundGuard holds the structure of a compound boolean guard expression.
@@ -502,15 +802,6 @@ type compoundGuard struct {
 	Op    string // "&&" or "||"
 	Left  *guardResult
 	Right *guardResult
-}
-
-// guardFunctionTable maps known guard function base names to their guard patterns.
-// Both bare names and fully-qualified names are recognized — the package prefix
-// is stripped before lookup.
-var guardFunctionTable = map[string]types.GuardPattern{
-	"blessed": {Kind: types.GuardIsa},
-	"reftype": {Kind: types.GuardRef},
-	"is_bool": {Kind: types.GuardBool},
 }
 
 // guardedType is the type a guard narrows a variable from. Every name a
@@ -579,6 +870,7 @@ func flattenGuards(guard *guardResult, negate bool) []*guardResult {
 			Guard:     guard.Guard,
 			Negated:   guard.Negated != negate, // XOR: outer negate flips the leaf
 			ClassName: guard.ClassName,
+			Type:      guard.Type,
 		}
 		return []*guardResult{leaf}
 	}

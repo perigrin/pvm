@@ -73,8 +73,8 @@ func (w *nodeWalk[N]) callRule(kind nodeRule, n N, r int) (types.Type, bool) {
 // written. Its own variables keep the types it gives them. It reads a variable from around it as widenWritten says,
 // and what it does to one is not kept, except that one it writes is widened after it. It is what f's returns give.
 func (w *nodeWalk[N]) code(body N, f func()) subReturns {
-	saved, pkg, strict, match, off, elems, loops := w.returns, w.pkg, w.strict, w.match, w.warningsOff, w.elems, w.loops
-	w.elems, w.loops = nil, nil // the elements may be written, and the loops over, when it is called
+	saved, pkg, strict, match, off, elems, left := w.returns, w.pkg, w.strict, w.match, w.warningsOff, w.elems, w.left
+	w.elems, w.left = nil, nil // the elements may be written, and the loops and evals over, when it is called
 	w.returns, w.match = &subReturns{known: true}, ""
 	w.st.PushFrame()
 	w.st.EnterScope("sub")
@@ -85,7 +85,7 @@ func (w *nodeWalk[N]) code(body N, f func()) subReturns {
 	w.st.UndoFrameIn(scope)
 	w.blocks[body.Span().Start] = body.Span().End
 	rs := *w.returns
-	w.returns, w.pkg, w.strict, w.match, w.warningsOff, w.elems, w.loops = saved, pkg, strict, match, off, elems, loops
+	w.returns, w.pkg, w.strict, w.match, w.warningsOff, w.elems, w.left = saved, pkg, strict, match, off, elems, left
 	// After the code a variable it writes holds what it held or what the code wrote, as it has run or not: perl
 	// 5.42.0 -w prints 6 for `my $p = undef; sub w { $p = 5 } w(); print $p + 1`.
 	// shortcut: flow-insensitive, as infer.go's decl is; reading the writes of the subs a call reaches would keep the
@@ -601,9 +601,11 @@ func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 	own, defined := w.st.Lookup(q)
 	if d, ok := w.imported(name, pos); ok && !(defined && own.Kind == SymSubroutine && int(own.StartByte) >= d.Pos) {
 		if len(d.Signatures) > 0 {
-			return callee{sigs: d.Signatures, proto: d.Prototype}, true
+			return callee{sigs: d.Signatures, proto: d.Prototype, module: d.Module}, true
 		}
-		return w.opts.Index.sub(d.Module, qualify(bareName(q), d.Module))
+		c, ok := w.opts.Index.sub(d.Module, qualify(bareName(q), d.Module))
+		c.module = d.Module
+		return c, ok
 	}
 	if defined && own.Kind == SymSubroutine {
 		return callee{ret: own.ReturnType, possible: own.PossibleUndef}, own.ReturnType != types.Unknown
@@ -613,7 +615,7 @@ func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 		for _, d := range w.opts.Loaded.Defined {
 			if d.Name == q && d.Pos <= pos {
 				if len(d.Signatures) > 0 {
-					return callee{sigs: d.Signatures, proto: d.Prototype}, true
+					return callee{sigs: d.Signatures, proto: d.Prototype, module: d.Module}, true
 				}
 				module = d.Module
 			}
@@ -622,7 +624,9 @@ func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 	if module == "" && qualified {
 		module = q[:strings.LastIndex(q, "::")]
 	}
-	return w.opts.Index.sub(module, q)
+	c, ok := w.opts.Index.sub(module, q)
+	c.module = module
+	return c, ok
 }
 
 // imported is the latest declaration the loader gives name before pos: of the package's sub it names, whichever package

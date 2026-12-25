@@ -373,6 +373,28 @@ signatures say the rest: `map`, `grep` and `sort` take a block in their first
 slot (`blockFirst`), and `push`, `unshift` and `splice` take an array by
 reference and a list, which goes into it (`fills`).
 
+What a true call of a sub proves of its argument, `blessed $x`, is its
+module's `.tpm`'s `:guard(...)`, and counts only where the call resolves to
+that sub (`callee`); the same test refuses a table of any module's subs.
+
+## Where paths part and meet
+
+A condition narrows what it tests where it holds, and what follows a branch that
+always leaves (`node_guard.go`, `node_flow.go`). Five rules bound that, each held
+to perl in `TestNodeInferFlowIsPerls`:
+
+- A write under a test of the variable itself, `$x = 5 unless defined $x`,
+  joins what the variable was where the write did not run, not what it was
+  before.
+- A loop may run no times. An undef its body replaces is only possible past it,
+  so it is silent unless `WarnPossibleUndef` is set.
+- A die an `eval` or a `try` catches proves nothing past it, except where the
+  `eval` is itself tested and is true.
+- A condition that writes a variable after testing it proves nothing of it, and
+  a sub that may write its parameter is no guard.
+- `no warnings` is read as `warnings.pm` reads it. A list that is not literal
+  turns both categories off, since which it names is not known.
+
 ## Elements and captures
 
 The symbol table holds the type of an aggregate's elements, a constant hash

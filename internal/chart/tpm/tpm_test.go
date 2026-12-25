@@ -36,12 +36,12 @@ func shipped(t *testing.T) map[string][]byte {
 	return files
 }
 
-// TestTPMRecognisesShippedFiles: decision §4.1 and §5.1, every one of the 55 shipped files is recognized on the
+// TestTPMRecognisesShippedFiles: decision §4.1 and §5.1, every one of the 56 shipped files is recognized on the
 // chart's engine and its forest built.
 func TestTPMRecognisesShippedFiles(t *testing.T) {
 	files := shipped(t)
-	if len(files) != 55 {
-		t.Fatalf("%d shipped .tpm files, want 55", len(files))
+	if len(files) != 56 {
+		t.Fatalf("%d shipped .tpm files, want 56", len(files))
 	}
 	for name, src := range files {
 		f, err := Read(src)

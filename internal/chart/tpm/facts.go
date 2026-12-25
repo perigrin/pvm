@@ -56,6 +56,8 @@ type Package struct {
 	ExtraArgs map[string]bool
 	// Elements is what the elements of the list a sub gives are, from `:elements(...)`, one of elementKinds.
 	Elements map[string]string
+	// Guards is what a true return of a sub proves of its argument, from `:guard(...)`, one of guardKinds.
+	Guards map[string]string
 	// Strong are the subs marked `:strong`: each parses as itself whatever sub of its name there is.
 	Strong map[string]bool
 }
@@ -321,8 +323,12 @@ var subAttrs = map[string]bool{
 	"infix": true, "prefix": true, "postfix": true,
 	"tighter": true, "looser": true, "equiv": true, "assoc": true,
 	"keyword": true, "statement": true, "sublike": true, "hint": true, "extra_args": true, "strong": true,
-	"elements": true,
+	"elements": true, "guard": true,
 }
+
+// guardKinds are what `:guard(...)` may say a true return proves of the sub's one argument: that it is a blessed
+// reference, a reference, or a Boolean.
+var guardKinds = map[string]bool{"object": true, "ref": true, "bool": true}
 
 // elementKinds are what `:elements(...)` may say: the elements of the first argument, those of the list, what the block
 // gives for each, or keys.
@@ -469,13 +475,23 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 	}
 	if a, ok := attrNamed(attrs, "elements"); ok {
 		if !elementKinds[a.args] {
-			r.errorf("sub %s: :elements(%s) is none of container, list, block and keys", name, a.args)
+			r.errorf("sub %s: :elements(%s) is none of container, list, result and keys", name, a.args)
 			return
 		}
 		if p.Elements == nil {
 			p.Elements = map[string]string{}
 		}
 		p.Elements[name] = a.args
+	}
+	if a, ok := attrNamed(attrs, "guard"); ok {
+		if !guardKinds[a.args] {
+			r.errorf("sub %s: :guard(%s) is none of object, ref and bool", name, a.args)
+			return
+		}
+		if p.Guards == nil {
+			p.Guards = map[string]string{}
+		}
+		p.Guards[name] = a.args
 	}
 	if _, ok := attrNamed(attrs, "strong"); ok {
 		if p.Strong == nil {

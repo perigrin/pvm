@@ -354,7 +354,11 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 		// from the sub.
 		saved := w.returns
 		w.returns = nil
-		w.children(n, r)
+		if c := n.Child(r, n.Children(r)-1); base == "eval" && c.Symbol() == "block" {
+			w.evalBlock(n, func() { w.children(n, r) })
+		} else {
+			w.children(n, r)
+		}
 		w.returns = saved
 	} else if _, topic := w.st.Lookup("$_"); topic && lists {
 		// $_ is each element here, whatever a loop around the call made it.

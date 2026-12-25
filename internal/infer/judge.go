@@ -686,13 +686,18 @@ type warningsOff struct {
 }
 
 // set turns the categories words names off, for `no warnings`, or back on,
-// for `use warnings`. No word, or "all", names both. A category PSC maps
-// no diagnostic to changes nothing.
+// for `use warnings`. No word, "all", or FATAL or NONFATAL alone names
+// both, and a use turns `-category` off, as perl 5.42.0's warnings.pm has
+// it. No other category holds either: `no warnings "io"` changes nothing.
 func (w *warningsOff) set(off bool, words []string) {
-	if len(words) == 0 {
+	if len(words) == 0 || len(words) == 1 && (words[0] == "FATAL" || words[0] == "NONFATAL") {
 		words = []string{"all"}
 	}
 	for _, c := range words {
+		off := off
+		if rest, ok := strings.CutPrefix(c, "-"); ok {
+			c, off = rest, true
+		}
 		switch c {
 		case "all":
 			w.uninitialized, w.numeric = off, off
