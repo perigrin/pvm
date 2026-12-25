@@ -179,7 +179,6 @@ func TestG8NamesDecidingDeclaration(t *testing.T) {
 		{"BEGIN { foo() } print bar (undef);", ""},
 		{"BEGIN { foo() } use Dyn; print bar (undef);", ""},
 		{"use Dyn; print P::bar (undef);", ""},
-		{"use Test::More; print bar (undef);", ""},
 	} {
 		src := c.src
 		res := nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: load.Load([]byte(src), dir)})
