@@ -650,6 +650,12 @@ func TestResolveFeatures(t *testing.T) {
 		{"sub f :Foo (bar) {}", false},
 		{"my $x :shared ($y);", false},
 		{"sub f :prototype ($) {}", false},
+		{"sub f :lvalue prototype ($) {}", false},
+		// the sub after a conditional's : is no attribute's name, so its ( may stand off: Carp, File::Path, Tie::RefHash
+		{"my $u; *X = $u ? sub () { 1 } : sub () { 0 };", true},
+		{"my $u; my $x = $u ? 1 : $u ? sub ($) { 1 } : sub ($$) { 0 };", true},
+		{"use v5.36; my $u; my $x = $u ? 1 : sub ($x) { 0 };", true},
+		{"my $u; my $x = $u ? 1 : sub :lvalue ($) { 0 };", false},
 		{"sub f :prototype ($x) {}", false},
 		{"sub f :prototype($) {}", true},
 		{"my $s = sub :prototype($) {1};", true},
