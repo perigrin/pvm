@@ -544,7 +544,7 @@ use List::Util; $z = time ~x 3;	MULOP	($z = (time x 3));
 use List::Util; $z = foo ~x 3;	MULOP	($z = 'foofoofoo');
 use List::Util; $z = foo x ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
 use List::Util; $z = $y x ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
-BEGIN { *x = sub () {1} } x ~x <A>;	REFUSED	sub BEGIN { (*x = sub () { 1 } ); } (1 x readline(A));
+BEGIN { *x = sub () {1} } x ~x <A>;	MULOP	sub BEGIN { (*x = sub () { 1 } ); } (1 x readline(A));
 use v5.38; use experimental 'class'; class Foo { field $x; method ~x { return $x; } }	BAREWORD	sub BEGIN { (require v5.38); () } { package Foo; ; method x { (return $x); } }
 use v5.38; use experimental 'class'; class Foo { method ~x($y) { 1 } method m { $_[0]->x x 3 } }	BAREWORD	sub BEGIN { (require v5.38); () } { (); package Foo; method x ($y) { 1; } method m { ($_[0]->x x 3); } }
 use v5.38; use experimental 'class'; class Foo { method m { __CLASS__ ~x 3 } }	MULOP	sub BEGIN { (require v5.38); () } { (); package Foo; method m { (XXX x 3); } }
@@ -576,3 +576,53 @@ use feature 'switch'; no warnings; for (1) { when (1) { break ~x 3 } }	MULOP	for
 use feature 'switch'; no warnings; for (1) { when (1) { break ~x $y } }	MULOP	foreach $_ (1) { when (1) { ((break) x $y); } }
 use feature 'switch'; no warnings; for (1) { when (1) { break ~x; } }	REFUSED	refused: syntax error at -e line 1, near "x;"
 $z = break ~x 3;	MULOP	($z = 'breakbreakbreak');
+$z = fc ~x %h;	MULOP	($z = ('fc' x %h));
+$z = any ~x &y;	MULOP	($z = ('any' x &y));
+$z = default ~x <A>;	MULOP	($z = ('default' x readline(A)));
+$z = isa ~x / 2; #/;	MULOP	($z = ('isa' x / 2; #/));
+$z = isa ~x .3;	MULOP	($z = '');
+$z = continue ~x %h;	MULOP	($z = ((continue) x %h));
+$z = BEGIN ~x %h;	MULOP	($z = ('BEGIN' x %h));
+$z = say ~x &y;	MULOP	($z = ('say' x &y));
+use feature 'switch'; no warnings; for (1) { when (1) { break ~x %h } }	MULOP	foreach $_ (1) { when (1) { ((break) x %h); } }
+use feature 'fc'; { no feature 'fc'; } *fc ~x &y;	MULOP	{ (); ; } (*fc x &y);
+use constant x => 5; $z = fc ~x %h;	MULOP	($z = ('fc' x %h));
+use constant x => 5; $z = fc ~x / 2;	REFUSED	refused: Search pattern not terminated at -e line 1.
+use feature 'fc'; use constant x => 5; $z = fc ~x / 2;	BAREWORD|FUNC0SUB	($z = '2.5');
+use feature 'fc'; use constant x => 5; $z = fc ~x %h;	BAREWORD|FUNC0SUB	($z = fc((5 % 'h')));
+use feature 'fc'; $z = fc ~x / 2;	BAREWORD	($z = fc(('x' / 2)));
+use feature 'isa'; $z = $o isa ~x / 2;	BAREWORD	($z = ($o isa ('x' / 2)));
+use feature 'isa'; $z = $o isa ~x;	BAREWORD	($z = ($o isa 'x'));
+use feature 'say'; use constant x => 5; say ~x / 2;	BAREWORD|FUNC0SUB	say(2.5);
+use feature 'class'; no warnings; CORE::class ~x {1}	BAREWORD	{ package x; '???'; }
+use feature 'current_sub'; $z = __SUB__ ~x %h;	MULOP	($z = (undef x %h));
+sub foo {1} $z = $o->foo ~x %h;	MULOP	sub foo { 1; } ($z = ($o->foo x %h));
+sub foo {1} $z = &foo ~x %h;	MULOP	sub foo { 1; } ($z = (&foo x %h));
+sub foo {1} $z = $o->foo ~x / 2; #/;	MULOP	sub foo { 1; } ($z = ($o->foo x / 2; #/));
+$z = foo ~x %h;	MULOP	($z = ('foo' x %h));
+$z = foo ~x &y;	MULOP	($z = ('foo' x &y));
+sub foo () {1} $z = foo ~x %h;	MULOP	sub foo () { 1; } ($z = (1 x %h));
+sub foo ($) {1} $z = foo ~x / 2;	BAREWORD	sub foo ($) { 1; } ($z = foo(('x' / 2)));
+$z = do {1} ~x %h;	MULOP	($z = (do { 1 } x %h));
+$z = eval {1} ~x %h;	MULOP	($z = (eval { do { 1 } } x %h));
+$z = [1] ~x %h;	MULOP	($z = ([1] x %h));
+$z = {a=>1} ~x %h;	MULOP	($z = ({'a', 1} x %h));
+$z = Foo::->bar ~x %h;	MULOP	($z = ('Foo'->bar x %h));
+$z = time ~x %h;	MULOP	($z = (time x %h));
+$z = $h{fc} ~x %h;	MULOP	($z = ($h{'fc'} x %h));
+$z = foo::bar ~x %h;	MULOP	($z = ('foo::bar' x %h));
+CORE::class ~x; $z = 1;	BAREWORD	package x; ($z = 1);
+use feature 'class'; no warnings; CORE::class Foo {CORE::method ~x {1}}	BAREWORD	{ (); package Foo; method x { 1; } }
+$z = CORE::fc ~x $y;	METHCALL0	($z = CORE::fc($y->x));
+$z = CORE::fc ~x / 2;	REFUSED	($z = CORE::fc(('x' / 2)));
+$z = CORE::lc ~x / 2;	REFUSED	($z = lc(('x' / 2)));
+$z = CORE::time ~x %h;	MULOP	($z = (time x %h));
+$z = CORE::evalbytes ~x;	BAREWORD	($z = CORE::evalbytes('x'));
+use constant x => 5; $z = sub {1} ~x %y;	MULOP	($z = (sub { 1; } x %y));
+$z = lc ~x / 2;	BAREWORD	($z = lc(('x' / 2)));
+$z = Foo::fc ~x %h;	MULOP	($z = ('Foo::fc' x %h));
+print time ~x %h;	MULOP	print((time x %h));
+print fc ~x %h;	BAREWORD	print(fc ('x' % 'h'));
+no warnings; sub any {1} $z = any ~x / 2;	BAREWORD	sub any { 1; } ($z = any(0.0));
+sub fc () {1} $z = fc ~x %h;	MULOP	sub fc () { 1; } ($z = (1 x %h));
+use feature 'switch'; no warnings; for (1) { when (1) { print break ~x %h } }	MULOP	foreach $_ (1) { when (1) { print(((break) x %h)); } }

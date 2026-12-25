@@ -906,8 +906,9 @@ func (r *resolver) repeats(k int, set []int) bool {
 		return false
 	}
 	before := r.tab.TerminalSets[r.s.Tokens[k-1].TerminalSet]
-	if !slices.Contains(before, r.g.func0) && !slices.Contains(before, r.g.func0op) && r.feature(k-1, before) {
-		r.dead[[2]int{k, r.g.mulop}] = true // after a keyword that is no term, its feature on, x is a name or starts a term: `method x {1}`
+	if !slices.Contains(before, r.g.func0) && !slices.Contains(before, r.g.func0op) && (r.feature(k-1, before) ||
+		strings.HasPrefix(r.text(k-1), "CORE::") && slices.ContainsFunc(before, func(x int) bool { return r.g.keyword[x] })) {
+		r.dead[[2]int{k, r.g.mulop}] = true // after a keyword that is no term, its feature on or CORE:: before it, x is a name or starts a term: `method x {1}`
 		return false
 	}
 	if r.s.Raw[r.s.Tokens[k-1].Index].OpensBlock || r.afterX == k {

@@ -1489,9 +1489,8 @@ file's own sub once it is imported (`use subs 'hex'; sub hex ()
   a block's `}` `internal/lexer` cannot tell whether a statement ended: it
   opens a pattern at the `/` of `x / 2`, which is refused, and reads the `&` of
   `sub x () {7} x x & 3` as a sub's sigil, as perl does, but in
-  `do {1} x x & 3` too, where perl reads an operator. A sub made at BEGIN time
-  (`BEGIN { *x = sub () {1} } x x <A>;`) is undeclared to it, so the `<` after
-  the second `x` opens a readline, which is refused.
+  `do {1} x x & 3` too, where perl reads an operator. After a `CORE::` operator
+  that takes an argument, `CORE::lc x / 2` opens a pattern too and is refused.
 - An undeclared word before a scalar in a filehandle's slot is the handle, so
   `binmode x $y` is not perl's `binmode($y->x)`. toke.c's `intuit_method`
   takes a name that starts with no capital for a method there, after any such

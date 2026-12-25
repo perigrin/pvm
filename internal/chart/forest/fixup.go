@@ -211,6 +211,23 @@ func wordToken(s *lex.Stream, at int) int {
 // decide is the reading toke.c gives the branch point's word at token k, by what resolve's lookup finds it names
 // there and the features in force (rule).
 func (r *resolver) decide(k int) lexer.Reading {
+	p := k - 1
+	if r.is(p, "sort") {
+		return lexer.ReadList // its sub's name, whatever the prototype
+	}
+	if r.is(k, "x") && p >= 0 {
+		run := p
+		for run > 0 && r.is(run, "x") {
+			run--
+		}
+		// shortcut: which x of a run after a block's } is the word turns on whether the } ended a statement, so each is
+		// taken as the operator; upgrade when the lexer marks what a } closes.
+		// Any other x is the operator (repeats) unless the word before it, no feature keyword in force, wants a term itself.
+		if r.s.Raw[r.s.Tokens[run].Index].OpensBlock || r.repeats(k, r.tab.TerminalSets[r.s.Tokens[k].TerminalSet]) &&
+			(!r.isWord(p) || r.feature(p, r.tab.TerminalSets[r.s.Tokens[p].TerminalSet]) || r.decide(p) == lexer.ReadOperator) {
+			return lexer.ReadList
+		}
+	}
 	d, st := r.lookup(r.text(k), k)
 	return r.rule(k, st == declared, d.proto)
 }

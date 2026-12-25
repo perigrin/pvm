@@ -749,7 +749,11 @@ func (l *lexer) emit(k Kind, start int) {
 		anonHead:        l.anonHead,
 		// A sub's name after its `&` is a whole term too, whatever keyword it
 		// spells: perl 5.44.0 reads `&gt*&;` as `&gt * &;`.
-		declaredNiladic: k == Word && (l.niladicSub(len(l.toks)-1) ||
+		// A keyword stays the keyword unless a lexical sub shadows it here
+		// (LexSub): `our sub if() {42} $x = if if if` is `$x = if() if if()`.
+		// shortcut: constSubs is by bare name for the whole file, as in
+		// wordTakesTerm; upgrade both sites together.
+		declaredNiladic: k == Word && (l.constSubs[string(l.src[start:l.pos])] && (l.toks[len(l.toks)-1].LexSub || !IsKeyword(string(l.src[start:l.pos]))) ||
 			l.afterFuncSigilAt(len(l.toks)-1) || globName),
 		// Only a WORD can need the lookahead, or the `(` of a block-taking
 		// word's parenthesised call. Every other token would pay a byte scan
@@ -948,43 +952,4 @@ func (l *lexer) useArg(k Kind, start int) bool {
 	word := string(l.src[start:l.pos])
 	l.useHead = k == Word && (word == "use" || word == "no") && (l.expect == XState || l.expect == XBlock)
 	return k == Word && afterKeyword
-}
-
-// niladicSub reports whether the word toks[i] calls a sub the file declared with an empty prototype, so that an
-// operator follows it; l.expect is still the word's own.
-// A keyword stays the keyword unless a lexical sub shadows it here (LexSub): `our sub if() {42} $x = if if if` is
-// `$x = if() if if()`. `x` is a word where no operator is expected (toke.c's KEY_x): after `sub x () {1}`, `$y = x / 2`
-// divides. The word after sort is its sub's name whatever its prototype, and a term follows.
-// shortcut: constSubs is by bare name for the whole file, as in wordTakesTerm; upgrade both sites together.
-func (l *lexer) niladicSub(i int) bool {
-	w := string(l.src[l.toks[i].Start:l.toks[i].End])
-	if !l.constSubs[w] {
-		return false
-	}
-	p := l.significantBefore(i)
-	if p >= 0 && string(l.src[l.toks[p].Start:l.toks[p].End]) == "sort" {
-		return false
-	}
-	if l.toks[i].LexSub || !IsKeyword(w) {
-		return true
-	}
-	if w != "x" || l.expect == XOperator || l.repeatsAt(i) {
-		return false
-	}
-	// shortcut: which x of a run after a block's } is the word turns on whether the } ended a statement, which no token
-	// says, so none is the sub's call there, and `&` after it stays a sigil; upgrade when the lexer marks what a } closes.
-	for p >= 0 && string(l.src[l.toks[p].Start:l.toks[p].End]) == "x" {
-		p = l.significantBefore(p)
-	}
-	return p < 0 || l.toks[p].Kind != CloseBracket || !l.toks[p].OpensBlock
-}
-
-// repeatsAt reports whether an x at toks[i] is the repetition operator (toke.c's KEY_x): the token before it ends a
-// term, and is no print's filehandle and no sub that takes arguments, after which a term follows.
-func (l *lexer) repeatsAt(i int) bool {
-	p := l.significantBefore(i)
-	if p >= 0 && l.toks[p].Kind == Word && l.wordTakesTerm(i) {
-		return l.subs[l.qualify(string(l.src[l.toks[p].Start:l.toks[p].End]))]
-	}
-	return l.endsTerm(p)
 }

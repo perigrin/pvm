@@ -229,15 +229,12 @@ func (c *Cursor) Candidate(word Token) bool {
 		l.expect == XOperator || l.expect == XPostDeref || l.globStar || l.sawAttrColon || l.attrArgDepth > 0 {
 		return false
 	}
-	if _, ok := l.subs[l.qualify(w)]; ok || l.constSubs[w] || l.lexSubInScope(w) {
+	if _, ok := l.subs[l.qualify(w)]; w != "x" && (ok || l.constSubs[w]) || l.lexSubInScope(w) {
 		return false
 	}
 	j := l.significantBefore(len(l.toks))
 	if j < 0 {
 		return true
-	}
-	if w == "x" && l.repeatsAt(len(l.toks)) {
-		return false // the repetition operator (toke.c's KEY_x)
 	}
 	if l.toks[j].Kind == FuncSigil {
 		return false
