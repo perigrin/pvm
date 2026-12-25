@@ -47,6 +47,8 @@ type Unread struct {
 	Pos          int
 	Package      string
 	Reason       string
+	// hints is whether what is unread may only set hints, and declares no name
+	hints bool
 }
 
 // Operator is an infix operator a `.tpm` brings into scope at Pos, with its level in the chart's order, placed among
