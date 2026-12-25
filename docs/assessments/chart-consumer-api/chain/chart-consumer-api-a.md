@@ -2901,7 +2901,7 @@ The copy of this issue was lost with a machine on 2026-12-25. This is its full t
 
 ```yaml
 title: Accept a word or feature that an unread import may have supplied, with a gap
-state: pending
+state: done
 urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
@@ -2910,7 +2910,20 @@ blocks:
 - 01a27252-ecde-73cd-8f79-4d6c80951801
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-24T16:48:00Z
-updated: 2026-12-25T12:10:00.344762845Z
+updated: 2026-12-25T21:19:48.581334915Z
+sessions:
+- start_sha: 7f7ed0a9d27025773d4a60ad85ad2e3b8df904dd
+  end_sha: 7f7ed0a9d27025773d4a60ad85ad2e3b8df904dd
+  commits: 0
+  started_at: 2026-12-25T21:19:21.7072127Z
+  ended_at: 2026-12-25T21:19:22.681827756Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-179
+  timestamp: 2026-12-25T21:19:21.7072127Z
+- state: done
+  actor: agent:83bb085ccd05-179
+  timestamp: 2026-12-25T21:19:22.681827756Z
 ```
 
 ## Why
