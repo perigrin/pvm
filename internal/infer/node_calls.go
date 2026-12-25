@@ -563,7 +563,9 @@ func (w *nodeWalk[N]) calleeReturns(c callee, n N, args []N) types.Type {
 		argTypes[i] = w.typeOf(a)
 		shapes += w.shape(a)
 	}
-	return shapedCallReturns(c.sigs, argTypes, shapes, w.ctx[n.ID()])
+	t := shapedCallReturns(c.sigs, argTypes, shapes, w.ctx[n.ID()])
+	w.markPossibleUndef(n, t)
+	return t
 }
 
 // amperName is the sub an amper names, `&f` or `f` before its parentheses, "" for `&$code`.

@@ -136,12 +136,16 @@ func (w *nodeWalk[N]) declaredCall(name, proto string, sigs []types.Signature, n
 			check(sigs[c:c+1], args[:placed])
 		}
 	}
-	// A declared Undef beside another type is possible, not certain, unless the selection is Undef alone: calls.go's
-	// markPossibleUndef.
-	if sel.Returns&types.Undef != 0 && sel.Returns != types.Undef {
+	w.markPossibleUndef(n, sel.Returns)
+	return sel.Returns
+}
+
+// markPossibleUndef is calls.go's markPossibleUndef for the call n of a declared sub or method, which returns t: an
+// Undef beside another type is possible, not certain.
+func (w *nodeWalk[N]) markPossibleUndef(n N, t types.Type) {
+	if t&types.Undef != 0 && t != types.Undef {
 		w.possibleUndef[n.ID()] = true
 	}
-	return sel.Returns
 }
 
 // protoSlotAt reports whether proto, parens included, gives the i-th argument a slot of its own, before any `@` or `%`

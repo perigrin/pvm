@@ -116,6 +116,19 @@ func TestNodeInferTypedSignaturesFromTpm(t *testing.T) {
 	}
 }
 
+// TestNodeInferDeclaredMethodPossibleUndef: a method declared to return Str|Undef may give undef, so nothing is said where
+// its value is used as a string: File::Spec->catfile gives undef only without parts.
+func TestNodeInferDeclaredMethodPossibleUndef(t *testing.T) {
+	src := "use File::Spec;\nmy $p = File::Spec->catfile('a', 'b');\nopendir(my $d, $p);\n"
+	_, res, root := indexed(t, load.INC{}, src)
+	if got := callType(t, res, root, src, "File::Spec->catfile('a', 'b')"); got != ptypes.Str|ptypes.Undef {
+		t.Errorf("the call is %v, want Str|Undef", got)
+	}
+	if len(res.Diagnostics) != 0 {
+		t.Errorf("diagnostics %v, want none", res.Diagnostics)
+	}
+}
+
 // TestNodeProjectIndexNoImplicitRoots: the index searches the invocation's @INC and nothing else, neither the file's
 // directory nor a lib beside it, as perl 5.42.0 does: in that directory `perl -e 'require Foo'` dies "Can't locate
 // Foo.pm in @INC", and `perl -Ilib -e 'require Foo; print Foo::bar()'` prints 1.
