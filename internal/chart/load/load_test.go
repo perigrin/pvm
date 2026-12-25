@@ -750,6 +750,7 @@ func TestLoaderAutouseLoaded(t *testing.T) {
 		{"BEGIN { $INC{'E1.pm'} = 1 } use autouse E1 => 'f(;$$)';", "?", ""},
 		{"use X; use A1;", "", ""},
 		{"use A2;", "", ""},
+		{"use E1 (); use autouse $main::m, 'E1', 'f';", "", ""},
 		{"BEGIN { require './E1.pm' } use autouse E1 => 'f(;$$)';", "?", ""},
 		{"use X; use autouse 'E1';", "", ""},
 		{"use Data::Dumper; use autouse 'Carp' => 'f(;$$)';", "?", ""}, // known by its .tpm: perl's Data::Dumper loads Carp

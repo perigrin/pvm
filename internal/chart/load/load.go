@@ -154,6 +154,8 @@ type session struct {
 	top int
 	// pragmas are the quiet pragmas loaded so far, whose subs (pragmaSubs) perl defines once, at the first load
 	pragmas map[string]bool
+	// loads are the modules and pragmas loaded by the files now being read, in order
+	loads []loadedToo
 	// open are the scopes of the files compiled or run so far
 	open []*fileScope
 	// deaths counts what may have made perl die loading a file
@@ -188,6 +190,17 @@ type entry struct {
 	version string
 	// mayDie is whether loading it may die, by code of its own or of a module it loads
 	mayDie bool
+	// loads are the modules and pragmas that reading it loaded, in order, which have run once it has (ranToo).
+	loads []loadedToo
+}
+
+// loadedToo is one module, or a pragma where e is nil, that a file being read loads. first is whether that was its first
+// load, so that what it defines is in the reading file's own facts, and tags whether its top level's hint calls had then
+// reached a scope.
+type loadedToo struct {
+	module      string
+	e           *entry
+	first, tags bool
 }
 
 func newSession(inc INC, decl func(string) ([]byte, bool)) *session {
@@ -283,8 +296,21 @@ func (s *session) module(name string) *entry {
 			return e
 		}
 		s.nested++
-		deaths := s.deaths
+		deaths, loads := s.deaths, len(s.loads)
 		facts, reason := s.readSource(name, src, pos)
+		// reading a module does not run it, nor what it loads: its definitions may never reach a scope
+		e.loads = slices.Clone(s.loads[loads:])
+		s.loads = s.loads[:loads]
+		for i, l := range e.loads {
+			switch {
+			case !l.first:
+			case l.e == nil:
+				s.pragmas[l.module] = false
+			default:
+				e.loads[i].tags = l.e.loaded
+				l.e.ran, l.e.loaded = false, false
+			}
+		}
 		// a BEGIN block not read may die before the subs after it compile
 		e.mayDie = s.deaths > deaths || e.beginUnread
 		s.nested--

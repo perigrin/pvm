@@ -900,7 +900,7 @@ func (sr *stmtReader) choices(m int32, begin bool) (e *effect, why string) {
 			continue
 		}
 		g, no, _ := sr.expression(a, b, begin, "")
-		if g == nil || no != "" || g.kind != globEffect || g.target == "" || g.whole {
+		if g == nil || no != "" || g.kind != globEffect || g.whole {
 			return nil, ""
 		}
 		name := qualified(g.pkg, g.name)
@@ -2254,6 +2254,7 @@ func (s *session) require(sc *fileScope, path, method string, pos int, pkg strin
 		return
 	}
 	sc.makes(e.facts.stashes, path, pos, pkg)
+	s.ranToo(sc, e, use{module: path, end: pos, pkg: pkg})
 	if e.facts.Subs != nil {
 		// a required file compiles in the requiring package (on 5.42.0, `package Foo; BEGIN { require "./h.pl" }`
 		// defines Foo::helper), and a sub under its own package statement is that package's, main's included (with

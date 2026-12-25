@@ -314,7 +314,11 @@ func (s *session) define(sc *fileScope, e *entry, u use, used bool) {
 	if e.facts != nil && pragmaSubs[u.module] == nil {
 		sc.makes(e.facts.stashes, u.module, u.end, u.pkg)
 	}
-	if e.ran || e.facts == nil {
+	if e.facts == nil {
+		return
+	}
+	s.loads = append(s.loads, loadedToo{module: u.module, e: e, first: !e.ran})
+	if e.ran {
 		return
 	}
 	e.ran = true
@@ -328,6 +332,7 @@ func (s *session) define(sc *fileScope, e *entry, u use, used bool) {
 		}
 		return
 	}
+	s.ranToo(sc, e, u)
 	for _, key := range slices.Sorted(maps.Keys(e.facts.Subs)) {
 		d, name := e.facts.Subs[key], key
 		if own, ok := strings.CutPrefix(key, requirer+"::"); ok {
@@ -345,6 +350,27 @@ func (s *session) define(sc *fileScope, e *entry, u use, used bool) {
 		why := fmt.Sprintf("%s may define a sub that is not read: %s", u.module, strings.Join(e.facts.subGaps, "; "))
 		sc.defGaps = append(sc.defGaps, why)
 		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why})
+	}
+}
+
+// ranToo marks what e loads as loaded, now that e has run at u. What a module loaded first while e was read defines is in
+// e's facts; one that had run before that, in a file whose own load may have failed, is defined here.
+func (s *session) ranToo(sc *fileScope, e *entry, u use) {
+	for _, l := range e.loads {
+		switch {
+		case l.e == nil && l.first:
+			s.loads = append(s.loads, loadedToo{module: l.module, first: !s.pragmas[l.module]})
+			s.pragmas[l.module] = true
+		case l.e == nil:
+			s.pragma(sc, l.module, u.end, u.pkg)
+		case l.first:
+			s.loads = append(s.loads, loadedToo{module: l.module, e: l.e, first: !l.e.ran})
+			l.e.ran, l.e.loaded = true, l.e.loaded || l.tags
+		case l.e.ran:
+			s.loads = append(s.loads, loadedToo{module: l.module, e: l.e})
+		default:
+			s.define(sc, l.e, use{module: l.module, end: u.end, pkg: u.pkg}, false)
+		}
 	}
 }
 
@@ -754,6 +780,9 @@ func (s *session) use(sc *fileScope, u use) {
 // warnings::warnif "a", "b";` compile.
 func (s *session) pragma(sc *fileScope, module string, pos int, pkg string) bool {
 	subs := pragmaSubs[module]
+	if subs != nil {
+		s.loads = append(s.loads, loadedToo{module: module, first: !s.pragmas[module]})
+	}
 	if subs != nil && !s.pragmas[module] {
 		s.pragmas[module] = true
 		for _, name := range slices.Sorted(maps.Keys(subs)) {
@@ -785,18 +814,15 @@ func (s *session) autouse(sc *fileScope, u use) {
 	}
 	var names []string
 	for _, it := range flatten(u.list) {
-		if name, ok := constantName(it); ok && it.kind != qw {
-			names = append(names, name)
-		} else if got, ok := literalItem(it); ok {
-			names = append(names, got...)
-		} else {
+		got, ok := literalItem(it)
+		if it.kind == word {
+			got, ok = []string{it.str}, true
+		}
+		if last := it.toks[len(it.toks)-1].text; !ok || last[0] == '"' && strings.ContainsAny(last, "$@") {
 			gap("use autouse's list is computed, so the subs it declares are not read")
 			return
 		}
-		if last := it.toks[len(it.toks)-1].text; last[0] == '"' && strings.ContainsAny(last, "$@") {
-			gap("use autouse's list is computed, so the subs it declares are not read")
-			return
-		}
+		names = append(names, got...)
 	}
 	if len(names) == 0 {
 		croak("usage: use autouse MODULE [,SUBS...]")

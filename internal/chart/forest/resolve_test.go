@@ -154,6 +154,9 @@ func TestResolveScopeDecidedWords(t *testing.T) {
 		{"my $x = foo * 2 / 3;", true},
 		{"sub foo () {1} my $x = foo * 2 % 3;", true},
 		{"sub foo {} foo * 02;", false},
+		{"sub foo {} foo *2 x 1;", true},
+		{"sub foo {} foo *| x 1;", true},
+		{"sub foo () {1} foo *| x 1;", false},
 		// & after a term is the bitwise and (yyl_ampersand, PL_expect XOPERATOR), and a sub's sigil where a term is
 		// expected; T1/fcntl_accmode.t's form is the first
 		{"use Fcntl qw(O_RDONLY O_ACCMODE); my $x = O_RDONLY & O_ACCMODE;", true},

@@ -81,6 +81,38 @@ func TestLoaderAssignedAfterPackage(t *testing.T) {
 	}
 }
 
+// TestLoaderLoadedByUnusedRead: a module first loaded by one that is read, and whose own load may fail or never happens,
+// is defined by a load of it that is certain.
+func TestLoaderLoadedByUnusedRead(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"C.pm": "package C;\nuse warnings;\nsub p ($) {1}\n1;\n", "D.pm": "package D;\nrequire C;\ndie if $x;\nsub d {1}\n1;\n",
+		"F.pm": "package F;\nBEGIN { eval { require D } }\n1;\n", "X.pm": "package X;\neval 'use E';\n1;\n",
+		"E.pm": "package E;\nuse C;\nsub f ($) {1}\n1;\n", "G.pm": "package G;\nuse C;\nuse E;\ndie if $x;\n1;\n",
+		"B.pm": "package B;\nuse C;\nmy $x = 1 +;\n1;\n", "l.pl": "use C;\n1;\n",
+	})
+	for src, want := range map[string]bool{
+		"BEGIN { eval { require D } }":                          false,
+		"BEGIN { eval { require D } } use C;":                   true,
+		"BEGIN { eval { require D } } BEGIN { require C }":      true,
+		"BEGIN { eval { require D } } use D;":                   true,
+		"BEGIN { eval { require D } } use D; use C;":            true,
+		"use C; BEGIN { eval { require D } }":                   true,
+		"use F; use C;":                                         true,
+		"use F; use C; use D;":                                  true,
+		"BEGIN { eval { require G } } use E;":                   true, // E was read where C had run
+		"BEGIN { eval { require G } } BEGIN { require 'l.pl' }": true,
+		"use X; use autouse E => 'f'; use C;":                   true,
+		"use B; use C;":                                         true,
+	} {
+		res := Load([]byte(src+"\n"), dir)
+		for _, name := range []string{"C::p", "warnings::enabled"} {
+			if ds := definedAs(res, name); (len(ds) > 0) != want || slices.ContainsFunc(ds, func(d Decl) bool { return !d.PrototypeKnown }) {
+				t.Errorf("%s: %s %+v, want it defined %v", src, name, ds, want)
+			}
+		}
+	}
+}
+
 // TestLoaderRequireCompiling: a require of a module still compiling does nothing, as perl's %INC holds it already, and
 // leaves no gap.
 func TestLoaderRequireCompiling(t *testing.T) {

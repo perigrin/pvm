@@ -1020,8 +1020,9 @@ each statement is one of three things.
     before it, which cannot fail, and the `require`, which does nothing where
     the whole known `@INC` lacks the file (no error of the file's here). A
     module that may die as it loads (it, or one it loads, holds a `die` or an
-    `exit` outside its subs, or asks for a newer perl) is a gap instead. What
-    follows the `require`, or any other statement, may not run, so it is a gap
+    `exit` outside its subs, or asks for a newer perl) is a gap instead, and a
+    certain load after it, of that module or of one it loads, still defines
+    that one's subs. What follows the `require`, or any other statement, may not run, so it is a gap
     if it may define anything. An `eval` that opens with neither is a gap in
     the same way. An `eval` whose value is used is still
     an unknown write, but for one: `if (eval {...; require M; ...}) {...}`,
