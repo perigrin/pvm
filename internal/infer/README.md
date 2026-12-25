@@ -214,7 +214,9 @@ the rest report nothing or name the sub's package wrongly:
 - a prototype in parentheses after anything unread, the hints of `use Test::More`
   too, is not checked, since that may have turned signatures on, and
   `sub f ($) {1} f(1, 2)` then compiles
-  (`TestParenthesizedPrototypeMayBeSignature`);
+  (`TestParenthesizedPrototypeMayBeSignature`); nor is that of a module's sub or
+  a required file's after anything unread there
+  (`TestModulePrototypeMayBeSignature`);
 - `sub f($$); use subs 'f'; f(1)`;
 - a `my sub` in a node past the bound is not declared after it, and a sub under
   a node with a `package` statement in it, past the bound too, has no known
@@ -223,7 +225,8 @@ the rest report nothing or name the sub's package wrongly:
   read as a call, where perl has a bare word: the loader says that it did not
   read the block, not that the block removes a sub;
 - the package in the message is the exporting module's, where perl gives
-  `main::O_RDONLY` for a constant and `builtin::blessed` for an alias. After
+  `main::O_RDONLY` for a constant, `builtin::blessed` for an alias, and the
+  module a sub comes from where another exports it again. After
   `BEGIN { *main::f = \&g }` it is `main::f`, where perl gives `main::g`; a
   `sub blessed` after `use builtin 'blessed'` is `main::blessed`, where perl
   gives `blessed`; `sub main::A::f` is `A::f`, where perl gives

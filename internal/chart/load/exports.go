@@ -210,11 +210,18 @@ func (s *session) readSource(module string, src []byte, pos []int32) (*Facts, st
 	return facts, ""
 }
 
+// MayBeSignature is whether what a sub at byte at writes in parentheses after its name may be a signature, though it was
+// read as a prototype: something before it that was not read, unread, may have turned the signatures feature on. A gap in
+// one name's prototype turns nothing on.
+func MayBeSignature(unread []Unread, at int) bool {
+	return slices.ContainsFunc(unread, func(u Unread) bool { return u.Name == "" && u.Pos <= at })
+}
+
 // definitions sets what a module defines when it loads (§5.2a, R-P24), by qualified name, a later definition replacing
 // an earlier as perl's does: at compile time its named subs, forward declarations included, and what its use
 // statements and BEGIN blocks import or define (sc); then, as its top level runs, what its requires import or define
 // (top) and its literal glob assignments of a sub. A glob assigned under a computed name, under a condition or read
-// more than one way is a gap.
+// more than one way is a gap. A named sub's prototype is not known where it may be a signature.
 func (s *session) definitions(facts *Facts, st *statements, sc, top *fileScope) {
 	subs := map[string]subDef{}
 	type def struct {
@@ -228,7 +235,13 @@ func (s *session) definitions(facts *Facts, st *statements, sc, top *fileScope) 
 		if sub.deflt {
 			name = requirer + "::" + name[strings.LastIndex(name, "::")+2:]
 		}
-		compiled = append(compiled, def{sub.at, name, subDef{sub.proto, true}})
+		d := subDef{sub.proto, true}
+		if sub.proto != "" && MayBeSignature(sc.unread, sub.at) {
+			if r, k := st.sr.r, int(st.sr.r.f.Nodes[sub.node].From)+2; r.text(k) == sub.proto || r.text(k-2) == "our" && r.text(k+1) == sub.proto {
+				d = subDef{} // it stands in parentheses after the name, not in a `:prototype`
+			}
+		}
+		compiled = append(compiled, def{sub.at, name, d})
 	}
 	for _, ds := range [][]Decl{sc.decls, sc.defined} {
 		for _, d := range ds {

@@ -415,10 +415,15 @@ func TestParenthesizedPrototypeMayBeSignature(t *testing.T) {
 // imported sub in its module, as perl 5.42.0 has each row.
 func TestArityOfRequiredFilesSub(t *testing.T) {
 	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "dir"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	for name, text := range map[string]string{
-		"lib.pl": "sub tw ($) {1}\n1;\n",
-		"Nop.pm": "sub tw ($) {1}\n1;\n",
-		"Ex.pm":  "package Ex; require Exporter; our @ISA = 'Exporter'; our @EXPORT = 'tw'; sub tw ($) {1}\n1;\n",
+		"dir/lib.pl": "sub tw ($) {1}\n1;\n",
+		"dir/plain":  "sub tw ($) {1}\n1;\n",
+		"lib.pl":     "sub tw ($) {1}\n1;\n",
+		"Nop.pm":     "sub tw ($) {1}\n1;\n",
+		"Ex.pm":      "package Ex; require Exporter; our @ISA = 'Exporter'; our @EXPORT = 'tw'; sub tw ($) {1}\n1;\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
@@ -431,11 +436,67 @@ func TestArityOfRequiredFilesSub(t *testing.T) {
 		"package X; BEGIN { require './lib.pl' } tw(1, 2);\n": "X::tw",
 		"package X; use Nop; tw(1, 2);\n":                     "X::tw",
 		"use Ex; tw(1, 2);\n":                                 "Ex::tw",
+		"BEGIN { require 'dir/lib.pl' } tw(1, 2);\n":          "main::tw",
 	} {
 		l := load.LoadINC([]byte(src), load.INC{Include: []string{dir}, Cwd: dir})
 		got := nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: l}).Diagnostics
 		if len(got) != 1 || got[0].Message != "Too many arguments for "+want {
 			t.Errorf("%q: %v, want too many arguments for %s", src, got, want)
+		}
+	}
+	// perl names this one main::tw too, but the loader reads no file but a `.pl`.
+	src := "BEGIN { require 'dir/plain' } tw(1, 2);\n"
+	l := load.LoadINC([]byte(src), load.INC{Include: []string{dir}, Cwd: dir})
+	if got := nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: l}).Diagnostics; len(got) > 0 {
+		t.Errorf("%q: %v, want nothing", src, got)
+	}
+}
+
+// TestModulePrototypeMayBeSignature: a sub of a module or a required file has no known prototype where it stands in
+// parentheses and something before it there that was not read may have turned signatures on for itself. perl 5.42.0
+// compiles every call that has no error here, and refuses the others.
+func TestModulePrototypeMayBeSignature(t *testing.T) {
+	const (
+		exports = "our @ISA = 'Exporter'; our @EXPORT = 'tw'; require Exporter; "
+		bits    = "BEGIN { $^H{feature_signatures} = 1; $^H |= 0x1c020000 } "
+	)
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"Sig.pm": "package Sig; sub import { my $f = 'signatures'; require feature; feature->import($f) }",
+		"A.pm":   "package A; use Sig; " + exports + "sub tw () {1}",
+		"B.pm":   "package B; BEGIN { my $x = 'signatures'; require feature; feature->import($x) } " + exports + "sub tw () {1}",
+		"C.pm":   "package C; " + bits + exports + "sub tw () {1}",
+		"D.pm":   "package D; use Mojo::Base -strict, -signatures; " + exports + "sub tw () {1}",
+		"E.pm":   "package E; " + bits + exports + "our sub tw () {1}",
+		"zs1.pl": bits + "sub tw () {1}",
+		"F.pm":   "package F; " + bits + exports + "sub tw :prototype() {1}",
+		"G.pm":   "package G; " + exports + "sub tw () {1} " + bits,
+		"Mojo/Base.pm": "package Mojo::Base; sub import { my ($class, @flags) = @_; require feature; " +
+			"for (@flags) { if ($_ eq '-signatures') { my $f = substr $_, 1; feature->import($f) } } }",
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text+"\n1;\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for src, want := range map[string]string{
+		"use A; tw(1);\n":                       "",
+		"use B; tw(1);\n":                       "",
+		"use C; tw(1);\n":                       "",
+		"use D; tw(1);\n":                       "",
+		"use E; tw(1);\n":                       "",
+		"BEGIN { require 'zs1.pl' } tw(1);\n":   "",
+		"BEGIN { require './zs1.pl' } tw(1);\n": "",
+		"use F; tw(1);\n":                       infer.CodeCallArity,
+		"use G; tw(1);\n":                       infer.CodeCallArity,
+	} {
+		l := load.LoadINC([]byte(src), load.INC{Include: []string{dir}, Cwd: dir})
+		got := codes(nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: l}).Diagnostics)
+		if want == "" && len(got) > 0 || want != "" && !slices.Equal(got, []string{want}) {
+			t.Errorf("%q: %v, want %q", src, got, want)
 		}
 	}
 }
