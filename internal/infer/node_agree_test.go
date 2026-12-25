@@ -27,14 +27,18 @@ func ambiguous8(res *infer.NodeAnalysis) []infer.Diagnostic {
 	return out
 }
 
+// settledAt is the reading the node id is settled on, -1 for none.
+func settledAt(res *infer.NodeAnalysis, id cst.ID) int {
+	if r, ok := res.Settled[id]; ok {
+		return r
+	}
+	return -1
+}
+
 // checkSettled checks the reading the node id, at the bytes at, is settled on, -1 for none, and whether it gets a G8.
 func checkSettled(t *testing.T, src string, res *infer.NodeAnalysis, id cst.ID, at cst.Span, settled int, reported bool) {
 	t.Helper()
-	got, ok := res.Settled[id]
-	if !ok {
-		got = -1
-	}
-	if got != settled {
+	if got := settledAt(res, id); got != settled {
 		t.Errorf("%q: settled on reading %d, want %d", src, got, settled)
 	}
 	want := []cst.Span{}
@@ -174,6 +178,10 @@ func TestG8DisagreeOnSymbolTableEffect(t *testing.T) {
 		{"", "!do { sub g($$) { 1 } 1 }", "!do { sub g($$) { 1 } 2 }", ""},
 		{"my %h; ", "!(%h = (a => 1, b => []))", "!(%h = (a => [], b => 1))", variable},
 		{"my %h; ", "!(%h = (a => 1))", "!(%h = (a => 1))", ""},
+		{"my %h; ", "!(%h = (a => 1))", "!(%h = (a => 1, b => 1))", "unsettled"},
+		{"my %h; ", "!(%h = (a => 1, b => 1))", "!(%h = (a => 1))", "unsettled"},
+		{"my @a; ", "!(@a = (1))", "!(@a = ([]))", variable},
+		{"", "!do { sub g { 1 } 1 }", "!do { sub g { [] } 1 }", declare},
 		{"my $x; ", "!($x = Foo->new)", "!($x = Bar->new)", variable},
 		{"my $x; ", "!($x = Foo->new)", "!($x = bless {}, $c)", "unsettled"},
 		{"my $x; ", "!($x = Foo->new)", "!($x = Foo->new)", ""},
@@ -203,6 +211,22 @@ func TestG8DisagreeOnSymbolTableEffect(t *testing.T) {
 			t.Errorf("%q: %v, want no error of g's arguments", src, res.Diagnostics)
 		} else if handle, call := keptHandle(res, root, src, "g"); !handle || !call {
 			t.Errorf("%q: print keeps the handle: %v, the call: %v; want both", src, handle, call)
+		} else if print := builtText(t, root, src, "listop", "print g (1)"); settledAt(res, print.ID()) != -1 {
+			t.Errorf("%q: print is settled, though perl may have the sub", src)
+		}
+	}
+	// Nor is what it gives, or what a variable only one declares holds.
+	for _, c := range []struct{ before, first, second, after string }{
+		{"", "!do { sub g { undef } 1 }", "!do { sub g { 1 } 1 }", "g() + 1;"},
+		{"", "!do { sub g { undef } 1 }", "!do { 2 }", "g() + 1;"},
+		{"", "!(my $q = undef)", "!2", "$q + 1;"},
+		{"", "!do { 2 }", "!do { use vars '$v'; 1 }", "use strict; $v;"},
+	} {
+		src := c.before + c.first + "; 0; " + c.after + " " + c.second + ";"
+		root, _ := twoTerms(t, src, c.first, c.second)
+		res := nodeInfer(t, root, src, loaded(src))
+		if len(res.Diagnostics) != 1 || len(ambiguous8(res)) != 1 || len(res.Strict) > 0 {
+			t.Errorf("%q: %v and %v, want the ambiguity alone", src, res.Diagnostics, res.Strict)
 		}
 	}
 	// What a reading that is ruled out declares, perl does not have.
@@ -212,6 +236,36 @@ func TestG8DisagreeOnSymbolTableEffect(t *testing.T) {
 	checkKept(t, res, n, src, 0)
 	if _, ok := res.Symbols.Lookup("$q"); ok {
 		t.Errorf("%q: $q is declared, by the reading ruled out", src)
+	}
+}
+
+// TestReadingsWalkedApart: what one reading declares or assigns is not there for the next, nor for what is walked
+// apart from the node.
+func TestReadingsWalkedApart(t *testing.T) {
+	const declares, uses = "!do { sub g { undef } 1 }", "!(g() + 1)"
+	src := declares + "; " + uses + ";"
+	root, n := twoTerms(t, src, declares, uses)
+	checkKept(t, nodeInfer(t, root, src, infer.Options{}), n, src, 0, 1)
+
+	// The same with the sub declared by both readings of a node under the first.
+	src = "![" + declares + "]; " + uses + ";"
+	root, _ = twoTerms(t, src, declares, declares)
+	n = builtText(t, root, src, "term", "!["+declares+"]")
+	addReading(t, n, builtText(t, root, src, "term", uses))
+	checkKept(t, nodeInfer(t, root, src, infer.Options{}), n, src, 0, 1)
+
+	src = "my ($c, $u) = (1, 1); if ($c) { !($u = undef) } else { $u + 1 }"
+	root, _ = twoTerms(t, src, "!($u = undef)", "!($u = undef)")
+	if res := nodeInfer(t, root, src, infer.Options{}); len(res.Diagnostics) > 0 {
+		t.Errorf("%q: %v, want nothing, as the else has no undef $u", src, res.Diagnostics)
+	}
+
+	src = "my $c = 1; $c && !(my $q = 1); $q;"
+	want := nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{})
+	root, _ = twoTerms(t, src, "!(my $q = 1)", "!(my $q = 1)")
+	a, _ := want.Symbols.Lookup("$q")
+	if b, ok := nodeInfer(t, root, src, infer.Options{}).Symbols.Lookup("$q"); !ok || a.Type != b.Type || a.Kind != b.Kind {
+		t.Errorf("%q: $q is %v after two readings that declare it, want %v as after one", src, b, a)
 	}
 }
 
@@ -242,6 +296,10 @@ func TestG8SurvivorsDisagreeDiagnostic(t *testing.T) {
 	if d := ambiguous8(res); len(d) != 1 || !strings.HasSuffix(d[0].Message, "differ in what they leave a variable") {
 		t.Errorf("%q: %v, want one about the variable", src, d)
 	}
+
+	src = `sub f { return "a"; return foo(1); }`
+	root, n = twoTerms(t, src, `return "a"`, "return foo(1)")
+	checkSettled(t, src, nodeInfer(t, root, src, infer.Options{}), n.ID(), n.span, -1, false)
 
 	src = `sub f { return "a"; return []; }`
 	root, n = twoTerms(t, src, `return "a"`, "return []")
@@ -304,12 +362,12 @@ func TestG8NestedSitesOneDiagnosticEach(t *testing.T) {
 	}
 
 	// The term and the list around it are one stretch, and each has two readings that differ, in other things.
-	src = `my $x = "a"; [], 1;`
+	src = `my $x = "a"; [], my $q;`
 	root, n := twoTerms(t, src, `"a"`, "[]")
 	outer := node("term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE", n)
 	outer.kids = [][]*built{{leaf("PERLY_PAREN_OPEN", n.span.Start, n.span.Start), node("expr ::= listexpr", node("listexpr ::= term", n)), leaf("PERLY_PAREN_CLOSE", n.span.End, n.span.End)}}
 	outer.sym = "expr"
-	addReading(t, outer, &built{sym: "expr", rules: []string{"expr ::= listexpr"}, kids: [][]*built{{builtText(t, root, src, "listexpr", "[], 1")}}})
+	addReading(t, outer, &built{sym: "expr", rules: []string{"expr ::= listexpr"}, kids: [][]*built{{builtText(t, root, src, "listexpr", "[], my $q")}}})
 	res = nodeInfer(t, node("grammar ::= remember stmtseq", leaf("remember", 0, 0), outer), src, infer.Options{})
 	if ds := ambiguous8(res); len(ds) != 1 {
 		t.Errorf("%q: %v, want one warning", src, ds)
@@ -340,6 +398,33 @@ func TestG8OnlyOfWhatIsSettled(t *testing.T) {
 	}
 }
 
+// printsBothWays makes the list print's call reading takes a, b, and the one its handle reading does b, a.
+func printsBothWays(t *testing.T, print, a, b *built) {
+	t.Helper()
+	if len(print.kids) != 2 || len(print.kids[0]) != 2 || len(print.kids[1]) != 3 {
+		t.Fatalf("the print's readings are %v, want the call and then the handle", print.rules)
+	}
+	list := func(a, b *built) *built {
+		return node("listexpr ::= listexpr PERLY_COMMA term", node("listexpr ::= term", a), leaf("PERLY_COMMA", a.span.End, a.span.End), b)
+	}
+	call, handle := node("optlistexpr ::= listexpr", list(a, b)), list(b, a)
+	call.span, handle.span = print.kids[0][1].span, print.kids[1][2].span
+	print.kids[0][1], print.kids[1][2] = call, handle
+}
+
+// TestG8NodeUnderHasTwoTypes: readings of one type that give a node under both two types disagree in type.
+func TestG8NodeUnderHasTwoTypes(t *testing.T) {
+	src := "BEGIN { foo() } my $x = 1; print bar ($x); !($x = []);"
+	root := copied(nodeSPPF(t, src).Root(), 0)
+	print := builtText(t, root, src, "listop", "print bar ($x)")
+	printsBothWays(t, print, builtText(t, root, src, "term", "!($x = [])"), builtText(t, print, src, "term", "$x"))
+	res := nodeInfer(t, root, src, loaded(src))
+	checkSettled(t, src, res, print.ID(), print.span, -1, true)
+	if ds := ambiguous8(res); len(ds) == 1 && !strings.HasSuffix(ds[0].Message, "differ in type") {
+		t.Errorf("%q: %v, want one that ends in type", src, ds)
+	}
+}
+
 // TestSettledChoicesGoTogether: where a node is settled on its second reading, a node both readings share is settled as
 // the second has it. The first has $u undef before `$u + 1`, whose error rules that reading of the shared node out.
 func TestSettledChoicesGoTogether(t *testing.T) {
@@ -347,15 +432,7 @@ func TestSettledChoicesGoTogether(t *testing.T) {
 	root, inner := twoTerms(t, src, "$u + 1", "1 + 1")
 	undef := builtText(t, root, src, "term", "!($u = undef)")
 	print := builtText(t, root, src, "listop", "print bar ($u + 1)")
-	list := func(a, b *built) *built {
-		return node("listexpr ::= listexpr PERLY_COMMA term", node("listexpr ::= term", a), leaf("PERLY_COMMA", a.span.End, a.span.End), b)
-	}
-	if len(print.kids) != 2 || len(print.kids[0]) != 2 || len(print.kids[1]) != 3 {
-		t.Fatalf("%q: the print's readings are %v, want the call and then the handle", src, print.rules)
-	}
-	call, handle := node("optlistexpr ::= listexpr", list(undef, inner)), list(inner, undef)
-	call.span, handle.span = print.kids[0][1].span, print.kids[1][2].span
-	print.kids[0][1], print.kids[1][2] = call, handle
+	printsBothWays(t, print, undef, inner)
 	res := nodeInfer(t, root, src, loaded(src))
 	if got, ok := res.Settled[print.ID()]; got != 1 || !ok {
 		t.Fatalf("%q: the print is settled on %d, %v, want 1: %v", src, got, ok, res.Diagnostics)
@@ -619,6 +696,7 @@ func TestG8CutForgetsWhatItMayChange(t *testing.T) {
 		{"my $u = undef; ", "($u = 1)", "$u + 1;"},
 		{"my $u = undef; { ", "(my $u = 1)", "$u + 1; }"},
 		{"my $u = undef; ", "$u++", "$u + 1;"},
+		{"my sub g { undef } ", "do { no warnings; sub g { 1 } 1 }", "g() + 1;"},
 		{"my $u = undef; ", "do { sub { $_[0] = 1 }->($u) }", "$u + 1;"},
 		{"my %h = (a => undef); ", "($h{a} = 1)", "$h{a} + 1;"},
 	} {
@@ -631,6 +709,10 @@ func TestG8CutForgetsWhatItMayChange(t *testing.T) {
 	src := "use strict; " + nestedPrints(7, "(my $q = 1)") + " $q;"
 	if res, _ := analyzeLoaded(t, src); slices.ContainsFunc(res.Strict, func(d infer.Diagnostic) bool { return strings.Contains(d.Message, "$q") }) {
 		t.Errorf("%q: %v, want $q declared", src, res.Strict)
+	}
+	src = "use strict; " + nestedPrints(7, "$q") + " $q;"
+	if res, _ := analyzeLoaded(t, src); !slices.ContainsFunc(res.Strict, func(d infer.Diagnostic) bool { return int(d.EndByte) == len(src)-1 }) {
+		t.Errorf("%q: %v, want the last $q not declared", src, res.Strict)
 	}
 }
 
@@ -850,7 +932,8 @@ func TestStartPackages(t *testing.T) {
 // is left open, and is no silent object.
 func TestLoadedFileNeedNotHavePackage(t *testing.T) {
 	dir := t.TempDir()
-	for name, text := range map[string]string{"No": "package Other; 1;", "Has": "package Has; sub f { 1 } 1;"} {
+	for name, text := range map[string]string{"No": "package Other; 1;", "Has": "package Has; sub f { 1 } 1;",
+		"Globs": `package Other; *{"Else::import"} = sub { }; 1;`} {
 		if err := os.WriteFile(filepath.Join(dir, name+".pm"), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -862,6 +945,9 @@ func TestLoadedFileNeedNotHavePackage(t *testing.T) {
 		{"use No;", "sub new { 1 }", "No", false},
 		{"use No ();", "sub new { 1 }", "No", false},
 		{"no No;", "sub new { 1 }", "No", false},
+		{"use No;", "sub new { bless {}, shift }", "No", false},
+		{"use No; BEGIN { foo() }", "", "No", false},
+		{"use Globs;", "sub new { bless {}, shift }", "Globs", false},
 		{"use No;", "", "No", true},
 		{"use Has;", "sub new { 1 }", "Has", true},
 	} {

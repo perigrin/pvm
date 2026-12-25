@@ -83,27 +83,16 @@ func (w *nodeWalk[N]) joinStates(states []walkState, end int) walkState {
 	return out
 }
 
-// joinRest is a with the fields one of two readings' symbols, a and b, may have otherwise than the other, but for the types
-// arms joins: unknown where they differ, since perl has one of the two.
+// joinRest is a where another reading kept leaves the same name b: what the two may have otherwise, but for the types arms
+// joins, is not known of it, since perl has one of the two.
 func joinRest(a, b Symbol) Symbol {
-	if a.ReturnType == types.Unknown || b.ReturnType == types.Unknown {
-		a.ReturnType = types.Unknown
-	} else {
-		a.ReturnType = types.Join(a.ReturnType, b.ReturnType)
+	c := &comparison{full: true}
+	c.symbols(scopedName{}, entry{a, true}, entry{b, true})
+	if c.full {
+		return a
 	}
-	if a.ClassType != b.ClassType {
-		a.ClassType = ""
-	}
-	if !maps.Equal(a.KeyTypes, b.KeyTypes) {
-		a.KeyTypes = nil
-	}
-	if a.proto != b.proto {
-		a.proto = ""
-	}
-	if !slices.Equal(a.ParamTypes, b.ParamTypes) || !slices.Equal(a.ParamNames, b.ParamNames) {
-		a.ParamTypes, a.ParamNames = nil, nil
-	}
-	return a
+	return Symbol{Name: a.Name, Type: a.Type, ElemType: a.ElemType, Kind: a.Kind, StartByte: a.StartByte,
+		EndByte: a.EndByte, decl: a.decl, body: a.body, our: a.our, was: a.was, PossibleUndef: a.PossibleUndef}
 }
 
 // walkedReading is one reading as it was walked: its type, its frame, what it found of the nodes under it, what it left
@@ -148,7 +137,7 @@ func (c *comparison) symbols(v scopedName, a, b entry) {
 	}
 	same(c, &c.vars, knownOf(v, a.Type), knownOf(v, b.Type))
 	same(c, &c.vars, a.ElemType, b.ElemType)
-	same(c, &c.vars, a.ReturnType, b.ReturnType)
+	same(c, &c.declare, a.ReturnType, b.ReturnType)
 	same(c, &c.vars, a.ClassType, b.ClassType)
 	for k := range a.KeyTypes {
 		same(c, &c.vars, a.KeyTypes[k], b.KeyTypes[k])
@@ -180,9 +169,7 @@ func agree(kept []int, walked []walkedReading, ends armEnds) agreement {
 			}
 			c.errs = c.errs || !sameErrors(a.frame, b.frame)
 			for v, x := range ends[s] {
-				if v.scope.open {
-					c.symbols(v, x, ends[r][v])
-				}
+				c.symbols(v, x, ends[r][v])
 			}
 			c.declare = c.declare || !a.state.same(b.state)
 			if a.returns.known && b.returns.known {

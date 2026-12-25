@@ -659,6 +659,9 @@ func TestKeptHasEveryNodeOfTwoReadings(t *testing.T) {
 			if len(res.Kept[n.ID()]) == 0 {
 				t.Errorf("%q: %s at %v keeps no reading", src, n.Symbol(), n.Span())
 			}
+			if n.Symbol() == "subname" && settledAt(res, n.ID()) != 0 {
+				t.Errorf("%q: the name at %v is settled on no reading", src, n.Span())
+			}
 		}
 	}
 	if two == 0 {

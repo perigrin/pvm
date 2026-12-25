@@ -160,7 +160,7 @@ type armEnds []map[scopedName]entry
 // next too, and is there after them only where a kept one leaves it.
 func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func(armEnds) []int) {
 	before := map[scopedName]entry{}
-	updated := map[scopedName]bool{} // what the span around the arms is told of
+	updated := map[scopedName]Symbol{} // what the span around the arms is told of: each name an arm updates, before it does
 	all := make(armEnds, k)
 	for i := range k {
 		w.st.PushFrame()
@@ -170,15 +170,11 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 		exits := arm(i)
 		wrote := map[scopedName]entry{}
 		for v, was := range w.st.Touched() {
-			wrote[v], updated[v] = entry{was, true}, true
+			wrote[v], updated[v] = entry{was, true}, was
 		}
 		if keep != nil {
 			log := w.st.EndLog()
-			for v, was := range log {
-				if v.scope.open && !strings.Contains(v.name, "[") {
-					wrote[v] = was
-				}
-			}
+			maps.Copy(wrote, log)
 			all[i] = w.leaves(before, wrote)
 			w.st.UndoFrame()
 			w.st.PutBack(log)
@@ -204,11 +200,8 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 		kept = keep(all)
 	}
 	for v, was := range before {
-		if !v.scope.open {
-			continue
-		}
 		var vals []Symbol
-		reached := false
+		reached, missing := false, false
 		for _, i := range kept {
 			if all[i] == nil {
 				continue
@@ -216,14 +209,15 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 			reached = true
 			if end := all[i][v]; end.held {
 				vals = append(vals, end.Symbol)
+			} else {
+				missing = true
 			}
 		}
 		if was.held && (!exhaustive || !reached) {
 			vals = append(vals, was.Symbol)
 		}
 		if len(vals) == 0 {
-			w.st.remove(v)
-			continue
+			continue // no kept reading declares it
 		}
 		sym := vals[0]
 		for _, s := range vals[1:] {
@@ -234,7 +228,14 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 			sym.ElemType = types.Join(sym.ElemType, s.ElemType)
 			sym.PossibleUndef = sym.PossibleUndef || s.PossibleUndef
 		}
-		if updated[v] {
+		if missing { // perl may not have it, or has another of its name
+			sym = joinRest(sym, Symbol{})
+			if t, ok := sigilTypes[v.name[:1]]; ok {
+				sym.Type, sym.ElemType = t, types.Unknown
+			}
+		}
+		if first, ok := updated[v]; ok {
+			w.st.put(v, first)
 			w.st.set(v, sym)
 		} else {
 			w.st.put(v, sym)
@@ -242,10 +243,13 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 	}
 }
 
-// leaves is what each name of wrote holds now, whose value before the arm it adds to before.
+// leaves is what each name of wrote in a scope still open holds now, whose value before the arm it adds to before.
 func (w *nodeWalk[N]) leaves(before, wrote map[scopedName]entry) map[scopedName]entry {
 	end := map[scopedName]entry{}
 	for v, was := range wrote {
+		if !v.scope.open {
+			continue
+		}
 		if _, seen := before[v]; !seen {
 			before[v] = was
 		}

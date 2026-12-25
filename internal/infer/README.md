@@ -136,13 +136,16 @@ arguments for main::f` or `Not enough arguments for main::f`, with the code
 
 Several readings left are compared on all the analysis records by each: the
 node's type and the types of the nodes under it both hold, their errors, what
-they leave each variable, what they give the returns of the sub around them,
-and what they declare, a variable or a sub with its prototype
+they leave each variable, what they give the returns of the sub around them, and
+what they declare, a variable or a sub with its prototype
 (`TestG8DisagreeOnSymbolTableEffect`). A field `Symbol` or `walkState` gains is
-compared without being named. A prototype, or a sub, that only some of the
-readings left have is one perl may not have, so it rules on nothing after the
-node, and what a ruled-out reading declares is not declared. Strict errors are left out, and so are warnings, so that no option changes
-the CST. There are three outcomes:
+compared without being named (`TestReadingsComparedOnEveryField`). A prototype,
+or a sub, that only some of the readings left have is one perl may not have, so
+it rules on nothing after the node, and what a variable that only some declare
+holds is not known. What one reading declares is not there for another, and what
+a ruled-out one declares is not declared (`TestReadingsWalkedApart`). Strict
+errors are left out, and so are warnings, so that no option changes the CST.
+There are three outcomes:
 
 - **They agree.** The node is settled, always on the same reading for the same
   source, and nothing is reported (`TestG8SurvivorsAgreeNoDiagnostic`). It is
