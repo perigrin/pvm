@@ -363,7 +363,7 @@ func lostCause(site oracleSite, inc load.INC) string {
 	}
 	line := func(pos int) int { return 1 + strings.Count(string(src[:min(pos, len(src))]), "\n") }
 	inc.Cwd = workingDir(site.Path)
-	res := load.LoadINC(src, inc)
+	res := loadCounted(src, inc)
 	if tab, err := recognize.Embedded(); err == nil {
 		res.Parse(tab, src) // the read-side loader gaps join Unread, refused or not
 	}
