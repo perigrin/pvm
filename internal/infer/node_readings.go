@@ -625,7 +625,7 @@ func (w *nodeWalk[N]) mayBePackage(name string, pos int) bool {
 func (w *nodeWalk[N]) loads(name string, pos int) bool {
 	name = strings.TrimSuffix(fromMain(name), "::")
 	l := w.opts.Loaded
-	return l != nil && (slices.Contains(l.Loaded, name) && (pragmas[name] || w.firstLoad <= pos) || slices.ContainsFunc(l.Unread, func(u load.Unread) bool {
+	return l != nil && (slices.Contains(l.Loaded, name) && w.firstLoad <= pos || slices.ContainsFunc(l.Unread, func(u load.Unread) bool {
 		return u.Pos <= pos && u.Module == name && u.Conditional
 	}))
 }
