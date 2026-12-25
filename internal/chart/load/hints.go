@@ -24,6 +24,9 @@ type Hint struct {
 	Package string
 }
 
+// stashPragma is the Pragma of a Hint whose Args are packages perl has from its byte on (lex.Hint's Stashes).
+const stashPragma = "stash"
+
 // call is one import call a module's import makes on the compiling scope: class's import or unimport with list (args
 // where the list is the caller's own or otherwise computed), selected by the use list's flag ("" for any), maybe where
 // only some readings of the module's forest make it or its statement reads more than one way.

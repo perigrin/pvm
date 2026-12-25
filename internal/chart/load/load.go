@@ -151,13 +151,17 @@ type session struct {
 	top int
 	// pragmas are the quiet pragmas loaded so far, whose subs (pragmaSubs) perl defines once, at the first load
 	pragmas map[string]bool
-	decl    func(module string) ([]byte, bool)
-	tab     *grammar.Tables
-	tabErr  error
-	core    []tpm.Operator
-	coreOK  bool
-	read    map[string]*entry
-	res     *Result
+	// open are the scopes of the files compiled or run so far
+	open []*fileScope
+	// deaths counts what may have made perl die loading a file
+	deaths int
+	decl   func(module string) ([]byte, bool)
+	tab    *grammar.Tables
+	tabErr error
+	core   []tpm.Operator
+	coreOK bool
+	read   map[string]*entry
+	res    *Result
 }
 
 // entry is one module: its facts once read (nil if not), why not, and, while it compiles, the file and the first
@@ -179,6 +183,8 @@ type entry struct {
 	ran bool
 	// version is the literal $VERSION its source assigns, "" for none read.
 	version string
+	// mayDie is whether loading it may die, by code of its own or of a module it loads
+	mayDie bool
 }
 
 func newSession(inc INC, decl func(string) ([]byte, bool)) *session {
@@ -233,6 +239,9 @@ func (s *session) coreOperators() ([]tpm.Operator, error) {
 // module is the module's entry, read on first ask: its `.tpm` first, then its source in each directory in order.
 func (s *session) module(name string) *entry {
 	if e, ok := s.read[name]; ok {
+		if e.mayDie && !e.ran {
+			s.deaths++
+		}
 		return e
 	}
 	e := &entry{}
@@ -249,6 +258,7 @@ func (s *session) module(name string) *entry {
 			return e
 		}
 		e.facts = declarationFacts(f)
+		e.facts.stashes = []string{lex.AnyStash} // it does not say which packages loading the module makes
 	} else {
 		src, reason := s.find(name)
 		if src == nil {
@@ -258,6 +268,7 @@ func (s *session) module(name string) *entry {
 			} else {
 				// perl records no failed require in %INC, so a later @INC is searched afresh
 				delete(s.read, name)
+				s.deaths++
 			}
 			return e
 		}
@@ -269,7 +280,10 @@ func (s *session) module(name string) *entry {
 			return e
 		}
 		s.nested++
+		deaths := s.deaths
 		facts, reason := s.readSource(name, src, pos)
+		// a BEGIN block not read may die before the subs after it compile
+		e.mayDie = s.deaths > deaths || e.beginUnread
 		s.nested--
 		e.compiling = nil
 		if facts == nil {
@@ -348,8 +362,8 @@ func dotPath(name string) bool {
 func isRequiredPath(name string) bool { return strings.HasSuffix(name, ".pl") }
 
 // natives are the pragmas the loader reads itself, located with no .pm found while the whole @INC is not known:
-// strict, warnings and feature, which it detects natively (I-R11), lib, whose effect on @INC it reads, and subs.
-var natives = map[string]bool{"strict": true, "warnings": true, "feature": true, "lib": true, "subs": true}
+// strict, warnings and feature, which it detects natively (I-R11), lib, whose effect on @INC it reads, subs and autouse.
+var natives = map[string]bool{"strict": true, "warnings": true, "feature": true, "lib": true, "subs": true, "autouse": true}
 
 // locate is the entry a use finds for its module as perl 5.42.0 locates it: one a BEGIN block put in %INC, from the
 // same file's package of that name, since perl then requires nothing; otherwise one read from its `.tpm` or found on

@@ -3,7 +3,12 @@
 
 package load
 
-// pragmaSubs are, per pragma P the loader models (the quiet pragmas, constant, experimental, subs and if), the subs perl
+import (
+	"slices"
+	"strings"
+)
+
+// pragmaSubs are, per pragma P the loader models (the quiet pragmas, constant, experimental, subs, autouse and if), the subs perl
 // 5.42.0 defines when it loads P, its own and those of every module P loads in turn, by qualified name with prototype
 // ("" for none) (perigrin: "Record them, follow perl (Recommended)"). Measured on perl 5.42.0 as the subs defined
 // after `perl -e 'require "P.pm"; do "walk.pl"'` and not after `perl walk.pl`, walk.pl walking every stash from main::
@@ -11,6 +16,29 @@ package load
 // strict.pm and hide its subs from both sides); less the walker's own sub, CORE:: (keywords, never subs the loader
 // records) and overload's "(" method entries. builtin.pm defines none that start-up has not (builtins).
 var pragmaSubs = map[string]map[string]string{
+	"autouse": {
+		"autouse::croak":                   ``,
+		"autouse::import":                  ``,
+		"autouse::vet_import":              `($)`,
+		"warnings::Croaker":                ``,
+		"warnings::__chk":                  ``,
+		"warnings::_bits":                  ``,
+		"warnings::_error_loc":             ``,
+		"warnings::_expand_bits":           ``,
+		"warnings::_mkMask":                ``,
+		"warnings::bits":                   ``,
+		"warnings::enabled":                ``,
+		"warnings::enabled_at_level":       ``,
+		"warnings::fatal_enabled":          ``,
+		"warnings::fatal_enabled_at_level": ``,
+		"warnings::import":                 ``,
+		"warnings::register_categories":    ``,
+		"warnings::unimport":               ``,
+		"warnings::warn":                   ``,
+		"warnings::warn_at_level":          ``,
+		"warnings::warnif":                 ``,
+		"warnings::warnif_at_level":        ``,
+	},
 	"base": {
 		"base::INHERITED":                   `()`,
 		"base::PRIVATE":                     `()`,
@@ -543,4 +571,31 @@ var pragmaSubs = map[string]map[string]string{
 		"warnings::warnif":                 ``,
 		"warnings::warnif_at_level":        ``,
 	},
+}
+
+// pragmaStashes are the packages perl 5.42.0 has once it has loaded pragma module, measured as pragmaSubs are: those of
+// its subs, those above each, and those that hold no sub.
+func pragmaStashes(module string) []string {
+	var out []string
+	for name := range pragmaSubs[module] {
+		for i := strings.LastIndex(name, "::"); i > 0; i = strings.LastIndex(name, "::") {
+			name = name[:i]
+			out = append(out, name)
+		}
+	}
+	if len(out) > 0 && module != "bytes" && module != "integer" {
+		out = append(out, "Carp")
+	}
+	out = append(out, bareStashes[module]...)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// bareStashes are the packages loading a pragma makes that no sub it defines names, but for Carp.
+var bareStashes = map[string][]string{
+	"base":         {"fields"},
+	"experimental": {"Exporter::Heavy", "overload", "overload::numbers", "threads"},
+	"locale":       {"POSIX"},
+	"open":         {"Encode", "encoding"},
+	"overload":     {"overload::numbers"},
 }

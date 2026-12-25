@@ -21,6 +21,7 @@ func TestDigitVariableName(t *testing.T) {
 		{"my $y = $119797[0];", "$119797"},
 		{"my $z = $10;", "$10"},
 		{"my $w = $1;", "$1"},
+		{"my %h = % 12;", "% 12"}, // on 5.42.0, `%2 = (1, 5); print join ",", % 2` prints 1,5
 	} {
 		toks := significant(Tokenize([]byte(tc.src)))
 		if len(toks) < 4 || toks[3].Kind != Variable || tc.src[toks[3].Start:toks[3].End] != tc.want {

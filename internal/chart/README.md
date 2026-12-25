@@ -1158,8 +1158,8 @@ toke.c is the authority for which terminal a token is. Where a token's key
 cannot see what toke.c reads, a class tests a neighbour flag (`Glob`, `Name`,
 `Label`, `SortParen`, `Array`), a flag on the token itself (`Global`,
 `LineColon`, `Blanks`, `PunctName`), or a prefix (a version's shape, a package
-name, `CORE::`). `PunctName` marks a `*` before a punctuation glob name (`*#`,
-`*;`), a glob's sigil even after a word that may be a sub's call, so
+name, `CORE::`). `PunctName` marks a `*` before a glob name of punctuation (`*#`,
+`*;`) or digits (`* 2`), a glob's sigil even after a word that may be a sub's call, so
 `sub A {} A *# x 1;` repeats as perl 5.42.0 does. After a word that is never
 a call the `*` still multiplies, so `x *| x 1;`, `CORE::time *| x 1;`,
 `goto L *| x 1;` and `require Foo *| x 1;` are refused: a keyword, a `CORE::`
