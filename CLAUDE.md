@@ -12,6 +12,10 @@ appear unrelated to the current work.
   `make test` is not required for an intermediate commit.
 - **Before every push:** `make test` passes on the exact tree being pushed.
   A pull request merges only from a head that passed it.
+- **Unfinished work** (perigrin, 2026-12-25) is the exception: a branch named
+  `wip/<branch>` is pushed at every commit, without `make test`, so that a lost
+  machine loses nothing. A `wip/` branch is never merged and never has a pull
+  request; the finished branch is pushed under its own name after `make test`.
 - **The chart ratchet** (`make chart-ratchet`) runs on the pushed head only
   when the branch's diff against `pu` touches `internal/chart/` or
   `internal/lexer/`. Otherwise it is not run.
