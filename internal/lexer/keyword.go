@@ -95,20 +95,6 @@ func isUnidor(word string) bool {
 	return unidor[strings.TrimPrefix(word, "CORE::")]
 }
 
-// xtermInfix are the infix operators and statement modifiers spelled as words,
-// after which toke.c expects a term as after a symbol, by OPERATOR, ChEop,
-// NCEop and ChRop: `shift or {}` is `shift || {}`. isa is left out: it is one
-// only under its feature, which the lexer does not track. So is x, a name in
-// `*x{NAME}`.
-// shortcut: the brace of `$n x {}` is read as a block's, upgrade if code
-// repeats by a hash.
-var xtermInfix = map[string]bool{
-	"and": true, "or": true, "xor": true,
-	"cmp": true, "eq": true, "ne": true, "lt": true, "gt": true, "le": true,
-	"ge": true, "if": true, "unless": true, "while": true, "until": true,
-	"for": true, "foreach": true,
-}
-
 // xterm is every builtin toke.c lexes with LOP(..., XTERM), UNI or OLDLOP,
 // each of which leaves PL_expect at XTERM. At XTERM yyl_leftcurly returns
 // HASHBRACK with no lookahead (toke.c:6650-6654), so the `{` after one of
@@ -161,11 +147,21 @@ var xterm = map[string]bool{
 	"waitpid": true, "warn": true, "write": true,
 }
 
-// leavesXTerm reports whether a `{` after this word is an anonymous hash.
-// CORE:: names the same builtin.
-func leavesXTerm(word string) bool {
-	word = strings.TrimPrefix(word, "CORE::")
-	return xterm[word] || xtermInfix[word]
+// leavesXTerm reports whether a `{` after this word, met where e is expected,
+// is an anonymous hash: after a builtin of xterm, whose CORE:: name is the
+// same, and after an infix operator, `shift or {}` as `shift || {}`. x and isa
+// are operators only where one is expected, and names elsewhere: `*x{NAME}`.
+func leavesXTerm(e Expect, word string) bool {
+	return xterm[strings.TrimPrefix(word, "CORE::")] ||
+		infixWords[word] && (e == XOperator || word != "x" && word != "isa") ||
+		e == XOperator && statementModifiers[word]
+}
+
+// statementModifiers are the words that, where an operator is expected, take
+// the expression after them, `print 1 if {}`. CORE.tpm states no syntax words,
+// so these are kept by hand.
+var statementModifiers = map[string]bool{
+	"if": true, "unless": true, "while": true, "until": true, "for": true, "foreach": true,
 }
 
 // blockTaking is every builtin whose first argument may be a BLOCK rather

@@ -19,7 +19,6 @@ func TestCoreLexerPrograms(t *testing.T) {
 		t.Fatal(err)
 	}
 	why := map[string]string{
-		"x":         "a brace after x is read as a block's",
 		"attribute": "attribute names are not checked",
 		"code":      "the code of an s///e is not parsed",
 	}
@@ -95,7 +94,7 @@ func TestCoreLexerPrograms(t *testing.T) {
 		{`$_ = "a"; s/a/ $x++<<2/e; 1;`, true, ""},
 		{"$_ = \"a\"; s/a/ $x=~<<E/e;\nE\n1;", true, ""},
 		{`my $h = { a => 1 }; print 1 if {}; 1;`, true, ""},
-		{`my $x; $x x {}; 1;`, true, "x"},
+		{`my $x; $x x {}; 1;`, true, ""},
 		{`my $x; $x eq { a => 1 }; 1;`, true, ""},
 		{`my $x; $x cmp {}; 1;`, true, ""},
 		{`my $x; print 1 for { a => 1 }; 1;`, true, ""},
@@ -123,6 +122,7 @@ func TestCoreLexerPrograms(t *testing.T) {
 		{"$_ = 1; s{a}{# <<E\n1}ex; 1;", true, ""},
 		{"$_ = 1; s{a}{\"<<E\"}ex;\n1;", true, ""},
 		{"$_ = 1; s{a}{q(<<E)}ex;\n1;", true, ""},
+		{`use feature "isa"; my $x; $x isa Foo; 1;`, true, ""},
 	} {
 		f, ref := forest.Parse(tab, []byte(c.src+"\n"), load.Load([]byte(c.src+"\n")).Scope())
 		if accepts := f != nil; (accepts != c.perl) != (why[c.differs] != "") {

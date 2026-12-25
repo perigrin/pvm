@@ -46,3 +46,22 @@ func TestGenExitsNonZeroOnRefusal(t *testing.T) {
 		t.Error("a refused grammar wrote tables")
 	}
 }
+
+// TestInfixWordsAreCores: the lexer's table of word operators is what make chart-tables writes from CORE.tpm.
+func TestInfixWordsAreCores(t *testing.T) {
+	core, err := os.ReadFile(corePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := infixWords(core)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile("../../../../lexer/coreops.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("internal/lexer/coreops.go differs from what make chart-tables writes:\n%s", want)
+	}
+}

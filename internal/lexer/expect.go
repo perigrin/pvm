@@ -316,7 +316,7 @@ func (e Expect) after(k Kind, t transition) Expect {
 		if isUnidor(string(t.text)) {
 			return XTermOrDorDor
 		}
-		if t.nextIsOpenBrace && !leavesXTerm(string(t.text)) {
+		if t.nextIsOpenBrace && !leavesXTerm(e, string(t.text)) {
 			if t.nextBraceIsBlock {
 				return XBlock
 			}
