@@ -269,10 +269,15 @@ func (w *nodeWalk[N]) infix(n N, op, shapes string, l, r N) types.Type {
 	}
 	if result == types.Any && logical {
 		left := w.valueOf(l)
-		if w.core.testsDefined(op) {
+		if u, _ := w.unwrap(l); op != "&&" && op != "and" && left == types.Unknown {
+			left = w.evals[u.ID()] // the undef of one that died is not what this gives
+		}
+		if left == types.Undef && w.core.testsDefined(op) {
+			left = types.None
+		} else if w.core.testsDefined(op) {
 			left &^= types.Undef
 		}
-		return types.Join(left, w.valueOf(r))
+		return either(left, w.valueOf(r))
 	}
 	return result
 }
@@ -306,7 +311,16 @@ func (w *nodeWalk[N]) ternary(n N, r int) types.Type {
 		}
 		return false
 	})
-	return types.Join(w.valueOf(then), w.valueOf(els))
+	return either(w.valueOf(then), w.valueOf(els))
+}
+
+// either is the type of an operator that gives one of two operands: none where one of them has none, since that one may
+// be what it gives.
+func either(a, b types.Type) types.Type {
+	if a == types.Unknown || b == types.Unknown {
+		return types.Unknown
+	}
+	return types.Join(a, b)
 }
 
 // builtin types a call of a builtin from CORE.tpm's candidates for its name, chosen by its arguments' types and
@@ -358,7 +372,11 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 		saved := w.returns
 		w.returns = nil
 		if c := n.Child(r, n.Children(r)-1); base == "eval" && c.Symbol() == "block" {
+			w.returns = &subReturns{known: true}
 			w.evalBlock(n, func() { w.children(n, r) })
+			if last, ok := w.lastExpr(c); ok && *w.returns == (subReturns{known: true}) {
+				w.evals[n.ID()] = oneValue(w.typeOf(last))
+			}
 		} else {
 			w.children(n, r)
 		}

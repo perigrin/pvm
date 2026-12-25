@@ -21,6 +21,9 @@ import (
 type NodeProjectIndex struct {
 	// Options is what every file is analysed with; the index sets Loaded and Index itself.
 	Options Options
+	// FollowSource is whether a call into a module without a .tpm is typed from its source, which is then analysed with
+	// everything its own calls reach. Off, such a call has no type, and no file but the one asked for is analysed.
+	FollowSource bool
 	// Cache is what the index's loads read modules through, so that a module many files use is parsed once. The index has
 	// one of its own; indexes on different @INCs may be given the same, before either analyses a file.
 	Cache *load.ModuleCache
@@ -133,13 +136,17 @@ func (idx *NodeProjectIndex) Module(name string) (*NodeFileAnalysis, bool) {
 }
 
 // module is name's entry, read on first ask: its facts from the loader, and, where no .tpm declares it, the analysis
-// of the first file @INC holds for it.
+// of the first file @INC holds for it. Without FollowSource it is what its .tpm says, or nothing.
 func (idx *NodeProjectIndex) module(name string) *nodeModule {
 	if m, ok := idx.modules[name]; ok {
 		return m
 	}
 	m := &nodeModule{}
 	idx.modules[name] = m
+	if !idx.FollowSource {
+		m.facts, _, _ = idx.Cache.ModuleFacts(name, load.INC{Version: idx.inc.Version}) // of an empty @INC, so its .tpm
+		return m
+	}
 	// ModuleFacts and AnalyzeFile each read the module and everything it uses in a load of their own, and the cache has
 	// each parsed once.
 	m.facts, _, _ = idx.Cache.ModuleFacts(name, idx.inc)
