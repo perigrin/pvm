@@ -3157,13 +3157,26 @@ This replaces issue `01a2a42d`, whose text was lost with a machine on 2026-12-25
 
 ```yaml
 title: Leave a gap where use constant has a computed name
-state: pending
+state: done
 urgency: normal
 milestone: chart-consumer-api-a
 blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-25T01:09:12.567488989Z
-updated: 2026-12-25T01:23:02.384394108Z
+updated: 2026-12-25T04:37:51.035387113Z
+sessions:
+- start_sha: f050dc3239a9ef3ffcfbcda309769c8af711af33
+  end_sha: f050dc3239a9ef3ffcfbcda309769c8af711af33
+  commits: 0
+  started_at: 2026-12-25T04:37:40.808735967Z
+  ended_at: 2026-12-25T04:37:41.531917383Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-166
+  timestamp: 2026-12-25T04:37:40.808735967Z
+- state: done
+  actor: agent:83bb085ccd05-166
+  timestamp: 2026-12-25T04:37:41.531917383Z
 ```
 
 A name in `use constant` that the loader cannot compute was dropped without a word. It is a gap instead. Also: a module that exports a computed constant, `use constant "\x46OO" => 1`, `use constant ff, 1`. Branch `chart/constant-gap`.
