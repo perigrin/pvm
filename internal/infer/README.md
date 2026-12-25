@@ -496,7 +496,10 @@ through the chart's loader (`load.LoadINC`), parsed under the scope the
 loader gives (`cst.Parse`) and analysed by `AnalyzeNode` with the same index
 (`TestNodeProjectIndexLoadsThroughLoader`). A module with a `.tpm` is typed
 from it, and its source is not analysed: the `.tpm` governs
-(`TestNodeInferTpmGovernsModuleParse`). Each module is analysed once, and a
+(`TestNodeInferTpmGovernsModuleParse`). Every load reads modules through the
+index's `Cache`, a `load.ModuleCache`, which parses each once and changes no
+result; indexes on different `@INC`s may share one
+(`TestNodeProjectIndexSharedCache`). Each module is analysed once, and a
 call back into one still being analysed has no type, so modules that use
 each other are indexed and indexing ends (`TestNodeProjectIndexCycle`).
 

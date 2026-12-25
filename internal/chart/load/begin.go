@@ -1953,6 +1953,8 @@ type compiler struct {
 	skipped []skippedAt
 	// decisions are the fix-up's, in byte order
 	decisions []forest.Decision
+	// replay is the module's reading from the session's cache and for it, nil where there is none
+	replay *replay
 }
 
 // pending is a use statement or a BEGIN block still to resolve: the byte it ends at, and what resolves it.
@@ -1975,12 +1977,9 @@ func (s *session) compile(tab *grammar.Tables, src []byte, pos []int32, narrowed
 	if plain != nil {
 		c.take(plain) // the plain lex's path, which every decision starts from
 	}
-	p, ds := forest.Decide(tab, src, pos != nil, c.at)
-	c.decisions = ds
-	if c.b == nil {
-		c.read(p) // nothing asked: the tables have no recognizer, which read reports
-	}
-	c.resolve(math.MaxInt)
+	c.replay = s.replaying(c)
+	c.decisions = c.decide()
+	c.replay.decided(c)
 	return c
 }
 
@@ -1990,7 +1989,20 @@ func (s *session) compile(tab *grammar.Tables, src []byte, pos []int32, narrowed
 // asked with next.
 func (c *compiler) at(at int, p lex.Path, _ *forest.Forest) forest.Scope {
 	c.read(p)
+	c.replay.asking(at)
 	c.resolve(at)
+	return c.answer(at)
+}
+
+// answer is the answer to a question at byte at, every statement for it resolved.
+func (c *compiler) answer(at int) forest.Scope {
+	scope := c.scopeAt(at)
+	c.replay.answered(c.done, scope)
+	return scope
+}
+
+// scopeAt is the scope the statements resolved so far hold for a question at byte at.
+func (c *compiler) scopeAt(at int) forest.Scope {
 	if at == math.MaxInt {
 		return forest.Scope{Hints: featureHints(c.sc.hints)}
 	}
@@ -2016,34 +2028,58 @@ func (c *compiler) read(p lex.Path) {
 		}
 		return
 	}
+	if last, ok := c.replay.find(p.Stream); ok {
+		c.took(last)
+		return
+	}
 	b := buildAs(c.tab, c.src, p, c.narrowed)
+	c.replay.parsed()
 	if c.module == "" {
 		b.Pos, b.Refusal = c.pos, b.Refusal.Mapped(c.pos) // the file Load reads reports the file's bytes, as Build's does
 	}
 	c.take(b)
 }
 
-// take reads b, a path's build: its scan and statements, and those of them still to resolve, ending after done.
+// build is a path read: its build, its scan, and its statements as they were read, before a load resolves any.
+type build struct {
+	b  *File
+	f  *file
+	st *statements
+}
+
+// take reads b, a path's build: its scan and statements.
 func (c *compiler) take(b *File) {
-	c.b = b
-	c.f = scanAs(c.src, b.Stream, c.pos != nil)
-	c.f.pos = c.pos
+	f := scanAs(c.src, b.Stream, c.pos != nil)
+	f.pos = c.pos
+	c.took(build{b, f, b.statements(f, c.module != "")})
+}
+
+// took makes p the path read, with the statements in it still to resolve, those ending after done. What the cache may
+// hold of p is shared, and the load's own part of its statements is a copy.
+func (c *compiler) took(p build) {
+	c.replay.keep(p)
+	st := *p.st
+	c.b, c.f, c.st = p.b, p.f, &st
 	if c.module != "" {
 		e := c.s.read[c.module]
-		e.compiling, e.version = c.f, c.f.version(c.module)
+		e.compiling, e.version = c.f.running(), c.f.version(c.module)
 	}
-	c.st = b.statements(c.f, c.module != "")
 	c.sc.st, c.sc.typed, c.st.sc, c.st.version = c.st, c.f.typedMy(), c.sc, c.s.inc.Version
 	// perl runs each as it reaches its end, so one in another's arguments or block before it: one order for them all
 	c.todo = nil
 	for _, blk := range c.st.begins {
-		c.todo = append(c.todo, pending{blk.end, func() { c.begin(blk) }})
+		c.todo = append(c.todo, pending{blk.end, func() { c.replay.resolving(c, nil, &blk); c.begin(blk) }})
 	}
 	for _, u := range c.f.uses {
-		c.todo = append(c.todo, pending{u.end, func() { c.use(u) }})
+		c.todo = append(c.todo, pending{u.end, func() { c.replay.resolving(c, &u, nil); c.use(u) }})
 	}
-	c.todo = slices.DeleteFunc(c.todo, func(p pending) bool { return p.end <= c.done })
+	c.later()
 	slices.SortStableFunc(c.todo, func(a, b pending) int { return a.end - b.end })
+}
+
+// later leaves in todo only the statements ending after done.
+func (c *compiler) later() {
+	c.todo = slices.DeleteFunc(c.todo, func(p pending) bool { return p.end <= c.done })
 }
 
 // resolve resolves every statement still to resolve that ends at or before limit, in the order they end, and stops
@@ -2055,27 +2091,36 @@ func (c *compiler) resolve(limit int) {
 			c.done = max(c.done, limit)
 			return
 		}
-		x, n, g, m := c.todo[0], len(featureHints(c.sc.hints)), len(c.sc.unread), c.sc.mayMake()
-		c.todo, c.done = c.todo[1:], x.end
-		x.resolve()
-		if c.sc.mayMake() > m {
-			u := Unread{Pos: x.end}
-			if i := slices.IndexFunc(c.sc.unread[g:], func(u Unread) bool { return u.Name == "" }); i >= 0 {
-				u = c.sc.unread[g+i]
-			}
-			c.sc.notRead(u.Module, u.Pos, u.Package) // what is not read may make any package
-		}
-		if c.remap(n) {
+		x, n := c.todo[0], len(featureHints(c.sc.hints))
+		c.todo = c.todo[1:]
+		c.run(x)
+		hs := featureHints(c.sc.hints)
+		c.replay.added(hs[n:])
+		if c.remap(hs, n) {
 			return
 		}
 	}
 }
 
-// remap maps the path again where resolving a statement has added to the n hints before it, and re-reads it where a
-// token's terminals change: only isa and say are classed by a feature, so most hints re-read nothing. Where one turns
-// signatures or class on or off the tokens themselves change: it reports true, and the fix-up lexes the file again.
-func (c *compiler) remap(n int) bool {
-	hs := featureHints(c.sc.hints)
+// run resolves x.
+func (c *compiler) run(x pending) {
+	g, m := len(c.sc.unread), c.sc.mayMake()
+	c.done = x.end
+	x.resolve()
+	if c.sc.mayMake() > m {
+		u := Unread{Pos: x.end}
+		if i := slices.IndexFunc(c.sc.unread[g:], func(u Unread) bool { return u.Name == "" }); i >= 0 {
+			u = c.sc.unread[g+i]
+		}
+		c.sc.notRead(u.Module, u.Pos, u.Package) // what is not read may make any package
+	}
+}
+
+// remap maps the path again where hs, the hints so far, are more than the n before a statement was resolved, and
+// re-reads it where a token's terminals change: only isa and say are classed by a feature, so most hints re-read
+// nothing. Where one turns signatures or class on or off the tokens themselves change: it reports true, and the fix-up
+// lexes the file again.
+func (c *compiler) remap(hs []forest.Hint, n int) bool {
 	if len(hs) == n {
 		return false
 	}

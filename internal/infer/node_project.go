@@ -21,7 +21,10 @@ import (
 type NodeProjectIndex struct {
 	// Options is what every file is analysed with; the index sets Loaded and Index itself.
 	Options Options
-	inc     load.INC
+	// Cache is what the index's loads read modules through, so that a module many files use is parsed once. The index has
+	// one of its own; indexes on different @INCs may be given the same, before either analyses a file.
+	Cache *load.ModuleCache
+	inc   load.INC
 	// modules is each module asked for, by name; files each file analysed, or being analysed, by path.
 	modules map[string]*nodeModule
 	files   map[string]*NodeFileAnalysis
@@ -61,7 +64,7 @@ type nodeModule struct {
 
 // NewNodeProjectIndex is an index on inc, the invocation's @INC.
 func NewNodeProjectIndex(inc load.INC) *NodeProjectIndex {
-	return &NodeProjectIndex{inc: inc, modules: map[string]*nodeModule{}, files: map[string]*NodeFileAnalysis{}}
+	return &NodeProjectIndex{inc: inc, Cache: load.NewModuleCache(), modules: map[string]*nodeModule{}, files: map[string]*NodeFileAnalysis{}}
 }
 
 // AnalyzeFile loads the file at path through the chart's loader on the index's @INC, parses it under the scope the
@@ -86,7 +89,7 @@ func (idx *NodeProjectIndex) AnalyzeSource(path string, src []byte) (*NodeFileAn
 	if a, ok := idx.files[path]; ok {
 		return a, nil
 	}
-	loaded := load.LoadINC(src, idx.inc)
+	loaded := idx.Cache.LoadINC(src, idx.inc)
 	s, ref, err := cst.Parse(src, loaded.Scope())
 	if err != nil {
 		return nil, err
@@ -137,10 +140,9 @@ func (idx *NodeProjectIndex) module(name string) *nodeModule {
 	}
 	m := &nodeModule{}
 	idx.modules[name] = m
-	// shortcut: load.ModuleFacts reads the module in a session of its own, and AnalyzeFile reads it again through
-	// load.LoadINC, so a module and everything it uses is read twice; share one load session between them if module
-	// loading shows up in a profile.
-	m.facts, _, _ = load.ModuleFacts(name, idx.inc)
+	// ModuleFacts and AnalyzeFile each read the module and everything it uses in a load of their own, and the cache has
+	// each parsed once.
+	m.facts, _, _ = idx.Cache.ModuleFacts(name, idx.inc)
 	if m.facts != nil && m.facts.Declared {
 		return m
 	}

@@ -44,6 +44,37 @@ func indexed(t testing.TB, inc load.INC, src string) (*infer.NodeProjectIndex, *
 	return idx, res, res.SPPF.Root()
 }
 
+// TestNodeProjectIndexSharedCache: indexes on two @INCs that hold another module of the same name give through one
+// cache what each gives with none, in either order.
+func TestNodeProjectIndexSharedCache(t *testing.T) {
+	const src = "use Mod;\nuse Other;\nmy $x = f(1);\nmy $y = undef;\nprint $y + 1;\n"
+	lib := func(body string) load.INC {
+		return load.INC{Include: []string{writeFiles(t, t.TempDir(), map[string]string{
+			"Mod.pm":   "package Mod;\nuse Exporter 'import';\nuse Other;\nour @EXPORT = 'f';\n" + body + "\n1;\n",
+			"Other.pm": "package Other;\nsub g { 1 }\n1;\n",
+		})}}
+	}
+	incs := []load.INC{lib("sub f { 5 }"), lib("sub f { [] }")}
+	report := func(inc load.INC, cache *load.ModuleCache) string {
+		idx := infer.NewNodeProjectIndex(inc)
+		idx.Cache = cache
+		res, err := idx.AnalyzeSource("main.pl", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return goldenReport(res.Diagnostics, res.Symbols)
+	}
+	if report(incs[0], nil) == report(incs[1], nil) {
+		t.Fatal("the two modules give the same report, so a cache that mixed them up would not show")
+	}
+	shared := load.NewModuleCache()
+	for _, i := range []int{0, 1, 1, 0} {
+		if got, want := report(incs[i], shared), report(incs[i], nil); got != want {
+			t.Errorf("@INC %d through the shared cache:\n%swithout one:\n%s", i, got, want)
+		}
+	}
+}
+
 // callType is the type of the first node whose bytes are text, in an analysis through the index.
 func callType(t testing.TB, res *infer.NodeFileAnalysis, root cst.SPPFNode, src, text string) ptypes.Type {
 	t.Helper()

@@ -30,6 +30,7 @@ type chartChecker struct {
 	inc      load.INC
 	opts     infer.Options
 	indexes  map[string]*infer.NodeProjectIndex
+	cache    *load.ModuleCache // the indexes'
 }
 
 // newChartChecker is the checker for the files under target, on @INC as incRoots gives it, with why as incRoots'.
@@ -44,6 +45,7 @@ func newChartChecker(target string, include []string, opts infer.Options) (c *ch
 			Known: len(own) > 0},
 		opts:    opts,
 		indexes: map[string]*infer.NodeProjectIndex{},
+		cache:   load.NewModuleCache(),
 	}, why
 }
 
@@ -55,7 +57,7 @@ func (c *chartChecker) analyze(path string, source []byte) (*infer.NodeFileAnaly
 	idx := c.indexes[key]
 	if idx == nil {
 		idx = infer.NewNodeProjectIndex(inc)
-		idx.Options = c.opts
+		idx.Options, idx.Cache = c.opts, c.cache
 		c.indexes[key] = idx
 	}
 	return idx.AnalyzeSource(path, source)
