@@ -181,6 +181,7 @@ func (s *session) source(module string) (*session, sourceHints) {
 	src := s.behind
 	if src == nil {
 		src = newSession(INC{Version: s.inc.Version}, s.decl)
+		src.cache = s.cache
 		src.behind, src.sourced, src.written = src, map[string]sourceHints{}, s.written
 		s.behind = src
 	}
