@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -226,13 +227,25 @@ func TestInferencePrecision(t *testing.T) {
 	assert.Zero(t, wrong,
 		"PSC inferred a type the value does not have; see the disagreements above")
 
+	for _, key := range notExact {
+		assert.False(t, exactAt[key], "%s is typed exactly now: take it off notExact and raise precisionFloor", key)
+	}
 	listed, err := listedPrecisionMisses(misses, exactAt)
 	assert.NoError(t, err)
 	assert.NoError(t, checkPrecisionFloor(exact+listed))
 }
 
+// notExact are the corpus's variables AnalyzeNode does not type exactly though it picks no wrong reading: its type is
+// wider, or it has none. The floor never counted them, so none can be a known miss.
+var notExact = []string{
+	knownmiss.PrecisionPrefix + "22:$sum", knownmiss.PrecisionPrefix + "23:$quot", knownmiss.PrecisionPrefix + "55:$deref",
+	knownmiss.PrecisionPrefix + "57:$hderef", knownmiss.PrecisionPrefix + "71:$n", knownmiss.PrecisionPrefix + "75:$k",
+	knownmiss.PrecisionPrefix + "80:$t_int", knownmiss.PrecisionPrefix + "87:$first", knownmiss.PrecisionPrefix + "123:$aliased",
+	knownmiss.PrecisionPrefix + "136:$cap_d", knownmiss.PrecisionPrefix + "159:$md",
+}
+
 // listedPrecisionMisses is how many of the variables exactAt scores are known misses, which the floor counts as listed
-// and not as lost. A listed one typed exactly, or that the corpus does not hold, is an error.
+// and not as lost. A listed one typed exactly, one of notExact, or one the corpus does not hold is an error.
 func listedPrecisionMisses(misses knownmiss.List, exactAt map[string]bool) (int, error) {
 	n := 0
 	for key := range misses {
@@ -244,6 +257,8 @@ func listedPrecisionMisses(misses knownmiss.List, exactAt map[string]bool) (int,
 			return 0, fmt.Errorf("%s: listed as a known miss but the corpus observes no such variable", key)
 		case exact:
 			return 0, fmt.Errorf("%s: listed as a known miss but typed exactly; take it off the list", key)
+		case slices.Contains(notExact, key):
+			return 0, fmt.Errorf("%s: listed as a known miss but never typed exactly, so the floor does not count it", key)
 		}
 		n++
 	}
@@ -273,6 +288,8 @@ func TestInferencePrecisionKnownMiss(t *testing.T) {
 	assert.ErrorContains(t, err, "typed exactly")
 	_, err = listedPrecisionMisses(entry(knownmiss.PrecisionPrefix+"9:$none"), scored)
 	assert.ErrorContains(t, err, "no such variable")
+	_, err = listedPrecisionMisses(entry(notExact[0]), map[string]bool{notExact[0]: false})
+	assert.ErrorContains(t, err, "never typed exactly")
 }
 
 // precisionFloor is how many observed values PSC must type exactly: 65 of

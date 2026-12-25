@@ -139,8 +139,13 @@ func partition(fixtures []string, lists ...map[string]bool) []string {
 	return out
 }
 
+// matchedFloor is how many fixtures have matched their golden. Each is on matching.txt or known-miss.txt for good, so a
+// regression cannot go to never-matched.txt and a fixture cannot be deleted. Raise it with each fixture that is added
+// to matching.txt.
+const matchedFloor = 227
+
 // TestLoweredFixturesPartitioned: every fixture is on exactly one of matching.txt, known-miss.txt and
-// never-matched.txt, and every name on them is a fixture.
+// never-matched.txt, every name on them is a fixture, and the first two hold at least matchedFloor between them.
 func TestLoweredFixturesPartitioned(t *testing.T) {
 	problems(t, partition([]string{"a", "b", "c"}, map[string]bool{"a": true, "b": true}, map[string]bool{"b": true, "d": true}),
 		"b: on 2 lists", "c: on 0 lists", "d: no such fixture")
@@ -151,7 +156,12 @@ func TestLoweredFixturesPartitioned(t *testing.T) {
 			misses[fx] = true
 		}
 	}
-	problems(t, partition(loweredFixtures(t), readFixtureList(t, "matching.txt"), misses, readFixtureList(t, "never-matched.txt")))
+	matching := readFixtureList(t, "matching.txt")
+	problems(t, partition(loweredFixtures(t), matching, misses, readFixtureList(t, "never-matched.txt")))
+	if n := len(matching) + len(misses); n < matchedFloor {
+		t.Errorf("matching.txt and known-miss.txt hold %d fixtures, and %d have matched: one that no longer matches is a "+
+			"regression or a known miss", n, matchedFloor)
+	}
 }
 
 // goldenSums is goldens.sha256: each golden's checksum, by its path under loweredDir.
