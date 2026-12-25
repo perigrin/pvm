@@ -116,7 +116,9 @@ The chart's grammar and its LR(0) tables.
 
 The generator's entry point, run by `make chart-tables` from the repository
 root. It reads `CORE.tpm` with the committed derivation and writes the tables,
-the derivation and their embedded form into `grammar/testdata/tables/`. A
+the derivation and their embedded form into `grammar/testdata/tables/`, and
+the operators `CORE.tpm` spells as words into `internal/lexer/coreops.go`:
+the lexer cannot read `CORE.tpm` itself, since it is what `tpm` reads it with. A
 `CORE.tpm` it cannot read, or one whose derivation has not reached a fixed
 point, writes nothing and exits 1.
 
@@ -1087,6 +1089,30 @@ the `use` that loads it, not an error. The ratchet counts a file with an error
 as it did when loading stopped there: its verdict is the parse under an empty
 scope (`loadCounted`).
 
+A file the chart refuses after an import that is not read is parsed again, with
+what that import may have brought (`supply` in `load/supply.go`, called by
+`Result.Parse`; perigrin, 2026-12-24: "accepted with a note unless we know
+exactly why perl would reject something"). `resolve` names the words whose
+dropped readings leave a part of the file no derivation (`Refusal.Wants`). Each
+that no feature gates is read as a sub of unknown prototype, from the last
+import before it that may bring it. A feature is turned on only when no such
+word is left, because a `try` or a `say` may be refused for a word inside or
+beside it. It comes from the last such import whose block is still open at the
+word, as a hint ends with its block; a sub stays after it. Where the grammar
+refuses the file before `resolve` can name a word, the word there (`$x isa
+Foo`), or else a `class` statement before it, wants its feature, at every place
+it is written so. A refused parse gives all the words it is refused for: 200
+undeclared words in statements of their own take one more parse, not 200. A word
+that is refused only once another is known (`foo bar 'x'`) takes a further one.
+A file gets ten more at most (`maxParses`), after which the first refusal
+stands. Signatures are never turned on: without them a sub's parentheses read as
+a prototype. If the file is then accepted, each is a gap at the word, naming the
+import; no sub is declared (`Result.Decls`). If not, the first refusal stands
+and nothing is recorded. A file the chart accepts is never parsed again, so its
+reading does not change. A word whose lexing led to the refusal before `resolve`
+(`foo /a b/;`) is not helped, nor is one that needs its prototype known (`array
+{ ... }`), nor a sub named as a feature's keyword (Spiffy's `field`).
+
 **Compile-time code.** perl runs code while it compiles a file, and parses the
 rest of the file against the state that code leaves: stashes, `%INC`, `@INC`,
 the hints and the lexical names. The loader reads that code and runs none of
@@ -1533,10 +1559,13 @@ refused, `<snippet> <table|grammar> <byte>`.
 
 - **Attribute lists.** `internal/lexer` emits an attribute's name and its
   parenthesised argument as tokens where toke.c emits one `ATTRLIST`, so the
-  attribute rules are fitted to the lexer's tokens.
+  attribute rules are fitted to the lexer's tokens. The argument may be a word
+  and a version, as `:isa(Base 1.2)`; the names are not checked, so any
+  attribute may hold one.
 - **Version tokens after `package`, `use` and `no`.** `grammar/versions.go`
   gives pvm's number or v-string the class toke.c forces it into, by its
-  shape, strict or lax.
+  shape, strict or lax. The lexer makes a v-string after a package or class
+  name only of a strict one, as `force_strict_version` does.
 - **The repetition operator `x`.** `x` is the operator exactly where a token
   that completes a term precedes it (a class marked `Completes`), and a word
   elsewhere; after a statement-start token it takes every reading a plain
@@ -1548,7 +1577,8 @@ refused, `<snippet> <table|grammar> <byte>`.
 - **Formats.** A format's body is one `FormatBody` token, which the fitted
   rule takes as a whole. A statement starts after it, so a `BEGIN` there is
   the phaser alone (`stateStarts`).
-- **Quote-likes and heredocs.** A quote-like and its interior are one token
+- **Quote-likes and heredocs.** The lexer reads the code of an `s///e` for the
+  heredocs it opens, and no further: the code is not parsed. A quote-like and its interior are one token
   where toke.c sublexes it, so the fitted rules take it as `THING`, `FUNC`,
   `PMFUNC` or `QWLIST`, as toke.c's `S_sublex_start` gives it. A constant
   `"…"`, heredoc or readline admits `THING` only. Heredoc bodies are trivia

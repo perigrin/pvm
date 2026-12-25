@@ -122,6 +122,23 @@ func scopeEnds(raw []lexer.Token, src []byte, pos []int) []int {
 	return ends
 }
 
+// ScopeEnds is, for each byte of src in pos, the byte of src where a hint set there stops applying (scopeEnds).
+func ScopeEnds(src []byte, pos []int) []int {
+	dec, back, bad := lex.Decode(src)
+	if back == nil || bad >= 0 {
+		return scopeEnds(lex.Tokenize(src), src, pos)
+	}
+	in := make([]int, len(pos))
+	for i, p := range pos {
+		in[i] = lex.Forward(back, p)
+	}
+	ends := scopeEnds(lex.Tokenize(dec), dec, in)
+	for i, e := range ends {
+		ends[i] = int(back[e])
+	}
+	return ends
+}
+
 // operatorEnds are scopeEnds of ops' Pos.
 func operatorEnds(raw []lexer.Token, src []byte, ops []LibraryOperator) []int {
 	pos := make([]int, len(ops))
@@ -259,6 +276,9 @@ type resolver struct {
 	gaps map[Gap]bool
 	// global is what globals gives, nil until it is asked
 	global map[string]int
+	// absent is the words that word finds undeclared, and wants the refusal's Wants, which prune gives
+	absent map[int]bool
+	wants  []Want
 }
 
 // resolve drops from f each reading toke.c would not give a scope-decided
@@ -268,9 +288,15 @@ type resolver struct {
 // derivation. It returns the byte of the first dropped reading on the way to
 // the root where f has no derivation left, else -1.
 func resolve(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope) int {
+	at, _ := resolveWants(tab, f, s, src, scope)
+	return at
+}
+
+// resolveWants is resolve, with the refusal's Wants.
+func resolveWants(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope) (int, []Want) {
 	r := newResolver(tab, f, s, src, scope)
 	if r == nil {
-		return -1
+		return -1, nil
 	}
 	for k, t := range s.Tokens {
 		set := tab.TerminalSets[t.TerminalSet]
@@ -287,9 +313,9 @@ func resolve(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Sc
 	}
 	slices.SortFunc(f.Gaps, func(a, b Gap) int { return cmp.Or(a.Pos-b.Pos, strings.Compare(a.Name, b.Name)) })
 	if len(r.dead) == 0 {
-		return -1
+		return -1, nil
 	}
-	return r.prune(f)
+	return r.prune(f), r.wants
 }
 
 // newResolver is f's resolver, its braces matched and its declarations read; nil for a grammar resolve leaves alone.
@@ -300,7 +326,7 @@ func newResolver(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scop
 	}
 	r := &resolver{tab: tab, g: g, s: s, src: src, scope: scope, n: len(s.Tokens), subs: map[string][]sub{},
 		lexical: map[string][]sub{}, own: map[string]bool{}, packages: map[string]int{}, classes: map[string]int{},
-		dead: map[[2]int]bool{}, named: make([]bool, len(s.Tokens)+1), gaps: map[Gap]bool{}}
+		dead: map[[2]int]bool{}, named: make([]bool, len(s.Tokens)+1), gaps: map[Gap]bool{}, absent: map[int]bool{}}
 	pos := make([]int, len(scope.Imports))
 	for i, im := range scope.Imports {
 		pos[i] = im.Pos
@@ -670,6 +696,9 @@ func (r *resolver) attrArg(k int, set []int) {
 	arg, name, x := k-1, k-2, r.g.attrlist
 	if r.s.Raw[r.s.Tokens[k].Index].Kind == lexer.Prototype {
 		arg, name, x = k, k-1, r.g.prototype
+		if name >= 0 && !r.s.Raw[r.s.Tokens[name].Index].AttrName {
+			return // a sub's own, `$x ? sub () {1} : sub () {0}`, though its : could begin an attribute
+		}
 	} else if !r.is(k-1, "(") {
 		return
 	}
@@ -705,6 +734,7 @@ const (
 func (r *resolver) word(k int) {
 	g := r.g
 	d, st := r.lookup(r.text(k), k)
+	r.absent[k] = st == undeclared
 	if st == unknown {
 		if r.fileSlot(k) && !r.isWord(k+1) {
 			// toke.c reads a filehandle slot's word before a non-word as a bareword or, were it a sub, a call: never a method
@@ -1060,7 +1090,7 @@ func StatementEnd(tab *grammar.Tables, src []byte, at int) int {
 
 // prune unlinks every alternative a dropped reading leaves without a
 // derivation. It returns -1 where the root keeps one, else the byte of the
-// first dropped reading reached from the root through nodes left without one.
+// first dropped reading reached from the root through nodes left without one, and sets r.wants from those reached so.
 func (r *resolver) prune(f *Forest) int {
 	const (
 		onPath = 1 + iota
@@ -1118,7 +1148,13 @@ func (r *resolver) prune(f *Forest) int {
 		}
 		seen[n] = true
 		if nd := f.Nodes[n]; nd.Alt == 0 {
-			at = min(at, int(nd.From))
+			k, x := int(nd.From), int(nd.Sym)
+			at = min(at, k)
+			if r.g != nil { // libraryOperators' prune reads no words
+				if r.g.keyword[x] || x == r.g.noamp && r.absent[k] {
+					r.wants = append(r.wants, Want{r.byte(k), r.text(k), r.pkg[k]})
+				}
+			}
 			return
 		}
 		for x := f.Nodes[n].Alt; x != 0; x = f.Alts[x].Next {
@@ -1127,6 +1163,7 @@ func (r *resolver) prune(f *Forest) int {
 		}
 	}
 	walk(f.Root)
+	slices.SortFunc(r.wants, func(a, b Want) int { return a.Byte - b.Byte })
 	if at == r.n {
 		return len(r.src)
 	}

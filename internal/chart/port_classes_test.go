@@ -66,9 +66,7 @@ func TestPortClassesRefusals(t *testing.T) {
 func TestPortClassesKnownLimits(t *testing.T) {
 	const feature = "use feature 'class'; no warnings 'experimental::class'; "
 	for src, accepted := range map[string]bool{
-		"class Foo v1.2.3;":                                            true,  // 01a1a481-ebef: the lexer scans no v-string after a name; accepted by class's word reading alone, which resolve drops by feature
 		"class Foo { field $x :param //= 1; }":                         false, // 01a1aa23-746a: the lexer scans // after an attribute as a pattern
-		"class Bar { } class Foo :isa(Bar 1.2);":                       false, // 01a19fb5: pvm emits ( Word Number ), toke.c one ATTRLIST
 		"class Foo { method m :lvalue ($$) { 1 } }":                    true,  // 01a19fb5: tokens ( Variable:$$ ), the same with or without the space
 		"class Foo { method m :lvalue (1) { 1 } }":                     true,  // 01a19fb5: tokens ( Number ), as a signature perl refuses
 		"class Foo { method m { my $c = method :lvalue (1) { 1 }; } }": true,  // 01a19fb5, likewise
