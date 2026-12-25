@@ -965,5 +965,27 @@ func (l *lexer) niladicSub(i int) bool {
 	if p >= 0 && string(l.src[l.toks[p].Start:l.toks[p].End]) == "sort" {
 		return false
 	}
-	return l.toks[i].LexSub || !IsKeyword(w) || w == "x" && l.expect != XOperator && !l.endsTerm(p)
+	if l.toks[i].LexSub || !IsKeyword(w) {
+		return true
+	}
+	if w != "x" || l.expect == XOperator || l.repeatsAt(i) {
+		return false
+	}
+	// shortcut: which x of a run after a block's } is the word turns on whether the } ended a statement, which no token
+	// says, so none is the sub's call there, and `&` after it stays a sigil; upgrade when the lexer marks what a } closes.
+	for p >= 0 && string(l.src[l.toks[p].Start:l.toks[p].End]) == "x" {
+		p = l.significantBefore(p)
+	}
+	return p < 0 || l.toks[p].Kind != CloseBracket || !l.toks[p].OpensBlock
+}
+
+// repeatsAt reports whether an x at toks[i] is the repetition operator (toke.c's KEY_x): the token before it ends a
+// term, and is no print's filehandle and no sub that takes arguments, after which a term follows.
+func (l *lexer) repeatsAt(i int) bool {
+	p := l.significantBefore(i)
+	if p >= 0 && l.toks[p].Kind == Word && l.wordTakesTerm(i) {
+		w := string(l.src[l.toks[p].Start:l.toks[p].End])
+		return l.constSubs[w] || l.subs[l.qualify(w)]
+	}
+	return l.endsTerm(p)
 }

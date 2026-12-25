@@ -236,7 +236,7 @@ func (c *Cursor) Candidate(word Token) bool {
 	if j < 0 {
 		return true
 	}
-	if w == "x" && l.endsTerm(j) {
+	if w == "x" && l.repeatsAt(len(l.toks)) {
 		return false // the repetition operator (toke.c's KEY_x)
 	}
 	if l.toks[j].Kind == FuncSigil {

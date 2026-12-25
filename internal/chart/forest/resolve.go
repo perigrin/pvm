@@ -249,6 +249,8 @@ type resolver struct {
 	dead        map[[2]int]bool  // (token, terminal) readings resolve drops
 	// named is the tokens toke.c forces to a name, a method's class or a glob's, which are no scope-decided words
 	named []bool
+	// afterX is the token after the last x that stays both a word and the operator (repeats)
+	afterX int
 	// gaps are the loader gaps lookup gives, each once
 	gaps map[Gap]bool
 	// global is what globals gives, nil until it is asked
@@ -877,10 +879,13 @@ func (r *resolver) xterm(p int) {
 
 // repeats is whether token k is an x that may be the repetition operator: toke.c looks x up only where no operator is
 // expected (KEY_x), so scope decides nothing of it here, and an x after the operator is a word. A block's } may start a
-// statement, so x after one is decided as a word is, and keeps MULOP.
+// statement, so x after one is decided as a word is, and keeps MULOP; so is an x after such an x (`do {1} x x`).
 func (r *resolver) repeats(k int, set []int) bool {
-	if !r.is(k, "x") || !slices.Contains(set, r.g.mulop) || r.dead[[2]int{k, r.g.mulop}] ||
-		r.s.Raw[r.s.Tokens[k-1].Index].OpensBlock {
+	if !r.is(k, "x") || !slices.Contains(set, r.g.mulop) || r.dead[[2]int{k, r.g.mulop}] {
+		return false
+	}
+	if r.s.Raw[r.s.Tokens[k-1].Index].OpensBlock || r.afterX == k {
+		r.afterX = k + 1
 		return false
 	}
 	if _, st := r.lookup(r.text(k-1), k-1); st != unknown || !r.isWord(k-1) || lexer.IsKeyword(r.text(k-1)) {

@@ -1372,8 +1372,10 @@ file's own sub once it is imported (`use subs 'hex'; sub hex ()
   feature, so it is refused; it was read as a product.
 - `x` is a word wherever perl expects a term (`addWordX`), so `$z = x $y` is
   `$y->x`. After a word scope cannot decide it keeps both readings, and after
-  a block's `}` or a declared sub `internal/lexer` still opens a pattern at the
-  `/` of `x / 2`, which is refused.
+  a block's `}` `internal/lexer` cannot tell whether a statement ended: it
+  opens a pattern at the `/` of `x / 2`, which is refused, and reads the `&` of
+  `sub x () {7} x x & 3` as a sub's sigil, as perl does, but in
+  `do {1} x x & 3` too, where perl reads an operator.
 - An undeclared word before a scalar in a filehandle's slot is the handle, so
   `binmode x $y` is not perl's `binmode($y->x)`. toke.c's `intuit_method`
   takes a name that starts with no capital for a method there, after any such
