@@ -360,7 +360,7 @@ var declarationSubAttrs = map[string]bool{
 	"infix": true, "prefix": true, "postfix": true,
 	"tighter": true, "looser": true, "equiv": true, "assoc": true,
 	"keyword": true, "statement": true, "sublike": true, "extra_args": true, "strong": true,
-	"elements": true,
+	"elements": true, "writes": true,
 }
 
 // declStmt is one statement-level Declaration readExportMarks' and

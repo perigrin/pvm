@@ -933,6 +933,32 @@ func TestCOREElements(t *testing.T) {
 	}
 }
 
+// TestCOREWrites: CORE.tpm marks `:writes(...)` the handle constructors of op.c's S_is_handle_constructor and the
+// builtins that fill a buffer, each by the slots it writes; the mark changes no signature, and names parameters only.
+func TestCOREWrites(t *testing.T) {
+	core, err := CORE()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string][]int{"open": {0}, "sysopen": {0}, "opendir": {0}, "socket": {0}, "accept": {0}, "select": {0},
+		"pipe": {0, 1}, "socketpair": {0, 1}, "read": {1}, "sysread": {1}, "recv": {1}, "ioctl": {2}, "fcntl": {2},
+	}; !reflect.DeepEqual(core.Writes, want) {
+		t.Errorf("Writes %v, want %v", core.Writes, want)
+	}
+	marked, errs := parse.DeclaredSignatures([]byte("package P;\nsub f :writes(x) (Scalar $x) Int;\n"))
+	plain, plainErrs := parse.DeclaredSignatures([]byte("package P;\nsub f (Scalar $x) Int;\n"))
+	if len(errs)+len(plainErrs) > 0 || len(plain) == 0 || !reflect.DeepEqual(marked, plain) {
+		t.Errorf("RD reads %v %v with the mark and %v %v without", marked, errs, plain, plainErrs)
+	}
+	bad, err := ReadFacts([]byte("package P;\nsub f :writes(z) (Scalar $x) Int;\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bad.Errors) != 1 || len(bad.Packages["P"].Writes) != 0 {
+		t.Errorf(":writes(z): errors %v, writes %v; want one error and none read", bad.Errors, bad.Packages["P"].Writes)
+	}
+}
+
 // TestCOREExtraArgs: CORE.tpm marks `:extra_args` the builtins perl 5.42.0 compiles with more arguments than their
 // signature takes, which nothing else in their declaration says; internal/infer's TestBuiltinArityIsPerls holds the
 // marks to perl. The mark changes nothing else: RD reads the same signature with it as without.
