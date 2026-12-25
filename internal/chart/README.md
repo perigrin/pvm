@@ -1327,7 +1327,10 @@ Test::More`. A consumer that asks only whether a name may have been brought in
 reads past it. A gap in a module read from its source is never one, even where a
 hint call is what is not read (`TestUnreadHintsHideNoName`). `Unread.Conditional` says that perl
 may not run the import at all, a `use if` whose condition is not known true
-(`TestUnreadConditional`).
+(`TestUnreadConditional`). `Unread.Packages` says that every sub the import
+brings is known, and only what packages a typed `my` may name after it is not.
+`Unread.Supplied` marks a gap at a word, not at an import: the file parses only
+as if the import had brought that word or its feature.
 
 **The loader gap.** What the loader fails to detect that perl would is taken
 as absent (perigrin: "Build it as if Unread brings nothing"): names already

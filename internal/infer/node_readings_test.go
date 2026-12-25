@@ -851,6 +851,7 @@ func TestStrictSubsWordPlaces(t *testing.T) {
 		"Foo->new", "$h{foo}", "$h{foo}{bar}", "@h{foo}", "my %g = (foo => 1)", "my $m = -foo", "my $p = Foo::",
 		"my $i = $o isa Foo", "print STDOUT 1", "open(FH, 'x')", "binmode STDOUT", "close FH", "my $t = -t STDIN",
 		"my $l = -l _", "untie *STDIN", "close *AutoSplit::IN if defined *AutoSplit::IN{IO}", "next L if 0",
+		"select FH", "select(FH)", "chdir DH", "truncate FH, 0",
 	}, "; ") + ";"
 	src = "use feature 'isa'; L: { " + src + " }"
 	res, _ := analyzeNode(t, src)
@@ -858,6 +859,9 @@ func TestStrictSubsWordPlaces(t *testing.T) {
 		t.Errorf("%q: strict errors %v, want none", src, res.Strict)
 	}
 	src = "use strict; my $x = time * STDIN;"
+	res, _ = analyzeNode(t, src)
+	checkCodes(t, res, src, nil, []string{infer.CodeStrictSubs})
+	src = "use strict; my $x = defined FH;" // no handle's slot
 	res, _ = analyzeNode(t, src)
 	checkCodes(t, res, src, nil, []string{infer.CodeStrictSubs})
 }

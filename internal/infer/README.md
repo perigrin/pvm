@@ -339,6 +339,15 @@ before it are not bare words (`TestConstantKeepsBarewordReading`), and neither
 is a word where perl takes a name: a method's class, a hash key, a filehandle,
 a glob after a named unary operator (`TestStrictSubsWordPlaces`).
 
+`NodeAnalysis.Undeclared` lists, strict or not, each name the file uses that
+nothing read declares: a sub it calls, a bare word, and a variable strict vars
+refuses. Each has the unread imports that may bring it: those whose list names
+it, or else all of them. An import that is on no name's list changes nothing in
+the file, so `psc check` gives a note for the others only
+(`TestUnreadImportNote` in `internal/psc`). One limit: a bare word as the separator
+of a join of one value, `join FH, 1`, is listed, though perl 5.42.0 drops the
+separator there and accepts it.
+
 ## Trivia, parentheses and damage
 
 Trivia (whitespace, comments, POD) is no node of the parse, so the walk never

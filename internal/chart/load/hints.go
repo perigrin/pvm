@@ -539,6 +539,9 @@ func newTagger(st *statements, module string, sure map[int64]bool) *tagger {
 	return &tagger{st: st, module: module, sure: sure, taken: map[string]argv{}}
 }
 
+// filters is what an Unread's reason says of an import that installs a source filter.
+const filters = "installs a source filter"
+
 // callsFilterAdd is whether toks call filter_add, a word not a sub's name.
 func callsFilterAdd(toks []tok) bool {
 	for k, t := range toks {
@@ -557,7 +560,7 @@ func tagImport(st *statements, module string, sure map[int64]bool, facts *Facts)
 		// generated import installs one, and filter_add does
 		if slices.ContainsFunc(st.f.uses, func(u use) bool { return u.module == "Filter::Simple" && !u.no }) ||
 			callsFilterAdd(st.f.toks) {
-			facts.tags.gaps = append(facts.tags.gaps, gap{why: module + "'s import installs a source filter, which rewrites the source after the use"})
+			facts.tags.gaps = append(facts.tags.gaps, gap{why: module + "'s import " + filters + ", which rewrites the source after the use"})
 		}
 	}()
 	for _, m := range [2]struct {

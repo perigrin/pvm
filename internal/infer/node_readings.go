@@ -1297,7 +1297,7 @@ func fileTest(op string) bool {
 }
 
 // quoteHandles quotes each argument of the builtin call n, reading r, that CORE.tpm gives a filehandle slot, `Glob
-// *fh`: `open(FH, ...)`, `binmode STDOUT`, `select(STDERR)`.
+// *fh` or one whose type takes a FileHandle: `open(FH, ...)`, `binmode STDOUT`, `select(STDERR)`, `chdir DH`.
 func (w *nodeWalk[N]) quoteHandles(n N, r int, quote func(N)) {
 	if n.Children(r) == 0 {
 		return
@@ -1315,7 +1315,7 @@ func (w *nodeWalk[N]) quoteHandles(n N, r int, quote func(N)) {
 	}
 	for i, a := range args {
 		for _, s := range sigs {
-			if i < len(s.Params) && s.Params[i].Sigil == '*' {
+			if i < len(s.Params) && (s.Params[i].Sigil == '*' || s.Params[i].Type&types.FileHandle == types.FileHandle) {
 				quote(a)
 			}
 		}

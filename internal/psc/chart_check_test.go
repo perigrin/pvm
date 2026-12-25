@@ -57,3 +57,51 @@ func TestUnreadImportNote(t *testing.T) {
 		}
 	}
 }
+
+// TestCheckRefusedAfterUnreadImport: a file refused after an import that is missing or not read in full gives a note
+// where a word between the two may have its meaning from the import, or the import installs a source filter, and else an
+// error. With the whole @INC known, perl's error at a missing module comes first; one after the refusal is not reported.
+func TestCheckRefusedAfterUnreadImport(t *testing.T) {
+	lib := t.TempDir()
+	for name, src := range map[string]string{
+		"Dyn.pm":  "package Dyn;\nsub import { my $c = caller; no strict 'refs'; *{\"${c}::$_\"} = sub { 1 } for names() }\nsub names { 'a' }\n1;\n",
+		"Filt.pm": "package Filt;\nuse Filter::Util::Call;\nsub import { filter_add(sub { 0 }) }\n1;\n",
+	} {
+		if err := os.WriteFile(filepath.Join(lib, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		src, want string
+		known     bool
+	}{
+		{"use Nope::X;\nmy $x = ;\n", "missing-module error, syntax error", true},
+		{"use Nope::X;\nfun f($x) { 1 }\n", "missing-module error, syntax info", true},
+		{"use Nope::X;\nsub f { 1 }\nf(1);\nmy %h = (a => $h{b});\nmy $x = Foo->new(;\n", "missing-module error, syntax error", true},
+		{"use Nope::X;\nfoo \"a\", 1;\n", "missing-module error", true}, // no second note at foo
+		{"my $x = ;\nuse Nope::X;\n", "syntax error", true},
+		{"use Nope::X;\nmy $x = ;\n", "syntax error", false},
+		{"use Nope::X;\nfoo \"a\", 1;\nmy $x = ;\n", "syntax info", false},
+		{"use Dyn;\nmy $x = ;\n", "syntax error", false},
+		{"use Dyn;\nfoo \"a\", 1;\nmy $x = ;\n", "syntax info", false},
+		{"use Test::More;\nfoo \"a\", 1;\nmy $x = ;\n", "syntax error", false}, // it may only set hints
+		{"use Filt;\nmy $x = ;\n", "syntax info", false},
+	} {
+		k := &chartChecker{inc: load.INC{Include: []string{lib}, Known: c.known}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
+		diags, err := k.check("main.pl", []byte(c.src))
+		if err != nil {
+			t.Fatalf("%q: %v", c.src, err)
+		}
+		var got []string
+		for _, d := range diags {
+			severity := "info"
+			if d.Severity == infer.Error {
+				severity = "error"
+			}
+			got = append(got, d.Code+" "+severity)
+		}
+		if strings.Join(got, ", ") != c.want {
+			t.Errorf("%q, @INC known %v: %v, want %s", c.src, c.known, got, c.want)
+		}
+	}
+}
