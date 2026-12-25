@@ -2034,14 +2034,15 @@ func (c *compiler) resolve(limit int) {
 			c.done = max(c.done, limit)
 			return
 		}
-		x, n, g, d := c.todo[0], len(featureHints(c.sc.hints)), len(c.sc.unread), len(c.sc.defGaps)
+		x, n, g, m := c.todo[0], len(featureHints(c.sc.hints)), len(c.sc.unread), c.sc.mayMake()
 		c.todo, c.done = c.todo[1:], x.end
 		x.resolve()
-		if i := slices.IndexFunc(c.sc.unread[g:], func(u Unread) bool { return u.Name == "" }); i >= 0 {
-			u := c.sc.unread[g+i]
+		if c.sc.mayMake() > m {
+			u := Unread{Pos: x.end}
+			if i := slices.IndexFunc(c.sc.unread[g:], func(u Unread) bool { return u.Name == "" }); i >= 0 {
+				u = c.sc.unread[g+i]
+			}
 			c.sc.notRead(u.Module, u.Pos, u.Package) // what is not read may make any package
-		} else if len(c.sc.defGaps) > d {
-			c.sc.notRead("", x.end, "")
 		}
 		if c.remap(n) {
 			return
@@ -2110,6 +2111,7 @@ func (c *compiler) begin(blk beginBlock) {
 // unread from its end, what applying them finds unread added to blk.skip.
 func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module string) {
 	skip := func(why string) { blk.skip = append(slices.Clip(blk.skip), why) }
+	paths := 0 // of blk.skip, those that are only a choice between subs
 	work := blk.effects
 	for e, ok := s.next(&work); ok; e, ok = s.next(&work) {
 		if e.eval && e.why != "" {
@@ -2181,6 +2183,8 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 		case choiceEffect:
 			if why := s.choice(sc, st, e, *blk); why != "" {
 				skip(why)
+				sc.pathGaps++
+				paths++
 			}
 		case triedEffect:
 			if !s.fails(effect{kind: loadEffect, class: e.class}) {
@@ -2192,6 +2196,9 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 		}
 	}
 	if len(blk.skip) > 0 {
+		if paths == len(blk.skip) {
+			sc.pathGaps++ // its one line in defGaps
+		}
 		// each unknown write is a gap at the block's end, where its effect would begin, and it may have reached @INC
 		// and %INC, so a module not located after it is a gap (amendment §3.3)
 		what := fmt.Sprintf("the %s at line %d", blk.name(), blk.line)

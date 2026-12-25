@@ -684,7 +684,8 @@ force there.
   Where a class could come from a module not found or not read, a typed `my`
   may name any one package from there on, with a gap. Any gap at a statement
   or block as a whole counts (a string `eval`, a call to a sub of the file's),
-  since what is not read may load a module. So does the end of a
+  since what is not read may load a module, but for a sub of the file's own
+  assigned by path with prototypes that differ, which can load none. So does the end of a
   `use`, a `BEGIN` block's `require` (in an `eval` too, known missing or not),
   a `use base` or a `use parent` of that module; of a `require` in compile-time
   code that the loader does not follow (`use if` on an unknown condition,
@@ -1009,6 +1010,9 @@ each statement is one of three things.
     A sub so chosen stays declared where it is removed through a computed name
     (`my $n = 'f'; undef *$n`) or by a later block (`BEGIN { undef *f }`), as
     one of a plain `*f = sub ...` does.
+    The prototype decides how a call reads, and its arguments are not checked
+    against it: `sub A (&) {1} A "t";`, which perl refuses with "Type of arg
+    1 to main::A must be block or sub {}", is accepted.
   - `eval {...};`, up to its first `require`: the globs it assigns a sub
     before it, which cannot fail, and the `require`, which does nothing where
     the whole known `@INC` lacks the file (no error of the file's here). A

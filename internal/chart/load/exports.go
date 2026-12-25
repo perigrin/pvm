@@ -375,8 +375,12 @@ type fileScope struct {
 	defined []Decl
 	defGaps []string
 	unread  []Unread
-	ops     []Operator
-	hints   []Hint
+	// pathGaps is how many of defGaps and unread say only that a sub's prototype differs by path.
+	// shortcut: this file's own blocks alone, so a use of a module holding such a choice still lets a typed my name any
+	// package; upgrade once a module's facts say which of its gaps are of this kind
+	pathGaps int
+	ops      []Operator
+	hints    []Hint
 	// st is the file's statements, whose own sub statements a use subs reads a prototype from; nil where none are
 	st *statements
 	// stashes are the packages the modules it loads make, and typed whether it writes a typed my, which reads them
@@ -390,6 +394,17 @@ type fileScope struct {
 // this one's package; upgrade if such a module turns up.
 func (sc *fileScope) mayDefine() bool {
 	return len(sc.defGaps) > 0 || slices.ContainsFunc(sc.unread, func(u Unread) bool { return u.Name == "" })
+}
+
+// mayMake is how many of the scope's gaps leave open which packages there are: those of mayDefine but for pathGaps.
+func (sc *fileScope) mayMake() int {
+	n := len(sc.defGaps) - sc.pathGaps
+	for _, u := range sc.unread {
+		if u.Name == "" {
+			n++
+		}
+	}
+	return n
 }
 
 // makes adds the packages loading module makes, stashes, from pos on, a hint where the file writes a typed my.
