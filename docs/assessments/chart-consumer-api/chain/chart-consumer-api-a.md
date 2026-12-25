@@ -445,7 +445,7 @@ blocks:
 - 01a272ea-9fec-7280-9175-f3ba63f6c863
 - 01a272ea-a242-761b-a1e1-41d63f678849
 created: 2026-12-14T02:12:46.349408275Z
-updated: 2026-12-25T01:22:42.607643693Z
+updated: 2026-12-25T01:23:00.349047077Z
 ```
 
 ## Context
@@ -512,7 +512,7 @@ blocked_by:
 blocks:
 - 01a24d84-be66-7056-af66-89d10bc08597
 created: 2026-12-06T22:41:14.832381173Z
-updated: 2026-12-25T01:22:42.23301914Z
+updated: 2026-12-25T01:23:00.380700287Z
 ```
 
 ## Prerequisites
@@ -582,7 +582,7 @@ blocked_by:
 blocks:
 - 01a24d84-bebf-77f6-a54e-80dd3b05b5b6
 created: 2026-12-06T22:41:14.914891849Z
-updated: 2026-12-25T01:22:42.348195623Z
+updated: 2026-12-25T01:23:00.409677442Z
 ```
 
 ## Prerequisites
@@ -657,7 +657,7 @@ blocked_by:
 blocks:
 - 01a27252-eb70-7b61-9d55-e220b1453152
 created: 2026-12-12T00:02:25.678552055Z
-updated: 2026-12-25T01:22:42.565957906Z
+updated: 2026-12-25T01:23:00.445014833Z
 ```
 
 ## Prerequisites
@@ -725,7 +725,7 @@ blocks:
 - 01a27252-eb21-7f54-b749-0b6b72125727
 - 01a27252-eb5c-704d-a0cf-698213bae990
 created: 2026-12-14T02:12:46.369650567Z
-updated: 2026-12-25T01:22:42.634244099Z
+updated: 2026-12-25T01:23:00.470009262Z
 ```
 
 ## Prerequisites
@@ -780,7 +780,7 @@ blocks:
 - 01a27252-eb21-7f54-b749-0b6b72125727
 - 01a27252-eb32-7975-a771-79312845b5c9
 created: 2026-12-14T02:12:46.386659173Z
-updated: 2026-12-25T01:22:42.660581519Z
+updated: 2026-12-25T01:23:00.49521459Z
 ```
 
 ## Prerequisites
@@ -838,7 +838,7 @@ blocks:
 - 01a27252-eb21-7f54-b749-0b6b72125727
 - 01a27252-eb32-7975-a771-79312845b5c9
 created: 2026-12-14T02:12:46.428781295Z
-updated: 2026-12-25T01:22:42.773966661Z
+updated: 2026-12-25T01:23:00.526937739Z
 ```
 
 ## Prerequisites
@@ -913,7 +913,7 @@ blocked_by:
 blocks:
 - 01a27252-eb70-7b61-9d55-e220b1453152
 created: 2026-12-10T18:14:39.017576524Z
-updated: 2026-12-25T01:22:42.528961028Z
+updated: 2026-12-25T01:23:00.557485371Z
 ```
 
 ## Prerequisites
@@ -973,7 +973,7 @@ blocks:
 - 01a27252-ec34-7872-8ea7-1ee72bf8ea89
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-14T02:12:46.445343498Z
-updated: 2026-12-25T01:22:42.827160238Z
+updated: 2026-12-25T01:23:00.594882646Z
 ```
 
 ## Prerequisites
@@ -1058,7 +1058,7 @@ blocks:
 - 01a27252-ec21-76f2-95dc-07c1a4bbf9bb
 - 01a27252-ecca-7546-8a8c-568765606918
 created: 2026-12-14T02:12:46.463031917Z
-updated: 2026-12-25T01:22:42.855026453Z
+updated: 2026-12-25T01:23:00.625826909Z
 ```
 
 ## Prerequisites
@@ -1113,7 +1113,7 @@ blocked_by:
 blocks:
 - 01a27252-ecca-7546-8a8c-568765606918
 created: 2026-12-14T02:12:46.481145538Z
-updated: 2026-12-25T01:22:42.890244578Z
+updated: 2026-12-25T01:23:00.658536842Z
 ```
 
 ## Prerequisites
@@ -1172,7 +1172,7 @@ blocks:
 - 01a27252-eb47-746a-9f8d-c0f6470d1a17
 - 01a27252-eb70-7b61-9d55-e220b1453152
 created: 2026-12-14T02:12:46.49742185Z
-updated: 2026-12-25T01:22:42.930854443Z
+updated: 2026-12-25T01:23:00.690500944Z
 ```
 
 ## Prerequisites
@@ -1251,7 +1251,7 @@ blocks:
 - 01a24d84-be66-7056-af66-89d10bc08597
 - 01a27252-eb96-708b-88aa-d65fd411c94d
 created: 2026-12-14T02:12:46.597032882Z
-updated: 2026-12-25T01:22:43.132403358Z
+updated: 2026-12-25T01:23:00.717352223Z
 ```
 
 ## Prerequisites
@@ -1308,7 +1308,7 @@ blocked_by:
 blocks:
 - 01a24d84-be81-714b-b0d5-dbf8bb97bdbf
 created: 2026-12-06T22:41:14.854082063Z
-updated: 2026-12-25T01:22:42.265045933Z
+updated: 2026-12-25T01:23:00.742996184Z
 ```
 
 ## Prerequisites
@@ -1374,7 +1374,7 @@ blocks:
 - 01a24d84-be81-714b-b0d5-dbf8bb97bdbf
 - 01a27252-eba9-7882-9d57-3712c4a40a23
 created: 2026-12-14T02:12:46.614662802Z
-updated: 2026-12-25T01:22:43.177962806Z
+updated: 2026-12-25T01:23:00.774367554Z
 ```
 
 ## Prerequisites
@@ -1444,7 +1444,7 @@ blocks:
 - 01a24d84-bebf-77f6-a54e-80dd3b05b5b6
 - 01a27252-ecca-7546-8a8c-568765606918
 created: 2026-12-06T22:41:14.881689715Z
-updated: 2026-12-25T01:22:42.313603047Z
+updated: 2026-12-25T01:23:00.800441076Z
 ```
 
 ## Prerequisites
@@ -1517,7 +1517,7 @@ blocked_by:
 blocks:
 - 01a24d84-bed5-75d4-9287-0cfad16c6574
 created: 2026-12-06T22:41:14.943508049Z
-updated: 2026-12-25T01:22:42.380084436Z
+updated: 2026-12-25T01:23:00.832130386Z
 ```
 
 ## Prerequisites
@@ -1577,7 +1577,7 @@ blocked_by:
 blocks:
 - 01a27252-ebc0-7b90-a1c3-68b13109c62a
 created: 2026-12-14T02:12:46.633082389Z
-updated: 2026-12-25T01:22:43.218214744Z
+updated: 2026-12-25T01:23:00.860021212Z
 ```
 
 ## Prerequisites
@@ -1636,7 +1636,7 @@ blocked_by:
 blocks:
 - 01a27252-ec80-7992-96c2-26e4cf2b8af8
 created: 2026-12-14T02:12:46.829382368Z
-updated: 2026-12-25T01:22:43.599101218Z
+updated: 2026-12-25T01:23:00.885801128Z
 ```
 
 ## Prerequisites
@@ -1688,7 +1688,7 @@ blocked_by:
 blocks:
 - 01a27252-eb32-7975-a771-79312845b5c9
 created: 2026-12-14T04:58:28.716828765Z
-updated: 2026-12-25T01:22:43.875592748Z
+updated: 2026-12-25T01:23:00.912637607Z
 ```
 
 ## Prerequisites
@@ -1743,7 +1743,7 @@ blocks:
 - 01a27252-eb47-746a-9f8d-c0f6470d1a17
 - 01a27252-eb70-7b61-9d55-e220b1453152
 created: 2026-12-14T02:12:46.514881219Z
-updated: 2026-12-25T01:22:42.961841262Z
+updated: 2026-12-25T01:23:00.936816186Z
 ```
 
 ## Prerequisites
@@ -1812,7 +1812,7 @@ blocked_by:
 blocks:
 - 01a27252-eb70-7b61-9d55-e220b1453152
 created: 2026-12-14T02:12:46.535801198Z
-updated: 2026-12-25T01:22:43.011380096Z
+updated: 2026-12-25T01:23:00.96315654Z
 ```
 
 ## Prerequisites
@@ -1888,7 +1888,7 @@ blocked_by:
 blocks:
 - 01a27252-eb5c-704d-a0cf-698213bae990
 created: 2026-12-14T04:58:29.31417437Z
-updated: 2026-12-25T01:22:43.911762932Z
+updated: 2026-12-25T01:23:00.989981109Z
 ```
 
 ## Prerequisites
@@ -1942,7 +1942,7 @@ blocked_by:
 blocks:
 - 01a27252-eb70-7b61-9d55-e220b1453152
 created: 2026-12-14T02:12:46.556818537Z
-updated: 2026-12-25T01:22:43.046314516Z
+updated: 2026-12-25T01:23:01.016602732Z
 ```
 
 ## Prerequisites
@@ -2020,7 +2020,7 @@ blocks:
 - 01a27252-ebc0-7b90-a1c3-68b13109c62a
 - 01a27252-ecb7-7d24-b556-c7dfdf954cbb
 created: 2026-12-14T02:12:46.576733206Z
-updated: 2026-12-25T01:22:43.084168112Z
+updated: 2026-12-25T01:23:01.048654683Z
 ```
 
 ## Prerequisites
@@ -2104,7 +2104,7 @@ blocks:
 - 01a24d84-bf19-7062-aa9d-391a7afa75f9
 - 01a27252-ecb7-7d24-b556-c7dfdf954cbb
 created: 2026-12-06T22:41:14.965125605Z
-updated: 2026-12-25T01:22:42.417321851Z
+updated: 2026-12-25T01:23:01.083717094Z
 ```
 
 ## Prerequisites
@@ -2196,7 +2196,7 @@ blocked_by:
 blocks:
 - 01a27252-ecca-7546-8a8c-568765606918
 created: 2026-12-06T22:41:15.033593263Z
-updated: 2026-12-25T01:22:42.452603903Z
+updated: 2026-12-25T01:23:01.111190986Z
 ```
 
 ## Prerequisites
@@ -2261,7 +2261,7 @@ blocked_by:
 blocks:
 - 01a27252-ecca-7546-8a8c-568765606918
 created: 2026-12-14T02:12:46.408625024Z
-updated: 2026-12-25T01:22:42.725964036Z
+updated: 2026-12-25T01:23:01.141153578Z
 ```
 
 ## Prerequisites
@@ -2317,7 +2317,7 @@ blocked_by:
 blocks:
 - 01a27252-ebd4-7dd8-a141-d783c533f393
 created: 2026-12-14T02:12:46.656921017Z
-updated: 2026-12-25T01:22:43.246386792Z
+updated: 2026-12-25T01:23:01.167812848Z
 ```
 
 ## Prerequisites
@@ -2381,7 +2381,7 @@ blocked_by:
 blocks:
 - 01a27252-ebe8-75d8-a5bb-d260cf136d76
 created: 2026-12-14T02:12:46.676841598Z
-updated: 2026-12-25T01:22:43.29794453Z
+updated: 2026-12-25T01:23:01.196071153Z
 ```
 
 ## Prerequisites
@@ -2444,7 +2444,7 @@ blocks:
 - 01a27252-ebfb-7a7a-834b-c37132fc43e2
 - 01a27252-ec80-7992-96c2-26e4cf2b8af8
 created: 2026-12-14T02:12:46.696618628Z
-updated: 2026-12-25T01:22:43.341550826Z
+updated: 2026-12-25T01:23:01.244020521Z
 ```
 
 ## Prerequisites
@@ -2516,7 +2516,7 @@ blocks:
 - 01a27252-ec34-7872-8ea7-1ee72bf8ea89
 - 01a2a934-bc3f-7755-9f30-3c5e101dfcd9
 created: 2026-12-14T02:12:46.715640481Z
-updated: 2026-12-25T01:22:43.369513919Z
+updated: 2026-12-25T01:23:01.283352727Z
 ```
 
 ## Prerequisites
@@ -2584,7 +2584,7 @@ blocked_by:
 blocks:
 - 01a27252-ec5a-706d-a4a2-21b1fb6ac5ba
 created: 2026-12-14T02:12:46.735625962Z
-updated: 2026-12-25T01:22:43.406241898Z
+updated: 2026-12-25T01:23:01.316496518Z
 ```
 
 ## Prerequisites
@@ -2643,7 +2643,7 @@ blocks:
 - 01a27252-eca6-7cdb-8c8c-015a74d7a787
 - 01a27252-ecca-7546-8a8c-568765606918
 created: 2026-12-14T02:12:46.753210004Z
-updated: 2026-12-25T01:22:43.438901687Z
+updated: 2026-12-25T01:23:01.360259789Z
 ```
 
 ## Prerequisites
@@ -2707,7 +2707,7 @@ blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 - 01a27252-eca6-7cdb-8c8c-015a74d7a787
 created: 2026-12-14T02:12:46.772461107Z
-updated: 2026-12-25T01:22:43.481921924Z
+updated: 2026-12-25T01:23:01.399373681Z
 ```
 
 ## Prerequisites
@@ -2782,7 +2782,7 @@ blocks:
 - 01a27252-ec93-760c-b9fb-33e612619b81
 - 01a2a8ea-e806-7e20-be8d-24d48ef21f49
 created: 2026-12-14T02:12:46.848552875Z
-updated: 2026-12-25T01:22:43.651783391Z
+updated: 2026-12-25T01:23:01.43896122Z
 ```
 
 ## Prerequisites
@@ -2838,7 +2838,7 @@ blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
 created: 2026-12-24T16:38:00Z
-updated: 2026-12-25T01:22:43.951871603Z
+updated: 2026-12-25T01:23:01.471919854Z
 ```
 
 ## Why
@@ -2880,7 +2880,7 @@ blocked_by:
 blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-24T17:58:00Z
-updated: 2026-12-25T01:22:44.150278218Z
+updated: 2026-12-25T01:23:01.508973627Z
 ```
 
 ## Why
@@ -2914,7 +2914,7 @@ blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 - 01a2a8f4-8643-7cce-8758-de1240a0b8d1
 created: 2026-12-24T18:16:00Z
-updated: 2026-12-25T01:22:44.045111807Z
+updated: 2026-12-25T01:23:01.539313954Z
 ```
 
 ## Why
@@ -2957,7 +2957,7 @@ blocked_by:
 blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-24T16:48:00Z
-updated: 2026-12-25T01:22:44.085475195Z
+updated: 2026-12-25T01:23:01.582981341Z
 ```
 
 ## Why
@@ -3003,7 +3003,7 @@ milestone: chart-consumer-api-a
 blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-24T18:18:00Z
-updated: 2026-12-25T01:22:44.190603463Z
+updated: 2026-12-25T01:23:01.614390321Z
 ```
 
 ## Why
@@ -3022,6 +3022,289 @@ Read an attribute's argument as perl does: raw text with balanced parentheses an
 
 The copy of this issue was lost with a machine on 2026-12-25. This is its full text, from the session that filed it.
 
+<!-- zhi:issue 01a2aabe-82cc-74a0-a147-009216e25275 -->
+## Do not read an operator after return, an opening parenthesis, a colon or a list comma
+
+```yaml
+title: Do not read an operator after return, an opening parenthesis, a colon or a list comma
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+blocks:
+- 01a27252-ec46-76bb-8dd2-399184d82f82
+created: 2026-12-25T01:09:01.772574656Z
+updated: 2026-12-25T01:23:02.170933328Z
+```
+
+`return -1` and `push @a, -1` have only the term reading in perl. The chart kept an operator reading of the next token as well. Branch `chart/term-after-operator`.
+
+Known limits: `*CORE::GLOBAL::hex` keeps both readings; `hex *{$y}` after an override of prototype `()`, `fc *{$y}` and `foo(-M x $y)` are refused.
+
+## Acceptance criteria
+
+- [ ] The chart and lexer tests pass (`go test ./internal/chart/... && go test ./internal/lexer/...`)
+
+## Restored
+
+This replaces issue `01a2a5c1`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
+
+<!-- zhi:issue 01a2aabe-8a02-7528-b24b-e36b37b2aa48 -->
+## Start a repeated word with the reading it was last decided to have
+
+```yaml
+title: Start a repeated word with the reading it was last decided to have
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+blocks:
+- 01a27252-ec46-76bb-8dd2-399184d82f82
+created: 2026-12-25T01:09:03.618787449Z
+updated: 2026-12-25T01:23:02.219970047Z
+```
+
+Many divisions or repeated words in one file made the fix-up take a new path for each: 2,000 lines with 50 divisions took 3.7 s. Branch `chart/repeat-words`; it merges in one pull request with the issue that replaces 01a2a5c1.
+
+## Acceptance criteria
+
+- [ ] A guess changes no result (`go test ./internal/chart/forest -run TestGuessChangesNothing -v | grep -q -- "--- PASS: TestGuessChangesNothing"`)
+
+## Restored
+
+This replaces issue `01a2a5ac`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
+
+<!-- zhi:issue 01a2aabe-90e7-7c14-90a9-1864e48a14de -->
+## Read what a module's import turns on, from its source
+
+```yaml
+title: Read what a module's import turns on, from its source
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+blocks:
+- 01a27252-ec46-76bb-8dd2-399184d82f82
+- 01a2aabe-98a0-7c82-ba68-56dcf1ff74d4
+- 01a2aabe-a19e-7b16-802d-a5f7f5d75301
+created: 2026-12-25T01:09:05.383651304Z
+updated: 2026-12-25T01:23:02.262404773Z
+```
+
+The loader reads the hints a module's `import` sets, such as Mojo::Base's, instead of leaving a gap. Only a write to `$^H` or `%^H` is a hint call; a sub assigned to a glob in the file's own BEGIN belongs to that file; `\&{...}` and `\&$x` are not calls. Branch `chart/real-imports`.
+
+## Acceptance criteria
+
+- [ ] The loader tests pass (`go test ./internal/chart/load/...`)
+
+## Restored
+
+This replaces issue `01a2a4ae`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
+
+<!-- zhi:issue 01a2aabe-98a0-7c82-ba68-56dcf1ff74d4 -->
+## Cache the modules the chart loader has read
+
+```yaml
+title: Cache the modules the chart loader has read
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+blocked_by:
+- 01a2aabe-90e7-7c14-90a9-1864e48a14de
+blocks:
+- 01a27252-ec46-76bb-8dd2-399184d82f82
+created: 2026-12-25T01:09:07.360766357Z
+updated: 2026-12-25T01:23:02.318311397Z
+```
+
+perigrin: "Yes set up a cache like RD has so we stop re-parsing modules". Only the final path's build is kept; recorded statements are replayed; the limit is 160 MiB of heap. A module where a BEGIN block that reads its own path ran on an abandoned path is not cached. Branch `chart/module-cache`.
+
+## Acceptance criteria
+
+- [ ] The loader tests pass (`go test ./internal/chart/load/...`)
+
+## Restored
+
+This replaces issue `01a2a4e6`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
+
+<!-- zhi:issue 01a2aabe-a19e-7b16-802d-a5f7f5d75301 -->
+## Read a package statement inside a BEGIN block
+
+```yaml
+title: Read a package statement inside a BEGIN block
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+blocked_by:
+- 01a2aabe-90e7-7c14-90a9-1864e48a14de
+blocks:
+- 01a27252-ec46-76bb-8dd2-399184d82f82
+created: 2026-12-25T01:09:09.662057459Z
+updated: 2026-12-25T01:23:02.350342566Z
+```
+
+A `package` inside BEGIN decides which package the subs and imports after it belong to. It follows on the branch `chart/real-imports`.
+
+## Acceptance criteria
+
+- [ ] The loader tests pass (`go test ./internal/chart/load/...`)
+
+## Restored
+
+This replaces issue `01a2a42d`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
+
+<!-- zhi:issue 01a2aabe-acf7-7983-8a3c-4e0db1acda83 -->
+## Leave a gap where use constant has a computed name
+
+```yaml
+title: Leave a gap where use constant has a computed name
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+blocks:
+- 01a27252-ec46-76bb-8dd2-399184d82f82
+created: 2026-12-25T01:09:12.567488989Z
+updated: 2026-12-25T01:23:02.384394108Z
+```
+
+A name in `use constant` that the loader cannot compute was dropped without a word. It is a gap instead. Also: a module that exports a computed constant, `use constant "\x46OO" => 1`, `use constant ff, 1`. Branch `chart/constant-gap`.
+
+## Acceptance criteria
+
+- [ ] The loader tests pass (`go test ./internal/chart/load/...`)
+
+## Restored
+
+This replaces issue `01a2a4cb-924d`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
+
+<!-- zhi:issue 01a2aabe-b323-7e2b-b4c7-a16bc95a33cf -->
+## Accept the core library modules the chart refuses: BEGIN, autouse and typed my
+
+```yaml
+title: "Accept the core library modules the chart refuses: BEGIN, autouse and typed my"
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+blocks:
+- 01a27252-ec46-76bb-8dd2-399184d82f82
+- 01a2aabe-b9ce-716b-bd3f-b6ef53dab030
+created: 2026-12-25T01:09:14.14763176Z
+updated: 2026-12-25T01:23:02.438361691Z
+```
+
+The first of two pull requests for perigrin's "those 12 and the 17 neither accept". An `if` or `eval` in BEGIN, `use autouse` by name, and `my Dog $spot` after a load that could not be followed. Branch `chart/core-files`.
+
+## Acceptance criteria
+
+- [ ] The loader tests pass (`go test ./internal/chart/load/...`)
+
+## Restored
+
+This replaces issue `01a2a4e0`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
+
+<!-- zhi:issue 01a2aabe-b9ce-716b-bd3f-b6ef53dab030 -->
+## Accept the last seven core library modules the chart refuses
+
+```yaml
+title: Accept the last seven core library modules the chart refuses
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+blocked_by:
+- 01a2aabe-b323-7e2b-b4c7-a16bc95a33cf
+blocks:
+- 01a27252-ec46-76bb-8dd2-399184d82f82
+created: 2026-12-25T01:09:15.854548584Z
+updated: 2026-12-25T01:23:02.481766858Z
+```
+
+CPAN::Shell, Pod::Man, Pod::ParseLink, Pod::Text, Pod::Text::Color, Pod::Text::Overstrike, Pod::Text::Termcap, and `or {}` in Type::Utils. Lexer fixes. Branch `chart/core-lexer`.
+
+## Acceptance criteria
+
+- [ ] The chart and lexer tests pass (`go test ./internal/chart/... && go test ./internal/lexer/...`)
+
+## Restored
+
+This replaces issue `01a2a309`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
+
+<!-- zhi:issue 01a2aabe-c351-7ce4-b0b1-2d031ca24482 -->
+## Let a type library say that a module adds a word
+
+```yaml
+title: Let a type library say that a module adds a word
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+blocks:
+- 01a27252-ec46-76bb-8dd2-399184d82f82
+created: 2026-12-25T01:09:18.289869789Z
+updated: 2026-12-25T01:23:02.523423349Z
+```
+
+For the modules that plug into perl's parser. The spelling is `sub try :keyword(CORE::try);`: the word reads as perl's own. A bare `:keyword` marks a word that is added and that we cannot read. The spelling is the orchestrator's choice of the worker's proposal; perigrin's answer to the question was "Try is a builtin now". Object::Pad's `role` reads as `class`: perigrin, "Read it as class (Recommended)". A form that perl's own construct lacks is a note. Object::Pad below 0.821 is a gap.
+
+## Acceptance criteria
+
+- [ ] The loader tests pass (`go test ./internal/chart/load/...`)
+
+## Restored
+
+This replaces issue `01a2a01c-8363`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
+
+<!-- zhi:issue 01a2aabe-cf68-73fb-94eb-19540750edfe -->
+## Find again the syntax the chart still gets wrong, and file it
+
+```yaml
+title: Find again the syntax the chart still gets wrong, and file it
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+created: 2026-12-25T01:09:21.384563478Z
+updated: 2026-12-25T01:23:02.597552986Z
+```
+
+Seventeen or so small issues waited until after the cutover, and their texts are lost. What is still known of them: `indirect` (01a29a03), the features in force inside a here-document and a qualified import (01a2a11f), an inherited `import` (01a2a4ee), `break` and bare `continue` before `/ < % &` (01a25e59-df28), `print $x \1` accepted though perl refuses it.
+
+Run the chart and perl 5.42.0 over the corpora, the core library and the CPAN sets, group what differs by cause, and file an issue for each cause. Where the chart is worse than RD, it is fixed before the cutover.
+
+## Acceptance criteria
+
+- [ ] The report is there (`test -n "$(ls docs/assessments/*chart*syntax*.md 2>/dev/null)"`)
+
+## Restored
+
+This replaces issue `01a2993b, 01a29a03, 01a29a89, 01a29b13, 01a29b62 (two), 01a29c05, 01a29c69, 01a2a3c9, 01a2a3ef, 01a2a4cb (two), 01a2a11f, 01a2a17c, 01a2a4ee, 01a2a576, 01a2a5bf, 01a25e59-df28`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
+
+<!-- zhi:issue 01a2aae4-d9fc-7cfb-91a4-38c35bc20369 -->
+## Find a constant sub by its package as well as its name
+
+```yaml
+title: Find a constant sub by its package as well as its name
+state: pending
+urgency: normal
+milestone: chart-consumer-api-a
+blocks:
+- 01a27252-ec46-76bb-8dd2-399184d82f82
+created: 2026-12-25T01:50:54.460509213Z
+updated: 2026-12-25T01:50:57.441168427Z
+```
+
+## Why
+
+The chart refuses valid Perl where a constant sub is used from another package:
+
+    sub A () {1}    package Z; my $x = main::A / 2;
+    sub Z::A () {1} package Z; my $x = A / 2;
+
+perl 5.42.0 compiles both, with `$x` as 0.5, and `psc check` on RD accepts both. The lexer keeps the subs with an empty prototype by bare name for the whole file (`constSubs` in `internal/lexer`, marked there as a shortcut), so a qualified name is not found, and a name of one package may be taken for another's. Found by the worker on `chart/constant-gap`; the defect is on `pu`.
+
+## What
+
+Key these subs by package and name, and look a word up as perl does: qualified as written, otherwise in the package in force. A `use constant` name follows the same rule. If the change breaks an RD, lower, infer or psc test, it goes behind the option the chart sets.
+
+## Acceptance criteria
+
+- [ ] Both programs parse with `/` as division, and `sub A () {1} package Z; my $x = A / 2;` reads `A` as perl does (`go test ./internal/chart/... -run TestConstantSubByPackage -v | grep -q -- "--- PASS: TestConstantSubByPackage"`)
+- [ ] The lexer and RD tests pass (`go test ./internal/lexer ./internal/parse`)
+
 <!-- zhi:issue 01a27252-ec46-76bb-8dd2-399184d82f82 -->
 ## Move psc check, analyze and parse onto the chart and the new infer, and the e2e harness off lower
 
@@ -3038,13 +3321,14 @@ blocked_by:
 - 01a2a8f4-8643-7cce-8758-de1240a0b8d1
 - 01a2a934-bc3f-7755-9f30-3c5e101dfcd9
 - 01a2a947-17e1-7d3d-89dd-808ce38a093b
+- 01a2aae4-d9fc-7cfb-91a4-38c35bc20369
 blocks:
 - 01a27252-ec5a-706d-a4a2-21b1fb6ac5ba
 - 01a27252-ec93-760c-b9fb-33e612619b81
 - 01a27252-ecb7-7d24-b556-c7dfdf954cbb
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
 created: 2026-12-14T02:12:46.789981881Z
-updated: 2026-12-25T01:22:43.510572336Z
+updated: 2026-12-25T01:50:57.43451989Z
 ```
 
 ## Prerequisites
@@ -3118,7 +3402,7 @@ blocks:
 - 01a27252-eca6-7cdb-8c8c-015a74d7a787
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
 created: 2026-12-14T02:12:46.81025072Z
-updated: 2026-12-25T01:22:43.556329044Z
+updated: 2026-12-25T01:23:01.74142874Z
 ```
 
 ## Prerequisites
@@ -3185,7 +3469,7 @@ blocked_by:
 blocks:
 - 01a27252-eca6-7cdb-8c8c-015a74d7a787
 created: 2026-12-14T02:12:46.867045044Z
-updated: 2026-12-25T01:22:43.693428793Z
+updated: 2026-12-25T01:23:01.787064567Z
 ```
 
 ## Prerequisites
@@ -3244,7 +3528,7 @@ blocks:
 - 01a27252-ecca-7546-8a8c-568765606918
 - 01a2a928-d1e1-7094-a1f2-7cb9481ea209
 created: 2026-12-14T02:12:46.886761229Z
-updated: 2026-12-25T01:22:43.726637277Z
+updated: 2026-12-25T01:23:01.822573361Z
 ```
 
 ## Prerequisites
@@ -3308,7 +3592,7 @@ blocked_by:
 blocks:
 - 01a27252-ecca-7546-8a8c-568765606918
 created: 2026-12-14T02:12:46.903885273Z
-updated: 2026-12-25T01:22:43.760359339Z
+updated: 2026-12-25T01:23:01.8753384Z
 ```
 
 ## Prerequisites
@@ -3368,7 +3652,7 @@ blocked_by:
 blocks:
 - 01a24d84-bf9a-750c-99ee-8635cd6e2cfb
 created: 2026-12-14T02:12:46.922357405Z
-updated: 2026-12-25T01:22:43.798007688Z
+updated: 2026-12-25T01:23:01.91806012Z
 ```
 
 ## Prerequisites
@@ -3430,7 +3714,7 @@ blocked_by:
 blocks:
 - 01a27252-ecde-73cd-8f79-4d6c80951801
 created: 2026-12-06T22:41:15.162628459Z
-updated: 2026-12-25T01:22:42.488454493Z
+updated: 2026-12-25T01:23:01.957724915Z
 ```
 
 ## Prerequisites
@@ -3502,7 +3786,7 @@ blocked_by:
 blocks:
 - 01a27252-ecde-73cd-8f79-4d6c80951801
 created: 2026-12-24T16:39:00Z
-updated: 2026-12-25T01:22:43.99979918Z
+updated: 2026-12-25T01:23:02.000202882Z
 ```
 
 ## Why
@@ -3543,7 +3827,7 @@ blocked_by:
 blocks:
 - 01a27252-ecde-73cd-8f79-4d6c80951801
 created: 2026-12-24T17:45:00Z
-updated: 2026-12-25T01:22:44.112266488Z
+updated: 2026-12-25T01:23:02.052321861Z
 ```
 
 ## Why
@@ -3589,7 +3873,7 @@ blocked_by:
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
 - 01a2a928-d1e1-7094-a1f2-7cb9481ea209
 created: 2026-12-14T02:12:46.942358933Z
-updated: 2026-12-25T01:22:43.831890564Z
+updated: 2026-12-25T01:23:02.120987413Z
 ```
 
 ## Prerequisites
@@ -3627,254 +3911,3 @@ Run every acceptance criterion in the milestone body, one by one, and the milest
 ## Restored
 
 The copy of this issue was lost with a machine on 2026-12-25. This is the text of 15 December 2026 (`docs/assessments/chart-consumer-api/chain/issues.json`); later changes to it are lost, except where it says so.
-
-<!-- zhi:issue 01a2aabe-82cc-74a0-a147-009216e25275 -->
-## Do not read an operator after return, an opening parenthesis, a colon or a list comma
-
-```yaml
-title: Do not read an operator after return, an opening parenthesis, a colon or a list comma
-state: pending
-urgency: normal
-milestone: chart-consumer-api-a
-blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
-created: 2026-12-25T01:09:01.772574656Z
-updated: 2026-12-25T01:09:03.032849629Z
-```
-
-`return -1` and `push @a, -1` have only the term reading in perl. The chart kept an operator reading of the next token as well. Branch `chart/term-after-operator`.
-
-Known limits: `*CORE::GLOBAL::hex` keeps both readings; `hex *{$y}` after an override of prototype `()`, `fc *{$y}` and `foo(-M x $y)` are refused.
-
-## Acceptance criteria
-
-- [ ] The chart and lexer tests pass (`go test ./internal/chart/... && go test ./internal/lexer/...`)
-
-## Restored
-
-This replaces issue `01a2a5c1`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
-
-<!-- zhi:issue 01a2aabe-8a02-7528-b24b-e36b37b2aa48 -->
-## Start a repeated word with the reading it was last decided to have
-
-```yaml
-title: Start a repeated word with the reading it was last decided to have
-state: pending
-urgency: normal
-milestone: chart-consumer-api-a
-blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
-created: 2026-12-25T01:09:03.618787449Z
-updated: 2026-12-25T01:09:04.740178014Z
-```
-
-Many divisions or repeated words in one file made the fix-up take a new path for each: 2,000 lines with 50 divisions took 3.7 s. Branch `chart/repeat-words`; it merges in one pull request with the issue that replaces 01a2a5c1.
-
-## Acceptance criteria
-
-- [ ] A guess changes no result (`go test ./internal/chart/forest -run TestGuessChangesNothing -v | grep -q -- "--- PASS: TestGuessChangesNothing"`)
-
-## Restored
-
-This replaces issue `01a2a5ac`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
-
-<!-- zhi:issue 01a2aabe-90e7-7c14-90a9-1864e48a14de -->
-## Read what a module's import turns on, from its source
-
-```yaml
-title: Read what a module's import turns on, from its source
-state: pending
-urgency: normal
-milestone: chart-consumer-api-a
-blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
-- 01a2aabe-98a0-7c82-ba68-56dcf1ff74d4
-- 01a2aabe-a19e-7b16-802d-a5f7f5d75301
-created: 2026-12-25T01:09:05.383651304Z
-updated: 2026-12-25T01:09:11.932268632Z
-```
-
-The loader reads the hints a module's `import` sets, such as Mojo::Base's, instead of leaving a gap. Only a write to `$^H` or `%^H` is a hint call; a sub assigned to a glob in the file's own BEGIN belongs to that file; `\&{...}` and `\&$x` are not calls. Branch `chart/real-imports`.
-
-## Acceptance criteria
-
-- [ ] The loader tests pass (`go test ./internal/chart/load/...`)
-
-## Restored
-
-This replaces issue `01a2a4ae`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
-
-<!-- zhi:issue 01a2aabe-98a0-7c82-ba68-56dcf1ff74d4 -->
-## Cache the modules the chart loader has read
-
-```yaml
-title: Cache the modules the chart loader has read
-state: pending
-urgency: normal
-milestone: chart-consumer-api-a
-blocked_by:
-- 01a2aabe-90e7-7c14-90a9-1864e48a14de
-blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
-created: 2026-12-25T01:09:07.360766357Z
-updated: 2026-12-25T01:09:11.38248362Z
-```
-
-perigrin: "Yes set up a cache like RD has so we stop re-parsing modules". Only the final path's build is kept; recorded statements are replayed; the limit is 160 MiB of heap. A module where a BEGIN block that reads its own path ran on an abandoned path is not cached. Branch `chart/module-cache`.
-
-## Acceptance criteria
-
-- [ ] The loader tests pass (`go test ./internal/chart/load/...`)
-
-## Restored
-
-This replaces issue `01a2a4e6`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
-
-<!-- zhi:issue 01a2aabe-a19e-7b16-802d-a5f7f5d75301 -->
-## Read a package statement inside a BEGIN block
-
-```yaml
-title: Read a package statement inside a BEGIN block
-state: pending
-urgency: normal
-milestone: chart-consumer-api-a
-blocked_by:
-- 01a2aabe-90e7-7c14-90a9-1864e48a14de
-blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
-created: 2026-12-25T01:09:09.662057459Z
-updated: 2026-12-25T01:09:11.930478037Z
-```
-
-A `package` inside BEGIN decides which package the subs and imports after it belong to. It follows on the branch `chart/real-imports`.
-
-## Acceptance criteria
-
-- [ ] The loader tests pass (`go test ./internal/chart/load/...`)
-
-## Restored
-
-This replaces issue `01a2a42d`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
-
-<!-- zhi:issue 01a2aabe-acf7-7983-8a3c-4e0db1acda83 -->
-## Leave a gap where use constant has a computed name
-
-```yaml
-title: Leave a gap where use constant has a computed name
-state: pending
-urgency: normal
-milestone: chart-consumer-api-a
-blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
-created: 2026-12-25T01:09:12.567488989Z
-updated: 2026-12-25T01:09:13.628734639Z
-```
-
-A name in `use constant` that the loader cannot compute was dropped without a word. It is a gap instead. Also: a module that exports a computed constant, `use constant "\x46OO" => 1`, `use constant ff, 1`. Branch `chart/constant-gap`.
-
-## Acceptance criteria
-
-- [ ] The loader tests pass (`go test ./internal/chart/load/...`)
-
-## Restored
-
-This replaces issue `01a2a4cb-924d`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
-
-<!-- zhi:issue 01a2aabe-b323-7e2b-b4c7-a16bc95a33cf -->
-## Accept the core library modules the chart refuses: BEGIN, autouse and typed my
-
-```yaml
-title: "Accept the core library modules the chart refuses: BEGIN, autouse and typed my"
-state: pending
-urgency: normal
-milestone: chart-consumer-api-a
-blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
-- 01a2aabe-b9ce-716b-bd3f-b6ef53dab030
-created: 2026-12-25T01:09:14.14763176Z
-updated: 2026-12-25T01:09:17.701157383Z
-```
-
-The first of two pull requests for perigrin's "those 12 and the 17 neither accept". An `if` or `eval` in BEGIN, `use autouse` by name, and `my Dog $spot` after a load that could not be followed. Branch `chart/core-files`.
-
-## Acceptance criteria
-
-- [ ] The loader tests pass (`go test ./internal/chart/load/...`)
-
-## Restored
-
-This replaces issue `01a2a4e0`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
-
-<!-- zhi:issue 01a2aabe-b9ce-716b-bd3f-b6ef53dab030 -->
-## Accept the last seven core library modules the chart refuses
-
-```yaml
-title: Accept the last seven core library modules the chart refuses
-state: pending
-urgency: normal
-milestone: chart-consumer-api-a
-blocked_by:
-- 01a2aabe-b323-7e2b-b4c7-a16bc95a33cf
-blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
-created: 2026-12-25T01:09:15.854548584Z
-updated: 2026-12-25T01:09:17.697202227Z
-```
-
-CPAN::Shell, Pod::Man, Pod::ParseLink, Pod::Text, Pod::Text::Color, Pod::Text::Overstrike, Pod::Text::Termcap, and `or {}` in Type::Utils. Lexer fixes. Branch `chart/core-lexer`.
-
-## Acceptance criteria
-
-- [ ] The chart and lexer tests pass (`go test ./internal/chart/... && go test ./internal/lexer/...`)
-
-## Restored
-
-This replaces issue `01a2a309`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
-
-<!-- zhi:issue 01a2aabe-c351-7ce4-b0b1-2d031ca24482 -->
-## Let a type library say that a module adds a word
-
-```yaml
-title: Let a type library say that a module adds a word
-state: pending
-urgency: normal
-milestone: chart-consumer-api-a
-blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
-created: 2026-12-25T01:09:18.289869789Z
-updated: 2026-12-25T01:09:19.281134711Z
-```
-
-For the modules that plug into perl's parser. The spelling is `sub try :keyword(CORE::try);`: the word reads as perl's own. A bare `:keyword` marks a word that is added and that we cannot read. The spelling is the orchestrator's choice of the worker's proposal; perigrin's answer to the question was "Try is a builtin now". Object::Pad's `role` reads as `class`: perigrin, "Read it as class (Recommended)". A form that perl's own construct lacks is a note. Object::Pad below 0.821 is a gap.
-
-## Acceptance criteria
-
-- [ ] The loader tests pass (`go test ./internal/chart/load/...`)
-
-## Restored
-
-This replaces issue `01a2a01c-8363`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
-
-<!-- zhi:issue 01a2aabe-cf68-73fb-94eb-19540750edfe -->
-## Find again the syntax the chart still gets wrong, and file it
-
-```yaml
-title: Find again the syntax the chart still gets wrong, and file it
-state: pending
-urgency: normal
-milestone: chart-consumer-api-a
-created: 2026-12-25T01:09:21.384563478Z
-updated: 2026-12-25T01:09:21.384563478Z
-```
-
-Seventeen or so small issues waited until after the cutover, and their texts are lost. What is still known of them: `indirect` (01a29a03), the features in force inside a here-document and a qualified import (01a2a11f), an inherited `import` (01a2a4ee), `break` and bare `continue` before `/ < % &` (01a25e59-df28), `print $x \1` accepted though perl refuses it.
-
-Run the chart and perl 5.42.0 over the corpora, the core library and the CPAN sets, group what differs by cause, and file an issue for each cause. Where the chart is worse than RD, it is fixed before the cutover.
-
-## Acceptance criteria
-
-- [ ] The report is there (`test -n "$(ls docs/assessments/*chart*syntax*.md 2>/dev/null)"`)
-
-## Restored
-
-This replaces issue `01a2993b, 01a29a03, 01a29a89, 01a29b13, 01a29b62 (two), 01a29c05, 01a29c69, 01a2a3c9, 01a2a3ef, 01a2a4cb (two), 01a2a11f, 01a2a17c, 01a2a4ee, 01a2a576, 01a2a5bf, 01a25e59-df28`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
