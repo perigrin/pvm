@@ -400,6 +400,8 @@ var elsewhereRows = []importRow{
 	{name: "an unqualified class a sub shadows", body: "use Base ();\nsub Base { 'strict' }\nsub import { Base->import }", src: "use M;\n", gap: "whatever the sub Base returns"},
 	{name: "an unqualified class a glob shadows", body: "use Base ();\nBEGIN { *Base = sub { 'strict' } }\nsub import { Base->import }", src: "use M;\n", gap: "whatever the sub Base returns"},
 	{name: "an unqualified class after an unread load", body: "BEGIN { my $n = 'M::Base'; no strict 'refs'; *$n = sub { 'strict' } }\nuse Base ();\nsub import { Base->import }", src: "use M;\n", want: []string{"feature say"}, gap: "reads Base as the class"},
+	{name: "an unqualified class after a computed constant name", body: "my $n; BEGIN { $n = 'Base' }\nuse constant $n => 'strict';\nuse Base ();\nsub import { Base->import }", src: "use M;\n", want: []string{"feature say"}, gap: "reads Base as the class, and what is not read before it may declare a sub of that name: constant: use constant computes a name"},
+	{name: "an imported sub beside a computed constant name", body: "use Beside 'on';\nsub import { on() }", src: "use M;\n", gap: "names or calls Beside's on, which may"},
 	{name: "require of a file, in parentheses", body: "sub import { require('Top.pm') }", src: "use M;\n", gap: "requires a file, whose top level"},
 	{name: "require of a word in parentheses", body: "sub import { require(Top) }", src: "use M;\n", gap: "requires a file, whose top level"},
 	{name: "require of a file, more after it", body: "sub import { require(\"Top.pm\") || 1 }", src: "use M;\n", gap: "requires a file, whose top level"},
@@ -416,14 +418,15 @@ func TestLoaderMarksCallsElsewhere(t *testing.T) {
 			continue
 		}
 		elsewhereRows[i].mods = map[string]string{
-			"Gives.pm": "package Gives;\nrequire Exporter; require feature;\nour @EXPORT_OK = 'import';\nsub import { goto &Exporter::import if $_[1]; feature->import('signatures') }\n1;\n",
-			"Base.pm":  "package Base;\nrequire feature;\nsub import { feature->import('say') }\n1;\n",
-			"On.pm":    "package On;\nrequire Exporter; require feature;\nour @ISA = 'Exporter'; our @EXPORT_OK = ('on', 'off');\nsub on { feature->import('signatures') }\nsub through { on() }\nsub off { 1 }\n1;\n",
-			"Bad.pm":   "package Bad;\nrequire feature;\nsub on { feature->import('signatures') }\n1 +* ;\n",
-			"Quiet.pm": "package Quiet;\nsub on { 1 +* }\n1;\n",
-			"Tries.pm": "package Tries;\nsub on { eval { 1 +* } }\n1;\n",
-			"Evals.pm": "package Evals;\nsub on { eval $_[0]; 1 +* }\n1;\n",
-			"Top.pm":   "package Top;\nrequire feature;\nfeature->import('signatures');\n1;\n"}
+			"Gives.pm":  "package Gives;\nrequire Exporter; require feature;\nour @EXPORT_OK = 'import';\nsub import { goto &Exporter::import if $_[1]; feature->import('signatures') }\n1;\n",
+			"Beside.pm": "package Beside;\nrequire Exporter; require feature;\nour @ISA = 'Exporter'; our @EXPORT_OK = 'on';\nmy $n; BEGIN { $n = 'X' }\nuse constant $n => 1;\nsub on { feature->import('signatures') }\n1;\n",
+			"Base.pm":   "package Base;\nrequire feature;\nsub import { feature->import('say') }\n1;\n",
+			"On.pm":     "package On;\nrequire Exporter; require feature;\nour @ISA = 'Exporter'; our @EXPORT_OK = ('on', 'off');\nsub on { feature->import('signatures') }\nsub through { on() }\nsub off { 1 }\n1;\n",
+			"Bad.pm":    "package Bad;\nrequire feature;\nsub on { feature->import('signatures') }\n1 +* ;\n",
+			"Quiet.pm":  "package Quiet;\nsub on { 1 +* }\n1;\n",
+			"Tries.pm":  "package Tries;\nsub on { eval { 1 +* } }\n1;\n",
+			"Evals.pm":  "package Evals;\nsub on { eval $_[0]; 1 +* }\n1;\n",
+			"Top.pm":    "package Top;\nrequire feature;\nfeature->import('signatures');\n1;\n"}
 	}
 	checkImports(t, elsewhereRows)
 }
