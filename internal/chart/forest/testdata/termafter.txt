@@ -124,3 +124,13 @@ print STDERR 1, ~* $y;	PERLY_STAR	print(STDERR 1, *$y);
 use feature 'fc'; $_ = fc ~- $y;	PERLY_MINUS	($_ = fc((-$y)));
 $_ = fc ~- $y;	ADDOP	($_ = ('fc' - $y));
 $_ = time ~- $y;	ADDOP	($_ = (time - $y));
+use feature 'switch'; for (1) { next ~when 2; }	KW_WHEN	foreach $_ (1) { when (2) { (next); } }
+use feature 'switch'; for (1) { return ~when 2; }	KW_WHEN	foreach $_ (1) { when (2) { (return); } }
+use feature 'switch'; for (1) { shift ~when 2; }	KW_WHEN	foreach $_ (1) { when (2) { shift(@ARGV); } }
+use feature 'switch'; for (1) { require ~when 2; }	KW_WHEN	foreach $_ (1) { when (2) { (require $_); } }
+use feature 'switch'; for (1) { push @a, 1, ~when 2; }	KW_WHEN	foreach $_ (1) { when (2) { push(@a, 1); } }
+use feature 'switch'; sub foo {1} for (1) { foo ~when 2; }	KW_WHEN	sub foo { 1; } foreach $_ (1) { when (2) { foo(); } }
+use feature 'switch'; sub foo {1} for (1) { foo ~when (2); }	KW_WHEN|PRIVATEREF	sub foo { 1; } foreach $_ (1) { when (2) { foo(); } }
+use feature 'switch'; use subs 'hex'; sub hex () {5} for (1) { hex ~when 2; }	KW_WHEN	sub hex () { 5; } use subs ('hex'); foreach $_ (1) { when (2) { 5; } }
+use feature 'switch'; $_ = ref ~when => 1;	BAREWORD	(($_ = ref('when')), '???');
+$_ = ref ~when;	BAREWORD	($_ = ref('when'));

@@ -1243,6 +1243,7 @@ Resolve keeps the term's (`resolver.termAfter`): `ref - 1`, `return -1` and
 `push @a, -1` negate, and `defined *x` names a glob. After a comma only an
 infix reading goes, and only where the token can also begin a term, since a
 list may end in a comma: perl 5.42.0 compiles `substr $x, 0, 1, = 1`.
+A feature keyword's own readings stand, so `next when 2` keeps the modifier.
 `forest/testdata/termafter.txt` records each form with perl's reading of it
 (`TestTermAfterNamedOperator`).
 
@@ -1262,6 +1263,9 @@ file's own sub once it is imported (`use subs 'hex'; sub hex ()
   is a call, and `hex *{$y}` is refused, its `{` being a glob's. A sub
   called after `*` is a glob's name too: `hex * foo 3, 4` is refused, and
   with `sub foo ($)`, `hex * foo - 2` subtracts, where perl negates the 2.
+- After a declared sub `foo`, `foo when (2)` keeps a call to `when` beside the
+  modifier, since the word's classes there do not say whether perl looks it up
+  (`resolver.feature`); `foo when 2` keeps the modifier alone.
 - A word of no arguments (`time`) overridden by a sub that takes some keeps
   the operator in `time - $y`, where perl reads a term.
 - `use constant lock => 5; sub lock ($); lock + $y` keeps the term, where perl

@@ -876,6 +876,8 @@ func (r *resolver) xterm(p int) {
 }
 
 // expect drops token p's readings but those keep holds, where p can begin a term and keep holds one of them.
+// A feature keyword's own readings stand, for feature decides them: toke.c reads `when` as the statement modifier after
+// `next` as after any term.
 func (r *resolver) expect(p int, keep func(x int) bool) {
 	if p <= 0 || p >= r.n {
 		return
@@ -893,7 +895,7 @@ func (r *resolver) expect(p int, keep func(x int) bool) {
 		}
 	}
 	for _, x := range set {
-		if !keep(x) {
+		if !keep(x) && !r.g.keyword[x] {
 			r.dead[[2]int{p, x}] = true
 		}
 	}
