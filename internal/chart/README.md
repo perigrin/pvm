@@ -813,6 +813,10 @@ only while everything that reading asked of other modules (whether each has
 run, is being compiled or neither) has the answer it had; otherwise the module
 is read again (`ask` in `load.go`), so one first read in an `eval` that may
 die, or in a circle of modules, defines what it would if it had not been read.
+One load reads modules again `maxAgain` times in all, as modules that each load
+all the others in evals would be read without end. After that a module that
+would be read again has a gap ("is not fully read"), and defines each sub that
+any module read so far does, its prototype unknown where two of them differ.
 perl runs a module's body on its first load only,
 and under `use M ()` as well, so its definitions are given once: `use M ()`
 gives them and no export, and a later `use M qw(b)` gives `b` alone, since

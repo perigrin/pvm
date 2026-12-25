@@ -158,6 +158,8 @@ type session struct {
 	asked []ask
 	// afresh is whether each module that has not run is read again at every load, for the test of ask's rule
 	afresh bool
+	// again counts the readings again of this load, up to maxAgain
+	again int
 	// open are the scopes of the files compiled or run so far
 	open []*fileScope
 	// deaths counts what may have made perl die loading a file
@@ -355,6 +357,34 @@ func (s *session) coreOperators() ([]tpm.Operator, error) {
 	return s.core, nil
 }
 
+// maxAgain is how many readings again one load makes: without a limit, n modules that each load all the others in evals
+// that may die are read some n! times. It is counted over all modules, as their counts multiply. The count
+// over the library and the corpora is still to be taken.
+const maxAgain = 200
+
+// cut makes e, stale and read no more, stand for a module not fully read: whatever a module read so far defines it may
+// define, prototype unknown where two of them differ, so that no error rests on a sub its last reading lacks or has
+// otherwise.
+func (s *session) cut(name string, e *entry) {
+	facts := &Facts{}
+	if e.facts != nil {
+		*facts = *e.facts
+	}
+	facts.Subs = map[string]subDef{}
+	for _, m := range s.read {
+		if m.facts != nil {
+			for sub, d := range m.facts.Subs {
+				if other, ok := facts.Subs[sub]; ok && other != d {
+					d = subDef{}
+				}
+				facts.Subs[sub] = d
+			}
+		}
+	}
+	facts.subGaps = []string{fmt.Sprintf("%s is not fully read: it and the modules it loads load each other in too many ways", name)}
+	e.facts = facts
+}
+
 // module is the module's entry, read on first ask, and again where it has not run and is stale: its `.tpm` first, then its
 // source in each directory in order.
 func (s *session) module(name string) *entry {
@@ -364,7 +394,10 @@ func (s *session) module(name string) *entry {
 	case !ok:
 		e = &entry{}
 		s.read[name] = e
-	case e.ran || e.compiling != nil || !s.afresh && !s.stale(e):
+	case e.ran || e.compiling != nil || !s.afresh && (s.again == maxAgain || !s.stale(e)):
+		if !e.ran && e.compiling == nil && s.stale(e) {
+			s.cut(name, e)
+		}
 		if !e.ran {
 			s.consult(e)
 			if e.mayDie {
@@ -373,6 +406,7 @@ func (s *session) module(name string) *entry {
 		}
 		return e
 	default:
+		s.again++
 		*e = entry{}
 	}
 	refused := func(reason string) *entry {

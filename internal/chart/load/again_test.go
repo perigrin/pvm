@@ -8,6 +8,7 @@ import (
 	"math/rand"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -85,5 +86,82 @@ func TestLoaderReadAgain(t *testing.T) {
 		if failed == 5 {
 			t.FailNow()
 		}
+	}
+}
+
+// ring writes n modules, each loading out others in evals, with extra lines in each.
+func ring(t *testing.T, n, out int, extra func(i int) string) string {
+	files := map[string]string{}
+	for i := range n {
+		var b strings.Builder
+		fmt.Fprintf(&b, "package B%d;\n", i)
+		for k := 1; k <= out; k++ {
+			fmt.Fprintf(&b, "BEGIN { eval { require B%d } }\n", (i+k*(k+1)/2)%n)
+		}
+		fmt.Fprintf(&b, "%s\nsub f%d ($) {1}\n1;\n", extra(i), i)
+		files[fmt.Sprintf("B%d.pm", i)] = b.String()
+	}
+	return modules(t, files)
+}
+
+// TestLoaderReadAgainLimit: modules that load each other in too many ways are read maxAgain times again and no more, a gap
+// naming each not fully read, and no error rests on one; fewer ways reach no limit. perl 5.42.0 compiles all but the last
+// program, whose B7 it tries once and fails.
+func TestLoaderReadAgainLimit(t *testing.T) {
+	die := func(int) string { return "die if $ENV{NOPE};" }
+	for _, test := range []struct {
+		n, out int
+		extra  func(i int) string
+		src    string
+		cut    bool
+		sub    string // with its prototype, "?" for unknown
+	}{
+		{8, 7, die, "use B0; use B1; my $x = B1::f1 3;", true, "B1::f1($)"},
+		{14, 3, die, "use B0; use B1; my $x = B1::f1 3;", true, "B1::f1($)"},
+		{4, 3, die, "use B0; use B1; my $x = B1::f1 3;", false, "B1::f1($)"},
+		// what another of them may have put in its place leaves its prototype open
+		{8, 7, func(i int) string { return die(i) + fmt.Sprintf("*B%d::f%d = sub ($$) {1};", (i+1)%8, (i+1)%8) },
+			"use B0; use B1; my $x = B1::f1(3, 4);", true, "B1::f1?"},
+		// a sub its own last reading lacks, since the module defining it was being compiled
+		{8, 7, func(i int) string { return die(i) + fmt.Sprintf(" use B%d; sub main::h%d ($) {1}", (i+1)%8, i) }, "use B0; use B1; my $x = h7 3;", true, "main::h7($)"},
+		// one the chart refuses where B0 was being compiled: a gap, and no error
+		{8, 7, func(i int) string {
+			if i == 7 {
+				return die(i) + " my $y = B0::f0 3;"
+			}
+			return die(i)
+		}, "use B0; use B7 'f7';", true, "B0::f0($)"},
+	} {
+		dir := ring(t, test.n, test.out, test.extra)
+		s := newSession(INC{Include: []string{dir}, Cwd: dir}, parse.DeclarationFile)
+		res := s.load([]byte(test.src + "\n"))
+		if (s.again == maxAgain) != test.cut {
+			t.Errorf("%d modules, %d loads each: read again %d times; want the limit reached %v", test.n, test.out, s.again, test.cut)
+		}
+		if got := slices.ContainsFunc(res.Unread, func(u Unread) bool { return strings.Contains(u.Reason, "not fully read") }); got != test.cut {
+			t.Errorf("%d modules, %d loads each: a gap for one not fully read %v, want %v", test.n, test.out, got, test.cut)
+		}
+		got := ""
+		for _, d := range res.Defined {
+			if name, _, _ := strings.Cut(strings.TrimSuffix(test.sub, "?"), "("); d.Name == name {
+				got = d.Name + d.Prototype
+				if !d.PrototypeKnown {
+					got = d.Name + "?"
+				}
+			}
+		}
+		if got != test.sub || res.Error != nil {
+			t.Errorf("%s: %q, error %v; want %q", test.src, got, res.Error, test.sub)
+		}
+	}
+	// a module that asked nothing of them is as it was read, though not run yet
+	dir := ring(t, 8, 7, die)
+	if err := os.WriteFile(dir+"/C.pm", []byte("package C;\nsub c ($) {1}\ndie if $ENV{NOPE};\n1;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if res := Load([]byte("BEGIN { eval { require C } } use B0; use B1; use C;\n"), dir); slices.ContainsFunc(res.Unread, func(u Unread) bool {
+		return strings.Contains(u.Reason, "C is not fully read")
+	}) {
+		t.Errorf("C is cut with the modules of the circle: %+v", res.Unread)
 	}
 }
