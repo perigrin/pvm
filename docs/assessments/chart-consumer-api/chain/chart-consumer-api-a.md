@@ -2710,7 +2710,7 @@ The copy of this issue was lost with a machine on 2026-12-25. This is the text o
 
 ```yaml
 title: Report each refusal perl makes and the chart accepts as an infer diagnostic with its code
-state: pending
+state: done
 urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
@@ -2721,7 +2721,20 @@ blocks:
 - 01a2a8ea-e806-7e20-be8d-24d48ef21f49
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-14T02:12:46.848552875Z
-updated: 2026-12-25T18:28:05.431271288Z
+updated: 2026-12-25T23:50:41.662429907Z
+sessions:
+- start_sha: 71be5cbd2edc06784312c2e3885a3a76c63c90b3
+  end_sha: 71be5cbd2edc06784312c2e3885a3a76c63c90b3
+  commits: 0
+  started_at: 2026-12-25T23:50:08.978212976Z
+  ended_at: 2026-12-25T23:50:09.324163733Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-182
+  timestamp: 2026-12-25T23:50:08.978212976Z
+- state: done
+  actor: agent:83bb085ccd05-182
+  timestamp: 2026-12-25T23:50:09.324163733Z
 ```
 
 ## Prerequisites
@@ -3544,25 +3557,176 @@ An attribute's argument is one piece of text to its closing bracket, as perl's l
 
 ```yaml
 title: Do not count arguments for an ampersand name without brackets
-state: in-progress
+state: done
 urgency: normal
 milestone: chart-consumer-api-a
 blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-25T18:26:35.384195482Z
-updated: 2026-12-25T18:26:38.174143215Z
+updated: 2026-12-25T23:50:07.15357369Z
 sessions:
 - start_sha: fef9a3a5a72594234c9fa82ef51085b57a051cda
-  end_sha: ""
+  end_sha: 71be5cbd2edc06784312c2e3885a3a76c63c90b3
   commits: 0
   started_at: 2026-12-25T18:26:38.174143215Z
+  ended_at: 2026-12-25T23:49:46.079282203Z
 transitions:
 - state: in-progress
   actor: agent:83bb085ccd05-173
   timestamp: 2026-12-25T18:26:38.174143215Z
-labels:
-- model:opus
-assigned: agent:83bb085ccd05-173
+- state: done
+  actor: agent:83bb085ccd05-173
+  timestamp: 2026-12-25T23:49:46.079282203Z
+observed_paths:
+- CLAUDE.md
+- conformance/README.md
+- docs/assessments/chart-consumer-api/chain/chart-consumer-api-a.md
+- docs/assessments/chart-consumer-api/chain/labels.txt
+- docs/assessments/chart-consumer-api/chain/v0.1.md
+- docs/assessments/chart-consumer-api/issue-numbers.md
+- docs/assessments/chart-precedence-v2/rulings.md
+- docs/plans/2026-12-13-chart-consumer-api-design.md
+- docs/plans/2026-12-25-chart-missing-module-amendment.md
+- internal/chart/README.md
+- internal/chart/cmd/ratchet/keys_test.go
+- internal/chart/cmd/ratchet/oracle.go
+- internal/chart/cmd/ratchet/scope.go
+- internal/chart/forest/corelexer_test.go
+- internal/chart/forest/corelibrary_test.go
+- internal/chart/forest/export_test.go
+- internal/chart/forest/fixup.go
+- internal/chart/forest/fixup_test.go
+- internal/chart/forest/forest.go
+- internal/chart/forest/guess_test.go
+- internal/chart/forest/known_features_test.go
+- internal/chart/forest/resolve.go
+- internal/chart/forest/resolve_test.go
+- internal/chart/forest/termafter_test.go
+- internal/chart/forest/testdata/forest-digest.golden
+- internal/chart/forest/testdata/resolved-forest-digest.golden
+- internal/chart/forest/testdata/termafter.txt
+- internal/chart/forest/words_test.go
+- internal/chart/grammar/cmd/gen/main.go
+- internal/chart/grammar/cmd/gen/main_test.go
+- internal/chart/grammar/derivation.go
+- internal/chart/grammar/embed.go
+- internal/chart/grammar/generate_core.go
+- internal/chart/grammar/handkept_test.go
+- internal/chart/grammar/perly.go
+- internal/chart/grammar/testdata/strong.txt
+- internal/chart/grammar/testdata/tables/derivation.json
+- internal/chart/grammar/testdata/tables/expected.txt
+- internal/chart/grammar/testdata/tables/items.txt
+- internal/chart/grammar/testdata/tables/judged.gob
+- internal/chart/grammar/testdata/tables/leo.txt
+- internal/chart/grammar/testdata/tables/rules.txt
+- internal/chart/grammar/testdata/tables/states.txt
+- internal/chart/grammar/testdata/tables/tables.gob
+- internal/chart/grammar/testdata/tables/tokens.txt
+- internal/chart/grammar/testdata/tables/tpm-judged.gob
+- internal/chart/grammar/testdata/tables/tpm-tables.gob
+- internal/chart/grammar/testdata/tables/transitions.txt
+- internal/chart/grammar/tokens.go
+- internal/chart/grammar/versions.go
+- internal/chart/lex/branching.go
+- internal/chart/lex/hint.go
+- internal/chart/lex/intern_test.go
+- internal/chart/lex/lex.go
+- internal/chart/lex/map_test.go
+- internal/chart/lex/stream.go
+- internal/chart/load/again_test.go
+- internal/chart/load/begin.go
+- internal/chart/load/begin_test.go
+- internal/chart/load/constant_test.go
+- internal/chart/load/decide_test.go
+- internal/chart/load/defined_test.go
+- internal/chart/load/exports.go
+- internal/chart/load/forest.go
+- internal/chart/load/hints.go
+- internal/chart/load/hints_test.go
+- internal/chart/load/imports_test.go
+- internal/chart/load/inc_test.go
+- internal/chart/load/load.go
+- internal/chart/load/load_test.go
+- internal/chart/load/paths_test.go
+- internal/chart/load/pragma_test.go
+- internal/chart/load/pragmasubs.go
+- internal/chart/load/scan.go
+- internal/chart/load/supply.go
+- internal/chart/load/supply_test.go
+- internal/chart/port_classes_test.go
+- internal/chart/prectab/prectab_test.go
+- internal/chart/prectab/semicolon_test.go
+- internal/chart/recognize/testdata/set-digest-noprecedence.golden
+- internal/chart/recognize/testdata/set-digest.golden
+- internal/chart/testdata/branching/linear-readers.txt
+- internal/chart/testdata/lexer-defects.txt
+- internal/chart/testdata/m1a/loader-unreached.txt
+- internal/chart/testdata/m1a/skipped-begin.txt
+- internal/chart/testdata/ratchet/baseline.txt
+- internal/chart/testdata/tdt/lexer-rooted.txt
+- internal/chart/testdata/tdt/unseen-reviewed.txt
+- internal/chart/tpm/facts.go
+- internal/chart/tpm/facts_test.go
+- internal/chart/tpm/levels.go
+- internal/chart/tpm/tpm_test.go
+- internal/conformance/refused_inputs_test.go
+- internal/infer/README.md
+- internal/infer/calls.go
+- internal/infer/flow.go
+- internal/infer/infer.go
+- internal/infer/judge.go
+- internal/infer/node.go
+- internal/infer/node_agree.go
+- internal/infer/node_agree_internal_test.go
+- internal/infer/node_agree_test.go
+- internal/infer/node_args.go
+- internal/infer/node_calls.go
+- internal/infer/node_calls_test.go
+- internal/infer/node_core.go
+- internal/infer/node_elem.go
+- internal/infer/node_elem_test.go
+- internal/infer/node_expr.go
+- internal/infer/node_flow.go
+- internal/infer/node_flow_test.go
+- internal/infer/node_guard.go
+- internal/infer/node_params.go
+- internal/infer/node_project.go
+- internal/infer/node_readings.go
+- internal/infer/node_readings_test.go
+- internal/infer/node_rules.go
+- internal/infer/node_symbols_test.go
+- internal/infer/node_test.go
+- internal/infer/ops.go
+- internal/infer/refusal_codes_test.go
+- internal/infer/special.go
+- internal/infer/symbols.go
+- internal/infer/testdata/builtin_arity.pl
+- internal/infer/testdata/builtin_arity.txt
+- internal/infer/testdata/compiled_calls.pl
+- internal/infer/testdata/compiled_calls.txt
+- internal/infer/testdata/flattened_args.pl
+- internal/infer/testdata/flattened_args.txt
+- internal/infer/testdata/refusal_codes.pl
+- internal/infer/testdata/refusal_codes.txt
+- internal/lexer/coreops.go
+- internal/lexer/digitvar_test.go
+- internal/lexer/expect.go
+- internal/lexer/keyword.go
+- internal/lexer/pkgvstring_test.go
+- internal/lexer/pod.go
+- internal/lexer/proto.go
+- internal/lexer/quote.go
+- internal/lexer/replheredoc_test.go
+- internal/lexer/scan.go
+- internal/parse/declarations.go
+- internal/parse/declarations/CORE.tpm
+- internal/parse/declarations/IO/Socket.tpm
+- internal/parse/declarations/Moose.tpm
+- internal/parse/declarations/Moose/Role.tpm
+- internal/parse/declarations/Scalar/Util.tpm
+- internal/parse/declarations/Socket.tpm
+- internal/parse/declarations/builtin.tpm
 ```
 
 ## Why
@@ -3582,25 +3746,176 @@ assigned: agent:83bb085ccd05-173
 
 ```yaml
 title: Record narrowed variables and main's subs in the symbol table as before
-state: in-progress
+state: done
 urgency: normal
 milestone: chart-consumer-api-a
 blocks:
 - 01a27252-ec34-7872-8ea7-1ee72bf8ea89
 created: 2026-12-25T18:30:32.088276094Z
-updated: 2026-12-25T18:30:33.941006276Z
+updated: 2026-12-25T23:48:58.814031476Z
 sessions:
 - start_sha: 92b71f09baefdc7dae73dabe1d05403cb79a586c
-  end_sha: ""
+  end_sha: 71be5cbd2edc06784312c2e3885a3a76c63c90b3
   commits: 0
   started_at: 2026-12-25T18:30:33.941006276Z
+  ended_at: 2026-12-25T23:48:39.696194374Z
 transitions:
 - state: in-progress
   actor: agent:83bb085ccd05-174
   timestamp: 2026-12-25T18:30:33.941006276Z
-labels:
-- model:opus
-assigned: agent:83bb085ccd05-174
+- state: done
+  actor: agent:83bb085ccd05-174
+  timestamp: 2026-12-25T23:48:39.696194374Z
+observed_paths:
+- CLAUDE.md
+- conformance/README.md
+- docs/assessments/chart-consumer-api/chain/chart-consumer-api-a.md
+- docs/assessments/chart-consumer-api/chain/labels.txt
+- docs/assessments/chart-consumer-api/chain/v0.1.md
+- docs/assessments/chart-consumer-api/issue-numbers.md
+- docs/assessments/chart-precedence-v2/rulings.md
+- docs/plans/2026-12-13-chart-consumer-api-design.md
+- docs/plans/2026-12-25-chart-missing-module-amendment.md
+- internal/chart/README.md
+- internal/chart/cmd/ratchet/keys_test.go
+- internal/chart/cmd/ratchet/oracle.go
+- internal/chart/cmd/ratchet/scope.go
+- internal/chart/forest/corelexer_test.go
+- internal/chart/forest/corelibrary_test.go
+- internal/chart/forest/export_test.go
+- internal/chart/forest/fixup.go
+- internal/chart/forest/fixup_test.go
+- internal/chart/forest/forest.go
+- internal/chart/forest/guess_test.go
+- internal/chart/forest/known_features_test.go
+- internal/chart/forest/resolve.go
+- internal/chart/forest/resolve_test.go
+- internal/chart/forest/termafter_test.go
+- internal/chart/forest/testdata/forest-digest.golden
+- internal/chart/forest/testdata/resolved-forest-digest.golden
+- internal/chart/forest/testdata/termafter.txt
+- internal/chart/forest/words_test.go
+- internal/chart/grammar/cmd/gen/main.go
+- internal/chart/grammar/cmd/gen/main_test.go
+- internal/chart/grammar/derivation.go
+- internal/chart/grammar/embed.go
+- internal/chart/grammar/generate_core.go
+- internal/chart/grammar/handkept_test.go
+- internal/chart/grammar/perly.go
+- internal/chart/grammar/testdata/strong.txt
+- internal/chart/grammar/testdata/tables/derivation.json
+- internal/chart/grammar/testdata/tables/expected.txt
+- internal/chart/grammar/testdata/tables/items.txt
+- internal/chart/grammar/testdata/tables/judged.gob
+- internal/chart/grammar/testdata/tables/leo.txt
+- internal/chart/grammar/testdata/tables/rules.txt
+- internal/chart/grammar/testdata/tables/states.txt
+- internal/chart/grammar/testdata/tables/tables.gob
+- internal/chart/grammar/testdata/tables/tokens.txt
+- internal/chart/grammar/testdata/tables/tpm-judged.gob
+- internal/chart/grammar/testdata/tables/tpm-tables.gob
+- internal/chart/grammar/testdata/tables/transitions.txt
+- internal/chart/grammar/tokens.go
+- internal/chart/grammar/versions.go
+- internal/chart/lex/branching.go
+- internal/chart/lex/hint.go
+- internal/chart/lex/intern_test.go
+- internal/chart/lex/lex.go
+- internal/chart/lex/map_test.go
+- internal/chart/lex/stream.go
+- internal/chart/load/again_test.go
+- internal/chart/load/begin.go
+- internal/chart/load/begin_test.go
+- internal/chart/load/constant_test.go
+- internal/chart/load/decide_test.go
+- internal/chart/load/defined_test.go
+- internal/chart/load/exports.go
+- internal/chart/load/forest.go
+- internal/chart/load/hints.go
+- internal/chart/load/hints_test.go
+- internal/chart/load/imports_test.go
+- internal/chart/load/inc_test.go
+- internal/chart/load/load.go
+- internal/chart/load/load_test.go
+- internal/chart/load/paths_test.go
+- internal/chart/load/pragma_test.go
+- internal/chart/load/pragmasubs.go
+- internal/chart/load/scan.go
+- internal/chart/load/supply.go
+- internal/chart/load/supply_test.go
+- internal/chart/port_classes_test.go
+- internal/chart/prectab/prectab_test.go
+- internal/chart/prectab/semicolon_test.go
+- internal/chart/recognize/testdata/set-digest-noprecedence.golden
+- internal/chart/recognize/testdata/set-digest.golden
+- internal/chart/testdata/branching/linear-readers.txt
+- internal/chart/testdata/lexer-defects.txt
+- internal/chart/testdata/m1a/loader-unreached.txt
+- internal/chart/testdata/m1a/skipped-begin.txt
+- internal/chart/testdata/ratchet/baseline.txt
+- internal/chart/testdata/tdt/lexer-rooted.txt
+- internal/chart/testdata/tdt/unseen-reviewed.txt
+- internal/chart/tpm/facts.go
+- internal/chart/tpm/facts_test.go
+- internal/chart/tpm/levels.go
+- internal/chart/tpm/tpm_test.go
+- internal/conformance/refused_inputs_test.go
+- internal/infer/README.md
+- internal/infer/calls.go
+- internal/infer/flow.go
+- internal/infer/infer.go
+- internal/infer/judge.go
+- internal/infer/node.go
+- internal/infer/node_agree.go
+- internal/infer/node_agree_internal_test.go
+- internal/infer/node_agree_test.go
+- internal/infer/node_args.go
+- internal/infer/node_calls.go
+- internal/infer/node_calls_test.go
+- internal/infer/node_core.go
+- internal/infer/node_elem.go
+- internal/infer/node_elem_test.go
+- internal/infer/node_expr.go
+- internal/infer/node_flow.go
+- internal/infer/node_flow_test.go
+- internal/infer/node_guard.go
+- internal/infer/node_params.go
+- internal/infer/node_project.go
+- internal/infer/node_readings.go
+- internal/infer/node_readings_test.go
+- internal/infer/node_rules.go
+- internal/infer/node_symbols_test.go
+- internal/infer/node_test.go
+- internal/infer/ops.go
+- internal/infer/refusal_codes_test.go
+- internal/infer/special.go
+- internal/infer/symbols.go
+- internal/infer/testdata/builtin_arity.pl
+- internal/infer/testdata/builtin_arity.txt
+- internal/infer/testdata/compiled_calls.pl
+- internal/infer/testdata/compiled_calls.txt
+- internal/infer/testdata/flattened_args.pl
+- internal/infer/testdata/flattened_args.txt
+- internal/infer/testdata/refusal_codes.pl
+- internal/infer/testdata/refusal_codes.txt
+- internal/lexer/coreops.go
+- internal/lexer/digitvar_test.go
+- internal/lexer/expect.go
+- internal/lexer/keyword.go
+- internal/lexer/pkgvstring_test.go
+- internal/lexer/pod.go
+- internal/lexer/proto.go
+- internal/lexer/quote.go
+- internal/lexer/replheredoc_test.go
+- internal/lexer/scan.go
+- internal/parse/declarations.go
+- internal/parse/declarations/CORE.tpm
+- internal/parse/declarations/IO/Socket.tpm
+- internal/parse/declarations/Moose.tpm
+- internal/parse/declarations/Moose/Role.tpm
+- internal/parse/declarations/Scalar/Util.tpm
+- internal/parse/declarations/Socket.tpm
+- internal/parse/declarations/builtin.tpm
 ```
 
 ## Why
@@ -3621,25 +3936,176 @@ psc's editor looks a symbol up by its name for hover, so both would show to a pe
 
 ```yaml
 title: Give the new infer the types the perl-recorded goldens hold
-state: in-progress
+state: done
 urgency: normal
 milestone: chart-consumer-api-a
 blocks:
 - 01a27252-ec34-7872-8ea7-1ee72bf8ea89
 created: 2026-12-25T18:30:34.464667252Z
-updated: 2026-12-25T18:30:36.046175337Z
+updated: 2026-12-25T23:49:21.245079025Z
 sessions:
 - start_sha: 92b71f09baefdc7dae73dabe1d05403cb79a586c
-  end_sha: ""
+  end_sha: 71be5cbd2edc06784312c2e3885a3a76c63c90b3
   commits: 0
   started_at: 2026-12-25T18:30:36.046175337Z
+  ended_at: 2026-12-25T23:48:59.640931377Z
 transitions:
 - state: in-progress
   actor: agent:83bb085ccd05-175
   timestamp: 2026-12-25T18:30:36.046175337Z
-labels:
-- model:opus
-assigned: agent:83bb085ccd05-175
+- state: done
+  actor: agent:83bb085ccd05-175
+  timestamp: 2026-12-25T23:48:59.640931377Z
+observed_paths:
+- CLAUDE.md
+- conformance/README.md
+- docs/assessments/chart-consumer-api/chain/chart-consumer-api-a.md
+- docs/assessments/chart-consumer-api/chain/labels.txt
+- docs/assessments/chart-consumer-api/chain/v0.1.md
+- docs/assessments/chart-consumer-api/issue-numbers.md
+- docs/assessments/chart-precedence-v2/rulings.md
+- docs/plans/2026-12-13-chart-consumer-api-design.md
+- docs/plans/2026-12-25-chart-missing-module-amendment.md
+- internal/chart/README.md
+- internal/chart/cmd/ratchet/keys_test.go
+- internal/chart/cmd/ratchet/oracle.go
+- internal/chart/cmd/ratchet/scope.go
+- internal/chart/forest/corelexer_test.go
+- internal/chart/forest/corelibrary_test.go
+- internal/chart/forest/export_test.go
+- internal/chart/forest/fixup.go
+- internal/chart/forest/fixup_test.go
+- internal/chart/forest/forest.go
+- internal/chart/forest/guess_test.go
+- internal/chart/forest/known_features_test.go
+- internal/chart/forest/resolve.go
+- internal/chart/forest/resolve_test.go
+- internal/chart/forest/termafter_test.go
+- internal/chart/forest/testdata/forest-digest.golden
+- internal/chart/forest/testdata/resolved-forest-digest.golden
+- internal/chart/forest/testdata/termafter.txt
+- internal/chart/forest/words_test.go
+- internal/chart/grammar/cmd/gen/main.go
+- internal/chart/grammar/cmd/gen/main_test.go
+- internal/chart/grammar/derivation.go
+- internal/chart/grammar/embed.go
+- internal/chart/grammar/generate_core.go
+- internal/chart/grammar/handkept_test.go
+- internal/chart/grammar/perly.go
+- internal/chart/grammar/testdata/strong.txt
+- internal/chart/grammar/testdata/tables/derivation.json
+- internal/chart/grammar/testdata/tables/expected.txt
+- internal/chart/grammar/testdata/tables/items.txt
+- internal/chart/grammar/testdata/tables/judged.gob
+- internal/chart/grammar/testdata/tables/leo.txt
+- internal/chart/grammar/testdata/tables/rules.txt
+- internal/chart/grammar/testdata/tables/states.txt
+- internal/chart/grammar/testdata/tables/tables.gob
+- internal/chart/grammar/testdata/tables/tokens.txt
+- internal/chart/grammar/testdata/tables/tpm-judged.gob
+- internal/chart/grammar/testdata/tables/tpm-tables.gob
+- internal/chart/grammar/testdata/tables/transitions.txt
+- internal/chart/grammar/tokens.go
+- internal/chart/grammar/versions.go
+- internal/chart/lex/branching.go
+- internal/chart/lex/hint.go
+- internal/chart/lex/intern_test.go
+- internal/chart/lex/lex.go
+- internal/chart/lex/map_test.go
+- internal/chart/lex/stream.go
+- internal/chart/load/again_test.go
+- internal/chart/load/begin.go
+- internal/chart/load/begin_test.go
+- internal/chart/load/constant_test.go
+- internal/chart/load/decide_test.go
+- internal/chart/load/defined_test.go
+- internal/chart/load/exports.go
+- internal/chart/load/forest.go
+- internal/chart/load/hints.go
+- internal/chart/load/hints_test.go
+- internal/chart/load/imports_test.go
+- internal/chart/load/inc_test.go
+- internal/chart/load/load.go
+- internal/chart/load/load_test.go
+- internal/chart/load/paths_test.go
+- internal/chart/load/pragma_test.go
+- internal/chart/load/pragmasubs.go
+- internal/chart/load/scan.go
+- internal/chart/load/supply.go
+- internal/chart/load/supply_test.go
+- internal/chart/port_classes_test.go
+- internal/chart/prectab/prectab_test.go
+- internal/chart/prectab/semicolon_test.go
+- internal/chart/recognize/testdata/set-digest-noprecedence.golden
+- internal/chart/recognize/testdata/set-digest.golden
+- internal/chart/testdata/branching/linear-readers.txt
+- internal/chart/testdata/lexer-defects.txt
+- internal/chart/testdata/m1a/loader-unreached.txt
+- internal/chart/testdata/m1a/skipped-begin.txt
+- internal/chart/testdata/ratchet/baseline.txt
+- internal/chart/testdata/tdt/lexer-rooted.txt
+- internal/chart/testdata/tdt/unseen-reviewed.txt
+- internal/chart/tpm/facts.go
+- internal/chart/tpm/facts_test.go
+- internal/chart/tpm/levels.go
+- internal/chart/tpm/tpm_test.go
+- internal/conformance/refused_inputs_test.go
+- internal/infer/README.md
+- internal/infer/calls.go
+- internal/infer/flow.go
+- internal/infer/infer.go
+- internal/infer/judge.go
+- internal/infer/node.go
+- internal/infer/node_agree.go
+- internal/infer/node_agree_internal_test.go
+- internal/infer/node_agree_test.go
+- internal/infer/node_args.go
+- internal/infer/node_calls.go
+- internal/infer/node_calls_test.go
+- internal/infer/node_core.go
+- internal/infer/node_elem.go
+- internal/infer/node_elem_test.go
+- internal/infer/node_expr.go
+- internal/infer/node_flow.go
+- internal/infer/node_flow_test.go
+- internal/infer/node_guard.go
+- internal/infer/node_params.go
+- internal/infer/node_project.go
+- internal/infer/node_readings.go
+- internal/infer/node_readings_test.go
+- internal/infer/node_rules.go
+- internal/infer/node_symbols_test.go
+- internal/infer/node_test.go
+- internal/infer/ops.go
+- internal/infer/refusal_codes_test.go
+- internal/infer/special.go
+- internal/infer/symbols.go
+- internal/infer/testdata/builtin_arity.pl
+- internal/infer/testdata/builtin_arity.txt
+- internal/infer/testdata/compiled_calls.pl
+- internal/infer/testdata/compiled_calls.txt
+- internal/infer/testdata/flattened_args.pl
+- internal/infer/testdata/flattened_args.txt
+- internal/infer/testdata/refusal_codes.pl
+- internal/infer/testdata/refusal_codes.txt
+- internal/lexer/coreops.go
+- internal/lexer/digitvar_test.go
+- internal/lexer/expect.go
+- internal/lexer/keyword.go
+- internal/lexer/pkgvstring_test.go
+- internal/lexer/pod.go
+- internal/lexer/proto.go
+- internal/lexer/quote.go
+- internal/lexer/replheredoc_test.go
+- internal/lexer/scan.go
+- internal/parse/declarations.go
+- internal/parse/declarations/CORE.tpm
+- internal/parse/declarations/IO/Socket.tpm
+- internal/parse/declarations/Moose.tpm
+- internal/parse/declarations/Moose/Role.tpm
+- internal/parse/declarations/Scalar/Util.tpm
+- internal/parse/declarations/Socket.tpm
+- internal/parse/declarations/builtin.tpm
 ```
 
 ## Why
@@ -3746,25 +4212,176 @@ The copy of this issue was lost with a machine on 2026-12-25. This is the text o
 
 ```yaml
 title: Narrow on every condition the old infer narrows on
-state: in-progress
+state: done
 urgency: normal
 milestone: chart-consumer-api-a
 blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-25T18:42:59.263665235Z
-updated: 2026-12-25T18:43:01.094299578Z
+updated: 2026-12-25T23:49:45.154973432Z
 sessions:
 - start_sha: 6118d1fd0b66c78a1e12cc1bbeb2cae47bf2ae04
-  end_sha: ""
+  end_sha: 71be5cbd2edc06784312c2e3885a3a76c63c90b3
   commits: 0
   started_at: 2026-12-25T18:43:01.094299578Z
+  ended_at: 2026-12-25T23:49:22.08122254Z
 transitions:
 - state: in-progress
   actor: agent:83bb085ccd05-177
   timestamp: 2026-12-25T18:43:01.094299578Z
-labels:
-- model:opus
-assigned: agent:83bb085ccd05-177
+- state: done
+  actor: agent:83bb085ccd05-177
+  timestamp: 2026-12-25T23:49:22.08122254Z
+observed_paths:
+- CLAUDE.md
+- conformance/README.md
+- docs/assessments/chart-consumer-api/chain/chart-consumer-api-a.md
+- docs/assessments/chart-consumer-api/chain/labels.txt
+- docs/assessments/chart-consumer-api/chain/v0.1.md
+- docs/assessments/chart-consumer-api/issue-numbers.md
+- docs/assessments/chart-precedence-v2/rulings.md
+- docs/plans/2026-12-13-chart-consumer-api-design.md
+- docs/plans/2026-12-25-chart-missing-module-amendment.md
+- internal/chart/README.md
+- internal/chart/cmd/ratchet/keys_test.go
+- internal/chart/cmd/ratchet/oracle.go
+- internal/chart/cmd/ratchet/scope.go
+- internal/chart/forest/corelexer_test.go
+- internal/chart/forest/corelibrary_test.go
+- internal/chart/forest/export_test.go
+- internal/chart/forest/fixup.go
+- internal/chart/forest/fixup_test.go
+- internal/chart/forest/forest.go
+- internal/chart/forest/guess_test.go
+- internal/chart/forest/known_features_test.go
+- internal/chart/forest/resolve.go
+- internal/chart/forest/resolve_test.go
+- internal/chart/forest/termafter_test.go
+- internal/chart/forest/testdata/forest-digest.golden
+- internal/chart/forest/testdata/resolved-forest-digest.golden
+- internal/chart/forest/testdata/termafter.txt
+- internal/chart/forest/words_test.go
+- internal/chart/grammar/cmd/gen/main.go
+- internal/chart/grammar/cmd/gen/main_test.go
+- internal/chart/grammar/derivation.go
+- internal/chart/grammar/embed.go
+- internal/chart/grammar/generate_core.go
+- internal/chart/grammar/handkept_test.go
+- internal/chart/grammar/perly.go
+- internal/chart/grammar/testdata/strong.txt
+- internal/chart/grammar/testdata/tables/derivation.json
+- internal/chart/grammar/testdata/tables/expected.txt
+- internal/chart/grammar/testdata/tables/items.txt
+- internal/chart/grammar/testdata/tables/judged.gob
+- internal/chart/grammar/testdata/tables/leo.txt
+- internal/chart/grammar/testdata/tables/rules.txt
+- internal/chart/grammar/testdata/tables/states.txt
+- internal/chart/grammar/testdata/tables/tables.gob
+- internal/chart/grammar/testdata/tables/tokens.txt
+- internal/chart/grammar/testdata/tables/tpm-judged.gob
+- internal/chart/grammar/testdata/tables/tpm-tables.gob
+- internal/chart/grammar/testdata/tables/transitions.txt
+- internal/chart/grammar/tokens.go
+- internal/chart/grammar/versions.go
+- internal/chart/lex/branching.go
+- internal/chart/lex/hint.go
+- internal/chart/lex/intern_test.go
+- internal/chart/lex/lex.go
+- internal/chart/lex/map_test.go
+- internal/chart/lex/stream.go
+- internal/chart/load/again_test.go
+- internal/chart/load/begin.go
+- internal/chart/load/begin_test.go
+- internal/chart/load/constant_test.go
+- internal/chart/load/decide_test.go
+- internal/chart/load/defined_test.go
+- internal/chart/load/exports.go
+- internal/chart/load/forest.go
+- internal/chart/load/hints.go
+- internal/chart/load/hints_test.go
+- internal/chart/load/imports_test.go
+- internal/chart/load/inc_test.go
+- internal/chart/load/load.go
+- internal/chart/load/load_test.go
+- internal/chart/load/paths_test.go
+- internal/chart/load/pragma_test.go
+- internal/chart/load/pragmasubs.go
+- internal/chart/load/scan.go
+- internal/chart/load/supply.go
+- internal/chart/load/supply_test.go
+- internal/chart/port_classes_test.go
+- internal/chart/prectab/prectab_test.go
+- internal/chart/prectab/semicolon_test.go
+- internal/chart/recognize/testdata/set-digest-noprecedence.golden
+- internal/chart/recognize/testdata/set-digest.golden
+- internal/chart/testdata/branching/linear-readers.txt
+- internal/chart/testdata/lexer-defects.txt
+- internal/chart/testdata/m1a/loader-unreached.txt
+- internal/chart/testdata/m1a/skipped-begin.txt
+- internal/chart/testdata/ratchet/baseline.txt
+- internal/chart/testdata/tdt/lexer-rooted.txt
+- internal/chart/testdata/tdt/unseen-reviewed.txt
+- internal/chart/tpm/facts.go
+- internal/chart/tpm/facts_test.go
+- internal/chart/tpm/levels.go
+- internal/chart/tpm/tpm_test.go
+- internal/conformance/refused_inputs_test.go
+- internal/infer/README.md
+- internal/infer/calls.go
+- internal/infer/flow.go
+- internal/infer/infer.go
+- internal/infer/judge.go
+- internal/infer/node.go
+- internal/infer/node_agree.go
+- internal/infer/node_agree_internal_test.go
+- internal/infer/node_agree_test.go
+- internal/infer/node_args.go
+- internal/infer/node_calls.go
+- internal/infer/node_calls_test.go
+- internal/infer/node_core.go
+- internal/infer/node_elem.go
+- internal/infer/node_elem_test.go
+- internal/infer/node_expr.go
+- internal/infer/node_flow.go
+- internal/infer/node_flow_test.go
+- internal/infer/node_guard.go
+- internal/infer/node_params.go
+- internal/infer/node_project.go
+- internal/infer/node_readings.go
+- internal/infer/node_readings_test.go
+- internal/infer/node_rules.go
+- internal/infer/node_symbols_test.go
+- internal/infer/node_test.go
+- internal/infer/ops.go
+- internal/infer/refusal_codes_test.go
+- internal/infer/special.go
+- internal/infer/symbols.go
+- internal/infer/testdata/builtin_arity.pl
+- internal/infer/testdata/builtin_arity.txt
+- internal/infer/testdata/compiled_calls.pl
+- internal/infer/testdata/compiled_calls.txt
+- internal/infer/testdata/flattened_args.pl
+- internal/infer/testdata/flattened_args.txt
+- internal/infer/testdata/refusal_codes.pl
+- internal/infer/testdata/refusal_codes.txt
+- internal/lexer/coreops.go
+- internal/lexer/digitvar_test.go
+- internal/lexer/expect.go
+- internal/lexer/keyword.go
+- internal/lexer/pkgvstring_test.go
+- internal/lexer/pod.go
+- internal/lexer/proto.go
+- internal/lexer/quote.go
+- internal/lexer/replheredoc_test.go
+- internal/lexer/scan.go
+- internal/parse/declarations.go
+- internal/parse/declarations/CORE.tpm
+- internal/parse/declarations/IO/Socket.tpm
+- internal/parse/declarations/Moose.tpm
+- internal/parse/declarations/Moose/Role.tpm
+- internal/parse/declarations/Scalar/Util.tpm
+- internal/parse/declarations/Socket.tpm
+- internal/parse/declarations/builtin.tpm
 ```
 
 ## Why
@@ -3785,6 +4402,12 @@ Compare with the old infer's narrowing code, case by case, so that this list is 
 
 - [ ] Each condition above narrows as perl 5.42.0 guarantees, and a write ends it (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestNarrowingLikeOldInfer$" -v 2>&1 | grep -q -- "--- PASS: TestNarrowingLikeOldInfer ("'`)
 - [ ] No diagnostic on the two corpora appears that the old infer does not give, unless perl agrees with it (the comparison's result is recorded here before closing)
+
+## The comparison's result (code of 70d60efb9, merged with perigrin/pvm#873 as 71be5cbd2)
+
+- **Larger collection, 2,291 files:** the old infer gives 424 diagnostics, the new one 378. None is new. Of the 46 that went, 12 were false and 34 are undef values that are only possible, which stay silent by default.
+- **Chalk, 1,217 files:** old 18, new 16. None is new. All 16 that both give are false, 15 of them from unary plus (issue 01a2af1a, to be fixed before the release).
+- **3,257 small programs:** the new infer gives no false report where the old one is silent. It loses 79 true ones, in the six groups that internal/infer/README.md and TestAcceptedLostReports list.
 
 <!-- zhi:issue 01a27252-ec46-76bb-8dd2-399184d82f82 -->
 ## Move psc check, analyze and parse onto the chart and the new infer, and the e2e harness off lower
