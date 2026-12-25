@@ -630,7 +630,8 @@ func (l *lexer) takeRepeatAssign(start int) {
 // A dot is STILL required. Perl reads bare `v5` as a v-string too --
 // measured, `length(v5)` is 1 -- but `v5` with no dot is also an ordinary
 // identifier here, and claiming it would take every `v`-plus-digits
-// bareword with it. That is a third gap, not this one.
+// bareword with it. That is a third gap, not this one. After the module of a
+// `use` or `no` it is the version (see afterUseModule).
 //
 // LOWERCASE ONLY, and an earlier revision accepted `V` as well. Measured
 // on 5.42.0, capital V is never a v-string:
@@ -669,12 +670,26 @@ func scanVString(l *lexer) bool {
 		l.pos--
 		dots--
 	}
-	if dots < 1 {
+	if dots < 1 && !(oneVString.Match(l.src[start:]) && l.afterUseModule()) {
 		l.pos = start
 		return false
 	}
 	l.emit(Quote, start)
 	return true
+}
+
+// oneVString is a v-string of one part where toke.c's S_force_version takes it: `use Foo v1 'a';`, not `use Foo v1, 2;`.
+var oneVString = regexp.MustCompile(`^v[0-9][0-9_]*([\s\v;{}]|$)`)
+
+// afterUseModule reports whether the last significant token is the module name of a `use` or `no`.
+func (l *lexer) afterUseModule() bool {
+	name := l.significantBefore(len(l.toks))
+	if name < 1 || l.toks[name].Kind != Word {
+		return false
+	}
+	kw := l.significantBefore(name)
+	return kw >= 0 && l.toks[kw].Kind == Word &&
+		(string(l.src[l.toks[kw].Start:l.toks[kw].End]) == "use" || string(l.src[l.toks[kw].Start:l.toks[kw].End]) == "no")
 }
 
 // strictVString is a dotted version as prescan_version (vutil.c) reads one

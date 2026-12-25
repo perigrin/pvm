@@ -30,7 +30,9 @@ import (
 // reads it as a term, `use lib 1.2 x;`, where x is a word, is refused, `use lib foo x;` is accepted where perl refuses it
 // (excluding x after a word would also refuse `use lib foo x 3;`), and `use lib 1.2 isa 3;` is accepted
 // where perl refuses `isa 3`, as on the base. Upgrade with a version
-// terminal no list opens with. And a word after `use`/`no` loses its version reading only: afterUse also
+// terminal no list opens with. Where a statement is left with both readings of what stands after the
+// module, a version and the start of its list, resolve keeps the one toke.c has (forest's useVersions).
+// `use lib 1.2 %a;` and `use lib 1.2 &a;` have only the wrong one, an operator after 1.2. And a word after `use`/`no` loses its version reading only: afterUse also
 // removes the term reading of a delimited number there, which a number after => keeps (`(no => 1 , 2)`).
 // afterUse is the neighbour `use` or `no` makes of the word before it.
 var afterUse = []Neighbour{{Kind: lexer.Word, Text: "use"}, {Kind: lexer.Word, Text: "no"}}

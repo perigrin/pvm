@@ -220,13 +220,13 @@ accepted 438
 ../testdata/port/package-use/use-dotted.pl a1b31e48afab30ef495fe6d0738cf970e745e5cce32ae6978bd99d50d20914e7
 ../testdata/port/package-use/use-lib-word-comma.pl 76e3e6548bfd221ff77d9e3a60c94ed3b9872396acc05da69fcf7bf267b165f7
 ../testdata/port/package-use/use-lib-word-fat-comma.pl 76e3e6548bfd221ff77d9e3a60c94ed3b9872396acc05da69fcf7bf267b165f7
-../testdata/port/package-use/use-lib-word-minus.pl a44659c3b620176adad3f56acda3e5dd08e9f3c1772c3f473c21659b08d43231
-../testdata/port/package-use/use-lib-word.pl 8382c2df3a2a7d64db24a9d577f415a83a15791a4954ba5df27a43cbc97719fe
+../testdata/port/package-use/use-lib-word-minus.pl 50dcde1ed5911af52187523ffa99b0a4cdc88e06e9307a37c86f1c328a33e979
+../testdata/port/package-use/use-lib-word.pl db17695ec7ec6531be9530f75e618e261186a52bca966b1fa6558ab78c8285c3
 ../testdata/port/package-use/use-module-number-term.pl 70a8bf5f37e73ea370c6ecce4ec17298bddc86dae486b9659c38af94eb5323fc
 ../testdata/port/package-use/use-module-version-glob-assign.pl c802348393e90266cf6216c067144bbeac1b738d4d9d53c92f5944e20ea58774
 ../testdata/port/package-use/use-module-version-list.pl fc7aee371b4a7f42cf6263b5fdd6fd2f57d9442002e1ceda3e39836cbefa7610
-../testdata/port/package-use/use-module-version.pl 8382c2df3a2a7d64db24a9d577f415a83a15791a4954ba5df27a43cbc97719fe
-../testdata/port/package-use/use-module-vstring.pl 8382c2df3a2a7d64db24a9d577f415a83a15791a4954ba5df27a43cbc97719fe
+../testdata/port/package-use/use-module-version.pl fa5a099fba4c2f70942f30489970835b549fb182001a5d492a25d618fd719723
+../testdata/port/package-use/use-module-vstring.pl fa5a099fba4c2f70942f30489970835b549fb182001a5d492a25d618fd719723
 ../testdata/port/package-use/use-version-block.pl acaac3c6d2f51abf6d3a0c3cff7ff13e913d726511b6b0f5603263aa154e0adf
 ../testdata/port/package-use/use-version.pl a1b31e48afab30ef495fe6d0738cf970e745e5cce32ae6978bd99d50d20914e7
 ../testdata/port/package-use/use-vstring.pl a1b31e48afab30ef495fe6d0738cf970e745e5cce32ae6978bd99d50d20914e7
