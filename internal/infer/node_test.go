@@ -11,6 +11,7 @@ import (
 	"go/token"
 	"go/types"
 	"hash/fnv"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -303,7 +304,7 @@ func TestNodeInferNoDiagnosticsInsideDamage(t *testing.T) {
 }
 
 // TestNodeInferCoreTablesFromTpm: operators and builtins are typed from CORE.tpm as tpm.CORE reads it, and no file of
-// the new walk keeps a table of builtins or operators of its own.
+// the new walk keeps a table of builtins, of operators or of the subs a module's .tpm declares of its own.
 func TestNodeInferCoreTablesFromTpm(t *testing.T) {
 	core, err := tpm.CORE()
 	if err != nil {
@@ -359,6 +360,13 @@ func TestNodeInferCoreTablesFromTpm(t *testing.T) {
 		}
 		t.Error(table)
 	}
+	modules := moduleNames(t)
+	for _, name := range []string{"stderr", "stdin", "stdout"} {
+		delete(modules.Signatures, name) // mainHandles names perl's handles, not the subs a module has of those names
+	}
+	for _, table := range coreNameTables(t, modules, newWalkFiles(t)) {
+		t.Error(table)
+	}
 	if len(left) > 0 {
 		t.Errorf("no condition lists %v: take it from the list here", left)
 	}
@@ -371,6 +379,45 @@ func TestNodeInferCoreTablesFromTpm(t *testing.T) {
 	if got := coreNameTables(t, core, []string{bad}); len(got) != 3 {
 		t.Errorf("a literal, a case arm and a condition of two builtins and a case arm of one: found %v, want the first three", got)
 	}
+	src = "package p\n\nvar g = map[string]int{\"blessed\": 1, \"reftype\": 2}\n"
+	if err := os.WriteFile(bad, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := coreNameTables(t, modules, []string{bad}); len(got) != 1 {
+		t.Errorf("a table of two of Scalar::Util's subs: found %v, want it", got)
+	}
+}
+
+// moduleNames is a package that declares each sub any shipped .tpm but CORE.tpm does, for coreNameTables.
+func moduleNames(t *testing.T) *tpm.Package {
+	t.Helper()
+	all := &tpm.Package{Signatures: map[string][]ptypes.Signature{}}
+	err := filepath.WalkDir("../parse/declarations", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(path) != ".tpm" || d.Name() == "CORE.tpm" {
+			return err
+		}
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		f, err := tpm.ReadFacts(src)
+		if err != nil {
+			return err
+		}
+		for _, p := range f.Packages {
+			for name := range p.Protos {
+				all.Signatures[name] = nil
+			}
+			for name := range p.Signatures {
+				all.Signatures[name] = nil
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return all
 }
 
 // coreNameTables is each table of names kept beside CORE.tpm, core, in files, Go sources of any package: a composite
@@ -427,7 +474,7 @@ func coreNameTables(t *testing.T, core *tpm.Package, files []string) []string {
 				})
 			}
 			if len(hits) >= 2 {
-				out = append(out, fmt.Sprintf("%s: a table of CORE.tpm's names beside CORE.tpm: %v", fs.Position(n.Pos()), hits))
+				out = append(out, fmt.Sprintf("%s: a table of a .tpm's names beside the .tpm: %v", fs.Position(n.Pos()), hits))
 				return false // what is inside is part of it
 			}
 			return true

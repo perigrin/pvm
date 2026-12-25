@@ -908,6 +908,92 @@ func TestCOREUncounted(t *testing.T) {
 	}
 }
 
+// TestCOREElements: CORE.tpm marks `:elements(...)` the builtins that hand on elements or keys, or map them, and no
+// other; the mark changes no signature, and says one of four things.
+func TestCOREElements(t *testing.T) {
+	core, err := CORE()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{"keys": "keys", "values": "container", "splice": "container", "reverse": "list", "sort": "list",
+		"grep": "list", "map": "result"}; !maps.Equal(core.Elements, want) {
+		t.Errorf("Elements %v, want %v", core.Elements, want)
+	}
+	marked, errs := parse.DeclaredSignatures([]byte("package P;\nsub f :elements(list) (List @l) List;\n"))
+	plain, plainErrs := parse.DeclaredSignatures([]byte("package P;\nsub f (List @l) List;\n"))
+	if len(errs)+len(plainErrs) > 0 || len(plain) == 0 || !reflect.DeepEqual(marked, plain) {
+		t.Errorf("RD reads %v %v with the mark and %v %v without", marked, errs, plain, plainErrs)
+	}
+	bad, err := ReadFacts([]byte("package P;\nsub f :elements(lists) (List @l) List;\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bad.Errors) != 1 || len(bad.Packages["P"].Elements) != 0 {
+		t.Errorf(":elements(lists): errors %v, elements %v; want one error and none read", bad.Errors, bad.Packages["P"].Elements)
+	}
+}
+
+// TestGuards: a .tpm marks `:guard(...)` the subs whose true return proves something of their argument; the mark changes
+// no signature, and says one of three things.
+func TestGuards(t *testing.T) {
+	for module, want := range map[string]map[string]string{
+		"Scalar::Util": {"blessed": "object", "reftype": "ref"},
+		"builtin":      {"blessed": "object", "reftype": "ref", "is_bool": "bool"},
+		"Moose":        {"blessed": "object"},
+		"Moose::Role":  {"blessed": "object"},
+	} {
+		src, ok := parse.DeclarationFile(module)
+		if !ok {
+			t.Fatalf("no .tpm of %s", module)
+		}
+		f, err := ReadFacts(src)
+		if err != nil || len(f.Errors) > 0 {
+			t.Fatal(err, f.Errors)
+		}
+		if got := f.Packages[module].Guards; !maps.Equal(got, want) {
+			t.Errorf("%s: Guards %v, want %v", module, got, want)
+		}
+	}
+	marked, errs := parse.DeclaredSignatures([]byte("package P;\nsub f :guard(ref) (Any $v) Int;\n"))
+	plain, plainErrs := parse.DeclaredSignatures([]byte("package P;\nsub f (Any $v) Int;\n"))
+	if len(errs)+len(plainErrs) > 0 || len(plain) == 0 || !reflect.DeepEqual(marked, plain) {
+		t.Errorf("RD reads %v %v with the mark and %v %v without", marked, errs, plain, plainErrs)
+	}
+	bad, err := ReadFacts([]byte("package P;\nsub f :guard(refs) (Any $v) Int;\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bad.Errors) != 1 || len(bad.Packages["P"].Guards) != 0 {
+		t.Errorf(":guard(refs): errors %v, guards %v; want one error and none read", bad.Errors, bad.Packages["P"].Guards)
+	}
+}
+
+// TestCOREWrites: CORE.tpm marks `:writes(...)` the handle constructors of op.c's S_is_handle_constructor and the
+// builtins that fill a buffer, and delete, each by the slots it writes; the mark changes no signature, and names parameters only.
+func TestCOREWrites(t *testing.T) {
+	core, err := CORE()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string][]int{"open": {0}, "sysopen": {0}, "opendir": {0}, "socket": {0}, "accept": {0}, "select": {0},
+		"pipe": {0, 1}, "socketpair": {0, 1}, "read": {1}, "sysread": {1}, "recv": {1}, "ioctl": {2}, "fcntl": {2}, "delete": {0},
+	}; !reflect.DeepEqual(core.Writes, want) {
+		t.Errorf("Writes %v, want %v", core.Writes, want)
+	}
+	marked, errs := parse.DeclaredSignatures([]byte("package P;\nsub f :writes(x) (Scalar $x) Int;\n"))
+	plain, plainErrs := parse.DeclaredSignatures([]byte("package P;\nsub f (Scalar $x) Int;\n"))
+	if len(errs)+len(plainErrs) > 0 || len(plain) == 0 || !reflect.DeepEqual(marked, plain) {
+		t.Errorf("RD reads %v %v with the mark and %v %v without", marked, errs, plain, plainErrs)
+	}
+	bad, err := ReadFacts([]byte("package P;\nsub f :writes(z) (Scalar $x) Int;\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bad.Errors) != 1 || len(bad.Packages["P"].Writes) != 0 {
+		t.Errorf(":writes(z): errors %v, writes %v; want one error and none read", bad.Errors, bad.Packages["P"].Writes)
+	}
+}
+
 // TestCOREExtraArgs: CORE.tpm marks `:extra_args` the builtins perl 5.42.0 compiles with more arguments than their
 // signature takes, which nothing else in their declaration says; internal/infer's TestBuiltinArityIsPerls holds the
 // marks to perl. The mark changes nothing else: RD reads the same signature with it as without.

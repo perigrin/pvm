@@ -210,6 +210,7 @@ func TestResolveUseVersion(t *testing.T) {
 		{"use Foo v1 /2/;", version}, {"use Foo v1 .5;", version},
 		// any other byte after it leaves a term
 		{"use Foo 1, 2;", list}, {"use strict 1, 'refs';", list}, {"use Foo 1-base;", list}, {"use strict 1# c", list},
+		{"use lib v0# c\nx 3;", list},
 		{"use strict (1);", list}, {"use Foo .5;", list}, {"use Foo 1e3;", list}, {"use Foo 0x10;", list}, {"use lib v1, 2;", list},
 		{"use Foo 1 , 2;", refused}, {"use Foo 1 => 2;", refused}, {"use Foo 1 x 3;", refused}, {"use Foo 1.2.3.;", refused},
 		// a word is no version

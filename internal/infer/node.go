@@ -4,6 +4,7 @@
 package infer
 
 import (
+	"fmt"
 	"maps"
 	"math"
 	"strings"
@@ -55,6 +56,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	}
 	w := &nodeWalk[N]{
 		src:       src,
+		root:      root,
 		opts:      opts,
 		core:      core,
 		st:        NewSymbolTable(),
@@ -70,6 +72,8 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	w.assigned = w.assignedNames(root)
 	w.several = map[cst.ID]int{}
 	w.named, w.uses = map[cst.ID]bool{}, map[int]string{}
+	w.never = map[cst.ID]bool{}
+	w.ranThrough = map[cst.ID]*guardResult{}
 	w.brings, w.packages = map[int][]string{}, map[string]int{}
 	w.firstLoad = math.MaxInt
 	w.quoted, w.aggregate = w.wordPlaces(root)
@@ -89,6 +93,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 // nodeWalk is one walk's state.
 type nodeWalk[N cst.Node[N]] struct {
 	src  []byte
+	root N
 	opts Options
 	core *coreTypes
 	st   *SymbolTable
@@ -122,10 +127,23 @@ type nodeWalk[N cst.Node[N]] struct {
 	aggregate map[cst.ID]string
 	// blocks is where each block walked so far ends, by where it starts.
 	blocks map[int]int
+	// left is, innermost last, what was noted of the statements that leave each loop, eval and try being walked.
+	left []departures
+	// bodyEnd notes, for the loop whose body is being walked, what the body has replaced where it is taken to end; nil in
+	// an arm of the body, whose end is not the body's.
+	bodyEnd func()
+	// defined is the calls a condition proves defined where the walk is, as written, as definedCalls says.
+	defined []string
+	// never is each `&&` or `and` walked whose left cannot hold, `defined $x && ...` of an undef $x.
+	never map[cst.ID]bool
+	// ranThrough is, for each eval of a block, what is known where it is true, as evalBlock says.
+	ranThrough map[cst.ID]*guardResult
 	// returns is what the returns of the sub being walked give; nil outside a sub.
 	returns *subReturns
 	// assigned is every variable an assignment anywhere in the file writes, by name, as assignedNames says.
 	assigned map[string]bool
+	// topSubs is what fileSubs found, nil until it is asked.
+	topSubs map[string]N
 }
 
 // walk types n and records its type under its identity.
@@ -166,6 +184,9 @@ type armEnds []map[scopedName]entry
 // keeps them all. With a keep the arms are readings, of which perl has one: what one declares is put back before the
 // next too, and is there after them only where a kept one leaves it.
 func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func(armEnds) []int) {
+	defer func(end func()) { w.bodyEnd = end }(w.bodyEnd)
+	elems := w.elems
+	left := elems // the element facts every arm leaves
 	before := map[scopedName]entry{}
 	updated := map[scopedName]Symbol{} // what the span around the arms is told of: each name an arm updates, before it does
 	all := make(armEnds, k)
@@ -174,21 +195,30 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 		if keep != nil {
 			w.st.StartLog()
 		}
+		w.elems, w.bodyEnd = elems, nil
 		exits := arm(i)
+		if !exits {
+			left = factsInBoth(left, w.elems)
+		}
 		wrote := map[scopedName]entry{}
+		inner := map[scopedName]entry{} // what the arm left the variables of a block in it, which nothing after it reads
 		for v, was := range w.st.Touched() {
+			if !v.scope.open {
+				inner[v] = w.st.entry(v)
+				continue
+			}
 			wrote[v], updated[v] = entry{was, true}, was
 		}
 		if keep != nil {
 			log := w.st.EndLog()
 			maps.Copy(wrote, log)
 			all[i] = w.leaves(before, wrote)
-			w.st.UndoFrame()
+			w.undoArm(inner)
 			w.st.PutBack(log)
 			continue
 		}
 		end := w.leaves(before, wrote)
-		w.st.UndoFrame()
+		w.undoArm(inner)
 		if !exits {
 			all[i] = end
 		}
@@ -200,6 +230,7 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 			}
 		}
 	}
+	w.elems = left
 	var kept []int
 	if keep == nil {
 		kept = allReadings(k)
@@ -233,7 +264,11 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 			}
 			sym.Type = types.Join(sym.Type, s.Type)
 			sym.ElemType = types.Join(sym.ElemType, s.ElemType)
+			sym.KeyTypes = joinKeys(sym.KeyTypes, s.KeyTypes)
 			sym.PossibleUndef = sym.PossibleUndef || s.PossibleUndef
+			if s.ClassType != sym.ClassType {
+				sym.ClassType = ""
+			}
 		}
 		if missing { // perl may not have it, or has another of its name
 			sym = joinRest(sym, Symbol{})
@@ -246,6 +281,16 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 			w.st.set(v, sym)
 		} else {
 			w.st.put(v, sym)
+		}
+	}
+}
+
+// undoArm undoes what an arm did but to the variables of the blocks in it, inner: they keep the types it gave them.
+func (w *nodeWalk[N]) undoArm(inner map[scopedName]entry) {
+	w.st.UndoFrame()
+	for v, end := range inner {
+		if end.held {
+			w.st.put(v, end.Symbol)
 		}
 	}
 }
@@ -442,14 +487,6 @@ func (w *nodeWalk[N]) lookupVar(sigil, name string) types.Type {
 	return fallback
 }
 
-// element is the type of one element of the aggregate named name.
-func (w *nodeWalk[N]) element(name string) types.Type {
-	if sym, ok := w.st.Lookup(name); ok {
-		return oneElement(sym.ElemType)
-	}
-	return oneElement(types.Unknown)
-}
-
 // declare defines each variable `my`, `our` or `state` declares in t, its myterm, at its sigil's type.
 func (w *nodeWalk[N]) declare(t N) {
 	vars := []N{t}
@@ -473,12 +510,19 @@ func (w *nodeWalk[N]) declare(t N) {
 // lower's kinds judges it (checkOperand, ops.go).
 func (w *nodeWalk[N]) checkOperand(n N, expected types.Type, op, side string) {
 	actual := w.typeOf(n)
-	if w.opts.satisfies(numified(finite(actual), expected), expected) ||
-		w.opts.satisfies(numified(finite(w.succeeded(n, actual)), expected), expected) || w.lossyCoercion(n, actual, expected) {
+	if w.opts.satisfies(numified(finite(actual), expected), expected) {
+		return
+	}
+	forced := w.forcedUndef(n, actual, expected)
+	if !forced &&
+		(w.opts.satisfies(numified(finite(w.succeeded(n, actual)), expected), expected) || w.excusesMismatch(n, actual, expected)) {
 		return
 	}
 	severity, message, ok := operandMismatch(w.opts, actual, expected, op, side)
-	if !ok {
+	if !ok && forced {
+		severity, message, ok = Error, fmt.Sprintf("%s operand of %q: expected %s, got %s", side, op, expected, actual), true
+	}
+	if !ok || w.opts.silenced(w.warningsOff, actual, expected) {
 		return
 	}
 	sp := n.Span()

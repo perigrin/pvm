@@ -6,7 +6,10 @@ package Scalar::Util;
 # blessed returns the class name of a blessed reference, or undef for
 # anything else, including an unblessed reference. Measured on 5.42.0,
 # `blessed({})` is undef and `blessed(bless {}, "Foo")` is "Foo".
-sub blessed :export_ok :prototype($) (Any $ref) Str|Undef;
+#
+# :guard(object) says that a true return proves the argument a blessed
+# reference, and :guard(ref) below that it proves it a reference.
+sub blessed :export_ok :guard(object) :prototype($) (Any $ref) Str|Undef;
 
 # dualvar builds one scalar holding a number and a string that differ,
 # measured on 5.42.0: `dualvar(5, "five") + 0` is 5 and `"" . dualvar(5,
@@ -61,8 +64,8 @@ sub readonly :export_ok :prototype($) (Any $v) Int;
 # runtime, so the safe join is kept rather than overclaiming Undef.
 multi sub refaddr :export_ok :prototype($) (Ref $ref) Int;
 multi sub refaddr :export_ok :prototype($) (Any $ref) Int|Undef;
-multi sub reftype :export_ok :prototype($) (Ref $ref) Str;
-multi sub reftype :export_ok :prototype($) (Any $ref) Str|Undef;
+multi sub reftype :export_ok :guard(ref) :prototype($) (Ref $ref) Str;
+multi sub reftype :export_ok :guard(ref) :prototype($) (Any $ref) Str|Undef;
 
 # set_prototype takes a sub, as a block or a coderef, and a prototype
 # string, and returns the same coderef with that prototype set.

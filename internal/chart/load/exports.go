@@ -35,6 +35,7 @@ type Facts struct {
 	Packages, Globs      []string
 	Signatures           map[string][]types.Signature
 	Variables            map[string]types.Param
+	Guards               map[string]string // what a true return of a sub proves of its argument, its .tpm's `:guard(...)`
 	Syntax               map[string]tpm.Syntax
 	Operators, Relations []tpm.Operator
 	Errors, Warnings     []string
@@ -142,6 +143,12 @@ func declarationFacts(f *tpm.Facts) *Facts {
 				out.Variables = map[string]types.Param{}
 			}
 			maps.Copy(out.Variables, p.Variables)
+		}
+		if len(p.Guards) > 0 {
+			if out.Guards == nil {
+				out.Guards = map[string]string{}
+			}
+			maps.Copy(out.Guards, p.Guards)
 		}
 		if len(p.Tags) > 0 {
 			if out.Tags == nil {
