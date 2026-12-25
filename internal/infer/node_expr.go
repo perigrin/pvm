@@ -239,8 +239,7 @@ func (w *nodeWalk[N]) infix(n N, op, shapes string, l, r N) types.Type {
 	if logical {
 		positive := !w.core.testsDefined(op)
 		w.alternatives(1, false, func(int) bool {
-			w.narrowBy(l, positive)
-			w.walk(r)
+			w.under(l, positive, func() { w.walk(r) })
 			return false
 		})
 	} else {
@@ -297,8 +296,7 @@ func (w *nodeWalk[N]) ternary(n N, r int) types.Type {
 	w.walk(cond)
 	w.alternatives(2, true, func(i int) bool {
 		if i == 0 {
-			w.narrowBy(cond, true)
-			w.walk(then)
+			w.under(cond, true, func() { w.walk(then) })
 		} else {
 			w.walk(els)
 		}
@@ -581,16 +579,15 @@ func (w *nodeWalk[N]) recordElemType(sigil, name string, init N) {
 
 // narrowBy narrows, where cond holds (or fails, where holds is false), the variable cond tests, as the walk over
 // lower's kinds' guards do: `$x` is true, `defined $x` and `ref $x` test $x, and `!C` and `not C` are C negated.
-// types.NarrowByGuard and types.NegateGuard say what each proves.
-func (w *nodeWalk[N]) narrowBy(cond N, holds bool) {
+// types.NarrowByGuard and types.NegateGuard say what each proves. It returns the name of the variable it narrowed, ""
+// for none.
+func (w *nodeWalk[N]) narrowBy(cond N, holds bool) string {
 	u, rule := w.unwrap(cond)
 	switch rule {
 	case "termunop ::= PERLY_EXCLAMATION_MARK term", "term ::= NOTOP listexpr":
-		w.narrowBy(u.Child(0, 1), !holds)
-		return
+		return w.narrowBy(u.Child(0, 1), !holds)
 	case "term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE":
-		w.narrowBy(u.Child(0, 1), holds)
-		return
+		return w.narrowBy(u.Child(0, 1), holds)
 	}
 	v, guard := cond, types.GuardPattern{Kind: types.GuardTruthy}
 	if nodeRules[rule] == rBuiltin {
@@ -606,23 +603,32 @@ func (w *nodeWalk[N]) narrowBy(cond N, holds bool) {
 		case "ref":
 			guard.Kind = types.GuardRef
 		default:
-			return
+			return ""
 		}
 		if len(args) != 1 {
-			return
+			return ""
 		}
 		v = args[0]
 	}
 	sigil, name, ok := w.variable(v)
 	if !ok || sigil != "$" {
-		return
+		return ""
 	}
 	t := w.lookupVar(sigil, name)
 	narrow := types.NarrowByGuard
 	if !holds {
 		narrow = types.NegateGuard
 	}
-	if narrowed, ok := narrow(t, guard); ok {
-		w.st.UpdateType(sigil+name, narrowed)
+	if narrowed, ok := narrow(t, guard); ok && w.st.UpdateType(sigil+name, narrowed) {
+		return sigil + name
 	}
+	return ""
+}
+
+// under runs walk where cond holds, or fails, as narrowBy says, and records what the variable it narrows holds there:
+// the walk puts the variable back where the branches meet, and a reader of the table still finds what it was inside.
+func (w *nodeWalk[N]) under(cond N, holds bool, walk func()) {
+	name := w.narrowBy(cond, holds)
+	walk()
+	w.st.Shadow(name)
 }

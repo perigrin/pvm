@@ -334,7 +334,7 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 			rvalue: !h.lvalue && !slices.ContainsFunc(w.subs[q], func(d declared) bool { return !d.rvalue })})
 		if hasBody {
 			own := sym
-			own.Name, own.our, key = q, "", q
+			own.Name, own.our, key = subSymbol(q), "", q
 			w.st.put(scopedName{w.st.root, q}, own)
 		}
 	}
@@ -461,6 +461,9 @@ func (w *nodeWalk[N]) declareSigVar(n N, r int) {
 // block, and `package NAME BLOCK` within its block only.
 func (w *nodeWalk[N]) packageStmt(n N, r int) {
 	name := w.text(n.Child(r, 1))
+	sp := n.Span()
+	w.st.put(scopedName{w.st.current, packageKey + name}, Symbol{Name: name, Type: types.Unknown, Kind: SymPackage,
+		StartByte: uint32(sp.Start), EndByte: uint32(sp.End), decl: n.ID()})
 	block := false
 	for i := range n.Children(r) {
 		block = block || n.Child(r, i).Symbol() == "stmtseq"
@@ -650,6 +653,9 @@ func (w *nodeWalk[N]) lexicalSub(name string, pos int) (Symbol, bool) {
 	}
 	return sym, ok
 }
+
+// subSymbol is the name the symbol of the sub qualify spells q has: `foo` for main::foo.
+func subSymbol(q string) string { return strings.TrimPrefix(q, "main::") }
 
 // qualify is name in package pkg, spelled one way: `f` is `pkg::f`, `::f` is `main::f`, and `main::A::f` and `::A::f`
 // are `A::f`, since main's stash holds every other.
