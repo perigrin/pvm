@@ -120,7 +120,8 @@ func useFacts(facts *Facts, u use) {
 		// constant.pm defines each name with the empty prototype: measured on 5.42.0, `prototype "main::X"` is ""
 		// for `use constant X => 2`. RD's readModule does not read a module's own; no module the oracle corpora
 		// load declares one, so the differential (rd-differences.txt) holds no such line.
-		for _, name := range constantNames(u.list) {
+		names, _ := constantNames(u.list)
+		for _, name := range names {
 			facts.Protos[name] = "()"
 		}
 	}
