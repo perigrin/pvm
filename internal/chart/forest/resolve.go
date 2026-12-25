@@ -437,7 +437,7 @@ func (r *resolver) declarations(f *Forest) {
 			lhs := r.tab.Rules[nd.Rule].LHS
 			if lhs == r.g.use {
 				list := from + 2 // after the use and its module
-				if list < r.n && startsVersion(r.text(list)) {
+				if list < r.n && forcedVersion.Match(r.src[r.s.Raw[r.s.Tokens[list].Index].Start:]) {
 					list++
 				}
 				r.lists[list] = true
@@ -493,12 +493,6 @@ func (r *resolver) declarations(f *Forest) {
 			r.declare(f, nd)
 		}
 	}
-}
-
-// startsVersion is whether toke.c takes t, the token after a use's module, for the module's version (force_version).
-func startsVersion(t string) bool {
-	v := strings.TrimPrefix(t, "v")
-	return v != "" && v[0] >= '0' && v[0] <= '9' && strings.Trim(v, "0123456789._") == ""
 }
 
 // declare records the sub a declaration statement names, if it names one:
