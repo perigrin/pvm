@@ -108,7 +108,7 @@ accepted 458
 ../testdata/port/formats/two.pl 1a23690d5cdcd170961a8bb5500a21f62a48287ef9297760625de3f12b9cf065
 ../testdata/port/formats/unnamed.pl 88948a8395abbb28b0ab081006d151c85397538d6a33914c1c40541f641c6bf0
 ../testdata/port/indirect-objects/amper-scalar.pl 0d32921fe7537d66b5d8d57e067a87b319ac7693f6c1eb2331e89bcc1315557f
-../testdata/port/indirect-objects/constant-fh-x.pl cd1c2f78b8b33801102a79f01ed4b376a50f61f570f0ae8cd4fd5d6e500e0129
+../testdata/port/indirect-objects/constant-fh-x.pl 2b542e00579064264eaa6499075f83db5067b10219fef9bfd23f1ce26c80a40b
 ../testdata/port/indirect-objects/func-indirob.pl cb7f475b37107dd37a271c6cd7eade1119c56ea758e9865d280fdd13b6667656
 ../testdata/port/indirect-objects/lstop-bareword.pl dc201693afb6da4a3507320769aee8aea9f4b43cfa01a4cfc8260be779800f5f
 ../testdata/port/indirect-objects/lstop-block.pl 1b90994d8c0093064f6c107dcc318b5871f8ceba4f2e297caa99c48e6c636a90
@@ -136,7 +136,7 @@ accepted 458
 ../testdata/port/list-operators/lstop-empty.pl 34c1992b28891a6d6411ab30bb61b14e29744d2419f371a59dc0da088641d73b
 ../testdata/port/list-operators/lstop-return.pl 1ef2ebce4b701b8f2e9ba2ae2686a902f7ec8c11cbb40c187e41d7cab3399c95
 ../testdata/port/list-operators/lstop-term.pl f97f0dee85cf9572c85fc551736dcf87e8ac622b2c44bc8690f8f2a4d9e09d69
-../testdata/port/list-operators/lstop-x-word.pl 4f78ae8381546a0891c9cd52b99835dcb87cfd844dc1840e2d7ed28be304acff
+../testdata/port/list-operators/lstop-x-word.pl 15bb77f8cbcf6fb2630efbaece86268cc5b04df6ca97bdfd16e3fb6d2f40b189
 ../testdata/port/list-operators/lstop.pl f3471f09a4580ade6908c609764745acdd6868589e02f559c8e38e28c61237af
 ../testdata/port/list-operators/method-args.pl 78a82566ab4b0f4717b4e27252232728e1a6788f4d681fd354f0243483be5f3d
 ../testdata/port/list-operators/method-bare.pl 572fb3de94b455669c9992343d8d3e568e673987518714ebecfca9aadc053740
@@ -218,9 +218,9 @@ accepted 458
 ../testdata/port/named-operators/require.pl 9b8054455550be4486f1c8cc2587174bffa6ddab23f6bb422f48ce1ce5947cbb
 ../testdata/port/named-operators/uniop-block.pl a27d712b47c728d5a87cea35dd9ca42307556ff11003e3d460103f7d650c79bd
 ../testdata/port/named-operators/uniop-term.pl 1e612907c019a002af67036c045c901caae9e6bb56a3b20aa775c3608dc49e3b
-../testdata/port/named-operators/uniop-x-word.pl 3d99cc1c2a5f67e9512ca4e610daeecd989b94531a190566bf7eb013efe129f9
+../testdata/port/named-operators/uniop-x-word.pl 60178016451dc9561becd6be225b667c811497dd385a459a18a8f00c1fa5e32b
 ../testdata/port/named-operators/uniop.pl 5bdeb5233767c137a73b9e43c53b9f9271a87ec738cf64bf572c002a48abd435
-../testdata/port/named-operators/x-word.pl ab0113d811c24370fb027914801233405118bf84db193bc3a2b708c0e623189e
+../testdata/port/named-operators/x-word.pl 875833716f1bbdcb8cde5968a14f8199ff0b80c79fe71ce0b1c4a3afcc7cc6ef
 ../testdata/port/package-use/no-module-version-list.pl fc7aee371b4a7f42cf6263b5fdd6fd2f57d9442002e1ceda3e39836cbefa7610
 ../testdata/port/package-use/no-version.pl a1b31e48afab30ef495fe6d0738cf970e745e5cce32ae6978bd99d50d20914e7
 ../testdata/port/package-use/package-block-empty.pl 62c7ee0915fffbca2262d7ccd80418b7488a56fbfbf6c4db0301c1de1d9ea5e5
@@ -285,7 +285,7 @@ accepted 458
 ../testdata/port/scope-decided/core-global.pl 9483f22d4c2e55dd4e473cc376dd272b757a9039a6a2bf0f783ad85515698149
 ../testdata/port/scope-decided/core-qualified.pl 6fbec7773a1dc9be04eef403904433818d7944f177e82508d0918f619b787f1c
 ../testdata/port/scope-decided/do-word.pl 96d4c0fc9f4529584a4cffa8aa569171fbcdccb67bf55f176e9a8c09b0a8586f
-../testdata/port/scope-decided/func0sub.pl 04a1cb297e58685918c082407f6f1aa5c17929d40cd22f1c7363138749c0e6fa
+../testdata/port/scope-decided/func0sub.pl cdd3016786197fba46676c73bd0eb5907a2ddae0f50e23c2ae341685ef72c3a7
 ../testdata/port/scope-decided/lstopsub.pl 04823a79604dec2d2a6588aec65944a1e4a4ca8e37b4c64a7fee0599bd215bfe
 ../testdata/port/scope-decided/noamp.pl 795d67f705a3149c33d0b6a3b4e1001e76e2d69ac5499455dd20f74330829c8d
 ../testdata/port/scope-decided/privateref-sigsub.pl a5dfd62b909cc4e360216162d707b643ab0fcfcf8844552c575d39632149736b

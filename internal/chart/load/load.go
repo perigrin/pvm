@@ -95,6 +95,8 @@ type Result struct {
 	File *File
 	// decisions are the fix-up's at the file's branch points, in byte order.
 	decisions []forest.Decision
+	// words are the subs a second attempt took an import not read to have declared (supply), which no reader of Decls sees
+	words []forest.Import
 }
 
 // CompileError is perl's compile error at a `use` whose module it cannot locate, or whose version a pragma's $VERSION
@@ -834,11 +836,25 @@ var startup = map[string]string{
 	"version::vcmp":                     ``,
 }
 
+// Accepts reports whether the chart accepts src, the file r loaded, as Parse reads it with the embedded tables: where it
+// does, r's scope then holds what an import not read may have brought, for a caller that parses through cst.
+func (r *Result) Accepts(src []byte) (bool, error) {
+	tab, err := recognize.Embedded()
+	if err != nil {
+		return false, err
+	}
+	f, _ := r.Parse(tab, src)
+	return f != nil, nil
+}
+
 // Parse is forest.Parse of src, the file r loaded, under r's scope, with each loader gap resolve gives added to
 // r.Unread at its statement's end, whether the chart accepts src or refuses it, so a consumer reads every loader gap
 // from Unread (perigrin: "Refusal.Gaps + loader channel (Recommended)").
 func (r *Result) Parse(tab *grammar.Tables, src []byte) (*forest.Forest, forest.Refusal) {
 	f, ref := forest.Parse(tab, src, r.Scope())
+	if f == nil {
+		f, ref = r.supply(tab, src, ref)
+	}
 	gaps := ref.Gaps
 	if f != nil {
 		gaps = f.Gaps
@@ -874,6 +890,7 @@ func (r *Result) Scope() forest.Scope {
 		sc.Imports = append(sc.Imports, forest.Import{Name: d.Name, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown,
 			Lexical: d.Lexical, Pos: d.Pos, Package: d.Package})
 	}
+	sc.Imports = append(sc.Imports, r.words...)
 	for _, op := range r.Operators {
 		sc.LibraryOperators = append(sc.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level, Pos: op.Pos, Off: op.Off})
 	}

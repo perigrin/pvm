@@ -1074,6 +1074,30 @@ the `use` that loads it, not an error. The ratchet counts a file with an error
 as it did when loading stopped there: its verdict is the parse under an empty
 scope (`loadCounted`).
 
+A file the chart refuses after an import that is not read is parsed again, with
+what that import may have brought (`supply` in `load/supply.go`, called by
+`Result.Parse`; perigrin, 2026-12-24: "accepted with a note unless we know
+exactly why perl would reject something"). `resolve` names the words whose
+dropped readings leave a part of the file no derivation (`Refusal.Wants`). Each
+that no feature gates is read as a sub of unknown prototype, from the last
+import before it that may bring it. A feature is turned on only when no such
+word is left, because a `try` or a `say` may be refused for a word inside or
+beside it. It comes from the last such import whose block is still open at the
+word, as a hint ends with its block; a sub stays after it. Where the grammar
+refuses the file before `resolve` can name a word, the word there (`$x isa
+Foo`), or else a `class` statement before it, wants its feature, at every place
+it is written so. A refused parse gives all the words it is refused for: 200
+undeclared words in statements of their own take one more parse, not 200. A word
+that is refused only once another is known (`foo bar 'x'`) takes a further one.
+A file gets ten more at most (`maxParses`), after which the first refusal
+stands. Signatures are never turned on: without them a sub's parentheses read as
+a prototype. If the file is then accepted, each is a gap at the word, naming the
+import; no sub is declared (`Result.Decls`). If not, the first refusal stands
+and nothing is recorded. A file the chart accepts is never parsed again, so its
+reading does not change. A word whose lexing led to the refusal before `resolve`
+(`foo /a b/;`) is not helped, nor is one that needs its prototype known (`array
+{ ... }`), nor a sub named as a feature's keyword (Spiffy's `field`).
+
 **Compile-time code.** perl runs code while it compiles a file, and parses the
 rest of the file against the state that code leaves: stashes, `%INC`, `@INC`,
 the hints and the lexical names. The loader reads that code and runs none of
@@ -1493,9 +1517,24 @@ file's own sub once it is imported (`use subs 'hex'; sub hex ()
   adds.
 - The table has no reading for a term perl takes in `fc *{$y}` under its
   feature, so it is refused; it was read as a product.
-- `x` before a variable is a method's name, `$y->x`, only where a statement
-  starts (`addStatementX`), so `$z = x $y` is refused. So is `foo(abs x $y)`,
-  after any unary operator; it was read as a repetition.
+- `x` is a word wherever perl expects a term (`addWordX`), so `$z = x $y` is
+  `$y->x`. After a word scope cannot decide it keeps both readings, and after
+  a block's `}` `internal/lexer` cannot tell whether a statement ended: it
+  opens a pattern at the `/` of `x / 2`, which is refused, and reads the `&` of
+  `sub x () {7} x x & 3` as a sub's sigil, as perl does, but in
+  `do {1} x x & 3` too, where perl reads an operator.
+  Two forms are refused where `x` is a constant: after a handle that has the
+  name of another package's constant (`print OUT x & 3`), which the lexer
+  takes for that constant, and after a feature keyword as a handle, its
+  feature off (`print method x %h`), where the table gives `x` no call.
+- An undeclared word before a scalar in a filehandle's slot is the handle, so
+  `binmode x $y` is not perl's `binmode($y->x)`. toke.c's `intuit_method`
+  takes a name that starts with no capital for a method there, after any such
+  operator but `print` and `say`, unless a handle of that name exists
+  (`open(fh, "<x"); printf fh $y{a}, 1;`, and `stderr` always) or the
+  `indirect` feature is off (`use v5.36; my %y; printf out $y{a}, 1;`).
+  Resolve reads neither, and all of these stay accepted
+  (`forest/testdata/wordx.txt`).
 
 ### Families
 

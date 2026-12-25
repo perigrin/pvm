@@ -53,7 +53,8 @@ func TestPortClassesRefusals(t *testing.T) {
 	// error), so they are not snippets. The anonymous-method refusals are 1553's: the rule is not ported, so they refuse.
 	const feature = "use feature 'class'; no warnings 'experimental::class'; "
 	for _, src := range []string{"class Foo 1.2 field", "package if Bar;", "class Foo { method m { my $c = method :lvalue; } }",
-		"my sub { 1 }", "class Foo { method m ($y { 1 } }"} {
+		"my sub { 1 }", "class Foo { method m ($y { 1 } }",
+		"class Foo { method m :lvalue (1) { 1 } }", "class Foo { method m { my $c = method :lvalue (1) { 1 }; } }"} {
 		if v := recognizeSource(t, []byte(feature+src)); v.accepted {
 			t.Errorf("%q is accepted; perl refuses it", src)
 		}
@@ -66,9 +67,7 @@ func TestPortClassesRefusals(t *testing.T) {
 func TestPortClassesKnownLimits(t *testing.T) {
 	const feature = "use feature 'class'; no warnings 'experimental::class'; "
 	for src, accepted := range map[string]bool{
-		"class Foo { method m :lvalue ($$) { 1 } }":                    true, // 01a19fb5: tokens ( Variable:$$ ), the same with or without the space
-		"class Foo { method m :lvalue (1) { 1 } }":                     true, // 01a19fb5: tokens ( Number ), as a signature perl refuses
-		"class Foo { method m { my $c = method :lvalue (1) { 1 }; } }": true, // 01a19fb5, likewise
+		"class Foo { method m :lvalue ($$) { 1 } }": true, // 01a19fb5: tokens ( Variable:$$ ), the same with or without the space
 		"field $x;":                         true, // outside a class: resolve refuses it (TestWaypoint2Refusals)
 		"method m { 1 }":                    true, // likewise
 		"my $c = method { 1 };":             true, // likewise
