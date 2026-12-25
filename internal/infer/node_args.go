@@ -344,10 +344,11 @@ func (w *nodeWalk[N]) returnsList(n N) bool {
 }
 
 // markedPossibleUndef is calls.go's markedPossibleUndef: n is a declared call whose Undef is possible, a variable last
-// given one, or a ternary each of whose arms that may be Undef is marked so.
+// given one, or a ternary each of whose arms that may be Undef is marked so. A builtin's Undef that only a failed call
+// gives, as succeeded says, is possible too, so it stays so in a variable and through a sub's return.
 func (w *nodeWalk[N]) markedPossibleUndef(n N) bool {
 	u, rule := w.unwrap(n)
-	if w.possibleUndef[u.ID()] || w.possibleUndef[n.ID()] {
+	if w.possibleUndef[u.ID()] || w.possibleUndef[n.ID()] || w.succeeded(n, types.Any|types.Undef)&types.Undef == 0 {
 		return true
 	}
 	if sigil, v, ok := w.variable(n); ok && sigil == "$" {

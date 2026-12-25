@@ -131,7 +131,7 @@ func TestNodeInferDeclaredMethodPossibleUndef(t *testing.T) {
 
 // TestNodeInferPossibleUndefThroughReturn: the undef of a value a .tpm file declares Str|Undef stays only possible
 // through a return of the file's own sub, from a variable and a ternary too, and one the sub gives itself, by `return
-// undef` or a bare return, is reported. perl 5.42.0 -w is silent on the first five and says "Use of uninitialized
+// undef` or a bare return, is reported. perl 5.42.0 -w is silent on the first seven and says "Use of uninitialized
 // value" of the rest.
 func TestNodeInferPossibleUndefThroughReturn(t *testing.T) {
 	for _, tc := range []struct {
@@ -143,7 +143,10 @@ func TestNodeInferPossibleUndefThroughReturn(t *testing.T) {
 		{"my $x = File::Spec->catfile('a', 'b'); $x", false},
 		{"my $x = File::Spec->catfile('a', 'b'); return $_[0] ? $x : 'b'", false},
 		{"if ($_[0]) { File::Spec->catfile('a', 'b') } else { 'b' }", false},
+		{"return fileno STDOUT", false},
+		{"return $1 if $_[0] =~ /(\\d)/; my $n = fileno STDOUT; return $_[0] ? $n : 7", false},
 		{"return File::Spec->catfile('a', 'b') if $_[0]; return undef", true},
+		{"return fileno STDOUT if $_[0]; return undef", true},
 		{"return File::Spec->catfile('a', 'b') if $_[0]; return", true},
 		{"return $_[0] ? File::Spec->catfile('a', 'b') : undef", true},
 	} {
@@ -243,7 +246,7 @@ func TestNodeInferPastMissingModule(t *testing.T) {
 // TestNodeInferWordFromMissingModule: a file refused but for a word a missing module may have declared is analysed, with
 // a gap for the word.
 func TestNodeInferWordFromMissingModule(t *testing.T) {
-	src := "use Missing;\nhas name => (is => 'ro');\nsub f ($$) { return 1 }\nf(1);\n"
+	src := "use Missing;\nhas name => (is => 'ro');\nsub f :prototype($$) { return 1 }\nf(1);\n"
 	_, res, _ := indexed(t, load.INC{Default: []string{t.TempDir()}, Known: true}, src)
 	if !slices.ContainsFunc(res.Loaded.Unread, func(u load.Unread) bool { return u.Name == "has" && u.Module == "Missing" }) {
 		t.Errorf("unread %+v, want has from Missing", res.Loaded.Unread)
