@@ -55,9 +55,11 @@ type Symbol struct {
 	// rather than computing one; nil when it has no span. It is the id of
 	// whichever tree the walk read, so the table is bound to none.
 	decl any
-	// proto is a lexical sub's prototype, parens included, "" where it has none, and body whether it has its body yet.
-	proto string
-	body  bool
+	// proto is a lexical sub's prototype, parens included, "" where it has none, parens whether it is written in
+	// parentheses after the name, and body whether it has its body yet.
+	proto  string
+	parens bool
+	body   bool
 	// our is the qualified name of the package's sub an `our sub` names, "" for any other symbol.
 	our string
 	// was is the declaration of the same lexical sub this one completes, which holds until its body ends.
@@ -120,6 +122,62 @@ type SymbolTable struct {
 	// touched, as Hoist says.
 	unreached int
 	hoisted   map[scopedName]Symbol
+	// logs is, innermost last, for each open StartLog span what each name written in it was before, declarations included,
+	// which no frame records.
+	logs []map[scopedName]entry
+}
+
+// entry is what a scope holds for a name, and whether it holds one.
+type entry struct {
+	Symbol
+	held bool
+}
+
+// entry is what the scope n names holds for it now.
+func (st *SymbolTable) entry(n scopedName) entry {
+	sym, held := n.scope.symbols[n.name]
+	return entry{sym, held}
+}
+
+// log notes, in the innermost open log, what n is before its first write there.
+func (st *SymbolTable) log(n scopedName) {
+	if k := len(st.logs); k > 0 {
+		if _, seen := st.logs[k-1][n]; !seen {
+			st.logs[k-1][n] = st.entry(n)
+		}
+	}
+}
+
+// StartLog starts noting what each name written from here on was before, declarations included, until EndLog.
+func (st *SymbolTable) StartLog() { st.logs = append(st.logs, map[scopedName]entry{}) }
+
+// EndLog closes the innermost log and returns it. What it notes the log around it notes too.
+func (st *SymbolTable) EndLog() map[scopedName]entry {
+	k := len(st.logs) - 1
+	l := st.logs[k]
+	st.logs = st.logs[:k]
+	if k > 0 {
+		for n, was := range l {
+			if _, seen := st.logs[k-1][n]; !seen {
+				st.logs[k-1][n] = was
+			}
+		}
+	}
+	return l
+}
+
+// PutBack makes each name of log in an open scope what it was before, as if nothing had written it.
+func (st *SymbolTable) PutBack(log map[scopedName]entry) {
+	for n, was := range log {
+		if !n.scope.open {
+			continue
+		}
+		if was.held {
+			st.put(n, was.Symbol)
+		} else if _, held := n.scope.symbols[n.name]; held {
+			st.drop(n)
+		}
+	}
 }
 
 // put writes sym as n's value in the scope n names, adding the scope to
@@ -128,6 +186,7 @@ type SymbolTable struct {
 // flow.go) fully reverts a touch rather than joining the old and new
 // values the way walkJoined and loop (flow.go) do.
 func (st *SymbolTable) put(n scopedName, sym Symbol) {
+	st.log(n)
 	if _, held := n.scope.symbols[n.name]; !held && n.scope.open {
 		h := st.holders[n.name]
 		i := len(h)
@@ -142,6 +201,7 @@ func (st *SymbolTable) put(n scopedName, sym Symbol) {
 // drop deletes n from the scope n names, and the scope from the name's
 // holders.
 func (st *SymbolTable) drop(n scopedName) {
+	st.log(n)
 	delete(n.scope.symbols, n.name)
 	h := st.holders[n.name]
 	for i := len(h) - 1; i >= 0; i-- {
@@ -227,6 +287,20 @@ func (st *SymbolTable) UndoFrame() {
 		for n, before := range touched {
 			st.put(n, before)
 		}
+	}
+}
+
+// UndoFrameButSubs is UndoFrame, but for the subs the span declared, which it keeps and tells the span around it of.
+func (st *SymbolTable) UndoFrameButSubs() {
+	subs := map[scopedName]Symbol{}
+	for n := range st.Touched() {
+		if sym := n.scope.symbols[n.name]; sym.Kind == SymSubroutine {
+			subs[n] = sym
+		}
+	}
+	st.UndoFrame()
+	for n, sym := range subs {
+		st.set(n, sym)
 	}
 }
 

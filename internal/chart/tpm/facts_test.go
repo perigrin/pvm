@@ -907,3 +907,21 @@ func TestCOREUncounted(t *testing.T) {
 		}
 	}
 }
+
+// TestCOREExtraArgs: CORE.tpm marks `:extra_args` the builtins perl 5.42.0 compiles with more arguments than their
+// signature takes, which nothing else in their declaration says; internal/infer's TestBuiltinArityIsPerls holds the
+// marks to perl. The mark changes nothing else: RD reads the same signature with it as without.
+func TestCOREExtraArgs(t *testing.T) {
+	core, err := CORE()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]bool{"eval": true, "evalbytes": true, "goto": true, "not": true, "prototype": true, "scalar": true}; !maps.Equal(core.ExtraArgs, want) {
+		t.Errorf("ExtraArgs %v, want %v", core.ExtraArgs, want)
+	}
+	marked, errs := parse.DeclaredSignatures([]byte("package P;\nsub f :extra_args (Int $x) Int;\n"))
+	plain, plainErrs := parse.DeclaredSignatures([]byte("package P;\nsub f (Int $x) Int;\n"))
+	if len(errs)+len(plainErrs) > 0 || len(plain) == 0 || !reflect.DeepEqual(marked, plain) {
+		t.Errorf("RD reads %v %v with the mark and %v %v without", marked, errs, plain, plainErrs)
+	}
+}

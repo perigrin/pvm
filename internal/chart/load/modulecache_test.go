@@ -24,13 +24,13 @@ import (
 // sameResult reports the first field of got, a cached load's, that is not want's, an uncached one's.
 func sameResult(t *testing.T, what string, got, want *Result) {
 	t.Helper()
+	if !reflect.DeepEqual(got.decisions, want.decisions) || !reflect.DeepEqual(got.words, want.words) {
+		t.Errorf("%s: the decisions or the words differ", what)
+	}
 	g, w := reflect.ValueOf(*got), reflect.ValueOf(*want)
 	for i := range g.NumField() {
 		name := g.Type().Field(i).Name
-		if name == "decisions" {
-			if !reflect.DeepEqual(got.decisions, want.decisions) {
-				t.Errorf("%s: the decisions differ", what)
-			}
+		if !g.Type().Field(i).IsExported() {
 			continue
 		}
 		a, b := g.Field(i).Interface(), w.Field(i).Interface()
@@ -51,13 +51,13 @@ func exports(name, sub, proto string) string {
 }
 
 // cacheCase is a file loaded over and over, before each load of which the files of a step are written, "-" removing
-// one, and version, where set, made the perl's.
+// one, and "version" and "-I" set the perl's and whether the directory is -I's rather than perl's default.
 type cacheCase struct {
 	name, src string
 	steps     []map[string]string
 }
 
-// cacheCases are named for what a reading has to be compared by. "version" among a step's files is the perl's.
+// cacheCases are named for what a reading has to be compared by.
 var cacheCases = []cacheCase{
 	{"an import's prototype decides the path", "use Tw;\ninner 1;\n", []map[string]string{
 		{"Tw.pm": "package Tw;\nuse Exporter 'import';\nour @EXPORT = qw(inner);\nuse Pa;\nmy $x = p / 2; sub inner ($) { 1 } # / ;\nuse Pb;\n1;\n",
@@ -111,6 +111,10 @@ var cacheCases = []cacheCase{
 		{"version": "5.042000", "V.pm": "package V;\nsub import { feature->import('say') if $] >= 5.036 }\n1;\n"},
 		{"version": "5.010000"},
 		{"version": "5.042000"}}},
+	{"whether Exporter is perl's own", "use M;\nm 1;\n", []map[string]string{
+		{"Exporter.pm": "package Exporter;\nsub import { my $f = shift; feature->import($f) }\n1;\n", "M.pm": exports("M", "m", "($)")},
+		{"-I": "1"},
+		{"-I": ""}}},
 	{"the module's name", "use SA;\nsay 1;\nuse SB;\nsay 2;\n", []map[string]string{
 		{"SA.pm": "package SA;\nsub import { feature->import('say') }\npackage SB;\nsub import { feature->unimport('say') }\n1;\n",
 			"SB.pm": "package SA;\nsub import { feature->import('say') }\npackage SB;\nsub import { feature->unimport('say') }\n1;\n"},
@@ -126,6 +130,10 @@ var cacheCases = []cacheCase{
 		{"M.pm": "package M;\nuse Exporter 'import';\nour @EXPORT = qw(m n);\nrequire './h.pl';\nsub m { 1 }\n1;\n", "h.pl": "sub n ($) { 1 }\n1;\n"},
 		{"h.pl": "sub o ($$) { 1 }\n1;\n"},
 		{"h.pl": "-"}}},
+	{"what a module's top level requires into its own package", "use M;\nn 1;\n", []map[string]string{
+		{"M.pm": "package M;\nuse Exporter 'import';\nour @EXPORT = qw(n);\nrequire './h.pl';\n1;\n", "h.pl": "package M;\nsub n ($) { 1 }\n1;\n"},
+		{"h.pl": "package M;\nsub o ($$) { 1 }\n1;\n"},
+		{"h.pl": "package M;\nsub n ($) { 1 }\n1;\n"}}},
 	{"the module's source", "use M;\nm 1;\n", []map[string]string{
 		{"M.pm": exports("M", "m", "($)")}, {"M.pm": exports("M", "m", "()")}, {"M.pm": "package M;\nsub {;\n"}, {"M.pm": exports("M", "m", "($)")}}},
 	{"the packages a typed my may name", "use M;\nmy Extra $x;\nM::m 1;\n", []map[string]string{
@@ -137,6 +145,10 @@ var cacheCases = []cacheCase{
 		{"M.pm": "package M;\nuse P @l;\nmy Any $x;\nsub m ($) { 1 }\n1;\n", "P.pm": exports("P", "p", "($)"),
 			"N.pm": "package N;\nBEGIN { chk() }\nmy Any $x;\nsub n ($) { 1 }\n1;\n"},
 		{}}},
+	{"a BEGIN block's alias of a sub whose prototype may be a signature", "use M;\nt 1;\n", []map[string]string{
+		{"M.pm": "package M;\nuse P @l;\nuse Exporter 'import';\nour @EXPORT = qw(t);\nsub m ($) { 1 }\nBEGIN { *t = \\&m }\n1;\n", "P.pm": exports("P", "p", "()")},
+		{},
+		{"P.pm": exports("P", "p", "($)")}}},
 	{"a use perl dies at", "use M;\nuse N;\n", []map[string]string{
 		{"M.pm": "package M;\nuse P;\n1;\n", "P.pm": exports("P", "p", "()")},
 		{"N.pm": exports("N", "n", "()")},
@@ -157,6 +169,11 @@ func TestModuleCacheMatchesUncached(t *testing.T) {
 					switch {
 					case name == "version":
 						inc.Version = src
+					case name == "-I":
+						inc.Include, inc.Default = nil, []string{dir, perlLib}
+						if src != "" {
+							inc.Include, inc.Default = []string{dir}, []string{perlLib}
+						}
 					case src == "-":
 						err = os.Remove(filepath.Join(dir, name))
 					default:
@@ -167,6 +184,14 @@ func TestModuleCacheMatchesUncached(t *testing.T) {
 					}
 				}
 				sameResult(t, fmt.Sprintf("load %d", i+1), cache.LoadINC([]byte(c.src), inc), LoadINC([]byte(c.src), inc))
+				for module := range files {
+					module = strings.TrimSuffix(module, ".pm")
+					got, reason, ok := cache.ModuleFacts(module, inc)
+					want, wantReason, wantOK := ModuleFacts(module, inc)
+					if !reflect.DeepEqual(got, want) || reason != wantReason || ok != wantOK {
+						t.Errorf("load %d: the facts of %s are\n%+v %q %v\nand uncached\n%+v %q %v", i+1, module, got, reason, ok, want, wantReason, wantOK)
+					}
+				}
 			}
 		})
 	}
@@ -323,6 +348,29 @@ func TestModuleCacheTagsACopy(t *testing.T) {
 	}
 	if now := cache.readings[readingKey{src: src}].reading; now.settled.tag.version != "5.010000" {
 		t.Errorf("the reading held is of perl %s, want the last load's", now.settled.tag.version)
+	}
+}
+
+// TestModuleCacheHeldFactsStay: a load adds to its own copy of a module's facts, not to the ones held.
+func TestModuleCacheHeldFactsStay(t *testing.T) {
+	src := "package M;\nuse Exporter 'import';\nour @EXPORT = qw(m);\nsub m ($) { 1 }\nuse P;\n1;\n"
+	dir, cache := modules(t, map[string]string{"M.pm": src, "P.pm": "package P;\n*M::q = sub ($$) { 1 };\npackage P::In;\nsub i { 1 }\n1;\n"}), NewModuleCache()
+	load := func() { cache.LoadINC([]byte("use M;\nm 1;\n"), known(dir, perlLib)) }
+	load()
+	held := map[readingKey]Facts{}
+	for key, e := range cache.readings {
+		if e.reading != nil && e.reading.settled != nil && e.reading.settled.facts != nil {
+			held[key] = *e.reading.settled.facts.copied()
+		}
+	}
+	if _, ok := held[readingKey{src: src}]; !ok {
+		t.Fatal("M's facts are not held")
+	}
+	load()
+	for key, was := range held {
+		if now := *cache.readings[key].reading.settled.facts; !reflect.DeepEqual(now, was) {
+			t.Errorf("the facts held of %.12q are\n%+v\nafter a load, and before it\n%+v", key.src, now, was)
+		}
 	}
 }
 

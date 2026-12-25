@@ -116,7 +116,9 @@ The chart's grammar and its LR(0) tables.
 
 The generator's entry point, run by `make chart-tables` from the repository
 root. It reads `CORE.tpm` with the committed derivation and writes the tables,
-the derivation and their embedded form into `grammar/testdata/tables/`. A
+the derivation and their embedded form into `grammar/testdata/tables/`, and
+the operators `CORE.tpm` spells as words into `internal/lexer/coreops.go`:
+the lexer cannot read `CORE.tpm` itself, since it is what `tpm` reads it with. A
 `CORE.tpm` it cannot read, or one whose derivation has not reached a fixed
 point, writes nothing and exits 1.
 
@@ -244,8 +246,8 @@ turn, those of the structs it holds included, and fails where the comparison
 does not see the change, unless the field is listed there as left out with
 the reason.
 
-- `hook.go`: what the chart tells `internal/lexer` of signatures and class, the
-  two features it reads by: whether `sub f (...)` holds a signature or a
+- `hook.go`: what the chart tells `internal/lexer` of signatures, class and state, the
+  features it reads by: whether `sub f (...)` holds a signature or a
   prototype, and whether `class NAME` opens a package. The lexer asks at the
   end of each `use` or `no` statement (the `;` of the bracket depth it began
   at, whatever its arguments hold) and at each `}`
@@ -498,7 +500,11 @@ The shared packed forest and everything after recognition.
   admits a call reading is scope's: resolve keeps the readings toke.c's
   `yyl_just_a_word` and `intuit_method` give it under the declarations in
   scope at its byte, then drops from the next token the readings toke.c's
-  expectation there rules out. Declared subs, packages, classes and features
+  expectation there rules out. In a `use` or `no` statement with two readings,
+  what stands after the module is its version or opens its import list; resolve
+  keeps the one toke.c's `S_force_version` has, a version where the bytes are
+  digits, `_` and `.`, after a `v` or not, up to a space, `;`, `{`, `}` or the
+  end of the file (`TestResolveUseVersion`). Declared subs, packages, classes and features
   come from the file's own forest; imports and library operators from the
   caller's `Scope`, each from its position. A hint (`$^H`, `%^H`: features,
   `strict`, `warnings`), a lexical export (`use builtin`, the builtin bundle
@@ -554,7 +560,7 @@ The shared packed forest and everything after recognition.
   the new path, nested ones inside the kept reading included, are taken on
   from there: perl 5.42.0 reads `foo / bar / 2; #/` as `('foo' / 'bar') / 2`,
   `bar` decided inside `foo`'s operator reading. Where the caller's answer
-  brings a hint that turns signatures or class on or off on the path, the file
+  brings a hint that turns signatures, class or state on or off on the path, the file
   is lexed again with it: the decisions before the hint's byte are kept, by
   their word's byte, those after it are dropped, and the caller is asked again
   (`TestLexedAgainWhereAModuleSpeaks` in `load/` counts the lexes). Each decision that changes
@@ -695,6 +701,8 @@ force there.
 - `modulecache.go`: `ModuleCache`, which keeps what loads read of modules for
   the loads after them. `ModuleCache.LoadINC` gives what `LoadINC` gives
   (`TestModuleCacheMatchesUncached`), and is safe for loads at the same time.
+  `ModuleCache.ModuleFacts` does the same for `ModuleFacts`; its facts share
+  what the cache holds, so a caller only reads them.
   What a module's source means depends on the `@INC`, the perl version and
   every module it loads, so a source that has not changed is not enough to
   take its reading from the cache. The key is the source (decoded, with
@@ -881,7 +889,10 @@ its own source, where it is installed (perigrin, 2026-12-23: "Read the source
 top level where it is first loaded, each with its gaps. The `.tpm` still says what else the module exports and
 defines, and what the source shows of that is not reported. A module not on
 `@INC`, one the chart refuses, or one whose source shows no `import` of its own
-is a gap at the `use`, as it was.
+is a gap at the `use`, as it was. perl's own `Exporter` sets none and is not
+read: on 5.42.0 neither `Exporter.pm` nor `Exporter/Heavy.pm` touches `$^H` or
+`%^H`. A file of that name in a directory perl searches before its default ones
+is read as any module's.
 
 Of two `sub import`s in a file the last is read, as perl keeps it. An `import`
 that a literal glob assignment in the file may replace is a gap.
@@ -1008,6 +1019,18 @@ gives none (on 5.42.0, an imported `frob` with no prototype makes `frob
 `FOO + 1` read as `FOO() + 1`). A prototype the loader cannot read leaves the
 export unread.
 
+What a sub writes in parentheses after its name is read as a prototype, though
+it may be a signature where something before it, not read, may have turned
+signatures on. The declaration then carries `Decl.MaybeSignature`
+(`MayBeSignature`), through an export, `builtin::export_lexically` and
+`*g = \&f` too, and `internal/infer` reports no `call_arity` from it.
+
+**Known gap.** The parse does not ask for that mark, so it can refuse a file
+perl compiles. With `D.pm` holding `BEGIN { my $f = "signatures"; require
+feature; feature->import($f) }` and then an exported `sub none () {0}`, perl
+5.42.0 compiles `use D; my $x = none 1;` as `none(1)`, and dies of one argument
+too many only where the call runs; the chart refuses the file at `1`.
+
 `use subs LIST` is read natively, with no `subs.pm` found and no perl
 resolved, as perl 5.42.0's `subs.pm` 1.04 does it: each name is assigned
 `*{"${callpack}::$sym"} = \&{"${callpack}::$sym"}`, so it is an imported sub
@@ -1107,6 +1130,30 @@ not have changed `@INC`. A module that a loaded module cannot locate is a gap at
 the `use` that loads it, not an error. The ratchet counts a file with an error
 as it did when loading stopped there: its verdict is the parse under an empty
 scope (`loadCounted`).
+
+A file the chart refuses after an import that is not read is parsed again, with
+what that import may have brought (`supply` in `load/supply.go`, called by
+`Result.Parse`; perigrin, 2026-12-24: "accepted with a note unless we know
+exactly why perl would reject something"). `resolve` names the words whose
+dropped readings leave a part of the file no derivation (`Refusal.Wants`). Each
+that no feature gates is read as a sub of unknown prototype, from the last
+import before it that may bring it. A feature is turned on only when no such
+word is left, because a `try` or a `say` may be refused for a word inside or
+beside it. It comes from the last such import whose block is still open at the
+word, as a hint ends with its block; a sub stays after it. Where the grammar
+refuses the file before `resolve` can name a word, the word there (`$x isa
+Foo`), or else a `class` statement before it, wants its feature, at every place
+it is written so. A refused parse gives all the words it is refused for: 200
+undeclared words in statements of their own take one more parse, not 200. A word
+that is refused only once another is known (`foo bar 'x'`) takes a further one.
+A file gets ten more at most (`maxParses`), after which the first refusal
+stands. Signatures are never turned on: without them a sub's parentheses read as
+a prototype. If the file is then accepted, each is a gap at the word, naming the
+import; no sub is declared (`Result.Decls`). If not, the first refusal stands
+and nothing is recorded. A file the chart accepts is never parsed again, so its
+reading does not change. A word whose lexing led to the refusal before `resolve`
+(`foo /a b/;`) is not helped, nor is one that needs its prototype known (`array
+{ ... }`), nor a sub named as a feature's keyword (Spiffy's `field`).
 
 **Compile-time code.** perl runs code while it compiles a file, and parses the
 rest of the file against the state that code leaves: stashes, `%INC`, `@INC`,
@@ -1280,6 +1327,14 @@ each statement is one of three things.
   `use`, the rest of the file read as written. Any other unknown write is
   unbounded.
 
+**The kind of gap.** `Unread.Hints` says that only the hints an import sets are
+not read: a `.tpm` declares the module's names, so none is hidden, `use
+Test::More`. A consumer that asks only whether a name may have been brought in
+reads past it. A gap in a module read from its source is never one, even where a
+hint call is what is not read (`TestUnreadHintsHideNoName`). `Unread.Conditional` says that perl
+may not run the import at all, a `use if` whose condition is not known true
+(`TestUnreadConditional`).
+
 **The loader gap.** What the loader fails to detect that perl would is taken
 as absent (perigrin: "Build it as if Unread brings nothing"): names already
 recorded keep their facts, the hints in force stay, `@INC` and `%INC` keep
@@ -1373,6 +1428,12 @@ words).
     `Uncounted`. CORE.tpm writes `Maybe[Scalar]`, which is `Scalar`, for the
     slot of `defined`, `exists` and `delete`, the builtins perl 5.42.0 -c
     refuses an aggregate in.
+
+  `:extra_args` marks a sub that perl compiles a call of with more arguments
+  than its signature takes. The package lists it in `ExtraArgs`, and its
+  signature and prototype are unchanged. CORE.tpm writes it on `eval`,
+  `evalbytes`, `goto`, `not`, `prototype` and `scalar`. RD accepts the word
+  and does nothing with it.
 
   `:strong` marks a builtin that parses as itself whatever sub of its name
   there is, the ones `regen/keywords.pl` writes with a `+`. The package lists
@@ -1527,9 +1588,25 @@ file's own sub once it is imported (`use subs 'hex'; sub hex ()
   adds.
 - The table has no reading for a term perl takes in `fc *{$y}` under its
   feature, so it is refused; it was read as a product.
-- `x` before a variable is a method's name, `$y->x`, only where a statement
-  starts (`addStatementX`), so `$z = x $y` is refused. So is `foo(abs x $y)`,
-  after any unary operator; it was read as a repetition.
+- `x` is a word wherever perl expects a term (`addWordX`), so `$z = x $y` is
+  `$y->x`. After a word scope cannot decide it keeps both readings, and after
+  a block's `}` `internal/lexer` cannot tell whether a statement ended: it
+  opens a pattern at the `/` of `x / 2`, which is refused, and reads the `&` of
+  `sub x () {7} x x & 3` as a sub's sigil, as perl does, but in
+  `do {1} x x & 3` too, where perl reads an operator.
+  Two forms are refused where `x` is a constant: after a handle that has the
+  name of another package's constant, or of a lexical one out of scope
+  (`print OUT x & 3`), which the lexer takes for that constant, and after a
+  feature keyword as a handle, its feature off (`print method x %h`), where
+  the table gives `x` no call.
+- An undeclared word before a scalar in a filehandle's slot is the handle, so
+  `binmode x $y` is not perl's `binmode($y->x)`. toke.c's `intuit_method`
+  takes a name that starts with no capital for a method there, after any such
+  operator but `print` and `say`, unless a handle of that name exists
+  (`open(fh, "<x"); printf fh $y{a}, 1;`, and `stderr` always) or the
+  `indirect` feature is off (`use v5.36; my %y; printf out $y{a}, 1;`).
+  Resolve reads neither, and all of these stay accepted
+  (`forest/testdata/wordx.txt`).
 
 ### Families
 
@@ -1539,11 +1616,29 @@ Each family has a `port_*_test.go` and a pair of snippet directories under
 refused, `<snippet> <table|grammar> <byte>`.
 
 - **Attribute lists.** `internal/lexer` emits an attribute's name and its
-  parenthesised argument as tokens where toke.c emits one `ATTRLIST`, so the
-  attribute rules are fitted to the lexer's tokens.
+  argument as tokens where toke.c emits one `ATTRLIST`, so the attribute rules
+  are fitted to the lexer's tokens. For the chart the argument is one
+  `Prototype` token, text to its closing bracket as toke.c's `scan_str` reads
+  it, so `:Foo(1,2)` and `:Regex(^foo$)` need be no Perl. Only a class's
+  `:isa(Base 1.2)` keeps its tokens, since it loads `Base`. The lexer tells the
+  colon of `my $x :Foo(...)`, `our`, `state` and `field` from a ternary's as
+  `PL_in_my` does. The names are not checked: whether a package takes an
+  attribute is its `MODIFY_*_ATTRIBUTES` handler's to say.
+  **Known limit.** Pod between the colon and the name is skipped, as
+  `internal/lexer` skips it anywhere, where perl refuses the file.
 - **Version tokens after `package`, `use` and `no`.** `grammar/versions.go`
   gives pvm's number or v-string the class toke.c forces it into, by its
-  shape, strict or lax.
+  shape, strict or lax. It is the same `BAREWORD` a term can be, so a statement
+  can be left with both readings, and resolve keeps one. After
+  `1` or `v1.2`, `%a`, `&a` and `<<A` are read as an operator and its operand
+  only, where perl has the version and then a term; `<a>`, `/2/`
+  and `.5` there are refused, and perl takes them. After the
+  one-part `v1` the lexer expects a term, so all six read as perl has them.
+  A list that opens with
+  a v-string, `use Foo 1.2.3, 2;` or `use Foo 1.2.3."a";`, is
+  refused too. The lexer makes a
+  v-string after a package or class name only of a strict one, as
+  `force_strict_version` does.
 - **The repetition operator `x`.** `x` is the operator exactly where a token
   that completes a term precedes it (a class marked `Completes`), and a word
   elsewhere; after a statement-start token it takes every reading a plain
@@ -1555,7 +1650,8 @@ refused, `<snippet> <table|grammar> <byte>`.
 - **Formats.** A format's body is one `FormatBody` token, which the fitted
   rule takes as a whole. A statement starts after it, so a `BEGIN` there is
   the phaser alone (`stateStarts`).
-- **Quote-likes and heredocs.** A quote-like and its interior are one token
+- **Quote-likes and heredocs.** The lexer reads the code of an `s///e` for the
+  heredocs it opens, and no further: the code is not parsed. A quote-like and its interior are one token
   where toke.c sublexes it, so the fitted rules take it as `THING`, `FUNC`,
   `PMFUNC` or `QWLIST`, as toke.c's `S_sublex_start` gives it. A constant
   `"…"`, heredoc or readline admits `THING` only. Heredoc bodies are trivia

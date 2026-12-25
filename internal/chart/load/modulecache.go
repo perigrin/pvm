@@ -60,6 +60,14 @@ func (c *ModuleCache) LoadINC(src []byte, inc INC) *Result {
 	return s.loadFile(Build(src))
 }
 
+// ModuleFacts is the package's ModuleFacts with the modules' readings taken from c and kept in it; a nil c holds none.
+func (c *ModuleCache) ModuleFacts(module string, inc INC) (f *Facts, reason string, ok bool) {
+	s := newSession(inc, parse.DeclarationFile)
+	s.cache = c
+	e := s.module(module)
+	return e.facts, e.reason, e.facts != nil
+}
+
 func (c *ModuleCache) get(key readingKey) *cached {
 	c.mu.Lock()
 	defer c.mu.Unlock()

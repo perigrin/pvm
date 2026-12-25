@@ -4,6 +4,8 @@
 package infer
 
 import (
+	"maps"
+	"math"
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/cst"
@@ -22,6 +24,10 @@ type NodeAnalysis struct {
 	// of a node the walk weighs none of: a name it only reads, as `my sub f`'s, or one only a ruled-out reading holds.
 	// Where two readings kept around a node leave it differently, it is what either keeps.
 	Kept map[cst.ID][]int
+	// Settled is the reading, by index, each node with several readings is settled on: the one left, or one of those left
+	// where they agree. A node with no entry is unsettled: they disagree, or nothing known tells whether they do. It is
+	// the first of a node the walk weighs none of.
+	Settled map[cst.ID]int
 	// Strict is the errors perl's strict pragma makes, in order: a bare word, an undeclared variable. They are not in
 	// Diagnostics: an export the loader misses makes a false one, so they are held until the core modules have .tpm
 	// libraries (issue 01a29c69-c17a).
@@ -53,24 +59,29 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 		core:      core,
 		st:        NewSymbolTable(),
 		nodeFacts: newNodeFacts(),
-		subs:      map[string][]declared{},
-		useVars:   map[string]bool{},
+		walkState: walkState{pkg: "main", subs: map[string][]declared{}, useVars: map[string]bool{}},
+		blocks:    map[int]int{},
 		said:      map[Diagnostic]bool{},
-		pkg:       "main",
+		product:   1,
 		res: &NodeAnalysis{
 			Diagnostics: []Diagnostic{},
 		},
 	}
 	w.assigned = w.assignedNames(root)
 	w.several = map[cst.ID]int{}
+	w.named, w.uses = map[cst.ID]bool{}, map[int]string{}
+	w.brings, w.packages = map[int][]string{}, map[string]int{}
+	w.firstLoad = math.MaxInt
 	w.quoted, w.aggregate = w.wordPlaces(root)
 	w.walk(root)
 	w.res.Types, w.res.Readings, w.res.Kept, w.res.Parens = w.types, w.readingTypes, w.kept, w.parens
 	for id, k := range w.several {
 		if _, ok := w.kept[id]; !ok {
-			w.kept[id] = allReadings(k)
+			w.kept[id], w.settled[id] = allReadings(k), 0
 		}
 	}
+	maps.DeleteFunc(w.settled, func(_ cst.ID, r int) bool { return r == unsettled })
+	w.res.Settled = w.settled
 	w.res.Symbols = w.st
 	return w.res, nil
 }
@@ -84,27 +95,33 @@ type nodeWalk[N cst.Node[N]] struct {
 	res  *NodeAnalysis
 	// nodeFacts is what the walk has found of each node.
 	nodeFacts
+	walkState
 	// said is every diagnostic reported, so one a second reading reaches again is not reported twice.
 	said map[Diagnostic]bool
 	// weighing is, innermost last, the readings being walked at the nodes of several readings around the walk, each
 	// holding what its reading reports until the readings are weighed.
 	weighing []*readingFrame
-	// strict is the strict pragma in force where the walk is.
-	strict strictness
+	// product is how many combinations of readings the nodes of several around the walk have, maxCombinations at most.
+	product int
 	// quoted marks a bare word in a place perl reads one without strict subs objecting, as wordPlaces finds them.
 	quoted map[cst.ID]bool
+	// named marks the word alone in the braces of `*{X}` or `&{X}`: a name there, though a sub X is declared.
+	named map[cst.ID]bool
+	// uses is the module of each `use` whose list is literal, by where the statement ends.
+	uses map[int]string
+	// brings is the words the literal lists of a `use`, or of the imports in a BEGIN block, name, by where it ends.
+	brings map[int][]string
+	// packages is where the file first names each package, by which perl has it.
+	packages map[string]int
+	// firstLoad is where the first statement that may load a module as perl compiles ends, one of a pragma aside.
+	firstLoad int
 	// several is every node with several readings, and how many it has.
 	several map[cst.ID]int
 	// aggregate is the sigil of the aggregate a variable node names where an element or slice is taken of it: the
 	// `$a` of `$a[0]` names @a.
 	aggregate map[cst.ID]string
-	// subs is each declaration of a package sub this file makes, with a body or without, by its qualified name.
-	subs map[string][]declared
-	// useVars is the variables `use vars` declares, `$main::x`. Only checkGlobal reads them: they are no lexicals, so
-	// the symbol table does not hold them.
-	useVars map[string]bool
-	// pkg is the package in force where the walk is.
-	pkg string
+	// blocks is where each block walked so far ends, by where it starts.
+	blocks map[int]int
 	// returns is what the returns of the sub being walked give; nil outside a sub.
 	returns *subReturns
 	// assigned is every variable an assignment anywhere in the file writes, by name, as assignedNames says.
@@ -123,6 +140,7 @@ func (w *nodeWalk[N]) walk(n N) types.Type {
 	case 0:
 		return types.Unknown
 	case 1:
+		w.checkSlot(n, 0)
 		t = w.reading(n, 0)
 	default:
 		t = w.readings(n, k)
@@ -141,62 +159,110 @@ func (w *nodeWalk[N]) alternatives(k int, exhaustive bool, arm func(int) bool) {
 	w.arms(k, exhaustive, arm, nil)
 }
 
-// arms is alternatives, joining only the arms keep names once every arm has run; a nil keep keeps them all.
-func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func() []int) {
-	before := map[scopedName]Symbol{}
-	all := make([]map[scopedName]Symbol, k)
+// armEnds is what each arm left each name an arm wrote, by arm; nil for one that exits.
+type armEnds []map[scopedName]entry
+
+// arms is alternatives, joining only the arms keep names once every arm has run, given what each left; a nil keep
+// keeps them all. With a keep the arms are readings, of which perl has one: what one declares is put back before the
+// next too, and is there after them only where a kept one leaves it.
+func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func(armEnds) []int) {
+	before := map[scopedName]entry{}
+	updated := map[scopedName]Symbol{} // what the span around the arms is told of: each name an arm updates, before it does
+	all := make(armEnds, k)
 	for i := range k {
 		w.st.PushFrame()
-		exits := arm(i)
-		end := map[scopedName]Symbol{}
-		for v, was := range w.st.Touched() {
-			if _, seen := before[v]; !seen {
-				before[v] = was
-			}
-			end[v] = v.scope.symbols[v.name]
+		if keep != nil {
+			w.st.StartLog()
 		}
+		exits := arm(i)
+		wrote := map[scopedName]entry{}
+		for v, was := range w.st.Touched() {
+			wrote[v], updated[v] = entry{was, true}, was
+		}
+		if keep != nil {
+			log := w.st.EndLog()
+			maps.Copy(wrote, log)
+			all[i] = w.leaves(before, wrote)
+			w.st.UndoFrame()
+			w.st.PutBack(log)
+			continue
+		}
+		end := w.leaves(before, wrote)
 		w.st.UndoFrame()
 		if !exits {
 			all[i] = end
 		}
 	}
-	kept := make([]int, 0, k)
-	if keep == nil {
-		for i := range k {
-			kept = append(kept, i)
-		}
-	} else {
-		kept = keep()
-	}
-	var ends []map[scopedName]Symbol
-	for _, i := range kept {
-		if all[i] != nil {
-			ends = append(ends, all[i])
-		}
-	}
 	for v, was := range before {
-		if !v.scope.open {
-			continue
-		}
-		var vals []Symbol
-		for _, end := range ends {
-			if s, ok := end[v]; ok {
-				vals = append(vals, s)
-			} else {
-				vals = append(vals, was)
+		for _, end := range all {
+			if _, wrote := end[v]; end != nil && !wrote {
+				end[v] = was
 			}
 		}
-		if !exhaustive || len(vals) == 0 {
-			vals = append(vals, was)
+	}
+	var kept []int
+	if keep == nil {
+		kept = allReadings(k)
+	} else {
+		kept = keep(all)
+	}
+	for v, was := range before {
+		var vals []Symbol
+		reached, missing := false, false
+		for _, i := range kept {
+			if all[i] == nil {
+				continue
+			}
+			reached = true
+			if end := all[i][v]; end.held {
+				vals = append(vals, end.Symbol)
+			} else {
+				missing = true
+			}
+		}
+		if was.held && (!exhaustive || !reached) {
+			vals = append(vals, was.Symbol)
+		}
+		if len(vals) == 0 {
+			continue // no kept reading declares it
 		}
 		sym := vals[0]
 		for _, s := range vals[1:] {
+			if keep != nil {
+				sym = joinRest(sym, s)
+			}
 			sym.Type = types.Join(sym.Type, s.Type)
 			sym.ElemType = types.Join(sym.ElemType, s.ElemType)
 			sym.PossibleUndef = sym.PossibleUndef || s.PossibleUndef
 		}
-		w.st.set(v, sym)
+		if missing { // perl may not have it, or has another of its name
+			sym = joinRest(sym, Symbol{})
+			if t, ok := sigilTypes[v.name[:1]]; ok {
+				sym.Type, sym.ElemType = t, types.Unknown
+			}
+		}
+		if first, ok := updated[v]; ok {
+			w.st.put(v, first)
+			w.st.set(v, sym)
+		} else {
+			w.st.put(v, sym)
+		}
 	}
+}
+
+// leaves is what each name of wrote in a scope still open holds now, whose value before the arm it adds to before.
+func (w *nodeWalk[N]) leaves(before, wrote map[scopedName]entry) map[scopedName]entry {
+	end := map[scopedName]entry{}
+	for v, was := range wrote {
+		if !v.scope.open {
+			continue
+		}
+		if _, seen := before[v]; !seen {
+			before[v] = was
+		}
+		end[v] = w.st.entry(v)
+	}
+	return end
 }
 
 // reading types reading r of n by its rule's kind.
@@ -207,7 +273,6 @@ func (w *nodeWalk[N]) reading(n N, r int) types.Type {
 		// nodeUnported; a rule in neither is walked as an unported one is.
 		kind = rUnported
 	}
-	w.checkSlot(n, r)
 	return w.rule(kind, n, r)
 }
 
@@ -260,6 +325,9 @@ func (w *nodeWalk[N]) valueOf(n N) types.Type {
 func (w *nodeWalk[N]) report(d Diagnostic) {
 	if k := len(w.weighing); k > 0 {
 		w.weighing[k-1].hold(d)
+		return
+	}
+	if d.Code == CodeAmbiguous && w.ambiguousAt(d) {
 		return
 	}
 	if w.said[d] {

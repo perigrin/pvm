@@ -219,7 +219,8 @@ func (r *forestReader) sub(n int32) {
 		if body[int(nd.Sym)] {
 			return
 		}
-		if int(nd.Sym) == protoSym && int(nd.From) > last {
+		if j := int(nd.From); int(nd.Sym) == protoSym && j > last &&
+			(!r.tok(j-1).AttrName || r.text(j-1) == "prototype") { // no other attribute's argument
 			last = int(nd.From)
 		}
 		for x := nd.Alt; x != 0; x = r.f.Alts[x].Next {

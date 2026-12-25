@@ -107,7 +107,7 @@ func TestImportedConstantsStayLinear(t *testing.T) {
 		{name: "nested constant", unit: "foo { use constant N => PI / 2; ", close: " };", nodes: 6, toks: 74},
 		{name: "nested package", unit: "foo { package P::N; bar / 2; ", close: " };", nodes: 5, toks: 66},
 		{name: "nested /", unit: "foo / { ", nodes: 2, toks: 18},
-		{name: "heredocs", unit: "foo <<A, ", post: "\nx\nA", nodes: 4, toks: 36},
+		{name: "heredocs", unit: "foo <<A, ", post: "\nx\nA", nodes: 7, toks: 42},
 	} {
 		lexesInProportion(t, s)
 	}

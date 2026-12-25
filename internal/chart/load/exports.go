@@ -68,10 +68,30 @@ type Facts struct {
 // Foo::nopkgx. No package can be named so.
 const requirer = "\x00"
 
-// subDef is a sub a module defines: its prototype in parentheses ("" for none), where known.
+// subDef is a sub a module defines: its prototype in parentheses ("" for none), where known, and Decl's MaybeSignature.
 type subDef struct {
-	proto string
-	known bool
+	proto          string
+	known          bool
+	maybeSignature bool
+}
+
+// def is d's prototype as subDef has it.
+func (d Decl) def() subDef { return subDef{d.Prototype, d.PrototypeKnown, d.MaybeSignature} }
+
+// and is the sub d and e both are, with the prototype they share, unknown where it differs: the mark is no difference, and
+// one that either has.
+func (d subDef) and(e subDef) subDef {
+	if d.proto != e.proto || d.known != e.known {
+		return subDef{}
+	}
+	d.maybeSignature = d.maybeSignature || e.maybeSignature
+	return d
+}
+
+// with is d with the prototype of def.
+func (d Decl) with(def subDef) Decl {
+	d.Prototype, d.PrototypeKnown, d.MaybeSignature = def.proto, def.known, def.maybeSignature
+	return d
 }
 
 // qualified is name in package pkg as perl's gv_fetchpvn reads a sub's name: as written where qualified, `::x` and
@@ -109,7 +129,7 @@ func declarationFacts(f *tpm.Facts) *Facts {
 			out.Subs[qualified(name, sub)] = subDef{known: true}
 		}
 		for sub, proto := range p.Protos {
-			out.Subs[qualified(name, sub)] = subDef{proto, true}
+			out.Subs[qualified(name, sub)] = subDef{proto: proto, known: true}
 		}
 		if len(p.Signatures) > 0 {
 			if out.Signatures == nil {
@@ -165,7 +185,7 @@ func (f *Facts) addXS(module string, subs map[string]string) {
 			if f.Subs == nil {
 				f.Subs = map[string]subDef{}
 			}
-			f.Subs[name] = subDef{proto, true}
+			f.Subs[name] = subDef{proto: proto, known: true}
 		}
 		name = strings.TrimPrefix(name, module+"::")
 		if _, declared := f.Protos[name]; !declared {
@@ -224,6 +244,23 @@ func (s *session) readSource(module string, src []byte, pos []int32) (*Facts, st
 	return facts, ""
 }
 
+// MayBeSignature is whether what a sub at byte at writes in parentheses after its name may be a signature, though it was
+// read as a prototype: something before it that was not read, unread, may have turned the signatures feature on. A gap in
+// one name's prototype turns nothing on.
+func MayBeSignature(unread []Unread, at int) bool {
+	return slices.ContainsFunc(unread, func(u Unread) bool { return u.Name == "" && u.Pos <= at })
+}
+
+// def is what the file's sub is to a file that loads it.
+func (st *statements) def(sub fileSub) subDef {
+	return subDef{sub.proto, true, sub.proto != "" && sub.parens && MayBeSignature(st.sc.unread, sub.at)}
+}
+
+// anonDef is `sub PROTO {...}` in a statement ending at byte at, after unread.
+func anonDef(proto string, unread []Unread, at int) subDef {
+	return subDef{proto, true, proto != "" && MayBeSignature(unread, at)}
+}
+
 // definitions sets what a module defines when it loads (§5.2a, R-P24), by qualified name, a later definition replacing
 // an earlier as perl's does: at compile time its named subs, forward declarations included, and what its use
 // statements and BEGIN blocks import or define (sc); then, as its top level runs, what its requires import or define
@@ -244,11 +281,11 @@ func (s *session) definitions(facts *Facts, module string, st *statements, sc, t
 		if sub.deflt {
 			name = requirer + "::" + name[strings.LastIndex(name, "::")+2:]
 		}
-		compiled = append(compiled, def{sub.at, name, subDef{sub.proto, true}, st.withBody(sub)})
+		compiled = append(compiled, def{sub.at, name, st.def(sub), st.withBody(sub)})
 	}
 	for _, d := range sc.inOrder() {
 		if !d.Lexical {
-			compiled = append(compiled, def{d.Pos, qualified(d.Package, d.Name), subDef{d.Prototype, d.PrototypeKnown}, 0})
+			compiled = append(compiled, def{d.Pos, qualified(d.Package, d.Name), d.def(), 0})
 		}
 	}
 	slices.SortStableFunc(compiled, func(a, b def) int { return a.at - b.at })
@@ -261,17 +298,17 @@ func (s *session) definitions(facts *Facts, module string, st *statements, sc, t
 	for _, d := range top.inOrder() {
 		if !d.Lexical {
 			name := qualified(d.Package, d.Name)
-			subs[name] = subDef{d.Prototype, d.PrototypeKnown}
+			subs[name] = d.def()
 			facts.ownImport = facts.ownImport && name != imp
 		}
 	}
 	target := func(e effect) (subDef, bool) {
 		if e.target == anonSub {
-			return subDef{e.proto, true}, true
+			return anonDef(e.proto, sc.unread, e.end), true
 		}
 		if name, core := strings.CutPrefix(e.target, "CORE::"); core {
 			proto, ok := s.coreProtos()[name]
-			return subDef{proto, ok}, true
+			return subDef{proto: proto, known: ok}, true
 		}
 		d, ok := subs[qualified(e.pkg, e.target)]
 		return d, ok
@@ -339,7 +376,7 @@ func (s *session) define(sc *fileScope, e *entry, u use, used bool) {
 		if own, ok := strings.CutPrefix(key, requirer+"::"); ok {
 			name = qualified(u.pkg, own)
 		}
-		sc.defines(Decl{Name: name, Prototype: d.proto, PrototypeKnown: d.known, Module: u.module, Pos: u.end, Package: u.pkg})
+		sc.defines(Decl{Name: name, Module: u.module, Pos: u.end, Package: u.pkg}.with(d))
 		if !d.known {
 			sc.unread = append(sc.unread, Unread{Module: u.module, Name: name, Pos: u.end, Package: u.pkg,
 				Reason: fmt.Sprintf("%s defines %s, whose prototype is not read", u.module, name)})
@@ -467,9 +504,6 @@ func (s *session) use(sc *fileScope, u use) {
 	unread := func(name, reason string) {
 		sc.unread = append(sc.unread, Unread{Module: u.module, Name: name, Pos: u.end, Package: u.pkg, Reason: reason})
 	}
-	unreadHints := func(reason string) {
-		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: reason, hints: true})
-	}
 	if natives[u.module] && u.importer == nil && !u.top {
 		// perl requires a native pragma as any module, and checks its version, before its import runs
 		e := s.locate(u)
@@ -562,7 +596,7 @@ func (s *session) use(sc *fileScope, u use) {
 	if u.module == "feature" && u.method == "" && !isEmptyList(u.list, u.listGiven) {
 		// Map reads the quoted names itself (lex's featuresAfter)
 		if _, ok := literalNames(u.list); !ok && u.listGiven {
-			unreadHints("feature's list is computed")
+			sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: "feature's list is computed", Hints: true})
 		}
 	}
 	e := s.locate(u)
@@ -600,17 +634,17 @@ func (s *session) use(sc *fileScope, u use) {
 		}
 		s.loaded(sc, e, u)
 		s.define(sc, e, u, true)
-		// a .tpm declares what an import does to the scope, never what an unimport does
+		// a .tpm declares what an import does to the scope, never what an unimport does, which may take names away
 		_, declared := facts.Protos["unimport"]
 		// its own is M::unimport: Protos holds a same-file base's unimport under the bare name too
 		_, own := facts.Subs[u.module+"::unimport"]
 		switch {
 		case declared && facts.Declared && !facts.hintless && !quiet:
-			unreadHints(u.module + "'s .tpm declares an unimport, whose hints the loader does not read")
+			unread("", u.module+"'s .tpm declares an unimport, whose hints the loader does not read")
 			return
 		case !own && facts.Dynamic && !facts.Declared && !quiet:
 			// perl calls an unimport reached through @ISA, or one a computed glob defines (amendment §3.2)
-			unreadHints(u.module + " may inherit an unimport through @ISA or define one by a computed glob, whose hints the loader does not read")
+			unread("", u.module+" may inherit an unimport through @ISA or define one by a computed glob, whose hints the loader does not read")
 			return
 		}
 		if isEmptyList(u.list, u.listGiven) {
@@ -629,13 +663,13 @@ func (s *session) use(sc *fileScope, u use) {
 		if facts.hintless {
 			src, got := s.source(u.module)
 			if got.why != "" {
-				unreadHints("its .tpm declares an import with no :hint, and what its source's unimport sets is not read: " + got.why)
+				unread("", "its .tpm declares an import with no :hint, and what its source's unimport sets is not read: "+got.why)
 				return
 			}
-			src.applyTags(sc, u, got.untags, names, literal)
+			src.applyTags(sc, u, got.untags, names, literal, false)
 			return
 		}
-		s.applyTags(sc, u, facts.untags, names, literal)
+		s.applyTags(sc, u, facts.untags, names, literal, false)
 		return
 	}
 	if !pragmas[u.module] && !u.top {
@@ -706,7 +740,7 @@ func (s *session) use(sc *fileScope, u use) {
 	add := func(names []string, given bool) {
 		imps, refused := importsFrom(facts, u.module, names, given)
 		for _, imp := range imps {
-			d := at(imp.name, imp.proto, imp.known)
+			d := at(imp.name, "", false).with(imp.subDef)
 			d.Signatures = facts.Signatures[imp.name]
 			sc.decls = append(sc.decls, d)
 			switch _, defined := facts.Subs[qualified(u.module, imp.name)]; {
@@ -945,29 +979,28 @@ func useSubs(sc *fileScope, u use) {
 		if strings.Contains(sym, "::") {
 			name = u.pkg + "::" + sym
 		}
-		proto, known := sc.predeclared(qualified(u.pkg, name), u.end)
-		sc.decls = append(sc.decls, Decl{Name: name, Prototype: proto, PrototypeKnown: known, Module: u.module, Pos: u.end, Package: u.pkg})
+		sc.decls = append(sc.decls, Decl{Name: name, Module: u.module, Pos: u.end, Package: u.pkg}.with(sc.predeclared(qualified(u.pkg, name), u.end)))
 	}
 }
 
 // predeclared is the prototype the sub q already has before byte at, as `\&{"q"}` finds it: the latest of those the
 // file's use statements brought in or the modules they loaded defined, and its own sub statements; none where no sub of
 // that name is declared.
-func (sc *fileScope) predeclared(q string, at int) (proto string, known bool) {
-	pos, known := -1, true
+func (sc *fileScope) predeclared(q string, at int) subDef {
+	pos, def := -1, subDef{known: true}
 	for _, d := range sc.inOrder() {
 		if !d.Lexical && d.Pos >= pos && qualified(d.Package, d.Name) == q {
-			pos, proto, known = d.Pos, d.Prototype, d.PrototypeKnown
+			pos, def = d.Pos, d.def()
 		}
 	}
 	if sc.st != nil {
 		for _, f := range sc.st.subs {
 			if f.at < at && f.at > pos && qualified("main", f.name) == q {
-				pos, proto, known = f.at, f.proto, true
+				pos, def = f.at, sc.st.def(f)
 			}
 		}
 	}
-	return proto, known
+	return def
 }
 
 // pragmaVersion checks a native pragma's version as perl 5.42.0's UNIVERSAL::VERSION does, against the literal
@@ -1103,8 +1136,8 @@ func spread(list []item) (out []item) {
 
 // imported is one name importsFrom gives: its prototype, and whether it is known.
 type imported struct {
-	name, proto string
-	known       bool
+	name string
+	subDef
 }
 
 // importsFrom is RD's: one use applied to a module's facts. A bare use imports @EXPORT; a list names :DEFAULT (that),
@@ -1140,15 +1173,15 @@ func importsFrom(facts *Facts, module string, list []string, listGiven bool) (ou
 		}
 		proto, known := facts.Protos[name]
 		d, ok := facts.Subs[qualified(module, name)]
-		if facts.Subs != nil {
-			// Protos holds the subs of every package of its file. One of another package is not what is imported:
-			// on 5.42.0, M exporting f and defining ::f alone gives its caller \&M::f, a stub with no prototype.
-			proto, known = d.proto, d.known
+		// Protos holds the subs of every package of its file. One of another package is not what is imported:
+		// on 5.42.0, M exporting f and defining ::f alone gives its caller \&M::f, a stub with no prototype.
+		if facts.Subs == nil {
+			d = subDef{proto: proto, known: known}
 		}
-		if !ok && !known && !facts.LoadsXS && len(facts.subGaps) == 0 {
-			proto, known = "", true
+		if !ok && !d.known && !facts.LoadsXS && len(facts.subGaps) == 0 {
+			d = subDef{known: true}
 		}
-		out = append(out, imported{name: name, proto: proto, known: known})
+		out = append(out, imported{name, d})
 	}
 	return out, refused
 }

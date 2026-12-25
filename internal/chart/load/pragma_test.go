@@ -163,13 +163,13 @@ func TestLoaderPragmaLocatedWhenINCUnknown(t *testing.T) {
 }
 
 // TestLoaderVersionNumberAsPerl: a number after the module is its version only where perl 5.42.0 reads one: a leading
-// digit, no exponent or radix, and no 0 followed by another digit before a '.'. `use strict .5;`, `01.14`, `00.5`,
-// `1e3` and `0x10` are each "Unknown 'strict' tag(s)", an import list, where `use strict 0.5;`, `01`, `00`, `0_1` and
-// `1.14_01` are versions (`use strict 007;` is "strict version 7 required").
+// digit, no exponent or radix. `use strict .5;`, `1e3` and `0x10` are each "Unknown 'strict' tag(s)", an import list,
+// where `use strict 0.5;`, `01`, `00`, `0_1` and `1.14_01` are versions (`use strict 007;` is "strict version 7
+// required"). An octal version ends at a dot: `use Foo 01.14;` calls Foo->VERSION(1) and Foo->import(0.14).
 func TestLoaderVersionNumberAsPerl(t *testing.T) {
 	for src, want := range map[string]string{
-		"use strict .5;": "", "use strict 01.14;": "", "use strict 1e3;": "", "use strict 0x10;": "",
-		"use strict 00.5;": "",
+		"use strict .5;": "", "use strict 01.14;": "01", "use strict 1e3;": "", "use strict 0x10;": "",
+		"use strict 00.5;": "00",
 		"use strict 0.5;":  "0.5", "use strict 1.14_01;": "1.14_01", "use strict 99;": "99",
 		"use strict 01;": "01", "use strict 00;": "00", "use strict 0_1;": "0_1", "use strict 007;": "007",
 		"use strict v0;": "v0", "use strict v1x;": "",

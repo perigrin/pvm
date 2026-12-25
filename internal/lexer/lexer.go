@@ -421,6 +421,8 @@ type lexer struct {
 	// closes the declaration's head, so an attribute after it is still an
 	// attribute: `sub f :Foo(bar) :prototype($) { 1 }`.
 	attrArgDepth int
+	// decl is where in a my, our, state, field or class declaration the lexer stands, kept for a caller with a hook.
+	decl declState
 	// sawLabelWord is set when the token just emitted was a Word at a
 	// STATEMENT boundary, so a `:` following it is a label's colon rather
 	// than a ternary's or an attribute's. A one-token carry, the same shape
@@ -451,7 +453,7 @@ type lexer struct {
 	// default: `'` joins a package name. The 5.41 bundle and `no feature`
 	// turn it off; see noteSignatures. File-level, like signatures.
 	noApostropheSeparator bool
-	// hook is what a caller that opts in answers of signatures and class (State.WithFeatures), nil in Tokenize; told is
+	// hook is what a caller that opts in answers of signatures, class and state (State.WithFeatures), nil in Tokenize; told is
 	// its last answer, toldScopes what to restore where a block ends, and openUses each use or no whose statement is
 	// open, one in the arguments of another after it. See noteFeatures.
 	hook       FeatureHook
@@ -609,6 +611,7 @@ func scanOne(l *lexer) {
 		// variables, and scanVariable is what was reading `($$)` as
 		// Variable("$$)") -- closing paren included.
 		scanPrototype,
+		scanAttrArg,
 		scanPostDerefStar,
 		scanVariable,
 		scanAngle,
@@ -774,11 +777,18 @@ func (l *lexer) emit(k Kind, start int) {
 		useArg:           useArg,
 		reading:          reading,
 	})
+	if l.hook != nil && !IsTrivia(k) {
+		l.noteDecl(k, start)
+	}
 	// A postfix `++` or `--`, after a term, ends the term: perl 5.44.0 reads
 	// `A++*&;` as `A++ * &;`, where the glob `*&` re-read differently.
 	if k == Operator && (l.src[start] == '+' || l.src[start] == '-') && l.pos-start == 2 && l.src[start] == l.src[start+1] &&
 		l.endsTerm(l.significantBefore(len(l.toks)-1)) {
 		l.expect = XOperator
+	}
+	// After a use's version toke.c expects a term: `use lib v0 x & 3;` passes 'x' & 3.
+	if k == Quote && oneVString.Match(l.src[start:]) && l.afterUseModule(len(l.toks)-1) {
+		l.expect = XTerm
 	}
 	if k == Variable && l.handleSlotTakesTerm(start) {
 		l.expect = XTerm
@@ -943,7 +953,7 @@ func itoa(n int) string {
 // S_tokenize_use sets XTERM): `use strict { () }` is KW_USE_or_NO BAREWORD
 // BAREWORD HASHBRACK. The keyword counts only at a statement boundary, as a
 // label does (see sawLabelWord).
-// shortcut: a version after the name still leaves an operator expected, where toke.c expects a term (`use M 1.0 %h` lexes % as modulus); upgrade with the chart's version/term shortcut in grammar/versions.go, which taking it exposes.
+// shortcut: a version after the name, but for a one-part v-string (emit), still leaves an operator expected, where toke.c expects a term (`use M 1.0 %h` lexes % as modulus); upgrade with the chart's version/term shortcut in grammar/versions.go, which taking it exposes.
 func (l *lexer) useArg(k Kind, start int) bool {
 	if k == Whitespace || k == Comment {
 		return false

@@ -15,12 +15,16 @@ import (
 // spelling and fixity, with the class CORE.tpm puts it in.
 type coreTypes struct {
 	builtins map[string][]types.Signature
-	ops      map[[2]string][]types.Signature
-	class    map[[2]string]string
+	// protos are each builtin's prototype in parentheses, "" for one CORE.tpm gives none.
+	protos map[string]string
+	ops    map[[2]string][]types.Signature
+	class  map[[2]string]string
 	// failureUndef are the builtins CORE.tpm writes a Maybe[T] return for: their Undef is only a failed call's.
 	failureUndef map[string]bool
 	// uncounted are the builtins CORE.tpm writes a Maybe[T] parameter for: an aggregate there is not its count.
 	uncounted map[string]bool
+	// extraArgs are the builtins CORE.tpm marks `:extra_args`.
+	extraArgs map[string]bool
 }
 
 // coreTables is tpm.CORE's package indexed, once per process.
@@ -29,8 +33,8 @@ var coreTables = sync.OnceValues(func() (*coreTypes, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &coreTypes{builtins: core.Signatures, ops: map[[2]string][]types.Signature{}, class: map[[2]string]string{},
-		failureUndef: core.FailureUndef, uncounted: core.Uncounted}
+	c := &coreTypes{builtins: core.Signatures, protos: core.Protos, ops: map[[2]string][]types.Signature{}, class: map[[2]string]string{},
+		failureUndef: core.FailureUndef, uncounted: core.Uncounted, extraArgs: core.ExtraArgs}
 	for _, op := range core.Operators {
 		key := [2]string{op.Name, op.Fixity}
 		c.ops[key] = append(c.ops[key], op.Sig)
@@ -42,6 +46,41 @@ var coreTables = sync.OnceValues(func() (*coreTypes, error) {
 // builtin is the candidates of the builtin name, `CORE::name` too, and nil for a name CORE.tpm does not declare.
 func (c *coreTypes) builtin(name string) []types.Signature {
 	return c.builtins[strings.TrimPrefix(name, "CORE::")]
+}
+
+// accepts is whether the builtin name takes n arguments: whether one of its candidates does, or its prototype where
+// CORE.tpm declares no more, `lock`. known is false of a name it says neither of.
+func (c *coreTypes) accepts(name string, n int) (ok, known bool) {
+	if sigs := c.builtin(name); len(sigs) > 0 {
+		return types.Accepts(sigs, n), true
+	}
+	proto := c.protos[name]
+	if proto == "" {
+		return false, false
+	}
+	least, most := protoArity(proto)
+	return n >= least && (most < 0 || n <= most), true
+}
+
+// widest is the most arguments the builtin name's candidates name, or the fewest its prototype needs: one that takes no
+// count up to that takes none beyond it.
+func (c *coreTypes) widest(name string) int {
+	most, _ := protoArity(c.protos[name])
+	for _, s := range c.builtin(name) {
+		most = max(most, len(s.Params))
+	}
+	return most
+}
+
+// takesExtra is whether perl 5.42.0 compiles a call of the builtin name with more arguments than it takes, `close($x,
+// $x)`: one CORE.tpm marks `:extra_args`, or whose only slot is a handle, `*`, or a reference to what it is given,
+// `\[$@%*]` (TestBuiltinArityIsPerls).
+func (c *coreTypes) takesExtra(name string) bool {
+	if c.extraArgs[name] {
+		return true
+	}
+	proto := strings.Trim(c.protos[name], "()")
+	return proto == "*" || proto == ";*" || strings.HasPrefix(proto, `\[`) && strings.IndexByte(proto, ']') == len(proto)-1
 }
 
 // operator is the candidates of the operator spelled op of the given fixity, "infix" or "prefix".

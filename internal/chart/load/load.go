@@ -27,11 +27,13 @@ import (
 
 // Decl is one name a `use` declares in its caller: its prototype in parentheses ("" for none) where PrototypeKnown,
 // the typed signatures a `.tpm` gives it, the byte where the statement bringing it in ends and the package in force
-// there. Lexical marks a `use builtin` import, in scope whatever package follows.
+// there. Lexical marks a `use builtin` import, in scope whatever package follows. MaybeSignature is whether the
+// prototype may be a signature instead, as MayBeSignature says: the parse reads it as a prototype all the same.
 type Decl struct {
 	Name           string
 	Prototype      string
 	PrototypeKnown bool
+	MaybeSignature bool
 	Signatures     []types.Signature
 	Lexical        bool
 	Module         string
@@ -44,14 +46,17 @@ type Decl struct {
 
 // Unread is an import whose exports or hints were not read, so a word after Pos cannot be known: the module, the name
 // where one name's prototype alone is unknown ("" for the whole import, or a hint call it may make), the position and
-// package, and why. What is unread is taken as absent.
+// package, and why. Hints is whether only hints are unread, the names being all known: the module's `.tpm` declares
+// them, or it is feature or experimental, which bring none. A hint gap in a module read from its source is not one,
+// since what is not read there may bring a name too, as an unread export_lexically does. Conditional is whether perl may
+// not run the import at all, a `use if` whose condition is not known true. What is unread is taken as absent.
 type Unread struct {
 	Module, Name string
 	Pos          int
 	Package      string
 	Reason       string
-	// hints is whether what is unread may only set hints, and declares no name
-	hints bool
+	Hints        bool
+	Conditional  bool
 }
 
 // Operator is an infix operator a `.tpm` brings into scope at Pos, with its level in the chart's order, placed among
@@ -95,6 +100,8 @@ type Result struct {
 	File *File
 	// decisions are the fix-up's at the file's branch points, in byte order.
 	decisions []forest.Decision
+	// words are the subs a second attempt took an import not read to have declared (supply), which no reader of Decls sees
+	words []forest.Import
 }
 
 // CompileError is perl's compile error at a `use` whose module it cannot locate, or whose version a pragma's $VERSION
@@ -117,6 +124,9 @@ type INC struct {
 	Cwd                        string
 }
 
+// FeatureGated is whether word is a keyword only where a feature is on, so that unread hints may make it a sub's name.
+func FeatureGated(word string) bool { return forest.FeatureGated(word) }
+
 // Load builds src's forest and resolves its `use` statements and BEGIN blocks, read from it, with dirs as -I and no
 // perl resolved: Build(src).Load(dirs...).
 func Load(src []byte, dirs ...string) *Result {
@@ -132,9 +142,7 @@ func LoadINC(src []byte, inc INC) *Result {
 // from its `.tpm` or its source. ok is false when the module was not read, and reason says why. A `.pl` name is a file
 // found as a `require` finds it.
 func ModuleFacts(module string, inc INC) (f *Facts, reason string, ok bool) {
-	s := newSession(inc, parse.DeclarationFile)
-	e := s.module(module)
-	return e.facts, e.reason, e.facts != nil
+	return (*ModuleCache)(nil).ModuleFacts(module, inc)
 }
 
 // session is one Load: the modules read so far and those still being read.
@@ -232,12 +240,14 @@ const (
 	aHold                   // whether something unread may have loaded the module
 )
 
-// runState is what perl has done with a module: nothing yet, begun to compile it, or run it.
+// runState is what perl has done with a module: nothing yet, begun to compile it, begun and run code of it on the way
+// (ranBefore), which leaves a use that re-enters it unread, or run it.
 type runState int
 
 const (
 	notRun runState = iota
 	compiling
+	compilingRan
 	hasRun
 )
 
@@ -250,6 +260,8 @@ func (s *session) answer(q ask) runState {
 	case q.what != aModule:
 	case s.written[q.module] != nil || e != nil && e.ran:
 		return hasRun
+	case e != nil && e.compiling != nil && e.compiling.ranBefore(e.at) != "":
+		return compilingRan
 	case e != nil && e.compiling != nil:
 		return compiling
 	}
@@ -392,8 +404,8 @@ func (s *session) cut(name string, e *entry) {
 	for i := 0; i < len(reached); i++ {
 		if m := reached[i]; m.facts != nil {
 			for sub, d := range m.facts.Subs {
-				if other, ok := facts.Subs[sub]; ok && other != d {
-					d = subDef{}
+				if other, ok := facts.Subs[sub]; ok {
+					d = other.and(d)
 				}
 				facts.Subs[sub] = d
 			}
@@ -839,11 +851,25 @@ var startup = map[string]string{
 	"version::vcmp":                     ``,
 }
 
+// Accepts reports whether the chart accepts src, the file r loaded, as Parse reads it with the embedded tables: where it
+// does, r's scope then holds what an import not read may have brought, for a caller that parses through cst.
+func (r *Result) Accepts(src []byte) (bool, error) {
+	tab, err := recognize.Embedded()
+	if err != nil {
+		return false, err
+	}
+	f, _ := r.Parse(tab, src)
+	return f != nil, nil
+}
+
 // Parse is forest.Parse of src, the file r loaded, under r's scope, with each loader gap resolve gives added to
 // r.Unread at its statement's end, whether the chart accepts src or refuses it, so a consumer reads every loader gap
 // from Unread (perigrin: "Refusal.Gaps + loader channel (Recommended)").
 func (r *Result) Parse(tab *grammar.Tables, src []byte) (*forest.Forest, forest.Refusal) {
 	f, ref := forest.Parse(tab, src, r.Scope())
+	if f == nil {
+		f, ref = r.supply(tab, src, ref)
+	}
 	gaps := ref.Gaps
 	if f != nil {
 		gaps = f.Gaps
@@ -879,6 +905,7 @@ func (r *Result) Scope() forest.Scope {
 		sc.Imports = append(sc.Imports, forest.Import{Name: d.Name, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown,
 			Lexical: d.Lexical, Pos: d.Pos, Package: d.Package})
 	}
+	sc.Imports = append(sc.Imports, r.words...)
 	for _, op := range r.Operators {
 		sc.LibraryOperators = append(sc.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level, Pos: op.Pos, Off: op.Off})
 	}

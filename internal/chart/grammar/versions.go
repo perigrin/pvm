@@ -19,18 +19,20 @@ import (
 // The first token of `use VERSION` is a version only where perl accepts what follows: `;`, `}` or the end
 // of the file, else `use 5.036 1;` would read as a module list. A version after `use MODULE` is a version
 // wherever a number or v-string stands there, except before the tokens in notAfterVersion. After
-// `package NAME` only a strict Number is one. Its v-string, `package Foo v1.2.3`, lexes as Word(v1)
-// Operator(.) Number(2.3): a lexer defect (01a1a481-ebef), listed in lexer-defects.txt.
+// `package NAME` only a strict Number or v-string is one, and the lexer makes a v-string there of a strict
+// one alone (lexer.scanStrictVString).
 //
 // shortcut: `use VERSION MODULE` (`use 5.036 strict`) is refused: toke.c lexes that module as an
 // ordinary term, so taking it would also take `use 5.036 foo bar;`, which perl refuses as an
 // indirect-object call. The version BAREWORD is also the term BAREWORD, which no terminal tells apart,
 // so after a version that follows a module only the tokens in notAfterVersion are refused: `-`, `+`,
 // `*`, `%`, `&`, `<`, `/`, `<<`, `**=` and `//=` can open a term, so `use lib 1.2 - 3;` is taken where perl
-// reads it as a term, `use lib 1.2 x;`, where x is a word, is refused, `use lib foo x;` is accepted where perl refuses it
+// reads it as a term, `use lib 1.2 x;`, where x is a word, is refused (after a v-string it is accepted, and forest's resolve refuses `use lib v0 x 3;`), `use lib foo x;` is accepted where perl refuses it
 // (excluding x after a word would also refuse `use lib foo x 3;`), and `use lib 1.2 isa 3;` is accepted
 // where perl refuses `isa 3`, as on the base. Upgrade with a version
-// terminal no list opens with. And a word after `use`/`no` loses its version reading only: afterUse also
+// terminal no list opens with. Where a statement is left with both readings of what stands after the
+// module, a version and the start of its list, resolve keeps the one toke.c has (forest's useVersions).
+// `use lib 1.2 %a;` and `use lib 1.2 &a;` have only the wrong one, an operator after 1.2. And a word after `use`/`no` loses its version reading only: afterUse also
 // removes the term reading of a delimited number there, which a number after => keeps (`(no => 1 , 2)`).
 // afterUse is the neighbour `use` or `no` makes of the word before it.
 var afterUse = []Neighbour{{Kind: lexer.Word, Text: "use"}, {Kind: lexer.Word, Text: "no"}}
@@ -48,7 +50,7 @@ var notAfterVersion = func() (ns []Neighbour) {
 	for _, o := range strings.Fields(", => . ? == != || // && .. ... =~ !~ ** <=> = += -= *= /= .= %= ||= &&= |= &= ^= <<= >>= -> | ^ >> > >=") {
 		ns = append(ns, Neighbour{Kind: lexer.Operator, Text: o})
 	}
-	for _, w := range strings.Fields("x eq ne lt gt le ge cmp") {
+	for _, w := range strings.Fields("eq ne lt gt le ge cmp") {
 		ns = append(ns, Neighbour{Kind: lexer.Word, Text: w})
 	}
 	return ns
@@ -98,9 +100,13 @@ func addVersions(classes []ClassDecl) []ClassDecl {
 			}
 			add(c)
 		}
-		pkg := versions[0] // only a strict decimal: its v-string is a lexer defect, above
-		pkg.Prev2, pkg.NotPrev1 = &Neighbour{Kind: lexer.Word, Text: kw}, notVersion
-		add(pkg)
+		for _, pkg := range versions[:3] {
+			if pkg.Prefix != nil && *pkg.Prefix == byte(VersionLax) {
+				continue // only a strict one
+			}
+			pkg.Prev2, pkg.NotPrev1 = &Neighbour{Kind: lexer.Word, Text: kw}, notVersion
+			add(pkg)
+		}
 	}
 	for _, kw := range afterUse {
 		// The generic BAREWORD classes leave a word after use MODULE (NotPrev2), and these give it back as the
@@ -110,6 +116,9 @@ func addVersions(classes []ClassDecl) []ClassDecl {
 		for _, v := range versions {
 			after := v
 			after.Prev2, after.NotPrev1, after.NotNext = &kw, notVersion, notAfterVersion
+			if *v.Prefix != 'v' { // after a v-string x is the word toke.c reads, and forest's repeats refuses the operator
+				after.NotNext = append(slices.Clip(notAfterVersion), Neighbour{Kind: lexer.Word, Text: "x"})
+			}
 			add(after)
 			for _, next := range endings {
 				lone := v

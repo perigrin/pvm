@@ -66,8 +66,8 @@ func TestPrectabItemMapping(t *testing.T) {
 	t.Logf("core items: %d", len(tab.Items))
 	t.Logf("automaton items: %d", len(p.Items))
 	t.Logf("unmapped: %d in %d refused rules", unmapped, len(rules))
-	if len(tab.Items) != 1212 || len(p.Items) != 1224 || unmapped != 12 || len(rules) != 4 {
-		t.Errorf("%d core items, %d automaton items, %d unmapped in %d rules; want 1212, 1224, 12 in 4", len(tab.Items), len(p.Items), unmapped, len(rules))
+	if len(tab.Items) != 1218 || len(p.Items) != 1230 || unmapped != 12 || len(rules) != 4 {
+		t.Errorf("%d core items, %d automaton items, %d unmapped in %d rules; want 1218, 1230, 12 in 4", len(tab.Items), len(p.Items), unmapped, len(rules))
 	}
 	if len(rules) != len(g.Refused) || unmapped != refusedItems {
 		t.Errorf("%d unmapped items in %d rules; the %d refused rules hold %d items", unmapped, len(rules), len(g.Refused), refusedItems)

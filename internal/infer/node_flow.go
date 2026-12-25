@@ -22,6 +22,7 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		w.st.EnterScope("block")
 		w.children(n, r)
 		w.st.ExitScope()
+		w.blocks[n.Span().Start] = n.Span().End
 		w.pkg, w.strict = pkg, strict
 	case rIf:
 		w.st.EnterScope("if")
