@@ -177,6 +177,7 @@ func TestLoaderTagsExportLexically(t *testing.T) {
 // feature's call reads one way and is. say is what perl 5.42.0 has on after `use Amb`, where Un.pm declares no sub.
 func TestLoaderHintInSomeReadingsIsGap(t *testing.T) {
 	const unsure = "calls Inner::Mod->import at a statement that reads more than one way"
+	const returned = "calls the import of whatever the sub Inner::Mod returns"
 	const imports = "sub import {\n  feature->unimport('indirect');\n  Inner::Mod->import;\n}\n"
 	for _, c := range []struct {
 		name, body string
@@ -185,8 +186,8 @@ func TestLoaderHintInSomeReadingsIsGap(t *testing.T) {
 	}{
 		{"loaded, no sub", "use Inner::Mod ();\n" + imports, true, true, ""},
 		{"loaded after", imports + "use Inner::Mod ();\n", true, true, ""},
-		{"a sub before", "use Inner::Mod ();\nsub Inner::Mod { 'x' }\n" + imports, false, false, unsure},
-		{"a forward declaration before", "use Inner::Mod ();\nsub Inner::Mod;\n" + imports, false, false, unsure},
+		{"a sub before", "use Inner::Mod ();\nsub Inner::Mod { 'x' }\n" + imports, false, false, returned},
+		{"a forward declaration before", "use Inner::Mod ();\nsub Inner::Mod;\n" + imports, false, false, returned},
 		{"a sub after", "use Inner::Mod ();\n" + imports + "sub Inner::Mod { 'x' }\n", true, true, ""},
 		{"the class written Inner::Mod::", "use Inner::Mod ();\nsub Inner::Mod { 'x' }\n" + strings.Replace(imports, "Mod->", "Mod::->", 1), true, true, ""},
 		{"an unread load before", "use Un ();\nuse Inner::Mod ();\n" + imports, true, true, "reads Inner::Mod as the class, and what is not read before it may declare a sub of that name: Un"},

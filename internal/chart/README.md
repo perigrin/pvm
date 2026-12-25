@@ -745,7 +745,9 @@ on a hint call makes the call a gap:
 
 - a hint call as a statement, or another module's `import` called so, with that
   module's tags. Its list is literal, or holds a `$] OP NUMBER ? A : B` the
-  resolved perl's version decides;
+  resolved perl's version decides. A bare word in it is a call unless `=>`
+  follows it, and a string with a backslash is computed: both are gaps, there
+  and where a `use` list is tested for a flag;
 - `CLASS->import($_) for WORDS` and `$_->import for WORDS`;
 - a statement under `if` or `unless` on one `$] OP NUMBER`, where the perl is
   known. A block under one is a gap;
@@ -804,12 +806,21 @@ assigned is looked at as a sub's body is.
 So is an `import` that another module exports to `M` or defines as `sub
 M::import`, when it may make a hint call.
 
+A sub returning a class name hides a class: where a sub, a lexical one or a glob
+of the name comes before `Base->import`, that is a gap, and where something
+unread comes before it, the class is read and a gap says so. A hint pragma's
+own name is not doubted so for what is unread, since a gap there would be one
+at every module that loads something the loader does not read.
+
 Some ways remain silent. An `import` a module inherits is not read, and the
 use has only the record that the module may define subs in its caller, except
 behind a `.tpm`, where it is a gap (issue 01a2a4ee). An `import` another
 module's code puts in `M` under a computed name leaves no record. A method called on an
-object or a class the code does not name, and a `require` of a computed name,
-are not marked: a gap there would be one at nearly every use of `Mojo::Base`.
+object or a class the code does not name, a `require` of a computed name, `do
+'FILE'` and a string `eval` that holds only a `require` are not marked: a gap at
+the first would be one at nearly every use of `Mojo::Base`. Nor is a call into
+another file at a module's top level, which has the record that the module may
+define a sub, nor `$^H` written under another name (`*^H`, `${"\cH"}`).
 Taking a reference by a computed name (`\&$name`, `\&{...}`) calls nothing; a
 later call of a reference is a gap where the file has a sub that may make a
 hint call, a reference to an `import` or a string holding `::import`, and is
@@ -819,7 +830,7 @@ And one file is looked at, not what its subs call in a third.
 A `warnings` tag carries the categories as the call names them, which
 are what perl keeps in `${^WARNING_BITS}`. A call in only some readings of the
 module's forest is a gap at the `use` and brings no hint. `Foo::Bar->import`
-is the class's where the file loads `Foo::Bar` with a `use` and no sub of that
+(and `Base->import`) is the class's where the file loads `Foo::Bar` with a `use` and no sub of that
 name is known before the call, and `Foo::Bar::->import` always (both measured on
 5.42.0, where a sub declared after the call changes nothing). Where a load or
 `BEGIN` block before it is left unread and may declare names, the class is read

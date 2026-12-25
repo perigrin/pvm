@@ -437,16 +437,17 @@ func inOrder(calls []call, module string, names []string, literal bool) []call {
 }
 
 // flagNames are a use list's words as an import reads them: literal names and `-word` flags; literal is false where
-// an item is computed. No list is no names.
+// an item is computed, as a bare word is that no => follows: it is a sub's call, or perl refuses it under strict. No
+// list is no names.
 func flagNames(list []item, given bool) (names []string, literal bool) {
 	if !given {
 		return nil, true
 	}
 	for _, it := range flatten(list) {
 		switch got, ok := literalItem(it); {
-		case ok && !(it.kind == str && len(it.toks) == 1 && it.toks[0].text[0] == '"' && strings.ContainsAny(it.str, "$@\\")):
+		case ok && (it.kind != str || plain(it)):
 			names = append(names, got...)
-		case it.kind == word:
+		case it.kind == word && it.named:
 			names = append(names, it.str)
 		case len(it.toks) == 2 && it.toks[0].text == "-" && it.toks[1].kind == lexer.Word:
 			names = append(names, "-"+it.toks[1].text)
@@ -455,6 +456,13 @@ func flagNames(list []item, given bool) (names []string, literal bool) {
 		}
 	}
 	return names, true
+}
+
+// plain is whether the string it is the text between its quotes: it holds no backslash, and a string that interpolates
+// no variable.
+func plain(it item) bool {
+	interpolates := len(it.toks) > 0 && (it.toks[0].text[0] == '"' || strings.HasPrefix(it.toks[0].text, "qq"))
+	return !strings.Contains(it.str, `\`) && !(interpolates && strings.ContainsAny(it.str, "$@"))
 }
 
 // tagger reads one module's import from its forest. It follows only the shapes named at statement, expression,
@@ -547,7 +555,8 @@ func tagImport(st *statements, module string, sure map[int64]bool, facts *Facts)
 		case own:
 			tg := newTagger(st, module, sure)
 			tg.taken["@_"] = argv{}
-			tg.block(st.sr.stmts(st.subs[st.lastSub(name)].node), context{})
+			i := st.lastSub(name)
+			tg.body(i, context{}, strconv.Itoa(st.sr.r.line(int(st.sr.r.f.Nodes[st.subs[i].node].From))))
 			*m.t = tg.t
 		default:
 			for _, d := range slices.Concat(st.sc.decls, st.sc.defined) {
@@ -568,14 +577,30 @@ func tagTop(st *statements, module string, sure map[int64]bool, facts *Facts) {
 	facts.loadTags = tg.t
 }
 
-// lastSub is the index in st.subs of the sub of qualified name, the last of the name as perl keeps it; -1 for none.
+// lastSub is the index in st.subs of the sub of qualified name, the last of the name with a body as perl keeps it, or
+// its last forward declaration where none has one; -1 for none.
 func (st *statements) lastSub(name string) int {
+	declared := -1
 	for i := len(st.subs) - 1; i >= 0; i-- {
-		if st.subs[i].name == name {
+		if st.subs[i].name != name {
+			continue
+		}
+		if subBody(st.sr.r, int(st.sr.r.f.Nodes[st.subs[i].node].From)+2) > 0 {
 			return i
 		}
+		declared = max(declared, i)
 	}
-	return -1
+	return declared
+}
+
+// body reads the i'th sub's body in ctx, after the default values of its signature, which may do anything.
+func (tg *tagger) body(i int, ctx context, line string) {
+	r, node := tg.st.sr.r, tg.st.subs[i].node
+	from := int(r.f.Nodes[node].From) + 2
+	if open := subBody(r, from); open > 0 {
+		tg.scan(from, open, ctx, line)
+	}
+	tg.block(tg.st.sr.stmts(node), ctx)
 }
 
 // dynamic stands, among the names hintSubs gives, for a call whose sub no name gives.
@@ -611,14 +636,18 @@ func (st *statements) hintSubs() (subs map[string]bool, globs map[string][]glob)
 			if open := subBody(r, k+2); open > 0 {
 				bodies = append(bodies, body{name: base(r.text(k + 1)), from: open, to: closer(r, open)})
 			}
-		case r.tokIs(k+1, lexer.Word) && r.text(k) == "*" && r.text(k+2) == "=":
-			end := k + 3
+		case globbed(r, k) != "":
+			name, end := globbed(r, k), k+3
+			if r.text(k+1) == "{" {
+				end = k + 5
+			}
+			start := end
 			for ; end < len(r.s.Tokens) && r.text(end) != ";"; end++ {
 				if t := r.text(end); r.tok(end).Kind == lexer.Operator && (t == "(" || t == "[" || t == "{") {
 					end = closer(r, end)
 				}
 			}
-			bodies = append(bodies, body{name: base(r.text(k + 1)), glob: qualified(st.sr.pkgAt(k), strings.ReplaceAll(r.text(k+1), "'", "::")), from: k + 3, to: end})
+			bodies = append(bodies, body{name: base(name), glob: qualified(st.sr.pkgAt(k), name), from: start, to: end})
 		}
 	}
 	reaches := func(b body) bool {
@@ -646,6 +675,32 @@ func (st *statements) hintSubs() (subs map[string]bool, globs map[string][]glob)
 		}
 	}
 	return st.hinting, st.globs
+}
+
+// globbed is the name a glob assignment `*name =` or `*{'name'} =` at token k assigns, "" for any other token.
+func globbed(r *forestReader, k int) string {
+	if r.text(k) != "*" {
+		return ""
+	}
+	if r.tokIs(k+1, lexer.Word) && r.text(k+2) == "=" {
+		return strings.ReplaceAll(r.text(k+1), "'", "::")
+	}
+	if r.text(k+1) == "{" && r.tokIs(k+2, lexer.Quote) && r.text(k+3) == "}" && r.text(k+4) == "=" {
+		if it := items(r.toks(k+2, k+3))[0]; it.kind == str && plain(it) {
+			return it.str
+		}
+	}
+	return ""
+}
+
+// quoted is the text that quote k holds, a heredoc's body for its opener.
+func (r *forestReader) quoted(k int) string {
+	if r.tokIs(k, lexer.HeredocOpen) {
+		for _, b := range r.s.Body(k) {
+			return r.raw(b)
+		}
+	}
+	return r.text(k)
 }
 
 // tokIs is whether there is a token k, of kind.
@@ -679,11 +734,11 @@ func called(r *forestReader, k int, hinting map[string]bool) string {
 		return ""
 	}
 	switch r.tok(k).Kind {
-	case lexer.Word, lexer.Quote, lexer.Operator, lexer.FuncSigil:
+	case lexer.Word, lexer.Quote, lexer.HeredocOpen, lexer.Operator, lexer.FuncSigil:
 	default:
 		return ""
 	}
-	t := r.text(k)
+	t := r.quoted(k)
 	if r.tok(k).Kind == lexer.Operator && t != "->" {
 		return ""
 	}
@@ -693,7 +748,7 @@ func called(r *forestReader, k int, hinting map[string]bool) string {
 		if name := base(t); hinting[name] && name != "import" && name != "unimport" && next != "=>" && before != "sub" && before != "*" {
 			return name // an import's call is hintAt's
 		}
-	case r.tokIs(k, lexer.Quote):
+	case r.tokIs(k, lexer.Quote) || r.tokIs(k, lexer.HeredocOpen):
 		if name := byCan(r, k); hinting[name] {
 			return name
 		}
@@ -770,7 +825,7 @@ func (tg *tagger) sub(name string, ctx context, line string) {
 	taken, class, argVar, exited, dies, looping := tg.taken, tg.class, tg.argVar, tg.exited, tg.dies, tg.looping
 	tg.taken, tg.class, tg.argVar, tg.looping = map[string]argv{}, "", "", false
 	tg.calling = append(tg.calling, name)
-	tg.block(tg.st.sr.stmts(tg.st.subs[tg.st.lastSub(name)].node), ctx)
+	tg.body(tg.st.lastSub(name), ctx, line)
 	tg.calling = tg.calling[:len(tg.calling)-1]
 	if !tg.left {
 		tg.exited, tg.dies = exited, dies
@@ -855,8 +910,13 @@ func (tg *tagger) statement(m int32, ctx context) {
 	case "bare_statement_if", "bare_statement_unless":
 		tg.cond(sr.stmts(child), from, ctx, line)
 	case "bare_statement_expression":
-		// `&name` alone is one call of name, however its tokens group
-		alone := sr.r.text(from) == "&" && sr.r.text(to-1) == ";" && to-from == 3 || sr.r.text(from) == "&" && to-from == 2
+		// `&name` and `&name(...)` are one call of name, however their tokens group
+		end := to
+		if sr.r.text(to-1) == ";" {
+			end--
+		}
+		name, _ := tg.helper(from, end)
+		alone := name != "" && sr.r.text(from) == "&"
 		tg.expression(from, to, !tg.sure[span(fo, m)] || !alone && ambiguous(fo, m, tg.settled(from, to)), ctx, line)
 	case "bare_statement_sub_traditional", "bare_statement_sub_signature", "bare_statement_utilize", "bare_statement_null",
 		"bare_statement_package_declaration", "bare_statement_phaser", "bare_statement_format", "bare_statement_yadayada",
@@ -928,11 +988,15 @@ func (tg *tagger) expression(from, to int, maybe bool, ctx context, line string)
 			}
 		}
 		e, why, _ := tg.st.sr.expression(from, to, true, line)
-		for _, topic := range topics {
-			tg.call(ctx, line, maybe || tg.isSub(head, from), e, why, topic)
+		if tg.isSub(head, from) {
+			tg.gap(ctx, "line "+line+" calls the import of whatever the sub "+head+" returns")
+			topics = nil
 		}
-		// an unqualified class, feature, is left alone: a sub would have to be the module's own
-		if before := tg.unreadBefore(from); before != "" && strings.Contains(head, "::") && !strings.HasSuffix(head, "::") && tg.settled(from, to) > from {
+		for _, topic := range topics {
+			tg.call(ctx, line, maybe, e, why, topic)
+		}
+		// a sub named for a hint pragma would be seen at every use of it, so those are left alone
+		if before := tg.unreadBefore(from); before != "" && !pragmas[head] && !strings.HasSuffix(head, "::") && tg.settled(from, to) > from {
 			tg.gap(ctx, "line "+line+" reads "+head+" as the class, and what is not read before it may declare a sub of that name: "+before)
 		}
 		tg.scan(from+3, to, ctx, line)
@@ -1095,7 +1159,13 @@ func (tg *tagger) elsewhere(ctx context, line string, k int, seen map[int]bool) 
 	module, sub := "", ""
 	switch {
 	case t == "require":
-		if r.tokIs(k+1, lexer.Word) && !pragmas[next] {
+		if r.tokIs(k+1, lexer.Quote) {
+			file, pm := strings.CutSuffix(quoteItem(next).str, ".pm")
+			if next = ""; pm {
+				next = strings.ReplaceAll(file, "/", "::")
+			}
+		}
+		if (r.tokIs(k+1, lexer.Word) || r.tokIs(k+1, lexer.Quote)) && !pragmas[next] {
 			module = next
 		}
 	case own >= 0:
@@ -1127,10 +1197,10 @@ func (tg *tagger) forget(from, to int, array string) {
 	if len(tg.taken) == 0 {
 		return
 	}
-	inner := 0 // the end of the anonymous sub being passed, whose @_ is its own
-	pushed := false
+	inner := 0                      // the end of the anonymous sub being passed, whose @_ is its own
+	pushed, classes := false, false // classes is whether a string is the class pushed, as a test of it may be
 	for k := from; k < to; k++ {
-		t, next := r.text(k), r.text(k+1)
+		t, next, before := r.text(k), r.text(k+1), r.text(k-1)
 		if array != "" && t == "push" && next == array && r.text(k+2) == "," && r.text(k+3) == tg.class && (r.text(k+4) == ";" || r.text(k+4) == "}") {
 			pushed = true
 			k += 3
@@ -1139,7 +1209,7 @@ func (tg *tagger) forget(from, to int, array string) {
 		own := false // whether it works on the @_ in force unnamed
 		switch {
 		case r.tokIs(k, lexer.Word):
-			own = t == "shift" || t == "pop"
+			own = slices.Contains([]string{"shift", "pop", "CORE::shift", "CORE::pop", "main::_", "::_"}, t) || t == "_" && r.text(k-1) == "*"
 			if t == "sub" {
 				if open := subBody(r, k+1); open > 0 {
 					inner = max(inner, closer(r, open))
@@ -1149,6 +1219,10 @@ func (tg *tagger) forget(from, to int, array string) {
 			own = r.text(k+2) != "(" && r.text(k-1) != `\`
 		}
 		quote := r.tokIs(k, lexer.Quote)
+		classes = classes || quote && quoteItem(t).str == tg.module
+		// @main::_ and @::_, *_, and any of them named by a string
+		own = own || r.tokIs(k, lexer.Variable) && (strings.HasSuffix(t, "::_") || t == "*_") ||
+			quote && before == "{" && strings.Trim(base(quoteItem(t).str), "$@*") == "_"
 		code := computedEval(r, k) || quote && (runsCode(t) || r.text(k-1) == "eval" || r.text(k-2) == "eval") && (strings.Contains(t, "shift") || strings.Contains(t, "pop"))
 		for a := range tg.taken {
 			name := a[1:]
@@ -1165,7 +1239,7 @@ func (tg *tagger) forget(from, to int, array string) {
 			tg.class = ""
 		}
 	}
-	if pushed && tg.class == "" {
+	if pushed && (tg.class == "" || classes) {
 		delete(tg.taken, array)
 	}
 }
@@ -1204,7 +1278,7 @@ func computedEval(r *forestReader, k int) bool {
 func (tg *tagger) arguments(from, to int, ctx context, line string) bool {
 	r := tg.st.sr.r
 	switch r.text(from) {
-	case "shift":
+	case "shift", "CORE::shift":
 		a, end := shiftOperand(r, from, to)
 		v, ok := tg.taken[a]
 		if ok && end == to {
@@ -1306,7 +1380,7 @@ func (tg *tagger) arguments(from, to int, ctx context, line string) bool {
 // shiftOperand is the array a `shift` at token k takes from, `shift`, `shift()`, `shift @a` or `shift(@a)`, and the
 // token after it, no further than to; "" for any other token.
 func shiftOperand(r *forestReader, k, to int) (string, int) {
-	if k >= to || r.text(k) != "shift" || !r.tokIs(k, lexer.Word) || r.text(k+1) == "=>" {
+	if k >= to || strings.TrimPrefix(r.text(k), "CORE::") != "shift" || !r.tokIs(k, lexer.Word) || r.text(k+1) == "=>" {
 		return "", k
 	}
 	open := r.text(k+1) == "("
@@ -1385,7 +1459,7 @@ func (tg *tagger) exports(from, to int, ctx context, line string) bool {
 	var decls []*Decl
 	for i := 0; i+1 < len(its); i += 2 {
 		name, ok := constantName(its[i])
-		if !ok || name == "" {
+		if !ok || name == "" || its[i].kind == word && !its[i].named {
 			return false
 		}
 		if strings.ContainsAny(name[:1], "$@%") {
@@ -1419,10 +1493,10 @@ func (tg *tagger) exports(from, to int, ctx context, line string) bool {
 // any of them: on 5.42.0, `eval "feature->import('say')"` in an import turns say on in its caller, and `eval "use
 // feature 'say'"` does not.
 func hintAt(r *forestReader, k int) bool {
-	t := r.text(k)
+	t := r.quoted(k)
 	switch r.tok(k).Kind {
 	case lexer.Word, lexer.Variable:
-	case lexer.Quote:
+	case lexer.Quote, lexer.HeredocOpen:
 		if !strings.Contains(t, "import") && !holdsHints(t) {
 			return false
 		}
@@ -1440,7 +1514,7 @@ func hintAt(r *forestReader, k int) bool {
 		return importMethods[next] != "" || next == "import_into" || imports(next) || pragmas[before] && strings.HasPrefix(next, "$")
 	case r.tokIs(k, lexer.Variable):
 		return holdsHints(t) && !readsHints(r, k)
-	case r.tokIs(k, lexer.Quote):
+	case r.tokIs(k, lexer.Quote) || r.tokIs(k, lexer.HeredocOpen):
 		return importMethods[byCan(r, k)] != "" && r.text(k-4) != "Exporter" ||
 			before == "eval" || r.text(k-2) == "eval" || runsCode(t)
 	case !r.tokIs(k, lexer.Word) || before == "->" || next == "=>":
@@ -1593,9 +1667,19 @@ func (tg *tagger) settled(from, to int) int {
 	return from
 }
 
-// isSub is whether a sub of name is declared before token k, by the file or what it loads: `name->method` then calls it.
+// isSub is whether a sub of name is declared before token k, by the file, a lexical one included, or what it loads, or
+// a glob assignment in the file may define it: `name->method` then calls it.
 func (tg *tagger) isSub(name string, k int) bool {
-	at := tg.st.sr.r.tok(k).Start
+	r := tg.st.sr.r
+	at := r.tok(k).Start
+	if _, globs := tg.st.hintSubs(); len(globs[qualified(tg.module, name)]) > 0 {
+		return true
+	}
+	for j := range k {
+		if r.text(j) == "sub" && r.text(j+1) == name && (r.text(j-1) == "my" || r.text(j-1) == "state") {
+			return true
+		}
+	}
 	name = qualified(tg.module, name)
 	named := func(d Decl) bool { return d.Pos <= at && qualified(d.Package, d.Name) == name }
 	return slices.ContainsFunc(tg.st.subs, func(s fileSub) bool { return s.at < at && s.name == name }) ||
@@ -1726,7 +1810,7 @@ func flagTest(r *forestReader, k int) (v, flag string) {
 	if r.text(min(k, at)+1) != "eq" || !r.tokIs(k, lexer.Variable) || !r.tokIs(at, lexer.Quote) {
 		return "", ""
 	}
-	if it := quoteItem(r.text(at)); it.kind == str && !(r.text(at)[0] == '"' && strings.ContainsAny(it.str, "$@\\")) {
+	if it := items(r.toks(at, at+1))[0]; it.kind == str && plain(it) {
 		return r.text(k), it.str
 	}
 	return "", ""

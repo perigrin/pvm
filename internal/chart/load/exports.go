@@ -518,15 +518,16 @@ func (s *session) use(sc *fileScope, u use) {
 			unreadHints(u.module + " may inherit an unimport through @ISA or define one by a computed glob, whose hints the loader does not read")
 			return
 		}
-		if !isEmptyList(u.list, u.listGiven) {
-			// its unimport switches its infix operators off from here, to the end of the scope enclosing the no
-			// shortcut: every one of M's infix operators is switched off whatever the list, where perl passes the list to
-			// M's unimport (on 5.42.0, `no NM qw(mul);` calls `NM->unimport("mul")`), which may switch off only those it
-			// names; upgrade when a .tpm tags what an unimport does per name.
-			for _, op := range facts.Operators {
-				if op.Fixity == "infix" {
-					sc.ops = append(sc.ops, Operator{Operator: op, Module: u.module, Pos: u.end, Package: u.pkg, Off: true})
-				}
+		if isEmptyList(u.list, u.listGiven) {
+			return // `no M ()` calls no unimport
+		}
+		// its unimport switches its infix operators off from here, to the end of the scope enclosing the no
+		// shortcut: every one of M's infix operators is switched off whatever the list, where perl passes the list to
+		// M's unimport (on 5.42.0, `no NM qw(mul);` calls `NM->unimport("mul")`), which may switch off only those it
+		// names; upgrade when a .tpm tags what an unimport does per name.
+		for _, op := range facts.Operators {
+			if op.Fixity == "infix" {
+				sc.ops = append(sc.ops, Operator{Operator: op, Module: u.module, Pos: u.end, Package: u.pkg, Off: true})
 			}
 		}
 		names, literal := flagNames(u.list, u.listGiven)

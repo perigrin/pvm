@@ -1992,6 +1992,9 @@ func versionTruth(it item, version string) string {
 	if len(it.toks) != 3 || it.toks[0].text != "$]" || it.toks[2].kind != lexer.Number || version == "" {
 		return ""
 	}
+	if n := it.toks[2].text; len(n) > 1 && n[0] == '0' && n[1] != '.' {
+		return "" // octal, hexadecimal or binary: 05.010 is 5 . 8
+	}
 	v, err1 := strconv.ParseFloat(version, 64)
 	n, err2 := strconv.ParseFloat(strings.ReplaceAll(it.toks[2].text, "_", ""), 64)
 	if err1 != nil || err2 != nil {
