@@ -324,6 +324,11 @@ type statements struct {
 	topSkip []string
 	// analysed is whether f is the file Load reads, whose forest is not narrowed
 	analysed bool
+	// sc is what the file's use statements and BEGIN blocks bring in, and version the resolved perl's `$]`, "" for none
+	sc      *fileScope
+	version string
+	// hinting and globs are what hintSubs gives
+	hinting, globs map[string]bool
 }
 
 // fileSub is a named sub the file declares: its qualified name, prototype, the byte its statement starts at and its
@@ -889,7 +894,7 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 			// require VERSION is a version check, which writes nothing
 			return nil, "", -1
 		case head == "require" && arg.Kind == lexer.Word:
-			if !tpm.Pragmas[r.text(from+1)] {
+			if !pragmas[r.text(from+1)] {
 				// require MODULE imports nothing, but loading it runs its top level, its hint calls and definitions
 				return &effect{kind: loadEffect, class: r.text(from + 1), end: end}, "", -1
 			}
@@ -916,9 +921,9 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 		switch {
 		case guarded != "":
 			return nil, at("an import guarded by " + guarded), -1
-		case method == "unimport" && !tpm.Pragmas[class]:
+		case method == "unimport" && !pragmas[class]:
 			return nil, at("an unimport"), -1
-		case into && !tpm.Pragmas[class]:
+		case into && !pragmas[class]:
 			// shortcut: Import::Into's target package is not read, so another module's import into it is not; upgrade
 			// once a corpus file's import::into of a module costs an oracle site.
 			return nil, at("an " + r.text(from+2) + " of a module"), -1
@@ -1614,7 +1619,7 @@ func (c *compiler) take(b *File) {
 		e.compiling, e.version = c.f, c.f.version(c.module)
 	}
 	c.st = b.statements(c.f, c.module != "")
-	c.sc.st = c.st
+	c.sc.st, c.st.sc, c.st.version = c.st, c.sc, c.s.inc.Version
 	// perl runs each as it reaches its end, so one in another's arguments or block before it: one order for them all
 	c.todo = nil
 	for _, blk := range c.st.begins {
@@ -1937,7 +1942,7 @@ func (s *session) useIf(sc *fileScope, u use) {
 		}
 		// a hint pragma's import or unimport, which the lexer cannot read behind if, is the loader's hint
 		method := ""
-		if tpm.Pragmas[target] {
+		if pragmas[target] {
 			method = map[bool]string{false: "import", true: "unimport"}[u.no]
 		}
 		s.use(sc, use{module: target, list: rest, listGiven: len(rest) > 0, method: method, end: u.end, pkg: u.pkg, at: u.at, no: u.no})

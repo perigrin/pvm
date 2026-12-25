@@ -734,16 +734,74 @@ The loader tags each hint call a module's `import` makes on the compiling
 scope, reading the module (its `.tpm` if one exists, else its chart parse)
 and running nothing (§5.2a). perl 5.42.0 runs `use M LIST` as `BEGIN {
 require M; M->import(LIST) }`, so a hint call there is in force from the end
-of the `use`. Tagged: `feature`, `strict` and `warnings`, each through
-`->import(...)`, `->unimport(...)` (off) and `->import::into($target, ...)`;
-a call inside `if ($flag eq '-x')` where `$flag` ranges over `import`'s
-arguments (a `for` over `@_` or an array taken whole from it, or `while (my
-$flag = shift @args)`), tagged with the flag that selects it and applied only
-where the `use` list names it; another module's `import` called from this
-one's, with that module's tags; a helper sub `import` calls, a `return` in it
-ending the helper alone; and
-`builtin::export_lexically`, a lexical export (a declaration with `Lexical`
-set). A `warnings` tag carries the categories as the call names them, which
+of the `use`. Tagged: `feature`, `strict`, `warnings` and `utf8`, each through
+`->import(...)`, `->unimport(...)` (off) and `->import::into($target, ...)`,
+and on perl 5.42.0 `experimental->import(...)`. A `utf8` hint is reported and
+not told to the lexer.
+
+The loader reads an `import` only while every statement up to and around a hint
+call is of a shape it knows. These are the shapes, and any other that may bear
+on a hint call makes the call a gap:
+
+- a hint call as a statement, or another module's `import` called so, with that
+  module's tags. Its list is literal, or holds a `$] OP NUMBER ? A : B` the
+  resolved perl's version decides;
+- `CLASS->import($_) for WORDS` and `$_->import for WORDS`;
+- a statement under `if` or `unless` on one `$] OP NUMBER`, where the perl is
+  known. A block under one is a gap;
+- a call of a sub of the same file, a `return` in it ending it alone;
+- `my $class = shift;`, `my ($class, $caller) = (shift, caller);`, `my $x =
+  shift->new(...);` and `unshift @args, WORDS;`;
+- `return unless @args;` and `return unless my @args = @_;`, after which the
+  use list holds an element;
+- `while (my $flag = shift @args)` (or `shift`) with branches `if ($flag eq
+  '-x')`: a call in one is tagged with the flag that selects it and applied only
+  where the `use` list names it before an element perl holds false, once for
+  each time it does. `push @args, $class` in the loop changes no flag;
+- `goto &X::import;`.
+
+An exit not every use takes (`return`, `die`, `croak`, `exit`, `next` and the
+like under any other condition) makes each hint call after it a gap: under a
+flag, for the uses that name the flag. A `die` or `croak` within an expression,
+`eval "..." or die $@`, is let pass, since perl refuses the file there.
+
+Other ways to write the same (`for my $flag (@args)`, `my ($class, @args) =
+@_`, `CALL if @args`, `shift` alone, `'FLAG' eq $flag`) are gaps, since no
+surveyed module's hints need them.
+
+`goto &X::import` passes `X`'s `import` the `@_` it is reached with: the use's
+own arguments, less what `shift` took, after the literal words an `unshift @_`
+put before them.
+
+A module with a `.tpm` whose `import` states no `:hint` has its hints read from
+its own source, where it is installed (perigrin, 2026-12-23: "Read the source
+(Recommended)"): those of its `import`, of its `unimport` at a `no`, and of its
+top level where it is first loaded, each with its gaps. The `.tpm` still says what else the module exports and
+defines, and what the source shows of that is not reported. A module not on
+`@INC`, one the chart refuses, or one whose source shows no `import` of its own
+is a gap at the `use`, as it was.
+
+Of two `sub import`s in a file the last is read, as perl keeps it. An `import`
+that a literal glob assignment in the file may replace is a gap.
+
+Code of another file that an `import` runs reaches the caller's scope too, and
+is not followed. It is a hint gap where the code names it, itself or through
+subs of its own file: a sub of another file named or called as `M::f`, `M->f`
+or by its imported name, when that sub may make a hint call or its module is
+not found, or refused with a word in it that a hint call needs, and `require M`, when `M`'s top level may make one and has not run.
+
+So is an `import` that another module exports to `M` or defines as `sub
+M::import`, when it may make a hint call.
+
+Some ways remain silent. An `import` a module inherits is not read, and the
+use has only the record that the module may define subs in its caller, except
+behind a `.tpm`, where it is a gap (issue 01a2a4ee). An `import` another
+module's code puts in `M` under a computed name leaves no record. A method called on an
+object or a class the code does not name, and a `require` of a computed name,
+are not marked: a gap there would be one at nearly every use of `Mojo::Base`.
+And one file is looked at, not what its subs call in a third.
+
+A `warnings` tag carries the categories as the call names them, which
 are what perl keeps in `${^WARNING_BITS}`. A call in only some readings of the
 module's forest is a gap at the `use` and brings no hint. `use M ()` calls no
 `import` and a run-time `require` brings no hints. A `BEGIN { X->import }` in a file applies X's tags
@@ -752,13 +810,14 @@ to that file's own scope from the block's end, as a `BEGIN` block's
 only, while its top level, read as its `import` is, reaches the scope that
 first loads it, by a `use` or a `BEGIN { require M }`, and no later one (both
 measured on 5.42.0). What the loader cannot decide (a call under a condition
-other than a flag test over the arguments, a computed list where a flag
-selects, a hint pragma other than these three named in a `.tpm`, a `.tpm`
-`import` declared with no `:hint`, as every shipped one is until RD retires
-(perigrin's ruling "Hints a shipped `.tpm` cannot yet carry", 2026-12-14), a
-call through a variable, a write to `$^H`, `%^H` or `${^WARNING_BITS}`, an
-import cycle perl never returns from) is a loader gap at the `use`, recorded
-unread and taken as absent, never tagged on.
+the rules above do not decide, a computed list where a flag selects, a hint
+pragma other than these four named in a `.tpm`, a call through a variable or
+by `import_into`, an import called as a sub, a `goto` to a sub no name gives,
+`export_lexically`,
+a write to `$^H`, `%^H` or `${^WARNING_BITS}`, an import cycle perl never
+returns from) is a loader gap at the `use`, recorded unread and taken as
+absent, never tagged on (perigrin, 2026-12-24: "I can't tell so "off" is a
+fine default"). It changes nothing, so a feature already on stays on.
 
 The loader records every sub a module defines, in any package, as
 `Result.Defined` (§5.2a), since perl reads a qualified name as a call once

@@ -93,11 +93,12 @@ use strict;
 use warnings;
 require feature;
 sub import {
-  my ($class, @flags) = @_;
-  for my $flag (@flags) {
+  my $class = shift;
+  return unless my @flags = @_;
+  while (my $flag = shift @flags) {
     if ($flag eq '-strict') { strict->import; warnings->import }
     elsif ($flag eq '-signatures') { feature->import('signatures') }
-    elsif ('-async' eq $flag) { feature->import('try') }
+    elsif ($flag eq '-async') { feature->import('try') }
   }
 }
 1;
@@ -151,24 +152,17 @@ func TestLoaderTagsBeginImport(t *testing.T) {
 	wantHints(t, res, "Bt: feature say @7")
 }
 
-// TestLoaderTagsExportLexically: `builtin::export_lexically` is tagged as a lexical export, with the prototype of the
-// sub it names. On 5.42.0, with Lex.pm below, `use Lex; print foo 1, 2` prints 72 (foo's ($) takes one argument), and
-// `{ use Lex; } foo(1)` dies "Undefined subroutine &main::foo".
-func TestLoaderTagsExportLexically(t *testing.T) {
+// TestLoaderExportLexicallyIsGap: `builtin::export_lexically` declares a sub in the scope compiling, and the loader does
+// not read which: no module surveyed on CPAN calls it, and perl's own that do are listed in the README. On 5.42.0, with
+// Lex.pm below, `use Lex; print foo 1, 2` prints 72 (foo's ($) takes one argument).
+func TestLoaderExportLexicallyIsGap(t *testing.T) {
 	dir := modules(t, map[string]string{"Lex.pm": "package Lex;\nuse builtin;\n" +
-		"sub import { builtin::export_lexically(foo => \\&foo, '$x' => \\my $v, bar => sub { 1 }) }\nsub foo ($) { 7 }\n1;\n"})
+		"sub import { builtin::export_lexically(foo => \\&foo) }\nsub foo ($) { 7 }\n1;\n"})
 	res := Load([]byte("use Lex;\n"), dir)
-	foo := only(t, res, "foo")
-	if !foo.Lexical || !foo.PrototypeKnown || foo.Prototype != "($)" || foo.Module != "Lex" || foo.Pos != 8 {
-		t.Errorf("foo %+v, want a lexical export with prototype ($) at the use's end", foo)
+	if len(decls(res, "foo")) != 0 {
+		t.Errorf("foo declared %+v, want nothing", res.Decls)
 	}
-	if bar := only(t, res, "bar"); !bar.Lexical || bar.PrototypeKnown {
-		t.Errorf("bar %+v, want a lexical export whose prototype is unknown", bar)
-	}
-	if len(decls(res, "$x")) != 0 {
-		t.Errorf("a lexical variable declared %+v, want nothing", res.Decls)
-	}
-	wantGap(t, res, "Lex", "exports bar lexically")
+	wantGap(t, res, "Lex", "makes a hint call the loader does not read")
 }
 
 // TestLoaderHintInSomeReadingsIsGap: a hint call in only some readings of the module's forest is taken as absent, its
@@ -281,7 +275,7 @@ func TestLoaderConditionalHintIsGap(t *testing.T) {
 func TestLoaderComputedFlagArgumentIsGap(t *testing.T) {
 	dir := modules(t, map[string]string{
 		"Mojo/Base.pm": mojoBase,
-		"Both.pm":      "package Both;\nrequire feature;\nsub import { feature->import('say'); for (@_) { if ($_ eq '-s') { feature->import('state') } } }\n1;\n",
+		"Both.pm":      "package Both;\nrequire feature;\nsub import { feature->import('say'); my $c = shift; while (my $f = shift) { if ($f eq '-s') { feature->import('state') } } }\n1;\n",
 	})
 	res := Load([]byte("my $f;\nBEGIN { $f = '-signatures' }\nuse Mojo::Base $f;\n"), dir)
 	wantHints(t, res)
@@ -344,7 +338,7 @@ func TestLoaderFlagTestOnlyOverArguments(t *testing.T) {
 		"Os.pm":  "package Os;\nrequire feature;\nsub import { if ($^O eq 'linux') { feature->import('say') } }\n1;\n",
 		"Cl.pm":  "package Cl;\nrequire feature;\nsub import { my $pkg = caller; if ($pkg eq 'main') { feature->import('say') } }\n1;\n",
 		"Pos.pm": "package Pos;\nrequire feature;\nsub import { my ($c, $flag) = @_; if ($flag eq '-s') { feature->import('say') } }\n1;\n",
-		"Wh.pm":  "package Wh;\nrequire feature;\nsub import { my ($c, @f) = @_; while (my $f = shift @f) { if ($f eq '-s') { feature->import('say') } } }\n1;\n",
+		"Wh.pm":  "package Wh;\nrequire feature;\nsub import { my $c = shift; return unless my @f = @_; while (my $f = shift @f) { if ($f eq '-s') { feature->import('say') } } }\n1;\n",
 	})
 	for module, src := range map[string]string{"Os": "use Os;\n", "Cl": "use Cl;\n", "Pos": "use Pos qw(x -s);\n"} {
 		res := Load([]byte(src), dir)
