@@ -1546,9 +1546,25 @@ file's own sub once it is imported (`use subs 'hex'; sub hex ()
   adds.
 - The table has no reading for a term perl takes in `fc *{$y}` under its
   feature, so it is refused; it was read as a product.
-- `x` before a variable is a method's name, `$y->x`, only where a statement
-  starts (`addStatementX`), so `$z = x $y` is refused. So is `foo(abs x $y)`,
-  after any unary operator; it was read as a repetition.
+- `x` is a word wherever perl expects a term (`addWordX`), so `$z = x $y` is
+  `$y->x`. After a word scope cannot decide it keeps both readings, and after
+  a block's `}` `internal/lexer` cannot tell whether a statement ended: it
+  opens a pattern at the `/` of `x / 2`, which is refused, and reads the `&` of
+  `sub x () {7} x x & 3` as a sub's sigil, as perl does, but in
+  `do {1} x x & 3` too, where perl reads an operator.
+  Two forms are refused where `x` is a constant: after a handle that has the
+  name of another package's constant, or of a lexical one out of scope
+  (`print OUT x & 3`), which the lexer takes for that constant, and after a
+  feature keyword as a handle, its feature off (`print method x %h`), where
+  the table gives `x` no call.
+- An undeclared word before a scalar in a filehandle's slot is the handle, so
+  `binmode x $y` is not perl's `binmode($y->x)`. toke.c's `intuit_method`
+  takes a name that starts with no capital for a method there, after any such
+  operator but `print` and `say`, unless a handle of that name exists
+  (`open(fh, "<x"); printf fh $y{a}, 1;`, and `stderr` always) or the
+  `indirect` feature is off (`use v5.36; my %y; printf out $y{a}, 1;`).
+  Resolve reads neither, and all of these stay accepted
+  (`forest/testdata/wordx.txt`).
 
 ### Families
 

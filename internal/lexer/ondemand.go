@@ -341,7 +341,7 @@ func (l *lexer) historyTail() int {
 
 // mayBeCandidate is Candidate's half that needs no token, checked before the word is lexed so a state is copied
 // only where a word may be read by its declaration: a word starts at pos where a term may stand, and it is no keyword
-// and no `x` unless it may run on past the word bytes (`::`, `'`, or a UTF-8 identifier byte).
+// but `x` unless it may run on past the word bytes (`::`, `'`, or a UTF-8 identifier byte).
 func (l *lexer) mayBeCandidate() bool {
 	if l.pos >= len(l.src) || l.expect == XOperator || l.expect == XPostDeref || l.globStar || l.sawAttrColon || l.attrArgDepth > 0 {
 		return false
@@ -356,7 +356,7 @@ func (l *lexer) mayBeCandidate() bool {
 	if e < len(l.src) && (l.src[e] == ':' || l.src[e] == '\'' || l.src[e] >= 0x80) {
 		return true
 	}
-	return !perlKeywords[string(l.src[l.pos:e])] && string(l.src[l.pos:e]) != "x"
+	return !perlKeywords[string(l.src[l.pos:e])] || string(l.src[l.pos:e]) == "x"
 }
 
 // PlainUnlessCandidate lexes c's source plainly, as Tokenize does, and reports false at the first word OnDemand would

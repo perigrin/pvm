@@ -41,9 +41,6 @@ formats-refused/unterminated.pl table 16
 indirect-objects-refused/func-indirob-unclosed.pl grammar 14
 indirect-objects-refused/lstop-block-unclosed.pl grammar 11
 indirect-objects-refused/methcall-unclosed.pl grammar 8
-indirect-objects-refused/sort-fh-x.pl grammar 11
-indirect-objects-refused/sort-paren-fh-x.pl grammar 11
-indirect-objects-refused/sort-paren-space-fh-x.pl grammar 12
 lex-core-refused/lone-equals.pl grammar 0
 lex-core-refused/missing-term.pl grammar 5
 lex-core-refused/stray-close.pl grammar 8
@@ -53,7 +50,6 @@ list-operators-refused/arrow-arrow.pl grammar 4
 list-operators-refused/arrow-no-method.pl grammar 4
 list-operators-refused/func-comma-first.pl grammar 5
 list-operators-refused/func-two-terms.pl grammar 9
-list-operators-refused/lstop-comma-x-word.pl grammar 11
 list-operators-refused/lstop-two-terms.pl grammar 8
 list-operators-refused/lstop-unclosed.pl grammar 10
 list-operators-refused/lstop-xterm-block-push.pl grammar 11
@@ -92,18 +88,15 @@ my-attributes-refused/two-colons.pl grammar 13
 my-attributes-refused/unclosed-list.pl grammar 8
 named-operators-refused/assign-lt.pl grammar 5
 named-operators-refused/cmp-alone.pl grammar 0
-named-operators-refused/filetest-x-operator.pl grammar 5
 named-operators-refused/func0-argument.pl grammar 5
 named-operators-refused/func0-operand.pl grammar 5
 named-operators-refused/loopex-two-terms.pl grammar 7
 named-operators-refused/loopex-x-operator.pl grammar 7
 named-operators-refused/lt-alone.pl grammar 0
 named-operators-refused/not-empty.pl grammar 3
-named-operators-refused/notop-x-operator.pl grammar 6
 named-operators-refused/require-x-operator.pl grammar 10
 named-operators-refused/two-terms.pl grammar 7
 named-operators-refused/unclosed-paren.pl grammar 8
-named-operators-refused/uniop-x-operator.pl grammar 6
 named-operators-refused/x-after-term-only.pl grammar 4
 package-use-refused/no-lib-word-array.pl grammar 7
 package-use-refused/no-lib-word-not.pl grammar 7

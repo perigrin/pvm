@@ -108,8 +108,8 @@ func TestNarrowLeavesCommittedTerminalSetsUnmutated(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if len(tab.TerminalSets) != 1880 || !slices.EqualFunc(tab.TerminalSets, before, slices.Equal) {
-		t.Errorf("the committed tables hold %d sets after narrowing, or one changed; want the 1880 as they were", len(tab.TerminalSets))
+	if len(tab.TerminalSets) != 1912 || !slices.EqualFunc(tab.TerminalSets, before, slices.Equal) {
+		t.Errorf("the committed tables hold %d sets after narrowing, or one changed; want the 1912 as they were", len(tab.TerminalSets))
 	}
 }
 

@@ -156,7 +156,7 @@ type scopeGrammar struct {
 	noamp, func0sub, uniopsub, lstopsub, methcall0, methcall, bareword int
 	lstop, fn, prototype, privateref, attrlist, my                     int
 	subStmt, sigStmt, pkgStmt, pkgBlock, classStmt, classBlock         int
-	comma, uniop, loopex, require                                      int
+	comma, uniop, loopex, require, mulop, func0, func0op               int
 	// decided is the readings above, term the terminals that begin a term, keyword the readings a feature keyword's
 	// own classes give it (grammar.FeatureReading), and sig and plainSub a sub's with signatures on and off, by symbol id
 	decided, term, keyword, sig, plainSub []bool
@@ -174,11 +174,12 @@ func buildScopeGrammar(tab *grammar.Tables) *scopeGrammar {
 		sigStmt: id("bare_statement_sub_signature"), pkgStmt: id("bare_statement_package_declaration"),
 		pkgBlock: id("bare_statement_package_definition"), classStmt: id("bare_statement_class_declaration"),
 		classBlock: id("bare_statement_class_definition"),
-		comma:      id("PERLY_COMMA"), uniop: id("UNIOP"), loopex: id("LOOPEX"), require: id("KW_REQUIRE")}
+		comma:      id("PERLY_COMMA"), uniop: id("UNIOP"), loopex: id("LOOPEX"), require: id("KW_REQUIRE"), mulop: id("MULOP"),
+		func0: id("FUNC0"), func0op: id("FUNC0OP")}
 	t, subs := id("term"), []int{id("KW_SUB_named"), id("KW_SUB_anon"), id("KW_SUB_named_sig"), id("KW_SUB_anon_sig")}
 	g.ok = !slices.Contains(append([]int{g.noamp, g.func0sub, g.uniopsub, g.lstopsub, g.methcall0, g.methcall, g.bareword,
 		g.lstop, g.fn, g.prototype, g.privateref, g.attrlist, g.my, g.subStmt, g.sigStmt, g.pkgStmt, g.pkgBlock, g.classStmt, g.classBlock,
-		g.comma, g.uniop, g.loopex, g.require, t}, subs...), -1)
+		g.comma, g.uniop, g.loopex, g.require, g.mulop, g.func0, g.func0op, t}, subs...), -1)
 	if g.ok {
 		n := len(tab.Symbols)
 		g.decided, g.term, g.keyword, g.sig, g.plainSub = make([]bool, n), make([]bool, n), make([]bool, n), make([]bool, n), make([]bool, n)
@@ -272,6 +273,8 @@ type resolver struct {
 	dead        map[[2]int]bool  // (token, terminal) readings resolve drops
 	// named is the tokens toke.c forces to a name, a method's class or a glob's, which are no scope-decided words
 	named []bool
+	// afterX is the token after the last x that stays both a word and the operator (repeats)
+	afterX int
 	// gaps are the loader gaps lookup gives, each once
 	gaps map[Gap]bool
 	// global is what globals gives, nil until it is asked
@@ -303,7 +306,7 @@ func resolveWants(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, sco
 		r.attrArg(k, set)
 		r.typedMy(k, set)
 		r.subName(k, set)
-		if !r.named[k] && !r.s.Raw[t.Index].AttrName && !r.feature(k, set) && slices.Contains(set, r.g.noamp) {
+		if !r.named[k] && !r.s.Raw[t.Index].AttrName && !r.feature(k, set) && !r.repeats(k, set) && slices.Contains(set, r.g.noamp) {
 			r.word(k)
 		}
 		r.termAfter(k, set)
@@ -931,6 +934,32 @@ func (r *resolver) xterm(p int) {
 	r.expect(p, func(x int) bool { return r.g.term[x] })
 }
 
+// repeats is whether token k is an x that may be the repetition operator: toke.c looks x up only where no operator is
+// expected (KEY_x), so scope decides nothing of it here, and an x after the operator is a word. A block's } may start a
+// statement, so x after one is decided as a word is, and keeps MULOP; so is an x after such an x (`do {1} x x`).
+func (r *resolver) repeats(k int, set []int) bool {
+	if !r.is(k, "x") || !slices.Contains(set, r.g.mulop) || r.dead[[2]int{k, r.g.mulop}] {
+		return false
+	}
+	before := r.tab.TerminalSets[r.s.Tokens[k-1].TerminalSet]
+	if !slices.Contains(before, r.g.func0) && !slices.Contains(before, r.g.func0op) && (r.feature(k-1, before) ||
+		strings.HasPrefix(r.text(k-1), "CORE::") && !slices.ContainsFunc(before, func(x int) bool { return !r.g.keyword[x] })) {
+		r.dead[[2]int{k, r.g.mulop}] = true // after a keyword that is no term, its feature on or CORE:: before it, x is a name or starts a term: `method x {1}`
+		return false
+	}
+	if r.s.Raw[r.s.Tokens[k-1].Index].OpensBlock || r.afterX == k {
+		r.afterX = k + 1
+		return false
+	}
+	if _, st := r.lookup(r.text(k-1), k-1); st != unknown {
+		r.drop(k, nil) // else the word before may be a call, whose argument x is
+		if r.is(k+1, "x") {
+			r.xterm(k + 1)
+		}
+	}
+	return true
+}
+
 // expect drops token p's readings but those keep holds, where p can begin a term and keep holds one of them.
 // A feature keyword's own readings stand, for feature decides them: toke.c reads `when` as the statement modifier after
 // `next` as after any term.
@@ -941,14 +970,6 @@ func (r *resolver) expect(p int, keep func(x int) bool) {
 	set := r.tab.TerminalSets[r.s.Tokens[p].TerminalSet]
 	if !slices.ContainsFunc(set, func(x int) bool { return r.g.term[x] }) || !slices.ContainsFunc(set, keep) { // a term-only token stays: internal/lexer reads `hex & 3` as a call whatever hex is
 		return
-	}
-	if r.is(p, "x") {
-		if _, st := r.lookup("x", p); st == declared {
-			// shortcut: toke.c calls a declared x here, which the token table gives no call reading after a word
-			// (addStatementX), so the operator stands: perl's verdict, not its grouping; upgrade when x carries the
-			// scope-decided readings wherever no operator is expected.
-			return
-		}
 	}
 	for _, x := range set {
 		if !keep(x) && !r.g.keyword[x] {
