@@ -313,18 +313,15 @@ func (w *nodeWalk[N]) flattens(arg N) bool {
 }
 
 // returnsList is calls.go's callReturnsList for a builtin: one of its candidates answers a list, which undef's does
-// not.
+// not, or answers Any, which CORE.tpm says of a builtin that gives what code it runs gives, `eval "1, 2"`.
 func (w *nodeWalk[N]) returnsList(n N) bool {
 	name, _, _ := w.builtinCall(n)
-	switch name {
-	case "undef":
+	if name == "undef" {
 		return false
-	case "eval", "evalbytes":
-		return true
 	}
 	sigs := w.core.builtin(name)
 	return len(sigs) == 0 || slices.ContainsFunc(sigs, func(s types.Signature) bool {
-		return s.Returns&(types.Array|types.Hash) != 0 && types.IsSubtype(s.Returns, types.List)
+		return s.Returns == types.Any || s.Returns&(types.Array|types.Hash) != 0 && types.IsSubtype(s.Returns, types.List)
 	})
 }
 

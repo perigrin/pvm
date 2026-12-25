@@ -1093,6 +1093,12 @@ words).
     `Uncounted`. CORE.tpm writes `Maybe[Scalar]`, which is `Scalar`, for the
     slot of `defined`, `exists` and `delete`, the builtins perl 5.42.0 -c
     refuses an aggregate in.
+
+  `:extra_args` marks a sub that perl compiles a call of with more arguments
+  than its signature takes. The package lists it in `ExtraArgs`, and its
+  signature and prototype are unchanged. CORE.tpm writes it on `eval`,
+  `evalbytes`, `goto`, `not`, `prototype` and `scalar`. RD accepts the word
+  and does nothing with it.
 - `derive.go`: between a sub's prototype and its types, the table of
   `docs/rfcs/0001-type-libraries.md` read both ways.
 - `levels.go`: the precedence order from `:equiv`, `:tighter` and `:looser`,

@@ -23,6 +23,8 @@ type coreTypes struct {
 	failureUndef map[string]bool
 	// uncounted are the builtins CORE.tpm writes a Maybe[T] parameter for: an aggregate there is not its count.
 	uncounted map[string]bool
+	// extraArgs are the builtins CORE.tpm marks `:extra_args`.
+	extraArgs map[string]bool
 }
 
 // coreTables is tpm.CORE's package indexed, once per process.
@@ -32,7 +34,7 @@ var coreTables = sync.OnceValues(func() (*coreTypes, error) {
 		return nil, err
 	}
 	c := &coreTypes{builtins: core.Signatures, protos: core.Protos, ops: map[[2]string][]types.Signature{}, class: map[[2]string]string{},
-		failureUndef: core.FailureUndef, uncounted: core.Uncounted}
+		failureUndef: core.FailureUndef, uncounted: core.Uncounted, extraArgs: core.ExtraArgs}
 	for _, op := range core.Operators {
 		key := [2]string{op.Name, op.Fixity}
 		c.ops[key] = append(c.ops[key], op.Sig)
@@ -61,11 +63,10 @@ func (c *coreTypes) accepts(name string, n int) (ok, known bool) {
 }
 
 // takesExtra is whether perl 5.42.0 compiles a call of the builtin name with more arguments than it takes, `close($x,
-// $x)`: one whose only slot is a handle, `*`, or a reference to what it is given, `\[$@%*]`, and six more
-// (TestBuiltinArityIsPerls).
+// $x)`: one CORE.tpm marks `:extra_args`, or whose only slot is a handle, `*`, or a reference to what it is given,
+// `\[$@%*]` (TestBuiltinArityIsPerls).
 func (c *coreTypes) takesExtra(name string) bool {
-	switch name {
-	case "eval", "evalbytes", "goto", "not", "prototype", "scalar":
+	if c.extraArgs[name] {
 		return true
 	}
 	proto := strings.Trim(c.protos[name], "()")

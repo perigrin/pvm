@@ -318,9 +318,11 @@ Builtins and operators are typed from `CORE.tpm` as `tpm.CORE` reads it: a
 builtin's candidates by its name, an operator's by its spelling and fixity,
 and whether an operator yields an operand (`||`, `and`) by the class
 `CORE.tpm` puts it in. No file of the walk keeps a table of builtins or
-operators beside it (`TestNodeInferCoreTablesFromTpm`), save the names of the
-six builtins, not said by their declaration, that perl compiles with extra
-arguments and the two that take none (`takesExtra`, `checkBuiltinArity`).
+operators beside it (`TestNodeInferCoreTablesFromTpm`). The builtins perl
+compiles with extra arguments are those `CORE.tpm` marks `:extra_args`, and
+those whose prototype is one handle or one reference (`takesExtra`).
+`checkBuiltinArity` names the two that perl compiles with no argument though
+their declaration asks for one, `not` and `do`.
 
 ## Calls, subs and packages
 

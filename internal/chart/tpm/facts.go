@@ -52,6 +52,8 @@ type Package struct {
 	// Uncounted are the subs a parameter of which is written `Maybe[T]`: an array or a hash there is refused rather
 	// than taken as its count, as perl refuses `defined(@a)`. RD reads the parameter as Undef|T, the same type.
 	Uncounted map[string]bool
+	// ExtraArgs are the subs marked `:extra_args`: perl compiles a call of one with more arguments than it takes.
+	ExtraArgs map[string]bool
 }
 
 // Hint is one hint call an import makes on its caller's compiling scope (design §5.2a): Pragma (feature, strict or
@@ -314,7 +316,7 @@ var subAttrs = map[string]bool{
 	"export": true, "export_ok": true, "unary": true, "listop": true, "context": true,
 	"infix": true, "prefix": true, "postfix": true,
 	"tighter": true, "looser": true, "equiv": true, "assoc": true,
-	"keyword": true, "statement": true, "sublike": true, "hint": true,
+	"keyword": true, "statement": true, "sublike": true, "hint": true, "extra_args": true,
 }
 
 // arity is how many operands each fixity takes.
@@ -449,6 +451,12 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 			proto = "(" + a.args + ")"
 		}
 		p.Protos[name] = proto
+	}
+	if _, ok := attrNamed(attrs, "extra_args"); ok {
+		if p.ExtraArgs == nil {
+			p.ExtraArgs = map[string]bool{}
+		}
+		p.ExtraArgs[name] = true
 	}
 	if sig == nil {
 		return

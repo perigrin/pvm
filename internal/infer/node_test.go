@@ -4,12 +4,14 @@
 package infer_test
 
 import (
+	"fmt"
 	"go/ast"
 	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
 	"hash/fnv"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -347,9 +349,28 @@ func TestNodeInferCoreTablesFromTpm(t *testing.T) {
 		}
 	}
 
-	names := map[string]bool{}
+	for _, table := range coreNameTables(t, core, newWalkFiles(t)) {
+		t.Error(table)
+	}
+	bad := filepath.Join(t.TempDir(), "bad.go")
+	src := "package p\n\nvar a = []string{\"push\", \"shift\"}\n\nfunc f(s string) int {\n\tswitch s {\n\tcase \"push\", \"shift\":\n\t\treturn 1\n" +
+		"\tcase \"push\":\n\t}\n\treturn 0\n}\n"
+	if err := os.WriteFile(bad, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := coreNameTables(t, core, []string{bad}); len(got) != 2 {
+		t.Errorf("a literal and a case arm of two builtins and one of one: found %v, want the first two", got)
+	}
+}
+
+// coreNameTables is each table of names kept beside CORE.tpm, core, in files, Go sources of any package: a composite
+// literal that holds two or more names of its builtins or operators, and a case arm that lists two or more of its
+// builtins. A case arm of operators is not one: `case "||", "//":` is what the code does with them.
+func coreNameTables(t *testing.T, core *tpm.Package, files []string) []string {
+	t.Helper()
+	names, builtins := map[string]bool{}, map[string]bool{}
 	for name := range core.Signatures {
-		names[name] = true
+		names[name], builtins[name] = true, true
 	}
 	for _, o := range core.Operators {
 		names[o.Name] = true
@@ -357,32 +378,40 @@ func TestNodeInferCoreTablesFromTpm(t *testing.T) {
 	for _, sigil := range []string{"$", "@", "%", "&", "*"} {
 		delete(names, sigil) // a sigil names a variable's kind, not the operator spelled the same
 	}
+	var out []string
 	fs := token.NewFileSet()
-	for _, file := range newWalkFiles(t) {
+	for _, file := range files {
 		f, err := parser.ParseFile(fs, file, nil, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
-			lit, ok := n.(*ast.CompositeLit)
-			if !ok {
-				return true
+			var list []ast.Expr
+			listed := names
+			switch n := n.(type) {
+			case *ast.CompositeLit:
+				list = []ast.Expr{n}
+			case *ast.CaseClause:
+				list, listed = n.List, builtins
 			}
 			var hits []string
-			ast.Inspect(lit, func(n ast.Node) bool {
-				if s, ok := n.(*ast.BasicLit); ok && s.Kind == token.STRING {
-					if v, err := strconv.Unquote(s.Value); err == nil && names[v] {
-						hits = append(hits, v)
+			for _, e := range list {
+				ast.Inspect(e, func(n ast.Node) bool {
+					if s, ok := n.(*ast.BasicLit); ok && s.Kind == token.STRING {
+						if v, err := strconv.Unquote(s.Value); err == nil && listed[v] {
+							hits = append(hits, v)
+						}
 					}
-				}
-				return true
-			})
+					return true
+				})
+			}
 			if len(hits) >= 2 {
-				t.Errorf("%s: a table of CORE.tpm's names beside CORE.tpm: %v", fs.Position(lit.Pos()), hits)
+				out = append(out, fmt.Sprintf("%s: a table of CORE.tpm's names beside CORE.tpm: %v", fs.Position(n.Pos()), hits))
 			}
 			return true
 		})
 	}
+	return out
 }
 
 // newWalkFiles is every non-test file of package infer that imports neither internal/lower nor internal/parse: the

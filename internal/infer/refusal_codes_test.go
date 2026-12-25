@@ -10,7 +10,9 @@ import (
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/load"
+	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/infer"
+	"tamarou.com/pvm/internal/types"
 )
 
 // refusalSource is a line of testdata/refusal_codes.txt: a source, and the code of perl's error, "-" where it compiles.
@@ -89,9 +91,19 @@ func TestRefusalCodesAsInferDiagnostics(t *testing.T) {
 }
 
 // TestBuiltinArityIsPerls: a call of a builtin is refused for its count of arguments where perl 5.42.0 refuses it so, and
-// for the same reason, for none to six arguments. Where perl has another error first, "x", nothing is asked.
+// for the same reason, for none to six arguments. Where perl has another error first, "x", nothing is asked. CORE.tpm
+// marks `:extra_args` each builtin perl compiles with six where its signature takes fewer, and no other, but for one
+// whose prototype is a handle or a reference, which says it: the walk counts no arguments of goto, one of those marked.
 func TestBuiltinArityIsPerls(t *testing.T) {
+	core, err := tpm.CORE()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, f := range recorded(t, "testdata/builtin_arity.txt", 3) {
+		sigs, proto := core.Signatures[f[0]], strings.Trim(core.Protos[f[0]], "(;)")
+		if want := f[2][6] == 'y' && len(sigs) > 0 && !types.Accepts(sigs, 6) && !strings.HasPrefix(proto, "*") && !strings.HasPrefix(proto, `\`); core.ExtraArgs[f[0]] != want {
+			t.Errorf("%s: marked :extra_args is %v, want %v: perl says %s", f[0], !want, want, f[2])
+		}
 		name, args := f[0], []string{f[1], "$x", "$x", "$x", "$x", "$x"}
 		for n, verdict := range f[2] {
 			if verdict == 'x' {

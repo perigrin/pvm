@@ -50,6 +50,17 @@
 # HASH or ARRAY element", where ref(@a) and not(@a) take the count silently.
 # Maybe[Scalar] is Scalar, so the slot's type is unchanged.
 #
+# :extra_args marks a builtin perl compiles a call of with more arguments
+# than its signature takes. On 5.42.0
+#
+#   perl -ce 'my $x; CORE::KW($x, $x)'
+#
+# is "syntax OK" for the six marked, eval, evalbytes, goto, not, prototype
+# and scalar, where lc and localtime are "Too many arguments for lc". The
+# signature says what the builtin takes. A builtin whose one slot is a
+# handle, `close($x, $x)`, or a reference to what it is given compiles so
+# too, and has no mark, since its prototype says it.
+#
 # The set those were drawn from was then differenced against perl's own:
 # all 266 names in regen/keywords.pl, each absent one put to perl in
 # expression position,
@@ -287,11 +298,11 @@ sub endservent () Boolean;
 # ARGV files, which a signature cannot tell from `eof`. eof yields a
 # boolean; tell the position, -1 for a closed handle.
 sub eof (Glob *fh = ${^LAST_FH}) Boolean;
-sub eval :unary (Str $code = $_) Any;
+sub eval :unary :extra_args (Str $code = $_) Any;
 # evalbytes runs a string of bytes, `$_` with none (measured: `$_ =
 # "4*2"; evalbytes()` is 8), and yields what eval does, its last value:
 # evalbytes("(1,2)") is (1, 2), and the empty list on a syntax error.
-sub evalbytes (Str $code = $_) Any;
+sub evalbytes :extra_args (Str $code = $_) Any;
 sub exists :unary (Maybe[Scalar] $element) Boolean;
 # exit never returns. Its status is 0 with none, as with exit(0) or
 # exit(undef), and truncated to an integer: exit 3.7 exits 3 (measured).
@@ -445,7 +456,7 @@ multi sub gmtime (Int $time = time) List[Int];
 # `goto $x = 1` being `goto ($x = 1)`, as perlop puts it, so the line states
 # `:equiv(=)` where a named unary's shape would place it tighter than `<`
 # (RFC 0001, "Precedence is a relation between operators").
-sub goto :unary :equiv(=) (Str|Code $label = "") None;
+sub goto :unary :equiv(=) :extra_args (Str|Code $label = "") None;
 # hex and oct read a string of digits, `$_` with none, and yield its
 # integer: hex("ff") is 255 as an IV, hex("zz") 0, oct("755") 493. oct
 # reads a 0x, 0b or 0o prefix, hex only 0x. Past an IV the integer is
@@ -541,7 +552,7 @@ sub msgsnd (Int $id, Str $msg, Int $flags) Int;
 # `not @a` is false) and yields a boolean. perl's `$;` is its own parse,
 # which takes nothing too: `not()` compiles and is true. `$;` keeps its
 # `;`, which no type states.
-sub not :prototype($;) (Scalar $x) Boolean;
+sub not :prototype($;) :extra_args (Scalar $x) Boolean;
 # Measured as hex, above.
 sub oct (Str $string = $_) Int|Inf;
 # open takes a handle and then a mode and a LIST: a mode with the file
@@ -570,7 +581,7 @@ sub pos :prototype(;\[$*]);
 # (measured: `$_ = "CORE::push"; prototype` is "\@@", prototype(\&CORE::push)
 # the same), and yields the prototype, or undef for a sub with none or a
 # builtin whose parse is its own (prototype("CORE::print") is undef).
-sub prototype (Str|Code $function = $_) Str|Undef;
+sub prototype :extra_args (Str|Code $function = $_) Str|Undef;
 # push, unshift and splice take a LIST, not Any. Everything flattens into
 # it -- measured, scalars, arrays, hashes and refs all append -- so List
 # accepts every value Any did, while still excluding Code and Glob. Any is
@@ -657,7 +668,7 @@ sub rmdir (Str $dir = $_) Int;
 # `scalar(@a)` is 3). The return type depends on the argument and is
 # inference's to compute -- a signature can only name one type, and this
 # builtin's answer is "whatever the argument becomes".
-sub scalar (Scalar $expr) Scalar;
+sub scalar :extra_args (Scalar $expr) Scalar;
 # seek yields true, or false for a closed handle (measured).
 sub seek (Glob *fh, Int $position, Int $whence) Boolean;
 # Measured as closedir, above.
