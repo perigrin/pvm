@@ -1267,8 +1267,10 @@ file's own sub once it is imported (`use subs 'hex'; sub hex ()
 - `use constant lock => 5; sub lock ($); lock + $y` keeps the term, where perl
   adds.
 - The table has no reading for a term perl takes in `fc *{$y}` under its
-  feature, nor for `x` as a word after a unary operator, as in `foo(-M x $y)`,
-  so these are refused; they were read as a product and a repetition.
+  feature, so it is refused; it was read as a product.
+- `x` before a variable is a method's name, `$y->x`, only where a statement
+  starts (`addStatementX`), so `$z = x $y` is refused. So is `foo(abs x $y)`,
+  after any unary operator; it was read as a repetition.
 
 ### Families
 
