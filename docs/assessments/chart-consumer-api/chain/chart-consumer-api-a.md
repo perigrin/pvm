@@ -3106,7 +3106,7 @@ This replaces issue `01a2a5ac`, whose text was lost with a machine on 2026-12-25
 
 ```yaml
 title: Read what a module's import turns on, from its source
-state: pending
+state: done
 urgency: normal
 milestone: chart-consumer-api-a
 blocks:
@@ -3114,7 +3114,20 @@ blocks:
 - 01a2aabe-98a0-7c82-ba68-56dcf1ff74d4
 - 01a2aabe-a19e-7b16-802d-a5f7f5d75301
 created: 2026-12-25T01:09:05.383651304Z
-updated: 2026-12-25T01:23:02.262404773Z
+updated: 2026-12-25T12:26:40.029082963Z
+sessions:
+- start_sha: 609a455c87616f5f383f901a925655a5b2d886cd
+  end_sha: 609a455c87616f5f383f901a925655a5b2d886cd
+  commits: 0
+  started_at: 2026-12-25T12:25:54.3735312Z
+  ended_at: 2026-12-25T12:25:54.972317303Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-169
+  timestamp: 2026-12-25T12:25:54.3735312Z
+- state: done
+  actor: agent:83bb085ccd05-169
+  timestamp: 2026-12-25T12:25:54.972317303Z
 ```
 
 The loader reads the hints a module's `import` sets, such as Mojo::Base's, instead of leaving a gap. Only a write to `$^H` or `%^H` is a hint call; a sub assigned to a glob in the file's own BEGIN belongs to that file; `\&{...}` and `\&$x` are not calls. Branch `chart/real-imports`.
