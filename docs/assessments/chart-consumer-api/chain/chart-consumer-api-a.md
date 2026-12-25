@@ -2505,7 +2505,7 @@ The copy of this issue was lost with a machine on 2026-12-25. This is the text o
 
 ```yaml
 title: Report survivors that disagree as G8 diagnostics, bound infer's branching, and build the CST from infer's choices
-state: pending
+state: in-progress
 urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
@@ -2516,7 +2516,19 @@ blocks:
 - 01a27252-ec34-7872-8ea7-1ee72bf8ea89
 - 01a2a934-bc3f-7755-9f30-3c5e101dfcd9
 created: 2026-12-14T02:12:46.715640481Z
-updated: 2026-12-25T01:23:01.283352727Z
+updated: 2026-12-25T18:36:24.824440304Z
+sessions:
+- start_sha: d47bb73ca6d9214aedb8410346549d1fe031497c
+  end_sha: ""
+  commits: 0
+  started_at: 2026-12-25T18:36:24.824440304Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-176
+  timestamp: 2026-12-25T18:36:24.824440304Z
+labels:
+- model:opus
+assigned: agent:83bb085ccd05-176
 ```
 
 ## Prerequisites
@@ -3712,6 +3724,51 @@ G5. The goldens under `internal/infer/testdata/lowered` are written from what pe
 
 The copy of this issue was lost with a machine on 2026-12-25. This is the text of 15 December 2026 (`docs/assessments/chart-consumer-api/chain/issues.json`); later changes to it are lost, except where it says so.
 
+<!-- zhi:issue 01a2ae83-703f-7f68-bef0-eaa2da9f35b1 -->
+## Narrow on every condition the old infer narrows on
+
+```yaml
+title: Narrow on every condition the old infer narrows on
+state: in-progress
+urgency: normal
+milestone: chart-consumer-api-a
+blocks:
+- 01a27252-ec46-76bb-8dd2-399184d82f82
+created: 2026-12-25T18:42:59.263665235Z
+updated: 2026-12-25T18:43:01.094299578Z
+sessions:
+- start_sha: 6118d1fd0b66c78a1e12cc1bbeb2cae47bf2ae04
+  end_sha: ""
+  commits: 0
+  started_at: 2026-12-25T18:43:01.094299578Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-177
+  timestamp: 2026-12-25T18:43:01.094299578Z
+labels:
+- model:opus
+assigned: agent:83bb085ccd05-177
+```
+
+## Why
+
+The old infer narrows a variable on conditions that the new one does not know yet. No golden shows them except the first, but the old infer uses them to stay silent on ordinary code, so without them the switch (01a27252-ec46) could bring false errors. Found by the author of `infer/golden-symbols`, 2026-12-25.
+
+- `defined $a[0]` (flow/element_guard): a read of `$a[0]` uses the test, a write to `@a` ends it
+- an assignment as the condition: `if (my $x = f()) { ... }`
+- `ref($x) eq 'ARRAY'` and the other names ref returns
+- the else side of a ternary
+- the class name in `$x isa Foo` and `$x->isa('Foo')`
+
+## What
+
+Compare with the old infer's narrowing code, case by case, so that this list is complete. A fact that perl does not guarantee is not taken over, only named here.
+
+## Acceptance criteria
+
+- [ ] Each condition above narrows as perl 5.42.0 guarantees, and a write ends it (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestNarrowingLikeOldInfer$" -v 2>&1 | grep -q -- "--- PASS: TestNarrowingLikeOldInfer ("'`)
+- [ ] No diagnostic on the two corpora appears that the old infer does not give, unless perl agrees with it (the comparison's result is recorded here before closing)
+
 <!-- zhi:issue 01a27252-ec46-76bb-8dd2-399184d82f82 -->
 ## Move psc check, analyze and parse onto the chart and the new infer, and the e2e harness off lower
 
@@ -3730,13 +3787,14 @@ blocked_by:
 - 01a2ae4b-a73c-77ab-b3b2-32135f7909cc
 - 01a2ae74-6cf8-76c4-ad3f-99678dca2a10
 - 01a27252-ec80-7992-96c2-26e4cf2b8af8
+- 01a2ae83-703f-7f68-bef0-eaa2da9f35b1
 blocks:
 - 01a27252-ec5a-706d-a4a2-21b1fb6ac5ba
 - 01a27252-ec93-760c-b9fb-33e612619b81
 - 01a27252-ecb7-7d24-b556-c7dfdf954cbb
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
 created: 2026-12-14T02:12:46.789981881Z
-updated: 2026-12-25T18:28:05.428925286Z
+updated: 2026-12-25T18:43:00.966868595Z
 ```
 
 ## Prerequisites
