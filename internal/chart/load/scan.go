@@ -37,6 +37,7 @@ type file struct {
 // the statements of the file that runs it; nil for a use. method is, for a `CLASS->import` or `->unimport` call rather
 // than a use statement, which it calls.
 type use struct {
+	tried           bool // in an eval, which outlives a module not found
 	module, version string
 	list            []item
 	listGiven       bool

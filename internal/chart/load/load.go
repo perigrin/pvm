@@ -106,6 +106,9 @@ type Result struct {
 	Skipped   []Skipped
 	Error     *CompileError
 	Errors    []*CompileError
+	// Withheld are the modules and files not found at the file's statements that are no error since perl may find them,
+	// with why, in file order.
+	Withheld []Unread
 	// Opened is the end of the file's statement that led to the first load of a module from its .tpm, directly or
 	// through other modules, from which every package is open; 0 for none.
 	Opened int
@@ -531,7 +534,9 @@ func (s *session) module(name string) *entry {
 const notFound = "not found"
 
 // NotFound is whether u is unread because no directory holds its module, or the source its .tpm leaves something to.
-func (u Unread) NotFound() bool { return strings.HasSuffix(u.Reason, notFound) }
+func (u Unread) NotFound() bool {
+	return strings.HasPrefix(u.Reason, notFound) || strings.HasSuffix(u.Reason, notFound)
+}
 
 // find is name's source as parse.DirLoader finds it, each @INC entry in order (a relative one against the
 // invocation's working directory): a module `My::Mod` as `My/Mod.pm` and
@@ -629,6 +634,9 @@ func (s *session) locate(u use) *entry {
 		}
 		s.fail(u.module, u.end, fmt.Sprintf("Can't locate %s.pm in @INC%s %s", path, hint, s.checked()))
 	}
+	if s.nested == 0 && s.whole && s.partial != "" && !u.tried {
+		s.withhold(u.module, u.end, notFound+", but perl may look elsewhere: "+s.partial)
+	}
 	if s.inc.Known && s.partial != "" {
 		return &entry{reason: notFound + "; @INC is not known in full: " + s.partial}
 	}
@@ -639,6 +647,12 @@ func (s *session) locate(u use) *entry {
 func (s *session) fail(module string, pos int, message string) {
 	s.res.Errors = append(s.res.Errors, &CompileError{Module: module, Pos: pos, Message: message})
 	s.res.Error = s.res.Errors[0]
+}
+
+// withhold records a module or file not found at a statement of the top-level file ending at pos where perl may find it,
+// and why.
+func (s *session) withhold(module string, pos int, why string) {
+	s.res.Withheld = append(s.res.Withheld, Unread{Module: module, Pos: pos, Reason: why})
 }
 
 // checked is perl 5.42.0's list of the @INC entries a Can't locate searched: `(@INC entries checked: /a /b)`, and
