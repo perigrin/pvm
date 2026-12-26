@@ -27,7 +27,9 @@ type NodeProjectIndex struct {
 	// Cache is what the index's loads read modules through, so that a module many files use is parsed once. The index has
 	// one of its own; indexes on different @INCs may be given the same, before either analyses a file.
 	Cache *load.ModuleCache
-	inc   load.INC
+	// Stop, unless nil, is asked once a file is parsed; an error it gives ends the analysis there.
+	Stop func() error
+	inc  load.INC
 	// modules is each module asked for, by name; files each file analysed, or being analysed, by path, empty without
 	// FollowSource.
 	modules map[string]*nodeModule
@@ -120,6 +122,11 @@ func (idx *NodeProjectIndex) AnalyzeSource(path string, src []byte) (*NodeFileAn
 		return nil, refused
 	}
 	a := &NodeFileAnalysis{NodeAnalysis: &NodeAnalysis{Symbols: NewSymbolTable()}, SPPF: s, Loaded: loaded}
+	if idx.Stop != nil {
+		if err := idx.Stop(); err != nil {
+			return nil, err
+		}
+	}
 	if idx.FollowSource {
 		idx.files[path] = a // only a call followed into the file reads it again
 	}

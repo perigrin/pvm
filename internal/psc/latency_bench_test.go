@@ -140,6 +140,33 @@ func BenchmarkLatencyEdit(b *testing.B) {
 	})
 }
 
+// BenchmarkLatencyTyping: what a request waits for after 8 edits typed 60 ms
+// apart, on the server's own debounces. The edits are not in the time.
+func BenchmarkLatencyTyping(b *testing.B) {
+	const uri, edits = "untitled:edit5k.pl", 8
+	src := latencySource(b)
+	bufs := latencyEdits(src, b.N*edits)
+	s := NewLSPServer()
+	defer s.Shutdown()
+	s.open(uri, 0, src)
+	s.snapshot(uri)
+	times := make([]time.Duration, b.N)
+	for i := range b.N {
+		for j := range edits {
+			time.Sleep(60 * time.Millisecond)
+			s.change(uri, i*edits+j+1, bufs[i*edits+j])
+		}
+		start := time.Now()
+		if s.snapshot(uri) == nil {
+			b.Fatal("the document is closed")
+		}
+		times[i] = time.Since(start)
+	}
+	p50, p99 := percentiles(times)
+	b.ReportMetric(float64(p50)/float64(time.Millisecond), "ms/p50")
+	b.ReportMetric(float64(p99)/float64(time.Millisecond), "ms/p99")
+}
+
 // scaleSubs is the offset of every `sub scale {` line in src, in order.
 func scaleSubs(src []byte) []int {
 	marker := []byte("\nsub scale {")

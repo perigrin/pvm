@@ -47,6 +47,9 @@ type Diagnostic struct {
 	Suggestion string // guard suggestion text, e.g. "Add guard: if (defined($x)) { ... }"
 	// Unread is the import a note rests on that would be an error, had the loader read all of it; the zero Unread elsewhere.
 	Unread load.Unread
+	// Kept is what Message says without naming a line, for an editor whose text has changed since; "" where Message
+	// names none.
+	Kept string
 }
 
 // Machine-readable diagnostic code constants.

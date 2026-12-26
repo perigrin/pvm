@@ -474,7 +474,9 @@ func (w *nodeWalk[N]) report(d Diagnostic) {
 	}
 	if u := d.Unread; u.Module != "" { // perigrin, 2026-12-24: "accepted with a note unless we know exactly why perl would reject something"
 		d.Severity = Info
-		d.Message += ", unless " + u.Module + " changes that; it was not read in full: " + u.Reason
+		d.Message += ", unless " + u.Module + " changes that; it was not read in full"
+		d.Kept = d.Message
+		d.Message += ": " + u.Reason
 	}
 	if d.Code == CodeAmbiguous && w.ambiguousAt(d) {
 		return

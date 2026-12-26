@@ -36,6 +36,7 @@ type chartChecker struct {
 	opts     infer.Options
 	indexes  map[string]*infer.NodeProjectIndex
 	cache    *load.ModuleCache // the indexes'
+	stop     func() error      // the indexes'
 }
 
 // newChartChecker is the checker for the files under target, on @INC as incRoots gives it, with why as incRoots'.
@@ -71,7 +72,7 @@ func (c *chartChecker) analyze(path string, source []byte) (*infer.NodeFileAnaly
 	idx := c.indexes[key]
 	if idx == nil {
 		idx = infer.NewNodeProjectIndex(inc)
-		idx.Options, idx.Cache = c.opts, c.cache
+		idx.Options, idx.Cache, idx.Stop = c.opts, c.cache, c.stop
 		c.indexes[key] = idx
 	}
 	return idx.AnalyzeSource(path, source)
@@ -151,7 +152,7 @@ func gathered(diags []infer.Diagnostic, source []byte) []infer.Diagnostic {
 		if last := len(lines[i]) - 1; last > 0 {
 			at = "lines " + strings.Join(lines[i][:last], ", ") + " and " + lines[i][last]
 		}
-		out[i].Message += fmt.Sprintf(" (and %d more, at %s)", n, at)
+		out[i].Message += fmt.Sprintf(" (and %d more, at %s)", n, at) // Kept has none of it
 	}
 	return out
 }
@@ -309,9 +310,9 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis) []infer.Diagnostic {
 	for _, e := range res.Loaded.Errors {
 		failed[e.Pos] = true
 	}
-	note := func(at int, name, msg string, from load.Unread) {
+	note := func(at int, name, msg, kept string, from load.Unread) {
 		out = append(out, infer.Diagnostic{StartByte: uint32(at), EndByte: uint32(at + len(name)), Severity: infer.Info,
-			Code: CodeUnreadImport, Message: msg, Suggestion: settles(from)})
+			Code: CodeUnreadImport, Message: msg, Kept: kept, Suggestion: settles(from)})
 	}
 	noted := map[string]bool{}
 	for _, e := range res.Loaded.Errors {
@@ -357,8 +358,8 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis) []infer.Diagnostic {
 				mods = append(mods, m.Module)
 			}
 		}
-		note(g.first.Byte, g.first.Name, fmt.Sprintf("%s; it may come from %s, not read in full: %s", msg,
-			strings.Join(mods, " or "), g.first.From[0].Reason), g.first.From[0])
+		msg += "; it may come from " + strings.Join(mods, " or ") + ", not read in full"
+		note(g.first.Byte, g.first.Name, msg+": "+g.first.From[0].Reason, msg, g.first.From[0])
 	}
 	for _, u := range res.Loaded.Unread {
 		if u.Supplied && !explained[u.Pos] {
@@ -366,7 +367,7 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis) []infer.Diagnostic {
 			if i := slices.IndexFunc(res.Loaded.Unread, func(f load.Unread) bool { return f.Module == u.Module && !f.Supplied }); i >= 0 {
 				from = res.Loaded.Unread[i]
 			}
-			note(u.Pos, u.Name, u.Reason, from)
+			note(u.Pos, u.Name, u.Reason, "", from)
 		}
 	}
 	return out

@@ -295,6 +295,9 @@ func visibleRange(text *Document, start, end uint32) lspRange {
 		return r
 	}
 	at := min(int(start), len(text.Text))
+	for at > 0 && at < len(text.Text) && !utf8.RuneStart(text.Text[at]) {
+		at--
+	}
 	c, size := utf8.DecodeRune(text.Text[at:])
 	if end <= start || size == 0 || unicode.IsSpace(c) {
 		before := bytes.TrimRightFunc(text.Text[:at], unicode.IsSpace)

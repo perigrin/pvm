@@ -5,6 +5,7 @@ package psc
 
 import (
 	"bytes"
+	"cmp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -260,7 +261,8 @@ func nameIn(text []byte, sp byteSpan, sym infer.Symbol) byteSpan {
 	return sp
 }
 
-// diagnostics is what d's analysis reported, placed in d.text, less what is on a line changed since.
+// diagnostics is what d's analysis reported, placed in d.text, less what is on a line changed since, by
+// messages that name no line.
 func (d *document) diagnostics() []infer.Diagnostic {
 	if len(d.edits) == 0 {
 		return d.diags
@@ -269,6 +271,7 @@ func (d *document) diagnostics() []infer.Diagnostic {
 	for _, g := range d.diags {
 		if sp, ok := d.moved(byteSpan{int(g.StartByte), int(g.EndByte)}, untouchedLines); ok {
 			g.StartByte, g.EndByte = uint32(sp.start), uint32(sp.end)
+			g.Message = cmp.Or(g.Kept, g.Message)
 			diags = append(diags, g)
 		}
 	}

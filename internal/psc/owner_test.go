@@ -325,6 +325,25 @@ func TestParseSlotsCapConcurrentParses(t *testing.T) {
 	assert.Len(t, r.computed(), len(uris), "the rest parse once a slot frees")
 }
 
+// TestWaitingParsesOfOldTextsAreSkipped: of the texts typed while every slot is held, only the last is parsed.
+func TestWaitingParsesOfOldTextsAreSkipped(t *testing.T) {
+	r := newRig(t, nil)
+	r.s.parseDelay, r.s.diagDelay = 0, 0
+	r.s.open(ownedURI, 1, []byte("v1"))
+	require.NotNil(t, r.s.snapshot(ownedURI))
+	for range cap(parseSlots) {
+		parseSlots <- struct{}{}
+	}
+	for v := 2; v < 10; v++ {
+		r.s.owner(ownedURI).edit(v, fmt.Appendf(nil, "v%d", v))
+	}
+	for range cap(parseSlots) {
+		<-parseSlots
+	}
+	require.Equal(t, 9, r.s.snapshot(ownedURI).version)
+	assert.Equal(t, []string{"v1", "v9"}, r.computed())
+}
+
 // change sends a didChange of uri to version holding text.
 func change(t *testing.T, h *handler, uri string, version int, text string) {
 	t.Helper()

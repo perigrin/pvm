@@ -672,6 +672,8 @@ func TestEmptyRangeIsWidened(t *testing.T) {
 		{"CRLF, end of file", "f();\r\ng();\r\n", 12, 13, "1:3-1:4"},
 		{"CRLF, on the line ending", "f();\r\n", 4, 5, "0:3-0:4"},
 		{"part of a character", "f(é);", 2, 3, "0:2-0:3"},
+		{"middle of a three-byte character", "f(€);", 3, 4, "0:2-0:3"},
+		{"middle of a four-byte character", "f(😀);", 3, 5, "0:2-0:4"},
 		{"control: one character", "f();", 2, 3, "0:2-0:3"},
 	} {
 		doc := &document{text: NewDocument([]byte(c.text))}
