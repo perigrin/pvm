@@ -46,6 +46,27 @@ new	call	sort Foo::x 1, 2;
 new	call	bless [], Foo::;
 new	call	use feature 'isa'; $x isa Foo::x;
 new	object	BEGIN { *{"Foo::x"} = sub { 1 } }
+new	object	"at $x[tell(Foo)]";
+new	object	"$h{stat(Foo)}";
+new	object	"$x[<Foo>]";
+new	object	"@x{close(Foo)}";
+new	object	"$#{ close(Foo) }";
+new	object	"${\<Foo>}";
+new	object	"$x->[0][tell(Foo)]";
+new	call	"$h{Foo}";
+new	call	"\$x[tell(Foo)]";
+new	object	m/$x[tell(Foo)]/;
+new	object	s/$x[tell(Foo)]/1/;
+new	object	`$x[tell(Foo)]`;
+new	object	qq'$Foo::x';
+new	object	qq'$x[Foo::x()]';
+new	call	qx'$Foo::x';
+new	object	s a@{[$Foo::x]}aba;
+new	object	s a@{[Foo::x()]}aba;
+new	object	qq z$Foo::xz;
+new	call	q z$Foo::xz;
+new	object	$_ = <<"E ";\n$Foo::x\nE \n
+new	call	$_ = <<"E ";\nx\nE \n'$Foo::x';
 import	call	use ZDynP 'bar';
 import	call	use ZDynP ('bar');
 import	call	use ZDynP (qw(bar));

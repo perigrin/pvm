@@ -82,6 +82,27 @@ sort Foo::x 1, 2;
 bless [], Foo::;
 use feature 'isa'; $x isa Foo::x;
 BEGIN { *{"Foo::x"} = sub { 1 } }
+"at $x[tell(Foo)]";
+"$h{stat(Foo)}";
+"$x[<Foo>]";
+"@x{close(Foo)}";
+"$#{ close(Foo) }";
+"${\<Foo>}";
+"$x->[0][tell(Foo)]";
+"$h{Foo}";
+"\$x[tell(Foo)]";
+m/$x[tell(Foo)]/;
+s/$x[tell(Foo)]/1/;
+`$x[tell(Foo)]`;
+qq'$Foo::x';
+qq'$x[Foo::x()]';
+qx'$Foo::x';
+s a@{[$Foo::x]}aba;
+s a@{[Foo::x()]}aba;
+qq z$Foo::xz;
+q z$Foo::xz;
+$_ = <<"E ";\n$Foo::x\nE \n
+$_ = <<"E ";\nx\nE \n'$Foo::x';
 [import]
 use ZDynP 'bar';
 use ZDynP ('bar');

@@ -122,6 +122,7 @@ func (w *nodeWalk[N]) readings(n N, k int) types.Type {
 	}
 	// Of readings that agree, the one that needs nothing from an unread import, or else the first.
 	pick := max(0, slices.IndexFunc(kept, func(r int) bool { return !frames[r].unread }))
+	guessed := slices.ContainsFunc(kept, func(r int) bool { return w.handleGuessed(n, live[r]) })
 	var kts []types.Type
 	var keptFacts []nodeFacts
 	var states []walkState
@@ -135,8 +136,10 @@ func (w *nodeWalk[N]) readings(n N, k int) types.Type {
 			if d.Code == CodeAmbiguous && agreed.full && i != pick {
 				continue // n is settled on another, which does not have it
 			}
-			if typeError(d) && slices.ContainsFunc(kept, func(s int) bool { return !hasError(frames[s].diags) }) {
-				continue // perl may take the reading that has no error
+			if typeError(d) && slices.ContainsFunc(kept, func(s int) bool {
+				return !hasError(frames[s].diags) || guessed && !frames[s].seen[d]
+			}) {
+				continue // perl may take the reading that has no error, or, where an import not read decides, not this one
 			}
 			unsure := at.frame.unsure[d]
 			for _, s := range kept {
@@ -483,13 +486,10 @@ func (w *nodeWalk[N]) slot(n N, r int) (op, word, next N, ok bool) {
 	return op, word, next, false
 }
 
-// handleGuessed is whether n, a node of one reading, takes a word for a handle that an import not read may declare: `use
-// Dyn; print bar $u` is print(bar($u)) to perl where Dyn exports bar, so no error may rest on what the slots are.
-func (w *nodeWalk[N]) handleGuessed(n N) bool {
-	if n.Readings() != 1 {
-		return false
-	}
-	_, word, _, ok := w.slot(n, 0)
+// handleGuessed is whether reading r of n takes a word for a handle that an import not read may declare: `use Dyn; print
+// bar $u` is print(bar($u)) to perl where Dyn exports bar, so no error may rest on what the slots are.
+func (w *nodeWalk[N]) handleGuessed(n N, r int) bool {
+	_, word, _, ok := w.slot(n, r)
 	return ok && !startPackages[w.text(word)] && w.gap(w.text(word), -1, word.Span().Start)
 }
 
@@ -748,12 +748,14 @@ var qualified = regexp.MustCompile(`(?:::)?[\w\x{80}-\x{10FFFF}]+(?:::[\w\x{80}-
 // oldSeparator is a name's part before perl's old package separator, `Foo'x`.
 var oldSeparator = regexp.MustCompile(`(\w)'\b`)
 
-// literalOp is a quote-like literal's operator and delimiter, and quoteCode what runs as code in one that interpolates or
-// matches: a block, `@{[f()]}` or `(?{f()})`.
+// literalOp is a quote-like literal's operator and delimiter, a letter only after a space, `s a...a...a`. quoteCode is
+// what runs as code in one that interpolates or matches: a block, `@{[f()]}` or `(?{f()})`, or a subscript,
+// `$x[tell(Foo)]`, but for a simpleSubscript, a name, a number or a variable, which runs nothing.
 var (
-	literalOp = regexp.MustCompile(`^(?:(qq|qx|qr|qw|q|m|s|tr|y)\s*([^\w\s])|([/?"'` + "`" + `<]))`)
-	quoteCode = regexp.MustCompile(`[$@]\{\s*[^\w\s:^]|\(\?\??\{|[$@]\{[^}]*\(`)
-	escape    = regexp.MustCompile(`\\(?s:.)`)
+	literalOp       = regexp.MustCompile(`^(?:(qq|qx|qr|qw|q|m|s|tr|y)(?:\s*([^\w\s])|\s+(\w))|([/?"'` + "`" + `<]))`)
+	quoteCode       = regexp.MustCompile(`[$@][$#]*(?:[\w:']+|[^\w\s\[{(])?(?:->)*[@%$#]*[\[{]|\(\?\??\{`)
+	simpleSubscript = regexp.MustCompile(`\{\s*-?[\w:^]+\s*\}|\[\s*-?\w+\s*\]|[\[{]\s*\$\w+\s*[\]}]`)
+	escape          = regexp.MustCompile(`\\(?s:.)`)
 )
 
 // noteQuoted notes what text, a quote-like literal at byte pos, names a package by. One that interpolates names each
@@ -763,7 +765,7 @@ func (w *nodeWalk[N]) noteQuoted(text string, pos int) {
 	if m == nil {
 		return
 	}
-	op, open := m[1], m[2]+m[3]
+	op, open := m[1], m[2]+m[3]+m[4]
 	flags := text[strings.LastIndexFunc(text, func(c rune) bool { return c < 'a' || c > 'z' })+1:]
 	runs := op == "s" && strings.Contains(flags, "e")
 	heredoc := op == "" && strings.HasPrefix(text, "<<")
@@ -776,12 +778,12 @@ func (w *nodeWalk[N]) noteQuoted(text string, pos int) {
 		text, runs = w.heredocBody(text, pos), true // its own code is not told apart
 	}
 	plain := escape.ReplaceAllString(text, "")
-	code := runs || quoteCode.MatchString(plain)
+	code := runs || quoteCode.MatchString(simpleSubscript.ReplaceAllString(plain, ""))
 	if code && !heredoc && strings.Contains(text, "<<") { // a here-document in a block, whose body is after this
 		w.tail = min(w.tail, pos)
 		return
 	}
-	if !code && (open == "'" || !strings.ContainsAny(plain, "$@")) {
+	if !code && (open == "'" && op != "qq" || !strings.ContainsAny(plain, "$@")) {
 		return
 	}
 	if !code && (op == "" || op == "qq" || op == "qx" || !strings.ContainsAny(plain, "#'")) && open != "<" {
@@ -795,11 +797,14 @@ func (w *nodeWalk[N]) noteQuoted(text string, pos int) {
 // heredocBody is the body of the here-document opener, `<<"E"` or `<<~E`, at byte pos: the lines after its own up to its
 // tag, with those of another opened before it on that line, or up to the file's end where no line is its tag.
 func (w *nodeWalk[N]) heredocBody(opener string, pos int) string {
-	tag := strings.Trim(opener, "<~\"` \t")
+	tag := strings.TrimLeft(opener, "<~ \t")
+	if strings.HasPrefix(tag, `"`) || strings.HasPrefix(tag, "`") { // `<<"E "`: the spaces are the tag's
+		tag, _, _ = strings.Cut(tag[1:], tag[:1])
+	}
 	_, rest, _ := bytes.Cut(w.src[pos:], []byte("\n"))
 	at := 0
 	for line := range bytes.Lines(rest) {
-		if l := string(bytes.TrimRight(line, "\r\n")); l == tag || strings.HasPrefix(opener, "<<~") && strings.TrimSpace(l) == tag {
+		if l := string(bytes.TrimRight(line, "\r\n")); l == tag || strings.HasPrefix(opener, "<<~") && strings.TrimLeft(l, " \t") == tag {
 			break
 		}
 		at += len(line)

@@ -47,8 +47,9 @@ type Decl struct {
 // Unread is an import whose exports or hints were not read, so a word after Pos cannot be known: the module, the name
 // where one name's prototype alone is unknown ("" for the whole import, or a hint call it may make), the position and
 // package, and why. Hints is whether only hints are unread, the names being all known: the module's `.tpm` declares
-// them, or it is feature or experimental, which bring none. A hint gap in a module read from its source is not one,
-// since what is not read there may bring a name too, as an unread export_lexically does. Conditional is whether perl may
+// them, it is feature or experimental, which bring none, or what is not read is an assignment to $^H, `use integer`. Any
+// other hint gap in a module read from its source is not one, since what is not read there may bring a name too, as an
+// unread export_lexically does. Conditional is whether perl may
 // not run the import at all, a `use if` whose condition is not known true. What is unread is taken as absent.
 type Unread struct {
 	Module, Name string

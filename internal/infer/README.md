@@ -124,9 +124,12 @@ leaves:
 own type errors are reported (`TestRuleOutDeclaredFactLeavesOneThenReport`).
 Several left tie, and each one's errors are reported where every one has an
 error. Where one has none, perl may take it, so no error is certain and none is
-reported (`TestUnreadDeclarationLeavesBoth`). The node's type, and what they
-leave a variable, are the join of theirs, since exactly one of them is
-perl's. All tie where the second step would rule every one out
+reported (`TestUnreadDeclarationLeavesBoth`). Where they differ on a word that
+an unread import may declare, `print bar ($u), $u + 1`, only an error that every
+one has is reported (`TestNoErrorRestsOnUnreadImport`). What they leave a
+variable is the join of theirs, since exactly one of them is perl's. So is the
+node's type where it is settled; an unsettled node whose readings give different
+types has none, so that no error rests on it. All tie where the second step would rule every one out
 (`TestRuleOutNoneLeftReportsAll`). A reading that takes a word in a handle slot
 otherwise than perl does is ruled out before any is walked, unless every one
 does (`TestRuleOutAllContradictedKeepsAll`). Of the rest, all tie where every
@@ -165,13 +168,13 @@ There are three outcomes:
   the choice made in the one settled on (`TestSettledChoicesGoTogether`), and
   an ambiguity under another is not reported (`TestG8OnlyOfWhatIsSettled`).
 - **They differ only where one has no type, or none has one.** A type the walk
-  does not know is no evidence either way. The node is typed as the join and
-  stays unsettled, and nothing is reported
+  does not know is no evidence either way. The node has no type and stays
+  unsettled, and nothing is reported
   (`TestG8UnknownIsSilentAndUnsettled`, `TestG8BothUnknownIsUnsettled`). A name,
   as the `Foo` of `new Foo`, has no type to know, and settles. A type unknown
   under the node counts at the node it is unknown at, not again around it.
-- **They disagree.** The node is typed as the join, stays unsettled, and gets a
-  warning with the code `ambiguous`, which is G8. It says what they disagree
+- **They disagree.** The node stays unsettled, has no type where theirs differ,
+  and gets a warning with the code `ambiguous`, which is G8. It says what they disagree
   on. Where one module's `.tpm` would decide the site, the hint names it: a
   module with no `.tpm`, used with a literal list in the site's package, whose
   import is all that is unread there

@@ -401,7 +401,7 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 			w.dropFacts(a)
 		}
 	}
-	guessed := w.handleGuessed(n)
+	guessed := n.Readings() == 1 && w.handleGuessed(n, r) // readings weighs several
 	if !guessed && !w.checkBuiltinArity(name, n, args) {
 		return types.Unknown
 	}

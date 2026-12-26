@@ -14,13 +14,18 @@ import (
 	"tamarou.com/pvm/internal/infer"
 )
 
-// zdynpINC is a directory holding ZDynP, a module whose own import exports what the loader cannot read.
+// zdynpINC is a directory holding ZDynP, a module whose own import exports what the loader cannot read, and what
+// integer.pm's import does: it sets hint bits the loader does not read, and brings no sub.
 func zdynpINC(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	text := "package ZDynP; sub import { shift; no strict 'refs'; for my $n (@_) { *{\"main::$n\"} = sub { 1 } } } 1;\n"
-	if err := os.WriteFile(filepath.Join(dir, "ZDynP.pm"), []byte(text), 0o644); err != nil {
-		t.Fatal(err)
+	for name, text := range map[string]string{
+		"ZDynP.pm":   "package ZDynP; sub import { shift; no strict 'refs'; for my $n (@_) { *{\"main::$n\"} = sub { 1 } } } 1;\n",
+		"integer.pm": "package integer; $integer::hint_bits = 0x1; sub import { $^H |= $integer::hint_bits; } 1;\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return dir
 }
@@ -95,6 +100,11 @@ func TestNoErrorRestsOnUnreadImport(t *testing.T) {
 		"my $u = undef; print bar $u;":               1,
 		"use ZDynP; my $u = undef; print STDERR $u;": 1,
 		"use ZDynP; my $u = undef; print $u;":        1,
+		// an error of both readings is reported, with the ambiguity, and one of the handle reading's own is not
+		"use ZDynP; my $u = undef; print bar ($u), $u + 1;": 2,
+		"use ZDynP; my $u = undef; print bar ($u), $u;":     2,
+		"use ZDynP; my $u = undef; system bar ($u), $u;":    2,
+		"use integer; my $u = undef; print OUT $u;":         1,
 	} {
 		res, _, _ := buildCST(t, src, infer.Options{Loaded: load.Load([]byte(src), dir)})
 		if len(res.Diagnostics) != want {
