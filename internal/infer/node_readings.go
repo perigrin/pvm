@@ -1244,6 +1244,7 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 		}
 	}
 	var words []N
+	var decls lateDecls
 	names := func(n N, sigil string) {
 		u, _ := w.unwrap(n)
 		if u.Readings() == 1 && u.Children(0) == 1 && (u.Symbol() == "sliceme" || u.Symbol() == "kvslice") {
@@ -1262,6 +1263,13 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 		}
 		if n.Symbol() == "sideff" {
 			w.simple = append(w.simple, n.Span())
+		}
+		if sym := n.Symbol(); sym == "sideff" || sym == "mexpr" || sym == "texpr" || sym == "fielddecl" {
+			decls.around = append(decls.around, spanned{n.ID(), n.Span()})
+		} else if sym == "scalar" || sym == "ary" || sym == "hsh" {
+			if sigil, name, ok := w.variable(n); ok {
+				decls.vars = append(decls.vars, usedVar{spanned{n.ID(), n.Span()}, sigil, name})
+			}
 		}
 		for r := range n.Readings() {
 			rule := ruleText(n.Rule(r))
@@ -1314,10 +1322,14 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 				handle(n.Child(r, 1))
 			case rule == "star ::= PERLY_STAR indirob", rule == "amper ::= PERLY_AMPERSAND indirob":
 				w.nameAlone(n.Child(r, 1))
-			case kind == rMy && w.text(n.Child(r, 0)) == "our":
+			case kind == rMy || kind == rField:
+				our := w.text(n.Child(r, 0)) == "our"
 				w.each(n.Child(r, 1), func(c N) {
 					if sigil, name, ok := w.variable(c); ok {
-						w.ours[sigil+name] = append(w.ours[sigil+name], c.Span().Start)
+						decls.names = append(decls.names, lateName{c.Span().Start, sigil + name, our})
+						if our {
+							w.ours[sigil+name] = append(w.ours[sigil+name], c.Span().Start)
+						}
 					}
 				})
 			case kind == rBuiltin:
@@ -1337,6 +1349,7 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 			w.noteNamed(n)
 		}
 	}
+	w.late = decls.late(aggregate)
 	return quoted, aggregate
 }
 
