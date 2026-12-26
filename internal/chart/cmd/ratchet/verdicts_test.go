@@ -404,10 +404,10 @@ func TestLabelVerdicts(t *testing.T) {
 // key (a design §7 stop); over the in-tree corpus it equals the sum computed from lex.Lex alone.
 func TestTerminalsPerTokenCountsUnnarrowedTokens(t *testing.T) {
 	tab := committedTables(t)
-	// sums is src's terminals over its mapped tokens, un-narrowed and narrowed under an empty scope.
-	sums := func(t *testing.T, src []byte) (un, narrowed int) {
+	// sums is src's terminals over its mapped tokens, lexed under hints, un-narrowed and narrowed under an empty scope.
+	sums := func(t *testing.T, src []byte, hints ...lex.Hint) (un, narrowed int) {
 		t.Helper()
-		s, _ := lex.Lex(src, tab.Tokens)
+		s, _ := lex.Lex(src, tab.Tokens, hints...)
 		l := forest.Narrow(tab, s, src, forest.Scope{})
 		c, err := recognize.Recognize(recognize.New(tab, recognize.Options{}), l)
 		if err != nil {
@@ -446,7 +446,7 @@ func TestTerminalsPerTokenCountsUnnarrowedTokens(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: %v", f.Path, err)
 			}
-			un, _ := sums(t, srcs[f.Path])
+			un, _ := sums(t, srcs[f.Path], in.Scope(f.Path).Hints...)
 			got, want = got+r.Terminals, want+un
 		}
 		t.Logf("%d files: chartInputs %d terminals, lex.Lex %d", len(files), got, want)

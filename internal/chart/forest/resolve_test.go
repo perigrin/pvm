@@ -298,19 +298,6 @@ func TestResolveKnownLimits(t *testing.T) {
 		// the class feature) and leaves no derivation, refusing with reason scope. perl 5.42.0 accepts it as
 		// 'foo'->method({}). The fix-up decides no point at foo: method is a keyword, so foo is in no class slot.
 		{"method foo {}", false},
-		// shortcut (called): the same root after a declared sub whose prototype leaves a term expected (none, $, ;$, _,
-		// +, *, @, %), where toke.c's XTERM reads the { as an anonymous hash: internal/lexer opens a block there, so the
-		// token table gives the { only PERLY_BRACE_OPEN and resolve, which keeps the call's reading, leaves no
-		// derivation. perl and recursive descent accept every row; a first item followed by , or => is an anonymous
-		// hash to the lexer and is accepted.
-		{"sub foo; foo {};", false},
-		{"sub foo; my $x = foo {1};", false},
-		{"sub foo {} foo {1};", false},
-		{"sub foo ($); foo {1};", false},
-		{"sub foo (;$); foo {1};", false},
-		{"sub foo (@); foo {}, 1;", false},
-		{"sub foo; foo {1}, 2;", false},
-		{"sub foo; foo { %h };", false},
 		// the indirect feature is not read, so a word before a variable stays a method with it off (v5.36's bundle);
 		// perl refuses it ("Scalar found where operator expected").
 		{`use v5.36; no feature "state"; state $x = 1;`, true},

@@ -237,8 +237,8 @@ func LexChoices(src []byte, decoded bool, tt *grammar.TokenTable, hints ...Hint)
 	if decoded {
 		start, bom = lexer.StartStateUTF8(), 0
 	}
-	c := &Choices{hook: hook{src[bom:], bom, hints}, decoded: decoded, file: src, tt: tt}
-	start = start.WithFeatures(&c.hook)
+	c := &Choices{hook: hook{src[bom:], bom, hints, tt}, decoded: decoded, file: src, tt: tt}
+	start = c.hook.from(start)
 	if toks, plain := lexer.NewCursor(c.src, start).PlainUnlessCandidate(); plain {
 		c.plain = toks
 		return c

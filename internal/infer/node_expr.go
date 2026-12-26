@@ -353,8 +353,9 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 			args = append(args, w.items(c)...)
 		}
 	}
-	if _, ok := w.imported(name, n.Span().Start); ok {
-		// The import overrides the builtin.
+	if d, ok := w.imported(name, n.Span().Start); ok && !d.PrototypeKnown {
+		// The import may override the builtin. One whose prototype the loader knew the chart has read as the sub, where
+		// perl calls it: `use constant log => 5` leaves `log * 3` the builtin's.
 		w.children(n, r)
 		if !w.checkPrototype(name, n, args) {
 			return types.Unknown

@@ -65,7 +65,6 @@ func TestCoreLibraryPrograms(t *testing.T) {
 	}
 	why := map[string]string{
 		"export": "an export whose prototype is not known is read as having none",
-		"hash":   "a block after a sub's name is not read as an anonymous hash (TestResolveKnownLimits)",
 		"gap":    "a sub of a module that may have died is a gap at the module, not declared",
 	}
 	for _, c := range []struct {
@@ -164,7 +163,7 @@ func TestCoreLibraryPrograms(t *testing.T) {
 		{`BEGIN { unless ($main::{t} && *{$main::{t}}{CODE}) { *t = sub (&) {1} } } t {3};`, true, ""},
 		{`BEGIN { unless (defined &u) { *t = sub (&) {1} } } t {3};`, true, ""},
 		{`sub t ($) {1} BEGIN { *t = sub (&) {1} unless defined &t } t 3;`, true, ""},
-		{`sub t ($) {1} BEGIN { *t = sub (&) {1} unless defined &t } t {3};`, true, "hash"},
+		{`sub t ($) {1} BEGIN { *t = sub (&) {1} unless defined &t } t {3};`, true, ""},
 		{`BEGIN { *t = sub (&) {1} unless defined &u } t {3};`, true, ""},
 		{`BEGIN { *t = sub (&) {1} if !defined &t } t {3};`, true, ""},
 		{`use Ck; Ck::t {3};`, true, ""},
@@ -218,7 +217,7 @@ func TestCoreLibraryPrograms(t *testing.T) {
 			}
 		case accepts && len(res.Unread) == 0:
 			t.Errorf("%s: accepted with no gap, which perl refuses", c.src)
-		case !accepts && (why[c.refused] == "" || len(res.Unread) == 0 && c.refused != "hash"):
+		case !accepts && (why[c.refused] == "" || len(res.Unread) == 0):
 			t.Errorf("%s: refused, which perl accepts: %+v %+v", c.src, ref, res.Error)
 		}
 	}

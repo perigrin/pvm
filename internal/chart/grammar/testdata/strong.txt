@@ -1,6 +1,14 @@
-# Each named operator the grammar classes, whether perl 5.42.0 parses it as itself beside a sub of its name, and what it made of
-#   perl -MO=Deparse,-p -e 'use feature qw(fc say evalbytes); use subs "WORD"; sub WORD () {5} $_ = WORD - $y;'
+# Each named operator and each keyword of perly.y's the grammar classes, whether perl 5.42.0 parses it as itself beside a sub of its name, and what it made of
+#   perl -MO=Deparse,-p -e 'use feature qw(fc say evalbytes class defer state switch try); use subs "WORD"; sub WORD () {5} $_ = WORD - $y;'
 # (its statement, or its first error): weak where it subtracts, the sub's prototype being read, and strong where it does not.
+ADJUST	strong	syntax error at -e line 1, near "= ADJUST"
+AUTOLOAD	weak	($_ = (5 - $y));
+BEGIN	strong	($_ = ('BEGIN' - $y));
+CHECK	weak	($_ = (5 - $y));
+DESTROY	weak	($_ = (5 - $y));
+END	weak	($_ = (5 - $y));
+INIT	weak	($_ = (5 - $y));
+UNITCHECK	weak	($_ = (5 - $y));
 abs	weak	($_ = (5 - $y));
 accept	weak	($_ = (5 - $y));
 alarm	weak	($_ = (5 - $y));
@@ -9,6 +17,7 @@ bind	weak	($_ = (5 - $y));
 binmode	weak	($_ = (5 - $y));
 bless	weak	($_ = (5 - $y));
 caller	weak	($_ = (5 - $y));
+catch	strong	syntax error at -e line 1, near "= catch"
 chdir	weak	($_ = (5 - $y));
 chmod	weak	($_ = (5 - $y));
 chomp	weak	($_ = (5 - $y));
@@ -16,18 +25,25 @@ chop	weak	($_ = (5 - $y));
 chown	weak	($_ = (5 - $y));
 chr	weak	($_ = (5 - $y));
 chroot	weak	($_ = (5 - $y));
+class	weak	($_ = (5 - $y));
 close	weak	($_ = (5 - $y));
 closedir	weak	($_ = (5 - $y));
 connect	weak	($_ = (5 - $y));
+continue	weak	($_ = (5 - $y));
 cos	weak	($_ = (5 - $y));
 crypt	weak	($_ = (5 - $y));
 dbmclose	weak	($_ = (5 - $y));
 dbmopen	weak	($_ = (5 - $y));
+default	strong	syntax error at -e line 1, near "= default"
+defer	strong	syntax error at -e line 1, near "= defer"
 defined	strong	($_ = defined((-$y)));
 delete	strong	delete argument is not a HASH or ARRAY element or slice at -e line 1.
 die	weak	($_ = (5 - $y));
+do	strong	Too many arguments for main::do at -e line 1, near "$y;"
 dump	weak	($_ = (5 - $y));
 each	weak	($_ = (5 - $y));
+else	strong	syntax error at -e line 1, near "= else"
+elsif	strong	syntax error at -e line 1, near "= elsif"
 eof	weak	($_ = (5 - $y));
 eval	strong	($_ = eval((-$y)));
 evalbytes	weak	($_ = (5 - $y));
@@ -37,8 +53,13 @@ exit	weak	($_ = (5 - $y));
 exp	weak	($_ = (5 - $y));
 fc	weak	($_ = (5 - $y));
 fcntl	weak	($_ = (5 - $y));
+field	weak	($_ = (5 - $y));
 fileno	weak	($_ = (5 - $y));
+finally	strong	syntax error at -e line 1, near "= finally"
 flock	weak	($_ = (5 - $y));
+for	strong	syntax error at -e line 1, near "= for "
+foreach	strong	syntax error at -e line 1, near "= foreach "
+format	strong	syntax error at -e line 1, near "= format "
 formline	weak	($_ = (5 - $y));
 getc	weak	($_ = (5 - $y));
 getgrgid	weak	($_ = (5 - $y));
@@ -58,11 +79,13 @@ getservbyname	weak	($_ = (5 - $y));
 getservbyport	weak	($_ = (5 - $y));
 getsockname	weak	($_ = (5 - $y));
 getsockopt	weak	($_ = (5 - $y));
+given	strong	syntax error at -e line 1, near "= given"
 glob	strong	Too many arguments for main::glob at -e line 1, near "$y;"
 gmtime	weak	($_ = (5 - $y));
 goto	strong	($_ = (goto (-$y)));
 grep	strong	($_ = grep((-$y)));
 hex	weak	($_ = (5 - $y));
+if	strong	syntax error at -e line 1, near "= if"
 index	weak	($_ = (5 - $y));
 int	weak	($_ = (5 - $y));
 ioctl	weak	($_ = (5 - $y));
@@ -75,22 +98,28 @@ lcfirst	weak	($_ = (5 - $y));
 length	weak	($_ = (5 - $y));
 link	weak	($_ = (5 - $y));
 listen	weak	($_ = (5 - $y));
+local	strong	Can't modify negation (-) in local at -e line 1, near "$y;"
 localtime	weak	($_ = (5 - $y));
 lock	weak	($_ = (5 - $y));
 log	weak	($_ = (5 - $y));
 lstat	weak	($_ = (5 - $y));
 map	strong	($_ = map((-$y)));
+method	weak	($_ = (5 - $y));
 mkdir	weak	($_ = (5 - $y));
 msgctl	weak	($_ = (5 - $y));
 msgget	weak	($_ = (5 - $y));
 msgrcv	weak	($_ = (5 - $y));
 msgsnd	weak	($_ = (5 - $y));
+my	strong	syntax error at -e line 1, near "my -"
 next	strong	($_ = (next (-$y)));
+no	strong	"no" not allowed in expression at -e line 1, near "= "
 oct	weak	($_ = (5 - $y));
 open	weak	($_ = (5 - $y));
 opendir	weak	($_ = (5 - $y));
 ord	weak	($_ = (5 - $y));
+our	strong	syntax error at -e line 1, near "our -"
 pack	weak	($_ = (5 - $y));
+package	strong	Invalid version format (negative version number) at -e line 1, near "= package "
 pipe	weak	($_ = (5 - $y));
 pop	weak	($_ = (5 - $y));
 pos	strong	Can't modify negation (-) in match position at -e line 1, near "$y;"
@@ -149,7 +178,9 @@ sprintf	weak	($_ = (5 - $y));
 sqrt	weak	($_ = (5 - $y));
 srand	weak	($_ = (5 - $y));
 stat	weak	($_ = (5 - $y));
+state	strong	syntax error at -e line 1, near "state -"
 study	strong	($_ = study((-$y)));
+sub	strong	Illegal declaration of anonymous subroutine at -e line 1.
 substr	weak	($_ = (5 - $y));
 symlink	weak	($_ = (5 - $y));
 syscall	weak	($_ = (5 - $y));
@@ -163,17 +194,23 @@ telldir	weak	($_ = (5 - $y));
 tie	weak	($_ = (5 - $y));
 tied	weak	($_ = (5 - $y));
 truncate	weak	($_ = (5 - $y));
+try	strong	syntax error at -e line 1, near "= try"
 uc	weak	($_ = (5 - $y));
 ucfirst	weak	($_ = (5 - $y));
 umask	weak	($_ = (5 - $y));
 undef	strong	Can't modify negation (-) in undef operator at -e line 1, near "$y;"
+unless	strong	syntax error at -e line 1, near "= unless"
 unlink	weak	($_ = (5 - $y));
 unpack	weak	($_ = (5 - $y));
 unshift	weak	($_ = (5 - $y));
 untie	weak	($_ = (5 - $y));
+until	strong	syntax error at -e line 1, near "= until"
+use	strong	"use" not allowed in expression at -e line 1, near "= "
 utime	weak	($_ = (5 - $y));
 values	weak	($_ = (5 - $y));
 vec	weak	($_ = (5 - $y));
 waitpid	weak	($_ = (5 - $y));
 warn	weak	($_ = (5 - $y));
+when	strong	syntax error at -e line 1, near "= when"
+while	strong	syntax error at -e line 1, near "= while"
 write	weak	($_ = (5 - $y));

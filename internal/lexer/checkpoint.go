@@ -225,14 +225,20 @@ func (c *Cursor) Fork(at int, r Reading) *Cursor {
 func (c *Cursor) Candidate(word Token) bool {
 	l := &c.l
 	w := string(l.src[word.Start:word.End])
-	if word.Kind != Word || perlKeywords[w] && w != "x" || strings.HasPrefix(w, "CORE::") ||
+	if word.Kind != Word || perlKeywords[w] && w != "x" && !word.LexSub || strings.HasPrefix(w, "CORE::") ||
 		l.expect == XOperator || l.expect == XPostDeref || l.globStar || l.sawAttrColon || l.attrArgDepth > 0 || l.decl == declAttrs {
 		return false
 	}
-	if _, ok := l.subs[l.qualify(w)]; w != "x" && (ok || l.constSubs[w]) || l.lexSubInScope(w) {
+	if _, ok := l.declaredSub(w); ok && w != "x" || l.lexSubInScope(w) {
 		return false
 	}
-	j := l.significantBefore(len(l.toks))
+	return l.mayCall(len(l.toks))
+}
+
+// mayCall is whether a word at toks[i] may call a sub: no keyword or sigil
+// before it takes it as a name.
+func (l *lexer) mayCall(i int) bool {
+	j := l.significantBefore(i)
 	if j < 0 {
 		return true
 	}
