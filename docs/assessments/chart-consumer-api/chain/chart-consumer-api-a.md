@@ -7587,7 +7587,7 @@ blocked_by:
 blocks:
 - 01a27252-ecde-73cd-8f79-4d6c80951801
 created: 2026-12-06T22:41:15.162628459Z
-updated: 2026-12-25T01:23:01.957724915Z
+updated: 2026-12-26T15:52:33.919861202Z
 ```
 
 ## Prerequisites
@@ -7643,6 +7643,8 @@ The README is evergreen: it describes `internal/chart` as it is, in present tens
 ## Restored
 
 The copy of this issue was lost with a machine on 2026-12-25. This is the text of 15 December 2026 (`docs/assessments/chart-consumer-api/chain/issues.json`); later changes to it are lost, except where it says so. Blockers in finished milestones are left out: `01a24dbb-00a1-78ee`.
+
+The README says nothing about `.tpm` files, type libraries or Typed Perl until they are rolled out (perigrin, 2026-12-26; issue 67c8e722).
 
 <!-- zhi:issue 01a2a8eb-c808-7f29-b274-ee58d5da03f1 -->
 ## Audit psc's notes over real code
