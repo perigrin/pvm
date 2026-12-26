@@ -447,6 +447,58 @@ func (w *nodeWalk[N]) pattern(n N) types.Type {
 	return types.Unknown
 }
 
+// rewrites reports whether n is a pattern that may change what it is bound to: an s, a tr or a y without /r, but for a tr
+// that only counts, with an empty replacement and neither /d nor /s.
+func (w *nodeWalk[N]) rewrites(n N) bool {
+	u, rule := w.unwrap(n)
+	if nodeRules[rule] != rPattern {
+		return false
+	}
+	text := w.text(u)
+	body := strings.TrimRight(text, "abcdefghijklmnopqrstuvwxyz")
+	flags := text[len(body):]
+	switch op := quoteOp(text); {
+	case op == "m" || op == "qr" || strings.Contains(flags, "r"):
+		return false
+	case op == "s" || strings.ContainsAny(flags, "ds") || len(body) < 3 || body[len(body)-3] == '\\':
+		return true
+	}
+	switch last := body[len(body)-2:]; last {
+	case "()", "{}", "[]", "<>":
+		return false
+	case "))", "}}", "]]", ">>": // a bracket in the replacement
+		return true
+	default:
+		return last[0] != last[1]
+	}
+}
+
+// changed records what `++` or `--`, or with text a substitution or a transliteration, may leave target, a scalar or an
+// element: a number, or a string. It may also stay what it was: an object may overload the operator, and a pattern may
+// find nothing, which alone leaves an undef.
+func (w *nodeWalk[N]) changed(target N, text bool) {
+	target = w.assignedVar(target)
+	w.dropFacts(target)
+	sigil, name, scalar := w.variable(target)
+	was := w.typeOf(target)
+	if scalar {
+		was = w.lookupVar(sigil, name) // the walk typed the $y of `(my $y = $x) =~ s/a//` before the assignment
+	}
+	if types.IsSubtype(was, types.Str) || types.IsSubtype(types.Scalar, was) { // Unknown is a subtype of any
+		return
+	}
+	t := was&^types.Undef | types.Int
+	if text {
+		t = was | types.Str
+	}
+	if !scalar {
+		w.writeElement(target, t)
+	} else if sigil == "$" {
+		w.st.UpdateType("$"+name, t)
+		w.st.UpdatePossibleUndef("$"+name, t&types.Undef != 0)
+	}
+}
+
 // matchResult is what `=~` gives over the pattern r in context ctx, where result is what CORE.tpm says: a match in
 // scalar context is a Boolean, and a substitution a Str, `"aaa" =~ s/a/b/g` 3 and `"xxx" =~ s/a/b/g` "".
 func (w *nodeWalk[N]) matchResult(r N, ctx types.Context, result types.Type) types.Type {

@@ -51,12 +51,15 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return types.Unknown
 	case rIncDec:
 		w.children(n, r)
-		w.dropFacts(n)
-		if first := n.Child(r, 0); first.Symbol() == "PREINC" || first.Symbol() == "PREDEC" {
-			w.checkAliased(n, n.Child(r, 1), w.text(first), "prefix")
+		target := n.Child(r, 0)
+		if target.Symbol() == "PREINC" || target.Symbol() == "PREDEC" {
+			op := target
+			target = n.Child(r, 1)
+			w.checkAliased(n, target, w.text(op), "prefix")
 		} else {
-			w.checkAliased(n, first, w.text(n.Child(r, 1)), "postfix")
+			w.checkAliased(n, target, w.text(n.Child(r, 1)), "postfix")
 		}
+		w.changed(target, false)
 		return types.Unknown
 	case rWord, rGlob, rLoopex, rSlice:
 		// None of these is typed: a word is a name, qw's value is its context's, and the rest are not read.
@@ -259,6 +262,9 @@ func (w *nodeWalk[N]) infix(n N, op, shapes string, l, r N) types.Type {
 	if _, rule := w.unwrap(r); (op == "=~" || op == "!~") && nodeRules[rule] != rPattern {
 		w.match = "" // by a pattern this does not read
 	}
+	if op == "=~" && w.rewrites(r) {
+		defer w.changed(l, true) // the operand is checked as it was before
+	}
 	if len(sigs) == 0 {
 		return types.Unknown
 	}
@@ -362,8 +368,21 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	base, match := strings.TrimPrefix(name, "CORE::"), w.match
 	takesBlock, lists := w.core.blockFirst(base)
 	first := 0
+	children := func() { w.children(n, r) }
 	if _, block := w.blockArg(n); block && takesBlock {
 		first = 1 // the block fills the first slot
+		children = func() {
+			for i := range n.Children(r) {
+				walk := func() { w.walk(n.Child(r, i)) }
+				if i == 1 {
+					w.repeated(nil, walk) // the list may be empty
+				} else {
+					walk()
+				}
+			}
+		}
+	} else if lists {
+		children = func() { w.repeated(nil, func() { w.children(n, r) }) } // `map EXPR, LIST`
 	}
 	for i, a := range args {
 		if slotContext(sigs, first+i) == types.ListCtx {
@@ -383,17 +402,17 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 				w.evals[n.ID()] = oneValue(w.typeOf(last))
 			}
 		} else {
-			w.children(n, r)
+			children()
 		}
 		w.returns = saved
 	} else if _, topic := w.st.Lookup("$_"); topic && lists {
 		// $_ is each element here, whatever a loop around the call made it.
 		w.st.EnterScope(base)
 		w.st.Define(Symbol{Name: "$_", Type: types.Scalar, Kind: SymVariable})
-		w.children(n, r)
+		children()
 		w.st.ExitScope()
 	} else {
-		w.children(n, r)
+		children()
 	}
 	for i := range n.Children(r) {
 		if c := n.Child(r, i); base == "sort" && c.Symbol() == "indirob" && w.text(c) != "" && wordStart(w.text(c)[0]) {
