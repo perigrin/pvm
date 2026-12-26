@@ -2077,7 +2077,8 @@ breaks if a STRUCTURE item is erased anyway.
 
 ### 4.14.6 Open after the reconciliation
 
-Settled in `internal/lower/node.go`, each recorded at its declaration:
+Settled in the lowering pass this section describes (`internal/lower`, deleted
+when inference moved to the chart):
 
 - **`Paren`: a bit, on every node.** `nodeBase.Paren`, copied from
   `parse.Node.Paren`. Not a node, because every rule matching an operand's

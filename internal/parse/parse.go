@@ -1,5 +1,5 @@
 // ABOUTME: The parse tree: nodes over byte spans, and the Unknown that declines rather than guesses.
-// ABOUTME: Package parse is the Perl parser PSC runs; internal/lower turns its tree into the one inference reads.
+// ABOUTME: Package parse is the recursive-descent Perl parser the chart is compared with; psc and infer read the chart.
 
 package parse
 
