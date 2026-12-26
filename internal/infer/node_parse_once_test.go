@@ -56,6 +56,7 @@ func brokenPrograms() []string {
 		for _, statement := range []string{
 			"my $x = $y + 2 ;", "if ( $p eq $q ) { f ( 1 ) ; }", "print STDERR $x , 'a' ;", "$h { a } -> [ 0 ] = two 1 , 2 ;",
 			"sub g { return none / 2 ; }", "for my $i ( 1 .. 3 ) { next unless $i ; }", "$x =~ s/a/b/ ? 1 : 0 ;", "new Foo ( 1 ) ;",
+			"use Mod 1.0 qw(two) , none ;", "sub f :lvalue { x 3 }",
 		} {
 			tokens := strings.Fields(statement)
 			for at := range len(tokens) + 1 {
@@ -112,7 +113,9 @@ func TestAnalysisParsesOnce(t *testing.T) {
 			var r *infer.NodeRefusal
 			var undeclared []string
 			for _, w := range ref.Wants {
-				undeclared = append(undeclared, w.Name)
+				if w.Byte >= ref.Byte {
+					undeclared = append(undeclared, w.Name)
+				}
 			}
 			if !errors.As(err, &r) || r.Byte != ref.Byte || r.Reason != ref.Reason || !slices.Equal(r.Undeclared, undeclared) {
 				t.Errorf("%s: %v; a parse refuses it at byte %d: %s, for %v", name, err, ref.Byte, ref.Reason, undeclared)
