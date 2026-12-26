@@ -341,19 +341,11 @@ MULOP Kind=Word Text="x" Prefix="C" Prev2={Kind:Operator Text:( OpensBlock:false
 MULOP Kind=Word Text="x" Prefix="C" Prev2={Kind:Operator Text:-> OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false} Prev1={Kind:Variable Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false} Next={Kind:Operator Text:=> OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false}
 
 reason: an attribute's argument and the attributes after its first travel in ATTRLIST values toke.c delivers (attribute family, toke.c:6573), so pvm's tokens there are explained, never aligned; elsewhere this key admits words toke.c types otherwise, which the grammar refuses as ATTRLIST outside an attribute list
-ATTRLIST Kind=Number Prev1={Kind:Operator Text:( OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false}
-ATTRLIST Kind=Quote Prev1={Kind:Operator Text:( OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false}
 ATTRLIST Kind=Variable Prev1={Kind:Operator Text:( OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false}
-ATTRLIST Kind=Variable Prev1={Kind:Operator Text:( OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:true Repeat:false Array:false Forced:false}
 ATTRLIST Kind=Word Prev1={Kind:CloseBracket Text:) OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false}
 ATTRLIST Kind=Word Prev1={Kind:Operator Text:( OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false}
 ATTRLIST Kind=Word Prev1={Kind:Word Text:\x00other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false}
 ATTRLIST Kind=Number Prev2={Kind:Operator Text:( OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false} Prev1={Kind:Word Text:\x00other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false}
-
-reason: construct absent from the corpora, no corpus token matches the key: ATTRLIST in this slot
-ATTRLIST Kind=Number Prev1={Kind:Operator Text:( OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:true Repeat:false Array:false Forced:false}
-ATTRLIST Kind=Quote Prev1={Kind:Operator Text:( OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:true Repeat:false Array:false Forced:false}
-ATTRLIST Kind=Word Prev1={Kind:Operator Text:( OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:true Repeat:false Array:false Forced:false}
 
 reason: construct absent from the corpora, no corpus token matches the key: a version of this shape (number, v-string or dotted) in this forced-version slot after require, use, no, package or class (versions.go)
 BAREWORD Kind=Number Prefix="L" Prev1={Kind:Word Text:no OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false} Next={Kind:CloseBracket Text:} OpensBlock:true TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false}
@@ -3470,3 +3462,6 @@ UNIOPSUB Kind=Word Text="x" Prefix="\x00" NotPrev1=#74:3dfb788a1d7b NotPrev2=#2:
 reason: construct absent from the corpora, no corpus token matches the key: a v-string after the class an attribute names (:isa(Base v1.2.3), which toke.c delivers as one ATTRLIST) or after a class's name (class Foo v1.2.3, toke.c's force_strict_version); no corpus file writes one
 ATTRLIST Kind=Quote Prefix="v" Prev2={Kind:Operator Text:( OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false} Prev1={Kind:Word Text:\x00other-word OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false}
 BAREWORD Kind=Quote Prefix="v" Prev2={Kind:Word Text:class OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false} NotPrev1=#2:4ab5b97cc8258
+
+reason: an attribute after another's argument with no colon between, `my $x :Foo(1) Bar;`, travels in the one ATTRLIST toke.c delivers (attribute family), so pvm's token there is explained, never aligned; no corpus file writes one
+ATTRLIST Kind=Word Prev1={Kind:Prototype Text: OpensBlock:false TermFollows:false Brace:0 Glob:false Name:false Label:false SortParen:false Repeat:false Array:false Forced:false}

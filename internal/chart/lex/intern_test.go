@@ -323,7 +323,7 @@ func refIDs(tb testing.TB, src []byte, tt *grammar.TokenTable, classes []grammar
 	var opens []int          // the openers still waiting for a body, by index in toks
 	var isa, say refState    // the isa and say features
 	var scopes [][2]refState // isa and say at each open brace
-	for _, t := range lexer.Tokenize(src) {
+	for _, t := range Tokenize(src) {
 		switch {
 		case lexer.IsTrivia(t.Kind):
 			continue
@@ -500,8 +500,12 @@ func TestInternIdentityOverCorpus(t *testing.T) {
 // colonForms are the : after a declarator and a variable with each kind of token after it, and the : after other things.
 const colonForms = "$c ? my $x : shared; $c ? my $x :shared; $c ? our @x : if; $c ? state $x : qw(a); $c ? my $x : q(a); " +
 	"$c ? my $x : my $z; $c ? my $x : 1; $c ? my $x : $z; $c ? my $x : -1; $c ? my $x : \"s\"; $c ? my $x : \\$z; " +
-	"$c ? my $x : 'a'; $c ? my $x : s/a/b/; $c ? my $x : tr/a/b/; $c ? my $x : y/a/b/; $c ? my $x : m/a/; $c ? my $x : qq(a); " +
+	"$c ? my $x : 'a'; $c ? my $x : qq(a); " +
 	"$c ? my $x : ::foo; use utf8; $c ? my $x : é; my $x :Foo é bar; my $x : Foo ::bar baz; $c ? (my $x) : shared; $c ? local $x : shared; $c ? $x : shared; $c ? my ($x) : shared; $c ? my $x :\n"
+
+// slashForms are colonForms' quotes with a slash, each a source of its own: a declaration's colon makes the word an
+// attribute's name, as in perl, and nothing lexes after the slash that then ends the statement.
+var slashForms = []string{"$c ? my $x : s/a/b/;", "$c ? my $x : tr/a/b/;", "$c ? my $x : y/a/b/;", "$c ? my $x : m/a/;"}
 
 // loopForms start the source, for NotPrev2's start of file: for our and state with a parenthesis at each kind of statement start,
 // and where it is not one.
@@ -534,17 +538,19 @@ var negatedForms = loopForms + "shift x 3; $a x 3; ref($a) x 3; ref x 3; last x;
 // operator, a keyword as a word, a unary operator before a parenthesis.
 func TestInternIdentityNegatedParts(t *testing.T) {
 	tt, classes := committed(t)
-	src := []byte(negatedForms)
-	// The last line's <<A has no body (the one after it is the string's <<B), so it is refused: pairing by tag, not by order.
-	s, _ := Lex(src, tt)
-	want := refIDs(t, src, tt, classes)
-	for i, tok := range s.Tokens {
-		if tok.TerminalSet != want[i] {
-			t.Errorf("token %d has set %d, the reference %d", i, tok.TerminalSet, want[i])
+	// negatedForms' last line's <<A has no body (the one after it is the string's <<B), so it is refused: pairing by tag, not by order.
+	for _, form := range append([]string{negatedForms}, slashForms...) {
+		src := []byte(form)
+		s, _ := Lex(src, tt)
+		want := refIDs(t, src, tt, classes)
+		if len(s.Tokens) != len(want) {
+			t.Fatalf("%.30q: %d tokens, the reference %d", form, len(s.Tokens), len(want))
 		}
-	}
-	if len(s.Tokens) != len(want) {
-		t.Errorf("%d tokens, the reference %d", len(s.Tokens), len(want))
+		for i, tok := range s.Tokens {
+			if tok.TerminalSet != want[i] {
+				t.Errorf("%.30q: token %d has set %d, the reference %d", form, i, tok.TerminalSet, want[i])
+			}
+		}
 	}
 }
 

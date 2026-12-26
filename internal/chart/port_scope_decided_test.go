@@ -140,7 +140,7 @@ func TestPortScopeDecidedSuperpositionBounded(t *testing.T) {
 		{"sort foo @x;", 5, []string{"BAREWORD"}},
 		{"require foo;", 8, []string{"BAREWORD"}},
 		{"require foo();", 8, []string{"BAREWORD"}},
-		{"sort(foo @x);", 5, []string{"ATTRLIST", "BAREWORD"}},
+		{"sort(foo @x);", 5, []string{"BAREWORD"}},
 		{"next foo;", 5, []string{"BAREWORD"}},
 		{"next foo();", 5, []string{"BAREWORD"}},
 		{"last foo();", 5, []string{"BAREWORD"}},
