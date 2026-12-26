@@ -4,6 +4,8 @@
 package infer_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/load"
@@ -328,4 +330,217 @@ func TestNodeValueOfAnEarlierTurn(t *testing.T) {
 	checkDiags(t, infer.Options{}, []diagCase{
 		{`my $f; my $t = undef; for (1, 2) { print 1 if $f && 5 - $t > 60; $f = 1; $t = 3 }`, nil},
 	})
+}
+
+// TestNoFalseErrorOnUnitForms: what a handle's name, a ternary's arm, an invocant left out and a returned list are read
+// as. perl 5.42.0 -w runs in silence each that wants 0, but for "used only once", and dies or warns on the others, but
+// for a match against a reference, which it reads as its address: a lossy coercion, so the flag is on.
+func TestNoFalseErrorOnUnitForms(t *testing.T) {
+	const null = `"<", "/dev/null"`
+	for src, want := range map[string]int{
+		// A string names the handle to open; one in a variable is a symbolic reference, which strict refs forbids.
+		`use strict; open("F", ` + null + `); opendir("D", "/"); pipe("R", "W"); open("a" . "b", ` + null + `);`: 0,
+		`use strict; open(3, ` + null + `); open(@ARGV ? "F" : "G", ` + null + `);`:                              0,
+		`my $d = "D"; opendir($d, "/");`:                      0,
+		`use strict; my $d = "D"; opendir($d, "/");`:          1,
+		`use strict; my %h = (a => "D"); opendir($h{a}, "/")`: 1,
+		`use strict; my $x = "F"; open("$x", ` + null + `);`:  1,
+		`my $x = "F"; open("$x", ` + null + `);`:              0,
+		`use strict; open([], ` + null + `);`:                 1,
+
+		// Either arm of a ternary is read in the context of the whole.
+		`sub n { bless({}, @_ > 1 ? $_[1] : caller()) } n(1);`:               0,
+		`sub n { bless({}, @_ > 1 ? $_[1] : @_ ? "x" : (caller)) } n(1);`:    0,
+		`my @a = (1); my $l = length(@ARGV ? @a : "x");`:                     1,
+		`sub n { my @a = (1); length(@_ > 1 ? $_[1] : @_ ? "x" : @a) } n();`: 1,
+
+		`use IO::File; IO::File::new_tmpfile(); IO::File->new_tmpfile; IO::File::new_tmpfile("IO::File");`: 0,
+		`use FileHandle; FileHandle::new_tmpfile();`:                                                       0,
+		`use IO::File; IO::File::new_tmpfile(1, 2);`:                                                       1,
+
+		// The first variable of a list takes the first value returned, and a scalar the last.
+		`sub f { my $r = eval "qr/a/"; return ($r, $@, []) } my ($r, $e) = f(); print "x" =~ $r;`: 0,
+		`sub f { return ("a", []) } my ($r) = f(); print "x" =~ $r;`:                              0,
+		`sub f { ("a", []) } sub g { return f() } my ($r) = @ARGV ? f() : g(); print "x" =~ $r;`:  0,
+		`sub f { return $_[0] ? ("a", []) : ("b", []) } my ($r) = f(); print "x" =~ $r;`:          0,
+		`sub f { my @a = (1); return (@a, []) } my ($r) = f(); print "x" =~ $r;`:                  0,
+		`package P; sub f { return ("a", []) } package main; my ($r) = P->f; print "x" =~ $r;`:    0,
+		`sub f { return (1, undef) } my ($r) = f(); print $r + 1;`:                                0,
+		`sub f { return ([], "a") } my $r = f(); print "x" =~ $r;`:                                0,
+		`sub f { return ("a", []) } my $r = f(); print "x" =~ $r;`:                                1,
+		`sub f { return ([], "a") } my ($r) = f(); print "x" =~ $r;`:                              1,
+		`sub f { return [] } my ($r) = f(); print "x" =~ $r;`:                                     1,
+		`sub f { return $_[0] ? (1, 2) : ([], 2) } my ($r) = f(1); print "x" =~ $r;`:              0,
+		`sub f { return [], 1 if $_[0]; return ("a", 1) } my ($r) = f(); print substr($r, 0);`:    1,
+		`sub f { my %h = (a => 1); return (%h, []) } my ($r) = f(); print "x" =~ $r;`:             0,
+		`sub g { return } sub f { return (g(), "a", []) } my ($r) = f(); print "x" =~ $r;`:        0,
+		`sub f { return wantarray ? ("a", []) : [] } my ($r) = f(); print "x" =~ $r;`:             0,
+		`sub f { return ("a", 1) if wantarray; return [] } my ($r) = f(); print "x" =~ $r;`:       0,
+		`sub f { if (wantarray) { return ("a", 1) } [] } my ($r) = f(); print "x" =~ $r;`:         0,
+		`sub f { return ("a", "b", []) } my ($x, $y) = f(); print "x" =~ $y;`:                     0,
+		`sub f { return ("a", []) } my $r; ($r) = f(); print "x" =~ $r;`:                          0,
+		`sub f { return ("a", []) } print "x" =~ (f())[0]; my $r = (f())[0]; print "x" =~ $r;`:    0,
+		`sub f { return } my ($r) = f(); print $r + 1;`:                                           1,
+	} {
+		if _, res, _ := indexed(t, load.INC{}, src, infer.Options{WarnLossyCoercion: true}); len(res.Diagnostics) != want {
+			t.Errorf("%s: %v, want %d", src, res.Diagnostics, want)
+		}
+	}
+}
+
+// TestReturnedListKeepsPositions: each variable of a list assignment takes the item at its place, wherever the list was
+// written: 1 is a program perl 5.42.0 -w warns of, or that matches against a reference, a lossy
+// coercion, and 0 one it is silent on. Of a sub that may return nothing 1 is a note, whichever path the call takes.
+func TestReturnedListKeepsPositions(t *testing.T) {
+	const f = `sub f { return (1, undef, []) } `
+	for src, want := range map[string]int{
+		f + `my ($r) = f(); print $r + 1;`:                       0,
+		f + `my ($r, $s) = f(); print $r + 1;`:                   0,
+		f + `my ($r, $s) = f(); print $s + 1;`:                   1,
+		f + `my ($r, $s); ($r, $s) = f(); print $s + 1;`:         1,
+		f + `my (undef, $s) = f(); print $s + 1;`:                1,
+		f + `my ($r, $s, $t) = f(); print "x" =~ $t;`:            1,
+		f + `my ($r, $s, $t, $u) = f(); print $u + 1;`:           1,
+		f + `my ($r, @s) = f(); print "x" =~ $r;`:                0,
+		f + `my $r = f(); print "x" =~ $r;`:                      1,
+		f + `print((f())[1] + 1);`:                               1,
+		f + `print((f())[0] + 1);`:                               0,
+		f + `print "x" =~ (f())[-1];`:                            1,
+		f + `sub g { return f() } my ($r, $s) = g(); $s + 1;`:    1,
+		f + `sub g { f() } my ($r, $s) = g(); $s + 1;`:           1,
+		f + `sub g { (0, f()) } my ($q, $r, $s) = g(); $s + 1;`:  1,
+		f + `my ($r, $s) = @ARGV ? f() : (1, undef); $s + 1;`:    1,
+		f + `my ($r, $s) = do { f() }; $s + 1;`:                  1,
+		`my ($r, $s) = (1, []); "x" =~ $s;`:                      1,
+		`my ($r, $s, $t) = (1, (2, undef)); $t + 1;`:             1,
+		`my ($r, $s) = (1); $s + 1;`:                             1,
+		`my ($r, $s, $t) = qw(1 2); lc $s; $t + 1;`:              1,
+		`my $r = (1, undef); $r + 1;`:                            1,
+		`my ($r, $s) = (1, undef); ($r, $s) = ($s, $r); $r + 1;`: 1,
+		`my ($r, $s) = (1, undef); ($r, $s) = ($s, $r); $s + 1;`: 0,
+
+		// perl runs a return in the context of the call, so the last item is not what one value takes of a call or an array.
+		`sub g { return } sub f { return (1, g()) } my $x = f(); $x + 1;`:             1,
+		`sub g { return } sub f { return (1, g()) } my ($x) = f(); $x + 1;`:           0,
+		`sub g { return } sub f { return (1, g()) } my ($x, $y) = f(); $y + 1;`:       1,
+		`my @a = ([]); sub f { return (1, @a) } my $x = f(); "x" =~ $x;`:              0,
+		`my @a = ([]); sub f { return (1, @a) } my ($x) = f(); "x" =~ $x;`:            0,
+		`sub f { my @a = ([]); return (1, @a) } my ($x, $y) = f(); "x" =~ $y;`:        1,
+		`sub f { my @a = ([]); (1, @a) } my ($x, $y) = f(); "x" =~ $y;`:               1,
+		`sub f { my @a = ([]); return (@a, "a") } my ($x, $y) = f(); "x" =~ $y;`:      0,
+		`sub f { return wantarray ? (undef, []) : 2 } my ($x, $y) = f(); "x" =~ $x;`:  0,
+		`sub f { return if $_[0]; return (1, 2) } my ($x) = f(0); $x + 1;`:            1,
+		`sub f { return (1, 2) if $_[0]; return ([], 2) } my ($x, $y) = f(); $y + 1;`: 0,
+
+		// No place is known behind a list that may end before it.
+		`my ($x, $fh) = ((@ARGV ? (1, 5) : 1), \*STDOUT); close $fh;`:                                                    0,
+		`sub f { return if !$_[0]; return (undef, 1) } my ($x, $y) = (f(0), 2); $x + 1;`:                                 0,
+		`sub f { return if !$_[0]; return (undef) } sub g { return if $_[0]; return 3 } my ($x) = (f(0), g(0)); $x + 1;`: 0,
+
+		// What a reference or a loop variable names may be given a value out of sight.
+		`my ($v, $n) = (0, undef); sub s2 { ${$_[1]} = 2 } s2(\$v, \$n); $n + 1;`: 0,
+		`my ($v, $n) = (0); sub s2 { ${$_[1]} = 2 } s2(\($v, $n)); $n + 1;`:       0,
+		`my $n = undef; sub s1 { ${$_[0]} = 2 } s1(\$n); $n + 1;`:                 0,
+		`my ($v, $n) = (0, undef); my $r = \$v; $n + 1;`:                          1,
+		`my $v = undef; my $r = \$v; $v + 1;`:                                     1,
+		`my ($p, $q) = (undef, undef); for ($p, $q) { $_ = 1 } $q + 1;`:           0,
+		`my ($p, $q) = (undef, undef); for my $v ($p, $q) { $v = 1 } $q + 1;`:     0,
+		`my ($p, $q) = (undef, undef); $_ = 1 for $p, $q; $q + 1;`:                0,
+		`my $p = undef; for ($p) { $_ = 1 } $p + 1;`:                              0,
+		`my ($p, $q) = (undef, undef); for ($p, $q) { print "x" } $q + 1;`:        1,
+
+		// Nothing is known of a sub that calls itself, or is declared after the call.
+		`sub f { my $n = shift; return ("a", undef) if $n; return f(1) } my ($x, $y) = f(0); "x" =~ $x;`: 0,
+		`my ($x, $y) = f(); $x + 1; $y + 1; sub f { return (1, undef) }`:                                 0,
+	} {
+		if _, res, _ := indexed(t, load.INC{}, src, infer.Options{WarnLossyCoercion: true}); len(res.Diagnostics) != want {
+			t.Errorf("%s: %v, want %d", src, res.Diagnostics, want)
+		}
+	}
+}
+
+// TestStringIsCompiledToPattern: perl makes a string of what stands where it wants a pattern and compiles it, so only an
+// undef is an error there: perl 5.42.0 -w is silent on each program but those with $u. A reference is lost on the way, on
+// the left as on the right, and only --warn-lossy-coercion says so; a string or a number loses nothing. psc cannot see
+// that an object overloads qr, so it says nothing of one.
+func TestStringIsCompiledToPattern(t *testing.T) {
+	const vars = `my ($str, $int, $ref, $u) = ("a", 5, [], undef); my $mix = @ARGV ? "a" : []; my $xim = @ARGV ? [] : "a"; ` +
+		`my @y = ("a", []); my $obj = bless({}, "O"); { package O; use overload "qr" => sub { qr/a/ } } `
+	const silent, lossy, err = "", "lossy-coercion", "error"
+	right := map[string]string{
+		`'text'`: silent, `$str`: silent, `$int`: silent, `qr/a/`: silent, `/a/`: silent, `$obj`: silent, `(3 > 2)`: silent, `@y`: silent,
+		`$ref`: lossy, `$mix`: lossy, `$xim`: lossy, `$y[0]`: lossy, `$u`: err,
+	}
+	check := func(src string, left, want string) {
+		t.Helper()
+		_, res, _ := indexed(t, load.INC{}, vars+src)
+		if got := len(res.Diagnostics); got != 0 && want != err || got != 1 && want == err {
+			t.Errorf("%s: %v, want an error: %t", src, res.Diagnostics, want == err)
+		}
+		_, res, _ = indexed(t, load.INC{}, vars+src, infer.Options{WarnLossyCoercion: true})
+		n := 0
+		for _, w := range []string{left, want} {
+			if w == lossy {
+				n++
+			}
+		}
+		for _, d := range res.Diagnostics {
+			if d.Code == infer.CodeLossyCoercion {
+				n--
+			}
+		}
+		if n != 0 {
+			t.Errorf("%s under the flag: %v, %d too few", src, res.Diagnostics, n)
+		}
+	}
+	for r, want := range right {
+		if r != `/a/` {
+			check(`my @r = split `+r+`, "a1b";`, silent, want)
+			check(`use File::Basename; my $n = fileparse("/a/b.c", `+r+`);`, silent, want)
+		}
+		for l, left := range map[string]string{`$str`: silent, `$int`: silent, `$ref`: lossy} {
+			for _, op := range []string{"=~", "!~"} {
+				check("my $r = "+l+" "+op+" "+r+";", left, want)
+			}
+		}
+	}
+}
+
+// TestReturnedListIsBounded: each sub returns the one before twice, so the last returns 2**40 items.
+func TestReturnedListIsBounded(t *testing.T) {
+	src := "sub f0 { return (1, 2) }\n"
+	for i := 1; i < 40; i++ {
+		src += fmt.Sprintf("sub f%d { return (f%d(), f%d()) }\n", i, i-1, i-1)
+	}
+	if _, res, _ := indexed(t, load.INC{}, src+"my ($x) = f39(); $x + 1;"); len(res.Diagnostics) != 0 {
+		t.Error(res.Diagnostics)
+	}
+}
+
+// TestUndefKeepsItsPlaceInAList: an undef a list gives on one path of several is a note that names the line that gives it,
+// wherever the list goes, and one it gives on each is an error. perl 5.42.0 -w warns of each where that path is taken.
+func TestUndefKeepsItsPlaceInAList(t *testing.T) {
+	const note = "Undef|%s; line 1 gives the undef, on one path of several"
+	for src, want := range map[string]string{
+		"sub f { return if $_[0]; return (1, 2) }\nmy ($r) = f(1); $r + 1":         `left operand of "+": expected Num, got ` + fmt.Sprintf(note, "Int"),
+		"sub f { return 5 if $_[0]; return (1, 2) }\nmy ($r, $s) = f(1); $s + 1":   `left operand of "+": expected Num, got ` + fmt.Sprintf(note, "Int"),
+		"sub f { if (@ARGV) { return (1, undef) } return (1, 2) }\n(f())[1] + 1":   `left operand of "+": expected Num, got ` + fmt.Sprintf(note, "Int"),
+		"my ($p, $q) = @ARGV ? (1) : (1, 2);\n$q + 1":                              `left operand of "+": expected Num, got ` + fmt.Sprintf(note, "Int"),
+		"my ($p, $q) = (1);\nif (@ARGV) { ($p, $q) = (1, 2) } $q + 1":              `left operand of "+": expected Num, got ` + fmt.Sprintf(note, "Int"),
+		"my ($h, $n) = @ARGV ? (undef, 1) : (\"b\", 1);\n\"a\" =~ $h":              `right operand of "=~": expected Regex, got ` + fmt.Sprintf(note, "Str"),
+		"my ($h, $n) = @ARGV ? (undef, 1) : (\"b\", 1);\n\"a\" !~ $h":              `right operand of "!~": expected Regex, got ` + fmt.Sprintf(note, "Str"),
+		"my ($h, $n) = @ARGV ? (undef, 1) : (\"b\", 1);\nmy @r = split $h, \"a\";": `call to split: argument 1 expects Regex, got ` + fmt.Sprintf(note, "Str"),
+		"my $h = @ARGV ? undef : \"b\";\n\"a\" =~ $h":                              `right operand of "=~": expected Regex, got ` + fmt.Sprintf(note, "Str"),
+		"my ($p, $q) = (1);\n$q + 1":                                               `left operand of "+": expected Num, got Undef`,
+		"sub f { return (1, undef) }\nmy ($p, $q) = f(); $q + 1":                   `left operand of "+": expected Num, got Undef`,
+	} {
+		_, res, _ := indexed(t, load.INC{}, src)
+		severity := infer.Error
+		if strings.Contains(want, "on one path") {
+			severity = infer.Info
+		}
+		if d := res.Diagnostics; len(d) != 1 || d[0].Message != want || d[0].Severity != severity {
+			t.Errorf("%s: %v, want %q", src, d, want)
+		}
+	}
 }

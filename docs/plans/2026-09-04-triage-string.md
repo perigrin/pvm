@@ -25,6 +25,7 @@ genuinely agrees with perl is undef-in-string-context.
   The `got Int` / `got Bool` variants are the same rule reached by a different path: in `t/comp/fold.t:107` (`ok scalar $jing =~ (1 ? /foo/ : /bar/)`) and `t/re/pat.t:1195` (`ok('a1b' =~ ('xyz' =~ /y/))`) the right operand is the *result* of an inner match, which Perl stringifies and compiles like any other string. `perl -w w/fold.pl` → `A: result=1`, `B: result=1`, `C: result=1`, `D: result=1`, no warnings. (D is true because the empty pattern reuses the last successful one — exactly the semantics `pat.t` is asserting.)
 - Root cause: `internal/types/signatures.go:178` declares `"=~": {Left: Str, Right: Regex, Result: Bool}` (and `!~` on line 179). `Str` is not a subtype of `Regex`, and `internal/types/coercion.go` has no `Regex` entry in `coercionTargets` — so the mismatch is unavoidable for every string pattern. The signature encodes a language that requires `qr//`, which is not Perl.
 - Suggested fix: widen the right operand of `=~`/`!~` to `Regex|Str` (Perl accepts any stringifiable scalar as a pattern), rather than adding Regex as a coercion target.
+- 2026-12-26: superseded. Regex is a coercion target, on perigrin's words of that day: "A string becomes a pattern" in `docs/assessments/chart-precedence-v2/rulings.md`.
 
 ## Finding 2: `/x` regex modifier lexed as the binary `x` repetition operator
 - Instances: 6 (5 `left operand of "x": expected Str, got Bool`, 1 `got Regex`)

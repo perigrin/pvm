@@ -256,7 +256,7 @@ func (f *nodeFacts) take(from []nodeFacts) {
 	takeMap(&f.parens, from, func(g nodeFacts) map[cst.ID]bool { return g.parens }, either)
 	takeMap(&f.possibleUndef, from, func(g nodeFacts) map[cst.ID]bool { return g.possibleUndef }, either)
 	takeMap(&f.undefAt, from, func(g nodeFacts) map[cst.ID]int { return g.undefAt }, func(a, _ int) int { return a })
-	takeMap(&f.lists, from, func(g nodeFacts) map[cst.ID]listReturn { return g.lists }, listReturn.join)
+	takeMap(&f.lists, from, func(g nodeFacts) map[cst.ID]listReturn { return g.lists }, func(a, b listReturn) listReturn { return a.join(b, 0, 0) })
 	takeMap(&f.names, from, func(g nodeFacts) map[cst.ID]nodeName { return g.names }, func(a, _ nodeName) nodeName { return a })
 	takeMap(&f.ctx, from, func(g nodeFacts) map[cst.ID]types.Context { return g.ctx },
 		func(a, b types.Context) types.Context { return min(a, b) })

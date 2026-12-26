@@ -295,8 +295,8 @@ derive `;$_$`, a prototype perl does not report, and `(List @args)`, which
 derives `@`, says the string is flattened, which perl shows is false.
 
 ```perl
-multi sub split :listop (Regex|Str $pattern = ' ', Str $string = $_, Int $limit = 0) Int;
-multi sub split :listop (Regex|Str $pattern = ' ', Str $string = $_, Int $limit = 0) List;
+multi sub split :listop (Regex $pattern = ' ', Str $string = $_, Int $limit = 0) Int;
+multi sub split :listop (Regex $pattern = ' ', Str $string = $_, Int $limit = 0) List;
 ```
 
 A `:listop` line is held as a `:unary` one is. A `:prototype(...)`
@@ -1362,7 +1362,8 @@ perl5-son extend one lattice:
    spells it `\(@args)` (see "The scalar container"); what such a list
    is as a type is the paper's.
 4. **Tuples.** `each` returns `(Str, T)` for a hash, which wants a type
-   like `List[Str, T]`.
+   like `List[Str, T]`. For the subs of a file psc reads, infer already keeps
+   the type of each position (`listReturn` in `internal/infer/node_calls.go`).
 5. **Multi and context-indexed function types** have no counterpart in
    the paper's function types yet.
 

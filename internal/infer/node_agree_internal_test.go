@@ -20,7 +20,7 @@ func TestReadingsComparedOnEveryField(t *testing.T) {
 		"Name":          {func(s *Symbol) { s.Name = "&h" }, true},
 		"Type":          {func(s *Symbol) { s.Type = types.Int }, true},
 		"ReturnType":    {func(s *Symbol) { s.ReturnType = types.Int }, true},
-		"list":          {func(s *Symbol) { s.list = listReturn{t: types.Int} }, true},
+		"list":          {func(s *Symbol) { s.list = listReturn{{t: types.Int}} }, true},
 		"ParamTypes":    {func(s *Symbol) { s.ParamTypes = []types.Type{types.Int} }, true},
 		"ParamNames":    {func(s *Symbol) { s.ParamNames = []string{"$x"} }, true},
 		"ClassType":     {func(s *Symbol) { s.ClassType = "Foo" }, true},

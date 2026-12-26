@@ -82,12 +82,22 @@ func TestUndefStaysCertainOnlyUntouched(t *testing.T) {
 			`my $q; sub w { $q = 1 } $q = undef; do { print $q + 1 if $_; w() } for 0, 1;`,
 			`my $q = undef; for (1, 2) { print $q + 1 if $_ == 2; $q++ }`,
 			deferred + `my $x; { defer { $x++ } $x = undef } print $x + 1;`,
+			`my ($p, $q); my $r = \$q; ($p, $q) = (1, undef); $$r = 1; print $q + 1;`,
+			`my ($p, $q); sub w { $q = 1 } ($p, $q) = (1, undef); w(); print $q + 1;`,
 		},
 		"note": {
 			`my $x = 5; eval { die if !@ARGV; $x = undef }; print $x + 1;`,
 			try + `my $x = 5; try { die } catch ($e) { eval { die if !@ARGV; $x = undef } } print $x + 1;`,
 			try + `my $x = 5; eval { die if !@ARGV; try { die } catch ($e) { $x = undef } }; print $x + 1;`,
 			try + `my $x = 5; try { die if !@ARGV; $x = undef } catch ($e) { } print $x + 1;`,
+			// In a list.
+			`my $p = 5; eval { return 1 if !@ARGV; $p = undef; }; my ($x) = ($p, 1); print $x + 1;`,
+			`sub f { my $p = 5; eval { die if !@ARGV; $p = undef; }; return ($p, 1) } my ($x) = f(); print $x + 1;`,
+		},
+		// One path gives the undef, and perl never warns: what the sub called does, or what `//` proves, is not followed.
+		"path": {
+			`sub f { my $p = 5; eval { g(); $p = undef; }; return ($p, 1) } sub g { die } my ($x) = f(); print $x + 1;`,
+			`my ($h, $n); if (@ARGV) { ($h, $n) = ("a", 1) } else { ($h, $n) = (undef, 1) } if (($h // "") eq "" || $h eq "a") { print 1 }`,
 		},
 		// What is lost: perl warns of each, and what the call runs is not known, or not followed.
 		"lost": {
@@ -113,9 +123,10 @@ func TestUndefStaysCertainOnlyUntouched(t *testing.T) {
 			`my $q; sub w { $q = 1 } $q = undef; for (1, 2) { print $q + 1; w() }`,
 			`my $q = undef; (my $t = "a") =~ s/a/b/; print $q + 1;`,
 			`my $q; sub w { $q = 1 } $q = undef; my %h = (a => 1); print "x $h{a} @{[1]}\n"; print $q + 1;`,
+			`my ($p, $q) = (1, undef); print $q + 1;`,
 		},
 	}
-	want := map[string]infer.Severity{"note": infer.Info, "error": infer.Error}
+	want := map[string]infer.Severity{"note": infer.Info, "path": infer.Info, "error": infer.Error}
 	for kind, srcs := range rows {
 		for _, src := range srcs {
 			ds := diagsOf(t, src+"\n")

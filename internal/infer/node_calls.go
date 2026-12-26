@@ -19,25 +19,139 @@ import (
 type subReturns struct {
 	t     types.Type
 	known bool
-	// undef is 1 + the byte where the first such undef is given, 0 where none is.
-	undef int
-	list  listReturn
+	// undef is 1 + the byte where the first such undef is given, 0 where none is, and start that of a return.
+	undef, start int
+	// wantarray is whether the sub asks for its context, so which of its returns a list takes is not told apart.
+	wantarray bool
+	list      listReturn
 }
 
-// listReturn is what a sub's returns give a call in list context: t is Unknown where each gives an empty list, `()` or
-// a bare `return`, which adds no element, and undef is subReturns's of it.
-type listReturn struct {
-	t     types.Type
-	undef bool
+// listReturn is what an expression, or a sub's returns, give a list: its items in order, none for `()` and a bare
+// `return`. It does not say what the same expression gives one value, since perl runs a sub's return in the context of
+// the call: on perl 5.42.0 `sub g { return } sub f { return (1, g()) }` makes `my $x = f()` undef and `my @l = f()` (1),
+// and `return (1, @a)` makes `my $x = f()` the count of @a.
+type listReturn []listItem
+
+const unplaced = -1
+
+// listItem is one item of a list, of type t, Unknown where that is not known: one value, or any number of them.
+type listItem struct {
+	t    types.Type
+	many bool
+	// undef is subReturns's of it, and short 1 + the byte where a list joined that ends before it is given, 0 for none.
+	// Either is unplaced where the undef is certain, or the list may end, at a place that cannot be named.
+	undef, short int
 }
 
-func (a listReturn) join(b listReturn) listReturn {
-	return listReturn{t: types.Join(a.t, b.t), undef: a.undef || b.undef}
+// possible is whether the item's undef is only possible. A Scalar says that the value is not known, not that.
+func (it listItem) possible() bool {
+	return it.t&types.Undef != 0 && it.undef == 0 && !types.IsSubtype(types.Scalar, it.t)
 }
 
-// join is what two returns, or the returns of two paths, give together.
+// join is what two lists, of which perl takes one, give together, place by place. They are given at the bytes before
+// atA and atB, 0 where that is not known.
+func (a listReturn) join(b listReturn, atA, atB int) listReturn {
+	if len(a) < len(b) {
+		a, b, atB = b, a, atA
+	}
+	out := slices.Clone(a)
+	for i := range out {
+		if i >= len(b) {
+			out[i].short = cmp.Or(out[i].short, atB, unplaced)
+			continue
+		}
+		x, y := a[i], b[i]
+		out[i] = listItem{t: joinKnown(x.t, y.t), many: x.many || y.many, undef: cmp.Or(x.undef, y.undef), short: cmp.Or(x.short, y.short)}
+	}
+	return out
+}
+
+// joinKnown is what a value typed a or b is: where one of the two is not known it may be anything, a Scalar.
+func joinKnown(a, b types.Type) types.Type {
+	if (a == types.Unknown) != (b == types.Unknown) {
+		return types.Join(types.Join(a, b), types.Scalar)
+	}
+	return types.Join(a, b)
+}
+
+// elem is what each item of the list may be, Unknown where that of none is known.
+func (l listReturn) elem() types.Type {
+	t := types.Unknown
+	for i, it := range l {
+		if i == 0 {
+			t = it.t
+		}
+		t = joinKnown(t, it.t)
+	}
+	return t
+}
+
+// at is the item at place k: undef past the end, and a Scalar behind an item that may be any number of values, or where
+// one of those may be a reference or not, since which of them it is depends on their count.
+func (l listReturn) at(k int) listItem {
+	for i, it := range l {
+		switch {
+		case it.many:
+			t := elementValue(it.t)
+			if i < len(l)-1 || t&types.Ref != 0 && t&^types.Ref != 0 {
+				t = types.Scalar
+			}
+			return listItem{t: t}
+		case i == k:
+			if it.t == types.Unknown {
+				it.t = types.Scalar
+			}
+			if it.short != 0 {
+				it.t |= types.Undef
+				it.undef = cmp.Or(it.undef, max(it.short, 0))
+			}
+			return it
+		}
+	}
+	return listItem{t: types.Undef, undef: unplaced}
+}
+
+// undef is the undef of the first item that has one.
+func (l listReturn) undef() int {
+	for _, it := range l {
+		if it.undef != 0 {
+			return it.undef
+		}
+	}
+	return 0
+}
+
+// possible is the list with each undef in it only possible.
+func (l listReturn) possible() listReturn {
+	out := slices.Clone(l)
+	for i := range out {
+		out[i].undef, out[i].short = 0, min(out[i].short, -out[i].short)
+	}
+	return out
+}
+
+// from is what is left of the list from place k on, for the array that takes it.
+func (l listReturn) from(k int) listReturn {
+	for i, it := range l {
+		if i == k || it.many {
+			return l[i:]
+		}
+	}
+	return nil
+}
+
+// join is what two returns, or the returns of two paths, give together. One known to be of no type is no return.
 func (a subReturns) join(b subReturns) subReturns {
-	return subReturns{t: types.Join(a.t, b.t), known: a.known && b.known, undef: cmp.Or(a.undef, b.undef), list: a.list.join(b.list)}
+	wantarray := a.wantarray || b.wantarray
+	switch {
+	case a.known && a.t == types.Unknown:
+		a = b
+	case !b.known || b.t != types.Unknown:
+		a = subReturns{t: types.Join(a.t, b.t), known: a.known && b.known, undef: cmp.Or(a.undef, b.undef), start: cmp.Or(a.start, b.start),
+			list: a.list.join(b.list, a.start, b.start)}
+	}
+	a.wantarray = wantarray
+	return a
 }
 
 // callRule types reading r of n where its kind is one of the call, sub, package and use rules, and reports whether it
@@ -211,7 +325,7 @@ func (w *nodeWalk[N]) returned(n N, args []N) {
 	if w.returns == nil {
 		return
 	}
-	rs := subReturns{t: types.Undef, known: true, undef: 1 + n.Span().Start}
+	rs := subReturns{t: types.Undef, known: true, undef: 1 + n.Span().Start, start: 1 + n.Span().Start}
 	if len(args) > 0 {
 		rs = w.lastValue(args[len(args)-1])
 		rs.list = w.itemsInList(args)
@@ -224,32 +338,46 @@ func (w *nodeWalk[N]) lastValue(n N) subReturns {
 	list := w.inList(n)
 	if items, ok := w.parenthesized(n); ok {
 		if len(items) == 0 {
-			return subReturns{t: types.Undef, known: true, undef: 1 + n.Span().Start}
+			return subReturns{t: types.Undef, known: true, undef: 1 + n.Span().Start, start: 1 + n.Span().Start}
 		}
 		n = items[len(items)-1]
 	}
 	t := w.typeOf(n)
-	undef := 0
-	if t&types.Undef != 0 && !w.markedPossibleUndef(n) {
-		undef = cmp.Or(w.undefSource(n), 1+n.Span().Start)
-	}
-	return subReturns{t: t, known: t != types.Unknown, undef: undef, list: list}
+	return subReturns{t: t, known: t != types.Unknown, undef: w.undefGiven(n, t), start: 1 + n.Span().Start, list: list}
 }
 
-// itemsInList is what the items of a list give together: one of no known type may be anything, a Scalar.
+// undefGiven is 1 + the byte where the undef in t, n's type, is given, 0 where it has none or that is only possible.
+func (w *nodeWalk[N]) undefGiven(n N, t types.Type) int {
+	if t&types.Undef == 0 || w.markedPossibleUndef(n) {
+		return 0
+	}
+	return cmp.Or(w.undefSource(n), 1+n.Span().Start)
+}
+
+// itemsInList is the list the items make. Behind one of a list that may end before it no place is known, so what may
+// be missing is any number of values. So is a list past maxPlaces: subs that each return the one before twice double it.
 func (w *nodeWalk[N]) itemsInList(items []N) (l listReturn) {
 	for _, n := range items {
-		one := w.inList(n)
-		if one.t == types.Unknown && !w.emptyList(n) {
-			one.t = types.Scalar
+		next := w.inList(n)
+		if i := slices.IndexFunc(l, func(it listItem) bool { return it.short != 0 }); i >= 0 && len(next) > 0 {
+			l = l[:i].lump(l[i:])
 		}
-		l = l.join(one)
+		if l = append(l, next...); len(l) > maxPlaces {
+			l = l[:0].lump(l)
+		}
 	}
 	return l
 }
 
-// inList is what n, one item of a list, gives the list. Only a call of a sub the walk read, and an operator that gives
-// one, gives a list other than its own type says: that is what the call gives in scalar context, undef for an empty list.
+// maxPlaces is how many items of a list are told apart.
+const maxPlaces = 64
+
+// lump is the list with rest behind it as any number of values, each of a type one of rest has.
+func (l listReturn) lump(rest listReturn) listReturn {
+	return append(slices.Clone(l), listItem{t: rest.elem(), many: true, undef: rest.undef()})
+}
+
+// inList is what n, one item of a list, gives the list.
 func (w *nodeWalk[N]) inList(n N) listReturn {
 	if items, ok := w.parenthesized(n); ok {
 		return w.itemsInList(items)
@@ -259,32 +387,42 @@ func (w *nodeWalk[N]) inList(n N) listReturn {
 		return l
 	}
 	t := w.typeOf(n)
-	own := listReturn{t: t, undef: t&types.Undef != 0 && !w.markedPossibleUndef(n)}
-	if !own.undef {
-		return own
-	}
+	own := listItem{t: t, undef: w.undefGiven(n, t)}
 	switch nodeRules[rule] {
 	case rTernary:
-		return w.inList(u.Child(0, 2)).join(w.inList(u.Child(0, 4)))
+		yes, no := u.Child(0, 2), u.Child(0, 4)
+		return w.inList(yes).join(w.inList(no), 1+yes.Span().Start, 1+no.Span().Start)
 	case rBinop:
-		if op := w.text(u.Child(0, 1)); w.core.yieldsOperand(op) {
-			left := w.valueOf(u.Child(0, 0))
+		if op := w.text(u.Child(0, 1)); own.undef != 0 && w.core.yieldsOperand(op) {
+			l, rt := u.Child(0, 0), u.Child(0, 2)
+			left := w.valueOf(l)
 			if w.core.testsDefined(op) {
 				left = lessUndef(left)
 			}
-			return listReturn{t: left, undef: left&types.Undef != 0}.join(w.inList(u.Child(0, 2)))
+			return listReturn{{t: left, undef: w.undefGiven(l, left)}}.join(w.inList(rt), 1+l.Span().Start, 1+rt.Span().Start)
+		}
+	case rWord:
+		if rule == "term ::= QWLIST" {
+			return slices.Repeat(listReturn{{t: types.Str}}, len(qwWords(w.text(u))))
 		}
 	}
-	return own
+	if own.many = w.flattens(n); own.many {
+		own.t = w.ownElems(n)
+	}
+	return listReturn{own}
+}
+
+// qwWords is the words of the token text, `qw(a b)`.
+func qwWords(text string) []string {
+	text = strings.TrimSpace(strings.TrimPrefix(text, "qw"))
+	if len(text) < 2 {
+		return nil
+	}
+	return strings.Fields(text[1 : len(text)-1])
 }
 
 // emptyList is whether n certainly adds no element to a list: `()`, and a call whose sub gives an empty list.
-func (w *nodeWalk[N]) emptyList(n N) bool {
-	if items, ok := w.parenthesized(n); ok {
-		return !slices.ContainsFunc(items, func(i N) bool { return !w.emptyList(i) })
-	}
-	return w.typeOf(n) != types.Unknown && w.inList(n).t == types.Unknown
-}
+func (w *nodeWalk[N]) emptyList(n N) bool { return len(w.inList(n)) == 0 }
 
 // implicitReturn is what the sub whose body is body gives when it falls off its end, and whether it is known: its last statement's value where that is an expression, or what a closing if or unless gives, as
 // branchesReturn says. A body that always exits falls off nothing, so adds
@@ -448,6 +586,9 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 		w.st.UpdateReturnType(key, rs.t)
 		w.st.UpdatePossibleUndef(key, rs.t&types.Undef != 0 && rs.undef == 0)
 		w.st.update(key, func(s *Symbol) { s.undefAt = rs.undef })
+		if rs.wantarray && len(rs.list) > 0 {
+			rs.list = slices.Repeat(listReturn{{t: rs.list.elem(), many: true, undef: rs.list.undef()}}, 2) // at no known place
+		}
 		w.st.update(key, func(s *Symbol) { s.list = rs.list })
 	}
 }
@@ -669,7 +810,7 @@ func (w *nodeWalk[N]) amperWritten(n N) bool {
 func (w *nodeWalk[N]) calleeReturns(c callee, n N, args []N) types.Type {
 	if len(c.sigs) == 0 {
 		w.markPossibleUndef(n, c.ret) // one path of the method gives it, and which one a call takes is not known
-		w.lists[n.ID()] = listReturn{t: c.list.t}
+		w.lists[n.ID()] = c.list.possible()
 		return c.ret
 	}
 	argTypes := make([]types.Type, len(args))

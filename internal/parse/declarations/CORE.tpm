@@ -782,9 +782,9 @@ sub socketpair :writes(socket1, socket2) (Glob *socket1, Glob *socket2, Int $dom
 sub splice :elements(container) (Array \@array, Int $offset = 0, Int $length = scalar(@array), List @list) List;
 # split has no prototype and is a list operator, yet its parameters are
 # typed and positional, so it is `:listop` (RFC 0001, "Builtins with no
-# prototype") and its types derive no prototype. The pattern is a compiled
-# Regex or a Str perl compiles into one (`split ":", $x` and `split qr/:/,
-# $x` alike); with none it is ' ', splitting `$_` on whitespace (`split;`
+# prototype") and its types derive no prototype. The pattern is a
+# Regex, and perl compiles a string into one (`split ":", $x` and `split
+# qr/:/, $x` alike); with none it is ' ', splitting `$_` on whitespace (`split;`
 # deparses as `split(' ', $_, 0)`). The string is taken in scalar context:
 # `split /,/, @a` over two elements splits "2". A fourth argument is "Too
 # many arguments for split". In list context it yields the fields, in
@@ -796,8 +796,8 @@ sub splice :elements(container) (Array \@array, Int $offset = 0, Int $length = s
 #
 #   perl -MO=Deparse,-p -e 'our ($a,$c); my @z = split /,/, $a < 5, 2;'
 #   (my @z = split(/,/, ($a < 5), 2));
-multi sub split :listop :strong (Regex|Str $pattern = ' ', Str $string = $_, Int $limit = 0) Int;
-multi sub split :listop :strong (Regex|Str $pattern = ' ', Str $string = $_, Int $limit = 0) List;
+multi sub split :listop :strong (Regex $pattern = ' ', Str $string = $_, Int $limit = 0) Int;
+multi sub split :listop :strong (Regex $pattern = ' ', Str $string = $_, Int $limit = 0) List;
 # sprintf takes a format and then the LIST of values it interpolates.
 sub sprintf (Str $format, List @list) Str;
 # Measured as cos, above.

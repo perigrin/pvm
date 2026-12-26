@@ -5,6 +5,7 @@ package psc
 
 import (
 	"bytes"
+	"cmp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -25,15 +26,22 @@ type textEdit struct {
 
 type byteSpan struct{ start, end int }
 
-// newTextEdit is the edit replacing old[start:oldEnd] with text, less the bytes the two begin and end with alike, and
-// false if they are the same.
-func newTextEdit(old []byte, start, oldEnd int, text []byte) (textEdit, bool) {
-	d := fullSyncEdit(old[start:oldEnd], text)
-	put := []byte(d.NewText)
-	e := textEdit{start: start + d.Start, oldEnd: start + d.OldEnd, newLen: len(put)}
-	if e.start == e.oldEnd && e.newLen == 0 {
-		return e, false
+// newTextEdit is the edit turning old into text, false if they are the same: the bytes between their common prefix and,
+// of what is left, their common suffix. The suffix stops where the prefix ends, so "aa" to "a" removes one byte, not two.
+// Where the edit is between identical words, it may name the other one.
+func newTextEdit(old, text []byte) (textEdit, bool) {
+	if bytes.Equal(old, text) {
+		return textEdit{}, false
 	}
+	p, s := 0, 0
+	for p < len(old) && p < len(text) && old[p] == text[p] {
+		p++
+	}
+	for s < len(old)-p && s < len(text)-p && old[len(old)-1-s] == text[len(text)-1-s] {
+		s++
+	}
+	put := text[p : len(text)-s]
+	e := textEdit{start: p, oldEnd: len(old) - s, newLen: len(put)}
 	// Whole lines put in or taken out above one that begins as they do: `my $y;` above `my $x;` differs from the y on.
 	// The same edit from the start of that line leaves its names alone.
 	lines := put
@@ -115,6 +123,9 @@ func untouchedLines(e textEdit, sp byteSpan) bool { return !e.onLineOf(sp) }
 // was is the offset in the text d's analysis is of of the byte at off in d.text, and the word there, sigil and all. It
 // is false where the byte is an edit's, or an edit touched the word, or there is none.
 func (d *document) was(off int) (int, byteSpan, bool) {
+	if d.analysis == nil {
+		return 0, byteSpan{}, false
+	}
 	if len(d.edits) == 0 {
 		return off, byteSpan{}, true
 	}
@@ -178,7 +189,7 @@ func (d *document) typeAt(off uint32) (types.Type, bool) {
 			return types.Unknown, false
 		}
 	}
-	return typeOf(d.analysis, at)
+	return d.analysis.TypeAt(at)
 }
 
 // definitionAt is the declaration of the variable or sub named over byte off of d.text, placed in d.text.
@@ -187,7 +198,7 @@ func (d *document) definitionAt(off uint32) (*infer.Symbol, bool) {
 	if !ok {
 		return nil, false
 	}
-	sym, ok := definitionOf(d.analysis, at)
+	sym, ok := d.analysis.DefinitionAt(at)
 	if !ok {
 		return nil, false
 	}
@@ -196,11 +207,11 @@ func (d *document) definitionAt(off uint32) (*infer.Symbol, bool) {
 
 // symbols is each symbol of d's analysis that d.text still declares, placed there.
 func (d *document) symbols() []infer.Symbol {
-	if d.analysis.Symbols == nil {
-		return nil
-	}
 	syms := []infer.Symbol{}
-	for _, s := range d.analysis.Symbols.AllSymbols() {
+	if d.analysis == nil {
+		return syms
+	}
+	for _, s := range d.analysis.Outline() {
 		if s, ok := d.place(s); ok {
 			syms = append(syms, *s)
 		}
@@ -250,18 +261,17 @@ func nameIn(text []byte, sp byteSpan, sym infer.Symbol) byteSpan {
 	return sp
 }
 
-// diagnostics is what d's analysis reported, placed in d.text, less what is on a line changed since.
+// diagnostics is what d's analysis reported, placed in d.text, less what is on a line changed since, by
+// messages that name no line.
 func (d *document) diagnostics() []infer.Diagnostic {
-	if d.analysis == nil {
-		return nil
-	}
 	if len(d.edits) == 0 {
-		return d.analysis.Diagnostics
+		return d.diags
 	}
 	var diags []infer.Diagnostic
-	for _, g := range d.analysis.Diagnostics {
+	for _, g := range d.diags {
 		if sp, ok := d.moved(byteSpan{int(g.StartByte), int(g.EndByte)}, untouchedLines); ok {
 			g.StartByte, g.EndByte = uint32(sp.start), uint32(sp.end)
+			g.Message = cmp.Or(g.Kept, g.Message)
 			diags = append(diags, g)
 		}
 	}
