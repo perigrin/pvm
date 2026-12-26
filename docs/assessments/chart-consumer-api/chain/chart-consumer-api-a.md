@@ -3483,13 +3483,25 @@ Read `x` as a word wherever perl's lexer expects a term (`KEY_x` in toke.c falls
 
 ```yaml
 title: Explain the growth of the chart's allocations and resolve time
-state: pending
+state: in-progress
 urgency: normal
 milestone: chart-consumer-api-a
 blocks:
 - 01a27252-ecde-73cd-8f79-4d6c80951801
 created: 2026-12-25T17:39:43.489497899Z
-updated: 2026-12-25T17:39:47.942929753Z
+updated: 2026-12-26T00:07:52.370455724Z
+sessions:
+- start_sha: ff9a66113db8e5b30a4e57ccda3630594ca95f4b
+  end_sha: ""
+  commits: 0
+  started_at: 2026-12-26T00:07:52.370455724Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-184
+  timestamp: 2026-12-26T00:07:52.370455724Z
+labels:
+- model:opus
+assigned: agent:83bb085ccd05-184
 ```
 
 ## Why
