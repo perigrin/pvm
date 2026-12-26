@@ -556,9 +556,19 @@ func (s *session) module(name string) *entry {
 // notFound is the reason a module none of the directories holds is not read.
 const notFound = "not found"
 
-// NotFound is whether u is unread because no directory holds its module, or the source its .tpm leaves something to.
-func (u Unread) NotFound() bool {
-	return strings.HasPrefix(u.Reason, notFound) || strings.HasSuffix(u.Reason, notFound)
+// missing is how a reason ends that rests on a module not found, which need not be the one the file names.
+var missing = regexp.MustCompile(`([\w:./-]+?)(?:'s|'s import sets)?,? (?:which )?is not read: ` + notFound + `$`)
+
+// Missing is the module or file no directory holds for which u is unread: its own, one that loads, or the source its
+// .tpm leaves something to. "" is for none.
+func (u Unread) Missing() string {
+	if m := missing.FindStringSubmatch(u.Reason); m != nil {
+		return m[1]
+	}
+	if strings.HasPrefix(u.Reason, notFound) || strings.HasSuffix(u.Reason, notFound) {
+		return u.Module
+	}
+	return ""
 }
 
 // blockAt is how a reason starts that names a block of the file itself.
@@ -570,8 +580,10 @@ func (u Unread) Cause() string {
 	switch {
 	case block != "" && slices.Contains([]string{"BEGIN", "class", "attribute"}, u.Module):
 		return block + ", which psc cannot follow"
-	case u.NotFound():
+	case u.Missing() == u.Module:
 		return u.Module + ", which is not found"
+	case u.Missing() != "":
+		return u.Module + ", which needs the missing " + u.Missing()
 	case u.Module == "if":
 		return "a `use if` that computes its module"
 	case u.Conditional:
@@ -582,6 +594,38 @@ func (u Unread) Cause() string {
 
 // Filter is whether u installs a source filter, which rewrites the text after it.
 func (u Unread) Filter() bool { return strings.Contains(u.Reason, filters) }
+
+// MayFilter is whether what was not read of u may install a source filter: it does, or the module is not known or not
+// found, or a string eval, a file or a call the loader could not follow runs, in the module or in a BEGIN block.
+func (u Unread) MayFilter() bool {
+	return u.Filter() || u.Missing() != "" || u.Module == "BEGIN" || u.Module == "if" ||
+		slices.ContainsFunc([]string{hintCall, "a string eval", "a do FILE", "a call through"}, func(s string) bool { return strings.Contains(u.Reason, s) })
+}
+
+// Causes is the Cause of us, unread parts of one statement of src: both modules of a BEGIN block that loads two, and
+// the block where there are more.
+func Causes(us []Unread, src []byte) string {
+	var causes []string
+	for _, u := range us {
+		if u.Module == "BEGIN" {
+			return u.Cause()
+		}
+		if !slices.Contains(causes, u.Cause()) {
+			causes = append(causes, u.Cause())
+		}
+	}
+	switch len(causes) {
+	case 1:
+		return causes[0]
+	case 2:
+		a, whyA, _ := strings.Cut(causes[0], ", ")
+		if b, whyB, _ := strings.Cut(causes[1], ", "); whyA == whyB {
+			return a + " or " + b + ", " + whyB
+		}
+		return causes[0] + ", or " + causes[1]
+	}
+	return fmt.Sprintf("the BEGIN block that ends on line %d, which psc cannot follow", 1+strings.Count(string(src[:us[0].Pos]), "\n"))
+}
 
 // find is name's source as parse.DirLoader finds it, each @INC entry in order (a relative one against the
 // invocation's working directory): a module `My::Mod` as `My/Mod.pm` and

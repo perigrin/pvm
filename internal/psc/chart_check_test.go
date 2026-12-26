@@ -244,7 +244,7 @@ func TestOneNotePerCause(t *testing.T) {
 	lib := t.TempDir()
 	const install = "sub import { my $c = caller; no strict 'refs'; *{\"${c}::$_\"} = sub { 1 } for names() }\nsub names { 'a' }\n1;\n"
 	for name, src := range map[string]string{
-		"Dyn.pm": "package Dyn;\n" + install, "Other.pm": "package Other;\n" + install,
+		"Dyn.pm": "package Dyn;\n" + install, "Other.pm": "package Other;\n" + install, "Third.pm": "package Third;\n" + install,
 		// what is unread of each of these is one name's prototype
 		"Protos.pm": "package Protos;\nuse Exporter 'import';\nour @EXPORT = qw(a1 a2);\nmy $c = sub ($) { 1 };\n*a1 = $c;\n*a2 = $c;\n1;\n",
 		"lib.pl":    "*{'main::' . $_} = sub { 1 } for names();\n1;\n",
@@ -269,6 +269,10 @@ func TestOneNotePerCause(t *testing.T) {
 			"5: psc cannot tell what `bar` is; it may come from Other, which psc cannot read in full, or another import above"}},
 		{"one BEGIN block", "\nBEGIN {\n\teval compute();\n\teval compute();\n}\nfoo(1);\nbar(1);\n",
 			[]string{"6: psc cannot tell what `foo` and `bar` are; they may come from the BEGIN block at line 2, which psc cannot follow"}},
+		{"two modules in one BEGIN block", "BEGIN { require Dyn; Dyn->import; require Other; Other->import }\nfoo(1);\n",
+			[]string{"2: psc cannot tell what `foo` is; it may come from Dyn or Other, which psc cannot read in full"}},
+		{"more in one BEGIN block", "BEGIN { require Dyn; Dyn->import; require Other; Other->import;\nrequire Third; Third->import }\nfoo(1);\n",
+			[]string{"3: psc cannot tell what `foo` is; it may come from the BEGIN block that ends on line 2, which psc cannot follow"}},
 		{"a required file", "BEGIN { require 'lib.pl' }\nfoo(1);\nbar(1);\n",
 			[]string{"2: psc cannot tell what `foo` and `bar` are; they may come from lib.pl, which psc cannot read in full"}},
 		{"a condition", "use if $ENV{X}, 'Dyn';\nfoo(1);\n",
@@ -301,6 +305,37 @@ func TestOneNotePerCause(t *testing.T) {
 	}
 }
 
+// TestOpenBracketAfterAMissingModule: a module that is not found may be a source filter, and the note says to install it.
+func TestOpenBracketAfterAMissingModule(t *testing.T) {
+	k := &chartChecker{indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
+	diags, err := k.check("main.pl", []byte("use Nope::Filter;\nif (1) {\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(diags) != 1 || diags[0].Severity != infer.Info || !strings.Contains(diags[0].Message, "unless Nope::Filter, which is not found, allows it") ||
+		!strings.HasPrefix(diags[0].Suggestion, "install Nope::Filter") {
+		t.Errorf("%+v, want a note that names Nope::Filter", diags)
+	}
+}
+
+// TestMissingModuleIsNamed: of two imports that may bring a name, the note names the one that is not found, which the
+// user can install, though another stands nearer.
+func TestMissingModuleIsNamed(t *testing.T) {
+	lib := t.TempDir()
+	if err := os.WriteFile(filepath.Join(lib, "Dyn.pm"), []byte("package Dyn;\nsub import { my $c = caller; no strict 'refs'; *{\"${c}::$_\"} = sub { 1 } for names() }\n1;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	k := &chartChecker{inc: load.INC{Include: []string{lib}}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
+	diags, err := k.check("main.pl", []byte("use strict; use Nope::Missing; use Dyn; my $x = foo; print $y;\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(diags) != 1 || !strings.HasSuffix(diags[0].Message, "they may come from Nope::Missing, which is not found, or another import above") ||
+		!strings.HasPrefix(diags[0].Suggestion, "install Nope::Missing") {
+		t.Errorf("%+v, want a note that names Nope::Missing", diags)
+	}
+}
+
 // TestOpenBracketIsAnError: a file whose code ends in an open bracket is an error after an import that was not read in
 // full (perigrin, 2026-12-26, asked "may a missing `}` be an error there?": "Yes"), and a note after a source filter.
 // perl 5.42.0 accepts the source after Fil, which supplies the bracket, and refuses the others.
@@ -308,8 +343,10 @@ func TestOpenBracketIsAnError(t *testing.T) {
 	p := perltest.Perl542(t)
 	lib := t.TempDir()
 	for name, src := range map[string]string{
-		"Dyn.pm": "package Dyn;\nsub import { my $c = caller; no strict 'refs'; *{\"${c}::$_\"} = sub { 1 } for names() }\nsub names { 'foo' }\n1;\n",
-		"Fil.pm": "package Fil;\nuse Filter::Util::Call;\nsub import { my $d; filter_add(sub { my $s = filter_read(); if ($s <= 0 && !$d++) { $_ = \"}\\n\"; return 1 } $s }) }\n1;\n",
+		"Dyn.pm":  "package Dyn;\nsub import { my $c = caller; no strict 'refs'; *{\"${c}::$_\"} = sub { 1 } for names() }\nsub names { 'foo' }\n1;\n",
+		"Ev.pm":   "package Ev;\nsub import { eval 'require Fil; Fil->import; 1' or die $@ }\n1;\n",
+		"Base.pm": "package Base;\nuse base 'Fil';\n1;\n",
+		"Fil.pm":  "package Fil;\nuse Filter::Util::Call;\nsub import { my $d; filter_add(sub { my $s = filter_read(); if ($s <= 0 && !$d++) { $_ = \"}\\n\"; return 1 } $s }) }\n1;\n",
 	} {
 		if err := os.WriteFile(filepath.Join(lib, name), []byte(src), 0o644); err != nil {
 			t.Fatal(err)
@@ -324,6 +361,11 @@ func TestOpenBracketIsAnError(t *testing.T) {
 		{"use Dyn;\nfoo 'a', 1;\nsub f { 1 }\nif (1) {\n__END__\n}\n", "syntax error: the code ends after `{`, and the `{` opened on line 4 is still open; nothing else in the file was checked", false},
 		{"use Dyn;\nfoo 'a', 1;\nmy $x =\n", "psc cannot read the file past this point: the code ends after `=`, unless Dyn, which psc cannot read in full, allows it; nothing else in the file was checked", false},
 		{"use Fil;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Fil, which psc cannot read in full, allows it; nothing else in the file was checked", true},
+		{"use Base;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Base, which psc cannot read in full, allows it; nothing else in the file was checked", true},
+		{"use Ev;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Ev, which psc cannot read in full, allows it; nothing else in the file was checked", true},
+		{"use Dyn;\nfoo <<EOT;\nif (x) {\nEOT\nprint 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 3 is still open, unless Dyn, which psc cannot read in full, allows it; nothing else in the file was checked", true},
+		{"use Dyn;\nfoo /{/ # /\n", "psc cannot read the file past this point: the code ends after `/ # /`, and the `{` opened on line 2 is still open, unless Dyn, which psc cannot read in full, allows it; nothing else in the file was checked", true},
+		{"use Dyn;\nsub n () { 8 }\nmy $x = n / 2 + time / 2 + Dyn->can('x') / 2 + Dyn->n / 2;\nif (1) {\n", "syntax error: the code ends after `{`, and the `{` opened on line 4 is still open; nothing else in the file was checked", false},
 	} {
 		k := &chartChecker{inc: load.INC{Include: []string{lib}, Default: []string{p.Privlib, p.Archlib}, Known: true}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
 		diags, err := k.check("main.pl", []byte(c.src))

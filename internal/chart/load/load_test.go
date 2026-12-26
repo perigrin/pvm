@@ -983,3 +983,18 @@ func TestLoaderImportOverDefinition(t *testing.T) {
 		}
 	}
 }
+
+// TestMissing: an import unread for want of another module names that one, and one that is not found itself its own.
+func TestMissing(t *testing.T) {
+	dir := modules(t, map[string]string{"Needs.pm": "package Needs;\nuse Nope::Base;\n1;\n"})
+	for src, want := range map[string]string{
+		"use Nope::X;\n": "Nope::X: Nope::X, which is not found",
+		"use Needs;\n":   "Nope::Base: Needs, which needs the missing Nope::Base",
+		"use Moose;\n":   "Moose: Moose, which is not found",
+	} {
+		res := Load([]byte(src), dir)
+		if !slices.ContainsFunc(res.Unread, func(u Unread) bool { return u.Missing()+": "+u.Cause() == want }) {
+			t.Errorf("%q: unread %+v, want one for %q", src, res.Unread, want)
+		}
+	}
+}

@@ -157,4 +157,5 @@ note, "psc cannot read the file past this point", since the module may
 bring what is missing. `psc check` then passes though the rest of the
 file was not checked, and perl may still refuse it: `perl -c` says. A
 bracket that is never closed is an error all the same, unless a module
-filters the source.
+may filter the source, or the bracket may stand in a quote after a word
+such a module may bring.

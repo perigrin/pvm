@@ -164,7 +164,8 @@ func wordAt(src []byte, at int) string {
 // keyword perl always has, no name in a place perl only reads one, and no sub whose prototype is known; where u may only
 // set hints, a feature's word alone.
 // shortcut: a module perl cannot locate may install a filter too, and an import may bring an operator that is no word;
-// neither is looked for. Ask of the module's name if one turns up.
+// neither is looked for (psc allows for the first where a bracket is open at the end). Ask of the module's name if one
+// turns up.
 func (r *Result) MayNeed(src []byte, u Unread, at int) bool {
 	if u.Filter() {
 		return true
