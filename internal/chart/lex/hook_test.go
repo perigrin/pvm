@@ -83,8 +83,32 @@ func TestRetold(t *testing.T) {
 			want = pos
 		}
 		other := lex.Hint{On: true, Features: []string{"fc"}, Pos: 1}
-		if got := s.Retold([]byte(c.src), []lex.Hint{other, {On: c.on, Features: []string{c.name}, Pos: pos}}); got != want {
+		if got := s.Retold([]byte(c.src), tab.Tokens, []lex.Hint{other, {On: c.on, Features: []string{c.name}, Pos: pos}}); got != want {
 			t.Errorf("%q, %s %v: retold at %d, want %d", c.src, c.name, c.on, got, want)
+		}
+	}
+}
+
+// TestRetoldBySub: a sub in a word's place has the file lexed again only where the word is spelled after it, on its own,
+// even inside what the path so far takes for a string, and never for a word no sub replaces.
+func TestRetoldBySub(t *testing.T) {
+	tab := embedded(t)
+	for _, c := range []struct {
+		src, name string
+		want      bool
+	}{
+		{"use M; time / 3;", "main::time", true},
+		{"use M; P::time / 3;", "P::time", true},
+		{"use M; '; time / 3;", "main::time", true},
+		{"time; use M; 1;", "main::time", false},
+		{"use M; $runtime; timed(); time_it(); time2();", "main::time", false},
+		{"use M; $runtime; time", "main::time", true},
+		{"use M; try { 1 }", "main::try", false},
+	} {
+		s, _ := lex.Lex([]byte(c.src), tab.Tokens)
+		pos := strings.Index(c.src, "use M;") + len("use M;")
+		if got := s.Retold([]byte(c.src), tab.Tokens, []lex.Hint{{On: true, Replaced: []string{c.name}, Pos: pos}}); (got == pos) != c.want || !c.want && got != -1 {
+			t.Errorf("%q, %s: retold at %d, want %v", c.src, c.name, got, c.want)
 		}
 	}
 }

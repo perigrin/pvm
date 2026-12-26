@@ -99,14 +99,33 @@ func tokenize(src []byte, bom int, start lexer.State, hints []Hint, tt *grammar.
 	return raw
 }
 
+// spells is whether text has word, not as a part of a longer one.
+func spells(text []byte, word string) bool {
+	part := func(c byte) bool {
+		return c == '_' || c >= 0x80 || '0' <= c && c <= '9' || 'a' <= c|0x20 && c|0x20 <= 'z'
+	}
+	for i := 0; ; {
+		k := bytes.Index(text[i:], []byte(word))
+		if k < 0 {
+			return false
+		}
+		from, to := i+k, i+k+len(word)
+		if (from == 0 || !part(text[from-1])) && (to == len(text) || !part(text[to])) {
+			return true
+		}
+		i = from + 1
+	}
+}
+
 // Retold is the byte the first of hints that turns a feature of lexed on or off, or has a sub take the place of a word
-// src spells after it, applies from, given that s was mapped from src under the hints before them; -1 where none does.
-// From there on s's tokens are not the file's.
-func (s *Stream) Retold(src []byte, hints []Hint) int {
+// src spells after it, applies from, given that s was mapped from src by tt under the hints before them; -1 where none
+// does. From there on s's tokens are not the file's.
+func (s *Stream) Retold(src []byte, tt *grammar.TokenTable, hints []Hint) int {
 	for _, h := range hints {
 		for _, name := range h.Replaced {
 			// in the text, not the tokens, among which an undecided word before it may hide it in a pattern
-			if bytes.Contains(src[min(h.Pos, len(src)):], []byte(name[strings.LastIndex(name, ":")+1:])) {
+			w := name[strings.LastIndex(name, ":")+1:]
+			if !tt.Strong(w) && spells(src[min(h.Pos, len(src)):], w) {
 				return h.Pos
 			}
 		}

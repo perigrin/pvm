@@ -1551,7 +1551,7 @@ names, as follows.
   (`forest/testdata/constantsub.txt`, `protobrace.txt`).
 - Where another sub is in force instead, the loader says so in a hint
   (`lex.Hint.Replaced`), and the file is lexed again if it spells the name
-  after it. The lexer then takes the word as a sub's it does not know, a
+  after it, unless the name is of a word no sub replaces. The lexer then takes the word as a sub's it does not know, a
   branch point, and resolve decides it by its scope (`State.WithReplaced`).
   A sub replaces the file's own of its name (`sub t ($) {1} BEGIN { *t = sub
   () {2} } t / 3`), and a builtin where perl marks it imported

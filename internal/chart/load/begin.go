@@ -2091,7 +2091,7 @@ func (c *compiler) remap(n int) bool {
 	if len(hs) == n {
 		return false
 	}
-	if c.b.Stream.Retold(c.src, hs[n:]) >= 0 {
+	if c.b.Stream.Retold(c.src, c.tab.Tokens, hs[n:]) >= 0 {
 		return true
 	}
 	s, unmapped := lex.Map(c.src, c.b.Stream.Raw, c.tab.Tokens, hs...)
