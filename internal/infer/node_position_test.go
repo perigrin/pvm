@@ -1,0 +1,106 @@
+// ABOUTME: Tests the lookups by position: the type, the declaration and the outline an editor asks for.
+// ABOUTME: Each case marks the byte asked of with ^ before it, and what it must be declared by with < before it.
+
+package infer_test
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"tamarou.com/pvm/internal/chart/load"
+	"tamarou.com/pvm/internal/infer"
+)
+
+func positioned(t *testing.T, src string) *infer.NodeFileAnalysis {
+	t.Helper()
+	a, err := infer.NewNodeProjectIndex(load.INC{}).AnalyzeSource("x.pl", []byte(src))
+	if err != nil {
+		t.Fatalf("%s: %v", src, err)
+	}
+	return a
+}
+
+func TestTypeAt(t *testing.T) {
+	for _, c := range []struct{ src, want string }{
+		{"my $x = 5; print ^$x;", "Int"},
+		{"my $x = 5; print $^x;", "Int"},
+		{"my $x = 5; my $y = ($x^);", "Int"},
+		{"my @a = (1, 2); print ^$a[0];", "Array"},
+		{"my %h = (k => 1); print ^$h{k};", "Hash"},
+		{"my %h = (k => 1); print ^@h{'k'};", "Hash"},
+		{"my $h = {k => 1}; print ^$h->{k};", "HashRef"},
+		{"my %h = (k => 1); my $i = 'k'; print $h{^$i};", "Str"},
+		{"use v5.36; sub f(^$p, $q = 1) { $p }", "Scalar"},
+		{"sub f { return 5 } print ^f();", "Int"},
+		{"my $x = 5; # ^$x", ""},
+		{"my $s = sub { ^return };", "Any"},
+		{"my $s = sub { ^; 1 };", ""},
+	} {
+		at := strings.Index(c.src, "^")
+		a := positioned(t, strings.Replace(c.src, "^", "", 1))
+		got := ""
+		if typ, ok := a.TypeAt(at); ok {
+			got = typ.String()
+		}
+		if got != c.want {
+			t.Errorf("%s: %q, want %q", c.src, got, c.want)
+		}
+	}
+}
+
+func TestDefinitionAt(t *testing.T) {
+	for _, src := range []string{
+		"my <$x = 1; print ^$x;",
+		"sub f { my $k = 1; $k } sub g { my <$k = 2; ^$k }",
+		"sub f { my <$k = 1; ^$k } sub g { my $k = 2; $k }",
+		"my <$x = 1; { my $x = 2; } print ^$x;",
+		"my <$x = 1; { my $x = ^$x; }",
+		"my $x = 1; { my <$x = $x; print ^$x }",
+		"my <$x; if (defined $x) { print ^$x }",
+		"my <$x; foreach $x (1, 2) { print ^$x }",
+		"foreach my <$x (1, 2) { print ^$x }",
+		"my <@a = (1); my $a; print ^$a[0];",
+		"my <%h; print ^$h{k};",
+		"my <%h; print ^@h{'k'};",
+		"my @h; my <$h; print ^$h->[0];",
+		"use v5.36; sub f(<$p) { my $q = $p; ^$p }",
+		"<sub f { 1 } ^f();",
+		"^f(); <sub f { 1 }",
+		"package P; sub f { 1 } package Q; <sub f { 2 } ^f();",
+		"package P; <sub f { 1 } package Q; sub f { 2 } ^P::f();",
+		"use v5.36; <my sub f { 1 } ^f();",
+		"print ^$_;",
+		"package P; sub f { 1 } package Q; ^f();",
+		"^length('x');",
+	} {
+		clean, at, decl := "", 0, -1
+		for _, r := range src {
+			switch r {
+			case '^':
+				at = len(clean)
+			case '<':
+				decl = len(clean)
+			default:
+				clean += string(r)
+			}
+		}
+		sym, ok := positioned(t, clean).DefinitionAt(at)
+		if ok != (decl >= 0) || ok && int(sym.StartByte) != decl {
+			t.Errorf("%s: %v at %d (%s), want %d", src, ok, sym.StartByte, sym.Name, decl)
+		}
+	}
+}
+
+func TestOutline(t *testing.T) {
+	a := positioned(t, "use v5.36;\npackage P;\nmy $x = 1;\nsub f($p) { if (defined $x) { my $y = $x } }\nsub Q::g { $x = 2 }\nmy sub h { 1 }\n")
+	var got []string
+	for _, s := range a.Outline() {
+		got = append(got, fmt.Sprint(s.Name, "@", s.StartByte))
+	}
+	want := []string{"P@11", "$x@25", "f@33", "$p@39", "$y@66", "Q::g@78", "h@98"}
+	if !slices.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
+	}
+}

@@ -73,8 +73,10 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		}
 		if agg, ok := w.aggregate[n.ID()]; ok {
 			w.checkGlobal(n, agg, name)
+			w.nameVar(n, agg+name, w.lookupVar(agg, name))
 		} else {
 			w.checkGlobal(n, sigil, name)
+			w.nameVar(n, sigil+name, types.Unknown)
 			if t, ok := w.capture(name); ok && sigil == "$" {
 				return t
 			}
