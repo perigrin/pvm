@@ -961,7 +961,8 @@ func (s State) WithFeatures(h FeatureHook) State {
 
 // WithReplaced is s for a lex that asks f from which byte the sub that word names, at byte at and in package pkg, is one
 // the file's own words do not show: imported or assigned over the file's, or standing in a builtin's place. It is the
-// last such byte, -1 for none. f must depend on nothing else, as FeatureHook.
+// last such byte, at itself for one that no sub of the file's own takes the place of, -1 for none. f must depend on
+// nothing else, as FeatureHook.
 func (s State) WithReplaced(f func(word, pkg string, at int) int) State {
 	s.l.replaced = f
 	return s

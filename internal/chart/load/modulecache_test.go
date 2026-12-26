@@ -73,6 +73,12 @@ var cacheCases = []cacheCase{
 		{"Q1.pm": "-"},
 		{"Pa.pm": exports("Pa", "p", "($)")},
 		{"Pa.pm": exports("Pa", "p", "()")}}},
+	{"a sub in CORE::GLOBAL after a constant lock", "use M;\n", []map[string]string{
+		{"M.pm": "package M;\nuse constant lock => 5;\nuse P;\nuse Q;\nmy $x = p / 2;\nmy $y = lock 3;\n1;\n",
+			"P.pm": "package P;\nBEGIN { *CORE::GLOBAL::lock = sub ($) {5} }\n1;\n", "Q.pm": exports("Q", "p", "()")},
+		{"Q.pm": exports("Q", "p", "($)")},
+		{"P.pm": "package P;\n1;\n"},
+		{"Q.pm": exports("Q", "p", "()"), "P.pm": "package P;\nBEGIN { *CORE::GLOBAL::lock = \\&foo }\n1;\n"}}},
 	{"a package of a path left behind", "use W;\nt 1;\n", []map[string]string{
 		{"W.pm": "package W;\nuse Pa;\nBEGIN { $INC{'Own.pm'} = 1 }\nmy $x = p / 2; package Own; sub import { feature->import('isa') } package W; # / ;\nuse Pb;\nuse Own;\nour @EXPORT=qw(t);\nsub t { isa(1) }\n1;\n",
 			"Pa.pm": exports("Pa", "p", "()"), "Pb.pm": exports("Pb", "p", "($)")},
