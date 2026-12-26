@@ -890,14 +890,14 @@ func (r *Result) Parse(tab *grammar.Tables, src []byte) (*forest.Forest, forest.
 
 // Resolved is forest.Parse of src, the file r loaded, under r's scope, made of the forest the load built, which it writes:
 // File's is no longer as built. It is nil where the caller parses src: the chart or the scope refuses it, src is a UTF-16
-// source, a library operator is in scope, which forest.Parse narrows to before it builds, or it was asked before.
+// source or uses a library operator, or it was asked before.
 func (r *Result) Resolved(src []byte) *forest.Forest {
-	b, scope := r.File, r.Scope()
-	if b == nil || b.resolved || b.Forest == nil || b.Pos != nil || len(scope.LibraryOperators) > 0 {
+	b := r.File
+	if b == nil || b.resolved || b.Forest == nil || b.Pos != nil {
 		return nil
 	}
 	b.resolved = true
-	return forest.Resolved(b.tab, b.Forest, b.Stream, src, scope)
+	return forest.Resolved(b.tab, b.Forest, b.Stream, src, r.Scope())
 }
 
 // Scope is r as resolve reads it (forest.Loaded): each declaration from its position, in its package, as load gives

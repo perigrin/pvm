@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -45,9 +46,35 @@ func sppfShape(s *cst.SPPF) string {
 	return b.String()
 }
 
+// brokenPrograms are small programs, most refused: a statement with a word or a character put in at each place, or with
+// the token there left out, with and without the features and the operators that would make some of them good.
+func brokenPrograms() []string {
+	var out []string
+	for _, before := range []string{
+		"", "use utf8; ", "use strict; use feature qw(say isa try class); ", "use Mod; ", "use utf8; use Lib::Add; ", "sub foo() { 1 } ",
+	} {
+		for _, statement := range []string{
+			"my $x = $y + 2 ;", "if ( $p eq $q ) { f ( 1 ) ; }", "print STDERR $x , 'a' ;", "$h { a } -> [ 0 ] = two 1 , 2 ;",
+			"sub g { return none / 2 ; }", "for my $i ( 1 .. 3 ) { next unless $i ; }", "$x =~ s/a/b/ ? 1 : 0 ;", "new Foo ( 1 ) ;",
+		} {
+			tokens := strings.Fields(statement)
+			for at := range len(tokens) + 1 {
+				for _, put := range []string{"foo", "eqq", "isa", "⊕", "say", "x", "/", "?", "}", ";", "\x01", "'"} {
+					out = append(out, before+strings.Join(slices.Insert(slices.Clone(tokens), at, put), " ")+"\n")
+				}
+				if at < len(tokens) {
+					out = append(out, before+strings.Join(slices.Delete(slices.Clone(tokens), at, at+1), " ")+"\n")
+				}
+			}
+		}
+	}
+	return out
+}
+
 // TestAnalysisParsesOnce: AnalyzeSource resolves the forest the loader built in place of parsing the file again. The
-// tree, the refusal, the types and the reports are those of a second parse. A file that brings in a library operator and
-// a UTF-16 one are parsed again.
+// tree, the refusal, the types and the reports are those of a second parse, for files that parse and for brokenPrograms,
+// most of which do not. A file that uses a library operator
+// and a UTF-16 one are parsed again.
 func TestAnalysisParsesOnce(t *testing.T) {
 	defer parse.OverlayDeclarations(fstest.MapFS{
 		"declarations/Lib/Add.tpm": {Data: []byte("package Lib::Add;\nsub ⊕ :infix(ADD) (Num $x, Num $y) Num;\n")},
@@ -73,15 +100,16 @@ func TestAnalysisParsesOnce(t *testing.T) {
 		}
 		reused = cache.LoadINC(src, inc).Resolved(src) != nil
 		if s == nil {
-			var r *infer.NodeRefusal
 			if ok, aerr := loaded.Accepts(src); aerr != nil {
 				t.Fatal(aerr)
 			} else if ok {
-				if err != nil {
-					t.Errorf("%s: %v, and the loader's own parse accepts it", name, err)
+				if s, ref, perr = cst.Parse(src, loaded.Scope()); perr != nil {
+					t.Fatal(perr)
 				}
-				return reused, false
 			}
+		}
+		if s == nil {
+			var r *infer.NodeRefusal
 			var undeclared []string
 			for _, w := range ref.Wants {
 				undeclared = append(undeclared, w.Name)
@@ -131,9 +159,22 @@ func TestAnalysisParsesOnce(t *testing.T) {
 		{"refused by the scope", []byte("use strict;\nfoo 1, 2;\n"), false, true},
 		{"UTF-16", utf16, false, false},
 		{"a library operator", []byte("use Lib::Add;\nmy $x = 1 ⊕ 2 * 3;\n"), false, false},
+		{"a library operator not used", []byte("use Lib::Add;\nmy $x = 1 + 2;\n"), true, false},
+		// each has a forest until the scope says that no library operator has the name
+		{"a mistyped operator", []byte("if ($p eqq $q) { 1 }\n"), false, true},
+		{"a word for an operator", []byte("1 foo 2;\n"), false, true},
+		{"an operator not imported", []byte("my $x = 1 ⊕ 2;\n"), false, true},
+		{"isa without its feature", []byte("$x isa Foo;\n"), false, true},
+		{"a word after a sub of no arguments", []byte("sub foo() {1} foo bar 1;\n"), true, false},
 	} {
 		if reused, refused := check(c.name, c.src); reused != c.reused || refused != c.refused {
 			t.Errorf("%s: the loader's forest used %v and the file refused %v, want %v and %v", c.name, reused, refused, c.reused, c.refused)
+		}
+	}
+
+	for i, src := range brokenPrograms() {
+		if i%13 == 0 {
+			check(strconv.Quote(src), []byte(src))
 		}
 	}
 
