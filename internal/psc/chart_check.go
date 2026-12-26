@@ -103,7 +103,7 @@ func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, er
 	}
 	for i, d := range res.Diagnostics {
 		if d.Code == infer.CodeAmbiguous && d.Suggestion == "" {
-			res.Diagnostics[i].Suggestion = "write it in the form that has one reading: `f(g(1))` for `f g(1)`, `Foo->new(1)` for `new Foo (1)`"
+			res.Diagnostics[i].Suggestion = "write it in a form that has one reading: `Foo->new(1)` for `new Foo (1)`, or parentheses, as in `f(g(1))` for `f g(1)` and `(sub :lvalue { 1 })`"
 		}
 	}
 	diags := append(append(loaderDiagnostics(res), c.unsearched(res.Loaded)...), res.Diagnostics...)

@@ -87,7 +87,7 @@ func TestNotesSayWhatSettlesThem(t *testing.T) {
 		{"a condition", "use if $ENV{X}, 'My::Dyn' => 'a';\nfoo(1);\n", CodeUnreadImport, "load the module with a plain `use` and the names it is to bring"},
 		{"the rest of a file", "use My::Dyn;\nfoo 'a', 1;\nmy $x = ;\n", "syntax", "a declaration file, My/Dyn.tpm, would say what it brings; PVM does not read one of your own yet"},
 		{"a feature an import may turn on", "use Nope::X;\nclass Foo { }\n", CodeUnreadImport, "install Nope::X, or name its directory with -I"},
-		{"two readings", "map { sub :lvalue { $_ } } 1;\n", infer.CodeAmbiguous, "write it in the form that has one reading: `f(g(1))` for `f g(1)`, `Foo->new(1)` for `new Foo (1)`"},
+		{"two readings", "map { sub :lvalue { $_ } } 1;\n", infer.CodeAmbiguous, "write it in a form that has one reading: `Foo->new(1)` for `new Foo (1)`, or parentheses, as in `f(g(1))` for `f g(1)` and `(sub :lvalue { 1 })`"},
 	} {
 		k := &chartChecker{inc: load.INC{Include: []string{lib}}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
 		diags, err := k.check(c.name, []byte(c.src))

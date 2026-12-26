@@ -121,10 +121,10 @@ The hint says what would settle a note:
 - A module whose exports are computed: a declaration file (see below).
 - An import that depends on a condition: a plain `use` with the names.
 - Code perl reads one way and `psc check` could read in two, whose
-  results differ (`[ambiguous]`): the form with one reading, `f(g(1))`
-  for `f g(1)` or `Foo->new(1)` for `new Foo (1)`. Where what one
-  module exports decides it, the hint names that module's declaration
-  file instead.
+  results differ (`[ambiguous]`): a form with one reading, `Foo->new(1)`
+  for `new Foo (1)`, or parentheses, as in `f(g(1))` for `f g(1)` and
+  `(sub :lvalue { 1 })`. Where what one module exports decides it, the
+  hint names that module's declaration file instead.
 
 With `--strict`, a value whose type could not be worked out is reported
 too, and where one module's declaration file would give the type, that
