@@ -6,8 +6,10 @@ package psc
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"weak"
 
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/infer"
@@ -149,4 +151,26 @@ func TestCheckRefusedAfterUnreadImport(t *testing.T) {
 			t.Errorf("%q, @INC known %v: %v, want %s", c.src, c.known, got, c.want)
 		}
 	}
+}
+
+// TestCheckedFileLetGo: a run holds no file's analysis once it is done with it, though the index and the module cache
+// the file was read with stay for the files after it.
+func TestCheckedFileLetGo(t *testing.T) {
+	lib := t.TempDir()
+	if err := os.WriteFile(filepath.Join(lib, "Mod.pm"), []byte("package Mod;\nsub two { 2 }\n1;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	k := &chartChecker{inc: load.INC{Include: []string{lib}}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
+	res, err := k.analyze("main.pl", []byte("use Mod;\nmy $x = Mod::two();\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, sppf, loaded := weak.Make(res), weak.Make(res.SPPF), weak.Make(res.Loaded)
+	runtime.KeepAlive(res)
+	res = nil
+	runtime.GC()
+	if analysis.Value() != nil || sppf.Value() != nil || loaded.Value() != nil {
+		t.Errorf("held after the file: analysis %v, parse %v, load %v", analysis.Value() != nil, sppf.Value() != nil, loaded.Value() != nil)
+	}
+	runtime.KeepAlive(k)
 }
