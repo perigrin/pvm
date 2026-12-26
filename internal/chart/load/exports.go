@@ -220,16 +220,14 @@ func (s *session) readSource(module string, src []byte, pos []int32) (*Facts, st
 		ref = ref.Mapped(f.pos) // the byte is the file's, as the line is
 		return nil, fmt.Sprintf("the chart refuses %s: %s at line %d (byte %d)", module, ref.Reason, line, ref.Byte)
 	}
+	defer c.replay.store(c)
 	if b.Forest == nil {
 		return refused(b.Refusal)
 	}
 	s.read[module].scope = sc
-	if at := forest.Resolve(tab, b.Forest, b.Stream, f.src, sc.scope()); at >= 0 {
+	facts, at := c.settle()
+	if at >= 0 {
 		return refused(forest.Refusal{Byte: at, Reason: "scope"})
-	}
-	facts := readForest(tab, b.Forest, b.Stream, f)
-	if facts.uncertain != "" {
-		facts.Opaque = true
 	}
 	if len(st.topSkip) > 0 {
 		// an unknown write in its own top level may reach its own packages, and may reach @INC and %INC
@@ -239,10 +237,6 @@ func (s *session) readSource(module string, src []byte, pos []int32) (*Facts, st
 			s.unknown(module + "'s top level writes what the loader does not read: " + st.topSkip[0])
 		}
 	}
-	sure := st.sure()
-	tagImport(st, module, sure, facts)
-	tagTop(st, module, sure, facts)
-	facts.hintSubs, _ = st.hintSubs()
 	top := s.topLevel(facts, st, s.read[module], module)
 	facts.stashes = slices.Concat(slices.Collect(maps.Keys(b.Stream.Stashes)), sc.stashes, top.stashes)
 	if len(st.topSkip) > 0 || facts.LoadsXS || sc.mayDefine() || top.mayDefine() {
@@ -266,13 +260,7 @@ func MayBeSignature(unread []Unread, at int) bool {
 
 // def is what the file's sub is to a file that loads it.
 func (st *statements) def(sub fileSub) subDef {
-	d := subDef{proto: sub.proto, known: true}
-	if sub.proto != "" && MayBeSignature(st.sc.unread, sub.at) {
-		// where it stands in parentheses after the name, not in a `:prototype`
-		r, k := st.sr.r, int(st.sr.r.f.Nodes[sub.node].From)+2
-		d.maybeSignature = r.text(k) == sub.proto || r.text(k-2) == "our" && r.text(k+1) == sub.proto
-	}
-	return d
+	return subDef{sub.proto, true, sub.proto != "" && sub.parens && MayBeSignature(st.sc.unread, sub.at)}
 }
 
 // anonDef is `sub PROTO {...}` in a statement ending at byte at, after unread.
@@ -1253,17 +1241,29 @@ func listNamesKey(list []item, key string) bool {
 	return false
 }
 
-// ranBefore says what of a compiling file may have run code before its token k: its own `sub import`, or a BEGIN
-// block. "" for neither.
-func (f *file) ranBefore(k int) string {
-	for j := 0; j < k && j+1 < len(f.toks); j++ {
+// running is what of a compiling file may first have run code: its own `sub import`, or a BEGIN block, at token at.
+type running struct {
+	at  int
+	why string
+}
+
+func (f *file) running() *running {
+	for j := 0; j+1 < len(f.toks); j++ {
 		t := f.toks[j]
 		switch {
 		case t.kind == lexer.Word && t.text == "sub" && f.toks[j+1].text == "import":
-			return "it declares its own import"
+			return &running{j, "it declares its own import"}
 		case t.kind == lexer.Word && t.text == "BEGIN" && f.toks[j+1].text == "{":
-			return "a BEGIN block ran"
+			return &running{j, "a BEGIN block ran"}
 		}
+	}
+	return &running{at: len(f.toks)}
+}
+
+// ranBefore says what of the file may have run code before its token k, "" for nothing.
+func (r *running) ranBefore(k int) string {
+	if r.at < k {
+		return r.why
 	}
 	return ""
 }
