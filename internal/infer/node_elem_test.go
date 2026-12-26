@@ -259,3 +259,20 @@ func TestListBlockMayNotRun(t *testing.T) {
 		{`my $c = 0; my $y = $c ? {} : undef; my @l = (); my @m = map { defined $y ? 1 : $y->{k} } @l; bless $y, 'Foo';`, possible},
 	})
 }
+
+// TestElementsAnArmForgets: elements that a branch, a loop or a list block may have written in a way out of sight are not
+// known after it. Perl 5.42.0 -w runs each program of the first group without a word, and warns "Use of reference ... as array index" on
+// the last.
+func TestElementsAnArmForgets(t *testing.T) {
+	const z = `sub z { $_[0] = \*STDOUT } my $c = 1; `
+	checkDiags(t, infer.Options{}, []diagCase{
+		{z + `my %h = (n => []); my @m = map { z($h{n}); 1 } values %h; print fileno($h{n});`, nil},
+		{z + `my %h = (n => []); if ($c) { z($h{n}) } print fileno($h{n});`, nil},
+		{z + `my @r = ([]); for (1) { z($r[0]) } print fileno($r[0]);`, nil},
+		{`my %h = (n => 1); my $r = \$h{n}; $h{n} = []; $$r = \*STDOUT; print fileno($h{n});`, nil},
+	})
+	checkDiags(t, infer.Options{}, []diagCase{
+		{`my $c = 1; my @a = (5); my @r = ({}); if ($c) { $r[0] = []; } my $v = $a[$r[0]];`,
+			[]string{"type-mismatch array index expects Num, got ArrayRef|HashRef"}},
+	})
+}
