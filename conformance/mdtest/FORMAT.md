@@ -17,6 +17,7 @@ different block names.
     parses: yes              yes | no -- whether perl -c accepts it
     refuses: <issue id>      OPTIONAL: our parser refuses; names the issue
     refusal: <code>          OPTIONAL: which refusal code it produces
+                             (conformance/README.md, "Naming the refusal")
     ```
 
     ```output                what PERL PRINTS, byte-exact. The ground

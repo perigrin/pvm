@@ -6,8 +6,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-
-	"tamarou.com/pvm/internal/parse"
 )
 
 // tierIo is the tier this file is about.
@@ -114,73 +112,6 @@ func readsOneHandleTwice(source string) bool {
 		}
 	}
 	return false
-}
-
-// TestTierIoRefusalsCited checks that a refusing file names WHICH site
-// declines, from the stable inventory, rather than describing it.
-//
-// The rule is tier 01's and is BICONDITIONAL for the same reason, which
-// this tier arrives at by a different road. `parse.RefusalCode` names a
-// site in the PARSER, and this tier's hard cases are LEXICAL: measured,
-// `my $l = <$fh>;` produces zero parser Unknowns, because the lexer
-// already resolved `<$fh>` into one Readline token and the parser sees an
-// ordinary term. A file refusing on a token fact therefore has no site to
-// name, and naming one anyway would make `run.go` fail it as a stale
-// marker -- correctly, since the claim would be false.
-//
-//   - A file whose parser produces Unknowns MUST name one of their codes.
-//   - A file whose parser produces none MUST NOT name a code, and must
-//     carry the token facts that are its refusal instead.
-//
-// Both halves are needed. Without the first a parse refusal may stay
-// uncited; without the second a lexical refusal may cite a parse site it
-// does not have, which is the false claim the codes exist to forbid.
-//
-// The tier is green today and the loop below runs over nothing, which is
-// the correct state of a check on refusals in a tier that has none. It is
-// here for the file that refuses tomorrow: the cost of a check with no
-// subject is nothing, and the cost of finding out later that a refusal
-// landed uncited is a commit.
-func TestTierIoRefusalsCited(t *testing.T) {
-	for name, f := range tierFiles(t, tierIo) {
-		if f.Refuses == "" {
-			continue
-		}
-		t.Run(name, func(t *testing.T) {
-			codes := refusalCodes(parse.Parse([]byte(f.Source)))
-
-			if len(codes) == 0 {
-				if f.RefusalCode != "" {
-					t.Errorf("names Refusal %s, but the parser returns no "+
-						"Unknown at all.\n\tThere is no site to name; the "+
-						"refusal is lexical.", f.RefusalCode)
-				}
-				if len(f.TokenFacts) == 0 {
-					t.Errorf("refuses (%s) with no parser Unknown and no "+
-						"`--- expect tokens` section.\n\tNothing in this "+
-						"file measures the refusal it documents.", f.Refuses)
-				}
-				return
-			}
-
-			if f.RefusalCode == "" {
-				t.Errorf("refuses (%s) with codes %s but names none.\n"+
-					"\tAdd a `Refusal <code>.` clause to the STATUS line -- "+
-					"a code is a stable identifier where a message is prose.",
-					f.Refuses, joinCodes(codes))
-				return
-			}
-			if _, ok := parse.RefusalSites[f.RefusalCode]; !ok {
-				t.Errorf("names Refusal %s, which is not in parse.RefusalSites.\n"+
-					"\tThe inventory is the vocabulary; a code outside it is a "+
-					"message wearing a code's spelling.", f.RefusalCode)
-			}
-			if !hasCode(codes, f.RefusalCode) {
-				t.Errorf("names Refusal %s, but the parser refuses with %s",
-					f.RefusalCode, joinCodes(codes))
-			}
-		})
-	}
 }
 
 // TestTierIoAngleSplitIsExplicit checks that this tier asserts `<$fh>` is

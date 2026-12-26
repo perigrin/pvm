@@ -9,8 +9,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-
-	"tamarou.com/pvm/internal/parse"
 )
 
 // File is one corpus case: the source to run and what is expected of it.
@@ -55,15 +53,14 @@ type File struct {
 	// now passes, which Run reports as an error so the marker gets removed.
 	Refuses string
 
-	// RefusalCode is the parse.RefusalCode a `Refusal <code>.` clause on
-	// the STATUS line names, empty when the file names none.
+	// RefusalCode is the code a `Refusal <code>.` clause on the STATUS
+	// line, or a topic's `refusal:` line, names, empty when the file names none.
 	//
-	// Empty is not a lesser refusal, it is an older one: seventeen files
-	// predate codes and cite only an issue or themselves. A code is an
-	// ADDITIONAL promise -- "this file waits on THIS site declining" --
-	// and a file that makes it gets checked against it, while a file that
-	// does not keeps skipping as before.
-	RefusalCode parse.RefusalCode
+	// A code is a promise -- "this file is refused for THIS reason" --
+	// and the runner checks a file that makes it against our parser. A
+	// refusal by token fact alone has no code to name; citationErrors
+	// holds which files must.
+	RefusalCode RefusalCode
 }
 
 // ParseFile splits a corpus file into its sections.
@@ -236,30 +233,28 @@ func refusalIssue(comment string) string {
 
 // reRefusalCode finds the refusal code a comment block names:
 //
-//	# STATUS refuses as of 9102578c. Issue 01a0c35e-....  Refusal missing_operand.
+//	# STATUS refuses as of 9102578c. Issue 01a0c35e-....  Refusal lex-unmapped.
 //
 // Attached to the STATUS line that already carries the refusal, rather
 // than given a section of its own. A refusal is ONE fact -- what does not
-// work, why it is known, and which site declines -- and splitting it
+// work, why it is known, and why our parser declines -- and splitting it
 // across two places in a file would let the halves disagree, which is the
 // drift this corpus keeps paying for elsewhere.
 //
-// The clause is optional, and its absence is not a defect: seventeen
-// files predate codes, and a format change that invalidated them would be
-// paid for by a bulk edit of files nobody was otherwise touching.
+// The clause is optional here: a refusal by token fact alone names none.
 //
-// lower_snake_case is the whole of the grammar. A code is an identifier
-// rather than prose precisely so this pattern can be strict.
-var reRefusalCode = regexp.MustCompile(`\bRefusal ([a-z][a-z0-9_]*)\b`)
+// Lower-case words joined by `_` or `-` are the whole of the grammar. A
+// code is an identifier rather than prose precisely so this pattern can be strict.
+var reRefusalCode = regexp.MustCompile(`\bRefusal ([a-z][a-z0-9_-]*)\b`)
 
 // refusalCode returns the code a comment block's STATUS line names, or ""
 // when it names none or the file does not refuse at all.
-func refusalCode(comment string) parse.RefusalCode {
+func refusalCode(comment string) RefusalCode {
 	if !reRefusal.MatchString(comment) {
 		return ""
 	}
 	if m := reRefusalCode.FindStringSubmatch(comment); m != nil {
-		return parse.RefusalCode(m[1])
+		return RefusalCode(m[1])
 	}
 	return ""
 }

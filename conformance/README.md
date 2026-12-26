@@ -112,13 +112,36 @@ unambiguously cannot be verified, which is what the runner needs of it.
 
 ### Naming the refusal
 
-A refusing file may also name WHICH of the parser's refusal sites it waits
-on, with a `Refusal <code>.` clause on the same STATUS line:
+A refusing file also names WHY our parser declines it, with a
+`Refusal <code>.` clause on the same STATUS line, or a `refusal: <code>`
+line in a topic's `behavior` block:
 
-    # STATUS refuses as of 9102578c. Issue 01a0c35e-.... Refusal missing_operand.
+    # STATUS refuses as of 9102578c. Issue 01a0c35e-.... Refusal lex-unmapped.
 
-The codes are `parse.RefusalSites` in `internal/parse/refusal.go`, which
-lists every one with what it means and where its site lives.
+The codes are the reasons the chart parser refuses a source with, the
+`Reason` of `forest.Refusal` in `internal/chart/forest/forest.go`:
+
+- `lex-unmapped`: a token that is no terminal of perl's grammar where it
+  stands;
+- `grammar`: no rule of perl's grammar takes the token there;
+- `scope`: a reading exists only if a word nothing declares, or a feature
+  not on, is taken as there;
+- `precedence`: every reading breaks an operator's precedence or
+  associativity.
+
+perl 5.42.0 also refuses programs whose grammar is right, by what a sub or
+a builtin declares. The chart accepts those, and `infer.AnalyzeNode`
+reports each as an `Error` diagnostic, whose code counts as a refusal here:
+
+- `call_arity`: a call with a count of arguments its prototype, or the
+  builtin, does not take, as `each()`;
+- `ref_scalar_slot`: an operand that is no scalar lvalue where perl takes a
+  reference to one, as `++1`.
+
+Infer's other errors are findings about a program that parses, and are no
+refusal codes. `internal/conformance/refusal.go` holds both lists, and
+`TestRefusalCodesHoldEveryChartReason` holds the first to the chart's
+source, so a reason the chart gains cannot be missed.
 
 A code is a stable identifier, never a message. A message is prose and
 changes when someone rewords it; a file that named one would break on an
@@ -129,31 +152,19 @@ refusing file wants to be told about.
 **A file that names a code and refuses with a different one FAILS**, the
 same as a stale marker and for the same reason: it still skips on a claim
 its own header no longer describes, so it has stopped measuring what it
-documents. Without codes this was invisible -- every refusal read as
-"1 Unknown node(s)", so a refusal that changed CAUSE while staying a
-refusal looked identical to one that had not moved.
+documents. Without codes a refusal that changed CAUSE while staying a
+refusal would look identical to one that had not moved.
 
-**The clause is optional.** A file that names no code promises nothing
-about which site declines and keeps skipping as before, which is what the
-files written before this rule do. A code is an additional promise, not a
-new requirement.
+**A refusal our parser makes must carry its code.** A file that refuses on
+its token facts alone has none to name: the facts are its record, and a
+code would claim a refusal the parser does not make.
+`TestConformanceSkipsCarryCodeAndReason` holds both halves over the corpus.
 
-**Some codes are errors of `infer`, not refusals of the chart.** The codes
-above are those of `internal/parse`, which the chart parser replaces. perl
-5.42.0 also refuses programs whose grammar is right, by what a sub or a
-builtin declares. The chart accepts those, and `infer.AnalyzeNode` reports
-each as an `Error` diagnostic with the same code:
-
-- `call_arity`: a call with a count of arguments its prototype, or the
-  builtin, does not take, as `each()`;
-- `ref_scalar_slot`: an operand that is no scalar lvalue where perl takes a
-  reference to one, as `++1`.
-
-Every other code perl agrees with is a refusal of the chart, under the
-chart's own reason. `internal/conformance/testdata/refusal-probe.txt` has each code
-and which of the two reports it, and `TestPerlRefusedInputsStillDiagnosed`
-holds every recorded input that both `internal/parse` and perl refuse to an
-error from one or the other.
+`internal/conformance/testdata/refusal-probe.txt` has an input for each
+way `internal/parse` refused, what perl 5.42.0 says of it, and the code it
+has here. `TestConformancePerlRefusedCasesStillRefused` holds every input
+perl refuses to its code, and `TestConformanceDroppedSkipPerlAccepts` every
+input whose code was dropped to perl compiling it.
 
 ## Three questions this format settles
 
