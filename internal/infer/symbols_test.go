@@ -1,5 +1,5 @@
 // ABOUTME: Tests for the symbol table used by the PSC type inference engine.
-// ABOUTME: Covers Symbol, Scope, SymbolTable, and the lowered declaration pass.
+// ABOUTME: Covers Symbol, Scope and SymbolTable.
 
 package infer_test
 
@@ -10,8 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/lower"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -36,7 +34,6 @@ func TestSymbolCreation(t *testing.T) {
 func TestScopeCreation(t *testing.T) {
 	st := infer.NewSymbolTable()
 	require.NotNil(t, st)
-	assert.Equal(t, "main", st.CurrentPackage())
 }
 
 func TestSymbolTableDefine(t *testing.T) {
@@ -118,12 +115,11 @@ func TestSymbolTableExitScope(t *testing.T) {
 	assert.False(t, ok)
 }
 
-// TestLookupFindsInnermostThroughDeleteAndUndo: a lookup finds the
-// innermost open scope holding a name however that changes -- a Delete
-// uncovers the outer definition, undoing it covers it again, an
-// ExitScope uncovers it for good, and ClearElementShadows drops an
-// element shadow from every scope on the chain.
-func TestLookupFindsInnermostThroughDeleteAndUndo(t *testing.T) {
+// TestLookupFindsInnermostThroughPutBackAndUndo: a lookup finds the
+// innermost open scope holding a name however that changes -- putting back
+// a log uncovers the outer definition, undoing a frame leaves the innermost
+// what it was, and an ExitScope uncovers the outer one for good.
+func TestLookupFindsInnermostThroughPutBackAndUndo(t *testing.T) {
 	st := infer.NewSymbolTable()
 	typeOf := func(name string) types.Type {
 		sym, ok := st.Lookup(name)
@@ -132,28 +128,23 @@ func TestLookupFindsInnermostThroughDeleteAndUndo(t *testing.T) {
 		}
 		return sym.Type
 	}
+	inner := infer.Symbol{Name: "$x", Type: types.Str, Kind: infer.SymVariable}
 	st.Define(infer.Symbol{Name: "$x", Type: types.Int, Kind: infer.SymVariable})
-	st.Define(infer.Symbol{Name: "$a[0]", Type: types.HashRef, Kind: infer.SymVariable})
 	st.EnterScope("guard")
-	st.Define(infer.Symbol{Name: "$x", Type: types.Str, Kind: infer.SymVariable})
-	st.EnterScope("guard")
-	st.Define(infer.Symbol{Name: "$a[0]", Type: types.ArrayRef, Kind: infer.SymVariable})
+
+	st.StartLog()
+	st.Define(inner)
 	assert.Equal(t, types.Str, typeOf("$x"))
+	st.PutBack(st.EndLog())
+	assert.Equal(t, types.Int, typeOf("$x"), "putting back the log uncovers the outer $x")
 
+	st.Define(inner)
 	st.PushFrame()
-	st.Delete("$x")
-	assert.Equal(t, types.Int, typeOf("$x"), "Delete uncovers the outer $x")
+	st.UpdateType("$x", types.Num)
+	assert.Equal(t, types.Num, typeOf("$x"))
 	st.UndoFrame()
-	assert.Equal(t, types.Str, typeOf("$x"), "undoing the Delete covers it again")
+	assert.Equal(t, types.Str, typeOf("$x"), "undoing the frame leaves the innermost what it was")
 
-	st.PushFrame()
-	st.ClearElementShadows("a")
-	assert.Equal(t, types.None, typeOf("$a[0]"), "every scope's $a[0] is gone")
-	st.UndoFrame()
-	assert.Equal(t, types.ArrayRef, typeOf("$a[0]"), "undoing the clear puts the innermost back on top")
-
-	st.ExitScope()
-	assert.Equal(t, types.HashRef, typeOf("$a[0]"))
 	st.ExitScope()
 	assert.Equal(t, types.Int, typeOf("$x"))
 }
@@ -213,64 +204,6 @@ func TestSymbolTableUpdateTypeInnerScope(t *testing.T) {
 	found, lok = st.Lookup("$x")
 	require.True(t, lok)
 	assert.Equal(t, types.Num, found.Type, "$x should still be Num in the outer scope")
-}
-
-// --- Integration tests: the lowered declaration pass (parses and lowers) ---
-
-// collectDeclarations parses and lowers src and runs the declaration pass
-// over it alone, before any narrowing.
-func collectDeclarations(src []byte) *infer.SymbolTable {
-	root := parse.Parse(src)
-	f := lower.Lower(root)
-	return infer.CollectDeclarations(f, lower.NewPositions(root, f))
-}
-
-func TestCollectVariableDeclarations(t *testing.T) {
-	src := []byte("my $x = 1; my @arr; my %hash;")
-	st := collectDeclarations(src)
-	require.NotNil(t, st)
-
-	scalar, ok := st.Lookup("$x")
-	require.True(t, ok, "expected $x to be defined")
-	assert.Equal(t, types.Scalar, scalar.Type)
-	assert.Equal(t, infer.SymVariable, scalar.Kind)
-
-	arr, ok := st.Lookup("@arr")
-	require.True(t, ok, "expected @arr to be defined")
-	assert.Equal(t, types.Array, arr.Type)
-	assert.Equal(t, infer.SymVariable, arr.Kind)
-
-	hash, ok := st.Lookup("%hash")
-	require.True(t, ok, "expected %hash to be defined")
-	assert.Equal(t, types.Hash, hash.Type)
-	assert.Equal(t, infer.SymVariable, hash.Kind)
-}
-
-func TestCollectSubroutineDeclarations(t *testing.T) {
-	src := []byte("sub greet { my $x = 1; return $x; }")
-	st := collectDeclarations(src)
-	require.NotNil(t, st)
-
-	sub, ok := st.Lookup("greet")
-	require.True(t, ok, "expected sub greet to be defined")
-	assert.Equal(t, infer.SymSubroutine, sub.Kind)
-	assert.Equal(t, types.Code, sub.Type)
-}
-
-func TestCollectBlockScoping(t *testing.T) {
-	// $outer is in the top-level scope; $inner is only in the if-block scope.
-	src := []byte("my $outer = 1; if ($outer) { my $inner = 2; }")
-	st := collectDeclarations(src)
-	require.NotNil(t, st)
-
-	// $outer should be visible at the top-level scope after collection
-	outer, ok := st.Lookup("$outer")
-	require.True(t, ok, "expected $outer to be visible")
-	assert.Equal(t, types.Scalar, outer.Type)
-
-	// $inner should NOT be visible at top-level; it was scoped to the if-block
-	_, ok = st.Lookup("$inner")
-	assert.False(t, ok, "$inner should not be visible in the top-level scope after collection")
 }
 
 func TestSymbolReturnType(t *testing.T) {

@@ -3,19 +3,16 @@
 
 # internal/infer
 
-Type inference. Two walks live here side by side: `Analyze` and its kin read
-`lower`'s kinds over RD's parse, and `AnalyzeNode` reads the chart's parse
-through the consumer API, `cst.Node`, and nothing else. This file is about
-`AnalyzeNode`.
+Type inference. `AnalyzeNode` walks the chart's parse through the consumer API,
+`cst.Node`, and reads nothing else.
 
 ## What it reads
 
 `AnalyzeNode(root, src, opts)` takes the root of a parse, any type that
 implements `cst.Node`, so an SPPF and a CST are walked by the same code, and
-the source the parse spans. It imports neither `internal/lower` nor RD's
-parser, and no chart internal (`forest`, `lex`, `recognize`): its files, with
-the judgements it shares with the other walk, type-check as a package of their
-own (`TestNodeInferImportsNoLowerOrRD`, `TestNodeInferImportsOnlyAPI`).
+the source the parse spans. It imports neither RD's parser
+(`TestNodeInferImportsNoLowerOrRD`) nor a chart internal, `forest`, `lex` or
+`recognize` (`TestNodeInferImportsOnlyAPI`).
 
 `cst.Node` gives a terminal as its span and not as its text, so the walk reads
 the source for one token at a time: a terminal, or a node whose every reading
@@ -53,7 +50,7 @@ one of the two (`TestNodeInferCoversEveryGrammarRule`).
 - `node_core.go`: the `CORE.tpm` tables.
 - `node_rules.go`: `nodeRules` and `nodeUnported`.
 - `judge.go`, `symbols.go`, `diagnostics.go`: the judgements, the symbol
-  table and the diagnostics both walks share.
+  table and the diagnostics.
 
 ## Readings
 
@@ -448,7 +445,7 @@ names, is not known, so nothing is reported there, though perl may die. After a
 `delete` the slot is unknown, not empty: `delete $h{a}; close $h{a}` is not
 reported.
 
-Four kinds of true report the old walk gives are not given here, by the
+Four kinds of true report are not given here, by the
 orchestrator's call of 2026-12-25, not a ruling of perigrin's:
 
 - a write to an element of an array or under a key a variable names, as above:
@@ -546,13 +543,11 @@ A golden is not edited to match infer: `goldens.sha256` holds each to its
 checksum (`TestPerlRecordedGoldensUnedited`), and one perl disagrees with is
 changed only under a ruling of perigrin's, named there. `TestInferencePrecision`
 reads the known misses too: a variable of its corpus listed there does not
-count against its floor. Both walks type 65 of its 76 variables exactly, but not
-the same 65: this one gains `$ss`, `$sorted_s[0]` after a string sort of words,
-and loses `$first`, `$sorted[0]` after `sort { $a <=> $b } @nums`. That is a
-`Scalar` where the old walk has an `Int`, since a reference to `@nums` was taken
-before the sort and its contents are then forgotten. Another reader of the
+count against its floor. 65 of its 76 variables are typed exactly. `$first`,
+`$sorted[0]` after `sort { $a <=> $b } @nums`, is not: it is a `Scalar`, not an
+`Int`, since a reference to `@nums` was taken before the sort and its contents
+are then forgotten. Another reader of the
 goldens holds itself to the list with `internal/infer/knownmiss`.
 
-A true report the old walk gives and this one does not (see "Elements and
-captures") is no known miss, since infer had no reading to pick there. Each
+A true report infer is accepted not to give (see "Elements and captures") is no known miss, since infer had no reading to pick there. Each
 kind is a row of `TestAcceptedLostReports`, which fails once it is reported.

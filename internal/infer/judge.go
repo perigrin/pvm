@@ -1,5 +1,5 @@
 // ABOUTME: The judgements both walks share, over types and CORE.tpm's signatures alone: options, operand checks, returns.
-// ABOUTME: Nothing here reads a tree, so the walk over lower's kinds and the walk over the chart's Node call the same code.
+// ABOUTME: Nothing here reads a tree: the walk over the chart's Node hands them types.
 
 package infer
 
@@ -255,27 +255,6 @@ func builtinArgType(sigs []types.Signature, i int) types.Type {
 	return t
 }
 
-// builtinMinArity is the fewest arguments any of a builtin's candidates
-// takes: its required parameters, and its invocant when that is required.
-func builtinMinArity(sigs []types.Signature) int {
-	least := -1
-	for _, s := range sigs {
-		n := 0
-		if s.Invocant != nil && s.Invocant.Required {
-			n++
-		}
-		for _, p := range s.Params {
-			if p.Required {
-				n++
-			}
-		}
-		if least < 0 || n < least {
-			least = n
-		}
-	}
-	return least
-}
-
 // shapedCallReturns is a call's type in context ctx from the candidates sigs
 // that take arguments of types args and of the given shapes, one "$" or "@"
 // each, falling back to builtinReturns when none does. The arguments' types
@@ -309,12 +288,6 @@ func builtinReturns(sigs []types.Signature, ctx types.Context) types.Type {
 		t = types.Join(t, sigs[i].Returns)
 	}
 	return t
-}
-
-// arityMessage produces a human-readable arity mismatch message.
-func arityMessage(name string, min, got int) string {
-	return "call to " + name + ": expected at least " +
-		strconv.Itoa(min) + " argument(s), got " + strconv.Itoa(got)
 }
 
 // typeMismatchMessage produces a human-readable type mismatch message.
@@ -667,8 +640,32 @@ func (o Options) argSatisfies(actual, expected types.Type) bool {
 		o.satisfies(numified(finite(actual), expected), expected)
 }
 
-// possibleMismatch is analysis.possibleMismatch's judgement (calls.go), which
-// documents it.
+// possibleMismatch reports whether actual, in a slot expecting expected,
+// is accepted by default under WarnPossibleMismatch (perigrin,
+// 2026-10-21): "an argument whose union type has at least one member
+// that fits the parameter is a possible mismatch." It never excuses a
+// Undef bit itself: that is the possible-undef rule's own narrower
+// business, and a fitting member elsewhere must never hide an Undef
+// that rule alone would not forgive (perigrin, 2026-10-21, "a fitting
+// member must never hide Undef"). Its one caller, excusesMismatch,
+// hands it actual with that bit already removed, and only once actual
+// as a whole fails expected.
+//
+// Then a single bit of it fitting on its own -- Symbol::qualify's Ref return,
+// with its ScalarRef, ArrayRef, HashRef, CodeRef and BlessedRef members
+// beside the GlobRef that fits -- counts as a possible mismatch: psc
+// knows only that the value is some reference, never which kind, the
+// same loss of precision possible-undef forgives for a declared call's
+// Undef. A union with no fitting member at all, by the same bit-by-bit
+// test, is still an outright coercion mismatch.
+//
+// A bit that is itself a subtype of Str is never a member for this
+// purpose, whatever expected is: Str's own bits (Int, a bare numLeaf, a
+// bare strLeaf, NaN, Inf) are a hierarchy, not alternative kinds the way
+// Ref's are, and Str is excluded from the polymorphic, might-secretly-
+// be-narrower treatment for exactly the same reason (types.go's
+// polymorphicMasks comment) -- treating them as members would turn
+// `abs("abc")` silent, since Str's own Int bit trivially fits Num.
 func (o Options) possibleMismatch(actual, expected types.Type) bool {
 	if o.WarnPossibleMismatch || actual == types.Unknown || expected == types.Unknown {
 		return false

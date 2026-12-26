@@ -1,5 +1,5 @@
 // ABOUTME: Holds the known-miss list, the three fixture lists and the goldens' checksums to one another and to infer.
-// ABOUTME: TestAcceptedLostReports pins the true reports the old walk gives and AnalyzeNode is accepted not to.
+// ABOUTME: TestAcceptedLostReports pins the true reports infer is accepted not to give.
 
 package infer_test
 
@@ -224,10 +224,10 @@ func TestPerlRecordedGoldensManifestComplete(t *testing.T) {
 	problems(t, partition(goldens, pinned))
 }
 
-// TestAcceptedLostReports: one program for each kind of true report the walk over lower's kinds gives and AnalyzeNode
-// does not. That each is accepted is the orchestrator's call of 2026-12-25 and no ruling of perigrin's. A row that
-// starts to be reported fails: take it out, and correct the README's "Elements and captures". perl is what perl 5.42.0 -w
-// says of the program, and dies whether it dies there or warns and goes on.
+// TestAcceptedLostReports: one program for each kind of true report infer does not give. That each is accepted is the
+// orchestrator's call of 2026-12-25 and no ruling of perigrin's. A row that starts to be reported fails: take it out,
+// and correct the README's "Elements and captures". perl is what perl 5.42.0 -w says of the program, and dies whether it
+// dies there or warns and goes on.
 func TestAcceptedLostReports(t *testing.T) {
 	reports := func(src string) []infer.Diagnostic {
 		_, res, _ := indexed(t, load.INC{}, src)

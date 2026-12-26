@@ -405,7 +405,7 @@ const importSource = "use My::Block;\nmy $u = undef;\nmy $x = $u + 1;\nblock 'in
 // parentheses.
 const blockModule = "package My::Block;\nour @EXPORT = qw(block);\nsub block($&) { 1 }\n1;\n"
 
-// reportsInc is the -I psc is given for internal/infer's lowered fixtures,
+// reportsInc is the -I psc is given for internal/infer's fixtures,
 // as internal/infer's golden ratchet gives it: calls/imported_block.pl uses
 // My::Block from calls/My/Block.pm, which perl 5.42.0 finds only when a -I
 // names calls.

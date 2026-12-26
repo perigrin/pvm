@@ -6,10 +6,8 @@ package infer_test
 import (
 	"fmt"
 	"go/ast"
-	"go/importer"
 	"go/parser"
 	"go/token"
-	"go/types"
 	"hash/fnv"
 	"io/fs"
 	"os"
@@ -353,7 +351,7 @@ func TestNodeInferCoreTablesFromTpm(t *testing.T) {
 	// These conditions list builtins still. shortcut: CORE.tpm has no mark for what they ask; when it has, a condition
 	// that goes must go from here too.
 	left := []string{"[defined exists]", "[eval sort]", "[pop shift]"}
-	for _, table := range coreNameTables(t, core, newWalkFiles(t)) {
+	for _, table := range coreNameTables(t, core, inferFiles(t)) {
 		if i := slices.IndexFunc(left, func(names string) bool { return strings.HasSuffix(table, ": "+names) }); i >= 0 {
 			left = slices.Delete(left, i, i+1)
 			continue
@@ -367,7 +365,7 @@ func TestNodeInferCoreTablesFromTpm(t *testing.T) {
 	for _, name := range []string{"bootstrap", "bootstrap_inherit"} {
 		delete(modules.Signatures, name) // xsLoaders asks who loads C code, which a .tpm does not say
 	}
-	for _, table := range coreNameTables(t, modules, newWalkFiles(t)) {
+	for _, table := range coreNameTables(t, modules, inferFiles(t)) {
 		t.Error(table)
 	}
 	if len(left) > 0 {
@@ -486,72 +484,33 @@ func coreNameTables(t *testing.T, core *tpm.Package, files []string) []string {
 	return out
 }
 
-// newWalkFiles is every non-test file of package infer that imports neither internal/lower nor internal/parse: the
-// new walk's own files and the judgements it shares with the old one.
-func newWalkFiles(t testing.TB) []string {
+// inferFiles is every non-test file of package infer.
+func inferFiles(t testing.TB) []string {
 	t.Helper()
 	paths, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	fs := token.NewFileSet()
-	var out []string
-	for _, p := range paths {
-		if strings.HasSuffix(p, "_test.go") {
-			continue
-		}
-		f, err := parser.ParseFile(fs, p, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rd := false
-		for _, imp := range f.Imports {
-			path, _ := strconv.Unquote(imp.Path.Value)
-			rd = rd || path == "tamarou.com/pvm/internal/lower" || path == "tamarou.com/pvm/internal/parse"
-		}
-		if !rd {
-			out = append(out, p)
-		}
+	out := slices.DeleteFunc(paths, func(p string) bool { return strings.HasSuffix(p, "_test.go") })
+	if !slices.Contains(out, "node.go") {
+		t.Fatalf("node.go is not in %v", out)
 	}
 	return out
 }
 
-// newWalk type-checks the new walk's files as a package of their own and returns it: it type-checks only if nothing
-// in them reaches a file that reads lower's kinds or RD's parser.
-func newWalk(t *testing.T) *types.Package {
-	t.Helper()
-	files := newWalkFiles(t)
+// TestNodeInferImportsNoLowerOrRD: no file of infer imports RD's parser. The walk over RD's lowered tree is gone, and
+// its package with it.
+func TestNodeInferImportsNoLowerOrRD(t *testing.T) {
 	fs := token.NewFileSet()
-	var parsed []*ast.File
-	declares := false
-	for _, p := range files {
-		f, err := parser.ParseFile(fs, p, nil, 0)
+	for _, p := range inferFiles(t) {
+		f, err := parser.ParseFile(fs, p, nil, parser.ImportsOnly)
 		if err != nil {
 			t.Fatal(err)
 		}
-		declares = declares || f.Scope.Lookup("AnalyzeNode") != nil
-		parsed = append(parsed, f)
-	}
-	if !declares {
-		t.Fatalf("AnalyzeNode is in none of %v", files)
-	}
-	conf := types.Config{Importer: importer.ForCompiler(fs, "source", nil)}
-	pkg, err := conf.Check("tamarou.com/pvm/internal/infer", fs, parsed, nil)
-	if err != nil {
-		t.Fatalf("the files that read neither lower nor RD's parser, %v, do not stand alone: %v", files, err)
-	}
-	return pkg
-}
-
-// TestNodeInferImportsNoLowerOrRD: AnalyzeNode's files import neither internal/lower nor RD's parser, and type-check
-// without any file that does: the new walk reaches neither, directly or through the old walk's code.
-func TestNodeInferImportsNoLowerOrRD(t *testing.T) {
-	if testing.Short() {
-		t.Skip("type-checks its dependencies from source")
-	}
-	for _, imp := range newWalk(t).Imports() {
-		if p := imp.Path(); p == "tamarou.com/pvm/internal/lower" || p == "tamarou.com/pvm/internal/parse" {
-			t.Errorf("the new walk imports %s", p)
+		for _, imp := range f.Imports {
+			if path, _ := strconv.Unquote(imp.Path.Value); path == "tamarou.com/pvm/internal/parse" {
+				t.Errorf("%s imports %s", p, path)
+			}
 		}
 	}
 }
@@ -559,7 +518,7 @@ func TestNodeInferImportsNoLowerOrRD(t *testing.T) {
 // TestNodeInferImportsOnlyAPI: the new walk imports no chart internal: it reads the parse through cst.Node alone.
 func TestNodeInferImportsOnlyAPI(t *testing.T) {
 	fs := token.NewFileSet()
-	for _, p := range newWalkFiles(t) {
+	for _, p := range inferFiles(t) {
 		f, err := parser.ParseFile(fs, p, nil, parser.ImportsOnly)
 		if err != nil {
 			t.Fatal(err)

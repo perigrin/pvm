@@ -1,5 +1,5 @@
 // ABOUTME: Tests for the symbols AnalyzeNode's table shows: a narrowed variable in its branch, subs and packages.
-// ABOUTME: The names and types are those the walk over lower's kinds records, as testdata/reports's goldens hold them.
+// ABOUTME: The names and types are those testdata/reports's goldens hold.
 
 package infer_test
 

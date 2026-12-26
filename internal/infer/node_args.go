@@ -1,5 +1,5 @@
 // ABOUTME: AnalyzeNode's argument checks: a call's arity and each argument against its slot, for builtins and declared subs.
-// ABOUTME: The walk over cst.Node of calls.go's checkArg, declaredCall and flattensArgument, with the same judgements.
+// ABOUTME: What a call hands its slots: the argument check, declared calls, and an Undef that is possible or not.
 
 package infer
 
@@ -150,7 +150,7 @@ func firstUnread(unread []load.Unread, may func(load.Unread) bool) *load.Unread 
 }
 
 // declaredCall types the call n, with args, of a sub whose declared candidates are sigs and whose prototype is proto,
-// as calls.go's declaredCall does: the candidate the arguments select gives its return, and a call no candidate takes
+// RFC 0001 "Call sites": the candidate the arguments select gives its return, and a call no candidate takes
 // is an arity mismatch. An argument that flattens, as flattens says, hands the call any number of values unless the
 // prototype gives it a slot of its own, so the call has at least its other arguments. With bare it is `&f`, which passes on
 // the caller's @_, or calls nothing in `\&f` and `defined &f`: its count of arguments is not known. A method called as a
@@ -207,8 +207,24 @@ func (w *nodeWalk[N]) declaredCall(name, proto string, sigs []types.Signature, n
 	return sel.Returns
 }
 
-// markPossibleUndef is calls.go's markPossibleUndef for the call n of a declared sub or method, which returns t: an
-// Undef beside another type is possible, not certain.
+// markPossibleUndef marks n, a call of a declared sub or method, for
+// markedPossibleUndef and excusesMismatch to read, whenever t, the return
+// the call resolved to (whether types.Select Selected one candidate or
+// joined several, Undecided), carries the Undef bit beside some other bit (perigrin, 2026-10-20): "An Undef from a declared
+// return is possible-undef unless the call's arguments prove that the
+// Undef-returning candidate is selected." A union return proves nothing
+// of the kind on its own -- Scalar::Util::blessed's one declared
+// candidate, `(Any $ref) Str|Undef`, answers this way for every call
+// regardless of argument, and Scalar::Util::reftype's and refaddr's
+// widest, catch-all candidate the same -- so the call's own arguments,
+// not just its declaration, would have to rule out every other outcome
+// before this counts as proven.
+//
+// t equal to Undef outright, with no other bit at all, is the
+// one shape that does: List::Util::sum's own `()` candidate, the only
+// one admitting zero arguments, answers nothing but Undef, so a call
+// the arguments force there -- sum() -- has no other possibility to be
+// silent about, and is not marked.
 func (w *nodeWalk[N]) markPossibleUndef(n N, t types.Type) {
 	if t&types.Undef != 0 && t != types.Undef {
 		w.possibleUndef[n.ID()] = true
@@ -246,7 +262,18 @@ func protoSlots(proto string) []string {
 	return slots
 }
 
-// checkArg is calls.go's checkArg over cst.Node, which documents each second chance an argument has to fit its slot.
+// checkArg is the argument check: an argument whose type does not
+// satisfy what the builtin's slot expects is a type mismatch. scalar's
+// argument is counted first, as builtinArgActual says. One that does not
+// satisfy the slot as it is may still as finite and numified judge it,
+// one in a slurpy slot as flattened says, and one in a `$` slot as
+// scalarValue or counted says, and last as lossyCoercion says. Flattening is a second
+// chance, so an Any, which satisfies the slot as it is, is never
+// rewritten; one that fails both is reported as flattened. A declared
+// call's possible Undef under WarnPossibleUndef is reported whatever
+// would otherwise excuse it, as forcedUndef says, unless it is a list
+// into a slurpy slot.
+//
 // rests is what one that does not rests on, as refuse takes it; one that rests on the zero Unread is still reported.
 func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, slurpy bool, code string, rests func() *load.Unread) {
 	t := w.typeOf(arg)
@@ -312,7 +339,7 @@ func scalarOf(t types.Type) types.Type {
 	return t&^(types.Array|types.Hash|types.Void) | types.Scalar
 }
 
-// scalarValue is calls.go's scalarValue: a call or an assignment in a `$` slot yields one scalar, and so does an
+// scalarValue is what an argument typed actual hands a `$` slot: a call or an assignment in a `$` slot yields one scalar, and so does an
 // operator, as the match in `chr $u =~ /[a-z]/` does.
 func (w *nodeWalk[N]) scalarValue(arg N, actual types.Type) types.Type {
 	_, rule := w.unwrap(arg)
@@ -323,7 +350,12 @@ func (w *nodeWalk[N]) scalarValue(arg N, actual types.Type) types.Type {
 	return actual
 }
 
-// flattened is calls.go's flattened: what an aggregate hands a slurpy slot is its elements, a hash's keys strings.
+// flattened is what an argument of type actual hands a slurpy slot: an
+// array or a hash flattens into its elements, so the slot checks those --
+// the recorded element type, else any Scalar -- and a hash's keys, which
+// are strings. `print @parts` prints each element. A List's Void is the
+// empty list, which hands the slot no element at all: perl 5.42 -w is
+// silent on `print readline(*DATA)` at end of file.
 func (w *nodeWalk[N]) flattened(arg N, actual types.Type) types.Type {
 	agg := actual & (types.Array | types.Hash)
 	if agg == 0 {
@@ -414,7 +446,7 @@ func (w *nodeWalk[N]) flattens(arg N) bool {
 	return true
 }
 
-// returnsList is calls.go's callReturnsList for a builtin: one of its candidates answers a list, which undef's does
+// returnsList is whether n is a call of a builtin that may give a list: one of its candidates answers a list, which undef's does
 // not, or answers Any, which CORE.tpm says of a builtin that gives what code it runs gives, `eval "1, 2"`.
 func (w *nodeWalk[N]) returnsList(n N) bool {
 	name, _, _ := w.builtinCall(n)
@@ -427,7 +459,7 @@ func (w *nodeWalk[N]) returnsList(n N) bool {
 	})
 }
 
-// markedPossibleUndef is calls.go's markedPossibleUndef: n is a declared call whose Undef is possible, a variable last
+// markedPossibleUndef is whether markPossibleUndef's mark holds of n: n is a declared call whose Undef is possible, a variable last
 // given one, an assignment to such a variable, or a ternary each of whose arms that may be Undef is marked so. A
 // builtin's Undef that only a failed call gives, as succeeded says, is possible too, so it stays so in a variable and
 // through a sub's return.
@@ -457,7 +489,20 @@ func (w *nodeWalk[N]) markedPossibleUndef(n N) bool {
 	return false
 }
 
-// excusesMismatch is calls.go's excusesMismatch, which documents how the exemptions compose.
+// excusesMismatch composes the possible-undef rule, lossyCoercion and
+// possibleMismatch over actual for a slot expecting expected, rather
+// than trying each as an independent alternative (perigrin, 2026-10-21,
+// "an argument is silent only if every non-fitting bit is excused by
+// some rule. Compose the exemptions"): a declared call's Undef -- n
+// itself, or a variable or ternary markedPossibleUndef traces back to
+// one -- is removed first, but only where its own conditions excuse
+// it: unmarked, under WarnPossibleUndef, or not such an Undef at all.
+// So a fitting member possibleMismatch or lossyCoercion finds in what
+// is left never hides an Undef that rule alone would not forgive
+// (perigrin, 2026-10-21, "a fitting member must never hide Undef").
+// What remains, whole or one bit at a time, is then lossyCoercion's
+// and possibleMismatch's own second chance over what checkArg's and
+// checkOperand's own earlier, stricter attempts already failed.
 func (w *nodeWalk[N]) excusesMismatch(n N, actual, expected types.Type) bool {
 	rest := actual
 	if rest&types.Undef != 0 {
@@ -472,8 +517,15 @@ func (w *nodeWalk[N]) excusesMismatch(n N, actual, expected types.Type) bool {
 	return w.lossyCoercion(n, rest, expected) || w.opts.possibleMismatch(rest, expected)
 }
 
-// forcedUndef is calls.go's forcedUndef: a declared call's possible Undef WarnPossibleUndef reports however else it
-// would be excused.
+// forcedUndef reports whether n, typed actual, is a declared call's
+// possible Undef that WarnPossibleUndef reports in a slot expecting
+// expected, which takes no Undef. It overrides every ordinary reading
+// that would otherwise excuse it: a declared call whose return is a
+// broad, deliberately polymorphic family -- List::Util's max, min,
+// maxstr and minstr, typed plain Scalar (S17) -- satisfies expected the
+// ordinary, unmarked way (types.go's polymorphicMasks, "a general
+// container that could hold any of its subtypes at runtime"), and that
+// escape is exactly what the flag exists to see past.
 func (w *nodeWalk[N]) forcedUndef(n N, actual, expected types.Type) bool {
 	return w.opts.WarnPossibleUndef && expected != types.Unknown && expected&types.Undef == 0 &&
 		actual&types.Undef != 0 && w.markedPossibleUndef(n)

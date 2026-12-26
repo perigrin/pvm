@@ -11,7 +11,7 @@ import (
 
 // TestDerefKeepsBlessedObject (I1a): `$o->{k}` reads a blessed object
 // through an arrow, which perl autovivifies nothing and leaves $o exactly
-// what it was -- a BlessedRef, Foo->new's own type (infer.go's methodCall)
+// what it was -- a BlessedRef, Foo->new's own type
 // -- not a plain HashRef: Encode's `my $enc = find_encoding("UTF-8"); my
 // $name = $enc->{Name}; decode($enc, "abc")` must not lose $enc's
 // BlessedRef to report decode's BlessedRef parameter a coercion mismatch.
@@ -195,10 +195,9 @@ if (ref $r[0]) {
 }
 
 // TestElementGuardEndsAtDelete (I6): `delete $r[0]` replaces the element
-// with undef (and may shorten the array), so the shadow guardShadows gave
-// $r[0] must not survive it -- delete's own argument is a *lower.Index,
-// not an @-sigil Var, so it needs its own entry among the array-mutating
-// builtins invalidateMutatedArrays checks.
+// with undef (and may shorten the array), so what the guard proved of
+// $r[0] must not survive it -- delete's own argument is an element, not
+// an array, so it needs its own entry among the builtins that change one.
 func TestElementGuardEndsAtDelete(t *testing.T) {
 	const src = `my @r = (undef, 2);
 if (ref $r[0]) {

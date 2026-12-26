@@ -1,5 +1,5 @@
 // ABOUTME: What a condition proves of the variables it tests, read from cst.Node, and the narrowing where it holds.
-// ABOUTME: flow.go reads the same guards from lower's kinds.
+// ABOUTME: Also the branches, loops, evals and tries, and the elements a condition proves something of.
 
 package infer
 
@@ -441,7 +441,11 @@ func (w *nodeWalk[N]) leavesLoop(n N) bool {
 	return ok && w.leavesLoop(c)
 }
 
-// guards is each guard on one variable known where cond holds, or where it fails, as flow.go's flatten gives them.
+// guards is each guard on one variable known where cond holds, or where it fails, less each defined guard on a
+// variable typed Any. Any is the permissive top, which a defined test leaves as it is, as TypeScript's `any` stays `any`
+// past `x !== undefined`: narrowed, it is a union of every defined type, Void and Array among them, that fails a Scalar
+// slot. perl 5.42 -w is silent on Math::Complex's `my $i = eval "9**9**9"; if (defined $i && $i > 1e308) { $Inf = $i }
+// $Inf = 1.79e308 unless defined $Inf`.
 func (w *nodeWalk[N]) guards(cond N, holds bool) []*guardResult {
 	var kept []*guardResult
 	for _, g := range flattenGuards(w.guard(cond, true), !holds) {
@@ -1073,7 +1077,7 @@ func flattenGuards(guard *guardResult, negate bool) []*guardResult {
 	if guard.Compound == nil {
 		// Leaf guard: resolve the final Negated flag and return it.
 		// ClassName is preserved so that GuardIsa guards retain the class name
-		// when the flattened leaf is used to shadow variables in guardShadows.
+		// when the flattened leaf narrows a variable.
 		leaf := &guardResult{
 			VarName:   guard.VarName,
 			Guard:     guard.Guard,
@@ -1111,79 +1115,6 @@ func flattenGuards(guard *guardResult, negate bool) []*guardResult {
 	}
 
 	return nil
-}
-
-// guardShadows applies guards to the symbol table's types and returns what
-// each guarded variable narrows to, and the class an isa guard names. Only
-// a variable at least one guard narrowed is in shadows.
-//
-// Guards that share the same variable are applied sequentially (the output
-// type of one guard becomes the input type for the next), so that compound
-// conditions on the same variable (e.g. defined($x) && ref($x)) correctly
-// intersect their effects. A variable never declared is skipped, so no
-// phantom shadow is made for it, except under a referent guard, where what
-// `ref \$v eq 'GLOB'` narrows $v to does not depend on how $v was typed,
-// and a variable a sub body declares is not found from the lowered walk, or
-// for an element guard var name (`$results[0]`), which guardVarName gives a
-// name for but which the symbol table never defines: index reads the same
-// name back (vars.go), so a guard on a named array's literal-index element
-// narrows just that read, perl 5.42 -w silent on JSON::PP's `if (@results
-// and ref $results[0]) { if (refaddr($obj) eq refaddr($results[0])) {...`.
-// $_, a grep or map block's topic, is the same story: no `my $_` ever
-// defines it, yet perl 5.42 -w is silent on `grep { ref($_) &&
-// reftype($_) eq 'CODE' } @list`.
-func guardShadows(guards []*guardResult, st *SymbolTable) (map[string]types.Type, map[string]string) {
-	// Build accumulated narrowed types by applying guards sequentially.
-	// working tracks the current type for each variable as guards are applied,
-	// whether or not each individual guard produced a change.
-	// shadows collects only variables where at least one guard narrowed.
-	// guardClassNames records the class name for GuardIsa guards by variable name.
-	working := make(map[string]types.Type)
-	shadows := make(map[string]types.Type)
-	guardClassNames := make(map[string]string)
-
-	for _, guard := range guards {
-		// Determine the starting type for this variable: use the working type
-		// from prior guards, or look up the declared type for the first guard.
-		currentType, seen := working[guard.VarName]
-		if !seen {
-			sym, found := st.Lookup(guard.VarName)
-			// A guard's VarName the symbol table never defines is still real:
-			// guardVarName's own shape for an element read with a literal
-			// index, `$arr[0]` (HasSuffix "]"), and $_, a grep or map block's
-			// topic -- neither is declared with `my`, yet perl 5.42 -w is
-			// silent narrowing either. Only a name genuinely never declared
-			// is skipped, to avoid a phantom shadow.
-			if !found && guard.Guard.Kind != types.GuardReferent && !strings.HasSuffix(guard.VarName, "]") && guard.VarName != "$_" {
-				continue
-			}
-			currentType = guardedType(sym.Type)
-		}
-
-		var narrowedType types.Type
-		var didNarrow bool
-		if guard.Negated {
-			narrowedType, didNarrow = types.NegateGuard(currentType, guard.Guard)
-		} else {
-			narrowedType, didNarrow = types.NarrowByGuard(currentType, guard.Guard)
-		}
-
-		if didNarrow {
-			working[guard.VarName] = narrowedType
-			shadows[guard.VarName] = narrowedType
-		} else {
-			// Guard did not change the type, but record the working type so
-			// subsequent guards for the same variable chain from it.
-			working[guard.VarName] = currentType
-		}
-
-		// Record the class name for GuardIsa guards so the shadow symbol can
-		// carry ClassType, enabling method resolution inside the block.
-		if guard.Guard.Kind == types.GuardIsa && guard.ClassName != "" && !guard.Negated {
-			guardClassNames[guard.VarName] = guard.ClassName
-		}
-	}
-	return shadows, guardClassNames
 }
 
 // guardsOnly reports whether every leaf of g guards name. A side of a

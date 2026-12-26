@@ -146,12 +146,6 @@ my $r = $c ? ($v = undef) : ($v eq "x");
 	}
 }
 
-// walks are what the tests of running time hold: psc check's walk, and the one over lower's kinds while it stands.
-var walks = map[string]func(*testing.T, string) []infer.Diagnostic{
-	"AnalyzeNode": diagsOf,
-	"lower":       func(_ *testing.T, src string) []infer.Diagnostic { return loweredDiags(src) },
-}
-
 // TestNestedTernaryIsNotCubic (I10): a 1000-deep right-nested ternary over
 // distinct variables must analyse in time roughly linear in its depth, not
 // cubic -- cubic turns a ~40KB file into a CPU-pinning, roughly
@@ -172,11 +166,9 @@ func TestNestedTernaryIsNotCubic(t *testing.T) {
 	b.WriteString("0;\n")
 	src := b.String()
 
-	for walk, analyse := range walks {
-		start := time.Now()
-		analyse(t, src)
-		if elapsed := time.Since(start); elapsed > 10*time.Second {
-			t.Errorf("%s: analysing a %d-deep nested ternary took %s, want it roughly linear in depth", walk, n, elapsed)
-		}
+	start := time.Now()
+	diagsOf(t, src)
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Errorf("analysing a %d-deep nested ternary took %s, want it roughly linear in depth", n, elapsed)
 	}
 }

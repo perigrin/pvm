@@ -12,7 +12,7 @@ import (
 	"tamarou.com/pvm/internal/infer"
 )
 
-// wantCode fails t unless the lowered path gives src a diagnostic of code.
+// wantCode fails t unless infer gives src a diagnostic of code.
 func wantCode(t *testing.T, src, code string) {
 	t.Helper()
 	diags := diagsOf(t, src)
@@ -283,8 +283,7 @@ func TestDefaultExportOverridesBuiltin(t *testing.T) {
 
 // TestSliceArgumentFlattens: I7, declaredCall must decide whether an
 // argument flattens from its own syntactic form, not its inferred
-// type -- a slice is untyped (vars.go's slice, "the slice itself is not
-// typed") and a call's type is whatever it returns in scalar context,
+// type -- a slice is untyped and a call's type is whatever it returns in scalar context,
 // neither ever carrying the Array or Hash bit the old, type-based test
 // required. POSIX's strftime and mktime take fixed, typed Int
 // parameters with no prototype of their own (measured, `prototype(\&

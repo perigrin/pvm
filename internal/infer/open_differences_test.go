@@ -66,7 +66,7 @@ func TestOpenDifferences(t *testing.T) {
 				`sub getgrgid { "u" } print getgrgid(), "\n";`,
 				`sub rename { "fake" } print rename(), "\n";`,
 			}},
-		{"use subs is taken to give defined another sub, though perl lets none take its place", "Can't use 'defined(@array)'", false, []string{
+		{"26f057c4: use subs is taken to give defined another sub, though perl lets none take its place", "Can't use 'defined(@array)'", false, []string{
 			`use subs "defined"; sub defined { 1 } my @a; print defined(@a);`,
 		}},
 		{"554dc98e: a call among the arguments is taken to give any number of them, though its .tpm declares one",
