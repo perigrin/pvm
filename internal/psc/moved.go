@@ -5,6 +5,7 @@ package psc
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -28,9 +29,21 @@ type byteSpan struct{ start, end int }
 // false if they are the same.
 func newTextEdit(old []byte, start, oldEnd int, text []byte) (textEdit, bool) {
 	d := fullSyncEdit(old[start:oldEnd], text)
-	e := textEdit{start: start + d.Start, oldEnd: start + d.OldEnd, newLen: len(d.NewText)}
+	put := []byte(d.NewText)
+	e := textEdit{start: start + d.Start, oldEnd: start + d.OldEnd, newLen: len(put)}
 	if e.start == e.oldEnd && e.newLen == 0 {
 		return e, false
+	}
+	// Whole lines put in or taken out above one that begins as they do: `my $y;` above `my $x;` differs from the y on.
+	// The same edit from the start of that line leaves its names alone.
+	lines := put
+	if len(put) == 0 {
+		lines = old[e.start:e.oldEnd]
+	}
+	head := old[bytes.LastIndexByte(old[:e.start], '\n')+1 : e.start]
+	if (e.start == e.oldEnd || len(put) == 0) && len(head) > 0 && bytes.HasSuffix(lines, slices.Concat([]byte("\n"), head)) {
+		e.start, e.oldEnd = e.start-len(head), e.oldEnd-len(head)
+		put = slices.Concat(head, put)[:len(put)]
 	}
 	e.near = byteSpan{e.start, e.oldEnd}
 	for e.near.start > 0 && strings.IndexByte(" \t\r\n}", old[e.near.start-1]) >= 0 {
@@ -41,7 +54,7 @@ func newTextEdit(old []byte, start, oldEnd int, text []byte) (textEdit, bool) {
 	}
 	atLine := func(p int) bool { return p == 0 || old[p-1] == '\n' }
 	e.lines = byteSpan{e.start, e.oldEnd}
-	if !atLine(e.start) || !atLine(e.oldEnd) || d.NewText != "" && !strings.HasSuffix(d.NewText, "\n") {
+	if !atLine(e.start) || !atLine(e.oldEnd) || len(put) > 0 && put[len(put)-1] != '\n' {
 		e.lines.start = bytes.LastIndexByte(old[:e.start], '\n') + 1
 		if nl := bytes.IndexByte(old[e.oldEnd:], '\n'); nl >= 0 {
 			e.lines.end += nl + 1
@@ -218,8 +231,9 @@ func nameIn(text []byte, sp byteSpan, sym infer.Symbol) byteSpan {
 			break
 		}
 		w := wordAt(text, at+i)
-		// `my $my` writes the name second.
-		if strings.TrimLeft(string(text[w.start:w.end]), sigils) == bare && (sym.Kind != infer.SymVariable || isSigil(text[w.start])) {
+		word := string(text[w.start:w.end])
+		// `my $my` writes the name second, and so does `my ($x, @x)` that of @x.
+		if word == sym.Name || sym.Kind != infer.SymVariable && strings.TrimLeft(word, sigils) == bare {
 			return w
 		}
 		at += i + len(bare)

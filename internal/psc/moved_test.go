@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/rand"
 	"slices"
 	"strings"
@@ -318,6 +319,7 @@ func TestNameInDeclaration(t *testing.T) {
 	}{
 		{"my $my = 1", "$my", infer.SymVariable, "$my"},
 		{"my ($a, $ab)", "$ab", infer.SymVariable, "$ab"},
+		{"my ($a, @a)", "@a", infer.SymVariable, "@a"},
 		{"sub greet { greet() }", "greet", infer.SymSubroutine, "greet"},
 		{"sub s2 { s2() }", "s2", infer.SymSubroutine, "s2"},
 		{"my ${ x } = 1", "$x", infer.SymVariable, "my ${ x } = 1"},
@@ -326,4 +328,60 @@ func TestNameInDeclaration(t *testing.T) {
 		sp := nameIn([]byte(c.text), byteSpan{0, len(c.text)}, infer.Symbol{Name: c.name, Kind: c.kind})
 		assert.Equal(t, c.want, c.text[sp.start:sp.end])
 	}
+}
+
+// TestRenamedArrayIsNotListed: `@a1` renamed is gone though `$a1` beside it is not.
+func TestRenamedArrayIsNotListed(t *testing.T) {
+	k := openKept(t, "my ($a1, @a1) = (1, 2);\nprint @a1;\nprint $a1;\n")
+	k.replace("(1, 2);\n", "(1, 2);\n<<broken>>\n")
+	k.replace("$a1, @a1", "$a1, @b1")
+	assert.NotContains(t, k.outline(), "@a1")
+	assert.Contains(t, k.outline(), "$a1", "control: it is untouched")
+	assert.Empty(t, k.definition("@a1;"))
+}
+
+// TestWholeLinesTouchNoOther: lines put in or taken out above lines that begin as they do, or are the same, leave every
+// name of the others where it is, though the two texts first differ inside a line.
+func TestWholeLinesTouchNoOther(t *testing.T) {
+	const x, foo = "my $x = 1;\n", "sub foo { 1 }\n"
+	for _, c := range []struct{ name, lines, before string }{
+		{"a line", "my $y = 2;\n", x},
+		{"a sub", "sub new { 2 }\n", foo},
+		{"several lines", "my $y = 2;\nsay 1;\nmy $z = 3;\n", x},
+		{"the same line", x, x},
+		{"the same line twice", x + x, x},
+		{"unlike the next", "say 2;\n", x},
+		{"at the end of the file", "my $z = 3;\n", ""},
+	} {
+		for _, crlf := range []bool{false, true} {
+			with, without := "say 0;\n"+c.lines+c.before, "say 0;\n"+c.before
+			lines, before := c.lines, c.before
+			if crlf {
+				crlf := strings.NewReplacer("\n", "\r\n").Replace
+				with, without, lines, before = crlf(with), crlf(without), crlf(lines), crlf(before)
+			}
+			for _, e := range []struct{ what, old, text string }{{"paste", without, with}, {"delete", with, without}} {
+				ed, ok := newTextEdit([]byte(e.old), 0, len(e.old), []byte(e.text))
+				require.True(t, ok)
+				msg := fmt.Sprintf("%s %s, CRLF %v: %+v", e.what, c.name, crlf, ed)
+				assert.Equal(t, e.text, e.old[:ed.start]+e.text[ed.start:ed.start+ed.newLen]+e.old[ed.oldEnd:], msg)
+				assert.Equal(t, len(lines), max(ed.newLen, ed.oldEnd-ed.start), msg)
+				assert.True(t, e.old[ed.start-1] == '\n', "%s: it starts a line", msg)
+				if i := strings.IndexAny(before, "$f"); i >= 0 {
+					at := len(e.old) - len(before) + i
+					if strings.HasPrefix(lines, before) { // of equal lines, the first is the one left
+						at = strings.Index(e.old, before) + i
+					}
+					assert.False(t, ed.touches(byteSpan{at, at + 2}), "%s: the next line's name", msg)
+					assert.False(t, ed.onLineOf(byteSpan{at, at + 2}), "%s: the next line", msg)
+				}
+				assert.False(t, ed.onLineOf(byteSpan{0, 6}), "%s: the line before", msg)
+			}
+		}
+	}
+	// Control: inside a line, the edit is where the texts differ.
+	e, _ := newTextEdit([]byte("my $x;\n"), 0, 7, []byte("my $xx;\n"))
+	assert.Equal(t, 5, e.start)
+	e, _ = newTextEdit([]byte("a $x;\n"), 0, 6, []byte("a a $x;\n"))
+	assert.True(t, e.touches(byteSpan{2, 4}), "what is put before $x on its line touches it")
 }
