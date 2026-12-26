@@ -256,8 +256,8 @@ the reason.
   as `Map` reads it, then the loader's hints for that byte. Recursive descent
   never sets the hook, so its tokens are as they were
   (`TestSignatureHookOffChangesNothing`). `Stream.Retold` is the byte of the
-  first hint that changes either feature on a stream, from which the file must
-  be lexed again.
+  first hint that changes either feature on a stream, or puts another sub in a
+  word's place, from which the file must be lexed again.
 - `lex.go`: `Lex`, `Map` (over tokens the caller already has) and `MapTyped`
   (over `.tpm` tokens). Every token gets a set; one no class admits gets set
   0, the empty set, and `Lex` also returns the byte of the first such token,
@@ -1524,10 +1524,9 @@ a lexical `say`, and `print STDERR $x -1`. The grammar decides, and where it
 allows both, as in `print($x -1)`, the reading perl does not take stays as an
 extra one. An operator that is only prefix (`!`, `~`, `\`) keeps its reading
 after either. **Known limit.** Directly after `sort`, a `system` or `exec`
-that a sub overrides, by `use subs` or `*CORE::GLOBAL::system`, still counts
-as a handle taker: `use subs "system"; sort system $x -1;` reads `-1` as a
-term, where perl 5.42.0 takes the sub as `sort`'s comparison and sorts the
-list `($x - 1)`.
+that a sub overrides keeps both: in `use subs "system"; sort system $x -1;`
+perl 5.42.0 takes the sub as `sort`'s comparison and sorts the list
+`($x - 1)`.
 
 After a named operator (`UNIOP`, `LSTOP`, `LOOPEX`, `require`) toke.c leaves a
 term expected, and after a comma too, where the token table, which reads no
@@ -1540,29 +1539,44 @@ A feature keyword's own readings stand, so `next when 2` keeps the modifier.
 `forest/testdata/termafter.txt` records each form with perl's reading of it
 (`TestTermAfterNamedOperator`).
 
-A sub may take a named operator's place, and one of prototype `()` leaves an
-operator expected (`resolver.override`). As perl does, resolve asks for none
-where the word is strong (`tpm/`, above) or follows `CORE::`, and takes the
-file's own sub once it is imported (`use subs 'hex'; sub hex ()
-{5}`), and for `lock` any sub of the name. **Known limits.**
+What follows a sub's name comes from the prototype of the sub the word really
+names, in three steps.
 
-- An import of prototype `()` with no sub of the file's own keeps both
-  readings, since the `Scope` does not say whether perl marks it imported:
-  `use constant hex => 5; hex - $y` negates on perl 5.42.0.
-- So does `*CORE::GLOBAL::hex = sub ()` before the word. Any other way of
-  putting a sub there is not seen, and the term stays.
-- `internal/lexer` reads what follows a builtin as if nothing overrode it, so
-  after such a sub `hex / 3`, `hex % 3` and `hex x 3` are refused, `hex & 3`
-  is a call, and `hex *{$y}` is refused, its `{` being a glob's. A sub
-  called after `*` is a glob's name too: `hex * foo 3, 4` is refused, and
-  with `sub foo ($)`, `hex * foo - 2` subtracts, where perl negates the 2.
+- `internal/lexer` keeps the subs the file declares, by package or lexical
+  scope, each with whether its prototype is `()`, opens with `&`, or is
+  neither. After `()` it lexes an operator. A `{` opens a block after `&` and
+  an anonymous hash after any other, in a lex with the chart's hook alone;
+  recursive descent guesses from what is inside, as it did
+  (`forest/testdata/constantsub.txt`, `protobrace.txt`).
+- Where another sub is in force instead, the loader says so in a hint
+  (`lex.Hint.Replaced`), and the file is lexed again if it spells the name
+  after it. The lexer then takes the word as a sub's it does not know, a
+  branch point, and resolve decides it by its scope (`State.WithReplaced`).
+  A sub replaces the file's own of its name (`sub t ($) {1} BEGIN { *t = sub
+  () {2} } t / 3`), and a builtin where perl marks it imported
+  (`GvIMPORTED_CV`): an exporter's, `use subs`, a glob assigned from another
+  package, or one so marked in `CORE::GLOBAL`. `use constant hex => 5` alone
+  is not marked, but it is with no value or where the file has a sub `hex`.
+- After a builtin's name that is a sub's, a lexical `my sub time ($)`'s too,
+  no table of builtins applies: `time /3/` opens a pattern. This holds in
+  recursive descent's lex as well.
+- Any sub named `lock` replaces that builtin. A word that parses as itself
+  whatever sub there is (`:strong`, `tpm/`, above) is never replaced, nor is
+  one after `CORE::`.
+
+`forest/testdata/override.txt` records each operator after each kind with
+perl's reading (`TestOperatorAfterOverride`). **Known limits.**
+
+- A sub whose prototype the loader did not read leaves the builtin's reading.
+- A lexical import of a builtin's name does not replace it, nor does a
+  `CORE::GLOBAL` sub a loaded module puts there.
+- `our $hex; use constant hex => 5; hex / 3` is refused: perl marks the
+  constant imported since the name has a glob, and only a sub's is seen.
+- `use constant lock => 5; sub lock ($); lock / 3` is refused, where perl
+  keeps the constant.
 - After a declared sub `foo`, `foo when (2)` keeps a call to `when` beside the
   modifier, since the word's classes there do not say whether perl looks it up
   (`resolver.feature`); `foo when 2` keeps the modifier alone.
-- A word of no arguments (`time`) overridden by a sub that takes some keeps
-  the operator in `time - $y`, where perl reads a term.
-- `use constant lock => 5; sub lock ($); lock + $y` keeps the term, where perl
-  adds.
 - The table has no reading for a term perl takes in `fc *{$y}` under its
   feature, so it is refused; it was read as a product.
 - `x` is a word wherever perl expects a term (`addWordX`), so `$z = x $y` is

@@ -197,6 +197,8 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 					st.add(n)
 				}
 				continue
+			} else if len(h.Replaced) > 0 {
+				continue // the lexer's alone
 			}
 			on = on.Call(hints[0].On, hints[0].Features)
 			s.Features = append(s.Features, FeatureChange{len(s.Tokens), on}) // in force at this token, not after it

@@ -73,7 +73,7 @@ func comparePrecedence(tab *grammar.Tables, r *recognize.Recognizer, prec *prect
 // reference must refuse too, by its own verdict or because r's chart or LibraryOperators does.
 func compareProduction(tab *grammar.Tables, r *recognize.Recognizer, prec *prectab.Precedence, src []byte, scope forest.Scope, superset bool) (precedenceOutcome, error) {
 	var o precedenceOutcome
-	s, _ := lex.Lex(src, tab.Tokens)
+	s, _ := lex.Lex(src, tab.Tokens, scope.Hints...)
 	l := lex.Linear(s)
 	c, err := recognize.Recognize(r, l)
 	if err != nil {

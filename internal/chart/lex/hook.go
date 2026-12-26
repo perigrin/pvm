@@ -4,6 +4,7 @@
 package lex
 
 import (
+	"bytes"
 	"slices"
 	"strings"
 	"sync"
@@ -33,11 +34,12 @@ func (h *hook) from(s lexer.State) lexer.State {
 	return s
 }
 
-// replaced is State.WithReplaced's answer: that of a hint at or before the byte, but for a word that parses as itself
-// whatever sub there is (TokenTable.Strong).
-func (h *hook) replaced(word, pkg string, at int) bool {
+// replaced is State.WithReplaced's answer: the last hint's at or before the byte, and none for a word that parses as
+// itself whatever sub there is (TokenTable.Strong).
+func (h *hook) replaced(word, pkg string, at int) int {
+	from := -1
 	if h.tt.Strong(word) {
-		return false
+		return from
 	}
 	for _, x := range h.hints {
 		if x.Pos > at+h.bom {
@@ -45,11 +47,11 @@ func (h *hook) replaced(word, pkg string, at int) bool {
 		}
 		for _, name := range x.Replaced {
 			if i := strings.LastIndex(name, "::"); name[i+2:] == word && (name[:i] == pkg || name[:i] == "CORE::GLOBAL" && lexer.IsKeyword(word)) {
-				return true
+				from = x.Pos - h.bom
 			}
 		}
 	}
-	return false
+	return from
 }
 
 // After is lexer.FeatureHook's answer: featuresAfter's at the use or no the byte ends, then each hint's that applies
@@ -102,17 +104,15 @@ func tokenize(src []byte, bom int, start lexer.State, hints []Hint, tt *grammar.
 // From there on s's tokens are not the file's.
 func (s *Stream) Retold(src []byte, hints []Hint) int {
 	for _, h := range hints {
+		for _, name := range h.Replaced {
+			// in the text, not the tokens, among which an undecided word before it may hide it in a pattern
+			if bytes.Contains(src[min(h.Pos, len(src)):], []byte(name[strings.LastIndex(name, ":")+1:])) {
+				return h.Pos
+			}
+		}
 		k, _ := slices.BinarySearchFunc(s.Tokens, h.Pos, func(t Token, at int) int { return s.Raw[t.Index].Start - at })
 		if k == len(s.Tokens) {
 			continue // nothing stands after it
-		}
-		for _, name := range h.Replaced {
-			w := name[strings.LastIndex(name, ":")+1:]
-			for _, t := range s.Tokens[k:] {
-				if r := s.Raw[t.Index]; string(src[r.Start:r.End]) == w || strings.HasSuffix(string(src[r.Start:r.End]), "::"+w) {
-					return h.Pos
-				}
-			}
 		}
 		if on := s.FeaturesAt(k); on.Call(h.On, h.Features).On&lexed != on.On&lexed {
 			return h.Pos

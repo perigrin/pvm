@@ -574,7 +574,9 @@ func (s *session) use(sc *fileScope, u use) {
 				continue
 			}
 			d := at(name, "()", true)
-			d.Replaces = false // constant.pm puts it in the stash with no assignment perl marks
+			// constant.pm assigns to a glob, which perl marks, only for a constant of no value or a name that has one
+			// shortcut: a sub's alone is seen, not a variable's of the name; upgrade if a file has one
+			d.Replaces = len(spread(u.list)) == 1 && u.list[0].kind != hash || sc.has(qualified(u.pkg, name), u.end)
 			sc.decls = append(sc.decls, d)
 		}
 		if !ok {
@@ -1002,6 +1004,12 @@ func useSubs(sc *fileScope, u use) {
 		}
 		sc.decls = append(sc.decls, Decl{Name: name, Module: u.module, Pos: u.end, Package: u.pkg, Replaces: true}.with(sc.predeclared(qualified(u.pkg, name), u.end)))
 	}
+}
+
+// has is whether a sub q is there before byte at: one brought in, or the file's own.
+func (sc *fileScope) has(q string, at int) bool {
+	return slices.ContainsFunc(sc.inOrder(), func(d Decl) bool { return !d.Lexical && qualified(d.Package, d.Name) == q }) ||
+		sc.st != nil && slices.ContainsFunc(sc.st.subs, func(f fileSub) bool { return f.at < at && qualified("main", f.name) == q })
 }
 
 // predeclared is the prototype the sub q already has before byte at, as `\&{"q"}` finds it: the latest of those the

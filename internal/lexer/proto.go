@@ -514,6 +514,21 @@ const (
 	protoBlock                 // a block where a `{` follows: it opens with `&`
 )
 
+// declaredAs is a sub's prototype and the byte its declaration gave it at.
+type declaredAs struct {
+	proto subProto
+	at    int
+}
+
+// declaredAt is the entry of a sub declared at byte at. Without replaced nothing reads the byte, and it stays 0, so that a
+// checkpoint after an edit still equals the one before it (TokenCache).
+func (l *lexer) declaredAt(p subProto, at int) declaredAs {
+	if l.replaced == nil {
+		at = 0
+	}
+	return declaredAs{p, at}
+}
+
 // noteLexSub records a sub NAME just emitted if a `my`, `state` or `our`
 // stands before its `sub`: a lexical sub, in scope until its block closes.
 // perl lets one shadow a quote operator -- measured on 5.42.0,
@@ -595,7 +610,7 @@ func (l *lexer) overridden(start int) bool {
 			return true
 		}
 	}
-	return l.replaced != nil && perlKeywords[string(w)] && l.replaced(string(w), l.pkg(), start)
+	return l.replaced != nil && perlKeywords[string(w)] && l.replaced(string(w), l.pkg(), start) >= 0
 }
 
 // autoquoted is whether the word at src[start:end] is a subscript's lone
@@ -735,18 +750,20 @@ func (l *lexer) lexSubNamed(name string) (lexSub, bool) {
 
 // declaredSub is the prototype of the sub the word w names, and whether the
 // file declares it before here: a lexical sub in scope, else the sub of its
-// name in full (qualify). One another sub replaces counts as declared nowhere.
+// name in full (qualify). One that another sub replaced since counts as
+// declared nowhere.
 func (l *lexer) declaredSub(w string) (p subProto, declared bool) {
 	if s, ok := l.lexSubNamed(w); ok {
 		return s.proto, true
 	}
 	q := l.qualify(w)
-	if p, declared = l.subs[q]; declared && l.replaced != nil {
-		if i := strings.LastIndex(q, "::"); l.replaced(q[i+2:], q[:i], l.pos) {
+	d, declared := l.subs[q]
+	if declared && l.replaced != nil {
+		if i := strings.LastIndex(q, "::"); l.replaced(q[i+2:], q[:i], l.pos) > d.at {
 			return protoTerm, false
 		}
 	}
-	return p, declared
+	return d.proto, declared
 }
 
 // declaredBrace is how the word at start, the last lexed, has
@@ -804,7 +821,7 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 	}
 	text := string(l.src[start:l.pos])
 	if l.subs == nil {
-		l.subs = map[string]subProto{}
+		l.subs = map[string]declaredAs{}
 	}
 	proto := func(name string, p subProto) {
 		if n := len(l.lexSubBodies); n > 0 && l.lexSubBodies[n-1].name == name && !l.lexSubBodies[n-1].open {
@@ -812,7 +829,7 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 		}
 		if !l.constLexical {
 			l.ownDecls()
-			l.subs[l.qualify(name)] = p
+			l.subs[l.qualify(name)] = l.declaredAt(p, start)
 		}
 	}
 	declare := func(name string) {
@@ -870,7 +887,7 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 			l.constLexical = decl == "my" || decl == "state"
 			if !l.constLexical {
 				l.ownDecls()
-				l.subs[l.qualify(text)] = protoTerm
+				l.subs[l.qualify(text)] = l.declaredAt(protoTerm, start)
 			}
 			l.constState, l.constKey = constSawName, text
 			return
@@ -939,10 +956,10 @@ func (s State) WithFeatures(h FeatureHook) State {
 	return s
 }
 
-// WithReplaced is s for a lex that asks f whether, at byte at and in package pkg, the sub that word names is another than
-// the file's own words say: one imported or assigned over the file's, or one standing in a builtin's place. f must
-// depend on nothing else, as FeatureHook.
-func (s State) WithReplaced(f func(word, pkg string, at int) bool) State {
+// WithReplaced is s for a lex that asks f from which byte the sub that word names, at byte at and in package pkg, is one
+// the file's own words do not show: imported or assigned over the file's, or standing in a builtin's place. It is the
+// last such byte, -1 for none. f must depend on nothing else, as FeatureHook.
+func (s State) WithReplaced(f func(word, pkg string, at int) int) State {
 	s.l.replaced = f
 	return s
 }

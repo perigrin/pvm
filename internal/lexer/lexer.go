@@ -458,7 +458,7 @@ type lexer struct {
 	// its last answer, toldScopes what to restore where a block ends, and openUses each use or no whose statement is
 	// open, one in the arguments of another after it. See noteFeatures.
 	hook       FeatureHook
-	replaced   func(word, pkg string, at int) bool // nil, or as State.WithReplaced has it
+	replaced   func(word, pkg string, at int) int // nil, or as State.WithReplaced has it
 	told       Features
 	toldScopes []featureScope
 	openUses   []openUse
@@ -494,7 +494,7 @@ type lexer struct {
 	constSubs map[string]bool
 	// subs are the names `sub NAME` and `use constant` declare, in full (see
 	// qualify), each with what its prototype is; read by declaredSub.
-	subs map[string]subProto
+	subs map[string]declaredAs
 	// declsShared is set where OnDemand's forks share subs and constSubs, which a write then copies (ownDecls).
 	declsShared bool
 	// packages are the `package NAME` declarations in force, innermost
@@ -746,8 +746,12 @@ func (l *lexer) emit(k Kind, start int) {
 		l.globStar = k == Operator && l.pos-start == 1 && l.src[start] == '*' &&
 			l.expect != XOperator && l.expect != XPostDeref && l.attrArgDepth == 0
 	}
+	text := l.src[start:l.pos]
+	if l.toks[len(l.toks)-1].LexSub {
+		text = nil // the word is a sub's, so no keyword table has it: `my sub time ($) {5} time /3/`
+	}
 	l.expect = l.expect.after(k, transition{
-		text:            l.src[start:l.pos],
+		text:            text,
 		closedBlock:     l.closedBlock,
 		closedTermBlock: l.closedTermBlock,
 		nextIsOpenBrace: l.peekIsOpenBrace(),

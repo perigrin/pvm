@@ -70,10 +70,10 @@ if (defined ~*x) { 1 }	PERLY_STAR	if (defined(*x)) { '???'; }
 foo(map ~+{ a => 1 }, @x);	PERLY_PLUS	foo(map({'a', 1}, @x));
 f(return ~-1);	PERLY_MINUS	f((return (-1)));
 $x = $c ? 1 : ref ~*x;	PERLY_STAR	($x = ($c ? 1 : ref(*x)));
-sub lock () {1} $_ = lock ~** $y;	MULOP	sub lock () { 1; } ($_ = (1 ** $y));
-use subs 'hex'; sub hex () {5} $_ = hex ~** $y;	MULOP	sub hex () { 5; } ($_ = (5 ** $y));
-BEGIN { *CORE::GLOBAL::hex = sub () {1} } $_ = hex ~- $y;	ADDOP|PERLY_MINUS	sub BEGIN { (*CORE::GLOBAL::hex = sub () { 1 } ); } ($_ = (1 - $y));
-BEGIN { *CORE::GLOBAL::hex = sub () {1} } $_ = hex ~** $y;	MULOP	sub BEGIN { (*CORE::GLOBAL::hex = sub () { 1 } ); } ($_ = (1 ** $y));
+sub lock () {1} $_ = lock ~** $y;	POWOP	sub lock () { 1; } ($_ = (1 ** $y));
+use subs 'hex'; sub hex () {5} $_ = hex ~** $y;	POWOP	sub hex () { 5; } ($_ = (5 ** $y));
+BEGIN { *CORE::GLOBAL::hex = sub () {1} } $_ = hex ~- $y;	ADDOP	sub BEGIN { (*CORE::GLOBAL::hex = sub () { 1 } ); } ($_ = (1 - $y));
+BEGIN { *CORE::GLOBAL::hex = sub () {1} } $_ = hex ~** $y;	POWOP	sub BEGIN { (*CORE::GLOBAL::hex = sub () { 1 } ); } ($_ = (1 ** $y));
 BEGIN { *CORE::GLOBAL::hex = sub ($) {1} } $_ = hex ~- $y;	PERLY_MINUS	sub BEGIN { (*CORE::GLOBAL::hex = sub ($) { 1; } ); } ($_ = &CORE::GLOBAL::hex((-$y)));
 use feature 'fc'; $_ = fc ~*{$y};	REFUSED	($_ = fc(*{$y;}));
 my $x : shift ~- 1;	REFUSED	refused: Invalid separator character '-' in attribute list at -e line 1, near "$x : shift "
@@ -100,20 +100,20 @@ use subs 'split'; sub split () {5} $_ = split ~- $y;	PERLY_MINUS	($_ = split((-$
 use subs 'study'; sub study () {5} $_ = study ~- $y;	PERLY_MINUS	($_ = study((-$y)));
 use subs 'undef'; sub undef () {5} $_ = undef ~- $y;	PERLY_MINUS	refused: Can't modify negation (-) in undef operator at -e line 1, near "$y;"
 use feature 'say'; use subs 'say'; sub say () {5} $_ = say ~- $y;	PERLY_MINUS	($_ = say((-$y)));
-sub hex ($) {5} use constant hex => 5; $_ = hex ~- $y;	ADDOP|PERLY_MINUS	($_ = (5 - $y));
+sub hex ($) {5} use constant hex => 5; $_ = hex ~- $y;	ADDOP	($_ = (5 - $y));
 use constant lock => 5; $_ = lock ~+ $y;	ADDOP	($_ = (5 + $y));
-use subs 'hex'; sub hex () {5} $_ = hex ~& $y;	PERLY_AMPERSAND	sub hex () { 5; } ($_ = (5 & $y));
+use subs 'hex'; sub hex () {5} $_ = hex ~& $y;	BITANDOP	sub hex () { 5; } ($_ = (5 & $y));
 sub f {} BEGIN { f(*CORE::GLOBAL::hex, sub () {1}) } $_ = hex ~- $y;	PERLY_MINUS	sub f { } sub BEGIN { f(*CORE::GLOBAL::hex, sub () { 1 } ); } ($_ = hex((-$y)));
 &CORE::GLOBAL::hex = sub () {1}; $_ = hex ~- $y;	PERLY_MINUS	(&CORE::GLOBAL::hex = sub () { 1 } ); ($_ = hex((-$y)));
-BEGIN { *CORE::GLOBAL::hex = sub () {1} } $_ = hex ~- $y; BEGIN { *CORE::GLOBAL::hex = sub () {2} }	ADDOP|PERLY_MINUS	sub BEGIN { (*CORE::GLOBAL::hex = sub () { 1 } ); } ($_ = (1 - $y)); sub BEGIN { (*CORE::GLOBAL::hex = sub () { 2 } ); }
-BEGIN { *CORE::GLOBAL::hex = sub ( ) {1} } $_ = hex ~- $y;	ADDOP|PERLY_MINUS	sub BEGIN { (*CORE::GLOBAL::hex = sub ( ) { 1; } ); } ($_ = (&CORE::GLOBAL::hex() - $y));
+BEGIN { *CORE::GLOBAL::hex = sub () {1} } $_ = hex ~- $y; BEGIN { *CORE::GLOBAL::hex = sub () {2} }	ADDOP	sub BEGIN { (*CORE::GLOBAL::hex = sub () { 1 } ); } ($_ = (1 - $y)); sub BEGIN { (*CORE::GLOBAL::hex = sub () { 2 } ); }
+BEGIN { *CORE::GLOBAL::hex = sub ( ) {1} } $_ = hex ~- $y;	ADDOP	sub BEGIN { (*CORE::GLOBAL::hex = sub ( ) { 1; } ); } ($_ = (&CORE::GLOBAL::hex() - $y));
 use subs 'hex'; sub hex ( ) {5} $_ = hex ~- $y;	ADDOP	sub hex ( ) { 5; } ($_ = (&main::hex() - $y));
 sub hex () {5} $_ = hex ~- $y;	PERLY_MINUS	($_ = CORE::hex((-$y))); sub hex () { 5 }
 sub lock () {5} $_ = lock ~- $y;	ADDOP	sub lock () { 5; } ($_ = (5 - $y));
 use subs 'hex'; sub hex () {5} $_ = hex ~- $y;	ADDOP	sub hex () { 5; } ($_ = (5 - $y));
 use subs 'hex'; sub hex () {5} $_ = CORE::hex ~- $y;	PERLY_MINUS	($_ = CORE::hex((-$y)));
 use subs 'hex'; sub hex ($) {5} $_ = hex ~- $y;	PERLY_MINUS	sub hex ($) { 5; } ($_ = &main::hex((-$y)));
-use constant hex => 5; $_ = hex ~- $y;	ADDOP|PERLY_MINUS	($_ = CORE::hex((-$y))); sub hex () { 5 }
+use constant hex => 5; $_ = hex ~- $y;	PERLY_MINUS	($_ = CORE::hex((-$y))); sub hex () { 5 }
 $_ = hex ~- $y; BEGIN { *CORE::GLOBAL::hex = sub () {1} }	PERLY_MINUS	($_ = hex((-$y))); sub BEGIN { (*CORE::GLOBAL::hex = sub () { 1 } ); }
 $_ = $o->shift ~- 1;	ADDOP	($_ = ($o->shift - 1));
 $_ = shift ~- 1;	PERLY_MINUS	refused: Type of arg 1 to shift must be array (not constant item) at -e line 1, near "1;"

@@ -130,3 +130,27 @@ sub t (&) {1} BEGIN { *t = sub ($) {2} } $_ = t ~{a => 1};	HASHBRACK	sub BEGIN {
 sub t ($) {1} BEGIN { *t = sub (&) {2} } $_ = t ~{1; 2};	PERLY_BRACE_OPEN	sub BEGIN { (*t = sub (&) { 2; } ); } ($_ = &t(sub { '???'; 2; } ));
 BEGIN { *t = sub (&) {2} } sub t ($) {1} $_ = t ~{a => 1};	HASHBRACK	sub BEGIN { (*t = sub (&) { 2; } ); } sub t ($) { 1; } ($_ = t({'a', 1}));
 BEGIN { *t = sub ($) {2} } sub t () {1} $_ = t ~/ 3;	MULOP	sub BEGIN { (*t = sub ($) { 2; } ); } ($_ = 0.33333333333333331483); sub t () { 1 }
+use constant hex => 5; $_ = hex ~/ 3;	REFUSED	refused: Warning: Use of "hex" without parentheses is ambiguous at -e line 1.
+use constant hex => (); $_ = hex ~/ 3;	MULOP	use constant ('hex', ()); ($_ = (&main::hex() / 3));
+use constant 'hex'; $_ = hex ~/ 3;	MULOP	use constant ('hex'); ($_ = (&main::hex() / 3));
+use constant hex => 1,2; $_ = hex ~/ 3;	REFUSED	refused: Warning: Use of "hex" without parentheses is ambiguous at -e line 1.
+sub hex; use constant hex => 5; $_ = hex ~/ 3;	MULOP	use constant ('hex', 5); ($_ = 1.6666666666666667407);
+use constant hex => 5; use constant hex => 6; $_ = hex ~/ 3;	MULOP	use constant ('hex', 5); use constant ('hex', 6); ($_ = 2.0);
+use constant {hex => 5}; $_ = hex ~/ 3;	REFUSED	refused: Warning: Use of "hex" without parentheses is ambiguous at -e line 1.
+use constant hex => 5; use subs "hex"; $_ = hex ~/ 3;	MULOP	use constant ('hex', 5); use subs ('hex'); ($_ = 1.6666666666666667407);
+sub hex ($) {5} use constant hex => 5; $_ = hex ~/ 3;	MULOP	use constant ('hex', 5); ($_ = 1.6666666666666667407);
+use subs "system"; our $x; my @a = sort system $x ~-1;	ADDOP|PERLY_MINUS	use subs ('system'); our $x; (my(@a) = (sort system ($x - 1)));
+use subs 'time'; sub time ($) {5} our $y; $_ = time ~- $y;	PERLY_MINUS	use subs ('time'); sub time ($) { 5; } our $y; ($_ = &main::time((-$y)));
+use subs "print"; our $x; $_ = print $x ~-1;	PERLY_MINUS	use subs ('print'); our $x; ($_ = print($x (-1)));
+use constant lock => 5; sub lock ($); our $y; $_ = lock ~+ $y;	PERLY_PLUS	use constant ('lock', 5); our $y; ($_ = (5 + $y));
+use subs 'time'; sub time ($) {5} my $z = time ~{a=>1};	HASHBRACK	use subs ('time'); sub time ($) { 5; } (my($z) = &main::time({'a', 1}));
+my sub do ($) {5} my $z = do ~{a=>1};	HASHBRACK	my sub do ($) { 5; } (my($z) = do({'a', 1}));
+my sub return () {5} my $z = return ~/ 3;	MULOP	my sub return () { 5 } (my($z) = 1.6666666666666667407);
+use subs 'wait'; sub wait ($); my $z = wait ~{a=>1};	HASHBRACK	use subs ('wait'); (my($z) = &main::wait({'a', 1}));
+my sub map ($) {5} my $z = map ~{a=>1};	HASHBRACK	my sub map ($) { 5; } (my($z) = map({'a', 1}));
+my sub ref {5} my $z = ref ~{a=>1};	HASHBRACK	my sub ref { 5; } (my($z) = ref({'a', 1}));
+my sub time ($) {5} my $z = time ~/ 3/;	PMFUNC	my sub time ($) { 5; } (my($z) = time(/ 3/));
+my sub shift ($) {5} my $z = shift ~//;	PMFUNC	my sub shift ($) { 5; } (my($z) = shift(//));
+use subs 'shift'; sub shift; my $z = shift ~//;	PMFUNC	use subs ('shift'); (my($z) = main::shift(//));
+use subs 'time'; sub time ($) {5} my $z = time ~/ 3/;	PMFUNC	use subs ('time'); sub time ($) { 5; } (my($z) = &main::time(scalar(/ 3/)));
+use subs 'time'; sub time () {5} my $z = time ~/ 3;	MULOP	sub time () { 5; } use subs ('time'); (my($z) = 1.6666666666666667407);
