@@ -39,6 +39,11 @@ All perigrin's, 2026-12-26, in their words.
 - On what declares the builtins: "Relevant to this discussion is CORE.tpm"
 - On numbers: "Don't let float inaccuracy affect the types here …" and "We can
   implement Num as Rat in some environments"
+- On numbers, earlier, from their notes: "Num is a Num â¦ when we get to T2 Num might
+  be double or i64 or float or whatever T2 decides" (2026-08-29); "Int is analogous
+  to the category of integers and Num to the real numbers â¦ and integers *are* a
+  subset of real numbers" (2026-08-31); "Chalk can pick the best representation for
+  the values no?" (2026-12-07)
 
 ## Approaches
 
@@ -63,6 +68,7 @@ or a List, with a reason beside it. `Unknown` is not a result.
 - `CORE.tpm`, in pvm, declares the builtins and operators for both projects, as
   B::SoN's copy of it does now. It needs three more facts for the analysis
   (pvm #906).
+- Chalk and B::SoN get `Inf` and `NaN` as pvm has them (Chalk #754).
 
 ## Bugs filed on the way
 
