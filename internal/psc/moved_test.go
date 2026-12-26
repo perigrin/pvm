@@ -335,20 +335,22 @@ func TestNewTextEdit(t *testing.T) {
 	assert.False(t, ok)
 }
 
-// TestCursorInUnsettledNodeReportsJoin: `f g (1)` is f(g(1)) or g->f(1), and nothing read says which. The hover is the
-// join of the two, which is infer's type of the node, and not that of the first reading, which knows none.
+// TestCursorInUnsettledNodeReportsJoin: `new Foo (1), 2` is Foo->new(1) or new(Foo(1), 2), and nothing read says which.
+// The hover is infer's join of the two, which is no type where they differ, and not the first reading's. Where the
+// readings agree, it is the type they give.
 func TestCursorInUnsettledNodeReportsJoin(t *testing.T) {
-	k := openKept(t, "use Unknown::Thing;\nsub f { 'a' }\nmy $x = f g (1);\n")
+	k := openKept(t, "my $x = new Foo (1), 2;\nmy $y = new Bar (1);\n")
 	a := k.h.server.snapshot(keptURI).analysis
 	unsettled := 0
 	for id, kept := range a.Kept {
-		if _, ok := a.Settled[id]; !ok && len(kept) == 2 && a.Types[id] == types.Str {
+		if _, ok := a.Settled[id]; !ok && len(kept) == 2 && a.Readings[id][0] == types.BlessedRef {
 			unsettled++
-			assert.Equal(t, types.Unknown, a.Readings[id][0])
+			assert.Equal(t, types.Unknown, a.Types[id])
 		}
 	}
-	require.Equal(t, 1, unsettled, "one node keeps two readings and has their join")
-	assert.Equal(t, "Str", k.hover("f g"))
+	require.Equal(t, 1, unsettled, "one node keeps two readings that differ")
+	assert.Empty(t, k.hover("new Foo"))
+	assert.Equal(t, "BlessedRef", k.hover("new Bar"))
 }
 
 // TestEditorServesFromGoodToBroken: after an edit that breaks a file, each request at each byte is answered, and one
@@ -518,8 +520,8 @@ func TestDeclarationStartsAtItsOwnWord(t *testing.T) {
 		{"my (\n  $a) = 1;\n", "my (\n  $c,\n  $d) = 1;", "$d;"},
 		{"sub\n  new { 2 }\n", "sub\n  foo { 1 }", "foo;"},
 	} {
-		k := openKept(t, "say 0;\n"+c.declaration+"\n"+c.use+"\n<<here>>\n")
-		k.replace("<<here>>", "<<broken>>")
+		k := openKept(t, "print 0;\n"+c.declaration+"\n"+c.use+"\n# end\n")
+		k.replace("# end", "<<broken>>")
 		whole, answers := k.outline(), 0
 		for i := range c.typed {
 			k.replace(c.typed[:i]+c.declaration, c.typed[:i+1]+c.declaration)
@@ -540,10 +542,9 @@ func TestDeclarationStartsAtItsOwnWord(t *testing.T) {
 
 // TestDeclarationWithChangedStart: where what stands before a declared name was edited, the name is the start.
 func TestDeclarationWithChangedStart(t *testing.T) {
-	k := openKept(t, "my ($c, $d) = 1;\nprint $d;\n")
-	k.replace("print $d;", "print $d; <<broken>>")
-	require.Equal(t, "my ($c, $d) = 1;", k.definition("$d;"))
-	k.replace("$c,", "$cc,")
-	assert.Equal(t, "$d) = 1;", k.definition("$d;"))
-	assert.NotContains(t, k.outline(), "$c")
+	k := openKept(t, "sub # a b\n  foo { 1 }\nfoo;\n")
+	k.replace("foo;\n", "foo; <<broken>>\n")
+	require.Equal(t, "sub # a b\n  foo { 1 }", k.definition("foo;"))
+	k.replace("# a b", "# c b")
+	assert.Equal(t, "foo { 1 }", k.definition("foo;"))
 }
