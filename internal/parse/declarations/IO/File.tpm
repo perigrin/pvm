@@ -42,7 +42,8 @@ sub SEEK_SET :export () Int;
 
 # Methods beside the exports. Measured on 5.42.0: new() and
 # new_tmpfile() both work with the class name itself as their invocant,
-# as the return-type oracle calls them, and new() on a file that does
+# as the return-type oracle calls them, new_tmpfile(), written in C, also
+# with none (`IO::File::new_tmpfile()`), and new() on a file that does
 # not exist returns undef rather than dying. open() always dies against
 # that same bare-string invocant -- "usage: $fh->open(...)" when its
 # arity is wrong, "Can't use string ... as a symbol ref" when it is
@@ -52,5 +53,5 @@ sub SEEK_SET :export () Int;
 # instance methods do (IO/Handle.tpm): perl accepts a GLOB/bareword
 # invocant there too, so BlessedRef alone excludes a real, documented call.
 sub new (Str $class: Optional[Str] $filename, Optional[Str|Int] $mode, Optional[Int] $perms) BlessedRef|Undef;
-sub new_tmpfile (Str $class:) BlessedRef|Undef;
+sub new_tmpfile (Str $class = "IO::File":) BlessedRef|Undef;
 sub open (BlessedRef|FileHandle $self: Str $filename, Optional[Str|Int] $mode, Optional[Int] $perms) Boolean;

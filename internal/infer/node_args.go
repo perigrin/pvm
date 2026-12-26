@@ -27,8 +27,14 @@ func (w *nodeWalk[N]) checkBuiltin(written string, pos int, sigs []types.Signatu
 			continue
 		}
 		slot, t := builtinArgType(sigs, first+i), w.typeOf(arg)
-		if !slices.Contains(writes, first+i) && slot&types.Glob != 0 && types.IsSubtype(t, types.Str) && !types.IsSubtype(t, types.Num) {
-			continue // a handle's name: under strict and -w perl 5.42.0 is silent on `my $h = "STDIN"; binmode($h)`, and dies on open
+		if slot&types.Glob != 0 && types.IsSubtype(t, types.Str) {
+			if slices.Contains(writes, first+i) {
+				if !w.strict.on[strictRefs] || !w.symbolicRef(w.writtenSlot(arg)) {
+					continue // the name of the handle to open: perl 5.42.0 opens "F" and 3
+				}
+			} else if !types.IsSubtype(t, types.Num) {
+				continue // a handle's name: under strict and -w perl 5.42.0 is silent on `my $h = "STDIN"; binmode($h)`
+			}
 		}
 		if u, rule := w.unwrap(arg); rule == "term ::= amper" && w.amperWritten(u.Child(0, 0)) && t == types.Void {
 			continue // `defined &f` names f and does not call it
@@ -63,6 +69,20 @@ func (w *nodeWalk[N]) writtenSlot(arg N) N {
 		arg, _ = w.declared(u.Child(0, 0))
 	}
 	return arg
+}
+
+// symbolicRef is whether n, a string for a handle to open, is a variable, an element or a string that interpolates: a
+// name perl has only when it runs, on which 5.42.0 dies under strict refs, `Can't use string ("F") as a symbol ref`.
+// shortcut: a sub's or an operator's string is not told from one perl folds, `"a" . lc("B")`, so it is not reported.
+func (w *nodeWalk[N]) symbolicRef(n N) bool {
+	u, rule := w.unwrap(n)
+	switch nodeRules[rule] {
+	case rVariable, rSubscript:
+		return true
+	case rBuiltin:
+		return u.Children(0) == 1 && u.Child(0, 0).Symbol() == "FUNC"
+	}
+	return false
 }
 
 // unset is whether arg is a variable or an element that may hold undef, or is an element of which only what the others
@@ -313,12 +333,18 @@ func scalarOf(t types.Type) types.Type {
 }
 
 // scalarValue is calls.go's scalarValue: a call or an assignment in a `$` slot yields one scalar, and so does an
-// operator, as the match in `chr $u =~ /[a-z]/` does.
+// operator, as the match in `chr $u =~ /[a-z]/` does. Either arm of a ternary is read as it would be alone there.
 func (w *nodeWalk[N]) scalarValue(arg N, actual types.Type) types.Type {
-	_, rule := w.unwrap(arg)
+	if items, ok := w.parenthesized(arg); ok && len(items) == 1 {
+		return w.scalarValue(items[0], actual)
+	}
+	u, rule := w.unwrap(arg)
 	switch nodeRules[rule] {
 	case rBuiltin, rCall, rMethod, rAssign, rBinop, rPattern:
 		return scalarOf(actual)
+	case rTernary:
+		then, els := u.Child(0, 2), u.Child(0, 4)
+		return either(w.scalarValue(then, w.valueOf(then)), w.scalarValue(els, w.valueOf(els)))
 	}
 	return actual
 }

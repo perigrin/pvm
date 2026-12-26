@@ -22,14 +22,16 @@ type subReturns struct {
 }
 
 // listReturn is what a sub's returns give a call in list context: t is Unknown where each gives an empty list, `()` or
-// a bare `return`, which adds no element, and undef is subReturns's of it.
+// a bare `return`, which adds no element, and undef is subReturns's of it. first is what `my ($x) = f()` gives $x: the
+// first element where a return writes several, without its Undef, else what the return gives, and a Scalar in a sub that
+// asks wantarray.
 type listReturn struct {
-	t     types.Type
-	undef bool
+	t, first types.Type
+	undef    bool
 }
 
 func (a listReturn) join(b listReturn) listReturn {
-	return listReturn{t: types.Join(a.t, b.t), undef: a.undef || b.undef}
+	return listReturn{t: types.Join(a.t, b.t), first: types.Join(a.first, b.first), undef: a.undef || b.undef}
 }
 
 // join is what two returns, or the returns of two paths, give together.
@@ -203,7 +205,7 @@ func (w *nodeWalk[N]) returned(args []N) {
 	if w.returns == nil {
 		return
 	}
-	rs := subReturns{t: types.Undef, known: true, undef: true}
+	rs := subReturns{t: types.Undef, known: true, undef: true, list: listReturn{first: types.Undef}}
 	if len(args) > 0 {
 		rs = w.lastValue(args[len(args)-1])
 		rs.list = w.itemsInList(args)
@@ -233,6 +235,17 @@ func (w *nodeWalk[N]) itemsInList(items []N) (l listReturn) {
 		}
 		l = l.join(one)
 	}
+	switch {
+	case len(items) == 0:
+		l.first = types.Undef
+	case len(items) > 1 && w.flattens(items[0]):
+		l.first = types.Scalar // it may add no element, so the first is another's
+	case len(items) > 1:
+		l.first = lessUndef(w.typeOf(items[0]))
+	}
+	if l.first == types.Unknown {
+		l.first = types.Scalar
+	}
 	return l
 }
 
@@ -247,7 +260,10 @@ func (w *nodeWalk[N]) inList(n N) listReturn {
 		return l
 	}
 	t := w.typeOf(n)
-	own := listReturn{t: t, undef: t&types.Undef != 0 && !w.markedPossibleUndef(n)}
+	own := listReturn{t: t, first: t, undef: t&types.Undef != 0 && !w.markedPossibleUndef(n)}
+	if nodeRules[rule] == rTernary {
+		own.first = types.Join(w.inList(u.Child(0, 2)).first, w.inList(u.Child(0, 4)).first)
+	}
 	if !own.undef {
 		return own
 	}
@@ -655,7 +671,7 @@ func (w *nodeWalk[N]) amperWritten(n N) bool {
 func (w *nodeWalk[N]) calleeReturns(c callee, n N, args []N) types.Type {
 	if len(c.sigs) == 0 {
 		w.markPossibleUndef(n, c.ret) // one path of the method gives it, and which one a call takes is not known
-		w.lists[n.ID()] = listReturn{t: c.list.t}
+		w.lists[n.ID()] = listReturn{t: c.list.t, first: c.list.first}
 		return c.ret
 	}
 	argTypes := make([]types.Type, len(args))

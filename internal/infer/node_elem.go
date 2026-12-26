@@ -204,8 +204,8 @@ func (w *nodeWalk[N]) forgetElements(name string) {
 }
 
 // firstElement is the type of the first element of init, a list typed t, as a parenthesized declaration's first
-// scalar takes it: an array's element, a hash's key, a ternary's first element of either arm; an initialiser that is
-// no aggregate is t as it is.
+// scalar takes it: an array's element, a hash's key, a ternary's first element of either arm, and the first a sub
+// returns; an initialiser that is no aggregate is t as it is.
 func (w *nodeWalk[N]) firstElement(init N, t types.Type) types.Type {
 	u, rule := w.unwrap(init)
 	if rule == "term ::= term PERLY_QUESTION_MARK term PERLY_COLON term" {
@@ -215,6 +215,9 @@ func (w *nodeWalk[N]) firstElement(init N, t types.Type) types.Type {
 			return types.Unknown
 		}
 		return types.Join(a, b)
+	}
+	if l := w.lists[u.ID()]; l.first != types.Unknown {
+		t = l.first // perl 5.42.0: `sub f { return ("a", []) } my ($x) = f()` makes $x "a", and `my $x = f()` the reference
 	}
 	if t != types.Array && t != types.Hash && t != types.List {
 		if t&aggregateBits != 0 {

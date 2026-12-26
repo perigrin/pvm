@@ -329,3 +329,59 @@ func TestNodeValueOfAnEarlierTurn(t *testing.T) {
 		{`my $f; my $t = undef; for (1, 2) { print 1 if $f && 5 - $t > 60; $f = 1; $t = 3 }`, nil},
 	})
 }
+
+// TestNoFalseErrorOnUnitForms: what a handle's name, a ternary's arm, an invocant left out and a returned list are read
+// as. perl 5.42.0 -w runs in silence each that wants 0, but for "used only once", and dies or warns on the others, but
+// for a match against a reference, which it reads as its address.
+func TestNoFalseErrorOnUnitForms(t *testing.T) {
+	const null = `"<", "/dev/null"`
+	for src, want := range map[string]int{
+		// A string names the handle to open; one in a variable is a symbolic reference, which strict refs forbids.
+		`use strict; open("F", ` + null + `); opendir("D", "/"); pipe("R", "W"); open("a" . "b", ` + null + `);`: 0,
+		`use strict; open(3, ` + null + `); open(@ARGV ? "F" : "G", ` + null + `);`:                              0,
+		`my $d = "D"; opendir($d, "/");`:                      0,
+		`use strict; my $d = "D"; opendir($d, "/");`:          1,
+		`use strict; my %h = (a => "D"); opendir($h{a}, "/")`: 1,
+		`use strict; my $x = "F"; open("$x", ` + null + `);`:  1,
+		`my $x = "F"; open("$x", ` + null + `);`:              0,
+		`use strict; open([], ` + null + `);`:                 1,
+
+		// Either arm of a ternary is read in the context of the whole.
+		`sub n { bless({}, @_ > 1 ? $_[1] : caller()) } n(1);`:               0,
+		`sub n { bless({}, @_ > 1 ? $_[1] : @_ ? "x" : (caller)) } n(1);`:    0,
+		`my @a = (1); my $l = length(@ARGV ? @a : "x");`:                     1,
+		`sub n { my @a = (1); length(@_ > 1 ? $_[1] : @_ ? "x" : @a) } n();`: 1,
+
+		`use IO::File; IO::File::new_tmpfile(); IO::File->new_tmpfile; IO::File::new_tmpfile("IO::File");`: 0,
+		`use FileHandle; FileHandle::new_tmpfile();`:                                                       0,
+		`use IO::File; IO::File::new_tmpfile(1, 2);`:                                                       1,
+
+		// The first variable of a list takes the first value returned, and a scalar the last.
+		`sub f { my $r = eval "qr/a/"; return ($r, $@, []) } my ($r, $e) = f(); print "x" =~ $r;`: 0,
+		`sub f { return ("a", []) } my ($r) = f(); print "x" =~ $r;`:                              0,
+		`sub f { ("a", []) } sub g { return f() } my ($r) = @ARGV ? f() : g(); print "x" =~ $r;`:  0,
+		`sub f { return $_[0] ? ("a", []) : ("b", []) } my ($r) = f(); print "x" =~ $r;`:          0,
+		`sub f { my @a = (1); return (@a, []) } my ($r) = f(); print "x" =~ $r;`:                  0,
+		`package P; sub f { return ("a", []) } package main; my ($r) = P->f; print "x" =~ $r;`:    0,
+		`sub f { return (1, undef) } my ($r) = f(); print $r + 1;`:                                0,
+		`sub f { return ([], "a") } my $r = f(); print "x" =~ $r;`:                                0,
+		`sub f { return ("a", []) } my $r = f(); print "x" =~ $r;`:                                1,
+		`sub f { return ([], "a") } my ($r) = f(); print "x" =~ $r;`:                              1,
+		`sub f { return [] } my ($r) = f(); print "x" =~ $r;`:                                     1,
+		`sub f { return $_[0] ? (1, 2) : ([], 2) } my ($r) = f(1); print "x" =~ $r;`:              0,
+		`sub f { return [], 1 if $_[0]; return ("a", 1) } my ($r) = f(); print substr($r, 0);`:    0,
+		`sub f { my %h = (a => 1); return (%h, []) } my ($r) = f(); print "x" =~ $r;`:             0,
+		`sub g { return } sub f { return (g(), "a", []) } my ($r) = f(); print "x" =~ $r;`:        0,
+		`sub f { return wantarray ? ("a", []) : [] } my ($r) = f(); print "x" =~ $r;`:             0,
+		`sub f { return ("a", 1) if wantarray; return [] } my ($r) = f(); print "x" =~ $r;`:       0,
+		`sub f { if (wantarray) { return ("a", 1) } [] } my ($r) = f(); print "x" =~ $r;`:         0,
+		`sub f { return ("a", "b", []) } my ($x, $y) = f(); print "x" =~ $y;`:                     0,
+		`sub f { return ("a", []) } my $r; ($r) = f(); print "x" =~ $r;`:                          0,
+		`sub f { return ("a", []) } print "x" =~ (f())[0]; my $r = (f())[0]; print "x" =~ $r;`:    0,
+		`sub f { return } my ($r) = f(); print $r + 1;`:                                           1,
+	} {
+		if _, res, _ := indexed(t, load.INC{}, src); len(res.Diagnostics) != want {
+			t.Errorf("%s: %v, want %d", src, res.Diagnostics, want)
+		}
+	}
+}

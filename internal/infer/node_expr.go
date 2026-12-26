@@ -455,6 +455,9 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	if base == "return" {
 		w.returned(args)
 	}
+	if base == "wantarray" && w.returns != nil {
+		w.returns.list.first = types.Scalar // which of the sub's returns a list takes is not told apart
+	}
 	if base == "undef" {
 		w.escape(args...)
 		for _, a := range args {
