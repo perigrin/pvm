@@ -8,10 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
-
-	"tamarou.com/pvm/internal/parse"
 )
 
 // corpusDir is the corpus root, relative to this package.
@@ -651,28 +650,12 @@ func TestCorpusSkipsAreDocumented(t *testing.T) {
 	// never skips at all: a genuinely refusing file DOES skip, naming its
 	// refusal.
 	//
-	// Indirect object syntax rather than the lexical sub this used to carry,
-	// which replaced `try`/`catch`, `defer { ... }`, `undef @a;` and before
-	// that `my $x = .5;`, for the reason `TestRefusalCodeMismatchFails`
-	// records: a fixture whose premise is a refusal has to be replaced every
-	// time that refusal is fixed. The decimal stopped refusing under
-	// 01a0c13f-97f5, the unary `undef` under 01a0dd43-bc9e, `defer` under
-	// 01a0d087-28dd when `WORD BLOCK` became readable, `try` under
-	// 01a0de43-ff83 when parseTry landed, and `my sub e ($);` under
-	// 01a0ea2e-9771 -- each caught by this assertion.
-	//
-	// `new Foo "a"` is valid perl -- `perl -c` says syntax OK on 5.42.0,
-	// outside the 5.36 bundle that disables indirect calls. 01a0ddc5-b591
-	// read indirect notation on a class this parse KNOWS; `Foo` here is not
-	// one, and deciding it needs the symbol table the parser has only in
-	// part, which is why it is the longest-lived candidate available. 01a0ebb0-6329
-	// owns what is left.
-	//
-	// The issue cited is the one that still records this one.
+	// The source is one the chart refuses and perl compiles, held so by
+	// TestChartRefusedSourceStillRefused.
 	refusing := &File{
-		Source:       "my $x = new Foo \"a\";\n",
+		Source:       chartRefusedSource,
 		ExpectParses: true,
-		Refuses:      "01a0ebb0-6329-7a13-b398-a5120ec9bbe8",
+		Refuses:      unfiledRefusal,
 	}
 	v := verdict(t, refusing)
 	if v.kind != knownRefusal {
@@ -913,41 +896,18 @@ func TestAbsentExpectedOutputSkipsCheck(t *testing.T) {
 // else. That is the same failure mode as a stale marker -- a corpus that
 // quietly stops measuring -- so it gets the same treatment.
 //
-// A file that names NO code keeps skipping. Seventeen files in the tree
-// predate codes and must keep working; a code is an additional promise,
-// not a new requirement.
+// A file that names NO code skips: it claims nothing about the cause for
+// the runner to check. TestConformanceSkipsCarryCodeAndReason is what
+// keeps such a file out of the corpus.
 func TestRefusalCodeMismatchFails(t *testing.T) {
-	// `new Foo "a"`, indirect object syntax on a class this parse does not
-	// know: a method call perl decides from its symbol table. Valid perl --
-	// `perl -c` says syntax OK on 5.42.0 -- so it reaches the parser rather
-	// than stopping at perl's adjudication. 01a0ebb0-6329 owns it; 01a0ddc5-b591 read
-	// the half a static parser can.
-	//
-	// It is the SIXTH fixture here, and each replacement is the fixture
-	// guarding itself: a test whose premise is that something refuses has
-	// to notice when it stops. `my $x = .5;` stopped refusing when
-	// 01a0c13f-97f5 taught the lexer that a `.` before a digit starts a
-	// number in term position; `undef @a;` stopped when 01a0dd43-bc9e added
-	// `undef` to `parse.namedUnary`; `defer { ... }` stopped when 01a0d087-28dd
-	// made `WORD BLOCK` a statement; `try { 1 } catch ($e) { 2 }` stopped
-	// when 01a0de43-ff83 added parseTry; `my sub e ($);` stopped when
-	// 01a0ea2e-9771 read lexical subs. The `t.Fatalf` below reported all
-	// five.
-	//
-	// The code is READ from the parse rather than written here: which
-	// site declines it is the parser's business and may change, and a
-	// literal in this test would then assert the old answer.
-	const src = "my $x = new Foo \"a\";\n"
+	const src = chartRefusedSource
+	const wrong = RefusalCode("precedence")
 
-	const wrong = parse.RefusalCode("missing_operand")
-
-	actual := refusalCodes(parse.Parse([]byte(src)))
-	if len(actual) == 0 || actual[0] == "" {
-		t.Fatalf("%q no longer refuses with a code; replace this fixture", src)
-	}
-	if hasCode(actual, wrong) {
-		t.Fatalf("%q now refuses with %s, which this test uses as the "+
-			"WRONG code; pick another", src, wrong)
+	// Read from the parser rather than written here: why it declines the
+	// source is its business, and a literal would assert the old answer.
+	actual := refusedWith(t, src)
+	if len(actual) == 0 || slices.Contains(actual, wrong) {
+		t.Fatalf("%q refuses with %s; this test needs a refusal other than %s", src, joinCodes(actual), wrong)
 	}
 
 	t.Run("mismatch fails", func(t *testing.T) {
@@ -996,8 +956,8 @@ func TestRefusalCodeMismatchFails(t *testing.T) {
 			Refuses:      "01a0d087-28dd-711f-a0d5-54cb8515910c",
 		}
 		if v := verdict(t, f); v.kind != knownRefusal {
-			t.Errorf("verdict = %v, want knownRefusal: the seventeen files "+
-				"predating codes must keep working", v.kind)
+			t.Errorf("verdict = %v, want knownRefusal: a file that names no code "+
+				"makes no claim about the cause", v.kind)
 		}
 	})
 }
@@ -1015,13 +975,13 @@ func TestRefusalCodeParsesFromHeader(t *testing.T) {
 	t.Run("named", func(t *testing.T) {
 		f, err := ParseFile("#!perl\n# STATUS refuses as of 0ce515cb. " +
 			"Issue 01a0c13f-97f5-7f98-b32d-07245ec6ddfe. " +
-			"Refusal unimplemented_statement." + body)
+			"Refusal lex-unmapped." + body)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if f.RefusalCode != "unimplemented_statement" {
+		if f.RefusalCode != "lex-unmapped" {
 			t.Errorf("RefusalCode = %q, want %q",
-				f.RefusalCode, "unimplemented_statement")
+				f.RefusalCode, "lex-unmapped")
 		}
 		if f.Refuses != "01a0c13f-97f5-7f98-b32d-07245ec6ddfe" {
 			t.Errorf("Refuses = %q; the code must not eat the issue id",
