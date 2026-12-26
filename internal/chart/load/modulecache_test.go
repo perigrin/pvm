@@ -145,6 +145,9 @@ var cacheCases = []cacheCase{
 		{"M.pm": "package M;\nuse P @l;\nmy Any $x;\nsub m ($) { 1 }\n1;\n", "P.pm": exports("P", "p", "($)"),
 			"N.pm": "package N;\nBEGIN { chk() }\nmy Any $x;\nsub n ($) { 1 }\n1;\n"},
 		{}}},
+	{"any package a use not read may make", "use M;\nM::m 1;\n", []map[string]string{
+		{"M.pm": "package M;\nuse P;\nmy Any $x;\nsub m ($) { 1 }\n1;\n", "P.pm": "package P;\nsub import { eval $x }\n1;\n"},
+		{}}},
 	{"a BEGIN block's alias of a sub whose prototype may be a signature", "use M;\nt 1;\n", []map[string]string{
 		{"M.pm": "package M;\nuse P @l;\nuse Exporter 'import';\nour @EXPORT = qw(t);\nsub m ($) { 1 }\nBEGIN { *t = \\&m }\n1;\n", "P.pm": exports("P", "p", "()")},
 		{},
@@ -475,6 +478,18 @@ func holdsOnePath(t *testing.T, line string) {
 	}
 	if held[1] > 7*held[0] || live[1] > 7*live[0] {
 		t.Errorf("%q: %d lines hold %d bytes in a cache and %d in a load, and %d lines %d and %d", line, n, held[0], live[0], 4*n, held[1], live[1])
+	}
+}
+
+// TestSizeOfPartsOfAnArray: parts of one array are counted by what each holds, not by the array's rest each could grow into.
+func TestSizeOfPartsOfAnArray(t *testing.T) {
+	array := make([]int64, 1000)
+	var parts [][]int64
+	for i := range array {
+		parts = append(parts, array[i:i+1])
+	}
+	if got, header := sizeOf(parts), 24*len(parts); got != header+8*len(array) {
+		t.Errorf("1,000 parts of an array of 8,000 bytes are counted %d bytes, want %d", got, header+8*len(array))
 	}
 }
 
