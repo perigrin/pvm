@@ -9,32 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/lower"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
-
-// wantSilentResolved is wantSilent over resolvedDiags (flow_test.go):
-// loweredDiags's bare parse.Parse resolves no module (parse.go, "a nil
-// resolver resolves nothing"), which would leave every reftype/refaddr/sum
-// call here Unknown and so silent either way, proving nothing about the
-// narrowing these tests exist to check. resolvedDiags's nil Loader is
-// enough: these declaration files are embedded, read by path regardless
-// of it, and nothing here requires a module's own source.
-func wantSilentResolved(t *testing.T, src string) {
-	t.Helper()
-	for _, d := range resolvedDiags(src) {
-		t.Errorf("%q: diagnostic %q, want none", src, d.Message)
-	}
-}
-
-// wantReportedResolved is wantReported over resolvedDiags.
-func wantReportedResolved(t *testing.T, src string, code string) {
-	t.Helper()
-	if diags := resolvedDiags(src); len(diags) != 1 || diags[0].Code != code {
-		t.Errorf("%q: diagnostics %v, want one %s", src, diags, code)
-	}
-}
 
 // TestNarrowGuardedLibSites reproduces, in isolation, the guard shape of
 // each lib site the dba9 gate review classified GUARDED (false positive):
@@ -162,34 +138,20 @@ return $t;
 `,
 	} {
 		t.Run(name, func(t *testing.T) {
-			wantSilentResolved(t, "use Scalar::Util qw(reftype refaddr blessed);\n"+src)
+			wantSilent(t, "use Scalar::Util qw(reftype refaddr blessed);\n"+src)
 		})
 	}
-}
-
-// resolvedCallType is resolvedDiags's own parse (a nil Loader resolves
-// each declaration file by path regardless, "a nil resolver resolves
-// nothing" notwithstanding -- see wantSilentResolved), paired with the
-// resolved type of the call written as call in src, Unknown when it
-// gives none.
-func resolvedCallType(src, call string) types.Type {
-	root := parse.ParseWithLoader([]byte(src), func(string) ([]byte, bool) { return nil, false })
-	f := lower.Lower(root)
-	pos := lower.NewPositions(root, f)
-	ann, _, _ := infer.Analyze(f, pos, nil, infer.Options{})
-	got, _ := findNodeType(typed{f: f, pos: pos, ann: ann}, []byte(src), call)
-	return got
 }
 
 // TestNarrowGuardedLibSitesResolveSansUndef: WarnPossibleUndef's default
 // silence (calls.go's markPossibleUndef) accepts ANY declared call's
 // Undef the call's arguments do not prove, so a GUARDED site with no
-// narrowing at all would draw no diagnostic either -- wantSilentResolved
+// narrowing at all would draw no diagnostic either -- wantSilent
 // alone cannot tell the two apart (perigrin's 2026-10-21 review of this
 // issue: TestNarrowGuardedLibSites passed even with flow.go and vars.go's
 // own narrowing reverted to before this issue's merge, since
 // markPossibleUndef, untouched by that revert, silenced every subtest
-// regardless). This asserts what wantSilentResolved cannot: the guard
+// regardless). This asserts what wantSilent cannot: the guard
 // actually narrowed the call to its Ref candidate's own return, Int, with
 // no Undef bit left to be silent about at all -- an assertion a
 // reverted narrowDerefBase/guardShadows fails outright, each call
@@ -229,7 +191,7 @@ return refaddr($x) == refaddr($y) ? "same" : "diff";
 `, "refaddr($x)"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got := resolvedCallType(use+c.src, c.call)
+			got := callTypeIn(t, use+c.src, c.call)
 			assert.Equal(t, types.Int, got, "%s: %s resolved %v, want Int with no Undef bit", c.name, c.call, got)
 		})
 	}
@@ -259,7 +221,7 @@ return $s + 1;
 `,
 	} {
 		t.Run(name, func(t *testing.T) {
-			wantReportedResolved(t, "use Scalar::Util qw(reftype);\n"+src, infer.CodeCoercionMismatch)
+			wantReported(t, "use Scalar::Util qw(reftype);\n"+src, infer.CodeCoercionMismatch)
 		})
 	}
 }
@@ -278,8 +240,8 @@ my ($dir) = @_;
 my $a = Cwd::realpath($dir);
 return $a eq "/wanted";
 `
-	assert.Empty(t, diagsWithOptions(src, infer.Options{}))
-	diags := diagsWithOptions(src, infer.Options{WarnPossibleUndef: true})
+	assert.Empty(t, diagsWithOptions(t, src, infer.Options{}))
+	diags := diagsWithOptions(t, src, infer.Options{WarnPossibleUndef: true})
 	if assert.Len(t, diags, 1) {
 		assert.Equal(t, infer.CodeCoercionMismatch, diags[0].Code)
 	}
@@ -294,14 +256,14 @@ return $a eq "/wanted";
 // WarnPossibleUndef's default silence (TestReftypeUnguardedIsPossibleUndef
 // covers that state directly; perigrin, 2026-10-20).
 func TestReftypeOfRefIsStr(t *testing.T) {
-	wantSilentResolved(t, `use Scalar::Util qw(reftype);
+	wantSilent(t, `use Scalar::Util qw(reftype);
 my ($x) = @_;
 if (ref($x)) {
     my $t = reftype($x) . "!";
     print $t;
 }
 `)
-	wantSilentResolved(t, `use Scalar::Util qw(reftype);
+	wantSilent(t, `use Scalar::Util qw(reftype);
 my ($x) = @_;
 my $t = reftype($x) . "!";
 print $t;
@@ -321,8 +283,8 @@ func TestReftypeUnguardedIsPossibleUndef(t *testing.T) {
 my ($sub) = @_;
 if (reftype($sub) ne 'CODE') { die "not a code ref" }
 `
-	assert.Empty(t, diagsWithOptions(src, infer.Options{}))
-	diags := diagsWithOptions(src, infer.Options{WarnPossibleUndef: true})
+	assert.Empty(t, diagsWithOptions(t, src, infer.Options{}))
+	diags := diagsWithOptions(t, src, infer.Options{WarnPossibleUndef: true})
 	if assert.Len(t, diags, 1) {
 		assert.Equal(t, infer.CodeCoercionMismatch, diags[0].Code)
 	}
@@ -345,7 +307,7 @@ if (reftype($sub) ne 'CODE') { die "not a code ref" }
 // one the call's own argument proved, so it is WarnPossibleUndef's
 // default silence (perigrin, 2026-10-20), reported only under the flag.
 func TestEncodeTextIsStr(t *testing.T) {
-	wantSilentResolved(t, `use Encode qw(encode);
+	wantSilent(t, `use Encode qw(encode);
 my (@parts) = @_;
 my $text = join('', @parts);
 my $s = encode("UTF-8", $text, 0) . "!";
@@ -356,8 +318,8 @@ my ($text) = @_;
 my $s = encode("UTF-8", $text, 0) . "!";
 print $s;
 `
-	assert.Empty(t, diagsWithOptions(unguarded, infer.Options{}))
-	diags := diagsWithOptions(unguarded, infer.Options{WarnPossibleUndef: true})
+	assert.Empty(t, diagsWithOptions(t, unguarded, infer.Options{}))
+	diags := diagsWithOptions(t, unguarded, infer.Options{WarnPossibleUndef: true})
 	if assert.Len(t, diags, 1) {
 		assert.Equal(t, infer.CodeCoercionMismatch, diags[0].Code)
 	}
@@ -386,12 +348,20 @@ print $s;
 // silent concatenating sum(1,2,3); it is not silent, and psc check
 // must still report it, for sum() with no arguments.
 func TestSumWithArgsIsNum(t *testing.T) {
-	wantSilentResolved(t, `use List::Util qw(sum);
+	wantSilent(t, `use List::Util qw(sum);
 my $s = sum(1, 2, 3) . "!";
 print $s;
 `)
-	wantReportedResolved(t, `use List::Util qw(sum);
+	wantReported(t, `use List::Util qw(sum);
 my $s = sum() . "!";
 print $s;
 `, infer.CodeCoercionMismatch)
+}
+
+// callTypeIn is the type of the call written as call in src.
+func callTypeIn(t *testing.T, src, call string) types.Type {
+	t.Helper()
+	ty, _ := analyzeSource(t, []byte(src))
+	got, _ := findNodeType(ty, []byte(src), call)
+	return got
 }

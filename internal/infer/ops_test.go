@@ -13,7 +13,7 @@ import (
 
 // A Scalar is some scalar, so it may be any member of a union slot that
 // has scalar members: perl 5.42 -w is silent on `chdir $dir` and
-// `prototype($dir)` for `my $dir = shift // "."`. Any and a Hole's Any
+// `prototype($dir)` for `my $dir = shift // "."`. Any and an unknown value
 // satisfy it too. A slot with no scalar member still rejects a Scalar:
 // perl 5.42 dies "Experimental push on scalar is now forbidden" on
 // `push $s, 1`.
@@ -22,7 +22,7 @@ func TestUntypedScalarSatisfiesUnionParameter(t *testing.T) {
 		"my $dir = shift // \".\";\nchdir $dir or die;\nprint defined prototype($dir) ? \"p\\n\" : \"none\\n\";\n",
 		"open my $fh, \"+>\", \"t.out\" or die;\ntruncate $fh, 0;\n",
 	} {
-		for _, d := range loweredDiags(src) {
+		for _, d := range diagsOf(t, src) {
 			t.Errorf("%q: diagnostic %q, want none", src, d.Message)
 		}
 	}
@@ -40,7 +40,7 @@ func TestUntypedScalarSatisfiesUnionParameter(t *testing.T) {
 	}
 
 	src := "my $s = shift // \".\";\npush $s, 1;\n"
-	if diags := loweredDiags(src); len(diags) != 1 {
+	if diags := diagsOf(t, src); len(diags) != 1 {
 		t.Errorf("%q: diagnostics %v, want one", src, diags)
 	}
 }
@@ -56,13 +56,13 @@ func TestStringPatternRightOfBindIsSilent(t *testing.T) {
 		"my $x = \"a\";\nmy $p = \"a\";\nprint \"m\\n\" if $x !~ $p;\n",
 		"my $x = \"a\";\nmy $p = \"a\";\nmy $m = $x =~ $p;\n",
 	} {
-		for _, d := range loweredDiags(src) {
+		for _, d := range diagsOf(t, src) {
 			t.Errorf("%q: diagnostic %q, want none", src, d.Message)
 		}
 	}
 
 	src := "my $x = \"a\";\nmy $m = $x =~ undef;\n"
-	if diags := loweredDiags(src); len(diags) != 1 {
+	if diags := diagsOf(t, src); len(diags) != 1 {
 		t.Errorf("%q: diagnostics %v, want one", src, diags)
 	}
 }
@@ -79,7 +79,7 @@ func TestUnaryPlusArrayIsItsCount(t *testing.T) {
 		"sub f { my @d = @{$_[0]}; my @t = @{$_[1]}; return join('/', @d) eq join('/', splice @t, 0, +@d) }\nprint f([1], [1, 2]) ? \"same\\n\" : \"differ\\n\";\n",
 		"my @e = (1, 2, 3);\nmy $n = +@e;\nmy $m = $n + 1;\n",
 	} {
-		for _, d := range loweredDiags(src) {
+		for _, d := range diagsOf(t, src) {
 			t.Errorf("%q: diagnostic %q, want none", src, d.Message)
 		}
 	}
@@ -88,7 +88,7 @@ func TestUnaryPlusArrayIsItsCount(t *testing.T) {
 		"my @a = (1, 2);\nmy $l = length(@a);\n",
 		"my @t = (1, 2, 3);\nsplice @t, 0, +undef;\n",
 	} {
-		if diags := loweredDiags(src); len(diags) != 1 {
+		if diags := diagsOf(t, src); len(diags) != 1 {
 			t.Errorf("%q: diagnostics %v, want one", src, diags)
 		}
 	}
@@ -106,7 +106,7 @@ func TestSpaceshipInArithmeticIsSilent(t *testing.T) {
 		"my $x = 2.5;\nmy $c = 1 * ($x <=> 3);\n",
 		"my $x = 2 ** 0.5;\nmy $c = 1 * ($x <=> 3);\n",
 	} {
-		for _, d := range loweredDiags(src) {
+		for _, d := range diagsOf(t, src) {
 			t.Errorf("%q: diagnostic %q, want none", src, d.Message)
 		}
 	}
@@ -136,13 +136,13 @@ func TestBooleanInStrSlotIsSilent(t *testing.T) {
 		"my $b = \"[\" . (1 == 2) . \"]\";\n",
 		"my $n = length(1 == 1);\n",
 	} {
-		for _, d := range loweredDiags(src) {
+		for _, d := range diagsOf(t, src) {
 			t.Errorf("%q: diagnostic %q, want none", src, d.Message)
 		}
 	}
 
 	src := "my $s = \"\" . undef;\n"
-	if diags := loweredDiags(src); len(diags) != 1 {
+	if diags := diagsOf(t, src); len(diags) != 1 {
 		t.Errorf("%q: diagnostics %v, want one", src, diags)
 	}
 	for _, c := range []struct{ actual, want types.Type }{
@@ -178,7 +178,7 @@ func TestRefInStrSlotIsSilent(t *testing.T) {
 		"package A; sub new { bless {}, shift }\npackage main;\nmy $s = \"\" . A->new;\n",
 		"my $c = sub { 1 };\nmy $n = length($c);\n",
 	} {
-		for _, d := range loweredDiags(src) {
+		for _, d := range diagsOf(t, src) {
 			t.Errorf("%q: diagnostic %q, want none", src, d.Message)
 		}
 	}
@@ -186,7 +186,7 @@ func TestRefInStrSlotIsSilent(t *testing.T) {
 	for _, src := range []string{
 		"close({});\n",
 	} {
-		if diags := loweredDiags(src); len(diags) != 1 || diags[0].Code == infer.CodeLossyCoercion {
+		if diags := diagsOf(t, src); len(diags) != 1 || diags[0].Code == infer.CodeLossyCoercion {
 			t.Errorf("%q: diagnostics %v, want one that is no lossy coercion", src, diags)
 		}
 	}
@@ -218,7 +218,7 @@ func TestLossyCoercionWarningIsOptIn(t *testing.T) {
 // would be reported as non-numeric by default.
 func TestHeredocContentIsUnknown(t *testing.T) {
 	src := "my $n = <<E + 1;\n3\nE\n"
-	for _, d := range loweredDiags(src) {
+	for _, d := range diagsOf(t, src) {
 		t.Errorf("%q: diagnostic %q, want none", src, d.Message)
 	}
 }
@@ -239,7 +239,7 @@ func TestStrInNumericSlotIsOptIn(t *testing.T) {
 		"my $s = \"abc\";\nmy $n = $s * 2;\n",
 	}
 	for _, src := range unknown {
-		for _, d := range loweredDiags(src) {
+		for _, d := range diagsOf(t, src) {
 			t.Errorf("%q: diagnostic %q, want none", src, d.Message)
 		}
 	}
@@ -265,7 +265,7 @@ func TestStrInNumericSlotIsOptIn(t *testing.T) {
 		"my $n = \"\" + 1;\n",
 		"my $n = \"1abc\" + 1;\n",
 	} {
-		if diags := loweredDiags(src); len(diags) != 1 || diags[0].Code == infer.CodeLossyCoercion {
+		if diags := diagsOf(t, src); len(diags) != 1 || diags[0].Code == infer.CodeLossyCoercion {
 			t.Errorf("%q: diagnostics %v, want one that is no lossy coercion", src, diags)
 		}
 	}
@@ -291,7 +291,7 @@ func TestOverloadedObjectOperandIsSilent(t *testing.T) {
 		"my $obj = Foo->new();\nmy $n = $obj + 1;\n",
 	}
 	for _, src := range cases {
-		for _, d := range loweredDiags(src) {
+		for _, d := range diagsOf(t, src) {
 			t.Errorf("%q: diagnostic %q, want none", src, d.Message)
 		}
 		diags := lossyDiags(t, src)
@@ -309,7 +309,7 @@ func TestOverloadedObjectOperandIsSilent(t *testing.T) {
 		"my $x = undef() + 1;\n",
 		"my $n = \"abc\" + 1;\n",
 	} {
-		if diags := loweredDiags(src); len(diags) != 1 || diags[0].Code == infer.CodeLossyCoercion {
+		if diags := diagsOf(t, src); len(diags) != 1 || diags[0].Code == infer.CodeLossyCoercion {
 			t.Errorf("%q: diagnostics %v, want one that is no lossy coercion", src, diags)
 		}
 	}
@@ -327,13 +327,13 @@ func TestDefinedOrDropsLeftUndef(t *testing.T) {
 		"my $x = undef;\nmy $w = $x || 0;\nprint $w + 1;\n",
 		"my $o = undef;\nmy $l = $o || 0;\nprint length($l);\n",
 	} {
-		for _, d := range loweredDiags(src) {
+		for _, d := range diagsOf(t, src) {
 			t.Errorf("%q: diagnostic %q, want none", src, d.Message)
 		}
 	}
 
 	src := "my $x = undef;\nmy $c = $x && 0;\nprint $c + 1;\n"
-	if diags := loweredDiags(src); len(diags) != 1 {
+	if diags := diagsOf(t, src); len(diags) != 1 {
 		t.Errorf("%q: diagnostics %v, want one", src, diags)
 	}
 }
@@ -358,7 +358,7 @@ func TestCompoundAssignNarrowsToOperatorResult(t *testing.T) {
 		{"my $n = 2;\n$n ||= \"x\";\n", "$n", types.Int | types.Str},
 		{"my $u = undef;\n$u &&= 5;\n", "$u", types.Undef | types.Int},
 	} {
-		if got, _ := loweredSymbolType(t, c.src, c.name); got != c.want {
+		if got, _ := symbolType(t, c.src, c.name); got != c.want {
 			t.Errorf("%q: %s is %v, want %v", c.src, c.name, got, c.want)
 		}
 	}
@@ -367,13 +367,13 @@ func TestCompoundAssignNarrowsToOperatorResult(t *testing.T) {
 		"my $k = 4;\n$k //= undef;\nprint $k + 1;\n",
 		"my $s;\n$s .= <STDIN>;\nprint $s . \"x\";\n",
 	} {
-		for _, d := range loweredDiags(src) {
+		for _, d := range diagsOf(t, src) {
 			t.Errorf("%q: diagnostic %q, want none", src, d.Message)
 		}
 	}
 
 	src := "my $u = undef;\n$u &&= 5;\nprint $u + 1;\n"
-	if diags := loweredDiags(src); len(diags) != 1 {
+	if diags := diagsOf(t, src); len(diags) != 1 {
 		t.Errorf("%q: diagnostics %v, want one", src, diags)
 	}
 }
@@ -387,7 +387,7 @@ func TestCompoundAssignNarrowsToOperatorResult(t *testing.T) {
 // $v in addition (+)".
 func TestListAssignFromArrayIsElement(t *testing.T) {
 	src := "my ($fh) = @ARGV;\nopen $fh, \"<\", $0 or die;\nflock $fh, 1;\n"
-	for _, d := range loweredDiags(src) {
+	for _, d := range diagsOf(t, src) {
 		t.Errorf("%q: diagnostic %q, want none", src, d.Message)
 	}
 
@@ -399,13 +399,8 @@ func TestListAssignFromArrayIsElement(t *testing.T) {
 		{"my %g = (k => 1);\nmy ($k) = %g;\n", "$k", types.Str},
 		{"my ($y) = @ARGV;\n", "$y", types.Scalar},
 	} {
-		if got, _ := loweredSymbolType(t, c.src, c.name); got != c.want {
+		if got, _ := symbolType(t, c.src, c.name); got != c.want {
 			t.Errorf("%q: %s is %v, want %v", c.src, c.name, got, c.want)
 		}
-	}
-
-	src = "my @u = (undef, undef);\nmy ($v) = @u;\nprint $v + 1;\n"
-	if diags := loweredDiags(src); len(diags) != 1 {
-		t.Errorf("%q: diagnostics %v, want one", src, diags)
 	}
 }

@@ -657,9 +657,8 @@ func TestNodeInferParensDecideListAssignment(t *testing.T) {
 	}
 }
 
-// TestNodeInferPortExpressions holds the expression and operator rules to infer_test.go's expectations on the same
-// sources (TestInfer*Literal, TestInferBinaryAddition and its kin, TestInferUnary*, TestInfer*ReturnType,
-// TestConditionalExpressionJoinsItsArms).
+// TestNodeInferPortExpressions holds the expression and operator rules: literals, binary and unary operators, builtin
+// calls, a conditional and references.
 func TestNodeInferPortExpressions(t *testing.T) {
 	for _, c := range []struct {
 		src, text string
@@ -691,8 +690,8 @@ func TestNodeInferPortExpressions(t *testing.T) {
 	}
 }
 
-// TestNodeInferPortVariables holds the variable and declaration rules to infer_test.go's expectations on the same
-// sources (TestInferScalarVariable, TestInfer{Array,Hash}Variable, TestNarrowing*, TestNarrowedVariableAnnotation).
+// TestNodeInferPortVariables holds the variable and declaration rules: a declared variable has its sigil's type, and a
+// read or the symbol table what was assigned.
 func TestNodeInferPortVariables(t *testing.T) {
 	src := "my $x = 1; $x;"
 	res, root := analyzeNode(t, src)
@@ -757,9 +756,8 @@ func coercions(t *testing.T, src string) []infer.Diagnostic {
 	return out
 }
 
-// TestNodeInferPortScopes holds the scope rules to scope_test.go's expectations on the same sources
-// (TestBareBlockIsAScope, TestForMyScopesItsVariable): perl 5.42.0 -w is silent on the first of each, and warns "Use
-// of uninitialized value" on the controls.
+// TestNodeInferPortScopes: a bare block and a foreach scope what they declare. perl 5.42.0 -w is silent on the first
+// list, and warns "Use of uninitialized value" on the second.
 func TestNodeInferPortScopes(t *testing.T) {
 	for _, src := range []string{
 		"my $x = 5;\n{ my $x = undef; }\nprint $x + 1, \"\\n\";\n",

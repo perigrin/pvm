@@ -28,7 +28,7 @@ func TestPossibleMismatchSilentByDefault(t *testing.T) {
 my $h = {};
 my $r = tell(qualify($h, "main"));
 `
-	assert.Empty(t, diagsWithOptions(src, infer.Options{}))
+	assert.Empty(t, diagsWithOptions(t, src, infer.Options{}))
 }
 
 // TestPossibleMismatchReportedUnderFlag: the same call, reported as an
@@ -39,7 +39,7 @@ func TestPossibleMismatchReportedUnderFlag(t *testing.T) {
 my $h = {};
 my $r = tell(qualify($h, "main"));
 `
-	diags := diagsWithOptions(src, infer.Options{WarnPossibleMismatch: true})
+	diags := diagsWithOptions(t, src, infer.Options{WarnPossibleMismatch: true})
 	if assert.Len(t, diags, 1) {
 		assert.Equal(t, infer.CodeTypeMismatch, diags[0].Code)
 	}
@@ -54,8 +54,8 @@ func TestNoFittingMemberStillReported(t *testing.T) {
 my $x = $y ? \$y : sub { 1 };
 my $r = tell($x);
 `
-	assert.Len(t, diagsWithOptions(src, infer.Options{}), 1)
-	assert.Len(t, diagsWithOptions(src, infer.Options{WarnPossibleMismatch: true}), 1)
+	assert.Len(t, diagsWithOptions(t, src, infer.Options{}), 1)
+	assert.Len(t, diagsWithOptions(t, src, infer.Options{WarnPossibleMismatch: true}), 1)
 }
 
 // TestFittingMemberNeverHidesUndef: I6, a fitting member must never
@@ -72,8 +72,8 @@ func TestFittingMemberNeverHidesUndef(t *testing.T) {
 	const src = `my $h = @ARGV ? \*STDOUT : @ARGV > 1 ? [1] : undef;
 my $r = tell($h);
 `
-	assert.NotEmpty(t, diagsWithOptions(src, infer.Options{}))
-	assert.NotEmpty(t, diagsWithOptions(src, infer.Options{WarnPossibleUndef: true}))
+	assert.NotEmpty(t, diagsWithOptions(t, src, infer.Options{}))
+	assert.NotEmpty(t, diagsWithOptions(t, src, infer.Options{WarnPossibleUndef: true}))
 }
 
 // TestSymbolQualifyReturnsItsRef: Symbol::qualify's Ref candidate returns
@@ -85,6 +85,6 @@ func TestSymbolQualifyReturnsItsRef(t *testing.T) {
 my $h = {};
 my $r = qualify($h, "main");
 `
-	got := resolvedCallType(src, `qualify($h, "main")`)
+	got := callTypeIn(t, src, `qualify($h, "main")`)
 	assert.Equal(t, types.Ref, got)
 }
