@@ -414,8 +414,8 @@ func (c *cancelAt) Err() error {
 // TestIncrementalAnalyzeCancelledLeavesConsistentState: an analysis that
 // a newer edit cancels after re-lowering, before re-analyzing, returns the
 // error and changes nothing of the analysis it started from -- through the
-// owner, which keeps serving its last complete version -- and that version
-// still re-analyzes the next edit as a fresh open does.
+// owner, which keeps serving its last complete analysis with the text as it
+// is now -- and that analysis still serves the next edit as a fresh open does.
 func TestIncrementalAnalyzeCancelledLeavesConsistentState(t *testing.T) {
 	src := readFixture(t)
 	bufs := latencyEdits(src, 2)
@@ -447,8 +447,12 @@ func TestIncrementalAnalyzeCancelledLeavesConsistentState(t *testing.T) {
 	cancel.Store(true)
 	live.version++
 	live.s.change(liveURI, live.version, bufs[0])
-	if doc := live.s.snapshot(liveURI); doc == nil || doc.analysis != last.analysis || !bytes.Equal(doc.text.Text, src) {
-		t.Fatal("after the cancelled parse the owner does not serve its last complete version")
+	doc := live.s.snapshot(liveURI)
+	if doc == nil || doc.analysis != last.analysis || !bytes.Equal(doc.of, src) {
+		t.Fatal("after the cancelled parse the owner does not serve its last complete analysis")
+	}
+	if !bytes.Equal(doc.text.Text, bufs[0]) {
+		t.Error("after the cancelled parse the owner does not serve the text as it is now")
 	}
 	if loweredShape(last.analysis.File) != shape || !maps.Equal(last.analysis.Annotations, ann) {
 		t.Error("the cancelled parse changed the owner's last complete version")
