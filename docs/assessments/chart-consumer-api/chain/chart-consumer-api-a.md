@@ -3500,7 +3500,7 @@ milestone: chart-consumer-api-a
 blocked_by:
 - 01a2aabe-b323-7e2b-b4c7-a16bc95a33cf
 created: 2026-12-25T01:09:15.854548584Z
-updated: 2026-12-26T06:49:03.238821183Z
+updated: 2026-12-26T07:13:28.241103551Z
 sessions:
 - start_sha: 03d47fd878ef67ca9aa7905a55ed2c34ee42dfd2
   end_sha: 03d47fd878ef67ca9aa7905a55ed2c34ee42dfd2
@@ -3514,9 +3514,6 @@ transitions:
 - state: done
   actor: agent:83bb085ccd05-178
   timestamp: 2026-12-26T06:49:03.238821183Z
-labels:
-- model:opus
-assigned: agent:83bb085ccd05-178
 ```
 
 CPAN::Shell, Pod::Man, Pod::ParseLink, Pod::Text, Pod::Text::Color, Pod::Text::Overstrike, Pod::Text::Termcap, and `or {}` in Type::Utils. Lexer fixes. Branch `chart/core-lexer`.
