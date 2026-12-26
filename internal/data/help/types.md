@@ -91,7 +91,8 @@ A module perl cannot find is an error with perl's own message, "Can't
 locate Foo.pm in @INC", and the rest of the file is still checked.
 Install the module, or name its directory with `-I`. If your project
 names no perl that PVM can find, `psc check` does not know all of
-`@INC`, and a missing module is a note at most.
+`@INC`, and a missing module is a note at most. If PVM finds the perl but
+not its `Config.pm`, each file with a missing module gets one such note.
 
 `psc analyze` lists the modules a refused file names before the error
 with `use` or `no`, but not with `require`, prints the error, and goes
@@ -105,12 +106,29 @@ and a file with nothing but notes passes:
 
 ```
 script.pl:2:1: info: nothing psc read declares `foo`; it may come from Dyn, not read in full: Dyn may define subs in its caller that no list shows (its own import, a base's, or a computed glob) [unread-import]
+  hint: a declaration file, Dyn.tpm, would say what it brings; PVM does not read one of your own yet
 ```
 
 Here `Dyn` builds its exports while it runs, and `psc check` never runs
 your code. The note names the word, the module it may come from, and
-what was not read. To settle it, check that the module does define the
-word: a misspelt name gets the same note.
+what was not read. Check that the module does define the word: a
+misspelt name gets the same note.
+
+The hint says what would settle a note:
+
+- A module that is not found: install it, or name its directory with
+  `-I`.
+- A module whose exports are computed: a declaration file (see below).
+- An import that depends on a condition: a plain `use` with the names.
+- Code perl reads one way and `psc check` could read in two, whose
+  results differ (`[ambiguous]`): the form with one reading, `f(g(1))`
+  for `f g(1)` or `Foo->new(1)` for `new Foo (1)`. Where what one
+  module exports decides it, the hint names that module's declaration
+  file instead.
+
+With `--strict`, a value whose type could not be worked out is reported
+too, and where one module's declaration file would give the type, that
+hint names it as well: `declare in Dyn.tpm what its import brings in`.
 
 After such a module, a place where the file cannot be read may also be a
 note, "psc cannot read the file past this point", since the module may

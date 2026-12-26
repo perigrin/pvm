@@ -68,6 +68,45 @@ func TestUnreadImportNote(t *testing.T) {
 	}
 }
 
+// TestNotesSayWhatSettlesThem: each kind of note says what the user can do about it.
+func TestNotesSayWhatSettlesThem(t *testing.T) {
+	lib := t.TempDir()
+	for name, src := range map[string]string{
+		"My/Dyn.pm": "package My::Dyn;\nsub import { my $c = caller; no strict 'refs'; *{\"${c}::$_\"} = sub { 1 } for names() }\nsub names { 'a' }\n1;\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(lib, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(lib, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct{ name, src, code, want string }{
+		{"a missing module", "use Nope::X;\nfoo(1);\n", CodeUnreadImport, "install Nope::X, or name its directory with -I"},
+		{"a module not read in full", "use My::Dyn;\nfoo(1);\n", CodeUnreadImport, "a declaration file, My/Dyn.tpm, would say what it brings; PVM does not read one of your own yet"},
+		{"a condition", "use if $ENV{X}, 'My::Dyn' => 'a';\nfoo(1);\n", CodeUnreadImport, "load the module with a plain `use` and the names it is to bring"},
+		{"the rest of a file", "use My::Dyn;\nfoo 'a', 1;\nmy $x = ;\n", "syntax", "a declaration file, My/Dyn.tpm, would say what it brings; PVM does not read one of your own yet"},
+		{"a feature an import may turn on", "use Nope::X;\nclass Foo { }\n", CodeUnreadImport, "install Nope::X, or name its directory with -I"},
+		{"two readings", "map { sub :lvalue { $_ } } 1;\n", infer.CodeAmbiguous, "write it in the form that has one reading: `f(g(1))` for `f g(1)`, `Foo->new(1)` for `new Foo (1)`"},
+	} {
+		k := &chartChecker{inc: load.INC{Include: []string{lib}}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
+		diags, err := k.check(c.name, []byte(c.src))
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		found := false
+		for _, d := range diags {
+			if d.Severity != infer.Info {
+				t.Errorf("%s: %s is no note", c.name, d.Message)
+			}
+			found = found || d.Code == c.code && d.Suggestion == c.want
+		}
+		if !found {
+			t.Errorf("%s: %+v, want a %s with %q", c.name, diags, c.code, c.want)
+		}
+	}
+}
+
 // TestCheckReadsModulesNotTheirSource: psc check types no call from a module's source, so it does not see the undef perl
 // 5.42.0 -w warns of in the first file. What it reads of a module to load a file is checked all the same: perl refuses
 // the others, for a missing module or for "Not enough arguments". In the last, `($$)` may be a signature that the
@@ -133,6 +172,8 @@ func TestCheckRefusedAfterUnreadImport(t *testing.T) {
 		{"use Dyn;\nfoo \"a\", 1;\nmy $x = ;\n", "syntax info", false},
 		{"use Test::More;\nfoo \"a\", 1;\nmy $x = ;\n", "syntax error", false}, // it may only set hints
 		{"use Filt;\nmy $x = ;\n", "syntax info", false},
+		{"use Dyn;\nsub f {\nfoo a => hash { field a => hash { field b => 1; etc }; etc };\n}\n", "syntax info", false},
+		{"sub f {\n  my $x = 1;\n  block 'a' => sub { };\n}\nuse Dyn;\n", "syntax error", false},
 	} {
 		k := &chartChecker{inc: load.INC{Include: []string{lib}, Known: c.known}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
 		diags, err := k.check("main.pl", []byte(c.src))

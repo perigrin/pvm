@@ -43,7 +43,7 @@ one of the two (`TestNodeInferCoversEveryGrammarRule`).
 - `node_expr.go`: literals, variables, operators, assignment,
   declarations, builtins, and what a condition proves.
 - `node_readings.go`: ruling readings out, and the strict pragma's errors.
-- `node_agree.go`: whether the readings left agree, the warning where they do
+- `node_agree.go`: whether the readings left agree, the note where they do
   not, the bound on nested readings, and the CST.
 - `node_flow.go`: blocks, `if` and `unless`, loops and statement modifiers.
 - `node_calls.go`: calls of subs and methods, subs and their signatures,
@@ -86,7 +86,11 @@ leaves:
      holds `Foo::x`, and `$Bar::Foo::x`, name none, and then it is `new(Foo(1))`
      (`TestNewReadsByPackage`). perl starts with some packages, `IO::File` one
      (`TestStartPackages`). It is unknown after something unread too, and where
-     a loaded module may have the package (`TestLoadedModuleMayHavePackage`);
+     a loaded module may have the package (`TestLoadedModuleMayHavePackage`).
+     Where only such a package would make it an object, no type error chooses,
+     but the node is settled on the call though its readings differ, as if
+     nothing brings the package, and has no type where they differ in type: `ok count(3) == 3` with `count` defined later
+     (`TestSettledWithoutUnreadPackage`);
    - the reading takes a word for a bare word where a sub of its name is
      declared before it, a constant or an import or `sub X();` too: perl calls
      it, `X->new` included. Where the parse keeps both readings perl has the
@@ -171,8 +175,8 @@ There are three outcomes:
   as the `Foo` of `new Foo`, has no type to know, and settles. A type unknown
   under the node counts at the node it is unknown at, not again around it.
 - **They disagree.** The node is typed as the join, stays unsettled, and gets a
-  warning with the code `ambiguous`, which is G8. It says what they disagree
-  on. Where one module's `.tpm` would decide the site, the hint names it: a
+  note with the code `ambiguous`, which is G8. It says what they disagree
+  on. perl has one of the readings, so the note never fails a check. Where one module's `.tpm` would decide the site, the hint names it: a
   module with no `.tpm`, used with a literal list in the site's package, whose
   import is all that is unread there
   (`TestG8NamesDecidingDeclaration`). There is one for each stretch of source,
@@ -185,7 +189,7 @@ readings around it, so nesting multiplies. The walk bounds the product at
 variables it names are widened to their sigils' types, the subs declared in it
 are declared after it (`TestG8SubDeclaredInCutNode`) and return what is not
 known (`TestG8CutForgetsWhatItMayChange`), and it is unsettled and gets the same
-warning, never a silent pick (`TestG8BranchingBoundCut`,
+note, never a silent pick (`TestG8BranchingBoundCut`,
 `TestG8BoundCutIsUnsettled`).
 
 `NodeAnalysis.CST` builds the `cst.CST` from these choices: the reading settled
@@ -202,8 +206,7 @@ the rest report nothing or name the sub's package wrongly:
   pragma is loaded, unless something before it names `Foo` or a module loaded
   before it defines a sub there (`TestLoadedAfterTheWord`): the loader does not
   list each package a module names, and a file need not have the package it is
-  named for (`TestLoadedFileNeedNotHavePackage`). It gets a G8 where they
-  differ, though perl has one reading. `new Foo::Bar (1)` does so after a pragma
+  named for (`TestLoadedFileNeedNotHavePackage`). `new Foo::Bar (1)` does so after a pragma
   too, since the loader lists no gap in what a loaded module defines, which may
   be a sub `Foo::Bar`;
 - in `new Foo (1)` with a sub `new`, the package `Foo` is not found where only a

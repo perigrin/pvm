@@ -37,6 +37,10 @@ type readingFrame struct {
 	undecided bool
 	// unread is whether this reading is perl's only where an unread import declares the word it turns on.
 	unread bool
+	// under is whether a node of one reading under this one is so: `ok f(1)` as `f->ok(1)` in `ok f(1) == 3`.
+	under bool
+	// unlessPackage is whether the word is a call, but where something unread brings a package of its name.
+	unlessPackage bool
 	// either is whether the word this turns on is not known even as if no unread import brings it, so that no reading is
 	// settled on.
 	either bool
@@ -121,6 +125,11 @@ func (w *nodeWalk[N]) readings(n N, k int) types.Type {
 	}
 	// Of readings that agree, the one that needs nothing from an unread import, or else the first.
 	pick := max(0, slices.IndexFunc(kept, func(r int) bool { return !frames[r].unread }))
+	if needNone := slices.DeleteFunc(slices.Clone(kept), func(r int) bool { return frames[r].unread || frames[r].under }); len(needNone) == 1 &&
+		frames[needNone[0]].unlessPackage && len(agreed.differ) > 0 {
+		// Settled though they differ: only a package nothing read shows would make it another.
+		agreed.full, pick = true, slices.Index(kept, needNone[0])
+	}
 	var kts []types.Type
 	var keptFacts []nodeFacts
 	var states []walkState
@@ -172,6 +181,9 @@ func (w *nodeWalk[N]) readings(n N, k int) types.Type {
 		w.settled[id] = kept[pick]
 	case len(agreed.differ) > 0:
 		w.ambiguous(n, "this has "+strconv.Itoa(len(kept))+" readings left, and they differ in "+strings.Join(agreed.differ, " and in "))
+	}
+	if agreed.full && slices.Contains(agreed.differ, "type") {
+		return types.Unknown // settled as if nothing brings the package, but no error rests on that
 	}
 	return types.JoinAll(kts...)
 }
@@ -723,13 +735,18 @@ func (w *nodeWalk[N]) checkSlot(n N, r int) {
 		}
 		switch reads := w.slotReads(op, word, next, false); {
 		case reads == slotUnknown:
-			if n.Readings() > 1 {
-				f := w.weighing[len(w.weighing)-1]
-				f.undecided = true
-				alone := w.slotReads(op, word, next, true)
-				f.either = alone == slotUnknown
-				f.unread = alone != slotUnknown && (alone == slotHandle) != handle
+			if len(w.weighing) == 0 {
+				return
 			}
+			f, alone := w.weighing[len(w.weighing)-1], w.slotReads(op, word, next, true)
+			unread := alone != slotUnknown && (alone == slotHandle) != handle
+			if n.Readings() == 1 {
+				f.under = f.under || unread
+				return
+			}
+			f.undecided, f.unread, f.either = true, unread, alone == slotUnknown
+			_, isSub := w.declaredSub(w.text(op), word.Span().Start)
+			f.unlessPackage = isSub && alone == slotCall && strings.HasPrefix(op.Symbol(), "METHCALL")
 		case (reads == slotHandle) != handle:
 			w.contradict()
 		}

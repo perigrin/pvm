@@ -112,7 +112,9 @@ func (idx *NodeProjectIndex) AnalyzeSource(path string, src []byte) (*NodeFileAn
 	if s == nil {
 		refused := &NodeRefusal{Path: path, Byte: ref.Byte, Reason: ref.Reason, Loaded: loaded}
 		for _, w := range ref.Wants {
-			refused.Undeclared = append(refused.Undeclared, w.Name)
+			if w.Byte >= ref.Byte { // one before it is not what stops the parse
+				refused.Undeclared = append(refused.Undeclared, w.Name)
+			}
 		}
 		return nil, refused
 	}

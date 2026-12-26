@@ -15,7 +15,7 @@ import (
 	"tamarou.com/pvm/internal/types"
 )
 
-// CodeAmbiguous is the warning at a node whose readings left disagree, or that lies past maxCombinations: G8.
+// CodeAmbiguous is the note at a node whose readings left disagree, or that lies past maxCombinations: G8.
 const CodeAmbiguous = "ambiguous"
 
 // maxCombinations is how many combinations of readings a node is walked in at most, over the nodes of several readings
@@ -407,7 +407,7 @@ func (w *nodeWalk[N]) declareUnder(n N) {
 func (w *nodeWalk[N]) ambiguous(n N, msg string) {
 	sp := n.Span()
 	w.report(Diagnostic{
-		StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Warning, Code: CodeAmbiguous,
+		StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Info, Code: CodeAmbiguous,
 		Message: msg, Suggestion: w.deciding(n),
 	})
 }

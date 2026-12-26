@@ -515,6 +515,9 @@ func (s *session) module(name string) *entry {
 // notFound is the reason a module none of the directories holds is not read.
 const notFound = "not found"
 
+// NotFound is whether u is unread because no directory holds its module, or the source its .tpm leaves something to.
+func (u Unread) NotFound() bool { return strings.HasSuffix(u.Reason, notFound) }
+
 // find is name's source as parse.DirLoader finds it, each @INC entry in order (a relative one against the
 // invocation's working directory): a module `My::Mod` as `My/Mod.pm` and
 // then `My-Mod/Mod.pm` (`My::Mod.xs` as `.xs`), a required `.pl` file joined as written and never outside the
