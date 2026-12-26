@@ -449,7 +449,7 @@ func (w *nodeWalk[N]) markedPossibleUndef(n N) bool {
 	}
 	if sigil, v, ok := w.variable(w.assignedVar(n)); ok && sigil == "$" {
 		if sym, ok := w.st.Lookup("$" + v); ok {
-			return sym.PossibleUndef || w.maySkip(sym)
+			return w.onlyPossible(sym)
 		}
 	}
 	if _, value, ok := w.assignment(n); ok { // to an element, or to a variable of no symbol, as `$_` mostly is
@@ -467,6 +467,12 @@ func (w *nodeWalk[N]) markedPossibleUndef(n N) bool {
 		return any && marked
 	}
 	return false
+}
+
+// onlyPossible is whether the undef the variable sym holds is only possible. One that is all it holds, as in `if (!defined
+// $x) { ... }`, is certain, but for what a turn before may have replaced.
+func (w *nodeWalk[N]) onlyPossible(sym Symbol) bool {
+	return sym.PossibleUndef && sym.Type != types.Undef || w.maySkip(sym)
 }
 
 // undefFrom is undefSource of n, whose type is actual, where only one path of several gives the undef: 0 where n is

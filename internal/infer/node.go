@@ -5,7 +5,6 @@ package infer
 
 import (
 	"bytes"
-	"cmp"
 	"fmt"
 	"maps"
 	"math"
@@ -362,8 +361,7 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 			sym.Type = types.Join(sym.Type, s.Type)
 			sym.ElemType = types.Join(sym.ElemType, s.ElemType)
 			sym.KeyTypes = joinKeys(sym.KeyTypes, s.KeyTypes)
-			sym.PossibleUndef = sym.PossibleUndef || s.PossibleUndef
-			sym.undefAt = cmp.Or(sym.undefAt, s.undefAt)
+			sym.joinUndef(s)
 			sym.earlierTurn = max(sym.earlierTurn, s.earlierTurn)
 			if s.ClassType != sym.ClassType {
 				sym.ClassType = ""

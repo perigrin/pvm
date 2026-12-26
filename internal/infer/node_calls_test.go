@@ -865,6 +865,7 @@ func TestNodeInferEmptyListReturn(t *testing.T) {
 // value" of each of the others.
 func TestPossibleUndefInPrintList(t *testing.T) {
 	const one = `sub one ($) { return $_[0] } `
+	const b = `use Scalar::Util qw(blessed); my $r = bless {}, "F"; `
 	possible := []string{
 		one + `print prototype(\&one), "\n";`,
 		one + `print "a" . prototype(\&one);`,
@@ -876,11 +877,24 @@ func TestPossibleUndefInPrintList(t *testing.T) {
 		`sub w { return "a" . wantarray } my $v = w();`,
 		one + `print uc($_ = prototype(\&one));`,
 		one + `my @a; print uc($a[0] = prototype(\&one));`,
+		b + `my $x = blessed($r); print lc($x);`,
+		b + `my $x = 1; if (!@ARGV) { $x = blessed($r) } print lc($x);`,
+		one + `my $p = prototype(\&one); if (!defined $p) { print "none" } print lc($p);`,
+		`my $x = undef; for (1, 2) { print $x + 1 if $_ == 2; $x = 5 }`,
+		b + `my $x = undef; for (1) { $x = blessed($r) } print lc($x);`, // what a loop leaves
+		`use feature "try"; ` + b + `my $x = blessed($r); try { 1 } catch ($e) { $x = undef } print lc($x);`,
 	}
 	certain := []string{
 		`print undef, "\n";`,
 		`sub e { return undef } print e(), "\n";`,
 		`print "a" . scalar(undef);`,
+		one + `my $p = prototype("CORE::print"); if (!defined $p) { print $p . "a" }`,
+		one + `my $p = prototype("CORE::print"); unless (defined $p) { print lc $p }`,
+		`my $n = fileno(STDIN); close STDIN; $n = fileno(STDIN); if (!defined $n) { print $n + 1 }`,
+		`my $w = wantarray; if (!defined $w) { print $w + 1 }`,
+		one + `my $p = prototype(\&one); if (defined $p) { $p = undef } print $p . "a";`,
+		`my $n = fileno(STDIN); if (defined $n) { $n = undef } print $n + 1;`,
+		`for (1, 2) { my $p = prototype("CORE::print"); if (!defined $p) { print $p . "a" } }`,
 	}
 	for _, warn := range []bool{false, true} {
 		for i, src := range append(slices.Clone(possible), certain...) {
@@ -904,10 +918,12 @@ func TestPossibleUndefInPrintList(t *testing.T) {
 // TestUndefOnOnePathIsANote: an undef that one path of several gives, by a return of a sub of the file, an arm of a
 // ternary or a branch, is a note that says which line gives it (perigrin, 2026-12-26: "Give a note"), and one that every
 // path gives is an error. WarnPossibleUndef changes neither. perl 5.42.0 -w is silent on each of the first, run with no
-// argument, and says "Use of uninitialized value" of each of the others.
+// argument or with one, and says "Use of uninitialized value" of each of the others in both runs.
 func TestUndefOnOnePathIsANote(t *testing.T) {
 	const m2 = "sub m2 {\n return undef unless $_[0]; return 'x' }\n"
 	const line2 = "; line 2 gives the undef, on one path of several"
+	const b = "use Scalar::Util qw(blessed); my $r = bless {}, 'F'; "
+	const lc = "type-mismatch call to lc: argument 1 expects Str, got Undef|Str"
 	for _, warn := range []bool{false, true} {
 		for _, tc := range []struct {
 			src  string
@@ -923,6 +939,15 @@ func TestUndefOnOnePathIsANote(t *testing.T) {
 			{"print !@ARGV ? 'x' :\n undef;", "type-mismatch call to print: argument 1 expects Str, got Undef|Str" + line2},
 			{"my $x = 'a'; if (@ARGV) {\n $x = undef } print uc($x);", "type-mismatch call to uc: argument 1 expects Str, got Undef|Str" + line2},
 			{"my $x =\n undef; $x = 'a' if !@ARGV; print uc($x);", "type-mismatch call to uc: argument 1 expects Str, got Undef|Str" + line2},
+			// The other path gives a possible one, or none.
+			{b + "my $x =\n undef; if (@ARGV) { $x = blessed($r) } print lc($x);", lc + line2},
+			{b + "my $x = blessed($r); if (!@ARGV) {\n $x = undef } print lc($x);", lc + line2},
+			{b + "my $x; if (@ARGV) { $x = blessed($r) } else {\n $x = undef } my $y = $x; print lc($y);", lc + line2},
+			{b + "my $x; if (!@ARGV) {\n $x = undef } else { $x = blessed($r) } print lc($x);", lc + line2},
+			{b + "my $x = @ARGV ? 'a' :\n undef; eval { defined $x or die; $x = blessed($r) }; print lc($x);", lc + line2},
+			{"my $p = prototype('CORE::print'); if (!@ARGV) {\n $p = undef } print lc($p);", lc + line2},
+			{"my $p =\n undef; $p = prototype('CORE::lc') if @ARGV; print lc($p);", lc + line2},
+			{"my $x = @ARGV ? 'a' :\n undef; eval { defined $x or die; $x = 'b' }; print lc($x);", lc + line2},
 			{"sub e { return undef } print e();", ""},
 			{"sub e { return undef if $_[0]; return } print 'a' . e();", ""},
 			{"print @ARGV ? undef : undef;", ""},

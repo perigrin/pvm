@@ -101,7 +101,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		}
 		if sym, ok := w.st.Lookup(sigil + name); ok && sigil == "$" { // for a sub's return, read once its scope is closed
 			w.undefAt[n.ID()] = sym.undefAt
-			if sym.PossibleUndef || w.maySkip(sym) {
+			if w.onlyPossible(sym) {
 				w.possibleUndef[n.ID()] = true
 			}
 		}

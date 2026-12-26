@@ -165,7 +165,11 @@ func (w *nodeWalk[N]) rejoin(d departures) {
 	for v, was := range d.held {
 		if sym, held := v.scope.symbols[v.name]; held && v.scope.open {
 			sym.Type = types.Join(sym.Type, was.Type)
-			sym.PossibleUndef = sym.PossibleUndef || was.PossibleUndef
+			possible := sym.PossibleUndef || was.PossibleUndef
+			sym.joinUndef(was)
+			if possible && !d.eval { // as repeated says of what a loop leaves
+				sym.PossibleUndef, sym.undefAt = true, 0
+			}
 			sym.earlierTurn = max(sym.earlierTurn, was.earlierTurn)
 			if sym.ClassType != was.ClassType {
 				sym.ClassType = ""
@@ -288,8 +292,11 @@ func (w *nodeWalk[N]) tryCatch(n N, r int) {
 			if sym, ok := caught[v]; ok {
 				before = sym
 			}
-			if v.scope.open && before.Type&types.Undef == 0 && v.scope.symbols[v.name].Type&types.Undef != 0 {
+			if v.scope.open && (before.Type&types.Undef == 0 || before.PossibleUndef) && v.scope.symbols[v.name].Type&types.Undef != 0 {
 				undone = append(undone, v)
+				sym := v.scope.symbols[v.name] // a try that leaves the code around it takes its own value there
+				sym.Type = types.Join(sym.Type, before.Type)
+				w.st.set(v, sym)
 			}
 		}
 		return w.exits(n.Child(r, 5))
@@ -378,12 +385,13 @@ func (w *nodeWalk[N]) repeated(narrow func() []string, walk func()) {
 				if !v.scope.open || before.Type&types.Undef == 0 || types.IsSubtype(types.Scalar, before.Type) {
 					continue
 				}
-				now := v.scope.symbols[v.name].Type
+				sym := v.scope.symbols[v.name]
+				now := sym.Type
 				if now == types.None && len(w.left) > 0 {
 					// No value reaches the body's end: `$x = 5; last if defined $x`. What it held where it left counts.
 					now = cmp.Or(w.left[len(w.left)-1].held[v].Type, types.None)
 				}
-				if t, narrowed := was[v]; now&types.Undef == 0 && now != types.None && !(narrowed && now == t) {
+				if t, narrowed := was[v]; (now&types.Undef == 0 || sym.PossibleUndef) && now != types.None && !(narrowed && now == t) {
 					replaced = append(replaced, v)
 				}
 			}
@@ -399,7 +407,7 @@ func (w *nodeWalk[N]) repeated(narrow func() []string, walk func()) {
 func (w *nodeWalk[N]) markPossible(vars []scopedName) {
 	for _, v := range vars {
 		sym := v.scope.symbols[v.name]
-		sym.PossibleUndef = true
+		sym.PossibleUndef, sym.undefAt = true, 0
 		w.st.set(v, sym)
 	}
 }

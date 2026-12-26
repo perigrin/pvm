@@ -4,6 +4,7 @@
 package infer
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"strings"
@@ -693,6 +694,13 @@ func (st *SymbolTable) UpdateParamTypes(name string, paramNames []string, paramT
 // name inferred from constructor calls like Foo->new().
 func (st *SymbolTable) UpdateClassType(name string, className string) bool {
 	return st.update(name, func(sym *Symbol) { sym.ClassType = className })
+}
+
+// joinUndef joins what s says of its undef into what sym says: one that a path certainly gives is no less so where another
+// path gives a possible one.
+func (sym *Symbol) joinUndef(s Symbol) {
+	sym.undefAt = cmp.Or(sym.undefAt, s.undefAt)
+	sym.PossibleUndef = (sym.PossibleUndef || s.PossibleUndef) && sym.undefAt == 0
 }
 
 // UpdatePossibleUndef walks the scope chain from the current scope to root,
