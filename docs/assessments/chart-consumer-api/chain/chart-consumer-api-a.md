@@ -2644,7 +2644,7 @@ The copy of this issue was lost with a machine on 2026-12-25. This is the text o
 
 ```yaml
 title: Grade infer's picks at multi-reading oracle sites as the G1a figure in the ratchet
-state: pending
+state: in-progress
 urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
@@ -2654,7 +2654,19 @@ blocks:
 - 01a27252-eca6-7cdb-8c8c-015a74d7a787
 - 01a27252-ecca-7546-8a8c-568765606918
 created: 2026-12-14T02:12:46.753210004Z
-updated: 2026-12-25T01:23:01.360259789Z
+updated: 2026-12-26T13:23:37.372475279Z
+sessions:
+- start_sha: b77367a56638ce4035e91cb9ffb29b99ff06fdc8
+  end_sha: ""
+  commits: 0
+  started_at: 2026-12-26T13:23:37.372475279Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-205
+  timestamp: 2026-12-26T13:23:37.372475279Z
+labels:
+- model:opus
+assigned: agent:83bb085ccd05-205
 ```
 
 ## Prerequisites
