@@ -258,7 +258,7 @@ func TestCoreNoPrototypeBuiltinsMatchMeasuredSignatures(t *testing.T) {
 		// signatures.go's row, List, was split's list-context return; in
 		// scalar context it is the count, `my $n = split /,/, "a,b,c"`
 		// being 3.
-		"split": {0, []types.Type{types.Regex | types.Str, types.Str, types.Int}, types.Int | types.List},
+		"split": {0, []types.Type{types.Regex, types.Str, types.Int}, types.Int | types.List},
 	}
 	core := parse.CoreSignatures()
 	for _, name := range slices.Sorted(maps.Keys(golden)) {
@@ -288,15 +288,15 @@ func TestCoreNoPrototypeBuiltinsMatchMeasuredSignatures(t *testing.T) {
 // `split $a, $b` being `split(/$a/, $b, 0)` (B::Deparse -p), yet its
 // parameters are typed and positional, so CORE.tpm declares it `:listop`
 // (RFC 0001, "Builtins with no prototype") and its types derive no
-// prototype. Measured on 5.42: the pattern is a compiled Regex or a Str
-// perl compiles, and with none it is ' ', splitting `$_` on whitespace
+// prototype. Measured on 5.42: the pattern is a Regex, which perl
+// compiles a string into, and with none it is ' ', splitting `$_` on whitespace
 // (`split;` deparses as `split(' ', $_, 0)`); the string is taken in
 // scalar context (`split /,/, @a` over two elements splits "2"); a fourth
 // argument is "Too many arguments for split". It forks on context: the
 // fields in list context, their count in scalar context (`my $n = split
 // /,/, "a,b,c"` is 3).
 func TestCoreSplitDeclared(t *testing.T) {
-	params := []types.Type{types.Regex | types.Str, types.Str, types.Int}
+	params := []types.Type{types.Regex, types.Str, types.Int}
 	want := []measuredRow{{0, params, types.Int}, {0, params, types.List}}
 	sigs := parse.CoreSignatures()["split"]
 	if got := rowsOf(sigs); fmt.Sprint(got) != fmt.Sprint(want) {

@@ -320,7 +320,7 @@ func (w *nodeWalk[N]) opensIn(body []N) []scopedName {
 	t, around := &turn{end: body[len(body)-1].Span().End}, w.turn
 	w.turn = t
 	for _, b := range body {
-		w.openNames(w.writtenIn(b))
+		w.writes(b, func(t N) { w.openVars(t) })
 		w.each(b, func(c N) {
 			for r := range c.Readings() {
 				w.opens(c, r)
@@ -364,11 +364,6 @@ func (w *nodeWalk[N]) openVars(ns ...N) {
 			names[h] = true
 		}
 	}
-	w.openNames(names)
-}
-
-// openNames opens each scalar of names, which have their sigils.
-func (w *nodeWalk[N]) openNames(names map[string]bool) {
 	if len(names) > 0 {
 		w.open(func(name string, _ Symbol) bool { return names["$"+name] })
 	}
