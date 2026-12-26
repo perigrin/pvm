@@ -1,5 +1,5 @@
-sym $a Scalar
-sym $b Scalar
+sym $a Int
+sym $b Int
 sym $first Int
 sym $p Scalar
 sym @rest Array
