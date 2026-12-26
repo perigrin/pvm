@@ -464,6 +464,9 @@ func (w *nodeWalk[N]) changed(target N, text bool) {
 	w.dropFacts(target)
 	sigil, name, scalar := w.variable(target)
 	was := w.typeOf(target)
+	if scalar && text {
+		w.st.updateNumber(sigil+name, false)
+	}
 	if scalar {
 		was = w.lookupVar(sigil, name) // the walk typed the $y of `(my $y = $x) =~ s/a//` before the assignment
 	}

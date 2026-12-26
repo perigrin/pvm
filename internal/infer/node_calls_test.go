@@ -176,7 +176,7 @@ func TestNodeProjectIndexFollowSourceOffLeavesReadings(t *testing.T) {
 
 // TestNodeInferUnknownOperand: `?:`, `||` and `//` have no type where one of the operands they may give has none, so
 // nothing is said of the other's. perl 5.42.0 -w is silent on those that want 0 and says "Use of uninitialized value"
-// of the rest.
+// of the rest, or "tell() on unopened filehandle".
 func TestNodeInferUnknownOperand(t *testing.T) {
 	lib := load.INC{Include: []string{writeFiles(t, t.TempDir(), map[string]string{
 		"Foo.pm": "package Foo;\nsub five { return 5 }\nsub fh { return \\*STDOUT }\nsub none { return }\n1;\n",
@@ -186,14 +186,14 @@ func TestNodeInferUnknownOperand(t *testing.T) {
 		"my $x = @ARGV ? undef : Foo::five(); print $x + 1;":              0,
 		"my $x = Foo::five() // undef; print $x + 1;":                     0,
 		"my $x = Foo::five() || undef; print $x + 1;":                     0,
-		"my $x = !@ARGV ? Foo::fh() : 5; print fileno($x);":               0,
+		"my $x = !@ARGV ? Foo::fh() : 5; print tell($x);":                 0,
 		"my $x = eval { Foo::five() } // undef; print $x + 1;":            0,
 		"my $x = !@ARGV ? undef : 5; print $x + 1;":                       1,
 		"my $x = undef // undef; print $x + 1;":                           1,
 		"my $x = 0 || undef; print $x + 1;":                               1,
 		"my $x = !@ARGV ? Foo::five() : undef; $x = undef; print $x + 1;": 1,
 		"my $x = eval { 0 } || undef; print $x + 1;":                      1,
-		"my $x = !@ARGV ? 5 : 6; print fileno($x);":                       1,
+		"my $x = !@ARGV ? 5 : 6; print tell($x);":                         1,
 	} {
 		src := "use Foo;\n" + body + "\n"
 		res, err := infer.NewNodeProjectIndex(lib).AnalyzeSource("main.pl", []byte(src))

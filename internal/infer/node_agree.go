@@ -35,6 +35,8 @@ type walkState struct {
 	strict strictness
 	// warningsOff is the warning categories a `no warnings` has turned off where the walk is.
 	warningsOff warningsOff
+	// bitwise is whether the bitwise feature is on where the walk is.
+	bitwise featureState
 	// elems is what a condition proves here of an element of a named array read by a literal index, `$a[0]`, by that name
 	// in the scope that holds the array. It is replaced, never written in.
 	elems map[scopedName]types.Type
@@ -194,7 +196,7 @@ func (c *comparison) symbols(v scopedName, a, b entry) {
 	b.Type, b.ElemType, b.ReturnType, b.list, b.ClassType, b.KeyTypes = a.Type, a.ElemType, a.ReturnType, a.list, a.ClassType, a.KeyTypes
 	// Where it is declared and as what, what a `my sub` of its name was before, and the marks that only a warning reads.
 	b.StartByte, b.EndByte, b.decl, b.written, b.was = a.StartByte, a.EndByte, a.decl, a.written, a.was
-	b.PossibleUndef, b.earlierTurn = a.PossibleUndef, a.earlierTurn
+	b.PossibleUndef, b.earlierTurn, b.number = a.PossibleUndef, a.earlierTurn, a.number
 	if !reflect.DeepEqual(a.Symbol, b.Symbol) {
 		c.full, c.declare = false, true
 	}

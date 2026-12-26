@@ -59,6 +59,8 @@ func TestTPMRecognisesShippedFiles(t *testing.T) {
 // Moose/Role.tpm's `sub import;` (Moose::Exporter's import, a hint gap until RD retires) to 2,949. The six-argument
 // sockaddr_in of Socket.tpm and IO/Socket.tpm takes multi sub to 383. builtin.tpm, with
 // blessed, reftype of two forms and is_bool, takes sub to 2951, multi sub to 385 and package to 56.
+// The seven bit operators, `&`, `|`, `^`, `~` and three assignments, are two multi subs each, of numbers and of strings,
+// which takes sub to 2944 and multi sub to 399.
 func TestTPMStatementCounts(t *testing.T) {
 	got := map[string]int{}
 	for name, src := range shipped(t) {
@@ -70,7 +72,7 @@ func TestTPMStatementCounts(t *testing.T) {
 			got[s.Form]++
 		}
 	}
-	want := map[string]int{"sub": 2951, "multi sub": 385, "package": 56, "our": 27}
+	want := map[string]int{"sub": 2944, "multi sub": 399, "package": 56, "our": 27}
 	if !maps.Equal(got, want) {
 		t.Errorf("statement counts %v, want %v", got, want)
 	}

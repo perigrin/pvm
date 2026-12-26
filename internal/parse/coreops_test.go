@@ -176,11 +176,12 @@ func coreOperators(t *testing.T) []operatorDecl {
 // or 1, and so does `<=>`, or undef when an operand is NaN; the predicates
 // give perl's booleans; `&&`, `||`, `//`, `and`, `or` and `=` give an
 // operand, and `^^`, `~~` and `^^=` perl's boolean; the string bitwise
-// operators give a string; a compound assignment gives its left operand,
+// operators give a string, as the plain ones do of two strings; a compound assignment gives its left operand,
 // holding what its operator gives; `,` and `=>` append in list context and
 // give their right operand in scalar context. An operator that forks has a row for each candidate, its list
 // candidate's keyed "(list)": the one whose return type answers list
-// context (RFC 0001, "Context selects by return type").
+// context (RFC 0001, "Context selects by return type"). A bit operator's candidate for two strings is keyed "(strings)":
+// `"12" | "3"` is "32", where `12 | "3"` is 15.
 //
 // Arithmetic on Nums can leave Num, which excludes Inf and NaN, and its
 // result says so: measured, `1e308*10` is Inf and `(-1)**0.5` is NaN
@@ -216,6 +217,7 @@ func TestCoreOperatorTypesMatchMeasured(t *testing.T) {
 		"infix and": bin(A, A, A), "infix or": bin(A, A, A), "infix xor": bin(A, A, B),
 
 		"infix &": bin(I, I, I), "infix |": bin(I, I, I), "infix ^": bin(I, I, I),
+		"infix & (strings)": bin(S, S, S), "infix | (strings)": bin(S, S, S), "infix ^ (strings)": bin(S, S, S),
 		"infix <<": bin(I, I, I), "infix >>": bin(I, I, I),
 
 		"infix isa": bin(types.Scalar, S, B),
@@ -229,7 +231,7 @@ func TestCoreOperatorTypesMatchMeasured(t *testing.T) {
 		"infix ... (list)": bin(S, S, types.List), "infix ...": bin(A, A, S),
 
 		"prefix -": un(N, N), "prefix +": un(N, N), "prefix !": un(A, B),
-		"prefix not": un(A, B), "prefix ~": un(I, I), `prefix \`: un(A, types.Ref),
+		"prefix not": un(A, B), "prefix ~": un(I, I), "prefix ~ (strings)": un(S, S), `prefix \`: un(A, types.Ref),
 		`prefix \ (list)`: un(types.List, types.List),
 
 		// The file tests, measured on 5.42.0 over /etc/passwd, /etc, an empty file and a missing one: undef for a
@@ -254,6 +256,7 @@ func TestCoreOperatorTypesMatchMeasured(t *testing.T) {
 		"infix **=": bin(types.Scalar, N, N|types.NaN|types.Inf), "infix %=": bin(types.Scalar, N, N),
 		"infix .=": bin(types.Scalar, S, S), "infix x=": bin(types.Scalar, I, S),
 		"infix &=": bin(types.Scalar, I, I), "infix |=": bin(types.Scalar, I, I), "infix ^=": bin(types.Scalar, I, I),
+		"infix &= (strings)": bin(types.Scalar, S, S), "infix |= (strings)": bin(types.Scalar, S, S), "infix ^= (strings)": bin(types.Scalar, S, S),
 		"infix <<=": bin(types.Scalar, I, I), "infix >>=": bin(types.Scalar, I, I),
 		"infix &.=": bin(types.Scalar, S, S), "infix |.=": bin(types.Scalar, S, S), "infix ^.=": bin(types.Scalar, S, S),
 		"infix &&=": bin(types.Scalar, types.Scalar, types.Scalar), "infix ||=": bin(types.Scalar, types.Scalar, types.Scalar),
@@ -276,6 +279,9 @@ func TestCoreOperatorTypesMatchMeasured(t *testing.T) {
 		key := op.fixity + " " + op.name
 		if op.multi && op.sig.Returns&(types.Array|types.Hash) != 0 {
 			key += " (list)"
+		}
+		if op.multi && op.sig.Returns == S && op.sig.Params[len(op.sig.Params)-1].Type == S {
+			key += " (strings)"
 		}
 		if _, dup := got[key]; dup {
 			t.Errorf("%s: declared twice", key)
@@ -614,6 +620,13 @@ func TestCoreDeclaresRemainingInfix(t *testing.T) {
 			want[[2]string{"infix", op}] = []operatorDecl{{name: op, fixity: "infix", class: "ASSIGN",
 				sig: types.Signature{Params: []types.Param{aliased, param("y", c.right)}, Returns: c.result}}}
 		}
+	}
+	for _, op := range []string{"&=", "|=", "^="} { // of two strings, the string: `$x = "12"; $x |= "3"` is "32"
+		num := want[[2]string{"infix", op}][0]
+		num.multi = true
+		str := num
+		str.sig = types.Signature{Params: []types.Param{aliased, param("y", types.Str)}, Returns: types.Str}
+		want[[2]string{"infix", op}] = []operatorDecl{num, str}
 	}
 	for key, w := range want {
 		if got := coreCandidates(t, key[0], key[1]); !reflect.DeepEqual(got, w) {

@@ -23,14 +23,14 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		w.children(n, r)
 		return types.Unknown
 	case rBlock:
-		// A package statement in the block, the strict pragma and the warnings a use in it sets, and the groups a match
-		// in it sets, are in force to its end.
-		pkg, strict, match, off := w.pkg, w.strict, w.match, w.warningsOff
+		// A package statement in the block, the strict pragma, the warnings and the feature a use in it sets, and the
+		// groups a match in it sets, are in force to its end.
+		pkg, strict, match, off, bitwise := w.pkg, w.strict, w.match, w.warningsOff, w.bitwise
 		w.st.EnterScope("block")
 		w.children(n, r)
 		w.st.ExitScope()
 		w.blocks[n.Span().Start] = n.Span().End
-		w.pkg, w.strict, w.match, w.warningsOff = pkg, strict, match, off
+		w.pkg, w.strict, w.match, w.warningsOff, w.bitwise = pkg, strict, match, off, bitwise
 	case rIf:
 		w.st.EnterScope("if")
 		cond, then, els := n.Child(r, 3), n.Child(r, 5), n.Child(r, 6)

@@ -291,8 +291,16 @@ func (w *nodeWalk[N]) infix(n N, op, shapes string, l, r N) types.Type {
 	if len(sigs) == 0 {
 		return types.Unknown
 	}
+	form, known := w.bitForm(sigs, l, r)
+	if known && len(form) < len(sigs) {
+		w.numbers[n.ID()] = form[0].Returns == types.Int
+	}
+	sigs = form
 	w.checkOperand(l, builtinArgType(sigs, 0), op, "left")
 	w.checkOperand(r, builtinArgType(sigs, 1), op, "right")
+	if !known {
+		return types.Unknown
+	}
 	result := builtinReturns(sigs, types.UnknownCtx)
 	if op == "<=>" {
 		return spaceshipResult(w.typeOf(l), w.typeOf(r), result)
@@ -326,6 +334,10 @@ func (w *nodeWalk[N]) prefix(n N, r int) types.Type {
 	}
 	if op == "-" && types.IsSubtype(t, types.Num) {
 		return t
+	}
+	sigs, known := w.bitForm(sigs, operand)
+	if !known {
+		return types.Unknown
 	}
 	return builtinReturns(sigs, types.UnknownCtx)
 }
@@ -570,7 +582,7 @@ func (w *nodeWalk[N]) assign(n N, r int) types.Type {
 	}
 	if !single {
 		if op != "=" {
-			t = compoundOf(op, w.typeOf(l), t, w.core.operator(op, "infix"))
+			t = w.compound(op, l, rt, w.typeOf(l), t)
 		}
 		value := t
 		if op == "=" {
@@ -586,10 +598,29 @@ func (w *nodeWalk[N]) assign(n N, r int) types.Type {
 			w.st.UpdateType(full, sigilTypes[sigil])
 		}
 	}
+	number := op == "=" && (w.madeNumber(rt) || w.isCountOf(rt))
 	if op != "=" {
-		t = compoundOf(op, w.lookupVar(sigil, name), t, w.core.operator(op, "infix"))
+		t = w.compound(op, l, rt, w.lookupVar(sigil, name), t)
+		// `||=`, which CORE.tpm says gives a Scalar, may leave what the variable held.
+		number = numberType(t) && builtinReturns(w.core.operator(op, "infix"), types.UnknownCtx) != types.Scalar
+		if t == types.Unknown {
+			w.st.UpdateType(full, sigilTypes[sigil])
+		}
 	}
-	return w.narrow(sigil, name, rt, t)
+	t = w.narrow(sigil, name, rt, t)
+	if sigil == "$" {
+		w.st.updateNumber(full, number)
+	}
+	return t
+}
+
+// compound is what the compound assignment op leaves in the target l, which held old, given rt of type t.
+func (w *nodeWalk[N]) compound(op string, l, rt N, old, t types.Type) types.Type {
+	sigs, known := w.bitForm(w.core.operator(op, "infix"), l, rt)
+	if !known {
+		return types.Unknown
+	}
+	return compoundOf(op, old, t, sigs)
 }
 
 // assignItems gives each variable of the list items the item of rt, typed t, at its place, and an array or a hash the

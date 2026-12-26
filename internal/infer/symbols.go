@@ -80,6 +80,9 @@ type Symbol struct {
 	// earlierTurn marks an undef from before the loop being walked, which a turn before may have replaced, as enterLoop
 	// says: it is one more than the place of the loop's body, as place says, 0 for no mark.
 	earlierTurn int
+	// number is whether the variable holds what perl made as a number, `5` and not "5": the bit operators read the two
+	// apart, and Type does not, since a guard gives a string of digits an Int. UpdateType clears it.
+	number bool
 
 	// list is what a sub AnalyzeNode read gives in list context, where ReturnType is what it gives in scalar context.
 	list listReturn
@@ -635,7 +638,7 @@ func (st *SymbolTable) remove(n scopedName) {
 // for the first scope that contains name.  If found, it updates the symbol's
 // Type to typ and returns true.  If no scope contains name, it returns false.
 func (st *SymbolTable) UpdateType(name string, typ types.Type) bool {
-	return st.update(name, func(sym *Symbol) { sym.Type = typ })
+	return st.update(name, func(sym *Symbol) { sym.Type, sym.number = typ, false })
 }
 
 // UpdateElemType records the element type of an aggregate, joining it with
@@ -690,6 +693,11 @@ func (st *SymbolTable) UpdateParamTypes(name string, paramNames []string, paramT
 // name inferred from constructor calls like Foo->new().
 func (st *SymbolTable) UpdateClassType(name string, className string) bool {
 	return st.update(name, func(sym *Symbol) { sym.ClassType = className })
+}
+
+// updateNumber sets the number mark of the symbol name.
+func (st *SymbolTable) updateNumber(name string, v bool) {
+	st.update(name, func(sym *Symbol) { sym.number = v })
 }
 
 // UpdatePossibleUndef walks the scope chain from the current scope to root,

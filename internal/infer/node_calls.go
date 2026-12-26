@@ -145,6 +145,9 @@ func (w *nodeWalk[N]) callRule(kind nodeRule, n N, r int) (types.Type, bool) {
 		return w.method(n, r), true
 	case rSub:
 		w.subDecl(n, r)
+		if w.text(n.Child(r, 0)) == "BEGIN" {
+			w.importBitwise(n.Span().End)
+		}
 		return types.Any, true
 	case rSigVar:
 		w.children(n, r)
@@ -183,7 +186,7 @@ func (w *nodeWalk[N]) callRule(kind nodeRule, n N, r int) (types.Type, bool) {
 // written. Its own variables keep the types it gives them. It reads a variable from around it as widenWritten says,
 // and what it does to one is not kept, except that one it writes is widened after it. It is what f's returns give.
 func (w *nodeWalk[N]) code(body N, f func()) subReturns {
-	saved, pkg, strict, match, off, elems, left := w.returns, w.pkg, w.strict, w.match, w.warningsOff, w.elems, w.left
+	saved, pkg, strict, match, off, bitwise, elems, left := w.returns, w.pkg, w.strict, w.match, w.warningsOff, w.bitwise, w.elems, w.left
 	defer func(was []string) { w.jumps = was }(w.jumps)
 	defer func(was []string) { w.defined = was }(w.defined)
 	w.elems, w.left, w.defined = nil, nil, nil // the elements may be written, and the loops and evals over, when it is called
@@ -197,7 +200,7 @@ func (w *nodeWalk[N]) code(body N, f func()) subReturns {
 	w.st.UndoFrameIn(scope)
 	w.blocks[body.Span().Start] = body.Span().End
 	rs := *w.returns
-	w.returns, w.pkg, w.strict, w.match, w.warningsOff, w.elems, w.left = saved, pkg, strict, match, off, elems, left
+	w.returns, w.pkg, w.strict, w.match, w.warningsOff, w.bitwise, w.elems, w.left = saved, pkg, strict, match, off, bitwise, elems, left
 	for name := range w.writtenIn(body) {
 		w.forgetElements(name)
 	}
@@ -665,13 +668,13 @@ func (w *nodeWalk[N]) packageStmt(n N, r int) {
 		w.pkg = name
 		return
 	}
-	saved, strict, off := w.pkg, w.strict, w.warningsOff
+	saved, strict, off, bitwise := w.pkg, w.strict, w.warningsOff, w.bitwise
 	w.pkg = name
 	w.st.EnterScope("block")
 	w.children(n, r)
 	w.st.ExitScope()
 	w.blocks[n.Span().Start] = n.Span().End
-	w.pkg, w.strict, w.warningsOff = saved, strict, off
+	w.pkg, w.strict, w.warningsOff, w.bitwise = saved, strict, off, bitwise
 }
 
 // callParts is the sub the call reading r of n names, "" for a call through a code reference, and its arguments.

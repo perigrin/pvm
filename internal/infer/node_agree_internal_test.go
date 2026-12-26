@@ -38,6 +38,7 @@ func TestReadingsComparedOnEveryField(t *testing.T) {
 		"written":       {func(s *Symbol) { s.written = "h" }, false},
 		"PossibleUndef": {func(s *Symbol) { s.PossibleUndef = true }, false},
 		"earlierTurn":   {func(s *Symbol) { s.earlierTurn = 1 }, false},
+		"number":        {func(s *Symbol) { s.number = true }, false},
 	}
 	typ := reflect.TypeFor[Symbol]()
 	for i := range typ.NumField() {
@@ -73,6 +74,7 @@ func TestReadingsComparedOnEveryField(t *testing.T) {
 		"useVars":     func(s *walkState) { s.useVars["$main::v"] = true },
 		"match":       func(s *walkState) { s.match = "/(a)/" },
 		"warningsOff": func(s *walkState) { s.warningsOff.numeric = true },
+		"bitwise":     func(s *walkState) { s.bitwise = featureOn },
 		"elems": func(s *walkState) {
 			s.elems = map[scopedName]types.Type{{nil, "$a[0]"}: types.Str}
 		},

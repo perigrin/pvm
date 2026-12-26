@@ -42,7 +42,9 @@ one of the two (`TestNodeInferCoversEveryGrammarRule`).
 - `node_elem.go`: elements, slices, what fills an aggregate, a map block, captures.
 - `node_expr.go`: literals, variables, operators, assignment,
   declarations, builtins, and what a condition proves.
-- `node_readings.go`: ruling readings out, and the strict pragma's errors.
+- `node_bits.go`: which form of `&`, `|`, `^` and `~` runs, on numbers or on strings.
+- `node_readings.go`: ruling readings out, the strict pragma's errors, and
+  whether the bitwise feature is on.
 - `node_agree.go`: whether the readings left agree, the note where they do
   not, the bound on nested readings, and the CST.
 - `node_flow.go`: blocks, `if` and `unless`, loops and statement modifiers.
@@ -380,6 +382,16 @@ compiles with extra arguments are those `CORE.tpm` marks `:extra_args`, and
 those whose prototype is one handle or one reference (`takesExtra`).
 An operand may be an empty list, so `not()`, whose `not` `CORE.tpm` also
 declares a prefix operator, and `do()` have one (`TestEmptyListIsAnOperand`).
+
+`&`, `|`, `^`, `~` and their assignments have two candidates, one on numbers
+and one on strings (`TestBitOperatorsOnStrings`). Perl runs the one on numbers
+where an operand is a number or the bitwise feature is on, and the one on
+strings where every operand is a string. The type does not say which an operand
+is, since a string of digits is typed `Int`, so the walk goes by how the value
+was made. A scalar that holds a string may have been used as a number, which
+makes it one. Where the walk cannot tell, or cannot tell whether the feature is
+on, it reports nothing of two strings and the result is open.
+
 An operator that gives one of two operands, `?:` included, has a type only
 where both have one, so an undef in one says nothing of a value that may be
 the other's (`TestNodeInferUnknownOperand`).

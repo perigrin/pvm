@@ -219,6 +219,8 @@ type nodeFacts struct {
 	lists map[cst.ID]listReturn
 	// names is what each node that names a variable or a sub names where the walk read it, for the lookups by position.
 	names map[cst.ID]nodeName
+	// numbers marks a bit operator that surely takes its operands as numbers, as bitForm says.
+	numbers map[cst.ID]bool
 }
 
 func newNodeFacts() nodeFacts {
@@ -227,6 +229,7 @@ func newNodeFacts() nodeFacts {
 		settled: map[cst.ID]int{},
 		parens:  map[cst.ID]bool{}, ctx: map[cst.ID]types.Context{}, class: map[cst.ID]string{},
 		possibleUndef: map[cst.ID]bool{}, lists: map[cst.ID]listReturn{}, names: map[cst.ID]nodeName{},
+		numbers: map[cst.ID]bool{},
 	}
 }
 
@@ -253,6 +256,7 @@ func (f *nodeFacts) take(from []nodeFacts) {
 	either := func(a, b bool) bool { return a || b }
 	takeMap(&f.parens, from, func(g nodeFacts) map[cst.ID]bool { return g.parens }, either)
 	takeMap(&f.possibleUndef, from, func(g nodeFacts) map[cst.ID]bool { return g.possibleUndef }, either)
+	takeMap(&f.numbers, from, func(g nodeFacts) map[cst.ID]bool { return g.numbers }, func(a, b bool) bool { return a && b })
 	takeMap(&f.lists, from, func(g nodeFacts) map[cst.ID]listReturn { return g.lists }, listReturn.join)
 	takeMap(&f.names, from, func(g nodeFacts) map[cst.ID]nodeName { return g.names }, func(a, _ nodeName) nodeName { return a })
 	takeMap(&f.ctx, from, func(g nodeFacts) map[cst.ID]types.Context { return g.ctx },
@@ -1192,8 +1196,14 @@ func (w *nodeWalk[N]) useStrict(n N, r int) {
 		hasList = false // `no warnings 1.0`: the version perl checks, which this reading has as a list
 	}
 	if hasList {
-		if words, read = w.words(list); read && len(words) == 0 && (module == "strict" || module == "warnings") {
+		if words, read = w.words(list); read && len(words) == 0 && (module == "strict" || module == "warnings" || module == "feature") {
 			return // `no warnings ()` calls no unimport
+		}
+	}
+	if use && perlVersionAtLeast(module, 0) {
+		w.bitwise = featureOff // a use VERSION replaces the features with its version's
+		if perlVersionAtLeast(module, bitwiseSince) {
+			w.bitwise = featureOn
 		}
 	}
 	switch {
@@ -1204,6 +1214,10 @@ func (w *nodeWalk[N]) useStrict(n N, r int) {
 	case module == "warnings":
 		if read || !use {
 			w.warningsOff.set(!use, words)
+		}
+	case module == "feature" || module == "experimental":
+		if read && (hasList || module == "feature") {
+			w.setBitwise(use, words)
 		}
 	case use && perlVersionAtLeast(module, 11):
 		for i := range w.strict.on {
@@ -1229,6 +1243,9 @@ func (w *nodeWalk[N]) useStrict(n N, r int) {
 		return
 	}
 	end := n.Span().End
+	if module != "experimental" || !read { // its import is feature's, which the loader does not follow
+		w.importBitwise(end)
+	}
 	for _, h := range w.opts.Loaded.Hints {
 		switch {
 		case h.Pos != end:
@@ -1237,6 +1254,52 @@ func (w *nodeWalk[N]) useStrict(n N, r int) {
 		case h.Pragma == "warnings":
 			w.warningsOff.set(!h.On, h.Args)
 		}
+	}
+}
+
+// featureState is what is known of a feature where the walk is.
+type featureState int
+
+const (
+	featureOff featureState = iota
+	featureOn
+	// featureUnknown: an import the loader could not read may have set it.
+	featureUnknown
+)
+
+// bitwiseSince is the minor version of the first bundle with the bitwise feature: feature.pm has one bundle for 5.27 and
+// 5.28, and on perl 5.42.0 `"12" | "3"` is 15 after `use v5.27` and 32 after `use v5.26`.
+const bitwiseSince = 27
+
+// setBitwise applies feature->import(names) (on) or feature->unimport(names) to the bitwise feature: a name turns it on
+// or off where it is `bitwise` or a bundle that has it, `:5.28` or `:all`. An unimport of no name turns it off, as the
+// default bundle does not have it.
+func (w *nodeWalk[N]) setBitwise(on bool, names []string) {
+	named := slices.ContainsFunc(names, func(n string) bool {
+		bundle, ok := strings.CutPrefix(n, ":")
+		return n == "bitwise" || n == ":all" || ok && perlVersionAtLeast("v"+bundle, bitwiseSince)
+	})
+	switch {
+	case on && named:
+		w.bitwise = featureOn
+	case !on && (named || len(names) == 0):
+		w.bitwise = featureOff
+	}
+}
+
+// importBitwise applies to the bitwise feature what the loader read of the imports ending at byte end, a use's or a BEGIN
+// block's. After one it could not read in full the feature is not known.
+func (w *nodeWalk[N]) importBitwise(end int) {
+	if w.opts.Loaded == nil {
+		return
+	}
+	for _, h := range w.opts.Loaded.Hints {
+		if h.Pos == end && h.Pragma == "feature" {
+			w.setBitwise(h.On, h.Args)
+		}
+	}
+	if slices.ContainsFunc(w.opts.Loaded.Unread, func(u load.Unread) bool { return u.Pos == end && u.Name == "" && !u.Packages }) {
+		w.bitwise = featureUnknown
 	}
 }
 

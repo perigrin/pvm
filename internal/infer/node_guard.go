@@ -151,7 +151,7 @@ func (w *nodeWalk[N]) note(d departures, name string) {
 	}
 	v, now := scopedName{s, name}, s.symbols[name]
 	if was, ok := d.held[v]; ok {
-		now.Type = types.Join(was.Type, now.Type)
+		now.Type, now.number = types.Join(was.Type, now.Type), was.number && now.number
 		if was.ClassType != now.ClassType {
 			now.ClassType = ""
 		}
@@ -167,6 +167,7 @@ func (w *nodeWalk[N]) rejoin(d departures) {
 			sym.Type = types.Join(sym.Type, was.Type)
 			sym.PossibleUndef = sym.PossibleUndef || was.PossibleUndef
 			sym.earlierTurn = max(sym.earlierTurn, was.earlierTurn)
+			sym.number = sym.number && was.number
 			if sym.ClassType != was.ClassType {
 				sym.ClassType = ""
 			}

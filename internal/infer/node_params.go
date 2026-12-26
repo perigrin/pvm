@@ -159,6 +159,9 @@ func (w *nodeWalk[N]) paramTypes(body N, params []string) []types.Type {
 			case rBinop:
 				l, rt := n.Child(r, 0), n.Child(r, 2)
 				sigs := w.core.candidates(w.text(n.Child(r, 1)), "infix", w.shape(l)+w.shape(rt), w.ctx[n.ID()])
+				if num, _, ok := bitForms(sigs); ok && w.numbers[n.ID()] {
+					sigs = num
+				}
 				if len(sigs) > 0 {
 					constrain(l, builtinArgType(sigs, 0))
 					constrain(rt, builtinArgType(sigs, 1))
