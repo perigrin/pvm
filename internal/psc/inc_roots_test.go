@@ -126,10 +126,10 @@ func runCheck(t *testing.T, target string) string {
 }
 
 // runCheckErr is runCheck that also returns the error psc check ended with.
-func runCheckErr(t *testing.T, target string) (string, error) {
+func runCheckErr(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	cmd := NewCommand()
-	cmd.SetArgs([]string{"check", target})
+	cmd.SetArgs(append([]string{"check"}, args...))
 	var out strings.Builder
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
