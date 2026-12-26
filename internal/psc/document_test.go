@@ -233,7 +233,7 @@ func TestTextConcurrentWithOwnerEdits(t *testing.T) {
 		defer close(done)
 		for i := range 200 {
 			o.call(func() {
-				_, err := o.snap.text.ApplyEdit(0, 1, []byte{"\nm"[i%2]})
+				_, err := o.text.ApplyEdit(0, 1, []byte{"\nm"[i%2]})
 				assert.NoError(t, err)
 			})
 		}

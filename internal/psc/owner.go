@@ -90,6 +90,7 @@ type owner struct {
 	diagDue                bool        // publish when the current generation lands
 	last                   parseResult // the last parse that landed
 	snap                   *document   // the last tree that landed; nil before one does
+	edits                  []textEdit  // what has changed the text since snap's
 	waiters                []chan *document
 	parseT, diagT          timer
 }
@@ -148,7 +149,7 @@ func (o *owner) run() {
 			if r.gen == o.gen {
 				o.finished, o.last = r.gen, r
 				if r.err == nil {
-					o.snap = r.doc
+					o.snap, o.edits = r.doc, nil
 				}
 				o.land()
 			}
@@ -162,10 +163,16 @@ func (o *owner) run() {
 }
 
 // land publishes the last parse if diagnostics are due, then serves every
-// request waiting on the current generation the last tree that landed.
+// request waiting on the current generation the last tree that landed. A
+// parse that failed is published with what the last tree still says.
 func (o *owner) land() {
 	if o.diagDue && o.publish != nil {
-		o.publish(o.last.doc, o.last.err)
+		doc := o.last.doc
+		if o.last.err != nil && o.snap != nil {
+			doc = o.view()
+			doc.version = o.last.doc.version
+		}
+		o.publish(doc, o.last.err)
 	}
 	o.diagDue = false
 	for _, w := range o.waiters {
@@ -174,14 +181,16 @@ func (o *owner) land() {
 	o.waiters = nil
 }
 
-// view is the last tree that landed, with a Snapshot of its text: taken
-// here, on the owner's goroutine, so no edit of the text runs under it.
+// view is the last tree that landed, with a Snapshot of the text as it is
+// now and the edits between the two: taken here, on the owner's goroutine,
+// so no edit of the text runs under it, and a request that reads one view
+// reads one version. The edits are only ever appended to.
 func (o *owner) view() *document {
 	if o.snap == nil {
 		return nil
 	}
 	v := *o.snap
-	v.text = o.snap.text.Snapshot()
+	v.text, v.of, v.edits = o.text.Snapshot(), o.snap.text.Text, o.edits
 	return &v
 }
 
@@ -268,12 +277,21 @@ func (o *owner) applyChanges(version int, changes []lspTextDocumentContentChange
 		return
 	}
 	for _, c := range changes {
+		start, end := 0, len(o.text.Text)
+		if c.Range != nil {
+			start, end = int(o.text.PositionToByte(c.Range.Start)), int(o.text.PositionToByte(c.Range.End))
+			if start > end {
+				continue
+			}
+		}
+		if e, ok := newTextEdit(o.text.Text, start, end, []byte(c.Text)); ok {
+			o.edits = append(o.edits, e)
+		}
 		if c.Range == nil {
 			o.text = NewDocument([]byte(c.Text))
 			continue
 		}
-		start, end := o.text.PositionToByte(c.Range.Start), o.text.PositionToByte(c.Range.End)
-		_, _ = o.text.ApplyEdit(int(start), int(end), []byte(c.Text))
+		_, _ = o.text.ApplyEdit(start, end, []byte(c.Text))
 	}
 	o.version = version
 	o.gen++
