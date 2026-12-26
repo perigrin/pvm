@@ -26,7 +26,7 @@ type callee struct{ module, sub string }
 // leavesINC is whether loading and importing module leaves @INC and %INC's other modules as they were: Exporter and
 // perl's own pragmas but lib.
 func leavesINC(module string) bool {
-	return module != "lib" && (module == "Exporter" || module == "Exporter::Heavy" || module == "Config" || module == "builtin" || module == "experimental" ||
+	return module != "lib" && (module == "Exporter" || module == "Exporter::Heavy" || module == "Config" || module == "builtin" || module == "experimental" || module == "overloading" ||
 		pragmaSubs[module] != nil || natives[module] || quietPragmas[module] || pragmas[module])
 }
 
