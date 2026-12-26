@@ -142,6 +142,8 @@ func (o *owner) run() {
 				o.finished, o.last = r.gen, r
 				if r.err == nil || r.doc.analysis != nil {
 					o.snap, o.edits = r.doc, nil
+				} else if o.snap != nil && o.snap.rest != nil { // what that part did not read is no longer the text's
+					o.snap, o.edits = nil, nil
 				}
 				o.land()
 			}

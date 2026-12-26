@@ -104,6 +104,9 @@ func TestOpenedBrokenThenEdited(t *testing.T) {
 	k.replace("my $n = ;", "my $n = 3;")
 	assert.Contains(t, k.outline(), "$two")
 	assert.Equal(t, "Int", k.hover("$two;"))
+	diags := k.replace("my $one = 1;", "my $one = ;")
+	assert.True(t, strings.HasSuffix(diags[0].Message, uncheckedRest), diags[0].Message)
+	assert.Empty(t, k.outline(), "a part does not outlive the text it is of")
 }
 
 // TestOpenedBrokenKeepsBackWhatTheRestMayChange: a type the text after the error may change, or a sub it may define
@@ -113,13 +116,23 @@ func TestOpenedBrokenKeepsBackWhatTheRestMayChange(t *testing.T) {
 		{"a loop's next turn", "my $x = 1;\nwhile (<STDIN>) {\n    print $x . 'a';\n    my $n = ;\nREST}\n", "$x .", "    $x = 'b';\n"},
 		{"an undef a sub sets", "my $x = undef;\nset();\nprint $x;\nmy $n = ;\nREST", "$x;", "sub set { $x = 1 }\n"},
 		{"a sub defined again", "sub f { return 1 }\nprint f(2);\nmy $n = ;\nREST", "f(2)", "sub f { return 'a' }\n"},
+		{"a sub called with `&`", "sub f { return 1 }\nprint &f(2);\nmy $n = ;\nREST", "&f(2)", "sub f { return 'a' }\n"},
+		{"a method defined again", "use v5.38;\nuse experimental 'class';\nclass A {\n    method f { return 1 }\n    method g { print $self->f(2) }\n    my $n = ;\nREST}\n", "f(2)", "    method f { return 'a' }\n"},
+		{"a sub defined again as a method", "use v5.38;\nuse experimental 'class';\nclass A {\n    sub f { return 1 }\n    print f(2);\n    my $n = ;\nREST}\n", "f(2)", "    method f { return 'a' }\n"},
+		{"a variable not in ASCII", "use utf8;\nmy $été = 1;\nwhile (<STDIN>) {\n    print $été . 'a';\n    my $n = ;\nREST}\n", "$été .", "    $été = 'b';\n"},
+		{"a sub not in ASCII", "use utf8;\nsub été { return 1 }\nprint été(2);\nmy $n = ;\nREST", "été(2)", "sub été { return 'a' }\n"},
+		{"a variable before a colon", "my $x = 1;\nwhile (<STDIN>) {\n    print $x ? $x: 'a';\n    my $n = ;\nREST}\n", "$x:", "    $x = 'b';\n"},
+		{"a loop with a continue", "my $x = 1;\nwhile (<STDIN>) {\n    print $x . 'a';\n} continue {\n    my $n = ;\nREST}\n", "$x .", "    $x = 'b';\n"},
+		{"a do with a while", "my $x = 1;\ndo {\n    print $x . 'a';\n    my $n = ;\nREST} while (<STDIN>);\n", "$x .", "    $x = 'b';\n"},
 	} {
 		k, _ := openBroken(t, strings.Replace(c.src, "REST", "", 1))
 		assert.NotEmpty(t, k.hover(c.mark), "control: %s: nothing changes it", c.name)
 		k, _ = openBroken(t, strings.Replace(c.src, "REST", c.rest, 1))
 		assert.Empty(t, k.hover(c.mark), c.name)
 	}
-	k, _ := openBroken(t, "sub f {\n    my ($p) = @_;\n    print $p;\n    my $n = ;\n    $p = 1;\n}\n")
+	k, _ := openBroken(t, "sub f { return 1 }\nmy $c = \\&f;\nmy $n = ;\nsub f { return 'a' }\n")
+	assert.Empty(t, k.definition("&f;"))
+	k, _ = openBroken(t, "sub f {\n    my ($p) = @_;\n    print $p;\n    my $n = ;\n    $p = 1;\n}\n")
 	assert.Equal(t, "Scalar", k.hover("$p;"), "any scalar at all stays that")
 }
 

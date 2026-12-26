@@ -4,6 +4,7 @@
 package psc
 
 import (
+	"bytes"
 	"regexp"
 	"slices"
 	"strings"
@@ -22,7 +23,7 @@ var blockWords = map[string]bool{
 	"INIT": true, "END": true, "ADJUST": true, "try": false,
 }
 
-var loopWords = []string{"while", "until", "for", "foreach"}
+var loopWords = []string{"while", "until", "for", "foreach", "continue"}
 
 // bracket is an open bracket, or the file around them all.
 type bracket struct {
@@ -31,6 +32,9 @@ type bracket struct {
 	whole  bool // its end is a statement's
 	stuck  bool // nothing in it can be cut at
 	try    bool
+	loop   bool // it may run again
+	// last is where the statement before the current one starts, if a block ended that.
+	last int
 	// first is the word its current statement starts with, at byte at, and sub whether that has a `sub` whose block is
 	// not open yet.
 	first string
@@ -53,7 +57,7 @@ func partBefore(r *infer.NodeRefusal, src []byte) (text []byte, cut, loop int, o
 		cut, loop, closers = end, end, ""
 		for i, b := range open {
 			closers = b.closer + closers
-			if i > 0 && b.whole && slices.Contains(loopWords, open[i-1].first) {
+			if b.loop {
 				loop = min(loop, open[i-1].at)
 			}
 		}
@@ -68,6 +72,9 @@ func partBefore(r *infer.NodeRefusal, src []byte) (text []byte, cut, loop int, o
 		starts := in.first == ""
 		if starts {
 			in.first, in.at = word, t.Start
+			if word == "continue" { // a turn goes from the loop's own block to this one, and back
+				in.at = in.last
+			}
 		}
 		closable, block := blockWords[in.first]
 		switch {
@@ -78,7 +85,8 @@ func partBefore(r *infer.NodeRefusal, src []byte) (text []byte, cut, loop int, o
 			was := *in
 			open = open[:len(open)-1]
 			if was.whole {
-				open[len(open)-1].first, open[len(open)-1].sub = "", false
+				in = &open[len(open)-1]
+				in.first, in.sub, in.last = "", false, in.at
 				if !was.try {
 					mark(t.End)
 				}
@@ -89,6 +97,7 @@ func partBefore(r *infer.NodeRefusal, src []byte) (text []byte, cut, loop int, o
 		case t.Kind == lexer.Operator && word == "{" && t.OpensBlock:
 			b := bracket{closer: "}", whole: in.body && (starts || block && (in.first != "sub" || prev != "sub"))}
 			b.body = b.whole && (starts || closable) || in.sub || prev == "do" || prev == "eval"
+			b.loop = b.whole && slices.Contains(loopWords, in.first) || prev == "do" // a `while` may follow the `do`
 			b.try, b.stuck = b.whole && in.first == "try", in.stuck || !b.body
 			in.sub = false
 			open = append(open, b)
@@ -126,11 +135,20 @@ func (c *chartChecker) part(path string, source []byte, r *infer.NodeRefusal) *d
 	return &document{analysis: res, cut: cut, loop: loop, rest: source[cut:]}
 }
 
+// letters are what a name is of: \w and \b know those of ASCII only.
+const letters = `\pL\pM\pN_`
+
 // names is whether what d's analysis did not read has the bare name of w, a word of d.of, after what before matches.
 func (d *document) names(before string, w byteSpan) bool {
-	name := string(d.of[w.start:w.end])
+	name := strings.TrimRight(string(d.of[w.start:w.end]), ":'") // wordAt takes the colon of `? $x: $y`
 	name = name[strings.LastIndexAny(name, sigils+":'")+1:]
-	return name != "" && regexp.MustCompile(before+`\b`+regexp.QuoteMeta(name)+`\b`).Match(d.rest)
+	return name != "" && regexp.MustCompile(before+regexp.QuoteMeta(name)+`(?:[^`+letters+`]|$)`).Match(d.rest)
+}
+
+// isSub is whether the word w of d.of names a sub: it has no sigil, or `&`.
+func (d *document) isSub(w byteSpan) bool {
+	at := w.end - len(bytes.TrimLeft(d.of[w.start:w.end], sigils))
+	return at == w.start || d.of[at-1] == '&'
 }
 
 // unsure is whether what d's analysis did not read may give the word w, of type t, another type: the turn before of a
@@ -141,9 +159,9 @@ func (d *document) unsure(w byteSpan, t types.Type) bool {
 		return false
 	case w.start == w.end:
 		return w.start >= d.loop
-	case !isSigil(d.of[w.start]):
-		return d.names(`(?:\bsub\s+|\*)(?:[\w:']*[:'])?`, w)
+	case d.isSub(w):
+		return d.names(`(?:\b(?:sub|method)\s+|\*)(?:[`+letters+`:']*[:'])?`, w)
 	}
 	// any scalar at all stays that
-	return t&types.Scalar != types.Scalar && (w.start >= d.loop || t&types.Undef != 0) && d.names("", w)
+	return t&types.Scalar != types.Scalar && (w.start >= d.loop || t&types.Undef != 0) && d.names(`(?:^|[^`+letters+`])`, w)
 }

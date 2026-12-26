@@ -19,7 +19,7 @@ Left out are the breaks that did not make a syntax error and the files psc canno
 | | right | not shown | different |
 |---|---|---|---|
 | outline, before the broken line | 10189 | 73 | 0 |
-| hover, before | 8868 | 225 | 0 |
+| hover, before | 8862 | 231 | 0 |
 | definition, before | 5852 | 100 | 0 |
 | outline, after the broken line | 1894 | 7872 | 6 |
 | hover, after | 2156 | 9668 | 19 |
@@ -62,6 +62,22 @@ have their new counts.
 
 None was refused because of `try`.
 
+## Known limits
+
+- **Another sub's result.** In `my $v = f(); print $v;` the hover on `$v` is withheld only where the text after the error
+  names `$v`. If that text defines `f` again, `$v` is shown with the type the first `f` gives it. What a type was worked out
+  from is not kept.
+- **A file's variable that a sub after the error writes.** In `my $c = 'a'; sub f { print $c } my $n = ; sub g { $c = [] }`
+  the hover on the `$c` in `f` says `Str`, and `Scalar` once the file can be read. Another set of random breaks, in 961
+  files of perl 5.42.0's library, had 16 such hovers and 39327 that agreed with the whole file. It is left to the flow
+  analysis, issue `1bda51d3`.
+- **`redo` in a bare block.** Where the text after the error has the `redo`, a variable in the open block is shown with the
+  type of the first time through. Loops, their `continue` blocks and `do` blocks are allowed for.
+- **A here-document just before the error.** The cut comes at the `;` of `print <<EOT;`, before the document's text, so the
+  part cannot be read, and there is none. 3 of the 946 broken files met this.
+- **After a `format`.** No cut is made between a `format` and the next `;` outside a block, so what the subs and loops there
+  declare is not shown. How often real files meet it was not counted.
+
 ## Both servers: 310 broken files, from 118 files
 
 This covers 118 of the 429 sampled files. rc77 takes up to 12 seconds for a file, so it was stopped there. The sample had
@@ -73,7 +89,7 @@ and were not chosen by any result. The counts are of what is shown at all.
 | broken files with any answer | 251 | 88 | |
 | the syntax error reported | 310 | 0 | |
 | outline, before the broken line | 4099 | 31 | 9 |
-| hover, before | 2658 | 30 | 0 |
+| hover, before | 2655 | 30 | 0 |
 | definition, before | 1843 | 16 | 0 |
 | outline, after | 828 | 1 | 0 |
 | hover, after | 635 | 25 | 25 |

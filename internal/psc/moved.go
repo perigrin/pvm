@@ -199,7 +199,7 @@ func (d *document) typeAt(off uint32) (types.Type, bool) {
 // definitionAt is the declaration of the variable or sub named over byte off of d.text, placed in d.text.
 func (d *document) definitionAt(off uint32) (*infer.Symbol, bool) {
 	at, w, ok := d.was(int(off))
-	if !ok || d.rest != nil && w.start < w.end && !isSigil(d.of[w.start]) && d.unsure(w, types.Unknown) {
+	if !ok || d.rest != nil && w.start < w.end && d.isSub(w) && d.unsure(w, types.Unknown) {
 		return nil, false
 	}
 	sym, ok := d.analysis.DefinitionAt(at)
