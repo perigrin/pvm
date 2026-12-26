@@ -479,6 +479,7 @@ func (w *nodeWalk[N]) rewrites(n N) bool {
 func (w *nodeWalk[N]) changed(target N, text bool) {
 	target = w.assignedVar(target)
 	w.dropFacts(target)
+	w.openWritten(target)
 	sigil, name, scalar := w.variable(target)
 	was := w.typeOf(target)
 	if scalar {

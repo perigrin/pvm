@@ -89,6 +89,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	w.brings, w.packages, w.partly = map[int][]string{}, map[string]int{}, map[int]bool{}
 	w.firstLoad, w.tail = math.MaxInt, math.MaxInt
 	w.quoted, w.aggregate = w.wordPlaces(root)
+	w.findOutOfSight()
 	w.walk(root)
 	w.res.Types, w.res.Readings, w.res.Kept, w.res.Parens, w.res.names = w.types, w.readingTypes, w.kept, w.parens, w.names
 	for id, k := range w.several {
@@ -233,6 +234,9 @@ type nodeWalk[N cst.Node[N]] struct {
 	returns *subReturns
 	// assigned is every variable an assignment anywhere in the file writes, by name, as assignedNames says.
 	assigned map[string]bool
+	// hidden is what findOutOfSight finds, and deferred each `defer` of the block being walked so far.
+	hidden   outOfSight
+	deferred []N
 	// topSubs is what fileSubs found, nil until it is asked.
 	topSubs map[string]N
 }

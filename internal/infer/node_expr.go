@@ -139,7 +139,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return w.ternary(n, r)
 	case rRefgen:
 		w.children(n, r)
-		w.escape(n.Child(r, 1)) // it may be written through later
+		w.escapeElems(n.Child(r, 1)) // it may be written through later
 		if sigil, _, ok := w.variable(n.Child(r, 1)); ok {
 			if sigil == "$" && w.typeOf(n.Child(r, 1)) == types.Glob {
 				return types.GlobRef
@@ -438,10 +438,14 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	for i := range n.Children(r) {
 		if c := n.Child(r, i); base == "sort" && c.Symbol() == "indirob" && w.text(c) != "" && wordStart(w.text(c)[0]) {
 			w.nameSub(c, w.text(c), c.Span().Start)
+			w.openCall(c.Span().Start)
 		}
 	}
 	if base == "split" {
 		w.match = match // split's pattern sets no groups
+	}
+	if c := n.Child(r, n.Children(r)-1); base == "do" && c.Symbol() != "block" || base == "eval" && c.Symbol() != "block" {
+		w.open(func(string, Symbol) bool { return true }) // a string's code may write any
 	}
 	if w.writesAlias(n, "$_", args...) { // a map or grep block writes the list's values through it
 		w.escape(args...)
@@ -459,7 +463,7 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 		w.returned(n, args)
 	}
 	if base == "undef" {
-		w.escape(args...)
+		w.escapeElems(args...)
 		for _, a := range args {
 			if sigil, name, ok := w.variable(a); ok {
 				w.st.endTurn(sigil + name)
@@ -543,6 +547,7 @@ func (w *nodeWalk[N]) assign(n N, r int) types.Type {
 	t := w.walk(rt)
 	w.walk(l)
 	w.dropFacts(l)
+	w.openWritten(inner)
 	if !w.checkAliased(n, l, op, "infix") {
 		return types.Unknown
 	}

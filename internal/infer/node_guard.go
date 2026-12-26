@@ -254,8 +254,9 @@ func (w *nodeWalk[N]) enterLoop(loop bool, body ...N) func() {
 // ranThrough keeps what that left each such variable for.
 func (w *nodeWalk[N]) evalBlock(n N, walk func()) {
 	end, elems := w.enter(departures{eval: true}), w.elems
-	walk()
+	early := w.leftEarly(n, walk)
 	left := end()
+	w.noteEarly(left, early)
 	var ran *guardResult
 	for v := range left.held {
 		if sym, held := v.scope.symbols[v.name]; held && v.scope.open && !left.returned[v.name] {
@@ -267,14 +268,26 @@ func (w *nodeWalk[N]) evalBlock(n N, walk func()) {
 	w.elems = factsInBoth(elems, w.elems)
 }
 
+// noteEarly adds what early says each variable held to what d holds of it.
+func (w *nodeWalk[N]) noteEarly(d departures, early map[scopedName]Symbol) {
+	for v, sym := range early {
+		if was, ok := d.held[v]; ok {
+			sym.Type = types.Join(sym.Type, was.Type)
+			sym.joinUndef(was)
+		}
+		d.held[v] = sym
+	}
+}
+
 // tryCatch walks reading r of n, a try with its catch and finally: the catch's block runs from where a die left the
 // try's, and what follows runs past the end of either. An undef the catch alone gives a variable is only possible past
 // it: perl 5.42.0 -w is silent on `my $x = 5; try { 1 } catch ($e) { $x = undef } print $x + 1`.
 func (w *nodeWalk[N]) tryCatch(n N, r int) {
 	end, elems, jumps := w.enter(departures{eval: true, try: true}), w.elems, len(w.jumps)
 	try := n.Child(r, 1)
-	w.walk(try)
+	early := w.leftEarly(try, func() { w.walk(try) })
 	died, reached := end(), w.elems
+	w.noteEarly(died, early)
 	// Past a try that never ends, only the catch leads on, but where the try also leaves by a jump or a return for code
 	// that is walked further on: what a variable held there is not noted.
 	only, leaves := w.exits(try), len(w.jumps) > jumps
@@ -617,7 +630,10 @@ func (w *nodeWalk[N]) dropFacts(n N) {
 // says, by a pattern on $_, a reference taken to it, or a call given it, whose @_ aliases it.
 func (w *nodeWalk[N]) writesAlias(n N, name string, lists ...N) bool {
 	if len(w.elems) == 0 && !slices.ContainsFunc(lists, func(l N) bool {
-		return slices.ContainsFunc(w.holders(l), func(h string) bool { return w.elemOf(h) != types.Unknown })
+		return slices.ContainsFunc(w.holders(l), func(h string) bool {
+			sym, ok := w.st.Lookup(h)
+			return w.elemOf(h) != types.Unknown || ok && w.certainUndef(sym)
+		})
 	}) {
 		return false // no fact a write could change
 	}
@@ -646,9 +662,15 @@ func (w *nodeWalk[N]) writesAlias(n N, name string, lists ...N) bool {
 	return writes
 }
 
-// escape drops what is known of the elements of each of args, which code out of sight may write from here on: through a
-// reference taken to it, the @_ of a sub given it, or the variable of a loop over it.
+// escape drops what is known of each of args and its elements, which code out of sight may write from here on: the @_ of a
+// sub given it, or the variable of a loop over it.
 func (w *nodeWalk[N]) escape(args ...N) {
+	w.openVars(args...)
+	w.escapeElems(args...)
+}
+
+// escapeElems is escape for the elements alone: a reference taken to a variable writes nothing yet, as openCall says.
+func (w *nodeWalk[N]) escapeElems(args ...N) {
 	for _, a := range args {
 		w.dropFacts(a)
 		for _, h := range w.holders(a) {
@@ -806,7 +828,7 @@ func without(g *guardResult, written map[string]bool) *guardResult {
 // calls writes through @_ is not found.
 func (w *nodeWalk[N]) writtenIn(n N) map[string]bool {
 	written := map[string]bool{}
-	add := func(t N) {
+	w.writes(n, func(t N) {
 		w.each(t, func(c N) {
 			if sigil, name, ok := w.variable(c); ok {
 				if agg, held := w.aggregate[c.ID()]; held {
@@ -815,7 +837,12 @@ func (w *nodeWalk[N]) writtenIn(n N) map[string]bool {
 				written[sigil+name] = true
 			}
 		})
-	}
+	})
+	return written
+}
+
+// writes calls add on each term n writes, as writtenIn says.
+func (w *nodeWalk[N]) writes(n N, add func(N)) {
 	w.each(n, func(c N) {
 		for r := range c.Readings() {
 			switch rule := ruleText(c.Rule(r)); nodeRules[rule] {
@@ -838,7 +865,6 @@ func (w *nodeWalk[N]) writtenIn(n N) map[string]bool {
 			}
 		}
 	})
-	return written
 }
 
 // refEqGuard is the guard `ref($v) eq 'TYPE'` states on $v, that it is such a reference, or `ref(\$v) eq 'TYPE'`, of
