@@ -117,10 +117,23 @@ your code. The note names the word, the module it may come from, and
 what was not read. Check that the module does define the word: a
 misspelt name gets the same note.
 
+A missing module is a note where perl may look for it somewhere
+`psc check` cannot tell:
+
+```
+script.pl:2:17: info: Really::Gone is not found, but perl may look elsewhere: the file's use lib: an entry is computed [unread-import]
+  hint: install Really::Gone, or name its directory with -I
+```
+
+Each missing module gets one, at the first `use` of it, and later names
+it might have brought get none.
+
 The hint says what would settle a note:
 
 - A module that is not found: install it, or name its directory with
   `-I`.
+- A `./` or `../` file that is not found: run `psc` from the directory
+  perl runs in.
 - A module whose exports are computed: a declaration file (see below).
 - An import that depends on a condition: a plain `use` with the names.
 - Code perl reads one way and `psc check` could read in two, whose

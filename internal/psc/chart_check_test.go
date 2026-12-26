@@ -43,6 +43,8 @@ func TestUnreadImportNote(t *testing.T) {
 			"6: nothing psc read declares `foo`; it may come from Open or Other, not read in full: "},
 		{"a sub asked for", both + "my $x = defined &foo;\nexists &foo;\nundef &foo;\n", ""},
 		{"a string a => makes", both + "my @x = (a => 1, b =>);\n", ""},
+		{"a builtin the file overrides everywhere", "BEGIN { *CORE::GLOBAL::exit = sub { die 'x' }; }\npackage P;\nexit 3;\n", ""},
+		{"a builtin overridden after the word", "sleep 3;\nBEGIN { *CORE::GLOBAL::sleep = sub (;$) { 1 }; }\nsleep;\n", ""},
 		{"a standard handle", both + "print STDERR (1);\n", ""},
 		{"one before the import", "foo(1);\nuse Open;\n", ""},
 		{"another package's", "package P;\nuse Open;\npackage main;\nfoo(1);\n", ""},

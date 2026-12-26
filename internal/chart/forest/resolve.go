@@ -284,8 +284,6 @@ type resolver struct {
 	afterX int
 	// gaps are the loader gaps lookup gives, each once
 	gaps map[Gap]bool
-	// global is what globals gives, nil until it is asked
-	global map[string]int
 	// absent is the words that word finds undeclared, and wants the refusal's Wants, which prune gives
 	absent map[int]bool
 	wants  []Want
@@ -578,6 +576,9 @@ func (r *resolver) lookup(word string, k int) (sub, int) {
 		return d, declared
 	}
 	im, ok := r.imported(word, k)
+	if !ok && lexer.IsKeyword(word) && k < r.n && r.s.Raw[r.s.Tokens[k].Index].LexSub {
+		im, ok = r.imported("CORE::GLOBAL::"+word, k)
+	}
 	// A sub the file declares and an import of its name: whichever came last, as perl takes it.
 	if d, own := latest(r.subs[qualify(r.pkg[k], word)], k); own && (!ok || r.byte(d.from) >= im.Pos) {
 		return d, declared
@@ -874,11 +875,6 @@ func (r *resolver) declaredPackage(name string, k int) bool {
 // called is the reading a declared sub's name at token k takes by its
 // prototype, as yyl_constant_op and yyl_subproto give it, marking the token
 // after it when that reading leaves PL_expect at XTERM.
-//
-// shortcut: wherever a branch below leaves a term expected (no prototype, or $, ;$, _, +, *, @, %, $$ and the like),
-// toke.c's XTERM reads a { after the call as an anonymous hash, which internal/lexer opens as a block unless its first
-// item is followed by , or => (01a1e9a2), so the forest has no reading of sub foo; foo {1}; and it is refused; upgrade
-// when the lexer reads that { as perl does (TestResolveKnownLimits).
 func (r *resolver) called(k int, proto string) []int {
 	g := r.g
 	if proto == "" {
@@ -942,54 +938,7 @@ func (r *resolver) termAfter(k int, set []int) {
 	if !named {
 		return
 	}
-	switch niladic, sure := r.override(k); {
-	case !niladic:
-		r.xterm(k + 1)
-	case sure:
-		r.expect(k+1, func(x int) bool { return g.infix[x] })
-	}
-}
-
-// override is whether a sub that takes the place of the named operator at token k has an empty prototype, so that an
-// operator follows it, and whether resolve is sure of that sub: perl takes one imported into the package, or one in
-// CORE::GLOBAL, and for lock any sub of the name, and none for a word that parses as itself (TokenTable.Strong).
-// shortcut: an import of prototype () is not sure, since the Scope does not say whether perl marks it imported
-// (GvIMPORTED_CV), nor is a CORE::GLOBAL sub, so both readings stand after either; upgrade when the loader records it.
-func (r *resolver) override(k int) (niladic, sure bool) {
-	w := r.text(k)
-	if r.tab.Tokens.Strong(w) {
-		return false, false
-	}
-	im, imported := r.imported(w, k)
-	if d, own := latest(r.subs[qualify(r.pkg[k], w)], k); own && (w == "lock" || imported) && (!imported || r.byte(d.from) >= im.Pos) {
-		return emptyProto(d.proto), true
-	}
-	if imported {
-		return emptyProto(im.Prototype), w == "lock"
-	}
-	at, ok := r.globals()[w]
-	return ok && at < k, false
-}
-
-// emptyProto is whether proto, as written, is an empty prototype: perl drops the white space inside one.
-func emptyProto(proto string) bool { return strings.Join(strings.Fields(proto), "") == "()" }
-
-// globals are the named operators the file gives a CORE::GLOBAL sub of prototype (), written `*CORE::GLOBAL::hex = sub ()`,
-// each by the first token it is given one at.
-// shortcut: no other way of writing it is seen, and a term is read after the operator; upgrade when the loader records
-// what CORE::GLOBAL holds.
-func (r *resolver) globals() map[string]int {
-	if r.global == nil {
-		r.global = map[string]int{}
-		for k := range r.n {
-			if w, ok := strings.CutPrefix(r.text(k), "CORE::GLOBAL::"); ok && r.is(k-1, "*") && r.is(k+1, "=") && k+3 < r.n && emptyProto(r.text(k+3)) {
-				if _, seen := r.global[w]; !seen {
-					r.global[w] = k
-				}
-			}
-		}
-	}
-	return r.global
+	r.xterm(k + 1)
 }
 
 // xterm marks token p as lexed with PL_expect at XTERM: where it can begin a
