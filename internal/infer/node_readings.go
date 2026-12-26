@@ -101,7 +101,9 @@ func (w *nodeWalk[N]) readings(n N, k int) types.Type {
 		w.weighing = append(w.weighing, frames[i])
 		w.nodeFacts, w.walkState = newNodeFacts(), before
 		w.ctx[id] = around.ctx[id]
+		dead := w.dead
 		t := w.reading(n, live[i])
+		w.dead = dead
 		walked[i] = walkedReading{t: t, frame: frames[i], facts: w.nodeFacts, state: w.walkState}
 		w.nodeFacts, w.walkState = around, before
 		w.weighing = w.weighing[:len(w.weighing)-1]
@@ -1382,6 +1384,7 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 	}
 	var words []N
 	var decls lateDecls
+	jumps := jumpsOf{labels: map[int]string{}}
 	names := func(n N, sigil string) {
 		u, _ := w.unwrap(n)
 		if u.Readings() == 1 && u.Children(0) == 1 && (u.Symbol() == "sliceme" || u.Symbol() == "kvslice") {
@@ -1411,6 +1414,7 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 		for r := range n.Readings() {
 			rule := ruleText(n.Rule(r))
 			kind := nodeRules[rule]
+			w.noteJumps(&jumps, n, r, rule, kind)
 			switch {
 			case rule == "term ::= BAREWORD":
 				terms[n.Span()] = true
@@ -1507,6 +1511,7 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 	if w.tail < len(w.src) {
 		w.doubts = append(w.doubts, doubt{w.tail, string(w.src[w.tail:]), true})
 	}
+	w.jumps, w.free = jumps.settled(), jumps.free
 	return quoted, aggregate
 }
 

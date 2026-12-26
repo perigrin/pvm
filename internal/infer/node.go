@@ -83,6 +83,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	w.never, w.pending = map[cst.ID]bool{}, map[int]bool{}
 	w.ranThrough = map[cst.ID]*guardResult{}
 	w.evals = map[cst.ID]types.Type{}
+	w.leaving = map[cst.ID]bool{}
 	w.brings, w.packages, w.partly = map[int][]string{}, map[string]int{}, map[int]bool{}
 	w.firstLoad, w.tail = math.MaxInt, math.MaxInt
 	w.quoted, w.aggregate = w.wordPlaces(root)
@@ -210,6 +211,13 @@ type nodeWalk[N cst.Node[N]] struct {
 	blocks map[int]int
 	// left is, innermost last, what was noted of the statements that leave each loop, eval and try being walked.
 	left []departures
+	// jumps is every next, last and redo of the file, by where it is, and free whether the file has a goto of a label,
+	// past which any statement may run; leaving is what alwaysLeaves found of each statement.
+	jumps   []jump
+	free    bool
+	leaving map[cst.ID]bool
+	// dead is whether what is being walked never runs, since a statement before it always leaves.
+	dead bool
 	// bodyEnd notes, for the loop whose body is being walked, what the body has replaced where it is taken to end; nil in
 	// an arm of the body, whose end is not the body's.
 	bodyEnd func()
@@ -452,13 +460,15 @@ func (w *nodeWalk[N]) valueOf(n N) types.Type {
 }
 
 // report records d once. Inside a reading being weighed it is held with that reading, and reported only if the
-// reading is kept.
+// reading is kept. What perl would say as it runs is not reported of code that never does; it rules readings out there
+// all the same.
 func (w *nodeWalk[N]) report(d Diagnostic) {
+	d.dead = d.dead || w.dead && (d.Code == CodeTypeMismatch || d.Code == CodeCoercionMismatch || d.Code == CodeLossyCoercion)
 	if k := len(w.weighing); k > 0 {
 		w.weighing[k-1].hold(d)
 		return
 	}
-	if d.Code == CodeAmbiguous && w.ambiguousAt(d) {
+	if d.dead || d.Code == CodeAmbiguous && w.ambiguousAt(d) {
 		return
 	}
 	if w.said[d] {

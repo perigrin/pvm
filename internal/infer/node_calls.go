@@ -86,7 +86,7 @@ func (w *nodeWalk[N]) callRule(kind nodeRule, n N, r int) (types.Type, bool) {
 // and what it does to one is not kept, except that one it writes is widened after it. It is what f's returns give.
 func (w *nodeWalk[N]) code(body N, f func()) subReturns {
 	saved, pkg, strict, match, off, elems, left := w.returns, w.pkg, w.strict, w.match, w.warningsOff, w.elems, w.left
-	defer func(was []string) { w.defined = was }(w.defined)
+	defer func(was []string, dead bool) { w.defined, w.dead = was, dead }(w.defined, w.dead)
 	w.elems, w.left, w.defined = nil, nil, nil // the elements may be written, and the loops and evals over, when it is called
 	w.returns, w.match = &subReturns{known: true}, ""
 	w.st.PushFrame()
@@ -412,13 +412,15 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 	}
 	var rs subReturns
 	if hasBody {
-		pkg := w.pkg
+		pkg, dead := w.pkg, w.dead
+		w.dead = false // perl defines it as it compiles, wherever it is written
 		rs = w.code(body, func() {
 			if method {
 				w.st.Define(Symbol{Name: "$self", Type: types.Object, ClassType: pkg, Kind: SymVariable})
 			}
 			w.walk(body)
 		})
+		w.dead = dead
 	}
 	if lexical || our {
 		// Until the body ends, perl 5.42.0 has the name as it was declared before, if it was.

@@ -44,6 +44,7 @@ type Diagnostic struct {
 	Message    string
 	Code       string // machine-readable identifier, e.g. "arity-mismatch"
 	Suggestion string // guard suggestion text, e.g. "Add guard: if (defined($x)) { ... }"
+	dead       bool   // whether it is of code that never runs, and of what perl says only as it does
 }
 
 // Machine-readable diagnostic code constants.

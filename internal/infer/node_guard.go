@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -108,10 +109,12 @@ func (w *nodeWalk[N]) tested(cond N, holds bool, x N) map[string]types.Type {
 // `||`, or a statement with an if or unless modifier.
 func (w *nodeWalk[N]) guarded(cond N, holds bool, x N) {
 	var left map[string]types.Type
+	back := w.mayComeBack(x.Span())
 	w.alternatives(1, false, func(int) bool {
 		left = w.tested(cond, holds, x)
-		return w.exits(x)
+		return w.alwaysLeaves(x)
 	})
+	back()
 	w.past(cond, holds, x, left)
 }
 
@@ -119,16 +122,19 @@ func (w *nodeWalk[N]) guarded(cond N, holds bool, x N) {
 // holds says, knowing what that proves. Where x always exits, what follows runs only where cond went the other way, and
 // where it leaves a loop, as leaveLoop says.
 func (w *nodeWalk[N]) past(cond N, holds bool, x N, left map[string]types.Type) {
-	switch {
-	case w.exits(x):
-		w.leaveEval(cond, !holds, x)
-		w.narrowBy(cond, !holds)
-	case w.leavesLoop(x):
-		w.leaveLoop(cond, !holds)
-	default:
+	if !w.alwaysLeaves(x) {
 		for name, t := range left {
 			w.st.UpdateType(name, t)
 		}
+		return
+	}
+	if !w.leavesLoop(x) { // by a return or a die, or by a jump only some of the time
+		w.leaveEval(cond, !holds, x)
+	}
+	if w.exits(x) {
+		w.narrowBy(cond, !holds)
+	} else {
+		w.leaveLoop(cond, !holds)
 	}
 }
 
@@ -140,6 +146,11 @@ type departures struct {
 	eval, try bool
 	// returned is the variables of held noted at a return, whose value may be true, as an eval that ends well is.
 	returned map[string]bool
+	// loop is the loop a next or last may leave, no span for an eval, and next and last what they leave it with.
+	// back is what a next or redo takes to the loop's next turn, and once whether it is a bare block, which has no other.
+	loop             cst.Span
+	once             bool
+	next, last, back *landing
 }
 
 // note adds what the variable name holds now to d.
@@ -184,9 +195,10 @@ func (w *nodeWalk[N]) enter(d departures) func() departures {
 	}
 }
 
-// enterLoop starts a loop, and the func it returns ends it.
-func (w *nodeWalk[N]) enterLoop() func() {
-	end := w.enter(departures{})
+// enterLoop starts the loop of span loop, a bare block where once says so, and the func it returns ends it.
+func (w *nodeWalk[N]) enterLoop(loop cst.Span, once bool) func() {
+	at := func() *landing { return &landing{frame: len(w.st.frames), vars: map[scopedName]Symbol{}} }
+	end := w.enter(departures{loop: loop, once: once, next: at(), last: at(), back: at()})
 	return func() { w.rejoin(end()) }
 }
 
@@ -216,8 +228,9 @@ func (w *nodeWalk[N]) tryCatch(n N, r int) {
 	w.walk(n.Child(r, 1))
 	died, reached := end(), w.elems
 	var undone []scopedName
-	// Past a try that never ends, only the catch leads on.
-	w.alternatives(1, w.exits(n.Child(r, 1)), func(int) bool {
+	back := w.mayComeBack(n.Span())
+	// Past a try that always leaves, only the catch leads on.
+	w.alternatives(1, w.alwaysLeaves(n.Child(r, 1)), func(int) bool {
 		w.rejoin(died)
 		w.elems = factsInBoth(elems, reached)
 		caught := map[scopedName]Symbol{}
@@ -237,8 +250,9 @@ func (w *nodeWalk[N]) tryCatch(n N, r int) {
 				undone = append(undone, v)
 			}
 		}
-		return w.exits(n.Child(r, 5))
+		return w.alwaysLeaves(n.Child(r, 5))
 	})
+	back()
 	w.markPossible(undone)
 	w.walk(n.Child(r, 6))
 }
@@ -280,24 +294,25 @@ func (w *nodeWalk[N]) returnsFrom(n N) (found bool) {
 // loopBody is repeated for a loop whose body, a block, runs where cond holds, or fails, as holds says, and records what
 // each variable that narrows holds there, as under does. A statement with a while or until modifier has no block to
 // record it for, as the walk before it recorded none.
-func (w *nodeWalk[N]) loopBody(cond N, holds bool, walk func()) {
+func (w *nodeWalk[N]) loopBody(cond N, holds bool, walk func() bool) {
 	var names []string
 	w.repeated(func() []string {
 		names = w.narrowBy(cond, holds)
 		return names
-	}, func() {
-		walk()
+	}, func() bool {
+		reached := walk()
 		for _, name := range names {
 			w.shadow(name)
 		}
+		return reached
 	})
 }
 
-// repeated walks a loop's body, walk, which may run no times, under what narrow, nil for nothing, narrows by the
+// repeated walks a loop's body, walk, which may run no times and says whether its end is reached, under what narrow, nil for nothing, narrows by the
 // loop's condition; narrow gives the names it narrowed. An undef a variable held before it, which the body
 // replaces, is only possible past the loop: whether the loop runs is not known, and perl 5.42.0 -w is silent on `my $x =
 // undef; for (1 .. 3) { $x = $_ } print $x + 1`.
-func (w *nodeWalk[N]) repeated(narrow func() []string, walk func()) {
+func (w *nodeWalk[N]) repeated(narrow func() []string, walk func() bool) {
 	var replaced []scopedName
 	defer func(was func()) { w.bodyEnd = was }(w.bodyEnd)
 	w.alternatives(1, false, func(int) bool {
@@ -333,9 +348,9 @@ func (w *nodeWalk[N]) repeated(narrow func() []string, walk func()) {
 				}
 			}
 		}
-		walk()
+		reached := walk()
 		w.bodyEnd()
-		return false
+		return !reached
 	})
 	w.markPossible(replaced)
 }
@@ -364,6 +379,12 @@ func (w *nodeWalk[N]) leaveLoop(cond N, holds bool) {
 	for _, name := range w.narrowBy(cond, holds) {
 		if w.guardedVar(name) == types.None && w.bodyEnd != nil {
 			w.bodyEnd() // `next unless defined $x` of an undef $x: the rest never runs, and replaces nothing
+			for _, d := range slices.Backward(w.left) {
+				if d.next != nil {
+					d.next.alone = true
+					break
+				}
+			}
 		}
 	}
 }

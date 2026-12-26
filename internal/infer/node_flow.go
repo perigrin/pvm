@@ -6,8 +6,8 @@ package infer
 import (
 	"cmp"
 	"slices"
-	"strings"
 
+	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -21,12 +21,12 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 	case rBlock:
 		// A package statement in the block, the strict pragma and the warnings a use in it sets, and the groups a match
 		// in it sets, are in force to its end.
-		pkg, strict, match, off := w.pkg, w.strict, w.match, w.warningsOff
+		pkg, strict, match, off, dead := w.pkg, w.strict, w.match, w.warningsOff, w.dead
 		w.st.EnterScope("block")
 		w.children(n, r)
 		w.st.ExitScope()
 		w.blocks[n.Span().Start] = n.Span().End
-		w.pkg, w.strict, w.match, w.warningsOff = pkg, strict, match, off
+		w.pkg, w.strict, w.match, w.warningsOff, w.dead = pkg, strict, match, off, dead
 	case rIf:
 		w.st.EnterScope("if")
 		cond, then, els := n.Child(r, 3), n.Child(r, 5), n.Child(r, 6)
@@ -37,11 +37,10 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		w.st.EnterScope("loop")
 		cond := n.Child(r, 3)
 		w.walk(cond)
-		defer w.enterLoop()()
-		w.loopBody(cond, n.Child(r, 0).Symbol() == "KW_WHILE", func() {
-			for i := 5; i < n.Children(r); i++ {
-				w.walk(n.Child(r, i))
-			}
+		defer w.enterLoop(n.Span(), false)()
+		w.loopBody(cond, n.Child(r, 0).Symbol() == "KW_WHILE", func() bool {
+			w.walk(n.Child(r, 5))
+			return w.body(n.Child(r, 6), n.Child(r, 7))
 		})
 		w.st.ExitScope()
 	case rFor:
@@ -50,17 +49,23 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		w.modifier(n, r)
 	default:
 		if n.Symbol() == "bare_statement_block" { // a loop that runs once
-			defer w.enterLoop()()
+			end := w.enterLoop(n.Span(), true)
+			w.st.PushFrame()
+			w.body(n.Child(r, 0), n.Child(r, 1))
+			w.st.PopFrame()
+			end()
+			break
 		}
 		if n.Symbol() == "bare_statement_try_catch" {
 			w.tryCatch(n, r)
 			break
 		}
 		w.children(n, r)
-		// What follows a statement that always exits never runs, so what it does is undone where the scope ends. A
+		// What follows a statement that always leaves never runs, so what it does is undone where the scope ends. A
 		// reading weighed against others is walked in frames of its own, which that would cross.
-		if n.Symbol() == "fullstmt" && len(w.weighing) == 0 {
-			if x, ok := w.expression(n); ok && w.exits(x) {
+		if n.Symbol() == "fullstmt" && w.alwaysLeaves(n) {
+			w.dead = !w.free
+			if len(w.weighing) == 0 {
 				w.st.Unreached()
 			}
 		}
@@ -76,7 +81,7 @@ func (w *nodeWalk[N]) ifChain(cond N, positive bool, then, els N) {
 	var left map[string]types.Type
 	arms := []func() bool{func() bool {
 		left = w.tested(cond, positive, then)
-		return w.exits(then)
+		return w.alwaysLeaves(then)
 	}}
 	exhaustive := false
 	switch ruleText(els.Rule(0)) {
@@ -85,7 +90,7 @@ func (w *nodeWalk[N]) ifChain(cond N, positive bool, then, els N) {
 		arms = append(arms, func() bool {
 			b := els.Child(0, 1)
 			w.under(cond, !positive, b, func() { w.walk(b) })
-			return w.exits(b)
+			return w.alwaysLeaves(b)
 		})
 	case "else ::= KW_ELSIF PERLY_PAREN_OPEN mexpr PERLY_PAREN_CLOSE mblock else":
 		exhaustive = true
@@ -96,10 +101,12 @@ func (w *nodeWalk[N]) ifChain(cond N, positive bool, then, els N) {
 			next := els.Child(0, 2)
 			w.walk(next)
 			w.ifChain(next, true, els.Child(0, 4), els.Child(0, 5))
-			return false
+			return w.alwaysLeaves(els)
 		})
 	}
+	back := w.mayComeBack(cst.Span{Start: then.Span().Start, End: max(then.Span().End, els.Span().End)})
 	w.alternatives(len(arms), exhaustive, func(i int) bool { return arms[i]() })
+	back()
 	if exhaustive {
 		return
 	}
@@ -171,12 +178,8 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 			w.st.UpdateType(loopVar, oneElement(elem))
 		}
 	}
-	defer w.enterLoop()()
-	walk := func() {
-		for _, b := range body {
-			w.walk(b)
-		}
-	}
+	defer w.enterLoop(n.Span(), false)()
+	walk := func() bool { return w.body(body...) }
 	if cstyle {
 		w.loopBody(n.Child(r, 5), true, walk)
 	} else {
@@ -226,60 +229,24 @@ func (w *nodeWalk[N]) modifier(n N, r int) {
 		w.guarded(cond, positive, x)
 		return
 	}
-	defer w.enterLoop()()
+	loop := cst.Span{}
+	if kw == "KW_FOR" {
+		loop = n.Span()
+	}
+	defer w.enterLoop(loop, false)()
 	_, rule := w.unwrap(x)
 	switch {
 	case rule == "termdo ::= KW_DO block" && kw != "KW_FOR":
 		w.walk(x) // the block runs at least once
 	case kw == "KW_FOR":
-		w.repeated(nil, func() { w.walk(x) })
+		w.repeated(nil, func() bool { return w.body(x) })
 	default:
-		w.repeated(func() []string { return w.narrowBy(cond, positive) }, func() { w.walk(x) })
+		w.repeated(func() []string { return w.narrowBy(cond, positive) }, func() bool {
+			w.walk(x)
+			return !w.alwaysLeaves(x)
+		})
 	}
 	if kw == "KW_FOR" && w.writesAlias(x, "$_", w.items(cond)...) {
 		w.escape(w.items(cond)...)
 	}
-}
-
-// exits reports whether n always leaves the code around it: a statement of it is a return, or a call of a builtin or a
-// sub a .tpm file declares to return nothing, as CORE.tpm does die and exit, and Carp.tpm croak. A node of several readings exits where every reading does,
-// since exactly one of them is perl's.
-func (w *nodeWalk[N]) exits(n N) bool {
-	if n.Readings() == 0 {
-		return false
-	}
-	for r := range n.Readings() {
-		if !w.exitsReading(n, r) {
-			return false
-		}
-	}
-	return true
-}
-
-// neverReturns reports whether every one of sigs is declared to return nothing; false where there is none.
-func neverReturns(sigs []types.Signature) bool {
-	return len(sigs) > 0 && !slices.ContainsFunc(sigs, func(s types.Signature) bool { return s.Returns != types.None })
-}
-
-// exitsReading reports whether reading r of n always leaves the code around it, as exits says.
-func (w *nodeWalk[N]) exitsReading(n N, r int) bool {
-	rule := ruleText(n.Rule(r))
-	switch {
-	case rule == "stmtseq ::= stmtseq fullstmt":
-		return w.exits(n.Child(r, 1)) || w.exits(n.Child(r, 0))
-	case strings.HasPrefix(rule, "block ::=") || strings.HasPrefix(rule, "mblock ::="):
-		return w.exits(n.Child(r, 2))
-	case nodeRules[rule] == rBuiltin:
-		name := strings.TrimPrefix(w.text(n.Child(r, 0)), "CORE::")
-		if name == "return" {
-			return true
-		}
-		return neverReturns(w.core.builtin(name))
-	case nodeRules[rule] == rCall:
-		name, _ := w.callParts(n, r)
-		c, _ := w.callee(name, n.Span().Start)
-		return neverReturns(c.sigs)
-	}
-	c, ok := w.only(n, r)
-	return ok && w.exits(c)
 }

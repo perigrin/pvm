@@ -57,7 +57,11 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 			w.checkAliased(n, first, w.text(n.Child(r, 1)), "postfix")
 		}
 		return types.Unknown
-	case rWord, rGlob, rLoopex, rSlice:
+	case rLoopex:
+		w.children(n, r)
+		w.jumpFrom(n)
+		return types.Unknown
+	case rWord, rGlob, rSlice:
 		// None of these is typed: a word is a name, qw's value is its context's, and the rest are not read.
 		w.children(n, r)
 		if ruleText(n.Rule(r)) == "term ::= BAREWORD" {
