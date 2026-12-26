@@ -32,6 +32,10 @@ func TestBraceAfterPrototypedSub(t *testing.T) { checkReadings(t, "protobrace.tx
 // follows a sub of the file's own that another replaces.
 func TestOperatorAfterOverride(t *testing.T) { checkReadings(t, "override.txt") }
 
+// TestTokenInForm: a call through a reference, a chain of comparisons and ++ and -- read as such, and => quotes the word
+// before it in the list of a map, a grep or a sort, also where a sub has its name.
+func TestTokenInForm(t *testing.T) { checkReadings(t, "forms.txt") }
+
 // TestWordXAsTerm: x is a word wherever perl expects a term and the repetition operator elsewhere (toke.c's KEY_x). A row
 // whose terminals are not perl's reading is one the chart gets wrong for any word in x's place.
 func TestWordXAsTerm(t *testing.T) { checkReadings(t, "wordx.txt") }

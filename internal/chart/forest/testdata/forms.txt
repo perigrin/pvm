@@ -1,0 +1,22 @@
+# What the token at ~ reads as in a call through a reference, a chain of comparisons, ++ and --, and the list of map, grep
+# and sort: the source, the terminal the chart keeps for that token, and what perl 5.42.0 makes of the source
+# (perl -MO=Deparse,-p). &$c and &{$c} without parentheses pass on the caller's @_. Read by TestTokenInForm.
+$code~->(1);	ARROW	&$code(1);
+$code~->();	ARROW	&$code();
+~&{$code}(1);	PERLY_AMPERSAND	&{$code;}(1);
+~&$code(1);	PERLY_AMPERSAND	&$code(1);
+&$code~(1);	PERLY_PAREN_OPEN	&$code(1);
+~&{$c};	PERLY_AMPERSAND	&{$c;};
+~&$c;	PERLY_AMPERSAND	&$c;
+1 < 2 ~<= 3;	CHRELOP	(1 < 2 <= 3);
+1 == 2 ~!= 3;	CHEQOP	(1 == 2 != 3);
+~++$a;	PREINC	(++$a);
+~--$a;	PREDEC	(--$a);
+$_ = $a~++;	POSTINC	($_ = ($a++));
+$_ = $a~--;	POSTDEC	($_ = ($a--));
+map { $_ } ~a => 1;	BAREWORD	map({$_;} 'a', 1);
+grep { $_ } ~a => 1;	BAREWORD	grep({$_;} 'a', 1);
+sort ~a => 1;	BAREWORD	sort('a', 1);
+sub a {1} map { $_ } ~a => 1;	BAREWORD	sub a { 1; } map({$_;} 'a', 1);
+sub a {1} grep { $_ } ~a => 1;	BAREWORD	sub a { 1; } grep({$_;} 'a', 1);
+sub a {1} sort ~a => 1;	BAREWORD	sub a { 1; } sort('a', 1);

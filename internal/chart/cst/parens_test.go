@@ -1,0 +1,75 @@
+// ABOUTME: Tests what a paren that makes a list is in the tree: a row of testdata/parens.txt each, with the row for the form without it.
+// ABOUTME: The rows record perl 5.42.0's own reading of both.
+
+package cst
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"tamarou.com/pvm/internal/chart/load"
+)
+
+// TestParenThatMakesAList: perl builds other ops for `my ($x) = @_`, `($x) x 3` and `\(@a)` than for the same without the
+// paren. The token at each row's ~ stands in the tree where the row says, another place in each of the two forms.
+func TestParenThatMakesAList(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "parens.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := 0
+	for line := range strings.Lines(string(b)) {
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		f := strings.Split(line, "\t")
+		at := strings.IndexByte(f[0], '~')
+		if got := places(t, strings.Replace(f[0], "~", "", 1), at); got != f[1] {
+			t.Errorf("%s:\n %s, want\n %s; perl reads %s", f[0], got, f[1], strings.TrimSpace(f[2]))
+		}
+		rows++
+	}
+	if rows == 0 {
+		t.Fatal("no rows: the check checked nothing")
+	}
+}
+
+// places is where the token of src at byte at stands in the tree, over each reading: the three innermost rules around it,
+// past those of one symbol, the outermost first, each with the place in it, from 1, of what holds the token.
+func places(t *testing.T, src string, at int) string {
+	t.Helper()
+	s, ref, err := Parse([]byte(src), load.Load([]byte(src)).Scope())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s == nil {
+		return "REFUSED: " + ref.Reason
+	}
+	var out []string
+	var walk func(n SPPFNode, above []string)
+	walk = func(n SPPFNode, above []string) {
+		if sp := n.Span(); at < sp.Start || at >= sp.End {
+			return
+		}
+		if n.Readings() == 0 && n.Span().Start == at {
+			out = append(out, strings.Join(above[max(0, len(above)-3):], " IN "))
+		}
+		for r := range n.Readings() {
+			for i := range n.Children(r) {
+				in := above
+				if n.Children(r) > 1 {
+					rule, _, _ := strings.Cut(n.Rule(r), " #") // less the line of perly.y it is from
+					in = append(slices.Clone(above), fmt.Sprintf("%s [%d]", rule, i+1))
+				}
+				walk(n.Child(r, i), in)
+			}
+		}
+	}
+	walk(s.Root(), nil)
+	slices.Sort(out)
+	return strings.Join(slices.Compact(out), " | ")
+}
