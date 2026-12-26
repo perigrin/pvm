@@ -30,6 +30,9 @@ All perigrin's, 2026-12-26, in their words.
 - On the approach, of the three below: "Rules on values"
 - On speed: "Don't worry about performance, focus on correct ness"
 
+- On whether a variable that other code can reach gets one type for everything
+  written to it: "Chalk uses ssi/SSA form so … one type maybe?"
+
 ## Approaches
 
 | Approach | Trade-off |
@@ -45,10 +48,11 @@ or a List, with a reason beside it. `Unknown` is not a result.
 
 ## Proposed, for perigrin to rule on
 
-- A `my` variable is followed step by step while only its own code can reach it.
-  Once anything else may, it has one type: the join of every write. A review of
-  the first draft found programs it typed wrongly, and most came from writes to
-  such variables.
+- A `my` variable that only its own code can reach is followed step by step. One
+  that anything else may reach has one type for its whole life: the join of every
+  write. This is the line Chalk draws between values in SSA and memory (its spec
+  of 2026-08-26, section 5: "a refinement holds only on a value that never leaves
+  value-SSA"). perigrin's answer above leans this way; it is not yet a final yes.
 - Whether infinity and NaN get types of their own.
 
 ## Bugs filed on the way
