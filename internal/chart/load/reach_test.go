@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -179,6 +180,10 @@ func TestLoaderRequiresByPath(t *testing.T) {
 	}
 	w := filepath.Join(dir, "w")
 	const gap = "gap"
+	noDir := "Can't locate nodir/../../t/test.pl in @INC"
+	if runtime.GOOS == "windows" {
+		noDir = "" // Windows takes nodir/.. out of the path before it opens the file, so it finds the file without a nodir
+	}
 	for _, c := range []struct{ src, known, unknown string }{ // the error from w known as perl's directory, and not
 		{`BEGIN { require "../t/test.pl" } tst 1, 2;`, "", ""},
 		{`BEGIN { require "DIR/t/test.pl" } tst 1, 2;`, "", ""},
@@ -186,7 +191,7 @@ func TestLoaderRequiresByPath(t *testing.T) {
 		{`BEGIN { do "../x/setup.pl" } use Hid;`, "", ""},
 		{`BEGIN { require "../t/nope.pl" }`, "Can't locate ../t/nope.pl", gap},
 		{`BEGIN { require "/nope/x.pl" }`, "Can't locate /nope/x.pl", "Can't locate /nope/x.pl"},
-		{`BEGIN { require "nodir/../../t/test.pl" }`, "Can't locate nodir/../../t/test.pl in @INC", "Can't locate nodir/../../t/test.pl in @INC"},
+		{`BEGIN { require "nodir/../../t/test.pl" }`, noDir, noDir},
 		{`BEGIN { do "../x/nope.pl" } use Hid;`, "Can't locate Hid.pm in @INC", gap},
 	} {
 		for _, k := range []struct{ cwd, want string }{{w, c.known}, {"", c.unknown}} {
