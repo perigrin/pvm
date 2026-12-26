@@ -59,9 +59,11 @@ type Gap struct {
 // (chart-rdscope), at Pos 0 and keyed by Name as RD keys it (the name in main, qualified in any other package), and
 // Local is RD's mark on a sub the file or a file it requires declares (the file's own are read from the forest, where
 // they are declared); upgrade, removing both, when the ratchet retires that figure.
+// Overrides is whether a builtin's name calls it, where no other sub's does (load.Decl.Overrides).
 type Import struct {
 	Name, Prototype                string
 	PrototypeKnown, Lexical, Local bool
+	Overrides                      bool
 	Pos                            int
 	Package                        string
 }
@@ -576,11 +578,15 @@ func (r *resolver) lookup(word string, k int) (sub, int) {
 		return d, declared
 	}
 	im, ok := r.imported(word, k)
-	if !ok && lexer.IsKeyword(word) && k < r.n && r.s.Raw[r.s.Tokens[k].Index].LexSub {
-		im, ok = r.imported("CORE::GLOBAL::"+word, k)
+	global := false
+	if !(ok && im.Overrides) && lexer.IsKeyword(word) && k < r.n && r.s.Raw[r.s.Tokens[k].Index].LexSub {
+		// The sub in CORE::GLOBAL, whatever the package has: its own sub, or a constant, does not take a builtin's place.
+		if g, found := r.imported("CORE::GLOBAL::"+word, k); found {
+			im, ok, global = g, true, true
+		}
 	}
 	// A sub the file declares and an import of its name: whichever came last, as perl takes it.
-	if d, own := latest(r.subs[qualify(r.pkg[k], word)], k); own && (!ok || r.byte(d.from) >= im.Pos) {
+	if d, own := latest(r.subs[qualify(r.pkg[k], word)], k); own && !global && (!ok || r.byte(d.from) >= im.Pos) {
 		return d, declared
 	}
 	switch {

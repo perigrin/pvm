@@ -4,6 +4,7 @@
 package load
 
 import (
+	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -178,7 +179,7 @@ func (r *forestReader) text(k int) string {
 
 // line is the line token k is on.
 func (r *forestReader) line(k int) int {
-	return 1 + strings.Count(string(r.src[:r.tok(k).Start]), "\n")
+	return 1 + bytes.Count(r.src[:r.tok(k).Start], []byte("\n"))
 }
 
 // uncertain records a fact read from node n, which some reading of the forest does not hold.

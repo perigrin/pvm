@@ -52,8 +52,14 @@ The old and the new loop, run side by side over T1 and `t/`, gave the same impor
 | resolve, ns per token, 123 files | 597 | 215 |
 | whole pipeline, allocations per token, T1 and `t/` | 9.89 | 3.26 |
 
-The change goes to `pu` with the loader's module cache. The baselines are lowered once a ratchet on a quiet machine has
-given the figures.
+The change went to `pu` with the loader's module cache (#882), after which the ratchet gave 4.499. #887 brought that to
+4.235.
+
+`noteConstSub` and `noteSubName` in `internal/lexer/proto.go` copied every token's text to compare it. They now make a
+string only for a name they keep. That brings the key to 3.603, and its baseline is lowered to that. The figure is the
+ratchet's own count, taken alone: with the old `proto.go` the same count gives 4.236.
+
+`speed-stage-resolve-aggregate-longlived` keeps its baseline of 0.1779.
 
 ## Open
 
@@ -64,5 +70,3 @@ given the figures.
   301 to 216 ns per token, and on Chalk from 202 to 195.
 - The ratchet's recognize stage went from 0.77 to 0.97, with the same allocations at every merge measured. Its cause is
   not known.
-- `noteConstSub` and `noteSubName` in `internal/lexer/proto.go` copy every token's text, about 12% of the allocations
-  left.

@@ -8,6 +8,7 @@
 package load
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"maps"
 	"math"
@@ -43,10 +44,18 @@ type Decl struct {
 	// Replaces is whether it takes the place of a builtin of its name, as one perl marks imported does (GvIMPORTED_CV),
 	// or of a sub the file declares.
 	Replaces bool
+	// weak is whether it takes a builtin's place only where CORE::GLOBAL has no sub for it: a lock perl does not mark
+	// imported (toke.c, "any sub overrides weak keyword").
+	weak bool
 
 	// after is, of one a loaded module defines, how many declarations its scope held before it (fileScope.defines)
 	after int
 }
+
+// Overrides is whether d, a sub a builtin's name names in d's package, is what the name calls there: perl marks it
+// imported, or it may, its prototype not being read, or it is lexical. Any other leaves the name to the sub in
+// CORE::GLOBAL, else to the builtin, or for lock to d.
+func (d Decl) Overrides() bool { return d.Replaces && !d.weak || !d.PrototypeKnown || d.Lexical }
 
 // Unread is an import whose exports or hints were not read, so a word after Pos cannot be known: the module, the name
 // where one name's prototype alone is unknown ("" for the whole import, or a hint call it may make), the position and
@@ -213,6 +222,13 @@ type session struct {
 	// sourced what it has read of them, by module.
 	behind  *session
 	sourced map[string]sourceHints
+	// hintsKey is what it has been asked of them, unread reads each whose answer the cache held, and looks is what it
+	// found at each path it looked at, the sum of a source or why it read none, nil where that is not noted
+	hintsKey string
+	unread   []heldSource
+	looks    map[string]string
+	// shown is whether a source it was asked of shows a hint
+	shown bool
 }
 
 // entry is one module: its facts once read (nil if not), why not, and, while it compiles, the file and the first
@@ -559,7 +575,7 @@ func (s *session) find(name string) ([]byte, string) {
 	reason := notFound
 	if ownPath(name) {
 		// perl reads it against its working directory, never through @INC
-		if src, err := parse.ReadSource(under(s.cwd, name)); err == nil {
+		if src, _, err := s.look(under(s.cwd, name)); err == nil {
 			return src, ""
 		}
 		return nil, notFound
@@ -569,13 +585,9 @@ func (s *session) find(name string) ([]byte, string) {
 			dir = filepath.Join(s.cwd, dir)
 		}
 		for _, rel := range rels {
-			path := under(dir, rel)
-			if _, err := os.Stat(path); err != nil {
-				continue
-			}
-			src, err := parse.ReadSource(path)
+			src, there, err := s.look(under(dir, rel))
 			if err != nil {
-				if reason == notFound {
+				if there && reason == notFound {
 					reason = err.Error()
 				}
 				continue
@@ -584,6 +596,41 @@ func (s *session) find(name string) ([]byte, string) {
 		}
 	}
 	return nil, reason
+}
+
+// look is the source of the file at path, or the error of reading it; there is false where there is none.
+func (s *session) look(path string) (src []byte, there bool, err error) {
+	if _, err = os.Stat(path); err == nil {
+		there = true
+		src, err = parse.ReadSource(path)
+	}
+	if s.looks != nil {
+		if err != nil {
+			s.looks[path] = err.Error()
+		} else {
+			sum := sha256.Sum256(src)
+			s.looks[path] = string(sum[:])
+		}
+	}
+	return src, there, err
+}
+
+// unchanged is whether each path looked at has what it had.
+func unchanged(looks map[string]string) bool {
+	now := &session{looks: map[string]string{}}
+	for path, found := range looks {
+		if now.look(path); now.looks[path] != found {
+			return false
+		}
+	}
+	return true
+}
+
+// tests notes that a read rests on a test of a file that no look tells the answer of, so that its answer is not held.
+func (s *session) tests() {
+	if s.looks != nil {
+		s.looks[""] = "a file test" // where unchanged finds no file
+	}
 }
 
 // under is path name from dir as perl joins them, not cleaned: the system finds a/../b.pl only where a is there.
@@ -985,7 +1032,7 @@ func (r *Result) Scope() forest.Scope {
 	}
 	for _, d := range r.Decls {
 		sc.Imports = append(sc.Imports, forest.Import{Name: d.Name, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown,
-			Lexical: d.Lexical, Pos: d.Pos, Package: d.Package})
+			Lexical: d.Lexical, Overrides: d.Overrides(), Pos: d.Pos, Package: d.Package})
 	}
 	sc.Imports = append(sc.Imports, r.words...)
 	for _, op := range r.Operators {

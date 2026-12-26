@@ -718,14 +718,22 @@ force there.
   facts read from it with the module's name, the perl version and everything its own
   statements brought in or left unread. Another scope, or any of those
   different, has that part done again.
-  A cache holds at most 80 MiB, drops the readings least recently used past
+  Whether a source behind a `.tpm` with no `:hint` shows any hint is held too,
+  where it shows none: `Test::More`'s takes a third of a second to read, for each
+  file that uses it. The key is the module, the `@INC`, the working directory and the perl,
+  with those of the sources the load asked before it. The answer is taken while
+  every path looked at for it has what it had, which takes 2 ms. One that rests on a file test,
+  a `chdir`, a module a `BEGIN` block put in `%INC` or a source asked before it
+  that shows a hint is not held.
+  A cache holds at most 160 MiB, drops the readings least recently used past
   that, and holds none larger than a quarter of it. A reading's size is an
   estimate, about a quarter to a third too low. Not cached are the file loaded
   itself and a module with a `BEGIN` block that reads more of a path the fix-up
   then left than the subs it declares.
 
-  Measured with one cache in one process (perl 5.42.0's `@INC`), on every `.pm` of
-  chalk's `lib/` and then of perl 5.42.0's core library:
+  Measured in loads alone with one cache in one process (perl 5.42.0's `@INC`), on every
+  `.pm` of chalk's `lib/` and then of perl 5.42.0's core library, when the limit was
+  80 MiB:
 
   | | chalk, 224 files | core, 764 files |
   |---|---|---|
@@ -737,10 +745,17 @@ force there.
   | peak heap without a cache | 193 MB | 241 MB |
   | peak heap with it | 269 MB | 461 MB |
 
-  The readings held at the end came to 101 MB and 116 MB. 13 of chalk's and 180
-  of the core library's were dropped to stay under the limit, and one was too
-  large to hold, `Module::CoreList`. With a limit of 160 MiB the core library
-  took 11.2 s and peaked at 651 MB.
+  The limit was chosen on 2026-12-26 from whole runs of `psc check` on one core, by
+  their CPU time and peak memory:
+
+  | limit | all of Chalk, two runs | perl 5.42.0's library, one run |
+  |---|---|---|
+  | 100 MiB | 43.9 s, 404 MB | 20.8 s, 775 MB |
+  | 120 MiB | 39.2 s, 482 MB | 20.8 s, 809 MB |
+  | 160 MiB | 35.3 s, 556 MB | 20.5 s, 938 MB |
+
+  Below 160 MiB the cache drops modules that Chalk's next files need, and the time
+  on Chalk is more than a tenth longer. The output is the same at each limit.
 
   Where the file writes a typed `my`, `our` or `state`, each module's
   `package` and `class` statements, and those of the modules it loads in
@@ -1644,6 +1659,10 @@ names, as follows.
   (`GvIMPORTED_CV`): an exporter's, `use subs`, a glob assigned from another
   package, or one so marked in `CORE::GLOBAL`. `use constant hex => 5` alone
   is not marked, but it is with no value or where the file has a sub `hex`.
+  A sub in `CORE::GLOBAL` is then called past what the package has unmarked, a
+  constant or a sub of its own, wherever that stands. One rule says which sub a
+  builtin's name calls (`load.Decl.Overrides`), and resolve and
+  `internal/infer` both ask it.
 - After a builtin's name that is a sub's, a lexical `my sub time ($)`'s too,
   no table of builtins applies: `time /3/` opens a pattern. This holds in
   recursive descent's lex as well.

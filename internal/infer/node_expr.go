@@ -367,10 +367,14 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 			args = append(args, w.items(c)...)
 		}
 	}
-	if d, ok := w.imported(name, n.Span().Start); ok && !d.PrototypeKnown {
-		// The import may override the builtin. One whose prototype the loader knew the chart has read as the sub, where
-		// perl calls it: `use constant log => 5` leaves `log * 3` the builtin's.
+	if d, ok := w.overriding(name, n.Span().Start); ok {
 		w.children(n, r)
+		if d.PrototypeKnown {
+			// The chart reads the sub's call as one, but for a word that parses as itself whatever sub there is (CORE.tpm's
+			// `:strong`). perl 5.42.0 calls the sub for glob, do and require of those and the builtin for the others.
+			// shortcut: which is not told apart, so nothing is said of either's; upgrade with a mark for the three.
+			return types.Unknown
+		}
 		if !w.checkPrototype(name, n, args) {
 			return types.Unknown
 		}
