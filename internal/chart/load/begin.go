@@ -394,6 +394,8 @@ type statements struct {
 	topSkip []string
 	// analysed is whether f is the file Load reads, whose forest is not narrowed
 	analysed bool
+	// ended is whether f is a module compiled to its end, all of which a package it put in %INC has
+	ended bool
 	// sc is what the file's use statements and BEGIN blocks bring in, and version the resolved perl's `$]`, "" for none
 	sc      *fileScope
 	version string
@@ -1587,6 +1589,11 @@ func (s *session) next(work *[]effect) (e effect, ok bool) {
 	return effect{}, false
 }
 
+// misses is whether perl misses the file path, an ownPath, where the loader does: it looks from the same directory.
+func (s *session) misses(path string) bool {
+	return filepath.IsAbs(path) || s.inc.Cwd != "" && s.cwdUnknown == ""
+}
+
 // fails is whether perl dies at e, a require of a file it does not find: the whole of @INC known, or a path from a
 // working directory that is.
 func (s *session) fails(e effect) bool {
@@ -1594,8 +1601,8 @@ func (s *session) fails(e effect) bool {
 	switch {
 	case e.kind == loadEffect && s.written[e.class] == nil:
 	case e.kind == requireEffect && e.method == "require":
-		if e.class = e.path; dotPath(e.path) {
-			whole = s.cwdUnknown == ""
+		if e.class = e.path; ownPath(e.path) {
+			whole = s.misses(e.path)
 		}
 	default:
 		return false
@@ -2319,14 +2326,21 @@ func (s *session) require(sc *fileScope, path, method string, pos int, pkg strin
 		sc.unread = append(sc.unread, Unread{Module: path, Name: name, Pos: pos, Package: pkg, Reason: reason})
 	}
 	if dotPath(path) && s.cwdUnknown != "" {
-		unread("", "the working directory is not known: "+s.cwdUnknown)
+		why := "the working directory is not known: " + s.cwdUnknown
+		unread("", why)
+		s.unknown(path + " is not read: " + why)
 		return
 	}
 	e := s.module(path)
 	switch {
 	case e.compiling != nil:
 		return
-	case e.facts == nil && e.reason == notFound && dotPath(path) && method == "require" && s.nested == 0:
+	case e.facts == nil && e.reason == notFound && ownPath(path) && !s.misses(path):
+		why := notFound + " from " + s.at(".") + ", which may not be perl's working directory"
+		unread("", why)
+		s.unknown(path + " is not read: " + why)
+		return
+	case e.facts == nil && e.reason == notFound && ownPath(path) && method == "require" && s.nested == 0:
 		// perl searches no @INC for it, so a file not found is its compile error, as a module not located is
 		s.fail(path, pos, "Can't locate "+path)
 		unread("", e.reason)
@@ -2503,6 +2517,12 @@ func (s *session) useIf(sc *fileScope, u use) {
 	default:
 		sc.unread = append(sc.unread, Unread{Module: target, Pos: u.end, Package: u.pkg, Reason: "use if's condition is not known statically",
 			Conditional: true})
+		// one not there perl misses itself, or does not import
+		if _, declared := s.decl(target); !declared && !leavesINC(target) {
+			if _, why := s.find(target); why != notFound {
+				s.unknown(target + " may be imported, by a use if whose condition is not known statically")
+			}
+		}
 	}
 }
 

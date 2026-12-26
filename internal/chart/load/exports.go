@@ -45,6 +45,11 @@ type Facts struct {
 	// quietImport is whether that import's body calls nothing and writes no state a parse reads (forestReader.quiet)
 	quietImport bool
 
+	// bases are the classes it inherits from, its import too, and reach what its subs may do to @INC, by qualified name,
+	// for those that may do anything (tagReach)
+	bases []string
+	reach map[string]reach
+
 	// subGaps are why the module may define a sub the loader does not read, each a loader gap at the use loading it.
 	subGaps []string
 	// uncertain is where a fact was read from a node not in every reading of the module's forest.
@@ -237,6 +242,8 @@ func (s *session) readSource(module string, src []byte, pos []int32) (*Facts, st
 			s.unknown(module + "'s top level writes what the loader does not read: " + st.topSkip[0])
 		}
 	}
+	st.ended = true
+	s.putInINC(st, module)
 	top := s.topLevel(facts, st, s.read[module], module)
 	facts.stashes = slices.Concat(slices.Collect(maps.Keys(b.Stream.Stashes)), sc.stashes, top.stashes)
 	if len(st.topSkip) > 0 || facts.LoadsXS || sc.mayDefine() || top.mayDefine() {
@@ -404,6 +411,9 @@ var xsLoaders = map[string]bool{"XSLoader::load": true, "bootstrap": true, "Dyna
 // noteBase is RD's: Exporter's import is the one the export lists describe, Test::Builder::Module's is modelled, and
 // any other base's may define subs unseen.
 func noteBase(name string, facts *Facts) {
+	if name != "-norequire" {
+		facts.bases = append(facts.bases, name)
+	}
 	switch name {
 	case "Exporter", "-norequire":
 	case "Test::Builder::Module":
@@ -616,6 +626,7 @@ func (s *session) use(sc *fileScope, u use) {
 		}
 		if why := e.compiling.ranBefore(e.at); why != "" && !quiet {
 			unread("", fmt.Sprintf("%s is still compiling, and %s before the use that re-enters it", u.module, why))
+			s.unknown(u.module + "'s import runs while it compiles")
 		}
 		return
 	}
@@ -628,6 +639,7 @@ func (s *session) use(sc *fileScope, u use) {
 		return
 	}
 	facts := e.facts
+	defer s.imported(u, facts) // its import runs last
 	if u.importer == nil && pragmaSubs[u.module] == nil {
 		sc.makes(facts.stashes, u.module, u.end, u.pkg)
 	}
