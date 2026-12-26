@@ -2984,7 +2984,7 @@ milestone: chart-consumer-api-a
 blocks:
 - 01a27252-ecde-73cd-8f79-4d6c80951801
 created: 2026-12-24T18:18:00Z
-updated: 2026-12-26T00:44:03.697328859Z
+updated: 2026-12-26T00:44:36.660873739Z
 sessions:
 - start_sha: 69675a99c2431dbe853a8cf69c3e249e0e94c5fb
   end_sha: 69675a99c2431dbe853a8cf69c3e249e0e94c5fb
@@ -2998,9 +2998,6 @@ transitions:
 - state: done
   actor: agent:83bb085ccd05-188
   timestamp: 2026-12-26T00:44:03.697328859Z
-labels:
-- model:sonnet
-assigned: agent:83bb085ccd05-188
 ```
 
 ## Why
