@@ -3146,7 +3146,7 @@ blocked_by:
 blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-25T01:09:07.360766357Z
-updated: 2026-12-26T01:15:45.74910632Z
+updated: 2026-12-26T02:10:13.770179499Z
 sessions:
 - start_sha: a4e86f4959fefbc6924ff7e6c728cc824e143397
   end_sha: ""
@@ -3161,7 +3161,7 @@ labels:
 assigned: agent:83bb085ccd05-189
 ```
 
-perigrin: "Yes set up a cache like RD has so we stop re-parsing modules". Only the final path's build is kept; recorded statements are replayed; the limit is 160 MiB of heap. A module where a BEGIN block that reads its own path ran on an abandoned path is not cached. Branch `chart/module-cache`.
+perigrin: "Yes set up a cache like RD has so we stop re-parsing modules". Only the final path's build is kept; recorded statements are replayed; the limit is 80 MiB by its own estimate (160 at first; lowered by the orchestrator on 2026-12-26 after measuring: over the core library 190 MB less at the peak for 0.9 s more). A module where a BEGIN block that reads its own path ran on an abandoned path is not cached. Branch `chart/module-cache`.
 
 ## Acceptance criteria
 
