@@ -857,3 +857,86 @@ func TestNodeInferEmptyListReturn(t *testing.T) {
 		}
 	}
 }
+
+// TestPossibleUndefInPrintList: the undef of a builtin CORE.tpm declares T|Undef is possible, so WarnPossibleUndef alone
+// reports it, in print's list, an operand, another builtin's argument, a variable and a sub's return, and one that is
+// all a call gives is reported by default. perl 5.42.0 -w is silent on each of the first and says "Use of uninitialized
+// value" of each of the others.
+func TestPossibleUndefInPrintList(t *testing.T) {
+	const one = `sub one ($) { return $_[0] } `
+	possible := []string{
+		one + `print prototype(\&one), "\n";`,
+		one + `print "a" . prototype(\&one);`,
+		one + `print uc(prototype(\&one));`,
+		one + `my $p = prototype(\&one); print $p, "\n";`,
+		one + `print scalar(prototype(\&one)), "\n";`,
+		one + `sub k { return prototype(\&one) } print k(), "\n";`,
+		`my %h = (a => 1); print "a" . each(%h);`,
+		`sub w { return "a" . wantarray } my $v = w();`,
+	}
+	certain := []string{
+		`print undef, "\n";`,
+		`sub e { return undef } print e(), "\n";`,
+		`print "a" . scalar(undef);`,
+	}
+	for _, warn := range []bool{false, true} {
+		for i, src := range append(slices.Clone(possible), certain...) {
+			want := 1
+			if i < len(possible) && !warn {
+				want = 0
+			}
+			idx := infer.NewNodeProjectIndex(load.INC{})
+			idx.Options.WarnPossibleUndef = warn
+			res, err := idx.AnalyzeFile(filepath.Join(writeFiles(t, t.TempDir(), map[string]string{"main.pl": src + "\n"}), "main.pl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.Diagnostics) != want {
+				t.Errorf("warn %v: %s\n%v, want %d", warn, src, res.Diagnostics, want)
+			}
+		}
+	}
+}
+
+// TestUndefOnOnePathIsANote: an undef that one path of several gives, by a return of a sub of the file, an arm of a
+// ternary or a branch, is a note that says which line gives it (perigrin, 2026-12-26: "Give a note"), and one that every
+// path gives is an error. WarnPossibleUndef changes neither. perl 5.42.0 -w is silent on each of the first, run with no
+// argument, and says "Use of uninitialized value" of each of the others.
+func TestUndefOnOnePathIsANote(t *testing.T) {
+	const m2 = "sub m2 {\n return undef unless $_[0]; return 'x' }\n"
+	const line2 = "; line 2 gives the undef, on one path of several"
+	for _, warn := range []bool{false, true} {
+		for _, tc := range []struct {
+			src  string
+			note string
+		}{
+			{m2 + "print m2(1);", "type-mismatch call to print: argument 1 expects Str, got Undef|Str" + line2},
+			{m2 + "print 'a' . m2(1);", `coercion-mismatch right operand of ".": expected Str, got Undef|Str` + line2},
+			{m2 + "my $v = m2(1); print uc($v);", "type-mismatch call to uc: argument 1 expects Str, got Undef|Str" + line2},
+			{m2 + "sub k { my $r = m2(1); return $r }\nprint k();", "type-mismatch call to print: argument 1 expects Str, got Undef|Str" + line2},
+			{m2 + "print '' || m2(1);", "type-mismatch call to print: argument 1 expects Str, got Undef|Str" + line2},
+			{"sub c { return 1 if $_[0];\n return }\nprint 1 + c(1);", `coercion-mismatch right operand of "+": expected Num, got Undef|Int` + line2},
+			{"print !@ARGV ? 'x' :\n undef;", "type-mismatch call to print: argument 1 expects Str, got Undef|Str" + line2},
+			{"my $x = 'a'; if (@ARGV) {\n $x = undef } print uc($x);", "type-mismatch call to uc: argument 1 expects Str, got Undef|Str" + line2},
+			{"my $x =\n undef; $x = 'a' if !@ARGV; print uc($x);", "type-mismatch call to uc: argument 1 expects Str, got Undef|Str" + line2},
+			{"sub e { return undef } print e();", ""},
+			{"sub e { return undef if $_[0]; return } print 'a' . e();", ""},
+			{"print @ARGV ? undef : undef;", ""},
+			{"my $x = 'a'; if (@ARGV) { $x = undef } else { $x = undef } print uc($x);", ""},
+		} {
+			idx := infer.NewNodeProjectIndex(load.INC{})
+			idx.Options.WarnPossibleUndef = warn
+			res, err := idx.AnalyzeFile(filepath.Join(writeFiles(t, t.TempDir(), map[string]string{"main.pl": tc.src + "\n"}), "main.pl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			severity := infer.Info
+			if tc.note == "" {
+				severity = infer.Error
+			}
+			if ds := res.Diagnostics; len(ds) != 1 || ds[0].Severity != severity || tc.note != "" && messages(ds)[0] != tc.note {
+				t.Errorf("warn %v: %s\n%v, want one %v %q", warn, tc.src, ds, severity, tc.note)
+			}
+		}
+	}
+}

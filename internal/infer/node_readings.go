@@ -215,6 +215,8 @@ type nodeFacts struct {
 	class map[cst.ID]string
 	// possibleUndef marks a declared call whose Undef is possible rather than certain, as declaredCall says.
 	possibleUndef map[cst.ID]bool
+	// undefAt is the undefAt of the sub a call calls, or of the variable a node reads, by the node.
+	undefAt map[cst.ID]int
 	// lists is what a call of a sub the walk read gives in list context, by the call's node.
 	lists map[cst.ID]listReturn
 	// names is what each node that names a variable or a sub names where the walk read it, for the lookups by position.
@@ -226,7 +228,7 @@ func newNodeFacts() nodeFacts {
 		types: map[cst.ID]types.Type{}, readingTypes: map[cst.ID][]types.Type{}, kept: map[cst.ID][]int{},
 		settled: map[cst.ID]int{},
 		parens:  map[cst.ID]bool{}, ctx: map[cst.ID]types.Context{}, class: map[cst.ID]string{},
-		possibleUndef: map[cst.ID]bool{}, lists: map[cst.ID]listReturn{}, names: map[cst.ID]nodeName{},
+		possibleUndef: map[cst.ID]bool{}, undefAt: map[cst.ID]int{}, lists: map[cst.ID]listReturn{}, names: map[cst.ID]nodeName{},
 	}
 }
 
@@ -253,6 +255,7 @@ func (f *nodeFacts) take(from []nodeFacts) {
 	either := func(a, b bool) bool { return a || b }
 	takeMap(&f.parens, from, func(g nodeFacts) map[cst.ID]bool { return g.parens }, either)
 	takeMap(&f.possibleUndef, from, func(g nodeFacts) map[cst.ID]bool { return g.possibleUndef }, either)
+	takeMap(&f.undefAt, from, func(g nodeFacts) map[cst.ID]int { return g.undefAt }, func(a, _ int) int { return a })
 	takeMap(&f.lists, from, func(g nodeFacts) map[cst.ID]listReturn { return g.lists }, listReturn.join)
 	takeMap(&f.names, from, func(g nodeFacts) map[cst.ID]nodeName { return g.names }, func(a, _ nodeName) nodeName { return a })
 	takeMap(&f.ctx, from, func(g nodeFacts) map[cst.ID]types.Context { return g.ctx },

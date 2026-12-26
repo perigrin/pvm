@@ -1006,6 +1006,24 @@ ordinary coercion mismatch. The third still reports either way --
 `markPossibleUndef`; `internal/infer/infer.go`, `WarnPossibleUndef`;
 `internal/infer/warnpossibleundef_test.go`).
 
+A builtin's return that `CORE.tpm` declares `T|Undef` or `Maybe[T]` is a
+declared return too: `print prototype(\&f)` is silent, and reported under
+the flag (`builtinUndef` in `internal/infer/node_args.go`).
+
+### An undef on one path (*Implemented*)
+
+perigrin, 2026-12-26, asked what psc gives for an undef that only one
+path leaves, a note or nothing by default: "Give a note". It covers what
+no declaration states but the file shows: a sub of the same file with
+`return undef` or a bare `return` on one path, a ternary with undef in one
+arm, and a variable set to undef in one branch. perl warns only when that
+path is taken, and psc does not follow which one is. The note names the
+line that gives the undef, and `--warn-possible-undef` does not change it.
+An undef that every path gives is an error. A variable declared without a
+value and set on one path only, and what an earlier turn of a loop
+leaves, stay silent (`undefFrom` in `internal/infer/node_args.go`;
+`TestUndefOnOnePathIsANote`).
+
 ### Possible mismatch beside a fitting member (*Implemented*, 7fc02ddf)
 
 perigrin, 2026-10-21: "An argument whose union type has at least one
@@ -1015,9 +1033,9 @@ member is still a coercion-mismatch." Modelled on "Possible undef
 unless proven" above: a declared call's return can be a union psc
 cannot narrow further, and a union is judged member by member against
 the slot, Undef removed first and never itself a fitting member --
-Undef is possible-undef's own business, not this rule's, so a union
-whose only problem bit is Undef still reports unconditionally, as it
-always has. `Symbol::qualify`'s `Ref` candidate returns the reference
+Undef is possible-undef's own business, not this rule's, so this rule
+never excuses a union whose only problem bit is Undef: "Possible undef
+unless proven" and "An undef on one path" say what becomes of it. `Symbol::qualify`'s `Ref` candidate returns the reference
 it was given, unchanged (measured, `ref qualify({})` is `HASH`, not
 `GlobRef`), so `IO/Handle.pm:516`'s `tell qualify($_[0], caller) if
 ref($_[0])` sees a `Ref` -- `ScalarRef`, `ArrayRef`, `HashRef`,

@@ -4,6 +4,8 @@
 package infer
 
 import (
+	"bytes"
+	"cmp"
 	"fmt"
 	"maps"
 	"math"
@@ -361,6 +363,7 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 			sym.ElemType = types.Join(sym.ElemType, s.ElemType)
 			sym.KeyTypes = joinKeys(sym.KeyTypes, s.KeyTypes)
 			sym.PossibleUndef = sym.PossibleUndef || s.PossibleUndef
+			sym.undefAt = cmp.Or(sym.undefAt, s.undefAt)
 			sym.earlierTurn = max(sym.earlierTurn, s.earlierTurn)
 			if s.ClassType != sym.ClassType {
 				sym.ClassType = ""
@@ -475,6 +478,11 @@ func (w *nodeWalk[N]) report(d Diagnostic) {
 	if u := d.Unread; u.Module != "" { // perigrin, 2026-12-24: "accepted with a note unless we know exactly why perl would reject something"
 		d.Severity = Info
 		d.Message += ", unless " + u.Module + " changes that; it was not read in full: " + u.Reason
+	}
+	if d.undefAt > 0 { // perigrin, 2026-12-26, of an undef that only one path leaves: "Give a note"
+		d.Severity = Info
+		d.Message += fmt.Sprintf("; line %d gives the undef, on one path of several", 1+bytes.Count(w.src[:d.undefAt-1], []byte("\n")))
+		d.Suggestion = "test the value with `defined`, or give it a default with `//`"
 	}
 	if d.Code == CodeAmbiguous && w.ambiguousAt(d) {
 		return
@@ -660,10 +668,17 @@ func (w *nodeWalk[N]) checkOperand(n N, expected types.Type, op, side string) {
 	if !ok || w.opts.silenced(w.warningsOff, actual, expected) {
 		return
 	}
+	at := w.undefFrom(n, actual)
+	if rest := actual &^ types.Undef; at > 0 && !w.excusesMismatch(n, rest, expected) {
+		at = 0 // what is wrong is not the undef
+		if s, _, ok := operandMismatch(w.opts, rest, expected, op, side); ok {
+			severity = s
+		}
+	}
 	sp := n.Span()
 	w.report(Diagnostic{
 		StartByte: uint32(sp.Start), EndByte: uint32(sp.End),
-		Severity: severity, Code: CodeCoercionMismatch, Message: message,
+		Severity: severity, Code: CodeCoercionMismatch, Message: message, undefAt: at,
 	})
 }
 

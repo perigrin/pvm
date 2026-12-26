@@ -4,6 +4,7 @@
 package infer
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -16,9 +17,11 @@ import (
 // and whether one gives an undef that is not only possible: `return undef` and a bare `return` do, and the value of a
 // call of a sub a .tpm file declares Str|Undef does not, returned as it is or from a variable or a ternary.
 type subReturns struct {
-	t            types.Type
-	known, undef bool
-	list         listReturn
+	t     types.Type
+	known bool
+	// undef is 1 + the byte where the first such undef is given, 0 where none is.
+	undef int
+	list  listReturn
 }
 
 // listReturn is what a sub's returns give a call in list context: t is Unknown where each gives an empty list, `()` or
@@ -34,7 +37,7 @@ func (a listReturn) join(b listReturn) listReturn {
 
 // join is what two returns, or the returns of two paths, give together.
 func (a subReturns) join(b subReturns) subReturns {
-	return subReturns{t: types.Join(a.t, b.t), known: a.known && b.known, undef: a.undef || b.undef, list: a.list.join(b.list)}
+	return subReturns{t: types.Join(a.t, b.t), known: a.known && b.known, undef: cmp.Or(a.undef, b.undef), list: a.list.join(b.list)}
 }
 
 // callRule types reading r of n where its kind is one of the call, sub, package and use rules, and reports whether it
@@ -197,13 +200,13 @@ func (w *nodeWalk[N]) each(n N, f func(N)) {
 }
 
 // returned records a return of the sub being walked whose arguments are args: its value is the last of them, as perl
-// gives a list in scalar context, and undef where there is none. `sub r { return ("a", 2) }` makes `my $v = r()` 2 on
+// gives a list in scalar context, and undef where there is none. n is the return. `sub r { return ("a", 2) }` makes `my $v = r()` 2 on
 // perl 5.42.0.
-func (w *nodeWalk[N]) returned(args []N) {
+func (w *nodeWalk[N]) returned(n N, args []N) {
 	if w.returns == nil {
 		return
 	}
-	rs := subReturns{t: types.Undef, known: true, undef: true}
+	rs := subReturns{t: types.Undef, known: true, undef: 1 + n.Span().Start}
 	if len(args) > 0 {
 		rs = w.lastValue(args[len(args)-1])
 		rs.list = w.itemsInList(args)
@@ -216,12 +219,16 @@ func (w *nodeWalk[N]) lastValue(n N) subReturns {
 	list := w.inList(n)
 	if items, ok := w.parenthesized(n); ok {
 		if len(items) == 0 {
-			return subReturns{t: types.Undef, known: true, undef: true}
+			return subReturns{t: types.Undef, known: true, undef: 1 + n.Span().Start}
 		}
 		n = items[len(items)-1]
 	}
 	t := w.typeOf(n)
-	return subReturns{t: t, known: t != types.Unknown, undef: t&types.Undef != 0 && !w.markedPossibleUndef(n), list: list}
+	undef := 0
+	if t&types.Undef != 0 && !w.markedPossibleUndef(n) {
+		undef = cmp.Or(w.undefSource(n), 1+n.Span().Start)
+	}
+	return subReturns{t: t, known: t != types.Unknown, undef: undef, list: list}
 }
 
 // itemsInList is what the items of a list give together: one of no known type may be anything, a Scalar.
@@ -434,7 +441,8 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 	}
 	if rs = rs.join(w.implicitReturn(body)); rs.known && rs.t != types.Unknown {
 		w.st.UpdateReturnType(key, rs.t)
-		w.st.UpdatePossibleUndef(key, rs.t&types.Undef != 0 && !rs.undef)
+		w.st.UpdatePossibleUndef(key, rs.t&types.Undef != 0 && rs.undef == 0)
+		w.st.update(key, func(s *Symbol) { s.undefAt = rs.undef })
 		w.st.update(key, func(s *Symbol) { s.list = rs.list })
 	}
 }
@@ -638,7 +646,7 @@ func (w *nodeWalk[N]) called(name string, n N, args []N, amper, bare bool) types
 	if c.possible {
 		w.markPossibleUndef(n, c.ret)
 	}
-	w.lists[n.ID()] = c.list
+	w.lists[n.ID()], w.undefAt[n.ID()] = c.list, c.undefAt
 	return c.ret
 }
 
@@ -694,7 +702,7 @@ func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 	q := qualify(name, w.pkg)
 	if sym, ok := w.lexicalSub(name, pos); ok {
 		if sym.our == "" {
-			return callee{ret: sym.ReturnType, possible: sym.PossibleUndef, list: sym.list}, sym.ReturnType != types.Unknown
+			return callee{ret: sym.ReturnType, possible: sym.PossibleUndef, undefAt: sym.undefAt, list: sym.list}, sym.ReturnType != types.Unknown
 		}
 		name, q = sym.our, sym.our
 	}
@@ -708,7 +716,7 @@ func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 		return c, ok
 	}
 	if defined && own.Kind == SymSubroutine {
-		return callee{ret: own.ReturnType, possible: own.PossibleUndef, list: own.list}, own.ReturnType != types.Unknown
+		return callee{ret: own.ReturnType, possible: own.PossibleUndef, undefAt: own.undefAt, list: own.list}, own.ReturnType != types.Unknown
 	}
 	module := ""
 	if w.opts.Loaded != nil {

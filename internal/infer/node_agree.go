@@ -128,7 +128,7 @@ func joinRest(a, b Symbol) Symbol {
 		return a
 	}
 	return Symbol{Name: a.Name, Type: a.Type, ElemType: a.ElemType, Kind: a.Kind, StartByte: a.StartByte,
-		EndByte: a.EndByte, decl: a.decl, body: a.body, our: a.our, written: a.written, was: a.was, PossibleUndef: a.PossibleUndef,
+		EndByte: a.EndByte, decl: a.decl, body: a.body, our: a.our, written: a.written, was: a.was, PossibleUndef: a.PossibleUndef, undefAt: a.undefAt,
 		earlierTurn: a.earlierTurn}
 }
 
@@ -186,7 +186,7 @@ func (c *comparison) symbols(v scopedName, a, b entry) {
 	b.Type, b.ElemType, b.ReturnType, b.list, b.ClassType, b.KeyTypes = a.Type, a.ElemType, a.ReturnType, a.list, a.ClassType, a.KeyTypes
 	// Where it is declared and as what, what a `my sub` of its name was before, and the marks that only a warning reads.
 	b.StartByte, b.EndByte, b.decl, b.written, b.was = a.StartByte, a.EndByte, a.decl, a.written, a.was
-	b.PossibleUndef, b.earlierTurn = a.PossibleUndef, a.earlierTurn
+	b.PossibleUndef, b.undefAt, b.earlierTurn = a.PossibleUndef, a.undefAt, a.earlierTurn
 	if !reflect.DeepEqual(a.Symbol, b.Symbol) {
 		c.full, c.declare = false, true
 	}

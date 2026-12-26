@@ -77,6 +77,9 @@ type Symbol struct {
 	// (narrow, ops.go), so a variable reassigned from an ordinary value
 	// loses a stale mark from an earlier one.
 	PossibleUndef bool
+	// undefAt is 1 + the byte where the variable, or the sub's return, was given the undef it may hold, 0 where that is
+	// not known or the undef is only possible.
+	undefAt int
 	// earlierTurn marks an undef from before the loop being walked, which a turn before may have replaced, as enterLoop
 	// says: it is one more than the place of the loop's body, as place says, 0 for no mark.
 	earlierTurn int

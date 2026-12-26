@@ -47,6 +47,8 @@ type Diagnostic struct {
 	Suggestion string // guard suggestion text, e.g. "Add guard: if (defined($x)) { ... }"
 	// Unread is the import a note rests on that would be an error, had the loader read all of it; the zero Unread elsewhere.
 	Unread load.Unread
+	// undefAt is 1 + the byte where the undef a note rests on is given, where only one path of several gives it, 0 elsewhere.
+	undefAt int
 }
 
 // Machine-readable diagnostic code constants.

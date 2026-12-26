@@ -99,8 +99,11 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 				return t
 			}
 		}
-		if sym, ok := w.st.Lookup(sigil + name); ok && sigil == "$" && (sym.PossibleUndef || w.maySkip(sym)) {
-			w.possibleUndef[n.ID()] = true // for a sub's return, read once its scope is closed
+		if sym, ok := w.st.Lookup(sigil + name); ok && sigil == "$" { // for a sub's return, read once its scope is closed
+			w.undefAt[n.ID()] = sym.undefAt
+			if sym.PossibleUndef || w.maySkip(sym) {
+				w.possibleUndef[n.ID()] = true
+			}
 		}
 		return w.lookupVar(sigil, name)
 	case rArylen:
@@ -453,7 +456,7 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 		return types.Unknown
 	}
 	if base == "return" {
-		w.returned(args)
+		w.returned(n, args)
 	}
 	if base == "undef" {
 		w.escape(args...)
@@ -615,7 +618,12 @@ func (w *nodeWalk[N]) narrow(sigil, name string, init N, t types.Type) types.Typ
 	if sigil == "$" {
 		u, _ := w.unwrap(init)
 		w.st.UpdateClassType(full, w.class[u.ID()])
-		w.st.UpdatePossibleUndef(full, w.markedPossibleUndef(init))
+		possible, at := w.markedPossibleUndef(init), 0
+		if !possible && t&types.Undef != 0 {
+			at = w.undefSource(init)
+		}
+		w.st.UpdatePossibleUndef(full, possible)
+		w.st.update(full, func(s *Symbol) { s.undefAt = at })
 	}
 	return t
 }
