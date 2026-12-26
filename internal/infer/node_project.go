@@ -28,7 +28,8 @@ type NodeProjectIndex struct {
 	// one of its own; indexes on different @INCs may be given the same, before either analyses a file.
 	Cache *load.ModuleCache
 	inc   load.INC
-	// modules is each module asked for, by name; files each file analysed, or being analysed, by path.
+	// modules is each module asked for, by name; files each file analysed, or being analysed, by path, empty without
+	// FollowSource.
 	modules map[string]*nodeModule
 	files   map[string]*NodeFileAnalysis
 	// analysed is every path analysed, in the order analysed.
@@ -71,9 +72,10 @@ func NewNodeProjectIndex(inc load.INC) *NodeProjectIndex {
 }
 
 // AnalyzeFile loads the file at path through the chart's loader on the index's @INC, parses it under the scope the
-// loader gives, and analyses it with AnalyzeNode over this index. A file is analysed once; asked again, or while its
-// analysis is under way, it is the analysis made, which a call back into it reads before its subs are known. A file
-// the chart refuses is an error; perl's compile errors at its imports are the analysis's Loaded.Errors.
+// loader gives, and analyses it with AnalyzeNode over this index. With FollowSource a file is analysed once; asked again,
+// or while its analysis is under way, it is the analysis made, which a call back into it reads before its subs are
+// known. Without it the index does not hold the analysis, and asked again makes another. A file the chart refuses is an
+// error; perl's compile errors at its imports are the analysis's Loaded.Errors.
 func (idx *NodeProjectIndex) AnalyzeFile(path string) (*NodeFileAnalysis, error) {
 	if a, ok := idx.files[path]; ok {
 		return a, nil
@@ -115,7 +117,9 @@ func (idx *NodeProjectIndex) AnalyzeSource(path string, src []byte) (*NodeFileAn
 		return nil, refused
 	}
 	a := &NodeFileAnalysis{NodeAnalysis: &NodeAnalysis{Symbols: NewSymbolTable()}, SPPF: s, Loaded: loaded}
-	idx.files[path] = a
+	if idx.FollowSource {
+		idx.files[path] = a // only a call followed into the file reads it again
+	}
 	idx.analysed = append(idx.analysed, path)
 	opts := idx.Options
 	opts.Loaded, opts.Index = loaded, idx
