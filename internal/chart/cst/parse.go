@@ -23,6 +23,12 @@ var committedGrammar = sync.OnceValues(func() (*grammar.Grammar, error) {
 // not read (its result's Unread) and resolve's loader gaps are given only where the caller went through the loader. A
 // zero scope parses src as if nothing were imported.
 func Parse(src []byte, scope forest.Scope) (*SPPF, forest.Refusal, error) {
+	return ParseFrom(nil, src, scope)
+}
+
+// ParseFrom is Parse for a caller that may have f, the forest forest.Parse gives src under scope (load's Resolved); a nil
+// f has src parsed.
+func ParseFrom(f *forest.Forest, src []byte, scope forest.Scope) (*SPPF, forest.Refusal, error) {
 	tab, err := recognize.Embedded()
 	if err != nil {
 		return nil, forest.Refusal{}, err
@@ -31,9 +37,11 @@ func Parse(src []byte, scope forest.Scope) (*SPPF, forest.Refusal, error) {
 	if err != nil {
 		return nil, forest.Refusal{}, err
 	}
-	f, ref := forest.Parse(tab, src, scope)
 	if f == nil {
-		return nil, ref, nil
+		var ref forest.Refusal
+		if f, ref = forest.Parse(tab, src, scope); f == nil {
+			return nil, ref, nil
+		}
 	}
-	return NewSPPF(g, tab, f), ref, nil
+	return NewSPPF(g, tab, f), forest.Refusal{}, nil
 }

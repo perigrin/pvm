@@ -86,6 +86,7 @@ func (w *nodeWalk[N]) callRule(kind nodeRule, n N, r int) (types.Type, bool) {
 // and what it does to one is not kept, except that one it writes is widened after it. It is what f's returns give.
 func (w *nodeWalk[N]) code(body N, f func()) subReturns {
 	saved, pkg, strict, match, off, elems, left := w.returns, w.pkg, w.strict, w.match, w.warningsOff, w.elems, w.left
+	defer func(was []string) { w.jumps = was }(w.jumps)
 	defer func(was []string) { w.defined = was }(w.defined)
 	w.elems, w.left, w.defined = nil, nil, nil // the elements may be written, and the loops and evals over, when it is called
 	w.returns, w.match = &subReturns{known: true}, ""
@@ -257,7 +258,7 @@ func (w *nodeWalk[N]) inList(n N) listReturn {
 		if op := w.text(u.Child(0, 1)); w.core.yieldsOperand(op) {
 			left := w.valueOf(u.Child(0, 0))
 			if w.core.testsDefined(op) {
-				left &^= types.Undef
+				left = lessUndef(left)
 			}
 			return listReturn{t: left, undef: left&types.Undef != 0}.join(w.inList(u.Child(0, 2)))
 		}
@@ -380,7 +381,7 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 	name, proto, body, lexical, our, method, hasBody := h.name, h.proto, h.body, h.lexical, h.our, h.method, h.hasBody
 	sp := n.Span()
 	sym := Symbol{Name: "&" + name, Type: types.Code, Kind: SymSubroutine, StartByte: uint32(sp.Start), EndByte: uint32(sp.End),
-		decl: n.ID(), proto: proto, parens: h.parens, body: hasBody}
+		decl: n.ID(), proto: proto, parens: h.parens, body: hasBody, written: name}
 	q, scope, key := qualify(name, w.pkg), w.st.current, sym.Name
 	switch {
 	case our:
@@ -410,6 +411,7 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 			w.st.put(scopedName{w.st.root, q}, own)
 		}
 	}
+	defer w.st.Hoist()() // perl defines it where nothing runs too
 	var rs subReturns
 	if hasBody {
 		pkg := w.pkg
@@ -525,6 +527,7 @@ func (w *nodeWalk[N]) declareSigVar(n N, r int) {
 		Name: v, Type: sigilTypes[v[:1]], Kind: SymVariable,
 		StartByte: uint32(sp.Start), EndByte: uint32(sp.End), decl: leaf.ID(),
 	})
+	w.nameVar(n, v, sigilTypes[v[:1]])
 }
 
 // packageStmt walks a package or class statement: `package NAME;` puts NAME in force to the end of the enclosing
@@ -604,6 +607,7 @@ func (w *nodeWalk[N]) call(n N, r int) types.Type {
 	if d, ok := w.declaredSub(name, n.Span().Start); name != "" && !std && !w.quoted[n.ID()] && (!ok || !amper && d.proto == "" && w.protoUnread(name, n.Span().Start)) {
 		w.undeclared(n, name)
 	}
+	w.nameSub(n.Child(r, 0), name, n.Span().Start)
 	if !amper && !w.checkPrototype(name, n, args) {
 		return types.Unknown
 	}

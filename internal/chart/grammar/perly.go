@@ -1001,66 +1001,66 @@ var perlyClasses = []ClassDecl{
 	{"CAST_STAR", TokenClass{Kind: ptr(lexer.Variable), Text: ptr("$*"), Prev1: &arrow}},
 	{"CAST_STAR", TokenClass{Kind: ptr(lexer.Variable), Text: ptr("**"), Prev1: &arrow}},
 
-	{"KW_FORMAT", TokenClass{Kind: ptr(lexer.Word), Text: ptr("format")}},
+	{"KW_FORMAT", TokenClass{Kind: ptr(lexer.Word), Text: ptr("format"), Strong: true}},
 
 	// toke.c KEY_package (8858) is KW_PACKAGE wherever the word is a keyword.
-	{"KW_PACKAGE", TokenClass{Kind: ptr(lexer.Word), Text: ptr("package")}},
+	{"KW_PACKAGE", TokenClass{Kind: ptr(lexer.Word), Text: ptr("package"), Strong: true}},
 
 	// toke.c KEY_class (8376) is KW_CLASS wherever the word is a keyword; the chart does not track the feature.
 	{"KW_CLASS", TokenClass{Kind: ptr(lexer.Word), Text: ptr("class")}},
 
-	{"KW_LOCAL", TokenClass{Kind: ptr(lexer.Word), Text: ptr("local")}},
+	{"KW_LOCAL", TokenClass{Kind: ptr(lexer.Word), Text: ptr("local"), Strong: true}},
 
-	{"KW_MY", TokenClass{Kind: ptr(lexer.Word), Text: ptr("my")}},
+	{"KW_MY", TokenClass{Kind: ptr(lexer.Word), Text: ptr("my"), Strong: true}},
 	// toke.c yyl_foreach croaks "Missing $ on loop variable" for `for our (` and `for state (` where
 	// PL_expect is XSTATE, so each of our and state is a class unless it follows a for at a statement start.
-	{"KW_MY", TokenClass{Kind: ptr(lexer.Word), Text: ptr("our"), NotNext: nextNotParen}},
-	{"KW_MY", TokenClass{Kind: ptr(lexer.Word), Text: ptr("our"), NotPrev1: forWords}},
-	{"KW_MY", TokenClass{Kind: ptr(lexer.Word), Text: ptr("our"), NotPrev2: stateStarts}},
-	{"KW_MY", TokenClass{Kind: ptr(lexer.Word), Text: ptr("state"), NotNext: nextNotParen}},
-	{"KW_MY", TokenClass{Kind: ptr(lexer.Word), Text: ptr("state"), NotPrev1: forWords}},
-	{"KW_MY", TokenClass{Kind: ptr(lexer.Word), Text: ptr("state"), NotPrev2: stateStarts}},
+	{"KW_MY", TokenClass{Kind: ptr(lexer.Word), Text: ptr("our"), NotNext: nextNotParen, Strong: true}},
+	{"KW_MY", TokenClass{Kind: ptr(lexer.Word), Text: ptr("our"), NotPrev1: forWords, Strong: true}},
+	{"KW_MY", TokenClass{Kind: ptr(lexer.Word), Text: ptr("our"), NotPrev2: stateStarts, Strong: true}},
+	{"KW_MY", TokenClass{Kind: ptr(lexer.Word), Text: ptr("state"), NotNext: nextNotParen, Strong: true}},
+	{"KW_MY", TokenClass{Kind: ptr(lexer.Word), Text: ptr("state"), NotPrev1: forWords, Strong: true}},
+	{"KW_MY", TokenClass{Kind: ptr(lexer.Word), Text: ptr("state"), NotPrev2: stateStarts, Strong: true}},
 
 	// toke.c KEY_field (8537).
 	{"KW_FIELD", TokenClass{Kind: ptr(lexer.Word), Text: ptr("field")}},
 
-	{"KW_IF", TokenClass{Kind: ptr(lexer.Word), Text: ptr("if")}},
+	{"KW_IF", TokenClass{Kind: ptr(lexer.Word), Text: ptr("if"), Strong: true}},
 
-	{"KW_ELSE", TokenClass{Kind: ptr(lexer.Word), Text: ptr("else")}},
+	{"KW_ELSE", TokenClass{Kind: ptr(lexer.Word), Text: ptr("else"), Strong: true}},
 
-	{"KW_ELSIF", TokenClass{Kind: ptr(lexer.Word), Text: ptr("elsif")}},
+	{"KW_ELSIF", TokenClass{Kind: ptr(lexer.Word), Text: ptr("elsif"), Strong: true}},
 
-	{"KW_UNLESS", TokenClass{Kind: ptr(lexer.Word), Text: ptr("unless")}},
+	{"KW_UNLESS", TokenClass{Kind: ptr(lexer.Word), Text: ptr("unless"), Strong: true}},
 
-	{"KW_FOR", TokenClass{Kind: ptr(lexer.Word), Text: ptr("for")}},
-	{"KW_FOR", TokenClass{Kind: ptr(lexer.Word), Text: ptr("foreach")}},
+	{"KW_FOR", TokenClass{Kind: ptr(lexer.Word), Text: ptr("for"), Strong: true}},
+	{"KW_FOR", TokenClass{Kind: ptr(lexer.Word), Text: ptr("foreach"), Strong: true}},
 
-	{"KW_UNTIL", TokenClass{Kind: ptr(lexer.Word), Text: ptr("until")}},
+	{"KW_UNTIL", TokenClass{Kind: ptr(lexer.Word), Text: ptr("until"), Strong: true}},
 
-	{"KW_WHILE", TokenClass{Kind: ptr(lexer.Word), Text: ptr("while")}},
+	{"KW_WHILE", TokenClass{Kind: ptr(lexer.Word), Text: ptr("while"), Strong: true}},
 
 	{"KW_CONTINUE", TokenClass{Kind: ptr(lexer.Word), Text: ptr("continue"), Next: &blockOpen}},
 
-	{"KW_GIVEN", TokenClass{Kind: ptr(lexer.Word), Text: ptr("given")}},
+	{"KW_GIVEN", TokenClass{Kind: ptr(lexer.Word), Text: ptr("given"), Strong: true}},
 
-	{"KW_WHEN", TokenClass{Kind: ptr(lexer.Word), Text: ptr("when")}},
+	{"KW_WHEN", TokenClass{Kind: ptr(lexer.Word), Text: ptr("when"), Strong: true}},
 
-	{"KW_DEFAULT", TokenClass{Kind: ptr(lexer.Word), Text: ptr("default")}},
+	{"KW_DEFAULT", TokenClass{Kind: ptr(lexer.Word), Text: ptr("default"), Strong: true}},
 
-	{"KW_TRY", TokenClass{Kind: ptr(lexer.Word), Text: ptr("try")}},
+	{"KW_TRY", TokenClass{Kind: ptr(lexer.Word), Text: ptr("try"), Strong: true}},
 
 	{"KW_CATCH", TokenClass{Kind: ptr(lexer.Word), Text: ptr("catch")}},
 
-	{"KW_FINALLY", TokenClass{Kind: ptr(lexer.Word), Text: ptr("finally")}},
+	{"KW_FINALLY", TokenClass{Kind: ptr(lexer.Word), Text: ptr("finally"), Strong: true}},
 
-	{"KW_DEFER", TokenClass{Kind: ptr(lexer.Word), Text: ptr("defer")}},
+	{"KW_DEFER", TokenClass{Kind: ptr(lexer.Word), Text: ptr("defer"), Strong: true}},
 
 	{"KW_REQUIRE", TokenClass{Kind: ptr(lexer.Word), Text: ptr("require"), Strong: true}},
 
 	{"KW_DO", TokenClass{Kind: ptr(lexer.Word), Text: ptr("do")}},
 
-	{"KW_USE_or_NO", TokenClass{Kind: ptr(lexer.Word), Text: ptr("use")}},
-	{"KW_USE_or_NO", TokenClass{Kind: ptr(lexer.Word), Text: ptr("no")}},
+	{"KW_USE_or_NO", TokenClass{Kind: ptr(lexer.Word), Text: ptr("use"), Strong: true}},
+	{"KW_USE_or_NO", TokenClass{Kind: ptr(lexer.Word), Text: ptr("no"), Strong: true}},
 
 	// toke.c (yyl_sub, toke.c:5874) names the sub when an identifier, :: or ' follows, and takes it as anonymous
 	// otherwise (toke.c:5967, 5975). The seven words that really_sub takes by name when a statement may
@@ -1068,21 +1068,21 @@ var perlyClasses = []ClassDecl{
 	// once, and perl refuses `BEGIN foo {}`. The _sig pair is the same word under the signatures feature
 	// (toke.c:5965-5975, is_sigsub): the chart does not track the feature, so each `sub` is both of its
 	// pair, and the lexer's tokens make the split (a Prototype token after the name, or parentheses).
-	{"KW_SUB_named", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sub"), NextName: true}},
+	{"KW_SUB_named", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sub"), NextName: true, Strong: true}},
 	// shortcut: the seven words take no prototype, as the lexer scans one only after sub NAME (01a1a44e-8f26-706b-96d4-b3e6d7f55c3f), upgrade when it scans one after them.
 	{"KW_SUB_named", TokenClass{Kind: ptr(lexer.Word), Text: ptr("AUTOLOAD"), NotNextName: true}},
 	{"KW_SUB_named", TokenClass{Kind: ptr(lexer.Word), Text: ptr("DESTROY"), NotNextName: true}},
-	{"KW_SUB_named", TokenClass{Kind: ptr(lexer.Word), Text: ptr("BEGIN"), NotNextName: true}},
+	{"KW_SUB_named", TokenClass{Kind: ptr(lexer.Word), Text: ptr("BEGIN"), NotNextName: true, Strong: true}},
 	{"KW_SUB_named", TokenClass{Kind: ptr(lexer.Word), Text: ptr("UNITCHECK"), NotNextName: true}},
 	{"KW_SUB_named", TokenClass{Kind: ptr(lexer.Word), Text: ptr("CHECK"), NotNextName: true}},
 	{"KW_SUB_named", TokenClass{Kind: ptr(lexer.Word), Text: ptr("INIT"), NotNextName: true}},
 	{"KW_SUB_named", TokenClass{Kind: ptr(lexer.Word), Text: ptr("END"), NotNextName: true}},
 
-	{"KW_SUB_named_sig", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sub"), NextName: true}},
+	{"KW_SUB_named_sig", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sub"), NextName: true, Strong: true}},
 
-	{"KW_SUB_anon", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sub"), NotNextName: true}},
+	{"KW_SUB_anon", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sub"), NotNextName: true, Strong: true}},
 
-	{"KW_SUB_anon_sig", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sub"), NotNextName: true}},
+	{"KW_SUB_anon_sig", TokenClass{Kind: ptr(lexer.Word), Text: ptr("sub"), NotNextName: true, Strong: true}},
 
 	// toke.c names the method as it names a sub (yyl_sub, 5874, 5906): the same split on a name that follows.
 	{"KW_METHOD_named", TokenClass{Kind: ptr(lexer.Word), Text: ptr("method"), NextName: true}},
@@ -1321,7 +1321,7 @@ var perlyClasses = []ClassDecl{
 
 	// SUBLEXEND
 
-	{"PHASER", TokenClass{Kind: ptr(lexer.Word), Text: ptr("ADJUST")}}, // PHASERBLOCK(KEY_ADJUST), toke.c:8331
+	{"PHASER", TokenClass{Kind: ptr(lexer.Word), Text: ptr("ADJUST"), Strong: true}}, // PHASERBLOCK(KEY_ADJUST), toke.c:8331
 
 	// OROP
 

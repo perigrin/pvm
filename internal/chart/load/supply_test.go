@@ -4,15 +4,18 @@
 package load
 
 import (
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/recognize"
 )
 
 // attempt parses src, prelude before it, and gives whether it has a tree and the gaps at or after the prelude's end.
+// Where the scope alone does not accept src, Retry with its refusal must give what Parse gives.
 func attempt(t *testing.T, prelude, src string) (*Result, bool, []Unread) {
 	t.Helper()
 	tab, err := recognize.Embedded()
@@ -22,6 +25,12 @@ func attempt(t *testing.T, prelude, src string) (*Result, bool, []Unread) {
 	full := prelude + src + "\n"
 	res := Load([]byte(full))
 	f, _ := res.Parse(tab, []byte(full))
+	again := Load([]byte(full))
+	if first, ref := forest.Parse(tab, []byte(full), again.Scope()); first == nil {
+		if g, err := again.Retry([]byte(full), ref); err != nil || (g == nil) != (f == nil) || !reflect.DeepEqual(again.Unread, res.Unread) {
+			t.Errorf("%s: Retry gives a tree %v, gaps %v, %v; Parse a tree %v, gaps %v", full, g != nil, again.Unread, err, f != nil, res.Unread)
+		}
+	}
 	var at []Unread
 	for _, u := range res.Unread {
 		if u.Pos >= len(prelude) {

@@ -128,7 +128,8 @@ func joinRest(a, b Symbol) Symbol {
 		return a
 	}
 	return Symbol{Name: a.Name, Type: a.Type, ElemType: a.ElemType, Kind: a.Kind, StartByte: a.StartByte,
-		EndByte: a.EndByte, decl: a.decl, body: a.body, our: a.our, was: a.was, PossibleUndef: a.PossibleUndef}
+		EndByte: a.EndByte, decl: a.decl, body: a.body, our: a.our, written: a.written, was: a.was, PossibleUndef: a.PossibleUndef,
+		earlierTurn: a.earlierTurn}
 }
 
 // walkedReading is one reading as it was walked: its type, its frame, what it found of the nodes under it, what it left
@@ -183,8 +184,9 @@ func (c *comparison) symbols(v scopedName, a, b entry) {
 		same(c, &c.vars, a.KeyTypes[k], b.KeyTypes[k])
 	}
 	b.Type, b.ElemType, b.ReturnType, b.list, b.ClassType, b.KeyTypes = a.Type, a.ElemType, a.ReturnType, a.list, a.ClassType, a.KeyTypes
-	// Where it is declared, what a `my sub` of its name was before, and the mark that only a warning reads.
-	b.StartByte, b.EndByte, b.decl, b.was, b.PossibleUndef = a.StartByte, a.EndByte, a.decl, a.was, a.PossibleUndef
+	// Where it is declared and as what, what a `my sub` of its name was before, and the marks that only a warning reads.
+	b.StartByte, b.EndByte, b.decl, b.written, b.was = a.StartByte, a.EndByte, a.decl, a.written, a.was
+	b.PossibleUndef, b.earlierTurn = a.PossibleUndef, a.earlierTurn
 	if !reflect.DeepEqual(a.Symbol, b.Symbol) {
 		c.full, c.declare = false, true
 	}
@@ -315,7 +317,11 @@ func (w *nodeWalk[N]) noteUse(n N, r int) {
 		return
 	}
 	list := n.Child(r, n.Children(r)-2)
-	w.brings[n.Span().End] = append(w.brings[n.Span().End], w.importNames(list)...)
+	items := w.items(list)
+	if w.text(n.Child(r, 2)) == "if" { // its condition brings nothing
+		items = items[min(1, len(items)):]
+	}
+	w.noteImports(n.Span().End, items)
 	for _, item := range w.items(list) {
 		if _, rule := w.unwrap(item); rule != "term ::= QWLIST" && rule != "term ::= THING" {
 			return
@@ -326,12 +332,16 @@ func (w *nodeWalk[N]) noteUse(n N, r int) {
 	}
 }
 
-// importNames is the subs the literal words of the import list n name, as Exporter reads it on perl 5.42.0: `!bar` takes
-// bar back, and so may a negated tag or pattern. What a tag or a pattern brings is not known here.
-func (w *nodeWalk[N]) importNames(n N) []string {
+// noteImports notes in w.brings the subs the literal words of the import list items name, for the statement that ends at
+// end, as Exporter reads it on perl 5.42.0: `!bar` takes bar back, and so may a negated tag or pattern. What a tag or a
+// pattern brings is not known here. A list with an item that is no literal, `'b'.'ar'`, is noted in w.partly.
+func (w *nodeWalk[N]) noteImports(end int, items []N) {
 	var out []string
-	for _, item := range w.items(n) {
-		words, _ := w.words(item)
+	for _, item := range items {
+		words, ok := w.words(item)
+		if !ok {
+			w.partly[end] = true
+		}
 		for _, word := range words {
 			not, negated := strings.CutPrefix(word, "!")
 			switch name := strings.TrimPrefix(word, "&"); {
@@ -344,19 +354,22 @@ func (w *nodeWalk[N]) importNames(n N) []string {
 			}
 		}
 	}
-	return out
+	w.brings[end] = append(w.brings[end], out...)
 }
 
-// noteBegin notes in w.brings what the `X->import(LIST)` calls in n, a BEGIN block, name.
+// noteBegin notes in w.brings what the `X->import(LIST)` and `import X LIST` calls in n, a BEGIN block, name.
 func (w *nodeWalk[N]) noteBegin(n N) {
 	end := n.Span().End
 	w.each(n, func(c N) {
 		for r := range c.Readings() {
-			if nodeRules[ruleText(c.Rule(r))] != rMethod || !w.calls(c, r, "import") {
+			indirect := c.Children(r) > 0 && strings.HasPrefix(c.Child(r, 0).Symbol(), "METHCALL") && w.text(c.Child(r, 0)) == "import"
+			if !indirect && (nodeRules[ruleText(c.Rule(r))] != rMethod || !w.calls(c, r, "import")) {
 				continue
 			}
 			for i := 1; i < c.Children(r); i++ {
-				w.brings[end] = append(w.brings[end], w.importNames(c.Child(r, i))...)
+				if a := c.Child(r, i); strings.HasSuffix(a.Symbol(), "expr") {
+					w.noteImports(end, w.items(a))
+				}
 			}
 		}
 	})
@@ -394,11 +407,12 @@ func (w *nodeWalk[N]) declareUnder(n N) {
 		for _, p := range pkgs {
 			names[qualify(d.name, p)] = true
 		}
+		written := d.name
 		w.st.update("&"+d.name, func(s *Symbol) { s.ReturnType, s.proto = types.Unknown, "" }) // a `my sub` it completes
 		for q := range names {
 			d.name, d.maybe = q, len(names) > 1
 			w.declareSub(d)
-			w.st.put(scopedName{w.st.root, q}, Symbol{Name: subSymbol(q), Type: types.Code, Kind: SymSubroutine, StartByte: uint32(d.pos), EndByte: uint32(d.pos)})
+			w.st.put(scopedName{w.st.root, q}, Symbol{Name: subSymbol(q), Type: types.Code, Kind: SymSubroutine, StartByte: uint32(d.pos), EndByte: uint32(d.pos), written: written})
 		}
 	}
 }

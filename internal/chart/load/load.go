@@ -8,6 +8,7 @@
 package load
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"maps"
 	"math"
@@ -40,19 +41,31 @@ type Decl struct {
 	Module         string
 	Pos            int
 	Package        string
+	// Replaces is whether it takes the place of a builtin of its name, as one perl marks imported does (GvIMPORTED_CV),
+	// or of a sub the file declares.
+	Replaces bool
+	// weak is whether it takes a builtin's place only where CORE::GLOBAL has no sub for it: a lock perl does not mark
+	// imported (toke.c, "any sub overrides weak keyword").
+	weak bool
 
 	// after is, of one a loaded module defines, how many declarations its scope held before it (fileScope.defines)
 	after int
 }
 
+// Overrides is whether d, a sub a builtin's name names in d's package, is what the name calls there: perl marks it
+// imported, or it may, its prototype not being read, or it is lexical. Any other leaves the name to the sub in
+// CORE::GLOBAL, else to the builtin, or for lock to d.
+func (d Decl) Overrides() bool { return d.Replaces && !d.weak || !d.PrototypeKnown || d.Lexical }
+
 // Unread is an import whose exports or hints were not read, so a word after Pos cannot be known: the module, the name
 // where one name's prototype alone is unknown ("" for the whole import, or a hint call it may make), the position and
 // package, and why. Hints is whether only hints are unread, the names being all known: the module's `.tpm` declares
-// them, or it is feature or experimental, which bring none. A hint gap in a module read from its source is not one,
-// since what is not read there may bring a name too, as an unread export_lexically does. Conditional is whether perl may
-// not run the import at all, a `use if` whose condition is not known true. What is unread is taken as absent. Anywhere is
-// whether code itself is unread, which may define subs in any package, and Around the package around the BEGIN block it
-// stands in, which it counts for too (In), "" for a choice between subs, whose package is known.
+// them, it is feature or experimental, which bring none, or what is not read is an assignment to $^H, `use integer`. Any
+// other hint gap in a module read from its source is not one, since what is not read there may bring a name too, as an
+// unread export_lexically does. Conditional is whether perl may not run the import at all, a `use if` whose condition is
+// not known true. What is unread is taken as absent. Anywhere is whether code itself is unread, which may define subs in
+// any package, and Around the package around the BEGIN block it stands in, which it counts for too (In), "" for a choice
+// between subs, whose package is known.
 type Unread struct {
 	Module, Name string
 	Pos          int
@@ -102,13 +115,17 @@ type Result struct {
 	Skipped   []Skipped
 	Error     *CompileError
 	Errors    []*CompileError
+	// Withheld are the modules and files not found at the file's statements that are no error since perl may find them,
+	// with why, in file order.
+	Withheld []Unread
 	// Opened is the end of the file's statement that led to the first load of a module from its .tpm, directly or
 	// through other modules, from which every package is open; 0 for none.
 	Opened int
 	// File is the file as the loader read it: the build of its decided path, every branch point decided in compile
 	// order. Its forest is not resolved, so it holds readings Scope rules out, and stands for some files perl refuses:
-	// a reader of the program calls Parse. The loader's own reading of the statements in it is safe, since resolve only
-	// drops readings: a statement not in every reading is a gap, and a module's facts are read once it is resolved.
+	// a reader of the program calls Parse, or Resolved. The loader's own reading of the statements in it is safe, since
+	// resolve only drops readings: a statement not in every reading is a gap, and a module's facts are read once it is
+	// resolved.
 	File *File
 	// decisions are the fix-up's at the file's branch points, in byte order.
 	decisions []forest.Decision
@@ -166,8 +183,11 @@ type session struct {
 	// resolved. whole is whether nothing of @INC lies between them unread.
 	front, back []string
 	whole       bool
-	// partial is why the whole @INC is not known, "" where it is.
+	// partial is the last thing that may have changed @INC, "" where the whole of it is known.
 	partial string
+	// ownEdit is whether partial is an @INC edit of the top-level file, which stands over what a module may have done:
+	// it is what a reader of the file can settle.
+	ownEdit bool
 	// cwd is the working directory as compile-time chdirs have left it ("" for this process's), and cwdUnknown why a
 	// chdir the loader cannot compute has left it unknown, "" where none has.
 	cwd, cwdUnknown string
@@ -202,6 +222,13 @@ type session struct {
 	// sourced what it has read of them, by module.
 	behind  *session
 	sourced map[string]sourceHints
+	// hintsKey is what it has been asked of them, unread reads each whose answer the cache held, and looks is what it
+	// found at each path it looked at, the sum of a source or why it read none, nil where that is not noted
+	hintsKey string
+	unread   []heldSource
+	looks    map[string]string
+	// shown is whether a source it was asked of shows a hint
+	shown bool
 }
 
 // entry is one module: its facts once read (nil if not), why not, and, while it compiles, the file and the first
@@ -379,7 +406,7 @@ func (s *session) coreOperators() ([]tpm.Operator, error) {
 		if !ok {
 			return nil, fmt.Errorf("CORE.tpm is not embedded")
 		}
-		f, err := tpm.ReadFacts(src)
+		f, err := tpm.DeclaredFacts(src)
 		if err != nil {
 			return nil, err
 		}
@@ -526,7 +553,9 @@ func (s *session) module(name string) *entry {
 const notFound = "not found"
 
 // NotFound is whether u is unread because no directory holds its module, or the source its .tpm leaves something to.
-func (u Unread) NotFound() bool { return strings.HasSuffix(u.Reason, notFound) }
+func (u Unread) NotFound() bool {
+	return strings.HasPrefix(u.Reason, notFound) || strings.HasSuffix(u.Reason, notFound)
+}
 
 // find is name's source as parse.DirLoader finds it, each @INC entry in order (a relative one against the
 // invocation's working directory): a module `My::Mod` as `My/Mod.pm` and
@@ -546,7 +575,7 @@ func (s *session) find(name string) ([]byte, string) {
 	reason := notFound
 	if ownPath(name) {
 		// perl reads it against its working directory, never through @INC
-		if src, err := parse.ReadSource(under(s.cwd, name)); err == nil {
+		if src, _, err := s.look(under(s.cwd, name)); err == nil {
 			return src, ""
 		}
 		return nil, notFound
@@ -556,13 +585,9 @@ func (s *session) find(name string) ([]byte, string) {
 			dir = filepath.Join(s.cwd, dir)
 		}
 		for _, rel := range rels {
-			path := under(dir, rel)
-			if _, err := os.Stat(path); err != nil {
-				continue
-			}
-			src, err := parse.ReadSource(path)
+			src, there, err := s.look(under(dir, rel))
 			if err != nil {
-				if reason == notFound {
+				if there && reason == notFound {
 					reason = err.Error()
 				}
 				continue
@@ -571,6 +596,41 @@ func (s *session) find(name string) ([]byte, string) {
 		}
 	}
 	return nil, reason
+}
+
+// look is the source of the file at path, or the error of reading it; there is false where there is none.
+func (s *session) look(path string) (src []byte, there bool, err error) {
+	if _, err = os.Stat(path); err == nil {
+		there = true
+		src, err = parse.ReadSource(path)
+	}
+	if s.looks != nil {
+		if err != nil {
+			s.looks[path] = err.Error()
+		} else {
+			sum := sha256.Sum256(src)
+			s.looks[path] = string(sum[:])
+		}
+	}
+	return src, there, err
+}
+
+// unchanged is whether each path looked at has what it had.
+func unchanged(looks map[string]string) bool {
+	now := &session{looks: map[string]string{}}
+	for path, found := range looks {
+		if now.look(path); now.looks[path] != found {
+			return false
+		}
+	}
+	return true
+}
+
+// tests notes that a read rests on a test of a file that no look tells the answer of, so that its answer is not held.
+func (s *session) tests() {
+	if s.looks != nil {
+		s.looks[""] = "a file test" // where unchanged finds no file
+	}
 }
 
 // under is path name from dir as perl joins them, not cleaned: the system finds a/../b.pl only where a is there.
@@ -624,6 +684,9 @@ func (s *session) locate(u use) *entry {
 		}
 		s.fail(u.module, u.end, fmt.Sprintf("Can't locate %s.pm in @INC%s %s", path, hint, s.checked()))
 	}
+	if s.nested == 0 && s.whole && s.partial != "" && !u.tried {
+		s.withhold(u.module, u.end, notFound+", but perl may look elsewhere: "+s.partial)
+	}
 	if s.inc.Known && s.partial != "" {
 		return &entry{reason: notFound + "; @INC is not known in full: " + s.partial}
 	}
@@ -634,6 +697,12 @@ func (s *session) locate(u use) *entry {
 func (s *session) fail(module string, pos int, message string) {
 	s.res.Errors = append(s.res.Errors, &CompileError{Module: module, Pos: pos, Message: message})
 	s.res.Error = s.res.Errors[0]
+}
+
+// withhold records a module or file not found at a statement of the top-level file ending at pos where perl may find it,
+// and why.
+func (s *session) withhold(module string, pos int, why string) {
+	s.res.Withheld = append(s.res.Withheld, Unread{Module: module, Pos: pos, Reason: why})
 }
 
 // checked is perl 5.42.0's list of the @INC entries a Can't locate searched: `(@INC entries checked: /a /b)`, and
@@ -673,11 +742,19 @@ func (st *statements) importFacts(pkg string, pos int) *Facts {
 	return facts
 }
 
-// unknown records why the whole @INC is no longer known, the first reason kept.
+// unknown records why the whole @INC is no longer known: the last reason, or the last of the top-level file's own edits.
 func (s *session) unknown(why string) {
-	if s.partial == "" {
+	if !s.ownEdit {
 		s.partial = why
 	}
+}
+
+// edited is unknown for an @INC edit.
+func (s *session) edited(why string) {
+	if s.nested == 0 {
+		s.partial, s.ownEdit = why, true
+	}
+	s.unknown(why)
 }
 
 // dirs are the entries of a `use lib` or an @INC edit's list, in the list's order. An entry not computed, or a code
@@ -691,9 +768,9 @@ func (s *session) dirs(list []item, where string) []string {
 		case it.kind == str && !(it.toks[0].text[0] == '"' && strings.ContainsAny(it.str, "$@")):
 			dirs = append(dirs, it.str)
 		case len(it.toks) > 0 && (it.toks[0].text == "sub" || it.toks[0].text == `\` && len(it.toks) > 1 && strings.HasPrefix(it.toks[1].text, "&")):
-			s.unknown(where + ": a code reference, an @INC hook")
+			s.edited(where + ": a code reference, an @INC hook")
 		default:
-			s.unknown(where + ": an entry is computed")
+			s.edited(where + ": an entry is computed")
 		}
 	}
 	return dirs
@@ -879,36 +956,60 @@ var startup = map[string]string{
 	"version::vcmp":                     ``,
 }
 
-// Accepts reports whether the chart accepts src, the file r loaded, as Parse reads it with the embedded tables: where it
-// does, r's scope then holds what an import not read may have brought, for a caller that parses through cst.
-func (r *Result) Accepts(src []byte) (bool, error) {
-	tab, err := recognize.Embedded()
-	if err != nil {
-		return false, err
-	}
-	f, _ := r.Parse(tab, src)
-	return f != nil, nil
-}
-
 // Parse is forest.Parse of src, the file r loaded, under r's scope, with each loader gap resolve gives added to
 // r.Unread at its statement's end, whether the chart accepts src or refuses it, so a consumer reads every loader gap
 // from Unread (perigrin: "Refusal.Gaps + loader channel (Recommended)").
 func (r *Result) Parse(tab *grammar.Tables, src []byte) (*forest.Forest, forest.Refusal) {
 	f, ref := forest.Parse(tab, src, r.Scope())
 	if f == nil {
-		f, ref = r.supply(tab, src, ref)
+		return r.retry(tab, src, ref)
 	}
-	gaps := ref.Gaps
+	r.noteGaps(f.Gaps)
+	return f, ref
+}
+
+// Retry is Parse of src, the file r loaded, with the embedded tables, for a caller that has had it refused at ref under
+// r's scope, by forest.Parse: the forest with what an import not read may have brought, or nil where ref stands.
+func (r *Result) Retry(src []byte, ref forest.Refusal) (*forest.Forest, error) {
+	tab, err := recognize.Embedded()
+	if err != nil {
+		return nil, err
+	}
+	f, _ := r.retry(tab, src, ref)
+	return f, nil
+}
+
+// retry is Parse from where forest.Parse has refused src at ref.
+func (r *Result) retry(tab *grammar.Tables, src []byte, ref forest.Refusal) (*forest.Forest, forest.Refusal) {
+	f, ref := r.supply(tab, src, ref)
 	if f != nil {
-		gaps = f.Gaps
+		r.noteGaps(f.Gaps)
+	} else {
+		r.noteGaps(ref.Gaps)
 	}
+	return f, ref
+}
+
+// noteGaps adds resolve's loader gaps to r.Unread.
+func (r *Result) noteGaps(gaps []forest.Gap) {
 	for _, g := range gaps {
 		u := Unread{Name: g.Name, Pos: g.Pos, Reason: g.Name + " is read once a module loaded from its .tpm has left every package open, and nothing the loader reads records it"}
 		if !slices.Contains(r.Unread, u) {
 			r.Unread = append(r.Unread, u)
 		}
 	}
-	return f, ref
+}
+
+// Resolved is forest.Parse of src, the file r loaded, under r's scope, made of the forest the load built, which it writes:
+// File's is no longer as built. It is nil where the caller parses src: the chart or the scope refuses it, src is a UTF-16
+// source or uses a library operator, or it was asked before.
+func (r *Result) Resolved(src []byte) *forest.Forest {
+	b := r.File
+	if b == nil || b.resolved || b.Forest == nil || b.Pos != nil {
+		return nil
+	}
+	b.resolved = true
+	return forest.Resolved(b.tab, b.Forest, b.Stream, src, r.Scope())
 }
 
 // Scope is r as resolve reads it (forest.Loaded): each declaration from its position, in its package, as load gives
@@ -931,12 +1032,12 @@ func (r *Result) Scope() forest.Scope {
 	}
 	for _, d := range r.Decls {
 		sc.Imports = append(sc.Imports, forest.Import{Name: d.Name, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown,
-			Lexical: d.Lexical, Pos: d.Pos, Package: d.Package})
+			Lexical: d.Lexical, Overrides: d.Overrides(), Pos: d.Pos, Package: d.Package})
 	}
 	sc.Imports = append(sc.Imports, r.words...)
 	for _, op := range r.Operators {
 		sc.LibraryOperators = append(sc.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level, Pos: op.Pos, Off: op.Off})
 	}
-	sc.Hints = featureHints(r.Hints)
+	sc.Hints = featureHints(r.Hints, r.Decls, func(d Decl) bool { return d.Replaces })
 	return sc
 }

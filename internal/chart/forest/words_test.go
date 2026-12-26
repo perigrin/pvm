@@ -81,7 +81,7 @@ func lexesInProportion(t *testing.T, s repeated) {
 		}
 		c := lex.LexChoices(src, false, tab.Tokens)
 		before := fixupParses.Load()
-		fixup(tab, r, c, src, func(int, lex.Path, *Forest) Scope { return Scope{} })
+		fixup(tab, r, c, src, func(int, lex.Path, func() *Forest) Scope { return Scope{} })
 		paths := int(fixupParses.Load() - before)
 		if nodes, toks := c.Size(); nodes > most*paths || toks > mostToks*paths {
 			t.Errorf("%s: the fix-up meets %d nodes and lexes %d tokens at %d repeats, on %d paths; want at most one walk's, %d and %d, a path",
@@ -147,11 +147,11 @@ func TestAbandonedPathsAreFreed(t *testing.T) {
 		{name: "hash config", unit: "cN { name => 'n', child => ", close: "}"},
 	} { // a word of its own at each repeat, so none starts as another was decided
 		src := s.source(40)
-		fixup(tab, r, lex.LexChoices(src, false, tab.Tokens), src, func(int, lex.Path, *Forest) Scope { return Scope{} })
+		fixup(tab, r, lex.LexChoices(src, false, tab.Tokens), src, func(int, lex.Path, func() *Forest) Scope { return Scope{} })
 		before := live()
 		c := lex.LexChoices(src, false, tab.Tokens)
 		paths := fixupParses.Load()
-		_, _, _, ds := fixup(tab, r, c, src, func(int, lex.Path, *Forest) Scope { return Scope{} })
+		_, _, _, ds := fixup(tab, r, c, src, func(int, lex.Path, func() *Forest) Scope { return Scope{} })
 		paths = fixupParses.Load() - paths
 		held := live() - before
 		dec := map[int]lexer.Reading{}
@@ -177,7 +177,7 @@ func TestAbandonedPathsAreFreed(t *testing.T) {
 func repeatedPaths(t *testing.T, src string, scope Scope) (paths, decisions int, foos string) {
 	tab := committedTables(t)
 	before := fixupParses.Load()
-	p, _, _, ds := fixup(tab, recognize.New(tab, recognize.Options{}), lex.LexChoices([]byte(src), false, tab.Tokens), []byte(src), func(int, lex.Path, *Forest) Scope { return scope })
+	p, _, _, ds := fixup(tab, recognize.New(tab, recognize.Options{}), lex.LexChoices([]byte(src), false, tab.Tokens), []byte(src), func(int, lex.Path, func() *Forest) Scope { return scope })
 	for k, x := range p.Stream.Tokens[:max(len(p.Stream.Tokens)-1, 0)] {
 		w, next := p.Stream.Raw[x.Index], p.Stream.Raw[p.Stream.Tokens[k+1].Index]
 		switch {

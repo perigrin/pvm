@@ -15,6 +15,7 @@ var notCompared = map[string]string{
 	"pos":         "sameKey is asked only of nodes at one byte",
 	"peekEnd":     "read only where a checkpoint is recorded, which lexing on demand never does",
 	"hook":        "every path of one lattice asks the hook it was started with",
+	"replaced":    "asked as the hook is, and as constant",
 	"declsShared": "says who may write the declared-subs sets, not what they hold",
 }
 
@@ -111,6 +112,9 @@ func variations(t *testing.T, path string, typ reflect.Type) map[string]func() (
 		for p, vary := range variations(t, path+"{}", typ.Elem()) {
 			out[p] = func() (reflect.Value, reflect.Value) { x, y := vary(); return entry(k, x), entry(k, y) }
 		}
+	case reflect.Func: // replaced, the only one
+		one.Set(reflect.ValueOf(func(string, string, int) int { return 0 }))
+		fixed(path, zero, one)
 	case reflect.Interface: // the hook, the only one
 		one.Set(reflect.ValueOf(noFeatures{}))
 		fixed(path, zero, one)

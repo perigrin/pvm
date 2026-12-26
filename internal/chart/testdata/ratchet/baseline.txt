@@ -22,7 +22,7 @@ chart-ratchet: speed-stage-recognize-aggregate-longlived 0.7689
 chart-ratchet: speed-stage-forest-aggregate-longlived 0.6496
 chart-ratchet: speed-stage-resolve-aggregate-longlived 0.1779
 chart-ratchet: speed-stage-readings-aggregate-longlived 0.1258
-chart-ratchet: alloc-per-token-chart 6.753
+chart-ratchet: alloc-per-token-chart 3.603
 chart-ratchet: alloc-per-token-rd 2.077
 chart-ratchet: alloc-per-token-recognize 0.881
 chart-ratchet: alloc-per-token-forest 0.063

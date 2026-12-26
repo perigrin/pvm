@@ -1,0 +1,32 @@
+# What the operator at ~ reads as after a sub of prototype () or another, by the package that declares it: the source, the
+# terminals the chart keeps for that token (REFUSED where it refuses the file, NOTOK where the token is part of another),
+# and what perl 5.42.0 makes of the source (perl -MO=Deparse,-p, its pragma lines left out, or its first error).
+# Read by TestConstantSubByPackage.
+sub A () {1} package Z; my $x = main::A ~/ 2;	MULOP	sub A () { 1; } package Z; (my($x) = 0.5);
+sub Z::A () {1} package Z; my $x = A ~/ 2;	MULOP	package Z; (my($x) = 0.5); sub Z::A () { 1 }
+sub A () {1} package Z; my $x = A ~/ 2;	MULOP	sub A () { 1; } package Z; (my($x) = ('A' / 2));
+sub A () {1} package Z; my $x = A ~/ 2; 1/;	REFUSED	refused: syntax error at -e line 1, near "/;"
+sub A () {1} package Z; sub A {2} my $x = A ~/ 2; 1/;	PMFUNC	sub A () { 1; } package Z; sub A { 2; } (my($x) = A(/ 2; 1/));
+sub A () {1} package Z; sub A {2} my $x = main::A ~/ 2;	MULOP	sub A () { 1; } package Z; sub A { 2; } (my($x) = 0.5);
+sub A {1} package Z; sub A () {2} my $x = main::A ~/ 2; 1/;	PMFUNC	sub A { 1; } package Z; (my($x) = main::A(/ 2; 1/)); sub Z::A () { 2 }
+sub A {1} package Z; sub A () {2} my $x = A ~/ 2;	MULOP	sub A { 1; } package Z; (my($x) = 1.0); sub Z::A () { 2 }
+sub A () {1} package Z; my $x = ::A ~/ 2;	MULOP	sub A () { 1; } package Z; (my($x) = 0.5);
+sub A () {1} package Z; my $x = main'A ~/ 2;	MULOP	sub A () { 1; } package Z; (my($x) = 0.5);
+sub A () {1} package Z; my $x = main::A ~% 2;	MULOP	sub A () { 1; } package Z; (my($x) = 1);
+sub A () {1} package Z; my $x = main::A ~- 2;	ADDOP	sub A () { 1; } package Z; (my($x) = (-1));
+sub A () {1} package Z; my $x = main::A ~< 2;	CHRELOP	sub A () { 1; } package Z; (my($x) = (!0));
+sub A () {1} package Z { my $x = main::A ~/ 2; }	MULOP	sub A () { 1; } { package Z; (my($x) = 0.5); }
+sub A () {1} package Z { sub A {2} } my $x = A ~/ 2;	MULOP	sub A () { 1; } { (); package Z; sub A { 2; } } (my($x) = 0.5);
+sub Z::A () {1} my $x = Z::A ~/ 2;	MULOP	(my($x) = 0.5); sub Z::A () { 1 }
+sub Z::A () {1} sub A {2} my $x = A ~/ 2; 1/;	PMFUNC	sub A { 2; } (my($x) = A(/ 2; 1/)); sub Z::A () { 1 }
+use constant K => 5; package Z; my $x = main::K ~/ 2;	MULOP	use constant ('K', 5); package Z; (my($x) = 2.5);
+use constant K => 5; package Z; my $x = K ~/ 2;	MULOP	use constant ('K', 5); package Z; (my($x) = ('K' / 2));
+package Z; use constant K => 5; package main; my $x = Z::K ~/ 2;	MULOP	package Z; use constant ('K', 5); package main; (my($x) = 2.5);
+use constant { K => 5, L => 6 }; package Z; my $x = main::K ~/ main::L;	MULOP	use constant ({'K', 5, 'L', 6}); package Z; (my($x) = 0.83333333333333337034);
+sub A () {1} { my sub A {2} my $x = A ~/ 2; 1/; }	PMFUNC	sub A () { 1; } { my sub A { 2; } (my($x) = A(/ 2; 1/)); }
+{ my sub A () {1} my $x = A ~/ 2; }	MULOP	{ my sub A () { 1 } (my($x) = 0.5); }
+{ my sub A () {1} } sub A {2} my $x = A ~/ 2; 1/;	PMFUNC	{ (); my sub A () { 1 } } sub A { 2; } (my($x) = A(/ 2; 1/));
+my sub A () {1} package Z; my $x = A ~/ 2;	MULOP	my sub A () { 1 } package Z; (my($x) = 0.5);
+our sub A () {1} package Z; my $x = A ~/ 2;	MULOP	our sub A; package Z; (my($x) = 0.5); sub main::A () { 1 }
+my sub A {2} { my sub A () {1} my $x = A ~/ 2; }	MULOP	my sub A { 2; } { my sub A () { 1 } (my($x) = 0.5); }
+my sub A () {1} { my sub A {2} my $x = A ~/ 2; 1/; }	PMFUNC	my sub A () { 1 } { my sub A { 2; } (my($x) = A(/ 2; 1/)); }

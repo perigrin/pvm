@@ -62,6 +62,8 @@ type Symbol struct {
 	body   bool
 	// our is the qualified name of the package's sub an `our sub` names, "" for any other symbol.
 	our string
+	// written is a sub's name as its declaration writes it: `f` of `package P; sub f`, and of `my sub f`.
+	written string
 	// was is the declaration of the same lexical sub this one completes, which holds until its body ends.
 	was *Symbol
 
@@ -75,6 +77,9 @@ type Symbol struct {
 	// (narrow, ops.go), so a variable reassigned from an ordinary value
 	// loses a stale mark from an earlier one.
 	PossibleUndef bool
+	// earlierTurn marks an undef from before the loop being walked, which a turn before may have replaced, as enterLoop
+	// says: it is one more than the place of the loop's body, as place says, 0 for no mark.
+	earlierTurn int
 
 	// list is what a sub AnalyzeNode read gives in list context, where ReturnType is what it gives in scalar context.
 	list listReturn
@@ -132,6 +137,8 @@ type SymbolTable struct {
 	// logs is, innermost last, for each open StartLog span what each name written in it was before, declarations included,
 	// which no frame records.
 	logs []map[scopedName]entry
+	// replaced is each declaration another of its name in its scope replaced, as `my $x; my $x` has one, for Outline.
+	replaced []Symbol
 }
 
 // entry is what a scope holds for a name, and whether it holds one.
@@ -201,6 +208,9 @@ func (st *SymbolTable) put(n scopedName, sym Symbol) {
 			i--
 		}
 		st.holders[n.name] = append(h[:i], append([]*Scope{n.scope}, h[i:]...)...)
+	}
+	if was := n.scope.symbols[n.name]; was.EndByte > 0 && was.StartByte != sym.StartByte {
+		st.replaced = append(st.replaced, was)
 	}
 	n.scope.symbols[n.name] = sym
 }
@@ -686,7 +696,12 @@ func (st *SymbolTable) UpdateClassType(name string, className string) bool {
 // looking for the first scope that contains name. If found, it updates the
 // symbol's PossibleUndef to v and returns true.
 func (st *SymbolTable) UpdatePossibleUndef(name string, v bool) bool {
-	return st.update(name, func(sym *Symbol) { sym.PossibleUndef = v })
+	return st.update(name, func(sym *Symbol) { sym.PossibleUndef, sym.earlierTurn = v, 0 })
+}
+
+// endTurn takes the mark of an earlier turn off name, whose undef is certain from here on.
+func (st *SymbolTable) endTurn(name string) {
+	st.update(name, func(sym *Symbol) { sym.earlierTurn = 0 })
 }
 
 // Delete removes name from the first scope on the current chain that holds

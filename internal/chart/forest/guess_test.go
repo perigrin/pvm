@@ -105,7 +105,7 @@ func TestGuessChangesNothing(t *testing.T) {
 		forest.SetUnguessed(unguessed)
 		res := load.LoadINC(src, load.INC{Include: []string{dir}, Known: true})
 		scope := res.Scope()
-		p, ds := forest.Decide(tab, src, false, func(at int, _ lex.Path, _ *forest.Forest) forest.Scope {
+		p, ds := forest.Decide(tab, src, false, func(at int, _ lex.Path, _ func() *forest.Forest) forest.Scope {
 			s := scope
 			s.Hints = slices.DeleteFunc(slices.Clone(s.Hints), func(h forest.Hint) bool { return h.Pos > at })
 			return s

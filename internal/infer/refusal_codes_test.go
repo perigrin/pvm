@@ -179,6 +179,34 @@ func TestBuiltinArityOverridden(t *testing.T) {
 		"package CORE::GLOBAL; use subs 'lc'; package main; lc(1, 2);\n":       0,
 		"package CORE::GLOBAL; use subs 'lc'; package main; CORE::lc(1, 2);\n": 1,
 		"lc(1, 2); package CORE::GLOBAL; use subs 'lc';\n":                     1,
+		// perl calls no constant or sub of the package in the builtin's place, only one it marks imported or CORE::GLOBAL's.
+		"use constant log => 5; my $x = log * 3; $x = log -3;\n":                                             0,
+		"use constant { ref => 2 }; my $s; $s = ref $s; $s = ref +{a => 1};\n":                               0,
+		"use constant hex => 5; my $x = hex \"ff\";\n":                                                       0,
+		"BEGIN { *CORE::GLOBAL::exit = sub ($) {1} } exit(1, 2);\n":                                          1,
+		"BEGIN { *CORE::GLOBAL::exit = sub ($$) {1} } exit(1, 2);\n":                                         0,
+		"sub exit ($) {1} BEGIN { *CORE::GLOBAL::exit = sub ($$) {1} } exit(1, 2);\n":                        0,
+		"BEGIN { *CORE::GLOBAL::exit = sub ($) {1} } use subs 'exit'; sub exit ($$) {1} exit(1, 2);\n":       0,
+		"BEGIN { *CORE::GLOBAL::exit = sub ($) {1}; package Q; *main::exit = \\&F::g } exit(1, 2);\n":        0,
+		"package Q; BEGIN { *CORE::GLOBAL::sleep = sub (;$) {1} } package main; sleep 3; sleep; sleep(1);\n": 0,
+		// CORE::GLOBAL's is called past the package's own sub or constant, before it or after.
+		"use constant caller => 5; BEGIN { *CORE::GLOBAL::caller = sub ($) {7} } my $x = caller 3;\n":         0,
+		"use constant caller => 5; BEGIN { *CORE::GLOBAL::caller = sub ($) {7} } my $x = caller +{a => 1};\n": 0,
+		"use constant hex => 5; BEGIN { *CORE::GLOBAL::hex = sub ($) {7} } my $x = hex +{a => 1};\n":          0,
+		"BEGIN { *CORE::GLOBAL::hex = sub ($$) {7} } sub hex ($) {1} my $x = hex 3, 4;\n":                     0,
+		"BEGIN { *CORE::GLOBAL::hex = sub ($) {7} } sub hex ($$) {1} my $x = hex(3, 4);\n":                    1,
+		"use constant lock => 5; BEGIN { *CORE::GLOBAL::lock = sub ($) {7} } my $s; my $x = lock $s;\n":       0,
+		"use constant lock => 5; BEGIN { *CORE::GLOBAL::lock = \\&foo } $_ = 1;\n":                            0,
+		"use constant lock => 5; BEGIN { *CORE::GLOBAL::lock = sub ($) {5} } package R; $_ = lock(1, 2);\n":   1,
+		// A sub the package's own code assigns, which perl does not mark imported, is called for no builtin.
+		"BEGIN { *rand = sub {5} } my $x = rand(undef);\n": 1,
+		// glob parses as itself, and calls the sub in its place all the same.
+		"use subs 'glob'; sub glob {1} my @x = glob undef;\n":                  0,
+		"use subs 'glob'; sub glob {1} my @x = glob(undef);\n":                 0,
+		"BEGIN { package Q; *main::glob = sub {1} } my @x = glob undef;\n":     0,
+		"BEGIN { *CORE::GLOBAL::glob = sub {1} } my @x = glob undef;\n":        0,
+		"BEGIN { *CORE::GLOBAL::glob = sub {1} } my @x = CORE::glob(undef);\n": 1,
+		"use constant glob => 5; my @x = glob undef;\n":                        1,
 		// A lexical import ends with its block.
 		"{ use builtin 'trim'; } trim(1, 2);\n":                 0,
 		"{ use builtin 'trim'; trim(1, 2); }\n":                 1,
@@ -201,8 +229,82 @@ func TestBuiltinArityOverridden(t *testing.T) {
 	}
 }
 
-// TestBuiltinArityAfterCompileError: perl stops at a module it does not find, so a builtin after it is not judged, and one
-// before it is.
+// TestFindingOnUnreadIsANote: a finding that something unread may take back is a note that names it, and an error where
+// everything was read. One perl gives whatever the import does stays an error.
+func TestFindingOnUnreadIsANote(t *testing.T) {
+	const arity, slot = "Too many arguments for hex", "call to close: argument 1 expects Glob, got HashRef"
+	for finding, call := range map[string]string{
+		arity:                              "hex(1, 2);\n",
+		slot:                               "close({});\n",
+		"Too many arguments for main::f":   "sub f ($) {1} f(1, 2);\n",
+		"Not enough arguments for main::f": "sub f ($$) {1} f(1);\n",
+		"Type of arg 1 to main::f must be scalar (not constant item)": "sub f (\\$) {1} f(1);\n",
+	} {
+		for before, note := range map[string]bool{"": false, "use NoSuchModule; ": true, "use NoSuchModule 'foo'; ": true} {
+			res, _ := analyzeLoaded(t, before+call)
+			if len(res.Diagnostics) != 1 {
+				t.Errorf("%s%s: %v, want one finding", before, call, res.Diagnostics)
+				continue
+			}
+			d := res.Diagnostics[0]
+			want := infer.Diagnostic{Severity: infer.Error, Message: finding}
+			if note {
+				want.Severity, want.Message = infer.Info, finding+", unless NoSuchModule changes that; it was not read in full: "+d.Unread.Reason
+				want.Unread.Module = "NoSuchModule"
+			}
+			if d.Severity != want.Severity || d.Message != want.Message || d.Unread.Module != want.Unread.Module {
+				t.Errorf("%s%s: %v %q, want %v %q", before, call, d.Severity, d.Message, want.Severity, want.Message)
+			}
+		}
+	}
+	for _, src := range []string{"use NoSuchModule; CORE::close({});\n", "close({}); use NoSuchModule;\n", "use NoSuchModule; my @a; @a++;\n"} {
+		if res, _ := analyzeLoaded(t, src); len(res.Diagnostics) != 1 || res.Diagnostics[0].Severity != infer.Error {
+			t.Errorf("%s: %v, want an error", src, res.Diagnostics)
+		}
+	}
+}
+
+// TestFindingRestsOnWhatMayReachIt: a finding is a note only for an import that may bring the name into the package of
+// the call, whatever sub of the name the file has, and none where the import decides which of two readings perl takes.
+func TestFindingRestsOnWhatMayReachIt(t *testing.T) {
+	const computed = "BEGIN { my $n = 'CORE::GLOBAL::close'; no strict 'refs'; *{$n . ''} = sub { 1 } } "
+	for src, want := range map[string]string{
+		"package A; use subs (map { $_ } 'close'); package B; close({});\n":                           "",
+		"package A; use subs (map { $_ } 'close'); close({});\n":                                      "subs",
+		"package A; use subs (map { $_ } 'foo'); package main; use if $ENV{X}, 'Named'; close({});\n": "Named",
+		"package A; " + computed + "package B; close({});\n":                                          "BEGIN",
+		"use if $ENV{X}, 'Named'; sub close { 1 } close({});\n":                                       "Named",
+		"use feature 'fc'; package A; no feature (map { $_ } 'fc'); package B; fc('a', 1);\n":         "feature",
+		"sub close { 1 } close({});\n":                                                                "",
+	} {
+		res, _ := analyzeLoaded(t, src)
+		if len(res.Diagnostics) != 1 || res.Diagnostics[0].Unread.Module != want || (res.Diagnostics[0].Severity == infer.Error) != (want == "") {
+			t.Errorf("%s: %v, want one finding, resting on %q", src, res.Diagnostics, want)
+		}
+	}
+	const object = "package P; use NoSuchModule; sub new ($$;$) { 1 } sub f { require Foo::Bar; my $o = new Foo::Bar; }\n"
+	if res, _ := analyzeLoaded(t, object); slices.Contains(codes(res.Diagnostics), infer.CodeCallArity) {
+		t.Errorf("%s: %v, but perl reads Foo::Bar->new", object, res.Diagnostics)
+	}
+}
+
+// TestUnreadHintsLeaveNamesKnown: an import whose hints alone are unread replaces no builtin and declares no sub, so what
+// is found of one is an error. It may turn signatures on, so of a sub's own `($)` it is a note.
+func TestUnreadHintsLeaveNamesKnown(t *testing.T) {
+	for src, want := range map[string]infer.Severity{
+		"use Test::More; hex(1, 2);\n":             infer.Error,
+		"use Test::More; close({});\n":             infer.Error,
+		"use Test::More; sub f ($) {1} f(1, 2);\n": infer.Info,
+		"sub f ($) {1} use Test::More; f(1, 2);\n": infer.Error,
+	} {
+		if res, _ := analyzeLoaded(t, src); len(res.Diagnostics) != 1 || res.Diagnostics[0].Severity != want {
+			t.Errorf("%s: %v, want severity %v alone", src, res.Diagnostics, want)
+		}
+	}
+}
+
+// TestBuiltinArityAfterCompileError: perl stops at a module it does not find, so a builtin after it gives no error, and one
+// before it does.
 func TestBuiltinArityAfterCompileError(t *testing.T) {
 	for src, want := range map[string]int{
 		"use NoSuchModule; each();\n":                0,
@@ -214,7 +316,8 @@ func TestBuiltinArityAfterCompileError(t *testing.T) {
 		if l.Error == nil {
 			t.Fatalf("%q: the loader finds no error", src)
 		}
-		got := nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: l}).Diagnostics
+		got := slices.DeleteFunc(nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: l}).Diagnostics,
+			func(d infer.Diagnostic) bool { return d.Severity != infer.Error })
 		if len(got) != want {
 			t.Errorf("%q: %v, want %d", src, got, want)
 		}
@@ -535,7 +638,8 @@ func TestModulePrototypeMayBeSignature(t *testing.T) {
 		"sub f () {1} use subs 'f'; f(1);\n":          infer.CodeCallArity,
 	} {
 		l := load.LoadINC([]byte(src), load.INC{Include: []string{dir}, Cwd: dir})
-		got := codes(nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: l}).Diagnostics)
+		got := codes(slices.DeleteFunc(nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: l}).Diagnostics,
+			func(d infer.Diagnostic) bool { return d.Severity != infer.Error }))
 		if want == "" && len(got) > 0 || want != "" && !slices.Equal(got, []string{want}) {
 			t.Errorf("%q: %v, want %q", src, got, want)
 		}
