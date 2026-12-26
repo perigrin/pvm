@@ -1,0 +1,145 @@
+// ABOUTME: The part before the syntax error of a file no version of which can be read, for the editor.
+// ABOUTME: It is cut after a whole statement and its open blocks are closed, so that every position before the cut stays.
+
+package psc
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+
+	"tamarou.com/pvm/internal/infer"
+	"tamarou.com/pvm/internal/lexer"
+	"tamarou.com/pvm/internal/types"
+)
+
+// blockWords start a statement that a block ends. One that is false cannot be closed inside its block: a `try` needs a
+// `catch` too.
+var blockWords = map[string]bool{
+	"if": true, "unless": true, "elsif": true, "else": true, "while": true, "until": true, "for": true, "foreach": true,
+	"continue": true, "sub": true, "method": true, "package": true, "class": true, "given": true, "when": true,
+	"default": true, "catch": true, "finally": true, "defer": true, "BEGIN": true, "UNITCHECK": true, "CHECK": true,
+	"INIT": true, "END": true, "ADJUST": true, "try": false,
+}
+
+var loopWords = []string{"while", "until", "for", "foreach"}
+
+// bracket is an open bracket, or the file around them all.
+type bracket struct {
+	closer string
+	body   bool // it holds statements, and closing it after any of them can be read
+	whole  bool // its end is a statement's
+	stuck  bool // nothing in it can be cut at
+	try    bool
+	// first is the word its current statement starts with, at byte at, and sub whether that has a `sub` whose block is
+	// not open yet.
+	first string
+	at    int
+	sub   bool
+}
+
+// partBefore is the text to read of src, which r refuses: src to the byte cut, and what closes the blocks open there.
+// loop is where the outermost loop open there starts, cut where none is. ok is false where there is none.
+func partBefore(r *infer.NodeRefusal, src []byte) (text []byte, cut, loop int, ok bool) {
+	if r.Loaded.File == nil || r.Loaded.File.Stream == nil || r.Loaded.File.Pos != nil {
+		return nil, 0, 0, false
+	}
+	open := []bracket{{body: true}}
+	closers := ""
+	mark := func(end int) {
+		if open[len(open)-1].stuck {
+			return
+		}
+		cut, loop, closers = end, end, ""
+		for i, b := range open {
+			closers = b.closer + closers
+			if i > 0 && b.whole && slices.Contains(loopWords, open[i-1].first) {
+				loop = min(loop, open[i-1].at)
+			}
+		}
+	}
+	prev := ""
+	for _, tok := range r.Loaded.File.Stream.Tokens {
+		t := r.Loaded.File.Stream.Raw[tok.Index]
+		if t.Start >= r.Byte {
+			break
+		}
+		in, word := &open[len(open)-1], string(src[t.Start:t.End])
+		starts := in.first == ""
+		if starts {
+			in.first, in.at = word, t.Start
+		}
+		closable, block := blockWords[in.first]
+		switch {
+		case t.Kind == lexer.CloseBracket:
+			if len(open) == 1 {
+				return nil, 0, 0, false
+			}
+			was := *in
+			open = open[:len(open)-1]
+			if was.whole {
+				open[len(open)-1].first, open[len(open)-1].sub = "", false
+				if !was.try {
+					mark(t.End)
+				}
+			}
+		case word == ";" && in.body:
+			in.first, in.sub = "", false
+			mark(t.End)
+		case t.Kind == lexer.Operator && word == "{" && t.OpensBlock:
+			b := bracket{closer: "}", whole: in.body && (starts || block && (in.first != "sub" || prev != "sub"))}
+			b.body = b.whole && (starts || closable) || in.sub || prev == "do" || prev == "eval"
+			b.try, b.stuck = b.whole && in.first == "try", in.stuck || !b.body
+			in.sub = false
+			open = append(open, b)
+			if b.body {
+				mark(t.End)
+			}
+		case t.Kind == lexer.Operator && len(word) == 1 && strings.Contains("([{", word):
+			open = append(open, bracket{closer: map[string]string{"(": ")", "[": "]", "{": "}"}[word], stuck: in.stuck || in.body && block})
+		case strings.HasSuffix(word, ":") && (starts || prev == in.first && word == ":"): // a label
+			in.first = ""
+		case word == "sub" || word == "method":
+			in.sub = true
+		}
+		prev = word
+	}
+	if cut == 0 {
+		return nil, 0, 0, false
+	}
+	return slices.Concat(src[:cut], []byte(closers), []byte(";")), cut, loop, true
+}
+
+// part is the document of the part of source before the byte r refuses it at, nil where that cannot be read either.
+func (c *chartChecker) part(path string, source []byte, r *infer.NodeRefusal) *document {
+	text, cut, loop, ok := partBefore(r, source)
+	if !ok {
+		return nil
+	}
+	res, err := c.analyze(path, text)
+	if err != nil {
+		return nil
+	}
+	return &document{analysis: res, cut: cut, loop: loop, rest: source[cut:]}
+}
+
+// names is whether what d's analysis did not read has the bare name of w, a word of d.of, after what before matches.
+func (d *document) names(before string, w byteSpan) bool {
+	name := string(d.of[w.start:w.end])
+	name = name[strings.LastIndexAny(name, sigils+":'")+1:]
+	return name != "" && regexp.MustCompile(before+`\b`+regexp.QuoteMeta(name)+`\b`).Match(d.rest)
+}
+
+// unsure is whether what d's analysis did not read may give the word w, of type t, another type: the turn before of a
+// loop still open, a sub that sets what is undef here, or another sub of that name.
+func (d *document) unsure(w byteSpan, t types.Type) bool {
+	switch {
+	case d.rest == nil:
+		return false
+	case w.start == w.end:
+		return w.start >= d.loop
+	case !isSigil(d.of[w.start]):
+		return d.names(`(?:\bsub\s+|\*)(?:[\w:']*[:'])?`, w)
+	}
+	return (w.start >= d.loop || t&types.Undef != 0) && d.names("", w)
+}
