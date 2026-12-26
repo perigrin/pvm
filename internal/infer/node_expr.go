@@ -367,8 +367,21 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	base, match := strings.TrimPrefix(name, "CORE::"), w.match
 	takesBlock, lists := w.core.blockFirst(base)
 	first := 0
+	children := func() { w.children(n, r) }
 	if _, block := w.blockArg(n); block && takesBlock {
 		first = 1 // the block fills the first slot
+		children = func() {
+			for i := range n.Children(r) {
+				walk := func() { w.walk(n.Child(r, i)) }
+				if i == 1 {
+					w.repeated(nil, walk) // the list may be empty
+				} else {
+					walk()
+				}
+			}
+		}
+	} else if lists {
+		children = func() { w.repeated(nil, func() { w.children(n, r) }) } // `map EXPR, LIST`
 	}
 	for i, a := range args {
 		if slotContext(sigs, first+i) == types.ListCtx {
@@ -388,17 +401,17 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 				w.evals[n.ID()] = oneValue(w.typeOf(last))
 			}
 		} else {
-			w.children(n, r)
+			children()
 		}
 		w.returns = saved
 	} else if _, topic := w.st.Lookup("$_"); topic && lists {
 		// $_ is each element here, whatever a loop around the call made it.
 		w.st.EnterScope(base)
 		w.st.Define(Symbol{Name: "$_", Type: types.Scalar, Kind: SymVariable})
-		w.children(n, r)
+		children()
 		w.st.ExitScope()
 	} else {
-		w.children(n, r)
+		children()
 	}
 	for i := range n.Children(r) {
 		if c := n.Child(r, i); base == "sort" && c.Symbol() == "indirob" && w.text(c) != "" && wordStart(w.text(c)[0]) {
