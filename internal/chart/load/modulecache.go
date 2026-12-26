@@ -20,7 +20,7 @@ import (
 )
 
 // cacheLimit is the heap a ModuleCache holds at most, as sizeOf counts it.
-const cacheLimit = 80 << 20
+const cacheLimit = 160 << 20
 
 // ModuleCache holds what loads have read of modules, so that a load after them parses a module only where something it
 // is read under differs. A load with it gives what one without it gives: a module's statements depend on the @INC, the
@@ -33,18 +33,23 @@ type ModuleCache struct {
 	size, limit int
 	clock       int // counts the uses of a reading, by which the least recently used is known
 	reads       int // counts the paths parsed
+	sourced     int // counts the sources read for their hints
 }
 
-// readingKey is a source, decoded, whether it was UTF-16, and whether it is read as a `.tpm`'s declarations.
+// readingKey is a source, decoded, whether it was UTF-16, and whether it is read as a `.tpm`'s declarations; or, with
+// hints, what a session asked of sources' hints (session.source).
 type readingKey struct {
-	src             string
-	utf16, declared bool
+	src                    string
+	utf16, declared, hints bool
 }
 
-// cached is a key's reading, or its facts where it is read as declarations.
+// cached is a key's reading, or its facts where it is read as declarations, or a source's hints and the files they were
+// read from.
 type cached struct {
 	reading    *reading
 	facts      *Facts
+	hints      sourceHints
+	looks      map[string]string
 	size, used int
 }
 
@@ -104,6 +109,15 @@ func (c *ModuleCache) put(key readingKey, e *cached) {
 		}
 		c.size -= c.readings[oldest].size
 		delete(c.readings, oldest)
+	}
+}
+
+// asksSource counts a source read for its hints.
+func (c *ModuleCache) asksSource() {
+	if c != nil {
+		c.mu.Lock()
+		c.sourced++
+		c.mu.Unlock()
 	}
 }
 
@@ -518,7 +532,8 @@ func (r *replay) store(c *compiler) {
 			return
 		}
 	}
-	r.cache.put(r.key, &cached{reading: &r.made})
+	made := r.made // a pointer to r.made would keep all of r, with the reading this one replaces
+	r.cache.put(r.key, &cached{reading: &made})
 }
 
 // declared are the facts of src, a `.tpm`'s source.

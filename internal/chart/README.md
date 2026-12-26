@@ -718,7 +718,13 @@ force there.
   facts read from it with the module's name, the perl version and everything its own
   statements brought in or left unread. Another scope, or any of those
   different, has that part done again.
-  A cache holds at most 80 MiB, drops the readings least recently used past
+  Whether a source behind a `.tpm` with no `:hint` shows any hint is held too,
+  where it shows none: `Test::More`'s takes a third of a second to read, for each
+  file that uses it. The key is the module, the `@INC`, the working directory and the perl,
+  with those of the sources the load asked before it. The answer is taken while
+  every path looked at for it has what it had, which takes 2 ms. One that rests on a file test,
+  a `chdir` or a module a `BEGIN` block put in `%INC` is not held.
+  A cache holds at most 160 MiB, drops the readings least recently used past
   that, and holds none larger than a quarter of it. A reading's size is an
   estimate, about a quarter to a third too low. Not cached are the file loaded
   itself and a module with a `BEGIN` block that reads more of a path the fix-up

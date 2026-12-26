@@ -8,6 +8,7 @@
 package load
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"maps"
 	"math"
@@ -213,6 +214,11 @@ type session struct {
 	// sourced what it has read of them, by module.
 	behind  *session
 	sourced map[string]sourceHints
+	// hintsKey is what it has been asked of them, unread reads each whose answer the cache held, and looks is what it
+	// found at each path it looked at, the sum of a source or why it read none, nil where that is not noted
+	hintsKey string
+	unread   []heldSource
+	looks    map[string]string
 }
 
 // entry is one module: its facts once read (nil if not), why not, and, while it compiles, the file and the first
@@ -559,7 +565,7 @@ func (s *session) find(name string) ([]byte, string) {
 	reason := notFound
 	if ownPath(name) {
 		// perl reads it against its working directory, never through @INC
-		if src, err := parse.ReadSource(under(s.cwd, name)); err == nil {
+		if src, _, err := s.look(under(s.cwd, name)); err == nil {
 			return src, ""
 		}
 		return nil, notFound
@@ -569,13 +575,9 @@ func (s *session) find(name string) ([]byte, string) {
 			dir = filepath.Join(s.cwd, dir)
 		}
 		for _, rel := range rels {
-			path := under(dir, rel)
-			if _, err := os.Stat(path); err != nil {
-				continue
-			}
-			src, err := parse.ReadSource(path)
+			src, there, err := s.look(under(dir, rel))
 			if err != nil {
-				if reason == notFound {
+				if there && reason == notFound {
 					reason = err.Error()
 				}
 				continue
@@ -584,6 +586,41 @@ func (s *session) find(name string) ([]byte, string) {
 		}
 	}
 	return nil, reason
+}
+
+// look is the source of the file at path, or the error of reading it; there is false where there is none.
+func (s *session) look(path string) (src []byte, there bool, err error) {
+	if _, err = os.Stat(path); err == nil {
+		there = true
+		src, err = parse.ReadSource(path)
+	}
+	if s.looks != nil {
+		if err != nil {
+			s.looks[path] = err.Error()
+		} else {
+			sum := sha256.Sum256(src)
+			s.looks[path] = string(sum[:])
+		}
+	}
+	return src, there, err
+}
+
+// unchanged is whether each path looked at has what it had.
+func unchanged(looks map[string]string) bool {
+	now := &session{looks: map[string]string{}}
+	for path, found := range looks {
+		if now.look(path); now.looks[path] != found {
+			return false
+		}
+	}
+	return true
+}
+
+// tests notes that a read rests on a test of a file that no look tells the answer of, so that its answer is not held.
+func (s *session) tests() {
+	if s.looks != nil {
+		s.looks[""] = "a file test" // where unchanged finds no file
+	}
 }
 
 // under is path name from dir as perl joins them, not cleaned: the system finds a/../b.pl only where a is there.

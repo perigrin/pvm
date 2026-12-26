@@ -182,6 +182,12 @@ type sourceHints struct {
 	why                    string
 }
 
+// heldSource is a source whose answer the cache held, and what reads it.
+type heldSource struct {
+	module string
+	read   func()
+}
+
 // importHints are the hint calls module's import makes given names (literal), and its gaps: from its own source where
 // its .tpm says nothing of them.
 func (s *session) importHints(module string, facts *Facts, names []string, literal bool, seen []string) ([]Hint, []unreadHint) {
@@ -197,27 +203,70 @@ func (s *session) importHints(module string, facts *Facts, names []string, liter
 
 // source is what the source of module, behind a .tpm that states no :hint, shows of hints, and the session it is read
 // in: one apart from s, so that nothing else the source shows is recorded. It is read once, on @INC as it stands then.
+//
+// That a source shows no hint is held in the cache, under all the session it was read in had asked for: the modules, the
+// perl, and @INC and the working directory at each. It is taken from there while each file it rests on is as it was.
+// Such an answer needs nothing of the session, so the source is read after all only where another is, whose modules find
+// loaded what this one's had loaded.
 func (s *session) source(module string) (*session, sourceHints) {
 	src := s.behind
 	if src == nil {
 		src = newSession(INC{Version: s.inc.Version, Default: s.inc.Default}, s.decl)
 		src.cache = s.cache
 		src.behind, src.sourced, src.written = src, map[string]sourceHints{}, s.written
+		if s.cache != nil {
+			src.looks = map[string]string{}
+		}
 		s.behind = src
 	}
-	got, ok := src.sourced[module]
-	if !ok {
-		src.front, src.back, src.whole, src.partial, src.cwd, src.cwdUnknown = s.front, s.back, s.whole, s.partial, s.cwd, s.cwdUnknown
+	if got, ok := src.sourced[module]; ok {
+		return src, got
+	}
+	front, back, whole, partial, cwd, cwdUnknown := s.front, s.back, s.whole, s.partial, s.cwd, s.cwdUnknown
+	read := func() {
+		if _, ok := src.sourced[module]; ok {
+			return // a source read since asked for it
+		}
+		src.front, src.back, src.whole, src.partial, src.cwd, src.cwdUnknown = front, back, whole, partial, cwd, cwdUnknown
 		src.sourced[module] = sourceHints{why: module + "'s import calls it back"}
-		got = src.sourceHints(module)
-		src.sourced[module] = got
+		src.sourced[module] = src.sourceHints(module)
+	}
+	// What a BEGIN block has put in %INC is the file's own, so an answer that may rest on it is not held.
+	hold := s.cache != nil && s != src && len(s.written) == 0
+	if hold {
+		src.hintsKey += fmt.Sprintf("%q %q %q %q %q %t %q %q %q\n", module, s.inc.Version, s.inc.Default, front, back, whole, partial, cwd, cwdUnknown)
+		if e := s.cache.get(readingKey{src: src.hintsKey, hints: true}); e != nil && unchanged(e.looks) {
+			src.sourced[module], src.unread = e.hints, append(src.unread, heldSource{module, read})
+			return src, e.hints
+		}
+	}
+	if unread := src.unread; len(unread) > 0 {
+		src.unread, src.written = nil, map[string]*statements{} // no BEGIN block had put one in %INC for those held
+		for _, held := range unread {
+			delete(src.sourced, held.module)
+		}
+		for _, held := range unread {
+			held.read()
+		}
+		src.written = s.written
+	}
+	read()
+	got := src.sourced[module]
+	if hold && len(s.written) == 0 && got.none() {
+		s.cache.put(readingKey{src: src.hintsKey, hints: true}, &cached{hints: got, looks: maps.Clone(src.looks)})
 	}
 	return src, got
+}
+
+// none is whether h has no call and no gap for a scope.
+func (h sourceHints) none() bool {
+	return !slices.ContainsFunc([]tags{h.tags, h.untags, h.loadTags}, func(t tags) bool { return len(t.calls)+len(t.gaps) > 0 })
 }
 
 // sourceHints reads module's source for its tags, whatever .tpm it has. perl's own Exporter makes no hint call: on
 // 5.42.0 neither Exporter.pm nor Exporter/Heavy.pm touches $^H or %^H.
 func (s *session) sourceHints(module string) sourceHints {
+	s.cache.asksSource()
 	if module == "Exporter" && s.perls(module) {
 		return sourceHints{}
 	}
@@ -254,7 +303,7 @@ func (s *session) perls(module string) bool {
 	if i := slices.IndexFunc(dirs, func(dir string) bool { return slices.Contains(s.inc.Default, dir) }); i >= 0 {
 		dirs = dirs[:i]
 	}
-	_, reason := (&session{front: dirs, cwd: s.cwd}).find(module)
+	_, reason := (&session{front: dirs, cwd: s.cwd, looks: s.looks}).find(module)
 	return reason == notFound
 }
 
