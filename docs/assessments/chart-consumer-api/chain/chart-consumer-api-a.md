@@ -3389,10 +3389,8 @@ urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
 - 01a2aabe-90e7-7c14-90a9-1864e48a14de
-blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-25T01:09:09.662057459Z
-updated: 2026-12-25T01:23:02.350342566Z
+updated: 2026-12-26T03:14:54.66695341Z
 ```
 
 A `package` inside BEGIN decides which package the subs and imports after it belong to. It follows on the branch `chart/real-imports`.
@@ -3490,10 +3488,8 @@ urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
 - 01a2aabe-b323-7e2b-b4c7-a16bc95a33cf
-blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-25T01:09:15.854548584Z
-updated: 2026-12-25T11:56:12.61538096Z
+updated: 2026-12-26T03:14:54.782187583Z
 ```
 
 CPAN::Shell, Pod::Man, Pod::ParseLink, Pod::Text, Pod::Text::Color, Pod::Text::Overstrike, Pod::Text::Termcap, and `or {}` in Type::Utils. Lexer fixes. Branch `chart/core-lexer`.
@@ -3514,10 +3510,8 @@ title: Let a type library say that a module adds a word
 state: pending
 urgency: normal
 milestone: chart-consumer-api-a
-blocks:
-- 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-25T01:09:18.289869789Z
-updated: 2026-12-25T01:23:02.523423349Z
+updated: 2026-12-26T03:14:54.864517142Z
 ```
 
 For the modules that plug into perl's parser. The spelling is `sub try :keyword(CORE::try);`: the word reads as perl's own. A bare `:keyword` marks a word that is added and that we cannot read. The spelling is the orchestrator's choice of the worker's proposal; perigrin's answer to the question was "Try is a builtin now". Object::Pad's `role` reads as `class`: perigrin, "Read it as class (Recommended)". A form that perl's own construct lacks is a note. Object::Pad below 0.821 is a gap.
@@ -5092,7 +5086,7 @@ Compare with the old infer's narrowing code, case by case, so that this list is 
 
 ```yaml
 title: Move psc check, analyze and parse onto the chart and the new infer, and the e2e harness off lower
-state: pending
+state: in-progress
 urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
@@ -5100,7 +5094,6 @@ blocked_by:
 - 01a27252-eaed-7ca4-be91-28b332b636a4
 - 01a2a945-45bf-7295-b5f8-77304eab1030
 - 01a2abc1-9bae-763f-9f8e-a5a03e47f728
-- 01a2aabe-b9ce-716b-bd3f-b6ef53dab030
 - 01a2a8f4-8643-7cce-8758-de1240a0b8d1
 - 01a2ae4b-a73c-77ab-b3b2-32135f7909cc
 - 01a2ae74-6cf8-76c4-ad3f-99678dca2a10
@@ -5112,7 +5105,16 @@ blocks:
 - 01a27252-ecb7-7d24-b556-c7dfdf954cbb
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
 created: 2026-12-14T02:12:46.789981881Z
-updated: 2026-12-26T03:14:32.069507697Z
+updated: 2026-12-26T03:14:54.973512596Z
+sessions:
+- start_sha: e36bcb9931f73a6a0ae02f41e4699c3cd92beb97
+  end_sha: ""
+  commits: 0
+  started_at: 2026-12-26T03:14:54.973512596Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-181
+  timestamp: 2026-12-26T03:14:54.973512596Z
 labels:
 - model:opus
 assigned: agent:83bb085ccd05-181
