@@ -108,8 +108,9 @@ type Result struct {
 	Opened int
 	// File is the file as the loader read it: the build of its decided path, every branch point decided in compile
 	// order. Its forest is not resolved, so it holds readings Scope rules out, and stands for some files perl refuses:
-	// a reader of the program calls Parse. The loader's own reading of the statements in it is safe, since resolve only
-	// drops readings: a statement not in every reading is a gap, and a module's facts are read once it is resolved.
+	// a reader of the program calls Parse, or Resolved. The loader's own reading of the statements in it is safe, since
+	// resolve only drops readings: a statement not in every reading is a gap, and a module's facts are read once it is
+	// resolved.
 	File *File
 	// decisions are the fix-up's at the file's branch points, in byte order.
 	decisions []forest.Decision
@@ -380,7 +381,7 @@ func (s *session) coreOperators() ([]tpm.Operator, error) {
 		if !ok {
 			return nil, fmt.Errorf("CORE.tpm is not embedded")
 		}
-		f, err := tpm.ReadFacts(src)
+		f, err := tpm.DeclaredFacts(src)
 		if err != nil {
 			return nil, err
 		}
@@ -880,36 +881,60 @@ var startup = map[string]string{
 	"version::vcmp":                     ``,
 }
 
-// Accepts reports whether the chart accepts src, the file r loaded, as Parse reads it with the embedded tables: where it
-// does, r's scope then holds what an import not read may have brought, for a caller that parses through cst.
-func (r *Result) Accepts(src []byte) (bool, error) {
-	tab, err := recognize.Embedded()
-	if err != nil {
-		return false, err
-	}
-	f, _ := r.Parse(tab, src)
-	return f != nil, nil
-}
-
 // Parse is forest.Parse of src, the file r loaded, under r's scope, with each loader gap resolve gives added to
 // r.Unread at its statement's end, whether the chart accepts src or refuses it, so a consumer reads every loader gap
 // from Unread (perigrin: "Refusal.Gaps + loader channel (Recommended)").
 func (r *Result) Parse(tab *grammar.Tables, src []byte) (*forest.Forest, forest.Refusal) {
 	f, ref := forest.Parse(tab, src, r.Scope())
 	if f == nil {
-		f, ref = r.supply(tab, src, ref)
+		return r.retry(tab, src, ref)
 	}
-	gaps := ref.Gaps
+	r.noteGaps(f.Gaps)
+	return f, ref
+}
+
+// Retry is Parse of src, the file r loaded, with the embedded tables, for a caller that has had it refused at ref under
+// r's scope, by forest.Parse: the forest with what an import not read may have brought, or nil where ref stands.
+func (r *Result) Retry(src []byte, ref forest.Refusal) (*forest.Forest, error) {
+	tab, err := recognize.Embedded()
+	if err != nil {
+		return nil, err
+	}
+	f, _ := r.retry(tab, src, ref)
+	return f, nil
+}
+
+// retry is Parse from where forest.Parse has refused src at ref.
+func (r *Result) retry(tab *grammar.Tables, src []byte, ref forest.Refusal) (*forest.Forest, forest.Refusal) {
+	f, ref := r.supply(tab, src, ref)
 	if f != nil {
-		gaps = f.Gaps
+		r.noteGaps(f.Gaps)
+	} else {
+		r.noteGaps(ref.Gaps)
 	}
+	return f, ref
+}
+
+// noteGaps adds resolve's loader gaps to r.Unread.
+func (r *Result) noteGaps(gaps []forest.Gap) {
 	for _, g := range gaps {
 		u := Unread{Name: g.Name, Pos: g.Pos, Reason: g.Name + " is read once a module loaded from its .tpm has left every package open, and nothing the loader reads records it"}
 		if !slices.Contains(r.Unread, u) {
 			r.Unread = append(r.Unread, u)
 		}
 	}
-	return f, ref
+}
+
+// Resolved is forest.Parse of src, the file r loaded, under r's scope, made of the forest the load built, which it writes:
+// File's is no longer as built. It is nil where the caller parses src: the chart or the scope refuses it, src is a UTF-16
+// source or uses a library operator, or it was asked before.
+func (r *Result) Resolved(src []byte) *forest.Forest {
+	b := r.File
+	if b == nil || b.resolved || b.Forest == nil || b.Pos != nil {
+		return nil
+	}
+	b.resolved = true
+	return forest.Resolved(b.tab, b.Forest, b.Stream, src, r.Scope())
 }
 
 // Scope is r as resolve reads it (forest.Loaded): each declaration from its position, in its package, as load gives

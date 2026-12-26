@@ -18,7 +18,8 @@ import (
 // NodeAnalysis is what AnalyzeNode finds over one parse, keyed by each node's identity.
 type NodeAnalysis struct {
 	// Types is each node's type: at a node with several readings, the join of what each reading gives, or none where
-	// it is settled on no reading and they give different types. A node with no type has no entry.
+	// they give different types and it is settled on no reading, or only as if nothing unread brings the package it turns
+	// on. A node with no type has no entry.
 	Types map[cst.ID]types.Type
 	// Readings is, at a node with several readings, each reading's type, by reading.
 	Readings map[cst.ID][]types.Type

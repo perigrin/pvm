@@ -58,7 +58,10 @@ given the figures.
 ## Open
 
 - Resolve still takes longer than on 15 December (215 ns per token against 128), as the walk over the imports is still
-  there. An index of the imports by name is measured next and kept only for a clear gain.
+  there. An index of the imports by name was measured and not kept, since the gain is small. Resolve went from 223.5 to
+  196.5 ns per token on 401 files and its allocations from 0.670 to 0.652 per token. The whole pipeline took no less time,
+  2,508 ns per token against 2,484. Resolve on the 12 files with over 400 imports went from
+  301 to 216 ns per token, and on Chalk from 202 to 195.
 - The ratchet's recognize stage went from 0.77 to 0.97, with the same allocations at every merge measured. Its cause is
   not known.
 - `noteConstSub` and `noteSubName` in `internal/lexer/proto.go` copy every token's text, about 12% of the allocations

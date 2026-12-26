@@ -133,7 +133,8 @@ an unread import may declare, `print bar ($u), $u + 1`, only an error that every
 one has is reported (`TestNoErrorRestsOnUnreadImport`). What they leave a
 variable is the join of theirs, since exactly one of them is perl's. So is the
 node's type where it is settled; an unsettled node whose readings give different
-types has none, so that no error rests on it. All tie where the second step would rule every one out
+types has none, so that no error rests on it, and neither has one settled only as
+if nothing unread brings the package it turns on. All tie where the second step would rule every one out
 (`TestRuleOutNoneLeftReportsAll`). A reading that takes a word in a handle slot
 otherwise than perl does is ruled out before any is walked, unless every one
 does (`TestRuleOutAllContradictedKeepsAll`). Of the rest, all tie where every
