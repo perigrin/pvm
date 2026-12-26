@@ -124,7 +124,7 @@ func (k *kept) outline() map[string]string {
 // TestKeptMessageNamesNoLine: the lines a message names are those of the text analysed, so one kept past it names none.
 func TestKeptMessageNamesNoLine(t *testing.T) {
 	for _, c := range []struct{ name, src, whole, kept string }{
-		{"where the others are", "my $y = 1;\nuse Nope::X;\nopen(1);\nchr([]);\nbless(1,2);\n", "and 1 more, at line 7", "unless Nope::X changes that"},
+		{"where the others are", "my $y = 1;\nuse Nope::X;\nbless(1,2);\nchr([]);\nbless(1,2);\n", "and 1 more, at line 7", "unless Nope::X changes that"},
 		{"a BEGIN block", "my $y = 1;\nBEGIN { *{'main::' . $y} = 1 }\nuse strict;\nprint foo(1);\n", "BEGIN block at line 4", "it may come from BEGIN"},
 		{"an @INC edit", "my $y = 1;\nBEGIN { @INC = grep { $_ ne '.' } @INC, $ENV{X} }\nuse Nope::X;\n", "line 4: an @INC edit", "Nope::X is not found"},
 		{"an undef on one path", "my $y = 1;\nmy $p = 'x';\n$p = undef if @ARGV;\nprint $p . 'a';\n", "line 5 gives the undef", "expected Str, got Undef"},
