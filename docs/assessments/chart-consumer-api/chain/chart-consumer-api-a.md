@@ -3384,13 +3384,26 @@ This replaces issue `01a2a4e6`, whose text was lost with a machine on 2026-12-25
 
 ```yaml
 title: Read a package statement inside a BEGIN block
-state: pending
+state: done
 urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
 - 01a2aabe-90e7-7c14-90a9-1864e48a14de
 created: 2026-12-25T01:09:09.662057459Z
-updated: 2026-12-26T03:14:54.66695341Z
+updated: 2026-12-26T03:53:15.471043933Z
+sessions:
+- start_sha: e18c3b99a3ee7b87e2d6cd54a6b60fe5f10f5496
+  end_sha: e18c3b99a3ee7b87e2d6cd54a6b60fe5f10f5496
+  commits: 0
+  started_at: 2026-12-26T03:52:30.472680821Z
+  ended_at: 2026-12-26T03:52:30.762592685Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-192
+  timestamp: 2026-12-26T03:52:30.472680821Z
+- state: done
+  actor: agent:83bb085ccd05-192
+  timestamp: 2026-12-26T03:52:30.762592685Z
 ```
 
 A `package` inside BEGIN decides which package the subs and imports after it belong to. It follows on the branch `chart/real-imports`.
