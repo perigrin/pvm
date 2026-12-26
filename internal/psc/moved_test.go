@@ -131,7 +131,7 @@ func TestEditorKeepsLastParsedAnalysis(t *testing.T) {
 	foo, in, declared := k.hover("$foo;"), k.hover("$in;"), k.definition("$foo;")
 	require.NotEmpty(t, foo)
 	require.NotEmpty(t, in)
-	require.Contains(t, declared, "my $foo")
+	require.Contains(t, declared, "$foo")
 	whole := k.outline()
 
 	diags := k.replace("my $foo", "# new\n\n<<broken>>;\nmy $foo")

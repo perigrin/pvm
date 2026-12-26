@@ -194,7 +194,7 @@ func TestDocumentApplyEditSnapshotIsolation(t *testing.T) {
 		// Edits run on the owner's goroutine, as incremental didChange will.
 		o.call(func() {
 			close(editing)
-			doc := o.snap.text
+			doc := o.text
 			// Same-length edits, which fit the buffer in place, and one of
 			// them adds a line.
 			for range 50 {
