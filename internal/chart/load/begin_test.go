@@ -949,7 +949,7 @@ func TestLoaderBeginPackage(t *testing.T) {
 }
 
 // TestLoaderGapPackages: what is unread of a file or a module may define a sub in any package, and what is unread of a
-// BEGIN block in the package its statement names or the block's own, so a word there that nothing declares is taken as
+// BEGIN block in any or in the package its statement names, so a word there that nothing declares is taken as
 // its sub. One whose package is known, and is another, leaves the word refused. perl 5.42.0 accepts and refuses the same.
 func TestLoaderGapPackages(t *testing.T) {
 	dir := modules(t, map[string]string{
@@ -982,12 +982,14 @@ func TestLoaderGapPackages(t *testing.T) {
 			`BEGIN { package P; eval { require Ex; Ex->import; 1 } } package P; f 1, 2;`,
 			`BEGIN { package P; if (@ARGV) { *f = sub ($$) { 1 } } else { *f = sub ($) { 1 } } } package P; f 1;`,
 			`BEGIN { package P; if (@ARGV) { *Q::f = sub ($$) { 1 } } else { *Q::f = sub ($) { 1 } } } package Q; f 1;`,
+			`package P; use if $ENV{HOME}, 'Dyn'; package main; f 1, 2;`,
 		},
 		false: {
 			`BEGIN { package P; require './h.pl' } f 1, 2;`,
 			`BEGIN { package P; *f = sub ($$) { 1 } } f 1, 2;`,
 			`BEGIN { package P; require Ex; Ex->import } f 1, 2;`,
 			`BEGIN { package P; if (@ARGV) { *f = sub ($$) { 1 } } else { *f = sub ($) { 1 } } } package R; f 1;`,
+			`BEGIN { package P; if (@ARGV) { *f = sub ($$) { 1 } } else { *f = sub ($) { 1 } } } f 1;`,
 		},
 	} {
 		for _, src := range srcs {

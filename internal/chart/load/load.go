@@ -51,7 +51,7 @@ type Decl struct {
 // since what is not read there may bring a name too, as an unread export_lexically does. Conditional is whether perl may
 // not run the import at all, a `use if` whose condition is not known true. What is unread is taken as absent. Anywhere is
 // whether code itself is unread, which may define subs in any package, and Around the package around the BEGIN block it
-// stands in where that is another, which it counts for too (In).
+// stands in, which it counts for too (In), "" for a choice between subs, whose package is known.
 type Unread struct {
 	Module, Name string
 	Pos          int

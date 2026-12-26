@@ -93,8 +93,8 @@ func (r *Result) supply(tab *grammar.Tables, src []byte, ref forest.Refusal) (*f
 }
 
 // unreadBefore is the last import not read as a whole before w that may bring it, one into w's own package before any
-// other: one that may only set hints brings no sub, and a name that spells its package may come from an import into any. A sub stays once its import's block ends; a
-// feature does not, and ends is where each of r.Unread's does.
+// other: one that may only set hints brings no sub, and a name that spells its package may come from an import into any.
+// A sub stays once its import's block ends; a feature does not, and ends is where each of r.Unread's does.
 func (r *Result) unreadBefore(w forest.Want, feature bool, ends []int) (Unread, bool) {
 	var best Unread
 	found, own := false, false

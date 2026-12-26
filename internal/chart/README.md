@@ -1096,10 +1096,14 @@ exactly why perl would reject something"). `resolve` names the words whose
 dropped readings leave a part of the file no derivation (`Refusal.Wants`). Each
 that no feature gates is read as a sub of unknown prototype, from the last
 import before it that may bring it, one into the word's own package first.
-Code that is not read (a file or a module not found or not read in full, a
-statement of a BEGIN block) may define a sub in any package (`Unread.Anywhere`);
-any other gap serves its own package, and in a BEGIN block the package around
-the block too (`Unread.Around`). A feature is turned on only when no such
+Code that is not read (a file or a module not found or not read in full, a `use
+if` not known to run, a statement of a BEGIN block) may define a sub in any
+package (`Unread.Anywhere`). Any other gap serves its own package, and in a
+BEGIN block the package around the block too (`Unread.Around`), but for a sub
+assigned one of two prototypes by path, whose package is known. A module's own
+`import` that is not read is taken to define subs in the package that uses it
+alone, so a word that it defines in another (`*{"main::h"}`) is refused. A
+feature is turned on only when no such
 word is left, because a `try` or a `say` may be refused for a word inside or
 beside it. It comes from the last such import whose block is still open at the
 word, as a hint ends with its block; a sub stays after it. Where the grammar

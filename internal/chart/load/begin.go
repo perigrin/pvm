@@ -2211,6 +2211,7 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 			s.glob(sc, st, e, at)
 		case choiceEffect:
 			if why := s.choice(sc, st, e, at); why != "" {
+				// shortcut: the gap serves any name in the sub's package, not the sub's alone; upgrade if a wrong word there is missed
 				q := qualified(at.pkg, e.name)
 				paths[len(blk.skip)] = q[:strings.LastIndex(q, "::")]
 				skip(why)
@@ -2224,6 +2225,9 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 		case chdirEffect:
 			s.chdir(e)
 		}
+	}
+	for i := range sc.unread[before:] {
+		sc.unread[before+i].Around = blk.pkg
 	}
 	if len(blk.skip) > 0 {
 		if len(paths) == len(blk.skip) {
@@ -2245,9 +2249,6 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 			sc.unread = append(sc.unread, Unread{Module: blk.name(), Pos: blk.end, Package: cmp.Or(in, blk.pkg),
 				Reason: fmt.Sprintf("%s is not read: %s", what, why), Anywhere: !choice})
 		}
-	}
-	for i := range sc.unread[before:] {
-		sc.unread[before+i].Around = blk.pkg
 	}
 }
 
@@ -2422,7 +2423,7 @@ func (s *session) useIf(sc *fileScope, u use) {
 	target, ok := constantName(its[1])
 	if !ok {
 		sc.unread = append(sc.unread, Unread{Module: "if", Pos: u.end, Package: u.pkg, Reason: "use if's module is computed",
-			Conditional: cond != "true"})
+			Conditional: cond != "true", Anywhere: true})
 		return
 	}
 	switch cond {
@@ -2442,7 +2443,7 @@ func (s *session) useIf(sc *fileScope, u use) {
 		s.use(sc, use{module: target, list: rest, listGiven: len(rest) > 0, method: method, end: u.end, pkg: u.pkg, at: u.at, no: u.no})
 	default:
 		sc.unread = append(sc.unread, Unread{Module: target, Pos: u.end, Package: u.pkg, Reason: "use if's condition is not known statically",
-			Conditional: true})
+			Conditional: true, Anywhere: true})
 	}
 }
 
