@@ -369,6 +369,7 @@ func TestG8NamesDecidingDeclaration(t *testing.T) {
 	for _, c := range []struct{ src, module string }{
 		{"use Dyn; print bar (undef);", "Dyn"},
 		{"use Dyn 'baz', qw(a b); print bar (undef);", "Dyn"},
+		{"use Dyn v1.2.3 'baz'; print bar (undef);", "Dyn"},
 		{"use Dyn; use Dyn 'baz'; print bar (undef);", "Dyn"},
 		{"use Dyn2; print bar (undef);", "Dyn2"},
 		{"use Dyn; use Dyn2; print bar (undef);", ""},
@@ -1073,6 +1074,25 @@ func TestLoadedAfterTheWord(t *testing.T) {
 	src := "sub new { 1 } my @x = new Late (1); use Late;"
 	if res := nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: load.Load([]byte(src), dir)}); len(res.Diagnostics) > 0 {
 		t.Errorf("%q: %v, want nothing", src, res.Diagnostics)
+	}
+}
+
+// TestUseVersionSettled: a use with a version, or with a word perl calls, has one reading, so it is settled and strict is
+// as perl 5.42.0 has it after it.
+func TestUseVersionSettled(t *testing.T) {
+	for src, strict := range map[string]int{
+		"use strict 1; $x = 1;": 1, "use strict v1; $x = 1;": 1, "use 5.010; use strict 1.0; $x = 1;": 1,
+		"use v5.36; no strict 1; $x = 1;": 0, "use strict 1 'refs'; $x = 1;": 0, "$x = 1; sub X(); no strict X;": 0,
+	} {
+		res, _, tree := buildCST(t, src, infer.Options{Loaded: load.Load([]byte(src))})
+		if len(res.Diagnostics) > 0 || len(res.Strict) != strict {
+			t.Errorf("%q: %v and strict errors %v, want nothing and %d", src, res.Diagnostics, res.Strict, strict)
+		}
+		for _, n := range preorder(tree.Root()) {
+			if n.Marks()&cst.Unsettled != 0 {
+				t.Errorf("%q: a %s is unsettled", src, n.Symbol())
+			}
+		}
 	}
 }
 

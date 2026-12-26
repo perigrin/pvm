@@ -95,9 +95,11 @@ func ptr[T any](v T) *T { return &v }
 
 // declarationClasses are the classes of the terminals the declarations add: KW_MULTI, multi before sub, and WORD,
 // every word, which the added rules take for a type, a glob's or code parameter's name and an attribute's argument.
+// A .tpm's attribute arguments are tokens, not text, so a quote may be one, `:hint('feature say')`.
 var declarationClasses = []grammar.ClassDecl{
 	{Terminal: "KW_MULTI", Key: grammar.TokenClass{Kind: ptr(lexer.Word), Text: ptr("multi"), Next: &grammar.Neighbour{Kind: lexer.Word, Text: "sub"}}},
 	{Terminal: "WORD", Key: grammar.TokenClass{Kind: ptr(lexer.Word)}},
+	{Terminal: "ATTRLIST", Key: grammar.TokenClass{Kind: ptr(lexer.Quote), Prev1: &grammar.Neighbour{Kind: lexer.Operator, Text: "("}}},
 }
 
 // addedRules parses declarationRules, and opname's one rule per operator terminal.

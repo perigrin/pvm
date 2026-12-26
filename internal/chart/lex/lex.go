@@ -31,7 +31,7 @@ func LexDecoded(src []byte, tt *grammar.TokenTable, hints ...Hint) (*Stream, int
 	return Map(src, tokenize(src, 0, lexer.StartStateUTF8(), hints), tt, hints...)
 }
 
-// Tokenize is src's tokens, a whole file, as lexer.Tokenize lexes it but for signatures and class, which are what the
+// Tokenize is src's tokens, a whole file, as lexer.Tokenize lexes it but for signatures, class and state, which are what the
 // file's statements and hints turn on, block by block (hook). A UTF-8 byte order mark at byte 0 is dropped as perl's
 // toke.c swallow_bom drops it, with no other effect (use utf8 stays off). Every token's offset is into src.
 func Tokenize(src []byte, hints ...Hint) []lexer.Token {

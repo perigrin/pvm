@@ -319,10 +319,8 @@ func (w *nodeWalk[N]) noteUse(n N, r int) {
 			return
 		}
 	}
-	for i := range n.Children(r) {
-		if c := n.Child(r, i); c.Symbol() == "BAREWORD" && wordStart(w.src[c.Span().Start]) {
-			w.uses[n.Span().End] = w.text(c)
-		}
+	if m := n.Child(r, 2); wordStart(w.src[m.Span().Start]) {
+		w.uses[n.Span().End] = w.text(m)
 	}
 }
 
