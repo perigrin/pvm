@@ -215,9 +215,11 @@ type nodeWalk[N cst.Node[N]] struct {
 	// bodyEnd notes, for the loop whose body is being walked, what the body has replaced where it is taken to end; nil in
 	// an arm of the body, whose end is not the body's.
 	bodyEnd func()
-	// depth is how many alternatives the walk is in, and jumps whether a next, last or redo before it may skip it: 1 for one
-	// of the loop around it, 2 for one with a label, which may leave the loops around that too.
-	depth, jumps int
+	// depth is how many alternatives the walk is in, and jumps the label, or "", of each next, last or redo before it in
+	// the loops around it, which may skip it. label is that of the statement being walked.
+	depth int
+	jumps []string
+	label string
 	// defined is the calls a condition proves defined where the walk is, as written, as definedCalls says.
 	defined []string
 	// never is each `&&` or `and` walked whose left cannot hold, `defined $x && ...` of an undef $x.

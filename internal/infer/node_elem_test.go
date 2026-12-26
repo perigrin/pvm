@@ -299,6 +299,8 @@ func TestNodeValueOfAnEarlierTurn(t *testing.T) {
 		`my $x = undef; ($_ == 2 and bless($x, 'F')), $x = {} for 1, 2;`,
 		`my $x = undef; for (1, 2) { if ($_ == 1) { $x = {}; next } bless($x, 'F'); }`,
 		`my $x = undef; O: for (1, 2) { for my $i (1) { if ($_ == 1) { $x = {}; next O } } bless($x, 'F'); }`,
+		`my $x = undef; for (1, 2) { if ($_ == 1) { $x = {}; next } { bless($x, 'F') } }`,
+		`my $x = undef; for (1, 2) { do { if ($_ == 1) { $x = {}; next } } while 0; bless($x, 'F') }`,
 	} {
 		checkDiags(t, infer.Options{}, []diagCase{{src, nil}})
 	}
@@ -313,6 +315,11 @@ func TestNodeValueOfAnEarlierTurn(t *testing.T) {
 		{`my $x = {}; for (1, 2) { $x = undef; bless($x, 'F') if $_; $x = {} }`, []string{undef}},
 		{`my $x = undef; for (1, 2) { bless($x, 'F') if $_; my $x = {}; }`, []string{undef}},
 		{`my $x = undef; my %h; for (1, 2) { bless($x, 'F') if $_; $h{$x} = 1 }`, []string{undef}},
+		{`my $x = undef; O: for (1, 2) { I: for my $i (1, 2) { next I if $i == 1 } bless($x, 'F'); $x = {} }`, []string{undef}},
+		{`my $x = undef; for (1, 2) { sub h { next } bless($x, 'F'); $x = {} }`, []string{undef}},
+		{`my $x = undef; for (1, 2) { undef $x; bless($x, 'F') if $_; $x = {} }`, []string{undef}},
+		{`my $x = undef; for (1, 2) { bless($x, 'F') if !defined $x; $x = {} }`, []string{undef}},
+		{`my $x = undef; for (1, 2) { if (defined $x) { 1 } else { bless($x, 'F') } $x = {} }`, []string{undef}},
 		{`my $x = undef; while (bless($x, 'F')) { $x = {}; last }`, []string{undef}},
 		{`my $x = undef; for (1) { $x = {} if @ARGV; } bless($x, 'F');`, []string{undef + "|HashRef"}},
 		{`my $x = undef; { for (1) { $x = {} if @ARGV; last if $x } } bless($x, 'F');`, []string{undef + "|HashRef"}},

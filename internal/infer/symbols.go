@@ -78,7 +78,7 @@ type Symbol struct {
 	// loses a stale mark from an earlier one.
 	PossibleUndef bool
 	// earlierTurn marks an undef from before the loop being walked, which a turn before may have replaced, as enterLoop
-	// says: it is one more than the depth of the loop's body, 0 for no mark.
+	// says: it is one more than the place of the loop's body, as place says, 0 for no mark.
 	earlierTurn int
 
 	// list is what a sub AnalyzeNode read gives in list context, where ReturnType is what it gives in scalar context.
@@ -697,6 +697,11 @@ func (st *SymbolTable) UpdateClassType(name string, className string) bool {
 // symbol's PossibleUndef to v and returns true.
 func (st *SymbolTable) UpdatePossibleUndef(name string, v bool) bool {
 	return st.update(name, func(sym *Symbol) { sym.PossibleUndef, sym.earlierTurn = v, 0 })
+}
+
+// endTurn takes the mark of an earlier turn off name, whose undef is certain from here on.
+func (st *SymbolTable) endTurn(name string) {
+	st.update(name, func(sym *Symbol) { sym.earlierTurn = 0 })
 }
 
 // Delete removes name from the first scope on the current chain that holds
