@@ -465,7 +465,7 @@ func TestCheckNoPerlMissIsGapNotRefusal(t *testing.T) {
 	out := runCheckOn(t, importSource)
 	assert.Contains(t, out, "t.pl:3:", "the file-level mismatch is reported")
 	assert.Contains(t, out, "t.pl:4:1: info: nothing psc read declares `block`; it may come from My::Block", "the module is not found")
-	assert.Contains(t, out, "t.pl:4:39: error: call to length", "block's body is checked without it")
+	assert.Contains(t, out, "t.pl:4:39: info: call to length", "block's body is checked without it, and My::Block may bring a length")
 	assert.NotContains(t, out, "Can't locate")
 }
 
