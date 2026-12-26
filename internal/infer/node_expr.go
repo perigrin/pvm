@@ -263,7 +263,7 @@ func (w *nodeWalk[N]) infix(n N, op, shapes string, l, r N) types.Type {
 		w.match = "" // by a pattern this does not read
 	}
 	if op == "=~" && w.rewrites(r) {
-		w.changed(l, true)
+		defer w.changed(l, true) // the operand is checked as it was before
 	}
 	if len(sigs) == 0 {
 		return types.Unknown

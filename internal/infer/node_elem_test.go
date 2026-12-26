@@ -198,7 +198,7 @@ func TestNodeInferEscapedElements(t *testing.T) {
 
 // TestInPlaceChangeGivesANewType: `++`, `--`, s/// and tr/// may leave a number or a string where there was a reference or
 // an undef. Under -w perl 5.42.0 is silent on each program that wants 0, and warns "Use of reference ... as array index" on
-// the one that wants 1.
+// the first that wants 1.
 func TestInPlaceChangeGivesANewType(t *testing.T) {
 	for src, want := range map[string]int{
 		`my @a = (5); my $x = {}; $x++; my $v = $a[$x];`:                                                   0,
@@ -216,6 +216,7 @@ func TestInPlaceChangeGivesANewType(t *testing.T) {
 		`my @a = (5); my $x = {}; my $y = $x =~ s/.*/0/r; my $v = $a[$x];`:                                 1, // /r changes nothing
 		`my $x = {}; $x =~ s/z/5/; bless $x, "F";`:                                                         0, // no z is found
 		`package P { use overload "++" => sub { $_[0] } } my $x = {}; bless $x, "P"; $x++; bless $x, "Q";`: 0,
+		`my $y = undef; $y =~ tr/a/b/;`:                                                                    1, // "Use of uninitialized value $y in transliteration (tr///)"
 	} {
 		if _, res, _ := indexed(t, load.INC{}, src); len(res.Diagnostics) != want {
 			t.Errorf("%s\n%v, want %d", src, res.Diagnostics, want)
