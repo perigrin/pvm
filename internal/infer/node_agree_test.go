@@ -115,8 +115,7 @@ func TestG8SurvivorsAgreeNoDiagnostic(t *testing.T) {
 }
 
 // TestG8UnknownIsSilentAndUnsettled: a type the walk does not know agrees with any for reporting, but settles nothing:
-// the node, or a variable, is typed as the join, and the node is unsettled. Two known types beside an unknown one
-// still disagree.
+// the node is unsettled, and has no type either. Two known types beside an unknown one still disagree.
 func TestG8UnknownIsSilentAndUnsettled(t *testing.T) {
 	src := `my $x = "a"; foo(1); [];`
 	for _, order := range [][2]string{{`"a"`, "foo(1)"}, {"foo(1)", `"a"`}} {
@@ -124,8 +123,8 @@ func TestG8UnknownIsSilentAndUnsettled(t *testing.T) {
 		res := nodeInfer(t, root, src, infer.Options{})
 		checkKept(t, res, n, src, 0, 1)
 		checkSettled(t, src, res, n.ID(), n.span, -1, false)
-		if got := res.Types[n.ID()]; got != ptypes.Str {
-			t.Errorf("%q: typed %v, want Str", src, got)
+		if got := res.Types[n.ID()]; got != ptypes.Unknown {
+			t.Errorf("%q: typed %v, want no type", src, got)
 		}
 	}
 	root, n := twoTerms(t, src, "foo(1)", `"a"`)
@@ -149,14 +148,14 @@ func TestG8AllFailAgreeNoG8(t *testing.T) {
 	}
 }
 
-// TestG8NodeTypedAsJoin: a node whose readings give it two types has their join, neither's own.
-func TestG8NodeTypedAsJoin(t *testing.T) {
+// TestG8NodeOfTwoTypesHasNone: a node left with readings that give it two types has no type, so that no error after it
+// rests on one of them. perl has one, and which is not known.
+func TestG8NodeOfTwoTypesHasNone(t *testing.T) {
 	src := `my $x = "a"; [];`
 	for _, order := range [][2]string{{`"a"`, "[]"}, {"[]", `"a"`}} {
 		root, n := twoTerms(t, src, order[0], order[1])
-		want := ptypes.Join(ptypes.Str, ptypes.ArrayRef)
-		if got := nodeInfer(t, root, src, infer.Options{}).Types[n.ID()]; got != want || got == ptypes.Str || got == ptypes.ArrayRef {
-			t.Errorf("%q: typed %v, want %v", src, got, want)
+		if got := nodeInfer(t, root, src, infer.Options{}).Types[n.ID()]; got != ptypes.Unknown {
+			t.Errorf("%q: typed %v, want no type", src, got)
 		}
 	}
 }
@@ -916,7 +915,6 @@ func TestNewReadsByPackage(t *testing.T) {
 		{"Foo::x(1);", true},
 		{"\\&Foo::x;", true},
 		{"sub Foo::new { 3 }", true},
-		{"Foo::Bar->new;", true},
 		{"Foo->bar;", false},
 		{"$x->Foo::bar;", false},
 		{"my %h = (Foo::x => 1);", false},

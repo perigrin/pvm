@@ -401,7 +401,8 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 			w.dropFacts(a)
 		}
 	}
-	if !w.checkBuiltinArity(name, n, args) {
+	guessed := w.handleGuessed(n)
+	if !guessed && !w.checkBuiltinArity(name, n, args) {
 		return types.Unknown
 	}
 	if base == "return" {
@@ -414,7 +415,7 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	if len(sigs) == 0 {
 		return types.Unknown
 	}
-	if base != "return" {
+	if base != "return" && !guessed {
 		w.checkBuiltin(base, sigs, first, args)
 	}
 	if added := w.core.fills(base); added > 0 && len(args) > added {

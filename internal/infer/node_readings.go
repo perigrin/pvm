@@ -173,6 +173,9 @@ func (w *nodeWalk[N]) readings(n N, k int) types.Type {
 	case len(agreed.differ) > 0:
 		w.ambiguous(n, "this has "+strconv.Itoa(len(kept))+" readings left, and they differ in "+strings.Join(agreed.differ, " and in "))
 	}
+	if w.settled[id] == unsettled && slices.ContainsFunc(kts, func(t types.Type) bool { return t != kts[0] }) {
+		return types.Unknown // perl has one of them, and which is not known, so no error may rest on it
+	}
 	return types.JoinAll(kts...)
 }
 
@@ -479,6 +482,16 @@ func (w *nodeWalk[N]) slot(n N, r int) (op, word, next N, ok bool) {
 	return op, word, next, false
 }
 
+// handleGuessed is whether n, a node of one reading, takes a word for a handle that an import not read may declare: `use
+// Dyn; print bar $u` is print(bar($u)) to perl where Dyn exports bar, so no error may rest on what the slots are.
+func (w *nodeWalk[N]) handleGuessed(n N) bool {
+	if n.Readings() != 1 {
+		return false
+	}
+	_, word, _, ok := w.slot(n, 0)
+	return ok && !startPackages[w.text(word)] && w.gap(w.text(word), -1, word.Span().Start)
+}
+
 // wordStart is whether c begins a perl identifier.
 func wordStart(c byte) bool {
 	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
@@ -520,8 +533,8 @@ func (w *nodeWalk[N]) slotReads(op, word, next N, settle bool) slotAnswer {
 			return slotUnknown
 		case w.namesPackage(text, sp.Start):
 			return slotHandle
-		case loaded, !settle && w.mayBePackage(text, sp.Start):
-			return slotUnknown // a file need not have the package it is named for
+		case loaded, !settle && w.mayBePackage(text, sp.Start), isNew && w.mayBeNamed(text, sp.Start):
+			return slotUnknown // a file need not have the package it is named for, nor text that looks to name one
 		case isNew:
 			return slotCall
 		}
@@ -546,7 +559,8 @@ func (w *nodeWalk[N]) slotReads(op, word, next N, settle bool) slotAnswer {
 
 // brought is what the lists of the imports the loader could not read, before byte pos, make of the word name:
 // slotCall where one names it, slotUnknown where only one that perl may not run does, by a condition or in a BEGIN block
-// the loader could not read, or where the file may declare it, and slotHandle where none does. A list that names the
+// the loader could not read, where a list is not all literal words, unless perl has the name as a handle at the start, or
+// where the file may declare it, and slotHandle where none does. A list that names the
 // module itself, as `use parent 'Foo'`, names no sub. A `use` perl dies at is an import too, of the package in force.
 func (w *nodeWalk[N]) brought(name string, pos int) slotAnswer {
 	if d, _ := w.declaredSub(name, pos); d.maybe {
@@ -568,6 +582,9 @@ func (w *nodeWalk[N]) brought(name string, pos int) slotAnswer {
 	answer := slotHandle
 	for _, u := range unread {
 		if !slices.ContainsFunc(w.brings[u.Pos], func(s string) bool { return s != u.Module && qualify(s, u.Package) == q }) {
+			if w.partly[u.Pos] && !startPackages[name] {
+				answer = slotUnknown
+			}
 			continue
 		}
 		if !unsure[u.Pos] {
@@ -687,6 +704,108 @@ var useVersion = regexp.MustCompile(`^v?[0-9]`)
 // readsHandle is a readline of a handle by name, `<FH>`.
 var readsHandle = regexp.MustCompile(`^<([\w:]+)>$`)
 
+// doubt is text of the file, from byte at on, that may name a package in a way not read for certain. One with code in
+// it, `"@{[close(Foo)]}"`, may do so by the name of a handle alone.
+type doubt struct {
+	at   int
+	text string
+	code bool
+}
+
+// mayBeNamed is whether text of the file that starts before byte pos may name the package name.
+func (w *nodeWalk[N]) mayBeNamed(name string, pos int) bool {
+	name = strings.TrimSuffix(fromMain(name), "::")
+	return slices.ContainsFunc(w.doubts, func(d doubt) bool {
+		if d.at >= pos {
+			return false
+		}
+		// `'` is a quote too, `s'a'Foo::x()'e`, so the text is read both ways
+		return d.names(name, d.text) || d.names(name, oldSeparator.ReplaceAllString(d.text, "$1::"))
+	})
+}
+
+// names is whether text, that of d, has name as a package's, or alone where d has code.
+func (d doubt) names(name, text string) bool {
+	for from := 0; ; {
+		i := strings.Index(text[from:], name)
+		if i < 0 {
+			return false
+		}
+		i, from = from+i, from+i+1
+		before := strings.TrimSuffix(strings.TrimSuffix(text[:i], "::"), "main")
+		after := text[i+len(name):]
+		if before != "" && wordByte(before[len(before)-1]) {
+			continue
+		}
+		if strings.HasPrefix(after, "::") || d.code && (after == "" || !wordByte(after[0])) {
+			return true
+		}
+	}
+}
+
+// wordByte is whether c may be in a perl identifier.
+func wordByte(c byte) bool { return wordStart(c) || c >= '0' && c <= '9' }
+
+// oldSeparator is a name's part before perl's old package separator, `Foo'x`.
+var oldSeparator = regexp.MustCompile(`(\w)'\b`)
+
+// literalOp is a quote-like literal's operator and delimiter, and quoteCode what runs as code in one that interpolates or
+// matches: a block, `@{[f()]}` or `(?{f()})`, or a here-document's body, whose own code is not told apart.
+var (
+	literalOp = regexp.MustCompile(`^(?:(qq|qx|qr|qw|q|m|s|tr|y)\s*([^\w\s])|([/?"'` + "`" + `<]))`)
+	quoteCode = regexp.MustCompile(`[$@]\{\s*[^\w\s:^]|\(\?\??\{|<<|[$@]\{[^}]*\(`)
+	escape    = regexp.MustCompile(`\\(?s:.)`)
+)
+
+// noteQuoted notes what text, a quote-like literal at byte pos, names a package by. One that interpolates names each
+// variable in it for certain only where all of it is plain: no code, no pattern's comment, no quote inside `s`.
+func (w *nodeWalk[N]) noteQuoted(text string, pos int) {
+	m := literalOp.FindStringSubmatch(text)
+	if m == nil {
+		return
+	}
+	op, open := m[1], m[2]+m[3]
+	flags := text[strings.LastIndexFunc(text, func(c rune) bool { return c < 'a' || c > 'z' })+1:]
+	runs := op == "s" && strings.Contains(flags, "e")
+	heredoc := op == "" && strings.HasPrefix(text, "<<")
+	switch {
+	case op == "q", op == "qw", op == "tr", op == "y", op == "" && open == "'":
+		return
+	case heredoc && (strings.ContainsAny(text, `'\`) || text == "<<>>"):
+		return
+	case heredoc:
+		text, runs = w.heredocBody(text, pos), true
+	case op != "q" && strings.Contains(text, "<<"): // a here-document in a block, whose body is after this
+		text = string(w.src[pos:])
+	}
+	plain := escape.ReplaceAllString(text, "")
+	code := runs || quoteCode.MatchString(plain)
+	if !code && (open == "'" || !strings.ContainsAny(plain, "$@")) {
+		return
+	}
+	if !code && (op == "" || op == "qq" || op == "qx" || !strings.ContainsAny(plain, "#'")) && open != "<" {
+		for _, m := range interpolated.FindAllStringSubmatch(text, -1) {
+			w.notePackage(m[1], pos, false)
+		}
+	}
+	w.doubts = append(w.doubts, doubt{pos, text, code})
+}
+
+// heredocBody is the body of the here-document opener, `<<"E"` or `<<~E`, at byte pos: the lines after its own up to its
+// tag, with those of another opened before it on that line, or up to the file's end where no line is its tag.
+func (w *nodeWalk[N]) heredocBody(opener string, pos int) string {
+	tag := strings.Trim(opener, "<~\"` \t")
+	_, rest, _ := strings.Cut(string(w.src[pos:]), "\n")
+	at := 0
+	for line := range strings.Lines(rest) {
+		if l := strings.TrimRight(line, "\r\n"); l == tag || strings.HasPrefix(opener, "<<~") && strings.TrimSpace(l) == tag {
+			break
+		}
+		at += len(line)
+	}
+	return rest[:at]
+}
+
 // noteNamed notes in w.packages what leaf n names a package by: a variable, a sub, or a variable in a string.
 func (w *nodeWalk[N]) noteNamed(n N) {
 	text, pos := w.text(n), n.Span().Start
@@ -699,13 +818,11 @@ func (w *nodeWalk[N]) noteNamed(n N) {
 		if m := readsHandle.FindStringSubmatch(text); m != nil {
 			w.notePackage(m[1], pos, true)
 		}
-	case "FUNC", "PMFUNC":
-		if !strings.Contains(text, "::") {
-			return
-		}
-		for _, m := range interpolated.FindAllStringSubmatch(text, -1) {
-			w.notePackage(m[1], pos, false)
-		}
+		w.noteQuoted(text, pos)
+	case "FORMRBRACK": // a format's lines, which have expressions
+		w.doubts = append(w.doubts, doubt{pos, text, true})
+	default:
+		w.noteQuoted(text, pos)
 	}
 }
 
@@ -1055,6 +1172,12 @@ func (w *nodeWalk[N]) words(list N) ([]string, bool) {
 			out = append(out, "-"+s)
 		default:
 			s, ok := w.constKey(it)
+			if t := w.text(u); rule == "term ::= THING" {
+				if m := quotedWord.FindStringSubmatch(t); m != nil {
+					s, ok = m[1], true
+				}
+				ok = ok && !strings.Contains(t, `\`)
+			}
 			if !ok {
 				return nil, false
 			}
@@ -1063,6 +1186,9 @@ func (w *nodeWalk[N]) words(list N) ([]string, bool) {
 	}
 	return out, true
 }
+
+// quotedWord is a string written `q(bar)` or `qq(bar)`; one that interpolates is no THING.
+var quotedWord = regexp.MustCompile(`(?s)^qq?\s*[^\w\s](.*).$`)
 
 // perlVersionAtLeast is whether v, the word after `use`, is a perl version of 5.minor or later: `v5.36`, `5.012`,
 // `5.12.0`.
@@ -1209,7 +1335,8 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 			quoted[u.ID()] = true
 		}
 	}
-	strs := map[cst.Span]bool{} // the words that are strings, which name no package
+	strs := map[cst.Span]bool{}  // the words that are strings, which name no package
+	terms := map[cst.Span]bool{} // the words that are whole terms, or the sub of a `sort`
 	str := func(n N) {
 		quote(n)
 		strs[n.Span()] = true
@@ -1244,8 +1371,14 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 			rule := ruleText(n.Rule(r))
 			kind := nodeRules[rule]
 			switch {
+			case rule == "term ::= BAREWORD":
+				terms[n.Span()] = true
+			case n.Symbol() == "listop" && w.text(n.Child(r, 0)) == "sort" && n.Children(r) > 1:
+				terms[n.Child(r, 1).Span()] = true
 			case kind == rUse:
 				w.noteUse(n, r)
+				list := n.Child(r, n.Children(r)-2).Span() // `use subs qw(Foo::x)`
+				w.doubts = append(w.doubts, doubt{at: list.Start, text: string(w.src[list.Start:list.End])})
 				if m := w.text(n.Child(r, 2)); !pragmas[m] && !useVersion.MatchString(m) {
 					w.firstLoad = min(w.firstLoad, n.Span().End)
 				}
@@ -1298,7 +1431,14 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 					}
 				})
 			case kind == rBuiltin:
-				w.quoteHandles(n, r, handle)
+				w.quoteHandles(n, r, func(a N, alone bool) {
+					if alone {
+						handle(a)
+						return
+					}
+					quote(a)
+					w.doubts = append(w.doubts, doubt{a.Span().Start, string(w.src[a.Span().Start:a.Span().End]), true})
+				})
 				if op := w.text(n.Child(r, 0)); op == "defined" || op == "exists" || op == "undef" { // `defined &f` asks for f, and calls none
 					for _, a := range w.builtinArgs(n, r) {
 						if u, rule := w.unwrap(a); rule == "term ::= amper" {
@@ -1310,7 +1450,11 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 		}
 	})
 	for _, n := range words {
-		if !strs[n.Span()] {
+		switch sp := n.Span(); {
+		case strs[sp]:
+		case terms[sp]: // a string, a class or a call: perl 5.42.0 names no package by the first two
+			w.doubts = append(w.doubts, doubt{at: sp.Start, text: w.text(n)})
+		default:
 			w.noteNamed(n)
 		}
 	}
@@ -1348,8 +1492,10 @@ func (w *nodeWalk[N]) builtinArgs(n N, r int) (args []N) {
 }
 
 // quoteHandles quotes each argument of the builtin call n, reading r, that CORE.tpm gives a filehandle slot, `Glob
-// *fh` or one whose type takes a FileHandle: `open(FH, ...)`, `binmode STDOUT`, `select(STDERR)`, `chdir DH`.
-func (w *nodeWalk[N]) quoteHandles(n N, r int, quote func(N)) {
+// *fh` or one whose type takes a FileHandle: `open(FH, ...)`, `binmode STDOUT`, `select(STDERR)`, `chdir DH`. In a
+// slot of a handle alone the word is one's name. perl 5.42.0 takes others as a name or as a string by the builtin,
+// `stat FH` and `chdir DH`, and readline's as a string.
+func (w *nodeWalk[N]) quoteHandles(n N, r int, quote func(a N, alone bool)) {
 	if n.Children(r) == 0 {
 		return
 	}
@@ -1360,14 +1506,16 @@ func (w *nodeWalk[N]) quoteHandles(n N, r int, quote func(N)) {
 	args := w.builtinArgs(n, r)
 	if len(args) == 3 && w.text(n.Child(r, 0)) == "open" {
 		if mode, ok := w.literalContent(args[1]); ok && dupMode.MatchString(mode) {
-			quote(args[2])
+			quote(args[2], false)
 		}
 	}
 	for i, a := range args {
 		for _, s := range sigs {
-			if i < len(s.Params) && (s.Params[i].Sigil == '*' || s.Params[i].Type&types.FileHandle == types.FileHandle) {
-				quote(a)
+			if i >= len(s.Params) || s.Params[i].Sigil != '*' && s.Params[i].Type&types.FileHandle != types.FileHandle {
+				continue
 			}
+			fits := len(args) <= len(s.Params) || s.Params[len(s.Params)-1].Type == types.List
+			quote(a, fits && s.Params[i].Type&types.Str != types.Str && w.text(n.Child(r, 0)) != "readline")
 		}
 	}
 }
