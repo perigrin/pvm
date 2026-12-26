@@ -183,7 +183,9 @@ func (sc *fileScope) into(r *Result) {
 			}
 			d.Name = name
 		}
+		marked := d.Replaces
 		d.after, d.Replaces = 0, sc.replaces(d)
+		d.weak = d.Replaces && !marked
 		decls = append(decls, d)
 	}
 	slices.SortStableFunc(decls, func(a, c Decl) int { return a.Pos - c.Pos })

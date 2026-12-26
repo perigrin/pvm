@@ -43,6 +43,9 @@ type Decl struct {
 	// Replaces is whether it takes the place of a builtin of its name, as one perl marks imported does (GvIMPORTED_CV),
 	// or of a sub the file declares.
 	Replaces bool
+	// weak is whether it takes a builtin's place only where CORE::GLOBAL has no sub for it: a lock perl does not mark
+	// imported (toke.c, "any sub overrides weak keyword").
+	weak bool
 
 	// after is, of one a loaded module defines, how many declarations its scope held before it (fileScope.defines)
 	after int
@@ -50,8 +53,8 @@ type Decl struct {
 
 // Overrides is whether d, a sub a builtin's name names in d's package, is what the name calls there: perl marks it
 // imported, or it may, its prototype not being read, or it is lexical. Any other leaves the name to the sub in
-// CORE::GLOBAL, else to the builtin.
-func (d Decl) Overrides() bool { return d.Replaces || !d.PrototypeKnown || d.Lexical }
+// CORE::GLOBAL, else to the builtin, or for lock to d.
+func (d Decl) Overrides() bool { return d.Replaces && !d.weak || !d.PrototypeKnown || d.Lexical }
 
 // Unread is an import whose exports or hints were not read, so a word after Pos cannot be known: the module, the name
 // where one name's prototype alone is unknown ("" for the whole import, or a hint call it may make), the position and

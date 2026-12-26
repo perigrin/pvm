@@ -196,6 +196,8 @@ func TestBuiltinArityOverridden(t *testing.T) {
 		"BEGIN { *CORE::GLOBAL::hex = sub ($$) {7} } sub hex ($) {1} my $x = hex 3, 4;\n":                     0,
 		"BEGIN { *CORE::GLOBAL::hex = sub ($) {7} } sub hex ($$) {1} my $x = hex(3, 4);\n":                    1,
 		"use constant lock => 5; BEGIN { *CORE::GLOBAL::lock = sub ($) {7} } my $s; my $x = lock $s;\n":       0,
+		"use constant lock => 5; BEGIN { *CORE::GLOBAL::lock = \\&foo } $_ = 1;\n":                            0,
+		"use constant lock => 5; BEGIN { *CORE::GLOBAL::lock = sub ($) {5} } package R; $_ = lock(1, 2);\n":   1,
 		// A sub the package's own code assigns, which perl does not mark imported, is called for no builtin.
 		"BEGIN { *rand = sub {5} } my $x = rand(undef);\n": 1,
 		// glob parses as itself, and calls the sub in its place all the same.

@@ -1380,7 +1380,7 @@ func oneList(a, b []fileSub) bool {
 }
 
 // replaces is whether d, which the scope brings in, is what a word means where the file's own words say otherwise: a
-// builtin, for a sub perl marks imported and any lock but CORE::GLOBAL's has it, or a sub the file declares. One whose prototype is not read
+// builtin, for a sub perl marks imported and any lock, or a sub the file declares. One whose prototype is not read
 // leaves the word its own reading, since a sub in another's place is mostly called the same way.
 // shortcut: a lexical import of a builtin's name takes its place too, to the end of its scope, and is left out; upgrade
 // if a module exports one.
@@ -1390,7 +1390,7 @@ func (sc *fileScope) replaces(d Decl) bool {
 	case d.Lexical, !d.PrototypeKnown:
 		return false
 	case lexer.IsKeyword(name):
-		return d.Replaces || name == "lock" && !sc.has("CORE::GLOBAL::lock", d.Pos)
+		return d.Replaces || name == "lock"
 	}
 	return sc.st != nil && sc.st.declares(name) && slices.ContainsFunc(sc.st.subs, func(f fileSub) bool {
 		return qualified("main", f.name) == qualified(d.Package, d.Name)
@@ -1422,7 +1422,7 @@ func featureHints(hints []Hint, decls []Decl, replaces func(Decl) bool) (hs []fo
 	n := len(hs)
 	for _, d := range decls {
 		if replaces(d) {
-			hs = append(hs, forest.Hint{On: true, Replaced: []string{qualified(d.Package, d.Name)}, Pos: d.Pos})
+			hs = append(hs, forest.Hint{On: d.Overrides(), Replaced: []string{qualified(d.Package, d.Name)}, Pos: d.Pos})
 		}
 	}
 	if len(hs) > n {
