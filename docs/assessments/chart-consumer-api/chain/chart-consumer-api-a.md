@@ -2801,7 +2801,7 @@ blocks:
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
 - 01a27252-ecde-73cd-8f79-4d6c80951801
 created: 2026-12-24T16:38:00Z
-updated: 2026-12-26T15:16:09.572651879Z
+updated: 2026-12-26T15:17:29.920772071Z
 sessions:
 - start_sha: d61931250e4f929bc5d01ee605a184da3a87e8de
   end_sha: 9d3d398c52811e4feeacbd1e53b150ae24ea0e90
@@ -3067,9 +3067,6 @@ observed_paths:
 - internal/psc/testdata/review_regressions/first_element_control.pl
 - internal/psc/testdata/review_regressions/handle_name_control.pl
 - test/e2e/psc_check_test.go
-labels:
-- model:opus
-assigned: agent:83bb085ccd05-204
 ```
 
 ## Why
