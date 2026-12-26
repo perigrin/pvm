@@ -1653,6 +1653,10 @@ refused, `<snippet> <table|grammar> <byte>`.
   only, where perl has the version and then a term; `<a>`, `/2/`
   and `.5` there are refused, and perl takes them. After the
   one-part `v1` the lexer expects a term, so all six read as perl has them.
+  `use Foo v1 *{"g"};` and `use Foo 007.5;` are read as a list alone, where
+  perl has the version `v1`, and `007`, and then a term. `use Foo v1 x $y;` is
+  refused, and so is `x` with an argument there after a declared `sub x`; perl
+  calls `x`.
   A list that opens with
   a v-string, `use Foo 1.2.3, 2;` or `use Foo 1.2.3."a";`, is
   refused too. The lexer makes a

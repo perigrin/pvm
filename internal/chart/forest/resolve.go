@@ -437,7 +437,7 @@ func (r *resolver) declarations(f *Forest) {
 			lhs := r.tab.Rules[nd.Rule].LHS
 			if lhs == r.g.use {
 				list := from + 2 // after the use and its module
-				if list < r.n && forcedVersion.Match(r.src[r.s.Raw[r.s.Tokens[list].Index].Start:]) {
+				if list < r.n && forcedVersion.Match(r.src[r.byte(list):]) {
 					list++
 				}
 				r.lists[list] = true
