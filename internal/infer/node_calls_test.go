@@ -857,3 +857,33 @@ func TestNodeInferEmptyListReturn(t *testing.T) {
 		}
 	}
 }
+
+// TestNodeEachOnce holds each to preorder, which notes every node: the same nodes, each once, in the same order, also
+// under a node of several readings and where empty nodes share their place.
+func TestNodeEachOnce(t *testing.T) {
+	check := func(src string, got, want []cst.ID) {
+		if !slices.Equal(got, want) {
+			t.Errorf("%q: each passes %d nodes, want %d", src, len(got), len(want))
+		}
+	}
+	for _, src := range []string{
+		"my ($x, @y) = (1, [2, {}], sub { return $_[0] });\n",
+		"sub f {} f(); ;; {;} {;} for (;;) { last } if (1) {} else {}\n",
+		"my @r = map { +{ a => $_ } } 1 .. 3; print {*STDOUT} <<E, \"$r[0]{a} @{[ 1 ]}\";\nx $r[1]\nE\n",
+	} {
+		root := nodeSPPF(t, src).Root()
+		check(src, infer.NodeEach(root), nodeIDs(preorder(root)))
+	}
+	src, root, print := printFh(t, "my $fh = \\*STDOUT; ")
+	if print.Readings() != 2 {
+		t.Fatalf("%q: %d readings, want 2", src, print.Readings())
+	}
+	check(src, infer.NodeEach(root), nodeIDs(preorder(root)))
+}
+
+func nodeIDs[N cst.Node[N]](ns []N) (ids []cst.ID) {
+	for _, n := range ns {
+		ids = append(ids, n.ID())
+	}
+	return ids
+}
