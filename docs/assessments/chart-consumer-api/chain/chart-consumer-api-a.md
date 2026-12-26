@@ -4,7 +4,7 @@
 ```yaml
 name: chart-consumer-api-a
 due: 2027-01-29T00:00:00Z
-resolution: "sh -c 'set -e; export T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit; b=internal/chart/testdata/ratchet/baseline.txt; test ! -e internal/lower || { echo \"internal/lower still exists\"; exit 1; }; if git grep -nE \"internal/lower\\\"|parse\\.(Node|NewSession|Session|Parse\\(|ParseFileFrom|ParseSourceFrom|ReparseIncremental|IncrementalRepair|TreeDiffShifted|CoreBuiltin|CoreOperator|SlotAt)\" -- internal/infer internal/psc cmd/psc test/e2e; then echo \"lower or RD parser still read by infer, psc or e2e\"; exit 1; fi; go run ./cmd/psc check --help | grep -qE -- \"(^|[[:space:]])-I,\" || { echo \"psc check has no -I flag\"; exit 1; }; grep -qx \"chart-ratchet: oracle-wrong 0\" \"$b\" || { echo \"baseline oracle-wrong is not 0\"; exit 1; }; awk \"\\$2 == \\\"oracle-exact-chart\\\" { f = 1; if (\\$3 < 8524) bad = 1 } END { exit bad || !f }\" \"$b\" || { echo \"baseline oracle-exact-chart below 8524\"; exit 1; }; grep -qE \"^chart-ratchet: oracle-infer-wrong [0-9]+$\" \"$b\" || { echo \"baseline has no G1a figure (oracle-infer-wrong)\"; exit 1; }; make test; sh internal/chart/offline/g7.sh'"
+resolution: "sh -c 'set -e; export T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit; b=internal/chart/testdata/ratchet/baseline.txt; test ! -e internal/lower || { echo \"internal/lower still exists\"; exit 1; }; if git grep -nE \"internal/lower\\\"|parse\\.(Node|NewSession|Session|Parse\\(|ParseFileFrom|ParseSourceFrom|ReparseIncremental|IncrementalRepair|TreeDiffShifted|CoreBuiltin|CoreOperator|SlotAt)\" -- internal/infer internal/psc cmd/psc test/e2e; then echo \"lower or RD parser still read by infer, psc or e2e\"; exit 1; fi; go run ./cmd/psc check --help | grep -qE -- \"(^|[[:space:]])-I,\" || { echo \"psc check has no -I flag\"; exit 1; }; grep -qx \"chart-ratchet: oracle-wrong 0\" \"$b\" || { echo \"baseline oracle-wrong is not 0\"; exit 1; }; awk \"\\$2 == \\\"oracle-exact-chart\\\" { f = 1; if (\\$3 < 8524) bad = 1 } END { exit bad || !f }\" \"$b\" || { echo \"baseline oracle-exact-chart below 8524\"; exit 1; }; make test; sh internal/chart/offline/g7.sh'"
 created: 2026-12-14T02:00:52.69578907Z
 state: open
 ```
@@ -13,7 +13,7 @@ state: open
 
 Deliver milestone **A** of decision `docs/plans/2026-12-13-chart-consumer-api-design.md`, "Consumer API, and `psc` moves" (§5.3), on pu from `4413be47`. The decision was accepted on 2026-12-14, when crochet:assess reached a fixed point at round 12 on revision `d261df6d` (minute `docs/assessments/chart-consumer-api.md`, copied in full below). §5.2a was amended the same day by perigrin's ruling on `@INC`, "It should follow Perl". Milestones B (error recovery) and C (retire RD) stay in the design; they are each their own decision and chain, and nothing here builds them.
 
-**A delivers** (§5.3 row A): §5.2a's import tags, settling hints in `resolve`; G1a's grading of `infer`'s picks; §5.1's `Node` interface and its two types (SPPF view and CST); `infer` rewritten on `Node`, with `lower` and the old `infer` deleted; G8's diagnostics; `psc`'s batch and editor paths on the chart and the new `infer` (perigrin: "Move psc at A"); refusal codes and the conformance corpus re-keyed to the chart's, except codes whose input perl refuses and the chart accepts, which move to `infer` as diagnostics with their codes. **Rows:** G1, G1a, G5, G7, G8. G2 and G3 are B's; G4 and G6 are C's.
+**A delivers** (§5.3 row A): §5.2a's import tags, settling hints in `resolve`; §5.1's `Node` interface and its two types (SPPF view and CST); `infer` rewritten on `Node`, with `lower` and the old `infer` deleted; G8's diagnostics; `psc`'s batch and editor paths on the chart and the new `infer` (perigrin: "Move psc at A"); refusal codes and the conformance corpus re-keyed to the chart's, except codes whose input perl refuses and the chart accepts, which move to `infer` as diagnostics with their codes. **Rows:** G1, G1a, G5, G7, G8. G2 and G3 are B's; G4 and G6 are C's.
 
 **Rulings bind.** perigrin's, in `docs/assessments/chart-precedence-v2/rulings.md`: the 2026-12-13 entries from "The chart's consumer API" onward, and the 2026-12-14 entry "`psc`'s extra roots" ("It should follow Perl"). Each is quoted in the design where it applies. The 2026-12-14 ruling removes the file's own directory and any project `lib` from the loader's `@INC`: the loader searches `use lib` and `BEGIN { unshift @INC }` earlier in the file (most recent first), then `-I` as passed, then `PERL5LIB`, then the resolved perl's default; "Yes, .tpm locates (Recommended)" stands.
 
@@ -29,7 +29,7 @@ Each runnable line is one command. Commands that need the corpus set `T1_CORPUS`
 - [ ] G1: chart `oracle-exact` is not below its figure at acceptance, 8,524 (`awk '$2 == "oracle-exact-chart" { f = 1; if ($3 < 8524) bad = 1 } END { exit bad || !f }' internal/chart/testdata/ratchet/baseline.txt`)
 - [ ] G1: the ratchet shows no regression against the committed baseline (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make chart-ratchet'`)
 - [ ] G1: every file of chalk's `lib/` and `script/` is accepted, measured from chalk's root, /home/user/perigrin/chalk, with `-Ilib`, as perl would be invoked there. The measuring command is the builder's; the issue that builds it replaces this line with it.
-- [ ] G1a: `infer`'s wrong picks at oracle sites with more than one forest reading are a reported figure, not gated: the baseline carries it as a number (suggested key `oracle-infer-wrong`) (`grep -qE '^chart-ratchet: oracle-infer-wrong [0-9]+$' internal/chart/testdata/ratchet/baseline.txt`)
+- G1a was dropped by perigrin on 2026-12-26 ("Drop it"): `docs/plans/2026-12-26-chart-inferred-readings-amendment.md`. Mentions of its figure below are history.
 - [ ] G5: the known-miss list governs every reader of the perl-recorded infer goldens (the infer ratchet, `TestCheckCommandOnLoweredTree`, `TestLSPDiagnosticsMatchGolden`, the `calls/imported_block.pl` pin): each skips a listed miss and fails if it starts matching. (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestKnownMissListTwoWay$" -v 2>&1 | grep -q -- "--- PASS: TestKnownMissListTwoWay (" && T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/psc -count=1 -run "^TestKnownMissGovernsPSCReaders$" -v 2>&1 | grep -q -- "--- PASS: TestKnownMissGovernsPSCReaders ("'`)
 - [ ] G5: no perl-recorded golden under the infer golden directory (today `internal/infer/testdata/lowered`) is edited to match a pick of `infer`'s; a miss leaves `matching.txt` and enters the known-miss list. (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestPerlRecordedGoldensUnedited$" -v 2>&1 | grep -q -- "--- PASS: TestPerlRecordedGoldensUnedited ("'`)
 - [ ] G7: a one-shot parse of the chosen chalk module reaches its first result within 100 ms of process start, median of seven (`sh internal/chart/offline/g7.sh`)
@@ -72,7 +72,7 @@ Paths on pu at `4413be47`. "New" marks what does not exist; new homes are sugges
 - **`internal/lower/` (deleted).**
 - **`internal/psc/`, `cmd/psc/` (modified).** `-I` (new flag); `incRoots` without the file's directory or a project `lib`; `check`, `analyze`, `parse` (no `--tree lowered`, C8) and the LSP on the chart and the new `infer`; broken-buffer behaviour until B; skipped-until-B tests.
 - **`internal/conformance/` (modified).** Refusal codes and recorded skips re-keyed to the chart's.
-- **`internal/chart/cmd/ratchet/` (modified).** The G1a figure (suggested key `oracle-infer-wrong`) and its per-site lines; `corpusRoots` as each corpus's perl invocation has `@INC` (R11/N19); possible new tdt branch keys (bf19).
+- **`internal/chart/cmd/ratchet/` (modified).** `corpusRoots` as each corpus's perl invocation has `@INC` (R11/N19); possible new tdt branch keys (bf19).
 - **`test/e2e/psc_check_test.go` (modified).** Off `lower`.
 - **Records (new).** Under `internal/chart/testdata/` or `docs/assessments/chart-consumer-api/` (builder's call): A's start measurements; the refusal-code probe; the chalk acceptance run; A's verdict reading.
 
@@ -80,7 +80,7 @@ Paths on pu at `4413be47`. "New" marks what does not exist; new homes are sugges
 
 **The critical chain** is the one the design's §5 forces:
 
-> start measurements (stops to perigrin) → `@INC` and `-I` → loader tags → lexer two-way "maybe" → `resolve` settles from tags → byte offsets → `Node` API (SPPF, then CST) → `infer` on `Node` (core rules, then rule-out and G8) → G1a grading and the known-miss list → `psc` batch on the new `infer` → `psc` editor → refusal codes and conformance re-key → delete `lower` and the old `infer` → G7 and G1 close-out run → README and close.
+> start measurements (stops to perigrin) → `@INC` and `-I` → loader tags → lexer two-way "maybe" → `resolve` settles from tags → byte offsets → `Node` API (SPPF, then CST) → `infer` on `Node` (core rules, then rule-out and G8) → the known-miss list → `psc` batch on the new `infer` → `psc` editor → refusal codes and conformance re-key → delete `lower` and the old `infer` → G7 and G1 close-out run → README and close.
 
 **Why this order.**
 - *Measurements first.* Four residuals go to perigrin only after a figure exists (R2/H-R2/J-R3, K-R10 group, J-R14/F14, K-R2). A figure that trips a stop changes what A builds, so nothing that depends on it starts before the ruling.
@@ -97,9 +97,9 @@ Paths on pu at `4413be47`. "New" marks what does not exist; new homes are sugges
 - A's start shows a missing module or export gap refuses inputs perl compiles (K-R10 group), or that untaggable imports taken as absent change readings at oracle sites (J-R14/F14), at a size perigrin has not seen.
 - A loader gap A cannot close that costs an oracle site (§5.2a, "Detect more").
 - G7 over 100 ms after the tags (F23).
-- A ratchet key added (G1a's, the tdt branch keys) is put to perigrin once, as `main.go`'s convention requires, and his answer cited in the `keys` comment.
+- A ratchet key added (the tdt branch keys) is put to perigrin once, as `main.go`'s convention requires, and his answer cited in the `keys` comment.
 
-**The resolution command** is red today: `internal/lower` exists (checked on 2026-12-14 at `4413be47`; the clause fails first). It goes green only when `lower` is gone, `infer`/`psc`/e2e read neither `lower` nor RD's parser, `psc check` has `-I`, the committed baseline holds `oracle-wrong 0`, `oracle-exact-chart` at least 8,524 and a G1a figure, `make test` passes with the corpus, and G7 holds. It is not the G1 bar run: the close-out issue runs `make chart-ratchet` and the chalk measurement.
+**The resolution command** is red today: `internal/lower` exists (checked on 2026-12-14 at `4413be47`; the clause fails first). It goes green only when `lower` is gone, `infer`/`psc`/e2e read neither `lower` nor RD's parser, `psc check` has `-I`, the committed baseline holds `oracle-wrong 0` and `oracle-exact-chart` at least 8,524, `make test` passes with the corpus, and G7 holds. It is not the G1 bar run: the close-out issue runs `make chart-ratchet` and the chalk measurement.
 
 ## Dispositions
 
@@ -2644,26 +2644,27 @@ The copy of this issue was lost with a machine on 2026-12-25. This is the text o
 
 ```yaml
 title: Grade infer's picks at multi-reading oracle sites as the G1a figure in the ratchet
-state: in-progress
+state: cancelled
 urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
 - 01a27252-ebfb-7a7a-834b-c37132fc43e2
 - 01a27252-eaff-7643-9634-53eceaeeac94
-blocks:
-- 01a27252-eca6-7cdb-8c8c-015a74d7a787
-- 01a27252-ecca-7546-8a8c-568765606918
 created: 2026-12-14T02:12:46.753210004Z
-updated: 2026-12-26T13:23:37.372475279Z
+updated: 2026-12-26T15:08:28.480037929Z
 sessions:
 - start_sha: b77367a56638ce4035e91cb9ffb29b99ff06fdc8
-  end_sha: ""
-  commits: 0
+  end_sha: 7825132afad7d53bc50eef2887d62acce4d45238
+  commits: 5
   started_at: 2026-12-26T13:23:37.372475279Z
+  ended_at: 2026-12-26T15:08:28.480037929Z
 transitions:
 - state: in-progress
   actor: agent:83bb085ccd05-205
   timestamp: 2026-12-26T13:23:37.372475279Z
+- state: cancelled
+  actor: agent:83bb085ccd05-205
+  timestamp: 2026-12-26T15:08:28.480037929Z
 labels:
 - model:opus
 assigned: agent:83bb085ccd05-205
@@ -6856,14 +6857,13 @@ blocked_by:
 - 01a27252-ec5a-706d-a4a2-21b1fb6ac5ba
 - 01a27252-ec93-760c-b9fb-33e612619b81
 - 01a27252-ec34-7872-8ea7-1ee72bf8ea89
-- 01a27252-ec21-76f2-95dc-07c1a4bbf9bb
 - 01a2b1b3-4a2c-75bc-b873-9adcb4a6463e
 blocks:
 - 01a27252-ecca-7546-8a8c-568765606918
 - 01a2a928-d1e1-7094-a1f2-7cb9481ea209
 - 01a2aff8-4071-7c38-a891-6cd97841a698
 created: 2026-12-14T02:12:46.886761229Z
-updated: 2026-12-26T09:34:07.245869957Z
+updated: 2026-12-26T15:08:28.373936819Z
 ```
 
 ## Prerequisites
@@ -6871,7 +6871,6 @@ updated: 2026-12-26T09:34:07.245869957Z
 - [ ] Move psc's editor onto the chart and the new infer, keeping the last parsed analysis on a broken buffer until B
 - [ ] Re-key the conformance corpus's refusal codes and recorded skips to the chart's
 - [ ] Govern the perl-recorded infer goldens by a known-miss list, and run the infer golden ratchet on the new infer
-- [ ] Grade infer's picks at multi-reading oracle sites as the G1a figure in the ratchet
 
 ## Context
 
@@ -6980,7 +6979,6 @@ blocked_by:
 - 01a27252-eca6-7cdb-8c8c-015a74d7a787
 - 01a27252-ecb7-7d24-b556-c7dfdf954cbb
 - 01a24d84-bf19-7062-aa9d-391a7afa75f9
-- 01a27252-ec21-76f2-95dc-07c1a4bbf9bb
 - 01a27252-eb11-791c-9d27-c19df8f3649c
 - 01a27252-eac8-7a96-9dbd-703971990d36
 - 01a27252-eaff-7643-9634-53eceaeeac94
@@ -6988,7 +6986,7 @@ blocked_by:
 blocks:
 - 01a24d84-bf9a-750c-99ee-8635cd6e2cfb
 created: 2026-12-14T02:12:46.922357405Z
-updated: 2026-12-25T01:23:01.91806012Z
+updated: 2026-12-26T15:08:28.440213351Z
 ```
 
 ## Prerequisites
@@ -6996,7 +6994,6 @@ updated: 2026-12-25T01:23:01.91806012Z
 - [ ] Delete lower and the old infer, and repoint the infer goldens and their ratchet
 - [ ] Re-time G7 after the loader's tags and branching, from chalk's root with -Ilib
 - [ ] Add the branching checks: branch points, perl's segmentation against the kept branch, and lexer-rooted not growing
-- [ ] Grade infer's picks at multi-reading oracle sites as the G1a figure in the ratchet
 - [ ] Build G1's chalk acceptance measurement, run from chalk's root with -Ilib, and name it in the milestone
 - [ ] Measure whether a loader gap A cannot close costs an oracle site, and put any to perigrin
 - [ ] Give the ratchet each corpus's @INC as perl's invocation had it when the oracle facts were recorded
@@ -7008,7 +7005,7 @@ updated: 2026-12-25T01:23:01.91806012Z
 - commands: `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make chart-ratchet`, `sh internal/chart/offline/chalk-accept.sh`, `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go run ./internal/chart/cmd/ratchet oracle`, `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make test`
 - entrypoints: `internal/chart/testdata/ratchet/baseline.txt`, the milestone's G1 lines
 
-G1, and the superseded bar run and verdict reading of chart-m1a-branching (`bf39`, `bf77`), whose RD-scope floor is retired. A's floor is chart `oracle-exact` 8,524 and `oracle-wrong` 0; N8: G1 is measured as `oracle-wrong` 0, nothing more. Run the ratchet on the finished A, take the chalk measurement from chalk's root with `-Ilib`, and commit the baseline: `oracle-wrong 0`, `oracle-exact-chart` at least 8,524, and the G1a figure. Write A's verdict reading: each row (G1, G1a, G5, G7, G8) with its command, figure and commit; the stops and how each was ruled; the I-R7 re-measure; what B and C inherit. Any figure off its bar is a stop to perigrin.
+G1, and the superseded bar run and verdict reading of chart-m1a-branching (`bf39`, `bf77`), whose RD-scope floor is retired. A's floor is chart `oracle-exact` 8,524 and `oracle-wrong` 0; N8: G1 is measured as `oracle-wrong` 0, nothing more. Run the ratchet on the finished A, take the chalk measurement from chalk's root with `-Ilib`, and commit the baseline: `oracle-wrong 0`, `oracle-exact-chart` at least 8,524. Write A's verdict reading: each row (G1, G5, G7, G8) with its command, figure and commit; the stops and how each was ruled; the I-R7 re-measure; what B and C inherit. Any figure off its bar is a stop to perigrin.
 
 **Conventions** (milestone Context, "Conventions that bind every issue"): `make test` at 100% before every non-docs commit, with `T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit` set; README first; every claim about perl names its version (5.42.0 is installed); test and golden in one commit with the reason, and no perl-recorded golden edited to match `infer`; mutation proofs for pinned properties; citations name symbols, never `file:line`; no workarounds, and any remedy outside the decision is a stop to perigrin.
 
@@ -7026,7 +7023,7 @@ G1, and the superseded bar run and verdict reading of chart-m1a-branching (`bf39
 - [ ] Chart `oracle-exact` is not below 8,524 (`awk '$2 == "oracle-exact-chart" { f = 1; if ($3 < 8524) bad = 1 } END { exit bad || !f }' internal/chart/testdata/ratchet/baseline.txt`)
 - [ ] The ratchet shows no regression (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make chart-ratchet >/dev/null 2>&1; s=$?; git checkout -q -- test/e2e/.perl-version; exit $s'`)
 - [ ] Every chalk file is accepted from its root with `-Ilib` (`sh internal/chart/offline/chalk-accept.sh`)
-- [ ] The verdict reading covers every row (`sh -c 'for r in G1 G1a G5 G7 G8; do grep -q "^## $r" docs/assessments/chart-consumer-api/a-verdict.md || exit 1; done'`)
+- [ ] The verdict reading covers every row (`sh -c 'for r in G1 G5 G7 G8; do grep -q "^## $r" docs/assessments/chart-consumer-api/a-verdict.md || exit 1; done'`)
 
 ### Negative Scenarios
 - [ ] A live oracle run agrees with the committed baseline: `oracle-wrong` is 0 for the chart now, not only in the file (`sh -c 'f=$(mktemp); T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go run ./internal/chart/cmd/ratchet oracle > "$f" 2>/dev/null; s=$?; git checkout -q -- test/e2e/.perl-version; [ $s -eq 0 ] || exit 1; awk "\$1 == \"oracle-grade:\" && \$2 ~ /^chart/ && NF == 11 { n++; if (\$9 != 0) bad = 1 } END { exit bad || n < 1 }" "$f"'`)
@@ -7036,6 +7033,8 @@ G1, and the superseded bar run and verdict reading of chart-m1a-branching (`bf39
 ## Restored
 
 The copy of this issue was lost with a machine on 2026-12-25. This is the text of 15 December 2026 (`docs/assessments/chart-consumer-api/chain/issues.json`); later changes to it are lost, except where it says so.
+
+perigrin dropped G1a on 2026-12-26 ("Drop it"); see `docs/plans/2026-12-26-chart-inferred-readings-amendment.md`.
 
 <!-- zhi:issue 01a24d84-bf9a-750c-99ee-8635cd6e2cfb -->
 ## Rewrite the chart README for the consumer API, the loader's tags and branching as built, and close A's docs
