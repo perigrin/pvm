@@ -323,7 +323,7 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis) []infer.Diagnostic {
 		if !noted[u.Module] {
 			noted[u.Module] = true
 			out = append(out, infer.Diagnostic{StartByte: uint32(u.Pos - 1), EndByte: uint32(u.Pos), Severity: infer.Info,
-				Code: CodeUnreadImport, Message: u.Module + " is " + u.Reason, Suggestion: settles(u)})
+				Code: CodeUnreadImport, Message: u.Module + " is " + u.Reason, Kept: u.Module + " is not found", Suggestion: settles(u)})
 		}
 	}
 	type group struct {
