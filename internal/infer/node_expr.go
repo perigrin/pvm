@@ -35,8 +35,14 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		}
 		return types.Unknown
 	case rList:
-		for _, item := range w.items(n) {
-			w.ctx[item.ID()] = w.ctx[n.ID()]
+		if n.Readings() == 1 {
+			// A list before the last comma sets its own items'. Setting them here too would visit each once a comma.
+			if first := n.Child(r, 0); !w.isList(first) {
+				w.ctx[first.ID()] = w.ctx[n.ID()]
+			}
+			if n.Children(r) == 3 {
+				w.ctx[n.Child(r, 2).ID()] = w.ctx[n.ID()]
+			}
 		}
 		w.children(n, r)
 		return types.Unknown
