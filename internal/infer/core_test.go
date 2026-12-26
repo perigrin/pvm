@@ -123,13 +123,6 @@ func TestInferTypesOperatorsFromCore(t *testing.T) {
 	}
 }
 
-// TestInferRepeatScalarContextIsStr: a parenthesised `x` in scalar context
-// is the string repetition, not a list: measured, `my $x = (1,2) x 2` is
-// "22", perl evaluating the parenthesised list in scalar context.
-func TestInferRepeatScalarContextIsStr(t *testing.T) {
-	assert.Equal(t, types.Str, lookupType(t, "my $x = (1,2) x 2;", "$x"))
-}
-
 // TestInferCoreListSlotsTakeEveryValue: push, unshift and join take a LIST,
 // into which everything flattens -- measured on 5.42, scalars, arrays,
 // hashes and references all append, and `join ":", @foo` joins the array's

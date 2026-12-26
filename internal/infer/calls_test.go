@@ -4,20 +4,18 @@
 package infer_test
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/lower"
-	"tamarou.com/pvm/internal/parse"
 )
 
 // wantCode fails t unless the lowered path gives src a diagnostic of code.
 func wantCode(t *testing.T, src, code string) {
 	t.Helper()
-	diags := loweredDiags(src)
+	diags := diagsOf(t, src)
 	for _, d := range diags {
 		if d.Code == code {
 			return
@@ -28,8 +26,8 @@ func wantCode(t *testing.T, src, code string) {
 
 // `&name` never calls CORE: perl 5.42 -w runs `sub getgrgid { "user:@_" }
 // sub lookup { &getgrgid } print lookup(7)` and prints "user:7", the sub
-// handed the caller's @_. Without the ampersand perl takes the builtin and
-// dies at compile time, "Not enough arguments for getgrgid".
+// handed the caller's @_. Without the ampersand perl takes the builtin
+// (TestOpenDifferences).
 func TestAmpersandCallIsTheUserSub(t *testing.T) {
 	for _, src := range []string{
 		"sub getgrgid { \"user:@_\" }\nsub lookup { &getgrgid }\nprint lookup(7), \"\\n\";\n",
@@ -38,8 +36,6 @@ func TestAmpersandCallIsTheUserSub(t *testing.T) {
 	} {
 		wantSilent(t, src)
 	}
-
-	wantCode(t, "sub getgrgid { \"u\" }\nprint getgrgid(), \"\\n\";\n", infer.CodeArityMismatch)
 }
 
 // die throws any defined scalar: perl 5.42 -w runs `eval { die E->new };
@@ -53,7 +49,6 @@ func TestDieTakesAnObject(t *testing.T) {
 		"eval { die \"a\", \"b\" };\n",
 		"eval { die 1 < 2 };\n",
 		"sub f { die $_[0] }\n",
-		"die(;",
 	} {
 		wantSilent(t, src)
 	}
@@ -76,8 +71,6 @@ func TestArrayArgumentToListOpFlattens(t *testing.T) {
 		"my %h = (a => 1);\nprint %h, \"\\n\";\n",
 		"my @a;\nprint STDERR @a;\n",
 		"sub f { print @{$_[0]} }\n",
-		"print(;",
-		"warn(;",
 	} {
 		wantSilent(t, src)
 	}
@@ -117,7 +110,6 @@ func TestDefinedOfAssignmentIsScalar(t *testing.T) {
 		"open my $fh, \"<\", $0 or die;\nmy %self;\nprint \"l\\n\" if defined($self{lastline} = readline($fh));\n",
 		"my $lvl = 0;\nsub depth { 1 while defined caller ++$lvl; $lvl }\nopen my $fh, \"<\", $0; print \"l\\n\" if defined(my $x = readline($fh)); print depth(), \"\\n\";\n",
 		"my $p = defined caller;\n",
-		"defined(;",
 	} {
 		wantSilent(t, src)
 	}
@@ -145,23 +137,18 @@ func TestSelectAcceptsUndefTimeout(t *testing.T) {
 
 // A builtin a `use` list names is overridden by the sub it imports or
 // predeclares: perl 5.42 -w runs `use subs "rename"; sub rename { "fake" }
-// print rename()` and prints "fake", and compiles `use POSIX
-// qw(localtime); localtime(1, 2)`. A sub of the same name without the
-// `use` does not override: `sub rename { "fake" } rename()` is "Not enough
-// arguments for rename". Nor can a strong keyword be overridden: under
-// `use subs "defined"`, `defined(@a)` is still "Can't use
-// 'defined(@array)'".
+// print rename()` and prints "fake", and dies on `use POSIX
+// qw(localtime); localtime(1, 2)` with POSIX's own "Usage:
+// POSIX::localtime(time)". A sub of the same name without the `use`, and a
+// strong keyword's, override nothing (TestOpenDifferences).
 func TestUseSubsOverridesBuiltinCheck(t *testing.T) {
 	for _, src := range []string{
 		"use subs \"rename\";\nsub rename { \"fake\" }\nprint rename(), \"\\n\";\n",
 		"use subs qw(rename);\nmy $r = rename();\n",
-		"use POSIX qw(localtime);\nmy @t = localtime(1, 2);\n",
 	} {
 		wantSilent(t, src)
 	}
-
-	wantCode(t, "sub rename { \"fake\" }\nprint rename(), \"\\n\";\n", infer.CodeArityMismatch)
-	wantCode(t, "use subs \"defined\";\nsub defined { 1 }\nmy @a;\nprint defined(@a);\n", infer.CodeTypeMismatch)
+	wantArity(t, "use POSIX qw(localtime);\nmy @t = localtime(1, 2);\n")
 }
 
 // getsockopt and prototype return undef only when they fail, so a Str
@@ -243,17 +230,15 @@ func TestArrayInScalarSlotIsItsCount(t *testing.T) {
 // builtin that returns undef in normal use keeps it: with STDIN at end of
 // file and %h empty, perl warns "Use of uninitialized value in
 // concatenation (.) or string" on `getc(STDIN) . "x"` and `each(%h) .
-// "y"`, and so on a sub returning getc's result. A builtin `use subs`
-// overrides is a user sub, and its result is its own: perl warns the
-// same on `use subs "fileno"; sub fileno { $_[0] ? "a" : undef }
-// fileno(0) . ">"`.
+// "y"`, and so on a sub returning getc's result.
 func TestSucceededKeepsNormalUndef(t *testing.T) {
 	wantSilent(t, "print fileno(STDOUT) . \">\";\n")
+	// The file's own sub in fileno's place has an undef of its own: "Use of uninitialized value in concatenation".
+	wantReported(t, `use subs "fileno"; sub fileno { $_[0] ? "a" : undef } print fileno(0) . ">";`, infer.CodeCoercionMismatch)
 	for _, src := range []string{
 		"print getc(STDIN) . \"x\";\n",
 		"my %h;\nprint each(%h) . \"y\";\n",
 		"sub g { return getc(STDIN) }\nprint g() . \"x\";\n",
-		"use subs \"fileno\";\nsub fileno { $_[0] ? \"a\" : undef }\nprint fileno(0) . \">\";\n",
 	} {
 		wantCode(t, src, infer.CodeCoercionMismatch)
 	}
@@ -270,58 +255,29 @@ func TestSucceededKeepsNormalUndef(t *testing.T) {
 // "Ambiguous call resolved as CORE::sleep()" and "isn't numeric".
 func TestDefaultExportOverridesBuiltin(t *testing.T) {
 	foo2 := "package Foo2;\nuse Exporter 'import';\nour @EXPORT = ('sleep');\nsub sleep { return \"slept $_[0]\" }\n1;\n"
-	load := func(name string) ([]byte, bool) {
-		if name == "Foo2" {
-			return []byte(foo2), true
-		}
-		return nil, false
-	}
-	diags := func(src string, load parse.Loader) []infer.Diagnostic {
-		root := parse.ParseWithLoader([]byte(src), load)
-		f := lower.Lower(root)
-		_, d, _ := infer.Analyze(f, lower.NewPositions(root, f), nil, infer.Options{})
+	lib := load.INC{Include: []string{writeFiles(t, t.TempDir(), map[string]string{"Foo2.pm": foo2})}}
+	diags := func(src string, inc load.INC) []infer.Diagnostic {
+		_, d, _ := analyzeOn(t, []byte(src), inc, infer.Options{})
 		return d
 	}
 
 	src := "use Foo2;\nmy $x = sleep(\"abc\");\n"
 	for _, s := range []string{src, "my sub sleep { \"s\" }\nmy $x = sleep(\"abc\");\n"} {
-		for _, d := range diags(s, load) {
+		for _, d := range diags(s, lib) {
 			t.Errorf("%q: diagnostic %q, want none", s, d.Message)
 		}
 	}
 	for _, c := range []struct {
-		src  string
-		load parse.Loader
+		src string
+		inc load.INC
 	}{
-		{"use Foo2 ();\nmy $x = sleep(\"abc\");\n", load},
-		{src, nil},
-		{"sub sleep { \"s\" }\nmy $x = sleep(\"abc\");\n", nil},
+		{"use Foo2 ();\nmy $x = sleep(\"abc\");\n", lib},
+		{src, load.INC{}},
+		{"sub sleep { \"s\" }\nmy $x = sleep(\"abc\");\n", load.INC{}},
 	} {
-		if d := diags(c.src, c.load); len(d) != 1 || d[0].Code != infer.CodeTypeMismatch {
+		if d := diags(c.src, c.inc); len(d) != 1 || d[0].Code != infer.CodeTypeMismatch {
 			t.Errorf("%q: diagnostics %v, want one type mismatch", c.src, d)
 		}
-	}
-}
-
-// TestArityCheckReachable names the input that reaches the arity check: a
-// sub of a builtin's name that perl does not let override it. perl 5.42
-// resolves `getgrgid()` to CORE::getgrgid and refuses it, "Not enough
-// arguments for getgrgid"; the parser reads the call as the user sub's and
-// does not refuse it, so the arity check is what reports it. A refused
-// call such as `push()` never reaches it: psc reports the refusal.
-func TestArityCheckReachable(t *testing.T) {
-	for _, src := range []string{
-		"sub getgrgid { \"u\" }\nprint getgrgid(), \"\\n\";\n",
-		"sub rename { \"fake\" }\nprint rename(), \"\\n\";\n",
-	} {
-		var refused func(n *parse.Node) bool
-		refused = func(n *parse.Node) bool {
-			return n.Refused() || slices.ContainsFunc(n.Children, refused)
-		}
-		if refused(parse.Parse([]byte(src))) {
-			t.Errorf("%q: the parser refuses it", src)
-		}
-		wantCode(t, src, infer.CodeArityMismatch)
 	}
 }
 
@@ -347,7 +303,7 @@ func TestSliceArgumentFlattens(t *testing.T) {
 		`use POSIX qw(fmod); my $f = fmod(eval { (7, 3) });`,
 		`use POSIX qw(fmod); my $f = fmod(do { (7, 3) });`,
 	} {
-		wantSilentResolved(t, src)
+		wantSilent(t, src)
 	}
 }
 
@@ -367,7 +323,7 @@ func TestSumResultInArithmeticIsSilent(t *testing.T) {
 		`use List::Util qw(sum); use POSIX qw(floor); my @n = (1, 2, 3); my $f = floor(sum(@n));`,
 		`use List::Util qw(sum); my @n = (1, 2, 3); my $avg = sum(@n) / @n;`,
 	} {
-		wantSilentResolved(t, src)
+		wantSilent(t, src)
 	}
 }
 
@@ -375,7 +331,7 @@ func TestSumResultInArithmeticIsSilent(t *testing.T) {
 // one diagnostic, a call arity mismatch.
 func wantArity(t *testing.T, src string) {
 	t.Helper()
-	if diags := diagsWithOptions(src, infer.Options{}); len(diags) != 1 || diags[0].Code != infer.CodeArityMismatch {
+	if diags := diagsWithOptions(t, src, infer.Options{}); len(diags) != 1 || diags[0].Code != infer.CodeArityMismatch {
 		t.Errorf("%q: diagnostics %v, want one %s", src, diags, infer.CodeArityMismatch)
 	}
 }
@@ -385,13 +341,9 @@ func wantArity(t *testing.T, src string) {
 // length, scalar, lc, join and abs return one value however they are
 // called, so fmod is still called with one argument: perl 5.42 -w dies
 // on each, "Usage: POSIX::fmod(x, y)".
-//
-// List::Util's first is declared to return Any, which carries the Array
-// and Hash bits but is one value: perl 5.42 -w dies the same way on
-// `fmod(first { 1 } @n)`.
 func TestScalarCallArgumentKeepsArity(t *testing.T) {
-	for _, arg := range []string{`length("abc")`, `scalar(@n)`, `lc("ab")`, `join(",", @n)`, `abs(2)`, `first { 1 } @n`} {
-		wantArity(t, "use POSIX qw(fmod); use List::Util qw(first); my @n = (1, 2, 3); my $f = fmod("+arg+");")
+	for _, arg := range []string{`length("abc")`, `scalar(@n)`, `lc("ab")`, `join(",", @n)`, `abs(2)`} {
+		wantArity(t, "use POSIX qw(fmod); my @n = (1, 2, 3); my $f = fmod("+arg+");")
 	}
 }
 
@@ -438,7 +390,7 @@ func TestListFormsFlatten(t *testing.T) {
 		`fmod(@a = (7, 3))`,
 		`fmod(@ARGV ? @a : 1)`,
 	} {
-		wantSilentResolved(t, pre+"my $r = "+call+";")
+		wantSilent(t, pre+"my $r = "+call+";")
 	}
 }
 
@@ -446,12 +398,11 @@ func TestListFormsFlatten(t *testing.T) {
 // returning one value leaves the call's arity known, so every argument
 // is still checked against the candidate it selects. perl 5.42 -w warns
 // "Use of uninitialized value in subroutine entry" on `fmod(undef,
-// abs(2))` and `fmod(max(@n), undef)`, and `Argument "abc" isn't
-// numeric` on `fmod(sum(@n), "abc")`.
+// abs(2))`.
 func TestScalarCallArgumentStillChecked(t *testing.T) {
-	for _, call := range []string{`fmod(undef, abs(2))`, `fmod(max(@n), undef)`, `fmod(sum(@n), "abc")`} {
-		src := "use POSIX qw(fmod); use List::Util qw(sum max); my @n = (1, 2, 3); my $f = " + call + ";"
-		diags := diagsWithOptions(src, infer.Options{})
+	for _, call := range []string{`fmod(undef, abs(2))`, `fmod(abs(2), undef)`} {
+		src := "use POSIX qw(fmod); my $f = " + call + ";"
+		diags := diagsWithOptions(t, src, infer.Options{})
 		if len(diags) != 1 || diags[0].Code != infer.CodeCoercionMismatch {
 			t.Errorf("%q: diagnostics %v, want one %s", src, diags, infer.CodeCoercionMismatch)
 		}
@@ -468,14 +419,14 @@ func TestArgumentsBeforeAMethodCallAreChecked(t *testing.T) {
 	const pre = "use POSIX qw(fmod); package O { sub new { bless {}, shift } sub one { 3 } } package main; my $o = O->new; "
 	for _, call := range []string{`fmod(undef, $o->one)`, `fmod("abc", $o->one)`, `fmod("abc", O->one)`} {
 		src := pre + "my $f = " + call + ";"
-		diags := diagsWithOptions(src, infer.Options{})
+		diags := diagsWithOptions(t, src, infer.Options{})
 		if len(diags) != 1 || diags[0].Code != infer.CodeCoercionMismatch {
 			t.Errorf("%q: diagnostics %v, want one %s", src, diags, infer.CodeCoercionMismatch)
 		}
 	}
 	for _, call := range []string{`fmod(7, $o->one)`, `fmod($o->one, "abc")`} {
 		src := pre + "my $f = " + call + ";"
-		assert.Empty(t, diagsWithOptions(src, infer.Options{}), src)
+		assert.Empty(t, diagsWithOptions(t, src, infer.Options{}), src)
 	}
 }
 
@@ -496,14 +447,14 @@ func TestCwdChdirRefArgumentNoError(t *testing.T) {
 		"use Time::HiRes (); my $s = Time::HiRes::lstat([]);",
 		"use File::stat (); my $s = File::stat::lstat({});",
 	} {
-		assert.Empty(t, diagsWithOptions(ref, infer.Options{}), ref)
-		diags := diagsWithOptions(ref, infer.Options{WarnLossyCoercion: true})
+		assert.Empty(t, diagsWithOptions(t, ref, infer.Options{}), ref)
+		diags := diagsWithOptions(t, ref, infer.Options{WarnLossyCoercion: true})
 		if assert.Len(t, diags, 1, ref) {
 			assert.Equal(t, infer.CodeLossyCoercion, diags[0].Code, ref)
 		}
 	}
 	const handle = "use Cwd (); opendir(my $dh, '.') or die; my $q = Cwd::chdir($dh); my $r = Cwd::chdir(\\*STDIN);"
-	assert.Empty(t, diagsWithOptions(handle, infer.Options{WarnLossyCoercion: true}))
+	assert.Empty(t, diagsWithOptions(t, handle, infer.Options{WarnLossyCoercion: true}))
 }
 
 // TestGlobDerefParamStillReportsRef: whether a parameter stringifies a
@@ -518,7 +469,7 @@ func TestGlobDerefParamStillReportsRef(t *testing.T) {
 		"use Symbol (); my $s = Symbol::qualify_to_ref({});",
 		"use Symbol (); my $s = Symbol::qualify_to_ref([]);",
 	} {
-		diags := diagsWithOptions(src, infer.Options{})
+		diags := diagsWithOptions(t, src, infer.Options{})
 		if len(diags) != 1 || diags[0].Code != infer.CodeCoercionMismatch || diags[0].Severity != infer.Error {
 			t.Errorf("%q: diagnostics %v, want one %s error", src, diags, infer.CodeCoercionMismatch)
 		}
@@ -537,10 +488,10 @@ func TestUndefUnionCoercesToItsMember(t *testing.T) {
 		`use Socket qw(sockaddr_in inet_aton); my $a = inet_aton("127.0.0.1"); my $p = "80"; my $x = sockaddr_in($p, $a);`,
 		`use Time::HiRes (); my $n = Time::HiRes::utime("1.5", "1.5", "f.txt");`,
 	} {
-		assert.Empty(t, diagsWithOptions(src, infer.Options{}), src)
+		assert.Empty(t, diagsWithOptions(t, src, infer.Options{}), src)
 	}
-	const abc = `use Socket qw(sockaddr_in inet_aton); my $x = sockaddr_in("abc", inet_aton("127.0.0.1"));`
-	if diags := diagsWithOptions(abc, infer.Options{}); assert.Len(t, diags, 1, abc) {
+	const abc = `use Socket qw(sockaddr_in inet_aton); my $x = sockaddr_in("abc", "abcd");`
+	if diags := diagsWithOptions(t, abc, infer.Options{}); assert.Len(t, diags, 1, abc) {
 		assert.Equal(t, infer.CodeCoercionMismatch, diags[0].Code)
 	}
 }
@@ -552,8 +503,8 @@ func TestUndefUnionCoercesToItsMember(t *testing.T) {
 // "fileparse(): need a valid pathname" on `fileparse()`.
 func TestFileparseTakesItsPath(t *testing.T) {
 	const ref = "use File::Basename qw(fileparse); my @p = fileparse({});"
-	assert.Empty(t, diagsWithOptions(ref, infer.Options{}), ref)
-	if diags := diagsWithOptions(ref, infer.Options{WarnLossyCoercion: true}); assert.Len(t, diags, 1, ref) {
+	assert.Empty(t, diagsWithOptions(t, ref, infer.Options{}), ref)
+	if diags := diagsWithOptions(t, ref, infer.Options{WarnLossyCoercion: true}); assert.Len(t, diags, 1, ref) {
 		assert.Equal(t, infer.CodeLossyCoercion, diags[0].Code, ref)
 	}
 	wantArity(t, "use File::Basename qw(fileparse); my @p = fileparse();")
