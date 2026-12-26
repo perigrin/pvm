@@ -14,14 +14,14 @@ package File::Basename;
 # only the basename. The suffixes past the path are matched as
 # patterns, not plain strings -- the POD gives `fileparse($path,
 # qr/\.[^.]*/)` as a documented form, and measured on 5.42.0, that call
-# matches the suffix exactly as the string '.txt' does -- so @args
-# admits a Regex, preserved as a pattern rather than lossily stringified.
+# matches the suffix exactly as the string '.txt' does -- so each is a
+# Regex, which perl compiles a string into.
 # The path is required -- measured, `fileparse()` dies "need a valid
 # pathname" -- so it is its own parameter, and :listop states it with no
 # prototype. Any reference there is stringified: measured, perl -w is
 # silent on `fileparse({})` and on `fileparse("/a/b.c", {})`.
-multi sub fileparse :export :listop (Str $path, List[Str|Regex] @suffixes) List[Str];
-multi sub fileparse :export :listop (Str $path, List[Str|Regex] @suffixes) Str;
+multi sub fileparse :export :listop (Str $path, List[Regex] @suffixes) List[Str];
+multi sub fileparse :export :listop (Str $path, List[Regex] @suffixes) Str;
 # basename and dirname always answer scalar context: measured on 5.42.0,
 # a Windows path like 'C:\dir\f.txt' parses as Unix on this platform (no
 # fstype set to MSWin32), so both still return a plain Str, just one with

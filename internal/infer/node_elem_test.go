@@ -477,6 +477,7 @@ func TestStringIsCompiledToPattern(t *testing.T) {
 	for r, want := range right {
 		if r != `/a/` {
 			check(`my @r = split `+r+`, "a1b";`, silent, want)
+			check(`use File::Basename; my $n = fileparse("/a/b.c", `+r+`);`, silent, want)
 		}
 		for l, left := range map[string]string{`$str`: silent, `$int`: silent, `$ref`: lossy} {
 			for _, op := range []string{"=~", "!~"} {

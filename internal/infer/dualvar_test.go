@@ -60,7 +60,7 @@ func TestDualvarStillDistinct(t *testing.T) {
 }
 
 // TestDualvarInUnionSlot: a slot whose type is a union holding Str --
-// split's pattern (Str|Regex), stat's and lstat's file (Str|Glob),
+// split's pattern (a Regex, which a string becomes), stat's and lstat's file (Str|Glob),
 // chdir's and truncate's (Str|FileHandle), prototype's (Str|Code) --
 // reads a dualvar's string, and perl 5.42 -w is silent on each:
 // `split dualvar(1, ","), "a,b"` is ("a", "b"), `stat dualvar(1,
