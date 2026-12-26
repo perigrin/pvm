@@ -246,6 +246,29 @@ func TestFindingOnUnreadIsANote(t *testing.T) {
 	}
 }
 
+// TestFindingRestsOnWhatMayReachIt: a finding is a note only for an import that may bring the name into the package of
+// the call, whatever sub of the name the file has, and none where the import decides which of two readings perl takes.
+func TestFindingRestsOnWhatMayReachIt(t *testing.T) {
+	const computed = "BEGIN { my $n = 'CORE::GLOBAL::close'; no strict 'refs'; *{$n . ''} = sub { 1 } } "
+	for src, want := range map[string]string{
+		"package A; use subs (map { $_ } 'close'); package B; close({});\n":                           "",
+		"package A; use subs (map { $_ } 'close'); close({});\n":                                      "subs",
+		"package A; use subs (map { $_ } 'foo'); package main; use if $ENV{X}, 'Named'; close({});\n": "Named",
+		"package A; " + computed + "package B; close({});\n":                                          "BEGIN",
+		"use if $ENV{X}, 'Named'; sub close { 1 } close({});\n":                                       "Named",
+		"sub close { 1 } close({});\n":                                                                "",
+	} {
+		res, _ := analyzeLoaded(t, src)
+		if len(res.Diagnostics) != 1 || res.Diagnostics[0].Unread.Module != want || (res.Diagnostics[0].Severity == infer.Error) != (want == "") {
+			t.Errorf("%s: %v, want one finding, resting on %q", src, res.Diagnostics, want)
+		}
+	}
+	const object = "package P; use NoSuchModule; sub new ($$;$) { 1 } sub f { require Foo::Bar; my $o = new Foo::Bar; }\n"
+	if res, _ := analyzeLoaded(t, object); slices.Contains(codes(res.Diagnostics), infer.CodeCallArity) {
+		t.Errorf("%s: %v, but perl reads Foo::Bar->new", object, res.Diagnostics)
+	}
+}
+
 // TestUnreadHintsLeaveNamesKnown: an import whose hints alone are unread replaces no builtin and declares no sub, so what
 // is found of one is an error. It may turn signatures on, so of a sub's own `($)` it is a note.
 func TestUnreadHintsLeaveNamesKnown(t *testing.T) {
@@ -596,7 +619,8 @@ func TestModulePrototypeMayBeSignature(t *testing.T) {
 		"sub f () {1} use subs 'f'; f(1);\n":          infer.CodeCallArity,
 	} {
 		l := load.LoadINC([]byte(src), load.INC{Include: []string{dir}, Cwd: dir})
-		got := codes(nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: l}).Diagnostics)
+		got := codes(slices.DeleteFunc(nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: l}).Diagnostics,
+			func(d infer.Diagnostic) bool { return d.Severity != infer.Error }))
 		if want == "" && len(got) > 0 || want != "" && !slices.Equal(got, []string{want}) {
 			t.Errorf("%q: %v, want %q", src, got, want)
 		}

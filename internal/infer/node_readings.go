@@ -146,6 +146,9 @@ func (w *nodeWalk[N]) readings(n N, k int) types.Type {
 			if d.Code == CodeAmbiguous && agreed.full && i != pick {
 				continue // n is settled on another, which does not have it
 			}
+			if d.Severity == Info && d.Unread.Module != "" && slices.ContainsFunc(kept, func(s int) bool { return !frames[s].seen[d] }) {
+				continue // what is unread may give perl the reading that has nothing to note
+			}
 			if typeError(d) && slices.ContainsFunc(kept, func(s int) bool {
 				return !hasError(frames[s].diags) || guessed && !frames[s].seen[d]
 			}) {
@@ -1004,19 +1007,12 @@ func (w *nodeWalk[N]) refuse(n N, code, msg string, rests *load.Unread) bool {
 		w.contradict()
 	}
 	sp := n.Span()
-	w.report(resting(Diagnostic{StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Error, Code: code, Message: msg}, rests))
-	return rests == nil
-}
-
-// resting is d, as a note where it rests on an import the loader did not read (perigrin, 2026-12-24: "accepted with a
-// note unless we know exactly why perl would reject something").
-func resting(d Diagnostic, rests *load.Unread) Diagnostic {
-	if rests == nil || rests.Module == "" {
-		return d
+	d := Diagnostic{StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Error, Code: code, Message: msg}
+	if rests != nil {
+		d.Severity, d.Unread = Info, *rests // it rules no reading out
 	}
-	d.Severity, d.Unread = Info, *rests
-	d.Message += fmt.Sprintf(", unless %s changes that; it was not read in full: %s", rests.Module, rests.Reason)
-	return d
+	w.report(d)
+	return rests == nil
 }
 
 // rests is what gap says of name, as refuse takes it.
@@ -1025,8 +1021,10 @@ func (w *nodeWalk[N]) rests(name string, from, pos int) *load.Unread {
 		return nil
 	}
 	if d, _ := w.declaredSub(name, pos); !d.maybe && w.opts.Loaded != nil {
-		if unread := w.unread(name, from, pos); len(unread) > 0 {
-			return &unread[0]
+		q := qualify(colons(name), w.pkg)
+		pkg := q[:strings.LastIndex(q, "::")]
+		if u := firstUnread(w.unread(name, from, pos), func(u load.Unread) bool { return u.In(pkg) }); u != nil {
+			return u
 		}
 	}
 	return &load.Unread{}

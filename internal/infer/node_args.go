@@ -127,14 +127,18 @@ func (w *nodeWalk[N]) mayOverride(name string, pos int) *load.Unread {
 	case l == nil:
 		return &load.Unread{}
 	}
+	if u := firstUnread(l.Unread, func(u load.Unread) bool {
+		return u.Pos <= pos && (u.Name == "" || bareName(u.Name) == name) && (!u.Hints || load.FeatureGated(name)) &&
+			(u.Module == "" || u.In(w.pkg))
+	}); u != nil {
+		return u
+	}
 	if _, ok := w.declaredSub(name, pos); ok || slices.ContainsFunc(l.Decls, func(d load.Decl) bool {
 		return d.Pos <= pos && strings.HasPrefix(qualify(colons(d.Name), d.Package), "CORE::GLOBAL::")
 	}) {
 		return &load.Unread{}
 	}
-	return firstUnread(l.Unread, func(u load.Unread) bool {
-		return u.Pos <= pos && (u.Name == "" || bareName(u.Name) == name) && (!u.Hints || load.FeatureGated(name))
-	})
+	return nil
 }
 
 // firstUnread is the first of unread that may, nil where none may.
@@ -243,7 +247,7 @@ func protoSlots(proto string) []string {
 }
 
 // checkArg is calls.go's checkArg over cst.Node, which documents each second chance an argument has to fit its slot.
-// rests is what one that does not rests on, as refuse takes it.
+// rests is what one that does not rests on, as refuse takes it; one that rests on the zero Unread is still reported.
 func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, slurpy bool, code string, rests func() *load.Unread) {
 	t := w.typeOf(arg)
 	if slurpy && t&types.Undef != 0 {
@@ -286,13 +290,17 @@ func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, s
 		varName = sigil + v
 	}
 	sp := arg.Span()
-	w.report(resting(Diagnostic{
+	d := Diagnostic{
 		StartByte: uint32(sp.Start), EndByte: uint32(sp.End),
 		Severity:   argumentSeverity(actual, expected),
 		Code:       code,
 		Message:    typeMismatchMessage(name, i, expected, actual),
 		Suggestion: SuggestGuard(varName, actual, expected),
-	}, rests()))
+	}
+	if u := rests(); u != nil && u.Module != "" {
+		d.Unread = *u
+	}
+	w.report(d)
 }
 
 // scalarOf is what a call or an operator typed t gives where one scalar is wanted: whatever makes t an array or a hash

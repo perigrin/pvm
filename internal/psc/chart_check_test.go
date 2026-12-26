@@ -129,7 +129,7 @@ func TestCheckReadsModulesNotTheirSource(t *testing.T) {
 		{"a missing module", "use Missing;\n", CodeMissingModule},
 		{"an import's prototype", "use Mod 'two';\ntwo(1);\n", infer.CodeCallArity},
 		{"no possible signature", "use Mod;\nsub f ($$) { 1 }\nf(1);\n", infer.CodeCallArity},
-		{"a possible signature", "use Missing;\nsub f ($$) { 1 }\nf(1);\n", CodeMissingModule},
+		{"a possible signature", "use Missing;\nsub f ($$) { 1 }\nf(1);\n", CodeMissingModule + " " + infer.CodeCallArity},
 	} {
 		k := &chartChecker{inc: load.INC{Default: []string{lib}, Known: true}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
 		diags, err := k.check(c.name, []byte(c.src))
@@ -226,7 +226,7 @@ func TestCheckedFileLetGo(t *testing.T) {
 // TestFindingsOnOneImportAreGathered: what rests on one unread import is one note, at the first finding.
 func TestFindingsOnOneImportAreGathered(t *testing.T) {
 	k := &chartChecker{indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
-	diags, err := k.check("a.pl", []byte("use Nope::X;\nhex(1, 2);\nhex(1, 2);\nclose({});\n"))
+	diags, err := k.check("a.pl", []byte("use Nope::X;\nhex(1, 2);\nhex(1, 2);\nclose({}); close({});\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func TestFindingsOnOneImportAreGathered(t *testing.T) {
 			got = append(got, d.Message)
 		}
 	}
-	if len(got) != 1 || !strings.HasPrefix(got[0], "Too many arguments for hex, unless Nope::X changes that") || !strings.HasSuffix(got[0], " (and 2 more after it)") {
-		t.Errorf("%q, want one note for the three", got)
+	if len(got) != 1 || !strings.HasPrefix(got[0], "Too many arguments for hex, unless Nope::X changes that") || !strings.HasSuffix(got[0], " (and 3 more, at lines 3 and 4)") {
+		t.Errorf("%q, want one note for the four", got)
 	}
 }
