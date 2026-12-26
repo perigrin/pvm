@@ -96,6 +96,7 @@
 01a2af32-d8af-7734-a20e-80bac3d57020 model:opus
 01a2afa7-bad1-79c5-a7fc-d48647f53a40 model:sonnet
 01a2aff8-4071-7c38-a891-6cd97841a698 model:sonnet
+01a2aff8-40ad-774f-bbc2-0b930043a4f4 model:opus
 01a2b047-a0c1-7b33-beec-1eeb584c73e8 model:opus
 01a2b04d-cce8-7984-9c70-5d134e3ffb1b model:opus
 01a2b055-4dd2-740a-a1b1-1f24882fb087 model:opus
@@ -112,3 +113,4 @@
 01a2b12b-9cd4-75d5-ad90-b1385c030fd3 model:sonnet
 01a2b154-5c8d-7344-8bfe-f453966eb00d model:opus
 01a2b16d-b158-79f6-9df2-0b6c79428a11 model:opus
+01a2b17c-052d-73bb-a927-b8e39fdbabf0 model:opus
