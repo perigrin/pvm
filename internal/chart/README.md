@@ -723,7 +723,8 @@ force there.
   file that uses it. The key is the module, the `@INC`, the working directory and the perl,
   with those of the sources the load asked before it. The answer is taken while
   every path looked at for it has what it had, which takes 2 ms. One that rests on a file test,
-  a `chdir` or a module a `BEGIN` block put in `%INC` is not held.
+  a `chdir`, a module a `BEGIN` block put in `%INC` or a source asked before it
+  that shows a hint is not held.
   A cache holds at most 160 MiB, drops the readings least recently used past
   that, and holds none larger than a quarter of it. A reading's size is an
   estimate, about a quarter to a third too low. Not cached are the file loaded

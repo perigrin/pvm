@@ -216,7 +216,9 @@ type session struct {
 	sourced map[string]sourceHints
 	// hintsKey is what it has been asked of them, unread reads each whose answer the cache held, and looks is what it
 	// found at each path it looked at, the sum of a source or why it read none, nil where that is not noted
+	// shown is whether one it was asked of shows a hint
 	hintsKey string
+	shown    bool
 	unread   []heldSource
 	looks    map[string]string
 }

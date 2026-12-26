@@ -208,8 +208,8 @@ func (s *session) importHints(module string, facts *Facts, names []string, liter
 // perl, and @INC and the working directory at each. It is taken from there while each file it rests on is as it was.
 // Such an answer needs nothing of the session, so the source is read after all only where another is, whose modules find
 // loaded what this one's had loaded.
-func (s *session) source(module string) (*session, sourceHints) {
-	src := s.behind
+func (s *session) source(module string) (src *session, got sourceHints) {
+	src = s.behind
 	if src == nil {
 		src = newSession(INC{Version: s.inc.Version, Default: s.inc.Default}, s.decl)
 		src.cache = s.cache
@@ -219,6 +219,7 @@ func (s *session) source(module string) (*session, sourceHints) {
 		}
 		s.behind = src
 	}
+	defer func() { src.shown = src.shown || s != src && !got.none() }()
 	if got, ok := src.sourced[module]; ok {
 		return src, got
 	}
@@ -231,8 +232,9 @@ func (s *session) source(module string) (*session, sourceHints) {
 		src.sourced[module] = sourceHints{why: module + "'s import calls it back"}
 		src.sourced[module] = src.sourceHints(module)
 	}
-	// What a BEGIN block has put in %INC is the file's own, so an answer that may rest on it is not held.
-	hold := s.cache != nil && s != src && len(s.written) == 0
+	// Not held is an answer that may rest on a module a BEGIN block has put in %INC, which is the file's own, or on a
+	// source that shows a hint: the names the file gives its import decide what it reads.
+	hold := s.cache != nil && s != src && len(s.written) == 0 && !src.shown
 	if hold {
 		src.hintsKey += fmt.Sprintf("%q %q %q %q %q %t %q %q %q\n", module, s.inc.Version, s.inc.Default, front, back, whole, partial, cwd, cwdUnknown)
 		if e := s.cache.get(readingKey{src: src.hintsKey, hints: true}); e != nil && unchanged(e.looks) {
@@ -251,8 +253,8 @@ func (s *session) source(module string) (*session, sourceHints) {
 		src.written = s.written
 	}
 	read()
-	got := src.sourced[module]
-	if hold && len(s.written) == 0 && got.none() {
+	got = src.sourced[module]
+	if hold && len(s.written) == 0 && src.looks[""] == "" && got.none() {
 		s.cache.put(readingKey{src: src.hintsKey, hints: true}, &cached{hints: got, looks: maps.Clone(src.looks)})
 	}
 	return src, got

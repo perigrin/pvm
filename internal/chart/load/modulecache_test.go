@@ -370,6 +370,31 @@ func TestSourceHintsAskedOnce(t *testing.T) {
 	asked("a hint is not held", 1)
 }
 
+// TestSourceHintsAfterNames: what a source shows after one whose import reads another by the names it is given is not
+// taken for a file that gives other names.
+func TestSourceHintsAfterNames(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"Moose.pm":             "package Moose;\nsub import { for my $f (@_) { if ($f eq '-s') { Getopt::Long->import } } }\n1;\n",
+		"Getopt/Long.pm":       "package Getopt::Long;\nsub import { feature->import('isa') }\n1;\n",
+		"other/Getopt/Long.pm": "package Getopt::Long;\nsub import { 1 }\n1;\n",
+		"Moose/Role.pm":        "package Moose::Role;\nuse Getopt::Long;\nour $y;\nmy $x = $y isa Foo;\nsub import { 1 }\n1;\n"})
+	file := func(name string) []byte {
+		return []byte("use Moose '" + name + "';\nuse lib '" + filepath.Join(dir, "other") + "';\nuse Moose::Role;\n")
+	}
+	gap := func(name string) bool {
+		return slices.ContainsFunc(LoadINC(file(name), known(dir, perlLib)).Unread, func(u Unread) bool { return u.Module == "Moose::Role" })
+	}
+	if gap("-s") || !gap("y") {
+		t.Fatal("the names do not decide what Moose::Role leaves unread")
+	}
+	for _, names := range [][]string{{"-s", "y"}, {"y", "-s"}} {
+		cache := NewModuleCache()
+		for _, name := range names {
+			sameResult(t, fmt.Sprintf("%s of %v", name, names), cache.LoadINC(file(name), known(dir, perlLib)), LoadINC(file(name), known(dir, perlLib)))
+		}
+	}
+}
+
 // TestSourceHintsOfOwnPackage: what a source shows with a module read from disk is not taken for a file whose BEGIN
 // block has put a package of its own in %INC in that module's place, nor the other way round.
 func TestSourceHintsOfOwnPackage(t *testing.T) {
