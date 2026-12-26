@@ -411,7 +411,24 @@ func (w *nodeWalk[N]) readsArgs(name string, pos int) bool {
 	if _, lexical := w.lexicalSub(name, pos); !own || lexical || w.hidden.replaced[q] {
 		return false
 	}
-	if _, imported := w.imported(name, pos); imported || w.mayWrite(body, "@_") { // shortcut: `sub f :lvalue { $_[0] }` is missed
+	if _, imported := w.imported(name, pos); imported {
+		return false
+	}
+	key := [2]string{q, w.pkg}
+	reads, known := w.onlyRead[key]
+	if !known {
+		if w.onlyRead == nil {
+			w.onlyRead = map[[2]string]bool{}
+		}
+		reads = w.bodyReads(body)
+		w.onlyRead[key] = reads // a long sub may be called often
+	}
+	return reads
+}
+
+// bodyReads is readsArgs for the body of a sub.
+func (w *nodeWalk[N]) bodyReads(body N) bool {
+	if w.mayWrite(body, "@_") { // shortcut: `sub f :lvalue { $_[0] }` is missed
 		return false
 	}
 	reads := true
