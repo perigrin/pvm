@@ -218,9 +218,9 @@ type nodeWalk[N cst.Node[N]] struct {
 	leaving map[cst.ID]bool
 	// dead is whether what is being walked never runs, since a statement before it always leaves.
 	dead bool
-	// bodyEnd notes, for the loop whose body is being walked, what the body has replaced where it is taken to end; nil in
-	// an arm of the body, whose end is not the body's.
-	bodyEnd func()
+	// inBody is whether what is being walked runs on every turn of the loop around it that comes so far: false in an arm
+	// of the loop's body.
+	inBody bool
 	// defined is the calls a condition proves defined where the walk is, as written, as definedCalls says.
 	defined []string
 	// never is each `&&` or `and` walked whose left cannot hold, `defined $x && ...` of an undef $x.
@@ -278,7 +278,7 @@ type armEnds []map[scopedName]entry
 // keeps them all. With a keep the arms are readings, of which perl has one: what one declares is put back before the
 // next too, and is there after them only where a kept one leaves it.
 func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func(armEnds) []int) {
-	defer func(end func()) { w.bodyEnd = end }(w.bodyEnd)
+	defer func(in bool) { w.inBody = in }(w.inBody)
 	elems := w.elems
 	left := elems // the element facts every arm leaves
 	before := map[scopedName]entry{}
@@ -289,7 +289,7 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 		if keep != nil {
 			w.st.StartLog()
 		}
-		w.elems, w.bodyEnd = elems, nil
+		w.elems, w.inBody = elems, false
 		exits := arm(i)
 		if !exits {
 			left = factsInBoth(left, w.elems)

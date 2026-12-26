@@ -4,7 +4,6 @@
 package infer
 
 import (
-	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -134,7 +133,7 @@ func (w *nodeWalk[N]) past(cond N, holds bool, x N, left map[string]types.Type) 
 	if w.exits(x) {
 		w.narrowBy(cond, !holds)
 	} else {
-		w.leaveLoop(cond, !holds)
+		w.leaveLoop(cond, !holds, x)
 	}
 }
 
@@ -148,8 +147,10 @@ type departures struct {
 	returned map[string]bool
 	// loop is the loop a next or last may leave, no span for an eval, and next and last what they leave it with.
 	// back is what a next or redo takes to the loop's next turn, and once whether it is a bare block, which has no other.
-	loop             cst.Span
-	once             bool
+	loop cst.Span
+	once bool
+	// inBody is whether a bare block runs on every turn of the loop around it that comes so far.
+	inBody           bool
 	next, last, back *landing
 }
 
@@ -198,8 +199,8 @@ func (w *nodeWalk[N]) enter(d departures) func() departures {
 // enterLoop starts the loop of span loop, a bare block where once says so, and the func it returns ends it.
 func (w *nodeWalk[N]) enterLoop(loop cst.Span, once bool) func() {
 	at := func() *landing { return &landing{frame: len(w.st.frames), vars: map[scopedName]Symbol{}} }
-	end := w.enter(departures{loop: loop, once: once, next: at(), last: at(), back: at()})
-	return func() { w.rejoin(end()) }
+	end := w.enter(departures{loop: loop, once: once, inBody: once && w.inBody, next: at(), last: at(), back: at()})
+	return func() { end() }
 }
 
 // evalBlock walks the block of n, an eval, by walk. A die or a return in it leaves it for what follows the eval: `eval {
@@ -314,7 +315,6 @@ func (w *nodeWalk[N]) loopBody(cond N, holds bool, walk func() bool) {
 // undef; for (1 .. 3) { $x = $_ } print $x + 1`.
 func (w *nodeWalk[N]) repeated(narrow func() []string, walk func() bool) {
 	var replaced []scopedName
-	defer func(was func()) { w.bodyEnd = was }(w.bodyEnd)
 	w.alternatives(1, false, func(int) bool {
 		var names []string
 		if narrow != nil {
@@ -328,28 +328,20 @@ func (w *nodeWalk[N]) repeated(narrow func() []string, walk func() bool) {
 				runs = runs && s.symbols[name].Type != types.None // `while ($x)` of an undef $x
 			}
 		}
-		ended := !runs
-		w.bodyEnd = func() {
-			if ended {
-				return
+		w.inBody = true
+		reached := walk()
+		if !runs {
+			return !reached
+		}
+		for v, before := range w.st.Touched() {
+			if !v.scope.open || before.Type&types.Undef == 0 || types.IsSubtype(types.Scalar, before.Type) {
+				continue
 			}
-			ended = true
-			for v, before := range w.st.Touched() {
-				if !v.scope.open || before.Type&types.Undef == 0 || types.IsSubtype(types.Scalar, before.Type) {
-					continue
-				}
-				now := v.scope.symbols[v.name].Type
-				if now == types.None && len(w.left) > 0 {
-					// No value reaches the body's end: `$x = 5; last if defined $x`. What it held where it left counts.
-					now = cmp.Or(w.left[len(w.left)-1].held[v].Type, types.None)
-				}
-				if t, narrowed := was[v]; now&types.Undef == 0 && now != types.None && !(narrowed && now == t) {
-					replaced = append(replaced, v)
-				}
+			now := v.scope.symbols[v.name].Type
+			if t, narrowed := was[v]; now&types.Undef == 0 && now != types.None && !(narrowed && now == t) {
+				replaced = append(replaced, v)
 			}
 		}
-		reached := walk()
-		w.bodyEnd()
 		return !reached
 	})
 	w.markPossible(replaced)
@@ -364,10 +356,10 @@ func (w *nodeWalk[N]) markPossible(vars []scopedName) {
 	}
 }
 
-// leaveLoop narrows what follows a next, last or redo that runs only where cond went the other way than holds says: the
+// leaveLoop narrows what follows x, a next, last or redo that runs only where cond went the other way than holds says: the
 // rest of the loop runs only where cond holds, or fails. What the variables held before is noted for each loop around
 // it, as a label may leave any of them. perl 5.42.0 -w is silent on `next unless defined $x; print $x + 1`.
-func (w *nodeWalk[N]) leaveLoop(cond N, holds bool) {
+func (w *nodeWalk[N]) leaveLoop(cond N, holds bool, x N) {
 	if len(w.left) == 0 {
 		return
 	}
@@ -377,14 +369,8 @@ func (w *nodeWalk[N]) leaveLoop(cond N, holds bool) {
 		}
 	}
 	for _, name := range w.narrowBy(cond, holds) {
-		if w.guardedVar(name) == types.None && w.bodyEnd != nil {
-			w.bodyEnd() // `next unless defined $x` of an undef $x: the rest never runs, and replaces nothing
-			for _, d := range slices.Backward(w.left) {
-				if d.next != nil {
-					d.next.alone = true
-					break
-				}
-			}
+		if w.guardedVar(name) == types.None && w.inBody {
+			w.endBody(x) // `next unless defined $x` of an undef $x: the rest never runs, and replaces nothing
 		}
 	}
 }

@@ -50,9 +50,12 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 	default:
 		if n.Symbol() == "bare_statement_block" { // a loop that runs once
 			end := w.enterLoop(n.Span(), true)
+			in := w.inBody
+			w.inBody = true
 			w.st.PushFrame()
 			w.body(n.Child(r, 0), n.Child(r, 1))
 			w.st.PopFrame()
+			w.inBody = in
 			end()
 			break
 		}

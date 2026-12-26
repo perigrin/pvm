@@ -199,7 +199,7 @@ func (w *nodeWalk[N]) leftAt(l *landing) map[scopedName]Symbol {
 // jumpFrom notes what the variables hold at n, a next, last or redo, for the loop it goes to.
 func (w *nodeWalk[N]) jumpFrom(n N) {
 	found := w.jumpsIn(cst.Span{Start: n.Span().Start, End: n.Span().Start + 1})
-	if len(found) == 0 || w.dead {
+	if len(found) == 0 || w.dead || slices.ContainsFunc(w.left, func(d departures) bool { return d.next != nil && d.next.alone }) {
 		return
 	}
 	for _, d := range w.left {
@@ -214,6 +214,19 @@ func (w *nodeWalk[N]) jumpFrom(n N) {
 			w.noteAt(d.back)
 		case "redo":
 			w.noteAt(d.back)
+		}
+	}
+}
+
+// endBody notes that nothing after x, which jumps, runs in the innermost loop x goes to, nor in any loop inside that.
+func (w *nodeWalk[N]) endBody(x N) {
+	for _, d := range slices.Backward(w.left) {
+		if d.next == nil {
+			continue
+		}
+		d.next.alone = true
+		if !d.inBody || slices.ContainsFunc(w.jumpsIn(x.Span()), func(j jump) bool { return j.computed || j.to == d.loop }) {
+			return
 		}
 	}
 }
@@ -317,7 +330,7 @@ func (w *nodeWalk[N]) body(parts ...N) bool {
 		w.dead = w.dead || !reached && !w.free // the continue of a block that always ends by a last
 		w.walk(p)
 		if p.Symbol() != "cont" {
-			reached = w.land(d.next, !w.alwaysLeaves(p) && !d.next.alone)
+			reached, d.next.alone = w.land(d.next, !w.alwaysLeaves(p) && !d.next.alone), false
 		}
 	}
 	return w.land(d.last, reached)
