@@ -139,6 +139,7 @@ func (w *nodeWalk[N]) past(cond N, holds bool, x N, left map[string]types.Type) 
 type departures struct {
 	held      map[scopedName]Symbol
 	eval, try bool
+	loop      *loopExits // nil for all but a loop
 	// returned is the variables of held noted at a return, whose value may be true, as an eval that ends well is.
 	returned map[string]bool
 }
@@ -200,11 +201,16 @@ func (w *nodeWalk[N]) maySkip(sym Symbol) bool {
 }
 
 // enterLoop starts a loop of body, and the func it returns ends it. A `do {} while` is no loop to perl's next and last,
-// and its body no alternative: loop is false for it. In between, the undef of a variable from outside that body assigns
+// and its body no alternative: kind is noLoop for it. In between, the undef of a variable from outside that body assigns
 // is only possible where maySkip says so: perl 5.42.0 -w is silent on `my $x = undef; for (1, 2) { print $x + 1 if $_ ==
 // 2; $x = 5 }`, and warns without the `if`.
-func (w *nodeWalk[N]) enterLoop(loop bool, body ...N) func() {
-	end := w.enter(departures{})
+func (w *nodeWalk[N]) enterLoop(kind loopKind, body ...N) func() {
+	loop := kind != noLoop
+	var exits *loopExits
+	if loop {
+		exits = &loopExits{kind: kind, label: w.label}
+	}
+	end := w.enter(departures{loop: exits})
 	mark := func(v scopedName, place int) {
 		sym := v.scope.symbols[v.name]
 		sym.earlierTurn = place
@@ -234,11 +240,32 @@ func (w *nodeWalk[N]) enterLoop(loop bool, body ...N) func() {
 			}
 		}
 	}
+	var carried []scopedName
+	if kind == forever {
+		carried = w.carry(body)
+	}
+	if loop {
+		w.st.PushFrame()
+		exits.frame = len(w.st.frames) - 1
+	}
 	return func() {
-		w.rejoin(end())
-		if loop {
+		if left := end(); loop {
+			if kind != forever {
+				w.rejoin(left)
+			}
+			w.loopEnd(exits)
+			w.st.PopFrame()
 			out := slices.DeleteFunc(slices.Clone(w.jumps[jumps:]), func(l string) bool { return l == "" || l == label })
 			w.jumps = append(slices.Clip(w.jumps[:jumps]), out...)
+		} else {
+			w.rejoin(left)
+		}
+		for _, v := range carried {
+			if v.scope.open {
+				sym := v.scope.symbols[v.name]
+				sym.carried = false
+				w.st.set(v, sym)
+			}
 		}
 		for _, v := range marked {
 			if !v.scope.open {

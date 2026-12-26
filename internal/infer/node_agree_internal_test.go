@@ -39,6 +39,7 @@ func TestReadingsComparedOnEveryField(t *testing.T) {
 		"PossibleUndef": {func(s *Symbol) { s.PossibleUndef = true }, false},
 		"undefAt":       {func(s *Symbol) { s.undefAt = 1 }, false},
 		"earlierTurn":   {func(s *Symbol) { s.earlierTurn = 1 }, false},
+		"carried":       {func(s *Symbol) { s.carried = true }, false},
 		"opened":        {func(s *Symbol) { s.opened = types.Undef }, false},
 	}
 	typ := reflect.TypeFor[Symbol]()

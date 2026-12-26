@@ -84,6 +84,8 @@ type Symbol struct {
 	// earlierTurn marks an undef from before the loop being walked, which a turn before may have replaced, as enterLoop
 	// says: it is one more than the place of the loop's body, as place says, 0 for no mark.
 	earlierTurn int
+	// carried marks a scalar of a loop that runs forever whose value a turn before may have left, as carry says.
+	carried bool
 	// opened is the type the variable was last given where code out of sight may have replaced its undef since: Type is then
 	// Scalar for the rest of the walk, and settleOpened puts opened back for the outline. It is Unknown otherwise.
 	opened types.Type
@@ -726,7 +728,7 @@ func (sym *Symbol) joinUndef(s Symbol) {
 // looking for the first scope that contains name. If found, it updates the
 // symbol's PossibleUndef to v and returns true.
 func (st *SymbolTable) UpdatePossibleUndef(name string, v bool) bool {
-	return st.update(name, func(sym *Symbol) { sym.PossibleUndef, sym.earlierTurn = v, 0 })
+	return st.update(name, func(sym *Symbol) { sym.PossibleUndef, sym.earlierTurn, sym.carried = v, 0, false })
 }
 
 // endTurn takes the mark of an earlier turn off name, whose undef is certain from here on.

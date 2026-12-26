@@ -46,6 +46,8 @@ one of the two (`TestNodeInferCoversEveryGrammarRule`).
 - `node_agree.go`: whether the readings left agree, the note where they do
   not, the bound on nested readings, and the CST.
 - `node_flow.go`: blocks, `if` and `unless`, loops and statement modifiers.
+- `node_loops.go`: what `next`, `last` and `redo` leave the code after a loop,
+  and whether a loop ever ends.
 - `node_calls.go`: calls of subs and methods, subs and their signatures,
   packages, classes and `use`.
 - `node_params.go`: a named sub's parameters, typed by how its body uses them.
@@ -398,8 +400,8 @@ that sub (`callee`); the same test refuses a table of any module's subs.
 ## Where paths part and meet
 
 A condition narrows what it tests where it holds, and what follows a branch that
-always leaves (`node_guard.go`, `node_flow.go`). Five rules bound that, each held
-to perl in `TestNodeInferFlowIsPerls`:
+always leaves (`node_guard.go`, `node_flow.go`). Six rules bound that, each held
+to perl in `TestNodeInferFlowIsPerls` but where another test is named:
 
 - A write under a test of the variable itself, `$x = 5 unless defined $x`,
   joins what the variable was where the write did not run, not what it was
@@ -408,6 +410,12 @@ to perl in `TestNodeInferFlowIsPerls`:
   so it is silent unless `WarnPossibleUndef` is set, and so is an undef only a
   `catch` gives. A body that cannot reach the write, `while (defined $x) { $x = 5 }`
   of an undef `$x`, replaces nothing.
+- What a variable holds at a `last`, a `next` or a `redo` joins what it holds
+  after the loop it leaves, by label where there is one
+  (`TestLoopExitsCarryTheirState`). A loop whose condition is a constant that
+  always holds ends at its `last`s alone. With none, nothing after it in its
+  block runs, so no mismatch is reported there. A call of a sub that jumps out of
+  its caller's loop counts as a `last` of any loop around it.
 - A die an `eval` or a `try` catches proves nothing past it, except where the
   `eval` is itself tested and is true.
 - A condition that writes a variable after testing it proves nothing of it, and

@@ -45,9 +45,13 @@ func (a subReturns) join(b subReturns) subReturns {
 func (w *nodeWalk[N]) callRule(kind nodeRule, n N, r int) (types.Type, bool) {
 	switch kind {
 	case rCall:
-		return w.call(n, r), true
+		t := w.call(n, r)
+		w.mayJump()
+		return t, true
 	case rMethod:
-		return w.method(n, r), true
+		t := w.method(n, r)
+		w.mayJump()
+		return t, true
 	case rSub:
 		w.subDecl(n, r)
 		return types.Any, true
@@ -426,13 +430,15 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 	defer w.st.Hoist()() // perl defines it where nothing runs too
 	var rs subReturns
 	if hasBody {
-		pkg := w.pkg
+		pkg, dead := w.pkg, w.dead
+		w.dead = false // it is called from elsewhere
 		rs = w.code(body, func() {
 			if method {
 				w.st.Define(Symbol{Name: "$self", Type: types.Object, ClassType: pkg, Kind: SymVariable})
 			}
 			w.walk(body)
 		})
+		w.dead = dead
 	}
 	if lexical || our {
 		// Until the body ends, perl 5.42.0 has the name as it was declared before, if it was.

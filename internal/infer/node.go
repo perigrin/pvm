@@ -223,6 +223,8 @@ type nodeWalk[N cst.Node[N]] struct {
 	depth int
 	jumps []string
 	label string
+	// dead is whether the walk is past a loop that never ends, in the block around it: what is there never runs.
+	dead bool
 	// defined is the calls a condition proves defined where the walk is, as written, as definedCalls says.
 	defined []string
 	// never is each `&&` or `and` walked whose left cannot hold, `defined $x && ...` of an undef $x.
@@ -364,14 +366,7 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 			if keep != nil {
 				sym = joinRest(sym, s)
 			}
-			sym.Type = types.Join(sym.Type, s.Type)
-			sym.ElemType = types.Join(sym.ElemType, s.ElemType)
-			sym.KeyTypes = joinKeys(sym.KeyTypes, s.KeyTypes)
-			sym.joinUndef(s)
-			sym.earlierTurn = max(sym.earlierTurn, s.earlierTurn)
-			if s.ClassType != sym.ClassType {
-				sym.ClassType = ""
-			}
+			sym = joinSymbol(sym, s)
 		}
 		if was.ElemType != types.Unknown && slices.ContainsFunc(vals, func(s Symbol) bool { return s.ElemType == types.Unknown }) {
 			sym.ElemType = types.Unknown // an arm that lost what the elements were may have written any
@@ -503,6 +498,9 @@ func (w *nodeWalk[N]) report(d Diagnostic) {
 	if strictError(d) {
 		w.res.Strict = append(w.res.Strict, d)
 		return
+	}
+	if w.dead && (d.Code == CodeTypeMismatch || d.Code == CodeCoercionMismatch || d.Code == CodeLossyCoercion) {
+		return // what only running it shows
 	}
 	w.res.Diagnostics = append(w.res.Diagnostics, d)
 }

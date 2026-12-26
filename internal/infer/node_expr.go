@@ -4,7 +4,6 @@
 package infer
 
 import (
-	"cmp"
 	"slices"
 	"strings"
 
@@ -70,14 +69,15 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return types.Unknown
 	case rWord, rGlob, rLoopex, rSlice:
 		if kind == rLoopex {
-			label := ""
-			if n.Children(r) > 1 {
-				label = cmp.Or(w.text(n.Child(r, 1)), "?") // an expression may name any loop
-			}
-			w.jumps = append(slices.Clip(w.jumps), label)
+			w.jumps = append(slices.Clip(w.jumps), w.jumpLabel(n, r))
 		}
 		// None of these is typed: a word is a name, qw's value is its context's, and the rest are not read.
 		w.children(n, r)
+		if op := w.text(n.Child(r, 0)); kind == rLoopex && (op == "goto" || op == "dump") {
+			w.jump(op, anyLoop)
+		} else if kind == rLoopex {
+			w.jump(op, w.jumpLabel(n, r))
+		}
 		if ruleText(n.Rule(r)) == "term ::= BAREWORD" {
 			w.checkBareword(n)
 		}
@@ -593,7 +593,12 @@ func (w *nodeWalk[N]) assign(n N, r int) types.Type {
 	if op != "=" {
 		t = compoundOf(op, w.lookupVar(sigil, name), t, w.core.operator(op, "infix"))
 	}
-	return w.narrow(sigil, name, rt, t)
+	was, _ := w.st.Lookup(sigil + name)
+	t = w.narrow(sigil, name, rt, t)
+	if was.carried && op != "=" { // `$x ||= 5` may keep it
+		w.st.update(sigil+name, func(s *Symbol) { s.carried = true })
+	}
+	return t
 }
 
 // narrow sets the variable sigil+name, just assigned init's value of type t, to the type it now holds: a scalar given
