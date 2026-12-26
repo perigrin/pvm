@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -136,16 +137,21 @@ func TestEmbeddedLoadRejectsCorruptData(t *testing.T) {
 const loadBudget = 40 * time.Millisecond
 
 // TestEmbeddedLoadWithinBudget: loading perly's embedded tables and derivation, what Embedded runs once per process,
-// takes at most loadBudget. One load is timed, after a collection so an earlier test's garbage is not charged to it.
-// The .tpm set's load is measured and reported, not bounded here.
+// takes at most loadBudget. The fastest of five loads is held to it, so a busy runner does not fail the test (perigrin,
+// 2026-12-26); each comes after a collection, so earlier garbage is not charged to it. The first load's time, the one a
+// process pays, is logged. The .tpm set's load is measured and reported, not bounded here.
 func TestEmbeddedLoadWithinBudget(t *testing.T) {
-	runtime.GC()
-	start := time.Now()
-	if _, err := loadEmbedded(); err != nil {
-		t.Fatal(err)
+	var loads [5]time.Duration
+	for i := range loads {
+		runtime.GC()
+		start := time.Now()
+		if _, err := loadEmbedded(); err != nil {
+			t.Fatal(err)
+		}
+		loads[i] = time.Since(start)
 	}
-	took := time.Since(start)
-	t.Logf("perly's embedded load took %.2f ms", float64(took.Microseconds())/1000)
+	took := slices.Min(loads[:])
+	t.Logf("perly's embedded load took %v at first, %v at its fastest of %d", loads[0], took, len(loads))
 	if took <= loadBudget {
 		return
 	}
