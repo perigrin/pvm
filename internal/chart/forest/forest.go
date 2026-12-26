@@ -249,9 +249,15 @@ func resolved(tab *grammar.Tables, f *Forest, s *lex.Stream, ref Refusal, src []
 }
 
 // Resolved is Parse's forest of src, no UTF-16 source, under scope, for a caller that has it built (Build) over s, the
-// path Parse decides, un-narrowed; nil where scope refuses it. It is f, which it writes. Its Nodes may hold more that
-// the root does not reach than Parse's. scope brings in no library operator, which Parse narrows to before it builds.
+// path Parse decides, un-narrowed; nil where scope refuses it, or f cannot say. It is f, which it writes. Its Nodes may
+// hold more that the root does not reach than Parse's. It drops from f what Parse narrows the lattice by: `1 foo 2` has
+// a forest until scope says no library operator is named foo. Where one is, f cannot say: its precedence was judged with
+// the word at every level, and `$x = 1 foo 2` has two readings that Parse's has one of.
 func Resolved(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope) *Forest {
+	r, kept := deadPlugins(tab, s, src, scope)
+	if kept || len(r.dead) > 0 && r.prune(f) >= 0 {
+		return nil
+	}
 	f.span(s)
 	f, _, _ = resolved(tab, f, s, Refusal{}, src, scope)
 	return f
