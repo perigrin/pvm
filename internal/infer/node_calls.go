@@ -257,7 +257,7 @@ func (w *nodeWalk[N]) inList(n N) listReturn {
 		if op := w.text(u.Child(0, 1)); w.core.yieldsOperand(op) {
 			left := w.valueOf(u.Child(0, 0))
 			if w.core.testsDefined(op) {
-				left &^= types.Undef
+				left = lessUndef(left)
 			}
 			return listReturn{t: left, undef: left&types.Undef != 0}.join(w.inList(u.Child(0, 2)))
 		}
@@ -410,6 +410,7 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 			w.st.put(scopedName{w.st.root, q}, own)
 		}
 	}
+	defer w.st.Hoist()() // perl defines it where nothing runs too
 	var rs subReturns
 	if hasBody {
 		pkg := w.pkg
