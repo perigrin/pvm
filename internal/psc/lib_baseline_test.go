@@ -274,9 +274,9 @@ func checkLib(t *testing.T, p perltest.Perl) string {
 	return strings.Join(lines, "\n")
 }
 
-// libNoteLimit is how many notes psc check gives over privlib: 263 imports it
+// libNoteLimit is how many notes psc check gives over privlib: 216 imports it
 // could not read in full, and 4 undefs that one path of several gives. Lower it when there are fewer.
-const libNoteLimit = 267
+const libNoteLimit = 220
 
 // TestPSCCheckLibBaseline runs psc check over perl 5.42.0's privlib, as
 // `psc check -I <privlib> -I <archlib> <privlib>` does, so the lib's own

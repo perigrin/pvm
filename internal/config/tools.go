@@ -32,6 +32,7 @@ func (m *ConfigManager) Show(format string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to load configuration: %w", err)
 	}
+	config = shown(config)
 
 	switch strings.ToLower(format) {
 	case "json":
@@ -103,7 +104,7 @@ func (m *ConfigManager) ShowSources() (string, error) {
 
 	// Show effective values
 	builder.WriteString("Effective Configuration:\n")
-	builder.WriteString(m.formatAsYAML(config))
+	builder.WriteString(m.formatAsYAML(shown(config)))
 
 	return builder.String(), nil
 }
@@ -333,7 +334,9 @@ func (m *ConfigManager) formatAsYAML(config *Config) string {
 	if config.PSC != nil {
 		builder.WriteString("psc:\n")
 		builder.WriteString(fmt.Sprintf("  strict_mode: %t\n", config.PSC.StrictMode))
-		builder.WriteString(fmt.Sprintf("  type_definitions_path: %s\n", config.PSC.TypeDefinitionsPath))
+		if config.PSC.TypeDefinitionsPath != "" {
+			builder.WriteString(fmt.Sprintf("  type_definitions_path: %s\n", config.PSC.TypeDefinitionsPath))
+		}
 		builder.WriteString("\n")
 	}
 
@@ -419,7 +422,7 @@ func (m *ConfigManager) saveConfigToFile(config *Config, path string) error {
 		return fmt.Errorf("failed to create directory: %w", err)
 	}
 
-	data, err := toml.Marshal(config)
+	data, err := toml.Marshal(shown(config))
 	if err != nil {
 		return fmt.Errorf("failed to marshal configuration: %w", err)
 	}

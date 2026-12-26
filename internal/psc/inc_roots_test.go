@@ -124,7 +124,7 @@ func TestIncRootsReportsUnresolvedPerl(t *testing.T) {
 // here to be found missing, where the condition holds, and left alone
 // where it does not. With no version there, a note says psc cannot tell.
 func TestCheckUseIfPerlVersion(t *testing.T) {
-	const cannotTell = "use if's condition is not known statically"
+	const cannotTell = "which is loaded only on a condition psc cannot work out"
 	for _, c := range []struct{ name, version, cond, want string }{
 		{"the perl's own version", "5.42.0", ">= 5.042", "Can't locate Missing.pm"},
 		{"a later version", "5.42.0", ">= 5.043", ""},
@@ -196,11 +196,11 @@ func TestLoaderGapSeverity(t *testing.T) {
 	require.NoError(t, os.WriteFile(file, []byte("use Not::Installed;\nfoo(1);\n"), 0o644))
 	out, err := runCheckErr(t, file)
 	require.NoError(t, err)
-	assert.Contains(t, out, "a.pl:2:1: info: nothing psc read declares `foo`; it may come from Not::Installed")
+	assert.Contains(t, out, "a.pl:2:1: info: psc cannot tell what `foo` is; it may come from Not::Installed")
 	assert.Contains(t, out, "["+CodeUnreadImport+"]")
 }
 
-// noted runs psc check over src in a project whose perl's library is privlib and holds mods, and gives its notes.
+// noted runs psc check over src in a project whose perl's library is privlib and holds mods, and gives its notes in full.
 func noted(t *testing.T, privlib, src string, mods map[string]string) string {
 	t.Helper()
 	rootsRegistry(t, map[string]string{"5.42.0": rootsInstall(t, privlib)})
@@ -209,7 +209,7 @@ func noted(t *testing.T, privlib, src string, mods map[string]string) string {
 		require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(file), name), []byte(text), 0o644))
 	}
 	require.NoError(t, os.WriteFile(file, []byte(src), 0o644))
-	out, err := runCheckErr(t, file, "-I", filepath.Dir(file))
+	out, err := runCheckErr(t, file, "--verbose", "-I", filepath.Dir(file))
 	require.NoError(t, err, "a note does not fail the check: %s", out)
 	return out
 }
@@ -232,7 +232,7 @@ func TestNoteOnWithheldMissingModule(t *testing.T) {
 		p := perltest.Perl542(t)
 		assert.Contains(t, noted(t, p.Privlib, "use JSON::PP; use Really::Gone;\n", nil), "a.pl:1:31: info: Really::Gone is not found, but perl may look elsewhere: ")
 		assert.Contains(t, noted(t, p.Privlib, "use FindBin;\nuse lib \"$FindBin::Bin/lib\";\nuse Really::Gone;\n", nil),
-			"a.pl:3:17: info: Really::Gone is not found, but perl may look elsewhere: the file's use lib: an entry is computed")
+			"a.pl:3:17: info: Really::Gone is not found, but perl may look elsewhere: the file's use lib (not found, but perl may look elsewhere: the file's use lib: an entry is computed)")
 	})
 	mods := map[string]string{
 		"Moves.pm":  "package Moves;\nsub import { unshift @INC, compute() }\nsub compute { () }\n1;\n",
@@ -260,7 +260,8 @@ func TestNoteOnWithheldMissingModule(t *testing.T) {
 			assert.NotContains(t, out, "a.pl:", c.src)
 			continue
 		}
-		assert.Contains(t, out, "a.pl:"+c.at+": info: Really::Gone is not found, but perl may look elsewhere: "+c.why, c.src)
+		assert.Contains(t, out, "a.pl:"+c.at+": info: Really::Gone is not found, but perl may look elsewhere: ", c.src)
+		assert.Contains(t, out, " (not found, but perl may look elsewhere: "+c.why, c.src)
 		assert.Contains(t, out, "hint: install Really::Gone, or name its directory with -I", c.src)
 		assert.Equal(t, 1, strings.Count(out, "a.pl:"), "%s: %s", c.src, out)
 	}
@@ -301,6 +302,7 @@ func runCheck(t *testing.T, target string) string {
 func runCheckErr(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	cmd := NewCommand()
+	cmd.PersistentFlags().BoolP("verbose", "v", false, "") // cli's root command has it
 	cmd.SetArgs(append([]string{"check"}, args...))
 	var out strings.Builder
 	cmd.SetOut(&out)

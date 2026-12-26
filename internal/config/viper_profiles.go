@@ -173,7 +173,7 @@ func (vpm *ViperProfileManager) setDefaults(v *viper.Viper) {
 	v.SetDefault("config.psc.type_definitions_path", defaultConfig.PSC.TypeDefinitionsPath)
 	v.SetDefault("config.psc.strict_mode", defaultConfig.PSC.StrictMode)
 	v.SetDefault("config.psc.watch_exclude", defaultConfig.PSC.WatchExclude)
-	v.SetDefault("config.psc.generate_missing_types", defaultConfig.PSC.GenerateMissingTypes)
+	v.SetDefault("config.psc.generate_missing_types", getPSCBool(defaultConfig.PSC, "generate_missing_types"))
 	v.SetDefault("config.psc.check_before_run", defaultConfig.PSC.CheckBeforeRun)
 
 	// MCP defaults
@@ -288,7 +288,7 @@ func (vpm *ViperProfileManager) configToViper(config *Config) *viper.Viper {
 		v.Set("config.psc.type_definitions_path", config.PSC.TypeDefinitionsPath)
 		v.Set("config.psc.strict_mode", config.PSC.StrictMode)
 		v.Set("config.psc.watch_exclude", config.PSC.WatchExclude)
-		v.Set("config.psc.generate_missing_types", config.PSC.GenerateMissingTypes)
+		v.Set("config.psc.generate_missing_types", getPSCBool(config.PSC, "generate_missing_types"))
 		v.Set("config.psc.check_before_run", config.PSC.CheckBeforeRun)
 	}
 
@@ -314,6 +314,7 @@ func expandStringSlice(slice []string) []string {
 
 // viperToConfig converts a Viper instance to a Config struct
 func (vpm *ViperProfileManager) viperToConfig(v *viper.Viper) (*Config, error) {
+	generateMissingTypes := v.GetBool("config.psc.generate_missing_types")
 	config := &Config{
 		PVM: &PVMConfig{
 			DefaultPerl:    v.GetString("config.pvm.default_perl"),
@@ -357,7 +358,7 @@ func (vpm *ViperProfileManager) viperToConfig(v *viper.Viper) (*Config, error) {
 			TypeDefinitionsPath:  expandEnvironmentVariables(v.GetString("config.psc.type_definitions_path")),
 			StrictMode:           v.GetBool("config.psc.strict_mode"),
 			WatchExclude:         v.GetStringSlice("config.psc.watch_exclude"),
-			GenerateMissingTypes: v.GetBool("config.psc.generate_missing_types"),
+			GenerateMissingTypes: &generateMissingTypes,
 			CheckBeforeRun:       v.GetBool("config.psc.check_before_run"),
 		},
 		MCP: &MCPConfig{

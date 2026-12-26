@@ -249,7 +249,7 @@ func TestFindingOnUnreadIsANote(t *testing.T) {
 			d := res.Diagnostics[0]
 			want := infer.Diagnostic{Severity: infer.Error, Message: finding}
 			if note {
-				want.Severity, want.Message = infer.Info, finding+", unless NoSuchModule changes that; it was not read in full: "+d.Unread.Reason
+				want.Severity, want.Message = infer.Info, finding+", unless NoSuchModule, which is not found, changes that"
 				want.Unread.Module = "NoSuchModule"
 			}
 			if d.Severity != want.Severity || d.Message != want.Message || d.Unread.Module != want.Unread.Module {

@@ -708,7 +708,7 @@ func (s *session) use(sc *fileScope, u use) {
 		_, own := facts.Subs[u.module+"::unimport"]
 		switch {
 		case declared && facts.Declared && !facts.hintless && !quiet:
-			unread("", u.module+"'s .tpm declares an unimport, whose hints the loader does not read")
+			unread("", "what "+u.module+"'s unimport turns off is not known")
 			return
 		case !own && facts.Dynamic && !facts.Declared && !quiet:
 			// perl calls an unimport reached through @ISA, or one a computed glob defines (amendment §3.2)
@@ -734,7 +734,7 @@ func (s *session) use(sc *fileScope, u use) {
 		if facts.hintless {
 			src, got := s.source(u.module)
 			if got.why != "" {
-				unread("", "its .tpm declares an import with no :hint, and what its source's unimport sets is not read: "+got.why)
+				unread("", "what "+u.module+"'s unimport sets is not read: "+got.why)
 				return
 			}
 			src.applyTags(sc, u, got.untags, names, literal, false)

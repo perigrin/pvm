@@ -401,7 +401,6 @@ func checkFilesystemLocations(ui *ui.Output, issues *[]string, warnings *[]strin
 	ui.Info("  XDG_BIN_HOME (current shims): %s", xdgBinHome)
 	ui.Info("  Legacy shims directory: %s (deprecated)", filepath.Join(dirs.DataDir, "shims"))
 	ui.Info("  Shell integration: Generated dynamically (no directory needed)")
-	ui.Info("  Type definitions: %s", filepath.Join(dirs.DataDir, "type_definitions"))
 
 	// Check if directories exist and show their status
 	locations := map[string]string{

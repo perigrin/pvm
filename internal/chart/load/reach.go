@@ -66,6 +66,51 @@ func (s *session) imported(u use, facts *Facts) {
 	}
 	if why != "" {
 		s.unknown(u.module + "'s import " + why)
+		texts := []string{}
+		for _, module := range append([]string{u.module}, facts.bases...) {
+			src, _ := s.find(module)
+			texts = append(texts, string(src))
+		}
+		for _, it := range u.list {
+			texts = append(texts, "'"+it.str+"'")
+		}
+		s.namesFilter(texts...)
+	}
+}
+
+// named is a module's name in a string, alone and no method's, or loaded by the code it holds, filtering what a filter's source has, and
+// importing the require and import of a module whose name is computed.
+var (
+	named     = regexp.MustCompile(`\b(?:use|require)\s+([A-Za-z_]\w*(?:::\w+)*)|->can\(\s*['"]\w+|['"]([A-Za-z_]\w*(?:::\w+)*)(?:\.pm)?['"]`)
+	filtering = regexp.MustCompile(`\bfilter_add\b|\bFilter::(?:Simple|Util::Call)\b`)
+	importing = regexp.MustCompile(`(?s)\brequire[\s(]*(?:\$\w+|"[^"\s]*\$[^"\s]*\.pm")[\s)]*;.{0,200}?\$\w+\s*->\s*import\b`)
+)
+
+// namesFilter notes the top-level file's statement now being resolved where texts, code it runs and the loader does
+// not follow, name a module whose source installs a filter, or import one whose name is computed.
+// shortcut: a computed name in a string eval is not seen, and only the named module's own source is looked at; follow
+// more where a filter loaded so turns up.
+func (s *session) namesFilter(texts ...string) {
+	if s.nested > 0 {
+		return
+	}
+	seen := map[string]bool{}
+	for _, text := range texts {
+		if importing.MatchString(text) {
+			s.res.filters = append(s.res.filters, s.top)
+			return
+		}
+		for _, m := range named.FindAllStringSubmatch(text, -1) {
+			name := m[1] + m[2]
+			if name == "" || seen[name] {
+				continue
+			}
+			seen[name] = true
+			if src, _ := s.find(name); filtering.Match(src) {
+				s.res.filters = append(s.res.filters, s.top)
+				return
+			}
+		}
 	}
 }
 

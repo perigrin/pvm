@@ -549,11 +549,11 @@ func updatePSCValue(cfg *config.PSCConfig, key, value string) error {
 			return err
 		}
 	case "generate_missing_types":
-		var err error
-		cfg.GenerateMissingTypes, err = parseBool(value)
+		on, err := parseBool(value)
 		if err != nil {
 			return err
 		}
+		cfg.GenerateMissingTypes = &on
 	case "check_before_run":
 		var err error
 		cfg.CheckBeforeRun, err = parseBool(value)

@@ -148,7 +148,7 @@ func declaredTags(hs []tpm.Hint) tags {
 	for _, h := range hs {
 		w := when{flag: h.Flag}
 		if tpm.UntaggedPragmas[h.Pragma] {
-			t.gaps = append(t.gaps, gap{why: "its .tpm declares that its import sets " + h.Pragma + "'s hints, which the loader does not tag", when: w})
+			t.gaps = append(t.gaps, gap{why: "its import sets " + h.Pragma + "'s hints, which the loader does not tag", when: w})
 			continue
 		}
 		c := call{class: h.Pragma, method: "import", when: w}
@@ -196,7 +196,7 @@ func (s *session) importHints(module string, facts *Facts, names []string, liter
 	}
 	src, got := s.source(module)
 	if got.why != "" {
-		return nil, []unreadHint{{why: "its .tpm declares an import with no :hint, and what its source's import sets is not read: " + got.why}}
+		return nil, []unreadHint{{why: "what " + module + "'s import sets is not read: " + got.why}}
 	}
 	return src.hintsOf(module, got.tags, names, literal, seen)
 }
