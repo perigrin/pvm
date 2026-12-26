@@ -43,6 +43,14 @@ All perigrin's, 2026-12-26, in their words.
 From "ensure every value is typed": a value that cannot be worked out is Scalar,
 or a List, with a reason beside it. `Unknown` is not a result.
 
+## Proposed, for perigrin to rule on
+
+- A `my` variable is followed step by step while only its own code can reach it.
+  Once anything else may, it has one type: the join of every write. A review of
+  the first draft found programs it typed wrongly, and most came from writes to
+  such variables.
+- Whether infinity and NaN get types of their own.
+
 ## Bugs filed on the way
 
 - pvm #902: `!ref` rules a glob out
