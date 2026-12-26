@@ -134,3 +134,12 @@ use feature 'switch'; sub foo {1} for (1) { foo ~when (2); }	KW_WHEN|PRIVATEREF	
 use feature 'switch'; use subs 'hex'; sub hex () {5} for (1) { hex ~when 2; }	KW_WHEN	sub hex () { 5; } use subs ('hex'); foreach $_ (1) { when (2) { 5; } }
 use feature 'switch'; $_ = ref ~when => 1;	BAREWORD	(($_ = ref('when')), '???');
 $_ = ref ~when;	BAREWORD	($_ = ref('when'));
+our $y; $_ = CORE::time ~/ 2;	MULOP	our $y; ($_ = (time / 2));
+our $y; $_ = CORE::wantarray ~/ 2;	MULOP	our $y; ($_ = (wantarray / 2));
+our $y; $_ = CORE::times ~/ 2;	MULOP	our $y; ($_ = (times / 2));
+our $y; $_ = CORE::__LINE__ ~/ 2;	MULOP	our $y; ($_ = 0.5);
+our $y; $_ = CORE::time ~% 2;	MULOP	our $y; ($_ = (time % 2));
+our $y; $_ = CORE::time ~& 2;	BITANDOP	our $y; ($_ = (time & 2));
+our $y; $_ = CORE::hex ~/ 2/;	PMFUNC	our $y; ($_ = hex(/ 2/));
+our $y; sub time {1} $_ = CORE::time ~/ 2;	MULOP	our $y; sub time { 1; } ($_ = (CORE::time / 2));
+use subs 'time'; sub time ($) {1} $_ = CORE::time ~/ 2;	MULOP	use subs ('time'); sub time ($) { 1; } ($_ = (CORE::time / 2));

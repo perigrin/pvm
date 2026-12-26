@@ -36,7 +36,11 @@ type ScopeAt func(at int, p lex.Path, f func() *Forest) Scope
 // in its turn as any other: what is decided at a byte goes by the text before it alone, so what is guessed changes how
 // many paths are taken and not the one decided (TestGuessChangesNothing). Each
 // path's forest is built where it is first asked for, unresolved as resolve reads it, under the scope at gave before the
-// path was taken (at byte 0 before the first point), and mapped under the hints so far: first hints, then those of the scope at gives, which only adds to them.
+// path was taken (at byte 0 before the first point), and mapped under the hints so far: first hints, then those of the
+// scope at gives, which mostly only adds to them.
+// shortcut: a path that hides a sub an import replaced takes that hint away, and as many hints added after it are not seen
+// to be new; compare the hints, not their number, if a file is found that does it. The number must not go down, since a
+// hint that comes and goes would have the file lexed again without end.
 // Where one of those turns signatures or class on or off, the file is lexed again under them: the decisions before its
 // byte are kept, by the word's byte, since nothing before it lexes otherwise, those after it are dropped, and at is
 // asked again. Once the points are decided at is asked at math.MaxInt, for the hints of the statements after them. Each
@@ -67,7 +71,8 @@ func fixupPath(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src
 	var scope Scope
 	var part *Forest // the refused path's, made where a point is decided on one
 	built := func() (*Forest, Refusal) { return nil, Refusal{} }
-	// build has built give the path's forest, built once and only if asked for: a path lexed again is left before
+	// build makes built give the path's forest, built once and only if asked for: a file lexed again under a scope's hints
+	// leaves its path before anything reads that
 	build := func() {
 		part = nil
 		if len(points) > 0 {
