@@ -166,7 +166,7 @@ func (w *nodeWalk[N]) rejoin(d departures) {
 		if sym, held := v.scope.symbols[v.name]; held && v.scope.open {
 			sym.Type = types.Join(sym.Type, was.Type)
 			sym.PossibleUndef = sym.PossibleUndef || was.PossibleUndef
-			sym.earlierTurn = sym.earlierTurn || was.earlierTurn
+			sym.earlierTurn = max(sym.earlierTurn, was.earlierTurn)
 			if sym.ClassType != was.ClassType {
 				sym.ClassType = ""
 			}
@@ -186,39 +186,50 @@ func (w *nodeWalk[N]) enter(d departures) func() departures {
 	}
 }
 
-// enterLoop starts a loop of body, and the func it returns ends it. In between, the undef of a variable from outside that
-// body assigns is only possible, as a turn before may have replaced it: perl 5.42.0 -w is silent on `my $x = undef; for
-// (1, 2) { print $x + 1 if $_ == 2; $x = 5 }`. body is nothing where the first turn is sure to run.
-func (w *nodeWalk[N]) enterLoop(body ...N) func() {
+// maySkip reports whether sym holds the undef from before a loop where the first turn may not come, so that a later one,
+// which finds what the turn before left, may be all that does.
+func (w *nodeWalk[N]) maySkip(sym Symbol) bool {
+	return sym.earlierTurn > 0 && (w.depth >= sym.earlierTurn || w.jumps > 0)
+}
+
+// enterLoop starts a loop of body, which is walked at depth, and the func it returns ends it. In between, the undef of a
+// variable from outside that body assigns is only possible where maySkip says so: perl 5.42.0 -w is silent on `my $x =
+// undef; for (1, 2) { print $x + 1 if $_ == 2; $x = 5 }`, and warns without the `if`.
+func (w *nodeWalk[N]) enterLoop(depth int, body ...N) func() {
 	end := w.enter(departures{})
-	mark := func(v scopedName, on bool) {
+	mark := func(v scopedName, turn int) {
 		sym := v.scope.symbols[v.name]
-		sym.earlierTurn = on
+		sym.earlierTurn = turn
 		w.st.set(v, sym)
 	}
+	was := w.jumps
+	w.jumps = 0
 	var marked []scopedName
 	for _, b := range body {
 		for name := range w.assignedNames(b) {
 			s := w.st.scopeOf(name)
-			if s == nil || name[0] != '$' || s.symbols[name].earlierTurn {
+			if s == nil || name[0] != '$' || s.symbols[name].earlierTurn > 0 {
 				continue
 			}
 			if t := s.symbols[name].Type; t&types.Undef != 0 && !types.IsSubtype(types.Scalar, t) {
 				marked = append(marked, scopedName{s, name})
-				mark(marked[len(marked)-1], true)
+				mark(marked[len(marked)-1], depth+1)
 			}
 		}
 	}
 	return func() {
 		w.rejoin(end())
+		if w.jumps < 2 {
+			w.jumps = was
+		}
 		for _, v := range marked {
 			if !v.scope.open {
 				continue
 			}
-			mark(v, false)
+			mark(v, 0)
 			for _, around := range w.left { // a last here was noted for these too
 				if sym, ok := around.held[v]; ok {
-					sym.earlierTurn = false
+					sym.earlierTurn = 0
 					around.held[v] = sym
 				}
 			}

@@ -285,32 +285,40 @@ func TestElementsAnArmForgets(t *testing.T) {
 	})
 }
 
-// TestNodeValueOfAnEarlierTurn: a turn of a loop may find what an earlier one assigned, so an undef from before the loop is
-// only possible in a body that assigns the variable. Perl 5.42.0 -w runs each of the first programs and says nothing, and
-// dies "Can't bless non-reference value" on the others.
+// TestNodeValueOfAnEarlierTurn: a use that a loop's first turn may skip may find what an earlier turn assigned, so an undef
+// from before the loop is only possible there. One that the first turn comes to finds the undef. Perl 5.42.0 -w runs each
+// program of the first group and says nothing, and dies "Can't bless non-reference value" on those of the second.
 func TestNodeValueOfAnEarlierTurn(t *testing.T) {
-	const second = ` bless($x, 'F') if $i == 2; $x = {} }`
 	const undef = "type-mismatch call to bless: argument 1 expects Ref, got Undef"
-	loops := []string{
-		`my $x = undef; for my $i (1, 2) {` + second,
-		`my $x = undef; for (my $i = 1; $i < 3; $i++) {` + second,
-		`my $x = undef; my $i = 0; while ($i++ < 2) {` + second,
-		`my $x = undef; my $i = 0; until ($i++ > 1) {` + second,
+	for _, src := range []string{
+		`my $x = undef; for my $i (1, 2) { bless($x, 'F') if $i == 2; $x = {} }`,
+		`my $x = undef; for (my $i = 1; $i < 3; $i++) { if ($i == 2) { bless($x, 'F') } $x = {} }`,
+		`my $x = undef; my $i = 0; while ($i++ < 2) { $i == 2 && bless($x, 'F'); $x = {} }`,
+		`my $x = undef; my $i = 0; until ($i++ > 1) { $i == 1 || bless($x, 'F'); $x = {} }`,
+		`my $x = undef; my $i = 0; do { $i++ ? bless($x, 'F') : 1; $x = {} } while $i < 2;`,
 		`my $x = undef; ($_ == 2 and bless($x, 'F')), $x = {} for 1, 2;`,
-	}
-	for _, src := range loops {
+		`my $x = undef; for (1, 2) { if ($_ == 1) { $x = {}; next } bless($x, 'F'); }`,
+		`my $x = undef; O: for (1, 2) { for my $i (1) { if ($_ == 1) { $x = {}; next O } } bless($x, 'F'); }`,
+	} {
 		checkDiags(t, infer.Options{}, []diagCase{{src, nil}})
-		checkDiags(t, infer.Options{WarnPossibleUndef: true}, []diagCase{{src, []string{undef}}})
 	}
+	checkDiags(t, infer.Options{WarnPossibleUndef: true}, []diagCase{
+		{`my $x = undef; for my $i (1, 2) { bless($x, 'F') if $i == 2; $x = {} }`, []string{undef}},
+	})
 	checkDiags(t, infer.Options{}, []diagCase{
-		// As in Sys::Syslog, which sets both at the end of a turn.
-		{`my $f; my $t = undef; for (1, 2) { print 1 if $f && 5 - $t > 60; $f = 1; $t = 3 }`, nil},
-		{`my $x = undef; for (1, 2) { bless($x, 'F') }`, []string{undef}},
-		{`my $x = {}; for (1, 2) { $x = undef; bless($x, 'F'); $x = {} }`, []string{undef}},
-		{`my $x = undef; for (1, 2) { bless($x, 'F'); my $x = {}; }`, []string{undef}},
-		{`my $x = undef; my %h; for (1, 2) { bless($x, 'F'); $h{$x} = 1 }`, []string{undef}},
+		{`my $x = undef; for (1, 2) { bless($x, 'F'); $x = {} }`, []string{undef}},
+		{`my $x = undef; my $i = 0; do { bless($x, 'F'); $x = {} } while $i++ < 2;`, []string{undef}},
+		{`my $x = undef; for (1, 2) { for my $i (1) { next if $i } bless($x, 'F'); $x = {} }`, []string{undef}},
+		{`my $x = undef; for (1, 2) { bless($x, 'F') if @ARGV == 0 }`, []string{undef}},
+		{`my $x = {}; for (1, 2) { $x = undef; bless($x, 'F') if $_; $x = {} }`, []string{undef}},
+		{`my $x = undef; for (1, 2) { bless($x, 'F') if $_; my $x = {}; }`, []string{undef}},
+		{`my $x = undef; my %h; for (1, 2) { bless($x, 'F') if $_; $h{$x} = 1 }`, []string{undef}},
 		{`my $x = undef; while (bless($x, 'F')) { $x = {}; last }`, []string{undef}},
 		{`my $x = undef; for (1) { $x = {} if @ARGV; } bless($x, 'F');`, []string{undef + "|HashRef"}},
 		{`my $x = undef; { for (1) { $x = {} if @ARGV; last if $x } } bless($x, 'F');`, []string{undef + "|HashRef"}},
+	})
+	// As in Sys::Syslog, which sets both at the end of a turn.
+	checkDiags(t, infer.Options{}, []diagCase{
+		{`my $f; my $t = undef; for (1, 2) { print 1 if $f && 5 - $t > 60; $f = 1; $t = 3 }`, nil},
 	})
 }

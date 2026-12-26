@@ -215,6 +215,9 @@ type nodeWalk[N cst.Node[N]] struct {
 	// bodyEnd notes, for the loop whose body is being walked, what the body has replaced where it is taken to end; nil in
 	// an arm of the body, whose end is not the body's.
 	bodyEnd func()
+	// depth is how many alternatives the walk is in, and jumps whether a next, last or redo before it may skip it: 1 for one
+	// of the loop around it, 2 for one with a label, which may leave the loops around that too.
+	depth, jumps int
 	// defined is the calls a condition proves defined where the walk is, as written, as definedCalls says.
 	defined []string
 	// never is each `&&` or `and` walked whose left cannot hold, `defined $x && ...` of an undef $x.
@@ -262,6 +265,8 @@ func (w *nodeWalk[N]) walk(n N) types.Type {
 // the variable held before is joined in too. arm reports whether it always exits, as a branch ending in `return` does;
 // an arm that exits joins nothing.
 func (w *nodeWalk[N]) alternatives(k int, exhaustive bool, arm func(int) bool) {
+	w.depth++
+	defer func() { w.depth-- }()
 	w.arms(k, exhaustive, arm, nil)
 }
 
@@ -354,7 +359,7 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 			sym.ElemType = types.Join(sym.ElemType, s.ElemType)
 			sym.KeyTypes = joinKeys(sym.KeyTypes, s.KeyTypes)
 			sym.PossibleUndef = sym.PossibleUndef || s.PossibleUndef
-			sym.earlierTurn = sym.earlierTurn || s.earlierTurn
+			sym.earlierTurn = max(sym.earlierTurn, s.earlierTurn)
 			if s.ClassType != sym.ClassType {
 				sym.ClassType = ""
 			}

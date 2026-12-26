@@ -41,7 +41,7 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		for i := 5; i < n.Children(r); i++ {
 			body = append(body, n.Child(r, i))
 		}
-		defer w.enterLoop(body...)()
+		defer w.enterLoop(w.depth+1, body...)()
 		w.loopBody(cond, n.Child(r, 0).Symbol() == "KW_WHILE", func() {
 			for _, b := range body {
 				w.walk(b)
@@ -54,7 +54,7 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		w.modifier(n, r)
 	default:
 		if n.Symbol() == "bare_statement_block" { // a loop that runs once
-			defer w.enterLoop()()
+			defer w.enterLoop(w.depth)()
 		}
 		if n.Symbol() == "bare_statement_try_catch" {
 			w.tryCatch(n, r)
@@ -175,7 +175,7 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 			w.st.UpdateType(loopVar, oneElement(elem))
 		}
 	}
-	defer w.enterLoop(body...)()
+	defer w.enterLoop(w.depth+1, body...)()
 	walk := func() {
 		for _, b := range body {
 			w.walk(b)
@@ -231,11 +231,11 @@ func (w *nodeWalk[N]) modifier(n N, r int) {
 		return
 	}
 	if _, rule := w.unwrap(x); rule == "termdo ::= KW_DO block" && kw != "KW_FOR" {
-		defer w.enterLoop()()
+		defer w.enterLoop(w.depth, x)()
 		w.walk(x) // the block runs at least once
 		return
 	}
-	defer w.enterLoop(x)()
+	defer w.enterLoop(w.depth+1, x)()
 	var narrow func() []string
 	if kw != "KW_FOR" {
 		narrow = func() []string { return w.narrowBy(cond, positive) }

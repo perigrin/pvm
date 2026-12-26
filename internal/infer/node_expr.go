@@ -62,6 +62,9 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		w.changed(target, false)
 		return types.Unknown
 	case rWord, rGlob, rLoopex, rSlice:
+		if kind == rLoopex {
+			w.jumps = max(w.jumps, n.Children(r)) // two with a label
+		}
 		// None of these is typed: a word is a name, qw's value is its context's, and the rest are not read.
 		w.children(n, r)
 		if ruleText(n.Rule(r)) == "term ::= BAREWORD" {
@@ -85,7 +88,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 				return t
 			}
 		}
-		if sym, ok := w.st.Lookup(sigil + name); ok && sigil == "$" && (sym.PossibleUndef || sym.earlierTurn) {
+		if sym, ok := w.st.Lookup(sigil + name); ok && sigil == "$" && (sym.PossibleUndef || w.maySkip(sym)) {
 			w.possibleUndef[n.ID()] = true // for a sub's return, read once its scope is closed
 		}
 		return w.lookupVar(sigil, name)
