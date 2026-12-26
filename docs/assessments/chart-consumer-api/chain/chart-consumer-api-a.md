@@ -2779,7 +2779,7 @@ The copy of this issue was lost with a machine on 2026-12-25. This is the text o
 
 ```yaml
 title: Report a finding that rests on an unread import as a note
-state: pending
+state: in-progress
 urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
@@ -2788,7 +2788,19 @@ blocks:
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
 - 01a27252-ecde-73cd-8f79-4d6c80951801
 created: 2026-12-24T16:38:00Z
-updated: 2026-12-25T11:56:10.153524609Z
+updated: 2026-12-26T12:23:01.376431688Z
+sessions:
+- start_sha: d61931250e4f929bc5d01ee605a184da3a87e8de
+  end_sha: ""
+  commits: 0
+  started_at: 2026-12-26T12:23:01.376431688Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-204
+  timestamp: 2026-12-26T12:23:01.376431688Z
+labels:
+- model:opus
+assigned: agent:83bb085ccd05-204
 ```
 
 ## Why
@@ -3761,7 +3773,7 @@ state: pending
 urgency: normal
 milestone: chart-consumer-api-a
 created: 2026-12-25T01:09:18.289869789Z
-updated: 2026-12-26T03:14:54.864517142Z
+updated: 2026-12-26T12:23:00.092977517Z
 ```
 
 For the modules that plug into perl's parser. The spelling is `sub try :keyword(CORE::try);`: the word reads as perl's own. A bare `:keyword` marks a word that is added and that we cannot read. The spelling is the orchestrator's choice of the worker's proposal; perigrin's answer to the question was "Try is a builtin now". Object::Pad's `role` reads as `class`: perigrin, "Read it as class (Recommended)". A form that perl's own construct lacks is a note. Object::Pad below 0.821 is a gap.
@@ -3773,6 +3785,15 @@ For the modules that plug into perl's parser. The spelling is `sub try :keyword(
 ## Restored
 
 This replaces issue `01a2a01c-8363`, whose text was lost with a machine on 2026-12-25. It is written from the session's notes and is shorter than the original. The orchestrator wrote it.
+
+
+## State, 2026-12-26
+
+Left until after the release, and no longer blocking the milestone's close (orchestrator's call). Over Chalk, the unit corpus and perl 5.42.0's lib there is one use, `Object::Pad 0.66`, which the version rule leaves a gap anyway. Plain `try`/`catch ($e)` and `class` after an unread module are already accepted with a note.
+
+RD's reader and the chart both accept the spelling; the chart then ignores it. Left are about 110 to 140 lines in tpm, lexer, lex, load and psc, the `.tpm` files and tests. The criterion above passes without the work, so it needs one that names a test:
+
+- [ ] A word marked `:keyword(CORE::try)` reads as perl's own, and one marked `:keyword` leaves a gap (`go test ./internal/chart/load -run TestKeywordFromTypeLibrary -v | grep -q -- "--- PASS: TestKeywordFromTypeLibrary"`)
 
 <!-- zhi:issue 01a2aabe-cf68-73fb-94eb-19540750edfe -->
 ## Find again the syntax the chart still gets wrong, and file it
@@ -6924,7 +6945,7 @@ blocked_by:
 - 01a2ab5e-9996-73fc-af87-7f64fb6e84e2
 - 01a2ae49-8501-786f-8ef0-da72471a4806
 created: 2026-12-14T02:12:46.942358933Z
-updated: 2026-12-25T17:39:47.931387924Z
+updated: 2026-12-26T12:23:00.088277116Z
 ```
 
 ## Prerequisites
