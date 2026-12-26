@@ -2368,6 +2368,8 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 		s.unknown(what + of + " writes what the loader does not read: " + blk.skip[0])
 		if module != "" {
 			s.read[module].beginUnread = true
+		} else {
+			s.namesFilter(string(st.sr.r.src[blk.start:blk.end]))
 		}
 		sc.defGaps = append(sc.defGaps, fmt.Sprintf("%s is not read: %s", what, strings.Join(blk.skip, "; ")))
 		for i, why := range blk.skip {
@@ -2590,6 +2592,7 @@ func (s *session) useIf(sc *fileScope, u use) {
 	default:
 		sc.unread = append(sc.unread, Unread{Module: target, Pos: u.end, Package: u.pkg, Reason: "use if's condition is not known statically",
 			Conditional: true, Anywhere: true})
+		s.namesFilter("'" + target + "'")
 		// one not there perl misses itself, or does not import
 		if _, declared := s.decl(target); !declared && !leavesINC(target) {
 			if _, why := s.find(target); why != notFound {

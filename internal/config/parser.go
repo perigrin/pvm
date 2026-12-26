@@ -515,6 +515,23 @@ func mergeBuildDistributionConfig(target, source *BuildDistributionConfig) {
 	}
 }
 
+// shown is config as a user is shown it, or has it written to a file: type_definitions_path and generate_missing_types
+// are left out at their defaults, since nothing uses them yet. A file without them reads back as those defaults.
+func shown(config *Config) *Config {
+	if config.PSC == nil {
+		return config
+	}
+	out, psc := *config, *config.PSC
+	if psc.TypeDefinitionsPath == NewDefaultConfig().PSC.TypeDefinitionsPath {
+		psc.TypeDefinitionsPath = ""
+	}
+	if getPSCBool(&psc, "generate_missing_types") {
+		psc.GenerateMissingTypes = nil
+	}
+	out.PSC = &psc
+	return &out
+}
+
 // SaveToFile saves a configuration to a file
 func SaveToFile(config *Config, path string) error {
 	// Create the directory if it doesn't exist
@@ -526,7 +543,7 @@ func SaveToFile(config *Config, path string) error {
 	}
 
 	// Marshal the configuration to TOML
-	data, err := toml.Marshal(config)
+	data, err := toml.Marshal(shown(config))
 	if err != nil {
 		return errors.NewConfigError("006",
 			"Failed to marshal configuration", err)

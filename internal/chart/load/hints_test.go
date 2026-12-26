@@ -425,8 +425,8 @@ func TestLoaderTpmWithoutHintIsGap(t *testing.T) {
 	for _, m := range []string{"Moose", "Moose::Role"} {
 		res := Load([]byte("use " + m + ";\n"))
 		wantHints(t, res)
-		wantGap(t, res, m, "declares an import with no :hint")
-		noGap(t, Load([]byte("use "+m+" ();\n")), "no :hint")
+		wantGap(t, res, m, "'s import sets is not read")
+		noGap(t, Load([]byte("use "+m+" ();\n")), "'s import sets")
 	}
 	res := Load([]byte("use List::Util qw(first);\n"))
 	wantHints(t, res)

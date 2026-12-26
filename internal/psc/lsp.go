@@ -126,9 +126,6 @@ func (s *LSPServer) snapshot(uri string) *document {
 // does not look at ctx once it runs: an edit that supersedes it only keeps
 // what it finds from landing.
 func (s *LSPServer) analyze(ctx context.Context, uri string, source []byte) (*document, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	doc := &document{}
 	c := &chartChecker{opts: s.Options, indexes: map[string]*infer.NodeProjectIndex{}}
 	path, ok := uriPath(uri)
@@ -138,7 +135,7 @@ func (s *LSPServer) analyze(ctx context.Context, uri string, source []byte) (*do
 		c, doc.why = newChartChecker(path, s.Include, s.Options)
 		doc.dir = filepath.Dir(path)
 	}
-	c.cache = s.modules
+	c.cache, c.stop = s.modules, ctx.Err
 	res, diags, err := c.open(path, source)
 	if err != nil {
 		return nil, err

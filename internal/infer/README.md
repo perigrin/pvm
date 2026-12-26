@@ -39,10 +39,14 @@ one of the two (`TestNodeInferCoversEveryGrammarRule`).
 - `node_elem.go`: elements, slices, what fills an aggregate, a map block, captures.
 - `node_expr.go`: literals, variables, operators, assignment,
   declarations, builtins, and what a condition proves.
-- `node_readings.go`: ruling readings out, and the strict pragma's errors.
+- `node_bits.go`: which form of `&`, `|`, `^` and `~` runs, on numbers or on strings.
+- `node_readings.go`: ruling readings out, the strict pragma's errors, and
+  whether the bitwise feature is on.
 - `node_agree.go`: whether the readings left agree, the note where they do
   not, the bound on nested readings, and the CST.
 - `node_flow.go`: blocks, `if` and `unless`, loops and statement modifiers.
+- `node_loops.go`: what `next`, `last` and `redo` leave the code after a loop,
+  and whether a loop ends.
 - `node_calls.go`: calls of subs and methods, subs and their signatures,
   packages, classes and `use`.
 - `node_params.go`: a named sub's parameters, typed by how its body uses them.
@@ -377,6 +381,16 @@ compiles with extra arguments are those `CORE.tpm` marks `:extra_args`, and
 those whose prototype is one handle or one reference (`takesExtra`).
 An operand may be an empty list, so `not()`, whose `not` `CORE.tpm` also
 declares a prefix operator, and `do()` have one (`TestEmptyListIsAnOperand`).
+
+`&`, `|`, `^`, `~` and their assignments have two candidates, one on numbers
+and one on strings (`TestBitOperatorsOnStrings`). Perl runs the one on numbers
+where an operand is a number or the bitwise feature is on, and the one on
+strings where every operand is a string. The type does not say which an operand
+is, since a string of digits is typed `Int`, so the walk goes by how the value
+was made. A scalar that holds a string may have been used as a number, which
+makes it one. Where the walk cannot tell, or cannot tell whether the feature is
+on, it reports nothing of two strings and the result is open.
+
 An operator that gives one of two operands, `?:` included, has a type only
 where both have one, so an undef in one says nothing of a value that may be
 the other's (`TestNodeInferUnknownOperand`).
@@ -395,8 +409,8 @@ that sub (`callee`); the same test refuses a table of any module's subs.
 ## Where paths part and meet
 
 A condition narrows what it tests where it holds, and what follows a branch that
-always leaves (`node_guard.go`, `node_flow.go`). Five rules bound that, each held
-to perl in `TestNodeInferFlowIsPerls`:
+always leaves (`node_guard.go`, `node_flow.go`). Six rules bound that, each held
+to perl in `TestNodeInferFlowIsPerls` but where another test is named:
 
 - A write under a test of the variable itself, `$x = 5 unless defined $x`,
   joins what the variable was where the write did not run, not what it was
@@ -405,6 +419,12 @@ to perl in `TestNodeInferFlowIsPerls`:
   so it is silent unless `WarnPossibleUndef` is set, and so is an undef only a
   `catch` gives. A body that cannot reach the write, `while (defined $x) { $x = 5 }`
   of an undef `$x`, replaces nothing.
+- What a variable holds at a `last`, a `next` or a `redo` joins what it holds
+  after the loop it leaves, by label where there is one
+  (`TestLoopExitsCarryTheirState`). A loop with a literal condition that always
+  holds, or with none, ends at its `last`s alone. Where it has none, nothing after
+  it in its block runs, so no mismatch is reported there. A sub that jumps out of
+  its caller's loop is not followed (`TestOpenDifferences`).
 - A die an `eval` or a `try` catches proves nothing past it, except where the
   `eval` is itself tested and is true.
 - A condition that writes a variable after testing it proves nothing of it, and
@@ -445,18 +465,30 @@ names, is not known, so nothing is reported there, though perl may die. After a
 `delete` the slot is unknown, not empty: `delete $h{a}; close $h{a}` is not
 reported.
 
-Four kinds of true report are not given here, by the
-orchestrator's call of 2026-12-25, not a ruling of perigrin's:
+Three kinds of true report are not given here, by the orchestrator's call of
+2026-12-25, not a ruling of perigrin's:
 
 - a write to an element of an array or under a key a variable names, as above:
   `my @h = (5); open($h[0], '<', $f)`;
-- an `undef` a list assignment gives, `($x) = (undef)`;
 - a string where a handle is read, `my $h = "nope"; seek $h, 0, 0`, since no
   type says whether a handle of that name is open. A slot the builtin puts a
   handle in is still reported, `opendir` and `pipe`, as perl dies there under
   strict refs. `my $h = "3"; close $h` is a string too, though perl warns;
 - contents forgotten once a reference is taken or a sub gets the container,
   `my @a = (5); f(@a); close $a[0]`, also where nothing writes them.
+
+A list assignment gives each variable the item at its place, and an array the
+rest, wherever the list was written: in place, by a ternary or a `do` block, or
+by a sub of the file, whose returns are joined place by place
+(`TestReturnedListKeepsPositions`). Behind an item that may be any number of
+values, `(@a, 1)`, no place is known, and neither is one of a sub that asks
+`wantarray`. An array keeps no places: `my @y = f()` holds the join.
+
+As a scalar a list assignment is the count of its right side, an Int. Where it
+is true, in `if (my ($p, $q) = f())` or before `or die`, its right side gave
+something, so a return of nothing leaves no undef there
+(`TestListAssignmentCounts`). `my ($e) :shared = @n`, one scalar with an
+attribute, is a scalar assignment, as in perl.
 
 `$1` and the like are the groups of the last match or substitution before them
 in the same block or one around it: a `Str`, and an `Int` where the group can

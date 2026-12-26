@@ -161,7 +161,8 @@ func TestCoreListSlotExcludesCodeAndGlob(t *testing.T) {
 // TestInferSplitPatternTakesRegexOrStr: split's pattern is a compiled Regex
 // or a plain Str, which perl compiles into one: measured on 5.42, `split
 // /:/, $x`, `split ":", $x`, `split $sep, $x` and `split qr/:/, $x` all give
-// ("a","b","c") for "a:b:c". A reference there is still a mismatch.
+// ("a","b","c") for "a:b:c". A reference there is compiled as its address,
+// which TestStringIsCompiledToPattern checks.
 func TestInferSplitPatternTakesRegexOrStr(t *testing.T) {
 	for _, src := range []string{
 		`my $x = "a:b:c"; my @f = split ":", $x;`,
@@ -170,8 +171,6 @@ func TestInferSplitPatternTakesRegexOrStr(t *testing.T) {
 		_, diags := analyzeSource(t, []byte(src))
 		assert.Empty(t, diags, "%q", src)
 	}
-	_, diags := analyzeSource(t, []byte(`my $h = {}; my $x = "a:b:c"; my @f = split $h, $x;`))
-	assert.NotEmpty(t, diags, "a reference is not a pattern")
 }
 
 // TestInferReverseFollowsContext: reverse is two candidates whose return

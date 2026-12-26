@@ -14,6 +14,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -131,6 +132,15 @@ type Result struct {
 	decisions []forest.Decision
 	// words are the subs a second attempt took an import not read to have declared (supply), which no reader of Decls sees
 	words []forest.Import
+	// filters are the ends of the file's statements that run a string or a call the loader does not follow and name a
+	// module that is a source filter or compute one's name (namesFilter).
+	filters []int
+}
+
+// MayFilter is whether u may install a source filter, for a reason there is to name: it does, its module is not found
+// or computed, it runs code that names or computes a filter, or a module that is loaded brings what installs one.
+func (r *Result) MayFilter(u Unread) bool {
+	return u.Filter() || u.Missing() != "" || u.Module == "if" || slices.Contains(r.filters, u.Pos) || slices.Contains(r.Loaded, "Filter::Util::Call")
 }
 
 // CompileError is perl's compile error at a `use` whose module it cannot locate, or whose version a pragma's $VERSION
@@ -156,6 +166,9 @@ type INC struct {
 
 // FeatureGated is whether word is a keyword only where a feature is on, so that unread hints may make it a sub's name.
 func FeatureGated(word string) bool { return forest.FeatureGated(word) }
+
+// FeatureOf is the feature a word needs, "" for one that needs none.
+func FeatureOf(word string) string { return gatedBy[word] }
 
 // Load builds src's forest and resolves its `use` statements and BEGIN blocks, read from it, with dirs as -I and no
 // perl resolved: Build(src).Load(dirs...).
@@ -504,7 +517,7 @@ func (s *session) module(name string) *entry {
 		}
 		f, err := s.declared(src)
 		if err != nil {
-			return refused(fmt.Sprintf("the chart refuses %s.tpm: %v", name, err))
+			return refused("what psc knows of " + name + " cannot be read")
 		}
 		e.facts = f
 		e.facts.stashes = []string{lex.AnyStash} // it does not say which packages loading the module makes
@@ -552,9 +565,73 @@ func (s *session) module(name string) *entry {
 // notFound is the reason a module none of the directories holds is not read.
 const notFound = "not found"
 
-// NotFound is whether u is unread because no directory holds its module, or the source its .tpm leaves something to.
-func (u Unread) NotFound() bool {
-	return strings.HasPrefix(u.Reason, notFound) || strings.HasSuffix(u.Reason, notFound)
+// missing is how a reason ends that rests on a module not found, which need not be the one the file names.
+var missing = regexp.MustCompile(`([\w:./-]+?)(?:'s|'s import sets)?,? (?:which )?is not read: ` + notFound + `$`)
+
+// Missing is the module or file no directory holds for which u is unread: its own, one that loads, or the source its
+// .tpm leaves something to. "" is for none.
+func (u Unread) Missing() string {
+	if m := missing.FindStringSubmatch(u.Reason); m != nil {
+		return m[1]
+	}
+	if strings.HasPrefix(u.Reason, notFound) || strings.HasSuffix(u.Reason, notFound) {
+		return u.Module
+	}
+	return ""
+}
+
+// blockAt is how a reason starts that names a block of the file itself.
+var blockAt = regexp.MustCompile(`^the (?:BEGIN block|class|attribute) at line \d+`)
+
+// Cause names what was not read, and in a clause why, for a sentence to a user; Reason is the whole of it.
+func (u Unread) Cause() string {
+	block := blockAt.FindString(u.Reason)
+	switch {
+	case block != "" && slices.Contains([]string{"BEGIN", "class", "attribute"}, u.Module):
+		return block + ", which psc cannot follow"
+	case u.Missing() == u.Module:
+		return u.Module + ", which is not found"
+	case u.Missing() != "":
+		return u.Module + ", which needs the missing " + u.Missing()
+	case u.Module == "if":
+		return "a `use if` that computes its module"
+	case u.Conditional:
+		return u.Module + ", which is loaded only on a condition psc cannot work out"
+	}
+	return u.Module + ", which psc cannot read in full"
+}
+
+// Filter is whether u installs a source filter, which rewrites the text after it.
+func (u Unread) Filter() bool { return strings.Contains(u.Reason, filters) }
+
+var atLine = regexp.MustCompile(` (?:at|that ends on) line \d+`)
+
+// WithoutLine is a Cause or Causes without the line it names, which moves with the text.
+func WithoutLine(cause string) string { return atLine.ReplaceAllString(cause, "") }
+
+// Causes is the Cause of us, unread parts of one statement of src: both modules of a BEGIN block that loads two, and
+// the block where there are more.
+func Causes(us []Unread, src []byte) string {
+	var causes []string
+	for _, u := range us {
+		if u.Module == "BEGIN" {
+			return u.Cause()
+		}
+		if !slices.Contains(causes, u.Cause()) {
+			causes = append(causes, u.Cause())
+		}
+	}
+	switch len(causes) {
+	case 1:
+		return causes[0]
+	case 2:
+		a, whyA, _ := strings.Cut(causes[0], ", ")
+		if b, whyB, _ := strings.Cut(causes[1], ", "); whyA == whyB {
+			return a + " or " + b + ", " + whyB
+		}
+		return causes[0] + ", or " + causes[1]
+	}
+	return fmt.Sprintf("the BEGIN block that ends on line %d, which psc cannot follow", 1+strings.Count(string(src[:us[0].Pos]), "\n"))
 }
 
 // find is name's source as parse.DirLoader finds it, each @INC entry in order (a relative one against the
@@ -993,7 +1070,7 @@ func (r *Result) retry(tab *grammar.Tables, src []byte, ref forest.Refusal) (*fo
 // noteGaps adds resolve's loader gaps to r.Unread.
 func (r *Result) noteGaps(gaps []forest.Gap) {
 	for _, g := range gaps {
-		u := Unread{Name: g.Name, Pos: g.Pos, Reason: g.Name + " is read once a module loaded from its .tpm has left every package open, and nothing the loader reads records it"}
+		u := Unread{Name: g.Name, Pos: g.Pos, Reason: g.Name + " is used after a module that may define subs in any package, and nothing the loader reads defines it"}
 		if !slices.Contains(r.Unread, u) {
 			r.Unread = append(r.Unread, u)
 		}

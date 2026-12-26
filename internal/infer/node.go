@@ -4,6 +4,8 @@
 package infer
 
 import (
+	"bytes"
+	"cmp"
 	"fmt"
 	"maps"
 	"math"
@@ -81,13 +83,14 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	w.assigned = w.assignedNames(root)
 	w.several = map[cst.ID]int{}
 	w.ours, w.xs = map[string][]int{}, map[string]bool{}
-	w.named, w.uses = map[cst.ID]bool{}, map[int]string{}
+	w.named = map[cst.ID]bool{}
 	w.never, w.pending = map[cst.ID]bool{}, map[int]bool{}
 	w.ranThrough = map[cst.ID]*guardResult{}
 	w.evals = map[cst.ID]types.Type{}
 	w.brings, w.packages, w.partly = map[int][]string{}, map[string]int{}, map[int]bool{}
 	w.firstLoad, w.tail = math.MaxInt, math.MaxInt
 	w.quoted, w.aggregate = w.wordPlaces(root)
+	w.findOutOfSight()
 	w.walk(root)
 	w.res.Types, w.res.Readings, w.res.Kept, w.res.Parens, w.res.names = w.types, w.readingTypes, w.kept, w.parens, w.names
 	for id, k := range w.several {
@@ -104,6 +107,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	for i := range w.res.Undeclared {
 		w.res.Undeclared[i].From = w.mayBring(w.res.Undeclared[i])
 	}
+	w.st.root.settleOpened()
 	w.res.Symbols = w.st
 	return w.res, nil
 }
@@ -188,8 +192,6 @@ type nodeWalk[N cst.Node[N]] struct {
 	xs map[string]bool
 	// named marks the word alone in the braces of `*{X}` or `&{X}`: a name there, though a sub X is declared.
 	named map[cst.ID]bool
-	// uses is the module of each `use` whose list is literal, by where the statement ends.
-	uses map[int]string
 	// brings is the words the literal lists of a `use`, or of the imports in a BEGIN block, name, by where it ends.
 	brings map[int][]string
 	// packages is where the file first names each package, by which perl has it, in the few forms known to: a variable, a
@@ -220,11 +222,14 @@ type nodeWalk[N cst.Node[N]] struct {
 	depth int
 	jumps []string
 	label string
+	// dead is whether the walk is past a loop that never ends, in the block around it: what is there never runs.
+	dead bool
 	// defined is the calls a condition proves defined where the walk is, as written, as definedCalls says.
 	defined []string
 	// never is each `&&` or `and` walked whose left cannot hold, `defined $x && ...` of an undef $x.
 	never map[cst.ID]bool
-	// ranThrough is, for each eval of a block, what is known where it is true, as evalBlock says.
+	// ranThrough is, for each eval of a block and each list assignment, what is known where it is true, as evalBlock and
+	// assignItems say.
 	ranThrough map[cst.ID]*guardResult
 	// evals is, for each eval of a block that no return leaves, the type of the block's last value.
 	evals map[cst.ID]types.Type
@@ -232,8 +237,14 @@ type nodeWalk[N cst.Node[N]] struct {
 	returns *subReturns
 	// assigned is every variable an assignment anywhere in the file writes, by name, as assignedNames says.
 	assigned map[string]bool
+	// hidden is what findOutOfSight finds, and deferred each `defer` of the block being walked so far.
+	hidden   outOfSight
+	turn     *turn // while opensIn asks
+	deferred []N
 	// topSubs is what fileSubs found, nil until it is asked.
 	topSubs map[string]N
+	// onlyRead is what bodyReads found of each sub, by its qualified name and the package of the call.
+	onlyRead map[[2]string]bool
 }
 
 // walk types n and records its type under its identity.
@@ -357,14 +368,7 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 			if keep != nil {
 				sym = joinRest(sym, s)
 			}
-			sym.Type = types.Join(sym.Type, s.Type)
-			sym.ElemType = types.Join(sym.ElemType, s.ElemType)
-			sym.KeyTypes = joinKeys(sym.KeyTypes, s.KeyTypes)
-			sym.PossibleUndef = sym.PossibleUndef || s.PossibleUndef
-			sym.earlierTurn = max(sym.earlierTurn, s.earlierTurn)
-			if s.ClassType != sym.ClassType {
-				sym.ClassType = ""
-			}
+			sym = joinSymbol(sym, s)
 		}
 		if was.ElemType != types.Unknown && slices.ContainsFunc(vals, func(s Symbol) bool { return s.ElemType == types.Unknown }) {
 			sym.ElemType = types.Unknown // an arm that lost what the elements were may have written any
@@ -474,7 +478,14 @@ func (w *nodeWalk[N]) report(d Diagnostic) {
 	}
 	if u := d.Unread; u.Module != "" { // perigrin, 2026-12-24: "accepted with a note unless we know exactly why perl would reject something"
 		d.Severity = Info
-		d.Message += ", unless " + u.Module + " changes that; it was not read in full: " + u.Reason
+		d.Kept = d.Message + ", unless " + load.WithoutLine(u.Cause()) + ", changes that"
+		d.Message += ", unless " + u.Cause() + ", changes that"
+	}
+	if d.undefAt > 0 { // perigrin, 2026-12-26, of an undef that only one path leaves: "Give a note"
+		d.Severity = Info
+		d.Kept = cmp.Or(d.Kept, d.Message)
+		d.Message += fmt.Sprintf("; line %d gives the undef, on one path of several", 1+bytes.Count(w.src[:d.undefAt-1], []byte("\n")))
+		d.Suggestion = "test the value with `defined`, or give it a default with `//`"
 	}
 	if d.Code == CodeAmbiguous && w.ambiguousAt(d) {
 		return
@@ -491,6 +502,9 @@ func (w *nodeWalk[N]) report(d Diagnostic) {
 	if strictError(d) {
 		w.res.Strict = append(w.res.Strict, d)
 		return
+	}
+	if w.dead && (d.Code == CodeTypeMismatch || d.Code == CodeCoercionMismatch || d.Code == CodeLossyCoercion) {
+		return // what only running it shows
 	}
 	w.res.Diagnostics = append(w.res.Diagnostics, d)
 }
@@ -662,10 +676,17 @@ func (w *nodeWalk[N]) checkOperand(n N, expected types.Type, op, side string) {
 	if !ok || w.opts.silenced(w.warningsOff, actual, expected) {
 		return
 	}
+	at := w.undefFrom(n, actual)
+	if rest := actual &^ types.Undef; at > 0 && !w.excusesMismatch(n, rest, expected) {
+		at = 0 // what is wrong is not the undef
+		if s, _, ok := operandMismatch(w.opts, rest, expected, op, side); ok {
+			severity = s
+		}
+	}
 	sp := n.Span()
 	w.report(Diagnostic{
 		StartByte: uint32(sp.Start), EndByte: uint32(sp.End),
-		Severity: severity, Code: CodeCoercionMismatch, Message: message,
+		Severity: severity, Code: CodeCoercionMismatch, Message: message, undefAt: at,
 	})
 }
 
@@ -700,6 +721,7 @@ func (w *nodeWalk[N]) lossyCoercion(n N, actual, expected types.Type) bool {
 	if defined := expected &^ types.Undef; defined != types.Unknown {
 		expected = defined
 	}
+	written := actual
 	actual = numified(finite(actual), expected)
 	if actual == types.Unknown || expected == types.Unknown {
 		return false
@@ -707,8 +729,7 @@ func (w *nodeWalk[N]) lossyCoercion(n N, actual, expected types.Type) bool {
 	from := actual
 	actual = numified(readLeg(actual, expected, types.DualVar, types.Num), expected)
 	dualToValue := from&types.DualVar != 0 && types.TypeSatisfies(actual, expected)
-	refToValue := types.IsSubtype(expected, types.Str) &&
-		actual&types.Ref != 0 && types.IsSubtype(actual, types.Str|types.Ref)
+	refToValue := actual&lostRef(expected) != 0 && types.IsSubtype(actual, types.Str|types.Ref)
 	strToNum := types.IsSubtype(expected, types.Num) && types.IsSubtype(actual, types.Str) &&
 		actual&^(types.Num|types.NaN|types.Inf) != 0
 	if !dualToValue && !refToValue && !strToNum {
@@ -721,7 +742,7 @@ func (w *nodeWalk[N]) lossyCoercion(n N, actual, expected types.Type) bool {
 		sp := n.Span()
 		w.report(Diagnostic{
 			StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Warning,
-			Code: CodeLossyCoercion, Message: "lossy coercion of " + from.String() + " to " + expected.String(),
+			Code: CodeLossyCoercion, Message: "lossy coercion of " + written.String() + " to " + expected.String(),
 		})
 	}
 	return true

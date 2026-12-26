@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -36,6 +35,8 @@ type chartChecker struct {
 	opts     infer.Options
 	indexes  map[string]*infer.NodeProjectIndex
 	cache    *load.ModuleCache // the indexes'
+	verbose  bool              // whether a note that rests on something unread ends with the loader's whole reason
+	stop     func() error      // the indexes'
 }
 
 // newChartChecker is the checker for the files under target, on @INC as incRoots gives it, with why as incRoots'.
@@ -71,7 +72,7 @@ func (c *chartChecker) analyze(path string, source []byte) (*infer.NodeFileAnaly
 	idx := c.indexes[key]
 	if idx == nil {
 		idx = infer.NewNodeProjectIndex(inc)
-		idx.Options, idx.Cache = c.opts, c.cache
+		idx.Options, idx.Cache, idx.Stop = c.opts, c.cache, c.stop
 		c.indexes[key] = idx
 	}
 	return idx.AnalyzeSource(path, source)
@@ -93,12 +94,18 @@ func refusalError(w io.Writer, path string, source []byte, err error) error {
 	return errDiagnostics
 }
 
-// check is what psc check reports of the file at path, in source order. A file the chart refuses gives its refusal
-// and nothing else, but for perl's errors at the imports before it, which perl gives first.
+// check is what psc check reports of the file at path, as found gives it.
 func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, error) {
 	res, diags, err := c.open(path, source)
 	if err == nil && res == nil {
 		diags[len(diags)-1].Message += uncheckedRest
+	}
+	if c.verbose {
+		for i, d := range diags {
+			if d.Unread.Reason != "" {
+				diags[i].Message += " (" + d.Unread.Reason + ")"
+			}
+		}
 	}
 	return diags, err
 }
@@ -118,82 +125,119 @@ func (c *chartChecker) open(path string, source []byte) (*infer.NodeFileAnalysis
 		return nil, nil, err
 	}
 	for i, d := range res.Diagnostics {
+		if d.Unread.Module != "" {
+			res.Diagnostics[i].Suggestion = settles(d.Unread, "correct the call; where it is meant for perl's own builtin, write that as `CORE::hex($x)` for `hex($x)`, and psc knows which sub is called")
+		}
 		if d.Code == infer.CodeAmbiguous && d.Suggestion == "" {
 			res.Diagnostics[i].Suggestion = "write it in a form that has one reading: `Foo->new(1)` for `new Foo (1)`, or parentheses, as in `f(g(1))` for `f g(1)` and `(sub :lvalue { 1 })`"
 		}
 	}
-	diags := append(append(loaderDiagnostics(res), c.unsearched(res.Loaded)...), gathered(res.Diagnostics, source)...)
+	diags := append(append(loaderDiagnostics(res, source), c.unsearched(res.Loaded)...), res.Diagnostics...)
 	slices.SortStableFunc(diags, func(a, b infer.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
 	return res, diags, nil
 }
 
-// gathered is the diags of source with one note for all those that rest on the same unread import: the first in the
-// file, which says where the others are and what would settle them.
-func gathered(diags []infer.Diagnostic, source []byte) []infer.Diagnostic {
-	first, more, lines := map[load.Unread]int{}, map[int]int{}, map[int][]string{}
-	var out []infer.Diagnostic
-	slices.SortStableFunc(diags, func(a, b infer.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
-	for _, d := range diags {
-		if d.Unread.Module != "" {
-			if i, ok := first[d.Unread]; ok {
-				more[i]++
-				if line := strconv.Itoa(1 + bytes.Count(source[:d.StartByte], []byte("\n"))); !slices.Contains(lines[i], line) {
-					lines[i] = append(lines[i], line)
-				}
-				continue
-			}
-			first[d.Unread], d.Suggestion = len(out), settles(d.Unread)
-		}
-		out = append(out, d)
-	}
-	for i, n := range more {
-		at := "line " + lines[i][0]
-		if last := len(lines[i]) - 1; last > 0 {
-			at = "lines " + strings.Join(lines[i][:last], ", ") + " and " + lines[i][last]
-		}
-		out[i].Message += fmt.Sprintf(" (and %d more, at %s)", n, at)
-	}
-	return out
-}
-
 // refusal is the diagnostic for a file the chart refuses. After an import that was not read, or not in full, it is a
-// note where that import may bring what the file is refused for want of (perigrin, 2026-12-24: "accepted with a note unless we know exactly why perl would
-// reject something").
+// note where that import may bring what the file is refused for want of (perigrin, 2026-12-24: "accepted with a note
+// unless we know exactly why perl would reject something"). A bracket still open where the code ends is an error all
+// the same after a module that was found (issue 80670419), but where a source filter may have rewritten the source or
+// the bracket may stand in a quote.
+// shortcut: a sub an import brings with a parser of its own (perl's keyword API) may read an unpaired bracket too, and
+// no list of those modules is kept; make it a note after one if one turns up.
 func refusal(r *infer.NodeRefusal, src []byte) infer.Diagnostic {
-	d := infer.Diagnostic{StartByte: uint32(r.Byte), EndByte: uint32(r.Byte + 1), Severity: infer.Error, Code: CodeSyntax,
-		Message: "syntax error: " + refusedAt(r, src)}
+	why, open := refusedAt(r, src)
+	found := "if a sub is missing, " + declaring("foo") + "; syntax that a module adds cannot be declared, and `perl -c` says whether perl accepts the file"
 	if len(r.Undeclared) > 0 {
-		d.Message = fmt.Sprintf("syntax error: nothing declares `%s` before it is used here", r.Undeclared[0])
+		why, open = fmt.Sprintf("nothing declares `%s` before it is used here", r.Undeclared[0]), false
+		found = supplying([]use{{name: r.Undeclared[0], feature: load.FeatureOf(r.Undeclared[0])}})
 	}
+	d := infer.Diagnostic{StartByte: uint32(r.Byte), EndByte: uint32(r.Byte + 1), Severity: infer.Error, Code: CodeSyntax,
+		Message: "syntax error: " + why}
+	var from []load.Unread
 	for _, u := range r.Loaded.Unread {
-		if u.Pos <= r.Byte && u.Module != "" && r.Loaded.MayNeed(src, u, r.Byte) {
-			d.Severity, d.Suggestion = infer.Info, settles(u)
-			d.Message = fmt.Sprintf("psc cannot read the file past this point; %s was not read (%s) and may bring what is missing", u.Module, u.Reason)
+		if u.Pos <= r.Byte && u.Module != "" && (open && r.Loaded.MayFilter(u) || (!open || mayQuote(r.Loaded, u, src)) && r.Loaded.MayNeed(src, u, r.Byte)) {
+			from = append(from, u)
 		}
+	}
+	if len(from) > 0 {
+		from = likeliest(from)
+		d.Severity, d.Suggestion, d.Unread = infer.Info, settles(from[0], found), from[0]
+		d.Message = fmt.Sprintf("psc cannot read the file past this point: %s, unless %s, allows it", why, load.Causes(from, src))
 	}
 	return d
 }
 
+// likeliest are those of us that a note names: the nearest one's statement, or the nearest's that a module not found
+// leaves unread, which the user can put right. us is not empty.
+func likeliest(us []load.Unread) []load.Unread {
+	best := slices.MaxFunc(us, func(a, b load.Unread) int {
+		if (a.Missing() != "") != (b.Missing() != "") {
+			return map[bool]int{true: 1, false: -1}[a.Missing() != ""]
+		}
+		return cmp.Compare(a.Pos, b.Pos)
+	})
+	out := []load.Unread{best}
+	for _, u := range us {
+		if u.Pos == best.Pos && u.Module != best.Module {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// mayQuote is whether src has a `<` or a `/` read as an operator after a word that u may bring as a sub: perl then reads
+// a here-document, a glob or a pattern there, whatever brackets it holds.
+func mayQuote(l *load.Result, u load.Unread, src []byte) bool {
+	if u.Packages {
+		return false // every sub it brings is known
+	}
+	toks, raw := l.File.Stream.Tokens, l.File.Stream.Raw
+	tok := func(i int) lexer.Token {
+		if i < 0 {
+			return lexer.Token{}
+		}
+		return raw[toks[i].Index]
+	}
+	text := func(i int) string { return string(src[tok(i).Start:tok(i).End]) }
+	for i := 1; i < len(toks); i++ {
+		if tok(i-1).Start < u.Pos || tok(i-1).Kind != lexer.Word || tok(i).Kind != lexer.Operator || !strings.ContainsAny(text(i)[:1], "</") ||
+			tok(i-2).Kind == lexer.FuncSigil || text(i-2) == "->" {
+			continue
+		}
+		word := text(i - 1)
+		at := strings.LastIndex(word, "::")
+		switch {
+		case at >= 0 && u.Module != word[:at] && u.Package != word[:at], u.Name != "" && u.Name[strings.LastIndex(u.Name, ":")+1:] != word[at+1:]:
+		case u.Hints && !load.FeatureGated(word), lexer.IsKeyword(word) && !load.FeatureGated(word):
+		case slices.ContainsFunc(l.Decls, func(d load.Decl) bool { return d.Name == word }):
+		default:
+			return true
+		}
+	}
+	return false
+}
+
 // refusedAt says which token of src the chart refused and what stands before it, from the tokens the loader read. An
 // open bracket is named where the code ends, or where it is no block's, which a statement inside does not end.
-func refusedAt(r *infer.NodeRefusal, src []byte) string {
+// open is whether the code ends with one open.
+func refusedAt(r *infer.NodeRefusal, src []byte) (why string, open bool) {
 	const unknown = "perl's grammar does not allow what is here"
 	if r.Loaded.File == nil || r.Loaded.File.Stream == nil || r.Loaded.File.Pos != nil {
-		return unknown
+		return unknown, false
 	}
 	raw := r.Loaded.File.Stream.Raw
 	var before, at *lexer.Token
-	var open []lexer.Token
+	var brackets []lexer.Token
 	for _, tok := range r.Loaded.File.Stream.Tokens {
 		t := &raw[tok.Index]
 		if t.Start >= r.Byte {
 			at = t
 			break
 		}
-		if t.Kind == lexer.CloseBracket && len(open) > 0 {
-			open = open[:len(open)-1]
+		if t.Kind == lexer.CloseBracket && len(brackets) > 0 {
+			brackets = brackets[:len(brackets)-1]
 		} else if t.Kind == lexer.Operator && t.End == t.Start+1 && strings.IndexByte("([{", src[t.Start]) >= 0 {
-			open = append(open, *t)
+			brackets = append(brackets, *t)
 		}
 		before = t
 	}
@@ -214,55 +258,96 @@ func refusedAt(r *infer.NodeRefusal, src []byte) string {
 		return "`" + string(text) + "`"
 	}
 	opener, opened := byte(0), ""
-	if n := len(open); n > 0 {
-		o := open[n-1]
+	if n := len(brackets); n > 0 {
+		o := brackets[n-1]
 		opener = src[o.Start]
 		opened = fmt.Sprintf("the `%c` opened on line %d", opener, 1+bytes.Count(src[:o.Start], []byte("\n")))
 	}
 	switch {
 	case at != nil && at.Start != r.Byte:
-		return unknown // the loader split the text otherwise
+		return unknown, false // the loader split the text otherwise
 	case at == nil && before == nil:
-		return "the code ends here"
+		return "the code ends here", false
 	case at == nil && opened != "":
-		return fmt.Sprintf("the code ends after %s, and %s is still open", show(before), opened)
+		return fmt.Sprintf("the code ends after %s, and %s is still open", show(before), opened), true
 	case at == nil:
-		return "the code ends after " + show(before)
+		return "the code ends after " + show(before), false
 	case at.Kind == lexer.Error:
-		return fmt.Sprintf("perl knows no character \\x%02X here", src[at.Start])
+		return fmt.Sprintf("perl knows no character \\x%02X here", src[at.Start]), false
 	case at.Kind == lexer.UnknownRest:
-		return "what starts with " + show(at) + " here has no end"
+		return "what starts with " + show(at) + " here has no end", false
 	case at.Kind == lexer.HeredocOpen && (raw[len(raw)-1].Kind == lexer.UnknownRest ||
 		!slices.ContainsFunc(raw, func(t lexer.Token) bool { return t.Kind == lexer.HeredocBody && t.Start > at.Start })):
-		return "the here-document " + show(at) + " has no end"
+		return "the here-document " + show(at) + " has no end", false
 	case at.Kind == lexer.CloseBracket && opened == "":
-		return show(at) + " closes nothing: no bracket is open here"
+		return show(at) + " closes nothing: no bracket is open here", false
 	case at.Kind == lexer.CloseBracket && src[at.Start] != map[byte]byte{'(': ')', '[': ']', '{': '}'}[opener]:
-		return show(at) + " cannot close " + opened
+		return show(at) + " cannot close " + opened, false
 	case before == nil:
-		return "a file cannot start with " + show(at)
-	case at.Kind != lexer.CloseBracket && opened != "" && !open[len(open)-1].OpensBlock:
-		return fmt.Sprintf("%s cannot follow %s here, and %s is still open", show(at), show(before), opened)
+		return "a file cannot start with " + show(at), false
+	case at.Kind != lexer.CloseBracket && opened != "" && !brackets[len(brackets)-1].OpensBlock:
+		return fmt.Sprintf("%s cannot follow %s here, and %s is still open", show(at), show(before), opened), false
 	}
-	return show(at) + " cannot follow " + show(before) + " here"
+	return show(at) + " cannot follow " + show(before) + " here", false
 }
 
-// settles is what would tell psc what u's module brings.
-func settles(u load.Unread) string {
-	file := strings.ContainsAny(u.Module, "./")
-	switch {
-	case u.NotFound() && (strings.HasPrefix(u.Module, "./") || strings.HasPrefix(u.Module, "../")):
-		return "run psc from the directory perl runs in"
-	case u.NotFound() && file:
-		return fmt.Sprintf("name the directory %s is in with -I", u.Module)
-	case u.NotFound():
-		return fmt.Sprintf("install %s, or name its directory with -I", u.Module)
-	case u.Conditional || u.Module == "if" || u.Module == "BEGIN":
-		return "load the module with a plain `use` and the names it is to bring"
-	case file:
-		return "declare the sub before it is used, as `sub foo;` does"
+// declaring is how a file tells psc of name, which an import may bring: perl 5.42.0 runs the program as before, but warns
+// "Prototype mismatch" where the line and the sub differ in prototype, and an `our` after a lexical import hides it.
+func declaring(name string) string {
+	where := ", in the same package"
+	if strings.Contains(name, "::") {
+		where = "" // it spells its package
 	}
-	return fmt.Sprintf("a declaration file, %s.tpm, would say what it brings; PVM does not read one of your own yet", strings.ReplaceAll(u.Module, "::", "/"))
+	if strings.ContainsAny(name[:1], "$@%") {
+		return fmt.Sprintf("write `our %s;` before what brings it%s", name, where)
+	}
+	return fmt.Sprintf("write `sub %s;` before what brings it%s, with the sub's prototype if it has one, as in `sub %s($$);`", name, where, name)
+}
+
+// use is a name a file uses at byte at that nothing read declares: a word that feature gives a meaning, or where that
+// is "" what an import may bring, from the likeliest before it.
+type use struct {
+	name, feature string
+	at            int
+	from          []load.Unread
+	others        bool // whether another import above may bring it too
+}
+
+// supplying is how a file supplies what uses name itself, spelled out for the first of each kind.
+func supplying(uses []use) string {
+	var parts []string
+	seen := map[string]bool{}
+	for _, u := range uses {
+		kind, part := "sub", fmt.Sprintf("if `%s` does come from there, %s", u.name, declaring(u.name))
+		switch {
+		case u.feature != "":
+			kind, part = "feature", fmt.Sprintf("for `%s`, write `use feature '%s';`", u.name, u.feature)
+		case strings.ContainsAny(u.name[:1], "$@%"):
+			kind = "variable"
+		}
+		if !seen[kind] {
+			seen[kind] = true
+			parts = append(parts, part)
+		}
+	}
+	if len(uses) > len(parts) {
+		parts = append(parts, "likewise for the others")
+	}
+	return strings.Join(parts, "; ")
+}
+
+// settles is what would settle a note that rests on u: finding its module, or found where that is found already.
+func settles(u load.Unread, found string) string {
+	m := u.Missing()
+	switch {
+	case strings.HasPrefix(m, "./") || strings.HasPrefix(m, "../"):
+		return "run psc from the directory perl runs in"
+	case strings.ContainsAny(m, "./"):
+		return fmt.Sprintf("name the directory %s is in with -I", m)
+	case m != "":
+		return fmt.Sprintf("install %s, or name its directory with -I", m)
+	}
+	return found
 }
 
 // unsearched is a note at the first import of a module that was not found, where the project's perl is known but not its
@@ -273,7 +358,7 @@ func (c *chartChecker) unsearched(l *load.Result) []infer.Diagnostic {
 	}
 	var missing []load.Unread
 	for _, u := range l.Unread {
-		if u.NotFound() && !u.Hints && !slices.ContainsFunc(missing, func(m load.Unread) bool { return m.Module == u.Module }) {
+		if u.Missing() != "" && !u.Hints && !slices.ContainsFunc(missing, func(m load.Unread) bool { return m.Missing() == u.Missing() }) {
 			missing = append(missing, u)
 		}
 	}
@@ -285,8 +370,8 @@ func (c *chartChecker) unsearched(l *load.Result) []infer.Diagnostic {
 		more = fmt.Sprintf(" (or %d more after it)", n)
 	}
 	return []infer.Diagnostic{{StartByte: uint32(first.Pos - 1), EndByte: uint32(first.Pos), Severity: infer.Info, Code: CodeUnreadImport,
-		Message:    fmt.Sprintf("%s%s is not found, and no Config.pm says which library directories %s has", first.Module, more, c.perlPath),
-		Suggestion: settles(first)}}
+		Message:    fmt.Sprintf("%s%s is not found, and no Config.pm says which library directories %s has", first.Missing(), more, c.perlPath),
+		Suggestion: settles(first, "")}}
 }
 
 // importErrors are perl's compile errors at the file's imports.
@@ -299,75 +384,122 @@ func importErrors(l *load.Result) []infer.Diagnostic {
 	return out
 }
 
-// loaderDiagnostics are perl's compile errors at the file's imports, and a note at a name the file uses and nothing read
-// declares, where an import not read in full may bring it: one for all the names the same imports may bring. A module not
-// found where perl may look elsewhere is a note at its first import, whether the file turns on it or not; any other
-// import not read that nothing in the file turns on gets none.
-func loaderDiagnostics(res *infer.NodeFileAnalysis) []infer.Diagnostic {
+// loaderDiagnostics are perl's compile errors at the file's imports, and a note at the first name the file uses and
+// nothing read declares, where an import not read in full may bring it: one for all the names the nearest such import, or
+// BEGIN block, before each may bring. A module not found where perl may look elsewhere is a note at its first import,
+// whether the file turns on it or not; any other import not read that nothing in the file turns on gets none.
+func loaderDiagnostics(res *infer.NodeFileAnalysis, source []byte) []infer.Diagnostic {
 	out := importErrors(res.Loaded)
 	failed := map[int]bool{}
-	for _, e := range res.Loaded.Errors {
-		failed[e.Pos] = true
-	}
-	note := func(at int, name, msg string, from load.Unread) {
-		out = append(out, infer.Diagnostic{StartByte: uint32(at), EndByte: uint32(at + len(name)), Severity: infer.Info,
-			Code: CodeUnreadImport, Message: msg, Suggestion: settles(from)})
-	}
 	noted := map[string]bool{}
 	for _, e := range res.Loaded.Errors {
+		failed[e.Pos] = true
 		noted[e.Module] = true // the error says it
 	}
 	for _, u := range res.Loaded.Withheld {
 		failed[u.Pos] = true
 		if !noted[u.Module] {
 			noted[u.Module] = true
+			why, more, _ := strings.Cut(strings.TrimPrefix(u.Reason, elsewhere), ": ")
+			if what, _, _ := strings.Cut(more, ": "); what != "" && (strings.HasPrefix(why, "line ") || strings.HasSuffix(why, "'s top level")) {
+				why += ": " + what // a place alone says nothing
+			}
+			if strings.HasPrefix(u.Reason, elsewhere) {
+				why = elsewhere + why
+			}
 			out = append(out, infer.Diagnostic{StartByte: uint32(u.Pos - 1), EndByte: uint32(u.Pos), Severity: infer.Info,
-				Code: CodeUnreadImport, Message: u.Module + " is " + u.Reason, Suggestion: settles(u)})
+				Code: CodeUnreadImport, Message: u.Module + " is " + why, Kept: u.Module + " is not found", Suggestion: settles(u, ""), Unread: u})
 		}
 	}
-	type group struct {
-		first infer.Undeclared
-		names map[string]bool
-	}
-	groups, order := map[string]*group{}, []*group{}
-	explained := map[int]bool{} // where a name of a group is
+	var uses []use
+	explained := map[int]bool{} // where one of uses is
+	said := map[string]bool{}   // the names in uses, each with its package: the first note says what settles all
 	for _, u := range res.Undeclared {
 		if len(u.From) == 0 {
 			continue
 		}
 		explained[u.Byte] = true
-		if slices.ContainsFunc(u.From, func(g load.Unread) bool { return failed[g.Pos] }) {
-			continue // perl's error, or the note, at the import says it
+		key := u.Package + " " + u.Name
+		if !said[key] && !slices.ContainsFunc(u.From, func(g load.Unread) bool { return failed[g.Pos] }) { // perl's error, or the note, at the import says it
+			said[key] = true
+			from := likeliest(u.From)
+			uses = append(uses, use{name: u.Name, at: u.Byte, from: from,
+				others: slices.ContainsFunc(u.From, func(g load.Unread) bool { return g.Pos != from[0].Pos })})
 		}
-		key := fmt.Sprint(u.From)
-		if groups[key] == nil {
-			groups[key] = &group{u, map[string]bool{}}
-			order = append(order, groups[key])
-		}
-		groups[key].names[u.Name] = true
-	}
-	for _, g := range order {
-		msg := fmt.Sprintf("nothing psc read declares `%s`", g.first.Name)
-		if n := len(g.names) - 1; n > 0 {
-			msg += fmt.Sprintf(" (or %d more after it)", n)
-		}
-		var mods []string
-		for _, m := range g.first.From {
-			if !slices.Contains(mods, m.Module) {
-				mods = append(mods, m.Module)
-			}
-		}
-		note(g.first.Byte, g.first.Name, fmt.Sprintf("%s; it may come from %s, not read in full: %s", msg,
-			strings.Join(mods, " or "), g.first.From[0].Reason), g.first.From[0])
 	}
 	for _, u := range res.Loaded.Unread {
-		if u.Supplied && !explained[u.Pos] {
-			from := u
-			if i := slices.IndexFunc(res.Loaded.Unread, func(f load.Unread) bool { return f.Module == u.Module && !f.Supplied }); i >= 0 {
-				from = res.Loaded.Unread[i]
+		if !u.Supplied || explained[u.Pos] {
+			continue
+		}
+		from := u
+		for _, f := range res.Loaded.Unread {
+			if f.Module == u.Module && !f.Supplied && f.Pos <= u.Pos {
+				from = f
 			}
-			note(u.Pos, u.Name, u.Reason, from)
+		}
+		if !failed[from.Pos] {
+			word := cmp.Or(u.Name, bareWordAt(source, u.Pos))
+			s := use{name: word, at: u.Pos, from: []load.Unread{from}}
+			if u.Hints {
+				s.feature = load.FeatureOf(word)
+			}
+			uses = append(uses, s)
 		}
 	}
+	slices.SortStableFunc(uses, func(a, b use) int { return cmp.Compare(a.at, b.at) })
+	causes := map[int][]use{} // by where the import ends
+	var order []int
+	for _, u := range uses {
+		pos := u.from[0].Pos
+		if causes[pos] == nil {
+			order = append(order, pos)
+		}
+		if !slices.ContainsFunc(causes[pos], func(o use) bool { return o.name == u.name }) {
+			causes[pos] = append(causes[pos], u)
+		}
+	}
+	for _, pos := range order {
+		all := causes[pos]
+		u, them := all[0], "it"
+		if len(all) > 1 {
+			them = "they"
+		}
+		cause, others := load.Causes(u.from, source), ""
+		if slices.ContainsFunc(all, func(o use) bool { return o.others }) {
+			others = ", or another import above"
+		}
+		msg := fmt.Sprintf("psc cannot tell what %s; %s may come from ", listed(all), them)
+		out = append(out, infer.Diagnostic{StartByte: uint32(u.at), EndByte: uint32(u.at + len(u.name)), Severity: infer.Info,
+			Code: CodeUnreadImport, Message: msg + cause + others, Kept: msg + load.WithoutLine(cause) + others,
+			Suggestion: settles(u.from[0], supplying(all)), Unread: u.from[0]})
+	}
 	return out
+}
+
+// elsewhere starts the reason of a module not found where perl may find it, before what may change where perl looks.
+const elsewhere = "not found, but perl may look elsewhere: "
+
+// listed is "`a` is", or "`a`, `b` and `c` are", with at most three of uses named.
+func listed(uses []use) string {
+	const most = 3
+	var out []string
+	for _, n := range uses[:min(most, len(uses))] {
+		out = append(out, "`"+n.name+"`")
+	}
+	if n := len(uses) - most; n > 0 {
+		out = append(out, fmt.Sprintf("%d more", n))
+	}
+	if len(out) == 1 {
+		return out[0] + " is"
+	}
+	return strings.Join(out[:len(out)-1], ", ") + " and " + out[len(out)-1] + " are"
+}
+
+// bareWordAt is the word of source at byte at, without a package or a quote after it.
+func bareWordAt(source []byte, at int) string {
+	n := bytes.IndexFunc(source[at:], func(c rune) bool { return c != '_' && !unicode.IsLetter(c) && !unicode.IsDigit(c) })
+	if n < 0 {
+		n = len(source) - at
+	}
+	return string(source[at : at+n])
 }

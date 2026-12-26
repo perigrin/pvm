@@ -222,6 +222,9 @@ func (o *owner) parse(ctx context.Context, version int, text *Document) (doc *do
 		return doc, ctx.Err()
 	}
 	defer func() { <-parseSlots }()
+	if err := ctx.Err(); err != nil { // a slot may free as an edit comes
+		return doc, err
+	}
 	src := text.Text[:len(text.Text):len(text.Text)] // an append copies, never writing the text
 	got, err := o.compute(ctx, o.uri, src)
 	if err != nil {

@@ -4,8 +4,10 @@
 package infer_test
 
 import (
+	"strings"
 	"testing"
 
+	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -99,19 +101,21 @@ if (@ARGV) { $x = blessed($r); } else { print lc($x), "\n"; }
 	}
 }
 
-// TestPossibleUndefJoinsAcrossBranches (I3, the join): `if (@ARGV) { $x =
+// TestCertainUndefJoinsAcrossBranches (I3, the join): `if (@ARGV) { $x =
 // blessed($r) }` with no else leaves $x, where @ARGV is empty, the plain
 // `undef` it was declared, and perl 5.42 -w then warns "Use of
-// uninitialized value $x in lc". The branch's undef is a possible one, and
-// so is the join's: whether it should be an error by default is e2b974a7.
-func TestPossibleUndefJoinsAcrossBranches(t *testing.T) {
+// uninitialized value $x in lc". The branch's undef is a possible one, the
+// other path's is certain, and that one is reported, as a note.
+func TestCertainUndefJoinsAcrossBranches(t *testing.T) {
 	const src = `use Scalar::Util qw(blessed);
 my $r = {};
 my $x = undef;
 if (@ARGV) { $x = blessed($r); }
 print lc($x), "\n";
 `
-	wantPossibleUndef(t, src)
+	if diags := diagsOf(t, src); len(diags) != 1 || diags[0].Severity != infer.Info || !strings.Contains(diags[0].Message, "line 3 gives the undef") {
+		t.Errorf("%q: diagnostics %v, want one note naming line 3", src, diags)
+	}
 }
 
 // TestPossibleUndefFollowsCopies (I3, the copy): a plain copy, `my $j =

@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/cst"
-	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -35,6 +34,8 @@ type walkState struct {
 	strict strictness
 	// warningsOff is the warning categories a `no warnings` has turned off where the walk is.
 	warningsOff warningsOff
+	// bitwise is whether the bitwise feature is on where the walk is.
+	bitwise featureState
 	// elems is what a condition proves here of an element of a named array read by a literal index, `$a[0]`, by that name
 	// in the scope that holds the array. It is replaced, never written in.
 	elems map[scopedName]types.Type
@@ -128,8 +129,8 @@ func joinRest(a, b Symbol) Symbol {
 		return a
 	}
 	return Symbol{Name: a.Name, Type: a.Type, ElemType: a.ElemType, Kind: a.Kind, StartByte: a.StartByte,
-		EndByte: a.EndByte, decl: a.decl, body: a.body, our: a.our, written: a.written, was: a.was, PossibleUndef: a.PossibleUndef,
-		earlierTurn: a.earlierTurn}
+		EndByte: a.EndByte, decl: a.decl, body: a.body, our: a.our, written: a.written, was: a.was, PossibleUndef: a.PossibleUndef, undefAt: a.undefAt,
+		earlierTurn: a.earlierTurn, carried: a.carried, opened: a.opened}
 }
 
 // walkedReading is one reading as it was walked: its type, its frame, what it found of the nodes under it, what it left
@@ -165,6 +166,14 @@ func same[T comparable](c *comparison, differ *bool, a, b T) {
 	}
 }
 
+// sameList is same for two lists, of which an empty one says nothing.
+func sameList(c *comparison, differ *bool, a, b listReturn) {
+	if !slices.Equal(a, b) {
+		c.full = false
+		*differ = *differ || len(a) > 0 && len(b) > 0
+	}
+}
+
 // symbols compares what two readings leave a name. What the comparison takes as unknown, and what is no part of what a
 // name is, is evened out first, and then the two are compared whole, so a field Symbol gains is compared too.
 func (c *comparison) symbols(v scopedName, a, b entry) {
@@ -175,7 +184,7 @@ func (c *comparison) symbols(v scopedName, a, b entry) {
 	same(c, &c.vars, knownOf(v, a.Type), knownOf(v, b.Type))
 	same(c, &c.vars, a.ElemType, b.ElemType)
 	same(c, &c.declare, a.ReturnType, b.ReturnType)
-	same(c, &c.declare, a.list, b.list)
+	sameList(c, &c.declare, a.list, b.list)
 	same(c, &c.vars, a.ClassType, b.ClassType)
 	for k := range a.KeyTypes {
 		same(c, &c.vars, a.KeyTypes[k], b.KeyTypes[k])
@@ -186,7 +195,7 @@ func (c *comparison) symbols(v scopedName, a, b entry) {
 	b.Type, b.ElemType, b.ReturnType, b.list, b.ClassType, b.KeyTypes = a.Type, a.ElemType, a.ReturnType, a.list, a.ClassType, a.KeyTypes
 	// Where it is declared and as what, what a `my sub` of its name was before, and the marks that only a warning reads.
 	b.StartByte, b.EndByte, b.decl, b.written, b.was = a.StartByte, a.EndByte, a.decl, a.written, a.was
-	b.PossibleUndef, b.earlierTurn = a.PossibleUndef, a.earlierTurn
+	b.PossibleUndef, b.undefAt, b.earlierTurn, b.carried, b.opened, b.number = a.PossibleUndef, a.undefAt, a.earlierTurn, a.carried, a.opened, a.number
 	if !reflect.DeepEqual(a.Symbol, b.Symbol) {
 		c.full, c.declare = false, true
 	}
@@ -213,8 +222,8 @@ func agree(kept []int, walked []walkedReading, ends armEnds) agreement {
 			c.declare = c.declare || !a.state.same(b.state)
 			if a.returns.known && b.returns.known {
 				same(c, &c.returns, a.returns.t, b.returns.t)
-				same(c, &c.returns, a.returns.list, b.returns.list)
-			} else if a.returns != b.returns {
+				sameList(c, &c.returns, a.returns.list, b.returns.list)
+			} else if !reflect.DeepEqual(a.returns, b.returns) {
 				c.full = false
 			}
 		}
@@ -283,53 +292,16 @@ func (w *nodeWalk[N]) cut(n N, k int) types.Type {
 	return types.Any
 }
 
-// deciding is a hint for the warning at n: where one module's import is all that is unread of the word a reading of n
-// turns on, and it has no .tpm, that a .tpm of it would decide the word. It is "" elsewhere.
-func (w *nodeWalk[N]) deciding(n N) string {
-	for r := range n.Readings() {
-		op, word, next, ok := w.slot(n, r)
-		if !ok {
-			continue
-		}
-		name := w.text(word)
-		if w.opts.Loaded == nil || strings.Contains(name, "::") || w.slotReads(op, word, next, false) != slotUnknown {
-			return ""
-		}
-		module := ""
-		for _, u := range w.unread(name, -1, word.Span().Start) {
-			f, _, ok := load.ModuleFacts(u.Module, load.INC{}) // of an empty @INC, so its .tpm or nothing
-			if w.uses[u.Pos] != u.Module || u.Package != w.pkg || ok && f.Declared || module != "" && u.Module != module {
-				return "" // no import into this package, one its .tpm does not decide, or a second module's
-			}
-			module = u.Module
-		}
-		if module == "" {
-			return ""
-		}
-		return "declare in " + module + ".tpm what its import brings in, so that \"" + name + "\" is known to be a sub or not"
-	}
-	return ""
-}
-
-// noteUse notes in w.uses the use n, reading r, where its list is literal, so that a .tpm would say what it brings.
+// noteUse notes in w.brings what the list of the use n, reading r, names.
 func (w *nodeWalk[N]) noteUse(n N, r int) {
 	if w.text(n.Child(r, 0)) != "use" {
 		return
 	}
-	list := n.Child(r, n.Children(r)-2)
-	items := w.items(list)
+	items := w.items(n.Child(r, n.Children(r)-2))
 	if w.text(n.Child(r, 2)) == "if" { // its condition brings nothing
 		items = items[min(1, len(items)):]
 	}
 	w.noteImports(n.Span().End, items)
-	for _, item := range w.items(list) {
-		if _, rule := w.unwrap(item); rule != "term ::= QWLIST" && rule != "term ::= THING" {
-			return
-		}
-	}
-	if m := n.Child(r, 2); wordStart(w.src[m.Span().Start]) {
-		w.uses[n.Span().End] = w.text(m)
-	}
 }
 
 // noteImports notes in w.brings the subs the literal words of the import list items name, for the statement that ends at
@@ -422,7 +394,7 @@ func (w *nodeWalk[N]) ambiguous(n N, msg string) {
 	sp := n.Span()
 	w.report(Diagnostic{
 		StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Info, Code: CodeAmbiguous,
-		Message: msg, Suggestion: w.deciding(n),
+		Message: msg,
 	})
 }
 

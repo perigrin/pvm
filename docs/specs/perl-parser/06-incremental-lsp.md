@@ -2817,9 +2817,9 @@ repeat that.
 | Reuse unit | Sub-anchored splice (§6.5.2) | Fine-grained node reuse; block- and statement-level anchoring until measured |
 | Trigger detection | Over-eager substring scan on old and new text | Some needless full reparses |
 | IR layers | Neither HIR nor PIR as perl-lsp built them; one lowering pass CST → §4.14 vocabulary (§6.1.6) | Prebuilt dataflow analysis |
-| What inference walks | The lowered tree, never the CST; CST ↔ AST side table in both directions, erased nodes mapped forward (§6.1.6) | A single tree; the "PSC is unchanged" claim of the earlier draft |
+| What inference walks | Until the chart replaced it, the lowered tree, never the CST; CST ↔ AST side table in both directions, erased nodes mapped forward (§6.1.6) | A single tree; the "PSC is unchanged" claim of the earlier draft |
 | Fact keys | Stable node identity, for every side table | Byte-offset keys (rust-analyzer rejected them by name, §6.1.4) |
-| Flow analysis | Over the lowered tree; single-pass Sorbet-style first (§6.1.7) | Deciding graph-vs-fixpoint-visit before measuring |
+| Flow analysis | Until the chart replaced it, over the lowered tree; single-pass Sorbet-style first (§6.1.7) | Deciding graph-vs-fixpoint-visit before measuring |
 | Node API | The 10 methods PSC calls, on the CST, for the LSP's structural features | The tree-sitter-perl vocabulary — 46 grammar names PSC switches on are rewritten against §4.14 (§6.4.1) |
 | Node allocation | Arena per tree, copy on splice | Zero-copy subtree sharing |
 | Positions | Bytes internally; convert at the wire | Nothing |

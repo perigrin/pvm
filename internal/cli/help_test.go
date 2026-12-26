@@ -4,8 +4,10 @@
 package cli
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -353,7 +355,7 @@ func TestShowTypesHelp(t *testing.T) {
 		"PVM Types",
 		"How PVM Finds Types",
 		"Checking a File",
-		"Declaration Files",
+		"Notes",
 	}
 
 	for _, section := range expectedSections {
@@ -366,13 +368,40 @@ func TestShowTypesHelp(t *testing.T) {
 	expectedContent := []string{
 		"psc check",
 		"Int <: Num <: Str <: Scalar <: List",
-		".tpm",
-		"docs/rfcs/0001-type-libraries.md",
 	}
 
 	for _, content := range expectedContent {
 		if !strings.Contains(outputStr, content) {
 			t.Errorf("Expected output to contain content '%s'", content)
 		}
+	}
+}
+
+// TestNoTypeLibraryInUserText: no help page mentions what is not rolled out (perigrin, 2026-12-26: "there's no point in
+// talking about it until we are ready to"). The strings in the code are held to it by internal/psc's test of this name.
+func TestNoTypeLibraryInUserText(t *testing.T) {
+	about := regexp.MustCompile(`(?i)\btpm\b|declaration file|type.?(librar|annotation|definition)|typed.?perl`)
+	pages := 0
+	err := filepath.WalkDir("../data/help", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		pages++
+		text, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(text), "\n") {
+			if about.MatchString(line) {
+				t.Errorf("%s, line %d: %s", path, i+1, line)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pages < 5 {
+		t.Errorf("read %d help pages, so this looks in the wrong place", pages)
 	}
 }

@@ -295,8 +295,8 @@ derive `;$_$`, a prototype perl does not report, and `(List @args)`, which
 derives `@`, says the string is flattened, which perl shows is false.
 
 ```perl
-multi sub split :listop (Regex|Str $pattern = ' ', Str $string = $_, Int $limit = 0) Int;
-multi sub split :listop (Regex|Str $pattern = ' ', Str $string = $_, Int $limit = 0) List;
+multi sub split :listop (Regex $pattern = ' ', Str $string = $_, Int $limit = 0) Int;
+multi sub split :listop (Regex $pattern = ' ', Str $string = $_, Int $limit = 0) List;
 ```
 
 A `:listop` line is held as a `:unary` one is. A `:prototype(...)`
@@ -1002,9 +1002,29 @@ admit). The first two are accepted by default, the same way an Unknown
 argument itself is, since the declaration decided the Undef, not the
 call; `psc check --warn-possible-undef` reports them instead, as an
 ordinary coercion mismatch. The third still reports either way --
-`sum()` -- since the call forced it (`internal/infer/calls.go`,
-`markPossibleUndef`; `internal/infer/infer.go`, `WarnPossibleUndef`;
+`sum()` -- since the call forced it (`internal/infer/node_args.go`,
+`markPossibleUndef`; `internal/infer/judge.go`, `WarnPossibleUndef`;
 `internal/infer/warnpossibleundef_test.go`).
+
+A builtin's return that `CORE.tpm` declares `T|Undef` or `Maybe[T]` is a
+declared return too: `print prototype(\&f)` is silent, and reported under
+the flag (`builtinUndef` in `internal/infer/node_args.go`).
+
+### An undef on one path (*Implemented*)
+
+perigrin, 2026-12-26, asked what psc gives for an undef that only one
+path leaves, a note or nothing by default: "Give a note". It covers what
+no declaration states but the file shows: a sub of the same file with
+`return undef` or a bare `return` on one path, a ternary with undef in one
+arm, and a variable set to undef in one branch. perl warns only when that
+path is taken, and psc does not follow which one is. The note names the
+line that gives the undef, and `--warn-possible-undef` does not change it.
+Where another path gives a possible undef, as `blessed` does, the note
+stays. An undef that every path gives is an error, and so is one a test
+proves, as in `if (!defined $x) { print $x + 1 }`, whatever call gave it.
+A variable declared without a value and set on one path only, what a loop
+leaves, and what a catch leaves that may not run, stay silent (`undefFrom` in `internal/infer/node_args.go`;
+`TestUndefOnOnePathIsANote`).
 
 ### Possible mismatch beside a fitting member (*Implemented*, 7fc02ddf)
 
@@ -1015,9 +1035,9 @@ member is still a coercion-mismatch." Modelled on "Possible undef
 unless proven" above: a declared call's return can be a union psc
 cannot narrow further, and a union is judged member by member against
 the slot, Undef removed first and never itself a fitting member --
-Undef is possible-undef's own business, not this rule's, so a union
-whose only problem bit is Undef still reports unconditionally, as it
-always has. `Symbol::qualify`'s `Ref` candidate returns the reference
+Undef is possible-undef's own business, not this rule's, so this rule
+never excuses a union whose only problem bit is Undef: "Possible undef
+unless proven" and "An undef on one path" say what becomes of it. `Symbol::qualify`'s `Ref` candidate returns the reference
 it was given, unchanged (measured, `ref qualify({})` is `HASH`, not
 `GlobRef`), so `IO/Handle.pm:516`'s `tell qualify($_[0], caller) if
 ref($_[0])` sees a `Ref` -- `ScalarRef`, `ArrayRef`, `HashRef`,
@@ -1037,7 +1057,7 @@ first -- `qualify`'s `Ref` is not a coercion candidate GlobRef, it is
 one of several reference shapes the declaration itself cannot narrow
 to GlobRef specifically -- so it takes `WarnPossibleMismatch`, a sibling
 of `WarnPossibleUndef`, not a new case of `WarnLossyCoercion`
-(`internal/infer/calls.go`, `possibleMismatch`; `internal/infer/infer.go`,
+(`internal/infer/judge.go`, `possibleMismatch` and
 `WarnPossibleMismatch`; `internal/infer/warnpossiblemismatch_test.go`).
 
 ### Core-module libraries (*Implemented*, 236f66e7, 3b04b021, c36ec181, eeb9dfa6, ac90b82c, 2d724aa2, d7e9819e, 6c1aa611)
@@ -1342,7 +1362,8 @@ perl5-son extend one lattice:
    spells it `\(@args)` (see "The scalar container"); what such a list
    is as a type is the paper's.
 4. **Tuples.** `each` returns `(Str, T)` for a hash, which wants a type
-   like `List[Str, T]`.
+   like `List[Str, T]`. For the subs of a file psc reads, infer already keeps
+   the type of each position (`listReturn` in `internal/infer/node_calls.go`).
 5. **Multi and context-indexed function types** have no counterpart in
    the paper's function types yet.
 

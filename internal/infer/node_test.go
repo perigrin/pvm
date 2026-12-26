@@ -322,7 +322,7 @@ func TestNodeInferCoreTablesFromTpm(t *testing.T) {
 		{"1 . 2;", "1 . 2", "."},
 		{"1 == 2;", "1 == 2", "=="},
 		{"1 lt 2;", "1 lt 2", "lt"},
-		{"1 & 2;", "1 & 2", "&"},
+		{"1 << 2;", "1 << 2", "<<"},
 	} {
 		res, root := analyzeNode(t, c.src)
 		if got, want := typeText(t, res, root, c.src, c.text), declared(c.op, "infix"); got != want || want == ptypes.Unknown {

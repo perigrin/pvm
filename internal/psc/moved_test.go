@@ -5,6 +5,7 @@ package psc
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"math/rand"
@@ -118,6 +119,45 @@ func (k *kept) outline() map[string]string {
 		got[s.Name] = k.in(s.Range)
 	}
 	return got
+}
+
+// TestKeptMessageNamesNoLine: the lines a message names are those of the text analysed, so one kept past it names none.
+func TestKeptMessageNamesNoLine(t *testing.T) {
+	for _, c := range []struct{ name, src, whole, kept string }{
+		{"a BEGIN block", "my $y = 1;\nBEGIN { *{'main::' . $y} = 1 }\nuse strict;\nprint foo(1);\n", "the BEGIN block at line 4, which", "it may come from the BEGIN block, which psc cannot follow"},
+		{"a BEGIN block that brings three", "my $y = 1;\nBEGIN { require Nope::X; Nope::X->import; require Nope::Y; Nope::Y->import; require Nope::Z; Nope::Z->import }\nprint foo(1);\n", "the BEGIN block that ends on line 4, which", "the BEGIN block, which psc cannot follow"},
+		{"an @INC edit", "my $y = 1;\nBEGIN { @INC = grep { $_ ne '.' } @INC, $ENV{X} }\nuse Nope::X;\n", "line 4: an @INC edit", "Nope::X is not found"},
+		{"an undef on one path", "my $y = 1;\nmy $p = 'x';\n$p = undef if @ARGV;\nprint $p . 'a';\n", "line 5 gives the undef", "expected Str, got Undef"},
+		{"an undef on one path, past an import", "my $y = 1;\nuse Nope::X;\nmy $p = undef;\n$p = {} if @ARGV;\nbless($p, 'F');\n", "line 5 gives the undef", "unless Nope::X, which is not found, changes that"},
+	} {
+		k := openKept(t, c.src)
+		diags := k.replace("my $y", "# one\n<<broken>>;\nmy $y")
+		require.Len(t, diags, 2, "%s: the refusal and the note", c.name)
+		assert.Contains(t, diags[1].Message, c.kept, c.name)
+		assert.NotRegexp(t, `\blines? [0-9]`, diags[1].Message, c.name)
+		assert.Contains(t, k.replace("<<broken>>;", "# two")[0].Message, c.whole, "%s: a text that parses names its own", c.name)
+	}
+}
+
+// cancelledAfter is a context cancelled once it has said n times that it is not.
+type cancelledAfter struct {
+	context.Context
+	n int
+}
+
+func (c *cancelledAfter) Err() error {
+	if c.n--; c.n < 0 {
+		return context.Canceled
+	}
+	return nil
+}
+
+// TestSupersededAnalysisStopsAfterParse: an analysis an edit makes useless while it parses does not go on to infer.
+func TestSupersededAnalysisStopsAfterParse(t *testing.T) {
+	_, err := NewLSPServer().analyze(&cancelledAfter{context.Background(), 0}, "untitled:x.pl", []byte("my $x = 1;\n"))
+	require.ErrorIs(t, err, context.Canceled)
+	_, err = NewLSPServer().analyze(&cancelledAfter{context.Background(), 1}, "untitled:x.pl", []byte("my $x = 1;\n"))
+	require.NoError(t, err)
 }
 
 const keptSource = "my $foo = 1;\nsub greet {\n    my $in = 'a';\n    return $in;\n}\nmy $bad = 'abc' + 1;\nprint $foo;\ngreet(2);\n"

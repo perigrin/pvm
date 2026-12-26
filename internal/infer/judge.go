@@ -151,7 +151,7 @@ func operandMismatch(opts Options, actual, expected types.Type, op, side string)
 	// everything into one that accepts nothing.
 	if expected != types.List && (actual == types.Array || actual == types.Hash || actual == types.List) {
 		if narrowed, ok := types.NarrowByContext(actual, types.ScalarCtx); ok {
-			actual = narrowed
+			actual = numified(narrowed, expected)
 		}
 	}
 
@@ -314,15 +314,21 @@ var numericString = regexp.MustCompile(`^\s*(?:[+-]?(?:(?:\d+\.?\d*|\.\d+)(?:[eE
 // so a Num there is the Int it becomes. A glob stringifies to its name
 // as silently: perl 5.42 -w, `"" . *STDIN` is "*main::STDIN", so where a
 // Str is expected a Glob is a Str. It is no number: `*STDIN + 0` warns,
-// so where a Num is expected, which is a Str too, it is kept. A type that satisfies expected as it is, such as Scalar or Any,
+// so where a Num is expected, which is a Str too, it is kept. Where a
+// Regex is expected perl compiles the string, and loses nothing: perl
+// 5.42.0 -w is silent on `"a" =~ "a"`, and warns of an undef there. A type
+// that satisfies expected as it is, such as Scalar or Any,
 // is kept whole. Elsewhere actual is returned as it is.
 func numified(actual, expected types.Type) types.Type {
 	if expected == types.Unknown || types.TypeSatisfies(actual, expected) {
 		return actual
 	}
 	actual = readLeg(actual, expected, types.Boolean, types.Int)
-	if actual&types.Glob != 0 && types.IsSubtype(expected, types.Str) && !types.IsSubtype(expected, types.Num) {
+	if actual&types.Glob != 0 && (types.IsSubtype(expected, types.Str) && !types.IsSubtype(expected, types.Num) || expected == types.Regex) {
 		actual = actual&^types.Glob | types.Str
+	}
+	if expected == types.Regex && actual&types.Str != 0 {
+		actual = actual&^types.Str | types.Regex
 	}
 	if expected&types.Num == types.Int && actual&types.Num != 0 {
 		actual = actual&^types.Num | types.Int
@@ -330,10 +336,23 @@ func numified(actual, expected types.Type) types.Type {
 	return actual
 }
 
+// lostRef is the references a slot expecting expected turns into text that
+// does not give them back. A Regex slot takes an object's overloaded qr,
+// which loses nothing, and psc cannot see most overloads.
+func lostRef(expected types.Type) types.Type {
+	switch {
+	case expected == types.Regex:
+		return types.Ref &^ types.BlessedRef
+	case types.IsSubtype(expected, types.Str):
+		return types.Ref
+	}
+	return types.Unknown
+}
+
 // readLeg is actual with its member bit, a scalar perl reads as a string
 // or as a number, replaced by what a slot expecting expected reads from
 // it: a Str where expected admits a plain string, whether a Str or a
-// union holding one, such as split's Str|Regex or stat's Str|Glob; num
+// union holding one, such as stat's Str|Glob, or where it is a Regex; num
 // where expected admits only numbers, NaN and Inf among them, such as
 // POSIX isinf's Num|NaN|Inf or select's Undef|Num; and bit as it is
 // where expected admits neither. perl 5.42 -w is silent on
@@ -343,7 +362,7 @@ func readLeg(actual, expected, bit, num types.Type) types.Type {
 		return actual
 	}
 	switch {
-	case expected&(types.Str&^(types.Num|types.NaN|types.Inf)) != 0:
+	case expected == types.Regex, expected&(types.Str&^(types.Num|types.NaN|types.Inf)) != 0:
 		return actual&^bit | types.Str
 	case expected&types.Num != 0:
 		return actual&^bit | num
@@ -393,18 +412,6 @@ func spaceshipResult(l, r, result types.Type) types.Type {
 		}
 	}
 	return result &^ types.Undef
-}
-
-// patternType is what the right of a bind takes. CORE.tpm declares it
-// Regex, and perl compiles a string there as a pattern: perl 5.42 -w,
-// `"Foo" =~ q#\A\w+\z#` matches silently. So it takes a Str too, while an
-// undef is still reported, as perl warns "Use of uninitialized value in
-// regexp compilation". Elsewhere expected is returned as it is.
-func patternType(op string, expected types.Type) types.Type {
-	if (op == "=~" || op == "!~") && expected == types.Regex {
-		return types.Regex | types.Str
-	}
-	return expected
 }
 
 // compoundOf is compoundResult with sigs, op's CORE.tpm infix candidates, given: the walks read them each from

@@ -142,13 +142,14 @@ func coercibleTo(kept []int, coercing []Signature, args []Type) ([]int, []Signat
 // coercesToMember reports whether from coerces to to or to one of its
 // members that is a coercion target: Str|Undef takes a Scalar as Str
 // does, Str|FileHandle takes a HashRef as its Str, and FileHandle, with
-// no coercion target among its members, takes none.
+// no coercion target among its members, takes none. Nor does BlessedRef,
+// for the Regex it holds: perl makes no object of a string there.
 func coercesToMember(from, to Type) bool {
 	if IsCoercible(from, to) {
 		return true
 	}
 	for target, domain := range coercionTargets {
-		if to&target == target && IsSubtype(from, domain) {
+		if to&target == target && IsSubtype(from, domain) && !(target == Regex && to&BlessedRef == BlessedRef) {
 			return true
 		}
 	}

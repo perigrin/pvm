@@ -13,8 +13,8 @@ import (
 // TestOpenDifferences: what infer reports by default of each program is not what perl 5.42.0 -w says of it: a false error
 // where falseError is set, and otherwise a true report infer does not give. None is accepted by being here; those of a
 // kind TestAcceptedLostReports holds say so. The programs whose undef is only possible, and which perl still dies or warns
-// on, are not here but where wantPossibleUndef is called: e2b974a7 asks whether they are reported by default. A row that fails is right now: move its programs to a test that wants them
-// so.
+// on, are not here but where wantPossibleUndef is called. A row that fails is right now: move its programs to a test that
+// wants them so.
 func TestOpenDifferences(t *testing.T) {
 	const guarded = "sub z { $_[0] = undef } my $o = shift; my @r = ({}, undef); if (ref $r[0]) { "
 	const count = "use POSIX qw(fmod); use List::Util qw(first sum max); my @n = (1, 2, 3); my $f = "
@@ -36,9 +36,6 @@ func TestOpenDifferences(t *testing.T) {
 			`my %h = (n => {}); $h{q(n)} = \*STDOUT; close $h{n};`,
 			`my $r = [{}]; @$r = (\*STDOUT); close $r->[0];`,
 		}},
-		{"9d08716f: `my ($e) :shared = @n` is taken for a list assignment, and perl gives $e the count", "says nothing", true, []string{
-			`my @n = ({}, {}); my ($e) :shared = @n; chdir $e;`,
-		}},
 		{"5d273275: infer reads no value of a string but from '...' and a \"...\" without an escape", "Argument ... isn't numeric in addition (+)", false, []string{
 			`print q(abc) + 1;`,
 			`print qq(abc) + 1;`,
@@ -52,6 +49,17 @@ func TestOpenDifferences(t *testing.T) {
 		{`b5c9976a: \&Carp::confess is taken for a call of it, which exits`, "Useless use of single ref constructor in void context", true, []string{
 			`use Carp; my $f = {}; if (!@ARGV) { $f = \*STDOUT; \&Carp::confess; } close $f;`,
 			`my $f = {}; if (!@ARGV) { $f = \*STDOUT; \&CORE::die; } close $f;`,
+		}},
+		{"a sub that jumps out of its caller's loop is not followed there", "Exiting subroutine via last", true, []string{
+			`my $m = undef; sub out { last } for (1, 2) { $m = 5; out(); $m = undef } print $m + 1;`,
+		}},
+		{"a loop never ends only where its condition is a literal or left out", "runs each and says nothing", true, []string{
+			`sub f { while (!0) { return } print 5 + "abc" } f();`,
+			`use constant ON => 1; sub f { while (ON) { return } print 5 + "abc" } f();`,
+			`sub f { do { return } while 1; print 5 + "abc" } f();`,
+		}},
+		{"a sub that jumps out of its caller's loop is not followed there", `Exiting subroutine via last, Argument "abc" isn't numeric`, false, []string{
+			`sub out { last } while (1) { out() } print 5 + "abc";`,
 		}},
 		{"TestAcceptedLostReports: an element's undef is not relied on", "Can't bless non-reference value", false, []string{
 			guarded + `undef $r[0]; bless $r[0], "Foo" }`,
