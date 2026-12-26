@@ -218,7 +218,7 @@ func (w *nodeWalk[N]) open(which func(name string, sym Symbol) bool) {
 			if w.turn != nil {
 				w.turn.opened = append(w.turn.opened, scopedName{s, name})
 			} else {
-				sym.opened, sym.Type, sym.undefAt, sym.ClassType, sym.earlierTurn = sym.Type, types.Scalar, 0, "", 0
+				sym.opened, sym.Type, sym.undefAt, sym.ClassType, sym.earlierTurn, sym.carried = sym.Type, types.Scalar, 0, "", 0, false
 				w.st.set(scopedName{s, name}, sym)
 			}
 		}

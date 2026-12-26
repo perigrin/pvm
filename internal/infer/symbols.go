@@ -87,6 +87,8 @@ type Symbol struct {
 	// number is whether the variable holds what perl made as a number, `5` and not "5": the bit operators read the two
 	// apart, and Type does not, since a guard gives a string of digits an Int. UpdateType clears it.
 	number bool
+	// carried marks a variable of a loop that runs forever whose value a turn before may have left, as carry says.
+	carried bool
 	// opened is the type the variable was last given where code out of sight may have replaced its undef since: Type is then
 	// Scalar for the rest of the walk, and settleOpened puts opened back for the outline. It is Unknown otherwise.
 	opened types.Type
@@ -734,7 +736,7 @@ func (sym *Symbol) joinUndef(s Symbol) {
 // looking for the first scope that contains name. If found, it updates the
 // symbol's PossibleUndef to v and returns true.
 func (st *SymbolTable) UpdatePossibleUndef(name string, v bool) bool {
-	return st.update(name, func(sym *Symbol) { sym.PossibleUndef, sym.earlierTurn = v, 0 })
+	return st.update(name, func(sym *Symbol) { sym.PossibleUndef, sym.earlierTurn, sym.carried = v, 0, false })
 }
 
 // endTurn takes the mark of an earlier turn off name, whose undef is certain from here on.

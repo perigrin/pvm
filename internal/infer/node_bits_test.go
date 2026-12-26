@@ -82,6 +82,10 @@ func TestBitOperatorsOnStrings(t *testing.T) {
 		{`my $n = 5; for (1, 2) { $n = "x" } my $r = $n | "b";`, "z", false, false, open},
 		{`my $n = 5; my $f = sub { $n = "x" }; $f->(); my $r = $n | "b";`, "z", false, false, open},
 		{`my $n = 5; if (@ARGV) { $n = 6 } else { $n = "x" } my $r = $n | "b";`, "z", false, false, open},
+		// What a loop's jumps leave is a number where each leaves one.
+		{`my $n = 5; while (1) { if (!@ARGV) { $n = "x"; last } $n = 6 } my $r = $n | "b";`, "z", false, false, open},
+		{`my $n = 5; for my $i (1, 2) { $n = "x"; next if $i == 2; $n = 6 } my $r = $n | "b";`, "z", false, false, open},
+		{`my $n = 5; while (1) { if (!@ARGV) { $n = 7; last } $n = 6 } my $r = $n | "b";`, "7", true, true, num},
 		// An undef is one to both forms.
 		{`my $u = undef; my $r = $u | "a";`, "a", true, true, open},
 		{`my $u = undef; my $r = $u | 3;`, "3", true, true, num},

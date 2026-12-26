@@ -208,7 +208,8 @@ func (w *nodeWalk[N]) code(body N, f func()) subReturns {
 	saved, pkg, strict, match, off, bitwise, elems, left := w.returns, w.pkg, w.strict, w.match, w.warningsOff, w.bitwise, w.elems, w.left
 	defer func(was []string) { w.jumps = was }(w.jumps)
 	defer func(was []string) { w.defined = was }(w.defined)
-	w.elems, w.left, w.defined = nil, nil, nil // the elements may be written, and the loops and evals over, when it is called
+	defer func(was bool) { w.dead = was }(w.dead)
+	w.elems, w.left, w.defined, w.dead = nil, nil, nil, false // the elements may be written, and the loops and evals over, when it is called
 	w.returns, w.match = &subReturns{known: true}, ""
 	w.st.PushFrame()
 	w.st.EnterScope("sub")

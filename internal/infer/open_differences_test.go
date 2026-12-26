@@ -37,6 +37,17 @@ func TestOpenDifferences(t *testing.T) {
 			`use Carp; my $f = {}; if (!@ARGV) { $f = \*STDOUT; \&Carp::confess; } close $f;`,
 			`my $f = {}; if (!@ARGV) { $f = \*STDOUT; \&CORE::die; } close $f;`,
 		}},
+		{"a sub that jumps out of its caller's loop is not followed there", "Exiting subroutine via last", true, []string{
+			`my $m = undef; sub out { last } for (1, 2) { $m = 5; out(); $m = undef } print $m + 1;`,
+		}},
+		{"a loop never ends only where its condition is a literal or left out", "runs each and says nothing", true, []string{
+			`sub f { while (!0) { return } print 5 + "abc" } f();`,
+			`use constant ON => 1; sub f { while (ON) { return } print 5 + "abc" } f();`,
+			`sub f { do { return } while 1; print 5 + "abc" } f();`,
+		}},
+		{"a sub that jumps out of its caller's loop is not followed there", `Exiting subroutine via last, Argument "abc" isn't numeric`, false, []string{
+			`sub out { last } while (1) { out() } print 5 + "abc";`,
+		}},
 		{"TestAcceptedLostReports: an element's undef is not relied on", "Can't bless non-reference value", false, []string{
 			guarded + `undef $r[0]; bless $r[0], "Foo" }`,
 			guarded + `for (@r) { $_ = undef } bless $r[0], "Foo" }`,
