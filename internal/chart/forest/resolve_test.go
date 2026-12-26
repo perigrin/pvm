@@ -96,7 +96,15 @@ func TestResolveScopeDecidedWords(t *testing.T) {
 		{"sub FH () {1} print(FH x 3);", true},
 		{"sub STDOUT () {1} print STDOUT x 3;", true},
 		{"sub FH {} print FH x 3;", false}, // NOAMP leaves PL_expect at XTERM
-		{"sub x {} print FH x 3;", true},   // x is then a call (see TestResolveKnownLimits)
+		{"sub x {} print FH x 3;", true},   // x is then a call
+		{"print x x 3;", false},            // the first x is the handle, the second a call
+		{"sub x {} x {1};", true},          // a call, its { an anonymous hash
+		{"use x;", true},                   // a module named x, and an import list that starts with x
+		{"no x;", true},
+		{"use x", true}, // and nothing after it
+		{"use x x;", true},
+		{"use Foo x x 3;", true},
+		{"use Foo x 3;", false},
 		// intuit_method: an undeclared word before a word that is no keyword and no declared sub is a method, its
 		// class forced, and PL_expect XTERM after the class.
 		{"new Foo x 3;", false},
@@ -180,19 +188,7 @@ func TestResolveScopeDecidedWords(t *testing.T) {
 // TestResolveKnownLimits pins resolve's limits, each beside the pinned perl's verdict, which it does not give.
 func TestResolveKnownLimits(t *testing.T) {
 	tab := committedTables(t)
-	// shortcut (xterm): after a filehandle toke.c reads a declared x as a call, which the token table gives no call
-	// reading after a word (README "Scope-decided words", addStatementX), so the x operator stands and the chart
-	// accepts it as print(FH x 3): perl's verdict, not perl's grouping.
-	src := "sub x {} print FH x 3;"
-	if f, _ := Parse(tab, []byte(src), Scope{}); f == nil {
-		t.Errorf("%q is refused; perl accepts it", src)
-	} else if countSym(t, tab, f, "MULOP") == 0 {
-		t.Errorf("%q has no x operator left; the shortcut is gone, so drop this row", src)
-	}
 	for _, c := range []verdict{
-		// x right after print carries no scope-decided reading in the token table, so resolve cannot read it as a
-		// filehandle; perl refuses it.
-		{"print x x 3;", true},
 		// shortcut (lookup): a qualified name neither the file nor its imports declare keeps every reading; perl
 		// refuses both.
 		{"Foo::bar 1;", true},
@@ -233,6 +229,9 @@ func TestResolveKnownLimits(t *testing.T) {
 		// shortcut (classOnly): __CLASS__ is refused only outside a method or a field's initializer, which resolve
 		// does not read; perl refuses it ("Cannot use __CLASS__ outside of a method or field initializer expression").
 		{"use feature 'class'; no warnings; my $x = __CLASS__;", true},
+		// shortcut (startsVersion): a version with a comment directly after it is taken for the module's; perl takes
+		// it for a term, x for the operator, and accepts it.
+		{"use lib v0# c\nx 3;", false},
 		// internal/lexer opens a block at a { after a word and a bareword (an indirect object or a filehandle), empty or
 		// not unless its first item is followed by , or => (01a1e9a2), where toke.c reads an anonymous hash, so the
 		// forest holds no method-call reading of it; resolve finds the word undeclared (method's keyword reading needs
@@ -244,7 +243,6 @@ func TestResolveKnownLimits(t *testing.T) {
 		// token table gives the { only PERLY_BRACE_OPEN and resolve, which keeps the call's reading, leaves no
 		// derivation. perl and recursive descent accept every row; a first item followed by , or => is an anonymous
 		// hash to the lexer and is accepted.
-		{"sub x {} x {1};", false},
 		{"sub foo; foo {};", false},
 		{"sub foo; my $x = foo {1};", false},
 		{"sub foo {} foo {1};", false},

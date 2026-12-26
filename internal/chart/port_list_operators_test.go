@@ -102,7 +102,7 @@ func TestPortListOperatorsFuncVersusLstop(t *testing.T) {
 // do block's } from a statement block's, so the * after it reads as a glob's. It ends when the lexer marks
 // what a } closes (01a1a422-9176-7153-8625-6535b483a4b4); the row then moves to the refused rows.
 func TestPortListOperatorsXRule(t *testing.T) {
-	for src, want := range map[string]bool{
+	checkParses(t, map[string]bool{
 		"$z x 3;":                   true,
 		"$i++ x 3;":                 true,
 		"time x 3;":                 true,
@@ -142,9 +142,5 @@ func TestPortListOperatorsXRule(t *testing.T) {
 		"push @a, x 3;":             false,
 		"$y = 1, x 3;":              false,
 		"$z x;":                     false,
-	} {
-		if v := recognizeSource(t, []byte(src)); v.accepted != want {
-			t.Errorf("%q: accepted %v, want %v (refused at %d, expecting %v)", src, v.accepted, want, v.at, v.expected)
-		}
-	}
+	})
 }
