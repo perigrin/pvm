@@ -230,10 +230,14 @@ func refusedAt(r *infer.NodeRefusal, src []byte) (why string, open bool) {
 // declaring is how a file tells psc of name, which an import may bring: perl 5.42.0 runs the program as before, but warns
 // "Prototype mismatch" where the line and the sub differ in prototype.
 func declaring(name string) string {
-	if strings.ContainsAny(name[:1], "$@%") {
-		return fmt.Sprintf("write `our %s;` before its first use, in the same package", name)
+	where := ", in the same package"
+	if strings.Contains(name, "::") {
+		where = "" // it spells its package
 	}
-	return fmt.Sprintf("write `sub %s;` before its first use, in the same package, with the sub's prototype if it has one, as in `sub %s($$);`", name, name)
+	if strings.ContainsAny(name[:1], "$@%") {
+		return fmt.Sprintf("write `our %s;` before its first use%s", name, where)
+	}
+	return fmt.Sprintf("write `sub %s;` before its first use%s, with the sub's prototype if it has one, as in `sub %s($$);`", name, where, name)
 }
 
 // use is a name a file uses at byte at that nothing read declares: a word that feature gives a meaning, or where that

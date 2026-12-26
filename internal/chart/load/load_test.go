@@ -72,7 +72,7 @@ func unread(res *Result, module string) []Unread {
 // shipped .tpm cannot yet carry", 2026-12-14), which Exporter.tpm and Test/More.tpm carry until RD retires and
 // TestLoaderTpmWithoutHintIsGap tests, so a test of something else reads past it.
 func otherUnread(us []Unread) []Unread {
-	return slices.DeleteFunc(slices.Clone(us), func(u Unread) bool { return strings.Contains(u.Reason, "declares an import with no :hint") })
+	return slices.DeleteFunc(slices.Clone(us), func(u Unread) bool { return strings.Contains(u.Reason, "'s import sets is not read") })
 }
 
 func wantProto(t *testing.T, res *Result, name, proto string) {
