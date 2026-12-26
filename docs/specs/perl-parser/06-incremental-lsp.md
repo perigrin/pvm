@@ -1184,7 +1184,12 @@ type DamageSet struct {
 }
 ```
 
-For **PSC** specifically: its annotation map is keyed by node identity,
+**The rest of this section is history.** It describes PSC while inference read
+the lowered tree. Inference now reads the chart's parse, `internal/lower` and
+`internal/psc/incremental_analyze.go` are deleted, and the editor checks the
+whole file after each edit.
+
+For **PSC** specifically: its annotation map was keyed by node identity,
 `map[lower.ID]types.Type` (`infer.Analyze`). An edit renumbers only the
 named sub it lands in, so the keys inside every other sub survive it
 (`TestAnnotationsSurviveEditAbove`). The tree-sitter path keyed the map by
@@ -2652,9 +2657,8 @@ budget, and optimising `Analyze` first would be optimising the cheap half.
 
 `Analyze`'s incremental story was a real problem then, just not a latency
 one: its annotation map was `map[uint32]types.Type` keyed by `StartByte`, so
-every key after an edit shifted and nothing survived a re-parse. The map is
-now keyed by `lower.ID` (§6.4.3), and an edit renumbers only the sub it
-lands in.
+every key after an edit shifted and nothing survived a re-parse. The map was
+then keyed by `lower.ID`, until the lowered tree went (§6.4.3).
 
 ### 6.10.3 What the budget forces
 
@@ -2668,8 +2672,9 @@ lands in.
 3. **Arena-allocated nodes.** 40,000 individual allocations per parse is
    ~4 ms of GC pressure alone. One slice, one allocation.
 4. **No rope.** §6.2.1.
-5. **PSC's annotation map is keyed by node identity**, `lower.ID`, so the
-   annotations of every sub an edit does not touch survive a splice. The
+5. **PSC's annotation map must be keyed by node identity**, so the
+   annotations of every sub an edit does not touch survive a splice. On the
+   lowered tree, since deleted, `lower.ID` was that key. The
    byte-keyed `map[uint32]types.Type` of the tree-sitter path did not: every
    key after an edit shifted. See §6.4.3 and §6.10.5.
 6. **Degrade explicitly above a threshold.** perl-lsp has
@@ -2735,12 +2740,14 @@ Mitigations, revised to match the measurement:
    doing regardless — it decouples PSC from the keystroke path even though PSC
    is not currently the problem.
 3. **Key annotations by node identity, not byte offset.** Done when PSC
-   moved to the lowered tree: `Analyze`'s map is `map[lower.ID]types.Type`
-   (§6.4.3). The byte-keyed map before it lost every annotation after an
+   moved to the lowered tree, which is since deleted: `Analyze`'s map was
+   `map[lower.ID]types.Type` (§6.4.3). The byte-keyed map before it lost every annotation after an
    edit.
 4. **Analyze only subs intersecting the damage region.** Sound when nothing in
    that region changes a declaration, which the Class B trigger scan already
-   tells you. Implemented in `internal/psc/incremental_analyze.go`: the
+   tells you. This was implemented in `internal/psc/incremental_analyze.go`,
+   deleted when the editor moved to the chart, which checks the whole file;
+   the rest of this item describes that code: the
    damaged subs are re-lowered and re-analyzed, every other sub keeps its
    lowering and analysis, and a Class B edit falls back to the full path
    (§6.4.3). The damage region comes from `Repair` on the incremental

@@ -36,6 +36,9 @@ func TestOpenDifferences(t *testing.T) {
 			`my %h = (n => {}); $h{q(n)} = \*STDOUT; close $h{n};`,
 			`my $r = [{}]; @$r = (\*STDOUT); close $r->[0];`,
 		}},
+		{"9d08716f: `my ($e) :shared = @n` is taken for a list assignment, and perl gives $e the count", "says nothing", true, []string{
+			`my @n = ({}, {}); my ($e) :shared = @n; chdir $e;`,
+		}},
 		{"5d273275: infer reads no value of a string but from '...' and a \"...\" without an escape", "Argument ... isn't numeric in addition (+)", false, []string{
 			`print q(abc) + 1;`,
 			`print qq(abc) + 1;`,

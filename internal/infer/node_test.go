@@ -302,7 +302,7 @@ func TestNodeInferNoDiagnosticsInsideDamage(t *testing.T) {
 }
 
 // TestNodeInferCoreTablesFromTpm: operators and builtins are typed from CORE.tpm as tpm.CORE reads it, and no file of
-// the new walk keeps a table of builtins, of operators or of the subs a module's .tpm declares of its own.
+// the walk keeps a table of builtins, of operators or of the subs a module's .tpm declares of its own.
 func TestNodeInferCoreTablesFromTpm(t *testing.T) {
 	core, err := tpm.CORE()
 	if err != nil {
@@ -515,7 +515,7 @@ func TestNodeInferImportsNoLowerOrRD(t *testing.T) {
 	}
 }
 
-// TestNodeInferImportsOnlyAPI: the new walk imports no chart internal: it reads the parse through cst.Node alone.
+// TestNodeInferImportsOnlyAPI: the walk imports no chart internal: it reads the parse through cst.Node alone.
 func TestNodeInferImportsOnlyAPI(t *testing.T) {
 	fs := token.NewFileSet()
 	for _, p := range inferFiles(t) {
@@ -535,7 +535,7 @@ func TestNodeInferImportsOnlyAPI(t *testing.T) {
 	}
 }
 
-// TestNodeInferCoversEveryGrammarRule: every rule of the committed grammar has a rule in the new walk or is listed with
+// TestNodeInferCoversEveryGrammarRule: every rule of the committed grammar has a rule in the walk or is listed with
 // why not, and no listed rule is one the grammar lacks.
 func TestNodeInferCoversEveryGrammarRule(t *testing.T) {
 	g, err := committedGrammar()
@@ -658,7 +658,8 @@ func TestNodeInferSortRoutineIsNotSorted(t *testing.T) {
 	}
 }
 
-// TestNodeInferEscapedKeyIsTheSameKey: '\” and "'" write one key, so close takes the handle, as in perl 5.42.0.
+// TestNodeInferEscapedKeyIsTheSameKey: a quote or a backslash written with an escape is the same key, so close takes the
+// handle, as in perl 5.42.0.
 func TestNodeInferEscapedKeyIsTheSameKey(t *testing.T) {
 	wantSilent(t, `my %h = ("a'b" => {}); $h{'a\'b'} = \*STDOUT; close $h{"a'b"};`)
 	wantSilent(t, `my %h = ('a\b' => {}); $h{'a\\b'} = \*STDOUT; close $h{'a\b'};`)

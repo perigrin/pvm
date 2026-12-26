@@ -206,12 +206,8 @@ func (w *nodeWalk[N]) builtinCall(n N) (string, []N, bool) {
 // that is no builtin's result. It is a second chance, never a rewrite: a Scalar or an
 // Any satisfies a slot as it is.
 //
-// A call to a sub of this file whose every returned value is a builtin's
-// result is judged so too: perl 5.42 -w is silent on `sub xfileno {
-// return fileno $_[0] } xfileno(\*STDOUT) == 1`.
-//
-// Only a call's own result is judged so; a variable that holds one,
-// `my $fd = fileno(STDOUT); $fd . ">"`, is still judged with its Undef.
+// Only a call's own result is judged so; markedPossibleUndef judges a variable
+// that holds one, and what a sub returns of one.
 func (w *nodeWalk[N]) succeeded(n N, actual types.Type) types.Type {
 	if items, ok := w.parenthesized(n); ok && len(items) == 1 {
 		return w.succeeded(items[0], actual)

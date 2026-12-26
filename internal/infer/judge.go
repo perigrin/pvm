@@ -1,4 +1,4 @@
-// ABOUTME: The judgements both walks share, over types and CORE.tpm's signatures alone: options, operand checks, returns.
+// ABOUTME: The judgements of the walk that need no tree, over types and CORE.tpm's signatures alone: options, operand checks, returns.
 // ABOUTME: Nothing here reads a tree: the walk over the chart's Node hands them types.
 
 package infer

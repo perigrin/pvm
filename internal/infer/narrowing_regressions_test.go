@@ -42,7 +42,7 @@ my $v = $o->{k};
 // TestDerefNarrowingStaysInItsArm (I1b): `$c && $y->{k}` dereferences $y
 // only where $c is true; where $c is false $y is never touched and keeps
 // whatever it held before, undef here, so the type after the statement
-// must still include Undef -- narrowDerefBase must not narrow $y on the
+// must still include Undef -- the dereference must not narrow $y on the
 // outer, unconditional scope the && short-circuit's right operand runs
 // inside of.
 func TestDerefNarrowingStaysInItsArm(t *testing.T) {
@@ -65,7 +65,7 @@ func TestDerefNarrowingStaysInItsArm(t *testing.T) {
 // TestDerefNarrowsARefUnion (I1c): $x may hold either an ArrayRef or a
 // HashRef before the deref, a real union with no BlessedRef bit at all; the
 // arrow-hash deref proves specifically HashRef, so the ArrayRef half of
-// the prior union must not survive it -- narrowDerefBase must keep only
+// the prior union must not survive it -- the dereference must keep only
 // an existing BlessedRef bit across the deref, not every Ref bit the prior
 // type happened to carry.
 func TestDerefNarrowsARefUnion(t *testing.T) {

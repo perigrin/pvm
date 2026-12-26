@@ -377,7 +377,8 @@ func (w *nodeWalk[N]) flattened(arg N, actual types.Type) types.Type {
 }
 
 // flattens is whether arg's own form may hand a call other than exactly one value: false only of a form that certainly is
-// one, as perl 5.42.0's `sub cnt { scalar @_ } &cnt(ARG)` counts it.
+// one, as perl 5.42.0's `sub cnt { scalar @_ } &cnt(ARG)` counts it. The form decides, not the inferred type (perigrin,
+// 2026-10-21, "flattening is read from the expression").
 func (w *nodeWalk[N]) flattens(arg N) bool {
 	if items, ok := w.parenthesized(arg); ok {
 		return len(items) != 1 || w.flattens(items[0])
