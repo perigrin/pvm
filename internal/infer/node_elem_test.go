@@ -251,3 +251,18 @@ func TestElementWrittenThroughAnAlias(t *testing.T) {
 		}
 	}
 }
+
+// TestNodeOpenOnMaybeUndef: open makes a handle of an undef, also of one a loop or an if may have replaced. Perl 5.42.0 -w
+// is silent on each program that wants 0, and dies "Not a GLOB reference" on the other.
+func TestNodeOpenOnMaybeUndef(t *testing.T) {
+	const open = ` open($y, '<', '/dev/null') or die;`
+	for src, want := range map[string]int{
+		`my $y = undef; my @a = (); for (@a) { my $z = $y->{k} }` + open: 0,
+		`my $y = undef; if (@ARGV) { my $z = $y->{k} }` + open:           0,
+		`my $y = {};` + open: 1,
+	} {
+		if _, res, _ := indexed(t, load.INC{}, src); len(res.Diagnostics) != want {
+			t.Errorf("%s\n%v, want %d", src, res.Diagnostics, want)
+		}
+	}
+}
