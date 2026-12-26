@@ -856,36 +856,48 @@ var startup = map[string]string{
 	"version::vcmp":                     ``,
 }
 
-// Accepts reports whether the chart accepts src, the file r loaded, as Parse reads it with the embedded tables: where it
-// does, r's scope then holds what an import not read may have brought, for a caller that parses through cst.
-func (r *Result) Accepts(src []byte) (bool, error) {
-	tab, err := recognize.Embedded()
-	if err != nil {
-		return false, err
-	}
-	f, _ := r.Parse(tab, src)
-	return f != nil, nil
-}
-
 // Parse is forest.Parse of src, the file r loaded, under r's scope, with each loader gap resolve gives added to
 // r.Unread at its statement's end, whether the chart accepts src or refuses it, so a consumer reads every loader gap
 // from Unread (perigrin: "Refusal.Gaps + loader channel (Recommended)").
 func (r *Result) Parse(tab *grammar.Tables, src []byte) (*forest.Forest, forest.Refusal) {
 	f, ref := forest.Parse(tab, src, r.Scope())
 	if f == nil {
-		f, ref = r.supply(tab, src, ref)
+		return r.retry(tab, src, ref)
 	}
-	gaps := ref.Gaps
+	r.noteGaps(f.Gaps)
+	return f, ref
+}
+
+// Retry is Parse of src, the file r loaded, with the embedded tables, for a caller that has had it refused at ref under
+// r's scope, by forest.Parse: the forest with what an import not read may have brought, or nil where ref stands.
+func (r *Result) Retry(src []byte, ref forest.Refusal) (*forest.Forest, error) {
+	tab, err := recognize.Embedded()
+	if err != nil {
+		return nil, err
+	}
+	f, _ := r.retry(tab, src, ref)
+	return f, nil
+}
+
+// retry is Parse from where forest.Parse has refused src at ref.
+func (r *Result) retry(tab *grammar.Tables, src []byte, ref forest.Refusal) (*forest.Forest, forest.Refusal) {
+	f, ref := r.supply(tab, src, ref)
 	if f != nil {
-		gaps = f.Gaps
+		r.noteGaps(f.Gaps)
+	} else {
+		r.noteGaps(ref.Gaps)
 	}
+	return f, ref
+}
+
+// noteGaps adds resolve's loader gaps to r.Unread.
+func (r *Result) noteGaps(gaps []forest.Gap) {
 	for _, g := range gaps {
 		u := Unread{Name: g.Name, Pos: g.Pos, Reason: g.Name + " is read once a module loaded from its .tpm has left every package open, and nothing the loader reads records it"}
 		if !slices.Contains(r.Unread, u) {
 			r.Unread = append(r.Unread, u)
 		}
 	}
-	return f, ref
 }
 
 // Resolved is forest.Parse of src, the file r loaded, under r's scope, made of the forest the load built, which it writes:
