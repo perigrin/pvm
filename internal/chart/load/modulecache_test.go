@@ -153,6 +153,23 @@ var cacheCases = []cacheCase{
 		{"M.pm": "package M;\nuse P @l;\nuse Exporter 'import';\nour @EXPORT = qw(t);\nsub m ($) { 1 }\nBEGIN { *t = \\&m }\n1;\n", "P.pm": exports("P", "p", "()")},
 		{},
 		{"P.pm": exports("P", "p", "($)")}}},
+	{"an import in a builtin's place", "use M;\nt 1;\n", []map[string]string{
+		{"M.pm": "package M;\nuse P;\nmy $x = hex / 2; sub t ($) { 1 } # / ;\n1;\n", "P.pm": exports("P", "hex", "()")},
+		{},
+		{"P.pm": exports("P", "hex", "($)")},
+		{"P.pm": "package P;\n1;\n"},
+		{"P.pm": exports("P", "hex", "()")}}},
+	{"an import in the place of a sub that another import's path declares", "use M;\nt 1;\n", []map[string]string{
+		{"M.pm": "package M;\nuse P;\nuse Q;\nmy $x = r / 2; sub p ($) { 1 } # / ;\nmy $y = p / 2; sub t ($) { 1 } # / ;\n1;\n",
+			"P.pm": exports("P", "p", "()"), "Q.pm": exports("Q", "r", "()")},
+		{},
+		{"Q.pm": exports("Q", "r", "($)")},
+		{"P.pm": exports("P", "p", "($)"), "Q.pm": exports("Q", "r", "()")},
+		{"P.pm": exports("P", "p", "()")}}},
+	{"a sub of CORE::GLOBAL", "use M;\nt 1;\n", []map[string]string{
+		{"M.pm": "package M;\nuse P;\nmy $x = hex / 2; sub t ($) { 1 } # / ;\n1;\n", "P.pm": "package P;\nBEGIN { *CORE::GLOBAL::hex = sub () { 5 } }\n1;\n"},
+		{},
+		{"P.pm": "package P;\n1;\n"}}},
 	{"a use perl dies at", "use M;\nuse N;\n", []map[string]string{
 		{"M.pm": "package M;\nuse P;\n1;\n", "P.pm": exports("P", "p", "()")},
 		{"N.pm": exports("N", "n", "()")},
@@ -258,6 +275,42 @@ func TestModuleCacheParsesOnce(t *testing.T) {
 	sameResult(t, "after an error", cache.LoadINC(missing, known(dir, perlLib)), LoadINC(missing, known(dir, perlLib)))
 	if after := reads(); after != 0 {
 		t.Errorf("a load after one with an error parses %d paths, want none", after)
+	}
+}
+
+// TestModuleCacheReplacedHints: a load of modules held gives them the hints a load that reads them does, of a sub that
+// takes the place of a builtin or of one the module declares, so it parses no path and keeps the reading held.
+func TestModuleCacheReplacedHints(t *testing.T) {
+	want := map[string]string{
+		"an import in a builtin's place":                                      "M::hex",
+		"an import in the place of a sub that another import's path declares": "M::p",
+	}
+	for _, c := range cacheCases {
+		name, ok := want[c.name]
+		if !ok {
+			continue
+		}
+		delete(want, c.name)
+		inc, cache := known(modules(t, c.steps[0]), perlLib), NewModuleCache()
+		held := func() *reading {
+			cache.LoadINC([]byte(c.src), inc)
+			return cache.readings[readingKey{src: c.steps[0]["M.pm"]}].reading
+		}
+		first := held()
+		var got []string
+		for _, h := range first.settled.scope.Hints {
+			got = append(got, h.Replaced...)
+		}
+		if !slices.Equal(got, []string{name}) {
+			t.Errorf("%s: a load that reads M has %v take another's place, want %s", c.name, got, name)
+		}
+		reads := cache.reads
+		if again := held(); again != first || cache.reads != reads {
+			t.Errorf("%s: a load of M as held parses %d paths, want none, and the reading held kept", c.name, cache.reads-reads)
+		}
+	}
+	if len(want) > 0 {
+		t.Errorf("no case is named %v", want)
 	}
 }
 
