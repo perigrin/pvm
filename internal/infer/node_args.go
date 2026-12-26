@@ -234,7 +234,17 @@ func protoSlots(proto string) []string {
 
 // checkArg is calls.go's checkArg over cst.Node, which documents each second chance an argument has to fit its slot.
 func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, slurpy bool, code string) {
-	actual := builtinArgActual(name, w.typeOf(arg))
+	t := w.typeOf(arg)
+	if slurpy && t&types.Undef != 0 {
+		if w.emptyList(arg) {
+			return
+		}
+		l := w.inList(arg)
+		if t = l.t; !l.undef && !w.opts.WarnPossibleUndef && !w.markedPossibleUndef(arg) {
+			t &^= types.Undef // the certain one is what an empty list is in scalar context
+		}
+	}
+	actual := builtinArgActual(name, t)
 	if sigil, _, ok := w.variable(arg); ok && sigil != "$" && actual == types.List {
 		actual = sigilTypes[sigil] // an array given a list is still an array: `splice @t, 0, @d` takes its count
 	}

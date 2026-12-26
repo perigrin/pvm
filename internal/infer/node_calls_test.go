@@ -808,3 +808,52 @@ func TestNodeInferPortDeclaredCalls(t *testing.T) {
 		{blessed, []string{"type-mismatch call to lc: argument 1 expects Str, got Undef|Str"}},
 	})
 }
+
+// TestNodeInferEmptyListReturn: a call in list context of a sub that gives an empty list, by `()` or a bare `return`,
+// adds no element; in scalar context it is undef. perl 5.42.0 -w is silent on those that want 0 and says "Use of
+// uninitialized value" of each that wants 1.
+func TestNodeInferEmptyListReturn(t *testing.T) {
+	for _, tc := range []struct {
+		src  string
+		want int
+	}{
+		{`sub e { () } print "a", e();`, 0},
+		{`sub e { return } print "a", e();`, 0},
+		{`sub e { return () } print "a", e();`, 0},
+		{`my sub e { return } print "a", e();`, 0},
+		{`package Foo; sub e { return } package main; print "a", Foo->e, Foo::e();`, 0},
+		{`sub e { return } for my $x (e()) { print $x }`, 0},
+		{`sub e { return } for my $x (e(), 5) { print "a" . $x }`, 0},
+		{`sub e { return } my @a = e(); print "a", @a;`, 0},
+		{`sub e { return } my @a = (e(), 5); print "a" . $a[0];`, 0},
+		{`sub e { return } my $r = [e(), 5]; print "a" . $r->[0];`, 0},
+		{`sub e { return } my ($x) = (e(), 5); print "a" . $x;`, 0},
+		{`sub e { return } print "a", ("x" ? e() : 1);`, 0},
+		{`sub e { return } print "a", $0 && e();`, 0},
+		{`sub e { return } sub g { e() } print "a", g();`, 0},
+		{`sub e { return } sub g { return $_[0] ? e() : 1 } print "a", g(1);`, 0},
+		{`sub e { return } sub g { return $_[0] && e() } print "a", g(1);`, 0},
+		{`sub c { return 1 if $_[0]; return } print "a", c();`, 0},
+		{`sub c { return fileno STDOUT if $_[0]; return } print "a", c(1), c();`, 0},
+		{`sub e { if ($_[0]) { 1 } else { () } } print "a", e();`, 0},
+
+		{`sub e { return } sub g { return ("a", e()) } print "a", g();`, 0},
+		{`sub e { return } sub g { return ("a", e()) } for my $x (g()) { print "a" . $x }`, 0},
+		{`sub e { return } sub g { return (e(), e()) } print "a", g();`, 0},
+
+		{`sub e { () } print "a" . e();`, 1},
+		{`sub e { return } sub g { return ("a", e()) } print "a" . g();`, 1},
+		{`sub e { return } print "a" . e();`, 1},
+		{`sub e { return } my $x = e(); print "a" . $x;`, 1},
+		{`sub e { return } my ($x) = e(); print "a" . $x;`, 1},
+		{`sub e { return } sub g { e() } print "a" . g();`, 1},
+		{`sub e { return } sub g { return $_[0] ? e() : 1 } print "a" . g(1);`, 1},
+		{`sub e { return undef } print "a", e();`, 1},
+		{`sub e { return undef } print "a", ("x" ? e() : 1);`, 1},
+		{`sub c { return 1 if $_[0]; return undef } print "a", c();`, 1},
+	} {
+		if _, res, _ := indexed(t, load.INC{}, tc.src+"\n"); len(res.Diagnostics) != tc.want {
+			t.Errorf("%s\n%v, want %d", tc.src, res.Diagnostics, tc.want)
+		}
+	}
+}

@@ -1,4 +1,4 @@
-// ABOUTME: What the chart tells internal/lexer of signatures and class, the two features the lexer reads a file by.
+// ABOUTME: What the chart tells internal/lexer of signatures, class and state, the features the lexer reads a file by.
 // ABOUTME: The answer at a byte is the file's own use or no as Map reads it, then the loader's hints for that byte.
 
 package lex
@@ -12,7 +12,7 @@ import (
 )
 
 // lexed are the features the lexer reads by, which change a file's tokens and not only their classes.
-const lexed = FeatureSignatures | FeatureClass
+const lexed = FeatureSignatures | FeatureClass | FeatureState
 
 // hook is the lexer.FeatureHook of a lex of src under hints, whose byte 0 is the file's byte bom.
 type hook struct {
@@ -34,6 +34,9 @@ func (h *hook) After(toks []lexer.Token, use, end int, on lexer.Features) lexer.
 	if on.Class {
 		f.On |= FeatureClass
 	}
+	if on.State {
+		f.On |= FeatureState
+	}
 	if use >= 0 {
 		// a view of src, which featuresAfter does not keep, as mapTokens takes one
 		f = featuresAfter(toks, use, unsafe.String(unsafe.SliceData(h.src), len(h.src)), f)
@@ -43,7 +46,7 @@ func (h *hook) After(toks []lexer.Token, use, end int, on lexer.Features) lexer.
 	for ; i < len(h.hints) && h.hints[i].Pos == at; i++ {
 		f = f.Call(h.hints[i].On, h.hints[i].Features)
 	}
-	return lexer.Features{Signatures: f.On&FeatureSignatures != 0, Class: f.On&FeatureClass != 0}
+	return lexer.Features{Signatures: f.On&FeatureSignatures != 0, Class: f.On&FeatureClass != 0, State: f.On&FeatureState != 0}
 }
 
 var hooks = sync.Pool{New: func() any { return new(hook) }}
@@ -63,7 +66,7 @@ func tokenize(src []byte, bom int, start lexer.State, hints []Hint) []lexer.Toke
 	return raw
 }
 
-// Retold is the byte the first of hints that turns signatures or class on or off applies from, given that s was mapped
+// Retold is the byte the first of hints that turns a feature of lexed on or off applies from, given that s was mapped
 // under the hints before them; -1 where none does. From there on s's tokens are not the file's.
 func (s *Stream) Retold(hints []Hint) int {
 	for _, h := range hints {

@@ -20,6 +20,7 @@ func TestReadingsComparedOnEveryField(t *testing.T) {
 		"Name":          {func(s *Symbol) { s.Name = "&h" }, true},
 		"Type":          {func(s *Symbol) { s.Type = types.Int }, true},
 		"ReturnType":    {func(s *Symbol) { s.ReturnType = types.Int }, true},
+		"list":          {func(s *Symbol) { s.list = listReturn{t: types.Int} }, true},
 		"ParamTypes":    {func(s *Symbol) { s.ParamTypes = []types.Type{types.Int} }, true},
 		"ParamNames":    {func(s *Symbol) { s.ParamNames = []string{"$x"} }, true},
 		"ClassType":     {func(s *Symbol) { s.ClassType = "Foo" }, true},
@@ -52,7 +53,7 @@ func TestReadingsComparedOnEveryField(t *testing.T) {
 			t.Errorf("Symbol.%s: two that differ in it agree: %v, want %v", field, c.full, !f.differ)
 		}
 		switch got := joinRest(a, b); field {
-		case "ReturnType", "ParamTypes", "ParamNames", "ClassType", "KeyTypes", "proto", "parens":
+		case "ReturnType", "list", "ParamTypes", "ParamNames", "ClassType", "KeyTypes", "proto", "parens":
 			if !reflect.DeepEqual(got, b) {
 				t.Errorf("Symbol.%s: joined to %+v, want it not known", field, got)
 			}

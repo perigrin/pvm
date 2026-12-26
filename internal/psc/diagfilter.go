@@ -127,3 +127,33 @@ func gateTypes(diags []infer.Diagnostic, gates []span) []infer.Diagnostic {
 func (g span) overlaps(d infer.Diagnostic) bool {
 	return g.start < d.EndByte && d.StartByte < max(g.end, g.start+1)
 }
+
+// perlRefuses holds the refusal codes that always mean perl refuses to
+// compile the source too. Measured: every string literal in
+// internal/parse's tests that parses to an Unknown was run through perl
+// 5.42 -c, and a code is here only if perl refused every one carrying it:
+//
+//	call_arity 138/138, unclosed_opener 44/44, ref_scalar_slot 24/24,
+//	chain_class_mismatch 10/10, format_not_terminated 5/5,
+//	nonassoc_repeated 3/3, unclosed_brace 3/3, empty_deref 2/2,
+//	ternary_no_colon 2/2
+//
+// Left out, because perl compiled some of theirs: trailing_tokens (299 of
+// 2130 compiled), missing_operand (6 of 85: `state`, `field`, `infix
+// isa`), not_a_term (3 of 170). Re-measured 2026-10-27 on 5.44.0, 7 literals
+// reaching missing_operand compile -- those three and trailing commas at
+// end of input -- and perigrin's R-g′ exempts all 7: none builds a
+// missing_operand now. ambiguous_sigil's 6 were all refused, but
+// `A &q(x);` compiles and the parser refuses it. unimplemented_statement
+// and not_an_expression have no source that reaches them to measure.
+var perlRefuses = map[parse.RefusalCode]bool{
+	parse.CallArity:           true,
+	parse.UnclosedOpener:      true,
+	parse.RefScalarSlot:       true,
+	parse.ChainClassMismatch:  true,
+	parse.FormatNotTerminated: true,
+	parse.NonassocRepeated:    true,
+	parse.UnclosedBrace:       true,
+	parse.EmptyDeref:          true,
+	parse.TernaryNoColon:      true,
+}

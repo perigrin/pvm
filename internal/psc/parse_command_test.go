@@ -117,9 +117,9 @@ func TestParseCommandLayers(t *testing.T) {
 	}
 }
 
-// TestParseCommandRejectsUnknownTree: a --tree other than cst is an error
+// TestParseTreeLoweredRejected: a --tree other than cst is an error
 // naming both, lowered among them.
-func TestParseCommandRejectsUnknownTree(t *testing.T) {
+func TestParseTreeLoweredRejected(t *testing.T) {
 	for _, tree := range []string{"hir", "lowered"} {
 		_, err := runParse(t, "1;\n", "--tree", tree)
 		require.Error(t, err)

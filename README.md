@@ -86,18 +86,22 @@ PSC provides tools for inspecting Perl source code using a pure-Go
 parser (no external dependencies).
 
 ```bash
-# Display the AST of a Perl file
+# Report type errors, syntax errors and missing modules
+psc check -Ilib lib/MyModule.pm
+
+# Display the syntax tree of a Perl file
 psc parse lib/MyModule.pm
 
 # Show as S-expression
 psc parse --format sexpr lib/MyModule.pm
 
-# Show the lowered tree inference reads, instead of the parser's CST
-psc parse --tree lowered lib/MyModule.pm
-
-# Analyze dependencies
+# List the modules each file names
 psc analyze lib/
 ```
+
+All three read a file as perl's grammar does. On a syntax error they
+say where it is and exit with a failure. `pvm help types` describes
+what `psc check` reports.
 
 ## Configuration
 

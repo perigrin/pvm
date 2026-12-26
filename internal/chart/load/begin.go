@@ -347,7 +347,7 @@ type effect struct {
 	name, target string
 	proto        string // an anonSub target's prototype, "" for none
 	whole        bool   // a glob assignment's target is a glob, `*name = *target`
-	pkg          string
+	pkg          string // the package in force at its statement, "" for the block's
 	end          int    // the byte its statement ends at, for a loaded file's top level
 	version      string // a load's version, which perl checks by calling the class's VERSION
 	// a chdir's guard: a file test ("-d", "-e" or "-f") on testPath, unless negating it; "" for none
@@ -396,6 +396,8 @@ type statements struct {
 	topSkip []string
 	// analysed is whether f is the file Load reads, whose forest is not narrowed
 	analysed bool
+	// ended is whether f is a module compiled to its end, all of which a package it put in %INC has
+	ended bool
 	// sc is what the file's use statements and BEGIN blocks bring in, and version the resolved perl's `$]`, "" for none
 	sc      *fileScope
 	version string
@@ -614,6 +616,11 @@ func (f *file) accessors(pkgs []string) []fileSub {
 					name = toks[j+3].text
 				}
 				j += 3
+			} else if j+2 < len(toks) && toks[j+2].kind == lexer.Prototype {
+				if name != "" {
+					name = strings.TrimSpace(strings.Trim(toks[j+2].text, "()"))
+				}
+				j++
 			}
 			if name != "" {
 				out = append(out, fileSub{pkgs[k] + "::" + name, "", toks[k].start, 0, false, false})
@@ -706,7 +713,9 @@ func (f *file) declarations(pkgs []string) []beginBlock {
 					attrs = append(attrs, text(j+1))
 				}
 				j += 2
-				if text(j) == "(" {
+				if j < len(toks) && toks[j].kind == lexer.Prototype {
+					j++
+				} else if text(j) == "(" {
 					for j < len(toks) && text(j) != ")" {
 						j++
 					}
@@ -770,17 +779,16 @@ type stmtReader struct {
 	barestmt int32
 	kinds    map[int32]string
 	pkgAt    func(k int) string
-	// left is whether a statement read may have left the code for good (return, goto), cut whether one may have left the
-	// block being read or made a glob in it local, and packaged whether a BEGIN block has changed its package: a
-	// choice or an eval after any of them is not read
-	left, cut, packaged bool
-	unread              [][2]int // the statements not read, by the tokens each stands on
+	// left is whether a statement read may have left the code for good (return, goto), and cut whether one may have left
+	// the block being read or made a glob in it local: a choice or an eval after either is not read
+	left, cut bool
+	unread    [][2]int // the statements not read, by the tokens each stands on
 }
 
 // readAll is read of a BEGIN block's node or a loaded file's root. A name an if assigns and a statement not read after
 // it writes (`undef *f`, `delete $main::{f}`) may be gone, so it is not declared.
 func (sr *stmtReader) readAll(n int32, begin bool) (effects []effect, skip []string) {
-	sr.left, sr.cut, sr.packaged, sr.unread = false, false, false, nil
+	sr.left, sr.cut, sr.unread = false, false, nil
 	effects, skip = sr.read(n, begin)
 	return slices.DeleteFunc(effects, func(e effect) bool {
 		last := e.name[strings.LastIndex(e.name, ":")+1:]
@@ -795,6 +803,14 @@ func (sr *stmtReader) readAll(n int32, begin bool) (effects []effect, skip []str
 	}), skip
 }
 
+// at records pkg, the package in force at e's statement, in e and what it holds, where it is not recorded yet.
+func (e *effect) at(pkg string) {
+	e.pkg = cmp.Or(e.pkg, pkg)
+	for i := range e.inner {
+		e.inner[i].at(pkg)
+	}
+}
+
 // read is the effects of the statements under node n, in source order, and why any were not read: in a BEGIN block
 // (begin) or at a loaded file's top level, each statement that is neither evaluated nor known to leave the state
 // unchanged is an unknown write, and its reason is one.
@@ -806,14 +822,13 @@ func (sr *stmtReader) read(n int32, begin bool) (effects []effect, skip []string
 		if inner >= 0 {
 			// shortcut: a bare block's statements are judged certain within the block, not within the whole; upgrade
 			// if a bare block in a BEGIN block is found read two ways.
-			cut, packaged := sr.cut, sr.packaged
-			sr.packaged = packaged || begin && fo.Nodes[inner].Sym != 0 && sr.kinds[fo.Nodes[inner].Sym] != "bare_statement_block"
+			cut := sr.cut
 			es, ws := sr.read(inner, begin)
-			sr.cut, sr.packaged = cut, packaged
+			sr.cut = cut
 			effects, skip = append(effects, es...), append(skip, ws...)
 			continue
 		}
-		sr.leaves(m, begin)
+		sr.leaves(m)
 		if why == "" && e != nil && !sure[span(fo, m)] {
 			why = "line " + strconv.Itoa(sr.r.line(int(fo.Nodes[m].From))) + " reads more than one way"
 			e = nil
@@ -826,6 +841,9 @@ func (sr *stmtReader) read(n int32, begin bool) (effects []effect, skip []string
 				effects = append(effects, effect{kind: chdirEffect, why: why})
 			}
 		}
+		if e != nil {
+			e.at(sr.pkgAt(int(fo.Nodes[m].From)))
+		}
 		switch {
 		case e == nil:
 		case e.kind == guardEffect && e.test == "":
@@ -837,14 +855,13 @@ func (sr *stmtReader) read(n int32, begin bool) (effects []effect, skip []string
 	return effects, skip
 }
 
-// leaves marks what statement m, read, does to those after it (left, cut, packaged). A last, next or redo in a loop, and
+// leaves marks what statement m, read, does to those after it (left, cut). A last, next or redo in a loop, and
 // a return in an eval statement's block, leaves that alone.
-func (sr *stmtReader) leaves(m int32, begin bool) {
+func (sr *stmtReader) leaves(m int32) {
 	r, fo := sr.r, sr.r.f
 	from, to := int(fo.Nodes[m].From), int(fo.Nodes[m].To)
 	kind, _ := sr.kind(m)
 	loop := kind == "bare_statement_for" || kind == "bare_statement_while" || kind == "bare_statement_until"
-	sr.packaged = sr.packaged || begin && (kind == "bare_statement_package_declaration" || kind == "bare_statement_class_declaration")
 	for k := from; k < to; k++ {
 		k = r.skipSub(k, to)
 		if r.tok(k).Kind != lexer.Word || r.text(k-1) == "->" || r.text(k+1) == "=>" {
@@ -871,7 +888,7 @@ func (sr *stmtReader) leaves(m int32, begin bool) {
 func (sr *stmtReader) choices(m int32, begin bool) (e *effect, why string) {
 	r, fo := sr.r, sr.r.f
 	from, to := int(fo.Nodes[m].From), int(fo.Nodes[m].To)
-	if sr.left || sr.cut || sr.packaged {
+	if sr.left || sr.cut {
 		return nil, ""
 	}
 	type path struct {
@@ -987,7 +1004,7 @@ func (sr *stmtReader) evaluated(m int32, begin bool) (e *effect, why string) {
 	if r.text(to-1) == ";" {
 		to--
 	}
-	if r.text(from) != "eval" || r.text(from+1) != "{" || closer(r, from+1) != to-1 || sr.left || sr.cut || sr.packaged {
+	if r.text(from) != "eval" || r.text(from+1) != "{" || closer(r, from+1) != to-1 || sr.left || sr.cut {
 		return nil, ""
 	}
 	sure := certain(fo, m, func(n int32) bool { return fo.Nodes[n].Sym == sr.barestmt })
@@ -1352,7 +1369,7 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 		if strings.HasPrefix(name, "::") {
 			name = "main" + name
 		}
-		if guarded != "" && (guarded != "unless" || sr.left || sr.cut || sr.packaged || r.held(guard+1, to, sr.pkgAt(from)) != qualified(sr.pkgAt(from), name)) {
+		if guarded != "" && (guarded != "unless" || sr.left || sr.cut || r.held(guard+1, to, sr.pkgAt(from)) != qualified(sr.pkgAt(from), name)) {
 			return nil, at(globAssignment + " guarded by " + guarded), -1
 		}
 		if why := callsLater(qualified(sr.pkgAt(from), name)); why != "" {
@@ -1567,7 +1584,7 @@ func (s *session) next(work *[]effect) (e effect, ok bool) {
 				*work = append(slices.Clone(e.inner), *work...)
 			}
 		case e.eval && s.fails(e):
-			return effect{kind: unreadEffect, class: cmp.Or(e.class, e.path), end: e.end}, true
+			return effect{kind: unreadEffect, class: cmp.Or(e.class, e.path), pkg: e.pkg, end: e.end}, true
 		default:
 			if name := cmp.Or(e.class, e.path); e.eval && s.written[name] == nil {
 				d := s.deaths
@@ -1582,6 +1599,11 @@ func (s *session) next(work *[]effect) (e effect, ok bool) {
 	return effect{}, false
 }
 
+// misses is whether perl misses the file path, an ownPath, where the loader does: it looks from the same directory.
+func (s *session) misses(path string) bool {
+	return filepath.IsAbs(path) || s.inc.Cwd != "" && s.cwdUnknown == ""
+}
+
 // fails is whether perl dies at e, a require of a file it does not find: the whole of @INC known, or a path from a
 // working directory that is.
 func (s *session) fails(e effect) bool {
@@ -1589,8 +1611,8 @@ func (s *session) fails(e effect) bool {
 	switch {
 	case e.kind == loadEffect && s.written[e.class] == nil:
 	case e.kind == requireEffect && e.method == "require":
-		if e.class = e.path; dotPath(e.path) {
-			whole = s.cwdUnknown == ""
+		if e.class = e.path; ownPath(e.path) {
+			whole = s.misses(e.path)
 		}
 	default:
 		return false
@@ -2169,7 +2191,7 @@ func (c *compiler) use(u use) {
 		c.s.use(c.sc, u)
 		return
 	}
-	c.sc.unread = append(c.sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: u.refused})
+	c.sc.unread = append(c.sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: u.refused, Anywhere: true})
 	if c.module != "" {
 		c.sc.defGaps = append(c.sc.defGaps, u.module+" is not read: "+u.refused)
 	}
@@ -2199,23 +2221,25 @@ func (c *compiler) begin(blk beginBlock) {
 	}
 }
 
-// begin applies one BEGIN block's effects at its end, in the package in force there; a block not read in full is
-// unread from its end, what applying them finds unread added to blk.skip.
+// begin applies one BEGIN block's effects at its end, each in the package in force at its statement; a block not read in
+// full is unread from its end, what applying them finds unread added to blk.skip.
 func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module string) {
 	skip := func(why string) { blk.skip = append(slices.Clip(blk.skip), why) }
-	paths := 0 // of blk.skip, those that are only a choice between subs
+	paths, before := map[int]string{}, len(sc.unread) // of blk.skip, those only a choice between subs, by the sub's package
 	work := blk.effects
 	for e, ok := s.next(&work); ok; e, ok = s.next(&work) {
 		if e.eval && e.why != "" {
 			skip(e.why)
 			continue
 		}
+		at := *blk
+		at.pkg = cmp.Or(e.pkg, blk.pkg) // on 5.42.0, `BEGIN { package P; *f = sub {} }` sets P::f
 		switch e.kind {
 		case unreadEffect:
-			sc.notRead(e.class, blk.end, blk.pkg)
+			sc.notRead(e.class, blk.end, at.pkg)
 		case requireEffect:
 			n, u := len(sc.decls), len(sc.unread)
-			s.require(sc, e.path, e.method, blk.end, blk.pkg)
+			s.require(sc, e.path, e.method, blk.end, at.pkg)
 			if module != "" {
 				// what a required file defines is the module's own, and what it leaves unread leaves the module dynamic
 				e := s.read[module]
@@ -2223,14 +2247,14 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 				e.beginUnread = e.beginUnread || len(sc.unread) > u
 			}
 		case importEffect:
-			s.use(sc, use{module: e.class, list: e.list, listGiven: e.listGiven, method: e.method, end: blk.end, pkg: blk.pkg, at: blk.at, importer: st})
+			s.use(sc, use{module: e.class, list: e.list, listGiven: e.listGiven, method: e.method, end: blk.end, pkg: at.pkg, at: blk.at, importer: st})
 		case loadEffect:
-			if s.pragma(sc, e.class, blk.end, blk.pkg) && s.module(e.class).facts == nil && !(s.whole && s.partial == "") {
+			if s.pragma(sc, e.class, blk.end, at.pkg) && s.module(e.class).facts == nil && !(s.whole && s.partial == "") {
 				continue // perl has it, though the loader does not find it
 			}
 			// located as a use locates it: perl's Can't locate at the block, or the class declaration, where the
 			// whole of @INC is known
-			m := s.locate(use{module: e.class, end: blk.end, pkg: blk.pkg})
+			m := s.locate(use{module: e.class, end: blk.end, pkg: at.pkg})
 			if !e.eval && m.compiling != nil {
 				s.ask(ask{module: e.class, loads: true})
 			}
@@ -2241,13 +2265,13 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 				// file Load reads one from the block's end, where its definitions would begin
 				sc.defGaps = append(sc.defGaps, e.class+" is not read: "+m.reason)
 				if module == "" {
-					sc.unread = append(sc.unread, Unread{Module: e.class, Pos: blk.end, Package: blk.pkg, Reason: m.reason})
+					sc.unread = append(sc.unread, Unread{Module: e.class, Pos: blk.end, Package: at.pkg, Reason: m.reason, Anywhere: true})
 				}
 			default:
-				s.loaded(sc, m, use{module: e.class, end: blk.end, pkg: blk.pkg})
-				s.define(sc, m, use{module: e.class, end: blk.end, pkg: blk.pkg}, false)
+				s.loaded(sc, m, use{module: e.class, end: blk.end, pkg: at.pkg})
+				s.define(sc, m, use{module: e.class, end: blk.end, pkg: at.pkg}, false)
 				if why := versionGap(e.class, e.version, m.facts); why != "" {
-					sc.unread = append(sc.unread, Unread{Module: e.class, Pos: blk.end, Package: blk.pkg, Reason: why})
+					sc.unread = append(sc.unread, Unread{Module: e.class, Pos: blk.end, Package: at.pkg, Reason: why})
 				}
 			}
 		case incEffect:
@@ -2269,24 +2293,29 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 				s.edit(e.kind, e.list, where)
 			}
 		case globEffect:
-			s.glob(sc, st, e, *blk)
+			s.glob(sc, st, e, at)
 		case choiceEffect:
-			if why := s.choice(sc, st, e, *blk); why != "" {
+			if why := s.choice(sc, st, e, at); why != "" {
+				// shortcut: the gap serves any name in the sub's package, not the sub's alone; upgrade if a wrong word there is missed
+				q := qualified(at.pkg, e.name)
+				paths[len(blk.skip)] = q[:strings.LastIndex(q, "::")]
 				skip(why)
 				sc.closedGaps++
-				paths++
 			}
 		case triedEffect:
 			if !s.fails(effect{kind: loadEffect, class: e.class}) {
 				skip(e.why)
 			}
-			sc.notRead(e.class, blk.end, blk.pkg)
+			sc.notRead(e.class, blk.end, at.pkg)
 		case chdirEffect:
 			s.chdir(e)
 		}
 	}
+	for i := range sc.unread[before:] {
+		sc.unread[before+i].Around = blk.pkg
+	}
 	if len(blk.skip) > 0 {
-		if paths == len(blk.skip) {
+		if len(paths) == len(blk.skip) {
 			sc.closedGaps++ // its one line in defGaps
 		}
 		// each unknown write is a gap at the block's end, where its effect would begin, and it may have reached @INC
@@ -2300,8 +2329,10 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 			s.read[module].beginUnread = true
 		}
 		sc.defGaps = append(sc.defGaps, fmt.Sprintf("%s is not read: %s", what, strings.Join(blk.skip, "; ")))
-		for _, why := range blk.skip {
-			sc.unread = append(sc.unread, Unread{Module: blk.name(), Pos: blk.end, Package: blk.pkg, Reason: fmt.Sprintf("%s is not read: %s", what, why)})
+		for i, why := range blk.skip {
+			in, choice := paths[i]
+			sc.unread = append(sc.unread, Unread{Module: blk.name(), Pos: blk.end, Package: cmp.Or(in, blk.pkg),
+				Reason: fmt.Sprintf("%s is not read: %s", what, why), Anywhere: !choice})
 		}
 	}
 }
@@ -2311,17 +2342,24 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 // perl's %INC answers it, gives nothing.
 func (s *session) require(sc *fileScope, path, method string, pos int, pkg string) {
 	unread := func(name, reason string) {
-		sc.unread = append(sc.unread, Unread{Module: path, Name: name, Pos: pos, Package: pkg, Reason: reason})
+		sc.unread = append(sc.unread, Unread{Module: path, Name: name, Pos: pos, Package: pkg, Reason: reason, Anywhere: name == ""})
 	}
 	if dotPath(path) && s.cwdUnknown != "" {
-		unread("", "the working directory is not known: "+s.cwdUnknown)
+		why := "the working directory is not known: " + s.cwdUnknown
+		unread("", why)
+		s.unknown(path + " is not read: " + why)
 		return
 	}
 	e := s.module(path)
 	switch {
 	case e.compiling != nil:
 		return
-	case e.facts == nil && e.reason == notFound && dotPath(path) && method == "require" && s.nested == 0:
+	case e.facts == nil && e.reason == notFound && ownPath(path) && !s.misses(path):
+		why := notFound + " from " + s.at(".") + ", which may not be perl's working directory"
+		unread("", why)
+		s.unknown(path + " is not read: " + why)
+		return
+	case e.facts == nil && e.reason == notFound && ownPath(path) && method == "require" && s.nested == 0:
 		// perl searches no @INC for it, so a file not found is its compile error, as a module not located is
 		s.fail(path, pos, "Can't locate "+path)
 		unread("", e.reason)
@@ -2477,7 +2515,7 @@ func (s *session) useIf(sc *fileScope, u use) {
 	target, ok := constantName(its[1])
 	if !ok {
 		sc.unread = append(sc.unread, Unread{Module: "if", Pos: u.end, Package: u.pkg, Reason: "use if's module is computed",
-			Conditional: cond != "true"})
+			Conditional: cond != "true", Anywhere: true})
 		return
 	}
 	switch cond {
@@ -2497,7 +2535,13 @@ func (s *session) useIf(sc *fileScope, u use) {
 		s.use(sc, use{module: target, list: rest, listGiven: len(rest) > 0, method: method, end: u.end, pkg: u.pkg, at: u.at, no: u.no})
 	default:
 		sc.unread = append(sc.unread, Unread{Module: target, Pos: u.end, Package: u.pkg, Reason: "use if's condition is not known statically",
-			Conditional: true})
+			Conditional: true, Anywhere: true})
+		// one not there perl misses itself, or does not import
+		if _, declared := s.decl(target); !declared && !leavesINC(target) {
+			if _, why := s.find(target); why != notFound {
+				s.unknown(target + " may be imported, by a use if whose condition is not known statically")
+			}
+		}
 	}
 }
 
@@ -2577,7 +2621,7 @@ func versionTruth(it item, version string) string {
 // a BEGIN block keeps its own prototype over one the block's require gave, as perl 5.42.0's later definition wins.
 // What any of them leaves unread, and a BEGIN block skipped, makes it dynamic. A module its top level requires is loaded,
 // and what it defines is the scope's this returns.
-func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *fileScope {
+func (s *session) topLevel(facts *Facts, st *statements, e *entry, module string) *fileScope {
 	set := func(decls []Decl, begin bool) {
 		for _, d := range decls {
 			switch {
@@ -2596,7 +2640,7 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 	sc := &fileScope{}
 	s.open = append(s.open, sc)
 	unread := func(why string) {
-		s.unknown(pkg + "'s top level: " + why)
+		s.unknown(module + "'s top level: " + why)
 		sc.defGaps = append(sc.defGaps, why)
 		facts.Dynamic = true
 	}
@@ -2606,20 +2650,21 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 			unread(eff.why)
 			continue
 		}
+		at := cmp.Or(eff.pkg, "main") // the package in force there, which the module's name need not be
 		switch eff.kind {
 		case unreadEffect:
-			sc.notRead(eff.class, eff.end, pkg)
+			sc.notRead(eff.class, eff.end, at)
 		case triedEffect:
 			if !s.fails(effect{kind: loadEffect, class: eff.class}) {
 				unread(eff.why)
 			}
-			sc.notRead(eff.class, eff.end, pkg)
+			sc.notRead(eff.class, eff.end, at)
 		case requireEffect:
-			s.require(sc, eff.path, eff.method, eff.end, pkg)
+			s.require(sc, eff.path, eff.method, eff.end, at)
 		case importEffect:
-			s.use(sc, use{module: eff.class, list: eff.list, listGiven: eff.listGiven, method: eff.method, end: eff.end, pkg: pkg, top: true})
+			s.use(sc, use{module: eff.class, list: eff.list, listGiven: eff.listGiven, method: eff.method, end: eff.end, pkg: at, top: true})
 		case loadEffect:
-			known := s.pragma(sc, eff.class, eff.end, pkg)
+			known := s.pragma(sc, eff.class, eff.end, at)
 			m := s.module(eff.class)
 			if !eff.eval && m.compiling != nil {
 				s.ask(ask{module: eff.class, loads: true})
@@ -2632,7 +2677,7 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 			default:
 				// its definitions' gaps are the module's, not unread imports making it dynamic
 				ds := &fileScope{}
-				s.define(ds, m, use{module: eff.class, end: eff.end, pkg: pkg}, false)
+				s.define(ds, m, use{module: eff.class, end: eff.end, pkg: at}, false)
 				for _, d := range ds.defined {
 					sc.defines(d)
 				}
@@ -2641,10 +2686,10 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 		case chdirEffect:
 			s.chdir(eff)
 		case libEffect, pushEffect, shiftEffect, popEffect, setIncEffect:
-			where := pkg + "'s top level: an @INC edit"
+			where := module + "'s top level: an @INC edit"
 			switch {
 			case eff.why != "":
-				s.unknown(pkg + "'s top level: " + eff.why)
+				s.unknown(module + "'s top level: " + eff.why)
 			case eff.kind == libEffect:
 				s.unshift(eff.list, where)
 			default:

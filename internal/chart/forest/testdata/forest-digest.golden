@@ -108,7 +108,7 @@ accepted 458
 ../testdata/port/formats/two.pl 1a23690d5cdcd170961a8bb5500a21f62a48287ef9297760625de3f12b9cf065
 ../testdata/port/formats/unnamed.pl 88948a8395abbb28b0ab081006d151c85397538d6a33914c1c40541f641c6bf0
 ../testdata/port/indirect-objects/amper-scalar.pl 0d32921fe7537d66b5d8d57e067a87b319ac7693f6c1eb2331e89bcc1315557f
-../testdata/port/indirect-objects/constant-fh-x.pl cd1c2f78b8b33801102a79f01ed4b376a50f61f570f0ae8cd4fd5d6e500e0129
+../testdata/port/indirect-objects/constant-fh-x.pl 2b542e00579064264eaa6499075f83db5067b10219fef9bfd23f1ce26c80a40b
 ../testdata/port/indirect-objects/func-indirob.pl cb7f475b37107dd37a271c6cd7eade1119c56ea758e9865d280fdd13b6667656
 ../testdata/port/indirect-objects/lstop-bareword.pl dc201693afb6da4a3507320769aee8aea9f4b43cfa01a4cfc8260be779800f5f
 ../testdata/port/indirect-objects/lstop-block.pl 1b90994d8c0093064f6c107dcc318b5871f8ceba4f2e297caa99c48e6c636a90
@@ -136,7 +136,7 @@ accepted 458
 ../testdata/port/list-operators/lstop-empty.pl 34c1992b28891a6d6411ab30bb61b14e29744d2419f371a59dc0da088641d73b
 ../testdata/port/list-operators/lstop-return.pl 1ef2ebce4b701b8f2e9ba2ae2686a902f7ec8c11cbb40c187e41d7cab3399c95
 ../testdata/port/list-operators/lstop-term.pl f97f0dee85cf9572c85fc551736dcf87e8ac622b2c44bc8690f8f2a4d9e09d69
-../testdata/port/list-operators/lstop-x-word.pl 4f78ae8381546a0891c9cd52b99835dcb87cfd844dc1840e2d7ed28be304acff
+../testdata/port/list-operators/lstop-x-word.pl 15bb77f8cbcf6fb2630efbaece86268cc5b04df6ca97bdfd16e3fb6d2f40b189
 ../testdata/port/list-operators/lstop.pl f3471f09a4580ade6908c609764745acdd6868589e02f559c8e38e28c61237af
 ../testdata/port/list-operators/method-args.pl 78a82566ab4b0f4717b4e27252232728e1a6788f4d681fd354f0243483be5f3d
 ../testdata/port/list-operators/method-bare.pl 572fb3de94b455669c9992343d8d3e568e673987518714ebecfca9aadc053740
@@ -173,10 +173,10 @@ accepted 458
 ../testdata/port/loops/given-when.pl 78a0cb8a5fb3ca8a459e0a7884bedc84ee8049ce0a4a621d72fd13ed82b3f3b6
 ../testdata/port/loops/given.pl c582a4196c25e29234f091d09b766db8f4aa2de30b632fde67e12df6b818c428
 ../testdata/port/my-attributes/assign.pl b1baf05fe4ca1f6f6bd8df78ab4bbea7731a7281a33388b8f615673257cc5794
-../testdata/port/my-attributes/attr-arg.pl 858b2709f6a5510dbd0676809bde83a22129b64d6812f17dabf8149b74c7e527
-../testdata/port/my-attributes/attr-args.pl 179118dd5d734b14ff3b3a457180c1bf9f24b607f77045697f2a4cb60c32c35d
+../testdata/port/my-attributes/attr-arg.pl a579f37375e057c98af711fffb0dcad9ff134ff8f54d4bb648e79036a88555cb
+../testdata/port/my-attributes/attr-args.pl 573ac7a2ad08b836bb0713cf9c0861677d6b7991a75c7200390a9244414b2967
 ../testdata/port/my-attributes/attr.pl 6d766e6ec899b9b404e5d3ae7774d0966e4c6f48b06a84cc6edd0025f985333f
-../testdata/port/my-attributes/attrs-space-args.pl e226cddc3be850b08cf4b3289533a1146ba784f577ec1ca7f8b674180761836e
+../testdata/port/my-attributes/attrs-space-args.pl d57f38ee0fd7593f70a3c85cf6341e38e5827cdd369773ce356336eec30e7674
 ../testdata/port/my-attributes/attrs-space-words.pl 0be81452427029c9b8ac99a2410c8208f79e25157739babe352a99046a81ffde
 ../testdata/port/my-attributes/attrs-space.pl 0be81452427029c9b8ac99a2410c8208f79e25157739babe352a99046a81ffde
 ../testdata/port/my-attributes/attrs.pl 5929be869353683fe3b572d009f10e1344f5fec36ae10c061a1d5f7e11b2a492
@@ -189,8 +189,8 @@ accepted 458
 ../testdata/port/my-attributes/refalias-attr.pl 1a3f350cfae3e2b70c5c69764bbd165ca9074122b1a914ffe1f3371282765341
 ../testdata/port/my-attributes/refalias.pl 91a1693faf3e9af8db5802caae7b865a911e64b99ece4b72d3bcb121146f2a9e
 ../testdata/port/my-attributes/scalar.pl 2c5eee4fdf515c54d87d4b4aca6797413543d1f14d9059d453660f3877d1e1e4
-../testdata/port/my-attributes/trailing-colon-arg.pl fd60d0d4c99222eabc98736e662431a8a1375c26beb0269e82e027b166c2f272
-../testdata/port/my-attributes/trailing-colon-attrs.pl c53626f9f75ef6ddc660198f1dbcbce5b5a3ee229bd74f04eab37b2e34e039d9
+../testdata/port/my-attributes/trailing-colon-arg.pl ba82b06978d844eb32d29433726e3169ed003b6f291f1d06ff255cb7bd96b33e
+../testdata/port/my-attributes/trailing-colon-attrs.pl 782531944f5a3bec96db525cc4b4829901a05241a8f586813134474fe71a4b4a
 ../testdata/port/my-attributes/trailing-colon-list.pl f5aaba6363772b59fdf683bdb6a5e673addeff0daba1a386574aa8d4ea5380d7
 ../testdata/port/my-attributes/trailing-colon-space.pl f8d576368b493461a5841f63ee1737f5a053c46f97f546ca331bbb061355b5bb
 ../testdata/port/my-attributes/trailing-colon.pl ab5ee8d46c8b768ad285129e55ec93c3ebd797ce88a15ccf632fbbf9a555f16b
@@ -218,9 +218,9 @@ accepted 458
 ../testdata/port/named-operators/require.pl 9b8054455550be4486f1c8cc2587174bffa6ddab23f6bb422f48ce1ce5947cbb
 ../testdata/port/named-operators/uniop-block.pl a27d712b47c728d5a87cea35dd9ca42307556ff11003e3d460103f7d650c79bd
 ../testdata/port/named-operators/uniop-term.pl 1e612907c019a002af67036c045c901caae9e6bb56a3b20aa775c3608dc49e3b
-../testdata/port/named-operators/uniop-x-word.pl 3d99cc1c2a5f67e9512ca4e610daeecd989b94531a190566bf7eb013efe129f9
+../testdata/port/named-operators/uniop-x-word.pl 60178016451dc9561becd6be225b667c811497dd385a459a18a8f00c1fa5e32b
 ../testdata/port/named-operators/uniop.pl 5bdeb5233767c137a73b9e43c53b9f9271a87ec738cf64bf572c002a48abd435
-../testdata/port/named-operators/x-word.pl ab0113d811c24370fb027914801233405118bf84db193bc3a2b708c0e623189e
+../testdata/port/named-operators/x-word.pl 875833716f1bbdcb8cde5968a14f8199ff0b80c79fe71ce0b1c4a3afcc7cc6ef
 ../testdata/port/package-use/no-module-version-list.pl fc7aee371b4a7f42cf6263b5fdd6fd2f57d9442002e1ceda3e39836cbefa7610
 ../testdata/port/package-use/no-version.pl a1b31e48afab30ef495fe6d0738cf970e745e5cce32ae6978bd99d50d20914e7
 ../testdata/port/package-use/package-block-empty.pl 62c7ee0915fffbca2262d7ccd80418b7488a56fbfbf6c4db0301c1de1d9ea5e5
@@ -285,7 +285,7 @@ accepted 458
 ../testdata/port/scope-decided/core-global.pl 9483f22d4c2e55dd4e473cc376dd272b757a9039a6a2bf0f783ad85515698149
 ../testdata/port/scope-decided/core-qualified.pl 6fbec7773a1dc9be04eef403904433818d7944f177e82508d0918f619b787f1c
 ../testdata/port/scope-decided/do-word.pl 96d4c0fc9f4529584a4cffa8aa569171fbcdccb67bf55f176e9a8c09b0a8586f
-../testdata/port/scope-decided/func0sub.pl 04a1cb297e58685918c082407f6f1aa5c17929d40cd22f1c7363138749c0e6fa
+../testdata/port/scope-decided/func0sub.pl cdd3016786197fba46676c73bd0eb5907a2ddae0f50e23c2ae341685ef72c3a7
 ../testdata/port/scope-decided/lstopsub.pl 04823a79604dec2d2a6588aec65944a1e4a4ca8e37b4c64a7fee0599bd215bfe
 ../testdata/port/scope-decided/noamp.pl 795d67f705a3149c33d0b6a3b4e1001e76e2d69ac5499455dd20f74330829c8d
 ../testdata/port/scope-decided/privateref-sigsub.pl a5dfd62b909cc4e360216162d707b643ab0fcfcf8844552c575d39632149736b
@@ -349,7 +349,7 @@ accepted 458
 ../testdata/port/subs/anon-attr.pl 3b259c4ea2cada72b9f38967456a3914cdbf6321ecf0133ee97a79ec7f57d217
 ../testdata/port/subs/anon-nested.pl 11b0a3c65cdfc1f943bb0ba3b9e4a1fe7aa96122e8187057857f325fb7635b63
 ../testdata/port/subs/anon.pl 9fcaf7aa5b4e784a9a74847ec178f9e77221ffeb71919e56b4835ca04d49578b
-../testdata/port/subs/attr-arg.pl 460672d250f053a5f02fc8589dd1f4aa9cb93968d073fb99194ef307f94defbb
+../testdata/port/subs/attr-arg.pl 2e4ea13a7729b650214b0e7a7f6766719e2f3ad1d98ccef3169547306b50599f
 ../testdata/port/subs/attr-declaration.pl 45570d5422de4c801a9a9a826ab0aeecae70610b9d773749bef078caec969d1a
 ../testdata/port/subs/attr-prototype.pl 94e2d908bbe359a720da88ca5df000376a6eb1a23dfbf706e93cdcf40b760224
 ../testdata/port/subs/attr.pl c0a294336e87a74d24b3e8f554ba1be78de5955705299c1c2869f07b0a086642

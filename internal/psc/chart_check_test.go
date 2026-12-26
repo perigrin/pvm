@@ -46,6 +46,10 @@ func TestUnreadImportNote(t *testing.T) {
 		{"a standard handle", both + "print STDERR (1);\n", ""},
 		{"one before the import", "foo(1);\nuse Open;\n", ""},
 		{"another package's", "package P;\nuse Open;\npackage main;\nfoo(1);\n", ""},
+		{"another package's, the module's code unread", "package P;\nuse Nope;\npackage main;\nfoo(1);\n",
+			"4: nothing psc read declares `foo`; it may come from Nope, not read in full: "},
+		{"a sub of a package that is not the unread module's", "use Nope;\nUNIVERSAL::isa(1, 2);\nP::foo(1);\n", ""},
+		{"a sub of the unread module", "use Nope;\nNope::foo(1);\n", "2: nothing psc read declares `Nope::foo`; it may come from Nope, not read in full: "},
 	} {
 		k := &chartChecker{inc: load.INC{Include: []string{lib}}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
 		diags, err := k.check(c.name, []byte(c.src))
@@ -64,6 +68,45 @@ func TestUnreadImportNote(t *testing.T) {
 		}
 		if c.want == "" && len(got) > 0 || c.want != "" && (len(got) != 1 || !strings.HasPrefix(got[0], c.want)) {
 			t.Errorf("%s: notes\n%s\nwant %q", c.name, strings.Join(got, "\n"), c.want)
+		}
+	}
+}
+
+// TestNotesSayWhatSettlesThem: each kind of note says what the user can do about it.
+func TestNotesSayWhatSettlesThem(t *testing.T) {
+	lib := t.TempDir()
+	for name, src := range map[string]string{
+		"My/Dyn.pm": "package My::Dyn;\nsub import { my $c = caller; no strict 'refs'; *{\"${c}::$_\"} = sub { 1 } for names() }\nsub names { 'a' }\n1;\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(lib, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(lib, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct{ name, src, code, want string }{
+		{"a missing module", "use Nope::X;\nfoo(1);\n", CodeUnreadImport, "install Nope::X, or name its directory with -I"},
+		{"a module not read in full", "use My::Dyn;\nfoo(1);\n", CodeUnreadImport, "a declaration file, My/Dyn.tpm, would say what it brings; PVM does not read one of your own yet"},
+		{"a condition", "use if $ENV{X}, 'My::Dyn' => 'a';\nfoo(1);\n", CodeUnreadImport, "load the module with a plain `use` and the names it is to bring"},
+		{"the rest of a file", "use My::Dyn;\nfoo 'a', 1;\nmy $x = ;\n", "syntax", "a declaration file, My/Dyn.tpm, would say what it brings; PVM does not read one of your own yet"},
+		{"a feature an import may turn on", "use Nope::X;\nclass Foo { }\n", CodeUnreadImport, "install Nope::X, or name its directory with -I"},
+		{"two readings", "map { sub :lvalue { $_ } } 1;\n", infer.CodeAmbiguous, "write it in a form that has one reading: `Foo->new(1)` for `new Foo (1)`, or parentheses, as in `f(g(1))` for `f g(1)` and `(sub :lvalue { 1 })`"},
+	} {
+		k := &chartChecker{inc: load.INC{Include: []string{lib}}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
+		diags, err := k.check(c.name, []byte(c.src))
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		found := false
+		for _, d := range diags {
+			if d.Severity != infer.Info {
+				t.Errorf("%s: %s is no note", c.name, d.Message)
+			}
+			found = found || d.Code == c.code && d.Suggestion == c.want
+		}
+		if !found {
+			t.Errorf("%s: %+v, want a %s with %q", c.name, diags, c.code, c.want)
 		}
 	}
 }
@@ -133,6 +176,8 @@ func TestCheckRefusedAfterUnreadImport(t *testing.T) {
 		{"use Dyn;\nfoo \"a\", 1;\nmy $x = ;\n", "syntax info", false},
 		{"use Test::More;\nfoo \"a\", 1;\nmy $x = ;\n", "syntax error", false}, // it may only set hints
 		{"use Filt;\nmy $x = ;\n", "syntax info", false},
+		{"use Dyn;\nsub f {\nfoo a => hash { field a => hash { field b => 1; etc }; etc };\n}\n", "syntax info", false},
+		{"sub f {\n  my $x = 1;\n  block 'a' => sub { };\n}\nuse Dyn;\n", "syntax error", false},
 	} {
 		k := &chartChecker{inc: load.INC{Include: []string{lib}, Known: c.known}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
 		diags, err := k.check("main.pl", []byte(c.src))
