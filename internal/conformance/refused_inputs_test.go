@@ -19,9 +19,8 @@ import (
 //
 // Recursive descent is to be deleted, so where the inputs come from is written here. Both lists were made while it
 // parsed, and neither is made again from it:
-//   - testdata/refusal-probe.txt has an input for each code recursive descent refuses with (parse.RefusalSites) that
-//     some source reaches, with perl's verdict beside it. TestRefusalProbeCoversEveryCode ran each input through
-//     recursive descent for as long as there was one.
+//   - testdata/refusal-probe.txt has an input for each code recursive descent refuses with that some source
+//     reaches, with perl's verdict beside it. Each input was run through recursive descent when the list was made.
 //   - internal/infer/testdata/refusal_codes.txt has every source its tests of the call_arity and ref_scalar_slot
 //     refusals gave it (refscalar_test.go, arityrefusal_test.go), with perl's verdict, which refusal_codes.pl records.
 //     perl refuses 85 of them and recursive descent 84: it accepts `f((1, 2))` under `($$)`, and perl does not. That
