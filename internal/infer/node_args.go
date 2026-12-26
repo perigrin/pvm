@@ -422,7 +422,7 @@ func (w *nodeWalk[N]) markedPossibleUndef(n N) bool {
 	}
 	if sigil, v, ok := w.variable(w.assignedVar(n)); ok && sigil == "$" {
 		sym, ok := w.st.Lookup("$" + v)
-		return ok && sym.PossibleUndef
+		return ok && (sym.PossibleUndef || w.maySkip(sym))
 	}
 	if nodeRules[rule] == rTernary {
 		marked, any := true, false
