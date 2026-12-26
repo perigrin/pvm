@@ -5,8 +5,6 @@ package conformance
 import (
 	"regexp"
 	"testing"
-
-	"tamarou.com/pvm/internal/parse"
 )
 
 // tierControl is the tier this file is about.
@@ -132,181 +130,29 @@ func controlKeywords(source string) []string {
 // tier's TITLE makes: that a statement is a different code path from an
 // expression.
 //
-// The issue says it in prose -- "handled by hand-written recursive
-// descent (`parse.go` dispatching to `control.go`) rather than by the
-// Pratt expression parser" -- and gives it as the REASON this tier is its
-// own tier rather than part of 04. A reason a tier exists for is worth
-// more than an assertion in a README, so this makes it falsifiable.
-//
-// The two paths, read from parse.go's statement dispatch:
-//
-//   - `if ($c) { ... }` reaches `parseControlFlow` FIRST, at the word
-//     token, and never reaches `parseExpr` for the statement as a whole.
-//   - `print "y" if $c` falls past `parseControlFlow` -- `print` is not a
-//     control keyword -- into `parseExpr`, and the modifier is applied
-//     AFTERWARDS by `applyModifier`, which the comment there says runs
-//     after the expression parser precisely because a modifier binds
-//     looser than anything the Pratt loop's floor of 0 can express.
-//
-// WHAT THIS CAN AND CANNOT SEE, and it is why the check is shaped the way
-// it is. The conformance package sees `parse.Parse`'s tree, not which
-// function built it. So it cannot assert "parseControlFlow ran"
-// directly. What it CAN assert is the observable consequence that makes
-// the two paths distinguishable:
-//
-//   - Both spellings produce a Conditional, which is the EQUALITY the
-//     corpus file `01_if_postfix.t` pins at the op level. If the two
-//     paths disagreed about the kind of node, one of them would be
-//     building a tree perl does not build.
-//   - The postfix form's Conditional has the PRINT as its first child,
-//     because `applyModifier` inverts the tree -- body first, condition
-//     second, in source order. The block form's does not: its first
-//     child is the condition. That asymmetry is the statement path and
-//     the expression path leaving different fingerprints on the same
-//     source-level construct, and it is exactly what a parser that ran
-//     ONE path for both would not produce.
-//
-// The ops cannot adjudicate this. The README measures that the two
-// spellings emit byte-identical op streams down to the `nextstate`, so
-// perl has already collapsed the distinction by the time ops exist. The
-// tree is the only place the two code paths are still distinguishable,
-// which is the whole reason this tier measures a parser rather than an
-// interpreter.
+// `if ($c) { ... }` is a statement rule of perl's grammar, its condition
+// before its block. `print "y" if $c` is an expression statement with a
+// modifier, its body before its condition. The ops cannot tell them
+// apart: the README measures that the two emit byte-identical op streams
+// down to the `nextstate`. The parse is the only place the distinction
+// is still there, which is the whole reason this tier measures a parser
+// rather than an interpreter.
 func TestTierControlStatementPathIsNotTheExpressionPath(t *testing.T) {
-	// Taken from 01_if_postfix.t, which is the corpus file whose subject
-	// is this pair. Spelled here rather than read from the file because
-	// the claim is about two SPECIFIC statements and needs them apart.
-	const prelude = "my $c = $ENV{X} // 1;\n"
-
-	kindOfFirstChild := func(t *testing.T, source string) (*parse.Node, *parse.Node) {
-		t.Helper()
-		root := parse.Parse([]byte(prelude + source))
-		var cond *parse.Node
-		var walk func(*parse.Node)
-		walk = func(n *parse.Node) {
-			if n == nil || cond != nil {
-				return
-			}
-			if n.Kind == parse.Conditional {
-				cond = n
-				return
-			}
-			for _, c := range n.Children {
-				walk(c)
-			}
+	const (
+		prelude   = "my $c = $ENV{X} // 1;\n"
+		statement = "bare_statement_if ::= KW_IF PERLY_PAREN_OPEN remember mexpr PERLY_PAREN_CLOSE mblock else"
+		modifier  = "sideff ::= expr KW_IF condition"
+	)
+	for _, c := range []struct {
+		src                 string
+		statement, modifier int
+	}{
+		{`if ($c) { print "block\n" }`, 1, 0},
+		{`print "postfix\n" if $c;`, 0, 1},
+	} {
+		s, m := countRule(t, prelude+c.src, statement), countRule(t, prelude+c.src, modifier)
+		if s != c.statement || m != c.modifier {
+			t.Errorf("%q: %d `if` statements and %d `if` modifiers, want %d and %d", c.src, s, m, c.statement, c.modifier)
 		}
-		walk(root)
-		if cond == nil {
-			t.Fatalf("no Conditional in the tree for %q", source)
-		}
-		if len(cond.Children) < 2 {
-			t.Fatalf("Conditional for %q has %d children, need condition and body",
-				source, len(cond.Children))
-		}
-		return cond, cond.Children[0]
-	}
-
-	blockCond, blockFirst := kindOfFirstChild(t, `if ($c) { print "block\n" }`)
-	postfixCond, postfixFirst := kindOfFirstChild(t, `print "postfix\n" if $c;`)
-
-	// Both paths agree on the KIND. A disagreement here would mean one of
-	// them builds a node perl's optree has no counterpart for.
-	if blockCond.Kind != postfixCond.Kind {
-		t.Errorf("block `if` builds %v and postfix `if` builds %v; the two "+
-			"spellings are one construct to perl, which measures them as "+
-			"byte-identical op streams",
-			blockCond.Kind, postfixCond.Kind)
-	}
-
-	// And they disagree on the SHAPE, which is the two code paths showing
-	// through. The postfix form's body was parsed by parseExpr before the
-	// modifier existed, so it is child 0; the block form's condition was
-	// parsed by parseControlFlow's own parenthesised-condition reader, so
-	// the condition is child 0.
-	if postfixFirst.Kind == blockFirst.Kind {
-		t.Errorf("block `if` and postfix `if` put the same kind (%v) first.\n"+
-			"\tThe postfix form is built by applyModifier, which inverts "+
-			"the tree and puts the already-parsed BODY first; the block "+
-			"form's condition comes first. Same first child means one code "+
-			"path served both, and the statement/expression boundary the "+
-			"tier exists to measure is not there.",
-			blockFirst.Kind)
-	}
-}
-
-// TestTierControlRefusalsCited checks that a refusing file names WHICH
-// site declines, from the stable inventory, rather than describing it.
-//
-// The rule is tier 01's, biconditional for tier 01's reason:
-// `parse.RefusalCode` names a site in the PARSER, so a file that refuses
-// on a purely lexical fact has no Unknown to name and must NOT cite a
-// code -- `run.go` would fail it as a stale marker, correctly, because
-// the claim would be false.
-//
-// AS MEASURED, THIS TIER HAS NO REFUSING FILE. Every one of its eleven
-// files is green, which is what `TestCorpus/06_control` reports. That
-// makes this check vacuous TODAY and not vacuous tomorrow: the statement
-// path is where `UnimplementedStatement` lives -- the largest single
-// source of Unknowns in T1 -- so the first file this tier gains for a
-// statement form the parser has not reached will be a refusing file, and
-// it will arrive under this check rather than beside it.
-//
-// A test that passes because its loop body never runs is the failure mode
-// this package has hit before, so the vacuity is asserted rather than
-// left to be discovered: if the tier ever gains a refusing file, the
-// subtests below run and the count below changes, and if the tier's files
-// stop existing entirely the fixture fails first.
-func TestTierControlRefusalsCited(t *testing.T) {
-	files := tierFiles(t, tierControl)
-
-	var refusing int
-	for name, f := range files {
-		if f.Refuses == "" {
-			continue
-		}
-		refusing++
-		t.Run(name, func(t *testing.T) {
-			codes := refusalCodes(parse.Parse([]byte(f.Source)))
-
-			if len(codes) == 0 {
-				if f.RefusalCode != "" {
-					t.Errorf("names Refusal %s, but the parser returns no "+
-						"Unknown at all.\n\tThere is no site to name; the "+
-						"refusal is lexical.", f.RefusalCode)
-				}
-				if len(f.TokenFacts) == 0 {
-					t.Errorf("refuses (%s) with no parser Unknown and no "+
-						"`--- expect tokens` section.\n\tNothing in this "+
-						"file measures the refusal it documents.", f.Refuses)
-				}
-				return
-			}
-
-			if f.RefusalCode == "" {
-				t.Errorf("refuses (%s) with codes %s but names none.\n"+
-					"\tAdd a `Refusal <code>.` clause to the STATUS line -- "+
-					"a code is a stable identifier where a message is prose.",
-					f.Refuses, joinCodes(codes))
-				return
-			}
-			if _, ok := parse.RefusalSites[f.RefusalCode]; !ok {
-				t.Errorf("names Refusal %s, which is not in parse.RefusalSites.\n"+
-					"\tThe inventory is the vocabulary; a code outside it is a "+
-					"message wearing a code's spelling.", f.RefusalCode)
-			}
-			if !hasCode(codes, f.RefusalCode) {
-				t.Errorf("names Refusal %s, but the parser refuses with %s",
-					f.RefusalCode, joinCodes(codes))
-			}
-		})
-	}
-
-	// The vacuity, made visible. Not an assertion that the tier must stay
-	// refusal-free -- a file gaining a refusal is progress, not a
-	// regression -- but a log line, so a reader of the verbose output can
-	// see whether the loop above ran at all.
-	t.Logf("%s holds %d file(s), %d of them refusing", tierControl, len(files), refusing)
-	if len(files) == 0 {
-		t.Fatalf("%s holds no files, so this check asserted nothing", tierControl)
 	}
 }

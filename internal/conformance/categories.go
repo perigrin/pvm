@@ -3,8 +3,10 @@
 package conformance
 
 import (
+	"slices"
+
+	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/lexer"
-	"tamarou.com/pvm/internal/parse"
 )
 
 // categories translates a glossary category into a predicate over one of
@@ -38,12 +40,11 @@ var categories = map[string]func(lexer.Kind, string) bool{
 	// the token layer, and this is the narrower claim a file makes when
 	// it means perl's operator rather than any identifier.
 	//
-	// The predicate is `internal/parse`'s, not a list here. That package
-	// owns the precedence tables, which ARE the set of perl's operators,
-	// so a copy would be a second list free to drift -- the failure the
-	// quote-op comment below records.
+	// The predicate reads the operators CORE.tpm declares, not a list
+	// here: a copy would be a second list free to drift -- the failure
+	// the quote-op comment below records.
 	"word-shaped operator": func(k lexer.Kind, text string) bool {
-		return k == lexer.Word && parse.IsWordShapedOperator(text)
+		return k == lexer.Word && isWordShapedOperator(text)
 	},
 
 	// A quote-like operator is spelled with a name and a delimiter --
@@ -88,4 +89,16 @@ var categories = map[string]func(lexer.Kind, string) bool{
 // kind matches on the token kind alone, which is the common case.
 func kind(want lexer.Kind) func(lexer.Kind, string) bool {
 	return func(got lexer.Kind, _ string) bool { return got == want }
+}
+
+// isWordShapedOperator is whether text is an operator CORE.tpm declares that is spelled with letters: `x`, `cmp`, `not`
+// and the rest, and the compound `x=`. Its Relations also place builtins among the levels (goto, dump), which are no
+// operators.
+func isWordShapedOperator(text string) bool {
+	core, err := tpm.CORE()
+	if err != nil {
+		panic(err) // the embedded CORE.tpm does not read, and nothing else in the chart works either
+	}
+	return text != "" && text[0]|0x20 >= 'a' && text[0]|0x20 <= 'z' &&
+		slices.ContainsFunc(core.Operators, func(o tpm.Operator) bool { return o.Name == text })
 }
