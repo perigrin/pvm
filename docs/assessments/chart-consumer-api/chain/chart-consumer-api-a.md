@@ -2800,7 +2800,7 @@ blocks:
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
 - 01a27252-ecde-73cd-8f79-4d6c80951801
 created: 2026-12-24T16:38:00Z
-updated: 2026-12-26T12:23:01.376431688Z
+updated: 2026-12-26T13:39:59.087957326Z
 sessions:
 - start_sha: d61931250e4f929bc5d01ee605a184da3a87e8de
   end_sha: ""
@@ -2836,6 +2836,14 @@ One unread import must not drown a file: where many findings rest on the same on
 - [ ] A finding that rests on an unread import is a note that names it, and an error where everything was read (`go test ./internal/infer/... -run TestFindingOnUnreadIsANote -v | grep -q -- "--- PASS: TestFindingOnUnreadIsANote"`)
 - [ ] An import with only its hints unread leaves findings about names as errors (`go test ./internal/infer/... -run TestUnreadHintsLeaveNamesKnown -v | grep -q -- "--- PASS: TestUnreadHintsLeaveNamesKnown"`)
 - [ ] The infer tests pass (`go test ./internal/infer/...`)
+
+## Limits
+
+The orchestrator's and the worker's, 2026-12-26:
+
+- Strict errors that rest on an unread import stay hidden, in `Strict`.
+- What is asked is whether the import may replace the builtin, not whether it may bring the argument's value. Both of these run on perl 5.42.0 and are errors here: `sub g { return undef } use if $ENV{X}, 'Named' => 'g'; CORE::bless(g(), 'F');` and `use if $ENV{X}, 'Named' => 'lc'; my $s = "x"; CORE::bless(lc($s), 'F');`. Without `CORE::` the same import covers the builtin, and each is a note.
+- A wrong argument count for a sub of the file is not reported at all where the only unread import before the call stands in another package, though perl refuses it.
 
 ## Restored
 
