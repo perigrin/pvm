@@ -113,7 +113,7 @@ func (w *nodeWalk[N]) ifChain(cond N, positive bool, then, els N) {
 // variable joins what it held before. A foreach's variable is each element of its list in turn.
 func (w *nodeWalk[N]) forLoop(n N, r int) {
 	w.st.EnterScope("loop")
-	var body []N
+	var body, vars []N
 	var list N
 	hasList := false
 	loopVar := ""
@@ -127,18 +127,12 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 		case "mexpr":
 			list, hasList = c, true
 		case "my_scalar", "my_var", "my_list_of_itervars":
-			w.declareLoopVars(c)
-			if sigil, name, ok := w.variable(c); ok && sigil == "$" {
-				loopVar = "$" + name
-			}
+			vars = append(vars, c)
+			continue
 		default:
-			// perl localises a foreach's variable even when the loop does not declare it, so what the loop
-			// gives it lives in the loop's scope and the variable outside is untouched.
-			if sigil, name, ok := w.variable(c); ok && !cstyle {
-				w.st.Define(Symbol{Name: sigil + name, Type: sigilTypes[sigil], Kind: SymVariable})
-				if sigil == "$" {
-					loopVar = "$" + name
-				}
+			if _, _, ok := w.variable(c); ok && !cstyle {
+				vars = append(vars, c)
+				continue
 			}
 		}
 		if cstyle && i == 8 {
@@ -147,13 +141,33 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 		}
 		w.walk(c)
 	}
+	elem := types.Unknown
+	if hasList && !cstyle {
+		elem = w.elemType(list)
+	}
+	// The loop's variables are declared once its list is walked, which reads one of the same name around the loop: perl
+	// 5.42.0 dies "Can't bless non-reference value" on `my $x; for my $x (bless $x, 'F') {}`.
+	for _, v := range vars {
+		if v.Symbol() == "scalar" {
+			// perl localises a foreach's variable even when the loop does not declare it, so what the loop
+			// gives it lives in the loop's scope and the variable outside is untouched.
+			sigil, name, _ := w.variable(v)
+			w.st.Define(Symbol{Name: sigil + name, Type: sigilTypes[sigil], Kind: SymVariable})
+		} else {
+			w.declareLoopVars(v)
+		}
+		if sigil, name, ok := w.variable(v); ok && sigil == "$" {
+			loopVar = "$" + name
+		}
+		w.walk(v)
+	}
 	if hasList && !cstyle {
 		if sigil, _, ok := w.variable(list); ok && sigil == "$" && loopVar == "" {
 			// `foreach ($n)` runs once, with $_ another name of $n.
 			loopVar = "$_"
 			w.st.Define(Symbol{Name: loopVar, Type: types.Scalar, Kind: SymVariable})
 		}
-		if elem := w.elemType(list); elem != types.Unknown && loopVar != "" {
+		if elem != types.Unknown && loopVar != "" {
 			w.st.UpdateType(loopVar, oneElement(elem))
 		}
 	}
@@ -168,21 +182,22 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 	} else {
 		w.repeated(nil, walk)
 	}
-	if hasList && !cstyle && w.writesAlias(n, cmp.Or(loopVar, "$_"), w.items(list)...) {
+	writes := hasList && !cstyle && w.writesAlias(n, cmp.Or(loopVar, "$_"), w.items(list)...)
+	left, aliased := w.st.Lookup(loopVar)
+	w.st.ExitScope()
+	if writes {
 		if _, _, one := w.variable(list); one && loopVar != "" {
 			w.dropFacts(list) // aliasWritten says what the loop wrote
 		} else {
 			w.escape(w.items(list)...)
 		}
 	}
-	left, aliased := w.st.Lookup(loopVar)
-	w.st.ExitScope()
 	if aliased && loopVar != "" {
 		w.aliasWritten(list, left.Type)
 	}
 }
 
-// declareLoopVars defines each scalar a foreach declares with `my`.
+// declareLoopVars defines each scalar a foreach declares with `my`, or a catch.
 func (w *nodeWalk[N]) declareLoopVars(n N) {
 	if sigil, name, ok := w.variable(n); ok {
 		sp := n.Span()

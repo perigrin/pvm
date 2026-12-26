@@ -223,8 +223,11 @@ func (w *nodeWalk[N]) tryCatch(n N, r int) {
 		for v := range died.held {
 			caught[v] = v.scope.symbols[v.name]
 		}
+		w.st.EnterScope("catch")
+		w.declareLoopVars(n.Child(r, 4)) // `($e)`, the block's alone
 		w.walk(n.Child(r, 4))
 		w.walk(n.Child(r, 5))
+		w.st.ExitScope()
 		for v, before := range w.st.Touched() {
 			if sym, ok := caught[v]; ok {
 				before = sym
