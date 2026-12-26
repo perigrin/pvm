@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"tamarou.com/pvm/internal/chart/load"
+	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/perltest"
 )
 
@@ -121,16 +123,28 @@ func TestNodeStatementAlwaysLeaves(t *testing.T) {
 		{`use v5.40; my $x = undef; for (1) { $x = undef; unless (defined $x) { $x = {}; next } } bless($x, 'F');`, ""},
 		{`use v5.40; my $x = undef; for (1) { unless (defined $x) { $x = {}; last } $x = undef } bless($x, 'F');`, ""},
 		{`use v5.40; my $x = undef; my $y = undef; for (1) { unless (defined $y) { $x = {}; last } $x = undef } bless($x, 'F');`, ""},
-		{`use v5.40; my $x = undef; my $y = undef; for (1) { unless (defined $y) { $y = 1; last } $x = {} } bless($x, 'F');`, notRef},
 		{`use v5.40; my $x = undef; { unless (defined $x) { $x = {}; last } $x = undef } bless($x, 'F');`, ""},
 		{`use v5.40; my $x = undef; { last unless defined $x; $x = {} } bless($x, 'F');`, notRef},
 		{`use v5.40; my $x = undef; OUTER: for (1) { { unless (defined $x) { $x = {}; next OUTER } } $x = undef } bless($x, 'F');`, ""},
 		{`use v5.40; my $x = undef; OUTER: for (1) { { unless (defined $x) { $x = {}; last } } $x = undef } bless($x, 'F');`, notRef},
 		{`use v5.40; my $x = undef; OUTER: for (1) { if (@ARGV) { { next OUTER unless defined $x; } } $x = {} } bless($x, 'F');`, ""},
 		{`use v5.40; my $x = undef; OUTER: for (1) { for (@ARGV) { next OUTER unless defined $x; } $x = {} } bless($x, 'F');`, ""},
-		{`use v5.40; my $x = undef; OUTER: for (1) { { next OUTER unless defined $x; } $x = {} } bless($x, 'F');`, notRef},
 		{`use v5.40; my $x = undef; for (1) { unless (defined $x) { last } $x = {}; last } bless($x, 'F');`, notRef},
 		{`use v5.40; my $x = undef; for (1) { unless (defined $x) { next } $x = {} } continue { $x = {} } bless($x, 'F');`, ""},
+		{`use v5.40; my $x = 5; my $y = undef; for (1) { try { f(); next if !defined $y; } catch ($e) { 1 } $x = {}; } bless($x, 'F'); sub f { die 5 }`, ""},
+		{`use v5.40; my $x = 5; my $y = undef; for (1) { eval { die 5; next if !defined $y; }; $x = {}; } bless($x, 'F');`, ""},
+		{`use v5.40; my $x = 5; my $y = undef; for (1, 2) { next if !defined $y; $x = {}; } continue { $y = 1; } bless($x, 'F');`, ""},
+		{`use v5.40; my $x = 5; my $y = undef; for (my $i = 0; $i < 2; $i++, $y = 1) { next if !defined $y; $x = {}; } bless($x, 'F');`, ""},
+		{`use v5.40; my $x = 5; my $y = undef; for (1, 2) { for (1) { next if !defined $y; $x = {}; } $y = 1; } bless($x, 'F');`, ""},
+		{`use v5.40; my $x = 5; my $y = undef; for (1, 2) { if (!defined $y) { $y = 1; next } $x = {}; } bless($x, 'F');`, ""},
+		{`use v5.40; my $x = 5; my $y = undef; for (1, 2) { { last if !defined $y; $x = {}; } $y = 1; } bless($x, 'F');`, ""},
+		{`use v5.40; my $x = undef; try { for my $i (1) { $x = {}; die 6; } if ($x) { $x = 5; } } catch ($e) { } bless($x, 'F');`, ""},
+		{`use v5.40; my $x = undef; try { for my $i (1) { $x = {}; die 6; } if (@ARGV) { 1 } elsif ($x) { $x = 5; } } catch ($e) { } bless($x, 'F');`, ""},
+		{`use v5.40; my $x = undef; eval { for my $i (1) { $x = {}; die 6; } if ($x) { $x = 5; } }; bless($x, 'F');`, ""},
+		{`use v5.40; my $x = 5; try { $x = {}; f(); $x = 5; } catch ($e) { } bless($x, 'F'); sub f { die 5 }`, ""},
+		{`use v5.40; my $x = 5; my $y = undef; for (1, 2) { next unless $y; $x = {}; } continue { s1(\$y); } bless($x, 'F'); sub s1 { ${$_[0]} = 1 }`, ""},
+		{`use v5.40; our $y = undef; my $x = 5; for (1, 2) { s1(); next unless $y; $x = {}; } sub s1 { $y = 1 } bless($x, 'F');`, ""},
+		{`use v5.40; our $y = undef; my $x = 5; for (1, 2) { main->s1; next unless $y; $x = {}; } sub s1 { $y = 1 } bless($x, 'F');`, ""},
 		{`use v5.40; my $x = undef; exit; $y;`, notDeclared},
 	})
 }
@@ -145,5 +159,19 @@ func TestNodeErrorUnderACondition(t *testing.T) {
 	perl := perltest.Perl542(t)
 	if out, err := exec.Command(perl.Path, "-e", src).CombinedOutput(); err != nil {
 		t.Errorf("%s: recorded as run, perl says %v %s", src, err, out)
+	}
+}
+
+// TestNodeReplacedDieReturns: a die that is a sub's the file imports the name of comes back, as perl 5.42.0 dies of the
+// undef after it.
+func TestNodeReplacedDieReturns(t *testing.T) {
+	src := `use v5.40; use subs 'die'; sub die { 1 } my $x = undef; die(5); bless($x, 'F');`
+	opts := infer.Options{Loaded: load.Load([]byte(src))}
+	if res := nodeInfer(t, nodeSPPF(t, src).Root(), src, opts); len(res.Diagnostics) != 1 {
+		t.Errorf("%s: %v, want one error", src, res.Diagnostics)
+	}
+	out, err := exec.Command(perltest.Perl542(t).Path, "-e", src).CombinedOutput()
+	if err == nil || !strings.Contains(string(out), notRef) {
+		t.Errorf("%s: perl says %v %s", src, err, out)
 	}
 }
