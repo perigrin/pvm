@@ -4,8 +4,10 @@
 package infer_test
 
 import (
+	"strings"
 	"testing"
 
+	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/infer"
 )
 
@@ -135,5 +137,29 @@ func TestUndefStaysCertainOnlyUntouched(t *testing.T) {
 				t.Errorf("%s\n%v, want %q", src, ds, kind)
 			}
 		}
+	}
+}
+
+// visited is an SPPF read that counts in n each child asked for.
+type visited struct {
+	cst.SPPFNode
+	n *int
+}
+
+func (v visited) Child(r, i int) visited {
+	*v.n++
+	return visited{v.SPPFNode.Child(r, i), v.n}
+}
+
+// TestSubReadOnceForItsCalls: what a sub may write of its arguments is found once, however often it is called.
+func TestSubReadOnceForItsCalls(t *testing.T) {
+	visits := func(lines, calls int) (n int) {
+		src := "sub f { my ($v) = @_;\n" + strings.Repeat("print length($v);\n", lines) + "1 }\nmy $q = 1;\n" + strings.Repeat("f($q);\n", calls)
+		nodeInfer(t, visited{nodeSPPF(t, src).Root(), &n}, src, infer.Options{})
+		return n
+	}
+	short, long := visits(1, 60)-visits(1, 10), visits(100, 60)-visits(100, 10)
+	if long > 2*short {
+		t.Errorf("50 calls more take %d visits for a sub of 100 lines and %d for one of 1", long, short)
 	}
 }
