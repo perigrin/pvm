@@ -1480,8 +1480,8 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 					names(base, sigil)
 				}
 			case strings.HasPrefix(rule, "listexpr ::= listexpr PERLY_COMMA") && w.text(n.Child(r, 1)) == "=>":
-				if items := w.items(n.Child(r, 0)); len(items) > 0 {
-					str(items[len(items)-1])
+				if key, ok := w.lastItem(n.Child(r, 0)); ok {
+					str(key)
 				}
 			case rule == "termunop ::= PERLY_MINUS term", rule == "term ::= LOOPEX term":
 				str(n.Child(r, 1))

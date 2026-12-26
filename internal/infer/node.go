@@ -358,6 +358,9 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 				sym.ClassType = ""
 			}
 		}
+		if was.ElemType != types.Unknown && slices.ContainsFunc(vals, func(s Symbol) bool { return s.ElemType == types.Unknown }) {
+			sym.ElemType = types.Unknown // an arm that lost what the elements were may have written any
+		}
 		if missing { // perl may not have it, or has another of its name
 			sym = joinRest(sym, Symbol{})
 			if t, ok := sigilTypes[v.name[:1]]; ok {
@@ -521,6 +524,29 @@ func (w *nodeWalk[N]) items(n N) []N {
 		return nil
 	}
 	return []N{n}
+}
+
+// lastItem is the last of n's items, without a visit to those before it; it has none where n is empty.
+func (w *nodeWalk[N]) lastItem(n N) (N, bool) {
+	for {
+		u, rule := w.unwrap(n)
+		switch rule {
+		case "listexpr ::= listexpr PERLY_COMMA term":
+			return u.Child(0, 2), true
+		case "listexpr ::= listexpr PERLY_COMMA":
+			n = u.Child(0, 0)
+		case "optexpr ::= empty", "optlistexpr ::= empty", "empty ::=":
+			return n, false
+		default:
+			return n, true
+		}
+	}
+}
+
+// isList is whether n is a list with a comma of its own, read one way.
+func (w *nodeWalk[N]) isList(n N) bool {
+	_, rule := w.unwrap(n)
+	return nodeRules[rule] == rList
 }
 
 // parenthesized is the list inside n where n is a term written in parentheses, `(EXPR)` or `()`.
