@@ -628,6 +628,8 @@ func TestNodeInferLeftDecidesListAssignment(t *testing.T) {
 		`my $e = @n;`:                                ptypes.Int,
 		`my $e; $e ||= @n;`:                          ptypes.Int,
 		`my ($e) ||= @n;`:                            ptypes.Int,
+		`my $e; ($e) .= @n;`:                         ptypes.Int,
+		`my ($d, $e) ||= @n;`:                        ptypes.Int,
 		`my %h; $h{a} = @n; my $e = $h{a};`:          ptypes.Int,
 		`my $r = []; $r->[0] = @n; my $e = $r->[0];`: ptypes.Int,
 		`my @a; $#a = @n; my $e = $#a;`:              ptypes.Int,

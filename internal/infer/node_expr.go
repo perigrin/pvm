@@ -559,9 +559,11 @@ func (w *nodeWalk[N]) assign(n N, r int) types.Type {
 		inner = target.Child(0, 1)
 	}
 	items, listAssign := w.parenthesized(inner)
-	if listAssign && len(items) == 1 && strings.HasSuffix(lrule, " attrlist") {
-		if sigil, _, ok := w.variable(items[0]); ok && sigil == "$" {
-			inner, listAssign = items[0], false // perl 5.42.0 gives $e of `my ($e) :shared = @n` the count of @n
+	if listAssign && len(items) > 0 && (op != "=" || len(items) == 1 && strings.HasSuffix(lrule, " attrlist")) {
+		// perl 5.42.0 gives $e the count of @n in `my ($e) :shared = @n` and in `my ($d, $e) ||= @n`, which leaves $d.
+		last := items[len(items)-1]
+		if sigil, _, ok := w.variable(last); ok && sigil == "$" {
+			inner, listAssign = last, false
 		}
 	}
 	sigil, name, single := w.variable(inner)
