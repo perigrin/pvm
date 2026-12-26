@@ -32,6 +32,13 @@ All perigrin's, 2026-12-26, in their words.
 
 - On whether a variable that other code can reach gets one type for everything
   written to it: "Chalk uses ssi/SSA form so … one type maybe?"
+- On loosening that later: "Leave an issue on chalk to re -explore references and
+  SSA lifetimes in the future" (Chalk #753)
+- On whether Inf and NaN become types, under Str: "Yes. Eventually I'd like to go
+  all the way to TypeScript style value types"
+- On what declares the builtins: "Relevant to this discussion is CORE.tpm"
+- On numbers: "Don't let float inaccuracy affect the types here …" and "We can
+  implement Num as Rat in some environments"
 
 ## Approaches
 
@@ -53,7 +60,9 @@ or a List, with a reason beside it. `Unknown` is not a result.
   write. This is the line Chalk draws between values in SSA and memory (its spec
   of 2026-08-26, section 5: "a refinement holds only on a value that never leaves
   value-SSA"). perigrin's answer above leans this way; it is not yet a final yes.
-- Whether infinity and NaN get types of their own.
+- `CORE.tpm`, in pvm, declares the builtins and operators for both projects, as
+  B::SoN's copy of it does now. It needs three more facts for the analysis
+  (pvm #906).
 
 ## Bugs filed on the way
 
