@@ -20,7 +20,7 @@ func TestReadingsComparedOnEveryField(t *testing.T) {
 		"Name":          {func(s *Symbol) { s.Name = "&h" }, true},
 		"Type":          {func(s *Symbol) { s.Type = types.Int }, true},
 		"ReturnType":    {func(s *Symbol) { s.ReturnType = types.Int }, true},
-		"list":          {func(s *Symbol) { s.list = listReturn{t: types.Int} }, true},
+		"list":          {func(s *Symbol) { s.list = listReturn{{t: types.Int}} }, true},
 		"ParamTypes":    {func(s *Symbol) { s.ParamTypes = []types.Type{types.Int} }, true},
 		"ParamNames":    {func(s *Symbol) { s.ParamNames = []string{"$x"} }, true},
 		"ClassType":     {func(s *Symbol) { s.ClassType = "Foo" }, true},
@@ -37,7 +37,9 @@ func TestReadingsComparedOnEveryField(t *testing.T) {
 		"was":           {func(s *Symbol) { s.was = &Symbol{} }, false},
 		"written":       {func(s *Symbol) { s.written = "h" }, false},
 		"PossibleUndef": {func(s *Symbol) { s.PossibleUndef = true }, false},
+		"undefAt":       {func(s *Symbol) { s.undefAt = 1 }, false},
 		"earlierTurn":   {func(s *Symbol) { s.earlierTurn = 1 }, false},
+		"opened":        {func(s *Symbol) { s.opened = types.Undef }, false},
 	}
 	typ := reflect.TypeFor[Symbol]()
 	for i := range typ.NumField() {

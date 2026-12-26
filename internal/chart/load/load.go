@@ -604,6 +604,11 @@ func (u Unread) Cause() string {
 // Filter is whether u installs a source filter, which rewrites the text after it.
 func (u Unread) Filter() bool { return strings.Contains(u.Reason, filters) }
 
+var atLine = regexp.MustCompile(` (?:at|that ends on) line \d+`)
+
+// WithoutLine is a Cause or Causes without the line it names, which moves with the text.
+func WithoutLine(cause string) string { return atLine.ReplaceAllString(cause, "") }
+
 // Causes is the Cause of us, unread parts of one statement of src: both modules of a BEGIN block that loads two, and
 // the block where there are more.
 func Causes(us []Unread, src []byte) string {

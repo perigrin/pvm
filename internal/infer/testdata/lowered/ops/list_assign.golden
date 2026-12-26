@@ -1,2 +1,2 @@
-sym $p Scalar
-sym $q Scalar
+sym $p Int
+sym $q Int

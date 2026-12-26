@@ -4,6 +4,7 @@
 package infer
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,8 +28,14 @@ func (w *nodeWalk[N]) checkBuiltin(written string, pos int, sigs []types.Signatu
 			continue
 		}
 		slot, t := builtinArgType(sigs, first+i), w.typeOf(arg)
-		if !slices.Contains(writes, first+i) && slot&types.Glob != 0 && types.IsSubtype(t, types.Str) && !types.IsSubtype(t, types.Num) {
-			continue // a handle's name: under strict and -w perl 5.42.0 is silent on `my $h = "STDIN"; binmode($h)`, and dies on open
+		if slot&types.Glob != 0 && types.IsSubtype(t, types.Str) {
+			if slices.Contains(writes, first+i) {
+				if !w.strict.on[strictRefs] || !w.symbolicRef(w.writtenSlot(arg)) {
+					continue // the name of the handle to open: perl 5.42.0 opens "F" and 3
+				}
+			} else if !types.IsSubtype(t, types.Num) {
+				continue // a handle's name: under strict and -w perl 5.42.0 is silent on `my $h = "STDIN"; binmode($h)`
+			}
 		}
 		if u, rule := w.unwrap(arg); rule == "term ::= amper" && w.amperWritten(u.Child(0, 0)) && t == types.Void {
 			continue // `defined &f` names f and does not call it
@@ -63,6 +70,20 @@ func (w *nodeWalk[N]) writtenSlot(arg N) N {
 		arg, _ = w.declared(u.Child(0, 0))
 	}
 	return arg
+}
+
+// symbolicRef is whether n, a string for a handle to open, is a variable, an element or a string that interpolates: a
+// name perl has only when it runs, on which 5.42.0 dies under strict refs, `Can't use string ("F") as a symbol ref`.
+// shortcut: a sub's or an operator's string is not told from one perl folds, `"a" . lc("B")`, so it is not reported.
+func (w *nodeWalk[N]) symbolicRef(n N) bool {
+	u, rule := w.unwrap(n)
+	switch nodeRules[rule] {
+	case rVariable, rSubscript:
+		return true
+	case rBuiltin:
+		return u.Children(0) == 1 && u.Child(0, 0).Symbol() == "FUNC"
+	}
+	return false
 }
 
 // unset is whether arg is a variable or an element that may hold undef, or is an element of which only what the others
@@ -255,7 +276,7 @@ func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, s
 			return
 		}
 		l := w.inList(arg)
-		if t = l.t; !l.undef && !w.opts.WarnPossibleUndef && !w.markedPossibleUndef(arg) {
+		if t = l.elem(); l.undef() == 0 && !w.opts.WarnPossibleUndef && !w.markedPossibleUndef(arg) {
 			t &^= types.Undef // the certain one is what an empty list is in scalar context
 		}
 	}
@@ -297,6 +318,13 @@ func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, s
 		Message:    typeMismatchMessage(name, i, expected, actual),
 		Suggestion: SuggestGuard(varName, actual, expected),
 	}
+	if at := w.undefFrom(arg, actual); at > 0 {
+		if rest := actual &^ types.Undef; w.excusesMismatch(arg, rest, expected) {
+			d.undefAt = at
+		} else { // what is wrong is not the undef
+			d.Severity = argumentSeverity(rest, expected)
+		}
+	}
 	if u := rests(); u != nil && u.Module != "" {
 		d.Unread = *u
 	}
@@ -313,12 +341,18 @@ func scalarOf(t types.Type) types.Type {
 }
 
 // scalarValue is calls.go's scalarValue: a call or an assignment in a `$` slot yields one scalar, and so does an
-// operator, as the match in `chr $u =~ /[a-z]/` does.
+// operator, as the match in `chr $u =~ /[a-z]/` does. Either arm of a ternary is read as it would be alone there.
 func (w *nodeWalk[N]) scalarValue(arg N, actual types.Type) types.Type {
-	_, rule := w.unwrap(arg)
+	if items, ok := w.parenthesized(arg); ok && len(items) == 1 {
+		return w.scalarValue(items[0], actual)
+	}
+	u, rule := w.unwrap(arg)
 	switch nodeRules[rule] {
 	case rBuiltin, rCall, rMethod, rAssign, rBinop, rPattern:
 		return scalarOf(actual)
+	case rTernary:
+		then, els := u.Child(0, 2), u.Child(0, 4)
+		return either(w.scalarValue(then, w.valueOf(then)), w.scalarValue(els, w.valueOf(els)))
 	}
 	return actual
 }
@@ -368,8 +402,7 @@ func (w *nodeWalk[N]) flattens(arg N) bool {
 		if rule != "term ::= QWLIST" {
 			return w.gap(w.text(u), -1, u.Span().Start) // it may be a sub
 		}
-		words := strings.TrimSpace(strings.TrimPrefix(w.text(u), "qw"))
-		return len(words) < 2 || len(strings.Fields(words[1:len(words)-1])) != 1
+		return len(qwWords(w.text(u))) != 1
 	case rMy, rLocal:
 		return u.Children(0) != 2 || w.flattens(u.Child(0, 1))
 	case rAssign:
@@ -428,20 +461,24 @@ func (w *nodeWalk[N]) returnsList(n N) bool {
 }
 
 // markedPossibleUndef is calls.go's markedPossibleUndef: n is a declared call whose Undef is possible, a variable last
-// given one, an assignment to such a variable, or a ternary each of whose arms that may be Undef is marked so. A
-// builtin's Undef that only a failed call gives, as succeeded says, is possible too, so it stays so in a variable and
-// through a sub's return.
+// given one, an assignment to such a variable, or a ternary each of whose arms that may be Undef is marked so. A call of a
+// builtin CORE.tpm gives T|Undef or Maybe[T] is a declared call too: perl 5.42.0 -w is silent on `print prototype(\&f)`
+// where f has a prototype.
 func (w *nodeWalk[N]) markedPossibleUndef(n N) bool {
 	if items, ok := w.parenthesized(n); ok && len(items) == 1 {
 		return w.markedPossibleUndef(items[0])
 	}
 	u, rule := w.unwrap(n)
-	if w.possibleUndef[u.ID()] || w.possibleUndef[n.ID()] || w.succeeded(n, types.Any|types.Undef)&types.Undef == 0 {
+	if w.possibleUndef[u.ID()] || w.possibleUndef[n.ID()] || w.builtinUndef(n) {
 		return true
 	}
 	if sigil, v, ok := w.variable(w.assignedVar(n)); ok && sigil == "$" {
-		sym, ok := w.st.Lookup("$" + v)
-		return ok && (sym.PossibleUndef || w.maySkip(sym))
+		if sym, ok := w.st.Lookup("$" + v); ok {
+			return w.onlyPossible(sym)
+		}
+	}
+	if _, value, ok := w.assignment(n); ok { // to an element, or to a variable of no symbol, as `$_` mostly is
+		return w.markedPossibleUndef(value)
 	}
 	if nodeRules[rule] == rTernary {
 		marked, any := true, false
@@ -455,6 +492,68 @@ func (w *nodeWalk[N]) markedPossibleUndef(n N) bool {
 		return any && marked
 	}
 	return false
+}
+
+// onlyPossible is whether the undef the variable sym holds is only possible. One that is all it holds, as in `if (!defined
+// $x) { ... }`, is certain, but for what a turn before may have replaced.
+func (w *nodeWalk[N]) onlyPossible(sym Symbol) bool {
+	return sym.PossibleUndef && sym.Type != types.Undef || w.maySkip(sym)
+}
+
+// undefFrom is undefSource of n, whose type is actual, where only one path of several gives the undef: 0 where n is
+// certainly undef, or its undef is only possible.
+func (w *nodeWalk[N]) undefFrom(n N, actual types.Type) int {
+	if actual&types.Undef == 0 || actual == types.Undef || w.markedPossibleUndef(n) {
+		return 0
+	}
+	return w.undefSource(n)
+}
+
+// undefSource is 1 + the byte where the undef n may be is given: by a return of a sub of the file, an arm of a ternary, an
+// operand of `||` or an assignment. It is 0 where that is not known, as of an element.
+func (w *nodeWalk[N]) undefSource(n N) int {
+	if items, ok := w.parenthesized(n); ok && len(items) == 1 {
+		return w.undefSource(items[0])
+	}
+	u, rule := w.unwrap(n)
+	if at := cmp.Or(w.undefAt[u.ID()], w.undefAt[n.ID()]); at > 0 {
+		return at
+	}
+	if name, args, ok := w.builtinCall(n); ok && name == "scalar" && len(args) == 1 {
+		return w.undefSource(args[0])
+	}
+	if _, value, ok := w.assignment(n); ok {
+		return w.undefSource(value)
+	}
+	var arms []N
+	switch nodeRules[rule] {
+	case rTernary:
+		arms = []N{u.Child(0, 2), u.Child(0, 4)}
+	case rBinop:
+		if w.core.yieldsOperand(w.text(u.Child(0, 1))) {
+			arms = []N{u.Child(0, 2), u.Child(0, 0)} // `$x || f()` gives an undef of f, and not one of $x
+		}
+	}
+	for _, arm := range arms {
+		if w.typeOf(arm)&types.Undef != 0 && !w.markedPossibleUndef(arm) {
+			return w.undefSource(arm)
+		}
+	}
+	if w.typeOf(n) == types.Undef {
+		return 1 + n.Span().Start
+	}
+	return 0
+}
+
+// builtinUndef is whether n is a call of a builtin whose Undef is possible: beside another type, so what one outcome
+// gives. A Scalar says that the value is not known, not that it may be undef. `scalar` hands on its argument's.
+func (w *nodeWalk[N]) builtinUndef(n N) bool {
+	name, args, ok := w.builtinCall(n)
+	if ok && name == "scalar" && len(args) == 1 {
+		return w.markedPossibleUndef(args[0])
+	}
+	t := w.typeOf(n)
+	return ok && t&types.Undef != 0 && t != types.Undef && !types.IsSubtype(types.Scalar, t)
 }
 
 // excusesMismatch is calls.go's excusesMismatch, which documents how the exemptions compose.

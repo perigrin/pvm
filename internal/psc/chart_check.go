@@ -36,6 +36,7 @@ type chartChecker struct {
 	indexes  map[string]*infer.NodeProjectIndex
 	cache    *load.ModuleCache // the indexes'
 	verbose  bool              // whether a note that rests on something unread ends with the loader's whole reason
+	stop     func() error      // the indexes'
 }
 
 // newChartChecker is the checker for the files under target, on @INC as incRoots gives it, with why as incRoots'.
@@ -71,7 +72,7 @@ func (c *chartChecker) analyze(path string, source []byte) (*infer.NodeFileAnaly
 	idx := c.indexes[key]
 	if idx == nil {
 		idx = infer.NewNodeProjectIndex(inc)
-		idx.Options, idx.Cache = c.opts, c.cache
+		idx.Options, idx.Cache, idx.Stop = c.opts, c.cache, c.stop
 		c.indexes[key] = idx
 	}
 	return idx.AnalyzeSource(path, source)
@@ -87,13 +88,18 @@ func refusalError(w io.Writer, path string, source []byte, err error) error {
 	if !errors.As(err, &refused) {
 		return err
 	}
-	fmt.Fprintln(w, infer.FormatDiagnostic(printable(path), source, refusal(refused, source)))
+	d := refusal(refused, source)
+	d.Message += uncheckedRest
+	fmt.Fprintln(w, infer.FormatDiagnostic(printable(path), source, d))
 	return errDiagnostics
 }
 
 // check is what psc check reports of the file at path, as found gives it.
 func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, error) {
-	diags, err := c.found(path, source)
+	res, diags, err := c.open(path, source)
+	if err == nil && res == nil {
+		diags[len(diags)-1].Message += uncheckedRest
+	}
 	if c.verbose {
 		for i, d := range diags {
 			if d.Unread.Reason != "" {
@@ -104,16 +110,19 @@ func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, er
 	return diags, err
 }
 
-// found is what there is to report of the file at path, in source order. A file the chart refuses gives its refusal
-// and nothing else, but for perl's errors at the imports before it, which perl gives first.
-func (c *chartChecker) found(path string, source []byte) ([]infer.Diagnostic, error) {
+// uncheckedRest ends what a command says of a file the chart refuses.
+const uncheckedRest = "; nothing else in the file was checked"
+
+// open is the analysis of the file at path and what check reports of it, the refusal last. The analysis of a file the
+// chart refuses is nil.
+func (c *chartChecker) open(path string, source []byte) (*infer.NodeFileAnalysis, []infer.Diagnostic, error) {
 	res, err := c.analyze(path, source)
 	var refused *infer.NodeRefusal
 	switch {
 	case errors.As(err, &refused):
-		return append(slices.DeleteFunc(importErrors(refused.Loaded), func(d infer.Diagnostic) bool { return int(d.StartByte) > refused.Byte }), refusal(refused, source)), nil
+		return nil, append(slices.DeleteFunc(importErrors(refused.Loaded), func(d infer.Diagnostic) bool { return int(d.StartByte) > refused.Byte }), refusal(refused, source)), nil
 	case err != nil:
-		return nil, err
+		return nil, nil, err
 	}
 	for i, d := range res.Diagnostics {
 		if d.Unread.Module != "" {
@@ -125,7 +134,7 @@ func (c *chartChecker) found(path string, source []byte) ([]infer.Diagnostic, er
 	}
 	diags := append(append(loaderDiagnostics(res, source), c.unsearched(res.Loaded)...), res.Diagnostics...)
 	slices.SortStableFunc(diags, func(a, b infer.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
-	return diags, nil
+	return res, diags, nil
 }
 
 // refusal is the diagnostic for a file the chart refuses. After an import that was not read, or not in full, it is a
@@ -155,7 +164,6 @@ func refusal(r *infer.NodeRefusal, src []byte) infer.Diagnostic {
 		d.Severity, d.Suggestion, d.Unread = infer.Info, settles(from[0], found), from[0]
 		d.Message = fmt.Sprintf("psc cannot read the file past this point: %s, unless %s, allows it", why, load.Causes(from, src))
 	}
-	d.Message += "; nothing else in the file was checked"
 	return d
 }
 
@@ -392,12 +400,15 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis, source []byte) []infer.Diagn
 		failed[u.Pos] = true
 		if !noted[u.Module] {
 			noted[u.Module] = true
-			why, _, _ := strings.Cut(strings.TrimPrefix(u.Reason, elsewhere), ": ")
+			why, more, _ := strings.Cut(strings.TrimPrefix(u.Reason, elsewhere), ": ")
+			if what, _, _ := strings.Cut(more, ": "); what != "" && (strings.HasPrefix(why, "line ") || strings.HasSuffix(why, "'s top level")) {
+				why += ": " + what // a place alone says nothing
+			}
 			if strings.HasPrefix(u.Reason, elsewhere) {
 				why = elsewhere + why
 			}
 			out = append(out, infer.Diagnostic{StartByte: uint32(u.Pos - 1), EndByte: uint32(u.Pos), Severity: infer.Info,
-				Code: CodeUnreadImport, Message: u.Module + " is " + why, Suggestion: settles(u, ""), Unread: u})
+				Code: CodeUnreadImport, Message: u.Module + " is " + why, Kept: u.Module + " is not found", Suggestion: settles(u, ""), Unread: u})
 		}
 	}
 	var uses []use
@@ -427,7 +438,7 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis, source []byte) []infer.Diagn
 			}
 		}
 		if !failed[from.Pos] {
-			word := cmp.Or(u.Name, wordAt(source, u.Pos))
+			word := cmp.Or(u.Name, bareWordAt(source, u.Pos))
 			s := use{name: word, at: u.Pos, from: []load.Unread{from}}
 			if u.Hints {
 				s.feature = load.FeatureOf(word)
@@ -453,12 +464,14 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis, source []byte) []infer.Diagn
 		if len(all) > 1 {
 			them = "they"
 		}
-		msg := fmt.Sprintf("psc cannot tell what %s; %s may come from %s", listed(all), them, load.Causes(u.from, source))
+		cause, others := load.Causes(u.from, source), ""
 		if slices.ContainsFunc(all, func(o use) bool { return o.others }) {
-			msg += ", or another import above"
+			others = ", or another import above"
 		}
+		msg := fmt.Sprintf("psc cannot tell what %s; %s may come from ", listed(all), them)
 		out = append(out, infer.Diagnostic{StartByte: uint32(u.at), EndByte: uint32(u.at + len(u.name)), Severity: infer.Info,
-			Code: CodeUnreadImport, Message: msg, Suggestion: settles(u.from[0], supplying(all)), Unread: u.from[0]})
+			Code: CodeUnreadImport, Message: msg + cause + others, Kept: msg + load.WithoutLine(cause) + others,
+			Suggestion: settles(u.from[0], supplying(all)), Unread: u.from[0]})
 	}
 	return out
 }
@@ -482,8 +495,8 @@ func listed(uses []use) string {
 	return strings.Join(out[:len(out)-1], ", ") + " and " + out[len(out)-1] + " are"
 }
 
-// wordAt is the word of source at byte at.
-func wordAt(source []byte, at int) string {
+// bareWordAt is the word of source at byte at, without a package or a quote after it.
+func bareWordAt(source []byte, at int) string {
 	n := bytes.IndexFunc(source[at:], func(c rune) bool { return c != '_' && !unicode.IsLetter(c) && !unicode.IsDigit(c) })
 	if n < 0 {
 		n = len(source) - at

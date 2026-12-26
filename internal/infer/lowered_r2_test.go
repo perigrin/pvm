@@ -37,7 +37,7 @@ func TestMaybeInfInIntSlotIsSilent(t *testing.T) {
 // caller that result, and a slot judges it as it judges the builtin's own:
 // without the Undef the builtin gives only when it fails. perl 5.42 -w is
 // silent on each case below, explicit return or implicit, and on a broad
-// Scalar or a Hole's Any returned the same way.
+// Scalar or an unknown value returned the same way.
 func TestUserSubReturningBuiltinResult(t *testing.T) {
 	for _, src := range []string{
 		"sub xfileno { return fileno $_[0] }\nprint \"same\\n\" if xfileno(\\*STDOUT) == fileno \\*STDOUT;\n",
@@ -61,7 +61,7 @@ func TestUserSubReturningBuiltinResult(t *testing.T) {
 // readline in print's list hands print the lines it reads, each a Str,
 // and none at all at end of file: the empty list is no argument, so it is
 // never Void there. perl 5.42 -w is silent on each case below, and on a
-// broad Scalar or a Hole's Any printed the same way.
+// broad Scalar or an unknown value printed the same way.
 func TestPrintOfReadlineIsNotVoid(t *testing.T) {
 	for _, src := range []string{
 		"my $laststash = \"main\";\nprint readline(*{$laststash.\"::DATA\"});\n__DATA__\nline\n",

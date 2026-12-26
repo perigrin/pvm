@@ -7,8 +7,6 @@ import (
 	"testing"
 
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/lower"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -30,20 +28,10 @@ func TestSubBodyDeclNarrows(t *testing.T) {
 	wantSilent(t, "sub f { my $x = 1; return $x + 1 }\nf();\n")
 
 	src := "sub f { my $x = 1; return $x }\n"
-	root := parse.Parse([]byte(src))
-	f := lower.Lower(root)
-	_, _, st := infer.Analyze(f, lower.NewPositions(root, f), nil, infer.Options{})
+	_, _, st := analyzeSourceFull(t, []byte(src))
 	if sym, ok := st.LookupAll("$x"); !ok || sym.Type != types.Int {
 		t.Errorf("%q: $x is %v (found %v), want Int", src, sym.Type, ok)
 	}
-}
-
-// A bare block is a scope: its `my` is not the variable outside it. perl
-// 5.42 -w prints 6 silently for the first, and warns "Use of
-// uninitialized value $x in addition" on the control.
-func TestBareBlockIsAScope(t *testing.T) {
-	wantSilent(t, "my $x = 5;\n{ my $x = undef; }\nprint $x + 1, \"\\n\";\n")
-	wantReported(t, "{ my $x = undef; print $x + 1, \"\\n\"; }\n", infer.CodeCoercionMismatch)
 }
 
 // `for my $i ($n)` runs its body once with $i aliased to $n: $i is the
@@ -54,16 +42,6 @@ func TestBareBlockIsAScope(t *testing.T) {
 func TestForMyDefinesItsVariable(t *testing.T) {
 	wantSilent(t, "my $n = 3;\nmy $i = undef;\nfor my $i ($n) { print $i + 1, \"\\n\"; }\n")
 	wantReported(t, "my $n = 3;\nforeach my $j ($n) { $j = undef; }\nprint $n + 1, \"\\n\";\n", infer.CodeCoercionMismatch)
-}
-
-// A `for my $i` loop scopes $i: the outer $i is not the loop's, and the
-// body's writes to $i do not reach it. perl 5.42 -w prints 6 silently for
-// the first two, and warns "Use of uninitialized value $i in addition" on
-// the control, which reads the loop's own $i after setting it undef.
-func TestForMyScopesItsVariable(t *testing.T) {
-	wantSilent(t, "my $i = 5;\nmy $n = 3;\nfor my $i ($n) { $i = undef; }\nprint $i + 1, \"\\n\";\n")
-	wantSilent(t, "my $i = 5;\nmy @l = (1, 2);\nfor my $i (@l) { $i = undef; }\nprint $i + 1, \"\\n\";\n")
-	wantReported(t, "my $n = 3;\nfor my $i ($n) { $i = undef; print $i + 1, \"\\n\"; }\n", infer.CodeCoercionMismatch)
 }
 
 // A variable a named sub writes is widened to its sigil type where the sub

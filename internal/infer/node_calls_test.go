@@ -33,11 +33,14 @@ func writeFiles(t testing.TB, dir string, files map[string]string) string {
 
 // indexed analyses src, written as main.pl in a directory of its own, through a NodeProjectIndex on inc, and returns
 // the index, the analysis and its root.
-func indexed(t testing.TB, inc load.INC, src string) (*infer.NodeProjectIndex, *infer.NodeFileAnalysis, cst.SPPFNode) {
+func indexed(t testing.TB, inc load.INC, src string, opts ...infer.Options) (*infer.NodeProjectIndex, *infer.NodeFileAnalysis, cst.SPPFNode) {
 	t.Helper()
 	path := filepath.Join(writeFiles(t, t.TempDir(), map[string]string{"main.pl": src}), "main.pl")
 	idx := infer.NewNodeProjectIndex(inc)
 	idx.FollowSource = true
+	for _, o := range opts {
+		idx.Options = o
+	}
 	res, err := idx.AnalyzeFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -714,8 +717,9 @@ func TestNodeInferPortQualifiedMethod(t *testing.T) {
 }
 
 // TestNodeInferFailureUndef: a builtin's Undef that CORE.tpm writes Maybe[T], one it gives only when it fails, is not
-// held against its result in an operand: perl 5.42.0 -w prints "1>" for both of the first two silently. prototype's
-// undef is normal use, and perl warns "Use of uninitialized value in concatenation" on the last.
+// held against its result in an operand: perl 5.42.0 -w prints "1>" for both of the first two silently. Nor is the undef
+// of normal use that it writes T|Undef, as prototype's: perl warns "Use of uninitialized value in concatenation" on the
+// last, and WarnPossibleUndef alone reports it.
 func TestNodeInferFailureUndef(t *testing.T) {
 	for _, tc := range []struct {
 		src  string
@@ -723,7 +727,7 @@ func TestNodeInferFailureUndef(t *testing.T) {
 	}{
 		{"my $s = fileno(STDOUT) . \">\";\n", 0},
 		{"my $s = scalar(fileno(STDOUT)) . \">\";\n", 0},
-		{"my $p = prototype(sub {}) . \"x\";\n", 1},
+		{"my $p = prototype(sub {}) . \"x\";\n", 0},
 	} {
 		if got := coercions(t, tc.src); len(got) != tc.want {
 			t.Errorf("%q: %+v, want %d reported", tc.src, got, tc.want)
@@ -856,4 +860,145 @@ func TestNodeInferEmptyListReturn(t *testing.T) {
 			t.Errorf("%s\n%v, want %d", tc.src, res.Diagnostics, tc.want)
 		}
 	}
+}
+
+// TestPossibleUndefInPrintList: the undef of a builtin CORE.tpm declares T|Undef is possible, so WarnPossibleUndef alone
+// reports it, in print's list, an operand, another builtin's argument, a variable and a sub's return, and one that is
+// all a call gives is reported by default. perl 5.42.0 -w is silent on each of the first and says "Use of uninitialized
+// value" of each of the others.
+func TestPossibleUndefInPrintList(t *testing.T) {
+	const one = `sub one ($) { return $_[0] } `
+	const b = `use Scalar::Util qw(blessed); my $r = bless {}, "F"; `
+	possible := []string{
+		one + `print prototype(\&one), "\n";`,
+		one + `print "a" . prototype(\&one);`,
+		one + `print uc(prototype(\&one));`,
+		one + `my $p = prototype(\&one); print $p, "\n";`,
+		one + `print scalar(prototype(\&one)), "\n";`,
+		one + `sub k { return prototype(\&one) } print k(), "\n";`,
+		`my %h = (a => 1); print "a" . each(%h);`,
+		`sub w { return "a" . wantarray } my $v = w();`,
+		one + `print uc($_ = prototype(\&one));`,
+		one + `my @a; print uc($a[0] = prototype(\&one));`,
+		b + `my $x = blessed($r); print lc($x);`,
+		b + `my $x = 1; if (!@ARGV) { $x = blessed($r) } print lc($x);`,
+		one + `my $p = prototype(\&one); if (!defined $p) { print "none" } print lc($p);`,
+		`my $x = undef; for (1, 2) { print $x + 1 if $_ == 2; $x = 5 }`,
+		b + `my $x = undef; for (1) { $x = blessed($r) } print lc($x);`, // what a loop leaves
+		`use feature "try"; ` + b + `my $x = blessed($r); try { 1 } catch ($e) { $x = undef } print lc($x);`,
+	}
+	certain := []string{
+		`print undef, "\n";`,
+		`sub e { return undef } print e(), "\n";`,
+		`print "a" . scalar(undef);`,
+		one + `my $p = prototype("CORE::print"); if (!defined $p) { print $p . "a" }`,
+		one + `my $p = prototype("CORE::print"); unless (defined $p) { print lc $p }`,
+		`my $n = fileno(STDIN); close STDIN; $n = fileno(STDIN); if (!defined $n) { print $n + 1 }`,
+		`my $w = wantarray; if (!defined $w) { print $w + 1 }`,
+		one + `my $p = prototype(\&one); if (defined $p) { $p = undef } print $p . "a";`,
+		`my $n = fileno(STDIN); if (defined $n) { $n = undef } print $n + 1;`,
+		`for (1, 2) { my $p = prototype("CORE::print"); if (!defined $p) { print $p . "a" } }`,
+	}
+	for _, warn := range []bool{false, true} {
+		for i, src := range append(slices.Clone(possible), certain...) {
+			want := 1
+			if i < len(possible) && !warn {
+				want = 0
+			}
+			idx := infer.NewNodeProjectIndex(load.INC{})
+			idx.Options.WarnPossibleUndef = warn
+			res, err := idx.AnalyzeFile(filepath.Join(writeFiles(t, t.TempDir(), map[string]string{"main.pl": src + "\n"}), "main.pl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.Diagnostics) != want {
+				t.Errorf("warn %v: %s\n%v, want %d", warn, src, res.Diagnostics, want)
+			}
+		}
+	}
+}
+
+// TestUndefOnOnePathIsANote: an undef that one path of several gives, by a return of a sub of the file, an arm of a
+// ternary or a branch, is a note that says which line gives it (perigrin, 2026-12-26: "Give a note"), and one that every
+// path gives is an error. WarnPossibleUndef changes neither. perl 5.42.0 -w is silent on each of the first, run with no
+// argument or with one, and says "Use of uninitialized value" of each of the others in both runs.
+func TestUndefOnOnePathIsANote(t *testing.T) {
+	const m2 = "sub m2 {\n return undef unless $_[0]; return 'x' }\n"
+	const line2 = "; line 2 gives the undef, on one path of several"
+	const b = "use Scalar::Util qw(blessed); my $r = bless {}, 'F'; "
+	const lc = "type-mismatch call to lc: argument 1 expects Str, got Undef|Str"
+	for _, warn := range []bool{false, true} {
+		for _, tc := range []struct {
+			src  string
+			note string
+		}{
+			{m2 + "print m2(1);", "type-mismatch call to print: argument 1 expects Str, got Undef|Str" + line2},
+			{m2 + "print 'a' . m2(1);", `coercion-mismatch right operand of ".": expected Str, got Undef|Str` + line2},
+			{m2 + "my $v = m2(1); print uc($v);", "type-mismatch call to uc: argument 1 expects Str, got Undef|Str" + line2},
+			{m2 + "sub k { my $r = m2(1); return $r }\nprint k();", "type-mismatch call to print: argument 1 expects Str, got Undef|Str" + line2},
+			{m2 + "print uc($_ = m2(1));", "type-mismatch call to uc: argument 1 expects Str, got Undef|Str" + line2},
+			{m2 + "print '' || m2(1);", "type-mismatch call to print: argument 1 expects Str, got Undef|Str" + line2},
+			{"sub c { return 1 if $_[0];\n return }\nprint 1 + c(1);", `coercion-mismatch right operand of "+": expected Num, got Undef|Int` + line2},
+			{"print !@ARGV ? 'x' :\n undef;", "type-mismatch call to print: argument 1 expects Str, got Undef|Str" + line2},
+			{"my $x = 'a'; if (@ARGV) {\n $x = undef } print uc($x);", "type-mismatch call to uc: argument 1 expects Str, got Undef|Str" + line2},
+			{"my $x =\n undef; $x = 'a' if !@ARGV; print uc($x);", "type-mismatch call to uc: argument 1 expects Str, got Undef|Str" + line2},
+			// The other path gives a possible one, or none.
+			{b + "my $x =\n undef; if (@ARGV) { $x = blessed($r) } print lc($x);", lc + line2},
+			{b + "my $x = blessed($r); if (!@ARGV) {\n $x = undef } print lc($x);", lc + line2},
+			{b + "my $x; if (@ARGV) { $x = blessed($r) } else {\n $x = undef } my $y = $x; print lc($y);", lc + line2},
+			{b + "my $x; if (!@ARGV) {\n $x = undef } else { $x = blessed($r) } print lc($x);", lc + line2},
+			{b + "my $x = @ARGV ? 'a' :\n undef; eval { defined $x or die; $x = blessed($r) }; print lc($x);", lc + line2},
+			{"my $p = prototype('CORE::print'); if (!@ARGV) {\n $p = undef } print lc($p);", lc + line2},
+			{"my $p =\n undef; $p = prototype('CORE::lc') if @ARGV; print lc($p);", lc + line2},
+			{"my $x = @ARGV ? 'a' :\n undef; eval { defined $x or die; $x = 'b' }; print lc($x);", lc + line2},
+			{"sub e { return undef } print e();", ""},
+			{"sub e { return undef if $_[0]; return } print 'a' . e();", ""},
+			{"print @ARGV ? undef : undef;", ""},
+			{"my $x = 'a'; if (@ARGV) { $x = undef } else { $x = undef } print uc($x);", ""},
+		} {
+			idx := infer.NewNodeProjectIndex(load.INC{})
+			idx.Options.WarnPossibleUndef = warn
+			res, err := idx.AnalyzeFile(filepath.Join(writeFiles(t, t.TempDir(), map[string]string{"main.pl": tc.src + "\n"}), "main.pl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			severity := infer.Info
+			if tc.note == "" {
+				severity = infer.Error
+			}
+			if ds := res.Diagnostics; len(ds) != 1 || ds[0].Severity != severity || tc.note != "" && messages(ds)[0] != tc.note {
+				t.Errorf("warn %v: %s\n%v, want one %v %q", warn, tc.src, ds, severity, tc.note)
+			}
+		}
+	}
+}
+
+// TestNodeEachOnce holds each to preorder, which notes every node: the same nodes, each once, in the same order, also
+// under a node of several readings and where empty nodes share their place.
+func TestNodeEachOnce(t *testing.T) {
+	check := func(src string, got, want []cst.ID) {
+		if !slices.Equal(got, want) {
+			t.Errorf("%q: each passes %d nodes, want %d", src, len(got), len(want))
+		}
+	}
+	for _, src := range []string{
+		"my ($x, @y) = (1, [2, {}], sub { return $_[0] });\n",
+		"sub f {} f(); ;; {;} {;} for (;;) { last } if (1) {} else {}\n",
+		"my @r = map { +{ a => $_ } } 1 .. 3; print {*STDOUT} <<E, \"$r[0]{a} @{[ 1 ]}\";\nx $r[1]\nE\n",
+	} {
+		root := nodeSPPF(t, src).Root()
+		check(src, infer.NodeEach(root), nodeIDs(preorder(root)))
+	}
+	src, root, print := printFh(t, "my $fh = \\*STDOUT; ")
+	if print.Readings() != 2 {
+		t.Fatalf("%q: %d readings, want 2", src, print.Readings())
+	}
+	check(src, infer.NodeEach(root), nodeIDs(preorder(root)))
+}
+
+func nodeIDs[N cst.Node[N]](ns []N) (ids []cst.ID) {
+	for _, n := range ns {
+		ids = append(ids, n.ID())
+	}
+	return ids
 }

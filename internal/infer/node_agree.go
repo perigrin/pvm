@@ -127,8 +127,8 @@ func joinRest(a, b Symbol) Symbol {
 		return a
 	}
 	return Symbol{Name: a.Name, Type: a.Type, ElemType: a.ElemType, Kind: a.Kind, StartByte: a.StartByte,
-		EndByte: a.EndByte, decl: a.decl, body: a.body, our: a.our, written: a.written, was: a.was, PossibleUndef: a.PossibleUndef,
-		earlierTurn: a.earlierTurn}
+		EndByte: a.EndByte, decl: a.decl, body: a.body, our: a.our, written: a.written, was: a.was, PossibleUndef: a.PossibleUndef, undefAt: a.undefAt,
+		earlierTurn: a.earlierTurn, opened: a.opened}
 }
 
 // walkedReading is one reading as it was walked: its type, its frame, what it found of the nodes under it, what it left
@@ -164,6 +164,14 @@ func same[T comparable](c *comparison, differ *bool, a, b T) {
 	}
 }
 
+// sameList is same for two lists, of which an empty one says nothing.
+func sameList(c *comparison, differ *bool, a, b listReturn) {
+	if !slices.Equal(a, b) {
+		c.full = false
+		*differ = *differ || len(a) > 0 && len(b) > 0
+	}
+}
+
 // symbols compares what two readings leave a name. What the comparison takes as unknown, and what is no part of what a
 // name is, is evened out first, and then the two are compared whole, so a field Symbol gains is compared too.
 func (c *comparison) symbols(v scopedName, a, b entry) {
@@ -174,7 +182,7 @@ func (c *comparison) symbols(v scopedName, a, b entry) {
 	same(c, &c.vars, knownOf(v, a.Type), knownOf(v, b.Type))
 	same(c, &c.vars, a.ElemType, b.ElemType)
 	same(c, &c.declare, a.ReturnType, b.ReturnType)
-	same(c, &c.declare, a.list, b.list)
+	sameList(c, &c.declare, a.list, b.list)
 	same(c, &c.vars, a.ClassType, b.ClassType)
 	for k := range a.KeyTypes {
 		same(c, &c.vars, a.KeyTypes[k], b.KeyTypes[k])
@@ -185,7 +193,7 @@ func (c *comparison) symbols(v scopedName, a, b entry) {
 	b.Type, b.ElemType, b.ReturnType, b.list, b.ClassType, b.KeyTypes = a.Type, a.ElemType, a.ReturnType, a.list, a.ClassType, a.KeyTypes
 	// Where it is declared and as what, what a `my sub` of its name was before, and the marks that only a warning reads.
 	b.StartByte, b.EndByte, b.decl, b.written, b.was = a.StartByte, a.EndByte, a.decl, a.written, a.was
-	b.PossibleUndef, b.earlierTurn = a.PossibleUndef, a.earlierTurn
+	b.PossibleUndef, b.undefAt, b.earlierTurn, b.opened = a.PossibleUndef, a.undefAt, a.earlierTurn, a.opened
 	if !reflect.DeepEqual(a.Symbol, b.Symbol) {
 		c.full, c.declare = false, true
 	}
@@ -212,8 +220,8 @@ func agree(kept []int, walked []walkedReading, ends armEnds) agreement {
 			c.declare = c.declare || !a.state.same(b.state)
 			if a.returns.known && b.returns.known {
 				same(c, &c.returns, a.returns.t, b.returns.t)
-				same(c, &c.returns, a.returns.list, b.returns.list)
-			} else if a.returns != b.returns {
+				sameList(c, &c.returns, a.returns.list, b.returns.list)
+			} else if !reflect.DeepEqual(a.returns, b.returns) {
 				c.full = false
 			}
 		}

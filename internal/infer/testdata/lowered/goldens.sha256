@@ -38,7 +38,8 @@ f423389c5b51173daccb26441a8d1e15dafd49ec311697f0a1aa450630240812  calls/undef.go
 a8f97ce1bed796d42190550bfd57f0dc9e701e8f3f815736e47ff407e769548c  calls/user_forward.golden
 af086c8f2824d4f367fc2dbb6432d975a7b6f7d4a8b3c0f13bb33555d640d752  calls/user_return.golden
 abfc0d5d67ab28a0ce8c2e2c1178611399f547583776e4167f0b25a6e7c0dccb  decl/block.golden
-80228ab05489532a539891b4be3d1504be9c130ad4fcc1da8c9ff0f68db49853  decl/list.golden
+# At the commit that records what a list assignment gives: perigrin, 2026-12-26, "Yes to both" (rulings.md, "Three goldens for the values of a list assignment").
+49cb061b817a4ab08cba049d697df0a116227536f0807f6b8d9d8feecfa7fbfa  decl/list.golden
 5a5db187ebf9c032b0f07e3d0782eb458381ae8a2dab5f1868eaabfc446932e0  decl/local.golden
 7aa07eb2377e3c61b018dcab1ca4c6d2963c05fb29cfca28cfb236a454d93717  decl/my.golden
 a7a2594683339b4a016bf0e0f0ed696b27ef57a1ab4181292aeb1d1d414208fb  decl/our.golden
@@ -146,7 +147,8 @@ e974e26dd558880f773bfd878be64ec6d351ba18e2f8ed864bbf02434ec47921  ops/foreach_al
 c1c55671f5bdc27ef05cca539469f80469d5bf6ca015beb5a5a953a05fe0d96e  ops/hashref_arith.golden
 7c42489534f2763a3c20c2ceae73a90349658cda8733f0d83657c03ab9a64aaa  ops/incr.golden
 1c9dde1cae079a8a5632271f6769fdc8b40d1fb9e60350c0d4b7d2fb7d991fb1  ops/isa.golden
-776445bdee6d183c4c1357629d03472045dec79a6fecb171c8a1059ed4b04fce  ops/list_assign.golden
+# At the commit that records what a list assignment gives: perigrin, 2026-12-26, "Yes to both" (rulings.md, "Three goldens for the values of a list assignment").
+d607056a8986799412de9e5a61057bef8a24a6dcac3e650b2acf42ea740803e0  ops/list_assign.golden
 bf727ead553e89ff3a5c4778f6b9bc29e28f5c686d1d3830ebbdf130322ef094  ops/logical.golden
 286f62cf221945e15a586ad03ef389a32e0c3862cdba45a9d13b7e131b84547b  ops/neg.golden
 af9a5841d83751c022c636fcb3ea46be3e0e486332cb965dc82952bfbed29550  ops/not.golden
@@ -224,7 +226,8 @@ eaf509d1ff45013d7e3943a845caf1b4603a9d916bf07afdd519678e83b5abf7  vars/index_ref
 50ea955ce3a14dd7943267ec1c7e9a2ce95941feb88ef36b1f5bba6ab307bea7  vars/interp.golden
 7abd50bb204c7ae753862d230bac5d37a4a2a2fc42ee94942c6306561ee83ebd  vars/key_ref.golden
 d69b69575ade7cb1b24e9aeaa0f25ca48af7673f0ec0e37b9ea2fa44d4c989ac  vars/kv_slice.golden
-f5eb90d2ae55c754cba79409f1494b970b93f0891bb3b394249e0c7973c054e4  vars/list_decl_aggregate.golden
+# At the commit that records what a list assignment gives: perigrin, 2026-12-26, "Yes to both" (rulings.md, "Three goldens for the values of a list assignment").
+a05ed77201e106fc117f9efbd0048f587d7de79625571bf597fb174c65013e1f  vars/list_decl_aggregate.golden
 8d8e0f46a7d17c0d6301a3b61109c9fd13545f9ddcf2646d4a3397a8a111cc72  vars/list_slice.golden
 1eecf4ae08de9978c81649fcf57daf16bbbaab2bbd02934d1ebdb49e8d0e8900  vars/mixed_element.golden
 eea92eaa57fc7a512d61248bb2d5e286cc440eb4895a983c04cb579601e3b9ae  vars/nested_element.golden

@@ -54,6 +54,9 @@ var coercionTargets = map[Type]Type{
 	Num:     numifiable,
 	Int:     numifiable, // "To Integer": as Num, then truncated toward zero
 	Boolean: booleanisable,
+	// The paper's section does not list this one. perl makes a string of the value and compiles it: perl 5.42.0 -w is
+	// silent on `"a" =~ $p` and `split $p, "bab"` for a string, a number, a boolean, a reference and an object.
+	Regex: stringifiable,
 }
 
 // IsCoercible reports whether Perl will convert a value of type from into a

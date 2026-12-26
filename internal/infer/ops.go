@@ -49,7 +49,7 @@ func (a *analysis) infix(n lower.Node, op, shapes string, l, r lower.Node) types
 		return types.Unknown
 	}
 	a.checkOperand(l, builtinArgType(sigs, 0), op, "left")
-	a.checkOperand(r, patternType(op, builtinArgType(sigs, 1)), op, "right")
+	a.checkOperand(r, builtinArgType(sigs, 1), op, "right")
 	result := builtinReturns(sigs, types.UnknownCtx)
 	if op == "<=>" {
 		return spaceshipResult(a.typeOf(l), a.typeOf(r), result)
@@ -444,6 +444,7 @@ func (a *analysis) lossyCoercion(n lower.Node, actual, expected types.Type) bool
 	if defined := expected &^ types.Undef; defined != types.Unknown {
 		expected = defined
 	}
+	written := actual
 	actual = numified(finite(actual), expected)
 	if actual == types.Unknown || expected == types.Unknown {
 		return false
@@ -451,8 +452,7 @@ func (a *analysis) lossyCoercion(n lower.Node, actual, expected types.Type) bool
 	from := actual
 	actual = numified(readLeg(actual, expected, types.DualVar, types.Num), expected)
 	dualToValue := from&types.DualVar != 0 && types.TypeSatisfies(actual, expected)
-	refToValue := types.IsSubtype(expected, types.Str) &&
-		actual&types.Ref != 0 && types.IsSubtype(actual, types.Str|types.Ref)
+	refToValue := actual&lostRef(expected) != 0 && types.IsSubtype(actual, types.Str|types.Ref)
 	strToNum := types.IsSubtype(expected, types.Num) && types.IsSubtype(actual, types.Str) &&
 		actual&^(types.Num|types.NaN|types.Inf) != 0
 	if !dualToValue && !refToValue && !strToNum {
@@ -468,7 +468,7 @@ func (a *analysis) lossyCoercion(n lower.Node, actual, expected types.Type) bool
 			EndByte:   uint32(end),
 			Severity:  Warning,
 			Code:      CodeLossyCoercion,
-			Message:   fmt.Sprintf("lossy coercion of %s to %s", from, expected),
+			Message:   fmt.Sprintf("lossy coercion of %s to %s", written, expected),
 		})
 	}
 	return true

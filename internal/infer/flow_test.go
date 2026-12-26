@@ -7,26 +7,8 @@ import (
 	"testing"
 
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/lower"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
-
-// wantSilent fails for each diagnostic src draws on the lowered path.
-func wantSilent(t *testing.T, src string) {
-	t.Helper()
-	for _, d := range loweredDiags(src) {
-		t.Errorf("%q: diagnostic %q, want none", src, d.Message)
-	}
-}
-
-// wantReported fails unless src draws exactly one diagnostic of code.
-func wantReported(t *testing.T, src string, code string) {
-	t.Helper()
-	if diags := loweredDiags(src); len(diags) != 1 || diags[0].Code != code {
-		t.Errorf("%q: diagnostics %v, want one %s", src, diags, code)
-	}
-}
 
 // perl short-circuits `&&` and `and`, so their right operand runs only
 // where the left is true, and `||` and `or` theirs only where it is false.
@@ -39,7 +21,7 @@ func TestDefinedAndNarrowsRightOperand(t *testing.T) {
 		"my $ch = undef;\nmy $at = 1;\n$at-- if defined $ch and $ch ne '';\n",
 		"my $ch = undef;\nif (!defined $ch or $ch ne ')') { print \"x\\n\" }\n",
 		"my $ch = undef;\nif (!defined $ch || $ch ne ')') { print \"x\\n\" }\n",
-		// A broad Scalar narrowed by defined, and a Hole's Any, may
+		// A broad Scalar narrowed by defined, and an unknown value, may
 		// still hold a Str.
 		"my $ch;\nif (defined $ch) { if (defined $ch and $ch eq '}') { print \"close\\n\" } }\n",
 		"my $ch = eval 'undef';\nif (defined $ch and $ch eq '}') { print \"close\\n\" }\n",
@@ -121,7 +103,7 @@ func TestBlessClassFromAssignedPackageVar(t *testing.T) {
 }
 
 // What a scalar variable holds after a branch join is a scalar value: a
-// Hole's Any, or eval STRING's, narrowed by a guard and assigned to it,
+// unknown value, or eval STRING's, narrowed by a guard and assigned to it,
 // is never Void, an array or a hash there. perl 5.42 -w is silent on each
 // case below (Math::Complex sets its $Inf so), and prints Inf.
 func TestBranchJoinNeverHoldsVoid(t *testing.T) {
@@ -136,7 +118,7 @@ func TestBranchJoinNeverHoldsVoid(t *testing.T) {
 	wantReported(t, "my $i = eval \"undef\";\nif (!defined $i) { print \"y\\n\" if $i eq 'x' }\n", infer.CodeCoercionMismatch)
 
 	src := "my $Inf;\nmy $i = eval \"9**9**9\";\nif (defined $i) { $Inf = $i }\nprint \"$Inf\\n\";\n"
-	got, _ := loweredSymbolType(t, src, "$Inf")
+	got, _ := symbolType(t, src, "$Inf")
 	if got != types.Any && got&types.Void != 0 {
 		t.Errorf("%q: $Inf is %v, want Any or a union without Void", src, got)
 	}
@@ -233,28 +215,15 @@ func TestExitsAndGuardsByCoreAndCarp(t *testing.T) {
 
 	t.Run("croak", func(t *testing.T) {
 		// croak and confess exit as Carp.tpm declares them, returning
-		// None, and the parser hands each call the signature it resolved:
-		// perl 5.42 -w, given no argument, is silent on both and prints
-		// 4. carp returns, so perl, given an argument, warns "Use of
-		// uninitialized value $x in addition (+)". A parse that resolves
-		// modules reads Carp.tpm; one that finds nothing else on disk is
-		// enough.
-		diags := func(src string) []infer.Diagnostic {
-			root := parse.ParseWithLoader([]byte(src), func(string) ([]byte, bool) { return nil, false })
-			f := lower.Lower(root)
-			_, d, _ := infer.Analyze(f, lower.NewPositions(root, f), nil, infer.Options{})
-			return d
-		}
+		// None: perl 5.42 -w, given no argument, is silent on both and
+		// prints 4. carp returns, so perl, given an argument, warns "Use
+		// of uninitialized value $x in addition (+)".
 		for _, exit := range []string{"croak", "confess"} {
 			src := "use Carp;\nmy $x = @ARGV ? undef : 3;\nunless (defined $x) { " + exit + " \"x\" }\nprint $x + 1, \"\\n\";\n"
-			for _, d := range diags(src) {
-				t.Errorf("%q: diagnostic %q, want none", src, d.Message)
-			}
+			wantSilent(t, src)
 		}
 		src := "use Carp;\nmy $x = @ARGV ? undef : 3;\nunless (defined $x) { carp \"x\" }\nprint $x + 1, \"\\n\";\n"
-		if d := diags(src); len(d) != 1 || d[0].Code != infer.CodeCoercionMismatch {
-			t.Errorf("%q: diagnostics %v, want one %s", src, d, infer.CodeCoercionMismatch)
-		}
+		wantReported(t, src, infer.CodeCoercionMismatch)
 	})
 }
 
@@ -282,16 +251,6 @@ func TestModifierGuardNarrowsContinuation(t *testing.T) {
 	}
 }
 
-// resolvedDiags is the diagnostics src draws on the lowered path from a
-// parse that resolves modules, finding none on disk: a `use Carp` reads
-// Carp.tpm.
-func resolvedDiags(src string) []infer.Diagnostic {
-	root := parse.ParseWithLoader([]byte(src), func(string) ([]byte, bool) { return nil, false })
-	f := lower.Lower(root)
-	_, d, _ := infer.Analyze(f, lower.NewPositions(root, f), nil, infer.Options{})
-	return d
-}
-
 // A qualified croak or confess ends its path as the bare one does, whether
 // Carp is imported or only loaded: perl 5.42 -w, given no argument, is
 // silent on each and prints 4.
@@ -299,7 +258,7 @@ func TestQualifiedCroakConfessAreExits(t *testing.T) {
 	for _, use := range []string{"use Carp;", "use Carp ();"} {
 		for _, exit := range []string{"Carp::croak", "Carp::confess"} {
 			src := use + "\nmy $x = @ARGV ? undef : 3;\nunless (defined $x) { " + exit + "(\"x\") }\nprint $x + 1, \"\\n\";\n"
-			for _, d := range resolvedDiags(src) {
+			for _, d := range diagsOf(t, src) {
 				t.Errorf("%q: diagnostic %q, want none", src, d.Message)
 			}
 		}
@@ -310,17 +269,7 @@ func TestQualifiedCroakConfessAreExits(t *testing.T) {
 // given an argument, warns "Use of uninitialized value $x in addition (+)".
 func TestQualifiedCallOtherPackageConfessNotExit(t *testing.T) {
 	src := "use Carp;\npackage Foo { sub confess { 1 } }\nmy $x = @ARGV ? undef : 3;\nunless (defined $x) { Foo::confess(\"x\") }\nprint $x + 1, \"\\n\";\n"
-	if d := resolvedDiags(src); len(d) != 1 || d[0].Code != infer.CodeCoercionMismatch {
-		t.Errorf("%q: diagnostics %v, want one %s", src, d, infer.CodeCoercionMismatch)
-	}
-}
-
-// \&Carp::confess takes a reference and calls nothing: perl 5.42 -w, given
-// an argument, warns "Useless use of single ref constructor in void
-// context" and "Use of uninitialized value $x in addition (+)".
-func TestQualifiedCodeRefIsNotExit(t *testing.T) {
-	src := "use Carp;\nmy $x = @ARGV ? undef : 3;\nunless (defined $x) { \\&Carp::confess }\nprint $x + 1, \"\\n\";\n"
-	if d := resolvedDiags(src); len(d) != 1 || d[0].Code != infer.CodeCoercionMismatch {
+	if d := diagsOf(t, src); len(d) != 1 || d[0].Code != infer.CodeCoercionMismatch {
 		t.Errorf("%q: diagnostics %v, want one %s", src, d, infer.CodeCoercionMismatch)
 	}
 }
