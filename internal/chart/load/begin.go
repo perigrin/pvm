@@ -2599,7 +2599,7 @@ func versionTruth(it item, version string) string {
 // a BEGIN block keeps its own prototype over one the block's require gave, as perl 5.42.0's later definition wins.
 // What any of them leaves unread, and a BEGIN block skipped, makes it dynamic. A module its top level requires is loaded,
 // and what it defines is the scope's this returns.
-func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *fileScope {
+func (s *session) topLevel(facts *Facts, st *statements, e *entry, module string) *fileScope {
 	set := func(decls []Decl, begin bool) {
 		for _, d := range decls {
 			switch {
@@ -2618,7 +2618,7 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 	sc := &fileScope{}
 	s.open = append(s.open, sc)
 	unread := func(why string) {
-		s.unknown(pkg + "'s top level: " + why)
+		s.unknown(module + "'s top level: " + why)
 		sc.defGaps = append(sc.defGaps, why)
 		facts.Dynamic = true
 	}
@@ -2628,20 +2628,21 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 			unread(eff.why)
 			continue
 		}
+		at := cmp.Or(eff.pkg, "main") // the package in force there, which the module's name need not be
 		switch eff.kind {
 		case unreadEffect:
-			sc.notRead(eff.class, eff.end, pkg)
+			sc.notRead(eff.class, eff.end, at)
 		case triedEffect:
 			if !s.fails(effect{kind: loadEffect, class: eff.class}) {
 				unread(eff.why)
 			}
-			sc.notRead(eff.class, eff.end, pkg)
+			sc.notRead(eff.class, eff.end, at)
 		case requireEffect:
-			s.require(sc, eff.path, eff.method, eff.end, pkg)
+			s.require(sc, eff.path, eff.method, eff.end, at)
 		case importEffect:
-			s.use(sc, use{module: eff.class, list: eff.list, listGiven: eff.listGiven, method: eff.method, end: eff.end, pkg: pkg, top: true})
+			s.use(sc, use{module: eff.class, list: eff.list, listGiven: eff.listGiven, method: eff.method, end: eff.end, pkg: at, top: true})
 		case loadEffect:
-			known := s.pragma(sc, eff.class, eff.end, pkg)
+			known := s.pragma(sc, eff.class, eff.end, at)
 			m := s.module(eff.class)
 			if !eff.eval && m.compiling != nil {
 				s.ask(ask{module: eff.class, loads: true})
@@ -2654,7 +2655,7 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 			default:
 				// its definitions' gaps are the module's, not unread imports making it dynamic
 				ds := &fileScope{}
-				s.define(ds, m, use{module: eff.class, end: eff.end, pkg: pkg}, false)
+				s.define(ds, m, use{module: eff.class, end: eff.end, pkg: at}, false)
 				for _, d := range ds.defined {
 					sc.defines(d)
 				}
@@ -2663,10 +2664,10 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 		case chdirEffect:
 			s.chdir(eff)
 		case libEffect, pushEffect, shiftEffect, popEffect, setIncEffect:
-			where := pkg + "'s top level: an @INC edit"
+			where := module + "'s top level: an @INC edit"
 			switch {
 			case eff.why != "":
-				s.unknown(pkg + "'s top level: " + eff.why)
+				s.unknown(module + "'s top level: " + eff.why)
 			case eff.kind == libEffect:
 				s.unshift(eff.list, where)
 			default:
