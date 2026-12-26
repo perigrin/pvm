@@ -559,10 +559,10 @@ func (w *nodeWalk[N]) slotReads(op, word, next N, settle bool) slotAnswer {
 }
 
 // brought is what the lists of the imports the loader could not read, before byte pos, make of the word name:
-// slotCall where one names it, slotUnknown where only one that perl may not run does, by a condition or in a BEGIN block
-// the loader could not read, where a list is not all literal words, unless perl has the name as a handle at the start, or
-// where the file may declare it, and slotHandle where none does. A list that names the
-// module itself, as `use parent 'Foo'`, names no sub. A `use` perl dies at is an import too, of the package in force.
+// slotCall where one names it, and slotHandle where none does. It is slotUnknown where the file may declare the word,
+// where only an import perl may not run names it, by a condition or in a BEGIN block the loader could not read, and where
+// a list is not all literal words, unless perl starts with a handle of the name. A list that names the module itself, as
+// `use parent 'Foo'`, names no sub. A `use` perl dies at is an import too, of the package in force.
 func (w *nodeWalk[N]) brought(name string, pos int) slotAnswer {
 	if d, _ := w.declaredSub(name, pos); d.maybe {
 		return slotUnknown
