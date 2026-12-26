@@ -5,6 +5,7 @@ package forest
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -162,6 +163,8 @@ type scopeGrammar struct {
 	decided, term, keyword, sig, plainSub []bool
 	// infix is the terminals that stand between two terms and begin none, by symbol id
 	infix []bool
+	// versioned is the rules of a use statement with a version after its module, by rule
+	versioned []bool
 }
 
 func buildScopeGrammar(tab *grammar.Tables) *scopeGrammar {
@@ -190,7 +193,9 @@ func buildScopeGrammar(tab *grammar.Tables) *scopeGrammar {
 			g.term[x] = true
 		}
 		g.infix = make([]bool, n)
-		for _, rule := range tab.Rules {
+		g.versioned = make([]bool, len(tab.Rules))
+		for i, rule := range tab.Rules {
+			g.versioned[i] = int(rule.LHS) == g.use && len(rule.RHS) > 3 && int(rule.RHS[3]) == g.bareword
 			if len(rule.RHS) > 2 && rule.RHS[0] == t && !g.term[rule.RHS[1]] {
 				g.infix[rule.RHS[1]] = true
 			}
@@ -317,10 +322,46 @@ func resolveWants(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, sco
 		f.Gaps = append(f.Gaps, gap)
 	}
 	slices.SortFunc(f.Gaps, func(a, b Gap) int { return cmp.Or(a.Pos-b.Pos, strings.Compare(a.Name, b.Name)) })
-	if len(r.dead) == 0 {
-		return -1, nil
+	at, wants := -1, []Want(nil)
+	if len(r.dead) > 0 {
+		at, wants = r.prune(f), r.wants
 	}
-	return r.prune(f), r.wants
+	if at < 0 {
+		r.useVersions(f)
+	}
+	return at, wants
+}
+
+// forcedVersion is what toke.c's S_force_version takes for a version: digits, _ and . after a digit or a v and a digit,
+// up to an isSPACE_A byte, ;, {, } or the end of the source. The lexer can have `v1` for a word.
+var forcedVersion = regexp.MustCompile(`^v?[0-9][0-9_.]*(?:[ \t-\r;{}]|\z)`)
+
+// useVersions settles, in each use or no statement read both ways, whether what stands after the module is its version
+// or opens its import list. The version is the BAREWORD a term can be too, so dead, which knows a token by its
+// terminal, cannot tell the two readings apart.
+func (r *resolver) useVersions(f *Forest) {
+	for i, nd := range f.Nodes {
+		if int(nd.Sym) != r.g.use || int(nd.From)+2 >= r.n {
+			continue
+		}
+		version := forcedVersion.Match(r.src[r.s.Raw[r.s.Tokens[nd.From+2].Index].Start:])
+		var kept []int32
+		for x := nd.Alt; x != 0; x = f.Alts[x].Next {
+			if r.g.versioned[f.Alts[x].Rule] == version {
+				kept = append(kept, x)
+			}
+		}
+		if len(kept) == 0 {
+			continue // read one way
+		}
+		f.Nodes[i].Alt = kept[0]
+		for j, x := range kept {
+			f.Alts[x].Next = 0
+			if j+1 < len(kept) {
+				f.Alts[x].Next = kept[j+1]
+			}
+		}
+	}
 }
 
 // newResolver is f's resolver, its braces matched and its declarations read; nil for a grammar resolve leaves alone.
@@ -396,7 +437,7 @@ func (r *resolver) declarations(f *Forest) {
 			lhs := r.tab.Rules[nd.Rule].LHS
 			if lhs == r.g.use {
 				list := from + 2 // after the use and its module
-				if list < r.n && startsVersion(r.text(list)) {
+				if list < r.n && forcedVersion.Match(r.src[r.byte(list):]) {
 					list++
 				}
 				r.lists[list] = true
@@ -452,12 +493,6 @@ func (r *resolver) declarations(f *Forest) {
 			r.declare(f, nd)
 		}
 	}
-}
-
-// startsVersion is whether toke.c takes t, the token after a use's module, for the module's version (force_version).
-func startsVersion(t string) bool {
-	v := strings.TrimPrefix(t, "v")
-	return v != "" && v[0] >= '0' && v[0] <= '9' && strings.Trim(v, "0123456789._") == ""
 }
 
 // declare records the sub a declaration statement names, if it names one:

@@ -714,17 +714,17 @@ use lib 0 ~zap;	BAREWORD	use lib 0 ('zap');
 $o->use(foo ~x 3);	MULOP	$o->use('foofoofoo');
 $z = $h{use} ~x 3;	MULOP	($z = ($h{'use'} x 3));
 use lib v0 ~x;	BAREWORD	use lib v0 ('x');
-use lib v0.1.2 ~x, 2;	REFUSED	use lib v0.1.2 ('x', 2);
+use lib v0.1.2 ~x, 2;	BAREWORD	use lib v0.1.2 ('x', 2);
 use lib v0 ~x x 3;	BAREWORD	use lib v0 ('xxx');
 use lib v0 x ~x 3;	MULOP	use lib v0 ('xxx');
 use lib v0 ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
 use lib v0 ~x => 1;	BAREWORD	use lib v0 ('x', 1);
 use lib v0, ~x;	BAREWORD	use lib (v0, 'x');
-use lib v0 . 1 ~x 3;	MULOP	refused: syntax error at -e line 1, near "use lib v0 ."
+use lib v0 . 1 ~x 3;	REFUSED	refused: syntax error at -e line 1, near "use lib v0 ."
 use lib v1x ~x 3;	MULOP	use lib ('v1xv1xv1x');
 use lib v ~x 3;	MULOP	use lib ('vvv');
 no lib v0 ~x;	BAREWORD	no lib v0 ('x');
-sub x () {7} use lib v0 ~x / 2;	BAREWORD|FUNC0SUB	sub x () { 7; } use lib v0 (3.5);
+sub x () {7} use lib v0 ~x / 2;	BAREWORD	sub x () { 7; } use lib v0 (3.5);
 $z = v1.2 ~x 3;	MULOP	($z = "\cA\cB\cA\cB\cA\cB");
 @z = ($o->no) ~x 3;	MULOP	(@z = (($o->no) x 3));
 @z = ($o->use) ~x 3;	MULOP	(@z = (($o->use) x 3));
@@ -810,6 +810,20 @@ use lib v0 ~x && 3;	BAREWORD	use lib v0 (3);
 use lib ~x || 3;	BAREWORD	use lib ('x');
 use lib v0 ~x || 3;	BAREWORD	use lib v0 ('x');
 use lib ~x {1};	METHCALL0	refused: Can't locate object method "x" via package "1" (perhaps you forgot to load "1"?) at -e line 1.
-use lib v0 ~x {1};	METHCALL0	refused: Can't locate object method "x" via package "1" (perhaps you forgot to load "1"?) at -e line 1.
+use lib v0 ~x {1};	REFUSED	refused: Can't locate object method "x" via package "1" (perhaps you forgot to load "1"?) at -e line 1.
 use lib ~x [1];	REFUSED	refused: syntax error at -e line 1, near "x ["
 use lib v0 ~x [1];	REFUSED	refused: syntax error at -e line 1, near "x ["
+use lib 1~x3;	MULOP	use lib ('111');
+no lib 1~x3;	MULOP	no lib ('111');
+use lib 1.2~x3;	MULOP	use lib ('1.21.21.2');
+use lib 1_0~x (3);	MULOP	use lib ('101010');
+no lib 1.~x 3, 4;	MULOP	no lib ('111', 4);
+sub x {7} use lib 007~x3;	MULOP	sub x { 7; } use lib ('777');
+use lib 1~x *3;	MULOP	use lib ((1 x *3));
+use lib v1.2~x3;	MULOP	use lib ("\cA\cB\cA\cB\cA\cB");
+use lib 1.2.3~x3;	REFUSED	use lib ("\cA\cB\cC\cA\cB\cC\cA\cB\cC");
+use lib v0 ~x $y;	REFUSED	refused: Can't call method "x" on an undefined value at -e line 1.
+no lib v0 ~x $y;	REFUSED	refused: Can't call method "x" on an undefined value at -e line 1.
+sub x {7} use lib v0 ~x % 3;	REFUSED	sub x { 7; } use lib v0 (x(%3));
+sub x {7} use lib v0 ~x x;	REFUSED	sub x { 7; } use lib v0 (x(x()));
+sub x {7} use lib v0 ~x "a";	REFUSED	sub x { 7; } use lib v0 (x('a'));

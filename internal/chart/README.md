@@ -500,7 +500,11 @@ The shared packed forest and everything after recognition.
   admits a call reading is scope's: resolve keeps the readings toke.c's
   `yyl_just_a_word` and `intuit_method` give it under the declarations in
   scope at its byte, then drops from the next token the readings toke.c's
-  expectation there rules out. Declared subs, packages, classes and features
+  expectation there rules out. In a `use` or `no` statement with two readings,
+  what stands after the module is its version or opens its import list; resolve
+  keeps the one toke.c's `S_force_version` has, a version where the bytes are
+  digits, `_` and `.`, after a `v` or not, up to a space, `;`, `{`, `}` or the
+  end of the file (`TestResolveUseVersion`). Declared subs, packages, classes and features
   come from the file's own forest; imports and library operators from the
   caller's `Scope`, each from its position. A hint (`$^H`, `%^H`: features,
   `strict`, `warnings`), a lexical export (`use builtin`, the builtin bundle
@@ -1605,8 +1609,21 @@ refused, `<snippet> <table|grammar> <byte>`.
   `internal/lexer` skips it anywhere, where perl refuses the file.
 - **Version tokens after `package`, `use` and `no`.** `grammar/versions.go`
   gives pvm's number or v-string the class toke.c forces it into, by its
-  shape, strict or lax. The lexer makes a v-string after a package or class
-  name only of a strict one, as `force_strict_version` does.
+  shape, strict or lax. It is the same `BAREWORD` a term can be, so a statement
+  can be left with both readings, and resolve keeps one. After
+  `1` or `v1.2`, `%a`, `&a` and `<<A` are read as an operator and its operand
+  only, where perl has the version and then a term; `<a>`, `/2/`
+  and `.5` there are refused, and perl takes them. After the
+  one-part `v1` the lexer expects a term, so all six read as perl has them.
+  `use Foo v1 *{"g"};` and `use Foo 007.5;` are read as a list alone, where
+  perl has the version `v1`, and `007`, and then a term. `use Foo v1 x $y;` is
+  refused, and so is `x` with an argument there after a declared `sub x`; perl
+  calls `x`.
+  A list that opens with
+  a v-string, `use Foo 1.2.3, 2;` or `use Foo 1.2.3."a";`, is
+  refused too. The lexer makes a
+  v-string after a package or class name only of a strict one, as
+  `force_strict_version` does.
 - **The repetition operator `x`.** `x` is the operator exactly where a token
   that completes a term precedes it (a class marked `Completes`), and a word
   elsewhere; after a statement-start token it takes every reading a plain

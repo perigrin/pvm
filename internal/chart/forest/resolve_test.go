@@ -185,6 +185,69 @@ func TestResolveScopeDecidedWords(t *testing.T) {
 	})
 }
 
+// TestResolveUseVersion: what stands after the module of a use or no is its version or opens its import list, as perl
+// 5.42.0 has it. Each row was run with a module whose VERSION and import print what they are given.
+func TestResolveUseVersion(t *testing.T) {
+	tab := committedTables(t)
+	const version, list, refused = "version", "list", "refused"
+	for _, c := range []struct{ src, want string }{
+		{"use Foo 1;", version}, {"no strict 1;", version}, {"use strict 99;", version}, {"use strict 1.0;", version},
+		{"use strict v1;", version}, {"no Foo v1;", version}, {"use Foo v1_0;", version}, {"use strict v1.0;", version},
+		{"use Foo v1.2.3;", version}, {"use Foo 1.2.3;", version}, {"use Foo 1_0;", version}, {"use Foo 007;", version},
+		{"use Foo 1.;", version}, {"{ use strict 1 }", version}, {"use strict 1", version}, {"use strict 1 # c", version},
+		{"use 5.010; use strict 1;", version}, {"use warnings 1;", version},
+		// a space ends the version, so the list opens after it, with a sign or a glob
+		{"use Foo 1 -base;", version}, {"use Foo 1 - 3;", version}, {"use Foo 1 +3;", version}, {"use Foo 1 *a;", version},
+		{"use Foo 1.2 qw(a);", version}, {"use strict 1 'refs';", version}, {"use List::Util 1.4 'first';", version},
+		{"use Foo v1.2 'a';", version},
+		{"use Foo v1 'a';", version}, {"use Foo v1 qw(a);", version}, {"no Foo v1_0 'a';", version}, {"use Foo v1 @a;", version},
+		{"use Foo v1 1;", version}, {"use Foo v1 -base;", version}, {"use Foo v1 $x;", version}, {"use Foo 1 (2);", version}, {"use Foo 1 {a=>1};", version}, {"use Foo 1 [3];", version},
+		{"use Foo 1 isa => 3;", version},
+		// any of the bytes that end a version does
+		{"{ use Foo 1}", version}, {"{ use Foo v1}", version}, {"use Foo 1\v-base;", version}, {"use Foo 1\f-base;", version},
+		{"use Foo v1\v'a';", version}, {"use Foo v1\f'a';", version},
+		{"use Foo v1 %a;", version}, {"use Foo v1 &a;", version}, {"use Foo v1 <<A;\nx\nA\n", version}, {"use Foo v1 <a>;", version},
+		{"use Foo v1 /2/;", version}, {"use Foo v1 .5;", version},
+		// any other byte after it leaves a term
+		{"use Foo 1, 2;", list}, {"use strict 1, 'refs';", list}, {"use Foo 1-base;", list}, {"use strict 1# c", list},
+		{"use lib v0# c\nx 3;", list},
+		{"use strict (1);", list}, {"use Foo .5;", list}, {"use Foo 1e3;", list}, {"use Foo 0x10;", list}, {"use lib v1, 2;", list},
+		{"use Foo 1 , 2;", refused}, {"use Foo 1 => 2;", refused}, {"use Foo 1 x 3;", refused}, {"use Foo 1.2.3.;", refused},
+		// a word is no version
+		{"use lib foo;", list}, {"use lib foo -1;", list}, {"use lib foo + 1;", list}, {"use lib foo, 3;", list},
+		{"use lib foo => 3;", list}, {"use lib foo bar;", list}, {"use lib foo (3);", list}, {"use lib foo x 3;", list},
+		{"use lib x;", list}, {"use lib Foo::Bar;", list}, {"use lib foo::;", list}, {"use lib v;", list}, {"use lib v1x;", list},
+		{"use lib v1_x;", list}, {"sub X(); no strict X;", list}, {"sub X(); use lib X;", list}, {"use lib shift;", list},
+		// limits: perl takes a version in each of these
+		{"use Foo 1 %a;", list}, {"use Foo 1 &a;", list}, {"use Foo 1 <a>;", refused}, {"use Foo 1 /2/;", refused},
+		{"use Foo 1 <<A;\nx\nA\n", list}, {"use Foo 1 .5;", refused},
+		{`use Foo v1 *{"g"};`, list}, {"use Foo 007.5;", list},
+		// and an import list that opens with a v-string in these
+		{`use Foo 1.2.3."a";`, refused}, {"use Foo 1.2.3, 2;", refused},
+	} {
+		got := refused
+		if f, _ := Parse(tab, []byte(c.src), Scope{}); f != nil {
+			got = ""
+			for _, i := range reachable(f) {
+				n := f.Nodes[i]
+				if n.Sym < 0 || tab.Symbols[n.Sym].Name != "bare_statement_utilize" || strings.HasPrefix(c.src, "use 5") && n.From == 0 {
+					continue
+				}
+				for x := n.Alt; x != 0; x = f.Alts[x].Next {
+					if rhs := tab.Rules[f.Alts[x].Rule].RHS; tab.Symbols[rhs[3]].Name == "BAREWORD" {
+						got += version
+					} else {
+						got += list
+					}
+				}
+			}
+		}
+		if got != c.want {
+			t.Errorf("%q: read as %q, want %q alone", c.src, got, c.want)
+		}
+	}
+}
+
 // TestResolveKnownLimits pins resolve's limits, each beside the pinned perl's verdict, which it does not give.
 func TestResolveKnownLimits(t *testing.T) {
 	tab := committedTables(t)
@@ -229,9 +292,6 @@ func TestResolveKnownLimits(t *testing.T) {
 		// shortcut (classOnly): __CLASS__ is refused only outside a method or a field's initializer, which resolve
 		// does not read; perl refuses it ("Cannot use __CLASS__ outside of a method or field initializer expression").
 		{"use feature 'class'; no warnings; my $x = __CLASS__;", true},
-		// shortcut (startsVersion): a version with a comment directly after it is taken for the module's; perl takes
-		// it for a term, x for the operator, and accepts it.
-		{"use lib v0# c\nx 3;", false},
 		// internal/lexer opens a block at a { after a word and a bareword (an indirect object or a filehandle), empty or
 		// not unless its first item is followed by , or => (01a1e9a2), where toke.c reads an anonymous hash, so the
 		// forest holds no method-call reading of it; resolve finds the word undeclared (method's keyword reading needs
