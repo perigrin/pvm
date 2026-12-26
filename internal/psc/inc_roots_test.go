@@ -222,11 +222,17 @@ func TestNoteOnWithheldMissingModule(t *testing.T) {
 		p := perltest.Perl542(t)
 		assert.Contains(t, noted(t, p.Privlib, "use JSON::PP; use Really::Gone;\n", nil), "a.pl:1:31: info: Really::Gone is not found")
 	})
-	mods := map[string]string{"Moves.pm": "package Moves;\nsub import { unshift @INC, compute() }\nsub compute { () }\n1;\n"}
+	mods := map[string]string{
+		"Moves.pm":  "package Moves;\nsub import { unshift @INC, compute() }\nsub compute { () }\n1;\n",
+		"Begins.pm": "package Begins;\nBEGIN { eval compute() }\n1;\n",
+		"Edits.pm":  "package Edits;\nBEGIN { unshift @INC, compute() }\n1;\n",
+	}
 	for _, c := range []struct{ src, at, why string }{
 		{"use Moves;\nuse Really::Gone;\n1;\n", "2:17", "Moves's import may change @INC"},
 		{"use Moves;\nuse Really::Gone;\nuse Really::Gone;\nfoo(1);\n", "2:17", "Moves's import may change @INC"},
 		{"use Moves;\nBEGIN { require Really::Gone }\n1;\n", "2:30", "Moves's import may change @INC"},
+		{"use Begins;\nuse Really::Gone;\n", "2:17", "the BEGIN block at line 2 of Begins writes what the loader does not read"},
+		{"use Edits;\nuse Really::Gone;\n", "2:17", "line 2 of Edits: "},
 		{"use Moves;\nBEGIN { eval { require Really::Gone } }\n1;\n", "", ""},
 		{"use Moves;\nuse strict;\n1;\n", "", ""},
 		{"use Moves;\n1;\n", "", ""},

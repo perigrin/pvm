@@ -2224,6 +2224,10 @@ func (c *compiler) begin(blk beginBlock) {
 func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module string) {
 	skip := func(why string) { blk.skip = append(slices.Clip(blk.skip), why) }
 	paths, before := map[int]string{}, len(sc.unread) // of blk.skip, those only a choice between subs, by the sub's package
+	of := ""                                          // the module's name, for why @INC is not known after a block that is not the file's own
+	if module != "" {
+		of = " of " + module
+	}
 	work := blk.effects
 	for e, ok := s.next(&work); ok; e, ok = s.next(&work) {
 		if e.eval && e.why != "" {
@@ -2275,16 +2279,16 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 		case incEffect:
 			switch {
 			case e.why != "":
-				s.unknown(fmt.Sprintf("line %d: %s", blk.line, e.why))
+				s.unknown(fmt.Sprintf("line %d%s: %s", blk.line, of, e.why))
 			case strings.HasSuffix(e.path, ".pm"):
 				s.written[strings.ReplaceAll(strings.TrimSuffix(e.path, ".pm"), "/", "::")] = st
 			}
 		case libEffect, pushEffect, shiftEffect, popEffect, setIncEffect:
-			where := fmt.Sprintf("line %d: an @INC edit", blk.line)
+			where := fmt.Sprintf("line %d%s: an @INC edit", blk.line, of)
 			switch {
 			case e.why != "":
 				// a guarded edit may not run, so @INC is not known
-				s.unknown(fmt.Sprintf("line %d: %s", blk.line, e.why))
+				s.unknown(fmt.Sprintf("line %d%s: %s", blk.line, of, e.why))
 			case e.kind == libEffect:
 				s.unshift(e.list, where)
 			default:
@@ -2322,7 +2326,7 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 		if blk.what == "" {
 			what = fmt.Sprintf("the BEGIN block at line %d", blk.line)
 		}
-		s.unknown(what + " writes what the loader does not read: " + blk.skip[0])
+		s.unknown(what + of + " writes what the loader does not read: " + blk.skip[0])
 		if module != "" {
 			s.read[module].beginUnread = true
 		}
