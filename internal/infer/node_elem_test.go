@@ -198,7 +198,7 @@ func TestNodeInferEscapedElements(t *testing.T) {
 
 // TestInPlaceChangeGivesANewType: `++`, `--`, s/// and tr/// may leave a number or a string where there was a reference or
 // an undef. Under -w perl 5.42.0 is silent on each program that wants 0, and warns "Use of reference ... as array index" on
-// two of those that want 1.
+// those that want 1, but for the undef.
 func TestInPlaceChangeGivesANewType(t *testing.T) {
 	for src, want := range map[string]int{
 		`my @a = (5); my $x = {}; $x++; my $v = $a[$x];`:                                                   0,
@@ -218,6 +218,14 @@ func TestInPlaceChangeGivesANewType(t *testing.T) {
 		`package P { use overload "++" => sub { $_[0] } } my $x = {}; bless $x, "P"; $x++; bless $x, "Q";`: 0,
 		`my $y = undef; $y =~ tr/a/b/;`:                                                                    1, // "Use of uninitialized value $y in transliteration (tr///)"
 		`my @a = (5); my @r = ({}); my $t = "a"; $t =~ s/a/b/ for @r; my $v = $a[$r[0]];`:                  1, // writes no element
+		// The first five change a copy, or nothing.
+		`my @a = (5); my @r = ({}); for (@r) { (my $t = $_) =~ s/A/B/; } my $v = $a[$r[0]];`:            1,
+		`my @a = (5); my @r = ({}); my @m = map { (my $t = $_) =~ tr/A/B/; $t } @r; my $v = $a[$r[0]];`: 1,
+		`my @a = (5); my $x = {}; my $n = ($x =~ tr/a-z//); my $v = $a[$x];`:                            1,
+		`my @a = (5); my $x = {}; my $n = ($x =~ y{a-z\/}{}c); my $v = $a[$x];`:                         1,
+		`my @a = (5); my @r = ({}); for (@r) { my $n = tr/a-z//; } my $v = $a[$r[0]];`:                  1,
+		`my @a = (5); my $x = {}; $x =~ tr/0-9//cd; my $v = $a[$x];`:                                    0,
+		`my @a = (5); my $x = {}; $x =~ tr{0-9}{}cds; my $v = $a[$x];`:                                  0,
 	} {
 		if _, res, _ := indexed(t, load.INC{}, src); len(res.Diagnostics) != want {
 			t.Errorf("%s\n%v, want %d", src, res.Diagnostics, want)

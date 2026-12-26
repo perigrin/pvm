@@ -752,7 +752,7 @@ func (w *nodeWalk[N]) writtenIn(n N) map[string]bool {
 				add(c)
 			case rBinop:
 				if w.rewrites(c.Child(r, 2)) {
-					add(c.Child(r, 0))
+					add(w.assignedVar(c.Child(r, 0))) // not the $_ of `(my $t = $_) =~ s/a//`
 				}
 			case rBuiltin:
 				name, args, _ := w.builtinCall(c)

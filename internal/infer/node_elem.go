@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -448,15 +447,30 @@ func (w *nodeWalk[N]) pattern(n N) types.Type {
 	return types.Unknown
 }
 
-// rewrites reports whether n is a pattern that changes what it is bound to: an s, a tr or a y without /r.
+// rewrites reports whether n is a pattern that may change what it is bound to: an s, a tr or a y without /r, but for a tr
+// that only counts, with an empty replacement and neither /d nor /s.
 func (w *nodeWalk[N]) rewrites(n N) bool {
 	u, rule := w.unwrap(n)
 	if nodeRules[rule] != rPattern {
 		return false
 	}
 	text := w.text(u)
-	flags := text[strings.LastIndexFunc(text, func(c rune) bool { return c < 'a' || c > 'z' })+1:]
-	return slices.Contains([]string{"s", "tr", "y"}, quoteOp(text)) && !strings.Contains(flags, "r")
+	body := strings.TrimRight(text, "abcdefghijklmnopqrstuvwxyz")
+	flags := text[len(body):]
+	switch op := quoteOp(text); {
+	case op == "m" || op == "qr" || strings.Contains(flags, "r"):
+		return false
+	case op == "s" || strings.ContainsAny(flags, "ds") || len(body) < 3 || body[len(body)-3] == '\\':
+		return true
+	}
+	switch last := body[len(body)-2:]; last {
+	case "()", "{}", "[]", "<>":
+		return false
+	case "))", "}}", "]]", ">>": // a bracket in the replacement
+		return true
+	default:
+		return last[0] != last[1]
+	}
 }
 
 // changed records what `++` or `--`, or with text a substitution or a transliteration, may leave target, a scalar or an
