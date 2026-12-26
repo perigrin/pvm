@@ -321,8 +321,8 @@ func TestNodeValueOfAnEarlierTurn(t *testing.T) {
 		{`my $x = undef; for (1, 2) { bless($x, 'F') if !defined $x; $x = {} }`, []string{undef}},
 		{`my $x = undef; for (1, 2) { if (defined $x) { 1 } else { bless($x, 'F') } $x = {} }`, []string{undef}},
 		{`my $x = undef; while (bless($x, 'F')) { $x = {}; last }`, []string{undef}},
-		{`my $x = undef; for (1) { $x = {} if @ARGV; } bless($x, 'F');`, []string{undef + "|HashRef"}},
-		{`my $x = undef; { for (1) { $x = {} if @ARGV; last if $x } } bless($x, 'F');`, []string{undef + "|HashRef"}},
+		{`my $x = undef; for (1) { $x = {} if @ARGV; } bless($x, 'F');`, []string{undef + "|HashRef; line 1 gives the undef, on one path of several"}},
+		{`my $x = undef; { for (1) { $x = {} if @ARGV; last if $x } } bless($x, 'F');`, []string{undef + "|HashRef; line 1 gives the undef, on one path of several"}},
 	})
 	// As in Sys::Syslog, which sets both at the end of a turn.
 	checkDiags(t, infer.Options{}, []diagCase{

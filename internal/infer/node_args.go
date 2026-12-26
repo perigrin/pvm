@@ -448,8 +448,12 @@ func (w *nodeWalk[N]) markedPossibleUndef(n N) bool {
 		return true
 	}
 	if sigil, v, ok := w.variable(w.assignedVar(n)); ok && sigil == "$" {
-		sym, ok := w.st.Lookup("$" + v)
-		return ok && (sym.PossibleUndef || w.maySkip(sym))
+		if sym, ok := w.st.Lookup("$" + v); ok {
+			return sym.PossibleUndef || w.maySkip(sym)
+		}
+	}
+	if _, value, ok := w.assignment(n); ok { // to an element, or to a variable of no symbol, as `$_` mostly is
+		return w.markedPossibleUndef(value)
 	}
 	if nodeRules[rule] == rTernary {
 		marked, any := true, false
@@ -487,11 +491,8 @@ func (w *nodeWalk[N]) undefSource(n N) int {
 	if name, args, ok := w.builtinCall(n); ok && name == "scalar" && len(args) == 1 {
 		return w.undefSource(args[0])
 	}
-	if _, _, ok := w.assignment(n); ok {
-		if sigil, v, ok := w.variable(w.assignedVar(n)); ok && sigil == "$" {
-			sym, _ := w.st.Lookup("$" + v)
-			return sym.undefAt
-		}
+	if _, value, ok := w.assignment(n); ok {
+		return w.undefSource(value)
 	}
 	var arms []N
 	switch nodeRules[rule] {

@@ -714,8 +714,9 @@ func TestNodeInferPortQualifiedMethod(t *testing.T) {
 }
 
 // TestNodeInferFailureUndef: a builtin's Undef that CORE.tpm writes Maybe[T], one it gives only when it fails, is not
-// held against its result in an operand: perl 5.42.0 -w prints "1>" for both of the first two silently. prototype's
-// undef is normal use, and perl warns "Use of uninitialized value in concatenation" on the last.
+// held against its result in an operand: perl 5.42.0 -w prints "1>" for both of the first two silently. Nor is the undef
+// of normal use that it writes T|Undef, as prototype's: perl warns "Use of uninitialized value in concatenation" on the
+// last, and WarnPossibleUndef alone reports it.
 func TestNodeInferFailureUndef(t *testing.T) {
 	for _, tc := range []struct {
 		src  string
@@ -723,7 +724,7 @@ func TestNodeInferFailureUndef(t *testing.T) {
 	}{
 		{"my $s = fileno(STDOUT) . \">\";\n", 0},
 		{"my $s = scalar(fileno(STDOUT)) . \">\";\n", 0},
-		{"my $p = prototype(sub {}) . \"x\";\n", 1},
+		{"my $p = prototype(sub {}) . \"x\";\n", 0},
 	} {
 		if got := coercions(t, tc.src); len(got) != tc.want {
 			t.Errorf("%q: %+v, want %d reported", tc.src, got, tc.want)
@@ -873,6 +874,8 @@ func TestPossibleUndefInPrintList(t *testing.T) {
 		one + `sub k { return prototype(\&one) } print k(), "\n";`,
 		`my %h = (a => 1); print "a" . each(%h);`,
 		`sub w { return "a" . wantarray } my $v = w();`,
+		one + `print uc($_ = prototype(\&one));`,
+		one + `my @a; print uc($a[0] = prototype(\&one));`,
 	}
 	certain := []string{
 		`print undef, "\n";`,
@@ -914,6 +917,7 @@ func TestUndefOnOnePathIsANote(t *testing.T) {
 			{m2 + "print 'a' . m2(1);", `coercion-mismatch right operand of ".": expected Str, got Undef|Str` + line2},
 			{m2 + "my $v = m2(1); print uc($v);", "type-mismatch call to uc: argument 1 expects Str, got Undef|Str" + line2},
 			{m2 + "sub k { my $r = m2(1); return $r }\nprint k();", "type-mismatch call to print: argument 1 expects Str, got Undef|Str" + line2},
+			{m2 + "print uc($_ = m2(1));", "type-mismatch call to uc: argument 1 expects Str, got Undef|Str" + line2},
 			{m2 + "print '' || m2(1);", "type-mismatch call to print: argument 1 expects Str, got Undef|Str" + line2},
 			{"sub c { return 1 if $_[0];\n return }\nprint 1 + c(1);", `coercion-mismatch right operand of "+": expected Num, got Undef|Int` + line2},
 			{"print !@ARGV ? 'x' :\n undef;", "type-mismatch call to print: argument 1 expects Str, got Undef|Str" + line2},
