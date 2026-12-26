@@ -153,7 +153,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 	case rBuiltin:
 		t := w.builtin(n, r)
 		if slices.Contains(w.defined, w.text(n)) && t != types.Undef {
-			t &^= types.Undef
+			t = lessUndef(t)
 		}
 		return t
 	case rPattern:
@@ -279,7 +279,7 @@ func (w *nodeWalk[N]) infix(n N, op, shapes string, l, r N) types.Type {
 		if left == types.Undef && w.core.testsDefined(op) {
 			left = types.None
 		} else if w.core.testsDefined(op) {
-			left &^= types.Undef
+			left = lessUndef(left)
 		}
 		return either(left, w.valueOf(r))
 	}

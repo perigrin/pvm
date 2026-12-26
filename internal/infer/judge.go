@@ -442,9 +442,9 @@ func compoundOf(op string, old, r types.Type, sigs []types.Signature) types.Type
 		if old != types.Unknown && old&types.Undef == 0 {
 			return old
 		}
-		return types.Join(old&^types.Undef, r)
+		return types.Join(lessUndef(old), r)
 	case "||=":
-		return types.Join(old&^types.Undef, r)
+		return types.Join(lessUndef(old), r)
 	case "&&=":
 		return types.Join(old, r)
 	}
@@ -454,9 +454,19 @@ func compoundOf(op string, old, r types.Type, sigs []types.Signature) types.Type
 	return r
 }
 
+// lessUndef is t without its Undef. Any says that nothing is known of the value, so it stays: less one member it would
+// say that the value may be any of the others, a Code and an IO too, which no slot takes. perl 5.42.0 -w is silent on
+// `my $v = eval $s; my $w = $v || 1; $w + 1`.
+func lessUndef(t types.Type) types.Type {
+	if t == types.Any {
+		return t
+	}
+	return t &^ types.Undef
+}
+
 // oneElement is one element of a container whose elements are elem.
 func oneElement(elem types.Type) types.Type {
-	if elem == types.Unknown {
+	if elem == types.Unknown || elem == types.Any {
 		return types.Scalar
 	}
 	// An element is one value: an element of a List is not a List.
@@ -723,7 +733,7 @@ func (o Options) silenced(off warningsOff, actual, expected types.Type) bool {
 	}
 	rest := numified(readLeg(finite(actual), expected, types.DualVar, types.Num), expected)
 	if off.uninitialized {
-		rest &^= types.Undef
+		rest = lessUndef(rest)
 	}
 	if off.numeric && types.IsSubtype(expected, types.Num) {
 		rest &^= types.Str&^types.Num | types.Glob
