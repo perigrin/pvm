@@ -45,6 +45,12 @@ func TestOpenedBroken(t *testing.T) {
 			[]string{"$two"}, map[string]string{"$two +": "Int"}},
 		{"in a map's block", beforeError + "my $two = 2;\nprint $two + 1;\nmy @x = map { my $in = 1; $_-> } 1;\nmy $late = 1;\n",
 			[]string{"$two"}, map[string]string{"$two +": "Int"}},
+		{"in a block after a `my sub`", "use v5.26;\n" + beforeError + "my sub second { 1 }\n{\n    my $two = 2;\n    print $two + 1;\n    my $n = ;\n}\nmy $late = 1;\n",
+			[]string{"$two", "second"}, map[string]string{"$two +": "Int"}},
+		{"in a block after a `our sub`", "use v5.26;\n" + beforeError + "our sub second { 1 }\n{\n    my $two = 2;\n    print $two + 1;\n    my $n = ;\n}\nmy $late = 1;\n",
+			[]string{"$two", "second"}, map[string]string{"$two +": "Int"}},
+		{"in a block after a `state sub`", "use v5.26;\n" + beforeError + "state sub second { 1 }\n{\n    my $two = 2;\n    print $two + 1;\n    my $n = ;\n}\nmy $late = 1;\n",
+			[]string{"$two", "second"}, map[string]string{"$two +": "Int"}},
 		{"in a for's parentheses", beforeError + "for (my $i = 0; $i < ; $i++) {\n}\nmy $late = 1;\n", nil, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {

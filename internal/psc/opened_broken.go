@@ -101,6 +101,9 @@ func partBefore(r *infer.NodeRefusal, src []byte) (text []byte, cut, loop int, o
 			in.first = ""
 		case word == "sub" || word == "method":
 			in.sub = true
+			if prev == in.first && (prev == "my" || prev == "our" || prev == "state") {
+				in.first = word
+			}
 		}
 		prev = word
 	}

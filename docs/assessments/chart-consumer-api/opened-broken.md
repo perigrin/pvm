@@ -1,6 +1,7 @@
 # A file opened with a syntax error: psc and rc77
 
-Issue `da85266f`, 2026-12-26. psc at `cf35c33e1` against the release candidate rc77, on real files with one line broken.
+Issue `da85266f`, 2026-12-26. psc on the branch `psc/opened-broken` against the release candidate rc77, on real files with one
+line broken.
 
 **Method.** 429 files were drawn at random, up to 70 from each of seven sources: perl 5.42.0's library, Chalk, the
 PerlOnJava unit tests and four CPAN distributions. Each was opened whole, and then up to three times with one broken line
@@ -17,9 +18,9 @@ Left out are the breaks that did not make a syntax error and the files psc canno
 
 | | right | not shown | different |
 |---|---|---|---|
-| outline, before the broken line | 10111 | 151 | 0 |
-| hover, before | 8821 | 272 | 0 |
-| definition, before | 5834 | 118 | 0 |
+| outline, before the broken line | 10189 | 73 | 0 |
+| hover, before | 8868 | 225 | 0 |
+| definition, before | 5852 | 100 | 0 |
 | outline, after the broken line | 1894 | 7872 | 6 |
 | hover, after | 2156 | 9668 | 19 |
 | definition, after | 1424 | 6024 | 0 |
@@ -27,8 +28,11 @@ Left out are the breaks that did not make a syntax error and the files psc canno
 The syntax error was shown for all 946. The server never ended, and none of the 1100 broken files it was given made it
 report an internal error.
 
-Answers after the broken line come from errors that perl's grammar only meets later: an open `sub zz_open {` is an error
-at the end of the file.
+**Why there are answers after the broken line.** The broken line is often not where the file stops making sense. A `sub
+zz_open {` that is never closed is fine to the last line of the file, and so is a missing `}`; the error is met there. The
+part then runs to that place, and what stands between is read as perl would read it. The error is met on a later line in
+721 of the 946, and all 1894 right outline entries after the broken line are in those: 1069 for the open sub, 814 for the
+missing `}`, 11 for `foo(1, `. Where the error is on the broken line, nothing after it is shown.
 
 **Different, after the line.**
 - Hover, 19 in 8 files: the broken line or the missing `}` puts the name in another block or file scope than before.
@@ -37,13 +41,16 @@ at the end of the file.
   stands between, and the outline's name has the comment's text in it. A file without an error shows the same fault, so it
   is not this change's.
 
-**Not shown in the outline before the line, 151 entries in 40 broken files.**
+**Not shown in the outline before the line, 73 entries in 36 broken files.**
 
 | entries | broken files | cause |
 |---|---|---|
-| 78 | 4 | the file has a `my sub`: the statements after its block are not cut at until the next `;` outside a block |
 | 39 | 4 | no part, below |
 | 34 | 32 | the variable the unfinished statement itself declares |
+
+The first count had 78 more, in 4 broken files: no cut was made after the block of a `my sub` before the next `;` outside a
+block. That is repaired, and the 6 sampled files with a `my`, `our` or `state` sub were counted again; the numbers here
+have their new counts.
 
 **No part at all, 68 of 946.**
 
@@ -57,15 +64,17 @@ None was refused because of `try`.
 
 ## Both servers: 310 broken files, from 118 files
 
-rc77 takes up to 12 seconds for a file, so it was stopped after the first 118. The counts are of what is shown at all.
+This covers 118 of the 429 sampled files. rc77 takes up to 12 seconds for a file, so it was stopped there. The sample had
+been put in a random order before either server ran, and rc77 took it from the start, so the 118 are a random part of it
+and were not chosen by any result. The counts are of what is shown at all.
 
 | | psc | rc77 | rc77 only |
 |---|---|---|---|
 | broken files with any answer | 251 | 88 | |
 | the syntax error reported | 310 | 0 | |
-| outline, before the broken line | 4094 | 31 | 9 |
-| hover, before | 2656 | 30 | 0 |
-| definition, before | 1841 | 16 | 0 |
+| outline, before the broken line | 4099 | 31 | 9 |
+| hover, before | 2658 | 30 | 0 |
+| definition, before | 1843 | 16 | 0 |
 | outline, after | 828 | 1 | 0 |
 | hover, after | 635 | 25 | 25 |
 | definition, after | 444 | 0 | 0 |
