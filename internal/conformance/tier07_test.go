@@ -4,8 +4,6 @@ package conformance
 
 import (
 	"testing"
-
-	"tamarou.com/pvm/internal/parse"
 )
 
 // tierSubroutines is the tier this file is about.
@@ -159,65 +157,4 @@ var subroutineConstructs = map[string]string{
 	// and nowhere earlier fits it better. The tier README says so
 	// plainly rather than inventing a subject argument for it.
 	"13_lock.t": "lock($n)",
-}
-
-// TestTierSubroutinesRefusalsCited checks that a refusing file names WHICH
-// site declines, from the stable inventory, rather than describing it.
-//
-// The rule is BICONDITIONAL, and tier 01 is where that was settled.
-// `parse.RefusalCode` names a site in the PARSER, so a file whose refusal
-// is purely lexical has no Unknown to name and naming one anyway would
-// make the file fail as a stale marker -- correctly, since the claim would
-// be false. So:
-//
-//   - A file whose parser produces Unknowns MUST name one of their codes.
-//   - A file whose parser produces none MUST NOT name a code, and must
-//     carry the token facts that are its refusal instead.
-//
-// THE TIER AS IT STANDS REFUSES NOWHERE, which is not a reason to omit the
-// check. Every file here parses today, so this loop runs zero subtests;
-// the moment one of them starts refusing -- and the tier's own README
-// expects that, since signatures and ampersand calls are not all
-// implemented -- the citation rule is already in force rather than being
-// remembered by whoever adds the marker.
-func TestTierSubroutinesRefusalsCited(t *testing.T) {
-	for name, f := range tierFiles(t, tierSubroutines) {
-		if f.Refuses == "" {
-			continue
-		}
-		t.Run(name, func(t *testing.T) {
-			codes := refusalCodes(parse.Parse([]byte(f.Source)))
-
-			if len(codes) == 0 {
-				if f.RefusalCode != "" {
-					t.Errorf("names Refusal %s, but the parser returns no "+
-						"Unknown at all.\n\tThere is no site to name; the "+
-						"refusal is lexical.", f.RefusalCode)
-				}
-				if len(f.TokenFacts) == 0 {
-					t.Errorf("refuses (%s) with no parser Unknown and no "+
-						"`--- expect tokens` section.\n\tNothing in this "+
-						"file measures the refusal it documents.", f.Refuses)
-				}
-				return
-			}
-
-			if f.RefusalCode == "" {
-				t.Errorf("refuses (%s) with codes %s but names none.\n"+
-					"\tAdd a `Refusal <code>.` clause to the STATUS line -- "+
-					"a code is a stable identifier where a message is prose.",
-					f.Refuses, joinCodes(codes))
-				return
-			}
-			if _, ok := parse.RefusalSites[f.RefusalCode]; !ok {
-				t.Errorf("names Refusal %s, which is not in parse.RefusalSites.\n"+
-					"\tThe inventory is the vocabulary; a code outside it is a "+
-					"message wearing a code's spelling.", f.RefusalCode)
-			}
-			if !hasCode(codes, f.RefusalCode) {
-				t.Errorf("names Refusal %s, but the parser refuses with %s",
-					f.RefusalCode, joinCodes(codes))
-			}
-		})
-	}
 }
