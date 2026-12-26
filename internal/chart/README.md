@@ -1163,6 +1163,13 @@ the `use` that loads it, not an error. The ratchet counts a file with an error
 as it did when loading stopped there: its verdict is the parse under an empty
 scope (`loadCounted`).
 
+What `internal/infer` finds against perl's rules is a note, not an error, where
+something unread may take it back: `use Unread; hex(1, 2)`, since Unread may
+bring a `hex`. The note names the first import that may, and `psc check` gives one
+for all the findings that rest on the same one. An import whose hints alone are
+unread brings no name, so it takes back only what a hint decides: whether `($)` is a
+prototype, and whether `fc` is a builtin.
+
 A file the chart refuses after an import that is not read is parsed again, with
 what that import may have brought (`supply` in `load/supply.go`, called by
 `Result.Parse`; perigrin, 2026-12-24: "accepted with a note unless we know

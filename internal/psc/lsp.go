@@ -20,11 +20,18 @@ import (
 // document is one parse of an open Perl source file and its analysis: the
 // text and version it parsed, the lowered tree, its position map, and what
 // inference reported over it. It is never changed once its owner lands it.
+// What a request is served (owner.view) is a copy whose text may be later
+// than the parse, of a version that does not parse; edits then leads from
+// one to the other, and a position in text goes through moved.go's methods.
 type document struct {
 	uri      string
 	version  int
 	text     *Document
 	analysis *infer.FileAnalysis
+	// of is the text analysis was made of, and edits each change since, in
+	// order. A document as it lands has neither.
+	of    []byte
+	edits []textEdit
 	// tree is parsed from text's bytes and is what analysis was made of:
 	// the next parse re-parses from it, and reads its damage against it.
 	tree *parse.Node
@@ -288,7 +295,7 @@ func (s *LSPServer) Annotations(uri string) map[lower.ID]types.Type {
 // uri, or nil if the uri is not currently open.
 func (s *LSPServer) Diagnostics(uri string) []infer.Diagnostic {
 	if doc := s.snapshot(uri); doc != nil {
-		return doc.analysis.Diagnostics
+		return doc.diagnostics()
 	}
 	return nil
 }
@@ -302,31 +309,29 @@ func (s *LSPServer) SymbolTable(uri string) *infer.SymbolTable {
 	return nil
 }
 
-// nodeAt returns the innermost lowered node of the document at uri whose
-// bytes cover offset, through the position map: bytes the lowering erased,
-// such as a paren, resolve to the node they belonged to. It returns nil if
-// uri is not open or no node covers offset.
-func (s *LSPServer) nodeAt(uri string, offset uint32) (*document, lower.Node) {
-	doc := s.snapshot(uri)
-	if doc == nil {
-		return nil, nil
-	}
-	return doc, doc.analysis.Positions.At(int(offset))
-}
-
 // TypeAtByte returns the inferred type of the innermost lowered node at the
 // given byte offset in the document at uri. A Hole, source perl rejects, is
 // typed Any and never inspected (§4.14.2), so it reports nothing.
 // Returns (Unknown, false) if uri is not open or no node has a type there.
 func (s *LSPServer) TypeAtByte(uri string, offset uint32) (types.Type, bool) {
-	doc, n := s.nodeAt(uri, offset)
+	if doc := s.snapshot(uri); doc != nil {
+		return doc.typeAt(offset)
+	}
+	return types.Unknown, false
+}
+
+// typeOf is TypeAtByte in the text a was made of. The node there is found
+// through the position map: bytes the lowering erased, such as a paren,
+// resolve to the node they belonged to.
+func typeOf(a *infer.FileAnalysis, offset int) (types.Type, bool) {
+	n := a.Positions.At(offset)
 	if n == nil {
 		return types.Unknown, false
 	}
 	if _, hole := n.(*lower.Hole); hole {
 		return types.Unknown, false
 	}
-	t, found := doc.analysis.Annotations[n.Meta().ID]
+	t, found := a.Annotations[n.Meta().ID]
 	if !found {
 		return types.Unknown, false
 	}
@@ -340,28 +345,30 @@ func (s *LSPServer) TypeAtByte(uri string, offset uint32) (types.Type, bool) {
 // Returns (nil, false) if uri is not open, if no symbol table exists, or if
 // no symbol covers the given offset.
 func (s *LSPServer) DefinitionAtByte(uri string, offset uint32) (*infer.Symbol, bool) {
-	doc, n := s.nodeAt(uri, offset)
-	if n == nil || doc.analysis.Symbols == nil {
-		return nil, false
+	if doc := s.snapshot(uri); doc != nil {
+		return doc.definitionAt(offset)
+	}
+	return nil, false
+}
+
+// definitionOf is DefinitionAtByte in the text a was made of.
+func definitionOf(a *infer.FileAnalysis, offset int) (infer.Symbol, bool) {
+	n := a.Positions.At(offset)
+	if n == nil || a.Symbols == nil {
+		return infer.Symbol{}, false
 	}
 
 	var name string
 	switch n := n.(type) {
 	case *lower.Var:
-		name = aggregateSigil(doc.analysis.Positions, n) + n.Name
+		name = aggregateSigil(a.Positions, n) + n.Name
 	case *lower.Call:
 		name = n.Name
 	}
 	if name == "" {
-		return nil, false
+		return infer.Symbol{}, false
 	}
-
-	sym, found := doc.analysis.Symbols.LookupAll(name)
-	if !found {
-		return nil, false
-	}
-	result := sym
-	return &result, true
+	return a.Symbols.LookupAll(name)
 }
 
 // aggregateSigil is the sigil of the variable v reads. The base of a

@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -106,9 +107,38 @@ func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, er
 			res.Diagnostics[i].Suggestion = "write it in a form that has one reading: `Foo->new(1)` for `new Foo (1)`, or parentheses, as in `f(g(1))` for `f g(1)` and `(sub :lvalue { 1 })`"
 		}
 	}
-	diags := append(append(loaderDiagnostics(res), c.unsearched(res.Loaded)...), res.Diagnostics...)
+	diags := append(append(loaderDiagnostics(res), c.unsearched(res.Loaded)...), gathered(res.Diagnostics, source)...)
 	slices.SortStableFunc(diags, func(a, b infer.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
 	return diags, nil
+}
+
+// gathered is the diags of source with one note for all those that rest on the same unread import: the first in the
+// file, which says where the others are and what would settle them.
+func gathered(diags []infer.Diagnostic, source []byte) []infer.Diagnostic {
+	first, more, lines := map[load.Unread]int{}, map[int]int{}, map[int][]string{}
+	var out []infer.Diagnostic
+	slices.SortStableFunc(diags, func(a, b infer.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
+	for _, d := range diags {
+		if d.Unread.Module != "" {
+			if i, ok := first[d.Unread]; ok {
+				more[i]++
+				if line := strconv.Itoa(1 + bytes.Count(source[:d.StartByte], []byte("\n"))); !slices.Contains(lines[i], line) {
+					lines[i] = append(lines[i], line)
+				}
+				continue
+			}
+			first[d.Unread], d.Suggestion = len(out), settles(d.Unread)
+		}
+		out = append(out, d)
+	}
+	for i, n := range more {
+		at := "line " + lines[i][0]
+		if last := len(lines[i]) - 1; last > 0 {
+			at = "lines " + strings.Join(lines[i][:last], ", ") + " and " + lines[i][last]
+		}
+		out[i].Message += fmt.Sprintf(" (and %d more, at %s)", n, at)
+	}
+	return out
 }
 
 // refusal is the diagnostic for a file the chart refuses. After an import that was not read, or not in full, it is a
