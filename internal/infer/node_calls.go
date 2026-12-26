@@ -177,23 +177,28 @@ func (w *nodeWalk[N]) assignedNames(n N) map[string]bool {
 	return names
 }
 
-// each calls f on n and every node under it, through every reading, each once.
+// each calls f on n and every node under it, through every reading, each once. The children of one reading share no
+// byte, so only a node of several readings leads to one twice, or an empty node's place, and those alone are noted.
 func (w *nodeWalk[N]) each(n N, f func(N)) {
 	seen := map[cst.ID]bool{}
-	var visit func(N)
-	visit = func(n N) {
-		if seen[n.ID()] {
-			return
+	var visit func(n N, shared bool)
+	visit = func(n N, shared bool) {
+		if sp := n.Span(); shared || sp.Start == sp.End {
+			id := n.ID()
+			if seen[id] {
+				return
+			}
+			seen[id] = true
 		}
-		seen[n.ID()] = true
 		f(n)
-		for r := range n.Readings() {
+		k := n.Readings()
+		for r := range k {
 			for i := range n.Children(r) {
-				visit(n.Child(r, i))
+				visit(n.Child(r, i), shared || k > 1)
 			}
 		}
 	}
-	visit(n)
+	visit(n, false)
 }
 
 // returned records a return of the sub being walked whose arguments are args: its value is the last of them, as perl
