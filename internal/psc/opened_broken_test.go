@@ -105,7 +105,7 @@ func TestOpenedBrokenThenEdited(t *testing.T) {
 func TestOpenedBrokenKeepsBackWhatTheRestMayChange(t *testing.T) {
 	for _, c := range []struct{ name, src, mark, rest string }{
 		{"a loop's next turn", "my $x = 1;\nwhile (<STDIN>) {\n    print $x . 'a';\n    my $n = ;\nREST}\n", "$x .", "    $x = 'b';\n"},
-		{"an undef a sub sets", "my $x;\nprint $x;\nmy $n = ;\nREST", "$x;\nmy", "sub set { $x = 1 }\n"},
+		{"an undef a sub sets", "my $x = undef;\nset();\nprint $x;\nmy $n = ;\nREST", "$x;", "sub set { $x = 1 }\n"},
 		{"a sub defined again", "sub f { return 1 }\nprint f(2);\nmy $n = ;\nREST", "f(2)", "sub f { return 'a' }\n"},
 	} {
 		k, _ := openBroken(t, strings.Replace(c.src, "REST", "", 1))
@@ -113,6 +113,8 @@ func TestOpenedBrokenKeepsBackWhatTheRestMayChange(t *testing.T) {
 		k, _ = openBroken(t, strings.Replace(c.src, "REST", c.rest, 1))
 		assert.Empty(t, k.hover(c.mark), c.name)
 	}
+	k, _ := openBroken(t, "sub f {\n    my ($p) = @_;\n    print $p;\n    my $n = ;\n    $p = 1;\n}\n")
+	assert.Equal(t, "Scalar", k.hover("$p;"), "any scalar at all stays that")
 }
 
 // TestOpenedBrokenWithNoPart: where nothing before the error can be read, only the error is shown.

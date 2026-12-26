@@ -141,5 +141,6 @@ func (d *document) unsure(w byteSpan, t types.Type) bool {
 	case !isSigil(d.of[w.start]):
 		return d.names(`(?:\bsub\s+|\*)(?:[\w:']*[:'])?`, w)
 	}
-	return (w.start >= d.loop || t&types.Undef != 0) && d.names("", w)
+	// any scalar at all stays that
+	return t&types.Scalar != types.Scalar && (w.start >= d.loop || t&types.Undef != 0) && d.names("", w)
 }
