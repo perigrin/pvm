@@ -147,11 +147,11 @@ type departures struct {
 	returned map[string]bool
 	// loop is the loop a next or last may leave, no span for an eval, and next and last what they leave it with.
 	// back is what a next or redo takes to the loop's next turn, and once whether it is a bare block, which has no other.
-	loop cst.Span
-	once bool
-	// inBody is whether a bare block runs on every turn of the loop around it that comes so far.
-	inBody           bool
+	loop             cst.Span
+	once             bool
 	next, last, back *landing
+	// dies is what the variables hold wherever an eval or a try may die.
+	dies *landing
 }
 
 // note adds what the variable name holds now to d.
@@ -198,8 +198,7 @@ func (w *nodeWalk[N]) enter(d departures) func() departures {
 
 // enterLoop starts the loop of span loop, a bare block where once says so, and the func it returns ends it.
 func (w *nodeWalk[N]) enterLoop(loop cst.Span, once bool) func() {
-	at := func() *landing { return &landing{frame: len(w.st.frames), vars: map[scopedName]Symbol{}} }
-	end := w.enter(departures{loop: loop, once: once, inBody: once && w.inBody, next: at(), last: at(), back: at()})
+	end := w.enter(departures{loop: loop, once: once, next: w.landing(), last: w.landing(), back: w.landing()})
 	return func() { end() }
 }
 
@@ -207,7 +206,9 @@ func (w *nodeWalk[N]) enterLoop(loop cst.Span, once bool) func() {
 // die unless defined $x }` proves nothing of $x after it, but where the eval is true its block ran to its end, which
 // ranThrough keeps what that left each such variable for.
 func (w *nodeWalk[N]) evalBlock(n N, walk func()) {
-	end, elems := w.enter(departures{eval: true}), w.elems
+	end, elems := w.enter(departures{eval: true, dies: w.landing()}), w.elems
+	w.st.PushFrame()
+	defer w.st.PopFrame()
 	walk()
 	left := end()
 	var ran *guardResult
@@ -218,6 +219,7 @@ func (w *nodeWalk[N]) evalBlock(n N, walk func()) {
 	}
 	w.ranThrough[n.ID()] = ran
 	w.rejoin(left)
+	w.land(left.dies, true)
 	w.elems = factsInBoth(elems, w.elems)
 }
 
@@ -225,7 +227,9 @@ func (w *nodeWalk[N]) evalBlock(n N, walk func()) {
 // try's, and what follows runs past the end of either. An undef the catch alone gives a variable is only possible past
 // it: perl 5.42.0 -w is silent on `my $x = 5; try { 1 } catch ($e) { $x = undef } print $x + 1`.
 func (w *nodeWalk[N]) tryCatch(n N, r int) {
-	end, elems := w.enter(departures{eval: true, try: true}), w.elems
+	end, elems := w.enter(departures{eval: true, try: true, dies: w.landing()}), w.elems
+	w.st.PushFrame()
+	defer w.st.PopFrame()
 	w.walk(n.Child(r, 1))
 	died, reached := end(), w.elems
 	var undone []scopedName
@@ -233,9 +237,10 @@ func (w *nodeWalk[N]) tryCatch(n N, r int) {
 	// Past a try that always leaves, only the catch leads on.
 	w.alternatives(1, w.alwaysLeaves(n.Child(r, 1)), func(int) bool {
 		w.rejoin(died)
+		w.land(died.dies, !w.alwaysLeaves(n.Child(r, 1)))
 		w.elems = factsInBoth(elems, reached)
 		caught := map[scopedName]Symbol{}
-		for v := range died.held {
+		for v := range w.st.Touched() {
 			caught[v] = v.scope.symbols[v.name]
 		}
 		w.st.EnterScope("catch")
@@ -328,7 +333,6 @@ func (w *nodeWalk[N]) repeated(narrow func() []string, walk func() bool) {
 				runs = runs && s.symbols[name].Type != types.None // `while ($x)` of an undef $x
 			}
 		}
-		w.inBody = true
 		reached := walk()
 		if !runs {
 			return !reached
@@ -369,8 +373,14 @@ func (w *nodeWalk[N]) leaveLoop(cond N, holds bool, x N) {
 		}
 	}
 	for _, name := range w.narrowBy(cond, holds) {
-		if w.guardedVar(name) == types.None && w.inBody {
-			w.endBody(x) // `next unless defined $x` of an undef $x: the rest never runs, and replaces nothing
+		s := w.st.scopeOf(name)
+		if s == nil || s.symbols[name].Type != types.None {
+			continue
+		}
+		for _, d := range w.left {
+			if d.next != nil && d.next.depth == len(w.st.frames) { // not in an arm of the body, nor in an eval
+				d.next.sure[scopedName{s, name}], d.last.sure[scopedName{s, name}] = true, true
+			}
 		}
 	}
 }

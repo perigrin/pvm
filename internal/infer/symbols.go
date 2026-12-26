@@ -132,6 +132,8 @@ type SymbolTable struct {
 	// logs is, innermost last, for each open StartLog span what each name written in it was before, declarations included,
 	// which no frame records.
 	logs []map[scopedName]entry
+	// writes counts every write of a name.
+	writes int
 }
 
 // entry is what a scope holds for a name, and whether it holds one.
@@ -194,6 +196,7 @@ func (st *SymbolTable) PutBack(log map[scopedName]entry) {
 // values the way walkJoined and loop (flow.go) do.
 func (st *SymbolTable) put(n scopedName, sym Symbol) {
 	st.log(n)
+	st.writes++
 	if _, held := n.scope.symbols[n.name]; !held && n.scope.open {
 		h := st.holders[n.name]
 		i := len(h)
@@ -209,6 +212,7 @@ func (st *SymbolTable) put(n scopedName, sym Symbol) {
 // holders.
 func (st *SymbolTable) drop(n scopedName) {
 	st.log(n)
+	st.writes++
 	delete(n.scope.symbols, n.name)
 	h := st.holders[n.name]
 	for i := len(h) - 1; i >= 0; i-- {

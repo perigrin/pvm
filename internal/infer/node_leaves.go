@@ -154,8 +154,13 @@ func (w *nodeWalk[N]) leavesReading(n N, r int) bool {
 		op := w.text(n.Child(r, 0))
 		return op == "next" || op == "last" || op == "redo" || w.gotoSub(n, r)
 	case kind == rBuiltin:
-		name := strings.TrimPrefix(w.text(n.Child(r, 0)), "CORE::")
-		return name == "return" || neverReturns(w.core.builtin(name))
+		name := w.text(n.Child(r, 0))
+		core := strings.TrimPrefix(name, "CORE::")
+		if core == "return" || !neverReturns(w.core.builtin(core)) {
+			return core == "return"
+		}
+		_, replaced := w.imported(name, n.Span().Start) // `use subs 'die'`
+		return !replaced
 	case kind == rCall:
 		name, _ := w.callParts(n, r)
 		c, _ := w.callee(name, n.Span().Start)
@@ -179,13 +184,22 @@ func (w *nodeWalk[N]) exits(n N) bool {
 	})
 }
 
-// landing is what each variable the body of a loop writes held where a next, or a last, of the loop left it.
+// landing is what each variable the body of a loop, an eval or a try writes held where a next, a last or a die left it.
 type landing struct {
 	frame  int // the first frame of the symbol table the loop opened
 	jumped bool
-	alone  bool // whether the end of the body is never reached, by what a condition proves
+	// depth is how many frames are open in the loop's body, and sure what a guard there finds undef before it jumps: perl
+	// 5.42.0 -w warns of the last $x of `my $x = undef; for (1) { last if !defined $x; $x = 5 } print $x + 1`.
+	depth  int
+	sure   map[scopedName]bool
+	writes int // the symbol table's writes at the last note
 	vars   map[scopedName]Symbol
 	elems  map[scopedName]types.Type
+}
+
+// landing is an empty landing of what starts here.
+func (w *nodeWalk[N]) landing() *landing {
+	return &landing{frame: len(w.st.frames), vars: map[scopedName]Symbol{}, sure: map[scopedName]bool{}}
 }
 
 // leftAt is what l holds of each variable the loop has written, and of each l notes, where none is noted what it was
@@ -199,7 +213,7 @@ func (w *nodeWalk[N]) leftAt(l *landing) map[scopedName]Symbol {
 // jumpFrom notes what the variables hold at n, a next, last or redo, for the loop it goes to.
 func (w *nodeWalk[N]) jumpFrom(n N) {
 	found := w.jumpsIn(cst.Span{Start: n.Span().Start, End: n.Span().Start + 1})
-	if len(found) == 0 || w.dead || slices.ContainsFunc(w.left, func(d departures) bool { return d.next != nil && d.next.alone }) {
+	if len(found) == 0 || w.dead {
 		return
 	}
 	for _, d := range w.left {
@@ -218,17 +232,24 @@ func (w *nodeWalk[N]) jumpFrom(n N) {
 	}
 }
 
-// endBody notes that nothing after x, which jumps, runs in the innermost loop x goes to, nor in any loop inside that.
-func (w *nodeWalk[N]) endBody(x N) {
-	for _, d := range slices.Backward(w.left) {
-		if d.next == nil {
-			continue
-		}
-		d.next.alone = true
-		if !d.inBody || slices.ContainsFunc(w.jumpsIn(x.Span()), func(j jump) bool { return j.computed || j.to == d.loop }) {
+// dieFrom notes what the variables hold at reading r of n, read by a rule of kind, for the eval or try around it, where
+// it may die, or return from an eval. A builtin that returns is taken not to die, as CORE.tpm does not say which may.
+func (w *nodeWalk[N]) dieFrom(n N, r int, kind nodeRule) {
+	d, ok := w.evalAround()
+	if !ok || w.dead || d.dies.jumped && d.dies.writes == w.st.writes {
+		return
+	}
+	switch kind {
+	case rCall, rMethod, rSubscript, rCast, rBinop:
+	case rBuiltin:
+		if !w.leavesReading(n, r) || d.try && w.text(n.Child(r, 0)) == "return" {
 			return
 		}
+	default:
+		return
 	}
+	d.dies.writes = w.st.writes
+	w.noteAt(d.dies)
 }
 
 // noteAt adds to l what the variables hold now.
@@ -239,7 +260,7 @@ func (w *nodeWalk[N]) noteAt(l *landing) {
 			continue
 		}
 		if l.jumped {
-			now = joinJump(before, now)
+			now = l.join(v, before, now)
 		}
 		l.vars[v] = now
 	}
@@ -289,7 +310,7 @@ func (w *nodeWalk[N]) land(l *landing, reached bool) bool {
 			continue
 		}
 		if reached {
-			from = joinJump(now, from)
+			from = l.join(v, from, now)
 		}
 		w.st.set(v, from)
 	}
@@ -299,6 +320,15 @@ func (w *nodeWalk[N]) land(l *landing, reached bool) bool {
 		w.elems = l.elems
 	}
 	return true
+}
+
+// join is joinJump of what v holds where a jump left the loop and what it holds on a later path.
+func (l *landing) join(v scopedName, jumped, later Symbol) Symbol {
+	out := joinJump(jumped, later)
+	if l.sure[v] && jumped.Type&types.Undef != 0 {
+		out.PossibleUndef = jumped.PossibleUndef || later.PossibleUndef
+	}
+	return out
 }
 
 // joinJump is what a variable holds that is a on one path and b on another. An undef only one of them may hold is only
@@ -326,11 +356,12 @@ func (w *nodeWalk[N]) body(parts ...N) bool {
 	d := w.left[len(w.left)-1]
 	reached := true
 	defer func(dead bool) { w.dead = dead }(w.dead)
+	d.next.depth, d.last.depth = len(w.st.frames), len(w.st.frames)
 	for _, p := range parts {
 		w.dead = w.dead || !reached && !w.free // the continue of a block that always ends by a last
 		w.walk(p)
 		if p.Symbol() != "cont" {
-			reached, d.next.alone = w.land(d.next, !w.alwaysLeaves(p) && !d.next.alone), false
+			reached = w.land(d.next, !w.alwaysLeaves(p))
 		}
 	}
 	return w.land(d.last, reached)
