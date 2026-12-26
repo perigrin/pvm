@@ -93,6 +93,9 @@ Install the module, or name its directory with `-I`. If your project
 names no perl that PVM can find, `psc check` does not know all of
 `@INC`, and a missing module is a note at most. If PVM finds the perl but
 not its `Config.pm`, each file with a missing module gets one such note.
+After an import that may change `@INC`, a missing module is a note at
+most too. A missing `./` or `../` file is never an error, because
+`psc check` does not know which directory perl will run in.
 
 `psc analyze` lists the modules a refused file names before the error
 with `use` or `no`, but not with `require`, prints the error, and goes

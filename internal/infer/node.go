@@ -127,7 +127,9 @@ func (w *nodeWalk[N]) undeclared(n N, name string) {
 		Message: w.pkg + " " + name})
 }
 
-// mayBring is u's From: an import brings names into the package it is in, and its module's own subs are there too.
+// mayBring is u's From: an import brings names into the package it is in, and its module's own subs are there too. What
+// may define subs in any package counts for a sub's name alone, not for one that spells its package, since most modules
+// have nothing to do with that one.
 func (w *nodeWalk[N]) mayBring(u Undeclared) []load.Unread {
 	if w.opts.Loaded == nil {
 		return nil
@@ -135,9 +137,10 @@ func (w *nodeWalk[N]) mayBring(u Undeclared) []load.Unread {
 	sigil := u.Name[:len(u.Name)-len(strings.TrimLeft(u.Name, "$@%"))]
 	q := qualify(colons(u.Name[len(sigil):]), u.Package)
 	pkg, name := q[:strings.LastIndex(q, "::")], bareName(q)
+	alone := sigil == "" && !strings.Contains(colons(u.Name), "::")
 	var all, named []load.Unread
 	for _, g := range w.opts.Loaded.Unread {
-		if g.Pos > u.Byte || g.Hints || g.Supplied || g.Packages || !g.In(pkg) && g.Module != pkg || g.Name != "" && bareName(g.Name) != name {
+		if g.Pos > u.Byte || g.Hints || g.Supplied || g.Packages || g.Package != pkg && g.Module != pkg && !(alone && g.In(pkg)) || g.Name != "" && bareName(g.Name) != name {
 			continue
 		}
 		all = append(all, g)
