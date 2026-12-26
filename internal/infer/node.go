@@ -244,6 +244,8 @@ type nodeWalk[N cst.Node[N]] struct {
 	deferred []N
 	// topSubs is what fileSubs found, nil until it is asked.
 	topSubs map[string]N
+	// onlyRead is what bodyReads found of each sub, by its qualified name and the package of the call.
+	onlyRead map[[2]string]bool
 }
 
 // walk types n and records its type under its identity.
