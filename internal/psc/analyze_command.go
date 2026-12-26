@@ -73,7 +73,7 @@ func analyzeFile(w interface{ Write([]byte) (int, error) }, c *chartChecker, pat
 	if err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
-	res, err := c.analyze(path, source)
+	res, err := c.analyzed(path, source)
 	if err != nil {
 		return err
 	}
@@ -112,7 +112,7 @@ func collectDependencies(root cst.SPPFNode, src []byte) []string {
 			switch rule := n.Rule(r); {
 			case strings.HasPrefix(rule, "bare_statement_utilize ::= KW_USE_or_NO"):
 				name = n.Child(r, 2)
-			case rule == "term ::= KW_REQUIRE term":
+			case strings.HasPrefix(rule, "term ::= KW_REQUIRE term"):
 				name = n.Child(r, 1)
 			default:
 				for i := range n.Children(r) {

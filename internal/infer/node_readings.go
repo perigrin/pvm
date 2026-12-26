@@ -1275,7 +1275,7 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 					}
 					names(base, sigil)
 				}
-			case rule == "listexpr ::= listexpr PERLY_COMMA term" && w.text(n.Child(r, 1)) == "=>":
+			case strings.HasPrefix(rule, "listexpr ::= listexpr PERLY_COMMA") && w.text(n.Child(r, 1)) == "=>":
 				if items := w.items(n.Child(r, 0)); len(items) > 0 {
 					str(items[len(items)-1])
 				}
@@ -1299,7 +1299,7 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 				})
 			case kind == rBuiltin:
 				w.quoteHandles(n, r, handle)
-				if op := w.text(n.Child(r, 0)); op == "defined" || op == "exists" { // `defined &f` asks for f, and calls none
+				if op := w.text(n.Child(r, 0)); op == "defined" || op == "exists" || op == "undef" { // `defined &f` asks for f, and calls none
 					for _, a := range w.builtinArgs(n, r) {
 						if u, rule := w.unwrap(a); rule == "term ::= amper" {
 							quoted[u.ID()] = true

@@ -352,7 +352,7 @@ func TestNodeInferCoreTablesFromTpm(t *testing.T) {
 
 	// These conditions list builtins still. shortcut: CORE.tpm has no mark for what they ask; when it has, a condition
 	// that goes must go from here too.
-	left := []string{"[eval sort]", "[pop shift]"}
+	left := []string{"[defined exists]", "[eval sort]", "[pop shift]"}
 	for _, table := range coreNameTables(t, core, newWalkFiles(t)) {
 		if i := slices.IndexFunc(left, func(names string) bool { return strings.HasSuffix(table, ": "+names) }); i >= 0 {
 			left = slices.Delete(left, i, i+1)
@@ -363,6 +363,9 @@ func TestNodeInferCoreTablesFromTpm(t *testing.T) {
 	modules := moduleNames(t)
 	for _, name := range []string{"stderr", "stdin", "stdout"} {
 		delete(modules.Signatures, name) // mainHandles names perl's handles, not the subs a module has of those names
+	}
+	for _, name := range []string{"bootstrap", "bootstrap_inherit"} {
+		delete(modules.Signatures, name) // xsLoaders asks who loads C code, which a .tpm does not say
 	}
 	for _, table := range coreNameTables(t, modules, newWalkFiles(t)) {
 		t.Error(table)

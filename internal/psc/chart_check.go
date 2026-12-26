@@ -66,6 +66,17 @@ func (c *chartChecker) analyze(path string, source []byte) (*infer.NodeFileAnaly
 	return idx.AnalyzeSource(path, source)
 }
 
+// analyzed is analyze for a command that needs the whole file: its error for a file the chart refuses is the refusal as
+// check words it.
+func (c *chartChecker) analyzed(path string, source []byte) (*infer.NodeFileAnalysis, error) {
+	res, err := c.analyze(path, source)
+	var refused *infer.NodeRefusal
+	if errors.As(err, &refused) {
+		return nil, errors.New(infer.FormatDiagnostic(printable(path), source, refusal(refused, source)))
+	}
+	return res, err
+}
+
 // check is what psc check reports of the file at path, in source order. A file the chart refuses gives its refusal
 // and nothing else, but for perl's errors at the imports before it, which perl gives first.
 func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, error) {

@@ -40,7 +40,7 @@ func newParseCommand() *cobra.Command {
 				return fmt.Errorf("read %s: %w", filename, err)
 			}
 			c, _ := newChartChecker(filename, include, infer.Options{})
-			res, err := c.analyze(filename, source)
+			res, err := c.analyzed(filename, source)
 			if err != nil {
 				return err
 			}

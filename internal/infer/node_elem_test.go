@@ -159,6 +159,9 @@ func TestElementsReported(t *testing.T) {
 		{`my %h = (a => 1); my @k = keys %h; print $h{$k[0]} + 1;`, false},
 		{`my $h = { a => 1 }; print keys +($h // {})->%*; print values +%$h; push +($h->{l} //= [])->@*, 2;`, false},
 		{`my @t = (1, 2); my @d = (1); splice @t, 0, +@d; my $n = +@d; print $n + 1;`, false},
+		{`use File::Spec; my @t = (1, 2); my @d = File::Spec->splitdir("a"); splice @t, 0, @d; splice @t, 0, +@d;`, false},
+		{`sub d { local($v) = shift; if (ref \$v eq 'GLOB') { print fileno(\$v) } } d(*STDOUT);`, false},
+		{`my $v = "x"; print fileno(\$v);`, true}, // perl dies "Not a GLOB reference"
 		{`my @a = (1); print length(+@a);`, true}, // perl warns "length() used on @a"
 	} {
 		res := nodeInfer(t, nodeSPPF(t, c.src).Root(), c.src, infer.Options{Loaded: load.Load([]byte(c.src))})

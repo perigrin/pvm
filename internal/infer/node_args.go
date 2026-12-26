@@ -235,6 +235,9 @@ func protoSlots(proto string) []string {
 // checkArg is calls.go's checkArg over cst.Node, which documents each second chance an argument has to fit its slot.
 func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, slurpy bool, code string) {
 	actual := builtinArgActual(name, w.typeOf(arg))
+	if sigil, _, ok := w.variable(arg); ok && sigil != "$" && actual == types.List {
+		actual = sigilTypes[sigil] // an array given a list is still an array: `splice @t, 0, @d` takes its count
+	}
 	listed := slurpy && actual&(types.Array|types.Hash) != 0 && types.IsSubtype(actual, types.List)
 	if listed || !w.forcedUndef(arg, actual, expected) {
 		if w.opts.argSatisfies(actual, expected) || w.opts.argSatisfies(w.succeeded(arg, actual), expected) {
@@ -250,6 +253,11 @@ func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, s
 		}
 		if w.opts.silenced(w.warningsOff, actual, expected) || w.excusesMismatch(arg, actual, expected) {
 			return
+		}
+		if u, rule := w.unwrap(arg); nodeRules[rule] == rRefgen && expected&types.Glob != 0 {
+			if t := w.typeOf(u.Child(0, 1)); t == types.Unknown || t == types.Scalar {
+				return // `\$v` is a handle where $v holds a glob
+			}
 		}
 	}
 	varName := ""
