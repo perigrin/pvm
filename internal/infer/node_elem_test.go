@@ -311,5 +311,6 @@ func TestNodeValueOfAnEarlierTurn(t *testing.T) {
 		{`my $x = undef; my %h; for (1, 2) { bless($x, 'F'); $h{$x} = 1 }`, []string{undef}},
 		{`my $x = undef; while (bless($x, 'F')) { $x = {}; last }`, []string{undef}},
 		{`my $x = undef; for (1) { $x = {} if @ARGV; } bless($x, 'F');`, []string{undef + "|HashRef"}},
+		{`my $x = undef; { for (1) { $x = {} if @ARGV; last if $x } } bless($x, 'F');`, []string{undef + "|HashRef"}},
 	})
 }

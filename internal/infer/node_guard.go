@@ -212,8 +212,15 @@ func (w *nodeWalk[N]) enterLoop(body ...N) func() {
 	return func() {
 		w.rejoin(end())
 		for _, v := range marked {
-			if v.scope.open {
-				mark(v, false)
+			if !v.scope.open {
+				continue
+			}
+			mark(v, false)
+			for _, around := range w.left { // a last here was noted for these too
+				if sym, ok := around.held[v]; ok {
+					sym.earlierTurn = false
+					around.held[v] = sym
+				}
 			}
 		}
 	}
