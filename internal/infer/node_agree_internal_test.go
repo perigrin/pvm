@@ -37,6 +37,7 @@ func TestReadingsComparedOnEveryField(t *testing.T) {
 		"was":           {func(s *Symbol) { s.was = &Symbol{} }, false},
 		"written":       {func(s *Symbol) { s.written = "h" }, false},
 		"PossibleUndef": {func(s *Symbol) { s.PossibleUndef = true }, false},
+		"earlierTurn":   {func(s *Symbol) { s.earlierTurn = 1 }, false},
 	}
 	typ := reflect.TypeFor[Symbol]()
 	for i := range typ.NumField() {

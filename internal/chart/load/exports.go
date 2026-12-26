@@ -480,6 +480,14 @@ type fileScope struct {
 	// stashes are the packages the modules it loads make, and typed whether it writes a typed my, which reads them
 	stashes []string
 	typed   bool
+	lexed   lexed
+}
+
+// lexed are the hints lexHints gave last, of a scope of so many hints and declarations and a file that declares subs.
+type lexed struct {
+	hints, decls int
+	subs         []fileSub
+	hs           []forest.Hint
 }
 
 // mayDefine is whether something the file loaded or ran is unread, so that a sub the loader does not hold may be there.
@@ -532,7 +540,7 @@ func (sc *fileScope) scope() forest.Scope {
 		if !d.Lexical && d.Package != "main" && !strings.Contains(d.Name, "::") {
 			key = d.Package + "::" + d.Name
 		}
-		im := forest.Import{Name: key, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown}
+		im := forest.Import{Name: key, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown, Overrides: d.Overrides()}
 		if i, ok := index[key]; ok {
 			imports[i] = im
 			continue
@@ -540,13 +548,13 @@ func (sc *fileScope) scope() forest.Scope {
 		index[key] = len(imports)
 		imports = append(imports, im)
 	}
-	return forest.Scope{Imports: imports, Hints: featureHints(sc.hints)}
+	return forest.Scope{Imports: imports, Hints: sc.lexHints()}
 }
 
 // use applies one `use` statement.
 func (s *session) use(sc *fileScope, u use) {
 	at := func(name, proto string, known bool) Decl {
-		return Decl{Name: name, Prototype: proto, PrototypeKnown: known, Module: u.module, Pos: u.end, Package: u.pkg}
+		return Decl{Name: name, Prototype: proto, PrototypeKnown: known, Module: u.module, Pos: u.end, Package: u.pkg, Replaces: true}
 	}
 	unread := func(name, reason string) {
 		sc.unread = append(sc.unread, Unread{Module: u.module, Name: name, Pos: u.end, Package: u.pkg, Reason: reason})
@@ -604,7 +612,11 @@ func (s *session) use(sc *fileScope, u use) {
 				sc.defines(at(qualified(u.pkg, name), "()", true))
 				continue
 			}
-			sc.decls = append(sc.decls, at(name, "()", true))
+			d := at(name, "()", true)
+			// constant.pm assigns to a glob, which perl marks, only for a constant of no value or a name that has one
+			// shortcut: a sub's alone is seen, not a variable's of the name; upgrade if a file has one
+			d.Replaces = len(spread(u.list)) == 1 && u.list[0].kind != hash || sc.has(qualified(u.pkg, name), u.end)
+			sc.decls = append(sc.decls, d)
 		}
 		if !ok {
 			const why = "use constant computes a name, so a sub it declares is not read"
@@ -630,11 +642,15 @@ func (s *session) use(sc *fileScope, u use) {
 	if (u.module == "parent" || u.module == "base") && !u.no && u.listGiven {
 		s.bases(sc, u)
 	}
+	whose := "a module's"
+	if s.nested == 0 {
+		whose = "the file's"
+	}
 	switch {
 	case u.module == "lib" && u.no:
-		s.edit(noLibEffect, u.list, fmt.Sprintf("no lib ending at byte %d", u.end))
+		s.edit(noLibEffect, u.list, whose+" no lib")
 	case u.module == "lib":
-		s.unshift(u.list, fmt.Sprintf("use lib ending at byte %d", u.end))
+		s.unshift(u.list, whose+" use lib")
 	}
 	if pragmas[u.module] && u.method != "" && !u.top {
 		if h, why := pragmaHint(u); why != "" {
@@ -933,7 +949,7 @@ func (s *session) autouse(sc *fileScope, u use) {
 		for _, name := range names {
 			// a sub on both ways, declared where the item's prototype and the module's are one
 			name, proto := cutProto(name)
-			d := Decl{Name: name, Prototype: proto, PrototypeKnown: true, Module: u.module, Pos: u.end, Package: u.pkg}
+			d := Decl{Name: name, Prototype: proto, PrototypeKnown: true, Module: u.module, Pos: u.end, Package: u.pkg, Replaces: true}
 			if facts != nil {
 				if have := facts.Subs[module+"::"+name]; have.known && have.proto == proto {
 					sc.decls = append(sc.decls, d)
@@ -973,7 +989,7 @@ func (s *session) autouse(sc *fileScope, u use) {
 		} else if i < 0 && strings.Contains(name, "'") { // the package in force stands before it: `Foo'f` is Foo::f in main
 			name = qualified("main", u.pkg+"::"+strings.ReplaceAll(name, "'", "::"))
 		}
-		sc.decls = append(sc.decls, Decl{Name: name, Prototype: proto, PrototypeKnown: true, Module: u.module, Pos: u.end, Package: u.pkg})
+		sc.decls = append(sc.decls, Decl{Name: name, Prototype: proto, PrototypeKnown: true, Module: u.module, Pos: u.end, Package: u.pkg, Replaces: true})
 	}
 }
 
@@ -1034,8 +1050,14 @@ func useSubs(sc *fileScope, u use) {
 		if strings.Contains(sym, "::") {
 			name = u.pkg + "::" + sym
 		}
-		sc.decls = append(sc.decls, Decl{Name: name, Module: u.module, Pos: u.end, Package: u.pkg}.with(sc.predeclared(qualified(u.pkg, name), u.end)))
+		sc.decls = append(sc.decls, Decl{Name: name, Module: u.module, Pos: u.end, Package: u.pkg, Replaces: true}.with(sc.predeclared(qualified(u.pkg, name), u.end)))
 	}
+}
+
+// has is whether a sub q is there before byte at: one brought in, or the file's own.
+func (sc *fileScope) has(q string, at int) bool {
+	return slices.ContainsFunc(sc.inOrder(), func(d Decl) bool { return !d.Lexical && qualified(d.Package, d.Name) == q }) ||
+		sc.st != nil && slices.ContainsFunc(sc.st.subs, func(f fileSub) bool { return f.at < at && qualified("main", f.name) == q })
 }
 
 // predeclared is the prototype the sub q already has before byte at, as `\&{"q"}` finds it: the latest of those the
@@ -1340,8 +1362,55 @@ func libraryLevel(levels []tpm.Level, op tpm.Operator) (grammar.LibraryLevel, er
 	return l, nil
 }
 
-// featureHints are the feature calls among hints, in the order they were made, which is their Pos order.
-func featureHints(hints []Hint) (hs []forest.Hint) {
+// lexHints are the hints the file is lexed under: the scope's feature calls and stashes, and what replaces.
+func (sc *fileScope) lexHints() []forest.Hint {
+	var subs []fileSub
+	if sc.st != nil {
+		subs = sc.st.subs
+	}
+	if l := sc.lexed; l.hints != len(sc.hints) || l.decls != len(sc.decls) || !oneList(l.subs, subs) {
+		sc.lexed = lexed{len(sc.hints), len(sc.decls), subs, featureHints(sc.hints, sc.decls, sc.replaces)}
+	}
+	return sc.lexed.hs
+}
+
+// oneList is whether a and b are one list, not two of the same subs.
+func oneList(a, b []fileSub) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
+}
+
+// replaces is whether d, which the scope brings in, is what a word means where the file's own words say otherwise: a
+// builtin, for a sub perl marks imported and any lock, or a sub the file declares. One whose prototype is not read
+// leaves the word its own reading, since a sub in another's place is mostly called the same way.
+// shortcut: a lexical import of a builtin's name takes its place too, to the end of its scope, and is left out; upgrade
+// if a module exports one.
+func (sc *fileScope) replaces(d Decl) bool {
+	name := d.Name[strings.LastIndex(d.Name, ":")+1:]
+	switch {
+	case d.Lexical, !d.PrototypeKnown:
+		return false
+	case lexer.IsKeyword(name):
+		return d.Replaces || name == "lock"
+	}
+	return sc.st != nil && sc.st.declares(name) && slices.ContainsFunc(sc.st.subs, func(f fileSub) bool {
+		return qualified("main", f.name) == qualified(d.Package, d.Name)
+	})
+}
+
+// declares is whether the file declares a sub of name, without its package, anywhere.
+func (st *statements) declares(name string) bool {
+	if st.names == nil {
+		st.names = map[string]bool{}
+		for _, f := range st.subs {
+			st.names[f.name[strings.LastIndex(f.name, ":")+1:]] = true
+		}
+	}
+	return st.names[name]
+}
+
+// featureHints are the feature calls among hints and those of decls that replaces, in the order they were made, which is their
+// Pos order.
+func featureHints(hints []Hint, decls []Decl, replaces func(Decl) bool) (hs []forest.Hint) {
 	for _, h := range hints {
 		switch h.Pragma {
 		case "feature":
@@ -1349,6 +1418,15 @@ func featureHints(hints []Hint) (hs []forest.Hint) {
 		case stashPragma:
 			hs = append(hs, forest.Hint{On: true, Stashes: h.Args, Pos: h.Pos})
 		}
+	}
+	n := len(hs)
+	for _, d := range decls {
+		if replaces(d) {
+			hs = append(hs, forest.Hint{On: d.Overrides(), Replaced: []string{qualified(d.Package, d.Name)}, Pos: d.Pos})
+		}
+	}
+	if len(hs) > n {
+		slices.SortStableFunc(hs, func(a, b forest.Hint) int { return a.Pos - b.Pos })
 	}
 	return hs
 }

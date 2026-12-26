@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -165,6 +166,7 @@ func (w *nodeWalk[N]) rejoin(d departures) {
 		if sym, held := v.scope.symbols[v.name]; held && v.scope.open {
 			sym.Type = types.Join(sym.Type, was.Type)
 			sym.PossibleUndef = sym.PossibleUndef || was.PossibleUndef
+			sym.earlierTurn = max(sym.earlierTurn, was.earlierTurn)
 			if sym.ClassType != was.ClassType {
 				sym.ClassType = ""
 			}
@@ -184,10 +186,63 @@ func (w *nodeWalk[N]) enter(d departures) func() departures {
 	}
 }
 
-// enterLoop starts a loop, and the func it returns ends it.
-func (w *nodeWalk[N]) enterLoop() func() {
+// place is how many alternatives and jumps lie between the start of the code and the walk.
+func (w *nodeWalk[N]) place() int { return w.depth + len(w.jumps) }
+
+// maySkip reports whether sym holds the undef from before a loop where the first turn may not come, so that a later one,
+// which finds what the turn before left, may be all that does.
+func (w *nodeWalk[N]) maySkip(sym Symbol) bool {
+	return sym.earlierTurn > 0 && w.place() >= sym.earlierTurn
+}
+
+// enterLoop starts a loop of body, and the func it returns ends it. A `do {} while` is no loop to perl's next and last,
+// and its body no alternative: loop is false for it. In between, the undef of a variable from outside that body assigns
+// is only possible where maySkip says so: perl 5.42.0 -w is silent on `my $x = undef; for (1, 2) { print $x + 1 if $_ ==
+// 2; $x = 5 }`, and warns without the `if`.
+func (w *nodeWalk[N]) enterLoop(loop bool, body ...N) func() {
 	end := w.enter(departures{})
-	return func() { w.rejoin(end()) }
+	mark := func(v scopedName, place int) {
+		sym := v.scope.symbols[v.name]
+		sym.earlierTurn = place
+		w.st.set(v, sym)
+	}
+	jumps, label, turn := len(w.jumps), w.label, w.place()+1
+	w.label = ""
+	if loop {
+		turn++ // repeated walks the body as an alternative
+	}
+	var marked []scopedName
+	for _, b := range body {
+		for name := range w.assignedNames(b) {
+			s := w.st.scopeOf(name)
+			if s == nil || name[0] != '$' || s.symbols[name].earlierTurn > 0 {
+				continue
+			}
+			if t := s.symbols[name].Type; t&types.Undef != 0 && !types.IsSubtype(types.Scalar, t) {
+				marked = append(marked, scopedName{s, name})
+				mark(marked[len(marked)-1], turn)
+			}
+		}
+	}
+	return func() {
+		w.rejoin(end())
+		if loop {
+			out := slices.DeleteFunc(slices.Clone(w.jumps[jumps:]), func(l string) bool { return l == "" || l == label })
+			w.jumps = append(slices.Clip(w.jumps[:jumps]), out...)
+		}
+		for _, v := range marked {
+			if !v.scope.open {
+				continue
+			}
+			mark(v, 0)
+			for _, around := range w.left { // a last here was noted for these too
+				if sym, ok := around.held[v]; ok {
+					sym.earlierTurn = 0
+					around.held[v] = sym
+				}
+			}
+		}
+	}
 }
 
 // evalBlock walks the block of n, an eval, by walk. A die or a return in it leaves it for what follows the eval: `eval {
@@ -405,6 +460,9 @@ func (w *nodeWalk[N]) guards(cond N, holds bool) []*guardResult {
 func (w *nodeWalk[N]) applyGuards(guards []*guardResult) []string {
 	var names []string
 	for _, g := range guards {
+		if g.Guard.Kind == types.GuardDefined && g.Negated {
+			w.st.endTurn(g.VarName)
+		}
 		t, ok := g.narrow(w.guardedVar(g.VarName))
 		if !ok {
 			continue
@@ -497,12 +555,22 @@ func (w *nodeWalk[N]) guardedElement(n N, r int, t types.Type) types.Type {
 	}
 	if sigil, name, ok := w.variable(n.Child(r, 0)); ok && sigil == "$" {
 		held := w.lookupVar(sigil, name)
-		if d, ok := w.evalAround(); ok {
-			w.note(d, "$"+name)
+		if left := held &^ types.Undef; types.IsSubtype(types.Scalar, held) {
+			w.dies(name) // nothing is known of it
+		} else if left != 0 { // an undef is made a reference, and does not die
+			w.st.UpdateType("$"+name, left)
+			w.dies(name)
 		}
 		w.st.UpdateType("$"+name, held&(types.BlessedRef&^(types.Object|types.Regex))|ref)
 	}
 	return t
+}
+
+// dies notes, for the eval or try around it, what the scalar name holds where a dereference of it dies.
+func (w *nodeWalk[N]) dies(name string) {
+	if d, ok := w.evalAround(); ok {
+		w.note(d, "$"+name)
+	}
 }
 
 // dropFacts drops what is known of the elements a write to n may change: each of any array named in n, whole, by
@@ -529,8 +597,8 @@ func (w *nodeWalk[N]) dropFacts(n N) {
 	w.elems = kept
 }
 
-// writesAlias reports whether code under n may write the variable name, which aliases each value of the lists: by an
-// assignment, an increment, a reference taken to it, or a call given it, whose @_ aliases it.
+// writesAlias reports whether code under n may write the variable name, which aliases each value of the lists: as writtenIn
+// says, by a pattern on $_, a reference taken to it, or a call given it, whose @_ aliases it.
 func (w *nodeWalk[N]) writesAlias(n N, name string, lists ...N) bool {
 	if len(w.elems) == 0 && !slices.ContainsFunc(lists, func(l N) bool {
 		return slices.ContainsFunc(w.holders(l), func(h string) bool { return w.elemOf(h) != types.Unknown })
@@ -544,14 +612,18 @@ func (w *nodeWalk[N]) writesAlias(n N, name string, lists ...N) bool {
 		})
 		return found
 	}
-	writes := false
+	writes := w.writtenIn(n)[name]
+	bound := map[cst.ID]bool{} // the patterns `=~` binds to something else than $_
 	w.each(n, func(c N) {
 		for r := range c.Readings() {
 			switch nodeRules[ruleText(c.Rule(r))] {
-			case rAssign:
-				writes = writes || names(c.Child(r, 0))
-			case rIncDec, rRefgen, rCall, rMethod:
+			case rBinop:
+				p, _ := w.unwrap(c.Child(r, 2))
+				bound[p.ID()] = true
+			case rRefgen, rCall, rMethod:
 				writes = writes || names(c)
+			case rPattern:
+				writes = writes || name == "$_" && !bound[c.ID()] && w.rewrites(c)
 			}
 		}
 	})
@@ -736,8 +808,8 @@ func (w *nodeWalk[N]) writtenIn(n N) map[string]bool {
 			case rIncDec:
 				add(c)
 			case rBinop:
-				if p, prule := w.unwrap(c.Child(r, 2)); nodeRules[prule] == rPattern && slices.Contains([]string{"s", "tr", "y"}, quoteOp(w.text(p))) {
-					add(c.Child(r, 0))
+				if w.rewrites(c.Child(r, 2)) {
+					add(w.assignedVar(c.Child(r, 0))) // not the $_ of `(my $t = $_) =~ s/a//`
 				}
 			case rBuiltin:
 				name, args, _ := w.builtinCall(c)

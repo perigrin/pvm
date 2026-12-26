@@ -193,7 +193,7 @@ sub caller (Optional[Int] $level) List;
 # 2026-10-07): `CORE::catch()` is a syntax error and `&CORE::catch` an
 # undefined subroutine (measured on 5.42). The line holds CORE.tpm to
 # prototype("CORE::catch"), which answers `()`.
-sub catch :prototype();
+sub catch :prototype() :strong;
 # chdir changes to a directory named by a string or held by a handle
 # (measured: `chdir DH` and `chdir($dh)` change into an opened directory).
 # With none it takes $ENV{HOME} when that exists, even empty, and
@@ -283,7 +283,7 @@ sub die :prototype(@) (List[Str|Boolean|DualVar|Ref] @message) None;
 #
 #   ((goto $x), $y)        comma outside  -> named unary
 #   ((do $x), $y)          comma outside  -> named unary
-sub do :unary (Str $file) Any;
+sub do :unary :strong (Str $file) Any;
 # Measured as break, above.
 # Its operand, though perl reports `()`, is read at the assignment level as
 # goto's is: `CORE::dump $x = 1` is `CORE::dump ($x = 1)`, so the line

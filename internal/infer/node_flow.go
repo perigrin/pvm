@@ -14,6 +14,10 @@ import (
 // statement types reading r of n, a statement or a rule nodeUnported lists. A statement is typed Any, and a rule
 // nodeUnported lists is left untyped.
 func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
+	if n.Children(r) > 0 && n.Child(r, 0).Symbol() == "LABEL" {
+		w.label = w.text(n.Child(r, 0))
+		defer func() { w.label = "" }()
+	}
 	switch kind {
 	case rUnported:
 		w.children(n, r)
@@ -37,10 +41,14 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		w.st.EnterScope("loop")
 		cond := n.Child(r, 3)
 		w.walk(cond)
-		defer w.enterLoop()()
+		var body []N
+		for i := 5; i < n.Children(r); i++ {
+			body = append(body, n.Child(r, i))
+		}
+		defer w.enterLoop(true, body...)()
 		w.loopBody(cond, n.Child(r, 0).Symbol() == "KW_WHILE", func() {
-			for i := 5; i < n.Children(r); i++ {
-				w.walk(n.Child(r, i))
+			for _, b := range body {
+				w.walk(b)
 			}
 		})
 		w.st.ExitScope()
@@ -50,7 +58,7 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		w.modifier(n, r)
 	default:
 		if n.Symbol() == "bare_statement_block" { // a loop that runs once
-			defer w.enterLoop()()
+			defer w.enterLoop(true)()
 		}
 		if n.Symbol() == "bare_statement_try_catch" {
 			w.tryCatch(n, r)
@@ -171,7 +179,7 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 			w.st.UpdateType(loopVar, oneElement(elem))
 		}
 	}
-	defer w.enterLoop()()
+	defer w.enterLoop(true, body...)()
 	walk := func() {
 		for _, b := range body {
 			w.walk(b)
@@ -226,16 +234,17 @@ func (w *nodeWalk[N]) modifier(n N, r int) {
 		w.guarded(cond, positive, x)
 		return
 	}
-	defer w.enterLoop()()
-	_, rule := w.unwrap(x)
-	switch {
-	case rule == "termdo ::= KW_DO block" && kw != "KW_FOR":
+	if _, rule := w.unwrap(x); rule == "termdo ::= KW_DO block" && kw != "KW_FOR" {
+		defer w.enterLoop(false, x)()
 		w.walk(x) // the block runs at least once
-	case kw == "KW_FOR":
-		w.repeated(nil, func() { w.walk(x) })
-	default:
-		w.repeated(func() []string { return w.narrowBy(cond, positive) }, func() { w.walk(x) })
+		return
 	}
+	defer w.enterLoop(true, x)()
+	var narrow func() []string
+	if kw != "KW_FOR" {
+		narrow = func() []string { return w.narrowBy(cond, positive) }
+	}
+	w.repeated(narrow, func() { w.walk(x) })
 	if kw == "KW_FOR" && w.writesAlias(x, "$_", w.items(cond)...) {
 		w.escape(w.items(cond)...)
 	}

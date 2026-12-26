@@ -183,7 +183,9 @@ func (sc *fileScope) into(r *Result) {
 			}
 			d.Name = name
 		}
-		d.after = 0
+		marked := d.Replaces
+		d.after, d.Replaces = 0, sc.replaces(d)
+		d.weak = d.Replaces && !marked
 		decls = append(decls, d)
 	}
 	slices.SortStableFunc(decls, func(a, c Decl) int { return a.Pos - c.Pos })
@@ -404,6 +406,7 @@ type statements struct {
 	// hinting and globs are what hintSubs gives
 	hinting map[string]bool
 	globs   map[string][]glob
+	names   map[string]bool // what declares looks in, nil until asked
 }
 
 // fileSub is a named sub the file declares: its qualified name, prototype, the byte its statement starts at and its
@@ -857,7 +860,7 @@ func (sr *stmtReader) read(n int32, begin bool) (effects []effect, skip []string
 			continue
 		}
 		sr.leaves(m)
-		if why == "" && e != nil && !sure[span(fo, m)] {
+		if (why == "" || e != nil && e.kind == globEffect) && e != nil && !sure[span(fo, m)] {
 			why = "line " + strconv.Itoa(sr.r.line(int(fo.Nodes[m].From))) + " reads more than one way"
 			e = nil
 		}
@@ -1400,8 +1403,12 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 		if guarded != "" && (guarded != "unless" || sr.left || sr.cut || r.held(guard+1, to, sr.pkgAt(from)) != qualified(sr.pkgAt(from), name)) {
 			return nil, at(globAssignment + " guarded by " + guarded), -1
 		}
-		if why := callsLater(qualified(sr.pkgAt(from), name)); why != "" {
-			return nil, at(globAssignment + " to " + why), -1
+		later := callsLater(qualified(sr.pkgAt(from), name))
+		if later != "" {
+			later = at(globAssignment + " to " + later)
+			if !strings.HasPrefix(name, "CORE::GLOBAL::") {
+				return nil, later, -1
+			}
 		}
 		e := &effect{kind: globEffect, name: name, pkg: sr.pkgAt(from), end: end}
 		rhs := r.toks(from+3, guard)
@@ -1424,7 +1431,7 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 			held := effect{kind: globEffect, target: e.name, pkg: e.pkg, held: true}
 			e = &effect{kind: choiceEffect, name: e.name, pkg: e.pkg, end: end, inner: []effect{*e, held}}
 		}
-		return e, "", -1
+		return e, later, -1 // an override is declared, and what it does when called is not read
 	case head == "$INC" && r.text(from+1) == "{":
 		// $INC{KEY} = ...: the key a literal word or string, its closing brace followed by the assignment
 		e := &effect{kind: incEffect, end: end}
@@ -1573,6 +1580,7 @@ func (s *session) chdir(e effect) {
 	case s.cwdUnknown != "" || !s.holds(e):
 		return
 	}
+	s.tests()
 	if fi, err := os.Stat(s.at(e.path)); err == nil && fi.IsDir() {
 		s.cwd = s.at(e.path)
 	}
@@ -1595,6 +1603,7 @@ func (s *session) holds(e effect) bool {
 	if s.cwdUnknown != "" {
 		return false
 	}
+	s.tests()
 	fi, err := os.Stat(s.at(e.testPath))
 	holds := err == nil && (e.test == "-e" || e.test == "-d" && fi.IsDir() || e.test == "-f" && fi.Mode().IsRegular())
 	return holds != e.unless
@@ -2063,7 +2072,7 @@ func (s *session) compile(tab *grammar.Tables, src []byte, pos []int32, narrowed
 // p's parse, and the scope they hold; at the end of the file, whose points are decided, their hints alone. Where a
 // statement's hint has the file lexed again it stops there, and the statements after it are resolved from the path it is
 // asked with next.
-func (c *compiler) at(at int, p lex.Path, _ *forest.Forest) forest.Scope {
+func (c *compiler) at(at int, p lex.Path, _ func() *forest.Forest) forest.Scope {
 	c.read(p)
 	c.replay.asking(at)
 	c.resolve(at)
@@ -2073,14 +2082,14 @@ func (c *compiler) at(at int, p lex.Path, _ *forest.Forest) forest.Scope {
 // answer is the answer to a question at byte at, every statement for it resolved.
 func (c *compiler) answer(at int) forest.Scope {
 	scope := c.scopeAt(at)
-	c.replay.answered(c.done, scope)
+	c.replay.answered(c, scope)
 	return scope
 }
 
 // scopeAt is the scope the statements resolved so far hold for a question at byte at.
 func (c *compiler) scopeAt(at int) forest.Scope {
 	if at == math.MaxInt {
-		return forest.Scope{Hints: featureHints(c.sc.hints)}
+		return forest.Scope{Hints: c.sc.lexHints()}
 	}
 	if c.module != "" {
 		return c.sc.scope()
@@ -2167,10 +2176,10 @@ func (c *compiler) resolve(limit int) {
 			c.done = max(c.done, limit)
 			return
 		}
-		x, n := c.todo[0], len(featureHints(c.sc.hints))
+		x, n := c.todo[0], len(c.sc.lexHints())
 		c.todo = c.todo[1:]
 		c.run(x)
-		hs := featureHints(c.sc.hints)
+		hs := c.sc.lexHints()
 		c.replay.added(hs[n:])
 		if c.remap(hs, n) {
 			return
@@ -2200,7 +2209,7 @@ func (c *compiler) remap(hs []forest.Hint, n int) bool {
 	if len(hs) == n {
 		return false
 	}
-	if c.b.Stream.Retold(hs[n:]) >= 0 {
+	if c.b.Stream.Retold(c.src, c.tab.Tokens, hs[n:]) >= 0 {
 		return true
 	}
 	s, unmapped := lex.Map(c.src, c.b.Stream.Raw, c.tab.Tokens, hs...)
@@ -2254,6 +2263,10 @@ func (c *compiler) begin(blk beginBlock) {
 func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module string) {
 	skip := func(why string) { blk.skip = append(slices.Clip(blk.skip), why) }
 	paths, before := map[int]string{}, len(sc.unread) // of blk.skip, those only a choice between subs, by the sub's package
+	of := ""                                          // the module's name, for why @INC is not known after a block that is not the file's own
+	if module != "" {
+		of = " of " + module
+	}
 	work := blk.effects
 	for e, ok := s.next(&work); ok; e, ok = s.next(&work) {
 		if e.eval && e.why != "" {
@@ -2267,7 +2280,7 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 			sc.notRead(e.class, blk.end, at.pkg)
 		case requireEffect:
 			n, u := len(sc.decls), len(sc.unread)
-			s.require(sc, e.path, e.method, blk.end, at.pkg)
+			s.require(sc, e.path, e.method, e.eval, blk.end, at.pkg)
 			if module != "" {
 				// what a required file defines is the module's own, and what it leaves unread leaves the module dynamic
 				e := s.read[module]
@@ -2282,7 +2295,7 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 			}
 			// located as a use locates it: perl's Can't locate at the block, or the class declaration, where the
 			// whole of @INC is known
-			m := s.locate(use{module: e.class, end: blk.end, pkg: at.pkg})
+			m := s.locate(use{module: e.class, end: blk.end, pkg: at.pkg, tried: e.eval})
 			if !e.eval && m.compiling != nil {
 				s.ask(ask{module: e.class, loads: true})
 			}
@@ -2305,16 +2318,16 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 		case incEffect:
 			switch {
 			case e.why != "":
-				s.unknown(fmt.Sprintf("line %d: %s", blk.line, e.why))
+				s.unknown(fmt.Sprintf("line %d%s: %s", blk.line, of, e.why))
 			case strings.HasSuffix(e.path, ".pm"):
 				s.written[strings.ReplaceAll(strings.TrimSuffix(e.path, ".pm"), "/", "::")] = st
 			}
 		case libEffect, pushEffect, shiftEffect, popEffect, setIncEffect:
-			where := fmt.Sprintf("line %d: an @INC edit", blk.line)
+			where := fmt.Sprintf("line %d%s: an @INC edit", blk.line, of)
 			switch {
 			case e.why != "":
 				// a guarded edit may not run, so @INC is not known
-				s.unknown(fmt.Sprintf("line %d: %s", blk.line, e.why))
+				s.edited(fmt.Sprintf("line %d%s: %s", blk.line, of, e.why))
 			case e.kind == libEffect:
 				s.unshift(e.list, where)
 			default:
@@ -2352,7 +2365,7 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 		if blk.what == "" {
 			what = fmt.Sprintf("the BEGIN block at line %d", blk.line)
 		}
-		s.unknown(what + " writes what the loader does not read: " + blk.skip[0])
+		s.unknown(what + of + " writes what the loader does not read: " + blk.skip[0])
 		if module != "" {
 			s.read[module].beginUnread = true
 		}
@@ -2368,7 +2381,7 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 // require declares what a required `.pl` file defines, into the package in force at pos: each sub with its prototype
 // and each glob it assigns, prototype unknown. A file not read is unread with the reason; one still compiling, as
 // perl's %INC answers it, gives nothing.
-func (s *session) require(sc *fileScope, path, method string, pos int, pkg string) {
+func (s *session) require(sc *fileScope, path, method string, tried bool, pos int, pkg string) {
 	unread := func(name, reason string) {
 		sc.unread = append(sc.unread, Unread{Module: path, Name: name, Pos: pos, Package: pkg, Reason: reason, Anywhere: name == ""})
 	}
@@ -2386,6 +2399,9 @@ func (s *session) require(sc *fileScope, path, method string, pos int, pkg strin
 		why := notFound + " from " + s.at(".") + ", which may not be perl's working directory"
 		unread("", why)
 		s.unknown(path + " is not read: " + why)
+		if method == "require" && !tried && s.nested == 0 {
+			s.withhold(path, pos, why)
+		}
 		return
 	case e.facts == nil && e.reason == notFound && ownPath(path) && method == "require" && s.nested == 0:
 		// perl searches no @INC for it, so a file not found is its compile error, as a module not located is
@@ -2398,6 +2414,9 @@ func (s *session) require(sc *fileScope, path, method string, pos int, pkg strin
 		return
 	case e.facts == nil:
 		unread("", e.reason)
+		if e.reason == notFound && method == "require" && !tried && s.nested == 0 && s.whole {
+			s.withhold(path, pos, notFound+", but perl may look elsewhere: "+s.partial)
+		}
 		return
 	case e.facts.Opaque:
 		unread("", path+" "+e.facts.uncertain)
@@ -2442,7 +2461,7 @@ func (s *session) glob(sc *fileScope, st *statements, e effect, blk beginBlock) 
 	if e.target == "-" {
 		return
 	}
-	d := Decl{Name: e.name, Module: "BEGIN", Pos: blk.end, Package: blk.pkg}
+	d := Decl{Name: e.name, Module: "BEGIN", Pos: blk.end, Package: blk.pkg, Replaces: marksImported(e)}
 	if e.target == anonSub {
 		d = d.with(anonDef(e.proto, sc.unread, blk.end))
 	} else if e.target != "" {
@@ -2468,8 +2487,15 @@ func (s *session) choice(sc *fileScope, st *statements, e effect, blk beginBlock
 	if !d.known {
 		return fmt.Sprintf("line %d: %s is assigned a sub whose prototype differs by path, or is not read", blk.line, e.name)
 	}
-	sc.decls = append(sc.decls, Decl{Name: e.name, Module: "BEGIN", Pos: blk.end, Package: blk.pkg}.with(d))
+	sc.decls = append(sc.decls, Decl{Name: e.name, Module: "BEGIN", Pos: blk.end, Package: blk.pkg, Replaces: marksImported(e)}.with(d))
 	return ""
+}
+
+// marksImported is whether perl marks the sub a glob assignment gives a name as imported (glob_assign_ref): where the
+// name is another package's than the one the assignment is compiled in.
+func marksImported(e effect) bool {
+	name := qualified(e.pkg, e.name)
+	return name[:strings.LastIndex(name, "::")] != e.pkg
 }
 
 // decide is the sub a choice's paths all define, its prototype known where they share one; of finds one assignment's,
@@ -2688,7 +2714,7 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, module string
 			}
 			sc.notRead(eff.class, eff.end, at)
 		case requireEffect:
-			s.require(sc, eff.path, eff.method, eff.end, at)
+			s.require(sc, eff.path, eff.method, eff.eval, eff.end, at)
 		case importEffect:
 			s.use(sc, use{module: eff.class, list: eff.list, listGiven: eff.listGiven, method: eff.method, end: eff.end, pkg: at, top: true})
 		case loadEffect:

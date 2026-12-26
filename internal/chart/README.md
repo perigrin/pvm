@@ -256,8 +256,8 @@ the reason.
   as `Map` reads it, then the loader's hints for that byte. Recursive descent
   never sets the hook, so its tokens are as they were
   (`TestSignatureHookOffChangesNothing`). `Stream.Retold` is the byte of the
-  first hint that changes either feature on a stream, from which the file must
-  be lexed again.
+  first hint that changes either feature on a stream, or puts another sub in a
+  word's place, from which the file must be lexed again.
 - `lex.go`: `Lex`, `Map` (over tokens the caller already has) and `MapTyped`
   (over `.tpm` tokens). Every token gets a set; one no class admits gets set
   0, the empty set, and `Lex` also returns the byte of the first such token,
@@ -709,7 +709,8 @@ force there.
   whether it was UTF-16, and whether it is read as a `.tpm`). What is held is
   the parse of the path the fix-up decided, its forest as built, with each
   question the fix-up asked, the `use`s and `BEGIN` blocks resolved for it, the
-  hints they added and the answer. A load runs those statements again, in turn. Where each
+  hints they added, the answer, and the subs the path declares, by which an import
+  may take a sub's place. A load runs those statements again, in turn. Where each
   adds the hints and gives the answer it did, the path is the one held and
   nothing is parsed; from the first that does not, the fix-up is asked again,
   given the answers before it, and goes on.
@@ -717,14 +718,22 @@ force there.
   facts read from it with the module's name, the perl version and everything its own
   statements brought in or left unread. Another scope, or any of those
   different, has that part done again.
-  A cache holds at most 80 MiB, drops the readings least recently used past
+  Whether a source behind a `.tpm` with no `:hint` shows any hint is held too,
+  where it shows none: `Test::More`'s takes a third of a second to read, for each
+  file that uses it. The key is the module, the `@INC`, the working directory and the perl,
+  with those of the sources the load asked before it. The answer is taken while
+  every path looked at for it has what it had, which takes 2 ms. One that rests on a file test,
+  a `chdir`, a module a `BEGIN` block put in `%INC` or a source asked before it
+  that shows a hint is not held.
+  A cache holds at most 160 MiB, drops the readings least recently used past
   that, and holds none larger than a quarter of it. A reading's size is an
   estimate, about a quarter to a third too low. Not cached are the file loaded
   itself and a module with a `BEGIN` block that reads more of a path the fix-up
   then left than the subs it declares.
 
-  Measured with one cache in one process (perl 5.42.0's `@INC`), on every `.pm` of
-  chalk's `lib/` and then of perl 5.42.0's core library:
+  Measured in loads alone with one cache in one process (perl 5.42.0's `@INC`), on every
+  `.pm` of chalk's `lib/` and then of perl 5.42.0's core library, when the limit was
+  80 MiB:
 
   | | chalk, 224 files | core, 764 files |
   |---|---|---|
@@ -736,10 +745,17 @@ force there.
   | peak heap without a cache | 193 MB | 241 MB |
   | peak heap with it | 269 MB | 461 MB |
 
-  The readings held at the end came to 101 MB and 116 MB. 13 of chalk's and 180
-  of the core library's were dropped to stay under the limit, and one was too
-  large to hold, `Module::CoreList`. With a limit of 160 MiB the core library
-  took 11.2 s and peaked at 651 MB.
+  The limit was chosen on 2026-12-26 from whole runs of `psc check` on one core, by
+  their CPU time and peak memory:
+
+  | limit | all of Chalk, two runs | perl 5.42.0's library, one run |
+  |---|---|---|
+  | 100 MiB | 43.9 s, 404 MB | 20.8 s, 775 MB |
+  | 120 MiB | 39.2 s, 482 MB | 20.8 s, 809 MB |
+  | 160 MiB | 35.3 s, 556 MB | 20.5 s, 938 MB |
+
+  Below 160 MiB the cache drops modules that Chalk's next files need, and the time
+  on Chalk is more than a tenth longer. The output is the same at each limit.
 
   Where the file writes a typed `my`, `our` or `state`, each module's
   `package` and `class` statements, and those of the modules it loads in
@@ -1136,7 +1152,13 @@ parent 'Nope', 'Gone'` has two), in file order, and `Result.Error` the first,
 the one perl stops at. The rest of the file is still read, and the
 module is also a loader gap, recorded unread with its reason, as every module
 not located is. An error after the first supposes that the missing module would
-not have changed `@INC`. A module that a loaded module cannot locate is a gap at
+not have changed `@INC`. Where the error is withheld because perl may look
+elsewhere, the module or file is in `Result.Withheld` with why, for a note at
+the statement; one a `require` in an `eval` misses is not, since perl goes on.
+The reason is the last thing that may have changed `@INC`, or the file's own last
+edit of it where it has one. In `psc check`, a name such a module might have
+brought gets no note of its own, as after the error.
+A module that a loaded module cannot locate is a gap at
 the `use` that loads it, not an error. The ratchet counts a file with an error
 as it did when loading stopped there: its verdict is the parse under an empty
 scope (`loadCounted`).
@@ -1494,10 +1516,11 @@ words).
   `:strong` marks a builtin that parses as itself whatever sub of its name
   there is, the ones `regen/keywords.pl` writes with a `+`. The package lists
   it in `Strong`, and `make chart-tables` puts it in the token table
-  (`TokenTable.Strong`), where resolve reads it. RD accepts the word and does
-  nothing with it. `last`, `next`, `redo` and `require` have no line in
-  CORE.tpm, being the grammar's, so `perly.go` marks their classes itself.
-  `grammar/testdata/strong.txt` holds perl's answer for every named operator
+  (`TokenTable.Strong`), where the lexer's hook reads it. RD accepts the word
+  and does nothing with it. A word with no line in CORE.tpm, as `last`,
+  `require`, `if` or `my`, is the grammar's, so `perly.go` marks its class
+  itself. `grammar/testdata/strong.txt` holds perl's answer for every named
+  operator and every keyword with a class of its own
   (`TestStrongWordsArePerls`).
 - `derive.go`: between a sub's prototype and its types, the table of
   `docs/rfcs/0001-type-libraries.md` read both ways.
@@ -1603,10 +1626,9 @@ a lexical `say`, and `print STDERR $x -1`. The grammar decides, and where it
 allows both, as in `print($x -1)`, the reading perl does not take stays as an
 extra one. An operator that is only prefix (`!`, `~`, `\`) keeps its reading
 after either. **Known limit.** Directly after `sort`, a `system` or `exec`
-that a sub overrides, by `use subs` or `*CORE::GLOBAL::system`, still counts
-as a handle taker: `use subs "system"; sort system $x -1;` reads `-1` as a
-term, where perl 5.42.0 takes the sub as `sort`'s comparison and sorts the
-list `($x - 1)`.
+that a sub overrides keeps both: in `use subs "system"; sort system $x -1;`
+perl 5.42.0 takes the sub as `sort`'s comparison and sorts the list
+`($x - 1)`.
 
 After a named operator (`UNIOP`, `LSTOP`, `LOOPEX`, `require`) toke.c leaves a
 term expected, and after a comma too, where the token table, which reads no
@@ -1619,29 +1641,48 @@ A feature keyword's own readings stand, so `next when 2` keeps the modifier.
 `forest/testdata/termafter.txt` records each form with perl's reading of it
 (`TestTermAfterNamedOperator`).
 
-A sub may take a named operator's place, and one of prototype `()` leaves an
-operator expected (`resolver.override`). As perl does, resolve asks for none
-where the word is strong (`tpm/`, above) or follows `CORE::`, and takes the
-file's own sub once it is imported (`use subs 'hex'; sub hex ()
-{5}`), and for `lock` any sub of the name. **Known limits.**
+What follows a sub's name comes from the prototype of the sub the word really
+names, as follows.
 
-- An import of prototype `()` with no sub of the file's own keeps both
-  readings, since the `Scope` does not say whether perl marks it imported:
-  `use constant hex => 5; hex - $y` negates on perl 5.42.0.
-- So does `*CORE::GLOBAL::hex = sub ()` before the word. Any other way of
-  putting a sub there is not seen, and the term stays.
-- `internal/lexer` reads what follows a builtin as if nothing overrode it, so
-  after such a sub `hex / 3`, `hex % 3` and `hex x 3` are refused, `hex & 3`
-  is a call, and `hex *{$y}` is refused, its `{` being a glob's. A sub
-  called after `*` is a glob's name too: `hex * foo 3, 4` is refused, and
-  with `sub foo ($)`, `hex * foo - 2` subtracts, where perl negates the 2.
+- `internal/lexer` keeps the subs the file declares, by package or lexical
+  scope, each with whether its prototype is `()`, opens with `&`, or is
+  neither. After `()` it lexes an operator. A `{` opens a block after `&` and
+  an anonymous hash after any other, in a lex with the chart's hook alone;
+  recursive descent guesses from what is inside, as it did
+  (`forest/testdata/constantsub.txt`, `protobrace.txt`).
+- Where another sub is in force instead, the loader says so in a hint
+  (`lex.Hint.Replaced`), and the file is lexed again if it spells the name
+  after it, unless the name is of a word no sub replaces. The lexer then takes the word as a sub's it does not know, a
+  branch point, and resolve decides it by its scope (`State.WithReplaced`).
+  A sub replaces the file's own of its name (`sub t ($) {1} BEGIN { *t = sub
+  () {2} } t / 3`), and a builtin where perl marks it imported
+  (`GvIMPORTED_CV`): an exporter's, `use subs`, a glob assigned from another
+  package, or one so marked in `CORE::GLOBAL`. `use constant hex => 5` alone
+  is not marked, but it is with no value or where the file has a sub `hex`.
+  A sub in `CORE::GLOBAL` is then called past what the package has unmarked, a
+  constant or a sub of its own, wherever that stands. One rule says which sub a
+  builtin's name calls (`load.Decl.Overrides`), and resolve and
+  `internal/infer` both ask it.
+- After a builtin's name that is a sub's, a lexical `my sub time ($)`'s too,
+  no table of builtins applies: `time /3/` opens a pattern. This holds in
+  recursive descent's lex as well.
+- Any sub named `lock` replaces that builtin. A word that parses as itself
+  whatever sub there is (`:strong`, `tpm/`, above) is never replaced, nor is
+  one after `CORE::`.
+
+`forest/testdata/override.txt` records each operator after each kind with
+perl's reading (`TestOperatorAfterOverride`). **Known limits.**
+
+- A sub whose prototype the loader did not read leaves the builtin's reading.
+- A lexical import of a builtin's name does not replace it, nor does a
+  `CORE::GLOBAL` sub a loaded module puts there.
+- `our $hex; use constant hex => 5; hex / 3` is refused: perl marks the
+  constant imported since the name has a glob, and only a sub's is seen.
+- `use constant lock => 5; sub lock ($); lock / 3` is refused, where perl
+  keeps the constant.
 - After a declared sub `foo`, `foo when (2)` keeps a call to `when` beside the
   modifier, since the word's classes there do not say whether perl looks it up
   (`resolver.feature`); `foo when 2` keeps the modifier alone.
-- A word of no arguments (`time`) overridden by a sub that takes some keeps
-  the operator in `time - $y`, where perl reads a term.
-- `use constant lock => 5; sub lock ($); lock + $y` keeps the term, where perl
-  adds.
 - The table has no reading for a term perl takes in `fc *{$y}` under its
   feature, so it is refused; it was read as a product.
 - `x` is a word wherever perl expects a term (`addWordX`), so `$z = x $y` is

@@ -384,10 +384,11 @@ type declared struct {
 var ownImports = map[string]bool{"constant": true, "subs": true, "BEGIN": true}
 
 // declaredSub is the declaration in force at byte pos of the sub name, as perl has it there: a lexical sub in scope,
-// else the latest of an import the loader declares in the package in force, a sub this file declares in it, a sub a
-// loaded module defines by that qualified name, and a function of perl's own builtin::. One without a body, `sub f($$);`, changes nothing where the sub has a
-// body: perl 5.42.0 only warns "Prototype mismatch". A sub is declared from the end of its body, so its own prototype
-// does not hold inside it: perl 5.42.0 compiles `sub f($$) { f(1) }` unless a `sub f($$);` comes before it.
+// else one in CORE::GLOBAL that takes a builtin's place, where no import of the package's does or may, else the latest of an
+// import the loader declares in the package in force, a sub this file declares in it, a sub a loaded module defines by
+// that qualified name, and a function of perl's own builtin::. One without a body, `sub f($$);`, changes nothing where
+// the sub has a body: perl 5.42.0 only warns "Prototype mismatch". A sub is declared from the end of its body, so its
+// own prototype does not hold inside it: perl 5.42.0 compiles `sub f($$) { f(1) }` unless a `sub f($$);` comes before it.
 func (w *nodeWalk[N]) declaredSub(name string, pos int) (d declared, ok bool) {
 	if name == "" {
 		return d, false
@@ -401,7 +402,11 @@ func (w *nodeWalk[N]) declaredSub(name string, pos int) (d declared, ok bool) {
 		}
 		name, q = sym.our, sym.our
 	}
-	if i, found := w.imported(name, pos); found {
+	i, found := w.imported(name, pos)
+	if g, global := w.override(name, pos); global && !(found && i.Overrides()) {
+		return declared{proto: g.Prototype, name: "CORE::GLOBAL::" + name, pos: g.Pos, body: true, signature: g.MaybeSignature}, true
+	}
+	if found {
 		full := q
 		// A file, `require './lib.pl'`, is no package: its subs are made in the one that requires it.
 		if !ownImports[i.Module] && !strings.HasSuffix(i.Module, ".pl") {
@@ -429,6 +434,28 @@ func (w *nodeWalk[N]) declaredSub(name string, pos int) (d declared, ok bool) {
 		}
 	}
 	return d, ok
+}
+
+// overriding is the sub that perl may call for the builtin name at byte pos: an import of the package's that takes a
+// builtin's place, else the one in CORE::GLOBAL.
+func (w *nodeWalk[N]) overriding(name string, pos int) (load.Decl, bool) {
+	if d, ok := w.imported(name, pos); ok && d.Overrides() {
+		return d, true
+	}
+	return w.override(name, pos)
+}
+
+// override is the latest sub declared in CORE::GLOBAL before byte pos that perl calls for the builtin name in every package.
+func (w *nodeWalk[N]) override(name string, pos int) (found load.Decl, ok bool) {
+	if w.opts.Loaded == nil {
+		return found, false
+	}
+	for _, d := range w.opts.Loaded.Decls {
+		if d.Replaces && d.Pos <= pos && qualify(colons(d.Name), d.Package) == "CORE::GLOBAL::"+name {
+			found, ok = d, true
+		}
+	}
+	return found, ok
 }
 
 // colons is name with perl's old package separator, `main'f`, written `main::f`.
@@ -1453,8 +1480,8 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 					names(base, sigil)
 				}
 			case strings.HasPrefix(rule, "listexpr ::= listexpr PERLY_COMMA") && w.text(n.Child(r, 1)) == "=>":
-				if items := w.items(n.Child(r, 0)); len(items) > 0 {
-					str(items[len(items)-1])
+				if key, ok := w.lastItem(n.Child(r, 0)); ok {
+					str(key)
 				}
 			case rule == "termunop ::= PERLY_MINUS term", rule == "term ::= LOOPEX term":
 				str(n.Child(r, 1))

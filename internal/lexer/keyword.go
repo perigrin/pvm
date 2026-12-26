@@ -69,9 +69,9 @@ var niladic = map[string]bool{
 // rest of the line. Guessing term costs a division after a bareword that was
 // really a value, and the token boundaries stay recoverable. Term is the
 // cheaper mistake, which is why it stays the default for everything the table
-// does not name.
+// does not name. CORE:: names the same builtin.
 func isNiladic(word string) bool {
-	return niladic[word]
+	return niladic[strings.TrimPrefix(word, "CORE::")]
 }
 
 // unidor is every named unary toke.c lexes with UNIDOR, which leaves

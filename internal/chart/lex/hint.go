@@ -6,12 +6,16 @@ package lex
 import "strings"
 
 // Hint is feature->import(Features...) (On) or feature->unimport(Features...) in force from byte Pos, or, with none of
-// either (On), Stashes: the packages perl has from there on, which a typed my may name.
+// either (On), Stashes: the packages perl has from there on, which a typed my may name; or Replaced: the names in full
+// of the subs perl has from there on in place of a builtin, in its package or, in CORE::GLOBAL, in all, or of one the
+// file declares. A builtin's in its package gives way to one in CORE::GLOBAL where On is false.
 type Hint struct {
 	On       bool
 	Features []string
 	Pos      int
 	Stashes  []string
+
+	Replaced []string
 }
 
 // AnyStash among a Hint's Stashes says something not read may have made any package.

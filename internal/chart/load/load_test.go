@@ -916,7 +916,7 @@ func TestLoaderDecidedPathEqualsDefaultParse(t *testing.T) {
 			// token whose kind the decided path changes from the plain lex's, Parse's leaf there must be a terminal the
 			// decided path's token admits, as the fix-up maps it under the loader's scope
 			scope := res.Scope()
-			p, _ := forest.Decide(tab, src, false, func(int, lex.Path, *forest.Forest) forest.Scope { return scope })
+			p, _ := forest.Decide(tab, src, false, func(int, lex.Path, func() *forest.Forest) forest.Scope { return scope })
 			plain := pathTokens(Build(src).Stream)
 			for _, nd := range f.Nodes[1:] {
 				k := int(nd.From)
