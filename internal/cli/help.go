@@ -932,7 +932,7 @@ func showTroubleshootingHelp(cmd *cobra.Command, helpManager *HelpManager) error
 	// Build Issues
 	ui.Warning("Build Issues")
 	ui.Info("Problem: Build fails with type errors")
-	ui.Success("Solution: Check PSC configuration and fix type annotations")
+	ui.Success("Solution: Run psc check on the file and fix what it reports")
 	ui.Printf("Commands: pvm build --check-only, pvm workspace doctor\n")
 	ui.Println("")
 

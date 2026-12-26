@@ -1429,7 +1429,7 @@ func (w *nodeWalk[N]) nameAlone(n N) {
 // method's invocant, as the one word of a hash subscript or slice, left of `=>`, after a unary minus, as a loop
 // label or a required module, as the class right of `isa`, as a file test's operand, as the name of a glob after a
 // named unary operator, and in a slot CORE.tpm gives a builtin's filehandle. In the same pass it fills w.several
-// w.named, w.uses, w.ours, w.simple, w.brings and w.packages.
+// w.named, w.ours, w.simple, w.brings and w.packages.
 func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[cst.ID]string) {
 	quoted, aggregate = map[cst.ID]bool{}, map[cst.ID]string{}
 	quote := func(n N) {

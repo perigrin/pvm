@@ -166,7 +166,7 @@ func wordAt(src []byte, at int) string {
 // shortcut: a module perl cannot locate may install a filter too, and an import may bring an operator that is no word;
 // neither is looked for. Ask of the module's name if one turns up.
 func (r *Result) MayNeed(src []byte, u Unread, at int) bool {
-	if strings.Contains(u.Reason, filters) {
+	if u.Filter() {
 		return true
 	}
 	dec, back, bad := lex.Decode(src)

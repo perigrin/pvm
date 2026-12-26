@@ -4931,7 +4931,7 @@ func newHelpTypesCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "types",
 		Short: "Type system documentation and examples",
-		Long:  "How PVM finds types in ordinary Perl, checking files with psc check, and the .tpm declaration files it ships",
+		Long:  "How PVM finds types in ordinary Perl, and checking files with psc check",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			helpManager := cli.NewHelpManager()
 			return showTypesHelp(cmd, helpManager)

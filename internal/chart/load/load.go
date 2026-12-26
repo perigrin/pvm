@@ -14,6 +14,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -156,6 +157,9 @@ type INC struct {
 
 // FeatureGated is whether word is a keyword only where a feature is on, so that unread hints may make it a sub's name.
 func FeatureGated(word string) bool { return forest.FeatureGated(word) }
+
+// FeatureOf is the feature a word needs, "" for one that needs none.
+func FeatureOf(word string) string { return gatedBy[word] }
 
 // Load builds src's forest and resolves its `use` statements and BEGIN blocks, read from it, with dirs as -I and no
 // perl resolved: Build(src).Load(dirs...).
@@ -504,7 +508,7 @@ func (s *session) module(name string) *entry {
 		}
 		f, err := s.declared(src)
 		if err != nil {
-			return refused(fmt.Sprintf("the chart refuses %s.tpm: %v", name, err))
+			return refused("what psc knows of " + name + " cannot be read")
 		}
 		e.facts = f
 		e.facts.stashes = []string{lex.AnyStash} // it does not say which packages loading the module makes
@@ -556,6 +560,28 @@ const notFound = "not found"
 func (u Unread) NotFound() bool {
 	return strings.HasPrefix(u.Reason, notFound) || strings.HasSuffix(u.Reason, notFound)
 }
+
+// blockAt is how a reason starts that names a block of the file itself.
+var blockAt = regexp.MustCompile(`^the (?:BEGIN block|class|attribute) at line \d+`)
+
+// Cause names what was not read, and in a clause why, for a sentence to a user; Reason is the whole of it.
+func (u Unread) Cause() string {
+	block := blockAt.FindString(u.Reason)
+	switch {
+	case block != "" && slices.Contains([]string{"BEGIN", "class", "attribute"}, u.Module):
+		return block + ", which psc cannot follow"
+	case u.NotFound():
+		return u.Module + ", which is not found"
+	case u.Module == "if":
+		return "a `use if` that computes its module"
+	case u.Conditional:
+		return u.Module + ", which is loaded only on a condition psc cannot work out"
+	}
+	return u.Module + ", which psc cannot read in full"
+}
+
+// Filter is whether u installs a source filter, which rewrites the text after it.
+func (u Unread) Filter() bool { return strings.Contains(u.Reason, filters) }
 
 // find is name's source as parse.DirLoader finds it, each @INC entry in order (a relative one against the
 // invocation's working directory): a module `My::Mod` as `My/Mod.pm` and
@@ -993,7 +1019,7 @@ func (r *Result) retry(tab *grammar.Tables, src []byte, ref forest.Refusal) (*fo
 // noteGaps adds resolve's loader gaps to r.Unread.
 func (r *Result) noteGaps(gaps []forest.Gap) {
 	for _, g := range gaps {
-		u := Unread{Name: g.Name, Pos: g.Pos, Reason: g.Name + " is read once a module loaded from its .tpm has left every package open, and nothing the loader reads records it"}
+		u := Unread{Name: g.Name, Pos: g.Pos, Reason: g.Name + " is used after a module that may define subs in any package, and nothing the loader reads defines it"}
 		if !slices.Contains(r.Unread, u) {
 			r.Unread = append(r.Unread, u)
 		}

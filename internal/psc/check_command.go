@@ -29,7 +29,8 @@ func newCheckCommand() *cobra.Command {
 		Short: "Type-check Perl files and report diagnostics",
 		Long: "Type-check Perl files and report diagnostics.\n\n" +
 			"The modules a file uses are found in @INC as perl builds it: a -I on the file's #! line, each -I, in the order given, " +
-			"then PERL5LIB, then the library directories of the perl the project names. The project's lib is searched only when a -I names it.",
+			"then PERL5LIB, then the library directories of the perl the project names. The project's lib is searched only when a -I names it.\n\n" +
+			"With --verbose, a note ends with all that psc could not read of the module or block it names.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			target := args[0]
@@ -42,6 +43,7 @@ func newCheckCommand() *cobra.Command {
 
 			opts := infer.Options{Strict: strict, WarnLossyCoercion: warnLossy, WarnPossibleUndef: warnPossibleUndef, WarnPossibleMismatch: warnPossibleMismatch}
 			c, why := newChartChecker(target, include, opts)
+			c.verbose, _ = cmd.Flags().GetBool("verbose") // the root command's
 			if why != "" {
 				fmt.Fprintf(errW, "psc: note: %s; @INC is PERL5LIB alone\n", printable(why))
 			}

@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/cst"
-	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -283,53 +282,16 @@ func (w *nodeWalk[N]) cut(n N, k int) types.Type {
 	return types.Any
 }
 
-// deciding is a hint for the warning at n: where one module's import is all that is unread of the word a reading of n
-// turns on, and it has no .tpm, that a .tpm of it would decide the word. It is "" elsewhere.
-func (w *nodeWalk[N]) deciding(n N) string {
-	for r := range n.Readings() {
-		op, word, next, ok := w.slot(n, r)
-		if !ok {
-			continue
-		}
-		name := w.text(word)
-		if w.opts.Loaded == nil || strings.Contains(name, "::") || w.slotReads(op, word, next, false) != slotUnknown {
-			return ""
-		}
-		module := ""
-		for _, u := range w.unread(name, -1, word.Span().Start) {
-			f, _, ok := load.ModuleFacts(u.Module, load.INC{}) // of an empty @INC, so its .tpm or nothing
-			if w.uses[u.Pos] != u.Module || u.Package != w.pkg || ok && f.Declared || module != "" && u.Module != module {
-				return "" // no import into this package, one its .tpm does not decide, or a second module's
-			}
-			module = u.Module
-		}
-		if module == "" {
-			return ""
-		}
-		return "declare in " + module + ".tpm what its import brings in, so that \"" + name + "\" is known to be a sub or not"
-	}
-	return ""
-}
-
-// noteUse notes in w.uses the use n, reading r, where its list is literal, so that a .tpm would say what it brings.
+// noteUse notes in w.brings what the list of the use n, reading r, names.
 func (w *nodeWalk[N]) noteUse(n N, r int) {
 	if w.text(n.Child(r, 0)) != "use" {
 		return
 	}
-	list := n.Child(r, n.Children(r)-2)
-	items := w.items(list)
+	items := w.items(n.Child(r, n.Children(r)-2))
 	if w.text(n.Child(r, 2)) == "if" { // its condition brings nothing
 		items = items[min(1, len(items)):]
 	}
 	w.noteImports(n.Span().End, items)
-	for _, item := range w.items(list) {
-		if _, rule := w.unwrap(item); rule != "term ::= QWLIST" && rule != "term ::= THING" {
-			return
-		}
-	}
-	if m := n.Child(r, 2); wordStart(w.src[m.Span().Start]) {
-		w.uses[n.Span().End] = w.text(m)
-	}
 }
 
 // noteImports notes in w.brings the subs the literal words of the import list items name, for the statement that ends at
@@ -422,7 +384,7 @@ func (w *nodeWalk[N]) ambiguous(n N, msg string) {
 	sp := n.Span()
 	w.report(Diagnostic{
 		StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Info, Code: CodeAmbiguous,
-		Message: msg, Suggestion: w.deciding(n),
+		Message: msg,
 	})
 }
 

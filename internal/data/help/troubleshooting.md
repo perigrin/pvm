@@ -17,7 +17,7 @@
 
 ### Build Issues
 **Problem:** Build fails with type errors
-**Solution:** Check PSC configuration and fix type annotations
+**Solution:** Run `psc check` on the file and fix what it reports
 **Commands:** `pvm build --check-only`, `pvm workspace doctor`
 
 ### Environment Issues

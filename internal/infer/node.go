@@ -81,7 +81,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	w.assigned = w.assignedNames(root)
 	w.several = map[cst.ID]int{}
 	w.ours, w.xs = map[string][]int{}, map[string]bool{}
-	w.named, w.uses = map[cst.ID]bool{}, map[int]string{}
+	w.named = map[cst.ID]bool{}
 	w.never, w.pending = map[cst.ID]bool{}, map[int]bool{}
 	w.ranThrough = map[cst.ID]*guardResult{}
 	w.evals = map[cst.ID]types.Type{}
@@ -188,8 +188,6 @@ type nodeWalk[N cst.Node[N]] struct {
 	xs map[string]bool
 	// named marks the word alone in the braces of `*{X}` or `&{X}`: a name there, though a sub X is declared.
 	named map[cst.ID]bool
-	// uses is the module of each `use` whose list is literal, by where the statement ends.
-	uses map[int]string
 	// brings is the words the literal lists of a `use`, or of the imports in a BEGIN block, name, by where it ends.
 	brings map[int][]string
 	// packages is where the file first names each package, by which perl has it, in the few forms known to: a variable, a
@@ -474,7 +472,7 @@ func (w *nodeWalk[N]) report(d Diagnostic) {
 	}
 	if u := d.Unread; u.Module != "" { // perigrin, 2026-12-24: "accepted with a note unless we know exactly why perl would reject something"
 		d.Severity = Info
-		d.Message += ", unless " + u.Module + " changes that; it was not read in full: " + u.Reason
+		d.Message += ", unless " + u.Cause() + ", changes that"
 	}
 	if d.Code == CodeAmbiguous && w.ambiguousAt(d) {
 		return
