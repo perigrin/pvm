@@ -2237,7 +2237,7 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 			sc.notRead(e.class, blk.end, at.pkg)
 		case requireEffect:
 			n, u := len(sc.decls), len(sc.unread)
-			s.require(sc, e.path, e.method, blk.end, at.pkg)
+			s.require(sc, e.path, e.method, e.eval, blk.end, at.pkg)
 			if module != "" {
 				// what a required file defines is the module's own, and what it leaves unread leaves the module dynamic
 				e := s.read[module]
@@ -2252,7 +2252,7 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 			}
 			// located as a use locates it: perl's Can't locate at the block, or the class declaration, where the
 			// whole of @INC is known
-			m := s.locate(use{module: e.class, end: blk.end, pkg: at.pkg})
+			m := s.locate(use{module: e.class, end: blk.end, pkg: at.pkg, tried: e.eval})
 			if !e.eval && m.compiling != nil {
 				s.ask(ask{module: e.class, loads: true})
 			}
@@ -2338,7 +2338,7 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 // require declares what a required `.pl` file defines, into the package in force at pos: each sub with its prototype
 // and each glob it assigns, prototype unknown. A file not read is unread with the reason; one still compiling, as
 // perl's %INC answers it, gives nothing.
-func (s *session) require(sc *fileScope, path, method string, pos int, pkg string) {
+func (s *session) require(sc *fileScope, path, method string, tried bool, pos int, pkg string) {
 	unread := func(name, reason string) {
 		sc.unread = append(sc.unread, Unread{Module: path, Name: name, Pos: pos, Package: pkg, Reason: reason, Anywhere: name == ""})
 	}
@@ -2356,6 +2356,9 @@ func (s *session) require(sc *fileScope, path, method string, pos int, pkg strin
 		why := notFound + " from " + s.at(".") + ", which may not be perl's working directory"
 		unread("", why)
 		s.unknown(path + " is not read: " + why)
+		if method == "require" && !tried && s.nested == 0 {
+			s.withhold(path, pos, why)
+		}
 		return
 	case e.facts == nil && e.reason == notFound && ownPath(path) && method == "require" && s.nested == 0:
 		// perl searches no @INC for it, so a file not found is its compile error, as a module not located is
@@ -2368,6 +2371,9 @@ func (s *session) require(sc *fileScope, path, method string, pos int, pkg strin
 		return
 	case e.facts == nil:
 		unread("", e.reason)
+		if e.reason == notFound && method == "require" && !tried && s.nested == 0 && s.whole {
+			s.withhold(path, pos, notFound+", but perl may look elsewhere: "+s.partial)
+		}
 		return
 	case e.facts.Opaque:
 		unread("", path+" "+e.facts.uncertain)
@@ -2658,7 +2664,7 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, module string
 			}
 			sc.notRead(eff.class, eff.end, at)
 		case requireEffect:
-			s.require(sc, eff.path, eff.method, eff.end, at)
+			s.require(sc, eff.path, eff.method, eff.eval, eff.end, at)
 		case importEffect:
 			s.use(sc, use{module: eff.class, list: eff.list, listGiven: eff.listGiven, method: eff.method, end: eff.end, pkg: at, top: true})
 		case loadEffect:
