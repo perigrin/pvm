@@ -358,6 +358,9 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 				sym.ClassType = ""
 			}
 		}
+		if was.ElemType != types.Unknown && slices.ContainsFunc(vals, func(s Symbol) bool { return s.ElemType == types.Unknown }) {
+			sym.ElemType = types.Unknown // an arm that lost what the elements were may have written any
+		}
 		if missing { // perl may not have it, or has another of its name
 			sym = joinRest(sym, Symbol{})
 			if t, ok := sigilTypes[v.name[:1]]; ok {
