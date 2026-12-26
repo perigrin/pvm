@@ -534,6 +534,29 @@ func (w *nodeWalk[N]) items(n N) []N {
 	return []N{n}
 }
 
+// lastItem is the last of n's items, without a visit to those before it; it has none where n is empty.
+func (w *nodeWalk[N]) lastItem(n N) (N, bool) {
+	for {
+		u, rule := w.unwrap(n)
+		switch rule {
+		case "listexpr ::= listexpr PERLY_COMMA term":
+			return u.Child(0, 2), true
+		case "listexpr ::= listexpr PERLY_COMMA":
+			n = u.Child(0, 0)
+		case "optexpr ::= empty", "optlistexpr ::= empty", "empty ::=":
+			return n, false
+		default:
+			return n, true
+		}
+	}
+}
+
+// isList is whether n is a list with a comma of its own, read one way.
+func (w *nodeWalk[N]) isList(n N) bool {
+	_, rule := w.unwrap(n)
+	return nodeRules[rule] == rList
+}
+
 // parenthesized is the list inside n where n is a term written in parentheses, `(EXPR)` or `()`.
 func (w *nodeWalk[N]) parenthesized(n N) ([]N, bool) {
 	u, rule := w.unwrap(n)
