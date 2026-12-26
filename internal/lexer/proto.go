@@ -610,6 +610,9 @@ func (l *lexer) overridden(start int) bool {
 			return true
 		}
 	}
+	if l.expect == XState && (isPhaser(string(w)) || string(w) == "AUTOLOAD" || string(w) == "DESTROY") {
+		return false // toke.c declares it there without a look at any sub, and has a plain word elsewhere
+	}
 	return l.replaced != nil && perlKeywords[string(w)] && l.replaced(string(w), l.pkg(), start) >= 0
 }
 

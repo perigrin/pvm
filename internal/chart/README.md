@@ -1415,10 +1415,11 @@ words).
   `:strong` marks a builtin that parses as itself whatever sub of its name
   there is, the ones `regen/keywords.pl` writes with a `+`. The package lists
   it in `Strong`, and `make chart-tables` puts it in the token table
-  (`TokenTable.Strong`), where resolve reads it. RD accepts the word and does
-  nothing with it. `last`, `next`, `redo` and `require` have no line in
-  CORE.tpm, being the grammar's, so `perly.go` marks their classes itself.
-  `grammar/testdata/strong.txt` holds perl's answer for every named operator
+  (`TokenTable.Strong`), where the lexer's hook reads it. RD accepts the word
+  and does nothing with it. A word with no line in CORE.tpm, as `last`,
+  `require`, `if` or `my`, is the grammar's, so `perly.go` marks its class
+  itself. `grammar/testdata/strong.txt` holds perl's answer for every named
+  operator and every keyword with a class of its own
   (`TestStrongWordsArePerls`).
 - `derive.go`: between a sub's prototype and its types, the table of
   `docs/rfcs/0001-type-libraries.md` read both ways.
@@ -1540,7 +1541,7 @@ A feature keyword's own readings stand, so `next when 2` keeps the modifier.
 (`TestTermAfterNamedOperator`).
 
 What follows a sub's name comes from the prototype of the sub the word really
-names, in three steps.
+names, as follows.
 
 - `internal/lexer` keeps the subs the file declares, by package or lexical
   scope, each with whether its prototype is `()`, opens with `&`, or is
