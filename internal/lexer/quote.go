@@ -111,7 +111,8 @@ func scanQuoteLike(l *lexer) bool {
 	// The NAME after `package` or `class` is one too, and sawPackageWord is
 	// the same record: perl 5.44.0 compiles `package q;`, `package y 1.2;` and
 	// `package tr { 1 }` (Guacamole's Statements-PackageStatement-005.pl).
-	if l.expect == XPostDeref || l.sawSubWord || l.sawPackageWord {
+	// An attribute's name, `sub f :y(1)` or `my $x :y(1)`, is one too.
+	if l.expect == XPostDeref || l.sawSubWord || l.sawPackageWord || l.sawAttrColon && l.attrArgDepth == 0 || l.decl == declAttrs {
 		return false
 	}
 	// After the `&` sigil the word is a sub's NAME as well: `&m('x')` calls

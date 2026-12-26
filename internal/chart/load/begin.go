@@ -612,6 +612,11 @@ func (f *file) accessors(pkgs []string) []fileSub {
 					name = toks[j+3].text
 				}
 				j += 3
+			} else if j+2 < len(toks) && toks[j+2].kind == lexer.Prototype {
+				if name != "" {
+					name = strings.TrimSpace(strings.Trim(toks[j+2].text, "()"))
+				}
+				j++
 			}
 			if name != "" {
 				out = append(out, fileSub{pkgs[k] + "::" + name, "", toks[k].start, 0, false, false})
@@ -704,7 +709,9 @@ func (f *file) declarations(pkgs []string) []beginBlock {
 					attrs = append(attrs, text(j+1))
 				}
 				j += 2
-				if text(j) == "(" {
+				if j < len(toks) && toks[j].kind == lexer.Prototype {
+					j++
+				} else if text(j) == "(" {
 					for j < len(toks) && text(j) != ")" {
 						j++
 					}

@@ -81,7 +81,7 @@ func TestPortTermsRefusals(t *testing.T) {
 		"colon-my-word.pl":       {";", "$y = $c ? my $x : 1;"},
 		"colon-my-word-tight.pl": {";", "$y = $c ? my $x : 1;"},
 		"colon-my-keyword.pl":    {";", "$y = $c ? my $x : 1;"},
-		"colon-my-qw.pl":         {"qw", "$y = $c ? my $x : 1;"},
+		"colon-my-qw.pl":         {";", "$y = $c ? my $x : 1;"},
 		"colon-state-word.pl":    {"^;", "use feature 'state'; $y = $c ? state $x : 1;"},
 		"colon-our-word.pl":      {";", "$y = $c ? our @x : 1;"},
 	}

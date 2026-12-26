@@ -20,7 +20,7 @@ import (
 )
 
 // cacheLimit is the heap a ModuleCache holds at most, as sizeOf counts it.
-const cacheLimit = 160 << 20
+const cacheLimit = 80 << 20
 
 // ModuleCache holds what loads have read of modules, so that a load after them parses a module only where something it
 // is read under differs. A load with it gives what one without it gives: a module's statements depend on the @INC, the
@@ -518,8 +518,10 @@ func (s *session) declared(src []byte) (*Facts, error) {
 }
 
 // sizeOf is about the heap v holds, the grammar's tables aside, which every load shares.
-// shortcut: a map's buckets are counted by their entries alone, and what an allocation is rounded up by is not counted,
-// which came to 3% to 28% under over six sources; count them if a cache is found to hold much more than its limit.
+// shortcut: a map's buckets are counted by their entries alone, and what an allocation is rounded up by or a slice may
+// still grow into is not counted, which came to 8% to 22% under over the largest readings of seven modules; count them
+// if a cache is found to hold much more than its limit. A slice's capacity is no measure: a part of a token array has
+// the rest of the array for its own.
 func sizeOf(v any) int {
 	z := sizer{seen: map[heapRef]bool{}}
 	z.add(reflect.ValueOf(v))
@@ -563,7 +565,7 @@ func (z *sizer) add(v reflect.Value) {
 			z.add(v.Elem())
 		}
 	case reflect.Slice:
-		if z.first(v.UnsafePointer(), t, v.Cap()*int(t.Elem().Size())) && refers(t.Elem()) {
+		if z.first(v.UnsafePointer(), t, v.Len()*int(t.Elem().Size())) && refers(t.Elem()) {
 			for i := range v.Len() {
 				z.add(v.Index(i))
 			}

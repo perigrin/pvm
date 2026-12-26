@@ -165,7 +165,7 @@ perlgit/op/args.t	3	line 6: a call to set_up_inc
 perlgit/op/arith2.t	7	line 10: a call to set_up_inc
 perlgit/op/array.t	3	line 6: a call to set_up_inc
 perlgit/op/assignwarn.t	10	line 13: a call to set_up_inc
-perlgit/op/attrhand.t	0	the chart refuses the file, so no BEGIN block is read
+perlgit/op/attrhand.t	3	line 6: a call to set_up_inc; line 7: a call to skip_all_if_miniperl
 perlgit/op/attrproto.t	6	line 9: a call to set_up_inc; line 10: a call to skip_all_if_miniperl
 perlgit/op/attrs.t	5	line 8: a call to set_up_inc; line 9: a call to skip_all_if_miniperl
 perlgit/op/auto.t	3	line 6: a call to set_up_inc

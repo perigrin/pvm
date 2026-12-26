@@ -28,8 +28,14 @@ func hasRepeat(prev1, prev2 *Neighbour) bool {
 
 func TestRepeatClassesFollowCompletes(t *testing.T) {
 	for _, c := range repeatClasses() {
-		if c.NotPrev1 != nil {
-			t.Errorf("a MULOP x class names %d words it must not follow", len(c.NotPrev1))
+		// A class told by the token two back leaves out an opening bracket, no name: x is a word in `$p->[x]`.
+		for _, n := range c.NotPrev1 {
+			if c.Prev2 == nil || n.Kind != lexer.Operator || !slices.Contains([]string{"(", "[", "{"}, n.Text) {
+				t.Errorf("a MULOP x class names %+v, which it must not follow", n)
+			}
+		}
+		if c.Prev2 != nil && c.Prev1 == nil && c.NotPrev1 == nil {
+			t.Errorf("a MULOP x class two after %+v follows an opening bracket too", *c.Prev2)
 		}
 	}
 	// What completes a term, from toke.c: a variable, number or string; a closing bracket; a

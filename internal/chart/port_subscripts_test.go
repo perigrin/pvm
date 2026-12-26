@@ -122,7 +122,7 @@ func TestPortSubscriptWordIsString(t *testing.T) {
 
 // toke.c leaves PL_expect at XOPERATOR after a subscript's ] and }, so x after them is repetition.
 func TestPortSubscriptsXRule(t *testing.T) {
-	for src, want := range map[string]bool{
+	checkParses(t, map[string]bool{
 		"$a[0] x 3;":              true,
 		"$h{a} x 3;":              true,
 		"$r->[0] x 3;":            true,
@@ -132,11 +132,7 @@ func TestPortSubscriptsXRule(t *testing.T) {
 		"$y = $a[0] * ref x 3;":   false,
 		"$y = $h{a} * ref x 3;":   false,
 		"$y = $h{a} * shift x 3;": false,
-	} {
-		if v := recognizeSource(t, []byte(src)); v.accepted != want {
-			t.Errorf("%q: accepted %v, want %v (refused at %d, expecting %v)", src, v.accepted, want, v.at, v.expected)
-		}
-	}
+	})
 }
 
 // Known limits, pinned so they are noticed when they end. (`f()->{foo}`, once one, is the scope-decided family's

@@ -67,8 +67,7 @@ func TestPortScopeDecidedRefusals(t *testing.T) {
 }
 
 // Known limits, pinned so they are noticed when they end. perl refuses the first four by a toke.c croak while it
-// scans the word, which internal/lexer does not make (v0.1 01a1aa1e); a declared sub named x is BAREWORD only past a
-// statement start (the shortcut on the scope-decided classes in grammar/perly.go).
+// scans the word, which internal/lexer does not make (v0.1 01a1aa1e).
 func TestPortScopeDecidedKnownLimits(t *testing.T) {
 	for _, src := range []string{"my sub Foo::bar {1}", "our sub Foo::bar {1}", "state sub Foo::bar {1}", "CORE::foo(1);", "$y = CORE::;"} {
 		if !recognizeSource(t, []byte(src)).accepted {
@@ -83,13 +82,6 @@ func TestPortScopeDecidedKnownLimits(t *testing.T) {
 	}
 	if src := "my sub q {1} my %h; my $y = $h{q\n};"; !recognizeSource(t, []byte(src)).accepted {
 		t.Errorf("%q is refused; perl accepts it", src)
-	}
-	// perl -c (94e50866) accepts both: past a statement start x is BAREWORD only where no operator is expected (the
-	// shortcut on the scope-decided classes in grammar/perly.go).
-	for _, src := range []string{"$y = x { 1 };", "sub x {1} $y = x 1, 2;"} {
-		if recognizeSource(t, []byte(src)).accepted {
-			t.Errorf("%q is accepted; the known limit is gone, so drop the shortcut and update this row", src)
-		}
 	}
 	// perl refuses these with their feature on, where the word is the keyword only. Recognition cannot see a feature,
 	// so the word reading stands; resolve drops it by feature (forest.TestForestFromChart). The snippets are the
@@ -148,7 +140,7 @@ func TestPortScopeDecidedSuperpositionBounded(t *testing.T) {
 		{"sort foo @x;", 5, []string{"BAREWORD"}},
 		{"require foo;", 8, []string{"BAREWORD"}},
 		{"require foo();", 8, []string{"BAREWORD"}},
-		{"sort(foo @x);", 5, []string{"ATTRLIST", "BAREWORD"}},
+		{"sort(foo @x);", 5, []string{"BAREWORD"}},
 		{"next foo;", 5, []string{"BAREWORD"}},
 		{"next foo();", 5, []string{"BAREWORD"}},
 		{"last foo();", 5, []string{"BAREWORD"}},
@@ -212,8 +204,8 @@ func checkParses(t *testing.T, rows map[string]bool) {
 	}
 }
 
-// Forms whose verdict waypoint 1 left to scope, each as perl -c (94e50866) gives it. x at a statement start is a word,
-// as toke.c's KEY_x makes it wherever no operator is expected (ruling 01a18fa6-ec70), with every reading scope gives
+// Forms whose verdict waypoint 1 left to scope, each as perl -c (94e50866) gives it. x is a word wherever
+// no operator is expected, as toke.c's KEY_x makes it (ruling 01a18fa6-ec70), with every reading scope gives
 // a word there. After print or say a word is a filehandle, BAREWORD only (toke.c lexes it with PL_expect XREF), and the
 // variable after it is lexed at XTERM, leaving XOPERATOR, where bar is "Bareword found where operator expected".
 // Recognition accepts the three refused rows, reading the handle as METHCALL0 with $foo its indirect object
@@ -313,7 +305,8 @@ func TestXOperatorAfterTermUnchanged(t *testing.T) {
 		{"$s x 3;", 3, []string{"BAREWORD", "MULOP"}},
 		{"my @a = (1) x 3;", 12, []string{"ATTRLIST", "BAREWORD", "MULOP"}},
 		{"print $a x 3;", 9, []string{"BAREWORD", "MULOP"}},
-		{"x x 3;", 2, []string{"BAREWORD", "MULOP"}},
+		// after a word x, which scope may make a sub, resolve decides
+		{"x x 3;", 2, []string{"BAREWORD", "FUNC0SUB", "MULOP", "NOAMP", "UNIOPSUB"}},
 	} {
 		if v := recognizeSource(t, []byte(tc.src)); !v.accepted {
 			t.Errorf("%q is refused at %d; perl accepts it", tc.src, v.at)
