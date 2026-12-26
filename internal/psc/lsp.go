@@ -31,6 +31,10 @@ type document struct {
 	// order. A document as it lands has neither.
 	of    []byte
 	edits []textEdit
+	// rest is what of the text the analysis did not read, from byte cut on, nil where it read all: it is then the part
+	// before a syntax error (partBefore), in which a loop still open starts at loop, and diags is empty.
+	rest      []byte
+	cut, loop int
 
 	// dir is the directory of a file: uri's path, and why is incRoots'
 	// note on it: why a perl its project names was not resolved.
@@ -136,19 +140,23 @@ func (s *LSPServer) analyze(ctx context.Context, uri string, source []byte) (*do
 		doc.dir = filepath.Dir(path)
 	}
 	c.cache, c.stop = s.modules, ctx.Err
-	res, diags, err := c.open(path, source)
+	res, refused, diags, err := c.open(path, source)
 	if err != nil {
 		return nil, err
 	}
-	if res == nil {
-		return nil, &refusedError{diags}
+	if refused != nil {
+		return nil, &refusedError{diags, func() *document { return c.part(path, source, refused) }}
 	}
 	doc.analysis, doc.diags = res, diags
 	return doc, nil
 }
 
-// refusedError is that the chart refuses a text, and the diagnostics that say so.
-type refusedError struct{ diags []infer.Diagnostic }
+// refusedError is that the chart refuses a text, and the diagnostics that say so. part, where it is set, analyses the
+// part before the refusal, and is nil's where none can be read.
+type refusedError struct {
+	diags []infer.Diagnostic
+	part  func() *document
+}
 
 func (e *refusedError) Error() string { return e.diags[len(e.diags)-1].Message }
 

@@ -126,7 +126,7 @@ func (d *document) was(off int) (int, byteSpan, bool) {
 	if d.analysis == nil {
 		return 0, byteSpan{}, false
 	}
-	if len(d.edits) == 0 {
+	if len(d.edits) == 0 && d.rest == nil {
 		return off, byteSpan{}, true
 	}
 	for i := len(d.edits) - 1; i >= 0; i-- {
@@ -138,9 +138,12 @@ func (d *document) was(off int) (int, byteSpan, bool) {
 			return 0, byteSpan{}, false
 		}
 	}
+	if d.rest != nil && off >= d.cut {
+		return 0, byteSpan{}, false
+	}
 	w := wordAt(d.of, off)
 	if w.start == w.end {
-		return 0, w, false
+		return off, byteSpan{off, off}, len(d.edits) == 0
 	}
 	_, ok := d.moved(w, untouchedWord)
 	return off, w, ok
@@ -189,13 +192,14 @@ func (d *document) typeAt(off uint32) (types.Type, bool) {
 			return types.Unknown, false
 		}
 	}
-	return d.analysis.TypeAt(at)
+	t, ok := d.analysis.TypeAt(at)
+	return t, ok && !d.unsure(w, t)
 }
 
 // definitionAt is the declaration of the variable or sub named over byte off of d.text, placed in d.text.
 func (d *document) definitionAt(off uint32) (*infer.Symbol, bool) {
-	at, _, ok := d.was(int(off))
-	if !ok {
+	at, w, ok := d.was(int(off))
+	if !ok || d.rest != nil && w.start < w.end && d.isSub(w) && d.unsure(w, types.Unknown) {
 		return nil, false
 	}
 	sym, ok := d.analysis.DefinitionAt(at)
@@ -221,6 +225,11 @@ func (d *document) symbols() []infer.Symbol {
 
 // place is sym where its declaration is in d.text, false if an edit deleted the declaration or touched its name.
 func (d *document) place(sym infer.Symbol) (*infer.Symbol, bool) {
+	if d.rest != nil {
+		if sym.EndByte = min(sym.EndByte, uint32(d.cut)); sym.StartByte >= sym.EndByte {
+			return nil, false
+		}
+	}
 	if len(d.edits) == 0 {
 		return &sym, true
 	}

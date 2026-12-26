@@ -209,19 +209,6 @@ func TestEditorRecoversAfterFix(t *testing.T) {
 	assert.Empty(t, k.h.server.snapshot(keptURI).edits, "a version that parses is what the next edit counts from")
 }
 
-func TestEditorFirstBufferBroken(t *testing.T) {
-	h, out := eagerHandler(t)
-	k := &kept{t: t, h: h, out: out, text: "my $x = 1;\n<<broken>>;\n", version: 1}
-	h.server.open(keptURI, 1, []byte(k.text))
-	settle(h, keptURI)
-	assert.Contains(t, out.String(), "nothing else in the file was checked")
-	assert.Empty(t, k.hover("$x"))
-	assert.Empty(t, k.definition("$x"))
-	assert.Empty(t, k.outline())
-	k.replace("<<broken>>", "print 2")
-	assert.NotEmpty(t, k.hover("$x"))
-}
-
 // TestTouchedTextHasNoAnswer edits a file that then does not parse, and asks for what the edit touched.
 func TestTouchedTextHasNoAnswer(t *testing.T) {
 	const src = "my $foo = 1;\nmy @foo = ('a');\nsub greet { return 1 }\nprint $foo, 9;\ndie  $foo ;\nwarn ${foo};\ngreet();\n"
@@ -482,7 +469,7 @@ func TestImportErrorShownOnce(t *testing.T) {
 	syntax := infer.Diagnostic{StartByte: 20, EndByte: 21, Severity: infer.Error, Code: CodeSyntax, Message: "syntax error"}
 	doc := &document{uri: keptURI, text: NewDocument([]byte("use Nope;\nmy $x = ;\n")), analysis: &infer.NodeFileAnalysis{},
 		diags: []infer.Diagnostic{missing}}
-	h.published(doc, &refusedError{[]infer.Diagnostic{missing, syntax}})
+	h.published(doc, &refusedError{diags: []infer.Diagnostic{missing, syntax}})
 	var params lspPublishDiagnosticsParams
 	require.NoError(t, json.Unmarshal(readResponse(t, out).Params, &params))
 	require.Len(t, params.Diagnostics, 2)

@@ -152,9 +152,12 @@ func (h *handler) published(doc *document, err error) {
 	switch {
 	case errors.As(err, &refused):
 		diags := slices.Clone(refused.diags)
-		if doc.analysis == nil {
+		switch {
+		case doc.analysis == nil:
 			diags[len(diags)-1].Message += uncheckedRest
-		} else {
+		case doc.rest != nil:
+			diags[len(diags)-1].Message += uncheckedRest + ", and the outline and the types shown are those of the part before it"
+		default:
 			diags[len(diags)-1].Message += "; other results are from the last version psc could read"
 		}
 		for _, d := range doc.diagnostics() {

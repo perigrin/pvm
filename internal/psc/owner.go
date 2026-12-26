@@ -5,6 +5,7 @@ package psc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"runtime"
 	"sync"
@@ -139,8 +140,10 @@ func (o *owner) run() {
 			// edit cancelled it still never lands (§6.7.3).
 			if r.gen == o.gen {
 				o.finished, o.last = r.gen, r
-				if r.err == nil {
+				if r.err == nil || r.doc.analysis != nil {
 					o.snap, o.edits = r.doc, nil
+				} else if o.snap != nil && o.snap.rest != nil { // what that part did not read is no longer the text's
+					o.snap, o.edits = nil, nil
 				}
 				o.land()
 			}
@@ -196,9 +199,10 @@ func (o *owner) startParse() {
 	o.cancel = cancel
 	o.started = o.gen
 	gen, version, text := o.gen, o.version, o.text
+	part := o.snap == nil || o.snap.rest != nil // no version has been read whole
 	go func() {
 		r := parseResult{gen: gen}
-		r.doc, r.err = o.parse(ctx, version, text)
+		r.doc, r.err = o.parse(ctx, version, text, part)
 		select {
 		case o.results <- r:
 		case <-o.done:
@@ -206,10 +210,11 @@ func (o *owner) startParse() {
 	}()
 }
 
-// parse runs compute in a parse slot. A panic in it is this
+// parse runs compute in a parse slot. Of a text the chart refuses it is the part before that, if part asks for one and
+// there is one, with the error all the same. A panic in it is this
 // version's error, so the owner keeps serving and the next edit parses
 // afresh.
-func (o *owner) parse(ctx context.Context, version int, text *Document) (doc *document, err error) {
+func (o *owner) parse(ctx context.Context, version int, text *Document, part bool) (doc *document, err error) {
 	doc = &document{uri: o.uri, version: version, text: text}
 	defer func() {
 		if p := recover(); p != nil {
@@ -227,11 +232,15 @@ func (o *owner) parse(ctx context.Context, version int, text *Document) (doc *do
 	}
 	src := text.Text[:len(text.Text):len(text.Text)] // an append copies, never writing the text
 	got, err := o.compute(ctx, o.uri, src)
-	if err != nil {
+	var refused *refusedError
+	if part && errors.As(err, &refused) && refused.part != nil {
+		got = refused.part()
+	}
+	if got == nil {
 		return doc, err
 	}
 	got.uri, got.version, got.text = doc.uri, doc.version, doc.text
-	return got, nil
+	return got, err
 }
 
 // call runs f on the owner's goroutine and returns once it has, or
