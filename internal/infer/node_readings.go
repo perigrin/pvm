@@ -436,6 +436,15 @@ func (w *nodeWalk[N]) declaredSub(name string, pos int) (d declared, ok bool) {
 	return d, ok
 }
 
+// overriding is the sub that perl may call for the builtin name at byte pos: an import of the package's that takes a
+// builtin's place, else the one in CORE::GLOBAL.
+func (w *nodeWalk[N]) overriding(name string, pos int) (load.Decl, bool) {
+	if d, ok := w.imported(name, pos); ok && d.Overrides() {
+		return d, true
+	}
+	return w.override(name, pos)
+}
+
 // override is the latest sub declared in CORE::GLOBAL before byte pos that perl calls for the builtin name in every package.
 func (w *nodeWalk[N]) override(name string, pos int) (found load.Decl, ok bool) {
 	if w.opts.Loaded == nil {

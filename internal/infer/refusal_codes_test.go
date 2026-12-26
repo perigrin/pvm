@@ -198,6 +198,13 @@ func TestBuiltinArityOverridden(t *testing.T) {
 		"use constant lock => 5; BEGIN { *CORE::GLOBAL::lock = sub ($) {7} } my $s; my $x = lock $s;\n":       0,
 		// A sub the package's own code assigns, which perl does not mark imported, is called for no builtin.
 		"BEGIN { *rand = sub {5} } my $x = rand(undef);\n": 1,
+		// glob parses as itself, and calls the sub in its place all the same.
+		"use subs 'glob'; sub glob {1} my @x = glob undef;\n":                  0,
+		"use subs 'glob'; sub glob {1} my @x = glob(undef);\n":                 0,
+		"BEGIN { package Q; *main::glob = sub {1} } my @x = glob undef;\n":     0,
+		"BEGIN { *CORE::GLOBAL::glob = sub {1} } my @x = glob undef;\n":        0,
+		"BEGIN { *CORE::GLOBAL::glob = sub {1} } my @x = CORE::glob(undef);\n": 1,
+		"use constant glob => 5; my @x = glob undef;\n":                        1,
 		// A lexical import ends with its block.
 		"{ use builtin 'trim'; } trim(1, 2);\n":                 0,
 		"{ use builtin 'trim'; trim(1, 2); }\n":                 1,
