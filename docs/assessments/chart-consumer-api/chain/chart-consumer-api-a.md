@@ -3455,13 +3455,26 @@ A sub that takes a builtin's place brings its own prototype, and what may follow
 
 ```yaml
 title: Read x as a word wherever perl expects a term
-state: pending
+state: done
 urgency: normal
 milestone: chart-consumer-api-a
 blocks:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
 created: 2026-12-25T05:52:01.96606567Z
-updated: 2026-12-25T12:41:03.716609829Z
+updated: 2026-12-26T00:15:33.846074174Z
+sessions:
+- start_sha: 680c40bf8fdcd00591a2a2ef575aef82cc3c8a00
+  end_sha: 680c40bf8fdcd00591a2a2ef575aef82cc3c8a00
+  commits: 0
+  started_at: 2026-12-26T00:15:06.569006498Z
+  ended_at: 2026-12-26T00:15:06.88000791Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-183
+  timestamp: 2026-12-26T00:15:06.569006498Z
+- state: done
+  actor: agent:83bb085ccd05-183
+  timestamp: 2026-12-26T00:15:06.88000791Z
 ```
 
 ## Why
