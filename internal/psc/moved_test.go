@@ -227,6 +227,15 @@ func TestEditedDeclarationIsNotListed(t *testing.T) {
 	assert.Contains(t, k.outline(), "$bad", "what was not touched is still listed")
 }
 
+func TestDeclarationWithoutItsEndIsListed(t *testing.T) {
+	for _, gone := range []string{"}", "}\nmy"} {
+		k := openKept(t, keptSource+"\n1;\n")
+		k.replace("\n\n1;", "\n\n<<broken>>;\n1;")
+		k.replace("$in;\n"+gone, "$in;\n")
+		assert.Equal(t, "sub greet {\n    my $in = 'a';\n    return $in;\n", k.outline()["greet"], "without %q", gone)
+	}
+}
+
 func TestErrorOnChangedLineDisappears(t *testing.T) {
 	k := openKept(t, keptSource+"\n1;\n")
 	require.Len(t, k.replace("\n\n1;", "\n\n<<broken>>;\n1;"), 2)
