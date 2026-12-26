@@ -45,6 +45,8 @@ type Facts struct {
 	ownImport bool
 	// quietImport is whether that import's body calls nothing and writes no state a parse reads (forestReader.quiet)
 	quietImport bool
+	// unimports is whether its own unimport may bring its caller a sub, which no list shows (statements.onlyHints)
+	unimports bool
 
 	// bases are the classes it inherits from, its import too, and reach what its subs may do to @INC, by qualified name,
 	// for those that may do anything (tagReach)
@@ -306,6 +308,7 @@ func (s *session) definitions(facts *Facts, module string, st *statements, sc, t
 	}
 	var compiled []def
 	imp, body := qualified(module, "import"), int32(0)
+	unimp, unbody := qualified(module, "unimport"), int32(0)
 	for _, sub := range st.subs {
 		name := qualified("main", sub.name)
 		if sub.deflt {
@@ -324,12 +327,18 @@ func (s *session) definitions(facts *Facts, module string, st *statements, sc, t
 		if d.name == imp {
 			facts.ownImport, body = d.own != 0, d.own
 		}
+		if d.name == unimp {
+			unbody = d.own
+		}
 	}
 	for _, d := range top.inOrder() {
 		if !d.Lexical {
 			name := into(d)
 			subs[name] = d.def()
 			facts.ownImport = facts.ownImport && name != imp
+			if name == unimp {
+				unbody = 0
+			}
 		}
 	}
 	target := func(e effect) (subDef, bool) {
@@ -348,6 +357,9 @@ func (s *session) definitions(facts *Facts, module string, st *statements, sc, t
 	for _, e := range st.top {
 		if (e.kind == choiceEffect || e.kind == globEffect) && qualified(e.pkg, e.name) == imp {
 			facts.ownImport = false
+		}
+		if (e.kind == choiceEffect || e.kind == globEffect) && qualified(e.pkg, e.name) == unimp {
+			unbody = 0
 		}
 		if e.kind == choiceEffect {
 			d := e.decide(target, unread)
@@ -369,6 +381,8 @@ func (s *session) definitions(facts *Facts, module string, st *statements, sc, t
 		subs[qualified(e.pkg, e.name)] = d
 	}
 	facts.Subs = subs
+	_, unimports := subs[unimp]
+	facts.unimports = unimports && (unbody == 0 || !st.onlyHints(unbody))
 	facts.subGaps = append(facts.subGaps, slices.Concat(sc.defGaps, top.defGaps)...)
 	// what is not read may have put Exporter's in its place
 	facts.ownImport = facts.ownImport && len(facts.subGaps) == 0
@@ -687,6 +701,9 @@ func (s *session) use(sc *fileScope, u use) {
 		}
 		if isEmptyList(u.list, u.listGiven) {
 			return // `no M ()` calls no unimport
+		}
+		if facts.unimports && !quiet {
+			unread("", u.module+" may define subs in its caller that no list shows (its own unimport)")
 		}
 		// its unimport switches its infix operators off from here, to the end of the scope enclosing the no
 		// shortcut: every one of M's infix operators is switched off whatever the list, where perl passes the list to
