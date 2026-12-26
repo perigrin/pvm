@@ -1,6 +1,7 @@
-# What the token at ~ reads as in a call through a reference, a chain of comparisons, ++ and --, and the list of map, grep
-# and sort: the source, the terminal the chart keeps for that token, and what perl 5.42.0 makes of the source
-# (perl -MO=Deparse,-p). &$c and &{$c} without parentheses pass on the caller's @_. Read by TestTokenInForm.
+# What the token at ~ reads as in a call through a reference, a chain of comparisons, ++ and --, the list of map, grep and
+# sort, and a word or number like a v-string: the source, the terminal the chart keeps for that token, and what perl
+# 5.42.0 makes of the source (perl -MO=Deparse,-p). &$c and &{$c} without parentheses pass on the caller's @_. Read by
+# TestTokenInForm.
 $code~->(1);	ARROW	&$code(1);
 $code~->();	ARROW	&$code();
 ~&{$code}(1);	PERLY_AMPERSAND	&{$code;}(1);
@@ -20,3 +21,7 @@ sort ~a => 1;	BAREWORD	sort('a', 1);
 sub a {1} map { $_ } ~a => 1;	BAREWORD	sub a { 1; } map({$_;} 'a', 1);
 sub a {1} grep { $_ } ~a => 1;	BAREWORD	sub a { 1; } grep({$_;} 'a', 1);
 sub a {1} sort ~a => 1;	BAREWORD	sub a { 1; } sort('a', 1);
+sub v65 {1} $_ = ~v65;	NOAMP	sub v65 { 1; } ($_ = v65());
+@a = (~v65 => 1);	BAREWORD	(@a = ('v65', 1));
+sub v65 {1} @a = (~v65 => 1);	BAREWORD	sub v65 { 1; } (@a = ('v65', 1));
+$_ = ~5.36.0;	THING	($_ = 5.36.0);

@@ -616,6 +616,66 @@ func TestNodeInferParensDecideListAssignment(t *testing.T) {
 	}
 }
 
+// TestNodeInferLeftDecidesListAssignment: a slice or a list on the left takes the elements of the right, and a scalar or
+// one element its count. perl 5.42.0 gives $e a HASH reference in the first four and 2 in the others; a type that does
+// not say which is not wrong.
+func TestNodeInferLeftDecidesListAssignment(t *testing.T) {
+	for src, want := range map[string]ptypes.Type{
+		`my $e; ($e) = @n;`:                          ptypes.HashRef,
+		`my ($e, $f) :shared = @n;`:                  ptypes.HashRef,
+		`my %h; @h{1, 2} = @n; my $e = $h{1};`:       ptypes.HashRef,
+		`my @a; @a[0, 1] = @n; my $e = $a[0];`:       ptypes.HashRef,
+		`my $e = @n;`:                                ptypes.Int,
+		`my $e; $e ||= @n;`:                          ptypes.Int,
+		`my ($e) ||= @n;`:                            ptypes.Int,
+		`my %h; $h{a} = @n; my $e = $h{a};`:          ptypes.Int,
+		`my $r = []; $r->[0] = @n; my $e = $r->[0];`: ptypes.Int,
+		`my @a; $#a = @n; my $e = $#a;`:              ptypes.Int,
+	} {
+		res, _ := analyzeNode(t, `my @n = ({}, {}); `+src)
+		if sym, ok := res.Symbols.Lookup("$e"); !ok || !ptypes.IsSubtype(want, sym.Type) {
+			t.Errorf("%q: $e is %v (declared %v), want a type that holds %v", src, sym.Type, ok, want)
+		}
+	}
+}
+
+// TestNodeInferSortRoutineIsNotSorted: the sub that orders a sort, named, held in a scalar or a block, is no element of
+// what it sorts; with a comma after it, its name is one. perl 5.42.0 gives (1, 3) for the first four and (1, 3, "byname") for
+// the last.
+func TestNodeInferSortRoutineIsNotSorted(t *testing.T) {
+	const decl = `sub byname { $a cmp $b } my $by = "byname"; my @n = (3, 1); my @s = `
+	for call, want := range map[string]ptypes.Type{
+		`sort @n`:               ptypes.Int,
+		`sort byname @n`:        ptypes.Int,
+		`sort $by @n`:           ptypes.Int,
+		`sort { $a cmp $b } @n`: ptypes.Int,
+		`sort "byname", @n`:     ptypes.Int | ptypes.Str,
+	} {
+		res, _ := analyzeNode(t, decl+call+`; my $e = $s[2];`)
+		if sym, ok := res.Symbols.Lookup("$e"); !ok || sym.Type != want {
+			t.Errorf("%s: an element is %v (declared %v), want %v", call, sym.Type, ok, want)
+		}
+	}
+}
+
+// TestNodeInferEscapedKeyIsTheSameKey: '\” and "'" write one key, so close takes the handle, as in perl 5.42.0.
+func TestNodeInferEscapedKeyIsTheSameKey(t *testing.T) {
+	wantSilent(t, `my %h = ("a'b" => {}); $h{'a\'b'} = \*STDOUT; close $h{"a'b"};`)
+	wantSilent(t, `my %h = ('a\b' => {}); $h{'a\\b'} = \*STDOUT; close $h{'a\b'};`)
+}
+
+// TestNodeInferBlockEndsItsVariable: a variable a block declares is not the one of its name after the block. perl 5.42.0
+// prints "o" for $e.
+func TestNodeInferBlockEndsItsVariable(t *testing.T) {
+	res, _ := analyzeNode(t, `my $v = "o"; if (1) { my $v = 2; my $in = 1 } my $e = $v;`)
+	if sym, _ := res.Symbols.Lookup("$e"); sym.Type != ptypes.Str {
+		t.Errorf("$e is %v, want Str", sym.Type)
+	}
+	if _, ok := res.Symbols.Lookup("$in"); ok {
+		t.Error("$in is found after its block")
+	}
+}
+
 // TestNodeInferPortExpressions holds the expression and operator rules: literals, binary and unary operators, builtin
 // calls, a conditional and references.
 func TestNodeInferPortExpressions(t *testing.T) {

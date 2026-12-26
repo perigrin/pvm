@@ -1,5 +1,5 @@
-// ABOUTME: Tests what a paren that makes a list is in the tree: a row of testdata/parens.txt each, with the row for the form without it.
-// ABOUTME: The rows record perl 5.42.0's own reading of both.
+// ABOUTME: Tests where a token stands in the tree: the rows of testdata/parens.txt, a paren that makes a list, and of testdata/places.txt.
+// ABOUTME: The rows record perl 5.42.0's own reading of each source.
 
 package cst
 
@@ -16,8 +16,14 @@ import (
 
 // TestParenThatMakesAList: perl builds other ops for `my ($x) = @_`, `($x) x 3` and `\(@a)` than for the same without the
 // paren. The token at each row's ~ stands in the tree where the row says, another place in each of the two forms.
-func TestParenThatMakesAList(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join("testdata", "parens.txt"))
+func TestParenThatMakesAList(t *testing.T) { checkPlaces(t, "parens.txt") }
+
+// TestPlaceInForm: the token at each row's ~ stands in the tree where perl's reading of the source puts it.
+func TestPlaceInForm(t *testing.T) { checkPlaces(t, "places.txt") }
+
+func checkPlaces(t *testing.T, name string) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", name))
 	if err != nil {
 		t.Fatal(err)
 	}

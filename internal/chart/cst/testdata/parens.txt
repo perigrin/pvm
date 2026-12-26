@@ -35,3 +35,6 @@ use feature "refaliasing"; our $pkg10; \~(my $lex) = \$pkg10;	termbinop ::= term
 use feature "refaliasing"; our $pkg10; \~my $lex = \$pkg10;	termbinop ::= term ASSIGNOP term [1] IN term ::= REFGEN term [2] IN myattrterm ::= KW_MY myterm [1]	refassign srefgen
 use feature "refaliasing"; our ($x, $y); \~($x) = \$y;	termbinop ::= term ASSIGNOP term [1] IN term ::= REFGEN term [2] IN term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign srefgen
 use feature "refaliasing"; our ($x, $y); \~$x = \$y;	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [1] IN term ::= REFGEN term [2]	refassign srefgen
+use feature "refaliasing", "declared_refs"; my ~\$x = f();	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [1] IN myattrterm ::= KW_MY REFGEN term [2]	refassign
+use feature "refaliasing", "declared_refs"; my \~($x) = f();	termbinop ::= term ASSIGNOP term [1] IN myattrterm ::= KW_MY REFGEN term [3] IN term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign srefgen
+use feature "refaliasing", "declared_refs"; my (~\$x) = f();	myattrterm ::= KW_MY myterm [2] IN myterm ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [2] IN term ::= REFGEN term [1]	aassign srefgen

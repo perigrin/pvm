@@ -255,6 +255,7 @@ func TestStrInNumericSlotIsOptIn(t *testing.T) {
 		"my $old = \"$]\" < 5.016;\n",
 		"my $s = \"13\";\nmy $odd = substr($s, 0, 1) % 2;\n",
 		"my $s = \"abc\";\nmy $n = $s * 2;\n",
+		"my $l = \"3\\n\" + 1;\n", // perl takes a newline after the number
 	}
 	for _, src := range unknown {
 		for _, d := range diagsOf(t, src) {
@@ -282,6 +283,8 @@ func TestStrInNumericSlotIsOptIn(t *testing.T) {
 		"my $n = abs(\"abc\");\n",
 		"my $n = \"\" + 1;\n",
 		"my $n = \"1abc\" + 1;\n",
+		"my $n = '3\\n' + 1;\n", // a backslash and an n
+		"my $n = '\\\\' + 1;\n",
 	} {
 		if diags := diagsOf(t, src); len(diags) != 1 || diags[0].Code == infer.CodeLossyCoercion {
 			t.Errorf("%q: diagnostics %v, want one that is no lossy coercion", src, diags)
