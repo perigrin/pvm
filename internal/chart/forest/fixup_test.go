@@ -37,8 +37,8 @@ func decideSrc(t *testing.T, src string, scope Scope) decided {
 	r := recognize.New(tab, recognize.Options{})
 	b := []byte(src)
 	held := map[int]bool{}
-	p, _, _, ds := fixup(tab, r, lex.LexChoices(b, false, tab.Tokens), b, func(at int, _ lex.Path, f *Forest) Scope {
-		held[at] = f != nil
+	p, _, _, ds := fixup(tab, r, lex.LexChoices(b, false, tab.Tokens), b, func(at int, _ lex.Path, f func() *Forest) Scope {
+		held[at] = f() != nil
 		return scope
 	})
 	out := decided{ds: ds, held: held, path: p}
@@ -304,8 +304,8 @@ func TestFixupUsesResolveLookup(t *testing.T) {
 	check := func(name, src string, scope Scope) {
 		b := []byte(src)
 		held := map[int]bool{}
-		p, f, _, ds := fixup(tab, r, lex.LexChoices(b, false, tab.Tokens), b, func(at int, _ lex.Path, f *Forest) Scope {
-			held[at] = f != nil
+		p, f, _, ds := fixup(tab, r, lex.LexChoices(b, false, tab.Tokens), b, func(at int, _ lex.Path, f func() *Forest) Scope {
+			held[at] = f() != nil
 			return scope
 		})
 		res := fixupResolver(tab, f, p.Stream, b, scope)
@@ -626,7 +626,7 @@ func TestFixupLexesAgainDropsDecisions(t *testing.T) {
 		src, late := []byte(c.src), strings.Index(c.src, c.late)
 		hint := Hint{On: true, Features: []string{c.feature}, Pos: strings.Index(c.src, "use M;") + len("use M;")}
 		told, seen, first := false, false, 0
-		p, _, _, ds := fixup(tab, r, lex.LexChoices(src, false, tab.Tokens), src, func(at int, _ lex.Path, _ *Forest) Scope {
+		p, _, _, ds := fixup(tab, r, lex.LexChoices(src, false, tab.Tokens), src, func(at int, _ lex.Path, _ func() *Forest) Scope {
 			told = told || at > late
 			seen = seen || at == late
 			if at == strings.Index(c.src, "FOO") {

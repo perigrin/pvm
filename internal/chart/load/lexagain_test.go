@@ -45,7 +45,7 @@ func lexedAgain(t *testing.T, dir, src string) (again int, res *Result, accepted
 	b := buildFile(tab, []byte(src))
 	c := &compiler{s: newSession(INC{Include: []string{dir}}, parse.DeclarationFile), tab: tab, src: b.src, sc: &fileScope{}}
 	c.take(b)
-	forest.Decide(tab, b.src, false, func(at int, p lex.Path, f *forest.Forest) forest.Scope {
+	forest.Decide(tab, b.src, false, func(at int, p lex.Path, f func() *forest.Forest) forest.Scope {
 		n := len(featureHints(c.sc.hints, nil, nil))
 		scope := c.at(at, p, f)
 		if p.Stream.Retold(b.src, tab.Tokens, scope.Hints[n:]) >= 0 {

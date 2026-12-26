@@ -2068,7 +2068,7 @@ func (s *session) compile(tab *grammar.Tables, src []byte, pos []int32, narrowed
 // p's parse, and the scope they hold; at the end of the file, whose points are decided, their hints alone. Where a
 // statement's hint has the file lexed again it stops there, and the statements after it are resolved from the path it is
 // asked with next.
-func (c *compiler) at(at int, p lex.Path, _ *forest.Forest) forest.Scope {
+func (c *compiler) at(at int, p lex.Path, _ func() *forest.Forest) forest.Scope {
 	c.read(p)
 	c.replay.asking(at)
 	c.resolve(at)

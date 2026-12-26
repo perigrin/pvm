@@ -519,7 +519,7 @@ func holdsOnePath(t *testing.T, line string) {
 		src := []byte(files["Big.pm"])
 		c := &compiler{s: newSession(inc, parse.DeclarationFile), tab: tab, src: src, sc: &fileScope{}}
 		base, asked := liveHeap(), 0
-		forest.Decide(tab, src, false, func(at int, p lex.Path, f *forest.Forest) forest.Scope {
+		forest.Decide(tab, src, false, func(at int, p lex.Path, f func() *forest.Forest) forest.Scope {
 			scope := c.at(at, p, f)
 			if asked++; asked%(lines/5) == 0 {
 				live[i] = max(live[i], liveHeap()-base)

@@ -319,7 +319,7 @@ func (c *compiler) finish(p lex.Path) {
 // goOn is decide from question i of the reading held, at byte at, some of whose statements have been run again.
 func (c *compiler) goOn(i, at int) []forest.Decision {
 	k := 0
-	p, ds := forest.Decide(c.tab, c.src, c.pos != nil, func(at int, p lex.Path, f *forest.Forest) forest.Scope {
+	p, ds := forest.Decide(c.tab, c.src, c.pos != nil, func(at int, p lex.Path, f func() *forest.Forest) forest.Scope {
 		k++
 		switch {
 		case k <= i:
@@ -375,7 +375,9 @@ func (c *compiler) rerun(q asked) bool {
 		}
 	}
 	c.done = q.done
-	c.under(q.subs)
+	if c.st == nil || !oneList(c.st.subs, q.subs) {
+		c.under(q.subs)
+	}
 	return q.at == endOfPath || reflect.DeepEqual(c.scopeAt(q.at), q.scope)
 }
 
@@ -404,8 +406,8 @@ func (c *compiler) rerunStep(x *step) (n int) {
 func (c *compiler) under(subs []fileSub) {
 	if c.b == nil {
 		st := &statements{subs: subs, sc: c.sc, version: c.s.inc.Version}
-		if was := c.st; was != nil && len(subs) > 0 && len(subs) == len(was.subs) && &subs[0] == &was.subs[0] {
-			st.names = was.names // the same list (shared)
+		if was := c.st; was != nil && oneList(was.subs, subs) {
+			st.names = was.names
 		}
 		c.st = st
 		c.sc.st = c.st

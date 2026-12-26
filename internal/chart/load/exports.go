@@ -480,6 +480,14 @@ type fileScope struct {
 	// stashes are the packages the modules it loads make, and typed whether it writes a typed my, which reads them
 	stashes []string
 	typed   bool
+	lexed   lexed
+}
+
+// lexed are the hints lexHints gave last, of a scope of so many hints and declarations and a file that declares subs.
+type lexed struct {
+	hints, decls int
+	subs         []fileSub
+	hs           []forest.Hint
 }
 
 // mayDefine is whether something the file loaded or ran is unread, so that a sub the loader does not hold may be there.
@@ -1356,7 +1364,19 @@ func libraryLevel(levels []tpm.Level, op tpm.Operator) (grammar.LibraryLevel, er
 
 // lexHints are the hints the file is lexed under: the scope's feature calls and stashes, and what replaces.
 func (sc *fileScope) lexHints() []forest.Hint {
-	return featureHints(sc.hints, sc.decls, sc.replaces)
+	var subs []fileSub
+	if sc.st != nil {
+		subs = sc.st.subs
+	}
+	if l := sc.lexed; l.hints != len(sc.hints) || l.decls != len(sc.decls) || !oneList(l.subs, subs) {
+		sc.lexed = lexed{len(sc.hints), len(sc.decls), subs, featureHints(sc.hints, sc.decls, sc.replaces)}
+	}
+	return sc.lexed.hs
+}
+
+// oneList is whether a and b are one list, not two of the same subs.
+func oneList(a, b []fileSub) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
 }
 
 // replaces is whether d, which the scope brings in, is what a word means where the file's own words say otherwise: a
