@@ -717,25 +717,29 @@ force there.
   facts read from it with the module's name, the perl version and everything its own
   statements brought in or left unread. Another scope, or any of those
   different, has that part done again.
-  A cache holds at most 160 MiB, drops the readings least recently used past
-  that, and holds none larger than a quarter of it. A reading's size
-  is an estimate. Not cached are the file loaded itself and a module
-  with a `BEGIN` block that reads more of a path the fix-up then left than the
-  subs it declares.
+  A cache holds at most 80 MiB, drops the readings least recently used past
+  that, and holds none larger than a quarter of it. A reading's size is an
+  estimate, about a quarter to a third too low. Not cached are the file loaded
+  itself and a module with a `BEGIN` block that reads more of a path the fix-up
+  then left than the subs it declares.
 
   Measured with one cache in one process (perl 5.42.0's `@INC`), on every `.pm` of
   chalk's `lib/` and then of perl 5.42.0's core library:
 
   | | chalk, 224 files | core, 764 files |
   |---|---|---|
-  | modules read from source | 2,798 | 7,764 |
-  | parse taken from the cache | 93% | 96% |
-  | facts taken from it too | 90% | 86% |
-  | time without a cache | 12.2 s | 58 s |
-  | time with it | 2.7 s | 12 s |
+  | modules read from source | 3,869 | 7,123 |
+  | parse taken from the cache | 95% | 95% |
+  | facts taken from it too | 84% | 86% |
+  | time without a cache | 17.7 s | 59.5 s |
+  | time with it | 3.8 s | 12.1 s |
+  | peak heap without a cache | 193 MB | 241 MB |
+  | peak heap with it | 269 MB | 461 MB |
 
-  The heap in use after them was 9 MB and 10 MB without it, 114 MB and 120 MB with.
-  The core library's readings passed the limit, and 355 were dropped.
+  The readings held at the end came to 101 MB and 116 MB. 13 of chalk's and 180
+  of the core library's were dropped to stay under the limit, and one was too
+  large to hold, `Module::CoreList`. With a limit of 160 MiB the core library
+  took 11.2 s and peaked at 651 MB.
 
   Where the file writes a typed `my`, `our` or `state`, each module's
   `package` and `class` statements, and those of the modules it loads in

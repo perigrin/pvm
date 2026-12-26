@@ -20,7 +20,7 @@ import (
 )
 
 // cacheLimit is the heap a ModuleCache holds at most, as sizeOf counts it.
-const cacheLimit = 160 << 20
+const cacheLimit = 80 << 20
 
 // ModuleCache holds what loads have read of modules, so that a load after them parses a module only where something it
 // is read under differs. A load with it gives what one without it gives: a module's statements depend on the @INC, the
