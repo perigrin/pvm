@@ -813,3 +813,36 @@ func TestTypeDefinitionsPathShownOnlyWhenSet(t *testing.T) {
 		}
 	}
 }
+
+// TestGenerateMissingTypesShownOnlyWhenOff: a user's false survives a rewrite of the file, and true, which is the
+// default, or no line at all writes none.
+func TestGenerateMissingTypesShownOnlyWhenOff(t *testing.T) {
+	for _, c := range []struct {
+		line string
+		want bool
+	}{{"generate_missing_types = false\n", false}, {"generate_missing_types = true\n", true}, {"", true}} {
+		path := filepath.Join(t.TempDir(), "pvm.toml")
+		if err := os.WriteFile(path, []byte("[psc]\n"+c.line), 0644); err != nil {
+			t.Fatal(err)
+		}
+		var text []byte
+		for range 2 { // the rewritten file reads as the first did
+			cfg, err := ParseFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.GetBool("psc", "generate_missing_types"); got != c.want {
+				t.Errorf("%q reads as %v, want %v", c.line, got, c.want)
+			}
+			if err := SaveToFile(cfg, path); err != nil {
+				t.Fatal(err)
+			}
+			if text, err = os.ReadFile(path); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := strings.Contains(string(text), "generate_missing_types = false"); got == c.want || strings.Contains(string(text), "generate_missing_types = true") {
+			t.Errorf("%q is rewritten as\n%s", c.line, text)
+		}
+	}
+}

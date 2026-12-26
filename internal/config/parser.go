@@ -515,14 +515,19 @@ func mergeBuildDistributionConfig(target, source *BuildDistributionConfig) {
 	}
 }
 
-// shown is config as a user is shown it, or has it written to a file: a type_definitions_path the user did not set is
-// left out, since nothing uses it yet.
+// shown is config as a user is shown it, or has it written to a file: type_definitions_path and generate_missing_types
+// are left out at their defaults, since nothing uses them yet. A file without them reads back as those defaults.
 func shown(config *Config) *Config {
-	if config.PSC == nil || config.PSC.TypeDefinitionsPath != NewDefaultConfig().PSC.TypeDefinitionsPath {
+	if config.PSC == nil {
 		return config
 	}
 	out, psc := *config, *config.PSC
-	psc.TypeDefinitionsPath = ""
+	if psc.TypeDefinitionsPath == NewDefaultConfig().PSC.TypeDefinitionsPath {
+		psc.TypeDefinitionsPath = ""
+	}
+	if getPSCBool(&psc, "generate_missing_types") {
+		psc.GenerateMissingTypes = nil
+	}
 	out.PSC = &psc
 	return &out
 }
