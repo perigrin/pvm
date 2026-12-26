@@ -40,6 +40,9 @@ type Decl struct {
 	Module         string
 	Pos            int
 	Package        string
+	// Replaces is whether it takes the place of a builtin of its name, as one perl marks imported does (GvIMPORTED_CV),
+	// or of a sub the file declares.
+	Replaces bool
 
 	// after is, of one a loaded module defines, how many declarations its scope held before it (fileScope.defines)
 	after int
@@ -103,6 +106,9 @@ type Result struct {
 	Skipped   []Skipped
 	Error     *CompileError
 	Errors    []*CompileError
+	// Withheld are the modules and files not found at the file's statements that are no error since perl may find them,
+	// with why, in file order.
+	Withheld []Unread
 	// Opened is the end of the file's statement that led to the first load of a module from its .tpm, directly or
 	// through other modules, from which every package is open; 0 for none.
 	Opened int
@@ -168,8 +174,11 @@ type session struct {
 	// resolved. whole is whether nothing of @INC lies between them unread.
 	front, back []string
 	whole       bool
-	// partial is why the whole @INC is not known, "" where it is.
+	// partial is the last thing that may have changed @INC, "" where the whole of it is known.
 	partial string
+	// ownEdit is whether partial is an @INC edit of the top-level file, which stands over what a module may have done:
+	// it is what a reader of the file can settle.
+	ownEdit bool
 	// cwd is the working directory as compile-time chdirs have left it ("" for this process's), and cwdUnknown why a
 	// chdir the loader cannot compute has left it unknown, "" where none has.
 	cwd, cwdUnknown string
@@ -528,7 +537,9 @@ func (s *session) module(name string) *entry {
 const notFound = "not found"
 
 // NotFound is whether u is unread because no directory holds its module, or the source its .tpm leaves something to.
-func (u Unread) NotFound() bool { return strings.HasSuffix(u.Reason, notFound) }
+func (u Unread) NotFound() bool {
+	return strings.HasPrefix(u.Reason, notFound) || strings.HasSuffix(u.Reason, notFound)
+}
 
 // find is name's source as parse.DirLoader finds it, each @INC entry in order (a relative one against the
 // invocation's working directory): a module `My::Mod` as `My/Mod.pm` and
@@ -626,6 +637,9 @@ func (s *session) locate(u use) *entry {
 		}
 		s.fail(u.module, u.end, fmt.Sprintf("Can't locate %s.pm in @INC%s %s", path, hint, s.checked()))
 	}
+	if s.nested == 0 && s.whole && s.partial != "" && !u.tried {
+		s.withhold(u.module, u.end, notFound+", but perl may look elsewhere: "+s.partial)
+	}
 	if s.inc.Known && s.partial != "" {
 		return &entry{reason: notFound + "; @INC is not known in full: " + s.partial}
 	}
@@ -636,6 +650,12 @@ func (s *session) locate(u use) *entry {
 func (s *session) fail(module string, pos int, message string) {
 	s.res.Errors = append(s.res.Errors, &CompileError{Module: module, Pos: pos, Message: message})
 	s.res.Error = s.res.Errors[0]
+}
+
+// withhold records a module or file not found at a statement of the top-level file ending at pos where perl may find it,
+// and why.
+func (s *session) withhold(module string, pos int, why string) {
+	s.res.Withheld = append(s.res.Withheld, Unread{Module: module, Pos: pos, Reason: why})
 }
 
 // checked is perl 5.42.0's list of the @INC entries a Can't locate searched: `(@INC entries checked: /a /b)`, and
@@ -675,11 +695,19 @@ func (st *statements) importFacts(pkg string, pos int) *Facts {
 	return facts
 }
 
-// unknown records why the whole @INC is no longer known, the first reason kept.
+// unknown records why the whole @INC is no longer known: the last reason, or the last of the top-level file's own edits.
 func (s *session) unknown(why string) {
-	if s.partial == "" {
+	if !s.ownEdit {
 		s.partial = why
 	}
+}
+
+// edited is unknown for an @INC edit.
+func (s *session) edited(why string) {
+	if s.nested == 0 {
+		s.partial, s.ownEdit = why, true
+	}
+	s.unknown(why)
 }
 
 // dirs are the entries of a `use lib` or an @INC edit's list, in the list's order. An entry not computed, or a code
@@ -693,9 +721,9 @@ func (s *session) dirs(list []item, where string) []string {
 		case it.kind == str && !(it.toks[0].text[0] == '"' && strings.ContainsAny(it.str, "$@")):
 			dirs = append(dirs, it.str)
 		case len(it.toks) > 0 && (it.toks[0].text == "sub" || it.toks[0].text == `\` && len(it.toks) > 1 && strings.HasPrefix(it.toks[1].text, "&")):
-			s.unknown(where + ": a code reference, an @INC hook")
+			s.edited(where + ": a code reference, an @INC hook")
 		default:
-			s.unknown(where + ": an entry is computed")
+			s.edited(where + ": an entry is computed")
 		}
 	}
 	return dirs
@@ -963,6 +991,6 @@ func (r *Result) Scope() forest.Scope {
 	for _, op := range r.Operators {
 		sc.LibraryOperators = append(sc.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level, Pos: op.Pos, Off: op.Off})
 	}
-	sc.Hints = featureHints(r.Hints)
+	sc.Hints = featureHints(r.Hints, r.Decls, func(d Decl) bool { return d.Replaces })
 	return sc
 }

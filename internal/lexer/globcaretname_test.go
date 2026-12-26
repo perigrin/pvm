@@ -245,14 +245,12 @@ func TestGlobCaretNameScope(t *testing.T) {
 		// ":const is not permitted on named subroutines" and a syntax error
 		// near "*^", which the chart and RD accept.
 		{"sub A :const {1} A *^R;", glob},
-		// shortcut (wordTakesTerm, declaredNiladic): constSubs is the file's,
-		// by bare name, read at both sites, so a sub of either kind takes
-		// another's empty prototype whatever its scope. perl -c: syntax OK on
-		// each, which the chart refuses.
-		{"sub A() {1} { my sub A {} A *^R; }", []string{"Operator(*)", "Operator(^)", "Word(R)", "Semicolon(;)", "CloseBracket(})"}},
-		{"sub A() {1} my sub A($) {} A *^R;", mul},
-		{"{ my sub A() {1} } { my sub A {} A *^R; }", []string{"Operator(*)", "Operator(^)", "Word(R)", "Semicolon(;)", "CloseBracket(})"}},
-		{"{ my sub A() {1} } sub A {} A *^R;", mul},
+		// A sub of either kind has its own prototype, whatever another of its
+		// name has: syntax OK on each.
+		{"sub A() {1} { my sub A {} A *^R; }", []string{"Operator(*)", "Word(^R)", "Semicolon(;)", "CloseBracket(})"}},
+		{"sub A() {1} my sub A($) {} A *^R;", glob},
+		{"{ my sub A() {1} } { my sub A {} A *^R; }", []string{"Operator(*)", "Word(^R)", "Semicolon(;)", "CloseBracket(})"}},
+		{"{ my sub A() {1} } sub A {} A *^R;", glob},
 		// A lexical sub is declared only in its scope: syntax error near
 		// "*^" after the block, syntax OK inside it; an `our` sub is the
 		// package's (syntax OK).

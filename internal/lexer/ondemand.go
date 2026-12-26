@@ -292,7 +292,7 @@ func sameKey(a, b *lexer) bool {
 }
 
 // sameDecls compares two declared-subs sets by content, without walking one two forks still share.
-func sameDecls(a, b map[string]bool) bool {
+func sameDecls[P comparable](a, b map[string]P) bool {
 	return reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer() || maps.Equal(a, b)
 }
 
@@ -356,7 +356,8 @@ func (l *lexer) mayBeCandidate() bool {
 	if e < len(l.src) && (l.src[e] == ':' || l.src[e] == '\'' || l.src[e] >= 0x80) {
 		return true
 	}
-	return !perlKeywords[string(l.src[l.pos:e])] || string(l.src[l.pos:e]) == "x"
+	w := l.src[l.pos:e]
+	return !perlKeywords[string(w)] || string(w) == "x" || l.replaced != nil && l.replaced(string(w), l.pkg(), l.pos) >= 0
 }
 
 // PlainUnlessCandidate lexes c's source plainly, as Tokenize does, and reports false at the first word OnDemand would

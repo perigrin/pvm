@@ -502,6 +502,31 @@ type lexSub struct {
 	name  string
 	depth int
 	open  bool // in lexSubBodies: its body's `{` has opened
+	proto subProto
+}
+
+// subProto is what a sub's prototype has the lexer expect after its name.
+type subProto byte
+
+const (
+	protoTerm  subProto = iota // a term: no prototype, or one of neither kind below
+	protoEmpty                 // an operator: `()`
+	protoBlock                 // a block where a `{` follows: it opens with `&`
+)
+
+// declaredAs is a sub's prototype and the byte its declaration gave it at.
+type declaredAs struct {
+	proto subProto
+	at    int
+}
+
+// declaredAt is the entry of a sub declared at byte at. Without replaced nothing reads the byte, and it stays 0, so that a
+// checkpoint after an edit still equals the one before it (TokenCache).
+func (l *lexer) declaredAt(p subProto, at int) declaredAs {
+	if l.replaced == nil {
+		at = 0
+	}
+	return declaredAs{p, at}
 }
 
 // noteLexSub records a sub NAME just emitted if a `my`, `state` or `our`
@@ -540,7 +565,7 @@ func (l *lexer) settleLexSub(start int) {
 		b.open = true
 	case c == ';' && !b.open && len(l.brackets) == b.depth,
 		c == '}' && b.open && len(l.brackets) == b.depth:
-		l.lexSubs = append(l.lexSubs, lexSub{name: b.name, depth: b.depth})
+		l.lexSubs = append(l.lexSubs, lexSub{name: b.name, depth: b.depth, proto: b.proto})
 		l.lexSubBodies = l.lexSubBodies[:n-1]
 	}
 }
@@ -551,8 +576,8 @@ func (l *lexer) settleLexSub(start int) {
 // a word before `=>`, a lone word in a subscript (autoquoted), a label
 // (`foo: {`) or the label after last, next, redo, goto or dump.
 func (l *lexer) lexSubCall(start int) bool {
-	if len(l.lexSubs) == 0 || l.expect == XOperator || l.expect == XPostDeref ||
-		!l.lexSubInScope(string(l.src[start:l.pos])) {
+	if l.expect == XOperator || l.expect == XPostDeref ||
+		!l.lexSubInScope(string(l.src[start:l.pos])) && !l.overridden(start) {
 		return false
 	}
 	rest := l.src[skipSpaceFrom(l.src, l.pos):]
@@ -573,6 +598,22 @@ func (l *lexer) lexSubCall(start int) bool {
 		}
 	}
 	return true
+}
+
+// overridden is whether the word just emitted at start is a builtin a sub
+// takes the place of (toke.c's yyl_secondclass_keyword), as replaced tells.
+// For lock that is any sub of the name, so one the file declares counts.
+func (l *lexer) overridden(start int) bool {
+	w := l.src[start:l.pos]
+	if l.hook != nil && string(w) == "lock" {
+		if _, ok := l.declaredSub("lock"); ok {
+			return true
+		}
+	}
+	if l.expect == XState && (isPhaser(string(w)) || string(w) == "AUTOLOAD" || string(w) == "DESTROY") {
+		return false // toke.c declares it there without a look at any sub, and has a plain word elsewhere
+	}
+	return l.replaced != nil && perlKeywords[string(w)] && l.replaced(string(w), l.pkg(), start) >= 0
 }
 
 // autoquoted is whether the word at src[start:end] is a subscript's lone
@@ -670,11 +711,18 @@ func (l *lexer) qualify(name string) string {
 	if i := strings.LastIndex(name, "::"); i >= 0 {
 		return absPackage(name[:i]) + "::" + name[i+2:]
 	}
-	pkg := "main"
-	if n := len(l.packages); n > 0 && !inMain(name) {
-		pkg = l.packages[n-1].name
+	if inMain(name) {
+		return "main::" + name
 	}
-	return pkg + "::" + name
+	return l.pkg() + "::" + name
+}
+
+// pkg is the package in force.
+func (l *lexer) pkg() string {
+	if n := len(l.packages); n > 0 {
+		return l.packages[n-1].name
+	}
+	return "main"
 }
 
 // inMain is gv.c's S_gv_is_in_main: the names that are main's in every
@@ -689,12 +737,71 @@ func inMain(name string) bool {
 
 // lexSubInScope reports whether a lexical sub of this name is in scope.
 func (l *lexer) lexSubInScope(name string) bool {
-	for _, s := range l.lexSubs {
-		if s.name == name {
-			return true
+	_, ok := l.lexSubNamed(name)
+	return ok
+}
+
+// lexSubNamed is the lexical sub in scope that name is: the last declared.
+func (l *lexer) lexSubNamed(name string) (lexSub, bool) {
+	for i := len(l.lexSubs) - 1; i >= 0; i-- {
+		if l.lexSubs[i].name == name {
+			return l.lexSubs[i], true
 		}
 	}
-	return false
+	return lexSub{}, false
+}
+
+// declaredSub is the prototype of the sub the word w names, and whether the
+// file declares it before here: a lexical sub in scope, else the sub of its
+// name in full (qualify). One that another sub replaced since counts as
+// declared nowhere.
+func (l *lexer) declaredSub(w string) (p subProto, declared bool) {
+	if s, ok := l.lexSubNamed(w); ok {
+		return s.proto, true
+	}
+	q := l.qualify(w)
+	d, declared := l.subs[q]
+	if declared && l.replaced != nil {
+		if i := strings.LastIndex(q, "::"); l.replaced(q[i+2:], q[:i], l.pos) > d.at {
+			return protoTerm, false
+		}
+	}
+	return d.proto, declared
+}
+
+// declaredBrace is how the word at start, the last lexed, has
+// the `{` after it read where it calls a sub the file declares: a block after
+// a prototype that opens with `&`, an anonymous hash after any other that
+// takes an argument. ReadDefault for any other word.
+func (l *lexer) declaredBrace(start int) Reading {
+	if len(l.subs) == 0 && len(l.lexSubs) == 0 || l.expect == XOperator || l.expect == XPostDeref || l.globStar ||
+		!l.peekIsOpenBrace() {
+		return ReadDefault
+	}
+	w := string(l.src[start:l.pos])
+	if perlKeywords[w] && !l.lexSubCall(start) || !l.mayCall(len(l.toks)-1) {
+		return ReadDefault
+	}
+	switch p, declared := l.declaredSub(w); {
+	case !declared || p == protoEmpty:
+		return ReadDefault
+	case p == protoBlock:
+		return ReadBlock
+	}
+	return ReadList
+}
+
+// declaredNiladic is whether the word at start is a sub's with the empty
+// prototype. One the file declares nowhere under its name in full reads as a
+// constant of another package's does, for a module may export it here: the
+// chart decides such a word by its scope (Cursor.Candidate).
+func (l *lexer) declaredNiladic(start int) bool {
+	w := l.src[start:l.pos]
+	if len(l.lexSubs) == 0 && !l.constSubs[string(w[bytes.LastIndexAny(w, ":'")+1:])] {
+		return false // no name is made in full for a word no constant has
+	}
+	p, declared := l.declaredSub(string(w))
+	return p == protoEmpty || !declared && l.constSubs[string(w)]
 }
 
 // The states of noteConstSub.
@@ -717,17 +824,26 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 	}
 	text := string(l.src[start:l.pos])
 	if l.subs == nil {
-		l.subs = map[string]bool{}
+		l.subs = map[string]declaredAs{}
+	}
+	proto := func(name string, p subProto) {
+		if n := len(l.lexSubBodies); n > 0 && l.lexSubBodies[n-1].name == name && !l.lexSubBodies[n-1].open {
+			l.lexSubBodies[n-1].proto = p
+		}
+		if !l.constLexical {
+			l.ownDecls()
+			l.subs[l.qualify(name)] = l.declaredAt(p, start)
+		}
 	}
 	declare := func(name string) {
-		l.ownDecls()
+		proto(name, protoEmpty)
+		if l.constLexical {
+			return
+		}
 		if l.constSubs == nil {
 			l.constSubs = map[string]bool{}
 		}
-		l.constSubs[name] = true
-		if !l.constLexical {
-			l.subs[l.qualify(name)] = true
-		}
+		l.constSubs[name[strings.LastIndexAny(name, ":'")+1:]] = true
 	}
 	switch l.constState {
 	case constSawUse:
@@ -774,7 +890,7 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 			l.constLexical = decl == "my" || decl == "state"
 			if !l.constLexical {
 				l.ownDecls()
-				l.subs[l.qualify(text)] = false
+				l.subs[l.qualify(text)] = l.declaredAt(protoTerm, start)
 			}
 			l.constState, l.constKey = constSawName, text
 			return
@@ -793,6 +909,8 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 			return // another attribute's argument, `:Foo()`
 		case k == Prototype && strings.TrimSpace(text[1:len(text)-1]) == "":
 			declare(l.constKey)
+		case k == Prototype && strings.HasPrefix(strings.TrimLeft(text[1:], "; "), "&"):
+			proto(l.constKey, protoBlock)
 		// `:prototype(` across lines is no Prototype token but its parens.
 		case text == "(" && l.prevWordIs("prototype"):
 			if i := skipSpaceFrom(l.src, l.pos); i < len(l.src) && l.src[i] == ')' {
@@ -838,6 +956,14 @@ type openUse struct{ depth, start int }
 // for the whole file as Tokenize does. Neither is on at byte 0.
 func (s State) WithFeatures(h FeatureHook) State {
 	s.l.hook = h
+	return s
+}
+
+// WithReplaced is s for a lex that asks f from which byte the sub that word names, at byte at and in package pkg, is one
+// the file's own words do not show: imported or assigned over the file's, or standing in a builtin's place. It is the
+// last such byte, -1 for none. f must depend on nothing else, as FeatureHook.
+func (s State) WithReplaced(f func(word, pkg string, at int) int) State {
+	s.l.replaced = f
 	return s
 }
 

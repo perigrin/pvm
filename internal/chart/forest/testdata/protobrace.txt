@@ -1,0 +1,92 @@
+# What the { at ~ reads as after a sub the file declares, by the sub's prototype: the source, the terminals the chart keeps
+# for that token (HASHBRACK opens an anonymous hash, REFUSED where it refuses the file), and what perl 5.42.0 makes of the
+# source (perl -MO=Deparse,-p, its pragma lines left out, or its first error). The chart does not check how many arguments
+# a call has nor of what type, so perl refuses some rows for those after reading the { as the chart does.
+# Read by TestBraceAfterPrototypedSub.
+sub f($) {1} f ~{1};	HASHBRACK	sub f ($) { 1; } f({1});
+sub f($) {1} f ~{a => 1};	HASHBRACK	sub f ($) { 1; } f({'a', 1});
+sub f($) {1} f ~{};	HASHBRACK	sub f ($) { 1; } f({});
+sub f(_) {1} f ~{1};	HASHBRACK	sub f (_) { 1; } f({1});
+sub f(_) {1} f ~{a => 1};	HASHBRACK	sub f (_) { 1; } f({'a', 1});
+sub f(_) {1} f ~{};	HASHBRACK	sub f (_) { 1; } f({});
+sub f(;$) {1} f ~{1};	HASHBRACK	sub f (;$) { 1; } f({1});
+sub f(;$) {1} f ~{a => 1};	HASHBRACK	sub f (;$) { 1; } f({'a', 1});
+sub f(;$) {1} f ~{};	HASHBRACK	sub f (;$) { 1; } f({});
+sub f(\%) {1} f ~{1};	HASHBRACK	refused: Type of arg 1 to main::f must be hash (not anonymous hash ({})) at -e line 1, near "};"
+sub f(\%) {1} f ~{a => 1};	HASHBRACK	refused: Type of arg 1 to main::f must be hash (not anonymous hash ({})) at -e line 1, near "};"
+sub f(\%) {1} f ~{};	HASHBRACK	refused: Type of arg 1 to main::f must be hash (not empty anon hash/array) at -e line 1, near "};"
+sub f(@) {1} f ~{1};	HASHBRACK	sub f (@) { 1; } f({1});
+sub f(@) {1} f ~{a => 1};	HASHBRACK	sub f (@) { 1; } f({'a', 1});
+sub f(@) {1} f ~{};	HASHBRACK	sub f (@) { 1; } f({});
+sub f(%) {1} f ~{1};	HASHBRACK	sub f (%) { 1; } f({1});
+sub f(%) {1} f ~{a => 1};	HASHBRACK	sub f (%) { 1; } f({'a', 1});
+sub f(%) {1} f ~{};	HASHBRACK	sub f (%) { 1; } f({});
+sub f(*) {1} f ~{1};	HASHBRACK	sub f (*) { 1; } &f({1});
+sub f(*) {1} f ~{a => 1};	HASHBRACK	sub f (*) { 1; } &f({'a', 1});
+sub f(*) {1} f ~{};	HASHBRACK	sub f (*) { 1; } &f(scalar({}));
+sub f(+) {1} f ~{1};	HASHBRACK	sub f (+) { 1; } f({1});
+sub f(+) {1} f ~{a => 1};	HASHBRACK	sub f (+) { 1; } f({'a', 1});
+sub f(+) {1} f ~{};	HASHBRACK	sub f (+) { 1; } f({});
+sub f($$) {1} f ~{1};	HASHBRACK	refused: Not enough arguments for main::f at -e line 1, near "};"
+sub f($$) {1} f ~{a => 1};	HASHBRACK	refused: Not enough arguments for main::f at -e line 1, near "};"
+sub f($$) {1} f ~{};	HASHBRACK	refused: Not enough arguments for main::f at -e line 1, near "};"
+sub f($;$) {1} f ~{1};	HASHBRACK	sub f ($;$) { 1; } f({1});
+sub f($;$) {1} f ~{a => 1};	HASHBRACK	sub f ($;$) { 1; } f({'a', 1});
+sub f($;$) {1} f ~{};	HASHBRACK	sub f ($;$) { 1; } f({});
+sub f(\[$@%]) {1} f ~{1};	HASHBRACK	refused: Type of arg 1 to main::f must be one of [$@%] (not anonymous hash ({})) at -e line 1, near "};"
+sub f(\[$@%]) {1} f ~{a => 1};	HASHBRACK	refused: Type of arg 1 to main::f must be one of [$@%] (not anonymous hash ({})) at -e line 1, near "};"
+sub f(\[$@%]) {1} f ~{};	HASHBRACK	refused: Type of arg 1 to main::f must be one of [$@%] (not empty anon hash/array) at -e line 1, near "};"
+sub f(\&) {1} f ~{1};	HASHBRACK	refused: Type of arg 1 to main::f must be subroutine (not anonymous hash ({})) at -e line 1, near "};"
+sub f(\&) {1} f ~{a => 1};	HASHBRACK	refused: Type of arg 1 to main::f must be subroutine (not anonymous hash ({})) at -e line 1, near "};"
+sub f(\&) {1} f ~{};	HASHBRACK	refused: Type of arg 1 to main::f must be subroutine (not empty anon hash/array) at -e line 1, near "};"
+sub f(&) {1} f ~{1};	PERLY_BRACE_OPEN	sub f (&) { 1; } &f(sub { 1; } );
+sub f(&) {1} f ~{a => 1};	PERLY_BRACE_OPEN	sub f (&) { 1; } &f(sub { ('a', 1); } );
+sub f(&) {1} f ~{};	PERLY_BRACE_OPEN	sub f (&) { 1; } &f(sub { } );
+sub f(&@) {1} f ~{1};	PERLY_BRACE_OPEN	sub f (&@) { 1; } &f(sub { 1; } );
+sub f(&@) {1} f ~{a => 1};	PERLY_BRACE_OPEN	sub f (&@) { 1; } &f(sub { ('a', 1); } );
+sub f(&@) {1} f ~{};	PERLY_BRACE_OPEN	sub f (&@) { 1; } &f(sub { } );
+sub f(;&) {1} f ~{1};	PERLY_BRACE_OPEN	sub f (;&) { 1; } &f(sub { 1; } );
+sub f(;&) {1} f ~{a => 1};	PERLY_BRACE_OPEN	sub f (;&) { 1; } &f(sub { ('a', 1); } );
+sub f(;&) {1} f ~{};	PERLY_BRACE_OPEN	sub f (;&) { 1; } &f(sub { } );
+sub f(&;@) {1} f ~{1};	PERLY_BRACE_OPEN	sub f (&;@) { 1; } &f(sub { 1; } );
+sub f(&;@) {1} f ~{a => 1};	PERLY_BRACE_OPEN	sub f (&;@) { 1; } &f(sub { ('a', 1); } );
+sub f(&;@) {1} f ~{};	PERLY_BRACE_OPEN	sub f (&;@) { 1; } &f(sub { } );
+sub f(; &) {1} f ~{1};	PERLY_BRACE_OPEN	sub f (; &) { 1; } &f(sub { 1; } );
+sub f(; &) {1} f ~{a => 1};	PERLY_BRACE_OPEN	sub f (; &) { 1; } &f(sub { ('a', 1); } );
+sub f(; &) {1} f ~{};	PERLY_BRACE_OPEN	sub f (; &) { 1; } &f(sub { } );
+sub f() {1} f ~{1};	REFUSED	refused: syntax error at -e line 1, near "f {"
+sub f() {1} f ~{a => 1};	REFUSED	refused: syntax error at -e line 1, near "f {"
+sub f() {1} f ~{};	REFUSED	refused: syntax error at -e line 1, near "f {"
+sub f; f ~{1};	HASHBRACK	f({1}); sub f ;
+sub f; f ~{};	HASHBRACK	f(scalar({})); sub f ;
+sub f {1} f ~{1};	HASHBRACK	sub f { 1; } f({1});
+sub f {1} f ~{ %h };	HASHBRACK	sub f { 1; } f({%h});
+sub f {1} f ~{$x}, 2;	HASHBRACK	sub f { 1; } f({$x}, 2);
+sub f($); f ~{1}, 2;	HASHBRACK	(&f({1}), '???'); sub f ($) ;
+sub f {1} f ~{ print 1; };	REFUSED	refused: syntax error at -e line 1, near "; }"
+sub f($) {1} f ~{1; 2};	REFUSED	refused: syntax error at -e line 1, near "; 2"
+sub f(&@) {1} my @z = f ~{ $_ } 1, 2;	PERLY_BRACE_OPEN	sub f (&@) { 1; } (my(@z) = &f(sub { $_; } , 1, 2));
+sub f($) {1} print f ~{1};	HASHBRACK	sub f ($) { 1; } print(f({1}));
+sub f($) {1} return f ~{1} if 1;	HASHBRACK	sub f ($) { 1; } (return f({1}));
+sub f($) {1} if (f ~{1}) { 1 }	HASHBRACK	sub f ($) { 1; } if (f({1})) { '???'; }
+sub f {1} if (f) ~{ 1 }	PERLY_BRACE_OPEN	sub f { 1; } if (f()) { '???'; }
+sub f($) {1} f { f ~{1} };	HASHBRACK	sub f ($) { 1; } f({f({1})});
+sub f($) {1} f ~{1} . "a";	HASHBRACK	sub f ($) { 1; } f(({1} . 'a'));
+sub f($) {1} map { f ~{1} } 1;	HASHBRACK	sub f ($) { 1; } map({f({1});} 1);
+sub f($) {1} package f ~{1}	PERLY_BRACE_OPEN	sub f ($) { 1; } { package f; '???'; }
+sub f($) {1} f: ~{1}	PERLY_BRACE_OPEN	sub f ($) { 1; } f: { '???'; }
+sub f($) {1} main->f ~{1};	REFUSED	refused: syntax error at -e line 1, near "->f {"
+sub f($) {1} &f ~{1};	REFUSED	refused: syntax error at -e line 1, near "&f {"
+sub f($) {1} package Z; main::f ~{1};	HASHBRACK	sub f ($) { 1; } package Z; &main::f({1});
+sub f($) {1} package Z; f ~{1} 2;	PERLY_BRACE_OPEN	sub f ($) { 1; } package Z; f { 1 } 2;
+sub Z::f(&) {1} package Z; f ~{1;2};	PERLY_BRACE_OPEN	sub Z::f (&) { 1; } package Z; &f(sub { '???'; 2; } );
+my sub f($) {1} f ~{1};	HASHBRACK	my sub f ($) { 1; } f({1});
+my sub f(&) {1} { my sub f($) {1} f ~{1}; }	HASHBRACK	my sub f (&) { 1; } { my sub f ($) { 1; } f({1}); }
+my sub f(&) {1} { my sub f($) {1} } f ~{1;2};	PERLY_BRACE_OPEN	my sub f (&) { 1; } { (); my sub f ($) { 1; } } &f(sub { '???'; 2; } );
+our sub f($) {1} f ~{1};	HASHBRACK	sub main::f ($) { 1; } our sub f; main::f({1});
+sub f :prototype(&) {1} f ~{1;2};	PERLY_BRACE_OPEN	sub f (&) { 1; } &f(sub { '???'; 2; } );
+sub f :prototype($) {1} f ~{1};	HASHBRACK	sub f ($) { 1; } f({1});
+use v5.36; sub f($x) {1} f ~{1};	HASHBRACK	sub BEGIN { (require v5.36); () } sub f ($x) { 1; } f({1});
+sub f($) {1} sub f(&) {1} f ~{1;2};	PERLY_BRACE_OPEN	sub f (&) { 1; } &f(sub { '???'; 2; } );
+sub method {1} method ~{1};	REFUSED	sub method { 1; } main::method({1});
+sub try {1} try ~{1};	REFUSED	sub try { 1; } try({1});

@@ -179,6 +179,16 @@ func TestBuiltinArityOverridden(t *testing.T) {
 		"package CORE::GLOBAL; use subs 'lc'; package main; lc(1, 2);\n":       0,
 		"package CORE::GLOBAL; use subs 'lc'; package main; CORE::lc(1, 2);\n": 1,
 		"lc(1, 2); package CORE::GLOBAL; use subs 'lc';\n":                     1,
+		// perl calls no constant or sub of the package in the builtin's place, only one it marks imported or CORE::GLOBAL's.
+		"use constant log => 5; my $x = log * 3; $x = log -3;\n":                                             0,
+		"use constant { ref => 2 }; my $s; $s = ref $s; $s = ref +{a => 1};\n":                               0,
+		"use constant hex => 5; my $x = hex \"ff\";\n":                                                       0,
+		"BEGIN { *CORE::GLOBAL::exit = sub ($) {1} } exit(1, 2);\n":                                          1,
+		"BEGIN { *CORE::GLOBAL::exit = sub ($$) {1} } exit(1, 2);\n":                                         0,
+		"sub exit ($) {1} BEGIN { *CORE::GLOBAL::exit = sub ($$) {1} } exit(1, 2);\n":                        0,
+		"BEGIN { *CORE::GLOBAL::exit = sub ($) {1} } use subs 'exit'; sub exit ($$) {1} exit(1, 2);\n":       0,
+		"BEGIN { *CORE::GLOBAL::exit = sub ($) {1}; package Q; *main::exit = \\&F::g } exit(1, 2);\n":        0,
+		"package Q; BEGIN { *CORE::GLOBAL::sleep = sub (;$) {1} } package main; sleep 3; sleep; sleep(1);\n": 0,
 		// A lexical import ends with its block.
 		"{ use builtin 'trim'; } trim(1, 2);\n":                 0,
 		"{ use builtin 'trim'; trim(1, 2); }\n":                 1,
