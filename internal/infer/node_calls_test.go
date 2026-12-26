@@ -414,12 +414,12 @@ func TestNodeInferPastMissingModule(t *testing.T) {
 		_, res, _ := indexed(t, load.INC{Default: []string{lib}, Known: true}, src)
 		got := 0
 		for _, d := range res.Diagnostics {
-			if d.Code == infer.CodeCallArity {
+			if d.Code == infer.CodeCallArity && d.Severity == infer.Error {
 				got++
 			}
 		}
 		if len(res.Loaded.Errors) != 1 || got != want {
-			t.Errorf("%q: errors %+v, diagnostics %+v, want one and %d call_arity", src, res.Loaded.Errors, res.Diagnostics, want)
+			t.Errorf("%q: errors %+v, diagnostics %+v, want one and %d call_arity errors", src, res.Loaded.Errors, res.Diagnostics, want)
 		}
 	}
 }

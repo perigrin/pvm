@@ -465,11 +465,16 @@ func (w *nodeWalk[N]) valueOf(n N) types.Type {
 }
 
 // report records d once. Inside a reading being weighed it is held with that reading, and reported only if the
-// reading is kept.
+// reading is kept. Only then does one that rests on an import the loader did not read become a note: while readings are
+// weighed it counts as what it is without that import.
 func (w *nodeWalk[N]) report(d Diagnostic) {
 	if k := len(w.weighing); k > 0 {
 		w.weighing[k-1].hold(d)
 		return
+	}
+	if u := d.Unread; u.Module != "" { // perigrin, 2026-12-24: "accepted with a note unless we know exactly why perl would reject something"
+		d.Severity = Info
+		d.Message += ", unless " + u.Module + " changes that; it was not read in full: " + u.Reason
 	}
 	if d.Code == CodeAmbiguous && w.ambiguousAt(d) {
 		return

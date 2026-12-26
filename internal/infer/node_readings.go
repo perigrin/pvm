@@ -5,6 +5,7 @@ package infer
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"maps"
 	"regexp"
@@ -144,6 +145,9 @@ func (w *nodeWalk[N]) readings(n N, k int) types.Type {
 		for _, d := range at.frame.diags {
 			if d.Code == CodeAmbiguous && agreed.full && i != pick {
 				continue // n is settled on another, which does not have it
+			}
+			if d.Severity == Info && d.Unread.Module != "" && slices.ContainsFunc(kept, func(s int) bool { return !frames[s].seen[d] }) {
+				continue // what is unread may give perl the reading that has nothing to note
 			}
 			if typeError(d) && slices.ContainsFunc(kept, func(s int) bool {
 				return !hasError(frames[s].diags) || guessed && !frames[s].seen[d]
@@ -924,7 +928,13 @@ func (w *nodeWalk[N]) checkPrototype(name string, n N, args []N) bool {
 		return true
 	}
 	// A BEGIN block the loader could not read may have undefined it, `BEGIN { undef *f }`.
-	held := !d.lexical && w.gap(name, d.pos, n.Span().Start) || w.maybeSignature(d)
+	var rests *load.Unread
+	if !d.lexical {
+		rests = w.rests(name, d.pos, n.Span().Start)
+	}
+	if rests == nil {
+		rests = w.maybeSignature(d)
+	}
 	least, most := protoArity(d.proto)
 	lo, hi := 0, 0
 	for _, a := range args {
@@ -943,12 +953,12 @@ func (w *nodeWalk[N]) checkPrototype(name string, n N, args []N) bool {
 				continue
 			}
 			if what, unread := w.notScalarLvalue(args[i]); what != "" &&
-				w.refuse(n, CodeRefScalarSlot, fmt.Sprintf("Type of arg %d to %s must be scalar (not %s)", i+1, d.name, what), held || unread) {
+				w.refuse(n, CodeRefScalarSlot, fmt.Sprintf("Type of arg %d to %s must be scalar (not %s)", i+1, d.name, what), cmp.Or(rests, unread)) {
 				return false
 			}
 		}
 	}
-	return msg == "" || !w.refuse(n, CodeCallArity, msg+d.name, held)
+	return msg == "" || !w.refuse(n, CodeCallArity, msg+d.name, rests)
 }
 
 // argCount is the least and most arguments the item arg of a call's list is: one, unless it is a comma list of several
@@ -980,24 +990,53 @@ func (w *nodeWalk[N]) argCount(arg N) (least, most int) {
 	return least, most
 }
 
-// maybeSignature is whether what d writes in parentheses after its name may be a signature, not a prototype: it is no
-// prototype for certain unless everything before it that could have turned the signatures feature on was read.
-func (w *nodeWalk[N]) maybeSignature(d declared) bool {
+// maybeSignature is what the loader did not read, as refuse takes it, that may make what d writes in parentheses after
+// its name a signature, not a prototype: it is no prototype for certain unless everything before it that could have
+// turned the signatures feature on was read.
+func (w *nodeWalk[N]) maybeSignature(d declared) *load.Unread {
 	l := w.opts.Loaded
-	return d.signature || d.parens && (l == nil || load.MayBeSignature(l.Unread, d.pos))
+	switch {
+	case d.signature || d.parens && l == nil:
+		return &load.Unread{}
+	case d.parens:
+		return firstUnread(l.Unread, func(u load.Unread) bool { return load.MayBeSignature([]load.Unread{u}, d.pos) })
+	}
+	return nil
 }
 
 // refuse reports n as what perl refuses at compile time, by its refusal code, and the reading that has it as
-// contradicting a declared fact: perl compiles no such reading. A finding that rests on something unread is held, since
-// it is not certain: nothing is reported and no reading is contradicted. It is whether n is reported.
-func (w *nodeWalk[N]) refuse(n N, code, msg string, held bool) bool {
-	if held {
+// contradicting a declared fact: perl compiles no such reading. A finding that rests on something unread is not
+// certain: no reading is contradicted, and it is reported as a note where rests is the import, and not at all where rests
+// is the zero Unread, for want of one to name. It is whether n is refused.
+func (w *nodeWalk[N]) refuse(n N, code, msg string, rests *load.Unread) bool {
+	if rests != nil && rests.Module == "" {
 		return false
 	}
-	w.contradict()
+	if rests == nil {
+		w.contradict()
+	}
 	sp := n.Span()
-	w.report(Diagnostic{StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Error, Code: code, Message: msg})
-	return true
+	d := Diagnostic{StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Error, Code: code, Message: msg}
+	if rests != nil {
+		d.Severity, d.Unread = Info, *rests // it rules no reading out
+	}
+	w.report(d)
+	return rests == nil
+}
+
+// rests is what gap says of name, as refuse takes it.
+func (w *nodeWalk[N]) rests(name string, from, pos int) *load.Unread {
+	if !w.gap(name, from, pos) {
+		return nil
+	}
+	if d, _ := w.declaredSub(name, pos); !d.maybe && w.opts.Loaded != nil {
+		q := qualify(colons(name), w.pkg)
+		pkg := q[:strings.LastIndex(q, "::")]
+		if u := firstUnread(w.unread(name, from, pos), func(u load.Unread) bool { return u.In(pkg) }); u != nil {
+			return u
+		}
+	}
+	return &load.Unread{}
 }
 
 // checkAliased is whether operand may be the left operand of n's operator op of the given fixity, `++`, `+=`, where
@@ -1015,30 +1054,30 @@ func (w *nodeWalk[N]) checkAliased(n, operand N, op, fixity string) bool {
 
 // notScalarLvalue is what arg is where it certainly is no scalar lvalue, as perl's errors name it, and else "": a
 // literal, a whole array or hash, a `!`, or a call of a sub this file declares before it without `:lvalue`. unread is
-// whether that rests on something the loader did not read. perl 5.42.0 does not refuse the call of a lexical sub, or of
-// one it has not seen yet, `sref(g()); sub g {}`; one of an imported sub is not judged, since the loader does not say
+// what the loader did not read that this rests on, as refuse takes it. perl 5.42.0 does not refuse the call of a lexical
+// sub, or of one it has not seen yet, `sref(g()); sub g {}`; one of an imported sub is not judged, since the loader does not say
 // whether it is `:lvalue`.
-func (w *nodeWalk[N]) notScalarLvalue(arg N) (what string, unread bool) {
+func (w *nodeWalk[N]) notScalarLvalue(arg N) (what string, unread *load.Unread) {
 	u, rule := w.unwrap(arg)
 	switch nodeRules[rule] {
 	case rThing:
 		if text := w.text(u); text != "" && text[0] != '<' || strings.HasPrefix(text, "<<") && w.thing(text) != types.Unknown {
-			return "constant item", false
+			return "constant item", nil
 		}
 	case rBuiltin:
 		if u.Children(0) == 1 && u.Child(0, 0).Symbol() == "FUNC" && w.typeOf(u) == types.Str {
-			return "string", false
+			return "string", nil
 		}
 	case rWord:
 		if rule == "term ::= QWLIST" {
-			return "constant item", false
+			return "constant item", nil
 		}
 	case rVariable, rCast:
 		switch {
 		case strings.HasPrefix(rule, "ary ::="), rule == "term ::= term ARROW CAST_SNAIL":
-			return "array", false
+			return "array", nil
 		case strings.HasPrefix(rule, "hsh ::="), rule == "term ::= term ARROW CAST_PERCENT_SIGN":
-			return "hash", false
+			return "hash", nil
 		}
 	case rMy:
 		if u.Children(0) == 2 {
@@ -1046,7 +1085,7 @@ func (w *nodeWalk[N]) notScalarLvalue(arg N) (what string, unread bool) {
 		}
 	case rPrefix:
 		if w.text(u.Child(0, 0)) == "!" {
-			return "not", false
+			return "not", nil
 		}
 	case rCall:
 		name := ""
@@ -1056,10 +1095,10 @@ func (w *nodeWalk[N]) notScalarLvalue(arg N) (what string, unread bool) {
 			name = w.text(u.Child(0, 0))
 		}
 		if d, _ := w.declaredSub(name, u.Span().Start); d.rvalue {
-			return "subroutine entry", w.gap(name, d.pos, u.Span().Start)
+			return "subroutine entry", w.rests(name, d.pos, u.Span().Start)
 		}
 	}
-	return "", false
+	return "", nil
 }
 
 // protoArity is the least and most arguments the prototype proto, parens included, takes; most is -1 where a `@` or
