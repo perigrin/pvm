@@ -4,6 +4,7 @@
 package infer
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"strings"
@@ -77,12 +78,18 @@ type Symbol struct {
 	// (narrow, ops.go), so a variable reassigned from an ordinary value
 	// loses a stale mark from an earlier one.
 	PossibleUndef bool
+	// undefAt is 1 + the byte where the variable, or the sub's return, was given the undef it may hold, 0 where that is
+	// not known or the undef is only possible.
+	undefAt int
 	// earlierTurn marks an undef from before the loop being walked, which a turn before may have replaced, as enterLoop
 	// says: it is one more than the place of the loop's body, as place says, 0 for no mark.
 	earlierTurn int
 	// number is whether the variable holds what perl made as a number, `5` and not "5": the bit operators read the two
 	// apart, and Type does not, since a guard gives a string of digits an Int. UpdateType clears it.
 	number bool
+	// opened is the type the variable was last given where code out of sight may have replaced its undef since: Type is then
+	// Scalar for the rest of the walk, and settleOpened puts opened back for the outline. It is Unknown otherwise.
+	opened types.Type
 
 	// list is what a sub AnalyzeNode read gives in list context, where ReturnType is what it gives in scalar context.
 	list listReturn
@@ -638,7 +645,7 @@ func (st *SymbolTable) remove(n scopedName) {
 // for the first scope that contains name.  If found, it updates the symbol's
 // Type to typ and returns true.  If no scope contains name, it returns false.
 func (st *SymbolTable) UpdateType(name string, typ types.Type) bool {
-	return st.update(name, func(sym *Symbol) { sym.Type, sym.number = typ, false })
+	return st.update(name, func(sym *Symbol) { sym.Type, sym.opened, sym.number = typ, types.Unknown, false })
 }
 
 // UpdateElemType records the element type of an aggregate, joining it with
@@ -698,6 +705,29 @@ func (st *SymbolTable) UpdateClassType(name string, className string) bool {
 // updateNumber sets the number mark of the symbol name.
 func (st *SymbolTable) updateNumber(name string, v bool) {
 	st.update(name, func(sym *Symbol) { sym.number = v })
+}
+
+// settleOpened gives each variable of s and the scopes in it that is still open the type it was last given.
+func (s *Scope) settleOpened() {
+	for name, sym := range s.symbols {
+		if sym.opened != types.Unknown {
+			sym.Type, sym.opened = sym.opened, types.Unknown
+			s.symbols[name] = sym
+		}
+	}
+	for _, c := range s.children {
+		c.settleOpened()
+	}
+}
+
+// joinUndef joins what s says of its undef into what sym says: one that a path certainly gives is no less so where another
+// path gives a possible one.
+func (sym *Symbol) joinUndef(s Symbol) {
+	if sym.opened != s.opened {
+		sym.opened = types.Unknown
+	}
+	sym.undefAt = cmp.Or(sym.undefAt, s.undefAt)
+	sym.PossibleUndef = (sym.PossibleUndef || s.PossibleUndef) && sym.undefAt == 0
 }
 
 // UpdatePossibleUndef walks the scope chain from the current scope to root,

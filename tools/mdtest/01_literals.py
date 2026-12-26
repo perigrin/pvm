@@ -463,7 +463,7 @@ that prediction coming true.
 
 The tier's other two refusals -- the exponent split and the v-strings --
 are LEXICAL and produce no Unknown at all, so they leave no code here to
-name. See `TestTierLiteralsRefusalsCited` for why a case must not name a
+name. See `TestConformanceSkipsCarryCodeAndReason` for why a case must not name a
 refusal it does not have.
 
 `qw(a b c)` prints as `abc` rather than `a b c`: in a print LIST the

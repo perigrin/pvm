@@ -165,7 +165,11 @@ func (w *nodeWalk[N]) rejoin(d departures) {
 	for v, was := range d.held {
 		if sym, held := v.scope.symbols[v.name]; held && v.scope.open {
 			sym.Type = types.Join(sym.Type, was.Type)
-			sym.PossibleUndef = sym.PossibleUndef || was.PossibleUndef
+			possible := sym.PossibleUndef || was.PossibleUndef
+			sym.joinUndef(was)
+			if possible && !d.eval { // as repeated says of what a loop leaves
+				sym.PossibleUndef, sym.undefAt = true, 0
+			}
 			sym.earlierTurn = max(sym.earlierTurn, was.earlierTurn)
 			sym.number = sym.number && was.number
 			if sym.ClassType != was.ClassType {
@@ -213,6 +217,12 @@ func (w *nodeWalk[N]) enterLoop(loop bool, body ...N) func() {
 		turn++ // repeated walks the body as an alternative
 	}
 	var marked []scopedName
+	for _, v := range w.opensIn(body) {
+		if v.scope.symbols[v.name].earlierTurn == 0 {
+			marked = append(marked, v)
+			mark(v, turn)
+		}
+	}
 	for _, b := range body {
 		for name := range w.assignedNames(b) {
 			s := w.st.scopeOf(name)
@@ -251,8 +261,9 @@ func (w *nodeWalk[N]) enterLoop(loop bool, body ...N) func() {
 // ranThrough keeps what that left each such variable for.
 func (w *nodeWalk[N]) evalBlock(n N, walk func()) {
 	end, elems := w.enter(departures{eval: true}), w.elems
-	walk()
+	early := w.leftEarly(n, walk)
 	left := end()
+	w.noteEarly(left, early)
 	var ran *guardResult
 	for v := range left.held {
 		if sym, held := v.scope.symbols[v.name]; held && v.scope.open && !left.returned[v.name] {
@@ -264,16 +275,35 @@ func (w *nodeWalk[N]) evalBlock(n N, walk func()) {
 	w.elems = factsInBoth(elems, w.elems)
 }
 
+// noteEarly adds what early says each variable held to what d holds of it.
+func (w *nodeWalk[N]) noteEarly(d departures, early map[scopedName]Symbol) {
+	for v, sym := range early {
+		if was, ok := d.held[v]; ok {
+			sym.Type = types.Join(sym.Type, was.Type)
+			sym.joinUndef(was)
+		}
+		d.held[v] = sym
+	}
+}
+
 // tryCatch walks reading r of n, a try with its catch and finally: the catch's block runs from where a die left the
 // try's, and what follows runs past the end of either. An undef the catch alone gives a variable is only possible past
 // it: perl 5.42.0 -w is silent on `my $x = 5; try { 1 } catch ($e) { $x = undef } print $x + 1`.
 func (w *nodeWalk[N]) tryCatch(n N, r int) {
-	end, elems := w.enter(departures{eval: true, try: true}), w.elems
-	w.walk(n.Child(r, 1))
+	end, elems, jumps := w.enter(departures{eval: true, try: true}), w.elems, len(w.jumps)
+	try := n.Child(r, 1)
+	early := w.leftEarly(try, func() { w.walk(try) })
 	died, reached := end(), w.elems
+	w.noteEarly(died, early)
+	// Past a try that never ends, only the catch leads on, but where the try also leaves by a jump or a return for code
+	// that is walked further on: what a variable held there is not noted.
+	only, leaves := w.exits(try), len(w.jumps) > jumps
+	finally := n.Child(r, 6).Span()
+	if _, around := w.evalAround(); around || finally.End > finally.Start {
+		leaves = leaves || w.returnsFrom(try)
+	}
 	var undone []scopedName
-	// Past a try that never ends, only the catch leads on.
-	w.alternatives(1, w.exits(n.Child(r, 1)), func(int) bool {
+	w.alternatives(1, only, func(int) bool {
 		w.rejoin(died)
 		w.elems = factsInBoth(elems, reached)
 		caught := map[scopedName]Symbol{}
@@ -289,9 +319,13 @@ func (w *nodeWalk[N]) tryCatch(n N, r int) {
 			if sym, ok := caught[v]; ok {
 				before = sym
 			}
-			if v.scope.open && before.Type&types.Undef == 0 && v.scope.symbols[v.name].Type&types.Undef != 0 {
-				undone = append(undone, v)
+			sym := v.scope.symbols[v.name]
+			if only && !leaves || !v.scope.open || before.Type&types.Undef != 0 && !before.PossibleUndef || sym.Type&types.Undef == 0 {
+				continue
 			}
+			undone = append(undone, v)
+			sym.Type = types.Join(sym.Type, before.Type) // Undef alone would be certain
+			w.st.set(v, sym)
 		}
 		return w.exits(n.Child(r, 5))
 	})
@@ -379,12 +413,13 @@ func (w *nodeWalk[N]) repeated(narrow func() []string, walk func()) {
 				if !v.scope.open || before.Type&types.Undef == 0 || types.IsSubtype(types.Scalar, before.Type) {
 					continue
 				}
-				now := v.scope.symbols[v.name].Type
+				sym := v.scope.symbols[v.name]
+				now := sym.Type
 				if now == types.None && len(w.left) > 0 {
 					// No value reaches the body's end: `$x = 5; last if defined $x`. What it held where it left counts.
 					now = cmp.Or(w.left[len(w.left)-1].held[v].Type, types.None)
 				}
-				if t, narrowed := was[v]; now&types.Undef == 0 && now != types.None && !(narrowed && now == t) {
+				if t, narrowed := was[v]; (now&types.Undef == 0 || sym.PossibleUndef) && now != types.None && !(narrowed && now == t) {
 					replaced = append(replaced, v)
 				}
 			}
@@ -400,7 +435,7 @@ func (w *nodeWalk[N]) repeated(narrow func() []string, walk func()) {
 func (w *nodeWalk[N]) markPossible(vars []scopedName) {
 	for _, v := range vars {
 		sym := v.scope.symbols[v.name]
-		sym.PossibleUndef = true
+		sym.PossibleUndef, sym.undefAt = true, 0
 		w.st.set(v, sym)
 	}
 }
@@ -602,7 +637,10 @@ func (w *nodeWalk[N]) dropFacts(n N) {
 // says, by a pattern on $_, a reference taken to it, or a call given it, whose @_ aliases it.
 func (w *nodeWalk[N]) writesAlias(n N, name string, lists ...N) bool {
 	if len(w.elems) == 0 && !slices.ContainsFunc(lists, func(l N) bool {
-		return slices.ContainsFunc(w.holders(l), func(h string) bool { return w.elemOf(h) != types.Unknown || w.holdsUndef(h) })
+		return slices.ContainsFunc(w.holders(l), func(h string) bool {
+			sym, ok := w.st.Lookup(h)
+			return w.elemOf(h) != types.Unknown || ok && w.certainUndef(sym)
+		})
 	}) {
 		return false // no fact a write could change
 	}
@@ -631,35 +669,21 @@ func (w *nodeWalk[N]) writesAlias(n N, name string, lists ...N) bool {
 	return writes
 }
 
-// escape drops what is known of the elements of each of args, which code out of sight may write from here on: through a
-// reference taken to it, the @_ of a sub given it, or the variable of a loop over it.
+// escape drops what is known of each of args and its elements, which code out of sight may write from here on: the @_ of a
+// sub given it, or the variable of a loop over it.
 func (w *nodeWalk[N]) escape(args ...N) {
+	w.openVars(args...)
+	w.escapeElems(args...)
+}
+
+// escapeElems is escape for the elements alone: a reference taken to a variable writes nothing yet, as openCall says.
+func (w *nodeWalk[N]) escapeElems(args ...N) {
 	for _, a := range args {
 		w.dropFacts(a)
 		for _, h := range w.holders(a) {
 			w.forgetElements(h)
 		}
 	}
-}
-
-// mayBeGiven drops the undef each scalar of args holds, which code out of sight may replace from here on: perl 5.42.0 -w
-// is silent on `my $n = undef; GetOptions("n=i" => \$n); print $n + 1` where the option is given.
-func (w *nodeWalk[N]) mayBeGiven(args ...N) {
-	for _, a := range args {
-		if items, ok := w.parenthesized(a); ok {
-			w.mayBeGiven(items...)
-		} else if sigil, name, ok := w.variable(a); ok && sigil == "$" {
-			if w.holdsUndef("$" + name) {
-				w.st.UpdateType("$"+name, types.Scalar)
-			}
-		}
-	}
-}
-
-// holdsUndef is whether the variable full is a scalar known to hold an undef, on some path at least.
-func (w *nodeWalk[N]) holdsUndef(full string) bool {
-	sym, ok := w.st.Lookup(full)
-	return ok && full[0] == '$' && sym.Type&types.Undef != 0 && sym.Type != types.Scalar
 }
 
 // holders is each variable whose elements n names: @l for `@l` and `$l[0]`, and $r, a reference to what holds them, for
@@ -811,7 +835,7 @@ func without(g *guardResult, written map[string]bool) *guardResult {
 // calls writes through @_ is not found.
 func (w *nodeWalk[N]) writtenIn(n N) map[string]bool {
 	written := map[string]bool{}
-	add := func(t N) {
+	w.writes(n, func(t N) {
 		w.each(t, func(c N) {
 			if sigil, name, ok := w.variable(c); ok {
 				if agg, held := w.aggregate[c.ID()]; held {
@@ -820,14 +844,23 @@ func (w *nodeWalk[N]) writtenIn(n N) map[string]bool {
 				written[sigil+name] = true
 			}
 		})
-	}
+	})
+	return written
+}
+
+// writes calls add on each term n writes, as writtenIn says.
+func (w *nodeWalk[N]) writes(n N, add func(N)) {
 	w.each(n, func(c N) {
 		for r := range c.Readings() {
 			switch rule := ruleText(c.Rule(r)); nodeRules[rule] {
 			case rAssign:
 				add(c.Child(r, 0))
 			case rIncDec:
-				add(c)
+				if strings.HasPrefix(rule, "termunop ::= term") {
+					add(c.Child(r, 0))
+				} else {
+					add(c.Child(r, 1))
+				}
 			case rBinop:
 				if w.rewrites(c.Child(r, 2)) {
 					add(w.assignedVar(c.Child(r, 0))) // not the $_ of `(my $t = $_) =~ s/a//`
@@ -843,7 +876,6 @@ func (w *nodeWalk[N]) writtenIn(n N) map[string]bool {
 			}
 		}
 	})
-	return written
 }
 
 // refEqGuard is the guard `ref($v) eq 'TYPE'` states on $v, that it is such a reference, or `ref(\$v) eq 'TYPE'`, of
@@ -941,10 +973,16 @@ func (w *nodeWalk[N]) returnList(n N) ([]N, bool) {
 func (w *nodeWalk[N]) mayWrite(n N, param string) bool {
 	written := w.writtenIn(n)
 	found := written[param] || written["@_"]
+	given := param == "@_"
 	named := func(n N, param string) {
 		w.each(n, func(v N) {
 			sigil, name, ok := w.variable(v)
 			found = found || ok && (sigil+name == param || name == "_") // $_[0] names $_ and @_
+			if name, args, ok := w.builtinCall(v); given && ok && len(args) == 0 {
+				found = found || slices.ContainsFunc(w.core.builtin(name), func(s types.Signature) bool {
+					return len(s.Params) > 0 && s.Params[0].Default == "@_" // `shift` gives an element of @_ itself
+				})
+			}
 		})
 	}
 	w.each(n, func(c N) {

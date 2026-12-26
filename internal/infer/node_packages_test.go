@@ -108,9 +108,11 @@ func TestNoErrorRestsOnUnreadImport(t *testing.T) {
 		"use ZDynP; my $u = undef; print STDERR $u;": 1,
 		"use ZDynP; my $u = undef; print $u;":        1,
 		// an error of both readings is reported, with the ambiguity, and one of the handle reading's own is not
-		"use ZDynP; my $u = undef; print bar ($u), $u + 1;": 2,
-		"use ZDynP; my $u = undef; print bar ($u), $u;":     2,
-		"use ZDynP; my $u = undef; system bar ($u), $u;":    2,
+		"use ZDynP; my $u = undef; my $v = undef; print bar ($u), $v + 1;": 2,
+		"use ZDynP; my $u = undef; my $v = undef; print bar ($u), $v;":     2,
+		"use ZDynP; my $u = undef; my $v = undef; system bar ($u), $v;":    2,
+		// the sub may write what it is given
+		"use ZDynP; my $u = undef; print bar ($u), $u + 1;": 1,
 		"use integer; my $u = undef; print OUT $u;":         1,
 		// an unimport may bring a sub as an import may
 		"no NoGlob; my $u = undef; print bar $u;":                         0,

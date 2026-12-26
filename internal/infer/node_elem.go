@@ -61,14 +61,14 @@ func (w *nodeWalk[N]) listElement(n N, r int, idx N) types.Type {
 		from = n.Child(r, 1)
 	}
 	l := w.itemsInList(w.items(from))
-	if k < 0 && !slices.ContainsFunc(l, func(it listItem) bool { return it.many || it.short }) {
+	if k < 0 && !slices.ContainsFunc(l, func(it listItem) bool { return it.many || it.short != 0 }) {
 		k += len(l)
 	}
 	if k < 0 || k >= len(l) { // past the end perl gives an empty list
 		return types.Scalar
 	}
 	it := l.at(k)
-	if !it.undef {
+	if w.undefAt[n.ID()] = max(it.undef, 0); it.possible() {
 		w.markPossibleUndef(n, it.t)
 	}
 	return it.t
@@ -462,6 +462,7 @@ func (w *nodeWalk[N]) rewrites(n N) bool {
 func (w *nodeWalk[N]) changed(target N, text bool) {
 	target = w.assignedVar(target)
 	w.dropFacts(target)
+	w.openWritten(target)
 	sigil, name, scalar := w.variable(target)
 	was := w.typeOf(target)
 	if scalar && text {

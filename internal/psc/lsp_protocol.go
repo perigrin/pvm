@@ -66,11 +66,9 @@ type lspVersionedTextDocumentIdentifier struct {
 	Version int    `json:"version"`
 }
 
-// lspTextDocumentContentChangeEvent is one content change: the whole text,
-// or, under incremental sync (TextDocumentSync = 2), Text replacing Range.
+// lspTextDocumentContentChangeEvent is one content change: the whole text.
 type lspTextDocumentContentChangeEvent struct {
-	Range *lspRange `json:"range,omitempty"`
-	Text  string    `json:"text"`
+	Text string `json:"text"`
 }
 
 // lspDidChangeParams is the params payload for textDocument/didChange notifications.

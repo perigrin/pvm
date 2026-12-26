@@ -26,9 +26,16 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		// A package statement in the block, the strict pragma, the warnings and the feature a use in it sets, and the
 		// groups a match in it sets, are in force to its end.
 		pkg, strict, match, off, bitwise := w.pkg, w.strict, w.match, w.warningsOff, w.bitwise
+		around := w.deferred
+		w.deferred = nil
 		w.st.EnterScope("block")
 		w.children(n, r)
 		w.st.ExitScope()
+		for _, d := range w.deferred { // each runs here
+			w.writes(d, func(t N) { w.openVars(t) })
+			w.openCall(d.Span().End)
+		}
+		w.deferred = around
 		w.blocks[n.Span().Start] = n.Span().End
 		w.pkg, w.strict, w.match, w.warningsOff, w.bitwise = pkg, strict, match, off, bitwise
 	case rIf:
@@ -59,6 +66,11 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 	default:
 		if n.Symbol() == "bare_statement_block" { // a loop that runs once
 			defer w.enterLoop(true)()
+		}
+		if n.Symbol() == "bare_statement_defer" {
+			w.code(n, func() { w.children(n, r) })
+			w.deferred = append(w.deferred, n)
+			break
 		}
 		if n.Symbol() == "bare_statement_try_catch" {
 			w.tryCatch(n, r)
@@ -194,7 +206,6 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 	left, aliased := w.st.Lookup(loopVar)
 	w.st.ExitScope()
 	if writes {
-		w.mayBeGiven(w.items(list)...)
 		if _, _, one := w.variable(list); one && loopVar != "" {
 			w.dropFacts(list) // aliasWritten says what the loop wrote
 		} else {
@@ -203,6 +214,9 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 	}
 	if aliased && loopVar != "" {
 		w.aliasWritten(list, left.Type)
+	}
+	if writes {
+		w.openVars(w.items(list)...)
 	}
 }
 
@@ -248,7 +262,6 @@ func (w *nodeWalk[N]) modifier(n N, r int) {
 	w.repeated(narrow, func() { w.walk(x) })
 	if kw == "KW_FOR" && w.writesAlias(x, "$_", w.items(cond)...) {
 		w.escape(w.items(cond)...)
-		w.mayBeGiven(w.items(cond)...)
 	}
 }
 

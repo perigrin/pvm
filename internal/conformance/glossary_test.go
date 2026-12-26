@@ -170,9 +170,14 @@ func TestCategoryBoundaries(t *testing.T) {
 		src:      "my $a = 1; my $b = 0; my $y = ($a and $b);",
 		category: "word-shaped operator", text: "and", want: 1,
 	}, {
+		// CORE.tpm gives goto a level as it does an operator, and it is
+		// a builtin all the same.
+		name: "a builtin with a level is not a word-shaped operator",
+		src:  "goto FOO;", category: "word-shaped operator", text: "goto", want: 0,
+	}, {
 		// `isa` is in the category because the PREDICATE reads the
-		// precedence tables, and it was in them before the glossary's
-		// prose listed it. perlop: "Binary C<isa> evaluates to true when
+		// operators CORE.tpm declares, and it was among them before the
+		// glossary's prose listed it. perlop: "Binary C<isa> evaluates to true when
 		// the left argument is an object instance of", indexed
 		// X<isa operator>. This row is why the prose caught up.
 		name:     "isa is a word-shaped operator the prose first omitted",
