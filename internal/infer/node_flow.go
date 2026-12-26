@@ -37,10 +37,14 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		w.st.EnterScope("loop")
 		cond := n.Child(r, 3)
 		w.walk(cond)
-		defer w.enterLoop()()
+		var body []N
+		for i := 5; i < n.Children(r); i++ {
+			body = append(body, n.Child(r, i))
+		}
+		defer w.enterLoop(body...)()
 		w.loopBody(cond, n.Child(r, 0).Symbol() == "KW_WHILE", func() {
-			for i := 5; i < n.Children(r); i++ {
-				w.walk(n.Child(r, i))
+			for _, b := range body {
+				w.walk(b)
 			}
 		})
 		w.st.ExitScope()
@@ -171,7 +175,7 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 			w.st.UpdateType(loopVar, oneElement(elem))
 		}
 	}
-	defer w.enterLoop()()
+	defer w.enterLoop(body...)()
 	walk := func() {
 		for _, b := range body {
 			w.walk(b)
@@ -226,16 +230,17 @@ func (w *nodeWalk[N]) modifier(n N, r int) {
 		w.guarded(cond, positive, x)
 		return
 	}
-	defer w.enterLoop()()
-	_, rule := w.unwrap(x)
-	switch {
-	case rule == "termdo ::= KW_DO block" && kw != "KW_FOR":
+	if _, rule := w.unwrap(x); rule == "termdo ::= KW_DO block" && kw != "KW_FOR" {
+		defer w.enterLoop()()
 		w.walk(x) // the block runs at least once
-	case kw == "KW_FOR":
-		w.repeated(nil, func() { w.walk(x) })
-	default:
-		w.repeated(func() []string { return w.narrowBy(cond, positive) }, func() { w.walk(x) })
+		return
 	}
+	defer w.enterLoop(x)()
+	var narrow func() []string
+	if kw != "KW_FOR" {
+		narrow = func() []string { return w.narrowBy(cond, positive) }
+	}
+	w.repeated(narrow, func() { w.walk(x) })
 	if kw == "KW_FOR" && w.writesAlias(x, "$_", w.items(cond)...) {
 		w.escape(w.items(cond)...)
 	}

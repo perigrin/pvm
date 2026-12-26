@@ -354,6 +354,7 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 			sym.ElemType = types.Join(sym.ElemType, s.ElemType)
 			sym.KeyTypes = joinKeys(sym.KeyTypes, s.KeyTypes)
 			sym.PossibleUndef = sym.PossibleUndef || s.PossibleUndef
+			sym.earlierTurn = sym.earlierTurn || s.earlierTurn
 			if s.ClassType != sym.ClassType {
 				sym.ClassType = ""
 			}

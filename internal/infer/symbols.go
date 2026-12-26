@@ -77,6 +77,8 @@ type Symbol struct {
 	// (narrow, ops.go), so a variable reassigned from an ordinary value
 	// loses a stale mark from an earlier one.
 	PossibleUndef bool
+	// earlierTurn marks an undef from before the loop being walked, which a turn before may have replaced, as enterLoop says.
+	earlierTurn bool
 
 	// list is what a sub AnalyzeNode read gives in list context, where ReturnType is what it gives in scalar context.
 	list listReturn
@@ -693,7 +695,7 @@ func (st *SymbolTable) UpdateClassType(name string, className string) bool {
 // looking for the first scope that contains name. If found, it updates the
 // symbol's PossibleUndef to v and returns true.
 func (st *SymbolTable) UpdatePossibleUndef(name string, v bool) bool {
-	return st.update(name, func(sym *Symbol) { sym.PossibleUndef = v })
+	return st.update(name, func(sym *Symbol) { sym.PossibleUndef, sym.earlierTurn = v, false })
 }
 
 // Delete removes name from the first scope on the current chain that holds

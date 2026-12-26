@@ -85,7 +85,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 				return t
 			}
 		}
-		if sym, ok := w.st.Lookup(sigil + name); ok && sigil == "$" && sym.PossibleUndef {
+		if sym, ok := w.st.Lookup(sigil + name); ok && sigil == "$" && (sym.PossibleUndef || sym.earlierTurn) {
 			w.possibleUndef[n.ID()] = true // for a sub's return, read once its scope is closed
 		}
 		return w.lookupVar(sigil, name)

@@ -284,3 +284,32 @@ func TestElementsAnArmForgets(t *testing.T) {
 			[]string{"type-mismatch array index expects Num, got ArrayRef|HashRef"}},
 	})
 }
+
+// TestNodeValueOfAnEarlierTurn: a turn of a loop may find what an earlier one assigned, so an undef from before the loop is
+// only possible in a body that assigns the variable. Perl 5.42.0 -w runs each of the first programs and says nothing, and
+// dies "Can't bless non-reference value" on the others.
+func TestNodeValueOfAnEarlierTurn(t *testing.T) {
+	const second = ` bless($x, 'F') if $i == 2; $x = {} }`
+	const undef = "type-mismatch call to bless: argument 1 expects Ref, got Undef"
+	loops := []string{
+		`my $x = undef; for my $i (1, 2) {` + second,
+		`my $x = undef; for (my $i = 1; $i < 3; $i++) {` + second,
+		`my $x = undef; my $i = 0; while ($i++ < 2) {` + second,
+		`my $x = undef; my $i = 0; until ($i++ > 1) {` + second,
+		`my $x = undef; ($_ == 2 and bless($x, 'F')), $x = {} for 1, 2;`,
+	}
+	for _, src := range loops {
+		checkDiags(t, infer.Options{}, []diagCase{{src, nil}})
+		checkDiags(t, infer.Options{WarnPossibleUndef: true}, []diagCase{{src, []string{undef}}})
+	}
+	checkDiags(t, infer.Options{}, []diagCase{
+		// As in Sys::Syslog, which sets both at the end of a turn.
+		{`my $f; my $t = undef; for (1, 2) { print 1 if $f && 5 - $t > 60; $f = 1; $t = 3 }`, nil},
+		{`my $x = undef; for (1, 2) { bless($x, 'F') }`, []string{undef}},
+		{`my $x = {}; for (1, 2) { $x = undef; bless($x, 'F'); $x = {} }`, []string{undef}},
+		{`my $x = undef; for (1, 2) { bless($x, 'F'); my $x = {}; }`, []string{undef}},
+		{`my $x = undef; my %h; for (1, 2) { bless($x, 'F'); $h{$x} = 1 }`, []string{undef}},
+		{`my $x = undef; while (bless($x, 'F')) { $x = {}; last }`, []string{undef}},
+		{`my $x = undef; for (1) { $x = {} if @ARGV; } bless($x, 'F');`, []string{undef + "|HashRef"}},
+	})
+}
