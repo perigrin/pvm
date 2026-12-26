@@ -132,6 +132,15 @@ type Result struct {
 	decisions []forest.Decision
 	// words are the subs a second attempt took an import not read to have declared (supply), which no reader of Decls sees
 	words []forest.Import
+	// filters are the ends of the file's statements that run a string or a call the loader does not follow and name a
+	// module that is a source filter or compute one's name (namesFilter).
+	filters []int
+}
+
+// MayFilter is whether u may install a source filter, for a reason there is to name: it does, its module is not found
+// or computed, it runs code that names or computes a filter, or a module that is loaded brings what installs one.
+func (r *Result) MayFilter(u Unread) bool {
+	return u.Filter() || u.Missing() != "" || u.Module == "if" || slices.Contains(r.filters, u.Pos) || slices.Contains(r.Loaded, "Filter::Util::Call")
 }
 
 // CompileError is perl's compile error at a `use` whose module it cannot locate, or whose version a pragma's $VERSION
@@ -594,13 +603,6 @@ func (u Unread) Cause() string {
 
 // Filter is whether u installs a source filter, which rewrites the text after it.
 func (u Unread) Filter() bool { return strings.Contains(u.Reason, filters) }
-
-// MayFilter is whether what was not read of u may install a source filter: it does, or the module is not known or not
-// found, or a string eval, a file or a call the loader could not follow runs, in the module or in a BEGIN block.
-func (u Unread) MayFilter() bool {
-	return u.Filter() || u.Missing() != "" || u.Module == "BEGIN" || u.Module == "if" ||
-		slices.ContainsFunc([]string{hintCall, "a string eval", "a do FILE", "a call through"}, func(s string) bool { return strings.Contains(u.Reason, s) })
-}
 
 // Causes is the Cause of us, unread parts of one statement of src: both modules of a BEGIN block that loads two, and
 // the block where there are more.

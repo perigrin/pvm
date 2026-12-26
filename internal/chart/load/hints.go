@@ -601,9 +601,6 @@ func newTagger(st *statements, module string, sure map[int64]bool) *tagger {
 // filters is what an Unread's reason says of an import that installs a source filter.
 const filters = "installs a source filter"
 
-// hintCall is what an Unread's reason says of an import that runs what the loader does not read.
-const hintCall = "hint call the loader does not read"
-
 // callsFilterAdd is whether toks call filter_add, a word not a sub's name.
 func callsFilterAdd(toks []tok) bool {
 	for k, t := range toks {
@@ -1133,7 +1130,7 @@ func (tg *tagger) hinting() map[string]bool {
 }
 
 func unreadCall(line string) string {
-	return "line " + line + " makes a " + hintCall + " (a call through a variable, within an expression or by import_into, an export_lexically, or a write to $^H, %^H or ${^WARNING_BITS})"
+	return "line " + line + " makes a hint call the loader does not read (a call through a variable, within an expression or by import_into, an export_lexically, or a write to $^H, %^H or ${^WARNING_BITS})"
 }
 
 // scan reads tokens from to to as no shape of the loader's: a hint call they may make is a gap, an exit they may take

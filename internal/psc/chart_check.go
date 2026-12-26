@@ -142,13 +142,11 @@ func refusal(r *infer.NodeRefusal, src []byte) infer.Diagnostic {
 		why, open = fmt.Sprintf("nothing declares `%s` before it is used here", r.Undeclared[0]), false
 		found = supplying([]use{{name: r.Undeclared[0], feature: load.FeatureOf(r.Undeclared[0])}})
 	}
-	certain := open && !mayQuote(r.Loaded, src)
-	filtered := slices.Contains(r.Loaded.Loaded, "Filter::Util::Call") // what installs perl's source filters
 	d := infer.Diagnostic{StartByte: uint32(r.Byte), EndByte: uint32(r.Byte + 1), Severity: infer.Error, Code: CodeSyntax,
 		Message: "syntax error: " + why}
 	var from []load.Unread
 	for _, u := range r.Loaded.Unread {
-		if u.Pos <= r.Byte && u.Module != "" && (open && (filtered || u.MayFilter()) || !certain && r.Loaded.MayNeed(src, u, r.Byte)) {
+		if u.Pos <= r.Byte && u.Module != "" && (open && r.Loaded.MayFilter(u) || (!open || mayQuote(r.Loaded, u, src)) && r.Loaded.MayNeed(src, u, r.Byte)) {
 			from = append(from, u)
 		}
 	}
@@ -179,17 +177,32 @@ func likeliest(us []load.Unread) []load.Unread {
 	return out
 }
 
-// mayQuote is whether src has a `<` or a `/` read as an operator after a word that nothing read declares: where an
-// import brings a sub of that name, perl reads a here-document, a glob or a pattern there, whatever brackets it holds.
-func mayQuote(l *load.Result, src []byte) bool {
+// mayQuote is whether src has a `<` or a `/` read as an operator after a word that u may bring as a sub: perl then reads
+// a here-document, a glob or a pattern there, whatever brackets it holds.
+func mayQuote(l *load.Result, u load.Unread, src []byte) bool {
+	if u.Packages {
+		return false // every sub it brings is known
+	}
 	toks, raw := l.File.Stream.Tokens, l.File.Stream.Raw
-	text := func(i int) string { return string(src[raw[toks[i].Index].Start:raw[toks[i].Index].End]) }
+	tok := func(i int) lexer.Token {
+		if i < 0 {
+			return lexer.Token{}
+		}
+		return raw[toks[i].Index]
+	}
+	text := func(i int) string { return string(src[tok(i).Start:tok(i).End]) }
 	for i := 1; i < len(toks); i++ {
-		if raw[toks[i].Index].Kind != lexer.Operator || !strings.ContainsAny(text(i)[:1], "</") || raw[toks[i-1].Index].Kind != lexer.Word || i > 1 && text(i-2) == "->" {
+		if tok(i-1).Start < u.Pos || tok(i-1).Kind != lexer.Word || tok(i).Kind != lexer.Operator || !strings.ContainsAny(text(i)[:1], "</") ||
+			tok(i-2).Kind == lexer.FuncSigil || text(i-2) == "->" {
 			continue
 		}
 		word := text(i - 1)
-		if (!lexer.IsKeyword(word) || load.FeatureGated(word)) && !slices.ContainsFunc(l.Decls, func(d load.Decl) bool { return d.Name == word }) {
+		at := strings.LastIndex(word, "::")
+		switch {
+		case at >= 0 && u.Module != word[:at] && u.Package != word[:at], u.Name != "" && u.Name[strings.LastIndex(u.Name, ":")+1:] != word[at+1:]:
+		case u.Hints && !load.FeatureGated(word), lexer.IsKeyword(word) && !load.FeatureGated(word):
+		case slices.ContainsFunc(l.Decls, func(d load.Decl) bool { return d.Name == word }):
+		default:
 			return true
 		}
 	}

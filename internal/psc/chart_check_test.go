@@ -345,6 +345,8 @@ func TestOpenBracketIsAnError(t *testing.T) {
 	for name, src := range map[string]string{
 		"Dyn.pm":  "package Dyn;\nsub import { my $c = caller; no strict 'refs'; *{\"${c}::$_\"} = sub { 1 } for names() }\nsub names { 'foo' }\n1;\n",
 		"Ev.pm":   "package Ev;\nsub import { eval 'require Fil; Fil->import; 1' or die $@ }\n1;\n",
+		"Ev2.pm":  "package Ev2;\nsub import { my $f = 'F' . 'il'; require \"$f.pm\"; $f->import }\n1;\n",
+		"Str.pm":  "package Str;\nsub import { my $c = caller; eval \"package $c; sub foo { 1 } 1\" or die $@ }\n1;\n",
 		"Base.pm": "package Base;\nuse base 'Fil';\n1;\n",
 		"Fil.pm":  "package Fil;\nuse Filter::Util::Call;\nsub import { my $d; filter_add(sub { my $s = filter_read(); if ($s <= 0 && !$d++) { $_ = \"}\\n\"; return 1 } $s }) }\n1;\n",
 	} {
@@ -363,6 +365,12 @@ func TestOpenBracketIsAnError(t *testing.T) {
 		{"use Fil;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Fil, which psc cannot read in full, allows it; nothing else in the file was checked", true},
 		{"use Base;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Base, which psc cannot read in full, allows it; nothing else in the file was checked", true},
 		{"use Ev;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Ev, which psc cannot read in full, allows it; nothing else in the file was checked", true},
+		{"use Ev2;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Ev2, which psc cannot read in full, allows it; nothing else in the file was checked", true},
+		{"use if $] > 5, 'Fil';\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Fil, which is loaded only on a condition psc cannot work out, allows it; nothing else in the file was checked", true},
+		{"BEGIN { my $m = 'Fil'; eval \"require $m\"; $m->import }\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless the BEGIN block at line 1, which psc cannot follow, allows it; nothing else in the file was checked", true},
+		{"use Str;\nsub f { 1;\n", "syntax error: the code ends after `;`, and the `{` opened on line 2 is still open; nothing else in the file was checked", false},
+		{"use Getopt::Long;\nsub f { 1;\n", "syntax error: the code ends after `;`, and the `{` opened on line 2 is still open; nothing else in the file was checked", false},
+		{"use Pod::Usage;\nsub f { 1;\n", "syntax error: the code ends after `;`, and the `{` opened on line 2 is still open; nothing else in the file was checked", false},
 		{"use Dyn;\nfoo <<EOT;\nif (x) {\nEOT\nprint 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 3 is still open, unless Dyn, which psc cannot read in full, allows it; nothing else in the file was checked", true},
 		{"use Dyn;\nfoo /{/ # /\n", "psc cannot read the file past this point: the code ends after `/ # /`, and the `{` opened on line 2 is still open, unless Dyn, which psc cannot read in full, allows it; nothing else in the file was checked", true},
 		{"use Dyn;\nsub n () { 8 }\nmy $x = n / 2 + time / 2 + Dyn->can('x') / 2 + Dyn->n / 2;\nif (1) {\n", "syntax error: the code ends after `{`, and the `{` opened on line 4 is still open; nothing else in the file was checked", false},
