@@ -2824,7 +2824,7 @@ The copy of this issue was lost with a machine on 2026-12-25. This is its full t
 
 ```yaml
 title: Do not report a wrong argument count where a package may be named, and read import lists in parentheses
-state: pending
+state: in-progress
 urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
@@ -2832,7 +2832,19 @@ blocked_by:
 blocks:
 - 01a27252-ecde-73cd-8f79-4d6c80951801
 created: 2026-12-24T17:58:00Z
-updated: 2026-12-25T11:56:10.898940284Z
+updated: 2026-12-26T02:24:12.344717342Z
+sessions:
+- start_sha: 26606b23ab0116a25c364e8dcc6e276227277dbb
+  end_sha: ""
+  commits: 0
+  started_at: 2026-12-26T02:24:12.344717342Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-190
+  timestamp: 2026-12-26T02:24:12.344717342Z
+labels:
+- model:opus
+assigned: agent:83bb085ccd05-190
 ```
 
 ## Why
