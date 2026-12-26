@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tamarou.com/pvm/internal/perltest"
 	"tamarou.com/pvm/internal/platform"
 )
 
@@ -197,6 +198,81 @@ func TestLoaderGapSeverity(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, "a.pl:2:1: info: nothing psc read declares `foo`; it may come from Not::Installed")
 	assert.Contains(t, out, "["+CodeUnreadImport+"]")
+}
+
+// noted runs psc check over src in a project whose perl's library is privlib and holds mods, and gives its notes.
+func noted(t *testing.T, privlib, src string, mods map[string]string) string {
+	t.Helper()
+	rootsRegistry(t, map[string]string{"5.42.0": rootsInstall(t, privlib)})
+	file := rootsProject(t, "5.42.0")
+	for name, text := range mods {
+		require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(file), name), []byte(text), 0o644))
+	}
+	require.NoError(t, os.WriteFile(file, []byte(src), 0o644))
+	out, err := runCheckErr(t, file, "-I", filepath.Dir(file))
+	require.NoError(t, err, "a note does not fail the check: %s", out)
+	return out
+}
+
+// TestNoteOnWithheldMissingModule: a module not found after an import that may have changed where perl looks is a note
+// at its use, naming that import, once per module. perl 5.42.0 says Can't locate Really/Gone.pm for each source with
+// a note, and compiles the others.
+func TestNoteOnWithheldMissingModule(t *testing.T) {
+	t.Run("after its error", func(t *testing.T) {
+		rootsRegistry(t, map[string]string{"5.42.0": rootsInstall(t, t.TempDir())})
+		file := rootsProject(t, "5.42.0")
+		require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(file), "Moves.pm"), []byte("package Moves;\nsub import { unshift @INC, compute() }\nsub compute { () }\n1;\n"), 0o644))
+		require.NoError(t, os.WriteFile(file, []byte("use Really::Gone;\nuse Moves;\nuse Really::Gone;\n"), 0o644))
+		out, err := runCheckErr(t, file, "-I", filepath.Dir(file))
+		require.Error(t, err)
+		assert.Contains(t, out, "a.pl:1:17: error: Can't locate Really/Gone.pm")
+		assert.Equal(t, 1, strings.Count(out, "a.pl:"), "the error says it: %s", out)
+	})
+	t.Run("JSON::PP", func(t *testing.T) {
+		p := perltest.Perl542(t)
+		assert.Contains(t, noted(t, p.Privlib, "use JSON::PP; use Really::Gone;\n", nil), "a.pl:1:31: info: Really::Gone is not found, but perl may look elsewhere: ")
+		assert.Contains(t, noted(t, p.Privlib, "use FindBin;\nuse lib \"$FindBin::Bin/lib\";\nuse Really::Gone;\n", nil),
+			"a.pl:3:17: info: Really::Gone is not found, but perl may look elsewhere: the file's use lib: an entry is computed")
+	})
+	mods := map[string]string{
+		"Moves.pm":  "package Moves;\nsub import { unshift @INC, compute() }\nsub compute { () }\n1;\n",
+		"Begins.pm": "package Begins;\nBEGIN { eval compute() }\n1;\n",
+		"lib.pm":    "package lib;\nsub import {}\n1;\n",
+		"Edits.pm":  "package Edits;\nBEGIN { unshift @INC, compute() }\n1;\n",
+	}
+	for _, c := range []struct{ src, at, why string }{
+		{"use Moves;\nuse Really::Gone;\n1;\n", "2:17", "Moves's import may change @INC"},
+		{"use Moves;\nuse Really::Gone;\nuse Really::Gone;\nfoo(1);\n", "2:17", "Moves's import may change @INC"},
+		{"use Moves;\nBEGIN { require Really::Gone }\n1;\n", "2:30", "Moves's import may change @INC"},
+		{"use Begins;\nuse Really::Gone;\n", "2:17", "the BEGIN block at line 2 of Begins writes what the loader does not read"},
+		{"use Edits;\nuse Really::Gone;\n", "2:17", "line 2 of Edits: "},
+		// the file's own edit is what a reader can settle, whatever came before it
+		{"use Moves;\nuse lib \"$Moves::d/hid\"; use Really::Gone;\n", "2:42", "the file's use lib: an entry is computed"},
+		{"use lib $ENV{X};\nuse Moves;\nuse Really::Gone;\n", "3:17", "the file's use lib: an entry is computed"},
+		{"use Moves;\nuse Begins;\nuse Really::Gone;\n", "3:17", "the BEGIN block at line 2 of Begins writes"}, // the last
+		{"use Moves;\nBEGIN { unshift @INC, $Moves::d }\nuse Really::Gone;\n", "3:17", "line 2: an @INC edit: an entry is computed"},
+		{"use Moves;\nBEGIN { eval { require Really::Gone } }\n1;\n", "", ""},
+		{"use Moves;\nuse strict;\n1;\n", "", ""},
+		{"use Moves;\n1;\n", "", ""},
+	} {
+		out := noted(t, t.TempDir(), c.src, mods)
+		if c.at == "" {
+			assert.NotContains(t, out, "a.pl:", c.src)
+			continue
+		}
+		assert.Contains(t, out, "a.pl:"+c.at+": info: Really::Gone is not found, but perl may look elsewhere: "+c.why, c.src)
+		assert.Contains(t, out, "hint: install Really::Gone, or name its directory with -I", c.src)
+		assert.Equal(t, 1, strings.Count(out, "a.pl:"), "%s: %s", c.src, out)
+	}
+}
+
+// TestHintForFileNotFoundByPath: a file required by ./ or ../ and not found is a note at the require, whose hint is to
+// run psc where perl runs, since perl looks from its working directory and nowhere on @INC.
+func TestHintForFileNotFoundByPath(t *testing.T) {
+	out := noted(t, t.TempDir(), "BEGIN { require '../../t/test.pl' }\nis(1, 1);\n", nil)
+	assert.Contains(t, out, "a.pl:1:35: info: ../../t/test.pl is not found from ")
+	assert.Contains(t, out, "hint: run psc from the directory perl runs in")
+	assert.Equal(t, 1, strings.Count(out, "a.pl:"), out)
 }
 
 // TestMissingModuleWithoutConfig: where the project's perl is found but its Config.pm is not, perl may have a missing

@@ -145,7 +145,7 @@ func TestFeatureReadingsFromCommittedDerivation(t *testing.T) {
 	}
 }
 
-// TestStrongWordsArePerls: the grammar marks Strong the named operators perl 5.42.0 parses as themselves beside a sub
+// TestStrongWordsArePerls: the grammar marks Strong the named operators and keywords perl 5.42.0 parses as themselves beside a sub
 // of their name, as testdata/strong.txt records it for each, and no other word; the mark is CORE.tpm's where it declares
 // the word and perly.go's where it does not; and the embedded token table holds the same words.
 func TestStrongWordsArePerls(t *testing.T) {
@@ -176,9 +176,9 @@ func TestStrongWordsArePerls(t *testing.T) {
 		if d.Key.Strong {
 			marked[w] = true
 		}
-		named := slices.Contains([]string{"UNIOP", "LSTOP", "LOOPEX", "KW_REQUIRE"}, d.Terminal) && !strings.HasPrefix(w, "-")
+		named := (slices.Contains([]string{"UNIOP", "LSTOP", "LOOPEX", "PHASER"}, d.Terminal) || strings.HasPrefix(d.Terminal, "KW_")) && !strings.HasPrefix(w, "-")
 		if _, ok := perl[w]; named && !ok {
-			t.Errorf("%s is a named operator testdata/strong.txt does not ask perl about", w)
+			t.Errorf("%s is a named operator or a keyword testdata/strong.txt does not ask perl about", w)
 		}
 	}
 	for w, strong := range perl {
@@ -189,7 +189,7 @@ func TestStrongWordsArePerls(t *testing.T) {
 	names := coreNames(t)
 	for w := range marked {
 		if _, ok := perl[w]; !ok {
-			t.Errorf("%s is marked strong and is no named operator", w)
+			t.Errorf("%s is marked strong and is no named operator or keyword", w)
 		}
 	}
 	for _, d := range grammar.PerlyClasses() {

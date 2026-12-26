@@ -77,6 +77,16 @@ func TestDefinitionAt(t *testing.T) {
 		"my <$r; print $#{^$r};",
 		"my <$fh; my $l = <^$fh>;",
 		"<sub f { 1 } my @s = sort ^f 1, 2;",
+		"<sub f { 1 } my @s = sort(^f 1, 2);",
+		"<sub f { 1 } my @s = sort(^f(1, 2));",
+		"my <$x; for my $x (^$x) { 1 }",
+		"my <$x; my @y = (my $x, ^$x);",
+		"my $x; my @y = (my <^$x, $x);",
+		"my <$x; my $x = ^$x;",
+		"my $x; my <$x = $x; print ^$x;",
+		"use v5.40; my <$e; try { 1 } catch ($e) { 1 } print ^$e;",
+		"use v5.40; my $e; try { 1 } catch (<$e) { print ^$e }",
+		"use v5.36; my <$x; for my ($x, $y) (^$x, 1) { 1 }",
 		"print ^$_;",
 		"package P; sub f { 1 } package Q; ^f();",
 		"^length('x');",
@@ -117,10 +127,10 @@ func TestOutline(t *testing.T) {
 
 func TestOutlineRedeclared(t *testing.T) {
 	var got []string
-	for _, s := range positioned(t, "my $x; my $x; { our $x = 1 }\n").Outline() {
+	for _, s := range positioned(t, "use v5.40; my $x; my $x = $x; { our $x = 1 } try { 1 } catch ($x) { 1 }\n").Outline() {
 		got = append(got, fmt.Sprint(s.Name, "@", s.StartByte))
 	}
-	if want := []string{"$x@3", "$x@10", "$x@20"}; !slices.Equal(got, want) {
+	if want := []string{"$x@14", "$x@21", "$x@36", "$x@62"}; !slices.Equal(got, want) {
 		t.Errorf("%v, want %v", got, want)
 	}
 }

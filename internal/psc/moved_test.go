@@ -503,3 +503,47 @@ func TestWholeLinesTouchNoOther(t *testing.T) {
 	e, _ = newTextEdit([]byte("a $x;\n"), []byte("a a $x;\n"))
 	assert.True(t, e.touches(byteSpan{2, 4}), "what is put before $x on its line touches it")
 }
+
+// TestDeclarationStartsAtItsOwnWord: a line typed key by key above a declaration that begins as it does leaves the
+// declaration on its own line at every key, though the keyword typed first is the same as its own.
+func TestDeclarationStartsAtItsOwnWord(t *testing.T) {
+	for _, c := range []struct{ typed, declaration, use string }{
+		{"my $n = 1;\n", "my @names = (1);", "@names;"},
+		{"our $n = 1;\n", "our @names = (1);", "@names;"},
+		{"sub new { 2 }\n", "sub foo { 1 }", "foo;"},
+		{"sub foo2 { 2 }\n", "sub foo { 1 }", "foo;"},
+		{"package A;\n", "package B;", ""},
+		{"my ($a, $b) = 1;\n", "my ($c, $d) = 1;", "$d;"},
+		{"my ($a, $b) = 1;\n", "my ($c, $d) = 1;", "$c;"},
+		{"my (\n  $a) = 1;\n", "my (\n  $c,\n  $d) = 1;", "$d;"},
+		{"sub\n  new { 2 }\n", "sub\n  foo { 1 }", "foo;"},
+	} {
+		k := openKept(t, "say 0;\n"+c.declaration+"\n"+c.use+"\n<<here>>\n")
+		k.replace("<<here>>", "<<broken>>")
+		whole, answers := k.outline(), 0
+		for i := range c.typed {
+			k.replace(c.typed[:i]+c.declaration, c.typed[:i+1]+c.declaration)
+			for name, is := range k.outline() {
+				require.Equal(t, whole[name], is, "%q typed: %s in the outline", c.typed[:i+1], name)
+				answers++
+			}
+			if c.use != "" {
+				if def := k.definition("\n" + c.use); def != "" {
+					require.Contains(t, whole, strings.TrimSuffix(c.use, ";"))
+					require.Equal(t, whole[strings.TrimSuffix(c.use, ";")], def, "%q typed", c.typed[:i+1])
+				}
+			}
+		}
+		assert.Greater(t, answers, len(c.typed)/2, "%q: it is listed at most keys", c.declaration)
+	}
+}
+
+// TestDeclarationWithChangedStart: where what stands before a declared name was edited, the name is the start.
+func TestDeclarationWithChangedStart(t *testing.T) {
+	k := openKept(t, "my ($c, $d) = 1;\nprint $d;\n")
+	k.replace("print $d;", "print $d; <<broken>>")
+	require.Equal(t, "my ($c, $d) = 1;", k.definition("$d;"))
+	k.replace("$c,", "$cc,")
+	assert.Equal(t, "$d) = 1;", k.definition("$d;"))
+	assert.NotContains(t, k.outline(), "$c")
+}

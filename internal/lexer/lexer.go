@@ -207,7 +207,8 @@ type Token struct {
 	// take the slot, so the handle is decided once.
 	TermFollows bool
 
-	// LexSub is set on a Word naming a lexical sub in scope (`my`, `our` or
+	// LexSub is set on a Word calling the sub that takes a builtin's place
+	// (State.WithReplaced), and on one naming a lexical sub in scope (`my`, `our` or
 	// `state sub`) where no operator is expected: toke.c checks the pad
 	// before the keyword table there (yyl_keylookup), so the word is the
 	// sub's call whatever keyword it spells. The declaration's own name is
@@ -457,6 +458,7 @@ type lexer struct {
 	// its last answer, toldScopes what to restore where a block ends, and openUses each use or no whose statement is
 	// open, one in the arguments of another after it. See noteFeatures.
 	hook       FeatureHook
+	replaced   func(word, pkg string, at int) int // nil, or as State.WithReplaced has it
 	told       Features
 	toldScopes []featureScope
 	openUses   []openUse
@@ -484,17 +486,15 @@ type lexer struct {
 	// inFormat is set when the picture body should be taken next.
 	inFormat bool
 	// constSubs are the names declared with the empty prototype -- `use
-	// constant NAME`, the keys of `use constant {...}`, `sub NAME () {...}`.
-	// A value has been produced after one, so an operator follows, as perl's
-	// lexer decides from the symbol table. constState and the rest track the
-	// declaration being read; see noteConstSub.
-	//
-	// ponytail: one table for the file; perl scopes these to a package.
+	// constant NAME`, the keys of `use constant {...}`, `sub NAME () {...}`
+	// -- without their package. A value has been produced after one, so an
+	// operator follows, as perl's lexer decides from the symbol table; subs
+	// says which package's it is (declaredSub). constState and the rest track
+	// the declaration being read; see noteConstSub.
 	constSubs map[string]bool
 	// subs are the names `sub NAME` and `use constant` declare, in full (see
-	// qualify), each true where its prototype is empty; read by
-	// wordTakesTerm.
-	subs map[string]bool
+	// qualify), each with what its prototype is; read by declaredSub.
+	subs map[string]declaredAs
 	// declsShared is set where OnDemand's forks share subs and constSubs, which a write then copies (ownDecls).
 	declsShared bool
 	// packages are the `package NAME` declarations in force, innermost
@@ -651,6 +651,9 @@ func (l *lexer) emit(k Kind, start int) {
 		}
 		l.branch = branch{}
 	}
+	if reading == ReadDefault && k == Word && l.hook != nil {
+		reading = l.declaredBrace(start)
+	}
 	l.trackBrackets(k, start)
 	if k != Whitespace && k != Comment && start < l.pos {
 		switch l.src[start] {
@@ -743,8 +746,12 @@ func (l *lexer) emit(k Kind, start int) {
 		l.globStar = k == Operator && l.pos-start == 1 && l.src[start] == '*' &&
 			l.expect != XOperator && l.expect != XPostDeref && l.attrArgDepth == 0
 	}
+	text := l.src[start:l.pos]
+	if l.toks[len(l.toks)-1].LexSub {
+		text = nil // the word is a sub's, so no keyword table has it: `my sub time ($) {5} time /3/`
+	}
 	l.expect = l.expect.after(k, transition{
-		text:            l.src[start:l.pos],
+		text:            text,
 		closedBlock:     l.closedBlock,
 		closedTermBlock: l.closedTermBlock,
 		nextIsOpenBrace: l.peekIsOpenBrace(),
@@ -754,9 +761,7 @@ func (l *lexer) emit(k Kind, start int) {
 		// spells: perl 5.44.0 reads `&gt*&;` as `&gt * &;`.
 		// A keyword stays the keyword unless a lexical sub shadows it here
 		// (LexSub): `our sub if() {42} $x = if if if` is `$x = if() if if()`.
-		// shortcut: constSubs is by bare name for the whole file, as in
-		// wordTakesTerm; upgrade both sites together.
-		declaredNiladic: k == Word && (l.constSubs[string(l.src[start:l.pos])] && (l.toks[len(l.toks)-1].LexSub || !IsKeyword(string(l.src[start:l.pos]))) ||
+		declaredNiladic: k == Word && (l.declaredNiladic(start) && (l.toks[len(l.toks)-1].LexSub || !IsKeyword(string(l.src[start:l.pos]))) ||
 			l.afterFuncSigilAt(len(l.toks)-1) || globName),
 		// Only a WORD can need the lookahead, or the `(` of a block-taking
 		// word's parenthesised call. Every other token would pay a byte scan

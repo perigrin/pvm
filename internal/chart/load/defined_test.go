@@ -305,11 +305,11 @@ func TestLoaderEmptyPrototypeExportIsTerm(t *testing.T) {
 
 // TestLoaderRequiredUnreadModuleIsGap: a module the chart refuses, or reads more than one way, defines what the loader
 // does not read, so where a module requires it, by a top-level require or a BEGIN block's, the gap reaches the use
-// that loads that module, as it does through a use. perl 5.42.0 accepts N (`sub g {1} my $s = g {1};`), which the chart
-// refuses, and with M requiring N, `perl -I. -MO=Deparse -e 'use M; N::h->new;'` prints `N::h()->new;`.
+// that loads that module, as it does through a use. perl 5.42.0 accepts N (`use constant lock => 5; sub lock ($); my
+// $s = lock / 3;`), which the chart refuses, and with M requiring N, `perl -I. -MO=Deparse -e 'use M; N::h->new;'` prints `N::h()->new;`.
 func TestLoaderRequiredUnreadModuleIsGap(t *testing.T) {
 	dir := modules(t, map[string]string{
-		"N.pm":      "package N; sub g {1} my $s = g {1}; sub N::h { 1 } 1;\n",
+		"N.pm":      "package N; use constant lock => 5; sub lock ($); my $s = lock / 3; sub N::h { 1 } 1;\n",
 		"Helper.pm": "package Helper;\nsub install { }\n1;\n",
 		"Amb.pm":    "package Amb;\nuse Helper;\nsub a { 1 }\nHelper::install *alias = sub { 1 };\n1;\n",
 		"MR.pm":     "package MR;\nrequire N;\n1;\n",

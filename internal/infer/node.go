@@ -17,8 +17,9 @@ import (
 
 // NodeAnalysis is what AnalyzeNode finds over one parse, keyed by each node's identity.
 type NodeAnalysis struct {
-	// Types is each node's type: at a node with several readings, the join of what each reading gives. A node with
-	// no type has no entry.
+	// Types is each node's type: at a node with several readings, the join of what each reading gives, or none where
+	// they give different types and it is settled on no reading, or only as if nothing unread brings the package it turns
+	// on. A node with no type has no entry.
 	Types map[cst.ID]types.Type
 	// Readings is, at a node with several readings, each reading's type, by reading.
 	Readings map[cst.ID][]types.Type
@@ -81,11 +82,11 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	w.several = map[cst.ID]int{}
 	w.ours, w.xs = map[string][]int{}, map[string]bool{}
 	w.named, w.uses = map[cst.ID]bool{}, map[int]string{}
-	w.never = map[cst.ID]bool{}
+	w.never, w.pending = map[cst.ID]bool{}, map[int]bool{}
 	w.ranThrough = map[cst.ID]*guardResult{}
 	w.evals = map[cst.ID]types.Type{}
-	w.brings, w.packages = map[int][]string{}, map[string]int{}
-	w.firstLoad = math.MaxInt
+	w.brings, w.packages, w.partly = map[int][]string{}, map[string]int{}, map[int]bool{}
+	w.firstLoad, w.tail = math.MaxInt, math.MaxInt
 	w.quoted, w.aggregate = w.wordPlaces(root)
 	w.walk(root)
 	w.res.Types, w.res.Readings, w.res.Kept, w.res.Parens, w.res.names = w.types, w.readingTypes, w.kept, w.parens, w.names
@@ -178,6 +179,11 @@ type nodeWalk[N cst.Node[N]] struct {
 	// finds them: perl knows the name in the rest of its own statement already.
 	ours   map[string][]int
 	simple []cst.Span
+	// late is, for each statement or condition that uses a name it declares, the declarations of such names, by the
+	// node; pending marks each, by where its name starts, while the node is being walked. perl has the name in force
+	// only after it: 5.42.0 blesses the first $x of `my $x = {}; my @y = (my $x = undef, bless $x, 'F')`.
+	late    map[cst.ID][]lateName
+	pending map[int]bool
 	// xs is the packages the file loads C code for, whose subs no source shows.
 	xs map[string]bool
 	// named marks the word alone in the braces of `*{X}` or `&{X}`: a name there, though a sub X is declared.
@@ -186,8 +192,15 @@ type nodeWalk[N cst.Node[N]] struct {
 	uses map[int]string
 	// brings is the words the literal lists of a `use`, or of the imports in a BEGIN block, name, by where it ends.
 	brings map[int][]string
-	// packages is where the file first names each package, by which perl has it.
+	// packages is where the file first names each package, by which perl has it, in the few forms known to: a variable, a
+	// call with parentheses, a handle opened. doubts is the other text that may name one, tail the byte all text from which
+	// may, and doubted where the first that may name each package starts, made when first asked for.
 	packages map[string]int
+	doubts   []doubt
+	tail     int
+	doubted  map[string]int
+	// partly is where each `use` or BEGIN block ends that imports by a list not all literal words.
+	partly map[int]bool
 	// firstLoad is where the first statement that may load a module as perl compiles ends, one of a pragma aside.
 	firstLoad int
 	// several is every node with several readings, and how many it has.
@@ -202,6 +215,11 @@ type nodeWalk[N cst.Node[N]] struct {
 	// bodyEnd notes, for the loop whose body is being walked, what the body has replaced where it is taken to end; nil in
 	// an arm of the body, whose end is not the body's.
 	bodyEnd func()
+	// depth is how many alternatives the walk is in, and jumps the label, or "", of each next, last or redo before it in
+	// the loops around it, which may skip it. label is that of the statement being walked.
+	depth int
+	jumps []string
+	label string
 	// defined is the calls a condition proves defined where the walk is, as written, as definedCalls says.
 	defined []string
 	// never is each `&&` or `and` walked whose left cannot hold, `defined $x && ...` of an undef $x.
@@ -225,6 +243,9 @@ func (w *nodeWalk[N]) walk(n N) types.Type {
 		w.types[id] = types.Any
 		return types.Any
 	}
+	if late := w.late[id]; late != nil {
+		defer w.declareLate(late)()
+	}
 	var t types.Type
 	switch k := n.Readings(); k {
 	case 0:
@@ -246,6 +267,8 @@ func (w *nodeWalk[N]) walk(n N) types.Type {
 // the variable held before is joined in too. arm reports whether it always exits, as a branch ending in `return` does;
 // an arm that exits joins nothing.
 func (w *nodeWalk[N]) alternatives(k int, exhaustive bool, arm func(int) bool) {
+	w.depth++
+	defer func() { w.depth-- }()
 	w.arms(k, exhaustive, arm, nil)
 }
 
@@ -338,9 +361,13 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 			sym.ElemType = types.Join(sym.ElemType, s.ElemType)
 			sym.KeyTypes = joinKeys(sym.KeyTypes, s.KeyTypes)
 			sym.PossibleUndef = sym.PossibleUndef || s.PossibleUndef
+			sym.earlierTurn = max(sym.earlierTurn, s.earlierTurn)
 			if s.ClassType != sym.ClassType {
 				sym.ClassType = ""
 			}
+		}
+		if was.ElemType != types.Unknown && slices.ContainsFunc(vals, func(s Symbol) bool { return s.ElemType == types.Unknown }) {
+			sym.ElemType = types.Unknown // an arm that lost what the elements were may have written any
 		}
 		if missing { // perl may not have it, or has another of its name
 			sym = joinRest(sym, Symbol{})
@@ -438,11 +465,16 @@ func (w *nodeWalk[N]) valueOf(n N) types.Type {
 }
 
 // report records d once. Inside a reading being weighed it is held with that reading, and reported only if the
-// reading is kept.
+// reading is kept. Only then does one that rests on an import the loader did not read become a note: while readings are
+// weighed it counts as what it is without that import.
 func (w *nodeWalk[N]) report(d Diagnostic) {
 	if k := len(w.weighing); k > 0 {
 		w.weighing[k-1].hold(d)
 		return
+	}
+	if u := d.Unread; u.Module != "" { // perigrin, 2026-12-24: "accepted with a note unless we know exactly why perl would reject something"
+		d.Severity = Info
+		d.Message += ", unless " + u.Module + " changes that; it was not read in full: " + u.Reason
 	}
 	if d.Code == CodeAmbiguous && w.ambiguousAt(d) {
 		return
@@ -507,6 +539,29 @@ func (w *nodeWalk[N]) items(n N) []N {
 	return []N{n}
 }
 
+// lastItem is the last of n's items, without a visit to those before it; it has none where n is empty.
+func (w *nodeWalk[N]) lastItem(n N) (N, bool) {
+	for {
+		u, rule := w.unwrap(n)
+		switch rule {
+		case "listexpr ::= listexpr PERLY_COMMA term":
+			return u.Child(0, 2), true
+		case "listexpr ::= listexpr PERLY_COMMA":
+			n = u.Child(0, 0)
+		case "optexpr ::= empty", "optlistexpr ::= empty", "empty ::=":
+			return n, false
+		default:
+			return n, true
+		}
+	}
+}
+
+// isList is whether n is a list with a comma of its own, read one way.
+func (w *nodeWalk[N]) isList(n N) bool {
+	_, rule := w.unwrap(n)
+	return nodeRules[rule] == rList
+}
+
 // parenthesized is the list inside n where n is a term written in parentheses, `(EXPR)` or `()`.
 func (w *nodeWalk[N]) parenthesized(n N) ([]N, bool) {
 	u, rule := w.unwrap(n)
@@ -548,6 +603,9 @@ func (w *nodeWalk[N]) variable(n N) (sigil, name string, ok bool) {
 	sigil, name = leaf[:1], leaf[1:]
 	if strings.HasPrefix(name, "{") && strings.HasSuffix(name, "}") {
 		name = name[1 : len(name)-1]
+	}
+	if w.pending[u.Span().Start] {
+		name += pendingMark
 	}
 	return sigil, name, true
 }

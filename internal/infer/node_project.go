@@ -95,16 +95,17 @@ func (idx *NodeProjectIndex) AnalyzeSource(path string, src []byte) (*NodeFileAn
 		return a, nil
 	}
 	loaded := idx.Cache.LoadINC(src, idx.inc)
-	s, ref, err := cst.Parse(src, loaded.Scope())
+	s, ref, err := cst.ParseFrom(loaded.Resolved(src), src, loaded.Scope())
 	if err != nil {
 		return nil, err
 	}
 	if s == nil {
-		// what an import not read may have brought is in the scope once the loader's own parse has accepted the file
-		if ok, err := loaded.Accepts(src); err != nil {
+		f, err := loaded.Retry(src, ref)
+		if err != nil {
 			return nil, err
-		} else if ok {
-			if s, ref, err = cst.Parse(src, loaded.Scope()); err != nil {
+		}
+		if f != nil {
+			if s, _, err = cst.ParseFrom(f, src, loaded.Scope()); err != nil {
 				return nil, err
 			}
 		}

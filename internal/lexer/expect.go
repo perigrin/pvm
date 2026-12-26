@@ -102,7 +102,7 @@ func (e Expect) wantsTerm() bool {
 // emit, so a new input here is added in one place, and a call site that reads
 // `after(k, t)` cannot silently pass its booleans in the wrong order.
 type transition struct {
-	// text is the token's source bytes, for the keyword table.
+	// text is the token's source bytes, for the keyword table; nil for a word a sub has taken from it (LexSub).
 	text []byte
 	// closedBlock is set when this token is a `}` that closed a block rather
 	// than a subscript. See trackBrackets.

@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -121,9 +122,38 @@ func (c *chartChecker) open(path string, source []byte) (*infer.NodeFileAnalysis
 			res.Diagnostics[i].Suggestion = "write it in a form that has one reading: `Foo->new(1)` for `new Foo (1)`, or parentheses, as in `f(g(1))` for `f g(1)` and `(sub :lvalue { 1 })`"
 		}
 	}
-	diags := append(append(loaderDiagnostics(res), c.unsearched(res.Loaded)...), res.Diagnostics...)
+	diags := append(append(loaderDiagnostics(res), c.unsearched(res.Loaded)...), gathered(res.Diagnostics, source)...)
 	slices.SortStableFunc(diags, func(a, b infer.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
 	return res, diags, nil
+}
+
+// gathered is the diags of source with one note for all those that rest on the same unread import: the first in the
+// file, which says where the others are and what would settle them.
+func gathered(diags []infer.Diagnostic, source []byte) []infer.Diagnostic {
+	first, more, lines := map[load.Unread]int{}, map[int]int{}, map[int][]string{}
+	var out []infer.Diagnostic
+	slices.SortStableFunc(diags, func(a, b infer.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
+	for _, d := range diags {
+		if d.Unread.Module != "" {
+			if i, ok := first[d.Unread]; ok {
+				more[i]++
+				if line := strconv.Itoa(1 + bytes.Count(source[:d.StartByte], []byte("\n"))); !slices.Contains(lines[i], line) {
+					lines[i] = append(lines[i], line)
+				}
+				continue
+			}
+			first[d.Unread], d.Suggestion = len(out), settles(d.Unread)
+		}
+		out = append(out, d)
+	}
+	for i, n := range more {
+		at := "line " + lines[i][0]
+		if last := len(lines[i]) - 1; last > 0 {
+			at = "lines " + strings.Join(lines[i][:last], ", ") + " and " + lines[i][last]
+		}
+		out[i].Message += fmt.Sprintf(" (and %d more, at %s)", n, at)
+	}
+	return out
 }
 
 // refusal is the diagnostic for a file the chart refuses. After an import that was not read, or not in full, it is a
@@ -221,6 +251,8 @@ func refusedAt(r *infer.NodeRefusal, src []byte) string {
 func settles(u load.Unread) string {
 	file := strings.ContainsAny(u.Module, "./")
 	switch {
+	case u.NotFound() && (strings.HasPrefix(u.Module, "./") || strings.HasPrefix(u.Module, "../")):
+		return "run psc from the directory perl runs in"
 	case u.NotFound() && file:
 		return fmt.Sprintf("name the directory %s is in with -I", u.Module)
 	case u.NotFound():
@@ -268,8 +300,9 @@ func importErrors(l *load.Result) []infer.Diagnostic {
 }
 
 // loaderDiagnostics are perl's compile errors at the file's imports, and a note at a name the file uses and nothing read
-// declares, where an import not read in full may bring it: one for all the names the same imports may bring. An import
-// not read that nothing in the file turns on gets none.
+// declares, where an import not read in full may bring it: one for all the names the same imports may bring. A module not
+// found where perl may look elsewhere is a note at its first import, whether the file turns on it or not; any other
+// import not read that nothing in the file turns on gets none.
 func loaderDiagnostics(res *infer.NodeFileAnalysis) []infer.Diagnostic {
 	out := importErrors(res.Loaded)
 	failed := map[int]bool{}
@@ -279,6 +312,18 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis) []infer.Diagnostic {
 	note := func(at int, name, msg string, from load.Unread) {
 		out = append(out, infer.Diagnostic{StartByte: uint32(at), EndByte: uint32(at + len(name)), Severity: infer.Info,
 			Code: CodeUnreadImport, Message: msg, Suggestion: settles(from)})
+	}
+	noted := map[string]bool{}
+	for _, e := range res.Loaded.Errors {
+		noted[e.Module] = true // the error says it
+	}
+	for _, u := range res.Loaded.Withheld {
+		failed[u.Pos] = true
+		if !noted[u.Module] {
+			noted[u.Module] = true
+			out = append(out, infer.Diagnostic{StartByte: uint32(u.Pos - 1), EndByte: uint32(u.Pos), Severity: infer.Info,
+				Code: CodeUnreadImport, Message: u.Module + " is " + u.Reason, Suggestion: settles(u)})
+		}
 	}
 	type group struct {
 		first infer.Undeclared
@@ -292,7 +337,7 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis) []infer.Diagnostic {
 		}
 		explained[u.Byte] = true
 		if slices.ContainsFunc(u.From, func(g load.Unread) bool { return failed[g.Pos] }) {
-			continue // perl's error at the import says it
+			continue // perl's error, or the note, at the import says it
 		}
 		key := fmt.Sprint(u.From)
 		if groups[key] == nil {

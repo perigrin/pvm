@@ -59,9 +59,11 @@ type Gap struct {
 // (chart-rdscope), at Pos 0 and keyed by Name as RD keys it (the name in main, qualified in any other package), and
 // Local is RD's mark on a sub the file or a file it requires declares (the file's own are read from the forest, where
 // they are declared); upgrade, removing both, when the ratchet retires that figure.
+// Overrides is whether a builtin's name calls it, where no other sub's does (load.Decl.Overrides).
 type Import struct {
 	Name, Prototype                string
 	PrototypeKnown, Lexical, Local bool
+	Overrides                      bool
 	Pos                            int
 	Package                        string
 }
@@ -284,8 +286,6 @@ type resolver struct {
 	afterX int
 	// gaps are the loader gaps lookup gives, each once
 	gaps map[Gap]bool
-	// global is what globals gives, nil until it is asked
-	global map[string]int
 	// absent is the words that word finds undeclared, and wants the refusal's Wants, which prune gives
 	absent map[int]bool
 	wants  []Want
@@ -578,8 +578,15 @@ func (r *resolver) lookup(word string, k int) (sub, int) {
 		return d, declared
 	}
 	im, ok := r.imported(word, k)
+	global := false
+	if !(ok && im.Overrides) && lexer.IsKeyword(word) && k < r.n && r.s.Raw[r.s.Tokens[k].Index].LexSub {
+		// The sub in CORE::GLOBAL, whatever the package has: its own sub, or a constant, does not take a builtin's place.
+		if g, found := r.imported("CORE::GLOBAL::"+word, k); found {
+			im, ok, global = g, true, true
+		}
+	}
 	// A sub the file declares and an import of its name: whichever came last, as perl takes it.
-	if d, own := latest(r.subs[qualify(r.pkg[k], word)], k); own && (!ok || r.byte(d.from) >= im.Pos) {
+	if d, own := latest(r.subs[qualify(r.pkg[k], word)], k); own && !global && (!ok || r.byte(d.from) >= im.Pos) {
 		return d, declared
 	}
 	switch {
@@ -874,11 +881,6 @@ func (r *resolver) declaredPackage(name string, k int) bool {
 // called is the reading a declared sub's name at token k takes by its
 // prototype, as yyl_constant_op and yyl_subproto give it, marking the token
 // after it when that reading leaves PL_expect at XTERM.
-//
-// shortcut: wherever a branch below leaves a term expected (no prototype, or $, ;$, _, +, *, @, %, $$ and the like),
-// toke.c's XTERM reads a { after the call as an anonymous hash, which internal/lexer opens as a block unless its first
-// item is followed by , or => (01a1e9a2), so the forest has no reading of sub foo; foo {1}; and it is refused; upgrade
-// when the lexer reads that { as perl does (TestResolveKnownLimits).
 func (r *resolver) called(k int, proto string) []int {
 	g := r.g
 	if proto == "" {
@@ -942,54 +944,7 @@ func (r *resolver) termAfter(k int, set []int) {
 	if !named {
 		return
 	}
-	switch niladic, sure := r.override(k); {
-	case !niladic:
-		r.xterm(k + 1)
-	case sure:
-		r.expect(k+1, func(x int) bool { return g.infix[x] })
-	}
-}
-
-// override is whether a sub that takes the place of the named operator at token k has an empty prototype, so that an
-// operator follows it, and whether resolve is sure of that sub: perl takes one imported into the package, or one in
-// CORE::GLOBAL, and for lock any sub of the name, and none for a word that parses as itself (TokenTable.Strong).
-// shortcut: an import of prototype () is not sure, since the Scope does not say whether perl marks it imported
-// (GvIMPORTED_CV), nor is a CORE::GLOBAL sub, so both readings stand after either; upgrade when the loader records it.
-func (r *resolver) override(k int) (niladic, sure bool) {
-	w := r.text(k)
-	if r.tab.Tokens.Strong(w) {
-		return false, false
-	}
-	im, imported := r.imported(w, k)
-	if d, own := latest(r.subs[qualify(r.pkg[k], w)], k); own && (w == "lock" || imported) && (!imported || r.byte(d.from) >= im.Pos) {
-		return emptyProto(d.proto), true
-	}
-	if imported {
-		return emptyProto(im.Prototype), w == "lock"
-	}
-	at, ok := r.globals()[w]
-	return ok && at < k, false
-}
-
-// emptyProto is whether proto, as written, is an empty prototype: perl drops the white space inside one.
-func emptyProto(proto string) bool { return strings.Join(strings.Fields(proto), "") == "()" }
-
-// globals are the named operators the file gives a CORE::GLOBAL sub of prototype (), written `*CORE::GLOBAL::hex = sub ()`,
-// each by the first token it is given one at.
-// shortcut: no other way of writing it is seen, and a term is read after the operator; upgrade when the loader records
-// what CORE::GLOBAL holds.
-func (r *resolver) globals() map[string]int {
-	if r.global == nil {
-		r.global = map[string]int{}
-		for k := range r.n {
-			if w, ok := strings.CutPrefix(r.text(k), "CORE::GLOBAL::"); ok && r.is(k-1, "*") && r.is(k+1, "=") && k+3 < r.n && emptyProto(r.text(k+3)) {
-				if _, seen := r.global[w]; !seen {
-					r.global[w] = k
-				}
-			}
-		}
-	}
-	return r.global
+	r.xterm(k + 1)
 }
 
 // xterm marks token p as lexed with PL_expect at XTERM: where it can begin a
@@ -1068,9 +1023,10 @@ func buildPluginGrammar(tab *grammar.Tables) *pluginGrammar {
 
 // libraryOperators drops from f each PLUGIN_* reading but the one toke.c's tokentype_for_plugop gives the library
 // operator of the token's spelling whose use ends before it (the last such), then every alternative left without a
-// derivation. It returns what prune does. It is V1's pass: production narrows the lattice instead (narrow).
+// derivation. It returns what prune does. A parse narrows the lattice instead (narrow); this is for a forest built before
+// its scope was known (Resolved), and V1's pass.
 func libraryOperators(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope) int {
-	r := deadPlugins(tab, s, src, scope)
+	r, _ := deadPlugins(tab, s, src, scope)
 	if len(r.dead) == 0 {
 		return -1
 	}
@@ -1078,23 +1034,35 @@ func libraryOperators(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte,
 }
 
 // deadPlugins is a resolver of s whose dead are libraryOperators' (token, terminal) pairs, read from the token stream
-// and the scope alone.
-func deadPlugins(tab *grammar.Tables, s *lex.Stream, src []byte, scope Scope) *resolver {
+// and the scope alone; kept is whether a token keeps such a reading.
+func deadPlugins(tab *grammar.Tables, s *lex.Stream, src []byte, scope Scope) (r *resolver, kept bool) {
 	g := grammar.Derived(tab, buildPluginGrammar)
-	r := &resolver{tab: tab, s: s, src: src, n: len(s.Tokens), dead: map[[2]int]bool{}}
-	ends := operatorEnds(s.Raw, src, scope.LibraryOperators)
+	r = &resolver{tab: tab, s: s, src: src, n: len(s.Tokens), dead: map[[2]int]bool{}}
+	dead := g.dead(s.Raw, src, scope)
 	for k, t := range s.Tokens {
 		if !g.sets[t.TerminalSet] {
 			continue
 		}
-		keep := g.kept(s.Raw[t.Index], src, scope.LibraryOperators, ends)
+		gone := dead(t)
 		for _, x := range tab.TerminalSets[t.TerminalSet] {
-			if g.is[x] && x != keep {
+			if gone(x) {
 				r.dead[[2]int{k, x}] = true
+			} else if g.is[x] {
+				kept = true
 			}
 		}
 	}
-	return r
+	return r, kept
+}
+
+// dead is, for a token of raw, whether scope drops its reading as terminal x: a PLUGIN_* one that is not kept. The
+// lattice a parse recognizes and a forest built un-narrowed both lose what it says, and nothing else.
+func (g *pluginGrammar) dead(raw []lexer.Token, src []byte, scope Scope) func(lex.Token) func(x int) bool {
+	ends := operatorEnds(raw, src, scope.LibraryOperators)
+	return func(t lex.Token) func(int) bool {
+		keep := g.kept(raw[t.Index], src, scope.LibraryOperators, ends)
+		return func(x int) bool { return g.is[x] && x != keep }
+	}
 }
 
 // kept is the PLUGIN_* terminal kept for the word t, the level of the latest of ops of its name in scope at its byte,
@@ -1122,20 +1090,16 @@ func narrow(tab *grammar.Tables, s *lex.Stream, src []byte, scope Scope) (*lex.L
 // from raw and its own set, never by its index, so two edges from one byte narrow apart. It writes l's edges.
 func narrowLattice(tab *grammar.Tables, l *lex.Lattice[lex.None], raw []lexer.Token, src []byte, scope Scope) (*lex.Lattice[lex.None], bool) {
 	g := grammar.Derived(tab, buildPluginGrammar)
-	ends := operatorEnds(raw, src, scope.LibraryOperators)
-	dead := func(e lex.Edge) func(int) bool {
-		keep := g.kept(raw[e.Token.Index], src, scope.LibraryOperators, ends)
-		return func(x int) bool { return g.is[x] && x != keep }
-	}
+	dead := g.dead(raw, src, scope)
 	narrowed := slices.ContainsFunc(l.Edges, func(e lex.Edge) bool {
-		return g.sets[e.Token.TerminalSet] && slices.ContainsFunc(tab.TerminalSets[e.Token.TerminalSet], dead(e))
+		return g.sets[e.Token.TerminalSet] && slices.ContainsFunc(tab.TerminalSets[e.Token.TerminalSet], dead(e.Token))
 	})
 	if !narrowed {
 		return l, false
 	}
 	for k, e := range l.Edges {
 		if g.sets[e.Token.TerminalSet] {
-			l.Edges[k].Token.TerminalSet = recognize.SetID(tab, slices.DeleteFunc(slices.Clone(tab.TerminalSets[e.Token.TerminalSet]), dead(e)))
+			l.Edges[k].Token.TerminalSet = recognize.SetID(tab, slices.DeleteFunc(slices.Clone(tab.TerminalSets[e.Token.TerminalSet]), dead(e.Token)))
 		}
 	}
 	return l, true

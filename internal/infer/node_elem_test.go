@@ -195,3 +195,137 @@ func TestNodeInferEscapedElements(t *testing.T) {
 		}
 	}
 }
+
+// TestInPlaceChangeGivesANewType: `++`, `--`, s/// and tr/// may leave a number or a string where there was a reference or
+// an undef. Under -w perl 5.42.0 is silent on each program that wants 0, and warns "Use of reference ... as array index" on
+// those that want 1, but for the undef.
+func TestInPlaceChangeGivesANewType(t *testing.T) {
+	for src, want := range map[string]int{
+		`my @a = (5); my $x = {}; $x++; my $v = $a[$x];`:                                                   0,
+		`my @a = (5); my $x = {}; $x =~ s/.*/0/; my $v = $a[$x];`:                                          0,
+		`my @a = (5); my $x = {}; if (@a) { $x++ } my $v = $a[$x];`:                                        0,
+		`my @a = (5); my $x = {}; (my $y = $x) =~ s/.*/0/; my $v = $a[$y];`:                                0,
+		`my @a = (5); my @r = ({}); $r[0]++; my $v = $a[$r[0]];`:                                           0,
+		`my @a = (5); my @r = ({}); --$r[0]; my $v = $a[$r[0]];`:                                           0,
+		`my @a = (5); my @r = ({}); $r[0] =~ tr/0-9a-zA-Z()/0/d; my $v = $a[$r[0]];`:                       0,
+		`my @a = (5); my @r = ({}); for my $e (@r) { $e++ } my $v = $a[$r[0]];`:                            0,
+		`my @a = (5); my @r = ({}); s/.*/0/ for @r; my $v = $a[$r[0]];`:                                    0,
+		`my @a = (5); my %h = (n => {}); $h{n}++; my $v = $a[$h{n}];`:                                      0,
+		`my @a = (5); my $x = {n => {}}; $x->{n}++; my $v = $a[$x->{n}];`:                                  0,
+		`my $x = undef; $x++; print $x + 1;`:                                                               0,
+		`my @a = (5); my $x = {}; my $y = $x =~ s/.*/0/r; my $v = $a[$x];`:                                 1, // /r changes nothing
+		`my $x = {}; $x =~ s/z/5/; bless $x, "F";`:                                                         0, // no z is found
+		`package P { use overload "++" => sub { $_[0] } } my $x = {}; bless $x, "P"; $x++; bless $x, "Q";`: 0,
+		`my $y = undef; $y =~ tr/a/b/;`:                                                                    1, // "Use of uninitialized value $y in transliteration (tr///)"
+		`my @a = (5); my @r = ({}); my $t = "a"; $t =~ s/a/b/ for @r; my $v = $a[$r[0]];`:                  1, // writes no element
+		// The first five change a copy, or nothing.
+		`my @a = (5); my @r = ({}); for (@r) { (my $t = $_) =~ s/A/B/; } my $v = $a[$r[0]];`:            1,
+		`my @a = (5); my @r = ({}); my @m = map { (my $t = $_) =~ tr/A/B/; $t } @r; my $v = $a[$r[0]];`: 1,
+		`my @a = (5); my $x = {}; my $n = ($x =~ tr/a-z//); my $v = $a[$x];`:                            1,
+		`my @a = (5); my $x = {}; my $n = ($x =~ y{a-z\/}{}c); my $v = $a[$x];`:                         1,
+		`my @a = (5); my @r = ({}); for (@r) { my $n = tr/a-z//; } my $v = $a[$r[0]];`:                  1,
+		`my @a = (5); my $x = {}; $x =~ tr/0-9//cd; my $v = $a[$x];`:                                    0,
+		`my @a = (5); my $x = {}; $x =~ tr{0-9}{}cds; my $v = $a[$x];`:                                  0,
+	} {
+		if _, res, _ := indexed(t, load.INC{}, src); len(res.Diagnostics) != want {
+			t.Errorf("%s\n%v, want %d", src, res.Diagnostics, want)
+		}
+	}
+}
+
+// TestNodeOpenOnMaybeUndef: open makes a handle of an undef, also of one a loop or an if may have replaced. Perl 5.42.0 -w
+// is silent on each program that wants 0, and dies "Not a GLOB reference" on the other.
+func TestNodeOpenOnMaybeUndef(t *testing.T) {
+	const open = ` open($y, '<', '/dev/null') or die;`
+	for src, want := range map[string]int{
+		`my $y = undef; my @a = (); for (@a) { my $z = $y->{k} }` + open: 0,
+		`my $y = undef; if (@ARGV) { my $z = $y->{k} }` + open:           0,
+		`my $y = {};` + open: 1,
+	} {
+		if _, res, _ := indexed(t, load.INC{}, src); len(res.Diagnostics) != want {
+			t.Errorf("%s\n%v, want %d", src, res.Diagnostics, want)
+		}
+	}
+}
+
+// TestListBlockMayNotRun: the block of a map, a grep or a sort runs no times over an empty list, so what it writes only may
+// have been written. Perl 5.42.0 runs each of the first programs and says nothing, and dies "Can't bless non-reference
+// value" on the others, whose undef is only possible here and reported only under WarnPossibleUndef.
+func TestListBlockMayNotRun(t *testing.T) {
+	const open = ` open($y, '<', '/dev/null') or die; close $y;`
+	checkDiags(t, infer.Options{}, []diagCase{
+		{`my $y = undef; my @a = (); my @m = map { $y->{k} } @a;` + open, nil},
+		{`my $y = undef; my @a = (); my @m = map $y->{k}, @a;` + open, nil},
+		{`my $y = undef; my @a = (); my @m = grep { $y->{$_} } @a;` + open, nil},
+		{`my $y = undef; my @a = (); my @m = sort { $y->{$a} cmp $y->{$b} } @a;` + open, nil},
+		{`my $f = \*STDOUT; my @a = (); my @m = map { $f = {}; 1 } @a; close $f;`, nil},
+	})
+	possible := []string{"type-mismatch call to bless: argument 1 expects Ref, got Undef|HashRef"}
+	checkDiags(t, infer.Options{WarnPossibleUndef: true}, []diagCase{
+		{`my @a = (); my $y = undef; my @m = map { $y->{k} } @a; bless $y, 'Foo';`, possible},
+		{`my @a = (); my $y = undef; my @m = grep { $y->{$_} } @a; bless $y, 'Foo';`, possible},
+		{`my $c = 0; my $y = $c ? {} : undef; my @l = (); my @m = map { defined $y ? 1 : $y->{k} } @l; bless $y, 'Foo';`, possible},
+	})
+}
+
+// TestElementsAnArmForgets: elements that a branch, a loop or a list block may have written in a way out of sight are not
+// known after it. Perl 5.42.0 -w runs each program of the first group without a word, and warns "Use of reference ... as array index" on
+// the last.
+func TestElementsAnArmForgets(t *testing.T) {
+	const z = `sub z { $_[0] = \*STDOUT } my $c = 1; `
+	checkDiags(t, infer.Options{}, []diagCase{
+		{z + `my %h = (n => []); my @m = map { z($h{n}); 1 } values %h; print fileno($h{n});`, nil},
+		{z + `my %h = (n => []); if ($c) { z($h{n}) } print fileno($h{n});`, nil},
+		{z + `my @r = ([]); for (1) { z($r[0]) } print fileno($r[0]);`, nil},
+		{`my %h = (n => 1); my $r = \$h{n}; $h{n} = []; $$r = \*STDOUT; print fileno($h{n});`, nil},
+	})
+	checkDiags(t, infer.Options{}, []diagCase{
+		{`my $c = 1; my @a = (5); my @r = ({}); if ($c) { $r[0] = []; } my $v = $a[$r[0]];`,
+			[]string{"type-mismatch array index expects Num, got ArrayRef|HashRef"}},
+	})
+}
+
+// TestNodeValueOfAnEarlierTurn: a use that a loop's first turn may skip may find what an earlier turn assigned, so an undef
+// from before the loop is only possible there. One that the first turn comes to finds the undef. Perl 5.42.0 -w runs each
+// program of the first group and says nothing, and dies "Can't bless non-reference value" on those of the second.
+func TestNodeValueOfAnEarlierTurn(t *testing.T) {
+	const undef = "type-mismatch call to bless: argument 1 expects Ref, got Undef"
+	for _, src := range []string{
+		`my $x = undef; for my $i (1, 2) { bless($x, 'F') if $i == 2; $x = {} }`,
+		`my $x = undef; for (my $i = 1; $i < 3; $i++) { if ($i == 2) { bless($x, 'F') } $x = {} }`,
+		`my $x = undef; my $i = 0; while ($i++ < 2) { $i == 2 && bless($x, 'F'); $x = {} }`,
+		`my $x = undef; my $i = 0; until ($i++ > 1) { $i == 1 || bless($x, 'F'); $x = {} }`,
+		`my $x = undef; my $i = 0; do { $i++ ? bless($x, 'F') : 1; $x = {} } while $i < 2;`,
+		`my $x = undef; ($_ == 2 and bless($x, 'F')), $x = {} for 1, 2;`,
+		`my $x = undef; for (1, 2) { if ($_ == 1) { $x = {}; next } bless($x, 'F'); }`,
+		`my $x = undef; O: for (1, 2) { for my $i (1) { if ($_ == 1) { $x = {}; next O } } bless($x, 'F'); }`,
+		`my $x = undef; for (1, 2) { if ($_ == 1) { $x = {}; next } { bless($x, 'F') } }`,
+		`my $x = undef; for (1, 2) { do { if ($_ == 1) { $x = {}; next } } while 0; bless($x, 'F') }`,
+	} {
+		checkDiags(t, infer.Options{}, []diagCase{{src, nil}})
+	}
+	checkDiags(t, infer.Options{WarnPossibleUndef: true}, []diagCase{
+		{`my $x = undef; for my $i (1, 2) { bless($x, 'F') if $i == 2; $x = {} }`, []string{undef}},
+	})
+	checkDiags(t, infer.Options{}, []diagCase{
+		{`my $x = undef; for (1, 2) { bless($x, 'F'); $x = {} }`, []string{undef}},
+		{`my $x = undef; my $i = 0; do { bless($x, 'F'); $x = {} } while $i++ < 2;`, []string{undef}},
+		{`my $x = undef; for (1, 2) { for my $i (1) { next if $i } bless($x, 'F'); $x = {} }`, []string{undef}},
+		{`my $x = undef; for (1, 2) { bless($x, 'F') if @ARGV == 0 }`, []string{undef}},
+		{`my $x = {}; for (1, 2) { $x = undef; bless($x, 'F') if $_; $x = {} }`, []string{undef}},
+		{`my $x = undef; for (1, 2) { bless($x, 'F') if $_; my $x = {}; }`, []string{undef}},
+		{`my $x = undef; my %h; for (1, 2) { bless($x, 'F') if $_; $h{$x} = 1 }`, []string{undef}},
+		{`my $x = undef; O: for (1, 2) { I: for my $i (1, 2) { next I if $i == 1 } bless($x, 'F'); $x = {} }`, []string{undef}},
+		{`my $x = undef; for (1, 2) { sub h { next } bless($x, 'F'); $x = {} }`, []string{undef}},
+		{`my $x = undef; for (1, 2) { undef $x; bless($x, 'F') if $_; $x = {} }`, []string{undef}},
+		{`my $x = undef; for (1, 2) { bless($x, 'F') if !defined $x; $x = {} }`, []string{undef}},
+		{`my $x = undef; for (1, 2) { if (defined $x) { 1 } else { bless($x, 'F') } $x = {} }`, []string{undef}},
+		{`my $x = undef; while (bless($x, 'F')) { $x = {}; last }`, []string{undef}},
+		{`my $x = undef; for (1) { $x = {} if @ARGV; } bless($x, 'F');`, []string{undef + "|HashRef"}},
+		{`my $x = undef; { for (1) { $x = {} if @ARGV; last if $x } } bless($x, 'F');`, []string{undef + "|HashRef"}},
+	})
+	// As in Sys::Syslog, which sets both at the end of a turn.
+	checkDiags(t, infer.Options{}, []diagCase{
+		{`my $f; my $t = undef; for (1, 2) { print 1 if $f && 5 - $t > 60; $f = 1; $t = 3 }`, nil},
+	})
+}

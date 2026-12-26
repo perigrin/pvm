@@ -20,7 +20,7 @@ import (
 )
 
 // cacheLimit is the heap a ModuleCache holds at most, as sizeOf counts it.
-const cacheLimit = 80 << 20
+const cacheLimit = 160 << 20
 
 // ModuleCache holds what loads have read of modules, so that a load after them parses a module only where something it
 // is read under differs. A load with it gives what one without it gives: a module's statements depend on the @INC, the
@@ -33,18 +33,23 @@ type ModuleCache struct {
 	size, limit int
 	clock       int // counts the uses of a reading, by which the least recently used is known
 	reads       int // counts the paths parsed
+	sourced     int // counts the sources read for their hints
 }
 
-// readingKey is a source, decoded, whether it was UTF-16, and whether it is read as a `.tpm`'s declarations.
+// readingKey is a source, decoded, whether it was UTF-16, and whether it is read as a `.tpm`'s declarations; or, with
+// hints, what a session asked of sources' hints (session.source).
 type readingKey struct {
-	src             string
-	utf16, declared bool
+	src                    string
+	utf16, declared, hints bool
 }
 
-// cached is a key's reading, or its facts where it is read as declarations.
+// cached is a key's reading, or its facts where it is read as declarations, or a source's hints and the files they were
+// read from.
 type cached struct {
 	reading    *reading
 	facts      *Facts
+	hints      sourceHints
+	looks      map[string]string
 	size, used int
 }
 
@@ -107,6 +112,15 @@ func (c *ModuleCache) put(key readingKey, e *cached) {
 	}
 }
 
+// asksSource counts a source read for its hints.
+func (c *ModuleCache) asksSource() {
+	if c != nil {
+		c.mu.Lock()
+		c.sourced++
+		c.mu.Unlock()
+	}
+}
+
 // reading is what one load read of a module's source. Nothing in it changes once a cache holds it.
 type reading struct {
 	module string
@@ -121,13 +135,14 @@ type reading struct {
 // endOfPath is the byte of a reading's last question, after the fix-up's: the statements it left to resolve.
 const endOfPath = -1
 
-// asked is a question of the fix-up's at a byte, the statements resolved for it, the byte they are resolved to, and
-// the answer.
+// asked is a question of the fix-up's at a byte, the statements resolved for it, the byte they are resolved to, the
+// answer, and the subs of the path it is given on, by which an import is what a word means (fileScope.replaces).
 type asked struct {
 	at    int
 	steps []step
 	done  int
 	scope forest.Scope
+	subs  []fileSub
 }
 
 // step is a statement resolved, a use or a BEGIN block, and what it and what follows it read of the path it is on.
@@ -139,7 +154,7 @@ type step struct {
 	version   string
 	typed     bool
 	whole     *file         // the path, where the statement reads more of it than subs (readsPath), nil elsewhere
-	hints     []forest.Hint // the feature hints it added
+	hints     []forest.Hint // the hints it added
 }
 
 // settled is a path's forest resolved under scope, or the byte it is refused at, -1 for none; and the facts read from it
@@ -193,9 +208,9 @@ func (r *replay) asking(at int) {
 	}
 }
 
-func (r *replay) answered(done int, scope forest.Scope) {
+func (r *replay) answered(c *compiler, scope forest.Scope) {
 	if r != nil {
-		r.made.asked = append(r.made.asked, asked{r.at, r.steps, done, scope})
+		r.made.asked = append(r.made.asked, asked{r.at, r.steps, c.done, scope, r.shared(c.st.subs)})
 	}
 }
 
@@ -205,14 +220,19 @@ func (r *replay) resolving(c *compiler, u *use, blk *beginBlock) {
 		return
 	}
 	e := c.s.read[c.module]
-	x := step{use: u, begin: blk, subs: c.st.subs, compiling: e.compiling, version: e.version, typed: c.sc.typed}
+	x := step{use: u, begin: blk, subs: r.shared(c.st.subs), compiling: e.compiling, version: e.version, typed: c.sc.typed}
 	if blk != nil && c.st.readsPath(blk.effects, blk.end) {
 		x.whole = c.f
 	}
-	if was := r.lastStep(); was != nil && sameSubs(was.subs, x.subs) {
-		x.subs = was.subs // one list for the paths that have the same
-	}
 	r.steps = append(r.steps, x)
+}
+
+// shared is subs, as the last statement resolved holds them where they are the same: one list for the paths that have it.
+func (r *replay) shared(subs []fileSub) []fileSub {
+	if was := r.lastStep(); was != nil && sameSubs(was.subs, subs) {
+		return was.subs
+	}
+	return subs
 }
 
 // lastStep is the last statement resolved so far, nil for none.
@@ -242,7 +262,7 @@ func (st *statements) readsPath(effects []effect, end int) bool {
 	})
 }
 
-// added notes the feature hints the statement being resolved has added.
+// added notes the hints the statement being resolved has added.
 func (r *replay) added(hs []forest.Hint) {
 	if r != nil && len(r.steps) > 0 {
 		r.steps[len(r.steps)-1].hints = slices.Clone(hs)
@@ -283,12 +303,11 @@ func (c *compiler) decide() []forest.Decision {
 	r := c.replay
 	if r != nil && r.held != nil && r.held.module == c.module {
 		for i, q := range r.held.asked {
-			had := len(featureHints(c.sc.hints))
 			if c.rerun(q) {
 				continue
 			}
 			r.made.asked = slices.Clone(r.held.asked[:i])
-			return c.goOn(i, q.at, had)
+			return c.goOn(i, q.at)
 		}
 		if c.b == nil {
 			c.took(r.held.last)
@@ -311,36 +330,39 @@ func (c *compiler) finish(p lex.Path) {
 	c.resolve(math.MaxInt)
 }
 
-// goOn is decide from question i of the reading held, at byte at, some of whose statements have been run again, with
-// had hints before them.
-func (c *compiler) goOn(i, at, had int) []forest.Decision {
+// goOn is decide from question i of the reading held, at byte at, some of whose statements have been run again.
+func (c *compiler) goOn(i, at int) []forest.Decision {
 	k := 0
-	p, ds := forest.Decide(c.tab, c.src, c.pos != nil, func(at int, p lex.Path, f *forest.Forest) forest.Scope {
+	p, ds := forest.Decide(c.tab, c.src, c.pos != nil, func(at int, p lex.Path, f func() *forest.Forest) forest.Scope {
 		k++
 		switch {
 		case k <= i:
 			return c.replay.held.asked[k-1].scope
 		case k == i+1:
 			c.read(p)
-			c.resume(at, had)
+			c.resume(at)
 			return c.answer(at)
 		}
 		return c.at(at, p, f)
 	})
 	if at == endOfPath {
 		c.read(p)
-		c.resume(math.MaxInt, had)
+		c.resume(math.MaxInt)
 		return ds
 	}
 	c.finish(p)
 	return ds
 }
 
-// resume is resolve to limit, some of the statements for it having been run already, with had hints before them: the
-// path is mapped again after each that added some, as resolve maps it.
-func (c *compiler) resume(limit, had int) {
+// resume is resolve to limit, some of the statements for it having been run already: the path is mapped again after each
+// that added hints, as resolve maps it.
+func (c *compiler) resume(limit int) {
 	c.later()
-	hs, was := featureHints(c.sc.hints), had
+	hs := c.sc.lexHints()
+	was := len(hs)
+	for _, x := range c.replay.steps {
+		was -= len(x.hints)
+	}
 	for _, x := range c.replay.steps {
 		if n := was + len(x.hints); n > was {
 			if c.remap(hs[:n], was) {
@@ -357,9 +379,8 @@ func (c *compiler) rerun(q asked) bool {
 	r := c.replay
 	r.asking(q.at)
 	for _, x := range q.steps {
-		n := len(featureHints(c.sc.hints))
-		c.rerunStep(&x)
-		hs := featureHints(c.sc.hints)[n:]
+		n := c.rerunStep(&x)
+		hs := c.sc.lexHints()[n:]
 		same := len(hs) == len(x.hints) && (len(hs) == 0 || reflect.DeepEqual(hs, x.hints))
 		x.hints = hs
 		r.steps = append(r.steps, x)
@@ -368,26 +389,43 @@ func (c *compiler) rerun(q asked) bool {
 		}
 	}
 	c.done = q.done
+	if c.st == nil || !oneList(c.st.subs, q.subs) {
+		c.under(q.subs)
+	}
 	return q.at == endOfPath || reflect.DeepEqual(c.scopeAt(q.at), q.scope)
 }
 
 // rerunStep resolves x's statement in this load. One that reads its path has it, the path held; any other has the subs
-// the path declares alone.
-func (c *compiler) rerunStep(x *step) {
+// the path declares alone. n is how many hints there are before it.
+func (c *compiler) rerunStep(x *step) (n int) {
 	e := c.s.read[c.module]
-	switch {
-	case c.b == nil && x.whole != nil:
+	if c.b == nil && x.whole != nil {
 		c.took(c.replay.held.last)
-	case c.b == nil:
-		c.st = &statements{subs: x.subs, sc: c.sc, version: c.s.inc.Version}
-		c.sc.st, c.sc.typed = c.st, x.typed
 	}
+	if c.b == nil {
+		c.under(x.subs)
+		c.sc.typed = x.typed
+	}
+	n = len(c.sc.lexHints())
 	e.compiling, e.version = x.compiling, x.version
 	if x.use != nil {
 		c.run(pending{x.use.end, func() { c.use(*x.use) }})
-		return
+	} else {
+		c.run(pending{x.begin.end, func() { c.begin(*x.begin) }})
 	}
-	c.run(pending{x.begin.end, func() { c.begin(*x.begin) }})
+	return n
+}
+
+// under gives c the statements of a path that declares subs, where it has none of its own.
+func (c *compiler) under(subs []fileSub) {
+	if c.b == nil {
+		st := &statements{subs: subs, sc: c.sc, version: c.s.inc.Version}
+		if was := c.st; was != nil && oneList(was.subs, subs) {
+			st.names = was.names
+		}
+		c.st = st
+		c.sc.st = c.st
+	}
 }
 
 // decided ends the questions of the reading made.
@@ -494,7 +532,8 @@ func (r *replay) store(c *compiler) {
 			return
 		}
 	}
-	r.cache.put(r.key, &cached{reading: &r.made})
+	made := r.made // a pointer to r.made would keep all of r, with the reading this one replaces
+	r.cache.put(r.key, &cached{reading: &made})
 }
 
 // declared are the facts of src, a `.tpm`'s source.
@@ -506,7 +545,7 @@ func (s *session) declared(src []byte) (*Facts, error) {
 			return e.facts.copied(), nil
 		}
 	}
-	f, err := tpm.ReadFacts(src)
+	f, err := tpm.DeclaredFacts(src)
 	if err != nil {
 		return nil, err
 	}
