@@ -129,7 +129,7 @@ func (w *nodeWalk[N]) mayOverride(name string, pos int) *load.Unread {
 	}
 	if u := firstUnread(l.Unread, func(u load.Unread) bool {
 		return u.Pos <= pos && (u.Name == "" || bareName(u.Name) == name) && (!u.Hints || load.FeatureGated(name)) &&
-			(u.Module == "" || u.In(w.pkg))
+			(u.Module == "" || u.In(w.pkg) || load.FeatureGated(name)) // a feature is the scope's, whatever the package
 	}); u != nil {
 		return u
 	}

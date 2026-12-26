@@ -256,6 +256,7 @@ func TestFindingRestsOnWhatMayReachIt(t *testing.T) {
 		"package A; use subs (map { $_ } 'foo'); package main; use if $ENV{X}, 'Named'; close({});\n": "Named",
 		"package A; " + computed + "package B; close({});\n":                                          "BEGIN",
 		"use if $ENV{X}, 'Named'; sub close { 1 } close({});\n":                                       "Named",
+		"use feature 'fc'; package A; no feature (map { $_ } 'fc'); package B; fc('a', 1);\n":         "feature",
 		"sub close { 1 } close({});\n":                                                                "",
 	} {
 		res, _ := analyzeLoaded(t, src)
