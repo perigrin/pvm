@@ -13,8 +13,8 @@ import (
 // TestOpenDifferences: what infer reports by default of each program is not what perl 5.42.0 -w says of it: a false error
 // where falseError is set, and otherwise a true report infer does not give. None is accepted by being here; those of a
 // kind TestAcceptedLostReports holds say so. The programs whose undef is only possible, and which perl still dies or warns
-// on, are not here but where wantPossibleUndef is called: e2b974a7 asks whether they are reported by default. A row that fails is right now: move its programs to a test that wants them
-// so.
+// on, are not here but where wantPossibleUndef is called. A row that fails is right now: move its programs to a test that
+// wants them so.
 func TestOpenDifferences(t *testing.T) {
 	const guarded = "sub z { $_[0] = undef } my $o = shift; my @r = ({}, undef); if (ref $r[0]) { "
 	const count = "use POSIX qw(fmod); use List::Util qw(first sum max); my @n = (1, 2, 3); my $f = "

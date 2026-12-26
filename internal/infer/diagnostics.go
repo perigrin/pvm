@@ -50,6 +50,8 @@ type Diagnostic struct {
 	// Kept is what Message says without naming a line, for an editor whose text has changed since; "" where Message
 	// names none.
 	Kept string
+	// undefAt is 1 + the byte where the undef a note rests on is given, where only one path of several gives it, 0 elsewhere.
+	undefAt int
 }
 
 // Machine-readable diagnostic code constants.

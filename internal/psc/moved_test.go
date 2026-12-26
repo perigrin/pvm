@@ -127,6 +127,8 @@ func TestKeptMessageNamesNoLine(t *testing.T) {
 		{"where the others are", "my $y = 1;\nuse Nope::X;\nopen(1);\nchr([]);\nbless(1,2);\n", "and 1 more, at line 7", "unless Nope::X changes that"},
 		{"a BEGIN block", "my $y = 1;\nBEGIN { *{'main::' . $y} = 1 }\nuse strict;\nprint foo(1);\n", "BEGIN block at line 4", "it may come from BEGIN"},
 		{"an @INC edit", "my $y = 1;\nBEGIN { @INC = grep { $_ ne '.' } @INC, $ENV{X} }\nuse Nope::X;\n", "line 4: an @INC edit", "Nope::X is not found"},
+		{"an undef on one path", "my $y = 1;\nmy $p = 'x';\n$p = undef if @ARGV;\nprint $p . 'a';\n", "line 5 gives the undef", "expected Str, got Undef"},
+		{"an undef on one path, past an import", "my $y = 1;\nuse Nope::X;\nmy $p = undef;\n$p = {} if @ARGV;\nbless($p, 'F');\n", "not found; line 5 gives the undef", "unless Nope::X changes that; it was not read in full"},
 	} {
 		k := openKept(t, c.src)
 		diags := k.replace("my $y", "# one\n<<broken>>;\nmy $y")

@@ -227,9 +227,9 @@ func TestArrayInScalarSlotIsItsCount(t *testing.T) {
 
 // succeeded judges a builtin's result without the Undef it returns only
 // when it fails: perl 5.42 -w is silent on `fileno(STDOUT) . ">"`. A
-// builtin that returns undef in normal use keeps it: with STDIN at end of
-// file and %h empty, perl warns "Use of uninitialized value in
-// concatenation (.) or string" on `getc(STDIN) . "x"` and `each(%h) .
+// builtin that returns undef in normal use keeps it as a possible one: with
+// STDIN at end of file and %h empty, perl warns "Use of uninitialized value
+// in concatenation (.) or string" on `getc(STDIN) . "x"` and `each(%h) .
 // "y"`, and so on a sub returning getc's result.
 func TestSucceededKeepsNormalUndef(t *testing.T) {
 	wantSilent(t, "print fileno(STDOUT) . \">\";\n")
@@ -240,7 +240,7 @@ func TestSucceededKeepsNormalUndef(t *testing.T) {
 		"my %h;\nprint each(%h) . \"y\";\n",
 		"sub g { return getc(STDIN) }\nprint g() . \"x\";\n",
 	} {
-		wantCode(t, src, infer.CodeCoercionMismatch)
+		wantPossibleUndef(t, src)
 	}
 }
 
