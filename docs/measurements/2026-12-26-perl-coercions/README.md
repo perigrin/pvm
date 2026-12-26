@@ -13,7 +13,7 @@ for Boolean, Str, Num and Int.
 - [Not measured](#not-measured)
 - [The table](#the-table)
 
-pvm is described as it is on `pu` at 0b2248aff. Issue aac5383 is changing `coercion.go` and `patternType` on another
+pvm is described as it is on `pu` at 0b2248aff. Issue 9b676884 is changing `coercion.go` and `patternType` on another
 branch, to make Regex a coercion target; that change is under way and is not described here.
 
 ## How it was measured
