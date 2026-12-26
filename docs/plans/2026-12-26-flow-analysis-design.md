@@ -1,0 +1,56 @@
+# Flow analysis and type inference: one algorithm for pvm and Chalk
+
+**Status:** proposed, not accepted. This file holds the decisions. The algorithm
+itself is in the formal types paper, section "Type Inference by Flow Analysis",
+with its tests beside it.
+
+## Goal
+
+perigrin, 2026-12-26:
+
+> the goal here is to generate a single documented flow analysis type inference
+> algorithm that both pvm *and* chalk can implement to ensure every value is typed
+
+> and to document that algorithm in the paper
+
+> with a test suite against 5.44
+
+## Rulings
+
+All perigrin's, 2026-12-26, in their words.
+
+- On what to check against: "We have tests in the paper's repo for this work
+  *too* ... we need to validate what _actually_ happens with perl 5.44 (the
+  latest released version as of right now)"
+- On the paper: "The paper can be wrong, it's a draft that needs to be proven
+  against real world projects which Chalk and psc *are* those real-world projects"
+- On what is found wrong: "So let's fix the paper when we find an issue with the
+  paper, and file bugs with Chalk and PVM when we find issues with their
+  implementations compared to each other and to Perl and the Paper"
+- On the approach, of the three below: "Rules on values"
+- On speed: "Don't worry about performance, focus on correct ness"
+
+## Approaches
+
+| Approach | Trade-off |
+|---|---|
+| One type to a variable | simplest; every read gets the join of every write, and a test teaches it nothing |
+| Walk in program order, loops repeated until nothing changes | close to pvm today; a compiler's graph has no single order to walk |
+| **Rules on values** (picked) | each read, operation and merge has one rule, and the answer is the smallest set of types that satisfies them all, whatever order the work is done in; both projects must agree on which writes a read can see |
+
+## Read as settled, to be confirmed
+
+From "ensure every value is typed": a value that cannot be worked out is Scalar,
+or a List, with a reason beside it. `Unknown` is not a result.
+
+## Bugs filed on the way
+
+- pvm #902: `!ref` rules a glob out
+- pvm #903: a sub that calls itself has no type
+- pvm #904: `!ref` rules out an object of a class named `0`
+- Chalk #752: the lattice says no scalar can hold a glob
+
+## Not in this design
+
+Building it. pvm builds its part after the release in progress, and Chalk its
+part in its own plan.
