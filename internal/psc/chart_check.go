@@ -139,7 +139,7 @@ func refusal(r *infer.NodeRefusal, src []byte) infer.Diagnostic {
 	found := "if a sub is missing, " + declaring("foo") + "; syntax that a module adds cannot be declared, and `perl -c` says whether perl accepts the file"
 	if len(r.Undeclared) > 0 {
 		why, open = fmt.Sprintf("nothing declares `%s` before it is used here", r.Undeclared[0]), false
-		found = supplying(r.Undeclared[:1])
+		found = supplying([]use{{name: r.Undeclared[0], feature: load.FeatureOf(r.Undeclared[0])}})
 	}
 	d := infer.Diagnostic{StartByte: uint32(r.Byte), EndByte: uint32(r.Byte + 1), Severity: infer.Error, Code: CodeSyntax,
 		Message: "syntax error: " + why}
@@ -236,27 +236,32 @@ func declaring(name string) string {
 	return fmt.Sprintf("write `sub %s;` before its first use, in the same package, with the sub's prototype if it has one, as in `sub %s($$);`", name, name)
 }
 
-// supplying is how a file supplies names itself, each a word some feature gives a meaning or what an import may bring:
-// spelled out for the first of each kind.
-func supplying(names []string) string {
+// use is a name a file uses at byte at that nothing read declares: a word that feature gives a meaning, or where that
+// is "" what an import may bring, from the nearest before it that may.
+type use struct {
+	name, feature string
+	at            int
+	from          load.Unread
+}
+
+// supplying is how a file supplies what uses name itself, spelled out for the first of each kind.
+func supplying(uses []use) string {
 	var parts []string
 	seen := map[string]bool{}
-	for _, name := range names {
-		kind, part := "sub", ""
-		if f := load.FeatureOf(name); f != "" {
-			kind, part = "feature", fmt.Sprintf("for `%s`, write `use feature '%s';`", name, f)
-		} else {
-			if strings.ContainsAny(name[:1], "$@%") {
-				kind = "variable"
-			}
-			part = fmt.Sprintf("if `%s` does come from there, %s", name, declaring(name))
+	for _, u := range uses {
+		kind, part := "sub", fmt.Sprintf("if `%s` does come from there, %s", u.name, declaring(u.name))
+		switch {
+		case u.feature != "":
+			kind, part = "feature", fmt.Sprintf("for `%s`, write `use feature '%s';`", u.name, u.feature)
+		case strings.ContainsAny(u.name[:1], "$@%"):
+			kind = "variable"
 		}
 		if !seen[kind] {
 			seen[kind] = true
 			parts = append(parts, part)
 		}
 	}
-	if len(names) > len(parts) {
+	if len(uses) > len(parts) {
 		parts = append(parts, "likewise for the others")
 	}
 	return strings.Join(parts, "; ")
@@ -334,20 +339,18 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis, source []byte) []infer.Diagn
 				Code: CodeUnreadImport, Message: u.Module + " is " + why, Suggestion: settles(u, ""), Unread: u})
 		}
 	}
-	type use struct {
-		name string
-		at   int
-		from load.Unread
-	}
 	var uses []use
 	explained := map[int]bool{} // where one of uses is
+	said := map[string]bool{}   // the names in uses, each with its package: the first note says what settles all
 	for _, u := range res.Undeclared {
 		if len(u.From) == 0 {
 			continue
 		}
 		explained[u.Byte] = true
-		if !slices.ContainsFunc(u.From, func(g load.Unread) bool { return failed[g.Pos] }) { // perl's error, or the note, at the import says it
-			uses = append(uses, use{u.Name, u.Byte, slices.MaxFunc(u.From, func(a, b load.Unread) int { return cmp.Compare(a.Pos, b.Pos) })})
+		key := u.Package + " " + u.Name
+		if !said[key] && !slices.ContainsFunc(u.From, func(g load.Unread) bool { return failed[g.Pos] }) { // perl's error, or the note, at the import says it
+			said[key] = true
+			uses = append(uses, use{u.Name, "", u.Byte, slices.MaxFunc(u.From, func(a, b load.Unread) int { return cmp.Compare(a.Pos, b.Pos) })})
 		}
 	}
 	for _, u := range res.Loaded.Unread {
@@ -361,28 +364,33 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis, source []byte) []infer.Diagn
 			}
 		}
 		if !failed[from.Pos] {
-			uses = append(uses, use{cmp.Or(u.Name, wordAt(source, u.Pos)), u.Pos, from})
+			word := cmp.Or(u.Name, wordAt(source, u.Pos))
+			s := use{name: word, at: u.Pos, from: from}
+			if u.Hints {
+				s.feature = load.FeatureOf(word)
+			}
+			uses = append(uses, s)
 		}
 	}
 	slices.SortStableFunc(uses, func(a, b use) int { return cmp.Compare(a.at, b.at) })
-	first, names := map[int]use{}, map[int][]string{} // by where the import ends
+	causes := map[int][]use{} // by where the import ends
 	var order []int
 	for _, u := range uses {
 		pos := u.from.Pos
-		if _, ok := first[pos]; !ok {
-			first[pos] = u
+		if causes[pos] == nil {
 			order = append(order, pos)
 		}
-		if !slices.Contains(names[pos], u.name) {
-			names[pos] = append(names[pos], u.name)
+		if !slices.ContainsFunc(causes[pos], func(o use) bool { return o.name == u.name }) {
+			causes[pos] = append(causes[pos], u)
 		}
 	}
 	for _, pos := range order {
-		u, all := first[pos], names[pos]
-		msg := fmt.Sprintf("psc cannot tell what %s; it may come from %s", listed(all), u.from.Cause())
+		all := causes[pos]
+		u, them := all[0], "it"
 		if len(all) > 1 {
-			msg = fmt.Sprintf("psc cannot tell what %s; they may come from %s", listed(all), u.from.Cause())
+			them = "they"
 		}
+		msg := fmt.Sprintf("psc cannot tell what %s; %s may come from %s", listed(all), them, u.from.Cause())
 		out = append(out, infer.Diagnostic{StartByte: uint32(u.at), EndByte: uint32(u.at + len(u.name)), Severity: infer.Info,
 			Code: CodeUnreadImport, Message: msg, Suggestion: settles(u.from, supplying(all)), Unread: u.from})
 	}
@@ -392,14 +400,14 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis, source []byte) []infer.Diagn
 // elsewhere starts the reason of a module not found where perl may find it, before what may change where perl looks.
 const elsewhere = "not found, but perl may look elsewhere: "
 
-// listed is "`a` is", or "`a`, `b` and `c` are", with at most three of names written out.
-func listed(names []string) string {
+// listed is "`a` is", or "`a`, `b` and `c` are", with at most three of uses named.
+func listed(uses []use) string {
 	const most = 3
 	var out []string
-	for _, n := range names[:min(most, len(names))] {
-		out = append(out, "`"+n+"`")
+	for _, n := range uses[:min(most, len(uses))] {
+		out = append(out, "`"+n.name+"`")
 	}
-	if n := len(names) - most; n > 0 {
+	if n := len(uses) - most; n > 0 {
 		out = append(out, fmt.Sprintf("%d more", n))
 	}
 	if len(out) == 1 {
