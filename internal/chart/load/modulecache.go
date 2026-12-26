@@ -528,7 +528,7 @@ func (s *session) declared(src []byte) (*Facts, error) {
 			return e.facts.copied(), nil
 		}
 	}
-	f, err := tpm.ReadFacts(src)
+	f, err := tpm.DeclaredFacts(src)
 	if err != nil {
 		return nil, err
 	}

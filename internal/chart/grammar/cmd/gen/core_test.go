@@ -23,11 +23,12 @@ func TestChartTablesRefusesUnreadableCORE(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	declarations := os.DirFS(filepath.Dir(corePath))
 	dir, stderr := t.TempDir(), &bytes.Buffer{}
-	if code := generate(core, dir, stderr); code != 0 {
+	if code := generate(core, declarations, dir, stderr); code != 0 {
 		t.Fatalf("the shipped CORE.tpm exits %d: %s", code, stderr)
 	}
-	for _, name := range []string{grammar.DerivationFile, "tokens.txt", "rules.txt"} {
+	for _, name := range []string{grammar.DerivationFile, "tokens.txt", "rules.txt", grammar.EmbeddedTPMFactsFile} {
 		got, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatal(err)
@@ -44,7 +45,7 @@ func TestChartTablesRefusesUnreadableCORE(t *testing.T) {
 	before := snapshot(t, dir)
 	stderr.Reset()
 	unreadable := append(append([]byte{}, core...), "\nuse strict;\n"...)
-	if code := generate(unreadable, dir, stderr); code == 0 {
+	if code := generate(unreadable, declarations, dir, stderr); code == 0 {
 		t.Error("a CORE.tpm the committed derivation cannot read exits 0")
 	}
 	if !strings.Contains(stderr.String(), "CORE.tpm cannot be read") {

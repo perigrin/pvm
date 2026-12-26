@@ -1,0 +1,96 @@
+new	object	select(Foo);
+new	object	stat(Foo);
+new	call	readline(Foo);
+new	call	chdir(Foo);
+new	call	truncate(Foo, 1);
+new	call	select(Foo, undef, undef, 0);
+new	call	open(my $f, ">&", Foo);
+new	object	"@{[Foo::x()]}";
+new	object	"@{[close(Foo)]}";
+new	object	"${ Foo::x }";
+new	object	"${\ Foo::x()}";
+new	object	"@{ Foo::x() }";
+new	object	"$x[Foo::x()]";
+new	object	"$Foo'x";
+new	call	"$h{Foo::x}";
+new	call	"a $x Foo::y";
+new	object	<$Foo::x>;
+new	object	s/a/Foo::x()/e;
+new	object	s/a/close(Foo)/e;
+new	object	s'a'Foo::x()'e;
+new	call	s'a'$Foo::x';
+new	object	qr/(?{ Foo::x() })/;
+new	object	m'(?{ $Foo::x })';
+new	call	m'$Foo::x';
+new	call	qr'$Foo::x';
+new	call	qx'$Foo::x';
+new	call	m/a # $Foo::x\n/x;
+new	call	tr/$Foo::x/a/;
+new	call	y/$Foo::x/a/;
+new	object	use subs qw(Foo::x);
+new	object	use vars ("\$Foo::x");
+new	object	$_ = <<"E";\n$Foo::x\nE\n
+new	object	$_ = <<E;\n@{[Foo::x()]}\nE\n
+new	object	$_ = <<~E;\n  $Foo::x\n  E\n
+new	call	$_ = <<'E';\n$Foo::x\nE\n
+new	object	$_ = <<A . <<"B";\nx\nA\n$Foo::x\nB\n
+new	object	"@{[ <<E ]}";\n$Foo::x\nE\n
+new	call	$_ = <<E;\nx\nE\n'$Foo::x';
+new	object	format X =\n@<\n$Foo::x\n.\n
+new	call	Foo::x;
+new	call	Foo::->x;
+new	call	Foo::x->y;
+new	call	Foo::Bar->new;
+new	call	lc Foo::x;
+new	call	sort Foo::x 1, 2;
+new	call	bless [], Foo::;
+new	call	use feature 'isa'; $x isa Foo::x;
+new	object	BEGIN { *{"Foo::x"} = sub { 1 } }
+new	object	"at $x[tell(Foo)]";
+new	object	"$h{stat(Foo)}";
+new	object	"$x[<Foo>]";
+new	object	"@x{close(Foo)}";
+new	object	"$#{ close(Foo) }";
+new	object	"${\<Foo>}";
+new	object	"$x->[0][tell(Foo)]";
+new	object	"$^W[close(Foo)]";
+new	object	"$^W->[close(Foo)]";
+new	object	qr/$^W{close(Foo)}/;
+new	object	"$\[close(Foo)]";
+new	object	"$\{close(Foo)}";
+new	object	"$ x[close(Foo)]";
+new	object	s/x/$\[close(Foo)]/;
+new	call	"\$\[close(Foo)]";
+new	call	"$\[0]";
+new	call	"$h{Foo}";
+new	call	"\$x[tell(Foo)]";
+new	object	m/$x[tell(Foo)]/;
+new	object	s/$x[tell(Foo)]/1/;
+new	object	`$x[tell(Foo)]`;
+new	object	qq'$Foo::x';
+new	object	qq'$x[Foo::x()]';
+new	call	qx'$Foo::x';
+new	object	s a@{[$Foo::x]}aba;
+new	object	s a@{[Foo::x()]}aba;
+new	object	qq z$Foo::xz;
+new	call	q z$Foo::xz;
+new	object	$_ = <<"E ";\n$Foo::x\nE \n
+new	call	$_ = <<"E ";\nx\nE \n'$Foo::x';
+import	call	use ZDynP 'bar';
+import	call	use ZDynP ('bar');
+import	call	use ZDynP (qw(bar));
+import	call	use ZDynP q(bar);
+import	call	use ZDynP qq(bar);
+import	call	use ZDynP 'foo' => q(bar);
+import	call	use ZDynP 'b'.'ar';
+import	call	use ZDynP "b\x61r";
+import	call	use ZDynP do { 'bar' };
+import	call	use ZDynP map $_, 'bar';
+import	call	my @l; BEGIN { @l = 'bar' } use ZDynP @l;
+import	handle	use ZDynP q(foo);
+import	handle	use ZDynP ();
+import	call	BEGIN { require ZDynP; ZDynP->import(('bar')) }
+import	call	BEGIN { require ZDynP; ZDynP->import(q(bar)) }
+import	call	BEGIN { require ZDynP; import ZDynP 'bar' }
+import	call	BEGIN { require ZDynP; import ZDynP ('bar') }
+import	call	use if 1, 'ZDynP', q(bar);

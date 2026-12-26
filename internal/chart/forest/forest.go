@@ -248,6 +248,21 @@ func resolved(tab *grammar.Tables, f *Forest, s *lex.Stream, ref Refusal, src []
 	return f, s, Refusal{}
 }
 
+// Resolved is Parse's forest of src, no UTF-16 source, under scope, for a caller that has it built (Build) over s, the
+// path Parse decides, un-narrowed; nil where scope refuses it, or f cannot say. It is f, which it writes. Its Nodes may
+// hold more that the root does not reach than Parse's. It drops from f what Parse narrows the lattice by: `1 foo 2` has
+// a forest until scope says no library operator is named foo. Where one is, f cannot say: its precedence was judged with
+// the word at every level, and `$x = 1 foo 2` has two readings that Parse's has one of.
+func Resolved(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope) *Forest {
+	r, kept := deadPlugins(tab, s, src, scope)
+	if kept || len(r.dead) > 0 && r.prune(f) >= 0 {
+		return nil
+	}
+	f.span(s)
+	f, _, _ = resolved(tab, f, s, Refusal{}, src, scope)
+	return f
+}
+
 // builtStream is parseStream before resolve: Build's forest of r's chart, the forest-equality differential's
 // candidate. The judged chart leaves it nothing Constrain would drop, so none runs. The lattice is narrowed before
 // recognition (Narrow), so a library operator's dead reading never reaches the chart. A recognizer whose judged
@@ -282,12 +297,16 @@ func builtFrom(tab *grammar.Tables, r *recognize.Recognizer, s *lex.Stream, unma
 		return nil, ChartRefusal(tab, r, c, s, l, len(src), unmapped, narrowed)
 	}
 	f := Build(tab, c, l)
-	f.Spans = make([]Span, len(l.Edges))
-	for k, e := range l.Edges {
-		t := s.Raw[e.Token.Index]
-		f.Spans[k] = Span{int32(t.Start), int32(t.End)}
-	}
+	f.span(s)
 	return f, Refusal{}
+}
+
+// span sets f's Spans to the bytes of s's tokens.
+func (f *Forest) span(s *lex.Stream) {
+	f.Spans = make([]Span, len(s.Tokens))
+	for k, t := range s.Tokens {
+		f.Spans[k] = Span{int32(s.Raw[t.Index].Start), int32(s.Raw[t.Index].End)}
+	}
 }
 
 // ChartRefusal is why c, r's refused chart of l, s's lattice (narrowed where narrowed), refuses a file of size bytes

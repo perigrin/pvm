@@ -17,8 +17,9 @@ import (
 
 // NodeAnalysis is what AnalyzeNode finds over one parse, keyed by each node's identity.
 type NodeAnalysis struct {
-	// Types is each node's type: at a node with several readings, the join of what each reading gives. A node with
-	// no type has no entry.
+	// Types is each node's type: at a node with several readings, the join of what each reading gives, or none where
+	// they give different types and it is settled on no reading, or only as if nothing unread brings the package it turns
+	// on. A node with no type has no entry.
 	Types map[cst.ID]types.Type
 	// Readings is, at a node with several readings, each reading's type, by reading.
 	Readings map[cst.ID][]types.Type
@@ -79,11 +80,11 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	w.several = map[cst.ID]int{}
 	w.ours, w.xs = map[string][]int{}, map[string]bool{}
 	w.named, w.uses = map[cst.ID]bool{}, map[int]string{}
-	w.never = map[cst.ID]bool{}
+	w.never, w.pending = map[cst.ID]bool{}, map[int]bool{}
 	w.ranThrough = map[cst.ID]*guardResult{}
 	w.evals = map[cst.ID]types.Type{}
-	w.brings, w.packages = map[int][]string{}, map[string]int{}
-	w.firstLoad = math.MaxInt
+	w.brings, w.packages, w.partly = map[int][]string{}, map[string]int{}, map[int]bool{}
+	w.firstLoad, w.tail = math.MaxInt, math.MaxInt
 	w.quoted, w.aggregate = w.wordPlaces(root)
 	w.walk(root)
 	w.res.Types, w.res.Readings, w.res.Kept, w.res.Parens = w.types, w.readingTypes, w.kept, w.parens
@@ -176,6 +177,11 @@ type nodeWalk[N cst.Node[N]] struct {
 	// finds them: perl knows the name in the rest of its own statement already.
 	ours   map[string][]int
 	simple []cst.Span
+	// late is, for each statement or condition that uses a name it declares, the declarations of such names, by the
+	// node; pending marks each, by where its name starts, while the node is being walked. perl has the name in force
+	// only after it: 5.42.0 blesses the first $x of `my $x = {}; my @y = (my $x = undef, bless $x, 'F')`.
+	late    map[cst.ID][]lateName
+	pending map[int]bool
 	// xs is the packages the file loads C code for, whose subs no source shows.
 	xs map[string]bool
 	// named marks the word alone in the braces of `*{X}` or `&{X}`: a name there, though a sub X is declared.
@@ -184,8 +190,15 @@ type nodeWalk[N cst.Node[N]] struct {
 	uses map[int]string
 	// brings is the words the literal lists of a `use`, or of the imports in a BEGIN block, name, by where it ends.
 	brings map[int][]string
-	// packages is where the file first names each package, by which perl has it.
+	// packages is where the file first names each package, by which perl has it, in the few forms known to: a variable, a
+	// call with parentheses, a handle opened. doubts is the other text that may name one, tail the byte all text from which
+	// may, and doubted where the first that may name each package starts, made when first asked for.
 	packages map[string]int
+	doubts   []doubt
+	tail     int
+	doubted  map[string]int
+	// partly is where each `use` or BEGIN block ends that imports by a list not all literal words.
+	partly map[int]bool
 	// firstLoad is where the first statement that may load a module as perl compiles ends, one of a pragma aside.
 	firstLoad int
 	// several is every node with several readings, and how many it has.
@@ -222,6 +235,9 @@ func (w *nodeWalk[N]) walk(n N) types.Type {
 	if n.Marks()&cst.Damaged != 0 {
 		w.types[id] = types.Any
 		return types.Any
+	}
+	if late := w.late[id]; late != nil {
+		defer w.declareLate(late)()
 	}
 	var t types.Type
 	switch k := n.Readings(); k {
@@ -546,6 +562,9 @@ func (w *nodeWalk[N]) variable(n N) (sigil, name string, ok bool) {
 	sigil, name = leaf[:1], leaf[1:]
 	if strings.HasPrefix(name, "{") && strings.HasSuffix(name, "}") {
 		name = name[1 : len(name)-1]
+	}
+	if w.pending[u.Span().Start] {
+		name += pendingMark
 	}
 	return sigil, name, true
 }

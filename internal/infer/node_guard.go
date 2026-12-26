@@ -216,15 +216,19 @@ func (w *nodeWalk[N]) tryCatch(n N, r int) {
 	w.walk(n.Child(r, 1))
 	died, reached := end(), w.elems
 	var undone []scopedName
-	w.alternatives(1, false, func(int) bool {
+	// Past a try that never ends, only the catch leads on.
+	w.alternatives(1, w.exits(n.Child(r, 1)), func(int) bool {
 		w.rejoin(died)
 		w.elems = factsInBoth(elems, reached)
 		caught := map[scopedName]Symbol{}
 		for v := range died.held {
 			caught[v] = v.scope.symbols[v.name]
 		}
+		w.st.EnterScope("catch")
+		w.declareLoopVars(n.Child(r, 4)) // `($e)`, the block's alone
 		w.walk(n.Child(r, 4))
 		w.walk(n.Child(r, 5))
+		w.st.ExitScope()
 		for v, before := range w.st.Touched() {
 			if sym, ok := caught[v]; ok {
 				before = sym
