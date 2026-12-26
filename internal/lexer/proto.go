@@ -499,9 +499,10 @@ func (l *lexer) afterArrow(start int) bool {
 
 // lexSub is a lexical sub's name and the bracket depth of its scope.
 type lexSub struct {
-	name  string
-	depth int
-	open  bool // in lexSubBodies: its body's `{` has opened
+	name    string
+	depth   int
+	open    bool // in lexSubBodies: its body's `{` has opened
+	niladic bool // its prototype is empty
 }
 
 // noteLexSub records a sub NAME just emitted if a `my`, `state` or `our`
@@ -540,7 +541,7 @@ func (l *lexer) settleLexSub(start int) {
 		b.open = true
 	case c == ';' && !b.open && len(l.brackets) == b.depth,
 		c == '}' && b.open && len(l.brackets) == b.depth:
-		l.lexSubs = append(l.lexSubs, lexSub{name: b.name, depth: b.depth})
+		l.lexSubs = append(l.lexSubs, lexSub{name: b.name, depth: b.depth, niladic: b.niladic})
 		l.lexSubBodies = l.lexSubBodies[:n-1]
 	}
 }
@@ -689,12 +690,42 @@ func inMain(name string) bool {
 
 // lexSubInScope reports whether a lexical sub of this name is in scope.
 func (l *lexer) lexSubInScope(name string) bool {
-	for _, s := range l.lexSubs {
-		if s.name == name {
-			return true
+	_, ok := l.lexSubNamed(name)
+	return ok
+}
+
+// lexSubNamed is the lexical sub in scope that name is: the last declared.
+func (l *lexer) lexSubNamed(name string) (lexSub, bool) {
+	for i := len(l.lexSubs) - 1; i >= 0; i-- {
+		if l.lexSubs[i].name == name {
+			return l.lexSubs[i], true
 		}
 	}
-	return false
+	return lexSub{}, false
+}
+
+// declaredSub is whether the sub the word w names has the empty prototype,
+// and whether the file declares it before here: a lexical sub in scope, else
+// the sub of its name in full (qualify).
+func (l *lexer) declaredSub(w string) (niladic, declared bool) {
+	if s, ok := l.lexSubNamed(w); ok {
+		return s.niladic, true
+	}
+	niladic, declared = l.subs[l.qualify(w)]
+	return niladic, declared
+}
+
+// declaredNiladic is whether the word at start is a sub's with the empty
+// prototype. One the file declares nowhere under its name in full reads as a
+// constant of another package's does, for a module may export it here: the
+// chart decides such a word by its scope (Cursor.Candidate).
+func (l *lexer) declaredNiladic(start int) bool {
+	w := l.src[start:l.pos]
+	if len(l.lexSubs) == 0 && !l.constSubs[string(w[bytes.LastIndexAny(w, ":'")+1:])] {
+		return false // no name is made in full for a word no constant has
+	}
+	niladic, declared := l.declaredSub(string(w))
+	return niladic || !declared && l.constSubs[string(w)]
 }
 
 // The states of noteConstSub.
@@ -720,14 +751,18 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 		l.subs = map[string]bool{}
 	}
 	declare := func(name string) {
+		if n := len(l.lexSubBodies); n > 0 && l.lexSubBodies[n-1].name == name && !l.lexSubBodies[n-1].open {
+			l.lexSubBodies[n-1].niladic = true
+		}
+		if l.constLexical {
+			return
+		}
 		l.ownDecls()
 		if l.constSubs == nil {
 			l.constSubs = map[string]bool{}
 		}
-		l.constSubs[name] = true
-		if !l.constLexical {
-			l.subs[l.qualify(name)] = true
-		}
+		l.constSubs[name[strings.LastIndexAny(name, ":'")+1:]] = true
+		l.subs[l.qualify(name)] = true
 	}
 	switch l.constState {
 	case constSawUse:

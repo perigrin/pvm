@@ -484,16 +484,14 @@ type lexer struct {
 	// inFormat is set when the picture body should be taken next.
 	inFormat bool
 	// constSubs are the names declared with the empty prototype -- `use
-	// constant NAME`, the keys of `use constant {...}`, `sub NAME () {...}`.
-	// A value has been produced after one, so an operator follows, as perl's
-	// lexer decides from the symbol table. constState and the rest track the
-	// declaration being read; see noteConstSub.
-	//
-	// ponytail: one table for the file; perl scopes these to a package.
+	// constant NAME`, the keys of `use constant {...}`, `sub NAME () {...}`
+	// -- without their package. A value has been produced after one, so an
+	// operator follows, as perl's lexer decides from the symbol table; subs
+	// says which package's it is (declaredSub). constState and the rest track
+	// the declaration being read; see noteConstSub.
 	constSubs map[string]bool
 	// subs are the names `sub NAME` and `use constant` declare, in full (see
-	// qualify), each true where its prototype is empty; read by
-	// wordTakesTerm.
+	// qualify), each true where its prototype is empty; read by declaredSub.
 	subs map[string]bool
 	// declsShared is set where OnDemand's forks share subs and constSubs, which a write then copies (ownDecls).
 	declsShared bool
@@ -754,9 +752,7 @@ func (l *lexer) emit(k Kind, start int) {
 		// spells: perl 5.44.0 reads `&gt*&;` as `&gt * &;`.
 		// A keyword stays the keyword unless a lexical sub shadows it here
 		// (LexSub): `our sub if() {42} $x = if if if` is `$x = if() if if()`.
-		// shortcut: constSubs is by bare name for the whole file, as in
-		// wordTakesTerm; upgrade both sites together.
-		declaredNiladic: k == Word && (l.constSubs[string(l.src[start:l.pos])] && (l.toks[len(l.toks)-1].LexSub || !IsKeyword(string(l.src[start:l.pos]))) ||
+		declaredNiladic: k == Word && (l.declaredNiladic(start) && (l.toks[len(l.toks)-1].LexSub || !IsKeyword(string(l.src[start:l.pos]))) ||
 			l.afterFuncSigilAt(len(l.toks)-1) || globName),
 		// Only a WORD can need the lookahead, or the `(` of a block-taking
 		// word's parenthesised call. Every other token would pay a byte scan

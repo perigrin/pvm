@@ -229,7 +229,7 @@ func (c *Cursor) Candidate(word Token) bool {
 		l.expect == XOperator || l.expect == XPostDeref || l.globStar || l.sawAttrColon || l.attrArgDepth > 0 || l.decl == declAttrs {
 		return false
 	}
-	if _, ok := l.subs[l.qualify(w)]; w != "x" && (ok || l.constSubs[w]) || l.lexSubInScope(w) {
+	if _, ok := l.declaredSub(w); ok && w != "x" || l.lexSubInScope(w) {
 		return false
 	}
 	j := l.significantBefore(len(l.toks))

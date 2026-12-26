@@ -21,6 +21,9 @@ import (
 // forest holds. Perl reads one of them; a row that lists two is one resolve is not sure of (resolver.override).
 func TestTermAfterNamedOperator(t *testing.T) { checkReadings(t, "termafter.txt") }
 
+// TestConstantSubByPackage: what follows a constant is an operator where the word names it, by its package or its block.
+func TestConstantSubByPackage(t *testing.T) { checkReadings(t, "constantsub.txt") }
+
 // TestWordXAsTerm: x is a word wherever perl expects a term and the repetition operator elsewhere (toke.c's KEY_x). A row
 // whose terminals are not perl's reading is one the chart gets wrong for any word in x's place.
 func TestWordXAsTerm(t *testing.T) { checkReadings(t, "wordx.txt") }

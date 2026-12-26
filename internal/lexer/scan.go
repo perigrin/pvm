@@ -1601,15 +1601,7 @@ func (l *lexer) afterUserWord(i int, xIsWord bool) bool {
 func (l *lexer) wordTakesTerm(i int) bool {
 	j := l.significantBefore(i)
 	w := string(l.src[l.toks[j].Start:l.toks[j].End])
-	niladic, declared := l.subs[l.qualify(w)]
-	// shortcut: constSubs is the file's, by bare name, read here and by
-	// declaredNiladic, so a sub of either kind takes another's empty
-	// prototype whatever its scope (`sub A() {1} { my sub A {} A *^R; }` and
-	// `{ my sub A() {1} } sub A {} A *^R;` are refused). Upgrade both sites
-	// when constSubs is keyed by the declaration perl resolves the name to.
-	if !strings.Contains(w, "::") && !strings.Contains(w, "'") && l.lexSubInScope(w) {
-		niladic, declared = l.constSubs[w], true
-	}
+	niladic, declared := l.declaredSub(w)
 	return declared && !niladic || l.inHandleSlot(j)
 }
 
