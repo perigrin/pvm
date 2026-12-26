@@ -32,7 +32,7 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		w.children(n, r)
 		w.st.ExitScope()
 		for _, d := range w.deferred { // each runs here
-			w.writes(d, func(t N) { w.openVars(t) })
+			w.openNames(w.writtenIn(d))
 			w.openCall(d.Span().End)
 		}
 		w.deferred = around

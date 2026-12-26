@@ -596,16 +596,10 @@ func (w *nodeWalk[N]) call(n N, r int) types.Type {
 	rule := ruleText(n.Rule(r))
 	name, args := w.callParts(n, r)
 	defer func() { // the sub may write them through its @_; one a .tpm declares is taken not to
+		w.opens(n, r)
 		if c, _ := w.callee(name, n.Span().Start); len(c.sigs) == 0 {
 			w.escapeElems(args...)
-			if !w.readsArgs(name, n.Span().Start) {
-				w.openVars(args...)
-			}
-			w.openCall(n.Span().End)
 			return
-		}
-		if w.givesCode(n) {
-			w.openCall(n.Span().End) // a reference among args too
 		}
 		for _, a := range args {
 			w.dropFacts(a)
@@ -813,16 +807,10 @@ func qualify(name, pkg string) string {
 // bareName is a sub's name without its package.
 func bareName(name string) string { return name[strings.LastIndex(name, ":")+1:] }
 
-// method types a method call, `INVOCANT->name(...)` or `name INVOCANT (...)`: `Class->new` is a blessed reference of
-// Class, and a method of a class named, or of the class a variable's object was made by, is typed as the call of
-// `Class::name`. A method named by a variable, an invocant of no known class, and `->&name` are not typed.
-func (w *nodeWalk[N]) method(n N, r int) types.Type {
-	w.children(n, r)
-	rule := ruleText(n.Rule(r))
-	var inv N
-	var name string
-	var args []N
-	switch {
+// methodParts is the invocant, the name, "" for one a variable gives, and the arguments of the method call reading r of n
+// is, and none of them for `->&name`.
+func (w *nodeWalk[N]) methodParts(n N, r int) (inv N, name string, args []N) {
+	switch rule := ruleText(n.Rule(r)); {
 	case strings.HasPrefix(rule, "listop ::= term ARROW methodname"):
 		inv = n.Child(r, 0)
 		if u, mr := w.unwrap(n.Child(r, 2)); mr == "methodname ::= METHCALL0" {
@@ -835,12 +823,19 @@ func (w *nodeWalk[N]) method(n N, r int) types.Type {
 		// `name INVOCANT LIST` has three children, `name INVOCANT (LIST)` five.
 		inv, name = n.Child(r, 1), w.text(n.Child(r, 0))
 		args = w.items(n.Child(r, min(n.Children(r)-1, 3)))
-	default:
-		return types.Unknown
 	}
+	return inv, name, args
+}
+
+// method types a method call, `INVOCANT->name(...)` or `name INVOCANT (...)`: `Class->new` is a blessed reference of
+// Class, and a method of a class named, or of the class a variable's object was made by, is typed as the call of
+// `Class::name`. A method named by a variable, an invocant of no known class, and `->&name` are not typed.
+func (w *nodeWalk[N]) method(n N, r int) types.Type {
+	w.children(n, r)
+	inv, name, args := w.methodParts(n, r)
 	defer func() {
-		w.escape(args...)
-		w.openCall(n.Span().End)
+		w.escapeElems(args...)
+		w.opens(n, r)
 	}()
 	if name == "" {
 		return types.Unknown

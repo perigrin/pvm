@@ -237,6 +237,7 @@ type nodeWalk[N cst.Node[N]] struct {
 	assigned map[string]bool
 	// hidden is what findOutOfSight finds, and deferred each `defer` of the block being walked so far.
 	hidden   outOfSight
+	turn     *turn // while opensIn asks
 	deferred []N
 	// topSubs is what fileSubs found, nil until it is asked.
 	topSubs map[string]N

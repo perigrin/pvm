@@ -5,6 +5,7 @@ package infer
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -25,6 +26,14 @@ type outOfSight struct {
 	// replaced is the qualified name of each sub the file defines twice, or whose glob it assigns to: which of them a call
 	// finds is not known.
 	replaced map[string]bool
+	// handle is just past the first `open(my $h, ">", \$buf)`, whose handle writes $buf later; 0 for none.
+	handle int
+}
+
+// turn is what a turn of the loop whose body ends at end may write out of sight, as opensIn gathers it.
+type turn struct {
+	end    int
+	opened []scopedName
 }
 
 // placed is a span, a declaration, or a use of a scalar: a write out of sight, or with ref a reference taken. One with
@@ -87,6 +96,10 @@ func (w *nodeWalk[N]) findOutOfSight() {
 				}
 			case rRefgen:
 				scalars(true)(c.Child(r, 1))
+			case rBuiltin:
+				if name, _, _ := w.builtinCall(c); name == "open" && w.givesCode(c) && h.handle == 0 {
+					h.handle = c.Span().End
+				}
 			case rCall:
 				_, args := w.callParts(c, r)
 				for _, a := range args { // the sub may write each
@@ -195,11 +208,16 @@ func (w *nodeWalk[N]) globName(n N) (string, bool) {
 }
 
 // open leaves each scalar in force that which picks a Scalar where it is certain to hold undef, or does on one path:
-// what it holds is not known from here on.
+// what it holds is not known from here on. While opensIn asks, it only notes each.
 func (w *nodeWalk[N]) open(which func(name string, sym Symbol) bool) {
 	for s := w.st.current; s != nil; s = s.parent {
 		for name, sym := range s.symbols {
-			if name[0] == '$' && w.certainUndef(sym) && which(name[1:], sym) {
+			if name[0] != '$' || !w.certainUndef(sym) || !which(name[1:], sym) {
+				continue
+			}
+			if w.turn != nil {
+				w.turn.opened = append(w.turn.opened, scopedName{s, name})
+			} else {
 				sym.opened, sym.Type, sym.undefAt, sym.ClassType, sym.earlierTurn = sym.Type, types.Scalar, 0, "", 0
 				w.st.set(scopedName{s, name}, sym)
 			}
@@ -212,9 +230,125 @@ func (w *nodeWalk[N]) certainUndef(sym Symbol) bool {
 	return sym.Kind == SymVariable && sym.Type&types.Undef != 0 && !types.IsSubtype(types.Scalar, sym.Type) && !w.onlyPossible(sym)
 }
 
+// opens opens what reading r of n, a call, a builtin, an assignment or a pattern, may write out of sight once it has run.
+func (w *nodeWalk[N]) opens(n N, r int) {
+	end := n.Span().End
+	switch nodeRules[ruleText(n.Rule(r))] {
+	case rCall:
+		name, args := w.callParts(n, r)
+		if c, _ := w.callee(name, n.Span().Start); len(c.sigs) > 0 { // one a .tpm declares is taken not to write its arguments
+			if w.givesCode(n) || slices.ContainsFunc(args, w.holdsRef) {
+				w.openCall(end)
+			}
+			return
+		}
+		if !w.readsArgs(name, n.Span().Start) {
+			w.openVars(args...)
+		}
+		w.openCall(end)
+	case rMethod:
+		_, _, args := w.methodParts(n, r)
+		w.openVars(args...)
+		w.openCall(end)
+	case rAssign:
+		l := n.Child(r, 0)
+		if u, rule := w.unwrap(l); strings.HasPrefix(rule, "myattrterm ::= KW_MY") {
+			l = u.Child(0, 1)
+		}
+		w.openWritten(l)
+	case rPattern:
+		if text := w.text(n); evaluates(text) {
+			w.openText(text, end)
+		}
+	case rBuiltin:
+		w.opensBuiltin(n, r)
+	}
+}
+
+// codeBlock is a block a string interpolates that is more than a name or a variable: `@{[f()]}`.
+var codeBlock = regexp.MustCompile(`[@$]\{\s*[^\s\w^$}][^}]*`)
+
+// opensBuiltin is opens for a builtin: what `sort NAME` calls, a string for eval or one that interpolates code runs, a
+// reference given to it is to, or it writes through a reference or in another package.
+func (w *nodeWalk[N]) opensBuiltin(n N, r int) {
+	head, end := n.Child(r, 0), n.Span().End
+	if head.Symbol() == "FUNC" && n.Children(r) == 1 {
+		for _, code := range codeBlock.FindAllString(w.text(head), -1) {
+			w.openText(code, end)
+		}
+		return
+	}
+	name, args, _ := w.builtinCall(n)
+	if name == "sort" {
+		for i := range n.Children(r) {
+			if c := n.Child(r, i); c.Symbol() == "indirob" {
+				w.openCall(c.Span().Start)
+			}
+		}
+	}
+	if w.runsText(n, args) {
+		w.open(func(string, Symbol) bool { return true })
+	}
+	for i, a := range args {
+		if u, rule := w.unwrap(a); nodeRules[rule] == rRefgen {
+			w.openVars(u.Child(0, 1))
+		}
+		if slices.Contains(w.core.writes[name], i) && strings.HasPrefix(string(w.src[a.Span().Start:a.Span().End]), "$") {
+			w.openWritten(a)
+		}
+	}
+	if w.hidden.handle > 0 && w.hidden.handle < end {
+		w.open(func(_ string, sym Symbol) bool {
+			at := int(sym.StartByte)
+			taken, ok := w.hidden.taken[at]
+			return w.hidden.inSub[at] || ok && taken < w.hidden.handle
+		})
+	}
+}
+
+// opensIn is each scalar that code of body, a loop's, may write out of sight, which a turn finds as the one before left it.
+func (w *nodeWalk[N]) opensIn(body []N) []scopedName {
+	certain := false
+	for s := w.st.current; s != nil && !certain; s = s.parent {
+		for name, sym := range s.symbols {
+			certain = certain || name[0] == '$' && w.certainUndef(sym)
+		}
+	}
+	if !certain || len(body) == 0 {
+		return nil
+	}
+	t, around := &turn{end: body[len(body)-1].Span().End}, w.turn
+	w.turn = t
+	for _, b := range body {
+		w.openNames(w.writtenIn(b))
+		w.each(b, func(c N) {
+			for r := range c.Readings() {
+				w.opens(c, r)
+			}
+		})
+	}
+	w.turn = around
+	return t.opened
+}
+
+// holdsRef is whether n names a variable that holds a reference, or a hash, which may hold one: to what a sub writes, or
+// to the sub.
+func (w *nodeWalk[N]) holdsRef(n N) (found bool) {
+	w.each(n, func(c N) {
+		if sigil, name, ok := w.variable(c); ok && !found {
+			sym, held := w.st.Lookup(sigil + name)
+			found = sigil == "%" || held && sigil == "$" && sym.Type != types.Unknown && types.IsSubtype(sym.Type, types.Ref)
+		}
+	})
+	return found
+}
+
 // openCall opens each scalar a call at byte pos may write unseen: one a sub writes or holds a reference to, a package's
 // that a sub may write by any name, and one a reference was taken to before.
 func (w *nodeWalk[N]) openCall(pos int) {
+	if w.turn != nil {
+		pos = w.turn.end // a turn before took each reference of the body
+	}
 	w.open(func(name string, sym Symbol) bool {
 		at := int(sym.StartByte)
 		taken, ok := w.hidden.taken[at]
@@ -230,6 +364,11 @@ func (w *nodeWalk[N]) openVars(ns ...N) {
 			names[h] = true
 		}
 	}
+	w.openNames(names)
+}
+
+// openNames opens each scalar of names, which have their sigils.
+func (w *nodeWalk[N]) openNames(names map[string]bool) {
 	if len(names) > 0 {
 		w.open(func(name string, _ Symbol) bool { return names["$"+name] })
 	}
@@ -259,6 +398,9 @@ func (w *nodeWalk[N]) openWritten(l N) {
 		return
 	}
 	pos := l.Span().Start
+	if w.turn != nil {
+		pos = w.turn.end
+	}
 	w.open(func(name string, sym Symbol) bool {
 		at := int(sym.StartByte)
 		taken, ok := w.hidden.taken[at]
@@ -274,12 +416,13 @@ func (w *nodeWalk[N]) readsArgs(name string, pos int) bool {
 	if _, lexical := w.lexicalSub(name, pos); !own || lexical || w.hidden.replaced[q] {
 		return false
 	}
-	if _, imported := w.imported(name, pos); imported || w.mayWrite(body, "@_") {
+	if _, imported := w.imported(name, pos); imported || w.mayWrite(body, "@_") { // shortcut: `sub f :lvalue { $_[0] }` is missed
 		return false
 	}
 	reads := true
 	w.each(body, func(c N) {
 		if name, args, ok := w.builtinCall(c); ok {
+			reads = reads && !w.runsText(c, args)
 			if _, lists := w.core.blockFirst(strings.TrimPrefix(name, "CORE::")); lists {
 				reads = reads && !slices.ContainsFunc(args, func(a N) bool { return slices.Contains(w.holders(a), "@_") })
 			}
@@ -288,15 +431,64 @@ func (w *nodeWalk[N]) readsArgs(name string, pos int) bool {
 	return reads
 }
 
-// writesNone is whether the string n, which eval runs, is written out and holds neither an assignment nor a call.
-// shortcut: by its characters, so `chomp $x` in one is missed; parse the string when more of it matters.
+// runsText is whether n, a call of a builtin given args, is an eval of a string that may write something.
+func (w *nodeWalk[N]) runsText(n N, args []N) bool {
+	if name, _, _ := w.builtinCall(n); name != "eval" {
+		return false
+	}
+	u, _ := w.unwrap(n)
+	return u.Child(0, u.Children(0)-1).Symbol() != "block" && !(len(args) == 1 && w.writesNone(args[0]))
+}
+
+// writesNone is whether the string n, which eval runs, is written out and has no code that writes.
 func (w *nodeWalk[N]) writesNone(n N) bool {
 	code, ok := w.literalContent(n)
 	if text := string(w.src[n.Span().Start:n.Span().End]); !ok && strings.HasPrefix(text, `"`) { // one that only escapes is a string that interpolates to the lexer
-		code = strings.NewReplacer(`\$`, "", `\@`, "").Replace(text)
-		ok = !strings.ContainsAny(code, "$@")
+		code = strings.NewReplacer(`\$`, "$", `\@`, "@").Replace(text)
+		ok = !strings.ContainsAny(strings.NewReplacer(`\$`, "", `\@`, "").Replace(text), "$@")
 	}
-	return ok && !strings.ContainsAny(code, "=&(") && !strings.Contains(code, "++") && !strings.Contains(code, "--")
+	return ok && !w.mayCall(code) && !assigns(code)
+}
+
+// word is a bare word of code, with the sigil before a variable's.
+var word = regexp.MustCompile(`[$@%&]?[A-Za-z_][\w:]*`)
+
+// mayCall is whether code, text no parse has read, may call a sub, or a builtin that writes what it is given.
+// shortcut: by its characters, so a word in a string of it counts; parse the text when more of it matters.
+func (w *nodeWalk[N]) mayCall(code string) bool {
+	return strings.ContainsAny(code, "&(") || strings.Contains(code, "->") || slices.ContainsFunc(word.FindAllString(code, -1), func(v string) bool {
+		_, own := w.fileSubs()[qualify(colons(v), w.pkg)]
+		return own || len(w.core.writes[v]) > 0 || aliasedSlot(w.core.builtin(v), 0)
+	})
+}
+
+// assigns is whether code, text no parse has read, may assign to a variable.
+func assigns(code string) bool {
+	return strings.Contains(code, "=") || strings.Contains(code, "++") || strings.Contains(code, "--")
+}
+
+// evaluates is whether the pattern text holds code: `s/a/f()/e`, `/a(?{ f() })/`.
+func evaluates(text string) bool {
+	flags := text[len(strings.TrimRight(text, "abcdefghijklmnopqrstuvwxyz")):]
+	return quoteOp(text) == "s" && strings.Contains(flags, "e") || strings.Contains(text, "(?{") || strings.Contains(text, "(??{")
+}
+
+// named is a scalar in code no parse has read.
+var named = regexp.MustCompile(`\$\{?\s*([\w:]+)`)
+
+// openText opens what code at byte pos, text no parse has read, may write.
+func (w *nodeWalk[N]) openText(code string, pos int) {
+	if w.mayCall(code) {
+		w.openCall(pos)
+	}
+	if !assigns(code) {
+		return
+	}
+	names := map[string]bool{}
+	for _, m := range named.FindAllStringSubmatch(code, -1) {
+		names[scalarName(m[1])] = true
+	}
+	w.open(func(name string, _ Symbol) bool { return names[scalarName(name)] })
 }
 
 // givesCode is whether the call n is given code or a reference, by which a sub a .tpm declares may

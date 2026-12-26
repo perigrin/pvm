@@ -178,6 +178,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return t
 	case rPattern:
 		w.children(n, r)
+		w.opens(n, r)
 		return w.pattern(n)
 	}
 	return w.statement(kind, n, r)
@@ -357,6 +358,7 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	head := n.Child(r, 0)
 	if head.Symbol() == "FUNC" && n.Children(r) == 1 {
 		// A string that interpolates, or a command, is a FUNC of its own.
+		w.opens(n, r)
 		if t := w.thing(w.text(head)); t != types.Unknown || strings.HasPrefix(w.text(head), "qx") || strings.HasPrefix(w.text(head), "`") {
 			return t
 		}
@@ -438,15 +440,12 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	for i := range n.Children(r) {
 		if c := n.Child(r, i); base == "sort" && c.Symbol() == "indirob" && w.text(c) != "" && wordStart(w.text(c)[0]) {
 			w.nameSub(c, w.text(c), c.Span().Start)
-			w.openCall(c.Span().Start)
 		}
 	}
 	if base == "split" {
 		w.match = match // split's pattern sets no groups
 	}
-	if base == "eval" && n.Child(r, n.Children(r)-1).Symbol() != "block" && !(len(args) == 1 && w.writesNone(args[0])) {
-		w.open(func(string, Symbol) bool { return true })
-	}
+	w.opens(n, r)
 	if w.writesAlias(n, "$_", args...) { // a map or grep block writes the list's values through it
 		w.escape(args...)
 	}
@@ -547,7 +546,7 @@ func (w *nodeWalk[N]) assign(n N, r int) types.Type {
 	t := w.walk(rt)
 	w.walk(l)
 	w.dropFacts(l)
-	w.openWritten(inner)
+	w.opens(n, r)
 	if !w.checkAliased(n, l, op, "infix") {
 		return types.Unknown
 	}

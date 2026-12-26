@@ -216,6 +216,12 @@ func (w *nodeWalk[N]) enterLoop(loop bool, body ...N) func() {
 		turn++ // repeated walks the body as an alternative
 	}
 	var marked []scopedName
+	for _, v := range w.opensIn(body) {
+		if v.scope.symbols[v.name].earlierTurn == 0 {
+			marked = append(marked, v)
+			mark(v, turn)
+		}
+	}
 	for _, b := range body {
 		for name := range w.assignedNames(b) {
 			s := w.st.scopeOf(name)
@@ -962,10 +968,14 @@ func (w *nodeWalk[N]) returnList(n N) ([]N, bool) {
 func (w *nodeWalk[N]) mayWrite(n N, param string) bool {
 	written := w.writtenIn(n)
 	found := written[param] || written["@_"]
+	given := param == "@_"
 	named := func(n N, param string) {
 		w.each(n, func(v N) {
 			sigil, name, ok := w.variable(v)
 			found = found || ok && (sigil+name == param || name == "_") // $_[0] names $_ and @_
+			if name, args, ok := w.builtinCall(v); given && ok && len(args) == 0 {
+				found = found || name == "shift" || name == "pop" // each gives an element of @_ itself
+			}
 		})
 	}
 	w.each(n, func(c N) {
