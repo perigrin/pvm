@@ -5,8 +5,8 @@ package psc_test
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -214,34 +214,34 @@ func TestLSPEditToBrokenSourceKeepsServing(t *testing.T) {
 // It runs isolated from the host's perl, as the goldens are made.
 func TestLSPDiagnosticsMatchGolden(t *testing.T) {
 	isolatePerl(t)
-	fixtures, err := filepath.Glob(filepath.Join("..", "infer", "testdata", "lowered", "*", "*.pl"))
-	require.NoError(t, err)
-	require.NotEmpty(t, fixtures)
+	assert.Empty(t, goldenProblems(t, loweredDir, knownMisses(t), lspDiffers(t)))
+}
 
+// lspDiffers is how the LSP's diagnostics for a fixture differ from its
+// golden, "" where they do not.
+func lspDiffers(t *testing.T) func(fx string, source []byte, golden string) string {
 	s := psc.NewLSPServer()
 	s.Include = []string{loweredInc}
-	for _, fx := range fixtures {
-		source, err := os.ReadFile(fx)
-		require.NoError(t, err)
-		golden, err := os.ReadFile(strings.TrimSuffix(fx, ".pl") + ".golden")
-		require.NoError(t, err)
+	return func(fx string, source []byte, golden string) string {
 		abs, err := filepath.Abs(fx)
 		require.NoError(t, err)
 		uri := psc.FileURI(abs)
 
 		require.NoError(t, s.OpenDocument(uri, source), fx)
-		got := []string{}
+		var got, want []string
 		for _, d := range s.Diagnostics(uri) {
 			got = append(got, fmt.Sprintf("diag %d %d %s %s", d.StartByte, d.EndByte, d.Code, d.Message))
 		}
 		sort.Strings(got)
-		want := []string{}
-		for _, line := range strings.Split(string(golden), "\n") {
+		for _, line := range strings.Split(golden, "\n") {
 			if strings.HasPrefix(line, "diag ") {
 				want = append(want, line)
 			}
 		}
-		assert.Equal(t, want, got, fx)
+		if slices.Equal(want, got) {
+			return ""
+		}
+		return fmt.Sprintf("the LSP reports %q, the golden %q", got, want)
 	}
 }
 

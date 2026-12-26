@@ -5,12 +5,10 @@ package psc
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -18,7 +16,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/lower"
 	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/perl"
 )
@@ -315,59 +312,4 @@ func printable(s string) string {
 		i += size
 	}
 	return b.String()
-}
-
-// analyze lowers and type-checks root, and reports its syntax errors beside
-// what inference reports, in source order, under §6.8.4 (diagfilter.go):
-// the syntax errors through diagFilter, and no type diagnostic from where
-// one stands. psc check and the LSP both analyse through it, so they report
-// the same. It polls ctx between lowering and analysis, and returns ctx's
-// error if it was cancelled.
-func analyze(ctx context.Context, root *parse.Node, opts infer.Options) (*infer.FileAnalysis, error) {
-	f := lower.Lower(root)
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return gate(infer.AnalyzeLowered(f, lower.NewPositions(root, f), nil, opts), root), nil
-}
-
-// gate puts root's syntax errors among fa's diagnostics and drops the type
-// diagnostics they gate, under §6.8.4 (diagfilter.go), and returns fa.
-func gate(fa *infer.FileAnalysis, root *parse.Node) *infer.FileAnalysis {
-	errs, gates := parseErrors(root)
-	fa.Diagnostics = append(filterParse(errs), gateTypes(fa.Diagnostics, gates)...)
-	slices.SortStableFunc(fa.Diagnostics, func(a, b infer.Diagnostic) int {
-		return int(a.StartByte) - int(b.StartByte)
-	})
-	return fa
-}
-
-// perlRefuses holds the refusal codes that always mean perl refuses to
-// compile the source too. Measured: every string literal in
-// internal/parse's tests that parses to an Unknown was run through perl
-// 5.42 -c, and a code is here only if perl refused every one carrying it:
-//
-//	call_arity 138/138, unclosed_opener 44/44, ref_scalar_slot 24/24,
-//	chain_class_mismatch 10/10, format_not_terminated 5/5,
-//	nonassoc_repeated 3/3, unclosed_brace 3/3, empty_deref 2/2,
-//	ternary_no_colon 2/2
-//
-// Left out, because perl compiled some of theirs: trailing_tokens (299 of
-// 2130 compiled), missing_operand (6 of 85: `state`, `field`, `infix
-// isa`), not_a_term (3 of 170). Re-measured 2026-10-27 on 5.44.0, 7 literals
-// reaching missing_operand compile -- those three and trailing commas at
-// end of input -- and perigrin's R-g′ exempts all 7: none builds a
-// missing_operand now. ambiguous_sigil's 6 were all refused, but
-// `A &q(x);` compiles and the parser refuses it. unimplemented_statement
-// and not_an_expression have no source that reaches them to measure.
-var perlRefuses = map[parse.RefusalCode]bool{
-	parse.CallArity:           true,
-	parse.UnclosedOpener:      true,
-	parse.RefScalarSlot:       true,
-	parse.ChainClassMismatch:  true,
-	parse.FormatNotTerminated: true,
-	parse.NonassocRepeated:    true,
-	parse.UnclosedBrace:       true,
-	parse.EmptyDeref:          true,
-	parse.TernaryNoColon:      true,
 }

@@ -92,6 +92,23 @@ func TestCheckIncludeNonexistentDirectory(t *testing.T) {
 	assert.NotContains(t, out, "My::Block", "and it is read")
 }
 
+// TestCheckDoesNotSearchFileDirectory: perl 5.42.0 does not look for a module
+// beside the file, and nor does psc check; a -I naming the directory finds it.
+func TestCheckDoesNotSearchFileDirectory(t *testing.T) {
+	isolatePerl(t)
+	dir := t.TempDir()
+	writeBlockModule(t, dir, exportingBlock)
+	file := filepath.Join(dir, "t.pl")
+	require.NoError(t, os.WriteFile(file, []byte(importSource), 0o644))
+	const notFound = "it may come from My::Block, not read in full: not found"
+
+	out, _ := runPSCErr(t, "check", file)
+	assert.Contains(t, out, notFound)
+	out, _ = runPSCErr(t, "check", "-I", dir, file)
+	assert.NotContains(t, out, notFound, "the control")
+	assert.Contains(t, out, "t.pl:4:")
+}
+
 // TestAnalyzeAndParseTakeInclude: psc analyze and psc parse search -I as
 // psc check does. With My::Block found, the call to block parses, and the
 // require inside its body is a dependency analyze lists and a node parse

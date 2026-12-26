@@ -7,12 +7,38 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 
 	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/lower"
 	"tamarou.com/pvm/internal/parse"
 )
+
+// analyze lowers and type-checks root, and reports its syntax errors beside
+// what inference reports, in source order, under §6.8.4 (diagfilter.go):
+// the syntax errors through diagFilter, and no type diagnostic from where
+// one stands. The LSP analyses through it; psc check, analyze and parse
+// read the chart (chartChecker). It polls ctx between lowering and analysis, and returns ctx's
+// error if it was cancelled.
+func analyze(ctx context.Context, root *parse.Node, opts infer.Options) (*infer.FileAnalysis, error) {
+	f := lower.Lower(root)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return gate(infer.AnalyzeLowered(f, lower.NewPositions(root, f), nil, opts), root), nil
+}
+
+// gate puts root's syntax errors among fa's diagnostics and drops the type
+// diagnostics they gate, under §6.8.4 (diagfilter.go), and returns fa.
+func gate(fa *infer.FileAnalysis, root *parse.Node) *infer.FileAnalysis {
+	errs, gates := parseErrors(root)
+	fa.Diagnostics = append(filterParse(errs), gateTypes(fa.Diagnostics, gates)...)
+	slices.SortStableFunc(fa.Diagnostics, func(a, b infer.Diagnostic) int {
+		return int(a.StartByte) - int(b.StartByte)
+	})
+	return fa
+}
 
 // analyzeEdit is analyze(ctx, root, opts) for root, the parse of an edited
 // buffer, given prev, the analysis analyze or analyzeEdit made of prevRoot,
