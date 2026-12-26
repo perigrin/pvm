@@ -18,7 +18,6 @@ import (
 	"testing"
 
 	"tamarou.com/pvm/internal/lexer"
-	"tamarou.com/pvm/internal/parse"
 )
 
 // Run checks one corpus case.
@@ -134,12 +133,14 @@ func verdict(t *testing.T, f *File) verdictResult {
 	//    started passing must not stay marked.
 	ours := &recorder{}
 
-	var codes []parse.RefusalCode
+	var codes []RefusalCode
 	if f.ExpectParses {
-		codes = refusalCodes(parse.Parse(src))
+		var err error
+		if codes, err = refusalCodes(f.Source); err != nil {
+			t.Fatal(err)
+		}
 		if len(codes) > 0 {
-			ours.Errorf("parser refuses: %d Unknown node(s), %s",
-				len(codes), joinCodes(codes))
+			ours.Errorf("parser refuses: %s", joinCodes(codes))
 		}
 	}
 	for _, fact := range f.TokenFacts {
@@ -153,7 +154,7 @@ func verdict(t *testing.T, f *File) verdictResult {
 				"\tRemove the STATUS line -- a stale marker hides a regression.",
 			f.Refuses)}}
 
-	// A file that NAMES the site it waits on, refusing at a different
+	// A file that NAMES the code it waits on, refusing with a different
 	// one. The same failure as a stale marker and reported as one: the
 	// file still skips on a claim its own header no longer describes, so
 	// it has stopped measuring what it documents. Skipping would hide
@@ -161,9 +162,9 @@ func verdict(t *testing.T, f *File) verdictResult {
 	// changed cause while staying a refusal.
 	//
 	// Only for a file that made the claim. One with no code has promised
-	// nothing about WHICH site declines, and there is nothing to be wrong
+	// nothing about WHY our parser declines, and there is nothing to be wrong
 	// about.
-	case f.RefusalCode != "" && !hasCode(codes, f.RefusalCode):
+	case f.RefusalCode != "" && !slices.Contains(codes, f.RefusalCode):
 		return verdictResult{kind: staleMarker, msgs: []string{fmt.Sprintf(
 			"file names refusal %s, but the parser refuses with %s.\n"+
 				"\tThe CAUSE changed: this file no longer measures what its "+
@@ -227,58 +228,6 @@ func askPerl(t *testing.T, source string) (compiles bool, output string) {
 		return true, string(out)
 	}
 	return true, string(out)
-}
-
-// refusalCodes collects the code of every refusal in a tree, in tree
-// order: each Unknown, and each Error or Missing node recovery built in an
-// Unknown's place (parse.Node.Refused).
-//
-// Replaces a plain count. The count is still here -- it is the length --
-// and the codes are what a corpus file can name, so a refusal is
-// reportable as WHICH site declined rather than only as how many did.
-func refusalCodes(n *parse.Node) []parse.RefusalCode {
-	if n == nil {
-		return nil
-	}
-	var out []parse.RefusalCode
-	if n.Refused() {
-		out = append(out, n.Refusal)
-	}
-	for _, c := range n.Children {
-		out = append(out, refusalCodes(c)...)
-	}
-	return out
-}
-
-// hasCode reports whether a file's named refusal is among those the
-// parser actually produced.
-//
-// Membership rather than equality, because a file may refuse in more than
-// one place and naming one of them is a true claim about it. A file whose
-// named code is nowhere in the list is describing a refusal it does not
-// have.
-func hasCode(codes []parse.RefusalCode, want parse.RefusalCode) bool {
-	return slices.Contains(codes, want)
-}
-
-// joinCodes renders refusal codes for a message, each named once and in
-// tree order, so a file refusing four times at one site does not print
-// that site four times.
-func joinCodes(codes []parse.RefusalCode) string {
-	if len(codes) == 0 {
-		return "no refusal"
-	}
-	var seen []string
-	for _, c := range codes {
-		name := string(c)
-		if name == "" {
-			name = "(no code)"
-		}
-		if !slices.Contains(seen, name) {
-			seen = append(seen, name)
-		}
-	}
-	return strings.Join(seen, ", ")
 }
 
 // significant returns the tokens that carry meaning, dropping whitespace.

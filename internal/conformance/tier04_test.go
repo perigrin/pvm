@@ -4,11 +4,12 @@ package conformance
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
 
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/chart/grammar"
 )
 
 // tierOperators is the tier this file is about.
@@ -129,12 +130,9 @@ type nonassocLevel struct {
 //
 // Level 27 is the one worth staring at. Perl PARSES `$a++ ++` -- the
 // rejection is an lvalue check on the built optree, not a yacc syntax
-// error -- so its `%nonassoc` is not a parse-time rule either. `expr.go`
-// already excludes `++` and `--` from `parseNonassoc` by name, with a
-// comment saying they are postfix and take no right operand. This table
-// is the measurement that says that exclusion is right for a second
-// reason: even if they had a right operand, perl would not have refused
-// them there.
+// error -- so its `%nonassoc` is not a parse-time rule either: `++` is
+// postfix and takes no right operand, so there is no repetition for the
+// declaration to refuse.
 //
 // The five unlexable levels carry no probe. That is not a gap this test
 // papers over -- an empty probe is an assertion in its own right, checked
@@ -169,13 +167,10 @@ var nonassocLevels = []nonassocLevel{
 // `%nonassoc` levels against perl rather than inferring it from the
 // binding-power table.
 //
-// WHY THE TABLE CANNOT ANSWER THIS. `precedence.go` encodes assoc as a
-// field on `OpInfo`, and `AssocNone`'s own comment says a binding power
-// "stops the recursion but still accepts the input" -- so nonassoc is
-// checked separately in the driving loop. That separate check is a
-// DECISION, and a decision taken from a keyword in a grammar file is an
-// inference. The issue asks for a measurement, and this is the
-// difference: perl is run.
+// WHY THE TABLE CANNOT ANSWER THIS. A declaration in a grammar file says
+// how a conflict is resolved, and reading "a repetition is an error" off
+// the keyword is an inference. The issue asks for a measurement, and this
+// is the difference: perl is run.
 //
 // What running perl says, and what no reading of `%nonassoc` would have
 // said: THREE of the eleven levels ACCEPT the repetition. `print print
@@ -184,36 +179,29 @@ var nonassocLevels = []nonassocLevel{
 // would be wrong about three of them -- and wrong in the direction this
 // tier is named for, refusing a program perl runs.
 //
-// The count is asserted, because eleven is a fact about perly.y that the
-// spec cites a `grep -c` for and `precedence.go` repeats. A twelfth
-// nonassoc level would be a change to the grammar this parser models,
-// and it should fail here rather than pass quietly with one level
-// unmeasured.
+// The table is held to the committed grammar's own levels, which are
+// perly.y's. A twelfth nonassoc level would be a change to the grammar
+// this parser models, and it should fail here rather than pass quietly
+// with one level unmeasured.
 func TestTierOperatorsNonassocMeasured(t *testing.T) {
-	const perlyNonassocLevels = 11
-	if len(nonassocLevels) != perlyNonassocLevels {
-		t.Fatalf("perly.y declares %d %%nonassoc levels, this table holds %d.\n"+
-			"\tThe number is `grep -cE '^%%nonassoc' perly.y`, cited by both "+
-			"the spec and precedence.go. A table that has drifted from it "+
-			"measures some other grammar.", perlyNonassocLevels, len(nonassocLevels))
+	g, _, err := grammar.Committed()
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	// Every level named here must be one perly.y actually has, and must
-	// be named once. A duplicate would let the table reach eleven entries
-	// while leaving a level unmeasured -- which is the exact failure the
-	// count above is meant to catch, arriving through the back door.
-	levels := parse.LevelsAccountedFor()
-	seen := map[int]bool{}
-	for _, l := range nonassocLevels {
-		if _, ok := levels[l.Level]; !ok {
-			t.Errorf("level %d (%s) is not one of the 32 levels parse.LevelsAccountedFor names",
-				l.Level, l.Token)
+	// In order and one for one, so a level left out, named twice or given
+	// another level's token is seen.
+	table := nonassocLevels
+	for _, l := range g.Levels {
+		if l.Assoc != "nonassoc" {
+			continue
 		}
-		if seen[l.Level] {
-			t.Errorf("level %d (%s) appears twice; one of the eleven is then unmeasured",
-				l.Level, l.Token)
+		if len(table) == 0 || table[0].Level != l.N || !slices.Contains(l.Tokens, table[0].Token) {
+			t.Fatalf("the grammar declares level %d (%v) %%nonassoc and the table does not have it there", l.N, l.Tokens)
 		}
-		seen[l.Level] = true
+		table = table[1:]
+	}
+	if len(table) > 0 {
+		t.Fatalf("level %d (%s) is no %%nonassoc level of the grammar's", table[0].Level, table[0].Token)
 	}
 
 	var measured, unlexable []string
@@ -353,39 +341,15 @@ func TestTierOperatorsCmpchain(t *testing.T) {
 			"cmpchain would satisfy it.", left)
 	}
 
-	// And our parser must reach a chain node rather than two binaries.
-	// The output above is what PERL does; this is the claim about US,
-	// and it is the half a behavioural pin cannot make. `chain.go` builds
-	// `CmpChain` for the chaining classes, and a tree of nested `Binary`
-	// comparisons is precisely the confident-and-wrong parse this tier
-	// is named for.
-	n := parse.Parse([]byte(cmpchainProbe))
-	if chains := countCmpChains(n); chains == 0 {
-		t.Errorf("perl chains `3 > 2 > 1` and our parser builds no CmpChain node.\n" +
-			"\tA tree of two nested Binary comparisons parses cleanly, " +
-			"reports no Unknown, and computes a different answer. That is " +
-			"a WRONG parse rather than a refused one, which is what this " +
-			"tier exists to catch.")
+	// And our parser must read a chain rather than two binaries. The
+	// output above is what PERL does; this is the claim about US, and it
+	// is the half a behavioural pin cannot make. The grammar extends a
+	// chain by one rule, which the forced left grouping never uses.
+	const extends = "relopchain ::= relopchain CHRELOP term"
+	if n := countRule(t, cmpchainProbe, extends); n != 1 {
+		t.Errorf("our parser extends a comparison chain %d times in %q, want once: perl chains `3 > 2 > 1` "+
+			"and not `(3 > 2) > 1`, and a tree of two nested comparisons computes a different answer", n, cmpchainProbe)
 	}
-}
-
-// countCmpChains counts the CmpChain nodes in a tree.
-//
-// Counted rather than merely detected so the message can say how many: a
-// tree with one is the chained reading, and a tree with none is the two
-// nested binaries that quietly compute something else.
-func countCmpChains(n *parse.Node) int {
-	if n == nil {
-		return 0
-	}
-	count := 0
-	if n.Kind == parse.CmpChain {
-		count++
-	}
-	for _, c := range n.Children {
-		count += countCmpChains(c)
-	}
-	return count
 }
 
 // adjacentPair is one of the 31 adjacent precedence-level pairs, and how
@@ -426,9 +390,7 @@ const pairSetup = `my $x = $ARGV[0] // 1; my $y = $ARGV[1] // 0; my $z = $ARGV[2
 // EVERY PAIR IS ACCOUNTED FOR; NOT EVERY PAIR CAN BE A FIXTURE, and the
 // difference is the honest part of this table. Nine of the 31 have a
 // pseudo-token or an XS plugin hook on at least one side -- levels 1, 3,
-// 18, 28 and 30 carry no lexable operator at all, which `precedence.go`
-// records in `levelsPresent` and which is why those levels appear there
-// rather than in `infix`. There is no source that puts two such levels in
+// 18, 28 and 30 carry no lexable operator at all. There is no source that puts two such levels in
 // tension, so there is nothing to group two ways and nothing to measure.
 //
 // Of the 22 that CAN be written, sixteen need an operator this corpus's
@@ -563,8 +525,7 @@ var adjacentPairs = []adjacentPair{
 //
 // So the table accounts for all 31 and measures the six that are
 // reachable, and the unreachable ones carry a REASON rather than a
-// silence. That is the same shape `precedence.go`'s `levelsPresent`
-// takes for the 32 levels, and for the same stated reason: a count of
+// silence: a count of
 // entries passes while a level is missing, and an explicit "this one
 // cannot be written, here is what stops it" does not.
 //
@@ -690,87 +651,4 @@ func threeReadings(output string) (def, loose, tight string, err error) {
 	return strings.TrimPrefix(parts[0], "["),
 		parts[1],
 		strings.TrimSuffix(parts[2], "]"), nil
-}
-
-// TestTierOperatorsRefusalsCited checks that a refusing file names WHICH
-// site declines, from the stable inventory, rather than describing it.
-//
-// The reasoning is tier 01's and transfers exactly, so it is stated
-// briefly here and in full there. `parse.RefusalCode` names a site in the
-// PARSER. A file refusing purely on a token fact has no parser Unknown to
-// name, and naming one anyway makes `run.go` fail it as a stale marker --
-// correctly, because the claim would be false. So the rule is
-// biconditional rather than "every refusing file names a code":
-//
-//   - A file whose parser produces Unknowns MUST name one of their codes.
-//   - A file whose parser produces none MUST NOT name a code, and must
-//     carry the token facts that are its refusal instead.
-//
-// THIS TIER HAS FIVE REFUSING FILES, more than any other in the corpus,
-// and the biconditional is what keeps them from being lumped together --
-// because they do NOT refuse for the same reason. Four refuse purely
-// LEXICALLY: perl spells some operators with letters (`x`, `eq`, `cmp`,
-// `and`, `xor`) and our lexer gives all of them the kind `Word` where the
-// glossary calls them operators. Those files have no parser Unknown at
-// all, so they must NOT cite a code, and their `--- expect tokens`
-// section IS their refusal. The fifth, `00_adjacency.t`, refuses in the
-// PARSER -- three Unknown nodes over a body whose every construct parses
-// in a sibling file, which is the adjacency argument working.
-//
-// A file that cited a code for a lexical refusal would be making a claim
-// about the parser that the parser contradicts, and this tier is where
-// that mistake is easiest to make: `06_and_cliff.t`'s whole subject is
-// that `&&` and `and` are the same operator, and it would be natural to
-// read the lexer's disagreement as a parse failure. It is not one.
-func TestTierOperatorsRefusalsCited(t *testing.T) {
-	var lexical, parser []string
-
-	for name, f := range tierFiles(t, tierOperators) {
-		if f.Refuses == "" {
-			continue
-		}
-		t.Run(name, func(t *testing.T) {
-			codes := refusalCodes(parse.Parse([]byte(f.Source)))
-
-			if len(codes) == 0 {
-				if f.RefusalCode != "" {
-					t.Errorf("names Refusal %s, but the parser returns no "+
-						"Unknown at all.\n\tThere is no site to name; the "+
-						"refusal is lexical.", f.RefusalCode)
-				}
-				if len(f.TokenFacts) == 0 {
-					t.Errorf("refuses (%s) with no parser Unknown and no "+
-						"`--- expect tokens` section.\n\tNothing in this "+
-						"file measures the refusal it documents.", f.Refuses)
-				}
-				lexical = append(lexical, name)
-				return
-			}
-
-			if f.RefusalCode == "" {
-				t.Errorf("refuses (%s) with codes %s but names none.\n"+
-					"\tAdd a `Refusal <code>.` clause to the STATUS line -- "+
-					"a code is a stable identifier where a message is prose.",
-					f.Refuses, joinCodes(codes))
-				return
-			}
-			if _, ok := parse.RefusalSites[f.RefusalCode]; !ok {
-				t.Errorf("names Refusal %s, which is not in parse.RefusalSites.\n"+
-					"\tThe inventory is the vocabulary; a code outside it is a "+
-					"message wearing a code's spelling.", f.RefusalCode)
-			}
-			if !hasCode(codes, f.RefusalCode) {
-				t.Errorf("names Refusal %s, but the parser refuses with %s",
-					f.RefusalCode, joinCodes(codes))
-			}
-			parser = append(parser, name)
-		})
-	}
-
-	sort.Strings(lexical)
-	sort.Strings(parser)
-	t.Logf("%d refuse lexically (no parser Unknown, token facts are the claim): %s",
-		len(lexical), strings.Join(lexical, ", "))
-	t.Logf("%d refuse in the parser (an Unknown, so a code is required): %s",
-		len(parser), strings.Join(parser, ", "))
 }

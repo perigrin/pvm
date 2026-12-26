@@ -6,9 +6,6 @@ package infer_test
 import (
 	"testing"
 
-	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/lower"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -29,9 +26,7 @@ package main;
 my $o = Foo->new;
 my $v = $o->{k};
 `
-	root := parse.Parse([]byte(src))
-	f := lower.Lower(root)
-	_, _, st := infer.Analyze(f, lower.NewPositions(root, f), nil, infer.Options{})
+	_, _, st := analyzeSourceFull(t, []byte(src))
 	sym, ok := st.Lookup("$o")
 	if !ok {
 		t.Fatalf("$o not found")
@@ -57,9 +52,7 @@ func TestDerefNarrowingStaysInItsArm(t *testing.T) {
     $c && $y->{k};
 }
 `
-	root := parse.Parse([]byte(src))
-	f := lower.Lower(root)
-	_, _, st := infer.Analyze(f, lower.NewPositions(root, f), nil, infer.Options{})
+	_, _, st := analyzeSourceFull(t, []byte(src))
 	sym, ok := st.LookupAll("$y")
 	if !ok {
 		t.Fatalf("$y not found")
@@ -79,9 +72,7 @@ func TestDerefNarrowsARefUnion(t *testing.T) {
 	const src = `my $x = $ARGV[0] ? {a=>1} : [1,2,3];
 my $v = $x->{a};
 `
-	root := parse.Parse([]byte(src))
-	f := lower.Lower(root)
-	_, _, st := infer.Analyze(f, lower.NewPositions(root, f), nil, infer.Options{})
+	_, _, st := analyzeSourceFull(t, []byte(src))
 	sym, ok := st.Lookup("$x")
 	if !ok {
 		t.Fatalf("$x not found")
@@ -89,13 +80,6 @@ my $v = $x->{a};
 	if sym.Type != types.HashRef {
 		t.Errorf("$x is %v after `$x->{a}`, want exactly HashRef", sym.Type)
 	}
-}
-
-// diagsWithDefaults is loweredDiags with Options{} spelled out, for cases
-// that read better naming the default explicitly alongside a case that
-// passes WarnPossibleUndef or WarnLossyCoercion.
-func diagsWithDefaults(src string) []infer.Diagnostic {
-	return diagsWithOptions(src, infer.Options{})
 }
 
 // TestDefiniteUndefInElseIsReported (I3, the leak): `if (@ARGV) { $x =
@@ -110,17 +94,16 @@ my $r = {};
 my $x = undef;
 if (@ARGV) { $x = blessed($r); } else { print lc($x), "\n"; }
 `
-	if diags := diagsWithDefaults(src); len(diags) == 0 {
+	if diags := diagsOf(t, src); len(diags) == 0 {
 		t.Errorf("%q: no diagnostics, want the else arm's definite Undef reported", src)
 	}
 }
 
 // TestPossibleUndefJoinsAcrossBranches (I3, the join): `if (@ARGV) { $x =
-// blessed($r) }` with no else leaves $x, where @ARGV is empty, exactly the
-// plain `undef` it was declared -- a real, unforgiven path past the
-// statement -- so the join must still report, even though the branch that
-// did run left a forgiven mark: the mark joins only when every path that
-// can still carry Undef past the conditional is itself forgiven.
+// blessed($r) }` with no else leaves $x, where @ARGV is empty, the plain
+// `undef` it was declared, and perl 5.42 -w then warns "Use of
+// uninitialized value $x in lc". The branch's undef is a possible one, and
+// so is the join's: whether it should be an error by default is e2b974a7.
 func TestPossibleUndefJoinsAcrossBranches(t *testing.T) {
 	const src = `use Scalar::Util qw(blessed);
 my $r = {};
@@ -128,9 +111,7 @@ my $x = undef;
 if (@ARGV) { $x = blessed($r); }
 print lc($x), "\n";
 `
-	if diags := diagsWithDefaults(src); len(diags) == 0 {
-		t.Errorf("%q: no diagnostics, want the join to still report", src)
-	}
+	wantPossibleUndef(t, src)
 }
 
 // TestPossibleUndefFollowsCopies (I3, the copy): a plain copy, `my $j =
@@ -146,7 +127,7 @@ my $j = $k;
 $k = 1;
 my $same = ($j eq "Foo");
 `
-	if diags := diagsWithDefaults(src); len(diags) != 0 {
+	if diags := diagsOf(t, src); len(diags) != 0 {
 		t.Errorf("%q: diagnostics %v, want none: $j should still carry $k's mark", src, diags)
 	}
 }
@@ -162,9 +143,7 @@ if (ref $r[0]) {
     my $after = $r[0];
 }
 `
-	root := parse.Parse([]byte(src))
-	f := lower.Lower(root)
-	_, _, st := infer.Analyze(f, lower.NewPositions(root, f), nil, infer.Options{})
+	_, _, st := analyzeSourceFull(t, []byte(src))
 	sym, ok := st.LookupAll("$after")
 	if !ok {
 		t.Fatalf("$after not found")
@@ -184,9 +163,7 @@ if (ref $r[0]) {
     my $after = $r[0];
 }
 `
-	root := parse.Parse([]byte(src))
-	f := lower.Lower(root)
-	_, _, st := infer.Analyze(f, lower.NewPositions(root, f), nil, infer.Options{})
+	_, _, st := analyzeSourceFull(t, []byte(src))
 	sym, ok := st.LookupAll("$after")
 	if !ok {
 		t.Fatalf("$after not found")
@@ -207,9 +184,7 @@ if (ref $r[0]) {
     my $after = $r[0];
 }
 `
-	root := parse.Parse([]byte(src))
-	f := lower.Lower(root)
-	_, _, st := infer.Analyze(f, lower.NewPositions(root, f), nil, infer.Options{})
+	_, _, st := analyzeSourceFull(t, []byte(src))
 	sym, ok := st.LookupAll("$after")
 	if !ok {
 		t.Fatalf("$after not found")
@@ -231,9 +206,7 @@ if (ref $r[0]) {
     my $after = $r[0];
 }
 `
-	root := parse.Parse([]byte(src))
-	f := lower.Lower(root)
-	_, _, st := infer.Analyze(f, lower.NewPositions(root, f), nil, infer.Options{})
+	_, _, st := analyzeSourceFull(t, []byte(src))
 	sym, ok := st.LookupAll("$after")
 	if !ok {
 		t.Fatalf("$after not found")
@@ -258,9 +231,7 @@ sub f {
 }
 f();
 `
-	root := parse.Parse([]byte(src))
-	f := lower.Lower(root)
-	_, _, st := infer.Analyze(f, lower.NewPositions(root, f), nil, infer.Options{})
+	_, _, st := analyzeSourceFull(t, []byte(src))
 	sym, ok := st.LookupAll("$after")
 	if !ok {
 		t.Fatalf("$after not found")

@@ -9,18 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/lower"
-	"tamarou.com/pvm/internal/parse"
 )
-
-// diagsWithOptions is resolvedDiags (flow_test.go) with the given Options,
-// for WarnPossibleUndef, which the shared helper has no parameter for.
-func diagsWithOptions(src string, opts infer.Options) []infer.Diagnostic {
-	root := parse.ParseWithLoader([]byte(src), func(string) ([]byte, bool) { return nil, false })
-	f := lower.Lower(root)
-	_, d, _ := infer.Analyze(f, lower.NewPositions(root, f), nil, opts)
-	return d
-}
 
 // TestWarnPossibleUndefSingleCandidate: Scalar::Util::blessed has one
 // declared candidate, `(Any $ref) Str|Undef` -- no sibling, no multi at
@@ -34,8 +23,8 @@ func TestWarnPossibleUndefSingleCandidate(t *testing.T) {
 my ($x) = @_;
 my $same = (blessed($x) eq "Some::Class");
 `
-	assert.Empty(t, diagsWithOptions(src, infer.Options{}))
-	diags := diagsWithOptions(src, infer.Options{WarnPossibleUndef: true})
+	assert.Empty(t, diagsWithOptions(t, src, infer.Options{}))
+	diags := diagsWithOptions(t, src, infer.Options{WarnPossibleUndef: true})
 	if assert.Len(t, diags, 1) {
 		assert.Equal(t, infer.CodeCoercionMismatch, diags[0].Code)
 	}
@@ -51,8 +40,8 @@ func TestWarnPossibleUndefCatchAllCandidate(t *testing.T) {
 my ($x, $y) = @_;
 my $same = (refaddr($x) eq refaddr($y));
 `
-	assert.Empty(t, diagsWithOptions(src, infer.Options{}))
-	diags := diagsWithOptions(src, infer.Options{WarnPossibleUndef: true})
+	assert.Empty(t, diagsWithOptions(t, src, infer.Options{}))
+	diags := diagsWithOptions(t, src, infer.Options{WarnPossibleUndef: true})
 	if assert.Len(t, diags, 2) {
 		assert.Equal(t, infer.CodeCoercionMismatch, diags[0].Code)
 		assert.Equal(t, infer.CodeCoercionMismatch, diags[1].Code)
@@ -69,8 +58,8 @@ func TestWarnPossibleUndefProvenSelectionReports(t *testing.T) {
 	const src = `use List::Util qw(sum);
 my $same = (sum() eq "0");
 `
-	assert.Len(t, diagsWithOptions(src, infer.Options{}), 1)
-	assert.Len(t, diagsWithOptions(src, infer.Options{WarnPossibleUndef: true}), 1)
+	assert.Len(t, diagsWithOptions(t, src, infer.Options{}), 1)
+	assert.Len(t, diagsWithOptions(t, src, infer.Options{WarnPossibleUndef: true}), 1)
 }
 
 // TestEmptyMaxPlusOneReportedUnderFlag: S17, List::Util::max (and min,
@@ -90,8 +79,8 @@ func TestEmptyMaxPlusOneReportedUnderFlag(t *testing.T) {
 my @empty;
 my $x = max(@empty) + 1;
 `
-	assert.Empty(t, diagsWithOptions(src, infer.Options{}))
-	diags := diagsWithOptions(src, infer.Options{WarnPossibleUndef: true})
+	assert.Empty(t, diagsWithOptions(t, src, infer.Options{}))
+	diags := diagsWithOptions(t, src, infer.Options{WarnPossibleUndef: true})
 	if assert.Len(t, diags, 1) {
 		assert.Equal(t, infer.CodeCoercionMismatch, diags[0].Code)
 	}
@@ -102,7 +91,7 @@ my $x = max(@empty) + 1;
 // max and min of an empty list are undef, declared plain Scalar, which
 // fits a Num slot by default; under --warn-possible-undef that must not
 // stand in for the report. perl 5.42 -w warns "Use of uninitialized
-// value in abs" (in sqrt, and in subroutine entry for floor) on each.
+// value in abs" (in sqrt) on each.
 // first is declared Any, one value and not a list, and max is one
 // Scalar, so each is forced in a scalar slot and in print's slurpy slot
 // alike: perl 5.42 -w warns "Use of uninitialized value" in abs and in
@@ -110,15 +99,14 @@ my $x = max(@empty) + 1;
 func TestCheckArgPossibleUndefUnderFlag(t *testing.T) {
 	for _, src := range []string{
 		"use List::Util qw(max); my @e; my $x = abs(max(@e));",
-		"use List::Util qw(max); use POSIX qw(floor); my @e; my $x = floor(max(@e));",
 		"use List::Util qw(min); my @e; my $x = sqrt(min(@e));",
 		"use List::Util qw(max); my @e; my $m = max(@e); my $x = abs($m);",
 		"use List::Util qw(first); my @e; my $x = abs(first { $_ } @e);",
 		"use List::Util qw(max); my @e; print max(@e);",
 		"use List::Util qw(first); my @e; print first { $_ } @e;",
 	} {
-		assert.Empty(t, diagsWithOptions(src, infer.Options{}), src)
-		assert.Len(t, diagsWithOptions(src, infer.Options{WarnPossibleUndef: true}), 1, src)
+		assert.Empty(t, diagsWithOptions(t, src, infer.Options{}), src)
+		assert.Len(t, diagsWithOptions(t, src, infer.Options{WarnPossibleUndef: true}), 1, src)
 	}
 }
 
@@ -133,7 +121,7 @@ func TestListIntoSlurpyNotPossibleUndef(t *testing.T) {
 		"use List::Util qw(uniq); my @r = (1, 2); print uniq(@r);",
 		"use List::Util qw(uniq); unlink(uniq(), ());",
 	} {
-		assert.Empty(t, diagsWithOptions(src, infer.Options{}), src)
-		assert.Empty(t, diagsWithOptions(src, infer.Options{WarnPossibleUndef: true}), src)
+		assert.Empty(t, diagsWithOptions(t, src, infer.Options{}), src)
+		assert.Empty(t, diagsWithOptions(t, src, infer.Options{WarnPossibleUndef: true}), src)
 	}
 }

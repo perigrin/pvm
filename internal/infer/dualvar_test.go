@@ -28,7 +28,7 @@ func TestDualvarInStringAndNumericOps(t *testing.T) {
 		`use Scalar::Util qw(dualvar); my $c = chr(dualvar(65, "A"));`,
 		`use Scalar::Util qw(dualvar); my $k = dualvar(1, "a") . "b";`,
 	} {
-		wantSilentResolved(t, src)
+		wantSilent(t, src)
 	}
 }
 
@@ -75,7 +75,7 @@ func TestDualvarInUnionSlot(t *testing.T) {
 		`use Scalar::Util qw(dualvar); truncate dualvar(1, "/tmp/x"), 0;`,
 		`use Scalar::Util qw(dualvar); my $p = prototype dualvar(1, "CORE::push");`,
 	} {
-		wantSilentResolved(t, src)
+		wantSilent(t, src)
 	}
 }
 
@@ -94,7 +94,7 @@ func TestDualvarLossyUnderFlag(t *testing.T) {
 		`use Scalar::Util qw(dualvar); my @f = split dualvar(1, ","), "a,b";`,
 		`use Scalar::Util qw(dualvar); my @s = stat dualvar(1, "/tmp");`,
 	} {
-		if diags := diagsWithOptions(src, lossy); len(diags) != 1 || diags[0].Code != infer.CodeLossyCoercion {
+		if diags := diagsWithOptions(t, src, lossy); len(diags) != 1 || diags[0].Code != infer.CodeLossyCoercion {
 			t.Errorf("%q: diagnostics %v, want one lossy coercion", src, diags)
 		}
 	}
@@ -102,7 +102,7 @@ func TestDualvarLossyUnderFlag(t *testing.T) {
 		"my $f = 7 < 3;\nmy $y = $f + 1;\n",
 		"my @g = split((3 > 2), \"a1b\");\n",
 	} {
-		for _, d := range diagsWithOptions(src, lossy) {
+		for _, d := range diagsWithOptions(t, src, lossy) {
 			t.Errorf("%q: diagnostic %q, want none", src, d.Message)
 		}
 	}
@@ -112,7 +112,7 @@ func TestDualvarLossyUnderFlag(t *testing.T) {
 // as the string it stringifies to, as it does in a plain Str slot:
 // perl 5.42 -w is silent on `split((3 > 2), "a1b")`, which is ("a", "b").
 func TestBooleanInUnionSlot(t *testing.T) {
-	wantSilentResolved(t, "my @g = split((3 > 2), \"a1b\");\n")
+	wantSilent(t, "my @g = split((3 > 2), \"a1b\");\n")
 	for _, c := range []struct{ expected, want types.Type }{
 		{types.Str | types.Regex, types.Str},
 		{types.Str | types.Glob, types.Str},
@@ -130,7 +130,7 @@ func TestBooleanInUnionSlot(t *testing.T) {
 // (rand() > 2) ? dualvar(5, "x") : undef; no warnings 'uninitialized';
 // my $n = $x + 1; my $s = lc $x;`, which gives 1 and "".
 func TestDualvarUndefSilencedByNoWarnings(t *testing.T) {
-	wantSilentResolved(t, `use Scalar::Util qw(dualvar);
+	wantSilent(t, `use Scalar::Util qw(dualvar);
 my $x = (rand() > 2) ? dualvar(5, "x") : undef;
 no warnings 'uninitialized';
 my $n = $x + 1;
@@ -153,15 +153,15 @@ func TestDualvarInNumNaNInfSlot(t *testing.T) {
 		`use POSIX qw(isfinite); my $b = isfinite((3 > 2));`,
 		`use POSIX qw(isnan); my $b = isnan((3 > 2));`,
 	} {
-		wantSilentResolved(t, src)
+		wantSilent(t, src)
 	}
 	lossy := infer.Options{WarnLossyCoercion: true}
 	src := `use Scalar::Util qw(dualvar); use POSIX qw(isinf); my $d = dualvar(5, "x"); my $a = isinf($d);`
-	if diags := diagsWithOptions(src, lossy); len(diags) != 1 || diags[0].Code != infer.CodeLossyCoercion {
+	if diags := diagsWithOptions(t, src, lossy); len(diags) != 1 || diags[0].Code != infer.CodeLossyCoercion {
 		t.Errorf("%q: diagnostics %v, want one lossy coercion", src, diags)
 	}
 	src = `use POSIX qw(isfinite); my $b = isfinite((3 > 2));`
-	for _, d := range diagsWithOptions(src, lossy) {
+	for _, d := range diagsWithOptions(t, src, lossy) {
 		t.Errorf("%q: diagnostic %q, want none", src, d.Message)
 	}
 	numeric := types.Num | types.NaN | types.Inf
@@ -174,7 +174,7 @@ func TestDualvarInNumNaNInfSlot(t *testing.T) {
 // only numbers beside undef, so a Boolean there is the Int it numifies
 // to: perl 5.42 -w is silent on `select(undef, undef, undef, (1 > 2))`.
 func TestBooleanInUndefNumSlot(t *testing.T) {
-	wantSilentResolved(t, "select(undef, undef, undef, (1 > 2));\n")
+	wantSilent(t, "select(undef, undef, undef, (1 > 2));\n")
 	if got := infer.Numified(types.Boolean, types.Undef|types.Num); got != types.Int {
 		t.Errorf("Numified(Boolean, Undef|Num) = %v, want Int", got)
 	}

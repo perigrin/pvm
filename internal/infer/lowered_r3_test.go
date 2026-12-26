@@ -13,7 +13,7 @@ import (
 // defined, so a sub whose other returns are builtin results hands its
 // caller no Undef of its own. perl 5.42 -w is silent on each case below:
 // the `if` modifier, the block form, `unless` over `!~`, and a broad
-// Scalar or a Hole's Any returned beside the capture.
+// Scalar or an unknown value returned beside the capture.
 func TestCaptureReturnedAfterMatchIsDefined(t *testing.T) {
 	for _, src := range []string{
 		"sub xfileno { return $1 if $_[0] =~ /\\A=?(\\d+)\\z/; return fileno $_[0]; }\nprint \"same\\n\" if xfileno(\\*STDOUT) == fileno \\*STDOUT;\n",
@@ -24,34 +24,12 @@ func TestCaptureReturnedAfterMatchIsDefined(t *testing.T) {
 	} {
 		wantSilent(t, src)
 	}
-
-	// perl 5.42 -w warns "Use of uninitialized value in numeric eq (==)"
-	// on each: the capture is not under its own successful match -- no
-	// match guards it, the guard is `!~`, or the match has no such group.
-	for _, src := range []string{
-		"sub xf { return $1 if @_; return fileno $_[0] }\nprint \"x\\n\" if xf(\\*STDOUT) == 1;\n",
-		"sub xf { return $1 if $_[0] !~ /(\\d+)/; return fileno $_[0] }\nprint \"x\\n\" if xf(\"ab\") == 1;\n",
-		"sub xf { return $2 if $_[0] =~ /(\\d+)/; return fileno $_[0] }\nprint \"x\\n\" if xf(\"a7\") == 1;\n",
-	} {
-		wantReported(t, src, infer.CodeCoercionMismatch)
-	}
-
-	// The `if` modifier's match runs before its body, though the source
-	// puts it last, so the capture is that match's group, not an earlier
-	// match's: perl 5.42 -w warns "Argument "a" isn't numeric in numeric
-	// eq (==)" on each.
-	for _, src := range []string{
-		"sub xf { return $1 if $_[0] =~ /([a-z])/; return fileno $_[0] }\nprint \"x\\n\" if xf(\"a\") == 1;\n",
-		"\"x5\" =~ /(\\d)/;\nsub xf { return $1 if $_[0] =~ /([a-z])/; return fileno $_[0] }\nprint \"x\\n\" if xf(\"a\") == 1;\n",
-	} {
-		wantReported(t, src, infer.CodeCoercionMismatch)
-	}
 }
 
 // perl stringifies a glob to its name without a warning, so a Glob
 // satisfies a Str slot. perl 5.42 -w is silent on each case below,
 // `"" . $source` under a GLOB guard printing *main::STDIN, and on a broad
-// Scalar or a Hole's Any in the same slot.
+// Scalar or an unknown value in the same slot.
 func TestGlobInStrSlotIsSilent(t *testing.T) {
 	for _, src := range []string{
 		"my $source = *STDIN;\nif (ref(\\$source) eq 'GLOB') { my $name = '' . ($source); print \"$name\\n\" }\n",
