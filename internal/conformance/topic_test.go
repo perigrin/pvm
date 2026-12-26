@@ -5,10 +5,9 @@ package conformance
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
-
-	"tamarou.com/pvm/internal/parse"
 )
 
 // TestMdtestTopicsMakeTheSameClaims runs every topic file through the
@@ -16,7 +15,7 @@ import (
 //
 // THE SPIKE'S QUESTION is whether the existing machinery survives the
 // container change. It does: `askPerl` validates the pinned output,
-// `parse.Parse` answers the parses bit, and `checkTokenFact` reads the
+// `refusalCodes` answers the parses bit, and `checkTokenFact` reads the
 // token facts unmodified -- because a `Case` carries the same four claims
 // a `File` does.
 //
@@ -91,10 +90,9 @@ func TestMdtestTopicsMakeTheSameClaims(t *testing.T) {
 				}
 
 				// Claim 2: our parser reaches the same verdict.
-				codes := refusalCodes(parse.Parse([]byte(c.Source)))
+				codes := refusedWith(t, c.Source)
 				if c.ExpectParses && len(codes) > 0 {
-					ours.Errorf("parser refuses: %d Unknown node(s), %s",
-						len(codes), joinCodes(codes))
+					ours.Errorf("parser refuses: %s", joinCodes(codes))
 				}
 
 				// Claim 3: the token facts, read by the SAME checker the
@@ -119,7 +117,7 @@ func TestMdtestTopicsMakeTheSameClaims(t *testing.T) {
 					t.Errorf("case records a refusal (%s) but now PASSES.\n"+
 						"\tDrop the `refuses:` line -- a stale record hides "+
 						"a regression.", c.Refuses)
-				case c.RefusalCode != "" && !hasCode(codes, parse.RefusalCode(c.RefusalCode)) &&
+				case c.RefusalCode != "" && !slices.Contains(codes, RefusalCode(c.RefusalCode)) &&
 					len(codes) > 0:
 					t.Errorf("case names refusal %s, parser refuses with %s.\n"+
 						"\tThe CAUSE changed; re-measure it.",

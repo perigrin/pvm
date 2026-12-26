@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-
-	"tamarou.com/pvm/internal/parse"
 )
 
 // Case is one `##` section of an mdtest topic file.
@@ -260,6 +258,6 @@ func (c *Case) asFile() *File {
 		ExpectParsent: c.ExpectParsent,
 		TokenFacts:    c.TokenFacts,
 		Refuses:       c.Refuses,
-		RefusalCode:   parse.RefusalCode(c.RefusalCode),
+		RefusalCode:   RefusalCode(c.RefusalCode),
 	}
 }

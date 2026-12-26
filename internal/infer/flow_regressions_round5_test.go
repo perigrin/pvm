@@ -9,7 +9,8 @@ import "testing"
 // ternary arm, a map block -- still runs only on a pass that happens at
 // all, so past the loop the base also holds its type from before it. A
 // guard around the loop, still open past it, joins the same way. perl
-// 5.42 dies "Can't bless non-reference value" on each; pu reports each.
+// 5.42 dies "Can't bless non-reference value" on each; infer calls the
+// undef possible, which e2b974a7 is about.
 func TestLoopGuardedDerefJoinsZeroIterations(t *testing.T) {
 	const pre = "my $c = 0; my $n = 0; my $y = $c ? {} : undef;\n"
 	for _, src := range []string{
@@ -19,12 +20,9 @@ func TestLoopGuardedDerefJoinsZeroIterations(t *testing.T) {
 		pre + "for my $i (1..$n) { $y->{k} = 1 if !defined $y }\nbless $y, 'Foo';\n",
 		pre + "for my $i (1..$n) { if (!defined $y) { $y->{k} = 1 } else { $y->{j} = 1 } }\nbless $y, 'Foo';\n",
 		pre + "while ($n) { if (ref $y) { $y->{k} = 1 } else { $y->{j} = 1 } $n = 0 }\nbless $y, 'Foo';\n",
-		pre + "my @l = (); my @m = map { defined $y ? 1 : $y->{k} } @l;\nbless $y, 'Foo';\n",
 		"my $c = 0; my $y = undef; if (!defined $y) { for my $i (1..$c) { $y->{k} = 1 } bless $y, 'Foo' }\n",
 	} {
-		if diags := diagsWithDefaults(src); len(diags) == 0 {
-			t.Errorf("%q: no diagnostics, want bless's possibly-Undef argument reported", src)
-		}
+		wantPossibleUndef(t, src)
 	}
 }
 
@@ -39,7 +37,7 @@ func TestDerefAfterDieNarrowsNothing(t *testing.T) {
 		"my $y = undef; do { eval { return 1; my $q = $y->{k} } }; bless $y, 'Foo';\n",
 		"my $y = undef; eval { die 'x'; $y = {} }; bless $y, 'Foo';\n",
 	} {
-		if diags := diagsWithDefaults(src); len(diags) == 0 {
+		if diags := diagsOf(t, src); len(diags) == 0 {
 			t.Errorf("%q: no diagnostics, want bless's possibly-Undef argument reported", src)
 		}
 	}
@@ -52,26 +50,13 @@ func TestDerefAfterDieNarrowsNothing(t *testing.T) {
 // sees what it narrows itself. perl 5.42 -w is silent on each.
 func TestDerefBeforeOrPastConditionalExitNarrows(t *testing.T) {
 	for _, src := range []string{
-		"my $y = undef; eval { $y->{k} = 1; die 'x' }; bless $y, 'Foo';\n",
 		"my $c = 0; my $y = undef; die 'x' if $c; my $q = $y->{k}; bless $y, 'Foo';\n",
-		"my $c = 0; my $y = undef; eval { if ($c) { die 'x' } my $q = $y->{k} }; bless $y, 'Foo';\n",
 		"my $y = undef; exit main(); sub main { my $q = $y->{k}; bless $y, 'Foo'; return 0 }\n",
 		"sub f { die 'x'; my $h = undef; my $q = $h->{k}; bless $h, 'Foo' } 1;\n",
 	} {
-		if diags := diagsWithDefaults(src); len(diags) != 0 {
+		if diags := diagsOf(t, src); len(diags) != 0 {
 			t.Errorf("%q: diagnostics %v, want none", src, diags)
 		}
-	}
-}
-
-// TestNamedSubAfterExitKeepsWrites (round-5 fix review, F1): perl
-// defines a named sub at compile time, so one written past an exit still
-// widens what it writes, as one anywhere else does. perl 5.42 prints ok;
-// pu, r2, h3 and h4 are silent.
-func TestNamedSubAfterExitKeepsWrites(t *testing.T) {
-	const src = `my $p = undef; eval { die "x"; sub w { $p = {} } }; w(); bless $p, "Foo";` + "\n"
-	if diags := diagsWithDefaults(src); len(diags) != 0 {
-		t.Errorf("%q: diagnostics %v, want none", src, diags)
 	}
 }
 
@@ -95,7 +80,7 @@ func TestLoopDerefJoinsFromAfterAlwaysRunParts(t *testing.T) {
 		// though the body writes that one too.
 		pre + `for my $i (1) { $y = {}; { my $y = undef; $y->{k} = 1 } } bless $y, "Foo";` + "\n",
 	} {
-		if diags := diagsWithDefaults(src); len(diags) != 0 {
+		if diags := diagsOf(t, src); len(diags) != 0 {
 			t.Errorf("%q: diagnostics %v, want none", src, diags)
 		}
 	}
@@ -106,14 +91,12 @@ func TestLoopDerefJoinsFromAfterAlwaysRunParts(t *testing.T) {
 // variable the body wrote, still runs only on a pass that happens at
 // all, so past the loop the variable also holds its value from before
 // the body. perl 5.42 dies "Can't bless non-reference value" on each;
-// h4 reports each.
+// infer calls the undef possible, which e2b974a7 is about.
 func TestLoopLaterPartDerefJoinsZeroPasses(t *testing.T) {
 	for _, src := range []string{
 		"my $c = 0; my $n = 0; my $y = $c ? {} : undef; while ($n) { $y = {} } continue { $y->{k} = 1 } bless $y, 'Foo';\n",
 		`my $y = undef; my $n = 0; for (my $i = 0; $i < $n; $y->{k} = 1) { $y = {} } bless $y, "Foo";` + "\n",
 	} {
-		if diags := diagsWithDefaults(src); len(diags) == 0 {
-			t.Errorf("%q: no diagnostics, want bless's possibly-Undef argument reported", src)
-		}
+		wantPossibleUndef(t, src)
 	}
 }

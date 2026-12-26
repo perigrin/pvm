@@ -6,6 +6,7 @@ package load
 import (
 	"slices"
 	"strings"
+	"sync"
 )
 
 // pragmaSubs are, per pragma P the loader models (the quiet pragmas, constant, experimental, subs, autouse and if), the subs perl
@@ -575,7 +576,21 @@ var pragmaSubs = map[string]map[string]string{
 
 // pragmaStashes are the packages perl 5.42.0 has once it has loaded pragma module, measured as pragmaSubs are: those of
 // its subs, those above each, and those that hold no sub.
-func pragmaStashes(module string) []string {
+func pragmaStashes(module string) []string { return allPragmaStashes()[module] }
+
+// allPragmaStashes are each pragma's, put together once for the process: every use of a pragma asks for its own.
+var allPragmaStashes = sync.OnceValue(func() map[string][]string {
+	all := map[string][]string{}
+	for module := range pragmaSubs {
+		all[module] = stashesOf(module)
+	}
+	for module := range bareStashes {
+		all[module] = stashesOf(module)
+	}
+	return all
+})
+
+func stashesOf(module string) []string {
 	var out []string
 	for name := range pragmaSubs[module] {
 		for i := strings.LastIndex(name, "::"); i > 0; i = strings.LastIndex(name, "::") {
@@ -588,7 +603,7 @@ func pragmaStashes(module string) []string {
 	}
 	out = append(out, bareStashes[module]...)
 	slices.Sort(out)
-	return slices.Compact(out)
+	return slices.Clip(slices.Compact(out)) // one list for every load, so none may append to it in place
 }
 
 // bareStashes are the packages loading a pragma makes that no sub it defines names, but for Carp.

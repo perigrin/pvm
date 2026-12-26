@@ -4,20 +4,10 @@
 package infer_test
 
 import (
-	"strings"
 	"testing"
 
 	"tamarou.com/pvm/internal/infer"
 )
-
-// wantReportedWith fails unless src draws exactly one diagnostic of code
-// whose message holds text.
-func wantReportedWith(t *testing.T, src, code, text string) {
-	t.Helper()
-	if diags := loweredDiags(src); len(diags) != 1 || diags[0].Code != code || !strings.Contains(diags[0].Message, text) {
-		t.Errorf("%q: diagnostics %v, want one %s holding %q", src, diags, code, text)
-	}
-}
 
 // What one body of an if writes is not there in another body, and the
 // code after the statement joins what each body left. perl 5.42 -w prints

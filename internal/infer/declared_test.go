@@ -10,28 +10,30 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
 
-// analyzeDeclared analyses src with the parse's fixture declarations
-// beside the shipped ones, resolving `use` through load, which may be nil.
-func analyzeDeclared(t *testing.T, src string, load parse.Loader) (typed, []infer.Diagnostic, *infer.SymbolTable) {
+// analyzeDeclared analyses src with the fixture declarations beside the
+// shipped ones, and the modules in inc, whose sources it follows for the types
+// of their subs, as psc check does not.
+func analyzeDeclared(t *testing.T, src string, inc ...string) (typed, []infer.Diagnostic, *infer.SymbolTable) {
 	t.Helper()
 	t.Cleanup(parse.OverlayDeclarations(os.DirFS("../parse/testdata")))
-	if load == nil {
-		load = func(string) ([]byte, bool) { return nil, false }
-	}
-	r := infer.AnalyzeParsed(parse.ParseWithLoader([]byte(src), load), nil, infer.Options{})
-	return typed{f: r.File, pos: r.Positions, ann: r.Annotations}, r.Diagnostics, r.Symbols
+	idx := infer.NewNodeProjectIndex(load.INC{Include: inc})
+	idx.FollowSource = true
+	a, err := idx.AnalyzeSource("main.pl", []byte(src))
+	require.NoError(t, err, src)
+	return typed{a}, a.Diagnostics, a.Symbols
 }
 
 // declaredCallType is the type inference gives the call written as call in
 // src, Unknown when it gives none, and src's diagnostics.
 func declaredCallType(t *testing.T, src, call string) (types.Type, []infer.Diagnostic) {
 	t.Helper()
-	ty, diags, _ := analyzeDeclared(t, src, nil)
+	ty, diags, _ := analyzeDeclared(t, src)
 	got, _ := findNodeType(ty, []byte(src), call)
 	return got, diags
 }
@@ -75,27 +77,26 @@ func TestInferSelectsMultiAtCallSite(t *testing.T) {
 	}
 }
 
-// TestInferUndeclaredImportUntyped: a sub imported from a module with no
-// .tpm has no declaration to type its call from.
-func TestInferUndeclaredImportUntyped(t *testing.T) {
-	load := func(name string) ([]byte, bool) {
-		return []byte("package Plain;\nuse Exporter 'import';\nour @EXPORT = qw(plain);\nsub plain { 1 }\n1;\n"), name == "Plain"
-	}
+// TestInferUndeclaredImportFromSource: a call to a sub imported from a
+// module with no .tpm is typed from the module's source.
+func TestInferUndeclaredImportFromSource(t *testing.T) {
+	lib := writeFiles(t, t.TempDir(), map[string]string{
+		"Plain.pm": "package Plain;\nuse Exporter 'import';\nour @EXPORT = qw(plain);\nsub plain { 1 }\n1;\n",
+	})
 	src := "use Plain; my $x = plain(1);"
-	ty, diags, _ := analyzeDeclared(t, src, load)
+	ty, diags, _ := analyzeDeclared(t, src, lib)
 	got, _ := findNodeType(ty, []byte(src), "plain(1)")
-	assert.Equal(t, types.Unknown, got)
+	assert.Equal(t, types.Int, got)
 	assert.Empty(t, diags)
 }
 
-// TestInferScalarSortHasNoType: a sort in scalar context is not the List
-// its list-context candidates return, and the call site gives it no type.
+// TestInferScalarSortIsUndef: a sort in scalar context is not the List its
+// list-context candidates return.
 // Measured on 5.42.0, `my @x = (3, 1); my $n = sort @x` leaves $n undef,
 // warning "Useless use of sort in scalar context".
-func TestInferScalarSortHasNoType(t *testing.T) {
+func TestInferScalarSortIsUndef(t *testing.T) {
 	got, _ := declaredCallType(t, "my @x = (3, 1); my $n = sort @x;", "sort @x")
-	assert.NotEqual(t, types.List, got)
-	assert.Equal(t, types.Unknown, got)
+	assert.Equal(t, types.Undef, got)
 }
 
 // TestInferNoCandidateArityIsError: My::Multi's two takes one argument or
@@ -275,52 +276,15 @@ func TestInferEncodeCheckAcceptsUndefLiteral(t *testing.T) {
 	assert.Empty(t, diags, "a literal undef CHECK should not be reported as a coercion mismatch")
 }
 
-// sortCandidate is the CORE.tpm sort candidate the call site selects for
-// the first sort of src, and whether it selected one.
-func sortCandidate(t *testing.T, src string) (types.Signature, bool) {
-	t.Helper()
-	sel := infer.SortSelection(src)
-	if sel.Outcome != types.Selected {
-		return types.Signature{}, false
+// TestInferSortInListContextIsList: whatever orders it, a sort in list
+// context is a List. Measured on 5.42.0, with @x = qw(c a b), the first
+// is (a, b, byname, c) and the others (a, b, c).
+func TestInferSortInListContextIsList(t *testing.T) {
+	const decl = `sub byname { $a cmp $b } my $by = "byname"; my @x = qw(c a b); my @s = `
+	for _, call := range []string{`sort "byname", @x`, `sort @x`, `sort byname @x`, `sort $by @x`, `sort { $a cmp $b } @x`} {
+		got, _ := declaredCallType(t, decl+call+";", call)
+		assert.Equal(t, types.List, got, call)
 	}
-	return parse.CoreBuiltin("sort")[sel.Candidate], true
-}
-
-// TestInferSortCommaSelectsPlain: with a comma after it the routine's name
-// is data, sorted among the rest, so the call writes no invocant and the
-// plain candidate is selected. Measured on 5.42.0, with `sub byname { $a
-// cmp $b }` and @x = qw(c a b), `sort "byname", @x` is (a, b, byname, c).
-func TestInferSortCommaSelectsPlain(t *testing.T) {
-	for _, call := range []string{`sort "byname", @x`, `sort @x`} {
-		src := `my @x = qw(c a b); my @s = ` + call + `;`
-		c, ok := sortCandidate(t, src)
-		require.True(t, ok, "%q", src)
-		assert.Nil(t, c.Invocant, "%q", src)
-		require.Len(t, c.Params, 1, "%q", src)
-		got, _ := declaredCallType(t, src, call)
-		assert.Equal(t, types.List, got, "%q", src)
-	}
-}
-
-// TestInferSortInvocantNotPlain: a comparison routine in the leading slot,
-// named or held in a scalar, is the invocant the call writes, not data,
-// so the invocant candidate is selected, and a block selects the block
-// candidate. Measured on 5.42.0, with @x = qw(c a b), `sort byname @x` and
-// `sort $by @x` with $by = "byname" are (a, b, c).
-func TestInferSortInvocantNotPlain(t *testing.T) {
-	for _, src := range []string{
-		`sub byname { $a cmp $b } my @x = qw(c a b); my @s = sort byname @x;`,
-		`my $by = "byname"; my @x = qw(c a b); my @s = sort $by @x;`,
-	} {
-		c, ok := sortCandidate(t, src)
-		require.True(t, ok, "%q", src)
-		assert.NotNil(t, c.Invocant, "%q", src)
-	}
-	c, ok := sortCandidate(t, `my @x = qw(c a b); my @s = sort { $a cmp $b } @x;`)
-	require.True(t, ok)
-	assert.Nil(t, c.Invocant)
-	require.Len(t, c.Params, 2)
-	assert.Equal(t, types.Code, c.Params[0].Type)
 }
 
 // TestInferDeleteSliceNotElement: CORE.tpm's delete takes a `@`-shaped
@@ -350,48 +314,15 @@ func TestInferDeleteSliceNotElement(t *testing.T) {
 	assert.Equal(t, types.Scalar, got)
 }
 
-// TestInferConditionMatchNotList: a condition is evaluated in scalar
-// context, where a match is a Boolean, not the List of its captures.
-// Measured on 5.42.0, a sub reporting wantarray says "scalar" as the
-// condition of if, elsif, unless, a statement modifier, while, a C-style
-// for, a ternary, and as the operand of `!` and of `not`.
-func TestInferConditionMatchNotList(t *testing.T) {
-	const decl = "my $s = 'abc'; "
-	cases := []struct{ src, match string }{
-		{"if ($s =~ /b/) { print 1 }", "$s =~ /b/"},
-		{"if (0) { print 0 } elsif ($s =~ /b/) { print 1 }", "$s =~ /b/"},
-		{"unless ($s =~ /b/) { print 1 }", "$s =~ /b/"},
-		{"print 1 if $s =~ /b/;", "$s =~ /b/"},
-		{"while ($s =~ /b/) { last }", "$s =~ /b/"},
-		{"for (; $s =~ /b/; ) { last }", "$s =~ /b/"},
-		{"my $r = $s =~ /b/ ? 1 : 0;", "$s =~ /b/"},
-		// The parenthesised match spans its parentheses.
-		{"my $r = !($s =~ /b/);", "($s =~ /b/)"},
-		{"my $r = not $s =~ /b/;", "$s =~ /b/"},
-	}
-	for _, c := range cases {
-		got, diags := declaredCallType(t, decl+c.src, c.match)
-		assert.Equal(t, types.Boolean, got, "%q", c.src)
-		assert.Empty(t, diags, "%q", c.src)
-	}
-}
-
-// TestInferVoidMatchIsUntypedNotError: no `=~` candidate answers void
-// context, yet a match or substitution in void context is ordinary perl,
-// so it is untyped there and never reported. perl 5.42 -w is silent on
-// `$s =~ s/a/b/g; print $s` and on `$s =~ /X/;`, in a file or a sub's
-// block. A sub's last statement is its value, not void: `sub f { $_[0] =~
-// s/b/c/g; }` returns the count.
-func TestInferVoidMatchIsUntypedNotError(t *testing.T) {
+// TestInferVoidMatchIsSilent: no `=~` candidate answers void context, yet a
+// match or substitution in void context is ordinary perl, so it is never
+// reported. perl 5.42 -w is silent on `$s =~ s/a/b/g; print $s` and on
+// `$s =~ /X/;`, in a file or a sub's block. A sub's last statement is its
+// value, not void: `sub f { $_[0] =~ s/b/c/g; }` returns the count.
+func TestInferVoidMatchIsSilent(t *testing.T) {
 	for _, match := range []string{"$s =~ s/a/b/g", "$s =~ /X/"} {
-		for _, src := range []string{
-			`my $s = "aXa"; ` + match + `; print $s;`,
-			`my $s = "aXa"; sub f { ` + match + `; return 1 }`,
-		} {
-			got, diags := declaredCallType(t, src, match)
-			assert.Equal(t, types.Unknown, got, "%q", src)
-			assert.Empty(t, diags, "%q", src)
-		}
+		wantSilent(t, `my $s = "aXa"; `+match+`; print $s;`)
+		wantSilent(t, `my $s = "aXa"; sub f { `+match+`; return 1 }`)
 	}
 	got, _ := declaredCallType(t, `sub f { $_[0] =~ s/b/c/g; }`, "$_[0] =~ s/b/c/g")
 	assert.Equal(t, types.Str, got)

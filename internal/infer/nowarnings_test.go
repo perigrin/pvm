@@ -54,7 +54,7 @@ my $n1 = "abc" + 1;
 }
 `
 	got := map[int]bool{}
-	for _, d := range loweredDiags(src) {
+	for _, d := range diagsOf(t, src) {
 		got[1+bytes.Count([]byte(src[:d.StartByte]), []byte("\n"))] = true
 	}
 	want := map[int]bool{3: true, 8: true, 9: true, 13: true, 17: true, 23: true, 28: true}
