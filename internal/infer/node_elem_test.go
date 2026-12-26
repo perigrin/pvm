@@ -222,3 +222,32 @@ func TestInPlaceChangeGivesANewType(t *testing.T) {
 		}
 	}
 }
+
+// TestElementWrittenThroughAnAlias: what is known of an element is dropped where a loop's variable, a slice, a list
+// assignment, a dereference, an unknown key or a sub's @_ may have written it. Under -w perl 5.42.0 is silent on each
+// program that wants 0, and close fails on the others: a hash is no handle.
+func TestElementWrittenThroughAnAlias(t *testing.T) {
+	for src, want := range map[string]int{
+		`my @r = ({}, 1); for my $e (@r[0,1]) { $e = \*STDOUT } close $r[0];`:            0,
+		`my @r = ({}); for my $e (reverse @r) { $e = \*STDOUT } close $r[0];`:            0,
+		`my @r = ({}); $_ = \*STDOUT for grep { 1 } @r; close $r[0];`:                    0,
+		`my @r = ({}); for my $e (@r) { my $f = \$e; $$f = \*STDOUT } close $r[0];`:      0,
+		`my @r = ({}); sub { $_[0] = \*STDOUT }->($r[0]); close $r[0];`:                  0,
+		`sub z { $_[0] = \*STDOUT } my @r = ({}); for my $e (@r) { z($e) } close $r[0];`: 0,
+		`my @r = ({}); @r[0,1] = (\*STDOUT, 1); close $r[0];`:                            0,
+		`my @r = ({}); my $x; ($x, $r[0]) = (1, \*STDOUT); close $r[0];`:                 0,
+		`my %h = (n => {}); for my $e (values %h) { $e = \*STDOUT } close $h{n};`:        0,
+		`my %h = (n => {}); my $k = 'n'; $h{$k} = \*STDOUT; close $h{n};`:                0,
+		`my %h = (n => {}); @h{'n', 'm'} = (\*STDOUT, 1); close $h{n};`:                  0,
+		`my $h = {n => {}}; for my $e (values %$h) { $e = \*STDOUT } close $h->{n};`:     0,
+		`my $h = [{}]; @$h = (\*STDOUT); close $h->[0];`:                                 0,
+		`my $x = {}; my $y = {}; $_ = \*STDOUT for $x, $y; close $x;`:                    0,
+		`my @r = ({}); for my $e (@r) { print ref $e } close $r[0];`:                     1,
+		`my @r = ({}); my @s; @s[0,1] = (\*STDOUT, 1); close $r[0];`:                     1,
+		`my %h = (n => {}); for my $e (values %h) { print ref $e } close $h{n};`:         1,
+	} {
+		if _, res, _ := indexed(t, load.INC{}, src); len(res.Diagnostics) != want {
+			t.Errorf("%s\n%v, want %d", src, res.Diagnostics, want)
+		}
+	}
+}

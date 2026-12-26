@@ -557,6 +557,11 @@ func (w *nodeWalk[N]) packageStmt(n N, r int) {
 func (w *nodeWalk[N]) callParts(n N, r int) (name string, args []N) {
 	switch rule := ruleText(n.Rule(r)); {
 	case strings.HasPrefix(rule, "subscripted ::="):
+		for i := range n.Children(r) {
+			if c := n.Child(r, i); c.Symbol() == "expr" {
+				args = w.items(c)
+			}
+		}
 	case strings.HasPrefix(rule, "term ::= amper"):
 		name = w.amperName(n.Child(r, 0))
 		if n.Children(r) == 4 {

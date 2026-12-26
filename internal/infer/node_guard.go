@@ -530,12 +530,15 @@ func (w *nodeWalk[N]) dropFacts(n N) {
 }
 
 // writesAlias reports whether code under n may write the variable name, which aliases each value of the lists: as writtenIn
-// says, by a pattern on $_, a reference taken to it, or a call given it, whose @_ aliases it.
-func (w *nodeWalk[N]) writesAlias(n N, name string, lists ...N) bool {
+// says; or passed, by a pattern on $_, a reference taken to it, or a call given it, whose @_ aliases it: the variable's own
+// type then does not say what was written.
+func (w *nodeWalk[N]) writesAlias(n N, name string, lists ...N) (writes, passed bool) {
 	if len(w.elems) == 0 && !slices.ContainsFunc(lists, func(l N) bool {
-		return slices.ContainsFunc(w.holders(l), func(h string) bool { return w.elemOf(h) != types.Unknown })
+		return slices.ContainsFunc(w.holders(l), func(h string) bool {
+			return h[0] == '$' || w.elemOf(h) != types.Unknown
+		})
 	}) {
-		return false // no fact a write could change
+		return false, false // no fact a write could change
 	}
 	names := func(n N) (found bool) {
 		w.each(n, func(c N) {
@@ -544,18 +547,17 @@ func (w *nodeWalk[N]) writesAlias(n N, name string, lists ...N) bool {
 		})
 		return found
 	}
-	writes := w.writtenIn(n)[name]
 	w.each(n, func(c N) {
 		for r := range c.Readings() {
 			switch nodeRules[ruleText(c.Rule(r))] {
 			case rRefgen, rCall, rMethod:
-				writes = writes || names(c)
+				passed = passed || names(c)
 			case rPattern:
-				writes = writes || name == "$_" && w.rewrites(c)
+				passed = passed || name == "$_" && w.rewrites(c)
 			}
 		}
 	})
-	return writes
+	return passed || w.writtenIn(n)[name], passed
 }
 
 // escape drops what is known of the elements of each of args, which code out of sight may write from here on: through a
@@ -569,24 +571,26 @@ func (w *nodeWalk[N]) escape(args ...N) {
 	}
 }
 
-// holders is each variable whose elements n names: @l for `@l` and `$l[0]`, and $r, a reference to what holds them, for
-// `$r` and `$r->{k}`.
+// holders is each variable n names, whose elements n may give: @l for `@l`, `$l[0]` and `reverse @l`, and $r, a reference
+// to what holds them, for `$r->{k}` and `@$r`.
 func (w *nodeWalk[N]) holders(n N) []string {
-	if items, ok := w.parenthesized(n); ok {
-		var names []string
-		for _, i := range items {
-			names = append(names, w.holders(i)...)
+	var names []string
+	w.each(n, func(c N) {
+		if sigil, name, ok := w.variable(c); ok {
+			names = append(names, cmp.Or(w.aggregate[c.ID()], sigil)+name)
 		}
-		return names
+	})
+	return names
+}
+
+// aliased drops what is known of the values of lists, each written through a name of its own, $_ or a loop's variable.
+func (w *nodeWalk[N]) aliased(lists ...N) {
+	w.escape(lists...)
+	for _, l := range lists {
+		if sigil, name, ok := w.variable(l); ok && sigil == "$" {
+			w.st.UpdateType("$"+name, types.Scalar)
+		}
 	}
-	if sigil, name, ok := w.variable(n); ok {
-		return []string{sigil + name}
-	}
-	if u, rule := w.unwrap(n); nodeRules[rule] == rSubscript && !listSlice(rule) {
-		h, _ := w.elementOf(u, 0)
-		return []string{h}
-	}
-	return nil
 }
 
 // factsInBoth is the facts of elements a and b share.

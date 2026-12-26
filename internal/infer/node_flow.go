@@ -182,18 +182,20 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 	} else {
 		w.repeated(nil, walk)
 	}
-	writes := hasList && !cstyle && w.writesAlias(n, cmp.Or(loopVar, "$_"), w.items(list)...)
-	left, aliased := w.st.Lookup(loopVar)
-	w.st.ExitScope()
-	if writes {
-		if _, _, one := w.variable(list); one && loopVar != "" {
-			w.dropFacts(list) // aliasWritten says what the loop wrote
-		} else {
-			w.escape(w.items(list)...)
-		}
+	if !hasList || cstyle {
+		w.st.ExitScope()
+		return
 	}
-	if aliased && loopVar != "" {
+	writes, passed := w.writesAlias(n, cmp.Or(loopVar, "$_"), w.items(list)...)
+	left, held := w.st.Lookup(loopVar)
+	w.st.ExitScope()
+	if sigil, _, one := w.variable(list); one && sigil != "%" && held && !passed {
+		if writes {
+			w.dropFacts(list) // aliasWritten says what the loop wrote
+		}
 		w.aliasWritten(list, left.Type)
+	} else if writes {
+		w.aliased(w.items(list)...)
 	}
 }
 
@@ -236,8 +238,10 @@ func (w *nodeWalk[N]) modifier(n N, r int) {
 	default:
 		w.repeated(func() []string { return w.narrowBy(cond, positive) }, func() { w.walk(x) })
 	}
-	if kw == "KW_FOR" && w.writesAlias(x, "$_", w.items(cond)...) {
-		w.escape(w.items(cond)...)
+	if kw == "KW_FOR" {
+		if writes, _ := w.writesAlias(x, "$_", w.items(cond)...); writes {
+			w.aliased(w.items(cond)...)
+		}
 	}
 }
 

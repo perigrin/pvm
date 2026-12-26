@@ -408,8 +408,8 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	if base == "split" {
 		w.match = match // split's pattern sets no groups
 	}
-	if w.writesAlias(n, "$_", args...) { // a map or grep block writes the list's values through it
-		w.escape(args...)
+	if writes, _ := w.writesAlias(n, "$_", args...); writes { // a map or grep block writes the list's values through it
+		w.aliased(args...)
 	}
 	for i, a := range args {
 		if aliasedSlot(sigs, first+i) {
@@ -514,6 +514,8 @@ func (w *nodeWalk[N]) assign(n N, r int) types.Type {
 						w.forgetElements(s + nm)
 						w.st.UpdateType(s+nm, typ)
 					}
+				} else {
+					w.writeElement(item, types.Unknown)
 				}
 			}
 			return t
