@@ -216,7 +216,8 @@ func (w *nodeWalk[N]) tryCatch(n N, r int) {
 	w.walk(n.Child(r, 1))
 	died, reached := end(), w.elems
 	var undone []scopedName
-	w.alternatives(1, false, func(int) bool {
+	// Past a try that never ends, only the catch leads on.
+	w.alternatives(1, w.exits(n.Child(r, 1)), func(int) bool {
 		w.rejoin(died)
 		w.elems = factsInBoth(elems, reached)
 		caught := map[scopedName]Symbol{}

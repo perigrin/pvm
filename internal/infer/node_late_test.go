@@ -81,6 +81,28 @@ func TestNodeDeclarationInForce(t *testing.T) {
 	checkBlessed(t, rows)
 }
 
+// TestNodeTryThatNeverEnds: past a try whose block always dies or returns, only the catch's block has run to its end.
+func TestNodeTryThatNeverEnds(t *testing.T) {
+	checkBlessed(t, []blessed{
+		{`use v5.40; my $x = undef; try { die 5 } catch ($e) { $x = {} } bless($x, 'F');`, ""},
+		{`use v5.40; my $x = undef; try { die 5 if @ARGV } catch ($e) { $x = {} } bless($x, 'F');`, notRef},
+		{`use v5.40; my $x = undef; try { die 5 if !@ARGV; $x = 1 } catch ($e) { $x = {} } bless($x, 'F');`, ""},
+		{`use v5.40; my $x = {}; try { $x = undef; die 5 } catch ($e) { } bless($x, 'F');`, notRef},
+		{`use v5.40; my $x = undef; try { try { die 5 } catch ($e) { 1 } } catch ($e) { $x = {} } bless($x, 'F');`, notRef},
+		{`use v5.40; my $x = undef; try { try { die 5 } catch ($e) { $x = {} } } catch ($e) { die } bless($x, 'F');`, ""},
+		{`use v5.40; my $x = undef; try { eval { die 5 } } catch ($e) { $x = {} } bless($x, 'F');`, notRef},
+		{`use v5.40; sub f { my $x = undef; try { return 1 } catch ($e) { $x = {} } bless($x, 'F') } f();`, ""},
+		{`use v5.40; sub f { my $x = undef; try { return 1 if @ARGV; die 5 } catch ($e) { $x = {} } bless($x, 'F') } f();`, ""},
+		{`use v5.40; sub f { my $x = undef; try { return g() } catch ($e) { $x = {} } bless($x, 'F') } sub g { die 5 } f();`, ""},
+		{`use v5.40; sub f { my $x = undef; try { 1 } catch ($e) { return 1 } bless($x, 'F') } f();`, notRef},
+		{`use v5.40; my $x = undef; for (1) { try { die 5 } catch ($e) { $x = {} } } bless($x, 'F');`, ""},
+		{`use v5.40; use experimental 'try'; my $x = undef; try { die 5 } catch ($e) { $x = {} } finally { 1 } bless($x, 'F');`, ""},
+		{`use v5.40; my $x = undef; for (1) { try { $x = {}; last if !@ARGV; die 5 } catch ($e) { $x = undef } } bless($x, 'F');`, ""},
+		{`use v5.40; use experimental 'try'; sub f { my $x = undef; try { $x = {}; return 1 } catch ($e) { $x = undef } finally { bless($x, 'F') } } f();`, ""},
+		{`use v5.40; my $x = undef; my $y = do { try { $x = {}; die 5 } catch ($e) { 1 } }; bless($x, 'F');`, ""},
+	})
+}
+
 // checkBlessed holds the diagnostics of each program, and perl itself, against what was recorded.
 func checkBlessed(t *testing.T, rows []blessed) {
 	t.Helper()
