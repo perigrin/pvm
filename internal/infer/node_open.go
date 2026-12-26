@@ -22,20 +22,22 @@ type outOfSight struct {
 	global map[string]bool
 	// ours is where an `our` declares each.
 	ours map[int]bool
-	// globs is the bare name of each glob the file assigns to.
-	globs map[string]bool
+	// replaced is the qualified name of each sub the file defines twice, or whose glob it assigns to: which of them a call
+	// finds is not known.
+	replaced map[string]bool
 }
 
-// placed is a span, a declaration, or a use of a scalar: a write out of sight, or with ref a reference taken.
+// placed is a span, a declaration, or a use of a scalar: a write out of sight, or with ref a reference taken. One with
+// pkg starts a package, and one with code gives the sub of that name a body, or with ref another.
 type placed struct {
 	cst.Span
-	name           string
-	sub, decl, ref bool
+	name, pkg, code string
+	sub, decl, ref  bool
 }
 
 // findOutOfSight fills w.hidden from the whole file.
 func (w *nodeWalk[N]) findOutOfSight() {
-	h := outOfSight{inSub: map[int]bool{}, taken: map[int]int{}, global: map[string]bool{}, ours: map[int]bool{}, globs: map[string]bool{}}
+	h := outOfSight{inSub: map[int]bool{}, taken: map[int]int{}, global: map[string]bool{}, ours: map[int]bool{}, replaced: map[string]bool{}}
 	var all []placed
 	scalars := func(ref bool) func(N) {
 		return func(n N) {
@@ -57,7 +59,14 @@ func (w *nodeWalk[N]) findOutOfSight() {
 			switch nodeRules[ruleText(c.Rule(r))] {
 			case rBlock, rFor, rIf, rWhile:
 				all = append(all, placed{Span: c.Span()})
-			case rSub, rAnonSub:
+			case rPackage:
+				all = append(all, placed{Span: c.Span(), pkg: w.text(c.Child(r, 1))})
+			case rSub:
+				all = append(all, placed{Span: c.Span(), sub: true})
+				if h := w.subHead(c, r); h.hasBody && h.name != "" && !h.lexical && !h.method {
+					all = append(all, placed{Span: c.Span(), code: h.name})
+				}
+			case rAnonSub:
 				all = append(all, placed{Span: c.Span(), sub: true})
 			case rMy:
 				vars := []N{c.Child(r, 1)}
@@ -80,8 +89,8 @@ func (w *nodeWalk[N]) findOutOfSight() {
 				scalars(true)(c.Child(r, 1))
 			case rCall:
 				_, args := w.callParts(c, r)
-				for _, a := range args {
-					scalars(true)(a)
+				for _, a := range args { // the sub may write each
+					scalars(false)(a)
 				}
 				for i := range c.Children(r) {
 					if b := c.Child(r, i); b.Symbol() == "block" {
@@ -91,7 +100,7 @@ func (w *nodeWalk[N]) findOutOfSight() {
 			case rAssign:
 				w.each(c.Child(r, 0), func(g N) {
 					if name, ok := w.globName(g); ok {
-						h.globs[name] = true
+						all = append(all, placed{Span: g.Span(), code: name, ref: true})
 					}
 				})
 			}
@@ -109,17 +118,38 @@ func (w *nodeWalk[N]) findOutOfSight() {
 	})
 	type decl struct{ at, end int }
 	decls := map[string][]decl{}
-	var around []placed
+	var around, packages []placed
+	defined := map[string]int{} // by where the last body of each starts, since each reading of a node has it
 	for _, p := range all {
 		around = slices.DeleteFunc(around, func(a placed) bool { return a.End <= p.Start })
+		end := len(w.src)
+		if len(around) > 0 {
+			end = around[len(around)-1].End
+		}
 		switch {
+		case p.pkg != "":
+			if w.src[p.End-1] != '}' { // `package P;` is in force to the end of the block around it
+				p.End = end
+			}
+			packages = append(packages, p)
+		case p.code != "":
+			pkg := "main"
+			for _, k := range packages {
+				if p.Start < k.End {
+					pkg = k.pkg
+				}
+			}
+			q := qualify(colons(p.code), pkg)
+			at, twice := defined[q]
+			if p.ref || twice && at != p.Start {
+				h.replaced[q] = true
+			}
+			if !p.ref {
+				defined[q] = p.Start
+			}
 		case p.name == "":
 			around = append(around, p)
 		case p.decl:
-			end := len(w.src)
-			if len(around) > 0 {
-				end = around[len(around)-1].End
-			}
 			decls[p.name] = append(decls[p.name], decl{p.Start, end})
 		default:
 			sub := -1 // where the innermost sub around the use starts
@@ -155,13 +185,13 @@ func (w *nodeWalk[N]) findOutOfSight() {
 // scalarName is the bare name of the package scalar name.
 func scalarName(name string) string { return bareName(strings.ReplaceAll(name, "'", "::")) }
 
-// globName is the bare name of the glob n is, `*f` or `*main::f`.
+// globName is the name of the glob n is, `*f` or `*main::f`.
 func (w *nodeWalk[N]) globName(n N) (string, bool) {
 	if n.Readings() == 0 || nodeRules[ruleText(n.Rule(0))] != rGlob {
 		return "", false
 	}
 	sp := n.Child(0, 1).Span()
-	return scalarName(strings.Trim(string(w.src[sp.Start:sp.End]), "{} ")), true
+	return strings.Trim(string(w.src[sp.Start:sp.End]), "{} "), true
 }
 
 // open leaves each scalar in force that which picks a Scalar where it is certain to hold undef, or does on one path:
@@ -170,7 +200,7 @@ func (w *nodeWalk[N]) open(which func(name string, sym Symbol) bool) {
 	for s := w.st.current; s != nil; s = s.parent {
 		for name, sym := range s.symbols {
 			if name[0] == '$' && w.certainUndef(sym) && which(name[1:], sym) {
-				sym.Type, sym.undefAt, sym.ClassType, sym.earlierTurn = types.Scalar, 0, "", 0
+				sym.opened, sym.Type, sym.undefAt, sym.ClassType, sym.earlierTurn = sym.Type, types.Scalar, 0, "", 0
 				w.st.set(scopedName{s, name}, sym)
 			}
 		}
@@ -216,7 +246,7 @@ func (w *nodeWalk[N]) openWritten(l N) {
 	for _, i := range items {
 		u, rule := w.unwrap(i)
 		if name, ok := w.globName(u); ok {
-			global[name] = true
+			global[scalarName(name)] = true
 		} else if sigil, name, ok := w.variable(w.assignedVar(i)); ok {
 			if sym, held := w.st.Lookup(sigil + name); sigil == "$" && (!held || w.hidden.ours[int(sym.StartByte)]) {
 				global[scalarName(name)] = true
@@ -234,6 +264,39 @@ func (w *nodeWalk[N]) openWritten(l N) {
 		taken, ok := w.hidden.taken[at]
 		return w.hidden.ours[at] && global[scalarName(name)] || deref && (w.hidden.inSub[at] || ok && taken < pos)
 	})
+}
+
+// readsArgs is whether the sub name, called at byte pos, is one of this file that leaves what it is given as it is:
+// nothing in its body may write its @_, as mayWrite says, or hands it to a block by $_.
+func (w *nodeWalk[N]) readsArgs(name string, pos int) bool {
+	q := qualify(colons(name), w.pkg)
+	body, own := w.fileSubs()[q]
+	if _, lexical := w.lexicalSub(name, pos); !own || lexical || w.hidden.replaced[q] {
+		return false
+	}
+	if _, imported := w.imported(name, pos); imported || w.mayWrite(body, "@_") {
+		return false
+	}
+	reads := true
+	w.each(body, func(c N) {
+		if name, args, ok := w.builtinCall(c); ok {
+			if _, lists := w.core.blockFirst(strings.TrimPrefix(name, "CORE::")); lists {
+				reads = reads && !slices.ContainsFunc(args, func(a N) bool { return slices.Contains(w.holders(a), "@_") })
+			}
+		}
+	})
+	return reads
+}
+
+// writesNone is whether the string n, which eval runs, is written out and holds neither an assignment nor a call.
+// shortcut: by its characters, so `chomp $x` in one is missed; parse the string when more of it matters.
+func (w *nodeWalk[N]) writesNone(n N) bool {
+	code, ok := w.literalContent(n)
+	if text := string(w.src[n.Span().Start:n.Span().End]); !ok && strings.HasPrefix(text, `"`) { // one that only escapes is a string that interpolates to the lexer
+		code = strings.NewReplacer(`\$`, "", `\@`, "").Replace(text)
+		ok = !strings.ContainsAny(code, "$@")
+	}
+	return ok && !strings.ContainsAny(code, "=&(") && !strings.Contains(code, "++") && !strings.Contains(code, "--")
 }
 
 // givesCode is whether the call n is given code or a reference, by which a sub a .tpm declares may

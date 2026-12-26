@@ -597,7 +597,10 @@ func (w *nodeWalk[N]) call(n N, r int) types.Type {
 	name, args := w.callParts(n, r)
 	defer func() { // the sub may write them through its @_; one a .tpm declares is taken not to
 		if c, _ := w.callee(name, n.Span().Start); len(c.sigs) == 0 {
-			w.escape(args...)
+			w.escapeElems(args...)
+			if !w.readsArgs(name, n.Span().Start) {
+				w.openVars(args...)
+			}
 			w.openCall(n.Span().End)
 			return
 		}
@@ -725,8 +728,8 @@ func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 		return c, ok
 	}
 	if defined && own.Kind == SymSubroutine {
-		if own.ReturnType&types.Undef != 0 && w.hidden.globs[bareName(q)] {
-			return callee{}, false // `*f = sub { ... }` may have replaced it
+		if own.ReturnType&types.Undef != 0 && w.hidden.replaced[q] {
+			return callee{}, false // which body it has is not known
 		}
 		return callee{ret: own.ReturnType, possible: own.PossibleUndef, undefAt: own.undefAt, list: own.list}, own.ReturnType != types.Unknown
 	}

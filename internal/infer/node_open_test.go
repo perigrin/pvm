@@ -35,6 +35,13 @@ func TestUndefStaysCertainOnlyUntouched(t *testing.T) {
 			`my $q; my $r = \$q; $q = undef; $$r = 2; print $q + 1;`,
 			`my $q = undef; $_ = 2 for $q; print $q + 1;`,
 			`my $q = undef; for ($q) { $_ = 2 } print $q + 1;`,
+			`my ($x,$y) = (undef, undef); map { $_ = 1 } $x, $y; print $x + 1;`,
+			`my $x = undef; map { $_ = 1 } $x; print $x + 1;`,
+			`my $x = undef; my @l = grep { $_ = 1 } $x; print $x + 1;`,
+			`my @r = \(my ($p,$q) = (1, undef)); ${$r[1]} = 1; print $q + 1;`,
+			`my @r = \(my $q = undef); ${$r[0]} = 1; print $q + 1;`,
+			`my ($z,$x) = (1,undef); my $c = sub { my $r = \$x; $$r = 1 }; $c->(); print $x + 1;`,
+			`my $x; my $c = sub { my $r = \$x; $$r = 1 }; $x = undef; $c->(); print $x + 1;`,
 			`my $q = undef; eval '$q = 2'; print $q + 1;`,
 			// By another name.
 			`our $q = undef; $main::q = 2; print $q + 1;`,
@@ -42,6 +49,8 @@ func TestUndefStaysCertainOnlyUntouched(t *testing.T) {
 			`our $q = undef; { our $q; $q = 2 } print $q + 1;`,
 			`our $q = undef; { no strict; *q = \2; } print $q + 1;`,
 			`sub f { return undef } { no warnings; *f = sub { 2 }; } print f() + 1;`,
+			`sub f { return (1, undef) } my ($p,$q) = f(); print $q + 1; no warnings; sub f { return (1, 2) }`,
+			`sub f { return undef } my $q = f(); print $q + 1; no warnings; sub f { return 2 }`,
 			// Where a defer runs.
 			deferred + `my $x = 5; { defer { $x = 5 } $x = undef } print $x + 1;`,
 			deferred + `my $x = 5; { defer { $x = undef } print $x + 1 }`,
@@ -53,12 +62,22 @@ func TestUndefStaysCertainOnlyUntouched(t *testing.T) {
 			try + `my $x = 5; eval { die if !@ARGV; try { die } catch ($e) { $x = undef } }; print $x + 1;`,
 			try + `my $x = 5; try { die if !@ARGV; $x = undef } catch ($e) { } print $x + 1;`,
 		},
+		// What is lost: perl warns of each, and what the call runs is not known, or not followed.
+		"lost": {
+			`sub ok { my ($v) = @_; return defined $v } no warnings; *ok = sub { 1 }; use warnings; my $x = undef; if (ok($x)) { print $x + 1 }`,
+			`sub see { print "a" if $_[0]; $_[0] ||= 0 if 0; 1 } my $x = undef; see($x); print $x + 1;`,
+			`my $q = undef; sub w { $q = 2 if 0 } w(); print $q + 1;`,
+		},
 		"error": {
+			`sub see { my ($v) = @_; $v = 1; 1 } my $x = undef; see($x); print $x + 1;`,
+			`my $x = undef; eval 'die unless defined $x'; print $x + 1;`,
 			`my $q; sub w { $q = 2 } w(); $q = undef; print $q + 1;`,
 			`sub w { 1 } my $q = undef; w(); print $q + 1;`,
 			`my $q = undef; sub w { my $q = 2 } w(); print $q + 1;`,
 			`my $q; sub w { my $q = 1; { $q = 2 } } $q = undef; w(); print $q + 1;`,
 			`my $q = undef; my $r = \$q; print $q + 1;`,
+			`my $x = undef; my @l = map { $_ } $x; print $x + 1;`,
+			`package P; sub f { return undef } package main; sub f { 2 } my $q = P::f(); print $q + 1;`,
 			`my $q = undef; for my $v ($q) { print "a" } print $q + 1;`,
 			`my $q = undef; my $z = length("a"); print $q + 1;`,
 			`my $s = undef; undef $s; print $s + 1;`,
@@ -70,7 +89,8 @@ func TestUndefStaysCertainOnlyUntouched(t *testing.T) {
 	for kind, srcs := range rows {
 		for _, src := range srcs {
 			ds := diagsOf(t, src+"\n")
-			if kind == "" && len(ds) > 0 || kind != "" && (len(ds) != 1 || ds[0].Severity != want[kind]) {
+			silent := kind == "" || kind == "lost"
+			if silent && len(ds) > 0 || !silent && (len(ds) != 1 || ds[0].Severity != want[kind]) {
 				t.Errorf("%s\n%v, want %q", src, ds, kind)
 			}
 		}

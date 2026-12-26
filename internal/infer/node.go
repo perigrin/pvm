@@ -106,6 +106,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	for i := range w.res.Undeclared {
 		w.res.Undeclared[i].From = w.mayBring(w.res.Undeclared[i])
 	}
+	w.st.root.settleOpened()
 	w.res.Symbols = w.st
 	return w.res, nil
 }

@@ -129,7 +129,7 @@ func joinRest(a, b Symbol) Symbol {
 	}
 	return Symbol{Name: a.Name, Type: a.Type, ElemType: a.ElemType, Kind: a.Kind, StartByte: a.StartByte,
 		EndByte: a.EndByte, decl: a.decl, body: a.body, our: a.our, written: a.written, was: a.was, PossibleUndef: a.PossibleUndef, undefAt: a.undefAt,
-		earlierTurn: a.earlierTurn}
+		earlierTurn: a.earlierTurn, opened: a.opened}
 }
 
 // walkedReading is one reading as it was walked: its type, its frame, what it found of the nodes under it, what it left
@@ -186,7 +186,7 @@ func (c *comparison) symbols(v scopedName, a, b entry) {
 	b.Type, b.ElemType, b.ReturnType, b.list, b.ClassType, b.KeyTypes = a.Type, a.ElemType, a.ReturnType, a.list, a.ClassType, a.KeyTypes
 	// Where it is declared and as what, what a `my sub` of its name was before, and the marks that only a warning reads.
 	b.StartByte, b.EndByte, b.decl, b.written, b.was = a.StartByte, a.EndByte, a.decl, a.written, a.was
-	b.PossibleUndef, b.undefAt, b.earlierTurn = a.PossibleUndef, a.undefAt, a.earlierTurn
+	b.PossibleUndef, b.undefAt, b.earlierTurn, b.opened = a.PossibleUndef, a.undefAt, a.earlierTurn, a.opened
 	if !reflect.DeepEqual(a.Symbol, b.Symbol) {
 		c.full, c.declare = false, true
 	}

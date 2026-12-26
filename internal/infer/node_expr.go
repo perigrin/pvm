@@ -444,8 +444,8 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	if base == "split" {
 		w.match = match // split's pattern sets no groups
 	}
-	if c := n.Child(r, n.Children(r)-1); base == "do" && c.Symbol() != "block" || base == "eval" && c.Symbol() != "block" {
-		w.open(func(string, Symbol) bool { return true }) // a string's code may write any
+	if base == "eval" && n.Child(r, n.Children(r)-1).Symbol() != "block" && !(len(args) == 1 && w.writesNone(args[0])) {
+		w.open(func(string, Symbol) bool { return true })
 	}
 	if w.writesAlias(n, "$_", args...) { // a map or grep block writes the list's values through it
 		w.escape(args...)
