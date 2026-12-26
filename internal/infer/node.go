@@ -83,7 +83,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	w.ranThrough = map[cst.ID]*guardResult{}
 	w.evals = map[cst.ID]types.Type{}
 	w.brings, w.packages, w.partly = map[int][]string{}, map[string]int{}, map[int]bool{}
-	w.firstLoad = math.MaxInt
+	w.firstLoad, w.tail = math.MaxInt, math.MaxInt
 	w.quoted, w.aggregate = w.wordPlaces(root)
 	w.walk(root)
 	w.res.Types, w.res.Readings, w.res.Kept, w.res.Parens = w.types, w.readingTypes, w.kept, w.parens
@@ -182,9 +182,12 @@ type nodeWalk[N cst.Node[N]] struct {
 	// brings is the words the literal lists of a `use`, or of the imports in a BEGIN block, name, by where it ends.
 	brings map[int][]string
 	// packages is where the file first names each package, by which perl has it, in the few forms known to: a variable, a
-	// call with parentheses, a handle opened. doubts is the other text that may name one.
+	// call with parentheses, a handle opened. doubts is the other text that may name one, tail the byte all text from which
+	// may, and doubted where the first that may name each package starts, made when first asked for.
 	packages map[string]int
 	doubts   []doubt
+	tail     int
+	doubted  map[string]int
 	// partly is where each `use` or BEGIN block ends that imports by a list not all literal words.
 	partly map[int]bool
 	// firstLoad is where the first statement that may load a module as perl compiles ends, one of a pragma aside.

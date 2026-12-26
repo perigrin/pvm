@@ -4,6 +4,7 @@
 package infer
 
 import (
+	"bytes"
 	"fmt"
 	"maps"
 	"regexp"
@@ -714,46 +715,44 @@ type doubt struct {
 
 // mayBeNamed is whether text of the file that starts before byte pos may name the package name.
 func (w *nodeWalk[N]) mayBeNamed(name string, pos int) bool {
-	name = strings.TrimSuffix(fromMain(name), "::")
-	return slices.ContainsFunc(w.doubts, func(d doubt) bool {
-		if d.at >= pos {
-			return false
+	if w.doubted == nil {
+		w.doubted = map[string]int{}
+		for _, d := range w.doubts {
+			w.noteDoubted(d, d.text)
+			if strings.Contains(d.text, "'") { // a quote too, `s'a'Foo::x()'e`, so the text is read both ways
+				w.noteDoubted(d, oldSeparator.ReplaceAllString(d.text, "$1::"))
+			}
 		}
-		// `'` is a quote too, `s'a'Foo::x()'e`, so the text is read both ways
-		return d.names(name, d.text) || d.names(name, oldSeparator.ReplaceAllString(d.text, "$1::"))
-	})
+	}
+	at, ok := w.doubted[strings.TrimSuffix(fromMain(name), "::")]
+	return ok && at < pos
 }
 
-// names is whether text, that of d, has name as a package's, or alone where d has code.
-func (d doubt) names(name, text string) bool {
-	for from := 0; ; {
-		i := strings.Index(text[from:], name)
-		if i < 0 {
-			return false
-		}
-		i, from = from+i, from+i+1
-		before := strings.TrimSuffix(strings.TrimSuffix(text[:i], "::"), "main")
-		after := text[i+len(name):]
-		if before != "" && wordByte(before[len(before)-1]) {
-			continue
-		}
-		if strings.HasPrefix(after, "::") || d.code && (after == "" || !wordByte(after[0])) {
-			return true
+// noteDoubted notes in w.doubted each package text, that of d, may name: what is before a `::`, and in code a name alone.
+func (w *nodeWalk[N]) noteDoubted(d doubt, text string) {
+	for _, m := range qualified.FindAllString(text, -1) {
+		m = fromMain(strings.TrimPrefix(m, "::"))
+		for i := 0; i <= len(m); i++ {
+			if strings.HasPrefix(m[i:], "::") || i == len(m) && d.code {
+				if at, ok := w.doubted[m[:i]]; !ok || d.at < at {
+					w.doubted[m[:i]] = d.at
+				}
+			}
 		}
 	}
 }
 
-// wordByte is whether c may be in a perl identifier.
-func wordByte(c byte) bool { return wordStart(c) || c >= '0' && c <= '9' }
+// qualified is a name, with its packages.
+var qualified = regexp.MustCompile(`(?:::)?[\w\x{80}-\x{10FFFF}]+(?:::[\w\x{80}-\x{10FFFF}]+)*(?:::)?`)
 
 // oldSeparator is a name's part before perl's old package separator, `Foo'x`.
 var oldSeparator = regexp.MustCompile(`(\w)'\b`)
 
 // literalOp is a quote-like literal's operator and delimiter, and quoteCode what runs as code in one that interpolates or
-// matches: a block, `@{[f()]}` or `(?{f()})`, or a here-document's body, whose own code is not told apart.
+// matches: a block, `@{[f()]}` or `(?{f()})`.
 var (
 	literalOp = regexp.MustCompile(`^(?:(qq|qx|qr|qw|q|m|s|tr|y)\s*([^\w\s])|([/?"'` + "`" + `<]))`)
-	quoteCode = regexp.MustCompile(`[$@]\{\s*[^\w\s:^]|\(\?\??\{|<<|[$@]\{[^}]*\(`)
+	quoteCode = regexp.MustCompile(`[$@]\{\s*[^\w\s:^]|\(\?\??\{|[$@]\{[^}]*\(`)
 	escape    = regexp.MustCompile(`\\(?s:.)`)
 )
 
@@ -774,12 +773,14 @@ func (w *nodeWalk[N]) noteQuoted(text string, pos int) {
 	case heredoc && (strings.ContainsAny(text, `'\`) || text == "<<>>"):
 		return
 	case heredoc:
-		text, runs = w.heredocBody(text, pos), true
-	case op != "q" && strings.Contains(text, "<<"): // a here-document in a block, whose body is after this
-		text = string(w.src[pos:])
+		text, runs = w.heredocBody(text, pos), true // its own code is not told apart
 	}
 	plain := escape.ReplaceAllString(text, "")
 	code := runs || quoteCode.MatchString(plain)
+	if code && !heredoc && strings.Contains(text, "<<") { // a here-document in a block, whose body is after this
+		w.tail = min(w.tail, pos)
+		return
+	}
 	if !code && (open == "'" || !strings.ContainsAny(plain, "$@")) {
 		return
 	}
@@ -795,15 +796,15 @@ func (w *nodeWalk[N]) noteQuoted(text string, pos int) {
 // tag, with those of another opened before it on that line, or up to the file's end where no line is its tag.
 func (w *nodeWalk[N]) heredocBody(opener string, pos int) string {
 	tag := strings.Trim(opener, "<~\"` \t")
-	_, rest, _ := strings.Cut(string(w.src[pos:]), "\n")
+	_, rest, _ := bytes.Cut(w.src[pos:], []byte("\n"))
 	at := 0
-	for line := range strings.Lines(rest) {
-		if l := strings.TrimRight(line, "\r\n"); l == tag || strings.HasPrefix(opener, "<<~") && strings.TrimSpace(l) == tag {
+	for line := range bytes.Lines(rest) {
+		if l := string(bytes.TrimRight(line, "\r\n")); l == tag || strings.HasPrefix(opener, "<<~") && strings.TrimSpace(l) == tag {
 			break
 		}
 		at += len(line)
 	}
-	return rest[:at]
+	return string(rest[:at])
 }
 
 // noteNamed notes in w.packages what leaf n names a package by: a variable, a sub, or a variable in a string.
@@ -1457,6 +1458,9 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 		default:
 			w.noteNamed(n)
 		}
+	}
+	if w.tail < len(w.src) {
+		w.doubts = append(w.doubts, doubt{w.tail, string(w.src[w.tail:]), true})
 	}
 	return quoted, aggregate
 }
