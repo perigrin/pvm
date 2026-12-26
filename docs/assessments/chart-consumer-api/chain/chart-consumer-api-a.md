@@ -7728,7 +7728,7 @@ The copy of this issue was lost with a machine on 2026-12-25. This is the text o
 
 ```yaml
 title: Delete lower and the old infer, and repoint the infer goldens and their ratchet
-state: pending
+state: done
 urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
@@ -7741,7 +7741,20 @@ blocks:
 - 01a2a928-d1e1-7094-a1f2-7cb9481ea209
 - 01a2aff8-4071-7c38-a891-6cd97841a698
 created: 2026-12-14T02:12:46.886761229Z
-updated: 2026-12-26T15:08:28.373936819Z
+updated: 2026-12-26T20:41:15.486094687Z
+sessions:
+- start_sha: 958a5e512060e844f4677c2d044c5337950bd611
+  end_sha: 958a5e512060e844f4677c2d044c5337950bd611
+  commits: 0
+  started_at: 2026-12-26T20:40:37.601144764Z
+  ended_at: 2026-12-26T20:40:37.946008161Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-219
+  timestamp: 2026-12-26T20:40:37.601144764Z
+- state: done
+  actor: agent:83bb085ccd05-219
+  timestamp: 2026-12-26T20:40:37.946008161Z
 ```
 
 ## Prerequisites
@@ -7991,7 +8004,7 @@ The README says nothing about `.tpm` files, type libraries or Typed Perl until t
 
 ```yaml
 title: Audit psc's notes over real code
-state: pending
+state: done
 urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
@@ -8001,7 +8014,20 @@ blocked_by:
 blocks:
 - 01a27252-ecde-73cd-8f79-4d6c80951801
 created: 2026-12-24T16:39:00Z
-updated: 2026-12-25T01:23:02.000202882Z
+updated: 2026-12-26T20:41:18.571005929Z
+sessions:
+- start_sha: 958a5e512060e844f4677c2d044c5337950bd611
+  end_sha: 958a5e512060e844f4677c2d044c5337950bd611
+  commits: 0
+  started_at: 2026-12-26T20:41:18.198784632Z
+  ended_at: 2026-12-26T20:41:18.541965022Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-221
+  timestamp: 2026-12-26T20:41:18.198784632Z
+- state: done
+  actor: agent:83bb085ccd05-221
+  timestamp: 2026-12-26T20:41:18.541965022Z
 ```
 
 ## Why
