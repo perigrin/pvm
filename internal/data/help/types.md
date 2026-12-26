@@ -108,7 +108,7 @@ and a file with nothing but notes passes:
 
 ```
 script.pl:2:1: info: psc cannot tell what `foo` and `bar` are; they may come from Dyn, which psc cannot read in full [unread-import]
-  hint: if `foo` does come from there, write `sub foo;` before its first use, in the same package, with the sub's prototype if it has one, as in `sub foo($$);`; likewise for the others
+  hint: if `foo` does come from there, write `sub foo;` before what brings it, in the same package, with the sub's prototype if it has one, as in `sub foo($$);`; likewise for the others
 ```
 
 Here `Dyn` builds its exports while it runs, and `psc check` never runs
@@ -136,7 +136,7 @@ The hint says what would settle a note:
 - A `./` or `../` file that is not found: run `psc` from the directory
   perl runs in.
 - A sub that a module, a `BEGIN` block or a required file brings:
-  `sub foo;` before its first use, in the package that uses it. Your
+  `sub foo;` before what brings it, in the package that uses it. Your
   program runs as before. If the real sub has a prototype, give the line
   the same one, or perl warns "Prototype mismatch". Write it only for a
   sub you know is defined: after it, perl finds a misspelt name only when
