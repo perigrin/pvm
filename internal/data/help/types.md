@@ -77,6 +77,46 @@ default:
   member that fits the parameter beside one that does not, left silent
   by default.
 
+## Syntax Errors and Missing Modules
+
+A syntax error is reported where perl stops, and nothing else in that
+file is checked, so an error further down shows only once the first one
+is fixed:
+
+```
+script.pl:3:9: error: syntax error: `;` cannot follow `=` here; nothing else in the file was checked [syntax]
+```
+
+A module perl cannot find is an error with perl's own message, "Can't
+locate Foo.pm in @INC", and the rest of the file is still checked.
+Install the module, or name its directory with `-I`. If your project
+names no perl that PVM can find, `psc check` does not know all of
+`@INC`, and a missing module is a note at most.
+
+`psc analyze` lists the modules a refused file names before the error
+with `use` or `no`, but not with `require`, prints the error, and goes
+on to the next file. `psc parse` prints the error and no tree. Both then
+exit with a failure.
+
+## Notes
+
+An `info` line says what `psc check` could not tell. It is not an error,
+and a file with nothing but notes passes:
+
+```
+script.pl:2:1: info: nothing psc read declares `foo`; it may come from Dyn, not read in full: Dyn may define subs in its caller that no list shows (its own import, a base's, or a computed glob) [unread-import]
+```
+
+Here `Dyn` builds its exports while it runs, and `psc check` never runs
+your code. The note names the word, the module it may come from, and
+what was not read. To settle it, check that the module does define the
+word: a misspelt name gets the same note.
+
+After such a module, a place where the file cannot be read may also be a
+note, "psc cannot read the file past this point", since the module may
+bring what is missing. `psc check` then passes though the rest of the
+file was not checked, and perl may still refuse it: `perl -c` says.
+
 ## Declaration Files
 
 Some modules define subs that their source never shows. Moose builds
