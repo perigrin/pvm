@@ -4,11 +4,14 @@
 package psc
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/types"
@@ -271,10 +274,7 @@ func lspDiagnostics(doc *document, diags []infer.Diagnostic) []lspDiagnostic {
 		}
 
 		lspDiags = append(lspDiags, lspDiagnostic{
-			Range: lspRange{
-				Start: text.ByteToPosition(d.StartByte),
-				End:   text.ByteToPosition(d.EndByte),
-			},
+			Range:    visibleRange(text, d.StartByte, d.EndByte),
 			Severity: severity,
 			Source:   "psc",
 			Message:  message,
@@ -283,6 +283,28 @@ func lspDiagnostics(doc *document, diags []infer.Diagnostic) []lspDiagnostic {
 	}
 
 	return lspDiags
+}
+
+// visibleRange is the range of the bytes from start to end. Where it has no
+// width, which an editor may not draw, it covers the character at start if
+// the bytes are part of one, else the last one before it that is not blank,
+// else the file's first.
+func visibleRange(text *Document, start, end uint32) lspRange {
+	r := lspRange{Start: text.ByteToPosition(start), End: text.ByteToPosition(end)}
+	if r.Start != r.End {
+		return r
+	}
+	at := min(int(start), len(text.Text))
+	c, size := utf8.DecodeRune(text.Text[at:])
+	if end <= start || size == 0 || unicode.IsSpace(c) {
+		before := bytes.TrimRightFunc(text.Text[:at], unicode.IsSpace)
+		_, size = utf8.DecodeLastRune(before)
+		at = len(before) - size
+		if size == 0 {
+			_, size = utf8.DecodeRune(text.Text)
+		}
+	}
+	return lspRange{Start: text.ByteToPosition(uint32(at)), End: text.ByteToPosition(uint32(at + size))}
 }
 
 // handleHover handles textDocument/hover requests. It resolves the inferred

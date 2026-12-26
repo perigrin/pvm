@@ -534,7 +534,7 @@ func TestRefusalIsReported(t *testing.T) {
 	isolatePerl(t)
 	for _, c := range []struct{ source, code, at string }{
 		{"push(); my $x = length();\n", "call_arity", `{"start":{"line":0,"character":0},"end":{"line":0,"character":6}}`},
-		{"my $x;\nif ($x) { print \"a\";\n", "syntax", `{"start":{"line":2,"character":0},"end":{"line":2,"character":0}}`},
+		{"my $x;\nif ($x) { print \"a\";\n", "syntax", `{"start":{"line":1,"character":19},"end":{"line":1,"character":20}}`},
 	} {
 		file := filepath.Join(t.TempDir(), "t.pl")
 		require.NoError(t, os.WriteFile(file, []byte(c.source), 0644))
@@ -549,7 +549,7 @@ func TestRefusalIsReported(t *testing.T) {
 		out := lspSession(t, c.source)
 		assert.Equal(t, 1, strings.Count(out, `"code":"`+c.code+`"`), "%q: the LSP reports the refusal once: %s", c.source, out)
 		_, published, _ := strings.Cut(out, "publishDiagnostics")
-		assert.Contains(t, published, `"range":`+c.at, "%q: where psc check puts it", c.source)
+		assert.Contains(t, published, `"range":`+c.at, "%q: over its span", c.source)
 	}
 
 	out := runCheckOn(t, "my @a;\npush(@a, 1);\n")

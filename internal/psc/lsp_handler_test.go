@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"tamarou.com/pvm/internal/infer"
 )
 
 // newTestHandler creates a handler wired to a pair of in-memory buffers and
@@ -652,5 +653,30 @@ func TestPublishDiagnosticsAfterClose(t *testing.T) {
 				d.ByteToPosition(uint32(len(d.Text)))
 			}
 		}
+	}
+}
+
+// TestEmptyRangeIsWidened: an error with no width, which an editor may not draw, covers the last character that is not
+// blank before it, in UTF-16 columns, and one on part of a character covers the character. Any other is as it was.
+func TestEmptyRangeIsWidened(t *testing.T) {
+	for _, c := range []struct {
+		name, text string
+		start, end uint32
+		want       string
+	}{
+		{"end of file", "if ($x) {\n  f();\n\n", 18, 19, "1:5-1:6"},
+		{"end of file, no newline", "f();", 4, 5, "0:3-0:4"},
+		{"empty file", "", 0, 1, "0:0-0:0"},
+		{"start of file", "f();", 0, 0, "0:0-0:1"},
+		{"two UTF-16 units", "é😀\n", 7, 8, "0:1-0:3"},
+		{"CRLF, end of file", "f();\r\ng();\r\n", 12, 13, "1:3-1:4"},
+		{"CRLF, on the line ending", "f();\r\n", 4, 5, "0:3-0:4"},
+		{"part of a character", "f(é);", 2, 3, "0:2-0:3"},
+		{"control: one character", "f();", 2, 3, "0:2-0:3"},
+	} {
+		doc := &document{text: NewDocument([]byte(c.text))}
+		r := lspDiagnostics(doc, []infer.Diagnostic{{StartByte: c.start, EndByte: c.end}})[0].Range
+		got := fmt.Sprintf("%d:%d-%d:%d", r.Start.Line, r.Start.Character, r.End.Line, r.End.Character)
+		assert.Equal(t, c.want, got, c.name)
 	}
 }
