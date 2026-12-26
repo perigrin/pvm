@@ -186,16 +186,16 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 		w.st.ExitScope()
 		return
 	}
-	writes, passed := w.writesAlias(n, cmp.Or(loopVar, "$_"), w.items(list)...)
+	use := w.writesAlias(n, cmp.Or(loopVar, "$_"), w.items(list)...)
 	left, held := w.st.Lookup(loopVar)
 	w.st.ExitScope()
-	if sigil, _, one := w.variable(list); one && sigil != "%" && held && !passed {
-		if writes {
+	if sigil, _, one := w.variable(list); one && sigil != "%" && held && use < aliasPassed {
+		if use > aliasRead {
 			w.dropFacts(list) // aliasWritten says what the loop wrote
 		}
 		w.aliasWritten(list, left.Type)
-	} else if writes {
-		w.aliased(w.items(list)...)
+	} else {
+		w.aliased(use, w.items(list)...)
 	}
 }
 
@@ -239,9 +239,7 @@ func (w *nodeWalk[N]) modifier(n N, r int) {
 		w.repeated(func() []string { return w.narrowBy(cond, positive) }, func() { w.walk(x) })
 	}
 	if kw == "KW_FOR" {
-		if writes, _ := w.writesAlias(x, "$_", w.items(cond)...); writes {
-			w.aliased(w.items(cond)...)
-		}
+		w.aliased(w.writesAlias(x, "$_", w.items(cond)...), w.items(cond)...)
 	}
 }
 

@@ -254,6 +254,32 @@ func TestElementWrittenThroughAnAlias(t *testing.T) {
 	}
 }
 
+// TestElementOnlyRead: an element keeps its type where nothing writes it: a loop that reads its variable, writes to what it
+// refers to, uses it as a key or gives it to a sub that writes none of its arguments, and a slice or a list that is read.
+// Perl 5.42.0 -w warns "Use of reference ... as array index" on each.
+func TestElementOnlyRead(t *testing.T) {
+	const list, hash = `my @a = (5); my @r = ({}); `, `my @a = (5); my %h = (n => {}); `
+	for _, src := range []string{
+		list + `for my $e (@r) { print $e } my $v = $a[$r[0]];`,
+		list + `for my $e (reverse @r) { print $e } my $v = $a[$r[0]];`,
+		list + `for my $e (reverse @r) { $e->{x} = 1 } my $v = $a[$r[0]];`,
+		list + `for my $e (reverse @r) { my %o; $o{$e} = 1 } my $v = $a[$r[0]];`,
+		list + `my @m = map { $_->{x} } @r; my $v = $a[$r[0]];`,
+		list + `my %seen; my @m = grep { !$seen{$_}++ } @r; my $v = $a[$r[0]];`,
+		list + `my @s = @r[0, 1]; my $v = $a[$r[0]];`,
+		list + `my %o; @o{@r} = (1); my $v = $a[$r[0]];`,
+		list + `my $t = "a"; $t =~ s/a/b/ for @r; my $v = $a[$r[0]];`,
+		list + `sub z { return 1 } for my $e (@r) { z($e) } my $v = $a[$r[0]];`,
+		list + `sub z { return 1 } z(scalar(@r)); my $v = $a[$r[0]];`,
+		hash + `for my $e (values %h) { print $e } my $v = $a[$h{n}];`,
+		hash + `my @s = @h{"n", "m"}; my $v = $a[$h{n}];`,
+	} {
+		if _, res, _ := indexed(t, load.INC{}, src); len(res.Diagnostics) != 1 {
+			t.Errorf("%s\n%v, want one report", src, res.Diagnostics)
+		}
+	}
+}
+
 // TestNodeOpenOnMaybeUndef: open makes a handle of an undef, also of one a loop or an if may have replaced. Perl 5.42.0 -w
 // is silent on each program that wants 0, and dies "Not a GLOB reference" on the other.
 func TestNodeOpenOnMaybeUndef(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -529,35 +530,71 @@ func (w *nodeWalk[N]) dropFacts(n N) {
 	w.elems = kept
 }
 
-// writesAlias reports whether code under n may write the variable name, which aliases each value of the lists: as writtenIn
-// says; or passed, by a pattern on $_, a reference taken to it, or a call given it, whose @_ aliases it: the variable's own
-// type then does not say what was written.
-func (w *nodeWalk[N]) writesAlias(n N, name string, lists ...N) (writes, passed bool) {
+// aliasUse is what code does with a variable that aliases a value: nothing that changes it, a write to what it refers to,
+// which makes a reference of an undef alone, a write of its own, or a use through which code out of sight may write it.
+type aliasUse int
+
+const (
+	aliasRead aliasUse = iota
+	aliasTouched
+	aliasAssigned
+	aliasPassed
+)
+
+// writesAlias is the most code under n does with the variable name, which aliases each value of the lists. It is passed by
+// a pattern on $_, a reference taken to it, or a call given it, but for a sub of this file that does not write its @_.
+func (w *nodeWalk[N]) writesAlias(n N, name string, lists ...N) aliasUse {
 	if len(w.elems) == 0 && !slices.ContainsFunc(lists, func(l N) bool {
 		return slices.ContainsFunc(w.holders(l), func(h string) bool {
-			return h[0] == '$' || w.elemOf(h) != types.Unknown
+			return h != "" && h[0] == '$' || w.elemOf(h) != types.Unknown
 		})
 	}) {
-		return false, false // no fact a write could change
+		return aliasRead // no fact a write could change
 	}
-	names := func(n N) (found bool) {
-		w.each(n, func(c N) {
-			sigil, v, ok := w.variable(c)
-			found = found || ok && sigil+v == name
-		})
-		return found
+	named := func(v N) bool {
+		sigil, bare, ok := w.variable(v)
+		return ok && w.aggregate[v.ID()] == "" && sigil+bare == name
 	}
+	use := aliasRead
+	note := func(u aliasUse, ns ...N) {
+		for _, n := range ns {
+			if slices.ContainsFunc(w.given(n), named) {
+				use = max(use, u)
+			}
+			w.each(n, func(c N) {
+				if named(c) {
+					use = max(use, aliasTouched)
+				}
+			})
+		}
+	}
+	w.written(n, func(t N) { note(aliasAssigned, t) })
+	bound := map[cst.ID]bool{} // the patterns `=~` binds to something else than $_
 	w.each(n, func(c N) {
 		for r := range c.Readings() {
 			switch nodeRules[ruleText(c.Rule(r))] {
-			case rRefgen, rCall, rMethod:
-				passed = passed || names(c)
+			case rBinop:
+				p, _ := w.unwrap(c.Child(r, 2))
+				bound[p.ID()] = true
+			case rRefgen:
+				note(aliasPassed, c.Child(r, 1))
+			case rMethod:
+				for i := range c.Children(r) {
+					note(aliasPassed, c.Child(r, i))
+				}
+			case rCall:
+				called, args := w.callParts(c, r)
+				if body, own := w.fileSubs()[qualify(colons(called), w.pkg)]; !own || w.mayWrite(body, "@_") {
+					note(aliasPassed, args...)
+				}
 			case rPattern:
-				passed = passed || name == "$_" && w.rewrites(c)
+				if name == "$_" && !bound[c.ID()] && w.rewrites(c) {
+					use = aliasPassed
+				}
 			}
 		}
 	})
-	return passed || w.writtenIn(n)[name], passed
+	return use
 }
 
 // escape drops what is known of the elements of each of args, which code out of sight may write from here on: through a
@@ -571,23 +608,79 @@ func (w *nodeWalk[N]) escape(args ...N) {
 	}
 }
 
-// holders is each variable n names, whose elements n may give: @l for `@l`, `$l[0]` and `reverse @l`, and $r, a reference
-// to what holds them, for `$r->{k}` and `@$r`.
+// given is each variable, element, slice or dereference under n whose values n may give themselves, not a copy: @l and
+// $r->{k} of `(@l, $r->{k})`, and @l of `reverse @l`, but nothing of `$x + 1`, `scalar(@l)` or a call.
+func (w *nodeWalk[N]) given(n N) []N {
+	var ns []N
+	if _, _, ok := w.variable(n); ok {
+		return []N{n}
+	}
+	for r := range n.Readings() {
+		rule := ruleText(n.Rule(r))
+		to := n.Children(r)
+		switch kind := nodeRules[rule]; {
+		case kind == rSubscript && !listSlice(rule), kind == rSlice, kind == rVariable, kind == rCast:
+			ns, to = append(ns, n), 0
+		case kind == rCall, kind == rMethod, kind == rBinop && !w.core.yieldsOperand(w.text(n.Child(r, 1))),
+			kind == rBuiltin && builtinReturns(w.core.builtin(w.text(n.Child(r, 0))), types.UnknownCtx)&aggregateBits == 0:
+			to = 0
+		case kind == rAssign:
+			to = 1
+		}
+		for i := range to {
+			if c := n.Child(r, i); nodeRules[rule] != rBuiltin || c.Symbol() != "block" && c.Symbol() != "indirob" {
+				ns = append(ns, w.given(c)...)
+			}
+		}
+	}
+	return ns
+}
+
+// holders is each variable whose elements n may give: @l for `@l`, `$l[0]` and `reverse @l`, and $r, a reference to what
+// holds them, for `$r`, `$r->{k}` and `@$r`.
 func (w *nodeWalk[N]) holders(n N) []string {
 	var names []string
-	w.each(n, func(c N) {
-		if sigil, name, ok := w.variable(c); ok {
-			names = append(names, cmp.Or(w.aggregate[c.ID()], sigil)+name)
+	for _, g := range w.given(n) {
+		if sigil, name, ok := w.variable(g); ok {
+			names = append(names, sigil+name)
+			continue
 		}
-	})
+		for r := range g.Readings() {
+			switch nodeRules[ruleText(g.Rule(r))] {
+			case rSubscript, rSlice:
+				h, _ := w.elementOf(g, r)
+				names = append(names, h)
+			case rVariable, rCast:
+				w.each(g, func(c N) {
+					if sigil, name, ok := w.variable(c); ok {
+						names = append(names, sigil+name)
+					}
+				})
+			}
+		}
+	}
 	return names
 }
 
-// aliased drops what is known of the values of lists, each written through a name of its own, $_ or a loop's variable.
-func (w *nodeWalk[N]) aliased(lists ...N) {
-	w.escape(lists...)
+// aliased drops what is known of the values of lists that use, of a name each goes by, $_ or a loop's variable, may have
+// changed: any, or where it is only touched, an undef.
+func (w *nodeWalk[N]) aliased(use aliasUse, lists ...N) {
+	if use == aliasRead {
+		return
+	}
+	may := func(t types.Type) bool { return use > aliasTouched || t&types.Undef != 0 }
+	known := func(h string) []types.Type {
+		sym, _ := w.st.Lookup(h)
+		return slices.Collect(maps.Values(sym.KeyTypes))
+	}
 	for _, l := range lists {
-		if sigil, name, ok := w.variable(l); ok && sigil == "$" {
+		w.dropFacts(l)
+		for _, h := range w.holders(l) {
+			if use > aliasTouched || slices.ContainsFunc(known(h), may) {
+				w.forgetElements(h)
+			}
+		}
+		if sigil, name, ok := w.variable(l); ok && sigil == "$" && may(w.lookupVar(sigil, name)) {
 			w.st.UpdateType("$"+name, types.Scalar)
 		}
 	}
@@ -721,40 +814,42 @@ func without(g *guardResult, written map[string]bool) *guardResult {
 // argument, `chomp $x` or `undef $x`. A write to an element is one to the array or hash that holds it. What a sub n
 // calls writes through @_ is not found.
 func (w *nodeWalk[N]) writtenIn(n N) map[string]bool {
-	written := map[string]bool{}
-	add := func(t N) {
+	names := map[string]bool{}
+	w.written(n, func(t N) {
 		w.each(t, func(c N) {
 			if sigil, name, ok := w.variable(c); ok {
-				if agg, held := w.aggregate[c.ID()]; held {
-					sigil = agg
-				}
-				written[sigil+name] = true
+				names[cmp.Or(w.aggregate[c.ID()], sigil)+name] = true
 			}
 		})
-	}
+	})
+	return names
+}
+
+// written calls f on each operand under n that is written, as writtenIn says.
+func (w *nodeWalk[N]) written(n N, f func(N)) {
 	w.each(n, func(c N) {
 		for r := range c.Readings() {
 			switch rule := ruleText(c.Rule(r)); nodeRules[rule] {
 			case rAssign:
-				add(c.Child(r, 0))
+				f(c.Child(r, 0))
 			case rIncDec:
-				add(c)
+				f(c.Child(r, 0))
+				f(c.Child(r, 1))
 			case rBinop:
 				if w.rewrites(c.Child(r, 2)) {
-					add(c.Child(r, 0))
+					f(c.Child(r, 0))
 				}
 			case rBuiltin:
 				name, args, _ := w.builtinCall(c)
 				sigs := w.core.builtin(name)
 				for i, a := range args {
 					if name == "undef" || aliasedSlot(sigs, i) || slices.Contains(w.core.writes[name], i) {
-						add(a)
+						f(a)
 					}
 				}
 			}
 		}
 	})
-	return written
 }
 
 // refEqGuard is the guard `ref($v) eq 'TYPE'` states on $v, that it is such a reference, or `ref(\$v) eq 'TYPE'`, of
