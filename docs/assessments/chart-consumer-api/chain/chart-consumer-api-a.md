@@ -5735,7 +5735,7 @@ The copy of this issue was lost with a machine on 2026-12-25. This is the text o
 
 ```yaml
 title: Re-key the conformance corpus's refusal codes and recorded skips to the chart's
-state: pending
+state: in-progress
 urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
@@ -5744,7 +5744,19 @@ blocked_by:
 blocks:
 - 01a27252-eca6-7cdb-8c8c-015a74d7a787
 created: 2026-12-14T02:12:46.867045044Z
-updated: 2026-12-25T01:23:01.787064567Z
+updated: 2026-12-26T09:34:18.319247499Z
+sessions:
+- start_sha: 482df89897d0b94106797805ebc8cf3a32207a94
+  end_sha: ""
+  commits: 0
+  started_at: 2026-12-26T09:34:18.319247499Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-198
+  timestamp: 2026-12-26T09:34:18.319247499Z
+labels:
+- model:opus
+assigned: agent:83bb085ccd05-198
 ```
 
 ## Prerequisites
