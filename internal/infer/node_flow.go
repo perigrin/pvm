@@ -194,6 +194,7 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 	left, aliased := w.st.Lookup(loopVar)
 	w.st.ExitScope()
 	if writes {
+		w.mayBeGiven(w.items(list)...)
 		if _, _, one := w.variable(list); one && loopVar != "" {
 			w.dropFacts(list) // aliasWritten says what the loop wrote
 		} else {
@@ -247,6 +248,7 @@ func (w *nodeWalk[N]) modifier(n N, r int) {
 	w.repeated(narrow, func() { w.walk(x) })
 	if kw == "KW_FOR" && w.writesAlias(x, "$_", w.items(cond)...) {
 		w.escape(w.items(cond)...)
+		w.mayBeGiven(w.items(cond)...)
 	}
 }
 

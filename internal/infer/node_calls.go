@@ -322,12 +322,27 @@ func (w *nodeWalk[N]) lastValue(n N) subReturns {
 	return subReturns{t: t, known: t != types.Unknown, undef: t&types.Undef != 0 && !w.markedPossibleUndef(n), list: list}
 }
 
-// itemsInList is the list the items make.
+// itemsInList is the list the items make. Behind one of a list that may end before it no place is known, so what may
+// be missing is any number of values. So is a list past maxPlaces: subs that each return the one before twice double it.
 func (w *nodeWalk[N]) itemsInList(items []N) (l listReturn) {
 	for _, n := range items {
-		l = append(l, w.inList(n)...)
+		next := w.inList(n)
+		if i := slices.IndexFunc(l, func(it listItem) bool { return it.short }); i >= 0 && len(next) > 0 {
+			l = l[:i].lump(l[i:])
+		}
+		if l = append(l, next...); len(l) > maxPlaces {
+			l = l[:0].lump(l)
+		}
 	}
 	return l
+}
+
+// maxPlaces is how many items of a list are told apart.
+const maxPlaces = 64
+
+// lump is the list with rest behind it as any number of values, each of a type one of rest has.
+func (l listReturn) lump(rest listReturn) listReturn {
+	return append(slices.Clone(l), listItem{t: rest.elem(), many: true, undef: rest.undef()})
 }
 
 // inList is what n, one item of a list, gives the list.

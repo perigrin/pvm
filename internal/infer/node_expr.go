@@ -145,6 +145,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 	case rRefgen:
 		w.children(n, r)
 		w.escape(n.Child(r, 1)) // it may be written through later
+		w.mayBeGiven(n.Child(r, 1))
 		if sigil, _, ok := w.variable(n.Child(r, 1)); ok {
 			if sigil == "$" && w.typeOf(n.Child(r, 1)) == types.Glob {
 				return types.GlobRef

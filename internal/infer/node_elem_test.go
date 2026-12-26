@@ -4,6 +4,7 @@
 package infer_test
 
 import (
+	"fmt"
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/load"
@@ -430,6 +431,22 @@ func TestReturnedListKeepsPositions(t *testing.T) {
 		`sub f { return if $_[0]; return (1, 2) } my ($x) = f(0); $x + 1;`:            0,
 		`sub f { return (1, 2) if $_[0]; return ([], 2) } my ($x, $y) = f(); $y + 1;`: 0,
 
+		// No place is known behind a list that may end before it.
+		`my ($x, $fh) = ((@ARGV ? (1, 5) : 1), \*STDOUT); close $fh;`:                                                    0,
+		`sub f { return if !$_[0]; return (undef, 1) } my ($x, $y) = (f(0), 2); $x + 1;`:                                 0,
+		`sub f { return if !$_[0]; return (undef) } sub g { return if $_[0]; return 3 } my ($x) = (f(0), g(0)); $x + 1;`: 0,
+
+		// What a reference or a loop variable names may be given a value out of sight.
+		`my ($v, $n) = (0, undef); sub s2 { ${$_[1]} = 2 } s2(\$v, \$n); $n + 1;`: 0,
+		`my ($v, $n) = (0); sub s2 { ${$_[1]} = 2 } s2(\($v, $n)); $n + 1;`:       0,
+		`my $n = undef; sub s1 { ${$_[0]} = 2 } s1(\$n); $n + 1;`:                 0,
+		`my ($v, $n) = (0, undef); my $r = \$v; $n + 1;`:                          1,
+		`my ($p, $q) = (undef, undef); for ($p, $q) { $_ = 1 } $q + 1;`:           0,
+		`my ($p, $q) = (undef, undef); for my $v ($p, $q) { $v = 1 } $q + 1;`:     0,
+		`my ($p, $q) = (undef, undef); $_ = 1 for $p, $q; $q + 1;`:                0,
+		`my $p = undef; for ($p) { $_ = 1 } $p + 1;`:                              0,
+		`my ($p, $q) = (undef, undef); for ($p, $q) { print "x" } $q + 1;`:        1,
+
 		// Nothing is known of a sub that calls itself, or is declared after the call.
 		`sub f { my $n = shift; return ("a", undef) if $n; return f(1) } my ($x, $y) = f(0); "x" =~ $x;`: 0,
 		`my ($x, $y) = f(); $x + 1; $y + 1; sub f { return (1, undef) }`:                                 0,
@@ -484,5 +501,16 @@ func TestStringIsCompiledToPattern(t *testing.T) {
 				check("my $r = "+l+" "+op+" "+r+";", left, want)
 			}
 		}
+	}
+}
+
+// TestReturnedListIsBounded: each sub returns the one before twice, so the last returns 2**40 items.
+func TestReturnedListIsBounded(t *testing.T) {
+	src := "sub f0 { return (1, 2) }\n"
+	for i := 1; i < 40; i++ {
+		src += fmt.Sprintf("sub f%d { return (f%d(), f%d()) }\n", i, i-1, i-1)
+	}
+	if _, res, _ := indexed(t, load.INC{}, src+"my ($x) = f39(); $x + 1;"); len(res.Diagnostics) != 0 {
+		t.Error(res.Diagnostics)
 	}
 }

@@ -601,7 +601,7 @@ func (w *nodeWalk[N]) dropFacts(n N) {
 // says, by a pattern on $_, a reference taken to it, or a call given it, whose @_ aliases it.
 func (w *nodeWalk[N]) writesAlias(n N, name string, lists ...N) bool {
 	if len(w.elems) == 0 && !slices.ContainsFunc(lists, func(l N) bool {
-		return slices.ContainsFunc(w.holders(l), func(h string) bool { return w.elemOf(h) != types.Unknown })
+		return slices.ContainsFunc(w.holders(l), func(h string) bool { return w.elemOf(h) != types.Unknown || w.holdsUndef(h) })
 	}) {
 		return false // no fact a write could change
 	}
@@ -639,6 +639,26 @@ func (w *nodeWalk[N]) escape(args ...N) {
 			w.forgetElements(h)
 		}
 	}
+}
+
+// mayBeGiven drops the undef each scalar of args holds, which code out of sight may replace from here on: perl 5.42.0 -w
+// is silent on `my $n = undef; GetOptions("n=i" => \$n); print $n + 1` where the option is given.
+func (w *nodeWalk[N]) mayBeGiven(args ...N) {
+	for _, a := range args {
+		if items, ok := w.parenthesized(a); ok {
+			w.mayBeGiven(items...)
+		} else if sigil, name, ok := w.variable(a); ok && sigil == "$" {
+			if w.holdsUndef("$" + name) {
+				w.st.UpdateType("$"+name, types.Scalar)
+			}
+		}
+	}
+}
+
+// holdsUndef is whether the variable full is a scalar known to hold an undef, on some path at least.
+func (w *nodeWalk[N]) holdsUndef(full string) bool {
+	sym, ok := w.st.Lookup(full)
+	return ok && full[0] == '$' && sym.Type&types.Undef != 0 && sym.Type != types.Scalar
 }
 
 // holders is each variable whose elements n names: @l for `@l` and `$l[0]`, and $r, a reference to what holds them, for
