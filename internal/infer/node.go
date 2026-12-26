@@ -5,6 +5,7 @@ package infer
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"maps"
 	"math"
@@ -475,10 +476,13 @@ func (w *nodeWalk[N]) report(d Diagnostic) {
 	}
 	if u := d.Unread; u.Module != "" { // perigrin, 2026-12-24: "accepted with a note unless we know exactly why perl would reject something"
 		d.Severity = Info
-		d.Message += ", unless " + u.Module + " changes that; it was not read in full: " + u.Reason
+		d.Message += ", unless " + u.Module + " changes that; it was not read in full"
+		d.Kept = d.Message
+		d.Message += ": " + u.Reason
 	}
 	if d.undefAt > 0 { // perigrin, 2026-12-26, of an undef that only one path leaves: "Give a note"
 		d.Severity = Info
+		d.Kept = cmp.Or(d.Kept, d.Message)
 		d.Message += fmt.Sprintf("; line %d gives the undef, on one path of several", 1+bytes.Count(w.src[:d.undefAt-1], []byte("\n")))
 		d.Suggestion = "test the value with `defined`, or give it a default with `//`"
 	}

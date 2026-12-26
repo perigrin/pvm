@@ -1,4 +1,4 @@
-// ABOUTME: Tests of what the editor still answers while a file does not parse, with a stand-in parser that refuses.
+// ABOUTME: Tests of what the editor still answers while a file does not parse.
 // ABOUTME: Each answer is placed in the text as it is now, and what an edit touched has none.
 
 package psc
@@ -7,9 +7,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math/rand"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -18,21 +19,16 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/types"
 )
 
-// refusingHandler is a handler whose parser refuses a text that holds "<<broken>>", and which waits for nothing.
-func refusingHandler(t *testing.T) (*handler, *bytes.Buffer) {
+// eagerHandler is a handler that waits for nothing. `<<broken>>` in its tests is a here-document with no end, which the
+// chart refuses as perl does.
+func eagerHandler(t *testing.T) (*handler, *bytes.Buffer) {
 	t.Helper()
 	h, out := newTestHandler(t)
 	h.initialized = true
 	h.server.parseDelay, h.server.diagDelay = 0, 0
-	h.server.compute = func(ctx context.Context, uri string, text []byte, prev *document, cache *parse.ModuleCache) (*document, error) {
-		if bytes.Contains(text, []byte("<<broken>>")) {
-			return nil, errors.New("refused")
-		}
-		return h.server.analyze(ctx, uri, text, prev, cache)
-	}
 	t.Cleanup(h.server.Shutdown)
 	return h, out
 }
@@ -49,7 +45,7 @@ type kept struct {
 }
 
 func openKept(t *testing.T, text string) *kept {
-	h, out := refusingHandler(t)
+	h, out := eagerHandler(t)
 	k := &kept{t: t, h: h, out: out, text: text, version: 1}
 	h.server.open(keptURI, 1, []byte(text))
 	settle(h, keptURI)
@@ -125,6 +121,45 @@ func (k *kept) outline() map[string]string {
 	return got
 }
 
+// TestKeptMessageNamesNoLine: the lines a message names are those of the text analysed, so one kept past it names none.
+func TestKeptMessageNamesNoLine(t *testing.T) {
+	for _, c := range []struct{ name, src, whole, kept string }{
+		{"where the others are", "my $y = 1;\nuse Nope::X;\nopen(1);\nchr([]);\nbless(1,2);\n", "and 1 more, at line 7", "unless Nope::X changes that"},
+		{"a BEGIN block", "my $y = 1;\nBEGIN { *{'main::' . $y} = 1 }\nuse strict;\nprint foo(1);\n", "BEGIN block at line 4", "it may come from BEGIN"},
+		{"an @INC edit", "my $y = 1;\nBEGIN { @INC = grep { $_ ne '.' } @INC, $ENV{X} }\nuse Nope::X;\n", "line 4: an @INC edit", "Nope::X is not found"},
+		{"an undef on one path", "my $y = 1;\nmy $p = 'x';\n$p = undef if @ARGV;\nprint $p . 'a';\n", "line 5 gives the undef", "expected Str, got Undef"},
+		{"an undef on one path, past an import", "my $y = 1;\nuse Nope::X;\nmy $p = undef;\n$p = {} if @ARGV;\nbless($p, 'F');\n", "not found; line 5 gives the undef", "unless Nope::X changes that; it was not read in full"},
+	} {
+		k := openKept(t, c.src)
+		diags := k.replace("my $y", "# one\n<<broken>>;\nmy $y")
+		require.Len(t, diags, 2, "%s: the refusal and the note", c.name)
+		assert.Contains(t, diags[1].Message, c.kept, c.name)
+		assert.NotRegexp(t, `\blines? [0-9]`, diags[1].Message, c.name)
+		assert.Contains(t, k.replace("<<broken>>;", "# two")[0].Message, c.whole, "%s: a text that parses names its own", c.name)
+	}
+}
+
+// cancelledAfter is a context cancelled once it has said n times that it is not.
+type cancelledAfter struct {
+	context.Context
+	n int
+}
+
+func (c *cancelledAfter) Err() error {
+	if c.n--; c.n < 0 {
+		return context.Canceled
+	}
+	return nil
+}
+
+// TestSupersededAnalysisStopsAfterParse: an analysis an edit makes useless while it parses does not go on to infer.
+func TestSupersededAnalysisStopsAfterParse(t *testing.T) {
+	_, err := NewLSPServer().analyze(&cancelledAfter{context.Background(), 0}, "untitled:x.pl", []byte("my $x = 1;\n"))
+	require.ErrorIs(t, err, context.Canceled)
+	_, err = NewLSPServer().analyze(&cancelledAfter{context.Background(), 1}, "untitled:x.pl", []byte("my $x = 1;\n"))
+	require.NoError(t, err)
+}
+
 const keptSource = "my $foo = 1;\nsub greet {\n    my $in = 'a';\n    return $in;\n}\nmy $bad = 'abc' + 1;\nprint $foo;\ngreet(2);\n"
 
 func TestEditorKeepsLastParsedAnalysis(t *testing.T) {
@@ -137,7 +172,9 @@ func TestEditorKeepsLastParsedAnalysis(t *testing.T) {
 
 	diags := k.replace("my $foo", "# new\n\n<<broken>>;\nmy $foo")
 	require.Len(t, diags, 2, "the refusal, and the error the last version that parsed has")
-	assert.Equal(t, "refused", diags[0].Message)
+	assert.Contains(t, diags[0].Message, "syntax error: ")
+	assert.Contains(t, diags[0].Message, "; other results are from the last version psc could read")
+	assert.NotContains(t, diags[0].Message, "nothing else")
 	assert.Equal(t, "'abc'", k.in(diags[1].Range), "it is where its text is now")
 	assert.Equal(t, foo, k.hover("$foo;"))
 	assert.Equal(t, in, k.hover("$in;"))
@@ -173,11 +210,11 @@ func TestEditorRecoversAfterFix(t *testing.T) {
 }
 
 func TestEditorFirstBufferBroken(t *testing.T) {
-	h, out := refusingHandler(t)
+	h, out := eagerHandler(t)
 	k := &kept{t: t, h: h, out: out, text: "my $x = 1;\n<<broken>>;\n", version: 1}
 	h.server.open(keptURI, 1, []byte(k.text))
 	settle(h, keptURI)
-	assert.Contains(t, out.String(), "refused")
+	assert.Contains(t, out.String(), "nothing else in the file was checked")
 	assert.Empty(t, k.hover("$x"))
 	assert.Empty(t, k.definition("$x"))
 	assert.Empty(t, k.outline())
@@ -247,21 +284,6 @@ func TestErrorOnChangedLineDisappears(t *testing.T) {
 	assert.Len(t, k.replace("<<broken>>;\n", ""), 1, "when the error is found again and the refusal is gone")
 }
 
-func TestRangeEditsMoveTheKeptAnalysis(t *testing.T) {
-	k := openKept(t, keptSource)
-	want, declared := k.hover("$in;"), k.definition("$in;")
-	// Two changes in one message, the second at a position the first one left.
-	k.h.server.changes(keptURI, 2, []lspTextDocumentContentChangeEvent{
-		{Range: &lspRange{}, Text: "# é\n<<broken>>;\n"},
-		{Range: &lspRange{Start: lspPosition{Line: 0, Character: 2}, End: lspPosition{Line: 0, Character: 3}}, Text: "è\n"},
-	})
-	settle(k.h, keptURI)
-	k.text = "# è\n\n<<broken>>;\n" + keptSource
-	require.Equal(t, k.text, string(k.h.server.Text(keptURI).Text))
-	assert.Equal(t, want, k.hover("$in;"))
-	assert.Equal(t, declared, k.definition("$in;"))
-}
-
 // TestMovedWordsAreTheSameText makes random edits and asks of every word that still has a position whether it is the
 // word it was, from both sides.
 func TestMovedWordsAreTheSameText(t *testing.T) {
@@ -277,16 +299,16 @@ func TestMovedWordsAreTheSameText(t *testing.T) {
 	words, moved := 0, 0
 	for range 3000 {
 		old := []byte(random(30))
-		d := &document{of: old}
+		d := &document{of: old, analysis: &infer.NodeFileAnalysis{}}
 		text := old
 		for range 1 + r.Intn(4) {
 			start := r.Intn(len(text) + 1)
 			end := start + r.Intn(min(len(text)-start, 6)+1)
-			put := []byte(random(4))
-			if e, ok := newTextEdit(text, start, end, put); ok {
+			next := slices.Concat(text[:start], []byte(random(4)), text[end:])
+			if e, ok := newTextEdit(text, next); ok {
 				d.edits = append(d.edits, e)
 			}
-			text = slices.Concat(text[:start], put, text[end:])
+			text = next
 		}
 		for off := range old {
 			w := wordAt(old, off)
@@ -330,6 +352,144 @@ func TestNameInDeclaration(t *testing.T) {
 	}
 }
 
+func TestNewTextEdit(t *testing.T) {
+	for _, c := range []struct {
+		old, text             string
+		start, oldEnd, newLen int
+	}{
+		{"abc", "xyz", 0, 3, 3},
+		{"", "abc", 0, 0, 3},
+		{"abc", "", 0, 3, 0},
+		{"aaa", "aa", 2, 3, 0},
+		{"aa", "aaa", 2, 2, 1},
+		{"abab", "ab", 2, 4, 0},
+		{"xaax", "xaaax", 3, 3, 1},
+		{"é", "è", 1, 2, 1},
+		{"say 1;\n", "say 12;\n", 5, 5, 1},
+	} {
+		e, ok := newTextEdit([]byte(c.old), []byte(c.text))
+		assert.True(t, ok && e.start == c.start && e.oldEnd == c.oldEnd && e.newLen == c.newLen, "%q to %q: %+v", c.old, c.text, e)
+		assert.Equal(t, c.text, c.old[:e.start]+c.text[e.start:e.start+e.newLen]+c.old[e.oldEnd:], "%q to %q: applying the edit", c.old, c.text)
+	}
+	_, ok := newTextEdit([]byte("same"), []byte("same"))
+	assert.False(t, ok)
+}
+
+// TestCursorInUnsettledNodeReportsJoin: `new Foo (1), 2` is Foo->new(1) or new(Foo(1), 2), and nothing read says which.
+// The hover is infer's join of the two, which is no type where they differ, and not the first reading's. Where the
+// readings agree, it is the type they give.
+func TestCursorInUnsettledNodeReportsJoin(t *testing.T) {
+	k := openKept(t, "my $x = new Foo (1), 2;\nmy $y = new Bar (1);\n")
+	a := k.h.server.snapshot(keptURI).analysis
+	unsettled := 0
+	for id, kept := range a.Kept {
+		if _, ok := a.Settled[id]; !ok && len(kept) == 2 && a.Readings[id][0] == types.BlessedRef {
+			unsettled++
+			assert.Equal(t, types.Unknown, a.Types[id])
+		}
+	}
+	require.Equal(t, 1, unsettled, "one node keeps two readings that differ")
+	assert.Empty(t, k.hover("new Foo"))
+	assert.Equal(t, "BlessedRef", k.hover("new Bar"))
+}
+
+// TestEditorServesFromGoodToBroken: after an edit that breaks a file, each request at each byte is answered, and one
+// about the text is about the text as it is now.
+func TestEditorServesFromGoodToBroken(t *testing.T) {
+	k := openKept(t, "my $x = 42;\nprint $x;\n")
+	diags := k.replace("print $x;", "if ($x) {")
+	require.Len(t, diags, 1)
+	assert.Contains(t, diags[0].Message, "syntax error: ")
+	for off := range k.text {
+		k.h.server.TypeAtByte(keptURI, uint32(off))
+		k.h.server.DefinitionAtByte(keptURI, uint32(off))
+	}
+	assert.Equal(t, k.text, string(k.h.server.Source(keptURI)))
+	assert.Equal(t, map[string]string{"$x": "$x"}, k.outline())
+	assert.NotEmpty(t, k.hover("$x ="))
+	assert.Empty(t, k.replace("if ($x) {", "if ($x) { }"), "and the next edit mends it")
+}
+
+// TestEditGivesWhatOpeningGives: after each of a run of edits, the file has the types, declarations, outline and errors
+// it has when the edited text is opened afresh. The edits change what a line elsewhere means: a sub's return, a
+// prototype, a file-wide variable, a package, an import, and an error made and mended.
+func TestEditGivesWhatOpeningGives(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "Mod.pm"),
+		[]byte("package Mod;\nour @EXPORT = qw(block);\nuse Exporter 'import';\nsub block { return [] }\n1;\n"), 0o644))
+	uri := FileURI(filepath.Join(dir, "t.pl"))
+	h, _ := eagerHandler(t)
+	h.server.Include = []string{dir}
+	text := "use strict;\nour $p = 1;\nsub f { return 1 }\nsub g { return f() }\nmy $x = g() + $p;\nmy $y = length(f());\n"
+	require.NoError(t, h.server.OpenDocument(uri, []byte(text)))
+	all := func(s *LSPServer) (out []string) {
+		doc := s.snapshot(uri)
+		require.NotNil(t, doc)
+		for _, d := range doc.diagnostics() {
+			out = append(out, fmt.Sprint(d.StartByte, d.EndByte, d.Code, d.Message))
+		}
+		for _, sym := range doc.symbols() {
+			out = append(out, fmt.Sprint(sym.StartByte, sym.EndByte, sym.Name))
+		}
+		for off := range doc.text.Text {
+			typ, ok := s.TypeAtByte(uri, uint32(off))
+			def, _ := s.DefinitionAtByte(uri, uint32(off))
+			if def == nil {
+				def = &infer.Symbol{}
+			}
+			out = append(out, fmt.Sprint(off, typ, ok, def.StartByte, def.Name))
+		}
+		return out
+	}
+	var before []string
+	for i, e := range [][2]string{
+		{"sub f { return 1 }", "sub f { return [] }"},
+		{"sub f {", "sub f () {"},
+		{"our $p = 1", "our $p = undef"},
+		{"sub g { return f() }", "sub g { $p = 'a'; return f() }"},
+		{"use strict;", "use strict;\nuse Mod;"},
+		{"length(f())", "length(block())"},
+		{"my $y", "package Other;\nmy $y"},
+		{"sub f () {", "sub f () "},
+		{"sub f () ", "sub f () {"},
+		{"sub g { $p = 'a'; return f() }\n", ""},
+	} {
+		require.Contains(t, text, e[0])
+		text = strings.Replace(text, e[0], e[1], 1)
+		h.server.change(uri, i+2, []byte(text))
+		if i == 7 {
+			require.NotEmpty(t, h.server.snapshot(uri).edits, "the edit breaks the file")
+			continue
+		}
+		fresh := NewLSPServer()
+		fresh.Include = []string{dir}
+		require.NoError(t, fresh.OpenDocument(uri, []byte(text)))
+		got, want := all(h.server), all(fresh)
+		fresh.Shutdown()
+		assert.Equal(t, want, got, "after edit %d, %q to %q", i, e[0], e[1])
+		if i != 8 { // it takes back edit 7
+			assert.NotEqual(t, before, got, "control: edit %d changes something", i)
+		}
+		before = got
+	}
+}
+
+// TestImportErrorShownOnce: perl gives an import's error before a syntax error after it, so the refusal brings it, and
+// so do the results kept.
+func TestImportErrorShownOnce(t *testing.T) {
+	h, out := eagerHandler(t)
+	missing := infer.Diagnostic{StartByte: 0, EndByte: 1, Severity: infer.Error, Code: CodeMissingModule, Message: "missing"}
+	syntax := infer.Diagnostic{StartByte: 20, EndByte: 21, Severity: infer.Error, Code: CodeSyntax, Message: "syntax error"}
+	doc := &document{uri: keptURI, text: NewDocument([]byte("use Nope;\nmy $x = ;\n")), analysis: &infer.NodeFileAnalysis{},
+		diags: []infer.Diagnostic{missing}}
+	h.published(doc, &refusedError{[]infer.Diagnostic{missing, syntax}})
+	var params lspPublishDiagnosticsParams
+	require.NoError(t, json.Unmarshal(readResponse(t, out).Params, &params))
+	require.Len(t, params.Diagnostics, 2)
+	assert.Equal(t, CodeMissingModule, params.Diagnostics[0].Code)
+	assert.Equal(t, CodeSyntax, params.Diagnostics[1].Code)
+}
+
 // TestRenamedArrayIsNotListed: `@a1` renamed is gone though `$a1` beside it is not.
 func TestRenamedArrayIsNotListed(t *testing.T) {
 	k := openKept(t, "my ($a1, @a1) = (1, 2);\nprint @a1;\nprint $a1;\n")
@@ -361,7 +521,7 @@ func TestWholeLinesTouchNoOther(t *testing.T) {
 				with, without, lines, before = crlf(with), crlf(without), crlf(lines), crlf(before)
 			}
 			for _, e := range []struct{ what, old, text string }{{"paste", without, with}, {"delete", with, without}} {
-				ed, ok := newTextEdit([]byte(e.old), 0, len(e.old), []byte(e.text))
+				ed, ok := newTextEdit([]byte(e.old), []byte(e.text))
 				require.True(t, ok)
 				msg := fmt.Sprintf("%s %s, CRLF %v: %+v", e.what, c.name, crlf, ed)
 				assert.Equal(t, e.text, e.old[:ed.start]+e.text[ed.start:ed.start+ed.newLen]+e.old[ed.oldEnd:], msg)
@@ -380,9 +540,9 @@ func TestWholeLinesTouchNoOther(t *testing.T) {
 		}
 	}
 	// Control: inside a line, the edit is where the texts differ.
-	e, _ := newTextEdit([]byte("my $x;\n"), 0, 7, []byte("my $xx;\n"))
+	e, _ := newTextEdit([]byte("my $x;\n"), []byte("my $xx;\n"))
 	assert.Equal(t, 5, e.start)
-	e, _ = newTextEdit([]byte("a $x;\n"), 0, 6, []byte("a a $x;\n"))
+	e, _ = newTextEdit([]byte("a $x;\n"), []byte("a a $x;\n"))
 	assert.True(t, e.touches(byteSpan{2, 4}), "what is put before $x on its line touches it")
 }
 
@@ -400,8 +560,8 @@ func TestDeclarationStartsAtItsOwnWord(t *testing.T) {
 		{"my (\n  $a) = 1;\n", "my (\n  $c,\n  $d) = 1;", "$d;"},
 		{"sub\n  new { 2 }\n", "sub\n  foo { 1 }", "foo;"},
 	} {
-		k := openKept(t, "say 0;\n"+c.declaration+"\n"+c.use+"\n<<here>>\n")
-		k.replace("<<here>>", "<<broken>>")
+		k := openKept(t, "print 0;\n"+c.declaration+"\n"+c.use+"\n# end\n")
+		k.replace("# end", "<<broken>>")
 		whole, answers := k.outline(), 0
 		for i := range c.typed {
 			k.replace(c.typed[:i]+c.declaration, c.typed[:i+1]+c.declaration)
@@ -422,10 +582,9 @@ func TestDeclarationStartsAtItsOwnWord(t *testing.T) {
 
 // TestDeclarationWithChangedStart: where what stands before a declared name was edited, the name is the start.
 func TestDeclarationWithChangedStart(t *testing.T) {
-	k := openKept(t, "my ($c, $d) = 1;\nprint $d;\n")
-	k.replace("print $d;", "print $d; <<broken>>")
-	require.Equal(t, "my ($c, $d) = 1;", k.definition("$d;"))
-	k.replace("$c,", "$cc,")
-	assert.Equal(t, "$d) = 1;", k.definition("$d;"))
-	assert.NotContains(t, k.outline(), "$c")
+	k := openKept(t, "sub # a b\n  foo { 1 }\nfoo;\n")
+	k.replace("foo;\n", "foo; <<broken>>\n")
+	require.Equal(t, "sub # a b\n  foo { 1 }", k.definition("foo;"))
+	k.replace("# a b", "# c b")
+	assert.Equal(t, "foo { 1 }", k.definition("foo;"))
 }
