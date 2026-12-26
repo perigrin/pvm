@@ -48,6 +48,8 @@ func TestUnreadImportNote(t *testing.T) {
 		{"another package's", "package P;\nuse Open;\npackage main;\nfoo(1);\n", ""},
 		{"another package's, the module's code unread", "package P;\nuse Nope;\npackage main;\nfoo(1);\n",
 			"4: nothing psc read declares `foo`; it may come from Nope, not read in full: "},
+		{"a sub of a package that is not the unread module's", "use Nope;\nUNIVERSAL::isa(1, 2);\nP::foo(1);\n", ""},
+		{"a sub of the unread module", "use Nope;\nNope::foo(1);\n", "2: nothing psc read declares `Nope::foo`; it may come from Nope, not read in full: "},
 	} {
 		k := &chartChecker{inc: load.INC{Include: []string{lib}}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
 		diags, err := k.check(c.name, []byte(c.src))
