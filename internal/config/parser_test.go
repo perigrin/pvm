@@ -781,3 +781,35 @@ func TestSaveConfig(t *testing.T) {
 func contains(s, substr string) bool {
 	return s != "" && s != substr && len(s) >= len(substr) && s != substr
 }
+
+// TestTypeDefinitionsPathShownOnlyWhenSet: a file written from the defaults has no type_definitions_path and reads
+// back as the default, and one a user set is kept.
+func TestTypeDefinitionsPathShownOnlyWhenSet(t *testing.T) {
+	for _, set := range []string{"", "/my/types"} {
+		cfg := NewDefaultConfig()
+		want := cfg.PSC.TypeDefinitionsPath
+		if set != "" {
+			cfg.PSC.TypeDefinitionsPath, want = set, set
+		}
+		path := filepath.Join(t.TempDir(), "pvm.toml")
+		if err := SaveToFile(cfg, path); err != nil {
+			t.Fatal(err)
+		}
+		text, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(string(text), "type_definitions_path"); got != (set != "") {
+			t.Errorf("set to %q: the file names the key: %v", set, got)
+		}
+		read, err := ParseFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		merged := NewDefaultConfig()
+		mergePSCConfig(merged.PSC, read.PSC)
+		if merged.PSC.TypeDefinitionsPath != want {
+			t.Errorf("set to %q: read back as %q, want %q", set, merged.PSC.TypeDefinitionsPath, want)
+		}
+	}
+}

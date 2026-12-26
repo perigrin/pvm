@@ -357,7 +357,7 @@ type PMBackupConfig struct {
 // PSCConfig represents configuration for the Perl Script Compiler
 type PSCConfig struct {
 	// TypeDefinitionsPath specifies the path to type definitions
-	TypeDefinitionsPath string `toml:"type_definitions_path" json:"type_definitions_path"`
+	TypeDefinitionsPath string `toml:"type_definitions_path,omitempty" json:"type_definitions_path,omitempty"`
 
 	// StrictMode enables more rigorous type checking
 	StrictMode bool `toml:"strict_mode" json:"strict_mode"`

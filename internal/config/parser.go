@@ -515,6 +515,18 @@ func mergeBuildDistributionConfig(target, source *BuildDistributionConfig) {
 	}
 }
 
+// shown is config as a user is shown it, or has it written to a file: a type_definitions_path the user did not set is
+// left out, since nothing uses it yet.
+func shown(config *Config) *Config {
+	if config.PSC == nil || config.PSC.TypeDefinitionsPath != NewDefaultConfig().PSC.TypeDefinitionsPath {
+		return config
+	}
+	out, psc := *config, *config.PSC
+	psc.TypeDefinitionsPath = ""
+	out.PSC = &psc
+	return &out
+}
+
 // SaveToFile saves a configuration to a file
 func SaveToFile(config *Config, path string) error {
 	// Create the directory if it doesn't exist
@@ -526,7 +538,7 @@ func SaveToFile(config *Config, path string) error {
 	}
 
 	// Marshal the configuration to TOML
-	data, err := toml.Marshal(config)
+	data, err := toml.Marshal(shown(config))
 	if err != nil {
 		return errors.NewConfigError("006",
 			"Failed to marshal configuration", err)

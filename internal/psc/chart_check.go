@@ -246,6 +246,7 @@ type use struct {
 	name, feature string
 	at            int
 	from          load.Unread
+	others        bool // whether an import above from may bring it too
 }
 
 // supplying is how a file supplies what uses name itself, spelled out for the first of each kind.
@@ -354,7 +355,9 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis, source []byte) []infer.Diagn
 		key := u.Package + " " + u.Name
 		if !said[key] && !slices.ContainsFunc(u.From, func(g load.Unread) bool { return failed[g.Pos] }) { // perl's error, or the note, at the import says it
 			said[key] = true
-			uses = append(uses, use{u.Name, "", u.Byte, slices.MaxFunc(u.From, func(a, b load.Unread) int { return cmp.Compare(a.Pos, b.Pos) })})
+			from := slices.MaxFunc(u.From, func(a, b load.Unread) int { return cmp.Compare(a.Pos, b.Pos) })
+			uses = append(uses, use{name: u.Name, at: u.Byte, from: from,
+				others: slices.ContainsFunc(u.From, func(g load.Unread) bool { return g.Pos != from.Pos })})
 		}
 	}
 	for _, u := range res.Loaded.Unread {
@@ -395,6 +398,9 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis, source []byte) []infer.Diagn
 			them = "they"
 		}
 		msg := fmt.Sprintf("psc cannot tell what %s; %s may come from %s", listed(all), them, u.from.Cause())
+		if slices.ContainsFunc(all, func(o use) bool { return o.others }) {
+			msg += ", or another import above"
+		}
 		out = append(out, infer.Diagnostic{StartByte: uint32(u.at), EndByte: uint32(u.at + len(u.name)), Severity: infer.Info,
 			Code: CodeUnreadImport, Message: msg, Suggestion: settles(u.from, supplying(all)), Unread: u.from})
 	}

@@ -266,7 +266,7 @@ func TestOneNotePerCause(t *testing.T) {
 		{"a sub, a word that needs its feature and a call the parse rests on", "use Dyn;\nfoo 'a', 1;\nclass Foo { }\nbar(1);\n",
 			[]string{"2: psc cannot tell what `foo`, `class` and `bar` are; they may come from " + dyn}},
 		{"the nearer of two modules", "use Dyn;\nfoo(1);\nuse Other;\nfoo(1);\nbar(1);\n", []string{"2: psc cannot tell what `foo` is; it may come from " + dyn,
-			"5: psc cannot tell what `bar` is; it may come from Other, which psc cannot read in full"}},
+			"5: psc cannot tell what `bar` is; it may come from Other, which psc cannot read in full, or another import above"}},
 		{"one BEGIN block", "\nBEGIN {\n\teval compute();\n\teval compute();\n}\nfoo(1);\nbar(1);\n",
 			[]string{"6: psc cannot tell what `foo` and `bar` are; they may come from the BEGIN block at line 2, which psc cannot follow"}},
 		{"a required file", "BEGIN { require 'lib.pl' }\nfoo(1);\nbar(1);\n",
