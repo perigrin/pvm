@@ -634,11 +634,15 @@ func (s *session) use(sc *fileScope, u use) {
 	if (u.module == "parent" || u.module == "base") && !u.no && u.listGiven {
 		s.bases(sc, u)
 	}
+	whose := "a module's"
+	if s.nested == 0 {
+		whose = "the file's"
+	}
 	switch {
 	case u.module == "lib" && u.no:
-		s.edit(noLibEffect, u.list, fmt.Sprintf("no lib ending at byte %d", u.end))
+		s.edit(noLibEffect, u.list, whose+" no lib")
 	case u.module == "lib":
-		s.unshift(u.list, fmt.Sprintf("use lib ending at byte %d", u.end))
+		s.unshift(u.list, whose+" use lib")
 	}
 	if pragmas[u.module] && u.method != "" && !u.top {
 		if h, why := pragmaHint(u); why != "" {

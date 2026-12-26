@@ -218,13 +218,26 @@ func noted(t *testing.T, privlib, src string, mods map[string]string) string {
 // at its use, naming that import, once per module. perl 5.42.0 says Can't locate Really/Gone.pm for each source with
 // a note, and compiles the others.
 func TestNoteOnWithheldMissingModule(t *testing.T) {
+	t.Run("after its error", func(t *testing.T) {
+		rootsRegistry(t, map[string]string{"5.42.0": rootsInstall(t, t.TempDir())})
+		file := rootsProject(t, "5.42.0")
+		require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(file), "Moves.pm"), []byte("package Moves;\nsub import { unshift @INC, compute() }\nsub compute { () }\n1;\n"), 0o644))
+		require.NoError(t, os.WriteFile(file, []byte("use Really::Gone;\nuse Moves;\nuse Really::Gone;\n"), 0o644))
+		out, err := runCheckErr(t, file, "-I", filepath.Dir(file))
+		require.Error(t, err)
+		assert.Contains(t, out, "a.pl:1:17: error: Can't locate Really/Gone.pm")
+		assert.Equal(t, 1, strings.Count(out, "a.pl:"), "the error says it: %s", out)
+	})
 	t.Run("JSON::PP", func(t *testing.T) {
 		p := perltest.Perl542(t)
-		assert.Contains(t, noted(t, p.Privlib, "use JSON::PP; use Really::Gone;\n", nil), "a.pl:1:31: info: Really::Gone is not found")
+		assert.Contains(t, noted(t, p.Privlib, "use JSON::PP; use Really::Gone;\n", nil), "a.pl:1:31: info: Really::Gone is not found, but perl may look elsewhere: ")
+		assert.Contains(t, noted(t, p.Privlib, "use FindBin;\nuse lib \"$FindBin::Bin/lib\";\nuse Really::Gone;\n", nil),
+			"a.pl:3:17: info: Really::Gone is not found, but perl may look elsewhere: the file's use lib: an entry is computed")
 	})
 	mods := map[string]string{
 		"Moves.pm":  "package Moves;\nsub import { unshift @INC, compute() }\nsub compute { () }\n1;\n",
 		"Begins.pm": "package Begins;\nBEGIN { eval compute() }\n1;\n",
+		"lib.pm":    "package lib;\nsub import {}\n1;\n",
 		"Edits.pm":  "package Edits;\nBEGIN { unshift @INC, compute() }\n1;\n",
 	}
 	for _, c := range []struct{ src, at, why string }{
@@ -233,6 +246,11 @@ func TestNoteOnWithheldMissingModule(t *testing.T) {
 		{"use Moves;\nBEGIN { require Really::Gone }\n1;\n", "2:30", "Moves's import may change @INC"},
 		{"use Begins;\nuse Really::Gone;\n", "2:17", "the BEGIN block at line 2 of Begins writes what the loader does not read"},
 		{"use Edits;\nuse Really::Gone;\n", "2:17", "line 2 of Edits: "},
+		// the file's own edit is what a reader can settle, whatever came before it
+		{"use Moves;\nuse lib \"$Moves::d/hid\"; use Really::Gone;\n", "2:42", "the file's use lib: an entry is computed"},
+		{"use lib $ENV{X};\nuse Moves;\nuse Really::Gone;\n", "3:17", "the file's use lib: an entry is computed"},
+		{"use Moves;\nuse Begins;\nuse Really::Gone;\n", "3:17", "the BEGIN block at line 2 of Begins writes"}, // the last
+		{"use Moves;\nBEGIN { unshift @INC, $Moves::d }\nuse Really::Gone;\n", "3:17", "line 2: an @INC edit: an entry is computed"},
 		{"use Moves;\nBEGIN { eval { require Really::Gone } }\n1;\n", "", ""},
 		{"use Moves;\nuse strict;\n1;\n", "", ""},
 		{"use Moves;\n1;\n", "", ""},
