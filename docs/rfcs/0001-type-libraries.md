@@ -295,8 +295,8 @@ derive `;$_$`, a prototype perl does not report, and `(List @args)`, which
 derives `@`, says the string is flattened, which perl shows is false.
 
 ```perl
-multi sub split :listop (Regex|Str $pattern = ' ', Str $string = $_, Int $limit = 0) Int;
-multi sub split :listop (Regex|Str $pattern = ' ', Str $string = $_, Int $limit = 0) List;
+multi sub split :listop (Regex $pattern = ' ', Str $string = $_, Int $limit = 0) Int;
+multi sub split :listop (Regex $pattern = ' ', Str $string = $_, Int $limit = 0) List;
 ```
 
 A `:listop` line is held as a `:unary` one is. A `:prototype(...)`

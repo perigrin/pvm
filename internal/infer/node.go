@@ -673,6 +673,7 @@ func (w *nodeWalk[N]) lossyCoercion(n N, actual, expected types.Type) bool {
 	if defined := expected &^ types.Undef; defined != types.Unknown {
 		expected = defined
 	}
+	written := actual
 	actual = numified(finite(actual), expected)
 	if actual == types.Unknown || expected == types.Unknown {
 		return false
@@ -680,8 +681,7 @@ func (w *nodeWalk[N]) lossyCoercion(n N, actual, expected types.Type) bool {
 	from := actual
 	actual = numified(readLeg(actual, expected, types.DualVar, types.Num), expected)
 	dualToValue := from&types.DualVar != 0 && types.TypeSatisfies(actual, expected)
-	refToValue := types.IsSubtype(expected, types.Str) &&
-		actual&types.Ref != 0 && types.IsSubtype(actual, types.Str|types.Ref)
+	refToValue := actual&lostRef(expected) != 0 && types.IsSubtype(actual, types.Str|types.Ref)
 	strToNum := types.IsSubtype(expected, types.Num) && types.IsSubtype(actual, types.Str) &&
 		actual&^(types.Num|types.NaN|types.Inf) != 0
 	if !dualToValue && !refToValue && !strToNum {
@@ -694,7 +694,7 @@ func (w *nodeWalk[N]) lossyCoercion(n N, actual, expected types.Type) bool {
 		sp := n.Span()
 		w.report(Diagnostic{
 			StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Warning,
-			Code: CodeLossyCoercion, Message: "lossy coercion of " + from.String() + " to " + expected.String(),
+			Code: CodeLossyCoercion, Message: "lossy coercion of " + written.String() + " to " + expected.String(),
 		})
 	}
 	return true

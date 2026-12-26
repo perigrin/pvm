@@ -291,7 +291,7 @@ func (w *nodeWalk[N]) infix(n N, op, shapes string, l, r N) types.Type {
 		return types.Unknown
 	}
 	w.checkOperand(l, builtinArgType(sigs, 0), op, "left")
-	w.checkOperand(r, patternType(op, builtinArgType(sigs, 1)), op, "right")
+	w.checkOperand(r, builtinArgType(sigs, 1), op, "right")
 	result := builtinReturns(sigs, types.UnknownCtx)
 	if op == "<=>" {
 		return spaceshipResult(w.typeOf(l), w.typeOf(r), result)

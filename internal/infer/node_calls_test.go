@@ -33,11 +33,14 @@ func writeFiles(t testing.TB, dir string, files map[string]string) string {
 
 // indexed analyses src, written as main.pl in a directory of its own, through a NodeProjectIndex on inc, and returns
 // the index, the analysis and its root.
-func indexed(t testing.TB, inc load.INC, src string) (*infer.NodeProjectIndex, *infer.NodeFileAnalysis, cst.SPPFNode) {
+func indexed(t testing.TB, inc load.INC, src string, opts ...infer.Options) (*infer.NodeProjectIndex, *infer.NodeFileAnalysis, cst.SPPFNode) {
 	t.Helper()
 	path := filepath.Join(writeFiles(t, t.TempDir(), map[string]string{"main.pl": src}), "main.pl")
 	idx := infer.NewNodeProjectIndex(inc)
 	idx.FollowSource = true
+	for _, o := range opts {
+		idx.Options = o
+	}
 	res, err := idx.AnalyzeFile(path)
 	if err != nil {
 		t.Fatal(err)

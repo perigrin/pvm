@@ -97,18 +97,21 @@ func TestCoercionExcludesAggregates(t *testing.T) {
 		"Code (a CV) does not coerce to Str")
 }
 
-// Nothing coerces INTO a reference type: Perl will not turn a string into a
-// hashref. (Symbolic references are a separate mechanism, off under strict.)
+// Nothing coerces INTO a reference type but a Regex, which perl compiles a
+// string into: Perl will not turn a string into a hashref. (Symbolic references are a separate mechanism, off under strict.)
 
 func TestCoercionIntoRefsIsRejected(t *testing.T) {
 	for _, to := range []types.Type{
 		types.HashRef, types.ArrayRef, types.CodeRef, types.ScalarRef,
-		types.GlobRef, types.BlessedRef, types.Regex,
+		types.GlobRef, types.BlessedRef,
 	} {
 		assert.False(t, types.IsCoercible(types.Str, to),
 			"Str does not coerce to %s — Perl will not fabricate a reference", to)
 		assert.False(t, types.IsCoercible(types.Int, to),
 			"Int does not coerce to %s", to)
+	}
+	for _, from := range []types.Type{types.Str, types.Int, types.ArrayRef} {
+		assert.True(t, types.IsCoercible(from, types.Regex), "%s coerces to Regex", from)
 	}
 }
 

@@ -332,7 +332,7 @@ func TestNodeValueOfAnEarlierTurn(t *testing.T) {
 
 // TestNoFalseErrorOnUnitForms: what a handle's name, a ternary's arm, an invocant left out and a returned list are read
 // as. perl 5.42.0 -w runs in silence each that wants 0, but for "used only once", and dies or warns on the others, but
-// for a match against a reference, which it reads as its address.
+// for a match against a reference, which it reads as its address: a lossy coercion, so the flag is on.
 func TestNoFalseErrorOnUnitForms(t *testing.T) {
 	const null = `"<", "/dev/null"`
 	for src, want := range map[string]int{
@@ -369,7 +369,7 @@ func TestNoFalseErrorOnUnitForms(t *testing.T) {
 		`sub f { return ([], "a") } my ($r) = f(); print "x" =~ $r;`:                              1,
 		`sub f { return [] } my ($r) = f(); print "x" =~ $r;`:                                     1,
 		`sub f { return $_[0] ? (1, 2) : ([], 2) } my ($r) = f(1); print "x" =~ $r;`:              0,
-		`sub f { return [], 1 if $_[0]; return ("a", 1) } my ($r) = f(); print substr($r, 0);`:    0,
+		`sub f { return [], 1 if $_[0]; return ("a", 1) } my ($r) = f(); print substr($r, 0);`:    1,
 		`sub f { my %h = (a => 1); return (%h, []) } my ($r) = f(); print "x" =~ $r;`:             0,
 		`sub g { return } sub f { return (g(), "a", []) } my ($r) = f(); print "x" =~ $r;`:        0,
 		`sub f { return wantarray ? ("a", []) : [] } my ($r) = f(); print "x" =~ $r;`:             0,
@@ -380,14 +380,15 @@ func TestNoFalseErrorOnUnitForms(t *testing.T) {
 		`sub f { return ("a", []) } print "x" =~ (f())[0]; my $r = (f())[0]; print "x" =~ $r;`:    0,
 		`sub f { return } my ($r) = f(); print $r + 1;`:                                           1,
 	} {
-		if _, res, _ := indexed(t, load.INC{}, src); len(res.Diagnostics) != want {
+		if _, res, _ := indexed(t, load.INC{}, src, infer.Options{WarnLossyCoercion: true}); len(res.Diagnostics) != want {
 			t.Errorf("%s: %v, want %d", src, res.Diagnostics, want)
 		}
 	}
 }
 
 // TestReturnedListKeepsPositions: each variable of a list assignment takes the item at its place, wherever the list was
-// written: 1 is a program perl 5.42.0 -w warns of, or that matches against a reference, and 0 one it is silent on.
+// written: 1 is a program perl 5.42.0 -w warns of, or that matches against a reference, a lossy
+// coercion, and 0 one it is silent on.
 func TestReturnedListKeepsPositions(t *testing.T) {
 	const f = `sub f { return (1, undef, []) } `
 	for src, want := range map[string]int{
@@ -411,7 +412,7 @@ func TestReturnedListKeepsPositions(t *testing.T) {
 		`my ($r, $s) = (1, []); "x" =~ $s;`:                      1,
 		`my ($r, $s, $t) = (1, (2, undef)); $t + 1;`:             1,
 		`my ($r, $s) = (1); $s + 1;`:                             1,
-		`my ($r, $s, $t) = qw(1 2); $s + 1; $t + 1;`:             1,
+		`my ($r, $s, $t) = qw(1 2); lc $s; $t + 1;`:              1,
 		`my $r = (1, undef); $r + 1;`:                            1,
 		`my ($r, $s) = (1, undef); ($r, $s) = ($s, $r); $r + 1;`: 1,
 		`my ($r, $s) = (1, undef); ($r, $s) = ($s, $r); $s + 1;`: 0,
@@ -433,8 +434,54 @@ func TestReturnedListKeepsPositions(t *testing.T) {
 		`sub f { my $n = shift; return ("a", undef) if $n; return f(1) } my ($x, $y) = f(0); "x" =~ $x;`: 0,
 		`my ($x, $y) = f(); $x + 1; $y + 1; sub f { return (1, undef) }`:                                 0,
 	} {
-		if _, res, _ := indexed(t, load.INC{}, src); len(res.Diagnostics) != want {
+		if _, res, _ := indexed(t, load.INC{}, src, infer.Options{WarnLossyCoercion: true}); len(res.Diagnostics) != want {
 			t.Errorf("%s: %v, want %d", src, res.Diagnostics, want)
+		}
+	}
+}
+
+// TestStringIsCompiledToPattern: perl makes a string of what stands where it wants a pattern and compiles it, so only an
+// undef is an error there: perl 5.42.0 -w is silent on each program but those with $u. A reference is lost on the way, on
+// the left as on the right, and only --warn-lossy-coercion says so; a string or a number loses nothing. psc cannot see
+// that an object overloads qr, so it says nothing of one.
+func TestStringIsCompiledToPattern(t *testing.T) {
+	const vars = `my ($str, $int, $ref, $u) = ("a", 5, [], undef); my $mix = @ARGV ? "a" : []; my $xim = @ARGV ? [] : "a"; ` +
+		`my @y = ("a", []); my $obj = bless({}, "O"); { package O; use overload "qr" => sub { qr/a/ } } `
+	const silent, lossy, err = "", "lossy-coercion", "error"
+	right := map[string]string{
+		`'text'`: silent, `$str`: silent, `$int`: silent, `qr/a/`: silent, `/a/`: silent, `$obj`: silent, `(3 > 2)`: silent, `@y`: silent,
+		`$ref`: lossy, `$mix`: lossy, `$xim`: lossy, `$y[0]`: lossy, `$u`: err,
+	}
+	check := func(src string, left, want string) {
+		t.Helper()
+		_, res, _ := indexed(t, load.INC{}, vars+src)
+		if got := len(res.Diagnostics); got != 0 && want != err || got != 1 && want == err {
+			t.Errorf("%s: %v, want an error: %t", src, res.Diagnostics, want == err)
+		}
+		_, res, _ = indexed(t, load.INC{}, vars+src, infer.Options{WarnLossyCoercion: true})
+		n := 0
+		for _, w := range []string{left, want} {
+			if w == lossy {
+				n++
+			}
+		}
+		for _, d := range res.Diagnostics {
+			if d.Code == infer.CodeLossyCoercion {
+				n--
+			}
+		}
+		if n != 0 {
+			t.Errorf("%s under the flag: %v, %d too few", src, res.Diagnostics, n)
+		}
+	}
+	for r, want := range right {
+		if r != `/a/` {
+			check(`my @r = split `+r+`, "a1b";`, silent, want)
+		}
+		for l, left := range map[string]string{`$str`: silent, `$int`: silent, `$ref`: lossy} {
+			for _, op := range []string{"=~", "!~"} {
+				check("my $r = "+l+" "+op+" "+r+";", left, want)
+			}
 		}
 	}
 }
