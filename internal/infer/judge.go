@@ -733,7 +733,7 @@ func (o Options) silenced(off warningsOff, actual, expected types.Type) bool {
 	}
 	rest := numified(readLeg(finite(actual), expected, types.DualVar, types.Num), expected)
 	if off.uninitialized {
-		rest = lessUndef(rest)
+		rest &^= types.Undef
 	}
 	if off.numeric && types.IsSubtype(expected, types.Num) {
 		rest &^= types.Str&^types.Num | types.Glob

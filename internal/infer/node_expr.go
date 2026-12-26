@@ -153,7 +153,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 	case rBuiltin:
 		t := w.builtin(n, r)
 		if slices.Contains(w.defined, w.text(n)) && t != types.Undef {
-			t = lessUndef(t)
+			t &^= types.Undef
 		}
 		return t
 	case rPattern:

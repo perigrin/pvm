@@ -241,7 +241,7 @@ func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, s
 		}
 		l := w.inList(arg)
 		if t = l.t; !l.undef && !w.opts.WarnPossibleUndef && !w.markedPossibleUndef(arg) {
-			t = lessUndef(t) // the certain one is what an empty list is in scalar context
+			t &^= types.Undef // the certain one is what an empty list is in scalar context
 		}
 	}
 	actual := builtinArgActual(name, t)
@@ -445,7 +445,7 @@ func (w *nodeWalk[N]) excusesMismatch(n N, actual, expected types.Type) bool {
 		if w.opts.WarnPossibleUndef || !w.markedPossibleUndef(n) {
 			return false
 		}
-		rest = lessUndef(rest)
+		rest &^= types.Undef
 	}
 	if w.opts.argSatisfies(rest, expected) {
 		return true

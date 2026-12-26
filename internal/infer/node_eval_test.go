@@ -33,6 +33,11 @@ func TestNodeStringEvalIsAnyValue(t *testing.T) {
 	for _, w := range []string{`$v`, `$v || []`, `$v // {}`, `$v && $v`} {
 		silent = append(silent, `my $s = "[]"; my $v = eval $s; my $w = (`+w+`); bless $w, "F";`)
 	}
+	silent = append(silent,
+		`my $v = eval "1"; my $w = $v; $w //= 1; print $w + 1;`,
+		`my $v = eval "1"; my $w = $v; $w ||= 1; print uc $w;`,
+		`my $s = "1"; my $v = eval $s; unlink($v || "zz");`,
+	)
 	for _, src := range silent {
 		if res, _ := analyzeNode(t, src); len(res.Diagnostics) > 0 {
 			t.Errorf("%s: %v, want nothing", src, res.Diagnostics)
