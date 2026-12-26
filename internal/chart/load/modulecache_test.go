@@ -133,6 +133,7 @@ var cacheCases = []cacheCase{
 	{"what a module's top level requires into its own package", "use M;\nn 1;\n", []map[string]string{
 		{"M.pm": "package M;\nuse Exporter 'import';\nour @EXPORT = qw(n);\nrequire './h.pl';\n1;\n", "h.pl": "package M;\nsub n ($) { 1 }\n1;\n"},
 		{"h.pl": "package M;\nsub o ($$) { 1 }\n1;\n"},
+		{"h.pl": "-"},
 		{"h.pl": "package M;\nsub n ($) { 1 }\n1;\n"}}},
 	{"the module's source", "use M;\nm 1;\n", []map[string]string{
 		{"M.pm": exports("M", "m", "($)")}, {"M.pm": exports("M", "m", "()")}, {"M.pm": "package M;\nsub {;\n"}, {"M.pm": exports("M", "m", "($)")}}},
