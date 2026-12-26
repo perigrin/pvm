@@ -51,7 +51,7 @@ func TestTypeAt(t *testing.T) {
 }
 
 func TestDefinitionAt(t *testing.T) {
-	for _, src := range []string{
+	for _, src := range []string{ // `<` before `$fh>` is readline's own
 		"my <$x = 1; print ^$x;",
 		"sub f { my $k = 1; $k } sub g { my <$k = 2; ^$k }",
 		"sub f { my <$k = 1; ^$k } sub g { my $k = 2; $k }",
@@ -71,6 +71,12 @@ func TestDefinitionAt(t *testing.T) {
 		"package P; sub f { 1 } package Q; <sub f { 2 } ^f();",
 		"package P; <sub f { 1 } package Q; sub f { 2 } ^P::f();",
 		"use v5.36; <my sub f { 1 } ^f();",
+		"my <@a; print ^$#a;",
+		"my <@a; print $^#{a};",
+		"my <$r; print $#^$r;",
+		"my <$r; print $#{^$r};",
+		"my <$fh; my $l = <^$fh>;",
+		"<sub f { 1 } my @s = sort ^f 1, 2;",
 		"print ^$_;",
 		"package P; sub f { 1 } package Q; ^f();",
 		"^length('x');",
@@ -81,6 +87,10 @@ func TestDefinitionAt(t *testing.T) {
 			case '^':
 				at = len(clean)
 			case '<':
+				if decl >= 0 {
+					clean += "<"
+					continue
+				}
 				decl = len(clean)
 			default:
 				clean += string(r)
@@ -101,6 +111,16 @@ func TestOutline(t *testing.T) {
 	}
 	want := []string{"P@11", "$x@25", "f@33", "$p@39", "$y@66", "Q::g@78", "h@98"}
 	if !slices.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
+	}
+}
+
+func TestOutlineRedeclared(t *testing.T) {
+	var got []string
+	for _, s := range positioned(t, "my $x; my $x; { our $x = 1 }\n").Outline() {
+		got = append(got, fmt.Sprint(s.Name, "@", s.StartByte))
+	}
+	if want := []string{"$x@3", "$x@10", "$x@20"}; !slices.Equal(got, want) {
 		t.Errorf("%v, want %v", got, want)
 	}
 }

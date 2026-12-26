@@ -41,6 +41,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		w.children(n, r)
 		return types.Unknown
 	case rThing:
+		w.nameToken(n, readlineName)
 		return w.thing(w.text(n.Child(r, 0)))
 	case rDo:
 		w.children(n, r)
@@ -87,6 +88,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return w.lookupVar(sigil, name)
 	case rArylen:
 		w.children(n, r)
+		w.nameToken(n, arylenName)
 		return types.Int
 	case rCast:
 		return w.cast(n, r)
@@ -391,6 +393,9 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 		w.st.ExitScope()
 	} else {
 		w.children(n, r)
+	}
+	if c := n.Child(r, min(1, n.Children(r)-1)); base == "sort" && c.Symbol() == "indirob" && w.text(c) != "" && wordStart(w.text(c)[0]) {
+		w.nameSub(c, w.text(c), c.Span().Start)
 	}
 	if base == "split" {
 		w.match = match // split's pattern sets no groups

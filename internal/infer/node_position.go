@@ -5,6 +5,7 @@ package infer
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 
 	"tamarou.com/pvm/internal/chart/cst"
@@ -37,6 +38,20 @@ func (w *nodeWalk[N]) nameSub(n N, name string, pos int) {
 		named.sub, named.decl = sym.our, cst.Span{Start: int(sym.StartByte), End: int(sym.EndByte)}
 	}
 	w.names[n.ID()] = named
+}
+
+// arylenName and readlineName find the variable in the one token `$#a`, `$#{a}` or `$#$r` is, and `<$fh>`: its
+// sigil, "" for an array's, and its name.
+var (
+	arylenName   = regexp.MustCompile(`^\$#\s*\{?\s*(\$?)\$*([\w:']+)`)
+	readlineName = regexp.MustCompile(`^<\s*(\$)(\w+)\s*>$`)
+)
+
+// nameToken notes that n, one token, names the variable form finds in it.
+func (w *nodeWalk[N]) nameToken(n N, form *regexp.Regexp) {
+	if m := form.FindStringSubmatch(w.text(n)); m != nil {
+		w.nameVar(n, cmp.Or(m[1], "@")+m[2], types.Unknown)
+	}
 }
 
 // declaration is where the variable name the scopes in force hold is declared. A symbol with no span is what a guard or
@@ -112,7 +127,8 @@ func (a *NodeFileAnalysis) TypeAt(off int) (types.Type, bool) {
 	return t, t != types.Unknown
 }
 
-// DefinitionAt is the declaration, in this file, of the variable or sub named over byte off.
+// DefinitionAt is the declaration, in this file, of the variable or sub named over byte off. A string, a here-document
+// and a pattern are one token each, so a variable in one is not found.
 func (a *NodeFileAnalysis) DefinitionAt(off int) (Symbol, bool) {
 	_, named := a.at(off)
 	if named.sub != "" {
@@ -130,7 +146,7 @@ func (a *NodeFileAnalysis) DefinitionAt(off int) (Symbol, bool) {
 
 // Outline is each declaration in the file once, in source order, a sub by the name its declaration writes.
 func (a *NodeFileAnalysis) Outline() []Symbol {
-	syms := slices.DeleteFunc(a.Symbols.AllSymbols(), func(s Symbol) bool { return s.EndByte == 0 })
+	syms := slices.DeleteFunc(append(a.Symbols.AllSymbols(), a.Symbols.replaced...), func(s Symbol) bool { return s.EndByte == 0 })
 	for i := range syms {
 		syms[i].Name = cmp.Or(syms[i].written, syms[i].Name)
 	}

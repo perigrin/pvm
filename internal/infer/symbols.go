@@ -134,6 +134,8 @@ type SymbolTable struct {
 	// logs is, innermost last, for each open StartLog span what each name written in it was before, declarations included,
 	// which no frame records.
 	logs []map[scopedName]entry
+	// replaced is each declaration another of its name in its scope replaced, as `my $x; my $x` has one, for Outline.
+	replaced []Symbol
 }
 
 // entry is what a scope holds for a name, and whether it holds one.
@@ -203,6 +205,9 @@ func (st *SymbolTable) put(n scopedName, sym Symbol) {
 			i--
 		}
 		st.holders[n.name] = append(h[:i], append([]*Scope{n.scope}, h[i:]...)...)
+	}
+	if was := n.scope.symbols[n.name]; was.EndByte > 0 && was.StartByte != sym.StartByte {
+		st.replaced = append(st.replaced, was)
 	}
 	n.scope.symbols[n.name] = sym
 }
