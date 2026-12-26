@@ -4,18 +4,24 @@
 package psc
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tamarou.com/pvm/internal/chart/load"
+	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/perltest"
 )
 
@@ -226,6 +232,48 @@ func TestPSCCheckLibBaselineRequiresAFinishedRun(t *testing.T) {
 	assert.ErrorContains(t, libCheckFinished(err), "did not finish")
 }
 
+// checkLib is what psc check prints of the files under p's privlib, in line
+// order, checked by GOMAXPROCS workers, each a run of its own that shares
+// what is read of a module with the others.
+func checkLib(t *testing.T, p perltest.Perl) string {
+	t.Helper()
+	var paths []string
+	require.NoError(t, filepath.WalkDir(p.Privlib, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && isPerlFile(path) {
+			paths = append(paths, path)
+		}
+		return err
+	}))
+	cache := load.NewModuleCache()
+	next := make(chan string)
+	outs := make([]bytes.Buffer, runtime.GOMAXPROCS(0))
+	var wg sync.WaitGroup
+	for i := range outs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c, _ := newChartChecker(p.Privlib, []string{p.Privlib, p.Archlib}, infer.Options{})
+			c.cache = cache
+			for path := range next {
+				if _, err := checkFile(&outs[i], c, path); err != nil {
+					t.Errorf("%s: %v", path, err)
+				}
+			}
+		}()
+	}
+	for _, path := range paths {
+		next <- path
+	}
+	close(next)
+	wg.Wait()
+	var lines []string
+	for i := range outs {
+		lines = append(lines, strings.Split(strings.TrimSuffix(outs[i].String(), "\n"), "\n")...)
+	}
+	slices.Sort(lines)
+	return strings.Join(lines, "\n")
+}
+
 // libNoteLimit is how many notes psc check gives over privlib, each an import
 // it could not read in full. Lower it when there are fewer.
 const libNoteLimit = 264
@@ -234,8 +282,8 @@ const libNoteLimit = 264
 // `psc check -I <privlib> -I <archlib> <privlib>` does, so the lib's own
 // imports are found, and fails on any error or warning not in
 // testdata/lib_baseline.txt or admitted by testdata/lib_true_positives.txt,
-// and on more notes than libNoteLimit. It takes about a minute on one core
-// (63s measured on 2026-12-26), well inside go test's default 10m.
+// and on more notes than libNoteLimit. It takes about a minute of processor
+// time (63s measured on 2026-12-26), shared among GOMAXPROCS workers.
 //
 // Both files were captured against perl 5.42.0's privlib as built on
 // Linux: lib_baseline.txt:13 names an x86_64-linux-thread-multi archname
@@ -260,8 +308,7 @@ func TestPSCCheckLibBaseline(t *testing.T) {
 	admitted, err := parseLibTruePositives(read("lib_true_positives.txt"))
 	require.NoError(t, err)
 
-	out, err := runCheckErr(t, "-I", p.Privlib, "-I", p.Archlib, p.Privlib)
-	require.NoError(t, libCheckFinished(err))
+	out := checkLib(t, p)
 	if fresh := newLibDiagnostics(out, p.Privlib, baseline, admitted); len(fresh) > 0 {
 		t.Errorf("psc check over %s reports %d diagnostic(s) not in the baseline:\n  %s\n"+
 			"Fix each, or list it in testdata/lib_true_positives.txt with the line perl -w prints for it.",
