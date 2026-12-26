@@ -169,8 +169,11 @@ type session struct {
 	// resolved. whole is whether nothing of @INC lies between them unread.
 	front, back []string
 	whole       bool
-	// partial is why the whole @INC is not known, "" where it is.
+	// partial is the last thing that may have changed @INC, "" where the whole of it is known.
 	partial string
+	// ownEdit is whether partial is an @INC edit of the top-level file, which stands over what a module may have done:
+	// it is what a reader of the file can settle.
+	ownEdit bool
 	// cwd is the working directory as compile-time chdirs have left it ("" for this process's), and cwdUnknown why a
 	// chdir the loader cannot compute has left it unknown, "" where none has.
 	cwd, cwdUnknown string
@@ -687,11 +690,19 @@ func (st *statements) importFacts(pkg string, pos int) *Facts {
 	return facts
 }
 
-// unknown records why the whole @INC is no longer known, the first reason kept.
+// unknown records why the whole @INC is no longer known: the last reason, or the last of the top-level file's own edits.
 func (s *session) unknown(why string) {
-	if s.partial == "" {
+	if !s.ownEdit {
 		s.partial = why
 	}
+}
+
+// edited is unknown for an @INC edit.
+func (s *session) edited(why string) {
+	if s.nested == 0 {
+		s.partial, s.ownEdit = why, true
+	}
+	s.unknown(why)
 }
 
 // dirs are the entries of a `use lib` or an @INC edit's list, in the list's order. An entry not computed, or a code
@@ -705,9 +716,9 @@ func (s *session) dirs(list []item, where string) []string {
 		case it.kind == str && !(it.toks[0].text[0] == '"' && strings.ContainsAny(it.str, "$@")):
 			dirs = append(dirs, it.str)
 		case len(it.toks) > 0 && (it.toks[0].text == "sub" || it.toks[0].text == `\` && len(it.toks) > 1 && strings.HasPrefix(it.toks[1].text, "&")):
-			s.unknown(where + ": a code reference, an @INC hook")
+			s.edited(where + ": a code reference, an @INC hook")
 		default:
-			s.unknown(where + ": an entry is computed")
+			s.edited(where + ": an entry is computed")
 		}
 	}
 	return dirs

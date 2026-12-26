@@ -2288,7 +2288,7 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 			switch {
 			case e.why != "":
 				// a guarded edit may not run, so @INC is not known
-				s.unknown(fmt.Sprintf("line %d%s: %s", blk.line, of, e.why))
+				s.edited(fmt.Sprintf("line %d%s: %s", blk.line, of, e.why))
 			case e.kind == libEffect:
 				s.unshift(e.list, where)
 			default:

@@ -270,6 +270,9 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis) []infer.Diagnostic {
 			Code: CodeUnreadImport, Message: msg, Suggestion: settles(from)})
 	}
 	noted := map[string]bool{}
+	for _, e := range res.Loaded.Errors {
+		noted[e.Module] = true // the error says it
+	}
 	for _, u := range res.Loaded.Withheld {
 		failed[u.Pos] = true
 		if !noted[u.Module] {

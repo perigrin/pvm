@@ -1139,6 +1139,9 @@ not located is. An error after the first supposes that the missing module would
 not have changed `@INC`. Where the error is withheld because perl may look
 elsewhere, the module or file is in `Result.Withheld` with why, for a note at
 the statement; one a `require` in an `eval` misses is not, since perl goes on.
+The reason is the last thing that may have changed `@INC`, or the file's own last
+edit of it where it has one. In `psc check`, a name such a module might have
+brought gets no note of its own, as after the error.
 A module that a loaded module cannot locate is a gap at
 the `use` that loads it, not an error. The ratchet counts a file with an error
 as it did when loading stopped there: its verdict is the parse under an empty
