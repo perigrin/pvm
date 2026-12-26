@@ -467,6 +467,12 @@ by a sub of the file, whose returns are joined place by place
 values, `(@a, 1)`, no place is known, and neither is one of a sub that asks
 `wantarray`. An array keeps no places: `my @y = f()` holds the join.
 
+As a scalar a list assignment is the count of its right side, an Int. Where it
+is true, in `if (my ($p, $q) = f())` or before `or die`, its right side gave
+something, so a return of nothing leaves no undef there
+(`TestListAssignmentCounts`). `my ($e) :shared = @n`, one scalar with an
+attribute, is a scalar assignment, as in perl.
+
 `$1` and the like are the groups of the last match or substitution before them
 in the same block or one around it: a `Str`, and an `Int` where the group can
 match digits alone. They are a `Str` where the pattern is not a literal, or has
