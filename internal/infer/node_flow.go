@@ -79,12 +79,9 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		// What follows a statement that always exits never runs, so what it does is undone where the scope ends. A
 		// reading weighed against others is walked in frames of its own, which that would cross.
 		if n.Symbol() == "fullstmt" && len(w.weighing) == 0 {
-			x, ok := w.expression(n)
-			endless := w.endless(n, "")
-			if endless || ok && w.exits(x) {
+			if x, ok := w.expression(n); ok && w.exits(x) {
 				w.st.Unreached()
 			}
-			w.dead = w.dead || endless
 		}
 	}
 	return types.Any
@@ -139,7 +136,7 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 	var list N
 	hasList := false
 	loopVar := ""
-	cstyle, kind := cStyle(n, r), maybe
+	cstyle, kind := n.Children(r) > 1 && n.Child(r, 1).Symbol() == "PERLY_PAREN_OPEN" && n.Children(r) == 11, maybe
 	if cstyle {
 		kind = w.runs(n.Child(r, 5), true)
 	}
@@ -250,7 +247,7 @@ func (w *nodeWalk[N]) modifier(n N, r int) {
 		w.guarded(cond, positive, x)
 		return
 	}
-	if w.runsFirst(n, r) {
+	if _, rule := w.unwrap(x); rule == "termdo ::= KW_DO block" && kw != "KW_FOR" {
 		defer w.enterLoop(noLoop, x)()
 		w.walk(x) // the block runs at least once
 		return
@@ -308,9 +305,6 @@ func (w *nodeWalk[N]) exitsReading(n N, r int) bool {
 		name, _ := w.callParts(n, r)
 		c, _ := w.callee(name, n.Span().Start)
 		return neverReturns(c.sigs)
-	case w.endless(n, ""):
-		_, dies := w.evalAround() // what a die in it leaves an eval is not kept from a branch that exits
-		return !dies
 	}
 	c, ok := w.only(n, r)
 	return ok && w.exits(c)

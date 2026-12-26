@@ -84,7 +84,7 @@ type Symbol struct {
 	// earlierTurn marks an undef from before the loop being walked, which a turn before may have replaced, as enterLoop
 	// says: it is one more than the place of the loop's body, as place says, 0 for no mark.
 	earlierTurn int
-	// carried marks a scalar of a loop that runs forever whose value a turn before may have left, as carry says.
+	// carried marks a variable of a loop that runs forever whose value a turn before may have left, as carry says.
 	carried bool
 	// opened is the type the variable was last given where code out of sight may have replaced its undef since: Type is then
 	// Scalar for the rest of the walk, and settleOpened puts opened back for the outline. It is Unknown otherwise.

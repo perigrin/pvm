@@ -73,10 +73,8 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		}
 		// None of these is typed: a word is a name, qw's value is its context's, and the rest are not read.
 		w.children(n, r)
-		if op := w.text(n.Child(r, 0)); kind == rLoopex && (op == "goto" || op == "dump") {
-			w.jump(op, anyLoop)
-		} else if kind == rLoopex {
-			w.jump(op, w.jumpLabel(n, r))
+		if kind == rLoopex {
+			w.jump(w.text(n.Child(r, 0)), w.jumpLabel(n, r))
 		}
 		if ruleText(n.Rule(r)) == "term ::= BAREWORD" {
 			w.checkBareword(n)

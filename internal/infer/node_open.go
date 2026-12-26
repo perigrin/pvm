@@ -28,8 +28,6 @@ type outOfSight struct {
 	replaced map[string]bool
 	// handle is just past the first `open(my $h, ">", \$buf)`, whose handle writes $buf later; 0 for none.
 	handle int
-	// jumps is whether a sub or a block given to a call has a jump that leaves the loop its caller is in.
-	jumps bool
 }
 
 // turn is what a turn of the loop whose body ends at end may write out of sight, as opensIn gathers it.
@@ -73,13 +71,11 @@ func (w *nodeWalk[N]) findOutOfSight() {
 			case rPackage:
 				all = append(all, placed{Span: c.Span(), pkg: w.text(c.Child(r, 1))})
 			case rSub:
-				h.jumps = h.jumps || w.jumpsOutOf(c, r)
 				all = append(all, placed{Span: c.Span(), sub: true})
 				if h := w.subHead(c, r); h.hasBody && h.name != "" && !h.lexical && !h.method {
 					all = append(all, placed{Span: c.Span(), code: h.name})
 				}
 			case rAnonSub:
-				h.jumps = h.jumps || w.jumpsOutOf(c, r)
 				all = append(all, placed{Span: c.Span(), sub: true})
 			case rMy:
 				vars := []N{c.Child(r, 1)}
@@ -111,7 +107,6 @@ func (w *nodeWalk[N]) findOutOfSight() {
 				}
 				for i := range c.Children(r) {
 					if b := c.Child(r, i); b.Symbol() == "block" {
-						h.jumps = h.jumps || w.jumpsOut(b)
 						all = append(all, placed{Span: b.Span(), sub: true})
 					}
 				}
@@ -292,9 +287,6 @@ func (w *nodeWalk[N]) opensBuiltin(n N, r int) {
 		}
 	}
 	if w.runsText(n, args) {
-		if w.turn == nil {
-			w.jump("last", anyLoop)
-		}
 		w.open(func(string, Symbol) bool { return true })
 	}
 	for i, a := range args {
