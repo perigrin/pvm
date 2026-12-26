@@ -100,6 +100,12 @@ func TestNodeTryThatNeverEnds(t *testing.T) {
 		{`use v5.40; my $x = undef; for (1) { try { $x = {}; last if !@ARGV; die 5 } catch ($e) { $x = undef } } bless($x, 'F');`, ""},
 		{`use v5.40; use experimental 'try'; sub f { my $x = undef; try { $x = {}; return 1 } catch ($e) { $x = undef } finally { bless($x, 'F') } } f();`, ""},
 		{`use v5.40; my $x = undef; my $y = do { try { $x = {}; die 5 } catch ($e) { 1 } }; bless($x, 'F');`, ""},
+		// The catch's undef is certain where nothing else leads on.
+		{`use v5.40; my $x = {}; try { die 5 } catch ($e) { $x = undef } bless($x, 'F');`, notRef},
+		{`use v5.40; my $x = fileno(STDIN); try { die 5 } catch ($e) { $x = undef } bless($x, 'F');`, notRef},
+		{`use v5.40; my $x = {}; for (1) { try { last if !@ARGV; die 5 } catch ($e) { $x = undef } } bless($x, 'F');`, ""},
+		{`use v5.40; my $x = {}; eval { try { return 1 } catch ($e) { $x = undef } }; bless($x, 'F');`, ""},
+		{`use v5.40; my $x = {}; try { 1 } catch ($e) { $x = undef } bless($x, 'F');`, ""},
 	})
 }
 

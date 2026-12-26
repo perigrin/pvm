@@ -271,12 +271,19 @@ func (w *nodeWalk[N]) evalBlock(n N, walk func()) {
 // try's, and what follows runs past the end of either. An undef the catch alone gives a variable is only possible past
 // it: perl 5.42.0 -w is silent on `my $x = 5; try { 1 } catch ($e) { $x = undef } print $x + 1`.
 func (w *nodeWalk[N]) tryCatch(n N, r int) {
-	end, elems := w.enter(departures{eval: true, try: true}), w.elems
-	w.walk(n.Child(r, 1))
+	end, elems, jumps := w.enter(departures{eval: true, try: true}), w.elems, len(w.jumps)
+	try := n.Child(r, 1)
+	w.walk(try)
 	died, reached := end(), w.elems
+	// Past a try that never ends, only the catch leads on, but where the try also leaves by a jump or a return for code
+	// that is walked further on: what a variable held there is not noted.
+	only, leaves := w.exits(try), len(w.jumps) > jumps
+	finally := n.Child(r, 6).Span()
+	if _, around := w.evalAround(); around || finally.End > finally.Start {
+		leaves = leaves || w.returnsFrom(try)
+	}
 	var undone []scopedName
-	// Past a try that never ends, only the catch leads on.
-	w.alternatives(1, w.exits(n.Child(r, 1)), func(int) bool {
+	w.alternatives(1, only, func(int) bool {
 		w.rejoin(died)
 		w.elems = factsInBoth(elems, reached)
 		caught := map[scopedName]Symbol{}
@@ -292,12 +299,13 @@ func (w *nodeWalk[N]) tryCatch(n N, r int) {
 			if sym, ok := caught[v]; ok {
 				before = sym
 			}
-			if v.scope.open && (before.Type&types.Undef == 0 || before.PossibleUndef) && v.scope.symbols[v.name].Type&types.Undef != 0 {
-				undone = append(undone, v)
-				sym := v.scope.symbols[v.name] // a try that leaves the code around it takes its own value there
-				sym.Type = types.Join(sym.Type, before.Type)
-				w.st.set(v, sym)
+			sym := v.scope.symbols[v.name]
+			if only && !leaves || !v.scope.open || before.Type&types.Undef != 0 && !before.PossibleUndef || sym.Type&types.Undef == 0 {
+				continue
 			}
+			undone = append(undone, v)
+			sym.Type = types.Join(sym.Type, before.Type) // Undef alone would be certain
+			w.st.set(v, sym)
 		}
 		return w.exits(n.Child(r, 5))
 	})
