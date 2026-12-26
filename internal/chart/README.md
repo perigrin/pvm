@@ -731,8 +731,9 @@ force there.
   itself and a module with a `BEGIN` block that reads more of a path the fix-up
   then left than the subs it declares.
 
-  Measured with one cache in one process (perl 5.42.0's `@INC`), on every `.pm` of
-  chalk's `lib/` and then of perl 5.42.0's core library:
+  Measured in loads alone with one cache in one process (perl 5.42.0's `@INC`), on every
+  `.pm` of chalk's `lib/` and then of perl 5.42.0's core library, when the limit was
+  80 MiB:
 
   | | chalk, 224 files | core, 764 files |
   |---|---|---|
@@ -744,10 +745,17 @@ force there.
   | peak heap without a cache | 193 MB | 241 MB |
   | peak heap with it | 269 MB | 461 MB |
 
-  The readings held at the end came to 101 MB and 116 MB. 13 of chalk's and 180
-  of the core library's were dropped to stay under the limit, and one was too
-  large to hold, `Module::CoreList`. With a limit of 160 MiB the core library
-  took 11.2 s and peaked at 651 MB.
+  The limit was chosen on 2026-12-26 from whole runs of `psc check` on one core, by
+  their CPU time and peak memory:
+
+  | limit | all of Chalk, two runs | perl 5.42.0's library, one run |
+  |---|---|---|
+  | 100 MiB | 43.9 s, 404 MB | 20.8 s, 775 MB |
+  | 120 MiB | 39.2 s, 482 MB | 20.8 s, 809 MB |
+  | 160 MiB | 35.3 s, 556 MB | 20.5 s, 938 MB |
+
+  Below 160 MiB the cache drops modules that Chalk's next files need, and the time
+  on Chalk is more than a tenth longer. The output is the same at each limit.
 
   Where the file writes a typed `my`, `our` or `state`, each module's
   `package` and `class` statements, and those of the modules it loads in
