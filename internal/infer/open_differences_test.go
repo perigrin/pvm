@@ -16,7 +16,7 @@ import (
 // so.
 func TestOpenDifferences(t *testing.T) {
 	const guarded = "sub z { $_[0] = undef } my $o = shift; my @r = ({}, undef); if (ref $r[0]) { "
-	const count = "use POSIX qw(fmod floor); use List::Util qw(first sum max); my @n = (1, 2, 3); my $f = "
+	const count = "use POSIX qw(fmod); use List::Util qw(first sum max); my @n = (1, 2, 3); my $f = "
 	for _, c := range []struct {
 		why, perl  string
 		falseError bool
@@ -28,6 +28,36 @@ func TestOpenDifferences(t *testing.T) {
 			"my $c = 0; my $y = undef; eval { if ($c) { die 'x' } my $q = $y->{k} }; bless $y, 'Foo';",
 			"my $c = 1; my $y = {}; my $r = !$c ? do { $y = undef; die 'no' } : 0; bless $y, 'Foo';",
 			`my $p = undef; eval { die "x"; sub w { $p = {} } }; w(); bless $p, "Foo";`,
+		}},
+		{"a scalar or an element changed in place, by ++, --, s or tr, keeps the type it had", "runs each and says nothing", true, []string{
+			"my @a = (5); my $x = {}; $x++; my $v = $a[$x];",
+			"my @a = (5); my $x = {}; $x =~ s/.*/0/; my $v = $a[$x];",
+			"my @a = (5); my @r = ({}); $r[0]++; my $v = $a[$r[0]];",
+			"my @a = (5); my @r = ({}); --$r[0]; my $v = $a[$r[0]];",
+			"my @a = (5); my @r = ({}); $r[0] =~ tr/0-9a-zA-Z()/0/d; my $v = $a[$r[0]];",
+			"my @a = (5); my @r = ({}); for my $e (@r) { $e++ } my $v = $a[$r[0]];",
+			"my @a = (5); my @r = ({}); s/.*/0/ for @r; my $v = $a[$r[0]];",
+			"my @a = (5); my %h = (n => {}); $h{n}++; my $v = $a[$h{n}];",
+		}},
+		{"an element written through an alias or a slice keeps the type it had", "runs each and says nothing", true, []string{
+			`my @r = ({}, 1); for my $e (@r[0,1]) { $e = \*STDOUT } close $r[0];`,
+			`my @r = ({}); for my $e (reverse @r) { $e = \*STDOUT } close $r[0];`,
+			`my @r = ({}); $_ = \*STDOUT for grep { 1 } @r; close $r[0];`,
+			`my @r = ({}); for my $e (@r) { my $f = \$e; $$f = \*STDOUT } close $r[0];`,
+			`my @r = ({}); sub { $_[0] = \*STDOUT }->($r[0]); close $r[0];`,
+			`sub z { $_[0] = \*STDOUT } my @r = ({}); for my $e (@r) { z($e) } close $r[0];`,
+			`my @r = ({}); @r[0,1] = (\*STDOUT, 1); close $r[0];`,
+			`my %h = (n => {}); for my $e (values %h) { $e = \*STDOUT } close $h{n};`,
+		}},
+		{"the block of a map, a grep or a sort is taken to run, though its list may be empty", "runs each and says nothing", true, []string{
+			"my $y = undef; my @a = (); my @m = map { $y->{k} } @a; open($y, '<', '/dev/null') or die; close $y;",
+			"my $y = undef; my @a = (); my @m = grep { $y->{$_} } @a; open($y, '<', '/dev/null') or die; close $y;",
+			"my $y = undef; my @a = (); my @m = sort { $y->{$a} cmp $y->{$b} } @a; open($y, '<', '/dev/null') or die; close $y;",
+			`my $f = \*STDOUT; my @a = (); my @m = map { $f = {}; 1 } @a; close $f;`,
+		}},
+		{`\&Carp::confess is taken for a call of it, which exits`, "Useless use of single ref constructor in void context", true, []string{
+			`use Carp; my $f = {}; if (!@ARGV) { $f = \*STDOUT; \&Carp::confess; } close $f;`,
+			`my $f = {}; if (!@ARGV) { $f = \*STDOUT; \&CORE::die; } close $f;`,
 		}},
 		{"e2b974a7, though a map's or a grep's block that never runs is not reported under --warn-possible-undef either",
 			"Can't bless non-reference value", false, []string{
@@ -64,7 +94,7 @@ func TestOpenDifferences(t *testing.T) {
 			guarded + `for (@r) { tr/x/y/; } bless $r[0], "Foo" }`,
 			guarded + `s/x/y/ for @r; bless $r[0], "Foo" }`,
 		}},
-		{"the chart takes a call of a builtin for one of the file's sub of that name, which does not override it",
+		{"mayOverride holds an arity report back where the file declares a sub of the name, though it overrides only lock",
 			"Not enough arguments for getgrgid, for rename", false, []string{
 				`sub getgrgid { "u" } print getgrgid(), "\n";`,
 				`sub rename { "fake" } print rename(), "\n";`,
@@ -105,7 +135,7 @@ func TestOpenDifferences(t *testing.T) {
 	}
 	// max of an empty list is undef: perl 5.42.0 -w warns "Use of uninitialized value in subroutine entry". The call's count
 	// is not known here either.
-	const floor = count + "floor(max(@n));"
+	const floor = "use POSIX qw(floor); use List::Util qw(max); my @e; my $x = floor(max(@e));"
 	if diags := diagsWithOptions(t, floor, infer.Options{WarnPossibleUndef: true}); len(diags) != 0 {
 		t.Errorf("%s\n%v is reported under WarnPossibleUndef now", floor, diags)
 	}
