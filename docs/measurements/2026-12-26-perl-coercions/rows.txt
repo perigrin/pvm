@@ -196,7 +196,7 @@ got ba AAa b0 aaA0 10\n-1 [warns: Argument "9z" isn't numeric in preincrement (+
 @ str-incr-other | Undef, empty Str, Num as Str, Boolean | Num | value | that it was not a number
 by `++`, `--`
 run my ($u, $e, $n, $t) = (undef, "", "5.5", 1 == 1); my $old = $u++; $e++; $n++; $t++; say defined $old ? "old $old" : "old undef", " $u $e $n $t"; my $m; my $was = $m--; say defined $was ? $was : "undef", " $m";
-pvm CORE.tpm: postfix `++` is `(Scalar \$x) Boolean\|Str\|DualVar\|Ref`
+pvm CORE.tpm: postfix `++` is `(Scalar \$x) Boolean|Str|DualVar|Ref`
 got old 0 1 1 6.5 2\nundef -1
 
 @ str-target | Int, ArrayRef | Str | value | the old value: the variable now holds a string
@@ -250,7 +250,7 @@ got 1 10 2 9\n-1 ne ==
 @ str-warn-die | ArrayRef, Undef | Str | value | as any Str, but `die` with one reference passes it on whole
 by `warn`, `die`
 run warn [1]; my $u; warn $u; eval { die [1] }; say ref $@; eval { die [1], "x" }; say ref($@) || "a string"; eval { die $u }; say $@ =~ /^Died/ ? "Died" : $@;
-pvm CORE.tpm: `die` and `warn` take `List[Str\|Boolean\|DualVar\|Ref] @message`
+pvm CORE.tpm: `die` and `warn` take `List[Str|Boolean|DualVar|Ref] @message`
 got ARRAY\na string\nDied [warns: ARRAY(0xADDR)] [warns: Use of uninitialized value $u in warn] [warns: Warning: something's wrong] [warns: Use of uninitialized value $u in die]
 
 @ str-sprintf-s | any scalar | Str | value | as any Str
@@ -474,7 +474,7 @@ got below 1 below 1 5\nCan't take log of 0 [warns: Argument "0abc" isn't numeric
 @ num-select | Num, Str | Num | value | no: the fraction is kept
 by the fourth argument of `select`
 run use Time::HiRes 'time'; my $t = time; select undef, undef, undef, "0.05"; my $d = time - $t; say $d >= 0.045 && $d < 1 ? "slept the fraction" : "slept $d";
-pvm CORE.tpm: `select ($r, $w, $e, Num\|Undef $timeout)`
+pvm CORE.tpm: `select ($r, $w, $e, Num|Undef $timeout)`
 got slept the fraction
 
 @ num-literal | text of the program | Int, Num | value | the spelling
@@ -590,13 +590,13 @@ got [] []\n1 2 1 2 [warns: Negative repeat count does nothing] [warns: Negative 
 @ int-hex | Str | Int | value | the digits perl cannot read
 by `hex`, `oct`
 run say join " ", hex("ff"), hex("0xFF"), hex("fz"), oct("755"), oct("0x1f"), oct("789"), hex(""), hex(10);
-pvm CORE.tpm: `hex (Str $string) Int\|Inf`
+pvm CORE.tpm: `hex (Str $string) Int|Inf`
 got 255 255 15 493 31 7 0 16 [warns: Illegal hexadecimal digit 'z' ignored] [warns: Illegal octal digit '8' ignored]
 
 @ int-hex-big | Str | Num | value | digits
 by `hex`, `oct`
 run say hex("ffffffffffffffffff");
-pvm CORE.tpm: `hex (Str $string) Int\|Inf`, though this result is a Num past 64 bits
+pvm CORE.tpm: `hex (Str $string) Int|Inf`, though this result is a Num past 64 bits
 got 4.72236648286965e+21 [warns: Integer overflow in hexadecimal number] [warns: Hexadecimal number > 0xADDR non-portable]
 
 @ int-range | Str, Undef, Num | Int | value | the fraction
@@ -816,7 +816,7 @@ got true with 0 false when empty scalar assignment: false [warns: Found = in con
 @ re-str | Str | Regex | value | no
 by the right side of `=~` and `!~`, `m/$x/`, `s/$x//`, `qr/$x/`, the first argument of `split`
 run my $p = "a.c"; say join " ", map { $_ ? "match" : "no match" } "abc" =~ $p, "abc" =~ "^a", "abc" !~ /$p/, "a+c" =~ "a+c"; say join "|", split "b", "abc";
-pvm not in coercionTargets; special case patternType for `=~` and `!~`; CORE.tpm: `split (Regex\|Str $pattern)`. aac5383 is adding the row
+pvm not in coercionTargets; special case patternType for `=~` and `!~`; CORE.tpm: `split (Regex|Str $pattern)`. aac5383 is adding the row
 got match match no match\na|c
 
 @ re-str-bad | Str | Regex | refused | -
@@ -852,7 +852,7 @@ got no match\nno match no match match x|y|z
 @ re-ref | ArrayRef, HashRef, CodeRef | Regex | value | yes: the text `ARRAY(0x...)` is the pattern, its brackets a group
 by the same
 run my $r = [1]; say "$r" =~ $r ? "match" : "no match itself"; (my $t = "$r") =~ tr/()//d; say $t =~ $r ? "matches without the brackets" : "no match";
-pvm no row; patternType does not take it and `split` declares `Regex\|Str`, so psc reports an Error for a reference perl uses in silence
+pvm no row; patternType does not take it and `split` declares `Regex|Str`, so psc reports an Error for a reference perl uses in silence
 got no match itself\nmatches without the brackets
 
 @ re-glob | Glob | Regex | refused | -
@@ -906,7 +906,7 @@ got 'pq' 110 'p' 000 'q' 010 '2' 001 'k' 000
 @ re-split-space | Str | field separator | value | -
 by `split " "`, which is no pattern: it splits on runs of white space and drops the leading ones
 run my $s = " "; say join "|", split " ", "  a  b "; say join "|", split $s, "  a  b "; say join "|", split / /, "  a  b ";
-pvm CORE.tpm: `split (Regex\|Str $pattern = ' ')`
+pvm CORE.tpm: `split (Regex|Str $pattern = ' ')`
 got a|b\na|b\n||a||b
 
 @ re-postponed | Str | Regex | value | no
@@ -1027,19 +1027,19 @@ loose b
 @ name-method | Str | method | lookup | -
 by `$obj->$name`, `Class->$name`: it works under strict
 run package M { sub new { bless {}, shift } sub hi { "hi" } } my $m = "hi"; say M->new->$m, " ", M->$m, " ", M->can("hi")->(); my $f = "M::hi"; say M->$f; my $n = 5; eval { M->$n }; print $@;
-pvm CORE.tpm: `-> (Ref\|Str $x, CodeRef\|Str $y)`
+pvm CORE.tpm: `-> (Ref|Str $x, CodeRef|Str $y)`
 got hi hi hi\nhi\nCan't locate object method "5" via package "M"
 
 @ name-method-code | CodeRef | method | value | no
 by `$obj->$code`: any value may stand on the left
 run my $c = sub { "got " . (ref $_[0] || $_[0] // "undef") }; say "x"->$c, " ", [1]->$c, " ", 5->$c; my $u; say $u->$c;
-pvm CORE.tpm: `-> (Ref\|Str $x, CodeRef\|Str $y)`
+pvm CORE.tpm: `-> (Ref|Str $x, CodeRef|Str $y)`
 got got x got ARRAY got 5\ngot undef
 
 @ name-class | Str, Int | class | lookup | -
 by the left side of `->`: it works under strict
 run package M { sub new { "new $_[0]" } } my $c = "M"; say $c->new; for my $v ("NoSuch", 5, "", 1.5) { eval { $v->new }; print $@ }
-pvm CORE.tpm: `-> (Ref\|Str $x, ...)`
+pvm CORE.tpm: `-> (Ref|Str $x, ...)`
 got new M\nCan't locate object method "new" via package "NoSuch" (perhaps you forgot to load "NoSuch"?).\nCan't locate object method "new" via package "5" (perhaps you forgot to load "5"?).\nCan't call method "new" without a package or object reference.\nCan't locate object method "new" via package "1.5" (perhaps you forgot to load "1.5"?)
 
 @ name-class-ref | ArrayRef, CodeRef, Boolean | class | refused | -
@@ -1069,7 +1069,7 @@ got yes yes no no\nno UNIVERSAL::isa yes
 @ name-sort | Str, CodeRef | Code | lookup | -
 by `sort $by @l`: a name works under strict
 run sub down { $b <=> $a } my $n = "down"; my $c = \&down; say join " ", sort $n 1, 3, 2; say join " ", sort $c 1, 3, 2; say join " ", sort down 1, 3, 2;
-pvm CORE.tpm: `sort (Code\|Str $by: List @list)`
+pvm CORE.tpm: `sort (Code|Str $by: List @list)`
 got 3 2 1\n3 2 1\n3 2 1
 
 @ name-sig | Str | Code | lookup | -
@@ -1081,13 +1081,13 @@ got h(USR1) main::h\nh(w.\n) [warns: SIGUSR1 handler "nosuch" not defined] [warn
 @ name-prototype | Str | Code | lookup | -
 by `prototype`, `defined &{...}`
 run sub f($$) {} say prototype("f"), " ", prototype("CORE::push"), " ", prototype(\&f), " ", defined prototype("CORE::print") ? "" : "undef"; my $x = eval { prototype("nosuch") }; say defined $x ? $x : "undef";
-pvm CORE.tpm: `prototype (Str\|Code $function)`
+pvm CORE.tpm: `prototype (Str|Code $function)`
 got $$ \@@ $$ undef\nundef
 
 @ name-goto | Str | label | lookup | -
 by `goto $label`; `next` takes an expression too
 run my $l = "END1"; my $i = 0; OUT: for (1 .. 3) { for (1 .. 3) { $i++; my $n = "OUT"; next $n } } say $i; goto $l; say "skipped"; END1: say "at the label";
-pvm CORE.tpm: `goto (Str\|Code $label)`
+pvm CORE.tpm: `goto (Str|Code $label)`
 got 3\nat the label
 
 @ name-require | Str, Num, v-string | file or version | value | -
@@ -1182,7 +1182,7 @@ got in memory\n1.5\nfailed\n12.5
 @ fh-stat | Str, Glob, GlobRef | file name or handle | value | -
 by `stat`, `lstat`, `-e` and the other file tests, `chdir`, `truncate`: a handle is used as one, all else as a name
 run say -e "STDIN" ? "a file STDIN" : "no file STDIN", " ", -e *STDIN ? "handle" : "", " ", -e \*STDIN ? "handle" : "", " ", -e [] ? "yes" : "no file ARRAY(...)", " ", defined((stat STDIN)[2]) ? "stat of the handle" : "";
-pvm CORE.tpm: `stat (Str\|Glob *file)`; handleSatisfies
+pvm CORE.tpm: `stat (Str|Glob *file)`; handleSatisfies
 got no file STDIN handle handle no file ARRAY(...) stat of the handle
 
 @ fh-proto | bareword, Str, GlobRef | Str, GlobRef | value | -
@@ -1302,7 +1302,7 @@ got failed: Invalid argument [warns: Strings with code points over 0xFF may not 
 @ bit-str | Str and Str | Str | value | -
 by `& | ^ ~` when both sides are strings: each works on characters, not on a number
 run say join " ", "a" | "b", "12" | "3", "ab" ^ "  ", "123" & "9", length(~"ab");
-pvm no: CORE.tpm says `\| (Int $x, Int $y) Int`, so psc warns of a Str that perl takes as it is
+pvm no: CORE.tpm says `| (Int $x, Int $y) Int`, so psc warns of a Str that perl takes as it is
 got c 32 AB 1 2
 
 @ bit-mixed | Str and Int | Int | value | as Str to Int
@@ -1314,7 +1314,7 @@ got 15 15 8 3 [warns: Argument "3abc" isn't numeric in bitwise or (|)]
 @ bit-feature | Str | Int | value | as Str to Int
 by `& | ^ ~` under `use feature 'bitwise'` or `use v5.28`; `&. |. ^. ~.` want strings
 run use feature 'bitwise'; say join " ", "12" | "3", ~"5" == ~5 ? "number" : "string", 12 |. 3, "ab" &. "a", ~~"5";
-pvm CORE.tpm: `\| (Int, Int) Int`, `\|. (Str, Str) Str`
+pvm CORE.tpm: `| (Int, Int) Int`, `|. (Str, Str) Str`
 got 15 number 32 a 5
 
 @ bit-used | Str that was used as a number | Str | value | yes: the use changes what `|` does with it later
@@ -1448,7 +1448,7 @@ got 3 1 chr 3 def 3 rand [warns: length() used on @a (did you mean "scalar(@a)"?
 @ list-logic | Array | Scalar | context | yes: only the count
 by the left side of `||`, `//`, `&&`; the right side keeps the context around it
 run my @a = (4, 5); my @l = @a || (9); my @e; my @m = @e || (7, 8); my @n = (1 && @a); say "@l; @m; @n";
-pvm CORE.tpm: `\|\| (Any $x, Any $y) Any`; NarrowByContext
+pvm CORE.tpm: `|| (Any $x, Any $y) Any`; NarrowByContext
 got 2; 7 8; 4 5
 
 @ list-repeat | List | List | context | -
@@ -1531,7 +1531,7 @@ run package T; our @log; use overload 'fallback' => 1, map { my $k = $_; my $v =
 run package main; no warnings; use feature 'bitwise'; my %by; my $T = bless [], "T";
 run for my $op (qw(= += -= *= /= %= **= .= x= &= |= ^= <<= >>= &.= |.= ^.= &&= ||= //= ^^=), map "-$_", qw(r w x o R W X O e z s f d l p S b c u g k T B M A C)) { my $y = $op =~ m{^(?:\|\||//)} ? "" : 6; undef $y if $op eq "//="; @T::log = (); eval +($op =~ /=/ ? "\$y $op \$T" : "$op \$T") . "; 1" or print "$op: $@"; my %u; push @{$by{join("+", grep !$u{$_}++, @T::log) || "nothing"}}, $op }
 run print "$_ asked by @{$by{$_}}; " for sort keys %by;
-pvm the right parameter of each assignment line in CORE.tpm, and the file tests' `Str\|Glob *file`
+pvm the right parameter of each assignment line in CORE.tpm, and the file tests' `Str|Glob *file`
 got "" asked by .= &.= |.= ^.= -r -w -x -o -R -W -X -O -e -z -s -f -d -l -p -S -b -c -u -g -k -T -B -M -A -C; 0+ asked by += -= *= /= %= **= x= &= |= ^= <<= >>=; bool asked by ^^=; nothing asked by = &&= ||= //=;
 
 @ sweep-builtin | BlessedRef with every conversion | the one asked for | value | -
