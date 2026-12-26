@@ -274,7 +274,7 @@ func sameKey(a, b *lexer) bool {
 		a.anonHead == b.anonHead && a.methodHead == b.methodHead && a.sigPending == b.sigPending &&
 		a.sigDepth == b.sigDepth && a.globStar == b.globStar && a.sawPackageWord == b.sawPackageWord &&
 		a.classSyntax == b.classSyntax && a.classFeature == b.classFeature && a.sawPackageName == b.sawPackageName &&
-		a.inSubAttrs == b.inSubAttrs && a.sawAttrColon == b.sawAttrColon && a.attrArgDepth == b.attrArgDepth &&
+		a.inSubAttrs == b.inSubAttrs && a.sawAttrColon == b.sawAttrColon && a.attrArgDepth == b.attrArgDepth && a.decl == b.decl &&
 		a.sawLabelWord == b.sawLabelWord && a.useHead == b.useHead && a.signatures == b.signatures &&
 		a.told == b.told && slices.Equal(a.openUses, b.openUses) && slices.Equal(a.toldScopes, b.toldScopes) &&
 		a.noApostropheSeparator == b.noApostropheSeparator && a.typed == b.typed &&
@@ -341,9 +341,9 @@ func (l *lexer) historyTail() int {
 
 // mayBeCandidate is Candidate's half that needs no token, checked before the word is lexed so a state is copied
 // only where a word may be read by its declaration: a word starts at pos where a term may stand, and it is no keyword
-// and no `x` unless it may run on past the word bytes (`::`, `'`, or a UTF-8 identifier byte).
+// but `x` unless it may run on past the word bytes (`::`, `'`, or a UTF-8 identifier byte).
 func (l *lexer) mayBeCandidate() bool {
-	if l.pos >= len(l.src) || l.expect == XOperator || l.expect == XPostDeref || l.globStar || l.sawAttrColon || l.attrArgDepth > 0 {
+	if l.pos >= len(l.src) || l.expect == XOperator || l.expect == XPostDeref || l.globStar || l.sawAttrColon || l.attrArgDepth > 0 || l.decl == declAttrs {
 		return false
 	}
 	if c := l.src[l.pos]; !(c == '_' || isAsciiLetter(c) || c == ':' || c >= 0x80) {
@@ -356,7 +356,7 @@ func (l *lexer) mayBeCandidate() bool {
 	if e < len(l.src) && (l.src[e] == ':' || l.src[e] == '\'' || l.src[e] >= 0x80) {
 		return true
 	}
-	return !perlKeywords[string(l.src[l.pos:e])] && string(l.src[l.pos:e]) != "x"
+	return !perlKeywords[string(l.src[l.pos:e])] || string(l.src[l.pos:e]) == "x"
 }
 
 // PlainUnlessCandidate lexes c's source plainly, as Tokenize does, and reports false at the first word OnDemand would

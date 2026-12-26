@@ -630,7 +630,8 @@ func (l *lexer) takeRepeatAssign(start int) {
 // A dot is STILL required. Perl reads bare `v5` as a v-string too --
 // measured, `length(v5)` is 1 -- but `v5` with no dot is also an ordinary
 // identifier here, and claiming it would take every `v`-plus-digits
-// bareword with it. That is a third gap, not this one.
+// bareword with it. That is a third gap, not this one. After the module of a
+// `use` or `no` it is the version (see afterUseModule).
 //
 // LOWERCASE ONLY, and an earlier revision accepted `V` as well. Measured
 // on 5.42.0, capital V is never a v-string:
@@ -669,12 +670,26 @@ func scanVString(l *lexer) bool {
 		l.pos--
 		dots--
 	}
-	if dots < 1 {
+	if dots < 1 && !(oneVString.Match(l.src[start:]) && l.afterUseModule(len(l.toks))) {
 		l.pos = start
 		return false
 	}
 	l.emit(Quote, start)
 	return true
+}
+
+// oneVString is a v-string of one part where toke.c's S_force_version takes it: `use Foo v1 'a';`, not `use Foo v1, 2;`.
+var oneVString = regexp.MustCompile(`^v[0-9][0-9_]*([\s\v;{}]|$)`)
+
+// afterUseModule reports whether the last significant token before toks[i] is the module name of a `use` or `no`.
+func (l *lexer) afterUseModule(i int) bool {
+	name := l.significantBefore(i)
+	if name < 1 || l.toks[name].Kind != Word {
+		return false
+	}
+	kw := l.significantBefore(name)
+	return kw >= 0 && l.toks[kw].Kind == Word &&
+		(string(l.src[l.toks[kw].Start:l.toks[kw].End]) == "use" || string(l.src[l.toks[kw].Start:l.toks[kw].End]) == "no")
 }
 
 // strictVString is a dotted version as prescan_version (vutil.c) reads one
@@ -847,7 +862,7 @@ func scanNumber(l *lexer) bool {
 //
 // Shared with scanVString, which differs only in the `v` it consumes first.
 func (l *lexer) scanNumberRun() int {
-	dots := 0
+	dots, exponent := 0, false
 	start := l.pos
 	// A RADIX PREFIX rules the exponent sign out, because `e` is a hex
 	// digit there rather than an exponent marker. Measured 5.42.0:
@@ -877,6 +892,14 @@ func (l *lexer) scanNumberRun() int {
 			if l.pos+1 < len(l.src) && l.src[l.pos+1] == '.' {
 				return dots
 			}
+			// And one the number cannot take is the concatenation: after an
+			// exponent, after a version's last digits (`1.2.3."x"`, toke.c's
+			// scan_vstring takes a dot only before a digit), and after a
+			// radix literal with no fraction (`0x30.""`).
+			if exponent || dots > 0 && !(l.pos+1 < len(l.src) && isDigit(l.src[l.pos+1])) ||
+				radix && !radixFraction(l.src, l.pos+1, hex) {
+				return dots
+			}
 			dots++
 		case isWordByte(c):
 			// A radix float's exponent is `p`, and it takes a sign the way a
@@ -887,8 +910,10 @@ func (l *lexer) scanNumberRun() int {
 				(l.src[l.pos+1] == '-' || l.src[l.pos+1] == '+') &&
 				isDigit(l.src[l.pos+2]) {
 				l.pos += 2
+				exponent = true
 				continue
 			}
+			exponent = exponent || radix && (c == 'p' || c == 'P')
 			// The SIGN OF AN EXPONENT is part of the literal, and this is
 			// the only place a sign ever is. Measured 5.42.0:
 			//
@@ -904,15 +929,16 @@ func (l *lexer) scanNumberRun() int {
 			if !hex && (c == 'e' || c == 'E') {
 				if end := exponentEnd(l.src, l.pos); end > 0 {
 					l.pos = end
+					exponent = true
 					continue
 				}
 			}
-			// An octal or binary literal takes only its digits, `_`, the
-			// `p` of a float and its prefix letter, so `07x3` is `07 x 3`:
-			// perl 5.44.0 prints 777 for it, 777 for `0_7x3` and 111 for
-			// `0b1x3`.
-			if radix && !hex && !isDigit(c) && c != '_' && c != 'p' && c != 'P' &&
-				!(l.pos == start+1 && byteIn(c, "bBoO")) {
+			// A radix literal takes only its digits, `_`, the `p` of a
+			// float and its prefix letter, so `07x3` is `07 x 3`: perl
+			// 5.44.0 prints 777 for it, 777 for `0_7x3` and 111 for
+			// `0b1x3`, and 5.42.0 prints 11111 for `0x1x5.6`.
+			if radix && !isDigit(c) && !(hex && byteIn(c, "abcdefABCDEF")) && c != '_' && c != 'p' && c != 'P' &&
+				!(l.pos == start+1 && byteIn(c, "xXbBoO")) {
 				return dots
 			}
 			// A DECIMAL takes no other letter (toke.c:13142-13144), so
@@ -931,6 +957,18 @@ func (l *lexer) scanNumberRun() int {
 		l.pos++
 	}
 	return dots
+}
+
+// radixFraction is whether src[pos:], after the dot of a hex, octal or binary literal, is that literal's fraction:
+// digits of its base and then the exponent toke.c requires (scan_num's hexfp), without which the dot concatenates.
+// shortcut: a binary literal's fraction may hold any octal digit here, where perl then concatenates; upgrade if a
+// file has `0b1.2p1`.
+func radixFraction(src []byte, pos int, hex bool) bool {
+	for pos < len(src) && (src[pos] == '_' || '0' <= src[pos] && src[pos] <= '7' ||
+		hex && bytes.IndexByte([]byte("89abcdefABCDEF"), src[pos]) >= 0) {
+		pos++
+	}
+	return pos < len(src) && (src[pos] == 'p' || src[pos] == 'P')
 }
 
 // exponentEnd reports where the exponent prefix starting at src[pos], an `e`

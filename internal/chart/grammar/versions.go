@@ -27,10 +27,12 @@ import (
 // indirect-object call. The version BAREWORD is also the term BAREWORD, which no terminal tells apart,
 // so after a version that follows a module only the tokens in notAfterVersion are refused: `-`, `+`,
 // `*`, `%`, `&`, `<`, `/`, `<<`, `**=` and `//=` can open a term, so `use lib 1.2 - 3;` is taken where perl
-// reads it as a term, `use lib 1.2 x;`, where x is a word, is refused, `use lib foo x;` is accepted where perl refuses it
+// reads it as a term, `use lib 1.2 x;`, where x is a word, is refused (after a v-string it is accepted, and forest's resolve refuses `use lib v0 x 3;`), `use lib foo x;` is accepted where perl refuses it
 // (excluding x after a word would also refuse `use lib foo x 3;`), and `use lib 1.2 isa 3;` is accepted
 // where perl refuses `isa 3`, as on the base. Upgrade with a version
-// terminal no list opens with. And a word after `use`/`no` loses its version reading only: afterUse also
+// terminal no list opens with. Where a statement is left with both readings of what stands after the
+// module, a version and the start of its list, resolve keeps the one toke.c has (forest's useVersions).
+// `use lib 1.2 %a;` and `use lib 1.2 &a;` have only the wrong one, an operator after 1.2. And a word after `use`/`no` loses its version reading only: afterUse also
 // removes the term reading of a delimited number there, which a number after => keeps (`(no => 1 , 2)`).
 // afterUse is the neighbour `use` or `no` makes of the word before it.
 var afterUse = []Neighbour{{Kind: lexer.Word, Text: "use"}, {Kind: lexer.Word, Text: "no"}}
@@ -48,7 +50,7 @@ var notAfterVersion = func() (ns []Neighbour) {
 	for _, o := range strings.Fields(", => . ? == != || // && .. ... =~ !~ ** <=> = += -= *= /= .= %= ||= &&= |= &= ^= <<= >>= -> | ^ >> > >=") {
 		ns = append(ns, Neighbour{Kind: lexer.Operator, Text: o})
 	}
-	for _, w := range strings.Fields("x eq ne lt gt le ge cmp") {
+	for _, w := range strings.Fields("eq ne lt gt le ge cmp") {
 		ns = append(ns, Neighbour{Kind: lexer.Word, Text: w})
 	}
 	return ns
@@ -114,6 +116,9 @@ func addVersions(classes []ClassDecl) []ClassDecl {
 		for _, v := range versions {
 			after := v
 			after.Prev2, after.NotPrev1, after.NotNext = &kw, notVersion, notAfterVersion
+			if *v.Prefix != 'v' { // after a v-string x is the word toke.c reads, and forest's repeats refuses the operator
+				after.NotNext = append(slices.Clip(notAfterVersion), Neighbour{Kind: lexer.Word, Text: "x"})
+			}
 			add(after)
 			for _, next := range endings {
 				lone := v

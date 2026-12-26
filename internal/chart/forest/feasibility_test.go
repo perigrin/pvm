@@ -427,8 +427,8 @@ func TestFeasibilityNarrowedMixedSets(t *testing.T) {
 	for _, m := range narrowed {
 		t.Logf("narrowed mixed: set %d %s after %s", m.set, setText(tab, tab.TerminalSets[m.set]), ruleText(tab, m.rule))
 	}
-	if len(tab.TerminalSets) != 1880 || len(un) != 63 {
-		t.Errorf("%d sets, %d mixed un-narrowed; want 1880 and 63", len(tab.TerminalSets), len(un))
+	if len(tab.TerminalSets) != 1837 || len(un) != 63 {
+		t.Errorf("%d sets, %d mixed un-narrowed; want 1837 and 63", len(tab.TerminalSets), len(un))
 	}
 	if len(narrowed) != 1 || setText(tab, tab.TerminalSets[narrowed[0].set]) != "HASHBRACK PERLY_BRACE_OPEN" ||
 		ruleText(tab, narrowed[0].rule) != "indirob ::= scalar" {
