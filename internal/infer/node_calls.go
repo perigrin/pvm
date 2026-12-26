@@ -199,8 +199,8 @@ func (w *nodeWalk[N]) each(n N, f func(N)) {
 	visit(n)
 }
 
-// returned records a return of the sub being walked whose arguments are args: its value is the last of them, as perl
-// gives a list in scalar context, and undef where there is none. n is the return. `sub r { return ("a", 2) }` makes `my $v = r()` 2 on
+// returned records n, a return of the sub being walked whose arguments are args: its value is the last of them, as perl
+// gives a list in scalar context, and undef where there is none. `sub r { return ("a", 2) }` makes `my $v = r()` 2 on
 // perl 5.42.0.
 func (w *nodeWalk[N]) returned(n N, args []N) {
 	if w.returns == nil {
