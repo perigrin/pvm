@@ -72,7 +72,7 @@ func unread(res *Result, module string) []Unread {
 // shipped .tpm cannot yet carry", 2026-12-14), which Exporter.tpm and Test/More.tpm carry until RD retires and
 // TestLoaderTpmWithoutHintIsGap tests, so a test of something else reads past it.
 func otherUnread(us []Unread) []Unread {
-	return slices.DeleteFunc(slices.Clone(us), func(u Unread) bool { return strings.Contains(u.Reason, "declares an import with no :hint") })
+	return slices.DeleteFunc(slices.Clone(us), func(u Unread) bool { return strings.Contains(u.Reason, "'s import sets is not read") })
 }
 
 func wantProto(t *testing.T, res *Result, name, proto string) {
@@ -980,6 +980,21 @@ func TestLoaderImportOverDefinition(t *testing.T) {
 			t.Errorf("%s: f %+v, error %+v", src, ds, res.Error)
 		} else if d := ds[len(ds)-1]; !d.PrototypeKnown || d.Prototype != want {
 			t.Errorf("%s: f %+v, want prototype %q last", src, ds, want)
+		}
+	}
+}
+
+// TestMissing: an import unread for want of another module names that one, and one that is not found itself its own.
+func TestMissing(t *testing.T) {
+	dir := modules(t, map[string]string{"Needs.pm": "package Needs;\nuse Nope::Base;\n1;\n"})
+	for src, want := range map[string]string{
+		"use Nope::X;\n": "Nope::X: Nope::X, which is not found",
+		"use Needs;\n":   "Nope::Base: Needs, which needs the missing Nope::Base",
+		"use Moose;\n":   "Moose: Moose, which is not found",
+	} {
+		res := Load([]byte(src), dir)
+		if !slices.ContainsFunc(res.Unread, func(u Unread) bool { return u.Missing()+": "+u.Cause() == want }) {
+			t.Errorf("%q: unread %+v, want one for %q", src, res.Unread, want)
 		}
 	}
 }

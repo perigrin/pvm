@@ -1,5 +1,5 @@
-// ABOUTME: The judgements both walks share, over types and CORE.tpm's signatures alone: options, operand checks, returns.
-// ABOUTME: Nothing here reads a tree, so the walk over lower's kinds and the walk over the chart's Node call the same code.
+// ABOUTME: The judgements of the walk that need no tree, over types and CORE.tpm's signatures alone: options, operand checks, returns.
+// ABOUTME: Nothing here reads a tree: the walk over the chart's Node hands them types.
 
 package infer
 
@@ -151,7 +151,7 @@ func operandMismatch(opts Options, actual, expected types.Type, op, side string)
 	// everything into one that accepts nothing.
 	if expected != types.List && (actual == types.Array || actual == types.Hash || actual == types.List) {
 		if narrowed, ok := types.NarrowByContext(actual, types.ScalarCtx); ok {
-			actual = narrowed
+			actual = numified(narrowed, expected)
 		}
 	}
 
@@ -255,27 +255,6 @@ func builtinArgType(sigs []types.Signature, i int) types.Type {
 	return t
 }
 
-// builtinMinArity is the fewest arguments any of a builtin's candidates
-// takes: its required parameters, and its invocant when that is required.
-func builtinMinArity(sigs []types.Signature) int {
-	least := -1
-	for _, s := range sigs {
-		n := 0
-		if s.Invocant != nil && s.Invocant.Required {
-			n++
-		}
-		for _, p := range s.Params {
-			if p.Required {
-				n++
-			}
-		}
-		if least < 0 || n < least {
-			least = n
-		}
-	}
-	return least
-}
-
 // shapedCallReturns is a call's type in context ctx from the candidates sigs
 // that take arguments of types args and of the given shapes, one "$" or "@"
 // each, falling back to builtinReturns when none does. The arguments' types
@@ -311,12 +290,6 @@ func builtinReturns(sigs []types.Signature, ctx types.Context) types.Type {
 	return t
 }
 
-// arityMessage produces a human-readable arity mismatch message.
-func arityMessage(name string, min, got int) string {
-	return "call to " + name + ": expected at least " +
-		strconv.Itoa(min) + " argument(s), got " + strconv.Itoa(got)
-}
-
 // typeMismatchMessage produces a human-readable type mismatch message.
 func typeMismatchMessage(name string, argIdx int, expected, actual types.Type) string {
 	return "call to " + name + ": argument " + strconv.Itoa(argIdx+1) +
@@ -341,15 +314,21 @@ var numericString = regexp.MustCompile(`^\s*(?:[+-]?(?:(?:\d+\.?\d*|\.\d+)(?:[eE
 // so a Num there is the Int it becomes. A glob stringifies to its name
 // as silently: perl 5.42 -w, `"" . *STDIN` is "*main::STDIN", so where a
 // Str is expected a Glob is a Str. It is no number: `*STDIN + 0` warns,
-// so where a Num is expected, which is a Str too, it is kept. A type that satisfies expected as it is, such as Scalar or Any,
+// so where a Num is expected, which is a Str too, it is kept. Where a
+// Regex is expected perl compiles the string, and loses nothing: perl
+// 5.42.0 -w is silent on `"a" =~ "a"`, and warns of an undef there. A type
+// that satisfies expected as it is, such as Scalar or Any,
 // is kept whole. Elsewhere actual is returned as it is.
 func numified(actual, expected types.Type) types.Type {
 	if expected == types.Unknown || types.TypeSatisfies(actual, expected) {
 		return actual
 	}
 	actual = readLeg(actual, expected, types.Boolean, types.Int)
-	if actual&types.Glob != 0 && types.IsSubtype(expected, types.Str) && !types.IsSubtype(expected, types.Num) {
+	if actual&types.Glob != 0 && (types.IsSubtype(expected, types.Str) && !types.IsSubtype(expected, types.Num) || expected == types.Regex) {
 		actual = actual&^types.Glob | types.Str
+	}
+	if expected == types.Regex && actual&types.Str != 0 {
+		actual = actual&^types.Str | types.Regex
 	}
 	if expected&types.Num == types.Int && actual&types.Num != 0 {
 		actual = actual&^types.Num | types.Int
@@ -357,10 +336,23 @@ func numified(actual, expected types.Type) types.Type {
 	return actual
 }
 
+// lostRef is the references a slot expecting expected turns into text that
+// does not give them back. A Regex slot takes an object's overloaded qr,
+// which loses nothing, and psc cannot see most overloads.
+func lostRef(expected types.Type) types.Type {
+	switch {
+	case expected == types.Regex:
+		return types.Ref &^ types.BlessedRef
+	case types.IsSubtype(expected, types.Str):
+		return types.Ref
+	}
+	return types.Unknown
+}
+
 // readLeg is actual with its member bit, a scalar perl reads as a string
 // or as a number, replaced by what a slot expecting expected reads from
 // it: a Str where expected admits a plain string, whether a Str or a
-// union holding one, such as split's Str|Regex or stat's Str|Glob; num
+// union holding one, such as stat's Str|Glob, or where it is a Regex; num
 // where expected admits only numbers, NaN and Inf among them, such as
 // POSIX isinf's Num|NaN|Inf or select's Undef|Num; and bit as it is
 // where expected admits neither. perl 5.42 -w is silent on
@@ -370,7 +362,7 @@ func readLeg(actual, expected, bit, num types.Type) types.Type {
 		return actual
 	}
 	switch {
-	case expected&(types.Str&^(types.Num|types.NaN|types.Inf)) != 0:
+	case expected == types.Regex, expected&(types.Str&^(types.Num|types.NaN|types.Inf)) != 0:
 		return actual&^bit | types.Str
 	case expected&types.Num != 0:
 		return actual&^bit | num
@@ -420,18 +412,6 @@ func spaceshipResult(l, r, result types.Type) types.Type {
 		}
 	}
 	return result &^ types.Undef
-}
-
-// patternType is what the right of a bind takes. CORE.tpm declares it
-// Regex, and perl compiles a string there as a pattern: perl 5.42 -w,
-// `"Foo" =~ q#\A\w+\z#` matches silently. So it takes a Str too, while an
-// undef is still reported, as perl warns "Use of uninitialized value in
-// regexp compilation". Elsewhere expected is returned as it is.
-func patternType(op string, expected types.Type) types.Type {
-	if (op == "=~" || op == "!~") && expected == types.Regex {
-		return types.Regex | types.Str
-	}
-	return expected
 }
 
 // compoundOf is compoundResult with sigs, op's CORE.tpm infix candidates, given: the walks read them each from
@@ -667,8 +647,32 @@ func (o Options) argSatisfies(actual, expected types.Type) bool {
 		o.satisfies(numified(finite(actual), expected), expected)
 }
 
-// possibleMismatch is analysis.possibleMismatch's judgement (calls.go), which
-// documents it.
+// possibleMismatch reports whether actual, in a slot expecting expected,
+// is accepted by default under WarnPossibleMismatch (perigrin,
+// 2026-10-21): "an argument whose union type has at least one member
+// that fits the parameter is a possible mismatch." It never excuses a
+// Undef bit itself: that is the possible-undef rule's own narrower
+// business, and a fitting member elsewhere must never hide an Undef
+// that rule alone would not forgive (perigrin, 2026-10-21, "a fitting
+// member must never hide Undef"). Its one caller, excusesMismatch,
+// hands it actual with that bit already removed, and only once actual
+// as a whole fails expected.
+//
+// Then a single bit of it fitting on its own -- Symbol::qualify's Ref return,
+// with its ScalarRef, ArrayRef, HashRef, CodeRef and BlessedRef members
+// beside the GlobRef that fits -- counts as a possible mismatch: psc
+// knows only that the value is some reference, never which kind, the
+// same loss of precision possible-undef forgives for a declared call's
+// Undef. A union with no fitting member at all, by the same bit-by-bit
+// test, is still an outright coercion mismatch.
+//
+// A bit that is itself a subtype of Str is never a member for this
+// purpose, whatever expected is: Str's own bits (Int, a bare numLeaf, a
+// bare strLeaf, NaN, Inf) are a hierarchy, not alternative kinds the way
+// Ref's are, and Str is excluded from the polymorphic, might-secretly-
+// be-narrower treatment for exactly the same reason (types.go's
+// polymorphicMasks comment) -- treating them as members would turn
+// `abs("abc")` silent, since Str's own Int bit trivially fits Num.
 func (o Options) possibleMismatch(actual, expected types.Type) bool {
 	if o.WarnPossibleMismatch || actual == types.Unknown || expected == types.Unknown {
 		return false

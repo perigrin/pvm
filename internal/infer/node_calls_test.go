@@ -33,11 +33,14 @@ func writeFiles(t testing.TB, dir string, files map[string]string) string {
 
 // indexed analyses src, written as main.pl in a directory of its own, through a NodeProjectIndex on inc, and returns
 // the index, the analysis and its root.
-func indexed(t testing.TB, inc load.INC, src string) (*infer.NodeProjectIndex, *infer.NodeFileAnalysis, cst.SPPFNode) {
+func indexed(t testing.TB, inc load.INC, src string, opts ...infer.Options) (*infer.NodeProjectIndex, *infer.NodeFileAnalysis, cst.SPPFNode) {
 	t.Helper()
 	path := filepath.Join(writeFiles(t, t.TempDir(), map[string]string{"main.pl": src}), "main.pl")
 	idx := infer.NewNodeProjectIndex(inc)
 	idx.FollowSource = true
+	for _, o := range opts {
+		idx.Options = o
+	}
 	res, err := idx.AnalyzeFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +176,7 @@ func TestNodeProjectIndexFollowSourceOffLeavesReadings(t *testing.T) {
 
 // TestNodeInferUnknownOperand: `?:`, `||` and `//` have no type where one of the operands they may give has none, so
 // nothing is said of the other's. perl 5.42.0 -w is silent on those that want 0 and says "Use of uninitialized value"
-// of the rest.
+// of the rest, or "tell() on unopened filehandle".
 func TestNodeInferUnknownOperand(t *testing.T) {
 	lib := load.INC{Include: []string{writeFiles(t, t.TempDir(), map[string]string{
 		"Foo.pm": "package Foo;\nsub five { return 5 }\nsub fh { return \\*STDOUT }\nsub none { return }\n1;\n",
@@ -183,14 +186,14 @@ func TestNodeInferUnknownOperand(t *testing.T) {
 		"my $x = @ARGV ? undef : Foo::five(); print $x + 1;":              0,
 		"my $x = Foo::five() // undef; print $x + 1;":                     0,
 		"my $x = Foo::five() || undef; print $x + 1;":                     0,
-		"my $x = !@ARGV ? Foo::fh() : 5; print fileno($x);":               0,
+		"my $x = !@ARGV ? Foo::fh() : 5; print tell($x);":                 0,
 		"my $x = eval { Foo::five() } // undef; print $x + 1;":            0,
 		"my $x = !@ARGV ? undef : 5; print $x + 1;":                       1,
 		"my $x = undef // undef; print $x + 1;":                           1,
 		"my $x = 0 || undef; print $x + 1;":                               1,
 		"my $x = !@ARGV ? Foo::five() : undef; $x = undef; print $x + 1;": 1,
 		"my $x = eval { 0 } || undef; print $x + 1;":                      1,
-		"my $x = !@ARGV ? 5 : 6; print fileno($x);":                       1,
+		"my $x = !@ARGV ? 5 : 6; print tell($x);":                         1,
 	} {
 		src := "use Foo;\n" + body + "\n"
 		res, err := infer.NewNodeProjectIndex(lib).AnalyzeSource("main.pl", []byte(src))
@@ -641,7 +644,7 @@ func TestNodeInferPortWidenWritten(t *testing.T) {
 
 // TestNodeInferPortSubLocals: a variable a sub's body declares keeps the type the body gives it; only what the body
 // does to variables around it is not kept where the sub is written. perl 5.42.0 -MO=Deparse keeps `my $x = 1` and
-// `$x + 1` as written; the symbols are what testdata/lowered's decl/sub_named and calls/param_usage goldens hold.
+// `$x + 1` as written; the symbols are what testdata/reports's decl/sub_named and calls/param_usage goldens hold.
 func TestNodeInferPortSubLocals(t *testing.T) {
 	for _, tc := range []struct {
 		src, name string

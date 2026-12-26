@@ -781,3 +781,68 @@ func TestSaveConfig(t *testing.T) {
 func contains(s, substr string) bool {
 	return s != "" && s != substr && len(s) >= len(substr) && s != substr
 }
+
+// TestTypeDefinitionsPathShownOnlyWhenSet: a file written from the defaults has no type_definitions_path and reads
+// back as the default, and one a user set is kept.
+func TestTypeDefinitionsPathShownOnlyWhenSet(t *testing.T) {
+	for _, set := range []string{"", "/my/types"} {
+		cfg := NewDefaultConfig()
+		want := cfg.PSC.TypeDefinitionsPath
+		if set != "" {
+			cfg.PSC.TypeDefinitionsPath, want = set, set
+		}
+		path := filepath.Join(t.TempDir(), "pvm.toml")
+		if err := SaveToFile(cfg, path); err != nil {
+			t.Fatal(err)
+		}
+		text, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(string(text), "type_definitions_path"); got != (set != "") {
+			t.Errorf("set to %q: the file names the key: %v", set, got)
+		}
+		read, err := ParseFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		merged := NewDefaultConfig()
+		mergePSCConfig(merged.PSC, read.PSC)
+		if merged.PSC.TypeDefinitionsPath != want {
+			t.Errorf("set to %q: read back as %q, want %q", set, merged.PSC.TypeDefinitionsPath, want)
+		}
+	}
+}
+
+// TestGenerateMissingTypesShownOnlyWhenOff: a user's false survives a rewrite of the file, and true, which is the
+// default, or no line at all writes none.
+func TestGenerateMissingTypesShownOnlyWhenOff(t *testing.T) {
+	for _, c := range []struct {
+		line string
+		want bool
+	}{{"generate_missing_types = false\n", false}, {"generate_missing_types = true\n", true}, {"", true}} {
+		path := filepath.Join(t.TempDir(), "pvm.toml")
+		if err := os.WriteFile(path, []byte("[psc]\n"+c.line), 0644); err != nil {
+			t.Fatal(err)
+		}
+		var text []byte
+		for range 2 { // the rewritten file reads as the first did
+			cfg, err := ParseFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.GetBool("psc", "generate_missing_types"); got != c.want {
+				t.Errorf("%q reads as %v, want %v", c.line, got, c.want)
+			}
+			if err := SaveToFile(cfg, path); err != nil {
+				t.Fatal(err)
+			}
+			if text, err = os.ReadFile(path); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := strings.Contains(string(text), "generate_missing_types = false"); got == c.want || strings.Contains(string(text), "generate_missing_types = true") {
+			t.Errorf("%q is rewritten as\n%s", c.line, text)
+		}
+	}
+}

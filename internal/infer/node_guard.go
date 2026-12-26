@@ -1,5 +1,5 @@
 // ABOUTME: What a condition proves of the variables it tests, read from cst.Node, and the narrowing where it holds.
-// ABOUTME: flow.go reads the same guards from lower's kinds.
+// ABOUTME: Also the branches, loops, evals and tries, and the elements a condition proves something of.
 
 package infer
 
@@ -139,6 +139,7 @@ func (w *nodeWalk[N]) past(cond N, holds bool, x N, left map[string]types.Type) 
 type departures struct {
 	held      map[scopedName]Symbol
 	eval, try bool
+	loop      *loopExits // nil for all but a loop
 	// returned is the variables of held noted at a return, whose value may be true, as an eval that ends well is.
 	returned map[string]bool
 }
@@ -151,7 +152,7 @@ func (w *nodeWalk[N]) note(d departures, name string) {
 	}
 	v, now := scopedName{s, name}, s.symbols[name]
 	if was, ok := d.held[v]; ok {
-		now.Type = types.Join(was.Type, now.Type)
+		now.Type, now.number = types.Join(was.Type, now.Type), was.number && now.number
 		if was.ClassType != now.ClassType {
 			now.ClassType = ""
 		}
@@ -171,6 +172,7 @@ func (w *nodeWalk[N]) rejoin(d departures) {
 				sym.PossibleUndef, sym.undefAt = true, 0
 			}
 			sym.earlierTurn = max(sym.earlierTurn, was.earlierTurn)
+			sym.number = sym.number && was.number
 			if sym.ClassType != was.ClassType {
 				sym.ClassType = ""
 			}
@@ -200,11 +202,16 @@ func (w *nodeWalk[N]) maySkip(sym Symbol) bool {
 }
 
 // enterLoop starts a loop of body, and the func it returns ends it. A `do {} while` is no loop to perl's next and last,
-// and its body no alternative: loop is false for it. In between, the undef of a variable from outside that body assigns
+// and its body no alternative: kind is noLoop for it. In between, the undef of a variable from outside that body assigns
 // is only possible where maySkip says so: perl 5.42.0 -w is silent on `my $x = undef; for (1, 2) { print $x + 1 if $_ ==
 // 2; $x = 5 }`, and warns without the `if`.
-func (w *nodeWalk[N]) enterLoop(loop bool, body ...N) func() {
-	end := w.enter(departures{})
+func (w *nodeWalk[N]) enterLoop(kind loopKind, body ...N) func() {
+	loop := kind != noLoop
+	var exits *loopExits
+	if loop {
+		exits = &loopExits{kind: kind, label: w.label}
+	}
+	end := w.enter(departures{loop: exits})
 	mark := func(v scopedName, place int) {
 		sym := v.scope.symbols[v.name]
 		sym.earlierTurn = place
@@ -216,6 +223,12 @@ func (w *nodeWalk[N]) enterLoop(loop bool, body ...N) func() {
 		turn++ // repeated walks the body as an alternative
 	}
 	var marked []scopedName
+	for _, v := range w.opensIn(body) {
+		if v.scope.symbols[v.name].earlierTurn == 0 {
+			marked = append(marked, v)
+			mark(v, turn)
+		}
+	}
 	for _, b := range body {
 		for name := range w.assignedNames(b) {
 			s := w.st.scopeOf(name)
@@ -228,11 +241,32 @@ func (w *nodeWalk[N]) enterLoop(loop bool, body ...N) func() {
 			}
 		}
 	}
+	var carried []scopedName
+	if kind == forever {
+		carried = w.carry(body)
+	}
+	if loop {
+		w.st.PushFrame()
+		exits.frame = len(w.st.frames) - 1
+	}
 	return func() {
-		w.rejoin(end())
-		if loop {
+		if left := end(); loop {
+			if kind != forever {
+				w.rejoin(left)
+			}
+			w.loopEnd(exits)
+			w.st.PopFrame()
 			out := slices.DeleteFunc(slices.Clone(w.jumps[jumps:]), func(l string) bool { return l == "" || l == label })
 			w.jumps = append(slices.Clip(w.jumps[:jumps]), out...)
+		} else {
+			w.rejoin(left)
+		}
+		for _, v := range carried {
+			if v.scope.open {
+				sym := v.scope.symbols[v.name]
+				sym.carried = false
+				w.st.set(v, sym)
+			}
 		}
 		for _, v := range marked {
 			if !v.scope.open {
@@ -254,8 +288,9 @@ func (w *nodeWalk[N]) enterLoop(loop bool, body ...N) func() {
 // ranThrough keeps what that left each such variable for.
 func (w *nodeWalk[N]) evalBlock(n N, walk func()) {
 	end, elems := w.enter(departures{eval: true}), w.elems
-	walk()
+	early := w.leftEarly(n, walk)
 	left := end()
+	w.noteEarly(left, early)
 	var ran *guardResult
 	for v := range left.held {
 		if sym, held := v.scope.symbols[v.name]; held && v.scope.open && !left.returned[v.name] {
@@ -267,14 +302,26 @@ func (w *nodeWalk[N]) evalBlock(n N, walk func()) {
 	w.elems = factsInBoth(elems, w.elems)
 }
 
+// noteEarly adds what early says each variable held to what d holds of it.
+func (w *nodeWalk[N]) noteEarly(d departures, early map[scopedName]Symbol) {
+	for v, sym := range early {
+		if was, ok := d.held[v]; ok {
+			sym.Type = types.Join(sym.Type, was.Type)
+			sym.joinUndef(was)
+		}
+		d.held[v] = sym
+	}
+}
+
 // tryCatch walks reading r of n, a try with its catch and finally: the catch's block runs from where a die left the
 // try's, and what follows runs past the end of either. An undef the catch alone gives a variable is only possible past
 // it: perl 5.42.0 -w is silent on `my $x = 5; try { 1 } catch ($e) { $x = undef } print $x + 1`.
 func (w *nodeWalk[N]) tryCatch(n N, r int) {
 	end, elems, jumps := w.enter(departures{eval: true, try: true}), w.elems, len(w.jumps)
 	try := n.Child(r, 1)
-	w.walk(try)
+	early := w.leftEarly(try, func() { w.walk(try) })
 	died, reached := end(), w.elems
+	w.noteEarly(died, early)
 	// Past a try that never ends, only the catch leads on, but where the try also leaves by a jump or a return for code
 	// that is walked further on: what a variable held there is not noted.
 	only, leaves := w.exits(try), len(w.jumps) > jumps
@@ -457,7 +504,11 @@ func (w *nodeWalk[N]) leavesLoop(n N) bool {
 	return ok && w.leavesLoop(c)
 }
 
-// guards is each guard on one variable known where cond holds, or where it fails, as flow.go's flatten gives them.
+// guards is each guard on one variable known where cond holds, or where it fails, less each defined guard on a
+// variable typed Any. Any is the permissive top, which a defined test leaves as it is, as TypeScript's `any` stays `any`
+// past `x !== undefined`: narrowed, it is a union of every defined type, Void and Array among them, that fails a Scalar
+// slot. perl 5.42 -w is silent on Math::Complex's `my $i = eval "9**9**9"; if (defined $i && $i > 1e308) { $Inf = $i }
+// $Inf = 1.79e308 unless defined $Inf`.
 func (w *nodeWalk[N]) guards(cond N, holds bool) []*guardResult {
 	var kept []*guardResult
 	for _, g := range flattenGuards(w.guard(cond, true), !holds) {
@@ -617,7 +668,10 @@ func (w *nodeWalk[N]) dropFacts(n N) {
 // says, by a pattern on $_, a reference taken to it, or a call given it, whose @_ aliases it.
 func (w *nodeWalk[N]) writesAlias(n N, name string, lists ...N) bool {
 	if len(w.elems) == 0 && !slices.ContainsFunc(lists, func(l N) bool {
-		return slices.ContainsFunc(w.holders(l), func(h string) bool { return w.elemOf(h) != types.Unknown })
+		return slices.ContainsFunc(w.holders(l), func(h string) bool {
+			sym, ok := w.st.Lookup(h)
+			return w.elemOf(h) != types.Unknown || ok && w.certainUndef(sym)
+		})
 	}) {
 		return false // no fact a write could change
 	}
@@ -646,9 +700,15 @@ func (w *nodeWalk[N]) writesAlias(n N, name string, lists ...N) bool {
 	return writes
 }
 
-// escape drops what is known of the elements of each of args, which code out of sight may write from here on: through a
-// reference taken to it, the @_ of a sub given it, or the variable of a loop over it.
+// escape drops what is known of each of args and its elements, which code out of sight may write from here on: the @_ of a
+// sub given it, or the variable of a loop over it.
 func (w *nodeWalk[N]) escape(args ...N) {
+	w.openVars(args...)
+	w.escapeElems(args...)
+}
+
+// escapeElems is escape for the elements alone: a reference taken to a variable writes nothing yet, as openCall says.
+func (w *nodeWalk[N]) escapeElems(args ...N) {
 	for _, a := range args {
 		w.dropFacts(a)
 		for _, h := range w.holders(a) {
@@ -738,11 +798,11 @@ func (w *nodeWalk[N]) guard(n N, user bool) *guardResult {
 		}
 		return nil
 	}
+	if ran, ok := w.ranThrough[u.ID()]; ok {
+		return ran
+	}
 	switch nodeRules[rule] {
 	case rBuiltin:
-		if ran, ok := w.ranThrough[u.ID()]; ok {
-			return ran
-		}
 		name, args, _ := w.builtinCall(n)
 		if len(args) != 1 {
 			return nil
@@ -806,7 +866,7 @@ func without(g *guardResult, written map[string]bool) *guardResult {
 // calls writes through @_ is not found.
 func (w *nodeWalk[N]) writtenIn(n N) map[string]bool {
 	written := map[string]bool{}
-	add := func(t N) {
+	w.writes(n, func(t N) {
 		w.each(t, func(c N) {
 			if sigil, name, ok := w.variable(c); ok {
 				if agg, held := w.aggregate[c.ID()]; held {
@@ -815,14 +875,23 @@ func (w *nodeWalk[N]) writtenIn(n N) map[string]bool {
 				written[sigil+name] = true
 			}
 		})
-	}
+	})
+	return written
+}
+
+// writes calls add on each term n writes, as writtenIn says.
+func (w *nodeWalk[N]) writes(n N, add func(N)) {
 	w.each(n, func(c N) {
 		for r := range c.Readings() {
 			switch rule := ruleText(c.Rule(r)); nodeRules[rule] {
 			case rAssign:
 				add(c.Child(r, 0))
 			case rIncDec:
-				add(c)
+				if strings.HasPrefix(rule, "termunop ::= term") {
+					add(c.Child(r, 0))
+				} else {
+					add(c.Child(r, 1))
+				}
 			case rBinop:
 				if w.rewrites(c.Child(r, 2)) {
 					add(w.assignedVar(c.Child(r, 0))) // not the $_ of `(my $t = $_) =~ s/a//`
@@ -838,7 +907,6 @@ func (w *nodeWalk[N]) writtenIn(n N) map[string]bool {
 			}
 		}
 	})
-	return written
 }
 
 // refEqGuard is the guard `ref($v) eq 'TYPE'` states on $v, that it is such a reference, or `ref(\$v) eq 'TYPE'`, of
@@ -936,10 +1004,16 @@ func (w *nodeWalk[N]) returnList(n N) ([]N, bool) {
 func (w *nodeWalk[N]) mayWrite(n N, param string) bool {
 	written := w.writtenIn(n)
 	found := written[param] || written["@_"]
+	given := param == "@_"
 	named := func(n N, param string) {
 		w.each(n, func(v N) {
 			sigil, name, ok := w.variable(v)
 			found = found || ok && (sigil+name == param || name == "_") // $_[0] names $_ and @_
+			if name, args, ok := w.builtinCall(v); given && ok && len(args) == 0 {
+				found = found || slices.ContainsFunc(w.core.builtin(name), func(s types.Signature) bool {
+					return len(s.Params) > 0 && s.Params[0].Default == "@_" // `shift` gives an element of @_ itself
+				})
+			}
 		})
 	}
 	w.each(n, func(c N) {
@@ -1089,7 +1163,7 @@ func flattenGuards(guard *guardResult, negate bool) []*guardResult {
 	if guard.Compound == nil {
 		// Leaf guard: resolve the final Negated flag and return it.
 		// ClassName is preserved so that GuardIsa guards retain the class name
-		// when the flattened leaf is used to shadow variables in guardShadows.
+		// when the flattened leaf narrows a variable.
 		leaf := &guardResult{
 			VarName:   guard.VarName,
 			Guard:     guard.Guard,
@@ -1127,79 +1201,6 @@ func flattenGuards(guard *guardResult, negate bool) []*guardResult {
 	}
 
 	return nil
-}
-
-// guardShadows applies guards to the symbol table's types and returns what
-// each guarded variable narrows to, and the class an isa guard names. Only
-// a variable at least one guard narrowed is in shadows.
-//
-// Guards that share the same variable are applied sequentially (the output
-// type of one guard becomes the input type for the next), so that compound
-// conditions on the same variable (e.g. defined($x) && ref($x)) correctly
-// intersect their effects. A variable never declared is skipped, so no
-// phantom shadow is made for it, except under a referent guard, where what
-// `ref \$v eq 'GLOB'` narrows $v to does not depend on how $v was typed,
-// and a variable a sub body declares is not found from the lowered walk, or
-// for an element guard var name (`$results[0]`), which guardVarName gives a
-// name for but which the symbol table never defines: index reads the same
-// name back (vars.go), so a guard on a named array's literal-index element
-// narrows just that read, perl 5.42 -w silent on JSON::PP's `if (@results
-// and ref $results[0]) { if (refaddr($obj) eq refaddr($results[0])) {...`.
-// $_, a grep or map block's topic, is the same story: no `my $_` ever
-// defines it, yet perl 5.42 -w is silent on `grep { ref($_) &&
-// reftype($_) eq 'CODE' } @list`.
-func guardShadows(guards []*guardResult, st *SymbolTable) (map[string]types.Type, map[string]string) {
-	// Build accumulated narrowed types by applying guards sequentially.
-	// working tracks the current type for each variable as guards are applied,
-	// whether or not each individual guard produced a change.
-	// shadows collects only variables where at least one guard narrowed.
-	// guardClassNames records the class name for GuardIsa guards by variable name.
-	working := make(map[string]types.Type)
-	shadows := make(map[string]types.Type)
-	guardClassNames := make(map[string]string)
-
-	for _, guard := range guards {
-		// Determine the starting type for this variable: use the working type
-		// from prior guards, or look up the declared type for the first guard.
-		currentType, seen := working[guard.VarName]
-		if !seen {
-			sym, found := st.Lookup(guard.VarName)
-			// A guard's VarName the symbol table never defines is still real:
-			// guardVarName's own shape for an element read with a literal
-			// index, `$arr[0]` (HasSuffix "]"), and $_, a grep or map block's
-			// topic -- neither is declared with `my`, yet perl 5.42 -w is
-			// silent narrowing either. Only a name genuinely never declared
-			// is skipped, to avoid a phantom shadow.
-			if !found && guard.Guard.Kind != types.GuardReferent && !strings.HasSuffix(guard.VarName, "]") && guard.VarName != "$_" {
-				continue
-			}
-			currentType = guardedType(sym.Type)
-		}
-
-		var narrowedType types.Type
-		var didNarrow bool
-		if guard.Negated {
-			narrowedType, didNarrow = types.NegateGuard(currentType, guard.Guard)
-		} else {
-			narrowedType, didNarrow = types.NarrowByGuard(currentType, guard.Guard)
-		}
-
-		if didNarrow {
-			working[guard.VarName] = narrowedType
-			shadows[guard.VarName] = narrowedType
-		} else {
-			// Guard did not change the type, but record the working type so
-			// subsequent guards for the same variable chain from it.
-			working[guard.VarName] = currentType
-		}
-
-		// Record the class name for GuardIsa guards so the shadow symbol can
-		// carry ClassType, enabling method resolution inside the block.
-		if guard.Guard.Kind == types.GuardIsa && guard.ClassName != "" && !guard.Negated {
-			guardClassNames[guard.VarName] = guard.ClassName
-		}
-	}
-	return shadows, guardClassNames
 }
 
 // guardsOnly reports whether every leaf of g guards name. A side of a

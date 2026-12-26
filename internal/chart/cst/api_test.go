@@ -66,11 +66,11 @@ func TestNoConsumerImportsChartInternals(t *testing.T) {
 	}
 	scratch := t.TempDir()
 	for name, body := range map[string]string{
-		"internal/psc/x.go":            "package psc\nimport _ \"tamarou.com/pvm/internal/chart/forest\"\n",
-		"internal/infer/y.go":          "package infer\nimport _ \"tamarou.com/pvm/internal/chart/cst\"\n",
-		"internal/chart/load/z.go":     "package load\nimport _ \"tamarou.com/pvm/internal/chart/lex\"\n",
-		"internal/chart/README.md":     "",
-		"internal/lower/testdata/a.go": "package a\nimport _ \"tamarou.com/pvm/internal/chart/recognize\"\n",
+		"internal/psc/x.go":          "package psc\nimport _ \"tamarou.com/pvm/internal/chart/forest\"\n",
+		"internal/infer/y.go":        "package infer\nimport _ \"tamarou.com/pvm/internal/chart/cst\"\n",
+		"internal/chart/load/z.go":   "package load\nimport _ \"tamarou.com/pvm/internal/chart/lex\"\n",
+		"internal/chart/README.md":   "",
+		"internal/psc/testdata/a.go": "package a\nimport _ \"tamarou.com/pvm/internal/chart/recognize\"\n",
 	} {
 		p := filepath.Join(scratch, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {

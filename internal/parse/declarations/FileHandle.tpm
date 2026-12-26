@@ -159,7 +159,7 @@ sub getc (BlessedRef|FileHandle $self:) Str|Undef;
 sub eof (BlessedRef|FileHandle $self:) Boolean;
 sub flush (BlessedRef|FileHandle $self:) Num|Undef;
 sub new (Str $class: Optional[Str] $filename, Optional[Str|Int] $mode, Optional[Int] $perms) BlessedRef|Undef;
-sub new_tmpfile (Str $class:) BlessedRef|Undef;
+sub new_tmpfile (Str $class = "IO::File":) BlessedRef|Undef;
 sub open (BlessedRef|FileHandle $self: Str $filename, Optional[Str|Int] $mode, Optional[Int] $perms) Boolean;
 # seek numifies its position (measured): Int is what the operation
 # coerces to, so this is not one of the invocant/class-method

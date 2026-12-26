@@ -170,7 +170,7 @@ func uriPath(uri string) (string, bool) {
 }
 
 // CloseDocument stops the owner of the document at uri and removes it,
-// releasing its lowered tree, inference annotations, diagnostics, and
+// releasing its inference annotations, diagnostics, and
 // symbols. Closing a document that is not open is a no-op.
 func (s *LSPServer) CloseDocument(uri string) {
 	s.mu.Lock()

@@ -83,7 +83,7 @@ func TestCheckIncludeNonexistentDirectory(t *testing.T) {
 
 	out, _ := runPSCErr(t, "check", "-I", missing, file)
 	assert.Contains(t, out, "t.pl:3:", "the file is checked:\n%s", out)
-	assert.Contains(t, out, "it may come from My::Block, not read in full: not found", "nothing is found there")
+	assert.Contains(t, out, "it may come from My::Block, which is not found", "nothing is found there")
 	assert.NotContains(t, out, "nonexistent", "and nothing is said about it")
 
 	// The control: a -I after it that holds the module still finds it.
@@ -100,7 +100,7 @@ func TestCheckDoesNotSearchFileDirectory(t *testing.T) {
 	writeBlockModule(t, dir, exportingBlock)
 	file := filepath.Join(dir, "t.pl")
 	require.NoError(t, os.WriteFile(file, []byte(importSource), 0o644))
-	const notFound = "it may come from My::Block, not read in full: not found"
+	const notFound = "it may come from My::Block, which is not found"
 
 	out, _ := runPSCErr(t, "check", file)
 	assert.Contains(t, out, notFound)
@@ -183,7 +183,7 @@ func TestShebangInclude(t *testing.T) {
 		file := filepath.Join(t.TempDir(), "t.pl")
 		require.NoError(t, os.WriteFile(file, []byte(shebang+"\n"+importSource), 0o644))
 		out, _ := runPSCErr(t, append(append([]string{"check"}, args...), file)...)
-		return strings.Contains(out, "error: call to length") && !strings.Contains(out, "nothing psc read declares")
+		return strings.Contains(out, "error: call to length") && !strings.Contains(out, "psc cannot tell what")
 	}
 
 	assert.True(t, located("#!/usr/bin/perl -Ix/lib"), "Q in x/lib is located")

@@ -125,10 +125,8 @@ return \@odd;
 `,
 		// IO/Handle.pm:515 -- `tell qualify($_[0], caller) if ref($_[0])`:
 		// $_[0], the invocant, is proven a Ref by the modifier's own guard.
-		// The guard mechanics are the same one guardShadows's own element-
-		// read check (infer.go) gives $_[0] along with any other named
-		// array's literal-index
-		// element; the second half, qualify's own multi correctly
+		// The guard is held as any other named array's literal-index
+		// element's is (nodeWalk.elems); the second half, qualify's own multi correctly
 		// selecting its Ref candidate despite `caller`'s unrelated
 		// Unknown-ish second argument, is select_test.go's
 		// TestSelectCoercionRetryKeepsFittingArgs.
@@ -144,17 +142,17 @@ return $t;
 }
 
 // TestNarrowGuardedLibSitesResolveSansUndef: WarnPossibleUndef's default
-// silence (calls.go's markPossibleUndef) accepts ANY declared call's
+// silence (markPossibleUndef) accepts ANY declared call's
 // Undef the call's arguments do not prove, so a GUARDED site with no
 // narrowing at all would draw no diagnostic either -- wantSilent
 // alone cannot tell the two apart (perigrin's 2026-10-21 review of this
-// issue: TestNarrowGuardedLibSites passed even with flow.go and vars.go's
-// own narrowing reverted to before this issue's merge, since
+// issue: TestNarrowGuardedLibSites passed even with the guards' and the
+// dereferences' own narrowing reverted to before this issue's merge, since
 // markPossibleUndef, untouched by that revert, silenced every subtest
 // regardless). This asserts what wantSilent cannot: the guard
 // actually narrowed the call to its Ref candidate's own return, Int, with
 // no Undef bit left to be silent about at all -- an assertion a
-// reverted narrowDerefBase/guardShadows fails outright, each call
+// reverted guardedElement or narrowBy fails outright, each call
 // instead resolving to the Any candidate's own Int|Undef.
 func TestNarrowGuardedLibSitesResolveSansUndef(t *testing.T) {
 	const use = "use Scalar::Util qw(reftype refaddr blessed);\n"
@@ -174,7 +172,7 @@ if (blessed($obj)) {
 }
 `, "refaddr($obj)"},
 		// deref_proves_ref: the arrow deref right before the call proves
-		// $z a Ref (narrowDerefBase, vars.go).
+		// $z a Ref (guardedElement).
 		{"deref_proves_ref", `
 my ($z) = @_;
 my $zs = $z->{sign};
@@ -232,8 +230,8 @@ return $s + 1;
 // whatever $dir is, so its Undef is one of two outcomes the declaration
 // states, not one the call's argument proved: WarnPossibleUndef's
 // default silence (perigrin, 2026-10-20), carried from the call onto
-// $a, the variable its result is assigned to (Symbol.PossibleUndef,
-// ops.go's narrow), through to the "eq" the value actually reaches.
+// $a, the variable its result is assigned to (Symbol.PossibleUndef),
+// through to the "eq" the value actually reaches.
 func TestRealpathUnguardedIsPossibleUndef(t *testing.T) {
 	const src = `use Cwd;
 my ($dir) = @_;
@@ -331,7 +329,7 @@ print $s;
 // calls it with a second argument, `caller`, whose own type -- CORE.tpm's
 // `caller (Optional[Int] $level) List` -- answers as List in the
 // UnknownCtx a `$`-shaped declared-call slot leaves a scalar argument in
-// (calls.go's slotContext, deliberately, so an aggregate there reaches
+// (slotContext, deliberately, so an aggregate there reaches
 // checkArg as itself); neither multi candidate's `Optional[Str] $pkg`
 // fits a List argument, so this reaches types.Select's coercion retry
 // (select.go), fixed to keep $_[0]'s own proven Ref rather than zero it

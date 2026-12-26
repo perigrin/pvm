@@ -295,8 +295,8 @@ derive `;$_$`, a prototype perl does not report, and `(List @args)`, which
 derives `@`, says the string is flattened, which perl shows is false.
 
 ```perl
-multi sub split :listop (Regex|Str $pattern = ' ', Str $string = $_, Int $limit = 0) Int;
-multi sub split :listop (Regex|Str $pattern = ' ', Str $string = $_, Int $limit = 0) List;
+multi sub split :listop (Regex $pattern = ' ', Str $string = $_, Int $limit = 0) Int;
+multi sub split :listop (Regex $pattern = ' ', Str $string = $_, Int $limit = 0) List;
 ```
 
 A `:listop` line is held as a `:unary` one is. A `:prototype(...)`
@@ -1002,8 +1002,8 @@ admit). The first two are accepted by default, the same way an Unknown
 argument itself is, since the declaration decided the Undef, not the
 call; `psc check --warn-possible-undef` reports them instead, as an
 ordinary coercion mismatch. The third still reports either way --
-`sum()` -- since the call forced it (`internal/infer/calls.go`,
-`markPossibleUndef`; `internal/infer/infer.go`, `WarnPossibleUndef`;
+`sum()` -- since the call forced it (`internal/infer/node_args.go`,
+`markPossibleUndef`; `internal/infer/judge.go`, `WarnPossibleUndef`;
 `internal/infer/warnpossibleundef_test.go`).
 
 A builtin's return that `CORE.tpm` declares `T|Undef` or `Maybe[T]` is a
@@ -1057,7 +1057,7 @@ first -- `qualify`'s `Ref` is not a coercion candidate GlobRef, it is
 one of several reference shapes the declaration itself cannot narrow
 to GlobRef specifically -- so it takes `WarnPossibleMismatch`, a sibling
 of `WarnPossibleUndef`, not a new case of `WarnLossyCoercion`
-(`internal/infer/calls.go`, `possibleMismatch`; `internal/infer/infer.go`,
+(`internal/infer/judge.go`, `possibleMismatch` and
 `WarnPossibleMismatch`; `internal/infer/warnpossiblemismatch_test.go`).
 
 ### Core-module libraries (*Implemented*, 236f66e7, 3b04b021, c36ec181, eeb9dfa6, ac90b82c, 2d724aa2, d7e9819e, 6c1aa611)
@@ -1362,7 +1362,8 @@ perl5-son extend one lattice:
    spells it `\(@args)` (see "The scalar container"); what such a list
    is as a type is the paper's.
 4. **Tuples.** `each` returns `(Str, T)` for a hash, which wants a type
-   like `List[Str, T]`.
+   like `List[Str, T]`. For the subs of a file psc reads, infer already keeps
+   the type of each position (`listReturn` in `internal/infer/node_calls.go`).
 5. **Multi and context-indexed function types** have no counterpart in
    the paper's function types yet.
 

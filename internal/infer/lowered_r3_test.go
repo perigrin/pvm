@@ -1,4 +1,4 @@
-// ABOUTME: Tests for the round-3 false positives cutover 1 adds on the lowered path: a guarded capture a sub returns, a Glob in a Str slot.
+// ABOUTME: Tests for the round-3 false positives of real modules: a guarded capture a sub returns, a Glob in a Str slot.
 // ABOUTME: Each silent case is one perl 5.42 -w runs silently, paired with a control perl warns about.
 
 package infer_test

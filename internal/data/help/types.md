@@ -32,13 +32,12 @@ it:
 
 ```perl
 my $count = 42;
-my $name  = "example";
-my $sum   = $count + $name;
+my $sum   = $count + "example";
 ```
 
 ```
 $ psc check script.pl
-script.pl:3:22: warning: right operand of "+": expected Num, got Str [coercion-mismatch]
+script.pl:2:22: warning: right operand of "+": expected Num, got Str [coercion-mismatch]
 ```
 
 `psc check` accepts a file or a directory. With `--strict`, it also
@@ -108,20 +107,22 @@ An `info` line says what `psc check` could not tell. It is not an error,
 and a file with nothing but notes passes:
 
 ```
-script.pl:2:1: info: nothing psc read declares `foo`; it may come from Dyn, not read in full: Dyn may define subs in its caller that no list shows (its own import, a base's, or a computed glob) [unread-import]
-  hint: a declaration file, Dyn.tpm, would say what it brings; PVM does not read one of your own yet
+script.pl:2:1: info: psc cannot tell what `foo` and `bar` are; they may come from Dyn, which psc cannot read in full [unread-import]
+  hint: if `foo` does come from there, write `sub foo;` before what brings it, in the same package, with the sub's prototype if it has one, as in `sub foo($$);`; likewise for the others
 ```
 
 Here `Dyn` builds its exports while it runs, and `psc check` never runs
-your code. The note names the word, the module it may come from, and
-what was not read. Check that the module does define the word: a
-misspelt name gets the same note.
+your code. There is one note for each module, `BEGIN` block or required
+file, at the first name it may bring, however many names there are. With
+`--verbose` a note ends with all that `psc check` could not read there.
+Check that the module does define the name: a misspelt one gets the same
+note.
 
 A missing module is a note where perl may look for it somewhere
 `psc check` cannot tell:
 
 ```
-script.pl:2:17: info: Really::Gone is not found, but perl may look elsewhere: the file's use lib: an entry is computed [unread-import]
+script.pl:2:17: info: Really::Gone is not found, but perl may look elsewhere: the file's use lib [unread-import]
   hint: install Really::Gone, or name its directory with -I
 ```
 
@@ -134,85 +135,27 @@ The hint says what would settle a note:
   `-I`.
 - A `./` or `../` file that is not found: run `psc` from the directory
   perl runs in.
-- A module whose exports are computed: a declaration file (see below).
-- An import that depends on a condition: a plain `use` with the names.
+- A sub that a module, a `BEGIN` block or a required file brings:
+  `sub foo;` before what brings it, in the package that uses it. Your
+  program runs as before. If the real sub has a prototype, give the line
+  the same one, or perl warns "Prototype mismatch". Write it only for a
+  sub you know is defined: after it, perl finds a misspelt name only when
+  it runs the call.
+- A variable that a module brings: `our $foo;` in the same way.
+- A word such as `say` or `class`, which a module may have turned on:
+  `use feature 'say';`.
+- An error that a module may take back, "unless Dyn, which psc cannot
+  read in full, changes that": correct the call. Where you mean perl's
+  own builtin, `CORE::hex($x)` says so.
 - Code perl reads one way and `psc check` could read in two, whose
   results differ (`[ambiguous]`): a form with one reading, `Foo->new(1)`
   for `new Foo (1)`, or parentheses, as in `f(g(1))` for `f g(1)` and
-  `(sub :lvalue { 1 })`. Where what one module exports decides it, the
-  hint names that module's declaration file instead.
-
-With `--strict`, a value whose type could not be worked out is reported
-too, and where one module's declaration file would give the type, that
-hint names it as well: `declare in Dyn.tpm what its import brings in`.
+  `(sub :lvalue { 1 })`.
 
 After such a module, a place where the file cannot be read may also be a
 note, "psc cannot read the file past this point", since the module may
 bring what is missing. `psc check` then passes though the rest of the
-file was not checked, and perl may still refuse it: `perl -c` says.
-
-## Declaration Files
-
-Some modules define subs that their source never shows. Moose builds
-`has` and `extends` when it is imported, and Mojolicious::Lite installs
-`get` and `post` into your package when you import it. Some add syntax:
-Future::AsyncAwait's `async sub` and `await`.
-
-For these, PVM ships **declaration files**, which state what a module
-defines. A declaration file is named for its module with a `.tpm`
-extension (`Moose/Role.tpm` for Moose::Role), and PVM reads it in place
-of the module's source, whether or not the module is installed. PVM
-ships declarations for:
-
-- the 50 core modules perl 5.42's own library imports most, measured
-  (`Carp`, `Exporter`, `Scalar::Util`, `Config`, `File::Spec`, `POSIX`,
-  `List::Util` and 43 more; `internal/parse/testdata/core_module_ranking.txt`
-  pins the list)
-- Moose and Moose::Role
-- Mojolicious::Lite
-- Future::AsyncAwait
-- perl's own builtins, in `CORE.tpm`
-
-Declaration files are written in **typed Perl**, a superset of Perl
-whose declarations can carry types. A module's file states what it
-exports and each sub's prototype:
-
-```perl
-package Mojolicious::Lite;
-
-sub get :export;
-sub group :export :prototype(&);
-```
-
-`:export` marks a sub a bare `use` imports, and `:export_ok` one that
-must be asked for by name. A declaration file has no `@EXPORT` list.
-
-`CORE.tpm` carries typed declarations: each parameter's type, and the
-type the builtin returns. The prototype comes from the types, so
-`bless` needs no `:prototype($;$)`:
-
-```perl
-sub bless (Ref $ref, Str $class = __PACKAGE__) BlessedRef;
-```
-
-A library's declaration file is typed the same way, and `psc check`
-types a call to a sub it declares from that declaration: the call's
-arity, its arguments' types and its context choose the candidate, and
-the call has that candidate's return type. Carp's declares:
-
-```perl
-sub carp :export (List[Str] @message) Boolean;
-```
-
-so an argument `carp` would join as a string is checked as one:
-
-```
-declared_mismatch.pl:7:19: error: call to carp: argument 2 expects Str, got Undef [coercion-mismatch]
-```
-
-for `carp("no name: ", undef);`, where perl warns "Use of uninitialized
-value in join or string".
-
-Typed Perl is valid only in `.tpm` files, and you cannot yet add your
-own. The design, including the typed declarations still to come, is in
-`docs/rfcs/0001-type-libraries.md`.
+file was not checked, and perl may still refuse it: `perl -c` says. A
+bracket that is never closed is an error all the same, unless a module
+may filter the source, or the bracket may stand in a quote after a word
+such a module may bring.

@@ -1,0 +1,40 @@
+# Where a paren that makes a list stands in the tree, and what stands there without it: perl builds other ops for the two.
+# Tab-separated: a source, ~ before the token; the three rules around it, the outer first, each with the place in it; what
+# perl 5.42.0 builds, the assignments, repeats and references of perl -MO=Concise in the order it prints them.
+~($old{$x}) = $ENV{$x} =~ /^(.*)$/;	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [1] IN term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign
+~$old{$x} = $ENV{$x} =~ /^(.*)$/;	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [1] IN subscripted ::= scalar PERLY_BRACE_OPEN expr PERLY_BRACE_CLOSE [1]	sassign
+sub flist :lvalue { my @r } ~(flist) = (4, 5, 6);	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [1] IN term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign
+sub flist :lvalue { my @r } ~flist = (4, 5, 6);	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [1] IN term ::= NOAMP optlistexpr [1]	sassign
+sub mykeys :lvalue { my $x } my %h; ~(&mykeys(\%h)) = 1025;	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [1] IN term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign srefgen
+sub mykeys :lvalue { my $x } my %h; ~&mykeys(\%h) = 1025;	termbinop ::= term ASSIGNOP term [1] IN term ::= amper PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1] IN amper ::= PERLY_AMPERSAND indirob [1]	sassign srefgen
+my $x; ~($x) = f();	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [1] IN term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign
+my $x; ~$x = f();	stmtseq ::= stmtseq fullstmt [2] IN bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [1]	padsv_store
+~() = f();	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [1] IN term ::= PERLY_PAREN_OPEN PERLY_PAREN_CLOSE [1]	aassign
+@INC = ~(\&fake_module)x2;	termbinop ::= term ASSIGNOP term [3] IN termbinop ::= term MULOP term [1] IN term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign repeat/DOLIST srefgen
+@INC = ~\&fake_module x2;	termbinop ::= term ASSIGNOP term [3] IN termbinop ::= term MULOP term [1] IN term ::= REFGEN term [1]	aassign repeat srefgen
+my @r = ~(split(//, "123")) x 2;	termbinop ::= term ASSIGNOP term [3] IN termbinop ::= term MULOP term [1] IN term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign repeat/DOLIST
+my @r = ~split(//, "123") x 2;	termbinop ::= term ASSIGNOP term [3] IN termbinop ::= term MULOP term [1] IN listop ::= FUNC PERLY_PAREN_OPEN optexpr PERLY_PAREN_CLOSE [1]	aassign repeat
+my $x; my @r = ~($x) x 3;	termbinop ::= term ASSIGNOP term [3] IN termbinop ::= term MULOP term [1] IN term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign repeat/DOLIST
+my $x; my @r = ~$x x 3;	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [3] IN termbinop ::= term MULOP term [1]	aassign repeat
+my ~($x) = @_;	termbinop ::= term ASSIGNOP term [1] IN myattrterm ::= KW_MY myterm [2] IN myterm ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign
+my ~$x = @_;	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [1] IN myattrterm ::= KW_MY myterm [2]	padsv_store
+my @r = (my ~($x) x 2);	termbinop ::= term MULOP term [1] IN myattrterm ::= KW_MY myterm [2] IN myterm ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign repeat/DOLIST
+my @r = (my ~$x x 2);	term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [2] IN termbinop ::= term MULOP term [1] IN myattrterm ::= KW_MY myterm [2]	aassign repeat
+my @r = (my ~($x, $y) x 2);	termbinop ::= term MULOP term [1] IN myattrterm ::= KW_MY myterm [2] IN myterm ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign repeat/DOLIST
+our ~($x) = @_;	termbinop ::= term ASSIGNOP term [1] IN myattrterm ::= KW_MY myterm [2] IN myterm ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign
+our ~$x = @_;	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [1] IN myattrterm ::= KW_MY myterm [2]	sassign
+our @r = (our ~($x) x 2);	termbinop ::= term MULOP term [1] IN myattrterm ::= KW_MY myterm [2] IN myterm ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign repeat/DOLIST
+our @r = (our ~$x x 2);	term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [2] IN termbinop ::= term MULOP term [1] IN myattrterm ::= KW_MY myterm [2]	aassign repeat
+our $x; local ~($x) = 1;	termbinop ::= term ASSIGNOP term [1] IN term ::= KW_LOCAL term [2] IN term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign
+our $x; local ~$x = 1;	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [1] IN term ::= KW_LOCAL term [2]	sassign
+use feature "state"; my @r = (state ~($x) x 2);	termbinop ::= term MULOP term [1] IN myattrterm ::= KW_MY myterm [2] IN myterm ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign repeat/DOLIST
+use feature "state"; my @r = (state ~$x x 2);	term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [2] IN termbinop ::= term MULOP term [1] IN myattrterm ::= KW_MY myterm [2]	aassign repeat
+my @a; my @r = \~(@a);	termbinop ::= term ASSIGNOP term [3] IN term ::= REFGEN term [2] IN term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign refgen
+my @a; my @r = \~@a;	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [3] IN term ::= REFGEN term [2]	aassign srefgen
+use feature "refaliasing"; our $pkg10; \~(my $lex) = \$pkg10;	termbinop ::= term ASSIGNOP term [1] IN term ::= REFGEN term [2] IN term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign srefgen
+use feature "refaliasing"; our $pkg10; \~my $lex = \$pkg10;	termbinop ::= term ASSIGNOP term [1] IN term ::= REFGEN term [2] IN myattrterm ::= KW_MY myterm [1]	refassign srefgen
+use feature "refaliasing"; our ($x, $y); \~($x) = \$y;	termbinop ::= term ASSIGNOP term [1] IN term ::= REFGEN term [2] IN term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign srefgen
+use feature "refaliasing"; our ($x, $y); \~$x = \$y;	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [1] IN term ::= REFGEN term [2]	refassign srefgen
+use feature "refaliasing", "declared_refs"; my ~\$x = f();	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [1] IN myattrterm ::= KW_MY REFGEN term [2]	refassign
+use feature "refaliasing", "declared_refs"; my \~($x) = f();	termbinop ::= term ASSIGNOP term [1] IN myattrterm ::= KW_MY REFGEN term [3] IN term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	aassign srefgen
+use feature "refaliasing", "declared_refs"; my (~\$x) = f();	myattrterm ::= KW_MY myterm [2] IN myterm ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [2] IN term ::= REFGEN term [1]	aassign srefgen

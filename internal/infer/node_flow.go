@@ -23,14 +23,21 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		w.children(n, r)
 		return types.Unknown
 	case rBlock:
-		// A package statement in the block, the strict pragma and the warnings a use in it sets, and the groups a match
-		// in it sets, are in force to its end.
-		pkg, strict, match, off := w.pkg, w.strict, w.match, w.warningsOff
+		// A package statement in the block, the strict pragma, the warnings and the feature a use in it sets, and the
+		// groups a match in it sets, are in force to its end.
+		pkg, strict, match, off, bitwise, dead := w.pkg, w.strict, w.match, w.warningsOff, w.bitwise, w.dead
+		around := w.deferred
+		w.deferred = nil
 		w.st.EnterScope("block")
 		w.children(n, r)
 		w.st.ExitScope()
+		for _, d := range w.deferred { // each runs here
+			w.writes(d, func(t N) { w.openVars(t) })
+			w.openCall(d.Span().End)
+		}
+		w.deferred = around
 		w.blocks[n.Span().Start] = n.Span().End
-		w.pkg, w.strict, w.match, w.warningsOff = pkg, strict, match, off
+		w.pkg, w.strict, w.match, w.warningsOff, w.bitwise, w.dead = pkg, strict, match, off, bitwise, dead
 	case rIf:
 		w.st.EnterScope("if")
 		cond, then, els := n.Child(r, 3), n.Child(r, 5), n.Child(r, 6)
@@ -45,12 +52,9 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		for i := 5; i < n.Children(r); i++ {
 			body = append(body, n.Child(r, i))
 		}
-		defer w.enterLoop(true, body...)()
-		w.loopBody(cond, n.Child(r, 0).Symbol() == "KW_WHILE", func() {
-			for _, b := range body {
-				w.walk(b)
-			}
-		})
+		positive := n.Child(r, 0).Symbol() == "KW_WHILE"
+		defer w.enterLoop(w.runs(cond, positive), body...)()
+		w.loopBody(cond, positive, func() { w.loopBlocks(body) })
 		w.st.ExitScope()
 	case rFor:
 		w.forLoop(n, r)
@@ -58,7 +62,14 @@ func (w *nodeWalk[N]) statement(kind nodeRule, n N, r int) types.Type {
 		w.modifier(n, r)
 	default:
 		if n.Symbol() == "bare_statement_block" { // a loop that runs once
-			defer w.enterLoop(true)()
+			defer w.enterLoop(once)()
+			w.loopBlocks([]N{n.Child(r, 0), n.Child(r, 1)})
+			break
+		}
+		if n.Symbol() == "bare_statement_defer" {
+			w.code(n, func() { w.children(n, r) })
+			w.deferred = append(w.deferred, n)
+			break
 		}
 		if n.Symbol() == "bare_statement_try_catch" {
 			w.tryCatch(n, r)
@@ -111,7 +122,7 @@ func (w *nodeWalk[N]) ifChain(cond N, positive bool, then, els N) {
 	if exhaustive {
 		return
 	}
-	// Only one test's failure is carried past a branch that exits, as flow.go's ifStmt carries it.
+	// Only one test's failure is carried past a branch that exits.
 	if g := w.guard(cond, true); !w.exits(then) || g != nil && g.Compound == nil {
 		w.past(cond, positive, then, left)
 	}
@@ -125,7 +136,10 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 	var list N
 	hasList := false
 	loopVar := ""
-	cstyle := n.Children(r) > 1 && n.Child(r, 1).Symbol() == "PERLY_PAREN_OPEN" && n.Children(r) == 11
+	cstyle, kind := n.Children(r) > 1 && n.Child(r, 1).Symbol() == "PERLY_PAREN_OPEN" && n.Children(r) == 11, maybe
+	if cstyle {
+		kind = w.runs(n.Child(r, 5), true)
+	}
 	for i := range n.Children(r) {
 		c := n.Child(r, i)
 		switch c.Symbol() {
@@ -179,12 +193,8 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 			w.st.UpdateType(loopVar, oneElement(elem))
 		}
 	}
-	defer w.enterLoop(true, body...)()
-	walk := func() {
-		for _, b := range body {
-			w.walk(b)
-		}
-	}
+	defer w.enterLoop(kind, body...)()
+	walk := func() { w.loopBlocks(body) }
 	if cstyle {
 		w.loopBody(n.Child(r, 5), true, walk)
 	} else {
@@ -202,6 +212,9 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 	}
 	if aliased && loopVar != "" {
 		w.aliasWritten(list, left.Type)
+	}
+	if writes {
+		w.openVars(w.items(list)...)
 	}
 }
 
@@ -235,11 +248,15 @@ func (w *nodeWalk[N]) modifier(n N, r int) {
 		return
 	}
 	if _, rule := w.unwrap(x); rule == "termdo ::= KW_DO block" && kw != "KW_FOR" {
-		defer w.enterLoop(false, x)()
+		defer w.enterLoop(noLoop, x)()
 		w.walk(x) // the block runs at least once
 		return
 	}
-	defer w.enterLoop(true, x)()
+	kind := maybe
+	if kw != "KW_FOR" {
+		kind = w.runs(cond, positive)
+	}
+	defer w.enterLoop(kind, x)()
 	var narrow func() []string
 	if kw != "KW_FOR" {
 		narrow = func() []string { return w.narrowBy(cond, positive) }

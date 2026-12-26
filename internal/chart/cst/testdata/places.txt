@@ -1,0 +1,40 @@
+# Where the token at ~ stands in forms whose reading was in doubt: a filehandle or a sub before a list, calls of calls,
+# operators spelled like the strings beside them. Tab-separated: a source, ~ before the token; the three rules around it,
+# the outer first, each with the place in it; what perl 5.42.0 makes of the source (perl -MO=Deparse,-p).
+print ~$fh, "x";	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN listop ::= LSTOP optlistexpr [2] IN listexpr ::= listexpr PERLY_COMMA term [1]	print($fh, 'x');
+print ~$fh "x";	stmtseq ::= stmtseq fullstmt [2] IN bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN listop ::= LSTOP indirob listexpr [2]	print($fh 'x');
+\~(&foo);	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN term ::= REFGEN term [2] IN term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	(\&foo);
+\~&foo;	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN term ::= REFGEN term [2] IN amper ::= PERLY_AMPERSAND indirob [1]	(\&foo);
+~wantarray ();	stmtseq ::= stmtseq fullstmt [2] IN bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN term ::= FUNC0 PERLY_PAREN_OPEN PERLY_PAREN_CLOSE [1]	wantarray;
+$h{cb}(1)~(2);	stmtseq ::= stmtseq fullstmt [2] IN bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN subscripted ::= subscripted PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [2]	$h{'cb'}->(1)->(2);
+$c->()~(2);	stmtseq ::= stmtseq fullstmt [2] IN bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN subscripted ::= subscripted PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [2]	&$c()->(2);
+$c->((1))~(2);	stmtseq ::= stmtseq fullstmt [2] IN bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN subscripted ::= subscripted PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [2]	&$c(1)->(2);
+$_ = (~localtime)[0];	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [3] IN subscripted ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE PERLY_BRACKET_OPEN expr PERLY_BRACKET_CLOSE [2]	($_ = ((localtime))[0]);
+$_ = (~localtime())[0];	termbinop ::= term ASSIGNOP term [3] IN subscripted ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE PERLY_BRACKET_OPEN expr PERLY_BRACKET_CLOSE [2] IN term ::= FUNC1 PERLY_PAREN_OPEN PERLY_PAREN_CLOSE [1]	($_ = ((localtime()))[0]);
+$_ = (join ~$x, 1);	term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [2] IN listop ::= LSTOP optlistexpr [2] IN listexpr ::= listexpr PERLY_COMMA term [1]	($_ = '1');
+$_ = ( join~($x, 1) );	termbinop ::= term ASSIGNOP term [3] IN term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [2] IN listop ::= FUNC PERLY_PAREN_OPEN optexpr PERLY_PAREN_CLOSE [2]	($_ = '1');
+sub ~foo'bar { 2 }	grammar ::= remember stmtseq [2] IN stmtseq ::= stmtseq fullstmt [2] IN bare_statement_sub_traditional ::= KW_SUB_named subname startsub proto subattrlist optsubbody [2]	sub foo::bar { 2; }
+~::Foo->new;	stmtseq ::= stmtseq fullstmt [2] IN bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN listop ::= term ARROW methodname [1]	'::Foo'->new;
+'+' ~- '+';	stmtseq ::= stmtseq fullstmt [2] IN bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ADDOP term [2]	('+' - '+');
+$_ = 'x' ~x 2;	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [3] IN termbinop ::= term MULOP term [2]	($_ = 'xx');
+map ~$_+1, @a, @b;	listexpr ::= listexpr PERLY_COMMA term [1] IN listexpr ::= listexpr PERLY_COMMA term [1] IN termbinop ::= term ADDOP term [1]	map(($_ + 1), @a, @b);
+map $_+1, ~@a, @b;	listop ::= LSTOP optlistexpr [2] IN listexpr ::= listexpr PERLY_COMMA term [1] IN listexpr ::= listexpr PERLY_COMMA term [3]	map(($_ + 1), @a, @b);
+map(~$_, @a);	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN listop ::= FUNC PERLY_PAREN_OPEN optexpr PERLY_PAREN_CLOSE [3] IN listexpr ::= listexpr PERLY_COMMA term [1]	map($_, @a);
+sort ~@a, @b;	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN listop ::= LSTOP optlistexpr [2] IN listexpr ::= listexpr PERLY_COMMA term [1]	sort(@a, @b);
+sort ~byname @a;	stmtseq ::= stmtseq fullstmt [2] IN bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN listop ::= LSTOP indirob listexpr [2]	sort byname @a;
+sort ~$by @a;	stmtseq ::= stmtseq fullstmt [2] IN bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN listop ::= LSTOP indirob listexpr [2]	sort $by @a;
+sort ~byname => @a;	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN listop ::= LSTOP optlistexpr [2] IN listexpr ::= listexpr PERLY_COMMA term [1]	sort('byname', @a);
+sort ~"byname", @a;	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN listop ::= LSTOP optlistexpr [2] IN listexpr ::= listexpr PERLY_COMMA term [1]	sort('byname', @a);
+sort ~{ $b cmp $a } @a;	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN listop ::= LSTOP indirob listexpr [2] IN block ::= PERLY_BRACE_OPEN remember stmtseq PERLY_BRACE_CLOSE [1]	sort {$b cmp $a} @a;
+L: { $_ = 1 } ~continue { $_ = 2 }	labfullstmt ::= LABEL PERLY_COLON barestmt [3] IN bare_statement_block ::= block cont [2] IN cont ::= KW_CONTINUE block [1]	L: { ($_ = 1); } continue { ($_ = 2); }
+~$#{x};	grammar ::= remember stmtseq [2] IN stmtseq ::= stmtseq fullstmt [2] IN bare_statement_expression ::= sideff PERLY_SEMICOLON [1]	$#x;
+$#{~$x};	block ::= PERLY_BRACE_OPEN remember stmtseq PERLY_BRACE_CLOSE [3] IN stmtseq ::= stmtseq fullstmt [2] IN bare_statement_expression ::= sideff PERLY_SEMICOLON [1]	$#{$x;};
+~$$x[0];	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN subscripted ::= scalar PERLY_BRACKET_OPEN expr PERLY_BRACKET_CLOSE [1] IN scalar ::= CAST_DOLLAR indirob [1]	$x->[0];
+${~$x}[0];	block ::= PERLY_BRACE_OPEN remember stmtseq PERLY_BRACE_CLOSE [3] IN stmtseq ::= stmtseq fullstmt [2] IN bare_statement_expression ::= sideff PERLY_SEMICOLON [1]	do { $x }->[0];
+~&+;	stmtseq ::= stmtseq fullstmt [2] IN bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN amper ::= PERLY_AMPERSAND indirob [1]	&+;
+~&%;	stmtseq ::= stmtseq fullstmt [2] IN bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN amper ::= PERLY_AMPERSAND indirob [1]	&%;
+my ~($x) ||= f();	termbinop ::= term ASSIGNOP term [1] IN myattrterm ::= KW_MY myterm [2] IN myterm ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	(my $x ||= f());
+my ~$x ||= f();	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [1] IN myattrterm ::= KW_MY myterm [2]	(my $x ||= f());
+my @r = ~(qw(a b)) x 2;	termbinop ::= term ASSIGNOP term [3] IN termbinop ::= term MULOP term [1] IN term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE [1]	(my(@r) = ((('a', 'b')) x 2));
+my @r = ~qw(a b) x 2;	bare_statement_expression ::= sideff PERLY_SEMICOLON [1] IN termbinop ::= term ASSIGNOP term [3] IN termbinop ::= term MULOP term [1]	(my(@r) = ((('a', 'b')) x 2));
+my @r = (1,2)~[0] x 2;	termbinop ::= term ASSIGNOP term [3] IN termbinop ::= term MULOP term [1] IN subscripted ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE PERLY_BRACKET_OPEN expr PERLY_BRACKET_CLOSE [4]	(my(@r) = (((1, 2))[0] x 2));

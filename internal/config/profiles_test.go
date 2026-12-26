@@ -441,3 +441,32 @@ inherits = ["base"]`
 		}
 	})
 }
+
+// TestProfileKeepsGenerateMissingTypesOff: a profile saved with the key false gives false when a fresh manager loads
+// and resolves it, and so does one that inherits from it.
+func TestProfileKeepsGenerateMissingTypesOff(t *testing.T) {
+	dir := t.TempDir()
+	off := false
+	cfg := NewDefaultConfig()
+	cfg.PSC.GenerateMissingTypes = &off
+	saved := NewProfileManager(dir, NewTemplateManager(dir))
+	if err := saved.SaveProfile(&Profile{Name: "off", Environment: "dev", Config: cfg}); err != nil {
+		t.Fatal(err)
+	}
+	if err := saved.SaveProfile(&Profile{Name: "child", Environment: "dev", Inherits: []string{"off"}, Config: &Config{}}); err != nil {
+		t.Fatal(err)
+	}
+	pm := NewProfileManager(dir, NewTemplateManager(dir))
+	if err := pm.LoadProfiles(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"off", "child"} {
+		got, err := pm.ResolveProfile(name, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.GetBool("psc", "generate_missing_types") {
+			t.Errorf("profile %s resolves generate_missing_types to true, want false", name)
+		}
+	}
+}

@@ -357,7 +357,7 @@ type PMBackupConfig struct {
 // PSCConfig represents configuration for the Perl Script Compiler
 type PSCConfig struct {
 	// TypeDefinitionsPath specifies the path to type definitions
-	TypeDefinitionsPath string `toml:"type_definitions_path" json:"type_definitions_path"`
+	TypeDefinitionsPath string `toml:"type_definitions_path,omitempty" json:"type_definitions_path,omitempty"`
 
 	// StrictMode enables more rigorous type checking
 	StrictMode bool `toml:"strict_mode" json:"strict_mode"`
@@ -365,8 +365,8 @@ type PSCConfig struct {
 	// WatchExclude specifies patterns to exclude from watch mode
 	WatchExclude []string `toml:"watch_exclude" json:"watch_exclude"`
 
-	// GenerateMissingTypes specifies whether to generate missing type definitions
-	GenerateMissingTypes bool `toml:"generate_missing_types" json:"generate_missing_types"`
+	// GenerateMissingTypes specifies whether to generate missing type definitions; nil is the default, true
+	GenerateMissingTypes *bool `toml:"generate_missing_types,omitempty" json:"generate_missing_types,omitempty"`
 
 	// CheckBeforeRun specifies whether to check types before running a script
 	CheckBeforeRun bool `toml:"check_before_run" json:"check_before_run"`
@@ -816,11 +816,10 @@ func NewDefaultConfig() *Config {
 			},
 		},
 		PSC: &PSCConfig{
-			TypeDefinitionsPath:  "$XDG_DATA_HOME/pvm/type_definitions",
-			StrictMode:           false,
-			WatchExclude:         []string{"**/node_modules/**", "**/.git/**", "**/local/**"},
-			GenerateMissingTypes: true,
-			CheckBeforeRun:       true,
+			TypeDefinitionsPath: "$XDG_DATA_HOME/pvm/type_definitions",
+			StrictMode:          false,
+			WatchExclude:        []string{"**/node_modules/**", "**/.git/**", "**/local/**"},
+			CheckBeforeRun:      true,
 			LSP: &PSCLSPConfig{
 				// Logging configuration - reasonable defaults
 				LogLevel: "info",

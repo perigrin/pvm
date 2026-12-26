@@ -1,5 +1,5 @@
 // ABOUTME: Tests for the symbols AnalyzeNode's table shows: a narrowed variable in its branch, subs and packages.
-// ABOUTME: The names and types are those the walk over lower's kinds records, as testdata/lowered's goldens hold them.
+// ABOUTME: The names and types are those testdata/reports's goldens hold.
 
 package infer_test
 
@@ -86,6 +86,9 @@ func TestNodeInferGuards(t *testing.T) {
 		{"sub f { my $v = shift; my $w; defined $w }", "f($x)", nil},
 		{"sub f { my $v = shift; $v = 1; defined $v }", "f($x)", nil},
 		{"sub f { my $v = shift; return 1 if $v; return defined $v }", "f($x)", nil},
+		// Nor does one of two parameters, or a guard given an element, of the variable beside it.
+		{"sub f { my ($v, $w) = @_; defined $w }", "f($x, 1)", nil},
+		{"my @x; sub is_ref { ref($_[0]) }", "is_ref($x[0])", nil},
 		{"sub blessed { 1 }", "blessed($x)", nil},
 		{"", "blessed($x)", nil},
 		{"use Scalar::Util 'blessed';", "Q::blessed($x)", nil},

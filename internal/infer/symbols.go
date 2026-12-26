@@ -1,5 +1,5 @@
 // ABOUTME: Symbol table for the PSC type inference engine.
-// ABOUTME: Defines Symbol, Scope and SymbolTable, which pass 1 fills and pass 2 narrows.
+// ABOUTME: Defines Symbol, Scope and SymbolTable, which the walk fills and narrows as it goes.
 
 package infer
 
@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
-	"strings"
 
 	"tamarou.com/pvm/internal/types"
 )
@@ -51,10 +50,7 @@ type Symbol struct {
 	Kind      SymbolKind
 	StartByte uint32
 	EndByte   uint32
-	// decl is the id of the declaration StartByte and EndByte are the span
-	// of, so a symbol Reanalyze replays takes its span from the edited tree
-	// rather than computing one; nil when it has no span. It is the id of
-	// whichever tree the walk read, so the table is bound to none.
+	// decl is the declaration StartByte and EndByte are the span of; nil when it has no span.
 	decl any
 	// proto is a lexical sub's prototype, parens included, "" where it has none, parens whether it is written in
 	// parentheses after the name, and body whether it has its body yet.
@@ -69,14 +65,15 @@ type Symbol struct {
 	was *Symbol
 
 	// PossibleUndef carries a declared call's own possible-undef mark
-	// (markPossibleUndef, calls.go) onto the variable its result was
+	// (markPossibleUndef) onto the variable its result was
 	// assigned to, so a later read of the variable -- not only the call
 	// expression itself -- still answers WarnPossibleUndef's default
 	// silence (perigrin, 2026-10-20): `my $class = blessed($self); ...
 	// bless({...}, $class)` silences the same way `bless({...},
-	// blessed($self))` does. Set or cleared on every assignment
-	// (narrow, ops.go), so a variable reassigned from an ordinary value
-	// loses a stale mark from an earlier one.
+	// blessed($self))` does. Set or cleared on every assignment, so a
+	// variable reassigned from an ordinary value loses a stale mark from an
+	// earlier one. An undef that one path alone may leave carries it too,
+	// as markPossible and joinWays say.
 	PossibleUndef bool
 	// undefAt is 1 + the byte where the variable, or the sub's return, was given the undef it may hold, 0 where that is
 	// not known or the undef is only possible.
@@ -84,6 +81,14 @@ type Symbol struct {
 	// earlierTurn marks an undef from before the loop being walked, which a turn before may have replaced, as enterLoop
 	// says: it is one more than the place of the loop's body, as place says, 0 for no mark.
 	earlierTurn int
+	// number is whether the variable holds what perl made as a number, `5` and not "5": the bit operators read the two
+	// apart, and Type does not, since a guard gives a string of digits an Int. UpdateType clears it.
+	number bool
+	// carried marks a variable of a loop that runs forever whose value a turn before may have left, as carry says.
+	carried bool
+	// opened is the type the variable was last given where code out of sight may have replaced its undef since: Type is then
+	// Scalar for the rest of the walk, and settleOpened puts opened back for the outline. It is Unknown otherwise.
+	opened types.Type
 
 	// list is what a sub AnalyzeNode read gives in list context, where ReturnType is what it gives in scalar context.
 	list listReturn
@@ -117,17 +122,15 @@ type Scope struct {
 type SymbolTable struct {
 	root    *Scope
 	current *Scope
-	// blockScopes is the scope pass 1 made for each block, keyed by the
-	// block's id, which pass 2 re-enters as it walks the block.
-	blockScopes map[any]*Scope
-	// frames is a stack of open PushFrame spans. update, Delete and
-	// ClearElementShadows each record, in the innermost open frame, the
-	// first touch of each name -- so PopFrame can hand back exactly the
+	// frames is a stack of open PushFrame spans, each every name's value from
+	// just before its first touch in the span, keyed by the scope that held
+	// it. update and set record, in the innermost open frame, the first
+	// touch of each name -- so PopFrame can hand back exactly the
 	// names a span mutated, without a Lookup sweep over every name it
 	// merely might have touched (the root cause of I10's cubic nested
 	// ternary). PopFrame passes what it held on to the frame around it,
 	// so a touch costs the same however many frames are open (V5).
-	frames []frame
+	frames []map[scopedName]Symbol
 	// holders is, for each name, the open scopes that hold it, outermost
 	// first, so the innermost is found without walking the chain: a chain
 	// of guards nests a scope at every level, and a walk per lookup per
@@ -200,9 +203,8 @@ func (st *SymbolTable) PutBack(log map[scopedName]entry) {
 
 // put writes sym as n's value in the scope n names, adding the scope to
 // the name's holders when it did not hold the name. It records no touch:
-// with a frame's before value, it is how a caller (UndoFrame, and branch,
-// flow.go) fully reverts a touch rather than joining the old and new
-// values the way walkJoined and loop (flow.go) do.
+// with a frame's before value, it is how a caller (UndoFrame) fully reverts
+// a touch rather than joining the old and new values.
 func (st *SymbolTable) put(n scopedName, sym Symbol) {
 	st.log(n)
 	if _, held := n.scope.symbols[n.name]; !held && n.scope.open {
@@ -233,49 +235,28 @@ func (st *SymbolTable) drop(n scopedName) {
 	}
 }
 
-// frame is one open PushFrame span's touches: each name's value from
-// just before its first touch in the span, keyed by the scope that held
-// it. Element guard shadows ("$a[0]", flow.go's guardVarName) are kept
-// apart from every other name: callers drop them or put them back but
-// never join them, and a write that clears an array's shadows touches
-// one per guard around it, which a caller joining the rest should not
-// have to step over at every level of a chain (V5).
-type frame struct {
-	vars, elems map[scopedName]Symbol
-}
-
-// PushFrame starts recording every name an update, Delete or
-// ClearElementShadows call touches from here on, until the matching
-// PopFrame.
+// PushFrame starts recording every name an update or set touches from here
+// on, until the matching PopFrame.
 func (st *SymbolTable) PushFrame() {
-	st.frames = append(st.frames, frame{map[scopedName]Symbol{}, map[scopedName]Symbol{}})
+	st.frames = append(st.frames, map[scopedName]Symbol{})
 }
 
-// Touched is every name but an element guard shadow the innermost open
-// span has touched so far, keyed by the scope that held it, each mapped
-// to its value from just before that first touch. A caller reads it
-// before PopFrame, which may hand the map on to the span around it.
+// Touched is every name the innermost open span has touched so far, keyed
+// by the scope that held it, each mapped to its value from just before that
+// first touch. A caller reads it before PopFrame, which may hand the map on
+// to the span around it.
 func (st *SymbolTable) Touched() map[scopedName]Symbol {
-	return st.frames[len(st.frames)-1].vars
-}
-
-// TouchedElems is every element guard shadow the innermost open span has
-// touched so far, as Touched says.
-func (st *SymbolTable) TouchedElems() map[scopedName]Symbol {
-	return st.frames[len(st.frames)-1].elems
+	return st.frames[len(st.frames)-1]
 }
 
 // PopFrame closes the span the matching PushFrame started. Each name it
 // touched is also a touch of the span around it, as merged says.
 func (st *SymbolTable) PopFrame() {
-	f := st.frames[len(st.frames)-1]
+	f := st.Touched()
 	st.frames = st.frames[:len(st.frames)-1]
-	if len(st.frames) == 0 {
-		return
+	if k := len(st.frames); k > 0 {
+		st.frames[k-1] = merged(f, st.frames[k-1])
 	}
-	parent := &st.frames[len(st.frames)-1]
-	parent.vars = merged(f.vars, parent.vars)
-	parent.elems = merged(f.elems, parent.elems)
 }
 
 // merged is parent with child's touches added, keeping parent's own
@@ -302,12 +283,10 @@ func merged(child, parent map[scopedName]Symbol) map[scopedName]Symbol {
 // would only grow every enclosing frame by touches that no longer matter
 // (V5).
 func (st *SymbolTable) UndoFrame() {
-	f := st.frames[len(st.frames)-1]
+	f := st.Touched()
 	st.frames = st.frames[:len(st.frames)-1]
-	for _, touched := range []map[scopedName]Symbol{f.vars, f.elems} {
-		for n, before := range touched {
-			st.put(n, before)
-		}
+	for n, before := range f {
+		st.put(n, before)
 	}
 }
 
@@ -330,13 +309,11 @@ func (st *SymbolTable) UndoFrameButSubs() {
 // a span of its own so that what it does to the variables around it is not
 // kept where it is written, while its own variables keep their types.
 func (st *SymbolTable) UndoFrameIn(inner *Scope) {
-	f := st.frames[len(st.frames)-1]
+	f := st.Touched()
 	st.frames = st.frames[:len(st.frames)-1]
-	for _, touched := range []map[scopedName]Symbol{f.vars, f.elems} {
-		for n, before := range touched {
-			if !n.scope.within(inner) {
-				st.put(n, before)
-			}
+	for n, before := range f {
+		if !n.scope.within(inner) {
+			st.put(n, before)
 		}
 	}
 }
@@ -360,10 +337,7 @@ func (st *SymbolTable) recordFrame(scope *Scope, name string, before Symbol) {
 	if len(st.frames) == 0 {
 		return
 	}
-	f := st.frames[len(st.frames)-1].vars
-	if strings.Contains(name, "[") {
-		f = st.frames[len(st.frames)-1].elems
-	}
+	f := st.Touched()
 	n := scopedName{scope, name}
 	if _, seen := f[n]; !seen {
 		f[n] = before
@@ -379,7 +353,7 @@ func NewSymbolTable() *SymbolTable {
 		symbols: make(map[string]Symbol),
 		open:    true,
 	}
-	return &SymbolTable{root: root, current: root, blockScopes: map[any]*Scope{}, holders: map[string][]*Scope{}}
+	return &SymbolTable{root: root, current: root, holders: map[string][]*Scope{}}
 }
 
 // Define adds sym to the current (innermost) scope, overwriting any
@@ -426,46 +400,13 @@ func (st *SymbolTable) EnterScope(name string) {
 	st.current = child
 }
 
-// Reenter makes s, a scope pass 1 made, current again, as a child of the
-// scope current now: a lookup in s then reaches what pass 2 defined
-// around it, a guard's shadows or a loop variable, before the scopes that
-// enclose it. ExitScope leaves it.
-func (st *SymbolTable) Reenter(s *Scope) {
-	s.parent = st.current
-	s.open = true
-	s.depth = st.current.depth + 1
-	st.current = s
-	for name := range s.symbols {
-		st.holders[name] = append(st.holders[name], s)
-	}
-}
-
 // scopeOf is the innermost scope on the current chain that holds name,
 // or nil.
-//
-// An element guard shadow, `$r[0]` (flow.go's guardVarName), speaks for
-// the @r its scope sees: a `my @r` in a scope nested inside it declares
-// another array, whose elements the shadow says nothing of, so there it
-// is hidden. perl 5.42 dies "Can't bless non-reference value" on `my @r
-// = ({}); if (ref $r[0]) { my @r = (undef); bless $r[0], "Foo" }`.
 func (st *SymbolTable) scopeOf(name string) *Scope {
-	h := st.holders[name]
-	if len(h) == 0 {
-		return nil
+	if h := st.holders[name]; len(h) > 0 {
+		return h[len(h)-1]
 	}
-	s := h[len(h)-1]
-	if array, _, ok := strings.Cut(name, "["); ok && strings.HasPrefix(array, "$") {
-		if a := st.holders["@"+array[1:]]; len(a) > 0 && a[len(a)-1].depth > s.depth {
-			return nil
-		}
-	}
-	return s
-}
-
-// inScope reports whether s is on the current chain: the current scope or
-// one that encloses it.
-func (st *SymbolTable) inScope(s *Scope) bool {
-	return s.open
+	return nil
 }
 
 // Unreached marks the rest of the current scope as code that never runs,
@@ -485,7 +426,7 @@ func (st *SymbolTable) Unreached() {
 // Hoist starts a named sub's declaration and returns the func that ends
 // it. perl defines a named sub at compile time, wherever it is written,
 // so what its declaration does to a name around it -- the write-widening
-// and return type decl (infer.go) records -- survives an unreached
+// and return type it records -- survives an unreached
 // scope's undo: ExitScope puts it back. perl 5.42 prints ok for `my $p =
 // undef; eval { die "x"; sub w { $p = {} } }; w(); bless $p, "Foo";
 // print "ok\n"`.
@@ -626,20 +567,11 @@ func (st *SymbolTable) set(n scopedName, sym Symbol) {
 	st.put(n, sym)
 }
 
-// remove deletes n from the scope n names, recording the touch as Delete
-// does, for a caller that already holds the scope.
-func (st *SymbolTable) remove(n scopedName) {
-	if sym, ok := n.scope.symbols[n.name]; ok {
-		st.recordFrame(n.scope, n.name, sym)
-		st.drop(n)
-	}
-}
-
 // UpdateType walks the scope chain from the current scope to root, looking
 // for the first scope that contains name.  If found, it updates the symbol's
 // Type to typ and returns true.  If no scope contains name, it returns false.
 func (st *SymbolTable) UpdateType(name string, typ types.Type) bool {
-	return st.update(name, func(sym *Symbol) { sym.Type = typ })
+	return st.update(name, func(sym *Symbol) { sym.Type, sym.opened, sym.number = typ, types.Unknown, false })
 }
 
 // UpdateElemType records the element type of an aggregate, joining it with
@@ -696,9 +628,30 @@ func (st *SymbolTable) UpdateClassType(name string, className string) bool {
 	return st.update(name, func(sym *Symbol) { sym.ClassType = className })
 }
 
+// updateNumber sets the number mark of the symbol name.
+func (st *SymbolTable) updateNumber(name string, v bool) {
+	st.update(name, func(sym *Symbol) { sym.number = v })
+}
+
+// settleOpened gives each variable of s and the scopes in it that is still open the type it was last given.
+func (s *Scope) settleOpened() {
+	for name, sym := range s.symbols {
+		if sym.opened != types.Unknown {
+			sym.Type, sym.opened = sym.opened, types.Unknown
+			s.symbols[name] = sym
+		}
+	}
+	for _, c := range s.children {
+		c.settleOpened()
+	}
+}
+
 // joinUndef joins what s says of its undef into what sym says: one that a path certainly gives is no less so where another
 // path gives a possible one.
 func (sym *Symbol) joinUndef(s Symbol) {
+	if sym.opened != s.opened {
+		sym.opened = types.Unknown
+	}
 	sym.undefAt = cmp.Or(sym.undefAt, s.undefAt)
 	sym.PossibleUndef = (sym.PossibleUndef || s.PossibleUndef) && sym.undefAt == 0
 }
@@ -707,49 +660,12 @@ func (sym *Symbol) joinUndef(s Symbol) {
 // looking for the first scope that contains name. If found, it updates the
 // symbol's PossibleUndef to v and returns true.
 func (st *SymbolTable) UpdatePossibleUndef(name string, v bool) bool {
-	return st.update(name, func(sym *Symbol) { sym.PossibleUndef, sym.earlierTurn = v, 0 })
+	return st.update(name, func(sym *Symbol) { sym.PossibleUndef, sym.earlierTurn, sym.carried = v, 0, false })
 }
 
 // endTurn takes the mark of an earlier turn off name, whose undef is certain from here on.
 func (st *SymbolTable) endTurn(name string) {
 	st.update(name, func(sym *Symbol) { sym.earlierTurn = 0 })
-}
-
-// Delete removes name from the first scope on the current chain that holds
-// it. A name no scope on the chain holds is a no-op.
-func (st *SymbolTable) Delete(name string) {
-	if s := st.scopeOf(name); s != nil {
-		st.remove(scopedName{s, name})
-	}
-}
-
-// ClearElementShadows drops every $name[N] shadow guardShadows defined for
-// the array named name (flow.go's guardVarName), from every scope on the
-// current chain: a shift, a splice, an element write or a whole-array
-// write moves or replaces what sits at each index, so a guard's shadow
-// from before it no longer answers for what a read finds there after it.
-func (st *SymbolTable) ClearElementShadows(name string) {
-	prefix := "$" + name + "["
-	for s := st.current; s != nil; s = s.parent {
-		for k, sym := range s.symbols {
-			if strings.HasPrefix(k, prefix) {
-				st.recordFrame(s, k, sym)
-				st.drop(scopedName{s, k})
-			}
-		}
-	}
-}
-
-// CurrentPackage returns the name of the nearest ancestor scope (inclusive)
-// that was created by a package declaration, or "main" if none is found.
-func (st *SymbolTable) CurrentPackage() string {
-	for s := st.current; s != nil; s = s.parent {
-		if s.parent == nil {
-			// The root is always the implicit package scope
-			return s.Name
-		}
-	}
-	return "main"
 }
 
 // scopedName is a variable as the scope that declares it holds it.

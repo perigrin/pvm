@@ -1,5 +1,5 @@
 // ABOUTME: Holds the known-miss list, the three fixture lists and the goldens' checksums to one another and to infer.
-// ABOUTME: TestAcceptedLostReports pins the true reports the old walk gives and AnalyzeNode is accepted not to.
+// ABOUTME: TestAcceptedLostReports pins the true reports infer is accepted not to give.
 
 package infer_test
 
@@ -48,7 +48,7 @@ func TestKnownMissListTwoWay(t *testing.T) {
 	problems(t, l.Check(map[string]bool{"flow/a.pl": true, "flow/b.pl": false}),
 		"flow/a.pl: listed as a known miss but matches", "flow/b.pl: does not match")
 
-	matches, _ := loweredMatches(t)
+	matches, _ := reportMatches(t)
 	for fx := range readFixtureList(t, "never-matched.txt") {
 		delete(matches, fx)
 	}
@@ -109,7 +109,7 @@ func TestKnownMissG8FixtureListed(t *testing.T) {
 	l := parseMisses(t, missLine("flow/a.pl"))
 	problems(t, unlistedG8(map[string]string{"flow/a.pl": g8, "flow/b.pl": g8, "flow/c.pl": "sym $x Str\n"}, l), "flow/b.pl")
 
-	reports, err := loweredReports()
+	reports, err := fixtureReports()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,17 +157,17 @@ func TestLoweredFixturesPartitioned(t *testing.T) {
 		}
 	}
 	matching := readFixtureList(t, "matching.txt")
-	problems(t, partition(loweredFixtures(t), matching, misses, readFixtureList(t, "never-matched.txt")))
+	problems(t, partition(reportFixtures(t), matching, misses, readFixtureList(t, "never-matched.txt")))
 	if n := len(matching) + len(misses); n < matchedFloor {
 		t.Errorf("matching.txt and known-miss.txt hold %d fixtures, and %d have matched: one that no longer matches is a "+
 			"regression or a known miss", n, matchedFloor)
 	}
 }
 
-// goldenSums is goldens.sha256: each golden's checksum, by its path under loweredDir.
+// goldenSums is goldens.sha256: each golden's checksum, by its path under reportsDir.
 func goldenSums(t *testing.T) map[string]string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(loweredDir, "goldens.sha256"))
+	data, err := os.ReadFile(filepath.Join(reportsDir, "goldens.sha256"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestPerlRecordedGoldensUnedited(t *testing.T) {
 		t.Fatal("goldens.sha256 pins nothing")
 	}
 	for name, want := range sums {
-		data, err := os.ReadFile(filepath.Join(loweredDir, filepath.FromSlash(name)))
+		data, err := os.ReadFile(filepath.Join(reportsDir, filepath.FromSlash(name)))
 		if err != nil {
 			t.Error(err)
 			continue
@@ -205,13 +205,13 @@ func TestPerlRecordedGoldensUnedited(t *testing.T) {
 
 // TestPerlRecordedGoldensManifestComplete: every golden is pinned, and every pin is of a golden.
 func TestPerlRecordedGoldensManifestComplete(t *testing.T) {
-	paths, err := filepath.Glob(filepath.Join(loweredDir, "*", "*.golden"))
+	paths, err := filepath.Glob(filepath.Join(reportsDir, "*", "*.golden"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var goldens []string
 	for _, p := range paths {
-		rel, err := filepath.Rel(loweredDir, p)
+		rel, err := filepath.Rel(reportsDir, p)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -224,10 +224,10 @@ func TestPerlRecordedGoldensManifestComplete(t *testing.T) {
 	problems(t, partition(goldens, pinned))
 }
 
-// TestAcceptedLostReports: one program for each kind of true report the walk over lower's kinds gives and AnalyzeNode
-// does not. That each is accepted is the orchestrator's call of 2026-12-25 and no ruling of perigrin's. A row that
-// starts to be reported fails: take it out, and correct the README's "Elements and captures". perl is what perl 5.42.0 -w
-// says of the program, and dies whether it dies there or warns and goes on.
+// TestAcceptedLostReports: one program for each kind of true report infer does not give. That each is accepted is the
+// orchestrator's call of 2026-12-25 and no ruling of perigrin's. A row that starts to be reported fails: take it out,
+// and correct the README's "Elements and captures". perl is what perl 5.42.0 -w says of the program, and dies whether it
+// dies there or warns and goes on.
 func TestAcceptedLostReports(t *testing.T) {
 	reports := func(src string) []infer.Diagnostic {
 		_, res, _ := indexed(t, load.INC{}, src)
@@ -250,12 +250,10 @@ func TestAcceptedLostReports(t *testing.T) {
 			"the walk cannot tell which element holds the 5, so it does not know what the slot written holds"},
 		{`use strict; my %h = (a=>5); delete $h{a}; close $h{a};`, "Can't use an undefined value as a symbol reference", true,
 			"after a delete the walk takes the slot as unknown, not as empty"},
-		{`my $x = 5; ($x) = (undef); print $x + 1;`, "Use of uninitialized value $x in addition (+)", false,
-			"a list assignment does not say which value each variable gets"},
 		{`sub f { 1 } my @a = (5); f(@a); close $a[0];`, "close() on unopened filehandle 5", false,
 			"what a container holds is forgotten once a reference to it is taken or a sub gets it, whatever the sub does"},
 		{`my ($n) = sysread(NOFH, my $buf, 1); print $n + 1;`, "Use of uninitialized value $n in addition (+)", false,
-			"a list assignment does not say which value each variable gets, and the undef is only possible"},
+			"the undef is only possible"},
 		{`use strict; seek("FH", 0, 0);`, "seek() on unopened filehandle FH", false,
 			"a string names a handle, and no type says whether one of that name is open"},
 	} {

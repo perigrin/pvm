@@ -1,4 +1,4 @@
-// ABOUTME: Tests for the lowered path's variable, subscript and match rules: what a bound match, a hash element and a slot's context are typed.
+// ABOUTME: Tests for the variable, subscript and match rules: what a bound match, a hash element and a slot's context are typed.
 // ABOUTME: Each case cites perl 5.42 -w's verdict, and each fix carries a control perl reports that must stay reported.
 
 package infer_test

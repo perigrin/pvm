@@ -186,7 +186,7 @@ func getPSCBool(c *PSCConfig, key string) bool {
 	case "strict_mode":
 		return c.StrictMode
 	case "generate_missing_types":
-		return c.GenerateMissingTypes
+		return c.GenerateMissingTypes == nil || *c.GenerateMissingTypes
 	case "check_before_run":
 		return c.CheckBeforeRun
 	}

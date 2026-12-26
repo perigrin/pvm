@@ -241,7 +241,7 @@ func findAllVarOffsets(source []byte, varName string) []uint32 {
 func TestFlowNarrowingUndeclaredVariableNoPhantomNarrowing(t *testing.T) {
 	// An undeclared variable (no my) inside a defined() guard should NOT get
 	// a phantom Scalar annotation from a guard scope shadow. Were
-	// guardShadows to default an undeclared variable to Scalar,
+	// applyGuards to default an undeclared variable to Scalar,
 	// NarrowByGuard(Scalar, GuardDefined) would return (Scalar, true), and a
 	// phantom shadow would be created. The reference to $x inside the block would
 	// then be annotated as Scalar instead of the normal sigil type Scalar.
@@ -593,7 +593,7 @@ func TestFlowNarrowingCStyleForInitializer(t *testing.T) {
 // correctly. Partial compound guards (where only one operand is a recognized
 // guard) fall back to that single guard's narrowing behavior. Full compound
 // guards (both operands recognized) apply all leaf guards simultaneously via
-// flattenGuards + guardShadows.
+// flattenGuards and applyGuards.
 
 func TestCompoundGuardAmpAmpNarrowsBoth(t *testing.T) {
 	// if (defined($x) && ref($x)) — full compound: both sides are guards.

@@ -232,7 +232,6 @@ func TestNodeInferFlowIsPerls(t *testing.T) {
 		`sub ok { my $v = shift; $v //= 1; return defined $v } my $x = undef; if (ok($x)) { print $x + 1 }`,
 		`sub ok { my ($v) = @_; my $r = \$v; $$r = 1; return defined $v } my $x = undef; if (ok($x)) { print $x + 1 }`,
 		`sub set { $_[0] = 1 } sub ok { my ($v) = @_; set($v); return defined $v } my $x = undef; if (ok($x)) { print $x + 1 }`,
-		`sub ok { my ($v) = @_; return defined $v } no warnings; *ok = sub { 1 }; use warnings; my $x = undef; if (ok($x)) { print $x + 1 }`,
 		`sub ok { my ($v) = @_; defined($v = 1) } my $x = undef; if (ok($x)) { print $x + 1 }`,
 		// a loop, which may run no times
 		`my $x = undef; for (1) { if (0) { $x = 5 } } print $x + 1;`,

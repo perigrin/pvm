@@ -4,7 +4,6 @@
 package infer
 
 import (
-	"cmp"
 	"slices"
 	"strings"
 
@@ -52,6 +51,11 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return w.thing(w.text(n.Child(r, 0)))
 	case rDo:
 		w.children(n, r)
+		if ruleText(n.Rule(r)) == "termdo ::= KW_DO block" {
+			if rs := w.implicitReturn(n.Child(r, 1)); rs.known && rs.t != types.Unknown {
+				w.lists[n.ID()] = rs.list
+			}
+		}
 		if items, ok := w.parenthesized(n.Child(r, 1)); ok && len(items) > 0 {
 			w.checkBuiltinArity("do", n, items) // `do($x, $x)`; a block is none, and `do()` is do of an empty list
 		}
@@ -70,14 +74,13 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return types.Unknown
 	case rWord, rGlob, rLoopex, rSlice:
 		if kind == rLoopex {
-			label := ""
-			if n.Children(r) > 1 {
-				label = cmp.Or(w.text(n.Child(r, 1)), "?") // an expression may name any loop
-			}
-			w.jumps = append(slices.Clip(w.jumps), label)
+			w.jumps = append(slices.Clip(w.jumps), w.jumpLabel(n, r))
 		}
 		// None of these is typed: a word is a name, qw's value is its context's, and the rest are not read.
 		w.children(n, r)
+		if kind == rLoopex {
+			w.jump(w.text(n.Child(r, 0)), w.jumpLabel(n, r))
+		}
 		if ruleText(n.Rule(r)) == "term ::= BAREWORD" {
 			w.checkBareword(n)
 		}
@@ -95,6 +98,9 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		} else {
 			w.checkGlobal(n, sigil, name)
 			w.nameVar(n, sigil+name, types.Unknown)
+			if sigil != "$" { // for a sub's return, read once its scope is closed
+				w.lists[n.ID()] = listReturn{{t: w.ownElems(n), many: true}}
+			}
 			if t, ok := w.capture(name); ok && sigil == "$" {
 				return t
 			}
@@ -139,7 +145,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return w.ternary(n, r)
 	case rRefgen:
 		w.children(n, r)
-		w.escape(n.Child(r, 1)) // it may be written through later
+		w.escapeElems(n.Child(r, 1)) // it may be written through later
 		if sigil, _, ok := w.variable(n.Child(r, 1)); ok {
 			if sigil == "$" && w.typeOf(n.Child(r, 1)) == types.Glob {
 				return types.GlobRef
@@ -178,6 +184,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return t
 	case rPattern:
 		w.children(n, r)
+		w.opens(n, r)
 		return w.pattern(n)
 	}
 	return w.statement(kind, n, r)
@@ -285,8 +292,16 @@ func (w *nodeWalk[N]) infix(n N, op, shapes string, l, r N) types.Type {
 	if len(sigs) == 0 {
 		return types.Unknown
 	}
+	form, known := w.bitForm(sigs, l, r)
+	if known && len(form) < len(sigs) {
+		w.numbers[n.ID()] = form[0].Returns == types.Int
+	}
+	sigs = form
 	w.checkOperand(l, builtinArgType(sigs, 0), op, "left")
-	w.checkOperand(r, patternType(op, builtinArgType(sigs, 1)), op, "right")
+	w.checkOperand(r, builtinArgType(sigs, 1), op, "right")
+	if !known {
+		return types.Unknown
+	}
 	result := builtinReturns(sigs, types.UnknownCtx)
 	if op == "<=>" {
 		return spaceshipResult(w.typeOf(l), w.typeOf(r), result)
@@ -320,6 +335,10 @@ func (w *nodeWalk[N]) prefix(n N, r int) types.Type {
 	}
 	if op == "-" && types.IsSubtype(t, types.Num) {
 		return t
+	}
+	sigs, known := w.bitForm(sigs, operand)
+	if !known {
+		return types.Unknown
 	}
 	return builtinReturns(sigs, types.UnknownCtx)
 }
@@ -357,6 +376,7 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	head := n.Child(r, 0)
 	if head.Symbol() == "FUNC" && n.Children(r) == 1 {
 		// A string that interpolates, or a command, is a FUNC of its own.
+		w.opens(n, r)
 		if t := w.thing(w.text(head)); t != types.Unknown || strings.HasPrefix(w.text(head), "qx") || strings.HasPrefix(w.text(head), "`") {
 			return t
 		}
@@ -419,7 +439,7 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 		if c := n.Child(r, n.Children(r)-1); base == "eval" && c.Symbol() == "block" {
 			w.returns = &subReturns{known: true}
 			w.evalBlock(n, func() { w.children(n, r) })
-			if last, ok := w.lastExpr(c); ok && *w.returns == (subReturns{known: true}) {
+			if last, ok := w.lastExpr(c); ok && w.returns.known && w.returns.t == types.Unknown {
 				w.evals[n.ID()] = oneValue(w.typeOf(last))
 			}
 		} else {
@@ -443,6 +463,7 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	if base == "split" {
 		w.match = match // split's pattern sets no groups
 	}
+	w.opens(n, r)
 	if w.writesAlias(n, "$_", args...) { // a map or grep block writes the list's values through it
 		w.escape(args...)
 	}
@@ -458,8 +479,11 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	if base == "return" {
 		w.returned(n, args)
 	}
+	if base == "wantarray" && w.returns != nil {
+		w.returns.wantarray = true
+	}
 	if base == "undef" {
-		w.escape(args...)
+		w.escapeElems(args...)
 		for _, a := range args {
 			if sigil, name, ok := w.variable(a); ok {
 				w.st.endTurn(sigil + name)
@@ -523,7 +547,9 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 
 // assign types an assignment and narrows the variable it writes to what it is given. Parentheses on the left make it
 // a list assignment, as perl reads it: the right is in list context, and a scalar declared first in the list takes
-// the first element, so `my ($x) = @a` is an element of @a where `my $x = @a` is its count.
+// the first element, so `my ($x) = @a` is an element of @a where `my $x = @a` is its count. As a scalar a list
+// assignment is the count of its right side, whatever that holds, and in a list the variables on its left: perl 5.42.0
+// prints 2 for `my $n = (my ($y) = (undef)); print $n + 1`.
 func (w *nodeWalk[N]) assign(n N, r int) types.Type {
 	l, op, rt := n.Child(r, 0), w.text(n.Child(r, 1)), n.Child(r, 2)
 	target, lrule := w.unwrap(l)
@@ -533,6 +559,13 @@ func (w *nodeWalk[N]) assign(n N, r int) types.Type {
 		inner = target.Child(0, 1)
 	}
 	items, listAssign := w.parenthesized(inner)
+	if listAssign && len(items) > 0 && (op != "=" || len(items) == 1 && strings.HasSuffix(lrule, " attrlist")) {
+		// perl 5.42.0 gives $e the count of @n in `my ($e) :shared = @n` and in `my ($d, $e) ||= @n`, which leaves $d.
+		last := items[len(items)-1]
+		if sigil, _, ok := w.variable(last); ok && sigil == "$" {
+			inner, listAssign = last, false
+		}
+	}
 	sigil, name, single := w.variable(inner)
 	switch {
 	case listAssign || single && sigil != "$":
@@ -543,40 +576,42 @@ func (w *nodeWalk[N]) assign(n N, r int) types.Type {
 	t := w.walk(rt)
 	w.walk(l)
 	w.dropFacts(l)
+	w.opens(n, r)
 	if !w.checkAliased(n, l, op, "infix") {
 		return types.Unknown
 	}
 	if listAssign {
-		if !declared {
-			for _, item := range items {
-				if s, nm, ok := w.variable(item); ok {
-					if typ, named := sigilTypes[s]; named {
-						w.forgetElements(s + nm)
-						w.st.UpdateType(s+nm, typ)
-					}
-				}
-			}
+		var got *guardResult
+		if len(items) > 0 && !(declared && w.bindsCaptures(items, rt)) {
+			got = w.assignItems(items, rt, t)
+		}
+		if op != "=" {
 			return t
 		}
-		if len(items) == 0 || w.bindsCaptures(items, rt) {
-			return t
-		}
-		if sigil, name, single = w.variable(items[0]); !single {
-			return t
-		}
-		if sigil == "$" {
-			t = w.firstElement(rt, t)
+		w.ranThrough[n.ID()] = got
+		w.lists[n.ID()] = w.held(items)
+		return types.Int
+	}
+	if single && sigil == "$" && op == "=" {
+		// `my $x = (1, 2)` is the last, as perl's comma operator gives it.
+		if last, ok := w.parenthesized(rt); ok && len(last) > 1 {
+			rt = last[len(last)-1]
+			t = w.valueOf(rt)
 		}
 	}
 	if !single {
 		if op != "=" {
-			t = compoundOf(op, w.typeOf(l), t, w.core.operator(op, "infix"))
+			t = w.compound(op, l, rt, w.typeOf(l), t)
 		}
 		value := t
 		if op == "=" {
 			value = w.valueOf(rt)
 		}
 		w.writeElement(l, value)
+		if op == "=" && w.assignsList(l) {
+			w.lists[n.ID()] = listReturn{{t: oneValue(t), many: w.flattens(l)}}
+			return types.Int
+		}
 		return t
 	}
 	full := sigil + name
@@ -586,15 +621,167 @@ func (w *nodeWalk[N]) assign(n N, r int) types.Type {
 			w.st.UpdateType(full, sigilTypes[sigil])
 		}
 	}
+	number := op == "=" && w.madeNumber(rt)
 	if op != "=" {
-		t = compoundOf(op, w.lookupVar(sigil, name), t, w.core.operator(op, "infix"))
+		t = w.compound(op, l, rt, w.lookupVar(sigil, name), t)
+		// `||=`, which CORE.tpm says gives a Scalar, may leave what the variable held.
+		number = numberType(t) && builtinReturns(w.core.operator(op, "infix"), types.UnknownCtx) != types.Scalar
+		if t == types.Unknown {
+			w.st.UpdateType(full, sigilTypes[sigil])
+		}
 	}
-	return w.narrow(sigil, name, rt, t)
+	was, _ := w.st.Lookup(full)
+	t = w.narrow(sigil, name, rt, t)
+	w.st.update(full, func(s *Symbol) {
+		s.number = number && sigil == "$"
+		s.carried = s.carried || was.carried && op != "=" // `$x ||= 5` may keep it
+	})
+	return t
+}
+
+// compound is what the compound assignment op leaves in the target l, which held old, given rt of type t.
+func (w *nodeWalk[N]) compound(op string, l, rt N, old, t types.Type) types.Type {
+	sigs, known := w.bitForm(w.core.operator(op, "infix"), l, rt)
+	if !known {
+		return types.Unknown
+	}
+	return compoundOf(op, old, t, sigs)
+}
+
+// assignsList is whether l, the left of an assignment and no variable or `my`, makes it a list assignment: a slice, a
+// whole aggregate behind a reference, or `local` of a list.
+func (w *nodeWalk[N]) assignsList(l N) bool {
+	u, rule := w.unwrap(l)
+	switch nodeRules[rule] {
+	case rLocal:
+		sigil, _, ok := w.variable(u.Child(0, 1))
+		return ok && sigil != "$" || w.isParens(u.Child(0, 1)) || w.assignsList(u.Child(0, 1))
+	case rSlice, rCast, rVariable:
+		return w.flattens(l)
+	}
+	return false
+}
+
+// held is the list items, the left of a list assignment, are once it is done: what each variable now holds.
+func (w *nodeWalk[N]) held(items []N) listReturn {
+	var l listReturn
+	for _, item := range items {
+		it := listItem{many: w.flattens(item)}
+		if sigil, name, ok := w.variable(item); ok && sigil != "$" {
+			it.t = w.ownElems(item)
+		} else if sym, found := w.st.Lookup("$" + name); ok && found {
+			it.t, it.undef = sym.Type, sym.undefAt
+		}
+		l = append(l, it)
+	}
+	return l
+}
+
+// itemType is n's type as an item of a list, where a list assignment is not the count it is as a scalar.
+func (w *nodeWalk[N]) itemType(n N) types.Type {
+	if _, _, ok := w.assignment(n); ok {
+		u, _ := w.unwrap(n)
+		if l, ok := w.lists[u.ID()]; ok {
+			return l.elem()
+		}
+	}
+	if items, ok := w.parenthesized(n); ok && len(items) == 1 {
+		return w.itemType(items[0])
+	}
+	return w.typeOf(n)
+}
+
+// assignItems gives each variable of the list items the item of rt, typed t, at its place, and an array or a hash the
+// rest. What each is given is read before any changes, as `($x, $y) = ($y, $x)` does. It returns what the assignment
+// says where it is true, so rt gave something: a scalar's undef is not that of a list with nothing in it.
+func (w *nodeWalk[N]) assignItems(items []N, rt N, t types.Type) (got *guardResult) {
+	if sigil, name, ok := w.variable(items[0]); ok && sigil != "$" { // it takes the whole
+		w.forgetElements(sigil + name)
+		w.st.UpdateType(sigil+name, sigilTypes[sigil])
+		w.narrow(sigil, name, rt, t)
+		return nil
+	}
+	type value struct {
+		full, class string
+		init        N // the expression that gives it, where one does
+		alone       bool
+		t, elem     types.Type
+		possible    bool
+		undefAt     int
+	}
+	l := w.inList(rt)
+	var values []value
+	placed := true // whether the place of each item so far is known
+	for k, item := range items {
+		sigil, name, ok := w.variable(item)
+		v := value{full: sigil + name, t: sigilTypes[sigil]}
+		switch {
+		case !ok || v.t == types.Unknown || !placed:
+		case sigil == "$":
+			it := l.at(k)
+			v.t, v.possible, v.undefAt = it.t, it.possible(), it.undef
+			if it.undef == unplaced {
+				v.undefAt = 1 + rt.Span().Start
+			}
+			if v.init, v.alone = w.source(rt, k); v.alone {
+				if own := w.typeOf(v.init); own != types.Unknown && own&aggregateBits == 0 {
+					v.t = own
+				}
+				u, _ := w.unwrap(v.init)
+				v.class, v.possible, v.undefAt = w.class[u.ID()], w.markedPossibleUndef(v.init), w.undefGiven(v.init, v.t)
+			} else if some := l.notEmpty().at(k).t; some != v.t {
+				got = compound("&&", got, &guardResult{VarName: v.full, Type: some})
+			}
+		default:
+			v.elem = l.from(k).elem()
+		}
+		if placed = placed && (ok && sigil == "$" || !ok && !w.flattens(item) || w.text(item) == "undef"); v.t != types.Unknown {
+			values = append(values, v)
+		}
+	}
+	for _, v := range values {
+		w.forgetElements(v.full)
+		w.st.UpdateType(v.full, v.t)
+		if v.elem != types.Unknown && v.full[0] == '@' {
+			w.st.UpdateElemType(v.full, v.elem)
+		}
+		if v.full[0] == '$' {
+			if v.alone {
+				w.recordElemType("$", v.full[1:], v.init)
+			}
+			w.st.UpdateClassType(v.full, v.class)
+			w.st.UpdatePossibleUndef(v.full, v.possible)
+			w.st.update(v.full, func(s *Symbol) { s.undefAt = v.undefAt })
+		}
+	}
+	return got
+}
+
+// source is the expression in the list n that alone gives the item at place k; false where what gives it is a call whose
+// list is known, or an item before it may be any number of values.
+func (w *nodeWalk[N]) source(n N, k int) (N, bool) {
+	flat := []N{n}
+	for i := 0; i < len(flat); {
+		if items, ok := w.parenthesized(flat[i]); ok {
+			flat = slices.Concat(flat[:i], items, flat[i+1:])
+			continue
+		}
+		if i == k {
+			u, rule := w.unwrap(flat[i])
+			_, listed := w.lists[u.ID()]
+			return flat[i], !listed && nodeRules[rule] != rTernary
+		}
+		if w.flattens(flat[i]) {
+			break
+		}
+		i++
+	}
+	return n, false
 }
 
 // narrow sets the variable sigil+name, just assigned init's value of type t, to the type it now holds: a scalar given
-// an aggregate holds its count, `my $n = () = f()` holds a count, and an array or a hash is never anything else
-// whatever fills it.
+// an aggregate holds its count, and an array or a hash is never anything else whatever fills
+// it.
 func (w *nodeWalk[N]) narrow(sigil, name string, init N, t types.Type) types.Type {
 	full := sigil + name
 	if sigil == "$" && (t == types.Array || t == types.Hash || t == types.List) {
@@ -603,10 +790,6 @@ func (w *nodeWalk[N]) narrow(sigil, name string, init N, t types.Type) types.Typ
 		}
 	} else if sigil == "$" {
 		t = scalarOf(t)
-	}
-	if sigil == "$" && w.isCountOf(init) {
-		w.st.UpdateType(full, types.Int)
-		return types.Int
 	}
 	w.recordElemType(sigil, name, init)
 	if agg, ok := sigilTypes[sigil]; ok && sigil != "$" && t != types.Unknown && t != types.List {
@@ -626,14 +809,4 @@ func (w *nodeWalk[N]) narrow(sigil, name string, init N, t types.Type) types.Typ
 		w.st.update(full, func(s *Symbol) { s.undefAt = at })
 	}
 	return t
-}
-
-// isCountOf reports whether n is the inner `() = EXPR` of the count-of idiom.
-func (w *nodeWalk[N]) isCountOf(n N) bool {
-	u, rule := w.unwrap(n)
-	if rule != "termbinop ::= term ASSIGNOP term" {
-		return false
-	}
-	items, ok := w.parenthesized(u.Child(0, 0))
-	return ok && len(items) == 0
 }

@@ -1,5 +1,5 @@
 // ABOUTME: AnalyzeNode's parameter types: a named sub's parameters, typed by what its body hands them to.
-// ABOUTME: The walk over cst.Node of calls.go's subParams, unpacksArgs, shiftParam and paramTypes, and its builtin-call reads.
+// ABOUTME: How a sub unpacks its parameters, and the builtin calls its body makes of them.
 
 package infer
 
@@ -159,6 +159,9 @@ func (w *nodeWalk[N]) paramTypes(body N, params []string) []types.Type {
 			case rBinop:
 				l, rt := n.Child(r, 0), n.Child(r, 2)
 				sigs := w.core.candidates(w.text(n.Child(r, 1)), "infix", w.shape(l)+w.shape(rt), w.ctx[n.ID()])
+				if num, _, ok := bitForms(sigs); ok && w.numbers[n.ID()] {
+					sigs = num
+				}
 				if len(sigs) > 0 {
 					constrain(l, builtinArgType(sigs, 0))
 					constrain(rt, builtinArgType(sigs, 1))
@@ -197,9 +200,17 @@ func (w *nodeWalk[N]) builtinCall(n N) (string, []N, bool) {
 	return strings.TrimPrefix(w.text(u.Child(0, 0)), "CORE::"), args, true
 }
 
-// succeeded is actual, the type of n, as a slot judges it where n is a call of a builtin: without the Undef CORE.tpm
-// says it gives only when it fails (its Maybe[T] return), as calls.go's succeeded judges it. `scalar` hands on its
-// argument's result, and a type that is only Undef is kept.
+// succeeded is actual, the type of n, as a slot judges it when n is a call
+// to a builtin: without the Undef CORE.tpm says it gives only when it
+// fails, its Maybe[T] return. fileno is Int|Undef, undef for a closed handle,
+// and perl 5.42 -w is silent on `fileno(STDOUT) . ">"`; read, getsockopt
+// and prototype are the same. A builtin the file overrides is a user sub. `scalar` hands on its argument's result.
+// A type that is only Undef, `undef()`'s, is kept, and so is anything
+// that is no builtin's result. It is a second chance, never a rewrite: a Scalar or an
+// Any satisfies a slot as it is.
+//
+// Only a call's own result is judged so; markedPossibleUndef judges a variable
+// that holds one, and what a sub returns of one.
 func (w *nodeWalk[N]) succeeded(n N, actual types.Type) types.Type {
 	if items, ok := w.parenthesized(n); ok && len(items) == 1 {
 		return w.succeeded(items[0], actual)

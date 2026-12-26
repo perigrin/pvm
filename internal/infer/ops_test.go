@@ -16,6 +16,20 @@ func TestArrayInConcatIsItsCount(t *testing.T) {
 	wantSilent(t, `my @arr = (1, 2, 3); print @arr . "x";`)
 }
 
+// TestBindQrIsAMatch: qr// to the right of =~ or !~ is the pattern of a match, `"b" =~ qr/b/` giving 1 in perl 5.42.0, and
+// alone it is a Regexp.
+func TestBindQrIsAMatch(t *testing.T) {
+	for text, want := range map[string]types.Type{
+		"$x =~ qr/b/": types.Boolean | types.Str, "$x !~ qr{b}i": types.Boolean, "qr/b/": types.Regex,
+	} {
+		src := []byte("my $x = 'b'; my $r = " + text + ";")
+		ty, _ := analyzeSource(t, src)
+		if got, _ := findNodeType(ty, src, text); got != want {
+			t.Errorf("%s is %v, want %v", src, got, want)
+		}
+	}
+}
+
 // A Scalar is some scalar, so it may be any member of a union slot that
 // has scalar members: perl 5.42 -w is silent on `chdir $dir` and
 // `prototype($dir)` for `my $dir = shift // "."`. Any and an unknown value
@@ -162,7 +176,7 @@ func TestBooleanInStrSlotIsSilent(t *testing.T) {
 	}
 }
 
-// lossyDiags analyses src on the lowered path with the lossy-coercion
+// lossyDiags analyses src with the lossy-coercion
 // warning on and returns its diagnostics.
 func lossyDiags(t *testing.T, src string) []infer.Diagnostic {
 	t.Helper()
@@ -217,8 +231,7 @@ func TestLossyCoercionWarningIsOptIn(t *testing.T) {
 	}
 }
 
-// A heredoc's body is not carried by the lowering, so its content is
-// unknown, never the empty string. perl 5.42 -w is silent on
+// A heredoc's content is unknown to infer, never the empty string. perl 5.42 -w is silent on
 // `my $n = <<E + 1;` over a body of "3" and prints 4; an empty string
 // would be reported as non-numeric by default.
 func TestHeredocContentIsUnknown(t *testing.T) {
@@ -242,6 +255,7 @@ func TestStrInNumericSlotIsOptIn(t *testing.T) {
 		"my $old = \"$]\" < 5.016;\n",
 		"my $s = \"13\";\nmy $odd = substr($s, 0, 1) % 2;\n",
 		"my $s = \"abc\";\nmy $n = $s * 2;\n",
+		"my $l = \"3\\n\" + 1;\n", // perl takes a newline after the number
 	}
 	for _, src := range unknown {
 		for _, d := range diagsOf(t, src) {
@@ -269,6 +283,8 @@ func TestStrInNumericSlotIsOptIn(t *testing.T) {
 		"my $n = abs(\"abc\");\n",
 		"my $n = \"\" + 1;\n",
 		"my $n = \"1abc\" + 1;\n",
+		"my $n = '3\\n' + 1;\n", // a backslash and an n
+		"my $n = '\\\\' + 1;\n",
 	} {
 		if diags := diagsOf(t, src); len(diags) != 1 || diags[0].Code == infer.CodeLossyCoercion {
 			t.Errorf("%q: diagnostics %v, want one that is no lossy coercion", src, diags)

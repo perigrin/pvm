@@ -32,10 +32,34 @@ func TestOpenDifferences(t *testing.T) {
 			`sub z { $_[0] = \*STDOUT } my @r = ({}); for my $e (@r) { z($e) } close $r[0];`,
 			`my @r = ({}); @r[0,1] = (\*STDOUT, 1); close $r[0];`,
 			`my %h = (n => {}); for my $e (values %h) { $e = \*STDOUT } close $h{n};`,
+			`my %h = (n => {}); my $k = "n"; $h{$k} = \*STDOUT; close $h{n};`,
+			`my %h = (n => {}); $h{q(n)} = \*STDOUT; close $h{n};`,
+			`my $r = [{}]; @$r = (\*STDOUT); close $r->[0];`,
+		}},
+		{"5d273275: infer reads no value of a string but from '...' and a \"...\" without an escape", "Argument ... isn't numeric in addition (+)", false, []string{
+			`print q(abc) + 1;`,
+			`print qq(abc) + 1;`,
+			`print "\x61" + 1;`,
+			`print "\N{U+61}" + 1;`,
+			`print "\141" + 1;`,
+			"print <<'E' + 1;\nabc\nE\n",
+			`print v1.2.3 + 1;`,
+			`print 1.2.3 + 1;`,
 		}},
 		{`b5c9976a: \&Carp::confess is taken for a call of it, which exits`, "Useless use of single ref constructor in void context", true, []string{
 			`use Carp; my $f = {}; if (!@ARGV) { $f = \*STDOUT; \&Carp::confess; } close $f;`,
 			`my $f = {}; if (!@ARGV) { $f = \*STDOUT; \&CORE::die; } close $f;`,
+		}},
+		{"a sub that jumps out of its caller's loop is not followed there", "Exiting subroutine via last", true, []string{
+			`my $m = undef; sub out { last } for (1, 2) { $m = 5; out(); $m = undef } print $m + 1;`,
+		}},
+		{"a loop never ends only where its condition is a literal or left out", "runs each and says nothing", true, []string{
+			`sub f { while (!0) { return } print 5 + "abc" } f();`,
+			`use constant ON => 1; sub f { while (ON) { return } print 5 + "abc" } f();`,
+			`sub f { do { return } while 1; print 5 + "abc" } f();`,
+		}},
+		{"a sub that jumps out of its caller's loop is not followed there", `Exiting subroutine via last, Argument "abc" isn't numeric`, false, []string{
+			`sub out { last } while (1) { out() } print 5 + "abc";`,
 		}},
 		{"TestAcceptedLostReports: an element's undef is not relied on", "Can't bless non-reference value", false, []string{
 			guarded + `undef $r[0]; bless $r[0], "Foo" }`,
@@ -66,7 +90,7 @@ func TestOpenDifferences(t *testing.T) {
 				`sub getgrgid { "u" } print getgrgid(), "\n";`,
 				`sub rename { "fake" } print rename(), "\n";`,
 			}},
-		{"use subs is taken to give defined another sub, though perl lets none take its place", "Can't use 'defined(@array)'", false, []string{
+		{"26f057c4: use subs is taken to give defined another sub, though perl lets none take its place", "Can't use 'defined(@array)'", false, []string{
 			`use subs "defined"; sub defined { 1 } my @a; print defined(@a);`,
 		}},
 		{"554dc98e: a call among the arguments is taken to give any number of them, though its .tpm declares one",

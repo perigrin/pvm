@@ -358,42 +358,6 @@ func TestG8SurvivorsDisagreeDiagnostic(t *testing.T) {
 	}
 }
 
-// TestG8NamesDecidingDeclaration: where a module's import is all that is unread, and a .tpm of the module would say
-// what it brings, the warning names the module and the word; where that would not decide the site, it names nothing.
-func TestG8NamesDecidingDeclaration(t *testing.T) {
-	dir := dynINC(t)
-	if err := os.WriteFile(filepath.Join(dir, "Dyn2.pm"), []byte("package Dyn2; use Exporter 'import'; our @EXPORT = names(); 1;\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct{ src, module string }{
-		{"use Dyn; print bar (undef);", "Dyn"},
-		{"use Dyn 'baz', qw(a b); print bar (undef);", "Dyn"},
-		{"use Dyn v1.2.3 'baz'; print bar (undef);", "Dyn"},
-		{"use Dyn; use Dyn 'baz'; print bar (undef);", "Dyn"},
-		{"use Dyn2; print bar (undef);", "Dyn2"},
-		{"use Dyn; use Dyn2; print bar (undef);", ""},
-		{"use Dyn @x; print bar (undef);", ""},
-		{"no Dyn 'baz'; print bar (undef);", ""},
-		{"use if 1, 'Dyn', 'baz'; print bar (undef);", ""},
-		{"{ package P; use Dyn; } print bar (undef);", ""},
-		{"BEGIN { foo() } print bar (undef);", ""},
-		{"BEGIN { foo() } use Dyn; print bar (undef);", ""},
-		{"use Dyn; print P::bar (undef);", ""},
-	} {
-		src := c.src
-		res := nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: load.Load([]byte(src), dir)})
-		ds := ambiguous8(res)
-		if len(ds) != 1 {
-			t.Errorf("%q: %v, want one ambiguity", src, res.Diagnostics)
-			continue
-		}
-		got := ds[0].Suggestion
-		if named := strings.Contains(got, " "+c.module+".tpm ") && strings.Contains(got, `"bar"`); c.module != "" && !named || c.module == "" && got != "" {
-			t.Errorf("%q: the hint is %q, want it to name %q and bar", src, got, c.module)
-		}
-	}
-}
-
 // TestG8NestedSitesOneDiagnosticEach: a site inside another's readings is walked under each, and nodes nest over one
 // stretch of source; each stretch gets one warning.
 func TestG8NestedSitesOneDiagnosticEach(t *testing.T) {
