@@ -463,7 +463,7 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 		}
 	}
 	guessed := n.Readings() == 1 && w.handleGuessed(n, r) // readings weighs several
-	if !guessed && !w.checkBuiltinArity(name, n, args) {
+	if !w.checkSlotComma(name, n, n.Child(r, 0).Span().End, sigs) || !guessed && !w.checkBuiltinArity(name, n, args) {
 		return types.Unknown
 	}
 	if base == "return" {

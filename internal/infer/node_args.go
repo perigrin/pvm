@@ -5,11 +5,13 @@ package infer
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/load"
+	"tamarou.com/pvm/internal/lexer"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -123,6 +125,50 @@ func (w *nodeWalk[N]) checkBuiltinArity(written string, n N, args []N) bool {
 	}
 	return !w.refuse(n, CodeCallArity, "Too many arguments for "+name, w.mayOverride(written, n.Span().Start))
 }
+
+// slotWord is a word where a builtin's handle would stand, the blank after it, and a comma, on one line: perl looks no
+// further than the line it has read.
+var slotWord = regexp.MustCompile(`^[ \t\r\f\v]*\(?[ \t\r\f\v]*([A-Za-z_]\w*)([ \t\r\f\v]*),`)
+
+// checkSlotComma is whether the call n of the builtin written, which ends at byte end, has no comma after a word in the
+// slot its signatures sigs give a handle or a comparing sub, `print STDERR, "x"`. perl 5.42.0's toke.c (checkcomma)
+// refuses one while it reads the text: "No comma allowed after filehandle". A keyword, or a sub declared before, is no
+// handle, but perl looks it up with the blank after it, so `print time , "x"` is refused. `exec`'s slot is a string,
+// and perl does not look there.
+func (w *nodeWalk[N]) checkSlotComma(written string, n N, end int, sigs []types.Signature) bool {
+	i := slices.IndexFunc(sigs, func(s types.Signature) bool {
+		return s.Invocant != nil && (s.Invocant.Type&types.Str == 0 || namesSub(s))
+	})
+	m := slotWord.FindSubmatch(w.src[end:])
+	if i < 0 || m == nil {
+		return true
+	}
+	what, word := "filehandle", string(m[1])
+	if namesSub(sigs[i]) {
+		what = "subroutine name"
+	}
+	msg := "no comma allowed after " + what + " " + word + ": drop the comma"
+	var rests *load.Unread
+	at := end + len(m[0])
+	d, isSub := w.declaredSub(word, at)
+	isSub = isSub && !d.maybe
+	switch {
+	case len(m[2]) > 0 && (isSub || lexer.IsKeyword(word)):
+		msg = "no comma allowed after " + what + ": perl takes " + word + " for one where a blank is before the comma; drop the blank"
+	case len(m[2]) > 0:
+	case isSub || lexer.IsKeyword(word):
+		return true
+	default:
+		rests = w.rests(word, -1, at)
+	}
+	if name := strings.TrimPrefix(written, "CORE::"); rests == nil && load.FeatureGated(name) {
+		rests = w.mayOverride(written, n.Span().Start)
+	}
+	return !w.refuse(n, CodeSlotComma, msg, rests)
+}
+
+// namesSub is whether s's slot takes a sub, as `sort`'s does.
+func namesSub(s types.Signature) bool { return s.Invocant != nil && s.Invocant.Type&types.Code != 0 }
 
 // counted is whether arg certainly is one argument of the builtin call it is in: a variable as it is written, an array
 // too, or a form that is one value. perl takes others as the items they hold, `rename qw(a b)`, `pipe(local ($r, $w))`,

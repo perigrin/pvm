@@ -26,6 +26,8 @@ const (
 	CodeCallArity  = "call_arity"
 	// CodeRefScalarSlot is the refusal code of an operand that is no scalar lvalue where perl takes a reference to one.
 	CodeRefScalarSlot = "ref_scalar_slot"
+	// CodeSlotComma is the code of a comma after the word in a builtin's handle slot.
+	CodeSlotComma = "slot_comma"
 )
 
 // readingFrame is one reading of a node with several readings while it is walked: what it reports, each once, in
