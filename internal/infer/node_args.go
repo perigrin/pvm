@@ -409,15 +409,15 @@ func (w *nodeWalk[N]) returnsList(n N) bool {
 }
 
 // markedPossibleUndef is calls.go's markedPossibleUndef: n is a declared call whose Undef is possible, a variable last
-// given one, an assignment to such a variable, or a ternary each of whose arms that may be Undef is marked so. A
-// builtin's Undef that only a failed call gives, as succeeded says, is possible too, so it stays so in a variable and
-// through a sub's return.
+// given one, an assignment to such a variable, or a ternary each of whose arms that may be Undef is marked so. A call of a
+// builtin CORE.tpm gives T|Undef or Maybe[T] is a declared call too: perl 5.42.0 -w is silent on `print prototype(\&f)`
+// where f has a prototype.
 func (w *nodeWalk[N]) markedPossibleUndef(n N) bool {
 	if items, ok := w.parenthesized(n); ok && len(items) == 1 {
 		return w.markedPossibleUndef(items[0])
 	}
 	u, rule := w.unwrap(n)
-	if w.possibleUndef[u.ID()] || w.possibleUndef[n.ID()] || w.succeeded(n, types.Any|types.Undef)&types.Undef == 0 {
+	if w.possibleUndef[u.ID()] || w.possibleUndef[n.ID()] || w.builtinUndef(n) {
 		return true
 	}
 	if sigil, v, ok := w.variable(w.assignedVar(n)); ok && sigil == "$" {
@@ -436,6 +436,21 @@ func (w *nodeWalk[N]) markedPossibleUndef(n N) bool {
 		return any && marked
 	}
 	return false
+}
+
+// builtinUndef is whether n is a call of a builtin whose Undef is possible; `scalar` hands on its argument's.
+func (w *nodeWalk[N]) builtinUndef(n N) bool {
+	name, args, ok := w.builtinCall(n)
+	if ok && name == "scalar" && len(args) == 1 {
+		return w.markedPossibleUndef(args[0])
+	}
+	return ok && undefBeside(w.typeOf(n))
+}
+
+// undefBeside is whether t is an Undef beside another type, so one path's and not certain. A Scalar is not: it says a
+// value is not known, not that it may be undef.
+func undefBeside(t types.Type) bool {
+	return t&types.Undef != 0 && t != types.Undef && !types.IsSubtype(types.Scalar, t)
 }
 
 // excusesMismatch is calls.go's excusesMismatch, which documents how the exemptions compose.

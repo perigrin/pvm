@@ -12,17 +12,15 @@ import (
 	"tamarou.com/pvm/internal/types"
 )
 
-// subReturns is what the returns of the sub being walked give: the join of their values, whether every one is known,
-// and whether one gives an undef that is not only possible: `return undef` and a bare `return` do, and the value of a
-// call of a sub a .tpm file declares Str|Undef does not, returned as it is or from a variable or a ternary.
+// subReturns is what the returns of the sub being walked give: the join of their values, and whether every one is known.
 type subReturns struct {
-	t            types.Type
-	known, undef bool
-	list         listReturn
+	t     types.Type
+	known bool
+	list  listReturn
 }
 
 // listReturn is what a sub's returns give a call in list context: t is Unknown where each gives an empty list, `()` or
-// a bare `return`, which adds no element, and undef is subReturns's of it.
+// a bare `return`, which adds no element, and undef is whether one gives an undef that is not only possible, as markedPossibleUndef says.
 type listReturn struct {
 	t     types.Type
 	undef bool
@@ -34,7 +32,7 @@ func (a listReturn) join(b listReturn) listReturn {
 
 // join is what two returns, or the returns of two paths, give together.
 func (a subReturns) join(b subReturns) subReturns {
-	return subReturns{t: types.Join(a.t, b.t), known: a.known && b.known, undef: a.undef || b.undef, list: a.list.join(b.list)}
+	return subReturns{t: types.Join(a.t, b.t), known: a.known && b.known, list: a.list.join(b.list)}
 }
 
 // callRule types reading r of n where its kind is one of the call, sub, package and use rules, and reports whether it
@@ -203,7 +201,7 @@ func (w *nodeWalk[N]) returned(args []N) {
 	if w.returns == nil {
 		return
 	}
-	rs := subReturns{t: types.Undef, known: true, undef: true}
+	rs := subReturns{t: types.Undef, known: true}
 	if len(args) > 0 {
 		rs = w.lastValue(args[len(args)-1])
 		rs.list = w.itemsInList(args)
@@ -216,12 +214,12 @@ func (w *nodeWalk[N]) lastValue(n N) subReturns {
 	list := w.inList(n)
 	if items, ok := w.parenthesized(n); ok {
 		if len(items) == 0 {
-			return subReturns{t: types.Undef, known: true, undef: true}
+			return subReturns{t: types.Undef, known: true}
 		}
 		n = items[len(items)-1]
 	}
 	t := w.typeOf(n)
-	return subReturns{t: t, known: t != types.Unknown, undef: t&types.Undef != 0 && !w.markedPossibleUndef(n), list: list}
+	return subReturns{t: t, known: t != types.Unknown, list: list}
 }
 
 // itemsInList is what the items of a list give together: one of no known type may be anything, a Scalar.
@@ -434,7 +432,7 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 	}
 	if rs = rs.join(w.implicitReturn(body)); rs.known && rs.t != types.Unknown {
 		w.st.UpdateReturnType(key, rs.t)
-		w.st.UpdatePossibleUndef(key, rs.t&types.Undef != 0 && !rs.undef)
+		w.st.UpdatePossibleUndef(key, undefBeside(rs.t)) // which of its returns a call takes is not known
 		w.st.update(key, func(s *Symbol) { s.list = rs.list })
 	}
 }
@@ -637,6 +635,7 @@ func (w *nodeWalk[N]) called(name string, n N, args []N, amper, bare bool) types
 	}
 	if c.possible {
 		w.markPossibleUndef(n, c.ret)
+		c.list.undef = false
 	}
 	w.lists[n.ID()] = c.list
 	return c.ret

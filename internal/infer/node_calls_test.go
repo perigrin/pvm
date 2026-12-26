@@ -268,9 +268,9 @@ func TestNodeInferDeclaredMethodPossibleUndef(t *testing.T) {
 }
 
 // TestNodeInferPossibleUndefThroughReturn: the undef of a value a .tpm file declares Str|Undef stays only possible
-// through a return of the file's own sub, from a variable and a ternary too, and one the sub gives itself, by `return
-// undef` or a bare return, is reported. perl 5.42.0 -w is silent on the first seven and says "Use of uninitialized
-// value" of the rest.
+// through a return of the file's own sub, from a variable and a ternary too, and so is one the sub gives itself, by
+// `return undef` or a bare return, on one path of several. A sub that gives only undef is reported. perl 5.42.0 -w is
+// silent on the first seven and says "Use of uninitialized value" of the rest, for the argument given here.
 func TestNodeInferPossibleUndefThroughReturn(t *testing.T) {
 	for _, tc := range []struct {
 		body   string
@@ -283,10 +283,11 @@ func TestNodeInferPossibleUndefThroughReturn(t *testing.T) {
 		{"if ($_[0]) { File::Spec->catfile('a', 'b') } else { 'b' }", false},
 		{"return fileno STDOUT", false},
 		{"return $1 if $_[0] =~ /(\\d)/; my $n = fileno STDOUT; return $_[0] ? $n : 7", false},
-		{"return File::Spec->catfile('a', 'b') if $_[0]; return undef", true},
-		{"return fileno STDOUT if $_[0]; return undef", true},
-		{"return File::Spec->catfile('a', 'b') if $_[0]; return", true},
-		{"return $_[0] ? File::Spec->catfile('a', 'b') : undef", true},
+		{"return File::Spec->catfile('a', 'b') if $_[0]; return undef", false},
+		{"return fileno STDOUT if $_[0]; return undef", false},
+		{"return File::Spec->catfile('a', 'b') if $_[0]; return", false},
+		{"return $_[0] ? File::Spec->catfile('a', 'b') : undef", false},
+		{"return undef if $_[0]; return", true},
 	} {
 		src := "use File::Spec;\nsub p { " + tc.body + " }\nsub q2 { return p(@_) }\nprint 'in ' . p(0);\nprint 'in ' . q2(0);\n"
 		_, res, _ := indexed(t, load.INC{}, src)
@@ -811,7 +812,7 @@ func TestNodeInferPortDeclaredCalls(t *testing.T) {
 
 // TestNodeInferEmptyListReturn: a call in list context of a sub that gives an empty list, by `()` or a bare `return`,
 // adds no element; in scalar context it is undef. perl 5.42.0 -w is silent on those that want 0 and says "Use of
-// uninitialized value" of each that wants 1.
+// uninitialized value" of each that wants 1, and of c()'s last, whose undef one path of several gives: it is possible.
 func TestNodeInferEmptyListReturn(t *testing.T) {
 	for _, tc := range []struct {
 		src  string
@@ -847,13 +848,57 @@ func TestNodeInferEmptyListReturn(t *testing.T) {
 		{`sub e { return } my $x = e(); print "a" . $x;`, 1},
 		{`sub e { return } my ($x) = e(); print "a" . $x;`, 1},
 		{`sub e { return } sub g { e() } print "a" . g();`, 1},
-		{`sub e { return } sub g { return $_[0] ? e() : 1 } print "a" . g(1);`, 1},
+		{`sub e { return } sub g { return $_[0] ? e() : 1 } print "a" . g(1);`, 0},
 		{`sub e { return undef } print "a", e();`, 1},
 		{`sub e { return undef } print "a", ("x" ? e() : 1);`, 1},
-		{`sub c { return 1 if $_[0]; return undef } print "a", c();`, 1},
+		{`sub c { return 1 if $_[0]; return undef } print "a", c();`, 0},
 	} {
 		if _, res, _ := indexed(t, load.INC{}, tc.src+"\n"); len(res.Diagnostics) != tc.want {
 			t.Errorf("%s\n%v, want %d", tc.src, res.Diagnostics, tc.want)
+		}
+	}
+}
+
+// TestPossibleUndefInPrintList: an undef that a builtin CORE.tpm declares T|Undef or a sub of the file gives on one
+// path only is possible, so WarnPossibleUndef alone reports it, and one that is all a call gives is reported by default.
+// perl 5.42.0 -w is silent on each of the first and says "Use of uninitialized value" of each of the others.
+func TestPossibleUndefInPrintList(t *testing.T) {
+	const one, m2 = `sub one ($) { return $_[0] } `, `sub m2 { return undef unless $_[0]; return "x" } `
+	possible := []string{
+		one + `print prototype(\&one), "\n";`,
+		one + `print "a" . prototype(\&one);`,
+		one + `print uc(prototype(\&one));`,
+		one + `my $p = prototype(\&one); print $p, "\n";`,
+		one + `print scalar(prototype(\&one)), "\n";`,
+		`use feature 'signatures'; sub m2 ($s) { return undef unless $s; return "x" } print m2(1), "\n";`,
+		m2 + `print "a" . m2(1);`,
+		m2 + `print uc(m2(1));`,
+		m2 + `my $v = m2(1); print $v, "\n";`,
+		m2 + `sub k { return m2(1) } print k(), "\n";`,
+		m2 + `print scalar(m2(1)), "\n";`,
+		`sub f { return undef if $_[0]; return {} } bless(f(0), "A");`,
+	}
+	certain := []string{
+		`print undef, "\n";`,
+		`sub e { return undef } print e(), "\n";`,
+		`sub e { return $_[0] ? undef : undef } print "a" . e(1);`,
+		`sub e { return undef } sub g { return e() } my $v = g(); print $v, "\n";`,
+	}
+	for _, warn := range []bool{false, true} {
+		for i, src := range append(slices.Clone(possible), certain...) {
+			want := 1
+			if i < len(possible) && !warn {
+				want = 0
+			}
+			idx := infer.NewNodeProjectIndex(load.INC{})
+			idx.Options.WarnPossibleUndef = warn
+			res, err := idx.AnalyzeFile(filepath.Join(writeFiles(t, t.TempDir(), map[string]string{"main.pl": src + "\n"}), "main.pl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.Diagnostics) != want {
+				t.Errorf("warn %v: %s\n%v, want %d", warn, src, res.Diagnostics, want)
+			}
 		}
 	}
 }

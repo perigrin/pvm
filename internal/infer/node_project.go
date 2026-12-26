@@ -190,7 +190,7 @@ type callee struct {
 	sigs  []types.Signature
 	proto string
 	ret   types.Type
-	// possible is whether the Undef in ret is only possible, as subReturns says.
+	// possible is whether the Undef in ret is only possible, as undefBeside says.
 	possible bool
 	// list is what the sub gives in list context, where sigs is empty.
 	list listReturn
