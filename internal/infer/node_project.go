@@ -95,7 +95,7 @@ func (idx *NodeProjectIndex) AnalyzeSource(path string, src []byte) (*NodeFileAn
 		return a, nil
 	}
 	loaded := idx.Cache.LoadINC(src, idx.inc)
-	s, ref, err := cst.Parse(src, loaded.Scope())
+	s, ref, err := cst.ParseFrom(loaded.Resolved(src), src, loaded.Scope())
 	if err != nil {
 		return nil, err
 	}

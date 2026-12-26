@@ -40,6 +40,8 @@ type File struct {
 	died   int // the byte of the decoded text that token starts at
 	src    []byte
 	tab    *grammar.Tables
+	// resolved is whether Result.Resolved has written Forest
+	resolved bool
 }
 
 // Build builds src's forest with perly's embedded tables, before loading anything. A source perl reads as UTF-16 is

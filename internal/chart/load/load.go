@@ -99,8 +99,9 @@ type Result struct {
 	Opened int
 	// File is the file as the loader read it: the build of its decided path, every branch point decided in compile
 	// order. Its forest is not resolved, so it holds readings Scope rules out, and stands for some files perl refuses:
-	// a reader of the program calls Parse. The loader's own reading of the statements in it is safe, since resolve only
-	// drops readings: a statement not in every reading is a gap, and a module's facts are read once it is resolved.
+	// a reader of the program calls Parse, or Resolved. The loader's own reading of the statements in it is safe, since
+	// resolve only drops readings: a statement not in every reading is a gap, and a module's facts are read once it is
+	// resolved.
 	File *File
 	// decisions are the fix-up's at the file's branch points, in byte order.
 	decisions []forest.Decision
@@ -885,6 +886,18 @@ func (r *Result) Parse(tab *grammar.Tables, src []byte) (*forest.Forest, forest.
 		}
 	}
 	return f, ref
+}
+
+// Resolved is forest.Parse of src, the file r loaded, under r's scope, made of the forest the load built, which it writes:
+// File's is no longer as built. It is nil where the caller parses src: the chart or the scope refuses it, src is a UTF-16
+// source, a library operator is in scope, which forest.Parse narrows to before it builds, or it was asked before.
+func (r *Result) Resolved(src []byte) *forest.Forest {
+	b, scope := r.File, r.Scope()
+	if b == nil || b.resolved || b.Forest == nil || b.Pos != nil || len(scope.LibraryOperators) > 0 {
+		return nil
+	}
+	b.resolved = true
+	return forest.Resolved(b.tab, b.Forest, b.Stream, src, scope)
 }
 
 // Scope is r as resolve reads it (forest.Loaded): each declaration from its position, in its package, as load gives
