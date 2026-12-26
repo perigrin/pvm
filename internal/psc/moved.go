@@ -5,6 +5,7 @@ package psc
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -40,6 +41,17 @@ func newTextEdit(old, text []byte) (textEdit, bool) {
 	}
 	put := text[p : len(text)-s]
 	e := textEdit{start: p, oldEnd: len(old) - s, newLen: len(put)}
+	// Whole lines put in or taken out above one that begins as they do: `my $y;` above `my $x;` differs from the y on.
+	// The same edit from the start of that line leaves its names alone.
+	lines := put
+	if len(put) == 0 {
+		lines = old[e.start:e.oldEnd]
+	}
+	head := old[bytes.LastIndexByte(old[:e.start], '\n')+1 : e.start]
+	if (e.start == e.oldEnd || len(put) == 0) && len(head) > 0 && bytes.HasSuffix(lines, slices.Concat([]byte("\n"), head)) {
+		e.start, e.oldEnd = e.start-len(head), e.oldEnd-len(head)
+		put = slices.Concat(head, put)[:len(put)]
+	}
 	e.near = byteSpan{e.start, e.oldEnd}
 	for e.near.start > 0 && strings.IndexByte(" \t\r\n}", old[e.near.start-1]) >= 0 {
 		e.near.start--
@@ -229,8 +241,9 @@ func nameIn(text []byte, sp byteSpan, sym infer.Symbol) byteSpan {
 			break
 		}
 		w := wordAt(text, at+i)
-		// `my $my` writes the name second.
-		if strings.TrimLeft(string(text[w.start:w.end]), sigils) == bare && (sym.Kind != infer.SymVariable || isSigil(text[w.start])) {
+		word := string(text[w.start:w.end])
+		// `my $my` writes the name second, and so does `my ($x, @x)` that of @x.
+		if word == sym.Name || sym.Kind != infer.SymVariable && strings.TrimLeft(word, sigils) == bare {
 			return w
 		}
 		at += i + len(bare)
