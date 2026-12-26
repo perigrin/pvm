@@ -1019,9 +1019,11 @@ no declaration states but the file shows: a sub of the same file with
 arm, and a variable set to undef in one branch. perl warns only when that
 path is taken, and psc does not follow which one is. The note names the
 line that gives the undef, and `--warn-possible-undef` does not change it.
-An undef that every path gives is an error. A variable declared without a
-value and set on one path only, and what an earlier turn of a loop
-leaves, stay silent (`undefFrom` in `internal/infer/node_args.go`;
+Where another path gives a possible undef, as `blessed` does, the note
+stays. An undef that every path gives is an error, and so is one a test
+proves, as in `if (!defined $x) { print $x + 1 }`, whatever call gave it.
+A variable declared without a value and set on one path only, what a loop
+leaves, and what a catch leaves that may not run, stay silent (`undefFrom` in `internal/infer/node_args.go`;
 `TestUndefOnOnePathIsANote`).
 
 ### Possible mismatch beside a fitting member (*Implemented*, 7fc02ddf)
