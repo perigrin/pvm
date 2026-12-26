@@ -2832,7 +2832,7 @@ blocked_by:
 blocks:
 - 01a27252-ecde-73cd-8f79-4d6c80951801
 created: 2026-12-24T17:58:00Z
-updated: 2026-12-26T02:24:12.344717342Z
+updated: 2026-12-26T02:28:01.656443272Z
 sessions:
 - start_sha: 26606b23ab0116a25c364e8dcc6e276227277dbb
   end_sha: ""
@@ -2856,7 +2856,7 @@ Found in the last review of 01a27252-ebfb (Reports survivors that disagree), and
 1. **A false `call_arity` where the package is named in a form `namesPackage` misses.** `package P; sub new ($$;$) {} select(Foo); my $x = new Foo (1);` reports "Not enough arguments for P::new"; perl reads `'Foo'->new(1)`. The same where only one of these names it: `"@{[Foo::x()]}"`, `"${ Foo::x }"`, `<$Foo::x>`, `s/a/Foo::x()/e`, `use subs qw(Foo::x)`, a here-document's body. Without a prototype, `sub new { undef } select(Foo); my $x = new Foo (1); $x + 1` gives a false `Undef` operand. Preferred: a certain error only where we know no package is named, rather than one more form in a list.
 2. **Import lists in parentheses or `q()` are not read.** `use ZDynP ('bar')`, `use ZDynP (qw(bar))`, `use ZDynP q(bar)`, `BEGIN { ZDynP->import(('bar')) }` before `print bar (1)` settle on the handle; perl calls `bar`. `use ZDynP 'bar'` is right.
 3. **Text that is not code is taken to name a package.** `m'$Foo::x'`, `qr'...'`, `qx'...'`, `tr/$Foo::x/a/`, a comment under `/x`, `Foo::x` as a bareword, `Foo::->x`, `$x isa Foo::x`: perl reads `new(Foo(1))`, we settle on the object.
-4. **`use ZDynP; print bar (1);`** settles on the handle although the unread module may export `bar`. By perigrin's rule of 2026-12-24 ("accepted with a note unless we know exactly why perl would reject something") a reading that rests on something unread is not settled.
+4. (Dropped 2026-12-26.) `use ZDynP; print bar (1);` keeps the handle: perigrin's ruling of 2026-12-13, "Build it as if Unread brings nothing", covers it, and settling refuses nothing. No error may rest on that reading, since `bar` may be the module's sub.
 
 ## Acceptance criteria
 
