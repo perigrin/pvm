@@ -30,7 +30,7 @@ Each runnable line is one command. Commands that need the corpus set `T1_CORPUS`
 - [ ] G1: the ratchet shows no regression against the committed baseline (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit make chart-ratchet'`)
 - [ ] G1: every file of chalk's `lib/` and `script/` is accepted, measured from chalk's root, /home/user/perigrin/chalk, with `-Ilib`, as perl would be invoked there. The measuring command is the builder's; the issue that builds it replaces this line with it.
 - [ ] G1a: `infer`'s wrong picks at oracle sites with more than one forest reading are a reported figure, not gated: the baseline carries it as a number (suggested key `oracle-infer-wrong`) (`grep -qE '^chart-ratchet: oracle-infer-wrong [0-9]+$' internal/chart/testdata/ratchet/baseline.txt`)
-- [ ] G5: the known-miss list governs every reader of the perl-recorded infer goldens (the infer ratchet, `TestCheckCommandOnLoweredTree`, `TestLSPDiagnosticsMatchGolden`, the `calls/imported_block.pl` pin): each skips a listed miss and fails if it starts matching. (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestKnownMissListTwoWay$" -v 2>&1 | grep -q -- "--- PASS: TestKnownMissListTwoWay ("'`)
+- [ ] G5: the known-miss list governs every reader of the perl-recorded infer goldens (the infer ratchet, `TestCheckCommandOnLoweredTree`, `TestLSPDiagnosticsMatchGolden`, the `calls/imported_block.pl` pin): each skips a listed miss and fails if it starts matching. (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestKnownMissListTwoWay$" -v 2>&1 | grep -q -- "--- PASS: TestKnownMissListTwoWay (" && T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/psc -count=1 -run "^TestKnownMissGovernsPSCReaders$" -v 2>&1 | grep -q -- "--- PASS: TestKnownMissGovernsPSCReaders ("'`)
 - [ ] G5: no perl-recorded golden under the infer golden directory (today `internal/infer/testdata/lowered`) is edited to match a pick of `infer`'s; a miss leaves `matching.txt` and enters the known-miss list. (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^TestPerlRecordedGoldensUnedited$" -v 2>&1 | grep -q -- "--- PASS: TestPerlRecordedGoldensUnedited ("'`)
 - [ ] G7: a one-shot parse of the chosen chalk module reaches its first result within 100 ms of process start, median of seven (`sh internal/chart/offline/g7.sh`)
 - [ ] G8: every node whose surviving readings disagree on the analysis is a diagnostic naming the site and, where one decides it, the declaration to add to a `.tpm`; survivors that agree produce no diagnostic; a node cut by `infer`'s branching bound is a G8 diagnostic (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/infer -count=1 -run "^(TestG8SurvivorsDisagreeDiagnostic|TestG8NamesDecidingDeclaration|TestG8SurvivorsAgreeNoDiagnostic|TestG8BranchingBoundCut)$" -v 2>&1 | grep -c -- "^--- PASS: TestG8" | grep -qx 4'`)
@@ -2594,10 +2594,8 @@ urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
 - 01a27252-ebfb-7a7a-834b-c37132fc43e2
-blocks:
-- 01a27252-ec5a-706d-a4a2-21b1fb6ac5ba
 created: 2026-12-14T02:12:46.735625962Z
-updated: 2026-12-25T01:23:01.316496518Z
+updated: 2026-12-26T06:54:01.888590904Z
 ```
 
 ## Prerequisites
@@ -3496,13 +3494,29 @@ This replaces issue `01a2a4e0`, whose text was lost with a machine on 2026-12-25
 
 ```yaml
 title: Accept the last seven core library modules the chart refuses
-state: pending
+state: done
 urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
 - 01a2aabe-b323-7e2b-b4c7-a16bc95a33cf
 created: 2026-12-25T01:09:15.854548584Z
-updated: 2026-12-26T03:14:54.782187583Z
+updated: 2026-12-26T06:49:03.238821183Z
+sessions:
+- start_sha: 03d47fd878ef67ca9aa7905a55ed2c34ee42dfd2
+  end_sha: 03d47fd878ef67ca9aa7905a55ed2c34ee42dfd2
+  commits: 0
+  started_at: 2026-12-26T06:49:02.932233145Z
+  ended_at: 2026-12-26T06:49:03.238821183Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-178
+  timestamp: 2026-12-26T06:49:02.932233145Z
+- state: done
+  actor: agent:83bb085ccd05-178
+  timestamp: 2026-12-26T06:49:03.238821183Z
+labels:
+- model:opus
+assigned: agent:83bb085ccd05-178
 ```
 
 CPAN::Shell, Pod::Man, Pod::ParseLink, Pod::Text, Pod::Text::Color, Pod::Text::Overstrike, Pod::Text::Termcap, and `or {}` in Type::Utils. Lexer fixes. Branch `chart/core-lexer`.
@@ -5099,7 +5113,7 @@ Compare with the old infer's narrowing code, case by case, so that this list is 
 
 ```yaml
 title: Move psc check, analyze and parse onto the chart and the new infer, and the e2e harness off lower
-state: in-progress
+state: done
 urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
@@ -5118,19 +5132,242 @@ blocks:
 - 01a27252-ecb7-7d24-b556-c7dfdf954cbb
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
 created: 2026-12-14T02:12:46.789981881Z
-updated: 2026-12-26T03:14:54.973512596Z
+updated: 2026-12-26T06:49:01.302426395Z
 sessions:
 - start_sha: e36bcb9931f73a6a0ae02f41e4699c3cd92beb97
-  end_sha: ""
+  end_sha: 03d47fd878ef67ca9aa7905a55ed2c34ee42dfd2
   commits: 0
   started_at: 2026-12-26T03:14:54.973512596Z
+  ended_at: 2026-12-26T06:47:45.258834012Z
 transitions:
 - state: in-progress
   actor: agent:83bb085ccd05-181
   timestamp: 2026-12-26T03:14:54.973512596Z
-labels:
-- model:opus
-assigned: agent:83bb085ccd05-181
+- state: done
+  actor: agent:83bb085ccd05-181
+  timestamp: 2026-12-26T06:47:45.258834012Z
+observed_paths:
+- CLAUDE.md
+- README.md
+- conformance/README.md
+- docs/assessments/chart-consumer-api/chain/chart-consumer-api-a.md
+- docs/assessments/chart-consumer-api/chain/labels.txt
+- docs/assessments/chart-consumer-api/chain/v0.1.md
+- docs/assessments/chart-consumer-api/issue-numbers.md
+- docs/assessments/chart-consumer-api/resolve-cost.md
+- docs/assessments/chart-precedence-v2/rulings.md
+- docs/plans/2026-12-13-chart-consumer-api-design.md
+- docs/plans/2026-12-25-chart-missing-module-amendment.md
+- internal/chart/README.md
+- internal/chart/cmd/ratchet/keys_test.go
+- internal/chart/cmd/ratchet/oracle.go
+- internal/chart/cmd/ratchet/scope.go
+- internal/chart/forest/attributetext_test.go
+- internal/chart/forest/corelexer_test.go
+- internal/chart/forest/corelibrary_test.go
+- internal/chart/forest/export_test.go
+- internal/chart/forest/feasibility_test.go
+- internal/chart/forest/fixup.go
+- internal/chart/forest/fixup_test.go
+- internal/chart/forest/forest.go
+- internal/chart/forest/guess_test.go
+- internal/chart/forest/known_features_test.go
+- internal/chart/forest/resolve.go
+- internal/chart/forest/resolve_test.go
+- internal/chart/forest/termafter_test.go
+- internal/chart/forest/testdata/forest-digest.golden
+- internal/chart/forest/testdata/resolved-forest-digest.golden
+- internal/chart/forest/testdata/termafter.txt
+- internal/chart/forest/testdata/wordx.txt
+- internal/chart/forest/words_test.go
+- internal/chart/grammar/cmd/gen/main.go
+- internal/chart/grammar/cmd/gen/main_test.go
+- internal/chart/grammar/derivation.go
+- internal/chart/grammar/embed.go
+- internal/chart/grammar/generate_core.go
+- internal/chart/grammar/handkept_test.go
+- internal/chart/grammar/perly.go
+- internal/chart/grammar/testdata/strong.txt
+- internal/chart/grammar/testdata/tables/derivation.json
+- internal/chart/grammar/testdata/tables/expected.txt
+- internal/chart/grammar/testdata/tables/items.txt
+- internal/chart/grammar/testdata/tables/judged.gob
+- internal/chart/grammar/testdata/tables/leo.txt
+- internal/chart/grammar/testdata/tables/rules.txt
+- internal/chart/grammar/testdata/tables/states.txt
+- internal/chart/grammar/testdata/tables/tables.gob
+- internal/chart/grammar/testdata/tables/tokens.txt
+- internal/chart/grammar/testdata/tables/tpm-judged.gob
+- internal/chart/grammar/testdata/tables/tpm-tables.gob
+- internal/chart/grammar/testdata/tables/transitions.txt
+- internal/chart/grammar/tokens.go
+- internal/chart/grammar/versions.go
+- internal/chart/grammar/xrule_test.go
+- internal/chart/lex/branching.go
+- internal/chart/lex/hint.go
+- internal/chart/lex/hook.go
+- internal/chart/lex/hook_test.go
+- internal/chart/lex/intern_test.go
+- internal/chart/lex/lex.go
+- internal/chart/lex/map_test.go
+- internal/chart/lex/stream.go
+- internal/chart/load/again_test.go
+- internal/chart/load/begin.go
+- internal/chart/load/begin_test.go
+- internal/chart/load/broughtin_test.go
+- internal/chart/load/constant_test.go
+- internal/chart/load/decide_test.go
+- internal/chart/load/defined_test.go
+- internal/chart/load/exports.go
+- internal/chart/load/forest.go
+- internal/chart/load/hints.go
+- internal/chart/load/hints_test.go
+- internal/chart/load/imports_test.go
+- internal/chart/load/inc_test.go
+- internal/chart/load/load.go
+- internal/chart/load/load_test.go
+- internal/chart/load/modulecache.go
+- internal/chart/load/modulecache_test.go
+- internal/chart/load/paths_test.go
+- internal/chart/load/pragma_test.go
+- internal/chart/load/pragmasubs.go
+- internal/chart/load/reach.go
+- internal/chart/load/reach_test.go
+- internal/chart/load/scan.go
+- internal/chart/load/supply.go
+- internal/chart/load/supply_test.go
+- internal/chart/narrow_test.go
+- internal/chart/port_classes_test.go
+- internal/chart/port_indirect_objects_test.go
+- internal/chart/port_list_operators_test.go
+- internal/chart/port_my_attributes_test.go
+- internal/chart/port_named_operators_test.go
+- internal/chart/port_scope_decided_test.go
+- internal/chart/port_subs_test.go
+- internal/chart/port_subscripts_test.go
+- internal/chart/port_terms_test.go
+- internal/chart/precedence_test.go
+- internal/chart/prectab/prectab_test.go
+- internal/chart/prectab/semicolon_test.go
+- internal/chart/recognize/embed_test.go
+- internal/chart/recognize/setdigest_test.go
+- internal/chart/recognize/testdata/set-digest-noprecedence.golden
+- internal/chart/recognize/testdata/set-digest.golden
+- internal/chart/testdata/branching/census.txt
+- internal/chart/testdata/branching/linear-readers.txt
+- internal/chart/testdata/lexer-defects.txt
+- internal/chart/testdata/m1a/loader-unreached.txt
+- internal/chart/testdata/m1a/parse-calls-m6.txt
+- internal/chart/testdata/m1a/skipped-begin.txt
+- internal/chart/testdata/port/indirect-objects-refused/sort-fh-x.pl
+- internal/chart/testdata/port/indirect-objects-refused/sort-paren-fh-x.pl
+- internal/chart/testdata/port/indirect-objects-refused/sort-paren-space-fh-x.pl
+- internal/chart/testdata/port/list-operators-refused/lstop-comma-x-word.pl
+- internal/chart/testdata/port/named-operators-refused/filetest-x-operator.pl
+- internal/chart/testdata/port/named-operators-refused/notop-x-operator.pl
+- internal/chart/testdata/port/named-operators-refused/uniop-x-operator.pl
+- internal/chart/testdata/port/refused-where.txt
+- internal/chart/testdata/ratchet/baseline.txt
+- internal/chart/testdata/tdt/lexer-rooted.txt
+- internal/chart/testdata/tdt/unseen-reviewed.txt
+- internal/chart/tpm/facts.go
+- internal/chart/tpm/facts_test.go
+- internal/chart/tpm/grammar.go
+- internal/chart/tpm/levels.go
+- internal/chart/tpm/tpm_test.go
+- internal/conformance/refused_inputs_test.go
+- internal/data/help/types.md
+- internal/infer/README.md
+- internal/infer/calls.go
+- internal/infer/flow.go
+- internal/infer/golden_test.go
+- internal/infer/infer.go
+- internal/infer/judge.go
+- internal/infer/knownmiss/knownmiss.go
+- internal/infer/knownmiss_test.go
+- internal/infer/node.go
+- internal/infer/node_agree.go
+- internal/infer/node_agree_internal_test.go
+- internal/infer/node_agree_test.go
+- internal/infer/node_args.go
+- internal/infer/node_calls.go
+- internal/infer/node_calls_test.go
+- internal/infer/node_core.go
+- internal/infer/node_elem.go
+- internal/infer/node_elem_test.go
+- internal/infer/node_expr.go
+- internal/infer/node_flow.go
+- internal/infer/node_flow_test.go
+- internal/infer/node_guard.go
+- internal/infer/node_params.go
+- internal/infer/node_project.go
+- internal/infer/node_readings.go
+- internal/infer/node_readings_test.go
+- internal/infer/node_rules.go
+- internal/infer/node_symbols_test.go
+- internal/infer/node_test.go
+- internal/infer/ops.go
+- internal/infer/precision_test.go
+- internal/infer/refusal_codes_test.go
+- internal/infer/retired_test.go
+- internal/infer/special.go
+- internal/infer/symbols.go
+- internal/infer/testdata/builtin_arity.pl
+- internal/infer/testdata/builtin_arity.txt
+- internal/infer/testdata/compiled_calls.pl
+- internal/infer/testdata/compiled_calls.txt
+- internal/infer/testdata/flattened_args.pl
+- internal/infer/testdata/flattened_args.txt
+- internal/infer/testdata/lowered/flow/blessed_bare.golden
+- internal/infer/testdata/lowered/flow/elsif_exit_no_else.golden
+- internal/infer/testdata/lowered/flow/user_signature.golden
+- internal/infer/testdata/lowered/goldens.sha256
+- internal/infer/testdata/lowered/known-miss.txt
+- internal/infer/testdata/lowered/never-matched.txt
+- internal/infer/testdata/lowered/special/ref_paren.golden
+- internal/infer/testdata/refusal_codes.pl
+- internal/infer/testdata/refusal_codes.txt
+- internal/lexer/checkpoint.go
+- internal/lexer/coreops.go
+- internal/lexer/digitvar_test.go
+- internal/lexer/expect.go
+- internal/lexer/keyword.go
+- internal/lexer/lexer.go
+- internal/lexer/ondemand.go
+- internal/lexer/pkgvstring_test.go
+- internal/lexer/pod.go
+- internal/lexer/proto.go
+- internal/lexer/quote.go
+- internal/lexer/replheredoc_test.go
+- internal/lexer/scan.go
+- internal/parse/declarations.go
+- internal/parse/declarations/CORE.tpm
+- internal/parse/declarations/IO/Socket.tpm
+- internal/parse/declarations/Moose.tpm
+- internal/parse/declarations/Moose/Role.tpm
+- internal/parse/declarations/Scalar/Util.tpm
+- internal/parse/declarations/Socket.tpm
+- internal/parse/declarations/builtin.tpm
+- internal/perl/inc.go
+- internal/perl/inc_test.go
+- internal/psc/analyze_command.go
+- internal/psc/analyze_command_test.go
+- internal/psc/chart_check.go
+- internal/psc/chart_check_test.go
+- internal/psc/check_command.go
+- internal/psc/check_command_test.go
+- internal/psc/diagfilter.go
+- internal/psc/inc_roots_test.go
+- internal/psc/include_test.go
+- internal/psc/incremental_analyze.go
+- internal/psc/lib_baseline_test.go
+- internal/psc/lsp_inference_test.go
+- internal/psc/parse_command.go
+- internal/psc/parse_command_test.go
+- internal/psc/review_regressions_test.go
+- internal/psc/testdata/review_regressions/first_element_control.pl
+- internal/psc/testdata/review_regressions/handle_name_control.pl
+- test/e2e/psc_check_test.go
 ```
 
 ## Prerequisites
@@ -5196,17 +5433,28 @@ Names in the symbol table (review of the narrowing, 2026-12-25): the new infer r
 
 ```yaml
 title: Move psc's editor onto the chart and the new infer, keeping the last parsed analysis on a broken buffer until B
-state: pending
+state: in-progress
 urgency: normal
 milestone: chart-consumer-api-a
 blocked_by:
 - 01a27252-ec46-76bb-8dd2-399184d82f82
-- 01a27252-ec0f-70db-8076-3d37d60d94cf
 blocks:
 - 01a27252-eca6-7cdb-8c8c-015a74d7a787
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
 created: 2026-12-14T02:12:46.81025072Z
-updated: 2026-12-25T01:23:01.74142874Z
+updated: 2026-12-26T06:54:02.482588871Z
+sessions:
+- start_sha: 52b3a996a37ef770c39cff4ea65f27e8199269c6
+  end_sha: ""
+  commits: 0
+  started_at: 2026-12-26T06:54:02.482588871Z
+transitions:
+- state: in-progress
+  actor: agent:83bb085ccd05-194
+  timestamp: 2026-12-26T06:54:02.482588871Z
+labels:
+- model:opus
+assigned: agent:83bb085ccd05-194
 ```
 
 ## Prerequisites
