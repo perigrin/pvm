@@ -362,7 +362,7 @@ func (w *nodeWalk[N]) pairs(items []N) (types.Type, map[string]types.Type) {
 		}
 		values = append(values, item)
 		if k, ok := w.constKey(items[i-1]); ok {
-			keys[k] = w.typeOf(item)
+			keys[k] = w.itemType(item)
 		}
 	}
 	return w.join(values), keys

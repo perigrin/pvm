@@ -230,7 +230,8 @@ type nodeWalk[N cst.Node[N]] struct {
 	defined []string
 	// never is each `&&` or `and` walked whose left cannot hold, `defined $x && ...` of an undef $x.
 	never map[cst.ID]bool
-	// ranThrough is, for each eval of a block, what is known where it is true, as evalBlock says.
+	// ranThrough is, for each eval of a block and each list assignment, what is known where it is true, as evalBlock and
+	// assignItems say.
 	ranThrough map[cst.ID]*guardResult
 	// evals is, for each eval of a block that no return leaves, the type of the block's last value.
 	evals map[cst.ID]types.Type

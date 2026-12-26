@@ -55,6 +55,8 @@ func TestLoopExitsCarryTheirState(t *testing.T) {
 		{`my $m = 5; for (1, 2) { $m = undef; last if $_ == 2; $m = 5 } print $m + 1;`, lost},
 		{`my $f = sub { while (1) { return } }; $f->(); print 5 + "abc";`, wrong},
 		{`if (!@ARGV) { for (1) { while (1) { last } } } print 5 + "abc";`, wrong},
+		{`sub f { return unless $_[0]; return (1, 2) } my ($p, $q); for my $i (1, 0) { (($p, $q) = f($i)) or last; print $q + 1 } print $q + 1;`, lost}, // a `my` with no value is no undef that a loop leaves
+		{`sub f { return unless $_[0]; return (1, 2) } my ($p, $q); my $i = 1; while (1) { (($p, $q) = f($i--)) or last } print $q + 1;`, wrong},
 		// Nothing ends these but a return, a die or an exit.
 		{`sub f { while (1) { return } print 5 + "abc" } f();`, silent},
 		{`sub f { while (1) { return } print 5 | "abc" } f();`, silent},

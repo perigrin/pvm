@@ -43,7 +43,11 @@ func (w *nodeWalk[N]) checkBuiltin(written string, pos int, sigs []types.Signatu
 		if sigil, _, ok := w.variable(arg); i == 0 && name == "open" && ok && sigil == "$" && types.IsSubtype(w.typeOf(arg), types.Str) {
 			continue
 		}
-		w.checkArg(name, first+i, arg, slot, slotContext(sigs, first+i) == types.ListCtx, CodeTypeMismatch,
+		slurpy := slotContext(sigs, first+i) == types.ListCtx
+		if slurpy {
+			t = w.itemType(arg)
+		}
+		w.checkArg(name, first+i, arg, t, slot, slurpy, CodeTypeMismatch,
 			func() *load.Unread { return w.mayOverride(written, pos) })
 	}
 	for i, arg := range args {
@@ -186,7 +190,9 @@ func (w *nodeWalk[N]) declaredCall(name, proto string, sigs []types.Signature, n
 	argTypes := make([]types.Type, len(args))
 	fixed, placed := 0, len(args)
 	for i, arg := range args {
-		argTypes[i] = w.typeOf(arg)
+		if argTypes[i] = w.typeOf(arg); !protoSlotAt(proto, i) {
+			argTypes[i] = w.itemType(arg)
+		}
 		if !w.flattens(arg) || protoSlotAt(proto, i) {
 			fixed++
 		} else {
@@ -203,7 +209,7 @@ func (w *nodeWalk[N]) declaredCall(name, proto string, sigs []types.Signature, n
 	}
 	check := func(chosen []types.Signature, args []N) {
 		for i, arg := range args {
-			w.checkArg(name, i, arg, builtinArgType(chosen, i), slotContext(chosen, i) == types.ListCtx, CodeCoercionMismatch, func() *load.Unread { return nil })
+			w.checkArg(name, i, arg, argTypes[i], builtinArgType(chosen, i), slotContext(chosen, i) == types.ListCtx, CodeCoercionMismatch, func() *load.Unread { return nil })
 		}
 	}
 	switch {
@@ -267,10 +273,10 @@ func protoSlots(proto string) []string {
 	return slots
 }
 
-// checkArg is calls.go's checkArg over cst.Node, which documents each second chance an argument has to fit its slot.
+// checkArg is calls.go's checkArg over cst.Node, which documents each second chance an argument, typed t, has to fit
+// its slot.
 // rests is what one that does not rests on, as refuse takes it; one that rests on the zero Unread is still reported.
-func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, slurpy bool, code string, rests func() *load.Unread) {
-	t := w.typeOf(arg)
+func (w *nodeWalk[N]) checkArg(name string, i int, arg N, t, expected types.Type, slurpy bool, code string, rests func() *load.Unread) {
 	if slurpy && t&types.Undef != 0 {
 		if w.emptyList(arg) {
 			return

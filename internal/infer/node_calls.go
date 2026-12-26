@@ -41,6 +41,8 @@ type listItem struct {
 	// undef is subReturns's of it, and short 1 + the byte where a list joined that ends before it is given, 0 for none.
 	// Either is unplaced where the undef is certain, or the list may end, at a place that cannot be named.
 	undef, short int
+	// gap is whether one of the lists that end before the item has other items: one that has something may miss it.
+	gap bool
 }
 
 // possible is whether the item's undef is only possible. A Scalar says that the value is not known, not that.
@@ -57,11 +59,11 @@ func (a listReturn) join(b listReturn, atA, atB int) listReturn {
 	out := slices.Clone(a)
 	for i := range out {
 		if i >= len(b) {
-			out[i].short = cmp.Or(out[i].short, atB, unplaced)
+			out[i].short, out[i].gap = cmp.Or(out[i].short, atB, unplaced), out[i].gap || len(b) > 0
 			continue
 		}
 		x, y := a[i], b[i]
-		out[i] = listItem{t: joinKnown(x.t, y.t), many: x.many || y.many, undef: cmp.Or(x.undef, y.undef), short: cmp.Or(x.short, y.short)}
+		out[i] = listItem{t: joinKnown(x.t, y.t), many: x.many || y.many, undef: cmp.Or(x.undef, y.undef), short: cmp.Or(x.short, y.short), gap: x.gap || y.gap}
 	}
 	return out
 }
@@ -119,6 +121,17 @@ func (l listReturn) undef() int {
 		}
 	}
 	return 0
+}
+
+// notEmpty is the list where it is known to have an item: only one that has others may miss one.
+func (l listReturn) notEmpty() listReturn {
+	out := slices.Clone(l)
+	for i := range out {
+		if !out[i].gap {
+			out[i].short = 0
+		}
+	}
+	return out
 }
 
 // possible is the list with each undef in it only possible.

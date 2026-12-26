@@ -544,3 +544,89 @@ func TestUndefKeepsItsPlaceInAList(t *testing.T) {
 		}
 	}
 }
+
+// TestListAssignmentCounts: as a scalar a list assignment is the count of its right side, and in a list the variables
+// on its left. 1 is a program perl 5.42.0 -w warns of, and 0 one it is silent on.
+func TestListAssignmentCounts(t *testing.T) {
+	const f = `sub f { return undef } my @a = ({}, {}); my ($x, $y, $n, $r, %h); `
+	const g = f + `sub g { return unless $_[0]; return (1, 2) } `
+	for src, want := range map[string]int{
+		f + `$n = (my ($q) = f()); $n + 1;`:                     0,
+		f + `$n = ($x) = (undef); $n + 1;`:                      0,
+		f + `$n = (((my ($q) = (undef)))); $n + 1;`:             0,
+		f + `$n = (local ($_) = (undef)); $n + 1;`:              0,
+		f + `$n = (@h{"a"} = (undef)); $n + 1;`:                 0,
+		f + `$r = []; $n = (@$r = (undef)); $n + 1;`:            0,
+		f + `$n = (my ($p, $q) = @a); chdir $n;`:                0,
+		f + `$n = (my ($q) = @a) || 0; chdir $n;`:               0,
+		f + `$n = 1 ? (my ($q) = @a) : 0; chdir $n;`:            0,
+		f + `$n = scalar(my ($q) = f()); $n + 1;`:               0,
+		f + `$n = () = f(); $n + 1;`:                            0,
+		f + `if ((my ($q) = (undef)) + 1) { }`:                  0,
+		f + `if ((($x) = f()) > 0) { }`:                         0,
+		f + `print "a" . (($x) = f());`:                         0,
+		f + `print "a" x (($x) = f());`:                         0,
+		f + `print chr(my ($q) = f());`:                         0,
+		f + `chdir(my ($q) = @a);`:                              0,
+		f + `sub g { my ($q) = @a } $n = g(); chdir $n;`:        0,
+		f + `sub g { return my ($q) = @a } $n = g(); chdir $n;`: 0,
+
+		// One value on the left takes one, and it is what the assignment is.
+		f + `$n = ($x = f()); $n + 1;`:                1,
+		f + `$r = []; $n = ($$r[0] = undef); $n + 1;`: 1,
+
+		// In a list it is the variables, each with its own type.
+		f + `($x, $y) = my ($p, $q) = (1, undef); $x + 1;`:                      0,
+		f + `($x, $y) = my ($p, $q) = (1, undef); $y + 1;`:                      1,
+		f + `sub g { my ($p, $q) = (1, undef) } ($x, $y) = g(); $x + 1;`:        0,
+		f + `sub g { my ($p, $q) = (1, undef) } ($x, $y) = g(); $y + 1;`:        1,
+		f + `sub g { return my ($p, $q) = (1, undef) } ($x, $y) = g(); $y + 1;`: 1,
+		f + `%h = (k => (my ($q) = \*STDOUT)); close $h{k};`:                    0,
+		f + `$r = {k => (my ($q) = \*STDOUT)}; close $r->{k};`:                  0,
+
+		// Where it is true something was returned, so a return of nothing is not where an undef is from.
+		g + `my ($p, $q) = g(1) or die; $p + 1; $q + 1;`:                                                   0,
+		g + `(my ($p, $q) = g(1)) || die; $q + 1;`:                                                         0,
+		g + `if (my ($p, $q) = g(1)) { $p + 1; $q + 1 }`:                                                   0,
+		g + `if (($x, $y) = g(1)) { $x + 1; $y + 1 }`:                                                      0,
+		g + `unless (my ($p, $q) = g(1)) { die } else { $q + 1 }`:                                          0,
+		g + `die unless ($x, $y) = g(1); $y + 1;`:                                                          0,
+		g + `(($x, $y) = g(1)) && $y + 1;`:                                                                 0,
+		g + `while (my ($p, $q) = g(1)) { $q + 1; last }`:                                                  0,
+		g + `my ($p, $q) = @ARGV ? () : (1, 2) or die; $q + 1;`:                                            0,
+		g + `my ($p, $q) = g(0); $p + 1;`:                                                                  1,
+		g + `if (!(($x, $y) = g(0))) { $x + 1 }`:                                                           1,
+		g + `if (($x, $y) = g(1) and !(($x, $y) = g(0))) { $x + 1 }`:                                       1,
+		g + `my ($p, $q, $s) = g(1) or die; $s + 1;`:                                                       1,
+		f + `sub h { return unless $_[0]; return (undef, 1) } ($x) = h(1) or die; $x + 1;`:                 1,
+		f + `sub h { return unless $_[0]; return 1 if $_[0] < 2; (1, 2) } ($x, $y) = h(1) or die; $x + 1;`: 0,
+		f + `sub h { return unless $_[0]; return 1 if $_[0] < 2; (1, 2) } ($x, $y) = h(1) or die; $y + 1;`: 1,
+	} {
+		if _, res, _ := indexed(t, load.INC{}, src, infer.Options{}); len(res.Diagnostics) != want {
+			t.Errorf("%s: %v, want %d", src, res.Diagnostics, want)
+		}
+	}
+	res, _ := analyzeNode(t, `my @a = ({}, {}); my $n = (my ($q) = @a);`)
+	for name, want := range map[string]ptypes.Type{"$n": ptypes.Int, "$q": ptypes.HashRef} {
+		if sym, _ := res.Symbols.Lookup(name); sym.Type != want {
+			t.Errorf("%s is %v, want %v", name, sym.Type, want)
+		}
+	}
+}
+
+// TestOneParenthesizedVariableWithAttribute: perl 5.42.0 assigns to one scalar in parentheses with an attribute as to a
+// scalar, so $e is the count of @n. Two variables, an array, or no attribute make it a list assignment.
+func TestOneParenthesizedVariableWithAttribute(t *testing.T) {
+	const n = `my @n = ({}, {}); `
+	for src, want := range map[string]ptypes.Type{
+		n + `my ($e) :shared = @n; chdir $e;`:  ptypes.Int,
+		n + `our ($e) :shared = @n; chdir $e;`: ptypes.Int,
+		n + `my ($e, $f) :shared = @n;`:        ptypes.HashRef,
+		n + `my ($e) = @n;`:                    ptypes.HashRef,
+	} {
+		res, _ := analyzeNode(t, src)
+		if sym, _ := res.Symbols.Lookup("$e"); sym.Type != want || len(res.Diagnostics) != 0 {
+			t.Errorf("%s: $e is %v, want %v; %v", src, sym.Type, want, res.Diagnostics)
+		}
+	}
+}

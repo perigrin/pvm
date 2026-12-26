@@ -217,7 +217,7 @@ type nodeFacts struct {
 	possibleUndef map[cst.ID]bool
 	// undefAt is the undefAt of the sub a call calls, or of the variable a node reads, by the node.
 	undefAt map[cst.ID]int
-	// lists is what a call of a sub the walk read gives in list context, by the call's node.
+	// lists is what a call of a sub the walk read, or a list assignment, gives in list context, by its node.
 	lists map[cst.ID]listReturn
 	// names is what each node that names a variable or a sub names where the walk read it, for the lookups by position.
 	names map[cst.ID]nodeName

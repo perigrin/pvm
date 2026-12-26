@@ -59,6 +59,10 @@ func (w *nodeWalk[N]) madeNumber(n N) bool {
 			return held && sym.number
 		}
 		return ok // the count of an array or a hash
+	case rAssign:
+		_, _, plain := w.assignment(u)
+		_, list := w.lists[u.ID()]
+		return plain && list // the count of a list assignment
 	case rArylen, rThing:
 		return numberType(w.typeOf(u))
 	case rBinop:

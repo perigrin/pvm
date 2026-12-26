@@ -794,11 +794,11 @@ func (w *nodeWalk[N]) guard(n N, user bool) *guardResult {
 		}
 		return nil
 	}
+	if ran, ok := w.ranThrough[u.ID()]; ok {
+		return ran
+	}
 	switch nodeRules[rule] {
 	case rBuiltin:
-		if ran, ok := w.ranThrough[u.ID()]; ok {
-			return ran
-		}
 		name, args, _ := w.builtinCall(n)
 		if len(args) != 1 {
 			return nil
