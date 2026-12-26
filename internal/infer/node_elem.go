@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -445,6 +446,43 @@ func (w *nodeWalk[N]) pattern(n N) types.Type {
 		w.match = text
 	}
 	return types.Unknown
+}
+
+// rewrites reports whether n is a pattern that changes what it is bound to: an s, a tr or a y without /r.
+func (w *nodeWalk[N]) rewrites(n N) bool {
+	u, rule := w.unwrap(n)
+	if nodeRules[rule] != rPattern {
+		return false
+	}
+	text := w.text(u)
+	flags := text[strings.LastIndexFunc(text, func(c rune) bool { return c < 'a' || c > 'z' })+1:]
+	return slices.Contains([]string{"s", "tr", "y"}, quoteOp(text)) && !strings.Contains(flags, "r")
+}
+
+// changed records what `++` or `--`, or with text a substitution or a transliteration, may leave target, a scalar or an
+// element: a number, or a string. It may also stay what it was: an object may overload the operator, and a pattern may
+// find nothing, which alone leaves an undef.
+func (w *nodeWalk[N]) changed(target N, text bool) {
+	target = w.assignedVar(target)
+	w.dropFacts(target)
+	sigil, name, scalar := w.variable(target)
+	was := w.typeOf(target)
+	if scalar {
+		was = w.lookupVar(sigil, name) // the walk typed the $y of `(my $y = $x) =~ s/a//` before the assignment
+	}
+	if types.IsSubtype(was, types.Str) || types.IsSubtype(types.Scalar, was) { // Unknown is a subtype of any
+		return
+	}
+	t := was&^types.Undef | types.Int
+	if text {
+		t = was | types.Str
+	}
+	if !scalar {
+		w.writeElement(target, t)
+	} else if sigil == "$" {
+		w.st.UpdateType("$"+name, t)
+		w.st.UpdatePossibleUndef("$"+name, t&types.Undef != 0)
+	}
 }
 
 // matchResult is what `=~` gives over the pattern r in context ctx, where result is what CORE.tpm says: a match in
