@@ -110,8 +110,8 @@ func (s *LSPServer) owner(uri string) *owner {
 	return s.documents[uri]
 }
 
-// snapshot is the tree of the latest text of the document at uri, or nil
-// if uri is not open or no parse of it has succeeded.
+// snapshot is the document at uri as its owner serves it (owner.view), or
+// nil if uri is not open.
 func (s *LSPServer) snapshot(uri string) *document {
 	if o := s.owner(uri); o != nil {
 		return o.current()

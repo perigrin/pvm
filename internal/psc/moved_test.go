@@ -6,7 +6,10 @@ package psc
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"math/rand"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -256,7 +259,7 @@ func TestMovedWordsAreTheSameText(t *testing.T) {
 	words, moved := 0, 0
 	for range 3000 {
 		old := []byte(random(30))
-		d := &document{of: old}
+		d := &document{of: old, analysis: &infer.NodeFileAnalysis{}}
 		text := old
 		for range 1 + r.Intn(4) {
 			start := r.Intn(len(text) + 1)
@@ -362,4 +365,84 @@ func TestEditorServesFromGoodToBroken(t *testing.T) {
 	assert.Equal(t, map[string]string{"$x": "$x"}, k.outline())
 	assert.NotEmpty(t, k.hover("$x ="))
 	assert.Empty(t, k.replace("if ($x) {", "if ($x) { }"), "and the next edit mends it")
+}
+
+// TestEditGivesWhatOpeningGives: after each of a run of edits, the file has the types, declarations, outline and errors
+// it has when the edited text is opened afresh. The edits change what a line elsewhere means: a sub's return, a
+// prototype, a file-wide variable, a package, an import, and an error made and mended.
+func TestEditGivesWhatOpeningGives(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "Mod.pm"),
+		[]byte("package Mod;\nour @EXPORT = qw(block);\nuse Exporter 'import';\nsub block { return [] }\n1;\n"), 0o644))
+	uri := FileURI(filepath.Join(dir, "t.pl"))
+	h, _ := eagerHandler(t)
+	h.server.Include = []string{dir}
+	text := "use strict;\nour $p = 1;\nsub f { return 1 }\nsub g { return f() }\nmy $x = g() + $p;\nmy $y = length(f());\n"
+	require.NoError(t, h.server.OpenDocument(uri, []byte(text)))
+	all := func(s *LSPServer) (out []string) {
+		doc := s.snapshot(uri)
+		require.NotNil(t, doc)
+		for _, d := range doc.diagnostics() {
+			out = append(out, fmt.Sprint(d.StartByte, d.EndByte, d.Code, d.Message))
+		}
+		for _, sym := range doc.symbols() {
+			out = append(out, fmt.Sprint(sym.StartByte, sym.EndByte, sym.Name))
+		}
+		for off := range doc.text.Text {
+			typ, ok := s.TypeAtByte(uri, uint32(off))
+			def, _ := s.DefinitionAtByte(uri, uint32(off))
+			if def == nil {
+				def = &infer.Symbol{}
+			}
+			out = append(out, fmt.Sprint(off, typ, ok, def.StartByte, def.Name))
+		}
+		return out
+	}
+	var before []string
+	for i, e := range [][2]string{
+		{"sub f { return 1 }", "sub f { return [] }"},
+		{"sub f {", "sub f () {"},
+		{"our $p = 1", "our $p = undef"},
+		{"sub g { return f() }", "sub g { $p = 'a'; return f() }"},
+		{"use strict;", "use strict;\nuse Mod;"},
+		{"length(f())", "length(block())"},
+		{"my $y", "package Other;\nmy $y"},
+		{"sub f () {", "sub f () "},
+		{"sub f () ", "sub f () {"},
+		{"sub g { $p = 'a'; return f() }\n", ""},
+	} {
+		require.Contains(t, text, e[0])
+		text = strings.Replace(text, e[0], e[1], 1)
+		h.server.change(uri, i+2, []byte(text))
+		if i == 7 {
+			require.NotEmpty(t, h.server.snapshot(uri).edits, "the edit breaks the file")
+			continue
+		}
+		fresh := NewLSPServer()
+		fresh.Include = []string{dir}
+		require.NoError(t, fresh.OpenDocument(uri, []byte(text)))
+		got, want := all(h.server), all(fresh)
+		fresh.Shutdown()
+		assert.Equal(t, want, got, "after edit %d, %q to %q", i, e[0], e[1])
+		if i != 8 { // it takes back edit 7
+			assert.NotEqual(t, before, got, "control: edit %d changes something", i)
+		}
+		before = got
+	}
+}
+
+// TestImportErrorShownOnce: perl gives an import's error before a syntax error after it, so the refusal brings it, and
+// so do the results kept.
+func TestImportErrorShownOnce(t *testing.T) {
+	h, out := eagerHandler(t)
+	missing := infer.Diagnostic{StartByte: 0, EndByte: 1, Severity: infer.Error, Code: CodeMissingModule, Message: "missing"}
+	syntax := infer.Diagnostic{StartByte: 20, EndByte: 21, Severity: infer.Error, Code: CodeSyntax, Message: "syntax error"}
+	doc := &document{uri: keptURI, text: NewDocument([]byte("use Nope;\nmy $x = ;\n")), analysis: &infer.NodeFileAnalysis{},
+		diags: []infer.Diagnostic{missing}}
+	h.published(doc, &refusedError{[]infer.Diagnostic{missing, syntax}})
+	var params lspPublishDiagnosticsParams
+	require.NoError(t, json.Unmarshal(readResponse(t, out).Params, &params))
+	require.Len(t, params.Diagnostics, 2)
+	assert.Equal(t, CodeMissingModule, params.Diagnostics[0].Code)
+	assert.Equal(t, CodeSyntax, params.Diagnostics[1].Code)
 }
