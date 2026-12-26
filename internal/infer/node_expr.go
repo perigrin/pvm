@@ -4,6 +4,7 @@
 package infer
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -68,6 +69,13 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		w.changed(target, false)
 		return types.Unknown
 	case rWord, rGlob, rLoopex, rSlice:
+		if kind == rLoopex {
+			label := ""
+			if n.Children(r) > 1 {
+				label = cmp.Or(w.text(n.Child(r, 1)), "?") // an expression may name any loop
+			}
+			w.jumps = append(slices.Clip(w.jumps), label)
+		}
 		// None of these is typed: a word is a name, qw's value is its context's, and the rest are not read.
 		w.children(n, r)
 		if ruleText(n.Rule(r)) == "term ::= BAREWORD" {
@@ -91,7 +99,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 				return t
 			}
 		}
-		if sym, ok := w.st.Lookup(sigil + name); ok && sigil == "$" && sym.PossibleUndef {
+		if sym, ok := w.st.Lookup(sigil + name); ok && sigil == "$" && (sym.PossibleUndef || w.maySkip(sym)) {
 			w.possibleUndef[n.ID()] = true // for a sub's return, read once its scope is closed
 		}
 		return w.lookupVar(sigil, name)
@@ -445,6 +453,11 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	}
 	if base == "undef" {
 		w.escape(args...)
+		for _, a := range args {
+			if sigil, name, ok := w.variable(a); ok {
+				w.st.endTurn(sigil + name)
+			}
+		}
 		return types.Undef
 	}
 	if len(sigs) == 0 {

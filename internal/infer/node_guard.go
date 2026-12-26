@@ -166,6 +166,7 @@ func (w *nodeWalk[N]) rejoin(d departures) {
 		if sym, held := v.scope.symbols[v.name]; held && v.scope.open {
 			sym.Type = types.Join(sym.Type, was.Type)
 			sym.PossibleUndef = sym.PossibleUndef || was.PossibleUndef
+			sym.earlierTurn = max(sym.earlierTurn, was.earlierTurn)
 			if sym.ClassType != was.ClassType {
 				sym.ClassType = ""
 			}
@@ -185,10 +186,63 @@ func (w *nodeWalk[N]) enter(d departures) func() departures {
 	}
 }
 
-// enterLoop starts a loop, and the func it returns ends it.
-func (w *nodeWalk[N]) enterLoop() func() {
+// place is how many alternatives and jumps lie between the start of the code and the walk.
+func (w *nodeWalk[N]) place() int { return w.depth + len(w.jumps) }
+
+// maySkip reports whether sym holds the undef from before a loop where the first turn may not come, so that a later one,
+// which finds what the turn before left, may be all that does.
+func (w *nodeWalk[N]) maySkip(sym Symbol) bool {
+	return sym.earlierTurn > 0 && w.place() >= sym.earlierTurn
+}
+
+// enterLoop starts a loop of body, and the func it returns ends it. A `do {} while` is no loop to perl's next and last,
+// and its body no alternative: loop is false for it. In between, the undef of a variable from outside that body assigns
+// is only possible where maySkip says so: perl 5.42.0 -w is silent on `my $x = undef; for (1, 2) { print $x + 1 if $_ ==
+// 2; $x = 5 }`, and warns without the `if`.
+func (w *nodeWalk[N]) enterLoop(loop bool, body ...N) func() {
 	end := w.enter(departures{})
-	return func() { w.rejoin(end()) }
+	mark := func(v scopedName, place int) {
+		sym := v.scope.symbols[v.name]
+		sym.earlierTurn = place
+		w.st.set(v, sym)
+	}
+	jumps, label, turn := len(w.jumps), w.label, w.place()+1
+	w.label = ""
+	if loop {
+		turn++ // repeated walks the body as an alternative
+	}
+	var marked []scopedName
+	for _, b := range body {
+		for name := range w.assignedNames(b) {
+			s := w.st.scopeOf(name)
+			if s == nil || name[0] != '$' || s.symbols[name].earlierTurn > 0 {
+				continue
+			}
+			if t := s.symbols[name].Type; t&types.Undef != 0 && !types.IsSubtype(types.Scalar, t) {
+				marked = append(marked, scopedName{s, name})
+				mark(marked[len(marked)-1], turn)
+			}
+		}
+	}
+	return func() {
+		w.rejoin(end())
+		if loop {
+			out := slices.DeleteFunc(slices.Clone(w.jumps[jumps:]), func(l string) bool { return l == "" || l == label })
+			w.jumps = append(slices.Clip(w.jumps[:jumps]), out...)
+		}
+		for _, v := range marked {
+			if !v.scope.open {
+				continue
+			}
+			mark(v, 0)
+			for _, around := range w.left { // a last here was noted for these too
+				if sym, ok := around.held[v]; ok {
+					sym.earlierTurn = 0
+					around.held[v] = sym
+				}
+			}
+		}
+	}
 }
 
 // evalBlock walks the block of n, an eval, by walk. A die or a return in it leaves it for what follows the eval: `eval {
@@ -406,6 +460,9 @@ func (w *nodeWalk[N]) guards(cond N, holds bool) []*guardResult {
 func (w *nodeWalk[N]) applyGuards(guards []*guardResult) []string {
 	var names []string
 	for _, g := range guards {
+		if g.Guard.Kind == types.GuardDefined && g.Negated {
+			w.st.endTurn(g.VarName)
+		}
 		t, ok := g.narrow(w.guardedVar(g.VarName))
 		if !ok {
 			continue
