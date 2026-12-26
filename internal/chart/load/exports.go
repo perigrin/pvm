@@ -540,7 +540,7 @@ func (sc *fileScope) scope() forest.Scope {
 		if !d.Lexical && d.Package != "main" && !strings.Contains(d.Name, "::") {
 			key = d.Package + "::" + d.Name
 		}
-		im := forest.Import{Name: key, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown}
+		im := forest.Import{Name: key, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown, Overrides: d.Overrides()}
 		if i, ok := index[key]; ok {
 			imports[i] = im
 			continue
@@ -1422,7 +1422,7 @@ func featureHints(hints []Hint, decls []Decl, replaces func(Decl) bool) (hs []fo
 	n := len(hs)
 	for _, d := range decls {
 		if replaces(d) {
-			hs = append(hs, forest.Hint{On: true, Replaced: []string{qualified(d.Package, d.Name)}, Pos: d.Pos})
+			hs = append(hs, forest.Hint{On: d.Overrides(), Replaced: []string{qualified(d.Package, d.Name)}, Pos: d.Pos})
 		}
 	}
 	if len(hs) > n {

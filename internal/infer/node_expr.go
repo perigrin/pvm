@@ -4,6 +4,7 @@
 package infer
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -35,8 +36,14 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		}
 		return types.Unknown
 	case rList:
-		for _, item := range w.items(n) {
-			w.ctx[item.ID()] = w.ctx[n.ID()]
+		if n.Readings() == 1 {
+			// A list before the last comma sets its own items'. Setting them here too would visit each once a comma.
+			if first := n.Child(r, 0); !w.isList(first) {
+				w.ctx[first.ID()] = w.ctx[n.ID()]
+			}
+			if n.Children(r) == 3 {
+				w.ctx[n.Child(r, 2).ID()] = w.ctx[n.ID()]
+			}
 		}
 		w.children(n, r)
 		return types.Unknown
@@ -51,14 +58,24 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return types.Unknown
 	case rIncDec:
 		w.children(n, r)
-		w.dropFacts(n)
-		if first := n.Child(r, 0); first.Symbol() == "PREINC" || first.Symbol() == "PREDEC" {
-			w.checkAliased(n, n.Child(r, 1), w.text(first), "prefix")
+		target := n.Child(r, 0)
+		if target.Symbol() == "PREINC" || target.Symbol() == "PREDEC" {
+			op := target
+			target = n.Child(r, 1)
+			w.checkAliased(n, target, w.text(op), "prefix")
 		} else {
-			w.checkAliased(n, first, w.text(n.Child(r, 1)), "postfix")
+			w.checkAliased(n, target, w.text(n.Child(r, 1)), "postfix")
 		}
+		w.changed(target, false)
 		return types.Unknown
 	case rWord, rGlob, rLoopex, rSlice:
+		if kind == rLoopex {
+			label := ""
+			if n.Children(r) > 1 {
+				label = cmp.Or(w.text(n.Child(r, 1)), "?") // an expression may name any loop
+			}
+			w.jumps = append(slices.Clip(w.jumps), label)
+		}
 		// None of these is typed: a word is a name, qw's value is its context's, and the rest are not read.
 		w.children(n, r)
 		if ruleText(n.Rule(r)) == "term ::= BAREWORD" {
@@ -82,7 +99,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 				return t
 			}
 		}
-		if sym, ok := w.st.Lookup(sigil + name); ok && sigil == "$" && sym.PossibleUndef {
+		if sym, ok := w.st.Lookup(sigil + name); ok && sigil == "$" && (sym.PossibleUndef || w.maySkip(sym)) {
 			w.possibleUndef[n.ID()] = true // for a sub's return, read once its scope is closed
 		}
 		return w.lookupVar(sigil, name)
@@ -259,6 +276,9 @@ func (w *nodeWalk[N]) infix(n N, op, shapes string, l, r N) types.Type {
 	if _, rule := w.unwrap(r); (op == "=~" || op == "!~") && nodeRules[rule] != rPattern {
 		w.match = "" // by a pattern this does not read
 	}
+	if op == "=~" && w.rewrites(r) {
+		defer w.changed(l, true) // the operand is checked as it was before
+	}
 	if len(sigs) == 0 {
 		return types.Unknown
 	}
@@ -347,10 +367,14 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 			args = append(args, w.items(c)...)
 		}
 	}
-	if d, ok := w.imported(name, n.Span().Start); ok && !d.PrototypeKnown {
-		// The import may override the builtin. One whose prototype the loader knew the chart has read as the sub, where
-		// perl calls it: `use constant log => 5` leaves `log * 3` the builtin's.
+	if d, ok := w.overriding(name, n.Span().Start); ok {
 		w.children(n, r)
+		if d.PrototypeKnown {
+			// The chart reads the sub's call as one, but for a word that parses as itself whatever sub there is (CORE.tpm's
+			// `:strong`). perl 5.42.0 calls the sub for glob, do and require of those and the builtin for the others.
+			// shortcut: which is not told apart, so nothing is said of either's; upgrade with a mark for the three.
+			return types.Unknown
+		}
 		if !w.checkPrototype(name, n, args) {
 			return types.Unknown
 		}
@@ -362,8 +386,21 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	base, match := strings.TrimPrefix(name, "CORE::"), w.match
 	takesBlock, lists := w.core.blockFirst(base)
 	first := 0
+	children := func() { w.children(n, r) }
 	if _, block := w.blockArg(n); block && takesBlock {
 		first = 1 // the block fills the first slot
+		children = func() {
+			for i := range n.Children(r) {
+				walk := func() { w.walk(n.Child(r, i)) }
+				if i == 1 {
+					w.repeated(nil, walk) // the list may be empty
+				} else {
+					walk()
+				}
+			}
+		}
+	} else if lists {
+		children = func() { w.repeated(nil, func() { w.children(n, r) }) } // `map EXPR, LIST`
 	}
 	for i, a := range args {
 		if slotContext(sigs, first+i) == types.ListCtx {
@@ -383,17 +420,17 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 				w.evals[n.ID()] = oneValue(w.typeOf(last))
 			}
 		} else {
-			w.children(n, r)
+			children()
 		}
 		w.returns = saved
 	} else if _, topic := w.st.Lookup("$_"); topic && lists {
 		// $_ is each element here, whatever a loop around the call made it.
 		w.st.EnterScope(base)
 		w.st.Define(Symbol{Name: "$_", Type: types.Scalar, Kind: SymVariable})
-		w.children(n, r)
+		children()
 		w.st.ExitScope()
 	} else {
-		w.children(n, r)
+		children()
 	}
 	for i := range n.Children(r) {
 		if c := n.Child(r, i); base == "sort" && c.Symbol() == "indirob" && w.text(c) != "" && wordStart(w.text(c)[0]) {
@@ -420,6 +457,11 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	}
 	if base == "undef" {
 		w.escape(args...)
+		for _, a := range args {
+			if sigil, name, ok := w.variable(a); ok {
+				w.st.endTurn(sigil + name)
+			}
+		}
 		return types.Undef
 	}
 	if len(sigs) == 0 {

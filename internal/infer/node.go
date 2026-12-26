@@ -215,6 +215,11 @@ type nodeWalk[N cst.Node[N]] struct {
 	// bodyEnd notes, for the loop whose body is being walked, what the body has replaced where it is taken to end; nil in
 	// an arm of the body, whose end is not the body's.
 	bodyEnd func()
+	// depth is how many alternatives the walk is in, and jumps the label, or "", of each next, last or redo before it in
+	// the loops around it, which may skip it. label is that of the statement being walked.
+	depth int
+	jumps []string
+	label string
 	// defined is the calls a condition proves defined where the walk is, as written, as definedCalls says.
 	defined []string
 	// never is each `&&` or `and` walked whose left cannot hold, `defined $x && ...` of an undef $x.
@@ -262,6 +267,8 @@ func (w *nodeWalk[N]) walk(n N) types.Type {
 // the variable held before is joined in too. arm reports whether it always exits, as a branch ending in `return` does;
 // an arm that exits joins nothing.
 func (w *nodeWalk[N]) alternatives(k int, exhaustive bool, arm func(int) bool) {
+	w.depth++
+	defer func() { w.depth-- }()
 	w.arms(k, exhaustive, arm, nil)
 }
 
@@ -354,9 +361,13 @@ func (w *nodeWalk[N]) arms(k int, exhaustive bool, arm func(int) bool, keep func
 			sym.ElemType = types.Join(sym.ElemType, s.ElemType)
 			sym.KeyTypes = joinKeys(sym.KeyTypes, s.KeyTypes)
 			sym.PossibleUndef = sym.PossibleUndef || s.PossibleUndef
+			sym.earlierTurn = max(sym.earlierTurn, s.earlierTurn)
 			if s.ClassType != sym.ClassType {
 				sym.ClassType = ""
 			}
+		}
+		if was.ElemType != types.Unknown && slices.ContainsFunc(vals, func(s Symbol) bool { return s.ElemType == types.Unknown }) {
+			sym.ElemType = types.Unknown // an arm that lost what the elements were may have written any
 		}
 		if missing { // perl may not have it, or has another of its name
 			sym = joinRest(sym, Symbol{})
@@ -526,6 +537,29 @@ func (w *nodeWalk[N]) items(n N) []N {
 		return nil
 	}
 	return []N{n}
+}
+
+// lastItem is the last of n's items, without a visit to those before it; it has none where n is empty.
+func (w *nodeWalk[N]) lastItem(n N) (N, bool) {
+	for {
+		u, rule := w.unwrap(n)
+		switch rule {
+		case "listexpr ::= listexpr PERLY_COMMA term":
+			return u.Child(0, 2), true
+		case "listexpr ::= listexpr PERLY_COMMA":
+			n = u.Child(0, 0)
+		case "optexpr ::= empty", "optlistexpr ::= empty", "empty ::=":
+			return n, false
+		default:
+			return n, true
+		}
+	}
+}
+
+// isList is whether n is a list with a comma of its own, read one way.
+func (w *nodeWalk[N]) isList(n N) bool {
+	_, rule := w.unwrap(n)
+	return nodeRules[rule] == rList
 }
 
 // parenthesized is the list inside n where n is a term written in parentheses, `(EXPR)` or `()`.

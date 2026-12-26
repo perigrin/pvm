@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 	"unicode/utf16"
+	"weak"
 
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/lex"
@@ -72,6 +73,12 @@ var cacheCases = []cacheCase{
 		{"Q1.pm": "-"},
 		{"Pa.pm": exports("Pa", "p", "($)")},
 		{"Pa.pm": exports("Pa", "p", "()")}}},
+	{"a sub in CORE::GLOBAL after a constant lock", "use M;\n", []map[string]string{
+		{"M.pm": "package M;\nuse constant lock => 5;\nuse P;\nuse Q;\nmy $x = p / 2;\nmy $y = lock 3;\n1;\n",
+			"P.pm": "package P;\nBEGIN { *CORE::GLOBAL::lock = sub ($) {5} }\n1;\n", "Q.pm": exports("Q", "p", "()")},
+		{"Q.pm": exports("Q", "p", "($)")},
+		{"P.pm": "package P;\n1;\n"},
+		{"Q.pm": exports("Q", "p", "()"), "P.pm": "package P;\nBEGIN { *CORE::GLOBAL::lock = \\&foo }\n1;\n"}}},
 	{"a package of a path left behind", "use W;\nt 1;\n", []map[string]string{
 		{"W.pm": "package W;\nuse Pa;\nBEGIN { $INC{'Own.pm'} = 1 }\nmy $x = p / 2; package Own; sub import { feature->import('isa') } package W; # / ;\nuse Pb;\nuse Own;\nour @EXPORT=qw(t);\nsub t { isa(1) }\n1;\n",
 			"Pa.pm": exports("Pa", "p", "()"), "Pb.pm": exports("Pb", "p", "($)")},
@@ -170,6 +177,32 @@ var cacheCases = []cacheCase{
 		{"M.pm": "package M;\nuse P;\nmy $x = hex / 2; sub t ($) { 1 } # / ;\n1;\n", "P.pm": "package P;\nBEGIN { *CORE::GLOBAL::hex = sub () { 5 } }\n1;\n"},
 		{},
 		{"P.pm": "package P;\n1;\n"}}},
+	{"a source behind a .tpm with no :hint", "use Moose;\nsay 1;\n", []map[string]string{
+		{"Moose.pm": "package Moose;\nuse Helper;\nsub import { 1 }\n1;\n", "Helper.pm": "package Helper;\n1;\n"},
+		{},
+		{"Moose.pm": "package Moose;\nuse Helper;\nsub import { feature->import('say') }\n1;\n"},
+		{},
+		{"Moose.pm": "package Moose;\nuse Helper;\nsub import { 1 }\n1;\n"}}},
+	{"a module that such a source loads", "use Moose;\nsay 1;\n", []map[string]string{
+		{"Moose.pm": "package Moose;\nuse Helper;\nHelper->import;\nsub import { 1 }\n1;\n", "Helper.pm": "package Helper;\nsub import { 1 }\n1;\n"},
+		{},
+		{"Helper.pm": "package Helper;\nsub import { feature->import('say') }\n1;\n"},
+		{"Helper.pm": "-"},
+		{"Helper.pm": "package Helper;\nsub import { 1 }\n1;\n"}}},
+	{"two such sources, the second after what the first loads", "use Moose;\nuse Getopt::Long;\nsay 1;\n", []map[string]string{
+		{"Moose.pm": "package Moose;\nuse Top;\nsub import { 1 }\n1;\n", "Top.pm": "package Top;\nfeature->import('isa');\n1;\n",
+			"Getopt/Long.pm": "package Getopt::Long;\nuse Top;\nmy $x = $y isa Foo;\nsub import { feature->import('say') }\n1;\n"},
+		{"Getopt/Long.pm": "package Getopt::Long;\nuse Top;\nmy $x = $y isa Foo;\nsub import { feature->import('say') }\n2;\n"},
+		{"Top.pm": "package Top;\n1;\n"}}},
+	{"such a source that tests for a file", "use Moose;\n", []map[string]string{
+		{"Moose.pm": "package Moose;\nBEGIN { if (-e 'flag') { unshift @INC, 'alt' } }\nuse Helper;\nmy $x = $y isa Foo;\nsub import { 1 }\n1;\n",
+			"Helper.pm": "package Helper;\nsub import { feature->import('isa') }\n1;\n", "alt/Helper.pm": "package Helper;\nsub import { 1 }\n1;\n"},
+		{"flag": ""},
+		{"flag": "-"}}},
+	{"such a source that changes the working directory", "use Moose;\n", []map[string]string{
+		{"Moose.pm": "package Moose;\nBEGIN { chdir 't'; unshift @INC, 'alt' }\nuse Helper;\nmy $x = $y isa Foo;\nsub import { 1 }\n1;\n",
+			"Helper.pm": "package Helper;\nsub import { feature->import('isa') }\n1;\n", "alt/Helper.pm": "package Helper;\nsub import { 1 }\n1;\n"},
+		{"t/x": ""}}},
 	{"a use perl dies at", "use M;\nuse N;\n", []map[string]string{
 		{"M.pm": "package M;\nuse P;\n1;\n", "P.pm": exports("P", "p", "()")},
 		{"N.pm": exports("N", "n", "()")},
@@ -198,7 +231,9 @@ func TestModuleCacheMatchesUncached(t *testing.T) {
 					case src == "-":
 						err = os.Remove(filepath.Join(dir, name))
 					default:
-						err = os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644)
+						if err = os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err == nil {
+							err = os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644)
+						}
 					}
 					if err != nil {
 						t.Fatal(err)
@@ -206,7 +241,7 @@ func TestModuleCacheMatchesUncached(t *testing.T) {
 				}
 				sameResult(t, fmt.Sprintf("load %d", i+1), cache.LoadINC([]byte(c.src), inc), LoadINC([]byte(c.src), inc))
 				for module := range files {
-					module = strings.TrimSuffix(module, ".pm")
+					module = strings.ReplaceAll(strings.TrimSuffix(module, ".pm"), "/", "::")
 					got, reason, ok := cache.ModuleFacts(module, inc)
 					want, wantReason, wantOK := ModuleFacts(module, inc)
 					if !reflect.DeepEqual(got, want) || reason != wantReason || ok != wantOK {
@@ -275,6 +310,109 @@ func TestModuleCacheParsesOnce(t *testing.T) {
 	sameResult(t, "after an error", cache.LoadINC(missing, known(dir, perlLib)), LoadINC(missing, known(dir, perlLib)))
 	if after := reads(); after != 0 {
 		t.Errorf("a load after one with an error parses %d paths, want none", after)
+	}
+}
+
+// TestModuleCacheLetsGoOfReplaced: a reading that another takes the place of is let go, and the size the cache counts is
+// that of the readings it holds.
+func TestModuleCacheLetsGoOfReplaced(t *testing.T) {
+	dir, cache := modules(t, map[string]string{"M.pm": "package M;\nuse P;\np 1;\nsub m ($) { 1 }\n1;\n", "P.pm": exports("P", "p", "($)")}), NewModuleCache()
+	key := readingKey{src: "package M;\nuse P;\np 1;\nsub m ($) { 1 }\n1;\n"}
+	held := func() weak.Pointer[reading] {
+		cache.LoadINC([]byte("use M;\n"), known(dir, perlLib))
+		return weak.Make(cache.readings[key].reading)
+	}
+	first := held()
+	if err := os.WriteFile(filepath.Join(dir, "P.pm"), []byte(exports("P", "p", "()")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	second := held()
+	runtime.GC()
+	if first.Value() != nil {
+		t.Error("the reading replaced is still held")
+	}
+	if second.Value() == nil || second == first {
+		t.Error("the reading that takes its place is not held")
+	}
+	size := 0
+	for key, e := range cache.readings {
+		size += sizeOf(e) + len(key.src)
+	}
+	if size != cache.size {
+		t.Errorf("the cache counts %d bytes, and holds %d", cache.size, size)
+	}
+}
+
+// TestSourceHintsAskedOnce: one cache's loads ask a module's source for its hints once, and again under another @INC,
+// from another working directory and where a file it rests on has changed.
+func TestSourceHintsAskedOnce(t *testing.T) {
+	dir := modules(t, map[string]string{"Moose.pm": "package Moose;\nuse Helper;\nsub import { 1 }\n1;\n", "Helper.pm": "package Helper;\n1;\n"})
+	other, cache, inc := t.TempDir(), NewModuleCache(), known(dir, perlLib)
+	inc.Cwd = dir
+	asked := func(what string, want int) {
+		t.Helper()
+		was := cache.sourced
+		sameResult(t, what, cache.LoadINC([]byte("use Moose;\n"), inc), LoadINC([]byte("use Moose;\n"), inc))
+		if got := cache.sourced - was; got != want {
+			t.Errorf("%s: %d sources are read for their hints, want %d", what, got, want)
+		}
+	}
+	asked("the first load", 1)
+	asked("the second", 0)
+	inc.Include = []string{other}
+	asked("another @INC", 1)
+	asked("the same again", 0)
+	inc.Cwd = other
+	asked("another working directory", 1)
+	asked("the same again", 0)
+	if err := os.WriteFile(filepath.Join(dir, "Helper.pm"), []byte("package Helper;\n2;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	asked("a file it rests on changed", 1)
+	if err := os.WriteFile(filepath.Join(dir, "Moose.pm"), []byte("package Moose;\nsub import { feature->import('say') }\n1;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	asked("a hint", 1)
+	asked("a hint is not held", 1)
+}
+
+// TestSourceHintsAfterNames: what a source shows after one whose import reads another by the names it is given is not
+// taken for a file that gives other names.
+func TestSourceHintsAfterNames(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"Moose.pm":             "package Moose;\nsub import { for my $f (@_) { if ($f eq '-s') { Getopt::Long->import } } }\n1;\n",
+		"Getopt/Long.pm":       "package Getopt::Long;\nsub import { feature->import('isa') }\n1;\n",
+		"other/Getopt/Long.pm": "package Getopt::Long;\nsub import { 1 }\n1;\n",
+		"Moose/Role.pm":        "package Moose::Role;\nuse Getopt::Long;\nour $y;\nmy $x = $y isa Foo;\nsub import { 1 }\n1;\n"})
+	file := func(name string) []byte {
+		return []byte("use Moose '" + name + "';\nuse lib '" + filepath.Join(dir, "other") + "';\nuse Moose::Role;\n")
+	}
+	gap := func(name string) bool {
+		return slices.ContainsFunc(LoadINC(file(name), known(dir, perlLib)).Unread, func(u Unread) bool { return u.Module == "Moose::Role" })
+	}
+	if gap("-s") || !gap("y") {
+		t.Fatal("the names do not decide what Moose::Role leaves unread")
+	}
+	for _, names := range [][]string{{"-s", "y"}, {"y", "-s"}} {
+		cache := NewModuleCache()
+		for _, name := range names {
+			sameResult(t, fmt.Sprintf("%s of %v", name, names), cache.LoadINC(file(name), known(dir, perlLib)), LoadINC(file(name), known(dir, perlLib)))
+		}
+	}
+}
+
+// TestSourceHintsOfOwnPackage: what a source shows with a module read from disk is not taken for a file whose BEGIN
+// block has put a package of its own in %INC in that module's place, nor the other way round.
+func TestSourceHintsOfOwnPackage(t *testing.T) {
+	dir := modules(t, map[string]string{"Moose.pm": "package Moose;\nuse Helper;\nmy $x = $y isa Foo;\nsub import { 1 }\n1;\n",
+		"Helper.pm": "package Helper;\nsub import { feature->import('isa') }\n1;\n"})
+	cache := NewModuleCache()
+	disk, own := "use Moose;\n", "package Helper;\nsub import { 1 }\npackage main;\nBEGIN { $INC{'Helper.pm'} = 1 }\nuse Moose;\n"
+	if reflect.DeepEqual(LoadINC([]byte(disk), known(dir, perlLib)).Unread, LoadINC([]byte(own), known(dir, perlLib)).Unread) {
+		t.Fatal("the two files leave the same unread")
+	}
+	for i, src := range []string{disk, own, disk} {
+		sameResult(t, fmt.Sprintf("load %d", i+1), cache.LoadINC([]byte(src), known(dir, perlLib)), LoadINC([]byte(src), known(dir, perlLib)))
 	}
 }
 

@@ -65,20 +65,20 @@ func (w *nodeWalk[N]) writtenSlot(arg N) N {
 	return arg
 }
 
-// unset is whether arg is a variable or an element that holds undef, or is an element of which only what the others
+// unset is whether arg is a variable or an element that may hold undef, or is an element of which only what the others
 // hold is known: `$h{fh}` of `my %h = (n => 1)` is empty, and so may any element of an array be.
 func (w *nodeWalk[N]) unset(arg N) bool {
 	slot := w.writtenSlot(arg)
 	u, rule := w.unwrap(slot)
 	if nodeRules[rule] != rSubscript || listSlice(rule) {
 		_, _, ok := w.variable(slot)
-		return ok && w.typeOf(arg) == types.Undef
+		return ok && w.typeOf(arg)&types.Undef != 0
 	}
 	holder, sigil := w.elementOf(u, 0)
 	k, ok := w.constKey(u.Child(0, u.Children(0)-2))
 	sym, _ := w.st.Lookup(holder)
 	t, known := sym.KeyTypes[k]
-	return sigil != "%" || !ok || !known || t == types.Undef
+	return sigil != "%" || !ok || !known || t&types.Undef != 0
 }
 
 // checkBuiltinArity is whether the call n of the builtin written has a number of arguments perl compiles it with, as far
@@ -441,7 +441,7 @@ func (w *nodeWalk[N]) markedPossibleUndef(n N) bool {
 	}
 	if sigil, v, ok := w.variable(w.assignedVar(n)); ok && sigil == "$" {
 		sym, ok := w.st.Lookup("$" + v)
-		return ok && sym.PossibleUndef
+		return ok && (sym.PossibleUndef || w.maySkip(sym))
 	}
 	if nodeRules[rule] == rTernary {
 		marked, any := true, false

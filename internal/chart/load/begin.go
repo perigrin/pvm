@@ -183,7 +183,9 @@ func (sc *fileScope) into(r *Result) {
 			}
 			d.Name = name
 		}
+		marked := d.Replaces
 		d.after, d.Replaces = 0, sc.replaces(d)
+		d.weak = d.Replaces && !marked
 		decls = append(decls, d)
 	}
 	slices.SortStableFunc(decls, func(a, c Decl) int { return a.Pos - c.Pos })
@@ -1578,6 +1580,7 @@ func (s *session) chdir(e effect) {
 	case s.cwdUnknown != "" || !s.holds(e):
 		return
 	}
+	s.tests()
 	if fi, err := os.Stat(s.at(e.path)); err == nil && fi.IsDir() {
 		s.cwd = s.at(e.path)
 	}
@@ -1600,6 +1603,7 @@ func (s *session) holds(e effect) bool {
 	if s.cwdUnknown != "" {
 		return false
 	}
+	s.tests()
 	fi, err := os.Stat(s.at(e.testPath))
 	holds := err == nil && (e.test == "-e" || e.test == "-d" && fi.IsDir() || e.test == "-f" && fi.Mode().IsRegular())
 	return holds != e.unless

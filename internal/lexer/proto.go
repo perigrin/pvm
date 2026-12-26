@@ -261,7 +261,7 @@ func (l *lexer) noteSubName(k Kind, start int) bool {
 		l.closeDeclHead()
 
 	case Word:
-		word := string(l.src[start:l.pos])
+		word := l.src[start:l.pos] // made a string only for a name
 		// An attribute's name. `:prototype(...)`'s argument IS a prototype,
 		// so it must be scanned as one opaque token: `$)` is a real perl
 		// punctuation variable, and without this the closing paren is
@@ -275,7 +275,7 @@ func (l *lexer) noteSubName(k Kind, start int) bool {
 		// break that, because only they can hide a `)`.
 		if l.sawAttrColon {
 			l.toks[len(l.toks)-1].AttrName = true
-			l.expectPrototype = l.sigilAttribute(word)
+			l.expectPrototype = l.sigilAttribute(string(word))
 			return true
 		}
 		// `sub:` at a statement's start is a label, as any word's is: perl
@@ -287,13 +287,13 @@ func (l *lexer) noteSubName(k Kind, start int) bool {
 		labelled := colon+1 < len(l.src) && l.src[colon] == ':' && l.src[colon+1] != ':' &&
 			(l.expect == XState || l.expect == XBlock)
 		switch {
-		case word == "sub" && labelled:
+		case string(word) == "sub" && labelled:
 			l.closeDeclHead()
-		case word == "sub" || word == "method" && l.classSyntax:
+		case string(word) == "sub" || string(word) == "method" && l.classSyntax:
 			l.sawSubWord = true
 			l.anonHead = true
 			l.sawPackageWord = false
-			l.methodHead = word == "method"
+			l.methodHead = string(word) == "method"
 			// An ANONYMOUS sub's prototype or signature follows the keyword
 			// directly: `sub (&) { ... }`, `sub ($x) { ... }`. A named one's
 			// follows its name, and the name resets this below. After `->`
@@ -302,11 +302,11 @@ func (l *lexer) noteSubName(k Kind, start int) bool {
 			// `sub` only: `method` is a keyword under the class feature
 			// alone, which the lexer does not track, and elsewhere it is an
 			// ordinary name -- op/args.t calls `method('foo', 'bar')`.
-			l.expectPrototype = word == "sub" && !l.afterArrow(start)
+			l.expectPrototype = string(word) == "sub" && !l.afterArrow(start)
 			// An ANONYMOUS sub's attribute list starts right here, with no
 			// name between: `my $f = sub :lvalue { 1 }`.
 			l.inSubAttrs = true
-		case word == "package" || word == "class":
+		case string(word) == "package" || string(word) == "class":
 			// A package or class name is also followed by a block or a
 			// semicolon, but never by a prototype.
 			l.sawPackageWord = true
@@ -319,7 +319,7 @@ func (l *lexer) noteSubName(k Kind, start int) bool {
 			// attribute list, and so may a block.
 			l.sawSubWord = false
 			l.anonHead = false
-			l.noteLexSub(word)
+			l.noteLexSub(string(word))
 			l.expectPrototype = true
 			l.inSubAttrs = true
 			return true
@@ -332,11 +332,11 @@ func (l *lexer) noteSubName(k Kind, start int) bool {
 				// shortcut: the class feature is read for the whole file, not
 				// to the end of its block. Upgrade when the lexer scopes features.
 				if l.classFeature {
-					l.enterPackage(word)
+					l.enterPackage(string(word))
 				}
 				l.classSyntax = true
 			} else {
-				l.enterPackage(word)
+				l.enterPackage(string(word))
 			}
 			l.expectPrototype = false
 			// `class Point :isa(Shape) { }`. A class's attributes take the
@@ -822,7 +822,7 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 	if k == Whitespace || k == Comment {
 		return
 	}
-	text := string(l.src[start:l.pos])
+	text := l.src[start:l.pos] // made a string only for a name
 	if l.subs == nil {
 		l.subs = map[string]declaredAs{}
 	}
@@ -847,35 +847,35 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 	}
 	switch l.constState {
 	case constSawUse:
-		if k == Word && text == "constant" {
+		if k == Word && string(text) == "constant" {
 			l.constState = constSawPragma
 			return
 		}
 	case constSawPragma:
 		switch {
 		case k == Word:
-			declare(text)
+			declare(string(text))
 		case k == Quote && len(text) >= 2 && (text[0] == '\'' || text[0] == '"'):
-			declare(text[1 : len(text)-1])
-		case text == "{":
+			declare(string(text[1 : len(text)-1]))
+		case string(text) == "{":
 			l.constState, l.constDepth, l.constKey = constInHash, 1, ""
 			return
 		}
 	case constInHash:
 		switch {
-		case text == "{" || text == "[" || text == "(":
+		case string(text) == "{" || string(text) == "[" || string(text) == "(":
 			l.constDepth++
 		case k == CloseBracket:
 			if l.constDepth--; l.constDepth == 0 {
 				l.constState = constNone
 			}
-		case l.constDepth == 1 && text == "=>" && l.constKey != "":
+		case l.constDepth == 1 && string(text) == "=>" && l.constKey != "":
 			declare(l.constKey)
 		case l.constDepth == 1 && k == Word:
-			l.constKey = text
+			l.constKey = string(text)
 			return
 		case l.constDepth == 1 && k == Quote && len(text) >= 2 && (text[0] == '\'' || text[0] == '"'):
-			l.constKey = text[1 : len(text)-1]
+			l.constKey = string(text[1 : len(text)-1])
 			return
 		}
 		l.constKey = ""
@@ -890,9 +890,9 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 			l.constLexical = decl == "my" || decl == "state"
 			if !l.constLexical {
 				l.ownDecls()
-				l.subs[l.qualify(text)] = l.declaredAt(protoTerm, start)
+				l.subs[l.qualify(string(text))] = l.declaredAt(protoTerm, start)
 			}
-			l.constState, l.constKey = constSawName, text
+			l.constState, l.constKey = constSawName, string(text)
 			return
 		}
 	case constSawName:
@@ -907,24 +907,24 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 		switch {
 		case k == Prototype && len(l.toks) > 1 && l.toks[len(l.toks)-2].AttrName && !l.prevWordIs("prototype"):
 			return // another attribute's argument, `:Foo()`
-		case k == Prototype && strings.TrimSpace(text[1:len(text)-1]) == "":
+		case k == Prototype && len(bytes.TrimSpace(text[1:len(text)-1])) == 0:
 			declare(l.constKey)
-		case k == Prototype && strings.HasPrefix(strings.TrimLeft(text[1:], "; "), "&"):
+		case k == Prototype && bytes.HasPrefix(bytes.TrimLeft(text[1:], "; "), []byte("&")):
 			proto(l.constKey, protoBlock)
 		// `:prototype(` across lines is no Prototype token but its parens.
-		case text == "(" && l.prevWordIs("prototype"):
+		case string(text) == "(" && l.prevWordIs("prototype"):
 			if i := skipSpaceFrom(l.src, l.pos); i < len(l.src) && l.src[i] == ')' {
 				declare(l.constKey)
 			}
 			return
-		case text == ":" || text == ")" || k == Word:
+		case string(text) == ":" || string(text) == ")" || k == Word:
 			return
 		}
 	}
 	switch {
-	case k == Word && text == "use":
+	case k == Word && string(text) == "use":
 		l.constState, l.constLexical = constSawUse, false
-	case k == Word && text == "sub":
+	case k == Word && string(text) == "sub":
 		l.constState = constSawSub
 	default:
 		l.constState = constNone
@@ -961,7 +961,8 @@ func (s State) WithFeatures(h FeatureHook) State {
 
 // WithReplaced is s for a lex that asks f from which byte the sub that word names, at byte at and in package pkg, is one
 // the file's own words do not show: imported or assigned over the file's, or standing in a builtin's place. It is the
-// last such byte, -1 for none. f must depend on nothing else, as FeatureHook.
+// last such byte, at itself for one that no sub of the file's own takes the place of, -1 for none. f must depend on
+// nothing else, as FeatureHook.
 func (s State) WithReplaced(f func(word, pkg string, at int) int) State {
 	s.l.replaced = f
 	return s
