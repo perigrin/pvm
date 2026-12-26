@@ -155,8 +155,8 @@ func (w *nodeWalk[N]) checkIndex(idx N) {
 }
 
 // writeElement records t, the value an assignment gives the element target reads: what holds it holds that too, and a
-// constant key that alone; under any other key it may be any of them. An aggregate nothing is recorded for stays so. What
-// a slice or a dereference writes is not told apart.
+// constant key that alone; under any other key it may be any of them, and none is known after. An aggregate nothing is
+// recorded for stays so. What a slice or a dereference writes is not told apart.
 func (w *nodeWalk[N]) writeElement(target N, t types.Type) {
 	u, rule := w.unwrap(target)
 	if nodeRules[rule] != rSubscript || listSlice(rule) {
@@ -178,7 +178,12 @@ func (w *nodeWalk[N]) writeElement(target N, t types.Type) {
 			s.KeyTypes = keys
 		})
 	} else if sigil == "%" {
-		w.st.update(holder, func(s *Symbol) { s.KeyTypes = nil })
+		sym, _ := w.st.Lookup(holder)
+		written := map[string]types.Type{}
+		for k := range sym.KeyTypes {
+			written[k] = types.Scalar
+		}
+		w.st.UpdateKeyTypes(holder, written)
 	}
 }
 
