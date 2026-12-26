@@ -42,6 +42,9 @@ func TestLoopBodyJoinsZeroIterations(t *testing.T) {
 		"my $c = 0; my $y = undef; for my $i (1..$c) { my $q = $y->{k} } bless $y, 'Foo';\n",
 		"my $c = 0; my $y = undef; while ($c) { my $q = $y->{k}; last } bless $y, 'Foo';\n",
 		"my @a = (); my $y = undef; for my $i (@a) { my $q = $y->{k} } bless $y, 'Foo';\n",
+		"my @a = (); my $y = undef; my @m = map { $y->{k} } @a; bless $y, 'Foo';",
+		"my @a = (); my $y = undef; my @m = grep { $y->{$_} } @a; bless $y, 'Foo';",
+		"my $c = 0; my $y = $c ? {} : undef; my @l = (); my @m = map { defined $y ? 1 : $y->{k} } @l; bless $y, 'Foo';",
 	} {
 		wantPossibleUndef(t, src)
 	}
@@ -98,6 +101,15 @@ func TestElementGuardEndsAtWrite(t *testing.T) {
 	// The second element is undef: "Use of uninitialized value $e in substitution".
 	wantReportedWith(t, `my @r = ({}, undef); if (ref $r[0]) { for my $e (@r) { $e =~ s/x/y/ } bless $r[0], "Foo" }`,
 		infer.CodeCoercionMismatch, `operand of "=~"`)
+}
+
+// TestInPlaceChangeMayLeaveTheReference: `++`, `--`, s/// and tr/// make a string or a number of a plain reference, and
+// perl 5.42.0 dies "Can't bless non-reference value" on each program. None is reported: an object may overload `++` and
+// `--`, and s/// and tr/// may find nothing to change.
+func TestInPlaceChangeMayLeaveTheReference(t *testing.T) {
+	for _, change := range []string{"$r[0]++;", "--$r[0];", "for my $e (@r) { $e++ }", "for (@r) { tr/x/y/; }", "s/x/y/ for @r;"} {
+		wantSilent(t, "my @r = ({}, undef); if (ref $r[0]) { "+change+` bless $r[0], "Foo" }`)
+	}
 }
 
 // TestShadowClearStaysInItsBranch (I5, R6/S4's overreach, negative): a

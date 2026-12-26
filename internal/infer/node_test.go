@@ -784,8 +784,7 @@ func TestNodeInferPortScopes(t *testing.T) {
 	}
 }
 
-// TestNodeInferPortFlow holds the flow rules to infer_test.go's expectations on the same sources
-// (TestFlowNarrowing{Defined,Ref,UnlessDefined,WhileDefined}Guard), and a branch's join to what perl 5.42.0 -w reports:
+// TestNodeInferPortFlow holds the types a defined, ref, unless defined or while defined guard gives, and a branch's join to what perl 5.42.0 -w reports:
 // silent on the first two, "Use of uninitialized value" on the controls.
 func TestNodeInferPortFlow(t *testing.T) {
 	src := "my $x = undef;\nif (defined($x)) {\n    my $y = $x;\n} else {\n    my $z = $x;\n}\n"

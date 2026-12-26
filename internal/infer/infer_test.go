@@ -26,11 +26,12 @@ func (ty typed) at(off uint32) (types.Type, bool) { return ty.TypeAt(int(off)) }
 // testModules holds what the shipped libraries say, which every analysis here reads.
 var testModules = load.NewModuleCache()
 
-// analyzeOn analyses source as psc check does, with the modules on inc and the shipped libraries.
+// analyzeOn analyses source as psc check does, with the shipped libraries. Where inc names modules it follows their
+// sources too, for the types of their subs, which psc check does not.
 func analyzeOn(t *testing.T, source []byte, inc load.INC, opts infer.Options) (typed, []infer.Diagnostic, *infer.SymbolTable) {
 	t.Helper()
 	idx := infer.NewNodeProjectIndex(inc)
-	idx.Options, idx.Cache, idx.FollowSource = opts, testModules, true
+	idx.Options, idx.Cache, idx.FollowSource = opts, testModules, len(inc.Include) > 0
 	a, err := idx.AnalyzeSource("main.pl", source)
 	if err != nil {
 		t.Fatalf("%q: %v", source, err)

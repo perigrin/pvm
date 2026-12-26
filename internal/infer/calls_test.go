@@ -233,6 +233,8 @@ func TestArrayInScalarSlotIsItsCount(t *testing.T) {
 // "y"`, and so on a sub returning getc's result.
 func TestSucceededKeepsNormalUndef(t *testing.T) {
 	wantSilent(t, "print fileno(STDOUT) . \">\";\n")
+	// The file's own sub in fileno's place has an undef of its own: "Use of uninitialized value in concatenation".
+	wantReported(t, `use subs "fileno"; sub fileno { $_[0] ? "a" : undef } print fileno(0) . ">";`, infer.CodeCoercionMismatch)
 	for _, src := range []string{
 		"print getc(STDIN) . \"x\";\n",
 		"my %h;\nprint each(%h) . \"y\";\n",

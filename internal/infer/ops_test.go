@@ -11,6 +11,11 @@ import (
 	"tamarou.com/pvm/internal/types"
 )
 
+// TestArrayInConcatIsItsCount: perl 5.42.0 -w gives "3x" for `@arr . "x"`, where @arr has three elements, and is silent.
+func TestArrayInConcatIsItsCount(t *testing.T) {
+	wantSilent(t, `my @arr = (1, 2, 3); print @arr . "x";`)
+}
+
 // A Scalar is some scalar, so it may be any member of a union slot that
 // has scalar members: perl 5.42 -w is silent on `chdir $dir` and
 // `prototype($dir)` for `my $dir = shift // "."`. Any and an unknown value

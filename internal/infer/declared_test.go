@@ -17,7 +17,8 @@ import (
 )
 
 // analyzeDeclared analyses src with the fixture declarations beside the
-// shipped ones, and the modules in inc.
+// shipped ones, and the modules in inc, whose sources it follows for the types
+// of their subs, as psc check does not.
 func analyzeDeclared(t *testing.T, src string, inc ...string) (typed, []infer.Diagnostic, *infer.SymbolTable) {
 	t.Helper()
 	t.Cleanup(parse.OverlayDeclarations(os.DirFS("../parse/testdata")))
