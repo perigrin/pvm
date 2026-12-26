@@ -1644,6 +1644,10 @@ names, as follows.
   (`GvIMPORTED_CV`): an exporter's, `use subs`, a glob assigned from another
   package, or one so marked in `CORE::GLOBAL`. `use constant hex => 5` alone
   is not marked, but it is with no value or where the file has a sub `hex`.
+  A sub in `CORE::GLOBAL` is then called past what the package has unmarked, a
+  constant or a sub of its own, wherever that stands. One rule says which sub a
+  builtin's name calls (`load.Decl.Overrides`), and resolve and
+  `internal/infer` both ask it.
 - After a builtin's name that is a sub's, a lexical `my sub time ($)`'s too,
   no table of builtins applies: `time /3/` opens a pattern. This holds in
   recursive descent's lex as well.

@@ -540,7 +540,7 @@ func (sc *fileScope) scope() forest.Scope {
 		if !d.Lexical && d.Package != "main" && !strings.Contains(d.Name, "::") {
 			key = d.Package + "::" + d.Name
 		}
-		im := forest.Import{Name: key, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown}
+		im := forest.Import{Name: key, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown, Overrides: d.Overrides()}
 		if i, ok := index[key]; ok {
 			imports[i] = im
 			continue
@@ -1380,7 +1380,7 @@ func oneList(a, b []fileSub) bool {
 }
 
 // replaces is whether d, which the scope brings in, is what a word means where the file's own words say otherwise: a
-// builtin, for a sub perl marks imported and any lock, or a sub the file declares. One whose prototype is not read
+// builtin, for a sub perl marks imported and any lock but CORE::GLOBAL's has it, or a sub the file declares. One whose prototype is not read
 // leaves the word its own reading, since a sub in another's place is mostly called the same way.
 // shortcut: a lexical import of a builtin's name takes its place too, to the end of its scope, and is left out; upgrade
 // if a module exports one.
@@ -1390,7 +1390,7 @@ func (sc *fileScope) replaces(d Decl) bool {
 	case d.Lexical, !d.PrototypeKnown:
 		return false
 	case lexer.IsKeyword(name):
-		return d.Replaces || name == "lock"
+		return d.Replaces || name == "lock" && !sc.has("CORE::GLOBAL::lock", d.Pos)
 	}
 	return sc.st != nil && sc.st.declares(name) && slices.ContainsFunc(sc.st.subs, func(f fileSub) bool {
 		return qualified("main", f.name) == qualified(d.Package, d.Name)

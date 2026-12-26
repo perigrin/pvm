@@ -403,7 +403,7 @@ func (w *nodeWalk[N]) declaredSub(name string, pos int) (d declared, ok bool) {
 		name, q = sym.our, sym.our
 	}
 	i, found := w.imported(name, pos)
-	if g, global := w.override(name, pos); global && !(found && (i.Replaces || !i.PrototypeKnown)) {
+	if g, global := w.override(name, pos); global && !(found && i.Overrides()) {
 		return declared{proto: g.Prototype, name: "CORE::GLOBAL::" + name, pos: g.Pos, body: true, signature: g.MaybeSignature}, true
 	}
 	if found {

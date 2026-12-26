@@ -48,6 +48,11 @@ type Decl struct {
 	after int
 }
 
+// Overrides is whether d, a sub a builtin's name names in d's package, is what the name calls there: perl marks it
+// imported, or it may, its prototype not being read, or it is lexical. Any other leaves the name to the sub in
+// CORE::GLOBAL, else to the builtin.
+func (d Decl) Overrides() bool { return d.Replaces || !d.PrototypeKnown || d.Lexical }
+
 // Unread is an import whose exports or hints were not read, so a word after Pos cannot be known: the module, the name
 // where one name's prototype alone is unknown ("" for the whole import, or a hint call it may make), the position and
 // package, and why. Hints is whether only hints are unread, the names being all known: the module's `.tpm` declares
@@ -985,7 +990,7 @@ func (r *Result) Scope() forest.Scope {
 	}
 	for _, d := range r.Decls {
 		sc.Imports = append(sc.Imports, forest.Import{Name: d.Name, Prototype: d.Prototype, PrototypeKnown: d.PrototypeKnown,
-			Lexical: d.Lexical, Pos: d.Pos, Package: d.Package})
+			Lexical: d.Lexical, Overrides: d.Overrides(), Pos: d.Pos, Package: d.Package})
 	}
 	sc.Imports = append(sc.Imports, r.words...)
 	for _, op := range r.Operators {

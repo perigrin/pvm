@@ -189,6 +189,15 @@ func TestBuiltinArityOverridden(t *testing.T) {
 		"BEGIN { *CORE::GLOBAL::exit = sub ($) {1} } use subs 'exit'; sub exit ($$) {1} exit(1, 2);\n":       0,
 		"BEGIN { *CORE::GLOBAL::exit = sub ($) {1}; package Q; *main::exit = \\&F::g } exit(1, 2);\n":        0,
 		"package Q; BEGIN { *CORE::GLOBAL::sleep = sub (;$) {1} } package main; sleep 3; sleep; sleep(1);\n": 0,
+		// CORE::GLOBAL's is called past the package's own sub or constant, before it or after.
+		"use constant caller => 5; BEGIN { *CORE::GLOBAL::caller = sub ($) {7} } my $x = caller 3;\n":         0,
+		"use constant caller => 5; BEGIN { *CORE::GLOBAL::caller = sub ($) {7} } my $x = caller +{a => 1};\n": 0,
+		"use constant hex => 5; BEGIN { *CORE::GLOBAL::hex = sub ($) {7} } my $x = hex +{a => 1};\n":          0,
+		"BEGIN { *CORE::GLOBAL::hex = sub ($$) {7} } sub hex ($) {1} my $x = hex 3, 4;\n":                     0,
+		"BEGIN { *CORE::GLOBAL::hex = sub ($) {7} } sub hex ($$) {1} my $x = hex(3, 4);\n":                    1,
+		"use constant lock => 5; BEGIN { *CORE::GLOBAL::lock = sub ($) {7} } my $s; my $x = lock $s;\n":       0,
+		// A sub the package's own code assigns, which perl does not mark imported, is called for no builtin.
+		"BEGIN { *rand = sub {5} } my $x = rand(undef);\n": 1,
 		// A lexical import ends with its block.
 		"{ use builtin 'trim'; } trim(1, 2);\n":                 0,
 		"{ use builtin 'trim'; trim(1, 2); }\n":                 1,

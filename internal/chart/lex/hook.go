@@ -34,10 +34,11 @@ func (h *hook) from(s lexer.State) lexer.State {
 	return s
 }
 
-// replaced is State.WithReplaced's answer: the last hint's at or before the byte, and none for a word that parses as
-// itself whatever sub there is (TokenTable.Strong).
+// replaced is State.WithReplaced's answer: the last hint's at or before the byte that names the sub in pkg, else the byte
+// itself where one names CORE::GLOBAL's, which no later sub of pkg's own takes the place of, and none for a word that
+// parses as itself whatever sub there is (TokenTable.Strong).
 func (h *hook) replaced(word, pkg string, at int) int {
-	from := -1
+	from, global := -1, false
 	if h.tt.Strong(word) {
 		return from
 	}
@@ -46,10 +47,17 @@ func (h *hook) replaced(word, pkg string, at int) int {
 			break
 		}
 		for _, name := range x.Replaced {
-			if i := strings.LastIndex(name, "::"); name[i+2:] == word && (name[:i] == pkg || name[:i] == "CORE::GLOBAL" && lexer.IsKeyword(word)) {
+			switch i := strings.LastIndex(name, "::"); {
+			case name[i+2:] != word:
+			case name[:i] == pkg:
 				from = x.Pos - h.bom
+			case name[:i] == "CORE::GLOBAL":
+				global = global || lexer.IsKeyword(word)
 			}
 		}
+	}
+	if from < 0 && global {
+		return at
 	}
 	return from
 }

@@ -154,3 +154,10 @@ my sub shift ($) {5} my $z = shift ~//;	PMFUNC	my sub shift ($) { 5; } (my($z) =
 use subs 'shift'; sub shift; my $z = shift ~//;	PMFUNC	use subs ('shift'); (my($z) = main::shift(//));
 use subs 'time'; sub time ($) {5} my $z = time ~/ 3/;	PMFUNC	use subs ('time'); sub time ($) { 5; } (my($z) = &main::time(scalar(/ 3/)));
 use subs 'time'; sub time () {5} my $z = time ~/ 3;	MULOP	sub time () { 5; } use subs ('time'); (my($z) = 1.6666666666666667407);
+use constant hex => 5; BEGIN { *CORE::GLOBAL::hex = sub ($) {5} } $_ = hex ~/ 3/;	PMFUNC	use constant ('hex', 5); sub BEGIN { (*CORE::GLOBAL::hex = sub ($) { 5; } ); } ($_ = &CORE::GLOBAL::hex(scalar(/ 3/))); sub hex () { 5 }
+use constant hex => 5; BEGIN { *CORE::GLOBAL::hex = sub () {5} } $_ = hex ~/ 3;	MULOP	use constant ('hex', 5); sub BEGIN { (*CORE::GLOBAL::hex = sub () { 5 } ); } ($_ = 1.6666666666666667407); sub hex () { 5 }
+BEGIN { *CORE::GLOBAL::hex = sub () {5} } sub hex ($) {1} $_ = hex ~/ 3;	MULOP	sub BEGIN { (*CORE::GLOBAL::hex = sub () { 5 } ); } sub hex ($) { 1; } ($_ = 1.6666666666666667407);
+BEGIN { *CORE::GLOBAL::hex = sub ($) {5} } sub hex () {1} $_ = hex ~/ 3/;	PMFUNC	sub BEGIN { (*CORE::GLOBAL::hex = sub ($) { 5; } ); } ($_ = &CORE::GLOBAL::hex(scalar(/ 3/))); sub hex () { 1 }
+BEGIN { *CORE::GLOBAL::hex = sub ($) {5} } use subs 'hex'; sub hex () {1} $_ = hex ~/ 3;	MULOP	sub hex () { 1; } sub BEGIN { (*CORE::GLOBAL::hex = sub ($) { 5; } ); } use subs ('hex'); ($_ = 0.33333333333333331483);
+use constant lock => 5; BEGIN { *CORE::GLOBAL::lock = sub ($) {5} } $_ = lock ~/ 3/;	PMFUNC	use constant ('lock', 5); sub BEGIN { (*CORE::GLOBAL::lock = sub ($) { 5; } ); } ($_ = &CORE::GLOBAL::lock(scalar(/ 3/))); sub lock () { 5 }
+BEGIN { *CORE::GLOBAL::lock = sub ($) {5} } sub lock () {1} $_ = lock ~/ 3/;	PMFUNC	sub BEGIN { (*CORE::GLOBAL::lock = sub ($) { 5; } ); } ($_ = &CORE::GLOBAL::lock(scalar(/ 3/))); sub lock () { 1 }
