@@ -310,10 +310,10 @@ func (w *nodeWalk[N]) ternary(n N, r int) types.Type {
 	w.alternatives(2, true, func(i int) bool {
 		if i == 0 {
 			w.under(cond, true, then, func() { w.walk(then) })
-		} else {
-			w.under(cond, false, els, func() { w.walk(els) })
+			return w.exits(then) // `$c ? do { $y = undef; die } : 0`
 		}
-		return false
+		w.under(cond, false, els, func() { w.walk(els) })
+		return w.exits(els)
 	})
 	return either(w.valueOf(then), w.valueOf(els))
 }

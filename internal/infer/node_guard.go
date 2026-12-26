@@ -497,12 +497,22 @@ func (w *nodeWalk[N]) guardedElement(n N, r int, t types.Type) types.Type {
 	}
 	if sigil, name, ok := w.variable(n.Child(r, 0)); ok && sigil == "$" {
 		held := w.lookupVar(sigil, name)
-		if d, ok := w.evalAround(); ok {
-			w.note(d, "$"+name)
+		if left := held &^ types.Undef; types.IsSubtype(types.Scalar, held) {
+			w.dies(name) // nothing is known of it
+		} else if left != 0 { // an undef is made a reference, and does not die
+			w.st.UpdateType("$"+name, left)
+			w.dies(name)
 		}
 		w.st.UpdateType("$"+name, held&(types.BlessedRef&^(types.Object|types.Regex))|ref)
 	}
 	return t
+}
+
+// dies notes, for the eval or try around it, what the scalar name holds where a dereference of it dies.
+func (w *nodeWalk[N]) dies(name string) {
+	if d, ok := w.evalAround(); ok {
+		w.note(d, "$"+name)
+	}
 }
 
 // dropFacts drops what is known of the elements a write to n may change: each of any array named in n, whole, by

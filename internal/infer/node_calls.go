@@ -410,6 +410,7 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 			w.st.put(scopedName{w.st.root, q}, own)
 		}
 	}
+	defer w.st.Hoist()() // perl defines it where nothing runs too
 	var rs subReturns
 	if hasBody {
 		pkg := w.pkg
