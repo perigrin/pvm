@@ -1754,7 +1754,7 @@ grammar generated from `CORE.tpm` and writes them to
   where the SHA-256 of the file's text is there, so start-up reads no `.tpm`
   and loads no `.tpm` grammar; another text, a project's own `.tpm` or an
   edited one, is read by `tpm.ReadFacts`. Each file's facts are unsealed when
-  asked for. `TestEmbeddedCoreMatchesTpm` (`internal/infer`) holds them to a
+  asked for. `TestEmbeddedCoreMatchesTpm` holds them to a
   fresh reading of every shipped file.
 - **The text tables**, which the ratchet's `tables-drift` reads, and
   `TestGeneratedTablesMatchCommitted` holds byte for byte to the generator,

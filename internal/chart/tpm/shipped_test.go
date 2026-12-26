@@ -1,7 +1,7 @@
 // ABOUTME: Tests that the facts of the shipped .tpm files embedded for start-up are what reading those files gives.
 // ABOUTME: The files are read from the tree by the reader itself, never through what is embedded.
 
-package infer
+package tpm
 
 import (
 	"crypto/sha256"
@@ -10,23 +10,21 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"tamarou.com/pvm/internal/chart/tpm"
 )
 
 // TestEmbeddedCoreMatchesTpm: what is embedded of CORE.tpm, and of every other shipped .tpm, is what the reader reads from
 // its text, and nothing else is embedded.
 func TestEmbeddedCoreMatchesTpm(t *testing.T) {
 	const fix = "run make chart-tables and commit what it writes"
-	shipped, err := tpm.ShippedFacts()
+	shipped, err := ShippedFacts()
 	if err != nil {
 		t.Fatalf("%v: %s", err, fix)
 	}
-	embedded := map[string]tpm.Shipped{}
+	embedded := map[string]Shipped{}
 	for _, s := range shipped {
 		embedded[s.Path] = s
 	}
-	files := os.DirFS("../parse/declarations")
+	files := os.DirFS("../../parse/declarations")
 	err = fs.WalkDir(files, ".", func(path string, _ fs.DirEntry, err error) error {
 		if err != nil || !strings.HasSuffix(path, ".tpm") {
 			return err
@@ -41,7 +39,7 @@ func TestEmbeddedCoreMatchesTpm(t *testing.T) {
 			t.Errorf("the embedded facts have no %s as it is now: %s", path, fix)
 			return nil
 		}
-		want, err := tpm.ReadFacts(src)
+		want, err := ReadFacts(src)
 		if err != nil {
 			return err
 		}
