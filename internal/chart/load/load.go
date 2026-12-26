@@ -371,7 +371,7 @@ func (s *session) coreOperators() ([]tpm.Operator, error) {
 		if !ok {
 			return nil, fmt.Errorf("CORE.tpm is not embedded")
 		}
-		f, err := tpm.ReadFacts(src)
+		f, err := tpm.DeclaredFacts(src)
 		if err != nil {
 			return nil, err
 		}

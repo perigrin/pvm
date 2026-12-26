@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"go/format"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,12 +25,13 @@ import (
 )
 
 func main() {
-	core, err := os.ReadFile(filepath.Join("internal", "parse", "declarations", "CORE.tpm"))
+	declarations := os.DirFS(filepath.Join("internal", "parse", "declarations"))
+	core, err := fs.ReadFile(declarations, "CORE.tpm")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "chart-tables: %v\n", err)
 		os.Exit(1)
 	}
-	code := generate(core, filepath.Join("internal", "chart", "grammar", "testdata", "tables"), os.Stderr)
+	code := generate(core, declarations, filepath.Join("internal", "chart", "grammar", "testdata", "tables"), os.Stderr)
 	if code == 0 {
 		var ops []byte
 		if ops, err = wordOperators(core); err == nil {
@@ -73,14 +75,14 @@ var wordOperators = map[string]bool{
 }
 
 // generate derives from core, CORE.tpm's text, read with the committed derivation, writes the tables and the
-// derivation into dir, and returns the exit code.
-func generate(core []byte, dir string, stderr io.Writer) int {
+// derivation into dir, with the facts of the .tpm files in declarations, and returns the exit code.
+func generate(core []byte, declarations fs.FS, dir string, stderr io.Writer) int {
 	g, ref, d, err := derive(core)
 	if err != nil {
 		fmt.Fprintf(stderr, "chart-tables: %v\n", err)
 		return 1
 	}
-	embedded, err := tpm.EmbeddedFiles(d)
+	embedded, err := tpm.EmbeddedFiles(d, declarations)
 	if err != nil {
 		fmt.Fprintf(stderr, "chart-tables: %v\n", err)
 		return 1

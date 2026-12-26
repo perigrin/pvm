@@ -2456,7 +2456,7 @@ func (s *session) coreProtos() map[string]string {
 	if !ok {
 		return nil
 	}
-	f, err := tpm.ReadFacts(src)
+	f, err := tpm.DeclaredFacts(src)
 	if err != nil || f.Packages["CORE"] == nil {
 		return nil
 	}

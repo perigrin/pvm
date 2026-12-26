@@ -24,6 +24,8 @@ const (
 	EmbeddedJudgedFile    = "judged.gob"
 	EmbeddedTPMTablesFile = "tpm-tables.gob"
 	EmbeddedTPMJudgedFile = "tpm-judged.gob"
+	// EmbeddedTPMFactsFile is the shipped .tpm files' facts (tpm.ShippedFacts).
+	EmbeddedTPMFactsFile = "tpm-facts.gob"
 )
 
 //go:embed testdata/tables/*.gob
