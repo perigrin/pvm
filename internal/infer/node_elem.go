@@ -135,7 +135,7 @@ func (w *nodeWalk[N]) elemOf(name string) types.Type {
 // `(undef, 1)` is not known, and what fills a slot written `name => undef` is mostly not in sight.
 func elementValue(t types.Type) types.Type {
 	if !types.IsSubtype(types.Scalar, t) {
-		t &^= types.Undef
+		t = lessUndef(t)
 	}
 	return oneElement(t)
 }
