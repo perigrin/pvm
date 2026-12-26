@@ -239,3 +239,23 @@ func TestNodeOpenOnMaybeUndef(t *testing.T) {
 		}
 	}
 }
+
+// TestListBlockMayNotRun: the block of a map, a grep or a sort runs no times over an empty list, so what it writes only may
+// have been written. Perl 5.42.0 runs each of the first programs and says nothing, and dies "Can't bless non-reference
+// value" on the others, whose undef is only possible here and reported only under WarnPossibleUndef.
+func TestListBlockMayNotRun(t *testing.T) {
+	const open = ` open($y, '<', '/dev/null') or die; close $y;`
+	checkDiags(t, infer.Options{}, []diagCase{
+		{`my $y = undef; my @a = (); my @m = map { $y->{k} } @a;` + open, nil},
+		{`my $y = undef; my @a = (); my @m = map $y->{k}, @a;` + open, nil},
+		{`my $y = undef; my @a = (); my @m = grep { $y->{$_} } @a;` + open, nil},
+		{`my $y = undef; my @a = (); my @m = sort { $y->{$a} cmp $y->{$b} } @a;` + open, nil},
+		{`my $f = \*STDOUT; my @a = (); my @m = map { $f = {}; 1 } @a; close $f;`, nil},
+	})
+	possible := []string{"type-mismatch call to bless: argument 1 expects Ref, got Undef|HashRef"}
+	checkDiags(t, infer.Options{WarnPossibleUndef: true}, []diagCase{
+		{`my @a = (); my $y = undef; my @m = map { $y->{k} } @a; bless $y, 'Foo';`, possible},
+		{`my @a = (); my $y = undef; my @m = grep { $y->{$_} } @a; bless $y, 'Foo';`, possible},
+		{`my $c = 0; my $y = $c ? {} : undef; my @l = (); my @m = map { defined $y ? 1 : $y->{k} } @l; bless $y, 'Foo';`, possible},
+	})
+}
