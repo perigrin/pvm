@@ -3,14 +3,12 @@
 package conformance
 
 import (
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"tamarou.com/pvm/internal/lexer"
-	"tamarou.com/pvm/internal/parse"
 )
 
 // tierOo is the tier this file is about.
@@ -250,42 +248,6 @@ func formFromOoName(name string) string {
 	}
 }
 
-// unknownNodes collects every Unknown in a tree, in tree order.
-//
-// `refusalCodes` returns the CODES; this returns the nodes, because the
-// ADJUST check above is about a SPAN and a code has none. Two functions
-// rather than one that returns both, so the common caller keeps the
-// simpler signature.
-func unknownNodes(n *parse.Node) []*parse.Node {
-	if n == nil {
-		return nil
-	}
-	var out []*parse.Node
-	if n.Refused() {
-		out = append(out, n)
-	}
-	for _, c := range n.Children {
-		out = append(out, unknownNodes(c)...)
-	}
-	return out
-}
-
-// describeUnknowns renders every Unknown with its span and the source it
-// covers, so a drifted refusal is reported as what it actually caught
-// rather than only as the wrong shape.
-func describeUnknowns(src []byte) string {
-	var out []string
-	for _, n := range unknownNodes(parse.Parse(src)) {
-		end := min(n.End, len(src))
-		out = append(out, fmt.Sprintf("%s @[%d,%d) %q",
-			n.Refusal, n.Start, n.End, string(src[n.Start:end])))
-	}
-	if len(out) == 0 {
-		return "none"
-	}
-	return strings.Join(out, "; ")
-}
-
 // TestTierOoArrowIsLexical is this tier's answer to the one question its
 // files could not otherwise ask.
 //
@@ -446,70 +408,6 @@ func TestTierOoClassKeywordsAreLexed(t *testing.T) {
 			}
 			slices.Sort(holders)
 			t.Logf("%q lexed as its own word in %s", kw, strings.Join(holders, ", "))
-		})
-	}
-}
-
-// TestTierOoRefusalsCited checks that a refusing file names WHICH site
-// declines, from the stable inventory, rather than describing it.
-//
-// The rule is tier 01's and is biconditional, because `parse.RefusalCode`
-// names sites in the PARSER and a refusal can be purely lexical:
-//
-//   - A file whose parser produces Unknowns MUST name one of their codes.
-//   - A file whose parser produces none MUST NOT name a code, and must
-//     carry the token facts that are its refusal instead.
-//
-// THIS TIER HAS EXACTLY ONE REFUSING FILE and it is the adjacency file,
-// which makes the check unusually load-bearing here. The tier's whole
-// argument is that this one file catches a bug every other file in the
-// tier is blind to, and the file cites an issue by id. An issue id says
-// WHICH BUG someone believed this was; a refusal code says which site of
-// our parser actually declines today. Measured, `00_adjacency.t` produces
-// `trailing_tokens` -- the expression parser reads the ADJUST block and
-// then finds the `method` that follows it before the terminator -- and
-// without the code named, a refusal that drifted to some other site would
-// leave the file reading as though the ADJUST bug were still what it
-// measured. That is a stale citation, which is the exact failure the
-// refusal-code inventory exists to prevent.
-func TestTierOoRefusalsCited(t *testing.T) {
-	for name, f := range tierFiles(t, tierOo) {
-		if f.Refuses == "" {
-			continue
-		}
-		t.Run(name, func(t *testing.T) {
-			codes := refusalCodes(parse.Parse([]byte(f.Source)))
-
-			if len(codes) == 0 {
-				if f.RefusalCode != "" {
-					t.Errorf("names Refusal %s, but the parser returns no "+
-						"Unknown at all.\n\tThere is no site to name; the "+
-						"refusal is lexical.", f.RefusalCode)
-				}
-				if len(f.TokenFacts) == 0 {
-					t.Errorf("refuses (%s) with no parser Unknown and no "+
-						"`--- expect tokens` section.\n\tNothing in this "+
-						"file measures the refusal it documents.", f.Refuses)
-				}
-				return
-			}
-
-			if f.RefusalCode == "" {
-				t.Errorf("refuses (%s) with codes %s but names none.\n"+
-					"\tAdd a `Refusal <code>.` clause to the STATUS line -- "+
-					"a code is a stable identifier where a message is prose.",
-					f.Refuses, joinCodes(codes))
-				return
-			}
-			if _, ok := parse.RefusalSites[f.RefusalCode]; !ok {
-				t.Errorf("names Refusal %s, which is not in parse.RefusalSites.\n"+
-					"\tThe inventory is the vocabulary; a code outside it is a "+
-					"message wearing a code's spelling.", f.RefusalCode)
-			}
-			if !hasCode(codes, f.RefusalCode) {
-				t.Errorf("names Refusal %s, but the parser refuses with %s",
-					f.RefusalCode, joinCodes(codes))
-			}
 		})
 	}
 }

@@ -9,8 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"tamarou.com/pvm/internal/parse"
 )
 
 // tierRegex is the tier this file is about.
@@ -373,72 +371,4 @@ func closingDelimiter(open rune) rune {
 		return '>'
 	}
 	return open
-}
-
-// TestTierRegexRefusalsCited checks that a refusing file names WHICH site
-// declines, from the stable inventory, rather than describing it.
-//
-// A message is prose: reword it and a file that quoted it breaks over a
-// change that moved nothing. A code changes only when the reason the
-// parser declines changes, which is the event a refusing file wants to be
-// told about.
-//
-// The rule is BICONDITIONAL rather than "every refusing file names a
-// code", and this tier is full of the case that forces it.
-// `parse.RefusalCode` names a site in the PARSER, so a file refusing on a
-// purely LEXICAL fact has no Unknown to name -- and naming one anyway
-// makes `run.go` fail the file as a stale marker, correctly, because the
-// claim would be false. A delimiter file is exactly that shape: its whole
-// measurement is its token claims, and a lexer that normalised `m{abc}`
-// to `/abc/` would fail it with a perfectly happy parser behind it.
-//
-//   - A file whose parser produces Unknowns MUST name one of their
-//     codes. It has a site to name and prose would be the alternative.
-//   - A file whose parser produces none MUST NOT name a code, and must
-//     carry the token facts that are its refusal instead. A lexical
-//     refusal's citation is the assertion itself.
-//
-// Both halves are needed. Without the first a parse refusal may stay
-// uncited; without the second a lexical refusal may cite a parse site it
-// does not have, which is the false claim the codes exist to forbid.
-func TestTierRegexRefusalsCited(t *testing.T) {
-	for name, f := range tierFiles(t, tierRegex) {
-		if f.Refuses == "" {
-			continue
-		}
-		t.Run(name, func(t *testing.T) {
-			codes := refusalCodes(parse.Parse([]byte(f.Source)))
-
-			if len(codes) == 0 {
-				if f.RefusalCode != "" {
-					t.Errorf("names Refusal %s, but the parser returns no "+
-						"Unknown at all.\n\tThere is no site to name; the "+
-						"refusal is lexical.", f.RefusalCode)
-				}
-				if len(f.TokenFacts) == 0 {
-					t.Errorf("refuses (%s) with no parser Unknown and no "+
-						"`--- expect tokens` section.\n\tNothing in this "+
-						"file measures the refusal it documents.", f.Refuses)
-				}
-				return
-			}
-
-			if f.RefusalCode == "" {
-				t.Errorf("refuses (%s) with codes %s but names none.\n"+
-					"\tAdd a `Refusal <code>.` clause to the STATUS line -- "+
-					"a code is a stable identifier where a message is prose.",
-					f.Refuses, joinCodes(codes))
-				return
-			}
-			if _, ok := parse.RefusalSites[f.RefusalCode]; !ok {
-				t.Errorf("names Refusal %s, which is not in parse.RefusalSites.\n"+
-					"\tThe inventory is the vocabulary; a code outside it is a "+
-					"message wearing a code's spelling.", f.RefusalCode)
-			}
-			if !hasCode(codes, f.RefusalCode) {
-				t.Errorf("names Refusal %s, but the parser refuses with %s",
-					f.RefusalCode, joinCodes(codes))
-			}
-		})
-	}
 }

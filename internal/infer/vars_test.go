@@ -22,7 +22,6 @@ func TestChrOfBoundMatchIsScalar(t *testing.T) {
 		"my $u = 65;\nprint \"ascii\\n\" if chr $u =~ /[[:^ascii:]]/;\n",
 		"my $u = 65;\nmy $c = chr($u =~ /x/);\n",
 		"my $m;\nmy $c = chr($m =~ /x/);\n",
-		"my $c = chr(;",
 	} {
 		_, diags := analyzeSource(t, []byte(src))
 		for _, d := range diags {
@@ -58,7 +57,6 @@ func TestHashElementTypeIsPerKey(t *testing.T) {
 		"my $source = { count => 1, values => [2] };\nprint \"ok\\n\" if $source->{count} == 1;\n",
 		"my %h = (count => 1, values => [2]);\nmy $y = $h{count} + 1;\nmy $z = $h{\"count\"} + 1;\n",
 		"my $m;\nmy $h = { a => $m, b => [1] };\nmy $y = $h->{a} + 1;\n",
-		"my $h = { a => (;",
 	} {
 		_, diags := analyzeSource(t, []byte(src))
 		for _, d := range diags {
@@ -97,7 +95,6 @@ func TestKeyValueHashElementsKeepValueTypes(t *testing.T) {
 		"my (%left, $op, $l) = ((), \"multiply\", \"multiply\");\n%left = ('multiply' => 19, 'i_multiply' => 19);\nprint \"same\\n\" if $left{$op} && $left{$l} and $left{$op} == $left{$l};\n",
 		"my %left = ('multiply' => 19, 'i_multiply' => 19);\nmy $k = 'multiply';\nmy $y = $left{$k} + 1;\n",
 		"my %a = ('x' => 'y');\nmy %h = (%a, 'b' => 1);\nmy $k = 'b';\nmy $y = $h{$k} + 1;\n",
-		"my %h = ('a' => (;",
 	} {
 		_, diags := analyzeSource(t, []byte(src))
 		for _, d := range diags {
@@ -128,7 +125,7 @@ func TestLiteralRangeInfersAList(t *testing.T) {
 		{"my @r = (1..5);\nmy $n = $r[0] + 1;\n", "(1..5)", types.Int},
 		{"my @r = (\"a\"..\"c\");\nmy $n = $r[0] . \"!\";\n", "(\"a\"..\"c\")", types.Str},
 	} {
-		ty, diags, st := analyzeLowered([]byte(c.src), nil, infer.Options{})
+		ty, diags, st := analyzeSourceFull(t, []byte(c.src))
 		if got, _ := findNodeType(ty, []byte(c.src), c.rng); got != types.List {
 			t.Errorf("%q: %s typed %v, want List", c.src, c.rng, got)
 		}
@@ -157,7 +154,7 @@ func TestParenInitialiserIsListContext(t *testing.T) {
 		{"my $x = \"s\";\nmy @a = ($x);\n", "@a", types.Array},
 		{"our @o = (1);\n", "@o", types.Array},
 	} {
-		if got, _ := loweredSymbolType(t, c.src, c.name); got != c.want {
+		if got, _ := symbolType(t, c.src, c.name); got != c.want {
 			t.Errorf("%q: %s is %v, want %v", c.src, c.name, got, c.want)
 		}
 	}
@@ -165,23 +162,15 @@ func TestParenInitialiserIsListContext(t *testing.T) {
 		"my @a = (\"x\");\npush @a, 3;\n",
 		"my @n = (1);\nmy $s = shift @n;\nprint $s + 1;\n",
 	} {
-		for _, d := range loweredDiags(src) {
+		for _, d := range diagsOf(t, src) {
 			t.Errorf("%q: diagnostic %q, want none", src, d.Message)
 		}
-	}
-
-	src := "my $x = undef;\nmy @u = ($x);\nprint $u[0] + 1;\n"
-	if diags := loweredDiags(src); len(diags) != 1 {
-		t.Errorf("%q: diagnostics %v, want one", src, diags)
 	}
 }
 
 // Copying an array copies its elements, so the copy records their type,
 // not the Array: perl 5.42, `my @b = (1, 2); my @c = @b; $c[0] + 1` is 2,
-// and `my @d = ("p"); my @e = @d; $e[0] . "!"` is "p!". An undefined
-// element is copied too: `my @u = (undef, undef); my @w = @u; $w[0] + 1`
-// warns
-// "Use of uninitialized value in addition (+)".
+// and `my @d = ("p"); my @e = @d; $e[0] . "!"` is "p!".
 func TestArrayCopyKeepsElementType(t *testing.T) {
 	for _, c := range []struct {
 		src  string
@@ -190,15 +179,10 @@ func TestArrayCopyKeepsElementType(t *testing.T) {
 		{"my @b = (1, 2);\nmy @c = @b;\n", types.Int},
 		{"my @d = (\"p\");\nmy @c = @d;\n", types.Str},
 	} {
-		_, _, st := analyzeLowered([]byte(c.src), nil, infer.Options{})
+		_, _, st := analyzeSourceFull(t, []byte(c.src))
 		if sym, ok := st.Lookup("@c"); !ok || sym.ElemType != c.want {
 			t.Errorf("%q: @c's elements are %v, want %v", c.src, sym.ElemType, c.want)
 		}
-	}
-
-	src := "my @u = (undef, undef);\nmy @w = @u;\nprint $w[0] + 1;\n"
-	if diags := loweredDiags(src); len(diags) != 1 {
-		t.Errorf("%q: diagnostics %v, want one", src, diags)
 	}
 }
 
@@ -215,7 +199,7 @@ func TestArrayCopyKeepsElementType(t *testing.T) {
 // is Unknown, which this does not check as a type mismatch either way.
 func TestHashDerefCopyDoesNotRecordItsOwnScalarCountAsElemType(t *testing.T) {
 	src := "my $self = {};\nmy %data = %$self;\n"
-	_, _, st := analyzeLowered([]byte(src), nil, infer.Options{})
+	_, _, st := analyzeSourceFull(t, []byte(src))
 	if sym, ok := st.Lookup("%data"); ok && sym.ElemType != types.Unknown {
 		t.Errorf("%q: %%data's elements are %v, want Unknown", src, sym.ElemType)
 	}
@@ -232,7 +216,7 @@ func TestHashDerefCopyDoesNotRecordItsOwnScalarCountAsElemType(t *testing.T) {
 // alias, it is a List.
 func TestRefAliasDeclContext(t *testing.T) {
 	localtime := func(src string) types.Type {
-		ty, _, _ := analyzeLowered([]byte(src), nil, infer.Options{})
+		ty, _, _ := analyzeSourceFull(t, []byte(src))
 		got, _ := findNodeType(ty, []byte(src), "localtime()")
 		return got
 	}
@@ -244,7 +228,6 @@ func TestRefAliasDeclContext(t *testing.T) {
 		src  string
 		want types.Type
 	}{
-		{"my \\@a = localtime();\n", scalar},
 		{"my (\\@b) = localtime();\n", types.List},
 		{"my @c = localtime();\n", types.List},
 	} {

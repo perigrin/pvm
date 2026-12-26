@@ -1,6 +1,7 @@
 # The refusal each conformance corpus case has, as our parser
 # produces it. `-` is a case that parses clean; anything else is
-# the distinct refusal codes it produced, in tree order.
+# the distinct refusal codes it produced: a reason of the chart's,
+# or the codes of infer's refusals in source order.
 #
 # KEYED ON NAME -- `<topic>.md/<case title>`, which is the topic
 # file a person named and the heading a person wrote. Neither is a

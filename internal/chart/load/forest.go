@@ -453,6 +453,14 @@ func mandatory(fo *forest.Forest, same func(sym int32) bool) []bool {
 		if !must[p] {
 			continue
 		}
+		if x := fo.Nodes[p].Alt; x != 0 && fo.Alts[x].Next == 0 { // its one alternative's are, with nothing to count
+			for _, kid := range [2]int32{fo.Alts[x].Left, fo.Alts[x].Right} {
+				if kid != 0 {
+					must[kid] = true
+				}
+			}
+			continue
+		}
 		alts := 0
 		clear(count)
 		clear(held)

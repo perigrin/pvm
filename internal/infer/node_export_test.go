@@ -22,3 +22,9 @@ func NodeText[N cst.Node[N]](src []byte, n N) string { return (&nodeWalk[N]{src:
 
 // NodeIndexAnalysed is every path idx analysed, in the order analysed.
 func NodeIndexAnalysed(idx *NodeProjectIndex) []string { return idx.analysed }
+
+// NodeEach is each node the walk's each passes under n, in order.
+func NodeEach[N cst.Node[N]](n N) (ids []cst.ID) {
+	(&nodeWalk[N]{}).each(n, func(c N) { ids = append(ids, c.ID()) })
+	return ids
+}
