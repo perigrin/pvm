@@ -940,6 +940,6 @@ func (r *Result) Scope() forest.Scope {
 	for _, op := range r.Operators {
 		sc.LibraryOperators = append(sc.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level, Pos: op.Pos, Off: op.Off})
 	}
-	sc.Hints = featureHints(r.Hints, r.Decls)
+	sc.Hints = featureHints(r.Hints, r.Decls, func(d Decl) bool { return d.Replaces })
 	return sc
 }

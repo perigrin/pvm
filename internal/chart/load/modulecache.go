@@ -403,7 +403,11 @@ func (c *compiler) rerunStep(x *step) (n int) {
 // under gives c the statements of a path that declares subs, where it has none of its own.
 func (c *compiler) under(subs []fileSub) {
 	if c.b == nil {
-		c.st = &statements{subs: subs, sc: c.sc, version: c.s.inc.Version}
+		st := &statements{subs: subs, sc: c.sc, version: c.s.inc.Version}
+		if was := c.st; was != nil && len(subs) > 0 && len(subs) == len(was.subs) && &subs[0] == &was.subs[0] {
+			st.names = was.names // the same list (shared)
+		}
+		c.st = st
 		c.sc.st = c.st
 	}
 }

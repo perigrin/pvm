@@ -1335,11 +1335,7 @@ func libraryLevel(levels []tpm.Level, op tpm.Operator) (grammar.LibraryLevel, er
 
 // lexHints are the hints the file is lexed under: the scope's feature calls and stashes, and what replaces.
 func (sc *fileScope) lexHints() []forest.Hint {
-	decls := slices.Clone(sc.decls)
-	for i := range decls {
-		decls[i].Replaces = sc.replaces(decls[i])
-	}
-	return featureHints(sc.hints, decls)
+	return featureHints(sc.hints, sc.decls, sc.replaces)
 }
 
 // replaces is whether d, which the scope brings in, is what a word means where the file's own words say otherwise: a
@@ -1355,23 +1351,25 @@ func (sc *fileScope) replaces(d Decl) bool {
 	case lexer.IsKeyword(name):
 		return d.Replaces || name == "lock"
 	}
-	return sc.st != nil && sc.st.declares(qualified(d.Package, d.Name))
+	return sc.st != nil && sc.st.declares(name) && slices.ContainsFunc(sc.st.subs, func(f fileSub) bool {
+		return qualified("main", f.name) == qualified(d.Package, d.Name)
+	})
 }
 
-// declares is whether the file declares a sub of name, in full, anywhere.
+// declares is whether the file declares a sub of name, without its package, anywhere.
 func (st *statements) declares(name string) bool {
 	if st.names == nil {
 		st.names = map[string]bool{}
 		for _, f := range st.subs {
-			st.names[qualified("main", f.name)] = true
+			st.names[f.name[strings.LastIndex(f.name, ":")+1:]] = true
 		}
 	}
 	return st.names[name]
 }
 
-// featureHints are the feature calls among hints and what Replaces of decls, in the order they were made, which is their
+// featureHints are the feature calls among hints and those of decls that replaces, in the order they were made, which is their
 // Pos order.
-func featureHints(hints []Hint, decls []Decl) (hs []forest.Hint) {
+func featureHints(hints []Hint, decls []Decl, replaces func(Decl) bool) (hs []forest.Hint) {
 	for _, h := range hints {
 		switch h.Pragma {
 		case "feature":
@@ -1382,7 +1380,7 @@ func featureHints(hints []Hint, decls []Decl) (hs []forest.Hint) {
 	}
 	n := len(hs)
 	for _, d := range decls {
-		if d.Replaces {
+		if replaces(d) {
 			hs = append(hs, forest.Hint{On: true, Replaced: []string{qualified(d.Package, d.Name)}, Pos: d.Pos})
 		}
 	}
