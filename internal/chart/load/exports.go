@@ -4,6 +4,7 @@
 package load
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -275,6 +276,21 @@ func anonDef(proto string, unread []Unread, at int) subDef {
 // more than one way is a gap.
 func (s *session) definitions(facts *Facts, module string, st *statements, sc, top *fileScope) {
 	subs := map[string]subDef{}
+	// into is the qualified name of a sub that a statement brought in: one under no package statement is the package's
+	// that loads the file, as a sub written there is. On 5.42.0, `package R; BEGIN { require "./n.pl" }` defines R::f
+	// where n.pl is `use Ex; 1;` and Ex exports f.
+	var own []string
+	into := func(d Decl) string {
+		if d.Package == "main" && !strings.Contains(d.Name, "::") {
+			if own == nil {
+				own = st.f.packagesFrom("")
+			}
+			if k, _ := slices.BinarySearchFunc(st.f.toks, d.Pos, func(t tok, pos int) int { return cmp.Compare(t.start, pos) }); k > 0 && own[k-1] == "" {
+				return requirer + "::" + d.Name
+			}
+		}
+		return qualified(d.Package, d.Name)
+	}
 	type def struct {
 		at   int
 		name string
@@ -292,7 +308,7 @@ func (s *session) definitions(facts *Facts, module string, st *statements, sc, t
 	}
 	for _, d := range sc.inOrder() {
 		if !d.Lexical {
-			compiled = append(compiled, def{d.Pos, qualified(d.Package, d.Name), d.def(), 0})
+			compiled = append(compiled, def{d.Pos, into(d), d.def(), 0})
 		}
 	}
 	slices.SortStableFunc(compiled, func(a, b def) int { return a.at - b.at })
@@ -304,7 +320,7 @@ func (s *session) definitions(facts *Facts, module string, st *statements, sc, t
 	}
 	for _, d := range top.inOrder() {
 		if !d.Lexical {
-			name := qualified(d.Package, d.Name)
+			name := into(d)
 			subs[name] = d.def()
 			facts.ownImport = facts.ownImport && name != imp
 		}
