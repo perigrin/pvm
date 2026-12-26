@@ -150,6 +150,70 @@ func TestCheckUseIfPerlVersion(t *testing.T) {
 	}
 }
 
+// TestCheckMissingModuleChecksTheRest checks that with a perl resolved, so
+// that @INC is known in full, a module not found is perl's own error, which
+// fails the check, and the rest of the file is still checked.
+func TestCheckMissingModuleChecksTheRest(t *testing.T) {
+	rootsRegistry(t, map[string]string{"5.42.0": rootsInstall(t, "/target-perl/lib")})
+	file := rootsProject(t, "5.42.0")
+	require.NoError(t, os.WriteFile(file, []byte("use Not::Installed;\nmy $u = undef;\nmy $x = $u + 1;\n"), 0o644))
+	out, err := runCheckErr(t, file)
+	require.Error(t, err)
+	assert.Contains(t, out, "a.pl:1:19: error: Can't locate Not/Installed.pm in @INC")
+	assert.Contains(t, out, "a.pl:3:9: error: left operand of \"+\"")
+
+	require.NoError(t, os.WriteFile(file, []byte("use Not::Installed;\n"), 0o644))
+	_, err = runCheckErr(t, file)
+	require.Error(t, err, "the missing module alone fails the check")
+}
+
+// TestCheckOneRefusedOtherAnalysed checks that a file perl refuses hides
+// nothing of the next one, and that the check fails.
+func TestCheckOneRefusedOtherAnalysed(t *testing.T) {
+	rootsRegistry(t, map[string]string{})
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.pl"), []byte("my $x = ;\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "b.pl"), []byte("my $u = undef;\nmy $x = $u + 1;\nmy $y = $u + 2;\n"), 0o644))
+	out, err := runCheckErr(t, dir)
+	require.Error(t, err)
+	for _, want := range []string{"a.pl:1:9: error: syntax error", "b.pl:2:9: error: left operand", "b.pl:3:9: error: left operand"} {
+		assert.Contains(t, out, want)
+	}
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "b.pl"), []byte("1;\n"), 0o644))
+	_, err = runCheckErr(t, dir)
+	require.Error(t, err, "the refused file alone fails the check")
+}
+
+// TestLoaderGapSeverity checks that an import psc could not read is a note
+// and does not fail the check. Measured on 2026-12-26 on 300 files of perl
+// 5.42.0's lib, which perl compiles: 87 such notes in 56 of them. As errors
+// or warnings they would fail code that has nothing wrong.
+func TestLoaderGapSeverity(t *testing.T) {
+	rootsRegistry(t, map[string]string{})
+	file := filepath.Join(t.TempDir(), "a.pl")
+	require.NoError(t, os.WriteFile(file, []byte("use Not::Installed;\nfoo(1);\n"), 0o644))
+	out, err := runCheckErr(t, file)
+	require.NoError(t, err)
+	assert.Contains(t, out, "a.pl:2:1: info: nothing psc read declares `foo`; it may come from Not::Installed")
+	assert.Contains(t, out, "["+CodeUnreadImport+"]")
+}
+
+// TestMissingModuleWithoutConfig: where the project's perl is found but its Config.pm is not, perl may have a missing
+// module in a library directory psc does not know, so the module is a note even where the file uses nothing of it.
+func TestMissingModuleWithoutConfig(t *testing.T) {
+	prefix := rootsInstall(t, "/nowhere/lib")
+	require.NoError(t, os.RemoveAll(filepath.Join(prefix, "lib")))
+	rootsRegistry(t, map[string]string{"5.42.0": prefix})
+	file := rootsProject(t, "5.42.0")
+	require.NoError(t, os.WriteFile(file, []byte("use Not::Installed;\nuse Nor::This;\nuse Not::Installed;\n1;\n"), 0o644))
+	out, err := runCheckErr(t, file)
+	require.NoError(t, err)
+	assert.Contains(t, out, "a.pl:1:19: info: Not::Installed (or 1 more after it) is not found, and no Config.pm says which library directories ")
+	assert.Contains(t, out, "hint: install Not::Installed, or name its directory with -I")
+	assert.Equal(t, 1, strings.Count(out, "a.pl:"), out)
+}
+
 // runCheck runs psc check on target and returns what it prints.
 func runCheck(t *testing.T, target string) string {
 	t.Helper()

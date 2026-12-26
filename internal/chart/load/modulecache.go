@@ -469,6 +469,7 @@ func (c *compiler) facts() *Facts {
 	tagImport(c.st, c.module, sure, facts)
 	tagTop(c.st, c.module, sure, facts)
 	facts.hintSubs, _ = c.st.hintSubs()
+	tagReach(c.st, c.module, facts)
 	return facts
 }
 

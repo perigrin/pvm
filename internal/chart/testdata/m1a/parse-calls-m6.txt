@@ -28,9 +28,10 @@ forest/facts.go	subjectSites	PerlLines	the oracle's line numbering (own-file lin
 forest/facts.go	subjectFacts.leafSite	IsReadlineTerm	decides whether a Readline token is a readline term; a non-parser helper (D14) to move at M6
 lex/lex.go	prefix	IsReadlineTerm	the same readline-term decision in the thin lex; a non-parser helper (D14) to move at M6
 load/begin.go	File.LoadINC	DeclarationFile	the embedded .tpm file for a module; M1a-permitted loader call, the accessor moves at M6
-load/load.go	ModuleFacts	DeclarationFile	the embedded .tpm file for a module; M1a-permitted loader call, the accessor moves at M6
 load/load.go	session.find	ReadSource	reads a module file under the size cap, as the directory roots find it; M1a-permitted loader call, moves at M6
 load/load.go	session.module	XSSubs	prototypes of a module's XS subs from its .xs source; M1a-permitted loader call (5.4), moves at M6
+load/modulecache.go	ModuleCache.LoadINC	DeclarationFile	the embedded .tpm file for a module; M1a-permitted loader call, the accessor moves at M6
+load/modulecache.go	ModuleCache.ModuleFacts	DeclarationFile	the embedded .tpm file for a module; M1a-permitted loader call, the accessor moves at M6
 tpm/core_package.go	CORE	DeclarationFile	the embedded CORE.tpm, read once for a consumer that types builtins and operators; the same loader accessor, moves at M6
 tpm/levels.go	ShapeLevels	ShapeUnary	places a sub by CORE's operator shape; the shape constants are a non-parser helper to move at M6
 tpm/levels.go	subShape	Shape	the shape type for a core sub; non-parser helper to move at M6

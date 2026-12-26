@@ -1,5 +1,5 @@
 // ABOUTME: Pins what AnalyzeNode does where several readings are left: agreeing readings settle the node, disagreeing
-// ABOUTME: ones get the ambiguous warning (G8), an unknown type does neither; the bound on nesting; and the CST built.
+// ABOUTME: ones get the ambiguous note (G8), an unknown type does neither; the bound on nesting; and the CST built.
 
 package infer_test
 
@@ -16,7 +16,7 @@ import (
 	ptypes "tamarou.com/pvm/internal/types"
 )
 
-// ambiguous8 is the G8 warnings of res, in order.
+// ambiguous8 is the G8 notes of res, in order.
 func ambiguous8(res *infer.NodeAnalysis) []infer.Diagnostic {
 	var out []infer.Diagnostic
 	for _, d := range res.Diagnostics {
@@ -323,7 +323,7 @@ func TestG8SurvivorsDisagreeDiagnostic(t *testing.T) {
 	res := nodeInfer(t, root, src, infer.Options{})
 	checkKept(t, res, n, src, 0, 1)
 	checkSettled(t, src, res, n.ID(), n.span, -1, true)
-	want := infer.Diagnostic{StartByte: uint32(n.span.Start), EndByte: uint32(n.span.End), Severity: infer.Warning,
+	want := infer.Diagnostic{StartByte: uint32(n.span.Start), EndByte: uint32(n.span.End), Severity: infer.Info,
 		Code: infer.CodeAmbiguous, Message: "this has 2 readings left, and they differ in type"}
 	if len(res.Diagnostics) != 1 || res.Diagnostics[0] != want {
 		t.Errorf("%q: %v, want %v", src, res.Diagnostics, want)
@@ -1114,6 +1114,32 @@ func TestLoadedModuleMayHavePackage(t *testing.T) {
 		res, _, _ := buildCST(t, src, infer.Options{Loaded: load.Load([]byte(src), dir)})
 		if got := len(res.Diagnostics) > 0; got != reported {
 			t.Errorf("%q: reported %v, want %v: %v", src, got, reported, res.Diagnostics)
+		}
+	}
+}
+
+// TestSettledWithoutUnreadPackage: `f g(1) OP x`, with f declared and g not yet, is the call f(g(1) OP x) though a module
+// loaded before it may have a package g, for all its readings differ in type. perl 5.42.0 reads each row so
+// (-MO=Deparse,-p).
+func TestSettledWithoutUnreadPackage(t *testing.T) {
+	for _, src := range []string{
+		"use Test::More; ok count(3) == 3; sub count { $_[0] }",
+		"use Test::More; diag f(1) . 'x'; sub f { $_[0] }",
+		"use Carp; croak usage(1) . 'x'; sub usage { $_[0] }",
+		"use POSIX 'floor'; print floor f(1) + 1; sub f { $_[0] }",
+		"use Data::Dumper; print Dumper f(1) . 'x'; sub f { $_[0] }",
+	} {
+		res, _, tree := buildCST(t, src, infer.Options{Loaded: load.Load([]byte(src), t.TempDir())})
+		if len(res.Diagnostics) > 0 {
+			t.Errorf("%q: %v, want nothing", src, res.Diagnostics)
+		}
+		for _, n := range preorder(tree.Root()) {
+			if at := n.Span(); src[at.Start:at.End] == "ok count(3) == 3" && res.Types[n.ID()] != ptypes.Unknown {
+				t.Errorf("%q: a %s has type %v, though its readings differ in type", src, n.Symbol(), res.Types[n.ID()])
+			}
+			if n.Symbol() == "indirob" || n.Marks()&cst.Unsettled != 0 {
+				t.Errorf("%q: %v is a %s, unsettled or an object", src, n.Span(), n.Symbol())
+			}
 		}
 	}
 }

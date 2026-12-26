@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"tamarou.com/pvm/internal/chart/recognize"
 )
 
 // helper is a required file as perl's suite writes one: no package, a plain sub and a prototyped one.
@@ -891,6 +893,110 @@ func TestLoaderInheritedUnimportIsGap(t *testing.T) {
 		res := Load([]byte("no "+m+";\n"), dir)
 		if len(res.Hints) == 0 && !slices.ContainsFunc(unread(res, m), func(u Unread) bool { return strings.Contains(u.Reason, "unimport") }) {
 			t.Errorf("no %s: hints %+v, unread %+v; want say on or a gap at the no naming the inherited unimport", m, res.Hints, res.Unread)
+		}
+	}
+}
+
+// TestLoaderBeginPackage: what a statement of a BEGIN block sets goes to the package in force at that statement, not at
+// the block, and a label before `package` changes nothing. Each row's want is the packages `defined &{"${p}::f"}` finds
+// f in on perl 5.42.0, Ex.pm being an Exporter of f and h.pl a file of `sub f ($$)` with no package.
+func TestLoaderBeginPackage(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"Ex.pm": "package Ex;\nuse Exporter 'import';\nour @EXPORT = 'f';\nsub f ($$) { 1 }\n1;\n",
+		"h.pl":  "sub f ($$) { 1 }\n1;\n",
+	})
+	for _, c := range []struct {
+		src  string
+		want []string
+	}{
+		{"BEGIN { package P; *f = sub ($$) { 1 } }", []string{"P"}},
+		{"BEGIN { *f = sub ($$) { 1 }; package P; }", []string{"main"}},
+		{"BEGIN { package P; *main::f = sub ($$) { 1 } }", []string{"main"}},
+		{"package Q; BEGIN { package P; *f = sub ($$) { 1 } }", []string{"P"}},
+		{"BEGIN { package P { *f = sub ($$) { 1 } } }", []string{"P"}},
+		{"BEGIN { { package P; } *f = sub ($$) { 1 } }", []string{"main"}},
+		{"BEGIN { L: package P; *f = sub ($$) { 1 } }", []string{"P"}},
+		{"sub P::g ($$) { 1 } BEGIN { package P; *f = \\&g }", []string{"P"}},
+		{"BEGIN { package P; require Ex; Ex->import }", []string{"P"}},
+		{"BEGIN { require Ex; { package P; Ex->import } }", []string{"P"}},
+		{"BEGIN { require Ex; package P; Ex->import; package Q; *f = sub ($$) { 1 } }", []string{"P", "Q"}},
+		{"BEGIN { package P; require './h.pl' }", []string{"P"}},
+		{"BEGIN { package P; if (-e './h.pl') { require './h.pl' } }", []string{"P"}},
+		{"L: package P; BEGIN { *f = sub ($$) { 1 } }", []string{"P"}},
+		{"BEGIN { package P; if (@ARGV) { *f = sub ($$) { 1 } } else { *f = sub ($$) { 2 } } }", []string{"P"}},
+		{"BEGIN { package P { if (@ARGV) { *f = sub ($$) { 1 } } else { *f = sub ($$) { 2 } } } }", []string{"P"}},
+		{"BEGIN { package P; if (@ARGV) { *main::f = sub ($$) { 1 } } else { *main::f = sub ($$) { 2 } } }", []string{"main"}},
+		{"BEGIN { package P; *f = sub ($$) { 1 } unless defined &f }", []string{"P"}},
+		{"sub f ($$) { 1 } BEGIN { package P; *f = sub ($$) { 1 } unless defined &f }", []string{"P"}},
+		{"BEGIN { package P; eval { require './h.pl' }; }", []string{"P"}},
+		{"L: M: package P; use Ex;", []string{"P"}},
+	} {
+		res := LoadINC([]byte(c.src+"\n1;\n"), inDir(dir))
+		var got []string
+		for _, d := range res.Decls {
+			pkg, name := d.Package, d.Name
+			if i := strings.LastIndex(name, "::"); i >= 0 {
+				pkg, name = name[:i], name[i+2:]
+			}
+			if name == "f" && d.PrototypeKnown && d.Prototype == "($$)" {
+				got = append(got, pkg)
+			}
+		}
+		if slices.Sort(got); !slices.Equal(got, c.want) || len(res.Skipped) != 0 {
+			t.Errorf("%s: f in %v, skipped %+v; want %v", c.src, got, res.Skipped, c.want)
+		}
+	}
+}
+
+// TestLoaderGapPackages: what is unread of a file or a module may define a sub in any package, and what is unread of a
+// BEGIN block in any or in the package its statement names, so a word there that nothing declares is taken as
+// its sub. One whose package is known, and is another, leaves the word refused. perl 5.42.0 accepts and refuses the same.
+func TestLoaderGapPackages(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"comp.pl": `package main; no strict "refs"; *{"main::$_"} = sub ($$) { 1 } for "f"; 1;`,
+		"dyn.pl":  `package main; eval "sub f (\$\$) { 1 }"; 1;`,
+		"h.pl":    `sub f ($$) { 1 } 1;`,
+		"Dyn.pm":  `package Dyn; no strict "refs"; *{"main::$_"} = sub ($$) { 1 } for "f"; sub import { *{"main::h"} = sub ($$) { 1 } } 1;`,
+		"Bad.pm":  `package Bad; 1; BEGIN { eval "sub main::f { 1 }" } 1;`,
+		"Ex.pm":   `package Ex; use Exporter 'import'; our @EXPORT = 'f'; sub f ($$) { 1 } 1;`,
+	})
+	tab, err := recognize.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for want, srcs := range map[bool][]string{
+		true: {
+			`BEGIN { package P; require './comp.pl' } f 1, 2;`,
+			`BEGIN { package P; do './comp.pl' } f 1, 2;`,
+			`BEGIN { package P; require './dyn.pl' } f 1, 2;`,
+			`BEGIN { package P; if (-e './comp.pl') { require './comp.pl' } } f 1, 2;`,
+			`BEGIN { { package P; require './comp.pl' } } f 1, 2;`,
+			`BEGIN { package P; require Dyn } f 1, 2;`,
+			`BEGIN { package P { require Dyn } } f 1, 2;`,
+			`BEGIN { package P; require Bad } f 1, 2;`,
+			`BEGIN { package P; require Dyn; Dyn->import } h 1, 2;`,
+			`package P; BEGIN { require './comp.pl' } package main; f 1, 2;`,
+			`package P; use Dyn; package main; f 1, 2;`,
+			`BEGIN { package P; no strict 'refs'; *{"f"} = sub ($$) { 1 } } package P; f 1, 2;`,
+			`BEGIN { package P; *f = sub ($$) { 1 } if !@ARGV } package P; f 1, 2;`,
+			`BEGIN { package P; eval { require Ex; Ex->import; 1 } } package P; f 1, 2;`,
+			`BEGIN { package P; if (@ARGV) { *f = sub ($$) { 1 } } else { *f = sub ($) { 1 } } } package P; f 1;`,
+			`BEGIN { package P; if (@ARGV) { *Q::f = sub ($$) { 1 } } else { *Q::f = sub ($) { 1 } } } package Q; f 1;`,
+			`package P; use if $ENV{HOME}, 'Dyn'; package main; f 1, 2;`,
+		},
+		false: {
+			`BEGIN { package P; require './h.pl' } f 1, 2;`,
+			`BEGIN { package P; *f = sub ($$) { 1 } } f 1, 2;`,
+			`BEGIN { package P; require Ex; Ex->import } f 1, 2;`,
+			`BEGIN { package P; if (@ARGV) { *f = sub ($$) { 1 } } else { *f = sub ($) { 1 } } } package R; f 1;`,
+			`BEGIN { package P; if (@ARGV) { *f = sub ($$) { 1 } } else { *f = sub ($) { 1 } } } f 1;`,
+		},
+	} {
+		for _, src := range srcs {
+			res := LoadINC([]byte(src+"\n"), inDir(dir))
+			if f, ref := res.Parse(tab, []byte(src+"\n")); (f != nil) != want {
+				t.Errorf("%s: a tree %v, want %v; refusal %+v, unread %+v", src, f != nil, want, ref, res.Unread)
+			}
 		}
 	}
 }

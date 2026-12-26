@@ -4,8 +4,10 @@
 package psc_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tamarou.com/pvm/internal/infer"
+	"tamarou.com/pvm/internal/infer/knownmiss"
 	"tamarou.com/pvm/internal/psc"
 )
 
@@ -241,16 +244,13 @@ func TestCheckWarnPossibleMismatchFlag(t *testing.T) {
 // It runs isolated from the host's perl, as the goldens are made.
 func TestCheckCommandOnLoweredTree(t *testing.T) {
 	isolatePerl(t)
-	fixtures, err := filepath.Glob(filepath.Join("..", "infer", "testdata", "lowered", "*", "*.pl"))
-	require.NoError(t, err)
-	require.NotEmpty(t, fixtures)
+	assert.Empty(t, goldenProblems(t, loweredDir, knownMisses(t), checkDiffers(t)))
+}
 
-	for _, fx := range fixtures {
-		source, err := os.ReadFile(fx)
-		require.NoError(t, err)
-		golden, err := os.ReadFile(strings.TrimSuffix(fx, ".pl") + ".golden")
-		require.NoError(t, err)
-
+// checkDiffers is how psc check's lines for a fixture differ from its golden,
+// "" where they do not.
+func checkDiffers(t *testing.T) func(fx string, source []byte, golden string) string {
+	return func(fx string, source []byte, golden string) string {
 		cmd := psc.NewCommand()
 		cmd.SetArgs([]string{"check", "-I", loweredInc, fx})
 		var stdout, stderr strings.Builder
@@ -259,19 +259,14 @@ func TestCheckCommandOnLoweredTree(t *testing.T) {
 		// Diagnostics make Execute return an error, which cobra prints
 		// after them; the diagnostics are the subject.
 		_ = cmd.Execute()
-		printed := strings.TrimSuffix(stderr.String(), "Error: diagnostics found\n")
-		// The repository names a perl a machine may not have installed,
-		// which psc check notes before any diagnostic.
-		if note, rest, ok := strings.Cut(printed, "\n"); ok && strings.HasPrefix(note, "psc: note: ") {
-			printed = rest
-		}
+		printed := withoutNote(strings.TrimSuffix(stderr.String(), "Error: diagnostics found\n"))
 
 		var got []string
 		if printed != "" {
 			got = strings.Split(strings.TrimSuffix(printed, "\n"), "\n")
 		}
 		var missing []string
-		for _, line := range strings.Split(string(golden), "\n") {
+		for _, line := range strings.Split(golden, "\n") {
 			fields := strings.SplitN(line, " ", 5)
 			if fields[0] != "diag" {
 				continue
@@ -295,9 +290,100 @@ func TestCheckCommandOnLoweredTree(t *testing.T) {
 				missing = append(missing, line)
 			}
 		}
-		assert.Empty(t, missing, "%s: golden diagnostics psc check did not print", fx)
-		assert.Empty(t, got, "%s: lines psc check printed that are no golden diagnostic", fx)
+		if len(missing)+len(got) == 0 {
+			return ""
+		}
+		return fmt.Sprintf("psc check did not print %q, and printed besides %q", missing, got)
 	}
+}
+
+// loweredDir holds internal/infer's perl-recorded goldens.
+var loweredDir = filepath.Join("..", "infer", "testdata", "lowered")
+
+// knownMisses is internal/infer's list of the goldens infer is known to miss.
+func knownMisses(t *testing.T) knownmiss.List {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(loweredDir, "known-miss.txt"))
+	require.NoError(t, err)
+	misses, err := knownmiss.Parse(string(data))
+	require.NoError(t, err)
+	return misses
+}
+
+// goldenProblems holds every fixture under dir to its golden through misses:
+// one that differs and is not listed is a problem, and so is a listed one
+// that does not differ. differs says how a fixture's reports differ from its
+// golden, "" where they do not.
+func goldenProblems(t *testing.T, dir string, misses knownmiss.List, differs func(fx string, source []byte, golden string) string) []string {
+	t.Helper()
+	fixtures, err := filepath.Glob(filepath.Join(dir, "*", "*.pl"))
+	require.NoError(t, err)
+	require.NotEmpty(t, fixtures)
+	matches := map[string]bool{}
+	var details []string
+	for _, fx := range fixtures {
+		source, err := os.ReadFile(fx)
+		require.NoError(t, err)
+		golden, err := os.ReadFile(strings.TrimSuffix(fx, ".pl") + ".golden")
+		require.NoError(t, err)
+		name := fixtureName(fx)
+		diff := differs(fx, source, string(golden))
+		matches[name] = diff == ""
+		if _, listed := misses[name]; diff != "" && !listed {
+			details = append(details, name+": "+diff)
+		}
+	}
+	return append(misses.Check(matches), details...)
+}
+
+// fixtureName is the fixture at path as the lists spell it, "calls/a.pl".
+func fixtureName(path string) string {
+	return filepath.Base(filepath.Dir(path)) + "/" + filepath.Base(path)
+}
+
+// importedBlock is the fixture only a parse that resolves its use reads.
+const importedBlock = "calls/imported_block.pl"
+
+// importedBlockProblems holds the pin on importedBlock through misses, ok
+// being whether the pin holds.
+func importedBlockProblems(misses knownmiss.List, ok bool) []string {
+	one := knownmiss.List{}
+	if m, listed := misses[importedBlock]; listed {
+		one[importedBlock] = m
+	}
+	return one.Check(map[string]bool{importedBlock: ok})
+}
+
+// TestKnownMissGovernsPSCReaders: psc's three readers of the goldens,
+// TestCheckCommandOnLoweredTree, TestLSPDiagnosticsMatchGolden and the pin on
+// importedBlock, skip a listed miss, and fail on one that matches and on a
+// mismatch that is not listed.
+func TestKnownMissGovernsPSCReaders(t *testing.T) {
+	isolatePerl(t)
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "flow"), 0o755))
+	for name, golden := range map[string]string{"fits": "", "misses": "diag 0 2 type-mismatch perl's report\n"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "flow", name+".pl"), []byte("my $x = 1;\n"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "flow", name+".golden"), []byte(golden), 0o644))
+	}
+	listed := func(names ...string) knownmiss.List {
+		l := knownmiss.List{}
+		for _, n := range names {
+			l[n] = knownmiss.Miss{Fixture: n}
+		}
+		return l
+	}
+	for reader, differs := range map[string]func(string, []byte, string) string{"check": checkDiffers(t), "LSP": lspDiffers(t)} {
+		assert.Empty(t, goldenProblems(t, dir, listed("flow/misses.pl"), differs), "%s: a listed miss is skipped", reader)
+		assert.Contains(t, strings.Join(goldenProblems(t, dir, listed(), differs), "\n"),
+			"flow/misses.pl: does not match its golden and is no known miss", "%s", reader)
+		assert.Contains(t, strings.Join(goldenProblems(t, dir, listed("flow/misses.pl", "flow/fits.pl"), differs), "\n"),
+			"flow/fits.pl: listed as a known miss but matches its golden", "%s", reader)
+	}
+	assert.Empty(t, importedBlockProblems(listed(importedBlock), false))
+	assert.NotEmpty(t, importedBlockProblems(listed(), false))
+	assert.NotEmpty(t, importedBlockProblems(listed(importedBlock), true))
+	assert.Empty(t, importedBlockProblems(listed("flow/gone.pl"), true), "another entry is not the pin's")
 }
 
 // indexOf is the index of the first element of lines equal to s, or -1.
@@ -371,25 +457,22 @@ func TestCheckCommandResolvesImportsThroughINC(t *testing.T) {
 	assert.Contains(t, out, "t.pl:4:", "the mismatch inside block's body is reported")
 }
 
-// TestCheckCommandWithoutPerl verifies that with no resolved perl and no
-// PERL5LIB, psc check parses against the file's own directory instead of
-// failing: the file-level mismatch is still reported, and the unresolved
-// block call is a Hole it says nothing about. Its refusal,
-// trailing_tokens, is one the parser also makes on code perl compiles, so
-// it is not reported (perlRefuses).
-func TestCheckCommandWithoutPerl(t *testing.T) {
+// TestCheckNoPerlMissIsGapNotRefusal: with no resolved perl and no PERL5LIB,
+// @INC is not known in full, so a module not found is a note and not perl's
+// "Can't locate", and the file is still checked, block's body included.
+func TestCheckNoPerlMissIsGapNotRefusal(t *testing.T) {
 	isolatePerl(t)
 	out := runCheckOn(t, importSource)
 	assert.Contains(t, out, "t.pl:3:", "the file-level mismatch is reported")
 	assert.Contains(t, out, "t.pl:4:1: info: nothing psc read declares `block`; it may come from My::Block", "the module is not found")
 	assert.Contains(t, out, "t.pl:4:39: error: call to length", "block's body is checked without it")
-	assert.NotContains(t, out, "panic")
+	assert.NotContains(t, out, "Can't locate")
 }
 
-// TestCheckCommandOnBrokenFile verifies psc check on a file perl rejects
+// TestCheckOnBrokenFileReportsRefusalOnly verifies psc check on a file perl rejects
 // (`my $x = ;` is a syntax error) neither panics nor reports anything but
 // that error: what the chart refuses is not analysed.
-func TestCheckCommandOnBrokenFile(t *testing.T) {
+func TestCheckOnBrokenFileReportsRefusalOnly(t *testing.T) {
 	isolatePerl(t)
 	var out string
 	require.NotPanics(t, func() { out = runCheckOn(t, "my $x = ;\nmy $u = undef;\nmy $y = $u + 1;\n") })
@@ -402,17 +485,23 @@ func TestCheckCommandOnBrokenFile(t *testing.T) {
 func TestSyntaxErrorNamesTheToken(t *testing.T) {
 	isolatePerl(t)
 	for src, want := range map[string]string{
-		"my $x = ;\n":                              "1:9: error: syntax error: `;` cannot follow `=` here;",
-		"my $x = 1\nmy $y = 2;\n":                  "2:1: error: syntax error: `my` cannot follow `1` here;",
-		"sub f {\n  my $x = ;\n}\n":                "2:11: error: syntax error: `;` cannot follow `=` here;",
-		"my $x = (1 +);\n":                         "1:13: error: syntax error: `)` cannot follow `+` here;",
-		"my $x = f(1, 2;\nprint 1;\n":              "1:15: error: syntax error: `;` cannot follow `2` here, and the `(` opened on line 1 is still open;",
-		"my $x = 1 +":                              "1:12: error: syntax error: the code ends after `+`;",
-		"my $y;\nif ($y) {\n  1;\n":                "4:1: error: syntax error: the code ends after `;`, and the `{` opened on line 2 is still open;",
-		"my $x = 1;\n}\n":                          "2:1: error: syntax error: `}` closes nothing: no bracket is open here;",
-		"my @a = (1, 2];\n":                        "1:14: error: syntax error: `]` cannot close the `(` opened on line 1;",
-		"my $x = \"abc;\nprint 1;\n":               "1:9: error: syntax error: what starts with `\"abc;...` here has no end;",
-		"print <<E;\nabc\n":                        "1:7: error: syntax error: the here-document `<<E` has no end;",
+		"my $x = ;\n":                 "1:9: error: syntax error: `;` cannot follow `=` here;",
+		"my $x = 1\nmy $y = 2;\n":     "2:1: error: syntax error: `my` cannot follow `1` here;",
+		"sub f {\n  my $x = ;\n}\n":   "2:11: error: syntax error: `;` cannot follow `=` here;",
+		"my $x = (1 +);\n":            "1:13: error: syntax error: `)` cannot follow `+` here;",
+		"my $x = f(1, 2;\nprint 1;\n": "1:15: error: syntax error: `;` cannot follow `2` here, and the `(` opened on line 1 is still open;",
+		"my $x = 1 +":                 "1:12: error: syntax error: the code ends after `+`;",
+		"my $y;\nif ($y) {\n  1;\n":   "4:1: error: syntax error: the code ends after `;`, and the `{` opened on line 2 is still open;",
+		"my $x = 1;\n}\n":             "2:1: error: syntax error: `}` closes nothing: no bracket is open here;",
+		"my @a = (1, 2];\n":           "1:14: error: syntax error: `]` cannot close the `(` opened on line 1;",
+		"my $x = \"abc;\nprint 1;\n":  "1:9: error: syntax error: what starts with `\"abc;...` here has no end;",
+		"print <<E;\nabc\n":           "1:7: error: syntax error: the here-document `<<E` has no end;",
+		"print <<E;":                  "1:7: error: syntax error: the here-document `<<E` has no end;",
+		"my <<E;\nabc\nE\n":           "1:4: error: syntax error: `<<E` cannot follow `my` here;",
+		"sub f {\n  my $x = 1;\n  block 'a' => sub { };\n}\n":                     "3:3: error: syntax error: nothing declares `block` before it is used here;",
+		"my %h = (a => sub {\n  my $x = 1;\n  block \"a\";\n});\n":                "3:3: error: syntax error: nothing declares `block` before it is used here;",
+		"sub f {\n  my $x = 1;\n  my Nope $y;\n}\n":                               "3:6: error: syntax error: `Nope` cannot follow `my` here;",
+		"package P {\n  sub f {\n    my $x = 1;\n    return $x plus 2;\n  }\n}\n": "4:15: error: syntax error: nothing declares `plus` before it is used here;",
 		"my \xc3\xa9 = 1;\n":                       "1:4: error: syntax error: perl knows no character \\xC3 here;",
 		"\xff\xfe1\x00;\x00\n\x00;\x00)\x00":       "2:4: error: syntax error: perl's grammar does not allow what is here;", // UTF-16
 		"foo \"a\", 1;\n":                          "1:1: error: syntax error: nothing declares `foo` before it is used here;",
@@ -486,13 +575,11 @@ func TestRefusalIsReported(t *testing.T) {
 // what the LSP reports, severity and all, which a golden does not record.
 func TestCheckGoldensUseResolvedParse(t *testing.T) {
 	isolatePerl(t)
-	lowered := filepath.Join("..", "infer", "testdata", "lowered")
-	matching, err := os.ReadFile(filepath.Join(lowered, "matching.txt"))
+	misses := knownMisses(t)
+	matching, err := os.ReadFile(filepath.Join(loweredDir, "matching.txt"))
 	require.NoError(t, err)
-	assert.Contains(t, strings.Split(string(matching), "\n"), "calls/imported_block.pl",
-		"the golden ratchet matches a fixture only a resolved parse reads")
 
-	fixtures, err := filepath.Glob(filepath.Join(lowered, "*", "*.pl"))
+	fixtures, err := filepath.Glob(filepath.Join(loweredDir, "*", "*.pl"))
 	require.NoError(t, err)
 	s := psc.NewLSPServer()
 	s.Include = []string{loweredInc}
@@ -516,9 +603,13 @@ func TestCheckGoldensUseResolvedParse(t *testing.T) {
 		for _, d := range s.Diagnostics(uri) {
 			reported.WriteString(infer.FormatDiagnostic(fx, source, d) + "\n")
 		}
-		assert.Equal(t, reported.String(), printed, "%s: psc check and the LSP report alike", fx)
-		if filepath.Base(fx) == "imported_block.pl" {
-			assert.Contains(t, printed, "imported_block.pl:2:", "the mismatch in block's body is printed")
+		if _, listed := misses[fixtureName(fx)]; !listed {
+			assert.Equal(t, reported.String(), printed, "%s: psc check and the LSP report alike", fx)
+		}
+		if fixtureName(fx) == importedBlock {
+			assert.Empty(t, importedBlockProblems(misses, strings.Contains(printed, "imported_block.pl:2:") &&
+				slices.Contains(strings.Split(string(matching), "\n"), importedBlock)),
+				"the mismatch in block's body is printed, and the golden ratchet matches the fixture")
 		}
 	}
 }

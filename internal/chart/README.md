@@ -1081,10 +1081,13 @@ defaults. Neither the file's own directory nor `.` is searched (perl has not
 since 5.26), nor a project `lib` the invocation does not name. `LoadINC` takes
 the invocation's parts and its working directory (`INC.Cwd`, this process's
 where empty); `Load(dirs...)` passes `dirs` as `-I` with no perl resolved. A
-file named `./...` or `../...` is never searched for on `@INC`: perl reads it
-against its working directory, as it does a relative `@INC` entry. On 5.42.0,
+file named `./...`, `../...` or by an absolute path is never searched for on
+`@INC`: perl reads the first two against its working directory, as it does a
+relative `@INC` entry, and the last as it stands. On 5.42.0,
 from `w` with `w/t/test.pl`, `perl -It -e 'BEGIN { require "./test.pl" }'`
-dies `Can't locate ./test.pl`.
+dies `Can't locate ./test.pl`, and `BEGIN { require "../w/t/test.pl" }`
+compiles. Any other name is joined to each `@INC` entry as written, one with a
+`..` inside it too (`TestLoaderRequiresByPath`).
 
 A module is located when the file has already put it in `%INC` at compile
 time (a literal `$INC{'M.pm'} = ...` in a `BEGIN` block before the `use`), its
@@ -1122,9 +1125,12 @@ whole `@INC`: a perl was resolved, or a list assigned to `@INC` has replaced
 the default the loader does not know, and no `use lib` or `unshift @INC`
 argument is computed, no code reference is on `@INC` and no `%INC` write has a
 computed key. A `require` of a file not found is perl's compile error in the
-same state, `Can't locate FILE in @INC (@INC entries checked: ...)`, and a
-`./` or `../` file the working directory does not hold is `Can't locate
-./FILE` whatever `@INC` holds; a `do` of either is no error. `Result.Errors`
+same state, `Can't locate FILE in @INC (@INC entries checked: ...)`. An
+absolute file that is not there is `Can't locate /FILE` whatever `@INC` holds,
+and so is a `./` or `../` file where the caller names perl's working directory
+(`INC.Cwd`). Where it does not, as `psc` does not, the file is looked for from
+this process's, and one not found there is a gap: perl may be run from
+elsewhere. A `do` of any of them is no error. `Result.Errors`
 holds one such error for each module or file a statement cannot locate (`use
 parent 'Nope', 'Gone'` has two), in file order, and `Result.Error` the first,
 the one perl stops at. The rest of the file is still read, and the
@@ -1141,7 +1147,15 @@ what that import may have brought (`supply` in `load/supply.go`, called by
 exactly why perl would reject something"). `resolve` names the words whose
 dropped readings leave a part of the file no derivation (`Refusal.Wants`). Each
 that no feature gates is read as a sub of unknown prototype, from the last
-import before it that may bring it. A feature is turned on only when no such
+import before it that may bring it, one into the word's own package first.
+Code that is not read (a file or a module not found or not read in full, a `use
+if` not known to run, a statement of a BEGIN block) may define a sub in any
+package (`Unread.Anywhere`). Any other gap serves its own package, and in a
+BEGIN block the package around the block too (`Unread.Around`), but for a sub
+assigned one of two prototypes by path, whose package is known. A module's own
+`import` that is not read is taken to define subs in the package that uses it
+alone, so a word that it defines in another (`*{"main::h"}`) is refused. A
+feature is turned on only when no such
 word is left, because a `try` or a `say` may be refused for a word inside or
 beside it. It comes from the last such import whose block is still open at the
 word, as a hint ends with its block; a sub stays after it. Where the grammar
@@ -1176,7 +1190,9 @@ sub {1} } uu 1, 2;` is a syntax error), and neither does a `my` or `state`
 declaration's attribute, whose handler runs at run time. In compile-time code
 each statement is one of three things.
 
-- **Evaluated**, its effect applied where perl applies it:
+- **Evaluated**, its effect applied where perl applies it, in the package in
+  force at the statement (on 5.42.0, `BEGIN { package P; *f = sub ($$) {1} }`
+  defines `P::f`, not `main::f`):
   - `require MODULE`, which loads the module and imports nothing; `require
     'FILE'` and `do 'FILE.pl'`, which declare what the file defines: in the
     requiring package, where perl compiles the file, and a sub under the
@@ -1217,8 +1233,8 @@ each statement is one of three things.
     is read as any other module is.
   - A glob assignment, `*name = sub {...}` with or without a prototype,
     `*name = \&other` or `*name = *other`, which defines the sub from the end
-    of the `BEGIN` block, in the package in force or the one its name
-    qualifies; `*name = \$var` defines none.
+    of the `BEGIN` block, in that package or the one its name qualifies;
+    `*name = \$var` defines none.
   - An `if` or `unless` statement each path of which assigns the same names'
     globs a sub: the name is defined, with the
     prototype the paths share. Where they differ, or one is not read, nothing
@@ -1261,8 +1277,7 @@ each statement is one of three things.
     before the `require`, changes nothing where the whole known `@INC` lacks
     `M`.
   - Neither shape is read, and so is a gap, after a statement of the block that
-    may leave it (a `return`, `last`, `next`, `redo` or `goto`), or after a
-    `package` or `class` statement in a `BEGIN` block.
+    may leave it (a `return`, `last`, `next`, `redo` or `goto`).
   - `$INC{'M.pm'} = ...`, which locates `M` in the file.
   - Each `@INC` edit, changing the loader's `@INC` as it changes perl's:
     `use lib` and `unshift @INC, ...` at the front, `push @INC, ...` at the
@@ -1367,6 +1382,21 @@ known", and never both readings kept. Where the diagnostic sits:
   write to `@INC` or `%INC`, or a write to `CORE::GLOBAL::require`, since each
   may have made the module locatable: on 5.42.0, `BEGIN { eval q{unshift
   @INC, "lib"} } use Foo;` finds `lib/Foo.pm`.
+- **And after an import that may have done so, or have ended the program**
+  (`load/reach.go`): one whose body, or a sub it calls, in its own file or in
+  another one read, writes `@INC` or `%INC`, calls `lib`'s import, exits,
+  installs a source filter, or runs what is not read (a string `eval`, a `do
+  FILE`, a `require` or an import of a computed name, a call through a
+  reference, a method no sub of the file has). So is one of a module the chart
+  refuses, one whose list has `skip_all`, and one of a `use if` whose condition
+  is not known, unless its module is not there, has a `.tpm` or is a pragma
+  other than `lib`.
+  A module's top level that writes
+  `$INC{'M.pm'}` puts `M` there as a `BEGIN` block does, its package compiled
+  to the end. An import that does none of this leaves "Can't locate" an error,
+  and so does a `.tpm`'s, which says nothing of `@INC`: on 5.42.0, `use
+  Test::More tests => 1; use Gone;` is refused, and `use Test::More skip_all
+  => 'x'; use Gone;` is not (`TestMissAfterImport`).
 
 A string `eval` at run time brings nothing, as in perl, and gives no gap.
 
