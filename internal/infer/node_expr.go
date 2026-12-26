@@ -468,7 +468,7 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 		return types.Unknown
 	}
 	if base != "return" && !guessed {
-		w.checkBuiltin(base, sigs, first, args)
+		w.checkBuiltin(name, n.Span().Start, sigs, first, args)
 	}
 	if added := w.core.fills(base); added > 0 && len(args) > added {
 		if sigil, v, ok := w.variable(args[0]); ok && sigil == "@" {
