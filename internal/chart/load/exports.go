@@ -385,7 +385,7 @@ func (s *session) define(sc *fileScope, e *entry, u use, used bool) {
 		why := u.module + " " + e.facts.uncertain
 		sc.defGaps = append(sc.defGaps, why)
 		if !used {
-			sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why})
+			sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why, Anywhere: true})
 		}
 		return
 	}
@@ -406,7 +406,7 @@ func (s *session) define(sc *fileScope, e *entry, u use, used bool) {
 		// modules it loads define (amendment §3.3)
 		why := fmt.Sprintf("%s may define a sub that is not read: %s", u.module, strings.Join(e.facts.subGaps, "; "))
 		sc.defGaps = append(sc.defGaps, why)
-		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why})
+		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why, Anywhere: true})
 	}
 }
 
@@ -523,6 +523,9 @@ func (s *session) use(sc *fileScope, u use) {
 	unread := func(name, reason string) {
 		sc.unread = append(sc.unread, Unread{Module: u.module, Name: name, Pos: u.end, Package: u.pkg, Reason: reason})
 	}
+	unloaded := func(reason string) {
+		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: reason, Anywhere: true})
+	}
 	if natives[u.module] && u.importer == nil && !u.top {
 		// perl requires a native pragma as any module, and checks its version, before its import runs
 		e := s.locate(u)
@@ -530,7 +533,7 @@ func (s *session) use(sc *fileScope, u use) {
 			// perl dies loading the module that uses it, as for any module a loaded module cannot locate: on 5.42.0,
 			// `BEGIN { @INC = ("nd") } use M;` with nd/M.pm using strict is "Can't locate strict.pm ... Compilation
 			// failed in require"
-			unread("", e.reason)
+			unloaded(e.reason)
 			sc.defGaps = append(sc.defGaps, u.module+" is not read: "+e.reason)
 			return
 		}
@@ -627,13 +630,13 @@ func (s *session) use(sc *fileScope, u use) {
 			s.ask(ask{module: u.module, loads: true})
 		}
 		if why := e.compiling.ranBefore(e.at); why != "" && !quiet {
-			unread("", fmt.Sprintf("%s is still compiling, and %s before the use that re-enters it", u.module, why))
+			unloaded(fmt.Sprintf("%s is still compiling, and %s before the use that re-enters it", u.module, why))
 		}
 		return
 	}
 	if e.facts == nil {
 		if !quiet && !(u.module == "Config" && !u.listGiven) {
-			unread("", e.reason)
+			unloaded(e.reason)
 			// what it would define is not read either, a gap in what the file loading it defines
 			sc.defGaps = append(sc.defGaps, u.module+" is not read: "+e.reason)
 		}
@@ -1068,7 +1071,7 @@ func (s *session) bases(sc *fileScope, u use) {
 	for _, name := range names {
 		if u.module == "base" && s.module(name).reason == notFound {
 			if _, written := s.written[name]; !written {
-				sc.unread = append(sc.unread, Unread{Module: name, Pos: u.end, Package: u.pkg, Reason: "use base's " + name + " is not found, which base.pm accepts where the package already holds something"})
+				sc.unread = append(sc.unread, Unread{Module: name, Pos: u.end, Package: u.pkg, Reason: "use base's " + name + " is not found, which base.pm accepts where the package already holds something", Anywhere: true})
 				continue
 			}
 		}

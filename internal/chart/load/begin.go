@@ -136,7 +136,7 @@ func (s *session) loadFile(b *File) *Result {
 		// a typed my after it may name any package, so one that perl refuses is accepted
 		if h.Pragma == stashPragma && slices.Contains(h.Args, lex.AnyStash) &&
 			!slices.ContainsFunc(s.res.Unread, func(u Unread) bool { return u.Name == "" && u.Pos == h.Pos }) {
-			s.res.Unread = append(s.res.Unread, Unread{Module: h.Module, Pos: h.Pos, Package: h.Package,
+			s.res.Unread = append(s.res.Unread, Unread{Module: h.Module, Pos: h.Pos, Package: h.Package, Anywhere: true,
 				Reason: "not read in full, so a typed my after it may name any package"})
 		}
 	}
@@ -2106,7 +2106,7 @@ func (c *compiler) use(u use) {
 		c.s.use(c.sc, u)
 		return
 	}
-	c.sc.unread = append(c.sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: u.refused})
+	c.sc.unread = append(c.sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: u.refused, Anywhere: true})
 	if c.module != "" {
 		c.sc.defGaps = append(c.sc.defGaps, u.module+" is not read: "+u.refused)
 	}
@@ -2140,7 +2140,7 @@ func (c *compiler) begin(blk beginBlock) {
 // full is unread from its end, what applying them finds unread added to blk.skip.
 func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module string) {
 	skip := func(why string) { blk.skip = append(slices.Clip(blk.skip), why) }
-	paths := 0 // of blk.skip, those that are only a choice between subs
+	paths, before := map[int]string{}, len(sc.unread) // of blk.skip, those only a choice between subs, by the sub's package
 	work := blk.effects
 	for e, ok := s.next(&work); ok; e, ok = s.next(&work) {
 		if e.eval && e.why != "" {
@@ -2180,7 +2180,7 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 				// file Load reads one from the block's end, where its definitions would begin
 				sc.defGaps = append(sc.defGaps, e.class+" is not read: "+m.reason)
 				if module == "" {
-					sc.unread = append(sc.unread, Unread{Module: e.class, Pos: blk.end, Package: at.pkg, Reason: m.reason})
+					sc.unread = append(sc.unread, Unread{Module: e.class, Pos: blk.end, Package: at.pkg, Reason: m.reason, Anywhere: true})
 				}
 			default:
 				s.loaded(sc, m, use{module: e.class, end: blk.end, pkg: at.pkg})
@@ -2211,9 +2211,10 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 			s.glob(sc, st, e, at)
 		case choiceEffect:
 			if why := s.choice(sc, st, e, at); why != "" {
+				q := qualified(at.pkg, e.name)
+				paths[len(blk.skip)] = q[:strings.LastIndex(q, "::")]
 				skip(why)
 				sc.closedGaps++
-				paths++
 			}
 		case triedEffect:
 			if !s.fails(effect{kind: loadEffect, class: e.class}) {
@@ -2225,7 +2226,7 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 		}
 	}
 	if len(blk.skip) > 0 {
-		if paths == len(blk.skip) {
+		if len(paths) == len(blk.skip) {
 			sc.closedGaps++ // its one line in defGaps
 		}
 		// each unknown write is a gap at the block's end, where its effect would begin, and it may have reached @INC
@@ -2239,9 +2240,14 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 			s.read[module].beginUnread = true
 		}
 		sc.defGaps = append(sc.defGaps, fmt.Sprintf("%s is not read: %s", what, strings.Join(blk.skip, "; ")))
-		for _, why := range blk.skip {
-			sc.unread = append(sc.unread, Unread{Module: blk.name(), Pos: blk.end, Package: blk.pkg, Reason: fmt.Sprintf("%s is not read: %s", what, why)})
+		for i, why := range blk.skip {
+			in, choice := paths[i]
+			sc.unread = append(sc.unread, Unread{Module: blk.name(), Pos: blk.end, Package: cmp.Or(in, blk.pkg),
+				Reason: fmt.Sprintf("%s is not read: %s", what, why), Anywhere: !choice})
 		}
+	}
+	for i := range sc.unread[before:] {
+		sc.unread[before+i].Around = blk.pkg
 	}
 }
 
@@ -2250,7 +2256,7 @@ func (s *session) begin(sc *fileScope, st *statements, blk *beginBlock, module s
 // perl's %INC answers it, gives nothing.
 func (s *session) require(sc *fileScope, path, method string, pos int, pkg string) {
 	unread := func(name, reason string) {
-		sc.unread = append(sc.unread, Unread{Module: path, Name: name, Pos: pos, Package: pkg, Reason: reason})
+		sc.unread = append(sc.unread, Unread{Module: path, Name: name, Pos: pos, Package: pkg, Reason: reason, Anywhere: name == ""})
 	}
 	if dotPath(path) && s.cwdUnknown != "" {
 		unread("", "the working directory is not known: "+s.cwdUnknown)

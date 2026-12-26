@@ -49,7 +49,9 @@ type Decl struct {
 // package, and why. Hints is whether only hints are unread, the names being all known: the module's `.tpm` declares
 // them, or it is feature or experimental, which bring none. A hint gap in a module read from its source is not one,
 // since what is not read there may bring a name too, as an unread export_lexically does. Conditional is whether perl may
-// not run the import at all, a `use if` whose condition is not known true. What is unread is taken as absent.
+// not run the import at all, a `use if` whose condition is not known true. What is unread is taken as absent. Anywhere is
+// whether code itself is unread, which may define subs in any package, and Around the package around the BEGIN block it
+// stands in where that is another, which it counts for too (In).
 type Unread struct {
 	Module, Name string
 	Pos          int
@@ -57,7 +59,12 @@ type Unread struct {
 	Reason       string
 	Hints        bool
 	Conditional  bool
+	Anywhere     bool
+	Around       string
 }
+
+// In is whether what is unread may bring a sub into package pkg.
+func (u Unread) In(pkg string) bool { return u.Anywhere || u.Package == pkg || u.Around == pkg }
 
 // Operator is an infix operator a `.tpm` brings into scope at Pos, with its level in the chart's order, placed among
 // CORE.tpm's and those already in scope by tpm.LibraryLevels; or, where Off, one a `no` naming its module switches off
