@@ -563,7 +563,9 @@ func TestMissingModuleKeepsTheTree(t *testing.T) {
 // TestTwoMissingModules: each statement that loads a missing module or file has its own error, in file order, and Error
 // is the first, the one perl gives.
 func TestTwoMissingModules(t *testing.T) {
-	res := LoadINC([]byte("use Nope;\nuse Gone::Too;\nBEGIN { require './gone.pl' }\n1;\n"), known(t.TempDir()))
+	inc := known(t.TempDir())
+	inc.Cwd = t.TempDir()
+	res := LoadINC([]byte("use Nope;\nuse Gone::Too;\nBEGIN { require './gone.pl' }\n1;\n"), inc)
 	var got []string
 	for _, e := range res.Errors {
 		got = append(got, fmt.Sprintf("%s:%d", e.Module, e.Line))
