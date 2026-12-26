@@ -1178,8 +1178,10 @@ func StatementEnd(tab *grammar.Tables, src []byte, at int) int {
 }
 
 // prune unlinks every alternative a dropped reading leaves without a
-// derivation. It returns -1 where the root keeps one, else the byte of the
-// first dropped reading reached from the root through nodes left without one, and sets r.wants from those reached so.
+// derivation. It returns -1 where the root keeps one, else the byte of the dropped reading that stops the alternatives
+// that get furthest, as perl's own error stands where its one parse stops: the `block` of `sub f { block 'a' => 1 }`,
+// though `sub` has a dropped reading too. It sets r.wants from the dropped readings reached from the root through nodes
+// left without a derivation.
 func (r *resolver) prune(f *Forest) int {
 	const (
 		onPath = 1 + iota
@@ -1229,34 +1231,39 @@ func (r *resolver) prune(f *Forest) int {
 	if keep(f.Root) {
 		return -1
 	}
-	at, seen := r.n, make([]bool, len(f.Nodes))
-	var walk func(n int32)
-	walk = func(n int32) {
-		if n == 0 || seen[n] || keep(n) {
-			return
+	const none = -1 // where only a node on its own path stops an alternative
+	stops := map[int32]int{}
+	// walk is the token the furthest of n's alternatives stop at, each at the first of its parts that does, and r.n where
+	// n keeps a derivation.
+	var walk func(n int32) int
+	walk = func(n int32) int {
+		if n == 0 || keep(n) {
+			return r.n
 		}
-		seen[n] = true
+		if at, ok := stops[n]; ok {
+			return at
+		}
+		stops[n] = none
 		if nd := f.Nodes[n]; nd.Alt == 0 {
 			k, x := int(nd.From), int(nd.Sym)
-			at = min(at, k)
 			if r.g != nil { // libraryOperators' prune reads no words
 				if r.g.keyword[x] || x == r.g.noamp && r.absent[k] {
 					r.wants = append(r.wants, Want{r.byte(k), r.text(k), r.pkg[k]})
 				}
 			}
-			return
+			stops[n] = k
+			return k
 		}
+		at := none
 		for x := f.Nodes[n].Alt; x != 0; x = f.Alts[x].Next {
-			walk(f.Alts[x].Left)
-			walk(f.Alts[x].Right)
+			at = max(at, min(walk(f.Alts[x].Left), walk(f.Alts[x].Right)))
 		}
+		stops[n] = at
+		return at
 	}
-	walk(f.Root)
+	at := walk(f.Root)
 	slices.SortFunc(r.wants, func(a, b Want) int { return a.Byte - b.Byte })
-	if at == r.n {
-		return len(r.src)
-	}
-	return r.s.Raw[r.s.Tokens[at].Index].Start
+	return r.s.Raw[r.s.Tokens[max(at, 0)].Index].Start
 }
 
 // text is token k's text.

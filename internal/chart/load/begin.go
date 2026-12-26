@@ -101,6 +101,26 @@ func buildAs(tab *grammar.Tables, src []byte, p lex.Path, narrowed bool) *File {
 	return out
 }
 
+// Uses are the modules the file's use and no statements before byte pos name, in order, which a file the chart refuses
+// has too.
+func (f *File) Uses(pos int) []string {
+	if f == nil || f.Stream == nil {
+		return nil
+	}
+	s := scanAs(f.src, f.Stream, f.Pos != nil)
+	var out []string
+	for _, u := range s.uses {
+		at := s.toks[u.at].start
+		if f.Pos != nil {
+			at = int(f.Pos[at])
+		}
+		if at < pos && u.module != "" {
+			out = append(out, u.module)
+		}
+	}
+	return out
+}
+
 // Load resolves the file's use statements and BEGIN blocks, read from its forest, with dirs as -I and no perl
 // resolved: LoadINC(INC{Include: dirs}).
 func (f *File) Load(dirs ...string) *Result {
@@ -136,7 +156,7 @@ func (s *session) loadFile(b *File) *Result {
 		// a typed my after it may name any package, so one that perl refuses is accepted
 		if h.Pragma == stashPragma && slices.Contains(h.Args, lex.AnyStash) &&
 			!slices.ContainsFunc(s.res.Unread, func(u Unread) bool { return u.Name == "" && u.Pos == h.Pos }) {
-			s.res.Unread = append(s.res.Unread, Unread{Module: h.Module, Pos: h.Pos, Package: h.Package, Anywhere: true,
+			s.res.Unread = append(s.res.Unread, Unread{Module: h.Module, Pos: h.Pos, Package: h.Package, Packages: true,
 				Reason: "not read in full, so a typed my after it may name any package"})
 		}
 	}
@@ -374,6 +394,8 @@ type statements struct {
 	topSkip []string
 	// analysed is whether f is the file Load reads, whose forest is not narrowed
 	analysed bool
+	// ended is whether f is a module compiled to its end, all of which a package it put in %INC has
+	ended bool
 	// sc is what the file's use statements and BEGIN blocks bring in, and version the resolved perl's `$]`, "" for none
 	sc      *fileScope
 	version string
@@ -1575,6 +1597,11 @@ func (s *session) next(work *[]effect) (e effect, ok bool) {
 	return effect{}, false
 }
 
+// misses is whether perl misses the file path, an ownPath, where the loader does: it looks from the same directory.
+func (s *session) misses(path string) bool {
+	return filepath.IsAbs(path) || s.inc.Cwd != "" && s.cwdUnknown == ""
+}
+
 // fails is whether perl dies at e, a require of a file it does not find: the whole of @INC known, or a path from a
 // working directory that is.
 func (s *session) fails(e effect) bool {
@@ -1582,8 +1609,8 @@ func (s *session) fails(e effect) bool {
 	switch {
 	case e.kind == loadEffect && s.written[e.class] == nil:
 	case e.kind == requireEffect && e.method == "require":
-		if e.class = e.path; dotPath(e.path) {
-			whole = s.cwdUnknown == ""
+		if e.class = e.path; ownPath(e.path) {
+			whole = s.misses(e.path)
 		}
 	default:
 		return false
@@ -2316,14 +2343,21 @@ func (s *session) require(sc *fileScope, path, method string, pos int, pkg strin
 		sc.unread = append(sc.unread, Unread{Module: path, Name: name, Pos: pos, Package: pkg, Reason: reason, Anywhere: name == ""})
 	}
 	if dotPath(path) && s.cwdUnknown != "" {
-		unread("", "the working directory is not known: "+s.cwdUnknown)
+		why := "the working directory is not known: " + s.cwdUnknown
+		unread("", why)
+		s.unknown(path + " is not read: " + why)
 		return
 	}
 	e := s.module(path)
 	switch {
 	case e.compiling != nil:
 		return
-	case e.facts == nil && e.reason == notFound && dotPath(path) && method == "require" && s.nested == 0:
+	case e.facts == nil && e.reason == notFound && ownPath(path) && !s.misses(path):
+		why := notFound + " from " + s.at(".") + ", which may not be perl's working directory"
+		unread("", why)
+		s.unknown(path + " is not read: " + why)
+		return
+	case e.facts == nil && e.reason == notFound && ownPath(path) && method == "require" && s.nested == 0:
 		// perl searches no @INC for it, so a file not found is its compile error, as a module not located is
 		s.fail(path, pos, "Can't locate "+path)
 		unread("", e.reason)
@@ -2500,6 +2534,12 @@ func (s *session) useIf(sc *fileScope, u use) {
 	default:
 		sc.unread = append(sc.unread, Unread{Module: target, Pos: u.end, Package: u.pkg, Reason: "use if's condition is not known statically",
 			Conditional: true, Anywhere: true})
+		// one not there perl misses itself, or does not import
+		if _, declared := s.decl(target); !declared && !leavesINC(target) {
+			if _, why := s.find(target); why != notFound {
+				s.unknown(target + " may be imported, by a use if whose condition is not known statically")
+			}
+		}
 	}
 }
 
@@ -2579,7 +2619,7 @@ func versionTruth(it item, version string) string {
 // a BEGIN block keeps its own prototype over one the block's require gave, as perl 5.42.0's later definition wins.
 // What any of them leaves unread, and a BEGIN block skipped, makes it dynamic. A module its top level requires is loaded,
 // and what it defines is the scope's this returns.
-func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *fileScope {
+func (s *session) topLevel(facts *Facts, st *statements, e *entry, module string) *fileScope {
 	set := func(decls []Decl, begin bool) {
 		for _, d := range decls {
 			switch {
@@ -2598,7 +2638,7 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 	sc := &fileScope{}
 	s.open = append(s.open, sc)
 	unread := func(why string) {
-		s.unknown(pkg + "'s top level: " + why)
+		s.unknown(module + "'s top level: " + why)
 		sc.defGaps = append(sc.defGaps, why)
 		facts.Dynamic = true
 	}
@@ -2608,20 +2648,21 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 			unread(eff.why)
 			continue
 		}
+		at := cmp.Or(eff.pkg, "main") // the package in force there, which the module's name need not be
 		switch eff.kind {
 		case unreadEffect:
-			sc.notRead(eff.class, eff.end, pkg)
+			sc.notRead(eff.class, eff.end, at)
 		case triedEffect:
 			if !s.fails(effect{kind: loadEffect, class: eff.class}) {
 				unread(eff.why)
 			}
-			sc.notRead(eff.class, eff.end, pkg)
+			sc.notRead(eff.class, eff.end, at)
 		case requireEffect:
-			s.require(sc, eff.path, eff.method, eff.end, pkg)
+			s.require(sc, eff.path, eff.method, eff.end, at)
 		case importEffect:
-			s.use(sc, use{module: eff.class, list: eff.list, listGiven: eff.listGiven, method: eff.method, end: eff.end, pkg: pkg, top: true})
+			s.use(sc, use{module: eff.class, list: eff.list, listGiven: eff.listGiven, method: eff.method, end: eff.end, pkg: at, top: true})
 		case loadEffect:
-			known := s.pragma(sc, eff.class, eff.end, pkg)
+			known := s.pragma(sc, eff.class, eff.end, at)
 			m := s.module(eff.class)
 			if !eff.eval && m.compiling != nil {
 				s.ask(ask{module: eff.class, loads: true})
@@ -2634,7 +2675,7 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 			default:
 				// its definitions' gaps are the module's, not unread imports making it dynamic
 				ds := &fileScope{}
-				s.define(ds, m, use{module: eff.class, end: eff.end, pkg: pkg}, false)
+				s.define(ds, m, use{module: eff.class, end: eff.end, pkg: at}, false)
 				for _, d := range ds.defined {
 					sc.defines(d)
 				}
@@ -2643,10 +2684,10 @@ func (s *session) topLevel(facts *Facts, st *statements, e *entry, pkg string) *
 		case chdirEffect:
 			s.chdir(eff)
 		case libEffect, pushEffect, shiftEffect, popEffect, setIncEffect:
-			where := pkg + "'s top level: an @INC edit"
+			where := module + "'s top level: an @INC edit"
 			switch {
 			case eff.why != "":
-				s.unknown(pkg + "'s top level: " + eff.why)
+				s.unknown(module + "'s top level: " + eff.why)
 			case eff.kind == libEffect:
 				s.unshift(eff.list, where)
 			default:

@@ -1081,10 +1081,13 @@ defaults. Neither the file's own directory nor `.` is searched (perl has not
 since 5.26), nor a project `lib` the invocation does not name. `LoadINC` takes
 the invocation's parts and its working directory (`INC.Cwd`, this process's
 where empty); `Load(dirs...)` passes `dirs` as `-I` with no perl resolved. A
-file named `./...` or `../...` is never searched for on `@INC`: perl reads it
-against its working directory, as it does a relative `@INC` entry. On 5.42.0,
+file named `./...`, `../...` or by an absolute path is never searched for on
+`@INC`: perl reads the first two against its working directory, as it does a
+relative `@INC` entry, and the last as it stands. On 5.42.0,
 from `w` with `w/t/test.pl`, `perl -It -e 'BEGIN { require "./test.pl" }'`
-dies `Can't locate ./test.pl`.
+dies `Can't locate ./test.pl`, and `BEGIN { require "../w/t/test.pl" }`
+compiles. Any other name is joined to each `@INC` entry as written, one with a
+`..` inside it too (`TestLoaderRequiresByPath`).
 
 A module is located when the file has already put it in `%INC` at compile
 time (a literal `$INC{'M.pm'} = ...` in a `BEGIN` block before the `use`), its
@@ -1122,9 +1125,12 @@ whole `@INC`: a perl was resolved, or a list assigned to `@INC` has replaced
 the default the loader does not know, and no `use lib` or `unshift @INC`
 argument is computed, no code reference is on `@INC` and no `%INC` write has a
 computed key. A `require` of a file not found is perl's compile error in the
-same state, `Can't locate FILE in @INC (@INC entries checked: ...)`, and a
-`./` or `../` file the working directory does not hold is `Can't locate
-./FILE` whatever `@INC` holds; a `do` of either is no error. `Result.Errors`
+same state, `Can't locate FILE in @INC (@INC entries checked: ...)`. An
+absolute file that is not there is `Can't locate /FILE` whatever `@INC` holds,
+and so is a `./` or `../` file where the caller names perl's working directory
+(`INC.Cwd`). Where it does not, as `psc` does not, the file is looked for from
+this process's, and one not found there is a gap: perl may be run from
+elsewhere. A `do` of any of them is no error. `Result.Errors`
 holds one such error for each module or file a statement cannot locate (`use
 parent 'Nope', 'Gone'` has two), in file order, and `Result.Error` the first,
 the one perl stops at. The rest of the file is still read, and the
@@ -1346,7 +1352,10 @@ Test::More`. A consumer that asks only whether a name may have been brought in
 reads past it. A gap in a module read from its source is never one, even where a
 hint call is what is not read (`TestUnreadHintsHideNoName`). `Unread.Conditional` says that perl
 may not run the import at all, a `use if` whose condition is not known true
-(`TestUnreadConditional`).
+(`TestUnreadConditional`). `Unread.Packages` says that every sub the import
+brings is known, and only what packages a typed `my` may name after it is not.
+`Unread.Supplied` marks a gap at a word, not at an import: the file parses only
+as if the import had brought that word or its feature.
 
 **The loader gap.** What the loader fails to detect that perl would is taken
 as absent (perigrin: "Build it as if Unread brings nothing"): names already
@@ -1373,6 +1382,21 @@ known", and never both readings kept. Where the diagnostic sits:
   write to `@INC` or `%INC`, or a write to `CORE::GLOBAL::require`, since each
   may have made the module locatable: on 5.42.0, `BEGIN { eval q{unshift
   @INC, "lib"} } use Foo;` finds `lib/Foo.pm`.
+- **And after an import that may have done so, or have ended the program**
+  (`load/reach.go`): one whose body, or a sub it calls, in its own file or in
+  another one read, writes `@INC` or `%INC`, calls `lib`'s import, exits,
+  installs a source filter, or runs what is not read (a string `eval`, a `do
+  FILE`, a `require` or an import of a computed name, a call through a
+  reference, a method no sub of the file has). So is one of a module the chart
+  refuses, one whose list has `skip_all`, and one of a `use if` whose condition
+  is not known, unless its module is not there, has a `.tpm` or is a pragma
+  other than `lib`.
+  A module's top level that writes
+  `$INC{'M.pm'}` puts `M` there as a `BEGIN` block does, its package compiled
+  to the end. An import that does none of this leaves "Can't locate" an error,
+  and so does a `.tpm`'s, which says nothing of `@INC`: on 5.42.0, `use
+  Test::More tests => 1; use Gone;` is refused, and `use Test::More skip_all
+  => 'x'; use Gone;` is not (`TestMissAfterImport`).
 
 A string `eval` at run time brings nothing, as in perl, and gives no gap.
 

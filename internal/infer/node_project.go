@@ -21,8 +21,15 @@ import (
 type NodeProjectIndex struct {
 	// Options is what every file is analysed with; the index sets Loaded and Index itself.
 	Options Options
-	inc     load.INC
-	// modules is each module asked for, by name; files each file analysed, or being analysed, by path.
+	// FollowSource is whether a call into a module without a .tpm is typed from its source, which is then analysed with
+	// everything its own calls reach. Off, such a call has no type, and no file but the one asked for is analysed.
+	FollowSource bool
+	// Cache is what the index's loads read modules through, so that a module many files use is parsed once. The index has
+	// one of its own; indexes on different @INCs may be given the same, before either analyses a file.
+	Cache *load.ModuleCache
+	inc   load.INC
+	// modules is each module asked for, by name; files each file analysed, or being analysed, by path, empty without
+	// FollowSource.
 	modules map[string]*nodeModule
 	files   map[string]*NodeFileAnalysis
 	// analysed is every path analysed, in the order analysed.
@@ -36,6 +43,22 @@ type NodeFileAnalysis struct {
 	Loaded *load.Result
 }
 
+// NodeRefusal is the error AnalyzeFile gives for a file the chart refuses: the byte it is refused at, the chart's
+// reason ("grammar", or "scope" where only the words Undeclared, which nothing declares, stand in its way), and what
+// the loader found for it, whose Unread may be why.
+type NodeRefusal struct {
+	Path       string
+	Byte       int
+	Reason     string
+	Undeclared []string
+	Loaded     *load.Result
+}
+
+// Error says where the chart refuses the file and why.
+func (r *NodeRefusal) Error() string {
+	return fmt.Sprintf("%s: the chart refuses it at byte %d: %s", r.Path, r.Byte, r.Reason)
+}
+
 // nodeModule is one module as the index knows it: its facts as the loader reads them, and its analysis where its
 // source, not a .tpm, declares it.
 type nodeModule struct {
@@ -45,13 +68,14 @@ type nodeModule struct {
 
 // NewNodeProjectIndex is an index on inc, the invocation's @INC.
 func NewNodeProjectIndex(inc load.INC) *NodeProjectIndex {
-	return &NodeProjectIndex{inc: inc, modules: map[string]*nodeModule{}, files: map[string]*NodeFileAnalysis{}}
+	return &NodeProjectIndex{inc: inc, Cache: load.NewModuleCache(), modules: map[string]*nodeModule{}, files: map[string]*NodeFileAnalysis{}}
 }
 
 // AnalyzeFile loads the file at path through the chart's loader on the index's @INC, parses it under the scope the
-// loader gives, and analyses it with AnalyzeNode over this index. A file is analysed once; asked again, or while its
-// analysis is under way, it is the analysis made, which a call back into it reads before its subs are known. A file
-// the chart refuses is an error; perl's compile errors at its imports are the analysis's Loaded.Errors.
+// loader gives, and analyses it with AnalyzeNode over this index. With FollowSource a file is analysed once; asked again,
+// or while its analysis is under way, it is the analysis made, which a call back into it reads before its subs are
+// known. Without it the index does not hold the analysis, and asked again makes another. A file the chart refuses is an
+// error; perl's compile errors at its imports are the analysis's Loaded.Errors.
 func (idx *NodeProjectIndex) AnalyzeFile(path string) (*NodeFileAnalysis, error) {
 	if a, ok := idx.files[path]; ok {
 		return a, nil
@@ -62,7 +86,15 @@ func (idx *NodeProjectIndex) AnalyzeFile(path string) (*NodeFileAnalysis, error)
 	if err != nil {
 		return nil, err
 	}
-	loaded := load.LoadINC(src, idx.inc)
+	return idx.AnalyzeSource(path, src)
+}
+
+// AnalyzeSource is AnalyzeFile of the file at path whose text is src, as the caller read it.
+func (idx *NodeProjectIndex) AnalyzeSource(path string, src []byte) (*NodeFileAnalysis, error) {
+	if a, ok := idx.files[path]; ok {
+		return a, nil
+	}
+	loaded := idx.Cache.LoadINC(src, idx.inc)
 	s, ref, err := cst.Parse(src, loaded.Scope())
 	if err != nil {
 		return nil, err
@@ -78,10 +110,18 @@ func (idx *NodeProjectIndex) AnalyzeFile(path string) (*NodeFileAnalysis, error)
 		}
 	}
 	if s == nil {
-		return nil, fmt.Errorf("%s: the chart refuses it at byte %d: %s", path, ref.Byte, ref.Reason)
+		refused := &NodeRefusal{Path: path, Byte: ref.Byte, Reason: ref.Reason, Loaded: loaded}
+		for _, w := range ref.Wants {
+			if w.Byte >= ref.Byte { // one before it is not what stops the parse
+				refused.Undeclared = append(refused.Undeclared, w.Name)
+			}
+		}
+		return nil, refused
 	}
 	a := &NodeFileAnalysis{NodeAnalysis: &NodeAnalysis{Symbols: NewSymbolTable()}, SPPF: s, Loaded: loaded}
-	idx.files[path] = a
+	if idx.FollowSource {
+		idx.files[path] = a // only a call followed into the file reads it again
+	}
 	idx.analysed = append(idx.analysed, path)
 	opts := idx.Options
 	opts.Loaded, opts.Index = loaded, idx
@@ -102,17 +142,20 @@ func (idx *NodeProjectIndex) Module(name string) (*NodeFileAnalysis, bool) {
 }
 
 // module is name's entry, read on first ask: its facts from the loader, and, where no .tpm declares it, the analysis
-// of the first file @INC holds for it.
+// of the first file @INC holds for it. Without FollowSource it is what its .tpm says, or nothing.
 func (idx *NodeProjectIndex) module(name string) *nodeModule {
 	if m, ok := idx.modules[name]; ok {
 		return m
 	}
 	m := &nodeModule{}
 	idx.modules[name] = m
-	// shortcut: load.ModuleFacts reads the module in a session of its own, and AnalyzeFile reads it again through
-	// load.LoadINC, so a module and everything it uses is read twice; share one load session between them if module
-	// loading shows up in a profile.
-	m.facts, _, _ = load.ModuleFacts(name, idx.inc)
+	if !idx.FollowSource {
+		m.facts, _, _ = idx.Cache.ModuleFacts(name, load.INC{Version: idx.inc.Version}) // of an empty @INC, so its .tpm
+		return m
+	}
+	// ModuleFacts and AnalyzeFile each read the module and everything it uses in a load of their own, and the cache has
+	// each parsed once.
+	m.facts, _, _ = idx.Cache.ModuleFacts(name, idx.inc)
 	if m.facts != nil && m.facts.Declared {
 		return m
 	}
@@ -148,6 +191,8 @@ type callee struct {
 	ret   types.Type
 	// possible is whether the Undef in ret is only possible, as subReturns says.
 	possible bool
+	// list is what the sub gives in list context, where sigs is empty.
+	list listReturn
 	// module is the module the sub comes from, "" for one of the file's own or one nothing finds.
 	module string
 }
@@ -188,5 +233,5 @@ func (idx *NodeProjectIndex) sub(module, sub string) (callee, bool) {
 	if !ok || sym.Kind != SymSubroutine || sym.ReturnType == types.Unknown {
 		return callee{}, false
 	}
-	return callee{ret: sym.ReturnType, possible: true}, true // which of its returns a call takes, its arguments say
+	return callee{ret: sym.ReturnType, possible: true, list: listReturn{t: sym.list.t}}, true // which of its returns a call takes, its arguments say
 }

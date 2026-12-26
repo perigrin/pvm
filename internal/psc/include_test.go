@@ -31,7 +31,8 @@ func runPSCErr(t *testing.T, args ...string) (string, error) {
 // blockLibs is two library directories each holding a My::Block, the first
 // exporting block and the second not, and a file using it in a directory
 // of its own. A check of the file reports the mismatch in block's body,
-// t.pl:4, exactly when the exporting one is found first.
+// t.pl:4, when the exporting one is found first; with the other, perl and
+// psc check refuse the call.
 func blockLibs(t *testing.T) (exporting, hidden, file string) {
 	t.Helper()
 	exporting, hidden = t.TempDir(), t.TempDir()
@@ -51,8 +52,8 @@ func TestCheckTakesRepeatableInclude(t *testing.T) {
 	out, _ := runPSCErr(t, "check", "-I", exporting, "-I", hidden, file)
 	assert.Contains(t, out, "t.pl:4:", "the exporting My::Block, named first, is used:\n%s", out)
 	out, _ = runPSCErr(t, "check", "-I", hidden, "-I", exporting, file)
-	assert.NotContains(t, out, "t.pl:4:", "the hidden My::Block, named first, is used:\n%s", out)
-	assert.Contains(t, out, "t.pl:3:", "the file is checked")
+	assert.Contains(t, out, "t.pl:4:1: error: syntax error: nothing declares `block`", "the hidden My::Block, named first, is used:\n%s", out)
+	assert.NotContains(t, out, "t.pl:3:", "the file is refused, as perl refuses it")
 	out, _ = runPSCErr(t, "check", "-I"+exporting, file)
 	assert.Contains(t, out, "t.pl:4:", "-IDIR, as perl spells it")
 }
@@ -82,18 +83,36 @@ func TestCheckIncludeNonexistentDirectory(t *testing.T) {
 
 	out, _ := runPSCErr(t, "check", "-I", missing, file)
 	assert.Contains(t, out, "t.pl:3:", "the file is checked:\n%s", out)
-	assert.NotContains(t, out, "t.pl:4:", "nothing is found there")
+	assert.Contains(t, out, "it may come from My::Block, not read in full: not found", "nothing is found there")
 	assert.NotContains(t, out, "nonexistent", "and nothing is said about it")
 
 	// The control: a -I after it that holds the module still finds it.
 	out, _ = runPSCErr(t, "check", "-I", missing, "-I", exporting, file)
+	assert.Contains(t, out, "t.pl:4:")
+	assert.NotContains(t, out, "My::Block", "and it is read")
+}
+
+// TestCheckDoesNotSearchFileDirectory: perl 5.42.0 does not look for a module
+// beside the file, and nor does psc check; a -I naming the directory finds it.
+func TestCheckDoesNotSearchFileDirectory(t *testing.T) {
+	isolatePerl(t)
+	dir := t.TempDir()
+	writeBlockModule(t, dir, exportingBlock)
+	file := filepath.Join(dir, "t.pl")
+	require.NoError(t, os.WriteFile(file, []byte(importSource), 0o644))
+	const notFound = "it may come from My::Block, not read in full: not found"
+
+	out, _ := runPSCErr(t, "check", file)
+	assert.Contains(t, out, notFound)
+	out, _ = runPSCErr(t, "check", "-I", dir, file)
+	assert.NotContains(t, out, notFound, "the control")
 	assert.Contains(t, out, "t.pl:4:")
 }
 
 // TestAnalyzeAndParseTakeInclude: psc analyze and psc parse search -I as
 // psc check does. With My::Block found, the call to block parses, and the
 // require inside its body is a dependency analyze lists and a node parse
-// prints.
+// prints. With it hidden, perl 5.42.0 refuses the file, and so do both.
 func TestAnalyzeAndParseTakeInclude(t *testing.T) {
 	isolatePerl(t)
 	exporting, hidden := t.TempDir(), t.TempDir()
@@ -105,15 +124,20 @@ func TestAnalyzeAndParseTakeInclude(t *testing.T) {
 	out, err := runPSCErr(t, "analyze", "-I", exporting, "-I", hidden, file)
 	require.NoError(t, err)
 	assert.Contains(t, out, "  Inner\n", "analyze: the exporting My::Block, named first, is used:\n%s", out)
+	const refused = "t.pl:2:1: error: syntax error: nothing declares `block`"
 	out, err = runPSCErr(t, "analyze", "-I", hidden, "-I", exporting, file)
-	require.NoError(t, err)
-	assert.NotContains(t, out, "Inner", "analyze: the hidden My::Block, named first, is used:\n%s", out)
+	require.Error(t, err)
+	assert.Contains(t, out, "  My::Block\n", "analyze: the use before the refusal is listed")
+	assert.Contains(t, out, refused, "analyze: the hidden My::Block, named first, is used:\n%s", out)
+	assert.NotContains(t, out, "Inner")
 
 	found, err := runPSCErr(t, "parse", "--format", "sexpr", "-I", exporting, "-I", hidden, file)
 	require.NoError(t, err)
-	notFound, err := runPSCErr(t, "parse", "--format", "sexpr", "-I", hidden, "-I", exporting, file)
-	require.NoError(t, err)
-	assert.NotEqual(t, notFound, found, "parse: the order of -I decides the tree")
+	assert.Contains(t, found, `"Inner"`)
+	out, err = runPSCErr(t, "parse", "--format", "sexpr", "-I", hidden, "-I", exporting, file)
+	require.Error(t, err)
+	assert.Contains(t, out, refused, "parse: the order of -I decides")
+	assert.NotContains(t, out, "(grammar", "parse: a refused file has no tree")
 	t.Setenv("PERL5LIB", exporting)
 	viaPERL5LIB, err := runPSCErr(t, "parse", "--format", "sexpr", file)
 	require.NoError(t, err)
@@ -153,27 +177,28 @@ func TestShebangInclude(t *testing.T) {
 	writeBlockModule(t, filepath.Join(cwd, "hid"), hiddenBlock)
 	writeBlockModule(t, filepath.Join(cwd, "x lib"), exportingBlock)
 	t.Chdir(cwd)
-	check := func(shebang string, args ...string) string {
+	// located is whether the module exporting block is read: with none found, a note says so, and the hidden one refuses.
+	located := func(shebang string, args ...string) bool {
 		t.Helper()
 		file := filepath.Join(t.TempDir(), "t.pl")
 		require.NoError(t, os.WriteFile(file, []byte(shebang+"\n"+importSource), 0o644))
 		out, _ := runPSCErr(t, append(append([]string{"check"}, args...), file)...)
-		return out
+		return strings.Contains(out, "error: call to length") && !strings.Contains(out, "nothing psc read declares")
 	}
 
-	assert.Contains(t, check("#!/usr/bin/perl -Ix/lib"), "t.pl:5:", "Q in x/lib is located")
-	assert.Contains(t, check("#!/usr/bin/env perl -w -I x/lib"), "t.pl:5:", "after env, another switch, and a space")
-	assert.Contains(t, check("#!/usr/bin/perl -Ihid -Ix/lib"), "t.pl:5:", "the last #! -I comes first")
-	assert.Contains(t, check("#!/usr/bin/perl -lIx/lib"), "t.pl:5:", "bundled after -l")
-	assert.Contains(t, check("#!/usr/bin/perl -0Ix/lib"), "t.pl:5:", "bundled after -0")
-	assert.Contains(t, check("#!/usr/bin/perl -Ihid -Ix lib"), "t.pl:5:", "-I runs over spaces to the next -: \"x lib\"")
-	assert.Contains(t, check("#!/usr/bin/perl -Ix/lib", "-I", "hid"), "t.pl:5:", "#! -I comes ahead of the command line's")
+	assert.True(t, located("#!/usr/bin/perl -Ix/lib"), "Q in x/lib is located")
+	assert.True(t, located("#!/usr/bin/env perl -w -I x/lib"), "after env, another switch, and a space")
+	assert.True(t, located("#!/usr/bin/perl -Ihid -Ix/lib"), "the last #! -I comes first")
+	assert.True(t, located("#!/usr/bin/perl -lIx/lib"), "bundled after -l")
+	assert.True(t, located("#!/usr/bin/perl -0Ix/lib"), "bundled after -0")
+	assert.True(t, located("#!/usr/bin/perl -Ihid -Ix lib"), "-I runs over spaces to the next -: \"x lib\"")
+	assert.True(t, located("#!/usr/bin/perl -Ix/lib", "-I", "hid"), "#! -I comes ahead of the command line's")
 
 	// The controls.
-	assert.NotContains(t, check("#!/usr/bin/perl"), "t.pl:5:", "no -I, nothing located")
-	assert.NotContains(t, check("#!/usr/bin/perl -Ix/lib -Ihid"), "t.pl:5:", "the hidden one, last, comes first")
-	assert.NotContains(t, check("#!/bin/sh -Ix/lib"), "t.pl:5:", "a #! line not naming perl is not perl's")
-	assert.NotContains(t, check("#!/bin/sh -- # -*- perl -*- -Ix/lib"), "t.pl:5:", "-*- ends perl's switches")
-	assert.NotContains(t, check("#!/usr/bin/perl -Ix lib -Ihid"), "t.pl:5:", "the hidden one, last, comes first")
-	assert.NotContains(t, check("# -Ix/lib\n#!/usr/bin/perl -Ix/lib"), "t.pl:6:", "only the first line is a #! line")
+	assert.False(t, located("#!/usr/bin/perl"), "no -I, nothing located")
+	assert.False(t, located("#!/usr/bin/perl -Ix/lib -Ihid"), "the hidden one, last, comes first")
+	assert.False(t, located("#!/bin/sh -Ix/lib"), "a #! line not naming perl is not perl's")
+	assert.False(t, located("#!/bin/sh -- # -*- perl -*- -Ix/lib"), "-*- ends perl's switches")
+	assert.False(t, located("#!/usr/bin/perl -Ix lib -Ihid"), "the hidden one, last, comes first")
+	assert.False(t, located("# -Ix/lib\n#!/usr/bin/perl -Ix/lib"), "only the first line is a #! line")
 }

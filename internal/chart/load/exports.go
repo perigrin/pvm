@@ -4,6 +4,7 @@
 package load
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -44,6 +45,11 @@ type Facts struct {
 	ownImport bool
 	// quietImport is whether that import's body calls nothing and writes no state a parse reads (forestReader.quiet)
 	quietImport bool
+
+	// bases are the classes it inherits from, its import too, and reach what its subs may do to @INC, by qualified name,
+	// for those that may do anything (tagReach)
+	bases []string
+	reach map[string]reach
 
 	// subGaps are why the module may define a sub the loader does not read, each a loader gap at the use loading it.
 	subGaps []string
@@ -237,6 +243,8 @@ func (s *session) readSource(module string, src []byte, pos []int32) (*Facts, st
 			s.unknown(module + "'s top level writes what the loader does not read: " + st.topSkip[0])
 		}
 	}
+	st.ended = true
+	s.putInINC(st, module)
 	top := s.topLevel(facts, st, s.read[module], module)
 	facts.stashes = slices.Concat(slices.Collect(maps.Keys(b.Stream.Stashes)), sc.stashes, top.stashes)
 	if len(st.topSkip) > 0 || facts.LoadsXS || sc.mayDefine() || top.mayDefine() {
@@ -275,6 +283,21 @@ func anonDef(proto string, unread []Unread, at int) subDef {
 // more than one way is a gap.
 func (s *session) definitions(facts *Facts, module string, st *statements, sc, top *fileScope) {
 	subs := map[string]subDef{}
+	// into is the qualified name of a sub that a statement brought in: one under no package statement is the package's
+	// that loads the file, as a sub written there is. On 5.42.0, `package R; BEGIN { require "./n.pl" }` defines R::f
+	// where n.pl is `use Ex; 1;` and Ex exports f.
+	var own []string
+	into := func(d Decl) string {
+		if d.Package == "main" && !strings.Contains(d.Name, "::") {
+			if own == nil {
+				own = st.f.packagesFrom("")
+			}
+			if k, _ := slices.BinarySearchFunc(st.f.toks, d.Pos, func(t tok, pos int) int { return cmp.Compare(t.start, pos) }); k > 0 && own[k-1] == "" {
+				return requirer + "::" + d.Name
+			}
+		}
+		return qualified(d.Package, d.Name)
+	}
 	type def struct {
 		at   int
 		name string
@@ -292,7 +315,7 @@ func (s *session) definitions(facts *Facts, module string, st *statements, sc, t
 	}
 	for _, d := range sc.inOrder() {
 		if !d.Lexical {
-			compiled = append(compiled, def{d.Pos, qualified(d.Package, d.Name), d.def(), 0})
+			compiled = append(compiled, def{d.Pos, into(d), d.def(), 0})
 		}
 	}
 	slices.SortStableFunc(compiled, func(a, b def) int { return a.at - b.at })
@@ -304,7 +327,7 @@ func (s *session) definitions(facts *Facts, module string, st *statements, sc, t
 	}
 	for _, d := range top.inOrder() {
 		if !d.Lexical {
-			name := qualified(d.Package, d.Name)
+			name := into(d)
 			subs[name] = d.def()
 			facts.ownImport = facts.ownImport && name != imp
 		}
@@ -404,6 +427,9 @@ var xsLoaders = map[string]bool{"XSLoader::load": true, "bootstrap": true, "Dyna
 // noteBase is RD's: Exporter's import is the one the export lists describe, Test::Builder::Module's is modelled, and
 // any other base's may define subs unseen.
 func noteBase(name string, facts *Facts) {
+	if name != "-norequire" {
+		facts.bases = append(facts.bases, name)
+	}
 	switch name {
 	case "Exporter", "-norequire":
 	case "Test::Builder::Module":
@@ -619,6 +645,7 @@ func (s *session) use(sc *fileScope, u use) {
 		}
 		if why := e.compiling.ranBefore(e.at); why != "" && !quiet {
 			unloaded(fmt.Sprintf("%s is still compiling, and %s before the use that re-enters it", u.module, why))
+			s.unknown(u.module + "'s import runs while it compiles")
 		}
 		return
 	}
@@ -631,6 +658,7 @@ func (s *session) use(sc *fileScope, u use) {
 		return
 	}
 	facts := e.facts
+	defer s.imported(u, facts) // its import runs last
 	if u.importer == nil && pragmaSubs[u.module] == nil {
 		sc.makes(facts.stashes, u.module, u.end, u.pkg)
 	}

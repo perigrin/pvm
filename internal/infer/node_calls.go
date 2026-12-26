@@ -18,11 +18,23 @@ import (
 type subReturns struct {
 	t            types.Type
 	known, undef bool
+	list         listReturn
+}
+
+// listReturn is what a sub's returns give a call in list context: t is Unknown where each gives an empty list, `()` or
+// a bare `return`, which adds no element, and undef is subReturns's of it.
+type listReturn struct {
+	t     types.Type
+	undef bool
+}
+
+func (a listReturn) join(b listReturn) listReturn {
+	return listReturn{t: types.Join(a.t, b.t), undef: a.undef || b.undef}
 }
 
 // join is what two returns, or the returns of two paths, give together.
 func (a subReturns) join(b subReturns) subReturns {
-	return subReturns{t: types.Join(a.t, b.t), known: a.known && b.known, undef: a.undef || b.undef}
+	return subReturns{t: types.Join(a.t, b.t), known: a.known && b.known, undef: a.undef || b.undef, list: a.list.join(b.list)}
 }
 
 // callRule types reading r of n where its kind is one of the call, sub, package and use rules, and reports whether it
@@ -193,12 +205,14 @@ func (w *nodeWalk[N]) returned(args []N) {
 	rs := subReturns{t: types.Undef, known: true, undef: true}
 	if len(args) > 0 {
 		rs = w.lastValue(args[len(args)-1])
+		rs.list = w.itemsInList(args)
 	}
 	*w.returns = w.returns.join(rs)
 }
 
 // lastValue is what the last value n gives is as a return: the last item of a parenthesized list, undef for `()`.
 func (w *nodeWalk[N]) lastValue(n N) subReturns {
+	list := w.inList(n)
 	if items, ok := w.parenthesized(n); ok {
 		if len(items) == 0 {
 			return subReturns{t: types.Undef, known: true, undef: true}
@@ -206,7 +220,57 @@ func (w *nodeWalk[N]) lastValue(n N) subReturns {
 		n = items[len(items)-1]
 	}
 	t := w.typeOf(n)
-	return subReturns{t: t, known: t != types.Unknown, undef: t&types.Undef != 0 && !w.markedPossibleUndef(n)}
+	return subReturns{t: t, known: t != types.Unknown, undef: t&types.Undef != 0 && !w.markedPossibleUndef(n), list: list}
+}
+
+// itemsInList is what the items of a list give together: one of no known type may be anything, a Scalar.
+func (w *nodeWalk[N]) itemsInList(items []N) (l listReturn) {
+	for _, n := range items {
+		one := w.inList(n)
+		if one.t == types.Unknown && !w.emptyList(n) {
+			one.t = types.Scalar
+		}
+		l = l.join(one)
+	}
+	return l
+}
+
+// inList is what n, one item of a list, gives the list. Only a call of a sub the walk read, and an operator that gives
+// one, gives a list other than its own type says: that is what the call gives in scalar context, undef for an empty list.
+func (w *nodeWalk[N]) inList(n N) listReturn {
+	if items, ok := w.parenthesized(n); ok {
+		return w.itemsInList(items)
+	}
+	u, rule := w.unwrap(n)
+	if l, ok := w.lists[u.ID()]; ok {
+		return l
+	}
+	t := w.typeOf(n)
+	own := listReturn{t: t, undef: t&types.Undef != 0 && !w.markedPossibleUndef(n)}
+	if !own.undef {
+		return own
+	}
+	switch nodeRules[rule] {
+	case rTernary:
+		return w.inList(u.Child(0, 2)).join(w.inList(u.Child(0, 4)))
+	case rBinop:
+		if op := w.text(u.Child(0, 1)); w.core.yieldsOperand(op) {
+			left := w.valueOf(u.Child(0, 0))
+			if w.core.testsDefined(op) {
+				left &^= types.Undef
+			}
+			return listReturn{t: left, undef: left&types.Undef != 0}.join(w.inList(u.Child(0, 2)))
+		}
+	}
+	return own
+}
+
+// emptyList is whether n certainly adds no element to a list: `()`, and a call whose sub gives an empty list.
+func (w *nodeWalk[N]) emptyList(n N) bool {
+	if items, ok := w.parenthesized(n); ok {
+		return !slices.ContainsFunc(items, func(i N) bool { return !w.emptyList(i) })
+	}
+	return w.typeOf(n) != types.Unknown && w.inList(n).t == types.Unknown
 }
 
 // implicitReturn is what the sub whose body is body gives when it falls off its end, and whether it is known: its last statement's value where that is an expression, or what a closing if or unless gives, as
@@ -239,7 +303,9 @@ func (w *nodeWalk[N]) implicitReturn(body N) subReturns {
 	if len(items) == 0 {
 		return subReturns{}
 	}
-	return w.lastValue(items[len(items)-1])
+	rs := w.lastValue(items[len(items)-1])
+	rs.list = w.itemsInList(items)
+	return rs
 }
 
 // stmtseq is the statement sequence of body, a sub's body or a block, past its braces and signature.
@@ -367,6 +433,7 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 	if rs = rs.join(w.implicitReturn(body)); rs.known && rs.t != types.Unknown {
 		w.st.UpdateReturnType(key, rs.t)
 		w.st.UpdatePossibleUndef(key, rs.t&types.Undef != 0 && !rs.undef)
+		w.st.update(key, func(s *Symbol) { s.list = rs.list })
 	}
 }
 
@@ -530,10 +597,25 @@ func (w *nodeWalk[N]) call(n N, r int) types.Type {
 		}
 	}
 	amper := strings.HasPrefix(rule, "term ::= amper") && w.amperWritten(n.Child(r, 0))
+	if xsLoaders[name] {
+		w.xs[w.pkg] = true
+	}
+	std := name == "STDIN" || name == "STDOUT" || name == "STDERR" // `print STDERR (1)`, a handle's
+	if d, ok := w.declaredSub(name, n.Span().Start); name != "" && !std && !w.quoted[n.ID()] && (!ok || !amper && d.proto == "" && w.protoUnread(name, n.Span().Start)) {
+		w.undeclared(n, name)
+	}
 	if !amper && !w.checkPrototype(name, n, args) {
 		return types.Unknown
 	}
 	return w.called(name, n, args, amper, amper && n.Children(r) == 1)
+}
+
+// xsLoaders are the subs and methods that load a package's C code.
+var xsLoaders = map[string]bool{"XSLoader::load": true, "DynaLoader::bootstrap": true, "bootstrap": true, "bootstrap_inherit": true}
+
+// protoUnread is whether the loader read that an import before byte pos brings the sub name, and not its prototype.
+func (w *nodeWalk[N]) protoUnread(name string, pos int) bool {
+	return w.opts.Loaded != nil && slices.ContainsFunc(w.unread(name, -1, pos), func(u load.Unread) bool { return u.Name != "" && !u.Supplied })
 }
 
 // called is the type of the call n of the sub name with args, checked against the signatures declared for it. With
@@ -552,6 +634,7 @@ func (w *nodeWalk[N]) called(name string, n N, args []N, amper, bare bool) types
 	if c.possible {
 		w.markPossibleUndef(n, c.ret)
 	}
+	w.lists[n.ID()] = c.list
 	return c.ret
 }
 
@@ -568,6 +651,7 @@ func (w *nodeWalk[N]) amperWritten(n N) bool {
 func (w *nodeWalk[N]) calleeReturns(c callee, n N, args []N) types.Type {
 	if len(c.sigs) == 0 {
 		w.markPossibleUndef(n, c.ret) // one path of the method gives it, and which one a call takes is not known
+		w.lists[n.ID()] = listReturn{t: c.list.t}
 		return c.ret
 	}
 	argTypes := make([]types.Type, len(args))
@@ -606,7 +690,7 @@ func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 	q := qualify(name, w.pkg)
 	if sym, ok := w.lexicalSub(name, pos); ok {
 		if sym.our == "" {
-			return callee{ret: sym.ReturnType, possible: sym.PossibleUndef}, sym.ReturnType != types.Unknown
+			return callee{ret: sym.ReturnType, possible: sym.PossibleUndef, list: sym.list}, sym.ReturnType != types.Unknown
 		}
 		name, q = sym.our, sym.our
 	}
@@ -620,7 +704,7 @@ func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 		return c, ok
 	}
 	if defined && own.Kind == SymSubroutine {
-		return callee{ret: own.ReturnType, possible: own.PossibleUndef}, own.ReturnType != types.Unknown
+		return callee{ret: own.ReturnType, possible: own.PossibleUndef, list: own.list}, own.ReturnType != types.Unknown
 	}
 	module := ""
 	if w.opts.Loaded != nil {
@@ -730,6 +814,9 @@ func (w *nodeWalk[N]) method(n N, r int) types.Type {
 	defer w.escape(args...)
 	if name == "" {
 		return types.Unknown
+	}
+	if xsLoaders[name] {
+		w.xs[w.pkg] = true
 	}
 	class, named := w.classOf(inv)
 	if named && name == "new" {

@@ -22,39 +22,41 @@ var diagLine = regexp.MustCompile(`(?m)^\S+:\d+:\d+: (error|warning): .*$`)
 // repro here is one root cause of them, in the shape the lib has it, and
 // perl 5.42 -w is silent on each, so psc check must be too. Each control
 // is the same rule where perl 5.42 -w warns, and psc check must still
-// report it at the line perl names.
+// report it at the line perl names. Where the control's undef is one the
+// call only may return, it is reported under --warn-possible-undef and
+// silent without it. The controls of first_element.pl and handle_name.pl
+// are rows of internal/infer's TestAcceptedLostReports.
 func TestReviewFixesAddNoFalsePositives(t *testing.T) {
 	isolatePerl(t)
 	cases := []struct {
-		file string
-		want string // the line:col a control is reported at; "" for a repro
+		file     string
+		want     string // the line:col a control is reported at; "" for a repro
+		possible bool   // reported only under --warn-possible-undef
 	}{
-		{"truthy.pl", ""},
-		{"truthy_control.pl", "t.pl:10:11: error:"},
-		{"assign_guard.pl", ""},
-		{"assign_guard_control.pl", "t.pl:8:11: error:"},
-		{"loop_exit.pl", ""},
-		{"loop_exit_control.pl", "t.pl:11:7: error:"},
-		{"ternary_guard.pl", ""},
-		{"ternary_guard_control.pl", "t.pl:6:16: error:"},
-		{"modifier.pl", ""},
-		{"modifier_control.pl", "t.pl:8:7: error:"},
-		{"aggregate.pl", ""},
-		{"aggregate_control.pl", "t.pl:8:14: error:"},
-		{"first_element.pl", ""},
-		{"first_element_control.pl", "t.pl:8:7: error:"},
-		{"glob_value.pl", ""},
-		{"glob_value_control.pl", "t.pl:7:11: error:"},
-		{"ref_eq.pl", ""},
-		{"ref_eq_control.pl", "t.pl:6:14: error:"},
-		{"closure_scope.pl", ""},
-		{"closure_scope_control.pl", "t.pl:7:46: error:"},
-		{"list_assign.pl", ""},
-		{"list_assign_control.pl", "t.pl:8:10: error:"},
-		{"handle_name.pl", ""},
-		{"handle_name_control.pl", "t.pl:5:6: error:"},
-		{"vstring.pl", ""},
-		{"vstring_control.pl", "t.pl:6:7: warning:"},
+		{"truthy.pl", "", false},
+		{"truthy_control.pl", "t.pl:10:11: error:", true},
+		{"assign_guard.pl", "", false},
+		{"assign_guard_control.pl", "t.pl:8:11: error:", true},
+		{"loop_exit.pl", "", false},
+		{"loop_exit_control.pl", "t.pl:11:7: error:", true},
+		{"ternary_guard.pl", "", false},
+		{"ternary_guard_control.pl", "t.pl:6:16: error:", true},
+		{"modifier.pl", "", false},
+		{"modifier_control.pl", "t.pl:8:7: error:", false},
+		{"aggregate.pl", "", false},
+		{"aggregate_control.pl", "t.pl:8:14: error:", false},
+		{"first_element.pl", "", false},
+		{"glob_value.pl", "", false},
+		{"glob_value_control.pl", "t.pl:7:11: error:", false},
+		{"ref_eq.pl", "", false},
+		{"ref_eq_control.pl", "t.pl:6:14: error:", false},
+		{"closure_scope.pl", "", false},
+		{"closure_scope_control.pl", "t.pl:7:46: error:", false},
+		{"list_assign.pl", "", false},
+		{"list_assign_control.pl", "t.pl:8:10: error:", false},
+		{"handle_name.pl", "", false},
+		{"vstring.pl", "", false},
+		{"vstring_control.pl", "t.pl:6:7: warning:", false},
 	}
 	for _, c := range cases {
 		t.Run(c.file, func(t *testing.T) {
@@ -64,6 +66,10 @@ func TestReviewFixesAddNoFalsePositives(t *testing.T) {
 			if c.want == "" {
 				assert.Empty(t, diags, "perl 5.42 -w is silent on %s", c.file)
 				return
+			}
+			if c.possible {
+				assert.Empty(t, diags, "%s: the undef is only possible", c.file)
+				diags = diagLine.FindAllString(runCheckOn(t, string(source), "--warn-possible-undef"), -1)
 			}
 			found := false
 			for _, d := range diags {
