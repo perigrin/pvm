@@ -140,8 +140,10 @@ reports each as an `Error` diagnostic, whose code counts as a refusal here:
 
 Infer's other errors are findings about a program that parses, and are no
 refusal codes. `internal/conformance/refusal.go` holds both lists, and
-`TestRefusalCodesHoldEveryChartReason` holds the first to the chart's
-source, so a reason the chart gains cannot be missed.
+`TestRefusalCodesHoldEveryChartReason` holds the first to the refusals
+written out in the source of `internal/chart/forest` and
+`internal/chart/load`. A reason that reaches the corpus and is in neither
+list is an error, not a code.
 
 A code is a stable identifier, never a message. A message is prose and
 changes when someone rewords it; a file that named one would break on an

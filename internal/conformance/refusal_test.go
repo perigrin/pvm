@@ -100,7 +100,9 @@ func TestConformanceKeyedToChart(t *testing.T) {
 }
 
 // TestRefusalCodesHoldEveryChartReason: chartReasons are the reasons the chart's source gives a forest.Refusal, no more
-// and no fewer. A reason written as anything but a literal or an error's text cannot be read here, and fails.
+// and no fewer. A Refusal's Reason that is no literal and no error's text cannot be read here, and fails. Not seen are a
+// Reason assigned to a field in load, whose other types have one too, and a Refusal elided in a map or a slice of
+// pointers: refusalCodes gives an error for a reason that comes so.
 func TestRefusalCodesHoldEveryChartReason(t *testing.T) {
 	found := map[RefusalCode]bool{}
 	for dir, typ := range map[string]string{"forest": "Refusal", "load": "forest.Refusal"} {
