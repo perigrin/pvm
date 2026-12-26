@@ -207,7 +207,8 @@ type Token struct {
 	// take the slot, so the handle is decided once.
 	TermFollows bool
 
-	// LexSub is set on a Word naming a lexical sub in scope (`my`, `our` or
+	// LexSub is set on a Word calling the sub that takes a builtin's place
+	// (State.WithReplaced), and on one naming a lexical sub in scope (`my`, `our` or
 	// `state sub`) where no operator is expected: toke.c checks the pad
 	// before the keyword table there (yyl_keylookup), so the word is the
 	// sub's call whatever keyword it spells. The declaration's own name is
@@ -457,6 +458,7 @@ type lexer struct {
 	// its last answer, toldScopes what to restore where a block ends, and openUses each use or no whose statement is
 	// open, one in the arguments of another after it. See noteFeatures.
 	hook       FeatureHook
+	replaced   func(word, pkg string, at int) bool // nil, or as State.WithReplaced has it
 	told       Features
 	toldScopes []featureScope
 	openUses   []openUse

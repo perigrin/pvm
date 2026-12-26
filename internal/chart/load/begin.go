@@ -161,7 +161,7 @@ func (sc *fileScope) into(r *Result) {
 			}
 			d.Name = name
 		}
-		d.after = 0
+		d.after, d.Replaces = 0, sc.replaces(d)
 		decls = append(decls, d)
 	}
 	slices.SortStableFunc(decls, func(a, c Decl) int { return a.Pos - c.Pos })
@@ -380,6 +380,7 @@ type statements struct {
 	// hinting and globs are what hintSubs gives
 	hinting map[string]bool
 	globs   map[string][]glob
+	names   map[string]bool // what declares looks in, nil until asked
 }
 
 // fileSub is a named sub the file declares: its qualified name, prototype, the byte its statement starts at and its
@@ -795,7 +796,7 @@ func (sr *stmtReader) read(n int32, begin bool) (effects []effect, skip []string
 			continue
 		}
 		sr.leaves(m, begin)
-		if why == "" && e != nil && !sure[span(fo, m)] {
+		if (why == "" || e != nil && e.kind == globEffect) && e != nil && !sure[span(fo, m)] {
 			why = "line " + strconv.Itoa(sr.r.line(int(fo.Nodes[m].From))) + " reads more than one way"
 			e = nil
 		}
@@ -1336,8 +1337,12 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 		if guarded != "" && (guarded != "unless" || sr.left || sr.cut || sr.packaged || r.held(guard+1, to, sr.pkgAt(from)) != qualified(sr.pkgAt(from), name)) {
 			return nil, at(globAssignment + " guarded by " + guarded), -1
 		}
-		if why := callsLater(qualified(sr.pkgAt(from), name)); why != "" {
-			return nil, at(globAssignment + " to " + why), -1
+		later := callsLater(qualified(sr.pkgAt(from), name))
+		if later != "" {
+			later = at(globAssignment + " to " + later)
+			if !strings.HasPrefix(name, "CORE::GLOBAL::") {
+				return nil, later, -1
+			}
 		}
 		e := &effect{kind: globEffect, name: name, pkg: sr.pkgAt(from), end: end}
 		rhs := r.toks(from+3, guard)
@@ -1360,7 +1365,7 @@ func (sr *stmtReader) expression(from, to int, begin bool, line string) (*effect
 			held := effect{kind: globEffect, target: e.name, pkg: e.pkg, held: true}
 			e = &effect{kind: choiceEffect, name: e.name, pkg: e.pkg, end: end, inner: []effect{*e, held}}
 		}
-		return e, "", -1
+		return e, later, -1 // an override is declared, and what it does when called is not read
 	case head == "$INC" && r.text(from+1) == "{":
 		// $INC{KEY} = ...: the key a literal word or string, its closing brace followed by the assignment
 		e := &effect{kind: incEffect, end: end}
@@ -1999,7 +2004,7 @@ func (c *compiler) at(at int, p lex.Path, _ *forest.Forest) forest.Scope {
 	c.read(p)
 	c.resolve(at)
 	if at == math.MaxInt {
-		return forest.Scope{Hints: featureHints(c.sc.hints)}
+		return forest.Scope{Hints: c.sc.lexHints()}
 	}
 	if c.module != "" {
 		return c.sc.scope()
@@ -2062,7 +2067,7 @@ func (c *compiler) resolve(limit int) {
 			c.done = max(c.done, limit)
 			return
 		}
-		x, n, g, m := c.todo[0], len(featureHints(c.sc.hints)), len(c.sc.unread), c.sc.mayMake()
+		x, n, g, m := c.todo[0], len(c.sc.lexHints()), len(c.sc.unread), c.sc.mayMake()
 		c.todo, c.done = c.todo[1:], x.end
 		x.resolve()
 		if c.sc.mayMake() > m {
@@ -2082,11 +2087,11 @@ func (c *compiler) resolve(limit int) {
 // token's terminals change: only isa and say are classed by a feature, so most hints re-read nothing. Where one turns
 // signatures or class on or off the tokens themselves change: it reports true, and the fix-up lexes the file again.
 func (c *compiler) remap(n int) bool {
-	hs := featureHints(c.sc.hints)
+	hs := c.sc.lexHints()
 	if len(hs) == n {
 		return false
 	}
-	if c.b.Stream.Retold(hs[n:]) >= 0 {
+	if c.b.Stream.Retold(c.src, hs[n:]) >= 0 {
 		return true
 	}
 	s, unmapped := lex.Map(c.src, c.b.Stream.Raw, c.tab.Tokens, hs...)
@@ -2312,7 +2317,7 @@ func (s *session) glob(sc *fileScope, st *statements, e effect, blk beginBlock) 
 	if e.target == "-" {
 		return
 	}
-	d := Decl{Name: e.name, Module: "BEGIN", Pos: blk.end, Package: blk.pkg}
+	d := Decl{Name: e.name, Module: "BEGIN", Pos: blk.end, Package: blk.pkg, Replaces: marksImported(e)}
 	if e.target == anonSub {
 		d = d.with(anonDef(e.proto, sc.unread, blk.end))
 	} else if e.target != "" {
@@ -2338,8 +2343,15 @@ func (s *session) choice(sc *fileScope, st *statements, e effect, blk beginBlock
 	if !d.known {
 		return fmt.Sprintf("line %d: %s is assigned a sub whose prototype differs by path, or is not read", blk.line, e.name)
 	}
-	sc.decls = append(sc.decls, Decl{Name: e.name, Module: "BEGIN", Pos: blk.end, Package: blk.pkg}.with(d))
+	sc.decls = append(sc.decls, Decl{Name: e.name, Module: "BEGIN", Pos: blk.end, Package: blk.pkg, Replaces: marksImported(e)}.with(d))
 	return ""
+}
+
+// marksImported is whether perl marks the sub a glob assignment gives a name as imported (glob_assign_ref): where the
+// name is another package's than the one the assignment is compiled in.
+func marksImported(e effect) bool {
+	name := qualified(e.pkg, e.name)
+	return name[:strings.LastIndex(name, "::")] != e.pkg
 }
 
 // decide is the sub a choice's paths all define, its prototype known where they share one; of finds one assignment's,

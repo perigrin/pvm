@@ -82,7 +82,7 @@ func fixup(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src []b
 		}
 		scope = at(where, path, f)
 		if m := len(scope.Hints); m > n {
-			from := path.Stream.Retold(scope.Hints[n:])
+			from := path.Stream.Retold(src, scope.Hints[n:])
 			n = m
 			if from >= 0 {
 				c = c.Under(scope.Hints...)

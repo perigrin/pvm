@@ -83,7 +83,7 @@ func TestRetold(t *testing.T) {
 			want = pos
 		}
 		other := lex.Hint{On: true, Features: []string{"fc"}, Pos: 1}
-		if got := s.Retold([]lex.Hint{other, {On: c.on, Features: []string{c.name}, Pos: pos}}); got != want {
+		if got := s.Retold([]byte(c.src), []lex.Hint{other, {On: c.on, Features: []string{c.name}, Pos: pos}}); got != want {
 			t.Errorf("%q, %s %v: retold at %d, want %d", c.src, c.name, c.on, got, want)
 		}
 	}

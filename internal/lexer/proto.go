@@ -561,8 +561,8 @@ func (l *lexer) settleLexSub(start int) {
 // a word before `=>`, a lone word in a subscript (autoquoted), a label
 // (`foo: {`) or the label after last, next, redo, goto or dump.
 func (l *lexer) lexSubCall(start int) bool {
-	if len(l.lexSubs) == 0 || l.expect == XOperator || l.expect == XPostDeref ||
-		!l.lexSubInScope(string(l.src[start:l.pos])) {
+	if l.expect == XOperator || l.expect == XPostDeref ||
+		!l.lexSubInScope(string(l.src[start:l.pos])) && !l.overridden(start) {
 		return false
 	}
 	rest := l.src[skipSpaceFrom(l.src, l.pos):]
@@ -583,6 +583,19 @@ func (l *lexer) lexSubCall(start int) bool {
 		}
 	}
 	return true
+}
+
+// overridden is whether the word just emitted at start is a builtin a sub
+// takes the place of (toke.c's yyl_secondclass_keyword), as replaced tells.
+// For lock that is any sub of the name, so one the file declares counts.
+func (l *lexer) overridden(start int) bool {
+	w := l.src[start:l.pos]
+	if l.hook != nil && string(w) == "lock" {
+		if _, ok := l.declaredSub("lock"); ok {
+			return true
+		}
+	}
+	return l.replaced != nil && perlKeywords[string(w)] && l.replaced(string(w), l.pkg(), start)
 }
 
 // autoquoted is whether the word at src[start:end] is a subscript's lone
@@ -680,11 +693,18 @@ func (l *lexer) qualify(name string) string {
 	if i := strings.LastIndex(name, "::"); i >= 0 {
 		return absPackage(name[:i]) + "::" + name[i+2:]
 	}
-	pkg := "main"
-	if n := len(l.packages); n > 0 && !inMain(name) {
-		pkg = l.packages[n-1].name
+	if inMain(name) {
+		return "main::" + name
 	}
-	return pkg + "::" + name
+	return l.pkg() + "::" + name
+}
+
+// pkg is the package in force.
+func (l *lexer) pkg() string {
+	if n := len(l.packages); n > 0 {
+		return l.packages[n-1].name
+	}
+	return "main"
 }
 
 // inMain is gv.c's S_gv_is_in_main: the names that are main's in every
@@ -715,12 +735,17 @@ func (l *lexer) lexSubNamed(name string) (lexSub, bool) {
 
 // declaredSub is the prototype of the sub the word w names, and whether the
 // file declares it before here: a lexical sub in scope, else the sub of its
-// name in full (qualify).
+// name in full (qualify). One another sub replaces counts as declared nowhere.
 func (l *lexer) declaredSub(w string) (p subProto, declared bool) {
 	if s, ok := l.lexSubNamed(w); ok {
 		return s.proto, true
 	}
-	p, declared = l.subs[l.qualify(w)]
+	q := l.qualify(w)
+	if p, declared = l.subs[q]; declared && l.replaced != nil {
+		if i := strings.LastIndex(q, "::"); l.replaced(q[i+2:], q[:i], l.pos) {
+			return protoTerm, false
+		}
+	}
 	return p, declared
 }
 
@@ -734,7 +759,7 @@ func (l *lexer) declaredBrace(start int) Reading {
 		return ReadDefault
 	}
 	w := string(l.src[start:l.pos])
-	if _, lexical := l.lexSubNamed(w); !lexical && perlKeywords[w] || !l.mayCall(len(l.toks)-1) {
+	if perlKeywords[w] && !l.lexSubCall(start) || !l.mayCall(len(l.toks)-1) {
 		return ReadDefault
 	}
 	switch p, declared := l.declaredSub(w); {
@@ -911,6 +936,14 @@ type openUse struct{ depth, start int }
 // for the whole file as Tokenize does. Neither is on at byte 0.
 func (s State) WithFeatures(h FeatureHook) State {
 	s.l.hook = h
+	return s
+}
+
+// WithReplaced is s for a lex that asks f whether, at byte at and in package pkg, the sub that word names is another than
+// the file's own words say: one imported or assigned over the file's, or one standing in a builtin's place. f must
+// depend on nothing else, as FeatureHook.
+func (s State) WithReplaced(f func(word, pkg string, at int) bool) State {
+	s.l.replaced = f
 	return s
 }
 

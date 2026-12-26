@@ -356,7 +356,8 @@ func (l *lexer) mayBeCandidate() bool {
 	if e < len(l.src) && (l.src[e] == ':' || l.src[e] == '\'' || l.src[e] >= 0x80) {
 		return true
 	}
-	return !perlKeywords[string(l.src[l.pos:e])] || string(l.src[l.pos:e]) == "x"
+	w := l.src[l.pos:e]
+	return !perlKeywords[string(w)] || string(w) == "x" || l.replaced != nil && l.replaced(string(w), l.pkg(), l.pos)
 }
 
 // PlainUnlessCandidate lexes c's source plainly, as Tokenize does, and reports false at the first word OnDemand would

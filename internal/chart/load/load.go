@@ -39,6 +39,9 @@ type Decl struct {
 	Module         string
 	Pos            int
 	Package        string
+	// Replaces is whether it takes the place of a builtin of its name, as one perl marks imported does (GvIMPORTED_CV),
+	// or of a sub the file declares.
+	Replaces bool
 
 	// after is, of one a loaded module defines, how many declarations its scope held before it (fileScope.defines)
 	after int
@@ -906,6 +909,6 @@ func (r *Result) Scope() forest.Scope {
 	for _, op := range r.Operators {
 		sc.LibraryOperators = append(sc.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level, Pos: op.Pos, Off: op.Off})
 	}
-	sc.Hints = featureHints(r.Hints)
+	sc.Hints = featureHints(r.Hints, r.Decls)
 	return sc
 }

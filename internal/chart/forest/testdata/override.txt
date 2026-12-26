@@ -1,0 +1,132 @@
+# What the token at ~ reads as after a builtin that a sub takes the place of, or after a sub of the file's own that another
+# replaces: the source, the terminals the chart keeps for that token (REFUSED where it refuses the file), and what perl
+# 5.42.0 makes of the source (perl -MO=Deparse,-p, its pragma lines left out, or its first error). perl takes a sub it
+# marks imported, one so marked in CORE::GLOBAL and any sub named lock, and no other. The chart does not check how many
+# arguments a call has.
+# Read by TestOperatorAfterOverride.
+our $y; sub foo {1} use subs 'hex'; sub hex () {5} $_ = hex ~/ 3;	MULOP	sub hex () { 5; } our $y; sub foo { 1; } use subs ('hex'); ($_ = 1.6666666666666667407);
+our $y; sub foo {1} use subs 'hex'; sub hex () {5} $_ = hex ~/ 3/;	REFUSED	refused: syntax error at -e line 1, near "/;"
+our $y; sub foo {1} use subs 'hex'; sub hex () {5} $_ = hex ~% 3;	MULOP	sub hex () { 5; } our $y; sub foo { 1; } use subs ('hex'); ($_ = 2);
+our $y; sub foo {1} use subs 'hex'; sub hex () {5} $_ = hex ~x 3;	MULOP	sub hex () { 5; } our $y; sub foo { 1; } use subs ('hex'); ($_ = '555');
+our $y; sub foo {1} use subs 'hex'; sub hex () {5} $_ = hex ~& 3;	BITANDOP	sub hex () { 5; } our $y; sub foo { 1; } use subs ('hex'); ($_ = 1);
+our $y; sub foo {1} use subs 'hex'; sub hex () {5} $_ = hex ~*{$y};	MULOP	sub hex () { 5; } our $y; sub foo { 1; } use subs ('hex'); ($_ = (5 * {$y}));
+our $y; sub foo {1} use subs 'hex'; sub hex () {5} $_ = hex ~* foo;	MULOP	sub hex () { 5; } our $y; sub foo { 1; } use subs ('hex'); ($_ = (5 * foo()));
+our $y; sub foo {1} use subs 'hex'; sub hex () {5} $_ = hex ~- $y;	ADDOP	sub hex () { 5; } our $y; sub foo { 1; } use subs ('hex'); ($_ = (5 - $y));
+our $y; sub foo {1} use subs 'hex'; sub hex ($) {5} $_ = hex ~/ 3;	REFUSED	refused: Search pattern not terminated at -e line 1.
+our $y; sub foo {1} use subs 'hex'; sub hex ($) {5} $_ = hex ~/ 3/;	PMFUNC	our $y; sub foo { 1; } use subs ('hex'); sub hex ($) { 5; } ($_ = &main::hex(scalar(/ 3/)));
+our $y; sub foo {1} use subs 'hex'; sub hex ($) {5} $_ = hex ~% 3;	PERLY_PERCENT_SIGN	our $y; sub foo { 1; } use subs ('hex'); sub hex ($) { 5; } ($_ = &main::hex(scalar(%3)));
+our $y; sub foo {1} use subs 'hex'; sub hex ($) {5} $_ = hex ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+our $y; sub foo {1} use subs 'hex'; sub hex ($) {5} $_ = hex ~& 3;	PERLY_AMPERSAND	our $y; sub foo { 1; } use subs ('hex'); sub hex ($) { 5; } ($_ = &main::hex(scalar(&3)));
+our $y; sub foo {1} use subs 'hex'; sub hex ($) {5} $_ = hex ~*{$y};	PERLY_STAR	our $y; sub foo { 1; } use subs ('hex'); sub hex ($) { 5; } ($_ = &main::hex(*{$y;}));
+our $y; sub foo {1} use subs 'hex'; sub hex ($) {5} $_ = hex ~* foo;	PERLY_STAR	our $y; sub foo { 1; } use subs ('hex'); sub hex ($) { 5; } ($_ = &main::hex(*foo));
+our $y; sub foo {1} use subs 'hex'; sub hex ($) {5} $_ = hex ~- $y;	PERLY_MINUS	our $y; sub foo { 1; } use subs ('hex'); sub hex ($) { 5; } ($_ = &main::hex((-$y)));
+our $y; sub foo {1} use subs 'hex'; sub hex {5} $_ = hex ~/ 3;	REFUSED	refused: Search pattern not terminated at -e line 1.
+our $y; sub foo {1} use subs 'hex'; sub hex {5} $_ = hex ~/ 3/;	PMFUNC	our $y; sub foo { 1; } use subs ('hex'); sub hex { 5; } ($_ = main::hex(/ 3/));
+our $y; sub foo {1} use subs 'hex'; sub hex {5} $_ = hex ~% 3;	PERLY_PERCENT_SIGN	our $y; sub foo { 1; } use subs ('hex'); sub hex { 5; } ($_ = main::hex(%3));
+our $y; sub foo {1} use subs 'hex'; sub hex {5} $_ = hex ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+our $y; sub foo {1} use subs 'hex'; sub hex {5} $_ = hex ~& 3;	PERLY_AMPERSAND	our $y; sub foo { 1; } use subs ('hex'); sub hex { 5; } ($_ = main::hex(&3));
+our $y; sub foo {1} use subs 'hex'; sub hex {5} $_ = hex ~*{$y};	PERLY_STAR	our $y; sub foo { 1; } use subs ('hex'); sub hex { 5; } ($_ = main::hex(*{$y;}));
+our $y; sub foo {1} use subs 'hex'; sub hex {5} $_ = hex ~* foo;	PERLY_STAR	our $y; sub foo { 1; } use subs ('hex'); sub hex { 5; } ($_ = main::hex(*foo));
+our $y; sub foo {1} use subs 'hex'; sub hex {5} $_ = hex ~- $y;	PERLY_MINUS	our $y; sub foo { 1; } use subs ('hex'); sub hex { 5; } ($_ = main::hex((-$y)));
+our $y; sub foo {1} use subs 'time'; sub time ($) {5} $_ = time ~/ 3;	REFUSED	refused: Search pattern not terminated at -e line 1.
+our $y; sub foo {1} use subs 'time'; sub time ($) {5} $_ = time ~/ 3/;	PMFUNC	our $y; sub foo { 1; } use subs ('time'); sub time ($) { 5; } ($_ = &main::time(scalar(/ 3/)));
+our $y; sub foo {1} use subs 'time'; sub time ($) {5} $_ = time ~% 3;	PERLY_PERCENT_SIGN	our $y; sub foo { 1; } use subs ('time'); sub time ($) { 5; } ($_ = &main::time(scalar(%3)));
+our $y; sub foo {1} use subs 'time'; sub time ($) {5} $_ = time ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+our $y; sub foo {1} use subs 'time'; sub time ($) {5} $_ = time ~& 3;	PERLY_AMPERSAND	our $y; sub foo { 1; } use subs ('time'); sub time ($) { 5; } ($_ = &main::time(scalar(&3)));
+our $y; sub foo {1} use subs 'time'; sub time ($) {5} $_ = time ~*{$y};	PERLY_STAR	our $y; sub foo { 1; } use subs ('time'); sub time ($) { 5; } ($_ = &main::time(*{$y;}));
+our $y; sub foo {1} use subs 'time'; sub time ($) {5} $_ = time ~* foo;	PERLY_STAR	our $y; sub foo { 1; } use subs ('time'); sub time ($) { 5; } ($_ = &main::time(*foo));
+our $y; sub foo {1} use subs 'time'; sub time ($) {5} $_ = time ~- $y;	PERLY_MINUS	our $y; sub foo { 1; } use subs ('time'); sub time ($) { 5; } ($_ = &main::time((-$y)));
+our $y; sub foo {1} BEGIN { package Q; *main::hex = sub () {5} } $_ = hex ~/ 3;	MULOP	our $y; sub foo { 1; } package Q; package main; sub Q::BEGIN { package Q; (*main::hex = sub () { 5 } ); } ($_ = 1.6666666666666667407);
+our $y; sub foo {1} BEGIN { package Q; *main::hex = sub () {5} } $_ = hex ~/ 3/;	REFUSED	refused: syntax error at -e line 1, near "/;"
+our $y; sub foo {1} BEGIN { package Q; *main::hex = sub () {5} } $_ = hex ~% 3;	MULOP	our $y; sub foo { 1; } package Q; package main; sub Q::BEGIN { package Q; (*main::hex = sub () { 5 } ); } ($_ = 2);
+our $y; sub foo {1} BEGIN { package Q; *main::hex = sub () {5} } $_ = hex ~x 3;	MULOP	our $y; sub foo { 1; } package Q; package main; sub Q::BEGIN { package Q; (*main::hex = sub () { 5 } ); } ($_ = '555');
+our $y; sub foo {1} BEGIN { package Q; *main::hex = sub () {5} } $_ = hex ~& 3;	BITANDOP	our $y; sub foo { 1; } package Q; package main; sub Q::BEGIN { package Q; (*main::hex = sub () { 5 } ); } ($_ = 1);
+our $y; sub foo {1} BEGIN { package Q; *main::hex = sub () {5} } $_ = hex ~*{$y};	MULOP	our $y; sub foo { 1; } package Q; package main; sub Q::BEGIN { package Q; (*main::hex = sub () { 5 } ); } ($_ = (5 * {$y}));
+our $y; sub foo {1} BEGIN { package Q; *main::hex = sub () {5} } $_ = hex ~* foo;	MULOP	our $y; sub foo { 1; } package Q; package main; sub Q::BEGIN { package Q; (*main::hex = sub () { 5 } ); } ($_ = (5 * foo()));
+our $y; sub foo {1} BEGIN { package Q; *main::hex = sub () {5} } $_ = hex ~- $y;	ADDOP	our $y; sub foo { 1; } package Q; package main; sub Q::BEGIN { package Q; (*main::hex = sub () { 5 } ); } ($_ = (5 - $y));
+our $y; sub foo {1} BEGIN { *CORE::GLOBAL::hex = sub () {5} } $_ = hex ~/ 3;	MULOP	our $y; sub foo { 1; } sub BEGIN { (*CORE::GLOBAL::hex = sub () { 5 } ); } ($_ = 1.6666666666666667407);
+our $y; sub foo {1} BEGIN { *CORE::GLOBAL::hex = sub () {5} } $_ = hex ~/ 3/;	REFUSED	refused: syntax error at -e line 1, near "/;"
+our $y; sub foo {1} BEGIN { *CORE::GLOBAL::hex = sub () {5} } $_ = hex ~% 3;	MULOP	our $y; sub foo { 1; } sub BEGIN { (*CORE::GLOBAL::hex = sub () { 5 } ); } ($_ = 2);
+our $y; sub foo {1} BEGIN { *CORE::GLOBAL::hex = sub () {5} } $_ = hex ~x 3;	MULOP	our $y; sub foo { 1; } sub BEGIN { (*CORE::GLOBAL::hex = sub () { 5 } ); } ($_ = '555');
+our $y; sub foo {1} BEGIN { *CORE::GLOBAL::hex = sub () {5} } $_ = hex ~& 3;	BITANDOP	our $y; sub foo { 1; } sub BEGIN { (*CORE::GLOBAL::hex = sub () { 5 } ); } ($_ = 1);
+our $y; sub foo {1} BEGIN { *CORE::GLOBAL::hex = sub () {5} } $_ = hex ~*{$y};	MULOP	our $y; sub foo { 1; } sub BEGIN { (*CORE::GLOBAL::hex = sub () { 5 } ); } ($_ = (5 * {$y}));
+our $y; sub foo {1} BEGIN { *CORE::GLOBAL::hex = sub () {5} } $_ = hex ~* foo;	MULOP	our $y; sub foo { 1; } sub BEGIN { (*CORE::GLOBAL::hex = sub () { 5 } ); } ($_ = (5 * foo()));
+our $y; sub foo {1} BEGIN { *CORE::GLOBAL::hex = sub () {5} } $_ = hex ~- $y;	ADDOP	our $y; sub foo { 1; } sub BEGIN { (*CORE::GLOBAL::hex = sub () { 5 } ); } ($_ = (5 - $y));
+our $y; sub foo {1} BEGIN { *CORE::GLOBAL::hex = sub ($) {5} } $_ = hex ~/ 3;	REFUSED	refused: Search pattern not terminated at -e line 1.
+our $y; sub foo {1} BEGIN { *CORE::GLOBAL::hex = sub ($) {5} } $_ = hex ~/ 3/;	PMFUNC	our $y; sub foo { 1; } sub BEGIN { (*CORE::GLOBAL::hex = sub ($) { 5; } ); } ($_ = &CORE::GLOBAL::hex(scalar(/ 3/)));
+our $y; sub foo {1} BEGIN { *CORE::GLOBAL::hex = sub ($) {5} } $_ = hex ~% 3;	PERLY_PERCENT_SIGN	our $y; sub foo { 1; } sub BEGIN { (*CORE::GLOBAL::hex = sub ($) { 5; } ); } ($_ = &CORE::GLOBAL::hex(scalar(%3)));
+our $y; sub foo {1} BEGIN { *CORE::GLOBAL::hex = sub ($) {5} } $_ = hex ~x 3;	NOAMP	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+our $y; sub foo {1} BEGIN { *CORE::GLOBAL::hex = sub ($) {5} } $_ = hex ~& 3;	PERLY_AMPERSAND	our $y; sub foo { 1; } sub BEGIN { (*CORE::GLOBAL::hex = sub ($) { 5; } ); } ($_ = &CORE::GLOBAL::hex(scalar(&3)));
+our $y; sub foo {1} BEGIN { *CORE::GLOBAL::hex = sub ($) {5} } $_ = hex ~*{$y};	PERLY_STAR	our $y; sub foo { 1; } sub BEGIN { (*CORE::GLOBAL::hex = sub ($) { 5; } ); } ($_ = &CORE::GLOBAL::hex(*{$y;}));
+our $y; sub foo {1} BEGIN { *CORE::GLOBAL::hex = sub ($) {5} } $_ = hex ~* foo;	PERLY_STAR	our $y; sub foo { 1; } sub BEGIN { (*CORE::GLOBAL::hex = sub ($) { 5; } ); } ($_ = &CORE::GLOBAL::hex(*foo));
+our $y; sub foo {1} BEGIN { *CORE::GLOBAL::hex = sub ($) {5} } $_ = hex ~- $y;	PERLY_MINUS	our $y; sub foo { 1; } sub BEGIN { (*CORE::GLOBAL::hex = sub ($) { 5; } ); } ($_ = &CORE::GLOBAL::hex((-$y)));
+our $y; sub foo {1} sub lock () {5} $_ = lock ~/ 3;	MULOP	sub lock () { 5; } our $y; sub foo { 1; } ($_ = 1.6666666666666667407);
+our $y; sub foo {1} sub lock () {5} $_ = lock ~/ 3/;	REFUSED	refused: syntax error at -e line 1, near "/;"
+our $y; sub foo {1} sub lock () {5} $_ = lock ~% 3;	MULOP	sub lock () { 5; } our $y; sub foo { 1; } ($_ = 2);
+our $y; sub foo {1} sub lock () {5} $_ = lock ~x 3;	MULOP	sub lock () { 5; } our $y; sub foo { 1; } ($_ = '555');
+our $y; sub foo {1} sub lock () {5} $_ = lock ~& 3;	BITANDOP	sub lock () { 5; } our $y; sub foo { 1; } ($_ = 1);
+our $y; sub foo {1} sub lock () {5} $_ = lock ~*{$y};	MULOP	sub lock () { 5; } our $y; sub foo { 1; } ($_ = (5 * {$y}));
+our $y; sub foo {1} sub lock () {5} $_ = lock ~* foo;	MULOP	sub lock () { 5; } our $y; sub foo { 1; } ($_ = (5 * foo()));
+our $y; sub foo {1} sub lock () {5} $_ = lock ~- $y;	ADDOP	sub lock () { 5; } our $y; sub foo { 1; } ($_ = (5 - $y));
+our $y; sub foo {1} sub lock ($) {5} $_ = lock ~/ 3;	REFUSED	refused: Search pattern not terminated at -e line 1.
+our $y; sub foo {1} sub lock ($) {5} $_ = lock ~/ 3/;	PMFUNC	our $y; sub foo { 1; } sub lock ($) { 5; } ($_ = &main::lock(scalar(/ 3/)));
+our $y; sub foo {1} sub lock ($) {5} $_ = lock ~% 3;	PERLY_PERCENT_SIGN	our $y; sub foo { 1; } sub lock ($) { 5; } ($_ = &main::lock(scalar(%3)));
+our $y; sub foo {1} sub lock ($) {5} $_ = lock ~x 3;	REFUSED	refused: Number found where operator expected (Do you need to predeclare "x"?) at -e line 1, near "x 3"
+our $y; sub foo {1} sub lock ($) {5} $_ = lock ~& 3;	PERLY_AMPERSAND	our $y; sub foo { 1; } sub lock ($) { 5; } ($_ = &main::lock(scalar(&3)));
+our $y; sub foo {1} sub lock ($) {5} $_ = lock ~*{$y};	PERLY_STAR	our $y; sub foo { 1; } sub lock ($) { 5; } ($_ = &main::lock(*{$y;}));
+our $y; sub foo {1} sub lock ($) {5} $_ = lock ~* foo;	PERLY_STAR	our $y; sub foo { 1; } sub lock ($) { 5; } ($_ = &main::lock(*foo));
+our $y; sub foo {1} sub lock ($) {5} $_ = lock ~- $y;	PERLY_MINUS	our $y; sub foo { 1; } sub lock ($) { 5; } ($_ = &main::lock((-$y)));
+our $y; sub foo {1} use constant hex => 5; $_ = hex ~/ 3;	REFUSED	refused: Warning: Use of "hex" without parentheses is ambiguous at -e line 1.
+our $y; sub foo {1} use constant hex => 5; $_ = hex ~/ 3/;	PMFUNC	our $y; sub foo { 1; } use constant ('hex', 5); ($_ = CORE::hex(/ 3/)); sub hex () { 5 }
+our $y; sub foo {1} use constant hex => 5; $_ = hex ~% 3;	PERLY_PERCENT_SIGN	our $y; sub foo { 1; } use constant ('hex', 5); ($_ = CORE::hex(%3)); sub hex () { 5 }
+our $y; sub foo {1} use constant hex => 5; $_ = hex ~x 3;	REFUSED	refused: Warning: Use of "hex" without parentheses is ambiguous at -e line 1.
+our $y; sub foo {1} use constant hex => 5; $_ = hex ~& 3;	PERLY_AMPERSAND	our $y; sub foo { 1; } use constant ('hex', 5); ($_ = CORE::hex(&3)); sub hex () { 5 }
+our $y; sub foo {1} use constant hex => 5; $_ = hex ~*{$y};	PERLY_STAR	our $y; sub foo { 1; } use constant ('hex', 5); ($_ = CORE::hex(*{$y;})); sub hex () { 5 }
+our $y; sub foo {1} use constant hex => 5; $_ = hex ~* foo;	PERLY_STAR	our $y; sub foo { 1; } use constant ('hex', 5); ($_ = CORE::hex(*foo)); sub hex () { 5 }
+our $y; sub foo {1} use constant hex => 5; $_ = hex ~- $y;	PERLY_MINUS	our $y; sub foo { 1; } use constant ('hex', 5); ($_ = CORE::hex((-$y))); sub hex () { 5 }
+our $y; sub foo {1} sub hex () {5} $_ = hex ~/ 3;	REFUSED	refused: Warning: Use of "hex" without parentheses is ambiguous at -e line 1.
+our $y; sub foo {1} sub hex () {5} $_ = hex ~/ 3/;	PMFUNC	our $y; sub foo { 1; } ($_ = CORE::hex(/ 3/)); sub hex () { 5 }
+our $y; sub foo {1} sub hex () {5} $_ = hex ~% 3;	PERLY_PERCENT_SIGN	our $y; sub foo { 1; } ($_ = CORE::hex(%3)); sub hex () { 5 }
+our $y; sub foo {1} sub hex () {5} $_ = hex ~x 3;	REFUSED	refused: Warning: Use of "hex" without parentheses is ambiguous at -e line 1.
+our $y; sub foo {1} sub hex () {5} $_ = hex ~& 3;	PERLY_AMPERSAND	our $y; sub foo { 1; } ($_ = CORE::hex(&3)); sub hex () { 5 }
+our $y; sub foo {1} sub hex () {5} $_ = hex ~*{$y};	PERLY_STAR	our $y; sub foo { 1; } ($_ = CORE::hex(*{$y;})); sub hex () { 5 }
+our $y; sub foo {1} sub hex () {5} $_ = hex ~* foo;	PERLY_STAR	our $y; sub foo { 1; } ($_ = CORE::hex(*foo)); sub hex () { 5 }
+our $y; sub foo {1} sub hex () {5} $_ = hex ~- $y;	PERLY_MINUS	our $y; sub foo { 1; } ($_ = CORE::hex((-$y))); sub hex () { 5 }
+our $y; sub foo {1} BEGIN { *hex = sub () {5} } $_ = hex ~/ 3;	REFUSED	refused: Warning: Use of "hex" without parentheses is ambiguous at -e line 1.
+our $y; sub foo {1} BEGIN { *hex = sub () {5} } $_ = hex ~/ 3/;	PMFUNC	our $y; sub foo { 1; } sub BEGIN { (*hex = sub () { 5 } ); } ($_ = CORE::hex(/ 3/));
+our $y; sub foo {1} BEGIN { *hex = sub () {5} } $_ = hex ~% 3;	PERLY_PERCENT_SIGN	our $y; sub foo { 1; } sub BEGIN { (*hex = sub () { 5 } ); } ($_ = CORE::hex(%3));
+our $y; sub foo {1} BEGIN { *hex = sub () {5} } $_ = hex ~x 3;	REFUSED	refused: Warning: Use of "hex" without parentheses is ambiguous at -e line 1.
+our $y; sub foo {1} BEGIN { *hex = sub () {5} } $_ = hex ~& 3;	PERLY_AMPERSAND	our $y; sub foo { 1; } sub BEGIN { (*hex = sub () { 5 } ); } ($_ = CORE::hex(&3));
+our $y; sub foo {1} BEGIN { *hex = sub () {5} } $_ = hex ~*{$y};	PERLY_STAR	our $y; sub foo { 1; } sub BEGIN { (*hex = sub () { 5 } ); } ($_ = CORE::hex(*{$y;}));
+our $y; sub foo {1} BEGIN { *hex = sub () {5} } $_ = hex ~* foo;	PERLY_STAR	our $y; sub foo { 1; } sub BEGIN { (*hex = sub () { 5 } ); } ($_ = CORE::hex(*foo));
+our $y; sub foo {1} BEGIN { *hex = sub () {5} } $_ = hex ~- $y;	PERLY_MINUS	our $y; sub foo { 1; } sub BEGIN { (*hex = sub () { 5 } ); } ($_ = CORE::hex((-$y)));
+our $y; sub foo {1} use subs 'print'; sub print () {5} $_ = print ~/ 3;	REFUSED	refused: Search pattern not terminated at -e line 1.
+our $y; sub foo {1} use subs 'print'; sub print () {5} $_ = print ~/ 3/;	PMFUNC	our $y; sub foo { 1; } use subs ('print'); ($_ = print(/ 3/));
+our $y; sub foo {1} use subs 'print'; sub print () {5} $_ = print ~% 3;	PERLY_PERCENT_SIGN	our $y; sub foo { 1; } use subs ('print'); ($_ = print(%3));
+our $y; sub foo {1} use subs 'print'; sub print () {5} $_ = print ~x 3;	BAREWORD	our $y; sub foo { 1; } use subs ('print'); ($_ = print(x 3));
+our $y; sub foo {1} use subs 'print'; sub print () {5} $_ = print ~& 3;	PERLY_AMPERSAND	our $y; sub foo { 1; } use subs ('print'); ($_ = print(&3));
+our $y; sub foo {1} use subs 'print'; sub print () {5} $_ = print ~*{$y};	PERLY_STAR	our $y; sub foo { 1; } use subs ('print'); ($_ = print(*{$y;}));
+our $y; sub foo {1} use subs 'print'; sub print () {5} $_ = print ~* foo;	PERLY_STAR	our $y; sub foo { 1; } use subs ('print'); ($_ = print(*foo));
+our $y; sub foo {1} use subs 'print'; sub print () {5} $_ = print ~- $y;	PERLY_MINUS	our $y; sub foo { 1; } use subs ('print'); ($_ = print((-$y)));
+use subs 'hex'; sub hex () {5} sub foo {1} $_ = hex ~* foo 3, 4;	MULOP	sub hex () { 5; } use subs ('hex'); sub foo { 1; } ($_ = (5 * foo(3, 4)));
+use subs 'hex'; sub hex () {5} sub foo ($) {1} $_ = hex * foo ~- 2;	PERLY_MINUS	sub hex () { 5; } use subs ('hex'); sub foo ($) { 1; } ($_ = (5 * foo((-2))));
+use subs 'hex'; sub hex (&) {5} $_ = hex ~{1; 2};	PERLY_BRACE_OPEN	use subs ('hex'); sub hex (&) { 5; } ($_ = &main::hex(sub { '???'; 2; } ));
+use subs 'hex'; sub hex ($) {5} $_ = hex ~{1};	HASHBRACK	use subs ('hex'); sub hex ($) { 5; } ($_ = &main::hex({1}));
+use subs 'hex'; sub hex () {5} package Q; $_ = hex ~/ 3/;	PMFUNC	use subs ('hex'); package Q; ($_ = hex(/ 3/));
+package Q; use subs 'hex'; sub hex () {5} package main; $_ = hex ~/ 3/;	PMFUNC	package Q; use subs ('hex'); package main; ($_ = hex(/ 3/));
+package Q; use subs 'hex'; sub hex () {5} package main; { package Q; $_ = hex ~/ 3; }	MULOP	sub Q::hex () { 5; } package Q; use subs ('hex'); package main; { package Q; ($_ = 1.6666666666666667407); }
+package Q; BEGIN { *CORE::GLOBAL::hex = sub () {5} } package main; $_ = hex ~/ 3;	MULOP	package Q; sub BEGIN { (*CORE::GLOBAL::hex = sub () { 5 } ); } package main; ($_ = 1.6666666666666667407);
+use subs 'hex'; sub hex () {5} $_ = CORE::hex ~/ 3/;	PMFUNC	use subs ('hex'); ($_ = CORE::hex(/ 3/));
+use subs 'hex'; sub hex () {5} $_ = main->hex ~/ 3;	MULOP	use subs ('hex'); ($_ = ('main'->hex / 3));
+use subs 'hex'; sub hex () {5} $_ = &hex ~/ 3;	MULOP	use subs ('hex'); ($_ = (&hex / 3));
+use subs 'hex'; sub hex () {5} $_ = {hex ~=> 3};	PERLY_COMMA	use subs ('hex'); ($_ = {'hex', 3});
+use subs 'hex'; sub hex () {5} our %h; $_ = $h{hex} ~/ 3;	MULOP	use subs ('hex'); our %h; ($_ = ($h{'hex'} / 3));
+$_ = hex ~/ 3/; use subs 'hex'; sub hex () {5}	PMFUNC	($_ = CORE::hex(/ 3/)); use subs ('hex');
+{ use subs 'hex'; } sub hex () {5} $_ = hex ~/ 3;	MULOP	sub hex () { 5; } { (); use subs ('hex'); } ($_ = 1.6666666666666667407);
+use subs 'defined'; sub defined () {5} $_ = defined ~/ 3/;	PMFUNC	use subs ('defined'); ($_ = defined(/ 3/));
+sub t ($) {1} BEGIN { *t = sub () {2} } $_ = t ~/ 3;	MULOP	sub BEGIN { (*t = sub () { 2 } ); } ($_ = 0.66666666666666662966);
+sub t () {1} BEGIN { *t = sub ($) {2} } $_ = t ~/ 3/;	PMFUNC	sub BEGIN { (*t = sub ($) { 2; } ); } ($_ = &t(scalar(/ 3/)));
+sub t (&) {1} BEGIN { *t = sub ($) {2} } $_ = t ~{a => 1};	HASHBRACK	sub BEGIN { (*t = sub ($) { 2; } ); } ($_ = &t({'a', 1}));
+sub t ($) {1} BEGIN { *t = sub (&) {2} } $_ = t ~{1; 2};	PERLY_BRACE_OPEN	sub BEGIN { (*t = sub (&) { 2; } ); } ($_ = &t(sub { '???'; 2; } ));
+BEGIN { *t = sub (&) {2} } sub t ($) {1} $_ = t ~{a => 1};	HASHBRACK	sub BEGIN { (*t = sub (&) { 2; } ); } sub t ($) { 1; } ($_ = t({'a', 1}));
+BEGIN { *t = sub ($) {2} } sub t () {1} $_ = t ~/ 3;	MULOP	sub BEGIN { (*t = sub ($) { 2; } ); } ($_ = 0.33333333333333331483); sub t () { 1 }

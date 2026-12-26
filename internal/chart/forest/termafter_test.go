@@ -28,6 +28,10 @@ func TestConstantSubByPackage(t *testing.T) { checkReadings(t, "constantsub.txt"
 // anonymous hash after any other that takes an argument.
 func TestBraceAfterPrototypedSub(t *testing.T) { checkReadings(t, "protobrace.txt") }
 
+// TestOperatorAfterOverride: what follows a builtin a sub takes the place of is read by the sub's prototype, as is what
+// follows a sub of the file's own that another replaces.
+func TestOperatorAfterOverride(t *testing.T) { checkReadings(t, "override.txt") }
+
 // TestWordXAsTerm: x is a word wherever perl expects a term and the repetition operator elsewhere (toke.c's KEY_x). A row
 // whose terminals are not perl's reading is one the chart gets wrong for any word in x's place.
 func TestWordXAsTerm(t *testing.T) { checkReadings(t, "wordx.txt") }

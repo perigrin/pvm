@@ -22,20 +22,20 @@ import (
 
 // Lex is Map over Tokenize's tokens of src.
 func Lex(src []byte, tt *grammar.TokenTable, hints ...Hint) (*Stream, int) {
-	return Map(src, Tokenize(src, hints...), tt, hints...)
+	return Map(src, tokenize(src, BOM(src), lexer.StartState(), hints, tt), tt, hints...)
 }
 
 // LexDecoded is Lex for a source decoded from UTF-16 (Decode), which perl lexes with `use utf8` on from byte 0: Map
 // over the tokens of lexer.TokenizeUTF8's state. Its offsets are into src, the decoded text.
 func LexDecoded(src []byte, tt *grammar.TokenTable, hints ...Hint) (*Stream, int) {
-	return Map(src, tokenize(src, 0, lexer.StartStateUTF8(), hints), tt, hints...)
+	return Map(src, tokenize(src, 0, lexer.StartStateUTF8(), hints, tt), tt, hints...)
 }
 
 // Tokenize is src's tokens, a whole file, as lexer.Tokenize lexes it but for signatures, class and state, which are what the
-// file's statements and hints turn on, block by block (hook). A UTF-8 byte order mark at byte 0 is dropped as perl's
+// file's statements and hints turn on, block by block (hook). It reads no hint's Replaced, which Lex does. A UTF-8 byte order mark at byte 0 is dropped as perl's
 // toke.c swallow_bom drops it, with no other effect (use utf8 stays off). Every token's offset is into src.
 func Tokenize(src []byte, hints ...Hint) []lexer.Token {
-	return tokenize(src, BOM(src), lexer.StartState(), hints)
+	return tokenize(src, BOM(src), lexer.StartState(), hints, nil)
 }
 
 // BOM is the width of the UTF-8 byte order mark src opens with, 0 where it opens with none.

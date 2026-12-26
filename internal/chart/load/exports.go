@@ -512,13 +512,13 @@ func (sc *fileScope) scope() forest.Scope {
 		index[key] = len(imports)
 		imports = append(imports, im)
 	}
-	return forest.Scope{Imports: imports, Hints: featureHints(sc.hints)}
+	return forest.Scope{Imports: imports, Hints: sc.lexHints()}
 }
 
 // use applies one `use` statement.
 func (s *session) use(sc *fileScope, u use) {
 	at := func(name, proto string, known bool) Decl {
-		return Decl{Name: name, Prototype: proto, PrototypeKnown: known, Module: u.module, Pos: u.end, Package: u.pkg}
+		return Decl{Name: name, Prototype: proto, PrototypeKnown: known, Module: u.module, Pos: u.end, Package: u.pkg, Replaces: true}
 	}
 	unread := func(name, reason string) {
 		sc.unread = append(sc.unread, Unread{Module: u.module, Name: name, Pos: u.end, Package: u.pkg, Reason: reason})
@@ -573,7 +573,9 @@ func (s *session) use(sc *fileScope, u use) {
 				sc.defines(at(qualified(u.pkg, name), "()", true))
 				continue
 			}
-			sc.decls = append(sc.decls, at(name, "()", true))
+			d := at(name, "()", true)
+			d.Replaces = false // constant.pm puts it in the stash with no assignment perl marks
+			sc.decls = append(sc.decls, d)
 		}
 		if !ok {
 			const why = "use constant computes a name, so a sub it declares is not read"
@@ -897,7 +899,7 @@ func (s *session) autouse(sc *fileScope, u use) {
 		for _, name := range names {
 			// a sub on both ways, declared where the item's prototype and the module's are one
 			name, proto := cutProto(name)
-			d := Decl{Name: name, Prototype: proto, PrototypeKnown: true, Module: u.module, Pos: u.end, Package: u.pkg}
+			d := Decl{Name: name, Prototype: proto, PrototypeKnown: true, Module: u.module, Pos: u.end, Package: u.pkg, Replaces: true}
 			if facts != nil {
 				if have := facts.Subs[module+"::"+name]; have.known && have.proto == proto {
 					sc.decls = append(sc.decls, d)
@@ -937,7 +939,7 @@ func (s *session) autouse(sc *fileScope, u use) {
 		} else if i < 0 && strings.Contains(name, "'") { // the package in force stands before it: `Foo'f` is Foo::f in main
 			name = qualified("main", u.pkg+"::"+strings.ReplaceAll(name, "'", "::"))
 		}
-		sc.decls = append(sc.decls, Decl{Name: name, Prototype: proto, PrototypeKnown: true, Module: u.module, Pos: u.end, Package: u.pkg})
+		sc.decls = append(sc.decls, Decl{Name: name, Prototype: proto, PrototypeKnown: true, Module: u.module, Pos: u.end, Package: u.pkg, Replaces: true})
 	}
 }
 
@@ -998,7 +1000,7 @@ func useSubs(sc *fileScope, u use) {
 		if strings.Contains(sym, "::") {
 			name = u.pkg + "::" + sym
 		}
-		sc.decls = append(sc.decls, Decl{Name: name, Module: u.module, Pos: u.end, Package: u.pkg}.with(sc.predeclared(qualified(u.pkg, name), u.end)))
+		sc.decls = append(sc.decls, Decl{Name: name, Module: u.module, Pos: u.end, Package: u.pkg, Replaces: true}.with(sc.predeclared(qualified(u.pkg, name), u.end)))
 	}
 }
 
@@ -1292,8 +1294,45 @@ func libraryLevel(levels []tpm.Level, op tpm.Operator) (grammar.LibraryLevel, er
 	return l, nil
 }
 
-// featureHints are the feature calls among hints, in the order they were made, which is their Pos order.
-func featureHints(hints []Hint) (hs []forest.Hint) {
+// lexHints are the hints the file is lexed under: the scope's feature calls and stashes, and what replaces.
+func (sc *fileScope) lexHints() []forest.Hint {
+	decls := slices.Clone(sc.decls)
+	for i := range decls {
+		decls[i].Replaces = sc.replaces(decls[i])
+	}
+	return featureHints(sc.hints, decls)
+}
+
+// replaces is whether d, which the scope brings in, is what a word means where the file's own words say otherwise: a
+// builtin, for a sub perl marks imported and any lock, or a sub the file declares. One whose prototype is not read
+// leaves the word its own reading, since a sub in another's place is mostly called the same way.
+// shortcut: a lexical import of a builtin's name takes its place too, to the end of its scope, and is left out; upgrade
+// if a module exports one.
+func (sc *fileScope) replaces(d Decl) bool {
+	name := d.Name[strings.LastIndex(d.Name, ":")+1:]
+	switch {
+	case d.Lexical, !d.PrototypeKnown:
+		return false
+	case lexer.IsKeyword(name):
+		return d.Replaces || name == "lock"
+	}
+	return sc.st != nil && sc.st.declares(qualified(d.Package, d.Name))
+}
+
+// declares is whether the file declares a sub of name, in full, anywhere.
+func (st *statements) declares(name string) bool {
+	if st.names == nil {
+		st.names = map[string]bool{}
+		for _, f := range st.subs {
+			st.names[qualified("main", f.name)] = true
+		}
+	}
+	return st.names[name]
+}
+
+// featureHints are the feature calls among hints and what Replaces of decls, in the order they were made, which is their
+// Pos order.
+func featureHints(hints []Hint, decls []Decl) (hs []forest.Hint) {
 	for _, h := range hints {
 		switch h.Pragma {
 		case "feature":
@@ -1301,6 +1340,15 @@ func featureHints(hints []Hint) (hs []forest.Hint) {
 		case stashPragma:
 			hs = append(hs, forest.Hint{On: true, Stashes: h.Args, Pos: h.Pos})
 		}
+	}
+	n := len(hs)
+	for _, d := range decls {
+		if d.Replaces {
+			hs = append(hs, forest.Hint{On: true, Replaced: []string{qualified(d.Package, d.Name)}, Pos: d.Pos})
+		}
+	}
+	if len(hs) > n {
+		slices.SortStableFunc(hs, func(a, b forest.Hint) int { return a.Pos - b.Pos })
 	}
 	return hs
 }
