@@ -495,7 +495,9 @@ written, except that a variable it assigns is widened to its sigil's type
 after it, and the body reads a variable that any assignment in the file
 writes at its sigil's type. A body ending in an `if` with an `else` returns
 what each branch gives. A `return` inside an `eval` or `sort` block is that
-block's. A named sub's parameters -- its signature's scalars, `my (...) =
+block's. A sub that gives an empty list, by `()` or a bare `return`, gives undef
+in scalar context and nothing in list context, where a call of it adds no
+element (`TestNodeInferEmptyListReturn`). A named sub's parameters -- its signature's scalars, `my (...) =
 @_`, leading `my $v = shift`s, or `$_[0]` -- are typed by what the operators
 and builtins they are handed expect (`Symbol.ParamTypes`).
 

@@ -75,6 +75,9 @@ type Symbol struct {
 	// (narrow, ops.go), so a variable reassigned from an ordinary value
 	// loses a stale mark from an earlier one.
 	PossibleUndef bool
+
+	// list is what a sub AnalyzeNode read gives in list context, where ReturnType is what it gives in scalar context.
+	list listReturn
 }
 
 // packageKey starts the name a scope holds AnalyzeNode's symbol of a package by: `package Foo::f` and `sub Foo::f`, which

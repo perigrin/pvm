@@ -189,6 +189,8 @@ type callee struct {
 	ret   types.Type
 	// possible is whether the Undef in ret is only possible, as subReturns says.
 	possible bool
+	// list is what the sub gives in list context, where sigs is empty.
+	list listReturn
 	// module is the module the sub comes from, "" for one of the file's own or one nothing finds.
 	module string
 }
@@ -229,5 +231,5 @@ func (idx *NodeProjectIndex) sub(module, sub string) (callee, bool) {
 	if !ok || sym.Kind != SymSubroutine || sym.ReturnType == types.Unknown {
 		return callee{}, false
 	}
-	return callee{ret: sym.ReturnType, possible: true}, true // which of its returns a call takes, its arguments say
+	return callee{ret: sym.ReturnType, possible: true, list: listReturn{t: sym.list.t}}, true // which of its returns a call takes, its arguments say
 }

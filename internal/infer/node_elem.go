@@ -278,7 +278,7 @@ func (w *nodeWalk[N]) elemType(n N) types.Type {
 			return t
 		}
 	}
-	return oneValue(w.typeOf(n))
+	return oneValue(w.inList(n).t)
 }
 
 // oneValue is t, or Unknown where t may be more than one value: an aggregate's own type says nothing of its elements.
@@ -352,7 +352,7 @@ func (w *nodeWalk[N]) join(ns []N) types.Type {
 	t, unread := types.Unknown, false
 	for _, n := range ns {
 		elem := w.elemType(n)
-		if items, ok := w.parenthesized(n); ok && len(items) == 0 {
+		if w.emptyList(n) {
 			continue
 		}
 		unread = unread || elem == types.Unknown

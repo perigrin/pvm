@@ -174,6 +174,7 @@ func (c *comparison) symbols(v scopedName, a, b entry) {
 	same(c, &c.vars, knownOf(v, a.Type), knownOf(v, b.Type))
 	same(c, &c.vars, a.ElemType, b.ElemType)
 	same(c, &c.declare, a.ReturnType, b.ReturnType)
+	same(c, &c.declare, a.list, b.list)
 	same(c, &c.vars, a.ClassType, b.ClassType)
 	for k := range a.KeyTypes {
 		same(c, &c.vars, a.KeyTypes[k], b.KeyTypes[k])
@@ -181,7 +182,7 @@ func (c *comparison) symbols(v scopedName, a, b entry) {
 	for k := range b.KeyTypes {
 		same(c, &c.vars, a.KeyTypes[k], b.KeyTypes[k])
 	}
-	b.Type, b.ElemType, b.ReturnType, b.ClassType, b.KeyTypes = a.Type, a.ElemType, a.ReturnType, a.ClassType, a.KeyTypes
+	b.Type, b.ElemType, b.ReturnType, b.list, b.ClassType, b.KeyTypes = a.Type, a.ElemType, a.ReturnType, a.list, a.ClassType, a.KeyTypes
 	// Where it is declared, what a `my sub` of its name was before, and the mark that only a warning reads.
 	b.StartByte, b.EndByte, b.decl, b.was, b.PossibleUndef = a.StartByte, a.EndByte, a.decl, a.was, a.PossibleUndef
 	if !reflect.DeepEqual(a.Symbol, b.Symbol) {
@@ -210,6 +211,7 @@ func agree(kept []int, walked []walkedReading, ends armEnds) agreement {
 			c.declare = c.declare || !a.state.same(b.state)
 			if a.returns.known && b.returns.known {
 				same(c, &c.returns, a.returns.t, b.returns.t)
+				same(c, &c.returns, a.returns.list, b.returns.list)
 			} else if a.returns != b.returns {
 				c.full = false
 			}

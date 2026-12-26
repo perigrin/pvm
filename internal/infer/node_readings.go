@@ -192,6 +192,8 @@ type nodeFacts struct {
 	class map[cst.ID]string
 	// possibleUndef marks a declared call whose Undef is possible rather than certain, as declaredCall says.
 	possibleUndef map[cst.ID]bool
+	// lists is what a call of a sub the walk read gives in list context, by the call's node.
+	lists map[cst.ID]listReturn
 }
 
 func newNodeFacts() nodeFacts {
@@ -199,7 +201,7 @@ func newNodeFacts() nodeFacts {
 		types: map[cst.ID]types.Type{}, readingTypes: map[cst.ID][]types.Type{}, kept: map[cst.ID][]int{},
 		settled: map[cst.ID]int{},
 		parens:  map[cst.ID]bool{}, ctx: map[cst.ID]types.Context{}, class: map[cst.ID]string{},
-		possibleUndef: map[cst.ID]bool{},
+		possibleUndef: map[cst.ID]bool{}, lists: map[cst.ID]listReturn{},
 	}
 }
 
@@ -226,6 +228,7 @@ func (f *nodeFacts) take(from []nodeFacts) {
 	either := func(a, b bool) bool { return a || b }
 	takeMap(&f.parens, from, func(g nodeFacts) map[cst.ID]bool { return g.parens }, either)
 	takeMap(&f.possibleUndef, from, func(g nodeFacts) map[cst.ID]bool { return g.possibleUndef }, either)
+	takeMap(&f.lists, from, func(g nodeFacts) map[cst.ID]listReturn { return g.lists }, listReturn.join)
 	takeMap(&f.ctx, from, func(g nodeFacts) map[cst.ID]types.Context { return g.ctx },
 		func(a, b types.Context) types.Context { return min(a, b) })
 	takeMap(&f.class, from, func(g nodeFacts) map[cst.ID]string { return g.class }, func(a, b string) string {
