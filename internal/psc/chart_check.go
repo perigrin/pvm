@@ -106,9 +106,31 @@ func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, er
 			res.Diagnostics[i].Suggestion = "write it in a form that has one reading: `Foo->new(1)` for `new Foo (1)`, or parentheses, as in `f(g(1))` for `f g(1)` and `(sub :lvalue { 1 })`"
 		}
 	}
-	diags := append(append(loaderDiagnostics(res), c.unsearched(res.Loaded)...), res.Diagnostics...)
+	diags := append(append(loaderDiagnostics(res), c.unsearched(res.Loaded)...), gathered(res.Diagnostics)...)
 	slices.SortStableFunc(diags, func(a, b infer.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
 	return diags, nil
+}
+
+// gathered is diags with one note for all those that rest on the same unread import: the first in the file, which counts
+// the others and says what would settle them.
+func gathered(diags []infer.Diagnostic) []infer.Diagnostic {
+	first, more := map[load.Unread]int{}, map[int]int{}
+	var out []infer.Diagnostic
+	slices.SortStableFunc(diags, func(a, b infer.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
+	for _, d := range diags {
+		if d.Unread.Module != "" {
+			if i, ok := first[d.Unread]; ok {
+				more[i]++
+				continue
+			}
+			first[d.Unread], d.Suggestion = len(out), settles(d.Unread)
+		}
+		out = append(out, d)
+	}
+	for i, n := range more {
+		out[i].Message += fmt.Sprintf(" (and %d more after it)", n)
+	}
+	return out
 }
 
 // refusal is the diagnostic for a file the chart refuses. After an import that was not read, or not in full, it is a

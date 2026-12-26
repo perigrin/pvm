@@ -12,10 +12,11 @@ import (
 	"tamarou.com/pvm/internal/types"
 )
 
-// checkBuiltin checks a call of the builtin name, whose CORE.tpm candidates are sigs, with args from the slot first: an
-// argument that fits its slot no way perl reads it is a type mismatch. One the builtin writes may hold undef, or what is
-// not known, and open's first a string naming the handle it opens; each is a Scalar after.
-func (w *nodeWalk[N]) checkBuiltin(name string, sigs []types.Signature, first int, args []N) {
+// checkBuiltin checks a call at byte pos of the builtin written, whose CORE.tpm candidates are sigs, with args from
+// the slot first: an argument that fits its slot no way perl reads it is a type mismatch. One the builtin writes may
+// hold undef, or what is not known, and open's first a string naming the handle it opens; each is a Scalar after.
+func (w *nodeWalk[N]) checkBuiltin(written string, pos int, sigs []types.Signature, first int, args []N) {
+	name := strings.TrimPrefix(written, "CORE::")
 	writes := w.core.writes[name]
 	_, orExpr := w.core.blockFirst(name)
 	for i, arg := range args {
@@ -35,7 +36,8 @@ func (w *nodeWalk[N]) checkBuiltin(name string, sigs []types.Signature, first in
 		if sigil, _, ok := w.variable(arg); i == 0 && name == "open" && ok && sigil == "$" && types.IsSubtype(w.typeOf(arg), types.Str) {
 			continue
 		}
-		w.checkArg(name, first+i, arg, slot, slotContext(sigs, first+i) == types.ListCtx, CodeTypeMismatch)
+		w.checkArg(name, first+i, arg, slot, slotContext(sigs, first+i) == types.ListCtx, CodeTypeMismatch,
+			func() *load.Unread { return w.mayOverride(written, pos) })
 	}
 	for i, arg := range args {
 		if !slices.Contains(writes, first+i) {
@@ -109,30 +111,38 @@ func (w *nodeWalk[N]) counted(arg N) bool {
 	return nodeRules[rule] == rVariable || !w.flattens(arg)
 }
 
-// mayOverride is whether something the loader did not read may make the word name at byte pos another sub's than the
-// builtin's. An import whose hints alone are unread, `use Test::More`, overrides nothing, but may turn off the feature
-// that makes the word a builtin (load.FeatureGated): perl 5.42.0 then compiles `sub fc {1} fc(1, 2)`. `CORE::name` is
-// always the builtin.
+// mayOverride is what the loader did not read that may make the word name at byte pos another sub's than the builtin's,
+// as refuse takes it. An import whose hints alone are unread, `use Test::More`, overrides nothing, but may turn off the
+// feature that makes the word a builtin (load.FeatureGated): perl 5.42.0 then compiles `sub fc {1} fc(1, 2)`.
+// `CORE::name` is always the builtin.
 //
 // A sub this file declares by the name holds it too, though perl calls that only in place of `lock` (perl 5.42.0's
 // toke.c, "any sub overrides weak keyword"): the chart reads the builtin there, and CORE.tpm does not say which are so.
 // So does any import into CORE::GLOBAL, where a glob or a list may name more than the loader says.
-func (w *nodeWalk[N]) mayOverride(name string, pos int) bool {
+func (w *nodeWalk[N]) mayOverride(name string, pos int) *load.Unread {
 	l := w.opts.Loaded
 	switch {
 	case strings.HasPrefix(name, "CORE::"):
-		return false
+		return nil
 	case l == nil:
-		return true
+		return &load.Unread{}
 	}
-	if _, ok := w.declaredSub(name, pos); ok {
-		return true
-	}
-	return slices.ContainsFunc(l.Decls, func(d load.Decl) bool {
+	if _, ok := w.declaredSub(name, pos); ok || slices.ContainsFunc(l.Decls, func(d load.Decl) bool {
 		return d.Pos <= pos && strings.HasPrefix(qualify(colons(d.Name), d.Package), "CORE::GLOBAL::")
-	}) || slices.ContainsFunc(l.Unread, func(u load.Unread) bool {
+	}) {
+		return &load.Unread{}
+	}
+	return firstUnread(l.Unread, func(u load.Unread) bool {
 		return u.Pos <= pos && (u.Name == "" || bareName(u.Name) == name) && (!u.Hints || load.FeatureGated(name))
 	})
+}
+
+// firstUnread is the first of unread that may, nil where none may.
+func firstUnread(unread []load.Unread, may func(load.Unread) bool) *load.Unread {
+	if i := slices.IndexFunc(unread, may); i >= 0 {
+		return &unread[i]
+	}
+	return nil
 }
 
 // declaredCall types the call n, with args, of a sub whose declared candidates are sigs and whose prototype is proto,
@@ -168,7 +178,7 @@ func (w *nodeWalk[N]) declaredCall(name, proto string, sigs []types.Signature, n
 	}
 	check := func(chosen []types.Signature, args []N) {
 		for i, arg := range args {
-			w.checkArg(name, i, arg, builtinArgType(chosen, i), slotContext(chosen, i) == types.ListCtx, CodeCoercionMismatch)
+			w.checkArg(name, i, arg, builtinArgType(chosen, i), slotContext(chosen, i) == types.ListCtx, CodeCoercionMismatch, func() *load.Unread { return nil })
 		}
 	}
 	switch {
@@ -233,7 +243,8 @@ func protoSlots(proto string) []string {
 }
 
 // checkArg is calls.go's checkArg over cst.Node, which documents each second chance an argument has to fit its slot.
-func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, slurpy bool, code string) {
+// rests is what one that does not rests on, as refuse takes it.
+func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, slurpy bool, code string, rests func() *load.Unread) {
 	t := w.typeOf(arg)
 	if slurpy && t&types.Undef != 0 {
 		if w.emptyList(arg) {
@@ -275,13 +286,13 @@ func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, s
 		varName = sigil + v
 	}
 	sp := arg.Span()
-	w.report(Diagnostic{
+	w.report(resting(Diagnostic{
 		StartByte: uint32(sp.Start), EndByte: uint32(sp.End),
 		Severity:   argumentSeverity(actual, expected),
 		Code:       code,
 		Message:    typeMismatchMessage(name, i, expected, actual),
 		Suggestion: SuggestGuard(varName, actual, expected),
-	})
+	}, rests()))
 }
 
 // scalarOf is what a call or an operator typed t gives where one scalar is wanted: whatever makes t an array or a hash

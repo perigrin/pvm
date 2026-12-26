@@ -93,6 +93,7 @@ func TestNotesSayWhatSettlesThem(t *testing.T) {
 		{"a condition", "use if $ENV{X}, 'My::Dyn' => 'a';\nfoo(1);\n", CodeUnreadImport, "load the module with a plain `use` and the names it is to bring"},
 		{"the rest of a file", "use My::Dyn;\nfoo 'a', 1;\nmy $x = ;\n", "syntax", "a declaration file, My/Dyn.tpm, would say what it brings; PVM does not read one of your own yet"},
 		{"a feature an import may turn on", "use Nope::X;\nclass Foo { }\n", CodeUnreadImport, "install Nope::X, or name its directory with -I"},
+		{"a finding an import may take back", "use Nope::X;\nhex(1, 2);\n", infer.CodeCallArity, "install Nope::X, or name its directory with -I"},
 		{"two readings", "map { sub :lvalue { $_ } } 1;\n", infer.CodeAmbiguous, "write it in a form that has one reading: `Foo->new(1)` for `new Foo (1)`, or parentheses, as in `f(g(1))` for `f g(1)` and `(sub :lvalue { 1 })`"},
 	} {
 		k := &chartChecker{inc: load.INC{Include: []string{lib}}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
@@ -220,4 +221,22 @@ func TestCheckedFileLetGo(t *testing.T) {
 		t.Errorf("held after the file: analysis %v, parse %v, load %v", analysis.Value() != nil, sppf.Value() != nil, loaded.Value() != nil)
 	}
 	runtime.KeepAlive(k)
+}
+
+// TestFindingsOnOneImportAreGathered: what rests on one unread import is one note, at the first finding.
+func TestFindingsOnOneImportAreGathered(t *testing.T) {
+	k := &chartChecker{indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
+	diags, err := k.check("a.pl", []byte("use Nope::X;\nhex(1, 2);\nhex(1, 2);\nclose({});\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range diags {
+		if d.Unread.Module != "" {
+			got = append(got, d.Message)
+		}
+	}
+	if len(got) != 1 || !strings.HasPrefix(got[0], "Too many arguments for hex, unless Nope::X changes that") || !strings.HasSuffix(got[0], " (and 2 more after it)") {
+		t.Errorf("%q, want one note for the three", got)
+	}
 }

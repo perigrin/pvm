@@ -211,8 +211,58 @@ func TestBuiltinArityOverridden(t *testing.T) {
 	}
 }
 
-// TestBuiltinArityAfterCompileError: perl stops at a module it does not find, so a builtin after it is not judged, and one
-// before it is.
+// TestFindingOnUnreadIsANote: a finding that something unread may take back is a note that names it, and an error where
+// everything was read. One perl gives whatever the import does stays an error.
+func TestFindingOnUnreadIsANote(t *testing.T) {
+	const arity, slot = "Too many arguments for hex", "call to close: argument 1 expects Glob, got HashRef"
+	for finding, call := range map[string]string{
+		arity:                              "hex(1, 2);\n",
+		slot:                               "close({});\n",
+		"Too many arguments for main::f":   "sub f ($) {1} f(1, 2);\n",
+		"Not enough arguments for main::f": "sub f ($$) {1} f(1);\n",
+		"Type of arg 1 to main::f must be scalar (not constant item)": "sub f (\\$) {1} f(1);\n",
+	} {
+		for before, note := range map[string]bool{"": false, "use NoSuchModule; ": true, "use NoSuchModule 'foo'; ": true} {
+			res, _ := analyzeLoaded(t, before+call)
+			if len(res.Diagnostics) != 1 {
+				t.Errorf("%s%s: %v, want one finding", before, call, res.Diagnostics)
+				continue
+			}
+			d := res.Diagnostics[0]
+			want := infer.Diagnostic{Severity: infer.Error, Message: finding}
+			if note {
+				want.Severity, want.Message = infer.Info, finding+", unless NoSuchModule changes that; it was not read in full: "+d.Unread.Reason
+				want.Unread.Module = "NoSuchModule"
+			}
+			if d.Severity != want.Severity || d.Message != want.Message || d.Unread.Module != want.Unread.Module {
+				t.Errorf("%s%s: %v %q, want %v %q", before, call, d.Severity, d.Message, want.Severity, want.Message)
+			}
+		}
+	}
+	for _, src := range []string{"use NoSuchModule; CORE::close({});\n", "close({}); use NoSuchModule;\n", "use NoSuchModule; my @a; @a++;\n"} {
+		if res, _ := analyzeLoaded(t, src); len(res.Diagnostics) != 1 || res.Diagnostics[0].Severity != infer.Error {
+			t.Errorf("%s: %v, want an error", src, res.Diagnostics)
+		}
+	}
+}
+
+// TestUnreadHintsLeaveNamesKnown: an import whose hints alone are unread replaces no builtin and declares no sub, so what
+// is found of one is an error. It may turn signatures on, so of a sub's own `($)` it is a note.
+func TestUnreadHintsLeaveNamesKnown(t *testing.T) {
+	for src, want := range map[string]infer.Severity{
+		"use Test::More; hex(1, 2);\n":             infer.Error,
+		"use Test::More; close({});\n":             infer.Error,
+		"use Test::More; sub f ($) {1} f(1, 2);\n": infer.Info,
+		"sub f ($) {1} use Test::More; f(1, 2);\n": infer.Error,
+	} {
+		if res, _ := analyzeLoaded(t, src); len(res.Diagnostics) != 1 || res.Diagnostics[0].Severity != want {
+			t.Errorf("%s: %v, want severity %v alone", src, res.Diagnostics, want)
+		}
+	}
+}
+
+// TestBuiltinArityAfterCompileError: perl stops at a module it does not find, so a builtin after it gives no error, and one
+// before it does.
 func TestBuiltinArityAfterCompileError(t *testing.T) {
 	for src, want := range map[string]int{
 		"use NoSuchModule; each();\n":                0,
@@ -224,7 +274,8 @@ func TestBuiltinArityAfterCompileError(t *testing.T) {
 		if l.Error == nil {
 			t.Fatalf("%q: the loader finds no error", src)
 		}
-		got := nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: l}).Diagnostics
+		got := slices.DeleteFunc(nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: l}).Diagnostics,
+			func(d infer.Diagnostic) bool { return d.Severity != infer.Error })
 		if len(got) != want {
 			t.Errorf("%q: %v, want %d", src, got, want)
 		}
