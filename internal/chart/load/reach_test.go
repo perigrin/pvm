@@ -79,6 +79,7 @@ var missCases = []struct {
 	{"use Own; use Gone;", true},
 	{"use QuietKid; use Gone;", true},
 	{"use Reads; use Gone;", true},
+	{"use overloading; no overloading '<=>'; use Gone;", true},
 	{"use Test::More; use Gone;", true},
 	{"use Test::More tests => 1; use Gone;", true},
 	{"my $n; BEGIN { $n = 3 } use Test::More tests => $n; use Gone;", true},
@@ -118,6 +119,18 @@ func TestMissAfterImport(t *testing.T) {
 				t.Errorf("%s, %s: error %+v, unread %+v; perl misses it: %v", c.src, l.name, r.Error, r.Unread, c.misses)
 			}
 		}
+	}
+}
+
+// TestAbsolutePathWithNoINC: an absolute path is read, and is perl's Can't locate where it is not there, with no perl
+// resolved and @INC empty.
+func TestAbsolutePathWithNoINC(t *testing.T) {
+	p := filepath.Join(modules(t, map[string]string{"test.pl": "sub tst ($$) { 1 }\n1;\n"}), "test.pl")
+	if r := LoadINC([]byte("BEGIN { require '"+p+"' }"), INC{}); r.Error != nil || len(decls(r, "tst")) != 1 {
+		t.Errorf("error %+v, unread %+v, decls %+v; want tst", r.Error, r.Unread, r.Decls)
+	}
+	if r := LoadINC([]byte("BEGIN { require '"+p+".pl' }"), INC{}); r.Error == nil || r.Error.Message != "Can't locate "+p+".pl" {
+		t.Errorf("error %+v; want Can't locate %s.pl", r.Error, p)
 	}
 }
 
