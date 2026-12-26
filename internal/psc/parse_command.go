@@ -40,9 +40,9 @@ func newParseCommand() *cobra.Command {
 				return fmt.Errorf("read %s: %w", filename, err)
 			}
 			c, _ := newChartChecker(filename, include, infer.Options{})
-			res, err := c.analyzed(filename, source)
+			res, err := c.analyze(filename, source)
 			if err != nil {
-				return err
+				return refusalError(cmd.ErrOrStderr(), filename, source, err)
 			}
 			root, err := res.CST(res.SPPF)
 			if err != nil {

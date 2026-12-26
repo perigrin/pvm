@@ -101,6 +101,26 @@ func buildAs(tab *grammar.Tables, src []byte, p lex.Path, narrowed bool) *File {
 	return out
 }
 
+// Uses are the modules the file's use and no statements before byte pos name, in order, which a file the chart refuses
+// has too.
+func (f *File) Uses(pos int) []string {
+	if f == nil || f.Stream == nil {
+		return nil
+	}
+	s := scanAs(f.src, f.Stream, f.Pos != nil)
+	var out []string
+	for _, u := range s.uses {
+		at := s.toks[u.at].start
+		if f.Pos != nil {
+			at = int(f.Pos[at])
+		}
+		if at < pos && u.module != "" {
+			out = append(out, u.module)
+		}
+	}
+	return out
+}
+
 // Load resolves the file's use statements and BEGIN blocks, read from its forest, with dirs as -I and no perl
 // resolved: LoadINC(INC{Include: dirs}).
 func (f *File) Load(dirs ...string) *Result {

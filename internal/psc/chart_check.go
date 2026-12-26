@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -66,15 +67,18 @@ func (c *chartChecker) analyze(path string, source []byte) (*infer.NodeFileAnaly
 	return idx.AnalyzeSource(path, source)
 }
 
-// analyzed is analyze for a command that needs the whole file: its error for a file the chart refuses is the refusal as
-// check words it.
-func (c *chartChecker) analyzed(path string, source []byte) (*infer.NodeFileAnalysis, error) {
-	res, err := c.analyze(path, source)
+// errDiagnostics is what a command returns once it has printed what is wrong with a file.
+var errDiagnostics = errors.New("diagnostics found")
+
+// refusalError is analyze's err for a command that needs the whole file: a refusal is printed to w as check words it,
+// and is errDiagnostics.
+func refusalError(w io.Writer, path string, source []byte, err error) error {
 	var refused *infer.NodeRefusal
-	if errors.As(err, &refused) {
-		return nil, errors.New(infer.FormatDiagnostic(printable(path), source, refusal(refused, source)))
+	if !errors.As(err, &refused) {
+		return err
 	}
-	return res, err
+	fmt.Fprintln(w, infer.FormatDiagnostic(printable(path), source, refusal(refused, source)))
+	return errDiagnostics
 }
 
 // check is what psc check reports of the file at path, in source order. A file the chart refuses gives its refusal

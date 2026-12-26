@@ -1,5 +1,5 @@
 // ABOUTME: Tests for the psc parse command.
-// ABOUTME: Covers file parsing, the CST and lowered trees, tree and sexpr output, and error cases.
+// ABOUTME: Covers file parsing, tree and sexpr output, and error cases.
 
 package psc_test
 
@@ -59,10 +59,10 @@ func TestParseCommandSExpr(t *testing.T) {
 	err := cmd.Execute()
 	require.NoError(t, err)
 
-	// internal/parse's root and statement, not tree-sitter's
-	// (source_file (variable_declaration_expression ...)).
+	// the chart's symbols, which are perly.y's
 	output := out.String()
-	assert.True(t, strings.HasPrefix(output, `(source_file (statement (declaration "my"`), "sexpr output: %s", output)
+	assert.True(t, strings.HasPrefix(output, "(grammar (remember) (stmtseq"), "sexpr output: %s", output)
+	assert.Contains(t, output, `(KW_MY "my")`)
 }
 
 func TestParseCommandMissingFile(t *testing.T) {
@@ -104,34 +104,28 @@ func runParse(t *testing.T, src string, args ...string) (string, error) {
 	return out.String(), err
 }
 
-// TestParseCommandLayers: --tree picks internal/parse's CST or the lowered
-// tree, in either format, and neither speaks tree-sitter's vocabulary.
+// TestParseCommandLayers: --tree cst, the one there is, is the chart's tree in
+// either format.
 func TestParseCommandLayers(t *testing.T) {
 	src := "my ($x) = f(); $h->{k}; print $fh \"x\";\n"
-	layers := map[string][]string{
-		"cst":     {"declaration", "index", "call", "paren", "arrow", "handle"},
-		"lowered": {"Decl", "Key", "Call", "ListAssign", "Arrow", "Handle"},
-	}
-	for tree, want := range layers {
-		for _, format := range []string{"tree", "sexpr"} {
-			out, err := runParse(t, src, "--tree", tree, "--format", format)
-			require.NoError(t, err)
-			for _, w := range want {
-				assert.Contains(t, out, w, "--tree %s --format %s", tree, format)
-			}
-			assert.NotContains(t, out, "variable_declaration", "--tree %s --format %s", tree, format)
+	for _, format := range []string{"tree", "sexpr"} {
+		out, err := runParse(t, src, "--tree", "cst", "--format", format)
+		require.NoError(t, err)
+		for _, w := range []string{"KW_MY", "subscripted", "ASSIGNOP", "indirob"} {
+			assert.Contains(t, out, w, "--format %s", format)
 		}
 	}
 }
 
-// TestParseCommandRejectsUnknownTree: a --tree outside the two is an error
-// naming both.
+// TestParseCommandRejectsUnknownTree: a --tree other than cst is an error
+// naming both, lowered among them.
 func TestParseCommandRejectsUnknownTree(t *testing.T) {
-	_, err := runParse(t, "1;\n", "--tree", "hir")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "hir")
-	assert.Contains(t, err.Error(), "cst")
-	assert.Contains(t, err.Error(), "lowered")
+	for _, tree := range []string{"hir", "lowered"} {
+		_, err := runParse(t, "1;\n", "--tree", tree)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), tree)
+		assert.Contains(t, err.Error(), "want cst")
+	}
 }
 
 // TestParseCommandRejectsUnknownFormat: a --format outside the two is an
@@ -150,55 +144,37 @@ func TestParseCommandRejectsUnknownFormat(t *testing.T) {
 	}
 }
 
-// TestParseCommandOnBrokenFile: on a file perl rejects, the CST shows the
-// refusal with its code -- here a catch-all, so an Error node -- the lowered
-// tree a Hole, and both exit 0.
+// TestParseCommandOnBrokenFile: a file perl rejects has no tree. parse says
+// what is refused, and fails.
 func TestParseCommandOnBrokenFile(t *testing.T) {
-	src := "my $x = );\n"
-	cst, err := runParse(t, src, "--tree", "cst")
-	require.NoError(t, err)
-	assert.Contains(t, cst, "error refusal=not_a_term")
-
-	lowered, err := runParse(t, src, "--tree", "lowered")
-	require.NoError(t, err)
-	assert.Contains(t, lowered, "Hole")
-}
-
-// runPSC runs psc with args and returns what it prints to stdout.
-func runPSC(t *testing.T, args ...string) string {
-	t.Helper()
-	cmd := psc.NewCommand()
-	cmd.SetArgs(args)
-	var out strings.Builder
-	cmd.SetOut(&out)
-	cmd.SetErr(&strings.Builder{})
-	require.NoError(t, cmd.Execute())
-	return out.String()
+	out, err := runParse(t, "my $x = );\n")
+	require.Error(t, err)
+	assert.Contains(t, out, "test.pl:1:9: error: syntax error: `)` closes nothing: no bracket is open here")
+	assert.NotContains(t, out, "KW_MY")
 }
 
 // TestParseCommandResolvesImports: psc parse and psc analyze parse a file
 // as psc check does, resolving its use statements, so they show the tree
 // check analysed. My::Block, under -I, exports block with a ($&)
 // prototype, so `block 'inner' => sub {...}` is a call perl compiles, and
-// the `require` in its body is one t.pl loads. Without My::Block perl
-// refuses the call, and the control shows the Hole the parser leaves.
+// the `require` in its body is one t.pl loads. Where My::Block does not
+// export it, perl refuses the call, and so do both, the control.
 func TestParseCommandResolvesImports(t *testing.T) {
 	isolatePerl(t)
 	source := "use My::Block;\nblock 'inner' => sub { require Data::Dumper; };\n"
 	for _, c := range []struct {
 		module string
-		hole   bool
-	}{{exportingBlock, false}, {"", true}} {
+		fails  bool
+	}{{exportingBlock, false}, {hiddenBlock, true}} {
 		dir := t.TempDir()
 		file := filepath.Join(dir, "t.pl")
 		require.NoError(t, os.WriteFile(file, []byte(source), 0644))
-		if c.module != "" {
-			writeBlockModule(t, dir, c.module)
-		}
+		writeBlockModule(t, dir, c.module)
 
-		lowered := runPSC(t, "parse", "--tree", "lowered", "-I", dir, file)
-		assert.Equal(t, c.hole, strings.Contains(lowered, "Hole"), "module %q:\n%s", c.module, lowered)
-		deps := runPSC(t, "analyze", "-I", dir, file)
-		assert.Equal(t, !c.hole, strings.Contains(deps, "Data::Dumper"), "module %q:\n%s", c.module, deps)
+		for _, command := range []string{"parse", "analyze"} {
+			out, err := runPSCErr(t, command, "-I", dir, file)
+			assert.Equal(t, c.fails, err != nil, "%s, module %q:\n%s", command, c.module, out)
+			assert.Equal(t, !c.fails, strings.Contains(out, "Data::Dumper"), "%s, module %q:\n%s", command, c.module, out)
+		}
 	}
 }

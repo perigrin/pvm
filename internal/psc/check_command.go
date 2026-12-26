@@ -81,7 +81,7 @@ func newCheckCommand() *cobra.Command {
 			}
 
 			if foundDiags {
-				return fmt.Errorf("diagnostics found")
+				return errDiagnostics
 			}
 			return nil
 		},

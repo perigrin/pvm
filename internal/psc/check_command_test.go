@@ -340,13 +340,13 @@ func isolatePerl(t *testing.T) {
 }
 
 // runCheckOn writes source to a file in its own directory and returns what
-// psc check prints.
-func runCheckOn(t *testing.T, source string) string {
+// psc check with args prints.
+func runCheckOn(t *testing.T, source string, args ...string) string {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), "t.pl")
 	require.NoError(t, os.WriteFile(file, []byte(source), 0644))
 	cmd := psc.NewCommand()
-	cmd.SetArgs([]string{"check", file})
+	cmd.SetArgs(append(append([]string{"check"}, args...), file))
 	var stdout, stderr strings.Builder
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
@@ -414,6 +414,7 @@ func TestSyntaxErrorNamesTheToken(t *testing.T) {
 		"my $x = \"abc;\nprint 1;\n":               "1:9: error: syntax error: what starts with `\"abc;...` here has no end;",
 		"print <<E;\nabc\n":                        "1:7: error: syntax error: the here-document `<<E` has no end;",
 		"my \xc3\xa9 = 1;\n":                       "1:4: error: syntax error: perl knows no character \\xC3 here;",
+		"\xff\xfe1\x00;\x00\n\x00;\x00)\x00":       "2:4: error: syntax error: perl's grammar does not allow what is here;", // UTF-16
 		"foo \"a\", 1;\n":                          "1:1: error: syntax error: nothing declares `foo` before it is used here;",
 		"5 \"" + strings.Repeat("x", 40) + "\";\n": "1:3: error: syntax error: `\"" + strings.Repeat("x", 29) + "...` cannot follow `5` here;",
 	} {
@@ -442,9 +443,9 @@ func TestOperatorAtEOFInsideBracketReportedOnce(t *testing.T) {
 // The control compiles, and nothing is reported for it.
 func TestRefusalIsReported(t *testing.T) {
 	isolatePerl(t)
-	for _, c := range []struct{ source, code, at string }{
-		{"push(); my $x = length();\n", "call_arity", "push()"},
-		{"my $x;\nif ($x) { print \"a\";\n", "unclosed_opener", ";"},
+	for _, c := range []struct{ source, code, lsp, at string }{ // lsp is the code the old parser gives the LSP
+		{"push(); my $x = length();\n", "call_arity", "call_arity", "push()"},
+		{"my $x;\nif ($x) { print \"a\";\n", "syntax", "unclosed_opener", ";"},
 	} {
 		file := filepath.Join(t.TempDir(), "t.pl")
 		require.NoError(t, os.WriteFile(file, []byte(c.source), 0644))
@@ -461,7 +462,7 @@ func TestRefusalIsReported(t *testing.T) {
 		require.NoError(t, s.OpenDocument(uri, []byte(c.source)))
 		var refusals []infer.Diagnostic
 		for _, d := range s.Diagnostics(uri) {
-			if d.Code == c.code {
+			if d.Code == c.lsp {
 				refusals = append(refusals, d)
 			}
 		}

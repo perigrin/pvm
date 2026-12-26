@@ -124,19 +124,24 @@ func TestAnalyzeCommandMatchesGolden(t *testing.T) {
 	assert.Equal(t, string(want), filepath.ToSlash(out.String()))
 }
 
-// TestAnalyzeCommandOnBrokenFile: a statement perl rejects does not hide the
-// dependencies the file declares, and analyze neither panics nor fails.
+// TestAnalyzeCommandOnBrokenFile: of a file perl rejects, analyze lists what
+// it uses before the refusal, says what is refused, and fails. The files
+// after it in a directory are still read.
 func TestAnalyzeCommandOnBrokenFile(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "broken.pl")
-	require.NoError(t, os.WriteFile(file, []byte("use Foo;\nmy $x = ;\n"), 0644))
+	dir := t.TempDir()
+	file, next := filepath.Join(dir, "broken.pl"), filepath.Join(dir, "next.pl")
+	require.NoError(t, os.WriteFile(file, []byte("use v5.36;\nuse Foo;\nmy $x = ;\nuse Late;\n"), 0644))
+	require.NoError(t, os.WriteFile(next, []byte("require Bar;\n"), 0644))
 
 	cmd := psc.NewCommand()
-	cmd.SetArgs([]string{"analyze", file})
+	cmd.SilenceUsage = true
+	cmd.SetArgs([]string{"analyze", dir})
 
-	var out strings.Builder
+	var out, errs strings.Builder
 	cmd.SetOut(&out)
-	cmd.SetErr(&out)
+	cmd.SetErr(&errs)
 
-	require.NoError(t, cmd.Execute())
-	assert.Equal(t, file+":\n  Foo\n", out.String())
+	require.Error(t, cmd.Execute())
+	assert.Equal(t, file+":\n  Foo\n"+next+":\n  Bar\n", out.String())
+	assert.Contains(t, errs.String(), "broken.pl:3:9: error: syntax error: `;` cannot follow `=` here")
 }

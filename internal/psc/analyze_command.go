@@ -4,7 +4,9 @@
 package psc
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -28,7 +30,7 @@ func newAnalyzeCommand() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			target := args[0]
-			w := cmd.OutOrStdout()
+			w, errW := cmd.OutOrStdout(), cmd.ErrOrStderr()
 
 			info, err := os.Stat(target)
 			if err != nil {
@@ -39,7 +41,8 @@ func newAnalyzeCommand() *cobra.Command {
 			c, _ := newChartChecker(target, include, infer.Options{})
 
 			if info.IsDir() {
-				return filepath.WalkDir(target, func(path string, d fs.DirEntry, err error) error {
+				refused := false
+				walkErr := filepath.WalkDir(target, func(path string, d fs.DirEntry, err error) error {
 					if err != nil {
 						return err
 					}
@@ -47,13 +50,21 @@ func newAnalyzeCommand() *cobra.Command {
 						return nil
 					}
 					if isPerlFile(path) {
-						return analyzeFile(w, c, path)
+						err := analyzeFile(w, errW, c, path)
+						if !errors.Is(err, errDiagnostics) {
+							return err
+						}
+						refused = true
 					}
 					return nil
 				})
+				if walkErr == nil && refused {
+					return errDiagnostics
+				}
+				return walkErr
 			}
 
-			return analyzeFile(w, c, target)
+			return analyzeFile(w, errW, c, target)
 		},
 	}
 	includeFlag(cmd, &include)
@@ -67,23 +78,29 @@ func isPerlFile(path string) bool {
 	return ext == ".pl" || ext == ".pm" || ext == ".t"
 }
 
-// analyzeFile analyses the file at path with c and prints the modules its use, no and require statements name.
-func analyzeFile(w interface{ Write([]byte) (int, error) }, c *chartChecker, path string) error {
+// analyzeFile analyses the file at path with c and prints to w the modules its use, no and require statements name. Of a
+// file the chart refuses those are the ones use and no name before the refusal, which goes to errW and is errDiagnostics.
+func analyzeFile(w, errW io.Writer, c *chartChecker, path string) error {
 	source, err := parse.ReadSource(path)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
-	res, err := c.analyzed(path, source)
-	if err != nil {
-		return err
+	var deps []string
+	res, err := c.analyze(path, source)
+	var refused *infer.NodeRefusal
+	switch {
+	case err == nil:
+		deps = collectDependencies(res.SPPF.Root(), source)
+	case errors.As(err, &refused):
+		deps = refused.Loaded.File.Uses(refused.Byte)
 	}
-	if deps := collectDependencies(res.SPPF.Root(), source); len(deps) > 0 {
+	if len(deps) > 0 {
 		fmt.Fprintf(w, "%s:\n", path)
 		for _, dep := range deps {
 			fmt.Fprintf(w, "  %s\n", dep)
 		}
 	}
-	return nil
+	return refusalError(errW, path, source, err)
 }
 
 // moduleName is a word perl reads as a module's name after use, no or require; v5.36 is a version there.
