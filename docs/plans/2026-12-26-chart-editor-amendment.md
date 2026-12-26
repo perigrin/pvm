@@ -20,3 +20,4 @@
 
 - A kept answer is as old as the version it comes from. A variable's type does not follow an edit elsewhere in the file until the file parses again.
 - A file that does not parse when it is opened has the syntax error alone.
+- For B: the client sends the whole text after each change, so where it typed is worked out by comparing the texts. Between identical words the comparison can name the wrong one: replaying 750 commits of perl5 and PerlOnJava as typed edits, 105 of about 1.41 million kept words were given the place of another copy of the same word. Range edits (`TextDocumentSync` 2) say exactly where, which is the reason to have them. The code that applied them goes with RD's repair, since no client could reach it; it is in git before the pull request that moves the editor.
