@@ -213,6 +213,8 @@ type nodeFacts struct {
 	possibleUndef map[cst.ID]bool
 	// lists is what a call of a sub the walk read gives in list context, by the call's node.
 	lists map[cst.ID]listReturn
+	// names is what each node that names a variable or a sub names where the walk read it, for the lookups by position.
+	names map[cst.ID]nodeName
 }
 
 func newNodeFacts() nodeFacts {
@@ -220,7 +222,7 @@ func newNodeFacts() nodeFacts {
 		types: map[cst.ID]types.Type{}, readingTypes: map[cst.ID][]types.Type{}, kept: map[cst.ID][]int{},
 		settled: map[cst.ID]int{},
 		parens:  map[cst.ID]bool{}, ctx: map[cst.ID]types.Context{}, class: map[cst.ID]string{},
-		possibleUndef: map[cst.ID]bool{}, lists: map[cst.ID]listReturn{},
+		possibleUndef: map[cst.ID]bool{}, lists: map[cst.ID]listReturn{}, names: map[cst.ID]nodeName{},
 	}
 }
 
@@ -248,6 +250,7 @@ func (f *nodeFacts) take(from []nodeFacts) {
 	takeMap(&f.parens, from, func(g nodeFacts) map[cst.ID]bool { return g.parens }, either)
 	takeMap(&f.possibleUndef, from, func(g nodeFacts) map[cst.ID]bool { return g.possibleUndef }, either)
 	takeMap(&f.lists, from, func(g nodeFacts) map[cst.ID]listReturn { return g.lists }, listReturn.join)
+	takeMap(&f.names, from, func(g nodeFacts) map[cst.ID]nodeName { return g.names }, func(a, _ nodeName) nodeName { return a })
 	takeMap(&f.ctx, from, func(g nodeFacts) map[cst.ID]types.Context { return g.ctx },
 		func(a, b types.Context) types.Context { return min(a, b) })
 	takeMap(&f.class, from, func(g nodeFacts) map[cst.ID]string { return g.class }, func(a, b string) string {

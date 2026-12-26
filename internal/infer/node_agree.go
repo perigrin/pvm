@@ -128,7 +128,7 @@ func joinRest(a, b Symbol) Symbol {
 		return a
 	}
 	return Symbol{Name: a.Name, Type: a.Type, ElemType: a.ElemType, Kind: a.Kind, StartByte: a.StartByte,
-		EndByte: a.EndByte, decl: a.decl, body: a.body, our: a.our, was: a.was, PossibleUndef: a.PossibleUndef}
+		EndByte: a.EndByte, decl: a.decl, body: a.body, our: a.our, written: a.written, was: a.was, PossibleUndef: a.PossibleUndef}
 }
 
 // walkedReading is one reading as it was walked: its type, its frame, what it found of the nodes under it, what it left
@@ -183,8 +183,8 @@ func (c *comparison) symbols(v scopedName, a, b entry) {
 		same(c, &c.vars, a.KeyTypes[k], b.KeyTypes[k])
 	}
 	b.Type, b.ElemType, b.ReturnType, b.list, b.ClassType, b.KeyTypes = a.Type, a.ElemType, a.ReturnType, a.list, a.ClassType, a.KeyTypes
-	// Where it is declared, what a `my sub` of its name was before, and the mark that only a warning reads.
-	b.StartByte, b.EndByte, b.decl, b.was, b.PossibleUndef = a.StartByte, a.EndByte, a.decl, a.was, a.PossibleUndef
+	// Where it is declared and as what, what a `my sub` of its name was before, and the mark that only a warning reads.
+	b.StartByte, b.EndByte, b.decl, b.written, b.was, b.PossibleUndef = a.StartByte, a.EndByte, a.decl, a.written, a.was, a.PossibleUndef
 	if !reflect.DeepEqual(a.Symbol, b.Symbol) {
 		c.full, c.declare = false, true
 	}
@@ -405,11 +405,12 @@ func (w *nodeWalk[N]) declareUnder(n N) {
 		for _, p := range pkgs {
 			names[qualify(d.name, p)] = true
 		}
+		written := d.name
 		w.st.update("&"+d.name, func(s *Symbol) { s.ReturnType, s.proto = types.Unknown, "" }) // a `my sub` it completes
 		for q := range names {
 			d.name, d.maybe = q, len(names) > 1
 			w.declareSub(d)
-			w.st.put(scopedName{w.st.root, q}, Symbol{Name: subSymbol(q), Type: types.Code, Kind: SymSubroutine, StartByte: uint32(d.pos), EndByte: uint32(d.pos)})
+			w.st.put(scopedName{w.st.root, q}, Symbol{Name: subSymbol(q), Type: types.Code, Kind: SymSubroutine, StartByte: uint32(d.pos), EndByte: uint32(d.pos), written: written})
 		}
 	}
 }
