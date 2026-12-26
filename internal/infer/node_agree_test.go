@@ -1,5 +1,5 @@
 // ABOUTME: Pins what AnalyzeNode does where several readings are left: agreeing readings settle the node, disagreeing
-// ABOUTME: ones get the ambiguous warning (G8), an unknown type does neither; the bound on nesting; and the CST built.
+// ABOUTME: ones get the ambiguous note (G8), an unknown type does neither; the bound on nesting; and the CST built.
 
 package infer_test
 
@@ -16,7 +16,7 @@ import (
 	ptypes "tamarou.com/pvm/internal/types"
 )
 
-// ambiguous8 is the G8 warnings of res, in order.
+// ambiguous8 is the G8 notes of res, in order.
 func ambiguous8(res *infer.NodeAnalysis) []infer.Diagnostic {
 	var out []infer.Diagnostic
 	for _, d := range res.Diagnostics {
@@ -324,7 +324,7 @@ func TestG8SurvivorsDisagreeDiagnostic(t *testing.T) {
 	res := nodeInfer(t, root, src, infer.Options{})
 	checkKept(t, res, n, src, 0, 1)
 	checkSettled(t, src, res, n.ID(), n.span, -1, true)
-	want := infer.Diagnostic{StartByte: uint32(n.span.Start), EndByte: uint32(n.span.End), Severity: infer.Warning,
+	want := infer.Diagnostic{StartByte: uint32(n.span.Start), EndByte: uint32(n.span.End), Severity: infer.Info,
 		Code: infer.CodeAmbiguous, Message: "this has 2 readings left, and they differ in type"}
 	if len(res.Diagnostics) != 1 || res.Diagnostics[0] != want {
 		t.Errorf("%q: %v, want %v", src, res.Diagnostics, want)
@@ -369,6 +369,7 @@ func TestG8NamesDecidingDeclaration(t *testing.T) {
 	for _, c := range []struct{ src, module string }{
 		{"use Dyn; print bar (undef);", "Dyn"},
 		{"use Dyn 'baz', qw(a b); print bar (undef);", "Dyn"},
+		{"use Dyn v1.2.3 'baz'; print bar (undef);", "Dyn"},
 		{"use Dyn; use Dyn 'baz'; print bar (undef);", "Dyn"},
 		{"use Dyn2; print bar (undef);", "Dyn2"},
 		{"use Dyn; use Dyn2; print bar (undef);", ""},
@@ -1076,6 +1077,25 @@ func TestLoadedAfterTheWord(t *testing.T) {
 	}
 }
 
+// TestUseVersionSettled: a use with a version, or with a word perl calls, has one reading, so it is settled and strict is
+// as perl 5.42.0 has it after it.
+func TestUseVersionSettled(t *testing.T) {
+	for src, strict := range map[string]int{
+		"use strict 1; $x = 1;": 1, "use strict v1; $x = 1;": 1, "use 5.010; use strict 1.0; $x = 1;": 1,
+		"use v5.36; no strict 1; $x = 1;": 0, "use strict 1 'refs'; $x = 1;": 0, "$x = 1; sub X(); no strict X;": 0,
+	} {
+		res, _, tree := buildCST(t, src, infer.Options{Loaded: load.Load([]byte(src))})
+		if len(res.Diagnostics) > 0 || len(res.Strict) != strict {
+			t.Errorf("%q: %v and strict errors %v, want nothing and %d", src, res.Diagnostics, res.Strict, strict)
+		}
+		for _, n := range preorder(tree.Root()) {
+			if n.Marks()&cst.Unsettled != 0 {
+				t.Errorf("%q: a %s is unsettled", src, n.Symbol())
+			}
+		}
+	}
+}
+
 // TestLoadedModuleMayHavePackage: a module a use loads may name a package the loader does not list, so the arity of a sub
 // new is no certain error after one, unless it is a pragma, whose packages are known. perl 5.42.0 -c accepts each row
 // but those reported, and the one with Zip, which it refuses: that nothing in Foo or Bar names Zip is not known here.
@@ -1096,6 +1116,32 @@ func TestLoadedModuleMayHavePackage(t *testing.T) {
 		res, _, _ := buildCST(t, src, infer.Options{Loaded: load.Load([]byte(src), dir)})
 		if got := len(res.Diagnostics) > 0; got != reported {
 			t.Errorf("%q: reported %v, want %v: %v", src, got, reported, res.Diagnostics)
+		}
+	}
+}
+
+// TestSettledWithoutUnreadPackage: `f g(1) OP x`, with f declared and g not yet, is the call f(g(1) OP x) though a module
+// loaded before it may have a package g, for all its readings differ in type. perl 5.42.0 reads each row so
+// (-MO=Deparse,-p).
+func TestSettledWithoutUnreadPackage(t *testing.T) {
+	for _, src := range []string{
+		"use Test::More; ok count(3) == 3; sub count { $_[0] }",
+		"use Test::More; diag f(1) . 'x'; sub f { $_[0] }",
+		"use Carp; croak usage(1) . 'x'; sub usage { $_[0] }",
+		"use POSIX 'floor'; print floor f(1) + 1; sub f { $_[0] }",
+		"use Data::Dumper; print Dumper f(1) . 'x'; sub f { $_[0] }",
+	} {
+		res, _, tree := buildCST(t, src, infer.Options{Loaded: load.Load([]byte(src), t.TempDir())})
+		if len(res.Diagnostics) > 0 {
+			t.Errorf("%q: %v, want nothing", src, res.Diagnostics)
+		}
+		for _, n := range preorder(tree.Root()) {
+			if at := n.Span(); src[at.Start:at.End] == "ok count(3) == 3" && res.Types[n.ID()] != ptypes.Unknown {
+				t.Errorf("%q: a %s has type %v, though its readings differ in type", src, n.Symbol(), res.Types[n.ID()])
+			}
+			if n.Symbol() == "indirob" || n.Marks()&cst.Unsettled != 0 {
+				t.Errorf("%q: %v is a %s, unsettled or an object", src, n.Span(), n.Symbol())
+			}
 		}
 	}
 }

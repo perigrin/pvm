@@ -1,0 +1,13 @@
+# The known misses: fixtures whose golden infer does not match because, where the chart leaves several readings, it
+# picked one perl does not have (G1a). The golden says what perl does and is never edited to match.
+#
+# An entry is a line of six fields separated by tabs:
+#
+#	fixture	node	rule that picked	reading kept	perl's reading	reason
+#
+# The fixture is spelled as in matching.txt, or precision_corpus.pl:LINE:$NAME for a variable TestInferencePrecision
+# scores. Those that read this list and excuse an entry are TestLoweredGoldenRatchet and TestInferencePrecision,
+# and in internal/psc TestCheckCommandOnLoweredTree, TestLSPDiagnosticsMatchGolden and TestCheckGoldensUseResolvedParse.
+# An entry that starts to match fails them, and goes back to matching.txt. Moving a fixture from matching.txt to this list
+# is the only way matching.txt shrinks. A fixture that never matched is in never-matched.txt and not here, and a report
+# the old walk gave and infer does not is a row of TestAcceptedLostReports.

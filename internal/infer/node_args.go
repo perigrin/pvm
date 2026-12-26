@@ -234,7 +234,20 @@ func protoSlots(proto string) []string {
 
 // checkArg is calls.go's checkArg over cst.Node, which documents each second chance an argument has to fit its slot.
 func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, slurpy bool, code string) {
-	actual := builtinArgActual(name, w.typeOf(arg))
+	t := w.typeOf(arg)
+	if slurpy && t&types.Undef != 0 {
+		if w.emptyList(arg) {
+			return
+		}
+		l := w.inList(arg)
+		if t = l.t; !l.undef && !w.opts.WarnPossibleUndef && !w.markedPossibleUndef(arg) {
+			t &^= types.Undef // the certain one is what an empty list is in scalar context
+		}
+	}
+	actual := builtinArgActual(name, t)
+	if sigil, _, ok := w.variable(arg); ok && sigil != "$" && actual == types.List {
+		actual = sigilTypes[sigil] // an array given a list is still an array: `splice @t, 0, @d` takes its count
+	}
 	listed := slurpy && actual&(types.Array|types.Hash) != 0 && types.IsSubtype(actual, types.List)
 	if listed || !w.forcedUndef(arg, actual, expected) {
 		if w.opts.argSatisfies(actual, expected) || w.opts.argSatisfies(w.succeeded(arg, actual), expected) {
@@ -250,6 +263,11 @@ func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, s
 		}
 		if w.opts.silenced(w.warningsOff, actual, expected) || w.excusesMismatch(arg, actual, expected) {
 			return
+		}
+		if u, rule := w.unwrap(arg); nodeRules[rule] == rRefgen && expected&types.Glob != 0 {
+			if t := w.typeOf(u.Child(0, 1)); t == types.Unknown || t == types.Scalar {
+				return // `\$v` is a handle where $v holds a glob
+			}
 		}
 	}
 	varName := ""
@@ -318,9 +336,7 @@ func (w *nodeWalk[N]) flattens(arg N) bool {
 	case rSubscript:
 		// `(1, 2)[0, 1]` and `qw(a b)[0, 1]` are slices of a list.
 		return strings.HasPrefix(rule, "subscripted ::= PERLY_PAREN_OPEN") || strings.HasPrefix(rule, "subscripted ::= QWLIST")
-	case rPrefix:
-		return w.text(u.Child(0, 0)) == "+" && w.flattens(u.Child(0, 1))
-	case rArylen, rGlob, rIncDec, rAnonArray, rAnonHash, rAnonSub:
+	case rPrefix, rArylen, rGlob, rIncDec, rAnonArray, rAnonHash, rAnonSub:
 		return false
 	case rVariable:
 		return !strings.HasPrefix(rule, "scalar ::=")

@@ -37,11 +37,43 @@ func indexed(t testing.TB, inc load.INC, src string) (*infer.NodeProjectIndex, *
 	t.Helper()
 	path := filepath.Join(writeFiles(t, t.TempDir(), map[string]string{"main.pl": src}), "main.pl")
 	idx := infer.NewNodeProjectIndex(inc)
+	idx.FollowSource = true
 	res, err := idx.AnalyzeFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return idx, res, res.SPPF.Root()
+}
+
+// TestNodeProjectIndexSharedCache: indexes on two @INCs that hold another module of the same name give through one
+// cache what each gives with none, in either order.
+func TestNodeProjectIndexSharedCache(t *testing.T) {
+	const src = "use Mod;\nuse Other;\nmy $x = f(1);\nmy $y = undef;\nprint $y + 1;\n"
+	lib := func(body string) load.INC {
+		return load.INC{Include: []string{writeFiles(t, t.TempDir(), map[string]string{
+			"Mod.pm":   "package Mod;\nuse Exporter 'import';\nuse Other;\nour @EXPORT = 'f';\n" + body + "\n1;\n",
+			"Other.pm": "package Other;\nsub g { 1 }\n1;\n",
+		})}}
+	}
+	incs := []load.INC{lib("sub f { 5 }"), lib("sub f { [] }")}
+	report := func(inc load.INC, cache *load.ModuleCache) string {
+		idx := infer.NewNodeProjectIndex(inc)
+		idx.Cache, idx.FollowSource = cache, true
+		res, err := idx.AnalyzeSource("main.pl", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return goldenReport(res.Diagnostics, res.Symbols)
+	}
+	if report(incs[0], nil) == report(incs[1], nil) {
+		t.Fatal("the two modules give the same report, so a cache that mixed them up would not show")
+	}
+	shared := load.NewModuleCache()
+	for _, i := range []int{0, 1, 1, 0} {
+		if got, want := report(incs[i], shared), report(incs[i], nil); got != want {
+			t.Errorf("@INC %d through the shared cache:\n%swithout one:\n%s", i, got, want)
+		}
+	}
 }
 
 // callType is the type of the first node whose bytes are text, in an analysis through the index.
@@ -85,6 +117,89 @@ func TestNodeInferCallsThroughIndex(t *testing.T) {
 	}
 	if got := callType(t, res, root, src, "Foo->name"); got != ptypes.Str {
 		t.Errorf("Foo->name is %v, want Str", got)
+	}
+}
+
+// TestNodeProjectIndexFollowSourceOff: without FollowSource a call into a module that has no .tpm has no type and the
+// module is not analysed, one into a module that has a .tpm is typed from it, and an import's prototype still counts:
+// perl 5.42.0 refuses `two(1)` below, "Too many arguments for Foo::two".
+func TestNodeProjectIndexFollowSourceOff(t *testing.T) {
+	lib := load.INC{Include: []string{writeFiles(t, t.TempDir(), map[string]string{
+		"Foo.pm": "package Foo;\nuse Exporter 'import';\nour @EXPORT_OK = 'two';\nsub bar { return 42 }\nsub two() { 2 }\n1;\n",
+	})}}
+	src := "use Foo 'two';\nuse File::Basename;\nmy $n = Foo::bar();\nmy $b = basename('a/b');\ntwo(1);\n"
+	idx := infer.NewNodeProjectIndex(lib)
+	res, err := idx.AnalyzeFile(filepath.Join(writeFiles(t, t.TempDir(), map[string]string{"main.pl": src}), "main.pl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for text, want := range map[string]ptypes.Type{"Foo::bar()": ptypes.Unknown, "basename('a/b')": ptypes.Str} {
+		if got := callType(t, res, res.SPPF.Root(), src, text); got != want {
+			t.Errorf("%s is %v, want %v", text, got, want)
+		}
+	}
+	if _, ok := idx.Module("Foo"); ok {
+		t.Error("Foo is analysed")
+	}
+	if len(res.Diagnostics) != 1 || res.Diagnostics[0].Code != infer.CodeCallArity {
+		t.Errorf("diagnostics %+v, want two(1)'s call_arity alone", res.Diagnostics)
+	}
+}
+
+// TestNodeProjectIndexFollowSourceOffLeavesReadings: `make Foo ({...})` has a reading with its parentheses around the
+// arguments and one with them around a term. Foo's source types both alike, so one is settled on; without it nothing
+// tells whether they agree, so the node keeps both, settled on neither, and nothing is reported.
+func TestNodeProjectIndexFollowSourceOffLeavesReadings(t *testing.T) {
+	lib := load.INC{Include: []string{writeFiles(t, t.TempDir(), map[string]string{
+		"Foo.pm": "package Foo;\nsub make { my $c = shift; return bless {}, $c }\n1;\n",
+	})}}
+	src := "require Foo;\nmy $x = make Foo ({a => 1});\n"
+	for _, on := range []bool{true, false} {
+		idx := infer.NewNodeProjectIndex(lib)
+		idx.FollowSource = on
+		res, err := idx.AnalyzeSource("main.pl", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		call := nodeText(t, res.SPPF.Root(), src, "make Foo ({a => 1})")
+		for call.Readings() == 1 {
+			call = call.Child(0, 0)
+		}
+		if _, settled := res.Settled[call.ID()]; call.Readings() != 2 || settled != on || len(res.Diagnostics) != 0 {
+			t.Errorf("FollowSource %v: %d readings, settled %v, diagnostics %v; want 2, %v and none", on, call.Readings(), settled, res.Diagnostics, on)
+		}
+	}
+}
+
+// TestNodeInferUnknownOperand: `?:`, `||` and `//` have no type where one of the operands they may give has none, so
+// nothing is said of the other's. perl 5.42.0 -w is silent on those that want 0 and says "Use of uninitialized value"
+// of the rest.
+func TestNodeInferUnknownOperand(t *testing.T) {
+	lib := load.INC{Include: []string{writeFiles(t, t.TempDir(), map[string]string{
+		"Foo.pm": "package Foo;\nsub five { return 5 }\nsub fh { return \\*STDOUT }\nsub none { return }\n1;\n",
+	})}}
+	for body, want := range map[string]int{
+		"my $x = !@ARGV ? Foo::five() : undef; print $x + 1;":             0,
+		"my $x = @ARGV ? undef : Foo::five(); print $x + 1;":              0,
+		"my $x = Foo::five() // undef; print $x + 1;":                     0,
+		"my $x = Foo::five() || undef; print $x + 1;":                     0,
+		"my $x = !@ARGV ? Foo::fh() : 5; print fileno($x);":               0,
+		"my $x = eval { Foo::five() } // undef; print $x + 1;":            0,
+		"my $x = !@ARGV ? undef : 5; print $x + 1;":                       1,
+		"my $x = undef // undef; print $x + 1;":                           1,
+		"my $x = 0 || undef; print $x + 1;":                               1,
+		"my $x = !@ARGV ? Foo::five() : undef; $x = undef; print $x + 1;": 1,
+		"my $x = eval { 0 } || undef; print $x + 1;":                      1,
+		"my $x = !@ARGV ? 5 : 6; print fileno($x);":                       1,
+	} {
+		src := "use Foo;\n" + body + "\n"
+		res, err := infer.NewNodeProjectIndex(lib).AnalyzeSource("main.pl", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Diagnostics) != want {
+			t.Errorf("%s%v, want %d", src, res.Diagnostics, want)
+		}
 	}
 }
 
@@ -251,7 +366,9 @@ func TestNodeProjectIndexNoImplicitRoots(t *testing.T) {
 		{load.INC{}, ptypes.Unknown},
 		{load.INC{Include: []string{filepath.Join(dir, "lib")}}, ptypes.Int},
 	} {
-		res, err := infer.NewNodeProjectIndex(tc.inc).AnalyzeFile(filepath.Join(dir, "main.pl"))
+		idx := infer.NewNodeProjectIndex(tc.inc)
+		idx.FollowSource = true
+		res, err := idx.AnalyzeFile(filepath.Join(dir, "main.pl"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -690,4 +807,53 @@ func TestNodeInferPortDeclaredCalls(t *testing.T) {
 	checkDiags(t, infer.Options{WarnPossibleUndef: true}, []diagCase{
 		{blessed, []string{"type-mismatch call to lc: argument 1 expects Str, got Undef|Str"}},
 	})
+}
+
+// TestNodeInferEmptyListReturn: a call in list context of a sub that gives an empty list, by `()` or a bare `return`,
+// adds no element; in scalar context it is undef. perl 5.42.0 -w is silent on those that want 0 and says "Use of
+// uninitialized value" of each that wants 1.
+func TestNodeInferEmptyListReturn(t *testing.T) {
+	for _, tc := range []struct {
+		src  string
+		want int
+	}{
+		{`sub e { () } print "a", e();`, 0},
+		{`sub e { return } print "a", e();`, 0},
+		{`sub e { return () } print "a", e();`, 0},
+		{`my sub e { return } print "a", e();`, 0},
+		{`package Foo; sub e { return } package main; print "a", Foo->e, Foo::e();`, 0},
+		{`sub e { return } for my $x (e()) { print $x }`, 0},
+		{`sub e { return } for my $x (e(), 5) { print "a" . $x }`, 0},
+		{`sub e { return } my @a = e(); print "a", @a;`, 0},
+		{`sub e { return } my @a = (e(), 5); print "a" . $a[0];`, 0},
+		{`sub e { return } my $r = [e(), 5]; print "a" . $r->[0];`, 0},
+		{`sub e { return } my ($x) = (e(), 5); print "a" . $x;`, 0},
+		{`sub e { return } print "a", ("x" ? e() : 1);`, 0},
+		{`sub e { return } print "a", $0 && e();`, 0},
+		{`sub e { return } sub g { e() } print "a", g();`, 0},
+		{`sub e { return } sub g { return $_[0] ? e() : 1 } print "a", g(1);`, 0},
+		{`sub e { return } sub g { return $_[0] && e() } print "a", g(1);`, 0},
+		{`sub c { return 1 if $_[0]; return } print "a", c();`, 0},
+		{`sub c { return fileno STDOUT if $_[0]; return } print "a", c(1), c();`, 0},
+		{`sub e { if ($_[0]) { 1 } else { () } } print "a", e();`, 0},
+
+		{`sub e { return } sub g { return ("a", e()) } print "a", g();`, 0},
+		{`sub e { return } sub g { return ("a", e()) } for my $x (g()) { print "a" . $x }`, 0},
+		{`sub e { return } sub g { return (e(), e()) } print "a", g();`, 0},
+
+		{`sub e { () } print "a" . e();`, 1},
+		{`sub e { return } sub g { return ("a", e()) } print "a" . g();`, 1},
+		{`sub e { return } print "a" . e();`, 1},
+		{`sub e { return } my $x = e(); print "a" . $x;`, 1},
+		{`sub e { return } my ($x) = e(); print "a" . $x;`, 1},
+		{`sub e { return } sub g { e() } print "a" . g();`, 1},
+		{`sub e { return } sub g { return $_[0] ? e() : 1 } print "a" . g(1);`, 1},
+		{`sub e { return undef } print "a", e();`, 1},
+		{`sub e { return undef } print "a", ("x" ? e() : 1);`, 1},
+		{`sub c { return 1 if $_[0]; return undef } print "a", c();`, 1},
+	} {
+		if _, res, _ := indexed(t, load.INC{}, tc.src+"\n"); len(res.Diagnostics) != tc.want {
+			t.Errorf("%s\n%v, want %d", tc.src, res.Diagnostics, tc.want)
+		}
+	}
 }

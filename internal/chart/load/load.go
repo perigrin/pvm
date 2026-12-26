@@ -4,12 +4,13 @@
 // Package load resolves a file's `use` statements to what they import (M1a §5.4): from a module's embedded `.tpm`
 // where one exists, otherwise from its source parsed by the chart, as RD's moduleFacts reads it. The forest never
 // loads a module (§5.5); its caller puts the result in scope. A module is read at most once per Load, and nothing
-// outlives the call.
+// outlives the call but what a ModuleCache holds.
 package load
 
 import (
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,7 +53,9 @@ type Decl struct {
 // package, and why. Hints is whether only hints are unread, the names being all known: the module's `.tpm` declares
 // them, or it is feature or experimental, which bring none. A hint gap in a module read from its source is not one,
 // since what is not read there may bring a name too, as an unread export_lexically does. Conditional is whether perl may
-// not run the import at all, a `use if` whose condition is not known true. What is unread is taken as absent.
+// not run the import at all, a `use if` whose condition is not known true. What is unread is taken as absent. Anywhere is
+// whether code itself is unread, which may define subs in any package, and Around the package around the BEGIN block it
+// stands in, which it counts for too (In), "" for a choice between subs, whose package is known.
 type Unread struct {
 	Module, Name string
 	Pos          int
@@ -60,7 +63,16 @@ type Unread struct {
 	Reason       string
 	Hints        bool
 	Conditional  bool
+	Anywhere     bool
+	Around       string
+	// Supplied is whether the file is read only as if the import brought this: the word or the feature at Pos.
+	Supplied bool
+	// Packages is whether every sub the import brings is known, and only what packages there are after it is not.
+	Packages bool
 }
+
+// In is whether what is unread may bring a sub into package pkg.
+func (u Unread) In(pkg string) bool { return u.Anywhere || u.Package == pkg || u.Around == pkg }
 
 // Operator is an infix operator a `.tpm` brings into scope at Pos, with its level in the chart's order, placed among
 // CORE.tpm's and those already in scope by tpm.LibraryLevels; or, where Off, one a `no` naming its module switches off
@@ -119,7 +131,8 @@ type CompileError struct {
 // INC is the @INC an invocation gives perl before the file adds to it: -I as passed (Include), PERL5LIB's entries and
 // the resolved perl's default, in that order. Known is whether a perl was resolved, so that these are the whole of it,
 // and Version is that perl's `$]` ("5.042000"), "" where none is. A relative entry resolves against Cwd, the
-// invocation's working directory ("" for this process's).
+// invocation's working directory ("" where it is not known: this process's then stands for it, and a `./` or `../` file
+// not found from there is no error).
 type INC struct {
 	Include, PERL5LIB, Default []string
 	Known                      bool
@@ -145,9 +158,7 @@ func LoadINC(src []byte, inc INC) *Result {
 // from its `.tpm` or its source. ok is false when the module was not read, and reason says why. A `.pl` name is a file
 // found as a `require` finds it.
 func ModuleFacts(module string, inc INC) (f *Facts, reason string, ok bool) {
-	s := newSession(inc, parse.DeclarationFile)
-	e := s.module(module)
-	return e.facts, e.reason, e.facts != nil
+	return (*ModuleCache)(nil).ModuleFacts(module, inc)
 }
 
 // session is one Load: the modules read so far and those still being read.
@@ -188,6 +199,8 @@ type session struct {
 	coreOK bool
 	read   map[string]*entry
 	res    *Result
+	// cache is what the modules' readings are taken from and kept in, nil for none
+	cache *ModuleCache
 	// behind is the session that reads the sources behind .tpm files with no :hint, nil until one is asked for, and
 	// sourced what it has read of them, by module.
 	behind  *session
@@ -199,7 +212,7 @@ type session struct {
 type entry struct {
 	facts     *Facts
 	reason    string
-	compiling *file
+	compiling *running
 	at        int
 	// scope is what the module's own use statements and BEGIN blocks brought in, under which the chart parsed it.
 	scope *fileScope
@@ -452,6 +465,7 @@ func (s *session) module(name string) *entry {
 		if r := (Refusal{name, reason}); !slices.Contains(s.res.Refused, r) {
 			s.res.Refused = append(s.res.Refused, r)
 		}
+		s.unknown(name + " is not read: " + reason) // perl runs it all the same
 		return e
 	}
 	found := func() {
@@ -464,11 +478,11 @@ func (s *session) module(name string) *entry {
 		if s.res.Opened == 0 {
 			s.res.Opened = s.top
 		}
-		f, err := tpm.ReadFacts(src)
+		f, err := s.declared(src)
 		if err != nil {
 			return refused(fmt.Sprintf("the chart refuses %s.tpm: %v", name, err))
 		}
-		e.facts = declarationFacts(f)
+		e.facts = f
 		e.facts.stashes = []string{lex.AnyStash} // it does not say which packages loading the module makes
 	} else {
 		src, reason := s.find(name)
@@ -514,18 +528,17 @@ func (s *session) module(name string) *entry {
 // notFound is the reason a module none of the directories holds is not read.
 const notFound = "not found"
 
+// NotFound is whether u is unread because no directory holds its module, or the source its .tpm leaves something to.
+func (u Unread) NotFound() bool { return strings.HasSuffix(u.Reason, notFound) }
+
 // find is name's source as parse.DirLoader finds it, each @INC entry in order (a relative one against the
 // invocation's working directory): a module `My::Mod` as `My/Mod.pm` and
-// then `My-Mod/Mod.pm` (`My::Mod.xs` as `.xs`), a required `.pl` file joined as written and never outside the
-// directory. A candidate parse.ReadSource refuses, over its 16 MB cap or not a regular file, is passed over as RD
+// then `My-Mod/Mod.pm` (`My::Mod.xs` as `.xs`), a required `.pl` file joined as written, and one named by a path of its
+// own (ownPath) where that says. A candidate parse.ReadSource refuses, over its 16 MB cap or not a regular file, is passed over as RD
 // passes it over, and its error is the reason when no later candidate is found.
 func (s *session) find(name string) ([]byte, string) {
 	rels := []string{name}
-	if isRequiredPath(name) {
-		if !filepath.IsLocal(name) {
-			return nil, notFound
-		}
-	} else {
+	if !isRequiredPath(name) {
 		ext := ".pm"
 		if module, ok := strings.CutSuffix(name, ".xs"); ok {
 			name, ext = module, ".xs"
@@ -534,9 +547,9 @@ func (s *session) find(name string) ([]byte, string) {
 		rels = []string{filepath.Join(parts...) + ext, filepath.Join(strings.Join(parts, "-"), parts[len(parts)-1]+ext)}
 	}
 	reason := notFound
-	if dotPath(name) {
-		// perl reads ./ and ../ against its working directory, never through @INC
-		if src, err := parse.ReadSource(filepath.Join(s.cwd, name)); err == nil {
+	if ownPath(name) {
+		// perl reads it against its working directory, never through @INC
+		if src, err := parse.ReadSource(under(s.cwd, name)); err == nil {
 			return src, ""
 		}
 		return nil, notFound
@@ -546,7 +559,7 @@ func (s *session) find(name string) ([]byte, string) {
 			dir = filepath.Join(s.cwd, dir)
 		}
 		for _, rel := range rels {
-			path := filepath.Join(dir, rel)
+			path := under(dir, rel)
 			if _, err := os.Stat(path); err != nil {
 				continue
 			}
@@ -562,6 +575,17 @@ func (s *session) find(name string) ([]byte, string) {
 	}
 	return nil, reason
 }
+
+// under is path name from dir as perl joins them, not cleaned: the system finds a/../b.pl only where a is there.
+func under(dir, name string) string {
+	if dir == "" || filepath.IsAbs(name) {
+		return name
+	}
+	return dir + "/" + name
+}
+
+// ownPath is whether perl reads a file name as it stands, and not through @INC: ./, ../ and absolute ones.
+func ownPath(name string) bool { return dotPath(name) || filepath.IsAbs(name) }
 
 // dotPath is whether a file name begins ./ or ../, which perl resolves against its working directory alone.
 func dotPath(name string) bool {
@@ -629,6 +653,9 @@ func (s *session) checked() string {
 // importFacts are packageFacts with the hint calls of the package's import, where it is declared before pos: perl
 // 5.42.0 calls the import compiled by then.
 func (st *statements) importFacts(pkg string, pos int) *Facts {
+	if st.ended {
+		pos = math.MaxInt
+	}
 	facts := st.packageFacts(pkg, pos)
 	if slices.ContainsFunc(st.subs, func(sub fileSub) bool { return sub.name == pkg+"::import" && sub.at < pos }) {
 		tagImport(st, pkg, st.sure(), facts)
@@ -645,6 +672,7 @@ func (st *statements) importFacts(pkg string, pos int) *Facts {
 			t.calls = slices.DeleteFunc(t.calls, func(c call) bool { return c.maybe })
 		}
 	}
+	tagReach(st, pkg, facts)
 	return facts
 }
 
@@ -716,6 +744,9 @@ func (s *session) edit(kind effectKind, list []item, where string) {
 // hasPackage is whether the file puts anything in package pkg before byte pos: a token in force there or a sub named
 // in it.
 func (st *statements) hasPackage(pkg string, pos int) bool {
+	if st.f == nil {
+		return false // a cached module's statement run again, which readsPath found names no package of its file
+	}
 	for k, p := range st.f.packages() {
 		if p == pkg && st.f.toks[k].start < pos {
 			return true
@@ -729,7 +760,7 @@ func (st *statements) hasPackage(pkg string, pos int) bool {
 // lists or @ISA mentioned in a BEGIN block before pos, by any means (`push @EXPORT` in pkg, `@pkg::EXPORT` from any
 // package), a glob assigned there in pkg, or any glob named `*pkg::...` there (`*M::EXPORT`, `*M::import`), have run and are not read, so they leave the facts dynamic; one outside a
 // BEGIN block has not run (on 5.42.0, `package M; use Exporter "import"; our @EXPORT = ("f"); sub f($)
-// {1} package main; BEGIN{$INC{"M.pm"}=1} use M;` leaves main::f undefined).
+// {1} package main; BEGIN{$INC{"M.pm"}=1} use M;` leaves main::f undefined), unless the file, a module, has ended.
 // shortcut: an assignment in a sub's body inside a BEGIN block is taken as run, which makes a gap and never a wrong
 // fact; upgrade if such a gap costs an oracle site.
 func (st *statements) packageFacts(pkg string, pos int) *Facts {
@@ -747,7 +778,7 @@ func (st *statements) packageFacts(pkg string, pos int) *Facts {
 	toks := st.f.toks
 	for k, p := range st.f.packages() {
 		t := toks[k]
-		if t.start >= pos || k+1 >= len(toks) || !st.inBegin(t.start) {
+		if t.start >= pos || k+1 >= len(toks) || !st.ended && !st.inBegin(t.start) {
 			continue
 		}
 		if t.kind == lexer.Variable && exportVar(t.text, p) == pkg ||

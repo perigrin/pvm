@@ -4,18 +4,24 @@
 package psc
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tamarou.com/pvm/internal/chart/load"
+	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/perltest"
 )
 
@@ -85,7 +91,8 @@ func parseLibTruePositives(text string) (map[string]bool, error) {
 // to privlib with forward slashes. A line under privlib that is not a
 // diagnostic is returned too, so a format psc check has not printed before
 // fails rather than passing unread. Indented hints and psc's own notes are
-// not under privlib and are not diagnostics.
+// not under privlib and are not diagnostics. A note psc check gives in a
+// file under privlib is libNotes' to count.
 func newLibDiagnostics(output, privlib string, baseline, admitted map[string]bool) []string {
 	// ponytail: backslashes become slashes on every OS, so a Windows path
 	// normalizes in tests run anywhere; no file in perl's lib has one.
@@ -100,12 +107,26 @@ func newLibDiagnostics(output, privlib string, baseline, admitted map[string]boo
 			}
 			continue
 		}
+		if strings.Contains(m[2], ": info: ") {
+			continue
+		}
 		diag := strings.TrimPrefix(strings.ReplaceAll(m[1], `\`, "/"), root) + ":" + m[2]
 		if !baseline[diag] && !admitted[diag] {
 			fresh = append(fresh, diag)
 		}
 	}
 	return fresh
+}
+
+// libNotes is how many of the diagnostics in psc check's output are notes.
+func libNotes(output string) int {
+	n := 0
+	for _, line := range strings.Split(output, "\n") {
+		if m := libDiagShape.FindStringSubmatch(strings.TrimRight(line, "\r")); m != nil && strings.Contains(m[2], ": info: ") {
+			n++
+		}
+	}
+	return n
 }
 
 // libCheckFinished is nil when psc check's run over lib ended as a finished
@@ -185,15 +206,16 @@ func TestLibBaselineRejectsANewRefusal(t *testing.T) {
 	refusal := "Foo.pm:3:1: error: perl refuses this: a call with too many arguments [call_arity]"
 	note := "Foo.pm:4:1: info: a note [unknown-builtin]"
 	out := "/lib/" + refusal + "\n/lib/" + note + "\n"
-	assert.Equal(t, []string{refusal, note}, newLibDiagnostics(out, "/lib", twoLineBaseline(t), nil))
+	assert.Equal(t, []string{refusal}, newLibDiagnostics(out, "/lib", twoLineBaseline(t), nil))
+	assert.Equal(t, 1, libNotes(out), "the note is counted, and is no new diagnostic")
 
-	baseline, err := parseLibBaseline(refusal + "\n" + note + "\n")
+	baseline, err := parseLibBaseline(refusal + "\n")
 	require.NoError(t, err)
-	assert.Empty(t, newLibDiagnostics(out, "/lib", baseline, nil), "a listed refusal and info line match the baseline")
+	assert.Empty(t, newLibDiagnostics(out, "/lib", baseline, nil), "a listed refusal matches the baseline")
 
-	admitted, err := parseLibTruePositives(refusal + "\t" + perlWLine + "\n" + note + "\t" + perlWLine + "\n")
+	admitted, err := parseLibTruePositives(refusal + "\t" + perlWLine + "\n")
 	require.NoError(t, err)
-	assert.Empty(t, newLibDiagnostics(out, "/lib", map[string]bool{}, admitted), "an admitted refusal and info line pass")
+	assert.Empty(t, newLibDiagnostics(out, "/lib", map[string]bool{}, admitted), "an admitted refusal passes")
 }
 
 func TestLibBaselineRejectsAnUnparsedLibLine(t *testing.T) {
@@ -210,11 +232,58 @@ func TestPSCCheckLibBaselineRequiresAFinishedRun(t *testing.T) {
 	assert.ErrorContains(t, libCheckFinished(err), "did not finish")
 }
 
+// checkLib is what psc check prints of the files under p's privlib, in line
+// order, checked by GOMAXPROCS workers, each a run of its own that shares
+// what is read of a module with the others.
+func checkLib(t *testing.T, p perltest.Perl) string {
+	t.Helper()
+	var paths []string
+	require.NoError(t, filepath.WalkDir(p.Privlib, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && isPerlFile(path) {
+			paths = append(paths, path)
+		}
+		return err
+	}))
+	cache := load.NewModuleCache()
+	next := make(chan string)
+	outs := make([]bytes.Buffer, runtime.GOMAXPROCS(0))
+	var wg sync.WaitGroup
+	for i := range outs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c, _ := newChartChecker(p.Privlib, []string{p.Privlib, p.Archlib}, infer.Options{})
+			c.cache = cache
+			for path := range next {
+				if _, err := checkFile(&outs[i], c, path); err != nil {
+					t.Errorf("%s: %v", path, err)
+				}
+			}
+		}()
+	}
+	for _, path := range paths {
+		next <- path
+	}
+	close(next)
+	wg.Wait()
+	var lines []string
+	for i := range outs {
+		lines = append(lines, strings.Split(strings.TrimSuffix(outs[i].String(), "\n"), "\n")...)
+	}
+	slices.Sort(lines)
+	return strings.Join(lines, "\n")
+}
+
+// libNoteLimit is how many notes psc check gives over privlib, each an import
+// it could not read in full. Lower it when there are fewer.
+const libNoteLimit = 264
+
 // TestPSCCheckLibBaseline runs psc check over perl 5.42.0's privlib, as
-// `PVM_PERL_VERSION=5.42.0 psc check <privlib>` does, and fails on any
-// diagnostic not in testdata/lib_baseline.txt or admitted by
-// testdata/lib_true_positives.txt. It takes about 20s (18-20s measured
-// on 2026-10-16), well inside go test's default 10m.
+// `psc check -I <privlib> -I <archlib> <privlib>` does, so the lib's own
+// imports are found, and fails on any error or warning not in
+// testdata/lib_baseline.txt or admitted by testdata/lib_true_positives.txt,
+// and on more notes than libNoteLimit. It takes about a minute of processor
+// time (63s measured on 2026-12-26), shared among GOMAXPROCS workers.
 //
 // Both files were captured against perl 5.42.0's privlib as built on
 // Linux: lib_baseline.txt:13 names an x86_64-linux-thread-multi archname
@@ -239,11 +308,13 @@ func TestPSCCheckLibBaseline(t *testing.T) {
 	admitted, err := parseLibTruePositives(read("lib_true_positives.txt"))
 	require.NoError(t, err)
 
-	out, err := runCheckErr(t, p.Privlib)
-	require.NoError(t, libCheckFinished(err))
+	out := checkLib(t, p)
 	if fresh := newLibDiagnostics(out, p.Privlib, baseline, admitted); len(fresh) > 0 {
 		t.Errorf("psc check over %s reports %d diagnostic(s) not in the baseline:\n  %s\n"+
 			"Fix each, or list it in testdata/lib_true_positives.txt with the line perl -w prints for it.",
 			p.Privlib, len(fresh), strings.Join(fresh, "\n  "))
+	}
+	if n := libNotes(out); n > libNoteLimit {
+		t.Errorf("psc check over %s gives %d notes, more than %d: an import it read before is not read in full now", p.Privlib, n, libNoteLimit)
 	}
 }

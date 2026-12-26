@@ -53,7 +53,8 @@ func graph(t *testing.T, r *rand.Rand, dir string) string {
 	return strings.Join(file, "\n") + "\n"
 }
 
-// TestLoaderReadAgain: the result is the one a loader that reads a module again at every load gives, until it has run.
+// TestLoaderReadAgain: the result is the one a loader that reads a module again at every load gives, until it has run,
+// with no cache and with one that holds what other files' loads of the same modules read.
 // LOAD_GRAPHS is how many graphs to try, 300 where it is not set.
 func TestLoaderReadAgain(t *testing.T) {
 	n, err := strconv.Atoi(os.Getenv("LOAD_GRAPHS"))
@@ -65,24 +66,32 @@ func TestLoaderReadAgain(t *testing.T) {
 	for seed := range n {
 		seeds = append(seeds, seed)
 	}
+	cache, last := NewModuleCache(), ""
 	for _, seed := range seeds {
 		dir := t.TempDir()
 		src := graph(t, rand.New(rand.NewSource(int64(seed))), dir)
-		load := func(afresh bool) *Result {
+		load := func(src string, afresh bool, cache *ModuleCache) *Result {
 			s := newSession(INC{Include: []string{dir}, Cwd: dir}, parse.DeclarationFile)
-			s.afresh = afresh
+			s.afresh, s.cache = afresh, cache
 			return s.load([]byte(src))
 		}
-		kept, afresh := load(false), load(true)
-		for i, part := range [][2]any{{kept.Decls, afresh.Decls}, {kept.Defined, afresh.Defined}, {kept.Hints, afresh.Hints},
-			{kept.Unread, afresh.Unread}, {kept.Error, afresh.Error}} {
-			if !reflect.DeepEqual(part[0], part[1]) {
-				t.Errorf("graph %d, %s:\n%s\nkept    %s\nafresh  %s", seed, []string{"declarations", "definitions", "hints", "unread", "error"}[i], src,
-					fmt.Sprintf("%+v", part[0]), fmt.Sprintf("%+v", part[1]))
-				failed++
-				break
+		compare := func(what, src string, kept, afresh *Result) {
+			for i, part := range [][2]any{{kept.Decls, afresh.Decls}, {kept.Defined, afresh.Defined}, {kept.Hints, afresh.Hints},
+				{kept.Unread, afresh.Unread}, {kept.Error, afresh.Error}} {
+				if !reflect.DeepEqual(part[0], part[1]) {
+					t.Errorf("graph %d, %s, %s:\n%s\nkept    %s\nafresh  %s", seed, what, []string{"declarations", "definitions", "hints", "unread", "error"}[i], src,
+						fmt.Sprintf("%+v", part[0]), fmt.Sprintf("%+v", part[1]))
+					failed++
+					break
+				}
 			}
 		}
+		afresh := load(src, true, nil)
+		compare("no cache", src, load(src, false, nil), afresh)
+		compare("cached", src, load(src, false, cache), afresh)
+		compare("the last graph's file, cached", last, load(last, false, cache), load(last, true, nil))
+		compare("cached again", src, load(src, false, cache), afresh)
+		last = src
 		if failed == 5 {
 			t.FailNow()
 		}

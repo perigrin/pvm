@@ -56,6 +56,13 @@ func Expand(perlPath string, dirs []string) []string {
 	return expand(readConfig(perlPath), dirs)
 }
 
+// Version is the version the perl at perlPath says it is in its Config.pm,
+// "5.42.0", without running it. It is empty with no perlPath, no Config.pm
+// there, or no version in it.
+func Version(perlPath string) string {
+	return readConfig(perlPath)["version"]
+}
+
 // expand is Expand under config, skipping empty dirs.
 func expand(config map[string]string, dirs []string) []string {
 	var inc []string

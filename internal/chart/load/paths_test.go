@@ -71,12 +71,13 @@ func TestLoaderAssignedByPath(t *testing.T) {
 	}
 }
 
-// TestLoaderAssignedAfterPackage: after a package statement in its BEGIN block an assignment by path or in an eval is not
-// read. perl 5.42.0 defines Q::t in each and no main::t.
+// TestLoaderAssignedAfterPackage: an assignment by path or in an eval goes to the package in force there, its BEGIN
+// block's own. perl 5.42.0 defines Q::t in each and no main::t.
 func TestLoaderAssignedAfterPackage(t *testing.T) {
 	for _, src := range []string{"if ($x) { *t = sub (&) {1} } else { *t = sub (&) {1} }", "eval { *t = sub (&) {1}; require Nope }"} {
-		if res := Load([]byte("BEGIN { package Q; " + src + " }\n")); len(decls(res, "t")) != 0 || !moduleWide(res) {
-			t.Errorf("%s: t %+v, unread %+v; want a gap alone", src, decls(res, "t"), res.Unread)
+		res := Load([]byte("BEGIN { package Q; " + src + " }\n"))
+		if ds := decls(res, "t"); len(ds) != 1 || ds[0].Package != "Q" || ds[0].Prototype != "(&)" {
+			t.Errorf("%s: t %+v, unread %+v; want Q's (&) alone", src, ds, res.Unread)
 		}
 	}
 }

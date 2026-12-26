@@ -62,7 +62,7 @@ func (r *Result) supply(tab *grammar.Tables, src []byte, ref forest.Refusal) (*f
 					continue
 				}
 				taken[key] = true
-				gap := Unread{Module: u.Module, Pos: w.Byte, Package: w.Package}
+				gap := Unread{Module: u.Module, Pos: w.Byte, Package: w.Package, Supplied: true}
 				if gated {
 					h := Hint{Module: u.Module, Pos: u.Pos, Package: u.Package}
 					h.Pragma, h.On, h.Args = "feature", true, []string{feature}
@@ -92,15 +92,20 @@ func (r *Result) supply(tab *grammar.Tables, src []byte, ref forest.Refusal) (*f
 	}
 }
 
-// unreadBefore is the last import not read as a whole before w that may bring it: one that may only set hints brings no
-// sub, and a name that spells its package may come from an import into any. A sub stays once its import's block ends; a
-// feature does not, and ends is where each of r.Unread's does.
+// unreadBefore is the last import not read as a whole before w that may bring it, one into w's own package before any
+// other: one that may only set hints brings no sub, and a name that spells its package may come from an import into any.
+// A sub stays once its import's block ends; a feature does not, and ends is where each of r.Unread's does.
 func (r *Result) unreadBefore(w forest.Want, feature bool, ends []int) (Unread, bool) {
 	var best Unread
-	found := false
+	found, own := false, false
 	for i, u := range r.Unread {
-		if u.Name == "" && u.Pos <= w.Byte && (feature && w.Byte < ends[i] || !feature && !u.Hints && (u.Package == w.Package || strings.Contains(w.Name, "::"))) && (!found || u.Pos >= best.Pos) {
-			best, found = u, true
+		if u.Name != "" || u.Pos > w.Byte || feature && w.Byte >= ends[i] ||
+			!feature && (u.Hints || !u.In(w.Package) && !strings.Contains(w.Name, "::")) {
+			continue
+		}
+		mine := !feature && u.Package == w.Package && !strings.Contains(w.Name, "::")
+		if !found || mine && !own || mine == own && u.Pos >= best.Pos {
+			best, found, own = u, true, mine
 		}
 	}
 	return best, found
@@ -152,4 +157,52 @@ func wordAt(src []byte, at int) string {
 		end++
 	}
 	return string(src[min(at, len(src)):end])
+}
+
+// MayNeed is whether src, the file r loaded, may be refused at byte at for want of what the import u was not read to
+// bring: u installs a source filter, or a word between the two is one u may give a meaning. That is a word that is no
+// keyword perl always has, no name in a place perl only reads one, and no sub whose prototype is known; where u may only
+// set hints, a feature's word alone.
+// shortcut: a module perl cannot locate may install a filter too, and an import may bring an operator that is no word;
+// neither is looked for. Ask of the module's name if one turns up.
+func (r *Result) MayNeed(src []byte, u Unread, at int) bool {
+	if strings.Contains(u.Reason, filters) {
+		return true
+	}
+	dec, back, bad := lex.Decode(src)
+	if bad >= 0 {
+		return true
+	}
+	from := u.Pos
+	if back != nil {
+		from, at = lex.Forward(back, from), lex.Forward(back, at)
+	}
+	toks := scan(dec).toks
+	declared := map[string]bool{}
+	for _, d := range r.Decls {
+		declared[d.Name] = d.PrototypeKnown
+	}
+	for k, t := range toks {
+		if t.start > at {
+			break
+		}
+		if t.kind != lexer.Word {
+			continue
+		}
+		prev, next := "", ""
+		if k > 0 {
+			prev = toks[k-1].text
+		}
+		if k+1 < len(toks) {
+			next = toks[k+1].text
+		}
+		if prev == "sub" {
+			declared[t.text] = true
+		}
+		name := slices.Contains([]string{"->", "sub", "package", "use", "no", "require"}, prev) || slices.Contains([]string{"->", "=>"}, next) || prev == "{" && next == "}"
+		if t.start >= from && !name && (FeatureGated(t.text) || !u.Hints && !declared[t.text] && !lexer.IsKeyword(t.text)) {
+			return true
+		}
+	}
+	return false
 }

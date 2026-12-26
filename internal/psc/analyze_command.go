@@ -1,18 +1,23 @@
 // ABOUTME: The "psc analyze" command walks Perl files and extracts dependencies.
-// ABOUTME: Lists the modules each .pl/.pm/.t file loads, read from its lowered use, no and require statements.
+// ABOUTME: Lists the modules each .pl/.pm/.t file loads, read from its use, no and require statements.
 
 package psc
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
-	"tamarou.com/pvm/internal/lower"
+	"tamarou.com/pvm/internal/chart/cst"
+	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/parse"
 )
 
@@ -25,7 +30,7 @@ func newAnalyzeCommand() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			target := args[0]
-			w := cmd.OutOrStdout()
+			w, errW := cmd.OutOrStdout(), cmd.ErrOrStderr()
 
 			info, err := os.Stat(target)
 			if err != nil {
@@ -33,12 +38,11 @@ func newAnalyzeCommand() *cobra.Command {
 			}
 
 			// Each file is parsed as psc check parses it.
-			sess := parse.NewSession()
-			roots, _ := incRoots(target, include)
-			perlPath, _ := targetPerl(target)
+			c, _ := newChartChecker(target, include, infer.Options{})
 
 			if info.IsDir() {
-				return filepath.WalkDir(target, func(path string, d fs.DirEntry, err error) error {
+				refused := false
+				walkErr := filepath.WalkDir(target, func(path string, d fs.DirEntry, err error) error {
 					if err != nil {
 						return err
 					}
@@ -46,13 +50,21 @@ func newAnalyzeCommand() *cobra.Command {
 						return nil
 					}
 					if isPerlFile(path) {
-						return analyzeFile(w, sess, perlPath, roots, path)
+						err := analyzeFile(w, errW, c, path)
+						if !errors.Is(err, errDiagnostics) {
+							return err
+						}
+						refused = true
 					}
 					return nil
 				})
+				if walkErr == nil && refused {
+					return errDiagnostics
+				}
+				return walkErr
 			}
 
-			return analyzeFile(w, sess, perlPath, roots, target)
+			return analyzeFile(w, errW, c, target)
 		},
 	}
 	includeFlag(cmd, &include)
@@ -66,37 +78,81 @@ func isPerlFile(path string) bool {
 	return ext == ".pl" || ext == ".pm" || ext == ".t"
 }
 
-// analyzeFile parses path against its #! line's -I and roots, lowers it,
-// and prints the modules its use, no and require statements name. sess
-// shares what each module says about itself across the run's files.
-func analyzeFile(w interface{ Write([]byte) (int, error) }, sess *parse.Session, perlPath string, roots []string, path string) error {
+// analyzeFile analyses the file at path with c and prints to w the modules its use, no and require statements name. Of a
+// file the chart refuses those are the ones use and no name before the refusal, which goes to errW and is errDiagnostics.
+func analyzeFile(w, errW io.Writer, c *chartChecker, path string) error {
 	source, err := parse.ReadSource(path)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
-	root := sess.ParseSourceFrom(path, source, withShebang(source, perlPath, roots)...)
-
-	deps := collectDependencies(lower.Lower(root))
-
+	var deps []string
+	res, err := c.analyze(path, source)
+	var refused *infer.NodeRefusal
+	switch {
+	case err == nil:
+		deps = collectDependencies(res.SPPF.Root(), source)
+	case errors.As(err, &refused):
+		deps = refused.Loaded.File.Uses(refused.Byte)
+	}
 	if len(deps) > 0 {
 		fmt.Fprintf(w, "%s:\n", path)
 		for _, dep := range deps {
 			fmt.Fprintf(w, "  %s\n", dep)
 		}
 	}
-
-	return nil
+	return refusalError(errW, path, source, err)
 }
 
-// collectDependencies lists the module each use, no and require names, in
-// source order. `use VERSION`, `require VERSION` and `require EXPR` name no
-// module and list nothing.
-func collectDependencies(file *lower.File) []string {
-	var deps []string
-	for _, u := range lower.UseStmts(file) {
-		if u.Module != "" {
-			deps = append(deps, u.Module)
+// moduleName is a word perl reads as a module's name after use, no or require; v5.36 is a version there.
+var moduleName = regexp.MustCompile(`^(?:[A-Za-z_]\w*)(?:(?:::|')\w+)*$`)
+
+// versionWord is a version written as a word: v5, v5.36.
+var versionWord = regexp.MustCompile(`^v\d+$`)
+
+// collectDependencies lists the module each use, no and require names, in source order, each statement once however
+// many readings hold it. `use VERSION`, `require VERSION` and `require EXPR` name no module and list nothing.
+func collectDependencies(root cst.SPPFNode, src []byte) []string {
+	type dep struct {
+		at   int
+		name string
+	}
+	var deps []dep
+	seen := map[cst.ID]bool{}
+	var walk func(n cst.SPPFNode)
+	walk = func(n cst.SPPFNode) {
+		if seen[n.ID()] {
+			return
+		}
+		seen[n.ID()] = true
+		for r := range n.Readings() {
+			var name cst.SPPFNode
+			switch rule := n.Rule(r); {
+			case strings.HasPrefix(rule, "bare_statement_utilize ::= KW_USE_or_NO"):
+				name = n.Child(r, 2)
+			case strings.HasPrefix(rule, "term ::= KW_REQUIRE term"):
+				name = n.Child(r, 1)
+			default:
+				for i := range n.Children(r) {
+					walk(n.Child(r, i))
+				}
+				continue
+			}
+			sp := name.Span()
+			if text := string(src[sp.Start:sp.End]); moduleName.MatchString(text) && !versionWord.MatchString(text) {
+				if d := (dep{sp.Start, text}); !slices.Contains(deps, d) {
+					deps = append(deps, d)
+				}
+			}
+			for i := range n.Children(r) {
+				walk(n.Child(r, i))
+			}
 		}
 	}
-	return deps
+	walk(root)
+	slices.SortStableFunc(deps, func(a, b dep) int { return a.at - b.at })
+	var out []string
+	for _, d := range deps {
+		out = append(out, d.name)
+	}
+	return out
 }

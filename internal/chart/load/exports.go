@@ -4,6 +4,7 @@
 package load
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -44,6 +45,11 @@ type Facts struct {
 	ownImport bool
 	// quietImport is whether that import's body calls nothing and writes no state a parse reads (forestReader.quiet)
 	quietImport bool
+
+	// bases are the classes it inherits from, its import too, and reach what its subs may do to @INC, by qualified name,
+	// for those that may do anything (tagReach)
+	bases []string
+	reach map[string]reach
 
 	// subGaps are why the module may define a sub the loader does not read, each a loader gap at the use loading it.
 	subGaps []string
@@ -220,16 +226,14 @@ func (s *session) readSource(module string, src []byte, pos []int32) (*Facts, st
 		ref = ref.Mapped(f.pos) // the byte is the file's, as the line is
 		return nil, fmt.Sprintf("the chart refuses %s: %s at line %d (byte %d)", module, ref.Reason, line, ref.Byte)
 	}
+	defer c.replay.store(c)
 	if b.Forest == nil {
 		return refused(b.Refusal)
 	}
 	s.read[module].scope = sc
-	if at := forest.Resolve(tab, b.Forest, b.Stream, f.src, sc.scope()); at >= 0 {
+	facts, at := c.settle()
+	if at >= 0 {
 		return refused(forest.Refusal{Byte: at, Reason: "scope"})
-	}
-	facts := readForest(tab, b.Forest, b.Stream, f)
-	if facts.uncertain != "" {
-		facts.Opaque = true
 	}
 	if len(st.topSkip) > 0 {
 		// an unknown write in its own top level may reach its own packages, and may reach @INC and %INC
@@ -239,10 +243,8 @@ func (s *session) readSource(module string, src []byte, pos []int32) (*Facts, st
 			s.unknown(module + "'s top level writes what the loader does not read: " + st.topSkip[0])
 		}
 	}
-	sure := st.sure()
-	tagImport(st, module, sure, facts)
-	tagTop(st, module, sure, facts)
-	facts.hintSubs, _ = st.hintSubs()
+	st.ended = true
+	s.putInINC(st, module)
 	top := s.topLevel(facts, st, s.read[module], module)
 	facts.stashes = slices.Concat(slices.Collect(maps.Keys(b.Stream.Stashes)), sc.stashes, top.stashes)
 	if len(st.topSkip) > 0 || facts.LoadsXS || sc.mayDefine() || top.mayDefine() {
@@ -266,13 +268,7 @@ func MayBeSignature(unread []Unread, at int) bool {
 
 // def is what the file's sub is to a file that loads it.
 func (st *statements) def(sub fileSub) subDef {
-	d := subDef{proto: sub.proto, known: true}
-	if sub.proto != "" && MayBeSignature(st.sc.unread, sub.at) {
-		// where it stands in parentheses after the name, not in a `:prototype`
-		r, k := st.sr.r, int(st.sr.r.f.Nodes[sub.node].From)+2
-		d.maybeSignature = r.text(k) == sub.proto || r.text(k-2) == "our" && r.text(k+1) == sub.proto
-	}
-	return d
+	return subDef{sub.proto, true, sub.proto != "" && sub.parens && MayBeSignature(st.sc.unread, sub.at)}
 }
 
 // anonDef is `sub PROTO {...}` in a statement ending at byte at, after unread.
@@ -287,6 +283,21 @@ func anonDef(proto string, unread []Unread, at int) subDef {
 // more than one way is a gap.
 func (s *session) definitions(facts *Facts, module string, st *statements, sc, top *fileScope) {
 	subs := map[string]subDef{}
+	// into is the qualified name of a sub that a statement brought in: one under no package statement is the package's
+	// that loads the file, as a sub written there is. On 5.42.0, `package R; BEGIN { require "./n.pl" }` defines R::f
+	// where n.pl is `use Ex; 1;` and Ex exports f.
+	var own []string
+	into := func(d Decl) string {
+		if d.Package == "main" && !strings.Contains(d.Name, "::") {
+			if own == nil {
+				own = st.f.packagesFrom("")
+			}
+			if k, _ := slices.BinarySearchFunc(st.f.toks, d.Pos, func(t tok, pos int) int { return cmp.Compare(t.start, pos) }); k > 0 && own[k-1] == "" {
+				return requirer + "::" + d.Name
+			}
+		}
+		return qualified(d.Package, d.Name)
+	}
 	type def struct {
 		at   int
 		name string
@@ -304,7 +315,7 @@ func (s *session) definitions(facts *Facts, module string, st *statements, sc, t
 	}
 	for _, d := range sc.inOrder() {
 		if !d.Lexical {
-			compiled = append(compiled, def{d.Pos, qualified(d.Package, d.Name), d.def(), 0})
+			compiled = append(compiled, def{d.Pos, into(d), d.def(), 0})
 		}
 	}
 	slices.SortStableFunc(compiled, func(a, b def) int { return a.at - b.at })
@@ -316,7 +327,7 @@ func (s *session) definitions(facts *Facts, module string, st *statements, sc, t
 	}
 	for _, d := range top.inOrder() {
 		if !d.Lexical {
-			name := qualified(d.Package, d.Name)
+			name := into(d)
 			subs[name] = d.def()
 			facts.ownImport = facts.ownImport && name != imp
 		}
@@ -385,7 +396,7 @@ func (s *session) define(sc *fileScope, e *entry, u use, used bool) {
 		why := u.module + " " + e.facts.uncertain
 		sc.defGaps = append(sc.defGaps, why)
 		if !used {
-			sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why})
+			sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why, Anywhere: true})
 		}
 		return
 	}
@@ -406,7 +417,7 @@ func (s *session) define(sc *fileScope, e *entry, u use, used bool) {
 		// modules it loads define (amendment §3.3)
 		why := fmt.Sprintf("%s may define a sub that is not read: %s", u.module, strings.Join(e.facts.subGaps, "; "))
 		sc.defGaps = append(sc.defGaps, why)
-		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why})
+		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why, Anywhere: true})
 	}
 }
 
@@ -416,6 +427,9 @@ var xsLoaders = map[string]bool{"XSLoader::load": true, "bootstrap": true, "Dyna
 // noteBase is RD's: Exporter's import is the one the export lists describe, Test::Builder::Module's is modelled, and
 // any other base's may define subs unseen.
 func noteBase(name string, facts *Facts) {
+	if name != "-norequire" {
+		facts.bases = append(facts.bases, name)
+	}
 	switch name {
 	case "Exporter", "-norequire":
 	case "Test::Builder::Module":
@@ -523,6 +537,9 @@ func (s *session) use(sc *fileScope, u use) {
 	unread := func(name, reason string) {
 		sc.unread = append(sc.unread, Unread{Module: u.module, Name: name, Pos: u.end, Package: u.pkg, Reason: reason})
 	}
+	unloaded := func(reason string) {
+		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: reason, Anywhere: true})
+	}
 	if natives[u.module] && u.importer == nil && !u.top {
 		// perl requires a native pragma as any module, and checks its version, before its import runs
 		e := s.locate(u)
@@ -530,7 +547,7 @@ func (s *session) use(sc *fileScope, u use) {
 			// perl dies loading the module that uses it, as for any module a loaded module cannot locate: on 5.42.0,
 			// `BEGIN { @INC = ("nd") } use M;` with nd/M.pm using strict is "Can't locate strict.pm ... Compilation
 			// failed in require"
-			unread("", e.reason)
+			unloaded(e.reason)
 			sc.defGaps = append(sc.defGaps, u.module+" is not read: "+e.reason)
 			return
 		}
@@ -631,19 +648,21 @@ func (s *session) use(sc *fileScope, u use) {
 			s.ask(ask{module: u.module, loads: true})
 		}
 		if why := e.compiling.ranBefore(e.at); why != "" && !quiet {
-			unread("", fmt.Sprintf("%s is still compiling, and %s before the use that re-enters it", u.module, why))
+			unloaded(fmt.Sprintf("%s is still compiling, and %s before the use that re-enters it", u.module, why))
+			s.unknown(u.module + "'s import runs while it compiles")
 		}
 		return
 	}
 	if e.facts == nil {
 		if !quiet && !(u.module == "Config" && !u.listGiven) {
-			unread("", e.reason)
+			unloaded(e.reason)
 			// what it would define is not read either, a gap in what the file loading it defines
 			sc.defGaps = append(sc.defGaps, u.module+" is not read: "+e.reason)
 		}
 		return
 	}
 	facts := e.facts
+	defer s.imported(u, facts) // its import runs last
 	if u.importer == nil && pragmaSubs[u.module] == nil {
 		sc.makes(facts.stashes, u.module, u.end, u.pkg)
 	}
@@ -1078,7 +1097,7 @@ func (s *session) bases(sc *fileScope, u use) {
 	for _, name := range names {
 		if u.module == "base" && s.module(name).reason == notFound {
 			if _, written := s.written[name]; !written {
-				sc.unread = append(sc.unread, Unread{Module: name, Pos: u.end, Package: u.pkg, Reason: "use base's " + name + " is not found, which base.pm accepts where the package already holds something"})
+				sc.unread = append(sc.unread, Unread{Module: name, Pos: u.end, Package: u.pkg, Reason: "use base's " + name + " is not found, which base.pm accepts where the package already holds something", Anywhere: true})
 				continue
 			}
 		}
@@ -1263,17 +1282,29 @@ func listNamesKey(list []item, key string) bool {
 	return false
 }
 
-// ranBefore says what of a compiling file may have run code before its token k: its own `sub import`, or a BEGIN
-// block. "" for neither.
-func (f *file) ranBefore(k int) string {
-	for j := 0; j < k && j+1 < len(f.toks); j++ {
+// running is what of a compiling file may first have run code: its own `sub import`, or a BEGIN block, at token at.
+type running struct {
+	at  int
+	why string
+}
+
+func (f *file) running() *running {
+	for j := 0; j+1 < len(f.toks); j++ {
 		t := f.toks[j]
 		switch {
 		case t.kind == lexer.Word && t.text == "sub" && f.toks[j+1].text == "import":
-			return "it declares its own import"
+			return &running{j, "it declares its own import"}
 		case t.kind == lexer.Word && t.text == "BEGIN" && f.toks[j+1].text == "{":
-			return "a BEGIN block ran"
+			return &running{j, "a BEGIN block ran"}
 		}
+	}
+	return &running{at: len(f.toks)}
+}
+
+// ranBefore says what of the file may have run code before its token k, "" for nothing.
+func (r *running) ranBefore(k int) string {
+	if r.at < k {
+		return r.why
 	}
 	return ""
 }

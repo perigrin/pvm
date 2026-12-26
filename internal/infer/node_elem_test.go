@@ -131,6 +131,7 @@ func TestWrittenSlots(t *testing.T) {
 		{"my $f = []; open($f, " + null + ");", true},             // so here
 		{"my $f = undef; close $f;", true},                        // and "Can't use an undefined value as a symbol reference"
 		{"my %h = (n => 1); $h{fh} = 5; close $h{fh};", true},
+		{"use Keys; my %h = (fh => []); open($h{+fh}, " + null + ");", false}, // Keys may declare fh
 	} {
 		src := "use strict; " + c.src
 		res := nodeInfer(t, nodeSPPF(t, src).Root(), src, infer.Options{Loaded: load.Load([]byte(src))})
@@ -156,6 +157,12 @@ func TestElementsReported(t *testing.T) {
 		{`my %h = (a => 1); my @k = keys %h; my @l = map { $_ . "x" } @k; print $l[0] . "y";`, false},
 		{`my %h = (a => 1); my @k = sort keys %h; print grep { $_ } @k;`, false},
 		{`my %h = (a => 1); my @k = keys %h; print $h{$k[0]} + 1;`, false},
+		{`my $h = { a => 1 }; print keys +($h // {})->%*; print values +%$h; push +($h->{l} //= [])->@*, 2;`, false},
+		{`my @t = (1, 2); my @d = (1); splice @t, 0, +@d; my $n = +@d; print $n + 1;`, false},
+		{`use File::Spec; my @t = (1, 2); my @d = File::Spec->splitdir("a"); splice @t, 0, @d; splice @t, 0, +@d;`, false},
+		{`sub d { local($v) = shift; if (ref \$v eq 'GLOB') { print fileno(\$v) } } d(*STDOUT);`, false},
+		{`my $v = "x"; print fileno(\$v);`, true}, // perl dies "Not a GLOB reference"
+		{`my @a = (1); print length(+@a);`, true}, // perl warns "length() used on @a"
 	} {
 		res := nodeInfer(t, nodeSPPF(t, c.src).Root(), c.src, infer.Options{Loaded: load.Load([]byte(c.src))})
 		if got := len(res.Diagnostics) > 0; got != c.reported {

@@ -791,6 +791,10 @@ func (l *lexer) emit(k Kind, start int) {
 		l.endsTerm(l.significantBefore(len(l.toks)-1)) {
 		l.expect = XOperator
 	}
+	// After a use's version toke.c expects a term: `use lib v0 x & 3;` passes 'x' & 3.
+	if k == Quote && oneVString.Match(l.src[start:]) && l.afterUseModule(len(l.toks)-1) {
+		l.expect = XTerm
+	}
 	if k == Variable && l.handleSlotTakesTerm(start) {
 		l.expect = XTerm
 		l.toks[len(l.toks)-1].TermFollows = true
@@ -954,7 +958,7 @@ func itoa(n int) string {
 // S_tokenize_use sets XTERM): `use strict { () }` is KW_USE_or_NO BAREWORD
 // BAREWORD HASHBRACK. The keyword counts only at a statement boundary, as a
 // label does (see sawLabelWord).
-// shortcut: a version after the name still leaves an operator expected, where toke.c expects a term (`use M 1.0 %h` lexes % as modulus); upgrade with the chart's version/term shortcut in grammar/versions.go, which taking it exposes.
+// shortcut: a version after the name, but for a one-part v-string (emit), still leaves an operator expected, where toke.c expects a term (`use M 1.0 %h` lexes % as modulus); upgrade with the chart's version/term shortcut in grammar/versions.go, which taking it exposes.
 func (l *lexer) useArg(k Kind, start int) bool {
 	if k == Whitespace || k == Comment {
 		return false

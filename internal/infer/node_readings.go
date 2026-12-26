@@ -37,6 +37,10 @@ type readingFrame struct {
 	undecided bool
 	// unread is whether this reading is perl's only where an unread import declares the word it turns on.
 	unread bool
+	// under is whether a node of one reading under this one is so: `ok f(1)` as `f->ok(1)` in `ok f(1) == 3`.
+	under bool
+	// unlessPackage is whether the word is a call, but where something unread brings a package of its name.
+	unlessPackage bool
 	// either is whether the word this turns on is not known even as if no unread import brings it, so that no reading is
 	// settled on.
 	either bool
@@ -121,6 +125,11 @@ func (w *nodeWalk[N]) readings(n N, k int) types.Type {
 	}
 	// Of readings that agree, the one that needs nothing from an unread import, or else the first.
 	pick := max(0, slices.IndexFunc(kept, func(r int) bool { return !frames[r].unread }))
+	if needNone := slices.DeleteFunc(slices.Clone(kept), func(r int) bool { return frames[r].unread || frames[r].under }); len(needNone) == 1 &&
+		frames[needNone[0]].unlessPackage && len(agreed.differ) > 0 {
+		// Settled though they differ: only a package nothing read shows would make it another.
+		agreed.full, pick = true, slices.Index(kept, needNone[0])
+	}
 	var kts []types.Type
 	var keptFacts []nodeFacts
 	var states []walkState
@@ -173,6 +182,9 @@ func (w *nodeWalk[N]) readings(n N, k int) types.Type {
 	case len(agreed.differ) > 0:
 		w.ambiguous(n, "this has "+strconv.Itoa(len(kept))+" readings left, and they differ in "+strings.Join(agreed.differ, " and in "))
 	}
+	if agreed.full && slices.Contains(agreed.differ, "type") {
+		return types.Unknown // settled as if nothing brings the package, but no error rests on that
+	}
 	return types.JoinAll(kts...)
 }
 
@@ -192,6 +204,8 @@ type nodeFacts struct {
 	class map[cst.ID]string
 	// possibleUndef marks a declared call whose Undef is possible rather than certain, as declaredCall says.
 	possibleUndef map[cst.ID]bool
+	// lists is what a call of a sub the walk read gives in list context, by the call's node.
+	lists map[cst.ID]listReturn
 }
 
 func newNodeFacts() nodeFacts {
@@ -199,7 +213,7 @@ func newNodeFacts() nodeFacts {
 		types: map[cst.ID]types.Type{}, readingTypes: map[cst.ID][]types.Type{}, kept: map[cst.ID][]int{},
 		settled: map[cst.ID]int{},
 		parens:  map[cst.ID]bool{}, ctx: map[cst.ID]types.Context{}, class: map[cst.ID]string{},
-		possibleUndef: map[cst.ID]bool{},
+		possibleUndef: map[cst.ID]bool{}, lists: map[cst.ID]listReturn{},
 	}
 }
 
@@ -226,6 +240,7 @@ func (f *nodeFacts) take(from []nodeFacts) {
 	either := func(a, b bool) bool { return a || b }
 	takeMap(&f.parens, from, func(g nodeFacts) map[cst.ID]bool { return g.parens }, either)
 	takeMap(&f.possibleUndef, from, func(g nodeFacts) map[cst.ID]bool { return g.possibleUndef }, either)
+	takeMap(&f.lists, from, func(g nodeFacts) map[cst.ID]listReturn { return g.lists }, listReturn.join)
 	takeMap(&f.ctx, from, func(g nodeFacts) map[cst.ID]types.Context { return g.ctx },
 		func(a, b types.Context) types.Context { return min(a, b) })
 	takeMap(&f.class, from, func(g nodeFacts) map[cst.ID]string { return g.class }, func(a, b string) string {
@@ -720,13 +735,18 @@ func (w *nodeWalk[N]) checkSlot(n N, r int) {
 		}
 		switch reads := w.slotReads(op, word, next, false); {
 		case reads == slotUnknown:
-			if n.Readings() > 1 {
-				f := w.weighing[len(w.weighing)-1]
-				f.undecided = true
-				alone := w.slotReads(op, word, next, true)
-				f.either = alone == slotUnknown
-				f.unread = alone != slotUnknown && (alone == slotHandle) != handle
+			if len(w.weighing) == 0 {
+				return
 			}
+			f, alone := w.weighing[len(w.weighing)-1], w.slotReads(op, word, next, true)
+			unread := alone != slotUnknown && (alone == slotHandle) != handle
+			if n.Readings() == 1 {
+				f.under = f.under || unread
+				return
+			}
+			f.undecided, f.unread, f.either = true, unread, alone == slotUnknown
+			_, isSub := w.declaredSub(w.text(op), word.Span().Start)
+			f.unlessPackage = isSub && alone == slotCall && strings.HasPrefix(op.Symbol(), "METHCALL")
 		case (reads == slotHandle) != handle:
 			w.contradict()
 		}
@@ -1094,7 +1114,7 @@ func perlVersionAtLeast(v string, minor int) bool {
 // package name ending in `::`, and a word naming a sub declared before it (a constant's value among them) are not
 // bare.
 func (w *nodeWalk[N]) checkBareword(n N) {
-	if !w.strict.on[strictSubs] || w.quoted[n.ID()] {
+	if w.quoted[n.ID()] {
 		return
 	}
 	word := w.text(n)
@@ -1103,6 +1123,10 @@ func (w *nodeWalk[N]) checkBareword(n N) {
 	}
 	sp := n.Span()
 	if _, ok := w.declaredSub(word, sp.Start); ok {
+		return
+	}
+	w.undeclared(n, word)
+	if !w.strict.on[strictSubs] {
 		return
 	}
 	w.report(Diagnostic{
@@ -1114,6 +1138,20 @@ func (w *nodeWalk[N]) checkBareword(n N) {
 // forcedMain are the names perl 5.42.0 keeps in main:: and strict vars lets through unqualified.
 var forcedMain = map[string]bool{"ENV": true, "INC": true, "ARGV": true, "ARGVOUT": true, "SIG": true,
 	"STDIN": true, "STDOUT": true, "STDERR": true, "_": true}
+
+// ourBefore is whether the statement around byte pos declares v with `our` before it: perl 5.42.0 compiles `our $x = 1
+// unless defined $x`, and refuses `our $x = sub { $x }`, whose second $x is in a statement of its own.
+func (w *nodeWalk[N]) ourBefore(v string, pos int) bool {
+	inner := func(at int) (sp cst.Span) {
+		for _, s := range w.simple {
+			if s.Start <= at && at < s.End && (sp.End == 0 || s.End-s.Start < sp.End-sp.Start) {
+				sp = s
+			}
+		}
+		return sp
+	}
+	return slices.ContainsFunc(w.ours[v], func(at int) bool { return at < pos && inner(at) == inner(pos) })
+}
 
 // checkGlobal finds the variable n, sigil and name, where strict vars is in force and nothing declares it, as perl
 // 5.42.0 does: `Global symbol "$y" requires explicit package name (did you forget to declare "my $y"?)`. A qualified
@@ -1133,6 +1171,10 @@ func (w *nodeWalk[N]) checkGlobal(n N, sigil, name string) {
 	}
 	sp := n.Span()
 	v := sigil + name
+	if _, ok := w.imported(v, sp.Start); ok || w.ourBefore(v, sp.Start) {
+		return
+	}
+	w.undeclared(n, v)
 	w.report(Diagnostic{
 		StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: Error, Code: CodeStrictVars,
 		Message: "Global symbol \"" + v + "\" requires explicit package name (did you forget to declare \"my " + v + "\"?)",
@@ -1179,7 +1221,7 @@ func (w *nodeWalk[N]) nameAlone(n N) {
 // method's invocant, as the one word of a hash subscript or slice, left of `=>`, after a unary minus, as a loop
 // label or a required module, as the class right of `isa`, as a file test's operand, as the name of a glob after a
 // named unary operator, and in a slot CORE.tpm gives a builtin's filehandle. In the same pass it fills w.several
-// w.named, w.uses, w.brings and w.packages.
+// w.named, w.uses, w.ours, w.simple, w.brings and w.packages.
 func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[cst.ID]string) {
 	quoted, aggregate = map[cst.ID]bool{}, map[cst.ID]string{}
 	quote := func(n N) {
@@ -1215,6 +1257,9 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 		if k := n.Readings(); k > 1 {
 			w.several[n.ID()] = k
 		}
+		if n.Symbol() == "sideff" {
+			w.simple = append(w.simple, n.Span())
+		}
 		for r := range n.Readings() {
 			rule := ruleText(n.Rule(r))
 			kind := nodeRules[rule]
@@ -1235,8 +1280,11 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 				brace := strings.Contains(rule, "PERLY_BRACE_OPEN expr")
 				for i := range n.Children(r) {
 					if c := n.Child(r, i); c.Symbol() == "expr" && brace {
+						// `{+foo}` is no string: perl 5.42.0 calls foo, or refuses the bareword.
 						if items := w.items(c); len(items) == 1 {
-							str(items[0])
+							if u, _ := w.unwrap(items[0]); u.Span() == items[0].Span() {
+								str(items[0])
+							}
 						}
 					}
 				}
@@ -1247,7 +1295,7 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 					}
 					names(base, sigil)
 				}
-			case rule == "listexpr ::= listexpr PERLY_COMMA term" && w.text(n.Child(r, 1)) == "=>":
+			case strings.HasPrefix(rule, "listexpr ::= listexpr PERLY_COMMA") && w.text(n.Child(r, 1)) == "=>":
 				if items := w.items(n.Child(r, 0)); len(items) > 0 {
 					str(items[len(items)-1])
 				}
@@ -1263,8 +1311,21 @@ func (w *nodeWalk[N]) wordPlaces(root N) (quoted map[cst.ID]bool, aggregate map[
 				handle(n.Child(r, 1))
 			case rule == "star ::= PERLY_STAR indirob", rule == "amper ::= PERLY_AMPERSAND indirob":
 				w.nameAlone(n.Child(r, 1))
+			case kind == rMy && w.text(n.Child(r, 0)) == "our":
+				w.each(n.Child(r, 1), func(c N) {
+					if sigil, name, ok := w.variable(c); ok {
+						w.ours[sigil+name] = append(w.ours[sigil+name], c.Span().Start)
+					}
+				})
 			case kind == rBuiltin:
 				w.quoteHandles(n, r, handle)
+				if op := w.text(n.Child(r, 0)); op == "defined" || op == "exists" || op == "undef" { // `defined &f` asks for f, and calls none
+					for _, a := range w.builtinArgs(n, r) {
+						if u, rule := w.unwrap(a); rule == "term ::= amper" {
+							quoted[u.ID()] = true
+						}
+					}
+				}
 			}
 		}
 	})
@@ -1291,8 +1352,23 @@ func fileTest(op string) bool {
 	return len(op) == 2 && op[0] == '-' && strings.IndexByte("rwxoRWXOezsfdlpSbcugktTBAMC", op[1]) >= 0
 }
 
+// dupMode is an open mode that takes a handle to duplicate: perl 5.42.0 reads the word after it as one, `open(my $f,
+// ">&", STDOUT)`.
+var dupMode = regexp.MustCompile(`^\s*(\+?[<>]|>>)&=?`)
+
+// builtinArgs are the arguments of the builtin call n, reading r.
+func (w *nodeWalk[N]) builtinArgs(n N, r int) (args []N) {
+	for i := 1; i < n.Children(r); i++ {
+		switch c := n.Child(r, i); c.Symbol() {
+		case "expr", "optexpr", "listexpr", "optlistexpr", "term":
+			args = append(args, w.items(c)...)
+		}
+	}
+	return args
+}
+
 // quoteHandles quotes each argument of the builtin call n, reading r, that CORE.tpm gives a filehandle slot, `Glob
-// *fh`: `open(FH, ...)`, `binmode STDOUT`, `select(STDERR)`.
+// *fh` or one whose type takes a FileHandle: `open(FH, ...)`, `binmode STDOUT`, `select(STDERR)`, `chdir DH`.
 func (w *nodeWalk[N]) quoteHandles(n N, r int, quote func(N)) {
 	if n.Children(r) == 0 {
 		return
@@ -1301,16 +1377,15 @@ func (w *nodeWalk[N]) quoteHandles(n N, r int, quote func(N)) {
 	if len(sigs) == 0 {
 		return
 	}
-	var args []N
-	for i := 1; i < n.Children(r); i++ {
-		switch c := n.Child(r, i); c.Symbol() {
-		case "expr", "optexpr", "listexpr", "optlistexpr", "term":
-			args = append(args, w.items(c)...)
+	args := w.builtinArgs(n, r)
+	if len(args) == 3 && w.text(n.Child(r, 0)) == "open" {
+		if mode, ok := w.literalContent(args[1]); ok && dupMode.MatchString(mode) {
+			quote(args[2])
 		}
 	}
 	for i, a := range args {
 		for _, s := range sigs {
-			if i < len(s.Params) && s.Params[i].Sigil == '*' {
+			if i < len(s.Params) && (s.Params[i].Sigil == '*' || s.Params[i].Type&types.FileHandle == types.FileHandle) {
 				quote(a)
 			}
 		}

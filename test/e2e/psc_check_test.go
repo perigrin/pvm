@@ -1,5 +1,5 @@
 // ABOUTME: End-to-end integration tests for the PSC type inference pipeline.
-// ABOUTME: Tests the psc check command and infer.Analyze API against real Perl source files.
+// ABOUTME: Tests the psc check command and the infer API against real Perl source files.
 
 package e2e
 
@@ -13,8 +13,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tamarou.com/pvm/internal/chart/cst"
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/lower"
 	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/psc"
 	"tamarou.com/pvm/internal/types"
@@ -84,8 +85,9 @@ func TestPSCCheckCleanFile(t *testing.T) {
 
 // TestPSCCheckDiagnostics verifies that psc check returns an error and emits
 // type-mismatch diagnostics when run against a file containing type errors.
-// Its `push();` is one perl refuses ("Not enough arguments for push"): the
-// parser refuses it too, and the refusal is reported on that line.
+// Its `push();` is one perl refuses ("Not enough arguments for push"): infer
+// reports it on that line in perl's words, and the rest of the file is
+// checked all the same.
 func TestPSCCheckDiagnostics(t *testing.T) {
 	diagFile := filepath.Join(testdataDir(t), "diagnostics.pl")
 	_, statErr := os.Stat(diagFile)
@@ -95,7 +97,7 @@ func TestPSCCheckDiagnostics(t *testing.T) {
 	assert.Error(t, err, "psc check on a file with errors should return a non-zero exit")
 
 	// push() with no arguments is refused: line 1 reports the refusal.
-	assert.Contains(t, stderr, "diagnostics.pl:1:1: error: perl refuses this",
+	assert.Contains(t, stderr, "diagnostics.pl:1:1: error: Not enough arguments for push",
 		"push() with no arguments is refused")
 	assert.Contains(t, stderr, "[call_arity]", "the refusal carries its code")
 
@@ -120,7 +122,7 @@ func TestPSCCheckDiagnostics(t *testing.T) {
 		"stderr should contain type-mismatch diagnostic codes")
 }
 
-// TestTypeInferenceAccuracy exercises infer.Analyze directly to verify
+// TestTypeInferenceAccuracy exercises infer directly to verify
 // that specific Perl constructs are inferred with the expected types.
 func TestTypeInferenceAccuracy(t *testing.T) {
 	cases := []struct {
@@ -181,32 +183,30 @@ func TestTypeInferenceAccuracy(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			src := []byte(tc.source)
-			root := parse.Parse(src)
-			f := lower.Lower(root)
-			pos := lower.NewPositions(root, f)
-			annotations, _, _ := infer.Analyze(f, pos, nil, infer.Options{})
+			res, err := infer.NewNodeProjectIndex(load.INC{}).AnalyzeSource("t.pl", src)
+			require.NoError(t, err)
 
-			// Search the lowered tree, outermost first, for the node whose
-			// source text is the fragment, skipping nodes that start below
-			// minOffset to distinguish references from declarations.
-			var found lower.Node
-			var walk func(n lower.Node)
-			walk = func(n lower.Node) {
-				if found != nil {
-					return
+			// Search the tree, outermost first, for the node whose source text
+			// is the fragment, skipping nodes that start below minOffset to
+			// distinguish references from declarations.
+			var find func(n cst.SPPFNode) (cst.SPPFNode, bool)
+			find = func(n cst.SPPFNode) (cst.SPPFNode, bool) {
+				sp := n.Span()
+				if _, typed := res.Types[n.ID()]; typed && sp.Start >= tc.minOffset && string(src[sp.Start:sp.End]) == tc.fragment {
+					return n, true
 				}
-				start, end, ok := pos.Span(n.Meta().ID)
-				if ok && start >= tc.minOffset && string(src[start:end]) == tc.fragment {
-					found = n
-					return
+				for r := range n.Readings() {
+					for i := range n.Children(r) {
+						if found, ok := find(n.Child(r, i)); ok {
+							return found, true
+						}
+					}
 				}
-				for _, c := range lower.Children(n) {
-					walk(c)
-				}
+				return cst.SPPFNode{}, false
 			}
-			walk(f)
-			require.NotNil(t, found, "node for %q not found in source %q", tc.fragment, tc.source)
-			assert.Equal(t, tc.want, annotations[found.Meta().ID],
+			found, ok := find(res.SPPF.Root())
+			require.True(t, ok, "typed node for %q not found in source %q", tc.fragment, tc.source)
+			assert.Equal(t, tc.want, res.Types[found.ID()],
 				"node %q should have type %s", tc.fragment, tc.want)
 		})
 	}
