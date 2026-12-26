@@ -135,7 +135,7 @@ func (w *nodeWalk[N]) mayBring(u Undeclared) []load.Unread {
 	pkg, name := q[:strings.LastIndex(q, "::")], bareName(q)
 	var all, named []load.Unread
 	for _, g := range w.opts.Loaded.Unread {
-		if g.Pos > u.Byte || g.Hints || g.Supplied || g.Packages || g.Package != pkg && g.Module != pkg || g.Name != "" && bareName(g.Name) != name {
+		if g.Pos > u.Byte || g.Hints || g.Supplied || g.Packages || !g.In(pkg) && g.Module != pkg || g.Name != "" && bareName(g.Name) != name {
 			continue
 		}
 		all = append(all, g)

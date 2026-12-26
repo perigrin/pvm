@@ -551,3 +551,36 @@ func TestModuleCacheConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// TestModuleCacheImporters: files that use one module and one required file from different packages share their readings,
+// and each has the subs in its own package, while one that a BEGIN block of theirs puts in a package it names stays
+// there. perl 5.42.0 accepts and refuses the same.
+func TestModuleCacheImporters(t *testing.T) {
+	inc := inDir(modules(t, map[string]string{
+		"Im.pm": "package Im;\nuse Exporter 'import';\nour @EXPORT = 'f';\nBEGIN { package Q; *u = sub ($$) { 1 } }\nsub f ($$) { 1 }\n1;\n",
+		"h.pl":  "sub h ($$) { 1 }\nBEGIN { *g = sub ($$) { 1 } }\n1;\n",
+	}))
+	tab, err := recognize.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := NewModuleCache()
+	inP, inR := "BEGIN { package P; require Im; Im->import; require './h.pl' } ", "package R; use Im; BEGIN { require './h.pl' } "
+	cache.LoadINC([]byte(inP), inc)
+	first := cache.reads
+	for _, importer := range []struct{ src, pkg string }{{inR, "R"}, {inP, "P"}, {inR, "R"}} {
+		for word, in := range map[string]string{"f": importer.pkg, "g": importer.pkg, "h": importer.pkg, "u": "Q"} {
+			for _, pkg := range []string{"P", "Q", "R"} {
+				src := []byte(importer.src + "package " + pkg + "; " + word + " 1, 2;\n")
+				res := cache.LoadINC(src, inc)
+				sameResult(t, string(src), res, LoadINC(src, inc))
+				if f, _ := res.Parse(tab, src); (f != nil) != (pkg == in) {
+					t.Errorf("%s: a tree %v, want %v; unread %+v", src, f != nil, pkg == in, res.Unread)
+				}
+			}
+		}
+	}
+	if first == 0 || cache.reads != first {
+		t.Errorf("the first load parses %d paths and those after it %d, want some and none", first, cache.reads-first)
+	}
+}
