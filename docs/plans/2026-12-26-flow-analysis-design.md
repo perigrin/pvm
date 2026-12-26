@@ -32,6 +32,10 @@ All perigrin's, 2026-12-26, in their words.
 
 - On whether a variable that other code can reach gets one type for everything
   written to it: "Chalk uses ssi/SSA form so … one type maybe?"
+- On which perl: "Everything needs to be verified against perl 5.44 â¦ but CORE.tpm was
+  derived from it for pvm/Chalk", and "There isn't a huge delta from 5.42 to 5.44".
+  Measured: no line of CORE.tpm fails because of 5.44, but four declare too narrow a
+  result on any perl (pvm #907), and pvm's checks still ask for 5.42.0 (pvm #908)
 - On loosening that later: "Leave an issue on chalk to re -explore references and
   SSA lifetimes in the future" (Chalk #753)
 - On whether Inf and NaN become types, under Str: "Yes. Eventually I'd like to go
