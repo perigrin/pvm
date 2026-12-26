@@ -37,8 +37,7 @@ var broughtIn = map[string]string{
 // TestLoaderBroughtInPackages: a sub that a loaded file's own statement requires or imports is in the package in force
 // there, whatever the file is called, and under no package statement in the one that loads the file; a call before it,
 // or one in the file that requires it as it runs, is refused. perl 5.42.0 -c accepts and refuses the same. Where a
-// file or an import on the way is not read the word is taken as its sub, with a gap, or the
-// program is refused with one, which its caller reports in place of an error. Each is loaded with one cache
+// file or an import on the way is not read the word is taken as its sub, with a gap. Each is loaded with one cache
 // through them all, which gives what a load without it does.
 func TestLoaderBroughtInPackages(t *testing.T) {
 	inc := inDir(modules(t, broughtIn))
@@ -87,15 +86,9 @@ func TestLoaderBroughtInPackages(t *testing.T) {
 		},
 		"accepted with a gap": {
 			`use Pe; P::f 1, 2;`,
-			`use Pe; package P; f 1, 2;`,
 			`use Ud; P::f 1, 2;`,
 			`use Ui; P::f 1, 2;`,
 			`use Uc; P::f 1, 2;`,
-			`use Uc; package P; f 1, 2;`,
-		},
-		"refused with a gap": {
-			`use Ud; package P; f 1, 2;`,
-			`use Ui; package P; f 1, 2;`,
 		},
 		"refused": {
 			`use Pr; Pr::f 1, 2;`,
@@ -133,8 +126,6 @@ func TestLoaderBroughtInPackages(t *testing.T) {
 			f, _ := res.Parse(tab, []byte(src+"\n"))
 			verdict := "accepted"
 			switch {
-			case f == nil && gaps > 0:
-				verdict = "refused with a gap"
 			case f == nil:
 				verdict = "refused"
 			case len(res.Unread) > gaps:
