@@ -1068,9 +1068,10 @@ func buildPluginGrammar(tab *grammar.Tables) *pluginGrammar {
 
 // libraryOperators drops from f each PLUGIN_* reading but the one toke.c's tokentype_for_plugop gives the library
 // operator of the token's spelling whose use ends before it (the last such), then every alternative left without a
-// derivation. It returns what prune does. It is V1's pass: production narrows the lattice instead (narrow).
+// derivation. It returns what prune does. A parse narrows the lattice instead (narrow); this is for a forest built before
+// its scope was known (Resolved), and V1's pass.
 func libraryOperators(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope) int {
-	r := deadPlugins(tab, s, src, scope)
+	r, _ := deadPlugins(tab, s, src, scope)
 	if len(r.dead) == 0 {
 		return -1
 	}
@@ -1078,23 +1079,35 @@ func libraryOperators(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte,
 }
 
 // deadPlugins is a resolver of s whose dead are libraryOperators' (token, terminal) pairs, read from the token stream
-// and the scope alone.
-func deadPlugins(tab *grammar.Tables, s *lex.Stream, src []byte, scope Scope) *resolver {
+// and the scope alone; kept is whether a token keeps such a reading.
+func deadPlugins(tab *grammar.Tables, s *lex.Stream, src []byte, scope Scope) (r *resolver, kept bool) {
 	g := grammar.Derived(tab, buildPluginGrammar)
-	r := &resolver{tab: tab, s: s, src: src, n: len(s.Tokens), dead: map[[2]int]bool{}}
-	ends := operatorEnds(s.Raw, src, scope.LibraryOperators)
+	r = &resolver{tab: tab, s: s, src: src, n: len(s.Tokens), dead: map[[2]int]bool{}}
+	dead := g.dead(s.Raw, src, scope)
 	for k, t := range s.Tokens {
 		if !g.sets[t.TerminalSet] {
 			continue
 		}
-		keep := g.kept(s.Raw[t.Index], src, scope.LibraryOperators, ends)
+		gone := dead(t)
 		for _, x := range tab.TerminalSets[t.TerminalSet] {
-			if g.is[x] && x != keep {
+			if gone(x) {
 				r.dead[[2]int{k, x}] = true
+			} else if g.is[x] {
+				kept = true
 			}
 		}
 	}
-	return r
+	return r, kept
+}
+
+// dead is, for a token of raw, whether scope drops its reading as terminal x: a PLUGIN_* one that is not kept. The
+// lattice a parse recognizes and a forest built un-narrowed both lose what it says, and nothing else.
+func (g *pluginGrammar) dead(raw []lexer.Token, src []byte, scope Scope) func(lex.Token) func(x int) bool {
+	ends := operatorEnds(raw, src, scope.LibraryOperators)
+	return func(t lex.Token) func(int) bool {
+		keep := g.kept(raw[t.Index], src, scope.LibraryOperators, ends)
+		return func(x int) bool { return g.is[x] && x != keep }
+	}
 }
 
 // kept is the PLUGIN_* terminal kept for the word t, the level of the latest of ops of its name in scope at its byte,
@@ -1122,20 +1135,16 @@ func narrow(tab *grammar.Tables, s *lex.Stream, src []byte, scope Scope) (*lex.L
 // from raw and its own set, never by its index, so two edges from one byte narrow apart. It writes l's edges.
 func narrowLattice(tab *grammar.Tables, l *lex.Lattice[lex.None], raw []lexer.Token, src []byte, scope Scope) (*lex.Lattice[lex.None], bool) {
 	g := grammar.Derived(tab, buildPluginGrammar)
-	ends := operatorEnds(raw, src, scope.LibraryOperators)
-	dead := func(e lex.Edge) func(int) bool {
-		keep := g.kept(raw[e.Token.Index], src, scope.LibraryOperators, ends)
-		return func(x int) bool { return g.is[x] && x != keep }
-	}
+	dead := g.dead(raw, src, scope)
 	narrowed := slices.ContainsFunc(l.Edges, func(e lex.Edge) bool {
-		return g.sets[e.Token.TerminalSet] && slices.ContainsFunc(tab.TerminalSets[e.Token.TerminalSet], dead(e))
+		return g.sets[e.Token.TerminalSet] && slices.ContainsFunc(tab.TerminalSets[e.Token.TerminalSet], dead(e.Token))
 	})
 	if !narrowed {
 		return l, false
 	}
 	for k, e := range l.Edges {
 		if g.sets[e.Token.TerminalSet] {
-			l.Edges[k].Token.TerminalSet = recognize.SetID(tab, slices.DeleteFunc(slices.Clone(tab.TerminalSets[e.Token.TerminalSet]), dead(e)))
+			l.Edges[k].Token.TerminalSet = recognize.SetID(tab, slices.DeleteFunc(slices.Clone(tab.TerminalSets[e.Token.TerminalSet]), dead(e.Token)))
 		}
 	}
 	return l, true

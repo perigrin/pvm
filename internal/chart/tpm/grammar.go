@@ -13,6 +13,7 @@ package tpm
 import (
 	"bytes"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 	"sync"
@@ -180,8 +181,9 @@ func load(tables, judged []byte) (*tpmGrammar, error) {
 }
 
 // EmbeddedFiles is the extended grammar built with the derivation d as start-up loads it (amendment §2.3): its tables
-// and its judged recognizer's derivation, which make chart-tables writes beside perly's.
-func EmbeddedFiles(d *grammar.Derivation) ([]grammar.TableFile, error) {
+// and its judged recognizer's derivation, which make chart-tables writes beside perly's, and the facts it reads from the
+// .tpm files in declarations.
+func EmbeddedFiles(d *grammar.Derivation, declarations fs.FS) ([]grammar.TableFile, error) {
 	g, err := buildWith(d)
 	if err != nil {
 		return nil, err
@@ -194,7 +196,11 @@ func EmbeddedFiles(d *grammar.Derivation) ([]grammar.TableFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []grammar.TableFile{{Name: grammar.EmbeddedTPMTablesFile, Data: tables}, {Name: grammar.EmbeddedTPMJudgedFile, Data: judged}}, nil
+	facts, err := shippedFile(g, declarations)
+	if err != nil {
+		return nil, err
+	}
+	return []grammar.TableFile{{Name: grammar.EmbeddedTPMTablesFile, Data: tables}, {Name: grammar.EmbeddedTPMJudgedFile, Data: judged}, facts}, nil
 }
 
 // extend is perly's grammar with the declarations' rules, terminals and classes added.

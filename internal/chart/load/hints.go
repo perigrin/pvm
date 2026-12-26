@@ -126,6 +126,14 @@ type call struct {
 type gap struct {
 	why, module, sub string
 	when
+	// alone is whether what is not read sets hints and can bring no name (onlySetsHints).
+	alone bool
+}
+
+// unreadHint is why a hint call is not read, and whether hints alone are what is not (gap.alone).
+type unreadHint struct {
+	why   string
+	alone bool
 }
 
 // tags are what a module's import does to the compiling scope, as hintsOf applies them.
@@ -176,13 +184,13 @@ type sourceHints struct {
 
 // importHints are the hint calls module's import makes given names (literal), and its gaps: from its own source where
 // its .tpm says nothing of them.
-func (s *session) importHints(module string, facts *Facts, names []string, literal bool, seen []string) ([]Hint, []string) {
+func (s *session) importHints(module string, facts *Facts, names []string, literal bool, seen []string) ([]Hint, []unreadHint) {
 	if !facts.hintless {
 		return s.hintsOf(module, facts.tags, names, literal, seen)
 	}
 	src, got := s.source(module)
 	if got.why != "" {
-		return nil, []string{"its .tpm declares an import with no :hint, and what its source's import sets is not read: " + got.why}
+		return nil, []unreadHint{{why: "its .tpm declares an import with no :hint, and what its source's import sets is not read: " + got.why}}
 	}
 	return src.hintsOf(module, got.tags, names, literal, seen)
 }
@@ -273,7 +281,7 @@ func (s *session) applyTags(sc *fileScope, u use, t tags, names []string, litera
 }
 
 // apply puts hs in force at u, and gaps among what is unread there, declared as applyTags says.
-func (s *session) apply(sc *fileScope, u use, hs []Hint, gaps []string, declared bool) {
+func (s *session) apply(sc *fileScope, u use, hs []Hint, gaps []unreadHint, declared bool) {
 	for _, h := range hs {
 		h.Module, h.Pos, h.Package = u.module, u.end, u.pkg
 		if h.export == nil {
@@ -287,8 +295,8 @@ func (s *session) apply(sc *fileScope, u use, hs []Hint, gaps []string, declared
 				Reason: fmt.Sprintf("%s's import exports %s lexically, and its prototype is not read", u.module, d.Name)})
 		}
 	}
-	for _, why := range gaps {
-		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: why, Hints: declared})
+	for _, g := range gaps {
+		sc.unread = append(sc.unread, Unread{Module: u.module, Pos: u.end, Package: u.pkg, Reason: g.why, Hints: declared || g.alone})
 	}
 }
 
@@ -309,7 +317,7 @@ func pragmaHint(u use) (h Hint, why string) {
 // hintsOf resolves a module's tags against a use list: names where literal. seen are the modules whose import is
 // already being resolved, so an import that calls back into one of them is perl's endless recursion and a gap. A hint
 // call that may not be made is a gap too, its hints absent.
-func (s *session) hintsOf(module string, t tags, names []string, literal bool, seen []string) (hs []Hint, gaps []string) {
+func (s *session) hintsOf(module string, t tags, names []string, literal bool, seen []string) (hs []Hint, gaps []unreadHint) {
 	reached := func(w when, what string) bool {
 		if !literal {
 			tests := w.flag
@@ -322,7 +330,7 @@ func (s *session) hintsOf(module string, t tags, names []string, literal bool, s
 			default:
 				return true
 			}
-			gaps = append(gaps, fmt.Sprintf("%s's import tests its list for %s, and the use list is computed, so %s is not read", module, tests, what))
+			gaps = append(gaps, unreadHint{why: fmt.Sprintf("%s's import tests its list for %s, and the use list is computed, so %s is not read", module, tests, what)})
 			return false
 		}
 		if len(names) < w.need || w.flag != "" && !slices.Contains(w.flags(module, names), w.flag) {
@@ -330,7 +338,7 @@ func (s *session) hintsOf(module string, t tags, names []string, literal bool, s
 		}
 		for _, b := range w.bars {
 			if slices.Contains(when{over: b.over}.flags(module, names), b.flag) {
-				gaps = append(gaps, module+": "+b.why)
+				gaps = append(gaps, unreadHint{why: module + ": " + b.why})
 				return false
 			}
 		}
@@ -341,7 +349,7 @@ func (s *session) hintsOf(module string, t tags, names []string, literal bool, s
 	}
 	for _, g := range t.gaps {
 		if (g.module == "" || s.mayHint(g.module, g.sub)) && reached(g.when, "a hint call") {
-			gaps = append(gaps, g.why)
+			gaps = append(gaps, unreadHint{g.why, g.alone})
 		}
 	}
 	for _, c := range inOrder(t.calls, module, names, literal) {
@@ -356,11 +364,11 @@ func (s *session) hintsOf(module string, t tags, names []string, literal bool, s
 			h, why := pragmaHint(use{module: c.class, method: c.method, list: c.list, listGiven: c.listGiven})
 			switch {
 			case c.maybe:
-				gaps = append(gaps, unsure(c))
+				gaps = append(gaps, unreadHint{why: unsure(c)})
 			case c.args:
-				gaps = append(gaps, fmt.Sprintf("%s's import passes a computed list to %s->%s", module, c.class, c.method))
+				gaps = append(gaps, unreadHint{why: fmt.Sprintf("%s's import passes a computed list to %s->%s", module, c.class, c.method)})
 			case why != "":
-				gaps = append(gaps, why)
+				gaps = append(gaps, unreadHint{why: why})
 			default:
 				h.Flag = c.flag
 				hs = append(hs, h)
@@ -378,11 +386,11 @@ func (s *session) hintsOf(module string, t tags, names []string, literal bool, s
 		}
 		switch e := s.module(c.class); {
 		case c.method != "import":
-			gaps = append(gaps, fmt.Sprintf("%s's import calls %s->%s, which is not read", module, c.class, c.method))
+			gaps = append(gaps, unreadHint{why: fmt.Sprintf("%s's import calls %s->%s, which is not read", module, c.class, c.method)})
 		case slices.Contains(seen, c.class) || c.class == module:
-			gaps = append(gaps, fmt.Sprintf("%s's import calls %s's, which calls it back: perl 5.42.0 does not return", module, c.class))
+			gaps = append(gaps, unreadHint{why: fmt.Sprintf("%s's import calls %s's, which calls it back: perl 5.42.0 does not return", module, c.class)})
 		case e.facts == nil:
-			gaps = append(gaps, fmt.Sprintf("%s's import calls %s's, which is not read: %s", module, c.class, e.reason))
+			gaps = append(gaps, unreadHint{why: fmt.Sprintf("%s's import calls %s's, which is not read: %s", module, c.class, e.reason)})
 		default:
 			var sub []string
 			lit := !c.args
@@ -394,7 +402,7 @@ func (s *session) hintsOf(module string, t tags, names []string, literal bool, s
 			}
 			h, g := s.importHints(c.class, e.facts, sub, lit, append(seen, module))
 			if c.maybe && len(h) > 0 {
-				h, gaps = nil, append(gaps, unsure(c))
+				h, gaps = nil, append(gaps, unreadHint{why: unsure(c)})
 			}
 			hs, gaps = append(hs, h...), append(gaps, g...)
 		}
@@ -1090,6 +1098,7 @@ func (tg *tagger) scan(from, to int, ctx context, line string) {
 		case hintAt(r, k):
 			hint = true
 			tg.gap(ctx, unreadCall(line))
+			tg.t.gaps[len(tg.t.gaps)-1].alone = k == from && onlySetsHints(r, from, to)
 		case name != "":
 			hint = true
 			tg.gap(ctx, "line "+line+" names or calls "+name+", which may make a hint call, where the loader does not follow it")
@@ -1518,6 +1527,30 @@ func holdsHints(t string) bool {
 	return strings.Contains(t, "^H") || strings.Contains(t, "^WARNING_BITS")
 }
 
+// onlySetsHints is whether tokens from to to are an assignment to $^H, %^H or ${^WARNING_BITS}, or to an element of
+// it, of variables, numbers and `~`, `|`, `^` and `+`: `$^H |= $integer::hint_bits`, `$^H{sort} //= 0`. It calls
+// nothing, runs no string and assigns nothing else, so it brings no name.
+func onlySetsHints(r *forestReader, from, to int) bool {
+	if !r.tokIs(from, lexer.Variable) || !holdsHints(r.text(from)) {
+		return false
+	}
+	at := from + 1
+	if r.text(at) == "{" {
+		if at = closer(r, at) + 1; at != from+4 || !r.tokIs(from+2, lexer.Word) {
+			return false
+		}
+	}
+	if !strings.HasSuffix(r.text(at), "=") {
+		return false
+	}
+	for k := at + 1; k < to; k++ {
+		if !r.tokIs(k, lexer.Variable) && !r.tokIs(k, lexer.Number) && !slices.Contains([]string{"~", "|", "^", "+", ";"}, r.text(k)) {
+			return false
+		}
+	}
+	return true
+}
+
 // readsHints is whether the hint variable at token k, or the one element of it named there, is only read: `$^H & BITS`,
 // `= $^H;` or `if ($^H{KEY})`. Any other use may write it: a sub changes what it is given through @_.
 func readsHints(r *forestReader, k int) bool {
@@ -1857,9 +1890,9 @@ func (s *session) experimental(sc *fileScope, u use) {
 
 // experimentalHints are the hints experimental.pm 0.035's import, or its unimport (no), sets on perl 5.42.0 given
 // names, as its _enable and _disable do: a name it croaks on is a gap, and the hints before it stand.
-func experimentalHints(names []string, literal, no bool) (hs []Hint, gaps []string) {
+func experimentalHints(names []string, literal, no bool) (hs []Hint, gaps []unreadHint) {
 	if !literal {
-		return nil, []string{"experimental's list is computed"}
+		return nil, []unreadHint{{why: "experimental's list is computed"}}
 	}
 	x := experimental542
 	hint := func(pragma string, on bool, arg string) {
@@ -1880,10 +1913,10 @@ func experimentalHints(names []string, literal, no bool) (hs []Hint, gaps []stri
 			// _disable carps at a name it does not know and goes on
 			return true
 		case !x.known[name]:
-			gaps = append(gaps, "experimental croaks: Can't enable unknown feature "+name)
+			gaps = append(gaps, unreadHint{why: "experimental croaks: Can't enable unknown feature " + name})
 			return false
 		case x.removed[name]:
-			gaps = append(gaps, "experimental croaks: experimental feature "+name+" has been removed from perl")
+			gaps = append(gaps, unreadHint{why: "experimental croaks: experimental feature " + name + " has been removed from perl"})
 			return false
 		default:
 			return true
