@@ -100,9 +100,9 @@ func TestAnalysisParsesOnce(t *testing.T) {
 		}
 		reused = cache.LoadINC(src, inc).Resolved(src) != nil
 		if s == nil {
-			if ok, aerr := loaded.Accepts(src); aerr != nil {
-				t.Fatal(aerr)
-			} else if ok {
+			if f, rerr := loaded.Retry(src, ref); rerr != nil {
+				t.Fatal(rerr)
+			} else if f != nil {
 				if s, ref, perr = cst.Parse(src, loaded.Scope()); perr != nil {
 					t.Fatal(perr)
 				}
