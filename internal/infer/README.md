@@ -529,7 +529,7 @@ each other are indexed and indexing ends (`TestNodeProjectIndexCycle`).
 
 ## Goldens
 
-`testdata/lowered` holds fixtures and, beside each, what must be reported for
+`testdata/reports` holds fixtures and, beside each, what must be reported for
 it, written from what perl does. `TestLoweredGoldenRatchet` runs
 `AnalyzeNode` over them. Each fixture is on exactly one of three lists there
 (`TestLoweredFixturesPartitioned`):

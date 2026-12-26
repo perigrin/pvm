@@ -48,7 +48,7 @@ func TestKnownMissListTwoWay(t *testing.T) {
 	problems(t, l.Check(map[string]bool{"flow/a.pl": true, "flow/b.pl": false}),
 		"flow/a.pl: listed as a known miss but matches", "flow/b.pl: does not match")
 
-	matches, _ := loweredMatches(t)
+	matches, _ := reportMatches(t)
 	for fx := range readFixtureList(t, "never-matched.txt") {
 		delete(matches, fx)
 	}
@@ -109,7 +109,7 @@ func TestKnownMissG8FixtureListed(t *testing.T) {
 	l := parseMisses(t, missLine("flow/a.pl"))
 	problems(t, unlistedG8(map[string]string{"flow/a.pl": g8, "flow/b.pl": g8, "flow/c.pl": "sym $x Str\n"}, l), "flow/b.pl")
 
-	reports, err := loweredReports()
+	reports, err := fixtureReports()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,17 +157,17 @@ func TestLoweredFixturesPartitioned(t *testing.T) {
 		}
 	}
 	matching := readFixtureList(t, "matching.txt")
-	problems(t, partition(loweredFixtures(t), matching, misses, readFixtureList(t, "never-matched.txt")))
+	problems(t, partition(reportFixtures(t), matching, misses, readFixtureList(t, "never-matched.txt")))
 	if n := len(matching) + len(misses); n < matchedFloor {
 		t.Errorf("matching.txt and known-miss.txt hold %d fixtures, and %d have matched: one that no longer matches is a "+
 			"regression or a known miss", n, matchedFloor)
 	}
 }
 
-// goldenSums is goldens.sha256: each golden's checksum, by its path under loweredDir.
+// goldenSums is goldens.sha256: each golden's checksum, by its path under reportsDir.
 func goldenSums(t *testing.T) map[string]string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(loweredDir, "goldens.sha256"))
+	data, err := os.ReadFile(filepath.Join(reportsDir, "goldens.sha256"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestPerlRecordedGoldensUnedited(t *testing.T) {
 		t.Fatal("goldens.sha256 pins nothing")
 	}
 	for name, want := range sums {
-		data, err := os.ReadFile(filepath.Join(loweredDir, filepath.FromSlash(name)))
+		data, err := os.ReadFile(filepath.Join(reportsDir, filepath.FromSlash(name)))
 		if err != nil {
 			t.Error(err)
 			continue
@@ -205,13 +205,13 @@ func TestPerlRecordedGoldensUnedited(t *testing.T) {
 
 // TestPerlRecordedGoldensManifestComplete: every golden is pinned, and every pin is of a golden.
 func TestPerlRecordedGoldensManifestComplete(t *testing.T) {
-	paths, err := filepath.Glob(filepath.Join(loweredDir, "*", "*.golden"))
+	paths, err := filepath.Glob(filepath.Join(reportsDir, "*", "*.golden"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var goldens []string
 	for _, p := range paths {
-		rel, err := filepath.Rel(loweredDir, p)
+		rel, err := filepath.Rel(reportsDir, p)
 		if err != nil {
 			t.Fatal(err)
 		}

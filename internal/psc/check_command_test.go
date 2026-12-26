@@ -244,7 +244,7 @@ func TestCheckWarnPossibleMismatchFlag(t *testing.T) {
 // It runs isolated from the host's perl, as the goldens are made.
 func TestCheckCommandOnLoweredTree(t *testing.T) {
 	isolatePerl(t)
-	assert.Empty(t, goldenProblems(t, loweredDir, knownMisses(t), checkDiffers(t)))
+	assert.Empty(t, goldenProblems(t, reportsDir, knownMisses(t), checkDiffers(t)))
 }
 
 // checkDiffers is how psc check's lines for a fixture differ from its golden,
@@ -252,7 +252,7 @@ func TestCheckCommandOnLoweredTree(t *testing.T) {
 func checkDiffers(t *testing.T) func(fx string, source []byte, golden string) string {
 	return func(fx string, source []byte, golden string) string {
 		cmd := psc.NewCommand()
-		cmd.SetArgs([]string{"check", "-I", loweredInc, fx})
+		cmd.SetArgs([]string{"check", "-I", reportsInc, fx})
 		var stdout, stderr strings.Builder
 		cmd.SetOut(&stdout)
 		cmd.SetErr(&stderr)
@@ -297,13 +297,13 @@ func checkDiffers(t *testing.T) func(fx string, source []byte, golden string) st
 	}
 }
 
-// loweredDir holds internal/infer's perl-recorded goldens.
-var loweredDir = filepath.Join("..", "infer", "testdata", "lowered")
+// reportsDir holds internal/infer's perl-recorded goldens.
+var reportsDir = filepath.Join("..", "infer", "testdata", "reports")
 
 // knownMisses is internal/infer's list of the goldens infer is known to miss.
 func knownMisses(t *testing.T) knownmiss.List {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(loweredDir, "known-miss.txt"))
+	data, err := os.ReadFile(filepath.Join(reportsDir, "known-miss.txt"))
 	require.NoError(t, err)
 	misses, err := knownmiss.Parse(string(data))
 	require.NoError(t, err)
@@ -405,11 +405,11 @@ const importSource = "use My::Block;\nmy $u = undef;\nmy $x = $u + 1;\nblock 'in
 // parentheses.
 const blockModule = "package My::Block;\nour @EXPORT = qw(block);\nsub block($&) { 1 }\n1;\n"
 
-// loweredInc is the -I psc is given for internal/infer's lowered fixtures,
+// reportsInc is the -I psc is given for internal/infer's lowered fixtures,
 // as internal/infer's golden ratchet gives it: calls/imported_block.pl uses
 // My::Block from calls/My/Block.pm, which perl 5.42.0 finds only when a -I
 // names calls.
-var loweredInc = filepath.Join("..", "infer", "testdata", "lowered", "calls")
+var reportsInc = filepath.Join("..", "infer", "testdata", "reports", "calls")
 
 // isolatePerl leaves psc check no perl to resolve and no PERL5LIB, unless
 // the test sets one: its HOME and XDG directories are empty, and pvm's
@@ -566,18 +566,18 @@ func TestRefusalIsReported(t *testing.T) {
 func TestCheckGoldensUseResolvedParse(t *testing.T) {
 	isolatePerl(t)
 	misses := knownMisses(t)
-	matching, err := os.ReadFile(filepath.Join(loweredDir, "matching.txt"))
+	matching, err := os.ReadFile(filepath.Join(reportsDir, "matching.txt"))
 	require.NoError(t, err)
 
-	fixtures, err := filepath.Glob(filepath.Join(loweredDir, "*", "*.pl"))
+	fixtures, err := filepath.Glob(filepath.Join(reportsDir, "*", "*.pl"))
 	require.NoError(t, err)
 	s := psc.NewLSPServer()
-	s.Include = []string{loweredInc}
+	s.Include = []string{reportsInc}
 	for _, fx := range fixtures {
 		source, err := os.ReadFile(fx)
 		require.NoError(t, err)
 		cmd := psc.NewCommand()
-		cmd.SetArgs([]string{"check", "-I", loweredInc, fx})
+		cmd.SetArgs([]string{"check", "-I", reportsInc, fx})
 		var stderr strings.Builder
 		cmd.SetOut(&strings.Builder{})
 		cmd.SetErr(&stderr)

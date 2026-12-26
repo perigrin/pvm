@@ -1,4 +1,4 @@
-// ABOUTME: The golden-diagnostics ratchet: AnalyzeNode over testdata/lowered fixtures, against their committed goldens.
+// ABOUTME: The golden-diagnostics ratchet: AnalyzeNode over testdata/reports fixtures, against their committed goldens.
 // ABOUTME: Each fixture matches, is a known miss with its reason, or never matched, and the test fails in both directions.
 
 package infer_test
@@ -19,11 +19,11 @@ import (
 )
 
 var updateLoweredRatchet = flag.Bool("infer.ratchet.update", false,
-	"rewrite testdata/lowered/matching.txt with the fixtures infer matches")
+	"rewrite testdata/reports/matching.txt with the fixtures infer matches")
 
 // The golden ratchet holds what PSC reports for each fixture.
 //
-// A fixture is testdata/lowered/<slice>/<name>.pl, one directory per rule
+// A fixture is testdata/reports/<slice>/<name>.pl, one directory per rule
 // slice. Beside it, <name>.golden holds what PSC must report for it, in
 // goldenReport's format. Nothing regenerates a golden: each is committed,
 // and is edited only by hand.
@@ -50,21 +50,21 @@ var updateLoweredRatchet = flag.Bool("infer.ratchet.update", false,
 //
 // Adding a new golden needs its line in goldens.sha256 and no trailer.
 
-// loweredDir holds the fixtures, their goldens, their checksums and the three lists.
-const loweredDir = "testdata/lowered"
+// reportsDir holds the fixtures, their goldens, their checksums and the three lists.
+const reportsDir = "testdata/reports"
 
-// loweredFixtures returns every fixture, as a path relative to loweredDir
+// reportFixtures returns every fixture, as a path relative to reportsDir
 // with forward slashes ("decl/my.pl"), sorted. matching.txt lists the same
 // spelling.
-func loweredFixtures(t *testing.T) []string {
+func reportFixtures(t *testing.T) []string {
 	t.Helper()
-	matches, err := filepath.Glob(filepath.Join(loweredDir, "*", "*.pl"))
+	matches, err := filepath.Glob(filepath.Join(reportsDir, "*", "*.pl"))
 	if err != nil {
-		t.Fatalf("globbing %s: %v", loweredDir, err)
+		t.Fatalf("globbing %s: %v", reportsDir, err)
 	}
 	var out []string
 	for _, m := range matches {
-		rel, err := filepath.Rel(loweredDir, m)
+		rel, err := filepath.Rel(reportsDir, m)
 		if err != nil {
 			t.Fatalf("%s: %v", m, err)
 		}
@@ -76,7 +76,7 @@ func loweredFixtures(t *testing.T) []string {
 
 // goldenPath is the golden file beside the fixture fixture names.
 func goldenPath(fixture string) string {
-	return filepath.Join(loweredDir, filepath.FromSlash(strings.TrimSuffix(fixture, ".pl")+".golden"))
+	return filepath.Join(reportsDir, filepath.FromSlash(strings.TrimSuffix(fixture, ".pl")+".golden"))
 }
 
 // goldenReport renders what an analysis reports, in the format the goldens
@@ -96,26 +96,26 @@ func goldenReport(diags []infer.Diagnostic, st *infer.SymbolTable) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// loweredInc is the -I every fixture is analysed with: calls/imported_block.pl
+// reportsInc is the -I every fixture is analysed with: calls/imported_block.pl
 // uses My::Block from calls/My/Block.pm, which perl 5.42.0 finds only when
 // a -I names calls.
-var loweredInc = filepath.Join(loweredDir, "calls")
+var reportsInc = filepath.Join(reportsDir, "calls")
 
-// loweredReports is each fixture's report from AnalyzeNode, as goldenReport
+// fixtureReports is each fixture's report from AnalyzeNode, as goldenReport
 // renders it: loaded, parsed and analysed through a project index with
-// loweredInc as its only -I and no perl resolved.
-var loweredReports = sync.OnceValues(func() (map[string]string, error) {
-	paths, err := filepath.Glob(filepath.Join(loweredDir, "*", "*.pl"))
+// reportsInc as its only -I and no perl resolved.
+var fixtureReports = sync.OnceValues(func() (map[string]string, error) {
+	paths, err := filepath.Glob(filepath.Join(reportsDir, "*", "*.pl"))
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]string{}
 	for _, path := range paths {
-		rel, err := filepath.Rel(loweredDir, path)
+		rel, err := filepath.Rel(reportsDir, path)
 		if err != nil {
 			return nil, err
 		}
-		res, err := infer.NewNodeProjectIndex(load.INC{Include: []string{loweredInc}}).AnalyzeFile(path)
+		res, err := infer.NewNodeProjectIndex(load.INC{Include: []string{reportsInc}}).AnalyzeFile(path)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
@@ -124,16 +124,16 @@ var loweredReports = sync.OnceValues(func() (map[string]string, error) {
 	return out, nil
 })
 
-// loweredMatches is whether each fixture's report is its golden, and the two
+// reportMatches is whether each fixture's report is its golden, and the two
 // side by side where it is not.
-func loweredMatches(t *testing.T) (matches map[string]bool, diffs map[string]string) {
+func reportMatches(t *testing.T) (matches map[string]bool, diffs map[string]string) {
 	t.Helper()
-	reports, err := loweredReports()
+	reports, err := fixtureReports()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(reports) == 0 {
-		t.Fatalf("no fixtures under %s/*/*.pl", loweredDir)
+		t.Fatalf("no fixtures under %s/*/*.pl", reportsDir)
 	}
 	matches, diffs = map[string]bool{}, map[string]string{}
 	for fx, got := range reports {
@@ -152,7 +152,7 @@ func loweredMatches(t *testing.T) (matches map[string]bool, diffs map[string]str
 // line, blank lines and #-comments ignored.
 func readFixtureList(t *testing.T, name string) map[string]bool {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(loweredDir, name))
+	data, err := os.ReadFile(filepath.Join(reportsDir, name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func readFixtureList(t *testing.T, name string) map[string]bool {
 // readKnownMisses reads known-miss.txt.
 func readKnownMisses(t *testing.T) knownmiss.List {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(loweredDir, "known-miss.txt"))
+	data, err := os.ReadFile(filepath.Join(reportsDir, "known-miss.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,18 +184,18 @@ func readKnownMisses(t *testing.T) knownmiss.List {
 // regression, and one that matches must be on matching.txt and on neither
 // other list.
 func TestLoweredGoldenRatchet(t *testing.T) {
-	matches, diffs := loweredMatches(t)
-	fixtures := loweredFixtures(t)
+	matches, diffs := reportMatches(t)
+	fixtures := reportFixtures(t)
 
 	if *updateLoweredRatchet {
-		body := "# Fixtures under testdata/lowered whose analysis by infer matches its golden.\n" +
+		body := "# Fixtures under testdata/reports whose analysis by infer matches its golden.\n" +
 			"# Rewritten by -infer.ratchet.update; TestLoweredGoldenRatchet holds it in both directions.\n"
 		for _, fx := range fixtures {
 			if matches[fx] {
 				body += fx + "\n"
 			}
 		}
-		if err := os.WriteFile(filepath.Join(loweredDir, "matching.txt"), []byte(body), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(reportsDir, "matching.txt"), []byte(body), 0o644); err != nil {
 			t.Fatalf("writing matching.txt: %v", err)
 		}
 		return

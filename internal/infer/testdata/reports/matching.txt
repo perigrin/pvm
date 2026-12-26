@@ -1,4 +1,4 @@
-# Fixtures under testdata/lowered whose lowered analysis matches its golden.
+# Fixtures under testdata/reports whose analysis by infer matches its golden.
 # Rewritten by -infer.ratchet.update; TestLoweredGoldenRatchet holds it in both directions.
 calls/abs_int.pl
 calls/ampersand.pl
