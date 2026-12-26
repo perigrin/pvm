@@ -5,6 +5,7 @@ package psc
 
 import (
 	"bytes"
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -12,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/perltest"
 )
 
@@ -152,7 +152,7 @@ func TestLatencyFixtureMatchesGenerator(t *testing.T) {
 }
 
 // TestLatencyFixtureIs5kLOCAndParsesClean: the fixture has at least the
-// plan's 5,000 lines, and internal/parse reads all of it, so the benchmark
+// plan's 5,000 lines, and the chart accepts it, so the benchmark
 // times real parsing and not a refusal.
 func TestLatencyFixtureIs5kLOCAndParsesClean(t *testing.T) {
 	src, err := os.ReadFile(latencyFixturePath)
@@ -162,8 +162,8 @@ func TestLatencyFixtureIs5kLOCAndParsesClean(t *testing.T) {
 	if n := bytes.Count(src, []byte("\n")); n < latencyFixtureLines {
 		t.Errorf("%s has %d lines, want at least %d", latencyFixturePath, n, latencyFixtureLines)
 	}
-	if n := unknowns(parse.Parse(src)); n != 0 {
-		t.Errorf("%s parses with %d Unknown node(s), want 0", latencyFixturePath, n)
+	if err := refuses(src); err != nil {
+		t.Errorf("%s: %v", latencyFixturePath, err)
 	}
 }
 
@@ -190,14 +190,8 @@ func TestLatencyFixtureCompiles(t *testing.T) {
 	}
 }
 
-// unknowns counts the Unknown nodes under n.
-func unknowns(n *parse.Node) int {
-	total := 0
-	if n.Refused() {
-		total = 1
-	}
-	for _, c := range n.Children {
-		total += unknowns(c)
-	}
-	return total
+// refuses is why the chart refuses src, nil if it does not.
+func refuses(src []byte) error {
+	_, err := NewLSPServer().analyze(context.Background(), "untitled:edit5k.pl", src)
+	return err
 }

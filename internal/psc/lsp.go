@@ -11,30 +11,26 @@ import (
 	"time"
 	"unicode"
 
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/lower"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
 
 // document is one parse of an open Perl source file and its analysis: the
-// text and version it parsed, the lowered tree, its position map, and what
-// inference reported over it. It is never changed once its owner lands it.
-// What a request is served (owner.view) is a copy whose text may be later
+// text and version it parsed, and what psc check reports of it, less a
+// refusal. It is never changed once its owner lands it. What a request is served (owner.view) is a copy whose text may be later
 // than the parse, of a version that does not parse; edits then leads from
 // one to the other, and a position in text goes through moved.go's methods.
 type document struct {
 	uri      string
 	version  int
 	text     *Document
-	analysis *infer.FileAnalysis
+	analysis *infer.NodeFileAnalysis // nil until a version has parsed
+	diags    []infer.Diagnostic
 	// of is the text analysis was made of, and edits each change since, in
 	// order. A document as it lands has neither.
 	of    []byte
 	edits []textEdit
-	// tree is parsed from text's bytes and is what analysis was made of:
-	// the next parse re-parses from it, and reads its damage against it.
-	tree *parse.Node
 
 	// dir is the directory of a file: uri's path, and why is incRoots'
 	// note on it: why a perl its project names was not resolved.
@@ -62,7 +58,8 @@ type LSPServer struct {
 	parseDelay, diagDelay time.Duration
 	clock                 clock
 	// compute parses and analyses one text; see analyze.
-	compute func(ctx context.Context, uri string, text []byte, prev *document, cache *parse.ModuleCache) (*document, error)
+	compute func(ctx context.Context, uri string, text []byte) (*document, error)
+	modules *load.ModuleCache // every document's: a module is read again once its text changes
 	publish func(doc *document, err error)
 }
 
@@ -73,6 +70,7 @@ func NewLSPServer() *LSPServer {
 		parseDelay: parseDebounce,
 		diagDelay:  diagnosticsDebounce,
 		clock:      realClock{},
+		modules:    load.NewModuleCache(),
 	}
 	s.compute = s.analyze
 	return s
@@ -101,14 +99,8 @@ func (s *LSPServer) open(uri string, version int, text []byte) {
 // change hands text at version to uri's owner. A uri that is not open has
 // no owner, and the change is dropped.
 func (s *LSPServer) change(uri string, version int, text []byte) {
-	s.changes(uri, version, []lspTextDocumentContentChangeEvent{{Text: string(text)}})
-}
-
-// changes hands uri's owner content changes at version, which it applies
-// in order, each to the text the one before it left.
-func (s *LSPServer) changes(uri string, version int, changes []lspTextDocumentContentChangeEvent) {
 	if o := s.owner(uri); o != nil {
-		o.edit(version, changes)
+		o.edit(version, text)
 	}
 }
 
@@ -127,98 +119,41 @@ func (s *LSPServer) snapshot(uri string) *document {
 	return nil
 }
 
-// incRoots is the @INC a file at path is parsed against: Include, then
-// what psc check adds after its -I. The workspace root is not among them.
-func (s *LSPServer) incRoots(path string) ([]string, string) {
-	return incRoots(path, s.Include)
-}
-
-// analyze parses, lowers and analyses source as the document at uri. The
-// source is the editor's buffer, not the file on disk. A file: uri is
-// parsed as psc check parses the file at its path: its `use` resolves
-// against the path's directory and then @INC, read as text and never by
-// running perl (incRoots), with its #! line's -I (withShebang). Any other uri has no directory, and its `use`
-// resolves nothing.
-//
-// prev is the last parse of the document that landed, or nil. With cache
-// set, as parse.IncrementalRepair was when the owner was made, each
-// parse's fresh Session shares cache, the document's module cache, and
-// source is re-parsed from prev's tree through ReparseIncremental; without
-// it each Session reads every module from disk as it is now, and source is
-// parsed afresh. prev's tree was parsed from prev's text, so the edit,
-// taken between those bytes and source, is never applied to a tree of
-// other bytes, however many changes the debounce coalesced or parses were
-// cancelled since. Either way, analysis re-lowers and re-analyzes only the
-// subs the edit from prev's tree damaged (analyzeEdit), read off the region
-// Repair re-parsed when it repaired and off a diff of the two trees when it
-// refused or the flag is off; with no prev it analyses the whole tree.
-//
-// It polls ctx before the parse, before lowering and before analysis, and
-// returns ctx's error at the first of them after ctx is cancelled.
-func (s *LSPServer) analyze(ctx context.Context, uri string, source []byte, prev *document, cache *parse.ModuleCache) (*document, error) {
+// analyze is source, the editor's buffer and not the file on disk, analysed
+// whole as the document at uri. A file: uri is analysed as psc check analyses
+// the file at its path (chartChecker). Any other uri has no directory, and its
+// `use` finds nothing. A text the chart refuses is a *refusedError. The parse
+// does not look at ctx once it runs: an edit that supersedes it only keeps
+// what it finds from landing.
+func (s *LSPServer) analyze(ctx context.Context, uri string, source []byte) (*document, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	reuse := cache != nil && prev != nil && prev.tree != nil
-	var e parse.Edit
-	if reuse {
-		e = fullSyncEdit(prev.text.Text, source)
-	}
-	var root *parse.Node
-	var damage *parse.Damage
 	doc := &document{}
-	if path, ok := uriPath(uri); ok {
+	c := &chartChecker{opts: s.Options, indexes: map[string]*infer.NodeProjectIndex{}}
+	path, ok := uriPath(uri)
+	if ok {
 		// ponytail: @INC is resolved on every parse; cache it per directory
 		// if resolution shows up in a profile.
-		var roots []string
-		roots, doc.why = s.incRoots(path)
-		perlPath, _ := targetPerl(path)
-		roots = withShebang(source, perlPath, roots)
+		c, doc.why = newChartChecker(path, s.Include, s.Options)
 		doc.dir = filepath.Dir(path)
-		sess := parse.NewSessionWithCache(cache)
-		if reuse {
-			root = sess.ReparseIncremental(prev.tree, e, path, source, roots...)
-			damage = root.Damage()
-		} else {
-			root = sess.ParseSourceFrom(path, source, roots...)
-		}
-	} else if reuse {
-		root = parse.ReparseIncremental(prev.tree, e, source)
-		damage = root.Damage()
-	} else {
-		root = parse.Parse(source)
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	var fa *infer.FileAnalysis
-	var err error
-	if prev != nil && prev.tree != nil {
-		fa, _, err = analyzeEdit(ctx, prev.tree, prev.analysis, root, damage, s.Options)
-	} else {
-		fa, err = analyze(ctx, root, s.Options)
-	}
+	c.cache = s.modules
+	res, diags, err := c.open(path, source)
 	if err != nil {
 		return nil, err
 	}
-	doc.analysis, doc.tree = fa, root
+	if res == nil {
+		return nil, &refusedError{diags}
+	}
+	doc.analysis, doc.diags = res, diags
 	return doc, nil
 }
 
-// fullSyncEdit is the Edit turning old into text: the bytes between their
-// common prefix and, of what is left, their common suffix. The suffix stops
-// where the prefix ends, so "aa" to "a" removes one byte, not two.
-func fullSyncEdit(old, text []byte) parse.Edit {
-	p := 0
-	for p < len(old) && p < len(text) && old[p] == text[p] {
-		p++
-	}
-	s := 0
-	for s < len(old)-p && s < len(text)-p && old[len(old)-1-s] == text[len(text)-1-s] {
-		s++
-	}
-	return parse.Edit{Start: p, OldEnd: len(old) - s, NewText: string(text[p : len(text)-s])}
-}
+// refusedError is that the chart refuses a text, and the diagnostics that say so.
+type refusedError struct{ diags []infer.Diagnostic }
+
+func (e *refusedError) Error() string { return e.diags[len(e.diags)-1].Message }
 
 // uriPath is the path a file: uri names, and false for a uri of any other
 // scheme or with no path. A Windows uri spells its drive after the root
@@ -282,15 +217,6 @@ func (s *LSPServer) Text(uri string) *Document {
 	return nil
 }
 
-// Annotations returns the type of each lowered node of the document at uri,
-// keyed by its id, or nil if the uri is not currently open.
-func (s *LSPServer) Annotations(uri string) map[lower.ID]types.Type {
-	if doc := s.snapshot(uri); doc != nil {
-		return doc.analysis.Annotations
-	}
-	return nil
-}
-
 // Diagnostics returns the slice of inference diagnostics for the document at
 // uri, or nil if the uri is not currently open.
 func (s *LSPServer) Diagnostics(uri string) []infer.Diagnostic {
@@ -300,19 +226,16 @@ func (s *LSPServer) Diagnostics(uri string) []infer.Diagnostic {
 	return nil
 }
 
-// SymbolTable returns the symbol table for the document at uri, or nil if the
-// uri is not currently open.
-func (s *LSPServer) SymbolTable(uri string) *infer.SymbolTable {
+// Outline is each symbol the document at uri declares, or nil if uri is not open.
+func (s *LSPServer) Outline(uri string) []infer.Symbol {
 	if doc := s.snapshot(uri); doc != nil {
-		return doc.analysis.Symbols
+		return doc.symbols()
 	}
 	return nil
 }
 
-// TypeAtByte returns the inferred type of the innermost lowered node at the
-// given byte offset in the document at uri. A Hole, source perl rejects, is
-// typed Any and never inspected (§4.14.2), so it reports nothing.
-// Returns (Unknown, false) if uri is not open or no node has a type there.
+// TypeAtByte is the type of what is written over byte offset of the document
+// at uri, false if uri is not open or none is known there.
 func (s *LSPServer) TypeAtByte(uri string, offset uint32) (types.Type, bool) {
 	if doc := s.snapshot(uri); doc != nil {
 		return doc.typeAt(offset)
@@ -320,85 +243,11 @@ func (s *LSPServer) TypeAtByte(uri string, offset uint32) (types.Type, bool) {
 	return types.Unknown, false
 }
 
-// typeOf is TypeAtByte in the text a was made of. The node there is found
-// through the position map: bytes the lowering erased, such as a paren,
-// resolve to the node they belonged to.
-func typeOf(a *infer.FileAnalysis, offset int) (types.Type, bool) {
-	n := a.Positions.At(offset)
-	if n == nil {
-		return types.Unknown, false
-	}
-	if _, hole := n.(*lower.Hole); hole {
-		return types.Unknown, false
-	}
-	t, found := a.Annotations[n.Meta().ID]
-	if !found {
-		return types.Unknown, false
-	}
-	return t, true
-}
-
-// DefinitionAtByte finds the declaration of the variable or sub named at the
-// given byte offset in the document at uri: the lowered node there is a Var,
-// named by the sigil of the variable it reads (aggregateSigil) and its name, or a Call, named by its sub's name, and the
-// name is looked up in the symbol table.
-// Returns (nil, false) if uri is not open, if no symbol table exists, or if
-// no symbol covers the given offset.
+// DefinitionAtByte is the declaration of the variable or sub named over byte
+// offset of the document at uri, false if uri is not open or it declares none.
 func (s *LSPServer) DefinitionAtByte(uri string, offset uint32) (*infer.Symbol, bool) {
 	if doc := s.snapshot(uri); doc != nil {
 		return doc.definitionAt(offset)
 	}
 	return nil, false
-}
-
-// definitionOf is DefinitionAtByte in the text a was made of.
-func definitionOf(a *infer.FileAnalysis, offset int) (infer.Symbol, bool) {
-	n := a.Positions.At(offset)
-	if n == nil || a.Symbols == nil {
-		return infer.Symbol{}, false
-	}
-
-	var name string
-	switch n := n.(type) {
-	case *lower.Var:
-		name = aggregateSigil(a.Positions, n) + n.Name
-	case *lower.Call:
-		name = n.Name
-	}
-	if name == "" {
-		return infer.Symbol{}, false
-	}
-	return a.Symbols.LookupAll(name)
-}
-
-// aggregateSigil is the sigil of the variable v reads. The base of a
-// subscript without an arrow reads the aggregate, not the variable its
-// sigil spells: $x[0] and @x[0,1] read @x, $h{k} and @h{k} read %h. Any
-// other Var, $r->[0]'s base among them, reads the variable it spells.
-func aggregateSigil(positions *lower.Positions, v *lower.Var) string {
-	start, _, _ := positions.Span(v.ID)
-	// A subscript starts where its base does.
-	sub := positions.LastBefore(start+1, func(n lower.Node) bool {
-		switch n := n.(type) {
-		case *lower.Index:
-			return n.Base == lower.Node(v) && !n.Arrow
-		case *lower.Key:
-			return n.Base == lower.Node(v) && !n.Arrow
-		case *lower.Slice:
-			return n.Base == lower.Node(v)
-		}
-		return false
-	})
-	switch n := sub.(type) {
-	case *lower.Index:
-		return "@"
-	case *lower.Key:
-		return "%"
-	case *lower.Slice:
-		if n.Kind == lower.SliceHash || n.Kind == lower.SliceKVHash {
-			return "%"
-		}
-		return "@"
-	}
-	return v.Sigil
 }

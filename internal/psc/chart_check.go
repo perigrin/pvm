@@ -86,20 +86,35 @@ func refusalError(w io.Writer, path string, source []byte, err error) error {
 	if !errors.As(err, &refused) {
 		return err
 	}
-	fmt.Fprintln(w, infer.FormatDiagnostic(printable(path), source, refusal(refused, source)))
+	d := refusal(refused, source)
+	d.Message += uncheckedRest
+	fmt.Fprintln(w, infer.FormatDiagnostic(printable(path), source, d))
 	return errDiagnostics
 }
 
 // check is what psc check reports of the file at path, in source order. A file the chart refuses gives its refusal
 // and nothing else, but for perl's errors at the imports before it, which perl gives first.
 func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, error) {
+	res, diags, err := c.open(path, source)
+	if err == nil && res == nil {
+		diags[len(diags)-1].Message += uncheckedRest
+	}
+	return diags, err
+}
+
+// uncheckedRest ends what a command says of a file the chart refuses.
+const uncheckedRest = "; nothing else in the file was checked"
+
+// open is the analysis of the file at path and what check reports of it, the refusal last. The analysis of a file the
+// chart refuses is nil.
+func (c *chartChecker) open(path string, source []byte) (*infer.NodeFileAnalysis, []infer.Diagnostic, error) {
 	res, err := c.analyze(path, source)
 	var refused *infer.NodeRefusal
 	switch {
 	case errors.As(err, &refused):
-		return append(slices.DeleteFunc(importErrors(refused.Loaded), func(d infer.Diagnostic) bool { return int(d.StartByte) > refused.Byte }), refusal(refused, source)), nil
+		return nil, append(slices.DeleteFunc(importErrors(refused.Loaded), func(d infer.Diagnostic) bool { return int(d.StartByte) > refused.Byte }), refusal(refused, source)), nil
 	case err != nil:
-		return nil, err
+		return nil, nil, err
 	}
 	for i, d := range res.Diagnostics {
 		if d.Code == infer.CodeAmbiguous && d.Suggestion == "" {
@@ -108,7 +123,7 @@ func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, er
 	}
 	diags := append(append(loaderDiagnostics(res), c.unsearched(res.Loaded)...), res.Diagnostics...)
 	slices.SortStableFunc(diags, func(a, b infer.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
-	return diags, nil
+	return res, diags, nil
 }
 
 // refusal is the diagnostic for a file the chart refuses. After an import that was not read, or not in full, it is a
@@ -126,7 +141,6 @@ func refusal(r *infer.NodeRefusal, src []byte) infer.Diagnostic {
 			d.Message = fmt.Sprintf("psc cannot read the file past this point; %s was not read (%s) and may bring what is missing", u.Module, u.Reason)
 		}
 	}
-	d.Message += "; nothing else in the file was checked"
 	return d
 }
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -93,6 +94,15 @@ func blockDiagnosed(t *testing.T, s *psc.LSPServer, dir string) bool {
 	return false
 }
 
+// blockUnread opens importSource at t.pl in dir and reports whether the server says it could not read where block comes
+// from: it is so while My::Block is missing.
+func blockUnread(t *testing.T, s *psc.LSPServer, dir string) bool {
+	t.Helper()
+	uri := psc.FileURI(filepath.Join(dir, "t.pl"))
+	require.NoError(t, s.OpenDocument(uri, []byte(importSource)))
+	return slices.ContainsFunc(s.Diagnostics(uri), func(d infer.Diagnostic) bool { return d.Code == psc.CodeUnreadImport })
+}
+
 // writeBlockModule writes source as My/Block.pm under dir.
 func writeBlockModule(t *testing.T, dir, source string) {
 	t.Helper()
@@ -122,10 +132,11 @@ func TestLSPSessionRereadsModules(t *testing.T) {
 	dir := t.TempDir()
 	s := psc.NewLSPServer()
 	s.Include = []string{dir}
-	require.False(t, blockDiagnosed(t, s, dir), "control: My::Block does not exist yet")
+	require.True(t, blockUnread(t, s, dir), "control: My::Block does not exist yet")
 
 	writeBlockModule(t, dir, exportingBlock)
-	assert.True(t, blockDiagnosed(t, s, dir), "a module created after the first open is found")
+	assert.False(t, blockUnread(t, s, dir), "a module created after the first open is found")
+	assert.True(t, blockDiagnosed(t, s, dir), "and what it exports is known")
 
 	writeBlockModule(t, dir, hiddenBlock)
 	assert.False(t, blockDiagnosed(t, s, dir), "a module edited to drop its export is re-read")

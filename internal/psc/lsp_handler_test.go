@@ -529,8 +529,8 @@ func TestLSPPositionsAreUTF16(t *testing.T) {
 		}
 	}
 	require.NotNil(t, x, "symbols: %+v", syms)
-	// Its declaration, my $x, starts at byte 16, UTF-16 column 14.
-	assert.Equal(t, lspPosition{Line: 0, Character: 14}, x.Range.Start)
+	// It is declared at its name, byte 19, UTF-16 column 17.
+	assert.Equal(t, lspPosition{Line: 0, Character: 17}, x.Range.Start)
 }
 
 // TestLSPHoverAndDefinitionAtUTF16Column: a 4-byte, 2-unit 💖 precedes $a

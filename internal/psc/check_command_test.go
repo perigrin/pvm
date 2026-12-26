@@ -527,14 +527,14 @@ func TestOperatorAtEOFInsideBracketReportedOnce(t *testing.T) {
 
 // TestRefusalIsReported: code perl refuses to compile, with a refusal code
 // perl always shares (perlRefuses), is reported by psc check and the LSP,
-// each refusal as its code over its span, and psc check exits non-zero. perl 5.42 says "Not enough arguments for push" for the
+// each refusal as its code over its span, the LSP to its client, and psc check exits non-zero. perl 5.42 says "Not enough arguments for push" for the
 // first source and "Missing right curly or square bracket" for the second.
 // The control compiles, and nothing is reported for it.
 func TestRefusalIsReported(t *testing.T) {
 	isolatePerl(t)
-	for _, c := range []struct{ source, code, lsp, at string }{ // lsp is the code the old parser gives the LSP
-		{"push(); my $x = length();\n", "call_arity", "call_arity", "push()"},
-		{"my $x;\nif ($x) { print \"a\";\n", "syntax", "unclosed_opener", ";"},
+	for _, c := range []struct{ source, code, at string }{
+		{"push(); my $x = length();\n", "call_arity", `{"start":{"line":0,"character":0},"end":{"line":0,"character":6}}`},
+		{"my $x;\nif ($x) { print \"a\";\n", "syntax", `?`},
 	} {
 		file := filepath.Join(t.TempDir(), "t.pl")
 		require.NoError(t, os.WriteFile(file, []byte(c.source), 0644))
@@ -546,20 +546,10 @@ func TestRefusalIsReported(t *testing.T) {
 		assert.Error(t, cmd.Execute(), "%q: psc check exits non-zero", c.source)
 		assert.Contains(t, stderr.String(), "["+c.code+"]", c.source)
 
-		s := psc.NewLSPServer()
-		uri := psc.FileURI(file)
-		require.NoError(t, s.OpenDocument(uri, []byte(c.source)))
-		var refusals []infer.Diagnostic
-		for _, d := range s.Diagnostics(uri) {
-			if d.Code == c.lsp {
-				refusals = append(refusals, d)
-			}
-		}
-		if assert.Len(t, refusals, 1, "%q: the LSP reports the refusal once", c.source) {
-			at := uint32(strings.LastIndex(c.source, c.at))
-			assert.LessOrEqual(t, refusals[0].StartByte, at, c.source)
-			assert.Greater(t, refusals[0].EndByte, at, "%q: the refusal spans %q", c.source, c.at)
-		}
+		out := lspSession(t, c.source)
+		assert.Equal(t, 1, strings.Count(out, `"code":"`+c.code+`"`), "%q: the LSP reports the refusal once: %s", c.source, out)
+		_, published, _ := strings.Cut(out, "publishDiagnostics")
+		assert.Contains(t, published, `"range":`+c.at, "%q: over its span", c.source)
 	}
 
 	out := runCheckOn(t, "my @a;\npush(@a, 1);\n")

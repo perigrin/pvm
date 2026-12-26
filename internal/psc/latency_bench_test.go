@@ -1,19 +1,18 @@
-// ABOUTME: M2's latency measurement (spec chapter 6 §6.11 step 4): parse, lower, analyze, a 1-char edit, and its incremental analysis.
+// ABOUTME: The latency measurement (spec chapter 6 §6.11 step 4): infer alone, a whole open, and a 1-char edit.
 // ABOUTME: Each benchmark times every iteration and reports p50 and p99 in ms, the percentiles §6.10's budget is set in.
 
 package psc
 
 import (
 	"bytes"
-	"context"
 	"os"
 	"slices"
 	"testing"
 	"time"
 
+	"tamarou.com/pvm/internal/chart/cst"
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/lower"
-	"tamarou.com/pvm/internal/parse"
 )
 
 // latencySource is the fixture's text; a benchmark that cannot read it fails.
@@ -95,32 +94,23 @@ func TestPercentilesNearestRankEdgeCases(t *testing.T) {
 	}
 }
 
-// BenchmarkLatencyParse: parse.Parse over the fixture.
-func BenchmarkLatencyParse(b *testing.B) {
+// BenchmarkLatencyAnalyze: infer.AnalyzeNode alone, over the fixture's forest.
+func BenchmarkLatencyAnalyze(b *testing.B) {
 	src := latencySource(b)
-	timeEach(b, func(int) { parse.Parse(src) })
-}
-
-// BenchmarkLatencyLower: lower.Lower and its position map over the
-// fixture's parse tree, the half of AnalyzeParsed before inference.
-func BenchmarkLatencyLower(b *testing.B) {
-	root := parse.Parse(latencySource(b))
+	loaded := load.Load(src)
+	forest, _, err := cst.Parse(src, loaded.Scope())
+	if err != nil || forest == nil {
+		b.Fatal("the chart refuses the fixture", err)
+	}
 	timeEach(b, func(int) {
-		f := lower.Lower(root)
-		lower.NewPositions(root, f)
+		if _, err := infer.AnalyzeNode(forest.Root(), src, infer.Options{Loaded: loaded}); err != nil {
+			b.Fatal(err)
+		}
 	})
 }
 
-// BenchmarkLatencyAnalyze: infer.Analyze over the fixture's lowered tree.
-func BenchmarkLatencyAnalyze(b *testing.B) {
-	root := parse.Parse(latencySource(b))
-	f := lower.Lower(root)
-	pos := lower.NewPositions(root, f)
-	timeEach(b, func(int) { infer.Analyze(f, pos, nil, infer.Options{}) })
-}
-
 // BenchmarkLatencyOpen: the LSP's whole path for one buffer, OpenDocument,
-// which parses, lowers and analyzes. The uri is not a file:, so no `use`
+// which parses and analyzes. The uri is not a file:, so no `use`
 // reads a module from disk and the time is the fixture's own.
 func BenchmarkLatencyOpen(b *testing.B) {
 	src := latencySource(b)
@@ -148,78 +138,6 @@ func BenchmarkLatencyEdit(b *testing.B) {
 			b.Fatal(err)
 		}
 	})
-}
-
-// BenchmarkLatencyAnalyzeFull: analyze, the LSP's whole-tree path after the
-// parse -- lower, position map, inference, §6.8.4 gating -- over each
-// buffer of latencyEdits' typing sequence, parsed beforehand.
-func BenchmarkLatencyAnalyzeFull(b *testing.B) {
-	roots := latencyRoots(b)
-	timeEach(b, func(i int) {
-		if _, err := analyze(context.Background(), roots[i+1], infer.Options{}); err != nil {
-			b.Fatal(err)
-		}
-	})
-}
-
-// BenchmarkLatencyAnalyzeEdit: analyzeEdit over the same sequence, each
-// buffer's analysis made from the last one's, as the owner chains them:
-// damage, re-lowering and re-analysis of the one sub each edit damages.
-func BenchmarkLatencyAnalyzeEdit(b *testing.B) {
-	roots := latencyRoots(b)
-	prev, err := analyze(context.Background(), roots[0], infer.Options{})
-	if err != nil {
-		b.Fatal(err)
-	}
-	timeEach(b, func(i int) {
-		fa, d, err := analyzeEdit(context.Background(), roots[i], prev, roots[i+1], nil, infer.Options{})
-		if err != nil || d.Full {
-			b.Fatalf("edit %d: damage %+v, err %v", i, d, err)
-		}
-		prev = fa
-	})
-}
-
-// BenchmarkLatencyDamage: the damage step alone over latencyEdits' typing
-// sequence, each tree Repair'd from the last as the owner does with
-// parse.IncrementalRepair on, read off the two trees (TreeDiff) and off
-// Repair's region (Region).
-func BenchmarkLatencyDamage(b *testing.B) {
-	for _, c := range []struct {
-		name   string
-		damage func(old, root *parse.Node) editDamage
-	}{
-		{"TreeDiff", damageFromTreeDiff},
-		{"Region", func(old, root *parse.Node) editDamage { return damageFromRepair(old, root, *root.Damage()) }},
-	} {
-		b.Run(c.name, func(b *testing.B) {
-			src := latencySource(b)
-			roots := []*parse.Node{parse.Parse(src)}
-			for _, buf := range latencyEdits(src, b.N) {
-				tree, ok := parse.Repair(roots[len(roots)-1], fullSyncEdit(src, buf), buf)
-				if !ok {
-					b.Fatal("Repair refused a typing edit")
-				}
-				roots, src = append(roots, tree), buf
-			}
-			timeEach(b, func(i int) {
-				if d := c.damage(roots[i], roots[i+1]); d.Full || len(d.Subs) != 1 {
-					b.Fatalf("edit %d: damage %+v", i, d)
-				}
-			})
-		})
-	}
-}
-
-// latencyRoots is the parse of the fixture and of each of b.N buffers of
-// latencyEdits' sequence after it.
-func latencyRoots(b *testing.B) []*parse.Node {
-	src := latencySource(b)
-	roots := []*parse.Node{parse.Parse(src)}
-	for _, buf := range latencyEdits(src, b.N) {
-		roots = append(roots, parse.Parse(buf))
-	}
-	return roots
 }
 
 // scaleSubs is the offset of every `sub scale {` line in src, in order.
@@ -294,15 +212,15 @@ func TestLatencyEditParsesClean(t *testing.T) {
 	}
 	bufs := latencyEdits(src, 200)
 	for _, k := range []int{0, len(bufs) / 2, len(bufs) - 1} {
-		if n := unknowns(parse.Parse(bufs[k])); n != 0 {
-			t.Errorf("edit buffer %d parses with %d Unknown node(s), want 0", k, n)
+		if err := refuses(bufs[k]); err != nil {
+			t.Errorf("edit buffer %d: %v", k, err)
 		}
 	}
 }
 
 // TestLatencyEditIsOneByteInsideASub: editOffset is the `0` of `$_ > 0` on
-// the second line of the middle `sub scale` body, a one-byte literal and
-// not trivia, so a 1-char insert there is local to that sub.
+// the second line of the middle `sub scale` body, so a 1-char insert there is local to that
+// sub.
 func TestLatencyEditIsOneByteInsideASub(t *testing.T) {
 	src, err := os.ReadFile(latencyFixturePath)
 	if err != nil {
@@ -322,12 +240,9 @@ func TestLatencyEditIsOneByteInsideASub(t *testing.T) {
 	if at < 5 || string(src[at-5:at+1]) != "$_ > 0" {
 		t.Errorf("editOffset %d is not the 0 of `$_ > 0`", at)
 	}
-	if leaf := leafAt(parse.Parse(src), at); leaf.Kind == parse.Trivia || leaf.End-leaf.Start != 1 {
-		t.Errorf("editOffset %d is on %v [%d,%d), want the one-byte literal 0", at, leaf.Kind, leaf.Start, leaf.End)
-	}
 	edited := slices.Concat(src[:at], []byte("1"), src[at:])
-	if n := unknowns(parse.Parse(edited)); n != 0 {
-		t.Errorf("the edited fixture parses with %d Unknown node(s), want 0", n)
+	if err := refuses(edited); err != nil {
+		t.Errorf("the edited fixture: %v", err)
 	}
 }
 
@@ -376,14 +291,4 @@ func TestLatencyEditsPairwiseDistinct(t *testing.T) {
 	if len(sites) < 20 {
 		t.Errorf("the edits touch %d `sub scale` bodies, want at least 20", len(sites))
 	}
-}
-
-// leafAt is the deepest node under n whose span holds offset.
-func leafAt(n *parse.Node, offset int) *parse.Node {
-	for _, c := range n.Children {
-		if c.Start <= offset && offset < c.End {
-			return leafAt(c, offset)
-		}
-	}
-	return n
 }

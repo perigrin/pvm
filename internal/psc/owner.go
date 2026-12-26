@@ -9,8 +9,6 @@ import (
 	"runtime"
 	"sync"
 	"time"
-
-	"tamarou.com/pvm/internal/parse"
 )
 
 // The debounce intervals of §6.7.2: a parse waits out a burst of typing,
@@ -68,12 +66,8 @@ type parseResult struct {
 type owner struct {
 	uri                   string
 	parseDelay, diagDelay time.Duration
-	compute               func(ctx context.Context, uri string, text []byte, prev *document, cache *parse.ModuleCache) (*document, error)
+	compute               func(ctx context.Context, uri string, text []byte) (*document, error)
 	publish               func(doc *document, err error) // may be nil
-	// cache is set when parse.IncrementalRepair was as the owner was made:
-	// compute then re-parses from the last tree that landed, sharing cache,
-	// the document's module cache, across parses (LSPServer.analyze).
-	cache *parse.ModuleCache
 
 	ops     chan func()
 	results chan parseResult
@@ -115,9 +109,6 @@ func newOwner(s *LSPServer, uri string, version int, text []byte) *owner {
 		diagDue:    true,
 		parseT:     s.clock.NewTimer(time.Hour),
 		diagT:      s.clock.NewTimer(time.Hour),
-	}
-	if parse.IncrementalRepair {
-		o.cache = parse.NewModuleCache()
 	}
 	stopTimer(o.parseT)
 	stopTimer(o.diagT)
@@ -181,16 +172,16 @@ func (o *owner) land() {
 	o.waiters = nil
 }
 
-// view is the last tree that landed, with a Snapshot of the text as it is
-// now and the edits between the two: taken here, on the owner's goroutine,
-// so no edit of the text runs under it, and a request that reads one view
-// reads one version. The edits are only ever appended to.
+// view is the last tree that landed, with the text as it is now and the
+// edits between the two, so a request that reads one view reads one
+// version. The edits are only ever appended to. Before a tree lands it is
+// the text alone, with no analysis.
 func (o *owner) view() *document {
 	if o.snap == nil {
-		return nil
+		return &document{uri: o.uri, version: o.version, text: o.text}
 	}
 	v := *o.snap
-	v.text, v.of, v.edits = o.text.Snapshot(), o.snap.text.Text, o.edits
+	v.text, v.of, v.edits = o.text, o.snap.text.Text, o.edits
 	return &v
 }
 
@@ -204,13 +195,10 @@ func (o *owner) startParse() {
 	ctx, cancel := context.WithCancel(context.Background())
 	o.cancel = cancel
 	o.started = o.gen
-	// prev is the last tree that landed, which the parse re-parses from and
-	// whose analysis it reuses what the edit did not damage of; a landed
-	// document is never changed, so the parse may read it.
-	gen, version, text, prev := o.gen, o.version, o.text.Snapshot(), o.snap
+	gen, version, text := o.gen, o.version, o.text
 	go func() {
 		r := parseResult{gen: gen}
-		r.doc, r.err = o.parse(ctx, version, text, prev)
+		r.doc, r.err = o.parse(ctx, version, text)
 		select {
 		case o.results <- r:
 		case <-o.done:
@@ -218,10 +206,10 @@ func (o *owner) startParse() {
 	}()
 }
 
-// parse runs compute from prev in a parse slot. A panic in it is this
+// parse runs compute in a parse slot. A panic in it is this
 // version's error, so the owner keeps serving and the next edit parses
 // afresh.
-func (o *owner) parse(ctx context.Context, version int, text *Document, prev *document) (doc *document, err error) {
+func (o *owner) parse(ctx context.Context, version int, text *Document) (doc *document, err error) {
 	doc = &document{uri: o.uri, version: version, text: text}
 	defer func() {
 		if p := recover(); p != nil {
@@ -234,8 +222,8 @@ func (o *owner) parse(ctx context.Context, version int, text *Document, prev *do
 		return doc, ctx.Err()
 	}
 	defer func() { <-parseSlots }()
-	src := text.Text[:len(text.Text):len(text.Text)] // an append copies, never writing the snapshot
-	got, err := o.compute(ctx, o.uri, src, prev, o.cache)
+	src := text.Text[:len(text.Text):len(text.Text)] // an append copies, never writing the text
+	got, err := o.compute(ctx, o.uri, src)
 	if err != nil {
 		return doc, err
 	}
@@ -256,43 +244,20 @@ func (o *owner) call(f func()) bool {
 	}
 }
 
-// edit applies changes to the text at version, unless version is not newer
+// edit replaces the text with text at version, unless version is not newer
 // than the owner's, and debounces the parse and the diagnostics.
-func (o *owner) edit(version int, changes []lspTextDocumentContentChangeEvent) {
-	o.call(func() { o.applyChanges(version, changes) })
+func (o *owner) edit(version int, text []byte) {
+	o.call(func() { o.applyEdit(version, text) })
 }
 
-// applyEdit replaces the text with text at version, as edit does.
 func (o *owner) applyEdit(version int, text []byte) {
-	o.applyChanges(version, []lspTextDocumentContentChangeEvent{{Text: string(text)}})
-}
-
-// applyChanges applies each change in order, to the text the one before it
-// left: a change with no range replaces the text, and one with a range has
-// its UTF-16 positions clamped through the line table (§6.6) and replaces
-// the bytes between them. A reversed range, which no clamp produces from an
-// ordered one, is the client's error, and only that change is dropped.
-func (o *owner) applyChanges(version int, changes []lspTextDocumentContentChangeEvent) {
 	if version <= o.version {
 		return
 	}
-	for _, c := range changes {
-		start, end := 0, len(o.text.Text)
-		if c.Range != nil {
-			start, end = int(o.text.PositionToByte(c.Range.Start)), int(o.text.PositionToByte(c.Range.End))
-			if start > end {
-				continue
-			}
-		}
-		if e, ok := newTextEdit(o.text.Text, start, end, []byte(c.Text)); ok {
-			o.edits = append(o.edits, e)
-		}
-		if c.Range == nil {
-			o.text = NewDocument([]byte(c.Text))
-			continue
-		}
-		_, _ = o.text.ApplyEdit(start, end, []byte(c.Text))
+	if e, ok := newTextEdit(o.text.Text, text); ok {
+		o.edits = append(o.edits, e)
 	}
+	o.text = NewDocument(text)
 	o.version = version
 	o.gen++
 	if o.cancel != nil {
@@ -314,8 +279,8 @@ func (o *owner) applyChanges(version int, changes []lspTextDocumentContentChange
 
 // current is the tree of the owner's latest text. A request jumps the
 // parse debounce (§6.7.1): it forces the parse and waits for it to land.
-// It returns the last tree that landed if that parse failed, and nil if
-// none has or the owner has stopped.
+// It returns the last tree that landed if that parse failed (view), and nil
+// if the owner has stopped.
 func (o *owner) current() *document {
 	reply := make(chan *document, 1)
 	ok := o.call(func() {

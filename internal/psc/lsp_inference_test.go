@@ -25,8 +25,8 @@ func TestLSPOpenDocumentTriggersInference(t *testing.T) {
 	err := s.OpenDocument("file:///test.pl", []byte("my $x = 42;\n"))
 	require.NoError(t, err)
 
-	annotations := s.Annotations("file:///test.pl")
-	require.NotNil(t, annotations, "Annotations should be non-nil after opening a document")
+	_, ok := s.TypeAtByte("file:///test.pl", 3)
+	assert.True(t, ok, "opening a document types it")
 }
 
 func TestLSPDocumentChangeDiagnostics(t *testing.T) {
@@ -83,12 +83,10 @@ func TestLSPSymbolTable(t *testing.T) {
 	err := s.OpenDocument("file:///test.pl", source)
 	require.NoError(t, err)
 
-	st := s.SymbolTable("file:///test.pl")
-	require.NotNil(t, st, "SymbolTable should be non-nil after opening a document")
-
-	sym, found := st.Lookup("greet")
-	require.True(t, found, "symbol table should contain 'greet'")
-	assert.Equal(t, types.Code, sym.Type, "sub 'greet' should have type Code")
+	syms := s.Outline("file:///test.pl")
+	require.Len(t, syms, 1)
+	assert.Equal(t, "greet", syms[0].Name)
+	assert.Equal(t, types.Code, syms[0].Type, "sub 'greet' should have type Code")
 }
 
 func TestLSPCloseDocumentClearsInference(t *testing.T) {
@@ -97,25 +95,21 @@ func TestLSPCloseDocumentClearsInference(t *testing.T) {
 	err := s.OpenDocument("file:///test.pl", []byte("my $x = 42;\n"))
 	require.NoError(t, err)
 
-	// Verify annotations are present before closing.
-	require.NotNil(t, s.Annotations("file:///test.pl"), "should have annotations before close")
+	require.NotEmpty(t, s.Outline("file:///test.pl"), "it has an outline before close")
 
 	s.CloseDocument("file:///test.pl")
 
-	assert.Nil(t, s.Annotations("file:///test.pl"), "Annotations should be nil after close")
 	assert.Nil(t, s.Diagnostics("file:///test.pl"), "Diagnostics should be nil after close")
-	assert.Nil(t, s.SymbolTable("file:///test.pl"), "SymbolTable should be nil after close")
+	assert.Nil(t, s.Outline("file:///test.pl"), "Outline should be nil after close")
 }
 
 func TestLSPAnnotationsNilForUnknownURI(t *testing.T) {
 	s := psc.NewLSPServer()
 
-	assert.Nil(t, s.Annotations("file:///not-opened.pl"),
-		"Annotations for a never-opened URI should be nil")
 	assert.Nil(t, s.Diagnostics("file:///not-opened.pl"),
 		"Diagnostics for a never-opened URI should be nil")
-	assert.Nil(t, s.SymbolTable("file:///not-opened.pl"),
-		"SymbolTable for a never-opened URI should be nil")
+	assert.Nil(t, s.Outline("file:///not-opened.pl"),
+		"Outline for a never-opened URI should be nil")
 }
 
 func TestLSPTypeAtByteUnknownURI(t *testing.T) {

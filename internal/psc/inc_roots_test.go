@@ -344,12 +344,12 @@ func TestLSPNoIncludeConfiguredAddsNoRoots(t *testing.T) {
 	id := json.RawMessage(`1`)
 	require.NoError(t, h.handle(&jsonRPCMessage{JSONRPC: "2.0", ID: &id, Method: "initialize", Params: params}))
 
-	roots, _ := h.server.incRoots(path)
+	roots, _ := incRoots(path, h.server.Include)
 	assert.Empty(t, roots, "no -I, no PERL5LIB and no perl: no roots")
 
 	// The control: a configured include is passed, and only it.
 	h.server.Include = []string{"inc"}
-	roots, _ = h.server.incRoots(path)
+	roots, _ = incRoots(path, h.server.Include)
 	assert.Equal(t, []string{"inc"}, roots)
 }
 

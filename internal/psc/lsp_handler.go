@@ -5,11 +5,12 @@ package psc
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"sync"
 
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -20,7 +21,6 @@ type handler struct {
 	server      *LSPServer
 	transport   *transport
 	initialized bool
-	incremental bool // TextDocumentSync 2 was advertised
 	isShutdown  bool
 	exitFn      func(int) // injectable for testing; defaults to os.Exit
 
@@ -115,15 +115,9 @@ func (h *handler) handle(msg *jsonRPCMessage) error {
 // server capabilities and marking the handler as ready.
 func (h *handler) handleInitialize(msg *jsonRPCMessage) error {
 	h.initialized = true
-	// Incremental sync exactly when the parse is incremental (§6.9.1).
-	h.incremental = parse.IncrementalRepair
-	sync := 1
-	if h.incremental {
-		sync = 2
-	}
 	result := lspInitializeResult{
 		Capabilities: lspServerCapabilities{
-			TextDocumentSync:       sync,
+			TextDocumentSync:       1, // the whole text
 			HoverProvider:          true,
 			DefinitionProvider:     true,
 			DocumentSymbolProvider: true,
@@ -147,21 +141,37 @@ func (h *handler) handleShutdown(msg *jsonRPCMessage) error {
 }
 
 // published is what an owner calls when diagnostics for doc are due:
-// those it found, or, if analysing doc failed with err, an error diagnostic
-// spanning the whole document and what the last version that did not fail
-// still says of it. Owners call it concurrently.
+// those it found, or, if analysing doc failed with err, what err says, on the
+// whole document unless the chart refused it at a byte, and what the last
+// version that did not fail still says of it. Owners call it concurrently.
 func (h *handler) published(doc *document, err error) {
-	if err != nil {
-		h.publishDiagnostics(doc, lspDiagnostic{
+	var refused *refusedError
+	switch {
+	case errors.As(err, &refused):
+		diags := slices.Clone(refused.diags)
+		if doc.analysis == nil {
+			diags[len(diags)-1].Message += uncheckedRest
+		} else {
+			diags[len(diags)-1].Message += "; other results are from the last version psc could read"
+		}
+		for _, d := range doc.diagnostics() {
+			if !slices.Contains(diags, d) { // an import's error is in both
+				diags = append(diags, d)
+			}
+		}
+		h.publishDiagnostics(doc, lspDiagnostics(doc, diags))
+		return
+	case err != nil:
+		h.publishDiagnostics(doc, append([]lspDiagnostic{{
 			Range:    lspRange{Start: lspPosition{}, End: doc.text.ByteToPosition(uint32(len(doc.text.Text)))},
 			Severity: lspSeverityError,
 			Source:   "psc",
 			Message:  err.Error(),
-		})
+		}}, lspDiagnostics(doc, doc.diagnostics())...))
 		return
 	}
 	h.logINCNote(doc)
-	h.publishDiagnostics(doc)
+	h.publishDiagnostics(doc, lspDiagnostics(doc, doc.diagnostics()))
 }
 
 // logINCNote sends incRoots' note on the directory of doc, the one psc
@@ -195,8 +205,7 @@ func (h *handler) handleDidOpen(msg *jsonRPCMessage) error {
 
 // handleDidChange handles textDocument/didChange notifications. Under full
 // sync it hands the full text from the first content change event to the
-// document's owner, which debounces the parse and the diagnostics; under
-// incremental sync, every change, which the owner applies in order.
+// document's owner, which debounces the parse and the diagnostics.
 func (h *handler) handleDidChange(msg *jsonRPCMessage) error {
 	var params lspDidChangeParams
 	if err := json.Unmarshal(msg.Params, &params); err != nil {
@@ -208,12 +217,7 @@ func (h *handler) handleDidChange(msg *jsonRPCMessage) error {
 	}
 
 	td := params.TextDocument
-	changes := params.ContentChanges
-	if !h.incremental {
-		// Full sync: the first change's text, whatever range it names.
-		changes = []lspTextDocumentContentChangeEvent{{Text: changes[0].Text}}
-	}
-	h.server.changes(td.URI, td.Version, changes)
+	h.server.change(td.URI, td.Version, []byte(params.ContentChanges[0].Text))
 	return nil
 }
 
@@ -236,13 +240,18 @@ func (h *handler) handleDidClose(msg *jsonRPCMessage) error {
 	return nil
 }
 
-// publishDiagnostics converts doc's inference diagnostics to LSP diagnostic
-// format and sends them after first in a textDocument/publishDiagnostics
-// notification to the client.
-func (h *handler) publishDiagnostics(doc *document, first ...lspDiagnostic) {
-	diags, text := doc.diagnostics(), doc.text
+// publishDiagnostics sends diags, never null, as doc's to the client.
+func (h *handler) publishDiagnostics(doc *document, diags []lspDiagnostic) {
+	h.transport.sendNotification("textDocument/publishDiagnostics", lspPublishDiagnosticsParams{
+		URI:         doc.uri,
+		Diagnostics: diags,
+	})
+}
 
-	lspDiags := append(make([]lspDiagnostic, 0, len(first)+len(diags)), first...)
+// lspDiagnostics is diags, placed in doc's text, as the client reads them.
+func lspDiagnostics(doc *document, diags []infer.Diagnostic) []lspDiagnostic {
+	text := doc.text
+	lspDiags := make([]lspDiagnostic, 0, len(diags))
 	for _, d := range diags {
 		var severity int
 		switch d.Severity {
@@ -273,10 +282,7 @@ func (h *handler) publishDiagnostics(doc *document, first ...lspDiagnostic) {
 		})
 	}
 
-	h.transport.sendNotification("textDocument/publishDiagnostics", lspPublishDiagnosticsParams{
-		URI:         doc.uri,
-		Diagnostics: lspDiags,
-	})
+	return lspDiags
 }
 
 // handleHover handles textDocument/hover requests. It resolves the inferred
