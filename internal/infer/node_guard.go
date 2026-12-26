@@ -165,7 +165,11 @@ func (w *nodeWalk[N]) rejoin(d departures) {
 	for v, was := range d.held {
 		if sym, held := v.scope.symbols[v.name]; held && v.scope.open {
 			sym.Type = types.Join(sym.Type, was.Type)
-			sym.PossibleUndef = sym.PossibleUndef || was.PossibleUndef
+			possible := sym.PossibleUndef || was.PossibleUndef
+			sym.joinUndef(was)
+			if possible && !d.eval { // as repeated says of what a loop leaves
+				sym.PossibleUndef, sym.undefAt = true, 0
+			}
 			sym.earlierTurn = max(sym.earlierTurn, was.earlierTurn)
 			if sym.ClassType != was.ClassType {
 				sym.ClassType = ""
@@ -267,12 +271,19 @@ func (w *nodeWalk[N]) evalBlock(n N, walk func()) {
 // try's, and what follows runs past the end of either. An undef the catch alone gives a variable is only possible past
 // it: perl 5.42.0 -w is silent on `my $x = 5; try { 1 } catch ($e) { $x = undef } print $x + 1`.
 func (w *nodeWalk[N]) tryCatch(n N, r int) {
-	end, elems := w.enter(departures{eval: true, try: true}), w.elems
-	w.walk(n.Child(r, 1))
+	end, elems, jumps := w.enter(departures{eval: true, try: true}), w.elems, len(w.jumps)
+	try := n.Child(r, 1)
+	w.walk(try)
 	died, reached := end(), w.elems
+	// Past a try that never ends, only the catch leads on, but where the try also leaves by a jump or a return for code
+	// that is walked further on: what a variable held there is not noted.
+	only, leaves := w.exits(try), len(w.jumps) > jumps
+	finally := n.Child(r, 6).Span()
+	if _, around := w.evalAround(); around || finally.End > finally.Start {
+		leaves = leaves || w.returnsFrom(try)
+	}
 	var undone []scopedName
-	// Past a try that never ends, only the catch leads on.
-	w.alternatives(1, w.exits(n.Child(r, 1)), func(int) bool {
+	w.alternatives(1, only, func(int) bool {
 		w.rejoin(died)
 		w.elems = factsInBoth(elems, reached)
 		caught := map[scopedName]Symbol{}
@@ -288,9 +299,13 @@ func (w *nodeWalk[N]) tryCatch(n N, r int) {
 			if sym, ok := caught[v]; ok {
 				before = sym
 			}
-			if v.scope.open && before.Type&types.Undef == 0 && v.scope.symbols[v.name].Type&types.Undef != 0 {
-				undone = append(undone, v)
+			sym := v.scope.symbols[v.name]
+			if only && !leaves || !v.scope.open || before.Type&types.Undef != 0 && !before.PossibleUndef || sym.Type&types.Undef == 0 {
+				continue
 			}
+			undone = append(undone, v)
+			sym.Type = types.Join(sym.Type, before.Type) // Undef alone would be certain
+			w.st.set(v, sym)
 		}
 		return w.exits(n.Child(r, 5))
 	})
@@ -378,12 +393,13 @@ func (w *nodeWalk[N]) repeated(narrow func() []string, walk func()) {
 				if !v.scope.open || before.Type&types.Undef == 0 || types.IsSubtype(types.Scalar, before.Type) {
 					continue
 				}
-				now := v.scope.symbols[v.name].Type
+				sym := v.scope.symbols[v.name]
+				now := sym.Type
 				if now == types.None && len(w.left) > 0 {
 					// No value reaches the body's end: `$x = 5; last if defined $x`. What it held where it left counts.
 					now = cmp.Or(w.left[len(w.left)-1].held[v].Type, types.None)
 				}
-				if t, narrowed := was[v]; now&types.Undef == 0 && now != types.None && !(narrowed && now == t) {
+				if t, narrowed := was[v]; (now&types.Undef == 0 || sym.PossibleUndef) && now != types.None && !(narrowed && now == t) {
 					replaced = append(replaced, v)
 				}
 			}
@@ -399,7 +415,7 @@ func (w *nodeWalk[N]) repeated(narrow func() []string, walk func()) {
 func (w *nodeWalk[N]) markPossible(vars []scopedName) {
 	for _, v := range vars {
 		sym := v.scope.symbols[v.name]
-		sym.PossibleUndef = true
+		sym.PossibleUndef, sym.undefAt = true, 0
 		w.st.set(v, sym)
 	}
 }

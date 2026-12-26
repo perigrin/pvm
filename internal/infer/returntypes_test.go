@@ -2134,30 +2134,15 @@ func TestPOSIXOptionalParametersMatchPerl(t *testing.T) {
 	// asctime, mktime and strftime also take their 6 (7 with strftime's
 	// format) through 9 (10) required arguments flattened from a single
 	// localtime call -- the idiom strftime($fmt, localtime) must keep
-	// working -- and still refuse too few. A loader, even one resolving
-	// nothing, is what has the parser track a name `use POSIX qw(...)`
-	// imports bare, as checkFile's real one does; loweredDiags's
-	// loader-less parse.Parse does not, and so checks nothing here.
-	assert.Empty(t, posixDeclaredDiags(t, "use POSIX qw(asctime mktime strftime);\nmy $a = asctime(localtime);\nmy $m = mktime(localtime);\nmy $s = strftime(\"%Y\", localtime);\n"))
+	// working -- and still refuse too few.
+	assert.Empty(t, diagsOf(t, "use POSIX qw(asctime mktime strftime);\nmy $a = asctime(localtime);\nmy $m = mktime(localtime);\nmy $s = strftime(\"%Y\", localtime);\n"))
 	wantArity := func(src string) {
-		diags := posixDeclaredDiags(t, src)
+		diags := diagsOf(t, src)
 		require.Len(t, diags, 1, "%q: diagnostics %v", src, diags)
 		assert.Equal(t, infer.CodeArityMismatch, diags[0].Code, diags[0].Message)
 	}
 	wantArity("use POSIX qw(asctime);\nmy $a = asctime(0,0,0,1,0);\n")
 	wantArity("use POSIX qw(strftime);\nmy $s = strftime(\"%Y\",0,0,0,1,0);\n")
-}
-
-// posixDeclaredDiags analyses src, resolving `use POSIX` and its sibling
-// declared libraries through a loader (even one resolving nothing), the
-// way checkFile's real one does; loweredDiags's loader-less parse.Parse
-// does not track a bare imported name the same way and so checks nothing
-// for it.
-func posixDeclaredDiags(t *testing.T, src string) []infer.Diagnostic {
-	t.Helper()
-	load := func(string) ([]byte, bool) { return nil, false }
-	root := parse.ParseWithLoader([]byte(src), load)
-	return infer.AnalyzeParsed(root, nil, infer.Options{}).Diagnostics
 }
 
 // posixNarrowParamsScript measures, for isatty, chdir, setpayload and

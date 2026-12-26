@@ -36,6 +36,7 @@ type chartChecker struct {
 	opts     infer.Options
 	indexes  map[string]*infer.NodeProjectIndex
 	cache    *load.ModuleCache // the indexes'
+	stop     func() error      // the indexes'
 }
 
 // newChartChecker is the checker for the files under target, on @INC as incRoots gives it, with why as incRoots'.
@@ -71,7 +72,7 @@ func (c *chartChecker) analyze(path string, source []byte) (*infer.NodeFileAnaly
 	idx := c.indexes[key]
 	if idx == nil {
 		idx = infer.NewNodeProjectIndex(inc)
-		idx.Options, idx.Cache = c.opts, c.cache
+		idx.Options, idx.Cache, idx.Stop = c.opts, c.cache, c.stop
 		c.indexes[key] = idx
 	}
 	return idx.AnalyzeSource(path, source)
@@ -87,20 +88,35 @@ func refusalError(w io.Writer, path string, source []byte, err error) error {
 	if !errors.As(err, &refused) {
 		return err
 	}
-	fmt.Fprintln(w, infer.FormatDiagnostic(printable(path), source, refusal(refused, source)))
+	d := refusal(refused, source)
+	d.Message += uncheckedRest
+	fmt.Fprintln(w, infer.FormatDiagnostic(printable(path), source, d))
 	return errDiagnostics
 }
 
 // check is what psc check reports of the file at path, in source order. A file the chart refuses gives its refusal
 // and nothing else, but for perl's errors at the imports before it, which perl gives first.
 func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, error) {
+	res, diags, err := c.open(path, source)
+	if err == nil && res == nil {
+		diags[len(diags)-1].Message += uncheckedRest
+	}
+	return diags, err
+}
+
+// uncheckedRest ends what a command says of a file the chart refuses.
+const uncheckedRest = "; nothing else in the file was checked"
+
+// open is the analysis of the file at path and what check reports of it, the refusal last. The analysis of a file the
+// chart refuses is nil.
+func (c *chartChecker) open(path string, source []byte) (*infer.NodeFileAnalysis, []infer.Diagnostic, error) {
 	res, err := c.analyze(path, source)
 	var refused *infer.NodeRefusal
 	switch {
 	case errors.As(err, &refused):
-		return append(slices.DeleteFunc(importErrors(refused.Loaded), func(d infer.Diagnostic) bool { return int(d.StartByte) > refused.Byte }), refusal(refused, source)), nil
+		return nil, append(slices.DeleteFunc(importErrors(refused.Loaded), func(d infer.Diagnostic) bool { return int(d.StartByte) > refused.Byte }), refusal(refused, source)), nil
 	case err != nil:
-		return nil, err
+		return nil, nil, err
 	}
 	for i, d := range res.Diagnostics {
 		if d.Code == infer.CodeAmbiguous && d.Suggestion == "" {
@@ -109,7 +125,7 @@ func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, er
 	}
 	diags := append(append(loaderDiagnostics(res), c.unsearched(res.Loaded)...), gathered(res.Diagnostics, source)...)
 	slices.SortStableFunc(diags, func(a, b infer.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
-	return diags, nil
+	return res, diags, nil
 }
 
 // gathered is the diags of source with one note for all those that rest on the same unread import: the first in the
@@ -136,7 +152,7 @@ func gathered(diags []infer.Diagnostic, source []byte) []infer.Diagnostic {
 		if last := len(lines[i]) - 1; last > 0 {
 			at = "lines " + strings.Join(lines[i][:last], ", ") + " and " + lines[i][last]
 		}
-		out[i].Message += fmt.Sprintf(" (and %d more, at %s)", n, at)
+		out[i].Message += fmt.Sprintf(" (and %d more, at %s)", n, at) // Kept has none of it
 	}
 	return out
 }
@@ -156,7 +172,6 @@ func refusal(r *infer.NodeRefusal, src []byte) infer.Diagnostic {
 			d.Message = fmt.Sprintf("psc cannot read the file past this point; %s was not read (%s) and may bring what is missing", u.Module, u.Reason)
 		}
 	}
-	d.Message += "; nothing else in the file was checked"
 	return d
 }
 
@@ -295,9 +310,9 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis) []infer.Diagnostic {
 	for _, e := range res.Loaded.Errors {
 		failed[e.Pos] = true
 	}
-	note := func(at int, name, msg string, from load.Unread) {
+	note := func(at int, name, msg, kept string, from load.Unread) {
 		out = append(out, infer.Diagnostic{StartByte: uint32(at), EndByte: uint32(at + len(name)), Severity: infer.Info,
-			Code: CodeUnreadImport, Message: msg, Suggestion: settles(from)})
+			Code: CodeUnreadImport, Message: msg, Kept: kept, Suggestion: settles(from)})
 	}
 	noted := map[string]bool{}
 	for _, e := range res.Loaded.Errors {
@@ -308,7 +323,7 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis) []infer.Diagnostic {
 		if !noted[u.Module] {
 			noted[u.Module] = true
 			out = append(out, infer.Diagnostic{StartByte: uint32(u.Pos - 1), EndByte: uint32(u.Pos), Severity: infer.Info,
-				Code: CodeUnreadImport, Message: u.Module + " is " + u.Reason, Suggestion: settles(u)})
+				Code: CodeUnreadImport, Message: u.Module + " is " + u.Reason, Kept: u.Module + " is not found", Suggestion: settles(u)})
 		}
 	}
 	type group struct {
@@ -343,8 +358,8 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis) []infer.Diagnostic {
 				mods = append(mods, m.Module)
 			}
 		}
-		note(g.first.Byte, g.first.Name, fmt.Sprintf("%s; it may come from %s, not read in full: %s", msg,
-			strings.Join(mods, " or "), g.first.From[0].Reason), g.first.From[0])
+		msg += "; it may come from " + strings.Join(mods, " or ") + ", not read in full"
+		note(g.first.Byte, g.first.Name, msg+": "+g.first.From[0].Reason, msg, g.first.From[0])
 	}
 	for _, u := range res.Loaded.Unread {
 		if u.Supplied && !explained[u.Pos] {
@@ -352,7 +367,7 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis) []infer.Diagnostic {
 			if i := slices.IndexFunc(res.Loaded.Unread, func(f load.Unread) bool { return f.Module == u.Module && !f.Supplied }); i >= 0 {
 				from = res.Loaded.Unread[i]
 			}
-			note(u.Pos, u.Name, u.Reason, from)
+			note(u.Pos, u.Name, u.Reason, "", from)
 		}
 	}
 	return out

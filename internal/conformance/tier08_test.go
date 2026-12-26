@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"tamarou.com/pvm/internal/parse"
 )
 
 // tierReferences is the tier this file is about.
@@ -130,72 +128,6 @@ func constructFromName(name string) string {
 		return ""
 	}
 	return referenceConstructs[strings.TrimSuffix(m[2], ".t")]
-}
-
-// TestTierReferencesRefusalsCited checks that a refusing file names WHICH
-// site declines, from the stable inventory, rather than describing it.
-//
-// The reasoning is tier 01's and transfers exactly, so it is stated
-// briefly here and in full there. `parse.RefusalCode` names a site in the
-// PARSER. A file refusing purely on a token fact has no parser Unknown to
-// name, and naming one anyway makes `run.go` fail it as a stale marker --
-// correctly, because the claim would be false. So the rule is
-// biconditional rather than "every refusing file names a code":
-//
-//   - A file whose parser produces Unknowns MUST name one of their codes.
-//   - A file whose parser produces none MUST NOT name a code, and must
-//     carry the token facts that are its refusal instead.
-//
-// AS OF TODAY THIS TIER HAS NO REFUSING FILE, so the check is vacuous.
-// That is a measurement rather than an oversight, and a surprising one:
-// the tier's README records a KNOWN defect in the tree -- a brace before
-// `->` is a hashref and two anonhash cases are misread, M1 issue
-// 01a0bae2 -- yet no file here trips it, because the anonymous hash
-// constructor belongs to tier 11 and this tier's braces are all
-// dereferences. The check is still written, because the event it guards
-// is a file ACQUIRING a refusal: the next parser change that declines
-// `$r->@*` or `${$r}[0]` lands a `# STATUS refuses` line here, and this
-// is what then requires it to cite a code rather than a sentence.
-func TestTierReferencesRefusalsCited(t *testing.T) {
-	for name, f := range tierFiles(t, tierReferences) {
-		if f.Refuses == "" {
-			continue
-		}
-		t.Run(name, func(t *testing.T) {
-			codes := refusalCodes(parse.Parse([]byte(f.Source)))
-
-			if len(codes) == 0 {
-				if f.RefusalCode != "" {
-					t.Errorf("names Refusal %s, but the parser returns no "+
-						"Unknown at all.\n\tThere is no site to name; the "+
-						"refusal is lexical.", f.RefusalCode)
-				}
-				if len(f.TokenFacts) == 0 {
-					t.Errorf("refuses (%s) with no parser Unknown and no "+
-						"`--- expect tokens` section.\n\tNothing in this "+
-						"file measures the refusal it documents.", f.Refuses)
-				}
-				return
-			}
-
-			if f.RefusalCode == "" {
-				t.Errorf("refuses (%s) with codes %s but names none.\n"+
-					"\tAdd a `Refusal <code>.` clause to the STATUS line -- "+
-					"a code is a stable identifier where a message is prose.",
-					f.Refuses, joinCodes(codes))
-				return
-			}
-			if _, ok := parse.RefusalSites[f.RefusalCode]; !ok {
-				t.Errorf("names Refusal %s, which is not in parse.RefusalSites.\n"+
-					"\tThe inventory is the vocabulary; a code outside it is a "+
-					"message wearing a code's spelling.", f.RefusalCode)
-			}
-			if !hasCode(codes, f.RefusalCode) {
-				t.Errorf("names Refusal %s, but the parser refuses with %s",
-					f.RefusalCode, joinCodes(codes))
-			}
-		})
-	}
 }
 
 // The arrow form is the one entry with no `no variable` claim of its

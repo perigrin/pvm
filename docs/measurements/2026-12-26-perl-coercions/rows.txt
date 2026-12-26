@@ -1,0 +1,1577 @@
+# One block per row, blank lines between. run.sh runs each program with strict on and off.
+# @ id | from | to | kind | what is lost
+# by: who asks. run: the program. pvm: what in pvm knows it. got: what perl 5.42.0 did.
+# loose: what it did with strict off, written only where that differs.
+# `got` and `loose` are written by `run.sh record`, never by hand.
+
+== To Str
+
+@ str-int | Int | Str | value | no
+by `.`, `"..."`, `eq`, `lc`, `print`, `join` and every other builtin with a string slot (see sweep-builtin)
+run say "" . 42, " ", "" . 0x1F, " ", "" . 1_000, " ", "" . 017;
+pvm subtype: Int is inside Str; coercionTargets[Str]
+got 42 31 1000 15
+
+@ str-num | Num | Str | value | yes: 15 digits are kept
+by the same
+run my $n = 0.1 + 0.2; my $s = "$n"; say "$s ", $s == $n ? "same number" : "another number";
+pvm subtype: Num is inside Str; coercionTargets[Str]
+got 0.3 another number
+
+@ str-num-form | Num | Str | value | how it was written
+by the same
+run say join " ", 1.0, 1.10, 1e3, 1e15, 1e16, 1e-5, 0.0001, .5;
+pvm subtype: Num is inside Str; coercionTargets[Str]
+got 1 1.1 1000 1e+15 1e+16 1e-05 0.0001 0.5
+
+@ str-num-big | Int, Num | Str | value | above the largest unsigned integer
+by the same
+run say join " ", 18446744073709551615, 18446744073709551616, 9007199254740993, 9007199254740993.0;
+pvm subtype: Num is inside Str; coercionTargets[Str]
+got 18446744073709551615 1.84467440737096e+19 9007199254740993 9.00719925474099e+15
+
+@ str-negzero | Num | Str | value | the sign, though `%g` shows it
+by the same
+run my $z = -1e-200 * 1e-200; say "$z ", $z . "", " ", sprintf("%g", $z);
+pvm subtype: Num is inside Str; coercionTargets[Str]
+got 0 0 -0
+
+@ str-inf-nan | Inf, NaN | Str | value | no
+by the same
+run my $i = 9**9**9; my $n = $i - $i; say "$i ", -$i, " $n";
+pvm subtype: Inf and NaN are inside Str; coercionTargets[Str]
+got Inf -Inf NaN
+
+@ str-true-false | Boolean | Str | value | false becomes the empty string
+by the same
+run say "[", "" . (1 == 1), "] [", "" . (1 == 2), "]";
+pvm coercionTargets[Str]; numified, by readLeg, takes it without a report
+got [1] []
+
+@ str-bool-lost | Boolean | Str | value | that it was a Boolean
+by the same; a plain copy keeps it
+run no warnings 'experimental'; my $t = (1 == 1); my $copy = $t; my $s = "$t"; say builtin::is_bool($copy) ? "copy: Boolean" : "copy: not", ", ", builtin::is_bool($s) ? "string: Boolean" : "string: not";
+pvm coercionTargets[Str]
+got copy: Boolean, string: not
+
+@ str-undef | Undef | Str | value | that it was undefined
+by the same
+run my $u; my $s = "[" . $u . "]"; say $s;
+pvm coercionTargets[Str]; reported as an Error (operandMismatch, argumentSeverity)
+got [] [warns: Use of uninitialized value $u in concatenation (.) or string]
+
+@ str-undef-list | Undef | Str | value | that it was undefined
+by `join`, `print`, `"@a"`
+run my @a = (1, undef, 2); say join "-", @a; say "@a"; print "[", undef, "]";
+pvm coercionTargets[Str]
+got 1--2\n1  2\n[] [warns: Use of uninitialized value $a[1] in join or string] [warns: Use of uninitialized value $a[1] in join or string] [warns: Use of uninitialized value in print]
+
+@ str-undef-length | Undef | Str | none | no
+by `length` gives undef back and is silent; `defined`, `ref` and `//` do not convert either
+run my $u; say defined length($u) ? "a number" : "undef", " [", ref($u), "] ", $u // "default";
+pvm CORE.tpm: `length (Maybe[Str] $string)`
+got undef [] default
+
+@ str-scalarref | ScalarRef | Str | value | yes: only the kind and the address stay
+by the same as any Str
+run my $s = 1; say "" . \$s, " ", "" . \\$s, " ", "" . \substr("abc", 1, 1), " ", "" . \v1.2;
+pvm coercionTargets[Str]; lossyCoercion: silent unless `--warn-lossy-coercion`
+got SCALAR(0xADDR) REF(0xADDR) LVALUE(0xADDR) VSTRING(0xADDR)
+
+@ str-arrayref | ArrayRef | Str | value | yes: only the kind and the address stay
+by the same
+run my $r = [1, 2]; say "$r ", $r eq "$r" ? "equal" : "different"; my $s = "$r"; say eval { my @l = @$s; 1 } ? "still a reference" : "no way back: $@";
+pvm coercionTargets[Str]; lossyCoercion: silent unless `--warn-lossy-coercion`
+got ARRAY(0xADDR) equal\nno way back: Can't use string ("ARRAY(0xADDR)") as an ARRAY ref while "strict refs" in use
+loose ARRAY(0xADDR) equal\nstill a reference
+
+@ str-hashref | HashRef | Str | value | yes: only the kind and the address stay
+by the same
+run say "" . {a => 1}, " ", lc {a => 1}, " ", length({}) > 5 ? "has a length" : "";
+pvm coercionTargets[Str]; lossyCoercion: silent unless `--warn-lossy-coercion`
+got HASH(0xADDR) hash(0xADDR) has a length
+
+@ str-coderef | CodeRef | Str | value | yes: only the kind and the address stay
+by the same
+run say "" . sub { 1 }, " ", "" . \&CORE::push;
+pvm coercionTargets[Str]; lossyCoercion: silent unless `--warn-lossy-coercion`
+got CODE(0xADDR) CODE(0xADDR)
+
+@ str-globref | GlobRef | Str | value | yes: only the kind and the address stay
+by the same
+run open my $fh, "<", "/dev/null" or die; say "$fh ", "" . \*STDOUT;
+pvm coercionTargets[Str]; lossyCoercion: silent unless `--warn-lossy-coercion`
+got GLOB(0xADDR) GLOB(0xADDR)
+
+@ str-ioref | BlessedRef (a reference to an IO) | Str | value | yes: only the class, the kind and the address stay
+by the same
+run say "" . *STDOUT{IO}, " ", ref *STDOUT{IO};
+pvm coercionTargets[Str]; a bare IO is never a value
+got IO::File=IO(0xADDR) IO::File
+
+@ str-object | BlessedRef | Str | value | yes: only the class, the kind and the address stay
+by the same, when the class has no overload
+run say "" . bless({}, "My"), " ", "" . bless([], "My");
+pvm coercionTargets[Str]; lossyCoercion: silent unless `--warn-lossy-coercion`
+got My=HASH(0xADDR) My=ARRAY(0xADDR)
+
+@ str-classobj | Object | Str | value | yes: only the class, the kind and the address stay
+by the same
+run use feature 'class'; no warnings 'experimental'; class Point { field $x :param = 0; } say "" . Point->new(x => 1);
+pvm coercionTargets[Str]; lossyCoercion: silent unless `--warn-lossy-coercion`
+got Point=OBJECT(0xADDR)
+
+@ str-overload | BlessedRef with `""` | Str | value | whatever the method leaves out
+by `"..."`, `.`, `lc`, `join`, `print` and every builtin with a string slot; not `eq` (next row)
+run package M { use overload '""' => sub { "five" }; } my $o = bless {}, "M"; say "$o ", lc($o), " ", $o . "!", " ", $o x 2, " ", join("-", $o, $o);
+pvm coercionTargets[Str]; lossyCoercion: silent unless `--warn-lossy-coercion`
+got five five five! fivefive five-five
+
+@ str-overload-eq | BlessedRef with `""` | Str | value, or refused | whatever the method leaves out
+by `eq`, `ne`, `lt`, `gt`, `le`, `ge`, `cmp`: refused, unless the class has `cmp` or the operator, or says `fallback => 1`
+run package M { use overload '""' => sub { "five" }; } package F { use overload '""' => sub { "five" }, fallback => 1; } say +(bless {}, "F") eq "five" ? "eq" : "ne"; say +(bless {}, "M") eq "five" ? "eq" : "ne";
+pvm no: coercionTargets[Str] says it converts, and lossyCoercion keeps it silent
+got eq [dies: Operation "eq": no method found,\n\x09left argument in overloaded package M,\n\x09right argument has no overloaded magic]
+
+@ str-overload-num | BlessedRef with only `0+` | Str | value | whatever the method leaves out
+by the same; perl falls back to the next conversion
+run package M { use overload '0+' => sub { 7 }; } package B { use overload 'bool' => sub { !!1 }; } say "" . bless({}, "M"), " ", "" . bless({}, "B");
+pvm coercionTargets[Str]
+got 7 1
+
+@ str-overload-none | BlessedRef that overloads no conversion, such as one with only `+` | Str | value, or refused | yes: only the class, the kind and the address stay
+by the same: refused, unless the class says `fallback => 1`
+run package M { use overload '+' => sub { 7 }; } package F { use overload '+' => sub { 7 }, fallback => 1; } say "" . bless({}, "F"); say "" . bless({}, "M");
+pvm no: coercionTargets[Str] says it converts, and lossyCoercion keeps it silent
+got F=HASH(0xADDR) [dies: Operation """": no method found, argument in overloaded package M]
+
+@ str-regex | Regex | Str | value | the class name `Regexp`; the text still matches the same
+by the same
+run my $r = qr/a.b/i; my $s = "$r"; say "$s ", "A-B" =~ $s ? "still matches" : "no match", " [", ref($s), "]";
+pvm coercionTargets[Str]; lossyCoercion: silent unless `--warn-lossy-coercion`
+got (?^i:a.b) still matches []
+
+@ str-regex-blessed | Regex blessed into another class | Str | value | the class name
+by the same
+run say "" . bless(qr/a/, "My");
+pvm coercionTargets[Str]; lossyCoercion: silent unless `--warn-lossy-coercion`
+got (?^:a)
+
+@ str-glob | Glob | Str | value | no: the name comes back, the thing does not
+by the same
+run say "" . *STDOUT, " ", lc *STDOUT, " ", *STDOUT eq "*main::STDOUT" ? "equal" : "different";
+pvm not in coercionTargets (Glob is outside Scalar); special case numified
+got *main::STDOUT *main::stdout equal
+
+@ str-dualvar | DualVar | Str | value | the number
+by the same
+run use Scalar::Util 'dualvar'; my $d = dualvar(5, "x"); my $s = "$d"; say $s, " ", do { no warnings; $s + 0 }; $! = 2; say "$!";
+pvm coercionTargets[Str]; readLeg; lossyCoercion
+got x 0\nNo such file or directory
+
+@ str-vstring | v-string | Str | value | the spelling, unless read back with `%vd`
+by the same
+run my $v = v65.66.300; say length($v), " ", ord($v), " ", sprintf("%vd", $v), " ", ref(\$v), " ", v65.66 eq "AB" ? "eq" : "ne";
+pvm no type for a v-string; a Str
+got 3 65 65.66.300 VSTRING eq
+
+@ str-version | version object | Str | value | no
+by the same
+run say "$^V ", version->parse("1.2.3"), " ", version->parse("1.50");
+pvm coercionTargets[Str], as any BlessedRef
+got v5.42.0 1.2.3 1.50
+
+@ str-neg-word | Str | Str | value | no
+by unary `-` on a string that starts with a letter, `_`, `+` or `-`
+run say -"foo", " ", -"-foo", " ", -"+foo", " ", -"10x";
+pvm no: CORE.tpm declares prefix `-` as `(Num $x) Num`
+got -foo +foo -foo -10 [warns: Argument "10x" isn't numeric in negation (-)]
+
+@ str-incr | Str | Str | value | no
+by `++` on a string that matches `/^[a-zA-Z]*[0-9]*$/`; `--` has no such rule
+run my @a = ("az", "Zz", "a9", "zZ9", "9z"); $_++ for @a; say "@a"; my $d = "ab"; $d--; say $d;
+pvm CORE.tpm: prefix `++` is `(Scalar \$x) Str`
+got ba AAa b0 aaA0 10\n-1 [warns: Argument "9z" isn't numeric in preincrement (++)]
+
+@ str-incr-other | Undef, empty Str, Num as Str, Boolean | Num | value | that it was not a number
+by `++`, `--`
+run my ($u, $e, $n, $t) = (undef, "", "5.5", 1 == 1); my $old = $u++; $e++; $n++; $t++; say defined $old ? "old $old" : "old undef", " $u $e $n $t"; my $m; my $was = $m--; say defined $was ? $was : "undef", " $m";
+pvm CORE.tpm: postfix `++` is `(Scalar \$x) Boolean|Str|DualVar|Ref`
+got old 0 1 1 6.5 2\nundef -1
+
+@ str-target | Int, ArrayRef | Str | value | the old value: the variable now holds a string
+by the left side of `=~ s///`, `=~ tr///`, `chop`, `chomp`, `.=`, and `substr` as a target
+run my $n = 100; $n =~ s/0/1/; my $c = 123; chop $c; my $t = 1212; $t =~ tr/1/9/; my $r = [1]; $r =~ s/\(.*//; say "$n $c $t $r [", ref($r), "]"; my $q = [1]; substr($q, 0, 5) = "x"; say ref(\$q);
+pvm CORE.tpm: `=~ (Str $x, ...)`, `chop (List[Str] \(@args))`
+got 110 12 9292 ARRAY []\nSCALAR [warns: Attempt to use reference as lvalue in substr]
+
+@ str-repeat | Int, Boolean, Undef | Str | value | as any Str
+by the left side of `x`
+run say 12 x 3, " ", (1 == 1) x 3, " [", (1 == 2) x 3, "]"; my $u; my $s = $u x 2;
+pvm coercionTargets[Str]; CORE.tpm: `x (Str $s, Int $n)`
+got 121212 111 [] [warns: Use of uninitialized value $u in repeat (x)]
+
+@ str-hashkey | Int, Num, Boolean, ArrayRef | Str | value | yes for a reference; `1.0` and `1` are one key, `"1.0"` another
+by a hash subscript, `=>`, a hash slice, `exists`, `delete`, a hash built from a list
+run my %h; $h{1.0} = "a"; $h{"1.0"} = "b"; $h{1 == 2} = "c"; $h{[1]} = "d"; say join ",", sort keys %h; my ($k) = grep /ARRAY/, keys %h; say ref($k) || "not a reference";
+pvm key (vars.go): "a key is stringified, not numified, so it is not checked"
+got ,1,1.0,ARRAY(0xADDR)\nnot a reference
+
+@ str-hashkey-undef | Undef | Str | value | that it was undefined
+by a hash subscript
+run my ($u, %h); $h{$u} = 1; say "[", join(",", keys %h), "]";
+pvm not checked (key, vars.go)
+got [] [warns: Use of uninitialized value $u in hash element]
+
+@ str-hashkey-multi | List | Str | value | yes: the parts are joined by `$;`
+by a comma in a `$h{...}` subscript
+run my %h; $h{1, 2} = "x"; my ($k) = keys %h; say join "|", map ord, split //, $k;
+pvm no
+got 49|28|50
+
+@ str-interpolate-array | Array | Str | value | yes: the parts are joined by `$"`
+by `"@a"`, `"@{[ ... ]}"`, `"@h{...}"`, and an array inside a pattern
+run my @a = (1, 2, 3); say "@a"; { local $" = "-"; say "@a[0,1]" } my %h = (a => 1); say "%h"; say "1 2 3" =~ /^@a$/ ? "match" : "no match";
+pvm no: not in coercionTargets (Array is outside Scalar); the comment on `stringifiable` calls it no conversion of the array
+got 1 2 3\n1-2\n%h\nmatch
+
+@ str-reverse | List of Int | Str | value | where one item ends
+by `reverse` in scalar context
+run say scalar reverse 12, 34;
+pvm CORE.tpm: the `reverse` candidate that returns Str
+got 4321
+
+@ str-sort | Int | Str | value | no: the items come back as they were
+by `sort` without a comparator; `cmp`, `lt`, `eq`
+run say join " ", sort 10, 9, 2, 1; say 10 cmp 9, " ", "1.0" eq 1 ? "eq" : "ne", " ", "1.0" == 1 ? "==" : "!=";
+pvm subtype: Int is inside Str
+got 1 10 2 9\n-1 ne ==
+
+@ str-warn-die | ArrayRef, Undef | Str | value | as any Str, but `die` with one reference passes it on whole
+by `warn`, `die`
+run warn [1]; my $u; warn $u; eval { die [1] }; say ref $@; eval { die [1], "x" }; say ref($@) || "a string"; eval { die $u }; say $@ =~ /^Died/ ? "Died" : $@;
+pvm CORE.tpm: `die` and `warn` take `List[Str|Boolean|DualVar|Ref] @message`
+got ARRAY\na string\nDied [warns: ARRAY(0xADDR)] [warns: Use of uninitialized value $u in warn] [warns: Warning: something's wrong] [warns: Use of uninitialized value $u in die]
+
+@ str-sprintf-s | any scalar | Str | value | as any Str
+by `sprintf "%s"`, and the format itself
+run my $u; my @f = ("%s-%s", 1, 2); say sprintf("%s %s %s", 1.50, qr/a/, *STDOUT), " ", sprintf(5), " ", sprintf(@f); my $s = sprintf "%s", $u; $s = sprintf "%s %s", 1;
+pvm CORE.tpm: `sprintf (Str $format, List @list)`; the list is not checked against the format
+got 1.5 (?^:a) *main::STDOUT 5 3 [warns: Use of uninitialized value $u in sprintf] [warns: Missing argument in sprintf]
+
+@ str-env | ArrayRef, Int | Str | value | yes: a string is stored at once; undef stays undef
+by assigning to an element of `%ENV`
+run $ENV{X} = [1]; say ref($ENV{X}) || "a string", " $ENV{X}"; $ENV{Y} = undef; say defined $ENV{Y} ? "defined [$ENV{Y}]" : "undef"; $ENV{Z} = 1.50; say $ENV{Z};
+pvm no
+got a string ARRAY(0xADDR)\nundef\n1.5
+
+@ str-command | Int, ArrayRef | Str | value | as any Str
+by `system`, `qx`, `<$pattern>`
+run system "echo", 1.50, [1]; my $n = 2.50; print `echo $n`; say join ",", glob("a{1,2}");
+pvm CORE.tpm: `system (Str $program: List[Str] @args)`
+got 1.5 ARRAY(0xADDR)\n2.5\na1,a2
+
+@ str-path | Int, Num | Str | value | no
+by `open`, `mkdir`, `stat`, `-e`, `unlink` and the other file builtins
+run mkdir 1.50; say -d "1.5" ? "made 1.5" : "no"; say -e 7 ? "there" : "not there"; open my $f, "<", "a\0b" or say "failed: ", $!+0;
+pvm subtype: Num is inside Str; CORE.tpm: `mkdir (Str $dir)`
+got made 1.5\nnot there\nfailed: 2 [warns: Invalid \0 character in pathname for open: a\0b]
+
+@ str-path-undef | Undef | Str | value | that it was undefined
+by `stat`, `-e`, `unlink`; `open` with undef makes a temporary file instead
+run my $u; my $x = -e $u; my $n = unlink $u; open my $f, "+<", undef or die; print $f "abc"; seek $f, 0, 0; say <$f>;
+pvm coercionTargets[Str]
+got abc [warns: Use of uninitialized value $u in -e] [warns: Use of uninitialized value $u in unlink]
+
+@ str-record | Int, ArrayRef, ScalarRef | Str | value | no
+by `$/`, `$,`, `$\`; `$/` takes a reference to a number as a record size
+run { local $, = 1; local $\ = 2; print "a", "b" } say ""; { local $/ = \2; open my $f, "<", \"abcd"; say scalar <$f> } eval { $/ = [] }; print $@; eval { $/ = \0 }; print $@;
+pvm no
+got a1b2\nab\nSetting $/ to an ARRAY reference is forbidden.\nSetting $/ to a reference to zero is forbidden
+
+@ str-trim | Int | Str | value | no
+by `builtin::trim`, `builtin::stringify`
+run no warnings 'experimental'; say builtin::trim(" 1.50 "), builtin::trim(1.50), " ", builtin::created_as_string(builtin::stringify(5)) ? "a string" : "a number";
+pvm no: `builtin::` functions are not in CORE.tpm
+got 1.501.5 a string
+
+@ str-formline | Num | Str | value | yes: what does not fit the picture is cut or rounded
+by `formline`
+run formline "@## @.## @<<<|", 3.7, 0.456, "abcdefg"; say $^A;
+pvm CORE.tpm: `formline (Str $picture, List @list)`
+got   4 0.46 abcd|
+
+== To Num
+
+@ num-str | Str | Num | value | the spelling
+by `+ - * / % **`, `== < <=>`, unary `-`, `abs`, `sqrt`, `int` and every other number slot (see sweep-infix-right)
+run say join " ", "42" + 0, "3.14" + 0, "1e3" + 0, ".5" + 0, "+5" + 0, "007" + 0, "1." + 0;
+pvm coercionTargets[Num]; numericString judges a literal; lossyCoercion keeps a variable silent
+got 42 3.14 1000 0.5 5 7 1
+
+@ num-str-space | Str | Num | value | the blanks
+by the same
+run say join " ", " 12" + 0, "12 " + 0, "\t12\n" + 0;
+pvm numericString
+got 12 12 12
+
+@ num-str-partial | Str | Num | value | yes: all after the leading number
+by the same
+run say join " ", "3abc" + 0, "1_000" + 0, "1,000" + 0, "1e" + 0, "12 34" + 0;
+pvm coercionTargets[Num]; numericString: a literal is reported as a Warning, a variable is not
+got 3 1 1 1 12 [warns: Argument "3abc" isn't numeric in addition (+)] [warns: Argument "1_000" isn't numeric in addition (+)] [warns: Argument "1,000" isn't numeric in addition (+)] [warns: Argument "1e" isn't numeric in addition (+)] [warns: Argument "12 34" isn't numeric in addition (+)]
+
+@ num-str-none | Str | Num | value | yes: all of it
+by the same
+run say join " ", "abc" + 0, "" + 0, " " + 0, "." + 0;
+pvm coercionTargets[Num]; numericString: a literal is reported as a Warning, a variable is not
+got 0 0 0 0 [warns: Argument "abc" isn't numeric in addition (+)] [warns: Argument "" isn't numeric in addition (+)] [warns: Argument " " isn't numeric in addition (+)] [warns: Argument "." isn't numeric in addition (+)]
+
+@ num-str-prefix | Str | Num | value | yes: perl reads the 0 and stops
+by the same; `hex` and `oct` read these
+run say join " ", "0x10" + 0, "0b101" + 0, "0o17" + 0, "|", hex("0x10"), oct("0b101"), oct("0o17");
+pvm numericString
+got 0 0 0 | 16 5 15 [warns: Argument "0x10" isn't numeric in addition (+)] [warns: Argument "0b101" isn't numeric in addition (+)] [warns: Argument "0o17" isn't numeric in addition (+)]
+
+@ num-str-zero | Str | Num | value | the words
+by the same
+run say join " ", "0 but true" + 5, "0E0" + 5, "0 but false" + 5;
+pvm numericString
+got 5 5 5 [warns: Argument "0 but false" isn't numeric in addition (+)]
+
+@ num-str-inf | Str | Inf, NaN | value | the spelling
+by the same
+run say join " ", "inf" + 0, "-Infinity" + 0, "nan" + 0, "INF" + 0, "infx" + 0, "nanx" + 0;
+pvm coercionTargets[Num] (Str to Num; the table does not say the result may be Inf or NaN); numericString
+got Inf -Inf NaN Inf Inf NaN [warns: Argument "infx" isn't numeric in addition (+)] [warns: Argument "nanx" isn't numeric in addition (+)]
+
+@ num-str-overflow | Str | Num, Inf | value | yes: digits, or all of it
+by the same
+run say join " ", "1e1000" + 0, "1e-400" + 0, "18446744073709551615" + 0, "18446744073709551616" + 0, "9007199254740993" + 0, "0.1234567890123456789" + 0;
+pvm coercionTargets[Num]
+got Inf 0 18446744073709551615 1.84467440737096e+19 9007199254740993 0.123456789012346
+
+@ num-str-negzero | Str | Num | value | the sign
+by the same
+run my $a = "-0" + 0; my $b = "-0.0" + 0; my $c = "-0.0" * 1; say "$a $b $c";
+pvm coercionTargets[Num]
+got 0 0 0
+
+@ num-str-digits | Str of non-ASCII digits | Num | value | yes: all of it
+by the same
+run my $s = "\x{0663}"; say $s =~ /^\d$/ ? "a digit to a pattern" : "no digit", " ", $s + 0;
+pvm coercionTargets[Num]
+got a digit to a pattern 0 [warns: Argument "\x{663}" isn't numeric in addition (+)]
+
+@ num-undef | Undef | Num | value | that it was undefined
+by the same
+run my $u; say $u + 1, " ", $u == 0 ? "== 0" : "!= 0";
+pvm coercionTargets[Num]; reported as an Error by operandMismatch
+got 1 == 0 [warns: Use of uninitialized value $u in addition (+)] [warns: Use of uninitialized value $u in numeric eq (==)]
+
+@ num-bool | Boolean | Num | value | that it was a Boolean
+by the same
+run say +(1 == 1) + 1, " ", (1 == 2) + 1, " ", 0 + (1 == 2);
+pvm coercionTargets[Num]; numified takes it without a report
+got 2 1 0
+
+@ num-ref | ArrayRef, HashRef, ScalarRef, CodeRef, GlobRef | Num | value | yes: the address is all that stays
+by the same
+run use Scalar::Util 'refaddr'; for my $r ([], {}, \1, sub {}, \*STDOUT) { print $r + 0 == refaddr($r) ? "address " : "other " } my $a = []; my $b = $a; say $a == $b ? "same thing" : "";
+pvm coercionTargets[Num]; lossyCoercion: silent unless `--warn-lossy-coercion`
+got address address address address address same thing
+
+@ num-regex | Regex | Num | value | yes: the address is all that stays
+by the same
+run use Scalar::Util 'refaddr'; my $r = qr/12/; say $r + 0 == refaddr($r) ? "address" : $r + 0;
+pvm coercionTargets[Num]; lossyCoercion: silent unless `--warn-lossy-coercion`
+got address
+
+@ num-object | BlessedRef, Object | Num | value | yes: the address is all that stays
+by the same, when the class has no overload
+run use feature 'class'; no warnings 'experimental'; use Scalar::Util 'refaddr'; class P {} for my $o (P->new, bless {}, "My") { print $o + 0 == refaddr($o) ? "address " : "other " }
+pvm coercionTargets[Num]; lossyCoercion: silent unless `--warn-lossy-coercion`
+got address address
+
+@ num-overload | BlessedRef with `0+` and `fallback => 1` | Num | value | whatever the method leaves out
+by the operators and the number slots of builtins
+run package M { use overload '0+' => sub { 7 }, fallback => 1; } my $o = bless {}, "M"; say $o + 1, " ", sqrt($o) > 2 ? "sqrt" : "", " ", $o == 7 ? "==" : "!=", " ", -$o;
+pvm coercionTargets[Num]; lossyCoercion: silent unless `--warn-lossy-coercion`
+got 8 sqrt == -7
+
+@ num-overload-plain | BlessedRef with `0+` and no `fallback` | Num | value, or refused | whatever the method leaves out
+by a builtin's number slot such as `chr` or `int`: converts. By an operator (`+`, `==`, `-$o`) and by `abs`, `sqrt`, `sin`, `cos`, `exp`, `log`, `atan2`, which can be overloaded themselves: refused
+run package M { use overload '0+' => sub { 65 }; } my $o = bless {}, "M"; my @a = (0 .. 70); say chr($o), " ", int($o), " ", $a[$o], " ", sprintf("%d", $o); for my $c (sub { $o + 1 }, sub { $o == 1 }, sub { -$o }, sub { sqrt $o }) { eval { $c->() }; print $@ =~ /^(.*?),/, "; " }
+pvm no: coercionTargets[Num] says it converts, and lossyCoercion keeps it silent; the comment in operandMismatch gives `$money + 1` as 6
+got A 65 65 65\nOperation "+": no method found; Operation "==": no method found; Operation "neg": no method found; Operation "sqrt": no method found;
+
+@ num-overload-incr | BlessedRef with `0+` and `fallback => 1` | Num | value | yes: the overload is passed over and the address counts
+by `++`, `--`, when the class has neither `++` nor `+`
+run use Scalar::Util 'refaddr'; package M { use overload '0+' => sub { 7 }, fallback => 1; } my $o = bless {}, "M"; my $c = $o; $c++; say $c == refaddr($o) + 1 ? "the address and one" : $c; my $d = $o; $d += 1; say $d;
+pvm no
+got the address and one\n8
+
+@ num-overload-str | BlessedRef with only `""` and `fallback => 1` | Num | value | as Str to Num
+by the same; the object becomes a string, then the string a number
+run package M { use overload '""' => sub { "7 dwarfs" }, fallback => 1; } my $o = bless {}, "M"; say $o + 1;
+pvm coercionTargets[Num]; lossyCoercion: silent unless `--warn-lossy-coercion`
+got 8 [warns: Argument "7 dwarfs" isn't numeric in addition (+)]
+
+@ num-overload-refused | BlessedRef with `fallback => 0` | Num | refused | -
+by the same
+run package M { use overload '""' => sub { "7" }, fallback => 0; } my $o = bless {}, "M"; say "$o"; say $o + 1;
+pvm no: coercionTargets[Num] says it converts
+got 7 [dies: Operation "+": no method found,\n\x09left argument in overloaded package M,\n\x09right argument has no overloaded magic]
+
+@ num-overload-fallback | BlessedRef with only `""`, each `fallback` | Str | value | as Str
+by `.` and `eq`, which the class does not overload
+run for my $f (undef, 1, 0) { my $c = "M" . ($f // "u"); eval qq{package $c; use overload '""' => sub { "s" }, fallback => \$f; 1} or die; my $o = bless [], $c; print defined $f ? $f : "undef", ": ", eval { $o . "x" } // "dies", ", ", (eval { $o eq "s" } // !!0) ? "eq" : "dies or ne", "; " }
+pvm no: overload tables are not read
+got undef: sx, dies or ne; 1: sx, eq; 0: dies, dies or ne;
+
+@ num-overload-nomethod | BlessedRef with `nomethod` | none | value | -
+by any operator the class does not overload
+run package M { use overload '""' => sub { "7" }, 'nomethod' => sub { "nomethod($_[3])" }; } my $o = bless {}, "M"; say $o + 1, " ", $o . "x", " ", -$o, " $o ", $o ? "bool" : "";
+pvm no: overload tables are not read
+got nomethod(+) 7x nomethod(neg) 7 bool
+
+@ num-glob | Glob | Num | value | yes: the name is no number
+by the same
+run say *STDOUT + 1;
+pvm not in coercionTargets (Glob is outside Scalar); the comment on numified says it is kept as a mismatch, but a Glob in a variable is not reported
+got 1 [warns: Argument "*main::STDOUT" isn't numeric in addition (+)]
+
+@ num-dualvar | DualVar | Num | value | the string
+by the same
+run use Scalar::Util 'dualvar'; my $d = dualvar(5, "x"); say $d + 1, " ", 0 + $d; { no warnings; say "$d" + 1 } $! = 2; say $! + 0;
+pvm coercionTargets[Num]; readLeg; lossyCoercion
+got 6 5\n1\n2
+
+@ num-vstring | v-string | Num | value | as Str to Num
+by the same
+run say v49.50 + 1; my $x = v1.2 + 0;
+pvm no type for a v-string
+got 13 [warns: Argument "^A^B" isn't numeric in addition (+)]
+
+@ num-version | version object | Num | refused | -
+by `+`; comparison works on the version itself
+run say $^V > 5 ? "later than 5" : "not", " ", $^V > v5.36 ? "later than v5.36" : "not", " ", $]; my $x = $^V + 1;
+pvm no: coercionTargets[Num] says a BlessedRef converts
+got later than 5 later than v5.36 5.042000 [dies: operation not supported with version object]
+
+@ num-looks | any scalar | Num | none | no
+by `Scalar::Util::looks_like_number` asks without converting
+run use Scalar::Util 'looks_like_number'; for ("3", "3abc", "", " 3", "3 ", "0x10", "inf", undef, [], 1 == 2, "0 but true") { print looks_like_number($_) ? 1 : 0 }
+pvm numericString copies its rule
+got 10011010001
+
+@ num-rand | Str, Undef, Num | Num | value | nothing more than Str to Num; `rand` reads 0 as 1
+by `rand`, `atan2`, `sqrt`, `log`, `exp`, `sin`, `cos`
+run say rand(0) < 1 ? "below 1" : "", " ", rand("0abc") < 1 ? "below 1" : "", " ", sqrt("16") + cos("0"); my $l = eval { log("abc") }; print $@;
+pvm coercionTargets[Num]
+got below 1 below 1 5\nCan't take log of 0 [warns: Argument "0abc" isn't numeric in rand] [warns: Argument "abc" isn't numeric in log]
+
+@ num-select | Num, Str | Num | value | no: the fraction is kept
+by the fourth argument of `select`
+run use Time::HiRes 'time'; my $t = time; select undef, undef, undef, "0.05"; my $d = time - $t; say $d >= 0.045 && $d < 1 ? "slept the fraction" : "slept $d";
+pvm CORE.tpm: `select ($r, $w, $e, Num|Undef $timeout)`
+got slept the fraction
+
+@ num-literal | text of the program | Int, Num | value | the spelling
+by a number in the source, and `overload::constant` can make it an object
+run BEGIN { overload::constant(integer => sub { "int($_[0])" }, float => sub { "float($_[0])" }) if require overload } say 5, " ", 1.50; my $n = 0x10;
+pvm no: overload tables are not read
+got int(5) float(1.50)
+
+== To Int
+
+@ int-num | Num | Int | value | yes: the fraction, cut toward zero
+by `int`, `x`, an array index, `substr`, `splice`, `chr`, `sprintf "%d"`, `..`, `% & | ^ ~ << >>` and every other whole-number slot
+run my @a = (0 .. 5); say join " ", int(3.7), int(-3.7), "ab" x 2.9, $a[1.9], $a[-1.9], substr("abcdef", 1.9, 2.9), chr(65.9), sprintf("%d", -3.7), "@{[1.9 .. 4.9]}";
+pvm coercionTargets[Int]; numified takes it without a report
+got 3 -3 abab 1 5 bc A -3 1 2 3 4
+
+@ int-num-ops | Num | Int | value | yes: the fraction, cut toward zero
+by `% & | ^ ~ << >>`
+run say join " ", 7.9 % 3.9, 5.9 & 7.9, 5.9 | 0, 1.9 ^ 0, 1.9 << 2.9, 8.9 >> 1.9, -7.9 % 3;
+pvm coercionTargets[Int]; CORE.tpm declares `%` with Num operands, though it cuts them
+got 1 5 5 1 4 4 2
+
+@ int-round | Num | Str | value | yes: half goes to the even digit
+by `sprintf "%.0f"`, which rounds and does not cut
+run say join " ", map sprintf("%.0f", $_), 0.5, 1.5, 2.5, 2.6, -2.5;
+pvm numericFormatType calls it a Num
+got 0 2 2 3 -2
+
+@ int-imprecise | Num | Int | value | yes: a number just below a whole one is cut to the one below
+by `int`, `%d`
+run say int(19.99 * 100), " ", sprintf("%d", 0.29 * 100), " ", 19.99 * 100;
+pvm coercionTargets[Int]
+got 1998 28 1999
+
+@ int-big | Num beyond 64 bits | Int | value | yes: the nearest 64-bit number, and -1 for `"%d"` of a large one; `int` keeps the number
+by `int`, `& | <<`, `%`, `sprintf "%d"`
+run say join " ", int(1e20), 1e20 & -1, 1e20 % 7, sprintf("%d", 1e20), sprintf("%d", -1e20), -1e20 | 0;
+pvm coercionTargets[Int] does not say it
+got 1e+20 18446744073709551615 2 -1 -9223372036854775808 9223372036854775808
+
+@ int-unsigned | Int below zero | unsigned integer | value | the sign
+by `& | ^ ~ << >>`, `sprintf "%u"`, `"%x"`
+run no warnings 'portable'; say join " ", -1 | 0, -1 & 255, ~0, ~5, -1 >> 1, -1 << 1, sprintf("%u", -1), sprintf("%x", -1);
+pvm no: the lattice has one Int; CORE.tpm says Int
+got 18446744073709551615 255 18446744073709551615 18446744073709551610 9223372036854775807 18446744073709551614 18446744073709551615 ffffffffffffffff
+
+@ int-signed | Int, Num | signed integer | value | the fraction, and what is above the largest signed integer
+by `use integer`: `+ - * / %`, unary `-`, comparisons and the bit operators; not by `**` or `sqrt`
+run use integer; say join " ", 10 / 3, -7 / 2, -7 % 3, 1.9 + 1.9, ~0, 18446744073709551615 + 0, "3.9" * 2, -1 >> 1, 1.9 == 1.1 ? "equal" : "different", 2.9 ** 2, sqrt(2);
+pvm no: `use integer` changes no operator's type
+got 3 -3 -1 2 -1 -1 6 -1 equal 8.41 1.4142135623731
+
+@ int-shift | Int | Int | value | yes: a count past 64 gives 0, a count below 0 turns the direction
+by the right side of `<<`, `>>`
+run say join " ", 1 << 64, 1 << 63, 8 << -1, 8 >> -1, 1 << "2";
+pvm CORE.tpm: `<< (Int $x, Int $y) Int`
+got 0 9223372036854775808 4 16 4
+
+@ int-inf | Inf, NaN | Int | value | yes: NaN is read as 0, Inf as the largest or smallest 64-bit number, and `x` reads both as 0; `int` and `"%d"` keep them
+by `int`, `x`, `& | <<`, `sprintf "%d"`, an array index
+run no warnings 'void'; my $i = 9**9**9; my $n = $i - $i; my @a = (7, 8); say join " ", int($i), int($n), $i | 0, $n | 0, -$i | 0, sprintf("%d", $i), sprintf("%d", $n); my $s = "ab" x $i; $s = "ab" x $n; say "[$s]"; say defined $a[$n] ? $a[$n] : "undef";
+pvm coercionTargets[Int] takes Inf and NaN as part of Scalar
+got Inf NaN 18446744073709551615 0 9223372036854775808 Inf NaN\n[]\n7 [warns: Negative repeat count does nothing]
+
+@ int-inf-refused | Inf, NaN | Int | refused, but for some | -
+by `chr`, `..`, `pack`, `sprintf "%c"`; `%` and `"%x"` give a value
+run my $i = 9**9**9; my $n = $i - $i; for my $c (sub { chr $i }, sub { chr $n }, sub { my @l = 1 .. $i; "@l" }, sub { my @l = $n .. 1; "@l" }, sub { pack "C", $i }, sub { sprintf "%c", $i }, sub { sprintf "%x", $i }, sub { 5 % $i }, sub { $i % 5 }) { my $r = eval { $c->() }; print defined $r ? "gives $r; " : $@ =~ s/ at .*\n/; /r }
+pvm coercionTargets[Int] says they convert
+got Cannot chr Inf; Cannot chr NaN; Range iterator outside integer range; gives 0 1; Cannot pack Inf with 'C'; Cannot printf Inf with 'c'; gives Inf; gives 5; gives NaN;
+
+@ int-str | Str | Int | value | as Str to Num, then the fraction
+by the same as Num to Int
+run my @a = (5, 6, 7); say join " ", $a["1"], $a["1.9"], "ab" x "2", int("12.9xyz"), chr("65"), substr("abc", "1abc");
+pvm coercionTargets[Int]
+got 6 6 abab 12 A bc [warns: Argument "12.9xyz" isn't numeric in int] [warns: Argument "1abc" isn't numeric in substr]
+
+@ int-str-quiet | Str that is no number | Int, Num | value | yes, with no "isn't numeric" warning
+by `--`, which is silent, and `srand`, which reads the string as too large a number; `++` does warn
+run my $s = "3abc"; $s--; my $t = "abc"; $t--; my $u = "3abc"; $u++; say "$s $t $u ", srand("3abc");
+pvm coercionTargets[Int]
+got 2 -1 4 18446744073709551615 [warns: Argument "3abc" isn't numeric in preincrement (++)] [warns: Integer overflow in srand]
+
+@ int-undef | Undef | Int | value | that it was undefined
+by the same
+run my $u; my @a = (5, 6); say join " ", $a[$u], "[" . "ab" x $u . "]", int($u), chr($u) eq "\0" ? "NUL" : "other", substr("abc", $u);
+pvm coercionTargets[Int]; reported as a mismatch
+got 5 [] 0 NUL abc [warns: Use of uninitialized value $u in array element] [warns: Use of uninitialized value $u in repeat (x)] [warns: Use of uninitialized value $u in int] [warns: Use of uninitialized value $u in chr] [warns: Use of uninitialized value $u in substr]
+
+@ int-bool | Boolean | Int | value | that it was a Boolean
+by the same
+run my @a = (5, 6); say join " ", $a[1 == 1], $a[1 == 2], "-" x (3 > 2), "[" . "-" x (3 < 2) . "]", chr(1 == 1) eq "\1" ? "chr 1" : "";
+pvm coercionTargets[Int]; numified takes it without a report
+got 6 5 - [] chr 1
+
+@ int-ref | ArrayRef | Int | value | yes: the address is all that stays
+by the same
+run use Scalar::Util 'refaddr'; my $r = []; my @a = (5); say int($r) == refaddr($r) ? "address" : "other", " ", ($r | 0) == refaddr($r) ? "address" : "other", " ", defined $a[$r] ? "found" : "no such element";
+pvm coercionTargets[Int]; checkIndex reports a reference used as an array index
+got address address no such element [warns: Use of reference "ARRAY(0xADDR)" as array index]
+
+@ int-index-neg | Int below zero | array index | value | no: it counts from the end
+by an array subscript, `splice`, `substr`
+run my @a = (1, 2, 3); say join " ", $a[-1], defined $a[-4] ? "" : "undef", splice(@a, -1), substr("abc", -2); eval { $a[-5] = 1 }; print $@; my $s = substr "abc", 5; say defined $s ? "" : "undef";
+pvm no
+got 3 undef 3 bc\nModification of non-creatable array value attempted, subscript -5.\nundef [warns: substr outside of string]
+
+@ int-repeat | Int below zero | repeat count | value | yes: read as 0
+by `x`
+run my $n = -1; my $s = "ab" x $n; my @l = (1, 2) x $n; say "[$s] [@l]"; my @m = (1, 2) x "2.9"; say "@m";
+pvm CORE.tpm: `x (Str $s, Int $n)`, `x (List @l, Int $n)`
+got [] []\n1 2 1 2 [warns: Negative repeat count does nothing] [warns: Negative repeat count does nothing]
+
+@ int-hex | Str | Int | value | the digits perl cannot read
+by `hex`, `oct`
+run say join " ", hex("ff"), hex("0xFF"), hex("fz"), oct("755"), oct("0x1f"), oct("789"), hex(""), hex(10);
+pvm CORE.tpm: `hex (Str $string) Int|Inf`
+got 255 255 15 493 31 7 0 16 [warns: Illegal hexadecimal digit 'z' ignored] [warns: Illegal octal digit '8' ignored]
+
+@ int-hex-big | Str | Num | value | digits
+by `hex`, `oct`
+run say hex("ffffffffffffffffff");
+pvm CORE.tpm: `hex (Str $string) Int|Inf`, though this result is a Num past 64 bits
+got 4.72236648286965e+21 [warns: Integer overflow in hexadecimal number] [warns: Hexadecimal number > 0xADDR non-portable]
+
+@ int-range | Str, Undef, Num | Int | value | the fraction
+by `..` in list context, when both ends look like numbers
+run say join "|", map "@$_", ["2" .. "4"], ["1.9" .. "3.9"], [-2.9 .. 0], [undef .. 2], ["3" .. "a"], ["10" .. "2"];
+pvm CORE.tpm: `.. (Str $x, Str $y) List`
+got 2 3 4|1 2 3|-2 -1 0|0 1 2|3 4 5 6 7 8 9| [warns: Use of uninitialized value in range (or flop)]
+
+@ int-range-str | Str | Str | value | no
+by `..` in list context, when the left end does not look like a number: the magic of `++`
+run say join "|", map "@$_", ["a" .. "e"], ["aa" .. "ad"], ["01" .. "03"], ["x" .. "ab"], ["a" .. "3"], ["09" .. "08"], ["" .. "b"];
+pvm CORE.tpm: `.. (Str $x, Str $y) List`
+got a b c d e|aa ab ac ad|01 02 03|x y z aa ab|a b c d e f g h i j k l m n o p q r s t u v w x y z|09 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99|
+
+@ int-range-ref | BlessedRef | Int or Str | value | as Num
+by `..` in list context
+run package M { use overload '0+' => sub { 3 }, '""' => sub { "str" }, fallback => 1; } my $o = bless {}, "M"; my @l = 1 .. $o; say "@l"; @l = $o .. 4; say "@l";
+pvm CORE.tpm: `.. (Str $x, Str $y) List`
+got 1 2 3\n3 4
+
+@ int-flipflop | Int constant | Boolean | value | the number: it is compared with `$.`
+by `..` and `...` in scalar context, when an end is a constant number
+run open my $f, "<", \"a\nb\nc\nd\n"; while (<$f>) { chomp; print "$_ " if 2 .. 3 } my $x = 2 .. 3; say "[$x]";
+pvm CORE.tpm: `.. (Any $x, Any $y) Str`; the comparison with `$.` is not known
+got b c []
+
+@ int-sort | Num, Str, Undef | signed integer | value | yes: the fraction, so 0.5 means equal
+by what a `sort` comparator returns
+run say join " ", sort { ($a - $b) / 2 } 3, 2, 1; say join " ", sort { ($a - $b) / 2 } 9, 5, 1; my @l = sort { "abc" } 2, 1; @l = sort { undef } 2, 1; say "@l";
+pvm CORE.tpm: `sort (Code &block, ...)`: what the block returns is not checked
+got 1 3 2\n1 5 9\n2 1 [warns: Argument "abc" isn't numeric] [warns: Use of uninitialized value in sort]
+
+@ int-sort-obj | BlessedRef, Boolean | signed integer | value | as Num
+by what a `sort` comparator returns
+run package M { use overload '0+' => sub { 1 }; } my $o = bless {}, "M"; say join " ", sort { $o } 1, 2; say join " ", sort { $a > $b } 3, 1, 2;
+pvm no: the block's value is not checked
+got 2 1\n1 3 2
+
+@ int-sleep | Num, Str, Undef | Int | value | yes: the fraction, so 0.9 does not sleep
+by `sleep`, `alarm`
+run use Time::HiRes; my $t = Time::HiRes::time(); my $r = sleep 0.9; say "$r ", Time::HiRes::time() - $t < 0.5 ? "did not sleep" : "slept"; sleep "0abc"; my $u; sleep -1; say alarm(0.9), alarm(0);
+pvm coercionTargets[Int]; CORE.tpm: `sleep (Optional[Int] $seconds)`
+got 0 did not sleep\n00 [warns: Argument "0abc" isn't numeric in sleep] [warns: sleep() with negative argument]
+
+@ int-mode | Str | file mode | value | yes: `"0644"` is read as decimal 644
+by `chmod`, `mkdir`, `umask`, `sysopen`
+run umask 0; open my $f, ">", "f"; close $f; chmod 0644, "f"; printf "%04o ", (stat "f")[2] & 07777; chmod "0644", "f"; printf "%04o ", (stat "f")[2] & 07777; chmod oct("0644"), "f"; printf "%04o ", (stat "f")[2] & 07777; mkdir "d", "0755"; printf "%04o ", (stat "d")[2] & 07777; umask "022"; printf "%04o", umask;
+pvm coercionTargets[Int] by way of Str; `chmod (List @list)` is not checked
+got 0644 1204 0644 1363 0026
+
+@ int-exit | Num, Str, Undef, Int | exit status | value | yes: the fraction, then all but 8 bits
+by `exit`, `$?`
+run for my $c ("exit 3.9", "exit 256", "exit 257", "exit -1", "exit '3abc'", "exit undef", '$? = 300; print $?') { system $^X, "-e", $c; print " ", $? >> 8 }
+pvm CORE.tpm: `exit (Int $status)`
+got  3 0 1 255 3 0300 0
+
+@ int-time | Num, Str, Undef | Int | value | yes: the fraction
+by `localtime`, `gmtime`, `utime`
+run say scalar gmtime(1.9), "; ", scalar gmtime("86400abc"), "; ", scalar gmtime(-1.9), "; ", (gmtime 1.9)[0]; my $u; my $x = gmtime($u); $x = gmtime(1e30); say defined $x ? $x : "undef";
+pvm coercionTargets[Int]; CORE.tpm: `gmtime (Int $time)`
+got Thu Jan  1 00:00:01 1970; Fri Jan  2 00:00:00 1970; Wed Dec 31 23:59:58 1969; 1\nundef [warns: Argument "86400abc" isn't numeric in gmtime] [warns: Use of uninitialized value $u in gmtime] [warns: gmtime(1000000000000000019884624838656) too large] [warns: gmtime(1000000000000000019884624838656) failed]
+
+@ int-signal | Str, Int | signal number | value | no
+by the first argument of `kill`
+run say kill("ZERO", $$), " ", kill(0, $$), " ", kill("0", $$); eval { kill "NOSUCH", $$ }; print $@; local $SIG{USR1} = sub { print "got USR1 " }; kill "SIGUSR1", $$; kill USR1 => $$;
+pvm no: CORE.tpm declares `kill (List @list)`
+got 1 1 1\nUnrecognized signal name "NOSUCH".\ngot USR1 got USR1
+
+@ int-uid | Str | Int | value | yes: a user name is no number, it reads as 0
+by `chown`, `getpwuid`
+run my $n = chown "nobody", -1, "no-such-file"; my @p = getpwuid "abc"; say $p[2];
+pvm no: `chown (List @list)` is not checked; `getpwuid (Int $uid)` is
+got 0 [warns: Argument "nobody" isn't numeric in chown] [warns: Argument "abc" isn't numeric in getpwuid]
+
+@ int-chr | Int | Str (one character) | value | no, but for a number that is no code point
+by `chr`, `sprintf "%c"`, `pack "U"`
+run say join " ", chr(65), chr("65abc"), ord(chr(256)), ord(chr(-1)), length(chr(1114112)), sprintf("%c", 66.9), ord(pack("U", 300));
+pvm CORE.tpm: `chr (Int $code) Str`
+got A A 256 65533 1 B 300 [warns: Argument "65abc" isn't numeric in chr] [warns: Invalid negative number (-1) in chr]
+
+@ int-ord | Str | Int | value | yes: all after the first character
+by `ord`
+run my $u; say join " ", ord("abc"), ord(""), ord(5), ord(1 == 2), ord([]), ord($u);
+pvm CORE.tpm: `ord (Str $string) Int`
+got 97 0 53 0 65 0 [warns: Use of uninitialized value $u in ord]
+
+@ int-pack | Num, Str, Int | bytes | value | yes: what does not fit the field
+by `pack`
+run say join " ", map unpack("H*", $_), pack("C", 300), pack("c", 200), pack("n", 70000), pack("N", "12abc"), pack("N", 3.9), pack("N", -1), pack("a2", "abc"), pack("a4", 12), pack("f", 0.1), pack("H2", "zz"); say eval { pack "w", -1 } // $@;
+pvm CORE.tpm: `pack (Str $template, List @list)`: the list is not checked
+got 2c c8 1170 0000000c 00000003 ffffffff 6162 31320000 cdcccc3d 33\nCannot compress negative numbers in pack [warns: Character in 'C' format wrapped in pack] [warns: Character in 'c' format wrapped in pack] [warns: Argument "12abc" isn't numeric in pack]
+
+@ int-unpack | Str | Int, Num, Str | value | no
+by `unpack`
+run say join " ", unpack("n a2", "\1\2ab"), unpack("N", "abcd"), unpack("%8C*", "abc"), unpack("a*", 1.50);
+pvm CORE.tpm: `unpack (Str $template, Str $string) List`
+got 258 ab 1633837924 38 1.5
+
+@ int-vec | Str, Num, Int | Int | value | the fraction of the offset
+by `vec`
+run my $s = "a"; say vec($s, 0, 8), " ", vec("abc", 1.9, 8), " ", vec(12, 0, 8), " ", vec($s, 9, 8); vec($s, 1, 8) = 98.9; vec($s, 2, 8) = 355; say $s; my $v; vec($v, 0, 1) = 1; say length $v; say eval { vec($s, 0, 3) } // $@; say eval { vec($s, -1, 8) } // $@;
+pvm CORE.tpm: `vec (Str $string, Int $offset, Int $bits) Int`
+got 97 98 49 0\nabc\n1\nIllegal number of bits in vec.\n\n0
+
+@ int-sprintf-d | Str, Undef, Boolean, ArrayRef | Int | value | as Num, then the fraction
+by `sprintf "%d"`, and `%*d` for the width
+run my $u; say sprintf "%d %d %d %*d|", "3abc", 1 == 1, "4.9", "3.9", 7; my $s = sprintf "%d", $u; say sprintf("%d", []) > 1000 ? "address" : "small"; say sprintf("%d"), sprintf("%z", 1);
+pvm CORE.tpm: `sprintf (Str $format, List @list)`; the list is not checked against the format
+got 3 1 4   7|\naddress\n0%z [warns: Argument "3abc" isn't numeric in sprintf] [warns: Use of uninitialized value $u in sprintf] [warns: Missing argument in sprintf] [warns: Invalid conversion in sprintf: "%z"]
+
+@ int-arraylen | Num, Str, Undef | Int | value | the fraction; elements past the new end
+by assigning to `$#a`
+run my @a = (1 .. 5); $#a = 2.9; print "@a|"; $#a = "1abc"; print "@a|"; $#a = -1; print scalar(@a), "|"; my $u; $#a = $u; say scalar @a;
+pvm no: assigning to `$#a` is not checked against Int
+got 1 2 3|1 2|0|1 [warns: Argument "1abc" isn't numeric in scalar assignment] [warns: Use of uninitialized value in scalar assignment]
+
+@ int-special | Num, Str | Int | value | yes: the fraction, or all but one bit
+by `$|`, `$!`, `$^W`, `$.`, `pos`
+run { local $| = 5; print "$| " } { local $| = "abc"; print "$| " } $! = 2.9; print $! + 0, " "; $. = "3abc"; print "$. "; my $s = "abcdef"; pos($s) = 2.9; print pos($s), " "; pos($s) = -1; print pos($s), " "; $^W = 7; say $^W;
+pvm no: special variables have no declared type for a store
+got 1 0 2 3abc 2 5 1 [warns: Argument "abc" isn't numeric in scalar assignment]
+
+@ int-caller | Num, Str | Int | value | the fraction
+by `caller`, `splice`, `srand`, `index`'s position, `split`'s limit
+run sub f { (caller "0abc")[3] } say f(), " ", srand(1.9), " ", srand("0"), " ", index("abab", "a", 0.9), " ", index("abab", "a", "1"), " ", join("|", split /,/, "a,b,c", 2.9);
+pvm coercionTargets[Int]
+got main::f 1 0 but true 0 2 a|b,c [warns: Argument "0abc" isn't numeric in caller]
+
+@ int-ceil | Str, Num | Num | value | the fraction, up or down
+by `builtin::ceil`, `builtin::floor`
+run no warnings 'experimental'; say builtin::ceil("3.2abc"), " ", builtin::floor(-3.2), " ", builtin::ceil(undef);
+pvm no: `builtin::` functions are not in CORE.tpm
+got 4 -4 0 [warns: Argument "3.2abc" isn't numeric in ceil] [warns: Use of uninitialized value in ceil]
+
+== To Boolean
+
+@ bool-str | Str | Boolean | value | yes: all but whether it is empty or `"0"`
+by `if`, `unless`, `while`, `?:`, `!`, `not`, `&&`, `and`, `or`, `xor`, `grep`, a `for(;;)` test (see sweep-bool)
+run for ("", "0", "0.0", "00", "0E0", " ", "0\n", "a", "false") { my $s = $_ =~ s/\n/\\n/r; print "'$s' ", $_ ? "true" : "false", ", " }
+pvm coercionTargets[Boolean]; the condition of a test is not checked; CORE.tpm gives `!` and `&&` Any
+got '' false, '0' false, '0.0' true, '00' true, '0E0' true, ' ' true, '0\n' true, 'a' true, 'false' true,
+
+@ bool-num | Int, Num, Inf, NaN | Boolean | value | yes: all but whether it is zero
+by the same
+run my $i = 9**9**9; for (0, 1, -1, 0.0, -0.0, 0.1, 1e-320, $i, $i - $i) { print "$_ ", $_ ? "true" : "false", ", " } my $z = "-0.0"; print "text '-0.0' ", $z ? "true" : "false";
+pvm coercionTargets[Boolean]
+got 0 false, 1 true, -1 true, 0 false, 0 false, 0.1 true, 9.99988867182683e-321 true, Inf true, NaN true, text '-0.0' true
+
+@ bool-undef | Undef | Boolean | value | that it was undefined
+by the same; silent
+run my $u; say $u ? "true" : "false", " ", !$u ? "not: true" : "";
+pvm coercionTargets[Boolean]
+got false not: true
+
+@ bool-ref | ScalarRef, ArrayRef, HashRef, CodeRef, GlobRef, Regex, BlessedRef, Object | Boolean | value | yes: always true
+by the same
+run use feature 'class'; no warnings 'experimental'; class P {} for (\0, [], {}, sub {}, \*STDOUT, qr/0/, bless([], "My"), P->new) { print $_ ? "true " : "false " }
+pvm coercionTargets[Boolean]
+got true true true true true true true true
+
+@ bool-glob | Glob | Boolean | value | yes: always true
+by the same
+run say *STDOUT ? "true" : "false", " ", *NOSUCH ? "true" : "false";
+pvm not in coercionTargets (Glob is outside Scalar)
+got true true [warns: Name "main::NOSUCH" used only once: possible typo]
+
+@ bool-overload | BlessedRef with `bool`, `""` or `0+` | Boolean | value | whatever the method leaves out
+by the same; `bool` first, then `0+`, then `""`
+run package A { use overload 'bool' => sub { 0 }, '""' => sub { "x" }; } package B { use overload '""' => sub { "0" }; } package C { use overload '0+' => sub { 0 }; } package D { use overload '0+' => sub { 0 }, '""' => sub { "x" }; } for (qw(A B C D)) { print "$_ ", bless({}, $_) ? "true " : "false " }
+pvm coercionTargets[Boolean]; which class overloads what is not looked up
+got A false B false C false D false
+
+@ bool-overload-refused | BlessedRef that overloads no conversion, or says `fallback => 0` | Boolean | refused | -
+by the same: a class with only `+` cannot be tested for truth
+run package A { use overload '+' => sub { 0 }; } package B { use overload '""' => sub { "x" }, fallback => 0; } package C { use overload '+' => sub { 0 }, fallback => 1; } for (qw(A B C)) { my $o = bless {}, $_; print "$_ ", eval { $o ? "true" : "false" } // $@ =~ /^(.*?),/, "; " }
+pvm no: coercionTargets[Boolean] says it converts
+got A Operation "bool": no method found; B Operation "bool": no method found; C true;
+
+@ bool-dualvar | DualVar | Boolean | value | the number: the string decides
+by the same
+run use Scalar::Util 'dualvar'; for ([0, "x"], [5, ""], [5, "0"], [0, "0.0"]) { print "($_->[0], '$_->[1]') ", dualvar($_->[0], $_->[1]) ? "true " : "false " }
+pvm coercionTargets[Boolean]
+got (0, 'x') true (5, '') false (5, '0') false (0, '0.0') true
+
+@ bool-vstring | v-string | Boolean | value | as Str
+by the same
+run say v0 ? "v0 true" : "v0 false", " ", v48 ? "v48 true" : "v48 false";
+pvm no type for a v-string
+got v0 true v48 false
+
+@ bool-result | any scalar | Boolean | value | -
+by `!`, `not`, `xor`, `==`, `defined`, `exists` give a Boolean; `&&`, `||`, `//`, `and`, `or` give one of their operands unchanged
+run no warnings 'experimental'; use builtin 'is_bool'; my $x = "a"; say join " ", map { is_bool($_) ? "Boolean" : "'$_'" } !$x, !!$x, ($x xor 0), defined($x), $x && 5, 0 || $x, $x // 1, (0 && $x), -e "/", "a" =~ /a/;
+pvm CORE.tpm: `! (Any) Boolean`, `&& (Any, Any) Any`
+got Boolean Boolean Boolean Boolean '5' 'a' 'a' '0' Boolean Boolean
+
+@ bool-chained | Boolean | Num | value | -
+by a comparison of a comparison's result
+run my $n = 5; say +(3 > 2) == 1 ? "equal" : "different", " ", 1 < $n < 3 ? "in" : "out";
+pvm coercionTargets[Num]; numified
+got equal out
+
+@ bool-while-read | Str, Undef | Boolean | none | no: `defined` is asked, not truth
+by `while (<$f>)`, `while (my $l = <$f>)`, and the same with `readdir`, `shift`-less `each` and `glob`
+run open my $f, "<", \"1\n0"; while (my $l = <$f>) { chomp $l; print "[$l]" } open $f, "<", \"1\n0"; my $l; while (($l = <$f>) && 1) { chomp $l; print "($l)" }
+pvm no
+got [1][0](1) [warns: Value of <HANDLE> construct can be "0"; test with defined()]
+
+@ bool-assign | List | Boolean | context | -
+by a list assignment used as a test: the count of the right side is tested, not the values
+run if ((my ($x) = (0)) ) { print "true with 0 " } if (my ($y) = ()) { print "true" } else { print "false when empty " } if (my $z = 0) { } else { print "scalar assignment: false" }
+pvm NarrowByContext; valueOf
+got true with 0 false when empty scalar assignment: false [warns: Found = in conditional, should be ==]
+
+== To Regex
+
+@ re-str | Str | Regex | value | no
+by the right side of `=~` and `!~`, `m/$x/`, `s/$x//`, `qr/$x/`, the first argument of `split`
+run my $p = "a.c"; say join " ", map { $_ ? "match" : "no match" } "abc" =~ $p, "abc" =~ "^a", "abc" !~ /$p/, "a+c" =~ "a+c"; say join "|", split "b", "abc";
+pvm not in coercionTargets; special case patternType for `=~` and `!~`; CORE.tpm: `split (Regex|Str $pattern)`. aac5383 is adding the row
+got match match no match\na|c
+
+@ re-str-bad | Str | Regex | refused | -
+by the same: not every string is a pattern
+run my $p = "a("; say "x"; say "abc" =~ $p;
+pvm no
+got x [dies: Unmatched ( in regex; marked by <-- HERE in m/a( <-- HERE /]
+
+@ re-num | Int, Num | Regex | value | no
+by the same; the number becomes a Str first, so the dot of 1.5 matches any character
+run say "a42" =~ 42 ? "match" : "no", " ", "1x5" =~ 1.5 ? "match" : "no", " ", join "|", split 1, "a1b";
+pvm patternType, as Int and Num are inside Str
+got match match a|b
+
+@ re-undef | Undef | Regex | value | that it was undefined
+by the same
+run my $u; say "abc" =~ $u ? "match" : "no match"; my @p = split $u, "ab"; say "@p";
+pvm patternType leaves Undef out, so it is reported as an Error
+got match\na b [warns: Use of uninitialized value $u in regexp compilation] [warns: Use of uninitialized value $u in regexp compilation]
+
+@ re-bool | Boolean | Regex | value | that it was a Boolean
+by the same; true is the pattern `1`, false the empty pattern
+run { say "x" =~ (1 == 2) ? "match" : "no match" } say "x1" =~ (1 == 1) ? "match" : "no match", " ", "x2" =~ (1 == 1) ? "match" : "no match";
+pvm patternType, with readLeg making the Boolean a Str
+got match\nmatch no match
+
+@ re-empty | empty Str, false Boolean | Regex | value | yes: the last pattern that matched is used in its place
+by the same, after a successful match; `split` does not do it
+run "abc" =~ /b/; say "xyz" =~ "" ? "match" : "no match"; "abc" =~ /b/; my $e = ""; say "xyz" =~ /$e/ ? "match" : "no match", " ", "xyz" =~ (1 == 2) ? "match" : "no match", " ", "xyz" =~ /(?:)/ ? "match" : "no match", " ", join "|", split "", "xyz";
+pvm no
+got no match\nno match no match match x|y|z
+
+@ re-ref | ArrayRef, HashRef, CodeRef | Regex | value | yes: the text `ARRAY(0x...)` is the pattern, its brackets a group
+by the same
+run my $r = [1]; say "$r" =~ $r ? "match" : "no match itself"; (my $t = "$r") =~ tr/()//d; say $t =~ $r ? "matches without the brackets" : "no match";
+pvm no row; patternType does not take it and `split` declares `Regex|Str`, so psc reports an Error for a reference perl uses in silence
+got no match itself\nmatches without the brackets
+
+@ re-glob | Glob | Regex | refused | -
+by the same: the name starts with `*`
+run say "x" =~ *STDOUT ? "match" : "no match";
+pvm no row; numified makes a Glob a Str, so patternType takes it in silence
+got (prints nothing) [dies: Quantifier follows nothing in regex; marked by <-- HERE in m/* <-- HERE main::STDOUT/]
+
+@ re-overload-qr | BlessedRef with `qr` | Regex | value | no
+by the same; `split` too
+run package M { use overload 'qr' => sub { qr/b/ }; } my $o = bless {}, "M"; say "abc" =~ $o ? "match" : "no match", " ", "abc" =~ /a${o}c/ ? "match" : "no match", " ", join "|", split $o, "abc";
+pvm no row; possibleMismatch lets it pass, as a BlessedRef may be a Regex
+got match match a|c
+
+@ re-overload-str | BlessedRef with only `""` | Regex | value | no
+by the same
+run package M { use overload '""' => sub { "b." }; } my $o = bless {}, "M"; say "abc" =~ $o ? "match" : "no match";
+pvm no row; possibleMismatch lets it pass, as a BlessedRef may be a Regex
+got match
+
+@ re-overload-bad | BlessedRef whose `qr` gives no Regex | Regex | refused | -
+by the same
+run package M { use overload 'qr' => sub { "b" }; } my $o = bless {}, "M"; say "abc" =~ $o;
+pvm no
+got (prints nothing) [dies: Overloaded qr did not return a REGEXP]
+
+@ re-object | BlessedRef, Object without overload | Regex | value | yes: the text of the reference is the pattern
+by the same
+run use feature 'class'; no warnings 'experimental'; class P {} say "x" =~ P->new ? "match" : "no match", " ", "My=HASH" =~ bless({}, "My") ? "match" : "no match";
+pvm no row; not reported
+got no match no match
+
+@ re-embed | Regex | part of a Regex | value | no: each part keeps its own flags
+by a Regex inside another pattern
+run my $r = qr/b/i; say "aBc" =~ /a${r}c/ ? "match" : "no match", " ", "ABC" =~ /a${r}c/ ? "match" : "no match", " ", qr/a$r/;
+pvm not checked
+got match no match (?^:a(?^i:b))
+
+@ re-array | Array | Regex | value | as `"@a"`: where one item ends
+by an array inside a pattern, and an array on the right of `=~`: joined with `$"`, not counted
+run my @a = ("x", "y"); for my $s ("x y", "xy", "2") { print "'$s' ", $s =~ /@a/ ? 1 : 0, $s =~ @a ? 1 : 0, " " }
+pvm no: operandMismatch narrows an Array to its count, which is not what perl does here
+got 'x y' 11 'xy' 00 '2' 00
+
+@ re-list | List | Regex | value | where one item ends
+by a comma list on the right of `=~`: joined with nothing between; a hash there is its count, and a call gives its scalar value
+run sub l { ("p", "q") } my %h = (k => 1, j => 2); for my $s ("pq", "p", "q", "2", "k") { print "'$s' ", $s =~ ("p", "q") ? 1 : 0, $s =~ l() ? 1 : 0, $s =~ %h ? 1 : 0, " " }
+pvm no
+got 'pq' 110 'p' 000 'q' 010 '2' 001 'k' 000
+
+@ re-split-space | Str | field separator | value | -
+by `split " "`, which is no pattern: it splits on runs of white space and drops the leading ones
+run my $s = " "; say join "|", split " ", "  a  b "; say join "|", split $s, "  a  b "; say join "|", split / /, "  a  b ";
+pvm CORE.tpm: `split (Regex|Str $pattern = ' ')`
+got a|b\na|b\n||a||b
+
+@ re-postponed | Str | Regex | value | no
+by what `(??{ ... })` returns
+run my $n = 2; say "aab" =~ /^(??{ "a" x $n })b/ ? "match" : "no match";
+pvm not checked
+got match
+
+@ re-as-code | Regex | CodeRef, ArrayRef | refused | -
+by `->()`, `@{ }`; `${ }` works
+run my $r = qr/a/; say ref(\$$r), " $$r"; for my $c (sub { $r->() }, sub { my @x = @$r }) { eval { $c->() }; print $@ }
+pvm no
+got Regexp (?^:a)\nNot a CODE reference.\nNot an ARRAY reference
+
+== Undef to a reference (autovivification)
+
+@ viv-write | Undef | ArrayRef, HashRef, ScalarRef | value | that it was undefined
+by a dereference that may write: `push @$u`, `$u->[0] = `, `$u->{a} = `, `$$u = `, `\@$u`, `for (@$u)`, a sub's argument `f(@$u)`, `keys %$u`
+run my ($a, $b, $c, $d, $e, $f, $g); push @$a, 1; $b->{x}[2]{y} = 1; $$c = 5; for (@$d) {} sub f {} f(@$e); my $n = keys %$f; my $r = \@$g; say join " ", map ref, $a, $b, $b->{x}, $b->{x}[2], $c, $d, $e, $f, $g;
+pvm no: the comment on coercionTargets says perl will not make a reference from a string, and is silent on undef
+got ARRAY HASH ARRAY HASH SCALAR ARRAY ARRAY HASH ARRAY
+
+@ viv-read | Undef | ArrayRef, HashRef | value | that it was undefined
+by reading an element, and by `exists` on a deeper one: each step but the last makes a reference
+run my ($a, $b, $c); my $x = $a->[0]; $x = $b->{x}{y}; $x = exists $c->{x}{y}; say join " ", ref $a, ref $b, ref $b->{x}, ref $c, ref $c->{x};
+pvm no
+got ARRAY HASH HASH HASH HASH
+
+@ viv-rvalue | Undef | ArrayRef, HashRef, ScalarRef | refused | -
+by reading the whole: `@$u`, `%$u`, `$$u`, `scalar(@$u)`
+run my $u; for my $c (sub { my @x = @$u; "empty" }, sub { my %x = %$u; "empty" }, sub { my $x = $$u; "undef" }, sub { scalar(@$u) }) { my $r = eval { $c->() }; print defined $r ? "$r; " : $@ } say defined $u ? "made" : "still undef";
+pvm no
+got Can't use an undefined value as an ARRAY reference.\nCan't use an undefined value as a HASH reference.\nCan't use an undefined value as a SCALAR reference.\nCan't use an undefined value as an ARRAY reference.\nstill undef
+loose empty; empty; undef; still undef [warns: Use of uninitialized value $u in array dereference] [warns: Use of uninitialized value $u in hash dereference] [warns: Use of uninitialized value $u in scalar dereference] [warns: Use of uninitialized value $u in array dereference]
+
+@ viv-call | Undef | CodeRef, BlessedRef | refused | -
+by `$u->()`, `&$u`, `$u->method`
+run my $u; for my $c (sub { $u->() }, sub { &$u }, sub { $u->m }) { eval { $c->() }; print $@ }
+pvm no
+got Can't use an undefined value as a subroutine reference.\nCan't use an undefined value as a subroutine reference.\nCan't call method "m" on an undefined value
+
+@ viv-handle | Undef | GlobRef | value | that it was undefined
+by `open`, `opendir`, `pipe`
+run my ($f, $d, $r, $w); open $f, "<", "/dev/null"; opendir $d, "/"; pipe $r, $w; say join " ", ref $f, ref $d, ref $r, ref $w; my $g; eval { print {$g} "x" }; print $@; eval { my $l = <$g> }; print $@; eval { close $g }; print $@;
+pvm CORE.tpm: `open :writes(fh) (Glob *fh, ...)`
+got GLOB GLOB GLOB GLOB\nCan't use an undefined value as a symbol reference.\nCan't use an undefined value as a symbol reference [warns: Use of uninitialized value $g in <HANDLE>] [warns: readline() on unopened filehandle]
+loose GLOB GLOB GLOB GLOB\nCan't use an undefined value as a symbol reference [warns: Use of uninitialized value $g in <HANDLE>] [warns: readline() on unopened filehandle] [warns: Use of uninitialized value $g in ref-to-glob cast]
+
+@ viv-exists-sub | Undef, empty Str | ArrayRef | refused | -
+by the empty string, which is not undefined, in a dereference
+run my $e = ""; my $r = eval { push @$e, 1; 1 } ? "pushed" : $@; print $r; my $n = 0; eval { $n->[0] = 1 }; print $@;
+pvm no
+got Can't use string ("") as an ARRAY ref while "strict refs" in use.\nCan't use string ("0") as an ARRAY ref while "strict refs" in use
+loose pushed
+
+== A string used as a name
+
+@ name-scalar | Str | ScalarRef | lookup | -
+by `$$name`, `${"name"}`
+run our $x = 5; my $n = "x"; say $$n; say ${"main::x"};
+pvm no: the comment on coercionTargets leaves symbolic references out, as strict turns them off
+got (prints nothing) [dies: Can't use string ("x") as a SCALAR ref while "strict refs" in use]
+loose 5\n5
+
+@ name-array | Str | ArrayRef | lookup | -
+by `@$name`, `$name->[0]`
+run our @x = (1, 2); my $n = "x"; say "@$n"; say $n->[1];
+pvm no
+got (prints nothing) [dies: Can't use string ("x") as an ARRAY ref while "strict refs" in use]
+loose 1 2\n2
+
+@ name-hash | Str | HashRef | lookup | -
+by `%$name`, `$name->{k}`; `%{"Pkg::"}` is the package's symbol table
+run our %x = (k => 5); my $n = "x"; say $n->{k}; say exists ${"main::"}{x} ? "in the table" : "";
+pvm no
+got (prints nothing) [dies: Can't use string ("x") as a HASH ref while "strict refs" in use]
+loose 5\nin the table
+
+@ name-code | Str | CodeRef | lookup | -
+by `&$name`, `$name->()`
+run sub f { "called" } my $n = "f"; say $n->(); say &$n;
+pvm no
+got (prints nothing) [dies: Can't use string ("f") as a subroutine ref while "strict refs" in use]
+loose called\ncalled
+
+@ name-code-ref | Str | CodeRef | lookup | -
+by `\&$name`, `defined &$name`, `exists &$name`, `goto &$name` is refused: the first three work under strict
+run sub f { "called" } my $n = "f"; my $r = \&$n; say $r->(), " ", defined &$n ? "defined" : "", " ", exists &{"nosuch"} ? "there" : "not there", " ", ref \&{"nosuch"}; sub g { goto &$n } say g();
+pvm no
+got called defined not there CODE\ncalled
+
+@ name-glob | Str | Glob | lookup | -
+by `*$name`, `*{"name"} = ...`
+run no warnings 'once'; my $n = "y"; *$n = sub { "made" }; say y2() if 0; say main->can("y")->();
+pvm no; `symbolic` in node_readings.go notes which package such a name may belong to
+got (prints nothing) [dies: Can't use string ("y") as a symbol ref while "strict refs" in use]
+loose made
+
+@ name-glob-assign | Str | Glob | lookup | -
+by assigning a string to a glob: it works under strict
+run no warnings 'once'; our ($b, @b) = 5; *a2 = "b"; our $a2; say $a2; *c2 = 5; say *c2; my $g = *b; $g = 7; say $g;
+pvm no
+got 5\n*main::5\n7
+
+@ name-glob-ref | ScalarRef, ArrayRef, HashRef, CodeRef, GlobRef | slot of a Glob | value | no
+by assigning a reference to a glob: it fills the slot of its kind
+run no warnings 'once'; our ($s, @s, %s); *s = \5; *s = [1, 2]; *s = {k => 3}; *s = sub { 4 }; say "$s @s $s{k} ", &s; *t = \*STDOUT; print t "to t\n"; *s = undef; *s = qr/x/; say $s;
+pvm no
+got 5 1 2 3 4\nto t\n(?^:x) [warns: Unquoted string "t" may clash with future reserved word] [warns: Undefined value assigned to typeglob]
+
+@ name-number | Int | ScalarRef | lookup | -
+by `$$n`: the number becomes a Str, then a name, so 1 is the capture variable `$1`
+run "abc" =~ /(b)/; my $n = 1; say $$n;
+pvm no
+got (prints nothing) [dies: Can't use string ("1") as a SCALAR ref while "strict refs" in use]
+loose b
+
+@ name-method | Str | method | lookup | -
+by `$obj->$name`, `Class->$name`: it works under strict
+run package M { sub new { bless {}, shift } sub hi { "hi" } } my $m = "hi"; say M->new->$m, " ", M->$m, " ", M->can("hi")->(); my $f = "M::hi"; say M->$f; my $n = 5; eval { M->$n }; print $@;
+pvm CORE.tpm: `-> (Ref|Str $x, CodeRef|Str $y)`
+got hi hi hi\nhi\nCan't locate object method "5" via package "M"
+
+@ name-method-code | CodeRef | method | value | no
+by `$obj->$code`: any value may stand on the left
+run my $c = sub { "got " . (ref $_[0] || $_[0] // "undef") }; say "x"->$c, " ", [1]->$c, " ", 5->$c; my $u; say $u->$c;
+pvm CORE.tpm: `-> (Ref|Str $x, CodeRef|Str $y)`
+got got x got ARRAY got 5\ngot undef
+
+@ name-class | Str, Int | class | lookup | -
+by the left side of `->`: it works under strict
+run package M { sub new { "new $_[0]" } } my $c = "M"; say $c->new; for my $v ("NoSuch", 5, "", 1.5) { eval { $v->new }; print $@ }
+pvm CORE.tpm: `-> (Ref|Str $x, ...)`
+got new M\nCan't locate object method "new" via package "NoSuch" (perhaps you forgot to load "NoSuch"?).\nCan't locate object method "new" via package "5" (perhaps you forgot to load "5"?).\nCan't call method "new" without a package or object reference.\nCan't locate object method "new" via package "1.5" (perhaps you forgot to load "1.5"?)
+
+@ name-class-ref | ArrayRef, CodeRef, Boolean | class | refused | -
+by the left side of `->`
+run for my $v ([], sub {}, \1, 1 == 1, 1 == 2) { eval { $v->new }; print $@ }
+pvm no: CORE.tpm lets any Ref stand there
+got Can't call method "new" on unblessed reference.\nCan't call method "new" on unblessed reference.\nCan't call method "new" on unblessed reference.\nCan't locate object method "new" via package "1" (perhaps you forgot to load "1"?).\nCan't call method "new" without a package or object reference
+
+@ name-class-handle | Glob, GlobRef, Str that names a handle | BlessedRef (IO::File) | lookup | -
+by the left side of `->`: perl looks for a handle of that name first
+run STDOUT->print("a "); "STDOUT"->print("b "); (\*STDOUT)->print("c "); (*STDOUT)->print("d "); *STDOUT{IO}->print("e ");
+pvm no
+got a b c d e
+
+@ name-bless | Str, Undef, Int, BlessedRef | class | value | yes: the empty string and undef become `main`
+by the second argument of `bless`
+run my $u; say ref bless({}, 5); say ref bless({}, ""); say ref bless({}, $u); say eval { ref bless {}, bless [], "M" } // $@; say eval { bless "x", "M" } // $@;
+pvm coercionTargets[Str]; CORE.tpm: `bless (Ref $ref, Str $class)`
+got 5\nmain\nmain\nAttempt to bless into a reference.\n\nCan't bless non-reference value [warns: Explicit blessing to '' (assuming package main)] [warns: Use of uninitialized value $u in bless] [warns: Explicit blessing to '' (assuming package main)]
+
+@ name-isa | Str, BlessedRef | class | value | -
+by the right side of `isa`; the left is false unless it is an object
+run use feature 'isa'; package M { use overload '""' => sub { "N" }; } my $o = bless [], "N"; my $m = bless [], "M"; say join " ", map { $_ ? "yes" : "no" } $o isa N, $o isa $m, "N" isa N, [] isa ARRAY; my $u; say +($u isa N) ? "yes" : "no", " ", UNIVERSAL::isa([], "ARRAY") ? "UNIVERSAL::isa yes" : "";
+pvm CORE.tpm: `isa (Scalar $x, Str $y)`
+got yes yes no no\nno UNIVERSAL::isa yes
+
+@ name-sort | Str, CodeRef | Code | lookup | -
+by `sort $by @l`: a name works under strict
+run sub down { $b <=> $a } my $n = "down"; my $c = \&down; say join " ", sort $n 1, 3, 2; say join " ", sort $c 1, 3, 2; say join " ", sort down 1, 3, 2;
+pvm CORE.tpm: `sort (Code|Str $by: List @list)`
+got 3 2 1\n3 2 1\n3 2 1
+
+@ name-sig | Str | Code | lookup | -
+by `$SIG{...}`, which takes a sub's name, `IGNORE` or `DEFAULT`, under strict
+run sub h { print "h(@_) " } $SIG{USR1} = "h"; kill USR1 => $$; say $SIG{USR1}; $SIG{USR1} = "nosuch"; kill USR1 => $$; $SIG{NOSUCH} = "h"; local $SIG{__WARN__} = "h"; warn "w";
+pvm no
+got h(USR1) main::h\nh(w.\n) [warns: SIGUSR1 handler "nosuch" not defined] [warns: No such signal: SIGNOSUCH]
+
+@ name-prototype | Str | Code | lookup | -
+by `prototype`, `defined &{...}`
+run sub f($$) {} say prototype("f"), " ", prototype("CORE::push"), " ", prototype(\&f), " ", defined prototype("CORE::print") ? "" : "undef"; my $x = eval { prototype("nosuch") }; say defined $x ? $x : "undef";
+pvm CORE.tpm: `prototype (Str|Code $function)`
+got $$ \@@ $$ undef\nundef
+
+@ name-goto | Str | label | lookup | -
+by `goto $label`; `next` takes an expression too
+run my $l = "END1"; my $i = 0; OUT: for (1 .. 3) { for (1 .. 3) { $i++; my $n = "OUT"; next $n } } say $i; goto $l; say "skipped"; END1: say "at the label";
+pvm CORE.tpm: `goto (Str|Code $label)`
+got 3\nat the label
+
+@ name-require | Str, Num, v-string | file or version | value | -
+by `require`, `use`: a bareword and a string are files, a number is a perl version
+run say eval { require 5.036; 1 } ? "5.036 ok" : $@; eval { require 6 }; print $@ =~ s/--.*//sr; eval { my $n = "5.036"; require $n }; print $@ =~ s/ \(.*//sr; eval { require v5.36; print " v5.36 ok" };
+pvm the resolver reads `use` and `require`; no coercion row
+got 5.036 ok\nPerl v6.0.0 requiredCan't locate 5.036 in @INC v5.36 ok
+
+@ name-version | Str, Num | version object | value | the spelling
+by `Class->VERSION(...)`, `use Class ...`, `version->parse`
+run package M { our $VERSION = "1.10"; } say eval { M->VERSION("1.9") ; 1 } ? "ok" : $@; say eval { M->VERSION("1.1"); 1 } ? "1.10 is 1.1" : ""; say version->parse("1.10") <=> version->parse("1.9"), " ", version->parse("v1.10") <=> version->parse("v1.9"), " ", version->parse(1.5)->normal; say eval { version->parse("1.x") } // $@;
+pvm no
+got M version 1.9 required--this is only version 1.10.\n\n1.10 is 1.1\n-1 1 v1.500.0\nInvalid version format (fractional part required)
+
+@ name-eval | Str, Int, ArrayRef | Code | value | -
+by `eval EXPR`, `do FILE`, `evalbytes`: the string is compiled
+run my $u; say eval "1 + 1", " ", eval(5), " ", eval { eval([]) // "undef: $@" }; my $x = eval $u; say defined $x ? $x : "undef"; say eval "1 +" // "undef";
+pvm CORE.tpm: `eval (Str $code)`
+got 2 5 undef: Undefined subroutine &main::ARRAY called.\n\nundef\nundef [warns: Hexadecimal number > 0xADDR non-portable] [warns: Use of uninitialized value $u in eval "string"]
+
+@ name-tie | Str, BlessedRef | class | lookup | -
+by the second argument of `tie`
+run package M { sub TIESCALAR { my ($c, $v) = @_; bless \$v, ref $c || $c } sub FETCH { "fetched ${$_[0]}" } } tie my $x, "M", 5; say $x; eval { tie my $y, "NoSuch" }; print $@;
+pvm no: CORE.tpm gives `tie` a prototype and no types
+got fetched 5\nCan't locate object method "TIESCALAR" via package "NoSuch" (perhaps you forgot to load "NoSuch"?)
+
+== To a file handle
+
+@ fh-str | Str | Glob | lookup | -
+by a handle slot given a name held in a variable: `fileno`, `eof`, `binmode`, `<$name>`, `close` take it under strict; `print {$name}` does not
+run open DUP, ">&", \*STDOUT; my $h = "DUP"; for my $c (sub { fileno $h }, sub { print {$h} "x " }, sub { eof($h) ? "at eof" : "not at eof" }, sub { binmode $h }, sub { my $l = <$h>; "read" }, sub { close $h ? "closed" : "not closed" }) { my $r = eval { $c->() }; print defined $r ? "$r; " : $@ }
+pvm not reported when the Str is in a variable; the comment on FileHandle says strict refuses a name, which holds for `print` only
+got 3; Can't use string ("DUP") as a symbol ref while "strict refs" in use.\nat eof; 1; read; not closed; [warns: Name "main::DUP" used only once: possible typo] [warns: Filehandle DUP opened only for output] [warns: Filehandle DUP opened only for output]
+loose x 3; 1; at eof; 1; read; not closed; [warns: Name "main::DUP" used only once: possible typo] [warns: Filehandle DUP opened only for output] [warns: Filehandle DUP opened only for output]
+
+@ fh-str-literal | Str | Glob | lookup | -
+by the same with the name written as a string in the call
+run say fileno("STDOUT"); say -t "STDIN" ? "terminal" : "no terminal"; say close("STDIN"); print {"STDOUT"} "x\n";
+pvm no
+got 1\nno terminal\n1 [dies: Can't use string ("STDOUT") as a symbol ref while "strict refs" in use]
+loose 1\nno terminal\n1\nx
+
+@ fh-select | Str, Int | Glob | lookup | -
+by `select`: a name works under strict
+run my $n = "STDOUT"; my $old = select $n; say $old; select "NOSUCH"; my $was = select STDOUT; say $was;
+pvm CORE.tpm: `select (FileHandle $fh)` leaves a name out; not reported
+got main::STDOUT\nmain::NOSUCH [warns: Name "main::NOSUCH" used only once: possible typo]
+
+@ fh-glob | Glob, GlobRef, BlessedRef (a reference to an IO) | IO | value | no
+by every handle slot
+run print {*STDOUT} "a "; print {\*STDOUT} "b "; print {*STDOUT{IO}} "c "; my $g = *STDOUT; print $g "d "; say join " ", map fileno($_), *STDOUT, \*STDOUT, *STDOUT{IO};
+pvm types.FileHandle; handleSatisfies
+got a b c d 1 1 1
+
+@ fh-overload | BlessedRef with `*{}` | Glob | value | no
+by every handle slot
+run package M { use overload '*{}' => sub { \*STDOUT }; } my $o = bless {}, "M"; print $o "a "; print {$o} "b "; say fileno $o;
+pvm handleSatisfies takes any BlessedRef
+got a b 1
+
+@ fh-iter | BlessedRef with `<>` | the next value | value | -
+by `<$o>`
+run package M { use overload '<>' => sub { "next" }; } my $o = bless {}, "M"; say scalar <$o>; my $p = bless {}, "P"; my $l = <$p>;
+pvm handleSatisfies takes any BlessedRef
+got next [dies: Not a GLOB reference]
+
+@ fh-other-ref | ArrayRef, HashRef, CodeRef | Glob | refused | -
+by every handle slot
+run for my $v ([], {}, sub {}) { eval { print {$v} "x" }; print $@; eval { close $v }; print $@ }
+pvm handleSatisfies refuses it
+got Not a GLOB reference.\nNot a GLOB reference.\nNot a GLOB reference.\nNot a GLOB reference.\nNot a GLOB reference.\nNot a GLOB reference
+
+@ fh-int | Int | Glob | lookup | -
+by a handle slot: the number becomes a name
+run my $n = 1; my $r = eval { print {$n} "x"; 1 }; print $@ unless $r; print defined(fileno $n) ? "open" : "not open";
+pvm handleSatisfies refuses it: an Error for `fileno 1`, which perl runs in silence
+got Can't use string ("1") as a symbol ref while "strict refs" in use.\nnot open
+loose not open [warns: print() on unopened filehandle 1]
+
+@ fh-dup | Int, Str, GlobRef | file descriptor | value | no
+by `open` with `>&` or `>&=`
+run open my $a, ">&", 1 or die; open my $b, ">&", \*STDOUT or die; open my $c, ">&=", "1" or die; open my $d, ">&", "STDOUT" or die; say {$_} "x" for $a, $b, $c, $d; open my $e, ">&", "abc" or say "failed: $!";
+pvm CORE.tpm: `open (Glob *fh, Str $mode, List @list)`: the list is not checked
+got x\nx\nx\nx [dies: Bad filehandle: abc]
+
+@ fh-scalarref | ScalarRef | file | value | no: the string is the file
+by the third argument of `open`; another reference is a file name
+run open my $f, "<", \"in memory"; say <$f>; open $f, ">", \my $out; print $f 1.50; close $f; say $out; open($f, "<", []) or say "failed"; my $v = 12.50; open $f, "<", \$v; say <$f>;
+pvm no: the list of `open` is not checked
+got in memory\n1.5\nfailed\n12.5
+
+@ fh-stat | Str, Glob, GlobRef | file name or handle | value | -
+by `stat`, `lstat`, `-e` and the other file tests, `chdir`, `truncate`: a handle is used as one, all else as a name
+run say -e "STDIN" ? "a file STDIN" : "no file STDIN", " ", -e *STDIN ? "handle" : "", " ", -e \*STDIN ? "handle" : "", " ", -e [] ? "yes" : "no file ARRAY(...)", " ", defined((stat STDIN)[2]) ? "stat of the handle" : "";
+pvm CORE.tpm: `stat (Str|Glob *file)`; handleSatisfies
+got no file STDIN handle handle no file ARRAY(...) stat of the handle
+
+@ fh-proto | bareword, Str, GlobRef | Str, GlobRef | value | -
+by a `*` slot in a sub's prototype: a bareword arrives as a string, all else as it is
+run sub f(*) { ref($_[0]) || ref(\$_[0]) . " $_[0]" } say join ", ", f(STDOUT), f("STDOUT"), f(*STDOUT), f(\*STDOUT), f(5);
+pvm the parser reads the prototype; no row
+got SCALAR STDOUT, SCALAR STDOUT, GLOB, GLOB, SCALAR 5
+
+== Between code and data
+
+@ code-proto-block | block | CodeRef | value | no
+by a leading `&` slot in a prototype
+run sub f(&@) { ref $_[0] } say f { 1 } 2; sub g { 1 } say f(\&g), " ", f(sub { 1 }); my $r = eval 'my $c = \&g; f($c)'; print $@;
+pvm TypeSatisfies: a slot that holds Code takes a CodeRef
+got CODE\nCODE CODE\nType of arg 1 to main::f must be block or sub {} (not private variable), near "$c)\n"
+
+@ code-any-all | any scalar | Boolean | value | as Boolean
+by what the block of `any`, `all` and `grep` returns; `any` and `all` give a Boolean, `grep` in scalar context a count
+run no warnings; use feature qw(keyword_any keyword_all); my @l = ("", 0, "a"); say join " ", map builtin::is_bool($_) ? ($_ ? "true" : "false") : $_, (any { $_ } @l), (all { $_ } @l), scalar(grep { $_ } @l);
+pvm CORE.tpm: `any (Code \&block, List @list) Boolean`
+got true false 1
+
+@ code-overload | BlessedRef with `&{}` | CodeRef | value | no
+by `$o->()`, `&$o`, `sort $o`, `goto &$o`
+run package M { use overload '&{}' => sub { sub { "called @_" } }; } my $o = bless {}, "M"; say $o->(1), " ", &$o(2); sub g { goto &$o } say g(3);
+pvm no: overload tables are not read
+got called 1 called 2\ncalled 3
+
+@ code-other-ref | ArrayRef, HashRef, Regex, Object | CodeRef | refused | -
+by `->()`
+run use feature 'class'; no warnings 'experimental'; class P {} for my $v ([], {}, qr/a/, P->new) { eval { $v->() }; print $@ }
+pvm no
+got Not a CODE reference.\nNot a CODE reference.\nNot a CODE reference.\nNot a CODE reference
+
+@ deref-overload | BlessedRef with `@{}`, `%{}`, `${}` | ArrayRef, HashRef, ScalarRef | value | whatever the method leaves out
+by a dereference
+run package M { use overload '@{}' => sub { [1, 2] }, '%{}' => sub { {k => 3} }, '${}' => sub { \4 }; } my $o = bless sub {}, "M"; say "@$o $o->[1] $o->{k} $$o $#$o"; package N { use overload '@{}' => sub { "x" }; } my $n = bless {}, "N"; my @l = @$n;
+pvm no: overload tables are not read
+got 1 2 2 3 4 1 [dies: Overloaded dereference did not return a reference]
+
+@ deref-wrong | HashRef, ArrayRef, ScalarRef, CodeRef | another kind of reference | refused | -
+by a dereference: perl never makes one kind of reference from another
+run for my $c (sub { @{+{}} }, sub { %{+[]} }, sub { ${+[]} }, sub { @{\1} }, sub { @{+sub {}} }, sub { [1]->{a} }) { eval { my @x = $c->() }; print $@ }
+pvm the lattice keeps them apart
+got Not an ARRAY reference.\nNot a HASH reference.\nNot a SCALAR reference.\nNot an ARRAY reference.\nNot an ARRAY reference.\nNot a HASH reference
+
+@ deref-blessed | BlessedRef | HashRef, ArrayRef | none | no
+by a dereference: a blessed reference still is what it was
+run my $o = bless {k => 1}, "My"; my $a = bless [2], "My"; say "$o->{k} $a->[0]"; my $r = bless \my $s, "My"; $$r = 3; say $s;
+pvm the lattice has BlessedRef beside HashRef, not under it
+got 1 2\n3
+
+@ deref-class | Object | HashRef, ArrayRef | refused | -
+by a dereference of a `class` instance, and by `bless` into a class
+run use feature 'class'; no warnings 'experimental'; class P { field $x = 1; method x { $x } } my $o = P->new; say $o->x, " ", builtin::reftype($o); for my $c (sub { $o->{x} }, sub { my @a = @$o }, sub { bless {}, "P" }, sub { bless $o, "Q" }, sub { P->x }, sub { P::x({}) }) { eval { $c->() }; print $@ }
+pvm Object is its own leaf
+got 1 OBJECT\nNot a HASH reference.\nNot an ARRAY reference.\nAttempt to bless into a class.\nCan't bless an object reference.\nCannot invoke method "x" on a non-instance.\nCannot invoke method "x" on a non-instance
+
+@ class-new | List | named arguments | context | -
+by the constructor of a `class`
+run use feature 'class'; no warnings 'experimental'; class P { field $x :param = 1; field @l = (1, 2); method l { scalar @l } } say P->new(x => 2)->l; eval { P->new("x") }; print $@; eval { P->new(y => 1) }; print $@;
+pvm no
+got 2\nUnrecognised parameters for "P" constructor: y [warns: Odd number of arguments passed to "P" constructor]
+
+@ glob-slot | Glob | ScalarRef, ArrayRef, HashRef, CodeRef | value | the other slots
+by `*x{ARRAY}`, and by a dereference of the glob itself: `@{*x}`, `${*x}`, `&{*x}`
+run our ($x, @x, %x) = (1); @x = (2, 3); sub x { 4 } say join " ", ref *x{ARRAY}, ref *x{SCALAR}, ref *x{CODE}, "@{*x}", ${*x}, &{*x}, *x{PACKAGE}, *x{NAME}; my $g = \*x; say "@{*$g} ", eval { "@$g" } // $@;
+pvm no
+got ARRAY SCALAR CODE 2 3 1 4 main x\n2 3 Not an ARRAY reference
+
+== Text and bytes
+
+@ byte-print | Str with characters above 255 | bytes | value | no: perl writes UTF-8 and warns
+by `print`, `say`, `printf`, `syswrite` to a handle without an encoding layer
+run open my $f, ">", \my $b; print $f chr(233); print $f chr(256); close $f; say unpack "H*", $b;
+pvm no: the lattice has one Str for text and bytes
+got e9c480 [warns: Wide character in print]
+
+@ byte-refused | Str with characters above 255 | bytes | refused | -
+by `syswrite`, `crypt`, `vec`, `utf8::downgrade`, `evalbytes`, the string bit operators
+run my $w = chr(256); open my $f, ">", "f"; for my $c (sub { syswrite $f, $w }, sub { crypt $w, "ab" }, sub { vec $w, 0, 8 }, sub { utf8::downgrade(my $x = $w) }, sub { CORE::evalbytes($w) }, sub { $w | "a" }, sub { ~$w }) { my $r = eval { $c->() }; print defined $r ? "gives a value; " : $@ }
+pvm no
+got Wide character in syswrite.\nWide character in crypt.\nUse of strings with code points over 0xFF as arguments to vec is forbidden.\nWide character in subroutine entry.\nWide character in eval "string".\nUse of strings with code points over 0xFF as arguments to bitwise or (|) operator is not allowed.\nUse of strings with code points over 0xFF as arguments to 1's complement (~) operator is not allowed
+
+@ byte-upgrade | bytes | Str in UTF-8 inside | value | no: the characters are the same
+by joining a string with one that has a character above 255
+run my $b = "\xe9"; my $s = $b . chr(256); chop $s; say length($s), " ", $s eq $b ? "eq" : "ne", " ", utf8::is_utf8($s) ? "stored wide" : "stored as bytes", " ", utf8::is_utf8($b) ? "stored wide" : "stored as bytes"; utf8::encode($s); say length $s;
+pvm no
+got 1 eq stored wide stored as bytes\n2
+
+@ byte-upgrade-case | Str | Str | value | -
+by `lc`, `uc`, `\w` on characters 128 to 255: the answer depends on how the string is stored, unless `use feature 'unicode_strings'`
+run my $b = "\xe9"; my $w = $b; utf8::upgrade($w); say $b eq $w ? "eq" : "ne", " ", ord(uc $b), " ", ord(uc $w), " ", $b =~ /\w/ ? "word" : "not a word", " ", $w =~ /\w/ ? "word" : "not a word"; use feature 'unicode_strings'; say ord(uc $b);
+pvm no
+got eq 233 201 not a word word\n201
+
+@ byte-pack | Str | bytes, characters | value | -
+by `pack` and `unpack` with `U`, `C0`, `W`, `a`
+run say join " ", length(pack "U", 300), length(pack "C0U", 300), unpack("H*", pack "a", chr 233), length(pack "W", 300); say join ",", unpack "C*", chr(300); say join ",", unpack "U0C*", chr(300);
+pvm no
+got 1 2 e9 1\n300\n196,172
+
+@ byte-env | Str with characters above 255 | bytes | value | no: UTF-8
+by `%ENV`, a file name
+run no warnings 'utf8'; $ENV{X} = chr 256; say unpack "H*", $ENV{X}; open my $f, ">", chr 256 or die; close $f; opendir my $d, "."; say join ",", map unpack("H*", $_), grep /[^\x00-\x7f]/, readdir $d;
+pvm no
+got c480\nc480
+
+@ byte-memory | Str with characters above 255 | file | refused | -
+by `open` on a reference to it
+run my $s = chr 256; open my $f, "<", \$s or say "failed: $!";
+pvm no
+got failed: Invalid argument [warns: Strings with code points over 0xFF may not be mapped into in-memory file handles]
+
+== Bit operators
+
+@ bit-str | Str and Str | Str | value | -
+by `& | ^ ~` when both sides are strings: each works on characters, not on a number
+run say join " ", "a" | "b", "12" | "3", "ab" ^ "  ", "123" & "9", length(~"ab");
+pvm no: CORE.tpm says `| (Int $x, Int $y) Int`, so psc warns of a Str that perl takes as it is
+got c 32 AB 1 2
+
+@ bit-mixed | Str and Int | Int | value | as Str to Int
+by the same when one side is a number
+run say join " ", "12" | 3, 12 | "3", "12" & 10, "3abc" | 0;
+pvm coercionTargets[Int]
+got 15 15 8 3 [warns: Argument "3abc" isn't numeric in bitwise or (|)]
+
+@ bit-feature | Str | Int | value | as Str to Int
+by `& | ^ ~` under `use feature 'bitwise'` or `use v5.28`; `&. |. ^. ~.` want strings
+run use feature 'bitwise'; say join " ", "12" | "3", ~"5" == ~5 ? "number" : "string", 12 |. 3, "ab" &. "a", ~~"5";
+pvm CORE.tpm: `| (Int, Int) Int`, `|. (Str, Str) Str`
+got 15 number 32 a 5
+
+@ bit-used | Str that was used as a number | Str | value | yes: the use changes what `|` does with it later
+by `|`: a string used once as a number counts as a number from then on; a number used as a string stays a number
+run my $f = "12"; say $f | "3"; my $s = "12"; my $n = $s + 0; say $s | "3", " ", $n | "3"; my $i = 12; my $t = "$i"; say $i | "3", " ", $t | "3";
+pvm no
+got 32\n15 15\n15 32
+
+@ bit-bool-undef | Boolean, Undef | Int | value | as Int
+by `& | ^ ~`
+run my $u; say join " ", (1 == 1) | (1 == 2), (1 == 1) | "a", ~$u, $u | $u;
+pvm coercionTargets[Int]
+got 1 1 [warns: Argument "a" isn't numeric in bitwise or (|)] [warns: Use of uninitialized value $u in 1's complement (~)] [warns: Use of uninitialized value $u in bitwise or (|)] [warns: Use of uninitialized value $u in bitwise or (|)]
+
+@ bit-overload | BlessedRef with `""` and `0+` | Str or Int | value | -
+by `|`: the other side decides which
+run package M { use overload '""' => sub { print "str "; "12" }, '0+' => sub { print "num "; 12 }, fallback => 1; } my $o = bless {}, "M"; say $o | 3; say $o | "3"; say $o | $o;
+pvm no
+got num 15\nstr 32\nstr str 12
+
+== Lists, arrays and hashes
+
+@ list-array-count | Array | Int | context | yes: only the count stays
+by scalar context: `scalar`, `+`, `==`, `$x = @a`, `.`, `if`, an index, `x`'s right side, `return` in a scalar call
+run my @a = (4, 5, 6); my $n = @a; my @e; say join " ", $n, @a + 0, "" . @a, @a == 3 ? "three" : "", -@a, "-" x @a, $a[@a - 1], @e ? "true" : "false", !@e ? "empty" : "";
+pvm NarrowByContext; operandMismatch, counted and builtinArgActual apply it
+got 3 3 3 three -3 --- 6 false empty
+
+@ list-hash-count | Hash | Int | context | yes: only the count of keys stays
+by the same
+run my %h = (a => 1, b => 2); my $n = %h; my %e; say join " ", $n, %h + 0, %h ? "true" : "false", %e ? "true" : "false", scalar(%h);
+pvm NarrowByContext
+got 2 2 true false 2
+
+@ list-comma | List | Scalar | context | yes: all but the last value
+by a comma list in scalar context
+run no warnings 'void'; my $x = (4, 5, 6); my @a = (7, 8); my $y = (4, @a); say "$x $y"; use warnings 'void'; my $z = (4, 5);
+pvm CORE.tpm: `, (Scalar $l, Scalar $r) Scalar`
+got 6 2 [warns: Useless use of a constant (4) in void context]
+
+@ list-slice | List (a slice) | Scalar | context | yes: all but the last value
+by a slice in scalar context, `(LIST)[...]`, `@h{...}`
+run my @a = (4, 5, 6); my %h = (a => 1, b => 2); my $x = @a[0, 1]; my $y = @h{"a", "b"}; my $z = (7, 8, 9)[0, 1]; my $n = () = @a[0, 1]; say "$x $y $z $n"; my @e; my $e = @e[()]; say defined $e ? $e : "undef"; my $k = %h{"a", "b"}; say $k;
+pvm NarrowByContext gives a List its count, which is not the answer for a slice
+got 5 2 8 2\nundef\n2 [warns: %h{...} in scalar context better written as $h{...}]
+
+@ list-return | List, Array | Scalar | context | -
+by a call in scalar context: the `return` expression itself is evaluated there
+run my @a = (4, 5, 6); sub f { return (7, 8, 9) } sub g { return @a } sub h { return } sub i { return @a[0, 1] } my ($f, $g, $h, $i) = (scalar f(), scalar g(), scalar h(), scalar i()); say "$f $g ", defined $h ? $h : "undef", " $i"; sub w { wantarray } my @l = w(); my $s = w(); say "$l[0] [", $s, "]";
+pvm NarrowByContext (Void to Undef); returnedValue in flow.go; lastValue in node_calls.go
+got 9 3 undef 5\n1 []
+
+@ list-assign-count | List | Int | context | yes: only the count of the right side stays
+by a list assignment in scalar context
+run my $n = () = (4, 5, 6); my $m = (my ($a, $b) = (7, 8, 9)); my $k = (my %h = (a => 1, a => 2)); my $c = () = "aXbX" =~ /X/g; say "$n $m $k $c";
+pvm NarrowByContext; valueOf
+got 3 3 4 2
+
+@ list-assign-first | List | Scalar | context | yes: the values past the last variable
+by `my ($x) = LIST`; missing ones are undef
+run my ($x) = (4, 5, 6); my ($a, $b) = (7); my ($n) = my @e = (); say "$x $a ", defined $b ? $b : "undef", " ", defined $n ? $n : "undef"; my ($p, @q) = (1, 2, 3); say "$p|@q";
+pvm no row: a change of context
+got 4 7 undef undef\n1|2 3
+
+@ list-scalar-to-array | Scalar | Array | context | no
+by `@a = $x`: one value is a list of one
+run my @a = 5; my @u = undef; my @l = "a b"; my @r = [1, 2]; say scalar(@a), scalar(@u), scalar(@l), scalar(@r);
+pvm subtype: Scalar is inside List
+got 1111
+
+@ list-flatten | Array, Hash | List | context | yes: where one ends and the next begins
+by list context: a call, a list, `return`, `print`, `push`
+run my @a = (1, 2); my %h = (k => 3); my @l = (@a, (4, 5), %h, ()); say "@l"; sub f { scalar @_ } say f(@a, %h);
+pvm subtype: Array and Hash are inside List
+got 1 2 4 5 k 3\n4
+
+@ list-hash-to-array | Hash | Array | context | the pairing
+by `@a = %h`
+run my %h = (a => 1); my @a = %h; say "@a"; my %i = reverse %h; say $i{1};
+pvm subtype: Hash is inside List
+got a 1\na
+
+@ list-to-hash | List, Array | Hash | value | yes: a key given twice keeps its last value; keys become Str
+by `%h = LIST`, `{ LIST }`
+run my %h = (a => 1, b => 2, a => 3); say join ",", map "$_$h{$_}", sort keys %h; my @a = (1.0, "x"); my %i = @a; say join ",", %i; my $r = {@a}; say ref $r;
+pvm listSatisfiesAggregate
+got a3,b2\n1,x\nHASH
+
+@ list-to-hash-odd | List of odd length | Hash | value | no: the last key gets undef
+by the same
+run my %h = (a => 1, "b"); say exists $h{b} && !defined $h{b} ? "b is undef" : "?"; my $r = {1}; my $s = +{ "a", 1, "b" }; my %u = undef; say join ",", keys %u;
+pvm no
+got b is undef [warns: Odd number of elements in hash assignment] [warns: Odd number of elements in anonymous hash] [warns: Odd number of elements in anonymous hash] [warns: Odd number of elements in hash assignment] [warns: Use of uninitialized value in list assignment]
+
+@ list-to-hash-ref | HashRef, ArrayRef | Hash | value | yes: the reference becomes a key
+by `%h = {...}`, a common slip
+run my %h = {a => 1}; say join ",", keys %h; my %i = [1, 2]; say scalar(keys %i);
+pvm no
+got HASH(0xADDR)\n1 [warns: Reference found where even-sized list expected] [warns: Reference found where even-sized list expected]
+
+@ list-ref-to-array | ArrayRef, HashRef | Array, Hash | refused | -
+by `push`, `keys` on a reference: perl does not dereference it
+run my $r = [1]; say eval 'push $r, 2; 1' ? "pushed" : $@; say eval 'keys $r; 1' ? "keys" : $@;
+pvm CORE.tpm: `push (Array \@array, ...)`
+got Experimental push on scalar is now forbidden, at EOF\n\nExperimental keys on scalar is now forbidden.\nType of arg 1 to keys must be hash or array (not private variable), at EOF
+
+@ list-to-ref | Array, Hash, Scalar, Code, Glob | ArrayRef, HashRef, ScalarRef, CodeRef, GlobRef | value | no
+by `\`, which is asked for by hand; `\(@a)` gives one reference for each element
+run my @a = (1, 2); my %h; sub f {} say join " ", ref \@a, ref \%h, ref \$a[0], ref \&f, ref \*STDOUT, scalar(my @l = \(@a)), ref \\1, ref \pos, ref \v1;
+pvm refTypes; CORE.tpm: prefix `\`
+got ARRAY HASH SCALAR CODE GLOB 2 REF LVALUE VSTRING
+
+@ list-proto-ref | Array, Hash | ArrayRef, HashRef | value | no
+by a `\@`, `\%`, `\[$@%&*]` or `+` slot in a prototype
+run sub a(\@) { ref $_[0] } sub b(\[$@%&*]) { ref $_[0] } sub p(+) { ref($_[0]) || $_[0] } my (@x, %x, $x); say join " ", a(@x), b(%x), b($x), b(&a), p(@x), p(%x), p([1]), p(5); my $r = [1]; my $e = eval 'a($r)'; print $@;
+pvm CORE.tpm: `\@array` parameters; the parser reads the prototype
+got ARRAY HASH SCALAR CODE ARRAY HASH ARRAY 5\nType of arg 1 to main::a must be array (not private variable), near "$r)\n"
+
+@ list-proto-scalar | Array, List | Scalar | context | yes: only the count, or the last value
+by a `$` or `_` slot in a prototype; `_` takes `$_` when it is left out
+run sub f($) { $_[0] } sub u(_) { $_[0] } my @a = (4, 5, 6); sub l { (7, 8, 9) } say f(@a), " ", f(l()); $_ = "topic"; say u(), " ", u(1);
+pvm the parser reads the prototype; NarrowByContext
+got 3 9\ntopic 1
+
+@ list-builtin-scalar | Array | Str, Int | context | yes: only the count
+by a `$` slot of a builtin: `lc(@a)` works on the count
+run my @a = (4, 5, 6); say join " ", lc(@a), length(@a), chr(@a) eq "\3" ? "chr 3" : "", substr("abcdef", @a), sprintf(@a), rand(@a) < 3 ? "rand" : "";
+pvm counted; `length(@a)` is reported, as perl warns there
+got 3 1 chr 3 def 3 rand [warns: length() used on @a (did you mean "scalar(@a)"?)]
+
+@ list-logic | Array | Scalar | context | yes: only the count
+by the left side of `||`, `//`, `&&`; the right side keeps the context around it
+run my @a = (4, 5); my @l = @a || (9); my @e; my @m = @e || (7, 8); my @n = (1 && @a); say "@l; @m; @n";
+pvm CORE.tpm: `|| (Any $x, Any $y) Any`; NarrowByContext
+got 2; 7 8; 4 5
+
+@ list-repeat | List | List | context | -
+by `(LIST) x N` in list context; `@a x N` without the brackets takes the count
+run my @a = (1, 2); my @l = (@a) x 2; my @m = @a x 2; my $s = (1, 2) x 2; say "@l; @m; $s";
+pvm CORE.tpm: both `x` candidates
+got 1 2 1 2; 22; 22
+
+@ list-foreach-pairs | List | pairs | context | no: the last pair is filled with undef
+by `for my ($k, $v) (LIST)`
+run for my ($k, $v) (1, 2, 3) { print "$k-", $v // "undef", " " }
+pvm no
+got 1-2 3-undef
+
+@ list-signature | List | Hash, Scalar | context | -
+by a sub's signature
+run use feature 'signatures'; sub f($x, %h) { join ",", $x, map "$_$h{$_}", sort keys %h } say f(1, a => 2); eval { f(1, "a") }; print $@; eval { f() }; print $@; sub g($x = 5, $y //= 6, @r) { "$x$y@r" } say g(), g(1, undef, 3, 4);
+pvm the count of arguments is checked against the signature
+got 1,a2\nOdd name/value argument for subroutine 'main::f'.\nToo few arguments for subroutine 'main::f' (got 0; expected at least 1).\n56163 4
+
+@ list-index-hash | Array | Str | context | yes: only the count
+by an array as a hash subscript or an array index
+run my @a = (4, 5); my %h = (2 => "two"); my @b = (0, 1, 2); say $h{@a}, " ", $b[@a];
+pvm NarrowByContext
+got two 2
+
+@ list-local | List, Scalar | Array, Scalar | none | -
+by `local`: it saves and empties, and converts nothing by itself
+run our ($x, @a) = (5, 1, 2); sub show { print defined $x ? $x : "undef", " [@a] " } { local $x; local @a; show() } { local @a = 7; local $x = @a; show() } show();
+pvm no conversion is needed
+got undef [] 1 [7] 5 [1 2]
+
+@ list-element | any value | Array element, Hash element | none | no
+by storing in an element or a variable: the value stays what it was, a Glob and an Object too
+run my @a = (1.5, "1.5", [1], *STDOUT, undef, qr/x/, 1 == 1); no warnings 'experimental'; say join " ", map { ref(\$_) . (builtin::is_bool($_) ? "/Boolean" : "") } @a;
+pvm no conversion is needed
+got SCALAR SCALAR REF GLOB SCALAR REF SCALAR/Boolean
+
+@ list-smartmatch | any two values | by the kind of the right one | value | -
+by `~~`: an Array looks inside, a Regex matches, a CodeRef is called, a number compares as a number, else as strings
+run no warnings; use feature 'smartmatch'; my @a = (1, 2); say join " ", map { $_ ? "yes" : "no" } "1.0" ~~ 1, "1.0" ~~ "1", 2 ~~ @a, "abc" ~~ qr/b/, 3 ~~ sub { $_[0] == 3 }, undef ~~ "", "a" ~~ {a => 1}, 1 ~~ "1.0";
+pvm CORE.tpm: `~~ (Any $x, Any $y) Boolean`
+got yes no yes yes yes no yes yes
+
+== Sweeps: which conversion each operator and builtin asks for
+
+An object that overloads every conversion and nothing else is put in each place, and the row prints which
+conversion perl called. This is the measurement behind "asked for by" in the other tables.
+
+@ sweep-infix-left | BlessedRef with every conversion | the one asked for | value | -
+by the left side of every infix operator
+run package T; our @log; use overload 'fallback' => 1, map { my $k = $_; my $v = {'""' => "2", '0+' => 2, 'bool' => 1, 'qr' => qr/2/}->{$k}; $k => sub { push @log, $k; $v } } '""', '0+', 'bool', 'qr';
+run package main; no warnings; use feature qw(bitwise smartmatch isa); my (%by, $T); $T = bless [], "T";
+run for my $op (qw(+ - * / % ** . x == != < > <= >= <=> eq ne lt gt le ge cmp ~~ && || // and or xor ^^ & | ^ << >> &. |. ^. isa =~ !~ ..)) { @T::log = (); my @l = eval "\$T $op 2"; my %u; push @{$by{join("+", grep !$u{$_}++, @T::log) || "nothing"}}, $op; print "$op: $@" if $@ }
+run print "$_ asked by @{$by{$_}}; " for sort keys %by;
+pvm the left parameter of each infix line in CORE.tpm
+got "" asked by . x eq ne lt gt le ge cmp &. |. ^. =~ !~; 0+ asked by + - * / % ** == != < > <= >= <=> ~~ & | ^ << >> ..; bool asked by && || and or xor ^^; nothing asked by // isa;
+
+@ sweep-infix-right | BlessedRef with every conversion | the one asked for | value | -
+by the right side of every infix operator
+run package T; our @log; use overload 'fallback' => 1, map { my $k = $_; my $v = {'""' => "2", '0+' => 2, 'bool' => 1, 'qr' => qr/2/}->{$k}; $k => sub { push @log, $k; $v } } '""', '0+', 'bool', 'qr';
+run package main; no warnings; use feature qw(bitwise smartmatch isa); my (%by, $T); $T = bless [], "T"; my $o = bless [], "O";
+run for my $op (qw(+ - * / % ** . x == != < > <= >= <=> eq ne lt gt le ge cmp ~~ && || // and or xor ^^ & | ^ << >> &. |. ^. isa =~ !~ ..)) { @T::log = (); my @l = eval +($op eq "isa" ? '$o' : $op =~ /^(?:&&|and)$/ ? 1 : $op =~ m{^(?:\|\||or)$} ? 0 : 1) . " $op \$T"; my %u; push @{$by{join("+", grep !$u{$_}++, @T::log) || "nothing"}}, $op; print "$op refused: ", $@ =~ s/ at .*//sr, "; " if $@ }
+run print "$_ asked by @{$by{$_}}; " for sort keys %by;
+pvm the right parameter of each infix line in CORE.tpm
+got ~~ refused: Smart matching a non-overloaded object breaks encapsulation; "" asked by . eq ne lt gt le ge cmp &. |. ^. isa; 0+ asked by + - * / % ** x == != < > <= >= <=> & | ^ << >> ..; bool asked by xor ^^; nothing asked by ~~ && || // and or; qr asked by =~ !~;
+
+@ sweep-prefix | BlessedRef with every conversion | the one asked for | value | -
+by the prefix operators, subscripts and constructs
+run package T; our @log; use overload 'fallback' => 1, map { my $k = $_; my $v = {'""' => "2", '0+' => 2, 'bool' => 1, 'qr' => qr/2/}->{$k}; $k => sub { push @log, $k; $v } } '""', '0+', 'bool', 'qr';
+run package main; no warnings; use feature 'bitwise'; my (%by, @a, %h, $T); my $s = "x2";
+run for my $c ('-$T', '+$T', '!$T', 'not $T', '~$T', '~.$T', '++(my $x = $T)', '--(my $x = $T)', '$a[$T]', '$h{$T}', '@a[$T]', '@h{$T}', '"$T"', '`echo $T`', '$s =~ /$T/', '$s =~ s/$T//r', '$s =~ s/x/$T/r', '$T =~ /2/', '$T =~ tr/2//', 'qr/$T/', 'if ($T) {}', 'unless ($T) {}', 'while ($T) { last }', '$T ? 1 : 0', '1 if $T', 'for (; $T; ) { last }', 'grep { $T } 1', 'map { $T } 1', 'sort { $T } 1, 2', '$#a = $T', '%h = ($T, 1)', '$h{$T, 1}', 'local $| = $T', 'local $, = $T', '-e $T', '-d $T', '<$T*>', '$x = $T', '@a = $T', '[$T]', '\$T', '$T->can("x")', 'eval $T', 'do $T', 'require $T') { $T = bless [], "T"; @a = (1, 2, 3); @T::log = (); eval "no strict; no warnings; my \@l = do { $c }; 1"; my %u; push @{$by{join("+", grep !$u{$_}++, @T::log) || "nothing"}}, $c }
+run print "$_ asked by ", join(" | ", @{$by{$_}}), "; " for sort keys %by;
+pvm the prefix lines in CORE.tpm
+got "" asked by $h{$T} | @h{$T} | "$T" | `echo $T` | $s =~ s/x/$T/r | $T =~ /2/ | $T =~ tr/2// | %h = ($T, 1) | $h{$T, 1} | -e $T | -d $T | <$T*> | eval $T | do $T | require $T; 0+ asked by -$T | ~$T | ~.$T | $a[$T] | @a[$T] | sort { $T } 1, 2 | $#a = $T | local $| = $T; bool asked by !$T | not $T | if ($T) {} | unless ($T) {} | while ($T) { last } | $T ? 1 : 0 | 1 if $T | for (; $T; ) { last } | grep { $T } 1; nothing asked by +$T | ++(my $x = $T) | --(my $x = $T) | map { $T } 1 | local $, = $T | $x = $T | @a = $T | [$T] | \$T | $T->can("x"); qr asked by $s =~ /$T/ | $s =~ s/$T//r | qr/$T/;
+
+@ sweep-assign | BlessedRef with every conversion | the one asked for | value | -
+by the right side of the assignment operators, and by the file tests
+run package T; our @log; use overload 'fallback' => 1, map { my $k = $_; my $v = {'""' => "2", '0+' => 2, 'bool' => 1, 'qr' => qr/2/}->{$k}; $k => sub { push @log, $k; $v } } '""', '0+', 'bool', 'qr';
+run package main; no warnings; use feature 'bitwise'; my %by; my $T = bless [], "T";
+run for my $op (qw(= += -= *= /= %= **= .= x= &= |= ^= <<= >>= &.= |.= ^.= &&= ||= //= ^^=), map "-$_", qw(r w x o R W X O e z s f d l p S b c u g k T B M A C)) { my $y = $op =~ m{^(?:\|\||//)} ? "" : 6; undef $y if $op eq "//="; @T::log = (); eval +($op =~ /=/ ? "\$y $op \$T" : "$op \$T") . "; 1" or print "$op: $@"; my %u; push @{$by{join("+", grep !$u{$_}++, @T::log) || "nothing"}}, $op }
+run print "$_ asked by @{$by{$_}}; " for sort keys %by;
+pvm the right parameter of each assignment line in CORE.tpm, and the file tests' `Str|Glob *file`
+got "" asked by .= &.= |.= ^.= -r -w -x -o -R -W -X -O -e -z -s -f -d -l -p -S -b -c -u -g -k -T -B -M -A -C; 0+ asked by += -= *= /= %= **= x= &= |= ^= <<= >>=; bool asked by ^^=; nothing asked by = &&= ||= //=;
+
+@ sweep-builtin | BlessedRef with every conversion | the one asked for | value | -
+by the arguments of the builtins, one place at a time, marked `$T`
+run package T; our @log; use overload 'fallback' => 1, map { my $k = $_; my $v = {'""' => "2", '0+' => 2, 'bool' => 1, 'qr' => qr/2/}->{$k}; $k => sub { push @log, $k; $v } } '""', '0+', 'bool', 'qr';
+run package main; no warnings; my (%by, @a, %h, $T, $x); my $s = "x2"; open my $f, "+>", "file"; opendir my $d, ".";
+run for my $c ('abs $T', 'alarm($T); alarm 0', 'atan2 $T, 1', 'atan2 1, $T', 'binmode $f, $T', 'bless [], $T', 'caller $T', 'chdir $T', 'chmod $T, "none"', 'chmod 0, $T', 'chomp(my $x = $T)', 'chop(my $x = $T)', 'chown $T, 0, "none"', 'chown 0, $T, "none"', 'chr $T', 'cos $T', 'crypt $T, "ab"', 'crypt "a", $T', 'defined $T', 'delete $h{$T}', 'die $T', 'each @$T', 'exists $h{$T}', 'exp $T', 'CORE::fc $T', 'flock $f, $T', 'formline $T', 'formline "@<", $T', 'formline "@#", $T', 'getpwnam $T', 'getpwuid $T', 'glob $T', 'gmtime $T', 'hex $T', 'index $T, "2"', 'index "2", $T', 'index "2", "2", $T', 'int $T', 'join $T, 1, 2', 'join ",", $T, 1', 'kill 0, $T + 1e6', 'kill $T, 999999', 'lc $T', 'lcfirst $T', 'length $T', 'localtime $T', 'log $T', 'mkdir $T', 'mkdir "m", $T', 'oct $T', 'open my $g, "<", $T', 'open my $g, $T, "none"', 'opendir my $g, $T', 'ord $T', 'pack $T', 'pack "a", $T', 'pack "N", $T', 'pack "d", $T', 'pack "U", $T', 'pos($s) = $T', 'print {$f} $T', 'printf {$f} $T', 'prototype $T', 'push @a, $T', 'quotemeta $T', 'rand $T', 'read $f, $x, $T', 'readlink $T', 'ref $T', 'rename $T, "x"', 'reverse $T', 'scalar(reverse $T)', 'rindex $T, "2"', 'rindex "2", $T', 'rmdir $T', 'seek $f, $T, 0', 'seek $f, 0, $T', 'select undef, undef, undef, $T / 1000', 'sin $T', 'sort $T, 1', 'splice @a, $T', 'splice @a, 0, $T', 'splice @a, 0, 0, $T', 'split $T, "1"', 'split /2/, $T', 'split /2/, "a", $T', 'sprintf $T', 'sprintf "%s", $T', 'sprintf "%d", $T', 'sprintf "%g", $T', 'sprintf "%c", $T', 'sprintf "%x", $T', 'sprintf "%vd", $T', 'sprintf "%*d", $T, 1', 'sqrt $T', 'srand $T', 'stat $T', 'substr $T, 0', 'substr "abc", $T', 'substr "abc", 0, $T', 'substr my $x = "abc", 0, 1, $T', 'symlink $T, "x/y"', 'sysopen my $g, $T, 0', 'sysopen my $g, "none", $T', 'sysread $f, $x, $T', 'sysseek $f, $T, 0', 'syswrite $f, $T', 'syswrite $f, "abc", $T', 'truncate $f, $T', 'uc $T', 'ucfirst $T', 'umask $T', 'unlink $T', 'unpack $T, "abcd"', 'unpack "a", $T', 'utime $T, 0, "none"', 'vec $T, 0, 8', 'vec "abc", $T, 8', 'vec "abc", 0, $T', 'waitpid $T, 1', 'warn $T', 'CORE::evalbytes $T', 'builtin::trim $T', 'builtin::ceil $T', 'builtin::blessed $T', 'chroot $T', 'fcntl $f, $T, 0', 'fcntl $f, 1, $T', 'getgrgid $T', 'getgrnam $T', 'getpgrp $T', 'getpriority $T, 0', 'getpriority 0, $T', 'getprotobyname $T', 'getprotobynumber $T', 'getservbyname $T, "tcp"', 'getservbyname "x", $T', 'getservbyport $T, "tcp"', 'link $T, "x/y"', 'lstat $T', 'readpipe "true $T"', 'reset $T', 'seekdir $d, $T', 'sethostent $T', 'unshift @a, $T', 'my ($p, $q); socketpair $p, $q, 1, $T, 0', 'my ($p, $q); socketpair $p, $q, 1, 1, $T / 2 - 1') { local $SIG{__WARN__} = sub {}; local $SIG{ALRM} = "IGNORE"; $T = bless [], "T"; @a = (1, 2, 3); @T::log = (); eval "no strict; no warnings; my \@l = do { $c }; 1"; my %u; push @{$by{join("+", grep !$u{$_}++, @T::log) || "nothing"}}, $c }
+run print "$_ asked by ", join(" | ", @{$by{$_}}), "; " for sort keys %by;
+pvm each builtin's line in CORE.tpm
+got "" asked by binmode $f, $T | bless [], $T | chdir $T | chmod 0, $T | chomp(my $x = $T) | chop(my $x = $T) | crypt $T, "ab" | crypt "a", $T | delete $h{$T} | exists $h{$T} | CORE::fc $T | formline $T | formline "@<", $T | getpwnam $T | glob $T | hex $T | index $T, "2" | index "2", $T | join $T, 1, 2 | join ",", $T, 1 | lc $T | lcfirst $T | length $T | mkdir $T | oct $T | open my $g, "<", $T | open my $g, $T, "none" | opendir my $g, $T | ord $T | pack $T | pack "a", $T | print {$f} $T | printf {$f} $T | quotemeta $T | readlink $T | rename $T, "x" | scalar(reverse $T) | rindex $T, "2" | rindex "2", $T | rmdir $T | sort $T, 1 | split /2/, $T | sprintf $T | sprintf "%s", $T | sprintf "%vd", $T | srand $T | stat $T | substr $T, 0 | substr my $x = "abc", 0, 1, $T | symlink $T, "x/y" | sysopen my $g, $T, 0 | syswrite $f, $T | uc $T | ucfirst $T | unlink $T | unpack $T, "abcd" | unpack "a", $T | vec $T, 0, 8 | CORE::evalbytes $T | builtin::trim $T | chroot $T | fcntl $f, 1, $T | getgrnam $T | getprotobyname $T | getservbyname $T, "tcp" | getservbyname "x", $T | link $T, "x/y" | lstat $T | readpipe "true $T" | reset $T; ""+0+ asked by kill $T, 999999; 0+ asked by abs $T | alarm($T); alarm 0 | atan2 $T, 1 | atan2 1, $T | caller $T | chmod $T, "none" | chown $T, 0, "none" | chown 0, $T, "none" | chr $T | cos $T | exp $T | flock $f, $T | formline "@#", $T | getpwuid $T | gmtime $T | index "2", "2", $T | int $T | kill 0, $T + 1e6 | localtime $T | log $T | mkdir "m", $T | pack "N", $T | pack "d", $T | pack "U", $T | pos($s) = $T | rand $T | read $f, $x, $T | seek $f, $T, 0 | seek $f, 0, $T | select undef, undef, undef, $T / 1000 | sin $T | splice @a, $T | splice @a, 0, $T | split /2/, "a", $T | sprintf "%d", $T | sprintf "%g", $T | sprintf "%c", $T | sprintf "%x", $T | sprintf "%*d", $T, 1 | sqrt $T | substr "abc", $T | substr "abc", 0, $T | sysopen my $g, "none", $T | sysread $f, $x, $T | sysseek $f, $T, 0 | syswrite $f, "abc", $T | truncate $f, $T | umask $T | utime $T, 0, "none" | vec "abc", $T, 8 | vec "abc", 0, $T | waitpid $T, 1 | builtin::ceil $T | fcntl $f, $T, 0 | getgrgid $T | getpgrp $T | getpriority $T, 0 | getpriority 0, $T | getprotobynumber $T | getservbyport $T, "tcp" | seekdir $d, $T | sethostent $T | my ($p, $q); socketpair $p, $q, 1, $T, 0 | my ($p, $q); socketpair $p, $q, 1, 1, $T / 2 - 1; nothing asked by defined $T | die $T | each @$T | prototype $T | push @a, $T | ref $T | reverse $T | splice @a, 0, 0, $T | warn $T | builtin::blessed $T | unshift @a, $T; qr asked by split $T, "1";
+
+@ sweep-deref | BlessedRef with every dereference | the one asked for | value | -
+by the dereferences, `<>` and the file tests
+run package T; our @log; my %v = ('${}' => \1, '@{}' => [1], '%{}' => {1, 1}, '&{}' => sub { 1 }, '*{}' => \*STDERR, '<>' => 1, '-X' => 1); use overload map { my $k = $_; $k => sub { push @log, $k; $v{$k} } } '${}', '@{}', '%{}', '&{}', '*{}', '<>', '-X';
+run package main; no warnings; my (%by, @a); my $T = bless \my $z, "T";
+run for my $c ('$$T', '@$T', '$T->[0]', '$#$T', '%$T', '$T->{1}', '&$T', '$T->()', '*$T', '*{$T}{IO}', '<$T>', '-e $T', '-d $T', 'stat $T', 'fileno $T', 'print $T ""', 'print {$T} ""', 'eof $T', 'readline $T', 'push @$T, 1', 'keys %$T', '@{$T}[0]', '@$T{1}', 'sort $T 1, 2', '\@$T', 'for (@$T) {}', 'exists $T->{1}', 'defined &$T', 'goto &$T') { @T::log = (); eval "no strict; no warnings; sub { my \@l = do { $c } }->(); 1"; my %u; push @{$by{join("+", grep !$u{$_}++, @T::log) || "nothing"}}, $c }
+run print "$_ asked by ", join(" | ", @{$by{$_}}), "; " for sort keys %by;
+pvm no: overload tables are not read
+got ${} asked by $$T; %{} asked by %$T | $T->{1} | keys %$T | @$T{1} | exists $T->{1}; &{} asked by &$T | $T->() | sort $T 1, 2 | defined &$T | goto &$T; *{} asked by *$T | *{$T}{IO} | fileno $T | print $T "" | print {$T} "" | eof $T; -X asked by -e $T | -d $T; <> asked by <$T> | readline $T; @{} asked by @$T | $T->[0] | $#$T | push @$T, 1 | @{$T}[0] | \@$T | for (@$T) {}; nothing asked by stat $T;
+
+@ sweep-overload-keys | the conversion keys overload.pm lists | - | none | -
+by `use overload`: these are all the conversions a class may give
+run no warnings; require overload; say join "; ", map "$_: $overload::ops{$_}", qw(conversion dereferencing iterators filetest matching);
+pvm no: overload tables are not read
+got conversion: bool "" 0+ qr; dereferencing: ${} @{} %{} &{} *{}; iterators: <>; filetest: -X; matching: ~~
+
+@ sweep-undef-silent | Undef | Str, Num, Int | value | that it was undefined
+by the left side of an assignment operator: some do not warn
+run my (@quiet, @loud); for my $op (qw(+ - * / % ** . x & | ^ << >> && || //)) { my $w = 0; local $SIG{__WARN__} = sub { $w++ }; eval "my \$u; \$u $op= 1; 1" or die $@; push @{$w ? \@loud : \@quiet}, "$op=" } say "silent: @quiet; warns: @loud"; my $w = 0; local $SIG{__WARN__} = sub { $w++ }; my $a; $a++; my $b; ++$b; my $c; $c--; say "++ and -- gave $w warnings";
+pvm compoundOf types the result; the left side is `Scalar \$x` in CORE.tpm, so it is not checked
+got silent: += -= .= |= ^= &&= ||= //=; warns: *= /= %= **= x= &= <<= >>=\n++ and -- gave 0 warnings
+
+@ sweep-undef-builtin | Undef | Str, Num, Int | value | that it was undefined
+by the builtins that read `$_` or one argument
+run my (@quiet, @loud); for my $f (qw(abs chr cos exp CORE::fc hex int lc lcfirst length oct ord quotemeta sin sqrt uc ucfirst rand defined ref localtime gmtime chomp chop readlink stat rmdir unlink study), "sprintf('%s', ", "pack('a', ", "pack('N', ", "join(',', 1, ", "scalar reverse(", "split(/,/, ", "bless([], ", "caller(", "srand(", "umask(") { my $w = 0; local $SIG{__WARN__} = sub { $w++ }; my $c = $f =~ /\($|, $/ ? "$f\$u)" : "$f(\$u)"; eval "my \$u; my \$r = $c; 1" or die "$c: $@"; push @{$w ? \@loud : \@quiet}, $f =~ s/\W+$//r } say "silent: @quiet"; say "warns: @loud";
+pvm CORE.tpm: `length (Maybe[Str])` is the one that admits undef; `defined` and `ref` take a Scalar
+got silent: length defined ref\nwarns: abs chr cos exp CORE::fc hex int lc lcfirst oct ord quotemeta sin sqrt uc ucfirst rand localtime gmtime chomp chop readlink stat rmdir unlink study sprintf('%s pack('a pack('N join(',', 1 scalar reverse split bless caller srand umask
+
+@ sweep-numeric-warn | Str that is no number | Num, Int | value | yes
+by the builtins and operators with a number slot, given `"3abc"`
+run my (@quiet, @loud); for my $c ('$s + 1', '$s == 3', '$s % 2', '$s ** 2', '-$s', '$s | 1', '~$s', '$s << 1', '1 .. $s', '"a" x $s', '$a[$s]', 'abs $s', 'int $s', 'sqrt $s', 'chr $s', 'rand $s', 'srand $s', 'substr "abcde", $s', 'splice @a, $s', 'sprintf "%d", $s', 'pack "N", $s', 'gmtime $s', 'vec "abcdef", $s, 8', 'index "abc", "c", $s', 'split /,/, "a", $s', '$#a = $s', '$x = $s; $x++', '$x = $s; $x--', 'sort { $s } 1, 2', 'hex $s', 'local $| = $s', '$x = 5; $x += $s', 'exit $s if 0; caller $s', 'umask $s', 'pos($t) = $s') { my $w = 0; local $SIG{__WARN__} = sub { $w++ if $_[0] =~ /isn't numeric/ }; eval "no strict; my \$s = '3abc'; my \$t = 'abcdef'; my \@a = (1 .. 5); my \$x; my \@l = do { $c }; 1" or die "$c: $@"; push @{$w ? \@loud : \@quiet}, $c } say "warns: ", join " | ", @loud; say "silent: ", join " | ", @quiet;
+pvm numericString for operators and slots typed Num or Int
+got warns: $s + 1 | $s == 3 | $s % 2 | $s ** 2 | -$s | $s | 1 | $s << 1 | 1 .. $s | "a" x $s | $a[$s] | abs $s | int $s | sqrt $s | chr $s | rand $s | substr "abcde", $s | splice @a, $s | sprintf "%d", $s | pack "N", $s | gmtime $s | vec "abcdef", $s, 8 | index "abc", "c", $s | split /,/, "a", $s | $#a = $s | $x = $s; $x++ | sort { $s } 1, 2 | local $| = $s | $x = 5; $x += $s | exit $s if 0; caller $s | umask $s | pos($t) = $s\nsilent: ~$s | srand $s | $x = $s; $x-- | hex $s

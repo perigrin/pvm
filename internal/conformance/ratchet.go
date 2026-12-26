@@ -9,8 +9,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-
-	"tamarou.com/pvm/internal/parse"
 )
 
 // ratchetClean is the state of a file our parser handles: no refusal.
@@ -19,6 +17,10 @@ import (
 // file and a blank field there is indistinguishable from a truncated
 // line.
 const ratchetClean = "-"
+
+// ratchetTokens is what the baseline records, beside any refusal codes, for a
+// file whose token facts fail.
+const ratchetTokens = "tokens"
 
 // ratchetPath is the committed baseline, beside this package.
 const ratchetPath = "testdata/corpus.ratchet"
@@ -234,7 +236,8 @@ func renderRatchet(state map[string]string) string {
 	var b strings.Builder
 	b.WriteString("# The refusal each conformance corpus case has, as our parser\n")
 	b.WriteString("# produces it. `-` is a case that parses clean; anything else is\n")
-	b.WriteString("# the distinct refusal codes it produced, in tree order.\n")
+	b.WriteString("# the distinct refusal codes it produced: a reason of the chart's,\n")
+	b.WriteString("# or the codes of infer's refusals in source order.\n")
 	b.WriteString("#\n")
 	b.WriteString("# KEYED ON NAME -- `<topic>.md/<case title>`, which is the topic\n")
 	b.WriteString("# file a person named and the heading a person wrote. Neither is a\n")
@@ -296,9 +299,13 @@ func corpusState(corpus string) (map[string]string, error) {
 	read := make([]keyed, 0, len(cases))
 	seen := make(map[string]int, len(cases))
 	for _, c := range cases {
+		state, err := refusalState(c.File)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Key, err)
+		}
 		read = append(read, keyed{
 			key:   c.Key,
-			state: refusalState(c.File),
+			state: state,
 			where: fmt.Sprintf("%s (case %d of %s)", c.Key, seen[c.Key]+1, c.Topic),
 		})
 		seen[c.Key]++
@@ -315,32 +322,30 @@ func corpusState(corpus string) (map[string]string, error) {
 }
 
 // refusalState renders one file's refusal for the baseline: the distinct
-// parser refusal codes, plus `tokens` when a declared token fact fails.
+// refusal codes, plus `tokens` when a declared token fact fails.
 //
-// The token fact is not an afterthought. Measured over the corpus at
-// 6036de4e, FOUR of the fourteen files marked `STATUS refuses` produce no
-// Unknown at all -- `06_and_cliff.t` and its neighbours refuse on the
-// token claim, because our lexer gives `&&` a kind the file says is
-// wrong while the parser reads the expression perfectly well. A baseline
-// built from Unknowns alone would call those four clean and stop
-// measuring the very gap they were written to name.
+// The token fact is not an afterthought. A case can refuse on a token
+// claim alone, where our lexer gives a token another kind than the case
+// says while the parser reads the program perfectly well. A baseline built
+// from parser refusals alone would call it clean and stop measuring the
+// very gap it was written to name.
 //
 // A file the corpus expects perl to REJECT is not parsed here -- the
 // runner never asks our parser to -- so it has no refusal to record, and
 // recording one would invent a measurement.
-func refusalState(f *File) string {
+func refusalState(f *File) (string, error) {
 	if !f.ExpectParses {
-		return ratchetClean
+		return ratchetClean, nil
 	}
 
 	var seen []string
-	for _, c := range refusalCodes(parse.Parse([]byte(f.Source))) {
-		name := string(c)
-		if name == "" {
-			name = "(no code)"
-		}
-		if !slices.Contains(seen, name) {
-			seen = append(seen, name)
+	codes, err := refusalCodes(f.Source)
+	if err != nil {
+		return "", err
+	}
+	for _, c := range codes {
+		if !slices.Contains(seen, string(c)) {
+			seen = append(seen, string(c))
 		}
 	}
 
@@ -349,11 +354,11 @@ func refusalState(f *File) string {
 		checkTokenFact(facts, fact, []byte(f.Source))
 	}
 	if len(facts.msgs) > 0 {
-		seen = append(seen, "tokens")
+		seen = append(seen, ratchetTokens)
 	}
 
 	if len(seen) == 0 {
-		return ratchetClean
+		return ratchetClean, nil
 	}
-	return strings.Join(seen, ",")
+	return strings.Join(seen, ","), nil
 }

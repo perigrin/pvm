@@ -5,6 +5,7 @@ package infer_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/load"
@@ -322,8 +323,8 @@ func TestNodeValueOfAnEarlierTurn(t *testing.T) {
 		{`my $x = undef; for (1, 2) { bless($x, 'F') if !defined $x; $x = {} }`, []string{undef}},
 		{`my $x = undef; for (1, 2) { if (defined $x) { 1 } else { bless($x, 'F') } $x = {} }`, []string{undef}},
 		{`my $x = undef; while (bless($x, 'F')) { $x = {}; last }`, []string{undef}},
-		{`my $x = undef; for (1) { $x = {} if @ARGV; } bless($x, 'F');`, []string{undef + "|HashRef"}},
-		{`my $x = undef; { for (1) { $x = {} if @ARGV; last if $x } } bless($x, 'F');`, []string{undef + "|HashRef"}},
+		{`my $x = undef; for (1) { $x = {} if @ARGV; } bless($x, 'F');`, []string{undef + "|HashRef; line 1 gives the undef, on one path of several"}},
+		{`my $x = undef; { for (1) { $x = {} if @ARGV; last if $x } } bless($x, 'F');`, []string{undef + "|HashRef; line 1 gives the undef, on one path of several"}},
 	})
 	// As in Sys::Syslog, which sets both at the end of a turn.
 	checkDiags(t, infer.Options{}, []diagCase{
@@ -389,7 +390,7 @@ func TestNoFalseErrorOnUnitForms(t *testing.T) {
 
 // TestReturnedListKeepsPositions: each variable of a list assignment takes the item at its place, wherever the list was
 // written: 1 is a program perl 5.42.0 -w warns of, or that matches against a reference, a lossy
-// coercion, and 0 one it is silent on.
+// coercion, and 0 one it is silent on. Of a sub that may return nothing 1 is a note, whichever path the call takes.
 func TestReturnedListKeepsPositions(t *testing.T) {
 	const f = `sub f { return (1, undef, []) } `
 	for src, want := range map[string]int{
@@ -428,7 +429,7 @@ func TestReturnedListKeepsPositions(t *testing.T) {
 		`sub f { my @a = ([]); (1, @a) } my ($x, $y) = f(); "x" =~ $y;`:               1,
 		`sub f { my @a = ([]); return (@a, "a") } my ($x, $y) = f(); "x" =~ $y;`:      0,
 		`sub f { return wantarray ? (undef, []) : 2 } my ($x, $y) = f(); "x" =~ $x;`:  0,
-		`sub f { return if $_[0]; return (1, 2) } my ($x) = f(0); $x + 1;`:            0,
+		`sub f { return if $_[0]; return (1, 2) } my ($x) = f(0); $x + 1;`:            1,
 		`sub f { return (1, 2) if $_[0]; return ([], 2) } my ($x, $y) = f(); $y + 1;`: 0,
 
 		// No place is known behind a list that may end before it.
@@ -512,5 +513,33 @@ func TestReturnedListIsBounded(t *testing.T) {
 	}
 	if _, res, _ := indexed(t, load.INC{}, src+"my ($x) = f39(); $x + 1;"); len(res.Diagnostics) != 0 {
 		t.Error(res.Diagnostics)
+	}
+}
+
+// TestUndefKeepsItsPlaceInAList: an undef a list gives on one path of several is a note that names the line that gives it,
+// wherever the list goes, and one it gives on each is an error. perl 5.42.0 -w warns of each where that path is taken.
+func TestUndefKeepsItsPlaceInAList(t *testing.T) {
+	const note = "Undef|%s; line 1 gives the undef, on one path of several"
+	for src, want := range map[string]string{
+		"sub f { return if $_[0]; return (1, 2) }\nmy ($r) = f(1); $r + 1":         `left operand of "+": expected Num, got ` + fmt.Sprintf(note, "Int"),
+		"sub f { return 5 if $_[0]; return (1, 2) }\nmy ($r, $s) = f(1); $s + 1":   `left operand of "+": expected Num, got ` + fmt.Sprintf(note, "Int"),
+		"sub f { if (@ARGV) { return (1, undef) } return (1, 2) }\n(f())[1] + 1":   `left operand of "+": expected Num, got ` + fmt.Sprintf(note, "Int"),
+		"my ($p, $q) = @ARGV ? (1) : (1, 2);\n$q + 1":                              `left operand of "+": expected Num, got ` + fmt.Sprintf(note, "Int"),
+		"my ($p, $q) = (1);\nif (@ARGV) { ($p, $q) = (1, 2) } $q + 1":              `left operand of "+": expected Num, got ` + fmt.Sprintf(note, "Int"),
+		"my ($h, $n) = @ARGV ? (undef, 1) : (\"b\", 1);\n\"a\" =~ $h":              `right operand of "=~": expected Regex, got ` + fmt.Sprintf(note, "Str"),
+		"my ($h, $n) = @ARGV ? (undef, 1) : (\"b\", 1);\n\"a\" !~ $h":              `right operand of "!~": expected Regex, got ` + fmt.Sprintf(note, "Str"),
+		"my ($h, $n) = @ARGV ? (undef, 1) : (\"b\", 1);\nmy @r = split $h, \"a\";": `call to split: argument 1 expects Regex, got ` + fmt.Sprintf(note, "Str"),
+		"my $h = @ARGV ? undef : \"b\";\n\"a\" =~ $h":                              `right operand of "=~": expected Regex, got ` + fmt.Sprintf(note, "Str"),
+		"my ($p, $q) = (1);\n$q + 1":                                               `left operand of "+": expected Num, got Undef`,
+		"sub f { return (1, undef) }\nmy ($p, $q) = f(); $q + 1":                   `left operand of "+": expected Num, got Undef`,
+	} {
+		_, res, _ := indexed(t, load.INC{}, src)
+		severity := infer.Error
+		if strings.Contains(want, "on one path") {
+			severity = infer.Info
+		}
+		if d := res.Diagnostics; len(d) != 1 || d[0].Message != want || d[0].Severity != severity {
+			t.Errorf("%s: %v, want %q", src, d, want)
+		}
 	}
 }

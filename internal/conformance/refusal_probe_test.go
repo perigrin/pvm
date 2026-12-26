@@ -1,10 +1,9 @@
 // ABOUTME: Holds testdata/refusal-probe.txt to every refusal code: perl 5.42.0's verdict, the chart's, and a disposition.
-// ABOUTME: Re-runs RD and perl on each probe input; internal/chart's TestRefusalProbeChartVerdicts re-runs the chart.
+// ABOUTME: Re-runs perl on each probe input, and refusal_test.go our parser; internal/chart's TestRefusalProbeChartVerdicts re-runs the chart.
 package conformance
 
 import (
 	"fmt"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,15 +12,13 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"tamarou.com/pvm/internal/parse"
 )
 
-// probeLine is one line of testdata/refusal-probe.txt: a refusal code, an input reaching it in RD ("" where no source
-// does), what perl 5.42.0 and the chart do with it, the code's disposition at milestone A (§5.3 A), and, where perl
-// refuses, who reports it after A (H-R7).
+// probeLine is one line of testdata/refusal-probe.txt: a refusal code of recursive descent, an input that reached it
+// there ("" where no source did), what perl 5.42.0 and the chart do with it, the code's disposition at milestone A
+// (§5.3 A), and, where perl refuses, who reports it after A (H-R7).
 type probeLine struct {
-	Code                               parse.RefusalCode
+	Code                               RefusalCode
 	Input                              string
 	Perl, Chart, Disposition, Reported string
 }
@@ -67,26 +64,19 @@ func readProbe(t *testing.T) []probeLine {
 				t.Fatalf("refusal-probe.txt:%d: input %s: %v", n+1, f[1], err)
 			}
 		}
-		out = append(out, probeLine{parse.RefusalCode(f[0]), in, f[2], f[3], f[4], f[5]})
+		out = append(out, probeLine{RefusalCode(f[0]), in, f[2], f[3], f[4], f[5]})
 	}
 	return out
 }
 
 func perlRefuses(l probeLine) bool { return strings.HasPrefix(l.Perl, "refuses: ") }
 
-// coverageErrors: every code has a line, and every line records perl, the chart and a disposition.
+// coverageErrors: every line records perl, the chart, a disposition and who reports it.
 func coverageErrors(lines []probeLine) []string {
 	var errs []string
-	has := map[parse.RefusalCode]bool{}
 	for _, l := range lines {
-		has[l.Code] = true
 		if l.Perl == "" || l.Chart == "" || l.Disposition == "" || l.Reported == "" {
 			errs = append(errs, fmt.Sprintf("%s %q: a blank field", l.Code, l.Input))
-		}
-	}
-	for _, c := range slices.Sorted(maps.Keys(parse.RefusalSites)) {
-		if !has[c] {
-			errs = append(errs, fmt.Sprintf("%s: no probe line", c))
 		}
 	}
 	return errs
@@ -151,17 +141,6 @@ func dispositionErrors(lines []probeLine) []string {
 	return errs
 }
 
-// codeSetErrors: the probe's codes are the corpus's, RD's refusal inventory, exactly.
-func codeSetErrors(lines []probeLine) []string {
-	var errs []string
-	for _, l := range lines {
-		if _, ok := parse.RefusalSites[l.Code]; !ok {
-			errs = append(errs, fmt.Sprintf("%s: not a refusal code the corpus keys on", l.Code))
-		}
-	}
-	return append(errs, coverageErrors(lines)...)
-}
-
 // noDropErrors: a code is never dropped on an input perl refuses.
 func noDropErrors(lines []probeLine) []string {
 	var errs []string
@@ -180,19 +159,13 @@ func reportAll(t *testing.T, errs []string) {
 	}
 }
 
-// TestRefusalProbeCoversEveryCode: every refusal code has a probe line with perl's behaviour, the chart's and a
-// disposition, and each line's input still reaches its code in RD. The chart's column is held by internal/chart's
-// TestRefusalProbeChartVerdicts, since no package outside internal/chart may parse with the chart's internals.
-func TestRefusalProbeCoversEveryCode(t *testing.T) {
+// TestRefusalProbeLinesComplete: the probe has the lines made while recursive descent parsed, each with every field. It
+// cannot be made again, so a line lost is an input perl's verdict is no longer held on.
+func TestRefusalProbeLinesComplete(t *testing.T) {
 	lines := readProbe(t)
 	reportAll(t, coverageErrors(lines))
-	for _, l := range lines {
-		if l.Input == "" {
-			continue
-		}
-		if codes := refusalCodes(parse.Parse([]byte(l.Input))); !hasCode(codes, l.Code) {
-			t.Errorf("%s %q: RD refuses with %s, not the code", l.Code, l.Input, joinCodes(codes))
-		}
+	if len(lines) != 22 {
+		t.Errorf("the probe has %d lines, want 22", len(lines))
 	}
 }
 
@@ -200,11 +173,6 @@ func TestRefusalProbeCoversEveryCode(t *testing.T) {
 // naming its issue; a blank or unknown one fails.
 func TestRefusalProbeDispositionsKnown(t *testing.T) {
 	reportAll(t, dispositionErrors(readProbe(t)))
-}
-
-// TestRefusalProbeCodesMatchCategories: the probe's codes equal the corpus's code list exactly.
-func TestRefusalProbeCodesMatchCategories(t *testing.T) {
-	reportAll(t, codeSetErrors(readProbe(t)))
 }
 
 // TestRefusalProbeNoDropWherePerlRefuses: a code whose input perl refuses and the chart accepts is moved, never dropped.
@@ -274,7 +242,7 @@ func TestRefusalProbePerlVerdicts(t *testing.T) {
 func TestRefusalProbeChecksDetect(t *testing.T) {
 	lines := readProbe(t)
 	for name, check := range map[string]func([]probeLine) []string{
-		"coverage": coverageErrors, "disposition": dispositionErrors, "code set": codeSetErrors, "no drop": noDropErrors,
+		"coverage": coverageErrors, "disposition": dispositionErrors, "no drop": noDropErrors,
 	} {
 		if errs := check(lines); len(errs) > 0 {
 			t.Errorf("%s fails the committed probe: %v", name, errs)
@@ -301,8 +269,6 @@ func TestRefusalProbeChecksDetect(t *testing.T) {
 		"unknown disposition":                          {dispositionErrors, mutate(0, func(l *probeLine) { l.Disposition = "ignored" })},
 		"re-keyed to a reason the chart does not give": {dispositionErrors, mutate(perlRefused, func(l *probeLine) { l.Disposition = "re-keyed grammar" })},
 		"blank perl verdict":                           {coverageErrors, mutate(0, func(l *probeLine) { l.Perl = "" })},
-		"extra code":                                   {codeSetErrors, append(slices.Clone(lines), probeLine{"no_such_code", "1;", "compiles", "accepts", "dropped", "-"})},
-		"missing code":                                 {codeSetErrors, slices.DeleteFunc(slices.Clone(lines), func(l probeLine) bool { return l.Code == parse.CallArity })},
 		"dropped where perl refuses":                   {noDropErrors, mutate(perlRefused, func(l *probeLine) { l.Disposition = "dropped" })},
 		"bug without an issue id":                      {dispositionErrors, mutate(perlRefused, func(l *probeLine) { l.Disposition = "lexer-bug" })},
 		"lexer-bug moved to infer":                     {dispositionErrors, mutate(lexerBug, func(l *probeLine) { l.Disposition, l.Reported = "moved", reportedByInfer })},

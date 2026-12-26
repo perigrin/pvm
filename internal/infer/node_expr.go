@@ -107,8 +107,11 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 				return t
 			}
 		}
-		if sym, ok := w.st.Lookup(sigil + name); ok && sigil == "$" && (sym.PossibleUndef || w.maySkip(sym)) {
-			w.possibleUndef[n.ID()] = true // for a sub's return, read once its scope is closed
+		if sym, ok := w.st.Lookup(sigil + name); ok && sigil == "$" { // for a sub's return, read once its scope is closed
+			w.undefAt[n.ID()] = sym.undefAt
+			if w.onlyPossible(sym) {
+				w.possibleUndef[n.ID()] = true
+			}
 		}
 		return w.lookupVar(sigil, name)
 	case rArylen:
@@ -462,7 +465,7 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 		return types.Unknown
 	}
 	if base == "return" {
-		w.returned(args)
+		w.returned(n, args)
 	}
 	if base == "wantarray" && w.returns != nil {
 		w.returns.wantarray = true
@@ -607,6 +610,7 @@ func (w *nodeWalk[N]) assignItems(items []N, rt N, t types.Type) types.Type {
 		alone       bool
 		t, elem     types.Type
 		possible    bool
+		undefAt     int
 	}
 	l := w.inList(rt)
 	var values []value
@@ -618,13 +622,16 @@ func (w *nodeWalk[N]) assignItems(items []N, rt N, t types.Type) types.Type {
 		case !ok || v.t == types.Unknown || !placed:
 		case sigil == "$":
 			it := l.at(k)
-			v.t, v.possible = it.t, it.t&types.Undef != 0 && !it.undef
+			v.t, v.possible, v.undefAt = it.t, it.possible(), it.undef
+			if it.undef == unplaced {
+				v.undefAt = 1 + rt.Span().Start
+			}
 			if v.init, v.alone = w.source(rt, k); v.alone {
 				if own := w.typeOf(v.init); own != types.Unknown && own&aggregateBits == 0 {
 					v.t = own
 				}
 				u, _ := w.unwrap(v.init)
-				v.class, v.possible = w.class[u.ID()], w.markedPossibleUndef(v.init)
+				v.class, v.possible, v.undefAt = w.class[u.ID()], w.markedPossibleUndef(v.init), w.undefGiven(v.init, v.t)
 			}
 		default:
 			v.elem = l.from(k).elem()
@@ -645,6 +652,7 @@ func (w *nodeWalk[N]) assignItems(items []N, rt N, t types.Type) types.Type {
 			}
 			w.st.UpdateClassType(v.full, v.class)
 			w.st.UpdatePossibleUndef(v.full, v.possible)
+			w.st.update(v.full, func(s *Symbol) { s.undefAt = v.undefAt })
 		}
 	}
 	if _, _, ok := w.variable(items[0]); ok {
@@ -701,7 +709,12 @@ func (w *nodeWalk[N]) narrow(sigil, name string, init N, t types.Type) types.Typ
 	if sigil == "$" {
 		u, _ := w.unwrap(init)
 		w.st.UpdateClassType(full, w.class[u.ID()])
-		w.st.UpdatePossibleUndef(full, w.markedPossibleUndef(init))
+		possible, at := w.markedPossibleUndef(init), 0
+		if !possible && t&types.Undef != 0 {
+			at = w.undefSource(init)
+		}
+		w.st.UpdatePossibleUndef(full, possible)
+		w.st.update(full, func(s *Symbol) { s.undefAt = at })
 	}
 	return t
 }
