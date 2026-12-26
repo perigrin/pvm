@@ -686,7 +686,7 @@ force there.
 - `builtins.go`: `use builtin`, its version bundles and `use VERSION` from
   5.39 importing `builtin::` functions lexically.
 - `load.go`: `Load`, `LoadINC` and `ModuleFacts`. Modules load in `use`
-  order, each at most once per call, with no cache. What is not read is
+  order, each at most once per call. What is not read is
   recorded unread with its reason, never guessed; refused modules and skipped
   `BEGIN` blocks are recorded too. Where the chart refuses the path decided
   so far (the top-level file's parse un-narrowed), the statements that end
@@ -698,6 +698,48 @@ force there.
   way, once a token stands after it: perl reads what follows an attribute
   before it acts on it.
   A module whose decided path the chart refuses is not read.
+- `modulecache.go`: `ModuleCache`, which keeps what loads read of modules for
+  the loads after them. `ModuleCache.LoadINC` gives what `LoadINC` gives
+  (`TestModuleCacheMatchesUncached`), and is safe for loads at the same time.
+  `ModuleCache.ModuleFacts` does the same for `ModuleFacts`; its facts share
+  what the cache holds, so a caller only reads them.
+  What a module's source means depends on the `@INC`, the perl version and
+  every module it loads, so a source that has not changed is not enough to
+  take its reading from the cache. The key is the source (decoded, with
+  whether it was UTF-16, and whether it is read as a `.tpm`). What is held is
+  the parse of the path the fix-up decided, its forest as built, with each
+  question the fix-up asked, the `use`s and `BEGIN` blocks resolved for it, the
+  hints they added and the answer. A load runs those statements again, in turn. Where each
+  adds the hints and gives the answer it did, the path is the one held and
+  nothing is parsed; from the first that does not, the fix-up is asked again,
+  given the answers before it, and goes on.
+  The forest resolved is kept with the scope it was resolved under, and the
+  facts read from it with the module's name, the perl version and everything its own
+  statements brought in or left unread. Another scope, or any of those
+  different, has that part done again.
+  A cache holds at most 80 MiB, drops the readings least recently used past
+  that, and holds none larger than a quarter of it. A reading's size is an
+  estimate, about a quarter to a third too low. Not cached are the file loaded
+  itself and a module with a `BEGIN` block that reads more of a path the fix-up
+  then left than the subs it declares.
+
+  Measured with one cache in one process (perl 5.42.0's `@INC`), on every `.pm` of
+  chalk's `lib/` and then of perl 5.42.0's core library:
+
+  | | chalk, 224 files | core, 764 files |
+  |---|---|---|
+  | modules read from source | 3,869 | 7,123 |
+  | parse taken from the cache | 95% | 95% |
+  | facts taken from it too | 84% | 86% |
+  | time without a cache | 17.7 s | 59.5 s |
+  | time with it | 3.8 s | 12.1 s |
+  | peak heap without a cache | 193 MB | 241 MB |
+  | peak heap with it | 269 MB | 461 MB |
+
+  The readings held at the end came to 101 MB and 116 MB. 13 of chalk's and 180
+  of the core library's were dropped to stay under the limit, and one was too
+  large to hold, `Module::CoreList`. With a limit of 160 MiB the core library
+  took 11.2 s and peaked at 651 MB.
 
   Where the file writes a typed `my`, `our` or `state`, each module's
   `package` and `class` statements, and those of the modules it loads in

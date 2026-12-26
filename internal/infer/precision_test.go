@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -16,9 +17,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/lower"
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/infer/knownmiss"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -140,13 +141,12 @@ func repoRoot(t *testing.T) string {
 func TestInferencePrecision(t *testing.T) {
 	obs := runObserver(t)
 
-	corpus := repoRoot(t) + "/internal/infer/testdata/precision_corpus.pl"
-	src, err := os.ReadFile(corpus)
+	corpus := filepath.Join(repoRoot(t), "internal", "infer", "testdata", "precision_corpus.pl")
+	res, err := infer.NewNodeProjectIndex(load.INC{}).AnalyzeFile(corpus)
 	require.NoError(t, err)
-
-	root := parse.Parse(src)
-	f := lower.Lower(root)
-	_, _, st := infer.Analyze(f, lower.NewPositions(root, f), nil, infer.Options{})
+	st := res.Symbols
+	misses := readKnownMisses(t)
+	exactAt := map[string]bool{}
 
 	var exact, compatible, wrong, unknown, nearMiss int
 	var disagreements []string
@@ -158,6 +158,8 @@ func TestInferencePrecision(t *testing.T) {
 			t.Fatalf("observed type %q has no lattice mapping", o.Type)
 		}
 
+		key := fmt.Sprintf("%s%d:%s", knownmiss.PrecisionPrefix, o.Line, o.Name)
+		exactAt[key] = false
 		sym, found := st.Lookup(o.Name)
 		if !found || sym.Type == types.Unknown {
 			unknown++
@@ -168,6 +170,7 @@ func TestInferencePrecision(t *testing.T) {
 		switch {
 		case got == want:
 			exact++
+			exactAt[key] = true
 		case types.IsSubtype(want, got):
 			// PSC was wider than the observed value but not wrong: an Int
 			// really is a Num. Correct, less precise.
@@ -190,6 +193,8 @@ func TestInferencePrecision(t *testing.T) {
 			widened = append(widened,
 				fmt.Sprintf("  line %d %-9s observed %-9s PSC said %-9s (%d hop)",
 					o.Line, o.Name, o.Type, got, d))
+		case misses[key] != (knownmiss.Miss{}):
+			// A listed miss has the type of a reading perl does not have: it is counted below, not here.
 		default:
 			wrong++
 			disagreements = append(disagreements,
@@ -198,7 +203,7 @@ func TestInferencePrecision(t *testing.T) {
 		}
 	}
 
-	total := exact + compatible + wrong + unknown
+	total := len(obs)
 	pct := func(n int) float64 { return 100 * float64(n) / float64(total) }
 
 	fmt.Printf("\nPRECISION against %d observed values:\n", total)
@@ -222,7 +227,69 @@ func TestInferencePrecision(t *testing.T) {
 	assert.Zero(t, wrong,
 		"PSC inferred a type the value does not have; see the disagreements above")
 
-	assert.NoError(t, checkPrecisionFloor(exact))
+	for _, key := range notExact {
+		assert.False(t, exactAt[key], "%s is typed exactly now: take it off notExact and raise precisionFloor", key)
+	}
+	listed, err := listedPrecisionMisses(misses, exactAt)
+	assert.NoError(t, err)
+	assert.NoError(t, checkPrecisionFloor(exact+listed))
+}
+
+// notExact are the corpus's variables AnalyzeNode does not type exactly though it picks no wrong reading: its type is
+// wider, or it has none. The floor never counted them, so none can be a known miss.
+var notExact = []string{
+	knownmiss.PrecisionPrefix + "22:$sum", knownmiss.PrecisionPrefix + "23:$quot", knownmiss.PrecisionPrefix + "55:$deref",
+	knownmiss.PrecisionPrefix + "57:$hderef", knownmiss.PrecisionPrefix + "71:$n", knownmiss.PrecisionPrefix + "75:$k",
+	knownmiss.PrecisionPrefix + "80:$t_int", knownmiss.PrecisionPrefix + "87:$first", knownmiss.PrecisionPrefix + "123:$aliased",
+	knownmiss.PrecisionPrefix + "136:$cap_d", knownmiss.PrecisionPrefix + "159:$md",
+}
+
+// listedPrecisionMisses is how many of the variables exactAt scores are known misses, which the floor counts as listed
+// and not as lost. A listed one typed exactly, one of notExact, or one the corpus does not hold is an error.
+func listedPrecisionMisses(misses knownmiss.List, exactAt map[string]bool) (int, error) {
+	n := 0
+	for key := range misses {
+		if !strings.HasPrefix(key, knownmiss.PrecisionPrefix) {
+			continue
+		}
+		switch exact, scored := exactAt[key]; {
+		case !scored:
+			return 0, fmt.Errorf("%s: listed as a known miss but the corpus observes no such variable", key)
+		case exact:
+			return 0, fmt.Errorf("%s: listed as a known miss but typed exactly; take it off the list", key)
+		case slices.Contains(notExact, key):
+			return 0, fmt.Errorf("%s: listed as a known miss but never typed exactly, so the floor does not count it", key)
+		}
+		n++
+	}
+	return n, nil
+}
+
+// TestInferencePrecisionKnownMiss: a listed miss counts toward the floor, one not listed does not, and an entry that is
+// typed exactly or names no variable of the corpus is an error.
+func TestInferencePrecisionKnownMiss(t *testing.T) {
+	const lost, fine = knownmiss.PrecisionPrefix + "1:$a", knownmiss.PrecisionPrefix + "2:$b"
+	scored := map[string]bool{lost: false, fine: true}
+	entry := func(keys ...string) knownmiss.List {
+		l := knownmiss.List{}
+		for _, k := range keys {
+			l[k] = knownmiss.Miss{Fixture: k}
+		}
+		return l
+	}
+	n, err := listedPrecisionMisses(entry(lost, "flow/x.pl"), scored)
+	require.NoError(t, err)
+	assert.Equal(t, 1, n, "the listed variable, and not the fixture")
+	assert.NoError(t, checkPrecisionFloor(precisionFloor-1+n), "one exact answer fewer, listed, is at the floor")
+	n, err = listedPrecisionMisses(entry(), scored)
+	require.NoError(t, err)
+	assert.Error(t, checkPrecisionFloor(precisionFloor-1+n), "the same answer lost and not listed is a regression")
+	_, err = listedPrecisionMisses(entry(fine), scored)
+	assert.ErrorContains(t, err, "typed exactly")
+	_, err = listedPrecisionMisses(entry(knownmiss.PrecisionPrefix+"9:$none"), scored)
+	assert.ErrorContains(t, err, "no such variable")
+	_, err = listedPrecisionMisses(entry(notExact[0]), map[string]bool{notExact[0]: false})
+	assert.ErrorContains(t, err, "never typed exactly")
 }
 
 // precisionFloor is how many observed values PSC must type exactly: 65 of

@@ -4,7 +4,7 @@
 // Package load resolves a file's `use` statements to what they import (M1a §5.4): from a module's embedded `.tpm`
 // where one exists, otherwise from its source parsed by the chart, as RD's moduleFacts reads it. The forest never
 // loads a module (§5.5); its caller puts the result in scope. A module is read at most once per Load, and nothing
-// outlives the call.
+// outlives the call but what a ModuleCache holds.
 package load
 
 import (
@@ -149,9 +149,7 @@ func LoadINC(src []byte, inc INC) *Result {
 // from its `.tpm` or its source. ok is false when the module was not read, and reason says why. A `.pl` name is a file
 // found as a `require` finds it.
 func ModuleFacts(module string, inc INC) (f *Facts, reason string, ok bool) {
-	s := newSession(inc, parse.DeclarationFile)
-	e := s.module(module)
-	return e.facts, e.reason, e.facts != nil
+	return (*ModuleCache)(nil).ModuleFacts(module, inc)
 }
 
 // session is one Load: the modules read so far and those still being read.
@@ -192,6 +190,8 @@ type session struct {
 	coreOK bool
 	read   map[string]*entry
 	res    *Result
+	// cache is what the modules' readings are taken from and kept in, nil for none
+	cache *ModuleCache
 	// behind is the session that reads the sources behind .tpm files with no :hint, nil until one is asked for, and
 	// sourced what it has read of them, by module.
 	behind  *session
@@ -203,7 +203,7 @@ type session struct {
 type entry struct {
 	facts     *Facts
 	reason    string
-	compiling *file
+	compiling *running
 	at        int
 	// scope is what the module's own use statements and BEGIN blocks brought in, under which the chart parsed it.
 	scope *fileScope
@@ -468,11 +468,11 @@ func (s *session) module(name string) *entry {
 		if s.res.Opened == 0 {
 			s.res.Opened = s.top
 		}
-		f, err := tpm.ReadFacts(src)
+		f, err := s.declared(src)
 		if err != nil {
 			return refused(fmt.Sprintf("the chart refuses %s.tpm: %v", name, err))
 		}
-		e.facts = declarationFacts(f)
+		e.facts = f
 		e.facts.stashes = []string{lex.AnyStash} // it does not say which packages loading the module makes
 	} else {
 		src, reason := s.find(name)
@@ -720,6 +720,9 @@ func (s *session) edit(kind effectKind, list []item, where string) {
 // hasPackage is whether the file puts anything in package pkg before byte pos: a token in force there or a sub named
 // in it.
 func (st *statements) hasPackage(pkg string, pos int) bool {
+	if st.f == nil {
+		return false // a cached module's statement run again, which readsPath found names no package of its file
+	}
 	for k, p := range st.f.packages() {
 		if p == pkg && st.f.toks[k].start < pos {
 			return true

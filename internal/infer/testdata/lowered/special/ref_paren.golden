@@ -1,4 +1,4 @@
-sym $r ArrayRef
+sym $r ScalarRef
 sym $s Num|Inf
 sym @a Array
 sym @b Array

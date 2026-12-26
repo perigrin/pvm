@@ -1,5 +1,5 @@
 <!-- ABOUTME: Orientation for internal/infer's walk over the chart's consumer API, AnalyzeNode: what it reads, its -->
-<!-- ABOUTME: rules, readings, strict errors, trivia, parentheses, damage, CORE.tpm, calls, subs, packages and NodeProjectIndex. -->
+<!-- ABOUTME: rules, readings, strict errors, trivia, parentheses, damage, CORE.tpm, calls, subs, packages, NodeProjectIndex and goldens. -->
 
 # internal/infer
 
@@ -493,3 +493,33 @@ from it, and its source is not analysed: the `.tpm` governs
 (`TestNodeInferTpmGovernsModuleParse`). Each module is analysed once, and a
 call back into one still being analysed has no type, so modules that use
 each other are indexed and indexing ends (`TestNodeProjectIndexCycle`).
+
+## Goldens
+
+`testdata/lowered` holds fixtures and, beside each, what must be reported for
+it, written from what perl does. `TestLoweredGoldenRatchet` runs
+`AnalyzeNode` over them. Each fixture is on exactly one of three lists there
+(`TestLoweredFixturesPartitioned`):
+
+- `matching.txt`: it matches its golden;
+- `known-miss.txt`: it does not, because infer picked a reading perl does not
+  have. An entry names the node, the rule that picked, the reading kept,
+  perl's, and why. One that starts to match fails, so it goes back. Moving a
+  fixture here is the only way `matching.txt` shrinks;
+- `never-matched.txt`: it has never matched. A fixture that did cannot go here:
+  the first two lists together never hold fewer than `matchedFloor`.
+
+A golden is not edited to match infer: `goldens.sha256` holds each to its
+checksum (`TestPerlRecordedGoldensUnedited`), and one perl disagrees with is
+changed only under a ruling of perigrin's, named there. `TestInferencePrecision`
+reads the known misses too: a variable of its corpus listed there does not
+count against its floor. Both walks type 65 of its 76 variables exactly, but not
+the same 65: this one gains `$ss`, `$sorted_s[0]` after a string sort of words,
+and loses `$first`, `$sorted[0]` after `sort { $a <=> $b } @nums`. That is a
+`Scalar` where the old walk has an `Int`, since a reference to `@nums` was taken
+before the sort and its contents are then forgotten. Another reader of the
+goldens holds itself to the list with `internal/infer/knownmiss`.
+
+A true report the old walk gives and this one does not (see "Elements and
+captures") is no known miss, since infer had no reading to pick there. Each
+kind is a row of `TestAcceptedLostReports`, which fails once it is reported.

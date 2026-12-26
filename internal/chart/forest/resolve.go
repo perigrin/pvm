@@ -619,7 +619,11 @@ func (r *resolver) imported(word string, k int) (Import, bool) {
 	at, q := r.byte(k), qualify(r.pkg[k], word)
 	var best Import
 	rank := 0
+	last := word[strings.LastIndex(word, ":")+1:]
 	for i, im := range r.scope.Imports {
+		if !strings.HasSuffix(im.Name, last) {
+			continue // no match below, and qualify allocates: a file may have hundreds of imports, read for each word
+		}
 		m := 0
 		switch {
 		case im.Pos > at, at >= r.importEnd[i]:
