@@ -41,7 +41,7 @@ type loopExit struct {
 
 // jump records that op, a next, last, redo or goto, leaves the loop label names from here.
 func (w *nodeWalk[N]) jump(op, label string) {
-	if op == "goto" || op == "dump" {
+	if op != "next" && op != "last" && op != "redo" {
 		label = anyLoop
 	}
 	at := loopExit{map[scopedName]Symbol{}, w.elems}
