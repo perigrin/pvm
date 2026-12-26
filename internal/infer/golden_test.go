@@ -1,5 +1,5 @@
-// ABOUTME: The golden-diagnostics ratchet: Analyze over testdata/lowered fixtures, against their committed goldens.
-// ABOUTME: matching.txt lists the fixtures that match, and the test fails in both directions, as the parse ratchets do.
+// ABOUTME: The golden-diagnostics ratchet: AnalyzeNode over testdata/lowered fixtures, against their committed goldens.
+// ABOUTME: Each fixture matches, is a known miss with its reason, or never matched, and the test fails in both directions.
 
 package infer_test
 
@@ -10,15 +10,16 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/lower"
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/infer/knownmiss"
 )
 
 var updateLoweredRatchet = flag.Bool("infer.ratchet.update", false,
-	"rewrite testdata/lowered/matching.txt with the fixtures the lowered path matches")
+	"rewrite testdata/lowered/matching.txt with the fixtures infer matches")
 
 // The golden ratchet holds what PSC reports for each fixture.
 //
@@ -34,15 +35,22 @@ var updateLoweredRatchet = flag.Bool("infer.ratchet.update", false,
 //
 // and run the ratchet without the flag to green.
 //
-// A golden is never edited to make a fixture match. One that is wrong is a
-// PSC defect, and its edit changes what PSC reports: the commit that
-// modifies it carries one trailer per changed golden, naming the cause,
+// A fixture whose golden is right and which infer does not match yet goes on
+// never-matched.txt. A fixture that stops matching is a regression, unless
+// infer picked a reading perl does not have: then it moves to known-miss.txt,
+// with its reason, which is the only way matching.txt shrinks.
+//
+// A golden is never edited to make a fixture match: goldens.sha256 holds each
+// to its checksum. One that perl disagrees with is changed only by a ruling
+// of perigrin's, and the commit that modifies it re-pins the checksum under a
+// comment naming the ruling and carries one trailer per changed golden,
+// naming the cause,
 //
 //	Diagnostics-changed: decl/our.golden: <why the old answer was wrong>
 //
-// Adding a new golden needs no trailer; changing one always does.
+// Adding a new golden needs its line in goldens.sha256 and no trailer.
 
-// loweredDir holds the fixtures, their goldens and matching.txt.
+// loweredDir holds the fixtures, their goldens, their checksums and the three lists.
 const loweredDir = "testdata/lowered"
 
 // loweredFixtures returns every fixture, as a path relative to loweredDir
@@ -88,37 +96,67 @@ func goldenReport(diags []infer.Diagnostic, st *infer.SymbolTable) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// loweredInc is the -I every fixture is parsed with: calls/imported_block.pl
+// loweredInc is the -I every fixture is analysed with: calls/imported_block.pl
 // uses My::Block from calls/My/Block.pm, which perl 5.42.0 finds only when
 // a -I names calls.
 var loweredInc = filepath.Join(loweredDir, "calls")
 
-// analyzeLoweredReport parses, lowers and analyses the fixture at path on
-// the lowered path and renders the result as goldenReport does. It is
-// parsed as psc check -I loweredInc parses it with no perl to resolve and
-// no PERL5LIB.
-func analyzeLoweredReport(path string) (string, error) {
-	root, err := parse.ParseFileFrom(path, loweredInc)
+// loweredReports is each fixture's report from AnalyzeNode, as goldenReport
+// renders it: loaded, parsed and analysed through a project index with
+// loweredInc as its only -I and no perl resolved.
+var loweredReports = sync.OnceValues(func() (map[string]string, error) {
+	paths, err := filepath.Glob(filepath.Join(loweredDir, "*", "*.pl"))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	f := lower.Lower(root)
-	_, diags, st := infer.Analyze(f, lower.NewPositions(root, f), nil, infer.Options{})
-	return goldenReport(diags, st), nil
+	out := map[string]string{}
+	for _, path := range paths {
+		rel, err := filepath.Rel(loweredDir, path)
+		if err != nil {
+			return nil, err
+		}
+		res, err := infer.NewNodeProjectIndex(load.INC{Include: []string{loweredInc}}).AnalyzeFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		out[filepath.ToSlash(rel)] = goldenReport(res.Diagnostics, res.Symbols)
+	}
+	return out, nil
+})
+
+// loweredMatches is whether each fixture's report is its golden, and the two
+// side by side where it is not.
+func loweredMatches(t *testing.T) (matches map[string]bool, diffs map[string]string) {
+	t.Helper()
+	reports, err := loweredReports()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reports) == 0 {
+		t.Fatalf("no fixtures under %s/*/*.pl", loweredDir)
+	}
+	matches, diffs = map[string]bool{}, map[string]string{}
+	for fx, got := range reports {
+		want, err := os.ReadFile(goldenPath(fx))
+		if err != nil {
+			t.Fatalf("%s: no golden; write one beside the fixture: %v", fx, err)
+		}
+		if matches[fx] = got == string(want); !matches[fx] {
+			diffs[fx] = fmt.Sprintf("--- golden\n%s--- infer\n%s", want, got)
+		}
+	}
+	return matches, diffs
 }
 
-// readMatching reads matching.txt: one fixture per line, blank lines and
-// #-comments ignored. A missing file lists nothing.
-func readMatching(t *testing.T) map[string]bool {
+// readFixtureList reads matching.txt or never-matched.txt: one fixture per
+// line, blank lines and #-comments ignored.
+func readFixtureList(t *testing.T, name string) map[string]bool {
 	t.Helper()
-	listed := map[string]bool{}
-	data, err := os.ReadFile(filepath.Join(loweredDir, "matching.txt"))
-	if os.IsNotExist(err) {
-		return listed
-	}
+	data, err := os.ReadFile(filepath.Join(loweredDir, name))
 	if err != nil {
-		t.Fatalf("reading matching.txt: %v", err)
+		t.Fatal(err)
 	}
+	listed := map[string]bool{}
 	for _, line := range strings.Split(string(data), "\n") {
 		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
 			listed[line] = true
@@ -127,40 +165,33 @@ func readMatching(t *testing.T) map[string]bool {
 	return listed
 }
 
-// TestLoweredGoldenRatchet fails in both directions: a fixture listed in
-// matching.txt that no longer matches its golden is a regression, and one
-// that matches but is not listed must be added. Either way the list is
-// what the lowered path is known to get right, and it only grows.
-func TestLoweredGoldenRatchet(t *testing.T) {
-	fixtures := loweredFixtures(t)
-	if len(fixtures) == 0 {
-		t.Fatalf("no fixtures under %s/*/*.pl", loweredDir)
+// readKnownMisses reads known-miss.txt.
+func readKnownMisses(t *testing.T) knownmiss.List {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(loweredDir, "known-miss.txt"))
+	if err != nil {
+		t.Fatal(err)
 	}
+	misses, err := knownmiss.Parse(string(data))
+	if err != nil {
+		t.Fatalf("known-miss.txt: %v", err)
+	}
+	return misses
+}
 
-	matching := map[string]bool{}
-	diffs := map[string]string{}
-	for _, fx := range fixtures {
-		want, err := os.ReadFile(goldenPath(fx))
-		if err != nil {
-			t.Errorf("%s: no golden; write one beside the fixture: %v", fx, err)
-			continue
-		}
-		got, err := analyzeLoweredReport(filepath.Join(loweredDir, filepath.FromSlash(fx)))
-		if err != nil {
-			t.Fatalf("%s: %v", fx, err)
-		}
-		if got == string(want) {
-			matching[fx] = true
-		} else {
-			diffs[fx] = fmt.Sprintf("--- golden\n%s--- lowered\n%s", want, got)
-		}
-	}
+// TestLoweredGoldenRatchet fails in both directions: a fixture that does not
+// match its golden and is neither a known miss nor on never-matched.txt is a
+// regression, and one that matches must be on matching.txt and on neither
+// other list.
+func TestLoweredGoldenRatchet(t *testing.T) {
+	matches, diffs := loweredMatches(t)
+	fixtures := loweredFixtures(t)
 
 	if *updateLoweredRatchet {
-		body := "# Fixtures under testdata/lowered whose lowered analysis matches its golden.\n" +
+		body := "# Fixtures under testdata/lowered whose analysis by infer matches its golden.\n" +
 			"# Rewritten by -infer.ratchet.update; TestLoweredGoldenRatchet holds it in both directions.\n"
 		for _, fx := range fixtures {
-			if matching[fx] {
+			if matches[fx] {
 				body += fx + "\n"
 			}
 		}
@@ -170,19 +201,19 @@ func TestLoweredGoldenRatchet(t *testing.T) {
 		return
 	}
 
-	listed := readMatching(t)
+	listed, never := readFixtureList(t, "matching.txt"), readFixtureList(t, "never-matched.txt")
 	for _, fx := range fixtures {
 		switch {
-		case listed[fx] && !matching[fx]:
-			t.Errorf("%s: listed in matching.txt but no longer matches its golden (a regression):\n%s", fx, diffs[fx])
-		case !listed[fx] && matching[fx]:
+		case never[fx] && matches[fx]:
+			t.Errorf("%s: on never-matched.txt but matches its golden; move it to matching.txt", fx)
+		case never[fx]:
+			delete(matches, fx) // not for the known-miss list to judge
+		case matches[fx] && !listed[fx]:
 			t.Errorf("%s: matches its golden but is not listed; record it with -infer.ratchet.update", fx)
-		case !matching[fx]:
-			t.Logf("%s: does not match yet", fx)
 		}
-		delete(listed, fx)
 	}
-	for fx := range listed {
-		t.Errorf("%s: listed in matching.txt but no such fixture", fx)
+	for _, problem := range readKnownMisses(t).Check(matches) {
+		fx, _, _ := strings.Cut(problem, ":")
+		t.Errorf("%s\n%s", problem, diffs[fx])
 	}
 }

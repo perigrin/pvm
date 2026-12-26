@@ -1,0 +1,3 @@
+# Fixtures infer has never matched, one per line, spelled as in matching.txt. One that starts to match fails
+# TestLoweredGoldenRatchet and goes to matching.txt. A fixture that did match and no longer does is not one of these:
+# it is a regression, or a known miss (known-miss.txt).
