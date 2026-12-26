@@ -292,7 +292,7 @@ func sameKey(a, b *lexer) bool {
 }
 
 // sameDecls compares two declared-subs sets by content, without walking one two forks still share.
-func sameDecls(a, b map[string]bool) bool {
+func sameDecls[P comparable](a, b map[string]P) bool {
 	return reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer() || maps.Equal(a, b)
 }
 

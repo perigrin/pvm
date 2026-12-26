@@ -1601,8 +1601,8 @@ func (l *lexer) afterUserWord(i int, xIsWord bool) bool {
 func (l *lexer) wordTakesTerm(i int) bool {
 	j := l.significantBefore(i)
 	w := string(l.src[l.toks[j].Start:l.toks[j].End])
-	niladic, declared := l.declaredSub(w)
-	return declared && !niladic || l.inHandleSlot(j)
+	p, declared := l.declaredSub(w)
+	return declared && p != protoEmpty || l.inHandleSlot(j)
 }
 
 // closerBefore reports whether the last significant token before toks[i] is

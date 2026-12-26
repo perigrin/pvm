@@ -232,7 +232,13 @@ func (c *Cursor) Candidate(word Token) bool {
 	if _, ok := l.declaredSub(w); ok && w != "x" || l.lexSubInScope(w) {
 		return false
 	}
-	j := l.significantBefore(len(l.toks))
+	return l.mayCall(len(l.toks))
+}
+
+// mayCall is whether a word at toks[i] may call a sub: no keyword or sigil
+// before it takes it as a name.
+func (l *lexer) mayCall(i int) bool {
+	j := l.significantBefore(i)
 	if j < 0 {
 		return true
 	}

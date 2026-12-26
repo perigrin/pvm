@@ -491,8 +491,8 @@ type lexer struct {
 	// the declaration being read; see noteConstSub.
 	constSubs map[string]bool
 	// subs are the names `sub NAME` and `use constant` declare, in full (see
-	// qualify), each true where its prototype is empty; read by declaredSub.
-	subs map[string]bool
+	// qualify), each with what its prototype is; read by declaredSub.
+	subs map[string]subProto
 	// declsShared is set where OnDemand's forks share subs and constSubs, which a write then copies (ownDecls).
 	declsShared bool
 	// packages are the `package NAME` declarations in force, innermost
@@ -648,6 +648,9 @@ func (l *lexer) emit(k Kind, start int) {
 			reading = l.branch.as
 		}
 		l.branch = branch{}
+	}
+	if reading == ReadDefault && k == Word && l.hook != nil {
+		reading = l.declaredBrace(start)
 	}
 	l.trackBrackets(k, start)
 	if k != Whitespace && k != Comment && start < l.pos {

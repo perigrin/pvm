@@ -499,11 +499,20 @@ func (l *lexer) afterArrow(start int) bool {
 
 // lexSub is a lexical sub's name and the bracket depth of its scope.
 type lexSub struct {
-	name    string
-	depth   int
-	open    bool // in lexSubBodies: its body's `{` has opened
-	niladic bool // its prototype is empty
+	name  string
+	depth int
+	open  bool // in lexSubBodies: its body's `{` has opened
+	proto subProto
 }
+
+// subProto is what a sub's prototype has the lexer expect after its name.
+type subProto byte
+
+const (
+	protoTerm  subProto = iota // a term: no prototype, or one of neither kind below
+	protoEmpty                 // an operator: `()`
+	protoBlock                 // a block where a `{` follows: it opens with `&`
+)
 
 // noteLexSub records a sub NAME just emitted if a `my`, `state` or `our`
 // stands before its `sub`: a lexical sub, in scope until its block closes.
@@ -541,7 +550,7 @@ func (l *lexer) settleLexSub(start int) {
 		b.open = true
 	case c == ';' && !b.open && len(l.brackets) == b.depth,
 		c == '}' && b.open && len(l.brackets) == b.depth:
-		l.lexSubs = append(l.lexSubs, lexSub{name: b.name, depth: b.depth, niladic: b.niladic})
+		l.lexSubs = append(l.lexSubs, lexSub{name: b.name, depth: b.depth, proto: b.proto})
 		l.lexSubBodies = l.lexSubBodies[:n-1]
 	}
 }
@@ -704,15 +713,37 @@ func (l *lexer) lexSubNamed(name string) (lexSub, bool) {
 	return lexSub{}, false
 }
 
-// declaredSub is whether the sub the word w names has the empty prototype,
-// and whether the file declares it before here: a lexical sub in scope, else
-// the sub of its name in full (qualify).
-func (l *lexer) declaredSub(w string) (niladic, declared bool) {
+// declaredSub is the prototype of the sub the word w names, and whether the
+// file declares it before here: a lexical sub in scope, else the sub of its
+// name in full (qualify).
+func (l *lexer) declaredSub(w string) (p subProto, declared bool) {
 	if s, ok := l.lexSubNamed(w); ok {
-		return s.niladic, true
+		return s.proto, true
 	}
-	niladic, declared = l.subs[l.qualify(w)]
-	return niladic, declared
+	p, declared = l.subs[l.qualify(w)]
+	return p, declared
+}
+
+// declaredBrace is how the word at start, the last lexed, has
+// the `{` after it read where it calls a sub the file declares: a block after
+// a prototype that opens with `&`, an anonymous hash after any other that
+// takes an argument. ReadDefault for any other word.
+func (l *lexer) declaredBrace(start int) Reading {
+	if len(l.subs) == 0 && len(l.lexSubs) == 0 || l.expect == XOperator || l.expect == XPostDeref || l.globStar ||
+		!l.peekIsOpenBrace() {
+		return ReadDefault
+	}
+	w := string(l.src[start:l.pos])
+	if _, lexical := l.lexSubNamed(w); !lexical && perlKeywords[w] || !l.mayCall(len(l.toks)-1) {
+		return ReadDefault
+	}
+	switch p, declared := l.declaredSub(w); {
+	case !declared || p == protoEmpty:
+		return ReadDefault
+	case p == protoBlock:
+		return ReadBlock
+	}
+	return ReadList
 }
 
 // declaredNiladic is whether the word at start is a sub's with the empty
@@ -724,8 +755,8 @@ func (l *lexer) declaredNiladic(start int) bool {
 	if len(l.lexSubs) == 0 && !l.constSubs[string(w[bytes.LastIndexAny(w, ":'")+1:])] {
 		return false // no name is made in full for a word no constant has
 	}
-	niladic, declared := l.declaredSub(string(w))
-	return niladic || !declared && l.constSubs[string(w)]
+	p, declared := l.declaredSub(string(w))
+	return p == protoEmpty || !declared && l.constSubs[string(w)]
 }
 
 // The states of noteConstSub.
@@ -748,21 +779,26 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 	}
 	text := string(l.src[start:l.pos])
 	if l.subs == nil {
-		l.subs = map[string]bool{}
+		l.subs = map[string]subProto{}
+	}
+	proto := func(name string, p subProto) {
+		if n := len(l.lexSubBodies); n > 0 && l.lexSubBodies[n-1].name == name && !l.lexSubBodies[n-1].open {
+			l.lexSubBodies[n-1].proto = p
+		}
+		if !l.constLexical {
+			l.ownDecls()
+			l.subs[l.qualify(name)] = p
+		}
 	}
 	declare := func(name string) {
-		if n := len(l.lexSubBodies); n > 0 && l.lexSubBodies[n-1].name == name && !l.lexSubBodies[n-1].open {
-			l.lexSubBodies[n-1].niladic = true
-		}
+		proto(name, protoEmpty)
 		if l.constLexical {
 			return
 		}
-		l.ownDecls()
 		if l.constSubs == nil {
 			l.constSubs = map[string]bool{}
 		}
 		l.constSubs[name[strings.LastIndexAny(name, ":'")+1:]] = true
-		l.subs[l.qualify(name)] = true
 	}
 	switch l.constState {
 	case constSawUse:
@@ -809,7 +845,7 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 			l.constLexical = decl == "my" || decl == "state"
 			if !l.constLexical {
 				l.ownDecls()
-				l.subs[l.qualify(text)] = false
+				l.subs[l.qualify(text)] = protoTerm
 			}
 			l.constState, l.constKey = constSawName, text
 			return
@@ -828,6 +864,8 @@ func (l *lexer) noteConstSub(k Kind, start int) {
 			return // another attribute's argument, `:Foo()`
 		case k == Prototype && strings.TrimSpace(text[1:len(text)-1]) == "":
 			declare(l.constKey)
+		case k == Prototype && strings.HasPrefix(strings.TrimLeft(text[1:], "; "), "&"):
+			proto(l.constKey, protoBlock)
 		// `:prototype(` across lines is no Prototype token but its parens.
 		case text == "(" && l.prevWordIs("prototype"):
 			if i := skipSpaceFrom(l.src, l.pos); i < len(l.src) && l.src[i] == ')' {
