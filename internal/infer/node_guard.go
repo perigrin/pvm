@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -539,8 +540,8 @@ func (w *nodeWalk[N]) dropFacts(n N) {
 	w.elems = kept
 }
 
-// writesAlias reports whether code under n may write the variable name, which aliases each value of the lists: by an
-// assignment, an increment, a reference taken to it, or a call given it, whose @_ aliases it.
+// writesAlias reports whether code under n may write the variable name, which aliases each value of the lists: as writtenIn
+// says, by a pattern on $_, a reference taken to it, or a call given it, whose @_ aliases it.
 func (w *nodeWalk[N]) writesAlias(n N, name string, lists ...N) bool {
 	if len(w.elems) == 0 && !slices.ContainsFunc(lists, func(l N) bool {
 		return slices.ContainsFunc(w.holders(l), func(h string) bool { return w.elemOf(h) != types.Unknown })
@@ -554,14 +555,18 @@ func (w *nodeWalk[N]) writesAlias(n N, name string, lists ...N) bool {
 		})
 		return found
 	}
-	writes := false
+	writes := w.writtenIn(n)[name]
+	bound := map[cst.ID]bool{} // the patterns `=~` binds to something else than $_
 	w.each(n, func(c N) {
 		for r := range c.Readings() {
 			switch nodeRules[ruleText(c.Rule(r))] {
-			case rAssign:
-				writes = writes || names(c.Child(r, 0))
-			case rIncDec, rRefgen, rCall, rMethod:
+			case rBinop:
+				p, _ := w.unwrap(c.Child(r, 2))
+				bound[p.ID()] = true
+			case rRefgen, rCall, rMethod:
 				writes = writes || names(c)
+			case rPattern:
+				writes = writes || name == "$_" && !bound[c.ID()] && w.rewrites(c)
 			}
 		}
 	})
@@ -746,7 +751,7 @@ func (w *nodeWalk[N]) writtenIn(n N) map[string]bool {
 			case rIncDec:
 				add(c)
 			case rBinop:
-				if p, prule := w.unwrap(c.Child(r, 2)); nodeRules[prule] == rPattern && slices.Contains([]string{"s", "tr", "y"}, quoteOp(w.text(p))) {
+				if w.rewrites(c.Child(r, 2)) {
 					add(c.Child(r, 0))
 				}
 			case rBuiltin:

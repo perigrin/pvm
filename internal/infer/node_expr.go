@@ -51,12 +51,15 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return types.Unknown
 	case rIncDec:
 		w.children(n, r)
-		w.dropFacts(n)
-		if first := n.Child(r, 0); first.Symbol() == "PREINC" || first.Symbol() == "PREDEC" {
-			w.checkAliased(n, n.Child(r, 1), w.text(first), "prefix")
+		target := n.Child(r, 0)
+		if target.Symbol() == "PREINC" || target.Symbol() == "PREDEC" {
+			op := target
+			target = n.Child(r, 1)
+			w.checkAliased(n, target, w.text(op), "prefix")
 		} else {
-			w.checkAliased(n, first, w.text(n.Child(r, 1)), "postfix")
+			w.checkAliased(n, target, w.text(n.Child(r, 1)), "postfix")
 		}
+		w.changed(target, false)
 		return types.Unknown
 	case rWord, rGlob, rLoopex, rSlice:
 		// None of these is typed: a word is a name, qw's value is its context's, and the rest are not read.
@@ -258,6 +261,9 @@ func (w *nodeWalk[N]) infix(n N, op, shapes string, l, r N) types.Type {
 	}
 	if _, rule := w.unwrap(r); (op == "=~" || op == "!~") && nodeRules[rule] != rPattern {
 		w.match = "" // by a pattern this does not read
+	}
+	if op == "=~" && w.rewrites(r) {
+		defer w.changed(l, true) // the operand is checked as it was before
 	}
 	if len(sigs) == 0 {
 		return types.Unknown

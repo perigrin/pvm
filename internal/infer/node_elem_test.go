@@ -195,3 +195,32 @@ func TestNodeInferEscapedElements(t *testing.T) {
 		}
 	}
 }
+
+// TestInPlaceChangeGivesANewType: `++`, `--`, s/// and tr/// may leave a number or a string where there was a reference or
+// an undef. Under -w perl 5.42.0 is silent on each program that wants 0, and warns "Use of reference ... as array index" on
+// two of those that want 1.
+func TestInPlaceChangeGivesANewType(t *testing.T) {
+	for src, want := range map[string]int{
+		`my @a = (5); my $x = {}; $x++; my $v = $a[$x];`:                                                   0,
+		`my @a = (5); my $x = {}; $x =~ s/.*/0/; my $v = $a[$x];`:                                          0,
+		`my @a = (5); my $x = {}; if (@a) { $x++ } my $v = $a[$x];`:                                        0,
+		`my @a = (5); my $x = {}; (my $y = $x) =~ s/.*/0/; my $v = $a[$y];`:                                0,
+		`my @a = (5); my @r = ({}); $r[0]++; my $v = $a[$r[0]];`:                                           0,
+		`my @a = (5); my @r = ({}); --$r[0]; my $v = $a[$r[0]];`:                                           0,
+		`my @a = (5); my @r = ({}); $r[0] =~ tr/0-9a-zA-Z()/0/d; my $v = $a[$r[0]];`:                       0,
+		`my @a = (5); my @r = ({}); for my $e (@r) { $e++ } my $v = $a[$r[0]];`:                            0,
+		`my @a = (5); my @r = ({}); s/.*/0/ for @r; my $v = $a[$r[0]];`:                                    0,
+		`my @a = (5); my %h = (n => {}); $h{n}++; my $v = $a[$h{n}];`:                                      0,
+		`my @a = (5); my $x = {n => {}}; $x->{n}++; my $v = $a[$x->{n}];`:                                  0,
+		`my $x = undef; $x++; print $x + 1;`:                                                               0,
+		`my @a = (5); my $x = {}; my $y = $x =~ s/.*/0/r; my $v = $a[$x];`:                                 1, // /r changes nothing
+		`my $x = {}; $x =~ s/z/5/; bless $x, "F";`:                                                         0, // no z is found
+		`package P { use overload "++" => sub { $_[0] } } my $x = {}; bless $x, "P"; $x++; bless $x, "Q";`: 0,
+		`my $y = undef; $y =~ tr/a/b/;`:                                                                    1, // "Use of uninitialized value $y in transliteration (tr///)"
+		`my @a = (5); my @r = ({}); my $t = "a"; $t =~ s/a/b/ for @r; my $v = $a[$r[0]];`:                  1, // writes no element
+	} {
+		if _, res, _ := indexed(t, load.INC{}, src); len(res.Diagnostics) != want {
+			t.Errorf("%s\n%v, want %d", src, res.Diagnostics, want)
+		}
+	}
+}
