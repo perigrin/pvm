@@ -118,15 +118,6 @@ func (s *lspSession) open(uri, text string) []lspDiagnostic {
 	return s.published(uri).Diagnostics
 }
 
-func (s *lspSession) change(uri string, version int, text string) []lspDiagnostic {
-	s.t.Helper()
-	s.notify("textDocument/didChange", lspDidChangeParams{
-		TextDocument:   lspVersionedTextDocumentIdentifier{URI: uri, Version: version},
-		ContentChanges: []lspTextDocumentContentChangeEvent{{Text: text}},
-	})
-	return s.published(uri).Diagnostics
-}
-
 // publishedFor opens text as an untitled buffer and returns what was published.
 func publishedFor(t *testing.T, text string) []lspDiagnostic {
 	t.Helper()
