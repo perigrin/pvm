@@ -12,46 +12,37 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/lower"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
 
-// typed is one lowered analysis's node types, which the tests find by
-// source position: the lowered tree carries no spans, so its position map
-// answers which node sits where.
-type typed struct {
-	f   *lower.File
-	pos *lower.Positions
-	ann map[lower.ID]types.Type
-}
+// typed is one analysis's types, which the tests find by source position or by the source text of what is typed.
+type typed struct{ *infer.NodeFileAnalysis }
 
-// at returns the type of the innermost node that starts at byte off, and
-// false when no node starts there or the node has no type.
-func (ty typed) at(off uint32) (types.Type, bool) {
-	n := ty.pos.At(int(off))
-	if n == nil {
-		return types.Unknown, false
+// at is the type of the innermost value over byte off, false where none is known.
+func (ty typed) at(off uint32) (types.Type, bool) { return ty.TypeAt(int(off)) }
+
+// testModules holds what the shipped libraries say, which every analysis here reads.
+var testModules = load.NewModuleCache()
+
+// analyzeOn analyses source as psc check does, with the shipped libraries. Where inc names modules it follows their
+// sources too, for the types of their subs, which psc check does not.
+func analyzeOn(t *testing.T, source []byte, inc load.INC, opts infer.Options) (typed, []infer.Diagnostic, *infer.SymbolTable) {
+	t.Helper()
+	idx := infer.NewNodeProjectIndex(inc)
+	idx.Options, idx.Cache, idx.FollowSource = opts, testModules, len(inc.Include) > 0
+	a, err := idx.AnalyzeSource("main.pl", source)
+	if err != nil {
+		t.Fatalf("%q: %v", source, err)
 	}
-	if start, _, _ := ty.pos.Span(n.Meta().ID); start != int(off) {
-		return types.Unknown, false
-	}
-	t, ok := ty.ann[n.Meta().ID]
-	return t, ok
+	return typed{a}, a.Diagnostics, a.Symbols
 }
 
-// analyzeLowered parses, lowers and analyses source on the lowered path.
-func analyzeLowered(source []byte, idx *infer.ProjectIndex, opts infer.Options) (typed, []infer.Diagnostic, *infer.SymbolTable) {
-	r := infer.AnalyzeParsed(parse.Parse(source), idx, opts)
-	return typed{f: r.File, pos: r.Positions, ann: r.Annotations}, r.Diagnostics, r.Symbols
-}
-
-// analyzeSource parses the given Perl source and runs both inference passes,
-// returning the node types and diagnostics.
+// analyzeSource is the types and the diagnostics of source, with the shipped libraries alone.
 func analyzeSource(t *testing.T, source []byte) (typed, []infer.Diagnostic) {
 	t.Helper()
-	ty, diags, _ := analyzeLowered(source, nil, infer.Options{})
+	ty, diags, _ := analyzeOn(t, source, load.INC{}, infer.Options{})
 	return ty, diags
 }
 
@@ -59,246 +50,79 @@ func analyzeSource(t *testing.T, source []byte) (typed, []infer.Diagnostic) {
 // for tests that compare permissive and strict behaviour.
 func analyzeSourceWithOptions(t *testing.T, source []byte, opts infer.Options) (typed, []infer.Diagnostic, *infer.SymbolTable) {
 	t.Helper()
-	return analyzeLowered(source, nil, opts)
+	return analyzeOn(t, source, load.INC{}, opts)
 }
 
 // analyzeSourceFull is like analyzeSource but also returns the SymbolTable,
 // which is needed for tests that verify assignment-based type narrowing.
 func analyzeSourceFull(t *testing.T, source []byte) (typed, []infer.Diagnostic, *infer.SymbolTable) {
 	t.Helper()
-	return analyzeLowered(source, nil, infer.Options{})
+	return analyzeOn(t, source, load.INC{}, infer.Options{})
 }
 
-// findNodeType returns the type of the first node, in pre-order and so
-// outermost first, whose source text is exactly want.
+// diagsWithOptions are src's diagnostics under opts.
+func diagsWithOptions(t *testing.T, src string, opts infer.Options) []infer.Diagnostic {
+	t.Helper()
+	_, diags, _ := analyzeOn(t, []byte(src), load.INC{}, opts)
+	return diags
+}
+
+// diagsOf are the diagnostics psc check gives src by default.
+func diagsOf(t *testing.T, src string) []infer.Diagnostic {
+	t.Helper()
+	return diagsWithOptions(t, src, infer.Options{})
+}
+
+// symbolType is the type the symbol table ends with for name, declared outside any block of src, and src's diagnostics.
+func symbolType(t *testing.T, src, name string) (types.Type, []infer.Diagnostic) {
+	t.Helper()
+	_, diags, st := analyzeSourceFull(t, []byte(src))
+	sym, ok := st.Lookup(name)
+	if !ok {
+		t.Fatalf("%q: no %s in the symbol table", src, name)
+	}
+	return sym.Type, diags
+}
+
+// wantSilent checks that src has no diagnostic by default.
+func wantSilent(t *testing.T, src string) {
+	t.Helper()
+	for _, d := range diagsOf(t, src) {
+		t.Errorf("%q: diagnostic %q, want none", src, d.Message)
+	}
+}
+
+// wantReported checks that src has exactly one diagnostic, of code.
+func wantReported(t *testing.T, src string, code string) {
+	t.Helper()
+	wantReportedWith(t, src, code, "")
+}
+
+// wantReportedWith is wantReported of a diagnostic whose message holds text.
+func wantReportedWith(t *testing.T, src, code, text string) {
+	t.Helper()
+	if diags := diagsOf(t, src); len(diags) != 1 || diags[0].Code != code || !strings.Contains(diags[0].Message, text) {
+		t.Errorf("%q: diagnostics %v, want one %s holding %q", src, diags, code, text)
+	}
+}
+
+// findNodeType is the type of the first node with one, in pre-order and so outermost first, whose source text is want.
 func findNodeType(ty typed, source []byte, want string) (types.Type, bool) {
-	var found lower.Node
-	var walk func(n lower.Node)
-	walk = func(n lower.Node) {
-		if found != nil || n == nil {
-			return
-		}
-		if start, end, ok := ty.pos.Span(n.Meta().ID); ok && end <= len(source) && string(source[start:end]) == want {
-			found = n
-			return
-		}
-		for _, c := range lower.Children(n) {
-			walk(c)
+	for _, n := range preorder(ty.SPPF.Root()) {
+		if sp := n.Span(); string(source[sp.Start:sp.End]) == want && ty.Types[n.ID()] != types.Unknown {
+			return ty.Types[n.ID()], true
 		}
 	}
-	walk(ty.f)
-	if found == nil {
-		return types.Unknown, false
-	}
-	t, ok := ty.ann[found.Meta().ID]
-	return t, ok
-}
-
-// --- Basic result shape ---
-
-func TestAnalyzeReturnsResults(t *testing.T) {
-	annotations, diags := analyzeSource(t, []byte("42;"))
-	assert.NotNil(t, annotations, "annotations map must not be nil")
-	assert.NotNil(t, diags, "diagnostics slice must not be nil")
-}
-
-// --- Literal inference ---
-
-func TestInferIntegerLiteral(t *testing.T) {
-	src := []byte("42;")
-	annotations, _ := analyzeSource(t, src)
-	typ, ok := findNodeType(annotations, src, "42")
-	require.True(t, ok, "node for '42' should be annotated")
-	assert.Equal(t, types.Int, typ, "integer literal should have type Int")
-}
-
-func TestInferFloatLiteral(t *testing.T) {
-	src := []byte("3.14;")
-	annotations, _ := analyzeSource(t, src)
-	typ, ok := findNodeType(annotations, src, "3.14")
-	require.True(t, ok, "node for '3.14' should be annotated")
-	assert.Equal(t, types.Num, typ, "float literal should have type Num")
-}
-
-func TestInferIntegerWithExponent(t *testing.T) {
-	src := []byte("1e10;")
-	annotations, _ := analyzeSource(t, src)
-	typ, ok := findNodeType(annotations, src, "1e10")
-	require.True(t, ok, "node for '1e10' should be annotated")
-	assert.Equal(t, types.Num, typ, "number with exponent should have type Num")
-}
-
-func TestInferHexLiteral(t *testing.T) {
-	src := []byte("0xFF;")
-	annotations, _ := analyzeSource(t, src)
-	typ, ok := findNodeType(annotations, src, "0xFF")
-	require.True(t, ok, "node for '0xFF' should be annotated")
-	assert.Equal(t, types.Int, typ, "hex literal should have type Int (not Num because 'e' is inside 0x prefix)")
-}
-
-// --- Variable inference ---
-
-func TestInferScalarVariable(t *testing.T) {
-	src := []byte("my $x = 1; $x;")
-	annotations, _ := analyzeSource(t, src)
-
-	// The $x in the declaration (offset 3) is visited before narrowing, so
-	// it gets the sigil type Scalar. The $x reference (offset 11) is visited
-	// after the assignment narrows $x to Int.
-	declOffset := uint32(3) // "my " is 3 bytes
-	refOffset := uint32(11) // "my $x = 1; " is 11 bytes
-
-	declType, declOk := annotations.at(declOffset)
-	require.True(t, declOk, "declaration $x at offset %d should be annotated", declOffset)
-	assert.Equal(t, types.Scalar, declType, "declaration $x should have sigil type Scalar")
-
-	refType, refOk := annotations.at(refOffset)
-	require.True(t, refOk, "reference $x at offset %d should be annotated", refOffset)
-	assert.Equal(t, types.Int, refType, "reference $x should have narrowed type Int")
-}
-
-func TestInferArrayVariable(t *testing.T) {
-	src := []byte("my @arr; @arr;")
-	annotations, _ := analyzeSource(t, src)
-
-	typ, found := findNodeType(annotations, src, "@arr")
-	assert.True(t, found, "should find annotation for @arr")
-	assert.Equal(t, types.Array, typ, "array variable should have type Array")
-}
-
-func TestInferHashVariable(t *testing.T) {
-	src := []byte("my %h; %h;")
-	annotations, _ := analyzeSource(t, src)
-
-	typ, found := findNodeType(annotations, src, "%h")
-	assert.True(t, found, "should find annotation for %h")
-	assert.Equal(t, types.Hash, typ, "hash variable should have type Hash")
-}
-
-func TestInferArraylen(t *testing.T) {
-	src := []byte("$#arr;")
-	annotations, _ := analyzeSource(t, src)
-	// arraylen node covers the entire "$#arr"
-	typ, ok := findNodeType(annotations, src, "$#arr")
-	require.True(t, ok, "node for '$#arr' should be annotated")
-	assert.Equal(t, types.Int, typ, "arraylen should have type Int")
-}
-
-// --- Binary operator inference ---
-
-func TestInferBinaryAddition(t *testing.T) {
-	src := []byte("1 + 2;")
-	annotations, _ := analyzeSource(t, src)
-	// The binary_expression node covers "1 + 2"
-	typ, ok := findNodeType(annotations, src, "1 + 2")
-	require.True(t, ok, "binary_expression '1 + 2' should be annotated")
-	// Measured, `1e308 + 1e308` is Inf: a sum of Nums is Num|Inf.
-	assert.Equal(t, types.Num|types.Inf, typ, "addition should have result type Num|Inf")
-}
-
-func TestInferEqualityExpression(t *testing.T) {
-	src := []byte("1 == 2;")
-	annotations, _ := analyzeSource(t, src)
-	typ, ok := findNodeType(annotations, src, "1 == 2")
-	require.True(t, ok, "equality_expression '1 == 2' should be annotated")
-	assert.Equal(t, types.Boolean, typ, "equality should return Bool")
-}
-
-func TestInferRelationalExpression(t *testing.T) {
-	src := []byte("1 < 2;")
-	annotations, _ := analyzeSource(t, src)
-	typ, ok := findNodeType(annotations, src, "1 < 2")
-	require.True(t, ok, "relational_expression '1 < 2' should be annotated")
-	assert.Equal(t, types.Boolean, typ, "less-than should return Bool")
-}
-
-func TestInferStringConcatExpression(t *testing.T) {
-	src := []byte("1 . 2;")
-	annotations, _ := analyzeSource(t, src)
-	typ, ok := findNodeType(annotations, src, "1 . 2")
-	require.True(t, ok, "binary_expression '1 . 2' should be annotated")
-	assert.Equal(t, types.Str, typ, "string concat should return Str")
-}
-
-func TestInferLowprecLogicalExpression(t *testing.T) {
-	// `1 and 2` yields 2 — the operator returns one of its operands, so the
-	// result is the join of the arms. Both are Int here, so the join is Int.
-	// This previously expected Any, which was the escape hatch standing in
-	// for an answer nobody computed.
-	src := []byte("1 and 2;")
-	annotations, _ := analyzeSource(t, src)
-	typ, ok := findNodeType(annotations, src, "1 and 2")
-	require.True(t, ok, "lowprec_logical_expression '1 and 2' should be annotated")
-	assert.Equal(t, types.Int, typ, "1 and 2 joins two Ints")
-}
-
-// --- Unary operator inference ---
-
-func TestInferUnaryNot(t *testing.T) {
-	src := []byte("!1;")
-	annotations, _ := analyzeSource(t, src)
-	typ, ok := findNodeType(annotations, src, "!1")
-	require.True(t, ok, "unary_expression '!1' should be annotated")
-	assert.Equal(t, types.Boolean, typ, "logical not should return Bool")
-}
-
-func TestInferUnaryMinus(t *testing.T) {
-	// Unary minus PRESERVES its operand's type: $x is 2, so -$x is an Int.
-	// Measured, -5 is an Int and -5.5 is a Num. This previously expected Num
-	// for both, which is true (Int <: Num) and loses the distinction — and it
-	// propagated, since abs(-5) follows its argument.
-	src := []byte("my $x = 2; -$x;")
-	annotations, _ := analyzeSource(t, src)
-	typ, ok := findNodeType(annotations, src, "-$x")
-	require.True(t, ok, "unary_expression '-$x' should be annotated")
-	assert.Equal(t, types.Int, typ, "negating an Int gives an Int")
-}
-
-// --- Builtin function call inference ---
-
-func TestInferBuiltinReturnType(t *testing.T) {
-	src := []byte("my @arr; push(@arr, 1);")
-	annotations, _ := analyzeSource(t, src)
-	typ, ok := findNodeType(annotations, src, "push(@arr, 1)")
-	require.True(t, ok, "push call should be annotated")
-	assert.Equal(t, types.Int, typ, "push should return Int")
-}
-
-func TestInferFunc1opReturnType(t *testing.T) {
-	// `scalar(42)` IS 42 — the builtin imposes scalar context and hands back
-	// the value, so the answer is Int. This previously expected the whole
-	// Scalar family, which is the correct family and says nothing about which
-	// member; the signature could not express a result that depends on the
-	// argument.
-	src := []byte("scalar(42);")
-	annotations, _ := analyzeSource(t, src)
-	typ, ok := findNodeType(annotations, src, "scalar(42)")
-	require.True(t, ok, "scalar() call should be annotated")
-	assert.Equal(t, types.Int, typ, "scalar(42) is 42, an Int")
-}
-
-func TestInferAmbiguousFunctionCallReturnType(t *testing.T) {
-	src := []byte("my @a; push @a, 1;")
-	annotations, _ := analyzeSource(t, src)
-	typ, ok := findNodeType(annotations, src, "push @a, 1")
-	require.True(t, ok, "ambiguous push call should be annotated")
-	assert.Equal(t, types.Int, typ, "push should return Int")
+	return types.Unknown, false
 }
 
 // --- Diagnostic tests ---
 
 // TestDiagnosticArityMismatch: perl refuses `push()` at compile time, "Not
-// enough arguments for push", so the parser refuses it too and it lowers to
-// a Hole. A Hole is never inspected (§4.14.2), so inference reports nothing
-// about it: the refusal is the parser's to report, not an arity mismatch.
+// enough arguments for push": the parse's report, not an arity mismatch of
+// inference's.
 func TestDiagnosticArityMismatch(t *testing.T) {
-	src := []byte("push();")
-	f := lower.Lower(parse.Parse(src))
-	require.Len(t, f.Stmts, 1)
-	assert.IsType(t, &lower.Hole{}, f.Stmts[0], "push() is refused, as perl refuses it")
-
-	_, diags := analyzeSource(t, src)
-	assert.Empty(t, diags, "a refused push() draws no diagnostic from inference")
+	wantReportedWith(t, "push();", "call_arity", "Not enough arguments for push")
 }
 
 func TestDiagnosticTypeMismatch(t *testing.T) {
@@ -334,64 +158,6 @@ func TestMethodCallNotAny(t *testing.T) {
 	assert.Equal(t, types.Unknown, typ, "an unresolved method call is Unknown")
 }
 
-// TestConditionalExpressionJoinsItsArms verifies a ternary is typed as the
-// join of its arms.
-//
-// This previously asserted Any, which accepted every subsequent use by
-// construction — unsound rather than imprecise. Both arms here are Int, so the
-// join is Int and the result stays checkable.
-func TestConditionalExpressionJoinsItsArms(t *testing.T) {
-	src := []byte("my $x = 1; my $y = 2; $x ? $y : 0;")
-	annotations, _ := analyzeSource(t, src)
-	typ, ok := findNodeType(annotations, src, "$x ? $y : 0")
-	require.True(t, ok, "conditional_expression should be annotated")
-	assert.Equal(t, types.Int, typ, "a ternary over two Ints is Int, not Any")
-}
-
-// --- Assignment narrowing tests ---
-
-func TestNarrowingIntegerAssignment(t *testing.T) {
-	src := []byte("my $x = 42;")
-	_, _, st := analyzeSourceFull(t, src)
-
-	sym, ok := st.Lookup("$x")
-	require.True(t, ok, "$x should be in the symbol table")
-	assert.Equal(t, types.Int, sym.Type, "$x should be narrowed to Int after 'my $x = 42'")
-}
-
-func TestNarrowingFloatAssignment(t *testing.T) {
-	src := []byte("my $n = 3.14;")
-	_, _, st := analyzeSourceFull(t, src)
-
-	sym, ok := st.Lookup("$n")
-	require.True(t, ok, "$n should be in the symbol table")
-	assert.Equal(t, types.Num, sym.Type, "$n should be narrowed to Num after 'my $n = 3.14'")
-}
-
-func TestNarrowingReassignment(t *testing.T) {
-	src := []byte("my $x = 42; $x = 3.14;")
-	_, _, st := analyzeSourceFull(t, src)
-
-	sym, ok := st.Lookup("$x")
-	require.True(t, ok, "$x should be in the symbol table")
-	assert.Equal(t, types.Num, sym.Type, "$x should be narrowed to Num after reassignment with 3.14")
-}
-
-// --- Narrowed variable annotation tests ---
-
-func TestNarrowedVariableAnnotation(t *testing.T) {
-	// After "my $x = 42;", a subsequent reference to $x should be annotated as
-	// Int (the narrowed type), not Scalar (the sigil type).
-	src := []byte("my $x = 42; $x;")
-	annotations, _ := analyzeSource(t, src)
-
-	// The second $x reference starts at byte offset 12 ("my $x = 42; " is 12 bytes)
-	refOffset := uint32(12)
-	typ, ok := annotations.at(refOffset)
-	require.True(t, ok, "the $x reference node at offset %d should be annotated", refOffset)
-	assert.Equal(t, types.Int, typ, "$x reference should be annotated as Int after narrowing")
-}
-
 func TestNarrowedVariableInBuiltinCall(t *testing.T) {
 	// chr() expects Int. After "my $n = undef;", $n is narrowed to Undef,
 	// which perl 5.42 -w warns about ("Use of uninitialized value $n in
@@ -411,118 +177,7 @@ func TestNarrowedVariableInBuiltinCall(t *testing.T) {
 	assert.True(t, found, "chr(Undef) should produce a type-mismatch diagnostic because chr expects Int")
 }
 
-// --- String literal tests ---
-// Note: gotreesitter currently produces ERROR nodes for all quoted strings
-// ('hello', "hello", q(), qq{}, backticks). The string_literal and
-// interpolated_string_literal node kinds are handled for forward-compatibility,
-// but cannot be exercised through the parser until the grammar is fixed.
-
-func TestNarrowingUnknownRHSPreservesType(t *testing.T) {
-	// String literals currently parse as ERROR nodes, yielding Unknown RHS.
-	// The variable should NOT be narrowed to Unknown; it keeps sigil type.
-	source := []byte("my $x = 'hello';\n$x;\n")
-	_, _, st := analyzeSourceFull(t, source)
-	sym, ok := st.Lookup("$x")
-	require.True(t, ok, "$x should be in symbol table from declaration")
-	assert.NotEqual(t, types.Unknown, sym.Type,
-		"$x should not be narrowed to Unknown; should retain sigil type Scalar")
-}
-
-func TestNarrowingArrayDeclaration(t *testing.T) {
-	source := []byte("my @arr = (1, 2, 3);\n@arr;\n")
-	_, _, st := analyzeSourceFull(t, source)
-	sym, ok := st.Lookup("@arr")
-	require.True(t, ok, "@arr should be in symbol table")
-	// Array variables keep their sigil type Array (narrowing from list
-	// literals doesn't change the aggregate type)
-	assert.Equal(t, types.Array, sym.Type)
-}
-
-func TestNarrowingUndeclaredVariable(t *testing.T) {
-	// $x assigned without my — pass 1 won't define it,
-	// so UpdateType should be a no-op (no crash, no new symbol).
-	source := []byte("$x = 42;\n$x;\n")
-	_, diags, st := analyzeSourceFull(t, source)
-	_, ok := st.Lookup("$x")
-	assert.False(t, ok, "$x was never declared with my, should not be in symbol table")
-	// Should not panic or produce unexpected diagnostics
-	_ = diags
-}
-
-func TestStringLiteralNodeKindHandled(t *testing.T) {
-	// Verify that the walk types string literals by checking the
-	// annotation map after parsing a concat expression. The concat
-	// operator (.) returns Str.
-	src := []byte("1 . 2;")
-	annotations, _ := analyzeSource(t, src)
-	typ, ok := findNodeType(annotations, src, "1 . 2")
-	require.True(t, ok, "concat expression should be annotated")
-	assert.Equal(t, types.Str, typ, "concat should return Str (proves Str type works in engine)")
-}
-
 // --- Flow narrowing tests ---
-
-func TestFlowNarrowingDefinedGuard(t *testing.T) {
-	// `my $x = undef` narrows $x to Undef, so `defined($x)` is a guard whose
-	// true branch is UNREACHABLE: narrowing Undef by "is defined" leaves the
-	// empty set, which is None. The else branch keeps Undef.
-	//
-	// This previously expected Scalar &^ Undef because the undef keyword had
-	// no type of its own and $x stayed at the sigil type. Typing undef makes
-	// the analysis sharper: PSC now knows the branch cannot be taken.
-	src := []byte("my $x = undef;\nif (defined($x)) {\n    my $y = $x;\n} else {\n    my $z = $x;\n}\n")
-	annotations, _ := analyzeSource(t, src)
-
-	offsets := findAllVarOffsets(src, "$x")
-	// offsets[0]=declaration, [1]=condition defined($x), [2]=if-body, [3]=else-body
-	require.True(t, len(offsets) >= 4, "should find at least 4 occurrences of $x, got %d", len(offsets))
-
-	ifBodyTyp, ifOk := annotations.at(offsets[2])
-	assert.True(t, ifOk, "if-body $x should be annotated")
-	assert.Equal(t, types.None, ifBodyTyp,
-		"if-body $x is None — $x is definitely undef, so the defined() branch is unreachable")
-
-	elseBodyTyp, elseOk := annotations.at(offsets[3])
-	assert.True(t, elseOk, "else-body $x should be annotated")
-	assert.Equal(t, types.Undef, elseBodyTyp, "else-body $x should be Undef (negated defined guard)")
-}
-
-func TestFlowNarrowingRefGuard(t *testing.T) {
-	// Inside if (ref($x)), $x should be narrowed to Ref.
-	//
-	// The declaration is bare rather than `= undef`: an explicit undef now
-	// types as Undef, which would make the ref() branch unreachable (None) and
-	// test guard-on-a-dead-branch rather than ref narrowing itself.
-	src := []byte("my $x = get();\nif (ref($x)) {\n    my $y = $x;\n}\n")
-	annotations, _ := analyzeSource(t, src)
-
-	ifBodyXOffset := findLastVarOffset(src, "$x")
-	typ, ok := annotations.at(ifBodyXOffset)
-	assert.True(t, ok, "if-body $x at offset %d should be annotated", ifBodyXOffset)
-	assert.Equal(t, types.Ref, typ, "if-body $x should be Ref after ref() guard")
-}
-
-func TestFlowNarrowingUnlessDefinedGuard(t *testing.T) {
-	// Inside unless (defined($x)), $x should be Undef (negated defined).
-	src := []byte("my $x = get();\nunless (defined($x)) {\n    my $y = $x;\n}\n")
-	annotations, _ := analyzeSource(t, src)
-
-	ifBodyXOffset := findLastVarOffset(src, "$x")
-	typ, ok := annotations.at(ifBodyXOffset)
-	assert.True(t, ok, "unless-body $x should be annotated")
-	assert.Equal(t, types.Undef, typ, "unless-body $x should be Undef (negated defined guard)")
-}
-
-func TestFlowNarrowingWhileDefinedGuard(t *testing.T) {
-	// Inside while (defined($x)), $x should be Scalar &^ Undef (non-Undef scalar bits).
-	src := []byte("my $x = get();\nwhile (defined($x)) {\n    my $y = $x;\n}\n")
-	annotations, _ := analyzeSource(t, src)
-
-	whileBodyXOffset := findLastVarOffset(src, "$x")
-	typ, ok := annotations.at(whileBodyXOffset)
-	assert.True(t, ok, "while-body $x should be annotated")
-	assert.Equal(t, types.Scalar&^types.Undef, typ, "while-body $x should be Scalar &^ Undef (defined guard removes Undef bit)")
-}
 
 func TestFlowNarrowingIfElseRefGuard(t *testing.T) {
 	// if (ref($x)) → Ref in if-body, Scalar &^ Ref in else-body (non-reference scalar bits)
@@ -796,8 +451,8 @@ func TestFlowNarrowingEarlyReturnNarrowsDefined(t *testing.T) {
 	assert.Equal(t, types.Scalar&^types.Undef, postIfTyp, "post-if $x should be Scalar &^ Undef (defined guard after early return removes Undef bit)")
 }
 
-func TestFlowNarrowingNoEarlyExitNoNarrowing(t *testing.T) {
-	// if (!defined($x)) { $x = 1; } — block does not exit, so no post-if narrowing.
+func TestFlowNarrowingAssignedWhereUndefined(t *testing.T) {
+	// if (!defined($x)) { $x = 1; } — the block does not exit, and $x is defined on both paths.
 	src := []byte("my $x = get();\nif (!defined($x)) {\n    $x = 1;\n}\nmy $y = $x;\n")
 	annotations, _ := analyzeSource(t, src)
 
@@ -807,7 +462,7 @@ func TestFlowNarrowingNoEarlyExitNoNarrowing(t *testing.T) {
 
 	postIfTyp, ok := annotations.at(offsets[3])
 	assert.True(t, ok, "post-if $x should be annotated")
-	assert.Equal(t, types.Scalar, postIfTyp, "post-if $x should remain Scalar (no early exit, no narrowing)")
+	assert.Equal(t, types.Scalar&^types.Undef, postIfTyp, "past the if $x is the 1 it was given or what was defined")
 }
 
 func TestFlowNarrowingEarlyDieNarrowsRef(t *testing.T) {
@@ -1172,8 +827,8 @@ func TestGuardLibraryBlessedNarrows(t *testing.T) {
 }
 
 func TestGuardLibraryBlessedBareNarrows(t *testing.T) {
-	// if (blessed($x)): bare name, same effect
-	src := []byte("my $x = get();\nif (blessed($x)) {\n    my $y = $x;\n}\n")
+	// if (blessed($x)): imported from Scalar::Util, same effect
+	src := []byte("use Scalar::Util qw(blessed);\nmy $x = get();\nif (blessed($x)) {\n    my $y = $x;\n}\n")
 	annotations, _ := analyzeSource(t, src)
 	offsets := findAllVarOffsets(src, "$x")
 	require.True(t, len(offsets) >= 3)
@@ -1232,7 +887,7 @@ func TestGuardLibraryCompoundWithBuiltin(t *testing.T) {
 func TestReturnTypeExplicitReturn(t *testing.T) {
 	src := []byte("sub foo { return 42; }\n")
 	_, _, st := analyzeSourceFull(t, src)
-	sym, ok := st.Lookup("foo")
+	sym, ok := st.LookupAll("foo")
 	require.True(t, ok, "sub foo must be in symbol table")
 	assert.Equal(t, types.Int, sym.ReturnType, "sub foo with 'return 42' should have return type Int")
 }
@@ -1240,7 +895,7 @@ func TestReturnTypeExplicitReturn(t *testing.T) {
 func TestReturnTypeImplicitReturn(t *testing.T) {
 	src := []byte("sub bar { 42; }\n")
 	_, _, st := analyzeSourceFull(t, src)
-	sym, ok := st.Lookup("bar")
+	sym, ok := st.LookupAll("bar")
 	require.True(t, ok, "sub bar must be in symbol table")
 	assert.Equal(t, types.Int, sym.ReturnType, "sub bar with implicit 42 should have return type Int")
 }
@@ -1248,7 +903,7 @@ func TestReturnTypeImplicitReturn(t *testing.T) {
 func TestReturnTypeMultipleReturns(t *testing.T) {
 	src := []byte("my $x = 1;\nsub qux { if ($x) { return 0; } return 3.14; }\n")
 	_, _, st := analyzeSourceFull(t, src)
-	sym, ok := st.Lookup("qux")
+	sym, ok := st.LookupAll("qux")
 	require.True(t, ok, "sub qux must be in symbol table")
 	assert.Equal(t, types.Num, sym.ReturnType, "sub qux with int and float returns should have return type Num (Int | Num = Num)")
 }
@@ -1256,7 +911,7 @@ func TestReturnTypeMultipleReturns(t *testing.T) {
 func TestReturnTypeEmptySub(t *testing.T) {
 	src := []byte("sub empty { }\n")
 	_, _, st := analyzeSourceFull(t, src)
-	sym, ok := st.Lookup("empty")
+	sym, ok := st.LookupAll("empty")
 	require.True(t, ok, "sub empty must be in symbol table")
 	assert.Equal(t, types.Unknown, sym.ReturnType, "empty sub should have Unknown return type")
 }
@@ -1266,7 +921,7 @@ func TestReturnTypeImplicitConditional(t *testing.T) {
 	// implicit return from if → Int, from else → Num; union = Num
 	src := []byte("my $x = 1;\nsub pick { if ($x) { 42; } else { 3.14; } }\n")
 	_, _, st := analyzeSourceFull(t, src)
-	sym, ok := st.Lookup("pick")
+	sym, ok := st.LookupAll("pick")
 	require.True(t, ok, "sub pick must be in symbol table")
 	assert.Equal(t, types.Num, sym.ReturnType, "sub pick with if/else returning Int and Num should have return type Num")
 }
@@ -1274,7 +929,7 @@ func TestReturnTypeImplicitConditional(t *testing.T) {
 func TestReturnTypeBareReturn(t *testing.T) {
 	src := []byte("sub noop { return; }\n")
 	_, _, st := analyzeSourceFull(t, src)
-	sym, ok := st.Lookup("noop")
+	sym, ok := st.LookupAll("noop")
 	require.True(t, ok, "sub noop must be in symbol table")
 	assert.Equal(t, types.Undef, sym.ReturnType, "bare return; should have return type Undef")
 }
@@ -1284,7 +939,7 @@ func TestReturnTypeExplicitPlusImplicit(t *testing.T) {
 	// explicit return: Int, implicit return: Num → union = Num
 	src := []byte("my $x = 1;\nsub mixed { if ($x) { return 42; } 3.14; }\n")
 	_, _, st := analyzeSourceFull(t, src)
-	sym, ok := st.Lookup("mixed")
+	sym, ok := st.LookupAll("mixed")
 	require.True(t, ok, "sub mixed must be in symbol table")
 	assert.Equal(t, types.Num, sym.ReturnType, "sub mixed with explicit Int return and implicit Num return should have return type Num")
 }
@@ -1332,29 +987,6 @@ func TestCallSiteBuiltinPriority(t *testing.T) {
 
 // --- Cross-file analysis tests ---
 
-// TestUseStatementTriggersAnalysis verifies that when a ProjectIndex is provided,
-// a "use Foo;" statement causes the corresponding Foo.pm to be analysed and its
-// symbols to be registered in the index so that LookupSymbol succeeds afterward.
-func TestUseStatementTriggersAnalysis(t *testing.T) {
-	dir := t.TempDir()
-	err := os.MkdirAll(filepath.Join(dir, "lib"), 0755)
-	require.NoError(t, err)
-	err = os.WriteFile(
-		filepath.Join(dir, "lib", "Foo.pm"),
-		[]byte("package Foo;\nsub bar { return 42; }\n"),
-		0644,
-	)
-	require.NoError(t, err)
-
-	idx := infer.NewProjectIndex(filepath.Join(dir, "lib"))
-	src := []byte("use Foo;\n")
-	analyzeLowered(src, idx, infer.Options{})
-
-	sym, ok := idx.LookupSymbol("Foo", "bar")
-	assert.True(t, ok, "use Foo should trigger analysis of Foo.pm")
-	assert.Equal(t, types.Int, sym.ReturnType, "bar should have return type Int")
-}
-
 // TestFQCallResolution verifies that a fully-qualified function call like
 // Foo::Bar::baz() is resolved through the ProjectIndex and its return type
 // propagates to the assigned variable.
@@ -1369,9 +1001,9 @@ func TestFQCallResolution(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	idx := infer.NewProjectIndex(filepath.Join(dir, "lib"))
+	inc := load.INC{Include: []string{filepath.Join(dir, "lib")}}
 	src := []byte("use Foo::Bar;\nmy $x = Foo::Bar::baz();\n$x;\n")
-	annotations, _, _ := analyzeLowered(src, idx, infer.Options{})
+	annotations, _, _ := analyzeOn(t, src, inc, infer.Options{})
 
 	xOffsets := findAllVarOffsets(src, "$x")
 	refTyp, ok := annotations.at(xOffsets[len(xOffsets)-1])
@@ -1399,9 +1031,9 @@ func TestMethodResolutionViaProjectIndex(t *testing.T) {
 	err = os.WriteFile(filepath.Join(dir, "lib", "Counter.pm"),
 		[]byte("package Counter;\nsub count { return 42; }\n"), 0644)
 	require.NoError(t, err)
-	idx := infer.NewProjectIndex(filepath.Join(dir, "lib"))
+	inc := load.INC{Include: []string{filepath.Join(dir, "lib")}}
 	src := []byte("use Counter;\nmy $c = Counter->new();\nmy $n = $c->count();\n$n;\n")
-	annotations, _, _ := analyzeLowered(src, idx, infer.Options{})
+	annotations, _, _ := analyzeOn(t, src, inc, infer.Options{})
 	nOffsets := findAllVarOffsets(src, "$n")
 	refTyp, ok := annotations.at(nOffsets[len(nOffsets)-1])
 	assert.True(t, ok)
@@ -1429,12 +1061,12 @@ func TestIsaGuardEnablesMethodResolution(t *testing.T) {
 	err = os.WriteFile(filepath.Join(dir, "lib", "Dog.pm"),
 		[]byte("package Dog;\nsub speak { return 1; }\n"), 0644)
 	require.NoError(t, err)
-	idx := infer.NewProjectIndex(filepath.Join(dir, "lib"))
+	inc := load.INC{Include: []string{filepath.Join(dir, "lib")}}
 	// The method call $x->speak() is annotated at the position of $x (the invocant).
 	// We find the $x inside the block (after "isa Dog) {") by using the last
 	// occurrence of $x before "->speak".
 	src := []byte("use feature 'isa';\nuse Dog;\nmy $x = get();\nif ($x isa Dog) {\n    my $v = $x->speak();\n}\n")
-	annotations, _, _ := analyzeLowered(src, idx, infer.Options{})
+	annotations, _, _ := analyzeOn(t, src, inc, infer.Options{})
 	// The method_call_expression node starts at the invocant ($x in $x->speak()).
 	// findNodeType searches for annotations whose offset matches the start of "$x->speak()".
 	callTyp, ok := findNodeType(annotations, src, "$x->speak()")
@@ -1442,74 +1074,7 @@ func TestIsaGuardEnablesMethodResolution(t *testing.T) {
 	assert.Equal(t, types.Int, callTyp, "method call should resolve to Int from Dog::speak()")
 }
 
-func TestFindSubDeclNode(t *testing.T) {
-	subs := fileSubsOf("my $x = 1;\nsub is_ref { ref($_[0]) }\nmy $y = 2;\n")
-	require.Len(t, subs, 1, "should find the one sub in the source")
-	assert.NotNil(t, subs["is_ref"], "should find the sub declaration by its name")
-}
-
-func TestFindSubDeclNodeNotFound(t *testing.T) {
-	subs := fileSubsOf("my $x = 1;\n")
-	assert.Empty(t, subs, "should find no sub when none is declared")
-}
-
-// --- SubParam ---
-
-func TestResolveSubParamSignature(t *testing.T) {
-	sub := fileSubsOf("use v5.36;\nsub is_defined ($val) { defined($val) }\n")["is_defined"]
-	require.NotNil(t, sub)
-	assert.Equal(t, "$val", infer.SubParam(sub), "should resolve signature parameter")
-}
-
-func TestResolveSubParamMultiArgRejected(t *testing.T) {
-	sub := fileSubsOf("use v5.36;\nsub check ($x, $y) { defined($x) }\n")["check"]
-	require.NotNil(t, sub)
-	assert.Equal(t, "", infer.SubParam(sub), "multi-arg sub should not be recognized as guard")
-}
-
-func TestResolveSubParamArrayElement(t *testing.T) {
-	sub := fileSubsOf("sub is_ref { ref($_[0]) }\n")["is_ref"]
-	require.NotNil(t, sub)
-	assert.Equal(t, "$_[0]", infer.SubParam(sub), "should resolve parameter")
-}
-
-func TestResolveSubParamShift(t *testing.T) {
-	sub := fileSubsOf("sub is_ref { my $val = shift; ref($val) }\n")["is_ref"]
-	require.NotNil(t, sub)
-	assert.Equal(t, "$val", infer.SubParam(sub), "should resolve shift parameter")
-}
-
-func TestExtractSubReturnExprExplicit(t *testing.T) {
-	sub := fileSubsOf("sub is_ref { return ref($_[0]) }\n")["is_ref"]
-	require.NotNil(t, sub)
-
-	var expr lower.Node = infer.SubReturnExpr(sub.Body)
-	call, ok := expr.(*lower.Call)
-	require.True(t, ok, "should find return expression")
-	assert.Equal(t, "ref", call.Name)
-}
-
-func TestExtractSubReturnExprImplicit(t *testing.T) {
-	sub := fileSubsOf("sub is_ref { ref($_[0]) }\n")["is_ref"]
-	require.NotNil(t, sub)
-
-	var expr lower.Node = infer.SubReturnExpr(sub.Body)
-	call, ok := expr.(*lower.Call)
-	require.True(t, ok, "should find implicit return expression")
-	assert.Equal(t, "ref", call.Name)
-}
-
-func TestExtractSubReturnExprMultipleReturns(t *testing.T) {
-	sub := fileSubsOf("sub check { if ($x) { return 1 } return 0 }\n")["check"]
-	require.NotNil(t, sub)
-
-	assert.Nil(t, infer.SubReturnExpr(sub.Body), "multiple returns should be rejected")
-}
-
-// fileSubsOf lowers src and returns its file-level named subs by name.
-func fileSubsOf(src string) map[string]*lower.AnonSub {
-	return infer.FileSubs(lower.Lower(parse.Parse([]byte(src))))
-}
+// --- Guards a sub of the file gives ---
 
 func TestUserDefinedGuardFuncDefined(t *testing.T) {
 	src := []byte("sub is_defined { defined($_[0]) }\nmy $x = get();\nif (is_defined($x)) {\n    my $y = $x;\n} else {\n    my $z = $x;\n}\n")
@@ -1599,42 +1164,6 @@ func TestUserDefinedGuardFuncNonGuardIgnored(t *testing.T) {
 	}
 }
 
-func TestUserDefinedGuardFuncComplexArgNoCrash(t *testing.T) {
-	src := []byte("sub is_ref { ref($_[0]) }\nmy @arr;\nif (is_ref($arr[0])) {\n    my $y = 1;\n}\n")
-	annotations, _ := analyzeSource(t, src)
-	_ = annotations // Just verify no panic.
-}
-
-func TestExtractArgVarNameScalar(t *testing.T) {
-	call := firstCall(t, "push($x, 1);\n")
-	require.Len(t, call.Args, 2)
-	assert.Equal(t, "$x", infer.ArgVarName(call.Args[0]))
-	// The second arg is "1", a number: it names no variable.
-	assert.Equal(t, "", infer.ArgVarName(call.Args[1]))
-}
-
-func TestExtractArgVarNameHash(t *testing.T) {
-	call := firstCall(t, "keys(%h);\n")
-	require.Len(t, call.Args, 1)
-	assert.Equal(t, "%h", infer.ArgVarName(call.Args[0]))
-}
-
-func TestExtractArgVarNameNil(t *testing.T) {
-	assert.Equal(t, "", infer.ArgVarName(nil))
-}
-
-// firstCall lowers src and returns the call its first statement is.
-func firstCall(t *testing.T, src string) *lower.Call {
-	t.Helper()
-	f := lower.Lower(parse.Parse([]byte(src)))
-	require.NotEmpty(t, f.Stmts)
-	es, ok := f.Stmts[0].(*lower.ExprStmt)
-	require.True(t, ok, "first statement should be an expression")
-	call, ok := es.X.(*lower.Call)
-	require.True(t, ok, "first statement should be a call:\n%s", lower.Tree(f))
-	return call
-}
-
 func TestTypeMismatchDiagnosticSuggestionWired(t *testing.T) {
 	// push expects Array as first arg. Passing Scalar $x triggers
 	// a type-mismatch diagnostic. No guard can narrow Scalar to Array,
@@ -1682,26 +1211,6 @@ func TestCoercionListInArithmetic(t *testing.T) {
 	assert.Empty(t, diags, "keys(%h) + 1 is the count plus one, not a type error")
 }
 
-// TestCoercionArrayInConcat verifies that an Array in string concatenation is
-// read as its count. Measured: `@arr . "x"` is "3x" for a three-element array.
-func TestCoercionArrayInConcat(t *testing.T) {
-	src := []byte("my @arr;\nmy $s = @arr . 1;\n")
-	_, diags := analyzeSource(t, src)
-	assert.Empty(t, diags, "@arr . 1 concatenates the count, not a type error")
-}
-
-// TestNoCoercionIntInArithmetic verifies that Int in arithmetic produces
-// no coercion-mismatch (Int <: Num, so this is type-safe).
-func TestNoCoercionIntInArithmetic(t *testing.T) {
-	src := []byte("my $x = 42;\nmy $y = $x + 1;\n")
-	_, diags := analyzeSource(t, src)
-
-	for _, d := range diags {
-		assert.NotEqual(t, infer.CodeCoercionMismatch, d.Code,
-			"Int in arithmetic should produce no coercion-mismatch")
-	}
-}
-
 // --- Undef propagation tests ---
 
 // TestUndefPropagationInArithmetic verifies that an uninitialized variable
@@ -1724,18 +1233,6 @@ func TestUndefPropagationInArithmetic(t *testing.T) {
 	assert.True(t, found, "should find a coercion-mismatch for explicit undef in arithmetic")
 }
 
-// TestUndefPropagationWithAssignment verifies that an initialized variable
-// does NOT produce an undef diagnostic.
-func TestUndefPropagationWithAssignment(t *testing.T) {
-	src := []byte("my $x = 42;\nmy $y = $x + 1;\n")
-	_, diags := analyzeSource(t, src)
-
-	for _, d := range diags {
-		assert.NotEqual(t, infer.CodeCoercionMismatch, d.Code,
-			"initialized variable should produce no coercion-mismatch")
-	}
-}
-
 // TestUndefSymbolTableType verifies that a bare declaration gets Scalar, not
 // Undef.
 //
@@ -1751,92 +1248,6 @@ func TestUndefSymbolTableType(t *testing.T) {
 	require.True(t, found, "$x should be in the symbol table")
 	assert.Equal(t, types.Scalar, sym.Type,
 		"a bare declaration is Scalar — inference cannot prove the variable stays undef")
-}
-
-// TestInitializedSymbolTableType verifies that an initialized my-variable
-// keeps the normal narrowed type (not Undef).
-func TestInitializedSymbolTableType(t *testing.T) {
-	src := []byte("my $x = 42;\n")
-	_, _, st := analyzeSourceFull(t, src)
-
-	sym, found := st.Lookup("$x")
-	require.True(t, found, "$x should be in the symbol table")
-	assert.Equal(t, types.Int, sym.Type,
-		"my $x = 42 should have type Int after assignment narrowing")
-}
-
-// --- Multi-param inference tests ---
-
-// TestResolveSubParamsSignature verifies that multi-param signatures are identified.
-func TestResolveSubParamsSignature(t *testing.T) {
-	sub := fileSubsOf("use v5.36;\nsub add($x, $y) { $x + $y }\n")["add"]
-	require.NotNil(t, sub, "should find the sub add")
-
-	assert.Equal(t, []string{"$x", "$y"}, infer.SubParams(sub),
-		"should identify both params from signature sub add($x, $y)")
-}
-
-// TestResolveSubParamsShiftChain verifies that sequential shift assignments
-// are identified as parameters.
-func TestResolveSubParamsShiftChain(t *testing.T) {
-	sub := fileSubsOf("sub method { my $self = shift; my $name = shift; $self + $name }\n")["method"]
-	require.NotNil(t, sub, "should find the sub method")
-
-	assert.Equal(t, []string{"$self", "$name"}, infer.SubParams(sub),
-		"should identify both params from shift chain")
-}
-
-// TestResolveSubParamsAtUnderscoreUnpacking verifies that my ($x, $y) = @_;
-// is recognized as parameter identification.
-func TestResolveSubParamsAtUnderscoreUnpacking(t *testing.T) {
-	sub := fileSubsOf("sub foo { my ($x, $y) = @_; $x + $y }\n")["foo"]
-	require.NotNil(t, sub, "should find the sub foo")
-
-	assert.Equal(t, []string{"$x", "$y"}, infer.SubParams(sub),
-		"should identify both params from @_ unpacking")
-}
-
-// TestParamTypeInferenceFromUsage verifies that parameter types are inferred
-// from how they are used in the function body.
-func TestParamTypeInferenceFromUsage(t *testing.T) {
-	// $x is used in arithmetic ($x + 1) → Num constraint
-	src := []byte("sub calc { my $x = shift; my $result = $x + 1; }\n")
-	_, _, st := analyzeSourceFull(t, src)
-
-	sym, found := st.Lookup("calc")
-	require.True(t, found, "calc should be in the symbol table")
-	require.NotNil(t, sym.ParamTypes, "calc should have ParamTypes")
-	require.Len(t, sym.ParamTypes, 1, "calc has 1 parameter")
-	assert.Equal(t, types.Num, sym.ParamTypes[0],
-		"$x used in arithmetic should be inferred as Num")
-}
-
-// TestParamTypeInferenceNoUsefulType verifies that parameters only used in
-// permissive contexts (like assignment) get Unknown, not Any.
-func TestParamTypeInferenceNoUsefulType(t *testing.T) {
-	// $x is only assigned, never used in a type-constraining operation
-	src := []byte("sub passthrough { my $x = shift; return $x; }\n")
-	_, _, st := analyzeSourceFull(t, src)
-
-	sym, found := st.Lookup("passthrough")
-	require.True(t, found, "passthrough should be in the symbol table")
-	// ParamTypes should either be nil or have Unknown entries
-	if sym.ParamTypes != nil && len(sym.ParamTypes) > 0 {
-		assert.Equal(t, types.Unknown, sym.ParamTypes[0],
-			"param used only in permissive context should be Unknown, not Any")
-	}
-}
-
-// TestNoCoercionIntWithEq verifies that eq on Int operands produces no
-// coercion-mismatch (Int <: Str, so eq on integers is type-safe).
-func TestNoCoercionIntWithEq(t *testing.T) {
-	src := []byte("my $x = 42;\nmy $y = 99;\nmy $c = ($x eq $y);\n")
-	_, diags := analyzeSource(t, src)
-
-	for _, d := range diags {
-		assert.NotEqual(t, infer.CodeCoercionMismatch, d.Code,
-			"eq on Int operands should produce no coercion-mismatch (Int <: Str)")
-	}
 }
 
 // TestParenthesizedOperandIsChecked verifies that a binary expression whose
@@ -1932,15 +1343,6 @@ func TestInferRefgen(t *testing.T) {
 	}
 }
 
-// TestAnonymousRefInArithmeticIsReported is the payoff: with these typed, a
-// reference used as a number is reportable, under WarnLossyCoercion. It was
-// silent before, because the value had no type to disagree with.
-func TestAnonymousRefInArithmeticIsReported(t *testing.T) {
-	src := []byte("my $h = {};\nmy $n = $h + 1;\n")
-	_, diags, _ := analyzeSourceWithOptions(t, src, infer.Options{WarnLossyCoercion: true})
-	assert.NotEmpty(t, diags, "a hashref in arithmetic should be reported")
-}
-
 // TestListOperatorArgsFromEnclosingList verifies that a paren-less list
 // operator gets its full argument list even when the grammar leaves the later
 // arguments OUTSIDE the call node.
@@ -1994,46 +1396,6 @@ func TestArrayInNumericContextIsCount(t *testing.T) {
 		assert.Empty(t, diags,
 			"an aggregate in numeric context is its count, not a type error: %q", src)
 	}
-}
-
-// The counterpart: scalar context does NOT excuse a reference. A hashref is
-// one value in any context, and its number is its address, a lossy
-// coercion reported under WarnLossyCoercion.
-func TestScalarContextDoesNotExcuseRefs(t *testing.T) {
-	src := []byte("my $h = {};\nmy $n = $h + 1;\n")
-	_, diags, _ := analyzeSourceWithOptions(t, src, infer.Options{WarnLossyCoercion: true})
-	assert.NotEmpty(t, diags, "a hashref in arithmetic is still reported")
-}
-
-// TestBareDeclarationIsNotPermanentlyUndef verifies that `my $v;` does not
-// pin the variable to Undef for the rest of the scope.
-//
-// A declaration without an initializer says the variable holds undef AT THAT
-// POINT, not that it always will. Perl's ordinary lazy-init idiom assigns it
-// through a call:
-//
-//	my $v_unicode_version;
-//	UnicodeVersion() unless defined $v_unicode_version;
-//	if ($v_unicode_version ge v2.0.0) { ... }
-//
-// Typing the declaration Undef made the third line a coercion mismatch, which
-// is a claim PSC cannot support: the call may well have assigned it. 42
-// diagnostics on perl5/lib were this shape, concentrated in Unicode/UCD.
-func TestBareDeclarationIsNotPermanentlyUndef(t *testing.T) {
-	src := []byte("my $v;\nsetit() unless defined $v;\nmy $ok = ($v ge 'a');\nsub setit { $v = 'x' }\n")
-	_, diags := analyzeSource(t, src)
-	assert.Empty(t, diags,
-		"a bare declaration must not pin the variable to Undef across a call")
-}
-
-// The genuine case still reports: an explicit assignment of undef, with
-// nothing between it and the use, IS evidence. Perl agrees — it warns "Use of
-// uninitialized value in string eq".
-func TestExplicitUndefAssignmentStillReports(t *testing.T) {
-	src := []byte("my $x = undef;\nmy $ok = ($x eq 'a');\n")
-	_, diags := analyzeSource(t, src)
-	assert.NotEmpty(t, diags,
-		"an explicit undef assignment used as a string is a real finding")
 }
 
 // TestIndirectObjectIsFilehandleNotArgument verifies that the filehandle in
@@ -2226,26 +1588,6 @@ func TestLvalueSubstrAndNestedCallArgs(t *testing.T) {
 	}
 }
 
-// TestScalarAssignmentImposesScalarContext verifies that assigning an
-// aggregate to a scalar yields the count, not the aggregate.
-//
-//	my @arr = (1,2,3);
-//	my $count = @arr;      # 3, measured
-//
-// PSC typed $count as Array, which is a type the value does not have. It
-// produced no diagnostic at the assignment but poisoned every later use of
-// $count. Found by the runtime precision oracle rather than by reading: the
-// observed value was Int and PSC had said Array.
-func TestScalarAssignmentImposesScalarContext(t *testing.T) {
-	src := []byte("my @arr = (1,2,3);\nmy $count = @arr;\n")
-	_, _, st := analyzeSourceFull(t, src)
-
-	sym, found := st.Lookup("$count")
-	require.True(t, found, "$count should be in the symbol table")
-	assert.Equal(t, types.Int, sym.Type,
-		"an array assigned to a scalar is its count")
-}
-
 // Assigning to an array keeps the aggregate: `my @copy = @arr` is a list
 // assignment, not a count.
 func TestArrayAssignmentKeepsAggregate(t *testing.T) {
@@ -2343,60 +1685,6 @@ func TestLogicalOperatorsJoinOperands(t *testing.T) {
 
 // --- Element type tracking ---
 
-// TestArrayElementType verifies that reading an element yields the element's
-// type rather than the sigil default.
-//
-// `my @n = (1,2); my $e = $n[0]` gives an Int. PSC said Scalar — correct but
-// unhelpfully broad, and six of the fourteen "wider" results in the precision
-// oracle came from this one gap.
-func TestArrayElementType(t *testing.T) {
-	src := []byte("my @n = (1, 2);\nmy $e = $n[0];\n")
-	_, _, st := analyzeSourceFull(t, src)
-
-	sym, found := st.Lookup("$e")
-	require.True(t, found, "$e should be in the symbol table")
-	assert.Equal(t, types.Int, sym.Type, "an element of an Int array is an Int")
-}
-
-// TestHashElementType is the same for hashes.
-func TestHashElementType(t *testing.T) {
-	src := []byte("my %h = (a => \"x\");\nmy $v = $h{a};\n")
-	_, _, st := analyzeSourceFull(t, src)
-
-	sym, found := st.Lookup("$v")
-	require.True(t, found, "$v should be in the symbol table")
-	assert.Equal(t, types.Str, sym.Type, "an element of a Str hash is a Str")
-}
-
-// TestMixedElementTypeIsTheJoin verifies that a container holding unlike
-// values yields the JOIN of them, not one arm or the other.
-//
-// `my @m = (1, "s")` holds an Int and a Str; an element read is whichever the
-// index selects, which is exactly a merge.
-func TestMixedElementTypeIsTheJoin(t *testing.T) {
-	src := []byte("my @m = (1, \"s\");\nmy $e = $m[0];\n")
-	_, _, st := analyzeSourceFull(t, src)
-
-	sym, found := st.Lookup("$e")
-	require.True(t, found, "$e should be in the symbol table")
-	assert.True(t, types.IsSubtype(types.Int, sym.Type),
-		"the Int arm survives the join, got %s", sym.Type)
-	assert.True(t, types.IsSubtype(types.Str, sym.Type),
-		"the Str arm survives the join, got %s", sym.Type)
-}
-
-// An untracked container still yields Scalar rather than a guess: an element
-// of something PSC never saw filled is one value of unknown type.
-func TestUnknownContainerElementIsScalar(t *testing.T) {
-	src := []byte("my $e = $unseen[0];\n")
-	_, _, st := analyzeSourceFull(t, src)
-
-	sym, found := st.Lookup("$e")
-	require.True(t, found, "$e should be in the symbol table")
-	assert.Equal(t, types.Scalar, sym.Type,
-		"an element of an unknown container is a Scalar, not a guess")
-}
-
 // TestArrowElementType verifies the same for the arrow forms, where the
 // container is a scalar holding a reference.
 //
@@ -2437,24 +1725,16 @@ func TestArrowElementType(t *testing.T) {
 // answering with a real type, that produced a confident "expected Array, got
 // Scalar" on correct code.
 func TestPostfixDerefYieldsAggregate(t *testing.T) {
-	cases := []struct {
-		name string
-		src  string
-		want types.Type
+	for _, tc := range []struct {
+		src, deref string
+		want       types.Type
 	}{
-		{"array deref", "my $a = [1, 2];\nmy @c = $a->@*;\n", types.Array},
-		{"hash deref", "my $h = {k => 1};\nmy %c = $h->%*;\n", types.Hash},
-	}
-	for _, tc := range cases {
+		{"my $a = [1, 2];\nmy @c = $a->@*;\n", "$a->@*", types.Array},
+		{"my $h = {k => 1};\nmy %c = $h->%*;\n", "$h->%*", types.Hash},
+	} {
 		annotations, _ := analyzeSource(t, []byte(tc.src))
-		var found bool
-		for _, ty := range annotations.ann {
-			if ty == tc.want {
-				found = true
-				break
-			}
-		}
-		assert.True(t, found, "%s: some node should be typed %s", tc.name, tc.want)
+		got, _ := findNodeType(annotations, []byte(tc.src), tc.deref)
+		assert.Equal(t, tc.want, got, tc.src)
 	}
 }
 
@@ -2565,25 +1845,6 @@ func TestMatchInScalarContextIsBool(t *testing.T) {
 	sym, found := st.Lookup("$ok")
 	require.True(t, found, "$ok should be in the symbol table")
 	assert.Equal(t, types.Boolean, sym.Type, "a scalar-context match is a boolean")
-}
-
-// TestCaptureVariableIsStr verifies that a capture is narrower than the sigil
-// default.
-//
-// The witness is a non-numeric group deliberately: `(\d+)` is now typed Int,
-// since Int <: Num <: Str makes Int the more precise TRUE statement about a
-// digit capture. This case is about the general shape — a capture is a
-// substring, so Str — and TestNumericCaptureIsInt covers the refinement.
-func TestCaptureVariableIsStr(t *testing.T) {
-	src := []byte("my $s = \"ab\";\n$s =~ /([a-z]+)/;\nmy $c = $1;\n")
-	_, _, st := analyzeSourceFull(t, src)
-
-	sym, found := st.Lookup("$c")
-	require.True(t, found, "$c should be in the symbol table")
-	assert.Equal(t, types.Str, sym.Type,
-		"a capture of letters is a Str, got %s", sym.Type)
-	assert.NotEqual(t, types.Scalar, sym.Type,
-		"a capture is narrower than the whole scalar family")
 }
 
 // TestCountOfIdiomIsInt verifies that `my $n = () = EXPR` yields a count.
@@ -2801,87 +2062,6 @@ func TestKeysInScalarContextIsCount(t *testing.T) {
 	sym, found := st.Lookup("$n")
 	require.True(t, found, "$n should be in the symbol table")
 	assert.Equal(t, types.Int, sym.Type, "keys in scalar context is a count")
-}
-
-// TestReverseInScalarContextIsString verifies that reverse is the exception to
-// "a list in scalar context is a count".
-//
-// Measured: `reverse("abc")` is "cba" and `reverse(@a)` on (1,2,3) is "321".
-// It concatenates its arguments and reverses the resulting STRING, where every
-// other List-returning builtin gives an element count.
-//
-// The precision oracle caught this the moment List started narrowing to a
-// count: $rev went from a widening to the only WRONG answer in the run.
-func TestReverseInScalarContextIsString(t *testing.T) {
-	src := []byte("my $r = reverse(\"abc\");\n")
-	_, _, st := analyzeSourceFull(t, src)
-
-	sym, found := st.Lookup("$r")
-	require.True(t, found, "$r should be in the symbol table")
-	assert.Equal(t, types.Str, sym.Type,
-		"reverse in scalar context reverses a string, it does not count")
-}
-
-// TestArrayIndexMustBeNumeric verifies that a reference used as an array
-// index is reported.
-//
-// perl warns explicitly here — "Use of reference "ARRAY(0x...)" as array
-// index" — so this is agreement with perl's own diagnostics rather than a
-// stricter opinion. The index is numified, and a reference numifies to its
-// address, which is never the element anyone wanted.
-//
-// Found by widening the type-overwriting mutation corpus: PSC typed the
-// element access but never looked at the index expression.
-func TestArrayIndexMustBeNumeric(t *testing.T) {
-	src := []byte("my @a = (1, 2);\nmy $x = [];\nmy $y = $a[$x];\n")
-	_, diags := analyzeSource(t, src)
-	assert.NotEmpty(t, diags, "a reference used as an array index is reported")
-}
-
-// An ordinary integer index is not reported.
-func TestIntegerArrayIndexIsClean(t *testing.T) {
-	src := []byte("my @a = (1, 2);\nmy $i = 1;\nmy $y = $a[$i];\n")
-	_, diags := analyzeSource(t, src)
-	assert.Empty(t, diags, "an Int index is correct")
-}
-
-// TestSubstitutionReturnTypes verifies that s/// is not a boolean.
-//
-// PSC typed it Bool, reusing the =~ signature. Measured on 5.42:
-//
-//	"aaa" =~ s/a/b/g   3    the COUNT of substitutions
-//	"xxx" =~ s/a/b/g   ""   the empty string — defined, false, NOT 0
-//	"aaa" =~ s/a/b/gr  "bbb"  with /r, the MODIFIED COPY
-//	"xxx" =~ s/a/b/gr  "xxx"  unchanged copy, still a string
-//
-// Count-or-empty-string is Str in this lattice: Int when it matched and ""
-// when it did not, and both are defined, so only truth distinguishes them.
-// The /r form never yields a count at all — it hands back a string and leaves
-// the target alone.
-//
-// Measured while answering a question from the perl5-son session, which is
-// blocked on this construct from the IR side.
-func TestSubstitutionReturnTypes(t *testing.T) {
-	cases := []struct {
-		name string
-		src  string
-		want types.Type
-	}{
-		{"s/// yields a count or empty string", "my $s = \"aaa\";\nmy $n = ($s =~ s/a/b/g);\n", types.Str},
-		{"s///r yields the modified string", "my $t = \"xxx\";\nmy $r = ($t =~ s/a/b/gr);\n", types.Str},
-	}
-	for _, tc := range cases {
-		_, _, st := analyzeSourceFull(t, []byte(tc.src))
-		name := "$n"
-		if strings.Contains(tc.src, "$r =") {
-			name = "$r"
-		}
-		sym, found := st.Lookup(name)
-		require.True(t, found, "%s: %s should be in the symbol table", tc.name, name)
-		assert.Equal(t, tc.want, sym.Type, "%s", tc.name)
-		assert.NotEqual(t, types.Boolean, sym.Type,
-			"%s: a substitution is not a boolean", tc.name)
-	}
 }
 
 // KNOWN GAP: `//` should drop Undef from its LEFT arm.

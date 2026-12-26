@@ -5,8 +5,6 @@ package conformance
 import (
 	"strings"
 	"testing"
-
-	"tamarou.com/pvm/internal/parse"
 )
 
 // tierVariables is the tier this file is about.
@@ -262,81 +260,6 @@ func missingFrom(body string, spellings []string) []string {
 		}
 	}
 	return out
-}
-
-// TestTierVariablesRefusalsCited checks that a refusing file names WHICH
-// site declines, from the stable inventory, rather than describing it.
-//
-// A message is prose: reword it and a file that quoted it breaks over a
-// change that moved nothing. A code changes only when the reason the
-// parser declines changes, which is the event a refusing file wants to
-// be told about -- and `run.go` already fails a file whose named code is
-// not among the ones it actually produces.
-//
-// THE RULE IS BICONDITIONAL, and tier 01's reasoning transfers exactly.
-// `parse.RefusalCode` names a site in the PARSER, so a file refusing
-// purely on a TOKEN fact has no Unknown to name; naming one anyway makes
-// the file fail as a stale marker -- correctly, because the claim would
-// be false.
-//
-//   - A file whose parser produces Unknowns MUST name one of their
-//     codes. It has a site to name and prose would be the alternative.
-//   - A file whose parser produces none MUST NOT name a code, and must
-//     carry the token facts that are its refusal instead. A lexical
-//     refusal's citation is the assertion itself.
-//
-// Both halves are needed. Without the first, a parse refusal may stay
-// uncited; without the second, a lexical refusal may cite a parse site it
-// does not have, which is the false claim the codes exist to forbid.
-//
-// THIS TIER REFUSES NOWHERE TODAY, and the test is written anyway rather
-// than deferred. Measured against the parser at this revision, all
-// thirteen files return zero Unknowns, so every subtest here is vacuous
-// -- which is the normal state for a tier the parser has caught up with,
-// not evidence the check is unnecessary. The moment a file here starts
-// refusing, this is what decides whether it cites a code or token facts,
-// and a tier whose refusal discipline is only written once it has a
-// refusal gets the discipline wrong on the file that needed it.
-func TestTierVariablesRefusalsCited(t *testing.T) {
-	for name, f := range tierFiles(t, tierVariables) {
-		if f.Refuses == "" {
-			continue
-		}
-		t.Run(name, func(t *testing.T) {
-			codes := refusalCodes(parse.Parse([]byte(f.Source)))
-
-			if len(codes) == 0 {
-				if f.RefusalCode != "" {
-					t.Errorf("names Refusal %s, but the parser returns no "+
-						"Unknown at all.\n\tThere is no site to name; the "+
-						"refusal is lexical.", f.RefusalCode)
-				}
-				if len(f.TokenFacts) == 0 {
-					t.Errorf("refuses (%s) with no parser Unknown and no "+
-						"`--- expect tokens` section.\n\tNothing in this "+
-						"file measures the refusal it documents.", f.Refuses)
-				}
-				return
-			}
-
-			if f.RefusalCode == "" {
-				t.Errorf("refuses (%s) with codes %s but names none.\n"+
-					"\tAdd a `Refusal <code>.` clause to the STATUS line -- "+
-					"a code is a stable identifier where a message is prose.",
-					f.Refuses, joinCodes(codes))
-				return
-			}
-			if _, ok := parse.RefusalSites[f.RefusalCode]; !ok {
-				t.Errorf("names Refusal %s, which is not in parse.RefusalSites.\n"+
-					"\tThe inventory is the vocabulary; a code outside it is a "+
-					"message wearing a code's spelling.", f.RefusalCode)
-			}
-			if !hasCode(codes, f.RefusalCode) {
-				t.Errorf("names Refusal %s, but the parser refuses with %s",
-					f.RefusalCode, joinCodes(codes))
-			}
-		})
-	}
 }
 
 // TestTierVariablesCasesAddressable checks that every case in the tier

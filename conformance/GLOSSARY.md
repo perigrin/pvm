@@ -158,9 +158,10 @@ this page's own rule requires, and not from our lexer, which gives them
 all Kind Word.
 
 **The list above is prose and the predicate is the authority.**
-`parse.IsWordShapedOperator` reads the precedence tables, so a spelling
-perl has and this paragraph forgot is still in the category. `isa` was
-exactly that on the first pass: the predicate had it, the prose did not.
+`isWordShapedOperator` in `internal/conformance/categories.go` reads the
+operators `CORE.tpm` declares, so a spelling perl has and this paragraph
+forgot is still in the category. `isa` was exactly that on the first pass:
+the predicate had it, the prose did not.
 
 **These are ALSO [words](#word), and that is not a contradiction.** At the
 token layer `word` is a claim about SPELLING: a bare identifier, keywords

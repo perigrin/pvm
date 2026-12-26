@@ -147,18 +147,16 @@ func (h *handler) handleShutdown(msg *jsonRPCMessage) error {
 }
 
 // published is what an owner calls when diagnostics for doc are due:
-// those it found, or, if analysing doc failed with err, a single error
-// diagnostic spanning the whole document. Owners call it concurrently.
+// those it found, or, if analysing doc failed with err, an error diagnostic
+// spanning the whole document and what the last version that did not fail
+// still says of it. Owners call it concurrently.
 func (h *handler) published(doc *document, err error) {
 	if err != nil {
-		h.transport.sendNotification("textDocument/publishDiagnostics", lspPublishDiagnosticsParams{
-			URI: doc.uri,
-			Diagnostics: []lspDiagnostic{{
-				Range:    lspRange{Start: lspPosition{}, End: doc.text.ByteToPosition(uint32(len(doc.text.Text)))},
-				Severity: lspSeverityError,
-				Source:   "psc",
-				Message:  err.Error(),
-			}},
+		h.publishDiagnostics(doc, lspDiagnostic{
+			Range:    lspRange{Start: lspPosition{}, End: doc.text.ByteToPosition(uint32(len(doc.text.Text)))},
+			Severity: lspSeverityError,
+			Source:   "psc",
+			Message:  err.Error(),
 		})
 		return
 	}
@@ -239,12 +237,12 @@ func (h *handler) handleDidClose(msg *jsonRPCMessage) error {
 }
 
 // publishDiagnostics converts doc's inference diagnostics to LSP diagnostic
-// format and sends a textDocument/publishDiagnostics notification to the
-// client.
-func (h *handler) publishDiagnostics(doc *document) {
-	diags, text := doc.analysis.Diagnostics, doc.text
+// format and sends them after first in a textDocument/publishDiagnostics
+// notification to the client.
+func (h *handler) publishDiagnostics(doc *document, first ...lspDiagnostic) {
+	diags, text := doc.diagnostics(), doc.text
 
-	lspDiags := make([]lspDiagnostic, 0, len(diags))
+	lspDiags := append(make([]lspDiagnostic, 0, len(first)+len(diags)), first...)
 	for _, d := range diags {
 		var severity int
 		switch d.Severity {
@@ -291,14 +289,13 @@ func (h *handler) handleHover(msg *jsonRPCMessage) error {
 		return nil
 	}
 	uri := params.TextDocument.URI
-	text := h.server.Text(uri)
-	if text == nil {
+	doc := h.server.snapshot(uri)
+	if doc == nil {
 		h.transport.sendResponse(msg.ID, nil)
 		return nil
 	}
 
-	offset := text.PositionToByte(params.Position)
-	typ, ok := h.server.TypeAtByte(uri, offset)
+	typ, ok := doc.typeAt(doc.text.PositionToByte(params.Position))
 	if !ok || typ == types.Unknown {
 		h.transport.sendResponse(msg.ID, nil)
 		return nil
@@ -323,14 +320,14 @@ func (h *handler) handleDefinition(msg *jsonRPCMessage) error {
 		return nil
 	}
 	uri := params.TextDocument.URI
-	text := h.server.Text(uri)
-	if text == nil {
+	doc := h.server.snapshot(uri)
+	if doc == nil {
 		h.transport.sendResponse(msg.ID, nil)
 		return nil
 	}
 
-	offset := text.PositionToByte(params.Position)
-	sym, ok := h.server.DefinitionAtByte(uri, offset)
+	text := doc.text
+	sym, ok := doc.definitionAt(text.PositionToByte(params.Position))
 	if !ok {
 		h.transport.sendResponse(msg.ID, nil)
 		return nil
@@ -357,14 +354,13 @@ func (h *handler) handleDocumentSymbol(msg *jsonRPCMessage) error {
 		return nil
 	}
 	uri := params.TextDocument.URI
-	text := h.server.Text(uri)
-	st := h.server.SymbolTable(uri)
-	if st == nil || text == nil {
+	doc := h.server.snapshot(uri)
+	if doc == nil {
 		h.transport.sendResponse(msg.ID, []lspDocumentSymbol{})
 		return nil
 	}
 
-	allSyms := st.AllSymbols()
+	text, allSyms := doc.text, doc.symbols()
 	result := make([]lspDocumentSymbol, 0, len(allSyms))
 	for _, sym := range allSyms {
 		r := lspRange{
