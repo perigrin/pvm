@@ -102,6 +102,7 @@ func TestStringTokenHasOneClass(t *testing.T) {
 		{`'a $b'`, "THING"}, {`q(a $b)`, "THING"}, {`qq(a)`, "FUNC"}, {`qq(a $b)`, "FUNC"},
 		{"<<'E';\na\nE\n", "THING"}, {"<<\\E;\na\nE\n", "THING"}, {"<<~'E';\n a\n E\n", "THING"},
 		{"<<\"E\";\na\nE\n", "FUNC"}, {"<<E;\na\nE\n", "FUNC"}, {"<<~E;\n a\n E\n", "FUNC"},
+		{"<< \"E\";\na\nE\n", "FUNC"}, {"<<`E`;\na\nE\n", "FUNC"},
 		{`<FH>`, "THING"}, {`<$fh>`, "THING"}, {`<>`, "THING"}, {`<<>>`, "THING"}, {`<*.c>`, "FUNC"}, {`<$x[0]>`, "FUNC"},
 	} {
 		src := "$y = " + tc.form

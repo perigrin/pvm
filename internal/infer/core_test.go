@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -146,8 +146,10 @@ func TestInferCoreListSlotsTakeEveryValue(t *testing.T) {
 // and the typeglob, which no perl scalar holds, so the slot keeps
 // constraining something.
 func TestCoreListSlotExcludesCodeAndGlob(t *testing.T) {
+	core, err := tpm.CORE()
+	require.NoError(t, err)
 	for _, name := range []string{"push", "unshift", "join"} {
-		sigs := parse.CoreBuiltin(name)
+		sigs := core.Signatures[name]
 		require.Len(t, sigs, 1, name)
 		list := sigs[0].Params[1].Type
 		assert.Equal(t, types.List, list, name)

@@ -46,7 +46,6 @@ help templates under `internal/data/`) and needs the tests.
 
 Individual package testing:
 - `go test ./internal/parse` - Parser functionality
-- `go test ./internal/lower` - Lowering the parse tree for inference
 - `go test ./internal/psc` - PSC command functionality
 - `go test ./test/e2e` - End-to-end integration tests
 

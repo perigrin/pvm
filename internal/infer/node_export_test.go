@@ -1,4 +1,4 @@
-// ABOUTME: Exposes AnalyzeNode's rule tables to the infer_test package's tests.
+// ABOUTME: Exposes AnalyzeNode's rule tables and judgements to the infer_test package's tests.
 // ABOUTME: It is compiled only with the tests, so the package's API does not grow.
 
 package infer
@@ -15,6 +15,13 @@ var (
 		return out
 	}()
 	NodeUnported = nodeUnported
+)
+
+// The judgements of a type that the walk's rules share.
+var (
+	Finite          = finite
+	SpaceshipResult = spaceshipResult
+	Numified        = numified
 )
 
 // NodeText is what the walk reads of n in src.

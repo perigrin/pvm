@@ -239,7 +239,7 @@ func (w *nodeWalk[N]) code(body N, f func()) subReturns {
 	}
 	// After the code a variable it writes holds what it held or what the code wrote, as it has run or not: perl
 	// 5.42.0 -w prints 6 for `my $p = undef; sub w { $p = 5 } w(); print $p + 1`.
-	// shortcut: flow-insensitive, as infer.go's decl is; reading the writes of the subs a call reaches would keep the
+	// shortcut: flow-insensitive; reading the writes of the subs a call reaches would keep the
 	// narrowed type where no call does.
 	writes := w.assignedNames(body)
 	for name, t := range widened {
@@ -250,12 +250,12 @@ func (w *nodeWalk[N]) code(body N, f func()) subReturns {
 	return rs
 }
 
-// widenWritten is infer.go's widenWritten over cst.Node: it shadows, in the scope just entered, each variable body
+// widenWritten shadows, in the scope just entered, each variable body
 // reads from around it that an assignment anywhere in the file writes, at its sigil's type, since the code reads it
 // at whatever value it holds when called; and returns those it shadowed. A variable nothing but its declaration
 // assigns keeps its type: perl 5.42.0 -w warns on `my $p = undef; sub r { $p eq 'n' } r()`.
 //
-// shortcut: assignments are matched by name, not by the variable they resolve to, as infer.go's are, so a
+// shortcut: assignments are matched by name, not by the variable they resolve to, so a
 // same-named variable elsewhere widens this one too; that only ever silences.
 func (w *nodeWalk[N]) widenWritten(body N) map[string]types.Type {
 	widened := map[string]types.Type{}
@@ -278,7 +278,7 @@ func (w *nodeWalk[N]) widenWritten(body N) map[string]types.Type {
 	return widened
 }
 
-// assignedNames is infer.go's AssignedNames over cst.Node: each variable an assignment in n writes, by name, and each
+// assignedNames is each variable an assignment in n writes, by name, and each
 // variable an `our` in n declares. A `my` or `state` declaration's initialiser is not an assignment.
 func (w *nodeWalk[N]) assignedNames(n N) map[string]bool {
 	names := map[string]bool{}

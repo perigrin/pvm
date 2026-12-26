@@ -644,7 +644,7 @@ func TestNodeInferPortWidenWritten(t *testing.T) {
 
 // TestNodeInferPortSubLocals: a variable a sub's body declares keeps the type the body gives it; only what the body
 // does to variables around it is not kept where the sub is written. perl 5.42.0 -MO=Deparse keeps `my $x = 1` and
-// `$x + 1` as written; the symbols are what testdata/lowered's decl/sub_named and calls/param_usage goldens hold.
+// `$x + 1` as written; the symbols are what testdata/reports's decl/sub_named and calls/param_usage goldens hold.
 func TestNodeInferPortSubLocals(t *testing.T) {
 	for _, tc := range []struct {
 		src, name string

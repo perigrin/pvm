@@ -122,7 +122,7 @@ func (w *nodeWalk[N]) ifChain(cond N, positive bool, then, els N) {
 	if exhaustive {
 		return
 	}
-	// Only one test's failure is carried past a branch that exits, as flow.go's ifStmt carries it.
+	// Only one test's failure is carried past a branch that exits.
 	if g := w.guard(cond, true); !w.exits(then) || g != nil && g.Compound == nil {
 		w.past(cond, positive, then, left)
 	}

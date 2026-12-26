@@ -341,19 +341,7 @@ func TestInferVoidMatchIsSilent(t *testing.T) {
 // tracked state (01a15f6b).
 func TestMooseNamedListNoFalseArity(t *testing.T) {
 	t.Skip("backed out with :always (01a15f6c) until the export syntax is redesigned (01a15f6b)")
-	root := parse.ParseWithLoader([]byte("use Moose qw(has);\nblessed();\n"), func(string) ([]byte, bool) { return nil, false })
-	var codes []parse.RefusalCode
-	var walk func(*parse.Node)
-	walk = func(n *parse.Node) {
-		if n.Refused() {
-			codes = append(codes, n.Refusal)
-		}
-		for _, c := range n.Children {
-			walk(c)
-		}
-	}
-	walk(root)
-	assert.NotContains(t, codes, parse.CallArity, "blessed() refused for arity though qw(has) never imports it")
+	wantSilent(t, "use Moose qw(has);\nblessed();\n")
 }
 
 // TestCwdGetcwdIgnoresExtraArgs: Cwd's subs that ignore trailing

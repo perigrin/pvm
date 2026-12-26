@@ -51,7 +51,7 @@ func (w *nodeWalk[N]) jump(op, label string) {
 			continue // perl leaves an eval or a `do {} while` on the way, and a loop of another label
 		}
 		for _, f := range w.st.frames[l.frame:] {
-			for v := range f.vars {
+			for v := range f {
 				if sym, held := v.scope.symbols[v.name]; held && v.scope.open {
 					at.vars[v] = sym
 				}

@@ -1,4 +1,4 @@
-// ABOUTME: Tests for the round-2 false positives cutover 1 adds on the lowered path: Int slots, fileno's handle, a sub's returned result, readline's value.
+// ABOUTME: Tests for the round-2 false positives of real modules: Int slots, fileno's handle, a sub's returned result, readline's value.
 // ABOUTME: Each silent case is one perl 5.42 -w runs silently, paired with a control perl warns about or dies on.
 
 package infer_test

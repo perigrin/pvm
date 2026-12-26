@@ -13,7 +13,7 @@ import (
 
 // TestDerefKeepsBlessedObject (I1a): `$o->{k}` reads a blessed object
 // through an arrow, which perl autovivifies nothing and leaves $o exactly
-// what it was -- a BlessedRef, Foo->new's own type (infer.go's methodCall)
+// what it was -- a BlessedRef, Foo->new's own type
 // -- not a plain HashRef: Encode's `my $enc = find_encoding("UTF-8"); my
 // $name = $enc->{Name}; decode($enc, "abc")` must not lose $enc's
 // BlessedRef to report decode's BlessedRef parameter a coercion mismatch.
@@ -44,7 +44,7 @@ my $v = $o->{k};
 // TestDerefNarrowingStaysInItsArm (I1b): `$c && $y->{k}` dereferences $y
 // only where $c is true; where $c is false $y is never touched and keeps
 // whatever it held before, undef here, so the type after the statement
-// must still include Undef -- narrowDerefBase must not narrow $y on the
+// must still include Undef -- the dereference must not narrow $y on the
 // outer, unconditional scope the && short-circuit's right operand runs
 // inside of.
 func TestDerefNarrowingStaysInItsArm(t *testing.T) {
@@ -67,7 +67,7 @@ func TestDerefNarrowingStaysInItsArm(t *testing.T) {
 // TestDerefNarrowsARefUnion (I1c): $x may hold either an ArrayRef or a
 // HashRef before the deref, a real union with no BlessedRef bit at all; the
 // arrow-hash deref proves specifically HashRef, so the ArrayRef half of
-// the prior union must not survive it -- narrowDerefBase must keep only
+// the prior union must not survive it -- the dereference must keep only
 // an existing BlessedRef bit across the deref, not every Ref bit the prior
 // type happened to carry.
 func TestDerefNarrowsARefUnion(t *testing.T) {
@@ -199,10 +199,9 @@ if (ref $r[0]) {
 }
 
 // TestElementGuardEndsAtDelete (I6): `delete $r[0]` replaces the element
-// with undef (and may shorten the array), so the shadow guardShadows gave
-// $r[0] must not survive it -- delete's own argument is a *lower.Index,
-// not an @-sigil Var, so it needs its own entry among the array-mutating
-// builtins invalidateMutatedArrays checks.
+// with undef (and may shorten the array), so what the guard proved of
+// $r[0] must not survive it -- delete's own argument is an element, not
+// an array, so it needs its own entry among the builtins that change one.
 func TestElementGuardEndsAtDelete(t *testing.T) {
 	const src = `my @r = (undef, 2);
 if (ref $r[0]) {

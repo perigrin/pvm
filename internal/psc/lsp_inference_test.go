@@ -208,14 +208,14 @@ func TestLSPEditToBrokenSourceKeepsServing(t *testing.T) {
 // It runs isolated from the host's perl, as the goldens are made.
 func TestLSPDiagnosticsMatchGolden(t *testing.T) {
 	isolatePerl(t)
-	assert.Empty(t, goldenProblems(t, loweredDir, knownMisses(t), lspDiffers(t)))
+	assert.Empty(t, goldenProblems(t, reportsDir, knownMisses(t), lspDiffers(t)))
 }
 
 // lspDiffers is how the LSP's diagnostics for a fixture differ from its
 // golden, "" where they do not.
 func lspDiffers(t *testing.T) func(fx string, source []byte, golden string) string {
 	s := psc.NewLSPServer()
-	s.Include = []string{loweredInc}
+	s.Include = []string{reportsInc}
 	return func(fx string, source []byte, golden string) string {
 		abs, err := filepath.Abs(fx)
 		require.NoError(t, err)

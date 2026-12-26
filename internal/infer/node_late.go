@@ -103,7 +103,7 @@ func (st *SymbolTable) inForce(name string) {
 	st.put(scopedName{s, name}, sym)
 	// Nothing is undone or put back under the pending name once it is gone.
 	for _, f := range st.frames {
-		delete(f.vars, scopedName{s, late})
+		delete(f, scopedName{s, late})
 	}
 	for _, l := range st.logs {
 		delete(l, scopedName{s, late})

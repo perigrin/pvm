@@ -343,12 +343,12 @@ func TestOpenBracketIsAnError(t *testing.T) {
 	p := perltest.Perl542(t)
 	lib := t.TempDir()
 	for name, src := range map[string]string{
-		"Dyn.pm":  "package Dyn;\nsub import { my $c = caller; no strict 'refs'; *{\"${c}::$_\"} = sub { 1 } for names() }\nsub names { 'foo' }\n1;\n",
-		"Ev.pm":   "package Ev;\nsub import { eval 'require Fil; Fil->import; 1' or die $@ }\n1;\n",
-		"Ev2.pm":  "package Ev2;\nsub import { my $f = 'F' . 'il'; require \"$f.pm\"; $f->import }\n1;\n",
-		"Str.pm":  "package Str;\nsub import { my $c = caller; eval \"package $c; sub foo { 1 } 1\" or die $@ }\n1;\n",
-		"Base.pm": "package Base;\nuse base 'Fil';\n1;\n",
-		"Fil.pm":  "package Fil;\nuse Filter::Util::Call;\nsub import { my $d; filter_add(sub { my $s = filter_read(); if ($s <= 0 && !$d++) { $_ = \"}\\n\"; return 1 } $s }) }\n1;\n",
+		"Dyn.pm":      "package Dyn;\nsub import { my $c = caller; no strict 'refs'; *{\"${c}::$_\"} = sub { 1 } for names() }\nsub names { 'foo' }\n1;\n",
+		"Ev.pm":       "package Ev;\nsub import { eval 'require Fil; Fil->import; 1' or die $@ }\n1;\n",
+		"Ev2.pm":      "package Ev2;\nsub import { my $f = 'F' . 'il'; require \"$f.pm\"; $f->import }\n1;\n",
+		"Str.pm":      "package Str;\nsub import { my $c = caller; eval \"package $c; sub foo { 1 } 1\" or die $@ }\n1;\n",
+		"Inherits.pm": "package Inherits;\nuse base 'Fil';\n1;\n",
+		"Fil.pm":      "package Fil;\nuse Filter::Util::Call;\nsub import { my $d; filter_add(sub { my $s = filter_read(); if ($s <= 0 && !$d++) { $_ = \"}\\n\"; return 1 } $s }) }\n1;\n",
 	} {
 		if err := os.WriteFile(filepath.Join(lib, name), []byte(src), 0o644); err != nil {
 			t.Fatal(err)
@@ -363,7 +363,7 @@ func TestOpenBracketIsAnError(t *testing.T) {
 		{"use Dyn;\nfoo 'a', 1;\nsub f { 1 }\nif (1) {\n__END__\n}\n", "syntax error: the code ends after `{`, and the `{` opened on line 4 is still open; nothing else in the file was checked", false},
 		{"use Dyn;\nfoo 'a', 1;\nmy $x =\n", "psc cannot read the file past this point: the code ends after `=`, unless Dyn, which psc cannot read in full, allows it; nothing else in the file was checked", false},
 		{"use Fil;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Fil, which psc cannot read in full, allows it; nothing else in the file was checked", true},
-		{"use Base;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Base, which psc cannot read in full, allows it; nothing else in the file was checked", true},
+		{"use Inherits;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Inherits, which psc cannot read in full, allows it; nothing else in the file was checked", true},
 		{"use Ev;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Ev, which psc cannot read in full, allows it; nothing else in the file was checked", true},
 		{"use Ev2;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Ev2, which psc cannot read in full, allows it; nothing else in the file was checked", true},
 		{"use if $] > 5, 'Fil';\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Fil, which is loaded only on a condition psc cannot work out, allows it; nothing else in the file was checked", true},

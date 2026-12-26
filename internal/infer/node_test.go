@@ -6,10 +6,8 @@ package infer_test
 import (
 	"fmt"
 	"go/ast"
-	"go/importer"
 	"go/parser"
 	"go/token"
-	"go/types"
 	"hash/fnv"
 	"io/fs"
 	"os"
@@ -304,7 +302,7 @@ func TestNodeInferNoDiagnosticsInsideDamage(t *testing.T) {
 }
 
 // TestNodeInferCoreTablesFromTpm: operators and builtins are typed from CORE.tpm as tpm.CORE reads it, and no file of
-// the new walk keeps a table of builtins, of operators or of the subs a module's .tpm declares of its own.
+// the walk keeps a table of builtins, of operators or of the subs a module's .tpm declares of its own.
 func TestNodeInferCoreTablesFromTpm(t *testing.T) {
 	core, err := tpm.CORE()
 	if err != nil {
@@ -353,7 +351,7 @@ func TestNodeInferCoreTablesFromTpm(t *testing.T) {
 	// These conditions list builtins still. shortcut: CORE.tpm has no mark for what they ask; when it has, a condition
 	// that goes must go from here too.
 	left := []string{"[defined exists]", "[eval sort]", "[pop shift]"}
-	for _, table := range coreNameTables(t, core, newWalkFiles(t)) {
+	for _, table := range coreNameTables(t, core, inferFiles(t)) {
 		if i := slices.IndexFunc(left, func(names string) bool { return strings.HasSuffix(table, ": "+names) }); i >= 0 {
 			left = slices.Delete(left, i, i+1)
 			continue
@@ -367,7 +365,7 @@ func TestNodeInferCoreTablesFromTpm(t *testing.T) {
 	for _, name := range []string{"bootstrap", "bootstrap_inherit"} {
 		delete(modules.Signatures, name) // xsLoaders asks who loads C code, which a .tpm does not say
 	}
-	for _, table := range coreNameTables(t, modules, newWalkFiles(t)) {
+	for _, table := range coreNameTables(t, modules, inferFiles(t)) {
 		t.Error(table)
 	}
 	if len(left) > 0 {
@@ -486,80 +484,41 @@ func coreNameTables(t *testing.T, core *tpm.Package, files []string) []string {
 	return out
 }
 
-// newWalkFiles is every non-test file of package infer that imports neither internal/lower nor internal/parse: the
-// new walk's own files and the judgements it shares with the old one.
-func newWalkFiles(t testing.TB) []string {
+// inferFiles is every non-test file of package infer.
+func inferFiles(t testing.TB) []string {
 	t.Helper()
 	paths, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	fs := token.NewFileSet()
-	var out []string
-	for _, p := range paths {
-		if strings.HasSuffix(p, "_test.go") {
-			continue
-		}
-		f, err := parser.ParseFile(fs, p, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rd := false
-		for _, imp := range f.Imports {
-			path, _ := strconv.Unquote(imp.Path.Value)
-			rd = rd || path == "tamarou.com/pvm/internal/lower" || path == "tamarou.com/pvm/internal/parse"
-		}
-		if !rd {
-			out = append(out, p)
-		}
+	out := slices.DeleteFunc(paths, func(p string) bool { return strings.HasSuffix(p, "_test.go") })
+	if !slices.Contains(out, "node.go") {
+		t.Fatalf("node.go is not in %v", out)
 	}
 	return out
 }
 
-// newWalk type-checks the new walk's files as a package of their own and returns it: it type-checks only if nothing
-// in them reaches a file that reads lower's kinds or RD's parser.
-func newWalk(t *testing.T) *types.Package {
-	t.Helper()
-	files := newWalkFiles(t)
+// TestNodeInferImportsNoLowerOrRD: no file of infer imports RD's parser. The walk over RD's lowered tree is gone, and
+// its package with it.
+func TestNodeInferImportsNoLowerOrRD(t *testing.T) {
 	fs := token.NewFileSet()
-	var parsed []*ast.File
-	declares := false
-	for _, p := range files {
-		f, err := parser.ParseFile(fs, p, nil, 0)
+	for _, p := range inferFiles(t) {
+		f, err := parser.ParseFile(fs, p, nil, parser.ImportsOnly)
 		if err != nil {
 			t.Fatal(err)
 		}
-		declares = declares || f.Scope.Lookup("AnalyzeNode") != nil
-		parsed = append(parsed, f)
-	}
-	if !declares {
-		t.Fatalf("AnalyzeNode is in none of %v", files)
-	}
-	conf := types.Config{Importer: importer.ForCompiler(fs, "source", nil)}
-	pkg, err := conf.Check("tamarou.com/pvm/internal/infer", fs, parsed, nil)
-	if err != nil {
-		t.Fatalf("the files that read neither lower nor RD's parser, %v, do not stand alone: %v", files, err)
-	}
-	return pkg
-}
-
-// TestNodeInferImportsNoLowerOrRD: AnalyzeNode's files import neither internal/lower nor RD's parser, and type-check
-// without any file that does: the new walk reaches neither, directly or through the old walk's code.
-func TestNodeInferImportsNoLowerOrRD(t *testing.T) {
-	if testing.Short() {
-		t.Skip("type-checks its dependencies from source")
-	}
-	for _, imp := range newWalk(t).Imports() {
-		if p := imp.Path(); p == "tamarou.com/pvm/internal/lower" || p == "tamarou.com/pvm/internal/parse" {
-			t.Errorf("the new walk imports %s", p)
+		for _, imp := range f.Imports {
+			if path, _ := strconv.Unquote(imp.Path.Value); path == "tamarou.com/pvm/internal/parse" {
+				t.Errorf("%s imports %s", p, path)
+			}
 		}
 	}
 }
 
-// TestNodeInferImportsOnlyAPI: the new walk imports no chart internal: it reads the parse through cst.Node alone.
+// TestNodeInferImportsOnlyAPI: the walk imports no chart internal: it reads the parse through cst.Node alone.
 func TestNodeInferImportsOnlyAPI(t *testing.T) {
 	fs := token.NewFileSet()
-	for _, p := range newWalkFiles(t) {
+	for _, p := range inferFiles(t) {
 		f, err := parser.ParseFile(fs, p, nil, parser.ImportsOnly)
 		if err != nil {
 			t.Fatal(err)
@@ -576,7 +535,7 @@ func TestNodeInferImportsOnlyAPI(t *testing.T) {
 	}
 }
 
-// TestNodeInferCoversEveryGrammarRule: every rule of the committed grammar has a rule in the new walk or is listed with
+// TestNodeInferCoversEveryGrammarRule: every rule of the committed grammar has a rule in the walk or is listed with
 // why not, and no listed rule is one the grammar lacks.
 func TestNodeInferCoversEveryGrammarRule(t *testing.T) {
 	g, err := committedGrammar()
@@ -654,6 +613,69 @@ func TestNodeInferParensDecideListAssignment(t *testing.T) {
 		if sym.Type != want {
 			t.Errorf("%q: %s is %v, want %v", src, name, sym.Type, want)
 		}
+	}
+}
+
+// TestNodeInferLeftDecidesListAssignment: a slice or a list on the left takes the elements of the right, and a scalar or
+// one element its count. perl 5.42.0 gives $e a HASH reference in the first four and 2 in the others; a type that does
+// not say which is not wrong.
+func TestNodeInferLeftDecidesListAssignment(t *testing.T) {
+	for src, want := range map[string]ptypes.Type{
+		`my $e; ($e) = @n;`:                          ptypes.HashRef,
+		`my ($e, $f) :shared = @n;`:                  ptypes.HashRef,
+		`my %h; @h{1, 2} = @n; my $e = $h{1};`:       ptypes.HashRef,
+		`my @a; @a[0, 1] = @n; my $e = $a[0];`:       ptypes.HashRef,
+		`my $e = @n;`:                                ptypes.Int,
+		`my $e; $e ||= @n;`:                          ptypes.Int,
+		`my ($e) ||= @n;`:                            ptypes.Int,
+		`my $e; ($e) .= @n;`:                         ptypes.Int,
+		`my ($d, $e) ||= @n;`:                        ptypes.Int,
+		`my %h; $h{a} = @n; my $e = $h{a};`:          ptypes.Int,
+		`my $r = []; $r->[0] = @n; my $e = $r->[0];`: ptypes.Int,
+		`my @a; $#a = @n; my $e = $#a;`:              ptypes.Int,
+	} {
+		res, _ := analyzeNode(t, `my @n = ({}, {}); `+src)
+		if sym, ok := res.Symbols.Lookup("$e"); !ok || !ptypes.IsSubtype(want, sym.Type) {
+			t.Errorf("%q: $e is %v (declared %v), want a type that holds %v", src, sym.Type, ok, want)
+		}
+	}
+}
+
+// TestNodeInferSortRoutineIsNotSorted: the sub that orders a sort, named, held in a scalar or a block, is no element of
+// what it sorts; with a comma after it, its name is one. perl 5.42.0 gives (1, 3) for the first four and (1, 3, "byname") for
+// the last.
+func TestNodeInferSortRoutineIsNotSorted(t *testing.T) {
+	const decl = `sub byname { $a cmp $b } my $by = "byname"; my @n = (3, 1); my @s = `
+	for call, want := range map[string]ptypes.Type{
+		`sort @n`:               ptypes.Int,
+		`sort byname @n`:        ptypes.Int,
+		`sort $by @n`:           ptypes.Int,
+		`sort { $a cmp $b } @n`: ptypes.Int,
+		`sort "byname", @n`:     ptypes.Int | ptypes.Str,
+	} {
+		res, _ := analyzeNode(t, decl+call+`; my $e = $s[2];`)
+		if sym, ok := res.Symbols.Lookup("$e"); !ok || sym.Type != want {
+			t.Errorf("%s: an element is %v (declared %v), want %v", call, sym.Type, ok, want)
+		}
+	}
+}
+
+// TestNodeInferEscapedKeyIsTheSameKey: a quote or a backslash written with an escape is the same key, so close takes the
+// handle, as in perl 5.42.0.
+func TestNodeInferEscapedKeyIsTheSameKey(t *testing.T) {
+	wantSilent(t, `my %h = ("a'b" => {}); $h{'a\'b'} = \*STDOUT; close $h{"a'b"};`)
+	wantSilent(t, `my %h = ('a\b' => {}); $h{'a\\b'} = \*STDOUT; close $h{'a\b'};`)
+}
+
+// TestNodeInferBlockEndsItsVariable: a variable a block declares is not the one of its name after the block. perl 5.42.0
+// prints "o" for $e.
+func TestNodeInferBlockEndsItsVariable(t *testing.T) {
+	res, _ := analyzeNode(t, `my $v = "o"; if (1) { my $v = 2; my $in = 1 } my $e = $v;`)
+	if sym, _ := res.Symbols.Lookup("$e"); sym.Type != ptypes.Str {
+		t.Errorf("$e is %v, want Str", sym.Type)
+	}
+	if _, ok := res.Symbols.Lookup("$in"); ok {
+		t.Error("$in is found after its block")
 	}
 }
 

@@ -39,7 +39,7 @@ missing `}`, 11 for `foo(1, `. Where the error is on the broken line, nothing af
   10 of them are in one file.
 - Outline, 6: the form `my $` takes the next line's first word as its name, as perl 5.42.0 does. In 4 of them a comment
   stands between, and the outline's name has the comment's text in it. A file without an error shows the same fault, so it
-  is not this change's.
+  is not this change's; it is issue `1a3e1c5b`.
 
 **Not shown in the outline before the line, 73 entries in 36 broken files.**
 

@@ -593,7 +593,7 @@ var qualifyCandidates = []Signature{
 // `qualify($_[0], caller)` has $_[0] proven a Ref by its own `ref($_[0])`
 // guard, and `caller`'s declared List does not fit either candidate's
 // `Optional[Str] $pkg` (List is not List-via-Str the way a $ slot
-// otherwise reads an aggregate -- see calls.go's slotContext). Before
+// otherwise reads an aggregate -- see infer's slotContext). Before
 // this, zeroing every argument for the retry zeroed $_[0] too, so the
 // call joined to Str|GlobRef instead of selecting the Ref candidate.
 func TestSelectCoercionRetryKeepsFittingArgs(t *testing.T) {

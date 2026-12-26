@@ -82,12 +82,12 @@ none of these.
 
 | Capability | uv | PVM | Notes |
 |---|---|---|---|
-| Parse source | — | `psc parse` | internal/parse CST, or the lowered tree with `--tree lowered` |
+| Parse source | — | `psc parse` | the chart's CST, the tree `psc check` reads |
 | Dependency analysis | — | `psc analyze` | AST-based `use`/`require` extraction |
 | Type checking | — | `psc check` | Bitset type inference, diagnostics |
 | Guard suggestions | — | `psc check` hint lines | Suggests `defined()`, `ref()`, etc. |
 | Language server | — | `psc lsp` | Hover, diagnostics, definitions |
-| Cross-file analysis | — | ProjectIndex | Resolves imports, methods, classes |
+| Cross-file analysis | — | NodeProjectIndex | Resolves imports, methods, classes |
 
 **Status: PVM is significantly ahead.** uv has no static analysis capability.
 PVM provides a full type inference engine with flow narrowing, guard pattern

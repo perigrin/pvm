@@ -1438,8 +1438,8 @@ kind that a cascade invites and a table prevents.
 
 ## 4.14 The lowered vocabulary
 
-This is the vocabulary inference reads, not the vocabulary the parser emits.
-Chapter 6 §6.1.6 places a lowering pass between `internal/parse`'s CST and
+This is the vocabulary inference read until it moved to the chart, not the
+vocabulary the parser emits. The section describes that time. Chapter 6 §6.1.6 places a lowering pass between `internal/parse`'s CST and
 this list; the CST stays the only tree the LSP's structural features read.
 The list was written before the parser existed. It was reconciled at
 3c997a6b and re-measured at 971b9031 against four sources, and every entry
@@ -2077,7 +2077,8 @@ breaks if a STRUCTURE item is erased anyway.
 
 ### 4.14.6 Open after the reconciliation
 
-Settled in `internal/lower/node.go`, each recorded at its declaration:
+Settled in the lowering pass this section describes (`internal/lower`, deleted
+when inference moved to the chart):
 
 - **`Paren`: a bit, on every node.** `nodeBase.Paren`, copied from
   `parse.Node.Paren`. Not a node, because every rule matching an operand's

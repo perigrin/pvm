@@ -140,13 +140,11 @@ func TestFrameBookkeepingIsLinear(t *testing.T) {
 		"writing ternary chain": tern.String(),
 		"element guard chain":   elems.String(),
 	} {
-		for walk, analyse := range walks {
-			bound := 8 * time.Second
-			start := time.Now()
-			analyse(t, src)
-			if elapsed := time.Since(start); elapsed > bound {
-				t.Errorf("%s: analysing %s took %s, want well under %s", walk, name, elapsed, bound)
-			}
+		const bound = 8 * time.Second
+		start := time.Now()
+		diagsOf(t, src)
+		if elapsed := time.Since(start); elapsed > bound {
+			t.Errorf("analysing %s took %s, want well under %s", name, elapsed, bound)
 		}
 	}
 }

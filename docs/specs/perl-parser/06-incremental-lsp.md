@@ -9,11 +9,11 @@ later, after the user typed one character — and how to wrap that in a language
 server that stdlib-only Go can actually ship.
 
 The target consumer is PSC, the type checker already living in
-`internal/infer/`. The parser is a component of PSC, not a sibling project:
-`internal/infer/` reads the tree `internal/parse/` builds, through the
-lowering pass §6.1.6 specifies (`internal/lower`, chapter 4 §4.14), since
-the parse tree's vocabulary is not inference's (§6.4.1). The tree-sitter
-path it read before is retired. Everything here is shaped by one constraint: **PSC must not
+`internal/infer/`. The parser is a component of PSC, not a sibling project.
+`internal/infer/` read the tree `internal/parse/` builds through the lowering
+pass §6.1.6 specifies (`internal/lower`, chapter 4 §4.14); it now reads the
+chart's parse (`internal/chart/`), and both that pass and the tree-sitter path
+before it are gone. Everything here is shaped by one constraint: **PSC must not
 notice that the tree came from an incremental parse.** A tree assembled by
 splicing is either indistinguishable from a fresh parse of the same bytes, or
 it is a bug. Chapter 6 exists to make that guarantee cheap.
@@ -702,7 +702,7 @@ is resolved by fiat here; each names what would settle it.
 | The exact lowered vocabulary: which surface distinctions survive as nodes, which as flags, which are erased. | **Closed** by the reconciliation in chapter 4 §4.14.2-§4.14.5 at 3c997a6b: every kind carries a status (SHIPPED / LOWERING / PARSER / SPECULATIVE) and its evidence; §4.14.3 does the same for the flags; §4.14.5 is the erasure list, each item VARIATION or STRUCTURE. `unless` is VARIATION as a branch swap (`B::Deparse` gives `if (c) {B} else {A}`); the `if`/`unless` modifier is VARIATION by child order; `do {} until` is STRUCTURE (perl: runs once where the modifier form runs zero times). The count asked for here was taken for `Arrow`: zero `internal/infer` rules read it by that name, and `inferElementType` (`infer.go:1270-1280`) reads the deref-ness it stands in for. | What §4.14.6 still lists: `CmpChain`'s typing rule (01a1335d-9738); `Interp`/`Match` pieces (01a12059-3011); `field` as a `Decl.Kind` inference uses (01a14248-520e); the statements lowered to a `Hole` (01a14248-51aa). |
 | Reconciling §4.14 against the shared naming vocabulary (§6.1.6). | **Closed** by chapter 4 §4.14.4, from a direct read of `~/dev/perl5-son` rather than a report. The test stands: a kind is a *language* fact if a Perl programmer can point at source and say "that's what this is", an *artifact* if it exists only because the IR is in SSA/graph form. `ArgsSource`, the `Cell*` group and `Wantarray` are language, as recorded here before. `Coerce` is **not**: B::SoN's own `docs/plans/2026-09-17-the-gap-shape-is-inverted.md` uses `Coerce(Scalar -> Code)` as the stand-in for "compile and run arbitrary perl ... there is no node for that" — it is where that IR puts what it cannot name. The artifact list is ten, not five: `Phi`, `Region`, `Proj`, `Start`, `MemStart`, `StructRef`, `StructFieldAccess`, `ExpressionList`, `ListAppend`, `Coerce`. Result: one exact name agreement (`Wantarray`); one B::SoN name adopted by ruling (`ArrayLiteral`/`HashLiteral`); `Index`/`Key`/`Slice{Kind}` and `Paren` kept where the sibling is coarser or silent, as phase differences; `StrLit.Backtick` and a `tr`/`y` note on `Match` added from the sibling's `BacktickExpr` and `Transliterate`. | Whether `TypeLibrary` keys on node kinds, UNVERIFIED, which would make the `Subscript`-vs-`Index`/`Key` split a contract question. |
 | Incremental `Analyze`: needed, or does whole-file re-run at 0.5-2 ms hold? | Deferred, per §6.10.5 item 3 and step 8 of §6.11. | Step 4 of §6.11. If it is needed, the first step is an `ItemTree`-shaped per-file summary (§6.1.4), not a query engine. |
-| The stable node-identity scheme for §6.1.6 item 4. | **Closed**: `lower.ID` (`internal/lower/id.go`), an anchor naming the innermost enclosing named sub by kind, name and disambiguator in the manner of `crates/span/src/ast_id.rs`, plus a preorder index local to that anchor and a `Role` for a node synthesized beside its parent. Identity is per *syntax site*, as chapter 4 §4.14.1 rule 6 fixes from B::SoN's `MakeCell.pm`, so a table keyed on a captured value keys on (id, capture instance). `internal/infer` keys its annotations on it. History, measured at 3c997a6b on the tree-sitter path: the byte-offset key it replaced let the last writer win at a shared offset — on `my $x = 5; my @y = ($x); my $z = $y[0];` byte 0 carried four named nodes, and the `number` inside `(1..5)` read back as its parent's `Str`. | Nothing; the acceptance test asked for is `TestIDStableUnderEditAbove` and `TestAnnotationsSurviveEditAbove` (one statement inserted above two subs changes no id inside either), with `TestAnnotationsKeyedByIdentity` for the collision. |
+| The stable node-identity scheme for §6.1.6 item 4. | **Closed**, for the lowered tree and until the chart replaced it: `lower.ID`, an anchor naming the innermost enclosing named sub by kind, name and disambiguator in the manner of `crates/span/src/ast_id.rs`, plus a preorder index local to that anchor and a `Role` for a node synthesized beside its parent. Identity is per *syntax site*, as chapter 4 §4.14.1 rule 6 fixes from B::SoN's `MakeCell.pm`, so a table keyed on a captured value keys on (id, capture instance). `internal/infer` keyed its annotations on it. History, measured at 3c997a6b on the tree-sitter path: the byte-offset key it replaced let the last writer win at a shared offset — on `my $x = 5; my @y = ($x); my $z = $y[0];` byte 0 carried four named nodes, and the `number` inside `(1..5)` read back as its parent's `Str`. | Nothing; the acceptance test asked for is `TestIDStableUnderEditAbove` and `TestAnnotationsSurviveEditAbove` (one statement inserted above two subs changes no id inside either), with `TestAnnotationsKeyedByIdentity` for the collision. |
 | §6.1.6 item 7, "`Unknown` is checked at the head of every rule that descends". | The hazard it guarded did not occur when measured at 3c997a6b: every one of T1's 4,944 `Unknown` nodes is a childless leaf (0 with children, 0 nested), covering 29.1% of corpus bytes, standing under `source_file` (3,851), `block` (690), `binary` (281), `index` (74), `loop` (36) and five rarer parents. Nothing descends into a leaf. Chapter 4 §4.14.2 replaces the per-rule discipline with one node: the lowering emits a `Hole` per `Unknown`, inference types it `Any` and never inspects it, and a position query inside its span returns the `Hole` so the LSP reports "no information" rather than a type. A `Hole` may stand anywhere a `Node` may — the census shows it as a `binary` operand and an `index` base. | Done: item 7 now says so, and `TestHoleStandsAnywhereANodeMay` checks the `Node` fields (§4.14.6). |
 | Three consumer defects the lowering must fix rather than inherit. | **Fixed** on the lowered path. History, measured at 3c997a6b on the tree-sitter path: `my @r = (1..5);` inferred `@r` as `Str` (`findOperatorText` matched the anonymous `.` before `..`); `my @a=(1,2); my @s=@a[0,1];` gave `@s elem=Unknown` where `@a elem=Int`, because no slice grammar name appeared in `internal/infer`; and the byte-offset collision above. Today `@r` and `@s` both carry element type `Int`, and annotations are keyed by `lower.ID`. | Closing 01a121c3-b0bc-7e12-a196-1d1fd563ab80, which still tracks the first against the retired path. |
 | Latency of `internal/parse/`, the lowering and `Analyze` on the §6.10.2 files. | Unmeasured. The parse column there is the retired tree-sitter parser's. | A Go benchmark of `parse.Parse`, `lower.Lower` and `infer.Analyze` over `charnames.pm`, `FileHandle.pm`, `overload.pm`, `sigtrap.pm`, `_charnames.pm` (01a14248-51da-7d76-bc68-4f7dbeb842b1). |
@@ -1184,7 +1184,12 @@ type DamageSet struct {
 }
 ```
 
-For **PSC** specifically: its annotation map is keyed by node identity,
+**The rest of this section is history.** It describes PSC while inference read
+the lowered tree. Inference now reads the chart's parse, `internal/lower` and
+`internal/psc/incremental_analyze.go` are deleted, and the editor checks the
+whole file after each edit.
+
+For **PSC** specifically: its annotation map was keyed by node identity,
 `map[lower.ID]types.Type` (`infer.Analyze`). An edit renumbers only the
 named sub it lands in, so the keys inside every other sub survive it
 (`TestAnnotationsSurviveEditAbove`). The tree-sitter path keyed the map by
@@ -2629,9 +2634,9 @@ median and degrade explicitly beyond it.
 This measurement is history. The budget above is the *target* for a
 hand-written Go parser. Against the parser PSC consumed then — tree-sitter,
 through `internal/parser`, since retired — the ratio was inverted: parse
-dominated analysis by 20-50×. PSC now reads `internal/parse/` through
-`internal/lower`, and neither has been benchmarked on these files
-(01a14248-51da-7d76-bc68-4f7dbeb842b1):
+dominated analysis by 20-50×. Neither
+`internal/parse/` nor the lowering pass, since deleted, was benchmarked on
+these files (01a14248-51da-7d76-bc68-4f7dbeb842b1):
 
 | File | Lines | Parse | `Analyze` | Ratio |
 |---|---:|---:|---:|---:|
@@ -2652,9 +2657,8 @@ budget, and optimising `Analyze` first would be optimising the cheap half.
 
 `Analyze`'s incremental story was a real problem then, just not a latency
 one: its annotation map was `map[uint32]types.Type` keyed by `StartByte`, so
-every key after an edit shifted and nothing survived a re-parse. The map is
-now keyed by `lower.ID` (§6.4.3), and an edit renumbers only the sub it
-lands in.
+every key after an edit shifted and nothing survived a re-parse. The map was
+then keyed by `lower.ID`, until the lowered tree went (§6.4.3).
 
 ### 6.10.3 What the budget forces
 
@@ -2668,8 +2672,9 @@ lands in.
 3. **Arena-allocated nodes.** 40,000 individual allocations per parse is
    ~4 ms of GC pressure alone. One slice, one allocation.
 4. **No rope.** §6.2.1.
-5. **PSC's annotation map is keyed by node identity**, `lower.ID`, so the
-   annotations of every sub an edit does not touch survive a splice. The
+5. **PSC's annotation map must be keyed by node identity**, so the
+   annotations of every sub an edit does not touch survive a splice. On the
+   lowered tree, since deleted, `lower.ID` was that key. The
    byte-keyed `map[uint32]types.Type` of the tree-sitter path did not: every
    key after an edit shifted. See §6.4.3 and §6.10.5.
 6. **Degrade explicitly above a threshold.** perl-lsp has
@@ -2735,12 +2740,14 @@ Mitigations, revised to match the measurement:
    doing regardless — it decouples PSC from the keystroke path even though PSC
    is not currently the problem.
 3. **Key annotations by node identity, not byte offset.** Done when PSC
-   moved to the lowered tree: `Analyze`'s map is `map[lower.ID]types.Type`
-   (§6.4.3). The byte-keyed map before it lost every annotation after an
+   moved to the lowered tree, which is since deleted: `Analyze`'s map was
+   `map[lower.ID]types.Type` (§6.4.3). The byte-keyed map before it lost every annotation after an
    edit.
 4. **Analyze only subs intersecting the damage region.** Sound when nothing in
    that region changes a declaration, which the Class B trigger scan already
-   tells you. Implemented in `internal/psc/incremental_analyze.go`: the
+   tells you. This was implemented in `internal/psc/incremental_analyze.go`,
+   deleted when the editor moved to the chart, which checks the whole file;
+   the rest of this item describes that code: the
    damaged subs are re-lowered and re-analyzed, every other sub keeps its
    lowering and analysis, and a Class B edit falls back to the full path
    (§6.4.3). The damage region comes from `Repair` on the incremental
@@ -2810,9 +2817,9 @@ repeat that.
 | Reuse unit | Sub-anchored splice (§6.5.2) | Fine-grained node reuse; block- and statement-level anchoring until measured |
 | Trigger detection | Over-eager substring scan on old and new text | Some needless full reparses |
 | IR layers | Neither HIR nor PIR as perl-lsp built them; one lowering pass CST → §4.14 vocabulary (§6.1.6) | Prebuilt dataflow analysis |
-| What inference walks | The lowered tree, never the CST; CST ↔ AST side table in both directions, erased nodes mapped forward (§6.1.6) | A single tree; the "PSC is unchanged" claim of the earlier draft |
+| What inference walks | Until the chart replaced it, the lowered tree, never the CST; CST ↔ AST side table in both directions, erased nodes mapped forward (§6.1.6) | A single tree; the "PSC is unchanged" claim of the earlier draft |
 | Fact keys | Stable node identity, for every side table | Byte-offset keys (rust-analyzer rejected them by name, §6.1.4) |
-| Flow analysis | Over the lowered tree; single-pass Sorbet-style first (§6.1.7) | Deciding graph-vs-fixpoint-visit before measuring |
+| Flow analysis | Until the chart replaced it, over the lowered tree; single-pass Sorbet-style first (§6.1.7) | Deciding graph-vs-fixpoint-visit before measuring |
 | Node API | The 10 methods PSC calls, on the CST, for the LSP's structural features | The tree-sitter-perl vocabulary — 46 grammar names PSC switches on are rewritten against §4.14 (§6.4.1) |
 | Node allocation | Arena per tree, copy on splice | Zero-copy subtree sharing |
 | Positions | Bytes internally; convert at the wire | Nothing |

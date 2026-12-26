@@ -110,11 +110,11 @@ func TestNoSourceTextRederivation(t *testing.T) {
 					t.Errorf("%s: findOperatorText re-derives an operator from source text", path)
 				}
 				if !sourceFormatters[n.Name.Name] && takesBytes(n.Type) {
-					t.Errorf("%s: %s takes source bytes; the lowered tree carries what it reads", path, n.Name.Name)
+					t.Errorf("%s: %s takes source bytes; the parse carries what it reads", path, n.Name.Name)
 				}
 			case *ast.FuncLit:
 				if takesBytes(n.Type) {
-					t.Errorf("%s: a func literal takes source bytes; the lowered tree carries what it reads", path)
+					t.Errorf("%s: a func literal takes source bytes; the parse carries what it reads", path)
 				}
 			case *ast.CallExpr:
 				sel, ok := n.Fun.(*ast.SelectorExpr)

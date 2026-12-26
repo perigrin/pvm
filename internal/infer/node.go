@@ -655,8 +655,10 @@ func (w *nodeWalk[N]) declare(t N) {
 	}
 }
 
-// checkOperand reports n, an operand of op on side, where its type does not satisfy expected, as the walk over
-// lower's kinds judges it (checkOperand, ops.go).
+// checkOperand reports n, an operand of op on side, where its type does not satisfy expected, as a coercion
+// mismatch. It is judged as finite and numified say, and a builtin's result also as succeeded says. forcedUndef
+// overrides operandMismatch's reading of the whole type where that would excuse it: that escape must not stand in for
+// the ordinary report once excusesMismatch has refused to forgive the Undef of a call markedPossibleUndef names.
 func (w *nodeWalk[N]) checkOperand(n N, expected types.Type, op, side string) {
 	actual := w.typeOf(n)
 	if w.opts.satisfies(numified(finite(actual), expected), expected) {
@@ -688,8 +690,33 @@ func (w *nodeWalk[N]) checkOperand(n N, expected types.Type, op, side string) {
 	})
 }
 
-// lossyCoercion is the walk over lower's kinds' lossyCoercion (ops.go), with a string literal's content read from
-// n's bytes.
+// lossyCoercion reports whether n, typed actual, is a coercion perl makes
+// silently but that loses its value, and so takes no ordinary mismatch: a
+// reference or an object where a Str or a number is expected, and a Str
+// of unknown content where a number is. perl 5.42 -w is silent on `print
+// $hashref`, which prints HASH(0x...), on `$h + 1`, which adds the
+// address, on `version->new("1.2") <= version->new("1.3")`, which
+// overloading compares, and on `"$]" < 5.016`. PSC cannot see most
+// overloads -- version's come from XS -- so an object is judged as any
+// reference is. Under WarnLossyCoercion it reports one as a
+// lossy-coercion warning.
+//
+// A DualVar where a string or a number is expected is one too: the slot
+// reads one of its values, as readLeg says, and drops the other. perl
+// 5.42 -w is silent on `dualvar(5, "x") + 1`, which is 6, and on `lc
+// dualvar(5, "x")`, which is "x", but `0 + "$d"` is 0, not 5 (the
+// paper's Example 4, and its [Coerce-DualVar]).
+//
+// A string literal's content is known: one that looks like a number is
+// no coercion at all, as perl 5.42 -w is silent on `"3" + 1`, and one that
+// does not is reported as it is, as perl warns `Argument "abc" isn't
+// numeric` on `"abc" + 1`.
+//
+// A slot typed X|Undef coerces a defined value to X, as X itself does:
+// perl 5.42 -w is silent on Socket's `sockaddr_in("80", $addr)`, whose
+// port is `Int|Undef`. So the Undef is set aside before judging. What is
+// left must still be one target: Str|FileHandle stays a union no
+// reference is coerced to.
 func (w *nodeWalk[N]) lossyCoercion(n N, actual, expected types.Type) bool {
 	if defined := expected &^ types.Undef; defined != types.Unknown {
 		expected = defined

@@ -120,10 +120,8 @@ What exists in code:
 - `internal/lexer/` and `internal/parse/` — the hand-written lexer and
   parser this specification describes. `Unknown` for what it declines to
   parse; `Call{Resolved:false}` for a call to an unseen sub.
-- `internal/lower/` — the lowering pass between the parse tree and
-  inference (chapter 6 §6.1.6).
-- `internal/infer/` — PSC's type inference, reading `internal/parse/`'s
-  tree through `internal/lower/`, as `psc check` and the LSP do.
+- `internal/infer/` — PSC's type inference, reading the chart's parse
+  (`internal/chart/`), as `psc check` and the LSP do.
 - `internal/parseoracle/` — extracts perl's parse decisions as JSON and
   holds `internal/parse/` to them, per file and per marker site.
 

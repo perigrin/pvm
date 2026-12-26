@@ -9,7 +9,7 @@
 # `&&` short-circuit, `unless ... return`, an if/elsif chain whose earlier
 # branch consumes the falsy value), the same for a named array's
 # literal-index element and for $_, a dominating arrow deref of the
-# argument (vars.go's narrowDerefBase), reftype/refaddr/encode/qualify
+# argument, reftype/refaddr/encode/qualify
 # declared as multis by argument type, and types.Select's own Unknown
 # bypass and coercion retry (select.go) no longer discarding an argument
 # that already decides the call just because another argument does not.
@@ -23,9 +23,9 @@
 # widest, catch-all candidate (Scalar::Util::reftype, refaddr). Only a
 # resolved return that is Undef outright, with no other bit at all --
 # List::Util::sum's `()` candidate, the only one zero arguments admit --
-# still reports unconditionally (markPossibleUndef, calls.go). The mark
+# still reports unconditionally (markPossibleUndef). The mark
 # carries from a declared call onto the variable its result is assigned to
-# (Symbol.PossibleUndef, ops.go's narrow), so `my $x = f(); ... $x eq
+# (Symbol.PossibleUndef), so `my $x = f(); ... $x eq
 # "..."` silences the same way `f() eq "..."` does.
 #
 # This removed every remaining line the previous audit (2026-10-20) found:

@@ -883,9 +883,8 @@ func (l *lexer) scanNumberRun() int {
 			// it.
 			//
 			// `$a..$b` was never affected, so only literal endpoints broke
-			// -- and the cost is measured: `my @r = (1..5)` infers @r as
-			// Str, because `internal/infer/infer.go:645-659` matches the
-			// anonymous `.` before ever seeing `..` (§4.14.2).
+			// -- and the cost was measured: with no `..` token to type it
+			// by, `my @r = (1..5)` was inferred as Str (§4.14.2).
 			//
 			// One dot still belongs to the number: `1.5` is a float, and
 			// perl takes `1_000.5` and `1.5e10` whole.
