@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"regexp"
 	"slices"
+	"strings"
 
 	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/types"
@@ -25,7 +26,7 @@ type nodeName struct {
 
 // nameVar notes that n names the variable name, of type typ where n's own type is another's.
 func (w *nodeWalk[N]) nameVar(n N, name string, typ types.Type) {
-	w.names[n.ID()] = nodeName{name: name, typ: typ, decl: w.st.declaration(name)}
+	w.names[n.ID()] = nodeName{name: strings.TrimSuffix(name, pendingMark), typ: typ, decl: w.st.declaration(name)}
 }
 
 // nameSub notes that n names the sub name in a call at byte pos.
@@ -44,7 +45,7 @@ func (w *nodeWalk[N]) nameSub(n N, name string, pos int) {
 // sigil, "" for an array's, and its name.
 var (
 	arylenName   = regexp.MustCompile(`^\$#\s*\{?\s*(\$?)\$*([\w:']+)`)
-	readlineName = regexp.MustCompile(`^<\s*(\$)(\w+)\s*>$`)
+	readlineName = regexp.MustCompile(`^<(\$)(\w+)>$`)
 )
 
 // nameToken notes that n, one token, names the variable form finds in it.

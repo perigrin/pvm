@@ -394,8 +394,10 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 	} else {
 		w.children(n, r)
 	}
-	if c := n.Child(r, min(1, n.Children(r)-1)); base == "sort" && c.Symbol() == "indirob" && w.text(c) != "" && wordStart(w.text(c)[0]) {
-		w.nameSub(c, w.text(c), c.Span().Start)
+	for i := range n.Children(r) {
+		if c := n.Child(r, i); base == "sort" && c.Symbol() == "indirob" && w.text(c) != "" && wordStart(w.text(c)[0]) {
+			w.nameSub(c, w.text(c), c.Span().Start)
+		}
 	}
 	if base == "split" {
 		w.match = match // split's pattern sets no groups
