@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -44,6 +45,8 @@ type Diagnostic struct {
 	Message    string
 	Code       string // machine-readable identifier, e.g. "arity-mismatch"
 	Suggestion string // guard suggestion text, e.g. "Add guard: if (defined($x)) { ... }"
+	// Unread is the import a note rests on that would be an error, had the loader read all of it; the zero Unread elsewhere.
+	Unread load.Unread
 }
 
 // Machine-readable diagnostic code constants.

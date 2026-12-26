@@ -578,9 +578,6 @@ func TestPrototypeContradictsEveryReading(t *testing.T) {
 		{"sub f; sub f($$); f(1);", true},
 		{"sub f($$); sub f { 1 } f(1);", false},
 		{"sub f($$) { 1 } sub f($) { 1 } f(1);", false},
-		// A BEGIN block may undefine it.
-		{"sub f($$) { 1 } BEGIN { undef *f } f(1);", false},
-		{"sub f($$) { 1 } BEGIN { undef &f } f(1);", false},
 		{"BEGIN { *f = sub ($$) { 1 } } f(1);", true},
 		{"BEGIN { package P; *f = sub ($$) { 1 } } f(1);", false},
 		{"BEGIN { package P; *f = sub ($$) { 1 } } P::f(1);", true},
@@ -594,6 +591,11 @@ func TestPrototypeContradictsEveryReading(t *testing.T) {
 		}
 		res, _ := analyzeLoaded(t, c.src)
 		checkCodes(t, res, c.src, want, nil)
+	}
+	for _, src := range []string{"sub f($$) { 1 } BEGIN { undef *f } f(1);", "sub f($$) { 1 } BEGIN { undef &f } f(1);"} {
+		if res, _ := analyzeLoaded(t, src); len(res.Diagnostics) != 1 || res.Diagnostics[0].Severity != infer.Info {
+			t.Errorf("%q: %v, want a note, since the BEGIN block may undefine it", src, res.Diagnostics)
+		}
 	}
 }
 
