@@ -855,7 +855,11 @@ func (w *nodeWalk[N]) writes(n N, add func(N)) {
 			case rAssign:
 				add(c.Child(r, 0))
 			case rIncDec:
-				add(c)
+				if strings.HasPrefix(rule, "termunop ::= term") {
+					add(c.Child(r, 0))
+				} else {
+					add(c.Child(r, 1))
+				}
 			case rBinop:
 				if w.rewrites(c.Child(r, 2)) {
 					add(w.assignedVar(c.Child(r, 0))) // not the $_ of `(my $t = $_) =~ s/a//`
@@ -974,7 +978,9 @@ func (w *nodeWalk[N]) mayWrite(n N, param string) bool {
 			sigil, name, ok := w.variable(v)
 			found = found || ok && (sigil+name == param || name == "_") // $_[0] names $_ and @_
 			if name, args, ok := w.builtinCall(v); given && ok && len(args) == 0 {
-				found = found || name == "shift" || name == "pop" // each gives an element of @_ itself
+				found = found || slices.ContainsFunc(w.core.builtin(name), func(s types.Signature) bool {
+					return len(s.Params) > 0 && s.Params[0].Default == "@_" // `shift` gives an element of @_ itself
+				})
 			}
 		})
 	}
