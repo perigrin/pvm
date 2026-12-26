@@ -422,14 +422,42 @@ func (st *statements) withBody(sub fileSub) int32 {
 	return sub.node
 }
 
+// body is the tokens of the block of the sub statement at node n, from its { on.
+func (st *statements) body(n int32) (from, to int) {
+	nd := st.b.Forest.Nodes[n]
+	from, to = int(nd.From), int(nd.To)
+	for from < to && st.sr.r.text(from) != "{" {
+		from++
+	}
+	return from, to
+}
+
 // quietBody is whether the block of the sub statement at node n is quiet.
 func (st *statements) quietBody(n int32) bool {
-	r, nd := st.sr.r, st.b.Forest.Nodes[n]
-	k := int(nd.From)
-	for k < int(nd.To) && r.text(k) != "{" {
-		k++
+	return st.sr.r.quiet(st.body(n)) == ""
+}
+
+// onlyHints is whether the block of the sub statement at node n is quiet but for what sets hints and brings no name: a
+// write to a hint variable, or an import or unimport of one of pragmas.
+func (st *statements) onlyHints(n int32) bool {
+	r := st.sr.r
+	from, to := st.body(n)
+	for k := from; k < to; k++ {
+		switch {
+		case r.tokIs(k, lexer.Word) && pragmas[r.text(k)] && r.text(k+1) == "->" && (r.text(k+2) == "import" || r.text(k+2) == "unimport"):
+			if r.quiet(from, k) != "" {
+				return false
+			}
+			k += 2
+			from = k + 1
+		case r.tokIs(k, lexer.Variable) && holdsHints(r.text(k)):
+			if r.quiet(from, k) != "" {
+				return false
+			}
+			from = k + 1
+		}
 	}
-	return r.quiet(k, int(nd.To)) == ""
+	return r.quiet(from, to) == ""
 }
 
 // statements reads f's use statements and BEGIN blocks from the forest: it keeps the scanner's uses that the forest

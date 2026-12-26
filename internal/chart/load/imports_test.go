@@ -676,6 +676,9 @@ func TestGapOfHintsAlone(t *testing.T) {
 		"$^H |= $M::obj->bits;":       false,
 		"$^H |= \"@{[ bits() ]}\";":   false,
 		"$^H{x} |= do { $M::bits };":  false,
+		"$^H |= $M::a[0](1);":         false,
+		"$^H |= !(*$n = $c);":         false,
+		"$^H |= *$n = $c;":            false,
 		"$M::x = ($^H |= $M::bits);":  false,
 		"M::set($^H);":                false,
 	} {

@@ -21,6 +21,13 @@ func zdynpINC(t *testing.T) string {
 	dir := t.TempDir()
 	for name, text := range map[string]string{
 		"ZDynP.pm":   "package ZDynP; sub import { shift; no strict 'refs'; for my $n (@_) { *{\"main::$n\"} = sub { 1 } } } 1;\n",
+		"NoGlob.pm":  "package NoGlob; sub unimport { *main::bar = sub { 1 } } 1;\n",
+		"NoHint.pm":  "package NoHint; sub unimport { $^H |= 1; *main::bar = sub { 1 }; } 1;\n",
+		"NoCall.pm":  "package NoCall; sub help { *main::bar = sub { 1 } } sub unimport { help() } 1;\n",
+		"NoSlot.pm":  "package NoSlot; *unimport = sub { *main::bar = sub { 1 } }; 1;\n",
+		"NoBits.pm":  "package NoBits; sub unimport { $^H &= ~1; } 1;\n",
+		"HintSub.pm": "package HintSub; our @a; $a[0][1] = sub { *main::bar = sub { 1 }; 1 }; sub import { $^H |= $HintSub::a[0][1](1) } 1;\n",
+		"HintSet.pm": "package HintSet; our ($n, $c) = ('main::bar', sub { 1 }); sub import { $^H |= !(*$n = $c) } 1;\n",
 		"integer.pm": "package integer; $integer::hint_bits = 0x1; sub import { $^H |= $integer::hint_bits; } 1;\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
@@ -90,7 +97,7 @@ func TestPackageAndImportNames(t *testing.T) {
 
 // TestNoErrorRestsOnUnreadImport: `print bar $u` after an import not read is read as if the import brings nothing
 // (perigrin: "Build it as if Unread brings nothing"), but perl 5.42.0 runs print(bar($u)) where the module exports bar,
-// so nothing is said of what the slots are given. Without the import, or with perl's own handle, it is.
+// so nothing is said of what the slots are given. Without the import, or with perl's own handle, it is. perl 5.42.0's `-MO=Deparse,-p` reads each row after the integer one so.
 func TestNoErrorRestsOnUnreadImport(t *testing.T) {
 	dir := zdynpINC(t)
 	for src, want := range map[string]int{
@@ -105,6 +112,18 @@ func TestNoErrorRestsOnUnreadImport(t *testing.T) {
 		"use ZDynP; my $u = undef; print bar ($u), $u;":     2,
 		"use ZDynP; my $u = undef; system bar ($u), $u;":    2,
 		"use integer; my $u = undef; print OUT $u;":         1,
+		// an unimport may bring a sub as an import may
+		"no NoGlob; my $u = undef; print bar $u;":                         0,
+		"no NoHint; my $u = undef; print bar $u;":                         0,
+		"no NoCall; my $u = undef; print bar $u;":                         0,
+		"no NoSlot; my $u = undef; print bar $u;":                         0,
+		"BEGIN { require NoHint; NoHint->unimport } my $u; print bar $u;": 0,
+		"BEGIN { require NoGlob; NoGlob->unimport } my $u; print bar $u;": 0,
+		"no if 1, 'NoHint'; my $u = undef; print bar $u;":                 0,
+		"use HintSub; my $u = undef; print bar $u;":                       0,
+		"use HintSet; my $u = undef; print bar $u;":                       0,
+		"no NoBits; my $u = undef; print bar $u;":                         1,
+		"no NoHint (); my $u = undef; print bar $u;":                      1,
 	} {
 		res, _, _ := buildCST(t, src, infer.Options{Loaded: load.Load([]byte(src), dir)})
 		if len(res.Diagnostics) != want {

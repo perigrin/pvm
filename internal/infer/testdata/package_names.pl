@@ -89,6 +89,15 @@ BEGIN { *{"Foo::x"} = sub { 1 } }
 "$#{ close(Foo) }";
 "${\<Foo>}";
 "$x->[0][tell(Foo)]";
+"$^W[close(Foo)]";
+"$^W->[close(Foo)]";
+qr/$^W{close(Foo)}/;
+"$\[close(Foo)]";
+"$\{close(Foo)}";
+"$ x[close(Foo)]";
+s/x/$\[close(Foo)]/;
+"\$\[close(Foo)]";
+"$\[0]";
 "$h{Foo}";
 "\$x[tell(Foo)]";
 m/$x[tell(Foo)]/;

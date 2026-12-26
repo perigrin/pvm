@@ -753,9 +753,10 @@ var oldSeparator = regexp.MustCompile(`(\w)'\b`)
 // `$x[tell(Foo)]`, but for a simpleSubscript, a name, a number or a variable, which runs nothing.
 var (
 	literalOp       = regexp.MustCompile(`^(?:(qq|qx|qr|qw|q|m|s|tr|y)(?:\s*([^\w\s])|\s+(\w))|([/?"'` + "`" + `<]))`)
-	quoteCode       = regexp.MustCompile(`[$@][$#]*(?:[\w:']+|[^\w\s\[{(])?(?:->)*[@%$#]*[\[{]|\(\?\??\{`)
+	quoteCode       = regexp.MustCompile(`[$@][$#]*\s*(?:\^?[\w:']+|[^\w\s\[{(])?(?:->)*[@%$#]*[\[{]|\(\?\??\{`)
 	simpleSubscript = regexp.MustCompile(`\{\s*-?[\w:^]+\s*\}|\[\s*-?\w+\s*\]|[\[{]\s*\$\w+\s*[\]}]`)
-	escape          = regexp.MustCompile(`\\(?s:.)`)
+	// escape is a backslash and what it escapes, but for the variable `$\` before its subscript, `$\[f()]`
+	escape = regexp.MustCompile(`(\$)\\([\[{])|\\(?s:.)`)
 )
 
 // noteQuoted notes what text, a quote-like literal at byte pos, names a package by. One that interpolates names each
@@ -777,7 +778,7 @@ func (w *nodeWalk[N]) noteQuoted(text string, pos int) {
 	case heredoc:
 		text, runs = w.heredocBody(text, pos), true // its own code is not told apart
 	}
-	plain := escape.ReplaceAllString(text, "")
+	plain := escape.ReplaceAllString(text, "$1$2")
 	code := runs || quoteCode.MatchString(simpleSubscript.ReplaceAllString(plain, ""))
 	if code && !heredoc && strings.Contains(text, "<<") { // a here-document in a block, whose body is after this
 		w.tail = min(w.tail, pos)

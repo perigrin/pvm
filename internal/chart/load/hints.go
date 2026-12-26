@@ -1528,8 +1528,8 @@ func holdsHints(t string) bool {
 }
 
 // onlySetsHints is whether tokens from to to are an assignment to $^H, %^H or ${^WARNING_BITS}, or to an element of
-// it, of variables, numbers and operators: `$^H |= $integer::hint_bits`, `$^H{sort} //= 0`. It calls nothing, by name,
-// `&` or `->`, and runs no string, so it brings no name.
+// it, of variables, numbers and `~`, `|`, `^` and `+`: `$^H |= $integer::hint_bits`, `$^H{sort} //= 0`. It calls
+// nothing, runs no string and assigns nothing else, so it brings no name.
 func onlySetsHints(r *forestReader, from, to int) bool {
 	if !r.tokIs(from, lexer.Variable) || !holdsHints(r.text(from)) {
 		return false
@@ -1544,7 +1544,7 @@ func onlySetsHints(r *forestReader, from, to int) bool {
 		return false
 	}
 	for k := at + 1; k < to; k++ {
-		if r.tokIs(k, lexer.Word) || r.tokIs(k, lexer.Quote) || r.text(k) == "->" || r.text(k) == "&" {
+		if !r.tokIs(k, lexer.Variable) && !r.tokIs(k, lexer.Number) && !slices.Contains([]string{"~", "|", "^", "+", ";"}, r.text(k)) {
 			return false
 		}
 	}
