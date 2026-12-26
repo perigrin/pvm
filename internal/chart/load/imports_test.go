@@ -661,3 +661,38 @@ sub import {
 		}
 	}
 }
+
+// TestGapOfHintsAlone: an assignment to $^H, %^H or ${^WARNING_BITS} the loader does not read brings no name, so its gap
+// is one of hints alone, unless it calls a sub or runs a string, which may bring one.
+func TestGapOfHintsAlone(t *testing.T) {
+	for stmt, alone := range map[string]bool{
+		"$^H |= $M::bits;":            true,
+		"$^H &= ~$M::bits;":           true,
+		"$^H{sort} //= 0;":            true,
+		"${^WARNING_BITS} = $M::set;": true,
+		"$^H |= bits();":              false,
+		"$^H |= &$M::code;":           false,
+		"$^H |= M->bits;":             false,
+		"$^H |= $M::obj->bits;":       false,
+		"$^H |= \"@{[ bits() ]}\";":   false,
+		"$^H{x} |= do { $M::bits };":  false,
+		"$^H |= $M::a[0](1);":         false,
+		"$^H |= !(*$n = $c);":         false,
+		"$^H |= *$n = $c;":            false,
+		"$M::x = ($^H |= $M::bits);":  false,
+		"M::set($^H);":                false,
+	} {
+		dir := modules(t, map[string]string{"M.pm": "package M;\nsub import { " + stmt + " }\n1;\n"})
+		found := false
+		for _, u := range Load([]byte("use M;\n"), dir).Unread {
+			if strings.Contains(u.Reason, "makes a hint call") {
+				if found = true; u.Hints != alone {
+					t.Errorf("%s: Hints is %v, want %v: %s", stmt, u.Hints, alone, u.Reason)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: no gap", stmt)
+		}
+	}
+}
