@@ -250,12 +250,10 @@ func TestAcceptedLostReports(t *testing.T) {
 			"the walk cannot tell which element holds the 5, so it does not know what the slot written holds"},
 		{`use strict; my %h = (a=>5); delete $h{a}; close $h{a};`, "Can't use an undefined value as a symbol reference", true,
 			"after a delete the walk takes the slot as unknown, not as empty"},
-		{`my $x = 5; ($x) = (undef); print $x + 1;`, "Use of uninitialized value $x in addition (+)", false,
-			"a list assignment does not say which value each variable gets"},
 		{`sub f { 1 } my @a = (5); f(@a); close $a[0];`, "close() on unopened filehandle 5", false,
 			"what a container holds is forgotten once a reference to it is taken or a sub gets it, whatever the sub does"},
 		{`my ($n) = sysread(NOFH, my $buf, 1); print $n + 1;`, "Use of uninitialized value $n in addition (+)", false,
-			"a list assignment does not say which value each variable gets, and the undef is only possible"},
+			"the undef is only possible"},
 		{`use strict; seek("FH", 0, 0);`, "seek() on unopened filehandle FH", false,
 			"a string names a handle, and no type says whether one of that name is open"},
 	} {

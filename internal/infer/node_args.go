@@ -275,7 +275,7 @@ func (w *nodeWalk[N]) checkArg(name string, i int, arg N, expected types.Type, s
 			return
 		}
 		l := w.inList(arg)
-		if t = l.t; !l.undef && !w.opts.WarnPossibleUndef && !w.markedPossibleUndef(arg) {
+		if t = l.elem(); !l.undef() && !w.opts.WarnPossibleUndef && !w.markedPossibleUndef(arg) {
 			t &^= types.Undef // the certain one is what an empty list is in scalar context
 		}
 	}
@@ -394,8 +394,7 @@ func (w *nodeWalk[N]) flattens(arg N) bool {
 		if rule != "term ::= QWLIST" {
 			return w.gap(w.text(u), -1, u.Span().Start) // it may be a sub
 		}
-		words := strings.TrimSpace(strings.TrimPrefix(w.text(u), "qw"))
-		return len(words) < 2 || len(strings.Fields(words[1:len(words)-1])) != 1
+		return len(qwWords(w.text(u))) != 1
 	case rMy, rLocal:
 		return u.Children(0) != 2 || w.flattens(u.Child(0, 1))
 	case rAssign:

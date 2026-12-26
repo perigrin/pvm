@@ -385,3 +385,56 @@ func TestNoFalseErrorOnUnitForms(t *testing.T) {
 		}
 	}
 }
+
+// TestReturnedListKeepsPositions: each variable of a list assignment takes the item at its place, wherever the list was
+// written: 1 is a program perl 5.42.0 -w warns of, or that matches against a reference, and 0 one it is silent on.
+func TestReturnedListKeepsPositions(t *testing.T) {
+	const f = `sub f { return (1, undef, []) } `
+	for src, want := range map[string]int{
+		f + `my ($r) = f(); print $r + 1;`:                       0,
+		f + `my ($r, $s) = f(); print $r + 1;`:                   0,
+		f + `my ($r, $s) = f(); print $s + 1;`:                   1,
+		f + `my ($r, $s); ($r, $s) = f(); print $s + 1;`:         1,
+		f + `my (undef, $s) = f(); print $s + 1;`:                1,
+		f + `my ($r, $s, $t) = f(); print "x" =~ $t;`:            1,
+		f + `my ($r, $s, $t, $u) = f(); print $u + 1;`:           1,
+		f + `my ($r, @s) = f(); print "x" =~ $r;`:                0,
+		f + `my $r = f(); print "x" =~ $r;`:                      1,
+		f + `print((f())[1] + 1);`:                               1,
+		f + `print((f())[0] + 1);`:                               0,
+		f + `print "x" =~ (f())[-1];`:                            1,
+		f + `sub g { return f() } my ($r, $s) = g(); $s + 1;`:    1,
+		f + `sub g { f() } my ($r, $s) = g(); $s + 1;`:           1,
+		f + `sub g { (0, f()) } my ($q, $r, $s) = g(); $s + 1;`:  1,
+		f + `my ($r, $s) = @ARGV ? f() : (1, undef); $s + 1;`:    1,
+		f + `my ($r, $s) = do { f() }; $s + 1;`:                  1,
+		`my ($r, $s) = (1, []); "x" =~ $s;`:                      1,
+		`my ($r, $s, $t) = (1, (2, undef)); $t + 1;`:             1,
+		`my ($r, $s) = (1); $s + 1;`:                             1,
+		`my ($r, $s, $t) = qw(1 2); $s + 1; $t + 1;`:             1,
+		`my $r = (1, undef); $r + 1;`:                            1,
+		`my ($r, $s) = (1, undef); ($r, $s) = ($s, $r); $r + 1;`: 1,
+		`my ($r, $s) = (1, undef); ($r, $s) = ($s, $r); $s + 1;`: 0,
+
+		// perl runs a return in the context of the call, so the last item is not what one value takes of a call or an array.
+		`sub g { return } sub f { return (1, g()) } my $x = f(); $x + 1;`:             1,
+		`sub g { return } sub f { return (1, g()) } my ($x) = f(); $x + 1;`:           0,
+		`sub g { return } sub f { return (1, g()) } my ($x, $y) = f(); $y + 1;`:       1,
+		`my @a = ([]); sub f { return (1, @a) } my $x = f(); "x" =~ $x;`:              0,
+		`my @a = ([]); sub f { return (1, @a) } my ($x) = f(); "x" =~ $x;`:            0,
+		`sub f { my @a = ([]); return (1, @a) } my ($x, $y) = f(); "x" =~ $y;`:        1,
+		`sub f { my @a = ([]); (1, @a) } my ($x, $y) = f(); "x" =~ $y;`:               1,
+		`sub f { my @a = ([]); return (@a, "a") } my ($x, $y) = f(); "x" =~ $y;`:      0,
+		`sub f { return wantarray ? (undef, []) : 2 } my ($x, $y) = f(); "x" =~ $x;`:  0,
+		`sub f { return if $_[0]; return (1, 2) } my ($x) = f(0); $x + 1;`:            0,
+		`sub f { return (1, 2) if $_[0]; return ([], 2) } my ($x, $y) = f(); $y + 1;`: 0,
+
+		// Nothing is known of a sub that calls itself, or is declared after the call.
+		`sub f { my $n = shift; return ("a", undef) if $n; return f(1) } my ($x, $y) = f(0); "x" =~ $x;`: 0,
+		`my ($x, $y) = f(); $x + 1; $y + 1; sub f { return (1, undef) }`:                                 0,
+	} {
+		if _, res, _ := indexed(t, load.INC{}, src); len(res.Diagnostics) != want {
+			t.Errorf("%s: %v, want %d", src, res.Diagnostics, want)
+		}
+	}
+}

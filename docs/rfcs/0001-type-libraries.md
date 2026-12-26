@@ -1342,7 +1342,8 @@ perl5-son extend one lattice:
    spells it `\(@args)` (see "The scalar container"); what such a list
    is as a type is the paper's.
 4. **Tuples.** `each` returns `(Str, T)` for a hash, which wants a type
-   like `List[Str, T]`.
+   like `List[Str, T]`. For the subs of a file psc reads, infer already keeps
+   the type of each position (`listReturn` in `internal/infer/node_calls.go`).
 5. **Multi and context-indexed function types** have no counterpart in
    the paper's function types yet.
 

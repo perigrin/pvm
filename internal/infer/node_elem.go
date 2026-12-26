@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -32,7 +33,7 @@ func (w *nodeWalk[N]) subscript(n N, r int) types.Type {
 	}
 	w.children(n, r)
 	if list {
-		return types.Scalar
+		return w.listElement(n, r, idx)
 	}
 	holder, sigil := w.elementOf(n, r)
 	if sigil == "@" {
@@ -46,6 +47,31 @@ func (w *nodeWalk[N]) subscript(n N, r int) types.Type {
 		}
 	}
 	return w.element(holder)
+}
+
+// listElement types reading r of n, a slice of a list: with one constant index, `(f())[1]`, the item at that place.
+func (w *nodeWalk[N]) listElement(n N, r int, idx N) types.Type {
+	sp := idx.Span()
+	k, err := strconv.Atoi(strings.TrimSpace(string(w.src[sp.Start:sp.End])))
+	if err != nil {
+		return types.Scalar
+	}
+	from := n.Child(r, 0)
+	if from.Symbol() == "PERLY_PAREN_OPEN" {
+		from = n.Child(r, 1)
+	}
+	l := w.itemsInList(w.items(from))
+	if k < 0 && !slices.ContainsFunc(l, func(it listItem) bool { return it.many || it.short }) {
+		k += len(l)
+	}
+	if k < 0 || k >= len(l) { // past the end perl gives an empty list
+		return types.Scalar
+	}
+	it := l.at(k)
+	if !it.undef {
+		w.markPossibleUndef(n, it.t)
+	}
+	return it.t
 }
 
 // listSlice reports whether rule is a slice of a list, `(1, 2)[0, 1]` or `qw(a b)[0]`, which perly.y puts with the
@@ -203,43 +229,12 @@ func (w *nodeWalk[N]) forgetElements(name string) {
 	w.st.update(name, func(s *Symbol) { s.ElemType, s.KeyTypes = types.Unknown, nil })
 }
 
-// firstElement is the type of the first element of init, a list typed t, as a parenthesized declaration's first
-// scalar takes it: an array's element, a hash's key, a ternary's first element of either arm, and the first a sub
-// returns; an initialiser that is no aggregate is t as it is.
-func (w *nodeWalk[N]) firstElement(init N, t types.Type) types.Type {
-	u, rule := w.unwrap(init)
-	if rule == "term ::= term PERLY_QUESTION_MARK term PERLY_COLON term" {
-		then, els := u.Child(0, 2), u.Child(0, 4)
-		a, b := w.firstElement(then, w.typeOf(then)), w.firstElement(els, w.typeOf(els))
-		if a == types.Unknown || b == types.Unknown {
-			return types.Unknown
-		}
-		return types.Join(a, b)
-	}
-	if l := w.lists[u.ID()]; l.first != types.Unknown {
-		t = l.first // perl 5.42.0: `sub f { return ("a", []) } my ($x) = f()` makes $x "a", and `my $x = f()` the reference
-	}
-	if t != types.Array && t != types.Hash && t != types.List {
-		if t&aggregateBits != 0 {
-			return types.Scalar
-		}
-		return t
-	}
-	if sigil, name, ok := w.variable(init); ok {
-		if sigil == "%" {
-			return types.Str
-		}
-		return w.element(sigil + name)
-	}
-	return oneElement(w.elemType(init))
-}
-
 // elemType is the join of the types of the elements n gives in list context, Unknown where they are not known: what an
 // array filled from n holds, and what a foreach over n takes.
-func (w *nodeWalk[N]) elemType(n N) types.Type {
-	if items, ok := w.parenthesized(n); ok {
-		return w.join(items)
-	}
+func (w *nodeWalk[N]) elemType(n N) types.Type { return w.inList(n).elem() }
+
+// ownElems is elemType for an n that inList knows no items of.
+func (w *nodeWalk[N]) ownElems(n N) types.Type {
 	if sigil, name, ok := w.variable(n); ok && sigil != "$" {
 		t := w.elemOf(sigil + name)
 		if sigil == "%" && t != types.Unknown {
@@ -281,7 +276,7 @@ func (w *nodeWalk[N]) elemType(n N) types.Type {
 			return t
 		}
 	}
-	return oneValue(w.inList(n).t)
+	return oneValue(w.typeOf(n))
 }
 
 // oneValue is t, or Unknown where t may be more than one value: an aggregate's own type says nothing of its elements.
@@ -350,22 +345,7 @@ func (w *nodeWalk[N]) blockArg(n N) (N, bool) {
 }
 
 // join is the type of an element of the list ns makes: each item's own type, or its elements' where it is an aggregate.
-// An item of no known type may be anything, a Scalar beside one that is known.
-func (w *nodeWalk[N]) join(ns []N) types.Type {
-	t, unread := types.Unknown, false
-	for _, n := range ns {
-		elem := w.elemType(n)
-		if w.emptyList(n) {
-			continue
-		}
-		unread = unread || elem == types.Unknown
-		t = types.Join(t, elem)
-	}
-	if unread && t != types.Unknown {
-		return types.Join(t, types.Scalar)
-	}
-	return t
-}
+func (w *nodeWalk[N]) join(ns []N) types.Type { return w.itemsInList(ns).elem() }
 
 // pairs reads the key and value list items: the join of its values, and the type of the value under each constant key,
 // the last given winning. Where an item may be other than one value, as `%a` in `(%a, b => 1)`, which is a key is not
