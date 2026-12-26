@@ -6965,7 +6965,7 @@ blocks:
 - 01a27252-eca6-7cdb-8c8c-015a74d7a787
 - 01a2a8eb-c808-7f29-b274-ee58d5da03f1
 created: 2026-12-14T02:12:46.81025072Z
-updated: 2026-12-26T06:54:02.482588871Z
+updated: 2026-12-26T15:23:11.709200595Z
 sessions:
 - start_sha: 52b3a996a37ef770c39cff4ea65f27e8199269c6
   end_sha: ""
@@ -7014,7 +7014,7 @@ assigned: agent:83bb085ccd05-194
 ### Positive Scenarios
 - [ ] On a broken buffer the editor reports the chart's refusal and keeps the last parsed version's analysis (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/psc -count=1 -run "^TestEditorKeepsLastParsedAnalysis$" -v 2>&1 | grep -q -- "--- PASS: TestEditorKeepsLastParsedAnalysis ("'`)
 - [ ] The tests that skip with "error recovery, milestone B" are exactly those in `internal/psc/testdata/recovery-skips.txt`, in both directions (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/psc -count=1 -run "^TestRecoverySkipsCarryReason$" -v 2>&1 | grep -q -- "--- PASS: TestRecoverySkipsCarryReason ("'`)
-- [ ] Hovering inside an unsettled G8 node reports the join type (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/psc -count=1 -run "^TestCursorInUnsettledNodeReportsJoin$" -v 2>&1 | grep -q -- "--- PASS: TestCursorInUnsettledNodeReportsJoin ("'`)
+- [ ] Hovering inside an unsettled G8 node reports the type where its readings agree, and none where they differ (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/psc -count=1 -run "^TestCursorInUnsettledNodeReportsJoin$" -v 2>&1 | grep -q -- "--- PASS: TestCursorInUnsettledNodeReportsJoin ("'`)
 - [ ] The recovery skip list is committed and not empty (`test -s internal/psc/testdata/recovery-skips.txt`)
 - [ ] `infer`'s time on `edit5k.pl` is recorded as a figure, not gated (`grep -qE '^infer edit5k\.pl: p50 [0-9.]+ ms, p99 [0-9.]+ ms' docs/assessments/chart-consumer-api/a-infer-timing.md`)
 - [ ] The benchmark that times `infer` runs and reports percentiles (`sh -c 'T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit go test ./internal/psc -count=1 -run "^\$" -bench "^BenchmarkLatencyAnalyze\$" -benchtime 3x 2>&1 | grep -q "ms/p99"'`)
