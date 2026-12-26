@@ -41,6 +41,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		w.children(n, r)
 		return types.Unknown
 	case rThing:
+		w.nameToken(n, readlineName)
 		return w.thing(w.text(n.Child(r, 0)))
 	case rDo:
 		w.children(n, r)
@@ -73,8 +74,10 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		}
 		if agg, ok := w.aggregate[n.ID()]; ok {
 			w.checkGlobal(n, agg, name)
+			w.nameVar(n, agg+name, w.lookupVar(agg, name))
 		} else {
 			w.checkGlobal(n, sigil, name)
+			w.nameVar(n, sigil+name, types.Unknown)
 			if t, ok := w.capture(name); ok && sigil == "$" {
 				return t
 			}
@@ -85,6 +88,7 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return w.lookupVar(sigil, name)
 	case rArylen:
 		w.children(n, r)
+		w.nameToken(n, arylenName)
 		return types.Int
 	case rCast:
 		return w.cast(n, r)
@@ -390,6 +394,11 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 		w.st.ExitScope()
 	} else {
 		w.children(n, r)
+	}
+	for i := range n.Children(r) {
+		if c := n.Child(r, i); base == "sort" && c.Symbol() == "indirob" && w.text(c) != "" && wordStart(w.text(c)[0]) {
+			w.nameSub(c, w.text(c), c.Span().Start)
+		}
 	}
 	if base == "split" {
 		w.match = match // split's pattern sets no groups
