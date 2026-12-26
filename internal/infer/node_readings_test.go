@@ -582,6 +582,8 @@ func TestPrototypeContradictsEveryReading(t *testing.T) {
 		{"sub f($$) { 1 } BEGIN { undef *f } f(1);", false},
 		{"sub f($$) { 1 } BEGIN { undef &f } f(1);", false},
 		{"BEGIN { *f = sub ($$) { 1 } } f(1);", true},
+		{"BEGIN { package P; *f = sub ($$) { 1 } } f(1);", false},
+		{"BEGIN { package P; *f = sub ($$) { 1 } } P::f(1);", true},
 		{"sub main'f($$) { 1 } f(1);", true},
 		{"sub f($$) { 1 } main'f(1);", true},
 		{"sub f($$) { 1 } sub main'f($) { 1 } f(1);", false},

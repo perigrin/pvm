@@ -276,13 +276,15 @@ func (f *file) mayDie() bool {
 	return false
 }
 
-// statementStart is whether token k begins a statement: the file's first, or after a `;`, a `{` or a `}`.
+// statementStart is whether token k begins a statement: the file's first, or after a `;`, a `{` or a `}`, or after the
+// label of one (`L: package P;`).
 func (f *file) statementStart(k int) bool {
 	if k == 0 {
 		return true
 	}
 	p := f.toks[k-1]
-	return p.kind == lexer.Semicolon || p.text == "{" || p.text == "}"
+	return p.kind == lexer.Semicolon || p.text == "{" || p.text == "}" ||
+		p.text == ":" && k > 1 && f.toks[k-2].kind == lexer.Word && f.statementStart(k-2)
 }
 
 // isVersionNumber is whether a number is one perl 5.42.0 reads as a module's version: digits with at most one '.' and

@@ -192,12 +192,9 @@ warning, never a silent pick (`TestG8BranchingBoundCut`,
 on at each node of several, and an unsettled node, opaque to a walk, where
 there is none (`TestInferBuildsCST`).
 
-Known limits. The first two can keep the wrong reading or make a false error;
-the rest report nothing or name the sub's package wrongly:
+Known limits. They can give a G8 where perl has one reading, keep the wrong
+reading, report nothing or name the sub's package wrongly:
 
-- the loader takes a glob a `BEGIN` block sets after its own `package P;` for
-  the package around the block: `BEGIN { package P; *f = sub ($$) {1} } f(1)`
-  is reported, and perl compiles it (issue 01a2a42d);
 - `new Foo (1)` with a sub `new` keeps both readings after a module other than a
   pragma is loaded, unless something before it names `Foo` or a module loaded
   before it defines a sub there (`TestLoadedAfterTheWord`): the loader does not
