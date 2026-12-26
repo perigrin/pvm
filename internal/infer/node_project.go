@@ -192,6 +192,8 @@ type callee struct {
 	ret   types.Type
 	// possible is whether the Undef in ret is only possible, as subReturns says.
 	possible bool
+	// undefAt is Symbol's, of a sub of the file.
+	undefAt int
 	// list is what the sub gives in list context, where sigs is empty.
 	list listReturn
 	// module is the module the sub comes from, "" for one of the file's own or one nothing finds.

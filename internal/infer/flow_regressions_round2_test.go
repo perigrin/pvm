@@ -35,8 +35,7 @@ if (!ref $b) { my $t = ($b eq "C"); }
 // HashRef on the path where the loop body actually runs; with $c = 0 that
 // path never runs, so $y past the loop must still include its pre-loop
 // Undef -- perl's bless($y, 'Foo') then dies. It is a possible undef, so it
-// is reported under --warn-possible-undef alone; e2b974a7 asks whether it
-// should be an error by default.
+// is reported under --warn-possible-undef alone.
 func TestLoopBodyJoinsZeroIterations(t *testing.T) {
 	for _, src := range []string{
 		"my $c = 0; my $y = undef; for my $i (1..$c) { my $q = $y->{k} } bless $y, 'Foo';\n",

@@ -10,7 +10,7 @@ import "testing"
 // all, so past the loop the base also holds its type from before it. A
 // guard around the loop, still open past it, joins the same way. perl
 // 5.42 dies "Can't bless non-reference value" on each; infer calls the
-// undef possible, which e2b974a7 is about.
+// undef possible.
 func TestLoopGuardedDerefJoinsZeroIterations(t *testing.T) {
 	const pre = "my $c = 0; my $n = 0; my $y = $c ? {} : undef;\n"
 	for _, src := range []string{
@@ -91,7 +91,7 @@ func TestLoopDerefJoinsFromAfterAlwaysRunParts(t *testing.T) {
 // variable the body wrote, still runs only on a pass that happens at
 // all, so past the loop the variable also holds its value from before
 // the body. perl 5.42 dies "Can't bless non-reference value" on each;
-// infer calls the undef possible, which e2b974a7 is about.
+// infer calls the undef possible.
 func TestLoopLaterPartDerefJoinsZeroPasses(t *testing.T) {
 	for _, src := range []string{
 		"my $c = 0; my $n = 0; my $y = $c ? {} : undef; while ($n) { $y = {} } continue { $y->{k} = 1 } bless $y, 'Foo';\n",

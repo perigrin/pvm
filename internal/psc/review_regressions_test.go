@@ -15,7 +15,7 @@ import (
 )
 
 // diagLine matches a diagnostic psc check prints: file:line:col: severity.
-var diagLine = regexp.MustCompile(`(?m)^\S+:\d+:\d+: (error|warning): .*$`)
+var diagLine = regexp.MustCompile(`(?m)^\S+:\d+:\d+: (error|warning|info): .*$`)
 
 // TestReviewFixesAddNoFalsePositives: psc check over perl 5.42's lib drew
 // 75 lines after the review fixes that it did not before them. Each
@@ -42,7 +42,7 @@ func TestReviewFixesAddNoFalsePositives(t *testing.T) {
 		{"ternary_guard.pl", "", false},
 		{"ternary_guard_control.pl", "t.pl:6:16: error:", true},
 		{"modifier.pl", "", false},
-		{"modifier_control.pl", "t.pl:8:7: error:", false},
+		{"modifier_control.pl", "t.pl:8:7: info:", false},
 		{"aggregate.pl", "", false},
 		{"aggregate_control.pl", "t.pl:8:14: error:", false},
 		{"first_element.pl", "", false},
