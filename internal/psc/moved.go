@@ -214,11 +214,20 @@ func (d *document) place(sym infer.Symbol) (*infer.Symbol, bool) {
 		return &sym, true
 	}
 	whole := byteSpan{int(sym.StartByte), int(sym.EndByte)}
-	if _, ok := d.moved(nameIn(d.of, whole, sym), untouchedWord); !ok {
+	name := nameIn(d.of, whole, sym)
+	head := d.of[whole.start:name.start]
+	name, ok := d.moved(name, untouchedWord)
+	if !ok {
 		return nil, false
 	}
-	whole, ok := d.moved(whole, func(textEdit, byteSpan) bool { return true })
-	sym.StartByte, sym.EndByte = uint32(whole.start), uint32(whole.end)
+	whole, ok = d.moved(whole, func(textEdit, byteSpan) bool { return true })
+	// A `my` typed above this one is the same word, so whole may start there. What stands before the name is its own;
+	// where that has changed, the name is the declaration's start.
+	whole.start = name.start
+	if bytes.HasSuffix(d.text.Text[:name.start], head) {
+		whole.start -= len(head)
+	}
+	sym.StartByte, sym.EndByte = uint32(whole.start), uint32(max(whole.end, name.end))
 	return &sym, ok
 }
 
