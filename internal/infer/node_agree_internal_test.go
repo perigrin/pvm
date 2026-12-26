@@ -35,6 +35,7 @@ func TestReadingsComparedOnEveryField(t *testing.T) {
 		"EndByte":       {func(s *Symbol) { s.EndByte = 1 }, false},
 		"decl":          {func(s *Symbol) { s.decl = 1 }, false},
 		"was":           {func(s *Symbol) { s.was = &Symbol{} }, false},
+		"written":       {func(s *Symbol) { s.written = "h" }, false},
 		"PossibleUndef": {func(s *Symbol) { s.PossibleUndef = true }, false},
 	}
 	typ := reflect.TypeFor[Symbol]()

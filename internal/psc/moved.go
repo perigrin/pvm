@@ -52,7 +52,7 @@ func newTextEdit(old []byte, start, oldEnd int, text []byte) (textEdit, bool) {
 	return e, true
 }
 
-// shift is where what e left of sp is after it, false if e replaced where sp starts.
+// shift is where sp is after e, false if e replaced a byte at either end of it.
 func (e textEdit) shift(sp byteSpan) (byteSpan, bool) {
 	by := e.newLen - (e.oldEnd - e.start)
 	to := sp
@@ -67,16 +67,14 @@ func (e textEdit) shift(sp byteSpan) (byteSpan, bool) {
 	case sp.end >= e.oldEnd:
 		to.end += by
 	default:
-		to.end = e.start
+		return sp, false
 	}
 	to.end = max(to.end, to.start)
 	return to, true
 }
 
-// touches reports whether e changed sp or anything next to it that perl may read with it.
 func (e textEdit) touches(sp byteSpan) bool { return e.near.start <= sp.end && e.near.end >= sp.start }
 
-// onLineOf reports whether e changed a line sp is on.
 func (e textEdit) onLineOf(sp byteSpan) bool {
 	return e.lines.start < max(sp.end, sp.start+1) && e.lines.end > sp.start
 }

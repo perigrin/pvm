@@ -46,6 +46,8 @@ type NodeAnalysis struct {
 	Diagnostics []Diagnostic
 	// Symbols is the symbol table the walk filled.
 	Symbols *SymbolTable
+	// names is what TypeAt and DefinitionAt know a node by.
+	names map[cst.ID]nodeName
 }
 
 // AnalyzeNode types the parse whose root is root, over src, the source it spans. It reads the parse only through
@@ -86,7 +88,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	w.firstLoad = math.MaxInt
 	w.quoted, w.aggregate = w.wordPlaces(root)
 	w.walk(root)
-	w.res.Types, w.res.Readings, w.res.Kept, w.res.Parens = w.types, w.readingTypes, w.kept, w.parens
+	w.res.Types, w.res.Readings, w.res.Kept, w.res.Parens, w.res.names = w.types, w.readingTypes, w.kept, w.parens, w.names
 	for id, k := range w.several {
 		if _, ok := w.kept[id]; !ok {
 			w.kept[id], w.settled[id] = allReadings(k), 0

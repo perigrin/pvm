@@ -380,7 +380,7 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 	name, proto, body, lexical, our, method, hasBody := h.name, h.proto, h.body, h.lexical, h.our, h.method, h.hasBody
 	sp := n.Span()
 	sym := Symbol{Name: "&" + name, Type: types.Code, Kind: SymSubroutine, StartByte: uint32(sp.Start), EndByte: uint32(sp.End),
-		decl: n.ID(), proto: proto, parens: h.parens, body: hasBody}
+		decl: n.ID(), proto: proto, parens: h.parens, body: hasBody, written: name}
 	q, scope, key := qualify(name, w.pkg), w.st.current, sym.Name
 	switch {
 	case our:
@@ -525,6 +525,7 @@ func (w *nodeWalk[N]) declareSigVar(n N, r int) {
 		Name: v, Type: sigilTypes[v[:1]], Kind: SymVariable,
 		StartByte: uint32(sp.Start), EndByte: uint32(sp.End), decl: leaf.ID(),
 	})
+	w.nameVar(n, v, sigilTypes[v[:1]])
 }
 
 // packageStmt walks a package or class statement: `package NAME;` puts NAME in force to the end of the enclosing
@@ -604,6 +605,7 @@ func (w *nodeWalk[N]) call(n N, r int) types.Type {
 	if d, ok := w.declaredSub(name, n.Span().Start); name != "" && !std && !w.quoted[n.ID()] && (!ok || !amper && d.proto == "" && w.protoUnread(name, n.Span().Start)) {
 		w.undeclared(n, name)
 	}
+	w.nameSub(n.Child(r, 0), name, n.Span().Start)
 	if !amper && !w.checkPrototype(name, n, args) {
 		return types.Unknown
 	}
