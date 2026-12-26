@@ -194,7 +194,7 @@ func TestDocumentApplyEditSnapshotIsolation(t *testing.T) {
 		// Edits run on the owner's goroutine, as incremental didChange will.
 		o.call(func() {
 			close(editing)
-			doc := o.snap.text
+			doc := o.text
 			// Same-length edits, which fit the buffer in place, and one of
 			// them adds a line.
 			for range 50 {
@@ -233,7 +233,7 @@ func TestTextConcurrentWithOwnerEdits(t *testing.T) {
 		defer close(done)
 		for i := range 200 {
 			o.call(func() {
-				_, err := o.snap.text.ApplyEdit(0, 1, []byte{"\nm"[i%2]})
+				_, err := o.text.ApplyEdit(0, 1, []byte{"\nm"[i%2]})
 				assert.NoError(t, err)
 			})
 		}
