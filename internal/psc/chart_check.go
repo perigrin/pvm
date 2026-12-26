@@ -46,11 +46,20 @@ func newChartChecker(target string, include []string, opts infer.Options) (c *ch
 	return &chartChecker{
 		perlPath: perlPath,
 		inc: load.INC{Include: perl.Expand(perlPath, include), PERL5LIB: all[:len(all)-len(own)], Default: own,
-			Known: len(own) > 0},
+			Known: len(own) > 0, Version: dollarBracket(perl.Version(perlPath))},
 		opts:    opts,
 		indexes: map[string]*infer.NodeProjectIndex{},
 		cache:   load.NewModuleCache(),
 	}, why
+}
+
+// dollarBracket is `$]` of the perl whose Config.pm says version: "5.042000" for "5.42.0", "" where it is no version.
+func dollarBracket(version string) string {
+	var major, minor, patch int
+	if _, err := fmt.Sscanf(version, "%d.%d.%d", &major, &minor, &patch); err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%d.%03d%03d", major, minor, patch)
 }
 
 // analyze is the analysis of the file at path, whose text is source, with its #! line's -I ahead of the run's.

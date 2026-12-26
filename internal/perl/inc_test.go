@@ -107,6 +107,17 @@ func TestINCWithoutPerl(t *testing.T) {
 	assert.Equal(t, []string{lib}, INC(filepath.Join(t.TempDir(), "bin", "perl"), lib))
 }
 
+// TestVersion checks that a perl's version is its Config.pm's, and empty
+// where there is no Config.pm or no version in it.
+func TestVersion(t *testing.T) {
+	_, found := fakeInstall(t, "    archname => 'x86_64-linux',", "    version => '5.42.0',")
+	assert.Equal(t, "5.42.0", Version(found))
+	_, noLine := fakeInstall(t, "    archname => 'x86_64-linux',", "    inc_version_list => ' ',")
+	assert.Empty(t, Version(noLine))
+	assert.Empty(t, Version(filepath.Join(t.TempDir(), "bin", "perl")), "no Config.pm")
+	assert.Empty(t, Version(""), "no perl")
+}
+
 // TestIncConfigEscapes checks Config.pm values as configpm writes them:
 // it escapes each \ as \\ and each ' as \' inside the single quotes
 // (configpm, `$value =~ s!\\!\\\\!g; $value =~ s!'!\\'!g;`), and perl

@@ -118,6 +118,38 @@ func TestIncRootsReportsUnresolvedPerl(t *testing.T) {
 	assert.Empty(t, runCheck(t, plain))
 }
 
+// TestCheckUseIfPerlVersion checks that psc check decides `use if` on $]
+// by the version in the resolved perl's Config.pm: the module is loaded,
+// here to be found missing, where the condition holds, and left alone
+// where it does not. With no version there, a note says psc cannot tell.
+func TestCheckUseIfPerlVersion(t *testing.T) {
+	const cannotTell = "use if's condition is not known statically"
+	for _, c := range []struct{ name, version, cond, want string }{
+		{"the perl's own version", "5.42.0", ">= 5.042", "Can't locate Missing.pm"},
+		{"a later version", "5.42.0", ">= 5.043", ""},
+		{"an earlier version", "5.42.0", "< 5.042", ""},
+		{"no version", "", ">= 5.042", cannotTell},
+	} {
+		lib := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(lib, "if.pm"), []byte("package if;\n1;\n"), 0o644))
+		prefix := rootsInstall(t, filepath.ToSlash(lib))
+		if c.version == "" {
+			config := filepath.Join(prefix, "lib", "perl5", "5.42.0", "x86_64-linux", "Config.pm")
+			require.NoError(t, os.WriteFile(config, []byte("package Config;\nour %Config = (\n    privlibexp => '"+filepath.ToSlash(lib)+"',\n);\n"), 0o644))
+		}
+		rootsRegistry(t, map[string]string{"5.42.0": prefix})
+		file := rootsProject(t, "5.42.0")
+		require.NoError(t, os.WriteFile(file, []byte("use if $] "+c.cond+", Missing => 'foo';\nfoo(1);\n"), 0o644))
+		out, err := runCheckErr(t, file)
+		assert.Equal(t, strings.HasPrefix(c.want, "Can't"), err != nil, "%s: %s", c.name, out)
+		if c.want == "" {
+			assert.Empty(t, out, c.name)
+		} else {
+			assert.Contains(t, out, c.want, c.name)
+		}
+	}
+}
+
 // runCheck runs psc check on target and returns what it prints.
 func runCheck(t *testing.T, target string) string {
 	t.Helper()

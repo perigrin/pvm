@@ -84,8 +84,9 @@ func TestPSCCheckCleanFile(t *testing.T) {
 
 // TestPSCCheckDiagnostics verifies that psc check returns an error and emits
 // type-mismatch diagnostics when run against a file containing type errors.
-// Its `push();` is one perl refuses ("Not enough arguments for push"): the
-// parser refuses it too, and the refusal is reported on that line.
+// Its `push();` is one perl refuses ("Not enough arguments for push"): infer
+// reports it on that line in perl's words, and the rest of the file is
+// checked all the same.
 func TestPSCCheckDiagnostics(t *testing.T) {
 	diagFile := filepath.Join(testdataDir(t), "diagnostics.pl")
 	_, statErr := os.Stat(diagFile)
@@ -95,7 +96,7 @@ func TestPSCCheckDiagnostics(t *testing.T) {
 	assert.Error(t, err, "psc check on a file with errors should return a non-zero exit")
 
 	// push() with no arguments is refused: line 1 reports the refusal.
-	assert.Contains(t, stderr, "diagnostics.pl:1:1: error: perl refuses this",
+	assert.Contains(t, stderr, "diagnostics.pl:1:1: error: Not enough arguments for push",
 		"push() with no arguments is refused")
 	assert.Contains(t, stderr, "[call_arity]", "the refusal carries its code")
 
