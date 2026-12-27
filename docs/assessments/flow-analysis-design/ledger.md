@@ -346,3 +346,34 @@ the problem here because BEGIN executes during compile so $x ends up initialized
 variable is created undefined, and not that `my $x;` clears what a `BEGIN` wrote. For `=`, perigrin: "Perl also documents
 it evaluates the RHS before an assignment" (2026-12-27). perlfunc does, under `goto`: the first operand of `=` is its right-hand one. So perl does
 what is documented in both, and the types stay as they are. The question can be asked again if a real case turns up. O released O6 on reading this.
+
+## Reviews by the two projects
+
+perigrin asked the pvm session and the B::SoN session, which has Chalk too, whether each could implement the spec from its text alone. These come after
+the assessment and are no round of it.
+
+### pvm
+
+Read paper `3bfeae4` and design `a9b11a4`. Recommends **modify**: it can be built in pvm, but not from the text alone. The author ran the programs for W1 to W6
+on perl 5.44.0, and all of them do what the review says. Nothing is fixed yet; that waits for the other review, so that both read the same text.
+
+| Id | Class | Subject | Finding | Status |
+|---|---|---|---|---|
+| W1 | blocking | order of `=` | list, array and hash assignment also work out the right side first; only `+=`, `//=` and their kin pick the place first | open |
+| W2 | blocking | what may die | a write through a name that may stand for something read-only, or to an element of a locked hash, may die | open |
+| W3 | blocking | `class` | `ADJUST` and field initialisers run at `new`. The author found the order on perl to be all fields, from the top class down, and then every `ADJUST` | open |
+| W4 | blocking | methods | the order in which classes are searched is not said, nor `use mro 'c3'`, `next::method` and `$o->K::m` | open |
+| W5 | blocking | `use` | `import` and `unimport` are called with the list | open |
+| W6 | residual | subs | `sub m;` with an `AUTOLOAD`; a `my sub` is no method; an empty body or arm; a declaration is not the last statement | open |
+| G1 | blocking | reasons | which possible errors are worth a report is not said for three reasons, nor for input | open |
+| G2 | blocking | errors | "error" covers what perl accepts. Proposed by both: the spec classifies, and a checker picks the severity | open |
+| G3 | blocking | readings | what is taken from the text, when there are several readings; which facts may rule one out before types; pvm's bound of 64 | open; see F5 |
+| G4 | blocking | tests | `blessed` proves nothing, by the text; nor can a declaration say what a true result proves | open |
+| G5 | residual | constants | which operators have to be folded is not named | open |
+| C-a | residual | arrays | the spec forgets positions, against a ruling | ruled on: see the design |
+| C-b | residual | conformance | the cases are in a private repository, so pvm's CI cannot run them | for perigrin |
+| C-c | residual | pvm | places and versions replace pvm's symbol table, and do not extend it | for pvm's plan |
+
+It corrects three rows of the minute about pvm: which places a sub may write is partial, as a `my` that a named sub or a closure writes loses its type; types also lack what a
+blessed reference is made of; and constant keys are followed through a variable that holds the reference. It lists 14 kinds of declaration that `CORE.tpm`
+needs, beyond #906, #907 and #911. It did not read most of the cases.

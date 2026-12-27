@@ -62,6 +62,8 @@ All perigrin's, 2026-12-26 unless dated, in their words.
 - On `$a[$i] = $i++`: "Perl also documents it evaluates the RHS before an assignment … so $i is incremented first" (2026-12-27)
 - On what this work delivers: "we are just building the spec for the other two projects to use to implement their own
   implementations of the type inference" (2026-12-27)
+- On whether an array remembers the type at each position: "Yes probably" (2026-12-27). It follows the ruling of 2026-12-26 that the
+  pvm session quotes: "We shouldn't reduce to a single type", with `my @y = f(); # Array[Int,Undef]`. Not in the spec yet
 - On fixing the faults of the eighth round and holding the rules to the cases with a throwaway program, in place of a ninth
   round: "Yeah" (2026-12-27)
 - On whether a parameter's type comes from what callers pass or from how the sub uses
