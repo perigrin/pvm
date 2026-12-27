@@ -75,15 +75,28 @@ or a List, with a reason beside it. `Unknown` is not a result.
   of 2026-08-26, section 5: "a refinement holds only on a value that never leaves
   value-SSA"). perigrin's answer above leans this way; it is not yet a final yes.
 - `CORE.tpm`, in pvm, declares the builtins and operators for both projects, as
-  B::SoN's copy of it does now. It needs three more facts for the analysis
+  B::SoN's copy of it does now. It needs four more facts for the analysis
   (pvm #906).
 - Chalk and B::SoN get `Inf` and `NaN` as pvm has them (Chalk #754).
+
+- Code that cannot be read does not tie a variable it was given. A reference that
+  comes from such code may still lead to a tied array, so `reftype` does not prove
+  it an ArrayRef.
+
+## How far it has been checked
+
+The rules were checked three times by a reader told to break them, against perl
+5.44.0, on 2026-12-26 and 2026-12-27. The findings were 20, then 32, then 17; the
+last four serious ones and the rest are corrected, each with a program in the
+paper's tests. Nobody has read the corrections of the last round but their
+author, and no implementation has been held to the tests yet.
 
 ## Bugs filed on the way
 
 - pvm #902: `!ref` rules a glob out
 - pvm #903: a sub that calls itself has no type
 - pvm #904: `!ref` rules out an object of a class named `0`
+- pvm #907: eight lines of `CORE.tpm` leave out a value perl gives
 - Chalk #752: the lattice says no scalar can hold a glob
 
 ## Not in this design
