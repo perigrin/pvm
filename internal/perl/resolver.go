@@ -92,13 +92,15 @@ var OnVersionResolved func(version *ResolvedVersion)
 
 // ResolveVersion determines which Perl version to use based on the resolution algorithm
 // The precedence order (highest to lowest) is:
-// 1. Explicitly specified version
-// 2. Environment variables (PVM_PERL_VERSION, PLENV_VERSION, PERLBREW_PERL)
-// 3. Project-local .perl-version file
-// 4. Project-local .pvm/pvm.toml
-// 5. Script version requirements (use v5.xx)
-// 6. User-level configuration
-// 7. System Perl
+//  1. Explicitly specified version
+//  2. Environment variables (PVM_PERL_VERSION, PLENV_VERSION, PERLBREW_PERL)
+//     An explicit version or PVM_PERL_VERSION that cannot be resolved is an
+//     error; every other step falls through to the next.
+//  3. Project-local .perl-version file
+//  4. Project-local .pvm/pvm.toml
+//  5. Script version requirements (use v5.xx)
+//  6. User-level configuration
+//  7. System Perl
 func ResolveVersion(options *ResolutionOptions) (*ResolvedVersion, error) {
 	// Use default options if nil
 	if options == nil {
@@ -222,15 +224,21 @@ func ResolveVersion(options *ResolutionOptions) (*ResolvedVersion, error) {
 	}
 	if options.ExplicitVersion != "" {
 		resolved, err := resolveExplicitVersion(options.ExplicitVersion, availableVersions, cfg)
-		if err == nil && resolved != nil {
-			if options.DebugCallback != nil {
-				options.DebugCallback("Explicit version resolved", fmt.Sprintf("%s (source: explicit)", resolved.Version))
-			}
-			notifyResolved(resolved, options)
-			return resolved, nil
-		} else if options.DebugCallback != nil {
-			options.DebugCallback("Explicit version failed", err.Error())
+		if err != nil && options.ExplicitVersion == "system" {
+			resolved, err = resolveFromSystemPerl()
 		}
+		if err != nil {
+			// Asked for by name: another version would hide the mistake.
+			if options.DebugCallback != nil {
+				options.DebugCallback("Explicit version failed", err.Error())
+			}
+			return nil, err
+		}
+		if options.DebugCallback != nil {
+			options.DebugCallback("Explicit version resolved", fmt.Sprintf("%s (source: explicit)", resolved.Version))
+		}
+		notifyResolved(resolved, options)
+		return resolved, nil
 	}
 
 	// 2. Check environment variables (SESSION level)
@@ -245,6 +253,16 @@ func ResolveVersion(options *ResolutionOptions) (*ResolvedVersion, error) {
 			options.DebugCallback("Checking environment variables", envVars)
 		}
 		resolved, err := resolveFromEnvironment(availableVersions, cfg)
+		if pin := os.Getenv("PVM_PERL_VERSION"); err != nil && pin != "" {
+			// PVM_PERL_VERSION is pvm's own pin, so it holds or fails. The other
+			// variables belong to other managers and may be left over.
+			if pin == "system" {
+				resolved, err = resolveFromSystemPerl()
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
 		if err == nil && resolved != nil {
 			if options.DebugCallback != nil {
 				options.DebugCallback("Environment variable resolved", fmt.Sprintf("%s (source: %s)", resolved.Version, resolved.SourcePath))
@@ -456,6 +474,11 @@ func resolveExplicitVersion(version string, availableVersions []string, cfg *con
 	resolvedVersion, err := ResolveVersionAlias(version, aliases)
 	if err != nil {
 		return nil, err
+	}
+
+	// Fork identifiers (containing "/") are resolved via registry lookup
+	if forkResolved, forkErr := resolveForkVersion(resolvedVersion, ExplicitVersion, ""); forkResolved != nil || forkErr != nil {
+		return forkResolved, forkErr
 	}
 
 	// Check if the version is available

@@ -307,7 +307,7 @@ func findAdditionalPerls() ([]*SystemPerl, error) {
 
 // GetCurrentPerlPath returns the path to the Perl the resolver selects, the
 // same one `pvm current` reports, including the resolver's fallback to
-// system Perl (see #456 for when that fallback hides a selection).
+// system Perl.
 func GetCurrentPerlPath() (string, error) {
 	resolved, err := ResolveVersion(&ResolutionOptions{
 		SkipVersionResolved: true,
