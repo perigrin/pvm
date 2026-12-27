@@ -69,7 +69,7 @@ func TestTPMReadsCommittedDerivation(t *testing.T) {
 // derives perly's classes and precedence from CORE.tpm no times (§2.2; anti-goal 2), counted through its test hook,
 // which counts a call made on purpose.
 func TestTPMReadNeverCallsCOREGenerator(t *testing.T) {
-	core, err := os.ReadFile("../../parse/declarations/CORE.tpm")
+	core, err := os.ReadFile("../../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}

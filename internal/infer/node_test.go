@@ -393,7 +393,7 @@ func TestNodeInferCoreTablesFromTpm(t *testing.T) {
 func moduleNames(t *testing.T) *tpm.Package {
 	t.Helper()
 	all := &tpm.Package{Signatures: map[string][]ptypes.Signature{}}
-	err := filepath.WalkDir("../parse/declarations", func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir("../declarations", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || filepath.Ext(path) != ".tpm" || d.Name() == "CORE.tpm" {
 			return err
 		}

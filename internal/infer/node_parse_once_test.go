@@ -18,8 +18,8 @@ import (
 
 	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/chart/load"
+	"tamarou.com/pvm/internal/declarations"
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/parse"
 )
 
 // sppfShape is s from its root: each node's symbol, span and readings, a node met again by its number.
@@ -77,7 +77,7 @@ func brokenPrograms() []string {
 // most of which do not. A file that uses a library operator
 // and a UTF-16 one are parsed again.
 func TestAnalysisParsesOnce(t *testing.T) {
-	defer parse.OverlayDeclarations(fstest.MapFS{
+	defer declarations.OverlayDeclarations(fstest.MapFS{
 		"declarations/Lib/Add.tpm": {Data: []byte("package Lib::Add;\nsub ⊕ :infix(ADD) (Num $x, Num $y) Num;\n")},
 	})()
 	inc := load.INC{Include: []string{t.TempDir()}}

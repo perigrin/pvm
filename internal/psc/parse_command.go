@@ -11,8 +11,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"tamarou.com/pvm/internal/chart/cst"
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/parse"
 )
 
 func newParseCommand() *cobra.Command {
@@ -35,7 +35,7 @@ func newParseCommand() *cobra.Command {
 
 			// Analysed as psc check analyses it, so this is the tree check
 			// read.
-			source, err := parse.ReadSource(filename)
+			source, err := load.ReadSource(filename)
 			if err != nil {
 				return fmt.Errorf("read %s: %w", filename, err)
 			}

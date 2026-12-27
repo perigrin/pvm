@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/tpm"
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/declarations"
 	"tamarou.com/pvm/internal/perltest"
 )
 
@@ -150,7 +150,7 @@ func TestTpmHintsMatchSource(t *testing.T) {
 			t.Errorf("use %s reads %d sources for hints; want none", name, cache.sourced)
 		}
 		for _, module := range slices.Compact([]string{name, held.from}) {
-			s := newSession(inc, parse.DeclarationFile)
+			s := newSession(inc, declarations.DeclarationFile)
 			got := s.sourceHints(module)
 			if module == held.from && got.why != "" {
 				t.Errorf("%s: its import is not read: %s", module, got.why)

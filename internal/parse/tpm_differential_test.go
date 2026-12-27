@@ -61,7 +61,7 @@ func runDifferential(t *testing.T) differentialRun {
 			return nil
 		})
 	}
-	if err := walk("declarations", false); err != nil {
+	if err := walk(filepath.Join("..", "declarations"), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := walk(errorCorpus, true); err != nil {

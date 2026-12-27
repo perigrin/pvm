@@ -15,7 +15,7 @@ import (
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/recognize"
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/declarations"
 )
 
 // censusCorpora are the census corpora's roots and the files points/<corpus>.txt lists a branch point in; the test
@@ -71,7 +71,7 @@ func pathTokens(s *lex.Stream) [][3]int {
 // decided so far had a derivation when the point there was decided, and the decisions.
 func heldAt(src []byte, inc INC) (map[int]bool, []forest.Decision) {
 	b, held := Build(src), map[int]bool{}
-	c := &compiler{s: newSession(inc, parse.DeclarationFile), tab: b.tab, src: b.src, sc: &fileScope{}}
+	c := &compiler{s: newSession(inc, declarations.DeclarationFile), tab: b.tab, src: b.src, sc: &fileScope{}}
 	c.take(b)
 	_, ds := forest.Decide(b.tab, b.src, false, func(at int, p lex.Path, f func() *forest.Forest) forest.Scope {
 		held[at] = f() != nil

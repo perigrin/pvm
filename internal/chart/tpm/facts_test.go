@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"tamarou.com/pvm/internal/declarations"
 	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
@@ -157,7 +158,7 @@ var rdUndeclared = []string{"?", "->", "(", "[", "{"}
 // levels the grammar anchors.
 func coreOrder(t *testing.T) []Level {
 	t.Helper()
-	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	src, err := os.ReadFile(shippedDir + "/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +299,7 @@ func TestTPMFactsErrorDropsItsFact(t *testing.T) {
 // coreOps is every operator the shipped CORE.tpm declares, one entry per candidate line.
 func coreOps(t *testing.T) []Operator {
 	t.Helper()
-	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	src, err := os.ReadFile(shippedDir + "/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +406,7 @@ func TestTPMLevelsOtherAssocPairsRefused(t *testing.T) {
 // "CORE.tpm only (Recommended)"). LibraryLevels refuses a library's operator stating it in `<`'s chained level or `==`'s
 // chain_na level with a reason naming it; stated elsewhere, or not stated, the library's operator takes its level.
 func TestTPMLibraryNonassocInChainingLevelRefused(t *testing.T) {
-	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	src, err := os.ReadFile(shippedDir + "/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +437,7 @@ func TestTPMLibraryNonassocInChainingLevelRefused(t *testing.T) {
 // class, as RD's library reader does; a library naming XS::Parse::Infix's ADD takes its level, and CORE.tpm, which names
 // all five, reads clean.
 func TestTPMLibraryCoreClassNameRefused(t *testing.T) {
-	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	src, err := os.ReadFile(shippedDir + "/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +476,7 @@ func TestTPMCoreClassesAreClassAnchorsLessXPIs(t *testing.T) {
 	if got := slices.Sorted(maps.Keys(coreClasses)); !reflect.DeepEqual(got, want) {
 		t.Errorf("coreClasses are %v, want classAnchors less XS::Parse::Infix's, %v", got, want)
 	}
-	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	src, err := os.ReadFile(shippedDir + "/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -701,7 +702,7 @@ func nonassocSets(t *testing.T, src string) []string {
 // operators, `<`'s on isa (NCRELOP) and `=='s on <=>, cmp and ~~ (NCEQOP) (R8; A4's residual N1). A copy of CORE.tpm
 // with ne stating nonassoc, false on 5.42.0 (`$::a ne $::b ne $::c` compiles), fails it naming ne.
 func TestCOREChainingLevelNonassocSets(t *testing.T) {
-	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	src, err := os.ReadFile(shippedDir + "/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -735,14 +736,14 @@ func levelHolding(t *testing.T, levels []Level, names ...string) Level {
 // sub CORE.tpm declares, typed or by prototype alone (lock), that is a named unary by RD's shapes (subShape), but goto,
 // which states its own `:equiv(=)`, as RD resolves any named unary (A5's residual N1).
 func TestTPMEquivAnyNamedUnaryResolves(t *testing.T) {
-	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	src, err := os.ReadFile(shippedDir + "/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
 	core := readFacts(t, string(src)).Packages["CORE"]
 	var names []string
 	for _, b := range GrammarBuiltins(core) {
-		if subShape(core, b.Name) == parse.ShapeUnary && b.Name != "goto" {
+		if subShape(core, b.Name) == "unary" && b.Name != "goto" {
 			names = append(names, b.Name)
 		}
 	}
@@ -765,7 +766,7 @@ func TestTPMEquivAnyNamedUnaryResolves(t *testing.T) {
 // TestTPMNamedUnaryLevelNotKeyedOnOneName: in a copy of CORE.tpm with defined's line removed and the file tests stating
 // `:equiv(ref)`, the named-unary level still exists between `<` and `<<`, holding the file tests: no one spelling names it.
 func TestTPMNamedUnaryLevelNotKeyedOnOneName(t *testing.T) {
-	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	src, err := os.ReadFile(shippedDir + "/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -789,7 +790,7 @@ func TestTPMNamedUnaryLevelNotKeyedOnOneName(t *testing.T) {
 // TestGrammarBuiltinsShapesAreRDs: each sub's shape as GrammarBuiltins hands it to the chart grammar's generator is
 // the one RD reads from the same CORE.tpm (parse.CoreShapes), for every sub either reads.
 func TestGrammarBuiltinsShapesAreRDs(t *testing.T) {
-	src, err := os.ReadFile(declarations + "/CORE.tpm")
+	src, err := os.ReadFile(shippedDir + "/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -953,7 +954,7 @@ func TestGuards(t *testing.T) {
 		"Moose":        {"blessed": "object"},
 		"Moose::Role":  {"blessed": "object"},
 	} {
-		src, ok := parse.DeclarationFile(module)
+		src, ok := declarations.DeclarationFile(module)
 		if !ok {
 			t.Fatalf("no .tpm of %s", module)
 		}

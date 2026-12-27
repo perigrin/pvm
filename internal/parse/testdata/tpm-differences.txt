@@ -2,7 +2,7 @@
 # shipped .tpm files and the error corpus, testdata/tpm-errors: decision M1a §5.2, held by
 # TestTPMDifferentialAgainstReadDeclaration.
 #
-# One difference per line, tab-separated: the file under internal/parse/declarations, or a corpus file by its path
+# One difference per line, tab-separated: the file under internal/declarations, or a corpus file by its path
 # under internal/parse, the fact (`signature NAME`,
 # `proto NAME`, `operator SPELLING FIXITY #N`, `tag TAG NAME`, ...), `rd: ` and readDeclaration's value, `chart: ` and
 # the chart's, and the disposition, `ruled: "perigrin's words"`. "(none)" is a fact one side does not hold. A generated

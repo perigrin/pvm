@@ -13,7 +13,7 @@ import (
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/recognize"
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/declarations"
 )
 
 // againModules: Sg turns signatures on, and its unimport off; Cls does so for class, and M for every feature; Hd
@@ -43,7 +43,7 @@ func lexedAgain(t *testing.T, dir, src string) (again int, res *Result, accepted
 		t.Fatal(err)
 	}
 	b := buildFile(tab, []byte(src))
-	c := &compiler{s: newSession(INC{Include: []string{dir}}, parse.DeclarationFile), tab: tab, src: b.src, sc: &fileScope{}}
+	c := &compiler{s: newSession(INC{Include: []string{dir}}, declarations.DeclarationFile), tab: tab, src: b.src, sc: &fileScope{}}
 	c.take(b)
 	forest.Decide(tab, b.src, false, func(at int, p lex.Path, f func() *forest.Forest) forest.Scope {
 		n := len(featureHints(c.sc.hints, nil, nil))

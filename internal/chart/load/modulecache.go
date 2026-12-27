@@ -16,7 +16,7 @@ import (
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/tpm"
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/declarations"
 )
 
 // cacheLimit is the heap a ModuleCache holds at most, as sizeOf counts it.
@@ -60,14 +60,14 @@ func NewModuleCache() *ModuleCache {
 
 // LoadINC is the package's LoadINC with the modules' readings taken from c and kept in it.
 func (c *ModuleCache) LoadINC(src []byte, inc INC) *Result {
-	s := newSession(inc, parse.DeclarationFile)
+	s := newSession(inc, declarations.DeclarationFile)
 	s.cache = c
 	return s.loadFile(Build(src))
 }
 
 // ModuleFacts is the package's ModuleFacts with the modules' readings taken from c and kept in it; a nil c holds none.
 func (c *ModuleCache) ModuleFacts(module string, inc INC) (f *Facts, reason string, ok bool) {
-	s := newSession(inc, parse.DeclarationFile)
+	s := newSession(inc, declarations.DeclarationFile)
 	s.cache = c
 	e := s.module(module)
 	return e.facts, e.reason, e.facts != nil

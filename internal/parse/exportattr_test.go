@@ -211,11 +211,9 @@ func TestMooseMetaNameRenamesMeta(t *testing.T) {
 // is to be redesigned, issue 01a15f6b) -- a .tpm carrying it is an
 // unknown-attribute error, the same as any other misspelled mark.
 func TestAlwaysMarkRefused(t *testing.T) {
-	saved := declarations
-	t.Cleanup(func() { declarations = saved })
-	declarations = layeredFS{top: fstest.MapFS{"declarations/My/Always.tpm": {
+	t.Cleanup(OverlayDeclarations(fstest.MapFS{"declarations/My/Always.tpm": {
 		Data: []byte("package My::Always;\nsub f :always;\n"),
-	}}, base: saved}
+	}}))
 	want := "My::Always: sub f: unknown attribute :always"
 	var got []string
 	for _, err := range DeclarationErrors(ParseWithLoader([]byte("use My::Always;\n"), noModules)) {
@@ -286,10 +284,8 @@ func TestModuleSourceExportListStillRead(t *testing.T) {
 // nor a tag it states.
 func refusedList(t *testing.T, list, want string) {
 	t.Helper()
-	saved := declarations
-	t.Cleanup(func() { declarations = saved })
 	src := "package My::Listed;\nsub f :export () Int;\n" + list + "\nsub g () Int;\n"
-	declarations = layeredFS{top: fstest.MapFS{"declarations/My/Listed.tpm": {Data: []byte(src)}}, base: saved}
+	t.Cleanup(OverlayDeclarations(fstest.MapFS{"declarations/My/Listed.tpm": {Data: []byte(src)}}))
 	root := ParseWithLoader([]byte("use My::Listed;\nuse My::Listed qw(g);\n"), noModules)
 	if errs := DeclarationErrors(root); len(errs) != 1 || errs[0].Error() != want {
 		t.Errorf("errors %v, want %q", errs, want)
@@ -351,15 +347,13 @@ func TestModuleSourceExportListAmpersand(t *testing.T) {
 // takes perl's own lvalue, method and prototype and the declaration
 // language's; an our, :export and :export_ok.
 func TestDeclarationUnknownAttributeRefused(t *testing.T) {
-	saved := declarations
-	t.Cleanup(func() { declarations = saved })
 	for src, want := range map[string]string{
 		"sub bad :exported () Int;\n":                "My::Odd: sub bad: unknown attribute :exported",
 		"multi sub bad :export_okay () Int;\n":       "My::Odd: sub bad: unknown attribute :export_okay",
 		"our $x :exported;\n":                        "My::Odd: our $x: unknown attribute :exported; an our takes :export or :export_ok",
 		"sub fine :lvalue :method :export () Int;\n": "",
 	} {
-		declarations = layeredFS{top: fstest.MapFS{"declarations/My/Odd.tpm": {Data: []byte("package My::Odd;\n" + src)}}, base: saved}
+		t.Cleanup(OverlayDeclarations(fstest.MapFS{"declarations/My/Odd.tpm": {Data: []byte("package My::Odd;\n" + src)}}))
 		var got []string
 		for _, err := range DeclarationErrors(ParseWithLoader([]byte("use My::Odd;\n"), noModules)) {
 			got = append(got, err.Error())
@@ -375,8 +369,6 @@ func TestDeclarationUnknownAttributeRefused(t *testing.T) {
 // each other: :export against :export_ok, different tags, or a mark on
 // only some candidates.
 func TestMultiCandidatesMarkedDifferentlyRefused(t *testing.T) {
-	saved := declarations
-	t.Cleanup(func() { declarations = saved })
 	const differ = "My::Multi: multi sub f: candidates mark f differently"
 	for src, want := range map[string]string{
 		"multi sub f :export (Int $i) Str;\nmulti sub f :export_ok (Str $s) Int;\n":               differ,
@@ -385,7 +377,7 @@ func TestMultiCandidatesMarkedDifferentlyRefused(t *testing.T) {
 		"multi sub f (Int $i) Str;\nmulti sub f :export (Str $s) Int;\n":                          differ,
 		"multi sub f :export_ok(a,b) (Int $i) Str;\nmulti sub f :export_ok(b, a) (Str $s) Int;\n": "",
 	} {
-		declarations = layeredFS{top: fstest.MapFS{"declarations/My/Multi.tpm": {Data: []byte("package My::Multi;\n" + src)}}, base: saved}
+		t.Cleanup(OverlayDeclarations(fstest.MapFS{"declarations/My/Multi.tpm": {Data: []byte("package My::Multi;\n" + src)}}))
 		var got []string
 		for _, err := range DeclarationErrors(ParseWithLoader([]byte("use My::Multi;\n"), noModules)) {
 			got = append(got, err.Error())
@@ -403,8 +395,6 @@ func TestMultiCandidatesMarkedDifferentlyRefused(t *testing.T) {
 // fact from a different one -- so it is refused rather than letting the
 // last statement's type pair silently with the first's mark.
 func TestRedeclarationDisagreementRefused(t *testing.T) {
-	saved := declarations
-	t.Cleanup(func() { declarations = saved })
 	for src, refused := range map[string]bool{
 		"sub f :export (Int $i) Int;\nsub f (Str $s) Str;\n":         true,
 		"sub f (Int $i) Int;\nsub f :export (Str $s) Str;\n":         true,
@@ -414,7 +404,7 @@ func TestRedeclarationDisagreementRefused(t *testing.T) {
 		"our Int $x :export;\nour Str $x :export;\n":                 true,
 		"our Int $x :export;\nour Int $x :export;\n":                 false,
 	} {
-		declarations = layeredFS{top: fstest.MapFS{"declarations/My/Redecl.tpm": {Data: []byte("package My::Redecl;\n" + src)}}, base: saved}
+		t.Cleanup(OverlayDeclarations(fstest.MapFS{"declarations/My/Redecl.tpm": {Data: []byte("package My::Redecl;\n" + src)}}))
 		errs := DeclarationErrors(ParseWithLoader([]byte("use My::Redecl;\n"), noModules))
 		if got := len(errs) > 0; got != refused {
 			t.Errorf("%q: errors %v, want refused=%v", src, errs, refused)
@@ -428,8 +418,6 @@ func TestRedeclarationDisagreementRefused(t *testing.T) {
 // a block, declared by `use vars`, or assigned an element. A parameter
 // named like one is local and exports nothing, and %EXPORT is no list.
 func TestDeclarationExportListFormsRefused(t *testing.T) {
-	saved := declarations
-	t.Cleanup(func() { declarations = saved })
 	const tail = ": a .tpm marks each export :export or :export_ok, not in a list"
 	for src, want := range map[string][]string{
 		"our (@EXPORT) = qw(f);\n":                {"My::Odd: line 2: our @EXPORT" + tail},
@@ -448,7 +436,7 @@ func TestDeclarationExportListFormsRefused(t *testing.T) {
 		"sub g (Hash \\%EXPORT_TAGS) Int;\n":      nil,
 		"multi sub g (Array \\@EXPORT_OK) Int;\n": nil,
 	} {
-		declarations = layeredFS{top: fstest.MapFS{"declarations/My/Odd.tpm": {Data: []byte("package My::Odd;\n" + src + "sub f () Int;\n")}}, base: saved}
+		t.Cleanup(OverlayDeclarations(fstest.MapFS{"declarations/My/Odd.tpm": {Data: []byte("package My::Odd;\n" + src + "sub f () Int;\n")}}))
 		var got []string
 		for _, err := range DeclarationErrors(ParseWithLoader([]byte("use My::Odd;\n"), noModules)) {
 			got = append(got, err.Error())
@@ -465,8 +453,6 @@ func TestDeclarationExportListFormsRefused(t *testing.T) {
 // would. A .tpm reads its export marks only at top level, so one nested in
 // a block is refused rather than silently unmarked.
 func TestExportMarkInsideBlockRefused(t *testing.T) {
-	saved := declarations
-	t.Cleanup(func() { declarations = saved })
 	for src, want := range map[string]bool{
 		"{ sub f :export; }\n":                             true,
 		"BEGIN { sub f :export; }\n":                       true,
@@ -474,7 +460,7 @@ func TestExportMarkInsideBlockRefused(t *testing.T) {
 		"sub f :export;\n":                                 false,
 		"BEGIN { sub f () Int; }\nsub f :export () Int;\n": false,
 	} {
-		declarations = layeredFS{top: fstest.MapFS{"declarations/My/Nested.tpm": {Data: []byte("package My::Nested;\n" + src)}}, base: saved}
+		t.Cleanup(OverlayDeclarations(fstest.MapFS{"declarations/My/Nested.tpm": {Data: []byte("package My::Nested;\n" + src)}}))
 		errs := DeclarationErrors(ParseWithLoader([]byte("use My::Nested;\n"), noModules))
 		if refused := len(errs) > 0; refused != want {
 			t.Errorf("%q: errors %v, want refused=%v", src, errs, want)
@@ -486,15 +472,13 @@ func TestExportMarkInsideBlockRefused(t *testing.T) {
 // quoted string too, not only `qw(...)`; perl's own `use vars` reads
 // either. Both are refused, as `use vars qw(@EXPORT)` already is.
 func TestUseVarsExportListRefused(t *testing.T) {
-	saved := declarations
-	t.Cleanup(func() { declarations = saved })
 	const tail = ": a .tpm marks each export :export or :export_ok, not in a list"
 	for src, want := range map[string][]string{
 		"use vars '@EXPORT';\n":      {"My::Str: line 2: use vars @EXPORT" + tail},
 		"use vars \"@EXPORT_OK\";\n": {"My::Str: line 2: use vars @EXPORT_OK" + tail},
 		"use vars '$CRLF';\n":        nil,
 	} {
-		declarations = layeredFS{top: fstest.MapFS{"declarations/My/Str.tpm": {Data: []byte("package My::Str;\n" + src + "sub f () Int;\n")}}, base: saved}
+		t.Cleanup(OverlayDeclarations(fstest.MapFS{"declarations/My/Str.tpm": {Data: []byte("package My::Str;\n" + src + "sub f () Int;\n")}}))
 		var got []string
 		for _, err := range DeclarationErrors(ParseWithLoader([]byte("use My::Str;\n"), noModules)) {
 			got = append(got, err.Error())

@@ -21,7 +21,7 @@ import (
 // one `List[Int]`; their one `Int $time = time` parameter derives perl's
 // `;$`.
 func TestCoreLocaltimeGmtimeAreContextMultis(t *testing.T) {
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func processTimeMiscBuiltins(t *testing.T) []string {
 // for the keywordLines, which are no builtins; isa is typed by its infix
 // declaration.
 func TestCoreProcessTimeMiscBuiltinsTyped(t *testing.T) {
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestCoreProcessTimeMiscBuiltinsTyped(t *testing.T) {
 // not typed by a guess. Each keeps its prototype-only line, with no
 // return type, and the prototype table still has perl's.
 func TestCoreGlobSlotLinesStayUntyped(t *testing.T) {
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestCoreUncallableKeywordsSettled(t *testing.T) {
 	if ops := parse.CoreOperator("isa", "infix"); len(ops) == 0 || ops[0].Returns != types.Boolean {
 		t.Errorf("isa: infix declaration %+v; want one returning Boolean", ops)
 	}
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -571,9 +571,7 @@ func TestTpmDeclarationErrorsSurface(t *testing.T) {
 		t.Errorf("core table: got %v, want the declaration's error", err)
 	}
 
-	saved := declarations
-	declarations = layeredFS{top: fstest.MapFS{"declarations/Bad.tpm": {Data: bad}}, base: saved}
-	defer func() { declarations = saved }()
+	t.Cleanup(OverlayDeclarations(fstest.MapFS{"declarations/Bad.tpm": {Data: bad}}))
 	// Used directly, and from a required helper.
 	helper := func(name string) ([]byte, bool) { return []byte("use Bad;\n"), name == "./h.pl" }
 	for _, src := range []string{"use Bad;\n", "BEGIN { require './h.pl'; }\n"} {
@@ -582,9 +580,7 @@ func TestTpmDeclarationErrorsSurface(t *testing.T) {
 			t.Errorf("%q: got %v, want the declaration's error", src, errs)
 		}
 	}
-	declarations = saved
-
-	for _, e := range shippedDeclarationErrors(t, declarations) {
+	for _, e := range shippedDeclarationErrors(t) {
 		t.Error(e)
 	}
 }
@@ -595,9 +591,7 @@ func TestTpmDeclarationErrorsSurface(t *testing.T) {
 // error: the file mixing `sub f` and `multi sub f` reports none.
 func TestDeclarationWarningsReachTheRoot(t *testing.T) {
 	mix := []byte("package Mix;\nsub f (Int $x) Str;\nmulti sub f (Str $x) Int;\n")
-	saved := declarations
-	declarations = layeredFS{top: fstest.MapFS{"declarations/Mix.tpm": {Data: mix}}, base: saved}
-	defer func() { declarations = saved }()
+	t.Cleanup(OverlayDeclarations(fstest.MapFS{"declarations/Mix.tpm": {Data: mix}}))
 	helper := func(name string) ([]byte, bool) { return []byte("use Mix;\n"), name == "./h.pl" }
 	want := "Mix: sub f: declared both as sub and as multi sub; read as a multi"
 	for _, src := range []string{"use Mix;\n", "BEGIN { require './h.pl'; }\n"} {
@@ -611,14 +605,15 @@ func TestDeclarationWarningsReachTheRoot(t *testing.T) {
 	}
 }
 
-// shippedDeclarationErrors reads every declaration file in fsys as the
+// shippedDeclarationErrors reads every shipped declaration file as the
 // resolver would -- CORE.tpm in CORE's language, every other file as a
 // library's -- and returns each error and warning with its file's name.
 // Only .tpm files are declarations; a README beside them is not read.
-func shippedDeclarationErrors(t *testing.T, fsys fs.FS) []string {
+func shippedDeclarationErrors(t *testing.T) []string {
 	t.Helper()
 	var out []string
-	err := fs.WalkDir(fsys, "declarations", func(name string, d fs.DirEntry, err error) error {
+	fsys := os.DirFS("../declarations")
+	err := fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || path.Ext(name) != ".tpm" {
 			return err
 		}
@@ -627,7 +622,7 @@ func shippedDeclarationErrors(t *testing.T, fsys fs.FS) []string {
 			return err
 		}
 		read := readLibraryDeclaration
-		if name == "declarations/CORE.tpm" {
+		if name == "CORE.tpm" {
 			read = readDeclaration
 		}
 		facts := read(src, nil)

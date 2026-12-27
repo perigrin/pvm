@@ -15,8 +15,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/perl"
 )
 
@@ -140,7 +140,7 @@ func targetPerl(target string) (perlPath, why string) {
 // checkFile analyses the file at path with c and prints its diagnostics to w. It returns true if any fails the check: a
 // note, whose severity is infer.Info, does not.
 func checkFile(w interface{ Write([]byte) (int, error) }, c *chartChecker, path string) (bool, error) {
-	source, err := parse.ReadSource(path)
+	source, err := load.ReadSource(path)
 	if err != nil {
 		return false, fmt.Errorf("read %s: %w", path, err)
 	}

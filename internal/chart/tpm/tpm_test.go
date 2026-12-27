@@ -14,19 +14,19 @@ import (
 	"testing"
 )
 
-// declarations is where the shipped .tpm files live.
-const declarations = "../../parse/declarations"
+// shippedDir is where the shipped .tpm files live.
+const shippedDir = "../../declarations"
 
-// shipped is every shipped .tpm file's path, relative to declarations, and its bytes.
+// shipped is every shipped .tpm file's path, relative to shippedDir, and its bytes.
 func shipped(t *testing.T) map[string][]byte {
 	t.Helper()
 	files := map[string][]byte{}
-	err := filepath.WalkDir(declarations, func(p string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(shippedDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || filepath.Ext(p) != ".tpm" {
 			return err
 		}
 		src, err := os.ReadFile(p)
-		rel, _ := filepath.Rel(declarations, p)
+		rel, _ := filepath.Rel(shippedDir, p)
 		files[filepath.ToSlash(rel)] = src
 		return err
 	})

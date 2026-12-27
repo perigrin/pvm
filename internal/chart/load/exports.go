@@ -189,7 +189,7 @@ func declarationFacts(f *tpm.Facts) *Facts {
 	return out
 }
 
-// addXS adds the subs a module's XS source implements (parse.XSSubs): a sub it declares in Perl keeps that
+// addXS adds the subs a module's XS source implements (xsSubs): a sub it declares in Perl keeps that
 // prototype, and a package its XS names beyond the module's own is one of its packages, as RD's resolver adds them.
 func (f *Facts) addXS(module string, subs map[string]string) {
 	for _, name := range slices.Sorted(maps.Keys(subs)) {

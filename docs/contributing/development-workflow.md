@@ -14,7 +14,7 @@ Create feature branches from `pu`. Merge back to `pu` via pull request.
 
 ## The chart's generated tables
 
-A change to `internal/parse/declarations/CORE.tpm` or to the chart's grammar
+A change to `internal/declarations/CORE.tpm` or to the chart's grammar
 (`internal/chart/grammar/perly.go`, or the `.tpm` grammar's rules in
 `internal/chart/tpm/grammar.go`) needs `make chart-tables`, with what it writes
 committed beside the change. It regenerates the text tables and the committed

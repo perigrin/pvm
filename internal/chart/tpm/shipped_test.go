@@ -24,7 +24,7 @@ func TestEmbeddedCoreMatchesTpm(t *testing.T) {
 	for _, s := range shipped {
 		embedded[s.Path] = s
 	}
-	files := os.DirFS("../../parse/declarations")
+	files := os.DirFS("../../declarations")
 	err = fs.WalkDir(files, ".", func(path string, _ fs.DirEntry, err error) error {
 		if err != nil || !strings.HasSuffix(path, ".tpm") {
 			return err
