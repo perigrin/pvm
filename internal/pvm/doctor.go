@@ -331,8 +331,7 @@ func checkRegistryIntegrity(ui *ui.Output, issues *[]string, warnings *[]string)
 
 			// Special handling for system version - check the actual install path
 			if versionInfo.Source == "system" {
-				perlBinary := filepath.Join(versionInfo.InstallPath, "perl")
-				if _, err := os.Stat(perlBinary); err == nil {
+				if _, err := os.Stat(perl.SystemPerlPath(versionInfo.InstallPath)); err == nil {
 					found = true
 				}
 			} else {

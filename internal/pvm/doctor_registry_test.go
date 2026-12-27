@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"tamarou.com/pvm/internal/cli/ui"
+	"tamarou.com/pvm/internal/perl"
+	"tamarou.com/pvm/internal/platform"
 )
 
 // quietUI returns a Quiet UI suitable for tests that don't care about live
@@ -105,6 +107,33 @@ func TestCheckRegistryIntegrity_RegistryMissingButVersionsExistStillFlagsIssue(t
 		}
 		if !foundIssue {
 			t.Errorf("expected the 'Registry missing but versions directory contains installations' issue, got issues=%v warnings=%v", issues, warnings)
+		}
+	})
+}
+
+// A system perl is registered by its install root, with the program in bin.
+func TestCheckRegistryIntegrity_FindsSystemPerlUnderInstallRoot(t *testing.T) {
+	withFreshXDGDataHome(t, func(pvmDataDir string) {
+		t.Setenv("PVM_PERL_REGISTRY", "")
+		root := filepath.Join(t.TempDir(), "perl")
+		for _, dir := range []string{filepath.Join(root, "bin"), filepath.Join(pvmDataDir, "versions")} {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(root, "bin", platform.ExecutableName("perl")), nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := perl.RegisterVersion(perl.VersionInfo{Version: "5.99.0", InstallPath: root, Source: "system"}); err != nil {
+			t.Fatal(err)
+		}
+
+		var issues, warnings []string
+		if err := checkRegistryIntegrity(quietUI(), &issues, &warnings); err != nil {
+			t.Fatal(err)
+		}
+		if len(issues) != 0 || len(warnings) != 0 {
+			t.Errorf("a system perl that is there was reported: issues %q, warnings %q", issues, warnings)
 		}
 	})
 }
