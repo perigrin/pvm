@@ -417,7 +417,31 @@ programs on perl 5.44.0, and all of them do what it says. The answers are in pap
 | N3 | blocking | constants | a constant may get its value while the program is compiled, which a reader of source cannot know | answered as proposed: it is an input |
 | N4 | residual | `next::method` | is there only if `mro` is loaded, which its case did not do | answered. The author ran every case without the test program, and no other depends on it |
 
+### pvm, second look
+
+Read paper `8669867`, before the corrections for the second look above. Recommends **modify**: small edits, and none to the approach. It releases W1, W3, G2, G4, G5 and C-a, W6 but for P4,
+and most of G1. Its 25 programs pass on perl 5.44.0, and so do the claims it ran elsewhere. Its own numbers are N1 to N12; they are P1 to P12 here. The answers are in paper `3c566e7`; the reviewer has not read them.
+
+| Id | Class | Subject | Finding | Status |
+|---|---|---|---|---|
+| P1 | blocking | elements | the same as N1 above | answered there |
+| P2 | blocking | all code is read | functions that perl itself defines, handles by their bareword, a Scalar that is a handle, and `->&m` had no rule, and so gave None | answered |
+| P3 | blocking | constants | a dropped arm leaves its statement behind, which gives the value of the test | answered |
+| P4 | blocking | methods | `sub m;` ends the search, and does not pass it on to the class above | answered; the correction for W6 was wrong |
+| P5 | blocking | methods | `SUPER::m` follows the order of the package it is written in | answered; the author found the same for `$o->K::m` |
+| P6 | residual | proofs | `defined &$x`, `exists &$x` and `\&$x` come back on undef | answered |
+| P7 | blocking | what may die | filling a hash, and writing a variable of perl's own | answered |
+| P8 | blocking | methods | the same as N2 above | answered there |
+| P9 | residual | `use` | `use M 1.0` calls `VERSION` | answered |
+| P10 | residual | arrays | `shift @y` and `my ($p, $q) = @y` lose the positions, which reports ordinary code | for perigrin |
+| P11 | residual | constants | the same as N3 above | answered there |
+| P12 | residual | Void | the paper gives it one value, the empty list | answered |
+| G1 | residual | reasons | none for a Str that the program makes | answered: "computed", which is not worth saying |
+| G3 | blocking | readings | which finished types rule a reading out, and what a piece is; and refusing a program past a bound is too hard for an editor | answered as proposed. No case: a file of perl programs cannot hold two readings |
+
+Last statements that are empty, as `{ ; }`, are in the text too.
+
 ### What the author did with both
 
 30 programs joined the paper's tests, which are now 317. All pass on perl 5.44.0. The throwaway program that applies the rules has the new ones as well: it gives the expected type at every
-mark, in six orders of work. No earlier expectation had to change. The second look added seven programs, so there are 324. The pvm session has not read the corrected text yet.
+mark, in six orders of work. No earlier expectation had to change. The second looks added seven programs and then 16, so there are 340. Neither project has read the answers to its second look.
