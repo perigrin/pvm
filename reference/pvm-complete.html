@@ -27,6 +27,7 @@
         <li><a href="/reference/pvm.html">Reference</a></li>
         <li><a href="/guides/index.html">Guides</a></li>
         <li><a href="/papers/index.html">Papers</a></li>
+        <li><a href="/releases.html">Releases</a></li>
         <li><a href="/why-pvm.html">Why PVM</a></li>
         <li><a href="https://github.com/perigrin/pvm">GitHub</a></li>
       </ul>
@@ -35,7 +36,7 @@
 
   <main>
     <h1>PVM Complete Reference</h1>
-    <p>Every command, every flag, every option. See <a href="pvm.html">pvm</a> for the concise version.</p>
+    <p>The commands and their options. See <a href="pvm.html">pvm</a> for the concise version. Every command also takes <code>--help</code>, <code>--verbose</code>, and <code>--quiet</code>.</p>
 
     <pre><code>pvm &lt;command&gt; [flags] [args...]</code></pre>
 
@@ -44,26 +45,28 @@
     <dl>
       <dt><code>install [version]</code></dt>
       <dd>
-        Install a Perl version. Accepts a version number, a partial version, or a URL. Downloads a binary release by default; falls back to building from source if no binary is available.
+        Install a Perl version. Accepts a full version number, <code>latest</code>, or <code>latest-dev</code>. Downloads a binary release by default; falls back to building from source if no binary is available.
         <dl>
-          <dt><code>--source</code></dt>
-          <dd>Force a source build even when a binary is available.</dd>
+          <dt><code>--source &lt;file&gt;</code></dt>
+          <dd>Build from this source archive instead of downloading one.</dd>
           <dt><code>--prefix &lt;path&gt;</code></dt>
-          <dd>Install to a custom prefix instead of the default PVM root.</dd>
+          <dd>Install to a custom prefix instead of PVM's own <code>versions</code> directory.</dd>
           <dt><code>--jobs &lt;n&gt;</code></dt>
           <dd>Number of parallel make jobs during a source build. Default: number of CPUs.</dd>
           <dt><code>--test</code></dt>
           <dd>Run the Perl test suite after a source build.</dd>
           <dt><code>--skip-build</code></dt>
-          <dd>Download only; do not build or install.</dd>
+          <dd>Skip the build and import an existing installation.</dd>
           <dt><code>--binary-only</code></dt>
           <dd>Fail if no binary release is available for the requested version.</dd>
-          <dt><code>--prefer-binary</code></dt>
+          <dt><code>-B, --prefer-binary</code></dt>
           <dd>Use a binary release when available; fall back to source otherwise. This is the default.</dd>
           <dt><code>--force-source</code></dt>
-          <dd>Alias for <code>--source</code>.</dd>
+          <dd>Build from source even when a binary is available.</dd>
+          <dt><code>--include-dev</code></dt>
+          <dd>Consider development versions when resolving <code>latest</code>.</dd>
           <dt><code>--mirror &lt;url&gt;</code></dt>
-          <dd>Override the binary mirror URL for this installation.</dd>
+          <dd>Override the download mirror URL for this installation.</dd>
           <dt><code>--skip-cache</code></dt>
           <dd>Re-download even if a cached download exists.</dd>
           <dt><code>--skip-checksum</code></dt>
@@ -75,12 +78,12 @@
 
       <dt><code>use [version[@library]]</code></dt>
       <dd>
-        Activate a Perl version in the current shell session. The optional <code>@library</code> suffix selects a local::lib library directory. Outputs shell code; must be evaluated via <code>eval "$(pvm use ...)"</code> or the shell integration.
+        Activate a Perl version in the current shell session. The optional <code>@library</code> suffix selects a named environment (see <code>env</code>). Requires shell integration.
       </dd>
 
       <dt><code>global [version]</code></dt>
       <dd>
-        Set the global default Perl version, written to <code>~/.pvm/version</code>. Accepts a version string or the special value <code>system</code> to defer to the system Perl. With no argument, prints the current global version.
+        Set the global default Perl version, written to <code>~/.config/pvm/pvm.toml</code>. Accepts an installed version or the special value <code>system</code> to defer to the system Perl.
         <dl>
           <dt><code>--unset</code></dt>
           <dd>Remove the global version setting, reverting to system Perl.</dd>
@@ -89,7 +92,7 @@
 
       <dt><code>local [version]</code></dt>
       <dd>
-        Set the local Perl version for the current directory, written to <code>.perl-version</code>. With no argument, prints the current local version.
+        Set the local Perl version for the current directory, written to <code>.perl-version</code>. The version must be installed.
         <dl>
           <dt><code>--unset</code></dt>
           <dd>Remove the <code>.perl-version</code> file.</dd>
@@ -98,12 +101,12 @@
 
       <dt><code>versions</code> (alias: <code>list</code>)</dt>
       <dd>
-        List all installed Perl versions. Marks the active version.
+        List all installed Perl versions. <code>pvm current</code> shows the active one.
         <dl>
           <dt><code>--paths</code></dt>
           <dd>Show the installation path for each version.</dd>
           <dt><code>--source</code></dt>
-          <dd>Show how each version was installed (binary or source).</dd>
+          <dd>Show how and when each version was installed.</dd>
           <dt><code>--format &lt;text|json&gt;</code></dt>
           <dd>Output format. Default: <code>text</code>.</dd>
         </dl>
@@ -111,10 +114,12 @@
 
       <dt><code>available</code></dt>
       <dd>
-        List Perl versions available to install from the configured mirrors.
+        List Perl versions available to install.
         <dl>
           <dt><code>--include-dev</code></dt>
-          <dd>Include development and release-candidate versions.</dd>
+          <dd>Include development versions.</dd>
+          <dt><code>--remote &lt;name&gt;</code></dt>
+          <dd>List versions from a fork remote (see <code>remote</code>).</dd>
           <dt><code>--format &lt;text|json|plain&gt;</code></dt>
           <dd>Output format. Default: <code>text</code>.</dd>
         </dl>
@@ -127,36 +132,41 @@
           <dt><code>--bare</code></dt>
           <dd>Print the version string only, no labels.</dd>
           <dt><code>--detailed</code></dt>
-          <dd>Include source, path, and configuration summary.</dd>
+          <dd>Include the source, path, and status of the version.</dd>
           <dt><code>--json</code></dt>
           <dd>Output as JSON.</dd>
           <dt><code>--path</code></dt>
-          <dd>Print the path to the perl binary.</dd>
+          <dd>Add the path to the perl binary to the output.</dd>
           <dt><code>--validate</code></dt>
-          <dd>Exit non-zero if the active version is not installed.</dd>
+          <dd>Check the active version and show warnings.</dd>
         </dl>
       </dd>
 
       <dt><code>uninstall [version]</code></dt>
-      <dd>Remove an installed Perl version and its entire directory tree.</dd>
+      <dd>Remove an installed Perl version and its entire directory tree, after asking.
+        <dl>
+          <dt><code>--force</code></dt>
+          <dd>Do not ask.</dd>
+        </dl>
+      </dd>
 
-      <dt><code>resolve [version]</code></dt>
-      <dd>Resolve a version string (partial, alias, or range) to the best matching installed version and print it. Useful for scripting.</dd>
+      <dt><code>perl resolve [version]</code></dt>
+      <dd>Show the version PVM would use here, where it comes from, and the path to its perl.</dd>
 
       <dt><code>detect-version</code></dt>
-      <dd>Walk up the directory tree from the current directory looking for a <code>.perl-version</code> file and print the version it contains.</dd>
+      <dd>Walk up the directory tree from the current directory looking for a <code>.perl-version</code> file and print its path.</dd>
 
-      <dt><code>download [version]</code></dt>
+      <dt><code>perl download [version]</code></dt>
       <dd>Download the source archive for a Perl version without building or installing it.</dd>
 
       <dt><code>rehash</code></dt>
       <dd>
-        Regenerate the shims in <code>~/.pvm/shims</code> so newly installed executables are visible on <code>PATH</code>.
+        Update <code>PATH</code> to the active Perl version, as happens when you change directories. Requires shell integration.
         <dl>
           <dt><code>--dry-run</code></dt>
-          <dd>Show what would be done without making changes.</dd>
+          <dd>Show what the new <code>PATH</code> would be without setting it.</dd>
           <dt><code>--verbose</code></dt>
-          <dd>Print each shim as it is created or removed.</dd>
+          <dd>Print details of the update.</dd>
         </dl>
       </dd>
     </dl>
@@ -164,21 +174,38 @@
     <h2>Build &amp; Import</h2>
 
     <dl>
-      <dt><code>build-perl [version|URL]</code></dt>
+      <dt><code>perl build [version|URL]</code></dt>
       <dd>
-        Build Perl from source. Accepts a version number or a direct URL to a source tarball.
+        Build Perl from source and install it. Accepts a version number or a direct URL to a source tarball. The old name, <code>build-perl</code>, is deprecated.
         <dl>
           <dt><code>--jobs &lt;n&gt;</code></dt>
           <dd>Number of parallel make jobs. Default: number of CPUs.</dd>
           <dt><code>--prefix &lt;path&gt;</code></dt>
           <dd>Installation prefix for the build output.</dd>
-          <dt><code>--configure-args &lt;args&gt;</code></dt>
-          <dd>Extra arguments to pass to <code>Configure</code>.</dd>
+          <dt><code>--configure-options &lt;option&gt;</code></dt>
+          <dd>Additional option to pass to <code>Configure</code>. Repeatable.</dd>
+          <dt><code>--build-only</code></dt>
+          <dd>Build without installing.</dd>
+          <dt><code>--output-dir &lt;path&gt;</code></dt>
+          <dd>Build output directory.</dd>
+          <dt><code>--relocatable=false</code></dt>
+          <dd>Build a Perl tied to its install prefix. By default the build can be moved.</dd>
+          <dt><code>--test</code></dt>
+          <dd>Run the Perl test suite after building.</dd>
         </dl>
       </dd>
 
       <dt><code>install-perl</code></dt>
-      <dd>Install Perl from a pre-built archive, a local directory, or a URL. Intended for use after <code>build-perl</code> or when integrating externally built binaries.</dd>
+      <dd>Install Perl from a pre-built archive, a local directory, or a URL. Intended for use after <code>perl build --build-only</code> or when integrating externally built binaries.
+        <dl>
+          <dt><code>--from-build</code></dt>
+          <dd>Install from a build directory.</dd>
+          <dt><code>--force</code></dt>
+          <dd>Install even if the version already exists.</dd>
+          <dt><code>--version &lt;version&gt;</code></dt>
+          <dd>Override version detection.</dd>
+        </dl>
+      </dd>
 
       <dt><code>import-system</code></dt>
       <dd>
@@ -188,6 +215,9 @@
           <dd>Re-import even if the system Perl is already registered.</dd>
         </dl>
       </dd>
+
+      <dt><code>remote add &lt;name&gt; &lt;url&gt;</code>, <code>remote list</code>, <code>remote remove &lt;name&gt;</code></dt>
+      <dd>Manage other sources of Perl releases, such as a fork of perl.</dd>
     </dl>
 
     <h2>Project Management</h2>
@@ -195,24 +225,26 @@
     <dl>
       <dt><code>workspace init [name]</code></dt>
       <dd>
-        Initialize a PVM-managed project in the current directory. Creates <code>pvm.toml</code> and optionally a starter layout.
+        Initialize a PVM-managed project: in a new directory of that name, or in the current directory if you give no name. Creates <code>.perl-version</code>, <code>cpanfile</code>, <code>pvm.toml</code>, <code>.gitignore</code>, <code>lib/</code>, and <code>t/</code>.
         <dl>
           <dt><code>--template &lt;name&gt;</code></dt>
           <dd>Use a named project template. See <code>workspace templates</code> for available names.</dd>
           <dt><code>--force</code></dt>
-          <dd>Overwrite an existing <code>pvm.toml</code>.</dd>
+          <dd>Initialize even if the directory is not empty or has workspace files.</dd>
         </dl>
       </dd>
 
       <dt><code>workspace status</code></dt>
-      <dd>Show the status of the current workspace: active Perl version, installed modules, and any pending changes relative to the lockfile.</dd>
+      <dd>Show the status of the current workspace: Perl version, dependency files, local library, and configuration. <code>--json</code> prints the project's details as JSON.</dd>
 
       <dt><code>workspace doctor</code></dt>
       <dd>
-        Check the workspace for configuration problems, missing dependencies, and version mismatches.
+        Check the workspace: Perl version, dependency files, configuration, and version control.
         <dl>
           <dt><code>--fix</code></dt>
           <dd>Automatically resolve detected problems where possible.</dd>
+          <dt><code>--json</code></dt>
+          <dd>Output results as JSON.</dd>
         </dl>
       </dd>
 
@@ -220,18 +252,19 @@
       <dd>List available project templates and their descriptions.</dd>
 
       <dt><code>workspace validate</code></dt>
-      <dd>Validate <code>pvm.toml</code> against the schema and report any errors.</dd>
+      <dd>Not yet available.</dd>
+
+      <dt><code>build</code>, <code>dev</code></dt>
+      <dd>Not yet available.</dd>
 
       <dt><code>test [pattern]</code></dt>
       <dd>
-        Run tests for the current project. Discovers test files automatically; accepts an optional glob pattern to filter.
+        Run tests for the current project. Discovers test files automatically; accepts an optional pattern, a regular expression matched against file names.
         <dl>
           <dt><code>--verbose</code></dt>
           <dd>Print each test as it runs.</dd>
-          <dt><code>--parallel</code></dt>
-          <dd>Run tests in parallel.</dd>
-          <dt><code>--coverage</code></dt>
-          <dd>Collect code coverage data using Devel::Cover.</dd>
+          <dt><code>--parallel</code>, <code>--coverage</code></dt>
+          <dd>Accepted, but have no effect in the current release.</dd>
           <dt><code>--perl &lt;version&gt;</code></dt>
           <dd>Run tests under a specific Perl version.</dd>
           <dt><code>--test-dir &lt;path&gt;</code></dt>
@@ -258,18 +291,18 @@
 
     <dl>
       <dt><code>tool add [tool[@version]]</code></dt>
-      <dd>Install a Perl tool (a CPAN distribution that provides executables) into the PVM tools directory, isolated from project dependencies.</dd>
+      <dd>Install a Perl tool (a CPAN distribution that provides executables) into the PVM tools directory, isolated from project dependencies. All <code>tool</code> commands take <code>--local</code> to work on the current project's tools instead.</dd>
 
-      <dt><code>tool run</code></dt>
+      <dt><code>tool run [tool] [args...]</code></dt>
       <dd>Run a managed tool without adding it to the active environment's PATH.</dd>
 
       <dt><code>tool list</code></dt>
       <dd>List installed tools and their versions.</dd>
 
-      <dt><code>tool upgrade</code></dt>
-      <dd>Upgrade all installed tools to their latest available versions.</dd>
+      <dt><code>tool upgrade [tool]</code></dt>
+      <dd>Upgrade an installed tool to its latest version.</dd>
 
-      <dt><code>tool uninstall</code></dt>
+      <dt><code>tool uninstall [tool]</code></dt>
       <dd>Remove a managed tool.</dd>
 
       <dt><code>tool shim install</code></dt>
@@ -284,111 +317,81 @@
       <dt><code>tool shim status</code></dt>
       <dd>Show whether shim integration is active and which tools have shims.</dd>
 
-      <dt><code>tool lsp</code></dt>
-      <dd>LSP server integration for tools. Not yet available.</dd>
+      <dt><code>tool lsp</code>, <code>tool mcp</code></dt>
+      <dd>Not yet available. PSC has its own LSP server: <a href="psc.html"><code>psc lsp</code></a>.</dd>
     </dl>
 
     <h2>Environment Management</h2>
 
     <dl>
       <dt><code>env list</code></dt>
-      <dd>List named persistent execution environments and their active Perl version.</dd>
+      <dd>List named persistent execution environments. <code>pvx --name</code> creates them.</dd>
 
       <dt><code>env activate [name]</code></dt>
-      <dd>Activate a named environment in the current shell. Outputs shell code; must be evaluated.</dd>
+      <dd>Put a named environment's commands on <code>PATH</code> in the current shell. Requires shell integration.</dd>
 
       <dt><code>env remove [name]</code></dt>
-      <dd>Delete a named environment and its module directory.</dd>
+      <dd>Delete a named environment and its modules, after asking.</dd>
 
       <dt><code>env info [name]</code></dt>
-      <dd>Show details about a named environment: Perl version, path, installed modules.</dd>
+      <dd>Show details about a named environment: path, creation time, commands.</dd>
     </dl>
 
     <h2>Shell Integration</h2>
 
     <dl>
       <dt><code>init [shell]</code></dt>
-      <dd>Emit shell initialization code. When <code>shell</code> is omitted, auto-detects the current shell. Add <code>eval "$(pvm init)"</code> to your shell profile. Supports <code>bash</code>, <code>zsh</code>, <code>fish</code>, and <code>pwsh</code>.</dd>
+      <dd>Emit shell initialization code. When <code>shell</code> is omitted, auto-detects the current shell. Add <code>eval "$(pvm init)"</code> to your shell profile. Supports <code>bash</code>, <code>zsh</code>, <code>fish</code>, and <code>powershell</code>.</dd>
 
       <dt><code>shell setup</code></dt>
-      <dd>Interactive shell setup wizard. Detects the current shell, edits the profile file, and verifies the integration.</dd>
+      <dd>Print the line to add to your shell profile.</dd>
 
-      <dt><code>completion</code></dt>
-      <dd>Generate shell completion scripts for the current or specified shell. Pipe to a file and source it, or follow the printed instructions.</dd>
+      <dt><code>completion &lt;shell&gt;</code></dt>
+      <dd>Generate shell completion scripts for <code>bash</code>, <code>zsh</code>, <code>fish</code>, or <code>powershell</code>. Write the output to a file and source it.</dd>
     </dl>
 
     <h2>Self Management</h2>
 
     <dl>
       <dt><code>self</code></dt>
-      <dd>Self-management command group. Subcommands manage the PVM binary itself.</dd>
-
-      <dt><code>update</code></dt>
-      <dd>
-        Update the PVM binary to the latest release.
-        <dl>
-          <dt><code>--dry-run</code></dt>
-          <dd>Check for an update and report what would happen without downloading or replacing.</dd>
-          <dt><code>--no-backup</code></dt>
-          <dd>Do not keep a backup of the previous binary.</dd>
-          <dt><code>--no-rollback</code></dt>
-          <dd>Do not restore the previous binary if the update fails.</dd>
-          <dt><code>--prerelease</code></dt>
-          <dd>Allow updating to pre-release versions.</dd>
-          <dt><code>--token &lt;token&gt;</code></dt>
-          <dd>GitHub personal access token for accessing private or rate-limited releases.</dd>
-          <dt><code>--ignore-install-method</code></dt>
-          <dd>Update even when PVM was installed by a package manager or other external method.</dd>
-        </dl>
-      </dd>
-
-      <dt><code>auto-update [enable|disable|config|check|status]</code></dt>
-      <dd>
-        Manage automatic background update checks.
-        <dl>
-          <dt><code>enable</code></dt>
-          <dd>Enable automatic update checks.</dd>
-          <dt><code>disable</code></dt>
-          <dd>Disable automatic update checks.</dd>
-          <dt><code>config</code></dt>
-          <dd>Show or edit auto-update configuration (interval, channel, token).</dd>
-          <dt><code>check</code></dt>
-          <dd>Run an update check immediately without waiting for the next scheduled check.</dd>
-          <dt><code>status</code></dt>
-          <dd>Show whether auto-update is enabled, the last check time, and any pending update.</dd>
-        </dl>
-      </dd>
+      <dd>Self-management command group. PVM does not update itself: to upgrade, install a <a href="../getting-started.html">new release</a> over the old one.</dd>
 
       <dt><code>version</code></dt>
-      <dd>Print the PVM version string and exit.</dd>
+      <dd>Print the PVM version. <code>--bare</code> prints the version string only, <code>--detailed</code> adds the release notes, and <code>--current</code> shows the active Perl version instead.</dd>
 
-      <dt><code>doctor</code></dt>
+      <dt><code>self doctor</code></dt>
       <dd>
         Diagnose common PVM installation and configuration issues.
         <dl>
           <dt><code>--fix</code></dt>
           <dd>Attempt to automatically resolve detected issues.</dd>
+          <dt><code>--dry-run</code></dt>
+          <dd>Preview the fixes without making changes.</dd>
+          <dt><code>--rollback</code></dt>
+          <dd>Undo the most recent fixes.</dd>
+          <dt><code>--yes</code></dt>
+          <dd>Skip confirmation prompts.</dd>
         </dl>
       </dd>
 
-      <dt><code>changelog</code></dt>
-      <dd>Display the full PVM changelog.</dd>
+      <dt><code>self changelog</code></dt>
+      <dd>Display the notes of recent releases. <code>--limit &lt;n&gt;</code> sets how many (default: 10), and <code>--prerelease</code> includes pre-releases.</dd>
 
-      <dt><code>release-notes [version]</code></dt>
-      <dd>Display release notes for a specific version. Defaults to the current version.</dd>
+      <dt><code>self release-notes [version]</code></dt>
+      <dd>Display release notes for a specific version. <code>--latest</code> shows those of the latest release, and <code>--prerelease</code> includes pre-releases.</dd>
 
-      <dt><code>shims-dir</code></dt>
-      <dd>Print the path to the PVM shims directory. Useful for configuring <code>PATH</code> manually.</dd>
+      <dt><code>self symlinks create</code>, <code>self symlinks verify</code></dt>
+      <dd>Create or check the <code>pvx</code>, <code>pm</code>, and <code>psc</code> commands beside the <code>pvm</code> binary.</dd>
 
-      <dt><code>upload-binary [directory]</code></dt>
-      <dd>Upload built binaries to the release mirror. Maintainer command; requires appropriate credentials.</dd>
+      <dt><code>perl upload [archive]</code></dt>
+      <dd>Upload built Perl binaries to a GitHub release or a mirror. Maintainer command; requires appropriate credentials.</dd>
     </dl>
 
     <h2>Configuration</h2>
 
     <dl>
       <dt><code>config</code></dt>
-      <dd>Read, write, and manage PVM configuration. Without a subcommand, prints the active configuration. Subcommands: <code>get &lt;key&gt;</code>, <code>set &lt;key&gt; &lt;value&gt;</code>, <code>unset &lt;key&gt;</code>, <code>list</code>, <code>edit</code> (open in <code>$EDITOR</code>).</dd>
+      <dd>Read, write, and manage PVM configuration. Subcommands: <code>show</code> (the active configuration), <code>sources</code>, <code>get &lt;key&gt;</code>, <code>set &lt;key&gt; &lt;value&gt;</code>, <code>unset &lt;key&gt;</code>, <code>init</code>, <code>generate</code>, <code>validate</code>, <code>diff</code>, <code>backup</code>, <code>restore</code>, <code>list-backups</code>. See the <a href="../guides/configuration.html">Configuration guide</a>.</dd>
     </dl>
 
     <h2>Internal Commands</h2>
@@ -397,13 +400,13 @@
 
     <dl>
       <dt><code>sh-use [version[@library]]</code> (internal)</dt>
-      <dd>Generate the shell code needed to activate a Perl version and optional local::lib library in the current shell session. Called by the <code>pvm use</code> shell function created by <code>pvm init</code>.</dd>
+      <dd>Generate the shell code needed to activate a Perl version and optional named environment in the current shell session. Called by the <code>pvm use</code> shell function created by <code>pvm init</code>.</dd>
 
       <dt><code>sh-env-activate [name]</code> (internal)</dt>
       <dd>Generate the shell code needed to activate a named environment. Called by the <code>pvm env activate</code> shell function.</dd>
 
       <dt><code>show-alerts</code> (internal)</dt>
-      <dd>Check whether there are pending alerts or notices to display in the user's terminal (e.g. available updates, deprecation warnings). Called during shell initialization. Exits zero silently when there is nothing to show.</dd>
+      <dd>Check whether there are pending alerts or notices to display in the user's terminal (e.g. a project that wants another Perl version). Called during shell initialization. Exits zero silently when there is nothing to show.</dd>
     </dl>
 
     <h2>Help System</h2>

@@ -27,6 +27,7 @@
         <li><a href="/reference/pvm.html">Reference</a></li>
         <li><a href="/guides/index.html">Guides</a></li>
         <li><a href="/papers/index.html">Papers</a></li>
+        <li><a href="/releases.html">Releases</a></li>
         <li><a href="/why-pvm.html">Why PVM</a></li>
         <li><a href="https://github.com/perigrin/pvm">GitHub</a></li>
       </ul>
@@ -36,59 +37,43 @@
   <main>
     <section>
       <h1>Why PVM</h1>
-      <p>PVM brings modern tooling standards to Perl. The same quality of developer experience that Python developers enjoy — lockfiles, isolated execution, inline script metadata, static analysis — available today, in a single binary.</p>
+      <p>PVM brings modern tooling standards to Perl. The same quality of developer experience that Python developers enjoy — lockfiles, isolated execution, static analysis — available today, in a single binary.</p>
     </section>
 
     <!-- Coming from plenv/perlbrew -->
     <section>
       <h2>Coming from plenv or perlbrew</h2>
-      <p>If you already use plenv or perlbrew, PVM will feel immediately familiar. It reads <code>.perl-version</code> files, understands your existing installations, and slots into your current workflow without disruption.</p>
-      <pre><code>pvm import-system           # Import your existing system Perl
-pvm versions                # See all available versions
-pvm use 5.40.2              # Switch — same as plenv use</code></pre>
+      <p>If you already use plenv or perlbrew, PVM will feel immediately familiar. It reads <code>.perl-version</code> files, and the first <code>pvm init</code> imports the Perl versions you installed with either tool.</p>
+      <pre><code>eval "$(pvm init)"          # Set up the shell; imports on first run
+pvm versions                # See your installed versions
+pvm use 5.40.2              # Switch this shell</code></pre>
       <p>The difference is what PVM adds on top of version management.</p>
 
       <h3>Module management with lockfiles</h3>
       <p>plenv and perlbrew manage Perl versions. For modules you reach for cpanm separately. PVM includes <code>pm</code>, a module manager that works with <code>cpanfile</code> and produces a <code>cpanfile.snapshot</code> for reproducible installs — no separate tooling needed.</p>
       <pre><code>pm install Mojolicious      # Install a module
-pm add DBI                  # Add to cpanfile
+pm add DBI                  # Add to cpanfile and install
 pm sync                     # Reproduce a locked install</code></pre>
 
       <h3>Isolated script execution</h3>
-      <p><code>pvx</code> runs scripts in isolated environments with automatic dependency detection. You choose the isolation level: global (use the active Perl), local (project deps only), or clean (a fresh environment). plenv and perlbrew have no equivalent.</p>
-      <pre><code>pvx app.pl                          # Auto-detect deps, run
-pvx --require DBI --require Moo app.pl
-pvx --isolation clean script.pl     # Completely fresh environment</code></pre>
-
-      <h3>Inline script metadata</h3>
-      <p>Declare dependencies directly inside your script. PVM supports both a comment format and a POD block format. <code>pvx</code> reads these automatically — no separate <code>cpanfile</code> needed for standalone scripts.</p>
-      <pre><code># /// pvm
-# [dependencies]
-# requires = ["Mojolicious", "DBI"]
-# ///
-
-use Mojolicious;
-use DBI;</code></pre>
-      <pre><code>=begin pvm
-
-[dependencies]
-requires = ["Mojolicious"]
-
-=end pvm</code></pre>
+      <p><code>pvx</code> runs scripts in isolated environments. You choose the isolation level: clean (your <code>PERL5LIB</code> is set aside; the default), local (a temporary library is put ahead of it), or global (the environment as it is). plenv and perlbrew have no equivalent.</p>
+      <pre><code>pvx app.pl                          # Clean environment
+pvx --isolation global app.pl       # Your environment, unchanged
+pvx --name myproject app.pl         # A named environment that persists</code></pre>
 
       <h3>Static analysis</h3>
-      <p><code>psc</code> performs type inference on your Perl code without requiring any annotations. It catches type mismatches, suggests guard patterns, and serves diagnostics to your editor via LSP. Nothing else in the Perl ecosystem does this.</p>
-      <pre><code>psc check lib/              # Type-check a directory
-psc analyze lib/MyModule.pm # Detailed analysis
+      <p><code>psc</code> performs type inference on your Perl code without requiring any annotations. It reports syntax errors, wrong argument counts, and type mismatches, and serves them to your editor via LSP.</p>
+      <pre><code>psc check -Ilib lib/        # Type-check a directory
+psc analyze lib/MyModule.pm # List the modules a file loads
 psc lsp                     # Start the LSP server</code></pre>
 
       <h3>Single binary, no bootstrap</h3>
-      <p>plenv and perlbrew are shell scripts that need a working Perl to install themselves. PVM is a compiled Go binary. Download it, make it executable, run it. No Perl required to manage Perl.</p>
+      <p>plenv is a set of shell scripts, and perlbrew is a Perl program. PVM is a compiled Go binary. Download it, make it executable, run it. No Perl required to manage Perl.</p>
     </section>
 
     <!-- Feature parity with modern tooling -->
     <section>
-      <h2>Feature parity with modern tooling</h2>
+      <h2>How it compares with modern tooling</h2>
       <p>The best language tooling today is fast, self-contained, and complete. PVM brings that standard to Perl. Here's how it compares across ecosystems.</p>
 
       <table>
@@ -121,7 +106,7 @@ psc lsp                     # Start the LSP server</code></pre>
           </tr>
           <tr>
             <td>Script Execution</td>
-            <td><code>pvx</code> with auto-detect deps</td>
+            <td><code>pvx</code></td>
             <td><code>uv run</code></td>
             <td><code>npx</code> / <code>bunx</code></td>
           </tr>
@@ -145,7 +130,7 @@ psc lsp                     # Start the LSP server</code></pre>
           </tr>
           <tr>
             <td>Inline Metadata</td>
-            <td><code># /// pvm</code> + <code>=begin pvm</code></td>
+            <td><a href="guides/inline-scripts.html">Not yet</a></td>
             <td>PEP 723 (<code># /// script</code>)</td>
             <td>—</td>
           </tr>
@@ -159,8 +144,8 @@ psc lsp                     # Start the LSP server</code></pre>
       </table>
 
       <h3>Where PVM stands out</h3>
-      <p><strong>Integrated static analysis.</strong> Python has <code>ty</code>, JavaScript has <code>tsc</code> — both are separate tools you install and configure independently. <code>psc</code> ships inside PVM. One binary, zero extra setup. It infers types from your Perl code without annotations, catches mismatches, suggests guard patterns, and serves diagnostics to your editor via LSP.</p>
-      <p><strong>Isolation + detection in one step.</strong> Python has virtualenvs. JavaScript has <code>node_modules</code>. These work well but require separate setup. <code>pvx</code> combines isolation with auto-dependency detection from source code in a single command — scan your <code>use</code> statements, install what's needed, run in an isolated environment. One command instead of a multi-step workflow.</p>
+      <p><strong>Integrated static analysis.</strong> Python has <code>ty</code>, JavaScript has <code>tsc</code> — both are separate tools you install and configure independently. <code>psc</code> ships inside PVM. One binary, zero extra setup. It infers types from your Perl code without annotations, reports mismatches, and serves them to your editor via LSP.</p>
+      <p><strong>Isolation in one step.</strong> Python has virtualenvs. JavaScript has <code>node_modules</code>. These work well but require separate setup. <code>pvx</code> sets up an isolated environment, runs your script in it, and removes it again. One command instead of a multi-step workflow.</p>
       <p><strong>Everything in one binary.</strong> bun achieved this for JavaScript. uv achieved it for Python. PVM achieves it for Perl — version management, package management, script execution, and static analysis, all in a single Go binary with no external dependencies.</p>
     </section>
   </main>

@@ -29,6 +29,7 @@
         <li><a href="/reference/pvm.html">Reference</a></li>
         <li><a href="/guides/index.html">Guides</a></li>
         <li><a href="/papers/index.html">Papers</a></li>
+        <li><a href="/releases.html">Releases</a></li>
         <li><a href="/why-pvm.html">Why PVM</a></li>
         <li><a href="https://github.com/perigrin/pvm">GitHub</a></li>
       </ul>
@@ -44,7 +45,7 @@
 
       <div class="install-block">
         <pre><code>curl -fsSL https://pvm.tools/install.sh | sh</code></pre>
-        <p style="margin-top: 0.5em; font-size: 0.9em; opacity: 0.7;">Detects your platform automatically. Installs to <code>~/.local/bin</code>.</p>
+        <p style="margin-top: 0.5em; font-size: 0.9em; opacity: 0.7;">For Linux, and macOS on Apple Silicon. Installs to <code>~/.local/bin</code>.</p>
       </div>
 
       <div class="cta-group">
@@ -68,9 +69,9 @@ pvm use 5.40.2</code></pre>
         <article class="tool-card">
           <h3>pvx</h3>
           <p>Perl Version eXecutor</p>
-          <p>Run scripts in isolated environments with automatic dependency detection. Three isolation levels. Inline script metadata.</p>
-          <pre><code>pvx --require DBI app.pl
-pvx --isolation clean script.pl</code></pre>
+          <p>Run scripts, one-liners, and Perl tools in isolated environments. Three isolation levels, and named environments that persist.</p>
+          <pre><code>pvx app.pl
+pvx --isolation global script.pl</code></pre>
         </article>
 
         <article class="tool-card">
@@ -84,8 +85,8 @@ pm sync</code></pre>
         <article class="tool-card">
           <h3>psc</h3>
           <p>Perl Structural Checker</p>
-          <p>Type inference, static analysis, and an LSP server. Guard suggestions, flow narrowing, cross-file analysis. Nothing else in the Perl ecosystem does this.</p>
-          <pre><code>psc check lib/
+          <p>Syntax and type checking without annotations, and an LSP server. Follows <code>defined</code> and <code>ref</code> tests, and reads the modules your code loads.</p>
+          <pre><code>psc check -Ilib lib/
 psc analyze lib/MyModule.pm</code></pre>
         </article>
       </div>
@@ -96,15 +97,15 @@ psc analyze lib/MyModule.pm</code></pre>
       <div class="selling-points">
         <div>
           <h3>Single Binary</h3>
-          <p>Pure Go. No CGO, no C compiler, no tree-sitter CLI, no Node.js. Cross-compiles to Linux and macOS. Download and run.</p>
+          <p>Pure Go. No CGO, no C compiler, no Node.js. Releases for Linux, macOS on Apple Silicon, and Windows. Download and run.</p>
         </div>
         <div>
           <h3>Modern Developer Experience</h3>
-          <p>Feature parity with Python's uv. Lockfiles, inline script metadata, auto-dependency detection, isolated execution environments. The tooling Perl deserves.</p>
+          <p>Version management, lockfiles, tool installs, and isolated execution environments behind one set of commands. The tooling Perl deserves.</p>
         </div>
         <div>
           <h3>Static Analysis</h3>
-          <p>PSC infers types from your Perl code without annotations. Catches type mismatches, suggests guard patterns, and serves diagnostics via LSP. No other Perl tool does this.</p>
+          <p>PSC infers types from your Perl code without annotations. It reports syntax errors, wrong argument counts, and type mismatches, on the command line and in your editor via LSP.</p>
         </div>
       </div>
     </section>
@@ -116,14 +117,15 @@ psc analyze lib/MyModule.pm</code></pre>
 pvm use 5.40.2              # Switch to it
 pm install Mojolicious      # Install a module
 pvx app.pl                  # Run a script
-psc check lib/              # Type-check your code</code></pre>
+psc check -Ilib lib/        # Type-check your code</code></pre>
     </section>
 
     <!-- Migration -->
     <section>
       <h2>Coming from plenv or perlbrew?</h2>
-      <p>PVM reads <code>.perl-version</code> files and can import existing installations. Your workflow stays the same. PVM adds lockfiles, isolation, static analysis, and a module manager.</p>
-      <pre><code>pvm import-system           # Import your system Perl
+      <p>PVM reads <code>.perl-version</code> files, and the first <code>pvm init</code> imports the Perl versions you installed with plenv or perlbrew. PVM adds lockfiles, isolation, static analysis, and a module manager.</p>
+      <pre><code>eval "$(pvm init)"          # Set up the shell; imports on first run
+pvm import-system           # Import your system Perl too
 pvm versions                # See what you have</code></pre>
       <p><a href="/why-pvm.html">See the full comparison &rarr;</a></p>
     </section>

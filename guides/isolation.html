@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="PVX isolation levels — global, local, and clean execution environments for Perl scripts.">
+  <meta name="description" content="PVX isolation levels — clean, local, and global execution environments for Perl scripts.">
   <meta property="og:title" content="Isolation Levels — PVM">
-  <meta property="og:description" content="PVX isolation levels — global, local, and clean execution environments for Perl scripts.">
+  <meta property="og:description" content="PVX isolation levels — clean, local, and global execution environments for Perl scripts.">
   <meta property="og:url" content="https://pvm.tools/guides/isolation.html">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary">
@@ -27,6 +27,7 @@
         <li><a href="/reference/pvm.html">Reference</a></li>
         <li><a href="/guides/index.html">Guides</a></li>
         <li><a href="/papers/index.html">Papers</a></li>
+        <li><a href="/releases.html">Releases</a></li>
         <li><a href="/why-pvm.html">Why PVM</a></li>
         <li><a href="https://github.com/perigrin/pvm">GitHub</a></li>
       </ul>
@@ -35,81 +36,83 @@
 
   <main>
     <h1>Isolation Levels</h1>
-    <p>PVX controls how much of your installed module environment a script can see. Three isolation levels cover the common cases, and named environments handle anything that needs to persist across runs.</p>
+    <p>PVX controls how much of your environment a script can see. Three isolation levels cover the common cases, and named environments handle anything that needs to persist across runs.</p>
+    <p>Isolation is about module search paths and environment variables. Modules installed in the active Perl itself are visible at every level, and no level installs modules for you: install them with <code>pm</code> first.</p>
 
-    <h2>Global</h2>
-    <p>The default. Scripts run against your full installed module set and inherit the current environment. This is the right choice for everyday development: no overhead, no surprises, your modules are available.</p>
+    <h2>Clean</h2>
+    <p>The default. PVX sets your <code>PERL5LIB</code> aside and points it at an empty temporary library. A module that exists only in a directory on your <code>PERL5LIB</code> is not found. The script fails rather than silently using something only your shell knows about.</p>
 
     <pre><code>pvx script.pl
-pvx --isolation global script.pl</code></pre>
-
-    <p>If you have DBI, Mojolicious, and a dozen other modules installed, a script run under global isolation can use all of them without any extra flags.</p>
+pvx --isolation clean script.pl</code></pre>
 
     <h2>Local</h2>
-    <p>Creates a temporary <code>local::lib</code> directory before execution and installs any required modules into it. Your global module installation is visible but not written to. When the script finishes, the temporary directory is removed.</p>
+    <p>Creates a temporary <code>local::lib</code> directory and puts it ahead of your <code>PERL5LIB</code>, which stays visible. If the script installs modules itself, they go into the temporary directory. When the script finishes, the directory is removed.</p>
 
     <pre><code>pvx --isolation local script.pl</code></pre>
 
-    <p>This is useful in CI pipelines or when you want to test module installation without touching your development environment. If you need to inspect what was installed, pass <code>--no-cleanup</code> to keep the directory after execution:</p>
+    <p>If you need to inspect what was left there, pass <code>--no-cleanup</code> to keep the directory after execution:</p>
 
     <pre><code>pvx --isolation local --no-cleanup script.pl</code></pre>
 
-    <h2>Clean</h2>
-    <p>Starts with no pre-existing modules — only Perl's core modules are available. Any modules your script needs must be declared explicitly with <code>--require</code>. If you forget a dependency, the script fails rather than silently falling back to something you happen to have installed.</p>
+    <h2>Global</h2>
+    <p>Runs the script with your environment unchanged, <code>PERL5LIB</code> included, as plain <code>perl</code> would.</p>
 
-    <pre><code>pvx --isolation clean --require DBI script.pl</code></pre>
+    <pre><code>pvx --isolation global script.pl</code></pre>
 
-    <p>Use this when you want to verify that your dependency declarations are complete. A script that passes under clean isolation will work anywhere the listed modules can be installed. A script that passes under global isolation might have undeclared dependencies that only exist on your machine.</p>
+    <p>To make another level your default, set it in your user configuration:</p>
+
+    <pre><code>pvm config set pvx.isolation_level global</code></pre>
+
+    <h2>Project modules</h2>
+    <p>Inside a project, <code>pm add</code> and a bare <code>pm install</code> put modules in the project's <code>local/</code> directory. PVX does not add that directory at any level. Name it, along with your own <code>lib</code> if the script needs it:</p>
+
+    <pre><code>pvx --include-path lib --include-path local/lib/perl5 script.pl</code></pre>
 
     <h2>Named Environments</h2>
-    <p>All three isolation levels are ephemeral by default: the environment is set up for a single run, then discarded. Named environments change that. A named environment is created once, persists on disk, and is reused on subsequent runs.</p>
+    <p>The temporary library of a run is discarded when it ends. A named environment is created once, persists on disk, and is reused on subsequent runs. Give it a name on the first run, without <code>--isolation global</code>:</p>
 
-    <pre><code>pvx --name myproject --require DBI --require Mojolicious script.pl</code></pre>
+    <pre><code>pvx --name myproject script.pl</code></pre>
 
-    <p>The first invocation creates the environment and installs the declared modules. Later invocations reuse it, skipping the installation step. This makes named environments fast after the first run, which matters for scripts you call frequently.</p>
+    <p>Environments live in <code>~/.local/share/pvm/environments/</code>, or under <code>$XDG_DATA_HOME</code> if you set it. A new one holds no modules. Install into it by naming its directory:</p>
+
+    <pre><code>pm install --install-dir ~/.local/share/pvm/environments/myproject DBI</code></pre>
 
     <p>Manage named environments with <code>pvm env</code>:</p>
 
     <pre><code>pvm env list               # List all environments
-pvm env activate myproject # Activate in current shell
+pvm env activate myproject # Put its commands on PATH in this shell
 pvm env info myproject     # Show environment details
-pvm env remove myproject   # Delete environment</code></pre>
+pvm env remove myproject   # Delete environment, after asking</code></pre>
 
-    <p>Activating an environment in your current shell sets <code>PERL5LIB</code> so that interactive use and editor tooling pick up the same modules your scripts see.</p>
+    <p><code>pvm env activate</code> needs <a href="version-resolution.html">shell integration</a>. It puts the environment's <code>bin</code> directory on your <code>PATH</code> and leaves <code>PERL5LIB</code> alone. To use the environment's modules in your shell, activate it together with a Perl version.</p>
 
     <h3>Pairing a Perl version with a library</h3>
-    <p>Named environments are normally scoped to the currently-active Perl version. If you want to switch Perl version and library in one step, <code>pvm use</code> accepts a <code>version@library</code> syntax:</p>
+    <p>To switch Perl version and library in one step, <code>pvm use</code> accepts a <code>version@library</code> syntax:</p>
 
-    <pre><code>pvm use 5.42.0@myproject      # use Perl 5.42.0 with the 'myproject' library
-pvm use system@tools          # use system Perl with the 'tools' library</code></pre>
+    <pre><code>pvm use 5.42.0@myproject      # use Perl 5.42.0 with the 'myproject' library</code></pre>
 
-    <p>This activates both the Perl version and the named environment in the current shell: <code>PATH</code> gets the version's <code>bin</code>, and <code>PERL5LIB</code> gets the environment's module tree. Drop the <code>@library</code> part to activate just the Perl version; run <code>pvm use &lt;version&gt;</code> again to clear a previously-active library.</p>
+    <p>This activates both the Perl version and the named environment in the current shell: <code>PATH</code> gets the version's <code>bin</code>, and <code>PERL5LIB</code> gets the environment's module tree. Run <code>pvm use &lt;version&gt;</code> without the <code>@library</code> part to clear a previously-active library.</p>
 
-    <p>The library environment must already exist — create one with <code>pvx --name</code> before passing it to <code>pvm use</code>. Use <code>pvm env list</code> to see available environments.</p>
+    <p>The version must be a number: <code>pvm use system@myproject</code> does not activate the library in the current release. The library environment must already exist — create one with <code>pvx --name</code> before passing it to <code>pvm use</code>. Use <code>pvm env list</code> to see available environments.</p>
 
     <h2>Environment Variable Control</h2>
-    <p>Isolation controls which modules are visible. Environment variable control is a separate concern: which variables from your current shell are passed into the script.</p>
+    <p>Isolation controls which modules are visible. Your other environment variables are passed to the script at every level. Use <code>--clear-env</code> to strip those you want the script not to see:</p>
 
-    <p>Use <code>--preserve-env</code> to allow specific variables through, and <code>--clear-env</code> to strip variables you want the script not to see:</p>
-
-    <pre><code>pvx --preserve-env HOME --preserve-env USER script.pl
-pvx --clear-env DATABASE_URL script.pl</code></pre>
-
-    <p>These flags compose with any isolation level. A clean environment combined with explicit variable allowlisting gives the most reproducible execution context.</p>
+    <pre><code>pvx --clear-env DATABASE_URL script.pl</code></pre>
 
     <h2>Choosing a Level</h2>
     <dl>
-      <dt><strong>Global</strong></dt>
-      <dd>Day-to-day development, running tests, quick scripts. Use this unless you have a specific reason not to.</dd>
+      <dt><strong>Clean</strong></dt>
+      <dd>The default. Checks that a script does not lean on a <code>PERL5LIB</code> that only your shell has.</dd>
 
       <dt><strong>Local</strong></dt>
-      <dd>Testing module installation behavior, CI/CD pipelines where you want a clean install on each run without affecting the global environment.</dd>
+      <dd>For scripts that install modules as they run, when you want those thrown away afterwards.</dd>
 
-      <dt><strong>Clean</strong></dt>
-      <dd>Verifying that dependency declarations are complete. Reproducibility testing. Checking that a script will work for someone who doesn't have your full module stack installed.</dd>
+      <dt><strong>Global</strong></dt>
+      <dd>For scripts that need your <code>PERL5LIB</code> as it is.</dd>
 
       <dt><strong>Named</strong></dt>
-      <dd>Project-specific environments you return to regularly. Shared team configurations where everyone needs the same module set. Anywhere you want isolation without paying the installation cost on every run.</dd>
+      <dd>For a module set you return to regularly, apart from any project and from the Perl installation itself.</dd>
     </dl>
   </main>
 

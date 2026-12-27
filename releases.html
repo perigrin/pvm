@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="What each PVM release changes, what to check before you upgrade, and its known limits.">
+  <meta property="og:title" content="Releases — PVM">
+  <meta property="og:description" content="What each PVM release changes, what to check before you upgrade, and its known limits.">
+  <meta property="og:url" content="https://pvm.tools/releases.html">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,400;0,500;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css">
+  <title>Releases — PVM</title>
+</head>
+<body>
+  <header>
+    <nav>
+      <a href="/" class="site-name">PVM</a>
+      <button class="nav-toggle" aria-expanded="false" aria-label="Menu">&#9776;</button>
+      <ul class="nav-links">
+        <li><a href="/getting-started.html">Docs</a></li>
+        <li><a href="/reference/pvm.html">Reference</a></li>
+        <li><a href="/guides/index.html">Guides</a></li>
+        <li><a href="/papers/index.html">Papers</a></li>
+        <li><a href="/releases.html">Releases</a></li>
+        <li><a href="/why-pvm.html">Why PVM</a></li>
+        <li><a href="https://github.com/perigrin/pvm">GitHub</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main>
+    <h1>Releases</h1>
+    <p>What each release of PVM changes. Downloads are on the <a href="https://github.com/perigrin/pvm/releases">GitHub releases page</a>.</p>
+
+    <section id="v1.0.0-rc78">
+      <h2>v1.0.0-rc78</h2>
+      <h3>What's New</h3>
+      <h4>Changes since v1.0.0-rc77</h4>
+      <p><code>psc</code>, the Perl checker, has a new parser and a new type checker.</p>
+      <ul>
+        <li><strong>Syntax errors are reported,</strong> where perl stops: <code>4:14: error: syntax error: &#96;;&#96; cannot follow &#96;+&#96; here</code>. rc77 passed such a file as clean.</li>
+        <li><strong>More type errors and wrong argument counts are found</strong> in ordinary Perl, with nothing to add to your code: <code>5:22: warning: right operand of "+": expected Num, got Str</code>, or <code>6:13: error: Too many arguments for length</code>. rc77 missed both. <code>pvm help types</code> explains the reports.</li>
+        <li><strong>Some false errors are gone.</strong> rc77 could reject correct code such as <code>push @list, 2;</code> or <code>sprintf("%d", 3)</code>.</li>
+        <li><strong>Modules are looked up as perl does it.</strong> A missing one is an error. Your project's <code>lib</code> is searched only if you name it: <code>psc check -Ilib script.pl</code>.</li>
+        <li><strong>In the editor</strong> (<code>psc lsp</code>), these errors show as you type. If you break a line while editing, outline, hover and go-to-definition keep working; in rc77 they went blank. In a file that already has a syntax error when you open it, they cover the part before the error.</li>
+        <li><strong>Real modules check much faster:</strong> B/Deparse.pm (7,371 lines) takes 0.8 s instead of 23.5 s, CPAN/Tarzip.pm (479 lines) 0.12 s instead of 6.6 s. Tiny scripts take about as long as before, under 0.1 s. A script that loads a large module such as Math::BigInt can take about 0.3 s.</li>
+      </ul>
+      <h4>Before you upgrade</h4>
+      <ul>
+        <li><code>psc check</code> exits with a failure on any error or warning, so a CI job that passed with rc77 may now fail.</li>
+        <li><code>psc parse</code> prints a different tree, with other node names.</li>
+        <li><code>pvm self update</code> and <code>pvm self auto-update</code> are gone. From now on, upgrade by installing a new release as shown below.</li>
+        <li><code>pvm</code> no longer uses a GitHub token to download perls or to read release notes and help: <code>GH_TOKEN</code>, <code>GITHUB_TOKEN</code>, the <code>github_token</code> setting and the <code>--token</code> flags of <code>pvm self</code> are gone. An old setting does no harm.</li>
+      </ul>
+      <h4>Known limits</h4>
+      <ul>
+        <li><code>psc</code> stops at the first syntax error in a file. The rest of that file is not checked until you fix it.</li>
+        <li><code>psc</code> can refuse a call such as <code>Carp::croak "x"</code> if your file relies on another module to load <code>Carp</code>. Add <code>use Carp;</code> or write the call with brackets.</li>
+        <li><code>psc</code> never runs your code. If a module builds its exports while it runs, you may get a note (<code>info</code>) that <code>psc</code> cannot tell what a name is. Notes do not fail the check.</li>
+        <li>A clean result is not proof: some mistakes that perl finds only at run time are not reported.</li>
+      </ul>
+      <h3>Release Assets</h3>
+      <table>
+        <thead>
+          <tr><th>Platform</th><th>File</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Linux AMD64</td><td>pvm-1.0.0-rc78-linux-amd64.tar.gz</td></tr>
+          <tr><td>Linux ARM64</td><td>pvm-1.0.0-rc78-linux-arm64.tar.gz</td></tr>
+          <tr><td>macOS Apple Silicon</td><td>pvm-1.0.0-rc78-darwin-arm64.tar.gz</td></tr>
+          <tr><td>Windows AMD64</td><td>pvm-1.0.0-rc78-windows-amd64.zip</td></tr>
+        </tbody>
+      </table>
+      <h3>Installation</h3>
+      <pre><code>tar -xzf pvm-1.0.0-rc78-&lt;platform&gt;.tar.gz
+chmod +x pvm
+sudo mv pvm /usr/local/bin/pvm
+pvm version</code></pre>
+    </section>
+  </main>
+
+  <footer>
+    <p>PVM is licensed under the <a href="https://opensource.org/license/artistic-2-0">Artistic License 2.0</a>. <a href="https://github.com/perigrin/pvm">GitHub</a></p>
+  </footer>
+  <script src="scripts/copy-code.js"></script>
+  <script src="scripts/nav.js"></script>
+</body>
+</html>

@@ -27,6 +27,7 @@
         <li><a href="/reference/pvm.html">Reference</a></li>
         <li><a href="/guides/index.html">Guides</a></li>
         <li><a href="/papers/index.html">Papers</a></li>
+        <li><a href="/releases.html">Releases</a></li>
         <li><a href="/why-pvm.html">Why PVM</a></li>
         <li><a href="https://github.com/perigrin/pvm">GitHub</a></li>
       </ul>
@@ -45,8 +46,8 @@
     <dl>
       <dt><code>install [version]</code></dt>
       <dd>
-        Install a Perl version. Downloads a prebuilt binary by default; falls back to source build if no binary is available.
-        <br>Key flags: <code>--binary-only</code> (skip source fallback), <code>--source</code> (force source build), <code>--mirror &lt;url&gt;</code> (alternate binary mirror), <code>--jobs &lt;n&gt;</code> (parallel build jobs).
+        Install a Perl version. Takes a full version number, such as <code>5.42.0</code>, or <code>latest</code> or <code>latest-dev</code>. Downloads a prebuilt binary by default; falls back to source build if no binary is available.
+        <br>Key flags: <code>--binary-only</code> (skip source fallback), <code>--force-source</code> (always build from source), <code>--mirror &lt;url&gt;</code> (alternate download mirror), <code>--jobs &lt;n&gt;</code> (parallel build jobs).
         <br>Run <code>pvm install --help</code> for all options.
       </dd>
 
@@ -84,28 +85,28 @@
       <dt><code>current</code></dt>
       <dd>
         Show the currently active Perl version.
-        <br>Flags: <code>--bare</code> (version string only), <code>--detailed</code> (show resolution chain), <code>--json</code> (JSON output), <code>--path</code> (show path to perl binary).
+        <br>Flags: <code>--bare</code> (version string only), <code>--detailed</code> (show where the version comes from), <code>--json</code> (JSON output), <code>--path</code> (add the path to the perl binary).
       </dd>
 
       <dt><code>uninstall [version]</code></dt>
-      <dd>Remove an installed Perl version and its associated binaries.</dd>
+      <dd>Remove an installed Perl version, after asking. Flag: <code>--force</code> (do not ask).</dd>
 
       <dt><code>rehash</code></dt>
-      <dd>Rebuild shims and update PATH for the current version. Run after installing new executables.</dd>
+      <dd>Update <code>PATH</code> for the active version, as happens when you change directories. Run it after you edit a <code>.perl-version</code> file by hand. Requires shell integration.</dd>
     </dl>
 
     <h2>Build and import</h2>
     <dl>
-      <dt><code>build-perl [version|URL]</code></dt>
-      <dd>Build Perl from source. Accepts a version number or a direct URL to a source tarball. Leaves the result in the build directory for inspection before installing.</dd>
+      <dt><code>perl build [version|URL]</code></dt>
+      <dd>Build Perl from source. Accepts a version number or a direct URL to a source tarball. Installs the result, unless you pass <code>--build-only</code>.</dd>
 
       <dt><code>install-perl</code></dt>
-      <dd>Install Perl from a local build directory, archive file, or URL. Use after <code>build-perl</code> or to install a tarball you already have.</dd>
+      <dd>Install Perl from a local build directory, archive file, or URL. Use after <code>perl build --build-only</code> or to install a tarball you already have.</dd>
 
       <dt><code>import-system</code></dt>
       <dd>Import the system Perl into PVM so it appears in <code>pvm versions</code> and can be selected like any managed version.</dd>
 
-      <dt><code>download [version]</code></dt>
+      <dt><code>perl download [version]</code></dt>
       <dd>Download a Perl source tarball without building. Useful for air-gapped installs or pre-caching.</dd>
     </dl>
 
@@ -113,23 +114,23 @@
     <dl>
       <dt><code>workspace init [name]</code></dt>
       <dd>
-        Initialize a new PVM-managed project in the current directory.
-        <br>Flags: <code>--template &lt;name&gt;</code> (use a project template), <code>--force</code> (reinitialize an existing workspace).
+        Initialize a new PVM-managed project: in a new directory of that name, or in the current directory if you give no name.
+        <br>Flags: <code>--template &lt;name&gt;</code> (<code>minimal</code>, the default, <code>cli</code>, or <code>web</code>), <code>--force</code> (reinitialize an existing workspace).
       </dd>
 
       <dt><code>workspace status</code></dt>
-      <dd>Show the current workspace: active version, installed modules, lock status.</dd>
+      <dd>Show the current workspace: Perl version, dependency files, local library.</dd>
 
       <dt><code>workspace doctor</code></dt>
       <dd>
-        Check workspace health: missing modules, version mismatches, stale lockfile.
+        Check workspace health: Perl version, dependency files, configuration, version control.
         <br>Flag: <code>--fix</code> (attempt to repair problems automatically).
       </dd>
 
       <dt><code>test [pattern]</code></dt>
       <dd>
-        Run tests for the current workspace. Discovers tests automatically; optionally filter by glob pattern.
-        <br>Flags: <code>--verbose</code>, <code>--parallel</code> (run tests in parallel), <code>--coverage</code> (emit coverage data).
+        Run tests for the current workspace. Discovers tests automatically; optionally filter by a pattern, matched against file names.
+        <br>Flags: <code>--verbose</code>, <code>--perl &lt;version&gt;</code>, <code>--test-dir &lt;path&gt;</code>.
         <br>Run <code>pvm test --help</code> for all options.
       </dd>
     </dl>
@@ -149,7 +150,7 @@
     <h2>Tool management</h2>
     <dl>
       <dt><code>tool add [tool]</code></dt>
-      <dd>Install a named Perl tool into the PVM tool registry, making it available across all versions.</dd>
+      <dd>Install a named Perl tool, for all projects or, with <code>--local</code>, for this one.</dd>
 
       <dt><code>tool run</code></dt>
       <dd>Run an installed tool.</dd>
@@ -167,10 +168,10 @@
       <dd>List all named PVM environments.</dd>
 
       <dt><code>env activate [name]</code></dt>
-      <dd>Activate a named environment. Requires shell integration.</dd>
+      <dd>Put a named environment's commands on <code>PATH</code>. Requires shell integration.</dd>
 
       <dt><code>env remove [name]</code></dt>
-      <dd>Delete a named environment and its installed modules.</dd>
+      <dd>Delete a named environment and its installed modules, after asking.</dd>
     </dl>
 
     <h2>Shell integration</h2>
@@ -182,24 +183,29 @@
         <br>Example: <code>eval "$(pvm init)"</code>
       </dd>
 
-      <dt><code>completion</code></dt>
-      <dd>Generate shell completion scripts for the detected or specified shell.</dd>
+      <dt><code>completion &lt;shell&gt;</code></dt>
+      <dd>Generate shell completion scripts for <code>bash</code>, <code>zsh</code>, <code>fish</code>, or <code>powershell</code>.</dd>
     </dl>
 
     <h2>Self management</h2>
     <dl>
-      <dt><code>update</code></dt>
-      <dd>Update PVM itself to the latest release.</dd>
-
-      <dt><code>doctor</code></dt>
+      <dt><code>self doctor</code></dt>
       <dd>
-        Diagnose PVM installation issues: missing shims, PATH problems, shell integration.
+        Diagnose PVM installation issues: shell integration, PATH, registry, conflicts with other version managers.
         <br>Flag: <code>--fix</code> (attempt to repair problems automatically).
       </dd>
+
+      <dt><code>self symlinks create</code></dt>
+      <dd>Create the <code>pvx</code>, <code>pm</code>, and <code>psc</code> commands beside the <code>pvm</code> binary.</dd>
+
+      <dt><code>self changelog</code>, <code>self release-notes [version]</code></dt>
+      <dd>Show what past releases changed. Add <code>--prerelease</code> to include pre-releases.</dd>
 
       <dt><code>version</code></dt>
       <dd>Print the PVM version string.</dd>
     </dl>
+
+    <p>PVM does not update itself. To upgrade, install a <a href="../getting-started.html">new release</a> over the old one.</p>
 
     <h2>Configuration</h2>
     <dl>
