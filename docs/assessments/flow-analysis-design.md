@@ -7,7 +7,8 @@
 bound, and the short review after them raised blocking findings.
 
 **Outcome:** the last findings were answered afterwards, and nobody but the author has read those answers. perigrin, who approved the design on
-2026-12-27, was told this and ended the review the same day ("Yes", to stopping and writing this up). The work goes on to planning.
+2026-12-27, was told this and ended the review the same day ("Yes", to stopping and writing this up). What is delivered is the spec: "we are just building the spec for the other two projects to use to
+implement their own implementations of the type inference" (perigrin, 2026-12-27). Each project plans and builds its own.
 
 - **Subject:** [the design](../plans/2026-12-26-flow-analysis-design.md), and the section "Type Inference by Flow Analysis" of the formal types
   paper, whose repository is private.
@@ -95,7 +96,7 @@ and O derived it again. In round 8 they reproduced none of it; in the short revi
 ## What stays open
 
 - **Answered, and not released, as nobody has read the answers:** blocking, R1, M2, O1, O9, N6, N7 and N8 with R3; residual, N5, N9, O10, O12, O13, R2 and R4.
-- **Residuals for planning:** every row of the ledger marked "carried". The ones that a plan has to settle:
+- **Residuals for the two projects:** every row of the ledger marked "carried". The ones that a project's own plan has to settle:
   - what each project builds, in what order (C33), and what a graph that refuses a program answers to the tests (C9);
   - what counts as the program when one file of a library is checked (C11);
   - an import that replaces a builtin (M6), and tied handles, `nomethod` and refaliasing (M7);

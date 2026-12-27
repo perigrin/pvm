@@ -1,6 +1,6 @@
 # Flow analysis and type inference: one algorithm for pvm and Chalk
 
-**Status:** the design is approved by perigrin (2026-12-27). [Its assessment](../assessments/flow-analysis-design.md) ended without a fixed point; planning is next.
+**Status:** the design is approved by perigrin (2026-12-27). [Its assessment](../assessments/flow-analysis-design.md) ended without a fixed point.
 Nothing is built. This file holds the decisions. The algorithm
 itself is in the formal types paper, section "Type Inference by Flow Analysis",
 with its tests beside it.
@@ -60,6 +60,8 @@ All perigrin's, 2026-12-26 unless dated, in their words.
 - On `my $x; BEGIN { $x = 5 }`, which this session had called a conflict of perl with perlsub: "I'm not sure the problem here because
   BEGIN executes during compile so $x ends up initialized before the say runs" (2026-12-27)
 - On `$a[$i] = $i++`: "Perl also documents it evaluates the RHS before an assignment … so $i is incremented first" (2026-12-27)
+- On what this work delivers: "we are just building the spec for the other two projects to use to implement their own
+  implementations of the type inference" (2026-12-27)
 - On fixing the faults of the eighth round and holding the rules to the cases with a throwaway program, in place of a ninth
   round: "Yeah" (2026-12-27)
 - On whether a parameter's type comes from what callers pass or from how the sub uses
