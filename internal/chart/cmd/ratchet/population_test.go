@@ -114,7 +114,7 @@ func TestRealInputsExcludeTheLexerLists(t *testing.T) {
 	}
 }
 
-// measureLex takes the aggregate, and every speed key, over the lexer alone: the first thing it times is the
+// measureLex takes the aggregate, and every lex-overhead key, over the lexer alone: the first thing it times is the
 // population under its protocol's Ref, so a panic there stands in for the rest of the run.
 func TestMeasureLexTimesTheLexer(t *testing.T) {
 	old := measureProtocol

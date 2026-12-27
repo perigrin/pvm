@@ -2036,7 +2036,7 @@ perl.git `t/` (`PERL5_CORPUS`). It reads no commit, no chain and no network.
   must be 0; `terminals-per-token` and `tdt-unseen` may not rise; and the
   files `lex-unmapped` counts must equal `testdata/lex-unmapped-known.txt` as
   `(path, first unmapped byte)` pairs.
-- **Timing** keys (`lex-overhead*`, `speed-over-lexer-*`, `speed-stage-*`,
+- **Timing** keys (`lex-overhead*`, `speed-over-goparser-*`, `speed-stage-*`,
   `alloc-per-token-*`, `gc-cpu-share-*`) are never compared with the
   baseline. `lex-overhead` fails absolutely when it prints a number above
   1.3.
@@ -2066,14 +2066,14 @@ lists (below).
 | `lex-overhead-std5k` | the same on `std5k.pl` alone | timing |
 | `lex-overhead-aggregate` | the same over the aggregate | timing |
 | `lex-overhead-ondemand` | the lexing `forest.Parse` runs (`lex.LexChoices`, then `Path` with nothing decided) over `lex.Tokenize`, over the aggregate | timing |
-| `speed-over-lexer-std5k-longlived` | the chart's pipeline over `lex.Tokenize` on `std5k.pl`, long-lived, the lexer's pass lexing it 25 times | timing |
-| `speed-over-lexer-aggregate-longlived` | the same over the aggregate | timing |
-| `speed-over-lexer-aggregate-perfile` | the same with a fresh recognizer per file, over tables already loaded | timing |
-| `speed-stage-lex-over-lexer-aggregate-longlived` | the lexing `forest.Parse` runs (as `lex-overhead-ondemand`'s) and narrowing alone over `lex.Tokenize`, over the aggregate | timing |
-| `speed-stage-recognize-over-lexer-aggregate-longlived` | recognition alone, on lattices prepared outside the timed span | timing |
-| `speed-stage-forest-over-lexer-aggregate-longlived` | `forest.Build` alone, from charts prepared outside the span | timing |
-| `speed-stage-resolve-over-lexer-aggregate-longlived` | `forest.Resolve` alone, on a fresh copy per pass of each file's forest | timing |
-| `speed-stage-readings-over-lexer-aggregate-longlived` | the readings count alone, on a fresh copy per pass of each resolved forest | timing |
+| `speed-over-goparser-std5k-longlived` | the chart's pipeline on `std5k.pl`, 25 times a pass, long-lived, over Go's own parser on its fixed file ("The speed protocol") | timing |
+| `speed-over-goparser-aggregate-longlived` | the same over the aggregate | timing |
+| `speed-over-goparser-aggregate-perfile` | the same with a fresh recognizer per file, over tables already loaded | timing |
+| `speed-stage-lex-over-goparser-aggregate-longlived` | the lexing `forest.Parse` runs (as `lex-overhead-ondemand`'s) and narrowing alone over Go's parser, over the aggregate | timing |
+| `speed-stage-recognize-over-goparser-aggregate-longlived` | recognition alone, on lattices prepared outside the timed span | timing |
+| `speed-stage-forest-over-goparser-aggregate-longlived` | `forest.Build` alone, from charts prepared outside the span | timing |
+| `speed-stage-resolve-over-goparser-aggregate-longlived` | `forest.Resolve` alone, on a fresh copy per pass of each file's forest | timing |
+| `speed-stage-readings-over-goparser-aggregate-longlived` | the readings count alone, on a fresh copy per pass of each resolved forest | timing |
 | `alloc-per-token-chart` | the pipeline's heap allocations per lexer token, cold, over the aggregate | timing |
 | `alloc-per-token-recognize` | the same for recognition alone, one long-lived pass | timing |
 | `alloc-per-token-forest` | the same for `forest.Build` alone | timing |
@@ -2101,22 +2101,30 @@ Every timing ratio comes from one protocol in `cmd/ratchet/speed.go`, code
 over injected sides, a clock and a collector, so it is tested on fake
 timings.
 
-- **Alternation.** The chart side and the reference side, `lex.Tokenize`, are timed in alternating passes in one
+- **Alternation.** The chart side and the reference side are timed in alternating passes in one
   process. Each pass covers every file of its set once. A GC is forced before
   each pass, outside the timed span.
+- **The reference** is a clock: a slow machine slows both sides, so the ratio
+  holds. The `lex-overhead*` keys, which ask what the chart adds to the lexer,
+  divide by `lex.Tokenize` on the same files. The `speed-*` keys divide by Go's
+  own parser, `go/parser`, reading `net/http/server.go` of the Go toolchain
+  that runs the ratchet, 100 times a pass, because no change of ours moves it.
+  It reads another language, so a figure only means something beside an
+  earlier one. A new Go version can change that parser or that file: retake
+  the baseline with it.
 - **A measurement** is 2 warm-up pairs then 9 timed pairs; its ratio is the
   median of the 9 per-pair ratios, with min and max on stderr. A figure is
   the median of three measurements.
 - **Lifetimes.** Long-lived: one recognizer per pass, reused across its files.
   Per-file: a fresh one per file. The lexer holds no state between files, so its
-  two coincide.
+  two coincide, and so do those of Go's parser.
 - **A quiet machine only.** Before `lex-overhead` is measured the ratchet
   reads the 1-minute load average from `/proc/loadavg`; above the CPU count
   it measures nothing and exits 2 with `machine too busy to measure`. An
   unreadable load is an error, so off Linux the ratchet fails here.
 - **The chart side is the pipeline**, `forest.ParseWith`, each file under
   scope facts obtained before any timed span, so neither side is charged for
-  loading modules. Each stage key times its own stage against the lexer on inputs
+  loading modules. Each stage key times its own stage against Go's parser on inputs
   prepared outside the span; resolve and the readings count get a fresh
   forest copy per pass through `Protocol.Prepare`.
 - **The aggregate** is the timed set less `std5k.pl`, `edit5k.pl`, T1's

@@ -205,11 +205,16 @@ func measureLex(tab *grammar.Tables, files []File, in verdictInputs, srcs map[st
 	}
 	onDemand := measureProtocol(onDemandSide(srcs, tt), tokenize)
 	measured["lex-overhead-ondemand"] = fmt.Sprintf("%.3f", onDemand.Ratio("lex-overhead-ondemand", agg, false))
-	p.Chart = pipelineSide(tab, files, in, srcs) // p.Ref stays the lexer
-	tokens := 0                                  // the allocation keys' denominator
+	goParser, goFiles, err := goParserSide()
+	if err != nil {
+		return nil, err
+	}
+	speed := measureProtocol(pipelineSide(tab, files, in, srcs), goParser)
+	speed.RefFiles = goFiles
+	tokens := 0 // the allocation keys' denominator
 	for _, f := range agg {
 		tokens += len(lex.Tokenize(srcs[f]))
 	}
-	measureSpeed(p, agg, tokens, measured)
-	return unmapped, chartStages(p, tab, agg, tokens, srcs, in.Scope, measured)
+	measureSpeed(speed, agg, tokens, measured)
+	return unmapped, chartStages(speed, tab, agg, tokens, srcs, in.Scope, measured)
 }

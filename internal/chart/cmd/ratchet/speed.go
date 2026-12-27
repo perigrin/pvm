@@ -5,8 +5,12 @@ package main
 
 import (
 	"fmt"
+	"go/build"
+	"go/parser"
+	"go/token"
 	"io"
 	"maps"
+	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/metrics"
@@ -31,13 +35,16 @@ type (
 // File is one file of the population and the corpus it came from.
 type File struct{ Path, Corpus string }
 
-// Protocol times Chart against Ref, the lexer alone (lex.Tokenize) for every key. Now and GC are injected so tests can run it on a fake clock.
+// Protocol times Chart against Ref: the lexer alone (lex.Tokenize) for the lex-overhead keys, Go's own parser
+// (goParserSide) for the speed keys. RefFiles, where set, is what each of Ref's passes runs over in place of the timed
+// files. Now and GC are injected so tests can run it on a fake clock.
 // lex-overhead is measured only when the 1-minute load read from LoadPath is
 // at most LoadLimit (lexOverheadKeys); tests point LoadPath at a file.
 // Prepare, where set, is the chart side's per-pass preparation hook: it runs
 // before each chart pass, after its GC and before its clock starts.
 type Protocol struct {
 	Chart, Ref Side
+	RefFiles   []string
 	Prepare    func()
 	Now        func() time.Duration
 	GC         func()
@@ -71,12 +78,16 @@ func (p Protocol) pass(side Side, prepare func(), files []string, cold bool) tim
 
 // Ratio is the median of three measurements of chart over Ref on files.
 func (p Protocol) Ratio(name string, files []string, cold bool) float64 {
+	refFiles := files
+	if p.RefFiles != nil {
+		refFiles = p.RefFiles
+	}
 	ms := make([]float64, measurements)
 	for m := range ms {
 		ratios := make([]float64, 0, timedPairs)
 		for i := range warmupPairs + timedPairs {
 			c := p.pass(p.Chart, p.Prepare, files, cold)
-			r := p.pass(p.Ref, nil, files, cold)
+			r := p.pass(p.Ref, nil, refFiles, cold)
 			if i >= warmupPairs {
 				ratios = append(ratios, float64(c)/float64(r))
 			}
@@ -125,6 +136,28 @@ func (p Protocol) Aggregate(population []File, timed []string) []string {
 		fmt.Fprintf(p.Stderr, "chart-ratchet: aggregate share %s %.1f%%\n", c, 100*float64(share[c])/float64(keptTotal))
 	}
 	return kept
+}
+
+// goParserRepeat is how many times a pass of goParserSide parses its file: about 350 ms, as long as the lexer took
+// over the aggregate when this was chosen.
+const goParserRepeat = 100
+
+// goParserSide is the speed keys' reference: Go's own parser on net/http/server.go of the toolchain that runs the
+// ratchet, and the files one of its passes runs over. It is a clock, not a rival: none of our changes moves it, and a
+// slow machine slows it as it slows the chart. A new Go version can move it, so the baseline is retaken with one.
+func goParserSide() (Side, []string, error) {
+	path := filepath.Join(build.Default.GOROOT, "src", "net", "http", "server.go")
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("the speed keys' reference: %w", err)
+	}
+	return func() Runner {
+		return func(path string) {
+			if _, err := parser.ParseFile(token.NewFileSet(), path, src, parser.ParseComments); err != nil {
+				panic("chart-ratchet: speed: " + err.Error())
+			}
+		}
+	}, slices.Repeat([]string{path}, goParserRepeat), nil
 }
 
 // pipelineParse is the whole pipeline as the speed ratios time it; tests fake it on the protocol's clock.
@@ -210,7 +243,7 @@ func gcShare(side Side, files []string, gc func(), read func() (gc, total float6
 }
 
 // measureSpeed adds the three speed keys and alloc-per-token-chart to measured: p's Chart
-// against its Ref (the lexer) on std5k.pl alone long-lived, lexRepeat times a pass, and on the
+// against its Ref (Go's parser) on std5k.pl alone long-lived, lexRepeat times a pass, and on the
 // aggregate agg long-lived and cold; allocations are per lexer token (tokens)
 // over agg.
 func measureSpeed(p Protocol, agg []string, tokens int, measured map[string]string) {
@@ -220,8 +253,8 @@ func measureSpeed(p Protocol, agg []string, tokens int, measured map[string]stri
 		files []string
 		cold  bool
 	}{
-		{"speed-over-lexer-std5k-longlived", one, false},
-		{"speed-over-lexer-aggregate-longlived", agg, false}, {"speed-over-lexer-aggregate-perfile", agg, true},
+		{"speed-over-goparser-std5k-longlived", one, false},
+		{"speed-over-goparser-aggregate-longlived", agg, false}, {"speed-over-goparser-aggregate-perfile", agg, true},
 	} {
 		measured[r.key] = fmt.Sprintf("%.4f", p.Ratio(r.key, r.files, r.cold))
 	}
@@ -229,8 +262,8 @@ func measureSpeed(p Protocol, agg []string, tokens int, measured map[string]stri
 }
 
 // measureStages adds the speed-stage keys of chart lex, recognition and the
-// forest, each timed alone against p's Ref (the lexer) on agg, long-lived, each stage's inputs prepared outside its span
-// (lattices for recognition, charts for the forest). They are in lexer units, so
+// forest, each timed alone against p's Ref (Go's parser) on agg, long-lived, each stage's inputs prepared outside its span
+// (lattices for recognition, charts for the forest). They are in one unit, so
 // their sum, printed on stderr and not a key, is the whole chart side's. It
 // also adds alloc-per-token-recognize and alloc-per-token-forest: one pass of
 // that stage alone over agg, its inputs and its recognizer made outside the
@@ -248,10 +281,10 @@ func measureStages[L, C any](p Protocol, agg []string, tokens int, lexOf func(pa
 		key, alloc string
 		side       Side
 	}{
-		{"speed-stage-lex-over-lexer-aggregate-longlived", "", func() Runner { return func(f string) { lexOf(f) } }},
-		{"speed-stage-recognize-over-lexer-aggregate-longlived", "alloc-per-token-recognize",
+		{"speed-stage-lex-over-goparser-aggregate-longlived", "", func() Runner { return func(f string) { lexOf(f) } }},
+		{"speed-stage-recognize-over-goparser-aggregate-longlived", "alloc-per-token-recognize",
 			func() Runner { rec := recognizer(); return func(f string) { rec(ls[f]) } }},
-		{"speed-stage-forest-over-lexer-aggregate-longlived", "alloc-per-token-forest",
+		{"speed-stage-forest-over-goparser-aggregate-longlived", "alloc-per-token-forest",
 			func() Runner { return func(f string) { forestOf(cs[f], ls[f]) } }},
 	} {
 		p.Chart = s.side
@@ -343,17 +376,17 @@ type pipelineStage struct {
 
 // pipelineStages are ParseWith's stages after the forest, in its order; tests wrap them to see their inputs.
 var pipelineStages = []pipelineStage{
-	{"speed-stage-resolve-over-lexer-aggregate-longlived", func(tab *grammar.Tables, in stageInput) bool {
+	{"speed-stage-resolve-over-goparser-aggregate-longlived", func(tab *grammar.Tables, in stageInput) bool {
 		return forest.Resolve(tab, in.f, in.s, in.src, in.scope) < 0
 	}},
-	{"speed-stage-readings-over-lexer-aggregate-longlived", func(tab *grammar.Tables, in stageInput) bool {
+	{"speed-stage-readings-over-goparser-aggregate-longlived", func(tab *grammar.Tables, in stageInput) bool {
 		in.f.CountReadings(tab)
 		return true
 	}},
 }
 
 // measurePipelineStages adds the two stage keys after the forest: resolve and the
-// readings count each timed alone against p's Ref (the lexer) on agg, long-lived. Each stage's input is
+// readings count each timed alone against p's Ref (Go's parser) on agg, long-lived. Each stage's input is
 // prepared outside every span: the forest of the lattice narrowed under scope(path), the scope the speed ratios'
 // pipeline runs under, then after resolve; each pass times a fresh copy (stageSide). A file the chart
 // or an earlier stage refused stays in the timed population and the stage does nothing for it; each

@@ -342,9 +342,9 @@ func TestWaypoint2KeysCompareRules(t *testing.T) {
 		{"readings-total", "900", "100", false},
 		{"perl-accepted-population-perlgit", "515", "400", false},
 		{"lex-overhead-aggregate", "1.2", "0.9", false},
-		{"speed-over-lexer-aggregate-perfile", "5.2", "9.9", false},
-		{"speed-over-lexer-aggregate-perfile", "5.2", "1.1", false},
-		{"speed-stage-forest-over-lexer-aggregate-longlived", "0.7", "2.0", false},
+		{"speed-over-goparser-aggregate-perfile", "5.2", "9.9", false},
+		{"speed-over-goparser-aggregate-perfile", "5.2", "1.1", false},
+		{"speed-stage-forest-over-goparser-aggregate-longlived", "0.7", "2.0", false},
 		{"alloc-per-token-forest", "0.06", "0.01", false},
 		{"gc-cpu-share-chart", "0.18", "0.9", false},
 	} {

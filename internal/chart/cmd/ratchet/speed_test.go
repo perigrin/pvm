@@ -118,9 +118,17 @@ func TestSpeedProtocol(t *testing.T) {
 		}
 	}
 
+	// RefFiles is what the reference's passes run over instead: 4000 of chart over 2 passes of 500.
+	w := &fakeWorld{cost: map[string]time.Duration{"a.pl": 1000, "b.pl": 3000, "ref.go": 500}, chartMult: func(int) float64 { return 1 }}
+	p := w.protocol()
+	p.RefFiles = []string{"ref.go", "ref.go"}
+	if got := p.Ratio("test", files, false); got != 4 {
+		t.Errorf("with RefFiles: ratio %v, want 4", got)
+	}
+
 	// The aggregate: std5k.pl, edit5k.pl and code_too_large.t always out, a file above 10%
 	// of the reference's time over the population out, the rest in, shares printed.
-	w := &fakeWorld{cost: map[string]time.Duration{
+	w = &fakeWorld{cost: map[string]time.Duration{
 		"t/std5k.pl": 10, "x/edit5k.pl": 10, "t1/big.t": 300, "t1/code_too_large.t": 1,
 		"t1/a.t": 50, "t1/b.t": 50, "g/c.pl": 50, "g/d.pl": 50, "g/e.pl": 40,
 	}}
@@ -344,8 +352,8 @@ func TestSpeedStagesTimed(t *testing.T) {
 			}
 		}, m)
 	for k, want := range map[string]string{
-		"speed-stage-lex-over-lexer-aggregate-longlived": "0.1000", "speed-stage-recognize-over-lexer-aggregate-longlived": "0.2000",
-		"speed-stage-forest-over-lexer-aggregate-longlived": "0.4000",
+		"speed-stage-lex-over-goparser-aggregate-longlived": "0.1000", "speed-stage-recognize-over-goparser-aggregate-longlived": "0.2000",
+		"speed-stage-forest-over-goparser-aggregate-longlived": "0.4000",
 	} {
 		if m[k] != want {
 			t.Errorf("%s = %q, want %s: the stage alone over the reference", k, m[k], want)
@@ -460,7 +468,7 @@ func TestSpeedChartSideIsPipeline(t *testing.T) {
 		Now: func() time.Duration { return now }, GC: func() {}, Stderr: io.Discard}
 	m := map[string]string{}
 	measureSpeed(p, []string{"a.pl", "b.pl"}, 1, m)
-	for _, k := range []string{"speed-over-lexer-std5k-longlived", "speed-over-lexer-aggregate-longlived", "speed-over-lexer-aggregate-perfile"} {
+	for _, k := range []string{"speed-over-goparser-std5k-longlived", "speed-over-goparser-aggregate-longlived", "speed-over-goparser-aggregate-perfile"} {
 		if m[k] != "1.5000" {
 			t.Errorf("%s = %q, want 1.5000: the whole pipeline over the reference", k, m[k])
 		}

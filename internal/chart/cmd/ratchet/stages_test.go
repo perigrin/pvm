@@ -27,7 +27,7 @@ import (
 )
 
 var stageKeys = []string{
-	"speed-stage-resolve-over-lexer-aggregate-longlived", "speed-stage-readings-over-lexer-aggregate-longlived",
+	"speed-stage-resolve-over-goparser-aggregate-longlived", "speed-stage-readings-over-goparser-aggregate-longlived",
 }
 
 // One file each that the chart, narrowing (under an empty Scope), the judged chart's precedence and resolve refuse,
@@ -85,9 +85,9 @@ func fakeStageProtocol(now *time.Duration, stderr io.Writer) Protocol {
 // (0.1, 0.2), printed as a number; and resolve is handed the forest of the lattice narrowed under the file's own
 // scope, which here differs from an empty Scope's.
 func TestPipelineStageKeys(t *testing.T) {
-	i := slices.Index(keys, "speed-stage-forest-over-lexer-aggregate-longlived")
+	i := slices.Index(keys, "speed-stage-forest-over-goparser-aggregate-longlived")
 	if i < 0 || len(keys) < i+3 || !slices.Equal(keys[i+1:i+3], stageKeys) {
-		t.Fatalf("keys %q do not hold %q right after speed-stage-forest-over-lexer-aggregate-longlived", keys, stageKeys)
+		t.Fatalf("keys %q do not hold %q right after speed-stage-forest-over-goparser-aggregate-longlived", keys, stageKeys)
 	}
 	tab := committedTables(t)
 	t.Cleanup(declarations.OverlayDeclarations(os.DirFS(filepath.Join("..", "..", "testdata", "libops"))))
