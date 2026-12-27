@@ -1008,8 +1008,8 @@ multi sub sort :strong (Code|Str $by: List @list = die) Undef;
 # table puts below it among those declared here, and the level's
 # associativity, perlop's; the rest of a level are `:equiv` to it, a class
 # saying so for an infix one. TestCoreDerivedPrecedenceIsPerlops holds the
-# order those derive to perlop's table, and the parser binds by it
-# (TestParserPrecedenceFromCore). A level perlop lists that is not
+# order those derive to perlop's table, and TestCORESyncWithPerly to the
+# levels the parser binds by, perly.y's. A level perlop lists that is not
 # declared here is passed over: `..` is `:tighter(=)` though `?:` lies
 # between them.
 

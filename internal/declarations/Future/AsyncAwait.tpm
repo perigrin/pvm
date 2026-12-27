@@ -9,7 +9,7 @@ package Future::AsyncAwait;
 # sub Pkg::name {...}`, need no flag of their own, since
 # parsePrefixedSubDecl wraps the plain sub parser, which already
 # accepts a missing body and a qualified name for any sub (measured:
-# TestDeclaredSublikeBodyOptionalAndPkgName).
+# perl compiles both, TestDeclaredKeywordsNotRead).
 sub async :sublike(PREFIX);
 
 # register_xs_parse_keyword("await"): one XPK_TERMEXPR_SCALARCTX, building an
