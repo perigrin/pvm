@@ -59,6 +59,7 @@ All perigrin's, 2026-12-26 unless dated, in their words.
 - On this design: "Yes to the whole design" (2026-12-27)
 - On `my $x; BEGIN { $x = 5 }`, which this session had called a conflict of perl with perlsub: "I'm not sure the problem here because
   BEGIN executes during compile so $x ends up initialized before the say runs" (2026-12-27)
+- On `$a[$i] = $i++`: "Perl also documents it evaluates the RHS before an assignment … so $i is incremented first" (2026-12-27)
 - On fixing the faults of the eighth round and holding the rules to the cases with a throwaway program, in place of a ninth
   round: "Yeah" (2026-12-27)
 - On whether a parameter's type comes from what callers pass or from how the sub uses
@@ -166,7 +167,7 @@ executable decides. How the rules treat them is this session's proposal.
 | one name is many variables, in recursion and in loops | Perl | through a reference, a place has all that is ever written to it |
 | an operand is read when the operator runs: `$x + f()` adds what `f` left in `$x` | Perl for the arguments of a call, which are aliases; perl for other operators | the read comes after the call; `?:`, `//` and their kin give a name for the variable |
 | the place of an operand such as `$r->{n}` is picked before the operator runs | Perl, as operands are evaluated from left to right | the operand names that place, whatever is then done to `$r` |
-| the right side of `=` is worked out before the left: `local $x = $x` | Perl for `my` and `local`, by examples in perlfunc; perl for the rest, as perlop leaves it to the operator | the same order |
+| the right side of `=` is worked out before the left: `local $x = $x` | Perl: perlfunc says under `goto` that the first operand of `=` is its right-hand one | the same order |
 | constants are worked out early, and a constant sub is its constant | Perl | they have the type of the result |
 | `my $name = $1` copies what a later match changes | Perl | the copy has a version of its own |
 | a variable is changed twice in one statement, as in `$i = $i++` | undefined, says perlop | every order is covered, and a checker may report it |
