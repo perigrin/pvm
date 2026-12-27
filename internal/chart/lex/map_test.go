@@ -43,6 +43,7 @@ import (
 // "committed" and ATTRLIST Number moved when an attribute's argument became one text: a number, a quote or, after an
 // attribute named sort, anything right after a parenthesis no longer also reads as ATTRLIST. No other hash moved under
 // the old list; the list's six classes fewer then redrew the claims.
+// "committed" moved when PLUGEXPR and PLUGSTMT got classes: the set ids were renumbered, and no token's terminals changed.
 var mapHashes = map[string]string{
 	"ASSIGNOP Word \"x=\"":            "8acbd995361d4a96",
 	"BAREWORD Number":                 "42c0742c9ceac9e5",
@@ -119,7 +120,7 @@ var mapHashes = map[string]string{
 	"UNIOP Word \"ref\"":              "52acb57d6334612b",
 	"UNIOP Word \"tell\"":             "d8da22e4e51bd2b4",
 	"UNIOPSUB Word \"m\"":             "d8da22e4e51bd2b4",
-	"committed":                       "c16120cfea64837b",
+	"committed":                       "f41730f306d1a9e7",
 }
 
 // mapHash hashes everything Map returns for each file in order: the int, and each token's index, set, kind and offsets,
