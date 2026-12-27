@@ -1,4 +1,4 @@
-# ABOUTME: A declaration file marking each exported sub with :export or :export_ok, for exportattr_test.go.
+# ABOUTME: A declaration file marking each exported sub with :export or :export_ok, for declaredimports_test.go.
 # ABOUTME: RFC 0001 "Every exported name": no export lists, and a tag is an attribute argument.
 package My::Exports;
 

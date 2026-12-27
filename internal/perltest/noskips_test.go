@@ -19,7 +19,7 @@ import (
 // iterates several module names lives in one of these two.
 var perlHeldTestSources = []string{
 	filepath.Join("..", "infer", "returntypes_test.go"),
-	filepath.Join("..", "parse", "heldtoperl_test.go"),
+	filepath.Join("..", "chart", "load", "heldtoperl_test.go"),
 }
 
 // TestNoWholeTestPlatformSkips: no t.Skip or t.Skipf in either file sits

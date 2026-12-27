@@ -1,7 +1,7 @@
 // ABOUTME: Checks that internal/perltest's shared hold lists name exactly the ranking's shipped top 50.
 // ABOUTME: A module the ranking adds or drops, or core_module_not_shipped.txt excuses, is caught here.
 
-package parse_test
+package load
 
 import (
 	"bufio"
@@ -63,7 +63,7 @@ func notShippedModuleNames(t *testing.T) map[string]bool {
 
 // TestHoldListsCoverEveryDeclaration: internal/perltest.AllHeld names
 // exactly the ranked top-50 core modules that core_module_not_shipped.txt
-// does not excuse -- the hold lists internal/parse and internal/infer
+// does not excuse -- the hold lists internal/chart/load and internal/infer
 // measure against perl are derived from the ranking, not hand-kept
 // separately from it.
 func TestHoldListsCoverEveryDeclaration(t *testing.T) {

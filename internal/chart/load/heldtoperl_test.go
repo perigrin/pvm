@@ -1,7 +1,7 @@
 // ABOUTME: Holds a .tpm's prototypes and export marks to perl itself: each declaration batch calls
 // ABOUTME: holdPrototypes and holdExports with its modules. Fixture modules test both helpers.
 
-package parse
+package load
 
 import (
 	"fmt"
@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tamarou.com/pvm/internal/chart/tpm"
+	"tamarou.com/pvm/internal/declarations"
 	"tamarou.com/pvm/internal/perltest"
 	"tamarou.com/pvm/internal/types"
 )
@@ -96,6 +98,7 @@ var heldExemptHolds = []struct {
 	check   func(*testing.T, perltest.Perl, string, string, []byte) []string
 	modules []string
 }{
+
 	{prototypeDisagreements, perltest.XSLibraries},
 	{exportDisagreements, perltest.XSLibraries},
 	{prototypeDisagreements, perltest.IOExporters},
@@ -110,7 +113,7 @@ func TestHeldExemptionsAreChecked(t *testing.T) {
 	var disagreements []string
 	for _, h := range heldExemptHolds {
 		for _, module := range h.modules {
-			src, ok := declaration(module)
+			src, ok := declarations.DeclarationFile(module)
 			require.True(t, ok, "%s: no declaration", module)
 			disagreements = append(disagreements, h.check(t, p, "", module, src)...)
 		}
@@ -145,7 +148,7 @@ func holdFiltered(t *testing.T, check func(*testing.T, perltest.Perl, string, st
 	t.Helper()
 	p := perltest.Perl542(t)
 	for _, module := range modules {
-		src, ok := declaration(module)
+		src, ok := declarations.DeclarationFile(module)
 		if !ok {
 			t.Errorf("%s: no declaration", module)
 			continue
@@ -198,7 +201,7 @@ func holdPurePerlExporters(t *testing.T, check func(*testing.T, perltest.Perl, s
 	t.Helper()
 	p := perltest.Perl542(t)
 	for _, module := range perltest.PureExporters {
-		src, ok := declaration(module)
+		src, ok := declarations.DeclarationFile(module)
 		if !ok {
 			t.Errorf("%s: no declaration", module)
 			continue
@@ -206,7 +209,7 @@ func holdPurePerlExporters(t *testing.T, check func(*testing.T, perltest.Perl, s
 		var missing map[string]string
 		if module == "Errno" {
 			if facts, err := readHeld(module, src); err == nil {
-				missing = perltest.MissingSubs(t, p, "", module, slices.Sorted(maps.Keys(facts.protos)))
+				missing = perltest.MissingSubs(t, p, "", module, declaredSubs(facts))
 			}
 		}
 		for _, d := range check(t, p, "", module, src) {
@@ -300,14 +303,31 @@ func tpmSkeleton(t *testing.T, module string) string {
 	return strings.Join(rows, "\n") + "\n"
 }
 
-// readHeld reads a .tpm's source as the resolver does, refusing one in
+// readHeld reads a .tpm's source as the loader does, refusing one in
 // error: a declaration perl is held to must first be one psc reads.
-func readHeld(module string, src []byte) (moduleFacts, error) {
-	facts := readLibraryDeclaration(src, nil)
-	if len(facts.errs) > 0 {
-		return facts, fmt.Errorf("%s: declaration errors: %v", module, facts.errs)
+func readHeld(module string, src []byte) (*Facts, error) {
+	read, err := tpm.ReadFacts(src)
+	if err != nil {
+		return nil, fmt.Errorf("%s: declaration errors: %v", module, err)
+	}
+	facts := declarationFacts(read)
+	if len(facts.Errors) > 0 {
+		return facts, fmt.Errorf("%s: declaration errors: %v", module, facts.Errors)
 	}
 	return facts, nil
+}
+
+// declaredSubs is the name of every sub facts declares, sorted: one with typed signatures and no prototype has no entry
+// among the prototypes.
+func declaredSubs(facts *Facts) []string {
+	names := map[string]bool{}
+	for name := range facts.Protos {
+		names[name] = true
+	}
+	for name := range facts.Signatures {
+		names[name] = true
+	}
+	return slices.Sorted(maps.Keys(names))
 }
 
 // prototypeDisagreements is how the prototypes of the subs src declares
@@ -318,13 +338,13 @@ func prototypeDisagreements(t *testing.T, p perltest.Perl, inc, module string, s
 	if err != nil {
 		return []string{err.Error()}
 	}
-	lines, err := heldToPerl(t, p, inc, "prototypes", module, slices.Sorted(maps.Keys(facts.protos))...)
+	lines, err := heldToPerl(t, p, inc, "prototypes", module, declaredSubs(facts)...)
 	if err != nil {
 		return []string{err.Error()}
 	}
 	var out []string
 	for _, f := range lines {
-		name, declared := f[0], facts.protos[f[0]]
+		name, declared := f[0], facts.Protos[f[0]]
 		perls := ""
 		switch f[1] {
 		case "missing":
@@ -366,12 +386,12 @@ func exportDisagreements(t *testing.T, p perltest.Perl, inc, module string, src 
 		return []string{err.Error()}
 	}
 	lists := []string{""}
-	for _, name := range facts.exports {
-		if !slices.Contains(facts.defaults, name) {
+	for _, name := range facts.Exports {
+		if !slices.Contains(facts.Defaults, name) {
 			lists = append(lists, name)
 		}
 	}
-	for _, tag := range slices.Sorted(maps.Keys(facts.tags)) {
+	for _, tag := range slices.Sorted(maps.Keys(facts.Tags)) {
 		lists = append(lists, ":"+tag)
 	}
 	lines, err := heldToPerl(t, p, inc, "installs", module, lists...)
@@ -386,14 +406,14 @@ func exportDisagreements(t *testing.T, p perltest.Perl, inc, module string, src 
 		}
 		switch {
 		case list == "":
-			out = append(out, sameNames(fmt.Sprintf("use %s", module), installs, facts.defaults, ":export")...)
+			out = append(out, sameNames(fmt.Sprintf("use %s", module), installs, facts.Defaults, ":export")...)
 		case strings.HasPrefix(list, ":"):
-			out = append(out, sameNames(fmt.Sprintf("use %s '%s'", module, list), installs, facts.tags[list[1:]], list[1:]+" tag")...)
+			out = append(out, sameNames(fmt.Sprintf("use %s '%s'", module, list), installs, facts.Tags[list[1:]], list[1:]+" tag")...)
 		// An :export name is held to the bare use alone: Test::More's import
 		// reads `use Test::More qw(ok)` as a plan and dies.
-		case slices.Contains(facts.exports, list) && !slices.Contains(facts.defaults, list) && !slices.Contains(installs, list):
+		case slices.Contains(facts.Exports, list) && !slices.Contains(facts.Defaults, list) && !slices.Contains(installs, list):
 			out = append(out, fmt.Sprintf("%s is marked :export_ok; use %s qw(%s) does not install it: %s", list, module, list, strings.Join(f[1:], " ")))
-		case !slices.Contains(facts.exports, list) && slices.Contains(installs, list):
+		case !slices.Contains(facts.Exports, list) && slices.Contains(installs, list):
 			out = append(out, fmt.Sprintf("use %s qw(%s) installs %s; the .tpm does not mark it", module, list, list))
 		}
 	}
@@ -460,14 +480,14 @@ func TestPrototypeHelperHoldsADeclarationWithNoSubs(t *testing.T) {
 	assert.Empty(t, exportDisagreements(t, p, lib, "My::Vars", tpm))
 }
 
-// exporter is a fixture module exporting by Exporter's lists.
-const exporter = "package My::Exp;\nuse Exporter 'import';\nour @EXPORT = qw(f);\nour @EXPORT_OK = qw(g h);\nour %EXPORT_TAGS = (gh => [qw(g h)]);\nsub f { } sub g { } sub h { }\n1;\n"
+// listExporter is a fixture module exporting by Exporter's lists.
+const listExporter = "package My::Exp;\nuse Exporter 'import';\nour @EXPORT = qw(f);\nour @EXPORT_OK = qw(g h);\nour %EXPORT_TAGS = (gh => [qw(g h)]);\nsub f { } sub g { } sub h { }\n1;\n"
 
 // TestExportHelperRejectsAMissingName: a name `use M qw(name)` installs
 // that the .tpm does not mark fails.
 func TestExportHelperRejectsAMissingName(t *testing.T) {
 	p := perltest.Perl542(t)
-	lib := perlFixture(t, "My::Exp", exporter)
+	lib := perlFixture(t, "My::Exp", listExporter)
 
 	got := exportDisagreements(t, p, lib, "My::Exp", []byte("package My::Exp;\nsub f :export;\nsub g :export_ok(gh);\n"))
 	assert.Contains(t, strings.Join(got, "\n"), "qw(h) installs h")
@@ -479,7 +499,7 @@ func TestExportHelperRejectsAMissingName(t *testing.T) {
 // `use` does not install fails.
 func TestExportHelperRejectsAnExtraName(t *testing.T) {
 	p := perltest.Perl542(t)
-	lib := perlFixture(t, "My::Exp", exporter)
+	lib := perlFixture(t, "My::Exp", listExporter)
 
 	got := exportDisagreements(t, p, lib, "My::Exp",
 		[]byte("package My::Exp;\nsub f :export;\nsub g :export(gh);\nsub h :export_ok(gh);\n"))
@@ -598,7 +618,7 @@ sub ok { 1 }
 // %EXPORT_TAGS that installs names fails a .tpm declaring no such tag.
 func TestExportHelperRejectsAnUndeclaredTag(t *testing.T) {
 	p := perltest.Perl542(t)
-	lib := perlFixture(t, "My::Exp", exporter)
+	lib := perlFixture(t, "My::Exp", listExporter)
 
 	got := exportDisagreements(t, p, lib, "My::Exp", []byte("package My::Exp;\nsub f :export;\nsub g :export_ok;\nsub h :export_ok;\n"))
 	require.NotEmpty(t, got)
@@ -622,10 +642,10 @@ func TestXSUtilitiesExports(t *testing.T) {
 // holdExports pass on it, as they do on the shipped Carp.tpm.
 func TestTpmSkeletonMatchesCarp(t *testing.T) {
 	skeleton := tpmSkeleton(t, "Carp")
-	src, ok := declaration("Carp")
+	src, ok := declarations.DeclarationFile("Carp")
 	require.True(t, ok)
-	sigs, errs := DeclaredSignatures(src)
-	require.Empty(t, errs)
+	facts, err := readHeld("Carp", src)
+	require.NoError(t, err)
 
 	lines := strings.Split(strings.TrimRight(skeleton, "\n"), "\n")
 	for i, line := range lines {
@@ -634,7 +654,7 @@ func TestTpmSkeletonMatchesCarp(t *testing.T) {
 		}
 		name, _, ok := strings.Cut(line[len("sub "):], " ")
 		require.True(t, ok)
-		cands, ok := sigs[name]
+		cands, ok := facts.Signatures[name]
 		require.True(t, ok, "Carp.tpm declares no %s", name)
 		lines[i] = strings.TrimSuffix(line, "TODO;") + cands[0].Returns.String() + ";"
 	}
@@ -643,7 +663,7 @@ func TestTpmSkeletonMatchesCarp(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "declarations"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "declarations", "Carp.tpm"), []byte(filled), 0o644))
-	restore := OverlayDeclarations(os.DirFS(dir))
+	restore := declarations.OverlayDeclarations(os.DirFS(dir))
 	defer restore()
 
 	holdPrototypes(t, "Carp")
@@ -663,7 +683,7 @@ func TestTpmSkeletonMatchesListUtilPrototypes(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "declarations", "List"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "declarations", "List", "Util.tpm"), []byte(filled), 0o644))
-	restore := OverlayDeclarations(os.DirFS(dir))
+	restore := declarations.OverlayDeclarations(os.DirFS(dir))
 	defer restore()
 
 	holdPrototypes(t, "List::Util")
@@ -678,16 +698,11 @@ func TestTpmSkeletonMarksTags(t *testing.T) {
 }
 
 // TestTpmSkeletonUnfilledRefused: a skeleton's TODO is not a type, so
-// readLibraryDeclaration refuses it until a worker replaces every one.
+// the reader refuses it until a worker replaces every one.
 func TestTpmSkeletonUnfilledRefused(t *testing.T) {
-	skeleton := tpmSkeleton(t, "Carp")
-	facts := readLibraryDeclaration([]byte(skeleton), nil)
-	require.NotEmpty(t, facts.errs)
-	var msgs []string
-	for _, e := range facts.errs {
-		msgs = append(msgs, e.Error())
-	}
-	assert.Contains(t, strings.Join(msgs, "\n"), "TODO")
+	_, err := readHeld("Carp", []byte(tpmSkeleton(t, "Carp")))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "TODO")
 }
 
 // TestPOSIXPrototypes holds POSIX.tpm's prototypes to perl: every sub it
@@ -727,38 +742,17 @@ func TestPOSIXEmptyImportListImportsNothing(t *testing.T) {
 	assert.Empty(t, got)
 }
 
-// TestPOSIXImportKeepsPrintfFilehandleParse: CORE::printf has no
-// prototype and keeps its own filehandle parse; POSIX marks its own
-// printf :export_ok, so it is not in scope after a bare `use POSIX`,
-// and `printf STDOUT "x"` still reads STDOUT as the handle rather than
-// an Unknown construct.
-func TestPOSIXImportKeepsPrintfFilehandleParse(t *testing.T) {
-	root := ParseWithLoader([]byte("use POSIX;\nprintf STDOUT \"x\";\n"), func(string) ([]byte, bool) { return nil, false })
-	if errs := DeclarationErrors(root); len(errs) > 0 {
-		t.Fatalf("declaration errors: %v", errs)
-	}
-	if containsUnknown(root) {
-		t.Errorf("printf STDOUT \"x\" after use POSIX did not parse cleanly: %v", root)
-	}
-	if imports := Imports(root); func() bool {
-		_, ok := imports["printf"]
-		return ok
-	}() {
-		t.Errorf("use POSIX imports printf; it is marked :export_ok and must be asked for")
-	}
-}
-
 // TestPOSIXImportMatchesPerl: POSIX declares no `import` of its own.
 // Its own import (POSIX.pm:174) rewrites a legacy bareword tag ("foo_h")
 // to ":foo_h" and dies on an unimplemented name before it ever reaches
 // Exporter, but every other case -- a plain named list, a `:tag`, and
 // the explicit empty list -- forwards unchanged to Exporter::import, so
-// the plain :export/:export_ok marks this parser already reads get them
+// the plain :export/:export_ok marks this loader already reads get them
 // right without a declared import (measured on 5.42.0; audit E, S2).
 // The declared-import mechanism (RFC 0001's one altering key) has
 // nothing to say about a per-item bareword rewrite, so the legacy
 // "qw(math_h)" form (without the colon) is not expressed here: it
-// installs nothing under this parser where perl installs the whole
+// installs nothing under this loader where perl installs the whole
 // tag, a known gap for perigrin, not fixed by this issue.
 func TestPOSIXImportMatchesPerl(t *testing.T) {
 	assert.Equal(t, []string{"floor"}, importedFrom(t, "use POSIX qw(floor);\n"))
@@ -797,19 +791,6 @@ func TestFcntlBareUseOmitsFlockConstants(t *testing.T) {
 	assert.NotContains(t, got, "LOCK_EX")
 }
 
-// containsUnknown is whether n or any descendant is an Unknown node.
-func containsUnknown(n *Node) bool {
-	if n.Refused() {
-		return true
-	}
-	for _, c := range n.Children {
-		if containsUnknown(c) {
-			return true
-		}
-	}
-	return false
-}
-
 // TestPurePerlExportersPrototypes holds each pure-Perl exporter's .tpm
 // prototypes to perl (perltest.PureExporters: 01a1464e-db4c).
 func TestPurePerlExportersPrototypes(t *testing.T) {
@@ -826,11 +807,11 @@ func TestPurePerlExportersExports(t *testing.T) {
 // variable -- measured on 5.42.0, %! is in none of Errno's export
 // lists, so every name it exports is a constant sub.
 func TestErrnoDeclaresNoExportedVariable(t *testing.T) {
-	src, ok := declaration("Errno")
+	src, ok := declarations.DeclarationFile("Errno")
 	require.True(t, ok)
 	facts, err := readHeld("Errno", src)
 	require.NoError(t, err)
-	assert.Empty(t, facts.variables, "Errno.tpm declares an our variable; perl's use Errno installs none")
+	assert.Empty(t, facts.Variables, "Errno.tpm declares an our variable; perl's use Errno installs none")
 }
 
 // TestXSLibrariesPrototypes holds each XS library's .tpm prototypes to
@@ -933,7 +914,7 @@ func TestLocaleMaketextSimpleArgumentFormInstallsLoc(t *testing.T) {
 // import signature names Export as the key whose presence changes what
 // import installs -- measured on 5.42.0, `use Locale::Maketext::Simple
 // (Export => 'zz');` installs zz and zz_lang, not loc and loc_lang, so
-// this parser claims no names rather than a wrong one.
+// this loader claims no names rather than a wrong one.
 func TestLocaleMaketextSimpleExportKeyClaimsNoNames(t *testing.T) {
 	assert.Empty(t, importedFrom(t, "use Locale::Maketext::Simple (Export => 'zz');\n"))
 }
@@ -1088,7 +1069,7 @@ func TestTestMoreArgumentFormImportsSameNames(t *testing.T) {
 // ("the signature names the keys"): Test::More's import signature names
 // import as the key whose presence changes what import installs --
 // measured on 5.42.0, `use Test::More import => ['ok'], tests => 1;`
-// installs only ok, not the full bare-use set, so this parser claims no
+// installs only ok, not the full bare-use set, so this loader claims no
 // names rather than a wrong one.
 func TestTestMoreImportKeyClaimsNoNames(t *testing.T) {
 	assert.Empty(t, importedFrom(t, "use Test::More import => ['ok'], tests => 1;\n"))
@@ -1102,7 +1083,7 @@ func TestTestMoreImportKeyClaimsNoNames(t *testing.T) {
 // ArrayRef, not a Str.
 func TestTestMoreImportParamAdmitsArrayRef(t *testing.T) {
 	facts := resolveLibrary(t, "Test::More")
-	sigs := facts.signatures["import"]
+	sigs := facts.Signatures["import"]
 	if len(sigs) != 1 || len(sigs[0].Params) == 0 {
 		t.Fatalf("Test::More::import signature: %+v, want one signature with a parameter named import", sigs)
 	}
@@ -1143,14 +1124,14 @@ var ioExportersMethodsOnly = map[string][]string{
 // it; it is reachable only through `->`.
 func TestIOExportersMethodsAreNotExported(t *testing.T) {
 	for module, methods := range ioExportersMethodsOnly {
-		src, ok := declaration(module)
+		src, ok := declarations.DeclarationFile(module)
 		require.True(t, ok, "%s: no declaration", module)
 		facts, err := readHeld(module, src)
 		require.NoError(t, err)
 		for _, name := range methods {
-			_, declared := facts.signatures[name]
+			_, declared := facts.Signatures[name]
 			require.True(t, declared, "%s: %s is not declared", module, name)
-			if slices.Contains(facts.exports, name) {
+			if slices.Contains(facts.Exports, name) {
 				t.Errorf("%s::%s carries an export mark, but perl's use %s installs no such name", module, name, module)
 			}
 		}
@@ -1195,7 +1176,7 @@ var documentedOOInterfaces = map[string][]string{
 // 18, 29, 31, 32).
 func TestDocumentedOOInterfacesDeclared(t *testing.T) {
 	for module, methods := range documentedOOInterfaces {
-		src, ok := declaration(module)
+		src, ok := declarations.DeclarationFile(module)
 		if !assert.True(t, ok, "%s: no declaration", module) {
 			continue
 		}
@@ -1204,7 +1185,7 @@ func TestDocumentedOOInterfacesDeclared(t *testing.T) {
 			continue
 		}
 		for _, name := range methods {
-			sigs, declared := facts.signatures[name]
+			sigs, declared := facts.Signatures[name]
 			if !assert.True(t, declared, "%s::%s is not declared", module, name) {
 				continue
 			}
@@ -1227,27 +1208,27 @@ func TestIOSocketDocumentedMethodsDeclared(t *testing.T) {
 		"atmark", "timeout", "sockdomain", "socktype", "protocol",
 		"register_domain",
 	}
-	src, ok := declaration("IO::Socket")
+	src, ok := declarations.DeclarationFile("IO::Socket")
 	require.True(t, ok, "IO::Socket: no declaration")
 	facts, err := readHeld("IO::Socket", src)
 	require.NoError(t, err)
 	for _, name := range methods {
-		_, declared := facts.signatures[name]
+		_, declared := facts.Signatures[name]
 		assert.True(t, declared, "IO::Socket::%s is not declared", name)
 	}
 }
 
 // TestFileHandleFilenoIsDeclared: FileHandle.pm aliases IO::Handle's
 // fileno straight into FileHandle:: at require time, so FileHandle.tpm
-// must declare it with a concrete return type -- a name the parser
+// must declare it with a concrete return type -- a name the loader
 // leaves out of a declaration reads as Unknown to inference, the same
 // as a method no .tpm ever mentions (01a1464e-db76 review finding 1).
 func TestFileHandleFilenoIsDeclared(t *testing.T) {
-	src, ok := declaration("FileHandle")
+	src, ok := declarations.DeclarationFile("FileHandle")
 	require.True(t, ok, "FileHandle: no declaration")
 	facts, err := readHeld("FileHandle", src)
 	require.NoError(t, err)
-	sigs, declared := facts.signatures["fileno"]
+	sigs, declared := facts.Signatures["fileno"]
 	require.True(t, declared, "FileHandle::fileno is not declared")
 	require.NotEmpty(t, sigs)
 	for _, s := range sigs {

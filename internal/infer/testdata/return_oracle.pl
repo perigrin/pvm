@@ -6,7 +6,7 @@ no strict 'refs';
 use File::Spec ();
 use FindBin qw($RealBin);
 
-require File::Spec->catfile( $RealBin, File::Spec->updir, File::Spec->updir, 'parse', 'testdata', 'held_lib.pl' );
+require File::Spec->catfile( $RealBin, File::Spec->updir, File::Spec->updir, 'chart', 'load', 'testdata', 'held_lib.pl' );
 
 # A sub calling exit dies instead, so perl does not end with the subs
 # after it uncalled.

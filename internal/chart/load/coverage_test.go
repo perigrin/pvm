@@ -1,6 +1,6 @@
 // ABOUTME: The milestone's closing gate: every top-50 core module has a declaration or a recorded,
 // ABOUTME: ruling-4-sanctioned reason why not, read from core_module_not_shipped.txt.
-package parse_test
+package load
 
 import (
 	"fmt"
@@ -67,21 +67,21 @@ func parseNotShipped(data []byte) (map[string]notShippedEntry, []error) {
 	return entries, errs
 }
 
-// modulePath is the declaration path for module, relative to
+// declarationPath is the declaration path for module, relative to
 // declarations/: `::` becomes `/`, and an underscore stays, so
 // `File::Spec::Functions` maps to `File/Spec/Functions.tpm` and
 // `SDBM_File` to `SDBM_File.tpm`.
-func modulePath(module string) string {
+func declarationPath(module string) string {
 	return strings.ReplaceAll(module, "::", "/") + ".tpm"
 }
 
 // checkCoverage requires every ranked module to have exactly one of a
-// declaration (declared reports whether modulePath's file exists) or a
+// declaration (declared reports whether declarationPath's file exists) or a
 // not-shipped entry -- never both, never neither.
 func checkCoverage(ranked []string, declared func(path string) bool, notShipped map[string]notShippedEntry) []error {
 	var errs []error
 	for _, module := range ranked {
-		path := modulePath(module)
+		path := declarationPath(module)
 		has := declared(path)
 		_, skipped := notShipped[module]
 		switch {
@@ -119,7 +119,7 @@ func TestCoreModuleDeclarationsCoverTheTop50(t *testing.T) {
 	require.Empty(t, errs, "core_module_not_shipped.txt")
 
 	declared := func(path string) bool {
-		_, err := os.Stat(filepath.Join("..", "declarations", filepath.FromSlash(path)))
+		_, err := os.Stat(filepath.Join("..", "..", "declarations", filepath.FromSlash(path)))
 		return err == nil
 	}
 	errs = checkCoverage(ranked, declared, notShipped)
@@ -175,6 +175,6 @@ func TestCoverageNotShippedOnlyInfrastructure(t *testing.T) {
 }
 
 func TestCoverageMapsModuleNamesToPaths(t *testing.T) {
-	assert.Equal(t, "File/Spec/Functions.tpm", modulePath("File::Spec::Functions"))
-	assert.Equal(t, "SDBM_File.tpm", modulePath("SDBM_File"))
+	assert.Equal(t, "File/Spec/Functions.tpm", declarationPath("File::Spec::Functions"))
+	assert.Equal(t, "SDBM_File.tpm", declarationPath("SDBM_File"))
 }

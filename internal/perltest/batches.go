@@ -1,5 +1,5 @@
 // ABOUTME: The batches of core modules held to perl, named once and shared by
-// ABOUTME: internal/parse (prototypes, exports) and internal/infer (return types).
+// ABOUTME: internal/chart/load (prototypes, exports) and internal/infer (return types).
 
 package perltest
 
@@ -63,8 +63,8 @@ var Standalone = []string{"Carp", "POSIX", "Fcntl", "Socket", "Exporter", "XSLoa
 
 // AllHeld is every module name in every batch above: the complete set the
 // top-50 core-module declarations are held to perl by, across both
-// internal/parse and internal/infer. TestHoldListsCoverEveryDeclaration
-// (internal/parse) checks it against the ranking that chooses the 50, so
+// internal/chart/load and internal/infer. TestHoldListsCoverEveryDeclaration
+// (internal/chart/load) checks it against the ranking that chooses the 50, so
 // a module the ranking adds or drops is caught here rather than only in
 // whichever package's batch a worker remembered to update.
 func AllHeld() []string {

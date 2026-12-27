@@ -1,6 +1,6 @@
 // ABOUTME: Exporter, XSLoader and DynaLoader are read by most core modules, so each must keep
 // ABOUTME: every privlib file that uses it resolving identically with its .tpm in place or masked out.
-package parse
+package load
 
 import (
 	"fmt"
@@ -16,11 +16,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tamarou.com/pvm/internal/declarations"
 	"tamarou.com/pvm/internal/perltest"
 )
 
 // blockingFS is an overlay of no file that hides blocked, one of the shipped
-// files -- the resolver's state before an infrastructure module's .tpm
+// files -- the loader's state before an infrastructure module's .tpm
 // existed, so a file naming that module falls back to reading its real
 // source instead.
 type blockingFS struct{ blocked string }
@@ -62,24 +63,26 @@ func privlibFilesNaming(t *testing.T, privlib, module string) []string {
 }
 
 // importsDiffer reports whether after changed what before already knew:
-// its name, prototype, prototype knowledge or local/lvalue marks, or a
+// its prototype, prototype knowledge or scope, or a
 // signature before already carried. A name gaining a signature it had
 // none of before -- declaring the infrastructure module's own sub adds
 // exactly this -- is the point of the .tpm, not a regression, so that
 // alone is not a difference.
-func importsDiffer(before, after Import) bool {
-	if before.Name != after.Name || before.Prototype != after.Prototype ||
-		before.PrototypeKnown != after.PrototypeKnown ||
-		before.Local != after.Local || before.Lvalue != after.Lvalue {
+func importsDiffer(before, after Decl) bool {
+	if before.Prototype != after.Prototype || before.PrototypeKnown != after.PrototypeKnown || before.Lexical != after.Lexical {
 		return true
 	}
 	return len(before.Signatures) > 0 && !reflect.DeepEqual(before.Signatures, after.Signatures)
 }
 
-// keepsResolution parses every privlib file naming module twice: once
-// with its .tpm masked out of declarations (the resolver's state before
-// this issue) and once with it in place, sharing module reads within each
-// pass through a Session. compared is how many files parsed cleanly both
+// readOnlyWithTPM are the subs the loader sees a privlib file get only with the .tpm in place, each of which perl 5.42.0
+// does install: import by `use Exporter 'import'`, and Storable's logcarp, a glob assigned in the BEGIN block that
+// reads Exporter and XSLoader.
+var readOnlyWithTPM = map[string]bool{"import": true, "logcarp": true}
+
+// keepsResolution loads every privlib file naming module twice: once
+// with its .tpm masked out of declarations and once with it in place, sharing module reads within each
+// pass through a cache. compared is how many files perl's libraries load cleanly both
 // ways; diffs names each whose resolved imports -- names, prototypes,
 // prototype knowledge and any signature already known -- differ between
 // the two; a name's signature going from unknown to known is not a
@@ -87,41 +90,42 @@ func importsDiffer(before, after Import) bool {
 func keepsResolution(t *testing.T, module, tpmPath string) (compared int, diffs []string) {
 	t.Helper()
 	p := perltest.Perl542(t)
+	inc := INC{Default: []string{p.Archlib, p.Privlib}, Known: true, Version: "5.042000", Cwd: t.TempDir()}
 	files := privlibFilesNaming(t, p.Privlib, module)
-	roots := []string{p.Privlib, p.Archlib}
-
-	restore := OverlayDeclarations(blockingFS{blocked: path.Join("declarations", tpmPath)})
-	before := map[string]map[string]Import{}
-	sBefore := NewSession()
-	for _, f := range files {
-		if n, err := sBefore.ParseFileFrom(f, roots...); err == nil {
-			before[f] = Imports(n)
+	imports := func() []map[string]Decl {
+		cache := NewModuleCache()
+		out := make([]map[string]Decl, len(files))
+		for i, f := range files {
+			src, err := os.ReadFile(f)
+			require.NoError(t, err)
+			res := cache.LoadINC(src, inc)
+			if res.Error != nil {
+				continue
+			}
+			out[i] = map[string]Decl{}
+			for _, d := range res.Decls {
+				out[i][d.Name] = d
+			}
 		}
+		return out
 	}
+	restore := declarations.OverlayDeclarations(blockingFS{blocked: path.Join("declarations", tpmPath)})
+	before := imports()
 	restore()
-
-	sAfter := NewSession()
-	for _, f := range files {
-		n, err := sAfter.ParseFileFrom(f, roots...)
-		if err != nil {
-			continue
-		}
-		beforeImports, ok := before[f]
-		if !ok {
+	for i, after := range imports() {
+		if before[i] == nil || after == nil {
 			continue
 		}
 		compared++
-		afterImports := Imports(n)
-		if len(beforeImports) != len(afterImports) {
-			diffs = append(diffs, fmt.Sprintf("%s: %d imports before %s's .tpm, %d after: before %#v, after %#v",
-				relTo(p.Privlib, f), len(beforeImports), module, len(afterImports), beforeImports, afterImports))
-			continue
+		name := relTo(p.Privlib, files[i])
+		for sub := range after {
+			if _, ok := before[i][sub]; !ok && !readOnlyWithTPM[sub] {
+				diffs = append(diffs, fmt.Sprintf("%s: %s is imported only with %s's .tpm in place", name, sub, module))
+			}
 		}
-		for name, b := range beforeImports {
-			a, ok := afterImports[name]
-			if !ok || importsDiffer(b, a) {
-				diffs = append(diffs, fmt.Sprintf("%s: %s differs with %s's .tpm in place: before %#v, after %#v",
-					relTo(p.Privlib, f), name, module, b, a))
+		for sub, b := range before[i] {
+			if a, ok := after[sub]; !ok || importsDiffer(b, a) {
+				diffs = append(diffs, fmt.Sprintf("%s: %s differs with %s's .tpm in place: before %#v, after %#v", name, sub, module, b, a))
 			}
 		}
 	}

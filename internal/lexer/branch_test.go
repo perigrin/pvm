@@ -89,7 +89,7 @@ func tokenDigest(toks []Token) string {
 }
 
 // rdBarewordOps is the bareword operators RD lexes with, CORE.tpm's `=>`:
-// internal/parse's coreBarewordOperators, which its
+// internal/parse's coreBarewordOperators, which internal/chart/tpm's
 // TestLexerBarewordOperatorsAreCores holds BarewordOperators to.
 var rdBarewordOps = BarewordOperators
 

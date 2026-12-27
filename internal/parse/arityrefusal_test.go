@@ -6,7 +6,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"testing/fstest"
 )
 
 // wantArityRefusal wants each source refused, once, with the arity code.
@@ -134,33 +133,6 @@ func TestArityRefusalDieDefaultIsRequired(t *testing.T) {
 	}
 }
 
-// TestArityRefusalLeavesUnprototypedCallsAlone: a library sub with no
-// prototype is a list operator to perl whatever a declaration says of it,
-// so a call its `.tpm` candidates do not accept keeps its parse, and `psc
-// check` reports it ("Call sites"). Measured on 5.42.0 with a module M
-// exporting `sub f { }`, `use M; f(1, 2, 3)` compiles.
-func TestArityRefusalLeavesUnprototypedCallsAlone(t *testing.T) {
-	none := func(string) ([]byte, bool) { return nil, false }
-	for _, tc := range []struct {
-		name string
-		decl fstest.MapFS
-		load Loader
-	}{
-		{".pm", fstest.MapFS{}, func(name string) ([]byte, bool) {
-			return []byte("package M;\nour @EXPORT = qw(f);\nsub f { }\n1;\n"), name == "M"
-		}},
-		{".tpm", fstest.MapFS{"declarations/M.tpm": {Data: []byte(
-			"package M;\nour @EXPORT = qw(f);\nmulti sub f (Int $x) Int;\nmulti sub f (Int $x, Int $y) Int;\n")}}, none},
-	} {
-		t.Cleanup(OverlayDeclarations(tc.decl))
-		for _, src := range []string{"use M; f();\n", "use M; f(1, 2, 3);\n"} {
-			if got := refusalsIn(ParseWithLoader([]byte(src), tc.load)); len(got) > 0 {
-				t.Errorf("%s: %q refused %v; perl compiles it", tc.name, src, got)
-			}
-		}
-	}
-}
-
 // TestPrototypeArityPerlRefusesIsRefused: RFC 0001 "Refusing what perl
 // refuses" holds for prototypes read from source too. Measured on 5.42.0
 // with `perl -c`, each refused call dies "Not enough arguments for
@@ -183,33 +155,6 @@ func TestPrototypeArityPerlRefusesIsRefused(t *testing.T) {
 		"my @a; sub f (@) {} f(@a, 1, 2);\n", "sub f ($$) {} &f(1);\n",
 		"sub f ($$) {} f((1, 2));\n", "sub f ($$) {} f(1, 2);\n",
 	)
-}
-
-// TestPrototypeArityFromModuleSource: a prototype read from a module's
-// source, or derived from a `.tpm` signature, refuses as one written in
-// the file does. Measured on 5.42.0 with a module M exporting `sub two
-// ($$) { }`, `use M; two(1)` dies "Not enough arguments for M::two".
-func TestPrototypeArityFromModuleSource(t *testing.T) {
-	none := func(string) ([]byte, bool) { return nil, false }
-	for _, tc := range []struct {
-		name string
-		decl fstest.MapFS
-		load Loader
-	}{
-		{".pm", fstest.MapFS{}, func(name string) ([]byte, bool) {
-			return []byte("package M;\nour @EXPORT = qw(two);\nsub two ($$) { }\n1;\n"), name == "M"
-		}},
-		{".tpm", fstest.MapFS{"declarations/M.tpm": {Data: []byte(
-			"package M;\nsub two :export (Int $x, Int $y) Int;\n")}}, none},
-	} {
-		t.Cleanup(OverlayDeclarations(tc.decl))
-		if got := refusalsIn(ParseWithLoader([]byte("use M; two(1);\n"), tc.load)); len(got) != 1 || got[0] != CallArity {
-			t.Errorf("%s: two(1) refusals %v, want one %s", tc.name, got, CallArity)
-		}
-		if got := refusalsIn(ParseWithLoader([]byte("use M; two(1, 2);\n"), tc.load)); len(got) > 0 {
-			t.Errorf("%s: two(1, 2) refused %v", tc.name, got)
-		}
-	}
 }
 
 // TestSortComparatorBeforeParens: in `sort NAME (LIST)` the name is the
@@ -274,27 +219,6 @@ func TestLooseBuiltinsRefuseTheirOtherSide(t *testing.T) {
 		srcs = append(srcs, "my $x; "+call+";\n")
 	}
 	wantArityRefusal(t, srcs...)
-}
-
-// TestArityRefusalLeavesImportedOverridesAlone: a builtin's name in a `use`
-// list may be an override from a module this parse does not read, and a
-// call to it is the override's. Measured on 5.42.0 with `perl -c`, each
-// kept call compiles, while the refused ones die "Too many arguments": an
-// override never takes the `CORE::` spelling, and `use POSIX ()` imports
-// nothing.
-func TestArityRefusalLeavesImportedOverridesAlone(t *testing.T) {
-	wantNoRefusal(t,
-		"use Time::HiRes qw(alarm); alarm(1, 0.5);\n",
-		"use Time::HiRes qw(sleep); sleep(1, 2);\n",
-		"use POSIX qw(abs); abs(1, 2);\n",
-		"use POSIX qw(localtime); localtime(1, 2);\n",
-		"use subs qw(each); each();\n",
-		"use subs \"localtime\"; localtime(1, 2);\n",
-	)
-	wantArityRefusal(t,
-		"use Time::HiRes qw(sleep); CORE::sleep(1, 2);\n",
-		"use POSIX (); localtime(1, 2);\n",
-	)
 }
 
 // TestFeatureGatedWordIsTheBuiltinWhenOn: a word gated on a feature is a

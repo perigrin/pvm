@@ -1,4 +1,4 @@
-# ABOUTME: A library declaration file stating every construct CORE.tpm states, for library_tpm_test.go.
+# ABOUTME: A library declaration file stating every construct CORE.tpm states, for declaredimports_test.go and chart/tpm.
 # ABOUTME: RFC 0001 "One language for every .tpm": a library's .tpm says what CORE.tpm can.
 package My::Lib;
 

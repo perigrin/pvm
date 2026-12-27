@@ -1,7 +1,7 @@
 // ABOUTME: Pins which 50 core modules get declarations: the ranking of core modules by imports over perl's privlib.
 // ABOUTME: The rule is tested on synthetic trees everywhere and against perl 5.42.0's Linux privlib where it is installed.
 
-package parse_test
+package load
 
 import (
 	"fmt"
