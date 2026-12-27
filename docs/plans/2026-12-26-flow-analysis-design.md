@@ -57,6 +57,8 @@ All perigrin's, 2026-12-26 unless dated, in their words.
 - On types written in the code, as `my Num $presents = "a pony"`: "Yeah this will be
   Typed Perl and we will have a much more robust type system" (2026-12-27)
 - On this design: "Yes to the whole design" (2026-12-27)
+- On whether a parameter's type comes from what callers pass or from how the sub uses
+  it: "From how it's used … we want to minimize coercions" (2026-12-27)
 - On which perl: "Everything needs to be verified against perl 5.44 … but CORE.tpm was
   derived from it for pvm/Chalk", and "There isn't a huge delta from 5.42 to 5.44".
   Measured: no line of CORE.tpm fails because of 5.44, but eight declare too narrow a
@@ -91,6 +93,19 @@ Where pvm's parser leaves several readings, all are analyzed to the end before a
 error rules one out, and the analysis then starts again on those that are left. That
 keeps the ruling "Type errors too" (2026-12-13), and no reading is dropped on a type
 that is not finished.
+
+## Earlier decisions it touches
+
+| Decision | What becomes of it |
+|---|---|
+| pvm (`paramTypes`) and B::SoN (`_infer_backward`) type a parameter by its use | kept, by the ruling above. Callers fill in what the use leaves open, and what does not fit is reported at the call |
+| pvm: a type error rules a reading out (2026-12-13) | kept, on finished types only |
+| Chalk's T1 spec, section 3: start from the frontend's types and narrow | changed. The work starts from None and widens. The frontend's type is still evidence: a result that is not within it is a bug, as that section says |
+| the same, section 10: `Unknown` absorbs a join | no longer needed. What has not been worked out yet is None, and `Unknown` is never a result |
+| Chalk D1: "not undef" has a vocabulary of its own, and the lattice is not reparented (2026-08-26) | kept in the graph. The type after a test is the set without Undef, which needs no new parent |
+| Chalk: take the producer's engine and adapt it (2026-08-29) | kept. This algorithm says what to adapt it to |
+
+Chalk's spec is amended when Chalk takes up its part.
 
 ## Proposed by the design, and approved with it
 

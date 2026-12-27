@@ -9,8 +9,8 @@ spec, direction), both of whom reported. Both recommend **modify**. Both hold th
 
 | Id | Class | Section | Consequence if it ships | Status after round 1 |
 |---|---|---|---|---|
-| C1 | blocking | the loop | Chalk's spec narrows from the frontend's stamps, and `Unknown` absorbs a join; the algorithm widens from None | held: needs perigrin |
-| C2 | blocking | parameters | both projects type a parameter by how its body uses it; the algorithm, by its arguments | held: needs perigrin |
+| C1 | blocking | the loop | Chalk's spec narrows from the frontend's stamps, and `Unknown` absorbs a join; the algorithm widens from None | answered in the design, not yet released |
+| C2 | blocking | parameters | both projects type a parameter by how its body uses it; the algorithm, by its arguments | answered by perigrin's ruling of 2026-12-27, not yet released |
 | C3 | blocking | the loop | pvm drops a reading on a type error, and no rule said when | answered, not yet released |
 | C4 | blocking | approaches | the design said pvm repeats loops; it walks a body once | answered (pvm #912), not yet released |
 | C5 | blocking | proposed | the design said both projects read `CORE.tpm` now | answered, not yet released |
@@ -21,7 +21,7 @@ spec, direction), both of whom reported. Both recommend **modify**. Both hold th
 | C10 | residual | proposed | #906 lists three facts of those needed | carried |
 | C11 | residual | calls | what counts as the program when one library file is checked | carried; see S2 |
 | S1 | blocking | calls | `AUTOLOAD` may run where the rules said it cannot | answered, not yet released |
-| S2 | blocking | calls | a sub with no caller in view has parameters of no type | held: goes with C2 |
+| S2 | blocking | calls | a sub with no caller in view has parameters of no type | answered with C2, not yet released |
 | S3 | blocking | private and shared | as C6 | held: needs perigrin |
 | S4 | blocking | declarations | `any`, `all`, `shmctl`, `msgctl` and `semctl` write a variable the rules leave alone | answered, not yet released |
 | S5 | blocking | calls | `//=` and `\|\|=` in a signature; `@_` in a sub with one | answered, not yet released |
