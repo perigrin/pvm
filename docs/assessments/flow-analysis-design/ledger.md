@@ -80,17 +80,17 @@ fresh reader. All four reported, and all four recommend **modify**. Nobody promo
 |---|---|---|---|---|
 | C17 | blocking | what a parameter has | unary minus, a number that is also text, and a key of a tied hash show more than what is read | released in round 4 |
 | C18 | residual | calls | `\&f = \&g`, and `sub f { &g }` | carried |
-| C19 | residual | private and shared | a variable that a method is called on is always shared | answered by perigrin's ruling of 2026-12-27, not yet read by its raiser |
+| C19 | residual | private and shared | a variable that a method is called on is always shared | released in round 5 |
 | S26 | blocking | what a parameter has | a value passed on to another sub, as C13 | released in round 4 |
 | S27 | blocking | what a parameter has | unary minus | released in round 4 |
 | S28 | blocking | callers out of sight | what a module gives out by reference may be written | released in round 4 |
 | S29 | blocking | what fits | false in a string, and undef where perl makes a container, were certain errors | released in round 4 |
-| S30 | residual | private and shared | as C19; S suggests asking the name test of methods too when no code is out of sight | answered by perigrin's ruling of 2026-12-27, not yet read by its raiser |
+| S30 | residual | private and shared | as C19; S suggests asking the name test of methods too when no code is out of sight | released in round 5 |
 | S31 | residual | calls | a function for which the text shows no sub | carried |
 | S32 | residual | what a parameter has | an Int where a Str is read | dropped by S in round 4 |
 | F6 | blocking | what a parameter has | unary minus | released in round 4 |
 | F7 | blocking | the licence to convert | it allowed `3.0` to become `3` | released in round 4 |
-| F8 | residual | private and shared | as C19 | answered by perigrin's ruling of 2026-12-27, not yet read by its raiser |
+| F8 | residual | private and shared | as C19 | released in round 5 |
 | F9 | residual | callers out of sight | a test for undef in a sub that wants none | carried |
 | G1 | blocking | what a parameter has | a value passed on, and unary minus | released in round 4 |
 | G2 | blocking | the licence to convert | as F7 | released in round 4 |
@@ -111,18 +111,18 @@ or two. Everything held from earlier rounds was released, and nobody promoted a 
 
 | Id | Class | Section | Consequence if it ships | Status after round 4 |
 |---|---|---|---|---|
-| C20 | blocking | what a parameter has | a default in a called sub never sees the undef that was passed on | answered, not yet released |
-| C21 | residual | what a parameter has | code in a pattern, and an operator made from another | answered with S33 |
-| S33 | blocking | what a parameter has | an overload reached by another operator, or by `nomethod`, gets the value | answered, not yet released |
-| S34 | blocking | what fits | `"1.50" * 2` and `-text => 1` were certain errors | answered, not yet released |
+| C20 | blocking | what a parameter has | a default in a called sub never sees the undef that was passed on | released in round 5 |
+| C21 | residual | what a parameter has | code in a pattern, and an operator made from another | met, said its raiser in round 5 |
+| S33 | blocking | what a parameter has | an overload reached by another operator, or by `nomethod`, gets the value | released in round 5 |
+| S34 | blocking | what fits | `"1.50" * 2` and `-text => 1` were certain errors | released in round 5 |
 | S35 | residual | what a sub wants | a path that cannot be taken makes a sub want nothing | carried |
 | F10 | residual | what a parameter has | a parameter that nothing reads counts as only read | carried |
-| G7 | blocking | what a parameter has | as C20 | answered, not yet released |
-| G8 | residual | what a parameter has | code in a pattern | answered with S33 |
-| H1 | blocking | private and shared | `substr`, `vec` and `weaken` were missing from the facts that decide privacy | answered, not yet released |
+| G7 | blocking | what a parameter has | as C20 | released in round 5 |
+| G8 | residual | what a parameter has | code in a pattern | met, said its raiser in round 5 |
+| H1 | blocking | private and shared | `substr`, `vec` and `weaken` were missing from the facts that decide privacy | released in round 5 |
 | H2 | residual | declarations | `print` and its kin were not measured; as S21 | carried |
 | H3 | residual | readings | as F5 | carried |
-| H4 | residual | calls | `my %opt = @_;` is not among the ways to copy arguments | carried |
+| H4 | residual | calls | `my %opt = @_;` is not among the ways to copy arguments | answered with S37, which needs it |
 | H5 | residual | writes | `pos` writes no value | carried |
 
 For H1, the orchestrator compared the whole of the measured table with the facts in the paper: `substr` and `vec`
@@ -133,4 +133,41 @@ This is the fourth round with blocking findings, and each of them now takes a se
 Between rounds 4 and 5 perigrin ruled on C19, S30 and F8: a variable is narrowed as part of the flow, also when a
 method is called on it. That adds a rule to the subject, which round 5 reads for the first time.
 
-Round 5 reads the design at the commit that adds this line, and the paper's section at `d6641ad`.
+## Round 5
+
+Read the design at `ea2d9a5` and the paper's section at `d6641ad`. C, S, F, G and H were resumed, and I joined as a
+fresh reader. All six reported, and all six recommend **modify**. Everything held was released, and nobody promoted
+a residual. S, C, H and G worked out that the new rule still ends with one answer; C finds that it can be built in both projects.
+
+| Id | Class | Section | Consequence if it ships | Status after round 5 |
+|---|---|---|---|---|
+| C22 | blocking | graphs | a variable that a call kept is no chain of values, and Chalk's section 5 says otherwise | answered, not yet released |
+| C23 | residual | what a call does | as G9 | answered with G9 |
+| C24 | residual | design | pvm closes a variable again at an assignment | carried |
+| S36 | blocking | what a call does | the Scalar did not lead where the variable led | answered, not yet released |
+| S37 | blocking | classes | an inherited constructor gave every object every class | answered, not yet released |
+| S38 | blocking | tests | a file handle passes `can` | answered, not yet released |
+| S39 | residual | calls | an accessor with `$_[0]{name}` | answered with F13 |
+| S40 | residual | what a call does | a `goto` back over a `my` | answered with the rule it concerns |
+| S41 | residual | what a sub wants | which mentions let others write | carried |
+| F11 | blocking | tests | as S38 | answered, not yet released |
+| F12 | blocking | tests | a guard by `isa`, by `ref`, or on an element was ignored | answered, not yet released |
+| F13 | blocking | errors | an object of any class was reported at most methods | answered, not yet released |
+| F14 | residual | calls | methods under a name made at run time | answered: a false error by the letter |
+| G9 | blocking | what a call does | a declared sub may also lend or keep what it is given | answered, not yet released |
+| G10 | residual | calls | as S39 and H4 | answered with F13 and S37 |
+| G11 | residual | private and shared | a sentence left behind, and `($x) x 2` | the first answered, the second carried |
+| H6 | blocking | what a call does | as G9 | answered, not yet released |
+| H7 | blocking | tests | as S38 | answered, not yet released |
+| H8 | residual | what a call does | reading through a kept reference | answered with S36 |
+| I1 | blocking | what a call does | as G9 | answered, not yet released |
+| I2 | residual | declarations | True has no row | carried |
+| I3 | residual | builtins | `print` to a tied handle | carried |
+| I4 | residual | what a call does | as S40 | answered with S40 |
+| I5 | residual | graphs | as C22 | answered with C22 |
+| I6 | residual | design | as C22 | answered with C22 |
+
+This is the fifth round with blocking findings. All of them are in the rule that the ruling between the rounds added,
+or in the errors on missing methods that came with it. Nothing older was found wrong.
+
+Round 6 reads the design at the commit that adds this section, and the paper's section at `72e3e13`.

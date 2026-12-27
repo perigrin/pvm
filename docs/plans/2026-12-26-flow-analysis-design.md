@@ -111,6 +111,7 @@ that is not finished.
 | pvm (`paramTypes`) and B::SoN (`_infer_backward`) type a parameter by its use | kept in principle, by the ruling above; both have to change. What does not fit is reported at the call. A value that is also returned, stored, tested or passed on keeps its own type, as in B::SoN, and pvm has to learn that and to use what it finds |
 | pvm: a type error rules a reading out (2026-12-13) | kept, on finished types only |
 | Chalk's T1 spec, section 3: start from the frontend's types and narrow | changed. The work starts from None and widens. The frontend's type is still evidence: a result that is not within it is a bug, as that section says |
+| the same, section 5: a refinement holds only on a value that never leaves value-SSA | changed, by the ruling on `$db`. A variable that a call is handed lives in memory, and what is read from it may be refined up to the next write or call that may reach it |
 | the same, section 10: `Unknown` absorbs a join | no longer needed. What has not been worked out yet is None, and `Unknown` is never a result |
 | Chalk D1: "not undef" has a vocabulary of its own, and the lattice is not reparented (2026-08-26) | kept in the graph. The type after a test is the set without Undef, which needs no new parent |
 | Chalk: take the producer's engine and adapt it (2026-08-29) | kept. This algorithm says what to adapt it to |
@@ -122,9 +123,8 @@ Chalk's spec is amended when Chalk takes up its part.
 - A `my` variable that only its own code can reach is followed step by step, up to a call
   that may write or keep it. One
   that anything else may reach has one type for its whole life: the join of every
-  write. This is the line Chalk draws between values in SSA and memory (its spec
-  of 2026-08-26, section 5: "a refinement holds only on a value that never leaves
-  value-SSA").
+  write. Chalk's spec of 2026-08-26, section 5, draws nearly the
+  same line, between values in SSA and memory; the table above says what changes.
 - `CORE.tpm`, in pvm, declares the builtins and operators for both projects. Today
   B::SoN has an older copy, of which it reads only what a plain `sub` returns, and
   Chalk has tables of its own. The analysis needs five more facts, of which pvm #906
