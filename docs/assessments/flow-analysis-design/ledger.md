@@ -141,26 +141,26 @@ a residual. S, C, H and G worked out that the new rule still ends with one answe
 
 | Id | Class | Section | Consequence if it ships | Status after round 5 |
 |---|---|---|---|---|
-| C22 | blocking | graphs | a variable that a call kept is no chain of values, and Chalk's section 5 says otherwise | answered, not yet released |
+| C22 | blocking | graphs | a variable that a call kept is no chain of values, and Chalk's section 5 says otherwise | released in round 6 |
 | C23 | residual | what a call does | as G9 | answered with G9 |
 | C24 | residual | design | pvm closes a variable again at an assignment | carried |
-| S36 | blocking | what a call does | the Scalar did not lead where the variable led | answered, not yet released |
-| S37 | blocking | classes | an inherited constructor gave every object every class | answered, not yet released |
-| S38 | blocking | tests | a file handle passes `can` | answered, not yet released |
+| S36 | blocking | what a call does | the Scalar did not lead where the variable led | released in round 6 |
+| S37 | blocking | classes | an inherited constructor gave every object every class | released in round 6 |
+| S38 | blocking | tests | a file handle passes `can` | released in round 6 |
 | S39 | residual | calls | an accessor with `$_[0]{name}` | answered with F13 |
 | S40 | residual | what a call does | a `goto` back over a `my` | answered with the rule it concerns |
 | S41 | residual | what a sub wants | which mentions let others write | carried |
-| F11 | blocking | tests | as S38 | answered, not yet released |
-| F12 | blocking | tests | a guard by `isa`, by `ref`, or on an element was ignored | answered, not yet released |
-| F13 | blocking | errors | an object of any class was reported at most methods | answered, not yet released |
+| F11 | blocking | tests | as S38 | released in round 6 |
+| F12 | blocking | tests | a guard by `isa`, by `ref`, or on an element was ignored | released in round 6 |
+| F13 | blocking | errors | an object of any class was reported at most methods | released in round 6 |
 | F14 | residual | calls | methods under a name made at run time | answered: a false error by the letter |
-| G9 | blocking | what a call does | a declared sub may also lend or keep what it is given | answered, not yet released |
+| G9 | blocking | what a call does | a declared sub may also lend or keep what it is given | released in round 6 |
 | G10 | residual | calls | as S39 and H4 | answered with F13 and S37 |
 | G11 | residual | private and shared | a sentence left behind, and `($x) x 2` | the first answered, the second carried |
-| H6 | blocking | what a call does | as G9 | answered, not yet released |
-| H7 | blocking | tests | as S38 | answered, not yet released |
+| H6 | blocking | what a call does | as G9 | released in round 6 |
+| H7 | blocking | tests | as S38 | released in round 6 |
 | H8 | residual | what a call does | reading through a kept reference | answered with S36 |
-| I1 | blocking | what a call does | as G9 | answered, not yet released |
+| I1 | blocking | what a call does | as G9 | released in round 6 |
 | I2 | residual | declarations | True has no row | carried |
 | I3 | residual | builtins | `print` to a tied handle | carried |
 | I4 | residual | what a call does | as S40 | answered with S40 |
@@ -170,4 +170,43 @@ a residual. S, C, H and G worked out that the new rule still ends with one answe
 This is the fifth round with blocking findings. All of them are in the rule that the ruling between the rounds added,
 or in the errors on missing methods that came with it. Nothing older was found wrong.
 
-Round 6 reads the design at the commit that adds this section, and the paper's section at `72e3e13`.
+## Round 6
+
+Read the design at `b5a317a` and the paper's section at `72e3e13`. C, S, F, G, H and I were resumed, and J joined as
+a fresh reader. All seven reported. C recommends **accept**; the others recommend **modify**. Everything held was
+released, and nobody promoted a residual.
+
+| Id | Class | Section | Consequence if it ships | Status after round 6 |
+|---|---|---|---|---|
+| C25 | residual | classes | as S42 | answered with S42 |
+| C26 | residual | classes | as I9 | answered with I9 |
+| C27 | residual | design | a set of classes on a value is work that no issue names | carried to refinement |
+| S42 | blocking | classes | one `bless` can bless one object twice | answered, not yet released |
+| S43 | blocking | tests | `ref` and `isa` also know names that are no class | answered, not yet released |
+| S44 | blocking | calls | a sub that follows its first argument can be called as a function | answered, not yet released |
+| F15 | blocking | tests | as S43 | answered, not yet released |
+| F16 | blocking | tests | where a class test fails, the class stayed | answered, not yet released |
+| F17 | residual | calls | `shift->{name}` loses the object's class | carried |
+| G12 | blocking | calls | an accessor that counts `@_` failed its own case | answered, not yet released |
+| G13 | blocking | calls | as S44 | answered, not yet released |
+| G14 | residual | calls | a `""` overload may write through `my %h = @_;` | answered: too narrow a type, in text of round 5 |
+| G15 | residual | classes | a default class | answered with S42 |
+| H9 | blocking | tests | as S43 | answered, not yet released |
+| H10 | blocking | calls | as S44 | answered, not yet released |
+| H11 | blocking | classes | a constructor may return an object it was given | answered, not yet released |
+| I7 | blocking | tests | as S43 | answered, not yet released |
+| I8 | blocking | graphs | a call that is not handed the variable ended a test's proof | answered, not yet released |
+| I9 | blocking | classes | the class may be written by a call | answered, not yet released |
+| I10 | residual | classes | as G15 | answered with S42 |
+| I11 | residual | calls | as S44 | answered with S44 |
+| J1 | blocking | calls | cases needed two rules for which method runs | answered, not yet released |
+| J2 | blocking | calls | an operator on a reference depended on the order of the work | answered, not yet released |
+| J3 | blocking | graphs | as I8, for a call that is handed the variable | answered, not yet released |
+| J4 | residual | builtins | a tied handle, as I3 | carried |
+| J5 | residual | readings | as F5 | carried |
+| J6 | residual | declarations | a handle keeps its Undef after `open ... or die` | carried |
+
+This is the sixth round with blocking findings. All but J1 and J2 are in text that round 5 added. J2 is older, and
+is the first finding against the one answer since round 2.
+
+Round 7 reads the design at the commit that adds this section, and the paper's section at `90e57cb`.
