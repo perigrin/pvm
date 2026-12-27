@@ -160,7 +160,7 @@ func TestLexOverheadKeys(t *testing.T) {
 // TestLexOverheadExcludesPipeline: measureLex's own wiring, on a fake clock.
 // Its protocol charges 10 to each file of the sides it is made with (chart/lex
 // and Tokenize), the whole pipeline (pipelineParse) costs 15 a file and the
-// speed side's recursive descent 10. lex-overhead then reads 1.000, so its
+// lexer 10 for the speed keys too. lex-overhead then reads 1.000, so its
 // span holds no forest, constraint or resolve work, and the speed ratios read
 // 1.5000, so measureLex times the pipeline there.
 func TestLexOverheadExcludesPipeline(t *testing.T) {
@@ -198,13 +198,12 @@ func TestLexOverheadExcludesPipeline(t *testing.T) {
 	}
 	srcs := map[string][]byte{std5k: []byte("$x = 1;"), edit5k: []byte("$y;")}
 	files := []File{{std5k, "std5k"}, {edit5k, "edit5k"}}
-	for i := range 10 { // ten more, so none is above 10% of recursive descent's time
+	for i := range 10 { // ten more, so none is above 10% of the lexer's time
 		p := fmt.Sprintf("f%d.pl", i)
 		srcs[p] = []byte("$z;")
 		files = append(files, File{p, "x"})
 	}
 	in := verdictInputs{
-		RD:    func(string) (bool, error) { return true, nil },
 		Perl:  func(string) *perlVerdict { return &perlVerdict{} },
 		Scope: func(string) forest.Scope { return forest.Scope{} },
 	}
@@ -218,7 +217,7 @@ func TestLexOverheadExcludesPipeline(t *testing.T) {
 	}
 	for k, want := range map[string]string{
 		"lex-overhead": "1.000", "lex-overhead-std5k": "1.000", "lex-overhead-aggregate": "1.000", "lex-overhead-ondemand": "1.000",
-		"speed-ratio-std5k-longlived": "1.5000", "speed-ratio-aggregate-longlived": "1.5000", "speed-ratio-aggregate-perfile": "1.5000",
+		"speed-over-lexer-std5k-longlived": "1.5000", "speed-over-lexer-aggregate-longlived": "1.5000", "speed-over-lexer-aggregate-perfile": "1.5000",
 	} {
 		if m[k] != want {
 			t.Errorf("%s = %q, want %s", k, m[k], want)

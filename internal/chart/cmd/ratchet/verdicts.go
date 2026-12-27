@@ -1,4 +1,4 @@
-// ABOUTME: The ratchet's verdict keys: what the chart, recursive descent and perl say about each corpus file (spec §9.2).
+// ABOUTME: The ratchet's verdict keys: what the chart and perl say about each corpus file (spec §9.2).
 // ABOUTME: A file with no perl label is an error; Q11 leaves lexer-list files out of refusal counts.
 
 package main
@@ -20,7 +20,6 @@ import (
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/chart/recognize"
-	"tamarou.com/pvm/internal/parse"
 )
 
 // perlVerdict is perl's verdict on one file: whether it refuses, and in which
@@ -47,16 +46,15 @@ type chartResult struct {
 // verdictInputs are the sides of a verdict, by corpus path. Perl returns nil
 // for a file with no label.
 // Excluded is Q11's set: the files on either lexer list. Scope is a file's
-// scope facts, from the verdict RD's tree.
+// scope facts, chartScope's.
 type verdictInputs struct {
 	Chart    func(path string) (chartResult, error)
-	RD       func(path string) (bool, error)
 	Perl     func(path string) *perlVerdict
 	Scope    func(path string) forest.Scope
 	Excluded map[string]bool
 }
 
-// gatedCategory is perl's refusal categories chart-accepted-both-refused
+// gatedCategory is perl's refusal categories chart-accepted-syntax-refused
 // counts: what perly.y refuses, and, since the verdict is the whole
 // pipeline, what the precedence constraint and resolve refuse (spec §9.2).
 var gatedCategory = map[string]bool{"grammar": true, "precedence": true, "scope": true}
@@ -64,26 +62,21 @@ var gatedCategory = map[string]bool{"grammar": true, "precedence": true, "scope"
 // measureVerdicts adds the verdict keys over files to measured. It returns
 // the files behind each gated count, for listRises. A recognizer error is an
 // error naming the file, never a refusal, and so is a file with no perl
-// label (supersetPopulation refuses one first in a real run).
+// label (perlPopulation refuses one first in a real run).
 func measureVerdicts(files []File, in verdictInputs, measured map[string]string) (map[string][]string, error) {
 	var tokens, terminals, positions, items, hits int
 	var verdicts []*perlVerdict
 	var res []chartResult
-	var rd []bool
 	for _, f := range files {
 		r, err := in.Chart(f.Path)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", f.Path, err)
 		}
-		a, err := in.RD(f.Path)
-		if err != nil {
-			return nil, err
-		}
 		v := in.Perl(f.Path)
 		if v == nil {
 			return nil, fmt.Errorf("%s has no perl label", f.Path)
 		}
-		res, rd, verdicts = append(res, r), append(rd, a), append(verdicts, v)
+		res, verdicts = append(res, r), append(verdicts, v)
 		if f.Corpus == "perlgit" { // the width and cost keys are not result keys (perigrin, 2026-11-15, results first)
 			continue
 		}
@@ -101,10 +94,10 @@ func measureVerdicts(files []File, in verdictInputs, measured map[string]string)
 	ratio("items-per-token", items, positions)
 	ratio("set-reuse", hits, positions)
 
-	var pop, popPerlGit, recognized, perlRefused, rdPerlRefused, beats, collapsed, over int
+	var pop, popPerlGit, recognized, perlRefused, collapsed, over int
 	var total uint64
 	statements, collapses := map[string]int{}, map[string]int{} // by corpus
-	refused := map[string][]string{"rd-accepted-chart-refused": nil, "chart-accepted-both-refused": nil}
+	refused := map[string][]string{"perl-accepted-chart-refused": nil, "chart-accepted-syntax-refused": nil}
 	for i, f := range files {
 		v, accepted := verdicts[i], res[i].Accepted
 		statements[f.Corpus] += res[i].Statements
@@ -114,19 +107,13 @@ func measureVerdicts(files []File, in verdictInputs, measured map[string]string)
 		if total, carry = bits.Add64(total, res[i].Total, 0); carry != 0 { // saturate, as Readings.Total does
 			total = math.MaxUint64
 		}
-		if v.Refused && rd[i] {
-			rdPerlRefused++
-		}
-		if !v.Refused && accepted && !rd[i] { // 41b5: recursive descent resolves imports here
-			beats++
-		}
 		if v.Refused && accepted {
 			perlRefused++
-			if gatedCategory[v.Category] && !rd[i] && !in.Excluded[f.Path] {
-				refused["chart-accepted-both-refused"] = append(refused["chart-accepted-both-refused"], f.Path)
+			if gatedCategory[v.Category] && !in.Excluded[f.Path] {
+				refused["chart-accepted-syntax-refused"] = append(refused["chart-accepted-syntax-refused"], f.Path)
 			}
 		}
-		if inPopulation(v, rd[i], in.Excluded[f.Path]) { // §9.1: less both lexer lists
+		if inPopulation(v, in.Excluded[f.Path]) { // §9.1: less both lexer lists
 			pop++
 			if f.Corpus == "perlgit" {
 				popPerlGit++
@@ -134,7 +121,7 @@ func measureVerdicts(files []File, in verdictInputs, measured map[string]string)
 			if accepted {
 				recognized++
 			} else {
-				refused["rd-accepted-chart-refused"] = append(refused["rd-accepted-chart-refused"], f.Path)
+				refused["perl-accepted-chart-refused"] = append(refused["perl-accepted-chart-refused"], f.Path)
 			}
 		}
 	}
@@ -142,10 +129,8 @@ func measureVerdicts(files []File, in verdictInputs, measured map[string]string)
 		measured[k] = strconv.Itoa(len(fs))
 	}
 	measured["chart-accepted-perl-refused"] = strconv.Itoa(perlRefused)
-	measured["superset-population"] = strconv.Itoa(pop)
-	measured["rd-accepted-perl-refused"] = strconv.Itoa(rdPerlRefused)
-	measured["superset-population-perlgit"] = strconv.Itoa(popPerlGit)
-	measured["chart-beats-rd"] = strconv.Itoa(beats)
+	measured["perl-accepted-population"] = strconv.Itoa(pop)
+	measured["perl-accepted-population-perlgit"] = strconv.Itoa(popPerlGit)
 	for c, n := range collapses { // spec §10's stop: more than 1%, and at least 5, of a corpus's statements
 		if n >= 5 && n*100 > statements[c] {
 			over++
@@ -154,7 +139,7 @@ func measureVerdicts(files []File, in verdictInputs, measured map[string]string)
 	measured["readings-collapsed"] = strconv.Itoa(collapsed)
 	measured["readings-total"] = strconv.FormatUint(total, 10)
 	measured["collapse-over-limit"] = strconv.Itoa(over)
-	ratio("superset-recognized", recognized, pop)
+	ratio("perl-accepted-recognized", recognized, pop)
 	return refused, nil
 }
 
@@ -229,21 +214,20 @@ func realInputs(tab *grammar.Tables, srcs map[string][]byte) (verdictInputs, err
 	return chartInputs(tab, srcs, excluded, perl, realDirs), nil
 }
 
-// realDirs are where a corpus key's imports are searched. rd is recursive descent's directories: the file's real
-// directory first, then its corpus's as internal/parse/cmd/subject resolves them (rdRoots). inc is the chart loader's
-// @INC: its corpus's invocation @INC (corpusRoots) from the file's working directory (workingDir). T1 files are named
-// T1/<name> and live in the T1 directory; perl.git's are named perlgit/<path under t/>; every other path is in-tree and
-// real. The oracle's corpora search the same, and TestVerdictsSearchOraclesDirs holds the two to it.
-func realDirs(path string) (rd []string, inc load.INC) {
-	corpus, own := "in-tree", filepath.Dir(path)
+// realDirs is where a corpus key's imports are searched: its corpus's invocation @INC (corpusRoots) from the file's
+// working directory (workingDir). T1 files are named T1/<name> and live in the T1 directory; perl.git's are named
+// perlgit/<path under t/>; every other path is in-tree and real. The oracle's corpora search the same, and
+// TestVerdictsSearchOraclesDirs holds the two to it.
+func realDirs(path string) load.INC {
+	corpus := "in-tree"
 	if strings.HasPrefix(path, "T1/") {
-		corpus, own = "T1", filepath.Clean(t1Dir())
-	} else if rel, ok := strings.CutPrefix(path, "perlgit/"); ok {
-		corpus, own = "perl.git", filepath.Join(perl5Root(), "t", filepath.Dir(rel))
+		corpus = "T1"
+	} else if strings.HasPrefix(path, "perlgit/") {
+		corpus = "perl.git"
 	}
-	inc, _ = corpusRoots(corpus) // every key names one of the three corpora corpusRoots knows
+	inc, _ := corpusRoots(corpus) // every key names one of the three corpora corpusRoots knows
 	inc.Cwd = workingDir(path)
-	return append([]string{own}, rdRoots(corpus)...), inc
+	return inc
 }
 
 // workingDir is the directory perl compiled a corpus file from when its facts were taken (oracle-facts.sh), which a
@@ -295,56 +279,19 @@ func corpusRoots(corpus string) (load.INC, error) {
 	return load.INC{}, fmt.Errorf("corpus %s: the perl invocation that recorded its oracle facts is not known, so neither is its @INC", corpus)
 }
 
-// rdRoots are the directories recursive descent searches after a file's own, by oracle corpus name, as
-// internal/parse/cmd/subject resolves them: in-tree files Guacamole's stubs, T1 none, perl.git t/ from t/ (".", ".."
-// and "../lib"). They are recursive descent's alone; the chart's loader searches corpusRoots.
-func rdRoots(corpus string) []string {
-	switch corpus {
-	case "in-tree":
-		return []string{filepath.Join(testdata, "guacamole", "stubs")}
-	case "perl.git":
-		return []string{filepath.Join(perl5Root(), "t"), filepath.Clean(perl5Root()), filepath.Join(perl5Root(), "lib")}
-	}
-	return nil
-}
-
-// ownDir is realDirs for a path that is real: its own directory alone, as recursive descent's and as -I.
-func ownDir(path string) ([]string, load.INC) {
-	dir := []string{filepath.Dir(path)}
-	return dir, load.INC{Include: dir}
-}
+// ownDir is realDirs for a path that is real: its own directory alone, as -I.
+func ownDir(path string) load.INC { return load.INC{Include: []string{filepath.Dir(path)}} }
 
 // chartInputs are the real sides over srcs. The chart's verdict is the whole
 // pipeline, forest.Parse under the file's own scope (chartScope, on the @INC
 // dirs(path) gives), built once per file; its counts are recognition's, chart/lex,
-// forest.Narrow under that scope, then a fresh recognizer. Recursive descent
-// follows `use` as psc does, each file parsed once; perl is the committed
-// labels. The speed side's recursive descent stays bare (speedParse).
-func chartInputs(tab *grammar.Tables, srcs map[string][]byte, excluded map[string]bool, perl func(string) *perlVerdict, dirs func(string) ([]string, load.INC)) verdictInputs {
-	type rdResult struct {
-		ok  bool
-		err error
-	}
-	rds := map[string]rdResult{}
-	rd := func(path string) rdResult {
-		if r, ok := rds[path]; ok {
-			return r
-		}
-		var r rdResult
-		r.ok, r.err = rdAccepts(path, func() *parse.Node {
-			// ParseFileFrom's search: the file's own directory, then its roots, then the declarations.
-			rd, _ := dirs(path)
-			return parse.ParseWithLoader(srcs[path], parse.DirLoader(rd...))
-		})
-		rds[path] = r
-		return r
-	}
+// forest.Narrow under that scope, then a fresh recognizer. perl is the committed labels.
+func chartInputs(tab *grammar.Tables, srcs map[string][]byte, excluded map[string]bool, perl func(string) *perlVerdict, dirs func(string) load.INC) verdictInputs {
 	scopes := make(map[string]forest.Scope)
 	scope := func(path string) forest.Scope {
 		sc, ok := scopes[path]
 		if !ok {
-			_, inc := dirs(path)
-			sc, _ = chartScope(srcs[path], inc)
+			sc, _ = chartScope(srcs[path], dirs(path))
 			scopes[path] = sc
 		}
 		return sc
@@ -384,7 +331,6 @@ func chartInputs(tab *grammar.Tables, srcs map[string][]byte, excluded map[strin
 			}
 			return r, nil
 		},
-		RD:       func(path string) (bool, error) { r := rd(path); return r.ok, r.err },
 		Perl:     perl,
 		Scope:    scope,
 		Excluded: excluded,

@@ -1,5 +1,5 @@
 // ABOUTME: The §9.3 speed protocol: alternating chart/reference passes, GC outside the timed span, medians of pairs.
-// ABOUTME: Also the aggregate's file set: std5k.pl, edit5k.pl and any file above 10% of RD's population time left out.
+// ABOUTME: Also the aggregate's file set: std5k.pl, edit5k.pl and any file above 10% of the lexer's population time left out.
 
 package main
 
@@ -31,8 +31,7 @@ type (
 // File is one file of the population and the corpus it came from.
 type File struct{ Path, Corpus string }
 
-// Protocol times Chart against Ref (recursive descent, or lexer.Tokenize for
-// lex-overhead). Now and GC are injected so tests can run it on a fake clock.
+// Protocol times Chart against Ref, the lexer alone (lex.Tokenize) for every key. Now and GC are injected so tests can run it on a fake clock.
 // lex-overhead is measured only when the 1-minute load read from LoadPath is
 // at most LoadLimit (lexOverheadKeys); tests point LoadPath at a file.
 // Prepare, where set, is the chart side's per-pass preparation hook: it runs
@@ -91,35 +90,33 @@ func (p Protocol) Ratio(name string, files []string, cold bool) float64 {
 	return ms[measurements/2]
 }
 
-// Aggregate returns timed less std5k.pl, edit5k.pl and every file whose
-// recursive-descent time alone is more than 10% of recursive descent's over
-// the whole population. rd is passed explicitly, not taken from p.Ref, so
-// lex-overhead-aggregate and the speed ratios get one aggregate. A timed file outside
-// the population is a caller bug, so it panics.
-func (p Protocol) Aggregate(rd Side, population []File, timed []string) []string {
-	rdTime := make(map[string]time.Duration, len(population))
+// Aggregate returns timed less std5k.pl, edit5k.pl and every file whose time
+// under Ref, the lexer, is more than 10% of Ref's over the whole population.
+// A timed file outside the population is a caller bug, so it panics.
+func (p Protocol) Aggregate(population []File, timed []string) []string {
+	refTime := make(map[string]time.Duration, len(population))
 	corpus := make(map[string]string, len(population))
 	var total time.Duration
 	for _, f := range population {
-		rdTime[f.Path] = p.pass(rd, nil, []string{f.Path}, true)
-		total += rdTime[f.Path]
+		refTime[f.Path] = p.pass(p.Ref, nil, []string{f.Path}, true)
+		total += refTime[f.Path]
 		corpus[f.Path] = f.Corpus
 	}
 	var kept []string
 	share := map[string]time.Duration{}
 	var keptTotal time.Duration
 	for _, f := range timed {
-		if _, ok := rdTime[f]; !ok {
+		if _, ok := refTime[f]; !ok {
 			panic("chart-ratchet: aggregate: timed file " + f + " is not in the population")
 		}
-		if b := filepath.Base(f); b == "std5k.pl" || b == "edit5k.pl" || rdTime[f]*10 > total {
-			fmt.Fprintf(p.Stderr, "chart-ratchet: aggregate excludes %s (%.1f%% of RD's population time)\n",
-				f, 100*float64(rdTime[f])/float64(total))
+		if b := filepath.Base(f); b == "std5k.pl" || b == "edit5k.pl" || refTime[f]*10 > total {
+			fmt.Fprintf(p.Stderr, "chart-ratchet: aggregate excludes %s (%.1f%% of the lexer's population time)\n",
+				f, 100*float64(refTime[f])/float64(total))
 			continue
 		}
 		kept = append(kept, f)
-		share[corpus[f]] += rdTime[f]
-		keptTotal += rdTime[f]
+		share[corpus[f]] += refTime[f]
+		keptTotal += refTime[f]
 	}
 	for _, c := range slices.Sorted(maps.Keys(share)) {
 		fmt.Fprintf(p.Stderr, "chart-ratchet: aggregate share %s %.1f%%\n", c, 100*float64(share[c])/float64(keptTotal))
@@ -135,8 +132,7 @@ var pipelineParse = forest.ParseWith
 // resolve and the readings count (forest.ParseWith) over srcs. Side makes a
 // recognizer per pass (long-lived) or per file (per-file), so the lifetimes
 // live in the protocol. Every file's scope facts are obtained here, from in,
-// before any timed span, as recursive descent's speed side resolves nothing
-// (perigrin, 2026-11-10, "Leave it out"). A pipeline error panics: the verdict
+// before any timed span (perigrin, 2026-11-10, "Leave it out"). A pipeline error panics: the verdict
 // keys have already run the pipeline, so one here is a bug, not a slow file.
 func pipelineSide(tab *grammar.Tables, files []File, in verdictInputs, srcs map[string][]byte) Side {
 	scopes := make(map[string]forest.Scope, len(files))
@@ -210,30 +206,28 @@ func gcShare(side Side, files []string, gc func(), read func() (gc, total float6
 	return (g1 - g0) / (t1 - t0), nil
 }
 
-// measureSpeed adds the five speed and allocation keys to measured: p's Chart
-// against its Ref (recursive descent) on std5k.pl alone long-lived, and on the
+// measureSpeed adds the three speed keys and alloc-per-token-chart to measured: p's Chart
+// against its Ref (the lexer) on std5k.pl alone long-lived, lexRepeat times a pass, and on the
 // aggregate agg long-lived and cold; allocations are per lexer token (tokens)
 // over agg.
 func measureSpeed(p Protocol, agg []string, tokens int, measured map[string]string) {
-	one := []string{std5k}
+	one := slices.Repeat([]string{std5k}, lexRepeat)
 	for _, r := range []struct {
 		key   string
 		files []string
 		cold  bool
 	}{
-		{"speed-ratio-std5k-longlived", one, false},
-		{"speed-ratio-aggregate-longlived", agg, false}, {"speed-ratio-aggregate-perfile", agg, true},
+		{"speed-over-lexer-std5k-longlived", one, false},
+		{"speed-over-lexer-aggregate-longlived", agg, false}, {"speed-over-lexer-aggregate-perfile", agg, true},
 	} {
 		measured[r.key] = fmt.Sprintf("%.4f", p.Ratio(r.key, r.files, r.cold))
 	}
 	measured["alloc-per-token-chart"] = fmt.Sprintf("%.3f", allocsPer(p.Chart, agg, tokens))
-	measured["alloc-per-token-rd"] = fmt.Sprintf("%.3f", allocsPer(p.Ref, agg, tokens))
 }
 
-// measureStages adds the three speed-stage-*-aggregate-longlived keys: chart
-// lex, recognition and the forest each timed alone against p's Ref (recursive
-// descent) on agg, long-lived, each stage's inputs prepared outside its span
-// (lattices for recognition, charts for the forest). They are in RD units, so
+// measureStages adds the speed-stage keys of chart lex, recognition and the
+// forest, each timed alone against p's Ref (the lexer) on agg, long-lived, each stage's inputs prepared outside its span
+// (lattices for recognition, charts for the forest). They are in lexer units, so
 // their sum, printed on stderr and not a key, is the whole chart side's. It
 // also adds alloc-per-token-recognize and alloc-per-token-forest: one pass of
 // that stage alone over agg, its inputs and its recognizer made outside the
@@ -251,10 +245,10 @@ func measureStages[L, C any](p Protocol, agg []string, tokens int, lexOf func(pa
 		key, alloc string
 		side       Side
 	}{
-		{"speed-stage-lex-aggregate-longlived", "", func() Runner { return func(f string) { lexOf(f) } }},
-		{"speed-stage-recognize-aggregate-longlived", "alloc-per-token-recognize",
+		{"speed-stage-lex-over-lexer-aggregate-longlived", "", func() Runner { return func(f string) { lexOf(f) } }},
+		{"speed-stage-recognize-over-lexer-aggregate-longlived", "alloc-per-token-recognize",
 			func() Runner { rec := recognizer(); return func(f string) { rec(ls[f]) } }},
-		{"speed-stage-forest-aggregate-longlived", "alloc-per-token-forest",
+		{"speed-stage-forest-over-lexer-aggregate-longlived", "alloc-per-token-forest",
 			func() Runner { return func(f string) { forestOf(cs[f], ls[f]) } }},
 	} {
 		p.Chart = s.side
@@ -302,8 +296,7 @@ func stageFuncs(tab *grammar.Tables, scopes map[string]forest.Scope, srcs map[st
 
 // chartStages times the chart's stages (measureStages, then
 // measurePipelineStages under scope) over tab, and adds
-// gc-cpu-share-chart (lex, recognize and forest) and gc-cpu-share-rd (p's
-// Ref), each over one pass of agg, taken before measureStages prepares its
+// gc-cpu-share-chart (lex, recognize and forest) over one pass of agg, taken before measureStages prepares its
 // lattices and charts so they are not live. Like pipelineSide, a recognizer
 // error panics; a refused file has no forest, so forest.Build returns at once
 // and its forest stage does almost nothing.
@@ -319,16 +312,11 @@ func chartStages(p Protocol, tab *grammar.Tables, agg []string, tokens int, srcs
 		return func(f string) { l := lexOf(f); forestOf(rec(l), l) }
 	}
 	read := func() (float64, float64, error) { return cpuSeconds(gcCPUMetric, totalCPUMetric) }
-	for _, g := range []struct {
-		key  string
-		side Side
-	}{{"gc-cpu-share-chart", chart}, {"gc-cpu-share-rd", p.Ref}} {
-		share, err := gcShare(g.side, agg, p.GC, read)
-		if err != nil {
-			return fmt.Errorf("%s: %w", g.key, err)
-		}
-		measured[g.key] = fmt.Sprintf("%.4f", share)
+	share, err := gcShare(chart, agg, p.GC, read)
+	if err != nil {
+		return fmt.Errorf("gc-cpu-share-chart: %w", err)
 	}
+	measured["gc-cpu-share-chart"] = fmt.Sprintf("%.4f", share)
 	measureStages(p, agg, tokens, lexOf, recognizer, forestOf, measured)
 	return measurePipelineStages(p, tab, agg, srcs, scope, measured)
 }
@@ -352,17 +340,17 @@ type pipelineStage struct {
 
 // pipelineStages are ParseWith's stages after the forest, in its order; tests wrap them to see their inputs.
 var pipelineStages = []pipelineStage{
-	{"speed-stage-resolve-aggregate-longlived", func(tab *grammar.Tables, in stageInput) bool {
+	{"speed-stage-resolve-over-lexer-aggregate-longlived", func(tab *grammar.Tables, in stageInput) bool {
 		return forest.Resolve(tab, in.f, in.s, in.src, in.scope) < 0
 	}},
-	{"speed-stage-readings-aggregate-longlived", func(tab *grammar.Tables, in stageInput) bool {
+	{"speed-stage-readings-over-lexer-aggregate-longlived", func(tab *grammar.Tables, in stageInput) bool {
 		in.f.CountReadings(tab)
 		return true
 	}},
 }
 
 // measurePipelineStages adds the two stage keys after the forest: resolve and the
-// readings count each timed alone against p's Ref (recursive descent) on agg, long-lived. Each stage's input is
+// readings count each timed alone against p's Ref (the lexer) on agg, long-lived. Each stage's input is
 // prepared outside every span: the forest of the lattice narrowed under scope(path), the scope the speed ratios'
 // pipeline runs under, then after resolve; each pass times a fresh copy (stageSide). A file the chart
 // or an earlier stage refused stays in the timed population and the stage does nothing for it; each

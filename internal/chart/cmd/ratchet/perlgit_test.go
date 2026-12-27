@@ -1,5 +1,5 @@
 // ABOUTME: Tests the perl.git t/ corpus input: read from PERL5_CORPUS, refused when missing, not clean or not pinned.
-// ABOUTME: Also that its superset population is exactly the files perlgit.txt and recursive descent accept, less the lexer lists.
+// ABOUTME: Also that its population is exactly the files perlgit.txt accepts, less the lexer lists.
 
 package main
 
@@ -13,7 +13,6 @@ import (
 
 	"tamarou.com/pvm/internal/chart"
 	"tamarou.com/pvm/internal/chart/grammar"
-	"tamarou.com/pvm/internal/chart/load"
 )
 
 // gitTree is a git tree at dir holding t/a.t, committed with plumbing so no
@@ -106,9 +105,8 @@ func TestPerlGitCorpus(t *testing.T) {
 	})
 }
 
-// TestPerlGitPopulationFromLabels: the perl.git files in the superset
-// population are exactly those perlgit.txt labels accept and recursive descent
-// accepts, less the lexer lists, so a reader that drops files cannot pass.
+// TestPerlGitPopulationFromLabels: the perl.git files in the
+// population are exactly those perlgit.txt labels accept, less the lexer lists, so a reader that drops files cannot pass.
 func TestPerlGitPopulationFromLabels(t *testing.T) {
 	t.Chdir("../../../..")
 	root := perl5Root()
@@ -124,17 +122,7 @@ func TestPerlGitPopulationFromLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rdOf := map[string]bool{}
-	rd := in.RD
-	in.RD = func(p string) (bool, error) { // each file parsed once, for both sides
-		if a, ok := rdOf[p]; ok {
-			return a, nil
-		}
-		a, err := rd(p)
-		rdOf[p] = a
-		return a, err
-	}
-	pop, err := supersetPopulation(files, in)
+	pop, err := perlPopulation(files, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,9 +137,7 @@ func TestPerlGitPopulationFromLabels(t *testing.T) {
 			t.Errorf("%s is labelled but not read", p)
 			continue
 		}
-		if a, err := in.RD(p); err != nil {
-			t.Fatal(err)
-		} else if !l.Refused() && a && !in.Excluded[p] {
+		if !l.Refused() && !in.Excluded[p] {
 			want = append(want, p)
 		}
 	}
@@ -195,53 +181,20 @@ func TestTDTLeavesOutPerlGit(t *testing.T) {
 	}
 }
 
-// TestRealDirsPerlGit: recursive descent resolves a perl.git file's imports
-// as the oracle's RD subject does from t/: the file's real directory, then
-// t/, the tree and its lib/, never the corpus name.
-func TestRealDirsPerlGit(t *testing.T) {
-	t.Setenv("PERL5_CORPUS", "/p5")
-	want := []string{filepath.Join("/p5", "t", "op"), filepath.Join("/p5", "t"), filepath.Clean("/p5"), filepath.Join("/p5", "lib")} // OS separators, as recursive descent opens them
-	if got, _ := realDirs("perlgit/op/x.t"); !slices.Equal(got, want) {
-		t.Errorf("realDirs(perlgit/op/x.t) = %v, want %v", got, want)
-	}
-}
-
 // TestPerlGitOutOfWidthKeys: perl.git t/ joins the verdict keys but not the
 // width and cost keys, which are not result keys (perigrin, 2026-11-15).
 func TestPerlGitOutOfWidthKeys(t *testing.T) {
 	m := map[string]vfile{
-		"a.pl":           {rd: true, chart: true, perl: accept(), res: chartResult{Tokens: 2, Terminals: 2, Positions: 2, Items: 4, Hits: 1}},
-		"perlgit/op/x.t": {rd: true, chart: true, perl: accept(), res: chartResult{Tokens: 2, Terminals: 8, Positions: 2, Items: 40, Hits: 0}},
+		"a.pl":           {chart: true, perl: accept(), res: chartResult{Tokens: 2, Terminals: 2, Positions: 2, Items: 4, Hits: 1}},
+		"perlgit/op/x.t": {chart: true, perl: accept(), res: chartResult{Tokens: 2, Terminals: 8, Positions: 2, Items: 40, Hits: 0}},
 	}
 	measured := map[string]string{}
 	if _, err := measureVerdicts([]File{{"a.pl", "in-tree"}, {"perlgit/op/x.t", "perlgit"}}, vinputs(m), measured); err != nil {
 		t.Fatal(err)
 	}
-	for k, want := range map[string]string{"terminals-per-token": "1.000", "items-per-token": "2.000", "set-reuse": "0.500", "superset-population": "2"} {
+	for k, want := range map[string]string{"terminals-per-token": "1.000", "items-per-token": "2.000", "set-reuse": "0.500", "perl-accepted-population": "2"} {
 		if measured[k] != want {
 			t.Errorf("%s = %q, want %q", k, measured[k], want)
 		}
 	}
 }
-
-// TestRealDirsAreCleaned: realDirs spells every directory as filepath does, as the oracle's (filepath.Dir and Join of
-// the same corpus path) come out, so the two compare equal on any OS: on Windows an uncleaned T1_CORPUS or default
-// ("testdata/perlonjava/unit") is not the oracle's backslashed one.
-func TestRealDirsAreCleaned(t *testing.T) {
-	t.Setenv("T1_CORPUS", "a/./b//")
-	t.Setenv("PERL5_CORPUS", "/p5/./")
-	for _, key := range []string{"T1/x.t", "perlgit/op/x.t", "in/tree.pl"} {
-		rd, _ := realDirs(key)
-		for _, d := range rd {
-			if d != filepath.Clean(d) {
-				t.Errorf("realDirs(%s) has %q, want its filepath.Clean %q", key, d, filepath.Clean(d))
-			}
-		}
-	}
-	if got, want := firstOf(realDirs("T1/x.t")), []string{filepath.Join("a", "b")}; !slices.Equal(got, want) {
-		t.Errorf("realDirs(T1/x.t) = %v, want %v, as the oracle's filepath.Dir gives", got, want)
-	}
-}
-
-// firstOf is realDirs' recursive descent directories alone.
-func firstOf(rd []string, _ load.INC) []string { return rd }

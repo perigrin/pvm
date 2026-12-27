@@ -18,7 +18,7 @@ import (
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/load"
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/declarations"
 	"tamarou.com/pvm/internal/parseoracle"
 )
 
@@ -36,7 +36,7 @@ var samplePerl = map[string]parseoracle.Facts{
 }
 
 // sampleCorpus writes a facts file holding the named samples' records and returns it as a corpus over testdata/oracle,
-// searching roots: recursive descent after each file's directory, and the chart's loader as -I.
+// the chart's loader searching roots as -I.
 func sampleCorpus(t *testing.T, roots []string, names ...string) oracleCorpus {
 	t.Helper()
 	var lines []string
@@ -48,7 +48,7 @@ func sampleCorpus(t *testing.T, roots []string, names ...string) oracleCorpus {
 		lines = append(lines, l)
 	}
 	return oracleCorpus{name: "sample", facts: writeFacts(t, strings.Join(lines, "\n")+"\n"),
-		path: func(k string) string { return filepath.Join(oracleSamples, k) }, roots: roots, inc: load.INC{Include: roots}}
+		path: func(k string) string { return filepath.Join(oracleSamples, k) }, inc: load.INC{Include: roots}}
 }
 
 // mustCorpora are oracleCorpora, failing t on an error.
@@ -72,7 +72,7 @@ func writeFacts(t *testing.T, text string) string {
 
 // fakeSubject answers every file with the facts its row gives, by sample name.
 func fakeSubject(name string, by map[string]parseoracle.SubjectFacts) oracleSubject {
-	return oracleSubject{name: name, facts: func(path string, _ []byte, _ *parse.Node, _ load.INC) parseoracle.SubjectFacts {
+	return oracleSubject{name: name, facts: func(path string, _ []byte, _ load.INC) parseoracle.SubjectFacts {
 		return by[filepath.Base(path)]
 	}}
 }
@@ -84,8 +84,7 @@ func totals(e, w, x, n int) parseoracle.Totals {
 }
 
 // TestOracleGrading: per site, the chart grades an EXACT site, one a call's \ prototype slot takes EXACT, and a
-// collapsed statement's site every reading holds EXACT, as is the one after it; recursive descent is graded the same
-// way; a deliberately wrong fake subject grades WRONG, its site listed on
+// collapsed statement's site every reading holds EXACT, as is the one after it; a deliberately wrong fake subject grades WRONG, its site listed on
 // stderr, and a fake agreeing with perl everywhere grades no WRONG.
 func TestOracleGrading(t *testing.T) {
 	c := sampleCorpus(t, nil, "exact.pl", "wider.pl", "collapsed.pl")
@@ -104,7 +103,7 @@ func TestOracleGrading(t *testing.T) {
 		"collapsed.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{ref(5), ref(7)}},
 	})
 	var stderr bytes.Buffer
-	got, err := gradeOracle([]oracleCorpus{c}, append(defaultSubjects(committedTables(t)), agree, wrong), &stderr)
+	got, err := gradeOracle([]oracleCorpus{c}, []oracleSubject{chartSubject(committedTables(t)), agree, wrong}, &stderr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +112,6 @@ func TestOracleGrading(t *testing.T) {
 		want    parseoracle.Totals
 	}{
 		{"chart", totals(4, 0, 0, 0)}, // a collapsed statement hedges only the sites its readings disagree on
-		{"rd", totals(4, 0, 0, 0)},    // it fits f's \@ slot, and nothing collapses for it
 		{"agree", totals(4, 0, 0, 0)},
 		{"wrong", totals(3, 0, 1, 0)},
 	} {
@@ -133,7 +131,7 @@ func TestOracleGrading(t *testing.T) {
 // or when's condition (op.c's ref_array_or_hash), not to a slice or an anonymous array; the chart grades every
 // such site EXACT (perl.git op/smartmatch.t:168-171 and op/switch.t:1101 were WRONG).
 func TestOracleGradingSmartmatch(t *testing.T) {
-	got, err := gradeOracle([]oracleCorpus{sampleCorpus(t, nil, "smartmatch.pl")}, defaultSubjects(committedTables(t)), &bytes.Buffer{})
+	got, err := gradeOracle([]oracleCorpus{sampleCorpus(t, nil, "smartmatch.pl")}, []oracleSubject{chartSubject(committedTables(t))}, &bytes.Buffer{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +144,7 @@ func TestOracleGradingSmartmatch(t *testing.T) {
 // prototype, \[...] included, to an array or hash at a + slot and to a glob at a * slot (op.c's
 // ck_entersub_args_proto), and to none where & bypasses it; the chart grades all ten such sites EXACT.
 func TestOracleGradingPrototypeSlots(t *testing.T) {
-	got, err := gradeOracle([]oracleCorpus{sampleCorpus(t, nil, "protoslots.pl")}, defaultSubjects(committedTables(t)), &bytes.Buffer{})
+	got, err := gradeOracle([]oracleCorpus{sampleCorpus(t, nil, "protoslots.pl")}, []oracleSubject{chartSubject(committedTables(t))}, &bytes.Buffer{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +156,7 @@ func TestOracleGradingPrototypeSlots(t *testing.T) {
 // TestOracleGradingWithoutFactsFails: no committed facts is an error, never WRONG 0; a malformed record is an
 // error; a record whose file cannot be read is named on stderr and counted, its sites no-answer.
 func TestOracleGradingWithoutFactsFails(t *testing.T) {
-	subjects := defaultSubjects(committedTables(t))
+	subjects := []oracleSubject{chartSubject(committedTables(t))}
 	if _, err := gradeOracle(nil, subjects, &bytes.Buffer{}); err == nil {
 		t.Error("grading no corpus: no error")
 	}
@@ -213,10 +211,10 @@ func TestOracleGradingNoAnswerIsNotExact(t *testing.T) {
 	}
 }
 
-// TestOracleGradingRDResolvesImports: import.pl's r(@a) takes @a by reference only under R's \@ prototype, from
-// lib/R.pm; recursive descent grades it EXACT with lib searched, and not without.
-func TestOracleGradingRDResolvesImports(t *testing.T) {
-	subjects := defaultSubjects(committedTables(t))
+// TestOracleGradingResolvesImports: import.pl's r(@a) takes @a by reference only under R's \@ prototype, from
+// lib/R.pm; the chart grades it EXACT with lib searched, and not without, so its scope is the loader's.
+func TestOracleGradingResolvesImports(t *testing.T) {
+	subjects := []oracleSubject{chartSubject(committedTables(t))}
 	for _, c := range []struct {
 		roots []string
 		exact int
@@ -225,120 +223,41 @@ func TestOracleGradingRDResolvesImports(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if g := got.Sites["rd"]["sample"]; g[parseoracle.BucketExact] != c.exact {
-			t.Errorf("roots %v: recursive descent %v, want %d exact", c.roots, g, c.exact)
-		}
-	}
-}
-
-// TestOracleWrongZero is spec §9.4's oracle result over every oracle-graded corpus with committed facts: the chart
-// grades no site WRONG, and its exact sites are at or above recursive descent's, each WRONG site listed on failure.
-func TestOracleWrongZero(t *testing.T) {
-	got, stderr := corpusGrading(t)
-	for _, c := range mustCorpora(t) {
-		chartSites, rd := got.Sites["chart"][c.name], got.Sites["rd"][c.name]
-		t.Logf("%s: chart %v, chart-rdscope %v, rd %v (exact, wider, wrong, no-answer)", c.name, chartSites, got.Sites["chart-rdscope"][c.name], rd)
-		for _, s := range []string{"chart", "chart-rdscope"} {
-			if n := got.Sites[s][c.name][parseoracle.BucketWrong]; n != 0 {
-				t.Errorf("%s: %s grades %d sites WRONG", c.name, s, n)
-			}
-		}
-		if chartSites[parseoracle.BucketExact] < rd[parseoracle.BucketExact] {
-			t.Errorf("%s: chart exact %d below recursive descent's %d", c.name, chartSites[parseoracle.BucketExact], rd[parseoracle.BucketExact])
-		}
-	}
-	if t.Failed() {
-		for _, l := range strings.Split(stderr, "\n") {
-			if strings.HasPrefix(l, "oracle-grade: chart WRONG ") || strings.HasPrefix(l, "oracle-grade: chart-rdscope WRONG ") {
-				t.Log(l)
-			}
-		}
-	}
-}
-
-// TestRDScopeLibraryOperatorStart: rdScope, the conversion the chart-rdscope subject parses under, starts a library operator
-// where BEGIN imports it, after the use's ;, so the operator is not in scope inside its own use or before it. Each
-// verdict is TestLibraryOperatorsAsPerl's for testdata/libops' My::Ops. RD's tree ends `use My::Ops (1 plus 2);`'s
-// statement early on error recovery, so a Pos read from it starts the operator inside the use.
-func TestRDScopeLibraryOperatorStart(t *testing.T) {
-	tab := committedTables(t)
-	t.Cleanup(parse.OverlayDeclarations(os.DirFS(filepath.Join("..", "..", "testdata", "libops"))))
-	for src, accepted := range map[string]bool{
-		"use My::Ops (1 plus 2);": false,
-		"1 plus 2; use My::Ops;":  false,
-		"use My::Ops; 1 plus 2;":  true,
-	} {
-		b := []byte(src)
-		root := parse.ParseWithLoader(b, func(string) ([]byte, bool) { return nil, false })
-		if f, ref := forest.Parse(tab, b, rdScope(tab, b, root)); (f != nil) != accepted {
-			t.Errorf("%q: accepted %v (%+v), want %v", src, f != nil, ref, accepted)
-		}
-	}
-}
-
-// TestOracleGradesBothScopesPerSite: in one run the chart is graded under RD's scope and under the loader's. A site
-// EXACT under RD's scope and not under its own is one bar-lost site, printed with its cause, the loader's reading of
-// the file (import.pl's R not found); re-based, it is not counted. The real chart subject grades import.pl's
-// r(@a) EXACT only with lib/R.pm found, so its scope is the loader's.
-func TestOracleGradesBothScopesPerSite(t *testing.T) {
-	for _, c := range []struct {
-		roots []string
-		exact int
-	}{{[]string{filepath.Join(oracleSamples, "lib")}, 1}, {nil, 0}} {
-		got, err := gradeOracle([]oracleCorpus{sampleCorpus(t, c.roots, "import.pl")}, defaultSubjects(committedTables(t)), &bytes.Buffer{})
-		if err != nil {
-			t.Fatal(err)
-		}
 		if g := got.Sites["chart"]["sample"]; g[parseoracle.BucketExact] != c.exact {
 			t.Errorf("roots %v: chart %v, want %d exact", c.roots, g, c.exact)
 		}
 	}
-
-	ref := func(line int) parseoracle.SubjectCallSite {
-		return parseoracle.SubjectCallSite{Kind: parseoracle.SiteKindReference, Line: line, EndLine: line, TookReference: true}
-	}
-	corpora := []oracleCorpus{sampleCorpus(t, nil, "import.pl")}
-	subjects := []oracleSubject{
-		fakeSubject("chart-rdscope", map[string]parseoracle.SubjectFacts{"import.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{ref(3)}}}),
-		fakeSubject("chart", map[string]parseoracle.SubjectFacts{"import.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{{Name: "r", Line: 3, EndLine: 3}}}}),
-	}
-	got, err := gradeOracle(corpora, subjects, &bytes.Buffer{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var stderr bytes.Buffer
-	if lost, _ := reportBar(got, corpora, barLists{}, &stderr); lost != 1 {
-		t.Errorf("bar-lost %d, want 1:\n%s", lost, stderr.String())
-	}
-	if want := "oracle-grade: bar-lost import.pl:3:srefgen chart-rdscope exact chart wrong cause unread R"; !strings.Contains(stderr.String(), want) {
-		t.Errorf("stderr does not name the lost site and its cause %q:\n%s", want, stderr.String())
-	}
-	if lost, _ := reportBar(got, corpora, barLists{Rebased: []rebasedEntry{{Site: "import.pl:3:srefgen", Bucket: "exact", Cause: "run-time require at line 1"}}}, &bytes.Buffer{}); lost != 0 {
-		t.Errorf("bar-lost %d with the site re-based, want 0", lost)
-	}
 }
 
-// TestOracleBarLostNotNetted: bar-lost is per site, never a difference of totals: where RD's scope grades collapsed.pl's
-// line 5 EXACT and its own scope line 7, both total one EXACT site, and one site is lost.
-func TestOracleBarLostNotNetted(t *testing.T) {
-	ref := func(line int) parseoracle.SubjectCallSite {
-		return parseoracle.SubjectCallSite{Kind: parseoracle.SiteKindReference, Line: line, EndLine: line, TookReference: true}
+// oracleFloor is the exact sites per corpus below which the chart is worse than the recursive-descent parser it
+// replaced, which graded these when it was deleted (2026-12-27).
+var oracleFloor = map[string]int{"in-tree": 809, "T1": 2139, "perl.git": 5397}
+
+// TestOracleWrongZero is spec §9.4's oracle result over every oracle-graded corpus with committed facts: the chart
+// grades no site WRONG, and its exact sites are at or above oracleFloor's, each WRONG site listed on failure.
+func TestOracleWrongZero(t *testing.T) {
+	got, stderr := corpusGrading(t)
+	for _, c := range mustCorpora(t) {
+		t.Run(c.name, func(t *testing.T) {
+			if fi, err := os.Stat(perl5Root()); c.name == "perl.git" && (err != nil || !fi.IsDir()) {
+				t.Skipf("no perl5 tree at %s; set PERL5_CORPUS", perl5Root())
+			}
+			sites := got.Sites["chart"][c.name]
+			t.Logf("chart %v (exact, wider, wrong, no-answer)", sites)
+			if n := sites[parseoracle.BucketWrong]; n != 0 {
+				t.Errorf("the chart grades %d sites WRONG", n)
+			}
+			if n := sites[parseoracle.BucketExact]; n < oracleFloor[c.name] {
+				t.Errorf("chart exact %d below %d", n, oracleFloor[c.name])
+			}
+		})
 	}
-	corpora := []oracleCorpus{sampleCorpus(t, nil, "collapsed.pl")}
-	subjects := []oracleSubject{
-		fakeSubject("chart-rdscope", map[string]parseoracle.SubjectFacts{"collapsed.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{ref(5)}}}),
-		fakeSubject("chart", map[string]parseoracle.SubjectFacts{"collapsed.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{ref(7)}}}),
-	}
-	got, err := gradeOracle(corpora, subjects, &bytes.Buffer{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a, b := got.Sites["chart-rdscope"]["sample"][parseoracle.BucketExact], got.Sites["chart"]["sample"][parseoracle.BucketExact]; a != b {
-		t.Fatalf("the fixture grades %d and %d EXACT; want equal totals, or netting is not tested", a, b)
-	}
-	var stderr bytes.Buffer
-	if lost, _ := reportBar(got, corpora, barLists{}, &stderr); lost != 1 || !strings.Contains(stderr.String(), "bar-lost collapsed.pl:5:srefgen ") {
-		t.Errorf("bar-lost %d, want 1, line 5 named:\n%s", lost, stderr.String())
+	if t.Failed() {
+		for _, l := range strings.Split(stderr, "\n") {
+			if strings.HasPrefix(l, "oracle-grade: chart WRONG ") {
+				t.Log(l)
+			}
+		}
 	}
 }
 
@@ -349,7 +268,7 @@ var corpusGraded struct {
 	err    error
 }
 
-// corpusGrading is gradeOracle over oracleCorpora with defaultSubjects, from the repository root, taken once for
+// corpusGrading is gradeOracle over oracleCorpora with the chart, from the repository root, taken once for
 // every test that reads it, and its stderr.
 func corpusGrading(t *testing.T) (oracleGrading, string) {
 	t.Helper()
@@ -357,21 +276,19 @@ func corpusGrading(t *testing.T) (oracleGrading, string) {
 	t.Chdir("../../../..")
 	corpusGraded.once.Do(func() {
 		var stderr bytes.Buffer
-		corpusGraded.g, corpusGraded.err = gradeOracle(mustCorpora(t), defaultSubjects(tab), &stderr)
+		corpusGraded.g, corpusGraded.err = gradeOracle(mustCorpora(t), []oracleSubject{chartSubject(tab)}, &stderr)
 		corpusGraded.stderr = stderr.String()
 	})
 	if corpusGraded.err != nil {
 		t.Fatal(corpusGraded.err)
 	}
 	g := corpusGraded.g
-	for _, s := range []string{"chart", "chart-rdscope"} {
-		n := 0
-		for _, c := range mustCorpora(t) {
-			n += g.Sites[s][c.name][parseoracle.BucketExact]
-		}
-		if n == 0 {
-			t.Fatalf("%s grades no site EXACT over the corpora; the grading did not run", s)
-		}
+	n := 0
+	for _, c := range mustCorpora(t) {
+		n += g.Sites["chart"][c.name][parseoracle.BucketExact]
+	}
+	if n == 0 {
+		t.Fatal("the chart grades no site EXACT over the corpora; the grading did not run")
 	}
 	return g, corpusGraded.stderr
 }
@@ -380,133 +297,18 @@ func corpusGrading(t *testing.T) (oracleGrading, string) {
 // corpora, each with its reason.
 func TestRefusedModulesListed(t *testing.T) {
 	g, _ := corpusGrading(t)
-	lists, err := readBarLists(filepath.Join(testdata, "m1a"))
+	listed, err := readRefusedModules(filepath.Join(testdata, "m1a", "refused-modules.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for r := range g.Refused {
-		if !lists.Refused[r] {
+		if !listed[r] {
 			t.Errorf("refused and not listed: %q", r)
 		}
 	}
-	for r := range lists.Refused {
+	for r := range listed {
 		if !g.Refused[r] {
 			t.Errorf("listed and not refused in this run: %q", r)
-		}
-	}
-}
-
-// TestRebasedSitesListed: every site the bar loses over the three oracle corpora is on exactly one of
-// rebased-sites.txt and accepted-lost-sites.txt (lostListed), each with its RD-scope bucket, exact; a re-based one with
-// a cause the tree holds, a run-time require at or before it (checkRebased). An accepted site no longer lost fails,
-// where its file was graded from the pinned tree. Only an absent perl5 tree (CI's matrix fetches none) leaves perl.git's
-// entries unheld; a tree present but not clean or not at the pin fails (perlGit's check), and with the pin held every
-// entry and lost site must have been graded, and at least one judged while either list has entries.
-func TestRebasedSitesListed(t *testing.T) {
-	g, _ := corpusGrading(t)
-	lists, err := readBarLists(filepath.Join(testdata, "m1a"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	accepted, err := readAcceptedLost(filepath.Join(testdata, "m1a", "accepted-lost-sites.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	perlGitHeld := true
-	if fi, err := os.Stat(perl5Root()); err != nil || !fi.IsDir() {
-		perlGitHeld = false
-		t.Logf("no perl5 tree at %s, so perl.git's entries are not held; set PERL5_CORPUS to hold them", perl5Root())
-	} else if _, err := perlGit(perl5Root(), map[string][]byte{}); err != nil {
-		t.Fatalf("%v: perl.git's entries are held only against the pinned tree", err)
-	}
-	corpora := mustCorpora(t)
-	graded := func(key string) bool {
-		name := "in-tree"
-		if strings.HasPrefix(key, "T1/") {
-			name = "T1"
-		} else if strings.HasPrefix(key, "perlgit/") {
-			if !perlGitHeld {
-				return false
-			}
-			name = "perl.git"
-		}
-		i := slices.IndexFunc(corpora, func(c oracleCorpus) bool { return c.name == name })
-		_, err := os.Stat(corpora[i].path(key))
-		return err == nil
-	}
-	lost := barLost(g, nil)
-	for _, e := range lists.Rebased {
-		i := slices.IndexFunc(lost, func(s oracleSite) bool { return s.String() == e.Site })
-		if i < 0 {
-			continue // lostListed names it
-		}
-		src, err := os.ReadFile(lost[i].Path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := checkRebased(e, src); err != nil {
-			t.Error(err)
-		}
-	}
-	for _, e := range lostListed(lost, lists.Rebased, accepted, graded) {
-		t.Error(e)
-	}
-	// Only an absent perl.git may go unjudged: anything else not graded would pass by skipping.
-	keys := []string{}
-	for _, e := range lists.Rebased {
-		keys = append(keys, siteKey(e.Site))
-	}
-	for _, e := range accepted {
-		keys = append(keys, siteKey(e.Site))
-	}
-	listed := len(keys)
-	for _, s := range lost {
-		keys = append(keys, s.Key)
-	}
-	judged := 0
-	for _, k := range keys {
-		switch {
-		case graded(k):
-			judged++
-		case !strings.HasPrefix(k, "perlgit/") || perlGitHeld:
-			t.Errorf("%s was not graded in this run, so its entries and sites were not judged", k)
-		}
-	}
-	if perlGitHeld && listed > 0 && judged == 0 {
-		t.Errorf("the lists hold %d entries and none was judged", listed)
-	}
-}
-
-// TestRebasedSitesRejectsNonRequireCause: a re-based site's cause must be a run-time require the file's forest holds
-// at that line, outside every BEGIN block and at or before the site; a require in a BEGIN block, a line holding none,
-// a require after the site, or any other cause is refused, and a list line with no bucket is malformed.
-func TestRebasedSitesRejectsNonRequireCause(t *testing.T) {
-	src := []byte("my @a;\nrequire './t.pl';\nBEGIN { require './u.pl' }\nf(\\@a);\nrequire './v.pl';\nsub g { require './w.pl' }\n")
-	for _, c := range []struct {
-		e  rebasedEntry
-		ok bool
-	}{
-		{rebasedEntry{"x.pl:4:srefgen", "exact", "run-time require at line 2"}, true},
-		{rebasedEntry{"x.pl:6:srefgen", "exact", "run-time require at line 6"}, true},
-		{rebasedEntry{"x.pl:4:srefgen", "exact", "run-time require at line 3"}, false},
-		{rebasedEntry{"x.pl:4:srefgen", "exact", "run-time require at line 1"}, false},
-		{rebasedEntry{"x.pl:4:srefgen", "exact", "run-time require at line 5"}, false},
-		{rebasedEntry{"x.pl:4:srefgen", "exact", "unread R at line 1: not found"}, false},
-	} {
-		if err := checkRebased(c.e, src); (err == nil) != c.ok {
-			t.Errorf("%+v: %v, want accepted %v", c.e, err, c.ok)
-		}
-	}
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "refused-modules.txt"), []byte("# none\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for text, ok := range map[string]bool{"# none\nx.pl:4:srefgen exact run-time require at line 2\n": true, "x.pl:4:srefgen run-time\n": false} {
-		if err := os.WriteFile(filepath.Join(dir, "rebased-sites.txt"), []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := readBarLists(dir); (err == nil) != ok {
-			t.Errorf("%q: %v, want read %v", text, err, ok)
 		}
 	}
 }
@@ -514,24 +316,19 @@ func TestRebasedSitesRejectsNonRequireCause(t *testing.T) {
 // TestRefusedUnlistedCounts: the loader refuses Lib::Class, a library naming CORE.tpm's class BITAND; the
 // chart subject records it, and refused-unlisted is 1 with it unlisted and 0 with it listed.
 func TestRefusedUnlistedCounts(t *testing.T) {
-	t.Cleanup(parse.OverlayDeclarations(fstest.MapFS{
+	t.Cleanup(declarations.OverlayDeclarations(fstest.MapFS{
 		"declarations/Lib/Class.tpm": {Data: []byte("package Lib::Class;\nsub ⊕ :infix(BITAND) (Num $x, Num $y) Num;\n")}}))
-	var own oracleSubject
-	for _, s := range defaultSubjects(committedTables(t)) {
-		if s.name == "chart" {
-			own = s
-		}
-	}
-	own.facts("class.pl", []byte("use Lib::Class;\n"), nil, load.INC{})
+	own := chartSubject(committedTables(t))
+	own.facts("class.pl", []byte("use Lib::Class;\n"), load.INC{})
 	g := oracleGrading{Refused: own.refused}
 	if len(g.Refused) != 1 {
 		t.Fatalf("refused %v, want Lib::Class alone", g.Refused)
 	}
 	var stderr bytes.Buffer
-	if _, n := reportBar(g, nil, barLists{}, &stderr); n != 1 || !strings.Contains(stderr.String(), "oracle-grade: refused-unlisted Lib::Class ") {
+	if n := refusedUnlisted(g, nil, &stderr); n != 1 || !strings.Contains(stderr.String(), "oracle-grade: refused-unlisted Lib::Class ") {
 		t.Errorf("refused-unlisted %d, want 1, named:\n%s", n, stderr.String())
 	}
-	if _, n := reportBar(g, nil, barLists{Refused: g.Refused}, &bytes.Buffer{}); n != 0 {
+	if n := refusedUnlisted(g, g.Refused, &bytes.Buffer{}); n != 0 {
 		t.Errorf("refused-unlisted %d with Lib::Class listed, want 0", n)
 	}
 }
@@ -556,13 +353,8 @@ func scopeReads(t *testing.T, path string, src []byte, dirs []string) (oracle, v
 		calls = append(calls, scopeRead{sc, ref})
 		return sc, ref
 	}
-	var subject oracleSubject
-	for _, s := range defaultSubjects(tab) {
-		if s.name == "chart" {
-			subject = s
-		}
-	}
-	facts := subject.facts(path, src, nil, load.INC{Include: dirs})
+	subject := chartSubject(tab)
+	facts := subject.facts(path, src, load.INC{Include: dirs})
 	if len(calls) != 1 {
 		t.Fatalf("the oracle's chart subject called chartScope %d times, want once", len(calls))
 	}
@@ -576,7 +368,7 @@ func scopeReads(t *testing.T, path string, src []byte, dirs []string) (oracle, v
 		}
 	}
 	calls = nil
-	got := chartInputs(tab, map[string][]byte{path: src}, nil, nil, func(string) ([]string, load.INC) { return dirs, load.INC{Include: dirs} }).Scope(path)
+	got := chartInputs(tab, map[string][]byte{path: src}, nil, nil, func(string) load.INC { return load.INC{Include: dirs} }).Scope(path)
 	if len(calls) != 1 {
 		t.Fatalf("chartInputs called chartScope %d times, want once", len(calls))
 	}
@@ -588,8 +380,7 @@ func scopeReads(t *testing.T, path string, src []byte, dirs []string) (oracle, v
 }
 
 // TestRatchetOneScopeBuilder: for a fixture file, the oracle's chart subject and chartInputs receive the same Scope,
-// chartScope's from the loader (K10), positional: mine applies from the end of its use, where RD's file-wide
-// conversion puts every import at 0.
+// chartScope's from the loader (K10), positional: mine applies from the end of its use.
 func TestRatchetOneScopeBuilder(t *testing.T) {
 	dir := t.TempDir()
 	src := []byte("use Mine;\nmine 1, 2;\n")
@@ -611,7 +402,7 @@ func TestRatchetOneScopeBuilder(t *testing.T) {
 // gives the oracle and chartInputs the same scope with the same refusal, not one empty and one full: the file also
 // uses Carp, so the scope beside the refusal holds Carp's imports.
 func TestRatchetOneScopeBuilderRefusedModule(t *testing.T) {
-	t.Cleanup(parse.OverlayDeclarations(fstest.MapFS{
+	t.Cleanup(declarations.OverlayDeclarations(fstest.MapFS{
 		"declarations/Lib/Class.tpm": {Data: []byte("package Lib::Class;\nsub ⊕ :infix(BITAND) (Num $x, Num $y) Num;\n")}}))
 	oracle, verdicts := scopeReads(t, "class.pl", []byte("use Carp;\nuse Lib::Class;\n"), nil)
 	if !reflect.DeepEqual(oracle, verdicts) {
@@ -629,7 +420,7 @@ func TestRatchetOneScopeBuilderRefusedModule(t *testing.T) {
 // the loader's library operators (K10: chartInputs' scope once held imports only), each from the end of the use
 // statement bringing it in. My::Ops (testdata/libops) brings in plus.
 func TestRatchetOneScopeBuilderLibraryOperator(t *testing.T) {
-	t.Cleanup(parse.OverlayDeclarations(os.DirFS(filepath.Join("..", "..", "testdata", "libops"))))
+	t.Cleanup(declarations.OverlayDeclarations(os.DirFS(filepath.Join("..", "..", "testdata", "libops"))))
 	const use = "use My::Ops;"
 	oracle, verdicts := scopeReads(t, "ops.pl", []byte(use+" 1 plus 2;\n"), nil)
 	if !reflect.DeepEqual(oracle, verdicts) {
@@ -665,7 +456,7 @@ func TestRatchetOneScopeBuilderLibraryOperator(t *testing.T) {
 func TestVerdictsSearchOraclesDirs(t *testing.T) {
 	t.Chdir("../../../..")
 	seen := map[string]load.INC{}
-	subject := oracleSubject{name: "dirs", facts: func(path string, _ []byte, _ *parse.Node, inc load.INC) parseoracle.SubjectFacts {
+	subject := oracleSubject{name: "dirs", facts: func(path string, _ []byte, inc load.INC) parseoracle.SubjectFacts {
 		seen[path] = inc
 		return parseoracle.SubjectFacts{OK: true}
 	}}
@@ -685,7 +476,7 @@ func TestVerdictsSearchOraclesDirs(t *testing.T) {
 				continue // an unreadable file is never handed to a subject
 			}
 			checked[c.name]++
-			if _, want := realDirs(rec.Key); !reflect.DeepEqual(got, want) {
+			if want := realDirs(rec.Key); !reflect.DeepEqual(got, want) {
 				t.Errorf("%s: the oracle searches %v, chartInputs %v", rec.Key, got, want)
 			}
 		}
@@ -701,41 +492,7 @@ func TestVerdictsSearchOraclesDirs(t *testing.T) {
 		}
 	}
 	stubs := filepath.Join(testdata, "guacamole", "stubs")
-	if _, inc := realDirs(filepath.Join(testdata, "guacamole", "x.pl")); !slices.Contains(inc.PERL5LIB, stubs) {
+	if inc := realDirs(filepath.Join(testdata, "guacamole", "x.pl")); !slices.Contains(inc.PERL5LIB, stubs) {
 		t.Errorf("an in-tree file's verdicts do not search %s", stubs)
-	}
-}
-
-// TestLostCauseNamesReadSideGap: a lost site's cause names the read-side loader gap before it, which reaches the
-// loader's Unread through load.Result.Parse even where the chart refuses the file, as it refuses this one (perl 5.42.0
-// -c accepts it: Scalar::Util loads List::Util).
-func TestLostCauseNamesReadSideGap(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "gap.pl")
-	if err := os.WriteFile(path, []byte("use Scalar::Util ();\nList::Util::max 1, 2;\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	got := lostCause(oracleSite{Key: "gap.pl", Line: 2, Path: path}, load.INC{Include: []string{dir}, Cwd: dir})
-	if !strings.Contains(got, "unread List::Util::max at line 1:") {
-		t.Errorf("cause %q does not name the gap List::Util::max at line 1", got)
-	}
-}
-
-// TestRuntimeRequireLinesReadDecidedPath: the run-time requires are read off the path the loader decided, not the
-// plain lex's. On perl 5.42.0 `foo / 2; require Bar; #/;` deparses `'foo' / 2; require Bar;` (foo undeclared, a
-// require at line 1) and, after `sub foo;`, `foo(/ 2; require Bar; #/)` (no require); the plain lex reads both foo's /
-// as a pattern's.
-func TestRuntimeRequireLinesReadDecidedPath(t *testing.T) {
-	for src, want := range map[string][]int{
-		"foo / 2; require Bar; #/;\n1;\n":          {1},
-		"sub foo; foo / 2; require Bar; #/;\n1;\n": nil,
-	} {
-		if got := runtimeRequireLines(load.Load([]byte(src)), []byte(src)); !slices.Equal(got, want) {
-			t.Errorf("%q: run-time requires at lines %v, perl 5.42.0 %v", src, got, want)
-		}
-	}
-	src := []byte("foo / 2; require Bar; #/;\n1;\n")
-	if got := runtimeRequireLines(&load.Result{File: load.Build(src)}, src); got != nil {
-		t.Errorf("the plain lex's path holds requires at %v: the test cannot tell the decided path from it", got)
 	}
 }

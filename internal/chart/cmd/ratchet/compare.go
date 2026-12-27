@@ -25,7 +25,7 @@ const (
 // mayNotRise are the gated counts.
 var mayNotRise = map[string]bool{
 	"tables-drift": true, "leo-disagree": true, "ledger-gaps": true,
-	"rd-accepted-chart-refused": true, "chart-accepted-both-refused": true, "lex-unmapped": true,
+	"perl-accepted-chart-refused": true, "chart-accepted-syntax-refused": true, "lex-unmapped": true,
 	"oracle-wrong": true, "precedence-disagree": true, "precedence-uncovered-unlisted": true, "collapse-over-limit": true,
 }
 

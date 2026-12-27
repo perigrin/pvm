@@ -1,4 +1,4 @@
-// ABOUTME: Tests the verdict keys over a vfile population with stubbed chart, recursive-descent and perl verdicts.
+// ABOUTME: Tests the verdict keys over a vfile population with stubbed chart and perl verdicts.
 // ABOUTME: Membership rules, Q11's lexer-list exclusion, error on a missing label or a recognizer fault, finite ratios.
 
 package main
@@ -22,10 +22,10 @@ import (
 
 // vfile is one stubbed file: what each side says about it.
 type vfile struct {
-	rd, chart bool
-	perl      *perlVerdict // nil: no label
-	res       chartResult  // the chart's counts; Accepted is overridden by chart
-	err       error
+	chart bool
+	perl  *perlVerdict // nil: no label
+	res   chartResult  // the chart's counts; Accepted is overridden by chart
+	err   error
 }
 
 func accept() *perlVerdict         { return &perlVerdict{} }
@@ -51,7 +51,6 @@ func vinputs(m map[string]vfile, excluded ...string) verdictInputs {
 			r.Recognized = r.Recognized || r.Accepted // the pipeline accepts only what recognition does
 			return r, m[p].err
 		},
-		RD:       func(p string) (bool, error) { return m[p].rd, nil },
 		Perl:     func(p string) *perlVerdict { return m[p].perl },
 		Excluded: ex,
 	}
@@ -69,56 +68,55 @@ func run(t *testing.T, m map[string]vfile, excluded ...string) (map[string]strin
 
 func TestVerdictKeys(t *testing.T) {
 	m := map[string]vfile{
-		"ok.pl":         {rd: true, chart: true, perl: accept()},
-		"refused1.pl":   {rd: true, chart: false, perl: accept()},
-		"refused2.pl":   {rd: true, chart: false, perl: accept()},
-		"listed.pl":     {rd: true, chart: false, perl: accept()}, // on a lexer list: left out
-		"rdonly.pl":     {rd: false, chart: false, perl: accept()},
-		"perlrefuse.pl": {rd: true, chart: false, perl: refuse("grammar")}, // not in the population
-		"both.pl":       {rd: false, chart: true, perl: refuse("grammar")},
-		"bothlisted.pl": {rd: false, chart: true, perl: refuse("grammar")}, // lexer list: left out
-		"rdaccepts.pl":  {rd: true, chart: true, perl: refuse("grammar")},  // RD accepts: not "both refused"
+		"ok.pl":         {chart: true, perl: accept()},
+		"refused1.pl":   {perl: accept()},
+		"refused2.pl":   {perl: accept()},
+		"listed.pl":     {perl: accept()},          // on a lexer list: left out
+		"perlrefuse.pl": {perl: refuse("grammar")}, // not in the population
+		"both.pl":       {chart: true, perl: refuse("grammar")},
+		"bothlisted.pl": {chart: true, perl: refuse("grammar")},  // lexer list: left out
+		"semantic.pl":   {chart: true, perl: refuse("semantic")}, // no syntax refusal
 	}
 	got, refused := run(t, m, "listed.pl", "bothlisted.pl")
-	// population: perl and RD accept, less the lexer-listed: ok, refused1, refused2.
+	// population: what perl accepts, less the lexer-listed: ok, refused1, refused2.
 	for k, want := range map[string]string{
-		"rd-accepted-chart-refused":   "2",
-		"chart-accepted-both-refused": "1",
-		// perl refuses and the chart accepts: both, bothlisted, rdaccepts (lists do not apply).
+		"perl-accepted-chart-refused":   "2",
+		"chart-accepted-syntax-refused": "1",
+		// perl refuses and the chart accepts: both, bothlisted, semantic (lists do not apply).
 		"chart-accepted-perl-refused": "3",
-		"superset-recognized":         "0.333",
+		"perl-accepted-recognized":    "0.333",
 	} {
 		if got[k] != want {
 			t.Errorf("%s = %q, want %q", k, got[k], want)
 		}
 	}
-	if g := strings.Join(refused["rd-accepted-chart-refused"], " "); g != "refused1.pl refused2.pl" {
+	if g := strings.Join(refused["perl-accepted-chart-refused"], " "); g != "refused1.pl refused2.pl" {
 		t.Errorf("refused list = %q", g)
 	}
-	if g := strings.Join(refused["chart-accepted-both-refused"], " "); g != "both.pl" {
-		t.Errorf("both-refused list = %q", g)
+	if g := strings.Join(refused["chart-accepted-syntax-refused"], " "); g != "both.pl" {
+		t.Errorf("syntax-refused list = %q", g)
 	}
 }
 
 func TestListRises(t *testing.T) {
-	ms := []Measure{{"rd-accepted-chart-refused", "2"}, {"chart-accepted-both-refused", "0"}}
-	lists := map[string][]string{"rd-accepted-chart-refused": {"a.pl", "b.pl"}, "chart-accepted-both-refused": nil}
-	base := Format([]Measure{{"rd-accepted-chart-refused", "1"}, {"chart-accepted-both-refused", "0"}})
+	ms := []Measure{{"perl-accepted-chart-refused", "2"}, {"chart-accepted-syntax-refused", "0"}}
+	lists := map[string][]string{"perl-accepted-chart-refused": {"a.pl", "b.pl"}, "chart-accepted-syntax-refused": nil}
+	base := Format([]Measure{{"perl-accepted-chart-refused", "1"}, {"chart-accepted-syntax-refused", "0"}})
 	var w strings.Builder
 	listRises(&w, base, ms, lists)
-	if want := "chart-ratchet: rd-accepted-chart-refused: a.pl\nchart-ratchet: rd-accepted-chart-refused: b.pl\n"; w.String() != want {
+	if want := "chart-ratchet: perl-accepted-chart-refused: a.pl\nchart-ratchet: perl-accepted-chart-refused: b.pl\n"; w.String() != want {
 		t.Errorf("a rise listed %q, want %q", w.String(), want)
 	}
 	w.Reset()
-	listRises(&w, Format([]Measure{{"rd-accepted-chart-refused", "2"}}), ms, lists)
-	listRises(&w, Format([]Measure{{"rd-accepted-chart-refused", "na"}}), ms, lists)
+	listRises(&w, Format([]Measure{{"perl-accepted-chart-refused", "2"}}), ms, lists)
+	listRises(&w, Format([]Measure{{"perl-accepted-chart-refused", "na"}}), ms, lists)
 	if w.Len() != 0 {
 		t.Errorf("no rise (equal baseline, or na) still listed %q", w.String())
 	}
 }
 
 func TestVerdictKeysNeedEveryLabel(t *testing.T) {
-	m := map[string]vfile{"a.pl": {rd: true, chart: true, perl: accept()}, "b.pl": {rd: true}}
+	m := map[string]vfile{"a.pl": {chart: true, perl: accept()}, "b.pl": {}}
 	if _, err := measureVerdicts(vfiles(m), vinputs(m), map[string]string{}); err == nil || !strings.Contains(err.Error(), "b.pl") {
 		t.Errorf("an unlabelled file: err = %v, want one naming b.pl", err)
 	}
@@ -130,8 +128,7 @@ func TestVerdictKeysNeedEveryLabel(t *testing.T) {
 // comparison chain (precedence), which the judged chart itself refuses, is
 // neither recognized nor accepted, while the same method word with the feature off,
 // which perl reads as a call, is accepted; a call to a sub a module beside the
-// file exports is accepted only under the file's scope facts (parse.Imports
-// over the verdict RD's tree). And chart-accepted-both-refused counts a file
+// file exports is accepted only under the file's scope facts (chartScope). And chart-accepted-syntax-refused counts a file
 // perl refuses for precedence or scope as it counts a grammar one, never a
 // semantic one.
 func TestRatchetVerdictIsPipeline(t *testing.T) {
@@ -150,7 +147,7 @@ func TestRatchetVerdictIsPipeline(t *testing.T) {
 		}
 		srcs[name] = []byte(text)
 	}
-	dirs := func(string) ([]string, load.INC) { return []string{dir}, load.INC{Include: []string{dir}} }
+	dirs := func(string) load.INC { return load.INC{Include: []string{dir}} }
 	tab := committedTables(t)
 	in := chartInputs(tab, srcs, nil, nil, dirs)
 	for p, want := range map[string][2]bool{"prec.pl": {false, false}, "scope.pl": {true, false}, "word.pl": {true, true}, "imports.pl": {true, true}} {
@@ -171,20 +168,20 @@ func TestRatchetVerdictIsPipeline(t *testing.T) {
 		"sem.pl":   {chart: true, perl: refuse("semantic")},
 	}
 	got, refused := run(t, m)
-	if g := strings.Join(refused["chart-accepted-both-refused"], " "); got["chart-accepted-both-refused"] != "3" || g != "gram.pl prec.pl scope.pl" {
-		t.Errorf("chart-accepted-both-refused %q over %q; want 3: gram.pl prec.pl scope.pl", got["chart-accepted-both-refused"], g)
+	if g := strings.Join(refused["chart-accepted-syntax-refused"], " "); got["chart-accepted-syntax-refused"] != "3" || g != "gram.pl prec.pl scope.pl" {
+		t.Errorf("chart-accepted-syntax-refused %q over %q; want 3: gram.pl prec.pl scope.pl", got["chart-accepted-syntax-refused"], g)
 	}
 }
 
 // TestRatchetCountsPipelineOverRefusal: a file recognition accepts and the
 // pipeline refuses is the chart's refusal, so in the population it counts in
-// rd-accepted-chart-refused and an over-refusing constraint cannot hide.
+// perl-accepted-chart-refused and an over-refusing constraint cannot hide.
 func TestRatchetCountsPipelineOverRefusal(t *testing.T) {
-	m := map[string]vfile{"over.pl": {rd: true, perl: accept(), res: chartResult{Recognized: true}}}
+	m := map[string]vfile{"over.pl": {perl: accept(), res: chartResult{Recognized: true}}}
 	got, refused := run(t, m)
-	if got["rd-accepted-chart-refused"] != "1" || len(refused["rd-accepted-chart-refused"]) != 1 || got["superset-recognized"] != "0.000" {
-		t.Errorf("rd-accepted-chart-refused %q (%v), superset-recognized %q; want 1 (over.pl) and 0.000",
-			got["rd-accepted-chart-refused"], refused["rd-accepted-chart-refused"], got["superset-recognized"])
+	if got["perl-accepted-chart-refused"] != "1" || len(refused["perl-accepted-chart-refused"]) != 1 || got["perl-accepted-recognized"] != "0.000" {
+		t.Errorf("perl-accepted-chart-refused %q (%v), perl-accepted-recognized %q; want 1 (over.pl) and 0.000",
+			got["perl-accepted-chart-refused"], refused["perl-accepted-chart-refused"], got["perl-accepted-recognized"])
 	}
 }
 
@@ -232,31 +229,31 @@ func TestRecognitionKeysUnchangedByPipeline(t *testing.T) {
 
 func TestVerdictKeysRecognizerErrorIsAnError(t *testing.T) {
 	boom := errors.New("invalid lattice")
-	m := map[string]vfile{"ok.pl": {rd: true, chart: true, perl: accept()}, "bad.pl": {rd: true, perl: accept(), err: boom}}
+	m := map[string]vfile{"ok.pl": {chart: true, perl: accept()}, "bad.pl": {perl: accept(), err: boom}}
 	measured := map[string]string{}
 	_, err := measureVerdicts(vfiles(m), vinputs(m), measured)
 	if !errors.Is(err, boom) || !strings.Contains(err.Error(), "bad.pl") {
 		t.Fatalf("err = %v, want the recognizer's error naming bad.pl", err)
 	}
 	// A refused file is no error and is counted.
-	m["bad.pl"] = vfile{rd: true, perl: accept()}
+	m["bad.pl"] = vfile{perl: accept()}
 	got, _ := run(t, m)
-	if got["rd-accepted-chart-refused"] != "1" {
-		t.Errorf("a refused file counted %q, want 1", got["rd-accepted-chart-refused"])
+	if got["perl-accepted-chart-refused"] != "1" {
+		t.Errorf("a refused file counted %q, want 1", got["perl-accepted-chart-refused"])
 	}
 }
 
 func TestVerdictRatiosFinite(t *testing.T) {
 	empty := map[string]vfile{}
 	got, _ := run(t, empty)
-	for _, k := range []string{"superset-recognized", "items-per-token", "terminals-per-token", "set-reuse"} {
+	for _, k := range []string{"perl-accepted-recognized", "items-per-token", "terminals-per-token", "set-reuse"} {
 		if v, ok := got[k]; ok && v != na {
 			t.Errorf("empty corpus: %s = %q, want na", k, v)
 		}
 	}
 	// An empty population with labels: the fraction is na, the count is 0.
 	got, _ = run(t, map[string]vfile{"p.pl": {perl: refuse("grammar")}})
-	if _, ok := got["superset-recognized"]; ok || got["rd-accepted-chart-refused"] != "0" {
+	if _, ok := got["perl-accepted-recognized"]; ok || got["perl-accepted-chart-refused"] != "0" {
 		t.Errorf("empty population: %v", got)
 	}
 	// An empty file adds nothing; a non-empty one gives finite numbers.
@@ -275,12 +272,12 @@ func TestVerdictRatiosFinite(t *testing.T) {
 func TestVerdictKeysUnlistedUnmappedCounts(t *testing.T) {
 	// A file the chart's table cannot map is the chart's refusal unless it is listed.
 	m := map[string]vfile{
-		"unmapped.pl": {rd: true, chart: false, perl: accept()},
-		"defect.pl":   {rd: true, chart: false, perl: accept()},
+		"unmapped.pl": {chart: false, perl: accept()},
+		"defect.pl":   {chart: false, perl: accept()},
 	}
 	got, _ := run(t, m, "defect.pl")
-	if got["rd-accepted-chart-refused"] != "1" {
-		t.Errorf("rd-accepted-chart-refused = %q, want 1 (the unlisted unmapped file)", got["rd-accepted-chart-refused"])
+	if got["perl-accepted-chart-refused"] != "1" {
+		t.Errorf("perl-accepted-chart-refused = %q, want 1 (the unlisted unmapped file)", got["perl-accepted-chart-refused"])
 	}
 	if got, err := listedPaths("# a comment\nT1/a.t 12 01a18fa6-aaaa\n\nb.pl 3 01a18fa6-bbbb\n"), error(nil); err != nil || !got["T1/a.t"] || !got["b.pl"] || len(got) != 2 {
 		t.Errorf("listedPaths = %v", got)

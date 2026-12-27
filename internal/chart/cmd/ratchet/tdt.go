@@ -23,7 +23,7 @@ const defaultTDT = "/var/tmp/pvm-chart-tdt"
 var (
 	familiesFile = filepath.Join(testdata, "tdt", "fitting-families.txt")
 	reviewedFile = filepath.Join(testdata, "tdt", "unseen-reviewed.txt")
-	// The tdt comparison's own skip lists, by token (lexer-defects.txt drops whole files from the superset instead):
+	// The tdt comparison's own skip lists, by token (lexer-defects.txt drops whole files from the population instead):
 	// a token whose lexer root is filed (`<path> <byte> <issue ref>`), and a builtin call the file overrides
 	// (`<path> <byte> <reason>`).
 	rootedFile    = filepath.Join(testdata, "tdt", "lexer-rooted.txt")

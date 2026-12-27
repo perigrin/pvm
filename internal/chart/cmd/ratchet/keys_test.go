@@ -15,14 +15,13 @@ import (
 
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/load"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/parseoracle"
 )
 
-// waypoint2Keys are KEYS's ten keys, with readings-total after readings-collapsed, in the contract's order after the others.
+// waypoint2Keys are KEYS's keys, with readings-total after readings-collapsed, in the contract's order after the others.
 var waypoint2Keys = []string{
-	"oracle-wrong", "oracle-exact-chart", "oracle-exact-rd", "precedence-disagree", "precedence-covered",
-	"precedence-uncovered-unlisted", "readings-collapsed", "readings-total", "collapse-over-limit", "superset-population-perlgit", "chart-beats-rd",
+	"oracle-wrong", "oracle-exact-chart", "precedence-disagree", "precedence-covered",
+	"precedence-uncovered-unlisted", "readings-collapsed", "readings-total", "collapse-over-limit", "perl-accepted-population-perlgit",
 }
 
 var precedenceFixture = filepath.Join("..", "..", "testdata", "precedence")
@@ -37,7 +36,7 @@ func waypoint2Measured(t *testing.T) map[string]string {
 		t.Fatal(err)
 	}
 	c := sampleCorpus(t, nil, "exact.pl", "collapsed.pl")
-	if err := measureOracle([]oracleCorpus{c}, oracleKeySubjects(), barLists{}, measured, &bytes.Buffer{}); err != nil {
+	if err := measureOracle([]oracleCorpus{c}, oracleKeySubjects(), nil, measured, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
 	g, _, err := grammar.Committed()
@@ -50,7 +49,7 @@ func waypoint2Measured(t *testing.T) map[string]string {
 	return measured
 }
 
-// TestWaypoint2KeysPrinted: the ten keys close the fixed order and each prints once, as a number.
+// TestWaypoint2KeysPrinted: the keys close the fixed order and each prints once, as a number.
 func TestWaypoint2KeysPrinted(t *testing.T) {
 	if len(keys) < len(waypoint2Keys) || !slices.Equal(keys[len(keys)-len(waypoint2Keys):], waypoint2Keys) {
 		t.Fatalf("keys end %q, want waypoint 2's %q", keys, waypoint2Keys)
@@ -76,28 +75,25 @@ func TestWaypoint2KeysPrinted(t *testing.T) {
 // collapseCorpus is corpora's files with their readings: big crosses the limit (6 of 100 statements, more than 1%
 // and at least 5), and so does five at its edge (exactly 5 of 100); few does not (4 of 10, fewer than 5), thin does
 // not (5 of 1000, not more than 1%), and nor does onepct at its edge (exactly 10 of 1000, 1%). perlgit holds a
-// population file with a collapsed statement (1 of 5 there: not over), a file perl and the chart accept that
-// recursive descent refuses, and a collapsed file the chart refuses, whose readings count nowhere. other holds the
-// two files chart-beats-rd must not count: one perl refuses, and one the chart refuses as recursive descent does.
+// population file with a collapsed statement (1 of 5 there: not over), another with none, and a collapsed file the
+// chart refuses, whose readings count nowhere. other holds a file perl refuses.
 func collapseCorpus() ([]File, verdictInputs) {
 	type f struct {
 		corpus        string
-		rd, chart     bool
+		chart         bool
 		stmts, collap int
 		perlRefuses   bool
 	}
 	m := map[string]f{
-		"big.pl":     {"big", true, true, 100, 6, false},
-		"few.pl":     {"few", true, true, 10, 4, false},
-		"thin.pl":    {"thin", true, true, 1000, 5, false},
-		"five.pl":    {"five", true, true, 100, 5, false},
-		"onepct.pl":  {"onepct", true, true, 1000, 10, false},
-		"pop.t":      {"perlgit", true, true, 3, 1, false},
-		"beats.t":    {"perlgit", false, true, 2, 0, false},
-		"refused.t":  {"perlgit", true, false, 50, 40, false},
-		"beats-2.pl": {"few", false, true, 0, 0, false},
-		"perlno.pl":  {"other", false, true, 0, 0, true},
-		"neither.pl": {"other", false, false, 0, 0, false},
+		"big.pl":    {"big", true, 100, 6, false},
+		"few.pl":    {"few", true, 10, 4, false},
+		"thin.pl":   {"thin", true, 1000, 5, false},
+		"five.pl":   {"five", true, 100, 5, false},
+		"onepct.pl": {"onepct", true, 1000, 10, false},
+		"pop.t":     {"perlgit", true, 3, 1, false},
+		"none.t":    {"perlgit", true, 2, 0, false},
+		"refused.t": {"perlgit", false, 50, 40, false},
+		"perlno.pl": {"other", true, 0, 0, true},
 	}
 	var files []File
 	for _, p := range slices.Sorted(maps.Keys(m)) {
@@ -112,7 +108,6 @@ func collapseCorpus() ([]File, verdictInputs) {
 			}
 			return r, nil
 		},
-		RD: func(p string) (bool, error) { return m[p].rd, nil },
 		Perl: func(p string) *perlVerdict {
 			if m[p].perlRefuses {
 				return refuse("grammar")
@@ -124,8 +119,8 @@ func collapseCorpus() ([]File, verdictInputs) {
 }
 
 // TestWaypoint2VerdictKeys: readings-collapsed sums the accepted files' collapsed statements over every corpus,
-// collapse-over-limit counts the corpora over spec §10's limit, superset-population-perlgit the perl.git files in the
-// population, and chart-beats-rd the files perl and the chart accept that recursive descent refuses.
+// collapse-over-limit counts the corpora over spec §10's limit, perl-accepted-population-perlgit the perl.git files in the
+// population.
 func TestWaypoint2VerdictKeys(t *testing.T) {
 	measured := map[string]string{}
 	files, in := collapseCorpus()
@@ -134,7 +129,7 @@ func TestWaypoint2VerdictKeys(t *testing.T) {
 	}
 	for k, want := range map[string]string{
 		// 6 + 4 + 5 + 5 + 10, and perl.git's 1
-		"readings-collapsed": "31", "collapse-over-limit": "2", "superset-population-perlgit": "2", "chart-beats-rd": "2",
+		"readings-collapsed": "31", "collapse-over-limit": "2", "perl-accepted-population-perlgit": "3",
 	} {
 		if measured[k] != want {
 			t.Errorf("%s = %q, want %s", k, measured[k], want)
@@ -151,7 +146,7 @@ func TestReadingsTotalKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 2*stmts + collapsed, over the accepted files: big 206 + few 24 + thin 2005 + five 205 + onepct 2010,
-	// perl.git's pop.t 7 and beats.t 4; refused.t (the chart refuses it) adds nothing
+	// perl.git's pop.t 7 and none.t 4; refused.t (the chart refuses it) adds nothing
 	if got, want := measured["readings-total"], "4461"; got != want {
 		t.Errorf("readings-total = %q, want %s", got, want)
 	}
@@ -164,7 +159,6 @@ func saturatingFiles() ([]File, verdictInputs) {
 		Chart: func(p string) (chartResult, error) {
 			return chartResult{Accepted: true, Recognized: true, Total: totals[p]}, nil
 		},
-		RD:       func(string) (bool, error) { return true, nil },
 		Perl:     func(string) *perlVerdict { return accept() },
 		Excluded: map[string]bool{},
 	}
@@ -202,7 +196,7 @@ func TestReadingsTotalStable(t *testing.T) {
 }
 
 // oracleKeySubjects are a chart that grades exact.pl's site WRONG (a call on line 2 that took no reference, where
-// perl took one) and collapsed.pl's EXACT, and a recursive descent that agrees with perl everywhere.
+// perl took one) and collapsed.pl's EXACT.
 func oracleKeySubjects() []oracleSubject {
 	ref := func(line int) parseoracle.SubjectCallSite {
 		return parseoracle.SubjectCallSite{Kind: parseoracle.SiteKindReference, Line: line, EndLine: line, TookReference: true}
@@ -211,35 +205,31 @@ func oracleKeySubjects() []oracleSubject {
 	return []oracleSubject{
 		fakeSubject("chart", map[string]parseoracle.SubjectFacts{
 			"exact.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{{Name: "f", Line: 2, EndLine: 2}}}, "collapsed.pl": collapsed}),
-		fakeSubject("rd", map[string]parseoracle.SubjectFacts{
-			"exact.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{ref(2)}}, "collapsed.pl": collapsed}),
 	}
 }
 
-// TestWaypoint2OracleKeys: the oracle keys sum ORACLEGRADE's sites over every corpus: the chart's WRONG and EXACT,
-// and recursive descent's EXACT.
+// TestWaypoint2OracleKeys: the oracle keys sum ORACLEGRADE's sites over every corpus: the chart's WRONG and EXACT.
 func TestWaypoint2OracleKeys(t *testing.T) {
-	c1, c2 := sampleCorpus(t, nil, "exact.pl"), sampleCorpus(t, nil, "exact.pl", "collapsed.pl")
+	c1, c2 := sampleCorpus(t, nil, "exact.pl", "collapsed.pl"), sampleCorpus(t, nil, "exact.pl", "collapsed.pl")
 	c2.name = "other"
 	subjects := oracleKeySubjects()
 	g, err := gradeOracle([]oracleCorpus{c1, c2}, subjects, &bytes.Buffer{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var wrong, chartExact, rdExact int
+	var wrong, exact int
 	for _, c := range []string{"sample", "other"} {
 		wrong += g.Sites["chart"][c][parseoracle.BucketWrong]
-		chartExact += g.Sites["chart"][c][parseoracle.BucketExact]
-		rdExact += g.Sites["rd"][c][parseoracle.BucketExact]
+		exact += g.Sites["chart"][c][parseoracle.BucketExact]
 	}
-	if wrong == 0 || rdExact <= chartExact {
-		t.Fatalf("the fixture grades chart WRONG %d, exact %d, RD exact %d; want a WRONG site and RD ahead, or it proves nothing", wrong, chartExact, rdExact)
+	if wrong == 0 || exact == 0 || wrong == exact {
+		t.Fatalf("the fixture grades WRONG %d, exact %d; want both, and different, or it proves nothing", wrong, exact)
 	}
 	measured := map[string]string{}
-	if err := measureOracle([]oracleCorpus{c1, c2}, subjects, barLists{}, measured, &bytes.Buffer{}); err != nil {
+	if err := measureOracle([]oracleCorpus{c1, c2}, subjects, nil, measured, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
-	for k, want := range map[string]int{"oracle-wrong": wrong, "oracle-exact-chart": chartExact, "oracle-exact-rd": rdExact} {
+	for k, want := range map[string]int{"oracle-wrong": wrong, "oracle-exact-chart": exact} {
 		if measured[k] != strconv.Itoa(want) {
 			t.Errorf("%s = %q, want %d", k, measured[k], want)
 		}
@@ -347,16 +337,14 @@ func TestWaypoint2KeysCompareRules(t *testing.T) {
 		{"precedence-covered", "1304", "1303", true},
 		{"precedence-covered", "1304", "1305", false},
 		{"oracle-exact-chart", "100", "90", false},
-		{"oracle-exact-rd", "100", "110", false},
 		{"readings-collapsed", "245", "300", false},
 		{"readings-total", "100", "900", false},
 		{"readings-total", "900", "100", false},
-		{"superset-population-perlgit", "515", "400", false},
-		{"chart-beats-rd", "3", "9", false},
+		{"perl-accepted-population-perlgit", "515", "400", false},
 		{"lex-overhead-aggregate", "1.2", "0.9", false},
-		{"speed-ratio-aggregate-perfile", "5.2", "9.9", false},
-		{"speed-ratio-aggregate-perfile", "5.2", "1.1", false},
-		{"speed-stage-forest-aggregate-longlived", "0.7", "2.0", false},
+		{"speed-over-lexer-aggregate-perfile", "5.2", "9.9", false},
+		{"speed-over-lexer-aggregate-perfile", "5.2", "1.1", false},
+		{"speed-stage-forest-over-lexer-aggregate-longlived", "0.7", "2.0", false},
 		{"alloc-per-token-forest", "0.06", "0.01", false},
 		{"gc-cpu-share-chart", "0.18", "0.9", false},
 	} {
@@ -400,55 +388,34 @@ func TestWaypoint2KeysMissingInputIsError(t *testing.T) {
 			t.Errorf("a %s precedence fixture: err %v, measured %v; want an error and no key", name, err, measured)
 		}
 	}
-	subjects := defaultSubjects(committedTables(t))
+	subjects := []oracleSubject{chartSubject(committedTables(t))}
 	for name, facts := range map[string]string{"missing": filepath.Join(t.TempDir(), "gone.txt"), "unreadable": t.TempDir()} {
 		c := sampleCorpus(t, nil, "exact.pl")
 		c.facts = facts
 		measured := map[string]string{}
-		if err := measureOracle([]oracleCorpus{c}, subjects, barLists{}, measured, &bytes.Buffer{}); err == nil || len(measured) != 0 {
+		if err := measureOracle([]oracleCorpus{c}, subjects, nil, measured, &bytes.Buffer{}); err == nil || len(measured) != 0 {
 			t.Errorf("a %s oracle facts file: err %v, measured %v; want an error and no key", name, err, measured)
 		}
 	}
 }
 
-// TestOwnScopeOracleKeys: the scope figures' keys (M1a D4, D6) sit before oracle-wrong and are the grading's:
-// oracle-exact-chart the chart subject's EXACT sites under its own scope, oracle-exact-chart-rdscope the chart-rdscope
-// subject's, oracle-bar-lost the own scope's lost sites per site, and loader-refused-unlisted the refusals the lists
-// do not hold.
-func TestOwnScopeOracleKeys(t *testing.T) {
-	own := []string{"oracle-exact-chart-rdscope", "oracle-bar-lost", "loader-refused-unlisted"}
-	i := slices.Index(keys, "oracle-wrong")
-	if i < len(own) || !slices.Equal(keys[i-len(own):i], own) {
-		t.Fatalf("keys before oracle-wrong are %q, want %q", keys[:max(i, 0)], own)
-	}
-	ref := func(line int) parseoracle.SubjectCallSite {
-		return parseoracle.SubjectCallSite{Kind: parseoracle.SiteKindReference, Line: line, EndLine: line, TookReference: true}
-	}
-	c := sampleCorpus(t, nil, "collapsed.pl")
+// TestRefusedUnlistedKey: loader-refused-unlisted counts the refusals the list does not hold.
+func TestRefusedUnlistedKey(t *testing.T) {
+	c := sampleCorpus(t, nil, "exact.pl")
 	// a loading subject's refusals, filled as a load fills them, after gradeOracle clears the map
 	refused := map[string]bool{}
-	ownscope := oracleSubject{name: "chart", refused: refused, facts: func(string, []byte, *parse.Node, load.INC) parseoracle.SubjectFacts {
+	subject := oracleSubject{name: "chart", refused: refused, facts: func(string, []byte, load.INC) parseoracle.SubjectFacts {
 		refused["My::Ops\tno"] = true
-		return parseoracle.SubjectFacts{OK: true, CallSites: []parseoracle.SubjectCallSite{ref(7)}}
+		return parseoracle.SubjectFacts{OK: true}
 	}}
-	both := map[string]parseoracle.SubjectFacts{"collapsed.pl": {OK: true, CallSites: []parseoracle.SubjectCallSite{ref(5), ref(7)}}}
-	subjects := []oracleSubject{ownscope, fakeSubject("chart-rdscope", both), fakeSubject("rd", both)}
-	measured := map[string]string{}
-	if err := measureOracle([]oracleCorpus{c}, subjects, barLists{}, measured, &bytes.Buffer{}); err != nil {
-		t.Fatal(err)
-	}
-	for k, want := range map[string]string{"oracle-exact-chart-rdscope": "2", "oracle-bar-lost": "1", "loader-refused-unlisted": "1", "oracle-exact-chart": "1"} {
-		if measured[k] != want {
-			t.Errorf("%s = %q, want %s", k, measured[k], want)
+	for want, listed := range map[string]map[string]bool{"1": nil, "0": {"My::Ops\tno": true}} {
+		measured := map[string]string{}
+		if err := measureOracle([]oracleCorpus{c}, []oracleSubject{subject}, listed, measured, &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
 		}
-	}
-	measured = map[string]string{}
-	if err := measureOracle([]oracleCorpus{c}, subjects, barLists{Refused: map[string]bool{"My::Ops\tno": true},
-		Rebased: []rebasedEntry{{"collapsed.pl:5:srefgen", "exact", "run-time require at line 1"}}}, measured, &bytes.Buffer{}); err != nil {
-		t.Fatal(err)
-	}
-	if measured["oracle-bar-lost"] != "0" || measured["loader-refused-unlisted"] != "0" {
-		t.Errorf("with both listed: bar-lost %q, refused-unlisted %q, want 0 and 0", measured["oracle-bar-lost"], measured["loader-refused-unlisted"])
+		if got := measured["loader-refused-unlisted"]; got != want {
+			t.Errorf("listed %v: loader-refused-unlisted %q, want %s", listed, got, want)
+		}
 	}
 }
 

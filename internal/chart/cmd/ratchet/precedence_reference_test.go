@@ -14,9 +14,10 @@ import (
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/chart/prectab"
 	"tamarou.com/pvm/internal/chart/recognize"
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/declarations"
 )
 
 // precedenceOutcome is one file's comparison: whether the chart recognized it, whether LibraryOperators refused it,
@@ -230,14 +231,14 @@ func TestComparePrecedenceUsesScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(parse.OverlayDeclarations(os.DirFS(filepath.Join("..", "..", "testdata", "libops"))))
+	t.Cleanup(declarations.OverlayDeclarations(os.DirFS(filepath.Join("..", "..", "testdata", "libops"))))
 	src := []byte("use My::Ops; 1 plus 2 + 3;\n")
-	root := parse.ParseWithLoader(src, func(string) ([]byte, bool) { return nil, false })
+	own, _ := chartScope(src, load.INC{})
 	r := recognize.NewNoPrecedence(tab, recognize.Options{})
 	for _, c := range []struct {
 		scope  forest.Scope
 		prelib bool
-	}{{rdScope(tab, src, root), false}, {forest.Scope{}, true}} {
+	}{{own, false}, {forest.Scope{}, true}} {
 		o, err := comparePrecedence(tab, r, prec, src, c.scope)
 		if err != nil || !o.recognized || o.prelibRefused != c.prelib || o.diff != "" {
 			t.Errorf("scope %+v: %+v, %v; want recognized, refused before the constraint %t, no diff", c.scope, o, err, c.prelib)

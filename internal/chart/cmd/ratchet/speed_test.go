@@ -1,5 +1,5 @@
 // ABOUTME: Tests the §9.3 speed protocol on a fake clock: alternation, GC outside the timed span, pairs, medians.
-// ABOUTME: Also the aggregate's exclusions: std5k.pl, edit5k.pl and the strict 10%-of-RD rule over the whole population.
+// ABOUTME: Also the aggregate's exclusions: std5k.pl, edit5k.pl and the strict 10%-of-the-lexer's-time rule over the whole population.
 
 package main
 
@@ -17,11 +17,10 @@ import (
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/recognize"
-	"tamarou.com/pvm/internal/parse"
 )
 
 // fakeWorld is a deterministic clock that only moves when a side runs a
-// file: rd costs cost[path], the chart cost[path] times chartMult(pair),
+// file: ref costs cost[path], the chart cost[path] times chartMult(pair),
 // where pair counts pairs from pass starts (a pass reads Now twice, a pair
 // four times), so a stray GC shows in the event log rather than in pair.
 type fakeWorld struct {
@@ -50,23 +49,16 @@ func (w *fakeWorld) side(name string) Side {
 func (w *fakeWorld) protocol() Protocol {
 	return Protocol{
 		Chart:  w.side("chart"),
-		Ref:    w.side("rd"),
+		Ref:    w.side("ref"),
 		Now:    func() time.Duration { w.log = append(w.log, "now"); w.nows++; return w.t },
 		GC:     func() { w.log = append(w.log, "gc") },
 		Stderr: &w.stderr,
 	}
 }
 
-// aggregate runs Aggregate with recursive descent passed explicitly and a
-// Ref (lexer.Tokenize, say) that fails the test if the 10% rule times it.
-func (w *fakeWorld) aggregate(t *testing.T, pop []File, timed []string) []string {
-	t.Helper()
-	p := w.protocol()
-	p.Ref = func() Runner {
-		t.Fatal("Aggregate timed Ref; the 10% rule reads recursive descent's time")
-		return nil
-	}
-	return p.Aggregate(w.side("rd"), pop, timed)
+// aggregate runs Aggregate on w's protocol, whose Ref the 10% rule times.
+func (w *fakeWorld) aggregate(pop []File, timed []string) []string {
+	return w.protocol().Aggregate(pop, timed)
 }
 
 func TestSpeedProtocol(t *testing.T) {
@@ -113,7 +105,7 @@ func TestSpeedProtocol(t *testing.T) {
 		var want []string
 		for range 3 * 11 {
 			want = append(want, pass("chart")...)
-			want = append(want, pass("rd")...)
+			want = append(want, pass("ref")...)
 		}
 		if !slices.Equal(w.log, want) {
 			t.Errorf("cold=%v: event log\n%q\nwant\n%q", cold, w.log, want)
@@ -127,7 +119,7 @@ func TestSpeedProtocol(t *testing.T) {
 	}
 
 	// The aggregate: std5k.pl and edit5k.pl always out, a file above 10%
-	// of RD's time over the population out, the rest in, shares printed.
+	// of the reference's time over the population out, the rest in, shares printed.
 	w := &fakeWorld{cost: map[string]time.Duration{
 		"t/std5k.pl": 10, "x/edit5k.pl": 10, "t1/big.t": 300,
 		"t1/a.t": 50, "t1/b.t": 50, "g/c.pl": 50, "g/d.pl": 50, "g/e.pl": 40,
@@ -140,7 +132,7 @@ func TestSpeedProtocol(t *testing.T) {
 	for _, f := range pop {
 		all = append(all, f.Path)
 	}
-	got := w.aggregate(t, pop, all)
+	got := w.aggregate(pop, all)
 	want := []string{"t1/a.t", "t1/b.t", "g/c.pl", "g/d.pl", "g/e.pl"}
 	if !slices.Equal(got, want) {
 		t.Errorf("aggregate %q, want %q", got, want)
@@ -150,17 +142,17 @@ func TestSpeedProtocol(t *testing.T) {
 			t.Errorf("stderr %q does not report %q", w.stderr.String(), s)
 		}
 	}
-	// RD's per-file times are taken one file at a time, a GC before each.
+	// The reference's per-file times are taken one file at a time, a GC before each.
 	for i := 0; i < len(w.log); i++ {
-		if strings.HasPrefix(w.log[i], "rd ") && (i < 3 || w.log[i-3] != "gc") {
-			t.Fatalf("RD timing of %s not preceded by a GC outside its span: %q", w.log[i], w.log)
+		if strings.HasPrefix(w.log[i], "ref ") && (i < 3 || w.log[i-3] != "gc") {
+			t.Fatalf("reference timing of %s not preceded by a GC outside its span: %q", w.log[i], w.log)
 		}
 	}
 }
 
 // TestProtocolPrepareOutsideSpan: the chart side's hook runs once per chart pass, after its GC and before its clock
 // starts, never on the reference side; preparing costs 1000 on the fake clock, yet the ratio reads the chart's 2 over
-// recursive descent's 1; and each pass sees only the copies made for it.
+// the reference's 1; and each pass sees only the copies made for it.
 func TestProtocolPrepareOutsideSpan(t *testing.T) {
 	files := []string{"a.pl", "b.pl"}
 	w := &fakeWorld{cost: map[string]time.Duration{"a.pl": 1, "b.pl": 1}, chartMult: func(int) float64 { return 2 }}
@@ -197,7 +189,7 @@ func TestProtocolPrepareOutsideSpan(t *testing.T) {
 	var want []string
 	for range 3 * (warmupPairs + timedPairs) {
 		want = append(want, "gc", "prepare", "now", "new chart", "chart a.pl", "chart b.pl", "now",
-			"gc", "now", "new rd", "rd a.pl", "rd b.pl", "now")
+			"gc", "now", "new ref", "ref a.pl", "ref b.pl", "now")
 	}
 	if !slices.Equal(w.log, want) {
 		t.Errorf("event log\n%q\nwant\n%q", w.log, want)
@@ -212,14 +204,14 @@ func TestSpeedProtocolExclusionBoundary(t *testing.T) {
 	}{{100, false}, {101, true}} {
 		w := &fakeWorld{cost: map[string]time.Duration{"edge": tc.cost, "rest": 1000 - tc.cost}}
 		pop := []File{{"edge", "T1"}, {"rest", "T1"}}
-		got := w.aggregate(t, pop, []string{"edge", "rest"})
+		got := w.aggregate(pop, []string{"edge", "rest"})
 		if out := !slices.Contains(got, "edge"); out != tc.wantOut {
 			t.Errorf("%d of 1000: excluded=%v, want %v", tc.cost, out, tc.wantOut)
 		}
 	}
 
 	// Over the whole population, not the timed subset: "sub" is half the
-	// subset's RD time but 5% of the population's, so it stays.
+	// subset's reference time but 5% of the population's, so it stays.
 	w := &fakeWorld{cost: map[string]time.Duration{"sub": 50, "mate": 50}}
 	pop := []File{{"sub", "T1"}, {"mate", "T1"}}
 	for i := range 9 {
@@ -227,12 +219,12 @@ func TestSpeedProtocolExclusionBoundary(t *testing.T) {
 		w.cost[p] = 100
 		pop = append(pop, File{p, "T1"})
 	}
-	if got := w.aggregate(t, pop, []string{"sub", "mate"}); !slices.Equal(got, []string{"sub", "mate"}) {
+	if got := w.aggregate(pop, []string{"sub", "mate"}); !slices.Equal(got, []string{"sub", "mate"}) {
 		t.Errorf("subset aggregate %q, want both files: the 10%% rule reads the whole population", got)
 	}
 }
 
-// A timed path outside the population has no RD time to test against the
+// A timed path outside the population has no reference time to test against the
 // 10% rule, so keeping it would skew the aggregate silently: it is refused.
 func TestSpeedProtocolRefusesUnknownTimedPath(t *testing.T) {
 	w := &fakeWorld{cost: map[string]time.Duration{"a": 1, "b": 1, "huge": 1000}}
@@ -241,7 +233,7 @@ func TestSpeedProtocolRefusesUnknownTimedPath(t *testing.T) {
 			t.Fatalf("Aggregate with a timed path outside the population: recovered %v, want a refusal naming huge", r)
 		}
 	}()
-	w.aggregate(t, []File{{"a", "T1"}, {"b", "T1"}}, []string{"a", "b", "huge"})
+	w.aggregate([]File{{"a", "T1"}, {"b", "T1"}}, []string{"a", "b", "huge"})
 }
 
 // TestSpeedLifetimes: the chart side makes one recognizer per pass
@@ -325,7 +317,7 @@ func TestMeasureBenchNeedsAcceptance(t *testing.T) {
 }
 
 // TestSpeedStagesTimed: on the fake clock lexing costs 1, recognition 2 and
-// the forest 4 per file against recursive descent's 10, so each stage key
+// the forest 4 per file against the reference's 10, so each stage key
 // reads its own stage alone (0.1, 0.2, 0.4) only if its inputs are prepared
 // outside the span; recognition is long-lived, one recognizer per pass.
 func TestSpeedStagesTimed(t *testing.T) {
@@ -351,11 +343,11 @@ func TestSpeedStagesTimed(t *testing.T) {
 			}
 		}, m)
 	for k, want := range map[string]string{
-		"speed-stage-lex-aggregate-longlived": "0.1000", "speed-stage-recognize-aggregate-longlived": "0.2000",
-		"speed-stage-forest-aggregate-longlived": "0.4000",
+		"speed-stage-lex-over-lexer-aggregate-longlived": "0.1000", "speed-stage-recognize-over-lexer-aggregate-longlived": "0.2000",
+		"speed-stage-forest-over-lexer-aggregate-longlived": "0.4000",
 	} {
 		if m[k] != want {
-			t.Errorf("%s = %q, want %s: the stage alone over recursive descent", k, m[k], want)
+			t.Errorf("%s = %q, want %s: the stage alone over the reference", k, m[k], want)
 		}
 	}
 	if want := 3*(warmupPairs+timedPairs) + 2; recognizers != want { // one per timed pass, one to prepare the charts, one to count allocations
@@ -436,20 +428,18 @@ func TestGCShareMissingMetricIsError(t *testing.T) {
 	}
 }
 
-// fakePipeline puts the whole pipeline (pipelineParse) and the speed side's
-// recursive descent (speedParse) on the fake clock now: a chart file costs
+// fakePipeline puts the whole pipeline (pipelineParse) on the fake clock now: a chart file costs
 // recognition 1, the forest 2, the precedence constraint 4 and resolve 8,
-// 15 in all, and a recursive-descent file 10. check sees each call.
+// 15 in all. check sees each call.
 func fakePipeline(t *testing.T, now *time.Duration, check func(r *recognize.Recognizer, src []byte, scope forest.Scope)) {
 	t.Helper()
-	oldP, oldRD := pipelineParse, speedParse
-	t.Cleanup(func() { pipelineParse, speedParse = oldP, oldRD })
+	old := pipelineParse
+	t.Cleanup(func() { pipelineParse = old })
 	pipelineParse = func(_ *grammar.Tables, r *recognize.Recognizer, src []byte, scope forest.Scope) (*forest.Forest, forest.Refusal) {
 		check(r, src, scope)
 		*now += 1 + 2 + 4 + 8
 		return nil, forest.Refusal{}
 	}
-	speedParse = func([]byte) *parse.Node { *now += 10; return nil }
 }
 
 // TestSpeedChartSideIsPipeline: on the fake clock, the time the forest, the
@@ -465,20 +455,20 @@ func TestSpeedChartSideIsPipeline(t *testing.T) {
 	srcs := map[string][]byte{std5k: []byte("1;"), "a.pl": []byte("2;"), "b.pl": []byte("3;")}
 	files := []File{{std5k, "std5k"}, {"a.pl", "x"}, {"b.pl", "x"}}
 	in := verdictInputs{Scope: func(string) forest.Scope { return forest.Scope{} }}
-	p := Protocol{Chart: pipelineSide(committedTables(t), files, in, srcs), Ref: rdRunner(srcs),
+	p := Protocol{Chart: pipelineSide(committedTables(t), files, in, srcs), Ref: func() Runner { return func(string) { now += 10 } },
 		Now: func() time.Duration { return now }, GC: func() {}, Stderr: io.Discard}
 	m := map[string]string{}
 	measureSpeed(p, []string{"a.pl", "b.pl"}, 1, m)
-	for _, k := range []string{"speed-ratio-std5k-longlived", "speed-ratio-aggregate-longlived", "speed-ratio-aggregate-perfile"} {
+	for _, k := range []string{"speed-over-lexer-std5k-longlived", "speed-over-lexer-aggregate-longlived", "speed-over-lexer-aggregate-perfile"} {
 		if m[k] != "1.5000" {
-			t.Errorf("%s = %q, want 1.5000: the whole pipeline over recursive descent", k, m[k])
+			t.Errorf("%s = %q, want 1.5000: the whole pipeline over the reference", k, m[k])
 		}
 	}
 }
 
 // TestSpeedChartSideExcludesScopeFacts: obtaining a file's scope facts costs
 // 1000 on the fake clock, yet the ratios read the pipeline's 15 over
-// recursive descent's 10, long-lived and per-file: the facts are obtained
+// the reference's 10, long-lived and per-file: the facts are obtained
 // once per file, outside every timed span, and reach the pipeline.
 func TestSpeedChartSideExcludesScopeFacts(t *testing.T) {
 	var now time.Duration
@@ -495,11 +485,11 @@ func TestSpeedChartSideExcludesScopeFacts(t *testing.T) {
 		asked[path]++
 		return forest.Scope{Imports: []forest.Import{{Name: path}}}
 	}}
-	p := Protocol{Chart: pipelineSide(committedTables(t), files, in, srcs), Ref: rdRunner(srcs),
+	p := Protocol{Chart: pipelineSide(committedTables(t), files, in, srcs), Ref: func() Runner { return func(string) { now += 10 } },
 		Now: func() time.Duration { return now }, GC: func() {}, Stderr: io.Discard}
 	for _, cold := range []bool{false, true} {
 		if r := p.Ratio("test", []string{"a.pl", "b.pl"}, cold); r != 1.5 {
-			t.Errorf("cold=%v: ratio %v, want 1.5: the pipeline over recursive descent, the scope facts on neither side", cold, r)
+			t.Errorf("cold=%v: ratio %v, want 1.5: the pipeline over the reference, the scope facts on neither side", cold, r)
 		}
 	}
 	if asked["a.pl"] != 1 || asked["b.pl"] != 1 {

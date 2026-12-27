@@ -1,5 +1,5 @@
-// ABOUTME: Tests the superset population: membership, lexer-list exclusion, missing labels and corpora, RD's verdict.
-// ABOUTME: Also the disagreement keys and lex-overhead-aggregate's file set, over stubbed verdicts and a fake clock.
+// ABOUTME: Tests the population: membership, lexer-list exclusion, missing labels and corpora.
+// ABOUTME: Also lex-overhead-aggregate's file set, over stubbed verdicts and a fake clock.
 
 package main
 
@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/lex"
+	"tamarou.com/pvm/internal/lexer"
 )
 
 func paths(fs []File) []string {
@@ -23,22 +25,20 @@ func paths(fs []File) []string {
 	return out
 }
 
-func TestSupersetPopulation(t *testing.T) {
+func TestPerlPopulation(t *testing.T) {
 	m := map[string]vfile{
-		"both.pl":     {rd: true, perl: accept()},
-		"rdonly.pl":   {rd: true, perl: refuse("grammar")},
-		"perlonly.pl": {rd: false, perl: accept()},
-		"neither.pl":  {rd: false, perl: refuse("grammar")},
-		"listed.pl":   {rd: true, perl: accept()},
-		"alsolist.pl": {rd: true, perl: accept()},
+		"yes.pl":      {perl: accept()},
+		"no.pl":       {chart: true, perl: refuse("grammar")},
+		"listed.pl":   {perl: accept()},
+		"alsolist.pl": {perl: accept()},
 	}
-	pop, err := supersetPopulation(vfiles(m), vinputs(m, "listed.pl", "alsolist.pl"))
-	if err != nil || !slices.Equal(paths(pop), []string{"both.pl"}) {
-		t.Errorf("population %v, %v; want only both.pl", paths(pop), err)
+	pop, err := perlPopulation(vfiles(m), vinputs(m, "listed.pl", "alsolist.pl"))
+	if err != nil || !slices.Equal(paths(pop), []string{"yes.pl"}) {
+		t.Errorf("population %v, %v; want only yes.pl", paths(pop), err)
 	}
 
-	m["nolabel.pl"] = vfile{rd: true}
-	if _, err := supersetPopulation(vfiles(m), vinputs(m)); err == nil || !strings.Contains(err.Error(), "nolabel.pl") {
+	m["nolabel.pl"] = vfile{}
+	if _, err := perlPopulation(vfiles(m), vinputs(m)); err == nil || !strings.Contains(err.Error(), "nolabel.pl") {
 		t.Errorf("an unlabelled file: err = %v, want one naming nolabel.pl", err)
 	}
 
@@ -50,59 +50,6 @@ func TestSupersetPopulation(t *testing.T) {
 	}
 }
 
-func TestRDAcceptNeedsNoRefusedNode(t *testing.T) {
-	leaf := func(k parse.Kind) *parse.Node { return &parse.Node{Kind: k} }
-	deep := &parse.Node{Kind: parse.Trivia, Children: []*parse.Node{{Kind: parse.Block, Children: []*parse.Node{leaf(parse.Unknown)}}}}
-	clean := &parse.Node{Kind: parse.Trivia, Children: []*parse.Node{{Kind: parse.Block, Children: []*parse.Node{leaf(parse.Block)}}}}
-	for _, c := range []struct {
-		name string
-		tree *parse.Node
-		want bool
-	}{{"one deep refused leaf", deep, false}, {"no refused node", clean, true}} {
-		got, err := rdAccepts("x.pl", func() *parse.Node { return c.tree })
-		if err != nil || got != c.want {
-			t.Errorf("%s: accepted %v, %v; want %v", c.name, got, err, c.want)
-		}
-	}
-}
-
-func TestRDPanicIsAnError(t *testing.T) {
-	_, err := rdAccepts("boom.pl", func() *parse.Node { panic("bang") })
-	if err == nil || !strings.Contains(err.Error(), "boom.pl") {
-		t.Fatalf("a panic: err = %v, want one naming boom.pl", err)
-	}
-	if ok, err := rdAccepts("fine.pl", func() *parse.Node { return parse.Parse([]byte("$x = 1;")) }); err != nil || !ok {
-		t.Errorf("a file RD parses: accepted %v, %v; want true, nil", ok, err)
-	}
-	m := map[string]vfile{"a.pl": {perl: accept()}}
-	in := vinputs(m)
-	in.RD = func(p string) (bool, error) { return rdAccepts(p, func() *parse.Node { panic("bang") }) }
-	if _, err := supersetPopulation(vfiles(m), in); err == nil || !strings.Contains(err.Error(), "a.pl") {
-		t.Errorf("the population on a panic: err = %v, want one naming a.pl", err)
-	}
-	if _, err := measureVerdicts(vfiles(m), in, map[string]string{}); err == nil || !strings.Contains(err.Error(), "a.pl") {
-		t.Errorf("the verdict keys on a panic: err = %v, want one naming a.pl", err)
-	}
-}
-
-func TestPopulationDisagreementsReported(t *testing.T) {
-	m := map[string]vfile{
-		"perlonly.pl": {rd: false, chart: true, perl: accept()},         // perl accepts, RD refuses
-		"rdonly.pl":   {rd: true, chart: true, perl: refuse("grammar")}, // RD accepts, perl refuses
-		"rdonly2.pl":  {rd: true, chart: true, perl: refuse("scope")},   // a second one, so the two sides count differently
-		"both.pl":     {rd: true, chart: true, perl: accept()},
-		"neither.pl":  {rd: false, chart: true, perl: refuse("grammar")}, // both refuse: counted nowhere
-	}
-	got, _ := run(t, m)
-	if got["superset-population"] != "1" || got["rd-accepted-perl-refused"] != "2" {
-		t.Errorf("population %q, rd-accepted-perl-refused %q; want 1 and 2", got["superset-population"], got["rd-accepted-perl-refused"])
-	}
-	pop, err := supersetPopulation(vfiles(m), vinputs(m))
-	if err != nil || !slices.Equal(paths(pop), []string{"both.pl"}) {
-		t.Errorf("population %v, %v; want only both.pl", paths(pop), err)
-	}
-}
-
 // TestLexOverheadFileSet: lex-overhead-aggregate times exactly the aggregate of the
 // population. The fake chart and reference sides record every path they run.
 func TestLexOverheadFileSet(t *testing.T) {
@@ -111,22 +58,22 @@ func TestLexOverheadFileSet(t *testing.T) {
 	// outside.pl is huge, so a threshold taken over all files (not the
 	// population) would keep heavy.pl and mid.pl, which exceed 10% of the population.
 	cost := map[string]time.Duration{"a.pl": 10, "b.pl": 10, "heavy.pl": 1000, "mid.pl": 150, std5k: 10, "edit5k.pl": 10, "outside.pl": 10000, listed: 10}
-	rd := func() Runner { return func(p string) { now += cost[p] } }
 	seen := map[string]bool{}
 	side := func(factor time.Duration) Side {
 		return func() Runner { return func(p string) { seen[p] = true; now += cost[p] * factor / 10 } }
 	}
 	p := Protocol{Chart: side(11), Ref: side(10), Now: func() time.Duration { return now }, GC: func() {}, Stderr: &strings.Builder{}}
 	m := map[string]vfile{
-		"a.pl": {rd: true, perl: accept()}, "b.pl": {rd: true, perl: accept()}, "heavy.pl": {rd: true, perl: accept()}, "mid.pl": {rd: true, perl: accept()},
-		std5k: {rd: true, perl: accept()}, "edit5k.pl": {rd: true, perl: accept()},
-		"outside.pl": {rd: true, perl: refuse("grammar")}, // not in the population
-		listed:       {rd: true, perl: accept()},          // lexer-listed: not in the population
+		"a.pl": {perl: accept()}, "b.pl": {perl: accept()}, "heavy.pl": {perl: accept()}, "mid.pl": {perl: accept()},
+		std5k: {perl: accept()}, "edit5k.pl": {perl: accept()},
+		"outside.pl": {perl: refuse("grammar")}, // not in the population
+		listed:       {perl: accept()},          // lexer-listed: not in the population
 	}
-	kept, err := aggregateFiles(p, rd, vfiles(m), vinputs(m, listed))
+	kept, err := aggregateFiles(p, vfiles(m), vinputs(m, listed))
 	if err != nil {
 		t.Fatal(err)
 	}
+	clear(seen) // the 10% rule timed the whole population
 	got := p.Ratio("lex-overhead-aggregate", kept, false)
 	if math.Abs(got-1.1) > 1e-9 {
 		t.Errorf("lex-overhead-aggregate %v, want 1.1", got)
@@ -167,91 +114,32 @@ func TestRealInputsExcludeTheLexerLists(t *testing.T) {
 	}
 }
 
-const resolveFixture = "use Test::More;\nplan skip_all => 'x';\n"
-
-func TestRDVerdictsResolveUse(t *testing.T) {
-	srcs := map[string][]byte{"f.pl": []byte(resolveFixture)}
-	if bare, _ := rdAccepts("f.pl", func() *parse.Node { return parse.Parse(srcs["f.pl"]) }); bare {
-		t.Fatal("bare Parse accepts the fixture, so it proves nothing about resolving")
+// measureLex takes the aggregate, and every speed key, over the lexer alone: the first thing it times is the
+// population under its protocol's Ref, so a panic there stands in for the rest of the run.
+func TestMeasureLexTimesTheLexer(t *testing.T) {
+	old := measureProtocol
+	defer func() { measureProtocol = old }()
+	var ref Side
+	measureProtocol = func(chart, r Side) Protocol {
+		ref = r
+		p := old(chart, func() Runner { return func(string) { panic("stop") } })
+		return p
 	}
-	if ok, err := chartInputs(nil, srcs, nil, nil, ownDir).RD("f.pl"); err != nil || !ok {
-		t.Errorf("the verdict side's RD: accepted %v, %v; want true, nil", ok, err)
-	}
-}
-
-func TestSpeedRDUnresolved(t *testing.T) {
-	srcs := map[string][]byte{"f.pl": []byte(resolveFixture)}
-	var tree *parse.Node
-	old := speedParse
-	speedParse = func(src []byte) *parse.Node { tree = old(src); return tree }
-	defer func() { speedParse = old }()
-	rdRunner(srcs)()("f.pl")
-	if tree == nil || !refusedAnywhere(tree) {
-		t.Error("the speed side's RD did not parse the fixture bare (a bare parse refuses it)")
-	}
-}
-
-// The verdict RD is parse.ParseFileFrom's on the real path: a module beside
-// the file is followed, and a file with none is judged the same.
-func TestRDVerdictsMatchParseFile(t *testing.T) {
-	dir := t.TempDir()
-	files := map[string]string{
-		"Mine.pm":  "package Mine;\nuse Exporter 'import';\nour @EXPORT = qw(mine);\nsub mine :prototype($$) { 1 }\n1;\n",
-		"uses.pl":  "use Mine;\nmine 1, 2;\n",
-		"none.pl":  resolveFixture,
-		"alone.pl": "use Missing::Mod;\n$x = 1;\n",
-	}
-	srcs := map[string][]byte{}
-	for name, text := range files {
-		p := filepath.Join(dir, name)
-		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		srcs[p] = []byte(text)
-	}
-	in := chartInputs(nil, srcs, nil, nil, ownDir)
-	for p := range srcs {
-		if strings.HasSuffix(p, ".pm") {
-			continue
-		}
-		tree, err := parse.ParseFileFrom(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := in.RD(p)
-		if err != nil || got != !refusedAnywhere(tree) {
-			t.Errorf("%s: verdict RD %v, %v; ParseFileFrom accepts %v", filepath.Base(p), got, err, !refusedAnywhere(tree))
-		}
-	}
-	// The module beside the file is what accepts it: with no search directory it is refused.
-	p := filepath.Join(dir, "uses.pl")
-	if bare := parse.ParseWithLoader(srcs[p], parse.DirLoader()); !refusedAnywhere(bare) {
-		t.Error("uses.pl is accepted without its sibling module, so the sample proves nothing about the search directory")
-	}
-	if ok, _ := in.RD(p); !ok {
-		t.Error("the verdict RD refuses uses.pl, which its sibling module declares")
-	}
-}
-
-// measureLex times the bare parse: it takes its recursive descent from
-// rdRunner, not from the verdict side. The first thing it times is the
-// population's RD, so a panic there stands in for the rest of the run.
-func TestMeasureLexTimesBareRD(t *testing.T) {
-	t.Chdir("../../../..")
-	called := false
-	old := speedParse
-	speedParse = func([]byte) *parse.Node { called = true; panic("stop") }
-	defer func() { speedParse = old }()
-	in := verdictInputs{
-		RD:   func(string) (bool, error) { return true, nil },
-		Perl: func(string) *perlVerdict { return &perlVerdict{} },
-	}
+	in := verdictInputs{Perl: func(string) *perlVerdict { return accept() }}
 	srcs := map[string][]byte{"a.pl": []byte("1;")}
 	func() {
-		defer func() { recover() }()
+		defer func() {
+			if recover() != "stop" {
+				t.Error("measureLex did not time the population under its protocol's Ref")
+			}
+		}()
 		measureLex(committedTables(t), []File{{"a.pl", "x"}}, in, srcs, map[string]string{})
 	}()
-	if !called {
-		t.Error("measureLex did not time parse.Parse through rdRunner")
+	oldMap := lexMap
+	defer func() { lexMap = oldMap }()
+	lexMap = func([]byte, []lexer.Token, *grammar.TokenTable, ...lex.Hint) (*lex.Stream, int) {
+		t.Error("measureLex's Ref maps tokens; want the lexer alone")
+		return nil, 0
 	}
+	ref()("a.pl")
 }
