@@ -37,6 +37,13 @@ All perigrin's, 2026-12-26, in their words.
   (2026-12-27)
 - On whether psc reports it by default: "Not by default initially but eventually"
   (2026-12-27, pvm #910)
+- On traps: "do a deep dive on the types of issues Perl developers run into … perl
+  traps … and make sure our type system covers some or most of those issues"
+  (2026-12-27)
+- Earlier, on such errors: "callers flattening into scalar parameters are already
+  wrong" (2026-12-03); "I'm ok with us being stricter than Perl and failing when we
+  know the arity doesn't work" (2026-10-02); "only support things that are
+  _specifically_ common bugs" (2026-10-26)
 - On which perl: "Everything needs to be verified against perl 5.44 â¦ but CORE.tpm was
   derived from it for pvm/Chalk", and "There isn't a huge delta from 5.42 to 5.44".
   Measured: no line of CORE.tpm fails because of 5.44, but four declare too narrow a
@@ -82,6 +89,44 @@ or a List, with a reason beside it. `Unknown` is not a result.
 - Code that cannot be read does not tie a variable it was given. A reference that
   comes from such code may still lead to a tied array, so `reftype` does not prove
   it an ArrayRef.
+
+## Which traps it covers
+
+72 traps, from perltrap, perlfaq4, Perl::Critic, the 2014 `CGI::param` holes and
+experience, each written as a small program and run on perl 5.44.0 and on psc. The
+"found" column is the rules applied by hand, since nothing implements them yet. The
+list was chosen, not sampled, so the counts say nothing of how often each happens.
+
+| | Traps |
+|---|---|
+| found as an error, or a possible one | 30 |
+| found as something that can never happen | 3 |
+| missed, but perl warns | 6 |
+| missed, and perl is silent | 33 |
+
+psc today reports 3 of the 72, and 9 with every switch on. Perl is silent about 15
+of the 33 that the rules find.
+
+**Found:**
+
+- a method call, a dereference or arithmetic on undef, or on the wrong kind of
+  reference; a method that no class has; a sub that was not called;
+- a reference used as a number, a string or a hash key; words used as numbers;
+- a list where one value belongs: after `=>`, or before other arguments; an empty
+  list there; a list cut to its last value; a hash made from a reference;
+- the wrong number of arguments;
+- a misspelled hash key, and a test that can go only one way.
+
+**Missed, because the value is wrong and its type is right:**
+
+| Family | Examples | What would find it |
+|---|---|---|
+| a count or a success where a value was meant (9) | `my $first = @names`, `my $id = /(\d+)/`, `my $l = chomp $s` | a rule on what is likely |
+| undef, 0, "" and lists tested for truth (4) | `$n || 10`, `while (my $v = shift @a)`, `return undef` into an array | the same, reading the types |
+| number against text (5) | `sort` on numbers, `eq` on numbers, `0.1 + 0.2 == 0.3` | the same, for the first two |
+| shared or created data (6) | shallow copies, writes through `foreach`, autovivification, `my $x if 0` | a rule on aliases |
+| precedence and `=` for `=~` (2) | `my $x = f() or ...` | a syntax check, as Perl::Critic has |
+| others (7) | an object of the wrong class, `each` left half done, `$@` holding a reference | for the first, types that hold a string's value |
 
 ## How far it has been checked
 
