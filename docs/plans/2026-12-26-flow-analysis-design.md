@@ -64,6 +64,8 @@ All perigrin's, 2026-12-26 unless dated, in their words.
   implementations of the type inference" (2026-12-27)
 - On whether an array remembers the type at each position: "Yes probably" (2026-12-27). It follows the ruling of 2026-12-26 that the
   pvm session quotes: "We shouldn't reduce to a single type", with `my @y = f(); # Array[Int,Undef]`. In the spec for the first eight positions, after a list is put into an array
+- On whether reading or shifting an array keeps the type at each position: "Reading doesn't mutate the array shifting does" (2026-12-27). So in the spec an array is a
+  variable whose type at each version is a list. Reading gives that list, and `shift`, `pop`, `push` and `unshift` write a new version made from the old one
 - Reported by the B::SoN session, as rulings for Chalk, and followed here: on a method called on a value of any class, "It's the union of all the return types of all of them"; and
   "the generic return type for everything is List[Scalar]|Void|None" (2026-12-27). So the spec has Void, for a call made for its effect alone
 - On fixing the faults of the eighth round and holding the rules to the cases with a throwaway program, in place of a ninth

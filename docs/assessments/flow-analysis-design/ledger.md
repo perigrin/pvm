@@ -433,7 +433,7 @@ and most of G1. Its 25 programs pass on perl 5.44.0, and so do the claims it ran
 | P7 | blocking | what may die | filling a hash, and writing a variable of perl's own | answered |
 | P8 | blocking | methods | the same as N2 above | answered there |
 | P9 | residual | `use` | `use M 1.0` calls `VERSION` | answered |
-| P10 | residual | arrays | `shift @y` and `my ($p, $q) = @y` lose the positions, which reports ordinary code | for perigrin |
+| P10 | residual | arrays | `shift @y` and `my ($p, $q) = @y` lose the positions, which reports ordinary code | answered in paper `9c3cdf8`, by the ruling in the design |
 | P11 | residual | constants | the same as N3 above | answered there |
 | P12 | residual | Void | the paper gives it one value, the empty list | answered |
 | G1 | residual | reasons | none for a Str that the program makes | answered: "computed", which is not worth saying |
@@ -444,4 +444,5 @@ Last statements that are empty, as `{ ; }`, are in the text too.
 ### What the author did with both
 
 30 programs joined the paper's tests, which are now 317. All pass on perl 5.44.0. The throwaway program that applies the rules has the new ones as well: it gives the expected type at every
-mark, in six orders of work. No earlier expectation had to change. The second looks added seven programs and then 16, so there are 340. Neither project has read the answers to its second look.
+mark, in six orders of work. No earlier expectation had to change. The second looks added seven programs and then 16, so there are 340. The ruling on P10 added 12, so there are 352, and the rule program was also compared with
+perl on random programs that fill, read, shift and write arrays. It found one fault in the new rule, which is put right: an element that is picked before the array moves is still the same one. Neither project has read the answers to its second look.
