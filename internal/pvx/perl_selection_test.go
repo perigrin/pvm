@@ -13,6 +13,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"tamarou.com/pvm/internal/perl"
 )
 
 // isolatePvx keeps the user's pvm out of the test and returns the perl on PATH.
@@ -53,6 +55,26 @@ func TestPerlFlagNamesAPerlOrFails(t *testing.T) {
 		require.Error(t, err)
 		assert.Empty(t, out)
 		assert.Contains(t, err.Error(), missing)
+	}
+}
+
+// Strawberry Perl's install folder is itself named perl.
+func TestRunsSystemPerlInFolderNamedPerl(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a symlink to a perl that finds its own library")
+	}
+	perlExe := isolatePvx(t)
+	root := filepath.Join(t.TempDir(), "Strawberry", "perl")
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "bin"), 0o755))
+	require.NoError(t, os.Symlink(perlExe, filepath.Join(root, "bin", "perl")))
+	require.NoError(t, perl.RegisterVersion(perl.VersionInfo{Version: "5.99.0", InstallPath: root, Source: "system"}))
+
+	for _, version := range []string{"system", "5.99.0"} {
+		out, err := ExecuteInlineCode(&ExecutionOptions{
+			PerlVersion: version, InlineCode: "print 'ran'", IsolationLevel: IsolationGlobal,
+		})
+		require.NoError(t, err, version)
+		assert.Equal(t, "ran", out, version)
 	}
 }
 

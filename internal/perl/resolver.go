@@ -15,6 +15,7 @@ import (
 	"tamarou.com/pvm/internal/config"
 	"tamarou.com/pvm/internal/cpan"
 	"tamarou.com/pvm/internal/errors"
+	"tamarou.com/pvm/internal/platform"
 	"tamarou.com/pvm/internal/xdg"
 )
 
@@ -425,34 +426,11 @@ func resolveExplicitVersion(version string, availableVersions []string, cfg *con
 
 		for _, versionInfo := range installedVersions {
 			if versionInfo.Source == "system" {
-				// For system perl, use the InstallPath directly if it points to perl executable
-				var perlExe string
-				if filepath.Base(versionInfo.InstallPath) == "perl" || filepath.Base(versionInfo.InstallPath) == "perl.exe" {
-					perlExe = versionInfo.InstallPath
-				} else {
-					// For system perl imported into PVM, check bin/perl first, then fall back to perl
-					binPerlPath := filepath.Join(versionInfo.InstallPath, "bin", "perl")
-					if runtime.GOOS == "windows" {
-						binPerlPath = filepath.Join(versionInfo.InstallPath, "bin", "perl.exe")
-					}
-
-					// Check if bin/perl exists (typical for imported system perl)
-					if _, statErr := os.Stat(binPerlPath); statErr == nil {
-						perlExe = binPerlPath
-					} else {
-						// Fallback to direct perl path (for backward compatibility)
-						perlExe = filepath.Join(versionInfo.InstallPath, "perl")
-						if runtime.GOOS == "windows" {
-							perlExe = filepath.Join(versionInfo.InstallPath, "perl.exe")
-						}
-					}
-				}
-
 				return &ResolvedVersion{
 					Version:    versionInfo.Version,
 					Library:    "", // System Perl has no library environment
 					Source:     SystemPerlSource,
-					Path:       perlExe,
+					Path:       SystemPerlPath(versionInfo.InstallPath),
 					SourcePath: "", // System Perl has no config file
 				}, nil
 			}
@@ -874,26 +852,11 @@ func resolveFromSystemPerl() (*ResolvedVersion, error) {
 
 	for _, versionInfo := range installedVersions {
 		if versionInfo.Source == "system" {
-			// For system perl, InstallPath might be either the prefix directory (e.g., /usr) or the bin directory (e.g., /usr/bin)
-			var perlPath string
-			if filepath.Base(versionInfo.InstallPath) == "bin" {
-				// InstallPath is already the bin directory
-				perlPath = filepath.Join(versionInfo.InstallPath, "perl")
-				if runtime.GOOS == "windows" {
-					perlPath = filepath.Join(versionInfo.InstallPath, "perl.exe")
-				}
-			} else {
-				// InstallPath is the prefix directory, so perl is in InstallPath/bin/perl
-				perlPath = filepath.Join(versionInfo.InstallPath, "bin", "perl")
-				if runtime.GOOS == "windows" {
-					perlPath = filepath.Join(versionInfo.InstallPath, "bin", "perl.exe")
-				}
-			}
 			return &ResolvedVersion{
 				Version:    versionInfo.Version, // Actual version like "5.34.1"
 				Library:    "",                  // System Perl has no library environment
 				Source:     SystemPerlSource,
-				Path:       perlPath,
+				Path:       SystemPerlPath(versionInfo.InstallPath),
 				SourcePath: "", // System Perl has no config file
 			}, nil
 		}
@@ -921,6 +884,23 @@ func resolveFromSystemPerl() (*ResolvedVersion, error) {
 		nil)
 }
 
+// SystemPerlPath is the perl program of a system perl registered at
+// installPath, which is its install root, its bin folder or the program.
+func SystemPerlPath(installPath string) string {
+	name := platform.ExecutableName("perl")
+	if base := filepath.Base(installPath); base == "perl" || base == "perl.exe" {
+		// Strawberry Perl's install root is itself a folder named perl.
+		if info, err := os.Stat(installPath); err != nil || !info.IsDir() {
+			return installPath
+		}
+	}
+	inBin := filepath.Join(installPath, "bin", name)
+	if _, err := os.Stat(inBin); err == nil {
+		return inBin
+	}
+	return filepath.Join(installPath, name)
+}
+
 // getPerlExecutablePath returns the path to the perl executable for a given version
 func getPerlExecutablePath(version string) (string, error) {
 	// Get version info from registry
@@ -938,28 +918,7 @@ func getPerlExecutablePath(version string) (string, error) {
 
 	var perlExe string
 	if versionInfo.Source == "system" {
-		// For system perl, InstallPath might be the bin directory or the install root
-		// Check if InstallPath already points to the perl executable
-		if filepath.Base(versionInfo.InstallPath) == "perl" || filepath.Base(versionInfo.InstallPath) == "perl.exe" {
-			perlExe = versionInfo.InstallPath
-		} else {
-			// For system perl imported into PVM, check bin/perl first, then fall back to perl
-			binPerlPath := filepath.Join(versionInfo.InstallPath, "bin", "perl")
-			if runtime.GOOS == "windows" {
-				binPerlPath = filepath.Join(versionInfo.InstallPath, "bin", "perl.exe")
-			}
-
-			// Check if bin/perl exists (typical for imported system perl)
-			if _, statErr := os.Stat(binPerlPath); statErr == nil {
-				perlExe = binPerlPath
-			} else {
-				// Fallback to direct perl path (for backward compatibility)
-				perlExe = filepath.Join(versionInfo.InstallPath, "perl")
-				if runtime.GOOS == "windows" {
-					perlExe = filepath.Join(versionInfo.InstallPath, "perl.exe")
-				}
-			}
-		}
+		perlExe = SystemPerlPath(versionInfo.InstallPath)
 	} else {
 		// For PVM-installed versions, InstallPath is the installation root
 		perlExe = filepath.Join(versionInfo.InstallPath, "bin", "perl")
@@ -1038,23 +997,8 @@ func getPathForVersion(version string) (string, error) {
 		return "", err
 	}
 
-	// For system perl, the InstallPath might be the directory containing perl or perl itself
 	if versionInfo.Source == "system" {
-		if filepath.Base(versionInfo.InstallPath) == "perl" || filepath.Base(versionInfo.InstallPath) == "perl.exe" {
-			return versionInfo.InstallPath, nil
-		} else {
-			// InstallPath is the install root (AutoImportSystemPerl) or the bin
-			// directory (ImportSystemPerl): check bin/perl first, then perl
-			perlName := "perl"
-			if runtime.GOOS == "windows" {
-				perlName = "perl.exe"
-			}
-			binPerlPath := filepath.Join(versionInfo.InstallPath, "bin", perlName)
-			if _, statErr := os.Stat(binPerlPath); statErr == nil {
-				return binPerlPath, nil
-			}
-			return filepath.Join(versionInfo.InstallPath, perlName), nil
-		}
+		return SystemPerlPath(versionInfo.InstallPath), nil
 	}
 
 	// For non-system perl, construct the path to bin/perl

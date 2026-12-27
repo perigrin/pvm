@@ -419,34 +419,7 @@ func getPathForResolvedVersion(version string) (string, error) {
 
 	var perlExe string
 	if versionInfo.Source == "system" {
-		// For system perl, InstallPath might be the directory or the executable itself
-		// Check if it's actually a file (not a directory) named perl/perl.exe
-		baseName := filepath.Base(versionInfo.InstallPath)
-		isExeName := baseName == "perl" || baseName == "perl.exe"
-		isFile := false
-		if isExeName {
-			if info, statErr := os.Stat(versionInfo.InstallPath); statErr == nil {
-				isFile = !info.IsDir()
-			}
-		}
-		if isExeName && isFile {
-			perlExe = versionInfo.InstallPath
-		} else {
-			// Check bin/perl first, then fallback to perl
-			binPerlPath := filepath.Join(versionInfo.InstallPath, "bin", "perl")
-			if runtime.GOOS == "windows" {
-				binPerlPath = filepath.Join(versionInfo.InstallPath, "bin", "perl.exe")
-			}
-
-			if _, statErr := os.Stat(binPerlPath); statErr == nil {
-				perlExe = binPerlPath
-			} else {
-				perlExe = filepath.Join(versionInfo.InstallPath, "perl")
-				if runtime.GOOS == "windows" {
-					perlExe = filepath.Join(versionInfo.InstallPath, "perl.exe")
-				}
-			}
-		}
+		perlExe = perl.SystemPerlPath(versionInfo.InstallPath)
 	} else {
 		// For PVM-installed versions
 		perlExe = filepath.Join(versionInfo.InstallPath, "bin", "perl")

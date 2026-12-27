@@ -13,6 +13,7 @@ func TestAutoImportSystemPerl_Basic(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping auto-import test in short mode")
 	}
+	isolateResolution(t)
 
 	// Mock DetectSystemPerl to return a valid result
 	originalDetectSystemPerl := DetectSystemPerl
