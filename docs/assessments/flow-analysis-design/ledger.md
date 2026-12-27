@@ -446,3 +446,62 @@ Last statements that are empty, as `{ ; }`, are in the text too.
 30 programs joined the paper's tests, which are now 317. All pass on perl 5.44.0. The throwaway program that applies the rules has the new ones as well: it gives the expected type at every
 mark, in six orders of work. No earlier expectation had to change. The second looks added seven programs and then 16, so there are 340. The ruling on P10 added 12, so there are 352, and the rule program was also compared with
 perl on random programs that fill, read, shift and write arrays. It found one fault in the new rule, which is put right: an element that is picked before the array moves is still the same one. Neither project has read the answers to its second look.
+
+## The full reads
+
+perigrin asked that both projects read the whole design again: "No, let's show them the whole plan/design again" (2026-12-27). Both read design `332516c` and paper `9c3cdf8`, and both recommend
+**modify**: the approach holds, and what is missing is rows and sentences. Every program in both reports does on perl 5.44.0 what its report says. The answers are in paper `1c4cac9`. Neither reviewer has read them.
+
+### pvm, full read
+
+It releases P1 to P12, W2, W4 to W6, G1 and G3. F1 to F4 are blocking.
+
+| Id | Class | Subject | Finding | Status |
+|---|---|---|---|---|
+| F1 | blocking | calls | no rule calls the sub that `sort` is given, so its body has no types and its writes are lost | answered |
+| F2 | blocking | elements | a use such as `for ($a[1])`, `\$a[2]` or `$h{n} =~ s///` makes an element, and no rule said so | answered: one table of the uses that make an element |
+| F3 | blocking | arrays | `state @a` had no rule for its list | answered: not known |
+| F4 | blocking | arrays | an element was recorded as a path and as a position, and the two could disagree | answered: while the list is known, the positions are the only record |
+| F5 | residual | arrays | `[1, undef]` kept no positions | answered, by the ruling in the design |
+| F6 | residual | arrays | cases that had to be guessed: `shift` of a rest, a list that is not known, `my ($x, @a);`, the lists that builtins give | answered |
+| F7 | residual | calls | other subs that perl calls, as those in `@INC` | answered by one general sentence |
+
+### Chalk with B::SoN, full read
+
+It worked out 62 cases by hand and found no wrong mark. B1 to B8 are its numbers 1 to 8, which are blocking.
+
+| Id | Class | Subject | Finding | Status |
+|---|---|---|---|---|
+| B1 | blocking | arrays | `push` had no row in the table of paths | answered as F4 |
+| B2 | blocking | arrays | `state @a`, and the list of an array that a sub only captures | answered: not known |
+| B3 | blocking | hashes | a name before `=>` is no key if a value before it may be missing. S12, raised | answered |
+| B4 | blocking | calls | the named parameters of 5.44 | answered |
+| B5 | blocking | Undef | `$$x` makes a scalar in more uses than the text said | answered |
+| B6 | blocking | arrays | two rows for one write, and whether "not known" lasts | answered: the first row that fits, and it lasts until a new list is put there |
+| B7 | blocking | declarations | no type for the lists that builtins give | answered: a table |
+| B8 | blocking | calls | the subs of `sort`, and `$a` in `reduce` | answered |
+| 9 | residual | literals | `'Inf'` is text, and `++` makes `Ing` of it | answered |
+| 10 | residual | elements | the elements of `@_` by a third name. The rest of N1 | answered |
+| 11 | residual | arrays | a `foreach` over an array that grows | answered |
+| 12 | residual | arrays | the end of a `local $a[4]` | answered |
+| 13 | residual | lists | a slice of an empty list is empty | answered |
+| 14 | residual | places | whether an element of a `my` array counts as a `my` variable | answered: no |
+| 15 | residual | arrays | the same as F4 | answered there |
+| 16 | residual | arrays | the same as F5 | answered there |
+| 17 | residual | `wantarray` | whether it has a type to each context | answered: it has in a `return`. The author found that neither the rules nor the rule program gave it a type at all |
+| 18 | residual | limits | a `map` that makes pairs | in the limits |
+| 19 | residual | writing types | a type that contains itself | answered: brackets go one level deep |
+| 20 | residual | writing types | two ways to write one list | answered |
+| 21 | residual | reasons | keeping them costs more than the types do | answered: they may be worked out afterwards |
+| 22 | residual | cases | the marks do not name a class | not done. A class shows in what a method call on the object gives, and a program that loses it gets those marks wrong |
+| 23 | residual | the design | it said five facts, and the spec six | put right |
+
+It would move the side-by-side readings, `next::method` and private methods to an appendix. They have not been moved: that changes no rule.
+
+What it found on its own side is for that project and not for the spec: what its wire format cannot write yet, passes that only fill in and never widen, two loops that stop early, and a union cut off at eight classes.
+
+### What the author did with the full reads
+
+23 programs joined the paper's tests, which are now 375. All pass on perl 5.44.0, and the throwaway rule program gives the expected type at every mark in six orders. Two marks of earlier cases became narrower, and
+none became wider. The random comparison now also has tests of elements, `[...]`, elements that are made, `sort`, `reverse` and a state array. It found one fault, which was in the program and not in the rules, and none in the
+last four thousand comparisons.

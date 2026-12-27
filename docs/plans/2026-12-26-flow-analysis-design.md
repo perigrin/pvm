@@ -64,6 +64,7 @@ All perigrin's, 2026-12-26 unless dated, in their words.
   implementations of the type inference" (2026-12-27)
 - On whether an array remembers the type at each position: "Yes probably" (2026-12-27). It follows the ruling of 2026-12-26 that the
   pvm session quotes: "We shouldn't reduce to a single type", with `my @y = f(); # Array[Int,Undef]`. In the spec for the first eight positions, after a list is put into an array
+- On whether `[1, undef]` keeps the type at each position: "I think so yes" (2026-12-27, as the pvm session reports it). So the spec gives `[LIST]` a list as it gives `@a = LIST` one
 - On whether reading or shifting an array keeps the type at each position: "Reading doesn't mutate the array shifting does" (2026-12-27). So in the spec an array is a
   variable whose type at each version is a list. Reading gives that list, and `shift`, `pop`, `push` and `unshift` write a new version made from the old one
 - Reported by the B::SoN session, as rulings for Chalk, and followed here: on a method called on a value of any class, "It's the union of all the return types of all of them"; and
@@ -150,7 +151,7 @@ Chalk's spec is amended when Chalk takes up its part.
   one type for its whole life.
 - `CORE.tpm`, in pvm, declares the builtins and operators for both projects. Today
   B::SoN has an older copy, of which it reads only what a plain `sub` returns, and
-  Chalk has tables of its own. The analysis needs five more facts, of which pvm #906
+  Chalk has tables of its own. The analysis needs six more facts, of which pvm #906
   lists three.
 - Chalk and B::SoN get `Inf` and `NaN` as pvm has them (Chalk #754).
 - Code that cannot be read does not tie a variable it was given. A reference that
