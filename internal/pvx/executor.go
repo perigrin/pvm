@@ -4,6 +4,7 @@
 package pvx
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
@@ -282,13 +283,19 @@ func ExecuteScript(options *ExecutionOptions, uiOutput ...*ui.Output) (string, e
 
 	// Create the command to execute the script with timeout
 	cmd := exec.CommandContext(ctx, perlExe, buildArguments(options)...)
+	if shebangNamesPvx(options.ScriptPath) {
+		// perl starts the program a script's #! line names when that line has
+		// no "perl" in it, which here is pvx again, without end. It does so
+		// only when its own argv[0] has "perl" in it. $^X is not affected.
+		cmd.Args[0] = "pvx"
+	}
 
 	// Set environment variables
 	env, err := buildEnvironment(options)
 	if err != nil {
 		return "", err
 	}
-	cmd.Env = env
+	cmd.Env = withPerlOnPath(env, perlExe)
 
 	// Note: Working directory setup for isolated output was removed - output directory is created separately
 
@@ -399,7 +406,7 @@ func ExecuteInlineCode(options *ExecutionOptions, uiOutput ...*ui.Output) (strin
 	if err != nil {
 		return "", err
 	}
-	cmd.Env = env
+	cmd.Env = withPerlOnPath(env, perlExe)
 
 	// Note: Working directory setup for isolated output was removed - output directory is created separately
 
@@ -710,6 +717,46 @@ func buildArguments(options *ExecutionOptions) []string {
 	}
 
 	return args
+}
+
+// shebangNamesPvx reports whether the script's #! line starts pvx, or pvm
+// itself, as in "#!/usr/bin/env -S pvm run".
+func shebangNamesPvx(scriptPath string) bool {
+	f, err := os.Open(scriptPath)
+	if err != nil {
+		return false // perl reports it
+	}
+	defer f.Close()
+	line, _ := bufio.NewReader(f).ReadString('\n')
+	return strings.HasPrefix(line, "#!") && !strings.Contains(line, "perl") &&
+		(strings.Contains(line, "pvx") || strings.Contains(line, "pvm"))
+}
+
+// withPerlOnPath puts perlExe's directory first on PATH, so that what a script
+// starts by name (perl, prove) comes from the perl that runs the script. PATH
+// stays as it is when it finds that perl already.
+func withPerlOnPath(env []string, perlExe string) []string {
+	perlDir := filepath.Dir(perlExe)
+	path := ""
+	for _, kv := range env {
+		key, value, _ := strings.Cut(kv, "=")
+		if key == "PATH" || runtime.GOOS == "windows" && strings.EqualFold(key, "PATH") {
+			path = value
+		}
+	}
+	for _, dir := range filepath.SplitList(path) {
+		if dir == perlDir {
+			return env
+		}
+		if _, err := os.Stat(filepath.Join(dir, filepath.Base(perlExe))); err == nil {
+			break
+		}
+	}
+	if path != "" {
+		perlDir += string(os.PathListSeparator) + path
+	}
+	setEnvVar(&env, "PATH", perlDir)
+	return env
 }
 
 // buildEnvironment creates the environment variables for the script execution
