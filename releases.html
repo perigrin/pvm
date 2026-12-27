@@ -63,7 +63,7 @@
         <li><code>psc</code> stops at the first syntax error in a file. The rest of that file is not checked until you fix it.</li>
         <li><code>psc</code> can refuse a call such as <code>Carp::croak "x"</code> if your file relies on another module to load <code>Carp</code>. Add <code>use Carp;</code> or write the call with brackets.</li>
         <li><code>psc</code> never runs your code. If a module builds its exports while it runs, you may get a note (<code>info</code>) that <code>psc</code> cannot tell what a name is. Notes do not fail the check.</li>
-        <li>A clean result is not proof: some mistakes that perl finds only at run time are not reported.</li>
+        <li>A clean result is not proof: some mistakes that perl finds are not reported, such as an undeclared variable under <code>use strict</code>.</li>
       </ul>
       <h3>Release Assets</h3>
       <table>
@@ -81,6 +81,7 @@
       <pre><code>tar -xzf pvm-1.0.0-rc78-&lt;platform&gt;.tar.gz
 chmod +x pvm
 sudo mv pvm /usr/local/bin/pvm
+sudo pvm self symlinks create   # adds pvx, pm and psc
 pvm version</code></pre>
     </section>
   </main>
