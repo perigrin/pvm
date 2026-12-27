@@ -4,6 +4,7 @@
 package grammar
 
 import (
+	"cmp"
 	"os"
 	"regexp"
 	"slices"
@@ -153,6 +154,10 @@ var perlyPrecUses = map[int]string{
 	1819: "PREC_LOW", 1890: "PREC_LOW",
 }
 
+// fittedPrecUses are the %prec uses the grammar file adds to perly.y's. A PLUGEXPR of perly.y is a whole expression the
+// plugin has parsed; the chart parses its operand by the grammar, as far as perl 5.42.0's parse_termexpr does.
+var fittedPrecUses = map[int]string{1714: "ASSIGNOP"}
+
 func TestPrecedenceCitations(t *testing.T) {
 	if len(perlyPrecUses) != 39 {
 		t.Fatalf("the reference holds %d %%prec uses, perly.y has 39", len(perlyPrecUses))
@@ -185,8 +190,8 @@ func TestPrecedenceCitations(t *testing.T) {
 	for _, r := range rules {
 		line, _, _ := parseCite(r.Cite)
 		switch {
-		case r.Prec != perlyPrecUses[line]:
-			t.Errorf("%s carries %%prec %q; perly.y:%d carries %q", ruleText(r, ":"), r.Prec, line, perlyPrecUses[line])
+		case r.Prec != cmp.Or(fittedPrecUses[line], perlyPrecUses[line]):
+			t.Errorf("%s carries %%prec %q; perly.y:%d carries %q", ruleText(r, ":"), r.Prec, line, cmp.Or(fittedPrecUses[line], perlyPrecUses[line]))
 		case r.Prec != "" && !slices.ContainsFunc(ledger, func(e Entry) bool { return e.Line == line }):
 			t.Errorf("%s carries %%prec on a citation that is no ledger alternative", ruleText(r, ":"))
 		case r.Prec != "" && !declared[r.Prec]:

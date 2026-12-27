@@ -44,6 +44,15 @@ const (
 type declaredWords struct {
 	on     map[string]Keyword
 	blocks []map[string]Keyword
+	read   map[int]Keyword // the Stream's Declared
+}
+
+// keep records that the keyword of kind k is read at byte at.
+func (kw *declaredWords) keep(at int, k Keyword) {
+	if kw.read == nil {
+		kw.read = map[int]Keyword{}
+	}
+	kw.read[at] = k
 }
 
 // set puts words in force over those that are.

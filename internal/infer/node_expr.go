@@ -372,8 +372,7 @@ func either(a, b types.Type) types.Type {
 // declaredKeyword is whether reading r of n, a builtin's, is of a term keyword a module's declaration adds, which wins over
 // any sub of its name and gives what no declaration says.
 func (w *nodeWalk[N]) declaredKeyword(n N, r int) bool {
-	head := n.Child(r, 0)
-	return head.Symbol() == "PLUGEXPR" || head.Symbol() == "FUNC1" && len(w.core.builtin(w.text(head))) == 0
+	return w.opts.Loaded.TermKeyword(n.Child(r, 0).Span().Start)
 }
 
 // builtin types a call of a builtin from CORE.tpm's candidates for its name, chosen by its arguments' types and

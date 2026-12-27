@@ -286,7 +286,8 @@ func (r *replay) find(s *lex.Stream) (b build, ok bool) {
 }
 
 func samePath(a, b *lex.Stream) bool {
-	return slices.Equal(a.Raw, b.Raw) && slices.Equal(a.Tokens, b.Tokens) && slices.Equal(a.Features, b.Features) && maps.Equal(a.Stashes, b.Stashes)
+	return slices.Equal(a.Raw, b.Raw) && slices.Equal(a.Tokens, b.Tokens) && slices.Equal(a.Features, b.Features) && maps.Equal(a.Stashes, b.Stashes) &&
+		maps.Equal(a.Declared, b.Declared)
 }
 
 // keep notes that the load reads p.

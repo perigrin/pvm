@@ -634,7 +634,7 @@ func (w *nodeWalk[N]) subHead(n N, r int) (h subHead[N]) {
 		c := n.Child(r, i)
 		switch c.Symbol() {
 		case "KW_SUB_named":
-			h.prefixed = w.prefixed(c)
+			h.prefixed = w.opts.Loaded.Prefixed(c.Span().Start)
 		case "KW_MY":
 			h.lexical, h.our = true, w.text(c) == "our"
 		case "sigsub_or_method_named":
@@ -644,7 +644,7 @@ func (w *nodeWalk[N]) subHead(n N, r int) (h subHead[N]) {
 					case "KW_MY":
 						h.lexical, h.our = true, w.text(c.Child(0, j)) == "our"
 					case "KW_SUB_named_sig":
-						h.prefixed = w.prefixed(c.Child(0, j))
+						h.prefixed = w.opts.Loaded.Prefixed(c.Child(0, j).Span().Start)
 					case "KW_METHOD_named":
 						h.method = true
 					}
@@ -669,12 +669,6 @@ func (w *nodeWalk[N]) subHead(n N, r int) (h subHead[N]) {
 	}
 	h.parens = attr == ""
 	return h
-}
-
-// prefixed is whether a declared prefix keyword stands before n, the word sub.
-func (w *nodeWalk[N]) prefixed(n N) bool {
-	l := w.opts.Loaded
-	return l != nil && l.File != nil && l.File.Stream != nil && l.File.Stream.Prefixed(n.Span().Start)
 }
 
 // attrs is what a sub's attribute list n says of it: its prototype, `($$)` for `:prototype($$)`, "" where it gives none,

@@ -510,7 +510,7 @@ func (r *resolver) declare(f *Forest, nd Node) {
 		return
 	}
 	name, body := r.text(k+1), int(f.Nodes[f.Alts[nd.Alt].Right].From)
-	prefixed := r.s.Prefixed(r.byte(k))
+	prefixed := r.s.Declared[r.byte(k)] == lex.PrefixKeyword
 	d := sub{from: int(nd.To), to: r.n}
 	r.own[name] = true
 	for j := k + 2; j < body; j++ {

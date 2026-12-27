@@ -1088,6 +1088,18 @@ func (r *Result) Resolved(src []byte) *forest.Forest {
 	return forest.Resolved(b.tab, b.Forest, b.Stream, src, r.Scope())
 }
 
+// TermKeyword is whether the word at byte at is a term keyword a module's declaration adds, and Prefixed whether a prefix
+// keyword one adds stands before the word sub there. Both are false of a nil r.
+func (r *Result) TermKeyword(at int) bool { return r.declared(at) == lex.TermKeyword }
+func (r *Result) Prefixed(at int) bool    { return r.declared(at) == lex.PrefixKeyword }
+
+func (r *Result) declared(at int) lex.Keyword {
+	if r == nil || r.File == nil || r.File.Stream == nil {
+		return lex.NoKeyword
+	}
+	return r.File.Stream.Declared[at]
+}
+
 // Scope is r as resolve reads it (forest.Loaded): each declaration from its position, in its package, as load gives
 // it; every sub a loaded module defines, in its own package from the end of the use that first loads it; each
 // builtin:: function from the file's first byte; the library operators; the feature hint calls; and the open packages.

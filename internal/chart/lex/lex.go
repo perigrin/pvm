@@ -217,7 +217,9 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 				if kw.prefixes(raw, i, text, st.prev, on.On&FeatureClass != 0) {
 					// shortcut: the lexer still reads the sub's parentheses by the signatures feature, so where it is off
 					// `async sub f ($$)` and `async sub f ($x)`, which perl refuses, are accepted; upgrade if one is found.
-					continue // the sub after it is declared as it would be without it, so it has no token (Prefixed)
+					// the sub after it is declared as it would be without it, so it has no token
+					kw.keep(raw[significant(raw, i)].Start, declared)
+					continue
 				}
 				// perl refuses it before anything but a sub, except as the class of an indirect object, whose method is a word
 				// no keyword names (`new async(1)`)
@@ -263,8 +265,10 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 		switch declared {
 		case TermKeyword:
 			reading = termReading
+			kw.keep(t.Start, declared)
 		case StatementKeyword:
 			reading = statementReading
+			kw.keep(t.Start, declared)
 		}
 		s.change(was, on)
 		t.TermFollows = t.TermFollows || t.Kind == lexer.Variable && lopScalar(raw, i, text, s.Tokens)
@@ -308,7 +312,7 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 			first = b
 		}
 	}
-	s.Stashes = st.made
+	s.Stashes, s.Declared = st.made, kw.read
 	return s, first
 }
 

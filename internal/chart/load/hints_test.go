@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/recognize"
 )
 
@@ -563,7 +564,7 @@ func declaredWordsIn(t *testing.T, src string, dirs ...string) (got []string) {
 	s := res.File.Stream
 	for _, tok := range s.Tokens {
 		raw := s.Raw[tok.Index]
-		if s.Prefixed(raw.Start) {
+		if s.Declared[raw.Start] == lex.PrefixKeyword {
 			got = append(got, fmt.Sprintf("prefix@%d", raw.Start))
 		}
 		for _, x := range tab.TerminalSets[tok.TerminalSet] {

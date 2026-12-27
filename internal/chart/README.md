@@ -1794,7 +1794,7 @@ refused, `<snippet> <table|grammar> <byte>`.
   |---|---|
   | `:keyword(TERMEXPR)` | `term: PLUGEXPR term` at the level of `=`, so its operand is all that binds tighter than a comma: `await $f + 1, 2` is `(await($f + 1), 2)`. Right before a `(` it is `FUNC1`, whose operand is the parentheses alone: `await($f) + 1` is `(await($f)) + 1` (`TestDeclaredKeywordGrouping`, against perl's own ops) |
   | `:statement(ANONSUB)` | `barestmt: PLUGSTMT startanonsub subbody`, a statement ending at its block |
-  | `:sublike(PREFIX)` | no token: the sub after it is the sub the file would declare without it, but that its parentheses are a signature whatever the feature. `Stream.Prefixed` tells a reader of the sub that a prefix stands before it. Before anything else the word has no terminal, so the file is refused there |
+  | `:sublike(PREFIX)` | no token: the sub after it is the sub the file would declare without it, but that its parentheses are a signature whatever the feature. `Stream.Declared` tells a reader of the sub that a prefix stands before it. Before anything else the word has no terminal, so the file is refused there |
 
   A word of any other kind stays a plain word (`load`'s `keywordKind`). So
   does a declared word where toke.c forces a name or finds a string: after
