@@ -139,7 +139,7 @@ func TestGlobCaretNameAfterWord(t *testing.T) {
 		mul("package Foo 1.0 { sub A {} } A *^R;", "Word(package)", "Word(Foo)", "Number(1.0)", "Operator({)", "Word(sub)", "Word(A)", "Operator({)", "CloseBracket(})", "CloseBracket(})", "Word(A)"),
 		// shortcut (wordTakesTerm): a sub declared other than by a `sub NAME`
 		// the lexer has read is undeclared here, so the star multiplies. perl
-		// -c: syntax OK on every row, which the chart and RD refuse.
+		// -c: syntax OK on every row, which the chart refuses.
 		mul("use POSIX qw(floor); floor *^R;", "Word(use)", "Word(POSIX)", "Quote(qw(floor))", "Semicolon(;)", "Word(floor)"),
 		mul("use subs 'A'; A *^R;", "Word(use)", "Word(subs)", "Quote('A')", "Semicolon(;)", "Word(A)"),
 		mul("use Scalar::Util qw(blessed); blessed *^R;", "Word(use)", "Word(Scalar::Util)", "Quote(qw(blessed))", "Semicolon(;)", "Word(blessed)"),
@@ -227,8 +227,8 @@ func TestGlobCaretNameScope(t *testing.T) {
 		{"sub A :lvalue {1} A *^R;", glob},
 		// shortcut (scanPrototype): a prototype across lines gets no
 		// Prototype token, so its emptiness is not read. perl -c: syntax
-		// error near "*^", which RD accepts; the chart lexes the glob and
-		// refuses the file at scope.
+		// error near "*^", though the lexer reads the glob; the
+		// chart refuses the file at scope.
 		{"sub A(\n) {1} A *^R;", glob},
 		// `:prototype(...)` across lines is its parens, read as empty when
 		// only space is between them: syntax error near "*^".
@@ -236,14 +236,14 @@ func TestGlobCaretNameScope(t *testing.T) {
 		{"sub A :prototype( \n ) {1} A *^R;", mul},
 		// shortcut (noteConstSub): the first prototype is read, where perl
 		// takes a later `:prototype(...)` over the parens. perl -c: syntax
-		// error near "*^" on the first two, which the chart and RD accept;
+		// error near "*^" on the first two, which the chart accepts;
 		// syntax OK on the third, which the chart refuses.
 		{"sub A($) :prototype() {1} A *^R;", glob},
 		{"sub A($) :prototype(); A *^R;", glob},
 		{"sub A() :prototype($) {1} A *^R;", mul},
 		// shortcut (noteConstSub): `:const` is not read either. perl -c:
 		// ":const is not permitted on named subroutines" and a syntax error
-		// near "*^", which the chart and RD accept.
+		// near "*^", which the chart accepts.
 		{"sub A :const {1} A *^R;", glob},
 		// A sub of either kind has its own prototype, whatever another of its
 		// name has: syntax OK on each.
@@ -264,14 +264,14 @@ func TestGlobCaretNameScope(t *testing.T) {
 		// syntax OK. shortcut (enterPackage): the feature is read for the
 		// whole file, so it does not end with its block; `{ use feature
 		// 'class'; } sub A; class Foo; A *^R;` is syntax OK, which the chart
-		// and RD refuse.
+		// refuses.
 		{"sub A; class Foo; class Bar; A *^R;", glob},
 		{"sub A; class Foo; sub B; class Bar; A *^R;", glob},
 		{"use feature 'class'; no feature 'class'; sub A; class Foo; A *^R;", glob},
 		{"{ use feature 'class'; } sub A; class Foo; A *^R;", mul},
 		// shortcut (ident.go): only a feature list naming `class` sets or
 		// clears it. perl -c: syntax error near "*^" on the first, which the
-		// chart and RD accept; syntax OK on the second, which they refuse.
+		// chart accepts; syntax OK on the second, which it refuses.
 		{"use feature ':all'; no warnings; sub A; class Foo; A *^R;", glob},
 		{"use feature 'class'; no feature; sub A; class Foo; A *^R;", mul},
 		// The block after a package's name is found past a comment, so

@@ -5,14 +5,15 @@ package chart
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/chart/recognize"
-	"tamarou.com/pvm/internal/parse"
 )
 
 // scopeDecidedLines are the perly.y alternatives this family ports or fits. None is left for a completing issue.
@@ -217,7 +218,7 @@ func TestScopeDecidedParity(t *testing.T) {
 		"print STDOUT $foo bar;":                    false,
 		"print $foo bar();":                         true, // $foo is the handle: XREF reads a $ before a word as one
 	})
-	// use builtin imports a word with builtin.c's prototype, as parse.Imports reports it: indexed is "@", so a call; a
+	// use builtin imports a word with builtin.c's prototype, as the loader reports it: indexed is "@", so a call; a
 	// name it did not import stays undeclared, a word before @a, which perl refuses (perl.git t/perf/opcount.t).
 	tab, err := committed()
 	if err != nil {
@@ -225,8 +226,10 @@ func TestScopeDecidedParity(t *testing.T) {
 	}
 	// An import inside a block, sub body or package block ends with it, so a call after the block is a word
 	// again; and one there does not shadow M's true after it.
-	load := func(name string) ([]byte, bool) {
-		return []byte("package M;\nuse Exporter 'import';\nour @EXPORT_OK = qw(true);\nsub true {1}\n1;\n"), name == "M"
+	dir := t.TempDir()
+	m := "package M;\nuse Exporter 'import';\nour @EXPORT_OK = qw(true);\nsub true {1}\n1;\n"
+	if err := os.WriteFile(filepath.Join(dir, "M.pm"), []byte(m), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	for src, accepted := range map[string]bool{
 		"use builtin qw(indexed); my @a; foreach my ($i, $v) (indexed @a) {}":             true,
@@ -239,9 +242,8 @@ func TestScopeDecidedParity(t *testing.T) {
 		"package Foo { use builtin qw(indexed); } my @a; for my ($i, $v) (indexed @a) {}": false,
 		"use M qw(true); { use builtin qw(true); } my @x = (true 1, 2);":                  true,
 	} {
-		scope := rdScope(t, []byte(src), parse.ParseWithLoader([]byte(src), load))
-		if f, _ := forest.Parse(tab, []byte(src), scope); (f != nil) != accepted {
-			t.Errorf("%q: forest.Parse accepts=%v, perl -c accepts=%v", src, f != nil, accepted)
+		if f, _ := load.Load([]byte(src), dir).Parse(tab, []byte(src)); (f != nil) != accepted {
+			t.Errorf("%q: the loader's Parse accepts=%v, perl -c accepts=%v", src, f != nil, accepted)
 		}
 	}
 	for _, src := range []string{"x {1};", "sub x {} x {1};", "sub x {1} x 1, 2;", "x { a => 1 } 1;"} {

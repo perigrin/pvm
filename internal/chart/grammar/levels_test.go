@@ -1,4 +1,4 @@
-// ABOUTME: Holds the grammar's precedence levels' differences from chapter 4 and parse equal to the committed list.
+// ABOUTME: Holds the grammar's precedence levels' differences from chapter 4 equal to the committed list.
 // ABOUTME: Also shows the comparison can fail, and holds every %prec to the perly.y line it cites and to a generated level.
 
 package grammar
@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"tamarou.com/pvm/internal/parse"
 )
 
 const (
@@ -50,14 +48,53 @@ func chapter4Levels(t *testing.T) []Level {
 	return ls
 }
 
+// listEntries are the committed list's entries without their reasons; blank lines and comment lines are skipped.
+func listEntries(t *testing.T, path string) (entries, raw []string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if l = strings.TrimRight(l, " "); l == "" || strings.HasPrefix(l, "#") {
+			continue
+		}
+		raw = append(raw, l)
+		entry, _, _ := strings.Cut(l, "\t# ")
+		entries = append(entries, entry)
+	}
+	return entries, raw
+}
+
+// diffAgainstList describes how the computed differences and a list disagree, "" when they are equal.
+func diffAgainstList(got, list []string) string {
+	var out []string
+	for i, l := range list {
+		if slices.Contains(list[:i], l) {
+			out = append(out, "listed twice: "+l)
+		}
+	}
+	for _, g := range got {
+		if !slices.Contains(list, g) {
+			out = append(out, "not in the list: "+g)
+		}
+	}
+	for _, l := range list {
+		if !slices.Contains(got, l) {
+			out = append(out, "listed but not a difference: "+l)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
 func TestLevelDifferences(t *testing.T) {
 	levels, err := committedLevels()
 	if err != nil {
 		t.Fatal(err)
 	}
 	list, _ := listEntries(t, levelList)
-	if d := diffAgainstList(LevelDifferences(levels, chapter4Levels(t), parse.LevelsAccountedFor()), list); d != "" {
-		t.Errorf("the grammar's levels differ from chapter 4 and parse.LevelsAccountedFor() other than as %s lists; review each and edit the list:\n%s", levelList, d)
+	if d := diffAgainstList(LevelDifferences(levels, chapter4Levels(t)), list); d != "" {
+		t.Errorf("the grammar's levels differ from chapter 4 other than as %s lists; review each and edit the list:\n%s", levelList, d)
 	}
 }
 
@@ -65,21 +102,19 @@ func TestLevelDifferencesDetects(t *testing.T) {
 	lv := func(n int, assoc string, tokens ...string) Level { return Level{N: n, Assoc: assoc, Tokens: tokens} }
 	grammar := []Level{lv(1, "left", "A"), lv(2, "right", "B"), lv(3, "nonassoc", "C"), lv(4, "left", "D"), lv(5, "left", "E", "F")}
 	chapter := []Level{lv(1, "left", "A"), lv(3, "nonassoc", "C"), lv(4, "right", "D"), lv(5, "left", "E")}
-	accounted := map[int]string{1: "a", 2: "b", 4: "d", 5: "e"}
 	want := []string{
-		"level 2\tgrammar: right B\tchapter 4: none\tparse: b",
-		"level 3\tgrammar: nonassoc C\tchapter 4: nonassoc C\tparse: none",
-		"level 4\tgrammar: left D\tchapter 4: right D\tparse: d",
-		"level 5\tgrammar: left E F\tchapter 4: left E\tparse: e",
+		"level 2\tgrammar: right B\tchapter 4: none",
+		"level 4\tgrammar: left D\tchapter 4: right D",
+		"level 5\tgrammar: left E F\tchapter 4: left E",
 	}
-	got := LevelDifferences(grammar, chapter, accounted)
+	got := LevelDifferences(grammar, chapter)
 	if !slices.Equal(got, want) {
 		t.Errorf("synthetic differences:\n got %q\nwant %q", got, want)
 	}
-	if got := LevelDifferences(grammar[:1], nil, map[int]string{1: "a"}); !slices.Equal(got, []string{"level 1\tgrammar: left A\tchapter 4: none\tparse: a"}) {
+	if got := LevelDifferences(grammar[:1], nil); !slices.Equal(got, []string{"level 1\tgrammar: left A\tchapter 4: none"}) {
 		t.Errorf("a level only chapter 4 lacks: %q", got)
 	}
-	if got := LevelDifferences(nil, chapter[:1], nil); !slices.Equal(got, []string{"level 1\tgrammar: none\tchapter 4: left A\tparse: none"}) {
+	if got := LevelDifferences(nil, chapter[:1]); !slices.Equal(got, []string{"level 1\tgrammar: none\tchapter 4: left A"}) {
 		t.Errorf("a level the grammar lacks: %q", got)
 	}
 	if d := diffAgainstList(got, want); d != "" {
@@ -88,18 +123,18 @@ func TestLevelDifferencesDetects(t *testing.T) {
 	if diffAgainstList(got, want[1:]) == "" {
 		t.Error("a list omitting an entry passed")
 	}
-	if diffAgainstList(got, append(slices.Clone(want), "level 9\tgrammar: none\tchapter 4: none\tparse: x")) == "" {
+	if diffAgainstList(got, append(slices.Clone(want), "level 9\tgrammar: none\tchapter 4: none")) == "" {
 		t.Error("a list adding an entry passed")
 	}
 }
 
-var levelListForm = regexp.MustCompile(`^level \d+\tgrammar: [^\t]+\tchapter 4: [^\t]+\tparse: [^\t]+\t# \S.*$`)
+var levelListForm = regexp.MustCompile(`^level \d+\tgrammar: [^\t]+\tchapter 4: [^\t]+\t# \S.*$`)
 
 func TestLevelDifferencesListForm(t *testing.T) {
 	_, raw := listEntries(t, levelList)
 	for _, l := range raw {
 		if !levelListForm.MatchString(l) {
-			t.Errorf("entry does not name each side's account and a reason (`level N<TAB>grammar: ..<TAB>chapter 4: ..<TAB>parse: ..<TAB># reason`): %q", l)
+			t.Errorf("entry does not name each side's account and a reason (`level N<TAB>grammar: ..<TAB>chapter 4: ..<TAB># reason`): %q", l)
 		}
 	}
 }

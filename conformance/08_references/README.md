@@ -136,7 +136,7 @@ derive one.
 Two of the twelve `hardMarkers` place here, and they are the two the list
 itself records as having MOVED: re-measured when 01a0ad52 landed,
 `deref-brace` went 27.1% -> 35.7% clean and `deref-at` 14.5% -> 23.6%. The
-list came from `internal/parse/easy_test.go`, which used it to carve an
+list came from the deleted `easy_test.go`, which used it to carve an
 "easy" subset out of T1; in a graded corpus each entry is a tier placement
 rather than a filter, so that file was deleted and the placements moved to
 the tiers.

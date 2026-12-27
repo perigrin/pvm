@@ -1,5 +1,5 @@
 // ABOUTME: Comparison between perl's facts and a subject's facts, with no syntax tree involved.
-// ABOUTME: This is the portable core; each subject, internal/parse included, answers it as a subprocess.
+// ABOUTME: This is the portable core; each subject answers it as a subprocess.
 
 package parseoracle
 
@@ -152,7 +152,7 @@ func CompareFacts(oracle Facts, subject SubjectFacts) Verdict {
 // not settle a prototype; it says nothing about whether `/x/` beside it
 // is a match.
 //
-// The file takes the worst bucket any marker reached, in the ratchet's
+// The file takes the worst bucket any marker reached, in rank's
 // order (WRONG, no-answer, wider, exact), and the verdict names the marker
 // that reached it. An exact verdict names the first marker perl reported
 // any site for, or MarkerNone when nothing was in play -- which is how a
@@ -167,9 +167,9 @@ func CompareFacts(oracle Facts, subject SubjectFacts) Verdict {
 // which is a change to the adapter and not to this rule.
 //
 // A hedge is deliberately consulted only where there is a deficit for it to
-// explain. A subject hedges wherever it could not settle a marker -- the
-// parser's (`internal/parse/sites.go`) hedges every marker over a statement
-// it refused and a hash it cannot tell lexical from package -- so a hedge
+// explain. A subject hedges wherever it could not settle a marker -- every
+// marker over a statement it refused, a hash it cannot tell lexical from
+// package -- so a hedge
 // says nothing on its own where perl found nothing; treating one as
 // disagreement would score a refused `sub f{} f(@a)` -- where perl says "no
 // reference" -- as wider, which is not a hedge about anything. A call's
@@ -206,7 +206,7 @@ func compareMarkers(oracle Facts, subject SubjectFacts) Verdict {
 		total += len(lines)
 		v := decideMarker(m, lines, stmts, answered[m])
 		findings = append(findings, v.Findings...)
-		if r, _ := rank(v.Bucket.String()); r > worstRank {
+		if r := rank[v.Bucket]; r > worstRank {
 			worst, worstRank = v, r
 		}
 	}
@@ -218,6 +218,9 @@ func compareMarkers(oracle Facts, subject SubjectFacts) Verdict {
 	worst.Findings = findings
 	return worst
 }
+
+// rank orders the buckets from best to worst.
+var rank = map[Bucket]int{BucketExact: 0, BucketWider: 1, BucketNoAnswer: 2, BucketWrong: 3}
 
 // decideMarker is the per-statement rule for one marker.
 func decideMarker(m Marker, lines []int, stmts []*statement, answered bool) Verdict {

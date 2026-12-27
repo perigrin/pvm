@@ -3,6 +3,10 @@
 
 # 4. Expression Grammar
 
+> `internal/parse/`, the recursive-descent parser this chapter cites, was
+> deleted on 2026-12-27; pvm parses with `internal/chart/`. Passages that
+> cite it are a record of that parser, not of code in the tree.
+
 ## 4.0 Ground truth and how to read this chapter
 
 Perl's precedence is not a matter of opinion or of `perlop`'s prose. It is the

@@ -13,7 +13,6 @@ import (
 
 	"tamarou.com/pvm/internal/chart"
 	"tamarou.com/pvm/internal/chart/load"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/parseoracle"
 )
 
@@ -98,7 +97,7 @@ func TestCorpusRootsUnknownInvocationFails(t *testing.T) {
 func TestCorpusRootsNoImplicitDirectories(t *testing.T) {
 	t.Chdir("../../../..")
 	seen := map[string]load.INC{}
-	subject := oracleSubject{name: "inc", facts: func(path string, _ []byte, _ *parse.Node, inc load.INC) parseoracle.SubjectFacts {
+	subject := oracleSubject{name: "inc", facts: func(path string, _ []byte, inc load.INC) parseoracle.SubjectFacts {
 		seen[path] = inc
 		return parseoracle.SubjectFacts{OK: true}
 	}}
@@ -120,7 +119,7 @@ func TestCorpusRootsNoImplicitDirectories(t *testing.T) {
 				continue // an unreadable file is never handed to a subject
 			}
 			checked++
-			_, verdicts := realDirs(rec.Key)
+			verdicts := realDirs(rec.Key)
 			for _, inc := range []load.INC{oracle, verdicts} {
 				for _, d := range slices.Concat(inc.Include, inc.PERL5LIB, inc.Default) {
 					if d == filepath.Dir(path) || filepath.Base(d) == "lib" || !slices.Contains(passed, d) {

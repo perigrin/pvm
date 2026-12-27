@@ -168,8 +168,8 @@ func TestTypeSatisfiesPolymorphic(t *testing.T) {
 }
 
 // TestTypeSatisfiesCodeAcceptsCodeRef: a `&`-sigil parameter's type is
-// always Code (slotHolds in internal/parse/decl.go refuses any other type
-// there), but RFC 0001's prototype table says `&` is "a block or a code
+// always Code (a .tpm giving it any other type is
+// refused), but RFC 0001's prototype table says `&` is "a block or a code
 // reference when first; elsewhere `sub {...}` or `\&name`" -- so a caller
 // who passes an existing coderef, not a literal block, must satisfy it
 // too. Measured on 5.42.0, `Scalar::Util::set_prototype(\&foo, '$$')`

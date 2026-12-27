@@ -45,7 +45,7 @@ help templates under `internal/data/`) and needs the tests.
 **Always use `make test` for comprehensive test status.**
 
 Individual package testing:
-- `go test ./internal/parse` - Parser functionality
+- `go test ./internal/chart/...` - Parser functionality
 - `go test ./internal/psc` - PSC command functionality
 - `go test ./test/e2e` - End-to-end integration tests
 
@@ -58,8 +58,8 @@ Supported platforms:
 
 ### Pure-Go Build
 
-Perl is parsed by internal/parse, a hand-written pure-Go parser. No CGO, no C
-compiler, no tree-sitter, no Node.js required. Cross-compilation works
+Perl is parsed by internal/chart, a pure-Go chart parser over perl's own grammar.
+No CGO, no C compiler, no tree-sitter, no Node.js required. Cross-compilation works
 with standard `GOOS`/`GOARCH` environment variables.
 
 ## Problem-Solving Philosophy

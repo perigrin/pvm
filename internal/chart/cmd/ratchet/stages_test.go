@@ -21,12 +21,13 @@ import (
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/chart/recognize"
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/declarations"
 )
 
 var stageKeys = []string{
-	"speed-stage-resolve-aggregate-longlived", "speed-stage-readings-aggregate-longlived",
+	"speed-stage-resolve-over-goparser-aggregate-longlived", "speed-stage-readings-over-goparser-aggregate-longlived",
 }
 
 // One file each that the chart, narrowing (under an empty Scope), the judged chart's precedence and resolve refuse,
@@ -73,26 +74,25 @@ func wrapStages(t *testing.T, see func(i int, in stageInput)) {
 	}
 }
 
-// fakeStageProtocol is a Protocol on the fake clock now, recursive descent costing 10 per file.
+// fakeStageProtocol is a Protocol on the fake clock now, the reference costing 10 per file.
 func fakeStageProtocol(now *time.Duration, stderr io.Writer) Protocol {
 	return Protocol{Ref: func() Runner { return func(string) { *now += 10 } },
 		Now: func() time.Duration { return *now }, GC: func() {}, Stderr: stderr}
 }
 
 // TestPipelineStageKeys: the two keys follow the forest's stage key in the print order; on the fake clock resolve
-// costs 1 and the readings count 2 per file against recursive descent's 10, so each key reads its own stage alone
+// costs 1 and the readings count 2 per file against the reference's 10, so each key reads its own stage alone
 // (0.1, 0.2), printed as a number; and resolve is handed the forest of the lattice narrowed under the file's own
 // scope, which here differs from an empty Scope's.
 func TestPipelineStageKeys(t *testing.T) {
-	i := slices.Index(keys, "speed-stage-forest-aggregate-longlived")
+	i := slices.Index(keys, "speed-stage-forest-over-goparser-aggregate-longlived")
 	if i < 0 || len(keys) < i+3 || !slices.Equal(keys[i+1:i+3], stageKeys) {
-		t.Fatalf("keys %q do not hold %q right after speed-stage-forest-aggregate-longlived", keys, stageKeys)
+		t.Fatalf("keys %q do not hold %q right after speed-stage-forest-over-goparser-aggregate-longlived", keys, stageKeys)
 	}
 	tab := committedTables(t)
-	t.Cleanup(parse.OverlayDeclarations(os.DirFS(filepath.Join("..", "..", "testdata", "libops"))))
+	t.Cleanup(declarations.OverlayDeclarations(os.DirFS(filepath.Join("..", "..", "testdata", "libops"))))
 	srcs := map[string][]byte{"ops.pl": []byte("use My::Ops; 1 plus 2 + 3;\n"), "ok.pl": stageSrcs["ok.pl"]}
-	root := parse.ParseWithLoader(srcs["ops.pl"], func(string) ([]byte, bool) { return nil, false })
-	own := rdScope(tab, srcs["ops.pl"], root)
+	own, _ := chartScope(srcs["ops.pl"], load.INC{})
 	scope := func(p string) forest.Scope {
 		if p == "ops.pl" {
 			return own
@@ -121,7 +121,7 @@ func TestPipelineStageKeys(t *testing.T) {
 	}
 	for i, k := range stageKeys {
 		if wantV := fmt.Sprintf("%.4f", float64(int(1)<<i)/10); m[k] != wantV {
-			t.Errorf("%s = %q, want %s: the stage alone over recursive descent", k, m[k], wantV)
+			t.Errorf("%s = %q, want %s: the stage alone over the reference", k, m[k], wantV)
 		}
 	}
 	for _, ms := range report(m) {
@@ -175,7 +175,7 @@ func TestPipelineStageKeysRefusedFiles(t *testing.T) {
 		}
 	}
 	if want := len(stageKeys) * 3 * (warmupPairs + timedPairs) * len(files); visits != want {
-		t.Errorf("recursive descent timed %d files, want %d: every file, refused or not, in every stage's population", visits, want)
+		t.Errorf("the reference timed %d files, want %d: every file, refused or not, in every stage's population", visits, want)
 	}
 }
 
@@ -336,10 +336,9 @@ func TestPipelineStagesHaveNoPrecedenceStage(t *testing.T) {
 // Scope's; the stage's recognizer is wrapped to capture what it receives.
 func TestStageRecognizeTimesNarrowedLattice(t *testing.T) {
 	tab := committedTables(t)
-	t.Cleanup(parse.OverlayDeclarations(os.DirFS(filepath.Join("..", "..", "testdata", "libops"))))
+	t.Cleanup(declarations.OverlayDeclarations(os.DirFS(filepath.Join("..", "..", "testdata", "libops"))))
 	src := []byte("use My::Ops; 1 plus 2 + 3;\n")
-	root := parse.ParseWithLoader(src, func(string) ([]byte, bool) { return nil, false })
-	own := rdScope(tab, src, root)
+	own, _ := chartScope(src, load.INC{})
 	s, _ := lex.Lex(src, tab.Tokens)
 	want, empty := forest.Narrow(tab, s, src, own), forest.Narrow(tab, s, src, forest.Scope{})
 	if reflect.DeepEqual(want, empty) {

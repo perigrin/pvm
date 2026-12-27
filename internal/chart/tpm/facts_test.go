@@ -1,4 +1,4 @@
-// ABOUTME: Holds the chart's .tpm fact reader to the facts a handful of CORE.tpm lines state, and its level order to RD's.
+// ABOUTME: Holds the chart's .tpm fact reader to the facts a handful of CORE.tpm lines state, and its level order to CORE.tpm's relations.
 // ABOUTME: Also multi candidates, package scoping, refusals, and CORE.tpm's 27 file tests as :prefix at named-unary level.
 
 package tpm
@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"tamarou.com/pvm/internal/declarations"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -149,11 +148,6 @@ sub after () Str;
 	}
 }
 
-// rdUndeclared are the operators RD's order places that CORE.tpm declares no line for (parse's undeclaredOperators):
-// `?:`, `->`, and the postfix call and subscripts. The grammar anchors them (decision §5.3), so the order CORE.tpm
-// derives has no level for them, and RD's levels holding them are passed over.
-var rdUndeclared = []string{"?", "->", "(", "[", "{"}
-
 // coreOrder is the level order the shipped CORE.tpm's operators and named operators' relations derive, with the shape
 // levels the grammar anchors.
 func coreOrder(t *testing.T) []Level {
@@ -168,78 +162,6 @@ func coreOrder(t *testing.T) []Level {
 		t.Fatal(err)
 	}
 	return levels
-}
-
-// TestTPMLevelOrderMatchesRD: the order CORE.tpm's relations derive groups and orders its operators as RD's
-// precedenceOrder does, read through the binding powers RD derives from it (parse.InfixInfo: each level ten above the
-// next looser one). Operators in one level share a power, a tighter level has a higher one, the associativity of each
-// level holding one is RD's, and between two levels holding an infix or postfix operator, and below the loosest, there
-// are as many levels as RD has that hold none of RD's infix or postfix operators: the prefix, named-unary,
-// list-operator and term levels, which no power names.
-func TestTPMLevelOrderMatchesRD(t *testing.T) {
-	levels := coreOrder(t)
-	if len(levels) < 20 {
-		t.Fatalf("%d levels from CORE.tpm, want perly.y's levels less the grammar's own: %v", len(levels), levels)
-	}
-	assoc := map[string]parse.Assoc{"": parse.AssocLeft, "left": parse.AssocLeft, "chained": parse.AssocLeft,
-		"chain_na": parse.AssocLeft, "right": parse.AssocRight, "nonassoc": parse.AssocNone}
-	// slot is each level's RD power over ten, 0 for a level no infix or postfix operator of RD's is in.
-	slot := make([]int, len(levels))
-	occupied := map[int]bool{}
-	for i, l := range levels {
-		for _, op := range l.Ops {
-			name, postfix := strings.CutPrefix(op, "postfix ")
-			if !postfix && strings.Contains(op, " ") {
-				continue // a prefix operator, which RD's infix powers do not hold
-			}
-			info, ok := parse.InfixInfo(name)
-			if !ok {
-				continue // a named operator or a shape level
-			}
-			if slot[i] != 0 && slot[i] != info.BP/10 {
-				t.Errorf("level %v holds RD's powers %d and %d", l.Ops, slot[i]*10, info.BP)
-			}
-			slot[i], occupied[info.BP/10] = info.BP/10, true
-			if info.Assoc != assoc[l.Assoc] {
-				t.Errorf("%s: associativity %q, RD's %d", op, l.Assoc, info.Assoc)
-			}
-		}
-	}
-	for _, op := range rdUndeclared {
-		info, ok := parse.InfixInfo(op)
-		if !ok {
-			t.Fatalf("RD places no %s; rdUndeclared names an operator RD's order no longer has", op)
-		}
-		occupied[info.BP/10] = true
-	}
-	// empty counts RD's levels from lo to hi, exclusive, that hold no infix or postfix operator.
-	empty := func(lo, hi int) int {
-		n := 0
-		for s := lo + 1; s < hi; s++ {
-			if !occupied[s] {
-				n++
-			}
-		}
-		return n
-	}
-	prev := -1
-	for i := range levels {
-		if slot[i] == 0 {
-			continue
-		}
-		if prev >= 0 {
-			switch {
-			case slot[i] >= slot[prev]:
-				t.Errorf("%v is looser than %v here, and at RD's power %d against %d", levels[i].Ops, levels[prev].Ops, slot[i]*10, slot[prev]*10)
-			case empty(slot[i], slot[prev]) != i-prev-1:
-				t.Errorf("%d levels between %v and %v, RD has %d: %v", i-prev-1, levels[prev].Ops, levels[i].Ops, empty(slot[i], slot[prev]), levels[prev+1:i])
-			}
-		}
-		prev = i
-	}
-	if below := len(levels) - 1 - prev; below != empty(0, slot[prev]) {
-		t.Errorf("%d levels below %v, RD has %d", below, levels[prev].Ops, empty(0, slot[prev]))
-	}
 }
 
 // TestTPMLevelOrderRejectsCycle: relations that order three levels in a circle are refused with those three
@@ -434,7 +356,7 @@ func TestTPMLibraryNonassocInChainingLevelRefused(t *testing.T) {
 
 // TestTPMLibraryCoreClassNameRefused: BITAND, BITOR, SHIFT, RANGE and COMMA are CORE.tpm's names for perly's classes
 // (perigrin, "CORE.tpm only (Recommended)"). LibraryLevels refuses a library operator naming one with a reason naming the
-// class, as RD's library reader does; a library naming XS::Parse::Infix's ADD takes its level, and CORE.tpm, which names
+// class; a library naming XS::Parse::Infix's ADD takes its level, and CORE.tpm, which names
 // all five, reads clean.
 func TestTPMLibraryCoreClassNameRefused(t *testing.T) {
 	src, err := os.ReadFile(shippedDir + "/CORE.tpm")
@@ -733,8 +655,8 @@ func levelHolding(t *testing.T, levels []Level, names ...string) Level {
 }
 
 // TestTPMEquivAnyNamedUnaryResolves: `:equiv(N)` resolves to the named-unary level, the file tests' and `-e`'s, for every
-// sub CORE.tpm declares, typed or by prototype alone (lock), that is a named unary by RD's shapes (subShape), but goto,
-// which states its own `:equiv(=)`, as RD resolves any named unary (A5's residual N1).
+// sub CORE.tpm declares, typed or by prototype alone (lock), that is a named unary by its shape (subShape), but goto,
+// which states its own `:equiv(=)` (A5's residual N1).
 func TestTPMEquivAnyNamedUnaryResolves(t *testing.T) {
 	src, err := os.ReadFile(shippedDir + "/CORE.tpm")
 	if err != nil {
@@ -784,31 +706,6 @@ func TestTPMNamedUnaryLevelNotKeyedOnOneName(t *testing.T) {
 	i := slices.IndexFunc(levels, func(x Level) bool { return slices.Equal(x.Ops, l.Ops) })
 	if i == 0 || i == len(levels)-1 || !slices.Contains(levels[i-1].Ops, "<<") || !slices.Contains(levels[i+1].Ops, "<") {
 		t.Errorf("the named-unary level %v is not between << and <", l.Ops)
-	}
-}
-
-// TestGrammarBuiltinsShapesAreRDs: each sub's shape as GrammarBuiltins hands it to the chart grammar's generator is
-// the one RD reads from the same CORE.tpm (parse.CoreShapes), for every sub either reads.
-func TestGrammarBuiltinsShapesAreRDs(t *testing.T) {
-	src, err := os.ReadFile(shippedDir + "/CORE.tpm")
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := readFacts(t, string(src)).Packages["CORE"]
-	rd := parse.CoreShapes()
-	got := map[string]string{}
-	for _, b := range GrammarBuiltins(c) {
-		got[b.Name] = b.Shape
-	}
-	for _, n := range slices.Sorted(maps.Keys(rd)) {
-		if got[n] != rd[n].String() {
-			t.Errorf("%s: GrammarBuiltins says %q, RD %s", n, got[n], rd[n])
-		}
-	}
-	for _, n := range slices.Sorted(maps.Keys(got)) {
-		if _, ok := rd[n]; !ok {
-			t.Errorf("%s: GrammarBuiltins has it (%s), RD has no shape", n, got[n])
-		}
 	}
 }
 
@@ -863,8 +760,7 @@ sub f :hint(feature, say);
 
 // TestTPMFactsMaybeIsFailureUndef: a return written `Maybe[T]` is T or an Undef the sub gives only when it fails, and
 // the package records it in FailureUndef; `T|Undef` gives the same type, an Undef of normal use. A parameter's Maybe
-// is no failure: it marks the sub Uncounted instead. RD's readDeclaration reads both as the one type, so the
-// signatures agree with it.
+// is no failure: it marks the sub Uncounted instead.
 func TestTPMFactsMaybeIsFailureUndef(t *testing.T) {
 	src := "package P;\nsub f () Maybe[Int];\nsub g () Int|Undef;\nsub h (Maybe[Int] $x) Int;\n" +
 		"multi sub m (Int $t) Maybe[Str];\nmulti sub m (Int $t, Int $u) List[Int];\n"
@@ -881,10 +777,6 @@ func TestTPMFactsMaybeIsFailureUndef(t *testing.T) {
 	}
 	if p.Signatures["f"][0].Returns != p.Signatures["g"][0].Returns {
 		t.Errorf("Maybe[Int] is %v, Int|Undef %v; want one type", p.Signatures["f"][0].Returns, p.Signatures["g"][0].Returns)
-	}
-	rd, errs := parse.DeclaredSignatures([]byte(src))
-	if len(errs) > 0 || !reflect.DeepEqual(rd, p.Signatures) {
-		t.Errorf("RD reads %v %v, the chart %v", rd, errs, p.Signatures)
 	}
 }
 
@@ -920,6 +812,15 @@ func TestCOREUncounted(t *testing.T) {
 	}
 }
 
+// sameSignatures holds two declarations of P's to one set of signatures.
+func sameSignatures(t *testing.T, marked, plain string) {
+	t.Helper()
+	m, p := readFacts(t, "package P;\n"+marked+"\n").Packages["P"].Signatures, readFacts(t, "package P;\n"+plain+"\n").Packages["P"].Signatures
+	if len(p) == 0 || !reflect.DeepEqual(m, p) {
+		t.Errorf("%s reads as %v, %s as %v", marked, m, plain, p)
+	}
+}
+
 // TestCOREElements: CORE.tpm marks `:elements(...)` the builtins that hand on elements or keys, or map them, and no
 // other; the mark changes no signature, and says one of four things.
 func TestCOREElements(t *testing.T) {
@@ -931,11 +832,7 @@ func TestCOREElements(t *testing.T) {
 		"grep": "list", "map": "result"}; !maps.Equal(core.Elements, want) {
 		t.Errorf("Elements %v, want %v", core.Elements, want)
 	}
-	marked, errs := parse.DeclaredSignatures([]byte("package P;\nsub f :elements(list) (List @l) List;\n"))
-	plain, plainErrs := parse.DeclaredSignatures([]byte("package P;\nsub f (List @l) List;\n"))
-	if len(errs)+len(plainErrs) > 0 || len(plain) == 0 || !reflect.DeepEqual(marked, plain) {
-		t.Errorf("RD reads %v %v with the mark and %v %v without", marked, errs, plain, plainErrs)
-	}
+	sameSignatures(t, "sub f :elements(list) (List @l) List;", "sub f (List @l) List;")
 	bad, err := ReadFacts([]byte("package P;\nsub f :elements(lists) (List @l) List;\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -966,11 +863,7 @@ func TestGuards(t *testing.T) {
 			t.Errorf("%s: Guards %v, want %v", module, got, want)
 		}
 	}
-	marked, errs := parse.DeclaredSignatures([]byte("package P;\nsub f :guard(ref) (Any $v) Int;\n"))
-	plain, plainErrs := parse.DeclaredSignatures([]byte("package P;\nsub f (Any $v) Int;\n"))
-	if len(errs)+len(plainErrs) > 0 || len(plain) == 0 || !reflect.DeepEqual(marked, plain) {
-		t.Errorf("RD reads %v %v with the mark and %v %v without", marked, errs, plain, plainErrs)
-	}
+	sameSignatures(t, "sub f :guard(ref) (Any $v) Int;", "sub f (Any $v) Int;")
 	bad, err := ReadFacts([]byte("package P;\nsub f :guard(refs) (Any $v) Int;\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -992,11 +885,7 @@ func TestCOREWrites(t *testing.T) {
 	}; !reflect.DeepEqual(core.Writes, want) {
 		t.Errorf("Writes %v, want %v", core.Writes, want)
 	}
-	marked, errs := parse.DeclaredSignatures([]byte("package P;\nsub f :writes(x) (Scalar $x) Int;\n"))
-	plain, plainErrs := parse.DeclaredSignatures([]byte("package P;\nsub f (Scalar $x) Int;\n"))
-	if len(errs)+len(plainErrs) > 0 || len(plain) == 0 || !reflect.DeepEqual(marked, plain) {
-		t.Errorf("RD reads %v %v with the mark and %v %v without", marked, errs, plain, plainErrs)
-	}
+	sameSignatures(t, "sub f :writes(x) (Scalar $x) Int;", "sub f (Scalar $x) Int;")
 	bad, err := ReadFacts([]byte("package P;\nsub f :writes(z) (Scalar $x) Int;\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -1008,7 +897,7 @@ func TestCOREWrites(t *testing.T) {
 
 // TestCOREExtraArgs: CORE.tpm marks `:extra_args` the builtins perl 5.42.0 compiles with more arguments than their
 // signature takes, which nothing else in their declaration says; internal/infer's TestBuiltinArityIsPerls holds the
-// marks to perl. The mark changes nothing else: RD reads the same signature with it as without.
+// marks to perl. The mark changes nothing else: the signature is the same with it as without.
 func TestCOREExtraArgs(t *testing.T) {
 	core, err := CORE()
 	if err != nil {
@@ -1017,9 +906,5 @@ func TestCOREExtraArgs(t *testing.T) {
 	if want := map[string]bool{"eval": true, "evalbytes": true, "goto": true, "not": true, "prototype": true, "scalar": true}; !maps.Equal(core.ExtraArgs, want) {
 		t.Errorf("ExtraArgs %v, want %v", core.ExtraArgs, want)
 	}
-	marked, errs := parse.DeclaredSignatures([]byte("package P;\nsub f :extra_args (Int $x) Int;\n"))
-	plain, plainErrs := parse.DeclaredSignatures([]byte("package P;\nsub f (Int $x) Int;\n"))
-	if len(errs)+len(plainErrs) > 0 || len(plain) == 0 || !reflect.DeepEqual(marked, plain) {
-		t.Errorf("RD reads %v %v with the mark and %v %v without", marked, errs, plain, plainErrs)
-	}
+	sameSignatures(t, "sub f :extra_args (Int $x) Int;", "sub f (Int $x) Int;")
 }

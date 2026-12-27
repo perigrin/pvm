@@ -6,7 +6,7 @@ package Moose::Role;
 # turns on strict and warnings in the caller. Declared so the loader
 # records a hint gap at the use rather than reading it as setting none
 # (perigrin's ruling "Hints a shipped .tpm cannot yet carry", 2026-12-14);
-# the :hint lines come when RD retires. No signature, so the export path
+# it carries no :hint line yet. No signature, so the export path
 # is what the :export lines below say.
 sub import;
 

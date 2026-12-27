@@ -1,4 +1,4 @@
-// ABOUTME: Tests the content-hash cache that lets a corpus sweep gate a commit.
+// ABOUTME: Tests the content-hash cache of perl's parse facts.
 // ABOUTME: Every AC here is a `go test -run` invocation, named to match the issue.
 
 package parseoracle_test
@@ -47,9 +47,8 @@ func perlInvocations(t *testing.T, log string) int {
 	return strings.Count(string(data), "x")
 }
 
-// TestCacheSecondSweepSpawnsNoPerl is the issue's first AC. A sweep over an
-// unchanged corpus must read every answer from disk, because six minutes of
-// perl is what stops the ratchet from gating a commit.
+// TestCacheSecondSweepSpawnsNoPerl holds the cache to its point: a
+// second run over an unchanged corpus reads every answer from disk.
 func TestCacheSecondSweepSpawnsNoPerl(t *testing.T) {
 	files := fixtureCorpus(t)
 	cache, err := parseoracle.OpenCache(t.TempDir(), "")
@@ -58,14 +57,14 @@ func TestCacheSecondSweepSpawnsNoPerl(t *testing.T) {
 	}
 
 	if _, err := parseoracle.Run(context.Background(), files,
-		parseoracle.RunOptions{Cache: cache}); err != nil {
+		parseoracle.RunOptions{Cache: cache, Subject: &parseoracle.Subject{Command: []string{"true"}}}); err != nil {
 		t.Fatalf("cold Run: %v", err)
 	}
 
 	// Only the second sweep is counted: the first legitimately spawns perl.
 	log := countingPerl(t)
 	warm, err := parseoracle.Run(context.Background(), files,
-		parseoracle.RunOptions{Cache: cache})
+		parseoracle.RunOptions{Cache: cache, Subject: &parseoracle.Subject{Command: []string{"true"}}})
 	if err != nil {
 		t.Fatalf("warm Run: %v", err)
 	}
@@ -158,7 +157,7 @@ func TestCacheMissesOnChangedSource(t *testing.T) {
 
 // TestCacheMissesOnChangedInterpreter is the other half. Perl's answer for a
 // given source depends on which perl was asked, so the interpreter version is
-// in the key — otherwise a re-baseline onto a new perl silently reuses the old
+// in the key — otherwise a move onto a new perl silently reuses the old
 // perl's opinions.
 func TestCacheMissesOnChangedInterpreter(t *testing.T) {
 	requirePOSIXOracle(t)
@@ -364,7 +363,7 @@ func TestCacheSurvivesCorruptEntry(t *testing.T) {
 // The conformance plan assumed a committed cache so CI would spawn no perl.
 // The measurement removed most of that argument: the oracle phase is ~35s
 // cold across the whole corpus, against carrying 620 files of perl output in
-// the repo forever and re-churning them on every re-baseline. So the cache is
+// the repo forever and re-churning them on every new pin. So the cache is
 // generated locally, and this test fails if someone later stages one.
 func TestDefaultCacheDirIsGitIgnored(t *testing.T) {
 	root, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()

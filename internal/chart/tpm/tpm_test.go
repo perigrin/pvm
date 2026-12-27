@@ -56,7 +56,7 @@ func TestTPMRecognisesShippedFiles(t *testing.T) {
 
 // TestTPMStatementCounts: decision §4.1 counts the four forms over the 55 files: sub 2,920, multi sub 381, package
 // 55, our 27. CORE.tpm's 27 file tests, `sub -e :prefix ...`, take sub to 2,947, its `->` line to 2,948, and
-// Moose/Role.tpm's `sub import;` (Moose::Exporter's import, a hint gap until RD retires) to 2,949. The six-argument
+// Moose/Role.tpm's `sub import;` (Moose::Exporter's import, a hint gap) to 2,949. The six-argument
 // sockaddr_in of Socket.tpm and IO/Socket.tpm takes multi sub to 383. builtin.tpm, with
 // blessed, reftype of two forms and is_bool, takes sub to 2951, multi sub to 385 and package to 56.
 // The seven bit operators, `&`, `|`, `^`, `~` and three assignments, are two multi subs each, of numbers and of strings,

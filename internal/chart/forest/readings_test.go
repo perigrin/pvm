@@ -18,7 +18,6 @@ import (
 
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/recognize"
-	"tamarou.com/pvm/internal/parse"
 )
 
 // builtReadings is src's readings over the forest Build makes, before precedence and resolve.
@@ -241,8 +240,7 @@ func TestReadingsCorpusRate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			root := parse.ParseWithLoader(src, parse.DirLoader(filepath.Dir(p), stubs))
-			if f, _ := Parse(tab, src, Scope{Imports: rdImports(parse.Imports(root))}); f != nil {
+			if f, _ := Parse(tab, src, LoadScope(src, "", filepath.Dir(p), stubs)); f != nil {
 				accepted++
 				statements += f.Readings.Statements
 				collapsed += f.Readings.Collapsed

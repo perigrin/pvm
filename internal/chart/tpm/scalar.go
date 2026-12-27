@@ -1,5 +1,5 @@
 // ABOUTME: The fact reader's check-time refusal of a `\$` parameter's default, read over the default's perly term.
-// ABOUTME: RD's notScalarLvalue over the forest node the grammar read, with perigrin's two ruled departures.
+// ABOUTME: It reads the forest node the grammar read, and refuses what perl refuses there.
 
 package tpm
 
@@ -10,18 +10,18 @@ import (
 // The grammar reads a default as perly's `term`, judged with perly's precedence, so where a default ends and how it
 // groups are recognition's. What is left is perl's check-time refusal (amendment R25): perl holds an argument in a
 // `\$` prototype slot to a scalar lvalue when it compiles the call, after parsing. The fact reader holds a `\$`
-// parameter's default to RD's notScalarLvalue, which refuses: a literal, parenthesised or not; a whole array or
+// parameter's default to notScalarLvalue, which refuses: a literal, parenthesised or not; a whole array or
 // hash; `@`, `%` or `!` applied to a term; `my @a` or `my %h`; a call to a sub this file declared before here without
 // :lvalue (declaredNonLvalue), by its name or through `&`. Every other node, a group of several, an index, an
-// operator, is accepted, as RD's is.
+// operator, is accepted.
 //
-// Two departures, both perigrin's rulings, "List: chart matches perl (Recommended)", 2026-12-08:
+// Two rules match perl by perigrin's rulings, "List: chart matches perl (Recommended)", 2026-12-08:
 //   - declaredNonLvalue exempts no builtin's name, so after `sub abs;` a `\$` default of `abs` is refused, as perl
-//     5.42.0 does ("must be scalar (not abs)") and RD does not.
+//     5.42.0 does ("must be scalar (not abs)").
 //   - An infix operator whose left operand is a bare call to such a sub, `g || 1`, is refused, as perl 5.42.0 does
-//     ("must be scalar (not null operation)") and RD does not (operatorOnDeclaredCall).
+//     ("must be scalar (not null operation)") (operatorOnDeclaredCall).
 
-// dkind is a default node's kind, RD's Node kinds that notScalarLvalue tells apart.
+// dkind is a default node's kind, those notScalarLvalue tells apart.
 type dkind int
 
 const (
@@ -35,7 +35,7 @@ const (
 	dUnknown
 )
 
-// dnode is one node of a default as RD's Node: its kind, its text (the term, the word called, the operator), whether
+// dnode is one node of a default: its kind, its text (the term, the word called, the operator), whether
 // parens wrap it (paren) or follow its word (argParen), whether it is a call through `&` (amp), and its children.
 type dnode struct {
 	kind            dkind
@@ -53,14 +53,14 @@ var calls = map[string]bool{"FUNC0SUB": true, "UNIOPSUB": true, "LSTOPSUB": true
 // casts are the cast terminals, a sigil applied to a term (`@$r`, `%{...}`), by the sigil.
 var casts = map[string]string{"CAST_SNAIL": "@", "CAST_PERCENT_SIGN": "%", "CAST_DOLLAR": "$", "CAST_DOLSHARP": "$#"}
 
-// dnode reads t, a default's term, as RD's Node for the same expression.
+// dnode reads t, a default's term.
 func (r *reader) dnode(t *forest.Tree) *dnode {
 	sym := r.sym(t)
 	if len(t.Kids) == 0 {
 		text := r.text(t)
 		switch {
 		case text != "" && (text[0] == '"' || text[0] == '\'' || quoteOp(text, "q") || quoteOp(text, "qq") || quoteOp(text, "qw")):
-			// A string, though an interpolating one maps to FUNC: RD's Node is the literal term.
+			// A string, though an interpolating one maps to FUNC: the literal term.
 			return &dnode{kind: dTerm, text: text}
 		case calls[sym]:
 			return &dnode{kind: dCall, text: r.text(t)}
@@ -136,7 +136,7 @@ func (r *reader) dnode(t *forest.Tree) *dnode {
 	return &dnode{kind: dUnknown, text: r.text(t)}
 }
 
-// notScalarLvalue is RD's: whether a `\$` slot refuses n. See the language above for the two ruled departures.
+// notScalarLvalue reports whether a `\$` slot refuses n, by the rules above.
 func (r *reader) notScalarLvalue(n *dnode) bool {
 	switch n.kind {
 	case dTerm:
@@ -166,8 +166,7 @@ func (r *reader) notScalarLvalue(n *dnode) bool {
 }
 
 // operatorOnDeclaredCall reports whether n is an infix operator whose left operand is a bare call to a sub this file
-// declared without :lvalue, `g || 1`: perl 5.42.0 refuses it in a `\$` slot ("must be scalar (not null operation)")
-// and RD does not. The chart refuses it, a ruled departure.
+// declared without :lvalue, `g || 1`: perl 5.42.0 refuses it in a `\$` slot ("must be scalar (not null operation)").
 func (r *reader) operatorOnDeclaredCall(n *dnode) bool {
 	if n.kind != dBinary || n.text == "->" || n.text == "?" {
 		return false

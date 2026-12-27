@@ -1,5 +1,5 @@
 // ABOUTME: The feature hook a caller may lex with: what it answers holds from its byte to the end of the block.
-// ABOUTME: Without it the lexer's tokens are what they were, for recursive descent and every other caller.
+// ABOUTME: Without it the lexer's tokens are what they were.
 
 package lexer
 
@@ -102,7 +102,7 @@ func TestFeatureHook(t *testing.T) {
 
 // TestSignatureHookOffChangesNothing: without the hook a file's own words decide signatures for the whole file, as
 // before the hook, whatever block they stand in; each row lexes otherwise under one. No package but internal/chart's
-// sets it, so recursive descent never does. That every corpus file's tokens are what they were is
+// sets it. That every corpus file's tokens are what they were is
 // TestLexerModeOffTokensUnchanged's.
 func TestSignatureHookOffChangesNothing(t *testing.T) {
 	const p = " sub f ($a) { 1 }"

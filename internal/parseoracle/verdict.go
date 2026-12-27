@@ -33,8 +33,7 @@ const (
 
 	// BucketNoAnswer means somebody declined: we produced an error node, or
 	// perl would not compile the file so there is no ground truth to
-	// compare against. This is the coverage metric, a ratchet rather than a
-	// gate.
+	// compare against. This is the coverage metric.
 	BucketNoAnswer
 )
 
@@ -126,8 +125,7 @@ type Verdict struct {
 	// Empty for an exact verdict: there is nothing to name.
 	//
 	// This is DIAGNOSIS, not scoring. Bucket is unchanged by its presence,
-	// and the gate still reads Bucket alone -- a per-statement bucket would
-	// need a threshold, which is the thing ratchets exist to avoid.
+	// and the gate still reads Bucket alone.
 	Findings []Finding
 }
 

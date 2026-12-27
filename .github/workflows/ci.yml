@@ -68,15 +68,12 @@ jobs:
   # correct for a contributor and useless as a gate: the matrix job above
   # passes with every one of them silently skipped, so a regression they would
   # catch reaches pu unnoticed. This job supplies the corpora and fails if any
-  # ratchet skips. The list below is the authority; pin_test.go asserts it.
+  # ratchet skips. The list below is the authority; internal/chart/pin_test.go asserts it.
   # T1, PerlOnJava's unit tests, is in the tree at testdata/perlonjava/unit
   # and is every test's default, so only perl5 is fetched here.
   #
   # Separate from the matrix because the corpora are the same on every OS and
-  # fetching them three times measures nothing extra. Not in
-  # parse-fidelity.yml because that sweep runs perl over 620 files and takes
-  # minutes; a T1 parse sweep is about 1.4 seconds for 986 files and belongs on
-  # every push.
+  # fetching them three times measures nothing extra.
   ratchets:
     name: Ratchets (corpus-backed)
     runs-on: ubuntu-latest
@@ -89,10 +86,9 @@ jobs:
       with:
         go-version: '1.24.4'
 
-    # T1's parse ratchet resolves each file's imports through perl 5.42's @INC,
-    # and skips without that perl -- a skip the step at the end of this job
-    # fails. ubuntu-latest ships an older perl, so install the one 5.42's pin
-    # names, read by the same script as the oracle's pin rather than named here.
+    # The perl-held tests below fail without perl 5.42.0, and ubuntu-latest
+    # ships an older perl, so install the one 5.42's pin names, read by the
+    # same script as the oracle's pin rather than named here.
     - name: Read the perl pin
       id: perlpin
       run: sh .github/scripts/parseoracle-pin.sh internal/perltest/testdata/perl542.pin >> "$GITHUB_OUTPUT"
@@ -157,7 +153,7 @@ jobs:
 
     # PVM_REQUIRE_PERL542 turns internal/perltest.Perl542's skip into a
     # failure: this job installed perl 5.42.0 above, so a perl-held test
-    # (TestCarpPrototypes and the rest) that still can't find it must fail
+    # that still can't find it must fail
     # loudly rather than pass by skipping, same as the named ratchets below.
     - name: Run the ratchets
       env:
@@ -165,7 +161,8 @@ jobs:
         PVM_REQUIRE_PERL542: "1"
       run: |
         set -eu
-        go test ./internal/parse/ ./internal/lexer/ ./internal/chart/ -count=1 -v 2>&1 | tee ratchets.log
+        go test ./internal/lexer/ ./internal/chart/ -count=1 -v 2>&1 | tee ratchets.log
+        go test ./internal/chart/cmd/ratchet/ -run '^TestOracleWrongZero$' -count=1 -v 2>&1 | tee -a ratchets.log
 
     # The absence claims' per-claim reference sits behind a build tag, out of
     # go test ./... for speed, so no other job runs it; this keeps pu gated on
@@ -215,11 +212,8 @@ jobs:
       run: |
         set -eu
         status=0
-        for t in TestLexerRatchet TestParseRatchet TestParsedFilesRoundTrip \
-                 TestLexDotTGoldenStream TestCanonRatchet TestCanonTokenIdentity \
-                 TestCanonFidelityRatchet TestPerlGitTFaithfulRatchet \
-                 TestParseWithoutErrorOnCompiledCorpus TestFaithfulQueueMatchesTree \
-                 TestPerlGitTFaithfulOnM3Dirs TestLexerLists; do
+        for t in TestLexerRatchet TestLexDotTGoldenStream TestLexerLists \
+                 TestOracleWrongZero/perl.git; do
           if grep -q -- "--- SKIP: $t" ratchets.log; then
             echo "::error::$t SKIPPED in CI: its corpus did not resolve, so it gated nothing."
             status=1

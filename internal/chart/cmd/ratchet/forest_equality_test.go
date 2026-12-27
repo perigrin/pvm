@@ -15,8 +15,9 @@ import (
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/chart/recognize"
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/declarations"
 )
 
 // supersetMode is the mode of the differentials the 2026-11-28 ruling converted: the candidate may hold more than the
@@ -183,11 +184,10 @@ func TestForestEqualityCorpusJudgedRecognizer(t *testing.T) {
 // substitute another. (fileScope's own derivation is TestForestEqualityFileScopeIsThePipelines's.)
 func TestForestEqualityCorpusUsesFileScope(t *testing.T) {
 	tab := committedTables(t)
-	t.Cleanup(parse.OverlayDeclarations(os.DirFS(filepath.Join("..", "..", "testdata", "libops"))))
+	t.Cleanup(declarations.OverlayDeclarations(os.DirFS(filepath.Join("..", "..", "testdata", "libops"))))
 	const path = "scope/plus.pl"
 	src := []byte("use My::Ops; 1 plus 2 + 3;\n")
-	root := parse.ParseWithLoader(src, func(string) ([]byte, bool) { return nil, false })
-	own := rdScope(tab, src, root)
+	own, _ := chartScope(src, load.INC{})
 	scope := func(p string) forest.Scope {
 		if p != path {
 			t.Errorf("scope asked for %q, want %q", p, path)
@@ -223,7 +223,7 @@ func TestForestEqualityFileScopeIsThePipelines(t *testing.T) {
 	const path = "scope/carp.pl"
 	src := []byte("use Carp; croak 1, 2;\n")
 	got := fileScope(t, tab, map[string][]byte{path: src})(path)
-	_, inc := realDirs(path)
+	inc := realDirs(path)
 	want, _ := chartScope(src, inc)
 	if !slices.ContainsFunc(want.Imports, func(im forest.Import) bool { return im.Name == "croak" }) {
 		t.Fatalf("chartScope reads no croak for %q: %v", src, want)

@@ -150,8 +150,7 @@ func TestFindingsAgreeWithDetail(t *testing.T) {
 
 // TestFindingsDoNotMoveBuckets: adding findings changes no verdict.
 //
-// The gate reads Verdict.Bucket, and TestGoParserWrongIsZero fails a build
-// on it. A refactor that moved the numbers would be a bug, not a refactor --
+// Every report reads Verdict.Bucket. A refactor that moved the numbers would be a bug, not a refactor --
 // compare_facts.go says so at the top and it holds here too.
 func TestFindingsDoNotMoveBuckets(t *testing.T) {
 	for _, tc := range []struct {

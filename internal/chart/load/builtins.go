@@ -1,5 +1,5 @@
 // ABOUTME: use builtin, its version bundles and use VERSION from 5.39: builtin:: functions imported lexically.
-// ABOUTME: The prototypes are the chart's copy of RD's interpreterSubs entries, held equal to them until RD goes.
+// ABOUTME: The prototypes are perl 5.42.0's, which TestBuiltinPrototypesArePerls asks it for.
 
 package load
 
@@ -8,9 +8,7 @@ import (
 	"strings"
 )
 
-// builtins are builtin.c's functions by name, with RD's prototypes for them (interpreterSubs in
-// internal/parse/shape.go): a copy, until M6 deletes RD with it (perigrin: "Chart copy until RD goes (Recommended)").
-// TestLoaderBuiltinsMatchRD, in internal/parse, holds it equal to RD's builtin:: entries.
+// builtins are builtin.c's functions by name, with their prototypes, "" for none.
 var builtins = map[string]string{
 	"true": "()", "false": "()",
 	"inf": "()", "nan": "()",
@@ -26,8 +24,7 @@ var builtins = map[string]string{
 	"export_lexically": "",
 }
 
-// Builtins is a copy of the loader's builtin:: table, each function by its qualified name, for the equality test
-// against RD's.
+// Builtins is a copy of the loader's builtin:: table, each function by its qualified name.
 func Builtins() map[string]string {
 	out := map[string]string{}
 	for name, proto := range builtins {
@@ -36,13 +33,10 @@ func Builtins() map[string]string {
 	return out
 }
 
-// builtinBundle is what a version bundle imports, RD's: every builtin builtin.c does not mark NO_BUNDLE. Measured on
+// builtinBundle is what a version bundle imports: every builtin builtin.c does not mark NO_BUNDLE. Measured on
 // 5.42.0, ':5.39' through ':5.42' and `use v5.39` and later import the same 13.
 var builtinBundle = []string{"true", "false", "weaken", "unweaken", "is_weak",
 	"blessed", "refaddr", "reftype", "ceil", "floor", "is_tainted", "trim", "indexed"}
-
-// BuiltinBundle is a copy of the bundle's names, for the equality test against RD's.
-func BuiltinBundle() []string { return append([]string(nil), builtinBundle...) }
 
 func (s *session) builtinBundle(sc *fileScope, u use) {
 	for _, name := range builtinBundle {
@@ -60,14 +54,14 @@ func (s *session) builtin(sc *fileScope, u use, name string) {
 		Module: "builtin", Pos: u.end, Package: u.pkg})
 }
 
-// isBuiltinBundle is RD's: ':5.N' with N from 39, written without leading zeros.
+// isBuiltinBundle reports whether name is a version bundle, ':5.N' with N from 39, written without leading zeros.
 func isBuiltinBundle(name string) bool {
 	minor, ok := strings.CutPrefix(name, ":5.")
 	n, err := strconv.Atoi(minor)
 	return ok && err == nil && n >= 39 && strconv.Itoa(n) == minor
 }
 
-// perlVersion is RD's reading of a `use VERSION` argument: `v5.16`, `5.16.0` or the decimal `5.016`.
+// perlVersion reads a `use VERSION` argument: `v5.16`, `5.16.0` or the decimal `5.016`.
 func perlVersion(text string) (major, minor int, ok bool) {
 	text, dotted := strings.CutPrefix(text, "v")
 	parts := strings.Split(text, ".")

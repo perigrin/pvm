@@ -3,6 +3,10 @@
 
 # Chapter 5 — Statements, Declarations, and Program Structure
 
+> `internal/parse/`, the recursive-descent parser this chapter cites, was
+> deleted on 2026-12-27; pvm parses with `internal/chart/`. Passages that
+> cite it are a record of that parser, not of code in the tree.
+
 **Audience.** You are writing a hand-rolled recursive-descent Perl parser in Go
 using only the standard library. This chapter tells you what a *statement* is,
 what forms declarations take, how a program is structured, and — because the

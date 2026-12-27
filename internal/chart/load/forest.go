@@ -1,4 +1,4 @@
-// ABOUTME: RD's moduleFacts read from a module's chart forest: named subs' prototypes, export, @ISA and glob assignments.
+// ABOUTME: A module's facts read from its chart forest: named subs' prototypes, export, @ISA and glob assignments.
 // ABOUTME: A fact read from a node outside some reading of the forest marks the module uncertain rather than trusted.
 
 package load
@@ -43,7 +43,7 @@ func sym(tab *grammar.Tables, name string) int {
 	return slices.IndexFunc(tab.Symbols, func(s grammar.TableSymbol) bool { return s.Name == name })
 }
 
-// readForest reads RD's moduleFacts from fo, a module's forest over s: as RD's readModule, the top-level statements'
+// readForest reads a module's facts from fo, its forest over s: the top-level statements'
 // export assignments, every named sub not lexical, `use base` and `use parent`, @ISA and glob assignments at any depth,
 // and the words that load C.
 func readForest(tab *grammar.Tables, fo *forest.Forest, s *lex.Stream, f *file) *Facts {
@@ -76,10 +76,10 @@ func readForest(tab *grammar.Tables, fo *forest.Forest, s *lex.Stream, f *file) 
 			}
 		}
 	}
-	// In source order, as RD reads statements: a tag must be read before an export list built from it.
+	// In source order: a tag must be read before an export list built from it.
 	slices.SortFunc(nodes, func(a, b found) int { return int(fo.Nodes[a.n].From - fo.Nodes[b.n].From) })
 
-	var lexical [][2]int32 // the spans of my and state subs, whose named subs RD does not read
+	var lexical [][2]int32 // the spans of my and state subs, whose named subs are not read
 	for _, nd := range nodes {
 		node := fo.Nodes[nd.n]
 		inLexical := slices.ContainsFunc(lexical, func(sp [2]int32) bool { return sp[0] < node.From && node.To <= sp[1] })
@@ -119,8 +119,7 @@ func useFacts(facts *Facts, u use) {
 	}
 	if u.module == "constant" {
 		// constant.pm defines each name with the empty prototype: measured on 5.42.0, `prototype "main::X"` is ""
-		// for `use constant X => 2`. RD's readModule does not read a module's own; no module the oracle corpora
-		// load declares one, so the differential (rd-differences.txt) holds no such line.
+		// for `use constant X => 2`.
 		names, _ := constantNames(u.list)
 		for _, name := range names {
 			facts.Protos[name] = "()"
@@ -303,7 +302,7 @@ func (r *forestReader) assignment(n int32) {
 		r.check(n, "a glob assignment")
 		r.facts.Globs = append(r.facts.Globs, lhs[1:])
 	default:
-		// The export lists, read from the file's top-level statements only, as RD's readModule reads them.
+		// The export lists, read from the file's top-level statements only.
 		if r.depth[from] != 0 || !r.starts[from] {
 			return
 		}
@@ -322,7 +321,7 @@ func (r *forestReader) toks(from, to int) []tok {
 	return out
 }
 
-// isVariableRef is RD's: `\$x`, `\@x`, `\%x` or `\our $x`, a variable's reference, which a glob assignment makes a
+// isVariableRef reports whether ts is `\$x`, `\@x`, `\%x` or `\our $x`, a variable's reference, which a glob assignment makes a
 // variable and not a sub.
 func isVariableRef(ts []tok) bool {
 	if len(ts) < 2 || ts[0].text != "\\" {
@@ -335,7 +334,7 @@ func isVariableRef(ts []tok) bool {
 	return len(ts) == 1 && ts[0].kind == lexer.Variable && strings.ContainsRune("$@%", rune(ts[0].text[0]))
 }
 
-// exportAssignment is RD's readExportAssignment: @EXPORT and @EXPORT_OK literal, or built from tags already read;
+// exportAssignment reads an assignment to an export list: @EXPORT and @EXPORT_OK literal, or built from tags already read;
 // %EXPORT_TAGS keeping each tag whose list is literal; anything else makes the module opaque.
 func (r *forestReader) exportAssignment(lhs string, rhs []item) {
 	f := r.facts
@@ -380,7 +379,7 @@ func (r *forestReader) exportAssignment(lhs string, rhs []item) {
 	}
 }
 
-// tagBuilt is RD's tagBuiltList: literal names, or `@{ $EXPORT_TAGS{tag} }` of a tag already read.
+// tagBuilt reads a list built from tags: literal names, or `@{ $EXPORT_TAGS{tag} }` of a tag already read.
 func tagBuilt(its []item, tags map[string][]string) ([]string, bool) {
 	var out []string
 	for _, it := range its {

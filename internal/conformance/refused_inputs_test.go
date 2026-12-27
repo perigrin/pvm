@@ -14,11 +14,11 @@ import (
 	"tamarou.com/pvm/internal/infer"
 )
 
-// TestPerlRefusedInputsStillDiagnosed: every recorded input that recursive descent (internal/parse) and perl 5.42.0
+// TestPerlRefusedInputsStillDiagnosed: every recorded input that recursive descent, the parser pvm had before the chart, and perl 5.42.0
 // both refuse gets an error from the chart or from infer.
 //
-// Recursive descent is to be deleted, so where the inputs come from is written here. Both lists were made while it
-// parsed, and neither is made again from it:
+// Recursive descent was deleted on 2026-12-27, so where the inputs come from is written here. Both lists were made
+// while it parsed, and neither can be made again from it:
 //   - testdata/refusal-probe.txt has an input for each code recursive descent refuses with that some source
 //     reaches, with perl's verdict beside it. Each input was run through recursive descent when the list was made.
 //   - internal/infer/testdata/refusal_codes.txt has every source its tests of the call_arity and ref_scalar_slot

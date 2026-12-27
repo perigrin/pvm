@@ -3,7 +3,7 @@
 # internal/lexer keeps five tables by hand that state facts CORE.tpm states too:
 # niladic, unidor, xterm and blockTaking in keyword.go, handleTakers in lexer.go.
 # Each `<table> mirrors ...` line names the CORE.tpm fact the table mirrors, as
-# tpm's reader reads CORE.tpm (a shape is RD's deriveShapes reading: a
+# tpm's reader reads CORE.tpm (a shape is a
 # prototype's, else `:unary`'s, else a list operator). Each `<table> + <word>`
 # line is a word the table holds that CORE.tpm does not state the fact of, and
 # each `<table> - <word>` line a word CORE.tpm states it of that the table
@@ -24,8 +24,9 @@
 #
 # Derive or list: perigrin ruled on 2026-12-10, "List until M6 (Recommended)",
 # and, told there is no bootstrap cycle, "Keep list until M6 (Recommended)".
-# The five tables stay hand-kept and are revisited at M6, the step that retires
-# RD; until then this test fails if a table or CORE.tpm moves a difference.
+# The five tables stay hand-kept and were to be revisited at M6, the step that
+# retired the recursive-descent parser; until then this test fails if a table or
+# CORE.tpm moves a difference.
 #
 # A direction for M6, not a ruling on how M6 will do it. perigrin asked:
 # "Feature gating can happen via optional loading in a feature.tpm no?", and

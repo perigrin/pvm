@@ -477,8 +477,7 @@ func TestRatchetHeaderAgreesWithItsBody(t *testing.T) {
 // Lowering it is deleting cases on purpose and says why in the commit.
 const corpusSize = 270
 
-// TestCorpusHoldsItsPinnedSize is the corpus's denominator pin, after
-// TestT2CoreParses's `want 56` in internal/parse.
+// TestCorpusHoldsItsPinnedSize is the corpus's denominator pin.
 func TestCorpusHoldsItsPinnedSize(t *testing.T) {
 	cases, err := AllCases(corpusDir)
 	if err != nil {

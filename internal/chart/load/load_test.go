@@ -69,7 +69,7 @@ func unread(res *Result, module string) []Unread {
 }
 
 // otherUnread are us but the hint gap a .tpm declaring an import with no :hint gives (perigrin's ruling "Hints a
-// shipped .tpm cannot yet carry", 2026-12-14), which Exporter.tpm and Test/More.tpm carry until RD retires and
+// shipped .tpm cannot yet carry", 2026-12-14), which
 // TestLoaderTpmWithoutHintIsGap tests, so a test of something else reads past it.
 func otherUnread(us []Unread) []Unread {
 	return slices.DeleteFunc(slices.Clone(us), func(u Unread) bool { return strings.Contains(u.Reason, "'s import sets is not read") })
@@ -507,7 +507,7 @@ func TestLoaderNoStateAcrossParses(t *testing.T) {
 // TestLoaderLibraryTPMRefusals: a library .tpm's infix operators reach scope through tpm.LibraryLevels, so a library
 // naming CORE.tpm's class name or stating nonassoc in a chaining level is refused through the loader with that
 // reason (perigrin: "CORE.tpm only (Recommended)"), its operators kept out of scope and its subs still imported; a
-// library whose :equiv names a list operator (print), which RD accepts, is refused loudly rather than placed; a library
+// library whose :equiv names a list operator (print) is refused loudly rather than placed; a library
 // naming XS::Parse::Infix's ADD brings its operator in at its use.
 func TestLoaderLibraryTPMRefusals(t *testing.T) {
 	restore := declarations.OverlayDeclarations(fstest.MapFS{
@@ -579,7 +579,7 @@ func TestLibraryLevelRefusesUnknownLabel(t *testing.T) {
 	}
 }
 
-// TestLoaderReadsLibopsFixture: the chart's loader reads the libops fixture RD reads, testdata/libops's My::Ops, with
+// TestLoaderReadsLibopsFixture: the chart's loader reads the libops fixture, testdata/libops's My::Ops, with
 // nothing refused or unread, and brings in every operator it declares, each with its class and relations as written
 // and the PLUGIN_* terminal its class or level gives: `high`'s :looser(->) orders against CORE.tpm's `->`, and `⊕`,
 // between + and *, takes MUL's bucket (the parity limit).

@@ -123,7 +123,7 @@ counts instead, the same way tier 01's adjacency file prints `qw` as a
     pkg-colon	$::
 
 Three of the twelve `hardMarkers` place here. The list came from
-`internal/parse/easy_test.go`, where it named the constructs the parser
+the deleted `easy_test.go`, where it named the constructs the parser
 failed on at 4bc971ec and used them to carve an "easy" subset out of T1. In
 a graded corpus that is a tier placement rather than a filter, so the file
 was deleted and the placements live in the READMEs of the tiers that cover

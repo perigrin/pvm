@@ -1,4 +1,4 @@
-// ABOUTME: Reads the grammar file's precedence declarations and compares their levels with chapter 4 and parse.
+// ABOUTME: Reads the grammar file's precedence declarations and compares their levels with chapter 4.
 // ABOUTME: Spec §3 rule 9 and §9.2: a level held twice is checked by a test that lists each disagreement for review.
 
 package grammar
@@ -37,11 +37,10 @@ func ParseLevels(text string) ([]Level, error) {
 	return ls, nil
 }
 
-// LevelDifferences lists every level the grammar, chapter 4's level table and parse.LevelsAccountedFor() do not
-// agree on, by number: `level N<TAB>grammar: <assoc tokens|none><TAB>chapter 4: <assoc tokens|none><TAB>parse:
-// <account|none>`. A level differs when one side lacks it, or chapter 4 gives it another associativity or other
-// tokens; parse's account is prose and names no associativity, so only its presence is compared.
-func LevelDifferences(grammar, chapter4 []Level, parse map[int]string) []string {
+// LevelDifferences lists every level the grammar and chapter 4's level table do not agree on, by number: `level
+// N<TAB>grammar: <assoc tokens|none><TAB>chapter 4: <assoc tokens|none>`. A level differs when one side lacks it, or
+// chapter 4 gives it another associativity or other tokens.
+func LevelDifferences(grammar, chapter4 []Level) []string {
 	byN := func(ls []Level) map[int]Level {
 		m := map[int]Level{}
 		for _, l := range ls {
@@ -56,9 +55,6 @@ func LevelDifferences(grammar, chapter4 []Level, parse map[int]string) []string 
 			ns[n] = true
 		}
 	}
-	for n := range parse {
-		ns[n] = true
-	}
 	account := func(l Level, ok bool) string {
 		if !ok {
 			return "none"
@@ -69,14 +65,10 @@ func LevelDifferences(grammar, chapter4 []Level, parse map[int]string) []string 
 	for _, n := range slices.Sorted(maps.Keys(ns)) {
 		gl, inG := g[n]
 		cl, inC := c[n]
-		p, inP := parse[n]
-		if inG && inC && inP && account(gl, true) == account(cl, true) {
+		if inG && inC && account(gl, true) == account(cl, true) {
 			continue
 		}
-		if !inP {
-			p = "none"
-		}
-		diffs = append(diffs, fmt.Sprintf("level %d\tgrammar: %s\tchapter 4: %s\tparse: %s", n, account(gl, inG), account(cl, inC), p))
+		diffs = append(diffs, fmt.Sprintf("level %d\tgrammar: %s\tchapter 4: %s", n, account(gl, inG), account(cl, inC)))
 	}
 	return diffs
 }

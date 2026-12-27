@@ -3,6 +3,10 @@
 
 # 7. Conformance and Test Strategy
 
+> `internal/parse/`, the recursive-descent parser this chapter cites, was
+> deleted on 2026-12-27; pvm parses with `internal/chart/`. Passages that
+> cite it are a record of that parser, not of code in the tree.
+
 ## 7.0 The problem this chapter solves
 
 Every Perl parser project reports the same number: "we parse N% of files

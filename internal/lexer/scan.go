@@ -745,8 +745,8 @@ func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 //
 // It no longer reaches here. `scanVString` claims ONE dot as of 01a0dc26,
 // so `v5.36` is one Quote before the number scanner sees a dot at all,
-// and the guard below has no caller left that needs it: measured, both
-// `internal/lexer` and `internal/parse` stay green without it. It is kept
+// and the guard below has no caller left that needs it: measured,
+// `internal/lexer` stays green without it. It is kept
 // for one commit rather than deleted in the same change that stranded it,
 // the way `continuesVersionString`'s Number branch was.
 //
@@ -783,8 +783,7 @@ func startsLeadingDecimal(l *lexer) bool {
 // The Number branch was deleted rather than left with a comment
 // promising a test, which is what it had become -- its only witness was
 // the `v5.5.630` row in `scanrows_test.go`, and that row now exercises
-// `scanVString` instead. Deleting it changes no suite: `internal/lexer`
-// and `internal/parse` are green without it.
+// `scanVString` instead. Deleting it changes no suite.
 //
 // Checking `pendingVersionMajor` instead would still be wrong, for the
 // original reason: it would miss every v-string outside a `use`, because

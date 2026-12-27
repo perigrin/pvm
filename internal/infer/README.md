@@ -10,8 +10,7 @@ Type inference. `AnalyzeNode` walks the chart's parse through the consumer API,
 
 `AnalyzeNode(root, src, opts)` takes the root of a parse, any type that
 implements `cst.Node`, so an SPPF and a CST are walked by the same code, and
-the source the parse spans. It imports neither RD's parser
-(`TestNodeInferImportsNoLowerOrRD`) nor a chart internal, `forest`, `lex` or
+the source the parse spans. It imports no chart internal, `forest`, `lex` or
 `recognize` (`TestNodeInferImportsOnlyAPI`).
 
 `cst.Node` gives a terminal as its span and not as its text, so the walk reads
@@ -253,8 +252,8 @@ once (`TestNodeInferSharedSubtreeDiagnosedOnce`).
 ## Refusal codes
 
 A call or an operand perl 5.42.0 refuses at compile time, and the chart accepts,
-is an `Error` diagnostic here, whose code is the code the refusal has in
-`internal/parse` (`TestRefusalCodesAsInferDiagnostics`). A reading perl refuses
+is an `Error` diagnostic here, whose code is one of those below
+(`TestRefusalCodesAsInferDiagnostics`). A reading perl refuses
 contradicts a declared fact, so another reading perl compiles is kept in its
 place.
 

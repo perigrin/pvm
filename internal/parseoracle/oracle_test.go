@@ -15,11 +15,33 @@ import (
 	"tamarou.com/pvm/internal/perltest"
 )
 
+// readyShim makes shim a shim built for corpus.pin's interpreter, by p.
+//
+// A shim that is not ready is REBUILT there rather than assumed usable.
+// One that was never built is the cache-miss path: CI restores
+// $PARSEORACLE_SHIM from actions/cache, and on a miss the directory exists
+// but is empty. Treating an empty directory as a corpus would walk zero
+// files and not fail. One stamped by
+// another interpreter is the re-pin path: its lib/ is that perl's, and the
+// pinned perl run over it mis-measures without complaint.
+func readyShim(t *testing.T, p perltest.Perl, shim string) {
+	t.Helper()
+	pin, err := parseoracle.ReadPin(filepath.Join("testdata", "corpus.pin"))
+	if err != nil {
+		t.Fatalf("ReadPin: %v", err)
+	}
+	if parseoracle.ShimReady(shim, pin) {
+		return
+	}
+	if err := parseoracle.RebuildShim(p.Path, corpusRoot(t), shim, pin); err != nil {
+		t.Fatalf("rebuilding the shim at %s: %v", shim, err)
+	}
+}
+
 // shimT locates the built corpus shim, whose t/ is the only directory perl's
 // own tests compile from, for the tests that measure with the pinned perl p.
 //
-// $PARSEORACLE_SHIM, which CI sets, is made ready for corpus.pin the way
-// the sweep makes it, rebuilt if it was built for anything else. A shim at
+// $PARSEORACLE_SHIM, which CI sets, is made ready for corpus.pin, rebuilt if it was built for anything else. A shim at
 // $ORACLE_SHIM (default /tmp/oracletree/t) is a local convenience and is
 // never rebuilt: one not stamped for corpus.pin is skipped, because its
 // lib/Config.pm is another perl's and the pinned perl fails on it with
@@ -140,7 +162,7 @@ func TestFactsCarriesStderr(t *testing.T) {
 // that. See the note on DefaultTimeout.
 //
 // Raising the DEFAULT instead would be worse: it would slow every wedged
-// file in the corpus sweep by the same amount, to accommodate one fixture.
+// file in a corpus run by the same amount, to accommodate one fixture.
 func TestShebangPassthrough(t *testing.T) {
 	p := perltest.PinnedPerl(t)
 	dir := shimT(t, p)

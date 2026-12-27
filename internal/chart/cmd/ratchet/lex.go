@@ -16,7 +16,6 @@ import (
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/lexer"
-	"tamarou.com/pvm/internal/parse"
 )
 
 // defaultT1 is the in-tree copy of T1, relative to the repository root the ratchet runs from.
@@ -76,16 +75,6 @@ func corpus() ([]File, map[string][]byte, error) {
 	return files, srcs, nil
 }
 
-// speedParse is recursive descent as every speed key times it: bare, resolving
-// nothing, as the chart's scope facts are obtained outside its timed span
-// (perigrin, 2026-11-10, "Leave it out").
-var speedParse = parse.Parse
-
-// rdRunner is the speed side's recursive descent over srcs.
-func rdRunner(srcs map[string][]byte) func() Runner {
-	return func() Runner { return func(path string) { speedParse(srcs[path]) } }
-}
-
 // lexMap is chart/lex as lex-overhead's chart side runs it; tests record its calls.
 var lexMap = lex.Map
 
@@ -110,10 +99,10 @@ func onDemandSide(srcs map[string][]byte, tt *grammar.TokenTable) Side {
 	return func() Runner { return func(p string) { lexOnDemand(srcs[p], tt) } }
 }
 
-// aggregateFiles is the aggregate of the superset population over files, the
-// one set that lex-overhead-aggregate and the speed ratios all time.
-func aggregateFiles(p Protocol, rd Side, files []File, in verdictInputs) ([]string, error) {
-	population, err := supersetPopulation(files, in)
+// aggregateFiles is the aggregate of the population over files, the one set
+// that lex-overhead-aggregate and the speed ratios all time.
+func aggregateFiles(p Protocol, files []File, in verdictInputs) ([]string, error) {
+	population, err := perlPopulation(files, in)
 	if err != nil {
 		return nil, err
 	}
@@ -121,11 +110,12 @@ func aggregateFiles(p Protocol, rd Side, files []File, in verdictInputs) ([]stri
 	for i, f := range population {
 		timed[i] = f.Path
 	}
-	return p.Aggregate(rd, population, timed), nil
+	return p.Aggregate(population, timed), nil
 }
 
-// lexRepeat is how many times a lex-overhead pass lexes its buffer, so a
-// pass is about 200 ms of work rather than 8 to 10 ms: long enough that the
+// lexRepeat is how many times a pass over one buffer lexes it, for
+// lex-overhead and for std5k's speed ratio, so a pass of the lexer
+// is about 200 ms of work rather than 8 to 10 ms: long enough that the
 // scheduler's delays under load average out (perigrin, 2026-11-10, the
 // definition's fourth amendment).
 const lexRepeat = 25
@@ -206,8 +196,7 @@ func measureLex(tab *grammar.Tables, files []File, in verdictInputs, srcs map[st
 
 	plain, tokenize := lexSides(srcs, tt, func(src []byte) []lexer.Token { return lex.Tokenize(src) })
 	p := measureProtocol(plain, tokenize)
-	rd := rdRunner(srcs)
-	agg, err := aggregateFiles(p, rd, files, in)
+	agg, err := aggregateFiles(p, files, in)
 	if err != nil {
 		return nil, err
 	}
@@ -216,11 +205,16 @@ func measureLex(tab *grammar.Tables, files []File, in verdictInputs, srcs map[st
 	}
 	onDemand := measureProtocol(onDemandSide(srcs, tt), tokenize)
 	measured["lex-overhead-ondemand"] = fmt.Sprintf("%.3f", onDemand.Ratio("lex-overhead-ondemand", agg, false))
-	p.Chart, p.Ref = pipelineSide(tab, files, in, srcs), rd
+	goParser, goFiles, err := goParserSide()
+	if err != nil {
+		return nil, err
+	}
+	speed := measureProtocol(pipelineSide(tab, files, in, srcs), goParser)
+	speed.RefFiles = goFiles
 	tokens := 0 // the allocation keys' denominator
 	for _, f := range agg {
 		tokens += len(lex.Tokenize(srcs[f]))
 	}
-	measureSpeed(p, agg, tokens, measured)
-	return unmapped, chartStages(p, tab, agg, tokens, srcs, in.Scope, measured)
+	measureSpeed(speed, agg, tokens, measured)
+	return unmapped, chartStages(speed, tab, agg, tokens, srcs, in.Scope, measured)
 }

@@ -315,10 +315,10 @@ func subjectSites(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, pat
 				// declared sub's prototype is fitted slot by slot (protoRefs)
 				cs.Unresolved = true
 			}
-			// shortcut: under RD's scope, whose imports the ratchet converts at position 0, the file's own sub is
-			// always the later, so a later use importing one with a \ prototype is decided on the file's declaration,
-			// where perl applies the import's and grades it WRONG; lookup takes whichever came last where the scope
-			// gives positions; upgrade with the ratchet's swap to the loader's scope.
+			// shortcut: under a file-wide scope (Import's Package ""), whose imports stand at position 0, the file's own
+			// sub is always the later, so a later use importing one with a \ prototype is decided on the file's
+			// declaration, where perl applies the import's; lookup takes whichever came last where the scope gives
+			// positions; upgrade when load gives a module's scope its positions.
 		}
 		cs.TookReference = kind == kindReference && !cs.Unresolved
 		out = append(out, factSite{int(f.Spans[at].Start), kind, cs})

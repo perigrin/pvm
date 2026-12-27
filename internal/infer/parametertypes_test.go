@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/perltest"
 	"tamarou.com/pvm/internal/types"
 )
@@ -55,7 +54,7 @@ func paramTypeAt(s types.Signature, i int) types.Type {
 // pending its own audit fix (pendingAudit).
 func parameterOracleFailures(t *testing.T, p perltest.Perl, r oracleRun) []string {
 	t.Helper()
-	sigs, errs := parse.DeclaredSignatures(r.TPM)
+	sigs, errs := declaredSignatures(r.TPM)
 	if len(errs) > 0 {
 		return []string{fmt.Sprintf("%s: declaration errors: %v", r.Module, errs)}
 	}

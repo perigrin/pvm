@@ -27,9 +27,9 @@ sub carp  :export (List[Str|Boolean|DualVar|Ref] @message) Boolean;
   module and list: `:hint('no strict refs')` turns one off, and
   `:hint('-signatures => feature signatures')` is made only when the use
   list carries `-signatures`. The pragmas tagged are `feature`, `strict`
-  and `warnings`; another core hint pragma is a loader gap. RD refuses
-  `:hint`, so no file here carries it until RD retires, and until then a
-  `use` that calls an `import` declared here records a loader gap for its
+  and `warnings`; another core hint pragma is a loader gap. `:hint(none)`
+  says the `import` sets none. Where an `import` declared here has no `:hint`,
+  a `use` that calls it records a loader gap for its
   hints rather than reading them as none (perigrin's ruling "Hints a shipped
   `.tpm` cannot yet carry", 2026-12-14); a file declaring no `import` keeps
   Exporter's, which sets none.
@@ -80,8 +80,6 @@ itself never does):
   which the chart reads with perly's grammar extended with the declaration
   forms and refuses any other statement in (`TestTPMRecognisesShippedFiles`,
   `TestTPMFactReaderRefusesNonDeclaration`, `go test ./internal/chart/tpm`).
-  The chart reads each one to the facts RD reads
-  (`TestTPMDifferentialAgainstReadDeclaration`).
 
 To change a declaration, measure the behaviour with `perl -w` first, then
 record the measurement in a comment beside the line.

@@ -1,9 +1,9 @@
 # ABOUTME: Records perl's verdict on each source below: the code of its error, "-" where it compiles, and its error.
 # ABOUTME: Run as `perl refusal_codes.pl > refusal_codes.txt`; the sources are quoted as Go quotes a string.
 #
-# The sources are every one internal/parse's tests of the call_arity and ref_scalar_slot refusals give RD
+# The sources are every one the previous parser's tests of the call_arity and ref_scalar_slot refusals gave it
 # (refscalar_test.go, arityrefusal_test.go), once each: those perl refuses, and near ones it compiles. A code is the one
-# RD gives an error of that kind.
+# it gave an error of that kind.
 use strict;
 use warnings;
 use File::Temp;

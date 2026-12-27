@@ -330,7 +330,7 @@ func TestInferVoidMatchIsSilent(t *testing.T) {
 
 // TestMooseNamedListNoFalseArity: `use Moose qw(has);` installs has and
 // meta alone, not blessed (TestMooseNamedListInstallsNamesAndMeta,
-// internal/parse) -- so a later blessed() is an ordinary call, not one
+// internal/chart/load) -- so a later blessed() is an ordinary call, not one
 // to a sub whose `($)` prototype refuses it for taking too few
 // arguments. crochet:review round 2 (quality S15, issue 01a15efc) found
 // the false call_arity this guards: the shipped Moose.tpm used to

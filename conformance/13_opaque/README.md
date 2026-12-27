@@ -233,7 +233,7 @@ Four of the corpus's twelve `hardMarkers` place here, the largest share of any
 tier, and that concentration is the point: this tier's subject is the
 constructs whose CONTENTS the lexer must not read, which is the same
 property that made them hard. The list came from
-`internal/parse/easy_test.go`, which used it to carve an "easy" subset out
+the deleted `easy_test.go`, which used it to carve an "easy" subset out
 of T1; in a graded corpus each entry is a tier placement rather than a
 filter, so that file was deleted and the placements moved to the tiers.
 

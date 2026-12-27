@@ -16,7 +16,6 @@ import (
 
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/recognize"
-	"tamarou.com/pvm/internal/parse"
 )
 
 var updateForestDigest = flag.Bool("forest.update-forest-digest", false,
@@ -122,8 +121,9 @@ func TestResolvedForestDigestGolden(t *testing.T) {
 	tab := committedTables(t)
 	stubs := filepath.Join("..", "testdata", "guacamole", "stubs")
 	got, _ := sampleDigest(t, func(p string, src []byte) *Forest {
-		root := parse.ParseWithLoader(src, parse.DirLoader(filepath.Dir(p), stubs))
-		f, _ := Parse(tab, src, Scope{Imports: rdImports(parse.Imports(root))})
+		scope := LoadScope(src, "", filepath.Dir(p), stubs)
+		scope.Loaded = nil // the golden was taken with the imports alone
+		f, _ := Parse(tab, src, scope)
 		return f
 	})
 	if *updateResolvedDigest {

@@ -1,5 +1,5 @@
 # ABOUTME: A library declaring an infix operator in each of perl's eleven plugin buckets, and one between two, for library_operators_test.go.
-# ABOUTME: Read through parse.OverlayDeclarations; recursive descent places each, and the chart maps it to perl's PLUGIN_* terminal.
+# ABOUTME: Read through declarations.OverlayDeclarations; the chart maps each to perl's PLUGIN_* terminal.
 package My::Ops;
 
 sub lowop :infix(LOW) :looser(or) (Num $x, Num $y) Num;

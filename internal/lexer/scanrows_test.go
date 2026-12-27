@@ -180,8 +180,8 @@ func TestDotIsStillConcatenation(t *testing.T) {
 // three tokens, because by its third part the pending major was already
 // spent. `scanVString` now claims the run whole, so the second rule --
 // `continuesVersionString`'s Number branch -- became unreachable and was
-// deleted. Measured: deleting it leaves `internal/lexer` and
-// `internal/parse` green, and `foo.5.6` still lexes via the Word branch.
+// deleted. Measured: deleting it leaves `internal/lexer`
+// green, and `foo.5.6` still lexes via the Word branch.
 //
 // The row below therefore checks the FIRST rule and `scanVString`, not
 // both rules. The signatures half of what it once asserted lives in
@@ -194,7 +194,7 @@ func TestDotIsStillConcatenation(t *testing.T) {
 // history in both rows, and what survives of the claim is that no dot of
 // a version ever becomes a LEADING DECIMAL: `Number(.36)` would be the
 // regression, and one `Quote` is not it. The reassembly in
-// `internal/parse/use.go` is likewise no longer reached by these rows --
+// the parser of the time is likewise no longer reached by these rows --
 // measured, it needed no change, because a Quote never matches its
 // Word-shaped name path and falls to `parseExpr`, which yields the same
 // one Term.
@@ -220,7 +220,7 @@ func TestLeadingDotVersionStringUnharmed(t *testing.T) {
 		// The FIRST-dot guard this row was added for was still live for the
 		// ONE-dot form while `scanVString` declined on one dot. It no longer
 		// declines, so nothing in this test reaches the guard: measured, the
-		// whole of `internal/lexer` and `internal/parse` stays green with
+		// whole of `internal/lexer` stays green with
 		// `continuesVersionString` removed from `startsLeadingDecimal`.
 		// Deleting it belongs to its own commit, the way its Number branch
 		// did.
@@ -398,7 +398,7 @@ func TestLeadingPackageSeparator(t *testing.T) {
 
 	// `&::f` is NOT one token, and that is the existing design rather than a
 	// gap here: the lexer emits `&` as its own FuncSigil so that `&f` and
-	// `&&` stay distinguishable, and `internal/parse/term.go:97` joins the
+	// `&&` stay distinguishable, and the parser joins the
 	// two. `&foo` is two tokens for the same reason. What matters is that
 	// the name after the sigil carries its package separator.
 	//
@@ -554,8 +554,8 @@ func TestWordShapedCompoundAssignmentTermPosition(t *testing.T) {
 // TestFileTestIsOneOperator: `-e` is ONE token, not a minus and a word.
 //
 // perlop's named-unary level holds the whole family, 27 letters of it, and
-// the lexer emitted `Operator(-) Word(e)` for every one. `internal/parse`
-// carried a `fileTests` table to glue the pair back together at parse time,
+// the lexer emitted `Operator(-) Word(e)` for every one. The parser
+// of the time carried a `fileTests` table to glue the pair back together at parse time,
 // which built the right tree and left the token stream wrong -- and the token
 // stream is what `conformance/mdtest/unary.md`'s "The file-test operators"
 // pins with `no operator whose text is "-"`.

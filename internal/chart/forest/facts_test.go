@@ -6,6 +6,7 @@ package forest
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -68,38 +69,19 @@ func TestOracleSubject(t *testing.T) {
 			{"kind":"anonhash","line":1,"end_line":1},{"kind":"anonhash","line":2,"end_line":2}]}`},
 		// Foo::bar is undeclared, so Parse decides its branch point as perl 5.42.0 does: its { a => 1 } opens a block
 		// (an indirect object's: Concise builds method_redir over the block's consts, and no anonhash), so no anonhash
-		// site; the call stays Unresolved, since resolve keeps more than one reading of it; the \@a is decided
+		// site, and no call's: the loaded scope holds no sub Foo::bar; the \@a is decided
 		{"ambiguous.pl", `{"ok":true,"prototypes":{},"call_sites":[
-			{"line":2,"end_line":2,"name":"Foo::bar","took_reference":false,"unresolved":true},
 			{"kind":"reference","line":3,"end_line":3,"took_reference":true}]}`},
-		// six such statements in a block: each Foo::bar stays Unresolved where its readings disagree, with no anonhash
-		// site, and the \@a every reading holds is decided, as is the one after the block; the block's 2^6 readings
+		// six such statements in a block: the \@a every reading holds is decided, as is the one after the block; the block's 2^6 readings
 		// no longer collapse once each { is decided (TestReadingsCollapse counts collapse on the plain lex)
 		{"collapsed.pl", `{"ok":true,"prototypes":{},"call_sites":[
-			{"line":2,"end_line":6,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"line":2,"end_line":6,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"line":2,"end_line":6,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"line":2,"end_line":6,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"line":2,"end_line":6,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"line":2,"end_line":6,"name":"Foo::bar","took_reference":false,"unresolved":true},
 			{"kind":"reference","line":2,"end_line":6,"took_reference":true},
 			{"kind":"reference","line":7,"end_line":7,"took_reference":true}]}`},
 		// eleven such statements: the block's readings exceed the limit and collapse under Parse (ten do not;
 		// TestSubjectFactsCollapsedFixture), so the collapsed statement hedges only what its readings disagree on
-		// (perigrin, 2026-11-16, "Narrow it"): each Foo::bar Unresolved, the \@a every reading holds decided;
+		// (perigrin, 2026-11-16, "Narrow it"): the \@a every reading holds is decided;
 		// collapsed.pl's six no longer collapse once each { is decided
 		{"collapsed11.pl", `{"ok":true,"prototypes":{},"call_sites":[
-			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
-			{"line":2,"end_line":7,"name":"Foo::bar","took_reference":false,"unresolved":true},
 			{"kind":"reference","line":2,"end_line":7,"took_reference":true},
 			{"kind":"reference","line":8,"end_line":8,"took_reference":true}]}`},
 		// under use utf8 a handle's name is runes, not bytes: perl reads <FÉ> as readline, not a glob
@@ -121,10 +103,11 @@ func TestOracleSubject(t *testing.T) {
 		// a name may open with a digit: perl reads <1> and <$1> as readline
 		{"digitreadline.pl", `{"ok":true,"prototypes":{},"call_sites":[
 			{"kind":"readline","line":1,"end_line":1},{"kind":"readline","line":2,"end_line":2}]}`},
-		// known limit (facts.go): the file's own r is read before the later import of R's r, so its call is decided
-		// on the file's declaration; perl applies the import's \@, reports prototypes {"r":"\\@"} and a \ on line 4
+		// the later import of R's r replaces the file's own: perl applies the import's \@ and builds a \ on line 4.
+		// Known limit (facts.go): perl reports prototypes {"r":"\\@"} too
 		{"own_then_import.pl", `{"ok":true,"prototypes":{},"call_sites":[
-			{"line":4,"end_line":4,"name":"r","took_reference":false}]}`},
+			{"line":4,"end_line":4,"name":"r","took_reference":false},
+			{"kind":"reference","line":4,"end_line":4,"took_reference":true}]}`},
 		// code interpolated in a heredoc body hedges every marker over its statement and the body's lines: perl
 		// reports the \ on line 3
 		{"heredoc.pl", `{"ok":true,"prototypes":{},"call_sites":[
@@ -178,6 +161,8 @@ func TestOracleSubject(t *testing.T) {
 			t.Fatalf("%s: the stated facts: %v", s.file, err)
 		}
 		want.KnowsCallSites, want.KnowsPrototypes = true, true
+		// the scope holds perl's own subs and each loaded module's under their full names; the samples state main's
+		maps.DeleteFunc(got.Prototypes, func(name, _ string) bool { return strings.Contains(name, "::") })
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: facts\n%s\nwant\n%s", s.file, out, s.want)
 		}

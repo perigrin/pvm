@@ -19,7 +19,6 @@ import (
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/prectab"
 	"tamarou.com/pvm/internal/chart/recognize"
-	"tamarou.com/pvm/internal/parse"
 )
 
 // toyTables is the tables of a toy grammar, one string per statement:
@@ -465,15 +464,11 @@ func TestForestFromChart(t *testing.T) {
 			if (f != nil) != c.Accepted() {
 				t.Fatalf("%s: forest %v where the chart's verdict is %v", p, f != nil, c.Accepted())
 			}
-			root, err := parse.ParseFileFrom(p, filepath.Join("..", "testdata", "guacamole", "stubs"))
-			if err != nil {
-				t.Fatal(err)
-			}
 			// perl refuses the feature-gated snippets with their feature on, which recognition cannot see and resolve does
 			gated := filepath.Base(filepath.Dir(p)) == "feature-gated"
 			// and a refused snippet recognition accepts by reading a word as a library operator, none of which is in scope
 			refused := strings.HasSuffix(filepath.Base(filepath.Dir(p)), "-refused")
-			if g, ref := Parse(tab, src, Scope{Imports: rdImports(parse.Imports(root))}); (g != nil) != (c.Accepted() && !gated) && !(refused && g == nil && ref.Reason == "scope") {
+			if g, ref := Parse(tab, src, LoadScope(src, "", filepath.Dir(p), filepath.Join("..", "testdata", "guacamole", "stubs"))); (g != nil) != (c.Accepted() && !gated) && !(refused && g == nil && ref.Reason == "scope") {
 				t.Fatalf("%s: Parse gives forest %v (%+v) where the chart's verdict is %v", p, g != nil, ref, c.Accepted())
 			}
 			if f == nil {

@@ -286,7 +286,7 @@ func TestNoFeatureSignaturesTurnsItOff(t *testing.T) {
 // without an error token.
 //
 // 46 declarations in that file alone, by the tighter grep; 11 T2 files
-// contain one. TestT2CoreParses cannot reach 100% while they mis-lex.
+// contain one.
 func TestProtoCorpusLexes(t *testing.T) {
 	root, files := corpusFiles(t)
 	var target string

@@ -26,7 +26,6 @@ cmd/ratchet/leo.go:measureLeo	unreachable: leo-disagree recognizes lex.Linear of
 cmd/ratchet/lex.go:lexMap	unreachable: the lex key's map of each corpus file's own plain lex (lexSides); it is passed no lattice
 cmd/ratchet/lex.go:lexOnDemand	unreachable: takes from lex.LexChoices the one path with nothing decided, the plain lex's own linear stream; it returns no lattice and is passed none
 cmd/ratchet/lex.go:lexUnmapped	unreachable: the lex-unmapped key lexes each corpus file whole with lex.Lex; it is passed no lattice
-cmd/ratchet/oracle.go:runtimeRequireLines	unreachable: reads the loader's Result.File, the path forest.Decide decided point by point in compile order (cmd/ratchet:TestRuntimeRequireLinesReadDecidedPath), built as lex.Linear of that one stream, so a node's From is a token index of it; it is passed no lattice
 cmd/ratchet/speed.go:measureBench	unreachable: lexes the file with lex.Lex itself and recognizes lex.Linear of that stream; it calls no Parse and is passed no lattice
 cmd/ratchet/speed.go:narrowedLattice	unreachable: lexes the file with lexOnDemand, one linear stream, and narrows it (forest.Narrow); it calls no Parse and is passed no lattice
 cmd/ratchet/speed.go:stageInput	unreachable: holds the stream and lattice narrowedLattice builds from the file's one linear stream (lexOnDemand); nothing gives it a Parse forest or a branching lattice
@@ -69,7 +68,6 @@ forest/forest.go:resolved	unreachable: resolves the forest of the linear lattice
 forest/resolve.go:LibraryOperators	unreachable: the ratchet's stage key and the V1 reference over a whole file's linear forest; Parse narrows before recognition instead (narrowLattice, edge by edge)
 forest/resolve.go:Narrow	forest:TestNarrowBranchingLattice
 forest/resolve.go:Resolve	unreachable: reads the forest, stream or spans of one linear path: forest.Parse decides every branch point and parses the one decided path (forest:TestFixupDecidedPointKeepsOneBranch), and nothing else builds a forest stage a branching lattice
-forest/resolve.go:StatementEnd	unreachable: the ratchet's scope key lexes the whole file with lex.Lex to find a statement's end; it is passed no lattice
 forest/resolve.go:deadPlugins	unreachable: read by libraryOperators, over a whole file's own stream, and by Resolved, over the one path forest.Decide decided
 forest/resolve.go:libraryOperators	unreachable: the ratchet's stage key and the V1 reference over a whole file's linear forest; Parse narrows before recognition instead (narrowLattice, edge by edge)
 forest/resolve.go:narrow	unreachable: narrows one stream's linear lattice (builtFrom); narrowLattice narrows a branching one only in forest's tests (TestNarrowBranchingLattice)

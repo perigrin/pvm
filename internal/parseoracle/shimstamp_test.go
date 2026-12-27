@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"tamarou.com/pvm/internal/parseoracle"
-	"tamarou.com/pvm/internal/perltest"
 )
 
 var (
@@ -117,23 +116,6 @@ func TestShimStampMismatchRebuilds(t *testing.T) {
 	// No corpus to rebuild from is an error too.
 	if err := parseoracle.RebuildShim(shimPerl(t, pin44.Interpreter), filepath.Join(t.TempDir(), "absent"), shim, pin44); err == nil {
 		t.Error("RebuildShim succeeded with no corpus to rebuild from")
-	}
-}
-
-// TestFixtureShimCarriesTheStamp: the gate's hand-built five-file shim
-// carries the stamp of the perl it was built for, so the gate's sweep,
-// which withholds the corpus on purpose, measures it rather than trying
-// to rebuild it.
-func TestFixtureShimCarriesTheStamp(t *testing.T) {
-	p := perltest.Perl{Path: shimPerl(t, pin44.Interpreter)}
-	shim := t.TempDir()
-	buildFixtureShim(t, p, shim, pin44.Revision)
-
-	if !parseoracle.ShimReady(shim, pin44) {
-		t.Error("the fixture shim is not ready for a pin naming the perl it was built for")
-	}
-	if parseoracle.ShimReady(shim, pin42) {
-		t.Error("the fixture shim is ready for a pin naming another perl")
 	}
 }
 

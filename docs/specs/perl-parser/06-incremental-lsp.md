@@ -3,6 +3,11 @@
 
 # Chapter 6: Incremental Parsing and LSP Architecture
 
+> `internal/parse/`, the recursive-descent parser this chapter cites, and the
+> lexer's `TokenCache`, which only it used, were
+> deleted on 2026-12-27; pvm parses with `internal/chart/`. Passages that
+> cite it are a record of that parser, not of code in the tree.
+
 This chapter is about architecture, not grammar. Chapters 1–5 tell you how to
 parse Perl once. This one tells you how to parse it again, ten milliseconds
 later, after the user typed one character — and how to wrap that in a language

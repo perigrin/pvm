@@ -1,4 +1,4 @@
-// ABOUTME: Caches perl's parse facts on a content hash so a corpus sweep can gate a commit.
+// ABOUTME: Caches perl's parse facts on a content hash so a repeated corpus run asks perl nothing twice.
 // ABOUTME: B::Concise costs ~600ms/file and its output is byte-identical across runs, so it is cacheable.
 
 package parseoracle
@@ -19,16 +19,13 @@ import (
 // Cache stores what perl said about a file, keyed on everything that can
 // change the answer.
 //
-// A full sweep costs ~6 minutes: B::Concise is ~600 ms on a real corpus file,
-// which is what stops the ratchet from running on every commit. Concise output
-// is byte-identical across runs (verified by md5 on repeated runs of the same
+// B::Concise is ~600 ms on a large corpus file. Its output is byte-identical across runs (verified by md5 on repeated runs of the same
 // input), so the answer for a given question is a constant and caching it is
 // correct rather than a source of stale results.
 //
 // Only Facts are cached, never verdicts. Facts depend on perl, which does not
-// change between commits; verdicts depend on our parser, which changes
-// constantly, and a cached verdict would hide exactly the movement the ratchet
-// exists to detect.
+// change between commits; verdicts depend on the subject, which is the
+// thing under test.
 //
 // There is no eviction, size cap, or TTL. The cache is bounded by the corpus:
 // one entry per (file content, identity), and a fixed corpus produces a fixed
@@ -48,7 +45,7 @@ type Cache struct {
 //   - Interpreter is perl's $]. A different perl parses differently; that is
 //     the whole reason corpus.pin records it.
 //   - Revision is the corpus checkout. It pins which files the answers are
-//     about, so a re-baselined corpus does not inherit the old one's cache.
+//     about, so a re-pinned corpus does not inherit the old one's cache.
 //   - Script is a hash of parse_facts.pl. The script is the measuring
 //     instrument: changing what it measures invalidates every prior answer,
 //     and a key that omits it silently returns facts the current script would
@@ -66,7 +63,7 @@ type CacheIdentity struct {
 // opposite, on the reasoning that CI would then spawn no perl — but the whole
 // oracle phase costs ~35 seconds cold across 620 files, which does not justify
 // carrying 620 files of perl output in the repo forever and re-churning them
-// on every re-baseline of the interpreter or the corpus pin.
+// on every change of the interpreter or the corpus pin.
 const DefaultCacheDir = "internal/parseoracle/testdata/oracle_cache"
 
 // OpenCache opens a cache at dir, deriving the identity from the interpreter
@@ -179,8 +176,8 @@ func readEntry(path string) (Facts, bool) {
 }
 
 // store writes an entry via a temp file and a rename, so a concurrent reader
-// sees either the previous entry or the complete new one. The sweep runs 24
-// workers and several may miss on the same content.
+// sees either the previous entry or the complete new one. A run has many
+// workers, and several may miss on the same content.
 func (c *Cache) store(path string, e entry) {
 	data, err := json.MarshalIndent(e, "", "  ")
 	if err != nil {

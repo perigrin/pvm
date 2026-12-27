@@ -1,10 +1,9 @@
-// ABOUTME: The oracle grading measure (spec §9.4): the chart and recursive descent graded per site against perl's committed facts.
-// ABOUTME: In-process, one recursive descent parse per file feeding both sides; summed into the oracle-* keys.
+// ABOUTME: The oracle grading measure (spec §9.4): the chart graded per site against perl's committed facts.
+// ABOUTME: In-process, over the three corpora whose facts are committed; summed into the oracle-* keys.
 
 package main
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -20,137 +19,64 @@ import (
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/load"
-	"tamarou.com/pvm/internal/chart/recognize"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/parseoracle"
 )
 
-// oracleCorpus is one committed facts file: its name in the split, the file, where each key's source sits, the
-// directories recursive descent searches after the file's own (rdRoots), and the @INC the chart's loader searches,
-// the invocation's that recorded the facts (corpusRoots), each file's working directory aside.
+// oracleCorpus is one committed facts file: its name in the split, the file, where each key's source sits, and the
+// @INC the chart's loader searches, the invocation's that recorded the facts (corpusRoots), each file's working
+// directory aside.
 type oracleCorpus struct {
 	name  string
 	facts string
 	path  func(key string) string
-	roots []string
 	inc   load.INC
 }
 
-// oracleSubject answers parseoracle's subject contract for one file, given recursive descent's resolved tree of it.
+// oracleSubject answers parseoracle's subject contract for one file.
 type oracleSubject struct {
 	name  string
-	facts func(path string, src []byte, rd *parse.Node, inc load.INC) parseoracle.SubjectFacts
+	facts func(path string, src []byte, inc load.INC) parseoracle.SubjectFacts
 	// refused is, for a subject that loads modules, each "module\treason" its loads refused, filled as it grades.
 	refused map[string]bool
 }
 
-// oracleGrading is each subject's sites per corpus, by bucket, the same split by marker, each subject's sites not
-// graded EXACT with their buckets, every module a loading subject refused, and the records whose file could not be
+// oracleGrading is each subject's sites per corpus, by bucket, the same split by marker, every module a loading subject refused, and the records whose file could not be
 // read.
 type oracleGrading struct {
 	Sites      map[string]map[string]parseoracle.Totals
 	Markers    map[string]map[string]map[parseoracle.Marker]parseoracle.Totals
-	Short      map[string]map[oracleSite][]parseoracle.Bucket
 	Refused    map[string]bool
 	Unreadable int
 }
 
-// oracleSite is one of perl's sites: its record's key, perl's line and the marker, with the corpus and file it is
-// in. Sites sharing all of them are counted together, as nothing tells them apart.
-type oracleSite struct {
-	Key    string
-	Line   int
-	Marker parseoracle.Marker
-	Corpus string
-	Path   string
-}
-
-// String is the site as the bar's lists name it, <key>:<line>:<marker>.
-func (s oracleSite) String() string { return fmt.Sprintf("%s:%d:%s", s.Key, s.Line, s.Marker) }
-
-// barLists are the bar's committed lists (testdata/m1a): the re-based sites and the refused modules, each as
-// "module\treason".
-type barLists struct {
-	Rebased []rebasedEntry
-	Refused map[string]bool
-}
-
-// rebasedEntry is one line of rebased-sites.txt: the site, its bucket under RD's scope and its cause (D18).
-type rebasedEntry struct{ Site, Bucket, Cause string }
-
-// readBarLists reads dir's refused-modules.txt (`<module>\t<reason>`) and rebased-sites.txt (`<site> <rd-bucket>
-// <cause>`), `#` lines comments in each. A list missing, or a line malformed, is an error, never an empty list.
-func readBarLists(dir string) (barLists, error) {
-	lists := barLists{Refused: map[string]bool{}}
-	lines := func(name string) ([]string, error) {
-		b, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			return nil, err
-		}
-		var out []string
-		for _, l := range strings.Split(string(b), "\n") {
-			if l != "" && !strings.HasPrefix(l, "#") {
-				out = append(out, l)
-			}
-		}
-		return out, nil
-	}
-	refused, err := lines("refused-modules.txt")
+// readRefusedModules reads refused-modules.txt (`<module>\t<reason>`) at path, `#` lines comments. A list missing, or a
+// line malformed, is an error, never an empty list.
+func readRefusedModules(path string) (map[string]bool, error) {
+	b, err := os.ReadFile(path)
 	if err != nil {
-		return barLists{}, err
+		return nil, err
 	}
-	for _, l := range refused {
+	listed := map[string]bool{}
+	for _, l := range textLines(string(b)) {
 		if m, r, ok := strings.Cut(l, "\t"); !ok || m == "" || r == "" {
-			return barLists{}, fmt.Errorf("refused-modules.txt: %q is not <module>\\t<reason>", l)
+			return nil, fmt.Errorf("%s: %q is not <module>\\t<reason>", path, l)
 		}
-		lists.Refused[l] = true
+		listed[l] = true
 	}
-	rebased, err := lines("rebased-sites.txt")
-	if err != nil {
-		return barLists{}, err
-	}
-	for _, l := range rebased {
-		f := strings.Fields(l)
-		if len(f) < 3 || !slices.Contains([]string{"exact", "wider", "wrong", "no-answer"}, f[1]) {
-			return barLists{}, fmt.Errorf("rebased-sites.txt: %q is not <site> <rd-bucket> <cause>", l)
-		}
-		lists.Rebased = append(lists.Rebased, rebasedEntry{f[0], f[1], strings.Join(f[2:], " ")})
-	}
-	return lists, nil
+	return listed, nil
 }
 
-// checkRebased holds a re-based site to §3's one cause, from the tree: "run-time require at line N", where src's
-// forest, as the loader decides it, holds a run-time require at line N (runtimeRequireLines) at or before the site's
-// line.
-func checkRebased(e rebasedEntry, src []byte) error {
-	i := strings.LastIndexByte(e.Site, ':')
-	j := strings.LastIndexByte(e.Site[:max(i, 0)], ':')
-	site, err := strconv.Atoi(e.Site[j+1 : max(i, j+1)])
-	if i < 0 || j < 0 || err != nil {
-		return fmt.Errorf("%s: not <key>:<line>:<marker>", e.Site)
-	}
-	var n int
-	if _, err := fmt.Sscanf(e.Cause, "run-time require at line %d", &n); err != nil || e.Cause != fmt.Sprintf("run-time require at line %d", n) {
-		return fmt.Errorf("%s: cause %q is not a run-time require (§3)", e.Site, e.Cause)
-	}
-	if n > site || !slices.Contains(runtimeRequireLines(load.Load(src), src), n) {
-		return fmt.Errorf("%s: the file holds no run-time require at line %d, at or before the site", e.Site, n)
-	}
-	return nil
-}
-
-// oracleCorpora are the committed facts (testdata/oracle) over the files they were taken from, with recursive
-// descent's roots (rdRoots) and each corpus's invocation @INC (withRoots).
+// oracleCorpora are the committed facts (testdata/oracle) over the files they were taken from, each with its
+// invocation @INC (withRoots).
 func oracleCorpora() ([]oracleCorpus, error) {
 	dir := filepath.Join(testdata, "oracle")
 	under := func(root, prefix string) func(string) string {
 		return func(k string) string { return filepath.Join(root, strings.TrimPrefix(k, prefix)) }
 	}
 	return withRoots([]oracleCorpus{
-		{name: "in-tree", facts: filepath.Join(dir, "in-tree.txt"), path: under("", ""), roots: rdRoots("in-tree")},
-		{name: "T1", facts: filepath.Join(dir, "t1.txt"), path: under(t1Dir(), "T1/"), roots: rdRoots("T1")},
-		{name: "perl.git", facts: filepath.Join(dir, "perlgit.txt"), path: under(filepath.Join(perl5Root(), "t"), "perlgit/"),
-			roots: rdRoots("perl.git")},
+		{name: "in-tree", facts: filepath.Join(dir, "in-tree.txt"), path: under("", "")},
+		{name: "T1", facts: filepath.Join(dir, "t1.txt"), path: under(t1Dir(), "T1/")},
+		{name: "perl.git", facts: filepath.Join(dir, "perlgit.txt"), path: under(filepath.Join(perl5Root(), "t"), "perlgit/")},
 	})
 }
 
@@ -167,47 +93,16 @@ func withRoots(corpora []oracleCorpus) ([]oracleCorpus, error) {
 	return corpora, nil
 }
 
-// defaultSubjects are the chart under its own scope, chartScope's (the loader's over the file, on its corpus's @INC; M1a
-// D4, D6), the chart under the scope recursive descent's tree resolves (rdScope), reported beside it until §3's bar is
-// met, and recursive descent itself, answering as internal/parse/cmd/subject does.
-func defaultSubjects(tab *grammar.Tables) []oracleSubject {
+// chartSubject is the chart under its own scope, chartScope's: the loader's over the file, on its corpus's @INC.
+func chartSubject(tab *grammar.Tables) oracleSubject {
 	refused := map[string]bool{}
-	return []oracleSubject{
-		{name: "chart", refused: refused, facts: func(path string, src []byte, _ *parse.Node, inc load.INC) parseoracle.SubjectFacts {
-			sc, ref := chartScope(src, inc)
-			for _, r := range ref {
-				refused[r] = true
-			}
-			return forest.SubjectFacts(tab, src, path, sc)
-		}},
-		{name: "chart-rdscope", facts: func(path string, src []byte, rd *parse.Node, inc load.INC) parseoracle.SubjectFacts {
-			sc, _ := chartScope(src, inc)
-			return forest.SubjectFacts(tab, src, path, rdScope(tab, src, rd, sc.Hints...))
-		}},
-		{name: "rd", facts: func(path string, src []byte, rd *parse.Node, _ load.INC) parseoracle.SubjectFacts {
-			return rdFacts(path, src, rd)
-		}},
-	}
-}
-
-// rdFacts is internal/parse/cmd/subject's answer, in-process: OK, every import's known prototype, and parse.Sites
-// renumbered by parse.PerlLines, dropping a site a #line directive moved into another file.
-func rdFacts(path string, src []byte, rd *parse.Node) parseoracle.SubjectFacts {
-	facts := parseoracle.SubjectFacts{OK: true, Prototypes: map[string]string{}, CallSites: []parseoracle.SubjectCallSite{}}
-	for name, imp := range parse.Imports(rd) {
-		if imp.PrototypeKnown && imp.Prototype != "" {
-			facts.Prototypes[name] = strings.TrimSuffix(strings.TrimPrefix(imp.Prototype, "("), ")")
+	return oracleSubject{name: "chart", refused: refused, facts: func(path string, src []byte, inc load.INC) parseoracle.SubjectFacts {
+		sc, ref := chartScope(src, inc)
+		for _, r := range ref {
+			refused[r] = true
 		}
-	}
-	line, own := parse.PerlLines(src, path)
-	for _, s := range parse.Sites(rd, src) {
-		end := max(s.EndLine, s.Line)
-		if own[s.Line] && own[end] {
-			s.Line, s.EndLine = line[s.Line], line[end]
-			facts.CallSites = append(facts.CallSites, s)
-		}
-	}
-	return facts
+		return forest.SubjectFacts(tab, src, path, sc)
+	}}
 }
 
 // gradeOracle grades each subject on every record of every corpus with parseoracle.CompareFacts, counting perl's
@@ -219,16 +114,14 @@ func gradeOracle(corpora []oracleCorpus, subjects []oracleSubject, stderr io.Wri
 		return oracleGrading{}, errors.New("oracle grading: no corpus")
 	}
 	g := oracleGrading{Sites: map[string]map[string]parseoracle.Totals{}, Markers: map[string]map[string]map[parseoracle.Marker]parseoracle.Totals{},
-		Short: map[string]map[oracleSite][]parseoracle.Bucket{}, Refused: map[string]bool{}}
+		Refused: map[string]bool{}}
 	for _, s := range subjects {
 		clear(s.refused)
-		g.Short[s.name] = map[oracleSite][]parseoracle.Bucket{}
 		g.Sites[s.name], g.Markers[s.name] = map[string]parseoracle.Totals{}, map[string]map[parseoracle.Marker]parseoracle.Totals{}
 		for _, c := range corpora {
 			g.Markers[s.name][c.name] = map[parseoracle.Marker]parseoracle.Totals{}
 		}
 	}
-	session := parse.NewSession()
 	for _, c := range corpora {
 		of, err := chart.ReadOracleFacts(c.facts)
 		if err != nil {
@@ -241,18 +134,15 @@ func gradeOracle(corpora []oracleCorpus, subjects []oracleSubject, stderr io.Wri
 			path := c.path(rec.Key)
 			inc := c.inc
 			inc.Cwd = workingDir(path)
-			src, err := os.ReadFile(path)
-			var rd *parse.Node
-			if err != nil {
+			src, readErr := os.ReadFile(path)
+			if readErr != nil {
 				g.Unreadable++
-				fmt.Fprintf(stderr, "oracle-grade: unreadable %s: %v\n", rec.Key, err)
-			} else {
-				rd = session.ParseSourceFrom(path, src, c.roots...)
+				fmt.Fprintf(stderr, "oracle-grade: unreadable %s: %v\n", rec.Key, readErr)
 			}
 			for _, s := range subjects {
 				v := parseoracle.Verdict{Bucket: parseoracle.BucketNoAnswer, Marker: parseoracle.MarkerNone}
-				if rd != nil {
-					sf := s.facts(path, src, rd, inc)
+				if readErr == nil {
+					sf := s.facts(path, src, inc)
 					// what parseoracle's decoder marks: a nil list is a question not answered
 					sf.KnowsCallSites, sf.KnowsPrototypes = sf.CallSites != nil, sf.Prototypes != nil
 					v = parseoracle.CompareFacts(rec.Facts, sf)
@@ -271,19 +161,6 @@ func gradeOracle(corpora []oracleCorpus, subjects []oracleSubject, stderr io.Wri
 					g.Markers[s.name][c.name][m] = mt
 				}
 				g.Sites[s.name][c.name] = t
-				if v.Bucket == parseoracle.BucketNoAnswer && v.Marker == parseoracle.MarkerNone {
-					for m, lines := range rec.Facts.Sites {
-						for _, l := range lines {
-							site := oracleSite{rec.Key, l, m, c.name, path}
-							g.Short[s.name][site] = append(g.Short[s.name][site], parseoracle.BucketNoAnswer)
-						}
-					}
-				} else {
-					for _, f := range v.Findings {
-						site := oracleSite{rec.Key, f.Line, f.Marker, c.name, path}
-						g.Short[s.name][site] = append(g.Short[s.name][site], f.Bucket)
-					}
-				}
 				for _, f := range v.Findings {
 					if f.Bucket == parseoracle.BucketWrong {
 						fmt.Fprintf(stderr, "oracle-grade: %s WRONG %s:%d %s\n", s.name, path, f.Line, f.Marker)
@@ -298,212 +175,45 @@ func gradeOracle(corpora []oracleCorpus, subjects []oracleSubject, stderr io.Wri
 	return g, nil
 }
 
-// barLost are the sites the chart grades EXACT under RD's scope and not under its own, each once per site it lost,
-// less one for each listed re-based site: per site, so a site gained elsewhere never offsets one lost (M1a D4).
-func barLost(g oracleGrading, rebased []rebasedEntry) []oracleSite {
-	rd, own := g.Short["chart-rdscope"], g.Short["chart"]
-	left := map[string]int{}
-	for _, e := range rebased {
-		left[e.Site]++
-	}
-	var lost []oracleSite
-	for _, s := range slices.SortedFunc(maps.Keys(own), compareSites) {
-		for range len(own[s]) - len(rd[s]) {
-			if left[s.String()] > 0 {
-				left[s.String()]--
-				continue
-			}
-			lost = append(lost, s)
-		}
-	}
-	return lost
-}
-
-func compareSites(a, b oracleSite) int {
-	return cmp.Or(strings.Compare(a.Key, b.Key), cmp.Compare(a.Line, b.Line), strings.Compare(string(a.Marker), string(b.Marker)))
-}
-
-// reportBar names on stderr each lost site, with the bucket its own scope gives it and its cause, and each refused
-// module lists does not hold, and returns how many of each: bar-lost and refused-unlisted.
-func reportBar(g oracleGrading, corpora []oracleCorpus, lists barLists, stderr io.Writer) (lost, unlisted int) {
-	incs := map[string]load.INC{}
-	for _, c := range corpora {
-		incs[c.name] = c.inc
-	}
-	sites := barLost(g, lists.Rebased)
-	for _, s := range sites {
-		short := g.Short["chart"][s]
-		fmt.Fprintf(stderr, "oracle-grade: bar-lost %s chart-rdscope exact chart %s cause %s\n", s, bucketName(short[len(short)-1]),
-			lostCause(s, incs[s.Corpus]))
-	}
+// refusedUnlisted names on stderr each refused module listed does not hold, and returns how many.
+func refusedUnlisted(g oracleGrading, listed map[string]bool, stderr io.Writer) int {
+	n := 0
 	for _, r := range slices.Sorted(maps.Keys(g.Refused)) {
-		if !lists.Refused[r] {
-			unlisted++
+		if !listed[r] {
+			n++
 			module, reason, _ := strings.Cut(r, "\t")
 			fmt.Fprintf(stderr, "oracle-grade: refused-unlisted %s %s\n", module, reason)
 		}
 	}
-	return len(sites), unlisted
+	return n
 }
 
-// bucketName is a bucket as the oracle-grade lines name it.
-func bucketName(b parseoracle.Bucket) string {
-	return [...]string{parseoracle.BucketExact: "exact", parseoracle.BucketWider: "wider", parseoracle.BucketWrong: "wrong",
-		parseoracle.BucketNoAnswer: "no-answer"}[b]
-}
-
-// lostCause is why the loader's scope may not give what RD's gave at site, read from the loader's result for its
-// file, on its corpus's invocation @INC inc: each module refused, and each import left unread (the read-side gaps
-// load.Result.Parse adds among them), BEGIN block skipped or run-time require (runtimeRequireLines) at or before the
-// site's line; "no loader gap" where there is none.
-func lostCause(site oracleSite, inc load.INC) string {
-	src, err := os.ReadFile(site.Path)
-	if err != nil {
-		return err.Error()
-	}
-	line := func(pos int) int { return 1 + strings.Count(string(src[:min(pos, len(src))]), "\n") }
-	inc.Cwd = workingDir(site.Path)
-	res := loadCounted(src, inc)
-	if tab, err := recognize.Embedded(); err == nil {
-		res.Parse(tab, src) // the read-side loader gaps join Unread, refused or not
-	}
-	var causes []string
-	for _, r := range res.Refused {
-		causes = append(causes, fmt.Sprintf("refused %s: %s", r.Module, r.Reason))
-	}
-	for _, u := range res.Unread {
-		if l := line(u.Pos); l <= site.Line {
-			causes = append(causes, strings.Join(strings.Fields(fmt.Sprintf("unread %s %s at line %d:", u.Module, u.Name, l)), " ")+" "+u.Reason)
-		}
-	}
-	for _, sk := range res.Skipped {
-		if sk.Line <= site.Line {
-			causes = append(causes, fmt.Sprintf("skipped BEGIN at line %d: %s", sk.Line, sk.Reason))
-		}
-	}
-	for _, l := range runtimeRequireLines(res, src) {
-		if l <= site.Line {
-			causes = append(causes, fmt.Sprintf("run-time require at line %d", l))
-		}
-	}
-	if len(causes) == 0 {
-		return "no loader gap"
-	}
-	return strings.Join(slices.Compact(causes), "; ")
-}
-
-// runtimeRequireLines are the lines where a run-time `require` starts in src, read from the chart's forest of it as
-// res, the loader's result for src, decided it (load.Result.File: every branch point decided in compile order, since
-// load.Build alone has no scope to decide with), never a pattern (F6): a term `KW_REQUIRE ...` outside every BEGIN
-// block, one in a sub body included, as perl's compiler sees nothing of either.
-func runtimeRequireLines(res *load.Result, src []byte) []int {
-	b := res.File
-	tab, err := recognize.Embedded()
-	if b == nil || b.Forest == nil || err != nil {
-		return nil
-	}
-	fo, s := b.Forest, b.Stream
-	id := func(name string) int32 {
-		return int32(slices.IndexFunc(tab.Symbols, func(x grammar.TableSymbol) bool { return x.Name == name }))
-	}
-	term, kw, trad, sig := id("term"), int(id("KW_REQUIRE")), id("bare_statement_sub_traditional"), id("bare_statement_sub_signature")
-	text := func(k int32) string {
-		if int(k) >= len(s.Tokens) {
-			return ""
-		}
-		t := s.Raw[s.Tokens[k].Index]
-		return string(src[t.Start:t.End])
-	}
-	var begins [][2]int32
-	var requires []int32
-	for _, nd := range fo.Nodes {
-		switch nd.Sym {
-		case trad, sig:
-			k := nd.From
-			if text(k) == "sub" {
-				k++
-			}
-			if text(k) == "BEGIN" {
-				begins = append(begins, [2]int32{nd.From, nd.To})
-			}
-		case term:
-			for x := nd.Alt; x != 0; x = fo.Alts[x].Next {
-				if rhs := tab.Rules[fo.Alts[x].Rule].RHS; len(rhs) > 0 && rhs[0] == kw {
-					requires = append(requires, nd.From)
-					break
-				}
-			}
-		}
-	}
-	var lines []int
-	for _, k := range requires {
-		if !slices.ContainsFunc(begins, func(b [2]int32) bool { return b[0] <= k && k < b[1] }) {
-			lines = append(lines, 1+strings.Count(string(src[:s.Raw[s.Tokens[k].Index].Start]), "\n"))
-		}
-	}
-	slices.Sort(lines)
-	return slices.Compact(lines)
-}
-
-// measureOracle adds the oracle keys: the chart's WRONG and EXACT sites under its own scope and recursive descent's
-// EXACT ones, summed over every corpus, and the scope figures (M1a D4, D6): the chart-rdscope subject's EXACT sites, the bar's lost
-// sites less lists' re-based ones, and the refusals lists does not hold, each named on stderr. A facts file it cannot
-// read is an error, never a 0.
-func measureOracle(corpora []oracleCorpus, subjects []oracleSubject, lists barLists, measured map[string]string, stderr io.Writer) error {
+// measureOracle adds the oracle keys: the chart's WRONG and EXACT sites under its own scope, summed over every corpus,
+// and the refusals listed does not hold, each named on stderr. A facts file it cannot read is an error, never a 0.
+func measureOracle(corpora []oracleCorpus, subjects []oracleSubject, listed map[string]bool, measured map[string]string, stderr io.Writer) error {
 	g, err := gradeOracle(corpora, subjects, stderr)
 	if err != nil {
 		return err
 	}
-	var wrong, chartExact, rdExact, rdScopeExact int
+	var wrong, exact int
 	for _, c := range corpora {
 		wrong += g.Sites["chart"][c.name][parseoracle.BucketWrong]
-		chartExact += g.Sites["chart"][c.name][parseoracle.BucketExact]
-		rdExact += g.Sites["rd"][c.name][parseoracle.BucketExact]
-		rdScopeExact += g.Sites["chart-rdscope"][c.name][parseoracle.BucketExact]
+		exact += g.Sites["chart"][c.name][parseoracle.BucketExact]
 	}
-	lost, unlisted := reportBar(g, corpora, lists, stderr)
-	measured["oracle-wrong"], measured["oracle-exact-chart"], measured["oracle-exact-rd"] =
-		strconv.Itoa(wrong), strconv.Itoa(chartExact), strconv.Itoa(rdExact)
-	measured["oracle-exact-chart-rdscope"], measured["oracle-bar-lost"], measured["loader-refused-unlisted"] =
-		strconv.Itoa(rdScopeExact), strconv.Itoa(lost), strconv.Itoa(unlisted)
+	measured["oracle-wrong"], measured["oracle-exact-chart"] = strconv.Itoa(wrong), strconv.Itoa(exact)
+	measured["loader-refused-unlisted"] = strconv.Itoa(refusedUnlisted(g, listed, stderr))
 	return nil
 }
 
-// barRDScope is the §3 bar bar-rdscope.txt records: the sum of its chart lines' exact counts.
-func barRDScope(path string) (int, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return 0, err
-	}
-	sum, n := 0, 0
-	for _, l := range strings.Split(string(b), "\n") {
-		if f := strings.Fields(l); len(f) == 11 && f[0] == "oracle-grade:" && f[1] == "chart" && f[3] == "exact" {
-			v, err := strconv.Atoi(f[4])
-			if err != nil {
-				return 0, fmt.Errorf("%s: %q: %w", path, l, err)
-			}
-			sum, n = sum+v, n+1
-		}
-	}
-	if n == 0 {
-		return 0, fmt.Errorf("%s holds no chart line", path)
-	}
-	return sum, nil
-}
-
-// printOracle runs gradeOracle over oracleCorpora and prints, per subject and corpus, "oracle-grade: <subject>
-// <corpus> exact <n> wider <n> wrong <n> no-answer <n>", the same per marker as "oracle-grade: <subject> <corpus>
+// printOracle runs gradeOracle over oracleCorpora and prints, per corpus, "oracle-grade: chart
+// <corpus> exact <n> wider <n> wrong <n> no-answer <n>", the same per marker as "oracle-grade: chart <corpus>
 // <marker> exact ...", then the unreadable records and the run time; 2 on an error.
 func printOracle(g *grammar.Grammar, ref []grammar.Entry) int {
 	start := time.Now()
 	corpora, err := oracleCorpora()
-	var lists barLists
+	var listed map[string]bool
 	if err == nil {
-		lists, err = readBarLists(filepath.Join(testdata, "m1a"))
-	}
-	var bar int
-	if err == nil {
-		bar, err = barRDScope(filepath.Join(testdata, "m1a", "bar-rdscope.txt"))
+		listed, err = readRefusedModules(filepath.Join(testdata, "m1a", "refused-modules.txt"))
 	}
 	var tab *grammar.Tables
 	if err == nil {
@@ -511,26 +221,23 @@ func printOracle(g *grammar.Grammar, ref []grammar.Entry) int {
 	}
 	var got oracleGrading
 	if err == nil {
-		got, err = gradeOracle(corpora, defaultSubjects(tab), os.Stderr)
+		got, err = gradeOracle(corpora, []oracleSubject{chartSubject(tab)}, os.Stderr)
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "oracle-grade: %v\n", err)
 		return 2
 	}
-	for _, s := range []string{"chart", "chart-rdscope", "rd"} {
-		for _, c := range corpora {
-			t := got.Sites[s][c.name]
-			fmt.Printf("oracle-grade: %s %s exact %d wider %d wrong %d no-answer %d\n", s, c.name, t[parseoracle.BucketExact],
-				t[parseoracle.BucketWider], t[parseoracle.BucketWrong], t[parseoracle.BucketNoAnswer])
-			for _, m := range parseoracle.Markers {
-				t := got.Markers[s][c.name][m]
-				fmt.Printf("oracle-grade: %s %s %s exact %d wider %d wrong %d no-answer %d\n", s, c.name, m, t[parseoracle.BucketExact],
-					t[parseoracle.BucketWider], t[parseoracle.BucketWrong], t[parseoracle.BucketNoAnswer])
-			}
+	line := func(name string, t parseoracle.Totals) {
+		fmt.Printf("oracle-grade: chart %s exact %d wider %d wrong %d no-answer %d\n", name, t[parseoracle.BucketExact],
+			t[parseoracle.BucketWider], t[parseoracle.BucketWrong], t[parseoracle.BucketNoAnswer])
+	}
+	for _, c := range corpora {
+		line(c.name, got.Sites["chart"][c.name])
+		for _, m := range parseoracle.Markers {
+			line(c.name+" "+string(m), got.Markers["chart"][c.name][m])
 		}
 	}
-	lost, unlisted := reportBar(got, corpora, lists, os.Stderr)
-	fmt.Printf("oracle-grade: bar-lost %d\noracle-grade: bar-rdscope %d\noracle-grade: refused-unlisted %d\n", lost, bar, unlisted)
+	fmt.Printf("oracle-grade: refused-unlisted %d\n", refusedUnlisted(got, listed, os.Stderr))
 	fmt.Printf("oracle-grade: unreadable %d\noracle-grade: seconds %.1f\n", got.Unreadable, time.Since(start).Seconds())
 	return 0
 }

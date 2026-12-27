@@ -1,5 +1,5 @@
-// ABOUTME: A module's facts, as RD's moduleFacts holds them, read from its .tpm or from its chart forest.
-// ABOUTME: And one use applied to them: what it imports, and what it leaves unread, with RD's import rules.
+// ABOUTME: A module's facts, read from its .tpm or from its chart forest.
+// ABOUTME: And one use applied to them: what it imports, and what it leaves unread.
 
 package load
 
@@ -19,7 +19,7 @@ import (
 	"tamarou.com/pvm/internal/types"
 )
 
-// Facts are what one module says about itself, every field RD's moduleFacts holds: @EXPORT and @EXPORT_OK names
+// Facts are what one module says about itself: @EXPORT and @EXPORT_OK names
 // (Exports), @EXPORT's alone (Defaults), each declared sub's prototype in parentheses ("" for none), %EXPORT_TAGS
 // where literal; Opaque where an export list is computed, Dynamic where something may define subs unseen (its own
 // import, a base other than Exporter, a glob assigned under a computed name), Builder for a Test::Builder::Module
@@ -118,7 +118,7 @@ func qualified(pkg, name string) string {
 	return name
 }
 
-// declarationFacts are a `.tpm`'s facts, its packages' taken together as RD's readDeclaration keys nothing by
+// declarationFacts are a `.tpm`'s facts, its packages' taken together, keyed by no
 // package.
 func declarationFacts(f *tpm.Facts) *Facts {
 	out := &Facts{Protos: map[string]string{}, Declared: true, Subs: map[string]subDef{}}
@@ -190,7 +190,7 @@ func declarationFacts(f *tpm.Facts) *Facts {
 }
 
 // addXS adds the subs a module's XS source implements (xsSubs): a sub it declares in Perl keeps that
-// prototype, and a package its XS names beyond the module's own is one of its packages, as RD's resolver adds them.
+// prototype, and a package its XS names beyond the module's own is one of its packages.
 func (f *Facts) addXS(module string, subs map[string]string) {
 	for _, name := range slices.Sorted(maps.Keys(subs)) {
 		proto := subs[name]
@@ -211,8 +211,8 @@ func (f *Facts) addXS(module string, subs map[string]string) {
 }
 
 // readSource is a module's facts from its source: its forest built first, narrowed to an empty scope, its use
-// statements and BEGIN blocks read from it and loaded, the forest resolved under them (forest.Resolve), RD's
-// moduleFacts read from it, and what its own top-level requires and imports define added. A module the chart refuses
+// statements and BEGIN blocks read from it and loaded, the forest resolved under them (forest.Resolve), its
+// facts read from it, and what its own top-level requires and imports define added. A module the chart refuses
 // is not read, and the reason says where and why.
 func (s *session) readSource(module string, src []byte, pos []int32) (*Facts, string) {
 	tab, err := s.tables()
@@ -436,10 +436,10 @@ func (s *session) define(sc *fileScope, e *entry, u use, used bool) {
 	}
 }
 
-// xsLoaders are the words that load a module's C code, RD's.
+// xsLoaders are the words that load a module's C code.
 var xsLoaders = map[string]bool{"XSLoader::load": true, "bootstrap": true, "DynaLoader::bootstrap": true, "bootstrap_inherit": true}
 
-// noteBase is RD's: Exporter's import is the one the export lists describe, Test::Builder::Module's is modelled, and
+// noteBase notes a base class: Exporter's import is the one the export lists describe, Test::Builder::Module's is modelled, and
 // any other base's may define subs unseen.
 func noteBase(name string, facts *Facts) {
 	if name != "-norequire" {
@@ -454,7 +454,7 @@ func noteBase(name string, facts *Facts) {
 	}
 }
 
-// quietPragmas are RD's: the core pragmas whose import defines no sub in the caller.
+// quietPragmas are the core pragmas whose import defines no sub in the caller.
 var quietPragmas = map[string]bool{
 	"strict": true, "warnings": true, "utf8": true, "open": true,
 	"vars": true, "feature": true, "lib": true, "integer": true,
@@ -527,12 +527,11 @@ func (sc *fileScope) notRead(module string, pos int, pkg string) {
 	sc.makes([]string{lex.AnyStash}, module, pos, pkg)
 }
 
-// scope is a parsed module's forest.Scope: its imports file-wide, at position 0 and keyed as RD keys them, the name in
-// main and qualified in any other package (forest.Import's package ""). A later import of a name replaces an earlier,
-// as RD's table does.
-// shortcut: file-wide, as the ratchet's conversion of RD's scope is, and without the library operators, which no
-// shipped .tpm declares; a module needing one is refused rather than read wrongly. Upgrade with the ratchet's scope
-// swap, giving each declaration its Pos and Package.
+// scope is a parsed module's forest.Scope: its imports file-wide, at position 0 and keyed by the name in
+// main and qualified in any other package (forest.Import's package ""). A later import of a name replaces an earlier.
+// shortcut: file-wide, and without the library operators, which no
+// shipped .tpm declares; a module needing one is refused rather than read wrongly. Upgrade by
+// giving each declaration its Pos and Package.
 func (sc *fileScope) scope() forest.Scope {
 	index := map[string]int{}
 	var imports []forest.Import
@@ -1218,13 +1217,13 @@ type imported struct {
 	subDef
 }
 
-// importsFrom is RD's: one use applied to a module's facts. A bare use imports @EXPORT; a list names :DEFAULT (that),
+// importsFrom is one use applied to a module's facts. A bare use imports @EXPORT; a list names :DEFAULT (that),
 // a tag (its names), a name, or a negation or pattern (nothing). A name exported is the sub of that name in module's
 // package, with the prototype the module gives it (Facts.Subs, a glob assignment's or an import's included); one
 // never declared has an unknown prototype where the module loads C or anything it defines is a gap, and none otherwise.
 // A name the module does not export is not imported,
 // as Exporter refuses it (measured on 5.42.0, `"h" is not exported by the M module`), and is returned in refused,
-// never as a declaration; RD imports one from a source module with its sub's prototype or an unknown one.
+// never as a declaration.
 func importsFrom(facts *Facts, module string, list []string, listGiven bool) (out []imported, refused []string) {
 	if facts.Opaque {
 		return nil, nil
@@ -1264,7 +1263,7 @@ func importsFrom(facts *Facts, module string, list []string, listGiven bool) (ou
 	return out, refused
 }
 
-// builderImportList is RD's: a Test::Builder::Module subclass's list, whose `import => [...]` names are imported and
+// builderImportList reads a Test::Builder::Module subclass's list, whose `import => [...]` names are imported and
 // everything else is plan()'s. given is false with no import pair, ok false where a pair's names are not literal.
 func builderImportList(list []item, listGiven bool) (names []string, given, ok bool) {
 	if !listGiven {
@@ -1291,7 +1290,7 @@ func builderImportList(list []item, listGiven bool) (names []string, given, ok b
 	return names, given, true
 }
 
-// alteringKey is RD's: the first optional scalar parameter of a declared import, the key whose presence changes
+// alteringKey is the first optional scalar parameter of a declared import, the key whose presence changes
 // what it installs (perigrin, 2026-10-20: "the signature names the keys").
 func alteringKey(sig types.Signature) (string, bool) {
 	for _, p := range sig.Params {

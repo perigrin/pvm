@@ -4,17 +4,14 @@
 package chart
 
 import (
-	"maps"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/forest"
-	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/load"
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/declarations"
 )
 
 // libopsScope is src's Scope with the libops fixture modules declared and nothing else loadable, as the ratchet's
@@ -22,7 +19,7 @@ import (
 // module switching its operators off from its own.
 func libopsScope(t *testing.T, src string) forest.Scope {
 	t.Helper()
-	t.Cleanup(parse.OverlayDeclarations(os.DirFS("testdata/libops")))
+	t.Cleanup(declarations.OverlayDeclarations(os.DirFS("testdata/libops")))
 	res := load.Load([]byte(src))
 	var scope forest.Scope
 	for _, d := range res.Decls {
@@ -32,39 +29,6 @@ func libopsScope(t *testing.T, src string) forest.Scope {
 	for _, op := range res.Operators {
 		scope.LibraryOperators = append(scope.LibraryOperators, forest.LibraryOperator{Name: op.Name, Level: op.Level,
 			Pos: op.Pos, Off: op.Off})
-	}
-	return scope
-}
-
-// rdScope is RD's scope over root, src's tree, in the chart's types, as cmd/ratchet's rdScope converts it: the imports
-// file-wide, each at position 0 keyed by name as parse.Imports keys it, and each library operator from the end of the
-// statement starting at its From (forest.StatementEnd), placed by RD's binding powers against grammar.PlugopAnchors'.
-func rdScope(t *testing.T, src []byte, root *parse.Node) forest.Scope {
-	t.Helper()
-	var scope forest.Scope
-	imports := parse.Imports(root)
-	for _, name := range slices.Sorted(maps.Keys(imports)) {
-		im := imports[name]
-		scope.Imports = append(scope.Imports, forest.Import{Name: name, Prototype: im.Prototype,
-			PrototypeKnown: im.PrototypeKnown, Local: im.Local})
-	}
-	ops := parse.LibraryOperators(root)
-	if len(ops) == 0 {
-		return scope
-	}
-	tab, err := committed()
-	if err != nil {
-		t.Fatal(err)
-	}
-	anchors := map[string]int{}
-	for _, a := range grammar.PlugopAnchors() {
-		if info, ok := parse.InfixInfo(a); ok {
-			anchors[a] = info.BP
-		}
-	}
-	for _, op := range ops {
-		scope.LibraryOperators = append(scope.LibraryOperators, forest.LibraryOperator{Name: op.Name,
-			Pos: forest.StatementEnd(tab, src, op.From), Level: grammar.LibraryLevel{Class: op.Class, Level: op.Info.BP, Anchors: anchors}})
 	}
 	return scope
 }
@@ -145,13 +109,13 @@ func TestLibraryOperatorsAsPerl(t *testing.T) {
 		"1 * 2 ⊕ 3 + 4;":         "(((1 * 2) ⊕ 3) + 4)",
 		"$a ⊕ $b ** 2;":          "($a ⊕ ($b ** 2))",
 		"1 CORE 2;":              "(1 CORE 2)", // a word a class names (PRIVATEREF), still a plugin's: yyl_keylookup
-		// The parity limit: recursive descent places ⊕ between + and *, so it groups (1 ⊕ (2 * 3)) there; perl has no
-		// bucket between, and tokentype_for_plugop's <= puts it at PLUGIN_MUL_OP, so it groups ((1 ⊕ 2) * 3) here.
+		// ⊕ is declared between + and *; perl has no bucket between, and tokentype_for_plugop's <= puts it at
+		// PLUGIN_MUL_OP, so it groups ((1 ⊕ 2) * 3), not (1 ⊕ (2 * 3)).
 		"1 ⊕ 2 * 3;":     "((1 ⊕ 2) * 3)",
 		"1 + 2 ⊕ 3 * 4;": "(1 + ((2 ⊕ 3) * 4))",
-		// The parity limit at LOW: recursive descent groups ($a lowop ($b or $c)).
+		// LOW: not ($a lowop ($b or $c)).
 		"$a lowop $b or $c;": "(($a lowop $b) or $c)",
-		// The parity limit at =='s level (EQUALITY, ORDERING, :equiv(==)): recursive descent groups (($a < $b) same $c).
+		// =='s level (EQUALITY, ORDERING, :equiv(==)): not (($a < $b) same $c).
 		"$a < $b same $c;": "($a < ($b same $c))",
 	} {
 		if got := grouping(t, use+src); !strings.Contains(got, want) {

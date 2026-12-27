@@ -24,8 +24,8 @@ checked against perl before anyone relies on it. The suite is written to
 describe Perl rather than one implementation of it, which is exactly what a
 from-scratch parser like pvm's needs to be measured against.
 
-These 986 files are T1, the corpus pvm's recursive-descent parser is graded
-on. The T1 ratchets in `internal/parse` count against them, and a change
+These 986 files are T1, the corpus pvm's parser is graded
+on. The chart ratchet counts against them, and a change
 that makes one construct better while making the corpus worse is caught here
 first. Our lexer cites them too (`nested_heredoc.t`, `string_interpolation.t`,
 `postderef.t`, `glob_slot_hash_deref.t`), and on at least one hard question,
@@ -47,12 +47,12 @@ Any credit for what pvm's parser gets right on these files is shared with you.
 
 `unit/` is that tree whole and unmodified, byte for byte. pvm's tests read only
 the top-level `*.t` files, but the copy is the complete upstream directory.
-`internal/parse/testdata/t1corpus.pin` records the same revision, and
+`internal/chart/testdata/t1corpus.pin` records the same revision, and
 `TestT1CopyMatchesThePin` fails if the two disagree or the top level stops
 holding 986 files.
 
 The bytes are kept exact on purpose: some files have trailing whitespace or no
-final newline, and the parse ratchets measure them as they are. So
+final newline, and the ratchet measures them as they are. So
 `.pre-commit-config.yaml` excludes this directory from the whitespace and
 end-of-file fixers, and `.gitattributes` marks it `-text`. Do not edit a file
 here; a fix belongs upstream.
@@ -74,11 +74,11 @@ In one commit:
 
 1. Replace `unit/` with `src/test/resources/unit/` from the new upstream
    revision, whole, and copy the three license files again.
-2. Update the revision in `internal/parse/testdata/t1corpus.pin` and in this
+2. Update the revision in `internal/chart/testdata/t1corpus.pin` and in this
    README.
-3. Regenerate `internal/parse/testdata/t1.ratchet` against the new tree, as the
-   pin's own comment says, along with the other T1 baselines beside it
-   (`t1canon.ratchet`, `t1fidelity.ratchet`): a baseline measured across a skew
-   in the corpus is an anecdote, not a result.
+3. Regenerate what is measured from these files under `internal/chart/testdata/`
+   (`labels/t1.txt`, `oracle/t1.txt`, `ratchet/baseline.txt`), as the pin's own
+   comment says: a baseline measured across a skew in the corpus is an
+   anecdote, not a result.
 
 Then run `make test` with `T1_CORPUS` unset, so the tests read this copy.

@@ -16,18 +16,17 @@ import (
 
 // resetKeys is spec §9.5's key set, fixed at the reset, with the keys main.go's keys names as added or retired since.
 var resetKeys = []string{
-	"tables-drift", "leo-disagree", "ledger-gaps", "rd-accepted-chart-refused", "chart-accepted-both-refused",
+	"tables-drift", "leo-disagree", "ledger-gaps", "perl-accepted-chart-refused", "chart-accepted-syntax-refused",
 	"lex-unmapped", "tdt-aligned", "tdt-mismatch", "tdt-unseen", "terminals-per-token",
 	"tdt-unseen-unlisted", "tdt-unaligned-unlisted", "lex-overhead", "lex-overhead-std5k", "lex-overhead-aggregate", "lex-overhead-ondemand",
-	"speed-ratio-std5k-longlived", "speed-ratio-aggregate-longlived", "speed-ratio-aggregate-perfile",
-	"speed-stage-lex-aggregate-longlived", "speed-stage-recognize-aggregate-longlived", "speed-stage-forest-aggregate-longlived",
-	"speed-stage-resolve-aggregate-longlived", "speed-stage-readings-aggregate-longlived",
-	"alloc-per-token-chart", "alloc-per-token-rd", "alloc-per-token-recognize", "alloc-per-token-forest",
-	"gc-cpu-share-chart", "gc-cpu-share-rd", "items-per-token", "set-reuse", "ledger-excluded",
-	"superset-population", "superset-recognized", "rd-accepted-perl-refused", "chart-accepted-perl-refused",
-	"oracle-exact-chart-rdscope", "oracle-bar-lost", "loader-refused-unlisted",
-	"oracle-wrong", "oracle-exact-chart", "oracle-exact-rd", "precedence-disagree", "precedence-covered",
-	"precedence-uncovered-unlisted", "readings-collapsed", "readings-total", "collapse-over-limit", "superset-population-perlgit", "chart-beats-rd",
+	"speed-over-goparser-std5k-longlived", "speed-over-goparser-aggregate-longlived", "speed-over-goparser-aggregate-perfile",
+	"speed-stage-lex-over-goparser-aggregate-longlived", "speed-stage-recognize-over-goparser-aggregate-longlived", "speed-stage-forest-over-goparser-aggregate-longlived",
+	"speed-stage-resolve-over-goparser-aggregate-longlived", "speed-stage-readings-over-goparser-aggregate-longlived",
+	"alloc-per-token-chart", "alloc-per-token-recognize", "alloc-per-token-forest",
+	"gc-cpu-share-chart", "items-per-token", "set-reuse", "ledger-excluded",
+	"perl-accepted-population", "perl-accepted-recognized", "chart-accepted-perl-refused",
+	"loader-refused-unlisted", "oracle-wrong", "oracle-exact-chart", "precedence-disagree", "precedence-covered",
+	"precedence-uncovered-unlisted", "readings-collapsed", "readings-total", "collapse-over-limit", "perl-accepted-population-perlgit",
 }
 
 func TestResetKeySet(t *testing.T) {

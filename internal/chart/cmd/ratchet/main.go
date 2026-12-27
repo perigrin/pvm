@@ -1,4 +1,4 @@
-// ABOUTME: The chart ratchet: measures the chart spike against recursive descent and prints the contract lines.
+// ABOUTME: The chart ratchet: measures the chart against perl and the lexer and prints the contract lines.
 // ABOUTME: Run by `make chart-ratchet`; exits 1 on a regression against testdata/ratchet/baseline.txt, 2 on an error.
 
 // Command ratchet is the chart spike's ratchet. Its output contract is in
@@ -39,23 +39,22 @@ var (
 // resolve and readings stage keys (perigrin, 2026-11-23, "Rule them in"; the
 // precedence stage key it also ruled in is retired, as ParseWith no longer runs
 // Constrain), and readings-total (perigrin, 2026-12-05, "Add a reported key
-// (Recommended)"), and M1a's scope figures before oracle-wrong, oracle-exact-chart-rdscope (oracle-exact-chart-ownscope's
-// slot until the scope swap made oracle-exact-chart the own scope's figure), oracle-bar-lost and
-// loader-refused-unlisted (M1a design §8: "How the ratchet reports the two scope figures" is the builder's; D4, D6),
-// and lex-overhead-ondemand, reported with no limit (perigrin, 2026-12-23, "Report only for now (Recommended)");
-// std5k's cold speed ratio is retired (perigrin, 2026-11-14).
+// (Recommended)"), and loader-refused-unlisted (M1a design §8), and lex-overhead-ondemand, reported with no limit (perigrin, 2026-12-23, "Report only for now (Recommended)");
+// std5k's cold speed ratio is retired (perigrin, 2026-11-14). The keys that measured the chart against the
+// recursive-descent parser went with that parser or measure against perl's verdicts and the lexer's time, under names
+// that say so (perigrin, 2026-12-27).
 var keys = []string{
-	"tables-drift", "leo-disagree", "ledger-gaps", "rd-accepted-chart-refused", "chart-accepted-both-refused",
+	"tables-drift", "leo-disagree", "ledger-gaps", "perl-accepted-chart-refused", "chart-accepted-syntax-refused",
 	"lex-unmapped", "tdt-aligned", "tdt-mismatch", "tdt-unseen", "terminals-per-token",
 	"tdt-unseen-unlisted", "tdt-unaligned-unlisted", "lex-overhead", "lex-overhead-std5k", "lex-overhead-aggregate", "lex-overhead-ondemand",
-	"speed-ratio-std5k-longlived", "speed-ratio-aggregate-longlived", "speed-ratio-aggregate-perfile",
-	"speed-stage-lex-aggregate-longlived", "speed-stage-recognize-aggregate-longlived", "speed-stage-forest-aggregate-longlived",
-	"speed-stage-resolve-aggregate-longlived", "speed-stage-readings-aggregate-longlived",
-	"alloc-per-token-chart", "alloc-per-token-rd", "alloc-per-token-recognize", "alloc-per-token-forest",
-	"gc-cpu-share-chart", "gc-cpu-share-rd", "items-per-token", "set-reuse", "ledger-excluded",
-	"superset-population", "superset-recognized", "rd-accepted-perl-refused", "chart-accepted-perl-refused",
-	"oracle-exact-chart-rdscope", "oracle-bar-lost", "loader-refused-unlisted", "oracle-wrong", "oracle-exact-chart", "oracle-exact-rd", "precedence-disagree", "precedence-covered",
-	"precedence-uncovered-unlisted", "readings-collapsed", "readings-total", "collapse-over-limit", "superset-population-perlgit", "chart-beats-rd",
+	"speed-over-goparser-std5k-longlived", "speed-over-goparser-aggregate-longlived", "speed-over-goparser-aggregate-perfile",
+	"speed-stage-lex-over-goparser-aggregate-longlived", "speed-stage-recognize-over-goparser-aggregate-longlived", "speed-stage-forest-over-goparser-aggregate-longlived",
+	"speed-stage-resolve-over-goparser-aggregate-longlived", "speed-stage-readings-over-goparser-aggregate-longlived",
+	"alloc-per-token-chart", "alloc-per-token-recognize", "alloc-per-token-forest",
+	"gc-cpu-share-chart", "items-per-token", "set-reuse", "ledger-excluded",
+	"perl-accepted-population", "perl-accepted-recognized", "chart-accepted-perl-refused",
+	"loader-refused-unlisted", "oracle-wrong", "oracle-exact-chart", "precedence-disagree", "precedence-covered",
+	"precedence-uncovered-unlisted", "readings-collapsed", "readings-total", "collapse-over-limit", "perl-accepted-population-perlgit",
 }
 
 func main() {
@@ -104,11 +103,11 @@ func main() {
 		rises, err = measureVerdicts(files, in, measured)
 	}
 	if err == nil {
-		var lists barLists
+		var listed map[string]bool
 		var corpora []oracleCorpus
-		if lists, err = readBarLists(filepath.Join(testdata, "m1a")); err == nil {
+		if listed, err = readRefusedModules(filepath.Join(testdata, "m1a", "refused-modules.txt")); err == nil {
 			if corpora, err = oracleCorpora(); err == nil {
-				err = measureOracle(corpora, defaultSubjects(tab), lists, measured, os.Stderr)
+				err = measureOracle(corpora, []oracleSubject{chartSubject(tab)}, listed, measured, os.Stderr)
 			}
 		}
 	}

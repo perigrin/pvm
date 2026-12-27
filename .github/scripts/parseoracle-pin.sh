@@ -6,14 +6,14 @@
 #
 # Prints four lines:
 #
-#   interpreter=5.042000    perl's $], as the pin and the baseline header record it
+#   interpreter=5.042000    perl's $], as the pin records it
 #   perl_version=5.42.0     the same version dotted, which is what actions-setup-perl takes
 #   revision=94e5086...     the perl5 commit the corpus was measured against
 #   threads=define          perl's useithreads, which $] does not carry
 #
 # Every field is mandatory. An absent revision would check out blead at HEAD
 # and an absent interpreter would install whatever the runner ships; either
-# measures a different world than the baseline describes, and does so quietly.
+# measures a different world than the pin describes, and does so quietly.
 # threads is the field the first real CI run proved necessary: a runner perl
 # at 5.042000 passed the version check while built useithreads=undef, and
 # three corpus files that skip_all inside BEGIN moved exact -> no-answer.

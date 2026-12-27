@@ -707,8 +707,7 @@ is derived from `CORE.tpm` -- as its keyword shapes already are. An
 operator's precedence is part of that definition.
 
 pvm and Chalk each kept a precedence table by hand -- pvm's in
-`internal/parse/precedence.go` with a class map in
-`internal/parse/operators.go`, Chalk's
+its recursive-descent parser, since deleted, Chalk's
 `Chalk::Grammar::Perl::PrecedenceTable` feeding its Precedence
 semiring -- and the two disagreed: Chalk gives `isa` its own level
 tighter than the relational operators, as perlop does, while pvm put
@@ -786,9 +785,9 @@ exactly, and a test holds the derived order and associativity to
 perlop's own table. Every operator perlop's table names that is an
 infix, prefix or postfix operator has a line, including `^^`, `&.`,
 `|.`, `^.`, `~.`, the compound assignments, `,` and `=>`, and
-`++`/`--`. One with no line yet is placed by the same relations, kept
-beside the parser (`undeclaredOperators` in
-`internal/parse/operators.go`) until its line is written. A library's own operator joins the same order, so
+`++`/`--`. The rows of `perly.y` that `CORE.tpm` does not state, the
+named unaries, the list operators and terms, are placed by the same relations
+in `internal/chart/tpm` (`ShapeLevels`). A library's own operator joins the same order, so
 `sub ⊕ :infix :tighter(+) :looser(*)` parses between `+` and `*`
 wherever the library is in scope: from its import to the end of the
 file, as its declared syntax is, and `use M ()` brings none. A library

@@ -1,5 +1,5 @@
 // ABOUTME: A sub's typed signature as a .tpm declaration states it: each parameter's type and default.
-// ABOUTME: Read by internal/parse; held here so its consumers need not import the parser.
+// ABOUTME: Read by internal/chart/tpm; held here so its consumers need not import the parser.
 
 package types
 

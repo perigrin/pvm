@@ -257,7 +257,7 @@ func TestOneDotVString(t *testing.T) {
 
 // TestOneDotVStringInUseRoutes covers the three routes a version reaches the
 // lexer by, because `use`, `require` and the three-part spelling are
-// different paths through `noteSignatures` and `internal/parse/use.go`.
+// different paths through `noteSignatures`.
 func TestOneDotVStringInUseRoutes(t *testing.T) {
 	for _, c := range []struct {
 		src  string
