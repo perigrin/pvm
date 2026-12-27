@@ -2119,7 +2119,8 @@ timings.
   loading modules. Each stage key times its own stage against the lexer on inputs
   prepared outside the span; resolve and the readings count get a fresh
   forest copy per pass through `Protocol.Prepare`.
-- **The aggregate** is the timed set less `std5k.pl`, `edit5k.pl` and any
+- **The aggregate** is the timed set less `std5k.pl`, `edit5k.pl`, T1's
+  `code_too_large.t` (whose share is near the limit that follows) and any
   file whose lexing alone is more than 10% of the lexer's time over the whole
   population. Each excluded file is printed on stderr.
 

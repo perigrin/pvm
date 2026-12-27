@@ -1,5 +1,5 @@
 // ABOUTME: The §9.3 speed protocol: alternating chart/reference passes, GC outside the timed span, medians of pairs.
-// ABOUTME: Also the aggregate's file set: std5k.pl, edit5k.pl and any file above 10% of the lexer's population time left out.
+// ABOUTME: Also the aggregate's file set: std5k.pl, edit5k.pl, code_too_large.t and any file above 10% of the lexer's population time left out.
 
 package main
 
@@ -90,8 +90,11 @@ func (p Protocol) Ratio(name string, files []string, cold bool) float64 {
 	return ms[measurements/2]
 }
 
-// Aggregate returns timed less std5k.pl, edit5k.pl and every file whose time
-// under Ref, the lexer, is more than 10% of Ref's over the whole population.
+// Aggregate returns timed less std5k.pl, edit5k.pl, code_too_large.t and every
+// file whose time under Ref, the lexer, is more than 10% of Ref's over the
+// whole population. code_too_large.t is named because its share is near 10%
+// (15.5% in one run, not above it in another), so the rule alone would change
+// the file set from run to run.
 // A timed file outside the population is a caller bug, so it panics.
 func (p Protocol) Aggregate(population []File, timed []string) []string {
 	refTime := make(map[string]time.Duration, len(population))
@@ -109,7 +112,7 @@ func (p Protocol) Aggregate(population []File, timed []string) []string {
 		if _, ok := refTime[f]; !ok {
 			panic("chart-ratchet: aggregate: timed file " + f + " is not in the population")
 		}
-		if b := filepath.Base(f); b == "std5k.pl" || b == "edit5k.pl" || refTime[f]*10 > total {
+		if b := filepath.Base(f); b == "std5k.pl" || b == "edit5k.pl" || b == "code_too_large.t" || refTime[f]*10 > total {
 			fmt.Fprintf(p.Stderr, "chart-ratchet: aggregate excludes %s (%.1f%% of the lexer's population time)\n",
 				f, 100*float64(refTime[f])/float64(total))
 			continue

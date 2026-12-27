@@ -118,14 +118,15 @@ func TestSpeedProtocol(t *testing.T) {
 		}
 	}
 
-	// The aggregate: std5k.pl and edit5k.pl always out, a file above 10%
+	// The aggregate: std5k.pl, edit5k.pl and code_too_large.t always out, a file above 10%
 	// of the reference's time over the population out, the rest in, shares printed.
 	w := &fakeWorld{cost: map[string]time.Duration{
-		"t/std5k.pl": 10, "x/edit5k.pl": 10, "t1/big.t": 300,
+		"t/std5k.pl": 10, "x/edit5k.pl": 10, "t1/big.t": 300, "t1/code_too_large.t": 1,
 		"t1/a.t": 50, "t1/b.t": 50, "g/c.pl": 50, "g/d.pl": 50, "g/e.pl": 40,
 	}}
 	pop := []File{
 		{"t/std5k.pl", "std5k"}, {"x/edit5k.pl", "edit5k"}, {"t1/big.t", "T1"},
+		{"t1/code_too_large.t", "T1"},
 		{"t1/a.t", "T1"}, {"t1/b.t", "T1"}, {"g/c.pl", "guacamole"}, {"g/d.pl", "guacamole"}, {"g/e.pl", "guacamole"},
 	}
 	var all []string
@@ -137,7 +138,7 @@ func TestSpeedProtocol(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("aggregate %q, want %q", got, want)
 	}
-	for _, s := range []string{"excludes t/std5k.pl", "excludes x/edit5k.pl", "excludes t1/big.t", "share T1 41.7%", "share guacamole 58.3%"} {
+	for _, s := range []string{"excludes t/std5k.pl", "excludes x/edit5k.pl", "excludes t1/big.t", "excludes t1/code_too_large.t", "share T1 41.7%", "share guacamole 58.3%"} {
 		if !strings.Contains(w.stderr.String(), s) {
 			t.Errorf("stderr %q does not report %q", w.stderr.String(), s)
 		}
