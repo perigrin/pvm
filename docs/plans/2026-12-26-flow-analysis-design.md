@@ -73,7 +73,15 @@ All perigrin's, 2026-12-26 unless dated, in their words.
   SSA/SSI and IMO everything should be" (2026-12-27). So there is one kind of place, and
   every write, test and call that may write gives it a new version
 - On the limits of that: "perl itself isn't SSA though so we may run into some exceptions"
-  (2026-12-27). The ones found are listed below
+  (2026-12-27). What was found is listed below
+- On the two names: "perl and Perl are distinct things perl is the current executable that defines
+  Perl the language … part of PVM and Chalk is building tools for teasing apart those
+  differences" (2026-12-27)
+- On what decides the types where those differ: "Yes" to following the documentation where it
+  speaks, perl 5.44 where it is silent, and covering every order only where it says that
+  the result is undefined (2026-12-27)
+- On `state`: "Are state variables really an exception to SSA?" (2026-12-27). They are not, and
+  neither are most of the others, so the list below is now of what a graph has to show
 - On which perl: "Everything needs to be verified against perl 5.44 … but CORE.tpm was
   derived from it for pvm/Chalk", and "There isn't a huge delta from 5.42 to 5.44".
   Measured: no line of CORE.tpm fails because of 5.44, but eight declare too narrow a
@@ -136,21 +144,26 @@ Chalk's spec is amended when Chalk takes up its part.
   comes from such code may still lead to a tied array, so `reftype` does not prove
   it an ArrayRef.
 
-## Where perl is not SSA
+## What Perl hides from the graph
 
-Each was run on perl 5.44.0. How the rules treat them is this session's proposal, made after
-the approval:
+Everything can be put in SSA form if the graph shows steps that the source does not. Each was
+run on perl 5.44.0. "Perl" means that the documentation says so, "perl" that it is silent and the
+executable decides. How the rules treat them is this session's proposal.
 
-| What perl does | What the rules do |
-|---|---|
-| an operand is the variable, read when the operator runs: `($x // 0) + f()` can still add undef, if `f` clears `$x` | `?:`, `//` and their kin give a name for the variable, and a later write joins |
-| a signal handler, a `DESTROY` or its `AUTOLOAD`, or a `__WARN__` or `__DIE__` handler writes at any time | what it may write is in every version of that place |
-| perl picks the place of an operand such as `$r->{n}` or `$$r` before the operator runs, though what it holds may still change | such an operand names that place, whatever is then done to `$r` |
-| `state $x = V` runs once, and a `BEGIN` may write a `my` before it runs | after a `state` the variable has all that is ever written to it; after `my $x;` what the `BEGIN` wrote joins |
-| `$h{$k}` can be another element though `$k` was not written, if `$k` is an object with a `""` overload, or `$1` | such a key is never narrowed |
-| reading a tied variable is a call, and `weaken` lets one become undef by itself | what the call gives joins in every read; Undef is in every version of a weak one |
-| one name is many variables, in recursion and in loops | through a reference, a place has all that is ever written to it |
-| an operand may be freed while its operator waits, and perl may crash | none; it is assumed not to happen |
+| Hidden step | Whose | What the rules do |
+|---|---|---|
+| `state $x = V` is a write behind an `if` that is true once | Perl | the value meets what an earlier call left |
+| a `BEGIN` writes a `my` before the program runs | perl | what it wrote joins after `my $x;` |
+| a call is handed the variable, and may write it | Perl | the call gives a new version if a sub it may run writes it |
+| an operator, a dereference, a key made from an object, or a read of a tied variable is a call | Perl | as any call; such a key is never narrowed, and what a tied read gives joins |
+| a match writes `$1` | Perl | a key in `$1` is never narrowed |
+| a signal handler, a `DESTROY` or its `AUTOLOAD`, or a `__WARN__` or `__DIE__` handler writes at almost any point | Perl; for `__DIE__` in an `eval`, documented as a glitch | what it may write is in every version of that place |
+| `weaken` lets a reference become undef by itself | Perl | Undef is in every version of it |
+| one name is many variables, in recursion and in loops | Perl | through a reference, a place has all that is ever written to it |
+| an operand is read when the operator runs: `$x + f()` adds what `f` left in `$x` | perl | the read comes after the call; `?:`, `//` and their kin give a name for the variable |
+| the place of an operand such as `$r->{n}` is picked before the operator runs | perl | the operand names that place, whatever is then done to `$r` |
+| a variable is changed twice in one statement, as in `$i = $i++` | undefined, says perlop | every order is covered, and a checker may report it |
+| an operand is freed while its operator waits, and perl may crash | perl | assumed not to happen |
 
 A sub's writes are joined into one type, whichever sub it was. Code that cannot be read is
 assumed not to write from a signal handler or a `DESTROY`, as else nothing it was ever given could be
@@ -196,7 +209,8 @@ of the 33 that the rules find.
 
 ## How far it has been checked
 
-The rules were checked three times by a reader told to break them, against perl
+This section is older than the assessment, whose rounds are in
+[its ledger](../assessments/flow-analysis-design/ledger.md). Before it, the rules were checked three times by a reader told to break them, against perl
 5.44.0, on 2026-12-26 and 2026-12-27. The findings were 20, then 32, then 17; the
 last four serious ones and the rest are corrected, most with a program in the
 paper's tests. The rest are changes of wording, or cases no program there covers,

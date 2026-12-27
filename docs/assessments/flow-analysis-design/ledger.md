@@ -257,3 +257,6 @@ This is the seventh round with blocking findings. They come to about sixteen dis
 in text that the rewrite added or made to carry more. Each was run again on perl 5.44.0 by the drafter.
 
 Round 8, the last within the bound, reads the design at the commit that adds this section, and the paper's section at `8850d06`.
+
+perigrin stopped round 8 on 2026-12-27 before anyone reported, and then ruled on what decides the types where Perl and
+perl differ. The subject has changed for that ruling, so round 8, if it is run, reads a later revision than the one above.
