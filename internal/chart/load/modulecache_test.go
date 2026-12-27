@@ -189,10 +189,10 @@ var cacheCases = []cacheCase{
 		{"Helper.pm": "package Helper;\nsub import { feature->import('say') }\n1;\n"},
 		{"Helper.pm": "-"},
 		{"Helper.pm": "package Helper;\nsub import { 1 }\n1;\n"}}},
-	{"two such sources, the second after what the first loads", "use Moose;\nuse Getopt::Long;\nsay 1;\n", []map[string]string{
+	{"two such sources, the second after what the first loads", "use Moose;\nuse Mojolicious::Lite;\nsay 1;\n", []map[string]string{
 		{"Moose.pm": "package Moose;\nuse Top;\nsub import { 1 }\n1;\n", "Top.pm": "package Top;\nfeature->import('isa');\n1;\n",
-			"Getopt/Long.pm": "package Getopt::Long;\nuse Top;\nmy $x = $y isa Foo;\nsub import { feature->import('say') }\n1;\n"},
-		{"Getopt/Long.pm": "package Getopt::Long;\nuse Top;\nmy $x = $y isa Foo;\nsub import { feature->import('say') }\n2;\n"},
+			"Mojolicious/Lite.pm": "package Mojolicious::Lite;\nuse Top;\nmy $x = $y isa Foo;\nsub import { feature->import('say') }\n1;\n"},
+		{"Mojolicious/Lite.pm": "package Mojolicious::Lite;\nuse Top;\nmy $x = $y isa Foo;\nsub import { feature->import('say') }\n2;\n"},
 		{"Top.pm": "package Top;\n1;\n"}}},
 	{"such a source that tests for a file", "use Moose;\n", []map[string]string{
 		{"Moose.pm": "package Moose;\nBEGIN { if (-e 'flag') { unshift @INC, 'alt' } }\nuse Helper;\nmy $x = $y isa Foo;\nsub import { 1 }\n1;\n",
@@ -380,10 +380,10 @@ func TestSourceHintsAskedOnce(t *testing.T) {
 // taken for a file that gives other names.
 func TestSourceHintsAfterNames(t *testing.T) {
 	dir := modules(t, map[string]string{
-		"Moose.pm":             "package Moose;\nsub import { for my $f (@_) { if ($f eq '-s') { Getopt::Long->import } } }\n1;\n",
-		"Getopt/Long.pm":       "package Getopt::Long;\nsub import { feature->import('isa') }\n1;\n",
-		"other/Getopt/Long.pm": "package Getopt::Long;\nsub import { 1 }\n1;\n",
-		"Moose/Role.pm":        "package Moose::Role;\nuse Getopt::Long;\nour $y;\nmy $x = $y isa Foo;\nsub import { 1 }\n1;\n"})
+		"Moose.pm":                  "package Moose;\nsub import { for my $f (@_) { if ($f eq '-s') { Mojolicious::Lite->import } } }\n1;\n",
+		"Mojolicious/Lite.pm":       "package Mojolicious::Lite;\nsub import { feature->import('isa') }\n1;\n",
+		"other/Mojolicious/Lite.pm": "package Mojolicious::Lite;\nsub import { 1 }\n1;\n",
+		"Moose/Role.pm":             "package Moose::Role;\nuse Mojolicious::Lite;\nour $y;\nmy $x = $y isa Foo;\nsub import { 1 }\n1;\n"})
 	file := func(name string) []byte {
 		return []byte("use Moose '" + name + "';\nuse lib '" + filepath.Join(dir, "other") + "';\nuse Moose::Role;\n")
 	}

@@ -68,8 +68,8 @@ type Facts struct {
 	// hintSubs are the unqualified names of its subs that may make a hint call; a .tpm's import alone is one
 	hintSubs map[string]bool
 	// declaresImport is whether its source declares its import, and hintless whether its .tpm declares one with no :hint,
-	// so that its hints are read from its source.
-	declaresImport, hintless bool
+	// so that its hints are read from its source; setsNoHint is whether that .tpm says it sets none (`:hint(none)`).
+	declaresImport, hintless, setsNoHint bool
 }
 
 // requirer is the package Facts.Subs files a sub under no package statement in, standing for the package that loads
@@ -171,6 +171,7 @@ func declarationFacts(f *tpm.Facts) *Facts {
 			maps.Copy(out.Syntax, p.Syntax)
 		}
 		hints = append(hints, p.Hints...)
+		out.setsNoHint = out.setsNoHint || p.SetsNoHint
 		_, proto := p.Protos["import"]
 		declaresImport = declaresImport || proto || len(p.Signatures["import"]) > 0
 		out.Exports = append(out.Exports, p.Exports...)
