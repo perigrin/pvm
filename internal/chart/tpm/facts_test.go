@@ -743,7 +743,7 @@ func TestTPMEquivAnyNamedUnaryResolves(t *testing.T) {
 	core := readFacts(t, string(src)).Packages["CORE"]
 	var names []string
 	for _, b := range GrammarBuiltins(core) {
-		if subShape(core, b.Name) == parse.ShapeUnary && b.Name != "goto" {
+		if subShape(core, b.Name) == "unary" && b.Name != "goto" {
 			names = append(names, b.Name)
 		}
 	}

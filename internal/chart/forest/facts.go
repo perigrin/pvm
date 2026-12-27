@@ -12,7 +12,6 @@ import (
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/lexer"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/parseoracle"
 )
 
@@ -288,7 +287,7 @@ func subjectSites(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, pat
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	line, own := parse.PerlLines(src, path)
+	line, own := perlLines(src, path)
 	starts := lineStarts(src)
 	// lines is the first and last lines of the statement holding token at, as perl numbers them, the last at least
 	// the source line end; ok false outside a statement or where a #line directive moved it into another file.
@@ -326,9 +325,9 @@ func subjectSites(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, pat
 	}
 	// Code interpolated in a literal or a heredoc body is one token the forest does not read, and perl compiles it
 	// into ordinary ops, so its statement hedges every marker, over the body's lines too.
-	// shortcut: parse.InterpolatesCode is asked of every quote and body, so '${\ x}' or a <<'E' body holding code
+	// shortcut: interpolatesCode is asked of every quote and body, so '${\ x}' or a <<'E' body holding code
 	// hedges where perl compiles nothing (TestOracleSubject's singlequote.pl and quotedheredoc.pl); a hedge explains
-	// only a deficit, so it costs nothing there; upgrade if parse exports which literals interpolate.
+	// only a deficit, so it costs nothing there; upgrade if lex says which literals interpolate.
 	hedge := func(at, end int) {
 		if first, last, ok := lines(at, end); ok {
 			for kind := kindReference; kind < nkinds; kind++ {
@@ -337,12 +336,12 @@ func subjectSites(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, pat
 		}
 	}
 	for i, t := range s.Tokens {
-		if raw := s.Raw[t.Index]; raw.Kind == lexer.Quote && parse.InterpolatesCode(string(src[raw.Start:raw.End])) {
+		if raw := s.Raw[t.Index]; raw.Kind == lexer.Quote && interpolatesCode(string(src[raw.Start:raw.End])) {
 			hedge(i, 0)
 		}
 	}
 	for _, b := range s.Bodies {
-		if parse.InterpolatesCode(string(src[b.Start:b.End])) {
+		if interpolatesCode(string(src[b.Start:b.End])) {
 			hedge(b.Opener, lineAt(starts, b.End-1))
 		}
 	}
@@ -1056,10 +1055,10 @@ func (sf *subjectFacts) leafSite(n int32) (int, bool) {
 	switch {
 	case int(nd.Sym) == sf.g.pmfunc && (quoteOp(text) == "m"):
 		return site(kindMatch, k), true
-	case t.Kind == lexer.Readline && (text == "<<>>" || parse.IsReadlineTerm(text)) &&
+	case t.Kind == lexer.Readline && (text == "<<>>" || lex.IsReadlineTerm(text)) &&
 		(len(text) == utf8.RuneCountInString(text) || sf.utf8At(sf.s.Tokens[k].Index)):
-		// shortcut: parse.IsReadlineTerm calls <<>> a glob where toke.c reads readline; drop the <<>> clause when
-		// parse's predicate learns it (recursive descent's answer moves then, so its own issue).
+		// shortcut: lex.IsReadlineTerm calls <<>> a glob where toke.c reads readline; drop the <<>> clause when
+		// it learns it.
 		return site(kindReadline, k), true
 	case t.Kind == lexer.Word && (text == "readline" || text == "CORE::readline") && !sf.g.notCore[nd.Sym]:
 		return site(kindReadline, k), true

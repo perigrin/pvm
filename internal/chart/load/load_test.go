@@ -18,7 +18,6 @@ import (
 	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/declarations"
-	"tamarou.com/pvm/internal/parse"
 )
 
 // modules writes each file, by its path under a new directory, and returns the directory.
@@ -154,7 +153,7 @@ sub a ($) { 1 } sub b { 2 } sub c () { 3 }
 	}
 }
 
-// TestLoaderXSPrototypes: an XS module's prototypes come from its .xs (parse.XSSubs), and a name it exports that
+// TestLoaderXSPrototypes: an XS module's prototypes come from its .xs (xsSubs), and a name it exports that
 // neither Perl nor XS declares has no known prototype and is recorded unread.
 func TestLoaderXSPrototypes(t *testing.T) {
 	dir := modules(t, map[string]string{
@@ -238,7 +237,7 @@ func TestLoaderUseBuiltin(t *testing.T) {
 }
 
 // TestLoaderSearchOrder: the embedded .tpm before any directory, the directories in order, `My-Mod/Mod.pm` after
-// `My/Mod.pm`, and a candidate over the 16 MB cap passed over for a later one, as parse.DirLoader searches.
+// `My/Mod.pm`, and a candidate over the 16 MB cap passed over for a later one.
 func TestLoaderSearchOrder(t *testing.T) {
 	shadow := modules(t, map[string]string{"List/Util.pm": "package List::Util;\nour @EXPORT_OK = qw(first);\nsub first ($) { 1 }\n1;\n"})
 	if res := Load([]byte("use List::Util qw(first);\n"), shadow); only(t, res, "first").Prototype != "(&@)" {
@@ -261,7 +260,7 @@ func TestLoaderSearchOrder(t *testing.T) {
 	}
 }
 
-// oversize writes a file one byte over parse.MaxSourceBytes, sparse.
+// oversize writes a file one byte over maxSourceBytes, sparse.
 func oversize(t *testing.T, path string) {
 	t.Helper()
 	f, err := os.Create(path)
@@ -269,7 +268,7 @@ func oversize(t *testing.T, path string) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if err := f.Truncate(parse.MaxSourceBytes + 1); err != nil {
+	if err := f.Truncate(maxSourceBytes + 1); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -442,7 +441,7 @@ func TestLoaderUnexportedNameNotImported(t *testing.T) {
 	}
 }
 
-// TestLoaderOversizeModuleUnread: a module over parse.MaxSourceBytes (16 MB) is not read, in part or whole: its import
+// TestLoaderOversizeModuleUnread: a module over maxSourceBytes (16 MB) is not read, in part or whole: its import
 // is unread and it is listed refused, each with the reason.
 func TestLoaderOversizeModuleUnread(t *testing.T) {
 	dir := t.TempDir()

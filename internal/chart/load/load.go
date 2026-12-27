@@ -24,7 +24,6 @@ import (
 	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/lexer"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -556,7 +555,7 @@ func (s *session) module(name string) *entry {
 	}
 	if !isRequiredPath(name) {
 		if xs, _ := s.find(name + ".xs"); xs != nil {
-			e.facts.addXS(name, parse.XSSubs(xs))
+			e.facts.addXS(name, xsSubs(xs))
 		}
 	}
 	return e
@@ -634,11 +633,11 @@ func Causes(us []Unread, src []byte) string {
 	return fmt.Sprintf("the BEGIN block that ends on line %d, which psc cannot follow", 1+strings.Count(string(src[:us[0].Pos]), "\n"))
 }
 
-// find is name's source as parse.DirLoader finds it, each @INC entry in order (a relative one against the
+// find is name's source, each @INC entry in order (a relative one against the
 // invocation's working directory): a module `My::Mod` as `My/Mod.pm` and
 // then `My-Mod/Mod.pm` (`My::Mod.xs` as `.xs`), a required `.pl` file joined as written, and one named by a path of its
-// own (ownPath) where that says. A candidate parse.ReadSource refuses, over its 16 MB cap or not a regular file, is passed over as RD
-// passes it over, and its error is the reason when no later candidate is found.
+// own (ownPath) where that says. A candidate ReadSource refuses, over its 16 MB cap or not a regular file, is passed
+// over, and its error is the reason when no later candidate is found.
 func (s *session) find(name string) ([]byte, string) {
 	rels := []string{name}
 	if !isRequiredPath(name) {
@@ -679,7 +678,7 @@ func (s *session) find(name string) ([]byte, string) {
 func (s *session) look(path string) (src []byte, there bool, err error) {
 	if _, err = os.Stat(path); err == nil {
 		there = true
-		src, err = parse.ReadSource(path)
+		src, err = ReadSource(path)
 	}
 	if s.looks != nil {
 		if err != nil {

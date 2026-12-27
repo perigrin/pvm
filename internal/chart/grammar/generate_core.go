@@ -27,8 +27,8 @@ type CORELevel struct {
 	Assoc string
 }
 
-// COREBuiltin is one sub CORE.tpm declares, as plain data: its call's shape ("niladic", "unary", "list" or "block", as
-// parse.Shape names it) and whether every signature of it takes the aliased block `Code \&block` first.
+// COREBuiltin is one sub CORE.tpm declares, as plain data: its call's shape ("niladic", "unary", "list" or "block")
+// and whether every signature of it takes the aliased block `Code \&block` first.
 // Strong is TokenClass.Strong for its word.
 type COREBuiltin struct {
 	Name, Shape string
