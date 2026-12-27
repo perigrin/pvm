@@ -148,6 +148,11 @@ func InstallFromBinary(options *BinaryInstallOptions) (*BinaryInstallResult, err
 		// Directory exists, check if it's a valid installation
 		perlBinary := filepath.Join(installDir, "bin", "perl")
 		if _, err := os.Stat(perlBinary); err == nil {
+			// Repairs a perl that an earlier pvm left naming the build's directory
+			if err := ReplaceBuildPrefix(installDir); err != nil {
+				log.Warnf("Could not update the paths in %s: %v", installDir, err)
+			}
+
 			// Register the version in case registry is missing/corrupted
 			versionInfo := VersionInfo{
 				Version:     version,
@@ -288,6 +293,22 @@ func InstallFromBinary(options *BinaryInstallOptions) (*BinaryInstallResult, err
 				"Failed to set proper permissions on installed binary", err).
 				WithLocation(installDir)
 		}
+	}
+
+	if err := ReplaceBuildPrefix(installDir); err != nil {
+		if metrics != nil {
+			errorMsg := "Failed to update the paths in the installed Perl"
+			metrics.Complete(false, &errorMsg)
+		}
+		// Clean up on failure
+		_ = os.RemoveAll(installDir)
+		return nil, errors.NewSystemError(ErrBinaryInstallFailed,
+			"Failed to update the paths in the installed Perl", err).
+			WithLocation(installDir)
+	}
+	// Not fatal: perl itself works, and pvx runs scripts without their #! line
+	if err := checkScriptRuns(installDir); err != nil {
+		log.Warnf("Scripts of this Perl may not start: %v", err)
 	}
 
 	// Register the installation

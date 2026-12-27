@@ -524,3 +524,53 @@ func TestPrintDependencyTree(t *testing.T) {
 	assert.Contains(t, tree, "├──")
 	assert.Contains(t, tree, "└──")
 }
+
+func dep(name, version, phase, relationship string) *cpan.Dependency {
+	return &cpan.Dependency{Name: name, Version: version, Phase: phase, Type: relationship}
+}
+
+func TestFlattenedDependenciesComeBeforeWhatNeedsThem(t *testing.T) {
+	provider := &MockProvider{Modules: map[string]*cpan.ModuleInfo{
+		"App":  {Name: "App", Version: "1", Dependencies: []*cpan.Dependency{dep("Mid", "0", "runtime", "requires"), dep("Base", "0", "runtime", "requires"), dep("Conf", "0", "configure", "requires")}},
+		"Mid":  {Name: "Mid", Version: "1", Dependencies: []*cpan.Dependency{dep("Base", "0", "runtime", "requires"), dep("App", "0", "runtime", "requires")}},
+		"Base": {Name: "Base", Version: "1", Dependencies: []*cpan.Dependency{dep("Low", "0", "runtime", "requires")}},
+		"Low":  {Name: "Low", Version: "1"},
+		"Conf": {Name: "Conf", Version: "1"},
+	}}
+	resolver, err := NewDefaultResolver("", 0)
+	require.NoError(t, err)
+	result, err := resolver.ResolveDependencies(context.Background(), "App", &DependencyResolutionOptions{Provider: provider})
+	require.NoError(t, err)
+
+	names := []string{}
+	for _, node := range resolver.GetFlattenedDependencies(result) {
+		names = append(names, node.Name)
+	}
+	assert.Equal(t, []string{"Low", "Base", "Mid", "Conf", "App"}, names)
+	assert.NotEmpty(t, resolver.PrintDependencyTree(result.Root), "a cycle must not print without end")
+}
+
+func TestOnlyRequiredDependenciesAreResolved(t *testing.T) {
+	provider := &MockProvider{Modules: map[string]*cpan.ModuleInfo{
+		"App": {Name: "App", Version: "1", Dependencies: []*cpan.Dependency{
+			dep("Needed", "0", "runtime", "requires"), dep("Nice", "0", "runtime", "recommends"),
+			dep("Maybe", "0", "runtime", "suggests"), dep("Never", "0", "runtime", "conflicts"),
+			dep("Author", "0", "x_Dist_Zilla", "requires"), dep("Dev", "0", "develop", "requires"),
+			dep("Have", "2", "runtime", "requires"), dep("Old", "2", "runtime", "requires"),
+		}},
+		"Needed": {Name: "Needed", Version: "1"},
+		"Old":    {Name: "Old", Version: "2"},
+	}}
+	resolver, err := NewDefaultResolver("", 0)
+	require.NoError(t, err)
+	result, err := resolver.ResolveDependencies(context.Background(), "App", &DependencyResolutionOptions{
+		Provider:  provider,
+		Satisfied: func(name, version string) (bool, error) { return name == "Have" && version == "2", nil },
+	})
+	require.NoError(t, err)
+	names := []string{}
+	for name := range result.Modules {
+		names = append(names, name)
+	}
+	assert.ElementsMatch(t, []string{"App", "Needed", "Old"}, names)
+}

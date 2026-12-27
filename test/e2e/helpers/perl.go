@@ -46,12 +46,12 @@ func SetupTestPerlEnvironment(t *testing.T, version string) *TestPerlEnvironment
 }
 
 // EnsureBinaryPerl is now a no-op since PVM shell integration handles everything
-// Returns a placeholder path for backward compatibility during cleanup transition
+// Returns the path of the system's perl
 func EnsureBinaryPerl(t *testing.T, version string) string {
 	t.Helper()
 	// No-op: PVM shell integration automatically handles Perl availability
 	t.Logf("Using PVM shell integration for Perl %s (no manual binary management needed)", version)
-	return "/usr/bin/perl" // Placeholder - PVM will use correct version automatically
+	return FindSystemPerl()
 }
 
 // GetPerlCommand returns the appropriate perl command for the platform

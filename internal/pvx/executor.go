@@ -4,6 +4,7 @@
 package pvx
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
@@ -244,53 +245,9 @@ func ExecuteScript(options *ExecutionOptions, uiOutput ...*ui.Output) (string, e
 		}
 	}
 
-	// Resolve Perl version to use - we need the resolved version for both execution and module installation
+	// Resolve Perl version to use
 	if options.Debug {
-		log.Infof("[DEBUG] Starting Perl version resolution process...")
-		log.Infof("[DEBUG] Explicit version: %s", options.PerlVersion)
 		log.Infof("[DEBUG] Script path: %s", options.ScriptPath)
-		log.Infof("[DEBUG] Environment variables:")
-		log.Infof("[DEBUG]   PVM_PERL_VERSION: %s", os.Getenv("PVM_PERL_VERSION"))
-		log.Infof("[DEBUG]   PLENV_VERSION: %s", os.Getenv("PLENV_VERSION"))
-		log.Infof("[DEBUG]   PERLBREW_PERL: %s", os.Getenv("PERLBREW_PERL"))
-	}
-
-	// Create resolution options with debug callback if needed
-	resolutionOptions := &perl.ResolutionOptions{
-		ExplicitVersion:     options.PerlVersion,
-		ScriptPath:          options.ScriptPath,
-		SkipVersionResolved: !options.Verbose, // Only log if verbose
-	}
-
-	// Add debug callback if debug mode is enabled
-	if options.Debug {
-		stepNumber := 0
-		resolutionOptions.DebugCallback = func(step string, details interface{}) {
-			stepNumber++
-			log.Infof("[DEBUG]   %d. %s: %v", stepNumber, step, details)
-		}
-	}
-
-	resolvedVersion, err := perl.ResolveVersion(resolutionOptions)
-	if err != nil {
-		if options.Debug {
-			log.Infof("[DEBUG] Version resolution failed: %v", err)
-		}
-		return "", errors.NewExecutionError(
-			ErrVersionNotFound,
-			"Failed to resolve Perl version",
-			err)
-	}
-
-	// Log resolution result
-	if options.Debug {
-		log.Infof("[DEBUG] Resolution result: %s (from %s)", resolvedVersion.Version, resolvedVersion.Source)
-		log.Infof("[DEBUG] Source path: %s", resolvedVersion.SourcePath)
-	}
-
-	// Get the Perl executable path using the existing function
-	if options.Debug {
-		log.Infof("[DEBUG] Resolving Perl executable path...")
 	}
 	perlExe, err := resolvePerlExecutable(options)
 	if err != nil {
@@ -326,9 +283,15 @@ func ExecuteScript(options *ExecutionOptions, uiOutput ...*ui.Output) (string, e
 
 	// Create the command to execute the script with timeout
 	cmd := exec.CommandContext(ctx, perlExe, buildArguments(options)...)
+	if shebangNamesPvx(options.ScriptPath) {
+		// perl starts the program a script's #! line names when that line has
+		// no "perl" in it, which here is pvx again, without end. It does so
+		// only when its own argv[0] has "perl" in it. $^X is not affected.
+		cmd.Args[0] = "pvx"
+	}
 
 	// Set environment variables
-	env, err := buildEnvironment(options)
+	env, err := buildEnvironmentFrom(withPerlOnPath(os.Environ(), perlExe), options)
 	if err != nil {
 		return "", err
 	}
@@ -409,14 +372,6 @@ func ExecuteInlineCode(options *ExecutionOptions, uiOutput ...*ui.Output) (strin
 	}
 
 	// Resolve Perl version to use
-	if options.Debug {
-		log.Infof("[DEBUG] Starting Perl version resolution for inline code execution...")
-		log.Infof("[DEBUG] Explicit version: %s", options.PerlVersion)
-		log.Infof("[DEBUG] Environment variables:")
-		log.Infof("[DEBUG]   PVM_PERL_VERSION: %s", os.Getenv("PVM_PERL_VERSION"))
-		log.Infof("[DEBUG]   PLENV_VERSION: %s", os.Getenv("PLENV_VERSION"))
-		log.Infof("[DEBUG]   PERLBREW_PERL: %s", os.Getenv("PERLBREW_PERL"))
-	}
 	perlExe, err := resolvePerlExecutable(options)
 	if err != nil {
 		if options.Debug {
@@ -447,7 +402,7 @@ func ExecuteInlineCode(options *ExecutionOptions, uiOutput ...*ui.Output) (strin
 	cmd := exec.Command(perlExe, args...)
 
 	// Set environment variables
-	env, err := buildEnvironment(options)
+	env, err := buildEnvironmentFrom(withPerlOnPath(os.Environ(), perlExe), options)
 	if err != nil {
 		return "", err
 	}
@@ -579,22 +534,30 @@ func resolvePerlExecutableImpl(options *ExecutionOptions) (string, error) {
 				log.Infof("Using explicit Perl executable: %s", options.PerlVersion)
 			}
 			return options.PerlVersion, nil
-		} else if !os.IsNotExist(err) {
-			// Some other error occurred
+		} else {
 			return "", errors.NewExecutionError(
 				ErrVersionNotFound,
 				fmt.Sprintf("Error accessing Perl executable: %s", options.PerlVersion),
 				err)
 		}
-		// If file doesn't exist, continue with normal resolution
 	}
 
 	// Use version resolution to get Perl executable
-	resolvedVersion, err := perl.ResolveVersion(&perl.ResolutionOptions{
+	resolutionOptions := &perl.ResolutionOptions{
 		ExplicitVersion:     options.PerlVersion,
 		ScriptPath:          options.ScriptPath,
 		SkipVersionResolved: !options.Verbose, // Only log if verbose
-	})
+	}
+	if options.Debug {
+		log.Infof("[DEBUG] Starting Perl version resolution process...")
+		log.Infof("[DEBUG] Explicit version: %s", options.PerlVersion)
+		stepNumber := 0
+		resolutionOptions.DebugCallback = func(step string, details interface{}) {
+			stepNumber++
+			log.Infof("[DEBUG]   %d. %s: %v", stepNumber, step, details)
+		}
+	}
+	resolvedVersion, err := perl.ResolveVersion(resolutionOptions)
 
 	if err != nil {
 		return "", errors.NewExecutionError(
@@ -756,10 +719,68 @@ func buildArguments(options *ExecutionOptions) []string {
 	return args
 }
 
+// shebangNamesPvx reports whether the script's #! line starts pvx, or pvm
+// itself, as in "#!/usr/bin/env -S pvm run".
+func shebangNamesPvx(scriptPath string) bool {
+	f, err := os.Open(scriptPath)
+	if err != nil {
+		return false // perl reports it
+	}
+	defer f.Close()
+	line, _ := bufio.NewReader(f).ReadString('\n')
+	return strings.HasPrefix(line, "#!") && !strings.Contains(line, "perl") &&
+		(strings.Contains(line, "pvx") || strings.Contains(line, "pvm"))
+}
+
+// withPerlOnPath puts perlExe's directory first on PATH, so that what a script
+// starts by name (perl, prove) comes from the perl that runs the script. PATH
+// stays as it is when it finds that perl already.
+func withPerlOnPath(env []string, perlExe string) []string {
+	perlDir := filepath.Dir(perlExe)
+	for _, dir := range filepath.SplitList(pathOf(env)) {
+		if dir == perlDir {
+			return env
+		}
+		if _, err := os.Stat(filepath.Join(dir, filepath.Base(perlExe))); err == nil {
+			break
+		}
+	}
+	prependToPath(&env, perlDir)
+	return env
+}
+
+// pathOf returns env's PATH, which Windows may spell Path.
+func pathOf(env []string) string {
+	path := ""
+	for _, kv := range env {
+		key, value, _ := strings.Cut(kv, "=")
+		if key == "PATH" || runtime.GOOS == "windows" && strings.EqualFold(key, "PATH") {
+			path = value
+		}
+	}
+	return path
+}
+
+// prependToPath puts dir first on env's PATH.
+func prependToPath(env *[]string, dir string) {
+	if path := pathOf(*env); path != "" {
+		dir = joinPathList(dir, path)
+	}
+	setEnvVar(env, "PATH", dir)
+}
+
+func joinPathList(entries ...string) string {
+	return strings.Join(entries, string(os.PathListSeparator))
+}
+
 // buildEnvironment creates the environment variables for the script execution
 func buildEnvironment(options *ExecutionOptions) ([]string, error) {
-	// Start with the current environment
-	env := os.Environ()
+	return buildEnvironmentFrom(os.Environ(), options)
+}
+
+// buildEnvironmentFrom is buildEnvironment starting from env. An isolated
+// environment's own bin directory goes ahead of env's PATH.
+func buildEnvironmentFrom(env []string, options *ExecutionOptions) ([]string, error) {
 
 	// Ensure PVM-specific variables are preserved
 	// These variables should always be inherited to ensure consistent behavior
@@ -994,11 +1015,11 @@ func buildEnvironment(options *ExecutionOptions) ([]string, error) {
 			log.Infof("Using local isolation - preserving environment but adding local module paths")
 		}
 
-		perl5lib := fmt.Sprintf("%s:%s", libDir, archLibDir)
+		perl5lib := joinPathList(libDir, archLibDir)
 
 		// Add any user-specified additional module paths
 		for _, path := range options.AdditionalModulePaths {
-			perl5lib = fmt.Sprintf("%s:%s", perl5lib, path)
+			perl5lib = joinPathList(perl5lib, path)
 			if options.Verbose {
 				log.Infof("Adding module path to PERL5LIB: %s", path)
 			}
@@ -1010,7 +1031,7 @@ func buildEnvironment(options *ExecutionOptions) ([]string, error) {
 			if strings.HasPrefix(existing, "PERL5LIB=") {
 				currentValue := strings.TrimPrefix(existing, "PERL5LIB=")
 				if currentValue != "" {
-					perl5lib = fmt.Sprintf("%s:%s", perl5lib, currentValue)
+					perl5lib = joinPathList(perl5lib, currentValue)
 				}
 				env[i] = fmt.Sprintf("PERL5LIB=%s", perl5lib)
 				perl5LibFound = true
@@ -1034,24 +1055,12 @@ func buildEnvironment(options *ExecutionOptions) ([]string, error) {
 
 		// Set up the local::lib equivalent environment variables
 		setEnvVar(&env, "PERL_LOCAL_LIB_ROOT", modulePath)
-		setEnvVar(&env, "PERL_MB_OPT", fmt.Sprintf("--install_base '%s'", modulePath))
-		setEnvVar(&env, "PERL_MM_OPT", fmt.Sprintf("INSTALL_BASE=%s", modulePath))
+		mmOpt, mbOpt := perl.InstallBaseOptions(modulePath)
+		setEnvVar(&env, "PERL_MB_OPT", mbOpt)
+		setEnvVar(&env, "PERL_MM_OPT", mmOpt)
 
 		// Add the bin directory to PATH
-		pathFound := false
-		for i, existing := range env {
-			if strings.HasPrefix(existing, "PATH=") {
-				currentPath := strings.TrimPrefix(existing, "PATH=")
-				env[i] = fmt.Sprintf("PATH=%s:%s", binDir, currentPath)
-				pathFound = true
-				break
-			}
-		}
-
-		// Add PATH if not found (unlikely, but just in case)
-		if !pathFound {
-			env = append(env, fmt.Sprintf("PATH=%s", binDir))
-		}
+		prependToPath(&env, binDir)
 
 	case IsolationClean:
 		// Clean isolation: Clean PERL5LIB but preserve most environment variables
@@ -1060,7 +1069,7 @@ func buildEnvironment(options *ExecutionOptions) ([]string, error) {
 		}
 
 		// Set PERL5LIB to include all the isolation directory paths
-		perl5lib := fmt.Sprintf("%s:%s:%s:%s",
+		perl5lib := joinPathList(
 			libDir,
 			archLibDir,
 			siteDir,
@@ -1068,7 +1077,7 @@ func buildEnvironment(options *ExecutionOptions) ([]string, error) {
 
 		// Add any user-specified additional module paths
 		for _, path := range options.AdditionalModulePaths {
-			perl5lib = fmt.Sprintf("%s:%s", perl5lib, path)
+			perl5lib = joinPathList(perl5lib, path)
 			if options.Verbose {
 				log.Infof("Adding module path to PERL5LIB: %s", path)
 			}
@@ -1088,24 +1097,12 @@ func buildEnvironment(options *ExecutionOptions) ([]string, error) {
 		}
 
 		setEnvVar(&env, "PERL_LOCAL_LIB_ROOT", modulePath)
-		setEnvVar(&env, "PERL_MB_OPT", fmt.Sprintf("--install_base '%s'", modulePath))
-		setEnvVar(&env, "PERL_MM_OPT", fmt.Sprintf("INSTALL_BASE=%s", modulePath))
+		mmOpt, mbOpt := perl.InstallBaseOptions(modulePath)
+		setEnvVar(&env, "PERL_MB_OPT", mbOpt)
+		setEnvVar(&env, "PERL_MM_OPT", mmOpt)
 
 		// Add the bin directory to PATH
-		pathFound := false
-		for i, existing := range env {
-			if strings.HasPrefix(existing, "PATH=") {
-				currentPath := strings.TrimPrefix(existing, "PATH=")
-				env[i] = fmt.Sprintf("PATH=%s:%s", binDir, currentPath)
-				pathFound = true
-				break
-			}
-		}
-
-		// Add PATH if not found
-		if !pathFound {
-			env = append(env, fmt.Sprintf("PATH=%s", binDir))
-		}
+		prependToPath(&env, binDir)
 
 	}
 

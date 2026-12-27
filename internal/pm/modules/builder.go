@@ -115,9 +115,6 @@ type ModuleBuildOptions struct {
 	// Additional arguments to pass to install commands
 	InstallArgs []string
 
-	// Skip prerequisite installation
-	SkipPrereqs bool
-
 	// Environment variables for the build process (e.g., local::lib setup)
 	Environment map[string]string
 
@@ -295,93 +292,90 @@ func buildAndInstallModule(options *ModuleBuildOptions) (*ModuleBuildResult, err
 
 	var installCmd []string
 
-	// Install prerequisites if not skipped
-	if !options.SkipPrereqs {
-		// Create the install command based on build system
-		switch buildSystem {
-		case "Build.PL":
-			// For Module::Build (Build.PL)
-			// Run the build script generator
-			log.Debugf("Running Build.PL")
-			updateStage(StageCreateBuildScript, "Running Build.PL", 0.2)
+	// Create the install command based on build system
+	switch buildSystem {
+	case "Build.PL":
+		// For Module::Build (Build.PL)
+		// Run the build script generator
+		log.Debugf("Running Build.PL")
+		updateStage(StageCreateBuildScript, "Running Build.PL", 0.2)
 
-			cmd := []string{options.PerlPath, "Build.PL"}
-			if options.Verbose {
-				cmd = append(cmd, "--verbose")
-			}
+		cmd := []string{options.PerlPath, "Build.PL"}
+		if options.Verbose {
+			cmd = append(cmd, "--verbose")
+		}
 
-			output, err := runCommandWithEnv(options.ModuleDir, cmd, options.Context, options.Environment)
-			outputBuffer.WriteString(output)
+		output, err := runCommandWithEnv(options.ModuleDir, cmd, options.Context, options.Environment)
+		outputBuffer.WriteString(output)
 
-			if err != nil {
-				result.Errors = append(result.Errors, fmt.Sprintf("Build.PL failed: %v", err))
-				return result, errors.NewSystemError(
-					ErrBuildFailed,
-					"Failed to create build script",
-					err).
-					WithLocation(options.ModuleDir)
-			}
-
-			// Now the ./Build script should exist
-			installCmd = buildPLCommand(options.PerlPath, "install")
-			if options.Force {
-				installCmd = append(installCmd, "--force")
-			}
-			if options.Verbose {
-				installCmd = append(installCmd, "--verbose")
-			}
-
-		case "Makefile.PL":
-			// For ExtUtils::MakeMaker (Makefile.PL)
-			log.Debugf("Running Makefile.PL")
-			updateStage(StageCreateBuildScript, "Running Makefile.PL", 0.2)
-
-			cmd := []string{options.PerlPath, "Makefile.PL"}
-
-			// Note: Installation directory is now handled via PERL_MM_OPT environment variable
-			// set up in the isolation environment (local::lib style)
-
-			if options.Verbose {
-				cmd = append(cmd, "VERBOSE=1")
-			}
-
-			output, err := runCommandWithEnv(options.ModuleDir, cmd, options.Context, options.Environment)
-			outputBuffer.WriteString(output)
-
-			if err != nil {
-				result.Errors = append(result.Errors, fmt.Sprintf("Makefile.PL failed: %v", err))
-				return result, errors.NewSystemError(
-					ErrBuildFailed,
-					"Failed to create Makefile",
-					err).
-					WithLocation(options.ModuleDir)
-			}
-
-			// Now make should work
-			installCmd = []string{makeCmd, "install"}
-			if options.Force {
-				installCmd = append(installCmd, "FORCE=1")
-			}
-
-		case "Makefile":
-			// Pre-existing Makefile
-			log.Debugf("Using existing Makefile")
-			updateStage(StageCreateBuildScript, "Using existing Makefile", 0.5)
-
-			// Use make directly
-			installCmd = []string{makeCmd, "install"}
-			if options.Force {
-				installCmd = append(installCmd, "FORCE=1")
-			}
-
-		default:
-			result.Errors = append(result.Errors, fmt.Sprintf("Unsupported build system: %s", buildSystem))
+		if err != nil {
+			result.Errors = append(result.Errors, fmt.Sprintf("Build.PL failed: %v", err))
 			return result, errors.NewSystemError(
-				ErrBadBuildSystem,
-				fmt.Sprintf("Unsupported build system: %s", buildSystem),
-				nil).
+				ErrBuildFailed,
+				"Failed to create build script",
+				err).
 				WithLocation(options.ModuleDir)
 		}
+
+		// Now the ./Build script should exist
+		installCmd = buildPLCommand(options.PerlPath, "install")
+		if options.Force {
+			installCmd = append(installCmd, "--force")
+		}
+		if options.Verbose {
+			installCmd = append(installCmd, "--verbose")
+		}
+
+	case "Makefile.PL":
+		// For ExtUtils::MakeMaker (Makefile.PL)
+		log.Debugf("Running Makefile.PL")
+		updateStage(StageCreateBuildScript, "Running Makefile.PL", 0.2)
+
+		cmd := []string{options.PerlPath, "Makefile.PL"}
+
+		// Note: Installation directory is now handled via PERL_MM_OPT environment variable
+		// set up in the isolation environment (local::lib style)
+
+		if options.Verbose {
+			cmd = append(cmd, "VERBOSE=1")
+		}
+
+		output, err := runCommandWithEnv(options.ModuleDir, cmd, options.Context, options.Environment)
+		outputBuffer.WriteString(output)
+
+		if err != nil {
+			result.Errors = append(result.Errors, fmt.Sprintf("Makefile.PL failed: %v", err))
+			return result, errors.NewSystemError(
+				ErrBuildFailed,
+				"Failed to create Makefile",
+				err).
+				WithLocation(options.ModuleDir)
+		}
+
+		// Now make should work
+		installCmd = []string{makeCmd, "install"}
+		if options.Force {
+			installCmd = append(installCmd, "FORCE=1")
+		}
+
+	case "Makefile":
+		// Pre-existing Makefile
+		log.Debugf("Using existing Makefile")
+		updateStage(StageCreateBuildScript, "Using existing Makefile", 0.5)
+
+		// Use make directly
+		installCmd = []string{makeCmd, "install"}
+		if options.Force {
+			installCmd = append(installCmd, "FORCE=1")
+		}
+
+	default:
+		result.Errors = append(result.Errors, fmt.Sprintf("Unsupported build system: %s", buildSystem))
+		return result, errors.NewSystemError(
+			ErrBadBuildSystem,
+			fmt.Sprintf("Unsupported build system: %s", buildSystem),
+			nil).
+			WithLocation(options.ModuleDir)
 	}
 
 	// Build the module

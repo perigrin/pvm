@@ -282,6 +282,19 @@ func newDepsCommand() *cobra.Command {
 				PerlVersion:  perlVersion,
 			}
 
+			// Without a perl to ask, the resolver's short list of core modules is used
+			if perlPath, err := perl.GetCurrentPerlPath(); err == nil && !includeCore {
+				if perlVersion == "" {
+					// Part of the cache's key too
+					if options.PerlVersion, err = perl.GetSystemPerlVersion(perlPath); err != nil {
+						return err
+					}
+				}
+				options.Satisfied = func(name, versionConstraint string) (bool, error) {
+					return pviModules.CoreSatisfies(cmd.Context(), perlPath, options.PerlVersion, name, versionConstraint)
+				}
+			}
+
 			// Resolve dependencies
 			moduleName := args[0]
 			depResult, err := resolver.ResolveDependencies(context.Background(), moduleName, options)
@@ -421,7 +434,7 @@ func newBundleCommand() *cobra.Command {
 	exportCmd.Flags().String("description", "", "Bundle description")
 	exportCmd.Flags().StringP("pattern", "p", "", "Pattern to filter modules by name")
 	exportCmd.Flags().BoolP("include-core", "c", false, "Include core modules")
-	exportCmd.Flags().BoolP("include-versions", "v", true, "Include version constraints")
+	exportCmd.Flags().Bool("include-versions", true, "Include version constraints")
 	exportCmd.Flags().String("perl", "", "Path to the perl executable to use")
 
 	// Import command
@@ -1125,16 +1138,9 @@ This ensures reproducible builds similar to package-lock.json (npm) or Gemfile.l
 					return fmt.Errorf("failed to install modules: %w", err)
 				}
 
-				// Check if any installations failed
-				failedCount := 0
-				for _, result := range results {
-					if !result.Success {
-						failedCount++
-					}
-				}
-
-				if failedCount > 0 {
-					ui.Warning("%d modules failed to install", failedCount)
+				// A snapshot of an incomplete installation would be installed from later
+				if err := displayInstallResults(ui, convertUnifiedResultsToPVI(results), false); err != nil {
+					return fmt.Errorf("no cpanfile.snapshot generated: %w", err)
 				}
 
 				// Then generate snapshot
@@ -1378,7 +1384,7 @@ func installFromSnapshot(cmd *cobra.Command, projectCtx *project.ProjectContext,
 		Force:            false,
 		RunTests:         true,
 		NoTest:           false,
-		SkipDependencies: true, // Skip deps since snapshot should be complete
+		SkipDependencies: false, // A snapshot names what the cpanfile does, not what that needs
 		Verbose:          verbose,
 		Cleanup:          true,
 		Parallel:         len(moduleSpecs) > 1,
@@ -1387,7 +1393,7 @@ func installFromSnapshot(cmd *cobra.Command, projectCtx *project.ProjectContext,
 	}
 
 	// Install each module with exact version constraint in dependency order
-	var allResults []*modules.InstallResult
+	var failedModules []string
 	for _, module := range orderedModules {
 		exactVersion := moduleVersionMap[module]
 
@@ -1398,8 +1404,8 @@ func installFromSnapshot(cmd *cobra.Command, projectCtx *project.ProjectContext,
 		ui.Info("Installing %s version %s", module, exactVersion)
 
 		result, err := installer.InstallModule(cmd.Context(), module, moduleOptions)
-		if result != nil {
-			allResults = append(allResults, result)
+		if err != nil || result == nil || !result.Success {
+			failedModules = append(failedModules, module)
 		}
 
 		switch {
@@ -1426,15 +1432,8 @@ func installFromSnapshot(cmd *cobra.Command, projectCtx *project.ProjectContext,
 	}
 
 	// Display results summary
-	successful := 0
-	failed := 0
-	for _, result := range allResults {
-		if result.Success {
-			successful++
-		} else {
-			failed++
-		}
-	}
+	failed := len(failedModules)
+	successful := len(orderedModules) - failed
 
 	ui.Info("Snapshot installation completed: %d successful, %d failed", successful, failed)
 
@@ -1448,15 +1447,7 @@ func installFromSnapshot(cmd *cobra.Command, projectCtx *project.ProjectContext,
 
 		// List failed modules for user convenience
 		if verbose {
-			var failedModules []string
-			for _, result := range allResults {
-				if !result.Success {
-					failedModules = append(failedModules, result.ModuleName)
-				}
-			}
-			if len(failedModules) > 0 {
-				ui.Info("Failed modules: %v", failedModules)
-			}
+			ui.Info("Failed modules: %v", failedModules)
 		}
 
 		return fmt.Errorf("snapshot installation partially failed: %d/%d modules installed", successful, len(moduleSpecs))

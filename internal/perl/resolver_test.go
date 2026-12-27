@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"tamarou.com/pvm/internal/config"
@@ -192,19 +193,107 @@ func TestResolveForkIdentifierNotInRegistry(t *testing.T) {
 		AvailableVersions:   []string{"5.40.2"},
 		SkipLocal:           true,
 		SkipVersionResolved: true,
-		// SkipSystemPerl prevents the resolver's step-7 fallback from
-		// finding a real /usr/bin/perl on the test host. Without this,
-		// the env-step's "fork not found" error is swallowed and the
-		// system fallback succeeds — masking what this test is meant
-		// to assert (that an unsatisfied fork bubbles up). The
-		// fall-through behavior in the env step is a separate issue
-		// (see #456); this test is scoped to fork resolution.
-		SkipSystemPerl: true,
 	}
 
 	_, err := ResolveVersion(options)
 	if err == nil {
 		t.Fatal("Expected error for fork not in registry, got nil")
+	}
+}
+
+// A version asked for by name is that version or an error, never another one.
+func TestResolveNamedVersionNotInstalled(t *testing.T) {
+	env := setupResolverTest(t)
+	defer env.cleanup_()
+	origFind, origRead := FindDotPerlVersionFiles, ReadPerlVersionFile
+	defer func() { FindDotPerlVersionFiles, ReadPerlVersionFile = origFind, origRead }()
+	ReadPerlVersionFile = func(string) (string, error) { return "5.38.0", nil }
+	FindDotPerlVersionFiles = func(string) ([]string, error) { return []string{"/x/.perl-version"}, nil }
+
+	options := func() *ResolutionOptions {
+		return &ResolutionOptions{AvailableVersions: []string{"5.38.0"}, SkipVersionResolved: true}
+	}
+
+	t.Run("explicit", func(t *testing.T) {
+		opts := options()
+		opts.ExplicitVersion = "5.99.0"
+		resolved, err := ResolveVersion(opts)
+		if err == nil {
+			t.Fatalf("got %s from %s, want an error", resolved.Version, resolved.Source)
+		}
+		if !strings.Contains(err.Error(), "5.99.0") {
+			t.Errorf("error %q does not name the version", err)
+		}
+	})
+	t.Run("PVM_PERL_VERSION", func(t *testing.T) {
+		t.Setenv("PVM_PERL_VERSION", "5.99.0")
+		resolved, err := ResolveVersion(options())
+		if err == nil {
+			t.Fatalf("got %s from %s, want an error", resolved.Version, resolved.Source)
+		}
+		if !strings.Contains(err.Error(), "5.99.0") {
+			t.Errorf("error %q does not name the version", err)
+		}
+	})
+	// Other managers' variables may be left over, so they only suggest.
+	for name, value := range map[string]string{"PLENV_VERSION": "5.99.0", "PERLBREW_PERL": "perl-5.99.0"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, value)
+			resolved, err := ResolveVersion(options())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resolved.Version != "5.38.0" {
+				t.Errorf("got %s, want 5.38.0 from .perl-version", resolved.Version)
+			}
+		})
+	}
+}
+
+// "system" works by name whether or not the system perl was ever imported.
+func TestResolveSystemByNameNotImported(t *testing.T) {
+	env := setupResolverTest(t)
+	defer env.cleanup_()
+	origInstalled := GetInstalledVersions
+	defer func() { GetInstalledVersions = origInstalled }()
+	GetInstalledVersions = func() ([]VersionInfo, error) { return nil, nil }
+
+	check := func(t *testing.T, opts *ResolutionOptions) {
+		opts.AvailableVersions = []string{"5.38.0"}
+		opts.SkipVersionResolved = true
+		resolved, err := ResolveVersion(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resolved.Path != env.mockSystemPerl.Path {
+			t.Errorf("got %s, want the system perl %s", resolved.Path, env.mockSystemPerl.Path)
+		}
+	}
+	t.Run("explicit", func(t *testing.T) { check(t, &ResolutionOptions{ExplicitVersion: "system"}) })
+	t.Run("PVM_PERL_VERSION", func(t *testing.T) {
+		t.Setenv("PVM_PERL_VERSION", "system")
+		check(t, &ResolutionOptions{})
+	})
+}
+
+func TestResolveExplicitFork(t *testing.T) {
+	env := setupResolverTest(t)
+	defer env.cleanup_()
+	origLoadRegistry := LoadRegistry
+	defer func() { LoadRegistry = origLoadRegistry }()
+	LoadRegistry = func() (*VersionRegistry, error) {
+		return &VersionRegistry{Versions: map[string]VersionInfo{
+			"mycompany/myfork-5.40.2": {Version: "myfork-5.40.2", InstallPath: "/forks/f", Remote: "mycompany", ForkName: "myfork", BaseVersion: "5.40.2"},
+		}}, nil
+	}
+	resolved, err := ResolveVersion(&ResolutionOptions{
+		ExplicitVersion: "mycompany/myfork-5.40.2", AvailableVersions: []string{"5.38.0"}, SkipVersionResolved: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.Source != ExplicitVersion || !strings.Contains(filepath.ToSlash(resolved.Path), "/forks/f/bin/perl") {
+		t.Errorf("got %+v", resolved)
 	}
 }
 

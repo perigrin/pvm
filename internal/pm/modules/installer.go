@@ -6,6 +6,7 @@ package modules
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,7 +109,7 @@ type ModuleInstallOptions struct {
 	// CPAN provider for metadata
 	Provider cpan.Provider
 
-	// Dependency resolver
+	// Dependency resolver (nil means the default one; SkipDependencies turns it off)
 	DependencyResolver deps.DependencyResolver
 
 	// Progress callback
@@ -241,6 +242,13 @@ func setupIsolationEnvironment(options *ModuleInstallOptions) (string, map[strin
 		}
 	}
 
+	// The build runs in another directory
+	installDir, err := filepath.Abs(installDir)
+	if err != nil {
+		return "", nil, errors.NewSystemError("002",
+			"Failed to determine installation directory", err)
+	}
+
 	// Ensure installation directory exists
 	if err := os.MkdirAll(installDir, 0755); err != nil {
 		return "", nil, errors.NewSystemError("002",
@@ -265,16 +273,15 @@ func setupIsolationEnvironment(options *ModuleInstallOptions) (string, map[strin
 
 	// Set up local::lib environment variables (based on PVX isolation logic)
 	envVars["PERL_LOCAL_LIB_ROOT"] = installDir
-	envVars["PERL_MB_OPT"] = fmt.Sprintf("--install_base '%s'", installDir)
-	envVars["PERL_MM_OPT"] = fmt.Sprintf("INSTALL_BASE=%s", installDir)
+	envVars["PERL_MM_OPT"], envVars["PERL_MB_OPT"] = perl.InstallBaseOptions(installDir)
 
 	// Set up PERL5LIB with project context awareness
 	// Use os.PathListSeparator for cross-platform path list joining
 	sep := string(os.PathListSeparator)
 	perl5lib := libDir
 
-	// If we're in a project context, ensure project lib is also in the path
-	if options.ProjectContext != nil && options.ProjectContext.IsProject {
+	// A project's own modules count only for what is installed in the project
+	if options.ProjectContext != nil && options.ProjectContext.IsProject && installDir == options.ProjectContext.LocalLibDir {
 		projectLib := filepath.Join(options.ProjectContext.RootDir, "lib", "perl5")
 		if projectLib != libDir {
 			// Add both the install lib and project lib to PERL5LIB
@@ -438,8 +445,21 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 	}
 
 	// Start resolving dependencies if not skipped
-	if !options.SkipDependencies && options.DependencyResolver != nil {
+	if !options.SkipDependencies {
 		updateProgress(StageResolving, "Resolving dependencies", 0.0)
+
+		resolver := options.DependencyResolver
+		if resolver == nil {
+			if resolver, err = deps.NewDefaultResolver("", 0); err != nil {
+				return result, err
+			}
+		}
+		// What only the caller's PERL5LIB finds is missing as soon as that changes
+		targetEnv := maps.Clone(isolationEnv)
+		targetEnv["PERL5LIB"] = strings.TrimSuffix(targetEnv["PERL5LIB"], string(os.PathListSeparator)+os.Getenv("PERL5LIB"))
+		satisfied := func(name, versionConstraint string) (bool, error) {
+			return perlSatisfies(options.Context, options.PerlPath, targetEnv, name, versionConstraint)
+		}
 
 		// Create dependency resolution options
 		resolutionOptions := &deps.DependencyResolutionOptions{
@@ -450,11 +470,12 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 			IncludeDev:   false,
 			MaxDepth:     0, // No limit
 			Verbose:      options.Verbose,
+			Satisfied:    satisfied,
 		}
 
 		// Resolve dependencies
 		log.Infof("Resolving dependencies for module %s", options.ModuleName)
-		depResult, err := options.DependencyResolver.ResolveDependencies(
+		depResult, err := resolver.ResolveDependencies(
 			options.Context, options.ModuleName, resolutionOptions)
 
 		if err != nil {
@@ -466,13 +487,17 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 		}
 
 		// Get flattened dependencies
-		flatDeps := options.DependencyResolver.GetFlattenedDependencies(depResult)
+		flatDeps := resolver.GetFlattenedDependencies(depResult)
 		log.Infof("Resolved %d dependencies for %s", len(flatDeps)-1, options.ModuleName) // -1 to exclude root module
 
 		// Process dependencies in correct order (leaves first)
 		// Skip the root module (the one we're installing directly)
 		for _, dep := range flatDeps {
 			if dep.IsRoot || dep.IsCore {
+				continue
+			}
+			// It may have come with the distribution of an earlier one
+			if have, err := satisfied(dep.Name, dep.VersionConstraint); err == nil && have {
 				continue
 			}
 
@@ -503,13 +528,6 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 			if err != nil {
 				result.Errors = append(result.Errors, fmt.Sprintf("Failed to install dependency %s: %v", dep.Name, err))
 
-				// Don't fail the main installation for optional dependencies
-				if dep.Type == "recommends" || dep.Type == "suggests" {
-					result.Warnings = append(result.Warnings, fmt.Sprintf("Optional dependency %s failed to install: %v", dep.Name, err))
-					continue
-				}
-
-				// Only fail for required dependencies
 				if !options.Force {
 					return result, errors.NewSystemError(
 						ErrDependencyFailure,
@@ -592,7 +610,6 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 		Cleanup:      options.Cleanup,
 		Verbose:      options.Verbose,
 		BuildArgs:    options.BuildArgs,
-		SkipPrereqs:  options.SkipDependencies,
 		Environment:  isolationEnv, // Use PVX isolation environment for local::lib
 		Context:      options.Context,
 		ProgressCallback: func(stage BuildProgressStage, details string, progress float64) {

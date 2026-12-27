@@ -278,6 +278,10 @@ func TestSetupIsolationEnvironment_ProjectContext(t *testing.T) {
 					t.Errorf("Expected PERL5LIB to contain project lib %s, got %s", projectLib, perl5lib)
 				}
 			}
+			// What is installed elsewhere must not lean on the project's modules
+			if tt.forceGlobal && strings.Contains(perl5lib, tt.projectContext.RootDir) {
+				t.Errorf("Expected PERL5LIB without the project's lib, got %s", perl5lib)
+			}
 		})
 	}
 }

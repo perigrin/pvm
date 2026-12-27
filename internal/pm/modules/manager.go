@@ -73,8 +73,8 @@ func ListInstalledModules(options *ModuleListOptions) ([]*InstalledModule, error
 use strict;
 use warnings;
 use ExtUtils::Installed;
-use ExtUtils::MakeMaker;
-use JSON;
+use JSON::PP;
+use Module::CoreList;
 
 my $installer = ExtUtils::Installed->new();
 my @modules = $installer->modules();
@@ -90,10 +90,11 @@ foreach my $module (sort @modules) {
     }
 
     my $version = eval { $installer->version($module) } || "unknown";
-    my $is_core = MM->is_core_only($module) ? 1 : 0;
+    # $] is a string; the table's keys are numbers.
+    my $is_core = exists $Module::CoreList::version{ $] + 0 }{$module};
 
     # Skip core modules if requested
-    if (!$ARGV[1] && $is_core) {
+    if ($ARGV[1] ne 'true' && $is_core) {
         next;
     }
 
@@ -143,7 +144,7 @@ foreach my $module (sort @modules) {
         name => $module,
         version => "$version",
         path => $path,
-        core_module => $is_core,
+        core_module => $is_core ? JSON::PP::true : JSON::PP::false,
         description => $description,
     };
 }
@@ -321,80 +322,54 @@ if (!grep { $_ eq $module } $installer->modules()) {
     exit 1;
 }
 
-my @module_files;
-my $packlist_file;
+my $packlist_file = $installer->packlist($module)->packlist_file();
+print "Found packlist at $packlist_file\n" if $verbose;
 
-eval {
-    @module_files = $installer->files($module, 'all');
+# Read the packlist to get a full list of files to remove
+my $packlist = ExtUtils::Packlist->new($packlist_file);
+my @files = sort keys %$packlist;
 
-    # Try to find the .packlist file
-    foreach my $file (@module_files) {
-        if ($file =~ /\.packlist$/) {
-            $packlist_file = $file;
-            last;
-        }
+# Add the packlist itself
+push @files, $packlist_file;
+
+# Remove all files
+my $removed = 0;
+foreach my $file (@files) {
+    next unless -f $file;  # Skip if file doesn't exist
+
+    print "Removing file: $file\n" if $verbose;
+    if (unlink $file) {
+        $removed++;
+        next;
     }
-};
-
-if ($@) {
-    print "Error: $@\n";
-    exit 2;
+    # The packlist comes last and stays, so that the module can be removed later.
+    print "Cannot remove $file: $!\n";
+    exit 1;
 }
 
-if ($packlist_file) {
-    print "Found packlist at $packlist_file\n" if $verbose;
-
-    # Read the packlist to get a full list of files to remove
-    my $packlist = ExtUtils::Packlist->new($packlist_file);
-    my @files = sort keys %$packlist;
-
-    # Add the packlist itself
-    push @files, $packlist_file;
-
-    # Remove all files
-    my $removed = 0;
-    foreach my $file (@files) {
-        next unless -f $file;  # Skip if file doesn't exist
-
-        print "Removing file: $file\n" if $verbose;
-        my $success = unlink $file;
-        $removed++ if $success;
-    }
-
-    # Try to remove any directories that might be empty now
-    my %dirs;
-    foreach my $file (@files) {
-        my $dir = dirname($file);
-        $dirs{$dir} = 1;
-    }
-
-    # Sort directories by depth (deepest first) to remove nested dirs
-    my @dirs = sort {
-        (my $a_count = $a) =~ s/[^\/]//g;
-        (my $b_count = $b) =~ s/[^\/]//g;
-        length($b_count) <=> length($a_count)
-    } keys %dirs;
-
-    foreach my $dir (@dirs) {
-        next unless -d $dir;
-        if (is_empty_dir($dir)) {
-            print "Removing empty directory: $dir\n" if $verbose;
-            rmdir $dir;
-        }
-    }
-
-    print "Removed $removed files for module $module\n";
-} else {
-    # If no packlist, just remove the known files
-    my $removed = 0;
-    foreach my $file (@module_files) {
-        next unless -f $file;
-        print "Removing file: $file\n" if $verbose;
-        my $success = unlink $file;
-        $removed++ if $success;
-    }
-    print "Removed $removed files for module $module\n";
+# Try to remove any directories that might be empty now
+my %dirs;
+foreach my $file (@files) {
+    my $dir = dirname($file);
+    $dirs{$dir} = 1;
 }
+
+# Sort directories by depth (deepest first) to remove nested dirs
+my @dirs = sort {
+    (my $a_count = $a) =~ s/[^\/]//g;
+    (my $b_count = $b) =~ s/[^\/]//g;
+    length($b_count) <=> length($a_count)
+} keys %dirs;
+
+foreach my $dir (@dirs) {
+    next unless -d $dir;
+    if (is_empty_dir($dir)) {
+        print "Removing empty directory: $dir\n" if $verbose;
+        rmdir $dir;
+    }
+}
+
+print "Removed $removed files for module $module\n";
 
 exit 0;
 

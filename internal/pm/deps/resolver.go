@@ -7,9 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
-	"tamarou.com/pvm/internal/cpan"
 	"tamarou.com/pvm/internal/errors"
 	"tamarou.com/pvm/internal/log"
 )
@@ -187,32 +187,16 @@ func (r *defaultResolver) resolveNodeDependencies(ctx context.Context, node *Dep
 		}
 	}
 
-	// Get module info from provider (already have it for non-root nodes)
-	var moduleInfo *cpan.ModuleInfo
-	var err error
-	if node.IsRoot {
-		moduleInfo, err = options.Provider.GetModuleInfo(ctx, node.Name)
-		if err != nil {
-			return errors.NewSystemError(
-				ErrModuleNotFound,
-				fmt.Sprintf("Failed to get information for module %s", node.Name),
-				err)
-		}
-	} else {
-		// We should already have the module info from above, but let's get it again to be safe
-		moduleInfo, err = options.Provider.GetModuleInfo(ctx, node.Name)
-		if err != nil {
-			if options.Verbose {
-				log.Warnf("Failed to get information for module %s: %v", node.Name, err)
-			}
-			result.Warnings = append(result.Warnings,
-				fmt.Sprintf("Failed to get information for module %s: %v", node.Name, err))
-			return nil // Continue with other dependencies
-		}
+	dependencies, err := options.Provider.GetDependencies(ctx, node.Name)
+	if err != nil {
+		return errors.NewSystemError(
+			ErrResolveFailure,
+			fmt.Sprintf("Failed to get the dependencies of module %s", node.Name),
+			err)
 	}
 
 	// Process dependencies
-	for _, dep := range moduleInfo.Dependencies {
+	for _, dep := range dependencies {
 		// Skip based on phase if configured
 		if !shouldIncludeDependency(dep, options) {
 			if options.Verbose {
@@ -225,6 +209,29 @@ func (r *defaultResolver) resolveNodeDependencies(ctx context.Context, node *Dep
 		// Check if the dependency is already in the tree
 		// Strip .pm suffix if present for consistency
 		normalizedDepName := strings.TrimSuffix(dep.Name, ".pm")
+
+		if options.Satisfied != nil {
+			satisfied, err := options.Satisfied(normalizedDepName, dep.Version)
+			if err != nil {
+				return errors.NewSystemError(
+					ErrResolveFailure,
+					fmt.Sprintf("Failed to check %s, which %s needs", normalizedDepName, node.Name),
+					err)
+			}
+			if satisfied {
+				continue
+			}
+		}
+
+		if slices.Contains(node.Path, normalizedDepName) {
+			cycle := strings.Join(append(slices.Clone(node.Path), normalizedDepName), " -> ")
+			if options.Verbose {
+				log.Warnf("Circular dependency detected: %s", cycle)
+			}
+			result.Warnings = append(result.Warnings, "Circular dependency detected: "+cycle)
+			continue
+		}
+
 		existingNode, exists := result.Modules[normalizedDepName]
 		if exists {
 			// Check for version constraints
@@ -263,7 +270,9 @@ func (r *defaultResolver) resolveNodeDependencies(ctx context.Context, node *Dep
 			}
 
 			// Add a reference from this parent to the existing node
-			node.Children = append(node.Children, existingNode)
+			if !slices.Contains(node.Children, existingNode) {
+				node.Children = append(node.Children, existingNode)
+			}
 
 			// Skip further processing for this module as it's already in the tree
 			continue
@@ -307,16 +316,6 @@ func (r *defaultResolver) resolveNodeDependencies(ctx context.Context, node *Dep
 			Depth:             node.Depth + 1,
 		}
 
-		// Check for circular dependencies
-		if r.hasCircularDependency(depNode) {
-			if options.Verbose {
-				log.Warnf("Circular dependency detected: %s", strings.Join(depNode.Path, " -> "))
-			}
-			result.Warnings = append(result.Warnings,
-				fmt.Sprintf("Circular dependency detected: %s", strings.Join(depNode.Path, " -> ")))
-			continue
-		}
-
 		// Add the dependency to its parent's children
 		node.Children = append(node.Children, depNode)
 
@@ -341,19 +340,6 @@ func (r *defaultResolver) resolveNodeDependencies(ctx context.Context, node *Dep
 	return nil
 }
 
-// hasCircularDependency checks if a node creates a circular dependency
-func (r *defaultResolver) hasCircularDependency(node *DependencyNode) bool {
-	// Check if the module name appears more than once in the path
-	nameCount := make(map[string]int)
-	for _, name := range node.Path {
-		nameCount[name]++
-		if nameCount[name] > 1 {
-			return true
-		}
-	}
-	return false
-}
-
 // CheckVersionConstraint checks if a version satisfies a constraint
 func (r *defaultResolver) CheckVersionConstraint(version, constraint string) (bool, error) {
 	return CheckVersionConstraint(version, constraint)
@@ -361,12 +347,7 @@ func (r *defaultResolver) CheckVersionConstraint(version, constraint string) (bo
 
 // GetFlattenedDependencies returns a flattened list of dependencies
 func (r *defaultResolver) GetFlattenedDependencies(result *DependencyResolutionResult) []*DependencyNode {
-	// Convert map to slice
-	deps := make([]*DependencyNode, 0, len(result.Modules))
-	for _, node := range result.Modules {
-		deps = append(deps, node)
-	}
-	return deps
+	return flattenDependencies(result)
 }
 
 // PrintDependencyTree returns a formatted string representation of the dependency tree
