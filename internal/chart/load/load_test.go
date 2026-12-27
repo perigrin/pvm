@@ -69,7 +69,7 @@ func unread(res *Result, module string) []Unread {
 }
 
 // otherUnread are us but the hint gap a .tpm declaring an import with no :hint gives (perigrin's ruling "Hints a
-// shipped .tpm cannot yet carry", 2026-12-14), which Exporter.tpm and Test/More.tpm carry until they say their hints and
+// shipped .tpm cannot yet carry", 2026-12-14), which
 // TestLoaderTpmWithoutHintIsGap tests, so a test of something else reads past it.
 func otherUnread(us []Unread) []Unread {
 	return slices.DeleteFunc(slices.Clone(us), func(u Unread) bool { return strings.Contains(u.Reason, "'s import sets is not read") })

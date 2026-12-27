@@ -27,8 +27,9 @@ sub carp  :export (List[Str|Boolean|DualVar|Ref] @message) Boolean;
   module and list: `:hint('no strict refs')` turns one off, and
   `:hint('-signatures => feature signatures')` is made only when the use
   list carries `-signatures`. The pragmas tagged are `feature`, `strict`
-  and `warnings`; another core hint pragma is a loader gap. No file here carries `:hint` yet, and until one does a
-  `use` that calls an `import` declared here records a loader gap for its
+  and `warnings`; another core hint pragma is a loader gap. `:hint(none)`
+  says the `import` sets none. Where an `import` declared here has no `:hint`,
+  a `use` that calls it records a loader gap for its
   hints rather than reading them as none (perigrin's ruling "Hints a shipped
   `.tpm` cannot yet carry", 2026-12-14); a file declaring no `import` keeps
   Exporter's, which sets none.
