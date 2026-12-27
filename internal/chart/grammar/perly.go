@@ -138,7 +138,7 @@ labfullstmt: LABEL PERLY_COLON barestmt # perly.y:854, fitted: toke.c's LABEL to
 
 labfullstmt: LABEL PERLY_COLON labfullstmt # perly.y:861, fitted: toke.c's LABEL token includes its colon, and pvm emits the colon as a token of its own
 
-# perly.y:878 barestmt: PLUGSTMT
+barestmt: PLUGSTMT startanonsub subbody # perly.y:878, fitted: perl's plugin parses the block itself (XS::Parse::Keyword's XPK_ANONSUB) and gives the parser its op; the word stands for PLUGSTMT
 
 barestmt: bare_statement_block # perly.y:879
 
@@ -631,7 +631,7 @@ term: BAREWORD # perly.y:1712
 
 term: listop # perly.y:1713
 
-# perly.y:1714 term: PLUGEXPR
+term: PLUGEXPR term %prec ASSIGNOP # perly.y:1714, fitted: perl's plugin parses the operand itself (XS::Parse::Keyword's XPK_TERMEXPR, all that binds tighter than a comma) and gives the parser its op; the word stands for PLUGEXPR
 
 myattrterm: KW_MY myterm attrlist # perly.y:1719
 
@@ -1510,7 +1510,45 @@ func finishClasses(classes []ClassDecl) []ClassDecl {
 	limitBlockBrace(classes)
 	classes = expectAfterScalar(classes)
 	classes = cutBeforeFatComma(classes)
-	return addVersions(classes)
+	return addDeclaredKeywords(addVersions(classes))
+}
+
+// addDeclaredKeywords gives a word a module's declaration makes a keyword, which chart/lex gives one of two texts, its
+// terminal and takes it from the classes of every other word: PLUGSTMT for a statement; for a term FUNC1 before a (,
+// inside which the operand ends (XS::Parse::Keyword's TERMEXPR: `await($f) + 1` adds 1 to what await gives), and
+// PLUGEXPR before anything else. After a word no class names, which scope may leave an indirect object's method, it may be
+// that object's class (perl 5.42.0: `foo await $x;` is `'await'->foo($x)` with no sub foo), so it keeps BAREWORD there.
+func addDeclaredKeywords(classes []ClassDecl) []ClassDecl {
+	for i, n := 0, len(classes); i < n; i++ {
+		k := classes[i].Key
+		if k.Text == nil && (k.Kind == nil || *k.Kind == lexer.Word) {
+			classes[i].Key.NotText = append(slices.Clone(k.NotText), declaredTexts...)
+		}
+		if k.Next != nil && *k.Next == otherWord {
+			for _, w := range declaredTexts {
+				c := classes[i]
+				c.Key.Next = &Neighbour{Kind: lexer.Word, Text: w}
+				classes = append(classes, c)
+			}
+		}
+	}
+	word := func(terminal, text string, c TokenClass) {
+		c.Kind, c.Text = ptr(lexer.Word), &text
+		classes = append(classes, ClassDecl{terminal, c})
+	}
+	word("PLUGSTMT", StatementKeyword, TokenClass{})
+	word("PLUGEXPR", TermKeyword, TokenClass{NotNext: nextNotParen})
+	word("FUNC1", TermKeyword, TokenClass{Next: &parenOpen})
+	for _, w := range declaredTexts {
+		word("BAREWORD", w, TokenClass{Prev1: &otherWord})
+	}
+	return classes
+}
+
+// NameForced is whether toke.c makes the word after pred a name before it asks a keyword plugin (forcedWord).
+func NameForced(pred Neighbour) bool {
+	pred.OpensBlock, pred.TermFollows = false, false
+	return slices.Contains(forcedWord, pred)
 }
 
 // statementWords are the keywords toke.c reads as a sub's name only where a statement starts, and as any other word

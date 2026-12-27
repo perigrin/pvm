@@ -53,13 +53,15 @@ const (
 	rTernary
 	// rRefgen is `\EXPR`.
 	rRefgen
-	// rAnonArray, rAnonHash and rAnonSub are `[...]`, `{...}` and `sub {...}`.
+	// rAnonArray, rAnonHash and rAnonSub are `[...]`, `{...}` and `sub {...}`, or the block of a statement keyword a
+	// module's declaration adds.
 	rAnonArray
 	rAnonHash
 	rAnonSub
 	// rDo is `do BLOCK` and `do EXPR`.
 	rDo
-	// rBuiltin is a call of a named operator perl's grammar knows by its token: a builtin, typed from CORE.tpm.
+	// rBuiltin is a call of a named operator perl's grammar knows by its token: a builtin, typed from CORE.tpm, or a term
+	// keyword a module's declaration adds, which is not typed.
 	rBuiltin
 	// rPattern is a match, substitution, transliteration or qr//.
 	rPattern
@@ -147,6 +149,7 @@ var nodeRules = map[string]nodeRule{
 	"barestmt ::= bare_statement_package_definition":                          rStmts,
 	"barestmt ::= bare_statement_phaser":                                      rStmts,
 	"barestmt ::= bare_statement_sub_signature":                               rStmts,
+	"barestmt ::= PLUGSTMT startanonsub subbody":                              rAnonSub,
 	"barestmt ::= bare_statement_sub_traditional":                             rStmts,
 	"barestmt ::= bare_statement_try_catch":                                   rStmts,
 	"barestmt ::= bare_statement_unless":                                      rStmts,
@@ -286,6 +289,7 @@ var nodeRules = map[string]nodeRule{
 	"term ::= NOTOP listexpr":                                                                             rPrefix,
 	"term ::= UNIOP":                                                                                      rBuiltin,
 	"term ::= UNIOP block":                                                                                rBuiltin,
+	"term ::= PLUGEXPR term":                                                                              rBuiltin,
 	"term ::= UNIOP term":                                                                                 rBuiltin,
 	"term ::= KW_REQUIRE":                                                                                 rBuiltin,
 	"term ::= KW_REQUIRE term":                                                                            rBuiltin,

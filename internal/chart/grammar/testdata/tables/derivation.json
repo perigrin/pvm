@@ -734,6 +734,7 @@
 {"Rule":"term ::= arylen # perly.y:1590","Prec":"PERLY_PAREN_OPEN"},
 {"Rule":"term ::= THING # perly.y:1634","Prec":"PERLY_PAREN_OPEN"},
 {"Rule":"term ::= term ARROW CAST_STAR # perly.y:1659","Prec":"PERLY_PAREN_OPEN"},
+{"Rule":"term ::= PLUGEXPR term # perly.y:1714","Prec":"ASSIGNOP"},
 {"Rule":"myterm ::= scalar # perly.y:1735","Prec":"PERLY_PAREN_OPEN"},
 {"Rule":"myterm ::= hsh # perly.y:1737","Prec":"PERLY_PAREN_OPEN"},
 {"Rule":"myterm ::= ary # perly.y:1739","Prec":"PERLY_PAREN_OPEN"},

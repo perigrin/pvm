@@ -68,3 +68,22 @@ func TestUserGuardListAssignParam(t *testing.T) {
 	wantSilent(t, "sub is_def { my ($v) = @_; return defined $v }\nmy $y = @ARGV ? 1 : undef;\nif (is_def($y)) { my $m = $y + 1; print \"$m\\n\" }\n")
 	wantReported(t, "sub is_def { my ($v) = @_; return defined $v }\nmy $y = @ARGV ? 1 : undef;\nif (!is_def($y)) { my $m = $y + 1; print \"$m\\n\" }\n", infer.CodeCoercionMismatch)
 }
+
+// TestDeclaredKeywordsAreUnknown: what a declared keyword gives is not known, and an async sub gives a Future, not what
+// its body does: perl 5.42.0 -w with Future::AsyncAwait 0.73 says ref(f()) is Future for a body that returns undef, 5 or
+// nothing. A return in a CANCEL block is the block's. Each control reports what the same code without the keyword does.
+func TestDeclaredKeywordsAreUnknown(t *testing.T) {
+	const use = "use Future::AsyncAwait;\n"
+	wantSilent(t, use+"async sub f { return undef }\nmy $r = f();\nprint $r->is_done, lc($r), $r + 1, \"\\n\";\n")
+	wantReported(t, use+"sub f { return undef }\nmy $r = f();\nprint $r + 1, \"\\n\";\n", infer.CodeCoercionMismatch)
+	wantSilent(t, use+"use v5.36;\nasync sub f ($x) { return undef }\nprint f(1) + 1;\n")
+	wantSilent(t, use+"my async sub f { return undef }\nprint f() + 1;\n")
+	wantSilent(t, use+"async sub f { my $x; my $r = await undef; my $s = await($x); print $r + 1, $s + 1; }\nf();\n")
+	wantSilent(t, use+"async sub f { my @l = await(1, 2); push @l, await 3; return keys(await 1); }\nf();\n")
+	wantSilent(t, use+"async sub f { return 1 }\nf(1, 2);\nasync sub g () { return 1 }\ng(await 1, 2);\n")
+	wantSilent(t, use+"async sub f { my $x; if (await g($x)) { return $x } CANCEL { return undef } return 1 }\nasync sub g { return defined $_[0] }\n")
+	wantSilent(t, use+"sub f { CANCEL { return undef } return 1 }\nmy $r = f() + 1;\n")
+	wantReported(t, use+"async sub f { my $x = undef; await $x + 1; await(1); }\n", infer.CodeCoercionMismatch)
+	// a guard's answer is a Future, true whatever it tells
+	wantSilent(t, use+"async sub isnull { my ($t) = @_; return !defined $t }\nmy $u = @ARGV ? undef : 5;\nif (!isnull($u)) { print 1 } else { print $u + 1 }\n")
+}

@@ -599,6 +599,9 @@ func (w *nodeWalk[N]) subDecl(n N, r int) {
 	if !lexical {
 		w.recordParams(key, body)
 	}
+	if h.prefixed {
+		return
+	}
 	if rs = rs.join(w.implicitReturn(body)); rs.known && rs.t != types.Unknown {
 		w.st.UpdateReturnType(key, rs.t)
 		w.st.UpdatePossibleUndef(key, rs.t&types.Undef != 0 && rs.undef == 0)
@@ -619,6 +622,9 @@ type subHead[N any] struct {
 	// parens is whether its prototype is the one in parentheses, which may be a signature, and lvalue whether it is
 	// `:lvalue`.
 	parens, lvalue bool
+	// prefixed is whether a prefix keyword a module's declaration adds stands before it, so that a call of it does not
+	// give what its body does.
+	prefixed bool
 }
 
 // subHead reads reading r of n, a sub declaration.
@@ -627,6 +633,8 @@ func (w *nodeWalk[N]) subHead(n N, r int) (h subHead[N]) {
 	for i := range n.Children(r) {
 		c := n.Child(r, i)
 		switch c.Symbol() {
+		case "KW_SUB_named":
+			h.prefixed = w.prefixed(c)
 		case "KW_MY":
 			h.lexical, h.our = true, w.text(c) == "our"
 		case "sigsub_or_method_named":
@@ -635,6 +643,8 @@ func (w *nodeWalk[N]) subHead(n N, r int) (h subHead[N]) {
 					switch c.Child(0, j).Symbol() {
 					case "KW_MY":
 						h.lexical, h.our = true, w.text(c.Child(0, j)) == "our"
+					case "KW_SUB_named_sig":
+						h.prefixed = w.prefixed(c.Child(0, j))
 					case "KW_METHOD_named":
 						h.method = true
 					}
@@ -650,12 +660,21 @@ func (w *nodeWalk[N]) subHead(n N, r int) (h subHead[N]) {
 			h.body, h.hasBody = c, c.Readings() != 1 || !strings.HasSuffix(ruleText(c.Rule(0)), "PERLY_SEMICOLON")
 		}
 	}
+	if h.prefixed {
+		h.proto = "" // a signature, whatever the feature
+	}
 	if attr != "" {
 		// perl 5.42.0 takes the attribute over a prototype in parentheses.
 		h.proto = attr
 	}
 	h.parens = attr == ""
 	return h
+}
+
+// prefixed is whether a declared prefix keyword stands before n, the word sub.
+func (w *nodeWalk[N]) prefixed(n N) bool {
+	l := w.opts.Loaded
+	return l != nil && l.File != nil && l.File.Stream != nil && l.File.Stream.Prefixed(n.Span().Start)
 }
 
 // attrs is what a sub's attribute list n says of it: its prototype, `($$)` for `:prototype($$)`, "" where it gives none,

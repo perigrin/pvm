@@ -56,6 +56,20 @@ func (s *Stream) FeaturesAt(k int) Features {
 	return s.Features[i-1].Features
 }
 
+// Prefixed is whether a declared prefix keyword (PrefixKeyword) stands before the token starting at byte at, which has
+// no token of its own.
+func (s *Stream) Prefixed(at int) bool {
+	k, ok := slices.BinarySearchFunc(s.Tokens, at, func(t Token, at int) int { return s.Raw[t.Index].Start - at })
+	if !ok {
+		return false
+	}
+	i := s.Tokens[k].Index - 1
+	for i >= 0 && (lexer.IsTrivia(s.Raw[i].Kind) || s.Raw[i].Kind == lexer.HeredocBody) {
+		i--
+	}
+	return i >= 0 && (k == 0 || i != s.Tokens[k-1].Index)
+}
+
 // Body is a heredoc body and the index in Tokens of its opener.
 type Body struct {
 	Opener int

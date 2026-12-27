@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"tamarou.com/pvm/internal/chart/recognize"
 )
 
 // hintText is one hint as `Module: [no ]pragma args [flag] @pos`.
@@ -542,6 +544,81 @@ func TestUnreadConditional(t *testing.T) {
 	} {
 		if res := Load([]byte(src)); len(res.Unread) != 1 || res.Unread[0].Conditional != conditional {
 			t.Errorf("%q: unread %+v, want one with Conditional %v", src, res.Unread, conditional)
+		}
+	}
+}
+
+// declaredWordsIn is each word of src the chart reads as a keyword Future::AsyncAwait's declaration adds, as WORD@BYTE: a
+// term or a statement keyword by its token's terminals, a prefix by the sub after it.
+func declaredWordsIn(t *testing.T, src string, dirs ...string) (got []string) {
+	t.Helper()
+	tab, err := recognize.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := Load([]byte(src), dirs...)
+	if res.File == nil || res.File.Stream == nil {
+		t.Fatalf("%q: no stream: error %v, refused %v", src, res.Error, res.Refused)
+	}
+	s := res.File.Stream
+	for _, tok := range s.Tokens {
+		raw := s.Raw[tok.Index]
+		if s.Prefixed(raw.Start) {
+			got = append(got, fmt.Sprintf("prefix@%d", raw.Start))
+		}
+		for _, x := range tab.TerminalSets[tok.TerminalSet] {
+			if w := src[raw.Start:raw.End]; slices.Contains([]string{"await", "CANCEL"}, w) &&
+				slices.Contains([]string{"PLUGEXPR", "FUNC1", "PLUGSTMT"}, tab.Symbols[x].Name) {
+				got = append(got, fmt.Sprintf("%s@%d", w, raw.Start))
+			}
+		}
+	}
+	return got
+}
+
+// TestDeclaredKeywordScope: the words a declaration makes keywords are ones from the end of a use that imports to the end
+// of the block it is in, or to a no; elsewhere they are plain words. Each is what perl 5.42.0 with Future::AsyncAwait
+// 0.73 does: a sub await of the file's own is called where the word is plain.
+func TestDeclaredKeywordScope(t *testing.T) {
+	const plain = "sub await { 1 } "
+	word := func(src, w string, nth int) string { // the nth w of src, from 0
+		at := -1
+		for range nth + 1 {
+			at += 1 + strings.Index(src[at+1:], w)
+		}
+		if w == "sub" {
+			return fmt.Sprintf("prefix@%d", at)
+		}
+		return fmt.Sprintf("%s@%d", w, at)
+	}
+	dir := writeTree(t, map[string]string{"Through.pm": "package Through; use Future::AsyncAwait; async sub f { await 1 } 1;"})
+	for _, c := range []struct {
+		src  string
+		want []any // word, its place among the words so written, ...
+	}{
+		{plain + "await 1, 2;", nil},
+		{"use Future::AsyncAwait (); " + plain + "await 1, 2;", nil},
+		{"require Future::AsyncAwait; " + plain + "await 1, 2;", nil},
+		{"use Future::AsyncAwait; await 1;", []any{"await", 0}},
+		{"use Future::AsyncAwait 0.50; await 1;", []any{"await", 0}},
+		{"BEGIN { require Future::AsyncAwait; Future::AsyncAwait->import } await 1;", []any{"await", 0}},
+		{plain + "await 1; use Future::AsyncAwait; await 1;", []any{"await", 2}},
+		{plain + "{ use Future::AsyncAwait; await 1; } await 1;", []any{"await", 1}},
+		{plain + "sub g { use Future::AsyncAwait; await 1; } await 1;", []any{"await", 1}},
+		{plain + "use Future::AsyncAwait; { no Future::AsyncAwait; await 1; } await 1;", []any{"await", 2}},
+		{plain + "use Future::AsyncAwait; no Future::AsyncAwait; await 1;", nil},
+		{"use Future::AsyncAwait; no Future::AsyncAwait (); await 1;", []any{"await", 0}},
+		{"use Future::AsyncAwait; { { await 1; } await 2; } await 3;", []any{"await", 0, "await", 1, "await", 2}},
+		{"use Future::AsyncAwait; package Q; async sub g { CANCEL { 1 } }", []any{"sub", 0, "CANCEL", 0}},
+		{"use Future::AsyncAwait; async # why\n sub g { }  sub h { }", []any{"sub", 0}},
+		{plain + "use Through; await 1, 2;", nil}, // a module's own use reaches its own file alone
+	} {
+		var want []string
+		for i := 0; i < len(c.want); i += 2 {
+			want = append(want, word(c.src, c.want[i].(string), c.want[i+1].(int)))
+		}
+		if got := declaredWordsIn(t, c.src, dir); !slices.Equal(got, want) {
+			t.Errorf("%q: keywords %q, want %q", c.src, got, want)
 		}
 	}
 }

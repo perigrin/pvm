@@ -3,7 +3,13 @@
 
 package lex
 
-import "strings"
+import (
+	"maps"
+	"strings"
+
+	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/lexer"
+)
 
 // Hint is feature->import(Features...) (On) or feature->unimport(Features...) in force from byte Pos, or, with none of
 // either (On), Stashes: the packages perl has from there on, which a typed my may name; or Replaced: the names in full
@@ -16,6 +22,75 @@ type Hint struct {
 	Stashes  []string
 
 	Replaced []string
+
+	// Keywords, with none of the others either, are the words a module's declaration makes keywords from there on, for the
+	// rest of the block, each by its kind, or NoKeyword for one it stops being.
+	Keywords map[string]Keyword
+}
+
+// Keyword is the kind of keyword a module's declaration makes a word, by what perl has the module's plugin parse after it.
+type Keyword byte
+
+// The kinds of keyword Map reads.
+const (
+	NoKeyword        Keyword = iota // a plain word
+	TermKeyword                     // `:keyword(TERMEXPR)`: a term, an operand of everything that binds tighter than a comma after it
+	StatementKeyword                // `:statement(ANONSUB)`: a statement, a block after it
+	PrefixKeyword                   // `:sublike(PREFIX)`: nothing by itself, a sub after it
+)
+
+// declaredWords is the words in force as keywords where Map is, and those in force where each block around it opens, which
+// has no entry where no word was from there in.
+type declaredWords struct {
+	on     map[string]Keyword
+	blocks []map[string]Keyword
+}
+
+// set puts words in force over those that are.
+func (kw *declaredWords) set(words map[string]Keyword) {
+	on := maps.Clone(kw.on) // a block around it keeps its own
+	if on == nil {
+		on = map[string]Keyword{}
+	}
+	maps.Copy(on, words)
+	kw.on = on
+}
+
+// open is the { of a block with depth around it, and close its }.
+func (kw *declaredWords) open(depth int) {
+	if len(kw.on) > 0 {
+		kw.blocks = append(append(kw.blocks, make([]map[string]Keyword, depth-len(kw.blocks))...), kw.on)
+	}
+}
+
+func (kw *declaredWords) close(depth int) {
+	if kw.on = nil; len(kw.blocks) > depth {
+		kw.on, kw.blocks = kw.blocks[depth], kw.blocks[:depth]
+	}
+}
+
+// at is the kind of keyword raw[i] is, a word after pred; braced is whether the { before it, or before a minus before
+// it, is a subscript's or a sigil's. toke.c asks a plugin about a word (yyl_keylookup) that is neither before a => on
+// its line nor alone in such braces, nor forced to a name by what is before it.
+func (kw *declaredWords) at(raw []lexer.Token, i int, text string, pred *grammar.Neighbour, braced bool) Keyword {
+	t := raw[i]
+	k := kw.on[text[t.Start:t.End]]
+	if k == NoKeyword || t.AttrName || grammar.NameForced(*pred) || strings.HasPrefix(strings.TrimLeft(text[t.End:], " \t"), "=>") ||
+		braced && is(raw, significant(raw, i), text, lexer.CloseBracket, "}") {
+		return NoKeyword
+	}
+	return k
+}
+
+// prefixes is whether raw[i], a prefix keyword after the word prev ("" for none), stands before a sub that perl takes
+// it with: a sub, a method where method is on, or another prefix that does, and no our or state sub.
+func (kw *declaredWords) prefixes(raw []lexer.Token, i int, text, prev string, method bool) bool {
+	n := significant(raw, i)
+	if prev == "our" || prev == "state" || n == len(raw) || raw[n].Kind != lexer.Word {
+		return false
+	}
+	w := text[raw[n].Start:raw[n].End]
+	return w == "sub" || w == "method" && method || kw.on[w] == PrefixKeyword && kw.prefixes(raw, n, text, "", method)
 }
 
 // AnyStash among a Hint's Stashes says something not read may have made any package.

@@ -179,6 +179,15 @@ const PlainIsa = "isa\x00plain"
 // keyword where toke.c expects no operator (yyl_keylookup checks the pad first), so it is a word no class names.
 const PlainWord = "w\x00plain"
 
+// TermKeyword and StatementKeyword are the texts chart/lex gives a word that a module's declaration makes a keyword
+// where it stands (`:keyword(TERMEXPR)`, `:statement(ANONSUB)`), so that no class names such a word.
+const (
+	TermKeyword      = "w\x00term"
+	StatementKeyword = "w\x00statement"
+)
+
+var declaredTexts = []string{TermKeyword, StatementKeyword}
+
 // IdentQuote as a neighbour's Text marks a quote-like that opens with a letter (qw, q, qq, m, s, tr, y),
 // as toke.c's isIDFIRST reads it, so a class can tell it from a string, which a NotNextIdent must.
 const IdentQuote = "\x00ident-quote"

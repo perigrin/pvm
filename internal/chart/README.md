@@ -1782,6 +1782,27 @@ refused, `<snippet> <table|grammar> <byte>`.
   where such an operator is in scope, so the recognizer never sees it
   elsewhere. `testdata/libops/declarations/` holds the `.tpm` libraries the
   tests import.
+- **Declared keywords.** A word a module's `.tpm` declares a keyword is one
+  from the end of the statement whose `use` or `import` brings it in to the
+  end of the enclosing block, or to a `no` naming the module; `use M ()` and
+  `no M ()` change nothing (`TestDeclaredKeywordScope`). The loader hands the
+  words to `lex.Map` as hints (`lex.Hint.Keywords`), each by its kind, so no
+  Go names a word and another module needs its `.tpm` alone
+  (`TestDeclaredKeywordsOfAnotherModule`):
+
+  | declared | read as |
+  |---|---|
+  | `:keyword(TERMEXPR)` | `term: PLUGEXPR term` at the level of `=`, so its operand is all that binds tighter than a comma: `await $f + 1, 2` is `(await($f + 1), 2)`. Right before a `(` it is `FUNC1`, whose operand is the parentheses alone: `await($f) + 1` is `(await($f)) + 1` (`TestDeclaredKeywordGrouping`, against perl's own ops) |
+  | `:statement(ANONSUB)` | `barestmt: PLUGSTMT startanonsub subbody`, a statement ending at its block |
+  | `:sublike(PREFIX)` | no token: the sub after it is the sub the file would declare without it, but that its parentheses are a signature whatever the feature. `Stream.Prefixed` tells a reader of the sub that a prefix stands before it. Before anything else the word has no terminal, so the file is refused there |
+
+  A word of any other kind stays a plain word (`load`'s `keywordKind`). So
+  does a declared word where toke.c forces a name or finds a string: after
+  `->`, `&`, `sub`, `sort` or a loop exit, before `=>` on its line, and alone
+  in a subscript's braces. perl tries a keyword before any sub of its name,
+  so a declared word is never a call. What the module's own code refuses
+  (`await` outside an async sub, or in a `map`'s block) is accepted: no
+  declaration says it.
 
 ### Cross-checks against perlop and perly.y
 
@@ -1876,7 +1897,7 @@ every offence to stderr, writes no table and exits 1. The offences are a rule
 without a citation or with one outside the reference list; a class literal the
 lexer does not lex to the class's kind and text; a class naming a terminal no
 rule uses, or a nonterminal; a terminal no class admits, but the `GRAM*`
-selectors, `PLUGEXPR` and `PLUGSTMT`; an unreachable or unproductive
+selectors; an unreachable or unproductive
 nonterminal; and a precedence token nothing uses.
 
 The tables are the split LR(0) automaton with nullable closure, Aycock and

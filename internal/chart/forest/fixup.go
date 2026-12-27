@@ -132,7 +132,8 @@ func fixupPath(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src
 		}
 		k := wordToken(path.Stream, where)
 		if k < 0 {
-			// the class name of a typed my, which the token map drops: a variable follows it (`my Foo %s`)
+			// a word the token map drops: a typed my's class name, before a variable (`my Foo %s`), or a declared prefix
+			// keyword, before a sub
 			dec[where] = lexer.ReadList
 			if c.Changes(points[i].Node, lexer.ReadList) {
 				path, points = c.Path(dec, scope.Hints...)
@@ -232,7 +233,7 @@ func wordToken(s *lex.Stream, at int) int {
 }
 
 // decide is the reading toke.c gives the branch point's word at token k, by what resolve's lookup finds it names
-// there and the features in force (rule).
+// there and the features in force (rule), or, a word a declaration makes a keyword, what its terminal takes after it.
 func (r *resolver) decide(k int) lexer.Reading {
 	p := k - 1
 	if r.is(p, "sort") {
@@ -252,6 +253,12 @@ func (r *resolver) decide(k int) lexer.Reading {
 			(!slices.Contains(before, r.g.bareword) || r.feature(p, before) || r.decide(p) == lexer.ReadOperator) {
 			return lexer.ReadList
 		}
+	}
+	switch set := r.tab.TerminalSets[r.s.Tokens[k].TerminalSet]; {
+	case slices.Contains(set, r.g.plugStmt):
+		return lexer.ReadBlock
+	case slices.Contains(set, r.g.plugExpr), slices.Contains(set, r.g.func1):
+		return lexer.ReadList
 	}
 	d, st := r.lookup(r.text(k), k)
 	return r.rule(k, st == declared, d.proto)

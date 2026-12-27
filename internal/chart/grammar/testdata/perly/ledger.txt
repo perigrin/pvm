@@ -108,7 +108,7 @@ perly.y:854 labfullstmt: LABEL barestmt	fitted
 
 perly.y:861 labfullstmt: LABEL labfullstmt	fitted
 
-perly.y:878 barestmt: PLUGSTMT	excluded keyword-plugin
+perly.y:878 barestmt: PLUGSTMT	fitted
 
 perly.y:879 barestmt: bare_statement_block	ported
 
@@ -590,7 +590,7 @@ perly.y:1712 term: BAREWORD	ported
 
 perly.y:1713 term: listop	ported
 
-perly.y:1714 term: PLUGEXPR	excluded keyword-plugin
+perly.y:1714 term: PLUGEXPR	fitted
 
 perly.y:1719 myattrterm: KW_MY myterm attrlist	ported
 

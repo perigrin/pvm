@@ -175,11 +175,12 @@ func (g *Grammar) ResolveClasses(t *Tables) ([]TokenClass, error) {
 	return classes, errors.Join(errs...)
 }
 
-// refuseLiterals holds each class that names a kind and a text to the lexer.
+// refuseLiterals holds each class that names a kind and a text to the lexer, but those of the texts chart/lex gives a
+// word itself.
 func refuseLiterals(classes []TokenClass) (errs []error) {
 	for _, c := range classes {
 		postfix := c.Prev1 != nil && *c.Prev1 == Neighbour{Kind: lexer.Operator, Text: "->"}
-		if c.Text != nil && !lexesAs(c.Kind, *c.Text, postfix) {
+		if c.Text != nil && !slices.Contains(declaredTexts, *c.Text) && !lexesAs(c.Kind, *c.Text, postfix) {
 			errs = append(errs, fmt.Errorf("the literal %q is not lexed to one token of the class's kind and text", *c.Text))
 		}
 	}

@@ -521,6 +521,29 @@ func (sc *fileScope) makes(stashes []string, module string, pos int, pkg string)
 	}
 }
 
+// keywords turns the words of syntax on or off as keywords from the end of u, for the rest of the scope it is in.
+// shortcut: all of them whatever the list, where a module may take one to name them; upgrade when a .tpm tags what a
+// flag of the list turns on.
+func (sc *fileScope) keywords(syntax map[string]tpm.Syntax, on bool, u use) {
+	if len(syntax) > 0 {
+		sc.hints = append(sc.hints, Hint{Hint: tpm.Hint{Pragma: syntaxPragma, On: on}, Module: u.module, Pos: u.end, Package: u.pkg, syntax: syntax})
+	}
+}
+
+// keywordKind is the keyword the chart reads a word of sx as, off for a kind it has no grammar for: such a word stays
+// a word.
+func keywordKind(sx tpm.Syntax) lex.Keyword {
+	switch {
+	case sx.Prefix:
+		return lex.PrefixKeyword
+	case !sx.Statement && slices.Equal(sx.Pieces, []string{"TERMEXPR"}):
+		return lex.TermKeyword
+	case sx.Statement && slices.Equal(sx.Pieces, []string{"ANONSUB"}):
+		return lex.StatementKeyword
+	}
+	return lex.NoKeyword
+}
+
 // notRead is makes for what is not found or not read: a typed my from pos on may name any package, in this file and in
 // one that loads it.
 func (sc *fileScope) notRead(module string, pos int, pkg string) {
@@ -730,6 +753,7 @@ func (s *session) use(sc *fileScope, u use) {
 				sc.ops = append(sc.ops, Operator{Operator: op, Module: u.module, Pos: u.end, Package: u.pkg, Off: true})
 			}
 		}
+		sc.keywords(facts.Syntax, false, u)
 		names, literal := flagNames(u.list, u.listGiven)
 		if facts.hintless {
 			src, got := s.source(u.module)
@@ -769,6 +793,9 @@ func (s *session) use(sc *fileScope, u use) {
 		}
 	}
 	empty := isEmptyList(u.list, u.listGiven)
+	if !empty {
+		sc.keywords(facts.Syntax, true, u)
+	}
 
 	// Its infix operators come into scope with any import, placed among CORE.tpm's and those already in scope.
 	var ops []tpm.Operator
@@ -1417,6 +1444,14 @@ func featureHints(hints []Hint, decls []Decl, replaces func(Decl) bool) (hs []fo
 			hs = append(hs, forest.Hint{On: h.On, Features: h.Args, Pos: h.Pos})
 		case stashPragma:
 			hs = append(hs, forest.Hint{On: true, Stashes: h.Args, Pos: h.Pos})
+		case syntaxPragma:
+			words := map[string]lex.Keyword{}
+			for w, sx := range h.syntax {
+				if words[w] = lex.NoKeyword; h.On {
+					words[w] = keywordKind(sx)
+				}
+			}
+			hs = append(hs, forest.Hint{On: true, Keywords: words, Pos: h.Pos})
 		}
 	}
 	n := len(hs)
