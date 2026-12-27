@@ -1,6 +1,6 @@
 # Flow analysis and type inference: one algorithm for pvm and Chalk
 
-**Status:** the design is approved by perigrin (2026-12-27) and is being assessed.
+**Status:** the design is approved by perigrin (2026-12-27). [Its assessment](../assessments/flow-analysis-design.md) ended without a fixed point; planning is next.
 Nothing is built. This file holds the decisions. The algorithm
 itself is in the formal types paper, section "Type Inference by Flow Analysis",
 with its tests beside it.
