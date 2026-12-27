@@ -2290,6 +2290,10 @@ func installPerlFromBuild(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to copy Perl installation: %w", err)
 	}
 
+	if err := perl.ReplaceBuildPrefix(installDir); err != nil {
+		return fmt.Errorf("failed to update the paths in the copied Perl: %w", err)
+	}
+
 	// Register the version in PVM registry
 	ui.Info("Registering version with PVM...")
 	versionInfo := perl.VersionInfo{
