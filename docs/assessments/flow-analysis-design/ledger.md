@@ -339,3 +339,9 @@ differed only by N7.
 
 The answers are in the paper with 11 more cases. perl 5.44.0 and the program agree with all 287, in seven orders of work. **Nobody but the author has read
 these last answers.** Every review so far has found blocking faults, in ever smaller numbers of rules but not in the approach.
+
+**O6** asked which decides where perl does something else than is documented. Of its two examples neither is such a case. perigrin: "I'm not sure
+the problem here because BEGIN executes during compile so $x ends up initialized before the say runs" (2026-12-27). perlsub says that the
+variable is created undefined, and not that `my $x;` clears what a `BEGIN` wrote. For `=`, perlop gives left to right as a general rule and leaves
+the order to the operator, and perlfunc shows `my $x = $x + 1` and `local $x = $x + 1` reading the old value. So the earlier ruling covers
+both, and the types stay as they are. The question can be asked again if a real case turns up. Not yet released by O.
