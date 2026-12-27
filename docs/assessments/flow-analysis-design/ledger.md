@@ -46,7 +46,7 @@ S7. Neither promoted a residual.
 | Id | Class | Section | Consequence if it ships | Status after round 2 |
 |---|---|---|---|---|
 | C12 | blocking | what a sub wants | the search for wants need not end | released in round 3 |
-| C13 | blocking | what a sub wants | a string read as a number is typed as one, and the type leaves the sub | held in round 3 (a value passed on to another sub); answered again, not yet released |
+| C13 | blocking | what a sub wants | a string read as a number is typed as one, and the type leaves the sub | released in round 4 |
 | C14 | residual | earlier decisions | B::SoN stamps a sum Num, which Chalk would hold against the wider result | carried |
 | C15 | residual | earlier decisions | "kept" hides work in both projects | said in the design |
 | C16 | residual | readings | which kind of error rules a reading out is not said | carried; with F5 |
@@ -62,7 +62,7 @@ S7. Neither promoted a residual.
 | S23 | residual | calls | `Foo->import` with no `import` gives an empty list | carried |
 | S24 | residual | what a sub wants | a path may end before the use | dropped by its raiser in round 3 |
 | S25 | residual | design, traps | counted before parameters were typed by use | carried |
-| F1 | blocking | what a sub wants | the first use overruled the type of the value | held in round 3 (a value passed on to another sub); answered again, not yet released |
+| F1 | blocking | what a sub wants | the first use overruled the type of the value | released in round 4 |
 | F2 | blocking | what a sub wants | as S14 | released in round 3 |
 | F3 | residual | parameters | what an argument that does not fit becomes | dropped by its raiser in round 3 |
 | F4 | residual | parameters | the example broke the section's own rules | dropped by its raiser in round 3 |
@@ -78,23 +78,23 @@ fresh reader. All four reported, and all four recommend **modify**. Nobody promo
 
 | Id | Class | Section | Consequence if it ships | Status after round 3 |
 |---|---|---|---|---|
-| C17 | blocking | what a parameter has | unary minus, a number that is also text, and a key of a tied hash show more than what is read | answered, not yet released |
+| C17 | blocking | what a parameter has | unary minus, a number that is also text, and a key of a tied hash show more than what is read | released in round 4 |
 | C18 | residual | calls | `\&f = \&g`, and `sub f { &g }` | carried |
 | C19 | residual | private and shared | a variable that a method is called on is always shared | carried; with S30 and F8 |
-| S26 | blocking | what a parameter has | a value passed on to another sub, as C13 | answered, not yet released |
-| S27 | blocking | what a parameter has | unary minus | answered, not yet released |
-| S28 | blocking | callers out of sight | what a module gives out by reference may be written | answered, not yet released |
-| S29 | blocking | what fits | false in a string, and undef where perl makes a container, were certain errors | answered, not yet released |
+| S26 | blocking | what a parameter has | a value passed on to another sub, as C13 | released in round 4 |
+| S27 | blocking | what a parameter has | unary minus | released in round 4 |
+| S28 | blocking | callers out of sight | what a module gives out by reference may be written | released in round 4 |
+| S29 | blocking | what fits | false in a string, and undef where perl makes a container, were certain errors | released in round 4 |
 | S30 | residual | private and shared | as C19; S suggests asking the name test of methods too when no code is out of sight | carried |
 | S31 | residual | calls | a function for which the text shows no sub | carried |
-| S32 | residual | what a parameter has | an Int where a Str is read | said in the rule |
-| F6 | blocking | what a parameter has | unary minus | answered, not yet released |
-| F7 | blocking | the licence to convert | it allowed `3.0` to become `3` | answered, not yet released |
+| S32 | residual | what a parameter has | an Int where a Str is read | dropped by S in round 4 |
+| F6 | blocking | what a parameter has | unary minus | released in round 4 |
+| F7 | blocking | the licence to convert | it allowed `3.0` to become `3` | released in round 4 |
 | F8 | residual | private and shared | as C19 | carried |
 | F9 | residual | callers out of sight | a test for undef in a sub that wants none | carried |
-| G1 | blocking | what a parameter has | a value passed on, and unary minus | answered, not yet released |
-| G2 | blocking | the licence to convert | as F7 | answered, not yet released |
-| G3 | residual | classes | a Str that is only read should keep its class names | carried |
+| G1 | blocking | what a parameter has | a value passed on, and unary minus | released in round 4 |
+| G2 | blocking | the licence to convert | as F7 | released in round 4 |
+| G3 | residual | classes | a Str that is only read should keep its class names | dropped by G in round 4 |
 | G4 | residual | readings | as F5 | carried |
 | G5 | residual | the loop | whether an operation that is not reached writes | carried |
 | G6 | residual | the loop | the sketch leaves out writes and new readers | carried |
@@ -103,4 +103,29 @@ This is the third round with blocking findings. They no longer spread: C13, C17,
 are all about one paragraph, on when a parameter counts as what it is read as. It listed what is unsafe. It now
 lists what is safe, as all four asked. Outside it only S28 and S29 are left.
 
-Round 4 reads the design at the commit that adds this section, and the paper's section at `edcd4b0`.
+## Round 4
+
+Read the design at `20df2ab` and the paper's section at `edcd4b0`. C, S, F and G were resumed, and H joined as a
+fresh reader. All five reported. F recommends **accept**; C, S, G and H recommend **modify**, each for a sentence
+or two. Everything held from earlier rounds was released, and nobody promoted a residual.
+
+| Id | Class | Section | Consequence if it ships | Status after round 4 |
+|---|---|---|---|---|
+| C20 | blocking | what a parameter has | a default in a called sub never sees the undef that was passed on | answered, not yet released |
+| C21 | residual | what a parameter has | code in a pattern, and an operator made from another | answered with S33 |
+| S33 | blocking | what a parameter has | an overload reached by another operator, or by `nomethod`, gets the value | answered, not yet released |
+| S34 | blocking | what fits | `"1.50" * 2` and `-text => 1` were certain errors | answered, not yet released |
+| S35 | residual | what a sub wants | a path that cannot be taken makes a sub want nothing | carried |
+| F10 | residual | what a parameter has | a parameter that nothing reads counts as only read | carried |
+| G7 | blocking | what a parameter has | as C20 | answered, not yet released |
+| G8 | residual | what a parameter has | code in a pattern | answered with S33 |
+| H1 | blocking | private and shared | `substr`, `vec` and `weaken` were missing from the facts that decide privacy | answered, not yet released |
+| H2 | residual | declarations | `print` and its kin were not measured; as S21 | carried |
+| H3 | residual | readings | as F5 | carried |
+| H4 | residual | calls | `my %opt = @_;` is not among the ways to copy arguments | carried |
+| H5 | residual | writes | `pos` writes no value | carried |
+
+For H1, the orchestrator compared the whole of the measured table with the facts in the paper: `substr` and `vec`
+were the only two missing.
+
+This is the fourth round with blocking findings, and each of them now takes a sentence or two. Round 5 is owed.
