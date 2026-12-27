@@ -16,6 +16,7 @@ import (
 // TestResolvePerlExecutable_Issue201_Regression tests the fix for GitHub issue #201
 // Ensures that PVI can correctly resolve Perl executables for versions already resolved by PVX
 func TestResolvePerlExecutable_Issue201_Regression(t *testing.T) {
+	t.Setenv("PVM_PERL_REGISTRY", filepath.Join(t.TempDir(), "registry.json"))
 
 	// Import system Perl to ensure we have at least one version available
 	err := perl.AutoImportSystemPerl()
@@ -112,6 +113,7 @@ func TestResolvePerlExecutable_Issue201_Regression(t *testing.T) {
 
 // TestGetPathForResolvedVersion tests the core function that was added to fix #201
 func TestGetPathForResolvedVersion_Issue201(t *testing.T) {
+	t.Setenv("PVM_PERL_REGISTRY", filepath.Join(t.TempDir(), "registry.json"))
 
 	// Import system Perl
 	err := perl.AutoImportSystemPerl()

@@ -615,17 +615,7 @@ func resolvePerlExecutableImpl(options *ExecutionOptions) (string, error) {
 
 			// Construct the path to the Perl executable based on the source
 			if versionInfo.Source == "system" {
-				// For system perl, InstallPath is the directory containing the perl executable
-				// Check if InstallPath already points to the perl executable
-				if filepath.Base(versionInfo.InstallPath) == "perl" || filepath.Base(versionInfo.InstallPath) == "perl.exe" {
-					perlExe = versionInfo.InstallPath
-				} else {
-					// InstallPath is the bin directory, append perl
-					perlExe = filepath.Join(versionInfo.InstallPath, "perl")
-					if runtime.GOOS == "windows" {
-						perlExe = filepath.Join(versionInfo.InstallPath, "perl.exe")
-					}
-				}
+				perlExe = perl.SystemPerlPath(versionInfo.InstallPath)
 			} else {
 				// For PVM-installed versions, InstallPath is the installation root
 				perlExe = filepath.Join(versionInfo.InstallPath, "bin", "perl")
