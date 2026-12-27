@@ -55,6 +55,7 @@ All perigrin's, 2026-12-26, in their words.
   #911)
 - On types written in the code, as `my Num $presents = "a pony"`: "Yeah this will be
   Typed Perl and we will have a much more robust type system" (2026-12-27)
+- On this design: "Yes to the whole design" (2026-12-27)
 - On which perl: "Everything needs to be verified against perl 5.44 â¦ but CORE.tpm was
   derived from it for pvm/Chalk", and "There isn't a huge delta from 5.42 to 5.44".
   Measured: no line of CORE.tpm fails because of 5.44, but four declare too narrow a
