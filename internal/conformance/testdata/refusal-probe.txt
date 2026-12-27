@@ -1,4 +1,4 @@
-# The refusal-code probe (milestone A, §5.3 A and H-R6): every refusal code of recursive descent (RD, internal/parse),
+# The refusal-code probe (milestone A, §5.3 A and H-R6): every refusal code of recursive descent (RD, the parser deleted on 2026-12-27),
 # with an input that reached it there, what perl 5.42.0 and the chart do with that input, and the code's disposition at
 # A. Made while the conformance corpus keyed on RD's codes; it keys on the chart's and infer's now
 # (conformance/README.md, "Naming the refusal"). internal/conformance's TestRefusalProbe* hold this file and re-run perl

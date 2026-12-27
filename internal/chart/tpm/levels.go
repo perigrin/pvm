@@ -1,5 +1,5 @@
 // ABOUTME: The chart's precedence order from .tpm relations: :equiv joins levels, :tighter and :looser order them.
-// ABOUTME: RD's precedenceOrder's equivalent (K7); refuses a cycle, an unordered pair and a relation naming no operator.
+// ABOUTME: It refuses a cycle, an unordered pair and a relation naming no operator.
 
 package tpm
 
@@ -48,11 +48,11 @@ var coreClasses = map[string]bool{"BITAND": true, "BITOR": true, "SHIFT": true, 
 
 // ShapeLevels are perly.y's rows for the named operators, which CORE.tpm does not state: a named unary (UNIOP)
 // between `<<` and the relational level, a list operator (LSTOP) below `,` and above `not`, and a term tighter than
-// `->`. CORE.tpm's relations alone leave `,` and `not` unordered; these complete the order, as RD's shapeRelations do.
+// `->`. CORE.tpm's relations alone leave `,` and `not` unordered; these complete the order.
 // The named-unary level's members are core's named unaries, each a sub it declares (GrammarBuiltins, typed or by
-// prototype alone) that `:unary` states or its prototype makes a named unary (shapeOf, as RD's deriveShapes),
+// prototype alone) that `:unary` states or its prototype makes a named unary (shapeOf),
 // less one stating a relation of its own (goto's `:equiv(=)`), so a relation may name any of them, `:equiv(ref)` as
-// `:equiv(lock)`, as in RD.
+// `:equiv(lock)`.
 func ShapeLevels(core *Package) []Operator {
 	unary := Operator{Fixity: "unary", Tighter: []string{"<"}, Looser: []string{"<<"}, Assoc: "nonassoc"}
 	ops := []Operator{unary}
@@ -71,7 +71,7 @@ func ShapeLevels(core *Package) []Operator {
 		Operator{Fixity: "term", Tighter: []string{"->"}, Assoc: "left"})
 }
 
-// subShape is the shape of a call to the sub core declares as name, as RD's deriveShapes reads it: its prototype's
+// subShape is the shape of a call to the sub core declares as name: its prototype's
 // (shapeOf), else unary where its first signature is `:unary`, else a list operator.
 func subShape(core *Package, name string) string {
 	if proto := core.Protos[name]; proto != "" {
@@ -425,7 +425,7 @@ var chaining = map[string]bool{"chained": true, "chain_na": true}
 
 // LibraryLevels is Levels over CORE.tpm's operators, core, and a library's, library, refusing a library operator that
 // names one of CORE.tpm's coreClasses or states nonassoc in a level that chains, with a reason naming it: both are
-// CORE.tpm's (perigrin, "CORE.tpm only (Recommended)"), as in RD's library reader.
+// CORE.tpm's (perigrin, "CORE.tpm only (Recommended)").
 func LibraryLevels(core, library []Operator) ([]Level, error) {
 	levels, err := Levels(slices.Concat(core, library))
 	if err != nil {

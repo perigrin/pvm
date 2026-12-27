@@ -219,9 +219,9 @@ func sortedKeys(m map[string]string) []string {
 // renderRatchet writes the baseline: one `state key` line per file,
 // sorted, with a header naming what the states are and how to move them.
 //
-// The format follows internal/parse/testdata/t1.ratchet -- comment
+// The format is a comment
 // header, then one measurement per line, regenerated only under a flag.
-// What differs is the measurement: a refusal CODE rather than a count,
+// The measurement is a refusal CODE rather than a count,
 // because a count cannot tell a refusal that changed cause from one that
 // did not, and the cause is what a corpus file documents.
 func renderRatchet(state map[string]string) string {

@@ -230,7 +230,7 @@ The adjacency case parses clean, and
 
 One of the twelve `hardMarkers` places here, and it is the widest of them:
 119 T1 files, 28.6% clean. The list came from
-`internal/parse/easy_test.go`, which used it to carve an "easy" subset out
+the deleted `easy_test.go`, which used it to carve an "easy" subset out
 of T1; in a graded corpus each entry is a tier placement rather than a
 filter, so that file was deleted and the placements moved to the tiers.
 

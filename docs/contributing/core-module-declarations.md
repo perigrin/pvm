@@ -34,8 +34,8 @@ mirroring the module's package name (`::` becomes `/`): `IO::Select` is
 `internal/declarations/IO/Select.tpm`. Start every `.tpm` with two
 `# ABOUTME:` lines, as every file in the tree does.
 
-**Stay within the declarations subset.** Two readers read every `.tpm`: RD's
-typed mode and the chart's `.tpm` grammar (`internal/chart/tpm`). The chart
+**Stay within the declarations subset.** The chart's `.tpm` grammar
+(`internal/chart/tpm`) reads every `.tpm`. It
 reads only `package`, `sub`, `multi sub` and typed `our` statements, each
 with its attributes, typed signature and return type. Anything else, such as a
 `use`, a block, a sub body or an untyped `our`, is outside the subset, and the
@@ -310,16 +310,10 @@ reader's and inference suites generally:
 go test ./internal/chart/load
 go test ./internal/chart/tpm
 go test ./internal/infer/...
-go test ./internal/parse
 ```
 
 `go test ./internal/chart/tpm` holds the chart's `.tpm` grammar and fact
-reader. `./internal/parse` includes `TestTPMDifferentialAgainstReadDeclaration`,
-which reads every shipped file with both readers and fails on any difference
-not listed, with perigrin's ruling, in `internal/parse/testdata/tpm-differences.txt`.
-A changed `.tpm` that the chart reads differently is a difference to fix in
-the chart's reader, or to take to perigrin. It is never a line added to the list
-without a ruling.
+reader.
 
 These tests call out to a real perl 5.42.0 for `Test<Batch>Prototypes`,
 `Test<Batch>Exports`, and `Test<Batch>ReturnTypes`, and for

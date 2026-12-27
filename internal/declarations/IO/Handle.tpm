@@ -134,5 +134,5 @@ sub binmode (BlessedRef|FileHandle $self: Optional[Str] $layer) Boolean;
 # regardless of invocant, so no declared return type here could ever
 # be observed honestly. blocking's own prototype, measured, is ($;$),
 # unlike every other method here (measured none) -- an invocant colon
-# derives no prototype (internal/parse/declarations.go), so the form
+# derives no prototype (RFC 0001), so the form
 # every other method uses cannot state blocking's truly.

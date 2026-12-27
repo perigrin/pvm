@@ -1,5 +1,5 @@
 // ABOUTME: The chart's .tpm fact reader: each statement's one reading in the tpm forest, read into a package's facts.
-// ABOUTME: Signatures, prototypes, syntax, variables, exports and operators, held to RD's readDeclaration by the differential.
+// ABOUTME: Signatures, prototypes, syntax, variables, exports and operators.
 
 package tpm
 
@@ -49,10 +49,10 @@ type Package struct {
 	// SetsNoHint is whether its import is marked `:hint(none)`: loading it, its import and its unimport set no hint.
 	SetsNoHint bool
 	// FailureUndef are the subs a candidate of which returns `Maybe[T]`: T, or an Undef the sub gives only when it
-	// fails. Its Signatures carry T|Undef, as RD reads `Maybe[T]`; this is what tells that Undef from normal use's.
+	// fails. Its Signatures carry T|Undef; this is what tells that Undef from normal use's.
 	FailureUndef map[string]bool
 	// Uncounted are the subs a parameter of which is written `Maybe[T]`: an array or a hash there is refused rather
-	// than taken as its count, as perl refuses `defined(@a)`. RD reads the parameter as Undef|T, the same type.
+	// than taken as its count, as perl refuses `defined(@a)`. Its type is Undef|T.
 	Uncounted map[string]bool
 	// ExtraArgs are the subs marked `:extra_args`: perl compiles a call of one with more arguments than it takes.
 	ExtraArgs map[string]bool
@@ -320,7 +320,7 @@ func attrNamed(attrs []attr, name string) (attr, bool) {
 }
 
 // subAttrs are the attributes a .tpm's sub may carry: perl's own (measured on 5.42.0, the CODE attributes a named sub
-// takes) and the declaration language's, as RD's declarationSubAttrs.
+// takes) and the declaration language's.
 var subAttrs = map[string]bool{
 	"lvalue": true, "method": true, "prototype": true,
 	"export": true, "export_ok": true, "unary": true, "listop": true, "context": true,
@@ -392,7 +392,7 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 	if hasSig {
 		s, err := r.signature(name, attrs, len(fixities) > 0, typed)
 		if err != nil {
-			// A statement whose signature is in error states nothing, as RD's readDeclaration records nothing of it.
+			// A statement whose signature is in error states nothing.
 			r.errorf("sub %s: %w", name, err)
 			return
 		}
@@ -457,7 +457,7 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 		p.Relations = append(p.Relations, rel)
 	}
 	// :unary and :listop state how a no-prototype builtin's operands parse and :context is no attribute, so with no
-	// signature after them they say nothing, as RD's parseSubDecl refuses; the first error in a statement is its only.
+	// signature after them they say nothing; the first error in a statement is its only.
 	if err == nil && !hasSig {
 		if _, ok := attrNamed(attrs, "unary"); ok {
 			err = errors.New(":unary needs a typed signature stating its operand")
@@ -468,7 +468,7 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 		}
 	}
 	if err != nil {
-		// An error drops the signature the statement would derive; its prototype and export mark stand, as RD's.
+		// An error drops the signature the statement would derive; its prototype and export mark stand.
 		r.errorf("sub %s: %w", name, err)
 		ps.inError[name] = true
 	}
@@ -659,7 +659,7 @@ func relations(attrs []attr, op *Operator) error {
 // flattening are the operators whose comma flattens, so a List parameter need not be last in them.
 var flattening = map[string]bool{",": true, "=>": true, "x": true}
 
-// signature reads typed, `signature type`, into a typed signature, as RD's parseTypedSignature does.
+// signature reads typed, `signature type`, into a typed signature.
 func (r *reader) signature(name string, attrs []attr, operator bool, typed *forest.Tree) (types.Signature, error) {
 	var s types.Signature
 	if _, ok := attrNamed(attrs, "context"); ok {
@@ -682,7 +682,7 @@ func (r *reader) signature(name string, attrs []attr, operator bool, typed *fore
 			case "PERLY_COLON":
 				invocant = true
 				// A colon touching a word is a parameter attribute (`$x:Int`), which perl refuses, not the invocant
-				// colon (`$by: List @list`), as RD's parseTypedSignature reads it.
+				// colon (`$by: List @list`).
 				touching = r.touchesWord(k.From)
 			case "paramlist":
 				list = append(list, r.list(k, "param")...)
@@ -737,7 +737,7 @@ func (r *reader) signature(name string, attrs []attr, operator bool, typed *fore
 	return s, err
 }
 
-// param reads one parameter, `Str $class = __PACKAGE__`, as RD's typedParam does; first for the signature's first.
+// param reads one parameter, `Str $class = __PACKAGE__`; first for the signature's first.
 func (r *reader) param(t *forest.Tree, first bool) (types.Param, error) {
 	typ, elem, text := types.Unknown, types.Unknown, ""
 	if pt := r.kid(t, "ptype"); pt != nil && len(pt.Kids) > 0 {
@@ -811,7 +811,7 @@ func (r *reader) param(t *forest.Tree, first bool) (types.Param, error) {
 		return types.Param{}, fmt.Errorf("slurpy %s has a bare element type %s; write a container type, List[%s] %s", p.Variable(), text, text, p.Variable())
 	}
 	if def != nil {
-		// RD's typedParam, after the grammar has read the default as one term: a `die` call makes the parameter
+		// The grammar has read the default as one term: a `die` call makes the parameter
 		// required, since it runs only when the argument is omitted, and a `\$` slot holds the default to what perl
 		// accepts there, as an argument (scalar.go).
 		node := r.dnode(def)
@@ -851,8 +851,8 @@ func slotHolds(sigil byte, alias bool, typ types.Type) string {
 	return ""
 }
 
-// typeOf reads a type, `Str|Undef`, `List[Str]`, `Maybe[Int]`, into its lattice type, its element type, and its text,
-// as RD's typeExpr does: a union joins its members, a container's element is its one type, and a wrapper is the union
+// typeOf reads a type, `Str|Undef`, `List[Str]`, `Maybe[Int]`, into its lattice type, its element type, and its text:
+// a union joins its members, a container's element is its one type, and a wrapper is the union
 // it names.
 func (r *reader) typeOf(t *forest.Tree) (typ, elem types.Type, text string, err error) {
 	typ, text = types.None, r.text(t)
@@ -893,8 +893,8 @@ func (r *reader) typeOf(t *forest.Tree) (typ, elem types.Type, text string, err 
 	return typ, elem, text, nil
 }
 
-// our reads a typed `our`, `our Hash[Str|Undef] %Config :export;`, into the package's variables, as RD's
-// declareVariable does: a hash or array is typed by its container, a scalar by what one holds, and its attributes are
+// our reads a typed `our`, `our Hash[Str|Undef] %Config :export;`, into the package's variables:
+// a hash or array is typed by its container, a scalar by what one holds, and its attributes are
 // its export marks.
 func (r *reader) our(st Statement, t *forest.Tree) {
 	p, ps := r.current()
@@ -939,7 +939,7 @@ func (r *reader) our(st Statement, t *forest.Tree) {
 	}
 }
 
-// exportMark records an `:export` or `:export_ok` on the sub or our name, as RD's readExportMarks does: `:export` is
+// exportMark records an `:export` or `:export_ok` on the sub or our name: `:export` is
 // what a bare `use` imports, either's argument the tags that hold the name, and a redeclaration repeats the first
 // mark, and an our its first type, or is in error.
 func (r *reader) exportMark(p *Package, ps *pkgState, kind, name string, attrs []attr, typeText string, multi bool) {
@@ -987,8 +987,8 @@ func (r *reader) exportMark(p *Package, ps *pkgState, kind, name string, attrs [
 	}
 }
 
-// finish settles a package's signatures and prototypes once every statement is read, as RD's readDeclarationWith
-// does: a plain sub replaces the one before it unless the name is also a multi; ambiguous candidates record none; a
+// finish settles a package's signatures and prototypes once every statement is read:
+// a plain sub replaces the one before it unless the name is also a multi; ambiguous candidates record none; a
 // prototype alone derives a typed signature; and types derive the prototype, which a stated one must agree with.
 func (r *reader) finish(p *Package, ps *pkgState) {
 	for _, name := range slices.Sorted(maps.Keys(ps.plain)) {
@@ -1108,8 +1108,8 @@ func trimParens(proto string) string { return strings.TrimSuffix(strings.TrimPre
 // declaredNonLvalue reports whether word names a sub this file declared before here without :lvalue: in the current
 // package, or in the one its qualified name names.
 //
-// RD's declaredNonLvalue exempts a builtin's name, by CORE.tpm's keyword shapes, and this reader does not, so after `sub abs;` a `\$` default of `abs` is refused here, as perl 5.42.0 does ("must be scalar (not abs)"), and read
-// cleanly by RD: a listed difference, perigrin's "List: chart matches perl (Recommended)" (2026-12-08).
+// No builtin's name is exempt, so after `sub abs;` a `\$` default of `abs` is refused, as perl 5.42.0 does ("must be
+// scalar (not abs)"): perigrin's "List: chart matches perl (Recommended)" (2026-12-08).
 func (r *reader) declaredNonLvalue(word string) bool {
 	_, ps := r.current()
 	if i := strings.LastIndex(word, "::"); i >= 0 {
@@ -1136,7 +1136,7 @@ func quoteOp(t, op string) bool {
 }
 
 // exportListVar reports whether v names an export list, @EXPORT, @EXPORT_OK or %EXPORT_TAGS, in any package, or by
-// glob any of the three, as RD's exportListVar.
+// glob any of the three.
 func exportListVar(v string) bool {
 	base := v[1:]
 	if i := strings.LastIndex(base, "::"); i >= 0 {

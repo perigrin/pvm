@@ -108,10 +108,10 @@ only difference between them. `v5.36` is one `Quote` and bare `5.36` is
 still `Number("5.36")`, which is the negative half of the same rule and
 the reason `scanNumber` still counts to two.
 
-`internal/parse/use.go` needed NO change, which the issue had expected to
+The parser of the time needed NO change, which the issue had expected to
 be the cost. Measured: a `Quote` never matches the Word-shaped name path
-`use` takes its module from, so the version falls through to `parseExpr`
-and yields the same single `Term` the three-token reassembly built --
+`use` takes its module from, so the version falls through to the
+expression parser and yields the same single `Term` the three-token reassembly built --
 `use v5.36;`, `require v5.36;` and `use v5.36.0;` all parse to one
 version Term.
 

@@ -1,5 +1,5 @@
 // ABOUTME: Holds the chart column of internal/conformance/testdata/refusal-probe.txt to what forest.Parse does.
-// ABOUTME: The probe's other columns, and that its codes are RD's, are internal/conformance's TestRefusalProbe*.
+// ABOUTME: The probe's other columns, and its codes, are internal/conformance's TestRefusalProbe*.
 
 package chart
 

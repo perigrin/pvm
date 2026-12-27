@@ -3,6 +3,10 @@
 
 # 0. Measured Findings
 
+> `internal/parse/`, the recursive-descent parser this chapter cites, was
+> deleted on 2026-12-27; pvm parses with `internal/chart/`. Passages that
+> cite it are a record of that parser, not of code in the tree.
+
 Numbers used elsewhere in this specification, with the command that produced
 them. Where a figure would ordinarily be quoted from folklore, it was measured
 instead — several times the folklore turned out to be badly wrong.

@@ -163,7 +163,7 @@ code would claim a refusal the parser does not make.
 `TestConformanceSkipsCarryCodeAndReason` holds both halves over the corpus.
 
 `internal/conformance/testdata/refusal-probe.txt` has an input for each
-way `internal/parse` refused, what perl 5.42.0 says of it, and the code it
+way the previous parser refused, what perl 5.42.0 says of it, and the code it
 has here. `TestConformancePerlRefusedCasesStillRefused` holds every input
 perl refuses to its code, and `TestConformanceDroppedSkipPerlAccepts` every
 input whose code was dropped to perl compiling it.

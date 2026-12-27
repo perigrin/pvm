@@ -269,7 +269,7 @@ func lexerTable(t *testing.T, file, name string) []string {
 }
 
 // coreMirrors is, for each table, the CORE.tpm fact it mirrors and the builtins CORE.tpm states it of. A shape is
-// tpm's reading of CORE.tpm, the one RD's deriveShapes makes: a prototype's, else `:unary`'s, else a list operator.
+// tpm's reading of CORE.tpm: a prototype's, else `:unary`'s, else a list operator.
 func coreMirrors(core *tpm.Package) map[string][]string {
 	invocant := func(n string) bool {
 		return slices.ContainsFunc(core.Signatures[n], func(s types.Signature) bool { return s.Invocant != nil })

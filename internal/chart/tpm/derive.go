@@ -1,7 +1,5 @@
 // ABOUTME: The chart's derivation between a .tpm sub's prototype and its types, RFC 0001's table read both ways.
-// ABOUTME: Ported from RD's derive.go, which retires with RD in M6; the differential holds the two to one answer meanwhile.
-
-// A copy of internal/parse/derive.go, ruled "Accept copy until RD goes (Recommended)" (2026-12-07): the differential catches drift.
+// ABOUTME: Types derive the prototype a sub's calls parse by, and a prototype alone derives a typed signature.
 
 package tpm
 

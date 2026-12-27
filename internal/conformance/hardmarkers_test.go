@@ -31,7 +31,7 @@ var reHardMarkers = regexp.MustCompile(`(?m)^## HARD MARKERS\s*\n\s*\n((?:[ \t]+
 
 // hardMarkerCount is the number of markers the corpus must account for.
 //
-// The twelve come from `hardMarkers` in internal/parse/easy_test.go, deleted
+// The twelve come from `hardMarkers` in a file, easy_test.go, deleted
 // by issue 01a0c436-39e4 once this test passed. The spec's tier-list section
 // states the placement that made the deletion safe:
 //

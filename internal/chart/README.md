@@ -1,4 +1,4 @@
-<!-- ABOUTME: Orientation for internal/chart, the Earley chart parser for Perl beside the recursive-descent parser in internal/parse. -->
+<!-- ABOUTME: Orientation for internal/chart, pvm's parser for Perl: an Earley chart over perl's own grammar. -->
 <!-- ABOUTME: Describes its packages and files, how they fit together, its tools and checks, the ratchet's output contract and its test data. -->
 
 # internal/chart
@@ -7,8 +7,7 @@ An Earley chart parser for Perl. It recognizes a file over `perly.y`'s
 grammar, ported onto `internal/lexer`'s tokens, judges perl's operator
 precedence during recognition, builds a shared packed forest of every reading
 left, and keeps a bareword's readings by the subs, imports and features in
-scope where it stands. It is measured against the recursive-descent parser in
-`internal/parse` (RD below) and against the pinned perl's own verdicts and
+scope where it stands. It is measured against the pinned perl's own verdicts and
 parse facts. Nothing outside `internal/chart` reads its forest, lattice or
 chart except through `cst/`, the consumer API.
 
@@ -126,13 +125,11 @@ point, writes nothing and exits 1.
 
 The chart's token layer over `internal/lexer`.
 
-`internal/lexer` has an opt-in branching mode, `lexer.Cursor`, which RD never
-enables. With the mode off, `Tokenize`, `TokenizeTyped` and RD's own lexes
-(`TokenizeBarewords` with CORE.tpm's bareword operators, the `Checkpoints` a
-`TokenCache` starts from, and `Resume` from a checkpoint) give the tokens they
+`internal/lexer` has an opt-in branching mode, `lexer.Cursor`. With the
+mode off, `Tokenize`, `TokenizeTyped`, `TokenizeBarewords`, `Checkpoints` and
+`Resume` from a checkpoint give the tokens they
 gave before the mode existed, which `TestLexerModeOffTokensUnchanged` holds
-against a golden over T1, perl.git `t/` and chalk; `TokenCache.Edit`'s re-lex
-is not held. At a branch point (`Branch points`, below) the mode emits each
+against a golden over T1, perl.git `t/` and chalk. At a branch point (`Branch points`, below) the mode emits each
 segmentation a declaration could give the word (`Cursor.Branch`) and follows
 each beside the default reading until they rejoin: at one byte, with equal
 states and the same four significant tokens behind the cursor
@@ -546,7 +543,7 @@ The shared packed forest and everything after recognition.
   name. `load.Result.Parse` parses under the loader's scope and adds each to
   the loader's `Unread`, so a consumer reads every loader gap there, the
   file refused or not. Under any other scope
-  (recursive descent's, or none) every qualified name keeps
+  every qualified name keeps
   all its readings, and a sub's name both.
 - `fixup.go`: the fix-up, which keeps one branch at each branch point.
   `Parse` lexes the file as it is asked (`lex.LexChoices`), decides its
@@ -674,8 +671,8 @@ force there.
   scope; `Result.File` is the top-level file as the loader decided and read
   it.
 - `scan.go`: finds the `use` and `no` statements on the decided path's
-  tokens and the package in force at each, and reads an import list as RD
-  does (literal names, quoted strings, `qw`, lists of them; anything else is
+  tokens and the package in force at each, and reads an import list
+  (literal names, quoted strings, `qw`, lists of them; anything else is
   computed). The package comes from the tokens, not the forest, because a
   gap after the byte a refused path dies at names its package too, and no
   forest holds that part.
@@ -1481,7 +1478,7 @@ words).
   tags a declared `import` carries (`:hint(...)`, the same tags the loader
   reads from a module's source; a `.tpm` governs where present). A statement
   with more than one derivation is an error, never a reading picked silently.
-  `Maybe[T]` is `T|Undef` to RD and to the lattice, and means one more thing
+  `Maybe[T]` is `T|Undef` to the lattice, and means one more thing
   where it is written (perigrin's rulings, 2026-12-22), which narrows RFC
   0001's "`Maybe[T]` is `Undef|T`":
   - A return written `Maybe[T]` is an Undef the sub gives only when it fails.
@@ -1498,33 +1495,29 @@ words).
   `:extra_args` marks a sub that perl compiles a call of with more arguments
   than its signature takes. The package lists it in `ExtraArgs`, and its
   signature and prototype are unchanged. CORE.tpm writes it on `eval`,
-  `evalbytes`, `goto`, `not`, `prototype` and `scalar`. RD accepts the word
-  and does nothing with it.
+  `evalbytes`, `goto`, `not`, `prototype` and `scalar`.
 
   `:elements(...)` says what the elements of the list a sub gives are:
   `container`, those of its first argument; `list`, those of its list;
   `result`, what its block gives for each; `keys`, keys. The package lists it in
   `Elements`, and an argument that is none of these is an error. CORE.tpm writes
-  it on `values`, `splice`, `reverse`, `sort`, `grep`, `map` and `keys`. RD
-  accepts the word and does nothing with it.
+  it on `values`, `splice`, `reverse`, `sort`, `grep`, `map` and `keys`.
 
   `:guard(...)` says what a true return of a sub proves of its one argument:
   `object`, a blessed reference; `ref`, a reference; `bool`, a Boolean. The
   package lists it in `Guards`, and an argument that is none of these is an
   error. Scalar::Util.tpm, builtin.tpm, Moose.tpm and Moose::Role.tpm write it.
-  RD accepts the word and does nothing with it.
 
   `:writes(...)` names the parameters a sub puts something in, a handle or
   what it read, or empties. The package lists their slots in `Writes`, and a name that is no
   parameter's is an error. CORE.tpm writes it on `open`, `opendir`, `sysopen`,
   `socket`, `socketpair`, `accept`, `pipe`, `select`, `read`, `sysread`, `recv`,
-  `ioctl`, `fcntl` and `delete`. RD accepts the word and does nothing with it.
+  `ioctl`, `fcntl` and `delete`.
 
   `:strong` marks a builtin that parses as itself whatever sub of its name
   there is, the ones `regen/keywords.pl` writes with a `+`. The package lists
   it in `Strong`, and `make chart-tables` puts it in the token table
-  (`TokenTable.Strong`), where the lexer's hook reads it. RD accepts the word
-  and does nothing with it. A word with no line in CORE.tpm, as `last`,
+  (`TokenTable.Strong`), where the lexer's hook reads it. A word with no line in CORE.tpm, as `last`,
   `require`, `if` or `my`, is the grammar's, so `perly.go` marks its class
   itself. `grammar/testdata/strong.txt` holds perl's answer for every named
   operator and every keyword with a class of its own
@@ -1539,16 +1532,14 @@ words).
   with the committed grammar: each builtin's typed signatures and each
   operator, the one table a consumer types builtins and operators from.
 
-The reference is RD: the differential holds `tpm`'s facts to
-RD's `readDeclaration`, with the reviewed differences in
-`internal/parse/testdata/tpm-differences.txt`, and `tpm/testdata/refused.txt`
+`tpm/testdata/refused.txt`
 lists the inputs the reader refuses. `tpm/testdata/tpm-errors.txt` lists what
 the reader makes of deliberately bad files, and `tpm/testdata/default-shapes.txt`
 holds generated signature defaults to perl.
 
 ### `cmd/ratchet/`
 
-The chart ratchet, `make chart-ratchet`: it measures the chart against RD and
+The chart ratchet, `make chart-ratchet`: it measures the chart against
 perl and prints the contract lines (below). `compare.go` holds the contract
 and the regression rules; `verdicts.go`, `population.go`, `oracle.go`,
 `leo.go`, `lex.go`, `tdt.go` and `speed.go` measure the keys; `perlgit.go`
@@ -1657,7 +1648,7 @@ names, as follows.
   scope, each with whether its prototype is `()`, opens with `&`, or is
   neither. After `()` it lexes an operator. A `{` opens a block after `&` and
   an anonymous hash after any other, in a lex with the chart's hook alone;
-  recursive descent guesses from what is inside, as it did
+  a lex without it guesses from what is inside
   (`forest/testdata/constantsub.txt`, `protobrace.txt`).
 - Where another sub is in force instead, the loader says so in a hint
   (`lex.Hint.Replaced`), and the file is lexed again if it spells the name
@@ -1674,7 +1665,7 @@ names, as follows.
   `internal/infer` both ask it.
 - After a builtin's name that is a sub's, a lexical `my sub time ($)`'s too,
   no table of builtins applies: `time /3/` opens a pattern. This holds in
-  recursive descent's lex as well.
+  a lex without the chart's hook as well.
 - Any sub named `lock` replaces that builtin. A word that parses as itself
   whatever sub there is (`:strong`, `tpm/`, above) is never replaced, nor is
   one after `CORE::`.
@@ -1792,26 +1783,19 @@ refused, `<snippet> <table|grammar> <byte>`.
   elsewhere. `testdata/libops/declarations/` holds the `.tpm` libraries the
   tests import.
 
-### Cross-checks against RD
+### Cross-checks against perlop and perly.y
 
-- `TestCoreShapeDifferences` compares the words the grammar classes as
-  `FUNC0`, `FUNC0OP`, `UNIOP`, `FUNC1`, `LSTOP` and `BLKLSTOP` with the shapes
-  `parse.CoreShapes()` gives them, and holds each difference to
-  `grammar/testdata/core-shape-differences.txt`.
 - `TestLevelDifferences` compares each precedence level with the level
-  table of `docs/specs/perl-parser/04-expressions.md` and with
-  `parse.LevelsAccountedFor()`, and holds each difference to
-  `grammar/testdata/level-differences.txt`.
+  table of `docs/specs/perl-parser/04-expressions.md`, and holds each
+  difference to `grammar/testdata/level-differences.txt`.
 - `TestCORESyncWithPerly` and `TestCORESyncWithPerl` report each operator
   whose `perly.y` terminal or level differs from `CORE.tpm`'s derivation, and
   each expression perl 5.42.0 groups otherwise than `CORE.tpm`'s order
   predicts, against `grammar/testdata/sync-differences.txt`. Their `perly.y`
   side is test data (`grammar/testdata/perly/precedence.txt`,
   `operator-terminals.txt`), not the committed grammar.
-- `TestLoaderMatchesRDModuleFacts`, in `internal/parse`, compares the loader's
-  module facts with RD's, against `load/testdata/rd-differences.txt`.
 
-`internal/parse` and `docs/specs/perl-parser/04-expressions.md` are read,
+`docs/specs/perl-parser/04-expressions.md` is read,
 never changed. Neither side of a difference list is edited to shorten it.
 
 ## The precedence constraint
@@ -1980,8 +1964,7 @@ shouldn't depend on Perl being installed … but should replicate it's
 behavior"), so a module missed there is a loader gap until a file replaces
 `@INC`. Neither a file's own directory nor a project `lib` is a root. A
 corpus whose recording invocation the ratchet does not know fails it, naming
-the corpus. Recursive descent keeps its own search, the file's directory then
-the directories `internal/parse/cmd/subject` resolves.
+the corpus.
 
 ## Running it
 
@@ -2044,7 +2027,7 @@ perl.git `t/` (`PERL5_CORPUS`). It reads no commit, no chain and no network.
 ### The rules
 
 - **May not rise:** `tables-drift`, `leo-disagree`, `ledger-gaps`,
-  `rd-accepted-chart-refused`, `chart-accepted-both-refused`, `lex-unmapped`,
+  `perl-accepted-chart-refused`, `chart-accepted-syntax-refused`, `lex-unmapped`,
   `oracle-wrong`, `precedence-disagree`, `precedence-uncovered-unlisted`,
   `collapse-over-limit`.
 - **May not fall:** `tdt-aligned`, `precedence-covered`.
@@ -2053,7 +2036,7 @@ perl.git `t/` (`PERL5_CORPUS`). It reads no commit, no chain and no network.
   must be 0; `terminals-per-token` and `tdt-unseen` may not rise; and the
   files `lex-unmapped` counts must equal `testdata/lex-unmapped-known.txt` as
   `(path, first unmapped byte)` pairs.
-- **Timing** keys (`lex-overhead*`, `speed-ratio-*`, `speed-stage-*`,
+- **Timing** keys (`lex-overhead*`, `speed-over-lexer-*`, `speed-stage-*`,
   `alloc-per-token-*`, `gc-cpu-share-*`) are never compared with the
   baseline. `lex-overhead` fails absolutely when it prints a number above
   1.3.
@@ -2061,8 +2044,7 @@ perl.git `t/` (`PERL5_CORPUS`). It reads no commit, no chain and no network.
 
 The chart's verdict is the whole pipeline's: a file is accepted when
 `forest.Parse` accepts it under the scope its loader builds, so a precedence or
-scope refusal is the chart's refusal. RD's verdict is `parse.ParseWithLoader`'s,
-as psc runs it. The verdict keys read perl's committed labels; a corpus file
+scope refusal is the chart's refusal. The verdict keys read perl's committed labels; a corpus file
 with no label is an error. Refusal counts leave out the files on both lexer
 lists (below).
 
@@ -2071,8 +2053,8 @@ lists (below).
 | `tables-drift` | committed tables differing from what `make chart-tables` writes | may not rise |
 | `leo-disagree` | files where Leo on and off differ in acceptance or `Expected` at any position | may not rise |
 | `ledger-gaps` | reference alternatives with no ledger mark, plus grammar citations not in the ledger | may not rise |
-| `rd-accepted-chart-refused` | superset-population files the chart refuses | may not rise |
-| `chart-accepted-both-refused` | perl refusals in the categories grammar, precedence and scope that RD also refuses and the chart accepts | may not rise |
+| `perl-accepted-chart-refused` | files of the perl-accepted population the chart refuses | may not rise |
+| `chart-accepted-syntax-refused` | files perl refuses in the categories grammar, precedence and scope that the chart accepts | may not rise |
 | `lex-unmapped` | files with a token the chart's table leaves unmapped | may not rise; known list from completion |
 | `tdt-aligned` | tokens aligned with perl's `-DT` | may not fall |
 | `tdt-mismatch` | aligned tokens whose terminal set misses perl's | 0 from completion |
@@ -2084,41 +2066,34 @@ lists (below).
 | `lex-overhead-std5k` | the same on `std5k.pl` alone | timing |
 | `lex-overhead-aggregate` | the same over the aggregate | timing |
 | `lex-overhead-ondemand` | the lexing `forest.Parse` runs (`lex.LexChoices`, then `Path` with nothing decided) over `lex.Tokenize`, over the aggregate | timing |
-| `speed-ratio-std5k-longlived` | the chart's pipeline over RD on `std5k.pl`, long-lived | timing |
-| `speed-ratio-aggregate-longlived` | the same over the aggregate | timing |
-| `speed-ratio-aggregate-perfile` | the same with a fresh recognizer per file, over tables already loaded | timing |
-| `speed-stage-lex-aggregate-longlived` | the lexing `forest.Parse` runs (as `lex-overhead-ondemand`'s) and narrowing alone over RD, over the aggregate | timing |
-| `speed-stage-recognize-aggregate-longlived` | recognition alone, on lattices prepared outside the timed span | timing |
-| `speed-stage-forest-aggregate-longlived` | `forest.Build` alone, from charts prepared outside the span | timing |
-| `speed-stage-resolve-aggregate-longlived` | `forest.Resolve` alone, on a fresh copy per pass of each file's forest | timing |
-| `speed-stage-readings-aggregate-longlived` | the readings count alone, on a fresh copy per pass of each resolved forest | timing |
+| `speed-over-lexer-std5k-longlived` | the chart's pipeline over `lex.Tokenize` on `std5k.pl`, long-lived, the lexer's pass lexing it 25 times | timing |
+| `speed-over-lexer-aggregate-longlived` | the same over the aggregate | timing |
+| `speed-over-lexer-aggregate-perfile` | the same with a fresh recognizer per file, over tables already loaded | timing |
+| `speed-stage-lex-over-lexer-aggregate-longlived` | the lexing `forest.Parse` runs (as `lex-overhead-ondemand`'s) and narrowing alone over `lex.Tokenize`, over the aggregate | timing |
+| `speed-stage-recognize-over-lexer-aggregate-longlived` | recognition alone, on lattices prepared outside the timed span | timing |
+| `speed-stage-forest-over-lexer-aggregate-longlived` | `forest.Build` alone, from charts prepared outside the span | timing |
+| `speed-stage-resolve-over-lexer-aggregate-longlived` | `forest.Resolve` alone, on a fresh copy per pass of each file's forest | timing |
+| `speed-stage-readings-over-lexer-aggregate-longlived` | the readings count alone, on a fresh copy per pass of each resolved forest | timing |
 | `alloc-per-token-chart` | the pipeline's heap allocations per lexer token, cold, over the aggregate | timing |
-| `alloc-per-token-rd` | RD's, the same way over the same tokens | timing |
 | `alloc-per-token-recognize` | the same for recognition alone, one long-lived pass | timing |
 | `alloc-per-token-forest` | the same for `forest.Build` alone | timing |
 | `gc-cpu-share-chart` | the collector's share of CPU time around one long-lived pass of lex, recognition and `forest.Build`; 0 to 1 | timing |
-| `gc-cpu-share-rd` | the same around one pass of RD | timing |
 | `items-per-token` | Earley items per token, over files recognition accepts | reported |
 | `set-reuse` | share of positions whose Earley set was already interned, a fresh recognizer per file | reported |
 | `ledger-excluded` | ledger alternatives marked excluded | reported |
-| `superset-population` | files both perl and RD accept, less both lexer lists | reported |
-| `superset-recognized` | share of that population the chart accepts | reported |
-| `rd-accepted-perl-refused` | files RD accepts and perl refuses | reported |
+| `perl-accepted-population` | files perl accepts, less both lexer lists | reported |
+| `perl-accepted-recognized` | share of that population the chart accepts | reported |
 | `chart-accepted-perl-refused` | files the chart accepts and perl refuses | reported |
-| `oracle-exact-chart-rdscope` | the chart's EXACT sites under RD's scope, file-wide | reported |
-| `oracle-bar-lost` | sites EXACT under RD's scope and not under the chart's own, less `rebased-sites.txt` | reported; expected the count of `accepted-lost-sites.txt` |
 | `loader-refused-unlisted` | modules the loader refuses that `refused-modules.txt` does not list | reported |
 | `oracle-wrong` | the chart's WRONG sites over every oracle-graded file, under its own scope | may not rise |
 | `oracle-exact-chart` | the chart's EXACT sites over the same | reported |
-| `oracle-exact-rd` | RD's EXACT sites, with its imports resolved | reported |
 | `precedence-disagree` | kept referee sentences whose chart verdict or grouping differs from bison's | may not rise |
 | `precedence-covered` | bison (rule, token) resolutions a kept sentence covers | may not fall |
 | `precedence-uncovered-unlisted` | resolutions no kept sentence covers and no reviewed list holds | may not rise |
 | `readings-collapsed` | statements above 2^10 readings, over every corpus | reported |
 | `readings-total` | each statement's readings, a collapsed one counted once, saturating | reported |
 | `collapse-over-limit` | corpora where more than 1%, and at least 5, of the statements collapse | may not rise |
-| `superset-population-perlgit` | perl.git `t/` files in the superset population | reported |
-| `chart-beats-rd` | files perl and the chart accept that RD refuses | reported |
+| `perl-accepted-population-perlgit` | perl.git `t/` files in the perl-accepted population | reported |
 
 ### The speed protocol
 
@@ -2126,15 +2101,14 @@ Every timing ratio comes from one protocol in `cmd/ratchet/speed.go`, code
 over injected sides, a clock and a collector, so it is tested on fake
 timings.
 
-- **Alternation.** The chart side and the reference side (RD, or
-  `lex.Tokenize` for `lex-overhead`) are timed in alternating passes in one
+- **Alternation.** The chart side and the reference side, `lex.Tokenize`, are timed in alternating passes in one
   process. Each pass covers every file of its set once. A GC is forced before
   each pass, outside the timed span.
 - **A measurement** is 2 warm-up pairs then 9 timed pairs; its ratio is the
   median of the 9 per-pair ratios, with min and max on stderr. A figure is
   the median of three measurements.
 - **Lifetimes.** Long-lived: one recognizer per pass, reused across its files.
-  Per-file: a fresh one per file. RD holds no state between files, so its
+  Per-file: a fresh one per file. The lexer holds no state between files, so its
   two coincide.
 - **A quiet machine only.** Before `lex-overhead` is measured the ratchet
   reads the 1-minute load average from `/proc/loadavg`; above the CPU count
@@ -2142,11 +2116,11 @@ timings.
   unreadable load is an error, so off Linux the ratchet fails here.
 - **The chart side is the pipeline**, `forest.ParseWith`, each file under
   scope facts obtained before any timed span, so neither side is charged for
-  loading modules. Each stage key times its own stage against RD on inputs
+  loading modules. Each stage key times its own stage against the lexer on inputs
   prepared outside the span; resolve and the readings count get a fresh
   forest copy per pass through `Protocol.Prepare`.
 - **The aggregate** is the timed set less `std5k.pl`, `edit5k.pl` and any
-  file whose RD time alone is more than 10% of RD's time over the whole
+  file whose lexing alone is more than 10% of the lexer's time over the whole
   population. Each excluded file is printed on stderr.
 
 ## Grading against perl: `forest/facts.go` and `cmd/ratchet/oracle.go`
@@ -2161,7 +2135,7 @@ A site stands at a byte, the start of its token's span in the forest
 `Parse` decides, so a decision that lexes more or fewer tokens than the plain
 lex moves no site after it.
 
-`gradeOracle` grades the chart and RD per site against perl's committed facts
+`gradeOracle` grades the chart per site against perl's committed facts
 (`testdata/oracle/`), over `in-tree.txt`, `t1.txt` and `perlgit.txt`:
 
 - **EXACT**: the subject decided the marker in the site's statement.
@@ -2171,18 +2145,10 @@ lex moves no site after it.
   kind anywhere in it.
 
 A site is pooled at its top-level statement. The chart is graded under its own
-scope (`chart`) and again under RD's, converted file-wide (`chart-rdscope`).
-`oracle-bar-lost` counts each site `chart-rdscope` grades EXACT and `chart`
-does not, once per site, so a site gained elsewhere never offsets one lost; a
-site lost only because a run-time `require` supplies no compile-time facts is
-listed in `testdata/m1a/rebased-sites.txt`, and is not counted. A site lost
-under a perigrin ruling that accepted the loss is listed in
-`testdata/m1a/accepted-lost-sites.txt` with the ruling quoted verbatim; it is
-not a rebase, and it is counted. Every lost site is on exactly one of the two
-lists, and a listed site no longer lost fails the ratchet's tests. `go run
+scope. `go run
 ./internal/chart/cmd/ratchet oracle` prints
 `oracle-grade: <subject> <corpus> exact <n> wider <n> wrong <n> no-answer <n>`
-lines, the same per marker, and each WRONG and lost site on stderr.
+lines, the same per marker, and each WRONG site on stderr.
 
 ## Branch points
 
@@ -2219,8 +2185,7 @@ listed, a listed one that no longer reads linearly, and a named test that does
 not exist each fail it. The scan finds where a stream or a position enters a
 declaration, not every declaration it is passed on to. Each reader is
 pinned, or gives a reason of its own, such as lexing a file itself into one
-stream. The loader's readers (`load/`, and `cmd/ratchet`'s
-`runtimeRequireLines`, which reads the loader's `Result.File`) read the
+stream. The loader's readers (`load/`) read the
 decided path, one linear stream, by token index, so no branching lattice
 reaches them. No reason may rest on `forest.Parse` lexing linearly: a line
 marked `unreachable(linear-parse):` fails
@@ -2263,6 +2228,9 @@ never worked around in the chart.
 
 Under `testdata/`:
 
+- `t1corpus.pin`: the PerlOnJava revision T1 is copied from.
+- `perl-verdicts.txt`: sources perl 5.42.0 judged, with the operator sites and
+  grouping it read, and where the chart differs.
 - `labels/`: the pinned perl's `perl -c` verdict on every corpus file, with a
   reviewed category for each refusal (`offline/label.sh`).
 - `oracle/`: the pinned perl's parse facts over the oracle-graded corpora
@@ -2291,14 +2259,8 @@ Under `testdata/`:
 - `lex-unmapped-known.txt`, `lexer-defects.txt`: the lexer lists.
 - `ratchet/`: `baseline.txt`, the committed baseline, and `checkpoint3.txt`,
   recorded ratchet runs, each under its commit, load and core count.
-- `m1a/`: the loader's and the bar's records: `testdata/m1a/bar-rdscope.txt`
-  (the grading under RD's scope that `oracle-bar-lost` is held to),
-  `testdata/m1a/refused-modules.txt`, `testdata/m1a/rebased-sites.txt`,
-  `testdata/m1a/accepted-lost-sites.txt`,
-  `testdata/m1a/loader-unreached.txt` (each fact RD's loader reaches that the
-  chart's does not), `testdata/m1a/skipped-begin.txt`,
-  `testdata/m1a/parse-calls-m6.txt` (each place the chart's non-test code
-  reaches into `internal/parse`), `testdata/m1a/lexer-hand-kept-tables.txt`,
+- `m1a/`: the loader's records: `testdata/m1a/refused-modules.txt`,
+  `testdata/m1a/skipped-begin.txt`, `testdata/m1a/lexer-hand-kept-tables.txt`,
   and the timing of `cmd/g7/`: its module, closure rule and timings
   (`testdata/m1a/g7-module.txt`, `testdata/m1a/g7-closure.pl`,
   `testdata/m1a/g7-timings.txt`).
@@ -2315,8 +2277,6 @@ Beside the packages:
 - `recognize/testdata/`: the set-identity goldens and the fuzz seeds.
 - `forest/testdata/`: the forest-identity goldens and the oracle subject's
   samples under `subject/`.
-- `load/testdata/rd-differences.txt`: the loader's reviewed differences from
-  RD.
 - `tpm/testdata/refused.txt`: the `.tpm` inputs the reader refuses.
 - `cmd/ratchet/testdata/`: the set-1626 observer's inputs and the grading
   tests' samples under `oracle/`.

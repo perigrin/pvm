@@ -181,7 +181,7 @@ func TestLatencyFixtureHasNoCarriageReturns(t *testing.T) {
 }
 
 // TestLatencyFixtureCompiles: perl compiles the fixture, so it is Perl and
-// not something only internal/parse accepts.
+// not something only pvm's parser accepts.
 func TestLatencyFixtureCompiles(t *testing.T) {
 	p := perltest.Perl542(t)
 	out, err := p.Command("-c", latencyFixturePath).CombinedOutput()

@@ -314,7 +314,7 @@ What remains out of reach, and is worth recording in its place:
     signature	use·v5.3
 
 One of the twelve `hardMarkers` places here. The list came from
-`internal/parse/easy_test.go`, which used it to carve an "easy" subset out
+the deleted `easy_test.go`, which used it to carve an "easy" subset out
 of T1; in a graded corpus each entry is a tier placement rather than a
 filter, so that file was deleted and the placements moved to the tiers.
 
