@@ -30,7 +30,7 @@ construct perlgit 2 x
 construct perlgit 6 {
 span perlgit median 6 p90 38 p99 7054 max 11196
 nesting perlgit nested 34
-in-reading perlgit 146
+in-reading perlgit 148
 unrejoined perlgit 16
 rejoin-verified perlgit 448 of 448
 perl perlgit operator 0 term 214 block 6 not-reached 9

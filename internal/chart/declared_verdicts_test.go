@@ -132,6 +132,8 @@ var declaredKeywords = map[string]bool{
 	"async sub g { CANCEL\n{ 1 }; 2 }":                                              true,
 	"async sub g { if (1) { CANCEL { return } } /x/ }":                              true,
 	"async sub g { L: CANCEL {} }":                                                  true,
+	"async sub g { CANCEL # why\n{ 1 } }":                                           true,
+	"my async sub g { CANCEL # {\n # why\n\n{ 1 } 2 }":                              true,
 	"async sub g { CANCEL\n=pod\n\n=cut\n{ 1 } }":                                   false, // the module's parser reads no POD
 	"use v5.36; async sub g { CANCEL { 1 } }":                                       true,
 	"use v5.36; async sub g { my $x; CANCEL { a => 1 } CANCEL { my $y; $y } /x/; }": true,

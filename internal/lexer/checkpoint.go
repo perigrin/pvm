@@ -371,13 +371,12 @@ func (c *Cursor) Branch(word Token) (Point, bool) {
 	return p, len(p.Branches) > 0
 }
 
-// braceAfter reports whether a `{` is the first byte after word that is not
-// whitespace: only there is the word's block reading a reading.
+// braceAfter reports whether a `{` is the first byte after word past
+// whitespace and comments: only there is the word's block reading a reading.
+// Past a POD block it is none: perl 5.42.0 refuses `mk\n=pod\n\n=cut\n{ 1 }`
+// for a `sub mk(&)`.
 func (c *Cursor) braceAfter(word Token) bool {
-	i := word.End
-	for i < len(c.l.src) && isSpace(c.l.src[i]) {
-		i++
-	}
+	i := skipSpaceAndCommentsFrom(c.l.src, word.End)
 	return i < len(c.l.src) && c.l.src[i] == '{'
 }
 
