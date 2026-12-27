@@ -236,6 +236,42 @@ func TestLoaderUseBuiltin(t *testing.T) {
 	}
 }
 
+// TestBuiltinsArePerls: the prototype of each function of builtin, and the ones a version bundle imports, by `use builtin`
+// and by `use VERSION`, are what perl 5.42.0 gives: `prototype "builtin::NAME"`, and the names defined after each `use`.
+// 5.42.0 has no bundle under :5.39, and each from there imports the same 13. "" is no prototype.
+func TestBuiltinsArePerls(t *testing.T) {
+	protos := map[string]string{
+		"true": "()", "false": "()", "inf": "()", "nan": "()", "is_bool": "($)", "weaken": "($)", "unweaken": "($)",
+		"is_weak": "($)", "blessed": "($)", "refaddr": "($)", "reftype": "($)", "ceil": "($)", "floor": "($)",
+		"is_tainted": "($)", "trim": "($)", "stringify": "($)", "created_as_string": "($)", "created_as_number": "($)",
+		"indexed": "(@)", "export_lexically": "", "load_module": "($)",
+	}
+	declares := func(src string, names []string) {
+		t.Helper()
+		got, want := map[string]string{}, map[string]string{}
+		for _, d := range Load([]byte(src)).Decls {
+			got[d.Name] = d.Prototype
+		}
+		for _, name := range names {
+			want[name] = protos[name]
+		}
+		if !maps.Equal(got, want) {
+			t.Errorf("%q declares %v, perl %v", src, got, want)
+		}
+	}
+	all := slices.Sorted(maps.Keys(protos))
+	declares("use builtin qw("+strings.Join(all, " ")+");\n", all)
+	if len(builtins) != len(all) {
+		t.Errorf("the loader has %d functions of builtin, perl %d", len(builtins), len(all))
+	}
+	bundle := []string{"true", "false", "weaken", "unweaken", "is_weak", "blessed", "refaddr", "reftype", "ceil", "floor",
+		"is_tainted", "trim", "indexed"}
+	for _, v := range []string{"5.39", "5.40", "5.41", "5.42"} {
+		declares("use builtin ':"+v+"';\n", bundle)
+		declares("use v"+v+";\n", bundle)
+	}
+}
+
 // TestLoaderSearchOrder: the embedded .tpm before any directory, the directories in order, `My-Mod/Mod.pm` after
 // `My/Mod.pm`, and a candidate over the 16 MB cap passed over for a later one.
 func TestLoaderSearchOrder(t *testing.T) {

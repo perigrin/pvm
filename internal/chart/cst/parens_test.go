@@ -36,10 +36,10 @@ func checkPlaces(t *testing.T, name string) {
 		if strings.HasPrefix(line, "#") {
 			continue
 		}
-		f := strings.Split(line, "\t")
+		f := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
 		at := strings.IndexByte(f[0], '~')
 		if got := places(t, strings.Replace(f[0], "~", "", 1), at); got != f[1] {
-			t.Errorf("%s:\n %s, want\n %s; perl reads %s", f[0], got, f[1], strings.TrimSpace(f[2]))
+			t.Errorf("%s:\n %s, want\n %s", f[0], got, strings.Join(f[1:], "; perl reads "))
 		}
 		rows++
 	}

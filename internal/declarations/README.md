@@ -65,7 +65,7 @@ beside the declarations. Tests hold every file to that, running perl (psc
 itself never does):
 
 - **Prototypes:** each declared prototype equals `prototype()` for that sub
-  (`Test*Prototypes` in `../parse/heldtoperl_test.go`).
+  (`Test*Prototypes` in `../chart/load/heldtoperl_test.go`).
 - **Exports:** the `:export` and `:export_ok` marks equal the module's
   `@EXPORT`, `@EXPORT_OK` and `%EXPORT_TAGS` (`Test*Exports` in the same
   file).
@@ -75,7 +75,7 @@ itself never does):
   (`Test*ReturnTypes`).
 - **Parameter types:** each case's arguments must fit the declared
   parameters (`TestOracleCasesFitDeclaredParameters`).
-- **Every file reads cleanly:** `TestTpmDeclarationErrorsSurface`. Each file
+- **Every file reads cleanly:** `TestEmbeddedCoreMatchesTpm`. Each file
   also holds only declarations (`sub`, `multi sub`, `package` and `our`),
   which the chart reads with perly's grammar extended with the declaration
   forms and refuses any other statement in (`TestTPMRecognisesShippedFiles`,

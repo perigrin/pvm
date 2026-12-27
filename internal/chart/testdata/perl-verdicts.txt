@@ -3,7 +3,9 @@
 # builds of the markers parseoracle.Ask counts, by line, - for none; the source with each infix operator's operands in
 # parentheses, as the test renders the chart's tree, where every operator stands over the same operands in perl's
 # -MO=Deparse,-p, - where there is no operator, perl folded one away or the chart leaves two readings; and, where the
-# chart does not agree, why. The rows that agree come first. A row that starts to agree loses its reason.
+# chart does not agree, how it differs and why. How is one of: accepted, refused, where perl does the other; left open, a
+# reading the chart does not decide; read otherwise, another reading than perl's; other subs, main's in module-verdicts.txt.
+# The rows that agree come first. A row that starts to agree loses its reason, and one that differs another way fails.
 "&;"	accepts	-	-
 "&0"	accepts	-	-
 "}{"	refuses: Unmatched right curly bracket line 1, at end of line	-	-
@@ -2178,7 +2180,7 @@
 "my $x = ${[{a=>214}]}[0];"	accepts	{"anonhash":[1]}	"(my $x = $ { [ { (a => 214) } ] } [ 0 ]) ;"
 "my @r = @{ ::foo {\"a\"} };"	accepts	-	"(my @r = @ { ::foo { \"a\" } }) ;"
 "my $x = $::{$pkg . '::'};"	accepts	{"rv2hv":[1]}	"(my $x = $:: { ($pkg . '::') }) ;"
-"use v5.36; $x isa Foo < 1"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
+"use v5.36; my $x; $x isa Foo < 1"	refuses: syntax error line 1, near "Foo <"	-	-
 "use v5.36; my $z = fc $a;"	accepts	-	"use v5.36 ; (my $z = fc $a) ;"
 "for my ($k, $v) (@x) {1;}"	accepts	-	-
 "__END__\nnot perl ) ( $$$\n"	accepts	-	-
@@ -2284,11 +2286,11 @@
 "my %h; sub foo {} foo % h;"	accepts	-	-
 "my @r = %{ Foo::bar {a} };"	accepts	{"rv2hv":[1]}	"(my @r = % { Foo::bar { a } }) ;"
 "my $a = ${no strict; \\$_};"	accepts	{"srefgen":[1]}	"(my $a = $ { no strict ; \\ $_ }) ;"
-"use v5.36; $x isa Foo == 1"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.36; 1 == $x isa Foo"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.36; $x isa Foo << 1"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
+"use v5.36; my $x; $x isa Foo == 1"	accepts	-	"use v5.36 ; my $x ; (($x isa Foo) == 1)"
+"use v5.36; my $x; 1 == $x isa Foo"	accepts	-	"use v5.36 ; my $x ; (1 == ($x isa Foo))"
+"use v5.36; my $x; $x isa Foo << 1"	refuses: Bareword "Foo" not allowed while "strict subs" in use line 1.	-	-
 "use v5.36; $a < $b isa Foo"	refuses: syntax error line 1, near "$b isa"	-	-
-"use v5.36; $x isa Foo lt 1"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
+"use v5.36; my $x; $x isa Foo lt 1"	refuses: syntax error line 1, near "Foo lt"	-	-
 "use feature ':5.10'; state"	refuses: syntax error line 1, at EOF	-	-
 "for my ($k, $v) (@x) { 1 }"	accepts	-	-
 "our %h; if (0) { keys %h }"	accepts	{"rv2hv":[1]}	-
@@ -2386,14 +2388,14 @@
 "my $p; my $x = $p->{'a$b'};"	accepts	-	"my $p ; (my $x = $p -> { 'a$b' }) ;"
 "sub foo {1;} print foo \"x\";"	accepts	-	-
 "sub f {1} seek(FH, f(), 0);"	accepts	-	-
-"use v5.39; my $r = ceil $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.39; my $r = trim $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.40; my $r = ceil $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.40; my $r = trim $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.42; my $r = ceil $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.42; my $r = trim $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use 5.040; my $r = ceil $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use 5.040; my $r = trim $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
+"use v5.39; my $x; my $r = ceil $x;"	accepts	-	"use v5.39 ; my $x ; (my $r = ceil $x) ;"
+"use v5.39; my $x; my $r = trim $x;"	accepts	-	"use v5.39 ; my $x ; (my $r = trim $x) ;"
+"use v5.40; my $x; my $r = ceil $x;"	accepts	-	"use v5.40 ; my $x ; (my $r = ceil $x) ;"
+"use v5.40; my $x; my $r = trim $x;"	accepts	-	"use v5.40 ; my $x ; (my $r = trim $x) ;"
+"use v5.42; my $x; my $r = ceil $x;"	accepts	-	"use v5.42 ; my $x ; (my $r = ceil $x) ;"
+"use v5.42; my $x; my $r = trim $x;"	accepts	-	"use v5.42 ; my $x ; (my $r = trim $x) ;"
+"use 5.040; my $x; my $r = ceil $x;"	accepts	-	"use 5.040 ; my $x ; (my $r = ceil $x) ;"
+"use 5.040; my $x; my $r = trim $x;"	accepts	-	"use 5.040 ; my $x ; (my $r = trim $x) ;"
 "my @b = map({$_ + 1;} @a);\n"	accepts	-	"(my @b = map ( { ($_ + 1) ; } @a )) ;"
 "my %h;my ($x) = (%h and 1);"	accepts	-	"my %h ; (my ( $x ) = ( (%h and 1) )) ;"
 "my $t = $a >= $b < $c > $d;"	accepts	-	"(my $t = ((($a >= $b) < $c) > $d)) ;"
@@ -2402,9 +2404,9 @@
 "ok($dot CORE::eq '.', 'x');"	accepts	-	-
 "print while <DATA>;\n__END__"	accepts	{"readline":[1]}	-
 "sub foo {} foo << \"H\";\nx\nH\n"	accepts	-	-
-"use v5.36; $x isa Foo <=> 1"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.36; ($x isa Foo) < 1"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.36; $x lt $y isa Foo"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
+"use v5.36; my $x; $x isa Foo <=> 1"	accepts	-	"use v5.36 ; my $x ; (($x isa Foo) <=> 1)"
+"use v5.36; my $x; ($x isa Foo) < 1"	accepts	-	"use v5.36 ; my $x ; (( ($x isa Foo) ) < 1)"
+"use v5.36; my ($x, $y); $x lt $y isa Foo"	refuses: syntax error line 1, near "$y isa"	-	-
 "use feature ':5.9.5'; state"	refuses: syntax error line 1, at EOF	-	-
 "use feature 'isa'; $x isa Y"	accepts	-	"use feature 'isa' ; ($x isa Y)"
 "my @a; my @x = ((@a))[0,1];"	accepts	-	"my @a ; (my @x = ( ( @a ) ) [ (0 , 1) ]) ;"
@@ -2498,10 +2500,10 @@
 "my $r; my $x = $r->{lc \"A\"};"	accepts	-	"my $r ; (my $x = $r -> { lc \"A\" }) ;"
 "use feature \"say\"; say FH 1;"	accepts	-	-
 "sub FH {1} open FH, \"<\", $f;"	accepts	-	-
-"use v5.39; my $r = floor $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.40; my $r = floor $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.42; my $r = floor $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use 5.040; my $r = floor $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
+"use v5.39; my $x; my $r = floor $x;"	accepts	-	"use v5.39 ; my $x ; (my $r = floor $x) ;"
+"use v5.40; my $x; my $r = floor $x;"	accepts	-	"use v5.40 ; my $x ; (my $r = floor $x) ;"
+"use v5.42; my $x; my $r = floor $x;"	accepts	-	"use v5.42 ; my $x ; (my $r = floor $x) ;"
+"use 5.040; my $x; my $r = floor $x;"	accepts	-	"use 5.040 ; my $x ; (my $r = floor $x) ;"
 "my @b = grep { $_ > 1 } @a;\n"	accepts	-	"(my @b = grep { ($_ > 1) } @a) ;"
 "my @b = map({; a => 1} @a);\n"	accepts	-	"(my @b = map ( { ; (a => 1) } @a )) ;"
 "my %h; my ($x) = (%h and 1);"	accepts	-	"my %h ; (my ( $x ) = ( (%h and 1) )) ;"
@@ -2575,18 +2577,18 @@
 "my $r; my $x = $r->{$x->{y}};"	accepts	{"rv2hv":[1]}	"my $r ; (my $x = $r -> { $x -> { y } }) ;"
 "my $r; my $x = $r->{\"a\" x 2};"	accepts	-	-
 "sub FH {1} open(FH, \"<\", $f);"	accepts	-	-
-"use v5.39; my $r = weaken $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.40; my $r = weaken $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.42; my $r = weaken $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use 5.040; my $r = weaken $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
+"use v5.39; my $x; my $r = weaken $x;"	accepts	-	"use v5.39 ; my $x ; (my $r = weaken $x) ;"
+"use v5.40; my $x; my $r = weaken $x;"	accepts	-	"use v5.40 ; my $x ; (my $r = weaken $x) ;"
+"use v5.42; my $x; my $r = weaken $x;"	accepts	-	"use v5.42 ; my $x ; (my $r = weaken $x) ;"
+"use 5.040; my $x; my $r = weaken $x;"	accepts	-	"use 5.040 ; my $x ; (my $r = weaken $x) ;"
 "{ use builtin qw(indexed); }\n"	accepts	-	-
 "my $p = $a eq $b ne $c == $d;"	accepts	-	"(my $p = ((($a eq $b) ne $c) == $d)) ;"
 "*$$foo = bless [], _121242::;"	accepts	-	-
 "substr $x, 0, 1, = \"\\x{100}\";"	accepts	-	"(substr (($x , 0) , 1) , = \"\\x{100}\") ;"
 "substr($x, 0, 1) = \"\\x{100}\";"	accepts	-	"(substr ( (($x , 0) , 1) ) = \"\\x{100}\") ;"
 "A: B: for (1 .. 3) { last B }"	accepts	-	"A : B : for ( (1 .. 3) ) { last B }"
-"use v5.36; defined $x isa Foo"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.36; $x isa Foo isa Bar"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
+"use v5.36; my $x; defined $x isa Foo"	accepts	-	"use v5.36 ; my $x ; (defined $x isa Foo)"
+"use v5.36; my $x; $x isa Foo isa Bar"	refuses: syntax error line 1, near "Foo isa"	-	-
 "use v5.14; my $z = fc $a, $b;"	accepts	-	"use v5.14 ; ((my $z = fc $a) , $b) ;"
 "use feature ':default'; state"	accepts	-	-
 "{use feature 'isa';} $x isa Y"	refuses: syntax error line 1, near "$x isa Y"	-	-
@@ -2655,26 +2657,26 @@
 "my $h; for (@{$h->{a}{b}};;){}"	accepts	-	-
 "my ($p, $k); my $x = $p->{$k};"	accepts	-	"my ( ($p , $k) ) ; (my $x = $p -> { $k }) ;"
 "my $x; push @{ [$x->{a}] }, 1;"	accepts	-	-
-"use v5.39; my $r = is_weak $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.39; my $r = blessed $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.39; my $r = refaddr $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.39; my $r = reftype $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.39; my @r = indexed @a;"	refuses: Global symbol "@a" requires explicit package name (did you forget to declare "my @a"?) line 1.	-	-
-"use v5.40; my $r = is_weak $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.40; my $r = blessed $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.40; my $r = refaddr $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.40; my $r = reftype $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.40; my @r = indexed @a;"	refuses: Global symbol "@a" requires explicit package name (did you forget to declare "my @a"?) line 1.	-	-
-"use v5.42; my $r = is_weak $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.42; my $r = blessed $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.42; my $r = refaddr $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.42; my $r = reftype $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.42; my @r = indexed @a;"	refuses: Global symbol "@a" requires explicit package name (did you forget to declare "my @a"?) line 1.	-	-
-"use 5.040; my $r = is_weak $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use 5.040; my $r = blessed $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use 5.040; my $r = refaddr $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use 5.040; my $r = reftype $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use 5.040; my @r = indexed @a;"	refuses: Global symbol "@a" requires explicit package name (did you forget to declare "my @a"?) line 1.	-	-
+"use v5.39; my $x; my $r = is_weak $x;"	accepts	-	"use v5.39 ; my $x ; (my $r = is_weak $x) ;"
+"use v5.39; my $x; my $r = blessed $x;"	accepts	-	"use v5.39 ; my $x ; (my $r = blessed $x) ;"
+"use v5.39; my $x; my $r = refaddr $x;"	accepts	-	"use v5.39 ; my $x ; (my $r = refaddr $x) ;"
+"use v5.39; my $x; my $r = reftype $x;"	accepts	-	"use v5.39 ; my $x ; (my $r = reftype $x) ;"
+"use v5.39; my @a; my @r = indexed @a;"	accepts	-	"use v5.39 ; my @a ; (my @r = indexed @a) ;"
+"use v5.40; my $x; my $r = is_weak $x;"	accepts	-	"use v5.40 ; my $x ; (my $r = is_weak $x) ;"
+"use v5.40; my $x; my $r = blessed $x;"	accepts	-	"use v5.40 ; my $x ; (my $r = blessed $x) ;"
+"use v5.40; my $x; my $r = refaddr $x;"	accepts	-	"use v5.40 ; my $x ; (my $r = refaddr $x) ;"
+"use v5.40; my $x; my $r = reftype $x;"	accepts	-	"use v5.40 ; my $x ; (my $r = reftype $x) ;"
+"use v5.40; my @a; my @r = indexed @a;"	accepts	-	"use v5.40 ; my @a ; (my @r = indexed @a) ;"
+"use v5.42; my $x; my $r = is_weak $x;"	accepts	-	"use v5.42 ; my $x ; (my $r = is_weak $x) ;"
+"use v5.42; my $x; my $r = blessed $x;"	accepts	-	"use v5.42 ; my $x ; (my $r = blessed $x) ;"
+"use v5.42; my $x; my $r = refaddr $x;"	accepts	-	"use v5.42 ; my $x ; (my $r = refaddr $x) ;"
+"use v5.42; my $x; my $r = reftype $x;"	accepts	-	"use v5.42 ; my $x ; (my $r = reftype $x) ;"
+"use v5.42; my @a; my @r = indexed @a;"	accepts	-	"use v5.42 ; my @a ; (my @r = indexed @a) ;"
+"use 5.040; my $x; my $r = is_weak $x;"	accepts	-	"use 5.040 ; my $x ; (my $r = is_weak $x) ;"
+"use 5.040; my $x; my $r = blessed $x;"	accepts	-	"use 5.040 ; my $x ; (my $r = blessed $x) ;"
+"use 5.040; my $x; my $r = refaddr $x;"	accepts	-	"use 5.040 ; my $x ; (my $r = refaddr $x) ;"
+"use 5.040; my $x; my $r = reftype $x;"	accepts	-	"use 5.040 ; my $x ; (my $r = reftype $x) ;"
+"use 5.040; my @a; my @r = indexed @a;"	accepts	-	"use 5.040 ; my @a ; (my @r = indexed @a) ;"
 "use v5.36; my @r = indexed @a;"	refuses: syntax error line 1, near "indexed @a"	-	-
 "use v5.38; my @r = indexed @a;"	refuses: syntax error line 1, near "indexed @a"	-	-
 "sub foo {1} my @a = (!foo=>0);"	accepts	-	"sub foo { 1 } (my @a = ( (! foo => 0) )) ;"
@@ -2691,7 +2693,7 @@
 "f(<<A, <<B);\nfirst\nA\nsecond\nB\n"	accepts	-	-
 "my $obj;method $obj(\"a\", \"b\");"	accepts	-	-
 "my $obj; is(method $obj, \"m\");"	accepts	-	-
-"use v5.36; my $r = $x isa Foo;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
+"use v5.36; my $x; my $r = $x isa Foo;"	accepts	-	"use v5.36 ; my $x ; (my $r = ($x isa Foo)) ;"
 "print 'ok 1 - (' . $v . \")\\n\";"	accepts	-	"print (('ok 1 - (' . $v) . \")\\n\") ;"
 "sub u{1} { 1; } my @b=(u 1,2);"	accepts	-	"sub u { 1 } { 1 ; } (my @b = ( u (1 , 2) )) ;"
 "sub f9; { 1; } my @c=(f9 1,2);"	accepts	-	"sub f9 ; { 1 ; } (my @c = ( f9 (1 , 2) )) ;"
@@ -2744,10 +2746,10 @@
 "my $r; my $x = $r->{${ k }}{a};"	accepts	-	"my $r ; (my $x = $r -> { ${ k } } { a }) ;"
 "sub Foo::Bar {1} Foo::Bar->new;"	accepts	-	-
 "my $w = builtin::reftype $r, 1;"	accepts	-	-
-"use v5.39; my $r = unweaken $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.40; my $r = unweaken $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.42; my $r = unweaken $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use 5.040; my $r = unweaken $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
+"use v5.39; my $x; my $r = unweaken $x;"	accepts	-	"use v5.39 ; my $x ; (my $r = unweaken $x) ;"
+"use v5.40; my $x; my $r = unweaken $x;"	accepts	-	"use v5.40 ; my $x ; (my $r = unweaken $x) ;"
+"use v5.42; my $x; my $r = unweaken $x;"	accepts	-	"use v5.42 ; my $x ; (my $r = unweaken $x) ;"
+"use 5.040; my $x; my $r = unweaken $x;"	accepts	-	"use 5.040 ; my $x ; (my $r = unweaken $x) ;"
 "my %h;my $x = (not %h) ? 0 : 1;"	accepts	-	"my %h ; (my $x = ( not %h ) ? 0 : 1) ;"
 "my %h;my $x = (1 and %h and 2);"	accepts	-	-
 "my ($a, $b);my $x = ($a && $b);"	accepts	-	"my ( ($a , $b) ) ; (my $x = ( ($a && $b) )) ;"
@@ -2868,11 +2870,11 @@
 "use builtin ':5.40'; my $r = nan;"	accepts	-	"use builtin ':5.40' ; (my $r = nan) ;"
 "use builtin ':5.42'; my $r = inf;"	accepts	-	"use builtin ':5.42' ; (my $r = inf) ;"
 "use builtin ':5.42'; my $r = nan;"	accepts	-	"use builtin ':5.42' ; (my $r = nan) ;"
-"use v5.39; my $r = is_tainted $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.40; my $r = is_tainted $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.42; my $r = is_tainted $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use 5.040; my $r = is_tainted $x;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
-"use v5.40; my $r = blessed $x, 1;"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
+"use v5.39; my $x; my $r = is_tainted $x;"	accepts	-	"use v5.39 ; my $x ; (my $r = is_tainted $x) ;"
+"use v5.40; my $x; my $r = is_tainted $x;"	accepts	-	"use v5.40 ; my $x ; (my $r = is_tainted $x) ;"
+"use v5.42; my $x; my $r = is_tainted $x;"	accepts	-	"use v5.42 ; my $x ; (my $r = is_tainted $x) ;"
+"use 5.040; my $x; my $r = is_tainted $x;"	accepts	-	"use 5.040 ; my $x ; (my $r = is_tainted $x) ;"
+"use v5.40; my $x; my $r = blessed $x, 1;"	accepts	-	"use v5.40 ; my $x ; ((my $r = blessed $x) , 1) ;"
 "sub f { use builtin 'indexed'; }\n"	accepts	-	-
 "sub foo {1;} my @a = (!foo => 0);"	accepts	-	"sub foo { 1 ; } (my @a = ( (! foo => 0) )) ;"
 "for (my $i = 0; $i < 3; $i++) {} "	accepts	-	"for ( (my $i = 0) ; ($i < 3) ; $i ++ ) { }"
@@ -2900,7 +2902,7 @@
 "sub foo; sub bar; foo 1, bar 2, 3;"	accepts	-	-
 "our %h; { my %h; keys %h } keys %h"	accepts	{"rv2hv":[1,1]}	-
 "BEGIN { 1 } sub f (%o) { keys %o }"	accepts	{"rv2hv":[1]}	-
-"use strict; use warnings; keys %h;"	refuses: Global symbol "%h" requires explicit package name (did you forget to declare "my %h"?) line 1.	-	-
+"use strict; use warnings; my %h; keys %h;"	accepts	-	-
 "sub f { my ($x) = @_; return $x }\n"	accepts	-	"sub f { (my ( $x ) = @_) ; return $x }"
 "my ($o, $m); my $v = $o->$m->[0];\n"	accepts	-	"my ( ($o , $m) ) ; (my $v = ($o -> $m) -> [ 0 ]) ;"
 "my $o; my $v = $o->SUPER::m->{k};\n"	accepts	-	"my $o ; (my $v = ($o -> SUPER::m) -> { k }) ;"
@@ -3119,7 +3121,7 @@
 "use builtin ':5.42'; my $r = floor $x;"	accepts	-	"use builtin ':5.42' ; (my $r = floor $x) ;"
 "my ($p, $a); my $n = $p ? $a = 1 : 0;\n"	accepts	-	"my ( ($p , $a) ) ; (my $n = $p ? ($a = 1) : 0) ;"
 "use v5.10; {no feature 'state';} state"	refuses: syntax error line 1, at EOF	-	-
-"use v5.36; no feature ':all'; $x isa Y"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
+"use v5.36; my $x; no feature ':all'; $x isa Y"	refuses: syntax error line 1, near "$x isa "	-	-
 "use feature 'isa'; use v5.10; $x isa Y"	refuses: syntax error line 1, near "$x isa Y"	-	-
 "package A; our %h; package B; keys %h;"	accepts	{"rv2hv":[1,1]}	-
 "f(\n  <<~EOF,\n    body\n    EOF\n  2,\n);\n"	accepts	-	-
@@ -3158,7 +3160,7 @@
 "while ($i < 3) { $x } continue { $i++ }"	accepts	-	"while ( ($i < 3) ) { $x } continue { $i ++ }"
 "for my $x (1..3) { $y } continue { $z }"	accepts	-	"for my $x ( (1 .. 3) ) { $y } continue { $z }"
 "my %foo; my $ret = @{\n  foo { \"a\" }\n };"	accepts	-	"my %foo ; (my $ret = @ { foo { \"a\" } }) ;"
-"use v5.36; no feature ':5.36'; $x isa Y"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
+"use v5.36; my $x; no feature ':5.36'; $x isa Y"	refuses: syntax error line 1, near "$x isa "	-	-
 "use if 1, feature => 'isa'; $::x isa Y;"	accepts	-	-
 "our %h; my $x = (1 == 2) ? keys %h : 0;"	accepts	{"rv2hv":[1]}	-
 "our %h; unless (0) { my @k = keys %h; }"	accepts	{"rv2hv":[1,1]}	"our %h ; unless ( 0 ) { (my @k = keys %h) ; }"
@@ -3239,7 +3241,7 @@
 "package Foo { use builtin qw(indexed); }\n"	accepts	-	-
 "if ($c) { 1 } elsif ($d) { 2 } else { 3 }"	accepts	-	-
 "sub f { 1; }\n__DATA__\n) not ( perl $$$ {\n"	accepts	-	-
-"use v5.36; { no feature 'isa'; $x isa Y }"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
+"use v5.36; my $x; { no feature 'isa'; $x isa Y }"	refuses: syntax error line 1, near "$x isa "	-	-
 "sub tryeq ($$$$) { 1 }\ntryeq 1, 2, 3, 4;\n"	accepts	-	-
 "sub f9; {my sub f9($){1}} my @c=(f9 1,2);"	accepts	-	"sub f9 ; { my sub f9 ($) { 1 } } (my @c = ( f9 (1 , 2) )) ;"
 "B: for my $b (0, 1) { $q = 1 or next B; }"	accepts	-	"B : for my $b ( (0 , 1) ) { (($q = 1) or next B) ; }"
@@ -3269,7 +3271,6 @@
 "sub foo {7;} my @a = ((my $x = foo) => 0);"	accepts	-	"sub foo { 7 ; } (my @a = ( (( (my $x = foo) ) => 0) )) ;"
 "sub foo {7;} my @a = (my $x = foo() => 0);"	accepts	-	"sub foo { 7 ; } (my @a = ( ((my $x = foo ( )) => 0) )) ;"
 "L: while ($i < 3) { $x } continue { $i++ }"	accepts	-	"L : while ( ($i < 3) ) { $x } continue { $i ++ }"
-"use v5.36; no experimental 'isa'; $x isa Y"	refuses: Global symbol "$x" requires explicit package name (did you forget to declare "my $x"?) line 1.	-	-
 "my %h; our %g; my @v = (@h{\"a\"}, @g{\"b\"});"	accepts	{"rv2hv":[1,1]}	"my %h ; our %g ; (my @v = ( (@h { \"a\" } , @g { \"b\" }) )) ;"
 "sub A::MODIFY_SCALAR_ATTRIBUTES { return }"	accepts	-	-
 "sub u{1} { my sub u($){2} } my @b=(u 1,2);"	accepts	-	"sub u { 1 } { my sub u ($) { 2 } } (my @b = ( u (1 , 2) )) ;"
@@ -3716,155 +3717,156 @@
 "Known gaps of the OPf_PARENS check: a paren on an op perl folds or\noptimises away. A folded op carries no P bit, so psc's Paren on that node\nhas no counterpart; perigrin's ruling (2026-10-23, chain-review round 6,\nF15) makes it a gap, never a defect, and canon writes the paren.\n\nEach row is a fixture, as in fixtures.txt, with a `--- gap` section: the\n`LINE OP` psc's Paren maps to, which perl folded away. The check re-runs\nthe pinned perl on the snippet and requires that op to be absent from the\nstatement's ops, or one of that name to carry FOLD, or every one of that\nname to be a nulled op without P that a multideref on the line absorbed;\na row that perl still emits present and unfolded fails.\n\nA `--- perl-gap` section is the converse: a P bit a fold gave an op no\nsource paren stands for. The check requires perl to still mark it P.\n\n`#` lines quote perl 5.44.0's Concise, the evidence of the fold.\n\n=== a parenthesised hash key\nmy %h;\nmy $v = $h{(1)};\n--- perl\nnone\n--- gap\n2 const\n# 5           <+> multideref($h{\"1\"}) sK ->6: the key's const is folded\n# into the multideref, and no op carries P\n\n=== a negated parenthesised constant\nmy $v = -(1);\n--- perl\nnone\n--- gap\n1 const\n# 3        <$> const[IV -1] s/FOLD ->4\n\n=== a concatenation with a parenthesised constant\nmy $v = \"a\" . (\"b\");\n--- perl\nnone\n--- gap\n1 const\n# 3        <$> const[PV \"ab\"] s/FOLD ->4\n\n=== a parenthesised element before an arrow subscript\nsub g {\n  my $v = ($_[0])->[0];\n}\n--- perl\nnone\n--- gap\n2 ex-aelem\n# -           <1> ex-aelem sK/2 ->3\n# 2              <+> multideref($_[0][0]) sK ->3: the aelem is nulled\n# into the multideref, and no op carries P\n\n=== not over a doubly parenthesised constant\nmy $r = not((1));\n--- perl\nnone\n--- gap\n1 const\n# 3        <$> const[SPECIAL sv_no] s/FOLD ->4: not's pair is SyntaxParen,\n# the inner pair the 1's Paren, and the not folded with it\n\n=== a list slice by a constant range\nmy @a;\nmy @r = (@a)[0..1];\n--- perl\n2 rv2av\n--- perl-gap\n2 rv2av\n# 8                 <1> rv2av lKP/1 ->9\n# 7                    <$> const[AV ARRAY] s ->8: the range 0..1 folded\n# into a constant array, whose rv2av carries P with no source paren\n"	refuses: syntax error line 1, near "OPf_PARENS check:"	-	-
 "Fixtures for the OPf_PARENS check (parens_test.go). perl keeps one boolean\nbit, OPf_PARENS (P in Concise), on the op a source paren enclosed; psc keeps\nParen on the node. Each snippet is compiled as a file of its own by the\npinned perl (corpus.pin's interpreter, 5.44.0), and the check compares, per\nstatement line, the ops perl marks P with the ops psc's Paren nodes map to.\n\nA line `=== NAME [CLASS ...]` opens a fixture; its source runs to `--- perl`.\n`--- perl` lists the ops perl marks P, one `LINE OP [VAR]` per row, or\n`none` when perl keeps no P for the snippet; VAR is the variable an op\nlike padsv or ex-rv2sv reads. `#` lines quote perl 5.44.0's\n-MO=Concise. The structural ops every block and loop carries P on (leave,\nleaveloop, lineseq, scope, and the null over an `if`) are not listed: the\ncheck excludes them on perl's side.\n\n=== a declared list [list-op]\nmy ($a, $b) = @_;\n--- perl\n1 ex-list\n# -        <1> ex-list lKPRM* ->4\n\n=== a declared list and a list assignment [list-op]\nour ($p, $q);\n($p, $q) = (1, 2);\n--- perl\n1 ex-list\n2 ex-list\n2 ex-list\n# -     <1> ex-list vKP ->2\n# -        <1> ex-list lKP ->6\n# -        <1> ex-list lKPRM* ->9\n\n=== a declared one-element list [one-element-list]\nmy ($x) = @_;\n--- perl\n1 padsv $x\n# -           <0> padsv[$x:1,2] sPRM*/LVINTRO ->-\n# the ex-list over it is lK, with no P\n\n=== a localised one-element list [one-element-list]\nour $x;\nlocal ($x) = 1;\n--- perl\n2 ex-rv2sv $x\n# -           <1> ex-rv2sv sKPRM*/LVINTRO,1 ->-\n\n=== a backslash over a parenthesised my array [one-element-list]\nmy $r = \\(my @a);\n--- perl\n1 padav @a\n# 4              <0> padav[@a:1,2] lPM/LVINTRO ->5\n\n=== a backslash over a parenthesised my scalar [one-element-list]\nmy $r = \\(my $x);\n--- perl\n1 padsv $x\n# 3              <0> padsv[$x:1,2] sPRM/LVINTRO ->4\n\n=== a parenthesised my scalar assigned to [one-element-list]\n(my $x) = 1;\n--- perl\n1 padsv $x\n# 6           <0> padsv[$x:1,2] sPRM*/LVINTRO ->7\n\n=== a lexical in parens [scalar-op]\nmy $x;\nmy $z = ($x);\n--- perl\n2 padsv $x\n# 5        <0> padsv[$x:1,3] sP ->6\n\n=== a package variable in parens [scalar-op]\nour $x;\nmy $z = ($x);\n--- perl\n2 ex-rv2sv $x\n# -        <1> ex-rv2sv sKP/1 ->4\n\n=== a lexical in doubled parens [doubled scalar-op]\nmy $x;\nmy $z = (($x));\n--- perl\n2 padsv $x\n# 5        <0> padsv[$x:1,3] sP ->6, as with one pair\n\n=== a comparison in doubled parens as a call argument [doubled call-arg]\nsub ok {}\nour $y;\nok((($y eq \"x\")));\n--- perl\n3 seq\n# 8           <2> seq sKPM/2 ->9, as with one pair\n\n=== a comparison in parens as a call argument [call-arg]\nsub ok {}\nour $y;\nok(($y eq \"x\"));\n--- perl\n3 seq\n# 8           <2> seq sKPM/2 ->9\n\n=== a call's parens around a parenthesised constant [call-arg doubled]\nprint ((1))+2;\n--- perl\n1 const\n# 4           <$> const[IV 1] sP ->5\n\n=== a call's parens around a constant [call-arg single-form]\nprint (1)+2;\n--- perl\nnone\n# 4           <$> const[IV 1] s ->5: print's pair is its call parens\n\n=== a parenthesised list as a call's argument [ex-list call-arg]\nsub f {}\nf((1,2));\n--- perl\n2 ex-list\n# -           <1> ex-list lKPM ->8\n\n=== a qw list [qw]\nmy @a = qw(a b);\n--- perl\n1 ex-list\n# -        <1> ex-list lKP ->6\n\n=== a one-word qw list [qw]\nmy @a = qw(a);\n--- perl\n1 const\n# 4           <$> const[PV \"a\"] sP ->5\n\n=== a qw list in parens [qw doubled]\nmy @a = (qw(a b));\n--- perl\n1 ex-list\n# -        <1> ex-list lKP ->6, as without the parens\n\n=== return of a parenthesised list [absorbed]\nsub r {\n  return (1, 2);\n}\n--- perl\n2 return\n# -        <@> return KP ->-: return absorbed the list, and no list op is left\n\n=== return of a doubly parenthesised list [absorbed doubled]\nsub s {\n  return ((1, 2));\n}\n--- perl\n2 return\n# -        <@> return KP ->-\n\n=== return of a parenthesised constant [scalar-op]\nsub t {\n  return (1);\n}\n--- perl\n2 const\n# 2           <$> const[IV 1] sP ->3\n\n=== if, else and do blocks [block]\nour $x;\nif ($x) {\n  my $y = 1;\n  $y++;\n}\nelse {\n  my $y = 2;\n  $y++;\n}\nmy $r = do { my $z = 1; $z };\n--- perl\nnone\n# c           <@> leave vKP ->d, u           <@> leave vKP ->d,\n# k           <@> leave sKP ->l and -     <1> null vKP/1 ->d over the if's\n# `and`: structural, excluded. A one-statement block is `scope vK`, no P.\n\n=== for and while loops [loop]\nfor my $i (1, 2) {\n  my $y = ($i);\n  $y++;\n}\nour $x;\nwhile ($x) {\n  $x--;\n  1;\n}\n--- perl\n2 padsv $i\n# 8                    <0> padsv[$i:2,6] sP ->9\n# g     <2> leaveloop vKP/2 ->h and -              <@> lineseq vKP ->-, on\n# each loop: structural, excluded\n\n=== an arrow call's argument [single-form]\nmy $f = sub {};\nour $x;\n$f->($x);\n--- perl\nnone\n# -           <1> ex-rv2sv sKM/1 ->8: the pair is the call's\n\n=== an arrow call's argument in doubled parens [doubled]\nmy $f = sub {};\nour $x;\n$f->(($x));\n--- perl\n3 ex-rv2sv $x\n# -           <1> ex-rv2sv sKPM/1 ->8\n\n=== an arrow call's arguments [single-form]\nmy $f = sub {};\n$f->(1, 2);\n--- perl\nnone\n# -        <1> ex-list K ->a: the pair is the call's\n\n=== an arrow call's arguments in doubled parens [doubled ex-list]\nmy $f = sub {};\n$f->((1, 2));\n--- perl\n2 ex-list\n# -           <1> ex-list lKPM ->9\n\n=== an arrow call with no arguments [single-form]\nmy $f = sub {};\n$f->();\n--- perl\nnone\n# -        <1> ex-list K ->8\n\n=== not's parenthesised operand [single-form]\nour $a;\nmy $r = not ($a == 1);\n--- perl\nnone\n# 5           <2> eq sK/2 ->6: the pair is not's\n\n=== not's operand in doubled parens [doubled]\nour $a;\nmy $r = not (($a == 1));\n--- perl\n2 eq\n# 5           <2> eq sKP/2 ->6\n\n=== a parenthesised not [scalar-op]\nour $x;\nmy $r = (not $x);\n--- perl\n2 not\n# 4        <1> not sKP/1 ->5\n\n=== a list slice of an array [single-form]\nmy @a;\nmy @x = (@a)[0];\n--- perl\nnone\n# 9                 <0> padav[@a:1,3] l ->a: the pair is the slice's\n\n=== a list slice of an array in doubled parens [doubled]\nmy @a;\nmy @x = ((@a))[0];\n--- perl\n2 padav @a\n# 9                 <0> padav[@a:1,3] lP ->a\n\n=== a list slice of a list [single-form]\nmy $x = (1,2,3)[1];\n--- perl\nnone\n# -           <1> ex-list lK ->9\n\n=== a list slice of a list in doubled parens [doubled]\nmy $x = ((1,2,3))[1];\n--- perl\n1 ex-list\n# -           <1> ex-list lKP ->9\n\n=== a list slice of stat in doubled parens [doubled]\nmy $x = ((stat \"/\"))[2];\n--- perl\n1 stat\n# 7              <1> stat lKP/1 ->8; `(stat \"/\")[2]` is stat lK\n\n=== a list slice of caller in doubled parens [doubled]\nmy $x = ((caller))[2];\n--- perl\n1 caller\n# 6              <0> caller[t2] lP ->7\n\n=== a list slice of a parenthesised element and a comma [doubled]\nmy $x = ((0),)[0];\n--- perl\n1 const\n# 6              <$> const[IV 0] sP ->7; `(0,)[0]` is const[IV 0] s\n\n=== an arrow call's parenthesised argument and a comma [doubled]\nmy $f = sub {};\n$f->((0),);\n--- perl\n2 const\n# 7           <$> const[IV 0] sPM ->8: the inner pair is the 0's\n\n=== a parenthesised && [logical]\nour $x;\nmy $v = ($x && 1);\n--- perl\n2 null\n# -        <1> null sKP/1 ->6\n\n=== a parenthesised || [logical]\nour $x;\nmy $v = ($x || 1);\n--- perl\n2 null\n# -        <1> null sKP/1 ->6\n\n=== a parenthesised // [logical]\nour $x;\nmy $v = ($x // 1);\n--- perl\n2 null\n# -        <1> null sKP/1 ->6\n\n=== a parenthesised and [logical]\nour $x;\nmy $v = ($x and 1);\n--- perl\n2 null\n# -        <1> null sKP/1 ->6\n\n=== a parenthesised or [logical]\nour $x;\nmy $v = ($x or 1);\n--- perl\n2 null\n# -        <1> null sKP/1 ->6\n\n=== a parenthesised ternary [logical]\nour $x;\nmy $v = ($x ? 1 : 2);\n--- perl\n2 null\n# -        <1> null sKP/1 ->6\n\n=== a parenthesised ||= [logical]\nour $x;\nmy $v = ($x ||= 1);\n--- perl\n2 null\n# -        <1> null sKP/1 ->7, over orassign\n\n=== a parenthesised //= [logical]\nour $x;\nmy $v = ($x //= 1);\n--- perl\n2 null\n# -        <1> null sKP/1 ->7, over dorassign\n\n=== a parenthesised &&= [logical]\nour $x;\nmy $v = ($x &&= 1);\n--- perl\n2 null\n# -        <1> null sKP/1 ->7, over andassign\n\n=== a parenthesised do block [logical]\nmy $v = (do { 1 });\n--- perl\n1 null\n# -        <1> null sKP*/1 ->4\n\n=== a parenthesised && in void context [logical]\nour $x;\n($x && 1);\n--- perl\n2 null\n# -     <1> null vKP/1 ->5\n\n=== a parenthesised && beside a parenthesised variable [logical]\nour $x;\nmy $v = ($x && 1) + ($x);\n--- perl\n2 null\n2 ex-rv2sv $x\n# -           <1> null sKP/1 ->6\n# -           <1> ex-rv2sv sKP/1 ->7\n\n=== two lexicals, one in parens [scalar-op]\nmy ($x, $y);\nmy $z = ($x) + $y;\n--- perl\n1 list\n2 padsv $x\n# -     <@> list vKP ->4\n# 5           <0> padsv[$x:1,3] sP ->6\n\n=== a declared list in void context [list-op]\nmy ($x, $y);\n--- perl\n1 list\n# -     <@> list vKP ->4\n\n=== a declared one-element our list [one-element-list]\nour ($p);\n--- perl\n1 rv2sv $p\n# -     <1> rv2sv vKP/OURINTR,1 ->3\n\n=== an empty list assigned to [list-op]\nsub f {}\n() = f();\n--- perl\n2 stub\n# -           <0> stub lPRM* ->-\n\n=== print of a parenthesised list [absorbed]\nprint((1, 2));\n--- perl\n1 print\n# 6     <@> print vKP ->7\n\n=== an anonymous array of a parenthesised list [absorbed]\nmy $r = [(1, 2)];\n--- perl\n1 anonlist\n# 6        <@> anonlist sKP*/1 ->7\n\n=== an anonymous hash of a parenthesised list [absorbed]\nmy $r = {(a => 1)};\n--- perl\n1 anonhash\n# 6        <@> anonhash sKP*/1 ->7\n\n=== a reference to a parenthesised list [list-op]\nmy ($a, $b);\nmy $r = \\($a, $b);\n--- perl\n1 list\n2 ex-list\n# -     <@> list vKP ->4\n# -           <1> ex-list lKPRM ->6\n\n=== a do block's parenthesised list [list-op]\nmy $r = do { (1, 2) };\n--- perl\n1 list\n# 5              <@> list sKP ->6\n\n=== a parenthesised lexical before an arrow subscript [scalar-op]\nmy $x;\nmy $r = ($x)->[0];\n--- perl\n2 ex-padsv\n# -              <0> ex-padsv sPM/DREFAV ->5\n\n=== a parenthesised arrow element [scalar-op]\nmy $x;\nmy $r = ($x->[0]);\n--- perl\n2 ex-aelem\n# -        <1> ex-aelem sKP/2 ->6\n\n=== a parenthesised keys [scalar-op]\nmy %h;\nmy $r = (keys %h);\n--- perl\n2 keys\n# -        <1> keys[t3] sKP/1 ->6\n\n=== a doubly parenthesised sort [doubled]\nmy @a;\nmy @r = ((sort @a));\n--- perl\n2 sort\n# 8           <@> sort lKP ->9\n\n=== a parenthesised scalar assignment [scalar-op]\nmy $x;\nmy $r = ($x = 1);\n--- perl\n2 sassign\n# 7        <2> sassign sKPS/2 ->8\n"	refuses: syntax error line 5, near "nodes map"	-	-
 # perl accepts it, the chart refuses it
-"sub g($){1;} sub g; $r = g $x, $y;"	accepts	-	-	a later forward declaration does not replace a defined sub's prototype
-"sub g($){1} sub g(@); $r = g $x, $y;\n"	accepts	-	-	a later forward declaration does not replace a defined sub's prototype
-"sub g($){1;} sub g(@); $r = g $x, $y;"	accepts	-	-	a later forward declaration does not replace a defined sub's prototype
-"class Point { }"	accepts	{"anonhash":[1]}	-	class with its feature off: perl reads an indirect method call
-"class Point { method zero { 1 } }"	accepts	{"anonhash":[1,1]}	-	class with its feature off: perl reads an indirect method call
-"class C { ADJUST { 1 } class D { } }"	accepts	{"anonhash":[1,1]}	-	class with its feature off: perl reads an indirect method call
-"print 1 if $x __END__\n"	accepts	-	-	perl ends the program at __END__ or __DATA__ inside a statement
-"print 1 if $x __DATA__\nstuff\n"	accepts	-	-	perl ends the program at __END__ or __DATA__ inside a statement
-"my @r = ${ foo [0] };"	accepts	-	-	perl reads ${ foo {a} } and ${ foo [0] } as an element of a variable foo
-"my @r = ${ foo {a} {b} };"	accepts	-	-	perl reads ${ foo {a} } and ${ foo [0] } as an element of a variable foo
-"our %foo;\nmy $x = ${ foo {a} {b} };\nmy $y = ${ foo {a} }{b};\n"	accepts	{"rv2hv":[1]}	-	perl reads ${ foo {a} } and ${ foo [0] } as an element of a variable foo
-"L: for (1) { last L || 1; last L // 1; last L && 1 } print \"ok\\n\";\n"	accepts	-	-	perl reads // after a loop label as an operator
-"say STDOUT *};"	accepts	-	-	perl reads a glob after the handle
-"print STDOUT *x**2;"	accepts	-	-	perl reads a glob after the handle
-"print STDOUT *x ** 2;"	accepts	-	-	perl reads a glob after the handle
-"A*&x3;"	accepts	-	-	perl reads * after a word that names no sub as the operator, and &x3 as a call
-"sub A {} A & ;"	accepts	-	-	perl reads the punctuation after * or & as a glob's or a sub's name
-"sub A {} A &!;"	accepts	-	-	perl reads the punctuation after * or & as a glob's or a sub's name
-"sub A {} A *%x3;"	accepts	-	-	perl reads the punctuation after * or & as a glob's or a sub's name
-"sub A {} A *@x3;"	accepts	-	-	perl reads the punctuation after * or & as a glob's or a sub's name
-"sub A {} A *&x3;"	accepts	-	-	perl reads the punctuation after * or & as a glob's or a sub's name
-"sub A {} A *%x3; 1;"	accepts	-	-	perl reads the punctuation after * or & as a glob's or a sub's name
-"state %h; keys %h"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
-"state %h; keys %h;\n"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
-"state %h; my @k = keys %h;"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
-"use 5.9.4; state %h; keys %h"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
-"BEGIN { 1 } state %h; keys %h"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
-"use warnings; state %h; keys %h"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
-"use 5.009004; state %h; keys %h"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
-"use 5.009004; state %h; keys %h;\n"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
-"no feature \"state\"; state %h; keys %h"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
-"sub f { use v5.10; } state %h; keys %h"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
-"no feature \"state\"; state %h; keys %h;\n"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
-"{ use feature \"state\"; } state %h; keys %h"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
-"{ use feature \"state\"; } state %h; keys %h;\n"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
-"our %h; no feature \"state\"; state %h; keys %h"	accepts	{"rv2hv":[1,1]}	-	state with its feature off: perl reads a word and the % operator
-"no feature \"state\"; state %h; my @k = keys %h;"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
-"use feature \"state\"; use v5.8; state %h; keys %h"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
-"use v5.10; no feature \"state\"; state %h; keys %h"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
-"use feature \"state\"; no feature; state %h; keys %h"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
-"{ use if 1, feature => \"state\"; } state %h; keys %h"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
-"use Data::Dumper; no feature \"state\"; state %h; keys %h"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
-"use feature \"state\"; { no feature \"state\"; state %h; keys %h }"	accepts	{"rv2hv":[1]}	-	state with its feature off: perl reads a word and the % operator
+"sub g($){1;} sub g; $r = g $x, $y;"	accepts	-	-	refused	a later forward declaration does not replace a defined sub's prototype
+"sub g($){1} sub g(@); $r = g $x, $y;\n"	accepts	-	-	refused	a later forward declaration does not replace a defined sub's prototype
+"sub g($){1;} sub g(@); $r = g $x, $y;"	accepts	-	-	refused	a later forward declaration does not replace a defined sub's prototype
+"class Point { }"	accepts	{"anonhash":[1]}	-	refused	class with its feature off: perl reads an indirect method call
+"class Point { method zero { 1 } }"	accepts	{"anonhash":[1,1]}	-	refused	class with its feature off: perl reads an indirect method call
+"class C { ADJUST { 1 } class D { } }"	accepts	{"anonhash":[1,1]}	-	refused	class with its feature off: perl reads an indirect method call
+"print 1 if $x __END__\n"	accepts	-	-	refused	perl ends the program at __END__ or __DATA__ inside a statement
+"print 1 if $x __DATA__\nstuff\n"	accepts	-	-	refused	perl ends the program at __END__ or __DATA__ inside a statement
+"my @r = ${ foo [0] };"	accepts	-	-	refused	perl reads ${ foo {a} } and ${ foo [0] } as an element of a variable foo
+"my @r = ${ foo {a} {b} };"	accepts	-	-	refused	perl reads ${ foo {a} } and ${ foo [0] } as an element of a variable foo
+"our %foo;\nmy $x = ${ foo {a} {b} };\nmy $y = ${ foo {a} }{b};\n"	accepts	{"rv2hv":[1]}	-	refused	perl reads ${ foo {a} } and ${ foo [0] } as an element of a variable foo
+"L: for (1) { last L || 1; last L // 1; last L && 1 } print \"ok\\n\";\n"	accepts	-	-	refused	perl reads // after a loop label as an operator
+"say STDOUT *};"	accepts	-	-	refused	perl reads a glob after the handle
+"print STDOUT *x**2;"	accepts	-	-	refused	perl reads a glob after the handle
+"print STDOUT *x ** 2;"	accepts	-	-	refused	perl reads a glob after the handle
+"A*&x3;"	accepts	-	-	refused	perl reads * after a word that names no sub as the operator, and &x3 as a call
+"sub A {} A & ;"	accepts	-	-	refused	perl reads the punctuation after * or & as a glob's or a sub's name
+"sub A {} A &!;"	accepts	-	-	refused	perl reads the punctuation after * or & as a glob's or a sub's name
+"sub A {} A *%x3;"	accepts	-	-	refused	perl reads the punctuation after * or & as a glob's or a sub's name
+"sub A {} A *@x3;"	accepts	-	-	refused	perl reads the punctuation after * or & as a glob's or a sub's name
+"sub A {} A *&x3;"	accepts	-	-	refused	perl reads the punctuation after * or & as a glob's or a sub's name
+"sub A {} A *%x3; 1;"	accepts	-	-	refused	perl reads the punctuation after * or & as a glob's or a sub's name
+"state %h; keys %h"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"state %h; keys %h;\n"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"state %h; my @k = keys %h;"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"use 5.9.4; state %h; keys %h"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"BEGIN { 1 } state %h; keys %h"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"use warnings; state %h; keys %h"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"use 5.009004; state %h; keys %h"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"use 5.009004; state %h; keys %h;\n"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"no feature \"state\"; state %h; keys %h"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"sub f { use v5.10; } state %h; keys %h"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"no feature \"state\"; state %h; keys %h;\n"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"{ use feature \"state\"; } state %h; keys %h"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"{ use feature \"state\"; } state %h; keys %h;\n"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"our %h; no feature \"state\"; state %h; keys %h"	accepts	{"rv2hv":[1,1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"no feature \"state\"; state %h; my @k = keys %h;"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"use feature \"state\"; use v5.8; state %h; keys %h"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"use v5.10; no feature \"state\"; state %h; keys %h"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"use feature \"state\"; no feature; state %h; keys %h"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"{ use if 1, feature => \"state\"; } state %h; keys %h"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"use Data::Dumper; no feature \"state\"; state %h; keys %h"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
+"use feature \"state\"; { no feature \"state\"; state %h; keys %h }"	accepts	{"rv2hv":[1]}	-	refused	state with its feature off: perl reads a word and the % operator
 # both accept it, and the chart does not read it as perl does, or does not decide
-"my $n = $#{$$r{a}};"	accepts	{"rv2hv":[1]}	"(my $n = $# { $ $r { a } }) ;"	$#{ EXPR }: the chart does not decide the rv2hv in it
-"my $n = $#{$r->{a}};"	accepts	{"rv2hv":[1]}	"(my $n = $# { $r -> { a } }) ;"	$#{ EXPR }: the chart does not decide the rv2hv in it
-"my $r; my $x = $#{$r->{a}};"	accepts	{"rv2hv":[1]}	"my $r ; (my $x = $# { $r -> { a } }) ;"	$#{ EXPR }: the chart does not decide the rv2hv in it
-"my $r; my $n = $#{$r->{a}};"	accepts	{"rv2hv":[1]}	"my $r ; (my $n = $# { $r -> { a } }) ;"	$#{ EXPR }: the chart does not decide the rv2hv in it
-"my $n = $#{ {a=>[1]}->{a} };"	accepts	{"anonhash":[1],"rv2hv":[1]}	"(my $n = $# { { (a => [ 1 ]) } -> { a } }) ;"	$#{ EXPR }: the chart does not decide the rv2hv in it
-"my $self; my $x = $self->{values}[$#{ $self->{values} }];"	accepts	{"rv2hv":[1]}	"my $self ; (my $x = $self -> { values } [ $# { $self -> { values } } ]) ;"	$#{ EXPR }: the chart does not decide the rv2hv in it
-"BEGIN { feature->import(\"state\") } state %h; keys %h"	accepts	{"rv2hv":[1]}	-	a feature a BEGIN block imports by a method call
-"sub g(@){1} sub g($); $r = g $x, $y;\n"	accepts	-	"sub g (@) { 1 } sub g ($) ; ($r = g ($x , $y)) ;"	a later forward declaration does not replace a defined sub's prototype
-"sub g(@){1;} sub g($); $r = g $x, $y;"	accepts	-	"sub g (@) { 1 ; } sub g ($) ; ($r = g ($x , $y)) ;"	a later forward declaration does not replace a defined sub's prototype
-"my $s = \"@{[ {a=>1} ]}\";"	accepts	{"anonhash":[1]}	"(my $s = \"@{[ {a=>1} ]}\") ;"	code in a string or a pattern: the chart does not decide the anonhash
-"my $s = \"@{[ m/x/ ]}\";"	accepts	{"match":[1]}	"(my $s = \"@{[ m/x/ ]}\") ;"	code in a string or a pattern: the chart does not decide the match
-"my $s = \"@{[ <STDIN> ]}\";"	accepts	{"readline":[1]}	"(my $s = \"@{[ <STDIN> ]}\") ;"	code in a string or a pattern: the chart does not decide the readline
-"my $r; my $s = \"@{[ %$r ]}\";\n"	accepts	{"rv2hv":[1]}	"my $r ; (my $s = \"@{[ %$r ]}\") ;"	code in a string or a pattern: the chart does not decide the rv2hv
-"our %h; my $s = \"@h{qw(a b)}\";"	accepts	{"rv2hv":[1,1]}	"our %h ; (my $s = \"@h{qw(a b)}\") ;"	code in a string or a pattern: the chart does not decide the rv2hv
-"use feature \"postderef_qq\"; my $s = \"$_->@{foo}\";"	accepts	{"rv2hv":[1]}	"use feature \"postderef_qq\" ; (my $s = \"$_->@{foo}\") ;"	code in a string or a pattern: the chart does not decide the rv2hv
-"\"ba\" =~ /b${\\do { qr|a| }}/;"	accepts	{"match":[1],"srefgen":[1]}	"(\"ba\" =~ /b${\\do { qr|a| }}/) ;"	code in a string or a pattern: the chart does not decide the srefgen
-"my $s = qq{a ${\\ \\@ARGV} b};"	accepts	{"srefgen":[1,1]}	"(my $s = qq{a ${\\ \\@ARGV} b}) ;"	code in a string or a pattern: the chart does not decide the srefgen
-"my @a; my $s = <<E;\n${\\ \\@a}\nE\n"	accepts	{"srefgen":[2,2]}	-	code in a string or a pattern: the chart does not decide the srefgen
-"sub g {} my $s = \"@{[ g(\\&g) ]}\";"	accepts	{"srefgen":[1]}	"sub g { } (my $s = \"@{[ g(\\&g) ]}\") ;"	code in a string or a pattern: the chart does not decide the srefgen
-"my @a; my $s = <<\"E\";\n${\\ \\@a}\nE\n"	accepts	{"srefgen":[2,2]}	-	code in a string or a pattern: the chart does not decide the srefgen
-"my $r = qr/${\\ <<END\nblah\nEND\n }/;\n"	accepts	{"srefgen":[4]}	"(my $r = qr/${\\ <<END\nblah\nEND\n }/) ;"	code in a string or a pattern: the chart does not decide the srefgen
-"sub f {} my $o; my $r = qr/x ${\\f($o)} y/;"	accepts	{"srefgen":[1]}	"sub f { } my $o ; (my $r = qr/x ${\\f($o)} y/) ;"	code in a string or a pattern: the chart does not decide the srefgen
-"my @a; my $s = join \"\", <<\"E\",\n${\\ \\@a}\nE\n  \"x\";\n"	accepts	{"srefgen":[2,2]}	-	code in a string or a pattern: the chart does not decide the srefgen
-"use bigint; my $r; my $x = $r->{1};"	accepts	{"rv2hv":[1]}	"use bigint ; my $r ; (my $x = $r -> { 1 }) ;"	overloaded constants: perl keeps the hash read's op
-"use bigint; my $r; my $x = $r->{~0};"	accepts	{"rv2hv":[1]}	"use bigint ; my $r ; (my $x = $r -> { ~ 0 }) ;"	overloaded constants: perl keeps the hash read's op
-"use bignum; my $r; my $x = $r->{1.5};"	accepts	{"rv2hv":[1]}	"use bignum ; my $r ; (my $x = $r -> { 1.5 }) ;"	overloaded constants: perl keeps the hash read's op
-"use bigint; my $r; my $x = $r->{1<<2};"	accepts	{"rv2hv":[1]}	-	overloaded constants: perl keeps the hash read's op
-"use bigint; my $r; my $x = $r->{2**3};"	accepts	{"rv2hv":[1]}	-	overloaded constants: perl keeps the hash read's op
-"BEGIN { $^H{integer} = sub { bless [], \"X\" }; $^H |= 0x1000 } my $r; my $x = $r->{1};"	accepts	{"rv2hv":[1]}	-	overloaded constants: perl keeps the hash read's op
-"use strict;\nour %foo = (a=>2);\nmy @r = @{ foo { \"a\" } };\n"	accepts	{"rv2hv":[2,3]}	"use strict ; (our %foo = ( (a => 2) )) ; (my @r = @ { foo { \"a\" } }) ;"	perl reads a hash slice, the chart a block with a call in it
-"$$ {A{}}"	accepts	{"rv2hv":[1]}	-	the chart does not decide whether perl keeps an op of its own for this hash read
-"$h{k()};"	accepts	{"rv2hv":[1]}	-	the chart does not decide whether perl keeps an op of its own for this hash read
-"$$ {A {}}"	accepts	{"rv2hv":[1]}	-	the chart does not decide whether perl keeps an op of its own for this hash read
-"$h->{k()};"	accepts	{"rv2hv":[1]}	-	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $p; my $x = $$p{f()};"	accepts	{"rv2hv":[1]}	"my $p ; (my $x = $ $p { f ( ) }) ;"	the chart does not decide whether perl keeps an op of its own for this hash read
-"our %h;\nmy $x = $h{f()};\n"	accepts	{"rv2hv":[1,2]}	"our %h ; (my $x = $h { f ( ) }) ;"	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $r; $r->{shift()} = 1;"	accepts	{"rv2hv":[1]}	-	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $ref; $ref->{shift()};"	accepts	{"rv2hv":[1]}	-	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $p; my $x = $p->{f()};\n"	accepts	{"rv2hv":[1]}	"my $p ; (my $x = $p -> { f ( ) }) ;"	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $r; my $x = $r->{1+\"a\"};"	accepts	{"rv2hv":[1]}	"my $r ; (my $x = $r -> { (1 + \"a\") }) ;"	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $r; my $x = $r->{\"a\"*2};"	accepts	{"rv2hv":[1]}	"my $r ; (my $x = $r -> { (\"a\" * 2) }) ;"	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $r; my $x = $r->{\"a\"-2};"	accepts	{"rv2hv":[1]}	"my $r ; (my $x = $r -> { (\"a\" - 2) }) ;"	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $r; exists $r->{shift()};"	accepts	{"rv2hv":[1]}	-	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $r; delete $r->{shift()};"	accepts	{"rv2hv":[1]}	-	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $r; my $x = $r->{shift()};"	accepts	{"rv2hv":[1]}	"my $r ; (my $x = $r -> { shift ( ) }) ;"	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $x; push @{ +$x->{a} }, 1;"	accepts	{"rv2hv":[1]}	-	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $p; my $x = $p->{f()}{g()};"	accepts	{"rv2hv":[1,1]}	"my $p ; (my $x = $p -> { f ( ) } { g ( ) }) ;"	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $r; my $x = $r->{\"a\" << 1};"	accepts	{"rv2hv":[1]}	"my $r ; (my $x = $r -> { (\"a\" << 1) }) ;"	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $r; my $x = $r->{\"a\" ** 2};"	accepts	{"rv2hv":[1]}	"my $r ; (my $x = $r -> { (\"a\" ** 2) }) ;"	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $r; my $x = $r->{(\"a\") x 2};"	accepts	{"rv2hv":[1]}	"my $r ; (my $x = $r -> { (( \"a\" ) x 2) }) ;"	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $r; my $x = $r->{\"0x10\" << 1};"	accepts	{"rv2hv":[1]}	"my $r ; (my $x = $r -> { (\"0x10\" << 1) }) ;"	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $x; push @{ scalar $x->{a} }, 1;"	accepts	{"rv2hv":[1]}	-	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $x; my @k = keys %{ (1, $x->{a}) };"	accepts	{"rv2hv":[1,1]}	-	the chart does not decide whether perl keeps an op of its own for this hash read
-"my ($c,$x); my @y = @{ do { $x->{a} } };"	accepts	{"rv2hv":[1]}	"my ( ($c , $x) ) ; (my @y = @ { do { $x -> { a } } }) ;"	the chart does not decide whether perl keeps an op of its own for this hash read
-"my ($c,$x); push @{ +do { $x->{a} } }, 1;"	accepts	{"rv2hv":[1]}	-	the chart does not decide whether perl keeps an op of its own for this hash read
-"my ($c,$x); my @y = @{ eval { $x->{a} } };"	accepts	{"rv2hv":[1]}	"my ( ($c , $x) ) ; (my @y = @ { eval { $x -> { a } } }) ;"	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $r; push @{ 1 ? $r->{a} : $r->{b} }, 1;"	accepts	{"rv2hv":[1]}	-	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $r; push @{ 0 ? $r->{a} : $r->{b} }, 1;"	accepts	{"rv2hv":[1]}	-	the chart does not decide whether perl keeps an op of its own for this hash read
-"my $r; push @{ \"\" ? $r->{a} : $r->{b} }, 1;"	accepts	{"rv2hv":[1]}	-	the chart does not decide whether perl keeps an op of its own for this hash read
-"sub C(){1} my $r; push @{ C ? $r->{a} : $r->{b} }, 1;"	accepts	{"rv2hv":[1]}	-	the chart does not decide whether perl keeps an op of its own for this hash read
-"use constant C => 1; my $r; push @{ C ? $r->{a} : $r->{b} }, 1;"	accepts	{"rv2hv":[1]}	-	the chart does not decide whether perl keeps an op of its own for this hash read
-"use subs \"length\"; sub length {1} my $r; my $x = $r->{length \"abc\"};"	accepts	{"rv2hv":[1]}	"use subs \"length\" ; sub length { 1 } my $r ; (my $x = $r -> { length \"abc\" }) ;"	the chart does not decide whether perl keeps an op of its own for this hash read
-"BEGIN { *CORE::GLOBAL::length = sub {1} } my $r; my $x = $r->{length \"abc\"};"	accepts	{"rv2hv":[1]}	"BEGIN { (* CORE::GLOBAL::length = sub { 1 }) } my $r ; (my $x = $r -> { length \"abc\" }) ;"	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $n = $#{$$r{a}};"	accepts	{"rv2hv":[1]}	"(my $n = $# { $ $r { a } }) ;"	left open	$#{ EXPR }: the chart does not decide the rv2hv in it
+"my $n = $#{$r->{a}};"	accepts	{"rv2hv":[1]}	"(my $n = $# { $r -> { a } }) ;"	left open	$#{ EXPR }: the chart does not decide the rv2hv in it
+"my $r; my $x = $#{$r->{a}};"	accepts	{"rv2hv":[1]}	"my $r ; (my $x = $# { $r -> { a } }) ;"	left open	$#{ EXPR }: the chart does not decide the rv2hv in it
+"my $r; my $n = $#{$r->{a}};"	accepts	{"rv2hv":[1]}	"my $r ; (my $n = $# { $r -> { a } }) ;"	left open	$#{ EXPR }: the chart does not decide the rv2hv in it
+"my $n = $#{ {a=>[1]}->{a} };"	accepts	{"anonhash":[1],"rv2hv":[1]}	"(my $n = $# { { (a => [ 1 ]) } -> { a } }) ;"	left open	$#{ EXPR }: the chart does not decide the rv2hv in it
+"my $self; my $x = $self->{values}[$#{ $self->{values} }];"	accepts	{"rv2hv":[1]}	"my $self ; (my $x = $self -> { values } [ $# { $self -> { values } } ]) ;"	left open	$#{ EXPR }: the chart does not decide the rv2hv in it
+"BEGIN { feature->import(\"state\") } state %h; keys %h"	accepts	{"rv2hv":[1]}	-	read otherwise	feature.pm is not loaded, so perl's import does nothing: state is a word and % the operator; the chart turns state on
+"sub g(@){1} sub g($); $r = g $x, $y;\n"	accepts	-	"sub g (@) { 1 } sub g ($) ; ($r = g ($x , $y)) ;"	read otherwise	a later forward declaration does not replace a defined sub's prototype
+"sub g(@){1;} sub g($); $r = g $x, $y;"	accepts	-	"sub g (@) { 1 ; } sub g ($) ; ($r = g ($x , $y)) ;"	read otherwise	a later forward declaration does not replace a defined sub's prototype
+"my $s = \"@{[ {a=>1} ]}\";"	accepts	{"anonhash":[1]}	"(my $s = \"@{[ {a=>1} ]}\") ;"	left open	code in a string or a pattern: the chart does not decide the anonhash
+"my $s = \"@{[ m/x/ ]}\";"	accepts	{"match":[1]}	"(my $s = \"@{[ m/x/ ]}\") ;"	left open	code in a string or a pattern: the chart does not decide the match
+"my $s = \"@{[ <STDIN> ]}\";"	accepts	{"readline":[1]}	"(my $s = \"@{[ <STDIN> ]}\") ;"	left open	code in a string or a pattern: the chart does not decide the readline
+"my $r; my $s = \"@{[ %$r ]}\";\n"	accepts	{"rv2hv":[1]}	"my $r ; (my $s = \"@{[ %$r ]}\") ;"	left open	code in a string or a pattern: the chart does not decide the rv2hv
+"our %h; my $s = \"@h{qw(a b)}\";"	accepts	{"rv2hv":[1,1]}	"our %h ; (my $s = \"@h{qw(a b)}\") ;"	left open	code in a string or a pattern: the chart does not decide the rv2hv
+"use feature \"postderef_qq\"; my $s = \"$_->@{foo}\";"	accepts	{"rv2hv":[1]}	"use feature \"postderef_qq\" ; (my $s = \"$_->@{foo}\") ;"	left open	code in a string or a pattern: the chart does not decide the rv2hv
+"\"ba\" =~ /b${\\do { qr|a| }}/;"	accepts	{"match":[1],"srefgen":[1]}	"(\"ba\" =~ /b${\\do { qr|a| }}/) ;"	left open	code in a string or a pattern: the chart does not decide the srefgen
+"my $s = qq{a ${\\ \\@ARGV} b};"	accepts	{"srefgen":[1,1]}	"(my $s = qq{a ${\\ \\@ARGV} b}) ;"	left open	code in a string or a pattern: the chart does not decide the srefgen
+"my @a; my $s = <<E;\n${\\ \\@a}\nE\n"	accepts	{"srefgen":[2,2]}	-	left open	code in a string or a pattern: the chart does not decide the srefgen
+"sub g {} my $s = \"@{[ g(\\&g) ]}\";"	accepts	{"srefgen":[1]}	"sub g { } (my $s = \"@{[ g(\\&g) ]}\") ;"	left open	code in a string or a pattern: the chart does not decide the srefgen
+"my @a; my $s = <<\"E\";\n${\\ \\@a}\nE\n"	accepts	{"srefgen":[2,2]}	-	left open	code in a string or a pattern: the chart does not decide the srefgen
+"my $r = qr/${\\ <<END\nblah\nEND\n }/;\n"	accepts	{"srefgen":[4]}	"(my $r = qr/${\\ <<END\nblah\nEND\n }/) ;"	left open	code in a string or a pattern: the chart does not decide the srefgen
+"sub f {} my $o; my $r = qr/x ${\\f($o)} y/;"	accepts	{"srefgen":[1]}	"sub f { } my $o ; (my $r = qr/x ${\\f($o)} y/) ;"	left open	code in a string or a pattern: the chart does not decide the srefgen
+"my @a; my $s = join \"\", <<\"E\",\n${\\ \\@a}\nE\n  \"x\";\n"	accepts	{"srefgen":[2,2]}	-	left open	code in a string or a pattern: the chart does not decide the srefgen
+"use bigint; my $r; my $x = $r->{1};"	accepts	{"rv2hv":[1]}	"use bigint ; my $r ; (my $x = $r -> { 1 }) ;"	read otherwise	overloaded constants: perl keeps the hash read's op
+"use bigint; my $r; my $x = $r->{~0};"	accepts	{"rv2hv":[1]}	"use bigint ; my $r ; (my $x = $r -> { ~ 0 }) ;"	read otherwise	overloaded constants: perl keeps the hash read's op
+"use bignum; my $r; my $x = $r->{1.5};"	accepts	{"rv2hv":[1]}	"use bignum ; my $r ; (my $x = $r -> { 1.5 }) ;"	read otherwise	overloaded constants: perl keeps the hash read's op
+"use bigint; my $r; my $x = $r->{1<<2};"	accepts	{"rv2hv":[1]}	-	read otherwise	overloaded constants: perl keeps the hash read's op
+"use bigint; my $r; my $x = $r->{2**3};"	accepts	{"rv2hv":[1]}	-	read otherwise	overloaded constants: perl keeps the hash read's op
+"BEGIN { $^H{integer} = sub { bless [], \"X\" }; $^H |= 0x1000 } my $r; my $x = $r->{1};"	accepts	{"rv2hv":[1]}	-	read otherwise	overloaded constants: perl keeps the hash read's op
+"use strict;\nour %foo = (a=>2);\nmy @r = @{ foo { \"a\" } };\n"	accepts	{"rv2hv":[2,3]}	"use strict ; (our %foo = ( (a => 2) )) ; (my @r = @ { foo { \"a\" } }) ;"	read otherwise	perl reads a hash slice, the chart a block with a call in it
+"$$ {A{}}"	accepts	{"rv2hv":[1]}	-	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"$h{k()};"	accepts	{"rv2hv":[1]}	-	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"$$ {A {}}"	accepts	{"rv2hv":[1]}	-	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"$h->{k()};"	accepts	{"rv2hv":[1]}	-	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $p; my $x = $$p{f()};"	accepts	{"rv2hv":[1]}	"my $p ; (my $x = $ $p { f ( ) }) ;"	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"our %h;\nmy $x = $h{f()};\n"	accepts	{"rv2hv":[1,2]}	"our %h ; (my $x = $h { f ( ) }) ;"	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $r; $r->{shift()} = 1;"	accepts	{"rv2hv":[1]}	-	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $ref; $ref->{shift()};"	accepts	{"rv2hv":[1]}	-	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $p; my $x = $p->{f()};\n"	accepts	{"rv2hv":[1]}	"my $p ; (my $x = $p -> { f ( ) }) ;"	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $r; my $x = $r->{1+\"a\"};"	accepts	{"rv2hv":[1]}	"my $r ; (my $x = $r -> { (1 + \"a\") }) ;"	read otherwise	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $r; my $x = $r->{\"a\"*2};"	accepts	{"rv2hv":[1]}	"my $r ; (my $x = $r -> { (\"a\" * 2) }) ;"	read otherwise	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $r; my $x = $r->{\"a\"-2};"	accepts	{"rv2hv":[1]}	"my $r ; (my $x = $r -> { (\"a\" - 2) }) ;"	read otherwise	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $r; exists $r->{shift()};"	accepts	{"rv2hv":[1]}	-	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $r; delete $r->{shift()};"	accepts	{"rv2hv":[1]}	-	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $r; my $x = $r->{shift()};"	accepts	{"rv2hv":[1]}	"my $r ; (my $x = $r -> { shift ( ) }) ;"	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $x; push @{ +$x->{a} }, 1;"	accepts	{"rv2hv":[1]}	-	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $p; my $x = $p->{f()}{g()};"	accepts	{"rv2hv":[1,1]}	"my $p ; (my $x = $p -> { f ( ) } { g ( ) }) ;"	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $r; my $x = $r->{\"a\" << 1};"	accepts	{"rv2hv":[1]}	"my $r ; (my $x = $r -> { (\"a\" << 1) }) ;"	read otherwise	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $r; my $x = $r->{\"a\" ** 2};"	accepts	{"rv2hv":[1]}	"my $r ; (my $x = $r -> { (\"a\" ** 2) }) ;"	read otherwise	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $r; my $x = $r->{(\"a\") x 2};"	accepts	{"rv2hv":[1]}	"my $r ; (my $x = $r -> { (( \"a\" ) x 2) }) ;"	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $r; my $x = $r->{\"0x10\" << 1};"	accepts	{"rv2hv":[1]}	"my $r ; (my $x = $r -> { (\"0x10\" << 1) }) ;"	read otherwise	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $x; push @{ scalar $x->{a} }, 1;"	accepts	{"rv2hv":[1]}	-	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $x; my @k = keys %{ (1, $x->{a}) };"	accepts	{"rv2hv":[1,1]}	-	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"my ($c,$x); my @y = @{ do { $x->{a} } };"	accepts	{"rv2hv":[1]}	"my ( ($c , $x) ) ; (my @y = @ { do { $x -> { a } } }) ;"	read otherwise	the chart does not decide whether perl keeps an op of its own for this hash read
+"my ($c,$x); push @{ +do { $x->{a} } }, 1;"	accepts	{"rv2hv":[1]}	-	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"my ($c,$x); my @y = @{ eval { $x->{a} } };"	accepts	{"rv2hv":[1]}	"my ( ($c , $x) ) ; (my @y = @ { eval { $x -> { a } } }) ;"	read otherwise	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $r; push @{ 1 ? $r->{a} : $r->{b} }, 1;"	accepts	{"rv2hv":[1]}	-	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $r; push @{ 0 ? $r->{a} : $r->{b} }, 1;"	accepts	{"rv2hv":[1]}	-	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"my $r; push @{ \"\" ? $r->{a} : $r->{b} }, 1;"	accepts	{"rv2hv":[1]}	-	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"sub C(){1} my $r; push @{ C ? $r->{a} : $r->{b} }, 1;"	accepts	{"rv2hv":[1]}	-	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"use constant C => 1; my $r; push @{ C ? $r->{a} : $r->{b} }, 1;"	accepts	{"rv2hv":[1]}	-	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"use subs \"length\"; sub length {1} my $r; my $x = $r->{length \"abc\"};"	accepts	{"rv2hv":[1]}	"use subs \"length\" ; sub length { 1 } my $r ; (my $x = $r -> { length \"abc\" }) ;"	left open	the chart does not decide whether perl keeps an op of its own for this hash read
+"BEGIN { *CORE::GLOBAL::length = sub {1} } my $r; my $x = $r->{length \"abc\"};"	accepts	{"rv2hv":[1]}	"BEGIN { (* CORE::GLOBAL::length = sub { 1 }) } my $r ; (my $x = $r -> { length \"abc\" }) ;"	left open	the chart does not decide whether perl keeps an op of its own for this hash read
 # perl refuses it, the chart accepts it
-"print << \\EOF;\nx\nEOF\n"	refuses: Use of bare << to mean <<"" is forbidden line 1.	-	-	a bare << with no terminator
-"substr $x, 0, 1, <<= $y;"	refuses: Use of bare << to mean <<"" is forbidden line 1.	-	-	a bare << with no terminator
-"print FOO, \"\\n\";"	refuses: No comma allowed after filehandle line 1.	-	-	a comma after a bareword handle
-"print __SUB__, \"\\n\";"	refuses: No comma allowed after filehandle line 1.	-	-	a comma after a bareword handle
-"print __CLASS__, \"\\n\";"	refuses: No comma allowed after filehandle line 1.	-	-	a comma after a bareword handle
-"use feature 'signatures'; my $f = sub (:$x) { $x };"	refuses: A signature parameter must start with '$', '@' or '%' line 1, near "(:"	-	-	a named parameter, which perl after 5.42.0 has
-"use feature 'signatures'; sub f (:$x, :$y, @rest) { }"	refuses: A signature parameter must start with '$', '@' or '%' line 1, near "(:"	-	-	a named parameter, which perl after 5.42.0 has
-"use feature 'signatures'; sub f ($a, $b, :$x, :$y) { }"	refuses: A signature parameter must start with '$', '@' or '%' line 1, near ", :"	-	-	a named parameter, which perl after 5.42.0 has
-"use feature 'signatures'; sub f (:$alpha, :$beta) { $alpha }"	refuses: A signature parameter must start with '$', '@' or '%' line 1, near "(:"	-	-	a named parameter, which perl after 5.42.0 has
-"use feature 'signatures'; sub f (:$alpha = \"A\", :$beta //= \"B\", :$g ||= 1) { }"	refuses: A signature parameter must start with '$', '@' or '%' line 1, near "(:"	-	-	a named parameter, which perl after 5.42.0 has
-"my$0=y=>0"	refuses: Can't use global $0 in "my" line 1, near "my$0"	-	-	a punctuation variable in my
-"foreach my ($k, \\@a) (@x) {1;}"	refuses: syntax error line 1, near ", \"	-	-	a reference in a foreach list of variables
-"foreach my ($k, \\@a) (@x) { 1 }"	refuses: syntax error line 1, near ", \"	-	-	a reference in a foreach list of variables
-"use feature qw(refaliasing declared_refs);\nno warnings;\nmy @ret;\nforeach my (\\@array) ([\"A\"], [\"B\"]) { push @ret, \"<@array>\" }\n"	refuses: syntax error line 4, near "(\"	-	-	a reference in a foreach list of variables
-"use feature 'signatures';\nsub c ($x=) { $x }\n"	refuses: Optional parameter lacks default expression line 2, near "=) "	-	-	a signature default with no expression
-"use v5.10; for (1) { last given; }\n"	refuses: syntax error line 1, near "last given"	-	-	a statement keyword after a loop control
-"use feature 'switch'; last default;\n"	refuses: syntax error line 1, near "last default"	-	-	a statement keyword after a loop control
-"substr $x, 0, 1, -= $y;"	refuses: syntax error line 1, near "-="	-	-	after a comma perl reads -= as a minus sign and an assignment
-"sub foo; my $y = foo **2;"	refuses: syntax error line 1, near "**2"	-	-	after a declared sub perl reads ** as a glob
-"use v5.36; my $f; s2 $f;"	refuses: syntax error line 1, near "s2 $f"	-	-	an indirect method call with the indirect feature off
-"use v5.36; my $o = new Foo;"	refuses: syntax error line 1, near "new Foo"	-	-	an indirect method call with the indirect feature off
-"${$#}"	refuses: $# is no longer supported as of Perl 5.30 line 1.	-	-	perl refuses the variable $#
-"my @a; push(@a, 1 or die);"	refuses: Experimental push on scalar is now forbidden line 1, near "die)"	-	-	push on something not an array
-"--- A"	refuses: Can't modify constant item in predecrement (--) line 1, at EOF	-	-	the chart does not check what an operator can modify
-"A++*&;"	refuses: Can't modify constant item in postincrement (++) line 1, near "A++"	-	-	the chart does not check what an operator can modify
-"+++y=>"	refuses: Can't modify constant item in preincrement (++) line 1, near "y=>"	-	-	the chart does not check what an operator can modify
-"x **=2;"	refuses: Can't modify constant item in exponentiation (**) line 1, near "2;"	-	-	the chart does not check what an operator can modify
-"x **= 2;"	refuses: Can't modify constant item in exponentiation (**) line 1, near "2;"	-	-	the chart does not check what an operator can modify
-"*x **=2;"	refuses: Can't modify ref-to-glob cast in exponentiation (**) line 1, near "2;"	-	-	the chart does not check what an operator can modify
-"A++ * &;;"	refuses: Can't modify constant item in postincrement (++) line 1, near "A++"	-	-	the chart does not check what an operator can modify
-"my $y = pi *= 2;"	refuses: Can't modify constant item in multiplication (*) line 1, near "2;"	-	-	the chart does not check what an operator can modify
-"substr $x, 0, 1, x= $y;"	refuses: Can't modify constant item in scalar assignment line 1, near "$y;"	-	-	the chart does not check what an operator can modify
-"substr $x, 0, 1, //= $y;"	refuses: Can't modify pattern match (m//) in scalar assignment line 1, near "$y;"	-	-	the chart does not check what an operator can modify
-"\\my $n = \\$y;"	refuses: Experimental aliasing via reference not enabled line 1.	-	-	the feature refaliasing or declared_refs is off
-"for \\%e ({}) { 5 }"	refuses: Experimental aliasing via reference not enabled line 1.	-	-	the feature refaliasing or declared_refs is off
-"for \\@d ([4]) { 4 }"	refuses: Experimental aliasing via reference not enabled line 1.	-	-	the feature refaliasing or declared_refs is off
-"for my \\$a (\\1) { 1 }"	refuses: The experimental declared_refs feature is not enabled line 1.	-	-	the feature refaliasing or declared_refs is off
-"for \\my $b (\\2) { 2 }"	refuses: Experimental aliasing via reference not enabled line 1.	-	-	the feature refaliasing or declared_refs is off
-"for \\&f (sub {}) { 6 }"	refuses: Experimental aliasing via reference not enabled line 1.	-	-	the feature refaliasing or declared_refs is off
-"foreach \\$slexical ( \\1, \\2, \\3 ) { }"	refuses: Experimental aliasing via reference not enabled line 1.	-	-	the feature refaliasing or declared_refs is off
-"use builtin qw(import);\n"	refuses: 'import' is not recognised as a builtin function line 1.	-	-	the loader does not check what use builtin is given
-"use builtin ':5.38'; my $r = true;"	refuses: Builtin version bundle ":5.38" is not supported by Perl 5.42.0 line 1.	-	-	the loader does not check what use builtin is given
-"use builtin ':5.039'; my $r = true;"	refuses: Invalid version bundle ":5.039" line 1.	-	-	the loader does not check what use builtin is given
-"use builtin ':5.40.1'; my $r = true;"	refuses: Invalid version bundle ":5.40.1" line 1.	-	-	the loader does not check what use builtin is given
+"print << \\EOF;\nx\nEOF\n"	refuses: Use of bare << to mean <<"" is forbidden line 1.	-	-	accepted	a bare << with no terminator
+"substr $x, 0, 1, <<= $y;"	refuses: Use of bare << to mean <<"" is forbidden line 1.	-	-	accepted	a bare << with no terminator
+"print FOO, \"\\n\";"	refuses: No comma allowed after filehandle line 1.	-	-	accepted	a comma after a bareword handle
+"print __SUB__, \"\\n\";"	refuses: No comma allowed after filehandle line 1.	-	-	accepted	a comma after a bareword handle
+"print __CLASS__, \"\\n\";"	refuses: No comma allowed after filehandle line 1.	-	-	accepted	a comma after a bareword handle
+"use feature 'signatures'; my $f = sub (:$x) { $x };"	refuses: A signature parameter must start with '$', '@' or '%' line 1, near "(:"	-	-	accepted	a named parameter, which perl after 5.42.0 has
+"use feature 'signatures'; sub f (:$x, :$y, @rest) { }"	refuses: A signature parameter must start with '$', '@' or '%' line 1, near "(:"	-	-	accepted	a named parameter, which perl after 5.42.0 has
+"use feature 'signatures'; sub f ($a, $b, :$x, :$y) { }"	refuses: A signature parameter must start with '$', '@' or '%' line 1, near ", :"	-	-	accepted	a named parameter, which perl after 5.42.0 has
+"use feature 'signatures'; sub f (:$alpha, :$beta) { $alpha }"	refuses: A signature parameter must start with '$', '@' or '%' line 1, near "(:"	-	-	accepted	a named parameter, which perl after 5.42.0 has
+"use feature 'signatures'; sub f (:$alpha = \"A\", :$beta //= \"B\", :$g ||= 1) { }"	refuses: A signature parameter must start with '$', '@' or '%' line 1, near "(:"	-	-	accepted	a named parameter, which perl after 5.42.0 has
+"my$0=y=>0"	refuses: Can't use global $0 in "my" line 1, near "my$0"	-	-	accepted	a punctuation variable in my
+"foreach my ($k, \\@a) (@x) {1;}"	refuses: syntax error line 1, near ", \"	-	-	accepted	a reference in a foreach list of variables
+"foreach my ($k, \\@a) (@x) { 1 }"	refuses: syntax error line 1, near ", \"	-	-	accepted	a reference in a foreach list of variables
+"use feature qw(refaliasing declared_refs);\nno warnings;\nmy @ret;\nforeach my (\\@array) ([\"A\"], [\"B\"]) { push @ret, \"<@array>\" }\n"	refuses: syntax error line 4, near "(\"	-	-	accepted	a reference in a foreach list of variables
+"use feature 'signatures';\nsub c ($x=) { $x }\n"	refuses: Optional parameter lacks default expression line 2, near "=) "	-	-	accepted	a signature default with no expression
+"use v5.10; for (1) { last given; }\n"	refuses: syntax error line 1, near "last given"	-	-	accepted	a statement keyword after a loop control
+"use feature 'switch'; last default;\n"	refuses: syntax error line 1, near "last default"	-	-	accepted	a statement keyword after a loop control
+"substr $x, 0, 1, -= $y;"	refuses: syntax error line 1, near "-="	-	-	accepted	after a comma perl reads -= as a minus sign and an assignment
+"sub foo; my $y = foo **2;"	refuses: syntax error line 1, near "**2"	-	-	accepted	after a declared sub perl reads ** as a glob
+"use v5.36; my $f; s2 $f;"	refuses: syntax error line 1, near "s2 $f"	-	-	accepted	an indirect method call with the indirect feature off
+"use v5.36; my $o = new Foo;"	refuses: syntax error line 1, near "new Foo"	-	-	accepted	an indirect method call with the indirect feature off
+"${$#}"	refuses: $# is no longer supported as of Perl 5.30 line 1.	-	-	accepted	perl refuses the variable $#
+"my @a; push(@a, 1 or die);"	refuses: Experimental push on scalar is now forbidden line 1, near "die)"	-	-	accepted	push on something not an array
+"--- A"	refuses: Can't modify constant item in predecrement (--) line 1, at EOF	-	-	accepted	the chart does not check what an operator can modify
+"A++*&;"	refuses: Can't modify constant item in postincrement (++) line 1, near "A++"	-	-	accepted	the chart does not check what an operator can modify
+"+++y=>"	refuses: Can't modify constant item in preincrement (++) line 1, near "y=>"	-	-	accepted	the chart does not check what an operator can modify
+"x **=2;"	refuses: Can't modify constant item in exponentiation (**) line 1, near "2;"	-	-	accepted	the chart does not check what an operator can modify
+"x **= 2;"	refuses: Can't modify constant item in exponentiation (**) line 1, near "2;"	-	-	accepted	the chart does not check what an operator can modify
+"*x **=2;"	refuses: Can't modify ref-to-glob cast in exponentiation (**) line 1, near "2;"	-	-	accepted	the chart does not check what an operator can modify
+"A++ * &;;"	refuses: Can't modify constant item in postincrement (++) line 1, near "A++"	-	-	accepted	the chart does not check what an operator can modify
+"my $y = pi *= 2;"	refuses: Can't modify constant item in multiplication (*) line 1, near "2;"	-	-	accepted	the chart does not check what an operator can modify
+"substr $x, 0, 1, x= $y;"	refuses: Can't modify constant item in scalar assignment line 1, near "$y;"	-	-	accepted	the chart does not check what an operator can modify
+"substr $x, 0, 1, //= $y;"	refuses: Can't modify pattern match (m//) in scalar assignment line 1, near "$y;"	-	-	accepted	the chart does not check what an operator can modify
+"\\my $n = \\$y;"	refuses: Experimental aliasing via reference not enabled line 1.	-	-	accepted	the feature refaliasing or declared_refs is off
+"for \\%e ({}) { 5 }"	refuses: Experimental aliasing via reference not enabled line 1.	-	-	accepted	the feature refaliasing or declared_refs is off
+"for \\@d ([4]) { 4 }"	refuses: Experimental aliasing via reference not enabled line 1.	-	-	accepted	the feature refaliasing or declared_refs is off
+"for my \\$a (\\1) { 1 }"	refuses: The experimental declared_refs feature is not enabled line 1.	-	-	accepted	the feature refaliasing or declared_refs is off
+"for \\my $b (\\2) { 2 }"	refuses: Experimental aliasing via reference not enabled line 1.	-	-	accepted	the feature refaliasing or declared_refs is off
+"for \\&f (sub {}) { 6 }"	refuses: Experimental aliasing via reference not enabled line 1.	-	-	accepted	the feature refaliasing or declared_refs is off
+"foreach \\$slexical ( \\1, \\2, \\3 ) { }"	refuses: Experimental aliasing via reference not enabled line 1.	-	-	accepted	the feature refaliasing or declared_refs is off
+"use builtin qw(import);\n"	refuses: 'import' is not recognised as a builtin function line 1.	-	-	accepted	the loader does not check what use builtin is given
+"use builtin ':5.38'; my $r = true;"	refuses: Builtin version bundle ":5.38" is not supported by Perl 5.42.0 line 1.	-	-	accepted	the loader does not check what use builtin is given
+"use builtin ':5.039'; my $r = true;"	refuses: Invalid version bundle ":5.039" line 1.	-	-	accepted	the loader does not check what use builtin is given
+"use builtin ':5.40.1'; my $r = true;"	refuses: Invalid version bundle ":5.40.1" line 1.	-	-	accepted	the loader does not check what use builtin is given
+"use v5.36; my $x; no experimental 'isa'; $x isa Y"	refuses: syntax error line 1, near "$x isa "	-	-	accepted	experimental.pm is not found here, so what its unimport turns off is not read

@@ -1,5 +1,5 @@
 // ABOUTME: Holds the chart to perl 5.42.0 on testdata's perl-verdicts.txt and module-verdicts.txt: accepted or refused, op sites, grouping.
-// ABOUTME: Its known disagreements are rows with a reason, and one that starts to agree fails. Nothing here runs perl.
+// ABOUTME: Its known disagreements are rows with how they differ and why, and one that agrees or differs another way fails. Nothing here runs perl.
 
 package chart
 
@@ -24,7 +24,7 @@ import (
 	"tamarou.com/pvm/internal/parseoracle"
 )
 
-// TestPerlVerdicts: each row's source is read as the row says perl reads it, or not where the row has a reason.
+// TestPerlVerdicts: each row's source is read as the row says perl reads it, or differs the way its reason is given for.
 func TestPerlVerdicts(t *testing.T) { holdVerdicts(t, "perl-verdicts.txt", false) }
 
 // TestPerlVerdictsWithModules: as TestPerlVerdicts, of sources that load the files their row gives, and each brings main
@@ -54,26 +54,28 @@ func holdVerdicts(t *testing.T, name string, withFiles bool) {
 			files, subs, f = f[0], f[1], f[2:]
 			inc = filesINC(t, files)
 		}
-		if len(f) != 4 && (len(f) != 5 || f[4] == "") {
-			t.Fatalf("line %d: %d fields, want 4, or 5 with a reason", i+1, len(f))
+		if len(f) != 4 && (len(f) != 6 || f[5] == "") {
+			t.Fatalf("line %d: %d fields, want 4, or 6 with how it differs and why", i+1, len(f))
 		}
 		src, err := strconv.Unquote(f[0])
 		if err != nil || seen[files+src] {
 			t.Fatalf("line %d: source %s: %v, or listed twice", i+1, f[0], err)
 		}
 		seen[files+src] = true
-		differs, err := perlDiffers(tab, inc, src, f[1], f[2], f[3])
+		how, differs, err := perlDiffers(tab, inc, src, f[1], f[2], f[3])
 		if got := mainSubs([]byte(src), inc); withFiles && subs != "*" && err == nil && differs == "" && got != subs {
-			differs = fmt.Sprintf("main gets the subs %s; perl gives it %s", got, subs)
+			how, differs = "other subs", fmt.Sprintf("main gets the subs %s; perl gives it %s", got, subs)
 		}
 		switch {
 		case err != nil:
 			t.Fatalf("line %d: %v", i+1, err)
 		case len(f) == 4 && differs != "":
 			t.Errorf("line %d: %q: %s", i+1, src, differs)
-		case len(f) == 5 && differs == "":
-			t.Errorf("line %d: %q now agrees with perl: drop its reason, %q", i+1, src, f[4])
-		case len(f) == 5:
+		case len(f) == 6 && differs == "":
+			t.Errorf("line %d: %q now agrees with perl: drop its reason, %q", i+1, src, f[5])
+		case len(f) == 6 && how != f[4]:
+			t.Errorf("line %d: %q is listed as %s, and is %s: %s", i+1, src, f[4], how, differs)
+		case len(f) == 6:
 			known++
 		default:
 			agree++
@@ -129,44 +131,53 @@ func mainSubs(src []byte, inc load.INC) string {
 	return strings.Join(out, " ")
 }
 
-// perlDiffers is how the chart's reading of src differs from perl's, as a row's columns give that, or "".
-func perlDiffers(tab *grammar.Tables, inc load.INC, src, verdict, sites, groups string) (string, error) {
+// perlDiffers is how the chart's reading of src differs from perl's, as a row's columns give that, or "": in a word a
+// row with a reason gives, and in full. left open is a reading the chart does not decide, read otherwise another one.
+func perlDiffers(tab *grammar.Tables, inc load.INC, src, verdict, sites, groups string) (how, differs string, err error) {
 	perl, ok := strings.CutPrefix(verdict, "refuses: ")
 	if !ok && verdict != "accepts" {
-		return "", fmt.Errorf("verdict %q", verdict)
+		return "", "", fmt.Errorf("verdict %q", verdict)
 	}
 	a, why, err := verdictOf(src, inc)
 	switch {
 	case err != nil:
-		return "", err
+		return "", "", err
 	case ok && why == "":
-		return "accepted; perl refuses it: " + perl, nil
+		return "accepted", "accepted; perl refuses it: " + perl, nil
 	case ok:
-		return "", nil
+		return "", "", nil
 	case why != "":
-		return "refused (" + why + "); perl accepts it", nil
+		return "refused", "refused (" + why + "); perl accepts it", nil
 	}
 	if groups != "-" {
 		want, err := strconv.Unquote(groups)
 		if err != nil {
-			return "", fmt.Errorf("grouping %s: %w", groups, err)
+			return "", "", fmt.Errorf("grouping %s: %w", groups, err)
 		}
 		if got := groupingOf(a, src); got != want {
-			return fmt.Sprintf("grouped as\n %s, perl groups it as\n %s", got, want), nil
+			how = "read otherwise"
+			if strings.Contains(got, "?") && !strings.Contains(want, "?") {
+				how = "left open"
+			}
+			return how, fmt.Sprintf("grouped as\n %s, perl groups it as\n %s", got, want), nil
 		}
 	}
 	if sites != "-" {
 		facts := parseoracle.Facts{OK: true, Walked: true, OpCount: 1}
 		if err := json.Unmarshal([]byte(sites), &facts.Sites); err != nil {
-			return "", fmt.Errorf("sites %s: %w", sites, err)
+			return "", "", fmt.Errorf("sites %s: %w", sites, err)
 		}
 		subject := forest.SubjectFacts(tab, []byte(src), "t.pl", a.Loaded.Scope())
 		subject.KnowsCallSites, subject.KnowsPrototypes = true, true
 		if v := parseoracle.CompareFacts(facts, subject); v.Bucket != parseoracle.BucketExact {
-			return fmt.Sprintf("%s: %s; perl builds %s", v.Marker, v.Detail, sites), nil
+			how = "read otherwise"
+			if v.Bucket == parseoracle.BucketWider {
+				how = "left open"
+			}
+			return how, fmt.Sprintf("%s: %s; perl builds %s", v.Marker, v.Detail, sites), nil
 		}
 	}
-	return "", nil
+	return "", "", nil
 }
 
 // verdictOf is src's analysis and why psc takes perl to refuse src, "" where it does not: the chart's refusal, a call of

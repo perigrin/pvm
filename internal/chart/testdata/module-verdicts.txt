@@ -1,7 +1,7 @@
 # What perl 5.42.0 makes of sources that load modules: the columns of perl-verdicts.txt after two more, tab-separated. The
 # first is the files beside the source, a JSON object of text by path: perl ran as `perl -I. -c t.pl` in their directory.
 # The second is the subs main has from them, each with its prototype, as perl's CHECK block sees them; - is none, and * is
-# not asked, since perl refuses the source. A last column says why psc's answer differs.
+# not asked, since perl refuses the source. The last two say how psc's answer differs and why.
 {"M.pm": "package M;\nuse Exporter 'import';\nour @EXPORT = qw(f);\nsub f { }\n1;\n"}	f	"use M; f();\n"	accepts	-	-
 {"M.pm": "package M;\nuse Exporter 'import';\nour @EXPORT = qw(f);\nsub f { }\n1;\n"}	f	"use M; f(1, 2, 3);\n"	accepts	-	-
 {"M.pm": "package M;\nuse Exporter 'import';\nour @EXPORT = qw(two);\nsub two ($$) { }\n1;\n"}	*	"use M; two(1);\n"	refuses: Not enough arguments for M::two line 1, near "1)"	-	-
@@ -23,7 +23,7 @@
 {"M.pm": "package M;\nuse Exporter 'import';\nour @EXPORT = qw(sref);\nsub sref (\\$) { }\n1;\n"}	-	"package B; use M; package main; sref(1);\n"	accepts	-	-
 {"M.pm": "package M;\nuse Exporter 'import';\nour @EXPORT = qw(sref);\nsub sref (\\$) { }\n1;\n"}	sref(\$)	"use M; package B; sref(1);\n"	accepts	-	-
 {"helper.pl": "sub is ($$@) { 1 }\nsub plan { 1 }\nsub like ($$@) { 1 }\n1;\n"}	is($$@) like($$@) plan	"BEGIN { require './helper.pl' }\nplan tests => 4;\nis 1, 2, 'x';\nlike $@, qr/x/, 'y';\n"	accepts	-	-
-{"helper.pl": "sub is ($$@) { 1 }\nsub plan { 1 }\nsub like ($$@) { 1 }\n1;\n"}	is($$@) like($$@) plan	"BEGIN {\n    chdir 't' if -d 't';\n    if (1) { require './helper.pl'; }\n}\nis 1, 2, 'x';\n"	accepts	-	-	the working directory rests on a file test, so what the require brings is unread
+{"helper.pl": "sub is ($$@) { 1 }\nsub plan { 1 }\nsub like ($$@) { 1 }\n1;\n"}	is($$@) like($$@) plan	"BEGIN {\n    chdir 't' if -d 't';\n    if (1) { require './helper.pl'; }\n}\nis 1, 2, 'x';\n"	accepts	-	-	other subs	the working directory rests on a file test, so what the require brings is unread
 {"My/T.pm": "package My::T;\nuse Test::Builder::Module;\nour @ISA = qw(Test::Builder::Module);\nour @EXPORT = qw(ok is);\nsub ok { } sub is { }\n1;\n"}	is ok	"use My::T tests => 3;"	accepts	-	-
 {"My/T.pm": "package My::T;\nuse Test::Builder::Module;\nour @ISA = qw(Test::Builder::Module);\nour @EXPORT = qw(ok is);\nsub ok { } sub is { }\n1;\n"}	is ok	"use My::T;"	accepts	-	-
 {"My/T.pm": "package My::T;\nuse Test::Builder::Module;\nour @ISA = qw(Test::Builder::Module);\nour @EXPORT = qw(ok is);\nsub ok { } sub is { }\n1;\n"}	is ok	"use My::T 'no_plan';"	accepts	-	-
@@ -32,16 +32,16 @@
 {"My/T.pm": "package My::T;\nuse Test::Builder::Module;\nour @ISA = qw(Test::Builder::Module);\nour @EXPORT = qw(ok is);\nsub ok { } sub is { }\n1;\n"}	is ok	"use My::T tests => 1;\nmy @seen;\nis scalar(@seen), 0, 'empty';\n"	accepts	-	-
 {"M.pm": "package M;\nuse Exporter 'import';\nour @EXPORT_OK = qw(true);\nsub true {1}\n1;\n"}	true	"use M qw(true); { use builtin qw(true); }\n"	accepts	-	-
 {"Foo.pm": "package Foo;\nuse Exporter 'import';\nour @EXPORT = qw(two);\nsub two ($$) { }\n1;\n"}	two($$)	"BEGIN { require Foo; Foo->import; } two 1, 2;"	accepts	-	-
-{"Foo.pm": "package Foo;\nuse Exporter 'import';\nour @EXPORT = qw(two);\nsub two ($$) { }\n1;\n"}	two($$)	"BEGIN { eval { require Foo; Foo->import(qw(two)); 1 } or die; } two 1, 2;"	accepts	-	"BEGIN { (eval { require Foo ; Foo -> import ( qw(two) ) ; 1 } or die) ; } two (1 , 2) ;"	the import is not followed
-{"Foo.pm": "package Foo;\nuse Exporter 'import';\nour @EXPORT = qw(two);\nsub two ($$) { }\n1;\n"}	two($$)	"BEGIN { require Foo; Foo->import(); } my $f; s2 $f;"	accepts	-	-	the import is not followed
+{"Foo.pm": "package Foo;\nuse Exporter 'import';\nour @EXPORT = qw(two);\nsub two ($$) { }\n1;\n"}	two($$)	"BEGIN { eval { require Foo; Foo->import(qw(two)); 1 } or die; } two 1, 2;"	accepts	-	"BEGIN { (eval { require Foo ; Foo -> import ( qw(two) ) ; 1 } or die) ; } two (1 , 2) ;"	other subs	the import is not followed
+{"Foo.pm": "package Foo;\nuse Exporter 'import';\nour @EXPORT = qw(two);\nsub two ($$) { }\n1;\n"}	two($$)	"BEGIN { require Foo; Foo->import(); } my $f; s2 $f;"	accepts	-	-	other subs	the import is not followed
 {"Pm.pm": "package Pm;\nuse v5.36;\nour @EXPORT = qw(one);\nuse Exporter \"import\";\nsub one :prototype($) ($x) { $x }\n1;\n"}	one($)	"use Pm; my ($a, $b); my @r = (one $a, $b);"	accepts	-	"use Pm ; my ( ($a , $b) ) ; (my @r = ( (one $a , $b) )) ;"
-{"My/Mod.pm": "package My::Mod;\n@EXPORT = qw(alpha);\n@EXPORT_OK = qw(beta);\nsub alpha { 1 }\nsub beta { 2 }\n1;\n"}	-	"use My::Mod;\n"	accepts	-	-	psc reads @EXPORT of a package that takes no import from Exporter
+{"My/Mod.pm": "package My::Mod;\n@EXPORT = qw(alpha);\n@EXPORT_OK = qw(beta);\nsub alpha { 1 }\nsub beta { 2 }\n1;\n"}	-	"use My::Mod;\n"	accepts	-	-	other subs	psc reads @EXPORT of a package that takes no import from Exporter
 {"My/Mod.pm": "package My::Mod;\nuse Exporter 'import';\n@EXPORT = qw(alpha);\n@EXPORT_OK = qw(beta);\nsub alpha { 1 }\nsub beta { 2 }\n1;\n"}	alpha	"use My::Mod;\n"	accepts	-	-
 {"My/Mod.pm": "package My::Mod;\nuse Exporter 'import';\nour @EXPORT = qw(alpha beta);\nsub alpha { 1 }\nsub beta { 2 }\n1;\n"}	alpha beta	"use My::Mod;\n"	accepts	-	-
 {"My/Mod.pm": "package My::Mod;\nuse Exporter 'import';\nour @EXPORT = qw(alpha beta gamma);\nsub alpha { 1 }\nsub beta { 2 }\nsub gamma { 3 }\n1;\n"}	alpha beta gamma	"use My::Mod;\n"	accepts	-	-
 {"My/Mod.pm": "package My::Mod;\nuse Exporter 'import';\nour @EXPORT = qw(hello);\nsub hello ($) { 1 }\n1;\n"}	hello($)	"use My::Mod;\n"	accepts	-	-
 {"My/Mod.pm": "package My::Mod;\nuse Exporter 'import';\n@EXPORT = qw(alpha);\n@EXPORT_OK = qw(beta);\nsub alpha { 1 }\nsub beta { 2 }\n1;\n"}	alpha beta	"use My::Mod qw(:DEFAULT beta);\n"	accepts	-	-
-{"Computed.pm": "package Computed;\nuse Exporter 'import';\nour @EXPORT = map { \"gen_$_\" } qw(a b);\nsub gen_a { 1 }\n1;\n"}	gen_a gen_b	"use Computed;\n"	accepts	-	-	the export list is computed, so it is unread
+{"Computed.pm": "package Computed;\nuse Exporter 'import';\nour @EXPORT = map { \"gen_$_\" } qw(a b);\nsub gen_a { 1 }\n1;\n"}	gen_a gen_b	"use Computed;\n"	accepts	-	-	other subs	the export list is computed, so it is unread
 {"Protos.pm": "package Protos;\nuse Exporter 'import';\nour @EXPORT = qw(one none opt);\nsub one ($) { 1 }\nsub none { 2 }\nsub opt (;$) { 3 }\n1;\n"}	none one($) opt(;$)	"use Protos;\n"	accepts	-	-
 {"My/Mod.pm": "package My::Mod;\nuse Exporter 'import';\nour @EXPORT = qw(alpha beta gamma);\nsub alpha { 1 }\nsub beta { 2 }\nsub gamma { 3 }\n1;\n"}	alpha gamma	"use My::Mod qw(alpha gamma);\n"	accepts	-	-
 {"My/Mod.pm": "package My::Mod;\nuse Exporter 'import';\nour @EXPORT = qw(alpha beta gamma);\nsub alpha { 1 }\nsub beta { 2 }\nsub gamma { 3 }\n1;\n"}	-	"use My::Mod ();\n"	accepts	-	-
@@ -56,7 +56,7 @@
 {"A.pm": "package A;\nuse B;\n1;\n", "B.pm": "package B;\nuse A;\n1;\n"}	-	"use A;\nuse B;\n"	accepts	-	-
 {"Foo.pm": "package Foo;\nuse Exporter 'import';\nour @EXPORT = qw(bar);\nsub bar($) { }\n1;\n"}	bar($)	"use Foo;\nmy @x = (bar 1, 2);\n"	accepts	-	"use Foo ; (my @x = ( (bar 1 , 2) )) ;"
 {"Foo.pm": "package Foo;\nuse Exporter 'import';\nour @EXPORT = qw(bar);\nsub bar(@) { }\n1;\n"}	bar(@)	"use Foo;\nmy @x = (bar 1, 2);\n"	accepts	-	"use Foo ; (my @x = ( bar (1 , 2) )) ;"
-{"Foo.pm": "package Foo;\nuse Exporter 'import';\nour @EXPORT = qw(bar);\nsub bar(\\@) { }\n1;\n"}	*	"use Foo;\nmy @x = (bar 1, 2);\n"	refuses: Type of arg 1 to Foo::bar must be array (not constant item) line 2, near "1,"	-	-	psc does not hold a \@ slot to an array
+{"Foo.pm": "package Foo;\nuse Exporter 'import';\nour @EXPORT = qw(bar);\nsub bar(\\@) { }\n1;\n"}	*	"use Foo;\nmy @x = (bar 1, 2);\n"	refuses: Type of arg 1 to Foo::bar must be array (not constant item) line 2, near "1,"	-	-	accepted	psc does not hold a \@ slot to an array
 {"A.pm": "package A;\nuse Exporter 'import';\nuse C;\nour @EXPORT = qw(fa);\nsub fa($) { }\n1;\n", "C.pm": "package C;\n1;\n"}	fa($)	"use A;\nmy @x = (fa 1, 2);\n"	accepts	-	"use A ; (my @x = ( (fa 1 , 2) )) ;"
 {"helper.pl": "{ # Closure\n  my $state;\n  sub watchdog ($;$) { 1 }\n  my sub lex { 1 }\n}\n1;\n"}	watchdog($;$)	"BEGIN { require './helper.pl'; }\nwatchdog 3;\nwatchdog 0;\n"	accepts	-	-
 {"Foo.pm": "package Foo;\nuse Exporter 'import';\nour @EXPORT = qw(bar);\nsub bar($) { }\n1;\n"}	bar($)	"use Foo;\nsub f() { 1 }\nmy @a = (1, 2);\nprint f @a;\n"	accepts	-	-
@@ -74,7 +74,7 @@
 {"helper.pl": "sub ok { 1 }\n1;\n"}	ok	"BEGIN { require 'helper.pl'; }\nok 1, 'x';\n"	accepts	-	-
 {"helper.pl": "sub one ($) { 1 }\n1;\n"}	one($)	"BEGIN { require './helper.pl'; }\nmy @a = (one 1, 2);\n"	accepts	-	"BEGIN { require './helper.pl' ; } (my @a = ( (one 1 , 2) )) ;"
 {"helper.pl": "our $Level = 1;\nour @EXPORT = qw(level);\n1;\n"}	*	"BEGIN { require './helper.pl'; }\nlevel 1, 2;\n"	refuses: syntax error line 2, near "level 1"	-	-
-{"helper.pl": "BEGIN { require './deeper.pl'; }\nsub ok { 1 }\n1;\n"}	*	"BEGIN { require './helper.pl'; }\nok 1, 'x';\ndeep 1, 'y';\n"	refuses: Can't locate ./deeper.pl at ./helper.pl line 1.	-	-	the file perl cannot find is one the required file requires
+{"helper.pl": "BEGIN { require './deeper.pl'; }\nsub ok { 1 }\n1;\n"}	*	"BEGIN { require './helper.pl'; }\nok 1, 'x';\ndeep 1, 'y';\n"	refuses: Can't locate ./deeper.pl at ./helper.pl line 1.	-	-	accepted	the file perl cannot find is one the required file requires
 {"t/test.pl": "sub ok { 1 }\n1;\n"}	ok	"BEGIN { require './t/test.pl'; }\nok 1, 'x';\n"	accepts	-	-
 {"test.pl": "sub ok { 1 }\n1;\n"}	ok	"BEGIN { require './test.pl'; }\nok 1, 'x';\n"	accepts	-	-
 {"helper.pl": "sub ok { 1 }\n1;\n"}	ok	"BEGIN { require q(./helper.pl); }\nok 1, 'x';\n"	accepts	-	-
@@ -86,14 +86,14 @@
 {"Opt.pm": "package Opt;\nuse Exporter 'import';\nour @EXPORT = qw(maybe);\nsub maybe (;$) { 1 }\n1;\n"}	maybe(;$)	"use Opt;\nmaybe 'x';\n"	accepts	-	-
 {"Arity.pm": "package Arity;\nuse Exporter 'import';\nour @EXPORT = qw(np one);\nsub np { 1 }\nsub one ($) { 1 }\n1;\n"}	np one($)	"use Arity;\nnp 1, 2, 3;\n"	accepts	-	-
 {"Arity.pm": "package Arity;\nuse Exporter 'import';\nour @EXPORT = qw(np one);\nsub np { 1 }\nsub one ($) { 1 }\n1;\n"}	np one($)	"use Arity;\none 1, 2;\n"	accepts	-	-
-{"Foo/Gen.pm": "package Foo::Gen;\nuse Exporter 'import';\nour @EXPORT = qw(catdir);\nforeach my $meth (@EXPORT) { no strict 'refs'; *{$meth} = sub { join '/', @_ }; }\n1;\n"}	catdir	"use Foo::Gen; my $Cwd; my $d = catdir $Cwd, 'op';"	accepts	-	"use Foo::Gen ; my $Cwd ; (my $d = catdir ($Cwd , 'op')) ;"	the sub is assigned under a computed name, so its prototype is not known
+{"Foo/Gen.pm": "package Foo::Gen;\nuse Exporter 'import';\nour @EXPORT = qw(catdir);\nforeach my $meth (@EXPORT) { no strict 'refs'; *{$meth} = sub { join '/', @_ }; }\n1;\n"}	catdir	"use Foo::Gen; my $Cwd; my $d = catdir $Cwd, 'op';"	accepts	-	"use Foo::Gen ; my $Cwd ; (my $d = catdir ($Cwd , 'op')) ;"	other subs	the sub is assigned under a computed name, so its prototype is not known
 {"Foo/Flag.pm": "package Foo::Flag;\nsub import { }\n1;\n"}	-	"use Foo::Flag 'defer';"	accepts	-	-
-{"Foo/Gen.pm": "package Foo::Gen;\nuse Exporter 'import';\nour @EXPORT_OK = qw(catdir);\nforeach my $meth (@EXPORT_OK) { no strict 'refs'; *{$meth} = sub { join '/', @_ }; }\n1;\n"}	catdir	"use if !$ENV{MINI}, Foo::Gen, qw(catdir);\nuse if 1, 'Foo::Gen';\nmy $C; my $d = catdir $C, 'op';\n"	accepts	-	-	the condition is not known, and the sub is assigned under a computed name
+{"Foo/Gen.pm": "package Foo::Gen;\nuse Exporter 'import';\nour @EXPORT_OK = qw(catdir);\nforeach my $meth (@EXPORT_OK) { no strict 'refs'; *{$meth} = sub { join '/', @_ }; }\n1;\n"}	catdir	"use if !$ENV{MINI}, Foo::Gen, qw(catdir);\nuse if 1, 'Foo::Gen';\nmy $C; my $d = catdir $C, 'op';\n"	accepts	-	-	other subs	the condition is not known, and the sub is assigned under a computed name
 {"Foo/Q.pm": "package Foo::Q;\nuse Exporter 'import';\nour @EXPORT_OK = qw(a b);\nsub a {1} sub b {2}\n1;\n"}	a b	"use Foo::Q qw \"a b\";"	accepts	-	-
 {}	*	"BEGIN { require './nosuch.pl' }\nis 1, 2, 'x';\n"	refuses: Can't locate ./nosuch.pl line 1.	-	-
-{}	*	"use Foo;\nmy @x = (bar 1, 2);\n"	refuses: Can't locate Foo.pm in @INC (you may need to install the Foo module) (@INC entries checked: . /opt/perl-5.42.0	-	-	psc does not hold a \@ slot to an array
-{"helper.pl": "sub ok { 1 }\n1;\n"}	ok	"BEGIN { my $f = './helper.pl'; require $f; }\nok 1, 'x';\n"	accepts	-	"BEGIN { (my $f = './helper.pl') ; require $f ; } ok (1 , 'x') ;"	the required file's name is computed
-{"helper.pl": "sub ok { 1 }\n1;\n"}	ok	"BEGIN { my $n = 'helper'; require \"./$n.pl\"; }\nok 1, 'x';\n"	accepts	-	"BEGIN { (my $n = 'helper') ; require \"./$n.pl\" ; } ok (1 , 'x') ;"	the required file's name is computed
+{}	*	"use Foo;\nmy @x = (bar 1, 2);\n"	refuses: Can't locate Foo.pm in @INC (you may need to install the Foo module) (@INC entries checked: . /opt/perl-5.42.0	-	-	accepted	psc accepts a use of a module it cannot find
+{"helper.pl": "sub ok { 1 }\n1;\n"}	ok	"BEGIN { my $f = './helper.pl'; require $f; }\nok 1, 'x';\n"	accepts	-	"BEGIN { (my $f = './helper.pl') ; require $f ; } ok (1 , 'x') ;"	other subs	the required file's name is computed
+{"helper.pl": "sub ok { 1 }\n1;\n"}	ok	"BEGIN { my $n = 'helper'; require \"./$n.pl\"; }\nok 1, 'x';\n"	accepts	-	"BEGIN { (my $n = 'helper') ; require \"./$n.pl\" ; } ok (1 , 'x') ;"	other subs	the required file's name is computed
 {}	*	"BEGIN { require './nosuch.pl'; }\nok 1, 'x';\n"	refuses: Can't locate ./nosuch.pl line 1.	-	-
 {"Foo/Bar.pm": "package Foo::Bar;\nsub ok { 1 }\n1;\n"}	-	"BEGIN { require Foo::Bar; }\n"	accepts	-	-
 {"Modern/Perl.pm": "package Modern::Perl;\nsub import { require feature; feature->import(':5.36') }\n1;\n"}	-	"use Modern::Perl; state %h; keys %h"	accepts	-	-
@@ -105,15 +105,15 @@
 {"Lx.pm": "package Lx;\n1;\n"}	-	"use Lx; our %h; keys %h;"	accepts	{"rv2hv":[1,1]}	-
 {"Lx.pm": "package Lx;\n1;\n"}	-	"{ use Lx; } keys %h;"	accepts	{"rv2hv":[1]}	-
 {"x.pl": "1;\n"}	-	"BEGIN { require \"./x.pl\" } keys %h;"	accepts	{"rv2hv":[1]}	-
-{}	*	"BEGIN { f() } keys %h;"	refuses: Undefined subroutine &main::f called line 1.	-	-	perl dies running the code at compile time, which psc does not run
+{}	*	"BEGIN { f() } keys %h;"	refuses: Undefined subroutine &main::f called line 1.	-	-	accepted	perl dies running the code at compile time, which psc does not run
 {"Lx.pm": "package Lx;\n1;\n"}	-	"use Lx; keys %Foo::h;"	accepts	{"rv2hv":[1]}	-
 {"Lx.pm": "package Lx;\n1;\n"}	-	"use Lx; my %h; keys %h;"	accepts	-	-
 {"Lx.pm": "package Lx;\n1;\n"}	-	"keys %h; use Lx;"	accepts	{"rv2hv":[1]}	-
 {"Lp.pm": "package Lp;\nsub new { }\n1;\n"}	-	"use parent \"Lp\"; keys %h;"	accepts	{"rv2hv":[1]}	-
 {"Lp.pm": "package Lp;\nsub new { }\n1;\n"}	-	"use base \"Lp\"; keys %h;"	accepts	{"rv2hv":[1]}	-
-{}	*	"BEGIN { my $f; &$f(\"%h\" => {}) } keys %h;"	refuses: Can't use an undefined value as a subroutine reference line 1.	-	-	perl dies running the code at compile time, which psc does not run
-{}	*	"BEGIN { my $f; &{$f}(\"%h\" => {}) } keys %h;"	refuses: Can't use an undefined value as a subroutine reference line 1.	-	-	perl dies running the code at compile time, which psc does not run
-{}	*	"BEGIN { &foo; } keys %h;"	refuses: Undefined subroutine &main::foo called line 1.	-	-	perl dies running the code at compile time, which psc does not run
+{}	*	"BEGIN { my $f; &$f(\"%h\" => {}) } keys %h;"	refuses: Can't use an undefined value as a subroutine reference line 1.	-	-	accepted	perl dies running the code at compile time, which psc does not run
+{}	*	"BEGIN { my $f; &{$f}(\"%h\" => {}) } keys %h;"	refuses: Can't use an undefined value as a subroutine reference line 1.	-	-	accepted	perl dies running the code at compile time, which psc does not run
+{}	*	"BEGIN { &foo; } keys %h;"	refuses: Undefined subroutine &main::foo called line 1.	-	-	accepted	perl dies running the code at compile time, which psc does not run
 {"Lx.pm": "package Lx;\n1;\n"}	-	"use Lx; my $n = keys %h;\n"	accepts	{"rv2hv":[1]}	"use Lx ; (my $n = keys %h) ;"
 {"Foo.pm": "package Foo;\nuse Exporter 'import';\nour @EXPORT_OK = qw(bar);\nsub bar($) { }\n1;\n"}	bar($)	"use Foo qw(bar);\nbar 1;\n"	accepts	-	-
 {"Foo.pm": "package Foo;\nuse Exporter 'import';\nour @EXPORT_OK = qw(bar);\nsub bar($) { }\n1;\n"}	bar($)	"use Foo qw(bar);\npackage P;\nBEGIN { sub b { 1 } }\nmy $t = 1;\nsub f {\n  my $foo = 1; # note\n  return $foo;\n}\n\nsub g { 2 }\nprint f();\n"	accepts	-	"use Foo qw(bar) ; package P ; BEGIN { sub b { 1 } } (my $t = 1) ; sub f { (my $foo = 1) ; return $foo ; } sub g { 2 } print f ( ) ;"
@@ -134,8 +134,8 @@
 {"A.pm": "package A;\n1;\n"}	-	"use A qw(x);"	accepts	-	-
 {"A.pm": "package A;\n1;\n"}	-	"no A(1);"	accepts	-	-
 {"A.pm": "package A;\n1;\n"}	-	"no A (1); "	accepts	-	-
-{"n.pm": "package n;\n1;\n"}	*	"no n!& 0"	refuses: Undefined subroutine &main::0 called line 1.	-	-	perl dies running the code at compile time, which psc does not run
-{"n.pm": "package n;\n1;\n"}	*	"no n !& 0; "	refuses: Undefined subroutine &main::0 called line 1.	-	-	perl dies running the code at compile time, which psc does not run
+{"n.pm": "package n;\n1;\n"}	*	"no n!& 0"	refuses: Undefined subroutine &main::0 called line 1.	-	-	accepted	perl dies running the code at compile time, which psc does not run
+{"n.pm": "package n;\n1;\n"}	*	"no n !& 0; "	refuses: Undefined subroutine &main::0 called line 1.	-	-	accepted	perl dies running the code at compile time, which psc does not run
 {"Foo.pm": "package Foo;\n1;\n"}	-	"use Foo ();"	accepts	-	-
 {"Foo.pm": "package Foo;\nuse Exporter 'import';\nour @EXPORT = qw(bar);\nsub bar($) { }\n1;\n"}	bar($)	"use Foo;\nsub g {\n  my @x = (bar 42, 2);\n}\nprint g();\n"	accepts	-	"use Foo ; sub g { (my @x = ( (bar 42 , 2) )) ; } print g ( ) ;"
 {"A.pm": "package A;\nuse Exporter 'import';\nuse C;\nour @EXPORT = qw(fa);\nsub fa($) { }\n1;\n", "C.pm": "package C;\nuse Exporter 'import';\nour @EXPORT = qw(fc);\nsub fc($$) { }\n1;\n"}	*	"use A;\nuse C;\nsub g {\n  my @x = (fa 1, 2);\n}\nmy @y = (fc 1, 2, 3);\n"	refuses: Too many arguments for C::fc line 6, near "3)"	-	-
@@ -146,4 +146,5 @@
 {"Mod.pm": "package Mod;\nuse Exporter 'import';\nour @EXPORT = qw(f);\nsub f(@) { }\n1;\n"}	f(@)	"use Mod;\nsub g {\n  my $y = 3;\n}\nmy @x = (f 1, 2);\n"	accepts	-	"use Mod ; sub g { (my $y = 3) ; } (my @x = ( f (1 , 2) )) ;"
 {"My/Lib.pm": "package My::Lib;\nuse Exporter 'import';\nour @EXPORT = qw(need);\nsub need($) { }\n1;\n"}	need($)	"use My::Lib; my ($a, $b); my @r = (need $a, $b);\n"	accepts	-	"use My::Lib ; my ( ($a , $b) ) ; (my @r = ( (need $a , $b) )) ;"
 {"My/Lib.pm": "package My::Lib;\nuse Exporter 'import';\nour @EXPORT = qw(need);\nsub need($) { }\n1;\n"}	-	"use My::Lib (); my ($f, $r); $r = (await $f + 1, 2);\n"	accepts	-	"use My::Lib ( ) ; my ( ($f , $r) ) ; ($r = ( ((await $f + 1) , 2) )) ;"
-{}	*	"use if !is_miniperl(), File::Spec::Functions, qw \"catfile\"; my $dir; my $f = catfile $dir, 'aaa';"	refuses: Undefined subroutine &main::is_miniperl called line 1.	-	-	perl dies running the code at compile time, which psc does not run
+{}	*	"use if !is_miniperl(), File::Spec::Functions, qw \"catfile\"; my $dir; my $f = catfile $dir, 'aaa';"	refuses: Undefined subroutine &main::is_miniperl called line 1.	-	-	accepted	perl dies running the code at compile time, which psc does not run
+{"Foo.pm": "package Foo;\nuse Exporter 'import';\nour @EXPORT = qw(two);\nsub two ($$) { }\n1;\n"}	-	"BEGIN { my $c = 'Foo'; $c->import; } my $f; s2 $f;"	accepts	-	"BEGIN { (my $c = 'Foo') ; ($c -> import) ; } my $f ; s2 $f ;"
