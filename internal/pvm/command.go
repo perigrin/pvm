@@ -2291,6 +2291,7 @@ func installPerlFromBuild(cmd *cobra.Command, args []string) error {
 	}
 
 	if err := perl.ReplaceBuildPrefix(installDir); err != nil {
+		os.RemoveAll(installDir)
 		return fmt.Errorf("failed to update the paths in the copied Perl: %w", err)
 	}
 

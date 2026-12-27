@@ -9,6 +9,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -75,7 +76,6 @@ func TestInstallModuleInstallsItsDependencies(t *testing.T) {
 	for _, name := range []string{"XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"} {
 		t.Setenv(name, t.TempDir())
 	}
-	t.Setenv("PERL5LIB", "")
 	t.Chdir(t.TempDir())
 
 	provider := testCPAN(t, map[string][]*cpan.Dependency{
@@ -83,7 +83,17 @@ func TestInstallModuleInstallsItsDependencies(t *testing.T) {
 		"PvmT::Mid":  {requires("PvmT::Base", "0")},
 		"PvmT::Base": nil,
 	})
-	dir := t.TempDir()
+	// A dependency that only the caller's PERL5LIB finds does not count, and
+	// the directory's name may have a space.
+	other := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(other, "PvmT"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "PvmT", "Base.pm"), []byte("package PvmT::Base; 1;"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PERL5LIB", other)
+	dir := filepath.Join(t.TempDir(), "my libs")
 	install := func() *ModuleInstallResult {
 		t.Helper()
 		// No resolver given, as pvm module install did.
@@ -146,6 +156,8 @@ func TestCoreSatisfies(t *testing.T) {
 		{"5.36.0", "Test2::Suite", "0", false}, // core since 5.39
 		{"v5.36.0", "Scalar::Util", "1.62", true},
 		{"5.36.0", "Scalar::Util", "1.63", false},
+		{"5.998.0", "strict", "0", true}, // newer than any Module::CoreList
+		{"5.998.0", "perl", "5.997", true},
 	} {
 		got, err := CoreSatisfies(context.Background(), perlPath, tt.perlVersion, tt.name, tt.constraint)
 		if err != nil {

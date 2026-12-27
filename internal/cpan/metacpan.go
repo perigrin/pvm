@@ -584,7 +584,7 @@ func (p *MetaCPANProvider) GetDependencies(ctx context.Context, moduleName strin
 	}
 
 	var cache *Cache
-	cacheKey := "dependencies_" + info.Distribution
+	cacheKey := "dependencies_" + info.Distribution + "-" + info.DistributionVersion
 	if p.cacheDir != "" {
 		if cache, err = NewCache(p.cacheDir, p.cacheTTL); err == nil {
 			var cached []*Dependency

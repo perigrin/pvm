@@ -1384,7 +1384,7 @@ func installFromSnapshot(cmd *cobra.Command, projectCtx *project.ProjectContext,
 		Force:            false,
 		RunTests:         true,
 		NoTest:           false,
-		SkipDependencies: true, // Skip deps since snapshot should be complete
+		SkipDependencies: false, // A snapshot names what the cpanfile does, not what that needs
 		Verbose:          verbose,
 		Cleanup:          true,
 		Parallel:         len(moduleSpecs) > 1,

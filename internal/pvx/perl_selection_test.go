@@ -95,7 +95,13 @@ func TestSelectedPerlIsFirstOnPath(t *testing.T) {
 	for _, level := range []IsolationLevel{IsolationGlobal, IsolationLocal, IsolationClean} {
 		out, err := ExecuteInlineCode(&ExecutionOptions{PerlVersion: perlExe, InlineCode: printPath, IsolationLevel: level})
 		require.NoError(t, err)
-		assert.Equal(t, bin, filepath.SplitList(out)[0], level)
+		dirs := filepath.SplitList(out)
+		if level == IsolationGlobal {
+			assert.Equal(t, bin, dirs[0])
+		} else {
+			// What is installed in the isolated environment comes first
+			assert.Equal(t, bin, dirs[1], level)
+		}
 	}
 
 	script := filepath.Join(t.TempDir(), "s.pl")

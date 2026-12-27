@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -185,4 +186,16 @@ func TestRemoveModule(t *testing.T) {
 	mods, err := ListInstalledModules(&ModuleListOptions{PerlPath: perlPath, Pattern: "^Acme::PvmFake$"})
 	require.NoError(t, err)
 	assert.Empty(t, mods)
+}
+
+func TestRemoveModuleThatCannotBeRemoved(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a user who cannot delete from a read-only directory")
+	}
+	perlPath, pmFile := installFakeModule(t, "Acme::PvmFake")
+	require.NoError(t, os.Chmod(filepath.Dir(pmFile), 0o555))
+	t.Cleanup(func() { _ = os.Chmod(filepath.Dir(pmFile), 0o755) })
+
+	_, err := RemoveModule(&RemoveModuleOptions{ModuleName: "Acme::PvmFake", PerlPath: perlPath})
+	require.ErrorContains(t, err, "Cannot remove")
 }

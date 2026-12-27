@@ -338,8 +338,13 @@ foreach my $file (@files) {
     next unless -f $file;  # Skip if file doesn't exist
 
     print "Removing file: $file\n" if $verbose;
-    my $success = unlink $file;
-    $removed++ if $success;
+    if (unlink $file) {
+        $removed++;
+        next;
+    }
+    # The packlist comes last and stays, so that the module can be removed later.
+    print "Cannot remove $file: $!\n";
+    exit 1;
 }
 
 # Try to remove any directories that might be empty now

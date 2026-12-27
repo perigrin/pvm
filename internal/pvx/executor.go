@@ -291,11 +291,11 @@ func ExecuteScript(options *ExecutionOptions, uiOutput ...*ui.Output) (string, e
 	}
 
 	// Set environment variables
-	env, err := buildEnvironment(options)
+	env, err := buildEnvironmentFrom(withPerlOnPath(os.Environ(), perlExe), options)
 	if err != nil {
 		return "", err
 	}
-	cmd.Env = withPerlOnPath(env, perlExe)
+	cmd.Env = env
 
 	// Note: Working directory setup for isolated output was removed - output directory is created separately
 
@@ -402,11 +402,11 @@ func ExecuteInlineCode(options *ExecutionOptions, uiOutput ...*ui.Output) (strin
 	cmd := exec.Command(perlExe, args...)
 
 	// Set environment variables
-	env, err := buildEnvironment(options)
+	env, err := buildEnvironmentFrom(withPerlOnPath(os.Environ(), perlExe), options)
 	if err != nil {
 		return "", err
 	}
-	cmd.Env = withPerlOnPath(env, perlExe)
+	cmd.Env = env
 
 	// Note: Working directory setup for isolated output was removed - output directory is created separately
 
@@ -761,8 +761,12 @@ func withPerlOnPath(env []string, perlExe string) []string {
 
 // buildEnvironment creates the environment variables for the script execution
 func buildEnvironment(options *ExecutionOptions) ([]string, error) {
-	// Start with the current environment
-	env := os.Environ()
+	return buildEnvironmentFrom(os.Environ(), options)
+}
+
+// buildEnvironmentFrom is buildEnvironment starting from env. An isolated
+// environment's own bin directory goes ahead of env's PATH.
+func buildEnvironmentFrom(env []string, options *ExecutionOptions) ([]string, error) {
 
 	// Ensure PVM-specific variables are preserved
 	// These variables should always be inherited to ensure consistent behavior
@@ -1037,8 +1041,9 @@ func buildEnvironment(options *ExecutionOptions) ([]string, error) {
 
 		// Set up the local::lib equivalent environment variables
 		setEnvVar(&env, "PERL_LOCAL_LIB_ROOT", modulePath)
-		setEnvVar(&env, "PERL_MB_OPT", fmt.Sprintf("--install_base '%s'", modulePath))
-		setEnvVar(&env, "PERL_MM_OPT", fmt.Sprintf("INSTALL_BASE=%s", modulePath))
+		mmOpt, mbOpt := perl.InstallBaseOptions(modulePath)
+		setEnvVar(&env, "PERL_MB_OPT", mbOpt)
+		setEnvVar(&env, "PERL_MM_OPT", mmOpt)
 
 		// Add the bin directory to PATH
 		pathFound := false
@@ -1091,8 +1096,9 @@ func buildEnvironment(options *ExecutionOptions) ([]string, error) {
 		}
 
 		setEnvVar(&env, "PERL_LOCAL_LIB_ROOT", modulePath)
-		setEnvVar(&env, "PERL_MB_OPT", fmt.Sprintf("--install_base '%s'", modulePath))
-		setEnvVar(&env, "PERL_MM_OPT", fmt.Sprintf("INSTALL_BASE=%s", modulePath))
+		mmOpt, mbOpt := perl.InstallBaseOptions(modulePath)
+		setEnvVar(&env, "PERL_MB_OPT", mbOpt)
+		setEnvVar(&env, "PERL_MM_OPT", mmOpt)
 
 		// Add the bin directory to PATH
 		pathFound := false

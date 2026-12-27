@@ -6,6 +6,7 @@ package modules
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -265,8 +266,7 @@ func setupIsolationEnvironment(options *ModuleInstallOptions) (string, map[strin
 
 	// Set up local::lib environment variables (based on PVX isolation logic)
 	envVars["PERL_LOCAL_LIB_ROOT"] = installDir
-	envVars["PERL_MB_OPT"] = fmt.Sprintf("--install_base '%s'", installDir)
-	envVars["PERL_MM_OPT"] = fmt.Sprintf("INSTALL_BASE=%s", installDir)
+	envVars["PERL_MM_OPT"], envVars["PERL_MB_OPT"] = perl.InstallBaseOptions(installDir)
 
 	// Set up PERL5LIB with project context awareness
 	// Use os.PathListSeparator for cross-platform path list joining
@@ -447,8 +447,11 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 				return result, err
 			}
 		}
+		// What only the caller's PERL5LIB finds is missing as soon as that changes
+		targetEnv := maps.Clone(isolationEnv)
+		targetEnv["PERL5LIB"] = strings.TrimSuffix(targetEnv["PERL5LIB"], string(os.PathListSeparator)+os.Getenv("PERL5LIB"))
 		satisfied := func(name, versionConstraint string) (bool, error) {
-			return perlSatisfies(options.Context, options.PerlPath, isolationEnv, name, versionConstraint)
+			return perlSatisfies(options.Context, options.PerlPath, targetEnv, name, versionConstraint)
 		}
 
 		// Create dependency resolution options

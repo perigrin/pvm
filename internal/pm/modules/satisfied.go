@@ -45,7 +45,10 @@ use CPAN::Meta::Requirements;
 use Module::CoreList;
 my ($perl, $name, $needed) = @ARGV;
 $perl = $perl ? version->parse($perl)->numify + 0 : $] + 0;
-my $core = $Module::CoreList::version{$perl} or die "Module::CoreList does not know perl $perl\n";
+# shortcut: a perl newer than this Module::CoreList is taken as the newest it
+# knows, until pvm asks a newer Module::CoreList.
+my ($known) = grep { $_ <= $perl } sort { $b <=> $a } keys %Module::CoreList::version;
+my $core = $Module::CoreList::version{ $known // die "There is no perl $perl\n" };
 my $have = $name eq 'perl' ? $perl : exists $core->{$name} ? $core->{$name} // 0 : undef;
 my $met = defined $have
 	&& CPAN::Meta::Requirements->from_string_hash({ $name => $needed || 0 })->accepts_module($name, $have);
