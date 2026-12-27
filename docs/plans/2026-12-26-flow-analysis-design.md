@@ -60,7 +60,9 @@ All perigrin's, 2026-12-26 unless dated, in their words.
 - On whether a parameter's type comes from what callers pass or from how the sub uses
   it: "From how it's used … we want to minimize coercions" (2026-12-27)
 - On whether the design may assume that code it cannot read leaves the variables it is
-  passed alone, unless a declaration says otherwise: "Yeah" (2026-12-27)
+  passed alone, unless a declaration says otherwise: "Yeah", then "I kinda like the older
+  stricter rule though", and "Yes" to going back to it (2026-12-27). So such code may
+  write what it is passed, unless a declaration covers it
 - On which perl: "Everything needs to be verified against perl 5.44 … but CORE.tpm was
   derived from it for pvm/Chalk", and "There isn't a huge delta from 5.42 to 5.44".
   Measured: no line of CORE.tpm fails because of 5.44, but eight declare too narrow a
@@ -100,7 +102,7 @@ that is not finished.
 
 | Decision | What becomes of it |
 |---|---|
-| pvm (`paramTypes`) and B::SoN (`_infer_backward`) type a parameter by its use | kept, by the ruling above. Callers fill in what the use leaves open, and what does not fit is reported at the call |
+| pvm (`paramTypes`) and B::SoN (`_infer_backward`) type a parameter by its use | kept in principle, by the ruling above; both have to change. What does not fit is reported at the call. A value that is also returned, stored or tested keeps its own type, as in B::SoN, and pvm has to learn that and to use what it finds |
 | pvm: a type error rules a reading out (2026-12-13) | kept, on finished types only |
 | Chalk's T1 spec, section 3: start from the frontend's types and narrow | changed. The work starts from None and widens. The frontend's type is still evidence: a result that is not within it is a bug, as that section says |
 | the same, section 10: `Unknown` absorbs a join | no longer needed. What has not been worked out yet is None, and `Unknown` is never a result |
@@ -121,7 +123,7 @@ Chalk's spec is amended when Chalk takes up its part.
   Chalk has tables of its own. The analysis needs five more facts, of which pvm #906
   lists three.
 - Chalk and B::SoN get `Inf` and `NaN` as pvm has them (Chalk #754).
-- Code that cannot be read does not write or tie a variable it was given. A reference that
+- Code that cannot be read does not tie a variable it was given. A reference that
   comes from such code may still lead to a tied array, so `reftype` does not prove
   it an ArrayRef.
 
