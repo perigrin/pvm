@@ -214,4 +214,47 @@ on 2026-12-27 that everything is in SSA/SSI form, so the two kinds of variable, 
 border most findings of rounds 5 and 6 lay, are now one. The rows marked "answered" above
 were answered in the text before that, and round 7 judges them against the new one.
 
-Round 7 reads the design at the commit that adds this paragraph, and the paper's section at `dfe9935`.
+Round 7 read the design at `8b8410b`, and the paper's section at `dfe9935`.
+
+## Round 7
+
+Participants: C, S, F, G, H, I, J and a fresh reader, K. All recommend **modify**. Every blocking finding held
+from round 6 (S42 to S44, F15, F16, G12, G13, H9 to H11, I7 to I9, J1 to J3) is **released**. All eight keep the one rule on
+versions and find gaps in its lists. Seven looked for an answer that depends on the order of the work. J found one (J7),
+and I another (I15).
+
+| Id | Class | Section | What | Status |
+|---|---|---|---|---|
+| S45, C28, F19, G17, H13, J8 | blocking | operands | perl picks an operand's place before the operator runs; the text read it by its path | answered, not yet released |
+| S46, G16, I14, J9, K5 (b) | blocking | giving out | the condition on overloads was on one bullet of the list | answered, not yet released |
+| K5 (a), (c) | blocking | giving out | an assignment hands its variable on; tied handles are given the variable | answered, not yet released |
+| C29, G18, I13, K6 | blocking | paths | a key can change though its variable is not written | answered, not yet released |
+| C30 | blocking | paths | a graph cannot tell a copy from what it copied, so types differed | answered, not yet released |
+| F19, K3 | blocking | paths | an index from the end names another element after `push` | answered, not yet released |
+| H12, I12, K4 | blocking | versions | `state` was lost in the rewrite | answered, not yet released |
+| K1 | blocking | versions | `my $x;` does not undo what a `BEGIN` wrote | answered, not yet released |
+| F18, K2 | blocking | aliases | the end of an alias, and an alias read from another sub, had no rule | answered, not yet released |
+| F20, H14, J10, S20 (promoted by S, H and J) | blocking | writes at any time | `__DIE__`, and `AUTOLOAD` in place of `DESTROY` | answered, not yet released |
+| J10, S11, C18 (promoted by J) | blocking | calls | a method named at run time, `\&f = \&g`, and a call with no known sub | answered, not yet released |
+| J7 | blocking | ties | a `tie` replaced the type of reads made before it | answered, not yet released |
+| S47 | blocking | overloads | perl drops the result of a `++` overload | answered, not yet released |
+| S48 | blocking | calls | a default may run a sub between two shifts | answered, not yet released |
+| S49 | blocking | classes | `UNIVERSAL` is above every class | answered, not yet released |
+| I15 | blocking | classes | the default class was left out where the argument may be undef | answered, not yet released |
+| I3, J4 (promoted by H) | blocking | ties | tied handles | answered with K5 |
+| S50, H15, J11 | residual | paths | as C29 | answered with it |
+| S51, C31 | residual | writes at any time | string `eval`; `__DIE__` | answered with F20 |
+| C32, I16 | residual | versions | more ways to move elements | answered with F19 |
+| G20 | residual | aliases | as F18 | answered with it |
+| K7 | residual | declarations | `formline` writes its operand; `given-back-check.pl` does not measure that | answered in the text; the measurement is carried |
+| K8 | residual | globs | a scalar written to a glob leaves a glob | carried |
+| C33 | residual | design | what each project has to build is not listed | carried to planning |
+| G19 | residual | arrays | whether the Undef of a hole reaches a variable that `@_` stands for | carried |
+| G21 | residual | design | the trap counts are older than the rewrite, as S25 | carried |
+| S31 | residual | calls | a name with no sub in the text | answered with J10 |
+
+This is the seventh round with blocking findings. They come to about sixteen distinct faults, all but S47, S49, S48 and I15
+in text that the rewrite added or made to carry more. Each was run again on perl 5.44.0 by the drafter, but for S46, S48,
+K6 and the forms of K5 (b) and (c).
+
+Round 8, the last within the bound, reads the design at the commit that adds this section, and the paper's section at `8850d06`.

@@ -144,8 +144,11 @@ the approval:
 | What perl does | What the rules do |
 |---|---|
 | an operand is the variable, read when the operator runs: `($x // 0) + f()` can still add undef, if `f` clears `$x` | `?:`, `//` and their kin give a name for the variable, and a later write joins |
-| a signal handler, a `DESTROY` or a `__WARN__` handler writes at any time | what it may write is in every version of that place |
-| reading a tied variable is a call, and `weaken` lets one become undef by itself | a tied place has no versions; Undef is in every version of a weak one |
+| a signal handler, a `DESTROY` or its `AUTOLOAD`, or a `__WARN__` or `__DIE__` handler writes at any time | what it may write is in every version of that place |
+| perl picks the place of an operand such as `$r->{n}` or `$$r` before the operator runs, though what it holds may still change | such an operand names that place, whatever is then done to `$r` |
+| `state $x = V` runs once, and a `BEGIN` may write a `my` before it runs | after a `state` the variable has all that is ever written to it; after `my $x;` what the `BEGIN` wrote joins |
+| `$h{$k}` can be another element though `$k` was not written, if `$k` is an object with a `""` overload, or `$1` | such a key is never narrowed |
+| reading a tied variable is a call, and `weaken` lets one become undef by itself | what the call gives joins in every read; Undef is in every version of a weak one |
 | one name is many variables, in recursion and in loops | through a reference, a place has all that is ever written to it |
 | an operand may be freed while its operator waits, and perl may crash | none; it is assumed not to happen |
 
