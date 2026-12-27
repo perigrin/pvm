@@ -817,7 +817,7 @@ func TestGrammarBuiltinsShapesAreRDs(t *testing.T) {
 // ...')` a call the use list's FLAG selects; words alone may be separated by commas, `:hint(warnings)`, and a word in
 // quotes is the word. A .tpm governs where present, so these are the module's whole hint set. A hint pragma the
 // loader does not tag (utf8) is read, for the loader to make a gap of; a :hint on any sub but import, a module that is
-// no hint pragma, no pragma at all, or a qw list is an error that drops that tag.
+// no hint pragma, no pragma at all, or a qw list is an error that drops that tag. `:hint(none)`, alone, sets none.
 func TestTpmHintTags(t *testing.T) {
 	f := readFacts(t, `package Hinty;
 sub import :hint('feature signatures say') :hint("no strict 'refs'") :hint(warnings) :hint('-async => feature try') :hint(utf8) :hint("'-a' => feature say") (Str $class: List @args) Void;
@@ -846,6 +846,17 @@ sub f :hint(feature, say);
 	}
 	if len(bad.Packages["Bad"].Hints) != 0 || len(bad.Errors) != 5 {
 		t.Errorf("hints %+v, errors %v; want none read and five errors", bad.Packages["Bad"].Hints, bad.Errors)
+	}
+	none := readFacts(t, "package None;\nsub import :hint(none) (Str $class: List @args) Void;\n").Packages["None"]
+	if !none.SetsNoHint || len(none.Hints) != 0 || f.Packages["Hinty"].SetsNoHint {
+		t.Errorf("SetsNoHint %v, hints %+v; want it set by :hint(none) alone", none.SetsNoHint, none.Hints)
+	}
+	both, err := ReadFacts([]byte("package Both;\nsub import :hint(none) :hint(strict);\nsub f :hint(none);\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if both.Packages["Both"].SetsNoHint || len(both.Errors) != 2 {
+		t.Errorf("errors %v; want one for :hint(none) beside another :hint, and one for it on a sub that is no import", both.Errors)
 	}
 }
 

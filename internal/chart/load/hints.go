@@ -204,6 +204,8 @@ func (s *session) importHints(module string, facts *Facts, names []string, liter
 // source is what the source of module, behind a .tpm that states no :hint, shows of hints, and the session it is read
 // in: one apart from s, so that nothing else the source shows is recorded. It is read once, on @INC as it stands then.
 //
+// A .tpm's `:hint(none)` answers where it is certain perl loads its own module: its source is not read.
+//
 // That a source shows no hint is held in the cache, under all the session it was read in had asked for: the modules, the
 // perl, and @INC and the working directory at each. It is taken from there while each file it rests on is as it was.
 // Such an answer needs nothing of the session, so the source is read after all only where another is, whose modules find
@@ -221,6 +223,12 @@ func (s *session) source(module string) (src *session, got sourceHints) {
 	}
 	defer func() { src.shown = src.shown || s != src && !got.none() }()
 	if got, ok := src.sourced[module]; ok {
+		return src, got
+	}
+	if e := s.read[module]; e != nil && e.facts != nil && e.facts.setsNoHint && s.whole && s.partial == "" && len(s.inc.Default) > 0 && s.perls(module) {
+		// its .tpm says so of perl's own module, and not of a project's of that name, which a directory not known may hold
+		src.sourced[module] = got
+		src.hintsKey += fmt.Sprintf("%q sets none\n", module) // a source read after it finds this
 		return src, got
 	}
 	front, back, whole, partial, cwd, cwdUnknown := s.front, s.back, s.whole, s.partial, s.cwd, s.cwdUnknown

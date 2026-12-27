@@ -46,6 +46,8 @@ type Package struct {
 	Operators, Relations []Operator
 	// Hints are the hint calls the package's import makes on its caller's compiling scope, from `:hint(...)`.
 	Hints []Hint
+	// SetsNoHint is whether its import is marked `:hint(none)`: loading it, its import and its unimport set no hint.
+	SetsNoHint bool
 	// FailureUndef are the subs a candidate of which returns `Maybe[T]`: T, or an Undef the sub gives only when it
 	// fails. Its Signatures carry T|Undef, as RD reads `Maybe[T]`; this is what tells that Undef from normal use's.
 	FailureUndef map[string]bool
@@ -403,7 +405,12 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 		if a.name != "hint" {
 			continue
 		}
-		h, err := readHint(a.args)
+		none := strings.Trim(strings.TrimSpace(a.args), `'"`) == "none"
+		var h Hint
+		var err error
+		if !none {
+			h, err = readHint(a.args)
+		}
 		if err == nil && name != "import" {
 			err = errors.New(":hint marks only import")
 		}
@@ -411,7 +418,15 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 			r.errorf("sub %s: %w", name, err)
 			continue
 		}
-		p.Hints = append(p.Hints, h)
+		if none {
+			p.SetsNoHint = true
+		} else {
+			p.Hints = append(p.Hints, h)
+		}
+	}
+	if p.SetsNoHint && len(p.Hints) > 0 {
+		r.errorf("sub %s: :hint(none) stands beside another :hint", name)
+		p.SetsNoHint = false
 	}
 	syntax, isSyntax := Syntax{}, false
 	for _, a := range attrs {

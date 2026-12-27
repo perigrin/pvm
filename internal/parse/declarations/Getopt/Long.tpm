@@ -21,7 +21,7 @@ package Getopt::Long;
 # 01a15baf, not a module-specific rule. $class is the invocant, so
 # the colon keeps the derived prototype none, matching perl's
 # (prototype() on Getopt::Long::import is undef).
-sub import (Str $class: List @args) Void;
+sub import :hint(none) (Str $class: List @args) Void;
 
 # Measured on 5.42.0: a bare `use Getopt::Long;` installs GetOptions and
 # these three; Configure, HelpMessage, VersionMessage,

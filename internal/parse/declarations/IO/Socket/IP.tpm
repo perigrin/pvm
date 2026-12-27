@@ -19,7 +19,7 @@ package IO::Socket::IP;
 # import()"), any list here installs all 170, the right answer for
 # "-register" and an over-install for a named list until the export
 # syntax can state this import (issue 01a15f6b).
-sub import (Str $class: List @args) Void;
+sub import :hint(none) (Str $class: List @args) Void;
 
 # 161 of the 170 live only in IO::Socket's own package, not in
 # IO::Socket::IP's (measured: IO::Socket.pm's file-scope `use Socket;`

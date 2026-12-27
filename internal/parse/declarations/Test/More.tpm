@@ -24,7 +24,7 @@ package Test::More;
 # Test::Builder::Module::_strip_imports dereferences the value paired
 # with the import key as an array (`@{ $list->[$idx+1] }`), so the
 # value, not only the key, is part of what perl passes there.
-sub import (Str $class: ArrayRef $import = undef, List @plan) Void;
+sub import :hint(none) (Str $class: ArrayRef $import = undef, List @plan) Void;
 our Str|Undef $TODO :export;
 
 # BAIL_OUT exits the whole test run: measured on 5.42.0, it calls
