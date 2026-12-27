@@ -260,3 +260,32 @@ Round 8, the last within the bound, reads the design at the commit that adds thi
 
 perigrin stopped round 8 on 2026-12-27 before anyone reported, and then ruled on what decides the types where Perl and
 perl differ. The subject has changed for that ruling, so round 8, if it is run, reads a later revision than the one above.
+
+## Round 8
+
+Round 8 was started again at perigrin's word, on the design at `0122c4e` and the paper's section at `0694c56`. The eight earlier
+participants could not be resumed after the stop, so their open findings are **raiser absent**. Three new
+participants, M, N and O, derived each of them again from its evidence, and L read without the earlier findings. All four recommend **modify**.
+
+**No finding of round 7 was reproduced** at `0694c56`, each for the programs its raiser gave. That is not a release by the raiser.
+
+| Id | Class | Section | What | Status |
+|---|---|---|---|---|
+| M1, N2 | blocking | calls | "a call with no known sub cannot be read" is asked of the whole call, so a wider input can give a narrower type, and the answer depends on the order of the work | held |
+| N1, O1 | blocking | paths | two copies of `$1` count as one key | held |
+| M3, N3, O2, O3 | blocking | a variable changed twice | the old value is lost where no write ran; two marks in the suite disagree with the rule; "statement" takes in a `for (;;)` | held |
+| L1 | blocking | order of work | perl runs the right side of `=` first, against perlop's general rule; the text does not say so | held |
+| L2 | blocking | references | what a reference from a declared module leads to has no type but Undef; a CodeRef from `can` leads nowhere | held |
+| O4 | blocking | constants | whether `60*60*24` is folded is said in two ways | held |
+| O5 | blocking | paths | whether `$h{$k}` keeps its type after a test of `$k` is not settled | held |
+| O6 | blocking | Perl and perl | four rows say "perl" where the documentation speaks, and no ruling covers perl doing something else than is documented | held |
+| M2 | blocking | calls | a call among the values before `@_` may write an argument | held |
+| M4 | blocking | classes | every class also has `import` and `unimport` | held |
+| L3 | blocking | paths | an overloaded dereference may give another container each time | held |
+| M5 to M7, L4 to L6, N4, N5, O7, O8 | residual | several | in the reports | carried |
+
+No residual was promoted. M and N looked for a rule that a wider input makes narrower, and found only M1. The drafter ran the programs of
+N1, L1, L2, O3, M4, L3 and M2 again, with the results reported.
+
+The bound of eight rounds is reached **without convergence**. Every round had blocking findings. Whether to stop or to go on is
+perigrin's decision.
