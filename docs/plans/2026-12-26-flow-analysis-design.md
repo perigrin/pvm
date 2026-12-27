@@ -49,6 +49,8 @@ All perigrin's, 2026-12-26, in their words.
   "We can assume the contract holds unless we know it doesn't" (2026-12-27). The
   contract: an operator gives what it normally gives, or an object, and replaces no
   operand.
+- On an overload that breaks it: "So when someone writes "overload '+' => sub { 'nope'
+  };" we can throw a fit then for violating the contract" (2026-12-27)
 - On types written in the code, as `my Num $presents = "a pony"`: "Yeah this will be
   Typed Perl and we will have a much more robust type system" (2026-12-27)
 - On which perl: "Everything needs to be verified against perl 5.44 â¦ but CORE.tpm was
