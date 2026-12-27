@@ -1130,15 +1130,6 @@ func (r *resolver) statementEnd(at int) int {
 	return len(r.src)
 }
 
-// StatementEnd is the byte after the statement of src starting at byte at, as statementEnd reads it from the chart's
-// tokens: for a caller converting a fact that gives where its statement starts into one
-// that applies from where it ends.
-func StatementEnd(tab *grammar.Tables, src []byte, at int) int {
-	s, _ := lex.Lex(src, tab.Tokens)
-	r := &resolver{tab: tab, s: s, src: src, n: len(s.Tokens)}
-	return r.statementEnd(at)
-}
-
 // prune unlinks every alternative a dropped reading leaves without a
 // derivation. It returns -1 where the root keeps one, else the byte of the dropped reading that stops the alternatives
 // that get furthest, as perl's own error stands where its one parse stops: the `block` of `sub f { block 'a' => 1 }`,

@@ -88,7 +88,7 @@ The chart's grammar and its LR(0) tables.
   the precedence tokens `CORE.tpm` does not declare (anchored by a named
   `CORE.tpm` operator) and `boundTerminals`, the terminals bound by name to a
   `CORE.tpm` operator or sub.
-- `generate_core.go`, `coreshapes.go`, `versions.go`, `plugop.go`: the derived
+- `generate_core.go`, `versions.go`, `plugop.go`: the derived
   classes: operators and levels from `CORE.tpm`, builtins by shape, the
   version tokens after `package`, `use` and `no`, and a library operator's
   level to the `PLUGIN_*` terminal toke.c gives it.

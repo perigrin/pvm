@@ -73,8 +73,7 @@ $ perl -MO=Concise,-exec -e 'sub f{}    my @a; f(@a)'    # srefgen ABSENT
 Perl reports how it parsed something. So "did we parse this the way perl did?"
 is a measurement, not an opinion. A parser that does not track prototypes
 produces **identical, error-free trees** for those two programs — one of them
-is wrong, and coverage scores both as a success
-(`internal/parseoracle/fidelity_test.go`).
+is wrong, and coverage scores both as a success.
 
 **3. The parser is the latency problem, not the type checker.** Measured on
 perl5/lib, parse costs 20-50× `Analyze`:

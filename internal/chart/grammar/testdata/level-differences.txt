@@ -1,5 +1,5 @@
 # The grammar's precedence levels (generated from CORE.tpm, the committed derivation's) against chapter 4's level table: every
-# level they do not agree on, `level N<TAB>grammar: ..<TAB>chapter 4: ..<TAB>parse: ..<TAB># reason`.
+# level they do not agree on, `level N<TAB>grammar: ..<TAB>chapter 4: ..<TAB># reason`.
 # Reviewed; TestLevelDifferences holds the computed differences equal to this list. Associativity agrees with chapter 4 on all 32 levels.
 level 4	grammar: left OROP PLUGIN_LOGICAL_OR_LOW_OP	chapter 4: left OROP	# chapter 4 leaves out the level's PLUGIN_* token, an XS infix plugin's, which perly.y declares here
 level 5	grammar: left ANDOP PLUGIN_LOGICAL_AND_LOW_OP	chapter 4: left ANDOP	# chapter 4 leaves out the level's PLUGIN_* token, an XS infix plugin's, which perly.y declares here
