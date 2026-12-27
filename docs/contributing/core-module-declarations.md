@@ -181,11 +181,12 @@ its `unimport` all leave the caller's hints alone, say so with `:hint(none)`:
 sub import :hint(none) (Str $class: ArrayRef $import = undef, List @plan) Void;
 ```
 
-It stands alone: another `:hint` beside it is an error. The loader takes it for
-perl's own module, one that no directory ahead of perl's library directories
-holds a file for, and then does not read the module's source. That is what
-keeps `use Test::More` from reading 45 files. A project's own module of the
-same name gets no such statement.
+It stands alone: another `:hint` beside it is an error. The loader takes it
+where it is certain that perl loads its own module: all of `@INC` is known at
+the `use`, and no directory ahead of perl's library directories holds a file of
+that name. It then does not read the module's source, which is what keeps
+`use Test::More` from reading 45 files. Elsewhere, as after a `use lib` of a
+computed directory, the source is read as if there were no mark.
 
 A declared `import` with no `:hint` states nothing about hints: they are read
 from the module's source, and are a gap where that cannot be read. A `.tpm`

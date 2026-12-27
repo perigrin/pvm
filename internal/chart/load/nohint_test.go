@@ -21,7 +21,7 @@ func TestTpmStatesNoHints(t *testing.T) {
 		"Out.pm": "package Out;\nuse Lite ();\nsub import { Lite->import }\n1;\n"})
 	load := func(mark, src string, inc INC) (*Result, int) {
 		decl := func(name string) ([]byte, bool) {
-			return []byte("package Lite;\nsub import" + mark + " (Str $class: List @args) Void;\nsub get :export;\n"), name == "Lite"
+			return []byte("package " + name + ";\nsub import" + mark + " (Str $class: List @args) Void;\nsub get :export;\n"), name == "Lite" || name == "Other"
 		}
 		s := newSession(inc, decl)
 		s.cache = NewModuleCache()
@@ -48,6 +48,29 @@ func TestTpmStatesNoHints(t *testing.T) {
 	perls.Default = []string{modules(t, map[string]string{"lib.pm": "package lib;\n1;\n"})}
 	if res, _ := load(" :hint(none)", "use lib '"+says+"';\nuse Lite;\n", perls); len(res.Hints) == 0 {
 		t.Error("a project's own under use lib: no hints; want the source's")
+	}
+	// perl may find another where not all of @INC is known, so the source is read; where all is, it is not
+	perls = INC{Include: []string{t.TempDir()}, Default: []string{says, perlLib}, Known: true, Version: "5.042000"}
+	for edit, reads := range map[string]bool{
+		"use lib $ENV{A} || 'own';":                   true,
+		"use lib own() . '/lib';":                     true,
+		"BEGIN { unshift @INC, $ENV{A} || 'own' }":    true,
+		"BEGIN { @INC = grep { !/zz/ } 'own', @INC }": true,
+		"BEGIN { unshift @INC, sub { return unless $_[1] eq 'Lite.pm'; open my $h, '<', 'own/Lite.pm'; $h } }": true,
+		"":                                false,
+		"use lib '" + t.TempDir() + "';":  false,
+		"use lib 'lib', 't/lib';":         false,
+		"BEGIN { unshift @INC, 't/lib' }": false,
+	} {
+		if res, sourced := load(" :hint(none)", edit+"\nuse Lite;\n", perls); (sourced > 0) != reads || (len(res.Hints)+len(hintGaps(res)) > 0) != reads {
+			t.Errorf("%s: %d sources read, hints %+v, gaps %q; want the source read: %v", edit, sourced, res.Hints, hintGaps(res), reads)
+		}
+	}
+	// autouse in a module names it before the project's directory is on @INC, and loads nothing
+	names := modules(t, map[string]string{"autouse.pm": "package autouse;\n1;\n", "Names.pm": "package Names;\nuse Other ();\nuse autouse 'Lite' => qw(get($));\n1;\n"})
+	perls = INC{Include: []string{names}, Default: []string{perlLib}, Known: true, Version: "5.042000"}
+	if res, _ := load(" :hint(none)", "use Names ();\nuse lib '"+says+"';\nuse Lite;\n", perls); len(res.Hints) == 0 {
+		t.Error("a project's own, named before it is on @INC: no hints; want the source's")
 	}
 }
 

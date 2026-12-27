@@ -519,10 +519,6 @@ func (s *session) module(name string) *entry {
 		if err != nil {
 			return refused("what psc knows of " + name + " cannot be read")
 		}
-		if f.setsNoHint && len(s.inc.Default) > 0 && s.perls(name) {
-			// what the .tpm says is so of perl's own module, and not of a project's of that name
-			f.hintless, f.hintSubs = false, nil
-		}
 		e.facts = f
 		e.facts.stashes = []string{lex.AnyStash} // it does not say which packages loading the module makes
 	} else {
