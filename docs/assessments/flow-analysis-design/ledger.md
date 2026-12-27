@@ -405,7 +405,19 @@ perl 5.44.0. All do what the review says but one: under `use integer`, `++` of 2
 By its own count, 252 of the 287 programs there were then can be turned into a graph today, 34 are refused by name and one crashes the compiler. It compared no types. The analysis is to be built in B::SoN, and
 Chalk is to read finished types.
 
+### Chalk and B::SoN, second look
+
+Read paper `8669867`. Recommends **modify**, and would accept with N1 to N3 put right. It releases B1 to B7 and R1 to R5, B1 with its own remark on `++` withdrawn. The author ran its
+programs on perl 5.44.0, and all of them do what it says. The answers are in paper `fe68fff`, each with a program; the reviewer has not read them.
+
+| Id | Class | Subject | Finding | Status |
+|---|---|---|---|---|
+| N1 | blocking | elements | two constant indexes of `@_`, or two refaliased elements, may be one variable, and an index is a whole number; the correction for C-a gave too narrow a type there | answered; the author found the same for refaliased elements of a hash |
+| N2 | blocking | proofs | `$x->$m` with a CodeRef in `$m` takes any invocant and proves nothing; `defined &$x` is no call | answered |
+| N3 | blocking | constants | a constant may get its value while the program is compiled, which a reader of source cannot know | answered as proposed: it is an input |
+| N4 | residual | `next::method` | is there only if `mro` is loaded, which its case did not do | answered. The author ran every case without the test program, and no other depends on it |
+
 ### What the author did with both
 
 30 programs joined the paper's tests, which are now 317. All pass on perl 5.44.0. The throwaway program that applies the rules has the new ones as well: it gives the expected type at every
-mark, in six orders of work. No earlier expectation had to change. Nobody but the author has read the corrected text.
+mark, in six orders of work. No earlier expectation had to change. The second look added seven programs, so there are 324. The pvm session has not read the corrected text yet.
