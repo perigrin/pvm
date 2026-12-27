@@ -418,8 +418,8 @@ func TestLoaderTopLevelHintCalls(t *testing.T) {
 // TestLoaderTpmWithoutHintIsGap: a .tpm that declares an import with no :hint says nothing of the hints that import
 // sets, so a use that calls it records a loader gap, taken as absent (perigrin's ruling "Hints a shipped .tpm cannot
 // yet carry", 2026-12-14: "read a .tpm import with no :hint as a loader gap at the use rather than as setting none").
-// Moose and Moose::Role turn on strict and warnings through Moose::Exporter's import, and their .tpm files cannot say
-// so while RD reads them. `use M ()` calls no import, so it has no gap, and a .tpm declaring no import keeps
+// Moose and Moose::Role turn on strict and warnings through Moose::Exporter's import, and their .tpm files do not
+// say so yet. `use M ()` calls no import, so it has no gap, and a .tpm declaring no import keeps
 // Exporter's, which sets none (on 5.42.0, `use List::Util` leaves $^H, %^H and ${^WARNING_BITS} unchanged).
 func TestLoaderTpmWithoutHintIsGap(t *testing.T) {
 	for _, m := range []string{"Moose", "Moose::Role"} {

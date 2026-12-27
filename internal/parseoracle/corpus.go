@@ -265,7 +265,7 @@ type PinMismatchError struct {
 
 func (e *PinMismatchError) Error() string {
 	return fmt.Sprintf("corpus pin mismatch: %s is %q but the pin records %q — "+
-		"re-baseline deliberately rather than measuring across the skew",
+		"re-pin deliberately rather than measuring across the skew",
 		e.Field, e.Actual, e.Pinned)
 }
 
@@ -360,11 +360,8 @@ func ReadPin(path string) (Pin, error) {
 // is the perl that measured, never PATH's: the perl first on PATH need not
 // be the one the oracle ran.
 //
-// This is the half that was missing. The sweep read the pin from the file and
-// handed it straight back to CheckPin, which compared the pin to a copy of
-// itself and could not fail -- a guard with no input. The first real CI run
-// went green through that check on a perl whose build differed from the
-// baseline's, and only the verdict comparison downstream noticed.
+// CheckPin needs an observed pin: handed the file's own, it compares the pin
+// to a copy of itself and cannot fail.
 func ObservePin(ctx context.Context, perl, revision string) (Pin, error) {
 	out, err := exec.CommandContext(ctx, perl,
 		"-e", `print "$]\n", ($Config::Config{useithreads} // ""), "\n"`,
@@ -383,7 +380,7 @@ func ObservePin(ctx context.Context, perl, revision string) (Pin, error) {
 	}, nil
 }
 
-// WritePin renders a pin in the form ReadPin parses, so a re-baseline can
+// WritePin renders a pin in the form ReadPin parses, so a new pin can
 // regenerate the file rather than inviting a hand edit that drops a field.
 func WritePin(path string, pin Pin) error {
 	body := fmt.Sprintf(`# ABOUTME: Pins the corpus measurement to one interpreter build and one corpus revision.
@@ -394,7 +391,7 @@ func WritePin(path string, pin Pin) error {
 # genuine syntax error here rather than a parser bug. threads is here because
 # $] does not carry it: three files skip_all inside BEGIN without threads, so
 # perl exits during compilation and builds no optree. Change any value only as
-# a deliberate re-baseline.
+# a deliberate re-pin.
 
 interpreter = %s
 revision    = %s
@@ -407,7 +404,7 @@ threads     = %s
 //
 // The distinction is the whole point of classifying stderr. An exit status
 // cannot tell "your parser is wrong" from "this machine lacks Config.pm", and
-// a ratchet built on exit status encodes the second as though it were the
+// a measurement built on exit status encodes the second as though it were the
 // first — which is how a broken shim was once read as evidence that Perl is
 // hard to parse.
 type FailureKind int

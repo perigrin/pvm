@@ -2518,7 +2518,7 @@ func (e effect) decide(of func(a effect) (subDef, bool), unread bool) subDef {
 	return all[0]
 }
 
-// subOf is a glob alias target's sub, as RD's aliasTarget finds it: CORE's, an import in scope at the block, a sub the
+// subOf is a glob alias target's sub: CORE's, an import in scope at the block, a sub the
 // file declares before it or one a loaded module defines; ok is false where there is none.
 func (s *session) subOf(sc *fileScope, st *statements, target string, blk beginBlock) (d subDef, ok bool) {
 	if name, ok := strings.CutPrefix(target, "CORE::"); ok {

@@ -520,8 +520,8 @@ type declaredAs struct {
 	at    int
 }
 
-// declaredAt is the entry of a sub declared at byte at. Without replaced nothing reads the byte, and it stays 0, so that a
-// checkpoint after an edit still equals the one before it (TokenCache).
+// declaredAt is the entry of a sub declared at byte at. Without replaced nothing reads the byte, and it stays 0, so that
+// states that lex alike compare equal.
 func (l *lexer) declaredAt(p subProto, at int) declaredAs {
 	if l.replaced == nil {
 		at = 0

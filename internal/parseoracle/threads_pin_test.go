@@ -16,7 +16,7 @@ import (
 //
 // The runner installed perl 5.042000, matching the pin exactly, and the
 // interpreter check passed. But that perl was built `useithreads=undef` while
-// the baseline was measured on `useithreads=define`, and three corpus files
+// the pin records `useithreads=define`, and three corpus files
 // call `skip_all` inside a BEGIN block when threads are absent:
 //
 //	class/threads.t: exact -> no-answer
@@ -41,7 +41,7 @@ func TestPinCatchesThreadsSkew(t *testing.T) {
 	// The runner's perl: same version, same corpus, different build.
 	err := pinned.Check("5.042000", "94e5086608bcf1d01cd2d836f11ca8378a3320b6", false)
 	if err == nil {
-		t.Fatal("Check accepted a non-threaded perl against a threaded baseline: " +
+		t.Fatal("Check accepted a non-threaded perl against a threaded pin: " +
 			"three corpus files parse differently across that skew, and the pin " +
 			"exists precisely so a measurement is not taken across one")
 	}

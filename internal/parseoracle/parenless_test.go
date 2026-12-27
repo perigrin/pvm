@@ -20,11 +20,8 @@ import (
 // and refuses the other. That is the whole rule a parser needs: "declared
 // before the call site", and nothing at the call site can answer it.
 //
-// WHY THIS IS AN ORACLE FIXTURE rather than a parse test. `internal/parse`
-// tests what our parser does with these sources, which is only half the
-// claim; the other half is that perl draws the line exactly there, and only
-// perl can say so. Our parser cannot be scored `wider` or WRONG against a
-// boundary nobody measured.
+// WHY THIS IS AN ORACLE FIXTURE rather than a parse test: perl draws the
+// line exactly there, and only perl can say so.
 //
 // WHY `Facts.OK` AND NOT A Verdict. CompareFacts returns BucketNoAnswer the
 // moment `!oracle.OK` -- deliberately, so a subject is never blamed for

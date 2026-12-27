@@ -1,4 +1,4 @@
-// ABOUTME: Tests the lexer's opt-in branching mode: off for Tokenize and RD, both segmentations at each branch point,
+// ABOUTME: Tests the lexer's opt-in branching mode: off for Tokenize, both segmentations at each branch point,
 // ABOUTME: a rejoin that reads the tokens behind the cursor, and a bound on how far a branch is followed before it is closed.
 
 package lexer
@@ -88,31 +88,25 @@ func tokenDigest(toks []Token) string {
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
-// rdBarewordOps is the bareword operators RD lexes with, CORE.tpm's `=>`:
-// internal/parse's coreBarewordOperators, which internal/chart/tpm's
-// TestLexerBarewordOperatorsAreCores holds BarewordOperators to.
-var rdBarewordOps = BarewordOperators
-
-// rdDigests are the digests of RD's lexes of src, with rdBarewordOps:
-// TokenizeBarewords (Parse's), Checkpoints' tokens and checkpoint bytes
-// (NewTokenCache's, incremental parsing's), and Resume from the middle
-// checkpoint.
-func rdDigests(src []byte) string {
-	toks, cps := Checkpoints(src, StartStateBarewords(rdBarewordOps))
+// resumeDigests are the digests of the lexes of src with BarewordOperators:
+// TokenizeBarewords, Checkpoints' tokens and checkpoint bytes, and Resume
+// from the middle checkpoint.
+func resumeDigests(src []byte) string {
+	toks, cps := Checkpoints(src, StartStateBarewords(BarewordOperators))
 	var at []int
 	for _, cp := range cps {
 		at = append(at, cp.Byte)
 	}
 	h := sha256.New()
 	fmt.Fprintf(h, "%s %v", tokenDigest(toks), at)
-	return tokenDigest(TokenizeBarewords(src, rdBarewordOps)) + "\t" + hex.EncodeToString(h.Sum(nil))[:16] + "\t" +
+	return tokenDigest(TokenizeBarewords(src, BarewordOperators)) + "\t" + hex.EncodeToString(h.Sum(nil))[:16] + "\t" +
 		tokenDigest(Resume(src, cps[len(cps)/2]))
 }
 
 // TestLexerModeOffTokensUnchanged: with the branching mode off, Tokenize,
-// TokenizeTyped and RD's lexes (rdDigests) give every file of the three
+// TokenizeTyped and resumeDigests' lexes give every file of the three
 // corpora the tokens they gave at 100d59c8, before the mode existed.
-// TokenCache.Edit's re-lex is not held. testdata/mode-off-tokens.golden was
+// testdata/mode-off-tokens.golden was
 // written at 100d59c8 by this file's digests over the same corpora; it is
 // never regenerated from a later lexer, since that would compare the lexer
 // with itself.
@@ -145,7 +139,7 @@ func TestLexerModeOffTokensUnchanged(t *testing.T) {
 			}
 			delete(want, key)
 			n++
-			if got := tokenDigest(Tokenize(src)) + "\t" + tokenDigest(TokenizeTyped(src)) + "\t" + rdDigests(src); got != w {
+			if got := tokenDigest(Tokenize(src)) + "\t" + tokenDigest(TokenizeTyped(src)) + "\t" + resumeDigests(src); got != w {
 				t.Errorf("%s/%s: mode-off tokens differ from 100d59c8's (Tokenize, TokenizeTyped, TokenizeBarewords, Checkpoints, Resume digests %s, want %s)", c.name, f, got, w)
 			}
 		}

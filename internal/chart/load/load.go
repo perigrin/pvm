@@ -2,7 +2,7 @@
 // ABOUTME: Modules come from an embedded .tpm or their source parsed by the chart; what is not read is unread, never guessed.
 
 // Package load resolves a file's `use` statements to what they import (M1a §5.4): from a module's embedded `.tpm`
-// where one exists, otherwise from its source parsed by the chart, as RD's moduleFacts reads it. The forest never
+// where one exists, otherwise from its source parsed by the chart. The forest never
 // loads a module (§5.5); its caller puts the result in scope. A module is read at most once per Load, and nothing
 // outlives the call but what a ModuleCache holds.
 package load

@@ -1,16 +1,12 @@
 // ABOUTME: Tests the corpus runner: bucket totals, environmental exclusion, determinism, and the WRONG list.
-// ABOUTME: The default run touches a six-file fixture; the full corpus sweep is opt-in behind -parseoracle.corpus.
+// ABOUTME: The default run touches a six-file fixture; its subject is perl itself, through testdata/perl_subject.pl.
 
 package parseoracle_test
 
 import (
 	"context"
-	"flag"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -18,110 +14,19 @@ import (
 	"tamarou.com/pvm/internal/parseoracle"
 )
 
-// corpusSweep opts into the full 620-file measurement. It is a flag rather
-// than the default because an AC bounds the default run at ten seconds, and
-// the whole corpus needs rather more than that.
-var corpusSweep = flag.Bool("parseoracle.corpus", false,
-	"run the oracle across the whole perl5 corpus and print the fidelity table")
-
-// TestCorpusSweep is the milestone's deliverable: how often our parser agrees
-// with perl across perl's own test suite. Opt in with
-//
-//	go test ./internal/parseoracle/ -run TestCorpusSweep -parseoracle.corpus -v
-//
-// A shim is built into a temp dir, because t/test.pl clears @INC and unshifts
-// ../lib: without a populated shim, 498 of 620 files report false failures.
-// $PARSEORACLE_SHIM reuses an already-built one.
-func TestCorpusSweep(t *testing.T) {
-	if !*corpusSweep {
-		t.Skip("full corpus sweep: pass -parseoracle.corpus")
-	}
-
-	perl, shimT := sweepShim(t)
-
-	// Paths are relative to the shim's t/, matching how perl's tests refer to
-	// each other and how the report's file names read.
-	var files []string
-	err := filepath.WalkDir(shimT, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if !d.IsDir() && strings.HasSuffix(path, ".t") {
-			rel, err := filepath.Rel(shimT, path)
-			if err != nil {
-				return err
-			}
-			files = append(files, rel)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walking the corpus: %v", err)
-	}
-	sort.Strings(files)
-
-	start := time.Now()
-	// The timeout has to come from the environment here too. Without it this
-	// sweep runs on DefaultTimeout, and op/taint.t at ~48s has under 2x
-	// headroom against 60s -- so a busy machine records a timeout, the file
-	// leaves the denominator, and the rate is computed over a corpus that
-	// quietly lost a member. Measured: this sweep reported 592 measured and
-	// 2 runner errors while PARSEORACLE_TIMEOUT=480s was set and ignored.
-	report, err := parseoracle.Run(context.Background(), files,
-		parseoracle.RunOptions{Dir: shimT, Timeout: sweepTimeout(t), Perl: perl})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	elapsed := time.Since(start)
-
-	t.Logf("full corpus run: %d files in %s across %d workers\n%s",
-		len(files), elapsed.Round(time.Millisecond), runtime.NumCPU(), report)
-
-	// A ceiling on WRONG is not enough on its own -- see ExactRate's comment.
-	// Both are asserted so a failure names which one moved.
-	if wrong := report.Wrong(); len(wrong) > 0 {
-		t.Errorf("%d file(s) committed to a parse perl did not make: %v", len(wrong), wrong)
-	}
-	if rate := report.ExactRate(); rate <= 0 {
-		t.Errorf("exact rate is %v: a parser that never agrees exactly is not "+
-			"vindicated by a WRONG count of zero", rate)
-	}
-}
-
-// sweepShim is the perl TestCorpusSweep measures with and the t/ of a shim
-// built for it. The perl is PATH's, so the sweep holds to no pin: it
-// reports what that perl says. A shim is built into a temp dir, or
-// $PARSEORACLE_SHIM reuses one -- but only one stamped for that perl and
-// corpus.pin's revision, since its lib/ is the library the perl reads. A
-// shared shim stamped for another perl is skipped, never rebuilt here.
-func sweepShim(t *testing.T) (perl, shimT string) {
+// perlSubject is perl as a subject, through testdata/perl_subject.pl. It resolves
+// every prototype itself, so it is exact on each file that compiles.
+func perlSubject(t *testing.T) *parseoracle.Subject {
 	t.Helper()
-	perl = "perl"
-	pin, err := parseoracle.ReadPin(filepath.Join("testdata", "corpus.pin"))
+	script, err := filepath.Abs(filepath.Join("testdata", "perl_subject.pl"))
 	if err != nil {
-		t.Fatalf("ReadPin: %v", err)
+		t.Fatal(err)
 	}
-	built, err := parseoracle.ObservePin(context.Background(), perl, pin.Revision)
-	if err != nil {
-		t.Skipf("no perl on PATH to sweep with: %v", err)
-	}
-	shim := os.Getenv("PARSEORACLE_SHIM")
-	if shim == "" {
-		shim = t.TempDir()
-		if err := parseoracle.BuildShim(perl, corpusRoot(t), shim, pin.Revision); err != nil {
-			t.Fatalf("BuildShim: %v", err)
-		}
-	}
-	if !parseoracle.ShimReady(shim, built) {
-		t.Skipf("the shim at %s is not stamped for the PATH perl (%s, threads %t) at revision %s",
-			shim, built.Interpreter, built.Threads, built.Revision)
-	}
-	return perl, filepath.Join(shim, "t")
+	return &parseoracle.Subject{Command: []string{"perl", script}}
 }
 
 // fixtureCorpus is the six-file corpus the default test run measures. It is
-// deliberately tiny: the full 620-file sweep is opt-in, because an AC requires
-// this test to finish inside ten seconds.
+// deliberately tiny, so the runner's tests finish inside ten seconds.
 func fixtureCorpus(t *testing.T) []string {
 	t.Helper()
 
@@ -144,12 +49,14 @@ func fixtureCorpus(t *testing.T) []string {
 }
 
 // TestCorpusRun is the runner's fixture test, and the AC that bounds the
-// default run's cost. Six files, every bucket represented, under ten seconds.
+// default run's cost. Six files, exact and no-answer both represented, under ten
+// seconds; TestHedgeAtTheStatementIsWider and TestReportNamesWrongFiles hold the
+// other two buckets.
 func TestCorpusRun(t *testing.T) {
 	requirePOSIXOracle(t)
 	files := fixtureCorpus(t)
 
-	report, err := parseoracle.Run(context.Background(), files, parseoracle.RunOptions{Subject: goSubject(t)})
+	report, err := parseoracle.Run(context.Background(), files, parseoracle.RunOptions{Subject: perlSubject(t)})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -164,15 +71,15 @@ func TestCorpusRun(t *testing.T) {
 		t.Errorf("bucket totals sum to %d but %d files were measured", report.Totals.Sum(), got)
 	}
 
-	// The fixture was built so each bucket is exercised. A runner that
-	// reports one bucket for everything would still pass a count check.
+	// A runner that reports one bucket for everything would still pass a
+	// count check.
 	for _, want := range []struct {
 		file   string
 		bucket parseoracle.Bucket
 	}{
 		{"exact.pl", parseoracle.BucketExact},
 		{"explicit_ref.pl", parseoracle.BucketExact},
-		{"wider.pl", parseoracle.BucketWider},
+		{"wider.pl", parseoracle.BucketExact},
 		{"noanswer.pl", parseoracle.BucketNoAnswer},
 	} {
 		r := findResult(t, report, want.file)
@@ -203,7 +110,7 @@ func TestRunExcludesEnvironmental(t *testing.T) {
 	requirePOSIXOracle(t)
 	files := fixtureCorpus(t)
 
-	report, err := parseoracle.Run(context.Background(), files, parseoracle.RunOptions{Subject: goSubject(t)})
+	report, err := parseoracle.Run(context.Background(), files, parseoracle.RunOptions{Subject: perlSubject(t)})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -237,11 +144,11 @@ func TestRunIsDeterministic(t *testing.T) {
 	requirePOSIXOracle(t)
 	files := fixtureCorpus(t)
 
-	first, err := parseoracle.Run(context.Background(), files, parseoracle.RunOptions{Subject: goSubject(t)})
+	first, err := parseoracle.Run(context.Background(), files, parseoracle.RunOptions{Subject: perlSubject(t)})
 	if err != nil {
 		t.Fatalf("first Run: %v", err)
 	}
-	second, err := parseoracle.Run(context.Background(), files, parseoracle.RunOptions{Subject: goSubject(t)})
+	second, err := parseoracle.Run(context.Background(), files, parseoracle.RunOptions{Subject: perlSubject(t)})
 	if err != nil {
 		t.Fatalf("second Run: %v", err)
 	}
@@ -309,7 +216,7 @@ func TestRunBoundsAWedgedFile(t *testing.T) {
 	const budget = 2 * time.Second
 	start := time.Now()
 	report, err := parseoracle.Run(context.Background(), []string{path},
-		parseoracle.RunOptions{Dir: dir, Timeout: budget})
+		parseoracle.RunOptions{Dir: dir, Timeout: budget, Subject: perlSubject(t)})
 	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("Run: %v", err)

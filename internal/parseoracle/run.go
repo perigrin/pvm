@@ -139,8 +139,7 @@ func (r Report) InPlay() map[Marker]int {
 // measured reports whether a result stayed in the denominator.
 func (r Result) measured() bool { return !r.Excluded && r.Err == "" }
 
-// siteCount is every marker site perl reported for the file. It is the
-// baseline's metric column, and zero means an exact verdict verified nothing.
+// siteCount is every marker site perl reported for the file. Zero means an exact verdict verified nothing.
 func (f Facts) siteCount() int {
 	n := 0
 	for _, lines := range f.Sites {
@@ -163,7 +162,7 @@ func (r Report) Wrong() []string {
 }
 
 // String renders the human-readable table. It is deterministic — same corpus,
-// same output bytes — because the ratchet issue commits it as a baseline.
+// same output bytes — so two reports diff.
 func (r Report) String() string {
 	var b strings.Builder
 
@@ -176,8 +175,8 @@ func (r Report) String() string {
 	fmt.Fprintf(&b, "excluded (environmental) %d\n", r.Environmental)
 	fmt.Fprintf(&b, "runner errors %d\n", r.Errors)
 
-	// The exact rate is printed on its own line because it is the figure a
-	// ratchet floors, and a ceiling on WRONG alone proves nothing.
+	// The exact rate is printed on its own line because a
+	// ceiling on WRONG alone proves nothing.
 	fmt.Fprintf(&b, "exact rate %s\n", percent(r.Totals[BucketExact], n))
 
 	// The exact rate overstates what was verified: an exact verdict on a
@@ -239,11 +238,11 @@ func percent(count, total int) string {
 
 // RunOptions controls a corpus run.
 type RunOptions struct {
-	// Subject is the implementation being measured. Nil means
-	// internal/parse, run as a subprocess; see askSubject.
+	// Subject is the implementation being measured, and is required: a run
+	// with none is a runner error per file.
 	//
 	// This is what makes the harness implementation-agnostic: perl-lsp,
-	// PerlOnJava, Chalk or a future hand-written Go parser can each be
+	// PerlOnJava or Chalk can each be
 	// measured by supplying a command that reports SubjectFacts. Nothing
 	// below this line knows what parsed the file.
 	Subject *Subject
@@ -265,12 +264,10 @@ type RunOptions struct {
 	// honest answer -- it never reaches a bucket.
 	Timeout time.Duration
 	// Cache serves perl's facts from disk instead of spawning perl. Nil
-	// asks perl for every file, which is a ~6 minute sweep and too slow to
-	// gate a commit.
+	// asks perl for every file, which costs a corpus run minutes.
 	//
 	// Only the facts are cached. Verdicts are recomputed every run, because
-	// they depend on our parser and a cached verdict would hide exactly the
-	// movement a ratchet exists to detect.
+	// they depend on the subject, which is the thing under test.
 	Cache *Cache
 
 	// Perl is the perl every oracle invocation runs: parse_facts.pl
@@ -310,7 +307,7 @@ func Run(ctx context.Context, files []string, opts RunOptions) (Report, error) {
 
 	report := Report{Files: results}
 	// Sort by path: the workers finish out of order, and a report that
-	// reorders between runs cannot be committed as a baseline.
+	// reorders between runs cannot be diffed.
 	sort.Slice(report.Files, func(a, b int) bool {
 		return report.Files[a].Path < report.Files[b].Path
 	})
@@ -381,17 +378,12 @@ func measure(ctx context.Context, path string, opts RunOptions) Result {
 
 // askSubject gets the subject's account of one file.
 //
-// A nil Subject means internal/parse, the M1 parser, run as a subprocess like
-// any other subject (see defaultSubject). There was once a fallback here that
-// parsed with an in-process tree-sitter parser, and it was the last thing in
-// this package that parsed Perl itself -- which the oracle has no business
-// doing. Perl does the parsing; a subject answers the contract as a
-// subprocess, "precisely so the harness can measure implementations that are
-// not Go" (subject.go). The default changes which command is spawned, never
-// the code path: naming internal/parse and naming nothing measure the same.
+// Nothing in this package parses Perl itself: perl does the parsing, and a
+// subject answers the contract as a subprocess, so the harness can measure
+// implementations that are not Go (subject.go).
 //
 // A subject is run the way the oracle is run: from opts.Dir, so the relative
-// path the sweep hands it opens, and within opts.Timeout, so the per-file
+// path the run hands it opens, and within opts.Timeout, so the per-file
 // budget the report claims is the one a subject actually gets. A Subject may
 // set either for itself; the run's values are the default, not an override.
 // Without this the subject was handed a path it could not open from wherever
@@ -399,18 +391,12 @@ func measure(ctx context.Context, path string, opts RunOptions) Result {
 // file while a quiet one produced a fidelity of 0% -- five parser verdicts
 // recording one environmental fact.
 //
-// The first error is the harness's own: a default subject that would not
-// build, or a Subject with no command. No parser was asked, so it is a runner
+// The first error is the harness's own: no Subject, or one with no command. No
+// parser was asked, so it is a runner
 // error rather than the subject's no-answer. The second is the subject's.
 func askSubject(ctx context.Context, opts RunOptions, path string, _ []byte) (SubjectFacts, error, error) {
 	subject := opts.Subject
-	if subject == nil {
-		var err error
-		if subject, err = defaultSubject(); err != nil {
-			return SubjectFacts{}, err, nil
-		}
-	}
-	if len(subject.Command) == 0 {
+	if subject == nil || len(subject.Command) == 0 {
 		return SubjectFacts{}, fmt.Errorf("subject: no command configured"), nil
 	}
 	s := *subject

@@ -11,8 +11,8 @@ import (
 
 // State is the lexer state a lattice node carries, as the chart compares it
 // (spec §5, "Input model"): Equal when lexing forward from equal states at
-// one offset gives the same tokens, as lexer.State.Equal and
-// TokenCache.resyncsAt use it, but with the production expect field left
+// one offset gives the same tokens, as lexer.State.Equal
+// does, but with the production expect field left
 // out, which Node holds apart.
 type State[S any] interface {
 	Equal(S) bool

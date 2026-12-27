@@ -1,5 +1,5 @@
 // ABOUTME: A file's use statements and the package in force at each, found in its token stream as lex.Map finds a use.
-// ABOUTME: An import list is read as RD reads it: literal names, quoted strings, qw, lists of them; anything else is computed.
+// ABOUTME: An import list is read as literal names, quoted strings, qw, lists of them; anything else is computed.
 
 package load
 
@@ -59,7 +59,7 @@ type use struct {
 func scan(src []byte) *file { return scanAs(src, &lex.Stream{Raw: lex.Tokenize(src)}, false) }
 
 // scanAs finds the `use` and `no` statements among the tokens of s, a path of src (the path the loader decided): the
-// word `use` or `no` followed by a module name, a version or a v-string, as RD's parseUse and lex.Map read one. decoded
+// word `use` or `no` followed by a module name, a version or a v-string, as lex.Map reads one. decoded
 // is whether src is a decoded UTF-16 source.
 func scanAs(src []byte, s *lex.Stream, decoded bool) *file {
 	f := &file{src: src, decoded: decoded}
@@ -95,7 +95,7 @@ func (f *file) use(k int, pkgs []string) use {
 		// `'` is the old package separator: perl 5.42.0 locates `use Q'R` as Q/R.pm, the Q::R module
 		u.module = strings.ReplaceAll(t.text, "'", "::")
 		j++
-		// `use MODULE VERSION LIST`: a bare number or v-string not followed by a comma (RD's parseUse).
+		// `use MODULE VERSION LIST`: a bare number or v-string not followed by a comma.
 		if u.module != "if" && j < len(f.toks) {
 			// a one-part v-string lexes as a word: on 5.42.0, `use strict v99;` requires strict v99.0.0
 			if v := f.toks[j]; (v.kind == lexer.Number && isVersionNumber(v.text) || v.kind == lexer.Quote && isVString(v.text) || v.kind == lexer.Word && isVWord(v.text)) &&
@@ -119,7 +119,7 @@ func (f *file) use(k int, pkgs []string) use {
 		}
 	}
 	if u.module == "" && j < len(f.toks) {
-		// `use VERSION`: the version is the module's place, and the list RD reads is the version itself.
+		// `use VERSION`: the version is the module's place, and the list is the version itself.
 		u.version = f.toks[j].text
 		j++
 	}
@@ -297,7 +297,7 @@ func isVersionNumber(text string) bool {
 		strings.Count(text, ".") <= 1 && !(text[0] == '0' && len(text) > 1 && text[1] >= '0' && text[1] <= '9' && strings.Contains(text, "."))
 }
 
-// isVString is RD's: a version a `use` takes, `v5.36` or `1.2.3`.
+// isVString reports whether text is a version a `use` takes, `v5.36` or `1.2.3`.
 func isVString(text string) bool {
 	if strings.HasPrefix(text, "v") && len(text) > 1 && text[1] >= '0' && text[1] <= '9' {
 		return true
@@ -311,7 +311,7 @@ func isVWord(text string) bool {
 	return len(text) > 1 && text[0] == 'v' && text[1] >= '0' && text[1] <= '9' && strings.Trim(text[1:], "0123456789_") == ""
 }
 
-// item is one element of an import list as RD's listItems reads it: a word, a quoted string (str), a qw list
+// item is one element of an import list: a word, a quoted string (str), a qw list
 // (names), a parenthesised list, an anonymous array or hash (kids), `@{ $EXPORT_TAGS{KEY} }` (tagRef, key in str),
 // or anything else.
 type item struct {
@@ -424,7 +424,7 @@ func closes(open, shut string) bool {
 	return open == "(" && shut == ")" || open == "[" && shut == "]" || open == "{" && shut == "}"
 }
 
-// quoteItem reads a quote-like token as RD's literalNameList does: qw's words, a single- or double-quoted string's
+// quoteItem reads a quote-like token: qw's words, a single- or double-quoted string's
 // body as written, a q or qq body, a qq body with `$` or `@` computed.
 func quoteItem(text string) item {
 	if body, ok := strings.CutPrefix(text, "qw"); ok {
@@ -453,7 +453,7 @@ func quoteBody(text string) string {
 	return it.str
 }
 
-// genericQuoteBody is RD's: a q or qq quote's body and whether it is qq.
+// genericQuoteBody is a q or qq quote's body and whether it is qq.
 func genericQuoteBody(text string) (body string, interp, ok bool) {
 	rest, found := strings.CutPrefix(text, "qq")
 	interp = found
@@ -488,8 +488,8 @@ func isWordByte(c byte) bool {
 	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
-// literalNames is RD's literalNameList over a list of items: every item a quoted string, a qw, or a parenthesised
-// list of them; ok is false otherwise. An empty `()` is not a literal list, as RD's List with no children is not.
+// literalNames is the names a list of items gives: every item a quoted string, a qw, or a parenthesised
+// list of them; ok is false otherwise. An empty `()` is not a literal list.
 func literalNames(its []item) (names []string, ok bool) {
 	if len(its) == 0 {
 		return nil, false
@@ -516,7 +516,7 @@ func literalItem(it item) ([]string, bool) {
 	return nil, false
 }
 
-// flatten is RD's listItems: a list's items with parenthesised lists opened.
+// flatten is a list's items with parenthesised lists opened.
 func flatten(its []item) []item {
 	var out []item
 	for _, it := range its {
@@ -529,7 +529,7 @@ func flatten(its []item) []item {
 	return out
 }
 
-// constantName is RD's: an item naming one constant, a quoted string or a bare word.
+// constantName reads an item naming one constant, a quoted string or a bare word.
 func constantName(it item) (string, bool) {
 	if got, ok := literalItem(it); ok && len(got) == 1 {
 		return got[0], true

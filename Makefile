@@ -1,4 +1,4 @@
-.PHONY: all build test smoke-test clean pvm pvx pm psc cross-compile fuzz-lexer fuzz-parser fuzz-incremental fuzz-chart-recognize chart-ratchet chart-tables chart-absence-reference chart-precedence-reference
+.PHONY: all build test smoke-test clean pvm pvx pm psc cross-compile fuzz-lexer fuzz-chart-recognize chart-ratchet chart-tables chart-absence-reference chart-precedence-reference
 
 BINARIES = pvm pvx pm psc
 
@@ -55,19 +55,6 @@ chart-precedence-reference:
 # afterwards, which is the regression half.
 fuzz-lexer:
 	go test ./internal/lexer/ -run '^$$' -fuzz '^FuzzLexer$$' -fuzztime 1000000x
-
-# The parser fuzz target, same shape and same reasoning as fuzz-lexer.
-# Crashers land in internal/parse/testdata/fuzz/ and are replayed by
-# TestFuzzSeeds afterwards.
-fuzz-parser:
-	go test ./internal/parse/ -run '^$$' -fuzz '^FuzzParser$$' -fuzztime 1000000x
-
-# The incremental re-parse property (spec §7.7): one fuzzer per edit shape,
-# run one after the other because -fuzz takes one target. 10M executions
-# each. Their seeds, the §7.7.3 edits among them, are replayed by `test`.
-fuzz-incremental:
-	go test ./internal/parse/ -run '^$$' -fuzz '^FuzzIncremental$$' -fuzztime 10000000x
-	go test ./internal/parse/ -run '^$$' -fuzz '^FuzzIncrementalSequence$$' -fuzztime 10000000x
 
 # The chart recognizer's fuzz target (internal/chart/recognize): it never
 # panics, and acceptance agrees with and without the transition cache and

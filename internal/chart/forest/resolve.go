@@ -25,7 +25,7 @@ type Scope struct {
 	// switching them off, each from its Pos to the end of the scope enclosing it (scopeEnds), as perl's %^H is (K12).
 	LibraryOperators []LibraryOperator
 	// Loaded is what the loader read beyond the imports, by which resolve settles what the file's tokens leave open;
-	// nil where no loader gave the scope (RD's, or none), and there every qualified name nothing imports and every sub's
+	// nil where no loader gave the scope, and there every qualified name nothing imports and every sub's
 	// name keep all their readings.
 	Loaded *Loaded
 	// Hints are the feature calls the loader read behind the file's use statements and BEGIN blocks, in Pos order, which
@@ -55,20 +55,19 @@ type Gap struct {
 // Package it is imported into. Lexical marks a lexical export (use builtin, a builtin bundle, export_lexically), in
 // scope whatever package follows and to the end of the scope enclosing Pos (scopeEnds); any other is a glob, which no
 // block ends.
-// shortcut: Package "" is RD's file-wide scope as the ratchet converts RD's imports for its RD-scope figure
-// (chart-rdscope), at Pos 0 and keyed by Name as RD keys it (the name in main, qualified in any other package), and
-// Local is RD's mark on a sub the file or a file it requires declares (the file's own are read from the forest, where
-// they are declared); upgrade, removing both, when the ratchet retires that figure.
+// shortcut: Package "" is a file-wide import, as load gives a parsed module's scope: at Pos 0 and keyed by Name (the
+// name in main, qualified in any other package); upgrade, removing it, when load gives a module's imports their
+// positions.
 // Overrides is whether a builtin's name calls it, where no other sub's does (load.Decl.Overrides).
 type Import struct {
-	Name, Prototype                string
-	PrototypeKnown, Lexical, Local bool
-	Overrides                      bool
-	Pos                            int
-	Package                        string
+	Name, Prototype         string
+	PrototypeKnown, Lexical bool
+	Overrides               bool
+	Pos                     int
+	Package                 string
 }
 
-// key is the name SubjectFacts reports im's prototype under, as RD keys it: the name in main, qualified elsewhere.
+// key is the name SubjectFacts reports im's prototype under: the name in main, qualified elsewhere.
 func (im Import) key() string {
 	if im.Package == "" || im.Lexical || im.Package == "main" || strings.Contains(im.Name, "::") {
 		return im.Name
@@ -380,7 +379,7 @@ func newResolver(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scop
 	r.importEnd = scopeEnds(s.Raw, src, pos)
 	for i, im := range scope.Imports {
 		if !im.Lexical || im.Package == "" {
-			r.importEnd[i] = len(src) // a glob, or RD's file-wide entry
+			r.importEnd[i] = len(src) // a glob, or a file-wide entry
 		}
 	}
 	r.braces()
@@ -590,7 +589,6 @@ func (r *resolver) lookup(word string, k int) (sub, int) {
 		return d, declared
 	}
 	switch {
-	case ok && im.Local && r.own[word]: // RD's: the file's own sub, read above where it is declared
 	case ok && !im.PrototypeKnown && r.scope.Loaded != nil:
 		return sub{}, declared // a prototype the loader could not read is taken as absent, the default; its gap is at the use
 	case ok && !im.PrototypeKnown:
@@ -620,8 +618,8 @@ func (r *resolver) gap(word string, k int) {
 }
 
 // imported is the import of word in force at token k: the last to apply at or before k's byte, into the package in
-// force there (a bare word) or the one its qualified name names, or lexical and its scope not ended. RD's file-wide entries (Package "") match
-// by RD's key, the bare word before its qualified name, as RD's table is read.
+// force there (a bare word) or the one its qualified name names, or lexical and its scope not ended. File-wide entries (Package "") match
+// the bare word before its qualified name.
 func (r *resolver) imported(word string, k int) (Import, bool) {
 	at, q := r.byte(k), qualify(r.pkg[k], word)
 	var best Import
@@ -1133,7 +1131,7 @@ func (r *resolver) statementEnd(at int) int {
 }
 
 // StatementEnd is the byte after the statement of src starting at byte at, as statementEnd reads it from the chart's
-// tokens: for a caller converting a fact that gives where its statement starts (RD's library operator's From) into one
+// tokens: for a caller converting a fact that gives where its statement starts into one
 // that applies from where it ends.
 func StatementEnd(tab *grammar.Tables, src []byte, at int) int {
 	s, _ := lex.Lex(src, tab.Tokens)

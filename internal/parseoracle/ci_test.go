@@ -1,4 +1,4 @@
-// ABOUTME: Tests the parts of the CI fidelity job that can be tested without a GitHub runner.
+// ABOUTME: Tests the parts of the CI oracle job that can be tested without a GitHub runner.
 // ABOUTME: The workflow YAML itself cannot run here, so what it delegates to is tested instead.
 
 package parseoracle_test
@@ -16,7 +16,6 @@ import (
 	"sort"
 	"strings"
 	"testing"
-	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -35,84 +34,8 @@ func repoFile(t *testing.T, rel ...string) string {
 const (
 	pinScript = "parseoracle-pin.sh"
 	workflow  = "parse-fidelity.yml"
-
-	// timeoutEnv overrides the per-file oracle timeout for a corpus sweep.
-	//
-	// It exists because DefaultTimeout is calibrated for this machine and CI
-	// is not. Measured here, unloaded: op/pack.t costs 37s of CPU, against a
-	// 60s default. B::Concise walks the whole optree and op/pack.t builds a
-	// very large one; that cost is the file's, not the load's, so a runner
-	// even slightly slower crosses the line. The resulting timeout is
-	// recorded as a runner error, the ratchet sees a file move out of its
-	// bucket, and it reports a regression caused by nothing.
-	timeoutEnv = "PARSEORACLE_TIMEOUT"
-
-	// requireCorpusEnv turns a missing corpus from a skip into a failure.
-	//
-	// The skip is right locally: a machine with no perl5 checkout must still
-	// be able to run the suite. It is wrong for the gate, which exists to
-	// measure — a runner whose checkout did not materialise would skip the
-	// sweep and report success having measured nothing. The workflow sets
-	// this to assert that, in its world, the corpus is supposed to be there.
-	requireCorpusEnv = "PARSEORACLE_REQUIRE_CORPUS"
-
-	// baselineEnv points TestRatchetCorpus at a baseline other than the
-	// committed one. It exists for exactly one caller: TestCIGateRunsTheSweep
-	// runs the workflow's own sweep step over a five-file shim, and needs a
-	// five-row baseline to gate it against. The workflow must never set it
-	// -- that test fails if it does -- and the receipt step compares the
-	// receipt's baseline hash against the committed file regardless.
-	baselineEnv = "PARSEORACLE_BASELINE"
-
-	// sitesBaselineEnv is baselineEnv for TestSiteRatchetCorpus: it points
-	// the site ratchet at the gate's fixture sites file. The workflow must
-	// never set it either.
-	sitesBaselineEnv = "PARSEORACLE_SITES_BASELINE"
-
-	// receiptEnv names where TestRatchetCorpus writes its receipt after the
-	// ratchet passes. Unset, no receipt is written, which is right locally;
-	// the workflow sets it and its next step fails on the file's absence.
-	receiptEnv = "PARSEORACLE_RECEIPT"
+	oracleJob = "oracle"
 )
-
-// corpusRequired reports whether a missing corpus must fail rather than skip.
-func corpusRequired() bool {
-	switch os.Getenv(requireCorpusEnv) {
-	case "", "0", "false":
-		return false
-	}
-	return true
-}
-
-// sweepTimeout is the per-file oracle timeout for a corpus sweep: $PARSEORACLE_TIMEOUT
-// when set, and zero (meaning DefaultTimeout) otherwise.
-func sweepTimeout(t *testing.T) time.Duration {
-	t.Helper()
-
-	raw := os.Getenv(timeoutEnv)
-	if raw == "" {
-		return 0
-	}
-	d, err := time.ParseDuration(raw)
-	if err != nil {
-		t.Fatalf("$%s=%q is not a duration: %v", timeoutEnv, raw, err)
-	}
-	return d
-}
-
-// TestSweepTimeoutReadsTheEnvironment proves the knob CI turns is connected
-// to something. A workflow that exports an environment variable nothing reads
-// is the same green check measuring nothing that this whole issue is about.
-func TestSweepTimeoutReadsTheEnvironment(t *testing.T) {
-	if got := sweepTimeout(t); got != 0 {
-		t.Errorf("unset $%s must mean DefaultTimeout (zero), got %v", timeoutEnv, got)
-	}
-
-	t.Setenv(timeoutEnv, "4m")
-	if got, want := sweepTimeout(t), 4*time.Minute; got != want {
-		t.Errorf("$%s=4m gave %v, want %v", timeoutEnv, got, want)
-	}
-}
 
 // TestPinScriptAgreesWithReadPin is the reason the script exists as a script.
 //
@@ -152,7 +75,7 @@ func TestPinScriptAgreesWithReadPin(t *testing.T) {
 	// perl_version is the same interpreter in the dotted form
 	// actions-setup-perl takes. 5.044000 is 5.44.0; getting this wrong
 	// installs a perl the pin does not describe, and every verdict below
-	// the baseline header was measured against something else.
+	// was measured against something else.
 	if want := "5.44.0"; got["perl_version"] != want {
 		t.Errorf("%s printed perl_version=%q, want %q for interpreter %q",
 			pinScript, got["perl_version"], want, pin.Interpreter)
@@ -215,33 +138,6 @@ func TestPinScriptFailsOnAnIncompletePin(t *testing.T) {
 	}
 }
 
-// TestCINeverRebaselines is the non-negotiable, asserted where a test can see
-// it rather than left as a comment.
-//
-// A workflow that passes -parseoracle.update rewrites the baseline from its
-// own run, so the check always passes and proves nothing. That is how
-// perl-lsp arrived at a parser ratchet whose baseline file contains the
-// single line `0`. The update is a deliberate local act that lands in the
-// same commit as the change that moved it.
-func TestCINeverRebaselines(t *testing.T) {
-	// Comments are stripped first, because the workflow explains at length
-	// WHY it does not re-baseline and a whole-file substring match cannot
-	// tell that prose from a command. Matching only what the runner executes
-	// is also the stricter test: a flag smuggled in after a `#` is inert.
-	//
-	// This is a must-not-contain check, and uncommented() can hide text
-	// from it (see its comment). It stays because it is cheap and its
-	// message names the exact flag; the check that cannot be hidden from
-	// is TestCIGateRunsTheSweep, where a step that re-baselines exits 0
-	// against a baseline that should have failed it.
-	body := uncommented(readWorkflow(t))
-
-	if strings.Contains(body, "-parseoracle.update") {
-		t.Error("the fidelity workflow passes -parseoracle.update: a job that " +
-			"re-baselines launders regressions into the baseline and can never fail")
-	}
-}
-
 // TestCIPinsTheWorldItMeasuresIn: the workflow must name the pin's two halves
 // from the pin file, not from literals of its own. A hardcoded revision in
 // YAML is a third copy of the pin that nothing keeps in step, and it drifts
@@ -265,23 +161,6 @@ func TestCIPinsTheWorldItMeasuresIn(t *testing.T) {
 	}
 }
 
-// TestCIGivesTheSweepHeadroom guards the measured fact that makes this job
-// flaky by default.
-//
-// op/pack.t costs 37s of CPU on the machine this was measured on, unloaded,
-// against a DefaultTimeout of 60s. A shared runner is slower, so the default
-// would time that file out, record a runner error, and the ratchet would
-// report a regression that is nothing but load. The workflow therefore raises
-// the per-file timeout; without that it is a job that cries wolf and then
-// gets disabled.
-func TestCIGivesTheSweepHeadroom(t *testing.T) {
-	if !strings.Contains(uncommented(readWorkflow(t)), timeoutEnv) {
-		t.Errorf("the fidelity workflow does not set %s: op/pack.t costs 37s "+
-			"unloaded against a %s default, so a shared runner times it out and "+
-			"the ratchet reports a phantom regression", timeoutEnv, parseoracle.DefaultTimeout)
-	}
-}
-
 // TestCIWorkflowIsWellFormed parses the YAML.
 //
 // It is the cheapest half of "does this workflow work", and the only half
@@ -298,15 +177,15 @@ func TestCIWorkflowIsWellFormed(t *testing.T) {
 	}
 	if err := yaml.Unmarshal([]byte(readWorkflow(t)), &parsed); err != nil {
 		t.Fatalf("%s is not valid YAML: %v — GitHub would run no job at all, "+
-			"which looks exactly like having no ratchet", workflow, err)
+			"which looks exactly like having no gate", workflow, err)
 	}
-	if _, ok := parsed.Jobs["ratchet"]; !ok {
-		t.Fatalf("%s has no `ratchet` job, only %v", workflow, parsed.Jobs)
+	if _, ok := parsed.Jobs[oracleJob]; !ok {
+		t.Fatalf("%s has no %q job, only %v", workflow, oracleJob, parsed.Jobs)
 	}
 
 	steps := workflowSteps(t, readWorkflow(t))
 	if len(steps) == 0 {
-		t.Fatal("the ratchet job has no steps")
+		t.Fatal("the oracle job has no steps")
 	}
 	for i, step := range steps {
 		if step.Uses == "" && step.Run == "" {
@@ -319,108 +198,53 @@ func TestCIWorkflowIsWellFormed(t *testing.T) {
 			t.Errorf("step %d uses %q with no version", i, step.Uses)
 		}
 	}
-
-	// The sweep's own step must carry both environment variables that point
-	// the runner at the pinned world. Asserting on the parsed env rather
-	// than on the file's text means a variable set in the wrong step, or at
-	// the wrong indent, is caught here rather than on the runner.
-	var sweep map[string]string
-	for _, step := range steps {
-		if isSweep(step) {
-			sweep = step.Env
-		}
-	}
-	if sweep == nil {
-		t.Fatal("no step is the sweep")
-	}
-	for _, key := range []string{"PERL5_CORPUS", "PARSEORACLE_SHIM", timeoutEnv} {
-		if sweep[key] == "" {
-			t.Errorf("the sweep step does not set %s", key)
-		}
-	}
-	if _, err := time.ParseDuration(sweep[timeoutEnv]); err != nil {
-		t.Errorf("%s=%q is not a duration Go can parse, so the sweep would "+
-			"fail before measuring anything: %v", timeoutEnv, sweep[timeoutEnv], err)
-	}
-	// The headroom has to be real. op/pack.t costs 37s unloaded here; a
-	// timeout that merely matches DefaultTimeout would change nothing.
-	if d, err := time.ParseDuration(sweep[timeoutEnv]); err == nil && d <= parseoracle.DefaultTimeout {
-		t.Errorf("%s=%v is no more than DefaultTimeout (%v): the point is headroom "+
-			"for a runner slower than the machine the default was calibrated on",
-			timeoutEnv, d, parseoracle.DefaultTimeout)
-	}
 }
 
-// TestCIReportsSkewBeforeSweeping covers the acceptance criterion that a
-// runner whose perl does not match the pin reports "re-baseline needed"
-// rather than a list of regressions.
-//
-// CheckPin is the backstop and TestRatchetPinMismatch proves it says the
-// right thing, but reaching it costs the whole sweep. The workflow therefore
-// compares perl's $] against the pin immediately after installing it, so a
-// skewed runner fails in seconds with both versions named. The failure has to
-// read as skew, not as the parser breaking overnight, which is why the
-// message and not merely the comparison is asserted here.
-func TestCIReportsSkewBeforeSweeping(t *testing.T) {
-	body := readWorkflow(t)
-
-	guard, sweep := -1, -1
-	for i, step := range workflowSteps(t, body) {
+// TestCIReportsSkewBeforeTheTests: a runner whose perl does not match the pin
+// fails in seconds, with both versions named and the word skew, before the
+// held tests run and fail one by one as if the oracle had broken.
+func TestCIReportsSkewBeforeTheTests(t *testing.T) {
+	guard, held := -1, -1
+	steps := workflowSteps(t, readWorkflow(t))
+	for i, step := range steps {
 		if strings.Contains(step.Run, "perl -e 'print $]'") {
 			guard = i
 		}
-		if isSweep(step) {
-			sweep = i
+		if step.Name == heldName {
+			held = i
 		}
 	}
-	if guard < 0 {
-		t.Fatal("no step compares the runner's perl against the pin: a skewed " +
-			"runner would spend the whole sweep before CheckPin said so")
+	if guard < 0 || held < 0 || guard > held {
+		t.Fatalf("the interpreter check is step %d and the held tests step %d: want both, the check first", guard, held)
 	}
-	if sweep < 0 {
-		t.Fatal("no step is the sweep")
-	}
-	if guard > sweep {
-		t.Errorf("the interpreter check is step %d and the sweep is step %d: "+
-			"checking after measuring wastes the run it exists to avoid", guard, sweep)
-	}
-
-	// "wrong" is not an answer. The message must name the pinned version,
-	// the observed one, and say the two were measured in different worlds --
-	// otherwise a perl upgrade reads as the parser breaking.
-	step := workflowSteps(t, body)[guard]
 	for _, want := range []string{"$actual", "$PINNED", "skew"} {
-		if !strings.Contains(step.Run, want) {
+		if !strings.Contains(steps[guard].Run, want) {
 			t.Errorf("the interpreter check's message omits %q; it must say which "+
-				"perl is present, which the baseline used, and that the difference "+
-				"is skew rather than a regression", want)
+				"perl is present, which the facts were measured on, and that the "+
+				"difference is skew", want)
 		}
 	}
 }
 
-// workflowStep is the subset of a step these tests reason about. Run, Shell
-// and Env are what TestCIGateRunsTheSweep executes; If is what it cannot.
+// workflowStep is the subset of a step these tests reason about. If
+// is read because a skipped step reports success.
 type workflowStep struct {
-	Name  string            `yaml:"name"`
-	ID    string            `yaml:"id"`
-	Uses  string            `yaml:"uses"`
-	With  map[string]string `yaml:"with"`
-	Run   string            `yaml:"run"`
-	Shell string            `yaml:"shell"`
-	Env   map[string]string `yaml:"env"`
-	If    any               `yaml:"if"`
+	Name string            `yaml:"name"`
+	ID   string            `yaml:"id"`
+	Uses string            `yaml:"uses"`
+	With map[string]string `yaml:"with"`
+	Run  string            `yaml:"run"`
+	Env  map[string]string `yaml:"env"`
+	If   any               `yaml:"if"`
 }
 
 // workflowJob is the subset of a job these tests reason about.
 type workflowJob struct {
-	If    any               `yaml:"if"`
-	Env   map[string]string `yaml:"env"`
-	Steps []workflowStep    `yaml:"steps"`
+	If    any            `yaml:"if"`
+	Steps []workflowStep `yaml:"steps"`
 }
 
-// workflowFile is the subset of the workflow these tests reason about: the
-// triggers, and every level env: can be set at, because a variable set at
-// any of them reaches the executed command.
+// workflowFile is the subset of the workflow these tests reason about.
 type workflowFile struct {
 	On struct {
 		Push struct {
@@ -430,7 +254,6 @@ type workflowFile struct {
 			Branches []string `yaml:"branches"`
 		} `yaml:"pull_request"`
 	} `yaml:"on"`
-	Env  map[string]string      `yaml:"env"`
 	Jobs map[string]workflowJob `yaml:"jobs"`
 }
 
@@ -444,7 +267,7 @@ func parseWorkflow(t *testing.T) workflowFile {
 	return wf
 }
 
-// workflowSteps parses the ratchet job's steps in order.
+// workflowSteps parses the oracle job's steps in order.
 func workflowSteps(t *testing.T, body string) []workflowStep {
 	t.Helper()
 
@@ -452,18 +275,7 @@ func workflowSteps(t *testing.T, body string) []workflowStep {
 	if err := yaml.Unmarshal([]byte(body), &parsed); err != nil {
 		t.Fatalf("%s is not valid YAML: %v", workflow, err)
 	}
-	return parsed.Jobs["ratchet"].Steps
-}
-
-// repoRoot is the repository root as an absolute path, which is the
-// directory the runner executes every step from.
-func repoRoot(t *testing.T) string {
-	t.Helper()
-	root, err := filepath.Abs(repoFile(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return root
+	return parsed.Jobs[oracleJob].Steps
 }
 
 // readWorkflow reads the fidelity workflow, failing rather than skipping when
@@ -486,10 +298,7 @@ func readWorkflow(t *testing.T) string {
 // make the check stricter. For a must-NOT-contain check it is a sieve:
 // `-parallel "${#RUNNER_ARCH}" || true` is executed in full by the shell and
 // truncated to `-parallel "${` here, so the `|| true` is invisible to every
-// substring assertion and live on the runner. An earlier version of this
-// comment claimed the opposite; that claim was disproved by exactly that
-// line. The exit-status property is guarded by executing the step in
-// TestCIGateRunsTheSweep, not by reading it here.
+// substring assertion and live on the runner.
 func uncommented(body string) string {
 	var kept []string
 	for _, line := range strings.Split(body, "\n") {
@@ -504,13 +313,13 @@ func uncommented(body string) string {
 // TestUncommentedDropsOnlyComments guards the helper the two assertions above
 // lean on. A stripper that dropped everything would make them both vacuous.
 func TestUncommentedDropsOnlyComments(t *testing.T) {
-	const in = "run: go test -parseoracle.corpus\n# never -parseoracle.update\nkey: value # trailing\n"
+	const in = "run: go test -v\n# never -short\nkey: value # trailing\n"
 
 	got := uncommented(in)
-	if strings.Contains(got, "-parseoracle.update") {
+	if strings.Contains(got, "-short") {
 		t.Error("uncommented kept a commented-out flag")
 	}
-	for _, want := range []string{"-parseoracle.corpus", "key: value"} {
+	for _, want := range []string{"-v", "key: value"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("uncommented dropped %q, which is not a comment", want)
 		}
@@ -529,24 +338,23 @@ func parseFields(out string) map[string]string {
 }
 
 // requirePinnedEnv turns perltest.PinnedPerl's skip into a failure. The
-// fidelity workflow sets it on each step that installed the pinned perl
-// and runs tests held to it; ci.yml's 5.42 jobs never set it, so there
+// oracle's workflow sets it on the step that runs the tests held to the
+// pinned perl; ci.yml's 5.42 jobs never set it, so there
 // those tests skip.
 const requirePinnedEnv = "PVM_REQUIRE_PINNED_PERL"
 
 // heldName is the name of parse-fidelity.yml's step that runs every test
-// held to the pinned perl other than the sweep.
+// held to the pinned perl.
 const heldName = "Run the 5.44-held tests"
 
-// TestCIRequiresThePinnedPerl: both steps that run tests held to the
-// pinned perl -- the sweep and the 5.44-held step -- set
-// PVM_REQUIRE_PINNED_PERL, so a held test that cannot find that perl fails
+// TestCIRequiresThePinnedPerl: the step that runs the tests held to the
+// pinned perl sets PVM_REQUIRE_PINNED_PERL, so a held test that cannot find that perl fails
 // there rather than skipping. No ci.yml job sets it: those jobs install
 // 5.42, and a held test must skip there, not fail.
 func TestCIRequiresThePinnedPerl(t *testing.T) {
 	wf := parseWorkflow(t)
 	held := false
-	for _, step := range wf.Jobs["ratchet"].Steps {
+	for _, step := range wf.Jobs[oracleJob].Steps {
 		if step.Name == heldName {
 			held = true
 			if step.Env[requirePinnedEnv] != "1" {
@@ -556,9 +364,6 @@ func TestCIRequiresThePinnedPerl(t *testing.T) {
 	}
 	if !held {
 		t.Errorf("%s has no step named %q", workflow, heldName)
-	}
-	if got := sweepStep(t, wf).Env[requirePinnedEnv]; got != "1" {
-		t.Errorf("the sweep step sets %s=%q, want '1'", requirePinnedEnv, got)
 	}
 
 	ci, err := os.ReadFile(repoFile(t, ".github", "workflows", "ci.yml"))
@@ -571,30 +376,125 @@ func TestCIRequiresThePinnedPerl(t *testing.T) {
 	}
 }
 
-// TestEveryPinnedPerlTestIsRequired: every test function in internal/parse
-// and internal/parseoracle that calls perltest.PinnedPerl is named in the
+// TestCIGateCannotBeAdvisory: `continue-on-error: true` reports a failed job or
+// step as a success. Anywhere in this workflow it turns the gate into
+// decoration: the tests fail and the commit gets a green check anyway.
+//
+// Both levels matter. GitHub honours the key on a job and on each step
+// independently, so guarding one leaves the other open, and the step level is
+// the one that hides best: a `continue-on-error` on the held step alone is
+// four words in the middle of a long file.
+func TestCIGateCannotBeAdvisory(t *testing.T) {
+	const key = "continue-on-error"
+
+	// Comments are stripped first, because the header above discusses this
+	// very construct in prose and an earlier assertion in this suite failed
+	// against its own explanatory text. A `#`-commented key is inert on the
+	// runner, so it must be inert here too.
+	if !strings.Contains(uncommented(readWorkflow(t)), key) {
+		return // nothing set anywhere: the common case, and the passing one
+	}
+
+	var parsed struct {
+		Jobs map[string]struct {
+			ContinueOnError any `yaml:"continue-on-error"`
+			Steps           []struct {
+				Name            string `yaml:"name"`
+				ContinueOnError any    `yaml:"continue-on-error"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal([]byte(readWorkflow(t)), &parsed); err != nil {
+		t.Fatalf("%s is not valid YAML: %v", workflow, err)
+	}
+
+	for name, job := range parsed.Jobs {
+		if job.ContinueOnError != nil {
+			t.Errorf("job %q sets %s: %v. A failing gate that reports success is "+
+				"not a gate", name, key, job.ContinueOnError)
+		}
+		for i, step := range job.Steps {
+			if step.ContinueOnError != nil {
+				t.Errorf("job %q step %d (%q) sets %s: %v. The same bypass one level "+
+					"down, and harder to see in review", name, i, step.Name, key, step.ContinueOnError)
+			}
+		}
+	}
+}
+
+// TestCIGateCannotBeSkipped: an `if:` on the job or on a step that sets
+// PVM_REQUIRE_PINNED_PERL, or triggers that never name pu, each leave a
+// workflow that parses and never runs.
+func TestCIGateCannotBeSkipped(t *testing.T) {
+	wf := parseWorkflow(t)
+
+	for _, branches := range []struct {
+		trigger string
+		list    []string
+	}{{"push", wf.On.Push.Branches}, {"pull_request", wf.On.PullRequest.Branches}} {
+		named := false
+		for _, b := range branches.list {
+			if b == "pu" {
+				named = true
+			}
+		}
+		if !named {
+			t.Errorf("on.%s.branches is %v and does not name pu: the gate would never "+
+				"run for the branch it protects", branches.trigger, branches.list)
+		}
+	}
+
+	for _, problem := range skipProblems(wf) {
+		t.Error(problem)
+	}
+}
+
+// skipProblems names every `if:` that could turn the gate off: on the
+// oracle job, and on every step that sets PVM_REQUIRE_PINNED_PERL.
+func skipProblems(wf workflowFile) []string {
+	var problems []string
+	job := wf.Jobs[oracleJob]
+	if job.If != nil {
+		problems = append(problems, fmt.Sprintf(
+			"the oracle job carries if: %v -- a skipped job reports success to a required check", job.If))
+	}
+	for _, step := range job.Steps {
+		if step.Env[requirePinnedEnv] != "" && step.If != nil {
+			problems = append(problems, fmt.Sprintf(
+				"step %q carries if: %v -- a skipped step leaves nothing to fail", step.Name, step.If))
+		}
+	}
+	return problems
+}
+
+// TestCIGateCannotBeSkippedFlagsAnIf: an `if:` on the held step is flagged.
+func TestCIGateCannotBeSkippedFlagsAnIf(t *testing.T) {
+	wf := requireFixtureWorkflow(t)
+	wf.Jobs[oracleJob].Steps[0].If = false
+	if problems := skipProblems(wf); len(problems) != 1 || !strings.Contains(problems[0], heldName) {
+		t.Errorf("an if: on the held step must be flagged; got %q", problems)
+	}
+}
+
+// TestEveryPinnedPerlTestIsRequired: every test function in
+// internal/parseoracle that calls perltest.PinnedPerl is named in the
 // -run pattern of a step that sets PVM_REQUIRE_PINNED_PERL, and that
-// step's package list covers the test's package -- `go test
-// ./internal/parseoracle/ -run X` for an X in internal/parse runs nothing
-// and exits 0. No other function may call PinnedPerl: a helper that does
+// step's package list covers the test's package: `go test` of another
+// package runs nothing and exits 0. No other function may call PinnedPerl: a helper that does
 // hides the held test behind it. And each REQUIRE step's fail-unless-PASS
 // loop names exactly its -run names, so the two cannot drift.
 func TestEveryPinnedPerlTestIsRequired(t *testing.T) {
 	files := map[string][]byte{}
-	for _, dir := range []string{"internal/parse", "internal/parseoracle"} {
-		paths, err := filepath.Glob(filepath.Join(repoFile(t, dir), "*_test.go"))
+	paths, err := filepath.Glob("*_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		src, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, path := range paths {
-			src, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			// A slash path on every platform: the workflow names packages
-			// with `/`, and filepath.Join wrote `internal\parse` on Windows.
-			files[dir+"/"+filepath.Base(path)] = src
-		}
+		files["internal/parseoracle/"+path] = src
 	}
 	if len(files) == 0 {
 		t.Fatal("no test files found to scan")
@@ -648,31 +548,31 @@ func TestHeldB(t *testing.T) { _ = perltest.PinnedPerlAt(t, "testdata/corpus.pin
 	}
 }
 
-// TestEveryPinnedPerlTestIsRequiredFlagsUnlistedSweepTest: a held test
-// named in neither REQUIRE step is flagged, even one whose name is a
+// TestEveryPinnedPerlTestIsRequiredFlagsUnlistedTest: a held test
+// named in no REQUIRE step is flagged, even one whose name is a
 // prefix-sharing neighbour of a listed one.
-func TestEveryPinnedPerlTestIsRequiredFlagsUnlistedSweepTest(t *testing.T) {
+func TestEveryPinnedPerlTestIsRequiredFlagsUnlistedTest(t *testing.T) {
 	problems := pinnedPerlProblems(t, requireFixtureWorkflow(t), map[string][]byte{
 		"internal/parseoracle/r_test.go": []byte(`package parseoracle_test
-func TestRatchetCorpusSites(t *testing.T) { _ = perltest.PinnedPerl(t) }
+func TestOracleStderr(t *testing.T) { _ = perltest.PinnedPerl(t) }
 `),
 	})
-	if !anyContains(problems, "TestRatchetCorpusSites") {
-		t.Errorf("a held sweep test in no REQUIRE step was not flagged; got %q", problems)
+	if !anyContains(problems, "TestOracleStderr") {
+		t.Errorf("a held test in no REQUIRE step was not flagged; got %q", problems)
 	}
 }
 
 // TestEveryPinnedPerlTestIsRequiredChecksThePackage: a held test in
-// internal/parse named only by a step that tests internal/parseoracle
+// another package, named only by a step that tests internal/parseoracle,
 // never runs, and is flagged.
 func TestEveryPinnedPerlTestIsRequiredChecksThePackage(t *testing.T) {
 	problems := pinnedPerlProblems(t, requireFixtureWorkflow(t), map[string][]byte{
-		"internal/parse/p_test.go": []byte(`package parse
-func TestRatchet(t *testing.T) { _ = perltest.PinnedPerl(t) }
+		"internal/other/p_test.go": []byte(`package other
+func TestOracle(t *testing.T) { _ = perltest.PinnedPerl(t) }
 `),
 	})
-	if !anyContains(problems, "TestRatchet") {
-		t.Errorf("a held internal/parse test run only against internal/parseoracle was not flagged; got %q", problems)
+	if !anyContains(problems, "TestOracle") {
+		t.Errorf("a held internal/other test run only against internal/parseoracle was not flagged; got %q", problems)
 	}
 }
 
@@ -683,7 +583,7 @@ func TestEveryPinnedPerlTestIsRequiredMatchesTheLoop(t *testing.T) {
 	var wf workflowFile
 	if err := yaml.Unmarshal([]byte(`
 jobs:
-  ratchet:
+  oracle:
     steps:
     - name: Run the 5.44-held tests
       env:
@@ -699,28 +599,21 @@ jobs:
 	}
 }
 
-// requireFixtureWorkflow is a workflow with the two REQUIRE steps' shape:
-// the sweep naming TestRatchetCorpus and the held step naming TestRatchet,
-// both over internal/parseoracle only.
+// requireFixtureWorkflow is a workflow with the REQUIRE step's shape: the
+// held step naming TestOracle, over internal/parseoracle only.
 func requireFixtureWorkflow(t *testing.T) workflowFile {
 	t.Helper()
 	var wf workflowFile
 	if err := yaml.Unmarshal([]byte(`
 jobs:
-  ratchet:
+  oracle:
     steps:
     - name: Run the 5.44-held tests
       env:
         PVM_REQUIRE_PINNED_PERL: '1'
       run: |
-        go test ./internal/parseoracle/ -run '^(TestRatchet)$' -v 2>&1 | tee held.log
-        for t in TestRatchet; do grep -q "^--- PASS: $t (" held.log; done
-    - name: Run the fidelity ratchet
-      env:
-        PVM_REQUIRE_PINNED_PERL: '1'
-      run: |
-        go test ./internal/parseoracle/ -run '^(TestRatchetCorpus)$' -parseoracle.corpus -v 2>&1 | tee sweep.log
-        for t in TestRatchetCorpus; do grep -q "^--- PASS: $t (" sweep.log; done
+        go test ./internal/parseoracle/ -run '^(TestOracle)$' -v 2>&1 | tee held.log
+        for t in TestOracle; do grep -q "^--- PASS: $t (" held.log; done
 `), &wf); err != nil {
 		t.Fatal(err)
 	}
@@ -912,18 +805,18 @@ const (
 // installed from, "" for a job that installs none. A job added later is
 // unclassified until it is named here, which fails the build.
 var workflowPerls = map[string]string{
-	"build-perl-binaries.yml/prepare": "",
-	"build-perl-binaries.yml/build":   "",
-	"build-perl-binaries.yml/upload":  "",
-	"build-perl-binaries.yml/summary": "",
-	"ci.yml/test":                     perl542Pin,
-	"ci.yml/ratchets":                 perl542Pin,
-	"ci.yml/smoke-test":               "",
-	"chart-ratchet.yml/chart-ratchet": perl542Pin,
-	"parse-fidelity.yml/ratchet":      oraclePin,
-	"parser-fuzz.yml/fuzz-parser":     "",
-	"release.yml/build-matrix":        "",
-	"release.yml/create-release":      "",
+	"build-perl-binaries.yml/prepare":      "",
+	"build-perl-binaries.yml/build":        "",
+	"build-perl-binaries.yml/upload":       "",
+	"build-perl-binaries.yml/summary":      "",
+	"ci.yml/test":                          perl542Pin,
+	"ci.yml/ratchets":                      perl542Pin,
+	"ci.yml/smoke-test":                    "",
+	"chart-ratchet.yml/chart-ratchet":      perl542Pin,
+	"parse-fidelity.yml/oracle":            oraclePin,
+	"parser-fuzz.yml/fuzz-chart-recognize": "",
+	"release.yml/build-matrix":             "",
+	"release.yml/create-release":           "",
 }
 
 var (

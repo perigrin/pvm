@@ -93,7 +93,7 @@ func perl542OnPath() (string, bool) {
 // PerlVersion runs the perl at path and returns its $], perl's packed
 // version string ("5.042000" for 5.42.0) -- the one fact perl542OnPath
 // and internal/conformance's own perl search each need from a
-// candidate path, read the same way so the T1 ratchet and a held-to-perl
+// candidate path, read the same way so the conformance ratchet and a held-to-perl
 // test never silently disagree about which perl "5.42.0" means.
 func PerlVersion(path string) (string, error) {
 	out, err := exec.Command(path, "-e", "print $]").Output()

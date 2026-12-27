@@ -1,4 +1,4 @@
-// ABOUTME: Aggregates a sweep's per-statement findings into a ranked table of where WRONG comes from.
+// ABOUTME: Aggregates a run's per-statement findings into a ranked table of where WRONG comes from.
 // ABOUTME: A file count is undifferentiated work; a construct count says what to fix first.
 
 package parseoracle
@@ -45,7 +45,7 @@ func (r Report) WrongSites() (byMarker map[Marker]int, byFile map[string]int) {
 // is a handful of constructs, and this is the order they are worth fixing in.
 //
 // Deterministic: ties break on name, so the same corpus renders the same
-// bytes and a report can be committed as a baseline.
+// bytes.
 func (r Report) WhereWrongComesFrom() string {
 	byMarker, byFile := r.WrongSites()
 	if len(byFile) == 0 {

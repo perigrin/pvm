@@ -247,8 +247,7 @@ func TestPerl542SkipsAnotherVersion(t *testing.T) {
 // perl542RequiredFailureChildEnv tells
 // TestPerl542RequiredFailureChild to run for real, simulating no perl
 // 5.42.0 anywhere, rather than skip itself -- set only by
-// TestPerl542FailsWhenRequired's subprocess, following the pattern
-// internal/parse/isolation_test.go uses to test code that must fail the
+// TestPerl542FailsWhenRequired's subprocess, the way to test code that must fail the
 // test rather than pass it.
 const perl542RequiredFailureChildEnv = "PVM_PERLTEST_REQUIRED_FAILURE_CHILD"
 

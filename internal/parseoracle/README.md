@@ -17,13 +17,13 @@ this also holds when the prototype is installed by a string `eval` inside
 
 ## Why this exists
 
-Nothing has ever checked whether our tree is the tree perl builds — only
-whether it contains ERROR nodes. Those are different questions:
+Whether a tree has no error in it and whether it is the tree perl builds are
+different questions:
 
-| Metric | Question | Status |
-|---|---|---|
-| Coverage | Does it parse without error? | Measured today |
-| **Fidelity** | **Does it parse the way perl does?** | **Unmeasured** |
+| Metric | Question |
+|---|---|
+| Coverage | Does it parse without error? |
+| **Fidelity** | **Does it parse the way perl does?** |
 
 A file can score perfectly on coverage and still be parsed wrong. `f @a` read
 as a list where perl took a reference produces a clean tree and a false one.
@@ -95,7 +95,8 @@ version did across the file.
 
 ## Measuring another implementation
 
-The runner measures our own parser, `internal/parse`, by default. Any other
+The chart is not measured through this runner: the chart ratchet grades it in
+process, against committed facts (`internal/chart/README.md`). Any other
 implementation is measured by supplying a `Subject`: a command the runner
 invokes once per file, from the corpus directory, with the file's relative
 path appended, within the run's per-file timeout.
@@ -154,13 +155,10 @@ non-JSON output, output over 16 MiB, or a document without `ok` is a subject
 error: perl answered and the subject did not, so the file stays in the
 denominator as a whole-file `no-answer`, every one of perl's marker sites
 counts as `no-answer`, and the file is named under "subject error files:" with
-the subject's stderr repeated so the cause is readable. The baseline freezes
-such a file as `subject-error` rather than `no-answer`, so a crash cannot hide
-among honest refusals, and a move between the two fails the ratchet. An
+the subject's stderr repeated so the cause is readable. An
 oracle-side failure (perl, the shim, the cache) is a runner error and leaves
-the denominator, and so is a harness failure on the subject's side: a default
-subject that will not build, or a subject with no command, asked no parser
-anything. On a timeout the subject's whole
+the denominator, and so is a run with no subject, or a subject with no
+command: it asked no parser anything. On a timeout the subject's whole
 process group is killed, so a shell wrapper that forks its real work does not
 leak it.
 
@@ -196,32 +194,9 @@ of the same input), so results are safe to cache on a content hash.
 
 ## The cache
 
-A cold sweep of all 620 files costs **~6 minutes** across 24 workers, which is
-too slow to gate a commit.
-
-**Perl is not where that time goes.** Timing the two phases separately over
-619 files (excluding `re/pat_psycho.t`, which hangs the runner either way):
-
-| Phase | Cold | Warm |
-|---|---:|---:|
-| Oracle (perl) | ~33-39 s | **0.8 s** |
-| Our tree-sitter parser | 5 m 28 s | 5 m 28 s |
-| Whole sweep | ~6 m 50 s | 6 m 18 s |
-
-The cache does its job completely — it removes essentially all of the perl
-cost — and the sweep is still six minutes, because **~87% of it is our own
-parser**, which cannot be cached: its output is the thing under test, and a
-cached verdict would hide exactly the movement a ratchet exists to detect.
-
-This corrects the attribution the cache was commissioned under. `B::Concise`
-was measured at ~600 ms on `t/op/sub.t` and assumed to dominate; across the
-whole corpus the oracle averages ~55 ms/file, and our parser averages ~530 ms.
-Making the sweep commit-gating is therefore a parser-performance problem, not
-an oracle-caching one.
-
-The cache is still worth keeping: it makes the oracle phase free, so it no
-longer contributes to whatever the sweep eventually costs, and it removes
-620 process spawns from CI.
+Asking perl about all 620 files costs ~33-39 s cold, and 0.8 s from the
+cache. No run in this repository passes one; it is there for a caller that
+measures the same corpus repeatedly.
 
 ```go
 cache, err := parseoracle.OpenCache("testdata/oracle_cache", perl)
@@ -242,15 +217,14 @@ The key is `sha256` over everything that can change perl's answer:
 |---|---|
 | source bytes | An edited file is a different question. |
 | interpreter `$]` | A different perl parses differently. |
-| corpus revision | A re-baselined corpus must not inherit old answers. |
+| corpus revision | A re-pinned corpus must not inherit old answers. |
 | working directory | `Dir` changes what `@INC` finds. |
 | taint mode | `-T` changes what perl accepts outright. |
 | **`parse_facts.pl`'s hash** | The script is the measuring instrument. Omit it and a change to what is measured silently returns facts the current script would never have produced. |
 
 **Only `Facts` are cached, never verdicts.** Facts depend on perl, which does
-not change between commits. Verdicts depend on our parser, which changes
-constantly, and a cached verdict would hide exactly the movement a ratchet
-exists to detect.
+not change between commits. Verdicts depend on the subject, which is the thing
+under test.
 
 There is no eviction, size cap, or TTL. One entry per (content, identity)
 means the cache is bounded by the corpus. A corrupt entry is treated as a miss
@@ -262,19 +236,11 @@ reads as a diff of what perl said.
 
 ### Generated locally, not committed
 
-The conformance plan assumed the cache would be committed, on the reasoning
-that CI would then run zero perl processes. The measurement above removes most
-of that argument: regenerating the whole cache from scratch costs ~35 seconds,
-against 620 files and ~250 KB (compressed) of perl's opinions carried in the
-repo forever and re-churned on every re-baseline of the interpreter or the
-corpus pin.
-
-Thirty-five seconds is not worth that. `testdata/oracle_cache/` is therefore
-gitignored and regenerated on demand.
-
-The diffability of an entry is not wasted by that choice — it is what lets you
-`diff` two locally generated caches across a re-baseline and read what actually
-changed in perl's answers, which is the review question the plan cared about.
+Regenerating the whole cache costs ~35 seconds, against 620 files and ~250 KB
+(compressed) of perl's opinions carried in the repo forever and re-churned on
+every new pin. `testdata/oracle_cache/` is therefore gitignored and
+regenerated on demand. An entry is diffable, so two locally generated caches
+show what changed in perl's answers across a new pin.
 
 ## Running against perl's own test suite
 
@@ -300,10 +266,8 @@ cd shim/t && perl -c op/sub.t          # syntax OK
 
 Measured with perl 5.44.0 and the shim above: all **594** files outside the
 26 excluded (porting/, win32/, bigmem/, op/goto_xs.t) compile under `perl -c`
-with the shebang's taint switch. **593** of them are the compiled set,
-`testdata/ratchet/compiled.txt`: comp/final_line_num.t is left out because
-its `-c` exits 0 only through a BEGIN `__DIE__` handler, and perl.git's
-ratchet counts it as rejected. Under perl 5.42.0, with a shim built from
+with the shebang's taint switch. comp/final_line_num.t is one of them only by
+its exit status: its `-c` exits 0 through a BEGIN `__DIE__` handler. Under perl 5.42.0, with a shim built from
 5.42's own @INC, 584/620 (94.2%) compiled; `porting/` (43.2%) tests perl's
 own source tree rather than the language.
 
@@ -330,10 +294,10 @@ became 584/620.
 **One file in 620 fails for a reason about the language** — `op/for-many.t`,
 which uses `foreach my ( \@array ) (...)`, a blead-only refaliasing form that
 5.42 cannot parse. The corpus here is blead 5.45 while the interpreter is
-5.42.0, so pin both and treat a mismatch as a reason to re-baseline.
+5.42.0, so pin both and treat a mismatch as skew, not as a parser's failure.
 
 The harness must classify stderr. An exit status cannot tell "your parser is
-wrong" from "this machine lacks `Config.pm`", and a ratchet built on exit
+wrong" from "this machine lacks `Config.pm`", and a measurement built on exit
 status encodes the second as though it were the first. A pass rate well under
 94% is evidence the setup is broken, not that Perl is hard.
 
@@ -364,66 +328,26 @@ drifts, and both halves have drifted here already.
 
 ## In CI
 
-`.github/workflows/parse-fidelity.yml` runs `TestRatchetCorpus` on every push
-and PR to `pu`. It installs the pinned interpreter, checks out `perl5` at the
-pinned revision, and caches both.
+`.github/workflows/parse-fidelity.yml` runs the tests held to the pinned perl
+on every push and PR to `pu`: those that call `perltest.PinnedPerl`, which skip
+where no perl matches `corpus.pin`. It installs the pinned interpreter, checks
+out `perl5` at the pinned revision, caches both, and fails when any of those
+tests did not pass.
 
-It never passes `-parseoracle.update`. A job that rewrites the baseline it is
-checking against launders every regression into the baseline and can never
-fail — which is how perl-lsp arrived at a parser ratchet whose baseline file
-contains the single line `0`. Re-baselining is a deliberate local act that
-lands in the same commit as the change that moved it.
+`ci_test.go` holds the workflow to that: it parses, no job or step is
+`continue-on-error` or conditional, it names every held test, it reads
+`corpus.pin` through `.github/scripts/parseoracle-pin.sh` rather than carrying a
+second copy of the revision, and it checks the interpreter before the tests.
 
-A workflow cannot be run before it is merged, so the file is thin glue over
-parts that are tested locally. The gate is two steps. The sweep writes
-`$PARSEORACLE_RECEIPT` only after the ratchet has passed -- files swept,
-baseline rows, the baseline's sha256, the pin, and a digest of the verdicts
--- and `cmd/receipt` then recomputes every field from the checked-out tree
-and refuses fewer than 310 rows. Anything that makes `go test` exit 0
-without running the sweep (`-skip`, `-list`, `-count=0`, `-exec /bin/true`,
-a second `-run`, `GOFLAGS`, a skipped corpus) leaves no receipt, and the
-second step fails on its absence.
+What no test here can close: a trigger that never fires leaves a job that is
+skipped, and a skipped job counts as success until the `pu` ruleset requires
+the job's status check.
 
-`gate_test.go` runs in the normal suite and does not read those two steps;
-it executes them as committed -- script, shell, and every `env:` level --
-over a five-file shim, and requires a five-file receipt on the matching
-baseline, a non-zero exit on a baseline that disagrees, and a non-zero exit
-with no corpus. `ci_test.go` holds what execution cannot see: that the
-workflow parses, that no job or step is `continue-on-error`, that it reads
-`corpus.pin` through `.github/scripts/parseoracle-pin.sh` rather than
-carrying a second copy of the revision, and that it checks the interpreter
-before spending a sweep on a runner that cannot produce a comparable answer.
+### Slow files
 
-What no test here can close: `if: false` or a trigger that never fires
-leaves a job that is skipped, and a skipped job counts as success until the
-`pu` ruleset requires the "Fidelity ratchet (pinned perl + pinned corpus)"
-status check. The workflow header spells that out.
-
-The job spawns perl ~1860 times on every push — `parse_facts.pl` runs `perl
--c` twice per file (`capture` and `capture_with_end`) under one outer perl,
-so 620 files cost roughly three processes each. No sweep passes a
-`*Cache` — the cache above is built and unit-tested but wired to nothing.
-Tracked as `01a095cb`. It is a speedup, not a correctness fix, so the workflow
-ships without it.
-
-### Why the sweep gets a longer per-file timeout
-
-`DefaultTimeout` is 60s, calibrated here. Timed across the corpus, the most
-expensive file is `op/pack.t` at **37 seconds of CPU, unloaded** — B::Concise
-walks a very large optree, and that cost is the file's rather than the load's.
-62% of the budget with nothing else running is not enough margin for a shared
-runner.
-
-A file that overruns is recorded as a runner error, which moves it out of its
-baseline bucket, and the ratchet reports a regression caused by nothing but
-load. `$PARSEORACLE_TIMEOUT` raises the bound to 8m in CI so that a timeout
-still means what it should: `re/pat_psycho.t` calls `watchdog(5 * 60)` from a
-`BEGIN` block, which is why it is baselined as `error`.
-
-That file does **not** wedge on any budget, as this section previously
-claimed. `t/test.pl:1983-2011` forks a watchdog that holds the pipe for
-exactly `$timeout` (300s) and then `_exit`s; at two `perl -c` per file that is
-~10 minutes, so it errors under the 8m budget and would enter a real bucket
-under a budget past ~11m — and then fail the ratchet as a regression caused
-by nothing. **This row is timeout-coupled: raising `PARSEORACLE_TIMEOUT`
-above ~11m requires re-baselining it in the same commit.**
+`DefaultTimeout` is 60s. The most expensive corpus file is `op/pack.t` at **37
+seconds of CPU, unloaded**: B::Concise walks a very large optree. A caller
+that measures the corpus on a shared machine should raise
+`RunOptions.Timeout`. `t/re/pat_psycho.t` runs over 60s whatever the load:
+`t/test.pl`'s `watchdog(5 * 60)`, called from a `BEGIN` block, forks a process
+that holds the pipe for 300s, and there are two `perl -c` per file.

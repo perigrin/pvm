@@ -3,7 +3,7 @@
 #
 # Read by .github/scripts/parseoracle-pin.sh, the same reader as corpus.pin,
 # so the fields are the same. revision is the perl5 checkout the ratchets
-# job measures its lexer, parse and canon ratchets over: the same corpus
+# job measures its lexer ratchet and the chart's grading over: the same corpus
 # the oracle measures, and TestCIWorkflowsPinTheirPerls fails when the two
 # pins disagree about it. threads is define, the build these jobs have
 # installed since they first read a pin.

@@ -108,8 +108,7 @@ type Options struct {
 //	the same file through here   32s     compile plus the CHECK walk
 //
 // A caller measuring a known-expensive file should set Timeout explicitly
-// rather than have this raised for it: parse-fidelity.yml already does so
-// at 8m for the corpus sweep, and TestShebangPassthrough does at 4m. Raising
+// rather than have this raised for it, as TestShebangPassthrough does at 4m. Raising
 // the default would slow every genuinely wedged file to accommodate the few
 // that are merely slow.
 const DefaultTimeout = 60 * time.Second
