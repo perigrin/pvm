@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="Set up PSC in your editor — copy-paste configurations for Vim, Neovim, VS Code, Emacs, Sublime Text, and Helix.">
+  <meta name="description" content="Set up PSC in your editor — configurations for Vim, Neovim, VS Code, Emacs, Sublime Text, and Helix.">
   <meta property="og:title" content="Editor Setup — PVM">
-  <meta property="og:description" content="Set up PSC in your editor — copy-paste configurations for Vim, Neovim, VS Code, Emacs, Sublime Text, and Helix.">
+  <meta property="og:description" content="Set up PSC in your editor — configurations for Vim, Neovim, VS Code, Emacs, Sublime Text, and Helix.">
   <meta property="og:url" content="https://pvm.tools/guides/editor-setup.html">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary">
@@ -27,6 +27,7 @@
         <li><a href="/reference/pvm.html">Reference</a></li>
         <li><a href="/guides/index.html">Guides</a></li>
         <li><a href="/papers/index.html">Papers</a></li>
+        <li><a href="/releases.html">Releases</a></li>
         <li><a href="/why-pvm.html">Why PVM</a></li>
         <li><a href="https://github.com/perigrin/pvm">GitHub</a></li>
       </ul>
@@ -36,8 +37,8 @@
   <main>
     <section>
       <h1>Editor Setup</h1>
-      <p>PSC produces diagnostics in the standard <code>filename:line:col: severity: message [code]</code> format. Every editor that can parse compiler output can run PSC. This page gives copy-paste configurations for the most common editors.</p>
-      <p>Each configuration runs <code>psc check</code> on the current file and displays the results as inline diagnostics. For background on what PSC catches, see the <a href="type-checking.html">Type Checking guide</a>.</p>
+      <p>PSC produces diagnostics in the standard <code>filename:line:col: severity: message [code]</code> format. It writes them to stderr. Every editor that can parse compiler output can run PSC, and an editor that speaks LSP can use <a href="#lsp">PSC's own language server</a>, which checks as you type. This page gives configurations for the most common editors.</p>
+      <p>Except for the language server, each configuration runs <code>psc check</code> on the current file and displays the results. PSC searches your project's own <code>lib</code> for modules only if you name it: add <code>-Ilib</code> after <code>check</code>, and after <code>lsp</code>, if your code needs it. For background on what PSC catches, see the <a href="type-checking.html">Type Checking guide</a>.</p>
     </section>
 
     <!-- ============================================================= -->
@@ -45,7 +46,7 @@
       <h2>Vim</h2>
 
       <h3>ALE (recommended)</h3>
-      <p><a href="https://github.com/dense-analysis/ale">ALE</a> runs linters asynchronously and displays results as you edit. Add to your <code>.vimrc</code>:</p>
+      <p><a href="https://github.com/dense-analysis/ale">ALE</a> runs linters asynchronously. Add to your <code>.vimrc</code>:</p>
       <pre><code>" Run PSC on Perl files
 let g:ale_linters = { 'perl': ['psc'] }
 
@@ -54,15 +55,11 @@ call ale#linter#Define('perl', {
 \   'name': 'psc',
 \   'executable': 'psc',
 \   'command': 'psc check %s',
+\   'output_stream': 'stderr',
+\   'lint_file': 1,
 \   'callback': 'ale#handlers#gcc#HandleGCCFormat',
 \ })</code></pre>
       <p>Save a Perl file and diagnostics appear in the sign column.</p>
-
-      <h3>Syntastic</h3>
-      <p><a href="https://github.com/vim-syntastic/syntastic">Syntastic</a> checks files on save. Add to your <code>.vimrc</code>:</p>
-      <pre><code>let g:syntastic_perl_checkers = ['psc']
-let g:syntastic_perl_psc_exec = 'psc'
-let g:syntastic_perl_psc_args = 'check'</code></pre>
 
       <h3>Compiler plugin (no plugin required)</h3>
       <p>Vim's built-in <code>:compiler</code> mechanism works with PSC's output format. Create <code>~/.vim/compiler/psc.vim</code>:</p>
@@ -83,8 +80,9 @@ CompilerSet errorformat=%f:%l:%c:\ %t%*[^:]:\ %m</code></pre>
   stdin = false,
   append_fname = true,
   stream = 'stderr',
+  ignore_exitcode = true,
   parser = require('lint.parser').from_errorformat(
-    '%f:%l:%c: %trror: %m,%f:%l:%c: %tarning: %m,%f:%l:%c: %tint: %m',
+    '%f:%l:%c: %trror: %m,%f:%l:%c: %tarning: %m,%f:%l:%c: %tnfo: %m,%-G%.%#',
     { source = 'psc' }
   ),
 }
@@ -98,28 +96,12 @@ vim.api.nvim_create_autocmd({ 'BufWritePost' }, {
   callback = function() require('lint').try_lint() end,
 })</code></pre>
 
-      <h3>efm-langserver</h3>
-      <p><a href="https://github.com/mattn/efm-langserver">efm-langserver</a> wraps command-line tools as LSP servers. Add to your efm config (<code>~/.config/efm-langserver/config.yaml</code>):</p>
-      <pre><code>languages:
-  perl:
-    - lint-command: 'psc check ${INPUT}'
-      lint-stdin: false
-      lint-formats:
-        - '%f:%l:%c: %trror: %m'
-        - '%f:%l:%c: %tarning: %m'
-        - '%f:%l:%c: %tint: %m'</code></pre>
-      <p>Then register efm as a language server in your Neovim config:</p>
-      <pre><code>require('lspconfig').efm.setup({
-  filetypes = { 'perl' },
-  init_options = { documentFormatting = false },
-})</code></pre>
-
       <h3>Compiler command (no plugin required)</h3>
       <pre><code>vim.api.nvim_create_autocmd('FileType', {
   pattern = 'perl',
   callback = function()
     vim.bo.makeprg = 'psc check %'
-    vim.bo.errorformat = '%f:%l:%c: %trror: %m,%f:%l:%c: %tint: %m'
+    vim.bo.errorformat = '%f:%l:%c: %t%*[^:]: %m,%-G%.%#'
   end,
 })</code></pre>
       <p>Run <code>:make</code> and results appear in the quickfix list. Jump between them with <code>:cnext</code> and <code>:cprev</code>.</p>
@@ -138,13 +120,13 @@ vim.api.nvim_create_autocmd({ 'BufWritePost' }, {
       "label": "PSC: Check current file",
       "type": "shell",
       "command": "psc",
-      "args": ["check", "${file}"],
+      "args": ["check", "${relativeFile}"],
       "group": "build",
       "problemMatcher": {
         "owner": "psc",
         "fileLocation": ["relative", "${workspaceFolder}"],
         "pattern": {
-          "regexp": "^(.+):(\\d+):(\\d+):\\s+(error|warning|hint):\\s+(.+)$",
+          "regexp": "^(.+):(\\d+):(\\d+):\\s+(error|warning|info):\\s+(.+)$",
           "file": 1,
           "line": 2,
           "column": 3,
@@ -157,13 +139,13 @@ vim.api.nvim_create_autocmd({ 'BufWritePost' }, {
       "label": "PSC: Check project",
       "type": "shell",
       "command": "psc",
-      "args": ["check", "lib/"],
+      "args": ["check", "-Ilib", "lib/"],
       "group": "build",
       "problemMatcher": {
         "owner": "psc",
         "fileLocation": ["relative", "${workspaceFolder}"],
         "pattern": {
-          "regexp": "^(.+):(\\d+):(\\d+):\\s+(error|warning|hint):\\s+(.+)$",
+          "regexp": "^(.+):(\\d+):(\\d+):\\s+(error|warning|info):\\s+(.+)$",
           "file": 1,
           "line": 2,
           "column": 3,
@@ -177,7 +159,7 @@ vim.api.nvim_create_autocmd({ 'BufWritePost' }, {
       <p>Run with <kbd>Ctrl+Shift+B</kbd> (or <kbd>Cmd+Shift+B</kbd> on macOS) and select the task. Diagnostics appear in the Problems panel with clickable file locations.</p>
 
       <h3>Run on Save (optional)</h3>
-      <p>Install the <a href="https://marketplace.visualstudio.com/items?itemName=emeraldwalk.RunOnSave">Run on Save</a> extension and add to <code>.vscode/settings.json</code>:</p>
+      <p>This prints the diagnostics in an output channel. Install the <a href="https://marketplace.visualstudio.com/items?itemName=emeraldwalk.RunOnSave">Run on Save</a> extension and add to <code>.vscode/settings.json</code>:</p>
       <pre><code>{
   "emeraldwalk.runonsave": {
     "commands": [
@@ -195,56 +177,33 @@ vim.api.nvim_create_autocmd({ 'BufWritePost' }, {
       <h2>Emacs</h2>
 
       <h3>Flycheck (recommended)</h3>
-      <p><a href="https://www.flycheck.org/">Flycheck</a> displays inline diagnostics as you edit. Add to your init file:</p>
+      <p><a href="https://www.flycheck.org/">Flycheck</a> displays inline diagnostics. Add to your init file:</p>
       <pre><code>(require 'flycheck)
 
 (flycheck-define-checker perl-psc
   "A Perl type checker using PSC."
-  :command ("psc" "check" source)
+  :command ("psc" "check" source-inplace)
   :error-patterns
   ((error line-start (file-name) ":" line ":" column ": error: " (message) line-end)
    (warning line-start (file-name) ":" line ":" column ": warning: " (message) line-end)
-   (info line-start (file-name) ":" line ":" column ": hint: " (message) line-end))
+   (info line-start (file-name) ":" line ":" column ": info: " (message) line-end))
   :modes (perl-mode cperl-mode))
 
 (add-to-list 'flycheck-checkers 'perl-psc)</code></pre>
 
       <h3>Flymake (built-in)</h3>
-      <p>Flymake ships with Emacs 26+. No external package required:</p>
-      <pre><code>(defun flymake-psc-init ()
-  "Set up Flymake for PSC."
-  (let ((temp-file (flymake-proc-init-create-temp-buffer-copy
-                    'flymake-proc-create-temp-inplace)))
-    (list "psc" (list "check" temp-file))))
-
-(add-to-list 'flymake-proc-allowed-file-name-masks
-             '("\\.p[lm]\\'" flymake-psc-init))
-
-(add-hook 'perl-mode-hook #'flymake-mode)
-(add-hook 'cperl-mode-hook #'flymake-mode)</code></pre>
+      <p>Use Eglot with <a href="#lsp">PSC's language server</a>: it shows diagnostics through Flymake. Both ship with Emacs 29+.</p>
     </section>
 
     <!-- ============================================================= -->
     <section>
       <h2>Sublime Text</h2>
 
-      <h3>SublimeLinter</h3>
-      <p>Install <a href="https://github.com/SublimeLinter/SublimeLinter">SublimeLinter</a> via Package Control, then add to your SublimeLinter settings (<code>Preferences &gt; Package Settings &gt; SublimeLinter &gt; Settings</code>):</p>
-      <pre><code>{
-  "linters": {
-    "psc": {
-      "cmd": "psc check ${file}",
-      "regex": "^(?P&lt;file&gt;.+):(?P&lt;line&gt;\\d+):(?P&lt;col&gt;\\d+): (?P&lt;error&gt;error|warning|hint): (?P&lt;message&gt;.+)$",
-      "selector": "source.perl"
-    }
-  }
-}</code></pre>
-
       <h3>Build System (no plugin required)</h3>
       <p>Create a build system via <code>Tools &gt; Build System &gt; New Build System</code>:</p>
       <pre><code>{
   "cmd": ["psc", "check", "$file"],
-  "file_regex": "^(.+):(\\d+):(\\d+): (error|warning|hint): (.+)$",
+  "file_regex": "^(.+):(\\d+):(\\d+): (error|warning|info): (.+)$",
   "selector": "source.perl"
 }</code></pre>
       <p>Save as <code>PSC.sublime-build</code>. Run with <kbd>Ctrl+B</kbd> (or <kbd>Cmd+B</kbd> on macOS) and double-click results to jump to the source.</p>
@@ -253,59 +212,55 @@ vim.api.nvim_create_autocmd({ 'BufWritePost' }, {
     <!-- ============================================================= -->
     <section>
       <h2>Helix</h2>
-      <p>Helix supports external formatters and language servers. Until PSC's built-in LSP server ships, use efm-langserver as a bridge. Add to <code>~/.config/helix/languages.toml</code>:</p>
-      <pre><code>[[language]]
-name = "perl"
-language-servers = ["efm-lsp-perl"]
-
-[language-server.efm-lsp-perl]
-command = "efm-langserver"</code></pre>
-      <p>Then configure efm-langserver to run PSC as described in the <a href="#neovim">Neovim efm-langserver section</a> above.</p>
+      <p>Helix runs language servers directly. See the <a href="#lsp">LSP server</a> section below.</p>
     </section>
 
     <!-- ============================================================= -->
     <section>
       <h2>CI / command line</h2>
-      <p>PSC works in any pipeline that can run a binary. It exits 0 on success and non-zero when diagnostics are found:</p>
+      <p>PSC works in any pipeline that can run a binary. It exits 0 on success and non-zero when it finds an error or a warning. Give it one file or one directory:</p>
       <pre><code># Check a single file
 psc check lib/MyModule.pm
 
 # Check an entire project
-psc check lib/
+psc check -Ilib lib/
 
 # Use in a Makefile
 check:
-&#9;psc check lib/ t/</code></pre>
+&#9;psc check -Ilib lib/
+&#9;psc check -Ilib t/</code></pre>
       <p>In GitHub Actions:</p>
       <pre><code>- name: Type-check Perl
-  run: psc check lib/</code></pre>
+  run: psc check -Ilib lib/</code></pre>
     </section>
 
     <!-- ============================================================= -->
-    <section>
+    <section id="lsp">
       <h2>LSP server</h2>
-      <p>PSC includes a built-in LSP server that delivers hover tooltips, inline diagnostics, go-to-definition, and document symbols directly to any LSP-capable editor. Start it with <code>psc lsp</code> — no bridge tools or separate installations required.</p>
+      <p>PSC includes a built-in LSP server that delivers hover tooltips, inline diagnostics, go-to-definition, and document symbols directly to any LSP-capable editor. Go-to-definition works within a file. Your editor starts it with <code>psc lsp</code> — no bridge tools or separate installations required.</p>
 
-      <h3>Neovim (lspconfig)</h3>
-      <pre><code>require('lspconfig.configs').psc = {
-  default_config = {
-    cmd = { 'psc', 'lsp' },
-    filetypes = { 'perl' },
-    root_dir = require('lspconfig.util').root_pattern('.perl-version', 'cpanfile', '.git'),
-  },
-}
-require('lspconfig').psc.setup({})</code></pre>
+      <h3>Neovim</h3>
+      <p>No plugin required. Add to your Lua config:</p>
+      <pre><code>vim.api.nvim_create_autocmd('FileType', {
+  pattern = 'perl',
+  callback = function(args)
+    vim.lsp.start({
+      name = 'psc',
+      cmd = { 'psc', 'lsp' },
+      root_dir = vim.fs.dirname(vim.fs.find(
+        { '.perl-version', 'cpanfile', '.git' },
+        { upward = true, path = vim.api.nvim_buf_get_name(args.buf) })[1]),
+    })
+  end,
+})</code></pre>
 
       <h3>VS Code</h3>
-      <p>Add to <code>.vscode/settings.json</code> (requires a generic LSP client extension like <a href="https://marketplace.visualstudio.com/items?itemName=llvm-vs-code-extensions.vscode-clangd">vscode-languageclient</a> or <a href="https://marketplace.visualstudio.com/items?itemName=matklad.hax">Hax</a>):</p>
-      <pre><code>{
-  "perl.lsp.serverCommand": ["psc", "lsp"]
-}</code></pre>
-      <p>Or configure it as a custom language server in your LSP client extension's settings.</p>
+      <p>VS Code starts a language server only from an extension, and there is no PSC extension yet. Use the tasks above.</p>
 
       <h3>Emacs (eglot)</h3>
       <p>Eglot ships with Emacs 29+:</p>
-      <pre><code>(add-to-list 'eglot-server-programs '((perl-mode cperl-mode) "psc" "lsp"))
+      <pre><code>(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs '((perl-mode cperl-mode) "psc" "lsp")))
 (add-hook 'perl-mode-hook #'eglot-ensure)
 (add-hook 'cperl-mode-hook #'eglot-ensure)</code></pre>
 

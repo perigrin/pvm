@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="Common PVM workflows for Perl development — new projects, existing projects, module development, testing, and building.">
+  <meta name="description" content="Common PVM workflows for Perl development — new projects, existing projects, and testing.">
   <meta property="og:title" content="Workflows — PVM">
-  <meta property="og:description" content="Common PVM workflows for Perl development — new projects, existing projects, module development, testing, and building.">
+  <meta property="og:description" content="Common PVM workflows for Perl development — new projects, existing projects, and testing.">
   <meta property="og:url" content="https://pvm.tools/workflows.html">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary">
@@ -27,6 +27,7 @@
         <li><a href="/reference/pvm.html">Reference</a></li>
         <li><a href="/guides/index.html">Guides</a></li>
         <li><a href="/papers/index.html">Papers</a></li>
+        <li><a href="/releases.html">Releases</a></li>
         <li><a href="/why-pvm.html">Why PVM</a></li>
         <li><a href="https://github.com/perigrin/pvm">GitHub</a></li>
       </ul>
@@ -39,7 +40,7 @@
 
     <section id="new-project">
       <h2>New Project</h2>
-      <p>Starting a new Perl project from scratch takes four steps. PVM sets up dependency management and development tooling for you.</p>
+      <p>Starting a new Perl project from scratch takes four steps. PVM sets up the files for dependency management and tests.</p>
 
       <ol>
         <li>
@@ -50,22 +51,23 @@ cd my-app</code></pre>
         <li>
           <p>Add your dependencies:</p>
           <pre><code>pvm module add DBI
-pvm module add Test::More --dev</code></pre>
+pvm module add Test::More --test</code></pre>
         </li>
         <li>
           <p>Install dependencies:</p>
           <pre><code>pvm module install</code></pre>
         </li>
         <li>
-          <p>Start development:</p>
-          <pre><code>pvm dev</code></pre>
+          <p>Check your code and run your tests:</p>
+          <pre><code>psc check -Ilib lib/
+pvm test</code></pre>
         </li>
       </ol>
     </section>
 
     <section id="existing-project">
       <h2>Existing Project</h2>
-      <p>When you clone or inherit a project that already uses PVM, get up and running in four steps. The <code>dev</code> command provides file watching, automatic builds, and test running.</p>
+      <p>When you clone or inherit a project that already uses PVM, get up and running in three steps.</p>
 
       <ol>
         <li>
@@ -80,43 +82,12 @@ pvm module add Test::More --dev</code></pre>
           <p>Run the test suite:</p>
           <pre><code>pvm test</code></pre>
         </li>
-        <li>
-          <p>Start development mode:</p>
-          <pre><code>pvm dev</code></pre>
-        </li>
-      </ol>
-    </section>
-
-    <section id="module-development">
-      <h2>Module Development</h2>
-      <p>Developing a CPAN module requires a few extra steps compared to a plain application. PVM's module template wires up the metadata you need for distribution. The <code>build</code> command creates a CPAN-ready distribution in the <code>build/</code> directory.</p>
-
-      <ol>
-        <li>
-          <p>Initialize with the module template:</p>
-          <pre><code>pvm workspace init --template=module My::Module</code></pre>
-        </li>
-        <li>
-          <p>Set up distribution metadata by editing <code>pvm.toml</code> to configure your author name, license, and other distribution fields.</p>
-        </li>
-        <li>
-          <p>Start development:</p>
-          <pre><code>pvm dev</code></pre>
-        </li>
-        <li>
-          <p>Build for distribution:</p>
-          <pre><code>pvm build</code></pre>
-        </li>
-        <li>
-          <p>Test the distribution:</p>
-          <pre><code>cd build &amp;&amp; perl Makefile.PL &amp;&amp; make test</code></pre>
-        </li>
       </ol>
     </section>
 
     <section id="testing">
       <h2>Testing</h2>
-      <p>PVM automatically discovers tests in the <code>t/</code> directory. You can run all tests, target a specific file, collect coverage, or keep tests running continuously while you work.</p>
+      <p>PVM automatically discovers tests in the <code>t/</code> directory. You can run all tests or pick some by file name.</p>
 
       <ol>
         <li>
@@ -124,44 +95,12 @@ pvm module add Test::More --dev</code></pre>
           <pre><code>pvm test</code></pre>
         </li>
         <li>
-          <p>Run a specific test file:</p>
-          <pre><code>pvm test t/basic.t</code></pre>
-        </li>
-        <li>
-          <p>Run tests with coverage:</p>
-          <pre><code>pvm test --coverage</code></pre>
-        </li>
-        <li>
-          <p>Continuous testing — use <code>pvm dev</code>, which includes automatic test running on file changes:</p>
-          <pre><code>pvm dev</code></pre>
+          <p>Run the tests whose file name matches a pattern (a regular expression, without the directory):</p>
+          <pre><code>pvm test basic</code></pre>
         </li>
         <li>
           <p>Debug test failures with verbose output:</p>
           <pre><code>pvm test --verbose</code></pre>
-        </li>
-      </ol>
-    </section>
-
-    <section id="building">
-      <h2>Building</h2>
-      <p>PVM supports several build modes depending on where you are in your development cycle. All build outputs go to the <code>build/</code> directory and include the CPAN metadata your distribution needs.</p>
-
-      <ol>
-        <li>
-          <p>Development build — fast, generates <code>.pmc</code> files inline:</p>
-          <pre><code>pvm build --inline</code></pre>
-        </li>
-        <li>
-          <p>Distribution build for CPAN:</p>
-          <pre><code>pvm build</code></pre>
-        </li>
-        <li>
-          <p>Continuous build — rebuilds automatically when files change:</p>
-          <pre><code>pvm build --watch</code></pre>
-        </li>
-        <li>
-          <p>Clean build — remove previous output and rebuild from scratch:</p>
-          <pre><code>pvm build --clean</code></pre>
         </li>
       </ol>
     </section>

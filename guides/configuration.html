@@ -27,6 +27,7 @@
         <li><a href="/reference/pvm.html">Reference</a></li>
         <li><a href="/guides/index.html">Guides</a></li>
         <li><a href="/papers/index.html">Papers</a></li>
+        <li><a href="/releases.html">Releases</a></li>
         <li><a href="/why-pvm.html">Why PVM</a></li>
         <li><a href="https://github.com/perigrin/pvm">GitHub</a></li>
       </ul>
@@ -35,31 +36,58 @@
 
   <main>
     <h1>Configuration</h1>
-    <p>PVM uses three configuration mechanisms that compose together: a project-level file checked into your repository, a user-level file for personal preferences, and a Perl-standard dependency declaration. Most projects only need the first two.</p>
+    <p>PVM reads its settings from up to three files. A project's file wins over your user file, and your user file wins over the system-wide one. Dependencies are declared separately, in a Perl-standard <code>cpanfile</code>. Most projects need no settings at all: a <code>.perl-version</code> file and a <code>cpanfile</code> are enough.</p>
 
-    <h2>pvm.toml</h2>
-    <p>Project-level configuration. Place this file in your project root alongside <code>cpanfile</code>. It declares the project name and the Perl version the project requires, and can carry update settings for CI or team environments where you want a specific token or policy.</p>
+    <dl>
+      <dt><strong>Project</strong></dt>
+      <dd><code>.pvm/pvm.toml</code> in the project root.</dd>
+
+      <dt><strong>User</strong></dt>
+      <dd><code>~/.config/pvm/pvm.toml</code>, following the XDG Base Directory spec.</dd>
+
+      <dt><strong>System</strong></dt>
+      <dd><code>/etc/pvm/pvm.toml</code></dd>
+    </dl>
+
+    <p>To see the result of merging them, and where each file is expected:</p>
+
+    <pre><code>pvm config show
+pvm config sources</code></pre>
+
+    <h2>User configuration</h2>
+    <p>Settings here apply to all projects on your machine and are not checked into version control. Change them with <code>pvm config</code>, or edit the file:</p>
+
+    <pre><code>pvm config set pvx.isolation_level global
+pvm config get pvx.isolation_level
+pvm config unset pvx.isolation_level</code></pre>
+
+    <pre><code>[pvm]
+default_perl = "5.42.0"      # what "pvm global 5.42.0" writes
+
+[pvx]
+isolation_level = "global"   # clean, local, or global</code></pre>
+
+    <p>PVM uses no GitHub token and does not update itself. The <code>github_token</code> and <code>auto_update</code> settings of earlier releases do nothing now, and it does no harm to leave them. See <a href="/releases.html">Releases</a>.</p>
+
+    <h2>Project configuration</h2>
+    <p>The same settings, for one project, go in <code>.pvm/pvm.toml</code> in the project root. To pin the project's Perl version, prefer a <code>.perl-version</code> file: it wins over <code>default_perl</code>, and plenv reads it too.</p>
+
+    <h2>pvm.toml in the project root</h2>
+    <p><code>pvm workspace init</code> writes a second, different file: a <code>pvm.toml</code> beside your <code>cpanfile</code>. It marks the directory as a project and describes it. Commit it to version control.</p>
 
     <pre><code>[project]
 name = "my-app"
-perl_version = "5.40.2"
+version = "0.01"
+perl_version = "5.42.0"
 
-[pvm.update]
-github_token = ""
-check_prerelease = false</code></pre>
+[dependencies]
+cpanfile = "cpanfile"
+local_lib = "local"
 
-    <p>The <code>perl_version</code> field is the version PVM will select when you run <code>pvm use</code> or when <code>pvx</code> resolves the interpreter for a script. If the version is not installed, PVM will tell you what to run to install it.</p>
+[build]
+output_dir = "build"</code></pre>
 
-    <p>Commit <code>pvm.toml</code> to version control. It belongs alongside your code. Leave <code>github_token</code> empty here and set it in your user configuration or as an environment variable instead — tokens should not live in repositories.</p>
-
-    <h2>User configuration</h2>
-    <p>User-level preferences live at <code>~/.config/pvm/config.toml</code> (following the XDG Base Directory spec). Settings here apply to all projects on your machine and are not checked into version control.</p>
-
-    <pre><code>[pvm.update]
-github_token = "ghp_..."
-auto_update = true</code></pre>
-
-    <p>This is the right place for your GitHub token. Setting <code>auto_update = true</code> means PVM will check for newer releases and update itself in the background. The token is used to raise GitHub API rate limits when PVM checks for new Perl releases or its own updates.</p>
+    <p>The <code>local_lib</code> field names the directory where <code>pm add</code> installs the project's modules. The <code>perl_version</code> field does not select a Perl: <code>.perl-version</code>, which <code>workspace init</code> also writes, does.</p>
 
     <h2>cpanfile</h2>
     <p>Perl's standard format for declaring module dependencies. PVM and <code>pm</code> read this file to know what to install. If you have an existing Perl project, you likely already have one.</p>
@@ -75,23 +103,23 @@ on 'develop' => sub {
     requires 'Perl::Critic';
 };</code></pre>
 
-    <p>The top-level <code>requires</code> calls declare runtime dependencies. The <code>on 'test'</code> and <code>on 'develop'</code> blocks scope dependencies to specific phases. <code>pm install</code> installs runtime dependencies by default; pass <code>--with-test</code> or <code>--with-develop</code> to include the other phases.</p>
+    <p>The top-level <code>requires</code> calls declare runtime dependencies. The <code>on 'test'</code> and <code>on 'develop'</code> blocks scope dependencies to specific phases. <code>pm install</code> installs the runtime dependencies; pass <code>--dev</code> to include those of the <code>develop</code> phase. It does not install the <code>test</code> phase.</p>
 
     <h2>cpanfile.snapshot</h2>
-    <p>The lockfile. When you run <code>pm sync</code>, PVM reads your <code>cpanfile</code>, resolves the full dependency graph, and writes <code>cpanfile.snapshot</code> with exact version pins for every module in the tree. Subsequent installs read from the snapshot rather than resolving again, so every developer and every CI run gets the same versions.</p>
+    <p>The lockfile: an exact version for every installed module, so every developer and every CI run gets the same versions. The first <code>pm sync</code> installs what your <code>cpanfile</code> asks for, then writes <code>cpanfile.snapshot</code>. Once the snapshot exists, <code>pm sync</code> and <code>pm install</code> install from it.</p>
 
-    <pre><code>pm sync                    # Install from snapshot, or generate if missing
-pm sync --generate-only    # Generate snapshot without installing
+    <pre><code>pm sync                    # Install from snapshot, or install and generate it
+pm sync --generate-only    # Write a snapshot of the installed modules
 pm sync --install-only     # Install from existing snapshot</code></pre>
 
-    <p>Commit <code>cpanfile.snapshot</code> to version control alongside <code>cpanfile</code>. The snapshot is what makes builds reproducible. Update it deliberately with <code>pm sync --generate-only</code> when you want to pick up new versions, then review the diff before committing.</p>
+    <p>Commit <code>cpanfile.snapshot</code> to version control alongside <code>cpanfile</code>. To pick up new versions, install them with <code>pm install --ignore-snapshot</code>, write the snapshot again with <code>pm sync --generate-only</code>, and review the diff before committing.</p>
 
     <h2>XDG Base Directory locations</h2>
     <p>PVM follows the <a href="https://specifications.freedesktop.org/basedir-spec/latest/">XDG Base Directory Specification</a> for all file placement. The defaults work on any standard Linux or macOS system. Override them by setting the corresponding environment variables.</p>
 
     <dl>
       <dt><strong>Config</strong></dt>
-      <dd><code>$XDG_CONFIG_HOME/pvm/</code> &mdash; defaults to <code>~/.config/pvm/</code>. Holds <code>config.toml</code>.</dd>
+      <dd><code>$XDG_CONFIG_HOME/pvm/</code> &mdash; defaults to <code>~/.config/pvm/</code>. Holds your <code>pvm.toml</code>.</dd>
 
       <dt><strong>Data</strong></dt>
       <dd><code>$XDG_DATA_HOME/pvm/</code> &mdash; defaults to <code>~/.local/share/pvm/</code>. Holds installed Perl versions and named environments.</dd>
@@ -105,19 +133,16 @@ pm sync --install-only     # Install from existing snapshot</code></pre>
 
     <dl>
       <dt><code>PVM_PERL_VERSION</code></dt>
-      <dd>Override the active Perl version, regardless of what <code>pvm.toml</code> or <code>.perl-version</code> specifies.</dd>
-
-      <dt><code>GITHUB_TOKEN</code></dt>
-      <dd>GitHub token for release access. Raises API rate limits when PVM checks for Perl releases or its own updates. Equivalent to setting <code>github_token</code> in user configuration.</dd>
+      <dd>Override the active Perl version, regardless of what <code>.perl-version</code> or <code>pvm.toml</code> specifies. <code>pvm use</code> sets it. <code>PLENV_VERSION</code> and <code>PERLBREW_PERL</code> are read after it.</dd>
 
       <dt><code>NO_COLOR</code></dt>
-      <dd>Disable all colored output. PVM respects the <a href="https://no-color.org/">no-color.org</a> convention: set this variable to any value to suppress color, regardless of terminal capabilities.</dd>
+      <dd>Disable colored output, following the <a href="https://no-color.org/">no-color.org</a> convention: set this variable to any value. In the current release some headings and markers keep their color.</dd>
 
       <dt><code>CLICOLOR_FORCE=1</code></dt>
       <dd>Force colored output even when stdout is not a TTY. Useful when piping output to a pager or log collector that renders ANSI codes.</dd>
 
       <dt><code>CLICOLOR=0</code></dt>
-      <dd>Disable colored output. An alternative to <code>NO_COLOR</code> for environments that use the CLICOLOR convention.</dd>
+      <dd>Disable colored output, with the same limit. An alternative to <code>NO_COLOR</code> for environments that use the CLICOLOR convention.</dd>
     </dl>
 
     <h2>CPAN mirrors</h2>
@@ -133,7 +158,7 @@ pm mirror                              # Show current mirror</code></pre>
       <li><code>www.cpan.org</code></li>
     </ul>
 
-    <p>The configured mirror is stored in user configuration and applies to all projects. Setting a mirror in one project does not override another project's mirror setting.</p>
+    <p>The configured mirror is stored in user configuration and applies to all projects.</p>
   </main>
 
   <footer>

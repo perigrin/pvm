@@ -27,6 +27,7 @@
         <li><a href="/reference/pvm.html">Reference</a></li>
         <li><a href="/guides/index.html">Guides</a></li>
         <li><a href="/papers/index.html">Papers</a></li>
+        <li><a href="/releases.html">Releases</a></li>
         <li><a href="/why-pvm.html">Why PVM</a></li>
         <li><a href="https://github.com/perigrin/pvm">GitHub</a></li>
       </ul>
@@ -35,14 +36,14 @@
 
   <main>
     <h1>pvx</h1>
-    <p>Perl Version eXecutor. Executes Perl code in isolated environments.</p>
+    <p>Perl Version eXecutor. Executes Perl code in isolated environments. It does not install modules: install them with <a href="pm.html"><code>pm</code></a> first.</p>
 
     <pre><code>pvx [options] script.pl [args...]</code></pre>
 
     <h2>Execution modes</h2>
     <p>Mode is auto-detected from the invocation:</p>
     <ol>
-      <li><strong>Tool execution</strong> — recognized Perl tools invoked by name</li>
+      <li><strong>Tool execution</strong> — recognized Perl tools invoked by name, if they are installed. Flags are read by PVX itself: <code>pvx prove --version</code> prints the version of PVX.</li>
       <li><strong>Script execution</strong> — <code>.pl</code> or <code>.pm</code> files</li>
       <li><strong>Inline code execution</strong> — <code>-e</code> or <code>-E</code> flags</li>
     </ol>
@@ -58,7 +59,7 @@
       <dd>Execute with all features enabled (<code>say</code>, <code>state</code>, etc.).</dd>
 
       <dt><code>-p, --perl &lt;version&gt;</code></dt>
-      <dd>Use a specific Perl version.</dd>
+      <dd>Use a specific installed Perl version, given in full, such as <code>5.42.0</code>. If it is not installed, PVX uses the active Perl without saying so.</dd>
 
       <dt><code>-f, --force</code></dt>
       <dd>Force using the specified version.</dd>
@@ -67,7 +68,7 @@
     <h3>Isolation</h3>
     <dl>
       <dt><code>--isolation &lt;level&gt;</code></dt>
-      <dd>Set isolation level. One of: <code>global</code>, <code>local</code>, <code>clean</code>.</dd>
+      <dd>Set isolation level. One of: <code>clean</code> (the default), <code>local</code>, <code>global</code>. See the <a href="../guides/isolation.html">isolation guide</a>.</dd>
 
       <dt><code>--isolation-dir &lt;path&gt;</code></dt>
       <dd>Specify the isolation directory.</dd>
@@ -77,36 +78,27 @@
 
       <dt><code>--name &lt;name&gt;</code></dt>
       <dd>Create or reuse a named persistent isolation environment.</dd>
+
+      <dt><code>--root &lt;path&gt;</code></dt>
+      <dd>Set the environment root directory.</dd>
     </dl>
 
-    <h3>Module management</h3>
+    <h3>Modules</h3>
     <dl>
-      <dt><code>-a, --auto-install</code></dt>
-      <dd>Auto-install required modules.</dd>
-
-      <dt><code>--no-install</code></dt>
-      <dd>Don't install missing modules.</dd>
-
-      <dt><code>--require &lt;module&gt;</code></dt>
-      <dd>Require a specific module. Repeatable.</dd>
-
-      <dt><code>--with &lt;dep&gt;</code></dt>
-      <dd>Add an additional dependency. Repeatable.</dd>
-
       <dt><code>--include-path &lt;path&gt;</code></dt>
-      <dd>Add a path to <code>PERL5LIB</code>. Repeatable.</dd>
+      <dd>Add a path to <code>PERL5LIB</code>. Repeatable. A project's own modules need <code>--include-path local/lib/perl5</code>.</dd>
 
       <dt><code>--module-path &lt;path&gt;</code></dt>
       <dd>Custom module installation path.</dd>
 
-      <dt><code>--auto-detect-deps</code></dt>
-      <dd>Auto-detect dependencies from <code>use</code> and <code>require</code> statements. Default: true.</dd>
+      <dt><code>-a, --auto-install</code>, <code>--no-install</code>, <code>--require &lt;module&gt;</code>, <code>--with &lt;dep&gt;</code>, <code>--auto-detect-deps</code></dt>
+      <dd>Accepted, but no module is installed whichever of these you pass. Installing a script's modules is not available yet.</dd>
     </dl>
 
     <h3>Environment</h3>
     <dl>
       <dt><code>--preserve-env &lt;var&gt;</code></dt>
-      <dd>Preserve a specific environment variable. Repeatable.</dd>
+      <dd>Accepted, but has no effect: every environment variable except the module paths is passed on already.</dd>
 
       <dt><code>--clear-env &lt;var&gt;</code></dt>
       <dd>Remove an environment variable. Repeatable.</dd>

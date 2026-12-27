@@ -27,6 +27,7 @@
         <li><a href="/reference/pvm.html">Reference</a></li>
         <li><a href="/guides/index.html">Guides</a></li>
         <li><a href="/papers/index.html">Papers</a></li>
+        <li><a href="/releases.html">Releases</a></li>
         <li><a href="/why-pvm.html">Why PVM</a></li>
         <li><a href="https://github.com/perigrin/pvm">GitHub</a></li>
       </ul>
@@ -35,67 +36,87 @@
 
   <main>
     <h1>psc</h1>
-    <p>Perl Structural Checker. Analyzes and inspects Perl source code using a pure-Go tree-sitter parser.</p>
+    <p>Perl Structural Checker. Reports syntax errors, wrong argument counts, and type mismatches in Perl source code. Its parser is pure Go and needs no Perl; to look up the modules your code loads it uses the libraries of the active Perl.</p>
 
     <pre><code>psc &lt;command&gt; [options] &lt;file|directory&gt;</code></pre>
 
     <h2>Commands</h2>
 
     <dl>
-      <dt><code>parse &lt;file|directory&gt;</code></dt>
+      <dt><code>parse &lt;file&gt;</code></dt>
       <dd>
-        <p>Parse a Perl file and display its syntax tree. Walks directories recursively for <code>.pl</code> and <code>.pm</code> files.</p>
+        <p>Parse a Perl file and display its syntax tree.</p>
         <dl>
           <dt><code>--format &lt;tree|sexpr&gt;</code></dt>
           <dd>Output format. <code>tree</code> prints an indented tree; <code>sexpr</code> prints S-expression notation. Default: <code>tree</code>.</dd>
         </dl>
         <pre><code>psc parse lib/MyModule.pm
-psc parse --format sexpr lib/MyModule.pm
-psc parse lib/</code></pre>
+psc parse --format sexpr lib/MyModule.pm</code></pre>
       </dd>
 
       <dt><code>analyze &lt;file|directory&gt;</code></dt>
       <dd>
-        <p>Analyze Perl files and list dependencies. Extracts <code>use</code> and <code>require</code> statements, showing pragmas and modules. Walks directories recursively.</p>
+        <p>List the pragmas and modules that Perl files load with <code>use</code> and <code>require</code>. Walks directories recursively.</p>
         <pre><code>psc analyze lib/MyModule.pm
 psc analyze lib/</code></pre>
       </dd>
 
       <dt><code>check &lt;file|directory&gt;</code></dt>
       <dd>
-        <p>Type-check Perl files and report diagnostics. Runs type inference analysis. Walks directories recursively.</p>
+        <p>Check the syntax and types of Perl files and report diagnostics on stderr. Walks directories recursively for <code>.pl</code>, <code>.pm</code>, and <code>.t</code> files. Exits non-zero on any error or warning; notes (<code>info</code>) do not fail the check. Takes one file or directory.</p>
         <p>Output format:</p>
         <pre><code>filename:line:col: severity: message [code]</code></pre>
         <p>Diagnostic codes:</p>
         <dl>
-          <dt><code>arity-mismatch</code></dt>
-          <dd>Call site passes the wrong number of arguments for the inferred signature.</dd>
+          <dt><code>syntax</code></dt>
+          <dd>perl would not parse the file. Nothing after this point was checked.</dd>
+          <dt><code>call_arity</code></dt>
+          <dd>A call passes the wrong number of arguments to a built-in function or to a sub with a prototype.</dd>
           <dt><code>type-mismatch</code></dt>
-          <dd>A value's inferred type is incompatible with how it is used.</dd>
-          <dt><code>unknown-builtin</code></dt>
-          <dd>A built-in function name was not recognized.</dd>
+          <dd>An argument's inferred type is not one the function takes.</dd>
+          <dt><code>coercion-mismatch</code></dt>
+          <dd>An operator would have to convert the value.</dd>
+          <dt><code>missing-module</code></dt>
+          <dd>A module the file loads was not found.</dd>
+          <dt><code>unread-import</code></dt>
+          <dd>A note: PSC cannot tell what a module exports without running it.</dd>
+          <dt><code>lossy-coercion</code></dt>
+          <dd>Only with <code>--warn-lossy-coercion</code>.</dd>
         </dl>
-        <p>Guard suggestions appear as hint lines beneath a diagnostic when a type mismatch can be resolved by a runtime check:</p>
-        <pre><code>  hint: Add guard: if (defined($x)) { ... }</code></pre>
+        <p>Some diagnostics have a hint line beneath them:</p>
+        <pre><code>  hint: test the value with `defined`, or give it a default with `//`</code></pre>
+        <p>Options:</p>
+        <dl>
+          <dt><code>-I, --include &lt;dir&gt;</code></dt>
+          <dd>Search a directory for modules first, as <code>perl -I</code> does. Repeatable. PSC also searches <code>PERL5LIB</code> and the active Perl's own libraries, but not your project's <code>lib</code> unless you name it.</dd>
+          <dt><code>--strict</code></dt>
+          <dd>Report values whose type could not be inferred.</dd>
+          <dt><code>--warn-lossy-coercion</code></dt>
+          <dd>Report conversions that lose the value, such as a reference printed as a string.</dd>
+          <dt><code>--warn-possible-undef</code></dt>
+          <dd>Report an undef that a call may return.</dd>
+          <dt><code>--warn-possible-mismatch</code></dt>
+          <dd>Report an argument that fits the parameter only for some of the types it may have.</dd>
+        </dl>
         <pre><code>psc check lib/MyModule.pm
-psc check lib/</code></pre>
+psc check -Ilib lib/</code></pre>
       </dd>
 
       <dt><code>lsp</code></dt>
       <dd>
-        <p>Start a Language Server Protocol server on stdin/stdout. Intended for use with LSP-capable editors.</p>
+        <p>Start a Language Server Protocol server on stdin/stdout. Intended for use with LSP-capable editors. Takes the same options as <code>check</code>.</p>
         <dl>
           <dt>Hover</dt>
-          <dd>Tooltips showing the inferred type of the symbol under the cursor.</dd>
+          <dd>Tooltips showing the inferred type of the expression under the cursor.</dd>
           <dt>Diagnostics</dt>
-          <dd>Type mismatch and arity errors published to the editor as you edit.</dd>
+          <dd>The diagnostics of <code>check</code>, published to the editor as you edit.</dd>
           <dt>Document symbols</dt>
           <dd>Symbol table for the current file, usable for outline views and navigation.</dd>
           <dt>Definition</dt>
-          <dd>Go-to-definition for symbols with a known declaration site.</dd>
+          <dd>Go-to-definition for variables and subs declared in the same file.</dd>
         </dl>
         <pre><code>psc lsp</code></pre>
-        <p>See the <a href="../guides/editor-setup.html">Editor Setup guide</a> for copy-paste configurations for each editor.</p>
+        <p>See the <a href="../guides/editor-setup.html">Editor Setup guide</a> for configurations for each editor.</p>
       </dd>
     </dl>
   </main>

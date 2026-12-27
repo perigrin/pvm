@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="Troubleshooting common PVM issues — project detection, module installation, build errors, and environment problems.">
+  <meta name="description" content="Troubleshooting common PVM issues — project detection, module installation, type checking, and environment problems.">
   <meta property="og:title" content="Troubleshooting — PVM">
-  <meta property="og:description" content="Troubleshooting common PVM issues — project detection, module installation, build errors, and environment problems.">
+  <meta property="og:description" content="Troubleshooting common PVM issues — project detection, module installation, type checking, and environment problems.">
   <meta property="og:url" content="https://pvm.tools/troubleshooting.html">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary">
@@ -27,6 +27,7 @@
         <li><a href="/reference/pvm.html">Reference</a></li>
         <li><a href="/guides/index.html">Guides</a></li>
         <li><a href="/papers/index.html">Papers</a></li>
+        <li><a href="/releases.html">Releases</a></li>
         <li><a href="/why-pvm.html">Why PVM</a></li>
         <li><a href="https://github.com/perigrin/pvm">GitHub</a></li>
       </ul>
@@ -35,7 +36,7 @@
 
   <main>
     <h1>Troubleshooting</h1>
-    <p>This page covers the four most common problems people run into with PVM, along with diagnostic commands and where to get help.</p>
+    <p>This page covers four common problems people run into with PVM, along with diagnostic commands and where to get help.</p>
 
     <section>
       <h2>Project Detection</h2>
@@ -45,7 +46,7 @@
       <ul>
         <li><code>.perl-version</code> — a plain-text file containing the Perl version string (e.g. <code>5.40.2</code>)</li>
         <li><code>cpanfile</code> — a module dependency file</li>
-        <li><code>pvm.toml</code> — a full PVM project configuration file</li>
+        <li><code>pvm.toml</code> — a PVM project file</li>
       </ul>
       <pre><code># Quickest fix: pin the Perl version
 echo "5.40.2" > .perl-version</code></pre>
@@ -56,32 +57,34 @@ echo "5.40.2" > .perl-version</code></pre>
     <section>
       <h2>Module Installation</h2>
       <p><strong>Problem:</strong> Module installation fails, or installed modules are not found at runtime.</p>
-      <p><strong>Why it happens:</strong> Modules are installed relative to a project context. If PVM cannot detect a project (see above), it may install to the wrong location, or the runtime may pick up a different Perl than the one modules were installed for.</p>
-      <p><strong>Solution:</strong> First confirm you are in a recognized project directory, then run the workspace doctor:</p>
-      <pre><code>pvm workspace status --json
+      <p><strong>Why it happens:</strong> In a project, <code>pm add</code> and a bare <code>pm install</code> install into the project's <code>local/</code> directory. <code>pvm test</code> looks there, but <code>perl</code> and <code>pvx</code> do so only when told. <code>pm install Module::Name</code> installs into the active Perl, so the module is missing under any other Perl.</p>
+      <p><strong>Solution:</strong> First confirm you are in a recognized project directory, then run the two doctors:</p>
+      <pre><code>pvm workspace status
+pvm workspace doctor
 pvm self doctor</code></pre>
-      <p>The <code>workspace status</code> output shows the active Perl version, module search paths, and any configuration inconsistencies. The <code>self doctor</code> command checks PVM's own installation and shell integration.</p>
-      <p>Once the project context is correct, reinstall the missing module:</p>
-      <pre><code>pm install Module::Name</code></pre>
+      <p>The <code>workspace status</code> output shows the project's Perl version, dependency files, and local library. <code>workspace doctor</code> checks the project; <code>self doctor</code> checks PVM's own installation and shell integration.</p>
+      <p>To run a script with the project's modules, name their directory:</p>
+      <pre><code>pvx --include-path local/lib/perl5 app.pl
+perl -Ilocal/lib/perl5 app.pl</code></pre>
     </section>
 
     <section>
-      <h2>Build Issues</h2>
-      <p><strong>Problem:</strong> Build fails with type errors or unexpected PSC diagnostics.</p>
-      <p><strong>Why it happens:</strong> PSC infers types from your Perl source without requiring annotations. If the configuration is not pointing at the right files, or if the inferred types do not match what you expect, the checker will report errors.</p>
-      <p><strong>Solution:</strong> Check your PSC configuration and run the checker directly against the file in question:</p>
-      <pre><code>psc check lib/</code></pre>
-      <p>PSC will report the inferred type alongside any mismatch. For a given file, <code>psc analyze</code> provides a more detailed breakdown:</p>
+      <h2>Type Checking</h2>
+      <p><strong>Problem:</strong> <code>psc check</code> reports errors you did not expect.</p>
+      <p><strong>Why it happens:</strong> PSC looks modules up as perl does, and reports a missing one as an error (<code>missing-module</code>). It does not search your project's own <code>lib/</code> or <code>local/</code> unless you name them. It also stops at the first syntax error in a file, so fixing one can bring up others.</p>
+      <p><strong>Solution:</strong> Name the directories your code loads modules from:</p>
+      <pre><code>psc check -Ilib -Ilocal/lib/perl5 script.pl</code></pre>
+      <p>To list the modules a file loads, run <code>psc analyze</code>:</p>
       <pre><code>psc analyze lib/MyModule.pm</code></pre>
-      <p>If the errors appear in files you did not change, run the workspace doctor to rule out environment drift:</p>
-      <pre><code>pvm self doctor</code></pre>
+      <p>If a module you installed is reported missing, check that the project uses the Perl you installed it for:</p>
+      <pre><code>pvm current --detailed</code></pre>
       <p>See the <a href="guides/type-checking.html">Type Checking guide</a> for a full explanation of how PSC infers types and how to interpret its diagnostics.</p>
     </section>
 
     <section>
       <h2>Environment Issues</h2>
       <p><strong>Problem:</strong> The wrong Perl version is active — scripts run under a different version than expected.</p>
-      <p><strong>Why it happens:</strong> PVM resolves the active Perl version by walking up the directory tree looking for <code>.perl-version</code> or <code>pvm.toml</code>, then falling back to the global default. If shell integration is not set up correctly, the PATH may bypass PVM entirely.</p>
+      <p><strong>Why it happens:</strong> PVM takes the active Perl version from <code>PVM_PERL_VERSION</code>, then from a <code>.perl-version</code> file in the current directory or a parent, then from the global default. If shell integration is not set up correctly, the PATH may bypass PVM entirely.</p>
       <p><strong>Solution:</strong> Start by checking what version PVM thinks is active and how it arrived at that choice:</p>
       <pre><code>pvm current --detailed
 pvm versions</code></pre>
@@ -98,19 +101,21 @@ perl -v</code></pre>
       <p>These commands are useful starting points for any PVM problem:</p>
       <dl>
         <dt><code>pvm self doctor</code></dt>
-        <dd>Checks PVM's installation, shell integration, and configuration for common problems.</dd>
+        <dd>Checks PVM's installation, shell integration, and environment for common problems.</dd>
         <dt><code>pvm self doctor --fix</code></dt>
-        <dd>Attempts to automatically correct the issues <code>self doctor</code> finds.</dd>
+        <dd>Attempts to automatically correct the issues <code>self doctor</code> finds. Add <code>--dry-run</code> to preview the changes.</dd>
+        <dt><code>pvm workspace doctor</code></dt>
+        <dd>Checks the current project: Perl version, dependency files, and configuration.</dd>
         <dt><code>pvm workspace status</code></dt>
-        <dd>Shows the active project context, Perl version, and module paths.</dd>
+        <dd>Shows the active project, its Perl version, dependencies, and local library.</dd>
         <dt><code>pvm workspace status --json</code></dt>
-        <dd>Same information in machine-readable form, useful for scripts and bug reports.</dd>
+        <dd>The project's details in machine-readable form, useful for scripts and bug reports.</dd>
         <dt><code>pvm current --detailed</code></dt>
         <dd>Shows the resolved Perl version and the file or setting that determined it.</dd>
         <dt><code>pvm versions</code></dt>
         <dd>Lists all installed Perl versions.</dd>
-        <dt><code>pvm --verbose [command]</code></dt>
-        <dd>Runs any PVM command with verbose output. Add this flag to any failing command to see more detail.</dd>
+        <dt><code>pvm [command] --verbose</code></dt>
+        <dd>Runs a PVM command with verbose output. Add this flag to any failing command to see more detail.</dd>
       </dl>
     </section>
 

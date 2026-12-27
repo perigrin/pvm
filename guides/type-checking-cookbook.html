@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="Practical examples of PSC type checking — real Perl patterns, what PSC catches, and how to fix each one.">
+  <meta name="description" content="Practical examples of PSC type checking — Perl patterns, what PSC reports, and how to fix each one.">
   <meta property="og:title" content="Type Checking Cookbook — PVM">
-  <meta property="og:description" content="Practical examples of PSC type checking — real Perl patterns, what PSC catches, and how to fix each one.">
+  <meta property="og:description" content="Practical examples of PSC type checking — Perl patterns, what PSC reports, and how to fix each one.">
   <meta property="og:url" content="https://pvm.tools/guides/type-checking-cookbook.html">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary">
@@ -27,6 +27,7 @@
         <li><a href="/reference/pvm.html">Reference</a></li>
         <li><a href="/guides/index.html">Guides</a></li>
         <li><a href="/papers/index.html">Papers</a></li>
+        <li><a href="/releases.html">Releases</a></li>
         <li><a href="/why-pvm.html">Why PVM</a></li>
         <li><a href="https://github.com/perigrin/pvm">GitHub</a></li>
       </ul>
@@ -36,30 +37,47 @@
   <main>
     <section>
       <h1>Type Checking Cookbook</h1>
-      <p>Real Perl patterns that PSC catches, with explanations and fixes. Each recipe shows the code, the diagnostic, and how to resolve it. For background on why PSC works the way it does, see the <a href="type-checking.html">Type Checking guide</a>.</p>
+      <p>Perl patterns that PSC reports, with explanations and fixes. Each recipe shows the code, the diagnostic, and how to resolve it. For background on why PSC works the way it does, see the <a href="type-checking.html">Type Checking guide</a>.</p>
     </section>
 
     <!-- ============================================================= -->
     <section>
-      <h2>Arity Mismatches</h2>
-      <p>PSC knows how many arguments each built-in function expects. Pass too few or too many and it flags the call.</p>
+      <h2>Syntax Errors</h2>
+      <p>PSC reports a syntax error where perl stops, and checks nothing else in that file until it is fixed.</p>
+      <pre><code>my $total = 1 +;
+print "Total: $total\n";</code></pre>
+      <p><strong>Diagnostic:</strong></p>
+      <pre><code>file.pl:1:16: error: syntax error: `;` cannot follow `+` here; nothing else in the file was checked [syntax]</code></pre>
+      <p><strong>Fix:</strong> Finish the expression.</p>
+    </section>
+
+    <!-- ============================================================= -->
+    <section>
+      <h2>Argument Counts</h2>
+      <p>PSC knows how many arguments each built-in function takes. Pass too few or too many and it reports the call, in perl's words.</p>
 
       <h3>Missing arguments</h3>
-      <pre><code>push();                    # forgot the arguments entirely
-splice($x);               # splice needs at least 2 args</code></pre>
+      <pre><code>push();                    # forgot the arguments entirely</code></pre>
       <p><strong>Diagnostic:</strong></p>
-      <pre><code>file.pl:1:1: error: expected at least 2 arguments for push, got 0 [arity-mismatch]
-file.pl:2:1: error: expected at least 2 arguments for splice, got 1 [arity-mismatch]</code></pre>
-      <p><strong>Fix:</strong> Supply the required arguments. <code>push</code> needs an array and at least one value. <code>splice</code> needs an array and an offset.</p>
-      <pre><code>push(@items, $value);
-splice(@items, 0);</code></pre>
+      <pre><code>file.pl:1:1: error: Not enough arguments for push [call_arity]</code></pre>
+      <p><strong>Fix:</strong> Supply the required arguments. <code>push</code> needs an array.</p>
+      <pre><code>my @items;
+push(@items, 1);</code></pre>
 
       <h3>Too many arguments</h3>
-      <pre><code>chr("hello", 2);           # chr takes exactly 1 argument</code></pre>
+      <pre><code>print chr(72, 2);          # chr takes one argument</code></pre>
       <p><strong>Diagnostic:</strong></p>
-      <pre><code>file.pl:1:1: error: expected 1 argument for chr, got 2 [arity-mismatch]</code></pre>
+      <pre><code>file.pl:1:7: error: Too many arguments for chr [call_arity]</code></pre>
       <p><strong>Fix:</strong> Remove the extra argument.</p>
-      <pre><code>chr(72);                   # returns "H"</code></pre>
+      <pre><code>print chr(72);             # prints "H"</code></pre>
+
+      <h3>Your own prototypes</h3>
+      <p>A sub with a prototype is held to it as well:</p>
+      <pre><code>sub add($$) { return $_[0] + $_[1] }
+print add(1);</code></pre>
+      <p><strong>Diagnostic:</strong></p>
+      <pre><code>file.pl:2:7: error: Not enough arguments for main::add [call_arity]</code></pre>
+      <p>The argument count of a sub without a prototype is not checked, and neither is that of a sub with a signature.</p>
     </section>
 
     <!-- ============================================================= -->
@@ -71,8 +89,8 @@ splice(@items, 0);</code></pre>
       <pre><code>my $x = 1;
 push($x, 1);              # push needs an array, not a scalar</code></pre>
       <p><strong>Diagnostic:</strong></p>
-      <pre><code>file.pl:2:1: error: argument 1 of push expects Array, got Scalar [type-mismatch]</code></pre>
-      <p><strong>Why:</strong> The sigil <code>$</code> declares <code>$x</code> as Scalar. <code>push</code> requires Array as its first argument. Even if <code>$x</code> holds an array reference at runtime, the container type is Scalar.</p>
+      <pre><code>file.pl:2:6: error: call to push: argument 1 expects Array, got Int [type-mismatch]</code></pre>
+      <p><strong>Why:</strong> <code>push</code> requires an array as its first argument. After <code>$x = 1</code>, PSC knows that <code>$x</code> holds an Int. An array reference is refused as well, by PSC and by perl.</p>
       <p><strong>Fix:</strong> Use an array variable, or dereference:</p>
       <pre><code>my @items;
 push(@items, 1);           # correct: @items is Array
@@ -82,164 +100,132 @@ my $ref = [];
 push(@$ref, 1);            # dereference to get Array</code></pre>
 
       <h3>Scalar where Hash expected</h3>
-      <pre><code>my $x = 1;
-keys($x);                 # keys needs a hash or array</code></pre>
+      <pre><code>my $f = 3.14;
+print values($f);          # values needs a hash or array</code></pre>
       <p><strong>Diagnostic:</strong></p>
-      <pre><code>file.pl:2:1: error: argument 1 of keys expects Hash, got Scalar [type-mismatch]</code></pre>
+      <pre><code>file.pl:2:14: error: call to values: argument 1 expects Array|Hash, got Num [type-mismatch]</code></pre>
       <p><strong>Fix:</strong> Use a hash variable:</p>
-      <pre><code>my %lookup = (foo => 1, bar => 2);
-keys(%lookup);             # correct</code></pre>
+      <pre><code>my %lookup = (foo =&gt; 1, bar =&gt; 2);
+print values(%lookup);     # correct</code></pre>
 
       <h3>Hash where Array expected</h3>
-      <pre><code>my %hash = (a => 1);
+      <pre><code>my %hash = (a =&gt; 1);
 push(%hash, 1);            # push needs an array, got a hash</code></pre>
       <p><strong>Diagnostic:</strong></p>
-      <pre><code>file.pl:2:1: error: argument 1 of push expects Array, got Hash [type-mismatch]</code></pre>
+      <pre><code>file.pl:2:6: error: call to push: argument 1 expects Array, got Hash [type-mismatch]</code></pre>
       <p><strong>Fix:</strong> Use the correct container. If you meant to add a key-value pair to the hash:</p>
-      <pre><code>$hash{b} = 2;              # assign directly</code></pre>
+      <pre><code>my %hash = (a =&gt; 1);
+$hash{b} = 2;              # assign directly</code></pre>
     </section>
 
     <!-- ============================================================= -->
     <section>
       <h2>Value Type Mismatches</h2>
-      <p>PSC tracks the specific type of a variable through assignment. When you assign <code>42</code> to <code>$n</code>, PSC narrows its type from Scalar to Int. Functions that expect Hash or Array then reject it.</p>
+      <p>Perl converts a string to a number without failing: <code>"hello"</code> becomes <code>0</code>, with at most a warning when the line runs. PSC reports the conversion before that, as a warning.</p>
 
-      <h3>Int where Hash expected</h3>
-      <pre><code>my $n = 42;
-keys($n);                  # keys needs Hash, $n is Int</code></pre>
+      <h3>String where a number is expected</h3>
+      <pre><code>my $count = 3;
+my $total = $count + "example";</code></pre>
       <p><strong>Diagnostic:</strong></p>
-      <pre><code>file.pl:2:1: error: argument 1 of keys expects Hash, got Int [type-mismatch]</code></pre>
-      <p><strong>Why:</strong> The assignment <code>$n = 42</code> narrows <code>$n</code> from Scalar to Int. Int is more specific than Scalar — PSC uses the most precise type available. An Int is not a Hash.</p>
+      <pre><code>file.pl:2:22: warning: right operand of "+": expected Num, got Str [coercion-mismatch]</code></pre>
+      <pre><code>print chr("hello");        # chr needs a number</code></pre>
+      <p><strong>Diagnostic:</strong></p>
+      <pre><code>file.pl:1:11: warning: call to chr: argument 1 expects Int, got Str [type-mismatch]</code></pre>
+      <p>A string that is a number, such as <code>"42"</code>, is fine.</p>
 
-      <h3>Int where Array expected</h3>
-      <pre><code>my $count = 42;
-splice($count);            # splice needs Array, $count is Int</code></pre>
-      <p><strong>Diagnostic:</strong></p>
-      <pre><code>file.pl:2:1: error: argument 1 of splice expects Array, got Int [type-mismatch]</code></pre>
-
-      <h3>Num where Hash expected</h3>
-      <pre><code>my $f = 3.14;
-values($f);                # values needs Hash, $f is Num</code></pre>
-      <p><strong>Diagnostic:</strong></p>
-      <pre><code>file.pl:2:1: error: argument 1 of values expects Hash, got Num [type-mismatch]</code></pre>
+      <h3>What is not reported</h3>
+      <p>Using a count is ordinary Perl, so <code>keys(%h) + 1</code> and <code>@items . " items"</code> pass. PSC is also silent when a string reaches the operator through a variable, as in <code>my $x = "hello"; $x + 1</code>.</p>
     </section>
 
     <!-- ============================================================= -->
     <section>
-      <h2>Coercion Mismatches</h2>
-      <p>Perl silently coerces values across types. Adding a string to a number produces <code>0</code>. Concatenating an array produces a count. These coercions are legal Perl but usually wrong. PSC flags them.</p>
+      <h2>Undef</h2>
 
-      <h3>List in arithmetic context</h3>
-      <pre><code>my %h;
-my $a = keys(%h) + 1;     # keys returns List, + expects Num</code></pre>
+      <h3>A value that is always undef</h3>
+      <pre><code>my $x = undef;
+my $y = $x + 1;</code></pre>
       <p><strong>Diagnostic:</strong></p>
-      <pre><code>file.pl:2:10: warning: left operand of + expects Num, got List [coercion-mismatch]</code></pre>
-      <p><strong>Why:</strong> <code>keys(%h)</code> returns a List. The <code>+</code> operator expects Num operands. Perl coerces the list to its count, which works — but the intent is ambiguous. Did you mean the count?</p>
-      <p><strong>Fix:</strong> Be explicit about the count:</p>
-      <pre><code>my $a = scalar(keys(%h)) + 1;  # explicit count</code></pre>
+      <pre><code>file.pl:2:9: error: left operand of "+": expected Num, got Undef [coercion-mismatch]</code></pre>
+      <p><strong>Fix:</strong> Give the variable a value before you use it. A variable that is declared and never assigned, as in <code>my $x;</code>, is not reported.</p>
 
-      <h3>Array in string context</h3>
-      <pre><code>my @arr;
-my $b = @arr . 1;         # . expects Str, @arr is Array</code></pre>
+      <h3>A value that may be undef</h3>
+      <p>When only some paths give undef, PSC adds a note (<code>info</code>). Notes do not fail the check.</p>
+      <pre><code>sub port { return $_[0] ? 80 : undef }
+my $port = port(@ARGV);
+print $port + 1;</code></pre>
       <p><strong>Diagnostic:</strong></p>
-      <pre><code>file.pl:2:10: warning: left operand of . expects Str, got Array [coercion-mismatch]</code></pre>
-      <p><strong>Why:</strong> The <code>.</code> concatenation operator expects strings. An array in string context becomes its count, so <code>@arr . 1</code> produces something like <code>"01"</code>. This is rarely what you want.</p>
-      <p><strong>Fix:</strong> Join the array or use its count explicitly:</p>
-      <pre><code>my $b = join(",", @arr) . 1;   # concatenate elements
-my $b = scalar(@arr) . 1;      # concatenate count</code></pre>
-    </section>
-
-    <!-- ============================================================= -->
-    <section>
-      <h2>Undef Propagation</h2>
-      <p>An uninitialized variable has type Scalar, which includes Undef. Using it in arithmetic is a common source of bugs.</p>
-
-      <h3>Uninitialized variable in arithmetic</h3>
-      <pre><code>my $x;
-my $y = $x + 1;           # $x may be undef</code></pre>
-      <p><strong>Diagnostic:</strong></p>
-      <pre><code>file.pl:2:10: warning: left operand of + expects Num, got Scalar [coercion-mismatch]</code></pre>
-      <p><strong>Why:</strong> <code>$x</code> is declared but never assigned, so its type is Scalar (the broadest scalar type, which includes Undef). The <code>+</code> operator expects Num. Perl coerces <code>undef</code> to <code>0</code>, but this is usually a bug — you forgot to initialize the variable.</p>
-      <p><strong>Fix:</strong> Initialize the variable, or add a <code>defined</code> guard:</p>
-      <pre><code>my $x = 0;                 # initialize
-my $y = $x + 1;           # $x is now Int, no warning
-
-# or guard against undef:
-my $x;
-if (defined($x)) {
-    my $y = $x + 1;        # inside guard, $x is non-Undef
-}</code></pre>
+      <pre><code>file.pl:3:7: info: left operand of "+": expected Num, got Undef|Int; line 1 gives the undef, on one path of several [coercion-mismatch]
+  hint: test the value with `defined`, or give it a default with `//`</code></pre>
+      <p><strong>Fix:</strong> Test the value, or give it a default:</p>
+      <pre><code>sub port { return $_[0] ? 80 : undef }
+my $port = port(@ARGV);
+print $port + 1 if defined $port;
+print +($port // 8080) + 1;</code></pre>
     </section>
 
     <!-- ============================================================= -->
     <section>
       <h2>Guard Patterns</h2>
-      <p>PSC narrows variable types inside guard blocks. A guard is a conditional that tests a variable's type at runtime. Inside the block where the guard holds, PSC uses the narrower type.</p>
+      <p>PSC narrows variable types inside guard blocks. A guard is a conditional that tests a variable's type at runtime. Inside the block where the guard holds, PSC uses the narrower type. You can watch this happen by hovering over the variable in your <a href="editor-setup.html">editor</a>.</p>
 
       <h3><code>defined</code> — remove Undef</h3>
-      <pre><code>my $name;                  # Scalar (may be Undef)
+      <pre><code>my $name = shift @ARGV;
 
 if (defined($name)) {
-    print length($name);   # OK: $name is Scalar without Undef
-}
-
-print length($name);       # warning: Scalar includes Undef</code></pre>
-      <p>The <code>defined</code> guard removes Undef from the type. Outside the block, the original type applies.</p>
+    print length($name);   # $name is not Undef here
+}</code></pre>
+      <p>Outside the block, the original type applies. After <code>unless (defined($name)) { ... }</code> the inverse holds: inside that block <code>$name</code> is Undef, and using it is an error.</p>
 
       <h3><code>ref</code> — narrow to reference type</h3>
-      <pre><code>my $data;                  # Scalar
+      <pre><code>my $data = shift @ARGV;
 
 if (ref($data)) {
-    # $data is now Ref — a reference of some kind
+    print "a reference";   # $data is Ref here
 }
 
 if (ref($data) eq 'HASH') {
-    keys($data);           # OK: $data is HashRef
+    print keys(%$data);    # $data is HashRef here
 }
 
 if (ref($data) eq 'ARRAY') {
-    push(@$data, 1);       # OK: $data is ArrayRef
+    push(@$data, 1);       # $data is ArrayRef here
 }</code></pre>
-      <p>A bare <code>ref($data)</code> narrows to Ref. Comparing <code>ref($data) eq 'TYPE'</code> narrows to the specific reference type.</p>
+      <p>A bare <code>ref($data)</code> narrows to Ref. Comparing <code>ref($data) eq 'TYPE'</code> narrows to the specific reference type. You still have to dereference: <code>keys($data)</code> is an error in PSC and in perl.</p>
 
-      <h3><code>isa</code> — narrow to Object</h3>
-      <pre><code>my $obj;                   # Scalar
+      <h3><code>isa</code> — narrow to an object</h3>
+      <pre><code>use feature 'isa';
+my $obj = shift @ARGV;
 
 if ($obj isa Some::Class) {
-    # $obj is now Object
-    $obj->method();        # OK
+    $obj-&gt;method();        # $obj is BlessedRef here
 }</code></pre>
+    </section>
 
-      <h3>Negated guards</h3>
-      <pre><code>my $val;                   # Scalar
-
-unless (defined($val)) {
-    # $val is Undef here
-    return;
-}
-
-# After the unless block, $val is non-Undef
-print length($val);        # OK</code></pre>
-      <p>Negated guards (via <code>unless</code> or <code>else</code> blocks) apply the inverse narrowing.</p>
+    <!-- ============================================================= -->
+    <section>
+      <h2>Missing Modules</h2>
+      <p>PSC looks modules up as perl does, without running them. One it cannot find is an error (<code>missing-module</code>), as it is for perl. Your project's own directories are searched only if you name them:</p>
+      <pre><code>psc check -Ilib script.pl
+psc check -Ilib -Ilocal/lib/perl5 lib/   # with modules installed by pm add</code></pre>
     </section>
 
     <!-- ============================================================= -->
     <section>
       <h2>Clean Code</h2>
-      <p>PSC produces no output for correct code. Here is a file that passes all checks:</p>
+      <p>PSC produces no output for code it finds nothing wrong with:</p>
       <pre><code>use strict;
 use warnings;
 
 my @numbers = (1, 2, 3);
-my $count = push(@numbers, 4);     # push returns Int (count)
+my $count = push(@numbers, 4);     # push returns the count, an Int
 
-my %lookup = (foo => 1, bar => 2);
-my @keys = keys(%lookup);          # keys returns List
-my $exists = exists($lookup{foo}); # exists returns Bool</code></pre>
+my %lookup = (foo =&gt; 1, bar =&gt; 2);
+my @keys = keys(%lookup);
+my $exists = exists($lookup{foo}); # exists returns a Boolean</code></pre>
       <pre><code>$ psc check clean.pl
 $ echo $?
 0</code></pre>
-      <p>No output and exit code 0 means no type errors.</p>
+      <p>Exit code 0 means no errors and no warnings. It is not proof: some mistakes that perl finds only at run time are not reported. Nor is a variable you forgot to declare under <code>use strict</code>; <code>perl -c</code> finds that one.</p>
     </section>
 
     <!-- ============================================================= -->
@@ -247,35 +233,39 @@ $ echo $?
       <h2>The Type Hierarchy</h2>
       <p>PSC uses this type hierarchy, derived from how Perl values behave:</p>
       <pre><code>Any
- ├── Scalar
- │    ├── Str
- │    │    ├── Num
- │    │    │    └── Int
- │    │    └── Bool
- │    ├── Undef
- │    ├── DualVar
- │    ├── NaN
- │    ├── Inf
- │    ├── Regex
- │    └── Ref
- │         ├── ScalarRef
- │         ├── ArrayRef
- │         ├── HashRef
- │         ├── CodeRef
- │         ├── GlobRef
- │         └── Object
- ├── Array
- ├── Hash
+ ├── List
+ │    ├── Scalar
+ │    │    ├── Undef
+ │    │    ├── Boolean
+ │    │    ├── DualVar
+ │    │    ├── Str
+ │    │    │    ├── Num
+ │    │    │    │    └── Int
+ │    │    │    ├── NaN
+ │    │    │    └── Inf
+ │    │    └── Ref
+ │    │         ├── ScalarRef
+ │    │         ├── ArrayRef
+ │    │         ├── HashRef
+ │    │         ├── CodeRef
+ │    │         ├── GlobRef
+ │    │         └── BlessedRef
+ │    │              ├── Object
+ │    │              └── Regex
+ │    ├── Array
+ │    ├── Hash
+ │    └── Void
  ├── Code
- └── Glob</code></pre>
-      <p>Arrows point from subtype to supertype. Int is a subtype of Num because every integer is a valid number. Num is a subtype of Str because every number can be represented as a string. This mirrors Perl's coercion chain.</p>
-      <p>PSC infers the most specific type it can. A literal <code>42</code> is Int, not Scalar. A variable <code>my $x</code> with no assignment is Scalar — the broadest scalar type. The more PSC knows, the more it can check.</p>
+ ├── Glob
+ └── IO</code></pre>
+      <p>Each type is a subtype of the one it hangs from. Int is a subtype of Num because every integer is a valid number. Num is a subtype of Str because every number can be represented as a string. This mirrors Perl's coercion chain.</p>
+      <p>PSC infers the most specific type it can. A literal <code>42</code> is Int, not Scalar. A variable <code>my $x</code> with no assignment is Scalar — the broadest scalar type. The more PSC knows, the more it can check. Run <code>pvm help types</code> for the same in your terminal.</p>
     </section>
 
     <!-- ============================================================= -->
     <section>
       <h2>Where Types Come From</h2>
-      <p>PSC infers types from five sources. You write no annotations — the types are already in the code.</p>
+      <p>You write no annotations — the types are already in the code.</p>
       <table>
         <thead>
           <tr><th>Source</th><th>Example</th><th>Inferred Type</th></tr>
@@ -287,14 +277,14 @@ $ echo $?
           <tr><td>Literal</td><td><code>42</code></td><td>Int</td></tr>
           <tr><td>Literal</td><td><code>3.14</code></td><td>Num</td></tr>
           <tr><td>Literal</td><td><code>"hello"</code></td><td>Str</td></tr>
-          <tr><td>Literal</td><td><code>/pattern/</code></td><td>Regex</td></tr>
+          <tr><td>Literal</td><td><code>qr/pattern/</code></td><td>Regex</td></tr>
           <tr><td>Literal</td><td><code>undef</code></td><td>Undef</td></tr>
-          <tr><td>Operator</td><td><code>$a + $b</code></td><td>Num</td></tr>
+          <tr><td>Operator</td><td><code>$a + $b</code></td><td>Num or Inf</td></tr>
           <tr><td>Operator</td><td><code>$a . $b</code></td><td>Str</td></tr>
-          <tr><td>Operator</td><td><code>$a == $b</code></td><td>Bool</td></tr>
+          <tr><td>Operator</td><td><code>$a == $b</code></td><td>Boolean</td></tr>
           <tr><td>Builtin</td><td><code>push(@a, $v)</code></td><td>Int (count)</td></tr>
-          <tr><td>Builtin</td><td><code>keys(%h)</code></td><td>List</td></tr>
-          <tr><td>Builtin</td><td><code>defined($x)</code></td><td>Bool</td></tr>
+          <tr><td>Builtin</td><td><code>my $n = keys(%h)</code></td><td>Int (count)</td></tr>
+          <tr><td>Builtin</td><td><code>defined($x)</code></td><td>Boolean</td></tr>
           <tr><td>Assignment</td><td><code>my $n = 42</code></td><td>Int (narrowed from Scalar)</td></tr>
           <tr><td>Guard</td><td><code>if (defined($x))</code></td><td>non-Undef inside block</td></tr>
         </tbody>
@@ -304,28 +294,31 @@ $ echo $?
     <!-- ============================================================= -->
     <section>
       <h2>Diagnostic Codes</h2>
+      <p>The ones you are most likely to meet:</p>
       <table>
         <thead>
           <tr><th>Code</th><th>Severity</th><th>Meaning</th></tr>
         </thead>
         <tbody>
-          <tr><td><code>arity-mismatch</code></td><td>error</td><td>Wrong number of arguments to a built-in function</td></tr>
-          <tr><td><code>type-mismatch</code></td><td>error</td><td>Argument type incompatible with what the function expects</td></tr>
-          <tr><td><code>coercion-mismatch</code></td><td>warning</td><td>Operator receives a type that Perl coerces silently — likely a bug</td></tr>
-          <tr><td><code>unknown-builtin</code></td><td>warning</td><td>PSC does not recognize the function name</td></tr>
+          <tr><td><code>syntax</code></td><td>error</td><td>perl would not parse the file; nothing after this point was checked</td></tr>
+          <tr><td><code>call_arity</code></td><td>error</td><td>Wrong number of arguments to a built-in function or a sub with a prototype</td></tr>
+          <tr><td><code>type-mismatch</code></td><td>error, warning, or info</td><td>Argument type incompatible with what the function expects</td></tr>
+          <tr><td><code>coercion-mismatch</code></td><td>error, warning, or info</td><td>Operator receives a type it has to convert — likely a bug</td></tr>
+          <tr><td><code>missing-module</code></td><td>error</td><td>A module your code loads was not found</td></tr>
+          <tr><td><code>unread-import</code></td><td>info</td><td>PSC cannot tell what a module exports without running it</td></tr>
         </tbody>
       </table>
       <p>Every diagnostic line follows this format:</p>
       <pre><code>filename:line:col: severity: message [code]
   hint: suggestion (when available)</code></pre>
-      <p>Hints appear only when PSC can suggest a guard that resolves the mismatch.</p>
+      <p>Errors and warnings make <code>psc check</code> exit non-zero. Notes (<code>info</code>) do not.</p>
     </section>
 
     <!-- ============================================================= -->
     <section>
       <h2>Further Reading</h2>
       <ul>
-        <li><a href="type-checking.html">Type Checking Guide</a> — philosophy and architecture</li>
+        <li><a href="type-checking.html">Type Checking Guide</a> — how PSC reads your code</li>
         <li><a href="../reference/psc.html">PSC Reference</a> — command-line usage</li>
         <li><a href="../papers/perl-types-practical.html">Practical Type System Paper</a> — the type hierarchy in detail</li>
         <li><a href="../papers/perl-types-formal.html">Formal Type System Paper</a> — mathematical foundations</li>

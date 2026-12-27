@@ -27,6 +27,7 @@
         <li><a href="/reference/pvm.html">Reference</a></li>
         <li><a href="/guides/index.html">Guides</a></li>
         <li><a href="/papers/index.html">Papers</a></li>
+        <li><a href="/releases.html">Releases</a></li>
         <li><a href="/why-pvm.html">Why PVM</a></li>
         <li><a href="https://github.com/perigrin/pvm">GitHub</a></li>
       </ul>
@@ -44,50 +45,87 @@
       <h2>Commands</h2>
       <dl>
         <dt><code>install [module...]</code></dt>
-        <dd>Install one or more modules from CPAN. With no arguments, installs all modules listed in the <code>cpanfile</code>.</dd>
+        <dd>Install one or more modules from CPAN. Named modules go into the active Perl. With no arguments, installs the project's dependencies into its <code>local/</code> directory: from <code>cpanfile.snapshot</code> if there is one, otherwise the runtime dependencies in the <code>cpanfile</code>.
+          <dl>
+            <dt><code>--dev</code></dt>
+            <dd>Include development dependencies from the <code>cpanfile</code>.</dd>
+            <dt><code>--ignore-snapshot</code></dt>
+            <dd>Install from the <code>cpanfile</code> even if there is a snapshot.</dd>
+            <dt><code>--install-dir &lt;path&gt;</code></dt>
+            <dd>Install into this directory.</dd>
+            <dt><code>--version &lt;constraint&gt;</code></dt>
+            <dd>Version constraint.</dd>
+            <dt><code>--skip-tests</code>, <code>--notest</code></dt>
+            <dd>Skip the module test suite during installation.</dd>
+            <dt><code>--skip-deps</code></dt>
+            <dd>Do not install dependencies.</dd>
+            <dt><code>--force</code></dt>
+            <dd>Install even if tests fail.</dd>
+            <dt><code>--workers &lt;n&gt;</code></dt>
+            <dd>Number of parallel workers. Default: 4.</dd>
+          </dl>
+        </dd>
 
         <dt><code>add [module]</code></dt>
-        <dd>Add a module to the <code>cpanfile</code> and install it. Records the dependency so <code>pm sync</code> and <code>pm install</code> will include it going forward.</dd>
+        <dd>Add a module to the project's <code>cpanfile</code> and install it into the project's <code>local/</code> directory. Needs a project: a directory with a <code>.perl-version</code>, <code>cpanfile</code>, or <code>pvm.toml</code>.
+          <dl>
+            <dt><code>--dev</code></dt>
+            <dd>Add as a development dependency.</dd>
+            <dt><code>--test</code></dt>
+            <dd>Add as a test dependency.</dd>
+            <dt><code>--version &lt;constraint&gt;</code></dt>
+            <dd>Version constraint, such as <code>'&gt;= 1.0'</code>.</dd>
+            <dt><code>--force</code></dt>
+            <dd>Install even if tests fail.</dd>
+          </dl>
+        </dd>
 
         <dt><code>remove [module]</code></dt>
-        <dd>Remove a module and uninstall it from the active Perl environment.</dd>
+        <dd>Uninstall a module from the active Perl. Does not edit the <code>cpanfile</code>. Needs the CPAN module <code>JSON</code>, as <code>list</code> does.</dd>
 
         <dt><code>update [module...]</code></dt>
         <dd>
-          Update one or more modules to their latest available versions. With no arguments, updates all installed modules.
+          Update one or more modules to their latest available versions. Name the modules, or pass <code>--all</code>.
           <dl>
             <dt><code>--all</code></dt>
             <dd>Update every installed module.</dd>
-            <dt><code>--version &lt;ver&gt;</code></dt>
-            <dd>Update to a specific version.</dd>
+            <dt><code>--version &lt;constraint&gt;</code></dt>
+            <dd>Version constraint, such as <code>'&gt;= 1.0'</code>.</dd>
             <dt><code>--force</code></dt>
-            <dd>Reinstall even if the current version satisfies requirements.</dd>
+            <dd>Install even if tests fail.</dd>
             <dt><code>--skip-tests</code></dt>
             <dd>Skip the module test suite during installation.</dd>
           </dl>
         </dd>
 
         <dt><code>list [pattern]</code></dt>
-        <dd>List installed modules. Accepts an optional glob pattern to filter results.</dd>
+        <dd>List installed modules. Accepts an optional pattern to filter results. Needs the CPAN module <code>JSON</code> in the active Perl: <code>pm install JSON</code>.
+          <dl>
+            <dt><code>--include-core</code></dt>
+            <dd>Include modules that ship with Perl.</dd>
+            <dt><code>--format &lt;json|simple&gt;</code></dt>
+            <dd>Output format.</dd>
+          </dl>
+        </dd>
 
         <dt><code>search [query]</code></dt>
         <dd>Search available modules on CPAN. Returns module names, versions, and brief descriptions.</dd>
 
         <dt><code>outdated</code></dt>
-        <dd>Show installed modules that have newer versions available on CPAN.</dd>
+        <dd>Show installed modules that have newer versions available on CPAN. Needs the CPAN module <code>JSON</code>, as <code>list</code> does.</dd>
 
         <dt><code>deps [module]</code></dt>
         <dd>
-          Show dependencies for a module. By default shows only runtime dependencies to a depth of one.
+          Show dependencies for a module. By default shows runtime and build dependencies, to any depth.
           <dl>
             <dt><code>--include-test</code></dt>
             <dd>Include test-phase dependencies.</dd>
             <dt><code>--include-build</code></dt>
-            <dd>Include build-phase dependencies.</dd>
+            <dd>Include build-phase dependencies. On by default; turn off with <code>--include-build=false</code>.</dd>
             <dt><code>--include-core</code></dt>
             <dd>Include modules that ship with Perl core.</dd>
             <dt><code>--max-depth &lt;n&gt;</code></dt>
-            <dd>Recurse to at most <code>n</code> levels of transitive dependencies.</dd>
+            <dd>Recurse to at most <code>n</code> levels. Default: no limit.</dd>
             <dt><code>--flat</code></dt>
             <dd>Print a flat list instead of a tree.</dd>
           </dl>
@@ -95,43 +133,31 @@
 
         <dt><code>sync</code></dt>
         <dd>
-          Synchronize installed modules with the <code>cpanfile.snapshot</code>. Ensures the environment matches the locked dependency set exactly.
+          Install the exact versions in <code>cpanfile.snapshot</code>. If there is no snapshot, install from the <code>cpanfile</code>, then write one.
           <dl>
             <dt><code>--generate-only</code></dt>
-            <dd>Regenerate the snapshot from the <code>cpanfile</code> without installing anything.</dd>
+            <dd>Write the snapshot from the modules that are installed, without installing anything.</dd>
             <dt><code>--install-only</code></dt>
-            <dd>Install from the existing snapshot without updating it.</dd>
-            <dt><code>--force</code></dt>
-            <dd>Reinstall all modules even if already present.</dd>
+            <dd>Install from the existing snapshot; do not write one.</dd>
             <dt><code>--dev</code></dt>
             <dd>Include development dependencies declared in the <code>cpanfile</code>.</dd>
           </dl>
         </dd>
 
         <dt><code>mirror [url]</code></dt>
-        <dd>Set or get the CPAN mirror. With a URL argument, sets the mirror. With no argument, prints the current mirror.</dd>
+        <dd>Set or get the CPAN mirror. With a URL argument, sets the mirror. With no argument, prints the current mirror. <code>--add</code> adds a mirror instead of replacing the default, and <code>--list</code> lists them.</dd>
 
         <dt><code>bundle export [file]</code></dt>
-        <dd>
-          Export installed modules as a portable bundle archive.
-          <dl>
-            <dt><code>--name &lt;name&gt;</code></dt>
-            <dd>Set a name for the bundle.</dd>
-            <dt><code>--description &lt;text&gt;</code></dt>
-            <dd>Set a description for the bundle.</dd>
-            <dt><code>--pattern &lt;glob&gt;</code></dt>
-            <dd>Limit the export to modules matching the given pattern.</dd>
-          </dl>
-        </dd>
+        <dd>Not working in the current release: the command stops with an internal error.</dd>
 
         <dt><code>bundle import [file]</code></dt>
         <dd>
-          Import and install modules from a bundle archive.
+          Import and install modules from a bundle file.
           <dl>
             <dt><code>--verbose</code></dt>
             <dd>Print each module as it is installed.</dd>
             <dt><code>--force</code></dt>
-            <dd>Reinstall modules even if already present.</dd>
+            <dd>Install even if tests fail.</dd>
             <dt><code>--skip-tests</code></dt>
             <dd>Skip the test suite for each module during import.</dd>
           </dl>

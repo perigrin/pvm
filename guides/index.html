@@ -27,6 +27,7 @@
         <li><a href="/reference/pvm.html">Reference</a></li>
         <li><a href="/guides/index.html">Guides</a></li>
         <li><a href="/papers/index.html">Papers</a></li>
+        <li><a href="/releases.html">Releases</a></li>
         <li><a href="/why-pvm.html">Why PVM</a></li>
         <li><a href="https://github.com/perigrin/pvm">GitHub</a></li>
       </ul>
@@ -41,13 +42,13 @@
       <h2>Static Analysis</h2>
       <dl>
         <dt><a href="type-checking.html">Type Checking</a></dt>
-        <dd>How PSC infers types from your Perl code, what it catches, and how flow narrowing works.</dd>
+        <dd>How PSC infers types from your Perl code, what it reports, and how flow narrowing works.</dd>
 
         <dt><a href="type-checking-cookbook.html">Type Checking Cookbook</a></dt>
-        <dd>Concrete examples of every check PSC performs — the Perl code, the diagnostic, and the fix.</dd>
+        <dd>Examples of what PSC reports — the Perl code, the diagnostic, and the fix.</dd>
 
         <dt><a href="editor-setup.html">Editor Setup</a></dt>
-        <dd>Copy-paste configurations for running PSC in Vim, Neovim, VS Code, Emacs, Sublime Text, and Helix.</dd>
+        <dd>Configurations for running PSC in Vim, Neovim, VS Code, Emacs, Sublime Text, and Helix.</dd>
       </dl>
     </section>
 
@@ -55,10 +56,10 @@
       <h2>Scripting and Execution</h2>
       <dl>
         <dt><a href="inline-scripts.html">Inline Scripts</a></dt>
-        <dd>Self-contained Perl scripts with embedded metadata — dependencies, version constraints, and execution in one file.</dd>
+        <dd>Dependencies declared inside a script: not available yet, and what to do instead.</dd>
 
         <dt><a href="isolation.html">Isolation Levels</a></dt>
-        <dd>How PVX isolates script execution — shared, isolated, and clean environments.</dd>
+        <dd>How PVX isolates script execution — clean, local, and global environments.</dd>
       </dl>
     </section>
 
@@ -66,7 +67,7 @@
       <h2>Configuration</h2>
       <dl>
         <dt><a href="configuration.html">Configuration</a></dt>
-        <dd>The pvm.toml format, configuration precedence, and per-project settings.</dd>
+        <dd>The configuration files, their precedence, cpanfile and its snapshot, and environment variables.</dd>
 
         <dt><a href="version-resolution.html">Version Resolution</a></dt>
         <dd>How PVM decides which Perl to use — .perl-version files, environment variables, and resolution order.</dd>

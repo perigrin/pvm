@@ -563,6 +563,14 @@ td:first-child {
   white-space: nowrap;
 }
 
+/* A wide table scrolls inside itself, not with the page. */
+@media (max-width: 768px) {
+  table {
+    display: block;
+    overflow-x: auto;
+  }
+}
+
 /* ===================================================================
    Definition Lists — Space Mono terms, DM Sans descriptions
    =================================================================== */
