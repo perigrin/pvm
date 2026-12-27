@@ -1,4 +1,4 @@
-// ABOUTME: Tests where a token stands in the tree: the rows of testdata/parens.txt, a paren that makes a list, and of testdata/places.txt.
+// ABOUTME: Tests where a token stands in the tree: the rows of testdata/parens.txt, a paren that makes a list, of paren-ops.txt and of places.txt.
 // ABOUTME: The rows record perl 5.42.0's own reading of each source.
 
 package cst
@@ -18,6 +18,10 @@ import (
 // paren. The token at each row's ~ stands in the tree where the row says, another place in each of the two forms.
 func TestParenThatMakesAList(t *testing.T) { checkPlaces(t, "parens.txt") }
 
+// TestParenIsATermOrSyntax: a paren around a term is a term's, whose op perl marks parenthesized, and one that belongs to a
+// call, a slice, a condition or a loop is that form's own, also with a term's paren inside it.
+func TestParenIsATermOrSyntax(t *testing.T) { checkPlaces(t, "paren-ops.txt") }
+
 // TestPlaceInForm: the token at each row's ~ stands in the tree where perl's reading of the source puts it.
 func TestPlaceInForm(t *testing.T) { checkPlaces(t, "places.txt") }
 
@@ -32,10 +36,10 @@ func checkPlaces(t *testing.T, name string) {
 		if strings.HasPrefix(line, "#") {
 			continue
 		}
-		f := strings.Split(line, "\t")
+		f := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
 		at := strings.IndexByte(f[0], '~')
 		if got := places(t, strings.Replace(f[0], "~", "", 1), at); got != f[1] {
-			t.Errorf("%s:\n %s, want\n %s; perl reads %s", f[0], got, f[1], strings.TrimSpace(f[2]))
+			t.Errorf("%s:\n %s, want\n %s", f[0], got, strings.Join(f[1:], "; perl reads "))
 		}
 		rows++
 	}

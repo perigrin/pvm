@@ -23,7 +23,7 @@ func TestWriteModuleWritesUnderPackagePath(t *testing.T) {
 // an installed perl does, whatever PERL5LIB, PERLLIB, PERL5OPT or
 // PERL_LOCAL_LIB_ROOT the calling test runs with -- a module reachable
 // only through one of those is not one a real caller's environment would
-// resolve either. internal/parse's held_to_perl.pl driver and
+// resolve either. internal/chart/load's held_to_perl.pl driver and
 // internal/infer's return-type oracle both run perl through this same
 // Command, so proving it here once covers both.
 func TestCommandIgnoresTheCallersPerlLib(t *testing.T) {

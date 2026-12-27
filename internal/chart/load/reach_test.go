@@ -190,6 +190,7 @@ func TestLoaderRequiresByPath(t *testing.T) {
 		{`BEGIN { require "in/../../t/test.pl" } tst 1, 2;`, "", ""},
 		{`BEGIN { do "../x/setup.pl" } use Hid;`, "", ""},
 		{`BEGIN { require "../t/nope.pl" }`, "Can't locate ../t/nope.pl", gap},
+		{`BEGIN { require "./a.pl" }`, "Can't locate ./a.pl", gap}, // in/a.pl is there, and @INC is not searched for it
 		{`BEGIN { require "/nope/x.pl" }`, "Can't locate /nope/x.pl", "Can't locate /nope/x.pl"},
 		{`BEGIN { require "nodir/../../t/test.pl" }`, noDir, noDir},
 		{`BEGIN { do "../x/nope.pl" } use Hid;`, "Can't locate Hid.pm in @INC", gap},
@@ -199,7 +200,7 @@ func TestLoaderRequiresByPath(t *testing.T) {
 				t.Chdir(w)
 			}
 			src := strings.ReplaceAll(c.src, "DIR", dir)
-			r := LoadINC([]byte(src), INC{Include: []string{w}, Known: true, Version: "5.042000", Cwd: k.cwd})
+			r := LoadINC([]byte(src), INC{Include: []string{w, filepath.Join(w, "in")}, Known: true, Version: "5.042000", Cwd: k.cwd})
 			got := ""
 			if r.Error != nil {
 				got = r.Error.Message

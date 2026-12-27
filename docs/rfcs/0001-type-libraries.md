@@ -71,7 +71,7 @@ installed, and the file's header names the module version.
 
 Moose, Moose::Role, Mojolicious::Lite and Future::AsyncAwait ship
 today, alongside `CORE.tpm` and the 50 core modules perl 5.42's own
-library imports most (`internal/parse/testdata/core_module_ranking.txt`
+library imports most (`internal/chart/load/testdata/core_module_ranking.txt`
 pins the list; see "Core-module libraries").
 
 ### `M->import` in BEGIN is `use` (*Implemented*, a70a294e)

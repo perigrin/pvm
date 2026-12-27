@@ -139,10 +139,16 @@ func TestLibraryOperatorsAsPerl(t *testing.T) {
 		"1 * 2 pow 3;":           "(1 * (2 pow 3))",
 		"1 pow 2 pow 3;":         "(1 pow (2 pow 3))",
 		"1 ** 2 high 3;":         "(1 ** (2 high 3))",
+		"1 plus 2 plus 3;":       "((1 plus 2) plus 3)",
+		"1 ⊕ 2 ⊕ 3;":             "((1 ⊕ 2) ⊕ 3)",
+		"1 * 2 plus 3 + 4;":      "(((1 * 2) plus 3) + 4)",
+		"1 * 2 ⊕ 3 + 4;":         "(((1 * 2) ⊕ 3) + 4)",
+		"$a ⊕ $b ** 2;":          "($a ⊕ ($b ** 2))",
 		"1 CORE 2;":              "(1 CORE 2)", // a word a class names (PRIVATEREF), still a plugin's: yyl_keylookup
 		// The parity limit: recursive descent places ⊕ between + and *, so it groups (1 ⊕ (2 * 3)) there; perl has no
 		// bucket between, and tokentype_for_plugop's <= puts it at PLUGIN_MUL_OP, so it groups ((1 ⊕ 2) * 3) here.
-		"1 ⊕ 2 * 3;": "((1 ⊕ 2) * 3)",
+		"1 ⊕ 2 * 3;":     "((1 ⊕ 2) * 3)",
+		"1 + 2 ⊕ 3 * 4;": "(1 + ((2 ⊕ 3) * 4))",
 		// The parity limit at LOW: recursive descent groups ($a lowop ($b or $c)).
 		"$a lowop $b or $c;": "(($a lowop $b) or $c)",
 		// The parity limit at =='s level (EQUALITY, ORDERING, :equiv(==)): recursive descent groups (($a < $b) same $c).
@@ -214,6 +220,7 @@ func TestLibraryOperatorsLeaveCoreOperators(t *testing.T) {
 func TestLibraryOperatorsWithoutDeclaration(t *testing.T) {
 	for _, src := range []string{
 		"use No::Such::Module; 1 plus 2;", "use My::Plain; 1 plus 2;", "sub plus {} 1 plus 2;", "use My::Ops (); 1 plus 2;",
+		"use My::Ops ();\n1 ⊕ 2;",
 	} {
 		if got := grouping(t, src); got != "refused" {
 			t.Errorf("%q: got %s, want refused", src, got)

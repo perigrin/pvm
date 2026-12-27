@@ -560,6 +560,26 @@ func TestMissingModuleKeepsTheTree(t *testing.T) {
 	}
 }
 
+// TestMissingModuleBeforeItsCalls: a call to what a missing module would have given changes nothing: perl 5.42.0 dies at
+// the use, before it reads the call, with Can't locate and the module.
+func TestMissingModuleBeforeItsCalls(t *testing.T) {
+	dir := modules(t, map[string]string{
+		"Foo/Bar.pm": "package Foo::Bar;\nrequire XSLoader;\nXSLoader::load();\n1;\n",
+		"Foo/Bar.xs": "MODULE = Foo::Bar\t\tPACKAGE = Foo::Unzip\n\nvoid\nnew(class, a, b)\n\tchar * class\n",
+	})
+	for src, module := range map[string]string{
+		"use No::Such::Module;\n1;":                                       "No::Such::Module",
+		"use NotThere; my $f; s2 $f;":                                     "NotThere",
+		"use Nowhere::To::Be::Found;\nsubtest 'x' => sub { 1 };\n":        "Nowhere::To::Be::Found",
+		"use NotThere; use Foo::Bar; my ($u, $e) = new Foo::Unzip(1, 1);": "NotThere",
+	} {
+		res := LoadINC([]byte(src), known(dir, perlLib))
+		if len(res.Errors) != 1 || res.Error.Module != module || !strings.HasPrefix(res.Error.Message, "Can't locate ") {
+			t.Errorf("%q: errors %+v, want Can't locate %s alone", src, res.Errors, module)
+		}
+	}
+}
+
 // TestTwoMissingModules: each statement that loads a missing module or file has its own error, in file order, and Error
 // is the first, the one perl gives.
 func TestTwoMissingModules(t *testing.T) {

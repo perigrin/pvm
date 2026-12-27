@@ -1,5 +1,5 @@
 // ABOUTME: Tests that inference types a call to a declared sub from the signatures the parser resolved, RFC 0001 "Call sites".
-// ABOUTME: The fixture modules are internal/parse/testdata/declarations/My/*.tpm, read through declarations.OverlayDeclarations.
+// ABOUTME: The fixture modules are internal/chart/load/testdata/declarations/My/*.tpm, read through declarations.OverlayDeclarations.
 
 package infer_test
 
@@ -21,7 +21,7 @@ import (
 // of their subs, as psc check does not.
 func analyzeDeclared(t *testing.T, src string, inc ...string) (typed, []infer.Diagnostic, *infer.SymbolTable) {
 	t.Helper()
-	t.Cleanup(declarations.OverlayDeclarations(os.DirFS("../parse/testdata")))
+	t.Cleanup(declarations.OverlayDeclarations(os.DirFS("../chart/load/testdata")))
 	idx := infer.NewNodeProjectIndex(load.INC{Include: inc})
 	idx.FollowSource = true
 	a, err := idx.AnalyzeSource("main.pl", []byte(src))

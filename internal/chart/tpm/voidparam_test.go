@@ -1,0 +1,44 @@
+// ABOUTME: Tests that a .tpm parameter whose type includes Void may be absent, and derives a prototype `;` before it.
+// ABOUTME: Any is the permissive top, not a union with Void, so an Any parameter stays required.
+package tpm
+
+import "testing"
+
+// TestVoidParamIsOptional: RFC 0001's `Optional[T]` is `Void|T`, an
+// argument that may be absent with no default. Measured on 5.42,
+// `srand()` seeds itself where `srand(undef)` warns and seeds from undef,
+// and perl's prototype for srand is `;$`. So a parameter whose type
+// includes Void is optional, and the table puts a `;` before it. `List`
+// includes Void, so `(List $x)` derives `;+`: under `(;+)` perl's `g()`
+// passes nothing. Any is the permissive top, as TypeScript's `any` is
+// beside its `void`, and an Any parameter is required: `(Any $x)` is `$`.
+// A slurpy takes zero arguments already, so `(Void @x)` stays `@`.
+func TestVoidParamIsOptional(t *testing.T) {
+	for typed, want := range map[string]string{
+		"(Void|Int $seed)":      ";$",
+		"(Optional[Int] $seed)": ";$",
+		"(Void $x)":             ";$",
+		"(Glob *socket, Str $msg, Int $flags, Optional[Str] $to)": "*$$;$",
+		"(Void @x)":       "@",
+		"(List $x)":       ";+",
+		"(Any $x)":        "$",
+		"(Int $x)":        "$",
+		"(Maybe[Int] $x)": "$",
+	} {
+		if got := prototypeFromTypes(typedSignature(t, "sub f "+typed+" Any;\n")); got != want {
+			t.Errorf("%s: got %q, want %q", typed, got, want)
+		}
+	}
+	// A required parameter after one that may be absent has no prototype,
+	// and a Void parameter cannot also be required by `= die`.
+	tpmRefuses(t, map[string]string{
+		"sub f (Optional[Int] $x, Int $y) Any;\n": "sub f: mandatory parameter $y follows optional parameter $x",
+		"sub f (Void|Int $x, Str $y) Any;\n":      "sub f: mandatory parameter $y follows optional parameter $x",
+		"sub f (Optional[Int] $x = die) Any;\n":   "sub f: $x has type Optional[Int], which may be absent, and defaults to die, which requires it",
+	})
+	// `\`'s two candidates, `(List @l)` and `(Any $x)`, each take one
+	// operand: the Any one is not optional, so they are not ambiguous.
+	if got := len(coreOperator(`\`, "prefix")); got != 2 {
+		t.Errorf(`\ has %d prefix candidates, want 2`, got)
+	}
+}

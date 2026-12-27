@@ -27,7 +27,7 @@ const differencesFile = "testdata/tpm-differences.txt"
 // warnings are compared on data where they are non-empty. A file named refused-*.tpm is outside the declarations
 // subset: the chart refuses it whole, and readDeclaration must report an error for it. Under D13 that refusal matches
 // RD's error, though RD keeps the other statements' facts beside it: perigrin, "Equivalent (Recommended)" (2026-12-08).
-const errorCorpus = "testdata/tpm-errors"
+const errorCorpus = "../chart/tpm/testdata/tpm-errors"
 
 // factFields are the fields compared, each a key prefix of factsOf's keys.
 var factFields = []string{"signature", "proto", "variable", "export", "default", "tag", "operator", "relation", "syntax", "declared", "error", "warning"}
@@ -54,7 +54,9 @@ func runDifferential(t *testing.T) differentialRun {
 				return err
 			}
 			file := filepath.ToSlash(p)
-			if !corpus {
+			if corpus {
+				file = "testdata/tpm-errors/" + filepath.Base(p) // the differences file's name for it
+			} else {
 				file = filepath.ToSlash(strings.TrimPrefix(p, root+string(filepath.Separator)))
 			}
 			compare(&run, file, src, corpus)

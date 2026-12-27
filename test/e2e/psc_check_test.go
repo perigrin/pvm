@@ -321,7 +321,7 @@ func TestPSCCheckUndecidedCallReportsNothing(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Empty(t, stderr)
 
-	t.Cleanup(declarations.OverlayDeclarations(os.DirFS(filepath.Join(testdataDir(t), "..", "..", "..", "..", "internal", "parse", "testdata"))))
+	t.Cleanup(declarations.OverlayDeclarations(os.DirFS(filepath.Join(testdataDir(t), "..", "..", "..", "..", "internal", "chart", "load", "testdata"))))
 	_, stderr, err = runPSCCheck(t, filepath.Join(testdataDir(t), "undecided_declared.pl"))
 	assert.NoError(t, err)
 	assert.Empty(t, stderr)

@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// heldLibPath is internal/parse/testdata/held_lib.pl, held_to_perl.pl
+// heldLibPath is internal/chart/load/testdata/held_lib.pl, held_to_perl.pl
 // and return_oracle.pl's own shared rule for whether a call to a sub
 // named by its fully-qualified name runs code -- MissingSubs and
 // ConstantDifferences require it instead of each embedding their own
@@ -21,7 +21,7 @@ import (
 // packages' test binaries, each with its own.
 func heldLibPath(t testing.TB) string {
 	t.Helper()
-	return sourceRelative(t, "..", "parse", "testdata", "held_lib.pl")
+	return sourceRelative(t, "..", "chart", "load", "testdata", "held_lib.pl")
 }
 
 // sourceRelative is the file at parts, relative to this package's own

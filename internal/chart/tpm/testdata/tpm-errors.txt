@@ -1,0 +1,107 @@
+# What ReadFacts makes of each file of tpm-errors: the file, a kind of fact, and its value, tab-separated.
+alias-default-builtin-name.tpm	error	sub f: aliased \$x defaults to abs, which a \$ slot refuses; it takes a scalar lvalue
+alias-default-builtin-name.tpm	main protos	map[abs:]
+alias-default-builtin-name.tpm	main signatures	map[abs:[{Invocant:<nil> Params:[{Name: Sigil:64 Type:List Element:Unknown Default: Required:false Alias:false AliasEach:false Bareword:false Named:false}] Returns:Unknown ReturnElement:Unknown Unary:false ListOp:false}]]
+alias-default-qualified.tpm	Foo protos	map[g:]
+alias-default-qualified.tpm	Foo signatures	map[g:[{Invocant:<nil> Params:[{Name: Sigil:64 Type:List Element:Unknown Default: Required:false Alias:false AliasEach:false Bareword:false Named:false}] Returns:Unknown ReturnElement:Unknown Unary:false ListOp:false}]]
+alias-default-qualified.tpm	error	sub f: aliased \$x defaults to Foo::g, which a \$ slot refuses; it takes a scalar lvalue
+alias-default-state.tpm	refused	line 4 (byte 369): no reading is left once scope decides its words
+alias-default.tpm	error	sub amp: aliased \$x defaults to &g, which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub ampcall: aliased \$x defaults to &g(), which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub array: aliased \$x defaults to @a, which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub bare: aliased \$x defaults to g, which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub call: aliased \$x defaults to g(), which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub callargs: aliased \$x defaults to g(1), which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub deref: aliased \$x defaults to @$r, which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub derefblock: aliased \$x defaults to %{$r}, which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub double: aliased \$x defaults to "$y", which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub feature: aliased \$x defaults to any, which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub float: aliased \$x defaults to .5, which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub hash: aliased \$x defaults to %h, which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub hex: aliased \$x defaults to 0x1F, which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub listop: aliased \$x defaults to g 1, which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub locals: aliased \$x defaults to local @q, which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub mine: aliased \$x defaults to my @q, which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub not: aliased \$x defaults to !$y, which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub number: aliased \$x defaults to 1, which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub orcall: aliased \$x defaults to g || 1, which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub ours: aliased \$x defaults to our @q, which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub parenlit: aliased \$x defaults to (1), which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub quoted: aliased \$x defaults to q(a), which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub single: aliased \$x defaults to 'a', which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	error	sub words: aliased \$x defaults to qw(a b), which a \$ slot refuses; it takes a scalar lvalue
+alias-default.tpm	main protos	map[any: builtin:(;\$) dies:(\$) element:(;\$) g: lv: lvcall:(;\$) negative:(;\$) ornot:(;\$) scalar:(;\$) slice:(;\$) sum:(;\$) undeclared:(;\$)]
+alias-default.tpm	main signatures	map[any:[{Invocant:<nil> Params:[{Name: Sigil:64 Type:List Element:Unknown Default: Required:false Alias:false AliasEach:false Bareword:false Named:false}] Returns:Unknown ReturnElement:Unknown Unary:false ListOp:false}] builtin:[{Invocant:<nil> Params:[{Name:x Sigil:36 Type:Scalar Element:Unknown Default:abs Required:false Alias:true AliasEach:false Bareword:false Named:false}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false}] dies:[{Invocant:<nil> Params:[{Name:x Sigil:36 Type:Scalar Element:Unknown Default: Required:true Alias:true AliasEach:false Bareword:false Named:false}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false}] element:[{Invocant:<nil> Params:[{Name:x Sigil:36 Type:Scalar Element:Unknown Default:$h{a} Required:false Alias:true AliasEach:false Bareword:false Named:false}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false}] g:[{Invocant:<nil> Params:[{Name: Sigil:64 Type:List Element:Unknown Default: Required:false Alias:false AliasEach:false Bareword:false Named:false}] Returns:Unknown ReturnElement:Unknown Unary:false ListOp:false}] lv:[{Invocant:<nil> Params:[{Name: Sigil:64 Type:List Element:Unknown Default: Required:false Alias:false AliasEach:false Bareword:false Named:false}] Returns:Unknown ReturnElement:Unknown Unary:false ListOp:false}] lvcall:[{Invocant:<nil> Params:[{Name:x Sigil:36 Type:Scalar Element:Unknown Default:lv() Required:false Alias:true AliasEach:false Bareword:false Named:false}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false}] negative:[{Invocant:<nil> Params:[{Name:x Sigil:36 Type:Scalar Element:Unknown Default:-1 Required:false Alias:true AliasEach:false Bareword:false Named:false}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false}] ornot:[{Invocant:<nil> Params:[{Name:x Sigil:36 Type:Scalar Element:Unknown Default:!$y || 1 Required:false Alias:true AliasEach:false Bareword:false Named:false}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false}] scalar:[{Invocant:<nil> Params:[{Name:x Sigil:36 Type:Scalar Element:Unknown Default:$y Required:false Alias:true AliasEach:false Bareword:false Named:false}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false}] slice:[{Invocant:<nil> Params:[{Name:x Sigil:36 Type:Scalar Element:Unknown Default:@a[0] Required:false Alias:true AliasEach:false Bareword:false Named:false}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false}] sum:[{Invocant:<nil> Params:[{Name:x Sigil:36 Type:Scalar Element:Unknown Default:g(1) + 1 Required:false Alias:true AliasEach:false Bareword:false Named:false}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false}] undeclared:[{Invocant:<nil> Params:[{Name:x Sigil:36 Type:Scalar Element:Unknown Default:h() Required:false Alias:true AliasEach:false Bareword:false Named:false}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false}]]
+checks.tpm	error	multi sub mark: candidates mark mark differently
+checks.tpm	error	our $v: redeclared with a different type or export mark
+checks.tpm	error	sub %: :equiv names no operator
+checks.tpm	error	sub *: unknown operator class "FOO"
+checks.tpm	error	sub +: :infix takes two operands, the signature has 1
+checks.tpm	error	sub -: :prefix takes no class
+checks.tpm	error	sub /: two fixities, :infix and :prefix
+checks.tpm	error	sub absent: $x has type Optional[Int], which may be absent, and defaults to die, which requires it
+checks.tpm	error	sub aliasarray: aliased \@a has type Int; the caller's array is Array \@a
+checks.tpm	error	sub attr: parameter $x is not followed by `,` or `)`
+checks.tpm	error	sub bare: slurpy @a has a bare element type Str; write a container type, List[Str] @a
+checks.tpm	error	sub both: :unary and :listop are two parses; a builtin parses as one
+checks.tpm	error	sub code: &c has type Int; a & slot holds Code
+checks.tpm	error	sub container: container type Array with flattening sigil @a; a parameter that takes the caller's container is Array \@a
+checks.tpm	error	sub context: :context is no attribute; a candidate's return type says which context selects it
+checks.tpm	error	sub each: list form \( holds "$x"; it holds an array, as in \(@args)
+checks.tpm	error	sub glob: aliased glob \*fh has no spelling (RFC 0001, open question 11)
+checks.tpm	error	sub invocant: invocant @x is a List; an invocant slot holds one item
+checks.tpm	error	sub m: candidates (Int $x) and (Int $y) are ambiguous for (Int)
+checks.tpm	error	sub mandatory: mandatory parameter $y follows optional parameter $x
+checks.tpm	error	sub notlast: List parameter @x is not last; a single array followed by more parameters is Array \@x
+checks.tpm	error	sub unknown: unknown attribute :whatever
+checks.tpm	error	sub wrapper: Maybe takes one type, as in Maybe[Int]
+checks.tpm	main defaults	[mark $v]
+checks.tpm	main exports	[mark $v]
+checks.tpm	main protos	map[m: mark:($) unknown:]
+checks.tpm	main signatures	map[mark:[{Invocant:<nil> Params:[{Name:x Sigil:36 Type:Int Element:Unknown Default: Required:true Alias:false AliasEach:false Bareword:false Named:false}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false} {Invocant:<nil> Params:[{Name:x Sigil:36 Type:Str Element:Unknown Default: Required:true Alias:false AliasEach:false Bareword:false Named:false}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false}] unknown:[{Invocant:<nil> Params:[{Name: Sigil:64 Type:List Element:Unknown Default: Required:false Alias:false AliasEach:false Bareword:false Named:false}] Returns:Unknown ReturnElement:Unknown Unary:false ListOp:false}]]
+checks.tpm	main variables	map[$v:{Name:v Sigil:36 Type:Str Element:Unknown Default: Required:false Alias:false AliasEach:false Bareword:false Named:false}]
+colon-touching-word.tpm	error	sub f: parameter $x is not followed by `,` or `)`
+default-call-chain.tpm	refused	line 4 (byte 261): no rule of the .tpm grammar takes `(` here
+default-expression-syntax.tpm	refused	line 5 (byte 381): no rule of the .tpm grammar takes `2` here
+default-expression.tpm	error	sub trailing: aliased \$x defaults to (1,), which a \$ slot refuses; it takes a scalar lvalue
+default-expression.tpm	main protos	map[element:(;\$) g: key:(;\$)]
+default-expression.tpm	main signatures	map[element:[{Invocant:<nil> Params:[{Name:x Sigil:36 Type:Scalar Element:Unknown Default:g->[0] Required:false Alias:true AliasEach:false Bareword:false Named:false}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false}] g:[{Invocant:<nil> Params:[{Name: Sigil:64 Type:List Element:Unknown Default: Required:false Alias:false AliasEach:false Bareword:false Named:false}] Returns:Unknown ReturnElement:Unknown Unary:false ListOp:false}] key:[{Invocant:<nil> Params:[{Name:x Sigil:36 Type:Scalar Element:Unknown Default:g->{a} Required:false Alias:true AliasEach:false Bareword:false Named:false}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false}]]
+error-drops-fact.tpm	error	our %h has type Str; a hash is typed by its container, Hash[Str] %h
+error-drops-fact.tpm	error	our: unknown type name "Inta"
+error-drops-fact.tpm	error	sub badassoc: unknown associativity "up"
+error-drops-fact.tpm	error	sub badproto: :prototype($$) disagrees with its types, which give ($)
+error-drops-fact.tpm	error	sub badreturn: unknown type name "Inta"
+error-drops-fact.tpm	error	sub badreturnexport: unknown type name "Inta"
+error-drops-fact.tpm	error	sub badreturnproto: unknown type name "Inta"
+error-drops-fact.tpm	error	sub badtighter: :tighter names no operator
+error-drops-fact.tpm	error	sub badtype: unknown type name "Inta"
+error-drops-fact.tpm	error	sub badunary: :unary takes at most one operand, the signature has 2
+error-drops-fact.tpm	main protos	map[badassoc: badproto:($$) badtighter:]
+export-lists.tpm	error	line 2: our @EXPORT: a .tpm marks each export :export or :export_ok, not in a list
+export-lists.tpm	error	line 3: our @Foo::EXPORT_OK: a .tpm marks each export :export or :export_ok, not in a list
+export-lists.tpm	error	line 4: our %EXPORT_TAGS: a .tpm marks each export :export or :export_ok, not in a list
+export-lists.tpm	main defaults	[%EXPORT_TAGS]
+export-lists.tpm	main exports	[%EXPORT_TAGS]
+export-lists.tpm	main variables	map[%EXPORT_TAGS:{Name:EXPORT_TAGS Sigil:37 Type:Hash Element:Str Default: Required:false Alias:false AliasEach:false Bareword:false Named:false} @EXPORT:{Name:EXPORT Sigil:64 Type:Array Element:Str Default: Required:false Alias:false AliasEach:false Bareword:false Named:false} @EXPORTS:{Name:EXPORTS Sigil:64 Type:Array Element:Str Default: Required:false Alias:false AliasEach:false Bareword:false Named:false} @Foo::EXPORT_OK:{Name:Foo::EXPORT_OK Sigil:64 Type:Array Element:Str Default: Required:false Alias:false AliasEach:false Bareword:false Named:false}]
+named-parameters.tpm	error	sub first: invocant colon with no parameter before it
+named-parameters.tpm	error	sub later: want a type name, got ":"
+named-parameters.tpm	error	sub mandatory: mandatory parameter $y follows optional parameter $x
+named-parameters.tpm	error	sub optional: positional parameter $y follows named parameter $x
+named-parameters.tpm	error	sub positional: positional parameter $y follows named parameter $x
+named-parameters.tpm	error	sub typedspace: type Int names no variable
+named-parameters.tpm	main protos	map[after:($$) named:($) slurpy:($@) typed:($$)]
+named-parameters.tpm	main signatures	map[after:[{Invocant:<nil> Params:[{Name:a Sigil:36 Type:Int Element:Unknown Default: Required:true Alias:false AliasEach:false Bareword:false Named:false} {Name:x Sigil:36 Type:Unknown Element:Unknown Default: Required:true Alias:false AliasEach:false Bareword:false Named:true}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false}] named:[{Invocant:<nil> Params:[{Name:x Sigil:36 Type:Unknown Element:Unknown Default: Required:true Alias:false AliasEach:false Bareword:false Named:true}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false}] slurpy:[{Invocant:<nil> Params:[{Name:x Sigil:36 Type:Unknown Element:Unknown Default: Required:true Alias:false AliasEach:false Bareword:false Named:true} {Name:rest Sigil:64 Type:Unknown Element:Unknown Default: Required:false Alias:false AliasEach:false Bareword:false Named:false}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false}] typed:[{Invocant:<nil> Params:[{Name:x Sigil:36 Type:Int Element:Unknown Default: Required:true Alias:false AliasEach:false Bareword:false Named:true} {Name:y Sigil:36 Type:Str Element:Unknown Default: Required:true Alias:false AliasEach:false Bareword:false Named:true}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false}]]
+needs-signature.tpm	error	sub context: :context is no attribute; a candidate's return type says which context selects it
+needs-signature.tpm	error	sub listop: :listop needs a typed signature stating its parameters
+needs-signature.tpm	error	sub marked: :unary needs a typed signature stating its operand
+needs-signature.tpm	error	sub unary: :unary needs a typed signature stating its operand
+needs-signature.tpm	main defaults	[marked]
+needs-signature.tpm	main exports	[marked]
+needs-signature.tpm	main protos	map[context: listop: marked: unary:]
+refused-attributes-after-signature.tpm	refused	line 1 (byte 15): no rule of the .tpm grammar takes `:` here
+refused-empty-container.tpm	refused	line 1 (byte 12): no rule of the .tpm grammar takes `]` here
+refused-invocant-colon-later.tpm	refused	line 1 (byte 27): no rule of the .tpm grammar takes `$z` here
+refused-untyped-our.tpm	refused	line 1 (byte 0): `our @EXPORT = qw(f);` is no declaration; a .tpm holds sub, multi sub, package and our
+warnings.tpm	main protos	map[f:]
+warnings.tpm	main signatures	map[f:[{Invocant:<nil> Params:[{Name:x Sigil:36 Type:Int Element:Unknown Default: Required:true Alias:false AliasEach:false Bareword:false Named:false}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false} {Invocant:<nil> Params:[{Name:x Sigil:36 Type:Int Element:Unknown Default: Required:true Alias:false AliasEach:false Bareword:false Named:false} {Name:y Sigil:36 Type:Int Element:Unknown Default: Required:true Alias:false AliasEach:false Bareword:false Named:false}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false} {Invocant:<nil> Params:[{Name:s Sigil:36 Type:Str Element:Unknown Default: Required:true Alias:false AliasEach:false Bareword:false Named:false} {Name:t Sigil:36 Type:Str Element:Unknown Default: Required:true Alias:false AliasEach:false Bareword:false Named:false} {Name:u Sigil:36 Type:Str Element:Unknown Default: Required:true Alias:false AliasEach:false Bareword:false Named:false}] Returns:Int ReturnElement:Unknown Unary:false ListOp:false}]]
+warnings.tpm	warning	sub f: declared both as sub and as multi sub; read as a multi

@@ -13,14 +13,14 @@ page does not restate that; it only says what to do.
 
 ## Choosing the module
 
-`TestCoreModuleRanking` (`internal/parse/ranking_test.go`) ranks core modules
+`TestCoreModuleRanking` (`internal/chart/load/ranking_test.go`) ranks core modules
 by how often they are imported from outside their own namespace, over an
 installed perl's `privlib`. A core module is any `.pm` under `privlib`; an
 import is a `use` or `require` line in any `.pm` or `.pl` under `privlib`,
 except one in a file under the module's own top-level namespace. Ties break
 by module name, ascending.
 
-The top 50 are pinned in `internal/parse/testdata/core_module_ranking.txt`,
+The top 50 are pinned in `internal/chart/load/testdata/core_module_ranking.txt`,
 one `Name Count` line per module. `TestCoreModuleRanking` only compares
 against this file; it has no `-update` flag to regenerate it. To
 regenerate against a newer perl, run the test, read the ranking it computed
@@ -213,7 +213,7 @@ batch:
 - `Test<Batch>ReturnTypes` — every declared return type admits what the
   return-type oracle observes when perl calls the sub.
 
-`internal/parse/testdata/held_to_perl.pl` is the driver all three run
+`internal/chart/load/testdata/held_to_perl.pl` is the driver all three run
 against a real perl; psc itself never runs perl. Its `skeleton` mode prints
 a starting `.tpm` for a module — `package M;`, then one
 `sub NAME :export|:export_ok(tags) (PARAMS) TODO;` or
@@ -292,7 +292,7 @@ perigrin rules one out — a measurement that would exclude one is put to him
 first, and the recorded reason is his.
 
 A module excluded this way is recorded in
-`internal/parse/testdata/core_module_not_shipped.txt`, one line per module:
+`internal/chart/load/testdata/core_module_not_shipped.txt`, one line per module:
 
 ```
 Module<TAB>full-uuid<TAB>reason
@@ -303,17 +303,18 @@ back to its source.
 
 ## Verifying
 
-Run the declaration's own package tests, and the parser and inference
-suites generally:
+Run the loader's tests, which hold each declaration to perl, and the chart
+reader's and inference suites generally:
 
 ```sh
-go test ./internal/parse/...
-go test ./internal/infer/...
+go test ./internal/chart/load
 go test ./internal/chart/tpm
+go test ./internal/infer/...
+go test ./internal/parse
 ```
 
 `go test ./internal/chart/tpm` holds the chart's `.tpm` grammar and fact
-reader. `./internal/parse/...` includes `TestTPMDifferentialAgainstReadDeclaration`,
+reader. `./internal/parse` includes `TestTPMDifferentialAgainstReadDeclaration`,
 which reads every shipped file with both readers and fails on any difference
 not listed, with perigrin's ruling, in `internal/parse/testdata/tpm-differences.txt`.
 A changed `.tpm` that the chart reads differently is a difference to fix in
@@ -352,7 +353,7 @@ genuinely ambiguous unless asked to.
 ## See also
 
 - `docs/rfcs/0001-type-libraries.md` — the design.
-- `internal/parse/testdata/held_to_perl.pl` — the perl-held measurement
+- `internal/chart/load/testdata/held_to_perl.pl` — the perl-held measurement
   driver (`inc`, `prototypes`, `installs`, `skeleton` modes).
 - `internal/infer/returntypes_test.go` — `oracleExempt`,
   `allExemptAllowlist`, `exemptMapFor`.

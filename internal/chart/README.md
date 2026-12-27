@@ -1542,7 +1542,9 @@ words).
 The reference is RD: the differential holds `tpm`'s facts to
 RD's `readDeclaration`, with the reviewed differences in
 `internal/parse/testdata/tpm-differences.txt`, and `tpm/testdata/refused.txt`
-lists the inputs the reader refuses.
+lists the inputs the reader refuses. `tpm/testdata/tpm-errors.txt` lists what
+the reader makes of deliberately bad files, and `tpm/testdata/default-shapes.txt`
+holds generated signature defaults to perl.
 
 ### `cmd/ratchet/`
 
