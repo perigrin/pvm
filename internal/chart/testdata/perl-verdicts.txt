@@ -3731,7 +3731,7 @@
 "say STDOUT *};"	accepts	-	-	perl reads a glob after the handle
 "print STDOUT *x**2;"	accepts	-	-	perl reads a glob after the handle
 "print STDOUT *x ** 2;"	accepts	-	-	perl reads a glob after the handle
-"A*&x3;"	accepts	-	-	perl reads the punctuation after * or & as a glob's or a sub's name
+"A*&x3;"	accepts	-	-	perl reads * after a word that names no sub as the operator, and &x3 as a call
 "sub A {} A & ;"	accepts	-	-	perl reads the punctuation after * or & as a glob's or a sub's name
 "sub A {} A &!;"	accepts	-	-	perl reads the punctuation after * or & as a glob's or a sub's name
 "sub A {} A *%x3;"	accepts	-	-	perl reads the punctuation after * or & as a glob's or a sub's name

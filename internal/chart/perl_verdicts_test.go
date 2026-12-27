@@ -1,4 +1,4 @@
-// ABOUTME: Holds the chart to perl 5.42.0 on the sources in testdata/perl-verdicts.txt: accepted or refused, op sites, grouping.
+// ABOUTME: Holds the chart to perl 5.42.0 on testdata's perl-verdicts.txt and module-verdicts.txt: accepted or refused, op sites, grouping.
 // ABOUTME: Its known disagreements are rows with a reason, and one that starts to agree fails. Nothing here runs perl.
 
 package chart
@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,8 +25,16 @@ import (
 )
 
 // TestPerlVerdicts: each row's source is read as the row says perl reads it, or not where the row has a reason.
-func TestPerlVerdicts(t *testing.T) {
-	text, err := os.ReadFile(filepath.Join("testdata", "perl-verdicts.txt"))
+func TestPerlVerdicts(t *testing.T) { holdVerdicts(t, "perl-verdicts.txt", false) }
+
+// TestPerlVerdictsWithModules: as TestPerlVerdicts, of sources that load the files their row gives, and each brings main
+// the subs perl has there.
+func TestPerlVerdictsWithModules(t *testing.T) { holdVerdicts(t, "module-verdicts.txt", true) }
+
+// holdVerdicts holds each row of testdata's file name to perl. withFiles is whether two columns come first: the files
+// beside the source, a JSON object of text by path, and the subs the source gets in main from them, - for none and * for not asked.
+func holdVerdicts(t *testing.T, name string, withFiles bool) {
+	text, err := os.ReadFile(filepath.Join("testdata", name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,15 +49,23 @@ func TestPerlVerdicts(t *testing.T) {
 			continue
 		}
 		f := strings.Split(line, "\t")
+		inc, files, subs := load.INC{}, "", ""
+		if withFiles && len(f) > 2 {
+			files, subs, f = f[0], f[1], f[2:]
+			inc = filesINC(t, files)
+		}
 		if len(f) != 4 && (len(f) != 5 || f[4] == "") {
 			t.Fatalf("line %d: %d fields, want 4, or 5 with a reason", i+1, len(f))
 		}
 		src, err := strconv.Unquote(f[0])
-		if err != nil || seen[src] {
+		if err != nil || seen[files+src] {
 			t.Fatalf("line %d: source %s: %v, or listed twice", i+1, f[0], err)
 		}
-		seen[src] = true
-		differs, err := perlDiffers(tab, src, f[1], f[2], f[3])
+		seen[files+src] = true
+		differs, err := perlDiffers(tab, inc, src, f[1], f[2], f[3])
+		if got := mainSubs([]byte(src), inc); withFiles && subs != "*" && err == nil && differs == "" && got != subs {
+			differs = fmt.Sprintf("main gets the subs %s; perl gives it %s", got, subs)
+		}
 		switch {
 		case err != nil:
 			t.Fatalf("line %d: %v", i+1, err)
@@ -67,13 +84,58 @@ func TestPerlVerdicts(t *testing.T) {
 	}
 }
 
+// filesINC is an @INC of one directory, the working directory too, that holds files, a row's first column.
+func filesINC(t *testing.T, files string) load.INC {
+	t.Helper()
+	var texts map[string]string
+	if err := json.Unmarshal([]byte(files), &texts); err != nil {
+		t.Fatalf("files %s: %v", files, err)
+	}
+	dir := t.TempDir()
+	for path, text := range texts {
+		path = filepath.Join(dir, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return load.INC{Include: []string{dir}, Cwd: dir}
+}
+
+// mainSubs is the subs src gets in main from what it loads, sorted, each with its prototype, or ? where that is not
+// known; "-" for none.
+func mainSubs(src []byte, inc load.INC) string {
+	subs := map[string]string{}
+	res := load.LoadINC(src, inc)
+	for _, d := range slices.Concat(res.Defined, res.Decls) {
+		name, main := strings.CutPrefix(d.Name, "main::")
+		if !main && (d.Package != "main" || d.Lexical || strings.Contains(name, "::")) {
+			continue
+		}
+		subs[name] = d.Prototype
+		if !d.PrototypeKnown {
+			subs[name] = "?"
+		}
+	}
+	if len(subs) == 0 {
+		return "-"
+	}
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(subs)) {
+		out = append(out, name+subs[name])
+	}
+	return strings.Join(out, " ")
+}
+
 // perlDiffers is how the chart's reading of src differs from perl's, as a row's columns give that, or "".
-func perlDiffers(tab *grammar.Tables, src, verdict, sites, groups string) (string, error) {
+func perlDiffers(tab *grammar.Tables, inc load.INC, src, verdict, sites, groups string) (string, error) {
 	perl, ok := strings.CutPrefix(verdict, "refuses: ")
 	if !ok && verdict != "accepts" {
 		return "", fmt.Errorf("verdict %q", verdict)
 	}
-	a, why, err := verdictOf(src)
+	a, why, err := verdictOf(src, inc)
 	switch {
 	case err != nil:
 		return "", err
@@ -108,15 +170,19 @@ func perlDiffers(tab *grammar.Tables, src, verdict, sites, groups string) (strin
 }
 
 // verdictOf is src's analysis and why psc takes perl to refuse src, "" where it does not: the chart's refusal, a call of
-// the wrong arity, a \$ slot given no scalar, or an error of the strict pragma, which psc holds back from its reports.
-func verdictOf(src string) (*infer.NodeFileAnalysis, string, error) {
-	a, err := infer.NewNodeProjectIndex(load.INC{}).AnalyzeSource("t.pl", []byte(src))
+// the wrong arity, a \$ slot given no scalar, a module not found, or an error of the strict pragma, which psc holds back
+// from its reports.
+func verdictOf(src string, inc load.INC) (*infer.NodeFileAnalysis, string, error) {
+	a, err := infer.NewNodeProjectIndex(inc).AnalyzeSource(filepath.Join(inc.Cwd, "t.pl"), []byte(src))
 	var refused *infer.NodeRefusal
 	if errors.As(err, &refused) {
 		return nil, refused.Error(), nil
 	}
 	if err != nil {
 		return nil, "", err
+	}
+	if a.Loaded.Error != nil {
+		return a, a.Loaded.Error.Message, nil
 	}
 	for _, d := range slices.Concat(a.Diagnostics, a.Strict) {
 		switch d.Code {
