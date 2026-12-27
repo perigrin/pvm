@@ -32,6 +32,9 @@ All perigrin's, 2026-12-26, in their words.
 
 - On whether a variable that other code can reach gets one type for everything
   written to it: "Chalk uses ssi/SSA form so … one type maybe?"
+- On `$r == $r` over two references being reported, though perl accepts it: "Ultimately
+  this is acceptable because this is one of the kinds of bugs we are looking to find"
+  (2026-12-27)
 - On which perl: "Everything needs to be verified against perl 5.44 â¦ but CORE.tpm was
   derived from it for pvm/Chalk", and "There isn't a huge delta from 5.42 to 5.44".
   Measured: no line of CORE.tpm fails because of 5.44, but four declare too narrow a
