@@ -51,6 +51,8 @@ All perigrin's, 2026-12-26, in their words.
   operand.
 - On an overload that breaks it: "So when someone writes "overload '+' => sub { 'nope'
   };" we can throw a fit then for violating the contract" (2026-12-27)
+- On input: "We assume input from outside the program is a String" (2026-12-27, pvm
+  #911)
 - On types written in the code, as `my Num $presents = "a pony"`: "Yeah this will be
   Typed Perl and we will have a much more robust type system" (2026-12-27)
 - On which perl: "Everything needs to be verified against perl 5.44 â¦ but CORE.tpm was
