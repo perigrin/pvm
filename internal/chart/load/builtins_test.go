@@ -15,7 +15,8 @@ import (
 func TestBuiltinPrototypesArePerls(t *testing.T) {
 	p := perltest.Perl542(t)
 	run := func(code string) []string {
-		out, err := p.Command("-e", code).Output()
+		// binmode: perl on Windows would write CRLF, which would fail every line.
+		out, err := p.Command("-e", "binmode STDOUT; "+code).Output()
 		if err != nil {
 			t.Fatal(err)
 		}
