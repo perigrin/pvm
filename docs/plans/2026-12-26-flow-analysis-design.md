@@ -69,6 +69,9 @@ All perigrin's, 2026-12-26 unless dated, in their words.
   Real neglects to provide a run method" (2026-12-27). So a variable is followed step by
   step up to a call that is handed it, and after the call if the subs it may run leave it
   alone. How it goes on when they do not, as Scalar, is this session's proposal
+- On variables that other code can reach: "Chalk needs to narrow all variables I think"
+  (2026-12-27). Until then the design narrowed only a variable that nothing else can reach;
+  how far this goes is being worked out
 - On which perl: "Everything needs to be verified against perl 5.44 … but CORE.tpm was
   derived from it for pvm/Chalk", and "There isn't a huge delta from 5.42 to 5.44".
   Measured: no line of CORE.tpm fails because of 5.44, but eight declare too narrow a
