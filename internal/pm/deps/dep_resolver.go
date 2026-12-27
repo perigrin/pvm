@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"tamarou.com/pvm/internal/cpan"
@@ -131,6 +133,12 @@ type DependencyResolutionOptions struct {
 
 	// PerlVersion is the version of Perl to use for core module detection
 	PerlVersion string
+
+	// Satisfied reports whether the target perl already has a module, or with
+	// the name "perl" is itself, at a version that meets the constraint. What it
+	// has is left out of the result. Optional; the cache does not know of it, so
+	// with UseCache its answers may depend on nothing but PerlVersion.
+	Satisfied func(name, versionConstraint string) (bool, error)
 }
 
 // DependencyResolutionResult contains the result of dependency resolution
@@ -256,17 +264,16 @@ func (r *dependencyResolver) resolveNodeDependencies(ctx context.Context, node *
 		return nil
 	}
 
-	// Get module info from provider
-	moduleInfo, err := options.Provider.GetModuleInfo(ctx, node.Name)
+	dependencies, err := options.Provider.GetDependencies(ctx, node.Name)
 	if err != nil {
 		return errors.NewSystemError(
 			ErrModuleNotFound,
-			fmt.Sprintf("Failed to get information for module %s", node.Name),
+			fmt.Sprintf("Failed to get the dependencies of module %s", node.Name),
 			err)
 	}
 
 	// Process dependencies
-	for _, dep := range moduleInfo.Dependencies {
+	for _, dep := range dependencies {
 		// Skip based on phase if configured
 		if !shouldIncludeDependency(dep, options) {
 			continue
@@ -359,10 +366,15 @@ func shouldIncludeDependency(dep *cpan.Dependency, options *DependencyResolution
 		return false
 	}
 
+	// Recommendations, suggestions and conflicts are not needed
+	if dep.Type != "" && dep.Type != "requires" {
+		return false
+	}
+
 	// Filter based on phase
 	switch dep.Phase {
-	case "runtime":
-		return true // Always include runtime dependencies
+	case "runtime", "configure", "":
+		return true // Always include runtime and configure dependencies
 	case "test":
 		return options.IncludeTest
 	case "build":
@@ -370,7 +382,7 @@ func shouldIncludeDependency(dep *cpan.Dependency, options *DependencyResolution
 	case "develop":
 		return options.IncludeDev
 	default:
-		return true // Include unknown phases by default
+		return false // x_... phases are the author's own
 	}
 }
 
@@ -398,12 +410,30 @@ func (r *dependencyResolver) CheckVersionConstraint(version, constraint string) 
 
 // GetFlattenedDependencies returns a flattened list of dependencies
 func (r *dependencyResolver) GetFlattenedDependencies(result *DependencyResolutionResult) []*DependencyNode {
-	// Convert map to slice
-	deps := make([]*DependencyNode, 0, len(result.Modules))
-	for _, node := range result.Modules {
-		deps = append(deps, node)
+	return flattenDependencies(result)
+}
+
+// flattenDependencies lists every module once, each after what it depends on.
+func flattenDependencies(result *DependencyResolutionResult) []*DependencyNode {
+	flat := make([]*DependencyNode, 0, len(result.Modules))
+	seen := make(map[string]bool, len(result.Modules))
+	var visit func(node *DependencyNode)
+	visit = func(node *DependencyNode) {
+		if node == nil || seen[node.Name] {
+			return
+		}
+		seen[node.Name] = true
+		for _, child := range node.Children {
+			visit(child)
+		}
+		flat = append(flat, node)
 	}
-	return deps
+	visit(result.Root)
+	// A result read from the cache may not have every node linked to the root.
+	for _, name := range slices.Sorted(maps.Keys(result.Modules)) {
+		visit(result.Modules[name])
+	}
+	return flat
 }
 
 // PrintDependencyTree returns a formatted string representation of the dependency tree

@@ -282,6 +282,19 @@ func newDepsCommand() *cobra.Command {
 				PerlVersion:  perlVersion,
 			}
 
+			// Without a perl to ask, the resolver's short list of core modules is used
+			if perlPath, err := perl.GetCurrentPerlPath(); err == nil && !includeCore {
+				if perlVersion == "" {
+					// Part of the cache's key too
+					if options.PerlVersion, err = perl.GetSystemPerlVersion(perlPath); err != nil {
+						return err
+					}
+				}
+				options.Satisfied = func(name, versionConstraint string) (bool, error) {
+					return pviModules.CoreSatisfies(cmd.Context(), perlPath, options.PerlVersion, name, versionConstraint)
+				}
+			}
+
 			// Resolve dependencies
 			moduleName := args[0]
 			depResult, err := resolver.ResolveDependencies(context.Background(), moduleName, options)

@@ -58,18 +58,6 @@ func TestMetaCPANGetModuleInfo(t *testing.T) {
 				},
 				"homepage": "https://metacpan.org/pod/Test::Module"
 			},
-			"dependency": [
-				{
-					"phase": "runtime",
-					"module": "Exporter",
-					"requires": "5.57"
-				},
-				{
-					"phase": "runtime",
-					"module": "Carp",
-					"requires": "0"
-				}
-			],
 			"stats": {
 				"pass": 50,
 				"fail": 10,
@@ -117,11 +105,44 @@ func TestMetaCPANGetModuleInfo(t *testing.T) {
 	expectedDate, err := time.Parse(time.RFC3339, "2023-01-01T00:00:00Z")
 	require.NoError(t, err, "Failed to parse expected date")
 	assert.Equal(t, expectedDate, moduleInfo.ReleaseDate, "Module release date should match")
+}
 
-	// Check dependencies
-	require.Len(t, moduleInfo.Dependencies, 2, "Module should have 2 dependencies")
-	assert.Equal(t, "Exporter", moduleInfo.Dependencies[0].Name, "First dependency name should match")
-	assert.Equal(t, "5.57", moduleInfo.Dependencies[0].Version, "First dependency version should match")
-	assert.Equal(t, "runtime", moduleInfo.Dependencies[0].Phase, "First dependency phase should match")
-	assert.Equal(t, "Carp", moduleInfo.Dependencies[1].Name, "Second dependency name should match")
+// The answers are cut down from fastapi.metacpan.org's for Test::Fatal: a
+// module's page has no dependencies, its distribution's release has them.
+func TestMetaCPANProviderGetDependencies(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/module/Test::Fatal":
+			_, _ = w.Write([]byte(`{"name": "Fatal.pm", "version": "0.019", "author": "RJBS", "distribution": "Test-Fatal",
+				"module": [{"name": "Test::Fatal", "version": "0.019", "indexed": true}]}`))
+		case "/release/Test-Fatal":
+			_, _ = w.Write([]byte(`{"distribution": "Test-Fatal", "version": "0.019", "dependency": [
+				{"module": "CPAN::Meta", "phase": "test", "relationship": "recommends", "version": "2.120900"},
+				{"module": "Try::Tiny", "phase": "runtime", "relationship": "requires", "version": "0.07"}]}`))
+		case "/module/Gone":
+			_, _ = w.Write([]byte(`{"name": "Gone.pm", "distribution": "Gone", "module": [{"name": "Gone", "indexed": true}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	provider, err := NewMetaCPANProvider()
+	require.NoError(t, err)
+	provider.baseURL = server.URL
+	provider.cacheDir = t.TempDir()
+	provider.cacheTTL = 1
+
+	want := []*Dependency{
+		{Name: "CPAN::Meta", Version: "2.120900", Phase: "test", Type: "recommends"},
+		{Name: "Try::Tiny", Version: "0.07", Phase: "runtime", Type: "requires"},
+	}
+	for range 2 { // the second from the cache
+		got, err := provider.GetDependencies(context.Background(), "Test::Fatal")
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	}
+
+	// Not knowing the dependencies is an error, not "none".
+	_, err = provider.GetDependencies(context.Background(), "Gone")
+	require.Error(t, err)
 }

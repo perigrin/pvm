@@ -56,7 +56,6 @@ type MetaCPANModule struct {
 	Module           []MetaCPANModuleInfo `json:"module"` // Array of modules in this distribution
 	MetaData         MetaCPANMeta         `json:"metadata"`
 	Resources        MetaCPANResources    `json:"resources"`
-	Dependencies     []MetaCPANDependency `json:"dependency"`
 	StatsCPANTesters MetaCPANStats        `json:"stats"`
 	StatsRecent      MetaCPANStatsRecent  `json:"stats_recent"`
 }
@@ -99,9 +98,10 @@ type MetaCPANStatsRecent struct {
 
 // MetaCPANDependency represents a dependency in the MetaCPAN API
 type MetaCPANDependency struct {
-	Phase    string `json:"phase"`
-	Module   string `json:"module"`
-	Requires string `json:"requires"`
+	Phase        string `json:"phase"`
+	Module       string `json:"module"`
+	Relationship string `json:"relationship"` // requires, recommends, suggests or conflicts
+	Version      string `json:"version"`
 }
 
 // MetaCPANAuthor represents an author in the MetaCPAN API
@@ -426,22 +426,6 @@ func (p *MetaCPANProvider) GetModuleInfo(ctx context.Context, moduleName string)
 		info.License = strings.Join(module.MetaData.License, ", ")
 	}
 
-	// Convert dependencies
-	if len(module.Dependencies) > 0 {
-		info.Dependencies = make([]*Dependency, 0, len(module.Dependencies))
-		for _, dep := range module.Dependencies {
-			if dep.Module == "" {
-				continue
-			}
-			info.Dependencies = append(info.Dependencies, &Dependency{
-				Name:    dep.Module,
-				Version: dep.Requires,
-				Phase:   dep.Phase,
-				Type:    "requires",
-			})
-		}
-	}
-
 	// Save to cache with HTTP headers
 	if cache != nil && cacheKey != "" {
 		_ = cache.SetWithHTTPHeaders(cacheKey, info, p.Name(), resp.Header, requestURL)
@@ -591,15 +575,64 @@ func (p *MetaCPANProvider) SearchModules(ctx context.Context, query string, limi
 	return results, nil
 }
 
-// GetDependencies retrieves the dependencies for a module using the MetaCPAN API
+// GetDependencies retrieves the dependencies of the distribution a module is in.
+// MetaCPAN gives them with the distribution's release, not with the module.
 func (p *MetaCPANProvider) GetDependencies(ctx context.Context, moduleName string) ([]*Dependency, error) {
-	// This is a shortcut method that uses GetModuleInfo internally
 	info, err := p.GetModuleInfo(ctx, moduleName)
 	if err != nil {
 		return nil, err
 	}
 
-	return info.Dependencies, nil
+	var cache *Cache
+	cacheKey := "dependencies_" + info.Distribution
+	if p.cacheDir != "" {
+		if cache, err = NewCache(p.cacheDir, p.cacheTTL); err == nil {
+			var cached []*Dependency
+			if cache.Get(cacheKey, &cached) {
+				return cached, nil
+			}
+		}
+	}
+
+	requestURL := p.baseURL + "/release/" + url.PathEscape(info.Distribution)
+	fail := func(code, message string, statusCode int, err error) ([]*Dependency, error) {
+		return nil, &ProviderError{Source: p.Name(), Code: code, Message: message, URL: requestURL, StatusCode: statusCode, Err: err}
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
+	if err != nil {
+		return fail("request_creation_failed", "Failed to create request", 0, err)
+	}
+	req.Header.Set("User-Agent", p.userAgent)
+	req.Header.Set("Accept", "application/json")
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return fail("request_failed", "Failed to execute request", 0, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return fail("http_error", fmt.Sprintf("HTTP error: %d", resp.StatusCode), resp.StatusCode, nil)
+	}
+	var release struct {
+		Distribution string               `json:"distribution"`
+		Dependency   []MetaCPANDependency `json:"dependency"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&release); err != nil {
+		return fail("parse_failed", "Failed to parse JSON response", 0, err)
+	}
+	if release.Distribution == "" {
+		return fail("parse_failed", "The response holds no release", 0, nil)
+	}
+
+	dependencies := make([]*Dependency, 0, len(release.Dependency))
+	for _, dep := range release.Dependency {
+		dependencies = append(dependencies, &Dependency{
+			Name: dep.Module, Version: dep.Version, Phase: dep.Phase, Type: dep.Relationship,
+		})
+	}
+	if cache != nil {
+		_ = cache.Set(cacheKey, dependencies, p.Name())
+	}
+	return dependencies, nil
 }
 
 // GetModuleVersions retrieves all available versions of a module using the MetaCPAN API

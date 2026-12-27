@@ -318,17 +318,16 @@ func (r *advancedResolver) resolveParallel(ctx context.Context, moduleName strin
 
 // processNodeParallel processes a node in parallel mode
 func (r *advancedResolver) processNodeParallel(ctx context.Context, node *DependencyNode, parent *DependencyNode, options *AdvancedResolutionOptions, resCtx *ResolutionContext, workChan chan<- workItem, resultChan chan<- *DependencyNode) error {
-	// Get module info
-	moduleInfo, err := options.Provider.GetModuleInfo(ctx, node.Name)
+	dependencies, err := options.Provider.GetDependencies(ctx, node.Name)
 	if err != nil {
 		return errors.NewSystemError(
 			ErrModuleNotFound,
-			fmt.Sprintf("Failed to get information for module %s", node.Name),
+			fmt.Sprintf("Failed to get the dependencies of module %s", node.Name),
 			err)
 	}
 
 	// Process dependencies
-	for _, dep := range moduleInfo.Dependencies {
+	for _, dep := range dependencies {
 		if !shouldIncludeDependency(dep, options.DependencyResolutionOptions) {
 			continue
 		}

@@ -108,7 +108,7 @@ type ModuleInstallOptions struct {
 	// CPAN provider for metadata
 	Provider cpan.Provider
 
-	// Dependency resolver
+	// Dependency resolver (nil means the default one; SkipDependencies turns it off)
 	DependencyResolver deps.DependencyResolver
 
 	// Progress callback
@@ -438,8 +438,18 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 	}
 
 	// Start resolving dependencies if not skipped
-	if !options.SkipDependencies && options.DependencyResolver != nil {
+	if !options.SkipDependencies {
 		updateProgress(StageResolving, "Resolving dependencies", 0.0)
+
+		resolver := options.DependencyResolver
+		if resolver == nil {
+			if resolver, err = deps.NewDefaultResolver("", 0); err != nil {
+				return result, err
+			}
+		}
+		satisfied := func(name, versionConstraint string) (bool, error) {
+			return perlSatisfies(options.Context, options.PerlPath, isolationEnv, name, versionConstraint)
+		}
 
 		// Create dependency resolution options
 		resolutionOptions := &deps.DependencyResolutionOptions{
@@ -450,11 +460,12 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 			IncludeDev:   false,
 			MaxDepth:     0, // No limit
 			Verbose:      options.Verbose,
+			Satisfied:    satisfied,
 		}
 
 		// Resolve dependencies
 		log.Infof("Resolving dependencies for module %s", options.ModuleName)
-		depResult, err := options.DependencyResolver.ResolveDependencies(
+		depResult, err := resolver.ResolveDependencies(
 			options.Context, options.ModuleName, resolutionOptions)
 
 		if err != nil {
@@ -466,13 +477,17 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 		}
 
 		// Get flattened dependencies
-		flatDeps := options.DependencyResolver.GetFlattenedDependencies(depResult)
+		flatDeps := resolver.GetFlattenedDependencies(depResult)
 		log.Infof("Resolved %d dependencies for %s", len(flatDeps)-1, options.ModuleName) // -1 to exclude root module
 
 		// Process dependencies in correct order (leaves first)
 		// Skip the root module (the one we're installing directly)
 		for _, dep := range flatDeps {
 			if dep.IsRoot || dep.IsCore {
+				continue
+			}
+			// It may have come with the distribution of an earlier one
+			if have, err := satisfied(dep.Name, dep.VersionConstraint); err == nil && have {
 				continue
 			}
 
@@ -503,13 +518,6 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 			if err != nil {
 				result.Errors = append(result.Errors, fmt.Sprintf("Failed to install dependency %s: %v", dep.Name, err))
 
-				// Don't fail the main installation for optional dependencies
-				if dep.Type == "recommends" || dep.Type == "suggests" {
-					result.Warnings = append(result.Warnings, fmt.Sprintf("Optional dependency %s failed to install: %v", dep.Name, err))
-					continue
-				}
-
-				// Only fail for required dependencies
 				if !options.Force {
 					return result, errors.NewSystemError(
 						ErrDependencyFailure,
@@ -592,7 +600,6 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 		Cleanup:      options.Cleanup,
 		Verbose:      options.Verbose,
 		BuildArgs:    options.BuildArgs,
-		SkipPrereqs:  options.SkipDependencies,
 		Environment:  isolationEnv, // Use PVX isolation environment for local::lib
 		Context:      options.Context,
 		ProgressCallback: func(stage BuildProgressStage, details string, progress float64) {
