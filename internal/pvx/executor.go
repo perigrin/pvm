@@ -737,14 +737,7 @@ func shebangNamesPvx(scriptPath string) bool {
 // stays as it is when it finds that perl already.
 func withPerlOnPath(env []string, perlExe string) []string {
 	perlDir := filepath.Dir(perlExe)
-	path := ""
-	for _, kv := range env {
-		key, value, _ := strings.Cut(kv, "=")
-		if key == "PATH" || runtime.GOOS == "windows" && strings.EqualFold(key, "PATH") {
-			path = value
-		}
-	}
-	for _, dir := range filepath.SplitList(path) {
+	for _, dir := range filepath.SplitList(pathOf(env)) {
 		if dir == perlDir {
 			return env
 		}
@@ -752,11 +745,32 @@ func withPerlOnPath(env []string, perlExe string) []string {
 			break
 		}
 	}
-	if path != "" {
-		perlDir += string(os.PathListSeparator) + path
-	}
-	setEnvVar(&env, "PATH", perlDir)
+	prependToPath(&env, perlDir)
 	return env
+}
+
+// pathOf returns env's PATH, which Windows may spell Path.
+func pathOf(env []string) string {
+	path := ""
+	for _, kv := range env {
+		key, value, _ := strings.Cut(kv, "=")
+		if key == "PATH" || runtime.GOOS == "windows" && strings.EqualFold(key, "PATH") {
+			path = value
+		}
+	}
+	return path
+}
+
+// prependToPath puts dir first on env's PATH.
+func prependToPath(env *[]string, dir string) {
+	if path := pathOf(*env); path != "" {
+		dir = joinPathList(dir, path)
+	}
+	setEnvVar(env, "PATH", dir)
+}
+
+func joinPathList(entries ...string) string {
+	return strings.Join(entries, string(os.PathListSeparator))
 }
 
 // buildEnvironment creates the environment variables for the script execution
@@ -1001,11 +1015,11 @@ func buildEnvironmentFrom(env []string, options *ExecutionOptions) ([]string, er
 			log.Infof("Using local isolation - preserving environment but adding local module paths")
 		}
 
-		perl5lib := fmt.Sprintf("%s:%s", libDir, archLibDir)
+		perl5lib := joinPathList(libDir, archLibDir)
 
 		// Add any user-specified additional module paths
 		for _, path := range options.AdditionalModulePaths {
-			perl5lib = fmt.Sprintf("%s:%s", perl5lib, path)
+			perl5lib = joinPathList(perl5lib, path)
 			if options.Verbose {
 				log.Infof("Adding module path to PERL5LIB: %s", path)
 			}
@@ -1017,7 +1031,7 @@ func buildEnvironmentFrom(env []string, options *ExecutionOptions) ([]string, er
 			if strings.HasPrefix(existing, "PERL5LIB=") {
 				currentValue := strings.TrimPrefix(existing, "PERL5LIB=")
 				if currentValue != "" {
-					perl5lib = fmt.Sprintf("%s:%s", perl5lib, currentValue)
+					perl5lib = joinPathList(perl5lib, currentValue)
 				}
 				env[i] = fmt.Sprintf("PERL5LIB=%s", perl5lib)
 				perl5LibFound = true
@@ -1046,20 +1060,7 @@ func buildEnvironmentFrom(env []string, options *ExecutionOptions) ([]string, er
 		setEnvVar(&env, "PERL_MM_OPT", mmOpt)
 
 		// Add the bin directory to PATH
-		pathFound := false
-		for i, existing := range env {
-			if strings.HasPrefix(existing, "PATH=") {
-				currentPath := strings.TrimPrefix(existing, "PATH=")
-				env[i] = fmt.Sprintf("PATH=%s:%s", binDir, currentPath)
-				pathFound = true
-				break
-			}
-		}
-
-		// Add PATH if not found (unlikely, but just in case)
-		if !pathFound {
-			env = append(env, fmt.Sprintf("PATH=%s", binDir))
-		}
+		prependToPath(&env, binDir)
 
 	case IsolationClean:
 		// Clean isolation: Clean PERL5LIB but preserve most environment variables
@@ -1068,7 +1069,7 @@ func buildEnvironmentFrom(env []string, options *ExecutionOptions) ([]string, er
 		}
 
 		// Set PERL5LIB to include all the isolation directory paths
-		perl5lib := fmt.Sprintf("%s:%s:%s:%s",
+		perl5lib := joinPathList(
 			libDir,
 			archLibDir,
 			siteDir,
@@ -1076,7 +1077,7 @@ func buildEnvironmentFrom(env []string, options *ExecutionOptions) ([]string, er
 
 		// Add any user-specified additional module paths
 		for _, path := range options.AdditionalModulePaths {
-			perl5lib = fmt.Sprintf("%s:%s", perl5lib, path)
+			perl5lib = joinPathList(perl5lib, path)
 			if options.Verbose {
 				log.Infof("Adding module path to PERL5LIB: %s", path)
 			}
@@ -1101,20 +1102,7 @@ func buildEnvironmentFrom(env []string, options *ExecutionOptions) ([]string, er
 		setEnvVar(&env, "PERL_MM_OPT", mmOpt)
 
 		// Add the bin directory to PATH
-		pathFound := false
-		for i, existing := range env {
-			if strings.HasPrefix(existing, "PATH=") {
-				currentPath := strings.TrimPrefix(existing, "PATH=")
-				env[i] = fmt.Sprintf("PATH=%s:%s", binDir, currentPath)
-				pathFound = true
-				break
-			}
-		}
-
-		// Add PATH if not found
-		if !pathFound {
-			env = append(env, fmt.Sprintf("PATH=%s", binDir))
-		}
+		prependToPath(&env, binDir)
 
 	}
 

@@ -266,15 +266,15 @@ func setupIsolationEnvironment(options *ModuleInstallOptions) (string, map[strin
 
 	// Set up local::lib environment variables (based on PVX isolation logic)
 	envVars["PERL_LOCAL_LIB_ROOT"] = installDir
-	envVars["PERL_MM_OPT"], envVars["PERL_MB_OPT"] = perl.InstallBaseOptions(installDir)
+	envVars["PERL_MM_OPT"], envVars["PERL_MB_OPT"] = perl.InstallBaseOptions(filepath.Clean(installDir))
 
 	// Set up PERL5LIB with project context awareness
 	// Use os.PathListSeparator for cross-platform path list joining
 	sep := string(os.PathListSeparator)
 	perl5lib := libDir
 
-	// If we're in a project context, ensure project lib is also in the path
-	if options.ProjectContext != nil && options.ProjectContext.IsProject {
+	// A project's own modules count only for what is installed in the project
+	if options.ProjectContext != nil && options.ProjectContext.IsProject && installDir == options.ProjectContext.LocalLibDir {
 		projectLib := filepath.Join(options.ProjectContext.RootDir, "lib", "perl5")
 		if projectLib != libDir {
 			// Add both the install lib and project lib to PERL5LIB
