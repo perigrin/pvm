@@ -1,6 +1,6 @@
 # Flow analysis and type inference: one algorithm for pvm and Chalk
 
-**Status:** the design is approved by perigrin (2026-12-27). [Its assessment](../assessments/flow-analysis-design.md) ended without a fixed point.
+**Status:** the design is approved by perigrin (2026-12-27). [Its assessment](../assessments/flow-analysis-design.md) ended without a fixed point. Both projects have reviewed the spec since, and it is corrected for what they found; [the ledger](../assessments/flow-analysis-design/ledger.md) has each finding.
 Nothing is built. This file holds the decisions. The algorithm
 itself is in the formal types paper, section "Type Inference by Flow Analysis",
 with its tests beside it.
@@ -63,7 +63,9 @@ All perigrin's, 2026-12-26 unless dated, in their words.
 - On what this work delivers: "we are just building the spec for the other two projects to use to implement their own
   implementations of the type inference" (2026-12-27)
 - On whether an array remembers the type at each position: "Yes probably" (2026-12-27). It follows the ruling of 2026-12-26 that the
-  pvm session quotes: "We shouldn't reduce to a single type", with `my @y = f(); # Array[Int,Undef]`. Not in the spec yet
+  pvm session quotes: "We shouldn't reduce to a single type", with `my @y = f(); # Array[Int,Undef]`. In the spec for the first eight positions, after a list is put into an array
+- Reported by the B::SoN session, as rulings for Chalk, and followed here: on a method called on a value of any class, "It's the union of all the return types of all of them"; and
+  "the generic return type for everything is List[Scalar]|Void|None" (2026-12-27). So the spec has Void, for a call made for its effect alone
 - On fixing the faults of the eighth round and holding the rules to the cases with a throwaway program, in place of a ninth
   round: "Yeah" (2026-12-27)
 - On whether a parameter's type comes from what callers pass or from how the sub uses

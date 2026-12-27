@@ -355,25 +355,57 @@ the assessment and are no round of it.
 ### pvm
 
 Read paper `3bfeae4` and design `a9b11a4`. Recommends **modify**: it can be built in pvm, but not from the text alone. The author ran the programs for W1 to W6
-on perl 5.44.0, and all of them do what the review says. Nothing is fixed yet; that waits for the other review, so that both read the same text.
+on perl 5.44.0, and all of them do what the review says. "Answered" means that the text is changed, in paper
+`8669867`, and has a program in the paper's tests where a program can show it. The reviewer has not read the answer, so nothing is released.
 
 | Id | Class | Subject | Finding | Status |
 |---|---|---|---|---|
-| W1 | blocking | order of `=` | list, array and hash assignment also work out the right side first; only `+=`, `//=` and their kin pick the place first | open |
-| W2 | blocking | what may die | a write through a name that may stand for something read-only, or to an element of a locked hash, may die | open |
-| W3 | blocking | `class` | `ADJUST` and field initialisers run at `new`. The author found the order on perl to be all fields, from the top class down, and then every `ADJUST` | open |
-| W4 | blocking | methods | the order in which classes are searched is not said, nor `use mro 'c3'`, `next::method` and `$o->K::m` | open |
-| W5 | blocking | `use` | `import` and `unimport` are called with the list | open |
-| W6 | residual | subs | `sub m;` with an `AUTOLOAD`; a `my sub` is no method; an empty body or arm; a declaration is not the last statement | open |
-| G1 | blocking | reasons | which possible errors are worth a report is not said for three reasons, nor for input | open |
-| G2 | blocking | errors | "error" covers what perl accepts. Proposed by both: the spec classifies, and a checker picks the severity | open |
-| G3 | blocking | readings | what is taken from the text, when there are several readings; which facts may rule one out before types; pvm's bound of 64 | open; see F5 |
-| G4 | blocking | tests | `blessed` proves nothing, by the text; nor can a declaration say what a true result proves | open |
-| G5 | residual | constants | which operators have to be folded is not named | open |
-| C-a | residual | arrays | the spec forgets positions, against a ruling | ruled on: see the design |
+| W1 | blocking | order of `=` | list, array and hash assignment also work out the right side first; only `+=`, `//=` and their kin pick the place first | answered |
+| W2 | blocking | what may die | a write through a name that may stand for something read-only, or to an element of a locked hash, may die | answered; the case is for an argument, not for a locked hash |
+| W3 | blocking | `class` | `ADJUST` and field initialisers run at `new`. The author found the order on perl to be all fields, from the top class down, and then every `ADJUST` | answered |
+| W4 | blocking | methods | the order in which classes are searched is not said, nor `use mro 'c3'`, `next::method` and `$o->K::m` | answered; the author measured the order on perl |
+| W5 | blocking | `use` | `import` and `unimport` are called with the list | answered; the case is for `import` only |
+| W6 | residual | subs | `sub m;` with an `AUTOLOAD`; a `my sub` is no method; an empty body or arm; a declaration is not the last statement | answered |
+| G1 | blocking | reasons | which possible errors are worth a report is not said for three reasons, nor for input | answered: only "written" is worth a report, and input if it is asked for |
+| G2 | blocking | errors | "error" covers what perl accepts. Proposed by both: the spec classifies, and a checker picks the severity | answered as proposed |
+| G3 | blocking | readings | what is taken from the text, when there are several readings; which facts may rule one out before types; pvm's bound of 64 | answered: readings are analyzed side by side, and an implementation may refuse a program by name; no case, as each program there has one reading |
+| G4 | blocking | tests | `blessed` proves nothing, by the text; nor can a declaration say what a true result proves | answered |
+| G5 | residual | constants | which operators have to be folded is not named | answered: all that perl marks as foldable, or the declared type and a list of which |
+| C-a | residual | arrays | the spec forgets positions, against a ruling | answered, by the ruling in the design |
 | C-b | residual | conformance | the cases are in a private repository, so pvm's CI cannot run them | for perigrin |
 | C-c | residual | pvm | places and versions replace pvm's symbol table, and do not extend it | for pvm's plan |
 
 It corrects three rows of the minute about pvm: which places a sub may write is partial, as a `my` that a named sub or a closure writes loses its type; types also lack what a
-blessed reference is made of; and constant keys are followed through a variable that holds the reference. It lists 14 kinds of declaration that `CORE.tpm`
-needs, beyond #906, #907 and #911. It did not read most of the cases.
+blessed reference is made of; and constant keys are followed through a variable that holds the reference. It did not read most of the cases.
+
+It lists what `CORE.tpm` needs beyond #906, #907 and #911, in short: whether a write always happens, and of which type; blocks run for each operand; results that are a part
+of an operand; where a kept value goes; use of a handle; folding; the `defined` that `while` adds; what a true result proves; types of the members of list results; results
+for builtins that declare none; lines for `s///`, `tr///` and the dereferences; perl's own variables; the rules for Int, Inf and NaN; and the methods of file handles and of `UNIVERSAL`.
+
+### Chalk and B::SoN
+
+Read paper `3bfeae4` and design `94d30b6`. Recommends **modify**: yes to the approach, but not from the text alone. It reads perl's compiled program and not the source. The author ran its programs on
+perl 5.44.0. All do what the review says but one: under `use integer`, `++` of 2.5 gives 3.5 and not 3, as the pragma leaves `++` alone. The spec follows perl there.
+
+| Id | Class | Subject | Finding | Status |
+|---|---|---|---|---|
+| B1 | blocking | numbers | `use integer` makes an Int of infinity, where the text gave Inf | answered |
+| B2 | blocking | hash keys | a compiled program does not show how a constant key was written, so the two would differ | answered: every constant key is a place |
+| B3 | blocking | "the text" | not defined for a reader of the compiled program, which has lost dead code | answered: such code is no part of the program |
+| B4 | blocking | unread code | a program of which all is read could not be described | answered |
+| B5 | blocking | context | no type for a call made for its effect, nor one result for each context | answered, by a ruling that the review reports; see the design |
+| B6 | blocking | proofs | a method call that came back proves its receiver, against "every other test proves nothing" | answered, for calls and dereferences too |
+| B7 | blocking | versions | a graph that has one node for a value cannot hold a type on each side of a test | answered in the text; how B::SoN stores it is for B::SoN |
+| R1 | residual | references | how a finished reference is written, as `ArrayRef[Int]` | answered; no case |
+| R2 | residual | literals | whether `"007"` or `"1e3"` is a number | answered: no |
+| R3 | residual | calls | `__SUB__` | answered |
+| R4 | residual | `pos` | a write to it leaves the string alone | answered |
+| R5 | residual | `while` | `readline` is `<>` | answered |
+
+By its own count, 252 of the 287 programs there were then can be turned into a graph today, 34 are refused by name and one crashes the compiler. It compared no types. The analysis is to be built in B::SoN, and
+Chalk is to read finished types.
+
+### What the author did with both
+
+30 programs joined the paper's tests, which are now 317. All pass on perl 5.44.0. The throwaway program that applies the rules has the new ones as well: it gives the expected type at every
+mark, in six orders of work. No earlier expectation had to change. Nobody but the author has read the corrected text.

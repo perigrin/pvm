@@ -78,6 +78,15 @@ not read again. "Blocking" means that code has to be changed or removed before t
 
 A type at each read, and a join where paths meet, in both.
 
+## Corrections to these tables
+
+From the reviews by the two projects, after this minute was confirmed. The rows above are left as they were.
+
+- **pvm:** which places a sub may write is partial and not missing, as a `my` variable that a named sub or a closure writes loses its type. A type also lacks what a
+  blessed reference is made of. Constant keys are also followed through a variable that holds the reference.
+- **Chalk and B::SoN,** in work that is not on its main branch yet: a stamp is an object, on the wire too, but its union holds at most one plain type. Calls start from no type and are repeated until nothing changes, so none gives
+  `Unknown`, a sub that calls itself included. Other operations still start at `Unknown`.
+
 ## Who took part
 
 | Participant | Lens | Rounds |
