@@ -1,4 +1,4 @@
-// ABOUTME: Tests where a token stands in the tree: the rows of testdata/parens.txt, a paren that makes a list, and of testdata/places.txt.
+// ABOUTME: Tests where a token stands in the tree: the rows of testdata/parens.txt, a paren that makes a list, of paren-ops.txt and of places.txt.
 // ABOUTME: The rows record perl 5.42.0's own reading of each source.
 
 package cst
@@ -17,6 +17,10 @@ import (
 // TestParenThatMakesAList: perl builds other ops for `my ($x) = @_`, `($x) x 3` and `\(@a)` than for the same without the
 // paren. The token at each row's ~ stands in the tree where the row says, another place in each of the two forms.
 func TestParenThatMakesAList(t *testing.T) { checkPlaces(t, "parens.txt") }
+
+// TestParenIsATermOrSyntax: a paren around a term is a term's, whose op perl marks parenthesized, and one that belongs to a
+// call, a slice, a condition or a loop is that form's own, also with a term's paren inside it.
+func TestParenIsATermOrSyntax(t *testing.T) { checkPlaces(t, "paren-ops.txt") }
 
 // TestPlaceInForm: the token at each row's ~ stands in the tree where perl's reading of the source puts it.
 func TestPlaceInForm(t *testing.T) { checkPlaces(t, "places.txt") }
