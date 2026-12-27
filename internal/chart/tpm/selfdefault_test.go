@@ -1,13 +1,11 @@
 // ABOUTME: Tests that no CORE.tpm parameter defaults to a call of its own sub.
 // ABOUTME: An argument perl computes when it is absent is Optional[T], and still derives perl's prototype.
-package parse_test
+package tpm
 
 import (
 	"os"
 	"strings"
 	"testing"
-
-	"tamarou.com/pvm/internal/parse"
 )
 
 // TestCoreHasNoSelfReferentialDefault: what perl does with an absent
@@ -17,7 +15,7 @@ import (
 // "`Maybe[T]` is `Undef|T` and `Optional[T]` is `Void|T`"). The six that
 // once wrote one derive perl's prototypes, asked of perl 5.42.
 func TestCoreHasNoSelfReferentialDefault(t *testing.T) {
-	for name, cands := range parse.CoreSignatures() {
+	for name, cands := range coreSignatures() {
 		for _, s := range cands {
 			for _, p := range s.Params {
 				if p.Default == name || strings.HasPrefix(p.Default, name+"(") {
@@ -26,11 +24,11 @@ func TestCoreHasNoSelfReferentialDefault(t *testing.T) {
 			}
 		}
 	}
-	src, err := os.ReadFile("../declarations/CORE.tpm")
+	src, err := os.ReadFile("../../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
-	derived, err := parse.DerivedPrototypes(src)
+	derived, err := derivedPrototypes(src)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -568,3 +568,28 @@ func TestLibraryCoreClassNameRefused(t *testing.T) {
 		t.Errorf("CORE.tpm: %v", err)
 	}
 }
+
+func typedSignature(t *testing.T, src string) types.Signature {
+	t.Helper()
+	facts := readDeclaration([]byte(src), nil)
+	if len(facts.errs) > 0 || len(facts.signatures["f"]) != 1 {
+		t.Fatalf("%q: errors %v, signatures %+v", src, facts.errs, facts.signatures)
+	}
+	return facts.signatures["f"][0]
+}
+
+func tpmRefuses(t *testing.T, cases map[string]string) {
+	t.Helper()
+	for src, want := range cases {
+		facts := readDeclaration([]byte(src), nil)
+		if len(facts.errs) != 1 || facts.errs[0].Error() != want {
+			t.Errorf("%q: got errors %v, want %q", src, facts.errs, want)
+		}
+		if sig, ok := facts.signatures["f"]; ok {
+			t.Errorf("%q: recorded %+v", src, sig)
+		}
+		if root, _ := parseSource([]byte(src), nil, true); root.SourceText([]byte(src)) != src {
+			t.Errorf("%q: round trip lost bytes", src)
+		}
+	}
+}

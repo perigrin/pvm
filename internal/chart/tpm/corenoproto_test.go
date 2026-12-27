@@ -1,16 +1,14 @@
 // ABOUTME: Tests CORE.tpm's builtins with no prototype: their declarations, :unary, and each's and select's multis.
 // ABOUTME: Names and measured rows are held here, each measured on perl 5.42.
-package parse_test
+package tpm
 
 import (
 	"fmt"
 	"maps"
 	"os"
 	"slices"
-	"strings"
 	"testing"
 
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -59,7 +57,7 @@ var namedUnaryBuiltins = []string{"chomp", "chop", "defined", "delete", "do", "e
 // everything it declares (RFC 0001, "Builtins with no prototype").
 func TestCoreUnaryBuiltins(t *testing.T) {
 	perl := perlPrototypes(t)
-	core := parse.CoreSignatures()
+	core := coreSignatures()
 	for _, name := range noPrototypeBuiltins {
 		if proto, ok := perl[name]; ok {
 			t.Errorf("%s: perl reports (%s); measured none", name, proto)
@@ -85,14 +83,14 @@ func TestCoreUnaryBuiltins(t *testing.T) {
 // `(Scalar $thing = $_)` would otherwise give `_`. So it stays out of the
 // prototype table, and a `:prototype` stated beside it is an error.
 func TestCoreUnaryDerivesNoPrototype(t *testing.T) {
-	derived, err := parse.DerivedPrototypes([]byte("package CORE;\nsub defined :unary (Scalar $thing = $_) Boolean;\n"))
+	derived, err := derivedPrototypes([]byte("package CORE;\nsub defined :unary (Scalar $thing = $_) Boolean;\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if proto, ok := derived["defined"]; ok {
 		t.Errorf("defined derives (%s); want none", proto)
 	}
-	_, err = parse.DerivedPrototypes([]byte("package CORE;\nsub defined :prototype(_) :unary (Scalar $thing = $_) Boolean;\n"))
+	_, err = derivedPrototypes([]byte("package CORE;\nsub defined :prototype(_) :unary (Scalar $thing = $_) Boolean;\n"))
 	want := "sub defined: :prototype(_) disagrees with :unary, which derives no prototype"
 	if err == nil || err.Error() != want {
 		t.Errorf("error %v; want %q", err, want)
@@ -111,7 +109,7 @@ func TestCoreListopDerivesNoPrototype(t *testing.T) {
 		"package CORE;\nmulti sub split :listop (Regex|Str $pattern = ' ', Str $string = $_, Int $limit = 0) Int;\n" +
 			"multi sub split :listop (Regex|Str $pattern = ' ', Str $string = $_, Int $limit = 0) List;\n",
 	} {
-		derived, err := parse.DerivedPrototypes([]byte(src))
+		derived, err := derivedPrototypes([]byte(src))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -122,7 +120,7 @@ func TestCoreListopDerivesNoPrototype(t *testing.T) {
 			t.Errorf("%s: the CORE.tpm check held %d lines to perl, reporting %q; want none", src, checked, bad)
 		}
 	}
-	_, err := parse.DerivedPrototypes([]byte("package CORE;\nsub split :prototype(@) :listop (Regex|Str $pattern = ' ', Str $string = $_, Int $limit = 0) List;\n"))
+	_, err := derivedPrototypes([]byte("package CORE;\nsub split :prototype(@) :listop (Regex|Str $pattern = ' ', Str $string = $_, Int $limit = 0) List;\n"))
 	want := "sub split: :prototype(@) disagrees with :listop, which derives no prototype"
 	if err == nil || err.Error() != want {
 		t.Errorf("error %v; want %q", err, want)
@@ -146,7 +144,7 @@ func rowsOf(sigs []types.Signature) []measuredRow {
 // on the container its operand is, and its two candidates derive perl's
 // `\[%@]`.
 func TestCoreSelectAndEachAreMultis(t *testing.T) {
-	core := parse.CoreSignatures()
+	core := coreSignatures()
 	for name, want := range map[string][]measuredRow{
 		"select": {
 			{0, nil, types.Str},
@@ -166,11 +164,11 @@ func TestCoreSelectAndEachAreMultis(t *testing.T) {
 			t.Errorf("%s: CORE.tpm has %v; want %v", name, got, want)
 		}
 	}
-	src, err := os.ReadFile("../declarations/CORE.tpm")
+	src, err := os.ReadFile("../../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
-	derived, err := parse.DerivedPrototypes(src)
+	derived, err := derivedPrototypes(src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +181,7 @@ func TestCoreSelectAndEachAreMultis(t *testing.T) {
 // argument selects the `() Str` candidate. Measured on 5.42, `select()`
 // compiles and is "main::STDOUT", the selected handle.
 func TestCoreSelectNoArgumentsSelectsHandle(t *testing.T) {
-	sel := types.Select(parse.CoreSignatures()["select"], nil, types.ScalarCtx)
+	sel := types.Select(coreSignatures()["select"], nil, types.ScalarCtx)
 	if sel.Outcome != types.Selected || sel.Candidate != 0 || sel.Returns != types.Str {
 		t.Errorf("select() selects %+v; want candidate 0, () Str", sel)
 	}
@@ -194,7 +192,7 @@ func TestCoreSelectNoArgumentsSelectsHandle(t *testing.T) {
 // scalar is now forbidden". A hash and an array each select their own
 // list-context candidate.
 func TestCoreEachRefusesScalar(t *testing.T) {
-	each := parse.CoreSignatures()["each"]
+	each := coreSignatures()["each"]
 	for arg, want := range map[types.Type]int{types.Scalar: -1, types.Hash: 2, types.Array: 3} {
 		if sel := types.Select(each, []types.Type{arg}, types.ListCtx); sel.Candidate != want || (want < 0) != (sel.Outcome == types.Failed) {
 			t.Errorf("each %v selects %+v; want candidate %d", arg, sel, want)
@@ -206,7 +204,7 @@ func TestCoreEachRefusesScalar(t *testing.T) {
 // enters the prototype table, where aliasTarget would read presence as a
 // known prototype.
 func TestCoreNoPrototypeBuiltinsOutOfCoreTable(t *testing.T) {
-	table := parse.CoreTable()
+	table := coreTable()
 	for _, name := range noPrototypeBuiltins {
 		if proto, ok := table[name]; ok {
 			t.Errorf("%s: in the prototype table as (%s); perl reports none", name, proto)
@@ -220,20 +218,9 @@ func TestCoreNoPrototypeBuiltinsOutOfCoreTable(t *testing.T) {
 // `defined($a), $b`, while `print $a, $b` is `print($a, $b)`, one call
 // with both.
 func TestCoreUnaryAndListOperatorParseDiffer(t *testing.T) {
-	core := parse.CoreSignatures()
+	core := coreSignatures()
 	if !core["defined"][0].Unary || core["print"][0].Unary {
 		t.Errorf(":unary on defined %v, print %v; want defined alone", core["defined"][0].Unary, core["print"][0].Unary)
-	}
-	for src, canon := range map[string]string{
-		// Canon writes a named unary bare, as the source did; perl 5.44.0
-		// Deparse,-p: ((my($z) = defined($a)), $b).
-		`my $z = defined $a, $b;`: `my $z = defined $a, $b;`,
-		`my $z = print $a, $b;`:   `my $z = print $a, $b;`,
-	} {
-		n := parse.Parse([]byte(src))
-		if got := strings.TrimSpace(parse.Canon(n, []byte(src))); got != canon {
-			t.Errorf("Canon(%q):\n  got  %s\n  want %s", src, got, canon)
-		}
 	}
 }
 
@@ -260,7 +247,7 @@ func TestCoreNoPrototypeBuiltinsMatchMeasuredSignatures(t *testing.T) {
 		// being 3.
 		"split": {0, []types.Type{types.Regex, types.Str, types.Int}, types.Int | types.List},
 	}
-	core := parse.CoreSignatures()
+	core := coreSignatures()
 	for _, name := range slices.Sorted(maps.Keys(golden)) {
 		sigs := core[name]
 		if len(sigs) == 0 {
@@ -298,7 +285,7 @@ func TestCoreNoPrototypeBuiltinsMatchMeasuredSignatures(t *testing.T) {
 func TestCoreSplitDeclared(t *testing.T) {
 	params := []types.Type{types.Regex, types.Str, types.Int}
 	want := []measuredRow{{0, params, types.Int}, {0, params, types.List}}
-	sigs := parse.CoreSignatures()["split"]
+	sigs := coreSignatures()["split"]
 	if got := rowsOf(sigs); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("split: CORE.tpm has %v; measured %v", got, want)
 	}
@@ -307,7 +294,7 @@ func TestCoreSplitDeclared(t *testing.T) {
 			t.Errorf("split: candidate %d is not :listop", i)
 		}
 	}
-	if proto, ok := parse.CoreTable()["split"]; ok {
+	if proto, ok := coreTable()["split"]; ok {
 		t.Errorf("split: in the prototype table as (%s); perl reports none", proto)
 	}
 	for ctx, want := range map[types.Context]types.Type{types.ScalarCtx: types.Int, types.ListCtx: types.List} {
@@ -323,7 +310,7 @@ func TestCoreSplitDeclared(t *testing.T) {
 // one of the list-context values (the key and the value). So each is
 // candidates whose return types fork on context, as keys and values are.
 func TestCoreEachScalarContextIsTheKey(t *testing.T) {
-	each := parse.CoreSignatures()["each"]
+	each := coreSignatures()["each"]
 	for container, want := range map[types.Type]types.Type{types.Hash: types.Str | types.Undef, types.Array: types.Int | types.Undef} {
 		if sel := types.Select(each, []types.Type{container}, types.ScalarCtx); sel.Outcome != types.Selected || sel.Returns != want {
 			t.Errorf("each of a %v in scalar context: %+v; want %v", container, sel, want)

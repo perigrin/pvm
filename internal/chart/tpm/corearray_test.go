@@ -1,6 +1,6 @@
 // ABOUTME: Tests CORE.tpm's typing of perl's array, list and hash builtins.
 // ABOUTME: Each type is the one measured on perl 5.42, and keys and values fork on context.
-package parse_test
+package tpm
 
 import (
 	"fmt"
@@ -9,7 +9,6 @@ import (
 	"slices"
 	"testing"
 
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -29,7 +28,7 @@ var arrayListHashBuiltins = []string{
 // keys and values are four candidates, two for scalar context and two for
 // list context.
 func TestCoreArrayListHashBuiltinsTyped(t *testing.T) {
-	core := parse.CoreSignatures()
+	core := coreSignatures()
 	for _, name := range arrayListHashBuiltins {
 		sigs := core[name]
 		if len(sigs) == 0 {
@@ -69,15 +68,15 @@ func TestCoreKeysValuesMatchMeasuredSignatures(t *testing.T) {
 		"keys":   {1, []types.Type{types.Hash | types.Array}, types.List},
 		"values": {1, []types.Type{types.Hash | types.Array}, types.List},
 	}
-	src, err := os.ReadFile("../declarations/CORE.tpm")
+	src, err := os.ReadFile("../../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
-	derived, err := parse.DerivedPrototypes(src)
+	derived, err := derivedPrototypes(src)
 	if err != nil {
 		t.Fatal(err)
 	}
-	core := parse.CoreSignatures()
+	core := coreSignatures()
 	for _, name := range []string{"keys", "values"} {
 		// The list-context candidates, one per container, read as the
 		// one row signatures.go wrote: their argument types joined.
@@ -116,7 +115,7 @@ func TestCoreKeysValuesMatchMeasuredSignatures(t *testing.T) {
 // candidates, RFC 0001 "Context selects by return type". `my $n = keys %h` is the count,
 // an Int, and `my @k = keys %h` the list; values, and an array, alike.
 func TestCoreKeysScalarContextIsCount(t *testing.T) {
-	core := parse.CoreSignatures()
+	core := coreSignatures()
 	for _, name := range []string{"keys", "values"} {
 		for _, container := range []types.Type{types.Hash, types.Array} {
 			for ctx, want := range map[types.Context]types.Type{types.ScalarCtx: types.Int, types.ListCtx: types.List} {
@@ -133,11 +132,11 @@ func TestCoreKeysScalarContextIsCount(t *testing.T) {
 // @list) Boolean` (perigrin, 2026-10-05; RFC 0001 "The scalar container"),
 // whose types derive perl's `\&@`.
 func TestCoreAllAnyDeriveRefAmpAt(t *testing.T) {
-	src, err := os.ReadFile("../declarations/CORE.tpm")
+	src, err := os.ReadFile("../../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
-	derived, err := parse.DerivedPrototypes(src)
+	derived, err := derivedPrototypes(src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +144,7 @@ func TestCoreAllAnyDeriveRefAmpAt(t *testing.T) {
 		{Name: "block", Sigil: '&', Type: types.Code, Required: true, Alias: true},
 		{Name: "list", Sigil: '@', Type: types.List},
 	}
-	core := parse.CoreSignatures()
+	core := coreSignatures()
 	for _, name := range []string{"all", "any"} {
 		sigs := core[name]
 		if len(sigs) != 1 || !slices.Equal(sigs[0].Params, want) || sigs[0].Returns != types.Boolean {
@@ -161,7 +160,7 @@ func TestCoreAllAnyDeriveRefAmpAt(t *testing.T) {
 // $x` ("Experimental keys on scalar is now forbidden"), so a scalar argument
 // fits none of their candidates, in either context.
 func TestCoreKeysValuesRefuseScalar(t *testing.T) {
-	core := parse.CoreSignatures()
+	core := coreSignatures()
 	for _, name := range []string{"keys", "values"} {
 		for _, ctx := range []types.Context{types.ScalarCtx, types.ListCtx} {
 			if sel := types.Select(core[name], []types.Type{types.Scalar}, ctx); sel.Outcome != types.Failed {
@@ -175,7 +174,7 @@ func TestCoreKeysValuesRefuseScalar(t *testing.T) {
 // builtins issue, so CORE.tpm declares it once -- one plain line, or a set
 // of multi candidates, never both and never two plain lines.
 func TestCoreEachDeclaredOnce(t *testing.T) {
-	src, err := os.ReadFile("../declarations/CORE.tpm")
+	src, err := os.ReadFile("../../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +192,7 @@ func TestCoreEachDeclaredOnce(t *testing.T) {
 // selects by return type", so a Str candidate for scalar context beside
 // the List one.
 func TestCoreReverseIsContextMulti(t *testing.T) {
-	core := parse.CoreSignatures()
+	core := coreSignatures()
 	for ctx, want := range map[types.Context]types.Type{types.ScalarCtx: types.Str, types.ListCtx: types.List} {
 		sel := types.Select(core["reverse"], []types.Type{types.Str, types.Str}, ctx)
 		if sel.Outcome != types.Selected || sel.Returns != want {
@@ -213,7 +212,7 @@ func TestCoreReverseScalarDefaultsToTopic(t *testing.T) {
 		types.ScalarCtx: {Name: "list", Sigil: '@', Type: types.List, Default: "($_)"},
 		types.ListCtx:   {Name: "list", Sigil: '@', Type: types.List},
 	}
-	core := parse.CoreSignatures()
+	core := coreSignatures()
 	if len(core["reverse"]) != len(want) {
 		t.Fatalf("reverse: CORE.tpm has %+v; want a scalar and a list candidate", core["reverse"])
 	}
@@ -223,11 +222,11 @@ func TestCoreReverseScalarDefaultsToTopic(t *testing.T) {
 			t.Errorf("reverse in %v context takes %+v; want %+v", s.Answers(), s.Params, w)
 		}
 	}
-	src, err := os.ReadFile("../declarations/CORE.tpm")
+	src, err := os.ReadFile("../../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
-	derived, err := parse.DerivedPrototypes(src)
+	derived, err := derivedPrototypes(src)
 	if err != nil {
 		t.Fatal(err)
 	}

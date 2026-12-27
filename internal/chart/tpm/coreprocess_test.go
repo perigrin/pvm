@@ -1,6 +1,6 @@
 // ABOUTME: Tests that CORE.tpm types its process, time, object, scoping and miscellaneous builtins.
 // ABOUTME: localtime and gmtime fork on context; each type is the one measured on perl 5.42.
-package parse_test
+package tpm
 
 import (
 	"os"
@@ -8,7 +8,6 @@ import (
 	"slices"
 	"testing"
 
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -21,16 +20,16 @@ import (
 // one `List[Int]`; their one `Int $time = time` parameter derives perl's
 // `;$`.
 func TestCoreLocaltimeGmtimeAreContextMultis(t *testing.T) {
-	src, err := os.ReadFile("../declarations/CORE.tpm")
+	src, err := os.ReadFile("../../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
-	derived, err := parse.DerivedPrototypes(src)
+	derived, err := derivedPrototypes(src)
 	if err != nil {
 		t.Fatal(err)
 	}
 	param := []types.Param{{Name: "time", Sigil: '$', Type: types.Int, Default: "time"}}
-	core := parse.CoreSignatures()
+	core := coreSignatures()
 	for _, name := range []string{"localtime", "gmtime"} {
 		returns := map[types.Context]types.Type{}
 		for _, s := range core[name] {
@@ -61,7 +60,7 @@ func TestCoreLocaltimeGmtimeAreContextMultis(t *testing.T) {
 // candidate's (RFC 0001, "Context selects by return type"), while scalar
 // and list context each select their own.
 func TestCoreLocaltimeVoidIsScalar(t *testing.T) {
-	core := parse.CoreSignatures()
+	core := coreSignatures()
 	for _, name := range []string{"localtime", "gmtime"} {
 		if sel := types.Select(core[name], nil, types.VoidCtx); sel.Outcome != types.Selected || sel.Returns != types.Str|types.Undef {
 			t.Errorf("%s in void context: %+v; want the scalar candidate, Str|Undef", name, sel)
@@ -81,8 +80,8 @@ func TestCoreLocaltimeVoidIsScalar(t *testing.T) {
 // absent as a builtin with no prototype is.
 func TestCoreNiladicBuiltinsTypedEmpty(t *testing.T) {
 	perl := perlPrototypes(t)
-	core := parse.CoreSignatures()
-	table := parse.CoreTable()
+	core := coreSignatures()
+	table := coreTable()
 	for _, name := range []string{"fork", "time", "wait"} {
 		if proto, ok := perl[name]; !ok || proto != "" {
 			t.Errorf("%s: perl reports (%s), present %v; measured ()", name, proto, ok)
@@ -132,7 +131,7 @@ func processTimeMiscBuiltins(t *testing.T) []string {
 // for the keywordLines, which are no builtins; isa is typed by its infix
 // declaration.
 func TestCoreProcessTimeMiscBuiltinsTyped(t *testing.T) {
-	src, err := os.ReadFile("../declarations/CORE.tpm")
+	src, err := os.ReadFile("../../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,14 +148,14 @@ func TestCoreProcessTimeMiscBuiltinsTyped(t *testing.T) {
 // not typed by a guess. Each keeps its prototype-only line, with no
 // return type, and the prototype table still has perl's.
 func TestCoreGlobSlotLinesStayUntyped(t *testing.T) {
-	src, err := os.ReadFile("../declarations/CORE.tpm")
+	src, err := os.ReadFile("../../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if bad := untypedLines(src, globSlotBuiltins); !slices.Equal(bad, globSlotBuiltins) {
 		t.Errorf("of %v, CORE.tpm leaves %v untyped; want all of them", globSlotBuiltins, bad)
 	}
-	perl, table := perlPrototypes(t), parse.CoreTable()
+	perl, table := perlPrototypes(t), coreTable()
 	for _, name := range globSlotBuiltins {
 		if table[name] != perl[name] {
 			t.Errorf("%s: the prototype table has (%s); perl says (%s)", name, table[name], perl[name])
@@ -178,10 +177,10 @@ func TestCoreUncallableKeywordsSettled(t *testing.T) {
 	if _, exempt := prototypeOnlyLines["isa"]; exempt {
 		t.Error("isa is exempt, but its infix declaration types it")
 	}
-	if ops := parse.CoreOperator("isa", "infix"); len(ops) == 0 || ops[0].Returns != types.Boolean {
+	if ops := coreOperator("isa", "infix"); len(ops) == 0 || ops[0].Returns != types.Boolean {
 		t.Errorf("isa: infix declaration %+v; want one returning Boolean", ops)
 	}
-	src, err := os.ReadFile("../declarations/CORE.tpm")
+	src, err := os.ReadFile("../../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}

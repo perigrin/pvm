@@ -1,15 +1,13 @@
 // ABOUTME: Tests that the builtin table parsed from declarations/CORE.tpm is perl's own.
 // ABOUTME: Every keyword's prototype is asked of perl 5.42, and the file must agree.
-package parse_test
+package tpm
 
 import (
-	"os/exec"
 	"strings"
 	"testing"
 
-	"tamarou.com/pvm/internal/conformance"
 	"tamarou.com/pvm/internal/lexer"
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/perltest"
 )
 
 // TestCoreDeclarationsArePerls: CORE.tpm declares each builtin that has a
@@ -19,7 +17,7 @@ import (
 // reports one, none when it reports undef or dies.
 func TestCoreDeclarationsArePerls(t *testing.T) {
 	want := perlPrototypes(t)
-	got := parse.CoreTable()
+	got := coreTable()
 	for name, proto := range want {
 		if g, ok := got[name]; !ok || g != proto {
 			t.Errorf("%s: perl says (%s); CORE.tpm has (%s), declared=%v", name, proto, g, ok)
@@ -40,13 +38,10 @@ func TestCoreDeclarationsArePerls(t *testing.T) {
 // perl to ask.
 func perlPrototypes(t *testing.T) map[string]string {
 	t.Helper()
-	perl, err := conformance.PerlPath()
-	if err != nil {
-		t.Skipf("no perl 5.42 to ask: %v", err)
-	}
+	perl := perltest.Perl542(t)
 	// binmode: on Windows perl's text-mode STDOUT writes CRLF, which would
 	// leave a \r on every prototype.
-	cmd := exec.Command(perl, "-e", `binmode STDOUT; while (my $k = <STDIN>) { chomp $k;
+	cmd := perl.Command("-e", `binmode STDOUT; while (my $k = <STDIN>) { chomp $k;
 	    my $p = eval { prototype("CORE::$k") };
 	    print "$k\t$p\n" if defined $p }`)
 	cmd.Stdin = strings.NewReader(strings.Join(lexer.Keywords(), "\n") + "\n")

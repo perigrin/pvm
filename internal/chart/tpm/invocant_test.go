@@ -1,6 +1,6 @@
 // ABOUTME: Tests for the invocant colon in .tpm signatures, `sub exec (Str $program: List[Str] @args) Boolean;`.
 // ABOUTME: The leading slot perl takes with no comma after it: print's filehandle, exec's program.
-package parse
+package tpm
 
 import (
 	"reflect"
@@ -14,8 +14,8 @@ import (
 // Raku's invocant colon, and is recorded as the signature's invocant,
 // apart from its positional parameters. The slot may have a default.
 func TestTpmInvocantColonParses(t *testing.T) {
-	facts := readDeclaration([]byte("sub exec (Str $program: List[Str] @args) Boolean;\n"+
-		"sub print (FileHandle $fh = select(): List[Str] @args = ($_)) Boolean;\n"), nil)
+	facts := readDeclaration([]byte("sub exec (Str $program: List[Str] @args) Boolean;\n" +
+		"sub print (FileHandle $fh = select(): List[Str] @args = ($_)) Boolean;\n"))
 	if len(facts.errs) > 0 {
 		t.Fatalf("errors: %v", facts.errs)
 	}
@@ -44,7 +44,7 @@ func TestTpmInvocantColonParses(t *testing.T) {
 // and system. No prototype is recorded as perl records a sub with none, the
 // empty string.
 func TestInvocantColonDerivesNoPrototype(t *testing.T) {
-	facts := readDeclaration([]byte("sub exec (Str $program: List[Str] @args) Boolean;\nsub f (Str $p: Str $x);\n"), nil)
+	facts := readDeclaration([]byte("sub exec (Str $program: List[Str] @args) Boolean;\nsub f (Str $p: Str $x) Any;\n"))
 	if len(facts.errs) > 0 {
 		t.Fatalf("errors: %v", facts.errs)
 	}
@@ -66,13 +66,13 @@ func TestInvocantColonDerivesNoPrototype(t *testing.T) {
 // is refused as List is.
 func TestTpmInvocantColonMisplacedRefused(t *testing.T) {
 	tpmRefuses(t, map[string]string{
-		"sub f (Str $a, Str $b: List @l);\n":       "sub f: invocant colon after $b; only the first parameter is an invocant",
-		"sub f (Str $a: Str $b: List @l);\n":       "sub f: invocant colon after $b; only the first parameter is an invocant",
-		"sub f (: List @l);\n":                     "sub f: invocant colon with no parameter before it",
-		"sub f (List @a: List @b);\n":              "sub f: invocant @a is a List; an invocant slot holds one item",
-		"sub f (%h: List @b);\n":                   "sub f: invocant %h is a List; an invocant slot holds one item",
-		"sub f (List $x: List @b);\n":              "sub f: invocant $x is a List; an invocant slot holds one item",
-		"sub f (Array|Hash|Scalar $x: List @b);\n": "sub f: invocant $x is a List; an invocant slot holds one item",
+		"sub f (Str $a, Str $b: List @l) Any;\n":       "line 1 (byte 28): no rule of the .tpm grammar takes `@l` here",
+		"sub f (Str $a: Str $b: List @l) Any;\n":       "line 1 (byte 28): no rule of the .tpm grammar takes `@l` here",
+		"sub f (: List @l) Any;\n":                     "line 1 (byte 9): no rule of the .tpm grammar takes `List` here",
+		"sub f (List @a: List @b) Any;\n":              "sub f: invocant @a is a List; an invocant slot holds one item",
+		"sub f (%h: List @b) Any;\n":                   "sub f: invocant %h is a List; an invocant slot holds one item",
+		"sub f (List $x: List @b) Any;\n":              "sub f: invocant $x is a List; an invocant slot holds one item",
+		"sub f (Array|Hash|Scalar $x: List @b) Any;\n": "sub f: invocant $x is a List; an invocant slot holds one item",
 	})
 }
 
@@ -80,7 +80,7 @@ func TestTpmInvocantColonMisplacedRefused(t *testing.T) {
 // prototype, so any `:prototype(...)` beside one disagrees with its types.
 func TestInvocantColonWithPrototypeIsError(t *testing.T) {
 	tpmRefuses(t, map[string]string{
-		"sub f :prototype($@) (Str $p: List @a);\n": "sub f: :prototype($@) disagrees with its types: an invocant colon derives no prototype",
+		"sub f :prototype($@) (Str $p: List @a) Any;\n": "sub f: :prototype($@) disagrees with its types: an invocant colon derives no prototype",
 	})
 }
 

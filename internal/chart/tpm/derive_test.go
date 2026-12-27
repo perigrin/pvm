@@ -1,6 +1,6 @@
 // ABOUTME: Tests for deriving a .tpm declaration's prototype from its types and its types from its prototype.
 // ABOUTME: Expected values are RFC 0001's table under "A typed signature and a prototype say the same thing".
-package parse
+package tpm
 
 import (
 	"fmt"
@@ -41,7 +41,7 @@ func TestDeriveTypesFromPrototype(t *testing.T) {
 		"_":   {protoTopic},
 		"$;$": {protoScalar, protoOptional},
 	} {
-		facts := readDeclaration([]byte("sub f :prototype("+proto+");\n"), nil)
+		facts := readDeclaration([]byte("sub f :prototype(" + proto + ");\n"))
 		if len(facts.errs) > 0 {
 			t.Errorf("(%s): errors %v", proto, facts.errs)
 			continue
@@ -56,7 +56,7 @@ func TestDeriveTypesFromPrototype(t *testing.T) {
 // test on any error.
 func typedSignature(t *testing.T, src string) types.Signature {
 	t.Helper()
-	facts := readDeclaration([]byte(src), nil)
+	facts := readDeclaration([]byte(src))
 	if len(facts.errs) > 0 || len(facts.signatures["f"]) != 1 {
 		t.Fatalf("%q: errors %v, signatures %+v", src, facts.errs, facts.signatures)
 	}
@@ -81,12 +81,12 @@ func TestDerivePrototypeFromTypes(t *testing.T) {
 		"(Scalar $x = $_, Int $y = 0)":    "_;$",
 		"(Scalar $x = 1, Scalar $y = $_)": ";$_",
 	} {
-		if got := prototypeFromTypes(typedSignature(t, "sub f "+typed+";\n")); got != want {
+		if got := prototypeFromTypes(typedSignature(t, "sub f "+typed+" Any;\n")); got != want {
 			t.Errorf("%s: got %q, want %q", typed, got, want)
 		}
 	}
 
-	facts := readDeclaration([]byte("sub f (Scalar $x, Str $y);\n"), nil)
+	facts := readDeclaration([]byte("sub f (Scalar $x, Str $y) Any;\n"))
 	if len(facts.errs) > 0 || facts.protos["f"] != "($$)" {
 		t.Errorf("declaration: errors %v, prototype %q, want ($$)", facts.errs, facts.protos["f"])
 	}
@@ -113,7 +113,7 @@ func TestDeriveDieDefaultIsRequired(t *testing.T) {
 		"(Scalar $x = 1)":              ";$",
 		"(Scalar $x, Scalar $y = die)": "$$",
 	} {
-		if got := prototypeFromTypes(typedSignature(t, "sub f "+typed+";\n")); got != want {
+		if got := prototypeFromTypes(typedSignature(t, "sub f "+typed+" Any;\n")); got != want {
 			t.Errorf("%s: got %q, want %q", typed, got, want)
 		}
 	}
@@ -125,7 +125,7 @@ func TestDeriveDieDefaultIsRequired(t *testing.T) {
 // for `sub f;`, and a sub with none parses as one with `@` (RFC 0001,
 // "Builtins that keep their own parse").
 func TestDerivedAtMeansNoPrototype(t *testing.T) {
-	facts := readDeclaration([]byte("sub f (List @args);\n"), nil)
+	facts := readDeclaration([]byte("sub f (List @args) Any;\n"))
 	if proto, ok := facts.protos["f"]; len(facts.errs) > 0 || !ok || proto != "" {
 		t.Errorf("errors %v, prototype %q (declared %v), want none", facts.errs, proto, ok)
 	}
@@ -137,7 +137,7 @@ func TestDerivedAtMeansNoPrototype(t *testing.T) {
 // of the call. A declaration whose typed signature is in error derives
 // nothing: it has a signature, just not one that can be read.
 func TestDeriveEmptyPrototypeIsNotAbsent(t *testing.T) {
-	facts := readDeclaration([]byte("sub f :prototype();\nsub g;\nsub h (Str);\n"), nil)
+	facts := readDeclaration([]byte("sub f :prototype();\nsub g;\nsub h (Strng $x) Any;\n"))
 	if f := facts.signatures["f"]; len(f) != 1 || len(f[0].Params) != 0 {
 		t.Errorf("(): got %+v, want one signature with no parameters", f)
 	}
@@ -155,9 +155,9 @@ func TestDeriveEmptyPrototypeIsNotAbsent(t *testing.T) {
 // `$`, which is `:prototype($)`, since types are finer than prototypes.
 func TestPrototypeTypeDisagreementIsError(t *testing.T) {
 	tpmRefuses(t, map[string]string{
-		"sub f :prototype($$) (Scalar $x);\n": "sub f: :prototype($$) disagrees with its types, which give ($)",
+		"sub f :prototype($$) (Scalar $x) Any;\n": "sub f: :prototype($$) disagrees with its types, which give ($)",
 	})
-	facts := readDeclaration([]byte("sub f :prototype($) (Str $x);\n"), nil)
+	facts := readDeclaration([]byte("sub f :prototype($) (Str $x) Any;\n"))
 	if len(facts.errs) > 0 || len(facts.signatures["f"]) != 1 || facts.protos["f"] != "($)" {
 		t.Errorf("agreeing: errors %v, signatures %+v, prototype %q", facts.errs, facts.signatures["f"], facts.protos["f"])
 	}
@@ -169,8 +169,8 @@ func TestPrototypeTypeDisagreementIsError(t *testing.T) {
 // state a Scalar `$`.
 func TestPrototypeTypeDisagreementKinds(t *testing.T) {
 	tpmRefuses(t, map[string]string{
-		"sub f :prototype($;$) (Scalar $x, Scalar $y);\n": "sub f: :prototype($;$) disagrees with its types, which give ($$)",
-		"sub f :prototype(&@) (Scalar $f, List @l);\n":    "sub f: :prototype(&@) disagrees with its types, which give ($@)",
+		"sub f :prototype($;$) (Scalar $x, Scalar $y) Any;\n": "sub f: :prototype($;$) disagrees with its types, which give ($$)",
+		"sub f :prototype(&@) (Scalar $f, List @l) Any;\n":    "sub f: :prototype(&@) disagrees with its types, which give ($@)",
 	})
 }
 
@@ -191,8 +191,8 @@ func TestDeriveRejectsUnknownPrototypeCharacter(t *testing.T) {
 // $y) {}` dies "Mandatory parameter follows optional parameter".
 func TestDeriveMandatoryAfterOptionalIsError(t *testing.T) {
 	tpmRefuses(t, map[string]string{
-		"sub f (Str $x = 1, Str $y);\n":      "sub f: mandatory parameter $y follows optional parameter $x",
-		"sub f (Scalar $x = $_, Code &c);\n": "sub f: mandatory parameter &c follows optional parameter $x",
+		"sub f (Str $x = 1, Str $y) Any;\n":      "sub f: mandatory parameter $y follows optional parameter $x",
+		"sub f (Scalar $x = $_, Code &c) Any;\n": "sub f: mandatory parameter &c follows optional parameter $x",
 	})
 }
 
@@ -223,7 +223,7 @@ func TestDerivePlusOnlyFromList(t *testing.T) {
 		"(Array|Hash|Scalar $x)": "+",
 		"(List $x)":              ";+",
 	} {
-		if got := prototypeFromTypes(typedSignature(t, "sub f "+typed+";\n")); got != want {
+		if got := prototypeFromTypes(typedSignature(t, "sub f "+typed+" Any;\n")); got != want {
 			t.Errorf("%s: got %q, want %q", typed, got, want)
 		}
 	}
@@ -237,10 +237,10 @@ func TestDerivePlusOnlyFromList(t *testing.T) {
 // `(Scalar $x)`, and the declared prototype is what the declaration keeps.
 func TestDeclaredTrailingSemicolonIsKept(t *testing.T) {
 	for src, want := range map[string]string{
-		"sub f :prototype($;) (Scalar $x);\n": "($;)",
-		"sub g :prototype(;) ();\n":           "(;)",
+		"sub f :prototype($;) (Scalar $x) Any;\n": "($;)",
+		"sub g :prototype(;) () Any;\n":           "(;)",
 	} {
-		facts := readDeclaration([]byte(src), nil)
+		facts := readDeclaration([]byte(src))
 		name := src[4:5]
 		if len(facts.errs) > 0 || facts.protos[name] != want {
 			t.Errorf("%q: errors %v, prototype %q, want %s", src, facts.errs, facts.protos[name], want)
@@ -271,13 +271,13 @@ func TestAliasedParamsDerivePrototypes(t *testing.T) {
 		`(Array \@a)`:  `\@`,
 		`(Hash \%h)`:   `\%`,
 	} {
-		facts := readDeclaration([]byte("sub f "+typed+";\n"), nil)
+		facts := readDeclaration([]byte("sub f " + typed + " Any;\n"))
 		if len(facts.errs) > 0 || facts.protos["f"] != "("+want+")" {
 			t.Errorf("%s: errors %v, prototype %q, want (%s)", typed, facts.errs, facts.protos["f"], want)
 		}
 	}
 	for proto, want := range rows {
-		facts := readDeclaration([]byte("sub f :prototype("+proto+");\n"), nil)
+		facts := readDeclaration([]byte("sub f :prototype(" + proto + ");\n"))
 		if got := facts.signatures["f"]; len(facts.errs) > 0 || !reflect.DeepEqual(got, []types.Signature{{Params: []types.Param{want}}}) {
 			t.Errorf("(%s): errors %v, got %+v, want %+v", proto, facts.errs, got, want)
 		}
@@ -302,7 +302,7 @@ func TestPushRoundTripsRefArrayAt(t *testing.T) {
 	if !sig.Params[0].Required || sig.Params[0].Slurpy() || !sig.Params[1].Slurpy() {
 		t.Errorf("only the final parameter should be slurpy: %+v", sig.Params)
 	}
-	facts := readDeclaration([]byte("sub f :prototype(\\@@);\n"), nil)
+	facts := readDeclaration([]byte("sub f :prototype(\\@@);\n"))
 	want := []types.Signature{{Params: []types.Param{
 		{Sigil: '@', Type: types.Array, Alias: true, Required: true},
 		protoList,
@@ -323,7 +323,7 @@ func TestPushRoundTripsRefArrayAt(t *testing.T) {
 // `:prototype(\&@)` derives the two parameters back.
 func TestCodeAliasDerivesRefAmp(t *testing.T) {
 	code := types.Param{Sigil: '&', Type: types.Code, Alias: true, Required: true}
-	sig := typedSignature(t, "sub f (Code \\&c);\n")
+	sig := typedSignature(t, "sub f (Code \\&c) Any;\n")
 	if named := (types.Param{Name: "c", Sigil: '&', Type: types.Code, Alias: true, Required: true}); !reflect.DeepEqual(sig.Params, []types.Param{named}) {
 		t.Errorf("Code \\&c: got %+v, want %+v", sig.Params, named)
 	}
@@ -337,7 +337,7 @@ func TestCodeAliasDerivesRefAmp(t *testing.T) {
 		`\&`:  {code},
 		`\&@`: {code, protoList},
 	} {
-		facts := readDeclaration([]byte("sub f :prototype("+proto+");\n"), nil)
+		facts := readDeclaration([]byte("sub f :prototype(" + proto + ");\n"))
 		if got := facts.signatures["f"]; len(facts.errs) > 0 || !reflect.DeepEqual(got, []types.Signature{{Params: want}}) {
 			t.Errorf("(%s): errors %v, got %+v, want %+v", proto, facts.errs, got, want)
 		}
@@ -353,8 +353,8 @@ func TestCodeAliasDerivesRefAmp(t *testing.T) {
 // one and whose types say the other is in error.
 func TestAliasedPrototypeDisagreementIsError(t *testing.T) {
 	tpmRefuses(t, map[string]string{
-		"sub f :prototype(\\@) (List @l);\n":  `sub f: :prototype(\@) disagrees with its types, which give (@)`,
-		"sub f :prototype(@) (Array \\@a);\n": `sub f: :prototype(@) disagrees with its types, which give (\@)`,
+		"sub f :prototype(\\@) (List @l) Any;\n":  `sub f: :prototype(\@) disagrees with its types, which give (@)`,
+		"sub f :prototype(@) (Array \\@a) Any;\n": `sub f: :prototype(@) disagrees with its types, which give (\@)`,
 	})
 }
 
@@ -365,7 +365,7 @@ func TestAliasedPrototypeDisagreementIsError(t *testing.T) {
 // Measured on 5.42, `prototype("CORE::each")` is `\[%@]`.
 func TestDerivePrototypeFromMultiCandidates(t *testing.T) {
 	src := "multi sub f (Hash \\%h) List;\nmulti sub f (Array \\@a) List;\n"
-	facts := readDeclaration([]byte(src), nil)
+	facts := readDeclaration([]byte(src))
 	if len(facts.errs) > 0 || facts.protos["f"] != `(\[%@])` {
 		t.Errorf("each: errors %v, prototype %q, want (\\[%%@])", facts.errs, facts.protos["f"])
 	}
@@ -386,7 +386,7 @@ func TestDeriveMultiCandidatesGroupByParameters(t *testing.T) {
 		"multi sub f (Int $time = time) Str;\n" +
 			"multi sub f (Int $time = time) List[Int];\n": "(;$)",
 	} {
-		facts := readDeclaration([]byte(src), nil)
+		facts := readDeclaration([]byte(src))
 		if len(facts.errs) > 0 || facts.protos["f"] != want {
 			t.Errorf("%q: errors %v, prototype %q, want %s", src, facts.errs, facts.protos["f"], want)
 		}
@@ -425,7 +425,7 @@ func TestDeriveMultiCandidatesRefusesInexpressible(t *testing.T) {
 	})
 	for _, src := range []string{twoPositions, arity, unaliased, invocant} {
 		src = strings.ReplaceAll(fmt.Sprintf(src, "", ""), " :prototype()", "")
-		facts := readDeclaration([]byte(src), nil)
+		facts := readDeclaration([]byte(src))
 		if proto, ok := facts.protos["f"]; len(facts.errs) > 0 || proto != "" || len(facts.signatures["f"]) != 2 {
 			t.Errorf("%q: errors %v, prototype %q (recorded %v), signatures %+v; want two candidates and no prototype", src, facts.errs, proto, ok, facts.signatures["f"])
 		}
@@ -443,7 +443,7 @@ func TestDeriveMultiCandidatesRefusesInexpressible(t *testing.T) {
 // only one argument or more, not zero, so it does not admit `()`.
 func TestDeriveMultiCandidatesAdmittedByArity(t *testing.T) {
 	src := "multi sub f :prototype(@) (Num $x, List @rest) Num;\nmulti sub f :prototype(@) () Undef;\n"
-	facts := readDeclaration([]byte(src), nil)
+	facts := readDeclaration([]byte(src))
 	if len(facts.errs) > 0 {
 		t.Fatalf("%q: errors %v, want none", src, facts.errs)
 	}
@@ -455,7 +455,7 @@ func TestDeriveMultiCandidatesAdmittedByArity(t *testing.T) {
 	}
 
 	narrower := "multi sub f :prototype($@) (Num $x, List @rest) Num;\nmulti sub f :prototype($@) () Undef;\n"
-	facts = readDeclaration([]byte(narrower), nil)
+	facts = readDeclaration([]byte(narrower))
 	if len(facts.errs) != 1 {
 		t.Errorf("%q: errors %v, want one: $@ does not admit zero arguments", narrower, facts.errs)
 	}
@@ -505,7 +505,7 @@ func TestCandidatesDifferInArityComparesArity(t *testing.T) {
 func TestArityMixAcceptedAsBefore(t *testing.T) {
 	src := "multi sub f :export :prototype(@) (Int $a) Int;\n" +
 		"multi sub f :export :prototype(@) (ArrayRef $a, Int $b = 0) Str;\n"
-	facts := readDeclaration([]byte(src), nil)
+	facts := readDeclaration([]byte(src))
 	if len(facts.errs) > 0 {
 		t.Fatalf("%q: errors %v, want none", src, facts.errs)
 	}
@@ -519,19 +519,17 @@ func TestArityMixAcceptedAsBefore(t *testing.T) {
 
 // TestDeriveMultiCandidatesIgnoreReturnType: candidates with the same
 // parameters and different return types are one group: they derive one
-// prototype, and do not count as a position differing. The candidates are
-// read before the ambiguity check, which judges them for selection, not
-// for their prototype.
+// prototype, and do not count as a position differing.
 func TestDeriveMultiCandidatesIgnoreReturnType(t *testing.T) {
 	for src, want := range map[string]string{
 		"multi sub f (Hash \\%h) Int;\nmulti sub f (Hash \\%h) List;\n":                                 `\%`,
 		"multi sub f (Hash \\%h) Int;\nmulti sub f (Hash \\%h) List;\nmulti sub f (Array \\@a) List;\n": `\[%@]`,
 	} {
-		_, p := parseSource([]byte(src), nil, true)
-		if len(p.typedErrs) > 0 {
-			t.Fatalf("%q: errors %v", src, p.typedErrs)
+		facts := readDeclaration([]byte(src))
+		if len(facts.errs) > 0 {
+			t.Fatalf("%q: errors %v", src, facts.errs)
 		}
-		if got, err := prototypeFromCandidates(p.signatures["f"]); err != nil || got != want {
+		if got, err := prototypeFromCandidates(facts.signatures["f"]); err != nil || got != want {
 			t.Errorf("%q: got %q, error %v, want %s", src, got, err, want)
 		}
 	}
@@ -540,12 +538,11 @@ func TestDeriveMultiCandidatesIgnoreReturnType(t *testing.T) {
 // TestDeriveSingleMultiCandidateIsPlain: a multi with one candidate derives
 // what the plain derivation gives it, `\%` and not `\[%]`.
 func TestDeriveSingleMultiCandidateIsPlain(t *testing.T) {
-	facts := readDeclaration([]byte("multi sub f (Hash \\%h) List;\n"), nil)
+	facts := readDeclaration([]byte("multi sub f (Hash \\%h) List;\n"))
 	if len(facts.errs) > 0 || facts.protos["f"] != `(\%)` {
 		t.Errorf("errors %v, prototype %q, want (\\%%)", facts.errs, facts.protos["f"])
 	}
-	_, p := parseSource([]byte("multi sub f (Hash \\%h) List;\n"), nil, true)
-	if got, err := prototypeFromCandidates(p.signatures["f"]); err != nil || got != `\%` {
+	if got, err := prototypeFromCandidates(facts.signatures["f"]); err != nil || got != `\%` {
 		t.Errorf("one candidate: got %q, error %v, want \\%%", got, err)
 	}
 }
@@ -561,7 +558,7 @@ func TestStatedUnionPrototypeAgrees(t *testing.T) {
 		"multi sub f :prototype(\\[@$]) (Hash \\%h) List;\n":                                                  `sub f: :prototype(\[@$]) disagrees with its types, which give (\%)`,
 		"sub f :prototype(\\[@$]) (Hash \\%h) List;\n":                                                        `sub f: :prototype(\[@$]) disagrees with its types, which give (\%)`,
 	})
-	facts := readDeclaration([]byte("multi sub f :prototype(\\[%@];) (Hash \\%h) List;\nmulti sub f :prototype(\\[%@];) (Array \\@a) List;\n"), nil)
+	facts := readDeclaration([]byte("multi sub f :prototype(\\[%@];) (Hash \\%h) List;\nmulti sub f :prototype(\\[%@];) (Array \\@a) List;\n"))
 	if len(facts.errs) > 0 || facts.protos["f"] != `(\[%@];)` {
 		t.Errorf(`\[%%@];: errors %v, prototype %q, want (\[%%@];)`, facts.errs, facts.protos["f"])
 	}

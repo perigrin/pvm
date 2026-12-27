@@ -87,3 +87,15 @@ func TestQualifiedCallUndeclaredModuleHasNoSignatures(t *testing.T) {
 		t.Errorf("No::Tpm::f: signatures %+v, want none", call.Signatures)
 	}
 }
+
+func findCallNamed(n *Node, name string) *Node {
+	if n.Kind == Call && n.Text == name {
+		return n
+	}
+	for _, c := range n.Children {
+		if got := findCallNamed(c, name); got != nil {
+			return got
+		}
+	}
+	return nil
+}

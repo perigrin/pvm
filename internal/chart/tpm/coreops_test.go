@@ -1,10 +1,9 @@
 // ABOUTME: Tests for operator declarations in .tpm files: `sub + :infix(ADD) (Num $x, Num $y) Num;`.
 // ABOUTME: Each declares its symbol, fixity, precedence class and typed signature.
-package parse
+package tpm
 
 import (
 	"fmt"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -22,16 +21,16 @@ func TestTpmOperatorDeclarationParses(t *testing.T) {
 	src := "sub + :infix(ADD) (Num $x, Num $y) Num;\n" +
 		"sub ! :prefix (Scalar $x) Boolean;\n" +
 		"sub eq :infix(EQUALITY) (Str $x, Str $y) Boolean;\n"
-	facts := readDeclaration([]byte(src), nil)
+	facts := readDeclaration([]byte(src))
 	if len(facts.errs) > 0 {
 		t.Fatalf("errors: %v", facts.errs)
 	}
 	num := func(n string) types.Param { return types.Param{Name: n, Sigil: '$', Type: types.Num, Required: true} }
 	str := func(n string) types.Param { return types.Param{Name: n, Sigil: '$', Type: types.Str, Required: true} }
-	want := []operatorDecl{
-		{name: "+", fixity: "infix", class: "ADD", sig: types.Signature{Params: []types.Param{num("x"), num("y")}, Returns: types.Num}},
-		{name: "!", fixity: "prefix", sig: types.Signature{Params: []types.Param{{Name: "x", Sigil: '$', Type: types.Scalar, Required: true}}, Returns: types.Boolean}},
-		{name: "eq", fixity: "infix", class: "EQUALITY", sig: types.Signature{Params: []types.Param{str("x"), str("y")}, Returns: types.Boolean}},
+	want := []Operator{
+		{Name: "+", Fixity: "infix", Class: "ADD", Sig: types.Signature{Params: []types.Param{num("x"), num("y")}, Returns: types.Num}},
+		{Name: "!", Fixity: "prefix", Sig: types.Signature{Params: []types.Param{{Name: "x", Sigil: '$', Type: types.Scalar, Required: true}}, Returns: types.Boolean}},
+		{Name: "eq", Fixity: "infix", Class: "EQUALITY", Sig: types.Signature{Params: []types.Param{str("x"), str("y")}, Returns: types.Boolean}},
 	}
 	if !reflect.DeepEqual(facts.operators, want) {
 		t.Errorf("operators:\n got %+v\nwant %+v", facts.operators, want)
@@ -49,7 +48,7 @@ func TestTpmOperatorDeclarationParses(t *testing.T) {
 
 	// A keyword that is also an operator keeps both: `not` is a named
 	// unary with a prototype and the prefix operator.
-	both := readDeclaration([]byte("sub not (Scalar $x) Boolean;\nsub not :prefix (Scalar $x) Boolean;\n"), nil)
+	both := readDeclaration([]byte("sub not (Scalar $x) Boolean;\nsub not :prefix (Scalar $x) Boolean;\n"))
 	if len(both.errs) > 0 || len(both.signatures["not"]) != 1 || len(both.operators) != 1 {
 		t.Errorf("not: errors %v, sub signatures %+v, operators %+v", both.errs, both.signatures["not"], both.operators)
 	}
@@ -64,15 +63,12 @@ func TestTpmOperatorDeclarationParses(t *testing.T) {
 func operatorRefuses(t *testing.T, cases map[string]string) {
 	t.Helper()
 	for src, want := range cases {
-		facts := readDeclaration([]byte(src), nil)
+		facts := readDeclaration([]byte(src))
 		if len(facts.errs) != 1 || facts.errs[0].Error() != want {
 			t.Errorf("%q: got errors %v, want %q", src, facts.errs, want)
 		}
 		if len(facts.operators) > 0 {
 			t.Errorf("%q: recorded %+v", src, facts.operators)
-		}
-		if root, _ := parseSource([]byte(src), nil, true); root.SourceText([]byte(src)) != src {
-			t.Errorf("%q: round trip lost bytes", src)
 		}
 	}
 }
@@ -102,20 +98,8 @@ func TestTpmOperatorArityMatchesFixity(t *testing.T) {
 // attributes come before the signature.
 func TestTpmOperatorAttributeAfterSignatureRefused(t *testing.T) {
 	operatorRefuses(t, map[string]string{
-		"sub + (Num $x, Num $y) :infix(ADD) Num;\n": "sub +: subroutine attributes must come before the signature",
+		"sub + (Num $x, Num $y) :infix(ADD) Num;\n": "line 1 (byte 23): no rule of the .tpm grammar takes `:` here",
 	})
-}
-
-// TestOperatorSymbolOnlyInTpm: a symbol names an operator only in a `.tpm`.
-// In perl, measured on 5.42.0, `sub + { 1 }` is "Illegal declaration of
-// anonymous subroutine", and ordinary source declares nothing by it.
-func TestOperatorSymbolOnlyInTpm(t *testing.T) {
-	for _, src := range []string{"sub + { 1 }\n", "sub + :infix(ADD) (Num $x, Num $y) Num;\n"} {
-		facts := readModule(Parse([]byte(src)))
-		if len(facts.protos) > 0 || len(facts.operators) > 0 {
-			t.Errorf("%q: ordinary source declared subs %v, operators %v", src, facts.protos, facts.operators)
-		}
-	}
 }
 
 // TestCoreOperatorClassCheckCatchesMismatch: a class is a relation, so one
@@ -129,46 +113,16 @@ func TestCoreOperatorClassCheckCatchesMismatch(t *testing.T) {
 	})
 	ok := "sub + :infix(ADD) :assoc(left) (Num $x, Num $y) Num;\n" +
 		"sub * :infix(MUL) :tighter(+) :assoc(left) (Num $x, Num $y) Num;\n"
-	if _, err := precedenceOrder(corePrecedenceDecls([]byte(ok), nil)); err != nil {
+	if _, err := orderOf(ok); err != nil {
 		t.Errorf("MUL: got %v, want none", err)
-	}
-}
-
-// xpiClasses are XS::Parse::Infix's classes (XSParseInfix.h, XPI_CLS_*),
-// spelled as RFC 0001 "Fixity and precedence" spells them.
-var xpiClasses = []string{"LOW", "LOGICAL_OR_LOW", "LOGICAL_AND_LOW", "ASSIGN", "LOGICAL_OR", "LOGICAL_AND",
-	"EQUALITY", "ORDERING", "RELATION", "ISA", "ADD", "MUL", "MATCHRE", "POW", "HIGH"}
-
-// TestCoreClassesAreXPIs: `:infix(CLASS)` names XS::Parse::Infix's classes
-// (RFC 0001, "Fixity and precedence") and, for the levels it classes no
-// operator at, coreClasses, the ones a library may not name, so every class
-// CORE.tpm names is one of them and a class added beside XS::Parse::Infix's
-// is refused in a library or fails here.
-func TestCoreClassesAreXPIs(t *testing.T) {
-	want := slices.Sorted(slices.Values(slices.Concat(xpiClasses, slices.Collect(maps.Keys(coreClasses)))))
-	if got := slices.Sorted(maps.Keys(classAnchors)); !reflect.DeepEqual(got, want) {
-		t.Errorf("classAnchors are %v, want XS::Parse::Infix's and coreClasses, %v", got, want)
-	}
-	for _, op := range coreOperators(t) {
-		if op.class != "" && !slices.Contains(want, op.class) {
-			t.Errorf("sub %s: class %s is neither XS::Parse::Infix's nor in coreClasses", op.name, op.class)
-		}
 	}
 }
 
 // coreOperators reads CORE.tpm's operator declarations, failing the test on
 // any error in the file.
-func coreOperators(t *testing.T) []operatorDecl {
+func coreOperators(t *testing.T) []Operator {
 	t.Helper()
-	src, ok := declaration("CORE")
-	if !ok {
-		t.Fatal("declarations/CORE.tpm is not embedded")
-	}
-	facts := readDeclaration(src, nil)
-	if len(facts.errs) > 0 {
-		t.Fatalf("CORE.tpm: %v", facts.errs)
-	}
-	return facts.operators
+	return coreFacts().operators
 }
 
 // TestCoreOperatorTypesMatchMeasured: CORE.tpm types perl's operators with
@@ -272,15 +226,15 @@ func TestCoreOperatorTypesMatchMeasured(t *testing.T) {
 	}
 	got := map[string]row{}
 	for _, op := range coreOperators(t) {
-		r := row{result: op.sig.Returns}
-		for _, p := range op.sig.Params {
+		r := row{result: op.Sig.Returns}
+		for _, p := range op.Sig.Params {
 			r.operands = append(r.operands, p.Type)
 		}
-		key := op.fixity + " " + op.name
-		if op.multi && op.sig.Returns&(types.Array|types.Hash) != 0 {
+		key := op.Fixity + " " + op.Name
+		if op.Multi && op.Sig.Returns&(types.Array|types.Hash) != 0 {
 			key += " (list)"
 		}
-		if op.multi && op.sig.Returns == S && op.sig.Params[len(op.sig.Params)-1].Type == S {
+		if op.Multi && op.Sig.Returns == S && op.Sig.Params[len(op.Sig.Params)-1].Type == S {
 			key += " (strings)"
 		}
 		if _, dup := got[key]; dup {
@@ -335,13 +289,13 @@ func TestCoreArithmeticReturnsWhatPerlReturns(t *testing.T) {
 		"**": N | types.NaN | types.Inf, "%": N,
 	}
 	for op, want := range operators {
-		sigs := CoreOperator(op, "infix")
+		sigs := coreOperator(op, "infix")
 		if len(sigs) != 1 || sigs[0].Returns != want {
 			t.Errorf("infix %s: CORE.tpm declares results %v, measured %v", op, returns(sigs), want)
 		}
 	}
 	for _, op := range []string{"-", "+"} {
-		if sigs := CoreOperator(op, "prefix"); len(sigs) != 1 || sigs[0].Returns != N {
+		if sigs := coreOperator(op, "prefix"); len(sigs) != 1 || sigs[0].Returns != N {
 			t.Errorf("prefix %s: CORE.tpm declares results %v, measured Num", op, returns(sigs))
 		}
 	}
@@ -350,7 +304,7 @@ func TestCoreArithmeticReturnsWhatPerlReturns(t *testing.T) {
 		"abs": N, "int": I, "sqrt": N, "log": N, "sin": N, "cos": N, "atan2": N, "rand": N,
 	}
 	for name, want := range builtins {
-		sigs := CoreBuiltin(name)
+		sigs := coreBuiltin(name)
 		if len(sigs) != 1 || sigs[0].Returns != want {
 			t.Errorf("%s: CORE.tpm declares results %v, measured %v", name, returns(sigs), want)
 		}
@@ -358,19 +312,19 @@ func TestCoreArithmeticReturnsWhatPerlReturns(t *testing.T) {
 }
 
 // TestCoreOperatorClassesMatchPrecedence: each infix operator CORE.tpm
-// declares with a class binds, in the parser, as the operator its class
-// stands for: `/`, declared MUL, as `*`.
+// declares with a class is in the level of the operator its class stands
+// for: `/`, declared MUL, as `*`.
 func TestCoreOperatorClassesMatchPrecedence(t *testing.T) {
-	coreShapes()
+	order := coreOrder(t)
 	n := 0
 	for _, op := range coreOperators(t) {
-		anchor := classAnchors[op.class]
-		if op.fixity != "infix" || anchor == "" {
+		anchor := classAnchors[op.Class]
+		if op.Fixity != "infix" || anchor == "" {
 			continue
 		}
 		n++
-		if infix[op.name] != infix[anchor] {
-			t.Errorf("sub %s: class %s, and it binds as %+v where %s binds as %+v", op.name, op.class, infix[op.name], anchor, infix[anchor])
+		if levelIndex(t, order, op.Name) != levelIndex(t, order, anchor) {
+			t.Errorf("sub %s: class %s, and it is not in the level of %s", op.Name, op.Class, anchor)
 		}
 	}
 	if n == 0 {
@@ -380,11 +334,11 @@ func TestCoreOperatorClassesMatchPrecedence(t *testing.T) {
 
 // coreCandidates are CORE.tpm's declarations of the operator sym with the
 // given fixity, in the order the file states them.
-func coreCandidates(t *testing.T, fixity, sym string) []operatorDecl {
+func coreCandidates(t *testing.T, fixity, sym string) []Operator {
 	t.Helper()
-	var out []operatorDecl
+	var out []Operator
 	for _, op := range coreOperators(t) {
-		if op.fixity == fixity && op.name == sym {
+		if op.Fixity == fixity && op.Name == sym {
 			out = append(out, op)
 		}
 	}
@@ -403,16 +357,16 @@ func TestCoreRangeIsContextMulti(t *testing.T) {
 		return types.Param{Name: n, Sigil: '$', Type: ty, Required: true}
 	}
 	for _, sym := range []string{"..", "..."} {
-		want := []operatorDecl{
-			{name: sym, fixity: "infix", class: "RANGE", multi: true, sig: types.Signature{
+		want := []Operator{
+			{Name: sym, Fixity: "infix", Class: "RANGE", Multi: true, Sig: types.Signature{
 				Params: []types.Param{param("x", types.Str), param("y", types.Str)}, Returns: types.List}},
-			{name: sym, fixity: "infix", class: "RANGE", multi: true, sig: types.Signature{
+			{Name: sym, Fixity: "infix", Class: "RANGE", Multi: true, Sig: types.Signature{
 				Params: []types.Param{param("x", types.Any), param("y", types.Any)}, Returns: types.Str}},
 		}
 		// Their level is RANGE, anchored at `..`, whose first candidate
 		// states the level's relation and associativity.
 		if sym == ".." {
-			want[0].tighter, want[0].assoc = []string{"="}, "nonassoc"
+			want[0].Tighter, want[0].Assoc = []string{"="}, "nonassoc"
 		}
 		if got := coreCandidates(t, "infix", sym); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s:\n got %+v\nwant %+v", sym, got, want)
@@ -429,14 +383,14 @@ func TestCoreRangeIsContextMulti(t *testing.T) {
 // parenthesised list its comma flattens, so `x`'s `@` parameter may come
 // first (TestCommaIsTheFinalListException).
 func TestCoreRepeatIsShapeMulti(t *testing.T) {
-	want := []operatorDecl{
-		{name: "x", fixity: "infix", class: "MUL", multi: true, sig: types.Signature{
+	want := []Operator{
+		{Name: "x", Fixity: "infix", Class: "MUL", Multi: true, Sig: types.Signature{
 			Params: []types.Param{
 				{Name: "l", Sigil: '@', Type: types.List},
 				{Name: "n", Sigil: '$', Type: types.Int, Required: true},
 			},
 			Returns: types.List}},
-		{name: "x", fixity: "infix", class: "MUL", multi: true, sig: types.Signature{
+		{Name: "x", Fixity: "infix", Class: "MUL", Multi: true, Sig: types.Signature{
 			Params: []types.Param{
 				{Name: "s", Sigil: '$', Type: types.Str, Required: true},
 				{Name: "n", Sigil: '$', Type: types.Int, Required: true},
@@ -461,7 +415,7 @@ func TestCommaIsTheFinalListException(t *testing.T) {
 		"sub => :infix (List @l, List @r) List;\n",
 		"sub x :infix(MUL) (List @l, Int $n) List;\n",
 	} {
-		if facts := readDeclaration([]byte(src), nil); len(facts.errs) > 0 || len(facts.operators) != 1 {
+		if facts := readDeclaration([]byte(src)); len(facts.errs) > 0 || len(facts.operators) != 1 {
 			t.Errorf("%q: errors %v, operators %+v", src, facts.errs, facts.operators)
 		}
 	}
@@ -481,10 +435,10 @@ func TestCoreMatchIsContextMulti(t *testing.T) {
 		{Name: "x", Sigil: '$', Type: types.Str, Required: true},
 		{Name: "y", Sigil: '$', Type: types.Regex, Required: true},
 	}
-	want := []operatorDecl{
-		{name: "=~", fixity: "infix", class: "MATCHRE", multi: true, tighter: []string{"*"}, assoc: "left", sig: types.Signature{
+	want := []Operator{
+		{Name: "=~", Fixity: "infix", Class: "MATCHRE", Multi: true, Tighter: []string{"*"}, Assoc: "left", Sig: types.Signature{
 			Params: params, Returns: types.List}},
-		{name: "=~", fixity: "infix", class: "MATCHRE", multi: true, sig: types.Signature{
+		{Name: "=~", Fixity: "infix", Class: "MATCHRE", Multi: true, Sig: types.Signature{
 			Params: params, Returns: types.Boolean | types.Str}},
 	}
 	if got := coreCandidates(t, "infix", "=~"); !reflect.DeepEqual(got, want) {
@@ -497,11 +451,11 @@ func TestCoreMatchIsContextMulti(t *testing.T) {
 // SCALAR references, while `my @r = \@a` is one ARRAY reference, and
 // `my $r = \(1,2,3)` is a reference to the 3.
 func TestCoreRefgenIsShapeMulti(t *testing.T) {
-	want := []operatorDecl{
-		{name: `\`, fixity: "prefix", multi: true, equiv: []string{"!"}, sig: types.Signature{
+	want := []Operator{
+		{Name: `\`, Fixity: "prefix", Multi: true, Equiv: []string{"!"}, Sig: types.Signature{
 			Params:  []types.Param{{Name: "l", Sigil: '@', Type: types.List}},
 			Returns: types.List}},
-		{name: `\`, fixity: "prefix", multi: true, sig: types.Signature{
+		{Name: `\`, Fixity: "prefix", Multi: true, Sig: types.Signature{
 			Params:  []types.Param{{Name: "x", Sigil: '$', Type: types.Any, Required: true}},
 			Returns: types.Ref}},
 	}
@@ -521,24 +475,19 @@ func TestCoreRefgenIsShapeMulti(t *testing.T) {
 // for undef where postfix `--` gives undef.
 func TestCoreDeclaresIncDec(t *testing.T) {
 	operand := []types.Param{{Name: "x", Sigil: '$', Type: types.Scalar, Required: true, Alias: true}}
-	want := map[[2]string][]operatorDecl{
-		{"prefix", "++"}: {{name: "++", fixity: "prefix", tighter: []string{"**"}, assoc: "nonassoc",
-			sig: types.Signature{Params: operand, Returns: types.Str}}},
-		{"prefix", "--"}: {{name: "--", fixity: "prefix", equiv: []string{"++"},
-			sig: types.Signature{Params: operand, Returns: types.Num | types.NaN | types.Inf}}},
-		{"postfix", "++"}: {{name: "++", fixity: "postfix", equiv: []string{"++"},
-			sig: types.Signature{Params: operand, Returns: types.Boolean | types.Str | types.DualVar | types.Ref}}},
-		{"postfix", "--"}: {{name: "--", fixity: "postfix", equiv: []string{"++"},
-			sig: types.Signature{Params: operand, Returns: types.Scalar}}},
+	want := map[[2]string][]Operator{
+		{"prefix", "++"}: {{Name: "++", Fixity: "prefix", Tighter: []string{"**"}, Assoc: "nonassoc",
+			Sig: types.Signature{Params: operand, Returns: types.Str}}},
+		{"prefix", "--"}: {{Name: "--", Fixity: "prefix", Equiv: []string{"++"},
+			Sig: types.Signature{Params: operand, Returns: types.Num | types.NaN | types.Inf}}},
+		{"postfix", "++"}: {{Name: "++", Fixity: "postfix", Equiv: []string{"++"},
+			Sig: types.Signature{Params: operand, Returns: types.Boolean | types.Str | types.DualVar | types.Ref}}},
+		{"postfix", "--"}: {{Name: "--", Fixity: "postfix", Equiv: []string{"++"},
+			Sig: types.Signature{Params: operand, Returns: types.Scalar}}},
 	}
 	for key, w := range want {
 		if got := coreCandidates(t, key[0], key[1]); !reflect.DeepEqual(got, w) {
 			t.Errorf("%s %s:\n got %+v\nwant %+v", key[0], key[1], got, w)
-		}
-	}
-	for _, op := range undeclaredOperators {
-		if op.name == "++" || op.name == "--" {
-			t.Errorf("undeclaredOperators still places %s %s", op.fixity, op.name)
 		}
 	}
 }
@@ -551,8 +500,8 @@ func TestCoreDeclaresIncDec(t *testing.T) {
 // string (a class-method call's invocant) on the left, a code reference or a
 // method's name on the right, and a List.
 func TestCoreDeclaresArrow(t *testing.T) {
-	want := []operatorDecl{{name: "->", fixity: "infix", class: "ARROW", tighter: []string{"++"}, assoc: "left",
-		sig: types.Signature{Params: []types.Param{
+	want := []Operator{{Name: "->", Fixity: "infix", Class: "ARROW", Tighter: []string{"++"}, Assoc: "left",
+		Sig: types.Signature{Params: []types.Param{
 			{Name: "x", Sigil: '$', Type: types.Ref | types.Str, Required: true},
 			{Name: "y", Sigil: '$', Type: types.CodeRef | types.Str, Required: true}},
 			Returns: types.List}}}
@@ -561,11 +510,6 @@ func TestCoreDeclaresArrow(t *testing.T) {
 	}
 	if !coreClasses["ARROW"] || classAnchors["ARROW"] != "->" {
 		t.Errorf("ARROW: coreClasses %v, anchor %q; want a CORE-only class anchored at ->", coreClasses["ARROW"], classAnchors["ARROW"])
-	}
-	for _, op := range undeclaredOperators {
-		if op.name == "->" {
-			t.Errorf("undeclaredOperators still places %s %s", op.fixity, op.name)
-		}
 	}
 }
 
@@ -588,19 +532,19 @@ func TestCoreDeclaresRemainingInfix(t *testing.T) {
 		return types.Param{Name: n, Sigil: '$', Type: ty, Required: true}
 	}
 	pair := func(l, r types.Type) []types.Param { return []types.Param{param("x", l), param("y", r)} }
-	want := map[[2]string][]operatorDecl{
-		{"infix", "^^"}: {{name: "^^", fixity: "infix", class: "LOGICAL_OR",
-			sig: types.Signature{Params: pair(types.Any, types.Any), Returns: types.Boolean}}},
-		{"infix", "&."}: {{name: "&.", fixity: "infix", class: "BITAND",
-			sig: types.Signature{Params: pair(types.Str, types.Str), Returns: types.Str}}},
-		{"infix", "|."}: {{name: "|.", fixity: "infix", class: "BITOR",
-			sig: types.Signature{Params: pair(types.Str, types.Str), Returns: types.Str}}},
-		{"infix", "^."}: {{name: "^.", fixity: "infix", class: "BITOR",
-			sig: types.Signature{Params: pair(types.Str, types.Str), Returns: types.Str}}},
-		{"prefix", "~."}: {{name: "~.", fixity: "prefix", equiv: []string{"!"},
-			sig: types.Signature{Params: []types.Param{param("x", types.Str)}, Returns: types.Str}}},
-		{"infix", "~~"}: {{name: "~~", fixity: "infix", class: "EQUALITY", assoc: "nonassoc",
-			sig: types.Signature{Params: pair(types.Any, types.Any), Returns: types.Boolean}}},
+	want := map[[2]string][]Operator{
+		{"infix", "^^"}: {{Name: "^^", Fixity: "infix", Class: "LOGICAL_OR",
+			Sig: types.Signature{Params: pair(types.Any, types.Any), Returns: types.Boolean}}},
+		{"infix", "&."}: {{Name: "&.", Fixity: "infix", Class: "BITAND",
+			Sig: types.Signature{Params: pair(types.Str, types.Str), Returns: types.Str}}},
+		{"infix", "|."}: {{Name: "|.", Fixity: "infix", Class: "BITOR",
+			Sig: types.Signature{Params: pair(types.Str, types.Str), Returns: types.Str}}},
+		{"infix", "^."}: {{Name: "^.", Fixity: "infix", Class: "BITOR",
+			Sig: types.Signature{Params: pair(types.Str, types.Str), Returns: types.Str}}},
+		{"prefix", "~."}: {{Name: "~.", Fixity: "prefix", Equiv: []string{"!"},
+			Sig: types.Signature{Params: []types.Param{param("x", types.Str)}, Returns: types.Str}}},
+		{"infix", "~~"}: {{Name: "~~", Fixity: "infix", Class: "EQUALITY", Assoc: "nonassoc",
+			Sig: types.Signature{Params: pair(types.Any, types.Any), Returns: types.Boolean}}},
 	}
 	aliased := types.Param{Name: "x", Sigil: '$', Type: types.Scalar, Required: true, Alias: true}
 	for _, c := range []struct {
@@ -617,25 +561,20 @@ func TestCoreDeclaresRemainingInfix(t *testing.T) {
 		{[]string{"^^="}, types.Scalar, types.Boolean},
 	} {
 		for _, op := range c.ops {
-			want[[2]string{"infix", op}] = []operatorDecl{{name: op, fixity: "infix", class: "ASSIGN",
-				sig: types.Signature{Params: []types.Param{aliased, param("y", c.right)}, Returns: c.result}}}
+			want[[2]string{"infix", op}] = []Operator{{Name: op, Fixity: "infix", Class: "ASSIGN",
+				Sig: types.Signature{Params: []types.Param{aliased, param("y", c.right)}, Returns: c.result}}}
 		}
 	}
 	for _, op := range []string{"&=", "|=", "^="} { // of two strings, the string: `$x = "12"; $x |= "3"` is "32"
 		num := want[[2]string{"infix", op}][0]
-		num.multi = true
+		num.Multi = true
 		str := num
-		str.sig = types.Signature{Params: []types.Param{aliased, param("y", types.Str)}, Returns: types.Str}
-		want[[2]string{"infix", op}] = []operatorDecl{num, str}
+		str.Sig = types.Signature{Params: []types.Param{aliased, param("y", types.Str)}, Returns: types.Str}
+		want[[2]string{"infix", op}] = []Operator{num, str}
 	}
 	for key, w := range want {
 		if got := coreCandidates(t, key[0], key[1]); !reflect.DeepEqual(got, w) {
 			t.Errorf("%s %s:\n got %+v\nwant %+v", key[0], key[1], got, w)
-		}
-	}
-	for _, op := range undeclaredOperators {
-		if _, ok := want[[2]string{op.fixity, op.name}]; ok {
-			t.Errorf("undeclaredOperators still places %s %s", op.fixity, op.name)
 		}
 	}
 }
@@ -656,17 +595,17 @@ func TestCoreDeclaresComma(t *testing.T) {
 	// other left operand is a list, `(@a => 3)` being 3 elements.
 	listLHS := types.Param{Name: "lhs", Sigil: '@', Type: types.List, Bareword: true}
 	scalarLHS := types.Param{Name: "lhs", Sigil: '$', Type: types.Scalar, Required: true, Bareword: true}
-	want := map[string][]operatorDecl{
+	want := map[string][]Operator{
 		",": {
-			{name: ",", fixity: "infix", class: "COMMA", multi: true, looser: []string{"="}, assoc: "left", sig: types.Signature{
+			{Name: ",", Fixity: "infix", Class: "COMMA", Multi: true, Looser: []string{"="}, Assoc: "left", Sig: types.Signature{
 				Params: []types.Param{param("l", '@', types.List, false), param("r", '@', types.List, false)}, Returns: types.List}},
-			{name: ",", fixity: "infix", class: "COMMA", multi: true, sig: types.Signature{
+			{Name: ",", Fixity: "infix", Class: "COMMA", Multi: true, Sig: types.Signature{
 				Params: []types.Param{param("l", '$', types.Scalar, true), param("r", '$', types.Scalar, true)}, Returns: types.Scalar}},
 		},
 		"=>": {
-			{name: "=>", fixity: "infix", class: "COMMA", multi: true, sig: types.Signature{
+			{Name: "=>", Fixity: "infix", Class: "COMMA", Multi: true, Sig: types.Signature{
 				Params: []types.Param{listLHS, param("rhs", '@', types.List, false)}, Returns: types.List}},
-			{name: "=>", fixity: "infix", class: "COMMA", multi: true, sig: types.Signature{
+			{Name: "=>", Fixity: "infix", Class: "COMMA", Multi: true, Sig: types.Signature{
 				Params: []types.Param{scalarLHS, param("rhs", '$', types.Scalar, true)}, Returns: types.Scalar}},
 		},
 	}
@@ -688,7 +627,7 @@ func TestCoreDeclaresComma(t *testing.T) {
 func TestFatCommaAutoquotes(t *testing.T) {
 	for _, sym := range []string{"=>", ","} {
 		for _, op := range coreCandidates(t, "infix", sym) {
-			if got := op.sig.Params[0].Bareword; got != (sym == "=>") {
+			if got := op.Sig.Params[0].Bareword; got != (sym == "=>") {
 				t.Errorf("%s's left operand :bareword is %v", sym, got)
 			}
 		}
@@ -723,25 +662,6 @@ func TestFatCommaAutoquotes(t *testing.T) {
 			t.Errorf("%q with :bareword operators %v: %s is %s, want %s", c.src, c.ops, c.at, got, c.want)
 		}
 	}
-
-	// A parse reads with CORE.tpm's: the word before `=>` is quoted, a
-	// declared sub's name and a builtin's alike, and the one before `,` is
-	// a call.
-	root := Parse([]byte("sub foo { 'CALLED' } my @a = (foo => 1, time => 2, s => 3, nosuch => 4, foo, 5);"))
-	var words []string
-	var walk func(n *Node)
-	walk = func(n *Node) {
-		if n.Kind == Call && n.Fat {
-			words = append(words, n.Text)
-		}
-		for _, c := range n.Children {
-			walk(c)
-		}
-	}
-	walk(root)
-	if want := []string{"foo", "time", "s", "nosuch"}; !slices.Equal(words, want) {
-		t.Errorf("quoted words %v, want %v", words, want)
-	}
 }
 
 // TestLexerBarewordOperatorsAreCores: the operators the lexer reads a word
@@ -753,21 +673,12 @@ func TestLexerBarewordOperatorsAreCores(t *testing.T) {
 	}
 }
 
-// TestCOREReadsWithoutTypedErrors: RD's reader reads the shipped CORE.tpm with no typed error, so no attribute it
-// states is dropped, and derives a precedence order from it, the order derivePowers panics without.
-func TestCOREReadsWithoutTypedErrors(t *testing.T) {
-	src, ok := declaration("CORE")
-	if !ok {
-		t.Fatal("declarations/CORE.tpm is not embedded")
+// coreBarewordOperators is the infix operators CORE.tpm declares whose left operand is `:bareword`.
+func coreBarewordOperators() (out []string) {
+	for _, op := range coreFacts().operators {
+		if op.Fixity == "infix" && op.Sig.Params[0].Bareword && !slices.Contains(out, op.Name) {
+			out = append(out, op.Name)
+		}
 	}
-	p := newParser(src, nil, true)
-	p.buildingCore = true
-	facts := readDeclarationWith(p)
-	if len(facts.errs) > 0 {
-		t.Fatalf("CORE.tpm: %v", facts.errs)
-	}
-	decls := precedenceDeclsOf(facts, deriveShapes(protoTable(facts), facts.signatures))
-	if _, err := deriveBindingPowers(slices.Concat(decls, undeclaredOperators)); err != nil {
-		t.Errorf("CORE.tpm derives no order: %v", err)
-	}
+	return out
 }

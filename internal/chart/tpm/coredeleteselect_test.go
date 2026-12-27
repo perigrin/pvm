@@ -1,11 +1,10 @@
 // ABOUTME: Tests CORE.tpm's delete and four-argument select rows against what perl 5.42 returns.
 // ABOUTME: A slice's delete and the select system call yield lists; an element's delete one scalar.
-package parse_test
+package tpm
 
 import (
 	"testing"
 
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -23,7 +22,7 @@ import (
 //     on a ready pipe with a timeout of 5 it is (1, 4.999974) where the
 //     scalar call is 1, nfound, again one of the list's values.
 func TestCoreDeleteSliceAndSelectListRows(t *testing.T) {
-	core := parse.CoreSignatures()
+	core := coreSignatures()
 	del := core["delete"]
 	for _, c := range []struct {
 		arg    types.Type

@@ -1,19 +1,17 @@
 // ABOUTME: Tests that CORE.tpm's typed lines derive perl's own prototypes.
 // ABOUTME: Each line's prototype, derived from its types where it has them, is asked of perl 5.42.
-package parse_test
+package tpm
 
 import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
-	"tamarou.com/pvm/internal/conformance"
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/perltest"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -25,7 +23,7 @@ import (
 // (RFC 0001, "Builtins that keep their own parse"): a sub with no
 // prototype and one with `(@)` parse alike.
 func corePrototypeDisagreements(src []byte, perl map[string]string) (checked int, bad []string) {
-	derived, err := parse.DerivedPrototypes(src)
+	derived, err := derivedPrototypes(src)
 	if err != nil {
 		return 0, []string{err.Error()}
 	}
@@ -49,7 +47,7 @@ func corePrototypeDisagreements(src []byte, perl map[string]string) (checked int
 // signature and a prototype say the same thing").
 func TestCoreDerivedPrototypesArePerls(t *testing.T) {
 	perl := perlPrototypes(t)
-	src, err := os.ReadFile("../declarations/CORE.tpm")
+	src, err := os.ReadFile("../../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +86,7 @@ func TestCoreDerivedPrototypeCheckCatchesMismatch(t *testing.T) {
 // types derive another prototype than the `:prototype(...)` it carries is a
 // declaration error. Neither side wins: the file builds no table at all.
 func TestCoreTypedLineDisagreeingWithItsPrototype(t *testing.T) {
-	derived, err := parse.DerivedPrototypes([]byte("package CORE;\nsub push :prototype(\\@@) (List @a) Int;\n"))
+	derived, err := derivedPrototypes([]byte("package CORE;\nsub push :prototype(\\@@) (List @a) Int;\n"))
 	want := `sub push: :prototype(\@@) disagrees with its types, which give (@)`
 	if err == nil || err.Error() != want {
 		t.Errorf("error %v; want %q", err, want)
@@ -178,7 +176,7 @@ func TestCoreTypesMatchMeasuredSignatures(t *testing.T) {
 		"rindex":  {2, []types.Type{types.Str, types.Str, types.Int}, types.Int},
 		"reverse": {0, []types.Type{types.List}, types.List},
 	}
-	core := parse.CoreSignatures()
+	core := coreSignatures()
 	for _, name := range slices.Sorted(maps.Keys(golden)) {
 		sigs := core[name]
 		// A row measured one value per call; a builtin perl answers by
@@ -210,12 +208,9 @@ func TestCoreTypesMatchMeasuredSignatures(t *testing.T) {
 func perlFunctionKinds(t *testing.T, kinds ...string) []string {
 	t.Helper()
 	protos := perlPrototypes(t)
-	perl, err := conformance.PerlPath()
-	if err != nil {
-		t.Skipf("no perl 5.42 to ask: %v", err)
-	}
+	perl := perltest.Perl542(t)
 	args := append([]string{"-MPod::Functions", "-e", `print "@{$Kinds{$_}}\n" for @ARGV`, "--"}, kinds...)
-	out, err := exec.Command(perl, args...).Output()
+	out, err := perl.Command(args...).Output()
 	if err != nil {
 		t.Fatalf("asking perl: %v", err)
 	}
@@ -233,7 +228,7 @@ func perlFunctionKinds(t *testing.T, kinds ...string) []string {
 // types, a prototype-only line. Such a line has the signature its prototype
 // gives, but no prototype states a return type, which a typed line does.
 func untypedLines(src []byte, names []string) []string {
-	sigs, err := parse.CoreSignaturesOf(src)
+	sigs, err := coreSignaturesOf(src)
 	if err != nil {
 		return []string{err.Error()}
 	}
@@ -265,7 +260,7 @@ func stringNumericRegexBuiltins(t *testing.T) []string {
 // TestCoreStringNumericRegexBuiltinsTyped: every string, regex and numeric
 // builtin has a typed CORE.tpm line.
 func TestCoreStringNumericRegexBuiltinsTyped(t *testing.T) {
-	src, err := os.ReadFile("../declarations/CORE.tpm")
+	src, err := os.ReadFile("../../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +273,7 @@ func TestCoreStringNumericRegexBuiltinsTyped(t *testing.T) {
 // tautological. Over a copy of CORE.tpm whose crypt line is prototype-only
 // again, it reports crypt, and nothing else.
 func TestCoreBatchCheckCatchesUntypedLine(t *testing.T) {
-	src, err := os.ReadFile("../declarations/CORE.tpm")
+	src, err := os.ReadFile("../../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,31 +284,5 @@ func TestCoreBatchCheckCatchesUntypedLine(t *testing.T) {
 	untyped := crypt.ReplaceAll(src, []byte(`sub crypt :prototype($$);`))
 	if bad := untypedLines(untyped, stringNumericRegexBuiltins(t)); !slices.Equal(bad, []string{"crypt"}) {
 		t.Errorf("reported %q; want crypt alone", bad)
-	}
-}
-
-// TestCoreFeatureGatedBuiltinTypedParseUnchanged: fc, a builtin only under
-// the fc feature or as CORE::fc, is typed like the rest of its batch, and its
-// parse is what it was before: without the feature perl reads `fc $a` as the
-// method call `$a->fc`, which this parser leaves as it was (featuregated_test.go).
-func TestCoreFeatureGatedBuiltinTypedParseUnchanged(t *testing.T) {
-	src, err := os.ReadFile("../declarations/CORE.tpm")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bad := untypedLines(src, []string{"fc"}); len(bad) != 0 {
-		t.Errorf("CORE.tpm declares fc untyped")
-	}
-	for src, canon := range map[string]string{
-		`my $z = fc $a, $b;`: `my $z = fc $a, $b;`,
-		// Named unaries are written bare, as the source did; perl 5.44.0
-		// Deparse,-p: ((my($z) = fc($a)), $b) and (my($m) = ord(CORE::fc($c))).
-		`use feature 'fc'; my $z = fc $a, $b;`: `use feature 'fc'; my $z = fc $a, $b;`,
-		`my $m = ord CORE::fc $c;`:             `my $m = ord CORE::fc $c;`,
-	} {
-		n := parse.Parse([]byte(src))
-		if got := strings.TrimSpace(parse.Canon(n, []byte(src))); got != canon {
-			t.Errorf("Canon(%q):\n  got  %s\n  want %s", src, got, canon)
-		}
 	}
 }

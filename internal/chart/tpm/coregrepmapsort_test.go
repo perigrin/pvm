@@ -1,13 +1,12 @@
 // ABOUTME: Tests CORE.tpm's grep, map and sort: the multis RFC 0001 declares for the builtins that keep their own parse.
 // ABOUTME: Their candidates, measured rows and selection are held here, each measured on perl 5.42.
-package parse_test
+package tpm
 
 import (
 	"fmt"
 	"os"
 	"testing"
 
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -47,7 +46,7 @@ func candidateOf(sig types.Signature) candidate {
 func TestCoreGrepMapSortAreMultis(t *testing.T) {
 	block := candidate{measuredRow{2, []types.Type{types.Code, types.List}, types.List}, "&@", types.Unknown}
 	expr := candidate{measuredRow{1, []types.Type{types.Scalar, types.List}, types.List}, "$@", types.Unknown}
-	core := parse.CoreSignatures()
+	core := coreSignatures()
 	for name, want := range map[string][]candidate{
 		"grep": {block, expr},
 		"map":  {block, expr},
@@ -76,15 +75,15 @@ func TestCoreGrepMapSortAreMultis(t *testing.T) {
 // being inexpressible as one, and sort's invocant deriving none.
 func TestCoreGrepMapSortOutOfCoreTable(t *testing.T) {
 	perl := perlPrototypes(t)
-	src, err := os.ReadFile("../declarations/CORE.tpm")
+	src, err := os.ReadFile("../../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
-	derived, err := parse.DerivedPrototypes(src)
+	derived, err := derivedPrototypes(src)
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, table := parse.CoreSignatures(), parse.CoreTable()
+	core, table := coreSignatures(), coreTable()
 	for _, name := range grepMapSort {
 		if proto, ok := perl[name]; ok {
 			t.Errorf("%s: perl reports (%s); measured none", name, proto)
@@ -109,7 +108,7 @@ func TestCoreGrepMapSortOutOfCoreTable(t *testing.T) {
 // boolean context select (RFC 0001, "Context selects by return type");
 // list context still selects the List one.
 func TestCoreSortScalarIsUndef(t *testing.T) {
-	sort := parse.CoreSignatures()["sort"]
+	sort := coreSignatures()["sort"]
 	if len(sort) != 6 {
 		t.Fatalf("sort: CORE.tpm declares %d candidates; want 6", len(sort))
 	}
@@ -145,7 +144,7 @@ func TestCoreGrepMapSortMatchMeasuredSignatures(t *testing.T) {
 		"grep": {0, measuredRow{2, []types.Type{types.Code, types.List}, types.List}},
 		"sort": {1, measuredRow{1, []types.Type{types.List}, types.List}},
 	}
-	core := parse.CoreSignatures()
+	core := coreSignatures()
 	for _, name := range grepMapSort {
 		want := golden[name]
 		if sigs := core[name]; len(sigs) <= want.candidate {
@@ -163,7 +162,7 @@ func TestCoreGrepMapSortMatchMeasuredSignatures(t *testing.T) {
 // and bare `sort` are "Not enough arguments for sort", while `sort(())`
 // and `my @e; sort @e` write one, compile, and select the plain candidate.
 func TestCoreSortRequiresAWrittenArgument(t *testing.T) {
-	sort := parse.CoreSignatures()["sort"]
+	sort := coreSignatures()["sort"]
 	if len(sort) != 6 {
 		t.Fatalf("sort: CORE.tpm declares %d candidates; want 6", len(sort))
 	}
@@ -174,16 +173,9 @@ func TestCoreSortRequiresAWrittenArgument(t *testing.T) {
 	if sel := types.Select(sort, nil, types.ListCtx); sel.Outcome != types.Failed {
 		t.Errorf("sort() selects %+v; want no candidate", sel)
 	}
-	for src, arg := range map[string]types.Type{
-		"my @r = sort(());\n":       types.List,
-		"my @e; my @r = sort @e;\n": types.Array,
-	} {
-		root := parse.Parse([]byte(src))
-		if containsKind(root, parse.Unknown) {
-			t.Errorf("%q: parses with an Unknown node", src)
-		}
+	for _, arg := range []types.Type{types.List, types.Array} {
 		if sel := types.Select(sort, []types.Type{arg}, types.ListCtx); sel.Outcome != types.Selected || sel.Candidate != 1 {
-			t.Errorf("%q: selects %+v; want the plain candidate, 1", src, sel)
+			t.Errorf("sort of a written %v: selects %+v; want the plain candidate, 1", arg, sel)
 		}
 	}
 }
