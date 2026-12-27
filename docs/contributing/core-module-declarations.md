@@ -174,18 +174,29 @@ none of its hints, so the `use` records it as a loader gap rather than an
 absence. Measure each with perl first, for example
 `perl -e 'use Some::Module; BEGIN { print $^H & 0x2 ? "refs\n" : "norefs\n" }'`.
 
-RD (`internal/parse`'s declaration reader) does not read `:hint` and refuses a
-file that carries it, and the design forbids adapting RD, so no shipped `.tpm`
-carries `:hint` until RD retires. Until then a declared `import` with no
-`:hint` states nothing about hints: a `use` that calls it records a loader
-gap, taken as absent, rather than reading it as setting none. A `.tpm` that
-declares no `import` keeps Exporter's, which sets none, so it gives no gap;
-declare `sub import;` where the module's own import sets hints, as
-Moose/Role.tpm does for Moose::Exporter's. The `:hint` lines (Moose's and
-Moose::Role's strict and warnings, Mojolicious::Lite's strict, warnings, utf8
-and feature bundle among them) are added at the cut-over, when RD is gone. This is perigrin's ruling "Hints a shipped `.tpm` cannot yet
-carry" (2026-12-14), recorded in `docs/assessments/chart-precedence-v2/rulings.md`:
-"Gap until RD retires (Recommended)".
+**An `import` that sets no hint.** Where loading the module, its `import` and
+its `unimport` all leave the caller's hints alone, say so with `:hint(none)`:
+
+```perl
+sub import :hint(none) (Str $class: ArrayRef $import = undef, List @plan) Void;
+```
+
+It stands alone: another `:hint` beside it is an error. The loader takes it for
+perl's own module, one that no directory ahead of perl's library directories
+holds a file for, and then does not read the module's source. That is what
+keeps `use Test::More` from reading 45 files. A project's own module of the
+same name gets no such statement.
+
+A declared `import` with no `:hint` states nothing about hints: they are read
+from the module's source, and are a gap where that cannot be read. A `.tpm`
+that declares no `import` keeps Exporter's, which sets none, so it needs no
+mark; declare `sub import;` where the module's own import sets hints, as
+Moose/Role.tpm does for Moose::Exporter's.
+
+`TestTpmHintsMatchSource` (`internal/chart/load`) holds every `:hint(none)` to
+the module's source, which must make no hint call, and to perl 5.42.0, whose
+`$^H`, `%^H` and `${^WARNING_BITS}` must be the same after `use M`, `use M ()`
+and `no M`. Add a use list to the test where the import does something with one.
 
 ## Holding it to perl
 
