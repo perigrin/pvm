@@ -71,6 +71,8 @@ All perigrin's, 2026-12-26 unless dated, in their words.
   "the generic return type for everything is List[Scalar]|Void|None" (2026-12-27). So the spec has Void, for a call made for its effect alone
 - On fixing the faults of the eighth round and holding the rules to the cases with a throwaway program, in place of a ninth
   round: "Yeah" (2026-12-27)
+- On that program afterwards: "I wouldn't call it a throw away program anymore but maybe make it a full on demo/proof of concept", and "Readable rewrite"
+  (2026-12-27)
 - On whether a parameter's type comes from what callers pass or from how the sub uses
   it: "From how it's used … we want to minimize coercions" (2026-12-27)
 - On whether the design may assume that code it cannot read leaves the variables it is
@@ -232,7 +234,7 @@ This section is older than the assessment, whose rounds are in
 last four serious ones and the rest are corrected, most with a program in the
 paper's tests. The rest are changes of wording, or cases no program there covers,
 such as `DESTROY` on an object of a subclass. Neither pvm nor Chalk has been held to the
-tests yet; a throwaway program has.
+tests yet; a demo, which is kept with the paper beside the tests, has.
 
 ## Bugs filed on the way
 
