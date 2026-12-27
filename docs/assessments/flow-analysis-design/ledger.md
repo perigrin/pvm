@@ -289,3 +289,26 @@ N1, L1, L2, O3, M4, L3 and M2 again, with the results reported.
 
 The bound of eight rounds is reached **without convergence**. Every round had blocking findings. Whether to stop or to go on is
 perigrin's decision.
+
+## After round 8
+
+The drafter proposed not to run a ninth round of reading, and instead to fix the faults, to write a throwaway program that applies the
+rules to the test cases, and to have one short review of what that turns up. perigrin: "Yeah" (2026-12-27).
+
+Every blocking row of round 8 but O6 has an answer in the paper's section and a test case. O6 needs a ruling: what decides the types where
+perl does something else than is documented. M5, N4, L4, L5 and a part of N5 are answered too. None of these is released yet.
+
+**The program** walks source, with pvm's parser, and works out the types of all 276 cases of the suite, 17 of them new. It was run in seven
+different orders of work. It agrees with every mark, and every order gives the same types. Getting there took:
+
+| What disagreed | What it was |
+|---|---|
+| 11 marks | wrong marks, two of them known from round 8. Ten were too narrow or named types that the rules do not give. One was too wide |
+| a loop counter had `Num`, `Inf` and `NaN` | a rule that was too coarse, and that no round had found: anything added to infinity counted as any number. An addition now gives `NaN` only from two infinities, and a counter is `Int` or `Inf` |
+| paths after a call | the text did not say that a call that cannot write a variable leaves it the same version, so a graph could have lost a path that source keeps |
+| `\&$name`, and a signature in a sub that uses `@_` | said too little to be coded |
+| all others | faults of the program |
+
+What this does not show: the program was written by the author of the rules, so a misreading may be in both. It does not check the errors
+that the suite marks, only types. It knows only the Perl that the cases use: no `sort` block, `for (;;)` or `try`. The suite itself is held
+to perl 5.44.0 and passes.
