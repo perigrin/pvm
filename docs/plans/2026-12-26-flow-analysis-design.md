@@ -87,8 +87,9 @@ or a List, with a reason beside it. `Unknown` is not a result.
 
 The rules were checked three times by a reader told to break them, against perl
 5.44.0, on 2026-12-26 and 2026-12-27. The findings were 20, then 32, then 17; the
-last four serious ones and the rest are corrected, each with a program in the
-paper's tests. Nobody has read the corrections of the last round but their
+last four serious ones and the rest are corrected, most with a program in the
+paper's tests. The rest are changes of wording, or cases no program there covers,
+such as `DESTROY` on an object of a subclass. Nobody has read the corrections of the last round but their
 author, and no implementation has been held to the tests yet.
 
 ## Bugs filed on the way
