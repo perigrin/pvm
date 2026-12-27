@@ -505,3 +505,23 @@ What it found on its own side is for that project and not for the spec: what its
 23 programs joined the paper's tests, which are now 375. All pass on perl 5.44.0, and the throwaway rule program gives the expected type at every mark in six orders. Two marks of earlier cases became narrower, and
 none became wider. The random comparison now also has tests of elements, `[...]`, elements that are made, `sort`, `reverse` and a state array. It found one fault, which was in the program and not in the rules, and none in the
 last four thousand comparisons.
+
+## pvm's re-check of the changes
+
+pvm checked what changed since its full read. Six of its seven findings were settled. It raised four blocking findings and four that do not block, and says that it can build
+from the spec once the four are put right. Each was run on perl 5.44.0 before it was answered. Its recommendation was modify; it has not yet released the answers.
+
+| id | class | where | finding | status |
+|---|---|---|---|---|
+| N1 | blocking | elements | perl makes no element for a sort block that only compares; what `?:`, `||` and `do` hand on was not stated | answered: such a sort, and constructs like `do`, may make it or not; an arm of `?:` makes it; `||`, `&&` and `//` never do |
+| N2 | blocking | places | a write by index or a `push` moves what `$a[-2]` names, but an earlier row fitted first | answered: the rows on moving elements come first. The author found that a `push` in a sub had the same fault, and the rows cover it now |
+| N3 | blocking | arrays | the row on an argument hid that the sub writes the array in another way | answered |
+| N4 | blocking | fields | `DESTROY` sees fields unset after a `new` that died | answered: such a field has Undef as well |
+| N5 | residual | calls | whose `$a` and `$b` a sort sets | answered: those of the package where the sort is written |
+| N6 | residual | hashes | keys after a hash that is spread into another were lost | answered: a hash gives an even number of values, and only its values go into the elements |
+| N7 | residual | lists | which places keep the list of a `[...]` | answered: a scalar variable only. The rest is in the limits |
+| N8 | residual | places | whether `push` and `shift` give the array out | answered: no |
+| - | residual | limits | nothing on `async` and `await` | in the limits, without rules |
+
+The demo had three faults of its own: a `defined` without an operand never ended, `$f->( $a[0] )` was read as an element, and `sort Other::by` was not seen as a call. They are fixed.
+Nine cases joined the tests.
