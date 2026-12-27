@@ -44,6 +44,10 @@ All perigrin's, 2026-12-26, in their words.
   wrong" (2026-12-03); "I'm ok with us being stricter than Perl and failing when we
   know the arity doesn't work" (2026-10-02); "only support things that are
   _specifically_ common bugs" (2026-10-26)
+- On overloading: "Overload is a whole in the types a little …" (2026-12-27; read as
+  "a hole")
+- On types written in the code, as `my Num $presents = "a pony"`: "Yeah this will be
+  Typed Perl and we will have a much more robust type system" (2026-12-27)
 - On which perl: "Everything needs to be verified against perl 5.44 â¦ but CORE.tpm was
   derived from it for pvm/Chalk", and "There isn't a huge delta from 5.42 to 5.44".
   Measured: no line of CORE.tpm fails because of 5.44, but four declare too narrow a
@@ -146,6 +150,9 @@ author, and no implementation has been held to the tests yet.
 - Chalk #752: the lattice says no scalar can hold a glob
 
 ## Not in this design
+
+Types written in the code. They belong to Typed Perl, which is to have a stronger
+type system of its own. This design infers the types of Perl as it is written now.
 
 Building it. pvm builds its part after the release in progress, and Chalk its
 part in its own plan.
