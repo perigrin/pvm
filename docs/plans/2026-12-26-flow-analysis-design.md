@@ -63,6 +63,12 @@ All perigrin's, 2026-12-26 unless dated, in their words.
   passed alone, unless a declaration says otherwise: "Yeah", then "I kinda like the older
   stricter rule though", and "Yes" to going back to it (2026-12-27). So such code may
   write what it is passed, unless a declaration covers it
+- On a variable that is set to an object on both arms of an `if` and then has a method
+  called on it: "We need to narrow as part of the flow analysis … we know $db there is
+  *at least* Object[Fake]|Object[Real]", and "we can throw an error if either Fake or
+  Real neglects to provide a run method" (2026-12-27). So a variable is followed step by
+  step up to a call that is handed it, and after the call if the subs it may run leave it
+  alone. How it goes on when they do not, as Scalar, is this session's proposal
 - On which perl: "Everything needs to be verified against perl 5.44 … but CORE.tpm was
   derived from it for pvm/Chalk", and "There isn't a huge delta from 5.42 to 5.44".
   Measured: no line of CORE.tpm fails because of 5.44, but eight declare too narrow a
@@ -113,7 +119,8 @@ Chalk's spec is amended when Chalk takes up its part.
 
 ## Proposed by the design, and approved with it
 
-- A `my` variable that only its own code can reach is followed step by step. One
+- A `my` variable that only its own code can reach is followed step by step, up to a call
+  that may write or keep it. One
   that anything else may reach has one type for its whole life: the join of every
   write. This is the line Chalk draws between values in SSA and memory (its spec
   of 2026-08-26, section 5: "a refinement holds only on a value that never leaves

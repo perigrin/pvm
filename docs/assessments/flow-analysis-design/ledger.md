@@ -80,17 +80,17 @@ fresh reader. All four reported, and all four recommend **modify**. Nobody promo
 |---|---|---|---|---|
 | C17 | blocking | what a parameter has | unary minus, a number that is also text, and a key of a tied hash show more than what is read | released in round 4 |
 | C18 | residual | calls | `\&f = \&g`, and `sub f { &g }` | carried |
-| C19 | residual | private and shared | a variable that a method is called on is always shared | carried; with S30 and F8 |
+| C19 | residual | private and shared | a variable that a method is called on is always shared | answered by perigrin's ruling of 2026-12-27, not yet read by its raiser |
 | S26 | blocking | what a parameter has | a value passed on to another sub, as C13 | released in round 4 |
 | S27 | blocking | what a parameter has | unary minus | released in round 4 |
 | S28 | blocking | callers out of sight | what a module gives out by reference may be written | released in round 4 |
 | S29 | blocking | what fits | false in a string, and undef where perl makes a container, were certain errors | released in round 4 |
-| S30 | residual | private and shared | as C19; S suggests asking the name test of methods too when no code is out of sight | carried |
+| S30 | residual | private and shared | as C19; S suggests asking the name test of methods too when no code is out of sight | answered by perigrin's ruling of 2026-12-27, not yet read by its raiser |
 | S31 | residual | calls | a function for which the text shows no sub | carried |
 | S32 | residual | what a parameter has | an Int where a Str is read | dropped by S in round 4 |
 | F6 | blocking | what a parameter has | unary minus | released in round 4 |
 | F7 | blocking | the licence to convert | it allowed `3.0` to become `3` | released in round 4 |
-| F8 | residual | private and shared | as C19 | carried |
+| F8 | residual | private and shared | as C19 | answered by perigrin's ruling of 2026-12-27, not yet read by its raiser |
 | F9 | residual | callers out of sight | a test for undef in a sub that wants none | carried |
 | G1 | blocking | what a parameter has | a value passed on, and unary minus | released in round 4 |
 | G2 | blocking | the licence to convert | as F7 | released in round 4 |
@@ -129,3 +129,8 @@ For H1, the orchestrator compared the whole of the measured table with the facts
 were the only two missing.
 
 This is the fourth round with blocking findings, and each of them now takes a sentence or two. Round 5 is owed.
+
+Between rounds 4 and 5 perigrin ruled on C19, S30 and F8: a variable is narrowed as part of the flow, also when a
+method is called on it. That adds a rule to the subject, which round 5 reads for the first time.
+
+Round 5 reads the design at the commit that adds this line, and the paper's section at `d6641ad`.
