@@ -421,7 +421,7 @@ func newBundleCommand() *cobra.Command {
 	exportCmd.Flags().String("description", "", "Bundle description")
 	exportCmd.Flags().StringP("pattern", "p", "", "Pattern to filter modules by name")
 	exportCmd.Flags().BoolP("include-core", "c", false, "Include core modules")
-	exportCmd.Flags().BoolP("include-versions", "v", true, "Include version constraints")
+	exportCmd.Flags().Bool("include-versions", true, "Include version constraints")
 	exportCmd.Flags().String("perl", "", "Path to the perl executable to use")
 
 	// Import command
