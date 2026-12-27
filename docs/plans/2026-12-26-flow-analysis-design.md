@@ -45,7 +45,10 @@ All perigrin's, 2026-12-26, in their words.
   know the arity doesn't work" (2026-10-02); "only support things that are
   _specifically_ common bugs" (2026-10-26)
 - On overloading: "Overload is a whole in the types a little …" (2026-12-27; read as
-  "a hole")
+  "a hole"); "I think Overload pokes a total hole in the type system" (2026-12-27);
+  "We can assume the contract holds unless we know it doesn't" (2026-12-27). The
+  contract: an operator gives what it normally gives, or an object, and replaces no
+  operand.
 - On types written in the code, as `my Num $presents = "a pony"`: "Yeah this will be
   Typed Perl and we will have a much more robust type system" (2026-12-27)
 - On which perl: "Everything needs to be verified against perl 5.44 â¦ but CORE.tpm was
