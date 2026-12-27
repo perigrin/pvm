@@ -35,6 +35,10 @@ type Stream struct {
 	// Declared is each keyword a module's declaration adds that Map read, by the byte its word starts at; a PrefixKeyword,
 	// which has no token, by the byte of the sub after it. nil where there is none.
 	Declared map[int]Keyword
+
+	// unsure are the prefix keywords read as a sub's prefix that a word before them no keyword names may make an
+	// indirect object's class (Point.Prefix), by the byte each starts at, in order.
+	unsure []int
 }
 
 // FeatureChange is the features in force from token At on.

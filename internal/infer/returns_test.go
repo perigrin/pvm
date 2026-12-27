@@ -4,6 +4,7 @@
 package infer_test
 
 import (
+	"fmt"
 	"testing"
 
 	"tamarou.com/pvm/internal/infer"
@@ -84,6 +85,15 @@ func TestDeclaredKeywordsAreUnknown(t *testing.T) {
 	wantSilent(t, use+"async sub f { my $x; if (await g($x)) { return $x } CANCEL { return undef } return 1 }\nasync sub g { return defined $_[0] }\n")
 	wantSilent(t, use+"sub f { CANCEL { return undef } return 1 }\nmy $r = f() + 1;\n")
 	wantReported(t, use+"async sub f { my $x = undef; await $x + 1; await(1); }\n", infer.CodeCoercionMismatch)
+	const class = "use v5.40;\nuse feature 'class';\n" + use
+	wantSilent(t, class+"class A { async method m { return undef } }\nmy $o = A->new;\nmy $z = $o->m;\nprint $z + 1;\n")
+	wantSilent(t, class+"class A { async method m ($x) { return undef } }\nmy $o = A->new;\nmy $z = $o->m(1);\nprint $z + 1;\n")
+	wantSilent(t, class+"class A { async method m { return } }\nmy $o = A->new;\nmy $z = $o->m;\nprint $z + 1;\n")
+	wantReported(t, class+"class A { method m { return undef } }\nmy $o = A->new;\nmy $z = $o->m;\nprint $z + 1;\n", infer.CodeCoercionMismatch)
+	// a keyword may die, as a call may, so the undef after it in the eval is one path's
+	const died = "async sub f { my $x = 1; eval { %s$x = undef; }; print $x + 1; }\n"
+	wantReportedWith(t, use+fmt.Sprintf(died, "await $_[0]; "), infer.CodeCoercionMismatch, "on one path of several")
+	wantReportedWith(t, use+fmt.Sprintf(died, ""), infer.CodeCoercionMismatch, "expected Num, got Undef")
 	// a guard's answer is a Future, true whatever it tells
 	wantSilent(t, use+"async sub isnull { my ($t) = @_; return !defined $t }\nmy $u = @ARGV ? undef : 5;\nif (!isnull($u)) { print 1 } else { print $u + 1 }\n")
 }

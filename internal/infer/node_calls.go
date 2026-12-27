@@ -646,7 +646,7 @@ func (w *nodeWalk[N]) subHead(n N, r int) (h subHead[N]) {
 					case "KW_SUB_named_sig":
 						h.prefixed = w.opts.Loaded.Prefixed(c.Child(0, j).Span().Start)
 					case "KW_METHOD_named":
-						h.method = true
+						h.method, h.prefixed = true, w.opts.Loaded.Prefixed(c.Child(0, j).Span().Start)
 					}
 				}
 			}

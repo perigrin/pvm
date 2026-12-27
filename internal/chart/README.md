@@ -1796,6 +1796,13 @@ refused, `<snippet> <table|grammar> <byte>`.
   | `:statement(ANONSUB)` | `barestmt: PLUGSTMT startanonsub subbody`, a statement ending at its block |
   | `:sublike(PREFIX)` | no token: the sub after it is the sub the file would declare without it, but that its parentheses are a signature whatever the feature. `Stream.Declared` tells a reader of the sub that a prefix stands before it. Before anything else the word has no terminal, so the file is refused there |
 
+  Where nothing declares the word before it and `indirect` is on, a declared
+  keyword is the class of an indirect object, as any word is: `foo async sub
+  { 1 };` is `'async'->foo(sub { 1 })`. `lex.Map` cannot see what is declared,
+  so a prefix keyword there is a point the fix-up decides (`Point.Prefix`), and
+  the token map gives it its token once it is a class
+  (`TestDeclaredKeywordVerdicts`).
+
   A word of any other kind stays a plain word (`load`'s `keywordKind`). So
   does a declared word where toke.c forces a name or finds a string: after
   `->`, `&`, `sub`, `sort` or a loop exit, before `=>` on its line, and alone

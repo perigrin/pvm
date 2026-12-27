@@ -118,19 +118,27 @@ var declaredKeywords = map[string]bool{
 	"async sub f { await await 1; await do { 1 } + 1; await sub { 1 }; await my $x = 1; await not 1; }":       true,
 	"sub await { 1 } async sub f { await 1; await(1, 2); }":                                                   true, // it wins over a sub
 	"async sub f { my $x; my $y = $x await $x; }":                                                             false,
-	"async sub f { await; }":              false,
-	"async sub f { await: 1 }":            false,
-	"async sub f { my $x; await($x)[0] }": false,
+	"async sub f { my $x; await $x /2; await $x <<2; await $x x3; print STDOUT await $x /2; }":                true, // no handle's slot
+	"sub foo; async sub f { my $x; await $x &foo; }":                                                          true,
+	"async sub f { my $x; await $x /2/ 1; }":                                                                  true,
+	"async sub f { my $x; await foo Bar { a => 1 }; await foo { $x } 1; }":                                    true,
+	"async sub f { my $x; await $x \"a\"; }":                                                                  false,
+	"async sub f { await; }":                                                                                  false,
+	"async sub f { await: 1 }":                                                                                false,
+	"async sub f { my $x; await($x)[0] }":                                                                     false,
 
 	// a statement keyword
-	"async sub g { CANCEL { 1 } }":                     true,
-	"async sub g { CANCEL\n{ 1 }; 2 }":                 true,
-	"async sub g { if (1) { CANCEL { return } } /x/ }": true,
-	"async sub g { L: CANCEL {} }":                     true,
-	"async sub g { my $x = CANCEL { 1 } }":             false,
-	"async sub g { CANCEL { 1 } if 1; }":               false,
-	"async sub g { CANCEL; }":                          false,
-	"async sub g { CANCEL ($x) { 1 } }":                false,
+	"async sub g { CANCEL { 1 } }":                                                  true,
+	"async sub g { CANCEL\n{ 1 }; 2 }":                                              true,
+	"async sub g { if (1) { CANCEL { return } } /x/ }":                              true,
+	"async sub g { L: CANCEL {} }":                                                  true,
+	"async sub g { CANCEL\n=pod\n\n=cut\n{ 1 } }":                                   false, // the module's parser reads no POD
+	"use v5.36; async sub g { CANCEL { 1 } }":                                       true,
+	"use v5.36; async sub g { my $x; CANCEL { a => 1 } CANCEL { my $y; $y } /x/; }": true,
+	"async sub g { my $x = CANCEL { 1 } }":                                          false,
+	"async sub g { CANCEL { 1 } if 1; }":                                            false,
+	"async sub g { CANCEL; }":                                                       false,
+	"async sub g { CANCEL ($x) { 1 } }":                                             false,
 
 	// where toke.c reads a name, each stays one
 	"my %h = (async => 1, await => 2, CANCEL => 3); $h{await}; $h{ async }; $h{-await}; @h{CANCEL};": true,
@@ -140,6 +148,44 @@ var declaredKeywords = map[string]bool{
 	"await\n=> 1;":    false,
 	"new async(1);":   true, // an indirect object's class
 	"foo await 1, 2;": true,
+
+	// a prefix keyword too, where nothing declares the word before it, and else it is the sub's prefix
+	"foo async sub { 1 };":                                                true,
+	"new async sub { 1 }, 2;":                                             true,
+	"Foo::bar async sub { 1 };":                                           true,
+	"go async sub { sub {} }->();":                                        true,
+	"foo async async sub { 1 };":                                          true,
+	"foo bar async sub { 1 };":                                            true,
+	"foo bar baz async sub { 1 };":                                        true,
+	"my %h; foo async sub { 1 }; bar { %h } 1; foo async sub { 1 };":      true,
+	"{ no feature 'indirect'; 1 } foo async sub { 1 };":                   true,
+	"{ package P; sub foo; } foo async sub { 1 };":                        true,
+	"sub foo; foo async sub { 1 }; { package P; foo async sub { 1 }; }":   true,
+	"sub async { 1 } sub foo; foo async sub { 1 };":                       true,
+	"use POSIX; floor async sub { 1 };":                                   true,
+	"print FOO async sub { 1 }, 2;":                                       true,
+	"sort foo async sub { 1 };":                                           true,
+	"BEGIN { package Foo; $INC{'Foo.pm'} = 1; } use Foo async sub { 1 };": true,
+	"use v5.36; foo async sub { 1 };":                                     false,
+	"no feature 'indirect'; foo async sub { 1 };":                         false,
+	"sub async { 1 } foo async sub { 1 };":                                false,
+	"foo async sub f { 1 }":                                               false,
+
+	"foo async sub { 1 }; my $y = zork / 2; use POSIX; my $z = floor 3;": true, // the use is reached
+
+	// what a later statement turns off is off from there
+	"bar { $_ } 1; BEGIN { feature->unimport('indirect') } foo async sub { 1 };":    false,
+	"bar { $_ } 1; no Future::AsyncAwait; foo async sub { 1 };":                     true,
+	"foo async sub { 1 }; bar { $_ } 1; BEGIN { feature->unimport('indirect') } 1;": true,
+
+	// and a statement keyword
+	"go CANCEL { a => 1 };": true,
+	"go CANCEL $x /2; go await $x /2; print FOO bar { 1 }, 2;": true,
+	"go CANCEL { 1 }, 2;":               true,
+	"go foo CANCEL { 1 };":              false,
+	"sub go; go CANCEL { 1 };":          false,
+	"sub CANCEL; go CANCEL { a => 1 };": false,
+	"use v5.36; go CANCEL { 1 };":       false,
 
 	// the word is one in the use's scope alone
 	"{ no Future::AsyncAwait; sub await { 1 } await 1, 2; await(1)->[0]; } async sub f { await 1 }": true,
@@ -175,6 +221,7 @@ var declaredGroupings = []struct{ src, want, ops string }{
 	{"7 * await $f + 1", "(7 * await ($f + 1))", "const padsv const add await multiply"},
 	{"2 ** await($f) ** 3", "(2 ** (await ( $f ) ** 3))", "const padsv await const pow pow"},
 	{"$x = await $f = 3", "($x = await ($f = 3))", "const padsv sassign await padsv sassign"},
+	{"await $f /2", "await ($f / 2)", "padsv const divide await"},
 	{"await $f and 5", "(await $f and 5)", "padsv await and const"},
 	{"await($f)->foo", "(await ( $f ) -> foo)", "padsv await method_named"},
 	{"return await $f + 1, 2", "return (await ($f + 1) , 2)", "padsv const add await const return"},

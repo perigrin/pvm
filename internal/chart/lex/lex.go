@@ -53,7 +53,7 @@ func BOM(src []byte) int {
 // hints are the feature calls the loader read behind the file's use statements and BEGIN blocks, in Pos order: each
 // applies from the first token at or after its Pos to the end of the block that token is in.
 func Map(src []byte, raw []lexer.Token, tt *grammar.TokenTable, hints ...Hint) (*Stream, int) {
-	return mapTokens(src, raw, tt, nil, false, hints)
+	return mapTokens(src, raw, tt, nil, false, hints, nil)
 }
 
 // MapTyped is Map for typed Perl, a .tpm declaration file's tokens (lexer.TokenizeTyped), adjusted for what a
@@ -61,7 +61,7 @@ func Map(src []byte, raw []lexer.Token, tt *grammar.TokenTable, hints ...Hint) (
 // my, our or state is kept, since there it is a type (`our IO::Handle $x`), never a typed my's class name that toke.c
 // consumes. Map's callers never take it, so a .pl file's tokens are unchanged.
 func MapTyped(src []byte, raw []lexer.Token, tt *grammar.TokenTable) (*Stream, int) {
-	return mapTokens(src, raw, tt, nil, true, nil)
+	return mapTokens(src, raw, tt, nil, true, nil, nil)
 }
 
 // Trace is what Map read and decided of each significant token of a file under one table: the view it interned, the
@@ -79,7 +79,7 @@ type Trace struct {
 // NewTrace is Map over raw, src's tokens, under tt, and its trace, whose tokens are the stream's.
 func NewTrace(src []byte, raw []lexer.Token, tt *grammar.TokenTable) (*Stream, *Trace) {
 	tr := &Trace{opened: map[int]bool{}}
-	s, _ := mapTokens(src, raw, tt, tr, false, nil)
+	s, _ := mapTokens(src, raw, tt, tr, false, nil, nil)
 	return s, tr
 }
 
@@ -128,8 +128,10 @@ func (tr *Trace) Set(tt *grammar.TokenTable, k int) int {
 	return tt.Lookup(&its[2], p2, p1, next)
 }
 
-// mapTokens is Map, recording into tr when it is not nil; typed is MapTyped's.
-func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace, typed bool, hints []Hint) (*Stream, int) {
+// mapTokens is Map, recording into tr when it is not nil; typed is MapTyped's. class is whether the prefix keyword at a
+// byte, before a sub and after a word no keyword names, is decided to be the class of an indirect object (`foo async sub
+// { 1 };` is `'async'->foo(sub { 1 })` where nothing declares foo); nil for none.
+func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace, typed bool, hints []Hint, class func(at int) bool) (*Stream, int) {
 	// text views src without copying it; nothing Map returns holds a string, so
 	// the view lives only as long as this call, during which src is not written.
 	text := unsafe.String(unsafe.SliceData(src), len(src))
@@ -214,19 +216,21 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 		if word && len(kw.on) > 0 {
 			declared = kw.at(raw, i, text, pred, pred.Brace == grammar.BraceSubscript || st.brace || minusIn)
 			if declared == PrefixKeyword {
-				if kw.prefixes(raw, i, text, st.prev, on.On&FeatureClass != 0) {
+				// after a word no keyword names it may be the class of an indirect object, whose method that word is
+				method := pred.Kind == lexer.Word && !lexer.IsKeyword(pred.Text)
+				if !kw.prefixes(raw, i, text, st.prev, on.On&FeatureClass != 0) {
+					if !method { // perl refuses it before anything but a sub, but for such a class (`new async(1)`)
+						bare = append(bare, len(s.Tokens))
+					}
+				} else if !method || class == nil || !class(t.Start) {
+					if method {
+						s.unsure = append(s.unsure, t.Start)
+					}
 					// shortcut: the lexer still reads the sub's parentheses by the signatures feature, so where it is off
 					// `async sub f ($$)` and `async sub f ($x)`, which perl refuses, are accepted; upgrade if one is found.
 					// the sub after it is declared as it would be without it, so it has no token
 					kw.keep(raw[significant(raw, i)].Start, declared)
 					continue
-				}
-				// perl refuses it before anything but a sub, except as the class of an indirect object, whose method is a word
-				// no keyword names (`new async(1)`)
-				// shortcut: before a sub it is never such a class, which perl reads where nothing declares the word before it
-				// (`foo async sub { 1 };` is `'async'->foo(sub { 1 })`); upgrade when a file is found that has one.
-				if pred.Kind != lexer.Word || lexer.IsKeyword(pred.Text) {
-					bare = append(bare, len(s.Tokens))
 				}
 			}
 		}
