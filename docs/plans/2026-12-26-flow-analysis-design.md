@@ -1,6 +1,7 @@
 # Flow analysis and type inference: one algorithm for pvm and Chalk
 
-**Status:** proposed, not accepted. This file holds the decisions. The algorithm
+**Status:** the design is approved by perigrin (2026-12-27) and is being assessed.
+Nothing is built. This file holds the decisions. The algorithm
 itself is in the formal types paper, section "Type Inference by Flow Analysis",
 with its tests beside it.
 
@@ -17,7 +18,7 @@ perigrin, 2026-12-26:
 
 ## Rulings
 
-All perigrin's, 2026-12-26, in their words.
+All perigrin's, 2026-12-26 unless dated, in their words.
 
 - On what to check against: "We have tests in the paper's repo for this work
   *too* ... we need to validate what _actually_ happens with perl 5.44 (the
@@ -56,9 +57,9 @@ All perigrin's, 2026-12-26, in their words.
 - On types written in the code, as `my Num $presents = "a pony"`: "Yeah this will be
   Typed Perl and we will have a much more robust type system" (2026-12-27)
 - On this design: "Yes to the whole design" (2026-12-27)
-- On which perl: "Everything needs to be verified against perl 5.44 â¦ but CORE.tpm was
+- On which perl: "Everything needs to be verified against perl 5.44 … but CORE.tpm was
   derived from it for pvm/Chalk", and "There isn't a huge delta from 5.42 to 5.44".
-  Measured: no line of CORE.tpm fails because of 5.44, but four declare too narrow a
+  Measured: no line of CORE.tpm fails because of 5.44, but eight declare too narrow a
   result on any perl (pvm #907), and pvm's checks still ask for 5.42.0 (pvm #908)
 - On loosening that later: "Leave an issue on chalk to re -explore references and
   SSA lifetimes in the future" (Chalk #753)
@@ -67,9 +68,9 @@ All perigrin's, 2026-12-26, in their words.
 - On what declares the builtins: "Relevant to this discussion is CORE.tpm"
 - On numbers: "Don't let float inaccuracy affect the types here …" and "We can
   implement Num as Rat in some environments"
-- On numbers, earlier, from their notes: "Num is a Num â¦ when we get to T2 Num might
+- On numbers, earlier, from their notes: "Num is a Num … when we get to T2 Num might
   be double or i64 or float or whatever T2 decides" (2026-08-29); "Int is analogous
-  to the category of integers and Num to the real numbers â¦ and integers *are* a
+  to the category of integers and Num to the real numbers … and integers *are* a
   subset of real numbers" (2026-08-31); "Chalk can pick the best representation for
   the values no?" (2026-12-07)
 
@@ -81,23 +82,22 @@ All perigrin's, 2026-12-26, in their words.
 | Walk in program order, loops repeated until nothing changes | close to pvm today; a compiler's graph has no single order to walk |
 | **Rules on values** (picked) | each read, operation and merge has one rule, and the answer is the smallest set of types that satisfies them all, whatever order the work is done in; both projects must agree on which writes a read can see |
 
-## Read as settled, to be confirmed
+## What follows from the rulings
 
 From "ensure every value is typed": a value that cannot be worked out is Scalar,
 or a List, with a reason beside it. `Unknown` is not a result.
 
-## Proposed, for perigrin to rule on
+## Proposed by the design, and approved with it
 
 - A `my` variable that only its own code can reach is followed step by step. One
   that anything else may reach has one type for its whole life: the join of every
   write. This is the line Chalk draws between values in SSA and memory (its spec
   of 2026-08-26, section 5: "a refinement holds only on a value that never leaves
-  value-SSA"). perigrin's answer above leans this way; it is not yet a final yes.
+  value-SSA").
 - `CORE.tpm`, in pvm, declares the builtins and operators for both projects, as
   B::SoN's copy of it does now. It needs four more facts for the analysis
   (pvm #906).
 - Chalk and B::SoN get `Inf` and `NaN` as pvm has them (Chalk #754).
-
 - Code that cannot be read does not tie a variable it was given. A reference that
   comes from such code may still lead to a tied array, so `reftype` does not prove
   it an ArrayRef.
@@ -146,8 +146,10 @@ The rules were checked three times by a reader told to break them, against perl
 5.44.0, on 2026-12-26 and 2026-12-27. The findings were 20, then 32, then 17; the
 last four serious ones and the rest are corrected, most with a program in the
 paper's tests. The rest are changes of wording, or cases no program there covers,
-such as `DESTROY` on an object of a subclass. Nobody has read the corrections of the last round but their
-author, and no implementation has been held to the tests yet.
+such as `DESTROY` on an object of a subclass. Nobody but their author has read the
+corrections of the last round or the rules added since: what a dereference and a list
+want, what can never happen, the contract of overloads, and input. No implementation
+has been held to the tests yet.
 
 ## Bugs filed on the way
 
