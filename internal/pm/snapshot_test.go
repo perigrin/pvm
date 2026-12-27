@@ -4,6 +4,8 @@
 package pm
 
 import (
+	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,6 +49,23 @@ DISTRIBUTIONS
 	if err != nil {
 		t.Fatalf("Failed to create test snapshot: %v", err)
 	}
+}
+
+// useNoNetwork makes every request fail, so that no test fetches a real module.
+func useNoNetwork(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"} {
+		t.Setenv(name, t.TempDir())
+	}
+	transport := http.DefaultTransport
+	http.DefaultTransport = noNetwork{}
+	t.Cleanup(func() { http.DefaultTransport = transport })
+}
+
+type noNetwork struct{}
+
+func (noNetwork) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("no network in this test")
 }
 
 // TestInstallFromSnapshot_NoSnapshot tests error handling when snapshot is missing
@@ -364,6 +383,7 @@ func BenchmarkTopologicalSort(b *testing.B) {
 // TestInstallCommand_WithSnapshot tests that pvm module install uses snapshot by default
 func TestInstallCommand_WithSnapshot(t *testing.T) {
 	tempDir := t.TempDir()
+	useNoNetwork(t)
 	createTestSnapshot(t, tempDir)
 
 	// Create cpanfile to make it a valid project
@@ -391,20 +411,17 @@ func TestInstallCommand_WithSnapshot(t *testing.T) {
 	// Set up command args to simulate `pvm module install` (no specific modules)
 	cmd.SetArgs([]string{})
 
-	// This test will fail during actual installation since we don't have real modules
-	// But we can test that the snapshot detection logic runs by checking the error message
+	// It installs from the snapshot, and says that it could not
 	err = cmd.Execute()
-
-	// The error should be from the snapshot installation process, not from missing cpanfile
-	if err != nil && !strings.Contains(err.Error(), "snapshot") {
-		// If error doesn't mention snapshot, the detection logic might not be working
-		t.Logf("Command error (expected during test): %v", err)
+	if err == nil || !strings.Contains(err.Error(), "snapshot installation partially failed: 0/5") {
+		t.Errorf("got %v, want an error saying that 0 of the snapshot's 5 modules were installed", err)
 	}
 }
 
 // TestInstallCommand_IgnoreSnapshot tests the --ignore-snapshot flag
 func TestInstallCommand_IgnoreSnapshot(t *testing.T) {
 	tempDir := t.TempDir()
+	useNoNetwork(t)
 	createTestSnapshot(t, tempDir)
 
 	// Create cpanfile
@@ -433,13 +450,8 @@ func TestInstallCommand_IgnoreSnapshot(t *testing.T) {
 	// Execute command - it should bypass snapshot and use regular cpanfile installation
 	err = cmd.Execute()
 
-	// The error should be from regular installation process, not snapshot-related
-	if err != nil {
-		t.Logf("Command error (expected during test): %v", err)
-		// Should not mention snapshot in error since we're ignoring it
-		if strings.Contains(err.Error(), "Found cpanfile.snapshot") {
-			t.Error("Command should not use snapshot when --ignore-snapshot is specified")
-		}
+	if err == nil || strings.Contains(err.Error(), "snapshot") {
+		t.Errorf("got %v, want an error of the regular installation", err)
 	}
 }
 
@@ -447,6 +459,7 @@ func TestInstallCommand_IgnoreSnapshot(t *testing.T) {
 func TestSyncCommand_SmartDefaults(t *testing.T) {
 	t.Run("InstallFromSnapshot_WhenExists", func(t *testing.T) {
 		tempDir := t.TempDir()
+		useNoNetwork(t)
 		createTestSnapshot(t, tempDir)
 
 		// Create cpanfile
@@ -473,14 +486,14 @@ func TestSyncCommand_SmartDefaults(t *testing.T) {
 		cmd.SetArgs([]string{})
 
 		err = cmd.Execute()
-		// Expected to fail during actual installation but should attempt to install from snapshot
-		if err != nil && !strings.Contains(err.Error(), "snapshot") {
-			t.Logf("Command error (expected during test): %v", err)
+		if err == nil || !strings.Contains(err.Error(), "snapshot installation partially failed") {
+			t.Errorf("got %v, want an error of the installation from the snapshot", err)
 		}
 	})
 
 	t.Run("GenerateSnapshot_WhenNotExists", func(t *testing.T) {
 		tempDir := t.TempDir()
+		useNoNetwork(t)
 
 		// Create only cpanfile, no snapshot
 		cpanfilePath := filepath.Join(tempDir, "cpanfile")
@@ -506,14 +519,17 @@ func TestSyncCommand_SmartDefaults(t *testing.T) {
 		cmd.SetArgs([]string{})
 
 		err = cmd.Execute()
-		// Expected to fail during module installation but should attempt the workflow
-		if err != nil {
-			t.Logf("Command error (expected during test): %v", err)
+		if err == nil || !strings.Contains(err.Error(), "failed to install 1 out of 1 modules") {
+			t.Errorf("got %v, want an error of the regular installation", err)
+		}
+		if _, err := os.Stat(filepath.Join(tempDir, "cpanfile.snapshot")); !os.IsNotExist(err) {
+			t.Errorf("a failed installation left a snapshot: %v", err)
 		}
 	})
 
 	t.Run("ExplicitFlags", func(t *testing.T) {
 		tempDir := t.TempDir()
+		useNoNetwork(t)
 		createTestSnapshot(t, tempDir)
 
 		// Create cpanfile
@@ -550,9 +566,8 @@ func TestSyncCommand_SmartDefaults(t *testing.T) {
 		cmd.SetArgs([]string{"--install-only"})
 
 		err = cmd.Execute()
-		// Should attempt to install from snapshot
-		if err != nil {
-			t.Logf("Command error with --install-only (expected during test): %v", err)
+		if err == nil || !strings.Contains(err.Error(), "snapshot installation partially failed") {
+			t.Errorf("--install-only: got %v, want an error of the installation from the snapshot", err)
 		}
 	})
 }

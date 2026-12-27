@@ -1138,16 +1138,9 @@ This ensures reproducible builds similar to package-lock.json (npm) or Gemfile.l
 					return fmt.Errorf("failed to install modules: %w", err)
 				}
 
-				// Check if any installations failed
-				failedCount := 0
-				for _, result := range results {
-					if !result.Success {
-						failedCount++
-					}
-				}
-
-				if failedCount > 0 {
-					ui.Warning("%d modules failed to install", failedCount)
+				// A snapshot of an incomplete installation would be installed from later
+				if err := displayInstallResults(ui, convertUnifiedResultsToPVI(results), false); err != nil {
+					return fmt.Errorf("no cpanfile.snapshot generated: %w", err)
 				}
 
 				// Then generate snapshot
@@ -1400,7 +1393,7 @@ func installFromSnapshot(cmd *cobra.Command, projectCtx *project.ProjectContext,
 	}
 
 	// Install each module with exact version constraint in dependency order
-	var allResults []*modules.InstallResult
+	var failedModules []string
 	for _, module := range orderedModules {
 		exactVersion := moduleVersionMap[module]
 
@@ -1411,8 +1404,8 @@ func installFromSnapshot(cmd *cobra.Command, projectCtx *project.ProjectContext,
 		ui.Info("Installing %s version %s", module, exactVersion)
 
 		result, err := installer.InstallModule(cmd.Context(), module, moduleOptions)
-		if result != nil {
-			allResults = append(allResults, result)
+		if err != nil || result == nil || !result.Success {
+			failedModules = append(failedModules, module)
 		}
 
 		switch {
@@ -1439,15 +1432,8 @@ func installFromSnapshot(cmd *cobra.Command, projectCtx *project.ProjectContext,
 	}
 
 	// Display results summary
-	successful := 0
-	failed := 0
-	for _, result := range allResults {
-		if result.Success {
-			successful++
-		} else {
-			failed++
-		}
-	}
+	failed := len(failedModules)
+	successful := len(orderedModules) - failed
 
 	ui.Info("Snapshot installation completed: %d successful, %d failed", successful, failed)
 
@@ -1461,15 +1447,7 @@ func installFromSnapshot(cmd *cobra.Command, projectCtx *project.ProjectContext,
 
 		// List failed modules for user convenience
 		if verbose {
-			var failedModules []string
-			for _, result := range allResults {
-				if !result.Success {
-					failedModules = append(failedModules, result.ModuleName)
-				}
-			}
-			if len(failedModules) > 0 {
-				ui.Info("Failed modules: %v", failedModules)
-			}
+			ui.Info("Failed modules: %v", failedModules)
 		}
 
 		return fmt.Errorf("snapshot installation partially failed: %d/%d modules installed", successful, len(moduleSpecs))

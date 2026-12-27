@@ -158,7 +158,7 @@ type PVXIntegrationResult struct {
 func InstallModulesForPVX(options *PVXIntegrationOptions) (*PVXIntegrationResult, error) {
 	if options == nil {
 		return nil, errors.NewModuleError(
-			"PVI-901",
+			"901",
 			"No installation options provided",
 			nil,
 		)
@@ -187,7 +187,7 @@ func InstallModulesForPVX(options *PVXIntegrationOptions) (*PVXIntegrationResult
 	cfg, err := config.LoadEffectiveConfig()
 	if err != nil {
 		return result, errors.NewModuleError(
-			"PVI-902",
+			"902",
 			"Failed to load configuration",
 			err,
 		)
@@ -197,7 +197,7 @@ func InstallModulesForPVX(options *PVXIntegrationOptions) (*PVXIntegrationResult
 	perlPath, err := resolvePerlExecutable(options.PerlVersion)
 	if err != nil {
 		return result, errors.NewModuleError(
-			"PVI-903",
+			"903",
 			fmt.Sprintf("Failed to resolve Perl executable for version %s", options.PerlVersion),
 			err,
 		)
@@ -216,7 +216,7 @@ func InstallModulesForPVX(options *PVXIntegrationOptions) (*PVXIntegrationResult
 		Build()
 	if err != nil {
 		return result, errors.NewModuleError(
-			"PVI-904",
+			"904",
 			"Failed to create CPAN provider",
 			err,
 		)
@@ -286,7 +286,7 @@ func InstallModulesForPVX(options *PVXIntegrationOptions) (*PVXIntegrationResult
 	installResults, err := coordinator.InstallModules(context.Background(), options.RequiredModules, installOptions)
 	if err != nil {
 		return result, errors.NewModuleError(
-			"PVI-905",
+			"905",
 			fmt.Sprintf("Failed to install modules for PVX: %v", err),
 			err,
 		)
@@ -364,7 +364,7 @@ func resolvePerlExecutable(perlVersion string) (string, error) {
 	resolved, err := perl.ResolveVersion(options)
 	if err != nil {
 		return "", errors.NewModuleError(
-			"PVI-903",
+			"903",
 			fmt.Sprintf("Failed to resolve Perl executable for version %s", perlVersion),
 			err,
 		)
@@ -479,7 +479,7 @@ func CheckModuleAvailability(modules []string, perlVersion string) (*ModuleAvail
 	cfg, err := config.LoadEffectiveConfig()
 	if err != nil {
 		return result, errors.NewModuleError(
-			"PVI-905",
+			"905",
 			"Failed to load configuration for module availability check",
 			err,
 		)
@@ -504,7 +504,7 @@ func CheckModuleAvailability(modules []string, perlVersion string) (*ModuleAvail
 	provider, err := cpan.NewProvider(source, providerOptions...)
 	if err != nil {
 		return result, errors.NewModuleError(
-			"PVI-906",
+			"906",
 			"Failed to create CPAN provider for availability check",
 			err,
 		)
