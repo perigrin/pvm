@@ -37,14 +37,20 @@ detect_platform() {
     esac
 
     PLATFORM="${PLATFORM_OS}-${PLATFORM_ARCH}"
+    if [ "$PLATFORM" = "darwin-amd64" ]; then
+        echo "Error: there is no release for Macs with an Intel processor; build from source:" >&2
+        echo "  https://pvm.tools/getting-started.html" >&2
+        exit 1
+    fi
     echo "Detected platform: $PLATFORM"
 }
 
 fetch_latest_release() {
     echo "Fetching latest release..."
-    RELEASE_JSON=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases?per_page=1")
+    RELEASE_JSON=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases?per_page=30")
 
-    TAG=$(echo "$RELEASE_JSON" | grep '"tag_name"' | head -1 | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/')
+    # The repository also publishes perl binaries, tagged perl-*; pvm's own tags start with v.
+    TAG=$(echo "$RELEASE_JSON" | grep '"tag_name": *"v' | head -1 | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/')
     VERSION="${TAG#v}"
 
     if [ -z "$TAG" ]; then
@@ -69,10 +75,13 @@ download_and_install() {
     tar -xzf "${TMPDIR}/${ASSET_NAME}" -C "$TMPDIR"
 
     mkdir -p "$INSTALL_DIR"
-    mv "${TMPDIR}/pvm-${PLATFORM}" "${INSTALL_DIR}/pvm"
+    mv "${TMPDIR}/pvm" "${INSTALL_DIR}/pvm"
     chmod +x "${INSTALL_DIR}/pvm"
 
-    echo "Installed pvm to ${INSTALL_DIR}/pvm"
+    # pvx, pm and psc are the same binary under other names.
+    "${INSTALL_DIR}/pvm" self symlinks create
+
+    echo "Installed pvm, pvx, pm and psc to ${INSTALL_DIR}"
 }
 
 print_success() {
