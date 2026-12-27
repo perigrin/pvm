@@ -1,9 +1,11 @@
 // ABOUTME: Holds the chart to perl on sources whose modules it knows from their declarations alone, no module being found.
-// ABOUTME: Beside it, that the declaration language is no perl, and the declared keywords the chart does not read yet.
+// ABOUTME: Beside it: modules known from their .xs, the declaration language being no perl, and declared keywords not read yet.
 
 package chart
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -75,6 +77,7 @@ func TestDeclaredKeywordsNotRead(t *testing.T) {
 	for _, src := range []string{
 		"async sub f { my ($g) = @_; await $g; } f(1);",
 		"async sub g { my $f; CANCEL { 1 } print \"x\"; }",
+		"async sub g { CANCEL { 1 } print \"x\"; }",
 		"my $x; my $c = async sub { await $x };",
 		"async sub f { my $f; my $r = await $f + 1, 2; }",
 		"async sub f;",
@@ -82,6 +85,80 @@ func TestDeclaredKeywordsNotRead(t *testing.T) {
 	} {
 		if _, why, err := verdictOf("use Future::AsyncAwait; "+src, load.INC{}); err != nil || why == "" {
 			t.Errorf("%q: %q, %v; it is listed as refused", src, why, err)
+		}
+	}
+}
+
+// xsModule is a module whose subs are C: the loader reads their names and prototypes from the .xs beside it.
+var xsModule = map[string]string{
+	"Foo/Bar.pm": `package Foo::Bar;
+use Exporter 'import';
+our @EXPORT = qw(dump_it);
+require XSLoader;
+XSLoader::load();
+1;
+`,
+	"Foo/Bar.xs": `MODULE = Foo::Bar		PACKAGE = Foo::Bar
+
+PROTOTYPES: ENABLE
+
+NV
+nap(useconds)
+    NV useconds
+    CODE:
+        RETVAL = 0;
+    OUTPUT:
+        RETVAL
+
+void
+dump_it(sv,lim=4)
+SV *	sv
+I32	lim
+PPCODE:
+{
+    helper(1);
+}
+
+MODULE = Foo::Bar		PACKAGE = Foo::Other		PREFIX = fo_
+
+void
+fo_isarev(...)
+  PROTOTYPE: $
+
+MODULE = Foo::Bar		PACKAGE = Foo::Unzip
+
+void
+new(class, a, b)
+	char * class
+`,
+}
+
+// TestXSModuleVerdicts: a call of an XS sub is held to the prototype xsubpp gives it, and `new` on a package only the
+// .xs declares is a method call. perl's answers are 5.42.0's `perl -c` with this module built by ExtUtils::MakeMaker,
+// what its C calls defined before the first MODULE line.
+func TestXSModuleVerdicts(t *testing.T) {
+	files, err := json.Marshal(xsModule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inc := filesINC(t, string(files))
+	if got, want := mainSubs([]byte("use Foo::Bar;"), inc), "dump_it($;$)"; got != want {
+		t.Errorf("main gets the subs %s, want %s", got, want)
+	}
+	for src, want := range map[string]string{
+		`use Foo::Bar; my %hash; dump_it \%hash;`:                         "",
+		`use Foo::Bar; my $d; Foo::Bar::nap $d;`:                          "",
+		`use Foo::Bar; my @args; my @x = @{Foo::Other::isarev $args[0]};`: "",
+		`use Foo::Bar; my ($u, $e) = new Foo::Unzip(1, 1);`:               "",
+		`use Foo::Bar; dump_it(1, 2, 3);`:                                 "Too many arguments for Foo::Bar::dump_it",
+		`use Foo::Bar; Foo::Bar::nap(1, 2);`:                              "Too many arguments for Foo::Bar::nap",
+		`use Foo::Bar; Foo::Other::isarev(1, 2);`:                         "Too many arguments for Foo::Other::isarev",
+	} {
+		a, got, err := verdictOf(src, inc)
+		if err != nil || got != want {
+			t.Errorf("%q: %q, %v; want %q", src, got, err, want)
+		} else if want == "" && strings.Contains(groupingOf(a, src), "?") {
+			t.Errorf("%q: more than one reading is left: %s", src, groupingOf(a, src))
 		}
 	}
 }

@@ -367,8 +367,8 @@ func TestLibraryOperatorsInScope(t *testing.T) {
 		"1;\nuse My::Lib;\n1 plus 2;":                                {"1;\nuse My::Lib;"},
 		"use My::Lib;\nuse My::Lib;\n":                               {"use My::Lib;", "use My::Lib;\nuse My::Lib;"},
 		"use My::Lib qw(join_all);\n1;":                              {"use My::Lib qw(join_all);"},
-		"use My::Lib ('need');\n1;":                                  {"use My::Lib ('need');"},
-		"try { use My::Lib; };\n1;":                                  {"try { use My::Lib;"},
+		"use My::Lib ('need');\n1 plus 2 * 3;":                       {"use My::Lib ('need');"},
+		"try { use My::Lib; };\n1 plus 2;":                           {"try { use My::Lib;"},
 		"# a comment\nuse My::Lib;\n1 plus 2;\nplus 1;":              {"# a comment\nuse My::Lib;"},
 		"#line 100\nuse My::Lib;\n1 plus 2;":                         {"#line 100\nuse My::Lib;"},
 		"  use   My::Lib  ;1 plus 2;":                                {"  use   My::Lib  ;"},
@@ -405,7 +405,7 @@ func TestLibraryPrefixAndPostfixOperatorsBringNone(t *testing.T) {
 func TestLibraryOperatorErrors(t *testing.T) {
 	load := func(line string) (string, []Operator) {
 		declareModule(t, "Lib", "package Lib;\n"+line+"\n")
-		res := Load([]byte("use Lib;\n1;"))
+		res := Load([]byte("use Lib;\n1 ⊕ 2;"))
 		if len(res.Refused) != 1 || res.Refused[0].Module != "Lib" {
 			t.Fatalf("%s: refused %+v, want Lib once", line, res.Refused)
 		}
@@ -442,7 +442,7 @@ func TestLibraryOperatorErrors(t *testing.T) {
 		"declarations/A.tpm": {Data: []byte("package A;\nsub ⊕" + line)},
 		"declarations/B.tpm": {Data: []byte("package B;\nsub ⊗" + line)},
 	}))
-	res := Load([]byte("use A;\nuse B;\n1;"))
+	res := Load([]byte("use A;\nuse B;\n1 ⊕ 2;\n1 ⊗ 3;"))
 	if len(res.Refused) != 1 || res.Refused[0].Module != "B" || !strings.Contains(res.Refused[0].Reason, "precedence relations leave ⊕, ⊗ unordered") {
 		t.Errorf("A and B: refused %+v, want B, its operator unordered with A's", res.Refused)
 	}
@@ -559,5 +559,25 @@ func TestDeclarationStandsInForSource(t *testing.T) {
 		for name, proto := range protos {
 			wantProto(t, res, name, proto)
 		}
+	}
+}
+
+// TestDeclarationErrorRefusesModule: a module whose declaration file is in error is refused, by the file that uses it and
+// by one that requires a file that does. A declaration that only warns is read, and its facts carry the warning.
+func TestDeclarationErrorRefusesModule(t *testing.T) {
+	t.Cleanup(declarations.OverlayDeclarations(fstest.MapFS{
+		"declarations/Bad.tpm": {Data: []byte("package Bad;\nsub f (Str);\n")},
+		"declarations/Mix.tpm": {Data: []byte("package Mix;\nsub f (Int $x) Str;\nmulti sub f (Str $x) Int;\n")},
+	}))
+	for use, refused := range map[string]int{"use Bad;\n": 1, "use Mix;\n": 0} {
+		dir := modules(t, map[string]string{"h.pl": use + "1;\n"})
+		for _, src := range []string{use, "BEGIN { require './h.pl'; }\n"} {
+			if res := LoadINC([]byte(src), inDir(dir)); len(res.Refused) != refused || refused > 0 && res.Refused[0].Module != "Bad" {
+				t.Errorf("%q, h.pl being %q: refused %+v, want %d", src, use, res.Refused, refused)
+			}
+		}
+	}
+	if warns := resolveLibrary(t, "Mix").Warnings; !slices.Equal(warns, []string{"sub f: declared both as sub and as multi sub; read as a multi"}) {
+		t.Errorf("Mix: warnings %q", warns)
 	}
 }

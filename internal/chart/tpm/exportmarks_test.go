@@ -78,6 +78,7 @@ func TestDeclarationExportListRefused(t *testing.T) {
 		"use vars '$CRLF';\n":                     true,
 		"our $EXPORT :export;\n":                  true,
 		"our %EXPORT :export;\n":                  true,
+		"our $x :exported;\n":                     true,
 		"sub g (Array \\@EXPORT) Int;\n":          false,
 		"sub g (@EXPORT) Int;\n":                  false,
 		"sub g (Hash \\%EXPORT_TAGS) Int;\n":      false,
