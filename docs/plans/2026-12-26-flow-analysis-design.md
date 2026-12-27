@@ -79,13 +79,18 @@ All perigrin's, 2026-12-26 unless dated, in their words.
 | Approach | Trade-off |
 |---|---|
 | One type to a variable | simplest; every read gets the join of every write, and a test teaches it nothing |
-| Walk in program order, loops repeated until nothing changes | close to pvm today; a compiler's graph has no single order to walk |
+| Walk in program order, loops repeated until nothing changes | pvm walks in this order today, but a loop body only once (pvm #912); a compiler's graph has no single order to walk |
 | **Rules on values** (picked) | each read, operation and merge has one rule, and the answer is the smallest set of types that satisfies them all, whatever order the work is done in; both projects must agree on which writes a read can see |
 
 ## What follows from the rulings
 
 From "ensure every value is typed": a value that cannot be worked out is Scalar,
 or a List, with a reason beside it. `Unknown` is not a result.
+
+Where pvm's parser leaves several readings, all are analyzed to the end before a type
+error rules one out, and the analysis then starts again on those that are left. That
+keeps the ruling "Type errors too" (2026-12-13), and no reading is dropped on a type
+that is not finished.
 
 ## Proposed by the design, and approved with it
 
@@ -94,9 +99,10 @@ or a List, with a reason beside it. `Unknown` is not a result.
   write. This is the line Chalk draws between values in SSA and memory (its spec
   of 2026-08-26, section 5: "a refinement holds only on a value that never leaves
   value-SSA").
-- `CORE.tpm`, in pvm, declares the builtins and operators for both projects, as
-  B::SoN's copy of it does now. It needs four more facts for the analysis
-  (pvm #906).
+- `CORE.tpm`, in pvm, declares the builtins and operators for both projects. Today
+  B::SoN has an older copy, of which it reads only what a plain `sub` returns, and
+  Chalk has tables of its own. The analysis needs five more facts, of which pvm #906
+  lists three.
 - Chalk and B::SoN get `Inf` and `NaN` as pvm has them (Chalk #754).
 - Code that cannot be read does not tie a variable it was given. A reference that
   comes from such code may still lead to a tied array, so `reftype` does not prove
@@ -157,6 +163,8 @@ has been held to the tests yet.
 - pvm #903: a sub that calls itself has no type
 - pvm #904: `!ref` rules out an object of a class named `0`
 - pvm #907: eight lines of `CORE.tpm` leave out a value perl gives
+- pvm #911: input from outside the program has no type
+- pvm #912: a loop body is walked once, which gives a false error
 - Chalk #752: the lattice says no scalar can hold a glob
 
 ## Not in this design
