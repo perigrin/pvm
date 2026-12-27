@@ -73,6 +73,7 @@ All perigrin's, 2026-12-26 unless dated, in their words.
   round: "Yeah" (2026-12-27)
 - On that program afterwards: "I wouldn't call it a throw away program anymore but maybe make it a full on demo/proof of concept", and "Readable rewrite"
   (2026-12-27)
+- On giving a `:param` field the type of what is given under its name, before the projects check the spec again: "Yes, fix the field types first" (2026-12-27)
 - On whether a parameter's type comes from what callers pass or from how the sub uses
   it: "From how it's used … we want to minimize coercions" (2026-12-27)
 - On whether the design may assume that code it cannot read leaves the variables it is
