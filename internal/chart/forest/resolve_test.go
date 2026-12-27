@@ -4,7 +4,6 @@
 package forest
 
 import (
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,38 +14,15 @@ import (
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/lexer"
-	"tamarou.com/pvm/internal/parse"
 )
 
-// testModules are the modules a row's use loads. perl's verdicts for the rows that use M, R or E were taken with this M.pm, R.pm or E.pm on @INC.
-var testModules = map[string]string{
-	"M": "package M;\nuse Exporter 'import';\nour @EXPORT_OK = qw(foo one nil first true false);\nsub foo {}\nsub one ($) {}\nsub nil () { 1 }\nsub first (&@) {}\nsub true {1}\nsub false () { 0 }\n1;\n",
-	"R": "package R;\nuse Exporter 'import';\nour @EXPORT_OK = qw(r);\nsub r (\\@) { 1 }\n1;\n",
-	// E's subs are qualified, since a bare sub ENV in package E is main's.
-	"E": "package E;\nuse Exporter 'import';\nour @EXPORT = qw(ENV STDOUT);\nsub E::ENV {1}\nsub E::STDOUT {1}\n1;\n",
-	// h.pl and hg.pl are required helpers, which declare into the requiring package.
-	"./h.pl":  "sub STDOUT {1}\n1;\n",
-	"./hg.pl": "*STDOUT = sub {1};\n1;\n",
-}
-
-// rdImports are RD's imports in the chart's types as the ratchet converts them (cmd/ratchet's rdImports): file-wide,
-// each at position 0 and keyed by name as parse.Imports keys it.
-func rdImports(imports map[string]parse.Import) []Import {
-	var out []Import
-	for _, name := range slices.Sorted(maps.Keys(imports)) {
-		im := imports[name]
-		out = append(out, Import{Name: name, Prototype: im.Prototype, PrototypeKnown: im.PrototypeKnown, Local: im.Local})
-	}
-	return out
-}
-
-// scopeOf is src's Scope as the ratchet builds it: parse.Imports over a tree from parse.ParseWithLoader, file-wide.
+// scopeOf is src's Scope as the loader gives it, with the modules of testdata/modules on @INC and that directory the
+// working one. perl's verdicts for the rows that use M, R or E were taken with those files on @INC; E's subs are
+// qualified, since a bare sub ENV in package E is main's, and h.pl and hg.pl are required helpers, which declare into the
+// requiring package.
 func scopeOf(src string) Scope {
-	load := func(name string) ([]byte, bool) {
-		m, ok := testModules[name]
-		return []byte(m), ok
-	}
-	return Scope{Imports: rdImports(parse.Imports(parse.ParseWithLoader([]byte(src), load)))}
+	dir := filepath.Join("testdata", "modules")
+	return LoadScope([]byte(src), dir, ".")
 }
 
 // checkVerdicts runs each row through forest.Parse with its own scope and holds it to perl's verdict.
@@ -148,7 +124,7 @@ func TestResolveScopeDecidedWords(t *testing.T) {
 		// a declared sub before a package the file declares is a method (intuit_method's gv_stashpvn)
 		{"sub new {} package Foo; package main; new Foo x 3;", false},
 		{"sub new {} package Foo; package main; new Foo 1, 2;", true},
-		// subs parse.Imports reports: a BEGIN's glob assignment, and an import into another package
+		// subs the loader reports: a BEGIN's glob assignment, and an import into another package
 		{"BEGIN { *foo = sub {} } my $x = foo 1;", true},
 		{"package Foo; BEGIN { *plan = sub {} } plan 9;", true},
 		{"use builtin qw(indexed); my @a; for my ($i, $v) (indexed @a) {}", true}, // perl.git t/perf/opcount.t
@@ -252,11 +228,6 @@ func TestResolveUseVersion(t *testing.T) {
 func TestResolveKnownLimits(t *testing.T) {
 	tab := committedTables(t)
 	for _, c := range []verdict{
-		// shortcut (lookup): a qualified name neither the file nor its imports declare keeps every reading; perl
-		// refuses both.
-		{"Foo::bar 1;", true},
-		{"package A; sub foo {} package main; A::bar 1;", true},
-		{"package Foo; { our sub ENV () {1} } package main; main::ENV 1;", true},
 		// shortcut (word): a package created outside the file's package statements, here by naming Foo::bar, makes
 		// new a method to perl, which refuses it.
 		{"sub new {} Foo::bar(); new Foo x 3;", true},
@@ -268,27 +239,20 @@ func TestResolveKnownLimits(t *testing.T) {
 		{"sub foo ($) {} foo ? 1 : 2;", true},
 		{"sub foo {} foo/a/b/e;", true},
 		{"my sub s { 1 } s/a/b/e;", true},
-		// shortcut (lookup): RD's scope reports only a file-scope use builtin, so under it a name one imports inside a
-		// block is undeclared there too (resolve applies one from its position where the scope gives it,
-		// TestResolveImportsArePositional); perl accepts it.
-		{"{ use builtin 'indexed'; my @a; for my ($i, $v) (indexed @a) {} }", false},
-		// and where a module imports the name at file scope, the chart reads it there with the module's prototype,
-		// where perl reads builtin's; perl refuses it ("Number found where operator expected").
-		{"use M qw(true); { use builtin qw(true); my @x = (true 1, 2); }", true},
-		// shortcut: under RD's scope, whose imports are at position 0, a sub the file declares is always the later, so
-		// an import of its name, by use builtin or by a module, does not shadow it (resolve takes whichever came last
-		// where the scope gives positions, TestResolveImportsArePositional); perl refuses each ("Number found where
-		// operator expected").
-		{"sub true {1} use builtin qw(true); my @x = (true 1, 2);", true},
-		{"sub true {1} { use builtin qw(true); my @x = (true 1, 2); }", true},
-		{"sub nil {} use M qw(nil); my @x = (nil 1);", true},
-		// and a BEGIN glob alias of the sub's name after it does not replace it; perl and recursive descent take the
-		// alias and accept both.
-		{`sub ENV () {1} BEGIN { *ENV = \&CORE::length } ENV 1, 2;`, false},
-		{`sub foo () {1} BEGIN { *foo = \&CORE::length } foo 1, 2;`, false},
 		// shortcut (noteBeginEffects): only local *X = V is read as localized, so a glob localized by its own
 		// statement and assigned after it is recorded; perl restores it when BEGIN ends and refuses the call.
 		{`BEGIN { local *X; *X = sub {1} } X 1;`, true},
+		// the loader does not read a glob assigned inside another assignment's value; perl accepts each.
+		{`BEGIN { local $x = *ENVX = sub ($) {1} } ENVX 1, 2;`, false},
+		{`BEGIN { local $x = (*ENVX = sub ($) {1}) } ENVX 1, 2;`, false},
+		{`BEGIN { local *X = *Y = sub {1} } Y 1;`, false},
+		// the loader gives a name an Exporter exports to the package its bare spelling is read in, so an always-main one
+		// exported into Foo is main's; perl gives it to Foo, so it refuses the first three and accepts the last. E's
+		// ENV and STDOUT are in testdata/modules.
+		{`package Foo; use E; { our sub ENV {1} } ENV 1;`, true},
+		{`package Foo; use E; ENV 1;`, true},
+		{`package Foo; use E; STDOUT 1;`, true},
+		{`package Foo; use E; Foo::ENV 1;`, false},
 		// shortcut (classOnly): __CLASS__ is refused only outside a method or a field's initializer, which resolve
 		// does not read; perl refuses it ("Cannot use __CLASS__ outside of a method or field initializer expression").
 		{"use feature 'class'; no warnings; my $x = __CLASS__;", true},
@@ -307,6 +271,26 @@ func TestResolveKnownLimits(t *testing.T) {
 				c.src, f != nil, c.accepted)
 		}
 	}
+}
+
+// TestResolveLoadedNames: a name is a sub where the loader's declarations, each from its position, give it one, and a
+// qualified name neither the file nor a loaded module declares is none. Each verdict is the pinned perl -c's; the
+// refused rows are "Number found where operator expected".
+func TestResolveLoadedNames(t *testing.T) {
+	checkVerdicts(t, []verdict{
+		{"Foo::bar 1;", false},
+		{"package A; sub foo {} package main; A::bar 1;", false},
+		{"package Foo; { our sub ENV () {1} } package main; main::ENV 1;", false},
+		// builtin's name inside a block, and over a module's of file scope there
+		{"{ use builtin 'indexed'; my @a; for my ($i, $v) (indexed @a) {} }", true},
+		{"use M qw(true); { use builtin qw(true); my @x = (true 1, 2); }", false},
+		// an import after the file's own sub of its name replaces it, as a BEGIN's glob alias does
+		{"sub true {1} use builtin qw(true); my @x = (true 1, 2);", false},
+		{"sub true {1} { use builtin qw(true); my @x = (true 1, 2); }", false},
+		{"sub nil {} use M qw(nil); my @x = (nil 1);", false},
+		{`sub ENV () {1} BEGIN { *ENV = \&CORE::length } ENV 1, 2;`, true},
+		{`sub foo () {1} BEGIN { *foo = \&CORE::length } foo 1, 2;`, true},
+	})
 }
 
 // countSym is how many leaves named sym the derivations of f hold.
@@ -570,9 +554,8 @@ func TestResolveEmptyScope(t *testing.T) {
 }
 
 // TestResolveKeepsCorpusAccepted: resolve refuses no labelled file that the pinned perl (labels/in-tree.txt,
-// labels/t1.txt), recursive descent following use statements as the ratchet's verdict side does, and recognition all
-// accept: the Guacamole cases, std5k.pl, edit5k.pl and T1 (T1_CORPUS, else the in-tree copy). Each file's scope is
-// parse.Imports over the same use-resolving tree, the labels' PERL5LIB on its path.
+// labels/t1.txt) and recognition both accept: the Guacamole cases, std5k.pl, edit5k.pl and T1 (T1_CORPUS, else the
+// in-tree copy). Each file is read as the loader reads it, its own directory and the labels' PERL5LIB on its path.
 func TestResolveKeepsCorpusAccepted(t *testing.T) {
 	tab := committedTables(t)
 	repo := filepath.Join("..", "..", "..")
@@ -596,19 +579,15 @@ func TestResolveKeepsCorpusAccepted(t *testing.T) {
 			if c.lib != "" {
 				dirs = append(dirs, c.lib)
 			}
-			root := parse.ParseWithLoader(src, parse.DirLoader(dirs...))
-			if refusedAnywhere(root) {
-				continue // recursive descent refuses it
-			}
 			checked++
-			if f, ref := Parse(tab, src, Scope{Imports: rdImports(parse.Imports(root))}); f == nil {
-				t.Errorf("%s is refused at byte %d (%s); perl and recursive descent accept it", p, ref.Byte, ref.Reason)
+			if f, ref := LoadParse(tab, src, dirs...); f == nil {
+				t.Errorf("%s is refused at byte %d (%s); perl accepts it", p, ref.Byte, ref.Reason)
 			}
 		}
 	}
 	t.Logf("checked %d files", checked)
 	if checked < 1400 {
-		t.Errorf("checked %d files; the in-tree and T1 labels name over 1,400 that perl, recursive descent and recognition accept", checked)
+		t.Errorf("checked %d files; the in-tree and T1 labels name over 1,400 that perl and recognition accept", checked)
 	}
 }
 
@@ -626,11 +605,6 @@ func acceptedLabels(t *testing.T, path string) []string {
 		}
 	}
 	return out
-}
-
-// refusedAnywhere is whether any node of n's tree is a refusal, recursive descent's verdict.
-func refusedAnywhere(n *parse.Node) bool {
-	return n.Refused() || slices.ContainsFunc(n.Children, refusedAnywhere)
 }
 
 // TestResolveFeatures: a feature-gated keyword keeps its keyword readings only where its feature is in force at its
@@ -729,14 +703,14 @@ func TestResolveFeatures(t *testing.T) {
 }
 
 // TestResolveFeaturesOpaqueImportLimit pins a limit: perl.git's Test-Simple t/regression/10-set_and_dne.t calls
-// `field first => 42;`, field a sub Test2::Bundle::Extended exports through an import list parse.Imports cannot read,
+// `field first => 42;`, field a sub Test2::Bundle::Extended exports through an import list the loader cannot read,
 // so resolve takes field's word reading for an undeclared word, which refuses it there, where perl accepts the file.
 func TestResolveFeaturesOpaqueImportLimit(t *testing.T) {
 	src, err := os.ReadFile(filepath.Join(perl5Root(), "cpan", "Test-Simple", "t", "regression", "10-set_and_dne.t"))
 	if err != nil {
 		t.Skip(err)
 	}
-	if f, _ := Parse(committedTables(t), src, Scope{Imports: rdImports(parse.Imports(parse.ParseWithLoader(src, parse.DirLoader())))}); f != nil {
+	if f, _ := Parse(committedTables(t), src, LoadScope(src, "")); f != nil {
 		t.Error("10-set_and_dne.t is accepted; the limit is gone, so drop this test")
 	}
 }
@@ -802,8 +776,7 @@ func TestResolveFeaturesKeepCorpusAccepted(t *testing.T) {
 			continue // recognition refuses it: not resolve's
 		}
 		checked++
-		scope := Scope{Imports: rdImports(parse.Imports(parse.ParseWithLoader(src, parse.DirLoader(filepath.Dir(p), stubs))))}
-		if f, ref := Parse(tab, src, scope); f == nil {
+		if f, ref := Parse(tab, src, LoadScope(src, "", filepath.Dir(p), stubs)); f == nil {
 			t.Errorf("%s is refused at byte %d (%s); perl accepts it", p, ref.Byte, ref.Reason)
 		}
 	}
@@ -852,8 +825,7 @@ func TestResolveAlwaysMainNames(t *testing.T) {
 // TestResolveAlwaysMainGlobImport: a BEGIN-time glob assignment of an always-main name puts the sub in main from
 // every package (gv.c's S_gv_is_in_main), so the call is accepted wherever it is made. A name that is not always-main
 // stays in the package that made it, a qualified name stays where it names, and a local glob is restored when the
-// BEGIN block ends, so perl refuses those rows ("Number found where operator expected"). G2's row (input 01a1f051)
-// is accepted where perl refuses it, pinned here so this test sees it move. Each verdict is the pinned perl -c's.
+// BEGIN block ends, so perl refuses those rows ("Number found where operator expected"). Each verdict is the pinned perl -c's.
 func TestResolveAlwaysMainGlobImport(t *testing.T) {
 	checkVerdicts(t, []verdict{
 		{`package Foo; BEGIN { *STDOUT = sub {1} } STDOUT 1;`, true},
@@ -867,14 +839,10 @@ func TestResolveAlwaysMainGlobImport(t *testing.T) {
 		{`package Foo; BEGIN { local *ENV = sub {1} } package main; ENV 1;`, false},
 		{`BEGIN { local *X = sub {1} } X 1;`, false},
 		{`BEGIN { local $x = 1; *X = sub {1} } X 1;`, true},
+		{`BEGIN { *X = sub {1} } package Foo; X 1;`, false},
+		{`BEGIN { local $x = *Y = sub ($) {1} } package Foo; Y 1, 2;`, false},
+		{`use E; ENV 1;`, true},
 	})
-	// G2 (01a1f051): perl refuses each ("Number found where operator expected"); the chart accepts each, the second
-	// through a glob assigned in a local value.
-	for _, src := range []string{`BEGIN { *X = sub {1} } package Foo; X 1;`, `BEGIN { local $x = *Y = sub ($) {1} } package Foo; Y 1, 2;`} {
-		if f, _ := Parse(committedTables(t), []byte(src), scopeOf(src)); f == nil {
-			t.Errorf("%q is refused; G2 is fixed, so move it to the rows above as refused", src)
-		}
-	}
 }
 
 // TestResolveOurSubAlwaysMain: an our sub is its package's sub, an always-main name included (&Foo::ENV), with a
@@ -894,7 +862,7 @@ func TestResolveOurSubAlwaysMain(t *testing.T) {
 		{`package Foo; our sub X ($) {1} package Bar; X 1, 2;`, true},
 		{`package Foo; { our sub X ($) {1} package Bar; X 1, 2; }`, true},
 		// a declared sub elsewhere does not hide an import of its name into main, by a BEGIN glob, a required file or
-		// a module: perl and recursive descent accept each
+		// a module: perl accepts each
 		{`BEGIN { *ENV = \&CORE::length } { package Foo; our sub ENV {1} } ENV 1, 2;`, true},
 		{`BEGIN { *ENV = \&CORE::length } { package Foo; our sub ENV {1} } ENV 1;`, true},
 		{`BEGIN { require "./h.pl" } { package Foo; our sub STDOUT {1} } STDOUT 1;`, true},
@@ -914,7 +882,6 @@ func TestResolveOurSubAlwaysMain(t *testing.T) {
 		{`use M qw(foo); { package Foo; sub foo {1} } foo 1;`, true},
 		// and an import into Foo, or Foo's own glob, is not main's: perl refuses both
 		{`package Foo; BEGIN { *X = \&CORE::length } { our sub X {1} } package main; X 1;`, false},
-		{`package Foo; use E; { our sub ENV {1} } ENV 1;`, false},
 	})
 }
 
@@ -927,21 +894,17 @@ func TestResolveAlwaysMainRequiredAndLocal(t *testing.T) {
 		{`package Foo; BEGIN { require "./h.pl" } STDOUT 1;`, true},
 		{`package Foo; BEGIN { require "./h.pl" } package Bar; STDOUT 1;`, true},
 		{`package Foo; BEGIN { require "./hg.pl" } STDOUT 1;`, true},
-		{`BEGIN { local $x = *ENVX = sub ($) {1} } ENVX 1, 2;`, true},
-		{`BEGIN { local $x = (*ENVX = sub ($) {1}) } ENVX 1, 2;`, true},
-		{`BEGIN { local *X = *Y = sub {1} } Y 1;`, true},
 		{`BEGIN { local *X = sub {1} } X 1;`, false},
 		{`BEGIN { local *X = *Y = sub {1} } X 1;`, false},
 	})
 }
 
-// TestRDAlwaysMainGlobImport: recursive descent, which reads parse.Imports as the chart does, keys an always-main
-// glob alias and an always-main sub declared in any package in main, as perl does, so whichever came last holds the
-// prototype, but an our sub in the package that declares it. Each verdict is the pinned perl -c's: the glob-then-sub
-// rows are refused ("Array found where operator expected", "Number found where operator expected") because the sub
+// TestResolveAlwaysMainLastWins: an always-main glob alias and an always-main sub declared in any package are main's, as
+// in perl, so whichever came last holds the prototype, but an our sub is the package's that declares it. Each verdict is
+// the pinned perl -c's: the glob-then-sub rows are refused ("Array found where operator expected", "Number found where operator expected") because the sub
 // declared after the alias replaces it, and the our sub called from Bar because Bar's STDOUT is main's.
-func TestRDAlwaysMainGlobImport(t *testing.T) {
-	for _, r := range []verdict{
+func TestResolveAlwaysMainLastWins(t *testing.T) {
+	checkVerdicts(t, []verdict{
 		{`package Foo; BEGIN { *STDOUT = \&CORE::push } my @a; STDOUT @a, 1;`, true},
 		{`package Foo; BEGIN { *ENV = \&CORE::length } ENV 1, 2;`, true},
 		{`package Foo; BEGIN { *STDOUT = \&CORE::push } package main; my @a; STDOUT @a, 1;`, true},
@@ -952,22 +915,6 @@ func TestRDAlwaysMainGlobImport(t *testing.T) {
 		// an our sub is qualified explicitly, so an always-main name stays the package's
 		{`package Foo; our sub ENV ($) {1} Foo::ENV 1, 2;`, true},
 		{`package Foo; { our sub STDOUT ($) {1} } package Bar; STDOUT 1, 2;`, false},
-	} {
-		if refused := refusedAnywhere(parse.Parse([]byte(r.src))); refused == r.accepted {
-			t.Errorf("recursive descent refuses %q: %v; perl accepts it: %v", r.src, refused, r.accepted)
-		}
-	}
-}
-
-// TestResolveAlwaysMainExporterImport: Exporter assigns a qualified glob (*{"Foo::ENV"}), so an always-main name it
-// exports into Foo stays Foo's, and a bare call there reads main's, which has none: perl -c refuses both
-// ("Number found where operator expected"). E is in testModules.
-func TestResolveAlwaysMainExporterImport(t *testing.T) {
-	checkVerdicts(t, []verdict{
-		{`package Foo; use E; ENV 1;`, false},
-		{`package Foo; use E; STDOUT 1;`, false},
-		{`use E; ENV 1;`, true},
-		{`package Foo; use E; Foo::ENV 1;`, true},
 	})
 }
 

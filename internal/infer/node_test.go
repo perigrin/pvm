@@ -498,23 +498,6 @@ func inferFiles(t testing.TB) []string {
 	return out
 }
 
-// TestNodeInferImportsNoLowerOrRD: no file of infer imports RD's parser. The walk over RD's lowered tree is gone, and
-// its package with it.
-func TestNodeInferImportsNoLowerOrRD(t *testing.T) {
-	fs := token.NewFileSet()
-	for _, p := range inferFiles(t) {
-		f, err := parser.ParseFile(fs, p, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, imp := range f.Imports {
-			if path, _ := strconv.Unquote(imp.Path.Value); path == "tamarou.com/pvm/internal/parse" {
-				t.Errorf("%s imports %s", p, path)
-			}
-		}
-	}
-}
-
 // TestNodeInferImportsOnlyAPI: the walk imports no chart internal: it reads the parse through cst.Node alone.
 func TestNodeInferImportsOnlyAPI(t *testing.T) {
 	fs := token.NewFileSet()

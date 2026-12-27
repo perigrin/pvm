@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/perltest"
 )
 
@@ -20,7 +19,7 @@ var updateStd5k = flag.Bool("chart.update-std5k", false,
 	"rewrite testdata/std5k.pl from std5k")
 
 // std5kPath is the realistic input of spec §8: committed, and valid only
-// while recursive descent accepts it and perl compiles it.
+// while the chart accepts it and perl compiles it.
 var std5kPath = filepath.Join("testdata", "std5k.pl")
 
 // std5kLines is the file's floor, the same 5 kLOC as edit5k.pl.
@@ -170,19 +169,14 @@ func TestStd5kMatchesGenerator(t *testing.T) {
 	}
 }
 
-// TestStd5kIs5kLOCAndParsesClean: std5k.pl has at least 5,000 lines and
-// recursive descent refuses no node in it, so the speed ratio divides by real
-// parsing and not by a refusal.
-func TestStd5kIs5kLOCAndParsesClean(t *testing.T) {
+// TestStd5kIs5kLOC: std5k.pl has at least 5,000 lines.
+func TestStd5kIs5kLOC(t *testing.T) {
 	src, err := os.ReadFile(std5kPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n := bytes.Count(src, []byte("\n")); n < std5kLines {
 		t.Errorf("%s has %d lines, want at least %d", std5kPath, n, std5kLines)
-	}
-	if n := refused(parse.Parse(src)); n != 0 {
-		t.Errorf("%s parses with %d refused node(s), want 0", std5kPath, n)
 	}
 }
 
@@ -200,25 +194,13 @@ func TestStd5kHasNoCarriageReturns(t *testing.T) {
 }
 
 // TestStd5kCompiles: perl compiles std5k.pl, so it is Perl and not
-// something only internal/parse accepts.
+// something only the chart accepts.
 func TestStd5kCompiles(t *testing.T) {
 	p := perltest.Perl542(t)
 	out, err := p.Command("-c", std5kPath).CombinedOutput()
 	if err != nil {
 		t.Fatalf("perl -c %s: %v\n%s", std5kPath, err, out)
 	}
-}
-
-// refused counts the refused nodes under n.
-func refused(n *parse.Node) int {
-	total := 0
-	if n.Refused() {
-		total = 1
-	}
-	for _, c := range n.Children {
-		total += refused(c)
-	}
-	return total
 }
 
 // TestStd5kRecognized: the chart accepts std5k.pl (spec §9.3, checkpoint 1).

@@ -22,8 +22,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/perltest"
 	"tamarou.com/pvm/internal/types"
 )
@@ -514,7 +514,7 @@ func exemptionChecks(t *testing.T, exempt map[string]platformExemption) ([]strin
 			problems = append(problems, fmt.Sprintf("%s: no declaration: %v", key, err))
 			continue
 		}
-		sigs, errs := parse.DeclaredSignatures(tpm)
+		sigs, errs := declaredSignatures(tpm)
 		cands := sigs[name]
 		if len(errs) > 0 || len(cands) == 0 {
 			problems = append(problems, fmt.Sprintf("%s: its .tpm declares no such sub %v", key, errs))
@@ -649,7 +649,7 @@ func exemptForModule(t *testing.T, p perltest.Perl, module string, tpm []byte, b
 	if runtime.GOOS == "linux" {
 		return exempt
 	}
-	sigs, errs := parse.DeclaredSignatures(tpm)
+	sigs, errs := declaredSignatures(tpm)
 	if len(errs) != 0 {
 		return exempt
 	}
@@ -755,13 +755,29 @@ func oracleCallArgs(sigs map[string][]types.Signature, module string, exempt map
 	return args
 }
 
+// declaredSignatures is a .tpm source's typed signatures by sub name, one per candidate, over its packages, with the
+// errors the file states.
+func declaredSignatures(src []byte) (map[string][]types.Signature, []error) {
+	facts, err := tpm.ReadFacts(src)
+	if err != nil {
+		return nil, []error{err}
+	}
+	sigs := map[string][]types.Signature{}
+	for _, p := range facts.Packages {
+		for name, s := range p.Signatures {
+			sigs[name] = append(sigs[name], s...)
+		}
+	}
+	return sigs, facts.Errors
+}
+
 // returnTypeFailures has perl call each sub r.TPM declares, except those
 // exempt, with its call cases, and returns one line per returned value
 // the declared return type excludes, or why the oracle could not run.
 // Perl runs with its working directory, HOME and TMPDIR in a temp dir.
 func returnTypeFailures(t *testing.T, p perltest.Perl, r oracleRun) []string {
 	t.Helper()
-	sigs, errs := parse.DeclaredSignatures(r.TPM)
+	sigs, errs := declaredSignatures(r.TPM)
 	if len(errs) > 0 {
 		return []string{fmt.Sprintf("%s: declaration errors: %v", r.Module, errs)}
 	}
@@ -1523,7 +1539,7 @@ func TestFileBasenameFileparseAcceptsRegexSuffix(t *testing.T) {
 
 	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "File", "Basename.tpm"))
 	require.NoError(t, err)
-	sigs, errs := parse.DeclaredSignatures(tpm)
+	sigs, errs := declaredSignatures(tpm)
 	require.Empty(t, errs)
 	for _, s := range sigs["fileparse"] {
 		require.NotEmpty(t, s.Params)
@@ -1595,7 +1611,7 @@ func posixSignatures(t *testing.T) map[string][]types.Signature {
 	t.Helper()
 	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "POSIX.tpm"))
 	require.NoError(t, err)
-	sigs, errs := parse.DeclaredSignatures(tpm)
+	sigs, errs := declaredSignatures(tpm)
 	require.Empty(t, errs)
 	return sigs
 }
@@ -1752,8 +1768,8 @@ chdir $base;
 // posixProbeDeathFailsChildEnv tells TestPOSIXProbeDeathFailsChild to
 // run for real, simulating a probe script that dies mid-run, rather
 // than skip itself -- set only by TestPOSIXProbeDeathFails's
-// subprocess, following the pattern internal/parse/isolation_test.go
-// uses to test code that must fail the test rather than pass it.
+// subprocess, since a test that must fail can only fail in a process
+// of its own.
 const posixProbeDeathFailsChildEnv = "PVM_INFER_POSIX_PROBE_DEATH_CHILD"
 
 // TestPOSIXProbeDeathFailsChild calls posixScriptLines with a script
@@ -2407,7 +2423,7 @@ func TestOOModulesReturnTypes(t *testing.T) {
 func TestIOSelectTakesDocumentedHandles(t *testing.T) {
 	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "IO", "Select.tpm"))
 	require.NoError(t, err)
-	sigs, errs := parse.DeclaredSignatures(tpm)
+	sigs, errs := declaredSignatures(tpm)
 	require.Empty(t, errs)
 
 	// wantsDocumentedHandles asserts typ admits an IO::Handle object, a
@@ -2511,7 +2527,7 @@ func TestTieHashInheritedMethodsReturn(t *testing.T) {
 
 	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "Tie", "Hash.tpm"))
 	require.NoError(t, err)
-	sigs, errs := parse.DeclaredSignatures(tpm)
+	sigs, errs := declaredSignatures(tpm)
 	require.Empty(t, errs)
 
 	lines := strings.Split(strings.TrimRight(string(out), "\r\n"), "\n")
@@ -2604,11 +2620,12 @@ func TestGetoptLongHelpAndVersionMessageReturnBoolean(t *testing.T) {
 func declaredVariables(t *testing.T, module string) map[string]types.Param {
 	t.Helper()
 	rel := strings.ReplaceAll(module, "::", "/")
-	tpm, err := os.ReadFile(filepath.Join("..", "declarations", filepath.FromSlash(rel)+".tpm"))
+	src, err := os.ReadFile(filepath.Join("..", "declarations", filepath.FromSlash(rel)+".tpm"))
 	require.NoError(t, err)
-	vars, errs := parse.DeclaredVariables(tpm)
-	require.Empty(t, errs)
-	return vars
+	facts, err := tpm.ReadFacts(src)
+	require.NoError(t, err)
+	require.Empty(t, facts.Errors)
+	return facts.Packages[module].Variables
 }
 
 // TestConfigValuesFitDeclaredType: ruling 3 (perigrin, 2026-10-16).
@@ -2701,7 +2718,7 @@ func TestConfigReReturnsByContext(t *testing.T) {
 
 	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "Config.tpm"))
 	require.NoError(t, err)
-	sigs, errs := parse.DeclaredSignatures(tpm)
+	sigs, errs := declaredSignatures(tpm)
 	require.Empty(t, errs)
 	var sawList bool
 	for _, s := range sigs["config_re"] {
@@ -2725,7 +2742,7 @@ func TestTestMoreBailOutNeverCalled(t *testing.T) {
 	}
 	assert.NotEmpty(t, strings.TrimSpace(reason), "Test::More::BAIL_OUT is exempt without a reason")
 
-	sigs, errs := parse.DeclaredSignatures(func() []byte {
+	sigs, errs := declaredSignatures(func() []byte {
 		tpm, err := os.ReadFile(filepath.Join("..", "declarations", "Test", "More.tpm"))
 		require.NoError(t, err)
 		return tpm
@@ -2834,7 +2851,7 @@ func ioHandleSignatures(t *testing.T) map[string][]types.Signature {
 	t.Helper()
 	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "IO", "Handle.tpm"))
 	require.NoError(t, err)
-	sigs, errs := parse.DeclaredSignatures(tpm)
+	sigs, errs := declaredSignatures(tpm)
 	require.Empty(t, errs)
 	return sigs
 }
@@ -2940,7 +2957,7 @@ func TestIOExportersOracleStaysInScratch(t *testing.T) {
 func TestIOSocketConstructorTakesArgs(t *testing.T) {
 	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "IO", "Socket.tpm"))
 	require.NoError(t, err)
-	sigs, errs := parse.DeclaredSignatures(tpm)
+	sigs, errs := declaredSignatures(tpm)
 	require.Empty(t, errs)
 	cands, ok := sigs["new"]
 	require.True(t, ok, "IO::Socket.tpm does not declare new")
@@ -2959,7 +2976,7 @@ func TestIOSocketConstructorTakesArgs(t *testing.T) {
 func TestIOSocketMethodsReturnSocketOrUndef(t *testing.T) {
 	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "IO", "Socket.tpm"))
 	require.NoError(t, err)
-	sigs, errs := parse.DeclaredSignatures(tpm)
+	sigs, errs := declaredSignatures(tpm)
 	require.Empty(t, errs)
 	for _, name := range []string{"socket", "connect", "bind", "listen"} {
 		cands, ok := sigs[name]
@@ -2981,7 +2998,7 @@ func TestIOSocketMethodsReturnSocketOrUndef(t *testing.T) {
 func TestIOSocketSendFlagsOptional(t *testing.T) {
 	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "IO", "Socket.tpm"))
 	require.NoError(t, err)
-	sigs, errs := parse.DeclaredSignatures(tpm)
+	sigs, errs := declaredSignatures(tpm)
 	require.Empty(t, errs)
 	cands, ok := sigs["send"]
 	require.True(t, ok, "IO::Socket::send is not declared")
@@ -3001,7 +3018,7 @@ func TestIOSocketSendFlagsOptional(t *testing.T) {
 func TestSocketListContextUnpackers(t *testing.T) {
 	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "Socket.tpm"))
 	require.NoError(t, err)
-	sigs, errs := parse.DeclaredSignatures(tpm)
+	sigs, errs := declaredSignatures(tpm)
 	require.Empty(t, errs)
 	cands, ok := sigs["sockaddr_un"]
 	require.True(t, ok, "Socket::sockaddr_un is not declared")
@@ -3032,7 +3049,7 @@ func TestIOFileNewMissingFileReturnIsDeclared(t *testing.T) {
 
 	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "IO", "File.tpm"))
 	require.NoError(t, err)
-	sigs, errs := parse.DeclaredSignatures(tpm)
+	sigs, errs := declaredSignatures(tpm)
 	require.Empty(t, errs)
 	cands, ok := sigs["new"]
 	require.True(t, ok, "IO::File.tpm does not declare new")
@@ -3095,7 +3112,7 @@ func TestNoModuleIsAllExempt(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		sigs, errs := parse.DeclaredSignatures(src)
+		sigs, errs := declaredSignatures(src)
 		if len(errs) > 0 || len(sigs) == 0 {
 			// A declaration error is a different test's job to catch; a
 			// module with no declared subs has nothing to exempt.
@@ -3190,7 +3207,7 @@ func TestEveryMultiCandidateIsExercised(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		sigs, errs := parse.DeclaredSignatures(src)
+		sigs, errs := declaredSignatures(src)
 		if len(errs) > 0 {
 			return nil
 		}
