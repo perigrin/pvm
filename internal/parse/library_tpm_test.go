@@ -131,11 +131,9 @@ func TestLibraryTpmListop(t *testing.T) {
 // naming a class XS::Parse::Infix does not have is in error, naming its
 // module, and records no operator.
 func TestLibraryUnknownClassRefused(t *testing.T) {
-	saved := declarations
-	t.Cleanup(func() { declarations = saved })
 	for _, class := range []string{"NOSUCH", "ADDITION"} {
 		src := "package Coined;\nsub op :infix(" + class + ") (Int $x, Int $y) Int;\n"
-		declarations = layeredFS{top: fstest.MapFS{"declarations/Coined.tpm": {Data: []byte(src)}}, base: saved}
+		t.Cleanup(OverlayDeclarations(fstest.MapFS{"declarations/Coined.tpm": {Data: []byte(src)}}))
 		root := ParseWithLoader([]byte("use Coined;\n"), func(string) ([]byte, bool) { return nil, false })
 		want := "Coined: sub op: unknown operator class \"" + class + "\""
 		if errs := DeclarationErrors(root); len(errs) != 1 || errs[0].Error() != want {
@@ -152,11 +150,9 @@ func TestLibraryUnknownClassRefused(t *testing.T) {
 // operator may join any operator's level by `:equiv`, including the levels
 // XS::Parse::Infix classes no operator at, and binds as that operator does.
 func TestLibraryOperatorMayUseAnyLevel(t *testing.T) {
-	saved := declarations
-	t.Cleanup(func() { declarations = saved })
 	for _, level := range []string{"&", "|", "^", "<<", ">>", "..", "...", "+"} {
 		src := "package Anywhere;\nsub ⊕ :infix :equiv(" + level + ") (Int $x, Int $y) Int;\n"
-		declarations = layeredFS{top: fstest.MapFS{"declarations/Anywhere.tpm": {Data: []byte(src)}}, base: saved}
+		t.Cleanup(OverlayDeclarations(fstest.MapFS{"declarations/Anywhere.tpm": {Data: []byte(src)}}))
 		if errs := DeclarationErrors(ParseWithLoader([]byte("use Anywhere;\n"), noModules)); len(errs) > 0 {
 			t.Errorf("%s: %v", level, errs)
 			continue
@@ -209,9 +205,8 @@ func lastStatementGrouping(t *testing.T, src string) string {
 // `plus :infix(ADD)`, groups as `+` does.
 func TestLibraryOperatorParses(t *testing.T) {
 	useLibraryFixture(t)
-	saved := declarations
 	src := "package Between;\nsub ⊕ :infix :tighter(+) :looser(*) :assoc(left) (Num $x, Num $y) Num;\n"
-	declarations = layeredFS{top: fstest.MapFS{"declarations/Between.tpm": {Data: []byte(src)}}, base: saved}
+	t.Cleanup(OverlayDeclarations(fstest.MapFS{"declarations/Between.tpm": {Data: []byte(src)}}))
 	for src, want := range map[string]string{
 		"use Between;\n1 + 2 ⊕ 3 * 4;":          "(1 + (2 ⊕ (3 * 4)))",
 		"use Between;\n1 * 2 ⊕ 3 + 4;":          "(((1 * 2) ⊕ 3) + 4)",
@@ -241,10 +236,8 @@ func hasBinary(n *Node, op string) bool {
 // the operators, and its operator is none; so is a library whose
 // operators derive no order with those of a library already in scope.
 func TestLibraryOperatorErrors(t *testing.T) {
-	saved := declarations
-	t.Cleanup(func() { declarations = saved })
 	library := func(line string) {
-		declarations = layeredFS{top: fstest.MapFS{"declarations/Lib.tpm": {Data: []byte("package Lib;\n" + line + "\n")}}, base: saved}
+		t.Cleanup(OverlayDeclarations(fstest.MapFS{"declarations/Lib.tpm": {Data: []byte("package Lib;\n" + line + "\n")}}))
 	}
 	library("sub ⊕ :infix :tighter(+) :looser(*) :assoc(left) (Num $x, Num $y) Num;")
 	for _, src := range []string{"1 ⊕ 2;", "use Lib ();\n1 ⊕ 2;", "1 ⊕ 2;\nuse Lib;"} {
@@ -288,10 +281,10 @@ func TestLibraryOperatorErrors(t *testing.T) {
 	// Two libraries each in order alone, and not together: the second
 	// one's import is the error, and brings no operator.
 	line := " :infix :tighter(+) :looser(*) (Num $x, Num $y) Num;\n"
-	declarations = layeredFS{top: fstest.MapFS{
+	t.Cleanup(OverlayDeclarations(fstest.MapFS{
 		"declarations/A.tpm": {Data: []byte("package A;\nsub ⊕" + line)},
 		"declarations/B.tpm": {Data: []byte("package B;\nsub ⊗" + line)},
-	}, base: saved}
+	}))
 	root = ParseWithLoader([]byte("use A;\nuse B;\n1 ⊕ 2;\n1 ⊗ 3;"), noModules)
 	want = "B: precedence relations leave ⊕, ⊗ unordered"
 	if errs := DeclarationErrors(root); len(errs) != 1 || errs[0].Error() != want {
@@ -464,7 +457,6 @@ func TestLibraryTpmDeclarationErrors(t *testing.T) {
 	if errs := DeclarationErrors(ParseWithLoader([]byte("use My::Lib;\n"), noModules)); len(errs) > 0 {
 		t.Errorf("My::Lib: %v", errs)
 	}
-	saved := declarations
 	for line, want := range map[string]string{
 		"sub f (Strng $x);":        `sub f: unknown type name "Strng"`,
 		"sub f (Str @a);":          "sub f: slurpy @a has a bare element type Str; write a container type, List[Str] @a",
@@ -472,13 +464,12 @@ func TestLibraryTpmDeclarationErrors(t *testing.T) {
 		"sub f (Array @a);":        `sub f: container type Array with flattening sigil @a; a parameter that takes the caller's container is Array \@a`,
 		"multi sub f (Int $a, Num $b);\nmulti sub f (Num $a, Int $b);": "sub f: candidates (Int $a, Num $b) and (Num $a, Int $b) are ambiguous for (Int, Int)",
 	} {
-		declarations = layeredFS{top: fstest.MapFS{"declarations/My/Bad.tpm": {Data: []byte("package My::Bad;\n" + line + "\n")}}, base: saved}
+		t.Cleanup(OverlayDeclarations(fstest.MapFS{"declarations/My/Bad.tpm": {Data: []byte("package My::Bad;\n" + line + "\n")}}))
 		errs := DeclarationErrors(ParseWithLoader([]byte("use My::Bad;\n"), noModules))
 		if want = "My::Bad: " + want; len(errs) != 1 || errs[0].Error() != want {
 			t.Errorf("%q: got %v, want %q", line, errs, want)
 		}
 	}
-	declarations = saved
 }
 
 // TestLibraryTpmDefaultsCallBuiltinsParenless: a library `.tpm`'s defaults
@@ -569,7 +560,7 @@ func TestLibraryCoreClassNameRefused(t *testing.T) {
 	if facts := readLibraryDeclaration([]byte("package Lib;\nsub ⊕ :infix(ADD) (Num $x, Num $y) Num;\n"), nil); len(facts.errs) > 0 || len(facts.operators) != 1 {
 		t.Errorf(":infix(ADD): errors %v, operators %+v; want it read", facts.errs, facts.operators)
 	}
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}

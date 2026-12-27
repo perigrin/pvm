@@ -13,11 +13,11 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+	"unicode/utf8"
 	"unsafe"
 
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/lexer"
-	"tamarou.com/pvm/internal/parse"
 )
 
 // Lex is Map over Tokenize's tokens of src.
@@ -869,10 +869,60 @@ func constantHeredoc(tx string) bool {
 	return strings.HasPrefix(tx, `\`) || strings.HasPrefix(strings.TrimLeft(tx, " \t"), "'")
 }
 
+// IsReadlineTerm reports whether a Readline token's text is `<FH>`, `<$fh>` or `<>`.
+//
+// Angle-delimited is not enough -- `<*.c>` is a GLOB, a different op, and
+// reporting a readline there is a claim perl contradicts. Measured on 5.42.0:
+//
+//	<>          readline      <*.c>       glob
+//	<$fh>       readline      <$h{x}>     glob
+//	<FH>        readline      <a b>       glob
+//	<STDIN>     readline
+//	<My::Handle> readline
+//
+// The rule perl applies: readline iff the content is empty, a plain
+// `$scalar`, or a bareword identifier. Anything else -- a subscript, a
+// space, a metacharacter -- is a glob pattern.
+func IsReadlineTerm(text string) bool {
+	if len(text) < 2 || text[0] != '<' || text[len(text)-1] != '>' {
+		return false
+	}
+	inner := text[1 : len(text)-1]
+	if inner == "" {
+		return true // <>
+	}
+	if inner[0] == '$' {
+		inner = inner[1:]
+		if inner == "" {
+			return false // `<$>` is not a handle
+		}
+	}
+	// A bareword identifier, `::` allowed for a package-qualified handle.
+	//
+	// Runes, not bytes. `use utf8` widens the identifier class, and
+	// t/uni/readline.t reads `<hòฟ>` -- which perl compiles to readline,
+	// measured. An ASCII-only loop calls that a glob and loses the site.
+	// A single `:` is accepted, not only `::`. Measured: `<a:b>` compiles to
+	// readline, so perl's rule here is looser than its rule for a package
+	// name and this follows perl rather than the tidier guess.
+	for _, r := range inner {
+		switch {
+		case r == '_' || r == ':':
+		case r < utf8.RuneSelf:
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+				return false
+			}
+		case !unicode.IsLetter(r) && !unicode.IsDigit(r):
+			return false
+		}
+	}
+	return true
+}
+
 // prefix is a variable's sigil (`#` for `$#`), a quote's class (its opening
 // quote, or its operator: `Q` for qq, `y` for tr), grammar.ConstantString for a "…", heredoc opener or readline
 // toke.c returns as THING, a number's versionShape or grammar.PackageName for a word ending in ::; 0 for anything else.
-// shortcut: a readline's name is read as parse.IsReadlineTerm reads it, non-ASCII letters included, where toke.c takes
+// shortcut: a readline's name is read as IsReadlineTerm reads it, non-ASCII letters included, where toke.c takes
 // them only under use utf8; upgrade if a file globs a non-ASCII name without it.
 func prefix(k lexer.Kind, tx string, next byte) byte {
 	switch {
@@ -886,7 +936,7 @@ func prefix(k lexer.Kind, tx string, next byte) byte {
 		return grammar.PackageName
 	case k == lexer.Word && tx[0] == 'C' && len(tx) > 6 && tx[:6] == "CORE::" && keywords[tx[6:]]:
 		return grammar.CoreQualified
-	case k == lexer.HeredocOpen && constantHeredoc(tx), k == lexer.Readline && (tx == "<<>>" || parse.IsReadlineTerm(tx)),
+	case k == lexer.HeredocOpen && constantHeredoc(tx), k == lexer.Readline && (tx == "<<>>" || IsReadlineTerm(tx)),
 		k == lexer.Quote && tx != "" && tx[0] == '"' && constantDoubleQuote(tx):
 		return grammar.ConstantString
 	case k != lexer.Quote || tx == "":

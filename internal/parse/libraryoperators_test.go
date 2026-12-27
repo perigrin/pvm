@@ -47,10 +47,8 @@ func TestLibraryOperatorsExport(t *testing.T) {
 // no infix operator, and none panics.
 func TestLibraryOperatorsExportBringsNoneWithoutInfixUse(t *testing.T) {
 	useLibraryFixture(t)
-	saved := declarations
-	t.Cleanup(func() { declarations = saved })
 	decl := "package Unary;\nsub ! :prefix (Scalar $x) Boolean;\nsub ++ :postfix (Scalar $x) Scalar;\n"
-	declarations = layeredFS{top: fstest.MapFS{"declarations/Unary.tpm": {Data: []byte(decl)}}, base: saved}
+	t.Cleanup(OverlayDeclarations(fstest.MapFS{"declarations/Unary.tpm": {Data: []byte(decl)}}))
 	for _, src := range []string{
 		"use Unary;\n1;", "require My::Lib;\n1;", "use No::Such::Module;\n1;", "BEGIN { require My::Lib; }\n1;",
 	} {

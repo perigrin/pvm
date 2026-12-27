@@ -324,7 +324,7 @@ func handKeptDifferences(tables, core map[string][]string) []string {
 // TestLexerHandKeptTablesAgainstCORE: lexer-hand-kept-tables.txt names, for each of the five tables, the CORE.tpm fact
 // it mirrors, and its difference lines are those the run finds, no more and no fewer.
 func TestLexerHandKeptTablesAgainstCORE(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join(repoRoot, "internal", "parse", "declarations", "CORE.tpm"))
+	src, err := os.ReadFile(filepath.Join(repoRoot, "internal", "declarations", "CORE.tpm"))
 	if err != nil {
 		t.Fatal(err)
 	}

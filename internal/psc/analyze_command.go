@@ -17,8 +17,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"tamarou.com/pvm/internal/chart/cst"
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/parse"
 )
 
 func newAnalyzeCommand() *cobra.Command {
@@ -81,7 +81,7 @@ func isPerlFile(path string) bool {
 // analyzeFile analyses the file at path with c and prints to w the modules its use, no and require statements name. Of a
 // file the chart refuses those are the ones use and no name before the refusal, which goes to errW and is errDiagnostics.
 func analyzeFile(w, errW io.Writer, c *chartChecker, path string) error {
-	source, err := parse.ReadSource(path)
+	source, err := load.ReadSource(path)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
 	}

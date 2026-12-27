@@ -140,8 +140,6 @@ func TestArityRefusalDieDefaultIsRequired(t *testing.T) {
 // check` reports it ("Call sites"). Measured on 5.42.0 with a module M
 // exporting `sub f { }`, `use M; f(1, 2, 3)` compiles.
 func TestArityRefusalLeavesUnprototypedCallsAlone(t *testing.T) {
-	saved := declarations
-	defer func() { declarations = saved }()
 	none := func(string) ([]byte, bool) { return nil, false }
 	for _, tc := range []struct {
 		name string
@@ -154,7 +152,7 @@ func TestArityRefusalLeavesUnprototypedCallsAlone(t *testing.T) {
 		{".tpm", fstest.MapFS{"declarations/M.tpm": {Data: []byte(
 			"package M;\nour @EXPORT = qw(f);\nmulti sub f (Int $x) Int;\nmulti sub f (Int $x, Int $y) Int;\n")}}, none},
 	} {
-		declarations = layeredFS{top: tc.decl, base: saved}
+		t.Cleanup(OverlayDeclarations(tc.decl))
 		for _, src := range []string{"use M; f();\n", "use M; f(1, 2, 3);\n"} {
 			if got := refusalsIn(ParseWithLoader([]byte(src), tc.load)); len(got) > 0 {
 				t.Errorf("%s: %q refused %v; perl compiles it", tc.name, src, got)
@@ -192,8 +190,6 @@ func TestPrototypeArityPerlRefusesIsRefused(t *testing.T) {
 // the file does. Measured on 5.42.0 with a module M exporting `sub two
 // ($$) { }`, `use M; two(1)` dies "Not enough arguments for M::two".
 func TestPrototypeArityFromModuleSource(t *testing.T) {
-	saved := declarations
-	defer func() { declarations = saved }()
 	none := func(string) ([]byte, bool) { return nil, false }
 	for _, tc := range []struct {
 		name string
@@ -206,7 +202,7 @@ func TestPrototypeArityFromModuleSource(t *testing.T) {
 		{".tpm", fstest.MapFS{"declarations/M.tpm": {Data: []byte(
 			"package M;\nsub two :export (Int $x, Int $y) Int;\n")}}, none},
 	} {
-		declarations = layeredFS{top: tc.decl, base: saved}
+		t.Cleanup(OverlayDeclarations(tc.decl))
 		if got := refusalsIn(ParseWithLoader([]byte("use M; two(1);\n"), tc.load)); len(got) != 1 || got[0] != CallArity {
 			t.Errorf("%s: two(1) refusals %v, want one %s", tc.name, got, CallArity)
 		}

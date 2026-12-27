@@ -47,7 +47,7 @@ declaration can describe them, and they stay refusals (perigrin).
 
 A declaration file is named for its module with the `.tpm` extension:
 `Moose::Role` lives at `Moose/Role.tpm`. The files are embedded in the
-binary under `internal/parse/declarations/`. When a module has a
+binary under `internal/declarations/`. When a module has a
 declaration, the resolver reads it **instead of** the module's source,
 whether or not the module is installed.
 

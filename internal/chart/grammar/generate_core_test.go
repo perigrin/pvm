@@ -17,7 +17,7 @@ import (
 	"tamarou.com/pvm/internal/lexer"
 )
 
-const corePath = "../../parse/declarations/CORE.tpm"
+const corePath = "../../declarations/CORE.tpm"
 
 // coreSource is CORE.tpm as shipped.
 func coreSource(t *testing.T) string {

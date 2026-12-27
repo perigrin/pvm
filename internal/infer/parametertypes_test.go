@@ -233,7 +233,7 @@ func TestOracleCasesFitDeclaredParameters(t *testing.T) {
 	for _, module := range perltest.AllHeld() {
 		t.Run(module, func(t *testing.T) {
 			rel := strings.ReplaceAll(module, "::", "/")
-			tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", filepath.FromSlash(rel)+".tpm"))
+			tpm, err := os.ReadFile(filepath.Join("..", "declarations", filepath.FromSlash(rel)+".tpm"))
 			require.NoError(t, err, "%s: no declaration", module)
 			cases, err := filepath.Abs(filepath.Join("testdata", "oracle", strings.ReplaceAll(module, "::", "-")+".pl"))
 			require.NoError(t, err)
@@ -259,7 +259,7 @@ func TestOracleCasesFitDeclaredParameters(t *testing.T) {
 // with a warning, but that is not exercised here.
 func TestFileStatTakesHandles(t *testing.T) {
 	p := perltest.Perl542(t)
-	tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", "File", "stat.tpm"))
+	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "File", "stat.tpm"))
 	require.NoError(t, err)
 	cases, err := filepath.Abs(filepath.Join("testdata", "oracle", "File-stat.pl"))
 	require.NoError(t, err)
@@ -286,7 +286,7 @@ func TestFileStatTakesHandles(t *testing.T) {
 // and keeps only the first argument's misfits.
 func TestFileStatCandoTakesArrayRef(t *testing.T) {
 	p := perltest.Perl542(t)
-	tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", "File", "stat.tpm"))
+	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "File", "stat.tpm"))
 	require.NoError(t, err)
 	cases, err := filepath.Abs(filepath.Join("testdata", "oracle", "File-stat.pl"))
 	require.NoError(t, err)
@@ -305,7 +305,7 @@ func TestFileStatCandoTakesArrayRef(t *testing.T) {
 // directory.
 func TestCwdChdirTakesAHandle(t *testing.T) {
 	p := perltest.Perl542(t)
-	tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", "Cwd.tpm"))
+	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "Cwd.tpm"))
 	require.NoError(t, err)
 	cases, err := filepath.Abs(filepath.Join("testdata", "oracle", "Cwd.pl"))
 	require.NoError(t, err)
@@ -331,7 +331,7 @@ func splitModuleSub(key string) (module, sub string) {
 func pendingOracleRun(t *testing.T, p perltest.Perl, module string) oracleRun {
 	t.Helper()
 	rel := strings.ReplaceAll(module, "::", "/")
-	tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", filepath.FromSlash(rel)+".tpm"))
+	tpm, err := os.ReadFile(filepath.Join("..", "declarations", filepath.FromSlash(rel)+".tpm"))
 	require.NoError(t, err, "%s: no declaration", module)
 	cases, err := filepath.Abs(filepath.Join("testdata", "oracle", strings.ReplaceAll(module, "::", "-")+".pl"))
 	require.NoError(t, err)

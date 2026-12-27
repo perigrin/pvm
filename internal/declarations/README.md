@@ -6,7 +6,7 @@ name: `Moose::Role` is `Moose/Role.tpm`. `CORE.tpm` is the builtin table, and
 the source of the chart parser's generated tables: its builtin and operator
 classes and its precedence (`make chart-tables`).
 
-The files are embedded in the binary (`../declarations.go`), so adding one
+The files are embedded in the binary (`declarations.go`), so adding one
 here ships it.
 
 ## The syntax
@@ -44,7 +44,7 @@ attributes. The chart (`internal/chart/tpm`) reads them with perly's grammar
 extended with the declaration forms, and its fact reader refuses a file
 holding any other statement whole.
 
-[RFC 0001](../../../docs/rfcs/0001-type-libraries.md) is the reference for
+[RFC 0001](../../docs/rfcs/0001-type-libraries.md) is the reference for
 the syntax. Its Design sections cover:
 
 - **Declared syntax** and **Typed Perl, in `.tpm` only**: the form of a
@@ -65,12 +65,12 @@ beside the declarations. Tests hold every file to that, running perl (psc
 itself never does):
 
 - **Prototypes:** each declared prototype equals `prototype()` for that sub
-  (`Test*Prototypes` in `../heldtoperl_test.go`).
+  (`Test*Prototypes` in `../parse/heldtoperl_test.go`).
 - **Exports:** the `:export` and `:export_ok` marks equal the module's
   `@EXPORT`, `@EXPORT_OK` and `%EXPORT_TAGS` (`Test*Exports` in the same
   file).
 - **Return types:** the call cases in
-  [`internal/infer/testdata/oracle/`](../../infer/testdata/oracle/README.md)
+  [`internal/infer/testdata/oracle/`](../infer/testdata/oracle/README.md)
   are run under perl, and each observed type must be declared
   (`Test*ReturnTypes`).
 - **Parameter types:** each case's arguments must fit the declared

@@ -67,7 +67,7 @@ func TestEmbeddedTPMGrammarMatchBuild(t *testing.T) {
 	if !reflect.DeepEqual(loaded.g, fresh.g) || loaded.perly != fresh.perly {
 		t.Error("the loaded .tpm grammar's rules, classes or levels differ from the fresh build's")
 	}
-	src, err := os.ReadFile("../../parse/declarations/Carp.tpm")
+	src, err := os.ReadFile("../../declarations/Carp.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -25,7 +25,7 @@ import (
 )
 
 func main() {
-	declarations := os.DirFS(filepath.Join("internal", "parse", "declarations"))
+	declarations := os.DirFS(filepath.Join("internal", "declarations"))
 	core, err := fs.ReadFile(declarations, "CORE.tpm")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "chart-tables: %v\n", err)

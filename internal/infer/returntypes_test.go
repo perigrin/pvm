@@ -509,7 +509,7 @@ func exemptionChecks(t *testing.T, exempt map[string]platformExemption) ([]strin
 		e := exempt[key]
 		idx := strings.LastIndex(key, "::")
 		module, name := key[:idx], key[idx+2:]
-		tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", filepath.FromSlash(strings.ReplaceAll(module, "::", "/"))+".tpm"))
+		tpm, err := os.ReadFile(filepath.Join("..", "declarations", filepath.FromSlash(strings.ReplaceAll(module, "::", "/"))+".tpm"))
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("%s: no declaration: %v", key, err))
 			continue
@@ -621,7 +621,7 @@ func holdReturnTypes(t *testing.T, modules ...string) {
 	p := perltest.Perl542(t)
 	for _, module := range modules {
 		rel := strings.ReplaceAll(module, "::", "/")
-		tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", filepath.FromSlash(rel)+".tpm"))
+		tpm, err := os.ReadFile(filepath.Join("..", "declarations", filepath.FromSlash(rel)+".tpm"))
 		if err != nil {
 			t.Errorf("%s: no declaration: %v", module, err)
 			continue
@@ -1418,7 +1418,7 @@ func TestPurePerlExportersReturnTypes(t *testing.T) {
 // TestPurePerlExportersReturnTypes's Getopt::Std run).
 func TestGetoptStdReturnsHashName(t *testing.T) {
 	p := perltest.Perl542(t)
-	tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", "Getopt", "Std.tpm"))
+	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "Getopt", "Std.tpm"))
 	require.NoError(t, err)
 	cases, err := filepath.Abs(filepath.Join("testdata", "oracle", "Getopt-Std-hashref.pl"))
 	require.NoError(t, err)
@@ -1466,7 +1466,7 @@ func moduleFailures(t *testing.T, module string) []string {
 	t.Helper()
 	p := perltest.Perl542(t)
 	rel := strings.ReplaceAll(module, "::", "/")
-	tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", filepath.FromSlash(rel)+".tpm"))
+	tpm, err := os.ReadFile(filepath.Join("..", "declarations", filepath.FromSlash(rel)+".tpm"))
 	require.NoError(t, err)
 	cases, err := filepath.Abs(filepath.Join("testdata", "oracle", strings.ReplaceAll(module, "::", "-")+".pl"))
 	require.NoError(t, err)
@@ -1521,7 +1521,7 @@ func TestFileBasenameFileparseAcceptsRegexSuffix(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "baz|/foo/bar/|.txt", strings.TrimSpace(string(out)))
 
-	tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", "File", "Basename.tpm"))
+	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "File", "Basename.tpm"))
 	require.NoError(t, err)
 	sigs, errs := parse.DeclaredSignatures(tpm)
 	require.Empty(t, errs)
@@ -1593,7 +1593,7 @@ func TestPurePerlExportersOracleStaysInScratch(t *testing.T) {
 // posixSignatures parses POSIX.tpm, failing t on any declaration error.
 func posixSignatures(t *testing.T) map[string][]types.Signature {
 	t.Helper()
-	tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", "POSIX.tpm"))
+	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "POSIX.tpm"))
 	require.NoError(t, err)
 	sigs, errs := parse.DeclaredSignatures(tpm)
 	require.Empty(t, errs)
@@ -2382,7 +2382,7 @@ func TestOOModulesReturnTypes(t *testing.T) {
 	p := perltest.Perl542(t)
 	for _, module := range perltest.OOModules {
 		rel := strings.ReplaceAll(module, "::", "/")
-		tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", filepath.FromSlash(rel)+".tpm"))
+		tpm, err := os.ReadFile(filepath.Join("..", "declarations", filepath.FromSlash(rel)+".tpm"))
 		if err != nil {
 			t.Errorf("%s: no declaration: %v", module, err)
 			continue
@@ -2405,7 +2405,7 @@ func TestOOModulesReturnTypes(t *testing.T) {
 // 0, IO::Handle, ARRAY -- each of BlessedRef, Int and ArrayRef must be
 // admitted, which FileHandle (Glob|GlobRef|IO) alone excludes.
 func TestIOSelectTakesDocumentedHandles(t *testing.T) {
-	tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", "IO", "Select.tpm"))
+	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "IO", "Select.tpm"))
 	require.NoError(t, err)
 	sigs, errs := parse.DeclaredSignatures(tpm)
 	require.Empty(t, errs)
@@ -2509,7 +2509,7 @@ func TestTieHashInheritedMethodsReturn(t *testing.T) {
 	out, err := p.Command("-e", tieHashInheritedScript).Output()
 	require.NoError(t, err)
 
-	tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", "Tie", "Hash.tpm"))
+	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "Tie", "Hash.tpm"))
 	require.NoError(t, err)
 	sigs, errs := parse.DeclaredSignatures(tpm)
 	require.Empty(t, errs)
@@ -2604,7 +2604,7 @@ func TestGetoptLongHelpAndVersionMessageReturnBoolean(t *testing.T) {
 func declaredVariables(t *testing.T, module string) map[string]types.Param {
 	t.Helper()
 	rel := strings.ReplaceAll(module, "::", "/")
-	tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", filepath.FromSlash(rel)+".tpm"))
+	tpm, err := os.ReadFile(filepath.Join("..", "declarations", filepath.FromSlash(rel)+".tpm"))
 	require.NoError(t, err)
 	vars, errs := parse.DeclaredVariables(tpm)
 	require.Empty(t, errs)
@@ -2699,7 +2699,7 @@ func TestConfigReReturnsByContext(t *testing.T) {
 	require.Greater(t, n, 1, "the probe pattern must match more than one %%Config key for list and scalar context to differ")
 	assert.Equal(t, parts[0], parts[1], "scalar context must return the match count, as list context's element count does")
 
-	tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", "Config.tpm"))
+	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "Config.tpm"))
 	require.NoError(t, err)
 	sigs, errs := parse.DeclaredSignatures(tpm)
 	require.Empty(t, errs)
@@ -2726,7 +2726,7 @@ func TestTestMoreBailOutNeverCalled(t *testing.T) {
 	assert.NotEmpty(t, strings.TrimSpace(reason), "Test::More::BAIL_OUT is exempt without a reason")
 
 	sigs, errs := parse.DeclaredSignatures(func() []byte {
-		tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", "Test", "More.tpm"))
+		tpm, err := os.ReadFile(filepath.Join("..", "declarations", "Test", "More.tpm"))
 		require.NoError(t, err)
 		return tpm
 	}())
@@ -2832,7 +2832,7 @@ func TestFileStatMissingFileReturnIsDeclared(t *testing.T) {
 // t on any declaration error.
 func ioHandleSignatures(t *testing.T) map[string][]types.Signature {
 	t.Helper()
-	tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", "IO", "Handle.tpm"))
+	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "IO", "Handle.tpm"))
 	require.NoError(t, err)
 	sigs, errs := parse.DeclaredSignatures(tpm)
 	require.Empty(t, errs)
@@ -2938,7 +2938,7 @@ func TestIOExportersOracleStaysInScratch(t *testing.T) {
 // pass of IO/Socket.tpm declared new taking only its class name
 // (01a15ac0, IO::Socket finding 1).
 func TestIOSocketConstructorTakesArgs(t *testing.T) {
-	tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", "IO", "Socket.tpm"))
+	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "IO", "Socket.tpm"))
 	require.NoError(t, err)
 	sigs, errs := parse.DeclaredSignatures(tpm)
 	require.Empty(t, errs)
@@ -2957,7 +2957,7 @@ func TestIOSocketConstructorTakesArgs(t *testing.T) {
 // the core Boolean a prior pass of IO/Socket.tpm declared instead
 // (01a15ac0, IO::Socket finding 2).
 func TestIOSocketMethodsReturnSocketOrUndef(t *testing.T) {
-	tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", "IO", "Socket.tpm"))
+	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "IO", "Socket.tpm"))
 	require.NoError(t, err)
 	sigs, errs := parse.DeclaredSignatures(tpm)
 	require.Empty(t, errs)
@@ -2979,7 +2979,7 @@ func TestIOSocketMethodsReturnSocketOrUndef(t *testing.T) {
 // $sock->send("hi") returns 2), not the required parameter a prior pass
 // of IO/Socket.tpm declared (01a15ac0, IO::Socket finding 5).
 func TestIOSocketSendFlagsOptional(t *testing.T) {
-	tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", "IO", "Socket.tpm"))
+	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "IO", "Socket.tpm"))
 	require.NoError(t, err)
 	sigs, errs := parse.DeclaredSignatures(tpm)
 	require.Empty(t, errs)
@@ -2999,7 +2999,7 @@ func TestIOSocketSendFlagsOptional(t *testing.T) {
 // beside its scalar (pack) one -- left as a single scalar-only
 // candidate by a prior pass of Socket.tpm (01a15ac0, Socket finding 4).
 func TestSocketListContextUnpackers(t *testing.T) {
-	tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", "Socket.tpm"))
+	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "Socket.tpm"))
 	require.NoError(t, err)
 	sigs, errs := parse.DeclaredSignatures(tpm)
 	require.Empty(t, errs)
@@ -3030,7 +3030,7 @@ func TestIOFileNewMissingFileReturnIsDeclared(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "undef", string(out), "IO::File->new on a missing file should return undef, not die or succeed")
 
-	tpm, err := os.ReadFile(filepath.Join("..", "parse", "declarations", "IO", "File.tpm"))
+	tpm, err := os.ReadFile(filepath.Join("..", "declarations", "IO", "File.tpm"))
 	require.NoError(t, err)
 	sigs, errs := parse.DeclaredSignatures(tpm)
 	require.Empty(t, errs)
@@ -3076,7 +3076,7 @@ func exemptMapFor(module string) map[string]string {
 // allowlist proves this test would otherwise miss: XSLoader stays green
 // only because it is named here.
 func TestNoModuleIsAllExempt(t *testing.T) {
-	root := filepath.Join("..", "parse", "declarations")
+	root := filepath.Join("..", "declarations")
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, walkErr error) error {
 		if walkErr != nil || d.IsDir() || !strings.HasSuffix(path, ".tpm") {
 			return walkErr
@@ -3170,7 +3170,7 @@ func caseArities(t *testing.T, p perltest.Perl, module, casesPath string) map[st
 // value, never every one.
 func TestEveryMultiCandidateIsExercised(t *testing.T) {
 	p := perltest.Perl542(t)
-	root := filepath.Join("..", "parse", "declarations")
+	root := filepath.Join("..", "declarations")
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, walkErr error) error {
 		if walkErr != nil || d.IsDir() || !strings.HasSuffix(path, ".tpm") {
 			return walkErr

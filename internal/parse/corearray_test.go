@@ -69,7 +69,7 @@ func TestCoreKeysValuesMatchMeasuredSignatures(t *testing.T) {
 		"keys":   {1, []types.Type{types.Hash | types.Array}, types.List},
 		"values": {1, []types.Type{types.Hash | types.Array}, types.List},
 	}
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestCoreKeysScalarContextIsCount(t *testing.T) {
 // @list) Boolean` (perigrin, 2026-10-05; RFC 0001 "The scalar container"),
 // whose types derive perl's `\&@`.
 func TestCoreAllAnyDeriveRefAmpAt(t *testing.T) {
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestCoreKeysValuesRefuseScalar(t *testing.T) {
 // builtins issue, so CORE.tpm declares it once -- one plain line, or a set
 // of multi candidates, never both and never two plain lines.
 func TestCoreEachDeclaredOnce(t *testing.T) {
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestCoreReverseScalarDefaultsToTopic(t *testing.T) {
 			t.Errorf("reverse in %v context takes %+v; want %+v", s.Answers(), s.Params, w)
 		}
 	}
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}

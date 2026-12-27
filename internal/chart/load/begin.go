@@ -20,8 +20,8 @@ import (
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/chart/tpm"
+	"tamarou.com/pvm/internal/declarations"
 	"tamarou.com/pvm/internal/lexer"
-	"tamarou.com/pvm/internal/parse"
 )
 
 // File is a file's forest built before any scope (M1a residual A4): lexed, recognized un-narrowed, since no library
@@ -133,7 +133,7 @@ func (f *File) Load(dirs ...string) *Result {
 // does on the invocation's @INC (inc) after the embedded `.tpm` files. Of a file the chart refuses, the
 // use statements and BEGIN blocks before the refused byte are resolved, and each later one is a gap.
 func (f *File) LoadINC(inc INC) *Result {
-	return newSession(inc, parse.DeclarationFile).loadFile(f)
+	return newSession(inc, declarations.DeclarationFile).loadFile(f)
 }
 
 // loadFile is Load's work: the file's statements, as the top-level file's. What a module defines in the package in

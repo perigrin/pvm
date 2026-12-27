@@ -13,7 +13,7 @@ import (
 	"tamarou.com/pvm/internal/chart/grammar"
 )
 
-const corePath = "../../../../parse/declarations/CORE.tpm"
+const corePath = "../../../../declarations/CORE.tpm"
 
 // TestChartTablesRefusesUnreadableCORE: a CORE.tpm holding a statement the .tpm grammar reads no declaration in, so
 // the committed derivation cannot read it, makes generate exit non-zero, say so, and leave the directory as it was;

@@ -35,7 +35,7 @@ func systemFlowBuiltins(t *testing.T) []string {
 // TestCoreSystemFlowBuiltinsTyped: every user, network, socket, IPC and
 // control-flow builtin has a typed CORE.tpm line.
 func TestCoreSystemFlowBuiltinsTyped(t *testing.T) {
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestCoreEveryPrototypedLineIsTyped(t *testing.T) {
 	if len(perl) != 188 {
 		t.Fatalf("perl prototypes %d builtins; measured 188", len(perl))
 	}
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestCoreEveryPrototypedLineIsTyped(t *testing.T) {
 // or catch typed it reports that line.
 func TestCoreEveryLineCheckExemptsOnlyPrototypeOnlyLines(t *testing.T) {
 	perl := perlPrototypes(t)
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}

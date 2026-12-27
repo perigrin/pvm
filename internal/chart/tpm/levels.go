@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/grammar"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -51,7 +50,7 @@ var coreClasses = map[string]bool{"BITAND": true, "BITOR": true, "SHIFT": true, 
 // between `<<` and the relational level, a list operator (LSTOP) below `,` and above `not`, and a term tighter than
 // `->`. CORE.tpm's relations alone leave `,` and `not` unordered; these complete the order, as RD's shapeRelations do.
 // The named-unary level's members are core's named unaries, each a sub it declares (GrammarBuiltins, typed or by
-// prototype alone) that `:unary` states or its prototype makes a named unary (parse.ShapeOf, as RD's deriveShapes),
+// prototype alone) that `:unary` states or its prototype makes a named unary (shapeOf, as RD's deriveShapes),
 // less one stating a relation of its own (goto's `:equiv(=)`), so a relation may name any of them, `:equiv(ref)` as
 // `:equiv(lock)`, as in RD.
 func ShapeLevels(core *Package) []Operator {
@@ -63,7 +62,7 @@ func ShapeLevels(core *Package) []Operator {
 	}
 	for _, b := range GrammarBuiltins(core) {
 		name := b.Name
-		if subShape(core, name) == parse.ShapeUnary && !related[name] {
+		if subShape(core, name) == "unary" && !related[name] {
 			ops = append(ops, Operator{Name: name, Fixity: "unary", Equiv: []string{""}})
 		}
 	}
@@ -73,15 +72,115 @@ func ShapeLevels(core *Package) []Operator {
 }
 
 // subShape is the shape of a call to the sub core declares as name, as RD's deriveShapes reads it: its prototype's
-// (parse.ShapeOf), else unary where its first signature is `:unary`, else a list operator.
-func subShape(core *Package, name string) parse.Shape {
+// (shapeOf), else unary where its first signature is `:unary`, else a list operator.
+func subShape(core *Package, name string) string {
 	if proto := core.Protos[name]; proto != "" {
-		return parse.ShapeOf(proto)
+		return shapeOf(proto)
 	}
 	if cands := core.Signatures[name]; len(cands) > 0 && cands[0].Unary {
-		return parse.ShapeUnary
+		return "unary"
 	}
-	return parse.ShapeList
+	return "list"
+}
+
+// shapeOf derives the parse shape of a call from a prototype string, parens
+// included, as grammar.COREBuiltin names it: list, unary (one term, and a
+// following comma is the enclosing list's), niladic, or block (the
+// `f { ... } LIST` form). An empty string is "no prototype", which is a list
+// operator.
+//
+// Every rule here was measured against perl 5.42.0 rather than read from a
+// manual; the cases are in shape_test.go.
+func shapeOf(proto string) string {
+	inner := proto
+	if len(inner) >= 2 && inner[0] == '(' && inner[len(inner)-1] == ')' {
+		inner = inner[1 : len(inner)-1]
+	}
+
+	// No prototype at all: a list operator, which is what makes
+	// `subtest 'x' => sub {}` parse once the import is known.
+	if proto == "" {
+		return "list"
+	}
+
+	// A LEADING `&` licenses the block form, and the position is the whole
+	// rule. Measured:
+	//
+	//	sub bf (&@) { }   bf { $_[0]*2 } (1,2,3)   ->  2,4,6
+	//	sub ni ($&) { }   ni { 1 } (2)             ->  syntax error
+	//	sub rf (\&) { }   rf { 1 }                 ->  Type of arg 1 ...
+	//
+	// A backslash makes it a reference slot rather than a block, so the `&`
+	// must be the first character of the prototype body.
+	if len(inner) > 0 && inner[0] == '&' {
+		return "block"
+	}
+
+	// Count EVERY argument slot, mandatory and optional, and notice a slurpy
+	// one. perl's line between a named unary and a list operator is the
+	// total: measured on 5.42.0 with `perl -MO=Deparse,-p -e 'sub f (P) {}
+	// my ($a,$b); f $a, $b;'`, `$`, `;$`, `_`, `*`, `\@` and `;\@` give
+	// `(f($a), $b)` while `$;$`, `;$$` and `\@;$` give `f($a, $b)`. Counting
+	// only the mandatory slots read `($;$)` as unary and dropped its second
+	// argument.
+	// A `\` escapes the slot that follows -- `\@` is ONE argument and takes a
+	// single term, measured:
+	//
+	//	$ perl -MO=Deparse,-p -e 'sub rf (\&) { } rf \&foo, 2;'
+	//	(&rf((\&foo)), 2);      <- the comma is the enclosing list's
+	//
+	// while a BARE `@` or `%` is slurpy and swallows everything:
+	//
+	//	$ perl -MO=Deparse,-p -e 'sub sl (@) { } sl 1, 2, 3;'
+	//	sl(1, 2, 3);
+	slots, slurpy := 0, false
+	for i := 0; i < len(inner); i++ {
+		switch c := inner[i]; c {
+		case ';':
+			// Opens the optional group. Its slots count toward the total
+			// like any other, so the `;` itself decides nothing here.
+		case '\\':
+			// A reference slot: one argument whatever follows the backslash,
+			// including a `[...]` group of alternatives.
+			i++
+			if i < len(inner) && inner[i] == '[' {
+				for i < len(inner) && inner[i] != ']' {
+					i++
+				}
+			}
+			slots++
+		case '@', '%':
+			// Slurpy, and only when not escaped -- the `\` case above
+			// consumed those already.
+			slurpy = true
+			slots++
+		case '$', '&', '*', '+', '_':
+			slots++
+		}
+	}
+
+	switch {
+	case slurpy:
+		// Anything slurpy takes the whole list, whatever precedes it.
+		return "list"
+	case inner == "":
+		// `()` -- takes nothing, so what follows is an operator. Only the
+		// empty prototype: `(;)` has no slot either, but perl reads it as a
+		// list operator (toke.c, FUNC0SUB only when protolen is 0).
+		return "niladic"
+	case slots == 1 && !strings.HasSuffix(inner, ";"):
+		// Exactly one slot, mandatory or optional: unary at the call site.
+		// It takes at most one term and never swallows a following comma.
+		//
+		// The slot must END the prototype: toke.c strips the leading `;`s
+		// and asks for one slot then the end, so `($;)` and `(_;)` are list
+		// operators. Measured on 5.42.0, `sub f ($;) {} f $a < 5` is
+		// `f(($a < 5))` and `f $a, $b` is "Too many arguments for main::f";
+		// perl's own `glob` (`_;`) and `getprotobynumber` (`$;`) parse the
+		// same way.
+		return "unary"
+	}
+	return "list"
 }
 
 // GrammarBuiltins is each sub core declares, typed or by prototype alone (`sub tie :prototype(...)`), as the chart
@@ -101,7 +200,7 @@ func GrammarBuiltins(core *Package) []grammar.COREBuiltin {
 		block := len(cands) > 0 && !slices.ContainsFunc(cands, func(s types.Signature) bool {
 			return len(s.Params) == 0 || s.Params[0].Sigil != '&' || !s.Params[0].Alias
 		})
-		out = append(out, grammar.COREBuiltin{Name: name, Shape: subShape(core, name).String(), BlockFirst: block, Strong: core.Strong[name]})
+		out = append(out, grammar.COREBuiltin{Name: name, Shape: subShape(core, name), BlockFirst: block, Strong: core.Strong[name]})
 	}
 	return out
 }
