@@ -59,6 +59,8 @@ All perigrin's, 2026-12-26 unless dated, in their words.
 - On this design: "Yes to the whole design" (2026-12-27)
 - On whether a parameter's type comes from what callers pass or from how the sub uses
   it: "From how it's used … we want to minimize coercions" (2026-12-27)
+- On whether the design may assume that code it cannot read leaves the variables it is
+  passed alone, unless a declaration says otherwise: "Yeah" (2026-12-27)
 - On which perl: "Everything needs to be verified against perl 5.44 … but CORE.tpm was
   derived from it for pvm/Chalk", and "There isn't a huge delta from 5.42 to 5.44".
   Measured: no line of CORE.tpm fails because of 5.44, but eight declare too narrow a
@@ -119,7 +121,7 @@ Chalk's spec is amended when Chalk takes up its part.
   Chalk has tables of its own. The analysis needs five more facts, of which pvm #906
   lists three.
 - Chalk and B::SoN get `Inf` and `NaN` as pvm has them (Chalk #754).
-- Code that cannot be read does not tie a variable it was given. A reference that
+- Code that cannot be read does not write or tie a variable it was given. A reference that
   comes from such code may still lead to a tied array, so `reftype` does not prove
   it an ArrayRef.
 

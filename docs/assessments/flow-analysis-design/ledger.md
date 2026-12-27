@@ -14,7 +14,7 @@ spec, direction), both of whom reported. Both recommend **modify**. Both hold th
 | C3 | blocking | the loop | pvm drops a reading on a type error, and no rule said when | answered, not yet released |
 | C4 | blocking | approaches | the design said pvm repeats loops; it walks a body once | answered (pvm #912), not yet released |
 | C5 | blocking | proposed | the design said both projects read `CORE.tpm` now | answered, not yet released |
-| C6 | blocking | private and shared | sharing was said to be known from the text, and for a call it is not | held: needs perigrin; same as S3 |
+| C6 | blocking | private and shared | sharing was said to be known from the text, and for a call it is not | answered: told from the text and declarations, by perigrin's ruling of 2026-12-27; not yet released |
 | C7 | residual | SSA form | the two kinds are not already in a graph as the section says | carried |
 | C8 | residual | types | neither lattice holds all the types | carried |
 | C9 | residual | conformance | a graph has no node for some marked lines; B::SoN refuses 18 of 168 programs | carried |
@@ -22,7 +22,7 @@ spec, direction), both of whom reported. Both recommend **modify**. Both hold th
 | C11 | residual | calls | what counts as the program when one library file is checked | carried; see S2 |
 | S1 | blocking | calls | `AUTOLOAD` may run where the rules said it cannot | answered, not yet released |
 | S2 | blocking | calls | a sub with no caller in view has parameters of no type | answered with C2, not yet released |
-| S3 | blocking | private and shared | as C6 | held: needs perigrin |
+| S3 | blocking | private and shared | as C6 | answered: told from the text and declarations, by perigrin's ruling of 2026-12-27; not yet released |
 | S4 | blocking | declarations | `any`, `all`, `shmctl`, `msgctl` and `semctl` write a variable the rules leave alone | answered, not yet released |
 | S5 | blocking | calls | `//=` and `\|\|=` in a signature; `@_` in a sub with one | answered, not yet released |
 | S6 | blocking | calls | no rule for the class of an object | answered, not yet released |
@@ -36,3 +36,5 @@ spec, direction), both of whom reported. Both recommend **modify**. Both hold th
 
 The orchestrator ran ten of S's programs, for S1 and S3 to S7, on perl 5.44.0, and the program in C4 on psc.
 All gave what the reports say.
+
+Round 2 reads the design at the commit that adds this line, and the paper's section at `21e9f96`.
