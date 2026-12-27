@@ -295,7 +295,7 @@ perigrin's decision.
 The drafter proposed not to run a ninth round of reading, and instead to fix the faults, to write a throwaway program that applies the
 rules to the test cases, and to have one short review of what that turns up. perigrin: "Yeah" (2026-12-27).
 
-Every blocking row of round 8 but O6 has an answer in the paper's section and a test case. O6 needs a ruling: what decides the types where
+Every blocking row of round 8 but O6 was given an answer in the paper's section and a test case; the review below found those to O1 and M2 incomplete. O6 needs a ruling: what decides the types where
 perl does something else than is documented. M5, N4, L4, L5 and a part of N5 are answered too. None of these is released yet.
 
 **The program** walks source, with pvm's parser, and works out the types of all 276 cases of the suite, 17 of them new. It was run in seven
@@ -312,3 +312,30 @@ different orders of work. It agrees with every mark, and every order gives the s
 What this does not show: the program was written by the author of the rules, so a misreading may be in both. It does not check the errors
 that the suite marks, only types. It knows only the Perl that the cases use: no `sort` block, `for (;;)` or `try`. The suite itself is held
 to perl 5.44.0 and passes.
+
+### The short review
+
+M, N and O read the paper's section at `d43b139`, and were told that the author of the rules had also written the program. All three
+recommend **modify**.
+
+**Released by their raisers:** M1, M3, M4, M5; N1, N2, N3, N4; O2, O3, O4, O5, O7. **Held at `d43b139`:** M2 and O1, blocking; M6, M7, N5, O8,
+residual. O6 waits for perigrin.
+
+| Id | Class | Section | What | Status |
+|---|---|---|---|---|
+| R1 | blocking | calls | a method that the text does not show was taken to die, so an accessor that a module makes was an error, and all after it unreachable | answered, not yet released |
+| M2 | blocking | calls | a value before `@_`, or a default, may also write a variable without running a sub | answered, not yet released |
+| O1 | blocking | paths | two copies of a named capture count as one key | answered, not yet released |
+| O9 | blocking | constants | a constant sub was a call and not its constant | answered, not yet released |
+| N6 | blocking | paths | a test of `$@->{code}` outlived the next `eval` | answered, not yet released |
+| N7 | blocking | numbers | `+=` was left out of the new rule on infinity | answered, not yet released |
+| N8, R3 | blocking for N, residual for M | constants | `!1` had no type among those that the row on literals allows | answered, not yet released |
+| N5, N9, O10, O12, O13, R2, R4 | residual | several | loops with several variables, a `state` passed by, callable objects, where versions start, two orders of work, two outdated claims | answered |
+| M6, M7, O8, O11 | residual | several | in the reports | carried |
+
+R1 comes from a change that M had proposed for M1. In N6, N7 and N8 the program gave the right type where the text did not, so the agreement of the
+program with the marks is no proof that the text is enough. N derived the 28 changed or new marks from the text without seeing them, and
+differed only by N7.
+
+The answers are in the paper with 11 more cases. perl 5.44.0 and the program agree with all 287, in seven orders of work. **Nobody but the author has read
+these last answers.** Every review so far has found blocking faults, in ever smaller numbers of rules but not in the approach.

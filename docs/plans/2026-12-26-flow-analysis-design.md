@@ -165,7 +165,7 @@ executable decides. How the rules treat them is this session's proposal.
 | an operand is read when the operator runs: `$x + f()` adds what `f` left in `$x` | Perl for the arguments of a call, which are aliases; perl for other operators | the read comes after the call; `?:`, `//` and their kin give a name for the variable |
 | the place of an operand such as `$r->{n}` is picked before the operator runs | Perl, as operands are evaluated from left to right | the operand names that place, whatever is then done to `$r` |
 | the right side of `=` is worked out before the left: `local $x = $x` | perl, against perlop's general rule | the same order |
-| constants are worked out early | Perl | they have the type of the result |
+| constants are worked out early, and a constant sub is its constant | Perl | they have the type of the result |
 | `my $name = $1` copies what a later match changes | Perl | the copy has a version of its own |
 | a variable is changed twice in one statement, as in `$i = $i++` | undefined, says perlop | every order is covered, and a checker may report it |
 | an operand is freed while its operator waits, and perl may crash | undefined, says perlguts | assumed not to happen |
@@ -219,10 +219,8 @@ This section is older than the assessment, whose rounds are in
 5.44.0, on 2026-12-26 and 2026-12-27. The findings were 20, then 32, then 17; the
 last four serious ones and the rest are corrected, most with a program in the
 paper's tests. The rest are changes of wording, or cases no program there covers,
-such as `DESTROY` on an object of a subclass. Nobody but their author has read the
-corrections of the last round or the rules added since: what a dereference and a list
-want, what can never happen, the contract of overloads, and input. No implementation
-has been held to the tests yet.
+such as `DESTROY` on an object of a subclass. Neither pvm nor Chalk has been held to the
+tests yet; a throwaway program has.
 
 ## Bugs filed on the way
 
