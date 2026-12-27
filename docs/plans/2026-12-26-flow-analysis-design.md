@@ -32,7 +32,7 @@ All perigrin's, 2026-12-26 unless dated, in their words.
 - On speed: "Don't worry about performance, focus on correct ness"
 
 - On whether a variable that other code can reach gets one type for everything
-  written to it: "Chalk uses ssi/SSA form so … one type maybe?"
+  written to it: "Chalk uses ssi/SSA form so … one type maybe?" (replaced by the rulings of 2026-12-27 below)
 - On `$r == $r` over two references being reported, though perl accepts it: "Ultimately
   this is acceptable because this is one of the kinds of bugs we are looking to find"
   (2026-12-27)
@@ -66,12 +66,14 @@ All perigrin's, 2026-12-26 unless dated, in their words.
 - On a variable that is set to an object on both arms of an `if` and then has a method
   called on it: "We need to narrow as part of the flow analysis … we know $db there is
   *at least* Object[Fake]|Object[Real]", and "we can throw an error if either Fake or
-  Real neglects to provide a run method" (2026-12-27). So a variable is followed step by
-  step up to a call that is handed it, and after the call if the subs it may run leave it
-  alone. How it goes on when they do not, as Scalar, is this session's proposal
+  Real neglects to provide a run method" (2026-12-27)
 - On variables that other code can reach: "Chalk needs to narrow all variables I think"
-  (2026-12-27). Until then the design narrowed only a variable that nothing else can reach;
-  how far this goes is being worked out
+  (2026-12-27)
+- On whether elements such as `$self->{name}` are narrowed by the same rule: "Chalk is
+  SSA/SSI and IMO everything should be" (2026-12-27). So there is one kind of place, and
+  every write, test and call that may write gives it a new version
+- On the limits of that: "perl itself isn't SSA though so we may run into some exceptions"
+  (2026-12-27). The ones found are listed below
 - On which perl: "Everything needs to be verified against perl 5.44 … but CORE.tpm was
   derived from it for pvm/Chalk", and "There isn't a huge delta from 5.42 to 5.44".
   Measured: no line of CORE.tpm fails because of 5.44, but eight declare too narrow a
@@ -114,7 +116,7 @@ that is not finished.
 | pvm (`paramTypes`) and B::SoN (`_infer_backward`) type a parameter by its use | kept in principle, by the ruling above; both have to change. What does not fit is reported at the call. A value that is also returned, stored, tested or passed on keeps its own type, as in B::SoN, and pvm has to learn that and to use what it finds |
 | pvm: a type error rules a reading out (2026-12-13) | kept, on finished types only |
 | Chalk's T1 spec, section 3: start from the frontend's types and narrow | changed. The work starts from None and widens. The frontend's type is still evidence: a result that is not within it is a bug, as that section says |
-| the same, section 5: a refinement holds only on a value that never leaves value-SSA | changed, by the ruling on `$db`. A variable that a call is handed lives in memory, and what is read from it may be refined up to the next write, or the next call that may write or keep it |
+| the same, section 5: a refinement holds only on a value that never leaves value-SSA | changed, by the rulings on `$db` and on SSA/SSI. A place in memory has versions too, and what is read from it is refined up to the next write that may reach it, in a call or not |
 | the same, section 10: `Unknown` absorbs a join | no longer needed. What has not been worked out yet is None, and `Unknown` is never a result |
 | Chalk D1: "not undef" has a vocabulary of its own, and the lattice is not reparented (2026-08-26) | kept in the graph. The type after a test is the set without Undef, which needs no new parent |
 | Chalk: take the producer's engine and adapt it (2026-08-29) | kept. This algorithm says what to adapt it to |
@@ -123,11 +125,8 @@ Chalk's spec is amended when Chalk takes up its part.
 
 ## Proposed by the design, and approved with it
 
-- A `my` variable that only its own code can reach is followed step by step, up to a call
-  that may write or keep it. One
-  that anything else may reach has one type for its whole life: the join of every
-  write. Chalk's spec of 2026-08-26, section 5, draws nearly the
-  same line, between values in SSA and memory; the table above says what changes.
+- Superseded by the rulings on SSA/SSI: that a variable which anything else may reach has
+  one type for its whole life.
 - `CORE.tpm`, in pvm, declares the builtins and operators for both projects. Today
   B::SoN has an older copy, of which it reads only what a plain `sub` returns, and
   Chalk has tables of its own. The analysis needs five more facts, of which pvm #906
@@ -136,6 +135,23 @@ Chalk's spec is amended when Chalk takes up its part.
 - Code that cannot be read does not tie a variable it was given. A reference that
   comes from such code may still lead to a tied array, so `reftype` does not prove
   it an ArrayRef.
+
+## Where perl is not SSA
+
+Each was run on perl 5.44.0. How the rules treat them is this session's proposal, made after
+the approval:
+
+| What perl does | What the rules do |
+|---|---|
+| an operand is the variable, read when the operator runs: `($x // 0) + f()` can still add undef, if `f` clears `$x` | `?:`, `//` and their kin give a name for the variable, and a later write joins |
+| a signal handler, a `DESTROY` or a `__WARN__` handler writes at any time | what it may write is in every version of that place |
+| reading a tied variable is a call, and `weaken` lets one become undef by itself | a tied place has no versions; Undef is in every version of a weak one |
+| one name is many variables, in recursion and in loops | through a reference, a place has all that is ever written to it |
+| an operand may be freed while its operator waits, and perl may crash | none; it is assumed not to happen |
+
+A sub's writes are joined into one type, whichever sub it was. Code that cannot be read is
+assumed not to write from a signal handler or a `DESTROY`, as else nothing it was ever given could be
+narrowed again.
 
 ## Which traps it covers
 

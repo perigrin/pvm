@@ -209,4 +209,9 @@ released, and nobody promoted a residual.
 This is the sixth round with blocking findings. All but J1 and J2 are in text that round 5 added. J2 is older, and
 is the first finding against the one answer since round 2.
 
-Round 7 reads the design at the commit that adds this section, and the paper's section at `90e57cb`.
+The subject changed between rounds 6 and 7 for another reason than a finding. perigrin ruled
+on 2026-12-27 that everything is in SSA/SSI form, so the two kinds of variable, on whose
+border most findings of rounds 5 and 6 lay, are now one. The rows marked "answered" above
+were answered in the text before that, and round 7 judges them against the new one.
+
+Round 7 reads the design at the commit that adds this paragraph, and the paper's section at `dfe9935`.
