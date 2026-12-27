@@ -330,12 +330,13 @@ residual. O6 waits for perigrin.
 | N6 | blocking | paths | a test of `$@->{code}` outlived the next `eval` | answered, not yet released |
 | N7 | blocking | numbers | `+=` was left out of the new rule on infinity | answered, not yet released |
 | N8, R3 | blocking for N, residual for M | constants | `!1` had no type among those that the row on literals allows | answered, not yet released |
-| N5, N9, O10, O12, O13, R2, R4 | residual | several | loops with several variables, a `state` passed by, callable objects, where versions start, two orders of work, two outdated claims | answered |
+| N5, N9, O10, O12, O13, R2, R4 | residual | several | loops with several variables, a `state` passed by, callable objects, where versions start, two orders of work, two outdated claims | answered, not yet released |
 | M6, M7, O8, O11 | residual | several | in the reports | carried |
 
 R1 comes from a change that M had proposed for M1. In N6, N7 and N8 the program gave the right type where the text did not, so the agreement of the
-program with the marks is no proof that the text is enough. N derived the 28 changed or new marks from the text without seeing them, and
-differed only by N7.
+program with the marks is no proof that the text is enough. N derived the marks of the 11 changed and 17 new cases from the text. The
+new values were hidden, but N knew the old values of the changed ones. N differed only by N7, and found that the text allows two readings in two more:
+`$p` in "an assignment gives the variable and not its value", and "a function named at run time or a default".
 
 The answers are in the paper with 11 more cases. perl 5.44.0 and the program agree with all 287, in seven orders of work. **Nobody but the author has read
 these last answers.** Every review so far has found blocking faults, in ever smaller numbers of rules but not in the approach.
@@ -344,4 +345,4 @@ these last answers.** Every review so far has found blocking faults, in ever sma
 the problem here because BEGIN executes during compile so $x ends up initialized before the say runs" (2026-12-27). perlsub says that the
 variable is created undefined, and not that `my $x;` clears what a `BEGIN` wrote. For `=`, perigrin: "Perl also documents
 it evaluates the RHS before an assignment" (2026-12-27). perlfunc does, under `goto`: the first operand of `=` is its right-hand one. So perl does
-what is documented in both, and the types stay as they are. The question can be asked again if a real case turns up. Not yet released by O.
+what is documented in both, and the types stay as they are. The question can be asked again if a real case turns up. O released O6 on reading this.

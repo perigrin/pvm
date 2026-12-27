@@ -17,7 +17,7 @@ bound, and the short review after them raised blocking findings.
 
 ## What to know before building from it
 
-- **Expect to find more faults in the rules.** The approach was never held against by a participant after round 1; single rules were, every time. Most
+- **Expect to find more faults in the rules.** No participant objected to the approach; single rules were faulted every time. Most
   faults were in text that the round before had added.
 - **The tests help more than another reading.** The paper's 287 cases are held to perl 5.44.0. A throwaway program that applied the rules to them found
   eleven wrong marks and a rule that spoiled the type of every loop counter, which eight rounds had missed.
@@ -28,7 +28,7 @@ bound, and the short review after them raised blocking findings.
 ## The three axes
 
 1. **Codebase: it fits, with real work on both sides.** The table below lists it. C read both code bases in round 1. O checked in the last review that a
-   graph and a walk over source can both follow the text. Chalk needs a table beside its graph that says which memory operations leave a
+   graph and a walk over source can both follow the text, but for constant subs (O9), answered since. Chalk needs a table beside its graph that says which memory operations leave a
    place the same version; pvm needs version numbers in its table of variables.
 2. **Architecture: it changes decisions in force, and lists them.** They are under "Earlier decisions it touches" in the design. The largest is that the work
    starts from None and widens, where Chalk's T1 spec starts from the frontend's types and narrows. Chalk's spec is to be amended when Chalk
@@ -56,7 +56,7 @@ not read again. "Blocking" means that code has to be changed or removed before t
 | Requirement | pvm | Chalk and B::SoN |
 |---|---|---|
 | the places a reference may lead to | a copied reference is not followed | partial, for other uses |
-| versions for elements and fields, by path | missing | partial, by memory version and for scalars by name |
+| versions for elements and fields, by path | partial: types for constant keys of a named hash, joined where paths meet, without versions or longer paths | partial, by memory version and for scalars by name |
 | which places a sub may write, and what others write | missing | partial |
 | the calls that perl makes itself, and the contract of overloads | missing | partial |
 | the length and positions of a list | partial | missing |
@@ -90,11 +90,11 @@ A type at each read, and a join where paths meet, in both.
 | L | fresh reader | 8 |
 
 Round 8 was stopped once before anyone had reported, and the first eight participants could not be resumed after that. What they still held is `raiser absent`. M, N
-and O derived it again and reproduced none of it. The only recommendations to accept were F's in round 4 and C's in round 6.
+and O derived it again. In round 8 they reproduced none of it; in the short review N found that half of G18 still stood, which is now N6. M, N and O confirmed this minute, with corrections that are in it. The only recommendations to accept were F's in round 4 and C's in round 6.
 
 ## What stays open
 
-- **Answered, and not released:** R1, M2, O1, O9, N6, N7, N8 and O6, from the last review and round 8.
+- **Answered, and not released, as nobody has read the answers:** blocking, R1, M2, O1, O9, N6, N7 and N8 with R3; residual, N5, N9, O10, O12, O13, R2 and R4.
 - **Residuals for planning:** every row of the ledger marked "carried". The ones that a plan has to settle:
   - what each project builds, in what order (C33), and what a graph that refuses a program answers to the tests (C9);
   - what counts as the program when one file of a library is checked (C11);
