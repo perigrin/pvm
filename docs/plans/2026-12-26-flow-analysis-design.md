@@ -102,7 +102,7 @@ that is not finished.
 
 | Decision | What becomes of it |
 |---|---|
-| pvm (`paramTypes`) and B::SoN (`_infer_backward`) type a parameter by its use | kept in principle, by the ruling above; both have to change. What does not fit is reported at the call. A value that is also returned, stored or tested keeps its own type, as in B::SoN, and pvm has to learn that and to use what it finds |
+| pvm (`paramTypes`) and B::SoN (`_infer_backward`) type a parameter by its use | kept in principle, by the ruling above; both have to change. What does not fit is reported at the call. A value that is also returned, stored, tested or passed on keeps its own type, as in B::SoN, and pvm has to learn that and to use what it finds |
 | pvm: a type error rules a reading out (2026-12-13) | kept, on finished types only |
 | Chalk's T1 spec, section 3: start from the frontend's types and narrow | changed. The work starts from None and widens. The frontend's type is still evidence: a result that is not within it is a bug, as that section says |
 | the same, section 10: `Unknown` absorbs a join | no longer needed. What has not been worked out yet is None, and `Unknown` is never a result |
