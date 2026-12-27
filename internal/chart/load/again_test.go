@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/declarations"
 )
 
 // graph writes n modules of a random graph in dir and gives a file that loads some of them.
@@ -71,7 +71,7 @@ func TestLoaderReadAgain(t *testing.T) {
 		dir := t.TempDir()
 		src := graph(t, rand.New(rand.NewSource(int64(seed))), dir)
 		load := func(src string, afresh bool, cache *ModuleCache) *Result {
-			s := newSession(INC{Include: []string{dir}, Cwd: dir}, parse.DeclarationFile)
+			s := newSession(INC{Include: []string{dir}, Cwd: dir}, declarations.DeclarationFile)
 			s.afresh, s.cache = afresh, cache
 			return s.load([]byte(src))
 		}
@@ -141,7 +141,7 @@ func TestLoaderReadAgainLimit(t *testing.T) {
 		}, "use B0; use B7 'f7';", true, "B0::f0($)"},
 	} {
 		dir := ring(t, test.n, test.out, test.extra)
-		s := newSession(INC{Include: []string{dir}, Cwd: dir}, parse.DeclarationFile)
+		s := newSession(INC{Include: []string{dir}, Cwd: dir}, declarations.DeclarationFile)
 		res := s.load([]byte(test.src + "\n"))
 		if (s.again == maxAgain) != test.cut {
 			t.Errorf("%d modules, %d loads each: read again %d times; want the limit reached %v", test.n, test.out, s.again, test.cut)
@@ -172,7 +172,7 @@ func TestLoaderReadAgainLimit(t *testing.T) {
 		if err := os.WriteFile(dir+"/Op.pm", []byte("package Op;\n"+op+"\nuse Not::There;\nsub main::h ($$) {1}\n1;\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		s := newSession(INC{Include: []string{dir}, Cwd: dir}, parse.DeclarationFile)
+		s := newSession(INC{Include: []string{dir}, Cwd: dir}, declarations.DeclarationFile)
 		res := s.load([]byte(src))
 		if s.again != maxAgain {
 			t.Errorf("%s, %s: read again %d times; want the limit reached", first, src, s.again)
@@ -211,7 +211,7 @@ func TestLoaderReadAgainLimit(t *testing.T) {
 		}
 		followed[fmt.Sprintf("B%d.pm", i)] = b.String() + map[bool]string{true: "die if $ENV{NOPE};\n"}[i == 1 || i == 4 || i == 5] + "1;\n"
 	}
-	s := newSession(INC{Include: []string{modules(t, followed)}}, parse.DeclarationFile)
+	s := newSession(INC{Include: []string{modules(t, followed)}}, declarations.DeclarationFile)
 	if s.load([]byte("BEGIN { eval { require B5 } } BEGIN { eval { require B4 } } use B0;\n")); s.again != maxAgain {
 		t.Errorf("modules that load each other for certain: read again %d times; want the limit reached", s.again)
 	}

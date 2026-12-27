@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/tpm"
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/declarations"
 )
 
 // TestOwnTpmIsReadFromItsText: a .tpm in place of a shipped one, by another text, gives what that text declares, of a
@@ -34,13 +34,13 @@ func TestOwnTpmIsReadFromItsText(t *testing.T) {
 
 // TestShippedFactsAreEachLoadsOwn: what a load, or a caller, changes in a shipped .tpm's facts is not in the next one's.
 func TestShippedFactsAreEachLoadsOwn(t *testing.T) {
-	src, ok := parse.DeclarationFile("Carp")
+	src, ok := declarations.DeclarationFile("Carp")
 	if !ok {
 		t.Fatal("Carp.tpm is not shipped")
 	}
 	const use = "use Carp; BEGIN { *Carp::croak = sub ($$) { 1 } }\ncroak 1, 2;\n"
-	first := newSession(INC{}, parse.DeclarationFile).load([]byte(use))
-	if second := newSession(INC{}, parse.DeclarationFile).load([]byte(use)); !reflect.DeepEqual(first.Decls, second.Decls) || !reflect.DeepEqual(first.Defined, second.Defined) {
+	first := newSession(INC{}, declarations.DeclarationFile).load([]byte(use))
+	if second := newSession(INC{}, declarations.DeclarationFile).load([]byte(use)); !reflect.DeepEqual(first.Decls, second.Decls) || !reflect.DeepEqual(first.Defined, second.Defined) {
 		t.Errorf("a second load gives %+v, %+v, and the first gave %+v, %+v", second.Decls, second.Defined, first.Decls, first.Defined)
 	}
 	want, err := tpm.ReadFacts(src)

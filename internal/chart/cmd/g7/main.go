@@ -17,7 +17,7 @@ import (
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/chart/tpm"
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/declarations"
 )
 
 func ms(d time.Duration) string { return fmt.Sprintf("%.2f", float64(d.Microseconds())/1000) }
@@ -72,7 +72,7 @@ func run(w io.Writer, opt forest.Options, roots []string, module string) error {
 	var tpmTotal time.Duration
 	var lines []string
 	for _, m := range res.Loaded {
-		s, ok := parse.DeclarationFile(m)
+		s, ok := declarations.DeclarationFile(m)
 		if !ok {
 			continue
 		}

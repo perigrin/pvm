@@ -15,8 +15,8 @@ import (
 
 	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/chart/load"
+	"tamarou.com/pvm/internal/declarations"
 	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/parse"
 	"tamarou.com/pvm/internal/psc"
 	"tamarou.com/pvm/internal/types"
 )
@@ -321,7 +321,7 @@ func TestPSCCheckUndecidedCallReportsNothing(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Empty(t, stderr)
 
-	t.Cleanup(parse.OverlayDeclarations(os.DirFS(filepath.Join(testdataDir(t), "..", "..", "..", "..", "internal", "parse", "testdata"))))
+	t.Cleanup(declarations.OverlayDeclarations(os.DirFS(filepath.Join(testdataDir(t), "..", "..", "..", "..", "internal", "parse", "testdata"))))
 	_, stderr, err = runPSCCheck(t, filepath.Join(testdataDir(t), "undecided_declared.pl"))
 	assert.NoError(t, err)
 	assert.Empty(t, stderr)

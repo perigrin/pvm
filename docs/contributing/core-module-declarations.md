@@ -29,9 +29,9 @@ from the failure diff, and write the new top 50 to the file by hand. Module
 
 ## Writing the `.tpm`
 
-A module's declaration lives at `internal/parse/declarations/<Module/Path>.tpm`,
+A module's declaration lives at `internal/declarations/<Module/Path>.tpm`,
 mirroring the module's package name (`::` becomes `/`): `IO::Select` is
-`internal/parse/declarations/IO/Select.tpm`. Start every `.tpm` with two
+`internal/declarations/IO/Select.tpm`. Start every `.tpm` with two
 `# ABOUTME:` lines, as every file in the tree does.
 
 **Stay within the declarations subset.** Two readers read every `.tpm`: RD's
@@ -61,7 +61,7 @@ is marked on the thing itself:
 
 A name a module's own `import` installs (not Exporter's) is marked the same
 way. Locale::Maketext::Simple's `import` installs `loc`, so
-`internal/parse/declarations/Locale/Maketext/Simple.tpm` marks it
+`internal/declarations/Locale/Maketext/Simple.tpm` marks it
 `sub loc :export`, even though the install comes from `import`'s own logic,
 not an `@EXPORT` array.
 
@@ -71,7 +71,7 @@ modes strip the leading `&` themselves before querying or printing a
 name, so neither ever shows one. Write a declaration's own `:export`
 and `:export_ok` marks the same way, on the sub's bare `name`.
 
-**Tags as attribute arguments.** `internal/parse/declarations/Errno.tpm`
+**Tags as attribute arguments.** `internal/declarations/Errno.tpm`
 marks most constants `:export_ok(POSIX)` — in `%EXPORT_TAGS`' `POSIX` group —
 and the rest plain `:export_ok`:
 
@@ -90,7 +90,7 @@ sub GetOptions :export :prototype(@) (List @args) Boolean;
 When perl reports *no* prototype but the sub still needs to parse like a
 builtin with declared parameters (so a typed signature's absence of
 parentheses isn't mistaken for perl's explicit empty `()` prototype), mark
-it `:listop` instead. `internal/parse/declarations/Cwd.tpm`:
+it `:listop` instead. `internal/declarations/Cwd.tpm`:
 
 ```perl
 sub cwd  :export :listop () Str;              # no params, no perl prototype
@@ -120,7 +120,7 @@ A typed `our` is legal only in a `.tpm`; perl itself refuses `our Hash[Str]
 **Multis, selected by argument type or arity.** A sub whose return type (or
 parameter shape) depends on calling context or argument count is written as
 several `multi sub` candidates with the same name.
-`internal/parse/declarations/IO/Select.tpm` has one argument-count form and
+`internal/declarations/IO/Select.tpm` has one argument-count form and
 several context-dependent ones:
 
 ```perl
@@ -144,7 +144,7 @@ sub add (Object $self: List[FileHandle] @handles) Int;
 decides what to install from its arguments — not from `@EXPORT`/`@EXPORT_OK`
 membership — declare `import` itself, with the invocant before the colon,
 and name the one parameter whose *presence* changes what gets installed
-after the key for it in the signature. `internal/parse/declarations/Test/More.tpm`:
+after the key for it in the signature. `internal/declarations/Test/More.tpm`:
 
 ```perl
 sub import (Str $class: ArrayRef $import = undef, List @plan) Void;

@@ -119,7 +119,7 @@ func TestCoreModuleDeclarationsCoverTheTop50(t *testing.T) {
 	require.Empty(t, errs, "core_module_not_shipped.txt")
 
 	declared := func(path string) bool {
-		_, err := os.Stat(filepath.Join("declarations", filepath.FromSlash(path)))
+		_, err := os.Stat(filepath.Join("..", "declarations", filepath.FromSlash(path)))
 		return err == nil
 	}
 	errs = checkCoverage(ranked, declared, notShipped)

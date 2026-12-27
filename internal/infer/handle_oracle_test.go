@@ -98,7 +98,7 @@ func TestHandleGridKeepsPerlsReading(t *testing.T) {
 	}
 	t.Logf("%d cells: the chart refuses %d, %d hold no node of both readings, and by perl's reading %d are compared of c, %d of h, %d of x, %d of -",
 		cells, refused, one, settled['c'], settled['h'], settled['x'], settled['-'])
-	core, err := os.ReadFile("../parse/declarations/CORE.tpm")
+	core, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,7 +9,7 @@ import (
 
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/load"
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/declarations"
 )
 
 // buckets are perl.h's buckets in order, each with its class and the anchor grammar.PlugopAnchors names for it.
@@ -51,7 +51,7 @@ sub match :infix(MATCHRE) (Num $x, Num $y) Num;
 // libops are Plug::Ops's operators as the chart's loader places them in the chart's order (tpm.LibraryLevels), by name.
 func libops(t *testing.T) map[string]grammar.LibraryLevel {
 	t.Helper()
-	t.Cleanup(parse.OverlayDeclarations(fstest.MapFS{"declarations/Plug/Ops.tpm": {Data: []byte(plugOps)}}))
+	t.Cleanup(declarations.OverlayDeclarations(fstest.MapFS{"declarations/Plug/Ops.tpm": {Data: []byte(plugOps)}}))
 	res := load.Load([]byte("use Plug::Ops;\n"))
 	if len(res.Refused) > 0 {
 		t.Fatalf("the loader refuses Plug::Ops: %v", res.Refused)

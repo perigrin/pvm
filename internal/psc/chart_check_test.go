@@ -404,7 +404,7 @@ var aboutTypeLibraries = regexp.MustCompile(`(?i)\btpm\b|declaration file|type.?
 // TestNoTypeLibraryInUserText: no string in the code a user runs mentions what is not rolled out, so no hint, reason or
 // help text can. The packages that read or generate the files have errors about them that only PVM's own tests meet.
 func TestNoTypeLibraryInUserText(t *testing.T) {
-	apart := []string{"../chart/cmd", "../chart/grammar", "../chart/tpm", "../parse", "../perltest"}
+	apart := []string{"../chart/cmd", "../chart/grammar", "../chart/tpm", "../declarations", "../parse", "../perltest"}
 	// that the embedded CORE cannot be read is PVM's own build broken
 	internal := map[string]bool{`"CORE.tpm is not embedded"`: true, `"CORE.tpm declares no package CORE"`: true}
 	files := 0

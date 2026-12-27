@@ -158,11 +158,9 @@ func TestUseVersionListIsOneStatement(t *testing.T) {
 // glob assignment, `*EXPORT = [...]`, which reaches the same list a
 // `@EXPORT` assignment does.
 func TestNestedAndQExportFormsRefused(t *testing.T) {
-	saved := declarations
-	t.Cleanup(func() { declarations = saved })
 	refused := func(t *testing.T, module, src string, want bool) {
 		t.Helper()
-		declarations = layeredFS{top: fstest.MapFS{"declarations/My/" + module + ".tpm": {Data: []byte(src)}}, base: saved}
+		t.Cleanup(OverlayDeclarations(fstest.MapFS{"declarations/My/" + module + ".tpm": {Data: []byte(src)}}))
 		errs := DeclarationErrors(ParseWithLoader([]byte("use My::"+module+";\n"), noModules))
 		if got := len(errs) > 0; got != want {
 			t.Errorf("%s (%q): errors %v, want refused=%v", module, src, errs, want)

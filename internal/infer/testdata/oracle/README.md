@@ -1,12 +1,12 @@
 # Oracle call cases
 
 Each file here holds the calls that check one `.tpm` declaration in
-`internal/parse/declarations/` against real perl 5.42. Tests run perl;
+`internal/declarations/` against real perl 5.42. Tests run perl;
 psc itself never does.
 
 There is one file per declared module, named for the module with `::` as `-`.
 So `List::Util` is `List-Util.pl`, and its declaration is
-`internal/parse/declarations/List/Util.tpm`.
+`internal/declarations/List/Util.tpm`.
 
 ## The format
 

@@ -33,7 +33,7 @@ func ioFileBuiltins(t *testing.T) []string {
 // TestCoreIOFileBuiltinsTyped: every I/O, fixed-length data, file and
 // directory builtin has a typed CORE.tpm line.
 func TestCoreIOFileBuiltinsTyped(t *testing.T) {
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func starFault(slot string, _ bool, p types.Param) string {
 // TestCoreStarSlotDerivesStar: every `*` slot of the batch is a `*` taking
 // a Glob, so its derived prototype keeps the `*`.
 func TestCoreStarSlotDerivesStar(t *testing.T) {
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func optionalFault(_ string, optional bool, p types.Param) string {
 // TestCoreOptionalHandleKeepsSemicolon: every parameter the batch's
 // prototypes make optional is typed optional, so its `;` is derived.
 func TestCoreOptionalHandleKeepsSemicolon(t *testing.T) {
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestCoreOptionalHandleKeepsSemicolon(t *testing.T) {
 // reported as a star slot that is not one; a getc whose handle defaults to
 // `die` is required, deriving `*`, and is reported as losing its `;`.
 func TestCoreSlotChecksCatchMistypedLines(t *testing.T) {
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}

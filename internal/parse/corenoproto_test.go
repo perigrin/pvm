@@ -166,7 +166,7 @@ func TestCoreSelectAndEachAreMultis(t *testing.T) {
 			t.Errorf("%s: CORE.tpm has %v; want %v", name, got, want)
 		}
 	}
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,6 +17,7 @@ import (
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/chart/tpm"
+	"tamarou.com/pvm/internal/declarations"
 	"tamarou.com/pvm/internal/parse"
 )
 
@@ -287,7 +288,7 @@ var cycle = map[string]string{
 // own import before the use of B, B's import of A is unread.
 func TestLoaderCycleInCompileOrder(t *testing.T) {
 	dir := modules(t, cycle)
-	s := newSession(INC{Include: []string{dir}}, parse.DeclarationFile)
+	s := newSession(INC{Include: []string{dir}}, declarations.DeclarationFile)
 	res := s.load([]byte("use CycA;\n"))
 	wantProto(t, res, "fa", "($)")
 	b := s.read["CycB"]
@@ -301,7 +302,7 @@ func TestLoaderCycleInCompileOrder(t *testing.T) {
 		"CycA.pm": "package CycA;\nsub import { }\nuse CycB;\n1;\n",
 		"CycB.pm": cycle["CycB.pm"],
 	})
-	s = newSession(INC{Include: []string{own}}, parse.DeclarationFile)
+	s = newSession(INC{Include: []string{own}}, declarations.DeclarationFile)
 	s.load([]byte("use CycA;\n"))
 	if u := s.read["CycB"].scope.unread; len(u) != 1 || !strings.Contains(u[0].Reason, "still compiling") {
 		t.Errorf("CycB's use of a CycA with its own import: unread %+v, want one saying it is still compiling", u)
@@ -313,14 +314,14 @@ func TestLoaderCycleInCompileOrder(t *testing.T) {
 // not defined", and main's `use S` defines fs), and the file using it imports its exports.
 func TestLoaderSelfUseTerminates(t *testing.T) {
 	dir := modules(t, map[string]string{"Self.pm": "package Self;\nuse Exporter 'import';\nour @EXPORT = qw(fs);\nuse Self;\nsub fs ($) { 1 }\n1;\n"})
-	s := newSession(INC{Include: []string{dir}}, parse.DeclarationFile)
+	s := newSession(INC{Include: []string{dir}}, declarations.DeclarationFile)
 	res := s.load([]byte("use Self;\n"))
 	wantProto(t, res, "fs", "($)")
 	sc := s.read["Self"].scope
 	if slices.ContainsFunc(sc.decls, func(d Decl) bool { return d.Module == "Self" }) || len(otherUnread(sc.unread)) != 0 {
 		t.Errorf("Self's use of itself: %+v, unread %+v; want nothing from Self", sc.decls, sc.unread)
 	}
-	s = newSession(INC{Include: []string{dir}}, parse.DeclarationFile)
+	s = newSession(INC{Include: []string{dir}}, declarations.DeclarationFile)
 	if s.stale(s.module("Self")) {
 		t.Error("Self is to be read again at each load, for having asked of itself")
 	}
@@ -474,7 +475,7 @@ func TestLoaderNoStateAcrossParses(t *testing.T) {
 // library whose :equiv names a list operator (print), which RD accepts, is refused loudly rather than placed; a library
 // naming XS::Parse::Infix's ADD brings its operator in at its use.
 func TestLoaderLibraryTPMRefusals(t *testing.T) {
-	restore := parse.OverlayDeclarations(fstest.MapFS{
+	restore := declarations.OverlayDeclarations(fstest.MapFS{
 		"declarations/Lib/Class.tpm":    {Data: []byte("package Lib::Class;\nsub ⊕ :infix(BITAND) (Num $x, Num $y) Num;\nsub f :export ($x) Num;\n")},
 		"declarations/Lib/Nonassoc.tpm": {Data: []byte("package Lib::Nonassoc;\nsub ⊕ :infix :equiv(<) :assoc(nonassoc) (Num $x, Num $y) Boolean;\n")},
 		"declarations/Lib/Equiv.tpm":    {Data: []byte("package Lib::Equiv;\nsub ⊕ :infix :equiv(print) (Num $x, Num $y) Num;\n")},
@@ -548,7 +549,7 @@ func TestLibraryLevelRefusesUnknownLabel(t *testing.T) {
 // and the PLUGIN_* terminal its class or level gives: `high`'s :looser(->) orders against CORE.tpm's `->`, and `⊕`,
 // between + and *, takes MUL's bucket (the parity limit).
 func TestLoaderReadsLibopsFixture(t *testing.T) {
-	t.Cleanup(parse.OverlayDeclarations(os.DirFS("../testdata/libops")))
+	t.Cleanup(declarations.OverlayDeclarations(os.DirFS("../testdata/libops")))
 	res := Load([]byte("use My::Ops;\n"))
 	if len(res.Refused) > 0 || len(res.Unread) > 0 {
 		t.Fatalf("refused %v, unread %v", res.Refused, res.Unread)

@@ -26,7 +26,7 @@ func TestCoreHasNoSelfReferentialDefault(t *testing.T) {
 			}
 		}
 	}
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}

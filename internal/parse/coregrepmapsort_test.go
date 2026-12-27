@@ -76,7 +76,7 @@ func TestCoreGrepMapSortAreMultis(t *testing.T) {
 // being inexpressible as one, and sort's invocant deriving none.
 func TestCoreGrepMapSortOutOfCoreTable(t *testing.T) {
 	perl := perlPrototypes(t)
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}

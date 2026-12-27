@@ -49,7 +49,7 @@ func corePrototypeDisagreements(src []byte, perl map[string]string) (checked int
 // signature and a prototype say the same thing").
 func TestCoreDerivedPrototypesArePerls(t *testing.T) {
 	perl := perlPrototypes(t)
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func stringNumericRegexBuiltins(t *testing.T) []string {
 // TestCoreStringNumericRegexBuiltinsTyped: every string, regex and numeric
 // builtin has a typed CORE.tpm line.
 func TestCoreStringNumericRegexBuiltinsTyped(t *testing.T) {
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestCoreStringNumericRegexBuiltinsTyped(t *testing.T) {
 // tautological. Over a copy of CORE.tpm whose crypt line is prototype-only
 // again, it reports crypt, and nothing else.
 func TestCoreBatchCheckCatchesUntypedLine(t *testing.T) {
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestCoreBatchCheckCatchesUntypedLine(t *testing.T) {
 // parse is what it was before: without the feature perl reads `fc $a` as the
 // method call `$a->fc`, which this parser leaves as it was (featuregated_test.go).
 func TestCoreFeatureGatedBuiltinTypedParseUnchanged(t *testing.T) {
-	src, err := os.ReadFile("declarations/CORE.tpm")
+	src, err := os.ReadFile("../declarations/CORE.tpm")
 	if err != nil {
 		t.Fatal(err)
 	}

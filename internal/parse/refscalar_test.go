@@ -101,8 +101,6 @@ func TestRefScalarSlotRefusesAggregatesAndArity(t *testing.T) {
 // `sub sref (Scalar \$x)`, which derives `(\$)`, refuse `sref(1)` alike
 // and keep `sref($x)`.
 func TestRefScalarSlotFromModuleSource(t *testing.T) {
-	saved := declarations
-	defer func() { declarations = saved }()
 	none := func(string) ([]byte, bool) { return nil, false }
 	for _, tc := range []struct {
 		name string
@@ -114,7 +112,7 @@ func TestRefScalarSlotFromModuleSource(t *testing.T) {
 		}},
 		{".tpm", fstest.MapFS{"declarations/M.tpm": {Data: []byte("package M;\nsub sref :export (Scalar \\$x);\n")}}, none},
 	} {
-		declarations = layeredFS{top: tc.decl, base: saved}
+		t.Cleanup(OverlayDeclarations(tc.decl))
 		if got := refusalsIn(ParseWithLoader([]byte("use M; sref(1);\n"), tc.load)); len(got) != 1 || got[0] != RefScalarSlot {
 			t.Errorf("%s: sref(1) refusals %v, want one %s", tc.name, got, RefScalarSlot)
 		}

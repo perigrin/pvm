@@ -1,74 +1,29 @@
-// ABOUTME: Module declaration files: what a module defines, stated where its source cannot show it.
-// ABOUTME: Embedded, and read in place of the module's own source.
+// ABOUTME: Reads module declaration files (internal/declarations): what a module defines, stated where its source cannot show it.
+// ABOUTME: Read in place of the module's own source.
 package parse
 
 import (
-	"embed"
 	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
-	"path"
 	"slices"
 	"strings"
 	"sync"
 
+	"tamarou.com/pvm/internal/declarations"
 	"tamarou.com/pvm/internal/types"
 )
 
-// declarations holds one file per declared module, `Moose::Role` at
-// `declarations/Moose/Role.tpm`. TypeScript's `@types/Foo` is the model: an
-// interface ASSERTED over code this parser never reads, for a module whose
-// own `import` builds what it defines -- Moose::Exporter, a monkey_patch
-// loop -- so that no reading of its source can recover it.
-//
-// A declaration is written in the module syntax the resolver already reads:
-// `sub NAME :prototype(PROTO);` for each sub and its prototype. So it is
-// read by the same parse as a module. What a `use` imports is marked on
-// each name with `:export` or `:export_ok` (readExportMarks), never in an
-// export list (refuseInDeclaration), and a typed `our` states a
-// variable's type (declareVariable).
-//
-//go:embed declarations
-var embedded embed.FS
+// OverlayDeclarations is declarations.OverlayDeclarations, for the tests
+// that parse with this package.
+func OverlayDeclarations(dir fs.FS) (restore func()) { return declarations.OverlayDeclarations(dir) }
 
-// declarations is where declaration files are read from: the embedded
-// ones, or a test's own.
-var declarations fs.FS = embedded
-
-// OverlayDeclarations reads declaration files from dir, a tree holding a
-// `declarations` directory, before the ones read now, until the restore
-// it returns is called. A test in another package states its fixture
-// modules this way; nothing else calls it, as a user's own declarations
-// are RFC 0001's open question 6.
-func OverlayDeclarations(dir fs.FS) (restore func()) {
-	saved := declarations
-	declarations = layeredFS{top: dir, base: saved}
-	return func() { declarations = saved }
-}
-
-// layeredFS reads a file from top and falls back to base: the fixture's
-// declarations sit beside the shipped ones, so CORE.tpm -- which parsing
-// reads for every builtin call -- is still there when a test swaps the
-// fixture in first.
-type layeredFS struct{ top, base fs.FS }
-
-func (l layeredFS) Open(name string) (fs.File, error) {
-	if f, err := l.top.Open(name); err == nil {
-		return f, nil
-	}
-	return l.base.Open(name)
-}
-
-// DeclarationFile is declaration, for the chart's .tpm reader, which reads CORE.tpm's builtin shapes from the embedded
-// file rather than from perly's classes (M1a's ruled-in accessor for the embedded .tpm files).
-func DeclarationFile(module string) ([]byte, bool) { return declaration(module) }
-
-// declaration returns the declaration file for module, if there is one.
-func declaration(module string) ([]byte, bool) {
-	src, err := fs.ReadFile(declarations, path.Join("declarations", strings.ReplaceAll(module, "::", "/")+".tpm"))
-	return src, err == nil
-}
+// declaration returns the declaration file for module, if there is one. It
+// is written in the module syntax the resolver already reads, so it is read
+// by the same parse as a module: marks by readExportMarks, an export list
+// refused by refuseInDeclaration, a typed `our` by declareVariable.
+func declaration(module string) ([]byte, bool) { return declarations.DeclarationFile(module) }
 
 // readDeclaration reads a declaration file. Its language is typed Perl (RFC
 // 0001, "Typed Perl, in `.tpm` only"): a module's own source is never read

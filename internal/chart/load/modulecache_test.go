@@ -19,7 +19,7 @@ import (
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/recognize"
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/declarations"
 )
 
 // sameResult reports the first field of got, a cached load's, that is not want's, an uncached one's.
@@ -577,7 +577,7 @@ func TestModuleCacheDeclaredKey(t *testing.T) {
 		if name == "T" {
 			return []byte(src), true
 		}
-		return parse.DeclarationFile(name)
+		return declarations.DeclarationFile(name)
 	}
 	for _, file := range []string{"use T;\nuse U;\n", "use U;\nuse T;\n"} {
 		cached, plain := newSession(known(dir), decl), newSession(known(dir), decl)
@@ -655,7 +655,7 @@ func holdsOnePath(t *testing.T, line string) {
 			t.Fatal(err)
 		}
 		src := []byte(files["Big.pm"])
-		c := &compiler{s: newSession(inc, parse.DeclarationFile), tab: tab, src: src, sc: &fileScope{}}
+		c := &compiler{s: newSession(inc, declarations.DeclarationFile), tab: tab, src: src, sc: &fileScope{}}
 		base, asked := liveHeap(), 0
 		forest.Decide(tab, src, false, func(at int, p lex.Path, f func() *forest.Forest) forest.Scope {
 			scope := c.at(at, p, f)

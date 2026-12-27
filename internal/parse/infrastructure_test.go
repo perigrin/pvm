@@ -19,20 +19,17 @@ import (
 	"tamarou.com/pvm/internal/perltest"
 )
 
-// blockingFS reads every file from base except blocked, which it reports
-// missing -- the resolver's state before an infrastructure module's .tpm
+// blockingFS is an overlay of no file that hides blocked, one of the shipped
+// files -- the resolver's state before an infrastructure module's .tpm
 // existed, so a file naming that module falls back to reading its real
 // source instead.
-type blockingFS struct {
-	base    fs.FS
-	blocked string
-}
+type blockingFS struct{ blocked string }
 
 func (b blockingFS) Open(name string) (fs.File, error) {
 	if name == b.blocked {
-		return nil, fs.ErrNotExist
+		return nil, fs.ErrPermission
 	}
-	return b.base.Open(name)
+	return nil, fs.ErrNotExist
 }
 
 // privlibFilesNaming returns every .pm and .pl file under privlib whose
@@ -93,8 +90,7 @@ func keepsResolution(t *testing.T, module, tpmPath string) (compared int, diffs 
 	files := privlibFilesNaming(t, p.Privlib, module)
 	roots := []string{p.Privlib, p.Archlib}
 
-	saved := declarations
-	declarations = blockingFS{base: saved, blocked: path.Join("declarations", tpmPath)}
+	restore := OverlayDeclarations(blockingFS{blocked: path.Join("declarations", tpmPath)})
 	before := map[string]map[string]Import{}
 	sBefore := NewSession()
 	for _, f := range files {
@@ -102,7 +98,7 @@ func keepsResolution(t *testing.T, module, tpmPath string) (compared int, diffs 
 			before[f] = Imports(n)
 		}
 	}
-	declarations = saved
+	restore()
 
 	sAfter := NewSession()
 	for _, f := range files {

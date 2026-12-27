@@ -8,14 +8,14 @@ import (
 	"fmt"
 	"sync"
 
-	"tamarou.com/pvm/internal/parse"
+	"tamarou.com/pvm/internal/declarations"
 )
 
 // CORE is the package CORE that CORE.tpm, as embedded at build, declares: each builtin's typed signatures by name in
 // Signatures, and each operator in Operators. It is read once per process, by DeclaredFacts, and a CORE.tpm read with
 // an error is that error.
 var CORE = sync.OnceValues(func() (*Package, error) {
-	src, ok := parse.DeclarationFile("CORE")
+	src, ok := declarations.DeclarationFile("CORE")
 	if !ok {
 		return nil, errors.New("CORE.tpm is not embedded")
 	}
