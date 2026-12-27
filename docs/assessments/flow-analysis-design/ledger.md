@@ -254,7 +254,6 @@ and I another (I15).
 | S31 | residual | calls | a name with no sub in the text | answered with J10 |
 
 This is the seventh round with blocking findings. They come to about sixteen distinct faults, all but S47, S49, S48 and I15
-in text that the rewrite added or made to carry more. Each was run again on perl 5.44.0 by the drafter, but for S46, S48,
-K6 and the forms of K5 (b) and (c).
+in text that the rewrite added or made to carry more. Each was run again on perl 5.44.0 by the drafter.
 
 Round 8, the last within the bound, reads the design at the commit that adds this section, and the paper's section at `8850d06`.
