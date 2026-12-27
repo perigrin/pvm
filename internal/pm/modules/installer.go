@@ -242,6 +242,13 @@ func setupIsolationEnvironment(options *ModuleInstallOptions) (string, map[strin
 		}
 	}
 
+	// The build runs in another directory
+	installDir, err := filepath.Abs(installDir)
+	if err != nil {
+		return "", nil, errors.NewSystemError("002",
+			"Failed to determine installation directory", err)
+	}
+
 	// Ensure installation directory exists
 	if err := os.MkdirAll(installDir, 0755); err != nil {
 		return "", nil, errors.NewSystemError("002",
@@ -266,7 +273,7 @@ func setupIsolationEnvironment(options *ModuleInstallOptions) (string, map[strin
 
 	// Set up local::lib environment variables (based on PVX isolation logic)
 	envVars["PERL_LOCAL_LIB_ROOT"] = installDir
-	envVars["PERL_MM_OPT"], envVars["PERL_MB_OPT"] = perl.InstallBaseOptions(filepath.Clean(installDir))
+	envVars["PERL_MM_OPT"], envVars["PERL_MB_OPT"] = perl.InstallBaseOptions(installDir)
 
 	// Set up PERL5LIB with project context awareness
 	// Use os.PathListSeparator for cross-platform path list joining

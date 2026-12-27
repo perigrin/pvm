@@ -84,7 +84,7 @@ func TestInstallModuleInstallsItsDependencies(t *testing.T) {
 		"PvmT::Base": nil,
 	})
 	// A dependency that only the caller's PERL5LIB finds does not count, and
-	// the directory's name may have a space.
+	// the directory may be relative and its name have a space.
 	other := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(other, "PvmT"), 0o755); err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestInstallModuleInstallsItsDependencies(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PERL5LIB", other)
-	dir := filepath.Join(t.TempDir(), "my libs")
+	dir := "my libs"
 	install := func() *ModuleInstallResult {
 		t.Helper()
 		// No resolver given, as pvm module install did.
