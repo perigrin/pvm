@@ -37,6 +37,10 @@ func TestEveryDeclarationIsEmbedded(t *testing.T) {
 	if n == 0 {
 		t.Error("no .tpm file found")
 	}
+	// perl opens List//Util.pm for this spelling, which is the same file.
+	if _, ok := DeclarationFile("List::::Util"); !ok {
+		t.Error("List::::Util does not find List/Util.tpm")
+	}
 	if _, ok := DeclarationFile("No::Such::Module"); ok {
 		t.Error("No::Such::Module has a declaration")
 	}

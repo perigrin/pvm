@@ -57,6 +57,7 @@ func (l layeredFS) Open(name string) (fs.File, error) {
 
 // DeclarationFile returns the declaration file for module, if there is one.
 func DeclarationFile(module string) ([]byte, bool) {
-	src, err := fs.ReadFile(files, strings.ReplaceAll(module, "::", "/")+".tpm")
+	// Rooted and cleaned, as fs.FS takes neither a doubled slash nor a leading one.
+	src, err := fs.ReadFile(files, path.Join("/", strings.ReplaceAll(module, "::", "/")+".tpm")[1:])
 	return src, err == nil
 }
