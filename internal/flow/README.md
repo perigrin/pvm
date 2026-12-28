@@ -176,8 +176,9 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - a handle, an array or a hash that a module or a string that is run ties, where the file itself has no `tie`, is read
   as one that is not tied;
 - a constant that a module of the file redefines as it is loaded keeps the value that the file gives it;
-- `my ($x, $y) = (1, 2); my @l = ($x, \undef $y);`: perl 5.42.0 and 5.44.0 lose `$x` from the list where the two
-  variables were declared side by side, and give one element. It is taken to have both;
+- `my ($x, $y) = (1, 2); my @l = ($x, \undef $y);`: perl 5.42.0 and 5.44.0 lose a value from a list that starts with
+  variables declared side by side, where the last of them stands in an `undef` that is an operand, as in
+  `($x xor (undef $y))` too. The list is taken to have all of them;
 - a module that cannot be seen to do so may weaken a reference that it was given;
 - a loop over a list such as `reverse @x` that takes elements out of `@x`: the loop variable may be a freed scalar that
   perl has used again, and have any value. This is to stay so, as perl's own documentation warns against such code:
