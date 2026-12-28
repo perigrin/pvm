@@ -91,7 +91,7 @@ func opens(rest []byte) string {
 		return "a here-document"
 	case c == '<' && !bytes.HasPrefix(rest, []byte("<<")) && bytes.IndexByte(line, '>') > 0 && !bytes.HasPrefix(rest, []byte("<=")):
 		return "a glob"
-	case (c == '/' || c == '?') && bytes.IndexByte(rest[1:], c) >= 0:
+	case c == '/' && bytes.IndexByte(rest[1:], c) >= 0:
 		return "a pattern"
 	}
 	return ""

@@ -106,7 +106,6 @@ func TestLeftAlone(t *testing.T) {
 		"use Unk;\nunk <<A;\nhello\nA\n":                      "line 2: psc cannot tell whether a here-document starts after `unk`, which may come from Unk, which is not found",
 		"use Unk; unk <<\"A\";\nhello\nA\n":                   "a here-document",
 		"use Unk;\nour $x = 2;\nunk / $x+1 /x, 3;\n":          "line 3: psc cannot tell whether a pattern starts after `unk`",
-		"use Unk; my $x = unk ? 1 : 2; $x ? 1 : 2;\n":         "a pattern",
 		"use Unk; my $y = (unk < $x > +1);\n":                 "a glob",
 		"BEGIN { filter_add(sub { 1 }) }\ngo( );\n":           "line 1: filter_add may rewrite",
 		"package F;\nuse Filter::Util::Call;\nsub go { 1 }\n": "line 2: Filter::Util::Call may rewrite",
@@ -118,11 +117,13 @@ func TestLeftAlone(t *testing.T) {
 	}
 	// No here-document or pattern can start in these.
 	for src, want := range map[string]string{
-		"use Unk; $x=unk<<3;\n":           "use Unk; $x = unk<<3;\n",
-		"use Unk; $x=unk /3;\n":           "use Unk; $x = unk /3;\n",
-		"use Unk; $x=unk ?1:2;\n":         "use Unk; $x = unk ?1 : 2;\n",
-		"use Unk; $x=unk <3;\n":           "use Unk; $x = unk <3;\n",
-		"use Unk; print STDERR <<A;\nA\n": "use Unk; print STDERR <<A;\nA\n",
+		"use Unk; $x=unk<<3;\n": "use Unk; $x = unk<<3;\n",
+		"use Unk; $x=unk /3;\n": "use Unk; $x = unk /3;\n",
+		// Nor a ?pattern?, which perl has not read without an m since 5.22.
+		"use Unk; $x=unk ? 1:2; $y=unk ? 3:4;\n": "use Unk; $x = unk ? 1 : 2; $y = unk ? 3 : 4;\n",
+		"use Unk; $x=unk ?1:2;\n":                "use Unk; $x = unk ?1 : 2;\n",
+		"use Unk; $x=unk <3;\n":                  "use Unk; $x = unk <3;\n",
+		"use Unk; print STDERR <<A;\nA\n":        "use Unk; print STDERR <<A;\nA\n",
 		"use Unk; unk %x; unk &x; unk * x; unk{a=>1}; unk [1]; unk (1); unk(1);\n": "use Unk; unk %x; unk &x; unk * x; unk{ a => 1 }; unk [1]; unk (1); unk(1);\n",
 		// In these brackets a lone word is a variable's name or a call, and the blanks around it may say which.
 		"@{foo };\n@{ foo};\n@{ foo#c\n };\n@{ $x };\n": "@{foo };\n@{ foo};\n@{ foo#c\n };\n@{$x};\n",
