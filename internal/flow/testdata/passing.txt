@@ -1,0 +1,118 @@
+types 115 of 379
+reports 0
+
+a write replaces what its own name held
+paths that meet are joined
+an early return does not reach what follows
+a loop turn sees the turn before it
+a loop may run no turn
+last leaves with what the turn wrote
+redo goes back to the top with what the turn wrote
+a list assignment reads before it writes
+a variable is read when its operator runs, not where it is written
+an unseen call may give anything one scalar holds
+an unseen arm is not dropped from a join
+an unseen call may write its argument
+an unseen call may write what a reference leads to
+an unseen call cannot write a variable it was never given
+a reference taken later does not change what was read before it
+a write through a foreach alias joins
+a write through map joins
+a write by a closure joins
+grep gives the variables themselves
+a call that writes and then dies has written
+looking inside undef makes a container
+bless is seen by every reference
+an unseen call may keep a reference and write later
+a string eval may write any variable in its sight
+the code of s///e writes
+substr on the left writes a string
+chop writes
+a signal handler may write between any two operations
+DESTROY may write where a value is dropped
+looking at a variable through a reference does not write it
+defined removes undef, and only undef
+ref false does not rule a glob out
+ref false does not rule an object out: a class may be named 0
+ref eq ARRAY does not prove an array: a class may be named ARRAY
+a write after the test ends what it proved
+arithmetic on numbers may leave Num
+integers may add up to no number
+length of undef is undef
+substr past the end is undef
+ref of no reference is false
+minus keeps a string a string
+an operator may give the variable itself
+map gives copies
+an assignment gives the variable and not its value
+a substitution without a match writes nothing
+redo does not run the test
+next runs the continue block
+code in a pattern may write
+the last turn may lack a position
+comparing references as numbers is an error perl does not report
+arithmetic is taken member by member
+foreach over an undefined array makes one
+an assignment to a choice writes either
+a list assignment in scalar context counts
+grep in scalar context counts
+the test of a while over a handle is defined
+a write by one name reaches the other
+a builtin makes a new value
+unary plus is no arithmetic
+unary plus gives the variable itself
+writing through undef makes a scalar
+the first turn of do while is not tested
+a tied hash passes the key as it is
+bits of undef are a string without the bitwise feature
+a tied array is no array
+counting up from undef gives a number
+a reference as a hash key is no longer one
+a number written as text is a number
+an object whose text is a reference
+adding to a copy calls the copy constructor
+adding to an unseen value gives a number or an object
+comparing an unseen value gives a truth, a number or an object
+an operator does not replace an unseen operand
+what comes from outside is a string
+`import` need not exist, and a sub may be named by a string after `\&`
+an overload that only looks at its operands leaves them alone
+infinity is a number to compare with
+a key of a tied hash is given as it is
+false is no error in a string
+code that cannot be read may write what it is given
+the names that ref gives a plain reference
+an operand that was tested may still be written before it is read
+an operand that is a value cannot be written
+a variable changed twice in one statement
+a my that a BEGIN has written
+a die handler may write
+AUTOLOAD runs where there is no DESTROY
+a method named at run time
+a module that is declared says nothing of what is inside
+a function named at run time or a default
+a counter that is reset if it is tested
+two counts of which neither runs
+constants are worked out first
+every class can import
+a write that is followed by a die in a sub
+a counter stays a count
+infinity less infinity
+what leads to an element may change unseen
+a method that a module makes
+the variable that a change hands on has that change
+blessed tells an object from what is none
+a string is a number only if perl prints it so
+a write to pos leaves the string alone
+is_bool tells a boolean from a number
+while tests what readline gives for undef
+asking whether a sub is there proves nothing
+a constant found while the program is compiled
+asking whether a sub is there does not end the program
+use with a version calls VERSION
+the word Inf is text
+s///r gives a copy and writes nothing
+a builtin without an operand tests the topic
+a pattern in a variable may have groups
+an empty pattern stands for the last one that matched
+an empty string is an empty pattern
