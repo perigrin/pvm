@@ -1971,6 +1971,7 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 	for _, i := range core.Writes[name] {
 		if i >= len(picked) || sig.Params[i].Sigil == '*' {
 			if i < len(picked) { // a handle is made in an undef
+				l.makes(n, picked[i])
 				l.opened(n, picked[i], GlobRef, true)
 			}
 			continue
