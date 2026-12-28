@@ -202,12 +202,12 @@ For the stages that follow:
 ## Work and time
 
 `maxSteps` limits the work on one file, that of lowering too where it grows faster than the file. Past it
-`Analysis.GaveUp` says so, and every answer is any value. The most that a file of perl's library takes is about a
-sixth of it, and `TestCorpus` fails when one reaches it.
+`Analysis.GaveUp` says so, and every answer is any value. The most that a file of perl's library takes is about an
+eighth of it, and `TestCorpus` fails when one reaches it.
 
 The time of this analysis alone, without loading and parsing, against `internal/infer`, over the 1,457 files of perl
 5.42.0's library that parse (28 December 2026, commit 1f5da4b52, 4 CPUs of which 2 were used, nothing else running,
-fastest of three):
+fastest of three; much was added since, and it was not measured again):
 
 | | flow | `internal/infer` | flow / infer |
 |---|---|---|---|

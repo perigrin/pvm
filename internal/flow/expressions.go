@@ -1244,7 +1244,7 @@ func (l *lowerer) assignList(n, to, from node) (Operand, []Operand) {
 		if late && i > 0 && i < single {
 			values[i] = result(l.emit(n, Op{Kind: opChoice, Args: slices.Clone(values[:i+1])}))
 		} else if late && i > 0 {
-			values[i] = result(l.emit(n, Op{Kind: opBuiltin, Name: "[]", Context: ListContext, Args: slices.Clone(values[:i+1])}))
+			values[i] = result(l.emit(n, Op{Kind: opBuiltin, Name: "()", Context: ListContext, Args: slices.Clone(values[:i+1])}))
 		}
 		l.write(n, t, values[i])
 		if last := &l.ops[len(l.ops)-1]; t.kind == variable && l.Program.vars[t.v].absent {

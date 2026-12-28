@@ -791,6 +791,20 @@ func builtin(r *run, id OpID, op *Op) Type {
 			return anyOf(l.all().with(Undef))
 		}
 		return single(l.all().with(Undef))
+	case "()": // a list, where each value may be one of those before it
+		last := len(op.Args) - 1
+		l := r.typeOf(op.Args[last], id).values()
+		l.at = slices.Clone(l.at)
+		for _, a := range op.Args[:last] {
+			v := r.typeOf(a, id).values().all()
+			for i := range l.at {
+				l.at[i] = l.at[i].or(v)
+			}
+			if !l.rest.none() {
+				l.rest = l.rest.or(v)
+			}
+		}
+		return l.typ()
 	case "..":
 		return rangeOf(op, x|r.arg(op, id, 1).Members)
 	}
