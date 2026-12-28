@@ -285,6 +285,7 @@ func TestConstantSubs(t *testing.T) {
 		"and with two":      "my ( $x, $y ) = ( 1 <=> 2, 7 % 4 );\n#: $x  Int\n#: $y  Int",
 		"changed twice":     "my ( $x, $y ) = ( 1, 'a' );\n$x = 0 ? 1 : ( $x &&= $x++ );\n#: $y  Str\n$x = 0 || ( $x &&= $x++ );\n#: $y  Str",
 		"a my of a test":    "my $x = 'a' if @ARGV;\n@ARGV && ( my $y = 1 );\nmy $f = sub {\n#: $x  Undef | Str\n#: $y  Undef | Int\n};",
+		"a my for a list":   "my $x = 1;\nmy $x = 'a' for @ARGV;\n#: $x  Undef | Str\nmy $f = sub {\n#: $x  Undef | Str\n};",
 		"a my in a closure": "my $x = 'a' if 0;\n1 || ( my $y = 1 );\nmy $z = 1 if 1;\nmy $f = sub {\n#: $x  Undef\n#: $y  Undef\n#: $z  Undef | Int\n};",
 		"a my left out":     "my $x if 0;\n#: $x  Undef",
 		"left out, a loop":  "my $x = 1;\nwhile (0) { $x = [] }\n#: $x  Int",

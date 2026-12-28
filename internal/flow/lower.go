@@ -723,7 +723,17 @@ func (l *lowerer) expressionStatement(n node, label string, ctx Context, value b
 			l.while(n, label, c, how == "KW_UNTIL", func() { l.mayRun(func() { l.expr(x, VoidContext) }) }, func() {})
 		}
 	case "KW_FOR":
-		l.foreach(n, label, []loopName{{text: "$_", at: l.at + n.Span().Start}}, l.exprs(c), func() { l.mayRun(func() { l.expr(x, VoidContext) }) }, func() {})
+		var stay []*name // only `$_` ends with the loop
+		l.foreach(n, label, []loopName{{text: "$_", at: l.at + n.Span().Start}}, l.exprs(c), func() {
+			outer := l.scope
+			l.mayRun(func() { l.expr(x, VoidContext) })
+			for y := l.scope; y != outer; y = y.next {
+				stay = append(stay, y)
+			}
+		}, func() {})
+		for _, y := range slices.Backward(stay) {
+			l.bring(y.text, y.v)
+		}
 	default:
 		return l.notDoneNode(n, false, ctx)
 	}
