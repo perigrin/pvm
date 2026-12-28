@@ -1117,6 +1117,9 @@ func (l *lowerer) assign(n, to node, op string, from node, ctx Context) Operand 
 			}
 			_, targets = l.assignList(n, to, from)
 			if ctx == ListContext {
+				for i, t := range targets {
+					targets[i] = l.again(n, t)
+				}
 				return l.listOf(n, targets, ctx)
 			}
 			return l.made(n, one(Int))

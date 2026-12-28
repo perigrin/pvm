@@ -93,6 +93,15 @@ func (l *lowerer) pick(n node, elem byte, in varID, base Operand, key *Operand, 
 	return result(l.emit(n, op))
 }
 
+// again picks the array or hash x once more: the values of one that was written are those it has from then on.
+func (l *lowerer) again(n node, x Operand) Operand {
+	if x.kind != resultOf || l.ops[x.op].Kind != opPlace || l.ops[x.op].elem != '@' && l.ops[x.op].elem != '%' {
+		return x
+	}
+	p := l.ops[x.op]
+	return result(l.emit(n, Op{Kind: opPlace, Name: p.Name, Args: p.Args, Context: p.Context, elem: p.elem, in: p.in, key: p.key, index: p.index, runs: p.runs, cell: p.cell, list: p.list, names: stands{refs: []OpID{OpID(len(l.ops))}}}))
+}
+
 // unknownPlace is a place that is not followed: any that outside code can reach.
 func (l *lowerer) unknownPlace(n node, args []Operand, ctx Context) Operand {
 	return result(l.emit(n, Op{Kind: opPlace, Args: args, Context: ctx, runs: runsObject, names: stands{other: true}}))
