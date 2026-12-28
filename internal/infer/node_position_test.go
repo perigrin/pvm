@@ -149,6 +149,22 @@ func TestUntrustedNames(t *testing.T) {
 	if all, less := count(nil), count(map[string]bool{"u": true, "f": true}); all != 3 || less != 1 {
 		t.Errorf("%d diagnostics and %d without the names, want 3 and 1", all, less)
 	}
+	// what its elements hold and its class are forgotten too
+	for _, src := range []string{
+		"my @u = (1, 2); my $x = $u[0];",
+		"my %u = (k => 1); my $x = $u{k};",
+		"package Foo; sub new { bless {}, shift } sub m { 1 } package main; my $u = Foo->new; my $x = $u->m;",
+	} {
+		for want, untrusted := range map[string]map[string]bool{"Int": nil, "Scalar": {"u": true}} {
+			a, err := infer.NewNodeProjectIndex(load.INC{}).AnalyzeBlanked("x.pl", []byte(src+" print $x;"), untrusted, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if typ, _ := a.TypeAt(len(src) + 7); typ.String() != want {
+				t.Errorf("%s: %s with %v untrusted, want %s", src, typ, untrusted, want)
+			}
+		}
+	}
 	a, err := infer.NewNodeProjectIndex(load.INC{}).AnalyzeBlanked("x.pl", []byte("foo 'a', 1;\n"), nil, []load.Unread{{Module: "Gone", Package: "main", Anywhere: true, Reason: "blanked"}})
 	if err != nil {
 		t.Fatal(err)

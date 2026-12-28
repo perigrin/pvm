@@ -88,11 +88,12 @@ script.pl:7:12: error: left operand of "+": expected Num, got Undef [coercion-mi
 ```
 
 Nothing is reported about a name that the unchecked lines use, because
-what they do to it is not known. A missing `}` is taken to stand where
-the indentation says it belongs. A second place perl would stop at is a
-note, since the first error may be its cause. Where `psc check` finds no
-way past the errors, the message ends with "nothing else in the file was
-checked".
+what they do to it is not known, nor after a quote that may have lost its
+end. A missing `}` is taken to stand where the indentation says it
+belongs, and nothing is reported about a name used in that block. A
+second place perl would stop at is a note, since the first error may be
+its cause. Where `psc check` finds no way past the errors, the message
+ends with "nothing else in the file was checked".
 
 A module perl cannot find is an error with perl's own message, "Can't
 locate Foo.pm in @INC", and the rest of the file is still checked.

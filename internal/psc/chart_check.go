@@ -118,11 +118,10 @@ func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, er
 			first.Message += uncheckedRest
 		} else {
 			first.Message += rec.unchecked(source)
-			for _, d := range rec.diags {
-				if !slices.Contains(diags, d) { // an import's error before it
-					diags = append(diags, d)
-				}
-			}
+			diags = slices.DeleteFunc(diags, func(d infer.Diagnostic) bool { // the text repaired says more of an import before it
+				return d.Code != CodeSyntax && slices.ContainsFunc(rec.diags, func(r infer.Diagnostic) bool { return r.StartByte == d.StartByte })
+			})
+			diags = append(diags, rec.diags...)
 			slices.SortStableFunc(diags, func(a, b infer.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
 		}
 	}
