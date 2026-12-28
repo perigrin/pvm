@@ -1,0 +1,19 @@
+=== what does perl DO with a handler that returns a ref? ===
+  "$l"        -> ref=none   value='ARRAY(0xADDR)'
+  is it a Str? YES -- perl stringified the ref
+  0 + $l      -> ref=none   value=<addr>
+  is it a Num? YES -- the ref numified to its address
+
+=== so the coercion result IS of the target type ===
+  perl applies the ORDINARY coercion to whatever the handler returned.
+  The handler chooses the VALUE; perl still enforces the TYPE.
+
+=== which means the judgment shape is sound; only the VALUE is unconstrained ===
+  ARRAY(0x...) is a legitimate Str: yes
+  the address is a legitimate Num : yes
+
+=== the real hazard, then ===
+  o (coerce Str) u  holds with u a Str -- the RELATION is well-formed.
+  What is unconstrained is WHICH Str, so no CONTRACT about the result
+  can be stated. That is a semantic-fulfilment problem, not a
+  well-formedness problem for the judgment.

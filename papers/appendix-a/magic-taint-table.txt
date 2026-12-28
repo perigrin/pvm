@@ -1,0 +1,72 @@
+# Magic and taint, perl v5.44.0, under -T and fatal warnings
+
+## Magic on example values
+EXAMPLE                  | B::MAGIC TYPES
+----------------------------------------
+tie my $x                | q
+tie my @a                | P
+tie my %h                | P
+an element of it         | p
+%ENV                     | E
+$ENV{PATH}               | e,t
+%SIG                     | S
+$SIG{USR1}               | s
+v1.2.3                   | V
+tainted $ENV{PATH}       | t
+$s after //g             | g
+
+## Which magic intercepts reads and writes
+  tie my $x: read gives FETCH(tied)
+  tie my $x: after a store, read gives FETCH(stored)
+  $ENV{ORACLE_MAGIC} = 'x' is visible to a child process: yes
+  $SIG{USR1} = sub {...} installs a handler: yes
+  v1.2.3 reads as its own bytes: yes
+  a copy of v1.2.3 is still a v-string: yes
+  $s after //g still reads hello; pos($s) is 3
+
+## Taint: orthogonal to the type
+  0 + (an empty piece of $ENV{PATH} . '42') is 42, tainted: yes
+  a tainted '42' is equivalent to a clean one: yes
+  the literal 5, tainted: no
+
+## Taint: what propagates, from $dirty = $ENV{PATH}
+  0 + $dnum (a tainted "42")   tainted: yes
+  "$dirty"                     tainted: yes
+  $dirty . "x"                 tainted: yes
+  substr($dirty, 0, 1)         tainted: yes
+  length($dirty)               tainted: yes
+  $arr[0]                      tainted: yes
+  $h{k}                        tainted: yes
+  $$ref                        tainted: yes
+  the reference \$dirty        tainted: no
+  $dirty eq $clean             tainted: no
+  !!$dirty                     tainted: no
+  a hash key made from $dirty  tainted: no
+  a capture from $dirty        tainted: no
+
+## Taint separates values that every Str operation identifies
+  eq "x"       tainted and laundered agree: yes
+  == 0         tainted and laundered agree: yes
+  bool         tainted and laundered agree: yes
+  length       tainted and laundered agree: yes
+  substr 0,1   tainted and laundered agree: yes
+  concat       tainted and laundered agree: yes
+  tainted() separates them: yes
+
+## Str operations on a tainted value: none is refused
+  length       ok
+  uc           ok
+  substr       ok
+  concat       ok
+  numify       ok
+  regex match  ok
+  sprintf      ok
+  hash key     ok
+
+## Sinks: refused for a tainted argument, permitted for a clean one
+  tainted  system REFUSED; exec REFUSED; open ">" REFUSED; unlink REFUSED; eval STRING REFUSED; mkdir REFUSED
+  clean    system permitted; exec permitted; open ">" permitted; unlink permitted; eval STRING permitted; mkdir permitted
+  under -T, a file name built from $ENV{HOME}: tainted YES, open '>' REFUSED: "Insecure dependency"
+
+## Stable discriminators answer the same under -T
+  isvstring(v1.2.3): true; blessed(bless {}, 'K'): K

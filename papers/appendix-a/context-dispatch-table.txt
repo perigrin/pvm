@@ -1,0 +1,25 @@
+# Context: dispatch or coercion? perl v5.44.0
+#
+# COERCION: the scalar result is a projection of the list result
+#           (its last element, or its count).
+# DISPATCH: the scalar result is neither -- a different computation ran.
+
+EXPRESSION       | LIST                   | SCALAR           | VERDICT
+--------------------------------------------------------------------------------
+reverse @a       | (def,abc)              | fedcba           | DISPATCH
+sort @a          | (abc,def)              | n/a              | undefined in perl
+keys %h          | (a,b)                  | 2                | coercion (count)
+values %h        | (1,2)                  | 2                | coercion (count)
+grep {1} @a      | (abc,def)              | 2                | coercion (count)
+map {$_} @a      | (abc,def)              | 2                | coercion (count)
+split //,"ab"    | (a,b)                  | 2                | coercion (count)
+localtime(0)     | (0,0,0,1,0,70,4,0,0)   | Thu Jan  1 00:.. | DISPATCH
+caller           | (main,FILE,56,main::.. | main             | projection (first)
+@a itself        | (abc,def)              | 2                | coercion (count)
+(7,8,9)          | (7,8,9)                | 9                | coercion (last) ⚠
+wantarray sub    | (1,2,3)                | SCALAR-PATH      | DISPATCH
+
+# A DISPATCH row means: no coercion of the list result yields the
+# scalar result, so two rules are needed, selected by context.
+# A row marked ⚠ is refused under fatal warnings; its value is measured
+# with warnings non-fatal.

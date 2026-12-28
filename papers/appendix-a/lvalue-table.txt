@@ -1,0 +1,28 @@
+=== is lvalue a CONTEXT, like scalar/list/void? ===
+  If so, the same expression should evaluate differently in it.
+
+  substr($s,0,2) as RVALUE : he
+  substr($s,0,2) as LVALUE : assigns -> $s is now 'XYllo'
+  -> same expression, two behaviours, selected by POSITION.
+
+=== which operations have an lvalue form? ===
+  substr       -> Zbcd
+  pos          -> 0
+  local        -> 2
+  array elem   -> 9 2
+  hash elem    -> 9
+  slice        -> 8 9
+  deref        -> 7
+  ternary      -> 5
+
+=== is it a context, or a different JUDGMENT? ===
+  scalar/list/void answer: HOW MANY values does this yield?
+  lvalue answers:          is this a LOCATION or a VALUE?
+
+  Those are different questions. An expression in lvalue position
+  does not produce a value at all -- it names a place to store one.
+
+=== evidence: can an lvalue expression appear where a value is wanted? ===
+  rvalue substr yields  : 'a' (a Str)
+  lvalue substr yields  : a LOCATION -- there is no value to inspect
+  and \substr($t,0,1) reftype = LVALUE

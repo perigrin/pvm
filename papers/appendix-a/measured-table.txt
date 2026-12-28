@@ -1,17 +1,19 @@
-# Appendix A — the coercion judgment, MEASURED against perl v5.42.0
+# Appendix A — the coercion judgment, MEASURED against perl v5.44.0
 #
-# Each row is one rule of `v ⇓^T u`. The result column is what perl
-# actually produced, not what the rule was expected to produce.
+# Each row is one rule of `v ⇓^T (u, d)`, measured under
+# `use warnings FATAL => 'all'`. A cell marked ⚠ is REFUSED there; the
+# value shown is the u perl produces with warnings non-fatal. The result
+# column is what perl actually produced, not what the rule expected.
 
 SOURCE      | ⇓^Str                        | ⇓^Num        | ⇓^Int        | ⇓^Boolean
 ------------------------------------------------------------------------------------
-Undef       | ''                           | 0            | 0            | false
+Undef       | '' ⚠                         | 0 ⚠          | 0 ⚠          | false
 Boolean(T)  | 1                            | 1            | 1            | true
 Boolean(F)  | ''                           | 0            | 0            | false
 Int         | 42                           | 42           | 42           | true
 Num         | 3.5                          | 3.5          | 3            | true
-Str         | hello                        | 0            | 0            | true
-VString     | \x01\x02\x03                 | 0            | 0            | true
+Str         | hello                        | 0 ⚠          | 0 ⚠          | true
+VString     | \x01\x02\x03                 | 0 ⚠          | 0 ⚠          | true
 DualVar     | hello                        | 42           | 42           | true
 ScalarRef   | SCALAR(0xADDR)               | <addr>       | <addr>       | true
 LValueRef   | LVALUE(0xADDR)               | <addr>       | <addr>       | true
@@ -21,7 +23,7 @@ CodeRef     | CODE(0xADDR)                 | <addr>       | <addr>       | true
 GlobRef     | GLOB(0xADDR)                 | <addr>       | <addr>       | true
 Object      | Some::Class=HASH(0xADDR)     | <addr>       | <addr>       | true
 Regex       | (?^u:a(b)c)                  | <addr>       | <addr>       | true
-Glob        | *main::STDOUT                | 0            | 0            | true
+Glob        | *main::STDOUT                | 0 ⚠          | 0 ⚠          | true
 IO          | IO::File=IO(0xADDR)          | <addr>       | <addr>       | true
 Format      | FORMAT(0xADDR)               | <addr>       | <addr>       | true
 

@@ -1,6 +1,9 @@
-use 5.42.0;
+#!/usr/bin/perl
+# ABOUTME: Asks whether lvalue position is a fourth context beside scalar, list and void.
+# ABOUTME: Measures which operations have an lvalue form; Appendix B.6 cites the answer.
+use v5.44;
 use utf8;
-no warnings qw(numeric uninitialized);
+use warnings FATAL => "all";
 binmode STDOUT, ':encoding(UTF-8)';
 
 say "=== is lvalue a CONTEXT, like scalar/list/void? ===";

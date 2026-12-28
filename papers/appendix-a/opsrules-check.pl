@@ -1,9 +1,9 @@
 #!/usr/bin/perl
 # ABOUTME: Measures the contracts of every operation Appendix B states a rule for.
 # ABOUTME: Each row is run against perl; Operations(T) is closed by what is here.
-use 5.42.0;
+use v5.44;
 use utf8;
-no warnings qw(numeric uninitialized);
+use warnings FATAL => "all";
 binmode STDOUT, ':encoding(UTF-8)';
 
 say "# Operations(T) contract measurements, perl $^V";
