@@ -123,7 +123,10 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - `is_bool`, `blessed` or `reftype` may be another sub of that name, where a glob puts it in, and are taken for the
   one of `builtin` or `Scalar::Util`;
 - a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to;
-- a module that cannot be seen to do so may weaken a reference that it was given.
+- a module that cannot be seen to do so may weaken a reference that it was given;
+- perl does not count what a list on its stack refers to. Where a loop over a list such as `reverse @x`, or a sub called
+  with `@x`, takes elements out of `@x`, the loop variable or `$_[0]` may be a freed scalar that perl has used again, and
+  have any value. `TestAgainstPerl` finds this now and then (seed 1007015).
 
 One more is an assumption. After a bare `use Unread;` of a module that could not be read, a builtin's name is taken for
 the builtin, as the parse does. After `use Unread qw(time)`, `time` is a call of unknown code, and where the list has a
