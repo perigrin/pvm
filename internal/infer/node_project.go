@@ -5,14 +5,13 @@ package infer
 
 import (
 	"cmp"
-	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/chart/load"
+	"tamarou.com/pvm/internal/source"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -52,21 +51,8 @@ type NodeFileAnalysis struct {
 	Loaded *load.Result
 }
 
-// NodeRefusal is the error AnalyzeFile gives for a file the chart refuses: the byte it is refused at, the chart's
-// reason ("grammar", or "scope" where only the words Undeclared, which nothing declares, stand in its way), and what
-// the loader found for it, whose Unread may be why.
-type NodeRefusal struct {
-	Path       string
-	Byte       int
-	Reason     string
-	Undeclared []string
-	Loaded     *load.Result
-}
-
-// Error says where the chart refuses the file and why.
-func (r *NodeRefusal) Error() string {
-	return fmt.Sprintf("%s: the chart refuses it at byte %d: %s", r.Path, r.Byte, r.Reason)
-}
+// NodeRefusal is the error AnalyzeFile gives for a file the chart refuses.
+type NodeRefusal = source.Refusal
 
 // nodeModule is one module as the index knows it: its facts as the loader reads them, and its analysis where its
 // source, not a .tpm, declares it.
@@ -118,33 +104,9 @@ func (idx *NodeProjectIndex) AnalyzeBlanked(path string, src []byte, untrusted m
 		loaded.Unread = slices.Concat(loaded.Unread, unread)
 		slices.SortStableFunc(loaded.Unread, func(a, b load.Unread) int { return cmp.Compare(a.Pos, b.Pos) })
 	}
-	built, err := loaded.Resolved(src, idx.stop)
+	s, err := source.Parse(path, src, loaded, idx.stop)
 	if err != nil {
 		return nil, err
-	}
-	s, ref, err := cst.ParseFrom(built, src, loaded.Scope(), idx.stop)
-	if err != nil {
-		return nil, err
-	}
-	if s == nil {
-		f, err := loaded.Retry(src, ref, idx.stop)
-		if err != nil {
-			return nil, err
-		}
-		if f != nil {
-			if s, _, err = cst.ParseFrom(f, src, loaded.Scope(), idx.stop); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if s == nil {
-		refused := &NodeRefusal{Path: path, Byte: ref.Byte, Reason: ref.Reason, Loaded: loaded}
-		for _, w := range ref.Wants {
-			if w.Byte >= ref.Byte { // one before it is not what stops the parse
-				refused.Undeclared = append(refused.Undeclared, w.Name)
-			}
-		}
-		return nil, refused
 	}
 	a := &NodeFileAnalysis{NodeAnalysis: &NodeAnalysis{Symbols: NewSymbolTable()}, SPPF: s, Loaded: loaded}
 	if err := idx.stop(); err != nil {
@@ -215,29 +177,10 @@ func (idx *NodeProjectIndex) module(name string) *nodeModule {
 	if m.facts != nil && m.facts.Declared {
 		return m
 	}
-	if path, ok := idx.locate(name); ok {
+	if path, ok := source.Locate(idx.inc, name); ok {
 		m.analysis, _ = idx.AnalyzeFile(path)
 	}
 	return m
-}
-
-// locate is the first file of module name on @INC, as perl's require finds it: `Foo::Bar` as `Foo/Bar.pm` in each
-// entry in order, -I, then PERL5LIB, then the resolved perl's default, a relative entry against the invocation's
-// working directory.
-func (idx *NodeProjectIndex) locate(name string) (string, bool) {
-	rel := filepath.Join(strings.Split(name, "::")...) + ".pm"
-	for _, dir := range [][]string{idx.inc.Include, idx.inc.PERL5LIB, idx.inc.Default} {
-		for _, d := range dir {
-			if idx.inc.Cwd != "" && !filepath.IsAbs(d) {
-				d = filepath.Join(idx.inc.Cwd, d)
-			}
-			path := filepath.Join(d, rel)
-			if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() {
-				return path, true
-			}
-		}
-	}
-	return "", false
 }
 
 // callee is what types a call: the candidates a .tpm declares, or the return type an analysis inferred.

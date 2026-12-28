@@ -352,7 +352,7 @@ func (w *nodeWalk[N]) checkArg(name string, i int, arg N, t, expected types.Type
 	}
 	if at := w.undefFrom(arg, actual); at > 0 {
 		if rest := actual &^ types.Undef; w.excusesMismatch(arg, rest, expected) {
-			d.undefAt = at
+			d.UndefAt = at
 		} else { // what is wrong is not the undef
 			d.Severity = argumentSeverity(rest, expected)
 		}
