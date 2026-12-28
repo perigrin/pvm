@@ -5,7 +5,7 @@ is the list of what `infer` gives, who asks for it, which decisions are built in
 is for the builder of the reports (issue be129211) and for the comparison before the switch (1a57ca1a). "The design" is
 `docs/plans/2026-12-28-flow-analysis-design.md`, and "the specification" is its section "Type Inference by Flow Analysis".
 
-Every output and every count below is of a build of 5e0a06864.
+Every output and every count below is of a build of c17373a3e.
 
 ## 1. The reports
 
@@ -47,8 +47,8 @@ With `--strict --warn-lossy-coercion --warn-possible-undef --warn-possible-misma
 
 | | Report | lib | t | unit |
 |---|---|---|---|---|
-| 1 | operands | 100 E, 10 W, 4 N | 26 E, 28 W, 3 N | 26 E, 420 W |
-| 2 | builtin arguments | 24 E, 44 N | 1 E, 71 N | 98 E, 39 N |
+| 1 | operands | 100 E, 10 W, 4 N | 29 E, 28 W, 3 N | 26 E, 420 W |
+| 2 | builtin arguments | 24 E, 44 N | 1 E, 72 N | 98 E, 39 N |
 | 3 | arguments of declared subs | 16 E | 8 E | 23 E |
 | 5 | lost values | 259 W | 337 W | 416 W |
 | 6 | no known type | 7097 E, 1253 W, 2250 N | 2777 E, 126 W, 2595 N | 3191 E, 81 W, 150 N |
@@ -435,7 +435,7 @@ it will be among the most frequent added reports.
   `diagsWithOptions`, `indexed`, `analyzeNode`);
 - **new form**: the programs stay, and what is expected is written again, mostly since types are wider or said otherwise.
 
-"To flow" says where. There are 58 files with 634 tests. They were sorted by what each file says of itself, the names of
+"To flow" says where. There are 58 files with 635 tests. They were sorted by what each file says of itself, the names of
 its tests and the helpers it calls, and not test by test.
 
 | File | Becomes |
@@ -515,13 +515,17 @@ options and what of the environment decides `@INC`, and is refused for any other
 
 It compares the reports of `psc check` and their order; the hover and the definition at each place, blanks too; the
 outline; the reports as the editor is sent them, with ranges, order and hints; and the tree of `psc parse`, by its
-checksum. Whatever is lost or another needs a mark, once for each time. Not so a hover type that is wider, narrower or
-new, which is counted. A failure of psc is never passed, though both builds have it.
+checksum. Whatever is lost or another needs a mark, once for each time, and so does a hover type that is neither wider
+nor narrower. Types that are wider or narrower, and hovers and definitions that are new, are counted. Where one line
+stands for several differences, it holds a checksum of them, so that its mark is for no others. A report that is lost or
+added shows twice, in `psc check` and in the editor, and needs both marks. A failure of psc is never passed, though both
+builds have it.
 
 What it says of itself that it leaves out: of a file with more than 10,000 places it asks of 10,000, chosen by chance but
-always the same, and prints how many it left; and of a file with a syntax error, where psc reads on for a limited time,
-the answers that the old build does not give twice, which it counts. It does not see `psc analyze`, `psc fmt`,
-`--verbose`, the editor after an edit, or speed.
+always the same, and prints how many it left. Before the switch one run takes `-most 150000`, against a record made with
+the same. Past a syntax error psc reads for a limited time. Where it gave up, it is asked again when all other files are
+done, up to three times; the files where it still did are listed, and answers that the old build does not give twice are
+counted and not compared. It does not see `psc analyze`, `psc fmt`, `--verbose`, the editor after an edit, or speed.
 
 **Speed** is measured with `BenchmarkLatencyAnalyze` in `internal/psc`, which times inference alone, without the parse. It
 runs over one file of 5,000 lines today. When `flow` gives a result, it is extended to both analyses, over the 253 files
