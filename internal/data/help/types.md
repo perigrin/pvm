@@ -76,6 +76,40 @@ default:
   member that fits the parameter beside one that does not, left silent
   by default.
 
+## Changing an Array a Loop Runs Over
+
+perl's documentation warns against it (perlsyn, "Foreach Loops"), and
+`psc check` reports it as `[loop-changes-array]`:
+
+```perl
+for my $job (@queue) {
+    shift @queue;
+}
+```
+
+```
+script.pl:2:5: warning: this changes `@queue` while a loop runs over it: perl then skips elements of the loop or gives one again [loop-changes-array]
+  hint: loop over a copy, `for my $x (my @copy = @queue)`, or take the elements with `while (@queue) { my $x = shift @queue; ... }` in place of this `shift`
+```
+
+After a `pop` the loop ends early, and after an assignment to the array
+it goes on at the same position in what the array then holds. In a loop
+over more than one array, or over `reverse`, `sort` or `grep` of one,
+perl may die with "Use of freed value in iteration", or give undef or
+another value. Where the loop writes its variable there is no hint, as
+the writes would not reach the array through a copy.
+
+To warn only where perl does harm, nothing is reported for a `push`, for
+`@a = (@a, ...)` in a loop over `@a`, or where the loop both removes and
+adds elements, which may only move one. Nor for one `shift` a pass of the
+first array in a longer list, or one `pop` a pass of `@a` in a loop over
+`reverse @a`: each takes only elements the loop has been to. Nor is
+anything reported where something that may leave the loop, such as
+`last`, `return` or `die`, stands in the statement of the change or
+anywhere after it in the loop, nor where `psc check` cannot be sure it is
+the same array. A change made by a sub that the loop calls is not looked
+for.
+
 ## Syntax Errors and Missing Modules
 
 A syntax error is reported where perl stops. The statement it is in is

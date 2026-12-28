@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -69,8 +70,9 @@ func parseLibBaseline(text string) (map[string]bool, error) {
 
 // parseLibTruePositives reads lib_true_positives.txt: a privlib-relative
 // diagnostic, a tab, and the line perl -w prints for that file or for a
-// minimal file with the same construct, copied verbatim. An entry without
-// that evidence is an error naming its line.
+// minimal file with the same construct, copied verbatim. Where perl prints no
+// warning for the harm, the evidence is a program that shows it (libPrograms).
+// An entry with neither is an error naming its line.
 func parseLibTruePositives(text string) (map[string]bool, error) {
 	admitted := map[string]bool{}
 	for _, e := range libEntries(text) {
@@ -78,12 +80,30 @@ func parseLibTruePositives(text string) (map[string]bool, error) {
 		if !libDiagShape.MatchString(diag) {
 			return nil, fmt.Errorf("true positive line %d is not a diagnostic: %q", e.n, diag)
 		}
-		if !perlWShape.MatchString(evidence) {
-			return nil, fmt.Errorf("true positive line %d has no perl -w output as evidence: %q", e.n, evidence)
+		if !perlWShape.MatchString(evidence) && !libProgramShape.MatchString(evidence) {
+			return nil, fmt.Errorf("true positive line %d has no perl -w output and no program as evidence: %q", e.n, evidence)
 		}
 		admitted[diag] = true
 	}
 	return admitted, nil
+}
+
+// libProgram is a program that shows the harm a listed diagnostic names, and
+// what perl 5.42.0 prints running it, less the last newline.
+type libProgram struct{ source, prints string }
+
+var libProgramShape = regexp.MustCompile(`^program: ([^\t]+)\tprints: ([^\t]+)$`)
+
+// libPrograms are the programs that are evidence in text.
+func libPrograms(text string) []libProgram {
+	var out []libProgram
+	for _, e := range libEntries(text) {
+		_, evidence, _ := strings.Cut(e.line, "\t")
+		if m := libProgramShape.FindStringSubmatch(evidence); m != nil {
+			out = append(out, libProgram{m[1], m[2]})
+		}
+	}
+	return out
 }
 
 // newLibDiagnostics returns the diagnostics in psc check's output that are
@@ -168,6 +188,19 @@ func TestLibBaselineAdmitsAListedTruePositive(t *testing.T) {
 
 	_, err = parseLibTruePositives(ansiDiag + "\t\n")
 	assert.ErrorContains(t, err, "line 1", "an empty evidence field is rejected")
+}
+
+func TestLibTruePositiveAdmitsAProgram(t *testing.T) {
+	text := ansiDiag + "\tprogram: print 1\tprints: 1\n"
+	admitted, err := parseLibTruePositives(text)
+	require.NoError(t, err)
+	assert.Empty(t, newLibDiagnostics("/lib/"+ansiDiag+"\n", "/lib", twoLineBaseline(t), admitted))
+	assert.Equal(t, []libProgram{{source: "print 1", prints: "1"}}, libPrograms(text))
+
+	for _, evidence := range []string{"", "program: print 1", "program: print 1\tprints: ", "program: \tprints: 1", "prints: 1"} {
+		_, err := parseLibTruePositives(ansiDiag + "\t" + evidence + "\n")
+		assert.ErrorContains(t, err, "line 1", "neither a perl -w line nor a program with what it prints: %q", evidence)
+	}
 }
 
 func TestLibBaselineNormalizesWindowsSeparators(t *testing.T) {
@@ -307,6 +340,12 @@ func TestPSCCheckLibBaseline(t *testing.T) {
 	require.NoError(t, err)
 	admitted, err := parseLibTruePositives(read("lib_true_positives.txt"))
 	require.NoError(t, err)
+
+	for _, prog := range libPrograms(read("lib_true_positives.txt")) {
+		got, err := exec.Command(p.Path, "-e", prog.source).CombinedOutput()
+		require.NoError(t, err, prog.source)
+		assert.Equal(t, prog.prints, strings.TrimSuffix(string(got), "\n"), prog.source)
+	}
 
 	out := checkLib(t, p)
 	if fresh := newLibDiagnostics(out, p.Privlib, baseline, admitted); len(fresh) > 0 {
