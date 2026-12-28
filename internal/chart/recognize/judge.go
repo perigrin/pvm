@@ -284,8 +284,10 @@ func (b *builder) refuseAll(lhs, origin int, src *Set) {
 // set allowed, completing the same LHS from the same origin into the same parent state with another rule. Build
 // pairs a child node with a parent, not a rule, so such a pair stands.
 func (b *builder) settled() []refusal {
-	j := b.r.judge
-	slices.SortFunc(b.refused, cmpRefusal)
+	j, stop := b.r.judge, b.r.opts.Stop
+	stop.Step(len(b.refused))
+	slices.SortFunc(b.refused, func(x, y refusal) int { stop.Step(1); return cmpRefusal(x, y) })
+	stop.Step(len(b.refused))
 	b.refused = slices.Compact(b.refused)
 	// The items by origin: a run of undeclared words refuses as many completions as its set has items.
 	items := b.r.originBuf[:0]
@@ -301,6 +303,7 @@ func (b *builder) settled() []refusal {
 		at, _ := slices.BinarySearchFunc(items, origin, func(it [2]int, origin int) int { return cmp.Compare(it[0], origin) })
 		for ; at < len(items) && items[at][0] == origin; at++ {
 			b.r.settledItems++
+			stop.Step(1)
 			state := items[at][1]
 			li := slices.Index(b.r.g.lhs[state], int(x.sym))
 			if li >= 0 && j.completes(state, li, b.r.g.follow[x.sym], b.la, int(x.sym), int(x.parent)) {

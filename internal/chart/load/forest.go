@@ -46,10 +46,10 @@ func sym(tab *grammar.Tables, name string) int {
 // readForest reads a module's facts from fo, its forest over s: the top-level statements'
 // export assignments, every named sub not lexical, `use base` and `use parent`, @ISA and glob assignments at any depth,
 // and the words that load C.
-func readForest(tab *grammar.Tables, fo *forest.Forest, s *lex.Stream, f *file) *Facts {
+func readForest(tab *grammar.Tables, fo *forest.Forest, s *lex.Stream, f *file, stop *lex.Stop) *Facts {
 	r := &forestReader{tab: tab, f: fo, s: s, src: f.src, file: f, facts: &Facts{Protos: map[string]string{}}}
 	subStmt, sigStmt, assign := sym(tab, "bare_statement_sub_traditional"), sym(tab, "bare_statement_sub_signature"), sym(tab, "termbinop")
-	r.must = mandatory(fo, func(sym int32) bool { return int(sym) == subStmt || int(sym) == sigStmt })
+	r.must = mandatory(fo, func(sym int32) bool { return int(sym) == subStmt || int(sym) == sigStmt }, stop)
 	r.layout()
 	type found struct {
 		n    int32
@@ -68,6 +68,7 @@ func readForest(tab *grammar.Tables, fo *forest.Forest, s *lex.Stream, f *file) 
 			nodes = append(nodes, found{n, 1})
 		}
 		for x := fo.Nodes[n].Alt; x != 0; x = fo.Alts[x].Next {
+			stop.Step(1)
 			for _, k := range [2]int32{fo.Alts[x].Left, fo.Alts[x].Right} {
 				if k != 0 && !seen[k] {
 					seen[k] = true
@@ -408,7 +409,7 @@ func subNames(names []string) []string {
 // mandatory is which of fo's nodes are in every reading: the root, and a node every alternative of a node in every
 // reading holds. Nodes whose symbol is same are one over a span, so the two readings of one sub statement count as
 // one. A forest is acyclic, so a node's parents are all met before it in a topological order.
-func mandatory(fo *forest.Forest, same func(sym int32) bool) []bool {
+func mandatory(fo *forest.Forest, same func(sym int32) bool, stop *lex.Stop) []bool {
 	n := len(fo.Nodes)
 	order := make([]int32, 0, n)
 	state := make([]uint8, n)
@@ -420,6 +421,7 @@ func mandatory(fo *forest.Forest, same func(sym int32) bool) []bool {
 	stack := []frame{{fo.Root, fo.Nodes[fo.Root].Alt, 0}}
 	state[fo.Root] = 1
 	for len(stack) > 0 {
+		stop.Step(1)
 		top := &stack[len(stack)-1]
 		if top.alt == 0 {
 			state[top.n] = 2
@@ -465,6 +467,7 @@ func mandatory(fo *forest.Forest, same func(sym int32) bool) []bool {
 		clear(count)
 		clear(held)
 		for x := fo.Nodes[p].Alt; x != 0; x = fo.Alts[x].Next {
+			stop.Step(1)
 			alts++
 			a := fo.Alts[x]
 			var left key

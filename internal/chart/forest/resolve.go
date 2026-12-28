@@ -298,18 +298,19 @@ type resolver struct {
 // PL_expect rules out there, then every alternative left without a
 // derivation. It returns the byte of the first dropped reading on the way to
 // the root where f has no derivation left, else -1.
-func resolve(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope) int {
-	at, _ := resolveWants(tab, f, s, src, scope)
+func resolve(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope, stop *lex.Stop) int {
+	at, _ := resolveWants(tab, f, s, src, scope, stop)
 	return at
 }
 
 // resolveWants is resolve, with the refusal's Wants.
-func resolveWants(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope) (int, []Want) {
-	r := newResolver(tab, f, s, src, scope)
+func resolveWants(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope, stop *lex.Stop) (int, []Want) {
+	r := newResolver(tab, f, s, src, scope, stop)
 	if r == nil {
 		return -1, nil
 	}
 	for k, t := range s.Tokens {
+		stop.Step(1)
 		set := tab.TerminalSets[t.TerminalSet]
 		r.attrArg(k, set)
 		r.typedMy(k, set)
@@ -325,7 +326,7 @@ func resolveWants(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, sco
 	slices.SortFunc(f.Gaps, func(a, b Gap) int { return cmp.Or(a.Pos-b.Pos, strings.Compare(a.Name, b.Name)) })
 	at, wants := -1, []Want(nil)
 	if len(r.dead) > 0 {
-		at, wants = r.prune(f), r.wants
+		at, wants = r.prune(f, stop), r.wants
 	}
 	if at < 0 {
 		r.useVersions(f)
@@ -366,7 +367,7 @@ func (r *resolver) useVersions(f *Forest) {
 }
 
 // newResolver is f's resolver, its braces matched and its declarations read; nil for a grammar resolve leaves alone.
-func newResolver(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope) *resolver {
+func newResolver(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope, stop *lex.Stop) *resolver {
 	g := grammar.Derived(tab, buildScopeGrammar)
 	if !g.ok {
 		return nil
@@ -385,7 +386,7 @@ func newResolver(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scop
 		}
 	}
 	r.braces()
-	r.declarations(f)
+	r.declarations(f, stop)
 	return r
 }
 
@@ -425,7 +426,7 @@ func (r *resolver) blockEnd(k int) int {
 // forest's statements: a package from its statement's end to its block's, or
 // over its own block; a sub from where its declaration completes, to the
 // file's end, or its block's for a my or state sub and an our sub's alias.
-func (r *resolver) declarations(f *Forest) {
+func (r *resolver) declarations(f *Forest, stop *lex.Stop) {
 	type region struct {
 		from, to int
 		name     string
@@ -433,6 +434,7 @@ func (r *resolver) declarations(f *Forest) {
 	}
 	var pkgs []region
 	for _, nd := range f.Nodes[1:] {
+		stop.Step(1)
 		from, to, s := int(nd.From), int(nd.To), int(nd.Sym)
 		if s < 0 && nd.Rule >= 0 { // a rule's first symbols: Prefix's of a block still open, which runs to its brace
 			lhs := r.tab.Rules[nd.Rule].LHS
@@ -485,6 +487,7 @@ func (r *resolver) declarations(f *Forest) {
 		r.pkg[k] = "main"
 	}
 	for _, p := range pkgs { // a later statement is the inner or the later package
+		stop.Step(p.to - p.from)
 		for k := p.from; k < p.to; k++ {
 			r.pkg[k] = p.name
 		}
@@ -1032,7 +1035,7 @@ func libraryOperators(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte,
 	if len(r.dead) == 0 {
 		return -1
 	}
-	return r.prune(f)
+	return r.prune(f, nil)
 }
 
 // deadPlugins is a resolver of s whose dead are libraryOperators' (token, terminal) pairs, read from the token stream
@@ -1139,7 +1142,7 @@ func (r *resolver) statementEnd(at int) int {
 // that get furthest, as perl's own error stands where its one parse stops: the `block` of `sub f { block 'a' => 1 }`,
 // though `sub` has a dropped reading too. It sets r.wants from the dropped readings reached from the root through nodes
 // left without a derivation.
-func (r *resolver) prune(f *Forest) int {
+func (r *resolver) prune(f *Forest, stop *lex.Stop) int {
 	const (
 		onPath = 1 + iota
 		live
@@ -1163,6 +1166,7 @@ func (r *resolver) prune(f *Forest) int {
 			state[n] = live
 			return true
 		}
+		stop.Step(1)
 		state[n] = onPath
 		var first, last int32
 		for x := nd.Alt; x != 0; {
@@ -1211,6 +1215,7 @@ func (r *resolver) prune(f *Forest) int {
 			stops[n] = k
 			return k
 		}
+		stop.Step(1)
 		at := none
 		for x := f.Nodes[n].Alt; x != 0; x = f.Alts[x].Next {
 			at = max(at, min(walk(f.Alts[x].Left), walk(f.Alts[x].Right)))
@@ -1249,6 +1254,6 @@ func LibraryOperators(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte,
 }
 
 // Resolve is ParseWith's resolve stage (resolve), exported for the ratchet's stage keys.
-func Resolve(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope) int {
-	return resolve(tab, f, s, src, scope)
+func Resolve(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope, stop *lex.Stop) int {
+	return resolve(tab, f, s, src, scope, stop)
 }

@@ -341,7 +341,7 @@ func (g *tpmGrammar) read(src []byte) (*File, error) {
 	if f == nil {
 		return nil, refusal(src, 0, "no forest was built")
 	}
-	if at := forest.Resolve(g.tab, f, s, src, forest.Scope{}); at >= 0 {
+	if at := forest.Resolve(g.tab, f, s, src, forest.Scope{}, nil); at >= 0 {
 		return nil, refusal(src, at, "no reading is left once scope decides its words")
 	}
 	file := &File{Forest: f, stream: s}
