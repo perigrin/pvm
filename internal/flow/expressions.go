@@ -1379,6 +1379,9 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		for _, t := range targets {
 			l.writeText(n, t, false)
 		}
+		if name == "chop" { // of an empty list. shortcut: as with substr, in builtin
+			return l.made(n, one(Str|Undef))
+		}
 		return l.made(n, builtinDeclared(name, ctx, types.List))
 	}
 	x := l.declaredBuiltin(n, name, args, ctx)

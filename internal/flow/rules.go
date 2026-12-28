@@ -381,10 +381,15 @@ func builtin(r *run, id OpID, op *Op) Type {
 			x |= r.arg(op, id, 1).Members
 		}
 		return one(op.Type.Members | r.overloaded(x, 0))
+	// shortcut: CORE.tpm says Str of these two, and of chop, by which psc reports; it says the rest too, and they go, once
+	// the old analysis does.
 	case "substr": // past the end there is nothing, and four operands die there
-		// shortcut: CORE.tpm says Str, by which psc reports; it says Undef too, and this goes, once the old analysis does.
 		if len(op.Args) < 4 {
 			return one(Str | Undef)
+		}
+	case "select": // a handle that has no name comes as its glob
+		if len(op.Args) < 4 {
+			return one(Str | GlobRef)
 		}
 	case "readline":
 		if x&Blessed != 0 && r.overloads {

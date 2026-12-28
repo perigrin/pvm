@@ -114,6 +114,148 @@ func TestAgainstPerl(t *testing.T) {
 	}
 }
 
+// calls is each builtin as it succeeds, as it fails, and with the rarer operands. $o is an object, %h has a key, @a two
+// values, $f is a file that is open to read and $d a directory.
+var calls = strings.Split(strings.TrimSpace(`
+__FILE__
+__LINE__
+__PACKAGE__
+__SUB__
+sub { __SUB__ }->()
+abs(-1); abs(-1.5); abs('x'); abs('-inf'); abs(undef); abs('nan')
+alarm(0)
+atan2(1, 2); atan2(9**9**9, 1); atan2('nan', 1); atan2(0, 1)
+bind($f, 'x')
+binmode($f); binmode(my $n, ':raw')
+bless([]); bless({}, 'X'); bless(\my $n, 'X'); bless(sub { 1 }, 'X'); bless(qr/a/, 'X'); bless(\*STDOUT, 'X'); bless(\\1, 'X')
+caller(); caller(0); sub { caller }->(); sub { caller(0) }->(); sub { (caller(0))[5] }->(); (sub { caller(0) }->())[4]
+chdir('.'); chdir('/nonexistent')
+chmod(0644, '/nonexistent'); chown(0, 0, '/nonexistent')
+chomp(my $n = "a\n"); chomp(my @l = ("a\n", 'b')); chop(my $n = 'ab'); chop(my $n = ''); chop(my @l = ('a', 'b')); chop(my @l = ()); chop(my $n = undef)
+chr(65); chr(-1)
+chroot('/nonexistent')
+close($f); close(my $n); close(STDIN)
+closedir($d); closedir(my $n)
+connect($f, 'x')
+cos(1); cos(0)
+crypt('a', 'bc'); crypt('a', '')
+defined($o); defined($n::x)
+delete($h{k}); delete($h{no}); delete(@h{'k', 'no'}); delete(local $h{k}); delete($a[0]); delete(%h{'k', 'no'})
+do('/nonexistent')
+each(%h); each(@a); each(%n::h)
+endgrent(); endhostent(); endnetent(); endprotoent(); endpwent(); endservent()
+eof($f); eof(); eof(my $n)
+exists($h{k}); exists($h{no}); exists(&f)
+exp(1); exp(1000); exp('nan'); exp(0)
+fc('A')
+fcntl($f, 1, 0); fcntl($f, 3, 0); fcntl(my $n, 1, 0)
+fileno($f); fileno(my $n); fileno(STDIN); fileno($d)
+flock($f, 8); flock(my $n, 8)
+formline('@<<', 'a')
+getc($f); getc(my $n)
+getgrent(); getgrgid(0); getgrgid(99999); getgrnam('root'); getgrnam('nope')
+gethostbyaddr("\x7f\0\0\1", 2); gethostbyname('localhost'); gethostbyname('no.invalid')
+getlogin()
+getnetbyname('loopback'); getnetent()
+getpeername($f); getsockname($f); getsockopt($f, 1, 1); setsockopt($f, 1, 1, 1); listen($f, 1); shutdown($f, 1); send($f, 'a', 0)
+getpgrp(0); getpgrp(99999999); getppid(); getpriority(0, 0); getpriority(0, 99999999)
+getprotobyname('tcp'); getprotobyname('nope'); getprotobynumber(6); getprotobynumber(999); getprotoent()
+getpwent(); getpwnam('root'); getpwnam('nope'); getpwuid(0); getpwuid(99999)
+getservbyname('ssh', 'tcp'); getservbyname('nope', 'tcp'); getservbyport(22, 'tcp'); getservent()
+glob('/et[c]'); glob('/nonexist*'); glob('{1,2}'); glob('')
+gmtime(0); gmtime(9e99); gmtime('nan'); localtime(0); localtime(9e99)
+hex('ff'); hex('zz'); hex('f' x 20); hex('f' x 400); hex(''); oct('17'); oct('0x1f'); oct('7' x 30); oct('7' x 400); oct('9')
+index('abc', 'c'); index('abc', 'd'); rindex('abc', 'c')
+int(1.5); int('inf'); int('nan'); int(-0.5); int(1e300); int('x'); int(undef)
+ioctl($f, 1, 0)
+join(',', 1, 2); join('', 1)
+keys(%h); keys(@a); values(%h); values(@a); keys(%n::h)
+kill(0, $$); kill(0, 99999999)
+lc('A'); lcfirst('AB'); uc('a'); ucfirst('ab'); quotemeta('a-b')
+length('ab'); length(undef); length($o)
+link('/nonexistent', '/nonexistent2'); symlink('/a', '/nonexistent/x'); rename('/nonexistent', '/nonexistent2'); unlink('/nonexistent'); mkdir('/etc'); rmdir('/nonexistent'); utime(1, 1, '/nonexistent')
+log(2); log(1); log('inf'); log('nan'); sqrt(4); sqrt(2); sqrt('inf'); sqrt('nan'); sin(1); sin(0); sin('nan')
+lstat('/etc'); lstat('/nonexistent'); stat('/etc'); stat('/nonexistent'); stat($f)
+map { $_ } 1, 2; map { undef } 1; map { () } 1; grep { $_ } 0, 1; grep { 0 } 1
+msgget(0, 0); msgget(1234567, 0); msgctl(-1, 0, 0); msgrcv(-1, my $n, 1, 0, 0); msgsnd(-1, 'x', 0); semget(1234567, 1, 0); semctl(-1, 0, 0, 0); semop(-1, ''); shmget(1234567, 1, 0); shmctl(-1, 0, 0); shmread(-1, my $n, 0, 1); shmwrite(-1, 'x', 0, 1)
+open(my $n, '<', '/etc/passwd'); open(my $n, '<', '/nonexistent'); open(my $n, '-|', 'true'); opendir(my $n, '/etc'); opendir(my $n, '/nonexistent')
+ord('a'); ord('')
+pack('n', 1); pack('')
+pipe(my $m, my $n); socket(my $n, 1, 1, 0); socket(my $n, 99, 99, 99); socketpair(my $m, my $n, 1, 1, 0); accept(my $n, $f)
+pop(@a); shift(@a); pop(@n::a); shift(@n::a)
+pos($h{k}); pos(my $n)
+prototype('CORE::abs'); prototype('CORE::print'); prototype(sub { 1 })
+push(@a, 1); unshift(@a, 1); splice(@a, 0, 1); splice(@a, 0, 0); splice(@n::a, 0); splice(@a, 0, 2, 5)
+rand(); rand(5); srand(); srand(5); srand(0); srand(5.5)
+read($f, my $n, 1); read(my $m, my $n, 1); sysread($f, my $n, 1); sysread(my $m, my $n, 1); recv($f, my $n, 1, 0)
+readdir($d); readdir(my $n); rewinddir($d); rewinddir(my $n); seekdir($d, 0); seekdir(my $n, 0); telldir($d); telldir(my $n)
+readline($f); readline(my $n); <$f>; <STDIN>
+readlink('/proc/self'); readlink('/nonexistent')
+readpipe('echo a'); readpipe('true'); readpipe('/nonexistent'); qx(echo a); qx(false)
+ref($o); ref([]); ref(1); ref(undef); ref(\1); ref(bless [], '0')
+reset('X'); reset()
+reverse('ab', 'c'); reverse(); reverse(undef, 1); sort(2, 1); sort(@n::a); sort { $a <=> $b } 2, 1
+scalar(@a); scalar(%h); scalar(1, 2)
+seek($f, 0, 0); seek(my $n, 0, 0); tell($f); tell(my $n); tell(); sysseek($f, 0, 0); sysseek($f, 1, 0); sysseek(my $n, 0, 0); truncate($f, 0); truncate('/nonexistent', 0); syswrite($f, 'a'); syswrite(STDOUT, ''); syswrite(STDOUT, 'a')
+select(); select(STDOUT); select($f); select((select($f))[0]); select(undef, undef, undef, 0); (select($f), select())[1]; (select(STDERR), select())[1]; (select($n::x), select())[1]
+setpgrp(0, 0); setpriority(0, 0, 0); setpriority(0, 99999999, 0); setpwent(); setgrent()
+sleep(0)
+split(/,/, 'a,b'); split(/(x)|,/, 'a,b'); split(/,/, ''); split(//, 'ab'); split(' ', ' a b')
+sprintf('%d', 1); sprintf('%s', 'a'); sprintf('')
+study('a'); study(undef)
+substr('abc', 1); substr('abc', 5); substr('abc', 5, 1); substr('abc', 3); substr(my $n = 'abc', 0, 1, 'x'); substr(undef, 0)
+syscall(39); syscall(3, 999)
+sysopen(my $n, '/etc/passwd', 0); sysopen(my $n, '/nonexistent', 0)
+system('true'); system('false'); system({ '/nonexistent' } 'x'); exec({ '/nonexistent' } 'x')
+tied($o); tied(@a); untie(my $n)
+time(); times()
+umask(); umask(022)
+undef(my $n); undef(@a); undef
+unpack('A n', 'ab '); unpack('n', ''); unpack('A', ''); unpack('d', pack('d', 1.5)); unpack('%32C*', 'abc'); unpack('p', pack('p', undef))
+vec('abc', 0, 8); vec('abc', 9, 8); vec("\xff" x 8, 0, 64)
+wait(); waitpid(-1, 1); waitpid(99999999, 0)
+wantarray(); sub { wantarray }->(); scalar(sub { wantarray }->())
+warn('x'); warn()
+write(STDOUT)
+print(''); printf(''); say(''); print {$f} 'x'
+lock($o); lock($n::x)
+-e '/etc'; -e '/nonexistent'; -s '/etc/passwd'; -s '/dev/null'; -s '/nonexistent'; -M '/etc'; -d '/etc'; -d '/etc/passwd'; -t STDIN; -e $f; -l '/nonexistent'
+1 <=> 2; 1 <=> 'nan'; 'a' cmp 'b'; 1 == 2; 'a' eq 'a'; !1; !0; not 1; 1 xor 1; $o isa X; [] isa X
+7 % 3; -7 % 3; 7.5 % 2; 1e300 % 7; 7 % 1e300; 2 ** 3; 2 ** 0.5; 2 ** -1; 9 ** 9 ** 9; (-1) ** 0.5; 1 / 3; 6 / 3; 1e300 * 1e300; 9**9**9 - 9**9**9; 0 * 9**9**9; 1e308 + 1e308; 1.5 + 1.5; 1 - 1.5; 2 * 1.5; 1.5 - 0.5
+-'abc'; -'-abc'; -5; -1.5; -'5'; -undef; -''; -'inf'; -[]; +'a'; -'+x'; -'10x'
+~5; ~'ab'; ~1.5; ~-1; 5 & 3; '12' & '3'; 5 | '3'; 5 ^ 3; 'a' ^ 'b'; 1 << 3; 1 << -1; 8 >> 1; 1 << 70; 1.7 | 0; 'inf' + 0 & 1
+'a' . 1; 'a' x 3; 'a' x -1; (1, 2) x 2; 'a' x 'inf'
+1 .. 3; 'a' .. 'c'; '1' .. '3'; 'x' .. 'ab'; 3 .. 1; 1.5 .. 3.5; undef .. 2; '01' .. '03'; '-2' .. 1; '' .. ''
+\$o; \@a; \%h; \&f; \*STDOUT; \'a'; \qr/a/; qr/a/; *STDOUT; *STDOUT{IO}; *STDOUT{CODE}; *f{CODE}; *a{ARRAY}; *STDOUT{NAME}; *STDOUT{PACKAGE}; *STDOUT{SCALAR}; \substr('ab', 1); \pos; \vec('a', 0, 1); \v1.2
+'ab' =~ /b/; 'ab' =~ /c/; 'ab' =~ /(b)|(c)/; 'ab' =~ /b/g; 'ab' !~ /b/; 'ab' =~ tr/a//; ($h{k} =~ tr/a-z//cdr); ($h{k} =~ s/v/w/); ($h{k} =~ s/v/w/r); ($h{k} =~ s/x/w/); ($h{k} =~ tr/v/w/)
+1_000; 0x1f; 0b11; 0o17; 1e3; 1.0; .5; 1e999; 0xFFFFFFFFFFFFFFFF; 18446744073709551616; v1.2; 1.2.3; 'a'; "a$h{k}"; qw(a b)
+@a; %h; $#a; $#{[]}; @a[0, 5]; @h{'k', 'no'}; %a[0, 5]; %h{'k', 'no'}; (1, undef)[1]; (1, 2)[5]; (4, 5)[0, 1]
+${^GLOBAL_PHASE}; $0; $$; $@; $!; $,; $/; $;; $^W; $^T; $^X; $]; $^V; $&; $1; $^O; @ARGV; %ENV; @INC; $0 + 1; $< ; $(; $|; $%; $=; $-; $~; $^; $:; $^A; $^L; $^H; $^S; $^R; $+; $^N; $"; $.
+`), "\n")
+
+// TestCallsAgainstPerl holds each of calls to what perls give of it alone, first in a list, and last.
+func TestCallsAgainstPerl(t *testing.T) {
+	perls := os.Getenv("PVM_FLOW_PERL")
+	if perls == "" {
+		t.Skip("PVM_FLOW_PERL names no perl")
+	}
+	start := "use v5.40; no strict; no warnings; use feature qw(class); use utf8;\nopen(my $f, '<', '/etc/passwd'); opendir(my $d, '/etc'); my %h = (k => 'v'); my @a = (3, []); my $o = bless [], 'X'; sub f { 1 }\n"
+	for _, line := range calls {
+		for _, call := range strings.Split(line, "; ") {
+			for _, perl := range strings.Split(perls, ":") {
+				for _, rest := range []string{"my $x = %s;\n#? $x\n", "my ($x, $y, $z) = %s;\n#? $x\n#? $y\n#? $z\n", "$_ = 'topic';\nfor my $x (%s) {\n#? $x\n}\n", "if (%s) { $_ = 1 } else { $_ = [] }\n#? $_\n"} {
+					narrow, ran := against(t, perl, start+fmt.Sprintf(rest, call))
+					if len(narrow) > 0 {
+						t.Errorf("%s: %s", call, strings.Join(narrow, "\n"))
+					} else if ran == 0 {
+						t.Logf("%s gives nothing", call)
+					}
+				}
+			}
+		}
+	}
+}
+
 // The parts of a random program. In each, V stands for a variable, E for an expression, C for a test, J for a jump out
 // of a loop around it, B for statements, and # for a number of its own.
 var (
