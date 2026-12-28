@@ -18,7 +18,8 @@ var (
 	// bare is what stands before `=>` as a string.
 	bare = regexp.MustCompile(`^[\p{L}_][\w\p{L}\p{N}]*(?:(?:::|')[\w\p{L}\p{N}]+)*$`)
 	// readsOne is what perl puts a `defined` around as the test of a `while`.
-	readsOne = regexp.MustCompile(`^(?:<|(?:CORE::)?(?:readline|readdir|glob|each)\b)`)
+	writesOne = regexp.MustCompile(`=|\bundef\b|\+\+|--`)
+	readsOne  = regexp.MustCompile(`^(?:<|(?:CORE::)?(?:readline|readdir|glob|each)\b)`)
 )
 
 const everything = ^Members(0)
@@ -1087,9 +1088,12 @@ func (l *lowerer) state(n, to, from node) Operand {
 // assignList lowers `(...) = from`: every target is picked, then all of from is read, then they are written.
 func (l *lowerer) assignList(n, to, from node) (Operand, []Operand) {
 	items := l.exprs(from)
-	late := false // an item is a variable that was just assigned to: perl may copy it once a target before it is written
-	for i, p := range split(from) {
-		late = late || i < len(items) && len(l.operand(items[i]).vars) > 0 && strings.Contains(l.text(p), "=")
+	late := false // an item is a variable that was just written: perl may copy it once a target before it is written
+	for i, p := range split(down(from, true)) {
+		if i < len(items) && writesOne.MatchString(l.text(p)) {
+			s := l.operand(items[i])
+			late = late || len(s.vars)+len(s.refs) > 0
+		}
 	}
 	l.assigned = true
 	parts, targets := l.targets(to), []Operand{}

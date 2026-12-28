@@ -594,10 +594,20 @@ func (r *run) during(s span, v varID) Type {
 			out = out.or(t.value)
 		}
 	}
-	if x.anytime {
-		out = out.or(r.ask(question{othersFact, int32(r.blocks[r.ops[s.start].block].body), v}).value)
+	return single(out.or(r.between(r.blocks[r.ops[s.start].block].body, v)))
+}
+
+// between is what code that may run between any two operations of b may put in v.
+func (r *run) between(b bodyID, v varID) value {
+	x := &r.vars[v]
+	if !x.anytime {
+		return value{}
 	}
-	return single(out)
+	out := r.ask(question{othersFact, int32(b), v}).value
+	if len(x.lentBy) > 0 {
+		out = out.or(r.ask(question{heldFact, int32(anyKey), v}).value)
+	}
+	return out
 }
 
 func (r *run) entry(b blockID, v varID) Type {
@@ -614,7 +624,7 @@ func (r *run) entry(b blockID, v varID) Type {
 		if e.test != none && slices.Contains(r.tested(&r.ops[e.test], e.test), v) {
 			keep := r.ops[e.test].Keep[e.arm]
 			if t.list == nil {
-				t.value = t.keep(keep)
+				t.value = t.keep(keep).or(r.between(x.body, v)) // which a test proves nothing of
 			} else {
 				t = t.list.keepAt(r.ops[r.ops[e.test].Args[0].op].index, keep)
 			}
@@ -712,13 +722,7 @@ func (r *run) after(id OpID, v varID) Type {
 			out = out.or(t.value)
 		}
 	}
-	if x.anytime {
-		out = out.or(r.ask(question{othersFact, int32(b), v}).value)
-		if len(x.lentBy) > 0 {
-			out = out.or(r.ask(question{heldFact, int32(anyKey), v}).value)
-		}
-	}
-	return single(out)
+	return single(out.or(r.between(b, v)))
 }
 
 // failed is what v has where the operations of op stopped at any of them: what any of them left.
