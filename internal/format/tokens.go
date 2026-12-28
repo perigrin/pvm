@@ -1,0 +1,212 @@
+// ABOUTME: The tokens of a program with what the layout needs to know of each, read off the tree around them.
+// ABOUTME: A statement with several readings is marked, since only its indentation may change.
+
+package format
+
+import (
+	"cmp"
+	"fmt"
+	"strings"
+
+	"tamarou.com/pvm/internal/chart/cst"
+	"tamarou.com/pvm/internal/lexer"
+)
+
+// bracket is what a pair of brackets holds.
+type bracket int
+
+const (
+	noBracket bracket = iota
+	list              // ( ) and [ ]
+	hash              // { } of an anonymous hash
+	subscript         // [ ] and { } after what they index
+	deref             // { } of @{ ... }
+	block             // { } of statements, the block of map, sort and print among them
+)
+
+// token is a token of the program, with its place in the tree.
+type token struct {
+	raw  int    // its index in program.raw
+	text string // its bytes
+	sym  string // its symbol
+	rule string // the left side of the rule it stands in
+	at   int    // its place on that rule's right side
+
+	starts bool    // whether it is the first of a statement
+	kind   bracket // of an opening bracket
+	mate   int     // the other bracket of the pair, by index in program.toks
+	closes bool    // whether it is a closing bracket
+	bare   bool    // of a block's {: whether the block is a statement of its own
+	head   int     // of a block's {: the token its condition starts at, -1 for none
+	do     bool    // of a block's {: whether it is a do's
+	frozen int     // the statement with several readings it stands in, 0 for none
+}
+
+// walker reads the tokens off a tree.
+type walker struct {
+	p     *program
+	stmts []bool     // the statements around the node, and whether each has several readings
+	spans []cst.Span // the tokens' bytes
+	last  int        // the last frozen statement
+	open  []int      // the brackets open
+	err   error
+}
+
+// codeBlocks are the rules with the braces of a block of statements on their right side.
+var codeBlocks = map[string]bool{"block": true, "mblock": true, "subbody": true, "sigsubbody": true,
+	"bare_statement_class_definition": true, "bare_statement_package_definition": true}
+
+// findTokens sets p's tokens, the leaves of its tree that have bytes.
+func (p *program) findTokens() error {
+	w := walker{p: p}
+	w.walk(p.tree.Root(), nil)
+	return cmp.Or(w.err, p.merge(w.spans))
+}
+
+// merge sets p's lexemes to its tokens, at spans, and what the loader's stream has between them. The stream splits a
+// text otherwise here and there, since it was read before all that the file's imports bring was known: `%x` where the
+// tree has `%` and `x`.
+func (p *program) merge(spans []cst.Span) error {
+	if len(p.raw) == 0 {
+		return nil
+	}
+	var out []lexer.Token
+	i, at := 0, p.raw[0].Start
+	for _, t := range p.raw {
+		for ; i < len(spans) && spans[i].Start < t.End; i++ {
+			sp := spans[i]
+			l := lexer.Token{Kind: lexer.Word, Start: sp.Start, End: sp.End}
+			if t.Start == sp.Start && t.End == sp.End {
+				l.Kind = t.Kind
+			}
+			if sp.Start != at {
+				return fmt.Errorf("psc reads the text at byte %d in two ways", at)
+			}
+			p.toks[i].raw, at = len(out), sp.End
+			out = append(out, l)
+		}
+		if t.Start == at {
+			out, at = append(out, t), t.End
+		}
+		if at < t.End {
+			return fmt.Errorf("psc reads the text at byte %d in two ways", at)
+		}
+	}
+	p.raw = out
+	return nil
+}
+
+// place is a node on the way down to a token: its rule's left side, and the place of the child the way goes on to.
+type place struct {
+	rule string
+	at   int
+	head int // the token of the rule's keyword, -1 for none so far
+}
+
+func (w *walker) walk(n cst.SPPFNode, above []place) {
+	p := w.p
+	readings := n.Readings()
+	if readings == 0 {
+		if sp := n.Span(); sp.Start < sp.End {
+			w.leaf(n.Symbol(), sp, above)
+		}
+		return
+	}
+	first, name := len(p.toks), n.Symbol()
+	if name == "fullstmt" {
+		w.stmts = append(w.stmts, false)
+	}
+	if readings > 1 {
+		// The other readings have the same tokens, and nothing between them is touched.
+		if len(w.stmts) == 0 {
+			p.whole = true
+		} else {
+			w.stmts[len(w.stmts)-1] = true
+		}
+	}
+	above = append(above, place{rule: name, head: -1})
+	here := &above[len(above)-1]
+	for i := range n.Children(0) {
+		here.at = i
+		c, at := n.Child(0, i), len(p.toks)
+		w.walk(c, above)
+		if sym := c.Symbol(); strings.HasPrefix(sym, "KW_") && c.Readings() == 0 && (here.head < 0 || sym == "KW_CATCH") {
+			here.head = at
+		}
+	}
+	if len(p.toks) > first && (name == "fullstmt" || name == "barestmt") {
+		p.toks[first].starts = true
+	}
+	if name == "fullstmt" {
+		if w.stmts[len(w.stmts)-1] {
+			w.last++
+			for i := first; i < len(p.toks); i++ {
+				p.toks[i].frozen = w.last
+			}
+		}
+		w.stmts = w.stmts[:len(w.stmts)-1]
+	}
+}
+
+// leaf adds the token of symbol sym at sp.
+func (w *walker) leaf(sym string, sp cst.Span, above []place) {
+	p, i := w.p, len(w.p.toks)
+	in := above[len(above)-1]
+	t := token{text: string(p.src[sp.Start:sp.End]), sym: sym, rule: in.rule, at: in.at, mate: -1, head: -1}
+	switch sym { // not the text: *( is a glob
+	case "PERLY_PAREN_OPEN", "PERLY_BRACKET_OPEN", "PERLY_BRACE_OPEN", "HASHBRACK":
+		t.kind = list
+		switch {
+		case sym == "HASHBRACK":
+			t.kind = hash
+		case t.text == "{" && codeBlocks[in.rule]:
+			t.kind = block
+			w.block(&t, above[:len(above)-1])
+		case t.text != "(" && in.at > 0:
+			t.kind = subscript
+		}
+		w.open = append(w.open, i)
+	case "PERLY_PAREN_CLOSE", "PERLY_BRACKET_CLOSE", "PERLY_BRACE_CLOSE":
+		if len(w.open) == 0 {
+			w.err = fmt.Errorf("the bracket at byte %d closes nothing", sp.Start)
+			break
+		}
+		t.closes, t.mate = true, w.open[len(w.open)-1]
+		p.toks[t.mate].mate = i
+		w.open = w.open[:len(w.open)-1]
+	}
+	p.toks, w.spans = append(p.toks, t), append(w.spans, sp)
+}
+
+// block says what the block that t opens belongs to, from the nodes above it.
+func (w *walker) block(t *token, above []place) {
+	if t.rule != "block" && t.rule != "mblock" {
+		return // a sub's, a class's or a package's
+	}
+	in := above[len(above)-1]
+	switch {
+	case in.rule == "indirob" && above[len(above)-2].rule != "listop":
+		t.kind = deref
+	case in.rule == "bare_statement_block" && in.at == 0:
+		t.bare = true
+	case in.rule == "termdo":
+		t.do = true
+	case strings.HasPrefix(in.rule, "bare_statement_") || in.rule == "else":
+		t.head = in.head
+	}
+}
+
+// before is the lexemes between token i-1 and token i, or after the last where i is their number.
+func (p *program) before(i int) []lexer.Token {
+	from, to := 0, len(p.raw)
+	if i > 0 {
+		from = p.toks[i-1].raw + 1
+	}
+	if i < len(p.toks) {
+		to = p.toks[i].raw
+	}
+	return p.raw[from:to]
+}
+
+// textOf is the bytes of a lexeme.
+func (p *program) textOf(t lexer.Token) string { return string(p.src[t.Start:t.End]) }
