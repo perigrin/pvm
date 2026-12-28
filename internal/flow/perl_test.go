@@ -401,7 +401,7 @@ var (
 		{"my $o# = K->new(V);\n$o#->set(E);\nV = $o#->get;", "$ref = K->new(\\V);", "${ $ref->get } = E if ref $ref eq 'K' && ref $ref->get eq 'SCALAR';", "V = bless {}, 'K';", "V = V;\nbless V, 'K' if ref V;", "V = V;\nbless V, 'K' if ref V;"},
 		{"eval {\nB 1 };", "eval q{V = E};", "try {\nB} catch ($e) {\nB}", "{\ndefer {\nV = E;\n}\nB}", "eval q{J} if C;"},
 		{"for my $k# (sort V, E) {\n? $k#\nB}", "for my $k# (sort keys %main::h) {\n? $k#\n}", "for (sort { $a cmp $b } V, E) {\nV = $_;\n}", "my ($k#) = sort(V, E);\n? $k#", "for my ($k#, $j#) (sort by V, E, V) {\n? $k#\n? $j#\n}",
-			"$main::h{E} = E;", "$_ = 'a' for sort V, V;", "for my $k# (sort(lst(E))) {\n? $k#\n}"},
+			"$main::h{E} = E;", "$_ = 'a' for sort V, V;", "my ($k#) = sort { $a .= 'x'; 0 } map { $_ + 1 } 1, V;\n? $k#", "sub app# { $b = [] if ::c(); 0 }\nmy ($k#) = sort app# map { $_ + 1 } 1, V;\n? $k#", "for my $k# (sort(lst(E))) {\n? $k#\n}"},
 		{"sub out# :prototype() { return E }\nV = out#();", "sub out# :prototype() { return E if C; V = E }\nV = out#() if C;", "sub out# :prototype() { die 'a' }\nV = eval { out#() };", "sub out# :prototype() { exit 1 }\nexit out#() if C && C;",
 			"L#: while (C) {\nsub out# :prototype() { return 1 while c(); 2 }\nV = E if out#();\nB}", "L#: for (V) {\nsub out# :prototype() { next }\nB}", "sub out# :prototype() { if (N1) { return E } else { return } }\nV = out#;", "sub out# :prototype() { do { return 0 } }\nV = E if out#;"},
 		{"open my $f#, '<', \\\"a\\n0\\n\";\nwhile (V = <$f#>) {\n? W\n}\n? W", "open my $f#, '<', \\\"a\\n0\\n\";\nwhile (V = <$f#> // 0) {\n? W\n}\n? W", "open my $f#, '<', \\\"a\\n0\\n\";\nwhile (V = <$f#> && 0) {\n? W\n}\n? W",
